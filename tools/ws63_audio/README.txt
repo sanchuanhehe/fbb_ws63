@@ -9645,7 +9645,7 @@ receipt boundary. These build and offline analysis commands do not flash
 or reset hardware.
 
 Add --pcm-preclaim-irq to the same diagnostic build when --pcm-tx-irq-cost
-is active and the separate post-TX cost observer is off. It reuses the
+is active. It reuses the
 existing kernel observer up to the origin lookup return and emits
 CYCLE_PRECLAIM_SCHED in the retired report. Replay --preclaim preserves
 overlap between IRQ time and time away from Host, and reports whether the

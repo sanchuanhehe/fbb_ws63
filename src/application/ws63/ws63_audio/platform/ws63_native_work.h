@@ -25,7 +25,7 @@ typedef struct {
 void ws63_native_work_source_preclaim(uint32_t generation,uint32_t ticket,ws63_preclaim_stage);
 #endif
 #ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
-#if !defined(WS63_AUDIO_PCM_PRECLAIM_TRACE) || !defined(WS63_AUDIO_PCM_TX_IRQ_COST) || defined(WS63_AUDIO_PCM_POST_TX_COST)
+#if !defined(WS63_AUDIO_PCM_PRECLAIM_TRACE) || !defined(WS63_AUDIO_PCM_TX_IRQ_COST)
 #error "Dispatch IRQ recording requires preclaim and the existing serial TX cost owner"
 #endif
 typedef struct {

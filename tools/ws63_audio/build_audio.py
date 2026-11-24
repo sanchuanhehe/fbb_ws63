@@ -1280,7 +1280,7 @@ def main():
         p.error('--pcm-core-dispatch requires retained normal STOP BODY source/core and event/CANCEL evidence')
     if a.pcm_preclaim_trace and not (a.pcm_core_dispatch and a.pcm_source_owner and a.pcm_secure and a.pcm_body_media_update):
         p.error('--pcm-preclaim-trace requires retained source dispatch and secure BODY MEDIA')
-    if a.pcm_preclaim_irq and not (a.pcm_preclaim_trace and a.pcm_tx_irq_cost and not a.pcm_post_tx_cost):
+    if a.pcm_preclaim_irq and not (a.pcm_preclaim_trace and a.pcm_tx_irq_cost):
         p.error('--pcm-preclaim-irq requires serial TX cost and preclaim observations')
     if a.pcm_rx_wake_drain and not (a.pcm_body_periodic and a.pcm_relay_source and a.pcm_body_task_service and a.pcm_normal_stop and
             a.native_cancel_source and a.native_event_source and not any((a.pcm_idle_timeout,a.pcm_submit_drain,

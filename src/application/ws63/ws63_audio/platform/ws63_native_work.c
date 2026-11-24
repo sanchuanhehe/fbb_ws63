@@ -898,6 +898,9 @@ __attribute__((noinline)) audio_result ws63_native_work_flush_step(unsigned step
         uint64_t at=trace_clock(),previous=step?p->flush_step_us[step-1u]:p->flush_enter_us;
         if(!at || at<previous) {p->flush_error=1;r=AUDIO_E_DATA;}
         else {p->flush_step_us[step]=at;++p->flush_steps;
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+            if(step==1)(void)preclaim_irq_end(p); /* exceptional path missed the origin */
+#endif
 #ifdef WS63_AUDIO_PCM_POST_TX_COST
             if(step==1)post_tx_cost_begin(); /* original TX collector has already ended */
 #endif

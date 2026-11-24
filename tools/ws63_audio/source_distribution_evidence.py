@@ -223,7 +223,7 @@ def preclaim_irq_policy(build):
     if type(version) is not int or version not in (0,1):
         raise ValueError('typed preclaim IRQ0/1 required')
     if version and (preclaim_trace_policy(build)!=1 or type(build.get('pcm_tx_irq_cost_version')) is not int or
-            build['pcm_tx_irq_cost_version']!=1 or build.get('pcm_post_tx_cost_version',0)):
+            build['pcm_tx_irq_cost_version']!=1):
         raise ValueError('preclaim IRQ requires serial TX cost and preclaim observations')
     return version
 
@@ -252,7 +252,7 @@ def preclaim_irq_observation(data,dispatch,trace,version):
                 records.append(dict(record=p,origin_bound=False))
                 continue
             begin,end=p['begin_us'],p['end_us']
-            if p['valid']!=1 or not 0<d['record']['dispatch_us']<=begin<=end<=d['core']['return_us']<2**64:
+            if p['valid']!=1 or not 0<d['record']['dispatch_us']<=begin<=end<2**64:
                 raise ValueError('scheduler window invalid or out of dispatch')
             for stamp,counter,total in (('irq','calls','irq_us'),('task','switches','away_us')):
                 left,right=p[stamp+'_begin_us'],p[stamp+'_end_us']
@@ -262,7 +262,8 @@ def preclaim_irq_observation(data,dispatch,trace,version):
                 if not p[counter] and (p[total] or left or right):
                     raise ValueError('scheduler time without a matching counter')
             origin=t['record']['origin_us']
-            if origin and origin!=end:raise ValueError('scheduler end differs from the actual origin stamp')
+            if origin and (origin!=end or end>d['core']['return_us']):
+                raise ValueError('scheduler end differs from the actual origin stamp')
             records.append(dict(record=p,origin_bound=bool(origin),
                 accounted_us=[max(p['irq_us'],p['away_us']),min(end-begin,p['irq_us']+p['away_us'])]))
     except (KeyError,TypeError,ValueError) as exc:
