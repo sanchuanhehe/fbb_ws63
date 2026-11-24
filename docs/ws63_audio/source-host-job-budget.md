@@ -1,3 +1,47 @@
+2026-11-25 到期源请求 v2 的两板结果
+
+`05ff06c8c` 实现，`be7929c6b` 冻结。G301/T305、G305/T301 各执行一轮 320B/10ms
+双向加密，零重试。八段源实际首末跨度 2.984134～3.020463 秒，40 秒仅 UART 观察。
+两轮原质量均为 FAIL。
+
+| 角色 | G 正式交付／消费 | T 正式交付／消费 | 补零 | 到期源请求 |
+| --- | ---: | ---: | ---: | ---: |
+| G301/T305 | 189 | 384 | 616 | 348 |
+| G305/T301 | 198 | 365 | 624 | 370 |
+
+2,383 帧生成并提交，1,136 帧正式交付并消费（363,520 B），1,240 补零，24 个源序号
+跳过。1,299 次 TX 安全退休为 UNCONFIRMED。916 次收集窗口过期中，532 次进入
+claim 已迟，181 次取钟阶段跨过期限，余 203 次落在其他选择或发布边界。另有 167 次
+取钟拒绝及 1 次 BUSY。取钟拒绝均发生在 T 端，T305 96 次、T301 71 次。
+
+718 次 v2 请求纳入原 Host 退休唤醒，真实 timer 触发、事件总账分别核对。切除 v1
+额外的提前事件写入后，正式交付从 1,077/2,397 到 1,136/2,383；空 RX 基线为
+1,155/2,410。三批均是分别固定的短测，仍未验证持续交付收益。两轮同板时钟下，T 端
+源到期至生成入口平均 1.69～1.80 ms，G 端 0.92～1.06 ms；这些均值包含调度和抢占。
+下一步应分开定位 T 端取钟拒绝与 claim 前的等待，不能将现有提示计数等同于帧归因。
+
+两轮安全门全通过，2,544 个原生事件正常，21 帧已正式交付的 STOP 尾帧全部消费。
+STOP 后保留通道再次 START、最终 RELEASE、credit 恢复至 2、完整应用区及实际运行
+代码读回、最终资源退休和 CPU 运行均有记录。301 保留 node1/T，305 保留 node2/G。
+内容、重复和 ISR 应用回调错误均为零，32 个保存的正式回调样本由独立 CRC 重算匹配。
+本批未操作 309/E310，空口身份、校准端到端时延、异常恢复、普通 SLE、第三方和长期
+质量验收保持开放。
+
+`artifacts/ws63-audio/source-overdue-release-hardware-20261125-r1/` 保存 UART、读取
+记录、`accounting.json`、`finite-comparison.json`、两轮观察器原判据一致的重放及
+独立逐字节对账。完整性索引 477 项，SHA-256
+`ed2ad02e9317eb9d37cf06a31a0d31815ae3a35129ce3163ff5794b6168dabd0`。SDK 索引
+7,077 项，SHA-256 `174e0fe494fb737c24ba648c9bf523c5bc709884eb5e5e6e4b1b5e7c44264ad0`。
+两端组件可写 SRAM 169,184 B，与 v1 相同，整机动态峰值另计。签名镜像如下。
+
+| 节点 | 大小 B | SHA-256 |
+| --- | ---: | --- |
+| node1 | 1755456 | `50bd9c6e84fce7a18eec7fb10c451f07740f9c1974dca216f77e8f09a3a267e2` |
+| node2 | 1755520 | `253178cb180fe483dbd55714f92265e4eb8a7840327082f0b52618881c0b5b8f` |
+
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-overdue-release-hardware-20261125-r1/evidence-index.json
+    python3 tools/ws63_audio/source_owner_accounting.py artifacts/ws63-audio/source-overdue-release-hardware-20261125-r1 /tmp/ws63-overdue-v2-replay.json
+
 2026-11-25 将到期源请求交给 Host 退休发布
 
 到期的独占源目标仍走原 timer1 arm。执行中的 Host 项只保留现有 deadline 理由，
