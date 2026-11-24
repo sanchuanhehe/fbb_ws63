@@ -708,8 +708,15 @@ def preclaim_trace_linked(build,*,irq=False):
     security='audio_session_backend_transmit_origin'
     update='ws63_service_update_submit_periodic'
     dispatch='ws63_native_work_source_dispatch'
-    names=(hook,origin,security,update,dispatch) if irq else (hook,origin,security,update)
-    code=selected_functions(image_layout(build),(build/'linked.asm').read_text(),names)
+    layout=image_layout(build)
+    names=(hook,origin,security,update)
+    if irq:
+        resolved=[x['name'] for x in layout['functions'] if
+            re.fullmatch(r'preclaim_irq_end(?:\.(?:constprop|isra)\.\d+)?',x['name'])]
+        if len(resolved)!=1:raise ValueError('one actual preclaim IRQ close FUNC required')
+        closer=resolved[0]
+        names+=(dispatch,closer)
+    code=selected_functions(layout,(build/'linked.asm').read_text(),names)
     def calls(source,target):
         return _sites(code[source]['instructions'],target)
     def bracketing(owner,operation):
@@ -731,11 +738,8 @@ def preclaim_trace_linked(build,*,irq=False):
         no_queue_allocation_or_logging=not any(op=='jalr' or re.search(
             r'<[^>]*(?:printk|alloc|Event|notify|timer_|fsm_event)[^>]*>',arg) for _,op,arg in code[hook]['instructions']))
     if irq:
-        from wake_budget_evidence import _body
-        assembly=(build/'linked.asm').read_text()
         checks.update(dispatch_starts_existing_observer=len(calls(dispatch,'ws63_irq_cost_begin'))==1,
-            origin_can_close_existing_observer=len(calls(hook,'preclaim_irq_end'))>=1 and
-                len(_sites(_body(assembly,'preclaim_irq_end'),'ws63_irq_cost_end'))==1)
+            origin_can_close_existing_observer=bool(calls(hook,closer)) and len(calls(closer,'ws63_irq_cost_end'))==1)
     if not all(checks.values()):raise ValueError('preclaim selected call witness '+repr(checks))
     return dict(checks=checks,functions={n:{k:code[n][k] for k in ('address','size')} for n in names},
         scope='Selected sized ELF callsites. Source-owner and timing limits are checked separately.',full_acceptance=False)
