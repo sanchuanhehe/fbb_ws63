@@ -126,8 +126,28 @@ int native_evt_task_gle_iob_rx_cbk(void *task,const void *info)
 int native_evt_task_gle_iob_isr_cbk(uint8_t event,void *task,const void *info)
 { (void)task;(void)info;++trace_native_calls[2];return 100+event; }
 #endif
-unsigned int osal_irq_lock(void) { return nesting++; }
-void osal_irq_restore(unsigned int k) { assert(nesting==k+1); nesting=k; }
+#ifdef WS63_TEST_IRQ_RESTORE
+static unsigned fixture_irq_locks;
+static void (*fixture_after_irq_restore)(void);
+#endif
+unsigned int osal_irq_lock(void)
+{
+#ifdef WS63_TEST_IRQ_RESTORE
+    ++fixture_irq_locks;
+#endif
+    return nesting++;
+}
+void osal_irq_restore(unsigned int k)
+{
+    assert(nesting==k+1); nesting=k;
+#ifdef WS63_TEST_IRQ_RESTORE
+    if(!nesting && fixture_after_irq_restore) {
+        void (*after_restore)(void)=fixture_after_irq_restore;
+        fixture_after_irq_restore=NULL;
+        after_restore();
+    }
+#endif
+}
 int osal_in_interrupt(void) { return (int)in_irq; }
 long osal_get_current_tid(void) { return rx_tid; }
 void *evt_task_comm_env_get(uint16_t h) { return h==3 && present ? env : h==4 && second_present ? second_env : h==1 && parent_present ? parent : NULL; }

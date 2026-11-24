@@ -794,6 +794,11 @@ int __wrap_hci_gle_rx_icb_data(void *message,uint16_t transport_length)
 }
 
 #ifdef WS63_AUDIO_LLCP
+static int cascade_pending(const binding *b)
+{
+    return b->active && (b->parent_dead || b->fault) && !b->cascade_queued;
+}
+
 /* Parent destruction is observed in native context. Enqueue local cleanup
  * only from this task worker, with an allocation-time identity recheck.
  * A prior peer-stop request may be in WAIT_ACK: the formal FSM extension
@@ -802,7 +807,7 @@ static void cascade_parent_loss(void)
 {
     for(unsigned n=0;n<2;n++) {
         unsigned k=osal_irq_lock();binding *b=&links[n];
-        if(!b->active || (!b->parent_dead && !b->fault) || b->cascade_queued || !child_live(b)) {
+        if(!cascade_pending(b) || !child_live(b)) {
             osal_irq_restore(k);continue;
         }
         uint32_t cookie=b->cookie;uint16_t handle=b->iob;osal_irq_restore(k);
@@ -810,7 +815,7 @@ static void cascade_parent_loss(void)
         if(!p) { k=osal_irq_lock();++stats.cascade_alloc_failed;osal_irq_restore(k);continue; }
         *p=0x16;
         k=osal_irq_lock();b=find(handle);
-        if(!b || b->cookie!=cookie || (!b->parent_dead && !b->fault) || b->cascade_queued || !child_live(b)) {
+        if(!b || b->cookie!=cookie || !cascade_pending(b) || !child_live(b)) {
             osal_irq_restore(k);fsm_msg_buf_free(p);continue;
         }
         b->stop_requested=1;b->cascade_queued=1;
@@ -835,6 +840,19 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum)
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     flow_count(&rx_flow.polls);
     flow_stamp(&rx_flow.first_poll_us,&rx_flow.last_poll_us,uapi_tcxo_get_us());
+#endif
+#if defined(WS63_AUDIO_PCM_RX_WAKE_DRAIN) && defined(WS63_AUDIO_LLCP)
+    /* Single-record ingress probes also run before TX. If both bindings are
+     * clear of pending cleanup and the shared FIFO has no borrowed record,
+     * acknowledge only the RX reason in this same interrupt-lock interval.
+     * Any later publication owns its own wake. Pending cleanup keeps the
+     * full identity check and retry path even with an empty FIFO. */
+    if(maximum==1 && !stats.used && !custody.borrowed &&
+       !cascade_pending(&links[0]) && !cascade_pending(&links[1])) {
+        (void)ws63_native_work_receive_drained();
+        osal_irq_restore(k);
+        return AUDIO_OK;
+    }
 #endif
     polling=1; osal_irq_restore(k);
 #ifdef WS63_AUDIO_LLCP

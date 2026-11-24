@@ -1,9 +1,11 @@
 /* Real native ISR/FIFO/custody and real work/event bridge together. Kernel,
  * ROM/EM, timing and transport remain fixtures. No formal PCM/RF success. */
 #define WS63_RX_COMPOSITION_MAIN preserved_rx_handoff_models
+#define WS63_TEST_IRQ_RESTORE 1
 #include "test_rx_handoff_composition.c"
 
 static unsigned inject,host_feed,other,budget=AUDIO_RX_SLOTS,borrow_checks;
+static unsigned poll_lock_count,feed_on_restore;
 static ws63_receive_drain_stats drain_stats(void)
 {
     ws63_receive_drain_stats s;
@@ -32,7 +34,10 @@ static void host_for_drain(void *unused)
     if(other&4u)ws63_native_work_notify_deadline();
     if(other&8u)ws63_native_work_notify_control();
     borrow_checks=drain_stats().checks;
+    unsigned before=fixture_irq_locks;
+    if(feed_on_restore)fixture_after_irq_restore=feed;
     assert(ws63_native_iob_poll_budget(budget)==AUDIO_OK);
+    poll_lock_count=fixture_irq_locks-before;
 }
 static void turn(void)
 { assert(ws63_native_work_kick()==AUDIO_OK);execute_host(); }
@@ -67,12 +72,26 @@ int main(void)
     assert(custody_check().used==2);rx_tid=14;
     notified_turn();rx_tid=15;assert(drain_stats().source_mask==16);rx_tid=14;
     notified_turn();rx_tid=15;assert(!drain_stats().source_mask);rx_tid=14;
-    /* IRQ AFTER an empty/ack bracket must cause a fresh ordinary Host post. */
-    unsigned n=native_callbacks;feed();notified_turn();assert(native_callbacks==n+1);
+    /* An idle one-record probe takes only the FIFO lock and the nested work
+     * acknowledgement. IRQ at its first unlock needs a fresh Host turn. */
+    unsigned n=native_callbacks;turn();assert(poll_lock_count==2 && native_callbacks==n);
+    feed_on_restore=1;turn();feed_on_restore=0;
+    assert(!fixture_after_irq_restore && native_callbacks==n && custody_check().used==1);
+    notified_turn();assert(native_callbacks==n+1);
     /* Cancellation does not acknowledge data or synthesize a free record. */
     feed();assert(ws63_native_work_kick_notified()==AUDIO_OK);work_callback cancel=pending_cancel;
     pending_execute=NULL;rx_tid=15;cancel(pending_instance,0,pending_argument);rx_tid=14;
     notified_turn();rx_tid=15;assert(!drain_stats().source_mask);
+    /* An empty queue must still escalate parent loss. An allocation failure
+     * leaves that cleanup eligible for retry on the next one-record probe. */
+    unsigned stops=stop_requests;
+    ws63_native_iob_parent_retire(1,0);allocation_failure=1;rx_tid=14;
+    turn();assert(poll_lock_count>2 && stop_requests==stops);
+    ws63_native_stats native;ws63_native_iob_stats(&native);
+    assert(!native.used && native.cascade_alloc_failed==1 && !native.cascade_queued);
+    allocation_failure=0;turn();assert(stop_requests==stops+1 && stop_event==0xb004a);
+    turn();assert(poll_lock_count==2 && stop_requests==stops+1);
+    rx_tid=15;
     ws63_receive_drain_stats s=drain_stats(),unchanged=s;
     in_irq=1;assert(ws63_native_work_receive_drained()==AUDIO_E_CONTEXT);
     assert(ws63_native_work_receive_stats(&s)==AUDIO_E_CONTEXT && !memcmp(&s,&unchanged,sizeof(s)));in_irq=0;

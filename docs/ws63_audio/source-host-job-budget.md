@@ -1,3 +1,26 @@
+2026-11-25 单记录 RX 准入缩短空队列路径
+
+上一批实板四份 `RX_ENTRY_SCOPE` 共 11,790 次单记录入口，`PRE_TX_INGRESS` 共
+2,401 次。它们是函数入口次数，尚无空队列快捷分支次数或节省的实板时间。
+本节点缩短原生空 FIFO 路径，帮助减少发送前重复的 Host 工作。
+
+`ws63_native_iob_poll_budget(1)` 在现有 IRQ 锁内确认共享 FIFO 无记录、无回调借用，
+且两个绑定都无待处理父链丢失或运行故障，才走现有 RX 理由确认并返回。只影响启用
+RX wake drain 和 LLCP 的单记录入口。持锁区仍可确认 RX 理由，其他工作理由保留；
+解锁后到来的 ISR 发布自己的唤醒。已有父链或故障标记时，继续执行分配、绑定身份和
+原生 child 存活复核。STOP 准入、FIFO 所有权、完整轮询及各期限均沿用原语义。
+
+8 项相关 ASan/UBSan C 测试、56 项工具测试通过。真实 C FIFO 和 work 组合夹具核对
+空路径仅进入 FIFO 锁及嵌套的工作确认锁；在第一处解锁注入 RX，记录及通知仍会交付给
+下一轮 Host。父链丢失首次分配失败后可重试，且只入队一次。仅换回原 native IOB C
+时新增分支判据失败。夹具中的 IRQ、内核、EM 和 Controller 不是真实硬件时序。
+证据在 `artifacts/ws63-audio/empty-ingress-software-20261125-r1/`。
+
+    cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-empty-ingress-build -DCMAKE_C_COMPILER=clang -DAUDIO_SANITIZERS=ON
+    cmake --build /tmp/ws63-empty-ingress-build --target test_rx_wake_drain
+    ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-empty-ingress-build -R '^RX_wake_ack_actual_native_FIFO_and_work_lease$' --output-on-failure
+    PYTHONPATH=tools/ws63_audio python3 -m unittest test_rx_wake_drain test_source_distribution_evidence test_body_restart_evidence
+
 2026-11-25 deadline 唤醒两板结果
 
 `1c8120e7` 实现，`69a560d1` 冻结。G301/T305 与 G305/T301 各一轮，零重试，
