@@ -148,7 +148,7 @@ def tx_credit_checks(data):
             'scope':'local native retirement/credit accounting only; NOT air outcome, peer RX or end-to-end latency'}
 
 
-def tx_notification_checks(data):
+def tx_notification_checks(data, overdue_source_version=None):
     """Wake plumbing and public outcome accounting, not PCM/air acceptance."""
     names='signals wakes rearms timeouts errors posted executed coalesced context_errors'.split()
     pattern=rb'\[AUDIOPCM\] TX_WAKE '+b' '.join(n.encode()+rb'=(\d+)' for n in names)+rb'(?: submit_signals=(\d+))?(?: deadline_signals=(\d+))?(?: control_signals=(\d+))? irq=0\r?\n'
@@ -174,9 +174,15 @@ def tx_notification_checks(data):
         native=_row(data,'RX_NATIVE','queued irq','PCM')
         checks['receive_notification_accounting']=bool(receive and native and receive['irq']==native['irq']==0 and
             0<=receive['signals']==native['queued']<2**32)
+    source_tag=b'[AUDIOPCM] SOURCE_OVERDUE_WAKE '
+    source_hints=0
+    if source_tag in data or overdue_source_version==1:
+        hint=re.findall(rb'\[AUDIOPCM\] SOURCE_OVERDUE_WAKE version=1 signals=(\d+) scope=boot-level-host-hint irq=0\r?\n',data)
+        checks['overdue_source_notification_accounting']=len(hint)==data.count(source_tag)==1 and int(hint[0])<2**32
+        if checks['overdue_source_notification_accounting']:source_hints=int(hint[0])
     if len(wakes)==1 and ledger['pass']:
         w=wakes[0];s=ledger['ledgers'][0]
-        checks['wake_accounting']=(w['signals']==s['returned']+s['expired']+s['security']+w.get('submit_signals',0)+w.get('deadline_signals',0)+w.get('control_signals',0)+(receive['signals'] if receive else 0) and
+        checks['wake_accounting']=(w['signals']==s['returned']+s['expired']+s['security']+w.get('submit_signals',0)+w.get('deadline_signals',0)+w.get('control_signals',0)+(receive['signals'] if receive else 0)+source_hints and
             0<w['wakes']<=w['signals']+w['rearms'] and w['errors']==w['context_errors']==0 and
             w['posted']>=w['executed']>0)
     if len(results)==len(ends)==1:
@@ -199,6 +205,7 @@ def tx_notification_checks(data):
             'scope':'completion notification and resource-outcome accounting only; unconfirmed is NOT successful TX'}
     if delays:result['public_delays']=delays
     if receive is not None:result['receive_notification']=receive
+    if 'overdue_source_notification_accounting' in checks:result['overdue_source_signals']=source_hints
     return result
 
 

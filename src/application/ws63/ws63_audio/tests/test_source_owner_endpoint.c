@@ -163,6 +163,22 @@ int main(int argc,char **argv)
             after.deadline_preserved==before.deadline_preserved+1 && ws63_native_work_wait()==AUDIO_E_TIMEOUT);
         assert(transmissions==1 && endpoint.submitted==1 && core.stats.credits==2);
         relay_finish();
+    } else if(mode==17) {
+        relay_setup(1);uint64_t origin=endpoint.origin;clock_us=origin-1000;
+        ws63_native_work_stats before,after;ws63_native_work_get_stats(&before);
+        assert(ws63_native_work_kick()==AUDIO_OK && !relay_handoff_pending());
+        clock_us=origin+10;source_hint_fixture=1;relay_run(0);
+        ws63_native_work_get_stats(&after);
+        assert(after.overdue_source_signals==before.overdue_source_signals+1 &&
+            after.deadline_signals==before.deadline_signals && !source_owner.status.attempts);
+        /* No timer IRQ or OS tick delivered. The next ordinary relay owns the
+         * same source index, and the hint does not directly execute it. */
+        assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick()==AUDIO_OK);
+        assert(source_attempt.pending && source_attempt.record.index==0 && source_attempt.record.scheduled_us==origin);
+        relay_run(0);ws63_native_work_get_stats(&after);
+        assert(after.deadline_offers==before.deadline_offers+1 && transmissions==1 && core.stats.credits==2);
+        assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+        relay_finish();
     } else assert(0);
     task_id=15;source_run_closed(3);
     assert(endpoint.source_status_result==AUDIO_OK && !endpoint.source_status.active && !endpoint.source_status.busy);

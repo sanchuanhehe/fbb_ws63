@@ -1,3 +1,28 @@
+2026-11-25 已到期源目标的任务唤醒
+
+复查上一批四份选定 UART，按 parent、generation、index、ticket、post 以及原 timer
+token 关联 16 个前缀。5 个同目标实际挂载开始时已经迟到，均使用原 50 μs 最短等待；
+11 个提前挂载的 timer1 软件入口在目标后 17～27 μs。部分样本进入生产任务仍更晚。
+这批只保存每板最后一代首四个有身份的样本，不能外推至全部 525 次 claim 前过期。
+逐条证据与可重放脚本见 `artifacts/ws63-audio/source-overdue-wake-software-20261125-r2/`
+的 `late-arm-prefix.json` 和 `late-arm-prefix.py`。
+
+已发布的源 lease 选择原绝对源目标，且没有更早或等时的 RX/播放目标时，在既有
+timer1 装载成功后复用当时的 TCXO 判据。若目标已经到期，在同一 IRQ 锁范围内由已在
+执行的 Host 项设置一次既有 deadline 理由，交给正常生产任务。每代只对每个前进的
+源目标提示一次，已存在同类理由时合并。原 timer1 arm、回调、退役以及其他目标仲裁
+均保留。通知不授予源 lease、credit 或发送权限，生产端仍检查状态、序号和期限。
+共享 timer 读数和 50 μs 下限没有扩大，其他缓存、r1、2 ms、时隙和源相位均沿用。
+
+新构建版本 `pcm_source_overdue_wake_version=1` 要求冷报告中单列 `SOURCE_OVERDUE_WAKE`。
+Host 提示纳入总事件通知账，`DEADLINE fired` 仍只和真实 timer 通知计数对应。该计数
+是已请求的任务通知次数，不能当作节省的时间、成功 TX 或交付帧数。
+
+30 项定向 ASan/UBSan 主机 C 和 191 项工具测试通过。覆盖还在未来的 50 μs 最短
+arm、过期提示、取消和跨代次、陈旧请求、ISR 兜底以及不等待第二次 timer IRQ 的实际
+work/endpoint 夹具。首份 C 构建曾因 ccache 目录只读退出，使用禁用 ccache 的新目录
+成功，原输出保留。内核、控制器、硬件 timer 与时钟在主机测试中使用夹具。
+
 2026-11-25 空 RX 路径两板对照
 
 `de579e404` 实现，`1567803d0` 冻结。G301/T305 与 G305/T301 各一轮，零重试，

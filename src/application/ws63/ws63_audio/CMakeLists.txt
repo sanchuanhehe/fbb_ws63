@@ -4230,7 +4230,8 @@ add_executable(test_source_arm_deadline tests/test_native_deadline.c)
 target_include_directories(test_source_arm_deadline PRIVATE include core platform tests/native_stubs)
 target_compile_definitions(test_source_arm_deadline PRIVATE WS63_AUDIO_PCM_RELAY_SOURCE=1
     WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_TX_IRQ_COST=1
-    WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_R1_FAILURES=1)
+    WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_R1_FAILURES=1
+    WS63_AUDIO_PCM_SOURCE_OWNER=1)
 target_compile_options(test_source_arm_deadline PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
 if(AUDIO_SANITIZERS)
     target_compile_options(test_source_arm_deadline PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -4322,7 +4323,7 @@ if(AUDIO_SANITIZERS)
     target_compile_options(test_source_owner_endpoint PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(test_source_owner_endpoint PRIVATE -fsanitize=address,undefined)
 endif()
-foreach(source_owner_case RANGE 0 16)
+foreach(source_owner_case RANGE 0 17)
     add_test(NAME source_owner_actual_relay_lifecycle_${source_owner_case} COMMAND test_source_owner_endpoint ${source_owner_case})
 endforeach()
 

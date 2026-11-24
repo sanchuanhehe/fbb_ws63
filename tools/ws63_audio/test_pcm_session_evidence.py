@@ -257,6 +257,15 @@ class TxCreditEvidence(unittest.TestCase):
                         (b'tx_error=5',b'tx_error=0')):
             self.assertFalse(tx_notification_checks(data.replace(old,new))['pass'],(old,new))
         self.assertFalse(tx_notification_checks(data+data)['pass'])
+        hint=b'[AUDIOPCM] SOURCE_OVERDUE_WAKE version=1 signals=1 scope=boot-level-host-hint irq=0\n'
+        self.assertFalse(tx_notification_checks(data,overdue_source_version=1)['pass'])
+        self.assertFalse(tx_notification_checks(data+hint)['pass'])
+        with_hint=data.replace(b'signals=4',b'signals=5')+hint
+        self.assertTrue(tx_notification_checks(with_hint)['pass'])
+        self.assertEqual(tx_notification_checks(with_hint,overdue_source_version=1)['overdue_source_signals'],1)
+        self.assertFalse(tx_notification_checks(with_hint+hint)['pass'])
+        for corrupted in (hint.replace(b'irq=0',b'irq=1'),hint.replace(b'signals=1',b'signals=4294967296'),b''):
+            self.assertFalse(tx_notification_checks(with_hint.replace(hint,corrupted))['pass'])
         modern=(data.replace(b'signals=4',b'signals=9').replace(b'context_errors=0 irq=0',b'context_errors=0 submit_signals=5 irq=0')+
                 b'[AUDIOPCM] TX_PUBLIC_DELAY samples=5 invalid=0 sum_us=1000 max_us=300 scope=local-tcxo irq=0\n')
         self.assertTrue(tx_notification_checks(modern)['pass'])

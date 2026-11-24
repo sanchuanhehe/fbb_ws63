@@ -1000,6 +1000,21 @@ static void notify(unsigned source)
 void ws63_native_work_notify(void) { notify(0); }
 void ws63_native_work_notify_receive(void) { notify(4); }
 void ws63_native_work_notify_deadline(void) { notify(2); }
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+void ws63_native_work_notify_source_due(void)
+{
+    unsigned key=osal_irq_lock();
+    if(osal_in_interrupt() || !work.have_tid || work.host_tid!=osal_get_current_tid() ||
+       !work.pending || work.producing || work.instance!=g_gle_fsminst) {
+        ++work.stats.context_errors;
+    } else if(work.enabled && work.signal_enabled && !(work.dirty&SOURCE_DEADLINE_WAKE)) {
+        work.dirty|=SOURCE_DEADLINE_WAKE;
+        ++work.stats.signals;++work.stats.overdue_source_signals;
+        signal_locked();
+    }
+    osal_irq_restore(key);
+}
+#endif
 static void notify_task(unsigned source)
 {
     if(osal_in_interrupt()) {

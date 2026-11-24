@@ -884,6 +884,11 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     source_host_due(host_due);
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    if(source_relay.lease && source_relay.generation==endpoint.tx.generation &&
+       (!host_due || host_due>source_due))
+        return ws63_native_deadline_at_source(endpoint.tx.generation,source_due);
+#endif
     return ws63_native_deadline_at(endpoint.tx.generation,source_due);
 }
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM

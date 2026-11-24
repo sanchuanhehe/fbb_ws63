@@ -60,7 +60,7 @@ typedef struct {
     uint32_t control_signals;
     uint32_t receive_signals;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
-    uint32_t deadline_preserved,deadline_offers;
+    uint32_t deadline_preserved,deadline_offers,overdue_source_signals;
 #endif
 } ws63_native_work_stats;
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user);
@@ -144,6 +144,11 @@ void ws63_native_work_notify_control(void); /* task-only copied control event/re
 audio_result ws63_native_work_defer_control(void);
 #endif
 void ws63_native_work_notify_deadline(void); /* bounded timer IRQ wake only */
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+/* Owned Host task hint. Shares the deadline reason, with separate accounting
+ * from timer1 callbacks. Does not dispatch, grant a lease or move a due. */
+void ws63_native_work_notify_source_due(void);
+#endif
 void ws63_native_work_notify_submission(void); /* task-only successful admission */
 audio_result ws63_native_work_wait(void);
 void ws63_native_work_get_stats(ws63_native_work_stats *out);

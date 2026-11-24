@@ -119,6 +119,16 @@ audio_result ws63_native_deadline_ensure(uint32_t g)
 { return deadline_active?(g==deadline_gen?AUDIO_OK:AUDIO_E_STALE):ws63_native_deadline_begin(g); }
 audio_result ws63_native_deadline_at(uint32_t g,uint64_t due)
 { assert(deadline_active && g==deadline_gen);++deadline_at_calls;if(deadline_at_result)return deadline_at_result;deadline_due=due;return AUDIO_OK; }
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+static unsigned source_hint_fixture,source_deadline_calls;
+audio_result ws63_native_deadline_at_source(uint32_t g,uint64_t due)
+{
+    ++source_deadline_calls;
+    audio_result r=ws63_native_deadline_at(g,due);
+    if(source_hint_fixture && r==AUDIO_OK && clock_us>=due)ws63_native_work_notify_source_due();
+    return r;
+}
+#endif
 audio_result ws63_native_deadline_cancel(void) { if(cancel_result)return cancel_result;deadline_active=0;return AUDIO_OK; }
 audio_result ws63_native_deadline_quiescent(void)
 { return timer_quiet?timer_quiet:(deadline_active || deadline_stuck?AUDIO_E_BUSY:AUDIO_OK); }

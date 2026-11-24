@@ -26,6 +26,11 @@ audio_result ws63_native_deadline_begin(uint32_t generation);
  * generation or hides a sticky failure. Used by the pending START candidate. */
 audio_result ws63_native_deadline_ensure(uint32_t generation);
 audio_result ws63_native_deadline_at(uint32_t generation,uint64_t absolute_us);
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+/* Same absolute timer and retirement, with a bounded task wake for a newly
+ * overdue source target. Only the actual source selector may call this. */
+audio_result ws63_native_deadline_at_source(uint32_t generation,uint64_t absolute_us);
+#endif
 audio_result ws63_native_deadline_cancel(void);
 /* Healthy retained timer, no live arm/admission; sticky timer faults reject. */
 audio_result ws63_native_deadline_quiescent(void);

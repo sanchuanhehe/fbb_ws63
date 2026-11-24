@@ -111,6 +111,18 @@ static void relay_host(void *unused)
     if(scope_only) {
         assert(ws63_native_work_source_scope(endpoint.parent_generation,endpoint.tx.generation,3000)==AUDIO_OK);return;
     }
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    if(source_hint_fixture) {
+        uint64_t due=endpoint.origin;
+        unsigned prior=source_deadline_calls;
+        order_receive_result=AUDIO_OK;order_receive_due=due;
+        assert(arm_stream_deadline(due)==AUDIO_OK && deadline_due==due && source_deadline_calls==prior);
+        order_receive_due=due+1000;
+        assert(arm_stream_deadline(due)==AUDIO_OK && deadline_due==due && source_deadline_calls==prior+1);
+        assert(arm_stream_deadline(due)==AUDIO_OK && source_deadline_calls==prior+2); /* coalesces */
+        order_receive_result=AUDIO_E_BUSY;source_hint_fixture=0;return;
+    }
+#endif
     if(request_start) {
         request_start=0;assert(audio_request(&core,AUDIO_START,NULL)==AUDIO_OK);
         assert(audio_poll(&core)==AUDIO_OK);return;
