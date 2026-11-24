@@ -9788,6 +9788,16 @@ RX FIFO wake consumption (--pcm-rx-wake-drain, default OFF):
   not SDU success or proven timing benefit. Hardware is a separately frozen
   campaign with ordinary authorized flash/reset tools and retirement receipts.
 
+Overdue source wake with the retained PCM owner (--pcm-source-owner):
+  Build manifests carry pcm_source_overdue_wake_version. The current v2 cold
+  report counts deadline reasons retained for the existing Host release wake.
+  The archived v1 report counts early task EventWrite calls separately from
+  timer1 IRQs. Keep the distinction when comparing UART reports.
+  Read-only replay uses source_owner_accounting.py with the frozen run
+  directory and a new output JSON. That tool requires both completed roles.
+  The build and offline reader do not flash or reset a board. The hardware
+  configuration and reproduction commands are in source-host-job-budget.md.
+
 Standard known-peer server (DEVICE_SERVER v1, discovery radio scope v3):
   build_audio.py NAME --control-node 2 --service-db --service-properties
     --service-config --service-channel --pcm-session --startup-policy ready-gate

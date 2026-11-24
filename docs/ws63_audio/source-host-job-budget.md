@@ -12,6 +12,14 @@ Host 项、改变 RX/播放优先级或延长窗口。
 实板账独立重算一致。首份 v2 工具回归捕获报告前缀的正则转义错误，修正后原 v1
 及 v2 检查均通过。证据见 `artifacts/ws63-audio/source-overdue-release-software-20261125-r1/`。
 
+双 SDK 实际链接检查核对源请求入口及原 timer start，源请求函数无直接 EventWrite。
+两板 v1 当前镜像、完整应用区回读和资源退休均通过。固定配置
+`tools/ws63_audio/configs/pcm-source-overdue-release.json` 继续 G301/T305、G305/T301 各
+一轮，320B/10ms 双向加密，每板两段名义 3 秒，40 秒仅观察，零重试。原发收窗口、时隙、
+缓存、r1、credit 和安全门不变，写入范围 `[0x230000,0x3dd000)`，只操作 301/305。
+源码、SDK 镜像和预检记录见 `artifacts/ws63-audio/source-overdue-release-sdk-20261125-r1/`
+与 `source-overdue-release-hardware-20261125-r1/`。
+
 2026-11-25 已到期源目标唤醒 v1 的两板结果
 
 `e27553cd8` 实现，`a5d5e6e25` 冻结。G301/T305、G305/T301 各执行一轮 320B/10ms
