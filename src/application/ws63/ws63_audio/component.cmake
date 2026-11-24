@@ -1883,6 +1883,19 @@ if("$ENV{WS63_AUDIO_NATIVE_CANCEL_SOURCE}" STREQUAL "1")
 endif()
 
 # Observation only: the core lends its already-read dispatch clock.
+if("$ENV{WS63_AUDIO_PCM_PRECLAIM_TRACE}" STREQUAL "1")
+    foreach(required WS63_AUDIO_PCM_CORE_DISPATCH WS63_AUDIO_PCM_SOURCE_OWNER
+            WS63_AUDIO_PCM_SECURE WS63_AUDIO_PCM_BODY_MEDIA_UPDATE)
+        if(NOT "$ENV{${required}}" STREQUAL "1")
+            message(FATAL_ERROR "Preclaim trace requires retained source dispatch and secure BODY MEDIA")
+        endif()
+    endforeach()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_PRECLAIM_TRACE=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_CORE_DISPATCH}" STREQUAL "1")
     foreach(required WS63_AUDIO_PCM_BODY_PERIODIC WS63_AUDIO_PCM_RELAY_SOURCE WS63_AUDIO_PCM_POST_PHASES
             WS63_AUDIO_PCM_PRE_TX_INGRESS WS63_AUDIO_PCM_NORMAL_STOP WS63_AUDIO_NATIVE_EVENT_SOURCE WS63_AUDIO_NATIVE_CANCEL_SOURCE)

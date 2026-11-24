@@ -24,6 +24,9 @@ static audio_result platform_transmit(void *u,uint32_t gen,uint32_t ticket,const
     if(!attached || host_task!=osal_get_current_tid() || osal_in_interrupt())return AUDIO_E_CONTEXT;
     uint64_t generated=0;
     audio_result r=audio_backend_tx_origin(&instance,gen,ticket,&generated);
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+    if(r==AUDIO_OK)ws63_native_work_source_preclaim(gen,ticket,WS63_PRECLAIM_ORIGIN);
+#endif
     return r!=AUDIO_OK?r:audio_session_backend_transmit_origin(&session,gen,ticket,p,n,generated,deadline);
 }
 #endif

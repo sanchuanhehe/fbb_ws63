@@ -173,6 +173,51 @@ def dispatch_observation(data,core,version=0):
         scope='first4 each STOP; existing dispatch sample before input borrow,not native acceptance/CPU/RF or budget guarantee',full_population=False,CPU_bound=False,full_acceptance=False)
 
 
+PRECLAIM_STAMPS=('origin_us','security_enter_us','security_leave_us','update_enter_us','update_leave_us')
+
+
+def preclaim_trace_policy(build):
+    version=build.get('pcm_preclaim_trace_version',0)
+    if type(version) is not int or version not in (0,1):
+        raise ValueError('typed preclaim trace0/1 required')
+    if version and (dispatch_policy(build)!=1 or build.get('pcm_secure_experiment') is not True or
+            any(type(build.get(k)) is not int or build[k]!=1 for k in ('pcm_source_owner_version','pcm_body_media_update_version'))):
+        raise ValueError('preclaim trace requires retained source dispatch and secure BODY MEDIA')
+    return version
+
+
+def preclaim_trace_observation(data,dispatch,version):
+    from wake_budget_evidence import rows
+    tag='CYCLE_PRECLAIM'
+    if type(version) is not int or version not in (0,1):
+        raise ValueError('typed preclaim trace0/1 required')
+    if not version:
+        return dict(selected=False,observation_pass=b'[AUDIOPCM] CYCLE_PRECLAIM ' not in data,full_acceptance=False)
+    records=[];errors=[]
+    identity='index parent generation slot source_index ticket post'.split()
+    fields='version '+' '.join([*identity,'used','invalid',*PRECLAIM_STAMPS,'irq'])
+    try:
+        if not dispatch['selected'] or not dispatch['observation_pass']:
+            raise ValueError('validated core dispatch prefix required')
+        observed=rows(data,tag,fields)
+        expected=dispatch['records']
+        if not observed or len(observed)!=len(expected):
+            raise ValueError('complete set of retained preclaim rows required')
+        for row,d in zip(observed,expected):
+            if set(row)!=set(fields.split()) or row['version']!=1 or row['irq'] or row['invalid'] or any(
+                    row[k]!=d['record'][k] for k in identity):
+                raise ValueError('preclaim recorder or identity failure')
+            used=row['used'];times=[row[k] for k in PRECLAIM_STAMPS]
+            if not 0<=used<=len(times) or any(times[used:]) or times[:used]!=sorted(times[:used]) or not all(
+                    0<d['record']['dispatch_us']<=at<=d['core']['return_us']<2**64 for at in times[:used]):
+                raise ValueError('preclaim stamp outside owning dispatch')
+            records.append(dict(record=row,complete=used==len(times)))
+    except (KeyError,TypeError,ValueError) as exc:
+        errors.append(str(exc))
+    return dict(selected=True,records=records,errors=errors,observation_pass=not errors,
+        complete_samples=sum(r['complete'] for r in records),full_population=False,full_acceptance=False)
+
+
 def critical_path(timing):
     """Join existing bounded observers, never nearby tickets or marginal maxima.
 
@@ -280,7 +325,7 @@ def critical_path(timing):
         full_population=False,CPU_bound=False,physical_bound_verified=False,causation_proven=False,full_acceptance=False)
 
 
-def preclaim_observation(path,dispatch,arm):
+def preclaim_observation(path,dispatch,arm,trace=None):
     """Locate the first sampled crossing of the same ticket's collection cutoff."""
     rows=[];errors=[]
     try:
@@ -289,6 +334,10 @@ def preclaim_observation(path,dispatch,arm):
         key=lambda r:(r['parent'],r['generation'],r['ticket'],r['post'])
         dispatched={key(d['record']):d for d in dispatch['records']}
         arms={key(a['record']):a for a in arm.get('samples',[])}
+        extra={}
+        if trace and trace['selected']:
+            if not trace['observation_pass']:raise ValueError('preclaim trace witness rejected')
+            extra={key(x['record']):x['record'] for x in trace['records']}
         if len(dispatched)!=len(dispatch['records']) or len(arms)!=len(arm.get('samples',[])):
             raise ValueError('duplicate dispatch or timer identity')
         seen=set()
@@ -305,8 +354,16 @@ def preclaim_observation(path,dispatch,arm):
                 core['backend_us']<=core['entry_us']<=dispatch_at<=t['SDU_claim_before']<=t['SDU_claim_after']<=core['return_us']):
                 raise ValueError('same-ticket core entry, dispatch and receipt do not bracket')
             stages=[(s,t[s]) for s in ('due','generation_complete','Host_entry','flush_entry','session_refresh_done')]
-            stages.extend((('core_entry',core['entry_us']),('core_dispatch',dispatch_at),
-                ('SDU_claim_before',t['SDU_claim_before']),('SDU_claim_after',t['SDU_claim_after'])))
+            stages.extend((('core_entry',core['entry_us']),('core_dispatch',dispatch_at)))
+            sample=extra.get(identity)
+            if extra:
+                if not sample or sample['used']!=len(PRECLAIM_STAMPS):
+                    raise ValueError('same-ticket receipt lacks a complete selected preclaim trace')
+                new_stamps=[(k.removesuffix('_us'),sample[k]) for k in PRECLAIM_STAMPS[:sample['used']]]
+                if new_stamps[-1][1]>t['SDU_claim_before']:
+                    raise ValueError('preclaim witness later than receipt')
+                stages.extend(new_stamps)
+            stages.extend((('SDU_claim_before',t['SDU_claim_before']),('SDU_claim_after',t['SDU_claim_after'])))
             group=r['original_collection']
             cutoff=group['cutoff_us'] if group['assigned'] else None
             margins=None;crossing=None;status='UNKNOWN_NO_ASSIGNED_WINDOW'
@@ -501,7 +558,7 @@ def main():
             build=json.loads(build_raw)
             owner=b['timing']['source_flush']['record']
             arm=arm_observation(raw,owner['parent'],owner['generation'],build.get('pcm_source_arm_version',0))
-            boards[serial]['preclaim']=preclaim_observation(q,b['formal']['source_core_dispatch'],arm)
+            boards[serial]['preclaim']=preclaim_observation(q,b['formal']['source_core_dispatch'],arm,b['formal'].get('preclaim_trace'))
         if args.budget_partition:
             boards[serial]['residency_bounds']=[dict(parent=r['parent'],generation=r['generation'],ticket=r['ticket'],
                 source_index=r['source_index'],outcome=r['outcome'],measured=r['cost_measured'],
@@ -569,6 +626,34 @@ def dispatch_linked(build):
         hook_lock=bool(_sites(hook,'__wrap_osal_irq_lock')) and bool(_sites(hook,'__wrap_osal_irq_restore')))
     if not all(checks.values()):raise ValueError('core dispatch selected witness '+repr(checks))
     return dict(checks=checks,functions={n:{k:code[n][k] for k in ('address','size')} for n in actual},scope='selected sized call/clock-free record witnesses;not full CFG or temporal proof',full_acceptance=False)
+
+
+def preclaim_trace_linked(build):
+    from pathlib import Path
+    from kernel_context_evidence import image_layout,selected_functions
+    from wake_budget_evidence import _sites
+    build=Path(build)
+    hook='ws63_native_work_source_preclaim'
+    origin='platform_transmit'
+    security='audio_session_backend_transmit_origin'
+    update='ws63_service_update_submit_periodic'
+    names=(hook,origin,security,update)
+    code=selected_functions(image_layout(build),(build/'linked.asm').read_text(),names)
+    def calls(source,target):
+        return _sites(code[source]['instructions'],target)
+    def bracketing(owner,operation):
+        points=calls(owner,hook);witness=calls(owner,operation)
+        return len(points)==2 and len(witness)==1 and points[0]<witness[0]<points[1]
+    origin_points=calls(origin,hook);origin_query=calls(origin,'audio_backend_tx_origin')
+    checks=dict(origin_after_query=len(origin_points)==len(origin_query)==1 and origin_query[0]<origin_points[0],
+        secure_bracket=bracketing(security,'audio_service_session_security_ready'),
+        update_bracket=bracketing(update,'ws63_native_iob_update_timeline'),
+        one_local_clock_site=len(calls(hook,'uapi_tcxo_get_us'))==1,
+        no_queue_allocation_or_logging=not any(op=='jalr' or re.search(
+            r'<[^>]*(?:printk|alloc|Event|notify|timer_|fsm_event)[^>]*>',arg) for _,op,arg in code[hook]['instructions']))
+    if not all(checks.values()):raise ValueError('preclaim selected call witness '+repr(checks))
+    return dict(checks=checks,functions={n:{k:code[n][k] for k in ('address','size')} for n in names},
+        scope='Selected sized ELF callsites. Source-owner and timing limits are checked separately.',full_acceptance=False)
 
 
 if __name__=='__main__':raise SystemExit(main())

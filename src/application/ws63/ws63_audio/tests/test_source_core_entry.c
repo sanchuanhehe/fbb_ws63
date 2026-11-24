@@ -40,6 +40,26 @@ static void measured(void *p)
     if(index<4)assert(ws63_native_work_source_dispatch(stream,index+1,1400)==AUDIO_E_BUSY);
     assert(clock_calls==calls);
 #endif
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+    ws63_native_work_source_preclaim(stream+1,index+1,WS63_PRECLAIM_ORIGIN);
+    ws63_native_work_source_preclaim(stream,index+2,WS63_PRECLAIM_ORIGIN);
+    tid=8;ws63_native_work_source_preclaim(stream,index+1,WS63_PRECLAIM_ORIGIN);tid=7;
+    irq=1;ws63_native_work_source_preclaim(stream,index+1,WS63_PRECLAIM_ORIGIN);irq=0;
+    assert(clock_calls==calls);
+    if(index<4) {
+        unsigned limit=trial==1?2u:WS63_PRECLAIM_POINTS;
+        for(unsigned i=0;i<limit;i++) {
+            clock_us=trial==2?1299:1301u+i;
+            ws63_native_work_source_preclaim(stream,index+1,(ws63_preclaim_stage)i);
+            if(trial==2)break;
+        }
+        assert(clock_calls==calls+(trial==2?1u:limit));
+    } else {
+        ws63_native_work_source_preclaim(stream,index+1,WS63_PRECLAIM_ORIGIN);
+        assert(clock_calls==calls);
+    }
+    calls=clock_calls;
+#endif
     ws63_source_core_entry out,old;memset(&out,0xa5,sizeof(out));old=out;
     assert(ws63_native_work_source_core_read(20,stream,&out)==AUDIO_E_BUSY && !memcmp(&out,&old,sizeof(out)));
     assert(ws63_native_work_source_core_entry(stream+1,1200,AUDIO_OK)==AUDIO_E_STALE);
@@ -69,6 +89,14 @@ int main(void)
 #ifdef WS63_AUDIO_PCM_CORE_DISPATCH
     assert(d.dispatch_us[0]==1300 && !d.dispatch_us[1] && !d.dispatch_us[2] && d.dispatch_us[3]==1300);
 #endif
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+    assert(d.preclaim[0].used==WS63_PRECLAIM_POINTS && !d.preclaim[0].invalid);
+    assert(d.preclaim[0].us[WS63_PRECLAIM_ORIGIN]==1301 && d.preclaim[0].us[WS63_PRECLAIM_UPDATE_LEAVE]==1305);
+    assert(!d.preclaim[1].used && !d.preclaim[2].used); /* invalid core result cannot publish stamps */
+    assert(d.preclaim[3].used==WS63_PRECLAIM_POINTS);
+    ws63_native_work_source_preclaim(1,5,WS63_PRECLAIM_ORIGIN);
+    assert(clock_calls==calls);
+#endif
     assert(ws63_native_work_source_core_read(20,2,&d)==AUDIO_E_STALE && !memcmp(&old,&d,sizeof(d)));
     tid=9;assert(ws63_native_work_source_core_read(20,1,&d)==AUDIO_E_CONTEXT);tid=7;
     irq=1;assert(ws63_native_work_source_core_read(20,1,&d)==AUDIO_E_CONTEXT);irq=0;
@@ -78,6 +106,9 @@ int main(void)
     source_core=old;stream=2;job_index=0;trial=0;invoke();tid=7;
     assert(ws63_native_work_source_core_read(20,1,&d)==AUDIO_E_STALE);
     assert(ws63_native_work_source_core_read(20,2,&d)==AUDIO_OK && d.jobs==1 && d.complete==1 && d.samples==1);
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+    assert(d.preclaim[0].used==WS63_PRECLAIM_POINTS && !d.preclaim[1].used);
+#endif
     assert(old.jobs==5 && old.generation==1 && old.samples==4);
     assert(ws63_native_work_stop()==AUDIO_OK && !depth && !irq);
     puts("existing core-entry metadata: owner,clock-free,partial,stale,overflow,STOP/new scope;not RF or latency proof");

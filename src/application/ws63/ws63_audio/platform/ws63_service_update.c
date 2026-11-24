@@ -4,6 +4,9 @@
 #include "ws63_audio_backend.h"
 #include "tcxo.h"
 #include <string.h>
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+#include "ws63_native_work.h"
+#endif
 
 /* Internal resource policy only; also called under IRQ exclusion at native
  * START. No Host lookups, application callbacks, printing or waits here. */
@@ -404,13 +407,21 @@ audio_result ws63_service_update_submit_periodic(ws63_service_channel *s,const w
     if(request->parent!=s->generation || request->generation!=s->stream_generation ||
        request->handle!=s->native.handle)return AUDIO_E_STALE;
     ws63_iob_update_install *m=&s->update.install;
-    if(m->bound) {
+    const unsigned bound=m->bound;
+    audio_iob_collect_cutover t;
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+    ws63_native_work_source_preclaim(request->generation,request->ticket,WS63_PRECLAIM_UPDATE_ENTER);
+#endif
+    if(bound) {
         if(m->core.active && (request->generation!=m->media_generation || s->rx_epoch!=m->media_epoch))return AUDIO_E_STALE;
-        audio_iob_collect_cutover t;audio_result r=ws63_native_iob_update_timeline(m,&t);
+        audio_result r=ws63_native_iob_update_timeline(m,&t);
         if(r!=AUDIO_OK)return r;
-        if(t.new_origin>t.old_origin)return ws63_service_timing_submit_periodic_cutover(&s->timing,s->acb,
-            &t,!s->role,&s->tx_sdus,request);
     }
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+    ws63_native_work_source_preclaim(request->generation,request->ticket,WS63_PRECLAIM_UPDATE_LEAVE);
+#endif
+    if(bound && t.new_origin>t.old_origin)return ws63_service_timing_submit_periodic_cutover(&s->timing,s->acb,
+        &t,!s->role,&s->tx_sdus,request);
     return ws63_service_timing_submit_periodic(&s->timing,s->acb,&s->native.wire,!s->role,
         s->native.origin_group,&s->tx_sdus,request);
 }

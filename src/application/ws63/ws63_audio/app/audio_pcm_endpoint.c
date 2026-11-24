@@ -1939,6 +1939,16 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
             prefix,index,sc->parent,sc->generation,j,s->index,s->ticket,s->post,
             (unsigned long long)sc->dispatch_us[j]);
 #endif
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+        const ws63_source_preclaim *p=&sc->preclaim[j];
+        osal_printk("[%s] CYCLE_PRECLAIM version=1 index=%u parent=%u generation=%u slot=%u source_index=%u ticket=%u post=%u used=%u invalid=%u origin_us=%llu security_enter_us=%llu security_leave_us=%llu update_enter_us=%llu update_leave_us=%llu irq=0\r\n",
+            prefix,index,sc->parent,sc->generation,j,s->index,s->ticket,s->post,p->used,p->invalid,
+            (unsigned long long)p->us[WS63_PRECLAIM_ORIGIN],
+            (unsigned long long)p->us[WS63_PRECLAIM_SECURITY_ENTER],
+            (unsigned long long)p->us[WS63_PRECLAIM_SECURITY_LEAVE],
+            (unsigned long long)p->us[WS63_PRECLAIM_UPDATE_ENTER],
+            (unsigned long long)p->us[WS63_PRECLAIM_UPDATE_LEAVE]);
+#endif
     }
 #endif
     const ws63_stopped_tx_rejections *tr=&n->tx_rejections;

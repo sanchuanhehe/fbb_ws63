@@ -1,6 +1,9 @@
 #include "audio_ws63_profile.h"
 #include "audio_session_backend.h"
 #include "audio_service_session.h"
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+#include "ws63_native_work.h"
+#endif
 #ifdef WS63_AUDIO_PCM_START_HOLD
 #include "ws63_native_deadline.h"
 #endif
@@ -217,7 +220,13 @@ static audio_result transmit(void *user,uint32_t gen,uint32_t ticket,const uint8
     audio_session_backend *b=user;
     if(!b || !b->attached || b->released || b->fault || b->active)return AUDIO_E_STATE;
 #ifdef WS63_AUDIO_PCM_SECURE
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+    if(known)ws63_native_work_source_preclaim(gen,ticket,WS63_PRECLAIM_SECURITY_ENTER);
+#endif
     audio_result security=audio_service_session_security_ready(b->parent_generation);
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+    if(known)ws63_native_work_source_preclaim(gen,ticket,WS63_PRECLAIM_SECURITY_LEAVE);
+#endif
     if(security!=AUDIO_OK)return fault(b,security);
 #endif
     return known?audio_service_session_pcm_submit_origin(gen,ticket,p,n,generated,deadline):

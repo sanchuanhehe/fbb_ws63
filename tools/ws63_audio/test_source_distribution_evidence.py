@@ -256,6 +256,31 @@ class PreclaimTests(unittest.TestCase):
         self.assertFalse(preclaim_observation(path,d,a)['observation_pass'])
 
 
+    def test_instrumented_security_crossing_uses_captured_boundaries(self):
+        from source_distribution_evidence import preclaim_trace_observation,PRECLAIM_STAMPS
+        path,dispatch,arm=self.fixture()
+        dispatch['records'][0]['record'].update(index=1,slot=0)
+        row=dict(version=1,**{k:dispatch['records'][0]['record'][k] for k in
+            ('index','slot','parent','generation','source_index','ticket','post')},used=5,invalid=0,irq=0)
+        row.update(zip(PRECLAIM_STAMPS,(1051,1053,1063,1066,1068)))
+        def parse(r):
+            raw=('[AUDIOPCM] CYCLE_PRECLAIM '+' '.join(f'{k}={v}' for k,v in r.items())+'\n').encode()
+            return preclaim_trace_observation(raw,dispatch,1)
+        trace=parse(row)
+        self.assertTrue(trace['observation_pass'],trace)
+        result=preclaim_observation(path,dispatch,arm,trace)
+        self.assertTrue(result['observation_pass'],result)
+        self.assertEqual(result['records'][0]['first_late_interval'],dict(previous='security_enter',first_late='security_leave'))
+        self.assertFalse(parse(dict(row,ticket=23))['observation_pass'])
+        self.assertFalse(parse(dict(row,invalid=1))['observation_pass'])
+        self.assertFalse(parse(dict(row,origin_us=1049))['observation_pass'])
+        self.assertFalse(preclaim_observation(path,dispatch,arm,parse(dict(row,update_leave_us=1071)))['observation_pass'])
+        trace=parse(dict(row,used=4,update_leave_us=0))
+        self.assertTrue(trace['observation_pass'])
+        self.assertEqual(trace['complete_samples'],0)
+        self.assertFalse(preclaim_observation(path,dispatch,arm,trace)['observation_pass'])
+
+
 class CoreEntryTests(unittest.TestCase):
     def fixture(self):
         from source_distribution_evidence import core_observation

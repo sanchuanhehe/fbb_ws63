@@ -61,6 +61,8 @@ def observation(data,build,node):
     core_entry=core_observation(data,windows,distribution,cv) if cv or b'[AUDIOPCM] CYCLE_CORE_ENTRY ' in data else None
     from source_distribution_evidence import dispatch_policy,dispatch_observation
     dispatch_version=dispatch_policy(build);dispatch=dispatch_observation(data,core_entry,dispatch_version)
+    from source_distribution_evidence import preclaim_trace_policy,preclaim_trace_observation
+    preclaim=preclaim_trace_observation(data,dispatch,preclaim_trace_policy(build))
     # A rejected diagnostic component must still fail the strict observation,
     # but must not erase separately decoded PCM/STOP/native evidence. In
     # particular, one partial source job is not proof of zero received PCM or
@@ -113,6 +115,7 @@ def observation(data,build,node):
     if owner_version or not owner['observation_pass']:checks['source_owner']=owner['observation_pass']
     if core_entry:checks['source_core_entry']=core_entry['observation_pass']
     if not dispatch['observation_pass']:checks['source_core_dispatch']=False
+    if preclaim['selected'] or not preclaim['observation_pass']:checks['preclaim_trace']=preclaim['observation_pass']
     if public_rejections:checks['public_source_rejection_records']=public_rejections['pass']
     if normal_stop['selected'] or b'[AUDIOPCM] NORMAL_STOP_SCOPE ' in data:checks['normal_STOP']=normal_stop['observation_pass']
     streams=[]
@@ -129,6 +132,7 @@ def observation(data,build,node):
         **({'source_core_entry':core_entry} if core_entry else {}),
         **({'source_owner':owner} if owner_version or not owner['observation_pass'] else {}),
         **({'source_core_dispatch':dispatch} if dispatch_version else {}),
+        **({'preclaim_trace':preclaim} if preclaim['selected'] else {}),
         **({'public_source_rejection_version':1,'public_source_rejections':public_rejections}
             if public_rejections else {}),
         **({'evidence_failure':dict(version=1,component='source_core_dispatch',

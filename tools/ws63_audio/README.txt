@@ -9619,6 +9619,15 @@ unassigned windows are reported explicitly. Needs the campaign directory,
 its immutable build manifests and raw UART. NEW.json must be absent. The
 command only reads saved evidence and writes the new report. It does not
 flash or reset a device.
+
+Build with --pcm-preclaim-trace on the retained secure BODY MEDIA profile
+with --pcm-source-owner and --pcm-core-dispatch. This diagnostic switch
+adds five timestamps on up to four matching source jobs per stream. The
+SDK records its linked boundary checks in source-preclaim-trace-link-audit.json.
+The ordinary restart observer validates CYCLE_PRECLAIM after retirement.
+Use the same --preclaim replay command to join complete rows to the original
+receipt boundary. These build and offline analysis commands do not flash
+or reset hardware.
   Replays the complete normal report and checks it equals the original JSON;
   requires two complete source/core STOP populations,exact owners/counts/sums.
   Outputs exact due-to-TX-drain and remaining Host sums/means. TX drain includes

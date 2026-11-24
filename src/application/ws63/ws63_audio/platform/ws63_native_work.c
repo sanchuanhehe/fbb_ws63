@@ -450,6 +450,34 @@ static ws63_source_core_entry source_core;
 static struct { uint64_t entry;audio_result result;unsigned seen; } source_core_point;
 #ifdef WS63_AUDIO_PCM_CORE_DISPATCH
 static struct { uint64_t at;uint32_t post;unsigned seen; } source_dispatch_point;
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+static ws63_source_preclaim preclaim;
+static unsigned preclaim_active;
+
+void ws63_native_work_source_preclaim(uint32_t generation,uint32_t ticket,ws63_preclaim_stage stage)
+{
+    /* Any call after the retained prefix costs only this check. The owning
+     * Host performs all writes, with the same exclusion as source dispatch. */
+    if(!__atomic_load_n(&preclaim_active,__ATOMIC_RELAXED))return;
+    unsigned key=osal_irq_lock();
+    const ws63_source_job_sample *job=&source_jobs.current;
+    if(source_context() && source_jobs.marked && source_dispatch_point.post==source_jobs.post &&
+       job->post==source_jobs.post && job->generation==generation && job->ticket==ticket &&
+       preclaim_active) {
+        unsigned i=(unsigned)stage;
+        if(i!=preclaim.used || i>=WS63_PRECLAIM_POINTS)preclaim.invalid=1;
+        else {
+            uint64_t at=uapi_tcxo_get_us();
+            uint64_t previous=i?preclaim.us[i-1]:source_dispatch_point.at;
+            if(!at || at<previous)preclaim.invalid=1;
+            else {preclaim.us[i]=at;++preclaim.used;}
+        }
+        if(preclaim.invalid || preclaim.used==WS63_PRECLAIM_POINTS)
+            __atomic_store_n(&preclaim_active,0,__ATOMIC_RELAXED);
+    }
+    osal_irq_restore(key);
+}
+#endif
 audio_result ws63_native_work_source_dispatch(uint32_t generation,uint32_t ticket,uint64_t at)
 {
     unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
@@ -461,6 +489,12 @@ audio_result ws63_native_work_source_dispatch(uint32_t generation,uint32_t ticke
     else if(source_dispatch_point.seen)r=AUDIO_E_BUSY;
     else if(!at)r=AUDIO_E_ARGUMENT;
     else source_dispatch_point=(__typeof__(source_dispatch_point)){at,source_jobs.post,1};
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+    if(r==AUDIO_OK) {
+        preclaim=(ws63_source_preclaim){0};
+        __atomic_store_n(&preclaim_active,1,__ATOMIC_RELAXED);
+    }
+#endif
     osal_irq_restore(key);return r;
 }
 #endif
@@ -486,7 +520,12 @@ static __attribute__((noinline)) void source_core_finish(const ws63_source_job_s
         if(source_dispatch_point.seen && source_dispatch_point.post==r->post &&
            source_core_point.seen && source_core_point.result==AUDIO_OK &&
            source_core_point.entry<=source_dispatch_point.at && source_dispatch_point.at<=r->flush_step_us[1])
+        {
             d->dispatch_us[d->samples]=source_dispatch_point.at;
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+            d->preclaim[d->samples]=preclaim;
+#endif
+        }
 #endif
         d->sample[d->samples++]=(ws63_source_core_sample){.backend_us=r->flush_step_us[0],
             .entry_us=source_core_point.entry,.return_us=r->flush_step_us[1],.index=r->index,
@@ -525,6 +564,9 @@ static __attribute__((noinline)) int source_host_enter(void)
     source_core_point.seen=0;source_core_point.entry=0;source_core_point.result=AUDIO_E_STATE;
 #ifdef WS63_AUDIO_PCM_CORE_DISPATCH
     source_dispatch_point=(__typeof__(source_dispatch_point)){0};
+#endif
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+    __atomic_store_n(&preclaim_active,0,__ATOMIC_RELAXED);
 #endif
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
@@ -641,6 +683,9 @@ audio_result ws63_native_work_post_tx_cost_read(unsigned index,ws63_post_tx_cost
 #endif
 static __attribute__((noinline)) void source_host_leave(void)
 {
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+    __atomic_store_n(&preclaim_active,0,__ATOMIC_RELAXED);
+#endif
 #ifdef WS63_AUDIO_PCM_POST_TX_COST
     post_tx_cost_end(); /* existing task/IRQ slot released before cold readers */
 #endif

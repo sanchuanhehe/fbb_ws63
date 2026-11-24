@@ -5,6 +5,24 @@
 /* Existing TX dispatch clock, exact active source job/slot only. */
 audio_result ws63_native_work_source_dispatch(uint32_t generation,uint32_t ticket,uint64_t dispatch);
 #endif
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+#ifndef WS63_AUDIO_PCM_CORE_DISPATCH
+#error "Preclaim tracing requires the retained source dispatch observer"
+#endif
+typedef enum {
+    WS63_PRECLAIM_ORIGIN,
+    WS63_PRECLAIM_SECURITY_ENTER,
+    WS63_PRECLAIM_SECURITY_LEAVE,
+    WS63_PRECLAIM_UPDATE_ENTER,
+    WS63_PRECLAIM_UPDATE_LEAVE,
+    WS63_PRECLAIM_POINTS
+} ws63_preclaim_stage;
+typedef struct {
+    uint64_t us[WS63_PRECLAIM_POINTS];
+    unsigned used,invalid;
+} ws63_source_preclaim;
+void ws63_native_work_source_preclaim(uint32_t generation,uint32_t ticket,ws63_preclaim_stage);
+#endif
 #define WS63_WORK_PUBLICATION_TOKEN_VERSION 1u
 #if defined(WS63_AUDIO_PCM_IDLE_TIMEOUT) && (!defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_R1_FAILURES) || !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE) || !defined(WS63_AUDIO_PCM_SOURCE_PRIORITY))
 #error "Idle timeout guard requires the existing serialized relay, deadline and flush epilogue"
@@ -271,8 +289,13 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_CORE_DISPATCH
     uint64_t dispatch_us[WS63_SOURCE_JOB_SAMPLES];
 #endif
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+    ws63_source_preclaim preclaim[WS63_SOURCE_JOB_SAMPLES];
+#endif
 } ws63_source_core_entry;
-#ifdef WS63_AUDIO_PCM_CORE_DISPATCH
+#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+_Static_assert(sizeof(ws63_source_core_entry)<=448,"four bounded preclaim records");
+#elif defined(WS63_AUDIO_PCM_CORE_DISPATCH)
 _Static_assert(sizeof(ws63_source_core_entry)<=256,"bounded source dispatch metadata,not PCM");
 #else
 _Static_assert(sizeof(ws63_source_core_entry)<=224,"bounded source metadata,not PCM");
