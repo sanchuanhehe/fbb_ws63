@@ -631,7 +631,7 @@ def dispatch_linked(build):
 def preclaim_trace_linked(build):
     from pathlib import Path
     from kernel_context_evidence import image_layout,selected_functions
-    from wake_budget_evidence import _sites
+    from wake_budget_evidence import _reachable,_sites,logical_tail_sites
     build=Path(build)
     hook='ws63_native_work_source_preclaim'
     origin='platform_transmit'
@@ -642,8 +642,15 @@ def preclaim_trace_linked(build):
     def calls(source,target):
         return _sites(code[source]['instructions'],target)
     def bracketing(owner,operation):
-        points=calls(owner,hook);witness=calls(owner,operation)
-        return len(points)==2 and len(witness)==1 and points[0]<witness[0]<points[1]
+        body=code[owner]['instructions']
+        points,_=logical_tail_sites(body,hook)
+        witness=calls(owner,operation)
+        if len(points)!=2 or len(witness)!=1:return False
+        enter,leave=points;guard=witness[0]
+        # A successful guard may branch back to the joined leave site. GCC
+        # also may share one hook tail between two different local calls.
+        return (_reachable(body,enter,guard,{leave}) and _reachable(body,guard,leave,{enter}) and
+            not _reachable(body,body[0][0],guard,{enter}))
     origin_points=calls(origin,hook);origin_query=calls(origin,'audio_backend_tx_origin')
     checks=dict(origin_after_query=len(origin_points)==len(origin_query)==1 and origin_query[0]<origin_points[0],
         secure_bracket=bracketing(security,'audio_service_session_security_ready'),
