@@ -37,6 +37,57 @@ G301/T305、后 G305/T301，各一轮。每轮两段名义 3 秒源，UART 观�
 前一轮的原生资源、正式内容、信道图、候选身份、应用读回及取钟账目通过才能继续。
 零追加轮次。历史 v2 仅用于对照阅读，结论保留原质量判定。
 
+两轮均完成，原质量均为 FAIL，诊断安全检查全部通过。每台板的两段源以本机首末生成
+时刻计，八段实际跨度 2.985894～3.040272 秒。40 秒为 UART 观察窗口。
+
+| 角色 | G 正式交付并消费 | T 正式交付并消费 | T 回退尝试／有效副本／原生接受 |
+| --- | ---: | ---: | ---: |
+| G301/T305 | 281 | 287 | 39／39／1 |
+| G305/T301 | 162 | 412 | 96／96／0 |
+
+2,410 帧生成并公开提交，1,142 帧正式交付并消费（365,440 B），1,230 次补零。
+1,294 次原生安全退休为 UNCONFIRMED，1,114 次本地收集或发布窗口过期，2 次
+CLOCK_SAMPLE 均发生在 G。过期中 777 次在领取完整 SDU 时已经过窗，159 次在取钟
+观察点跨窗，其余 178 次落在后续选择或原生发布边界。T 端 135 次有效副本中仅 1 次
+通过原生发布，身份为 T305 的 stream 2、ticket 484、目标 counter 511。两轮 T 端
+的拒绝均为窗口过期，不能把这 134 次未发布的帧进一步逐帧归到某个具体等待点。
+当前取证仍不能细分原 Host 锁存未就绪与原样本跨度超限，也未把这个 ticket 与对端
+回调或空口包关联。
+
+历史 v2 为 1,136/2,383 帧正式交付，本批为 1,142/2,410（47.39%）。两批为分别冻结
+的短测，均低于目标。回退保留为默认关闭的隔离候选。下一段排查优先缩短完整 SDU 进入
+Host claim 之前的实际等待；历史窗口与截止时间继续作为对照。
+
+2,544 个原生事件均报告 NORMAL，18 帧正式交付的 STOP 尾帧全部消费。再次 START
+复用通道、最终 RELEASE、资源退休、credit 恢复至 2、两板完整应用写入范围和实际
+运行代码读回均通过。内容、重复、ISR 应用回调错误为零，独立重算 32 个保存的正式
+回调 PCM 样本 CRC 均相符。最终 301 保留 node1/T 应用，305 保留 node2/G 应用，
+CPU 运行且记录的旧会话资源静止。此次 RF 解码包与唯一 RF 关联均为 0。
+
+取证复核将父连接生命周期的回退计数与全部退休 stream 核对，末代
+`SERVICE_TIMING_SCOPE` 仅用于核对末代。回放四份原 UART，结果与本机提交及接受数
+闭合。原控制结果和安全复核保留，234 项工具测试复跑通过。原始记录、全量回读和
+`accounting.json`、`finite-comparison.json`、`retired-ledger-replay.json` 位于
+`artifacts/ws63-audio/tx-timeout-fallback-hardware-20261125-r1/`。
+
+| 签名应用 | SHA-256 |
+| --- | --- |
+| node1/T | `9fcc046ac360139a535cc0edaaf832c002a3a170b344644fc1ba4eb5695b4607` |
+| node2/G | `671d3607af2e1cd2a74c41c540e09c5e5d08eebc96c867ca2c6e76a27feb1fd8` |
+
+SDK 证据索引核对 7,233 项，索引 SHA-256
+`34df4b27b2984ab481e9039ff405d8c4ac48fffce20e6adec17ec77c235b22de`。
+实板证据索引核对 474 项，索引 SHA-256
+`0541eda6d9cd4824694852c97f0470dde8df80b0f4b01f53a9af6bc988e0414b`。
+
+```sh
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/tx-timeout-fallback-hardware-20261125-r1/evidence-index.json
+PYTHONPATH=tools/ws63_audio python3 artifacts/ws63-audio/tx-timeout-fallback-hardware-20261125-r1/retired-ledger-driver.py
+```
+
+两条命令均为只读。RF 封装、校准时延、受控安全恢复、普通 SLE、第三方、长测、
+高格式和 AUTO 等 M0～M5 验收保持开放。
+
 2026-11-25 到期源请求 v2 的两板结果
 
 `05ff06c8c` 实现，`be7929c6b` 冻结。G301/T305、G305/T301 各执行一轮 320B/10ms

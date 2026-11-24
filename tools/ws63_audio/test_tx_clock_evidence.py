@@ -6,6 +6,15 @@ def line(tag,**values):
     return ('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in values.items())+'\r\n').encode()
 
 
+def retired_scope(streams):
+    result=b''
+    for i,(attempts,accepted) in enumerate(streams):
+        result+=line('CYCLE_TX_REJECT',version=1,index=i,parent=7,generation=i+1,valid=1,
+                     attempts=attempts,accepted=accepted,rejected=attempts-accepted,irq=0)
+    attempts,accepted=streams[-1]
+    return result+line('SERVICE_TIMING_SCOPE',generation=7,source_generation=len(streams),attempts=attempts,accepted=accepted)
+
+
 def fixture(route=2,result=-7,reason=2):
     scope=dict(version=1,parent=7,generation=2,calls=1,copy=int(route==1),host=int(route==2),blocked=int(route==3),host_failed=0,
         usable=0,empty=0,reference=0,age=0,pair=0,project=0,admission=0,age_limit_us=15000,span_limit_us=1000,bound_verified=0,lifetime='parent',irq=0)
@@ -20,7 +29,7 @@ def fixture(route=2,result=-7,reason=2):
 class TxClock(unittest.TestCase):
     def test_retained_copy_samples_keep_their_earlier_clock_bracket(self):
         from service_timing_evidence import tx_accept_prefix_observation
-        scope=line('SERVICE_TIMING_SCOPE',generation=7,attempts=250,accepted=120)
+        scope=retired_scope([(250,120),(250,120)])
         ledger=line('TX_CLOCK_TIMEOUT_FALLBACK',version=1,parent=7,attempted=1,usable=1,published=1,
                     saturated=0,first_stream=2,first_ticket=42,first_counter=4,scope='owned-T-body-local-timer-not-air',irq=0)
         prefix=line('SERVICE_ACCEPT_FRONTIER_SCOPE',version=1,parent=7,generation=2,accepted=1,samples=1,
@@ -49,21 +58,25 @@ class TxClock(unittest.TestCase):
             self.assertFalse(timeout_fallback(scope+ledger+prefix+bad,7,1,1)['observation_pass'])
 
     def test_timeout_copy_only_accounts_owned_t_publications(self):
-        scope=line('SERVICE_TIMING_SCOPE',generation=7,attempts=250,accepted=120)
+        scope=retired_scope([(250,120),(1,0)])
         marker=line('TX_CLOCK_TIMEOUT_FALLBACK',version=1,parent=7,attempted=14,usable=11,published=5,
-                    saturated=0,first_stream=2,first_ticket=42,first_counter=4,
+                    saturated=0,first_stream=1,first_ticket=42,first_counter=4,
                     scope='owned-T-body-local-timer-not-air',irq=0)
         result=timeout_fallback(scope+marker,7,1,1)
         self.assertTrue(result['observation_pass'])
         self.assertEqual(result['record']['first_ticket'],42)
+        self.assertEqual(result['retired_tx_totals'],dict(attempts=251,accepted=120))
         self.assertFalse(result['full_acceptance'])
         self.assertFalse(timeout_fallback(scope+marker,7,0,1)['observation_pass'])
         self.assertFalse(timeout_fallback(scope+marker,7,1,0)['observation_pass'])
         self.assertFalse(timeout_fallback(scope,7,1,1)['observation_pass'])
         self.assertFalse(timeout_fallback(scope+marker+marker,7,1,1)['observation_pass'])
-        for old,new in ((b'published=5',b'published=12'),(b'usable=11',b'usable=15'),(b'attempted=14',b'attempted=251'),
-                        (b'first_ticket=42',b'first_ticket=0'),(b'parent=7',b'parent=8'),(b'saturated=0',b'saturated=1')):
+        for old,new in ((b'published=5',b'published=12'),(b'usable=11',b'usable=15'),(b'attempted=14',b'attempted=252'),
+                        (b'first_ticket=42',b'first_ticket=0'),(b'parent=7',b'parent=8'),(b'saturated=0',b'saturated=1'),
+                        (b'first_stream=1',b'first_stream=3'),(b'first_stream=1',b'first_stream=2')):
             self.assertFalse(timeout_fallback(scope+marker.replace(old,new),7,1,1)['observation_pass'])
+        for old,new in ((b'index=1',b'index=0'),(b'rejected=130',b'rejected=129'),(b'source_generation=2',b'source_generation=3')):
+            self.assertFalse(timeout_fallback(scope.replace(old,new)+marker,7,1,1)['observation_pass'])
 
     def test_fallback(self):self.assertTrue(observation(fixture(),7,1)['observation_pass'])
     def test_copy(self):self.assertTrue(observation(fixture(1,0,0),7,1)['observation_pass'])

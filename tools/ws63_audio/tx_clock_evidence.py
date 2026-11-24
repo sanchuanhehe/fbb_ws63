@@ -54,17 +54,33 @@ def timeout_fallback(data,parent,role,version):
         b'[AUDIOPCM] '+tag.encode()+b' ' not in data for tag in (label,TIMEOUT_POINT)))
     integers='version parent attempted usable published saturated first_stream first_ticket first_counter irq'
     ledger=_row(data,label,integers,'PCM')
-    tx=_row(data,'SERVICE_TIMING_SCOPE','generation attempts accepted','PCM')
+    tx=_row(data,'SERVICE_TIMING_SCOPE','generation source_generation attempts accepted','PCM')
     valid=bool(ledger and tx and set(ledger)==set(integers.split())|{'scope'} and
         ledger['version']==version and tx['generation']==ledger['parent']==parent and
         ledger['irq']==ledger['saturated']==0 and ledger['scope']=='owned-T-body-local-timer-not-air' and
-        0<=ledger['published']<=ledger['usable']<=ledger['attempted']<=tx['attempts']<2**32 and
-        ledger['published']<=tx['accepted'] and (role==1 or ledger['attempted']==0) and
+        0<=ledger['published']<=ledger['usable']<=ledger['attempted']<2**32 and
+        (role==1 or ledger['attempted']==0) and
         (0<ledger['first_stream']<2**32 and 0<ledger['first_ticket']<2**32 and
          0<=ledger['first_counter']<2**64 if ledger['published'] else
          ledger['first_stream']==ledger['first_ticket']==ledger['first_counter']==0))
     points={};errors=[]
+    totals=None
     try:
+        # The timing summary only retains the final stream. The fallback
+        # ledger survives normal STOP/START, so use all retired streams.
+        cycles=rows(data,'CYCLE_TX_REJECT','version index parent generation valid attempts accepted rejected irq')
+        if not cycles or any(r['version']!=1 or r['index']!=i or r['parent']!=parent or r['valid']!=1 or r['irq'] or
+                not 0<r['generation']<2**32 or not 0<=r['accepted']<=r['attempts']<2**32 or
+                r['attempts']!=r['accepted']+r['rejected'] for i,r in enumerate(cycles)):
+            raise ValueError('incomplete retired TX populations')
+        generations=[r['generation'] for r in cycles]
+        if len(generations)!=len(set(generations)) or not tx or any(tx[k]!=cycles[-1][j]
+                for k,j in (('source_generation','generation'),('attempts','attempts'),('accepted','accepted'))):
+            raise ValueError('retired TX population and final timing summary disagree')
+        totals={k:sum(r[k] for r in cycles) for k in ('attempts','accepted')}
+        if valid and (ledger['attempted']>totals['attempts'] or ledger['published']>totals['accepted'] or
+                ledger['published'] and not any(r['generation']==ledger['first_stream'] and r['accepted'] for r in cycles)):
+            raise ValueError('fallback exceeds its parent TX population')
         points=timeout_points(data)
         if points:
             if not valid or role!=1 or len(points)>ledger['usable'] or sum(k[0]==0 for k in points)>ledger['published']:
@@ -98,7 +114,7 @@ def timeout_fallback(data,parent,role,version):
                     raise ValueError('first retained fallback lacks its copy prefix')
     except (ValueError,KeyError,TypeError) as exc:
         errors.append(str(exc))
-    return dict(selected=True,record=ledger,points=list(points.values()),errors=errors,
+    return dict(selected=True,record=ledger,retired_tx_totals=totals,points=list(points.values()),errors=errors,
         observation_pass=valid and not errors,full_acceptance=False)
 
 
