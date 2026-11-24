@@ -61,6 +61,15 @@ class SourceOwner(unittest.TestCase):
         self.assertFalse(source_slot_observation({})['quiet'])
         self.assertTrue(source_slot_observation({k:0 for k in data})['quiet'])
 
+    def test_source_relay_readback_requires_gate_and_both_custody_edges_quiet(self):
+        from periodic_native_snapshot import source_relay_observation
+        empty=dict(source_relay_lease=0,source_relay_running=0,source_relay_accounted=0)
+        self.assertTrue(source_relay_observation(empty)['quiet'])
+        for key in empty:
+            self.assertFalse(source_relay_observation(dict(empty,**{key:1}))['quiet'])
+            self.assertFalse(source_relay_observation(dict(empty,**{key:False}))['quiet'])
+            self.assertFalse(source_relay_observation({k:v for k,v in empty.items() if k!=key})['quiet'])
+
     def test_source_constructor_is_single_and_explicit(self):
         from relay_source_evidence import source_copy_target
         def call(name,at=0x100):return (at,'jal',f'ra,200 <{name}>')

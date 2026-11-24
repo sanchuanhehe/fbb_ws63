@@ -37,7 +37,7 @@ int main(int argc,char **argv)
     }
     else if(mode==7) {
         relay_setup(1);close_on_generation=1;
-        assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
+        assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());
         assert(!endpoint.rejected && !endpoint.reject_state && source_attempt.pending && !core.stats.tx_used);
         relay_run(0);assert(endpoint.rejected==1 && endpoint.reject_state==1 &&
             !source_attempt.pending && core.state==AUDIO_READY && core.stats.credits==2);relay_finish();
@@ -49,17 +49,19 @@ int main(int argc,char **argv)
             source_owner.status.rejected==1 && !source_owner.status.accepted && !source_owner.status.busy);
         /* Abort closes the work owner; it must not force-clear the retained
          * endpoint metadata. There was no native/public copy to release. */
-        assert(endpoint.relay_pending && !relay_queued);
+        assert(relay_handoff_pending() && !endpoint.relay_pending && !relay_queued);
         task_id=15;
         assert(audio_pcm_endpoint_poll()==AUDIO_E_CANCELLED && endpoint.rejected==1 &&
             !source_attempt.pending && endpoint.fault==AUDIO_E_CANCELLED);
     } else if(mode==9) {
         relay_setup(1);
-        const ws63_source_job_sample prior=endpoint.relay_job;
+        uint8_t prior[sizeof(endpoint)];memcpy(prior,&endpoint,sizeof(prior));
         assert(ws63_native_work_kick()==AUDIO_OK);
-        assert(memcmp(&prior,&endpoint.relay_job,sizeof(prior))==0);
+        assert(memcmp(prior,&endpoint,sizeof(prior))==0);
         assert(source_attempt.pending && !endpoint.submitted && !endpoint.source_attempts &&
             !endpoint.source_polls && !endpoint.source_run.generated && core.stats.tx_used==1);
+        assert(!source_relay.running && !source_relay.accounted && !endpoint.relay_running &&
+            !endpoint.relay_pending && !endpoint.relay_produced && !endpoint.busy);
         uint64_t generated=source_attempt.record.generated_us;
         /* Wrong-task snapshots cannot import or discard the result. */
         assert(owner_context()==AUDIO_E_CONTEXT && source_attempt.pending && !endpoint.submitted);
@@ -100,6 +102,27 @@ int main(int argc,char **argv)
         clock_us=origin+period;
         assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending && !endpoint.relay_pending);
         relay_run(0);assert(endpoint.submitted==1 && core.stats.credits==2);
+        relay_finish();
+    } else if(mode==12) {
+        relay_setup(1);assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending);
+        uint32_t ticket=source_attempt.record.ticket;
+        relay_run(1);assert(source_attempt.pending && !endpoint.relay_pending);
+        task_id=15;assert(owner_context()==AUDIO_OK && !source_attempt.pending && source_relay.accounted);
+        assert(endpoint.relay_pending && endpoint.relay_produced==1 && endpoint.relay_job.ticket==ticket);
+        task_id=11;clock_us=endpoint.origin+10000;
+        assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending && source_relay.accounted);
+        assert(source_owner.status.attempts==1 && core.stats.tx_used==1);
+        relay_run(0);assert(!source_relay.accounted && !endpoint.relay_pending && transmissions==1 && core.stats.credits==2);
+        relay_finish();
+    } else if(mode==13) {
+        relay_setup(1);close_on_generation=3;
+        assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending && !endpoint.relay_pending);
+        assert(source_attempt.record.result==AUDIO_E_CANCELLED && !source_attempt.record.ticket &&
+            !source_owner.status.busy && !core.stats.tx_used && core.stats.credits==2);
+        expected_source_error=AUDIO_E_CANCELLED;relay_run(0);
+        assert(!source_attempt.pending && !source_relay.accounted && !source_relay.lease && !transmissions);
+        assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
+        expected_source_error=AUDIO_E_CANCELLED;relay_run(0);
         relay_finish();
     } else assert(0);
     task_id=15;source_run_closed(3);

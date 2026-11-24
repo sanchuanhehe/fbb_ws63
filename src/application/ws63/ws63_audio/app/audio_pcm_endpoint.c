@@ -296,10 +296,11 @@ typedef struct {
 #endif
     uint32_t source_sample_count;
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
-    /* Same endpoint/scratch, exclusively borrowed through the existing work
-     * slot. Metadata only, not another PCM queue or a native acceptance. */
+    /* Host job and frozen report metadata, not native acceptance. */
     ws63_source_job_sample relay_job;
+#ifndef WS63_AUDIO_PCM_SOURCE_OWNER
     uint64_t relay_enter_us,relay_host_due_us;
+#endif
     uint32_t relay_running,relay_pending,relay_produced,relay_deferred,relay_saturated;
     pcm_source_due_trace source_due;
 #ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
@@ -328,14 +329,34 @@ typedef struct {
     uint8_t ramp_valid;
 } pcm_endpoint_state;
 static pcm_endpoint_state endpoint;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+/* The work slot still serializes Host and producer. The producer only sees
+ * this source publication and core lease, never the mutable endpoint. */
+static struct {
+    uint64_t host_due_us;
+    uint32_t parent,generation,lease;
+    unsigned running,accounted;
+    pcm_source_due_trace due;
+} source_relay;
+static audio_pcm_source source_owner;
+static void source_relay_fault(void)
+{
+    uint32_t lease=source_relay.lease;
+    source_relay.lease=0;
+    if(lease && !osal_in_interrupt())(void)audio_pcm_source_stop(&source_owner,lease);
+}
+#endif
 /* Preserve the first observed task failure even if later parent/STOP cleanup
  * changes the current fault. The line is meaningful only with this ELF/source.
  * Off-owner/context failures retain their old result but never capture here. */
 static void endpoint_fault_set(audio_result result,unsigned line)
 {
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    if(result)source_relay_fault();
+#endif
     if(result && !endpoint.first_failure.result && !osal_in_interrupt() &&
        endpoint.have_owner && (endpoint.owner==osal_get_current_tid()
-#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+#if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && !defined(WS63_AUDIO_PCM_SOURCE_OWNER)
        || (endpoint.relay_running && ws63_native_work_producer_owned())
 #endif
        )) {
@@ -351,9 +372,6 @@ static void endpoint_fault_set(audio_result result,unsigned line)
  * by native TX, ISR or report snapshots; no per-frame heap or640B stack frame. */
 static uint8_t endpoint_pcm[AUDIO_MAX_SDU];
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
-/* One boot-lifetime source owner; endpoint/rearm/report copies never copy or
- * reset it. First integration retains the original serialized work borrow. */
-static audio_pcm_source source_owner;
 /* One metadata note in the SAME exclusive work borrow, not a PCM queue.
  * Producer publishes only its actual source result; the constructing Host
  * commits endpoint counters before any endpoint poll/callback/retirement.
@@ -788,7 +806,18 @@ static uint32_t offset(unsigned node)
 static audio_result source_owner_admit(void *unused)
 {
     (void)unused;
-    return ws63_native_work_producer_owned() && !endpoint.fault?AUDIO_OK:AUDIO_E_CANCELLED;
+    return ws63_native_work_producer_owned() && source_relay.lease?AUDIO_OK:AUDIO_E_CANCELLED;
+}
+#endif
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+static inline void source_host_due(uint64_t due)
+{
+    /* A defer-only hint. Native RX/Host never acquire authority from it. */
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    source_relay.host_due_us=due;
+#else
+    endpoint.relay_host_due_us=due;
+#endif
 }
 #endif
 #ifdef WS63_AUDIO_PCM_PENDING_START_RX
@@ -853,7 +882,7 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
     }
     else if(r!=AUDIO_E_BUSY)return r;
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
-    endpoint.relay_host_due_us=host_due; /* defer-only hint, never delivery admission */
+    source_host_due(host_due);
 #endif
     return ws63_native_deadline_at(endpoint.tx.generation,source_due);
 }
@@ -907,13 +936,21 @@ static void source_run_generated(uint32_t index,uint64_t at)
     ++s->generated;s->last_us=at;s->last_index=index;
 }
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
-static void source_due_count(uint32_t *n)
-{ if(*n==UINT32_MAX)endpoint.source_due.saturated=1;else ++*n; }
-static void source_due_cancel(void)
+static inline pcm_source_due_trace *source_due_live(void)
 {
-    if(endpoint.source_due.wait.queries) {
-        source_due_count(&endpoint.source_due.cancelled);
-        endpoint.source_due.wait=(pcm_source_wait){0};
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    return &source_relay.due;
+#else
+    return &endpoint.source_due;
+#endif
+}
+static void source_due_count(pcm_source_due_trace *d,uint32_t *n)
+{ if(*n==UINT32_MAX)d->saturated=1;else ++*n; }
+static void source_due_cancel(pcm_source_due_trace *d)
+{
+    if(d->wait.queries) {
+        source_due_count(d,&d->cancelled);
+        d->wait=(pcm_source_wait){0};
     }
 }
 #endif
@@ -924,6 +961,7 @@ static void source_run_closed(uint32_t kind)
 #endif
 {
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    source_relay.lease=0;
     source_owner_account();
     if(endpoint.source_lease) {
         endpoint.source_status_result=audio_pcm_source_stop(&source_owner,endpoint.source_lease);
@@ -937,7 +975,7 @@ static void source_run_closed(uint32_t kind)
     }
 #endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
-    source_due_cancel();
+    source_due_cancel(source_due_live());
 #endif
     pcm_source_run *s=&endpoint.source_run;
     if(!s->stop_kind) {
@@ -956,7 +994,9 @@ static audio_result source_stop_gate(void)
 
 static audio_result owner_context(void)
 {
-#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    if(source_relay.running)return AUDIO_E_CONTEXT;
+#elif defined(WS63_AUDIO_PCM_RELAY_SOURCE)
     if(endpoint.relay_running)return AUDIO_E_CONTEXT;
 #endif
     if(osal_in_interrupt() || (endpoint.have_owner && endpoint.owner!=osal_get_current_tid()))return AUDIO_E_CONTEXT;
@@ -1162,10 +1202,14 @@ static void event_inner(const audio_event *e)
     case AUDIO_ENABLE:endpoint.phase=START;break;
     case AUDIO_START:
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+        if(source_relay.running || source_attempt.pending || source_relay.accounted || source_relay.lease) {
+#else
         if(endpoint.relay_pending || endpoint.relay_running) {
+#endif
             endpoint_fault_set(AUDIO_E_STATE,__LINE__);break; /* old producer is not disposable */
         }
-        endpoint.relay_host_due_us=0;
+        source_host_due(0);
 #endif
 #ifdef WS63_AUDIO_PCM_RETAINED_RESTART
         retained_capture(0,e->generation);
@@ -2061,8 +2105,15 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
             (unsigned long long)e->tx_order.sample[i].now,(unsigned long long)e->tx_order.sample[i].receive,
             (unsigned long long)e->tx_order.sample[i].sink);
 #endif
+    unsigned produced=e->relay_produced,pending=e->relay_pending,saturated=e->relay_saturated;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    if(e==&endpoint && source_attempt.pending) {
+        pending=1;
+        if(produced==UINT32_MAX)saturated=1;else ++produced;
+    }
+#endif
     osal_printk("[%s] RELAY_SOURCE_SCOPE version=1 parent=%u generation=%u produced=%u pending=%u deferred_host=%u running=%u saturated=%u owner=existing-relay-slot scope=endpoint-lifetime irq=0\r\n",
-        prefix,e->parent_generation,e->tx.generation,e->relay_produced,e->relay_pending,e->relay_deferred,e->relay_running,e->relay_saturated);
+        prefix,e->parent_generation,e->tx.generation,produced,pending,e->relay_deferred,e->relay_running,saturated);
     const pcm_source_due_trace *sd=&e->source_due;
     osal_printk("[%s] SOURCE_DUE_SCOPE version=1 parent=%u checks=%u pre_origin=%u closed=%u not_due=%u due=%u unclassified=%u allowed=%u deferred=%u other=%u dirty_only=%u host_only=%u both=%u episodes=%u attempted=%u skipped=%u cancelled=%u active=%u invalid=%u saturated=%u scope=endpoint-lifetime irq=0\r\n",
         prefix,e->parent_generation,sd->checks,sd->pre_origin,sd->closed,sd->not_due,sd->due,sd->unclassified,
@@ -2210,6 +2261,15 @@ static void report(void)
 #ifdef WS63_AUDIO_PCM_GPIO_TRACE
     ws63_pcm_gpio_end(endpoint.fault);
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    /* Freeze the live relay telemetry only with the producer stopped. Fault
+     * reports keep an outstanding note visible even if its import failed. */
+    if(source_relay.running)return;
+    endpoint.source_due=source_relay.due;
+    uint64_t deferred=(uint64_t)source_relay.due.deferred+source_relay.due.other;
+    endpoint.relay_deferred=deferred>UINT32_MAX?UINT32_MAX:(uint32_t)deferred;
+    if(deferred>UINT32_MAX)endpoint.relay_saturated=1;
+#endif
     audio_get_stats(endpoint.context,&endpoint_stats);endpoint.report_captured=1;
     uint64_t captured=uapi_tcxo_get_us();
     if(!endpoint.trace_end)endpoint.trace_end=captured;
@@ -2225,6 +2285,13 @@ static void report(void)
         if(stored) {
             unsigned slot=retired_reports.used++;
             retired_reports.slots[slot].endpoint=endpoint;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+            if(source_attempt.pending) {
+                pcm_endpoint_state *frozen=&retired_reports.slots[slot].endpoint;
+                frozen->relay_pending=1;
+                if(frozen->relay_produced==UINT32_MAX)frozen->relay_saturated=1;else ++frozen->relay_produced;
+            }
+#endif
             retired_reports.slots[slot].endpoint.context=NULL; /* never borrow the live core */
             retired_reports.slots[slot].endpoint.owner=0;
             retired_reports.slots[slot].stats=endpoint_stats;
@@ -2403,7 +2470,8 @@ audio_result audio_pcm_endpoint_rearm(uint32_t retired_parent_generation)
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
     if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
-    if(source_attempt.pending)return AUDIO_E_BUSY; /* unmatched old note is not disposable */
+    /* Do not abandon a borrowed, unimported or unflushed old result. */
+    if(source_relay.running || source_attempt.pending || source_relay.accounted)return AUDIO_E_BUSY;
 #endif
     if(!retired_parent_generation)return AUDIO_E_ARGUMENT;
     if(endpoint.parent_generation && retired_parent_generation!=endpoint.parent_generation)return AUDIO_E_STALE;
@@ -2427,6 +2495,9 @@ audio_result audio_pcm_endpoint_rearm(uint32_t retired_parent_generation)
     audio_pcm_format format=endpoint.format;
     uint32_t next_session=endpoint.session+1;
     memset(&endpoint,0,sizeof(endpoint));
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    memset(&source_relay,0,sizeof(source_relay));
+#endif
     endpoint.context=context;endpoint.node=node;endpoint.owner=owner;endpoint.have_owner=1;endpoint.format=format;
     endpoint.session=next_session;endpoint.parent_generation=retired_parent_generation;endpoint.phase=PARKED;
     endpoint.accepted_base=endpoint_stats.rx_accepted;endpoint.delivered_base=endpoint_stats.rx_delivered;
@@ -2549,6 +2620,11 @@ static __attribute__((noinline)) audio_result source_alignment_poll(uint64_t *no
     if(endpoint.source_status_result!=AUDIO_OK)return endpoint.source_status_result;
 #endif
     endpoint.source_alignment_pending=0;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    source_relay.parent=endpoint.parent_generation;
+    source_relay.generation=endpoint.tx.generation;
+    source_relay.lease=endpoint.source_lease;
+#endif
 #if WS63_AUDIO_PCM_MULTI_CYCLES
     cycles[completed_cycles].origin=endpoint.origin;endpoint.last_poll=endpoint.origin;
 #endif
@@ -2557,65 +2633,65 @@ static __attribute__((noinline)) audio_result source_alignment_poll(uint64_t *no
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
 /* Observe the ORIGINAL decision using its already-read time and reasons.
  * No Host lookup, clock read, timer work, allocation or change to admission. */
-static void source_due_observe(const audio_pcm_source_window *window,uint64_t now,uint32_t reasons,int held)
+static void source_due_observe(const audio_pcm_source_window *window,uint64_t now,uint32_t reasons,uint64_t host_due,int held)
 {
-    pcm_source_due_trace *d=&endpoint.source_due;
-    source_due_count(&d->checks);
+    pcm_source_due_trace *d=source_due_live();
+    source_due_count(d,&d->checks);
     if(now<window->origin_us) {
-        source_due_count(&d->pre_origin);if(held)source_due_count(&d->other);return;
+        source_due_count(d,&d->pre_origin);if(held)source_due_count(d,&d->other);return;
     }
     uint64_t elapsed=now-window->origin_us;
     if(elapsed>=window->duration_us) {
-        source_due_count(&d->closed);if(held)source_due_count(&d->other);return;
+        source_due_count(d,&d->closed);if(held)source_due_count(d,&d->other);return;
     }
     uint64_t advance=(uint64_t)window->next*window->period_us;
     if(advance>UINT64_MAX-window->origin_us) {
-        source_due_count(&d->unclassified);source_due_count(&d->invalid);if(held)source_due_count(&d->other);return;
+        source_due_count(d,&d->unclassified);source_due_count(d,&d->invalid);if(held)source_due_count(d,&d->other);return;
     }
     if(elapsed<advance) {
-        source_due_count(&d->not_due);if(held)source_due_count(&d->other);return;
+        source_due_count(d,&d->not_due);if(held)source_due_count(d,&d->other);return;
     }
-    source_due_count(&d->due);
+    source_due_count(d,&d->due);
     if(!held) {
-        source_due_count(&d->allowed);
+        source_due_count(d,&d->allowed);
 #ifdef WS63_AUDIO_PCM_INTERNAL_HANDOFF
-        if(reasons&WS63_WORK_INTERNAL_CONTROL_REASON)source_due_count(&d->internal_allowed);
+        if(reasons&WS63_WORK_INTERNAL_CONTROL_REASON)source_due_count(d,&d->internal_allowed);
 #endif
         return;
     }
-    source_due_count(&d->deferred);
+    source_due_count(d,&d->deferred);
     unsigned dirty=(reasons&24u)!=0;
-    unsigned host=endpoint.relay_host_due_us && now>=endpoint.relay_host_due_us;
-    if(dirty && host)source_due_count(&d->both);
-    else if(dirty)source_due_count(&d->dirty_only);
-    else if(host)source_due_count(&d->host_only);
-    else source_due_count(&d->invalid);
+    unsigned host=host_due && now>=host_due;
+    if(dirty && host)source_due_count(d,&d->both);
+    else if(dirty)source_due_count(d,&d->dirty_only);
+    else if(host)source_due_count(d,&d->host_only);
+    else source_due_count(d,&d->invalid);
     pcm_source_wait *w=&d->wait;
     if(w->queries && (w->generation!=window->generation || w->next!=window->next || w->origin!=window->origin_us || now<w->last_us)) {
-        source_due_count(&d->invalid);source_due_cancel();
+        source_due_count(d,&d->invalid);source_due_cancel(d);
     }
     if(!w->queries) {
         *w=(pcm_source_wait){.origin=window->origin_us,.first_us=now,.generation=window->generation,
-            .next=window->next,.first_host_due=endpoint.relay_host_due_us,.first_reasons=reasons};
-        source_due_count(&d->episodes);
+            .next=window->next,.first_host_due=host_due,.first_reasons=reasons};
+        source_due_count(d,&d->episodes);
     }
-    w->last_us=now;w->last_host_due=endpoint.relay_host_due_us;w->last_reasons=reasons;
-    source_due_count(&w->queries);
+    w->last_us=now;w->last_host_due=host_due;w->last_reasons=reasons;
+    source_due_count(d,&w->queries);
 }
 static void source_due_generated(uint32_t index,uint64_t now,pcm_source_skip *skip)
 {
-    pcm_source_due_trace *d=&endpoint.source_due;pcm_source_wait *w=&d->wait;
+    pcm_source_due_trace *d=source_due_live();pcm_source_wait *w=&d->wait;
     if(skip) {
         skip->origin=endpoint.origin;skip->observed=now;skip->generation=endpoint.tx.generation;
         skip->period=endpoint.format.interval_us;skip->next=endpoint.next;
     }
     if(!w->queries)return;
     if(w->generation!=endpoint.tx.generation || w->origin!=endpoint.origin || w->next!=endpoint.next || now<w->last_us) {
-        source_due_count(&d->invalid);source_due_cancel();return;
+        source_due_count(d,&d->invalid);source_due_cancel(d);return;
     }
     if(skip)skip->wait=*w;
-    source_due_count(&d->attempted);
-    if(index>endpoint.next)source_due_count(&d->skipped);
+    source_due_count(d,&d->attempted);
+    if(index>endpoint.next)source_due_count(d,&d->skipped);
     *w=(pcm_source_wait){0};
 }
 #endif
@@ -2757,7 +2833,7 @@ static void relay_count(uint32_t *value)
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 static __attribute__((noinline)) void source_owner_account(void)
 {
-    if(!source_attempt.pending || endpoint.relay_running || osal_in_interrupt() ||
+    if(!source_attempt.pending || source_relay.running || source_relay.accounted || osal_in_interrupt() ||
        !endpoint.have_owner || endpoint.owner!=osal_get_current_tid())return;
     const audio_pcm_source_record *s=&source_attempt.record;
     uint64_t previous=endpoint.source_polls?endpoint.last_poll:endpoint.origin;
@@ -2786,34 +2862,37 @@ static __attribute__((noinline)) void source_owner_account(void)
      * All copied times remain the producer's original times. Rejection queue/
      * credit and sample accepted/observed timestamps below are HOST snapshots,
      * not the earlier public-admission instant or an air result. */
-    source_attempt.pending=0;
+    source_relay.accounted=1;source_attempt.pending=0;
+    endpoint.relay_pending=1;relay_count(&endpoint.relay_produced);
     uint64_t gap=s->entered_us-previous;endpoint.last_poll=s->entered_us;++endpoint.source_polls;
     if(gap>endpoint.poll_gap_max)endpoint.poll_gap_max=gap;
     (void)source_owner_commit_attempt(s->index,s->entered_us-endpoint.origin,gap);
 }
 #endif
 /* Registered existing relay only. No native/Host/timer API, callback or print.
- * Host lifecycle and its original scratch cannot execute concurrently because
- * native_work reserves the one pending slot before lending this endpoint. */
+ * The existing work reservation still excludes concurrent Host execution. */
 void audio_pcm_endpoint_produce(void *unused)
 {
     (void)unused;
     if(!ws63_native_work_producer_owned())return;
     uint64_t now=uapi_tcxo_get_us(); /* first clock after the exclusive lease check */
+    audio_pcm_source_window window;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    if(!source_relay.lease || source_attempt.pending || source_relay.accounted || source_relay.running ||
+       audio_pcm_source_read_window(&source_owner,&window)!=AUDIO_OK ||
+       window.generation!=source_relay.generation || window.lease!=source_relay.lease)return;
+    uint64_t host_due=source_relay.host_due_us;
+#else
     if(!endpoint.have_owner || endpoint.busy || endpoint.callback_depth || endpoint.relay_pending ||
        endpoint.phase!=STREAM || endpoint.pending || endpoint.fault || endpoint.stop_requested ||
        endpoint.source_alignment_pending)return;
-    audio_pcm_source_window window;
-#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
-    if(audio_pcm_source_read_window(&source_owner,&window)!=AUDIO_OK ||
-       window.generation!=endpoint.tx.generation || window.lease!=endpoint.source_lease)return;
-#else
     if(audio_get_state(endpoint.context)!=AUDIO_STREAMING)return;
     window=(audio_pcm_source_window){.origin_us=endpoint.origin,
         .duration_us=SOURCE_DURATION_US+(endpoint.node==1?0:UINT64_C(7000000)),
         .generation=endpoint.tx.generation,.period_us=endpoint.format.interval_us,
         .next=endpoint.next,.generated=endpoint.source_run.generated};
     if(window.generation!=audio_backend_generation(endpoint.context))return;
+    uint64_t host_due=endpoint.relay_host_due_us;
 #endif
     uint32_t reasons=0;
     if(ws63_native_work_producer_reasons(&reasons)!=AUDIO_OK)return;
@@ -2821,10 +2900,13 @@ void audio_pcm_endpoint_produce(void *unused)
     /* Preserve urgent native RX/control and the existing sink/periodic axis.
      * This read can defer source work, never authorize a receive or clear a
      * notification. The Host re-arms the same absolute source when still due. */
-    int held=(reasons&24u) || (endpoint.relay_host_due_us && now>=endpoint.relay_host_due_us);
-    source_due_observe(&window,now,reasons,held);
+    int held=(reasons&24u) || (host_due && now>=host_due);
+    source_due_observe(&window,now,reasons,host_due,held);
     if(held) {
-        relay_count(&endpoint.relay_deferred);return;
+#ifndef WS63_AUDIO_PCM_SOURCE_OWNER
+        relay_count(&endpoint.relay_deferred);
+#endif
+        return;
     }
     if(now<window.origin_us)return;
     uint64_t elapsed=now-window.origin_us;
@@ -2854,9 +2936,9 @@ void audio_pcm_endpoint_produce(void *unused)
         (void)ws63_native_work_source_release_read(window.generation,
             window.origin_us+(uint64_t)index*window.period_us,release);
 #endif
-    endpoint.relay_running=endpoint.busy=1;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
-    source_attempt.parent=endpoint.parent_generation;source_attempt.generation=window.generation;
+    source_relay.running=1;
+    source_attempt.parent=source_relay.parent;source_attempt.generation=window.generation;
     source_attempt.owner=source_owner.id;
     source_attempt.generation_enter_us=uapi_tcxo_get_us();
     source_attempt.record=(audio_pcm_source_record){0};
@@ -2864,17 +2946,18 @@ void audio_pcm_endpoint_produce(void *unused)
     source_attempt.record.result=result; /* also retain an error before the core claimed an attempt */
     source_attempt.submitted_us=source_attempt.record.submit_called?uapi_tcxo_get_us():0;
     source_attempt.producer_exit_us=uapi_tcxo_get_us();
-    source_attempt.pending=1;
+    source_attempt.pending=1;source_relay.running=0;
 #else
+    endpoint.relay_running=endpoint.busy=1;
     endpoint.relay_enter_us=now;
     (void)source_generate(index,elapsed,gap);
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
     endpoint.relay_job.release=*release;
 #endif
     endpoint.relay_job.producer_exit_us=uapi_tcxo_get_us();
-#endif
     endpoint.relay_pending=1;relay_count(&endpoint.relay_produced);
     endpoint.relay_running=endpoint.busy=0;
+#endif
 }
 #endif
 
@@ -3131,6 +3214,9 @@ int audio_pcm_endpoint_poll_priority(uint32_t parent,unsigned *ran)
     if(!endpoint.relay_pending){priority_count(&endpoint.priority.gated);return 0;}
     r=ws63_native_work_source_external(&endpoint.relay_job);
     if(r!=AUDIO_OK){priority_count(&endpoint.priority.query_errors);return r;}
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    source_relay.accounted=0;
+#endif
     endpoint.relay_pending=0;*ran=1;priority_count(&endpoint.priority.runs);
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
     endpoint.arm_defer.before_flush=1;

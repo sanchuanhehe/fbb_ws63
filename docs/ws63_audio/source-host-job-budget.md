@@ -1,3 +1,26 @@
+2026-11-25 分离生产任务的源准入和 Host 端点所有权
+
+启流对齐成功后，Host 以当前 parent、流代次及 core lease 发布源准入。生产任务只从
+发布记录、core 时间轴和 Host 的 defer-only 时间提示工作，运行状态、记录和 due
+诊断也留在独立的源存储。生产任务无需读写 Host 端点、生命周期或诊断快照。Host 导入
+结果后才设置端点待处理状态并记账，一直持有该结果至对应的工作项接收。队列取消仍保留
+未导入记录，导入后尚未被工作项接收时同样禁止覆盖。
+
+STOP 关闭发布并用原 core lease 停止新复制。在任务上下文处理端点故障时也同步撤销
+活跃的 core lease。若已有副本生效，仍由原 Host/native 路径退休与归还 credit。
+START 和恢复检查生产中、未导入和已导入待处理状态。两侧仍沿用 `work.pending`
+串行，因此这些共享字段尚无跨任务并发契约。RX 优先提示、播放和无线配置不变。
+
+最终 27 项定向及 33 项公开核心 C ASan/UBSan 主机用例通过。覆盖生产期间整块 Host
+端点字节不变、取消后的未导入和已导入结果保留、生成中任务故障关闭 lease、STOP/
+START/RELEASE 与原路径。初次测试夹具在故障后未继续检查普通端点轮询，导致两个新
+用例失败，原始失败保留，最终夹具复现两阶段结果。内核及原生完成使用夹具。
+
+87 项工具单元测试通过。新镜像 manifest 的 `pcm_source_relay_custody_version=1`
+要求退休快照中的发布 lease、生产中和已导入待处理均为零，沿用原 pending/credit/
+native 检查。主机原件为 `artifacts/ws63-audio/source-relay-software-20261125-r1/`
+至 `source-relay-software-20261125-r3/`。
+
 2026-11-25 生产任务从 core 读取已开通的源时间轴
 
 `audio_pcm_source_read_window()` 在 core 锁内一次取得流代次、lease、起点、持续时间、

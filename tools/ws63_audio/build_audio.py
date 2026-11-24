@@ -2737,6 +2737,7 @@ def main():
         'pcm_relay_source_version':int(a.pcm_relay_source),
         'pcm_source_owner_version':int(a.pcm_source_owner),
         'pcm_source_accounting_version':int(a.pcm_source_owner),
+        'pcm_source_relay_custody_version':int(a.pcm_source_owner),
         'pcm_source_slot_version':int(a.pcm_source_owner),
         'pcm_source_due_diag_version':int(a.pcm_relay_source),
         'pcm_source_release_version':(2 if a.pcm_tx_irq_cost else 1) if a.pcm_relay_source and a.pcm_source_jobs and a.pcm_service_timing else 0,

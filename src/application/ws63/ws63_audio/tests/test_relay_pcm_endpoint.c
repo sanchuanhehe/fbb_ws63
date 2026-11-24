@@ -76,9 +76,19 @@ static void interrupt_generation(void)
         close_on_generation=0;
         assert(ws63_native_work_stop()==AUDIO_E_BUSY);return;
     }
+    if(close_on_generation==3) {
+        close_on_generation=0;
+        assert(source_relay.running && !endpoint.relay_running && !endpoint.busy);
+        task_id=15;endpoint_fault_set(AUDIO_E_CANCELLED,__LINE__);task_id=11;
+        assert(!source_relay.lease && !source_owner.status.active && source_owner.status.busy);
+        return;
+    }
+    assert(source_relay.running && !endpoint.relay_running && !endpoint.busy);
+#else
+    assert(endpoint.relay_running);
 #endif
     close_on_generation=0;
-    assert(task_id==11 && endpoint.relay_running && !irq);
+    assert(task_id==11 && !irq);
     task_id=15;assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);task_id=11;
 }
 /* The real legacy collection helper may run a full public poll when credit
@@ -109,6 +119,7 @@ static void relay_host(void *unused)
 #endif
     assert(collect_requests==collected_before && transmissions==transmitted_before);
     if(expected_source_error) {
+        if(!ran && !result)result=audio_pcm_endpoint_poll();
         assert(result==expected_source_error);expected_source_error=AUDIO_OK;clock_us+=500;return;
     }
     assert(result>=0);
@@ -147,6 +158,14 @@ static void relay_host(void *unused)
     if(continuation_inject){continuation_inject=0;irq=1;ws63_native_work_notify_receive();irq=0;}
 #endif
 }
+static int relay_handoff_pending(void)
+{
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    return source_attempt.pending || endpoint.relay_pending;
+#else
+    return endpoint.relay_pending!=0;
+#endif
+}
 static void relay_run(int cancel)
 {
     assert(relay_queued);native_cb cb=cancel?relay_cancel:relay_queued;relay_queued=NULL;
@@ -168,7 +187,7 @@ static void relay_setup(unsigned node)
 }
 static void relay_finish(void)
 {
-    assert(!relay_queued && !endpoint.relay_running && !endpoint.relay_pending);
+    assert(!relay_queued && !endpoint.relay_running && !relay_handoff_pending());
     task_id=11;assert(ws63_native_work_stop()==AUDIO_OK);generation_delay=0;
 }
 static void source_and_cancel(unsigned node)
@@ -179,7 +198,7 @@ static void source_and_cancel(unsigned node)
     irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,1,origin,origin-10);irq=0;
 #endif
     task_id=11;assert(ws63_native_work_kick()==AUDIO_OK);
-    assert(endpoint.relay_pending);
+    assert(relay_handoff_pending());
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
     /* The actual public copy is already owned by core; only the Host may
      * commit endpoint counters. Cancellation must not discard this note. */
@@ -195,12 +214,12 @@ static void source_and_cancel(unsigned node)
     memset(endpoint_pcm,0,sizeof(endpoint_pcm)); /* public submission owns its copy */
     /* A cancelled queued Host item must retain the source metadata/copy; a new
      * kick cannot generate the same SDU or overwrite its pending note. */
-    relay_run(1);assert(endpoint.relay_pending && core.stats.tx_used==1);
+    relay_run(1);assert(relay_handoff_pending() && core.stats.tx_used==1);
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
     irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,2,origin+10000,origin+50);irq=0;
 #endif
     clock_us+=100;assert(ws63_native_work_kick()==AUDIO_OK);relay_run(0);
-    assert(relay_ran==1 && !endpoint.relay_pending && endpoint.submitted==1 && transmissions==1);
+    assert(relay_ran==1 && !relay_handoff_pending() && endpoint.submitted==1 && transmissions==1);
     assert(!memcmp(preserved,last_copy,sizeof(preserved)) && core.stats.credits==2);
     task_id=15;ws63_source_job_stats stats;ws63_source_job_sample sample;
     assert(ws63_native_work_source_read(0,&stats,&sample)==AUDIO_OK && sample.valid);
@@ -218,62 +237,71 @@ static void priority_and_epochs(void)
 {
     relay_setup(1);uint64_t due=endpoint.origin;
     ws63_native_work_notify_receive();assert(ws63_native_work_kick()==AUDIO_OK);
-    assert(!endpoint.relay_pending && !endpoint.submitted);relay_run(0);
-    assert(!relay_ran && endpoint.relay_deferred);
-    endpoint.relay_host_due_us=clock_us;
+    assert(!relay_handoff_pending() && !endpoint.submitted);relay_run(0);
+    assert(!relay_ran && source_due_live()->deferred);
+    source_host_due(clock_us);
     assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.submitted);relay_run(0);
-    endpoint.relay_host_due_us=0;
-    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);relay_run(0);
+    source_host_due(0);
+    assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());relay_run(0);
     assert(endpoint.submitted==1 && endpoint.relay_job.due_us==due); /* target never moved */
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    uint32_t saved=source_relay.generation;++source_relay.generation;
+#else
     uint32_t saved=endpoint.tx.generation;++endpoint.tx.generation;
+#endif
     clock_us=endpoint.origin+10000;
-    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending);
+    assert(ws63_native_work_kick()==AUDIO_OK && !relay_handoff_pending());
     /* Native epoch admission is not bypassed by a stale source plan. */
-    endpoint.tx.generation=saved;relay_run(0);assert(endpoint.submitted==1);
+    #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    source_relay.generation=saved;
+#else
+    endpoint.tx.generation=saved;
+#endif
+    relay_run(0);assert(endpoint.submitted==1);
     relay_finish();
 }
 static void source_due_identity(void)
 {
     relay_setup(1);uint64_t origin=endpoint.origin;
     unsigned clocks=deadline_at_calls,collects=collect_requests;
-    endpoint.relay_host_due_us=origin;
-    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending);
-    assert(endpoint.source_due.wait.queries==1 && endpoint.source_due.wait.next==0);
+    source_host_due(origin);
+    assert(ws63_native_work_kick()==AUDIO_OK && !relay_handoff_pending());
+    assert(source_due_live()->wait.queries==1 && source_due_live()->wait.next==0);
     assert(deadline_at_calls==clocks && collect_requests==collects);
     relay_run(0);
-    clock_us=origin+21000;endpoint.relay_host_due_us=clock_us;
-    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending);relay_run(0);
-    endpoint.relay_host_due_us=0;clock_us=origin+22000;
-    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
+    clock_us=origin+21000;source_host_due(clock_us);
+    assert(ws63_native_work_kick()==AUDIO_OK && !relay_handoff_pending());relay_run(0);
+    source_host_due(0);clock_us=origin+22000;
+    assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());
     assert(endpoint.skip_records==1 && endpoint.skip[0].missed==2 && endpoint.skip[0].index==2 &&
         endpoint.skip[0].generation==endpoint.tx.generation && endpoint.skip[0].origin==origin &&
         endpoint.skip[0].observed==origin+22000 && endpoint.skip[0].period==10000 && !endpoint.skip[0].next);
     assert(endpoint.skip[0].wait.queries==2 && endpoint.skip[0].wait.first_us==origin &&
         endpoint.skip[0].wait.last_us==origin+21000 && endpoint.skip[0].wait.first_host_due==origin &&
-        endpoint.skip[0].wait.last_host_due==origin+21000 && !endpoint.source_due.wait.queries &&
-        endpoint.source_due.attempted==1 && endpoint.source_due.skipped==1 && endpoint.source_due.episodes==1 &&
-        endpoint.source_due.deferred==2 && endpoint.source_due.host_only==2 && !endpoint.source_due.invalid);
+        endpoint.skip[0].wait.last_host_due==origin+21000 && !source_due_live()->wait.queries &&
+        source_due_live()->attempted==1 && source_due_live()->skipped==1 && source_due_live()->episodes==1 &&
+        source_due_live()->deferred==2 && source_due_live()->host_only==2 && !source_due_live()->invalid);
     relay_run(0);
     clock_us=origin+30000;ws63_native_work_notify_receive();
-    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending);relay_run(0);
+    assert(ws63_native_work_kick()==AUDIO_OK && !relay_handoff_pending());relay_run(0);
     task_id=15;source_run_closed(3);task_id=11;
-    assert(endpoint.source_due.cancelled==1 && !endpoint.source_due.wait.queries &&
-        endpoint.source_due.episodes==endpoint.source_due.attempted+endpoint.source_due.cancelled);
+    assert(source_due_live()->cancelled==1 && !source_due_live()->wait.queries &&
+        source_due_live()->episodes==source_due_live()->attempted+source_due_live()->cancelled);
     relay_finish();
 
     /* Missing a wake/being preempted is distinct from an observed defer. */
     relay_setup(1);origin=endpoint.origin;clock_us=origin+20000;
-    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
+    assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());
     assert(endpoint.skip_records==1 && endpoint.skip[0].generation==endpoint.tx.generation &&
         endpoint.skip[0].next==0 && endpoint.skip[0].index==2 && !endpoint.skip[0].wait.queries);
     relay_run(0);relay_finish();
 }
 static void stop_before_host(unsigned node)
 {
-    relay_setup(node);assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
+    relay_setup(node);assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());
     task_id=15;assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
     task_id=11;relay_run(0);
-    assert(!endpoint.relay_pending && transmissions==0 && core.stats.tx_cancelled==1 && core.stats.credits==2);
+    assert(!relay_handoff_pending() && transmissions==0 && core.stats.tx_cancelled==1 && core.stats.credits==2);
     unsigned produced=endpoint.relay_produced;
     assert(core.stats.tx_used==0);
     /* Normal STOP retained READY/configuration. START through the same work
@@ -281,7 +309,7 @@ static void stop_before_host(unsigned node)
     uint32_t generation=core.generation;request_start=1;
     clock_us+=10000;
     assert(ws63_native_work_kick()==AUDIO_OK);relay_run(0);
-    assert(core.state==AUDIO_STREAMING && endpoint.tx.generation==generation && !endpoint.relay_pending &&
+    assert(core.state==AUDIO_STREAMING && endpoint.tx.generation==generation && !relay_handoff_pending() &&
         endpoint.relay_produced==produced);
     assert(ws63_native_work_kick()==AUDIO_OK);relay_run(0); /* future source alignment */
     assert(!endpoint.source_alignment_pending);
@@ -296,7 +324,7 @@ static void stop_before_host(unsigned node)
 static void generation_stop_and_credit(void)
 {
     relay_setup(1);close_on_generation=1;
-    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
+    assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());
     assert(endpoint.rejected==1 && endpoint.reject_state==1 && !core.stats.tx_used && !endpoint.submitted);
     assert(endpoint.source_rejects[0].planned_us==endpoint.origin);
     relay_run(0);assert(core.state==AUDIO_READY && !endpoint.fault && core.stats.credits==2);
@@ -305,7 +333,7 @@ static void generation_stop_and_credit(void)
     uint8_t bytes[320]={0};uint32_t tickets[2];
     assert(audio_submit_before(&core,endpoint.tx,bytes,sizeof(bytes),clock_us,clock_us+100000,&tickets[0])==AUDIO_OK);
     assert(audio_submit_before(&core,endpoint.tx,bytes,sizeof(bytes),clock_us,clock_us+100000,&tickets[1])==AUDIO_OK);
-    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.reject_credit==1 && endpoint.relay_pending);
+    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.reject_credit==1 && relay_handoff_pending());
     assert(core.stats.tx_used==2 && core.stats.credits==0 && !endpoint.submitted && !endpoint.fault);
     assert(endpoint.source_rejects[0].planned_us==endpoint.origin);
     relay_run(0);assert(core.stats.credits==2 && !core.stats.tx_used && transmissions==2);
@@ -316,7 +344,7 @@ static void generation_stop_and_credit(void)
 static void actual_total_budget(void)
 {
     relay_setup(1);generation_delay=100000;
-    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
+    assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
     assert(!endpoint.reject_expired && !endpoint.rejected && source_attempt.pending && source_owner.status.rejected==1);
 #else
@@ -375,7 +403,7 @@ static void prepared_order_model(void)
 {
     relay_setup(1);task_id=15;unsigned preferred=77;
     assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);
-    task_id=11;assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);
+    task_id=11;assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());
     task_id=15;
     uint64_t submitted_before=core.stats.submitted;uint64_t origin_before=endpoint.origin;
     assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && preferred);
@@ -410,28 +438,28 @@ static void prepared_order_model(void)
 static void internal_reason_model(void)
 {
     relay_setup(1);uint64_t origin=endpoint.origin;internal_defer_once=1;
-    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);relay_run(0);
-    assert(transmissions==1 && !internal_defer_once && !endpoint.relay_pending);
-    clock_us=origin+10000;endpoint.relay_host_due_us=0;
-    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending && endpoint.submitted==2);
-    assert(endpoint.source_due.internal_allowed==1 && endpoint.relay_job.due_us==origin+10000);
+    assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());relay_run(0);
+    assert(transmissions==1 && !internal_defer_once && !relay_handoff_pending());
+    clock_us=origin+10000;source_host_due(0);
+    assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending() && endpoint.submitted==2);
+    assert(source_due_live()->internal_allowed==1 && endpoint.relay_job.due_us==origin+10000);
     relay_run(0);assert(transmissions==2 && core.stats.credits==2);
     /* Actual external control still wins over source preparation. */
     clock_us=origin+20000;ws63_native_work_notify_control();
-    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending && endpoint.submitted==2);
+    assert(ws63_native_work_kick()==AUDIO_OK && !relay_handoff_pending() && endpoint.submitted==2);
     relay_run(0);
-    internal_defer_once=1;assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);relay_run(0);
+    internal_defer_once=1;assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());relay_run(0);
     /* Internal bit plus RX remains urgent, and uses the SAME queued slot. */
     clock_us=origin+30000;ws63_native_work_notify_receive();
-    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending && endpoint.submitted==3);
+    assert(ws63_native_work_kick()==AUDIO_OK && !relay_handoff_pending() && endpoint.submitted==3);
     relay_run(0);
-    internal_defer_once=1;assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);relay_run(0);
-    clock_us=origin+40000;endpoint.relay_host_due_us=clock_us;
-    assert(ws63_native_work_kick()==AUDIO_OK && !endpoint.relay_pending && endpoint.submitted==4);
-    assert(endpoint.source_due.internal_allowed==1);
-    relay_run(0);endpoint.relay_host_due_us=0;
-    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);relay_run(0);
-    assert(endpoint.submitted==5 && transmissions==5 && !endpoint.skipped && !endpoint.source_due.invalid);
+    internal_defer_once=1;assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());relay_run(0);
+    clock_us=origin+40000;source_host_due(clock_us);
+    assert(ws63_native_work_kick()==AUDIO_OK && !relay_handoff_pending() && endpoint.submitted==4);
+    assert(source_due_live()->internal_allowed==1);
+    relay_run(0);source_host_due(0);
+    assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());relay_run(0);
+    assert(endpoint.submitted==5 && transmissions==5 && !endpoint.skipped && !source_due_live()->invalid);
     relay_finish();
 }
 #endif
@@ -477,8 +505,8 @@ int TEST_RELAY_PCM_ENTRY(void)
     actual_total_budget();rejected_partial_identity();
 #ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
     relay_setup(1);continuation_inject=1;
-    assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_pending);relay_run(0);
-    assert(relay_queued && !endpoint.relay_pending && endpoint.relay_produced==1 && transmissions==1);
+    assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());relay_run(0);
+    assert(relay_queued && !relay_handoff_pending() && endpoint.relay_produced==1 && transmissions==1);
     relay_run(0);task_id=15;ws63_host_continuation_stats continuation;
     assert(ws63_native_work_continuation_read(&continuation)==AUDIO_OK && continuation.posted==1 &&
         continuation.executed==1 && !continuation.cancelled && !continuation.queued && !continuation.overflow);
