@@ -79,6 +79,28 @@ audio_result audio_pcm_source_read(audio_pcm_source *s,audio_pcm_source_status *
     uintptr_t key=c->backend.lock(c->backend.user);*out=s->status;
     c->backend.unlock(c->backend.user,key);return AUDIO_OK;
 }
+/* Both source observations and claims use current public state under the
+ * core lock. Native completion and endpoint retirement are separate. */
+static audio_result source_available(const audio_pcm_source *s,const audio_context *c)
+{
+    if(s->status.busy)return AUDIO_E_BUSY;
+    if(c->generation!=s->config.stream.generation)return AUDIO_E_STALE;
+    if(!s->status.active || c->state!=AUDIO_STREAMING || c->pending || c->backend_fault)return AUDIO_E_STATE;
+    return AUDIO_OK;
+}
+audio_result audio_pcm_source_read_window(audio_pcm_source *s,audio_pcm_source_window *out)
+{
+    if(!s || !s->context || !output_ok(s,out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    audio_context *c=s->context;
+    if(c->backend.in_isr(c->backend.user))return AUDIO_E_CONTEXT;
+    uintptr_t key=c->backend.lock(c->backend.user);
+    audio_result r=source_available(s,c);
+    if(r==AUDIO_OK)*out=(audio_pcm_source_window){.origin_us=s->config.origin_us,
+        .duration_us=s->config.end_us-s->config.origin_us,.generation=s->config.stream.generation,
+        .lease=s->status.lease,.period_us=s->config.format.interval_us,.next=s->status.next,
+        .generated=s->status.generated};
+    c->backend.unlock(c->backend.user,key);return r;
+}
 audio_result audio_pcm_source_poll(audio_pcm_source *s,uint32_t lease,audio_pcm_source_record *out)
 {
     if(!s || !s->context || !lease || !output_ok(s,out,sizeof(*out)))return AUDIO_E_ARGUMENT;
@@ -92,19 +114,18 @@ audio_result audio_pcm_source_poll_observed(audio_pcm_source *s,uint32_t lease,u
     if(!s || !s->context || !lease || !output_ok(s,out,sizeof(*out)))return AUDIO_E_ARGUMENT;
     audio_context *c=s->context;
     if(c->backend.in_isr(c->backend.user))return AUDIO_E_CONTEXT;
-    uintptr_t key=c->backend.lock(c->backend.user);audio_result r=AUDIO_OK;
-    if(lease!=s->status.lease)r=AUDIO_E_STALE;
-    else if(s->status.busy)r=AUDIO_E_BUSY;
-    else if(c->generation!=s->config.stream.generation)r=AUDIO_E_STALE;
-    else if(!s->status.active || c->state!=AUDIO_STREAMING || c->pending || c->backend_fault)r=AUDIO_E_STATE;
-    else if(!now)r=AUDIO_E_DATA;
-    else if(now<s->config.origin_us)r=AUDIO_E_BUSY;
-    else if(now>=s->config.end_us)r=AUDIO_E_STATE;
-    else if(c->source_borrows==UINT32_MAX)r=AUDIO_E_RESOURCE;
+    uintptr_t key=c->backend.lock(c->backend.user);
+    audio_result r=lease==s->status.lease?source_available(s,c):AUDIO_E_STALE;
     uint32_t index=0;
     if(r==AUDIO_OK) {
-        index=(uint32_t)((now-s->config.origin_us)/s->config.format.interval_us);
-        if(index<s->status.next)r=AUDIO_E_BUSY;
+        if(!now)r=AUDIO_E_DATA;
+        else if(now<s->config.origin_us)r=AUDIO_E_BUSY;
+        else if(now>=s->config.end_us)r=AUDIO_E_STATE;
+        else if(c->source_borrows==UINT32_MAX)r=AUDIO_E_RESOURCE;
+        else {
+            index=(uint32_t)((now-s->config.origin_us)/s->config.format.interval_us);
+            if(index<s->status.next)r=AUDIO_E_BUSY;
+        }
     }
     if(r!=AUDIO_OK){c->backend.unlock(c->backend.user,key);return r;}
     s->status.busy=1;++c->source_borrows;

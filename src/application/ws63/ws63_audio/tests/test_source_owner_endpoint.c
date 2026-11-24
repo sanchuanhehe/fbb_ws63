@@ -84,6 +84,23 @@ int main(int argc,char **argv)
          * handling. Restore only the model corruption to finish safely. */
         source_attempt.parent=parent;task_id=11;expected_source_error=AUDIO_E_STALE;
         relay_run(0);assert(!source_attempt.pending && endpoint.submitted==1 && core.stats.tx_used==1);
+    } else if(mode==11) {
+        relay_setup(1);
+        uint64_t origin=endpoint.origin;uint32_t period=endpoint.format.interval_us;
+        /* Host accounting cannot authorize or retarget a source attempt.
+         * Restore its coherent values before asking it to import the result. */
+        endpoint.origin+=1000;endpoint.next=9;endpoint.format.interval_us=20000;
+        assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending);
+        assert(source_attempt.record.index==0 && source_attempt.record.scheduled_us==origin &&
+            source_attempt.record.result==AUDIO_OK && source_attempt.record.ticket);
+        endpoint.origin=origin;endpoint.next=0;endpoint.format.interval_us=period;
+        relay_run(0);
+        assert(endpoint.submitted==1 && endpoint.next==1 && endpoint.relay_job.due_us==origin && transmissions==1);
+        task_id=15;source_run_closed(3);task_id=11;
+        clock_us=origin+period;
+        assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending && !endpoint.relay_pending);
+        relay_run(0);assert(endpoint.submitted==1 && core.stats.credits==2);
+        relay_finish();
     } else assert(0);
     task_id=15;source_run_closed(3);
     assert(endpoint.source_status_result==AUDIO_OK && !endpoint.source_status.active && !endpoint.source_status.busy);

@@ -2,7 +2,7 @@
 #include "ws63_pcm_gpio.h"
 #endif
 #include "audio_pcm_endpoint.h"
-#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+#ifdef WS63_AUDIO_PCM_RELAY_SOURCE
 #include "audio_pcm_source.h"
 #endif
 #include "audio_zero_trace.h"
@@ -2557,22 +2557,22 @@ static __attribute__((noinline)) audio_result source_alignment_poll(uint64_t *no
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
 /* Observe the ORIGINAL decision using its already-read time and reasons.
  * No Host lookup, clock read, timer work, allocation or change to admission. */
-static void source_due_observe(uint64_t now,uint32_t reasons,int held)
+static void source_due_observe(const audio_pcm_source_window *window,uint64_t now,uint32_t reasons,int held)
 {
     pcm_source_due_trace *d=&endpoint.source_due;
     source_due_count(&d->checks);
-    if(now<endpoint.origin) {
+    if(now<window->origin_us) {
         source_due_count(&d->pre_origin);if(held)source_due_count(&d->other);return;
     }
-    uint64_t elapsed=now-endpoint.origin;
-    if((endpoint.node==1 && elapsed>=SOURCE_DURATION_US) || elapsed>=SOURCE_DURATION_US+UINT64_C(7000000)) {
+    uint64_t elapsed=now-window->origin_us;
+    if(elapsed>=window->duration_us) {
         source_due_count(&d->closed);if(held)source_due_count(&d->other);return;
     }
-    uint64_t offset=(uint64_t)endpoint.next*endpoint.format.interval_us;
-    if(offset>UINT64_MAX-endpoint.origin) {
+    uint64_t advance=(uint64_t)window->next*window->period_us;
+    if(advance>UINT64_MAX-window->origin_us) {
         source_due_count(&d->unclassified);source_due_count(&d->invalid);if(held)source_due_count(&d->other);return;
     }
-    if(now<endpoint.origin+offset) {
+    if(elapsed<advance) {
         source_due_count(&d->not_due);if(held)source_due_count(&d->other);return;
     }
     source_due_count(&d->due);
@@ -2591,12 +2591,12 @@ static void source_due_observe(uint64_t now,uint32_t reasons,int held)
     else if(host)source_due_count(&d->host_only);
     else source_due_count(&d->invalid);
     pcm_source_wait *w=&d->wait;
-    if(w->queries && (w->generation!=endpoint.tx.generation || w->next!=endpoint.next || w->origin!=endpoint.origin || now<w->last_us)) {
+    if(w->queries && (w->generation!=window->generation || w->next!=window->next || w->origin!=window->origin_us || now<w->last_us)) {
         source_due_count(&d->invalid);source_due_cancel();
     }
     if(!w->queries) {
-        *w=(pcm_source_wait){.origin=endpoint.origin,.first_us=now,.generation=endpoint.tx.generation,
-            .next=endpoint.next,.first_host_due=endpoint.relay_host_due_us,.first_reasons=reasons};
+        *w=(pcm_source_wait){.origin=window->origin_us,.first_us=now,.generation=window->generation,
+            .next=window->next,.first_host_due=endpoint.relay_host_due_us,.first_reasons=reasons};
         source_due_count(&d->episodes);
     }
     w->last_us=now;w->last_host_due=endpoint.relay_host_due_us;w->last_reasons=reasons;
@@ -2802,27 +2802,38 @@ void audio_pcm_endpoint_produce(void *unused)
     uint64_t now=uapi_tcxo_get_us(); /* first clock after the exclusive lease check */
     if(!endpoint.have_owner || endpoint.busy || endpoint.callback_depth || endpoint.relay_pending ||
        endpoint.phase!=STREAM || endpoint.pending || endpoint.fault || endpoint.stop_requested ||
-       endpoint.source_alignment_pending || audio_get_state(endpoint.context)!=AUDIO_STREAMING)return;
+       endpoint.source_alignment_pending)return;
+    audio_pcm_source_window window;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    if(audio_pcm_source_read_window(&source_owner,&window)!=AUDIO_OK ||
+       window.generation!=endpoint.tx.generation || window.lease!=endpoint.source_lease)return;
+#else
+    if(audio_get_state(endpoint.context)!=AUDIO_STREAMING)return;
+    window=(audio_pcm_source_window){.origin_us=endpoint.origin,
+        .duration_us=SOURCE_DURATION_US+(endpoint.node==1?0:UINT64_C(7000000)),
+        .generation=endpoint.tx.generation,.period_us=endpoint.format.interval_us,
+        .next=endpoint.next,.generated=endpoint.source_run.generated};
+    if(window.generation!=audio_backend_generation(endpoint.context))return;
+#endif
     uint32_t reasons=0;
     if(ws63_native_work_producer_reasons(&reasons)!=AUDIO_OK)return;
-    if(!now || !endpoint.origin || !endpoint.format.interval_us ||
-       endpoint.tx.generation!=audio_backend_generation(endpoint.context))return;
+    if(!now || !window.origin_us || !window.period_us)return;
     /* Preserve urgent native RX/control and the existing sink/periodic axis.
      * This read can defer source work, never authorize a receive or clear a
      * notification. The Host re-arms the same absolute source when still due. */
     int held=(reasons&24u) || (endpoint.relay_host_due_us && now>=endpoint.relay_host_due_us);
-    source_due_observe(now,reasons,held);
+    source_due_observe(&window,now,reasons,held);
     if(held) {
         relay_count(&endpoint.relay_deferred);return;
     }
-    if(now<endpoint.origin)return;
-    uint64_t elapsed=now-endpoint.origin;
-    if((endpoint.node==1 && elapsed>=SOURCE_DURATION_US) || elapsed>=SOURCE_DURATION_US+UINT64_C(7000000))return;
-    uint32_t index=(uint32_t)(elapsed/endpoint.format.interval_us);
-    if(index<endpoint.next)return;
-    uint64_t previous=endpoint.source_polls?endpoint.last_poll:endpoint.origin;
-    if(now<previous)return;
+    if(now<window.origin_us)return;
+    uint64_t elapsed=now-window.origin_us;
+    if(elapsed>=window.duration_us)return;
+    uint32_t index=(uint32_t)(elapsed/window.period_us);
+    if(index<window.next)return;
 #ifndef WS63_AUDIO_PCM_SOURCE_OWNER
+    uint64_t previous=endpoint.source_polls?endpoint.last_poll:window.origin_us;
+    if(now<previous)return;
     uint64_t gap=now-previous;endpoint.last_poll=now;++endpoint.source_polls;
     if(gap>endpoint.poll_gap_max)endpoint.poll_gap_max=gap;
 #endif
@@ -2839,17 +2850,17 @@ void audio_pcm_endpoint_produce(void *unused)
      * or a later Host publication, rather than rereading the latest IRQ then.
      * An IRQ between `now` and this copy is classified independently as after
      * producer entry. It cannot be promoted to this job's wake cause. */
-    if(endpoint.source_run.generated<WS63_SOURCE_JOB_SAMPLES)
-        (void)ws63_native_work_source_release_read(endpoint.tx.generation,
-            endpoint.origin+(uint64_t)index*endpoint.format.interval_us,release);
+    if(window.generated<WS63_SOURCE_JOB_SAMPLES)
+        (void)ws63_native_work_source_release_read(window.generation,
+            window.origin_us+(uint64_t)index*window.period_us,release);
 #endif
     endpoint.relay_running=endpoint.busy=1;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
-    source_attempt.parent=endpoint.parent_generation;source_attempt.generation=endpoint.tx.generation;
+    source_attempt.parent=endpoint.parent_generation;source_attempt.generation=window.generation;
     source_attempt.owner=source_owner.id;
     source_attempt.generation_enter_us=uapi_tcxo_get_us();
     source_attempt.record=(audio_pcm_source_record){0};
-    audio_result result=audio_pcm_source_poll_observed(&source_owner,endpoint.source_lease,now,&source_attempt.record);
+    audio_result result=audio_pcm_source_poll_observed(&source_owner,window.lease,now,&source_attempt.record);
     source_attempt.record.result=result; /* also retain an error before the core claimed an attempt */
     source_attempt.submitted_us=source_attempt.record.submit_called?uapi_tcxo_get_us():0;
     source_attempt.producer_exit_us=uapi_tcxo_get_us();

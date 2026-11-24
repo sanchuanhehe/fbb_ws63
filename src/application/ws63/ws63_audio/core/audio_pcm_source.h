@@ -40,6 +40,10 @@ typedef struct {
     uint32_t lease,next,attempts,generated,accepted,rejected,skipped;
     uint8_t active,busy;
 } audio_pcm_source_status;
+typedef struct {
+    uint64_t origin_us,duration_us;
+    uint32_t generation,lease,period_us,next,generated;
+} audio_pcm_source_window;
 typedef struct audio_pcm_source {
     audio_context *context;
     uint32_t id; /* core-issued,monotonic across distinct source instances */
@@ -55,6 +59,10 @@ audio_result audio_pcm_source_init(audio_pcm_source *,audio_context *,uint8_t *,
 audio_result audio_pcm_source_start(audio_pcm_source *,const audio_pcm_source_config *,uint32_t *lease);
 audio_result audio_pcm_source_stop(audio_pcm_source *,uint32_t lease);
 audio_result audio_pcm_source_read(audio_pcm_source *,audio_pcm_source_status *);
+/* Observe one active source schedule under the same lock as START and STOP.
+ * No reservation or clock read. Failure preserves out. Poll still rechecks
+ * the lease, stream state and absolute ordinal before claiming an attempt. */
+audio_result audio_pcm_source_read_window(audio_pcm_source *,audio_pcm_source_window *);
 /* One absolute-period attempt; missed indices are skipped, never burst/retried.
  * Deadline remains scheduled+100ms, not actual generation+100ms. BUSY/not-due
  * leaves out unchanged. An attempted but rejected frame has its actual result
