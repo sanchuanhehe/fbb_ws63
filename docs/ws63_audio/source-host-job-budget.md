@@ -1,3 +1,24 @@
+2026-11-25 源准入分离候选冻结及硬件预检
+
+`697a0bc0` 双 SDK 退出 0，各 493 个组件输入均与 Git 树匹配。原 Controller 243 个和
+Host 99 个有序成员的内容与上一构建一致。实际 `source_relay` 大小为 168 B，组件
+可写 SRAM 净增 136 B 至 169132 B，组件已分配 SRAM 输入 175776 B。复制和生成的
+选定栈路径为 480/352 B，源时轴读取 144 B。三个路径顺序执行，整机峰值另计。
+
+- node1 1754496 B，`3a1817af67036d1ce9bc6d5bab63bb623365591faf28ff58ce8b326d0ef20bca`
+- node2 1754560 B，`9f98e276f6d7a98933260ec0bdb39e1918b189615aad54164264c5fe536b2dcf`
+
+`tools/ws63_audio/configs/pcm-source-relay-custody.json` 固定 G301/T305 和 G305/T301
+各一轮，零重试。每板两代各名义 3 秒、40 秒仅作 UART 观察，采用首项原安全门或
+新增源退休门失败即停止策略。沿用 320B/10ms、60ms/r1/2ms、credit2 和既有无线
+参数。旧装机两板已核对完整应用区、运行时代码和各项资源静止，CPU 恢复运行。
+保留原 4 MiB 双读备份，复核哈希。应用写入 `[0x230000,0x3dd000)`，仅使用 301/305。
+
+构建、主机及工具证据在 `artifacts/ws63-audio/source-relay-sdk-20261125-r1/`，
+索引 18823 项全部匹配，SHA-256 为
+`47c190f32dffa93ada587a0a3e3216c5fcdb2c1f8f9fa5aa46b9ce41be5e420d`。
+硬件预检、固定计划和执行日志保存在 `source-relay-hardware-20261125-r1/`。
+
 2026-11-25 分离生产任务的源准入和 Host 端点所有权
 
 启流对齐成功后，Host 以当前 parent、流代次及 core lease 发布源准入。生产任务只从
