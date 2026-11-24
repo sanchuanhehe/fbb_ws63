@@ -21,6 +21,13 @@ RX wake drain 和 LLCP 的单记录入口。持锁区仍可确认 RX 理由，�
     ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-empty-ingress-build -R '^RX_wake_ack_actual_native_FIFO_and_work_lease$' --output-on-failure
     PYTHONPATH=tools/ws63_audio python3 -m unittest test_rx_wake_drain test_source_distribution_evidence test_body_restart_evidence
 
+双 SDK 已构建并核对源码、Controller/Host 有序档案成员和链接调用证据。构建参数、
+固件哈希及静态栈检查见 `artifacts/ws63-audio/empty-ingress-sdk-20261125-r1/`。
+`tools/ws63_audio/configs/pcm-empty-ingress.json` 固定 G301/T305、G305/T301 各一轮，
+每轮两段名义 3 秒源，40 秒为 UART 观察窗，零重试。两板原应用读回、运行时代码、
+资源静止及备份哈希已核对。写入范围为 `[0x230000,0x3dd000)`；按已授权规则保留候选，
+首项安全或原生异常停止后续轮次。原质量判据继续记录。309/E310 留给独立 RF 工作包。
+
 2026-11-25 deadline 唤醒两板结果
 
 `1c8120e7` 实现，`69a560d1` 冻结。G301/T305 与 G305/T301 各一轮，零重试，
