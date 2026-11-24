@@ -1194,7 +1194,7 @@ def main():
     p.add_argument('--pcm-rx-last-good',action='store_true',help='default-OFF strict RX: preserve an already-valid same-reference sample after SPAN alone; bounded continuity and all original age/owner checks')
     p.add_argument('--pcm-rx-clock-budget',action='store_true',help='explicit RX-only same pending request continuation within existing1000us sample bracket,4096 status polls plus final read; no TX/source/guard extension or SDU retry')
     a=p.parse_args()
-    if a.pcm_tx_clock_fallback and not (a.pcm_source_owner and a.pcm_rx_controller_clock and
+    if a.pcm_tx_clock_fallback and not (a.pcm_body_periodic and a.pcm_source_owner and a.pcm_rx_controller_clock and
             not a.pcm_rx_last_good and not a.pcm_tx_controller_first):
         p.error('--pcm-tx-clock-fallback requires the retained source owner and strict RX Controller copy')
     if a.pcm_rx_controller_clock:
@@ -1241,6 +1241,7 @@ def main():
         allowed.add('pcm_submit_o2')
         allowed.add('pcm_rx_wake_drain')
         allowed.add('pcm_core_dispatch')
+        allowed.add('pcm_tx_clock_fallback')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
         if a.pcm_psk4m!=a.pcm_body_psk4m or a.pcm_body_psk4m and any((a.pcm_input_single_lock,a.pcm_controller_clock_use,a.pcm_tx_block_start)):
