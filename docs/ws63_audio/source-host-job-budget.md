@@ -1,3 +1,21 @@
+2026-11-25 源 lease 候选构建及两板回归冻结
+
+`cd86b26f` 的 node1、node2 SDK 各退出 0。两份各 493 个组件文件与该提交逐字节
+一致，Controller 243 个成员、Host 99 个成员与上一候选按顺序逐成员匹配。两份
+实际 ELF 的源复制与生成选定入口路径仍为 448 B 和 320 B，组件已分配 SRAM 输入
+175640 B、其中可写 168996 B。IRQ、ROM 和调度峰值仍需单独验证。
+
+- node1 1754304 B，`5c655cda8cb95e829989741b6441a207af38dbb61d9c21e9639eb1add5585e6f`
+- node2 1754432 B，`d127630f80d469de84bfb6f1d438b8bf01e3be7f76de7e2121ca40fc4c1adef4`
+
+`tools/ws63_audio/configs/pcm-source-lease-publication.json` 冻结 G301/T305、
+G305/T301 各一轮。每端两代各计划运行 3 秒，40 秒为 UART 观察窗。沿用原安全门、
+首异常停止和零重试；320B/10ms、60ms/r1/2ms、credit 和无线参数均沿用既有配置。
+两板旧应用完整回读匹配，已跟踪资源及 watch 退休，CPU 运行。原 4 MiB 备份 SHA
+复核一致。烧录范围 `[0x230000,0x3dd000)`，可保留候选，309 和 E310 不参与此批。
+候选构建复核见 `source-claim-publication-sdk-20261125-r1/`，预检和固定计划见
+`source-claim-publication-hardware-20261125-r1/`。此条记录的是构建和预检结果。
+
 2026-11-25 源 lease 与公开 PCM 复制使用同一提交边界
 
 生成和准入回调在 core 锁外执行。最后一次 `active` 预查与入池之间仍可能关闭
