@@ -20,7 +20,7 @@ SDK、固件与板端结果独立验收。
 构建源 `4e8174ca7` 的两份 SDK 已通过全部审计。初次 ELF 的两个括号误判来自 GCC
 的共用尾调用及逆地址成功分支，按实际分支重放同一 ELF 后关闭误判。保留初次失败。
 两份生产源码与 Git 逐文件一致，同上批 Host／Controller 库成员一致。组件可写 SRAM
-170,004 B，增加 628 B；已选 OPEN 静态路径 2,928 B，运行峰值另测。额外 15 项
+170,004 B，增加 628 B。已选 OPEN 静态路径 2,928 B，运行峰值另测。额外 15 项
 相邻 C 测试通过，含 20ms 公共后端模型，后者不计入 640B 实板验收。
 
 `tools/ws63_audio/configs/pcm-source-preclaim-trace.json` 固定 G301/T305、G305/T301
@@ -28,6 +28,47 @@ SDK、固件与板端结果独立验收。
 无线和 TX 取钟配置。两份镜像分别 1,756,992 B 与 1,757,056 B，实板写入及回读
 限于既定应用扇区 `[0x230000, 0x3dd000)`。每板应有 8 条完整时间记录，且须通过
 原生命周期、内容和资源安全门。质量仍使用原判据。
+
+两轮完成，零重试。每端八条完整记录，共 32 条，两轮原 PCM 质量均为 FAIL。
+逐票核对原收集窗口及领取括号后，末代交集 16 条，其中 5 条在领取时已过截止点。
+
+| 轮次与板号 | 票号 | 首次跨窗区间 | 本机墙钟 | 到领取结束的余量 |
+| --- | ---: | --- | ---: | ---: |
+| 1 G301 | 303 | 安全查询返回至更新检查开始 | 796 µs | −595 µs |
+| 1 G301 | 304 | session refresh 返回至 core 入口 | 840 µs | −851 µs |
+| 2 T301 | 302 | Host 进入至 flush 进入 | 1,164 µs | −1,116 µs |
+| 2 T301 | 304 | core 派发至原生成时刻查询返回 | 775 µs | −598 µs |
+| 2 G305 | 308 | core 派发至原生成时刻查询返回 | 746 µs | −717 µs |
+
+同一 16 条中，实际安全查询括号为 6～35 µs，参数更新检查为 18～476 µs。
+5 条的最早跨窗区间没有落在这两个已实测检查括号内。最长的更新检查属于 G305
+票号 307，检查开始时仍有 2,697 µs，最终按时领取。4 条有关联的晚启动定时器 API，
+G305 票号 308 则有提前启动见证。
+这些记录把原来合并的领取前间隔分开了。core 派发至查询返回仍包含原持锁派发观察、
+放锁、进入平台及公开槽查询，CPU、任务等待和 IRQ 的细分尚未取得。
+
+两轮共产生并提交 2,410 帧，1,134 帧正式交付且消费（362,880 B），1,246 次补零。
+原生安全退休 UNCONFIRMED 1,272，发送预算过期 1,133，取钟拒绝 5。原质量保留
+FAIL。各源实际首末跨度为 2.989952～3.031812 秒，40 秒仅为观察窗口。
+2,542 个原生事件记录为 NORMAL。内容、重复及 ISR 应用回调检查均无错误，32 个保存
+的正式回调样本 CRC 独立重算匹配。22 帧 STOP 尾帧全部消费，通道正常再次 START 和
+最终 RELEASE，两板 credit 归还至 2，资源退休、整应用及运行代码回读通过。
+最终 23121301 保留 T 应用，23121305 保留 G 应用，两板 CPU 运行。
+
+node1/T 和 node2/G 的签名 SHA-256 分别为
+`941e768acd939a91a7a2543856d076e14cc973972888f3a55fa13631f0c091c1`、
+`b011117d5616948208bf46bd864c80220d3d702a4515c24ebb65c8debdd03d12`。
+SDK 索引 2,272 项全部核对，SHA-256
+`abde76af97c1e2873dcbbae26ac778b5db6813520a2c775bb79f15ab10ef2dd7`。
+实板索引 467 项全部核对，SHA-256
+`4e2fd64f0b2aaeaaed3b5d6280a3bc8e36c1979dff0992e7c153c6ffb6d0b325`。
+本机时序取证之外，空口、校准时延、安全恢复、普通 SLE 和长测验收仍未完成。
+
+```sh
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-preclaim-trace-hardware-20261125-r1/evidence-index.json
+python3 tools/ws63_audio/source_distribution_evidence.py artifacts/ws63-audio/control-source-preclaim-trace-02-g305-20261125-r1 --output /tmp/ws63-preclaim-trace-replay.json --preclaim --replay-current
+python3 artifacts/ws63-audio/source-preclaim-trace-hardware-20261125-r1/summary.py
+```
 
 2026-11-25 同一票号在领取完整 SDU 前越过截止点
 
