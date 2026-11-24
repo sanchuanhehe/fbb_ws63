@@ -1,3 +1,8 @@
+`pcm-source-deadline-wake.json` 固定 `1c8120e7` 的源 deadline 唤醒回归。先
+G301/T305，再 G305/T301，各一轮、零重试，每端两代名义 3 秒。40 秒是 UART 观察窗。
+实际执行烧写及复位 301/305，并在退休后回读资源和完整应用区。候选可保留。参数、
+依赖、原始输出和离线复现见 `docs/ws63_audio/source-host-job-budget.md`。
+
 `pcm-source-relay-custody.json` 固定 `697a0bc0` 的源准入及结果保管验证。先 G301/T305，
 再 G305/T301，各一轮，零重试。每端两代名义 3 秒源、40 秒 UART 观察，320B/10ms
 及无线、播放参数沿用上一批。新增退休门核对发布 lease、运行中、已导入待处理三项。

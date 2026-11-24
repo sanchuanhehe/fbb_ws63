@@ -1,3 +1,24 @@
+2026-11-25 deadline 唤醒候选双 SDK 与固定实板计划
+
+`1c8120e7` 双 SDK 均成功。493 个组件文件与 Git 树相同，原 Controller/Host 有序档案
+成员内容与上一候选一致。组件可写 SRAM 净增 24 B 至 169156 B（含工作计数和报告
+副本等对象），复制和生成选定路径仍为 480/352 B。全栈及中断峰值另计。
+
+- node1 1754688 B，`31c4d6b443179f274b748dac67d8eb45833db4648c49be55175195645c623486`
+- node2 1754752 B，`9321a9213bf9653f7536845b2bc22070f64cb90cd9ddf1a8425d9d910868f4a5`
+
+上一批的四份 UART 中 BUSY 合并计数均为零，保存的 64 条 WAKE 前缀均无旧项合入；
+夹具路径当前不能归因为上一批实板缺口。新签名镜像中的 `SOURCE_DEADLINE_WAKE`
+报告独立记录保留和供源机会计数。冻结 `tools/ws63_audio/configs/pcm-source-deadline-wake.json`，
+G301/T305、G305/T301 各一次，每端两代名义 3 秒，40 秒只作 UART 观察。零重试，
+首项原安全门或源退休门失败即止。沿用 320B/10ms 双向加密、旧收发时间及 credit。
+旧装机完整应用和运行时回读匹配，资源静止、两板 CPU 运行，原双读 4 MiB 备份核对。
+写入范围 `[0x230000,0x3dd000)`；候选可保留。
+
+`artifacts/ws63-audio/source-deadline-wake-sdk-20261125-r1/` 索引 18630 项均匹配，
+SHA-256 为 `08d7056bf2c9f952e66b9601b38100c0afabf6b8fe42e3bae1913059d69461da`。
+实际预检和固定执行记录见 `source-deadline-wake-hardware-20261125-r1/`。
+
 2026-11-25 保留排队期间的源 deadline 唤醒
 
 生产机会在原 Host 项入队前执行。若 deadline IRQ 在该生产机会之后到来，事件可被
