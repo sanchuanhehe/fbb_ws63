@@ -1,3 +1,41 @@
+2026-11-25 已到期源目标唤醒 v1 的两板结果
+
+`e27553cd8` 实现，`a5d5e6e25` 冻结。G301/T305、G305/T301 各执行一轮 320B/10ms
+双向加密，零重试。八段源首末实际跨度 2.989749～3.040207 秒，40 秒仅 UART 观察。
+两轮原质量判据均为 FAIL。两轮分别交付并消费 555 和 522 帧，总计 2,397 生成并提交、
+1,077 正式交付并消费（344,640 B）、1,294 补零、20 源序号跳过。32 个保存的正式回调
+样本经独立重算 CRC 匹配，内容、重复和 ISR 应用回调错误均为零。
+
+1,231 次 TX 安全退休为 UNCONFIRMED，1,043 次窗口过期（进入 claim 前 622、取钟
+阶段过期限 159、其他选择或发布边界 262），另有 123 次本机取钟拒绝。四端 Host
+提示分别为 114、197、205、152，共 668 次，真实 timer 通知与原生触发另行对账。
+该工作机制确实运行，有限且未交替的两批结果未验证交付收益。相比空 RX 批次的
+1,155/2,410，此批为 1,077/2,397。等待、补零及空口结果仍需各自定位。
+
+两轮安全门全通过。2,552 个原生事件正常，19 帧 STOP 尾帧实际消费，保留通道 START、
+最终 RELEASE、credit2、资源退休和全应用区/运行代码读回均通过。301 保留 node1/T，
+305 保留 node2/G，两板 CPU 运行。309/E310 未操作，无新 RF 或校准时延证据。
+
+负向夹具单独删除 v1 的即时 `EventWrite` 后，预期失败的用例仍通过。执行中的 Host
+不能借出同一项，已有 release 路径会在 `pending=0` 后发布尚存的理由，才允许生产任务
+借用。由此可直接去掉 v1 的提前事件写入，保留独立的到期理由和原生定时器兜底。
+原反例脚本与退出记录在本批 `negative-work-hint/`；该夹具结果不证明量化的实板收益。
+
+`artifacts/ws63-audio/source-overdue-wake-hardware-20261125-r1/` 保存原 UART、两轮
+读回、原判据逐字一致的重放、`accounting.json`、`finite-comparison.json` 与 477 项
+完整性索引。索引 SHA-256 `15fc88ae5bd3312a4b6d76dd80acc20d83cd001024f85076147ad96cc85c1b10`。
+SDK 证据索引 11,689 项，SHA-256
+`03f3fe3989650fa2e946fa014e21a73376bacd9259b3aa1ece68ce80fe69e28b`。
+组件可写 SRAM 169,184 B，比前一批增加 28 B，整机峰值另计。固件签名如下。
+
+| 节点 | SHA-256 |
+| --- | --- |
+| node1 | `d1e685a38f6df15a81f109975fd9dac1486702596c20fe73bc12e40a08831d6c` |
+| node2 | `7e0fa7b4bd4a28b906822e926f61232dee4814e3a86a4d1039ae64ffcaf12c93` |
+
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-overdue-wake-hardware-20261125-r1/evidence-index.json
+    python3 tools/ws63_audio/source_owner_accounting.py artifacts/ws63-audio/source-overdue-wake-hardware-20261125-r1 /tmp/ws63-overdue-v1-replay.json
+
 2026-11-25 已到期源目标的任务唤醒
 
 复查上一批四份选定 UART，按 parent、generation、index、ticket、post 以及原 timer
