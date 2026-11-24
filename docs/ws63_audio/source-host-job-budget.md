@@ -14,6 +14,27 @@
 旧 lease 排除，以及 Host 端点统计字段失配时源仍按 core 正确起点生成的端到端夹具。
 时钟、内核和原生完成使用夹具。主机命令、JUnit、源快照见
 `artifacts/ws63-audio/source-window-software-20261125-r1/`。
+另外 33 项公开核心主机回归和 67 项工具单元测试通过。
+
+`591417ab` 的两份 SDK 成功构建。各 493 个组件输入与该提交逐字节相同，原厂
+Controller 243 成员和 Host 99 成员的顺序及内容与上一候选相同。两份实际 ELF
+均只调用一次 `audio_pcm_source_read_window`，在 `audio_pcm_source_poll_observed`
+前执行，生产函数内无旧的两处直接查询调用。`stack_audit.py` 单列源窗口调用路径，
+该路径为 128 B。复制/生成路径从 448/320 B 到 464/336 B，组件 SRAM 输入及其中
+可写输入分别仍为 175640 B、168996 B。各路径顺序执行，IRQ、ROM、间接调用和整机
+峰值另计。
+
+- node1 1754368 B，`3f2c44dca0cc71f4711fe15b4e48f1652525a7aa37eda15e4fd67b69be524e4a`
+- node2 1754496 B，`b4b80d0edefabf33d66ed90fae12557cc659522f1f6157152e5347f6b0f89837`
+
+签名镜像、构建命令、实际调用及栈证据在
+`artifacts/ws63-audio/source-window-sdk-20261125-r1/`。证据索引 8017 项均匹配，
+SHA-256 为 `ee559427c00f195866b55eed1fd5e6d37878258ea9be5cf051a8554f738a668c`。
+在仓库根目录离线复核：
+
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-window-sdk-20261125-r1/evidence-index.json
+
+本次构建尚未上板。已验证装机仍为上一批候选，上一批两轮原质量 FAIL 保留。
 
 2026-11-25 源 lease 候选两板回归结果
 

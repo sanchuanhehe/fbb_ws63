@@ -435,6 +435,8 @@ def relay_source_paths(rows):
             publish_config=['source_alignment_poll','audio_pcm_source_start'],
             close=['source_run_closed','audio_pcm_source_stop'],
             private_guard=['source_owner_admit','ws63_native_work_producer_owned'])
+        if any(r['name']=='audio_pcm_source_read_window' for r in rows):
+            paths['source_window']=['audio_pcm_endpoint_produce','audio_pcm_source_read_window']
         if any(r['name']=='source_owner_account' for r in rows):
             paths.update(Host_accounting=['owner_context','source_owner_account'],
                 close_accounting=['source_run_closed','source_owner_account'])
