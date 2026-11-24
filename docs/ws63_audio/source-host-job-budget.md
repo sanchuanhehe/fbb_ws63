@@ -23,6 +23,14 @@ arm、过期提示、取消和跨代次、陈旧请求、ISR 兜底以及不等�
 work/endpoint 夹具。首份 C 构建曾因 ccache 目录只读退出，使用禁用 ccache 的新目录
 成功，原输出保留。内核、控制器、硬件 timer 与时钟在主机测试中使用夹具。
 
+双 SDK 构建和实际链接审查已通过。两端 `arm_stream_deadline` 均有普通 arm 和源 arm
+入口；源 arm 保持原厂 timer start 且另有 Host 提示调用。源、固件及栈审查记录在
+`artifacts/ws63-audio/source-overdue-wake-sdk-20261125-r1/`。
+`tools/ws63_audio/configs/pcm-source-overdue-wake.json` 固定 G301/T305、G305/T301 各
+一轮，两轮均为 320B/10ms 双向加密，每板两段名义 3 秒，40 秒只是观察窗。两板已有
+镜像完整读回及资源退休已核对，写入范围 `[0x230000,0x3dd000)`。首项安全或原生异常
+停止剩余轮次，质量继续按原判据记录。零重试，本批不操作 309/E310。
+
 2026-11-25 空 RX 路径两板对照
 
 `de579e404` 实现，`1567803d0` 冻结。G301/T305 与 G305/T301 各一轮，零重试，
