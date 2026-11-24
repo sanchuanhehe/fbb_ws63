@@ -1,3 +1,39 @@
+2026-11-25 源准入分离两板回归
+
+`697a0bc0` 实现、`7abdda39` 冻结配置。G301/T305、G305/T301 各执行一轮 320B/10ms
+双向加密 PCM，零重试。八段源生成首末跨度为 2.985811～3.060491 秒，40 秒是 UART
+观察窗。两轮原质量均为 FAIL。内容错误、重复交付和 ISR 应用回调均为零。
+
+| 角色 | G 正式交付／消费 | T 正式交付／消费 | 补零 |
+| --- | ---: | ---: | ---: |
+| G301/T305 | 114 | 420 | 648 |
+| G305/T301 | 201 | 374 | 602 |
+
+2410 帧生成并公开提交，1109 帧正式交付且消费（354880 B），1250 次补零。
+20 帧已交付 STOP 尾帧均消费，正常再次 START 和最终 RELEASE 有记录。1258 次安全
+退休呈 UNCONFIRMED。1011 次发送收集窗口过期中，655 次进入 claim 时已过期，146 次
+在取钟阶段越界，余 210 次在其他选择或发布边界。另有 141 次本机取钟拒绝，T 角色占
+139 次。结果未提供逐次补零原因或空口确认。
+
+独立回放与原观察器相同，16 条源与发送记录按票据关联。32 个正式回调样本的 CRC
+经独立斜坡重建一致。已到期后主动让行有 17 次，该计数从生产任务实际执行后开始。
+`work.pending` 等待仍缺直接观测，claim 前延迟尚未归因。两批分别固定的有限运行中，
+正式交付数从 1256 到 1109。改动对时延的影响仍需交替对照。RF、校准时延、第三方
+及长测当前仍开放。
+
+两轮均通过原诊断安全门及新源退休门，2558 个原生事件为 normal。四份快照的发布
+lease、运行中及已导入待处理均为零，原未导入 pending 也为零。全部已跟踪 TX/RX 池、
+公开 credit2、整区应用及 SRAM/TCM 代码、TaskCB 回读一致。最终 SSAP、LLCP、HCI、
+连接及 watch 资源静止，CPU 恢复运行。23121301 保留 node1/T，23121305 保留 node2/G。
+
+原 UART、报告和独立回放在 `artifacts/ws63-audio/source-relay-hardware-20261125-r1/`。
+硬件证据索引 472 项全部匹配，SHA-256 为
+`7bd172c794303c241bece6421640a87cafb938671826e55a1b481be82059874d`。
+从仓库根目录离线复盘，输出文件须使用新路径。
+
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-relay-hardware-20261125-r1/evidence-index.json
+    python3 tools/ws63_audio/source_owner_accounting.py artifacts/ws63-audio/source-relay-hardware-20261125-r1 /tmp/ws63-relay-accounting-new.json
+
 2026-11-25 源准入分离候选冻结及硬件预检
 
 `697a0bc0` 双 SDK 退出 0，各 493 个组件输入均与 Git 树匹配。原 Controller 243 个和
