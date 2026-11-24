@@ -1,3 +1,16 @@
+Source Host accounting finite hardware receipt (2026-11-24)
+  c50b1fc2/c24d2f19, frozen configs/pcm-source-accounting.json: two role rounds
+  completed,original quality FAIL/FAIL,zero retries. Source-note ownership and
+  tracked resource/image/credit safety pass separately from media and timing.
+  Current source/post/flush reader still applies the old producer accepted-time
+  bound despite accounting1 declaration. Original source_flush/rx_chain and
+  independent prefix association remain FAIL;do not ignore or silently widen.
+  Next:explicitly version/propagate that reader contract and replay saved raw
+  logs into NEW reports without changing original results or running new trials.
+  See source-host-job-budget.md for exact gap,counts,times,hashes and read-only
+  accounting/index commands. Hardware used existing authorized application
+  flash/nRESET;no309/RF/LA/I2S. Model,SDK,hardware and full goal remain separate.
+
 Source attempt -> owning Host accounting (still serialized)
   --pcm-source-owner now additionally declares pcm_source_accounting_version1.
   SOURCE_ACCOUNT_POLICY identifies post-handoff Host queue/credit/observed and

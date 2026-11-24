@@ -1,3 +1,71 @@
+2026-11-24 源Host记账实际回归收尾：实现已运行，交付质量及派生观察链仍FAIL
+
+实现c50b1fc2，工具审计修正c24d2f19，冻结7c53b14a。按预定G301/T305→G305/T301
+各1轮终态，0retry，无第三轮。每端双代名义3s；八段完成首末实际2.989946～3.040402s，
+每轮40s只是UART观察。只有301/305，无309/RF/LA/I²S/第三方或时钟校准测量。
+
+2413生成/公开接受，公开拒绝0，另1个未生成源index。1277正式回调=1277数字消费
+（408640B有效PCM），1086补零，内容/重复/ISR应用回调错误0。32个有界保存样本的
+CRC经独立Python斜坡重建匹配，不是RF CRC/MIC或全包唯一关联。原质量FAIL/FAIL。
+TX2413=1378安全退休UNCONFIRMED+872收集窗口EXPIRED+163 CLOCK_SAMPLE；BUSY/STALE/
+原生排队过期0。public HOST_LATE5/UNKNOWN0仅原有效性门计数；native→RX UNKNOWN
+缺口、补零逐次原因尚未闭合，不能由总数相减命名为空口丢失。UNCONFIRMED非成功。
+
+方向差异必须保留，下表仅同轮累计计数，不是逐包TX-RX对应或空口确认：
+| 映射 | G正式/消费 | T正式/消费 | G TX UNCONFIRMED | T TX UNCONFIRMED |
+| --- | ---: | ---: | ---: | ---: |
+| G301/T305 | 244 | 381 | 397 | 282 |
+| G305/T301 | 95 | 557 | 568 | 131 |
+不因聚合计数掩盖第二轮方向性不足，也不据此证明根因或性能改善。
+
+8次正常STOP/22个eligible已交付尾帧均消费，尾帧取消/过期0，retained START及最终
+RELEASE有证。source id/serial1、borrow0、active/busy0、lease2；Host结果note80B的
+pending0。全部已跟踪PD/buffer/RX/公开池、SSAP/LLCP/HCI/连接消息与watch静止，
+credit2、CPU恢复运行；完整sector应用及填充、prepare SRAM/TCM/分发表、TaskCB均
+匹配。最终T301=node1/G305=node2保留候选，未强清资源。有限Host水位T3624/G3928
+（8192B），不是IRQ/ROM/异常/动态内存或整机峰值证明。
+两轮原诊断安全门均通过，2558native全normal，LATE/skipped/cancel/fault0；旧LATE88/
+cancel238未解释，不能因本批未复现而关闭。其余RX错误/Host迟到/时钟等独立追踪。
+
+明确未闭合的观察接口：新SOURCE_ACCOUNT_POLICY/manifest accounting1已声明accepted
+及拒绝快照在Host交接后，但wake_budget_evidence.source_job_observation仍用旧的
+accepted_us<=producer_exit_us条件；该选项还未贯穿source/post/flush派生读者。这使
+当前正式source_flush/rx_chain证据及两份独立critical-path前缀为FAIL、匹配0，不能
+写成观察全部通过。逐字节重放冻结原观察器的两份原结果完全相同，总FAIL不改。
+硬件期间未修改冻结工具；原安全门仍通过的理由是资源/原生/内容/身份均有独立证据，
+派生逐作业关联缺口保留。本批结果不构成并发、调度性能或完整音频验收通过。
+
+下一最小动作：给source_job_observation/post_phase_observation/source_flush_observation
+及service_timing显式转交accounting版本；版本0保留旧边界，版本1分别核原submit时刻
+仍在producer范围、Host记账快照在其后且不超过关联Host完成。允许更早的另一Host
+端点回调先记账时须明确归属，不伪造当前job内时刻。用原两轮日志生成新的独立报告，
+保留原FAIL；新旧版本的正/负边界和实际C输出要覆盖，不能只放宽accepted上界。该
+离线修复不需要新增硬件。随后继续配置/guard/due/relay metadata所有权迁移，未拆
+完前不能删除work.pending；不靠缓存/r1/2ms/credit/PHY/相位或优先级扫描掩盖等待。
+
+软件分账：最终21定向实际C ASan/UBSan（LSan off），160相关工具通过；原生/时钟/
+内核仍为夹具。r2双SDK、493组件Git字节、实际调用/栈和243/99有序厂商payload检查
+通过。r1第一SDK的KeyError选取错误及后续无manifest栈审计拒绝保留，不冒充成功。
+实际新增note80B、SRAM/可写各+80B，详细路径及固件哈希见下文冻结记录，非完整预算。
+本任务已完成r1～r5中间模型build清理291644015B，先留文件哈希/命令/元数据；源码/
+日志/JUnit和最终r6 build保留，未触碰活动SDK或其他任务。SDK CLI scope字符串残留
+模板r3字样，实际argv/expected_boards/manifest均为source-account r2，原记录未改。
+
+证据根 artifacts/ws63-audio/source-host-accounting-hardware-20261124-r1：
+  hardware-accounting.json与independent-accounting-replay.json逐字节相同；
+  hardware-closeout.json、两份round/review、distribution-01/02原FAIL、postflight/
+  runtime-code/retired-owners/final-custody及各选定原UART。软件r1～r6、SDK r1/r2、
+  原失败构建和最终固件/四次烧录/两次采集均列入evidence-method的明确根目录。
+封存11792文件479873916B，evidence-index.json SHA-256：
+27907f6b5568893edff5098516c8595613bb393daa3948d2d52da247a2ee6007。
+旧period-IRQ 9588文件索引全匹配，原备份未改。postcommit只新增校验，不动已封存文件。
+重现（只读；NEW.json必须不存在，不访问设备）：
+  python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-host-accounting-hardware-20261124-r1/evidence-index.json
+  python3 tools/ws63_audio/source_owner_accounting.py artifacts/ws63-audio/source-host-accounting-hardware-20261124-r1 /tmp/NEW.json
+source_distribution原命令及FAIL输出保留，未闭合新语义时不能将它当PASS。标准空口/
+唯一包关联、校准E2E、安全恢复/普通SLE/长测、高格式低时延/AUTO和M0～M5未完成，
+goal保持ACTIVE；原.gitignore/20个iso_probe无关改动不提交、不推送、不改历史。
+
 2026-11-24 源Host记账两SDK及固定硬件矩阵冻结
 
 r2两SDK完整exit0，493组件源逐Git路径/blob与c24d2f19一致（生产C同c50b1fc2），
