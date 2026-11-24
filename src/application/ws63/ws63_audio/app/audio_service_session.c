@@ -1967,8 +1967,8 @@ static __attribute__((noinline)) void tx_ledger_report(void)
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
     osal_printk("[AUDIOPCM] SOURCE_DEADLINE_WAKE version=1 preserved=%u offers=%u scope=boot-level-wake irq=0\r\n",
         w.deadline_preserved,w.deadline_offers);
-    osal_printk("[AUDIOPCM] SOURCE_OVERDUE_WAKE version=1 signals=%u scope=boot-level-host-hint irq=0\r\n",
-        w.overdue_source_signals);
+    osal_printk("[AUDIOPCM] SOURCE_OVERDUE_WAKE version=2 requests=%u scope=boot-level-host-hint irq=0\r\n",
+        w.overdue_source_requests);
 #endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
     idle_timeout_report();

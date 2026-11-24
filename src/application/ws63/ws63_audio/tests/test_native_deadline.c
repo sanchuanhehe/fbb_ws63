@@ -16,7 +16,7 @@ static uintptr_t argument;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 static unsigned source_hints,fire_on_unlock;
 static void fire(void);
-void ws63_native_work_notify_source_due(void) { assert(!irq && depth && running);++source_hints; }
+void ws63_native_work_request_source_due(void) { assert(!irq && depth && running);++source_hints; }
 #endif
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
 uint32_t LOS_CurTaskIDGet(void){assert(depth && irq);return (uint32_t)tid;}

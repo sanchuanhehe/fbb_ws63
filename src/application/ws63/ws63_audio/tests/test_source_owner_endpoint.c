@@ -169,7 +169,8 @@ int main(int argc,char **argv)
         assert(ws63_native_work_kick()==AUDIO_OK && !relay_handoff_pending());
         clock_us=origin+10;source_hint_fixture=1;relay_run(0);
         ws63_native_work_get_stats(&after);
-        assert(after.overdue_source_signals==before.overdue_source_signals+1 &&
+        assert(after.overdue_source_requests==before.overdue_source_requests+1 &&
+            after.signals==before.signals && after.rearms==before.rearms+1 &&
             after.deadline_signals==before.deadline_signals && !source_owner.status.attempts);
         /* No timer IRQ or OS tick delivered. The next ordinary relay owns the
          * same source index, and the hint does not directly execute it. */

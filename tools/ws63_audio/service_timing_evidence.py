@@ -1482,9 +1482,9 @@ def periodic_body_capture(folder):
                 application_radio_role=application_role['observation_pass'],
                 live_map=maps['observation_complete'],first_native_capture=bool(layout['complete'] and set(decoded)=={'0','1'}),
                 tx_descriptor=tx['observation_pass'],rx_descriptor=rx['observation_pass'],child_install_retirement=child['observation_pass'])
-            if build.get('pcm_source_overdue_wake_version',0)==1:
+            if overdue_source_version:=build.get('pcm_source_overdue_wake_version',0):
                 from pcm_session_evidence import tx_notification_checks,deadline_observation
-                wake=tx_notification_checks(data,overdue_source_version=1)
+                wake=tx_notification_checks(data,overdue_source_version=overdue_source_version)
                 timer=deadline_observation(data)
                 checks['source_overdue_wake_accounting']=wake['pass'] and timer['pass']
                 result['source_overdue_wake']={'notification':wake,'timer':timer}

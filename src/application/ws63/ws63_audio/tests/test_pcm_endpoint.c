@@ -125,7 +125,7 @@ audio_result ws63_native_deadline_at_source(uint32_t g,uint64_t due)
 {
     ++source_deadline_calls;
     audio_result r=ws63_native_deadline_at(g,due);
-    if(source_hint_fixture && r==AUDIO_OK && clock_us>=due)ws63_native_work_notify_source_due();
+    if(source_hint_fixture && r==AUDIO_OK && clock_us>=due)ws63_native_work_request_source_due();
     return r;
 }
 #endif

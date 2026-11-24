@@ -266,6 +266,14 @@ class TxCreditEvidence(unittest.TestCase):
         self.assertFalse(tx_notification_checks(with_hint+hint)['pass'])
         for corrupted in (hint.replace(b'irq=0',b'irq=1'),hint.replace(b'signals=1',b'signals=4294967296'),b''):
             self.assertFalse(tx_notification_checks(with_hint.replace(hint,corrupted))['pass'])
+        request=hint.replace(b'version=1 signals=',b'version=2 requests=')
+        retained=tx_notification_checks(data+request,overdue_source_version=2)
+        self.assertTrue(retained['pass'])
+        self.assertEqual(retained['overdue_source_requests'],1)
+        self.assertFalse(tx_notification_checks(data+request,overdue_source_version=1)['pass'])
+        self.assertFalse(tx_notification_checks(with_hint,overdue_source_version=2)['pass'])
+        self.assertFalse(tx_notification_checks(data+request.replace(b'requests=1',b'requests=2'))['pass'])
+        self.assertFalse(tx_notification_checks(data+request+hint)['pass'])
         modern=(data.replace(b'signals=4',b'signals=9').replace(b'context_errors=0 irq=0',b'context_errors=0 submit_signals=5 irq=0')+
                 b'[AUDIOPCM] TX_PUBLIC_DELAY samples=5 invalid=0 sum_us=1000 max_us=300 scope=local-tcxo irq=0\n')
         self.assertTrue(tx_notification_checks(modern)['pass'])

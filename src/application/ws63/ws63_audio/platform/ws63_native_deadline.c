@@ -186,7 +186,7 @@ static inline __attribute__((always_inline)) audio_result deadline_at(uint32_t g
      * timer remains the fallback if the software wake is already pending. */
     if(source && r==AUDIO_OK && deadline.armed_overdue && due>deadline.source_hint_due) {
         deadline.source_hint_due=due;
-        ws63_native_work_notify_source_due();
+        ws63_native_work_request_source_due();
     }
 #endif
     osal_irq_restore(key);return r;

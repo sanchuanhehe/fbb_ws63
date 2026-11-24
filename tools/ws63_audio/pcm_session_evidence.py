@@ -176,10 +176,20 @@ def tx_notification_checks(data, overdue_source_version=None):
             0<=receive['signals']==native['queued']<2**32)
     source_tag=b'[AUDIOPCM] SOURCE_OVERDUE_WAKE '
     source_hints=0
-    if source_tag in data or overdue_source_version==1:
-        hint=re.findall(rb'\[AUDIOPCM\] SOURCE_OVERDUE_WAKE version=1 signals=(\d+) scope=boot-level-host-hint irq=0\r?\n',data)
-        checks['overdue_source_notification_accounting']=len(hint)==data.count(source_tag)==1 and int(hint[0])<2**32
-        if checks['overdue_source_notification_accounting']:source_hints=int(hint[0])
+    source_record={}
+    if source_tag in data or overdue_source_version:
+        hints=[]
+        for version,field in ((1,'signals'),(2,'requests')):
+            pattern=re.escape(source_tag)+f'version={version} {field}='.encode()+rb'(\d{1,10}) scope=boot-level-host-hint irq=0\r?\n'
+            hints.extend((version,field,int(value)) for value in re.findall(pattern,data))
+        valid=len(hints)==data.count(source_tag)==1 and hints[0][2]<2**32
+        if valid and overdue_source_version is not None:valid=hints[0][0]==overdue_source_version
+        if valid:
+            version,field,count=hints[0]
+            source_record['overdue_source_'+field]=count
+            if version==1:source_hints=count
+            else:valid=len(wakes)==1 and count<=wakes[0]['rearms']
+        checks['overdue_source_notification_accounting']=valid
     if len(wakes)==1 and ledger['pass']:
         w=wakes[0];s=ledger['ledgers'][0]
         checks['wake_accounting']=(w['signals']==s['returned']+s['expired']+s['security']+w.get('submit_signals',0)+w.get('deadline_signals',0)+w.get('control_signals',0)+(receive['signals'] if receive else 0)+source_hints and
@@ -205,7 +215,7 @@ def tx_notification_checks(data, overdue_source_version=None):
             'scope':'completion notification and resource-outcome accounting only; unconfirmed is NOT successful TX'}
     if delays:result['public_delays']=delays
     if receive is not None:result['receive_notification']=receive
-    if 'overdue_source_notification_accounting' in checks:result['overdue_source_signals']=source_hints
+    result.update(source_record)
     return result
 
 
