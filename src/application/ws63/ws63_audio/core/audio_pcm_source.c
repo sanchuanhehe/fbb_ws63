@@ -136,7 +136,7 @@ audio_result audio_pcm_source_poll_observed(audio_pcm_source *s,uint32_t lease,u
                 .lease=lease,.index=index,.scheduled_us=record.scheduled_us,
                 .entered_us=record.entered_us,.submit_us=record.submit_us};
             r=audio_submit_source_before(c,s->config.stream,s->scratch,s->config.format.sdu_bytes,
-                record.generated_us,record.scheduled_us+100000u,&stamp,&record.ticket);
+                record.generated_us,record.scheduled_us+100000u,s,&stamp,&record.ticket);
         }
     }
     record.returned_us=c->backend.now_us(c->backend.user);record.result=r;

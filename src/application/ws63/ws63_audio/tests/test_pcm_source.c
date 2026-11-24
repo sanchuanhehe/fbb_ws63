@@ -155,6 +155,39 @@ static void test_cancel_restart(void)
     assert(!r.ticket && !r.submit_called && audio_get_state(&f.core)==AUDIO_STOPPING);
     assert(audio_poll(&f.core)==AUDIO_OK && audio_pcm_source_stop(&source,lease)==AUDIO_OK);
 }
+static audio_result close_lease_in_admit(void *user)
+{
+    fixture *f=user;
+    assert(!f->locked && source.status.busy && f->core.source_borrows==1);
+    assert(audio_pcm_source_stop(&source,lease)==AUDIO_E_BUSY);
+    return AUDIO_OK;
+}
+static void test_cancel_between_admit_and_copy(void)
+{
+    fixture f;setup(&f);
+    assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK);
+    audio_pcm_source_config p=config(&f);
+    p.admit=close_lease_in_admit;p.admit_user=&f;
+    assert(audio_pcm_source_start(&source,&p,&lease)==AUDIO_OK);
+
+    uint32_t stopped=lease;
+    audio_pcm_source_record r=produce(&f,AUDIO_E_CANCELLED);
+    assert(r.submit_called && !r.ticket && audio_get_state(&f.core)==AUDIO_STREAMING);
+    assert(!f.core.ticket && !f.submit_wakes && !f.core.stats.submitted &&
+        !f.core.stats.tx_used && f.core.stats.credits==2 && !f.core.source_borrows);
+    audio_pcm_source_status status;
+    assert(audio_pcm_source_read(&source,&status)==AUDIO_OK);
+    assert(!status.active && !status.busy && status.rejected==1 && !status.accepted);
+
+    assert(audio_pcm_source_stop(&source,stopped)==AUDIO_OK);
+    p=config(&f);
+    assert(audio_pcm_source_start(&source,&p,&lease)==AUDIO_OK && lease==stopped+1);
+    r=produce(&f,AUDIO_OK);
+    assert(r.ticket && f.submit_wakes==1 && f.core.stats.credits==1);
+    assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK);
+    op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+    assert(f.core.stats.credits==2 && !f.core.stats.tx_used);
+}
 static void test_boundaries(void)
 {
     fixture f;setup(&f);audio_pcm_source_record unchanged={.ticket=99};
@@ -266,13 +299,16 @@ static void test_invalid_stamp_does_not_publish(void)
         case 8:p.submit_us=f.time+1;break;default:p.index=UINT32_MAX;break;
         }
         uint32_t ticket=99;
-        assert(audio_submit_source_before(&f.core,source.config.stream,data,320,f.time,deadline,&p,&ticket)==AUDIO_E_ARGUMENT);
+        assert(audio_submit_source_before(&f.core,source.config.stream,data,320,f.time,deadline,&source,&p,&ticket)==AUDIO_E_ARGUMENT);
         assert(ticket==99 && !f.core.ticket && !f.submit_wakes && !f.core.stats.submitted && !f.core.stats.tx_used && f.core.stats.credits==2);
     }
     uint32_t ticket=99;unsigned before=clocks;
-    assert(audio_submit_source_before(&f.core,source.config.stream,data,320,f.time,deadline,&good,&good.owner)==AUDIO_E_ARGUMENT);
-    assert(audio_submit_source_before(&f.core,source.config.stream,&good,320,f.time,deadline,&good,&ticket)==AUDIO_E_ARGUMENT);
+    assert(audio_submit_source_before(&f.core,source.config.stream,data,320,f.time,deadline,&source,&good,&good.owner)==AUDIO_E_ARGUMENT);
+    assert(audio_submit_source_before(&f.core,source.config.stream,&good,320,f.time,deadline,&source,&good,&ticket)==AUDIO_E_ARGUMENT);
+    assert(audio_submit_source_before(&f.core,source.config.stream,scratch,320,f.time,deadline,&source,&good,&source.status.lease)==AUDIO_E_ARGUMENT);
     assert(clocks==before && ticket==99 && good.owner==source.id && !f.core.stats.submitted);
+    assert(audio_submit_source_before(&f.core,source.config.stream,scratch,320,f.time,deadline,&source,&good,&ticket)==AUDIO_E_STALE);
+    assert(ticket==99 && !f.core.ticket && !f.submit_wakes && !f.core.stats.tx_used && f.core.stats.credits==2);
     assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK);
 }
 static void test_terminal_completion_waits_for_claimed_source(void)
@@ -300,7 +336,7 @@ static void test_terminal_completion_waits_for_claimed_source(void)
 }
 int main(void)
 {
-    test_copy_and_credit();test_host_interleave();test_cancel_restart();test_boundaries();
+    test_copy_and_credit();test_host_interleave();test_cancel_restart();test_cancel_between_admit_and_copy();test_boundaries();
     test_stamp_before_wake_and_reuse();test_distinct_source_ids_and_rearm();test_invalid_stamp_does_not_publish();
     test_terminal_completion_waits_for_claimed_source();
     puts("PCM task producer + actual public core interleaving PASS; no native/RF/scheduling claim");return 0;

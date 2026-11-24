@@ -1,3 +1,22 @@
+2026-11-25 源 lease 与公开 PCM 复制使用同一提交边界
+
+生成和准入回调在 core 锁外执行。最后一次 `active` 预查与入池之间仍可能关闭
+lease。`audio_submit_source_before()` 现在在原复制锁中验证正在借用的源、流、
+lease、序号和 scratch。关闭先取得锁时，提交返回 `AUDIO_E_CANCELLED`，不分配
+票据、占用 credit 或唤醒 Host。复制先取得锁时，既有副本继续由公开池管理，
+由正常 STOP、完成或取消路径回收。这个校验不延长播放和收集期限。源对象只借用
+到本次调用返回，公开池仅保存副本和原身份数据。
+
+定向 21 项及公开核心 33 项 ASan/UBSan 主机测试通过。回归在准入回调内触发源
+STOP，保持公有流 STREAMING，核对零副作用和新 lease 仍可提交。仅移除最终
+active 校验的副本在该断言失败。负向测试的首个外层字符串验证漏掉 Clang 的
+完整函数签名，保留原失败，`extra-review.json` 复核原日志。原生 Controller、
+时钟和内核调度由夹具提供，生产任务与 Host 仍沿原 work 借用串行。
+
+源码快照、实际 CMake/CTest 命令、JUnit 和负向原日志在
+`artifacts/ws63-audio/source-claim-publication-software-20261125-r1/`。
+复核使用原配置的 `ctest --test-dir <build> -R independent_pcm_producer_public_core_interleaving --output-on-failure`。
+
 2026-11-25 Host 作业归属双 SDK 复核与过期分账
 
 两份 c8739588 SDK 均退出 0，493 个组件路径及内容逐字节匹配该提交。原厂

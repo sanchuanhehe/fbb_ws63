@@ -5,11 +5,10 @@
 /* Task producer for the existing public copying API. No native/Host poll,
  * PCM queue, heap, timer, application callback or protocol owner. One producer owns scratch;
  * lifecycle is serialized by the SAME core lock. Caller must retain both core
- * and scratch until stop returns OK. A BUSY stop closes new attempt admission
- * but an already claimed attempt may be entering the public copy. It cannot
- * revoke that copy. The Host must also request the ordinary public STOP;
- * its state/generation gate decides any concurrent submit, then drains/cancels
- * committed copies. Source quiescence is NOT native TX/resource retirement.
+ * and scratch until stop returns OK. A BUSY stop closes admission under the
+ * same lock as the final public copy. A copy committed before that edge stays
+ * owned by the pool. Host STOP drains/cancels committed copies independently.
+ * Source quiescence is NOT native TX/resource retirement.
  * Core terminal-control success/rearm waits for claimed source attempts too.
  * Init requires fresh zeroed storage and cannot reset a published instance.
  * Restart uses start and a strictly newer lease. Private API, not wire. */
@@ -41,7 +40,7 @@ typedef struct {
     uint32_t lease,next,attempts,generated,accepted,rejected,skipped;
     uint8_t active,busy;
 } audio_pcm_source_status;
-typedef struct {
+typedef struct audio_pcm_source {
     audio_context *context;
     uint32_t id; /* core-issued,monotonic across distinct source instances */
     uint8_t *scratch;

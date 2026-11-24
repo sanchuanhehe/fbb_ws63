@@ -1,4 +1,5 @@
 #include "audio_internal.h"
+#include "audio_pcm_source.h"
 #include "audio_receive_cache_profile.h"
 #include <limits.h>
 #include <string.h>
@@ -271,15 +272,22 @@ audio_result audio_get_streams(audio_context *c, audio_stream_handle *tx, audio_
     unlock(c,k); return AUDIO_OK;
 }
 
+typedef struct {
+    const audio_pcm_source *owner;
+    const audio_tx_source_stamp *stamp;
+} audio_source_copy;
+
 static audio_result submit(audio_context *c, audio_stream_handle h, const void *pcm,
     uint16_t length,uint64_t generated,uint64_t deadline,int fixed_default,
-    const audio_tx_source_stamp *source,uint32_t *ticket)
+    const audio_source_copy *attempt,uint32_t *ticket)
 {
     if (!c || !pcm || !ticket) { return AUDIO_E_ARGUMENT; }
     if (isr(c)) { return AUDIO_E_CONTEXT; }
     uintptr_t k = lock(c);
     audio_result r = AUDIO_OK;
     uint64_t t = now(c);
+    const audio_tx_source_stamp *source=attempt?attempt->stamp:NULL;
+    const audio_pcm_source *owner=attempt?attempt->owner:NULL;
     if (h.id != 1 || h.generation != c->generation) { r = AUDIO_E_STALE; }
     else if (c->state != AUDIO_STREAMING || c->pending || c->backend_fault) { r = AUDIO_E_STATE; }
     else if (length != c->format.sdu_bytes || length>AUDIO_MAX_SDU) { r = AUDIO_E_ARGUMENT; }
@@ -292,6 +300,12 @@ static audio_result submit(audio_context *c, audio_stream_handle h, const void *
         source->scheduled_us>UINT64_MAX-100000u || deadline!=source->scheduled_us+100000u ||
         source->entered_us<source->scheduled_us || generated<source->entered_us ||
         source->submit_us<generated || source->submit_us>t)) { r=AUDIO_E_ARGUMENT; }
+    else if(owner && (owner->context!=c || owner->id!=source->owner ||
+        owner->config.stream.id!=h.id || owner->config.stream.generation!=h.generation ||
+        owner->scratch!=pcm || owner->config.format.sdu_bytes!=length ||
+        !c->source_borrows || !owner->status.busy || owner->status.lease!=source->lease ||
+        owner->status.next!=source->index+1u)) { r=AUDIO_E_STALE; }
+    else if(owner && !owner->status.active) { r=AUDIO_E_CANCELLED; }
     else if (c->stats.tx_used == AUDIO_TX_SLOTS) { r = AUDIO_E_QUEUE_FULL; }
     else if (!c->stats.credits) { r = AUDIO_E_NO_CREDIT; }
     else if (c->ticket == UINT32_MAX) { r = AUDIO_E_RESOURCE; }
@@ -321,9 +335,10 @@ audio_result audio_submit_before(audio_context *c,audio_stream_handle h,const vo
     uint64_t generated,uint64_t deadline,uint32_t *ticket)
 { return submit(c,h,p,n,generated,deadline,0,NULL,ticket); }
 audio_result audio_submit_source_before(audio_context *c,audio_stream_handle h,const void *p,uint16_t n,
-    uint64_t generated,uint64_t deadline,const audio_tx_source_stamp *source,uint32_t *ticket)
+    uint64_t generated,uint64_t deadline,const audio_pcm_source *owner,
+    const audio_tx_source_stamp *source,uint32_t *ticket)
 {
-    if(!source)return AUDIO_E_ARGUMENT;
+    if(!owner || !source)return AUDIO_E_ARGUMENT;
     uintptr_t a=(uintptr_t)source;
     const void *ranges[3]={c,p,ticket};const size_t sizes[3]={sizeof(*c),n,sizeof(*ticket)};
     if(sizeof(*source)>UINTPTR_MAX-a)return AUDIO_E_ARGUMENT;
@@ -331,7 +346,10 @@ audio_result audio_submit_source_before(audio_context *c,audio_stream_handle h,c
         uintptr_t b=(uintptr_t)ranges[i];
         if(sizes[i]>UINTPTR_MAX-b || (a<b+sizes[i] && b<a+sizeof(*source)))return AUDIO_E_ARGUMENT;
     }
-    return submit(c,h,p,n,generated,deadline,0,source,ticket);
+    uintptr_t o=(uintptr_t)owner,b=(uintptr_t)ticket;
+    if(sizeof(*owner)>UINTPTR_MAX-o || (o<b+sizeof(*ticket) && b<o+sizeof(*owner)))return AUDIO_E_ARGUMENT;
+    const audio_source_copy attempt={.owner=owner,.stamp=source};
+    return submit(c,h,p,n,generated,deadline,0,&attempt,ticket);
 }
 audio_result audio_backend_tx_source_stamp(audio_context *c,uint32_t generation,uint32_t ticket,
     audio_tx_source_stamp *out)

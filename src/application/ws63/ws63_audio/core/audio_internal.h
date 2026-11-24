@@ -72,10 +72,13 @@ struct audio_context {
 /* Owned by the platform/static singleton or host-test fixture. Not public ABI. */
 audio_result audio_core_init(audio_context *ctx, const audio_backend *backend,
                               const audio_callbacks *callbacks);
-/* Same public copy/credit/state/deadline implementation; private source tag.
- * No native entry, additional queue or owner-pointer loan. */
+struct audio_pcm_source;
+/* Same public copy/credit/state/deadline implementation. Revalidate the
+ * claimed lease under the copy lock. The producer object is borrowed for
+ * this call alone, while its source attempt holds it alive. */
 audio_result audio_submit_source_before(audio_context *,audio_stream_handle,const void *,uint16_t,
-    uint64_t generated,uint64_t deadline,const audio_tx_source_stamp *,uint32_t *ticket);
+    uint64_t generated,uint64_t deadline,const struct audio_pcm_source *,
+    const audio_tx_source_stamp *,uint32_t *ticket);
 /* Task-only, outside the core lock. Borrowed native/public copies are not
  * retired by this read. Output unchanged on failure, including untagged SDUs. */
 audio_result audio_backend_tx_source_stamp(audio_context *,uint32_t generation,uint32_t ticket,
