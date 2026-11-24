@@ -3,6 +3,9 @@
 #include "los_event.h"
 #include "ws63_response_policy.h"
 #include <stddef.h>
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+#include "ws63_schedule_trace.h"
+#endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
 #include "ws63_native_deadline.h"
 #include "ws63_platform.h"
@@ -453,6 +456,28 @@ static struct { uint64_t at;uint32_t post;unsigned seen; } source_dispatch_point
 #ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
 static ws63_source_preclaim preclaim;
 static unsigned preclaim_active;
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+static ws63_source_preclaim_irq preclaim_irq;
+static ws63_irq_cost preclaim_irq_scratch;
+static unsigned preclaim_irq_active;
+
+static __attribute__((noinline)) uint64_t preclaim_irq_end(const ws63_source_job_sample *job)
+{
+    if(!preclaim_irq_active)return 0;
+    ws63_irq_cost *c=&preclaim_irq_scratch;
+    preclaim_irq.end_result=ws63_irq_cost_end(job->parent,job->generation,job->ticket,c,NULL);
+    if(preclaim_irq.end_result!=AUDIO_OK)return 0;
+    preclaim_irq_active=0;
+    preclaim_irq.begin_us=c->begin_us;preclaim_irq.end_us=c->end_us;
+    preclaim_irq.irq_us=c->total_us;preclaim_irq.away_us=c->away_us;
+    preclaim_irq.irq_begin_us=c->maximum_begin_us;preclaim_irq.irq_end_us=c->maximum_end_us;
+    preclaim_irq.task_begin_us=c->task_begin_us;preclaim_irq.task_end_us=c->task_end_us;
+    preclaim_irq.calls=c->calls;preclaim_irq.switches=c->switches;
+    preclaim_irq.irq_id=c->maximum_irq;preclaim_irq.handler=c->maximum_handler;
+    preclaim_irq.task=c->maximum_task;preclaim_irq.valid=c->valid;
+    return c->end_us;
+}
+#endif
 
 void ws63_native_work_source_preclaim(uint32_t generation,uint32_t ticket,ws63_preclaim_stage stage)
 {
@@ -465,9 +490,22 @@ void ws63_native_work_source_preclaim(uint32_t generation,uint32_t ticket,ws63_p
        job->post==source_jobs.post && job->generation==generation && job->ticket==ticket &&
        preclaim_active) {
         unsigned i=(unsigned)stage;
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+        uint64_t ended=0;
+        if(stage==WS63_PRECLAIM_ORIGIN || stage==WS63_PRECLAIM_ABORT)
+            ended=preclaim_irq_end(job);
+        if(stage==WS63_PRECLAIM_ABORT) {
+            __atomic_store_n(&preclaim_active,0,__ATOMIC_RELAXED);
+            osal_irq_restore(key);return;
+        }
+#endif
         if(i!=preclaim.used || i>=WS63_PRECLAIM_POINTS)preclaim.invalid=1;
         else {
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+            uint64_t at=ended?ended:uapi_tcxo_get_us();
+#else
             uint64_t at=uapi_tcxo_get_us();
+#endif
             uint64_t previous=i?preclaim.us[i-1]:source_dispatch_point.at;
             if(!at || at<previous)preclaim.invalid=1;
             else {preclaim.us[i]=at;++preclaim.used;}
@@ -492,6 +530,13 @@ audio_result ws63_native_work_source_dispatch(uint32_t generation,uint32_t ticke
 #ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
     if(r==AUDIO_OK) {
         preclaim=(ws63_source_preclaim){0};
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+        if(!preclaim_irq_active) {
+            preclaim_irq=(ws63_source_preclaim_irq){.end_result=AUDIO_E_STATE};
+            preclaim_irq.start_result=ws63_irq_cost_begin(source_jobs.current.parent,generation,ticket);
+            preclaim_irq_active=preclaim_irq.start_result==AUDIO_OK;
+        }
+#endif
         __atomic_store_n(&preclaim_active,1,__ATOMIC_RELAXED);
     }
 #endif
@@ -524,6 +569,9 @@ static __attribute__((noinline)) void source_core_finish(const ws63_source_job_s
             d->dispatch_us[d->samples]=source_dispatch_point.at;
 #ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
             d->preclaim[d->samples]=preclaim;
+#endif
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+            d->preclaim_irq[d->samples]=preclaim_irq;
 #endif
         }
 #endif
@@ -685,6 +733,9 @@ static __attribute__((noinline)) void source_host_leave(void)
 {
 #ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
     __atomic_store_n(&preclaim_active,0,__ATOMIC_RELAXED);
+#endif
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+    if(source_jobs.marked)(void)preclaim_irq_end(&source_jobs.current);
 #endif
 #ifdef WS63_AUDIO_PCM_POST_TX_COST
     post_tx_cost_end(); /* existing task/IRQ slot released before cold readers */

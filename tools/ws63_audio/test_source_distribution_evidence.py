@@ -281,6 +281,29 @@ class PreclaimTests(unittest.TestCase):
         self.assertFalse(preclaim_observation(path,dispatch,arm,trace)['observation_pass'])
 
 
+    def test_scheduler_spans_are_attached_to_the_same_origin_and_may_overlap(self):
+        from source_distribution_evidence import preclaim_irq_observation
+        _,dispatch,_=self.fixture()
+        d=dispatch['records'][0]['record']
+        d.update(index=1,slot=0)
+        keys=('index','slot','parent','generation','source_index','ticket','post')
+        trace=dict(selected=True,observation_pass=True,records=[dict(record=dict(d,origin_us=1070))])
+        sample=dict(version=1,**{k:d[k] for k in keys},start=0,end=0,valid=1,begin_us=1051,end_us=1070,
+            irq_us=7,away_us=10,calls=1,switches=2,irq_id=47,handler=1200,task=8,
+            irq_begin_us=1056,irq_end_us=1063,task_begin_us=1054,task_end_us=1064,irq=0)
+        def parse(p,v=1):
+            raw=('[AUDIOPCM] CYCLE_PRECLAIM_SCHED '+' '.join(f'{k}={n}' for k,n in p.items())+'\n').encode()
+            return preclaim_irq_observation(raw,dispatch,trace,v)
+        result=parse(sample)
+        self.assertTrue(result['observation_pass'],result)
+        self.assertEqual(result['complete_samples'],1)
+        self.assertEqual(result['records'][0]['accounted_us'],[10,17])
+        for fields in (dict(post=51),dict(end_us=1071),dict(away_us=20),dict(calls=0),dict(start=-4),
+                       dict(valid=0),dict(irq_begin_us=1050)):
+            self.assertFalse(parse(dict(sample,**fields))['observation_pass'])
+        self.assertFalse(parse(sample,0)['observation_pass'])
+
+
 class CoreEntryTests(unittest.TestCase):
     def fixture(self):
         from source_distribution_evidence import core_observation

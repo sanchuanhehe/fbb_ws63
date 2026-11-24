@@ -15,13 +15,24 @@ typedef enum {
     WS63_PRECLAIM_SECURITY_LEAVE,
     WS63_PRECLAIM_UPDATE_ENTER,
     WS63_PRECLAIM_UPDATE_LEAVE,
-    WS63_PRECLAIM_POINTS
+    WS63_PRECLAIM_POINTS,
+    WS63_PRECLAIM_ABORT=WS63_PRECLAIM_POINTS
 } ws63_preclaim_stage;
 typedef struct {
     uint64_t us[WS63_PRECLAIM_POINTS];
     unsigned used,invalid;
 } ws63_source_preclaim;
 void ws63_native_work_source_preclaim(uint32_t generation,uint32_t ticket,ws63_preclaim_stage);
+#endif
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+#if !defined(WS63_AUDIO_PCM_PRECLAIM_TRACE) || !defined(WS63_AUDIO_PCM_TX_IRQ_COST) || defined(WS63_AUDIO_PCM_POST_TX_COST)
+#error "Dispatch IRQ recording requires preclaim and the existing serial TX cost owner"
+#endif
+typedef struct {
+    uint64_t begin_us,end_us,irq_us,away_us,irq_begin_us,irq_end_us,task_begin_us,task_end_us;
+    uint32_t calls,switches,irq_id,handler,task,valid;
+    audio_result start_result,end_result;
+} ws63_source_preclaim_irq;
 #endif
 #define WS63_WORK_PUBLICATION_TOKEN_VERSION 1u
 #if defined(WS63_AUDIO_PCM_IDLE_TIMEOUT) && (!defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_R1_FAILURES) || !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE) || !defined(WS63_AUDIO_PCM_SOURCE_PRIORITY))
@@ -292,8 +303,13 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
     ws63_source_preclaim preclaim[WS63_SOURCE_JOB_SAMPLES];
 #endif
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+    ws63_source_preclaim_irq preclaim_irq[WS63_SOURCE_JOB_SAMPLES];
+#endif
 } ws63_source_core_entry;
-#ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+_Static_assert(sizeof(ws63_source_core_entry)<=832,"four bounded preclaim and IRQ records");
+#elif defined(WS63_AUDIO_PCM_PRECLAIM_TRACE)
 _Static_assert(sizeof(ws63_source_core_entry)<=448,"four bounded preclaim records");
 #elif defined(WS63_AUDIO_PCM_CORE_DISPATCH)
 _Static_assert(sizeof(ws63_source_core_entry)<=256,"bounded source dispatch metadata,not PCM");

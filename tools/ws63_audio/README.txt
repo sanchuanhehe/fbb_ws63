@@ -9611,6 +9611,21 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   SDK/build evidence used by the normal periodic report; not a bare UART parser.
   python3 tools/ws63_audio/source_distribution_evidence.py CAMPAIGN --output NEW.json --budget-partition
 
+  Replays the complete normal report and checks it equals the original JSON;
+  requires two complete source/core STOP populations,exact owners/counts/sums.
+  Outputs exact due-to-TX-drain and remaining Host sums/means. TX drain includes
+  refusals and is not native publication/retirement. Preserves whole-job totals
+  and original FAIL; no per-job deadline verdict or joined extrema from marginals.
+  Bounded saved cost intersections also report IRQ/away set-overlap bounds;
+  outside-recorded-IRQ-and-away includes hook/observer tails,not pure CPU.
+  Residency version2 also bounds additional overlap by unsaved IRQ/task totals;
+  recorded_intersection_exact means equality of those recorded-set bounds,
+  never exact CPU time or proof that all physical IRQ work was bracketed.
+  Unmeasured is UNKNOWN,not zero. No USB,flash,reset,halt or input mutation.
+  Without this opt-in the original command/result schema remains unchanged.
+  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence test_irq_queue_evidence test_wake_budget_evidence
+  Evidence/scope: source-host-job-budget.md and source-budget-partition-20261123-r1.
+
 Add --preclaim --replay-current to locate the first sampled crossing of an
 original collection cutoff before the complete SDU receipt. Uses the
 existing per-STOP core dispatch, TX receipt and local timer records. A
@@ -9628,20 +9643,14 @@ The ordinary restart observer validates CYCLE_PRECLAIM after retirement.
 Use the same --preclaim replay command to join complete rows to the original
 receipt boundary. These build and offline analysis commands do not flash
 or reset hardware.
-  Replays the complete normal report and checks it equals the original JSON;
-  requires two complete source/core STOP populations,exact owners/counts/sums.
-  Outputs exact due-to-TX-drain and remaining Host sums/means. TX drain includes
-  refusals and is not native publication/retirement. Preserves whole-job totals
-  and original FAIL; no per-job deadline verdict or joined extrema from marginals.
-  Bounded saved cost intersections also report IRQ/away set-overlap bounds;
-  outside-recorded-IRQ-and-away includes hook/observer tails,not pure CPU.
-  Residency version2 also bounds additional overlap by unsaved IRQ/task totals;
-  recorded_intersection_exact means equality of those recorded-set bounds,
-  never exact CPU time or proof that all physical IRQ work was bracketed.
-  Unmeasured is UNKNOWN,not zero. No USB,flash,reset,halt or input mutation.
-  Without this opt-in the original command/result schema remains unchanged.
-  Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence test_irq_queue_evidence test_wake_budget_evidence
-  Evidence/scope: source-host-job-budget.md and source-budget-partition-20261123-r1.
+
+Add --pcm-preclaim-irq to the same diagnostic build when --pcm-tx-irq-cost
+is active and the separate post-TX cost observer is off. It reuses the
+existing kernel observer up to the origin lookup return and emits
+CYCLE_PRECLAIM_SCHED in the retired report. Replay --preclaim preserves
+overlap between IRQ time and time away from Host, and reports whether the
+largest saved intervals contain the original cutoff. Firmware build and
+read-only analysis are separate from the existing hardware campaign tools.
 
 生产任务就绪对照（2026-11-23，默认OFF）
   build_audio.py EXISTING_FLAGS --pcm-relay-ready-priority

@@ -4587,11 +4587,18 @@ target_compile_definitions(test_source_core_dispatch PRIVATE WS63_AUDIO_PCM_CORE
     WS63_AUDIO_PCM_RELAY_SOURCE=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1
     WS63_AUDIO_PCM_R1_FAILURES=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_POST_PHASES=1
     WS63_AUDIO_PCM_BODY_RESTART=1 WS63_AUDIO_PCM_BODY_TASK_SERVICE=1 WS63_AUDIO_PCM_PRE_TX_INGRESS=1 WS63_AUDIO_PCM_TX_ONLY_FLUSH=1)
+add_executable(test_source_preclaim_irq tests/test_source_core_entry.c platform/ws63_schedule_trace.c)
+target_include_directories(test_source_preclaim_irq PRIVATE include platform tests/native_stubs)
+target_compile_definitions(test_source_preclaim_irq PRIVATE WS63_AUDIO_PCM_CORE_DISPATCH=1
+    WS63_AUDIO_PCM_PRECLAIM_TRACE=1 WS63_AUDIO_PCM_PRECLAIM_IRQ=1 WS63_AUDIO_PCM_TX_IRQ_COST=1
+    WS63_AUDIO_PCM_RELAY_SOURCE=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1
+    WS63_AUDIO_PCM_R1_FAILURES=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_POST_PHASES=1
+    WS63_AUDIO_PCM_BODY_RESTART=1 WS63_AUDIO_PCM_BODY_TASK_SERVICE=1 WS63_AUDIO_PCM_PRE_TX_INGRESS=1 WS63_AUDIO_PCM_TX_ONLY_FLUSH=1)
 add_executable(test_tx_flush_dispatch tests/test_tx_flush.c core/audio_core.c)
 target_include_directories(test_tx_flush_dispatch PRIVATE include core)
 target_compile_definitions(test_tx_flush_dispatch PRIVATE WS63_AUDIO_PCM_CORE_DISPATCH=1)
 target_link_libraries(test_tx_flush_dispatch PRIVATE ws63_audio_core)
-foreach(target IN ITEMS test_source_core_dispatch test_tx_flush_dispatch)
+foreach(target IN ITEMS test_source_core_dispatch test_source_preclaim_irq test_tx_flush_dispatch)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
     if(AUDIO_SANITIZERS)
         target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -4599,6 +4606,7 @@ foreach(target IN ITEMS test_source_core_dispatch test_tx_flush_dispatch)
     endif()
 endforeach()
 add_test(NAME source_core_dispatch_owned_clock_reuse COMMAND test_source_core_dispatch)
+add_test(NAME source_preclaim_irq_closes_before_later_tx COMMAND test_source_preclaim_irq)
 add_test(NAME actual_core_dispatch_precedes_backend_without_new_clock COMMAND test_tx_flush_dispatch)
 add_executable(test_core_dispatch_platform tests/test_source_credit.c platform/ws63_platform.c app/audio_session_backend.c)
 target_include_directories(test_core_dispatch_platform PRIVATE include core platform app tests/native_stubs)

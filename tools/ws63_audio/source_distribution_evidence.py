@@ -218,6 +218,59 @@ def preclaim_trace_observation(data,dispatch,version):
         complete_samples=sum(r['complete'] for r in records),full_population=False,full_acceptance=False)
 
 
+def preclaim_irq_policy(build):
+    version=build.get('pcm_preclaim_irq_version',0)
+    if type(version) is not int or version not in (0,1):
+        raise ValueError('typed preclaim IRQ0/1 required')
+    if version and (preclaim_trace_policy(build)!=1 or type(build.get('pcm_tx_irq_cost_version')) is not int or
+            build['pcm_tx_irq_cost_version']!=1 or build.get('pcm_post_tx_cost_version',0)):
+        raise ValueError('preclaim IRQ requires serial TX cost and preclaim observations')
+    return version
+
+
+def preclaim_irq_observation(data,dispatch,trace,version):
+    from wake_budget_evidence import rows
+    tag='CYCLE_PRECLAIM_SCHED'
+    if type(version) is not int or version not in (0,1):
+        raise ValueError('typed preclaim IRQ0/1 required')
+    if not version:
+        return dict(selected=False,observation_pass=b'[AUDIOPCM] CYCLE_PRECLAIM_SCHED ' not in data,full_acceptance=False)
+    identity='index parent generation slot source_index ticket post'.split()
+    values='begin_us end_us irq_us away_us calls switches irq_id handler task irq_begin_us irq_end_us task_begin_us task_end_us'.split()
+    fields=' '.join(['version',*identity,'start','end','valid',*values,'irq'])
+    records=[];errors=[]
+    try:
+        samples=rows(data,tag,fields)
+        if not trace['selected'] or not trace['observation_pass'] or len(samples)!=len(trace['records']):
+            raise ValueError('complete set of same-owner scheduler records required')
+        for p,d,t in zip(samples,dispatch['records'],trace['records'],strict=True):
+            if set(p)!=set(fields.split()) or p['version']!=1 or p['irq'] or any(p[k]!=t['record'][k] for k in identity):
+                raise ValueError('preclaim scheduler identity failure')
+            if p['start'] or p['end']:
+                if p['valid'] or any(p[k] for k in values):
+                    raise ValueError('unavailable scheduler window carries samples')
+                records.append(dict(record=p,origin_bound=False))
+                continue
+            begin,end=p['begin_us'],p['end_us']
+            if p['valid']!=1 or not 0<d['record']['dispatch_us']<=begin<=end<=d['core']['return_us']<2**64:
+                raise ValueError('scheduler window invalid or out of dispatch')
+            for stamp,counter,total in (('irq','calls','irq_us'),('task','switches','away_us')):
+                left,right=p[stamp+'_begin_us'],p[stamp+'_end_us']
+                if not 0<=p[total]<=end-begin or not 0<=p[counter]<2**32 or (bool(left or right) and
+                    not (p[counter] and begin<=left<=right<=end and right-left<=p[total])):
+                    raise ValueError('scheduler span exceeds the saved window')
+                if not p[counter] and (p[total] or left or right):
+                    raise ValueError('scheduler time without a matching counter')
+            origin=t['record']['origin_us']
+            if origin and origin!=end:raise ValueError('scheduler end differs from the actual origin stamp')
+            records.append(dict(record=p,origin_bound=bool(origin),
+                accounted_us=[max(p['irq_us'],p['away_us']),min(end-begin,p['irq_us']+p['away_us'])]))
+    except (KeyError,TypeError,ValueError) as exc:
+        errors.append(str(exc))
+    return dict(selected=True,records=records,errors=errors,observation_pass=not errors,
+        complete_samples=sum(r['origin_bound'] for r in records),full_population=False,full_acceptance=False)
+
+
 def critical_path(timing):
     """Join existing bounded observers, never nearby tickets or marginal maxima.
 
@@ -325,7 +378,7 @@ def critical_path(timing):
         full_population=False,CPU_bound=False,physical_bound_verified=False,causation_proven=False,full_acceptance=False)
 
 
-def preclaim_observation(path,dispatch,arm,trace=None):
+def preclaim_observation(path,dispatch,arm,trace=None,scheduler=None):
     """Locate the first sampled crossing of the same ticket's collection cutoff."""
     rows=[];errors=[]
     try:
@@ -338,6 +391,10 @@ def preclaim_observation(path,dispatch,arm,trace=None):
         if trace and trace['selected']:
             if not trace['observation_pass']:raise ValueError('preclaim trace witness rejected')
             extra={key(x['record']):x['record'] for x in trace['records']}
+        scheduling={}
+        if scheduler and scheduler['selected']:
+            if not scheduler['observation_pass']:raise ValueError('preclaim scheduler witness rejected')
+            scheduling={key(x['record']):x for x in scheduler['records']}
         if len(dispatched)!=len(dispatch['records']) or len(arms)!=len(arm.get('samples',[])):
             raise ValueError('duplicate dispatch or timer identity')
         seen=set()
@@ -391,6 +448,16 @@ def preclaim_observation(path,dispatch,arm,trace=None):
                 source_index=r['source_index'],collection=group,source_result=r['result'],
                 receipt_status=status,
                 first_late_interval=crossing,points_us=dict(stages),remaining_us=margins,timer=timer))
+            if scheduling:
+                witness=scheduling[identity]
+                point=witness['record']
+                if witness['origin_bound'] and point['end_us']!=dict(stages)['origin']:
+                    raise ValueError('scheduler window belongs to another origin')
+                covers=None
+                if witness['origin_bound'] and cutoff is not None:
+                    covers={kind:bool(point[kind+'_begin_us'] and point[kind+'_begin_us']<=cutoff<point[kind+'_end_us'])
+                        for kind in ('irq','task')}
+                rows[-1]['scheduler']=dict(**witness,maximum_interval_covers_cutoff=covers)
     except (ValueError,KeyError,TypeError,IndexError) as exc:
         errors.append(str(exc))
     return dict(records=rows,unmatched_source=path.get('unmatched_source',[]),errors=errors,
@@ -558,7 +625,9 @@ def main():
             build=json.loads(build_raw)
             owner=b['timing']['source_flush']['record']
             arm=arm_observation(raw,owner['parent'],owner['generation'],build.get('pcm_source_arm_version',0))
-            boards[serial]['preclaim']=preclaim_observation(q,b['formal']['source_core_dispatch'],arm,b['formal'].get('preclaim_trace'))
+            formal=b['formal']
+            boards[serial]['preclaim']=preclaim_observation(q,formal['source_core_dispatch'],arm,
+                formal.get('preclaim_trace'),formal.get('preclaim_irq'))
         if args.budget_partition:
             boards[serial]['residency_bounds']=[dict(parent=r['parent'],generation=r['generation'],ticket=r['ticket'],
                 source_index=r['source_index'],outcome=r['outcome'],measured=r['cost_measured'],
@@ -628,7 +697,7 @@ def dispatch_linked(build):
     return dict(checks=checks,functions={n:{k:code[n][k] for k in ('address','size')} for n in actual},scope='selected sized call/clock-free record witnesses;not full CFG or temporal proof',full_acceptance=False)
 
 
-def preclaim_trace_linked(build):
+def preclaim_trace_linked(build,*,irq=False):
     from pathlib import Path
     from kernel_context_evidence import image_layout,selected_functions
     from wake_budget_evidence import _reachable,_sites,logical_tail_sites
@@ -637,7 +706,8 @@ def preclaim_trace_linked(build):
     origin='platform_transmit'
     security='audio_session_backend_transmit_origin'
     update='ws63_service_update_submit_periodic'
-    names=(hook,origin,security,update)
+    dispatch='ws63_native_work_source_dispatch'
+    names=(hook,origin,security,update,dispatch) if irq else (hook,origin,security,update)
     code=selected_functions(image_layout(build),(build/'linked.asm').read_text(),names)
     def calls(source,target):
         return _sites(code[source]['instructions'],target)
@@ -651,13 +721,20 @@ def preclaim_trace_linked(build):
         # also may share one hook tail between two different local calls.
         return (_reachable(body,enter,guard,{leave}) and _reachable(body,guard,leave,{enter}) and
             not _reachable(body,body[0][0],guard,{enter}))
-    origin_points=calls(origin,hook);origin_query=calls(origin,'audio_backend_tx_origin')
-    checks=dict(origin_after_query=len(origin_points)==len(origin_query)==1 and origin_query[0]<origin_points[0],
+    origin_points,_=logical_tail_sites(code[origin]['instructions'],hook)
+    origin_query=calls(origin,'audio_backend_tx_origin')
+    checks=dict(origin_after_query=len(origin_query)==1 and sum(x>origin_query[0] for x in origin_points)==1,
         secure_bracket=bracketing(security,'audio_service_session_security_ready'),
         update_bracket=bracketing(update,'ws63_native_iob_update_timeline'),
         one_local_clock_site=len(calls(hook,'uapi_tcxo_get_us'))==1,
         no_queue_allocation_or_logging=not any(op=='jalr' or re.search(
             r'<[^>]*(?:printk|alloc|Event|notify|timer_|fsm_event)[^>]*>',arg) for _,op,arg in code[hook]['instructions']))
+    if irq:
+        from wake_budget_evidence import _body
+        assembly=(build/'linked.asm').read_text()
+        checks.update(dispatch_starts_existing_observer=len(calls(dispatch,'ws63_irq_cost_begin'))==1,
+            origin_can_close_existing_observer=len(calls(hook,'preclaim_irq_end'))>=1 and
+                len(_sites(_body(assembly,'preclaim_irq_end'),'ws63_irq_cost_end'))==1)
     if not all(checks.values()):raise ValueError('preclaim selected call witness '+repr(checks))
     return dict(checks=checks,functions={n:{k:code[n][k] for k in ('address','size')} for n in names},
         scope='Selected sized ELF callsites. Source-owner and timing limits are checked separately.',full_acceptance=False)

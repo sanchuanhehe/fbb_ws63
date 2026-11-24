@@ -21,11 +21,20 @@ static audio_result platform_request(void *u,audio_operation op,uint32_t gen,uin
 static audio_result platform_transmit(void *u,uint32_t gen,uint32_t ticket,const uint8_t *p,uint16_t n,uint64_t deadline)
 {
     (void)u;
-    if(!attached || host_task!=osal_get_current_tid() || osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!attached || host_task!=osal_get_current_tid() || osal_in_interrupt()) {
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+        ws63_native_work_source_preclaim(gen,ticket,WS63_PRECLAIM_ABORT);
+#endif
+        return AUDIO_E_CONTEXT;
+    }
     uint64_t generated=0;
     audio_result r=audio_backend_tx_origin(&instance,gen,ticket,&generated);
 #ifdef WS63_AUDIO_PCM_PRECLAIM_TRACE
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+    ws63_native_work_source_preclaim(gen,ticket,r==AUDIO_OK?WS63_PRECLAIM_ORIGIN:WS63_PRECLAIM_ABORT);
+#else
     if(r==AUDIO_OK)ws63_native_work_source_preclaim(gen,ticket,WS63_PRECLAIM_ORIGIN);
+#endif
 #endif
     return r!=AUDIO_OK?r:audio_session_backend_transmit_origin(&session,gen,ticket,p,n,generated,deadline);
 }
