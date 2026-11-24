@@ -362,9 +362,17 @@ static audio_pcm_source source_owner;
  * concurrent source execution or permit replacing endpoint configuration. */
 static struct {
     audio_pcm_source_record record;
+    uint64_t generation_enter_us,submitted_us,producer_exit_us;
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    ws63_source_release release;
+#endif
     uint32_t parent,generation,owner,pending;
 } source_attempt;
-_Static_assert(sizeof(source_attempt)<=80,"one bounded source-result handoff, no PCM");
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+_Static_assert(sizeof(source_attempt)<=104+sizeof(ws63_source_release),"one bounded source result with release witness");
+#else
+_Static_assert(sizeof(source_attempt)<=104,"one bounded source result");
+#endif
 static __attribute__((noinline)) void source_owner_account(void);
 #endif
 /* Shared by serialized Host report/rearm and bounded source-reject sampling,
@@ -2754,14 +2762,26 @@ static __attribute__((noinline)) void source_owner_account(void)
     const audio_pcm_source_record *s=&source_attempt.record;
     uint64_t previous=endpoint.source_polls?endpoint.last_poll:endpoint.origin;
     if(source_attempt.parent!=endpoint.parent_generation || source_attempt.generation!=endpoint.tx.generation ||
-       source_attempt.owner!=source_owner.id || s->result!=endpoint.relay_job.result ||
-       s->lease!=endpoint.source_lease || s->index!=endpoint.relay_job.index || s->index<endpoint.next ||
+       source_attempt.owner!=source_owner.id || !s->lease ||
+       s->lease!=endpoint.source_lease || s->index<endpoint.next ||
        s->entered_us<endpoint.origin || s->entered_us<previous || !endpoint.format.interval_us ||
        (s->entered_us-endpoint.origin)/endpoint.format.interval_us!=s->index ||
        s->skipped!=s->index-endpoint.next) {
-        endpoint_fault_set(endpoint.relay_job.result?endpoint.relay_job.result:AUDIO_E_STALE,__LINE__);
+        endpoint_fault_set(s->result?s->result:AUDIO_E_STALE,__LINE__);
         return; /* retain the unmatched note */
     }
+    endpoint.relay_job=(ws63_source_job_sample){
+        .parent=source_attempt.parent,.generation=source_attempt.generation,
+        .index=s->index,.ticket=s->ticket,.due_us=s->scheduled_us,
+        .generated_us=s->generated_us,.result=s->result,.producer_enter_us=s->entered_us,
+        .producer_exit_us=source_attempt.producer_exit_us,
+        .generation_enter_us=source_attempt.generation_enter_us,
+        .submit_enter_us=s->submit_called?s->submit_us:0,
+        .submitted_us=source_attempt.submitted_us,.phase_mask=s->submit_called?1u:0u,
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+        .release=source_attempt.release,
+#endif
+    };
     /* Clear before accounting: a Host fault/snapshot cannot commit it twice.
      * All copied times remain the producer's original times. Rejection queue/
      * credit and sample accepted/observed timestamps below are HOST snapshots,
@@ -2807,7 +2827,13 @@ void audio_pcm_endpoint_produce(void *unused)
     if(gap>endpoint.poll_gap_max)endpoint.poll_gap_max=gap;
 #endif
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
-    ws63_source_release release={0};
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    ws63_source_release *release=&source_attempt.release;
+#else
+    ws63_source_release release_storage;
+    ws63_source_release *release=&release_storage;
+#endif
+    *release=(ws63_source_release){0};
     /* Only the first4 actual source attempts in this stream. Capture BEFORE
      * generation and carry it with that exact relay job through cancellation
      * or a later Host publication, rather than rereading the latest IRQ then.
@@ -2815,28 +2841,27 @@ void audio_pcm_endpoint_produce(void *unused)
      * producer entry. It cannot be promoted to this job's wake cause. */
     if(endpoint.source_run.generated<WS63_SOURCE_JOB_SAMPLES)
         (void)ws63_native_work_source_release_read(endpoint.tx.generation,
-            endpoint.origin+(uint64_t)index*endpoint.format.interval_us,&release);
+            endpoint.origin+(uint64_t)index*endpoint.format.interval_us,release);
 #endif
-    endpoint.relay_running=endpoint.busy=1;endpoint.relay_enter_us=now;
+    endpoint.relay_running=endpoint.busy=1;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
     source_attempt.parent=endpoint.parent_generation;source_attempt.generation=endpoint.tx.generation;
     source_attempt.owner=source_owner.id;
-    uint64_t generate_enter=uapi_tcxo_get_us();
+    source_attempt.generation_enter_us=uapi_tcxo_get_us();
     source_attempt.record=(audio_pcm_source_record){0};
-    audio_result r=audio_pcm_source_poll_observed(&source_owner,endpoint.source_lease,now,&source_attempt.record);
-    const audio_pcm_source_record *s=&source_attempt.record;
-    endpoint.relay_job=(ws63_source_job_sample){.parent=endpoint.parent_generation,.generation=endpoint.tx.generation,
-        .index=index,.ticket=s->ticket,.due_us=s->scheduled_us,.generated_us=s->generated_us,.result=r,
-        .producer_enter_us=now,.generation_enter_us=generate_enter,.submit_enter_us=s->submit_called?s->submit_us:0,
-        .submitted_us=s->submit_called?uapi_tcxo_get_us():0,.phase_mask=s->submit_called?1u:0u};
+    audio_result result=audio_pcm_source_poll_observed(&source_owner,endpoint.source_lease,now,&source_attempt.record);
+    source_attempt.record.result=result; /* also retain an error before the core claimed an attempt */
+    source_attempt.submitted_us=source_attempt.record.submit_called?uapi_tcxo_get_us():0;
+    source_attempt.producer_exit_us=uapi_tcxo_get_us();
     source_attempt.pending=1;
 #else
+    endpoint.relay_enter_us=now;
     (void)source_generate(index,elapsed,gap);
-#endif
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
-    endpoint.relay_job.release=release;
+    endpoint.relay_job.release=*release;
 #endif
     endpoint.relay_job.producer_exit_us=uapi_tcxo_get_us();
+#endif
     endpoint.relay_pending=1;relay_count(&endpoint.relay_produced);
     endpoint.relay_running=endpoint.busy=0;
 }
@@ -3089,6 +3114,9 @@ int audio_pcm_endpoint_poll_priority(uint32_t parent,unsigned *ran)
     if(parent!=endpoint.parent_generation)return AUDIO_E_STALE;
     *ran=0;priority_count(&endpoint.priority.checks);
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    if(source_attempt.pending)return endpoint.fault?endpoint.fault:AUDIO_E_BUSY;
+#endif
     if(!endpoint.relay_pending){priority_count(&endpoint.priority.gated);return 0;}
     r=ws63_native_work_source_external(&endpoint.relay_job);
     if(r!=AUDIO_OK){priority_count(&endpoint.priority.query_errors);return r;}

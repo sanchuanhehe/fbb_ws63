@@ -24,14 +24,14 @@ int main(int argc,char **argv)
         held=1;assert(audio_poll(&core)==AUDIO_OK && !core.stats.credits);task_id=11;
         for(unsigned i=0;i<5;i++) {
             clock_us=endpoint.origin+10000u*i;
-            assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_job.result==AUDIO_E_NO_CREDIT);relay_run(0);
+            assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.record.result==AUDIO_E_NO_CREDIT);relay_run(0);
         }
         assert(source_owner.status.attempts==5 && source_owner.status.rejected==5 && !source_owner.status.accepted);
         task_id=15;held=0;
         for(unsigned i=0;i<2;i++)assert(audio_backend_tx_done(&core,endpoint.tx.generation,tickets[i],AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
         assert(audio_poll(&core)==AUDIO_OK && core.stats.credits==2 && !core.stats.tx_used);
         task_id=11;clock_us=endpoint.origin+50000;
-        assert(ws63_native_work_kick()==AUDIO_OK && endpoint.relay_job.result==AUDIO_OK);relay_run(0);
+        assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.record.result==AUDIO_OK);relay_run(0);
         assert(source_owner.status.attempts==6 && source_owner.status.accepted==1 && transmissions==3 && core.stats.credits==2);
         relay_finish();
     }
@@ -54,7 +54,10 @@ int main(int argc,char **argv)
         assert(audio_pcm_endpoint_poll()==AUDIO_E_CANCELLED && endpoint.rejected==1 &&
             !source_attempt.pending && endpoint.fault==AUDIO_E_CANCELLED);
     } else if(mode==9) {
-        relay_setup(1);assert(ws63_native_work_kick()==AUDIO_OK);
+        relay_setup(1);
+        const ws63_source_job_sample prior=endpoint.relay_job;
+        assert(ws63_native_work_kick()==AUDIO_OK);
+        assert(memcmp(&prior,&endpoint.relay_job,sizeof(prior))==0);
         assert(source_attempt.pending && !endpoint.submitted && !endpoint.source_attempts &&
             !endpoint.source_polls && !endpoint.source_run.generated && core.stats.tx_used==1);
         uint64_t generated=source_attempt.record.generated_us;
@@ -62,6 +65,8 @@ int main(int argc,char **argv)
         assert(owner_context()==AUDIO_E_CONTEXT && source_attempt.pending && !endpoint.submitted);
         relay_run(0);assert(!source_attempt.pending && endpoint.submitted==1 && endpoint.source_attempts==1 &&
             endpoint.source_polls==1 && endpoint.source_run.first_us==generated && endpoint.source_run.last_us==generated);
+        assert(endpoint.relay_job.ticket==source_attempt.record.ticket &&
+            endpoint.relay_job.producer_exit_us==source_attempt.producer_exit_us);
         task_id=15;assert(audio_pcm_endpoint_poll()>=0 && audio_pcm_endpoint_poll()>=0);
         assert(endpoint.submitted==1 && endpoint.source_attempts==1 && transmissions==1 && core.stats.credits==2);
         task_id=11;relay_finish();
@@ -69,6 +74,9 @@ int main(int argc,char **argv)
         relay_setup(1);assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending);
         uint32_t generation=core.generation,parent=source_attempt.parent;
         ++source_attempt.parent;task_id=15;
+        unsigned ran=1;
+        assert(audio_pcm_endpoint_poll_priority(parent,&ran)==AUDIO_E_STALE && !ran &&
+            source_attempt.pending && !endpoint.relay_job.ticket);
         assert(audio_pcm_endpoint_rearm(parent)==AUDIO_E_BUSY && source_attempt.pending &&
             endpoint.fault==AUDIO_E_STALE && !endpoint.submitted && !endpoint.source_attempts &&
             core.generation==generation && core.stats.tx_used==1 && core.stats.credits==1);

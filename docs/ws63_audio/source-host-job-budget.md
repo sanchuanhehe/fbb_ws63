@@ -1,3 +1,19 @@
+2026-11-25 Host 构造 relay 作业记录
+
+生产任务只在原 work 借用里填写一次 source_attempt，保存 PCM 提交结果、producer
+时间戳及同次 timer release 快照。正式 Host 入场校验 parent、流代次、源所有者、
+lease 和序号后，从该记录构造 relay_job 并提交端点记账。未通过校验的记录保留，
+且优先路径返回故障，避免将上一次的 relay_job 当作本次结果。旧 work 取消后保留
+原结果和已公开的 PCM 副本，随合法 Host 取用一次。下沉到 Host 的作业仍使用原来的
+producer 时间，诊断协议保持原语义。
+
+源工作与 Host 调度现仍串行。生产任务还读取端点准入状态并更新 due 诊断，后续须
+迁移准入和定时所有权。该节点通过 21 项实际 C ASan/UBSan 定向用例，包含取消、
+STOP/START/RELEASE、credit、错误身份、原计数和零跟踪。用例额外核对生产任务保留
+原 Host 作业记录原样，Host 接收后才写新票据。证据为
+artifacts/ws63-audio/source-host-job-owner-software-20261125-r2。
+该提交记录测试范围为主机夹具。板端质量和完整目标仍待后续实测。
+
 2026-11-25 Host 记账时间校验与原 UART 回放
 
 两轮原观察器从采集时封存的 Python 副本回放，完整 JSON 与各自原结果一致。新版

@@ -185,10 +185,11 @@ static void source_and_cancel(unsigned node)
      * commit endpoint counters. Cancellation must not discard this note. */
     assert(!endpoint.submitted && !endpoint.source_run.generated && source_attempt.pending &&
         source_owner.status.accepted==1 && core.stats.submitted==1);
+    assert(source_attempt.record.generated_us==origin+250 && !transmissions);
 #else
     assert(endpoint.submitted==1 && endpoint.source_run.generated==1);
-#endif
     assert(endpoint.relay_job.generated_us==origin+250 && !transmissions);
+#endif
     assert(deadline_at_calls==arms && collect_requests==collects); /* no Host/timer use */
     uint8_t preserved[320];memcpy(preserved,core.tx[0].data,sizeof(preserved));
     memset(endpoint_pcm,0,sizeof(endpoint_pcm)); /* public submission owns its copy */
