@@ -31,6 +31,56 @@
 缓存、取钟及收集配置沿用五点版本。每板需取得八条实际闭合到原生成查询的调度
 窗口，原生命周期、资源及读回门限仍生效，质量仍按原判据。
 
+两次受控启动共保留 32 条闭合到原生成时刻查询的调度记录，末代与原收集窗口逐票
+关联 16 条。4 条记录观察到 IRQ 与 Host 离开，观测窗口 594～957 µs。对应最大外层
+IRQ 均为 47，两个实际候选 ELF 都将记录中的 `0x14d400` 解析为
+`dts_osal_gle_isr`。有同票收集记录的 3 条全部按时领取，余量 1,615～1,997 µs。
+T301 票号 299 的派发至查询返回为 991 µs，hook 窗口为 957 µs，累计 IRQ 334 µs、
+Host 离开 474 µs。两者允许重叠，合计时间的保守区间为 474～808 µs。窗口还包含
+记录开销和未测区段，剩余时间不视为纯 CPU 耗时。
+
+| 轮次与板号 | 票号 | 首次跨窗区间 | 区间墙钟 | 领取结束余量 |
+| --- | ---: | --- | ---: | ---: |
+| 1 G301 | 307 | 安全查询返回至更新检查开始 | 775 µs | −618 µs |
+| 1 G301 | 309 | Host 进入至 flush 开始 | 1,079 µs | −1,244 µs |
+| 2 G305 | 307 | 更新检查返回至原生领取读钟 | 820 µs | −600 µs |
+| 2 G305 | 308 | session refresh 返回至 core 入口 | 889 µs | −994 µs |
+
+这 4 条的派发至原生成查询返回为 78～85 µs，hook 没有记录 IRQ 或任务切换。
+上一批在这段区间跨窗的两个样本本批未复现。新证据只确认调度可拉长这段时间，
+尚不能解释历史两个过窗，也不能将当前四个过窗归因于 GLE IRQ。下一步需要从本批
+过窗区间入手，沿已有 Host 时序和收集预算核对等待，避免直接调 IRQ 优先级或删除
+实时检查。源供给与空口、正式交付、消费和资源退休继续分账。
+
+两轮均完成，零重试，原 PCM 质量均为 FAIL。八段源的首末生成跨度为
+2.988972～3.039891 秒。共生成并提交 2,398 帧，正式交付并消费 1,111 帧
+（355,520 B），补零 1,258 次。安全退休 UNCONFIRMED 1,290 次，发送窗口过期
+1,108 次，取钟拒绝为零。STOP 尾帧 18 帧全部消费；2,552 个原生事件记录为
+NORMAL。内容、重复及 ISR 应用回调检查均无错误，32 个已保存正式回调样本的 PCM
+CRC 独立复算匹配。补零仍未逐帧闭合。40 秒为观察窗口。
+
+两轮同线协商、通道保留后的再次 START、最终 RELEASE、credit 归还至 2、资源
+退休、整应用逐字节读回、SRAM／TCM 代码和 GLE 注册指针读回均通过。最终只读检查
+确认 SSAP／LLCP／HCI 和连接任务空闲、观测钩子退出、CPU 恢复运行。23121301
+保留 T，23121305 保留 G，23121309 本批无设备操作。没有本批 IQ、RF CRC 或唯一
+空口关联。当前仍需完成正式交付率、校准时延、安全恢复、普通 SLE 和长测验收。
+
+实现 `41d1be813`、观测共用 `8461a6d66`、构建 `b3209204c`、
+硬件冻结 `2f30f7197`。node1/T、node2/G 的签名 SHA-256 依次为
+`359bf7e292bdb98b1549b829c5656949a2f687f29b7913e2d762a3c4a796ae8c`、
+`d3c24185985a1d6693dee9f7ed2f7fc8ddb37b2b30bbd2b66a1f90a847916606`。
+SDK 索引 2,275 项全匹配，SHA-256
+`a0db009ce08c7eb5a3a4c5f477f4c41ad722dc5525611911748d9b67814f955d`。
+实板索引 476 项全匹配，SHA-256
+`1d9b9d376f7254d4c77983e08fcdff7ce88eb8e50959b931ca57dbdaf7180c73`。
+两轮原始 UART、生产回执、独立逐票总结及计数见实板目录。
+
+```sh
+python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-preclaim-irq-hardware-20261125-r1/evidence-index.json
+python3 tools/ws63_audio/source_distribution_evidence.py artifacts/ws63-audio/control-source-preclaim-irq-02-g305-20261125-r1 --output /tmp/ws63-preclaim-irq-replay.json --preclaim --replay-current
+python3 artifacts/ws63-audio/source-preclaim-irq-hardware-20261125-r1/summary.py
+```
+
 2026-11-25 领取前五个边界的固件取证候选
 
 显式 `--pcm-preclaim-trace` 叠加在已保留的加密 BODY MEDIA、源所有者及 core dispatch
