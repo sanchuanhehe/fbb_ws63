@@ -397,7 +397,7 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
             source_relay_running="'audio_pcm_endpoint.c'::source_relay.running",
             source_relay_accounted="'audio_pcm_endpoint.c'::source_relay.accounted")
     source_timer=m.get('pcm_source_timer_version',0)
-    if type(source_timer) is not int or source_timer not in (0,1,2) or source_timer and not relay_custody:
+    if type(source_timer) is not int or source_timer not in (0,1,2,3) or source_timer and not relay_custody:
         raise ValueError('typed source timer requires retained source ownership')
     if source_timer:
         for lane,symbol in (('host','deadline'),('source','source_deadline')):

@@ -91,13 +91,13 @@ static void pending_host_does_not_delay_source(void)
     assert(ws63_native_deadline_init()==AUDIO_OK && allocated==2);
     assert(ws63_native_deadline_begin(1)==AUDIO_OK);
     fake_timer *host=&timers[0], *source=&timers[1];
-    assert(ws63_native_deadline_stream_at(1,1002000,1001000)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,1002000,1001000,10000)==AUDIO_OK);
     assert(host->target==1001000 && source->target==1002000);
     tid=12;
-    assert(ws63_native_deadline_stream_at(1,1003000,1001250)==AUDIO_E_CONTEXT);
+    assert(ws63_native_deadline_stream_at(1,1003000,1001250,10000)==AUDIO_E_CONTEXT);
     tid=11;
-    assert(ws63_native_deadline_stream_at(2,1003000,1001250)==AUDIO_E_STALE);
-    assert(ws63_native_deadline_stream_at(1,1003000,3000000)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_deadline_stream_at(2,1003000,1001250,10000)==AUDIO_E_STALE);
+    assert(ws63_native_deadline_stream_at(1,1003000,3000000,10000)==AUDIO_E_ARGUMENT);
     assert(ws63_native_deadline_at(1,3000000)==AUDIO_E_ARGUMENT);
     assert(host->starts==1 && source->starts==1 && !source->stops);
     now=1001000;fire(host);
@@ -114,21 +114,21 @@ static void change_only_the_obligation_that_moved(void)
     reset();
     assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
     fake_timer *host=&timers[0], *source=&timers[1];
-    assert(ws63_native_deadline_stream_at(1,1001000,1003000)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,1001000,1003000,10000)==AUDIO_OK);
     uintptr_t first=source->token;
-    assert(ws63_native_deadline_stream_at(1,1001000,1002000)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,1001000,1002000,10000)==AUDIO_OK);
     assert(host->starts==2 && host->stops==1 && source->starts==1 && source->token==first);
-    assert(ws63_native_deadline_stream_at(1,1001000,0)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,1001000,0,10000)==AUDIO_OK);
     assert(!host->running && source->running && source->token==first);
-    assert(ws63_native_deadline_stream_at(1,1001000,1001000)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,1001000,1001000,10000)==AUDIO_OK);
     assert(host->running && !source->running);
     deliver(source->callback,first);
     assert(!wakes);
     now=1001000;fire(host);
     assert(wakes==1 && host_fires==1);
-    assert(ws63_native_deadline_stream_at(1,now,0)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,now,0,10000)==AUDIO_OK);
     assert(source->token!=first && source->target==now+50 && hints==1);
-    assert(ws63_native_deadline_stream_at(1,now,0)==AUDIO_OK && hints==1 && source->starts==2);
+    assert(ws63_native_deadline_stream_at(1,now,0,10000)==AUDIO_OK && hints==1 && source->starts==2);
     now+=50;fire(source);
     assert(wakes==2 && host_fires==1);
 }
@@ -138,13 +138,13 @@ static void retire_both_and_reject_old_callbacks(void)
     reset();
     assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
     fake_timer *host=&timers[0], *source=&timers[1];
-    assert(ws63_native_deadline_stream_at(1,1002000,1001000)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,1002000,1001000,10000)==AUDIO_OK);
     uintptr_t old=source->token;
     assert(ws63_native_deadline_at(1,1001500)==AUDIO_OK); /* STOP/DRAIN */
     assert(!source->running && host->target==1001500);
     assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
     assert(ws63_native_deadline_begin(2)==AUDIO_OK);
-    assert(ws63_native_deadline_stream_at(2,1003000,1002000)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(2,1003000,1002000,10000)==AUDIO_OK);
     deliver(source->callback,old);
     assert(wakes==0 && source->running);
     source->fail_stop=1;
@@ -164,7 +164,7 @@ static void partial_arm_failure_preserves_retirement_work(void)
     assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
     fake_timer *host=&timers[0], *source=&timers[1];
     host->fail_start=1;
-    assert(ws63_native_deadline_stream_at(1,1002000,1001000)==AUDIO_E_RESOURCE);
+    assert(ws63_native_deadline_stream_at(1,1002000,1001000,10000)==AUDIO_E_RESOURCE);
     assert(source->running && source_deadline.stats.armed && deadline.stats.armed);
     deliver(source->callback,source->token);
     assert(!wakes && source_deadline.stats.armed);
@@ -179,7 +179,7 @@ static void prepared_source_reuses_only_the_current_host_arm(void)
     assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
     fake_timer *host=&timers[0], *source=&timers[1];
     const uint64_t receive=1001500, next_source=1005000;
-    assert(ws63_native_deadline_stream_at(1,1001000,receive)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,1001000,receive,10000)==AUDIO_OK);
     uintptr_t host_token=host->token;
     assert(ws63_native_deadline_prearm_source(2,next_source,receive)==AUDIO_E_STALE);
     tid=12;assert(ws63_native_deadline_prearm_source(1,next_source,receive)==AUDIO_E_CONTEXT);tid=11;
@@ -196,7 +196,7 @@ static void prepared_source_reuses_only_the_current_host_arm(void)
     assert(ws63_native_deadline_prearm_source(1,next_source-1,receive)==AUDIO_E_BUSY);
     now=receive;fire(host);
     assert(ws63_native_deadline_prearm_source(1,next_source,receive)==AUDIO_E_BUSY);
-    assert(ws63_native_deadline_stream_at(1,next_source,receive+500)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,next_source,receive+500,10000)==AUDIO_OK);
     assert(host->starts==2 && source->starts==2); /* post-flush updates only Host */
     assert(ws63_native_deadline_at(1,receive+3000)==AUDIO_OK && !source->running);
     assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
@@ -208,32 +208,88 @@ static void fired_target_is_offered_once_without_rearming(void)
     assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
     fake_timer *host=&timers[0], *source=&timers[1];
     const uint64_t due=1001000;
-    assert(ws63_native_deadline_stream_at(1,due,0)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,due,0,10000)==AUDIO_OK);
     uintptr_t token=source->token;
     /* A vendor callback before the absolute target allows a corrective arm. */
     now=due-200;
     source->running=0;
     deliver(source->callback,token);
     assert(wakes==1 && hints==0 && source_deadline.stats.early==1);
-    assert(ws63_native_deadline_stream_at(1,due,0)==AUDIO_OK && source->starts==2);
+    assert(ws63_native_deadline_stream_at(1,due,0,10000)==AUDIO_OK && source->starts==2);
     now=due;
     fire(source);
     assert(wakes==2 && hints==0 && source_deadline.source_fired_due==due);
     /* Host still owes a sink/RX target. Do not spend the bounded reoffer
      * until that target was serviced. Its native wake stays independent. */
-    assert(ws63_native_deadline_stream_at(1,due,due-1)==AUDIO_OK);
-    assert(host->running && !source->running && hints==0);
+    assert(ws63_native_deadline_stream_at(1,due,due-1,10000)==AUDIO_OK);
+    assert(host->running && source->target==due+10000 && hints==0);
     now+=50;fire(host);
-    assert(ws63_native_deadline_stream_at(1,due,0)==AUDIO_OK && hints==1);
-    assert(ws63_native_deadline_stream_at(1,due,0)==AUDIO_OK && hints==1);
-    assert(source->starts==2 && !source->running && source_deadline.stats.repeat_skipped==3);
-    assert(ws63_native_deadline_stream_at(1,due+10000,0)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,due,0,10000)==AUDIO_OK && hints==1);
+    assert(ws63_native_deadline_stream_at(1,due,0,10000)==AUDIO_OK && hints==1);
+    assert(source->starts==3 && source->running && source_deadline.stats.repeat_skipped==3);
+    assert(ws63_native_deadline_stream_at(1,due+10000,0,10000)==AUDIO_OK);
     assert(source->running && source->starts==3);
-    assert(ws63_native_deadline_stream_at(1,due,due)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,due,due,10000)==AUDIO_OK);
     assert(source->running && source->target==due+10000 && host->running);
     assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
     assert(ws63_native_deadline_begin(2)==AUDIO_OK);
-    assert(ws63_native_deadline_stream_at(2,due,0)==AUDIO_OK && source->running);
+    assert(ws63_native_deadline_stream_at(2,due,0,10000)==AUDIO_OK && source->running);
+}
+
+static void missed_source_keeps_waking_on_its_absolute_grid(uint32_t period)
+{
+    reset();
+    assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
+    fake_timer *source=&timers[1];
+    const uint64_t old_due=1001000;
+    assert(ws63_native_deadline_stream_at(1,old_due,0,period)==AUDIO_OK);
+    for(unsigned i=0;i<45;i++) {
+        /* No producer progress. A future source IRQ remains armed even if
+         * the Host is behind and cannot offer the current slot immediately. */
+        now=old_due+(uint64_t)i*period;
+        fire(source);
+        assert(ws63_native_deadline_stream_at(1,old_due,now,period)==AUDIO_OK);
+        assert(source->running && source->target==now+period && hints==0);
+        assert(ws63_native_deadline_stream_at(1,old_due,now,period)==AUDIO_OK);
+        assert(source->starts==i+2 && source_fires==i+1);
+        now+=50;fire(&timers[0]);
+    }
+    assert(source_deadline.stats.cadence_arms==45 && source->stops==0);
+    now=old_due+45ull*period+period/4u; /* its IRQ is pending */
+    uintptr_t token=source->token;
+    assert(ws63_native_deadline_stream_at(1,old_due,0,period)==AUDIO_OK);
+    assert(source->token==token && hints==0);
+    source->running=0;deliver(source->callback,token);
+    assert(ws63_native_deadline_stream_at(1,old_due,0,period)==AUDIO_OK && hints==1);
+    assert(ws63_native_deadline_stream_at(1,old_due,0,period)==AUDIO_OK && hints==1);
+    assert(source->target==old_due+46ull*period);
+    assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
+    assert(ws63_native_deadline_begin(2)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(2,now+1000,0,period)==AUDIO_OK && source->target==now+1000);
+    deliver(source->callback,token);
+    assert(source_fires==46);
+}
+
+static void source_cadence_shares_a_coincident_wake_and_checks_bounds(void)
+{
+    reset();
+    assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(1,now,0,0)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_deadline_stream_at(1,now,0,1000001)==AUDIO_E_ARGUMENT);
+    assert(!timers[0].starts && !timers[1].starts && !hints);
+    /* Old source target was covered by a Host arm but never fired on its own.
+     * When already an entire period late, do not rearm it at +50us. */
+    const uint64_t old_due=now;
+    now+=10700;
+    uint64_t next=old_due+20000;
+    assert(ws63_native_deadline_stream_at(1,old_due,next,10000)==AUDIO_OK);
+    assert(timers[0].target==next && !timers[1].starts && hints==1);
+    now=next;fire(&timers[0]);
+    assert(ws63_native_deadline_stream_at(1,old_due,0,10000)==AUDIO_OK);
+    assert(timers[1].target==next+10000 && hints==2);
+    now=UINT64_MAX-1;
+    assert(ws63_native_deadline_stream_at(1,now-10000,0,10000)==AUDIO_E_RESOURCE);
+    assert(timers[1].starts==1 && hints==2);
 }
 #endif
 
@@ -246,6 +302,9 @@ int main(void)
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
     prepared_source_reuses_only_the_current_host_arm();
     fired_target_is_offered_once_without_rearming();
+    missed_source_keeps_waking_on_its_absolute_grid(10000);
+    missed_source_keeps_waking_on_its_absolute_grid(20000);
+    source_cadence_shares_a_coincident_wake_and_checks_bounds();
 #endif
     return 0;
 }

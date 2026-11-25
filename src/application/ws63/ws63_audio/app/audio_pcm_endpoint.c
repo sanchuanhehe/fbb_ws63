@@ -897,7 +897,8 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
     if(source_relay.lease && source_relay.generation==endpoint.tx.generation)
-        return ws63_native_deadline_stream_at(endpoint.tx.generation,absolute_source,host_due);
+        return ws63_native_deadline_stream_at(endpoint.tx.generation,absolute_source,host_due,
+            endpoint.format.interval_us);
 #else
     if(source_relay.lease && source_relay.generation==endpoint.tx.generation &&
        (!host_due || host_due>source_due))
@@ -2262,10 +2263,10 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     ws63_native_deadline_stats source;
     ws63_native_deadline_get_source_stats(&source);
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
-    osal_printk("[%s] DEADLINE_SOURCE version=2 arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu repeat_skipped=%u irq=%u\r\n",
+    osal_printk("[%s] DEADLINE_SOURCE version=3 arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu repeat_skipped=%u cadence_arms=%u irq=%u\r\n",
         prefix,source.arms,source.fired,source.cancelled,source.stale,source.errors,source.early,
         source.allocated,source.active,source.armed,source.generation,(unsigned long long)source.late_max_us,
-        source.repeat_skipped,e->irq);
+        source.repeat_skipped,source.cadence_arms,e->irq);
 #else
     osal_printk("[%s] DEADLINE_SOURCE version=1 arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu irq=%u\r\n",
         prefix,source.arms,source.fired,source.cancelled,source.stale,source.errors,source.early,

@@ -9669,11 +9669,13 @@ and checks they are distinct and unarmed. It halts and resumes the target,
 without flashing or resetting it. Offline parser test: PYTHONPATH=tools/ws63_audio
 python3 -m unittest test_pcm_session_evidence test_periodic_native_snapshot
 
-Add --pcm-source-wake-once to --pcm-source-timer for timer profile version 2.
+Add --pcm-source-wake-once to --pcm-source-timer for timer profile version 3.
 Current builds also prearm the next source before flush when the immediately
 preceding prepared-TX decision matches the actual Host arm. The final ELF
-audit verifies this task-owned path and the retained paired selector. Old v2
-capture records retain their original format and source/manifest identity.
+audit verifies this task-owned path and the retained paired selector. The
+source timer advances on the absolute grid when production misses an older
+target. DEADLINE_SOURCE v3 adds cadence_arms, a subset of installed source arms.
+Old v1/v2 capture records retain their original format and source/manifest identity.
 An already-fired absolute source target keeps the existing task wake and
 tick fallback, with one conditional reoffer when Host debt clears. The
 observer requires DEADLINE_SOURCE version=2 with the skipped-rearm counter.

@@ -22,7 +22,7 @@ typedef struct {
     uint32_t allocated,active,armed,generation;
     uint64_t late_max_us;
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
-    uint32_t repeat_skipped;
+    uint32_t repeat_skipped,cadence_arms;
 #endif
 } ws63_native_deadline_stats;
 audio_result ws63_native_deadline_init(void);
@@ -35,8 +35,10 @@ audio_result ws63_native_deadline_at(uint32_t generation,uint64_t absolute_us);
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
 /* Keep the source's absolute wake armed even if delivery or playout has an
  * earlier obligation. A zero host target disarms that lane. Host-only at()
- * stops the source lane, and cancel() invalidates and stops both. */
-audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_us,uint64_t host_us);
+ * stops the source lane, and cancel() invalidates and stops both. The source
+ * period lets the wake advance even while the producer's next index is held. */
+audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_us,uint64_t host_us,
+    uint32_t period_us);
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
 /* Before the source flush, arm only a future source target. The Host lane
  * stays live. BUSY means use the ordinary paired selector immediately. */

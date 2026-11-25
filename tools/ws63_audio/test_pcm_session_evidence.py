@@ -150,6 +150,11 @@ class PublicPCMEvidence(unittest.TestCase):
         self.assertFalse(deadline_observation(data,1)['pass'])
         self.assertFalse(deadline_observation(data.replace(b' repeat_skipped=3',b''),2)['pass'])
         self.assertFalse(deadline_observation(data.replace(b'repeat_skipped=3',b'repeat_skipped=4294967296'),2)['pass'])
+        cadence=source.replace(b'version=2',b'version=3').replace(b' irq=0',b' cadence_arms=2 irq=0')
+        self.assertTrue(deadline_observation(host+cadence+wake,3)['pass'])
+        self.assertFalse(deadline_observation(data,3)['pass'])
+        self.assertFalse(deadline_observation(host+cadence+wake,2)['pass'])
+        self.assertFalse(deadline_observation(host+cadence.replace(b'cadence_arms=2',b'cadence_arms=6')+wake,3)['pass'])
 
     def test_cadence_and_raw_rx_are_separate_observations(self):
         data=(b'[AUDIOPCM] END node=1 fault=0 submitted=4 skipped=2 rejected=1 received=3 rest\n'

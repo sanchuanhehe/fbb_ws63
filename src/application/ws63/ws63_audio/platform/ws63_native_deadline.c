@@ -308,11 +308,46 @@ audio_result ws63_native_deadline_prearm_source(uint32_t generation,uint64_t due
     }
     osal_irq_restore(key);return r;
 }
+
+static __attribute__((noinline)) audio_result deadline_roll_source_locked(uint32_t generation,
+    uint64_t old_due,uint64_t host_due,uint64_t now,uint32_t period)
+{
+    uint64_t elapsed=now-old_due;
+    uint64_t current=elapsed<period?old_due:now-elapsed%period;
+    if(current>UINT64_MAX-period)return AUDIO_E_RESOURCE;
+    uint64_t next=current+period;
+    deadline_state *source=&source_deadline;
+    if(old_due<=source->source_fired_due && old_due!=host_due && source->stats.repeat_skipped!=UINT32_MAX)
+        ++source->stats.repeat_skipped;
+
+    audio_result r=AUDIO_OK;
+    /* A callback already pending for this slot can make its own offer.
+     * Preserve any independently armed later source target as well. */
+    int pending=source->stats.armed && source->due==current;
+    if(!pending && !(source->stats.armed && source->due>next)) {
+        if(next==host_due)r=deadline_stop_locked(source);
+        else {
+            int replacing=!source->stats.armed || source->due!=next;
+            r=deadline_arm_locked(source,generation,next,source_expired,0);
+            if(r==AUDIO_OK && replacing && source->stats.cadence_arms!=UINT32_MAX)
+                ++source->stats.cadence_arms;
+        }
+    }
+    /* The source task still decides its index from time and the real lease.
+     * Offer at most once per current slot, only after urgent Host work gives
+     * way. Never synthesize PCM, replay an old frame or alter its deadline. */
+    if(r==AUDIO_OK && !pending && current>source->source_hint_due && (!host_due || now<host_due)) {
+        source->source_hint_due=current;
+        ws63_native_work_request_source_due();
+    }
+    return r;
+}
 #endif
-audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_due,uint64_t host_due)
+audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_due,uint64_t host_due,
+    uint32_t period)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
-    if(!source_due)return AUDIO_E_ARGUMENT;
+    if(!source_due || !period)return AUDIO_E_ARGUMENT;
     unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
     if(!deadline.have_owner || deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
     else if(!deadline.stats.active || !deadline_healthy())r=AUDIO_E_STATE;
@@ -320,22 +355,13 @@ audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_
     else {
         uint64_t now=uapi_tcxo_get_us();
         if(!now)r=AUDIO_E_DATA;
-        else if((source_due>now && source_due-now>deadline.maximum_us) ||
+        else if(period>deadline.maximum_us || (source_due>now && source_due-now>deadline.maximum_us) ||
                 (host_due>now && host_due-now>deadline.maximum_us))r=AUDIO_E_ARGUMENT;
         else {
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
-            if(source_due<=source_deadline.source_fired_due && source_due<=now) {
-                if(source_due!=host_due && source_deadline.stats.repeat_skipped!=UINT32_MAX)
-                    ++source_deadline.stats.repeat_skipped;
-                /* The source IRQ already attempted its wake. When urgent
-                 * Host work delayed the first offer, allow one task
-                 * reoffer at Host retirement, then use the existing tick
-                 * fallback. Keep any armed later source target intact. */
-                if(source_due>source_deadline.source_hint_due && (!host_due || now<host_due)) {
-                    source_deadline.source_hint_due=source_due;
-                    ws63_native_work_request_source_due();
-                }
-            } else
+            if(source_due<=now && (source_due<=source_deadline.source_fired_due || now-source_due>=period))
+                r=deadline_roll_source_locked(generation,source_due,host_due,now,period);
+            else
 #endif
             if(source_due==host_due) {
                 /* Coalesce coincident targets without suppressing Host duty. */

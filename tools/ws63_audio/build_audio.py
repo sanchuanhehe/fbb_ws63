@@ -2606,7 +2606,8 @@ def main():
         if a.pcm_source_timer:
             from relay_source_evidence import source_timer_linked
             (out/'source-timer-link-audit.json').write_text(json.dumps(
-                source_timer_linked(disassembly,out,prearm=a.pcm_source_wake_once),indent=2)+'\n')
+                source_timer_linked(disassembly,out,prearm=a.pcm_source_wake_once,
+                    cadence=a.pcm_source_wake_once),indent=2)+'\n')
         if a.pcm_source_handoff:
             from source_handoff_evidence import linked
             (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out,internal=a.pcm_internal_handoff),indent=2)+'\n')
@@ -2913,7 +2914,7 @@ def main():
         'pcm_core_dispatch_version':int(a.pcm_core_dispatch),
         'pcm_preclaim_trace_version':int(a.pcm_preclaim_trace),
         'pcm_preclaim_irq_version':int(a.pcm_preclaim_irq),
-        'pcm_source_timer_version':int(a.pcm_source_timer)+int(a.pcm_source_wake_once),
+        'pcm_source_timer_version':3 if a.pcm_source_wake_once else int(a.pcm_source_timer),
         'pcm_source_core_entry_version':int(a.pcm_body_restart and a.pcm_relay_source and a.pcm_post_phases and a.pcm_pre_tx_ingress and a.pcm_tx_only_flush),
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_start_commit_version':int(a.pcm_session),

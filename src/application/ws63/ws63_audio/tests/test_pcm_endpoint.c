@@ -134,8 +134,9 @@ audio_result ws63_native_deadline_cancel(void) { if(cancel_result)return cancel_
 static unsigned prearm_calls,paired_calls;
 static uint64_t prearm_host_due;
 static audio_result prearm_result;
-audio_result ws63_native_deadline_stream_at(uint32_t g,uint64_t source,uint64_t host)
+audio_result ws63_native_deadline_stream_at(uint32_t g,uint64_t source,uint64_t host,uint32_t period)
 {
+    assert(period==endpoint.format.interval_us);
     ++paired_calls;
     return ws63_native_deadline_at(g,host && host<source?host:source);
 }

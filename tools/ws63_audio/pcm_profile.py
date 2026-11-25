@@ -1057,7 +1057,16 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('single-lock input is isolated to explicit BODY capture')
     for key in TRANSPORT_REVISIONS:
         values=[b.get(key,0) for b in expected.values()]
-        allowed=(0,1,2,3,4) if key=='pcm_retired_report_version' else (0,1,2) if key in ('pcm_tx_prepare_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_selected_parent_version','native_period_cost_version','pcm_source_overdue_wake_version','pcm_source_timer_version') else (0,1)
+        if key=='pcm_retired_report_version':
+            allowed=(0,1,2,3,4)
+        elif key=='pcm_source_timer_version':
+            allowed=(0,1,2,3)
+        elif key in ('pcm_tx_prepare_version','service_channel_open_map_arbiter_version',
+                     'service_channel_open_map_entry_version','service_channel_selected_parent_version',
+                     'native_period_cost_version','pcm_source_overdue_wake_version'):
+            allowed=(0,1,2)
+        else:
+            allowed=(0,1)
         if any(type(v) is not int or v not in allowed for v in values) or len(set(values))!=1:
             raise ValueError('matching typed native transport revisions required')
     if any(b.get('pcm_tx_clock_fallback_version',0) and (not periodic_body or
