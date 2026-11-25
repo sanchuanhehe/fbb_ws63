@@ -30,6 +30,43 @@ G305/T301，仍为 G 客户端，每端每轮两段名义 3 秒，每轮观察 4
 冻结与复现入口见 `tools/ws63_audio/configs/pcm-source-irq-custody.json`，
 完整构建记录见 `artifacts/ws63-audio/source-irq-custody-sdk-20261125-r1/`。
 
+冻结 `ca179ab4` 的两轮均完成。实际实验八段板内源首末跨度
+2.990388～3.047067 秒。两轮质量均为原判据 FAIL。正常 STOP、复用通道再次
+START、RELEASE、资源和 credit 均完成对账。八次 STOP 共消费 18 个已交付
+尾帧，尾帧取消和逾期均为零。两轮读取全应用、运行时代码及分发表通过，
+2562 个原生事件均 NORMAL，32 个正式回调样本的 PCM CRC 独立复算一致。
+最终 305 保留 G 客户端，301 保留 T 服务端，两板资源静止，CPU 已恢复。
+
+| 无线映射 | 接收板 | 正式回调／消费 | 补零 | 源定时器回调 | Host 执行中 | Host 未入场 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| G301/T305 | 301 | 183／183 | 398 | 602 | 319 | 6 |
+| G301/T305 | 305 | 349／349 | 246 | 608 | 430 | 16 |
+| G305/T301 | 305 | 305／305 | 283 | 602 | 437 | 9 |
+| G305/T301 | 301 | 261／261 | 330 | 602 | 264 | 1 |
+
+2414 次独立回调全部对账。1450 次发生在 Host 执行中，记录最多的报点是
+原生 RX 309 次和父链鉴权 259 次。32 次发生在工作项已保留但 Host 尚未进入
+时，25 次发生在源任务正在准备时，907 次工作槽空闲。阶段是当前工作项最后
+记录的报点。305 在两种角色中均有较多 Host 执行中回调及领用前过期，旧两批
+发现的客户端差额本轮未稳定复现。不能据此定位具体函数耗时，也未逐帧证明
+IRQ 所处状态导致相同帧过期。后续优先拆分源准备与 Host 回调的互斥，再复核
+源提交原子性、STOP 探测及 RX 优先级，继续以实板交付和消费判断效果。
+
+2406 帧生成并公开提交，1098 帧正式交付且消费（351360 B），1257 次补零。
+1146 次发送收集窗口过期中，819 次在领用入口时已经过期。另有 2 次取钟预算
+拒绝和 1 次 BUSY。1257 次 TX 状态为安全退休 UNCONFIRMED，48 次公开 Host
+迟到，内容／重复交付／ISR 应用回调错误均为零。补零逐帧归因、校准时延、
+RF 和长测仍未完成。本轮仅使用 23121301 与 23121305。
+
+原始证据在 `artifacts/ws63-audio/source-irq-custody-hardware-20261125-r1/`。
+其中 `irq-custody.json` 与 `accounting.json` 独立复算，`round-01.json` 和
+`round-02.json` 记录冻结执行命令、固件及安全结果。硬件索引 434 项均匹配，
+SHA-256 为 `623253122c7c6f90b0c190b1162c5b1812d3523cca8a8ef0c3fc485ba45deded`。
+从仓库根目录只读复现：
+
+    python3 artifacts/ws63-audio/source-irq-custody-hardware-20261125-r1/review-custody.py
+    python3 tools/ws63_audio/source_owner_accounting.py artifacts/ws63-audio/source-irq-custody-hardware-20261125-r1 /tmp/ws63-source-irq-accounting.json
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-irq-custody-hardware-20261125-r1/evidence-index.json
 
 2026-11-25 分离应用客户端与无线角色
 
