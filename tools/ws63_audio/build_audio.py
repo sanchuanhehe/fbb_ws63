@@ -1435,9 +1435,9 @@ def main():
     if a.pcm_relay_source and not (a.pcm_source_handoff and a.pcm_post_tx_cost and a.pcm_body_restart):
         p.error('--pcm-relay-source requires the exact retained source-handoff/post-TX baseline and v2 source timing')
     if a.pcm_source_owner and not (a.pcm_relay_source and a.pcm_body_psk4m and a.pcm_normal_stop and not any((
-            a.pcm_gpio_trace,a.pcm_relay_ready_priority,a.pcm_host_continuation,a.pcm_internal_handoff,
+            a.pcm_gpio_trace,a.pcm_relay_ready_priority and not a.pcm_source_prepare,a.pcm_host_continuation,a.pcm_internal_handoff,
             a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_idle_timeout))):
-        p.error('--pcm-source-owner requires unchanged serialized relay/normal STOP/PSK4M and excludes GPIO/priority/continuation/other scheduling experiments')
+        p.error('--pcm-source-owner requires serialized submission/normal STOP/PSK4M; elevated relay requires --pcm-source-prepare')
     a.pcm_retained_restart=bool(a.pcm_secure and a.pcm_restart and not a.pcm_timed_restart)
     if a.pcm_retained_restart and not a.pcm_body_restart and (not a.parent_fresh_pair or a.pcm_duration_ms!=1000 or
         a.startup_policy!='ready-gate' or not (a.control_node and a.service_channel and a.service_db and a.service_properties and a.service_config) or any((

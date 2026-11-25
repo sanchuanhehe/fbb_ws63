@@ -11,13 +11,19 @@ def owner_policy(build):
     accounting=build.get('pcm_source_accounting_version',0)
     if type(accounting) is not int or accounting not in (0,1) or accounting and (not version or not slot):
         raise ValueError('typed Host source-accounting0/1 requires source owner and slot')
+    prepare=build.get('pcm_source_prepare_version',0)
+    timer=build.get('pcm_source_timer_version',0)
+    if type(prepare) is not int or prepare not in (0,1) or prepare and (
+            not version or not accounting or type(timer) is not int or timer!=3):
+        raise ValueError('scratch preparation requires the owned source and independent cadence')
     if version:
         from application_radio_role import normal_stop_policy
         if (normal_stop_policy(build)!=1 or type(build.get('pcm_body_psk4m_version')) is not int or
-                build['pcm_body_psk4m_version']!=1 or any(build.get(k,0) for k in
-                ('pcm_relay_ready_priority_version','pcm_host_continuation_version','pcm_internal_handoff_version',
+                build['pcm_body_psk4m_version']!=1 or (build.get('pcm_relay_ready_priority_version',0) and not prepare) or
+                any(build.get(k,0) for k in
+                ('pcm_host_continuation_version','pcm_internal_handoff_version',
                  'pcm_defer_source_arm_version','pcm_publish_atomic_version','pcm_tx_controller_first_version','pcm_idle_timeout_version'))):
-            raise ValueError('source owner first integration requires exact serialized normal-STOP PSK4M')
+            raise ValueError('source owner requires serialized normal-STOP PSK4M; elevated relay requires scratch preparation')
     return version
 
 

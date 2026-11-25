@@ -1,3 +1,18 @@
+2026-11-25 提高源准备任务的就绪优先级
+
+接续 `b4fdbb51` 两轮原优先级观测，使用已有
+`--pcm-relay-ready-priority`。只有显式选择 `--pcm-source-prepare`
+和现有独立 cadence，才允许它与 source owner 组合。relay25 → relay10，
+Host11、Controller/BT1、源绝对时刻、PCM、无线及生命周期策略保持。
+旧 source-owner 独占提交路径继续使用同一个 Host 槽，准备借用独立 scratch。
+
+25 项 C ASan/UBSan 和 84 项工具测试通过。模型在正在执行的旧 Host
+回调中注入独立源定时器，并让 relay 获得一次执行机会。该回调内只准备，
+Host 释放后一次正式提交，核对代次、两个时刻、单次领用、credit 和退休。
+模型模拟任务切入，实际抢占及交付效果待双板对照。
+主机命令和输出在 `artifacts/ws63-audio/source-ready-prepare-software-20261125-r1/`。
+
+
 2026-11-25 让源准备独立于 Host 工作项
 
 接续 `eba6a713` 的两轮观测。原独立源定时器有 1450/2414 次落在 Host

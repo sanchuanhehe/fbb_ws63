@@ -4370,6 +4370,16 @@ target_compile_definitions(test_source_prepare_endpoint PRIVATE WS63_AUDIO_PCM_S
 add_test(NAME source_prepare_while_host_item_pending COMMAND test_source_prepare_endpoint 21)
 add_test(NAME source_prepare_yields_to_executing_host COMMAND test_source_prepare_endpoint 22)
 
+add_executable(test_source_ready_prepare_endpoint tests/test_source_owner_endpoint.c platform/ws63_native_work.c platform/ws63_control_journal.c)
+foreach(property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_OPTIONS LINK_LIBRARIES)
+    get_target_property(source_prepare_property test_source_prepare_endpoint ${property})
+    if(source_prepare_property)
+        set_target_properties(test_source_ready_prepare_endpoint PROPERTIES ${property} "${source_prepare_property}")
+    endif()
+endforeach()
+target_compile_definitions(test_source_ready_prepare_endpoint PRIVATE WS63_AUDIO_PCM_RELAY_READY_PRIORITY=1)
+add_test(NAME source_ready_prepare_preempts_host_in_fixture COMMAND test_source_ready_prepare_endpoint 23)
+
 # Exercise Host note import before actual endpoint TX-zero tracing, including
 # STOP before the queued Host item. Same C and work fixture, distinct core ABI.
 add_executable(test_source_owner_zero_endpoint tests/test_source_owner_endpoint.c platform/ws63_native_work.c platform/ws63_control_journal.c)

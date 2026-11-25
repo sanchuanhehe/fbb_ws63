@@ -114,6 +114,21 @@ class SourceOwner(unittest.TestCase):
         peer=dict(selected(2),pcm_source_owner_version=1,pcm_body_psk4m_version=1)
         with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':dict(a,pcm_source_slot_version=1),'23121305':peer})
 
+    def test_elevated_relay_requires_typed_scratch_preparation(self):
+        from pcm_profile import coordinator_revisions
+        from relay_source_evidence import owner_policy
+        from test_normal_stop import selected
+        build=dict(selected(1),pcm_source_owner_version=1,pcm_source_slot_version=1,
+            pcm_source_accounting_version=1,pcm_body_psk4m_version=1,
+            pcm_source_timer_version=3,pcm_source_prepare_version=1,pcm_relay_ready_priority_version=1)
+        self.assertEqual(owner_policy(build),1)
+        self.assertEqual(coordinator_revisions(build)['pcm_source_prepare_version'],1)
+        for field,value in (('pcm_source_prepare_version',0),('pcm_source_prepare_version',True),
+                ('pcm_source_timer_version',1),('pcm_source_accounting_version',0),
+                ('pcm_source_owner_version',0),('pcm_host_continuation_version',1)):
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                owner_policy(dict(build,**{field:value}))
+
     def test_typed_complete_accounting_not_delivery(self):
         data,windows=fixture();result=owner_observation(data,windows,1)
         self.assertTrue(result['observation_pass']);self.assertFalse(result['full_acceptance'])

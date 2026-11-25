@@ -23,6 +23,15 @@ static unsigned internal_defer_once;
 #endif
 unsigned osal_irq_lock(void){return irq_depth++;}
 void osal_irq_restore(unsigned k){assert(irq_depth==k+1);irq_depth=k;}
+#ifdef WS63_AUDIO_PCM_RELAY_READY_PRIORITY
+#include "los_task.h"
+static unsigned preempt_with_prepare;
+uint16_t LOS_TaskPriGet(uint32_t tid)
+{
+    assert(irq_depth && (tid==11 || tid==15));
+    return tid==11?10u:11u;
+}
+#endif
 unsigned LOS_EventInit(EVENT_CB_S *e){assert(irq_depth);e->bits=0;return LOS_OK;}
 unsigned LOS_EventWrite(EVENT_CB_S *e,unsigned bits){assert(irq_depth && bits==1);e->bits|=bits;return LOS_OK;}
 unsigned LOS_EventRead(EVENT_CB_S *e,unsigned m,unsigned mode,unsigned ticks)
@@ -123,6 +132,18 @@ static void relay_host(void *unused)
     if(scope_only) {
         assert(ws63_native_work_source_scope(endpoint.parent_generation,endpoint.tx.generation,3000)==AUDIO_OK);return;
     }
+#ifdef WS63_AUDIO_PCM_RELAY_READY_PRIORITY
+    if(preempt_with_prepare) {
+        preempt_with_prepare=0;
+        uint64_t due=endpoint.origin;
+        assert(clock_us==due+400 && !source_attempt.pending && !relay_queued);
+        irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,
+            WS63_SOURCE_TIMER_TOKEN_BIT+1,due,clock_us);ws63_native_work_notify_deadline();irq=0;
+        task_id=11;assert(ws63_native_work_kick()==AUDIO_E_BUSY);
+        task_id=15;assert(source_owner.prepared_at==due+400 && !source_attempt.pending &&
+            !core.stats.tx_used && core.stats.credits==2 && !source_owner.status.attempts && !relay_queued);
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
     if(source_hint_fixture) {
         uint64_t due=endpoint.origin;

@@ -7,8 +7,8 @@
 #endif
 #ifdef WS63_AUDIO_PCM_RELAY_READY_PRIORITY
 /* Isolate producer readiness relative to the SAME Host11. Controller/BT1,
- * timers and other tasks are untouched. The single pending lease still
- * excludes concurrent endpoint use; this is not a response-time guarantee. */
+ * timers and other tasks are untouched. The pending lease still fences public
+ * publication. The optional scratch-only preparation has its own borrow. */
 enum { WS63_AUDIO_HOST_PRIORITY=11,WS63_AUDIO_RELAY_PRIORITY=10 };
 #elif defined(WS63_AUDIO_PCM_RESPONSE_PRIORITY)
 enum { WS63_AUDIO_HOST_PRIORITY=2,WS63_AUDIO_RELAY_PRIORITY=3 };

@@ -196,6 +196,24 @@ int main(int argc,char **argv)
         assert(transmissions==1 && endpoint.submitted==1 && core.stats.credits==2);
         relay_finish();
     }
+#ifdef WS63_AUDIO_PCM_RELAY_READY_PRIORITY
+    else if(mode==23) {
+        relay_setup(1);
+        uint64_t due=endpoint.origin;
+        clock_us=due-1000;
+        assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
+        clock_us=due+400;
+        preempt_with_prepare=1;relay_run(0);
+        assert(!preempt_with_prepare && !transmissions && !relay_queued);
+        clock_us=due+1300;
+        assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.record.prepared &&
+            source_attempt.record.entered_us==due+400 && source_attempt.admission_us==due+1300);
+        relay_run(0);ws63_native_work_stats stats;ws63_native_work_get_stats(&stats);
+        assert(stats.prepare_calls==1 && stats.prepare_ready==1 && stats.prepare_used==1);
+        assert(transmissions==1 && endpoint.submitted==1 && core.stats.credits==2);
+        relay_finish();
+    }
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
     else if(mode==21 || mode==22) {
