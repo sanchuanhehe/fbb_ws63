@@ -9931,3 +9931,12 @@ manifest. It prints JSON and exits nonzero on inconsistent or missing declared
 evidence. It does not connect to, flash or reset a board. Stages are the last
 checkpoint of the matching Host item. The output gives timer IRQ population
 coverage without establishing CPU residence or frame-specific expiry causes.
+
+PCM preparation while the Host item holds custody
+
+Add --pcm-source-prepare to the retained --pcm-source-owner and
+--pcm-source-wake-once build. It uses the same relay task and scratch, and
+keeps the public copy on the existing serialized path. SOURCE_PREPARE in
+retired UART reports counts offered calls, completed preparation and consumed
+preparations for the boot. The build command emits the normal signed app and
+manifest under artifacts/ws63-audio. Building does not flash or reset.

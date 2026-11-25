@@ -46,6 +46,12 @@ static struct {
     void (*producer)(void *);void *producer_user;
     unsigned producing,producer_started;
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+    audio_result (*prepare)(uint32_t,uint64_t);
+    uint64_t prepare_due;
+    uint32_t prepare_generation;
+    unsigned preparing;
+#endif
 } work;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 enum { SOURCE_DEADLINE_WAKE = 1u << 2 };
@@ -302,6 +308,12 @@ void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64
     timing.last_fire=(ws63_source_release){.serial=serial};
 #endif
     int valid=osal_in_interrupt() && generation && token && due && fired;
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+    if(independent && valid && fired>=due && work.pending && !work.producing && work.prepare) {
+        work.prepare_due=due;
+        work.prepare_generation=generation;
+    }
+#endif
 #if defined(WS63_AUDIO_PCM_SOURCE_WAKE_ONCE) && defined(WS63_AUDIO_PCM_HOST_STAGES)
     if(independent)observe_source_irq(due,fired,valid);
 #endif
@@ -1437,6 +1449,10 @@ audio_result ws63_native_work_configure(void (*callback)(void *),void *user)
     if(!callback) return AUDIO_E_ARGUMENT;
     unsigned int key=osal_irq_lock();
     if(work.pending || work.enabled || work.waiting) { osal_irq_restore(key); return AUDIO_E_BUSY; }
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+    if(work.preparing) { osal_irq_restore(key); return AUDIO_E_BUSY; }
+    work.prepare=NULL;work.prepare_due=0;
+#endif
 #if defined(WS63_AUDIO_PCM_RESPONSE_PRIORITY) || defined(WS63_AUDIO_PCM_RELAY_READY_PRIORITY)
     /* Creation API return values alone are not proof of the applied priority.
      * Reject before publishing this owner or installing its optional hook. */
@@ -1480,6 +1496,25 @@ int ws63_native_work_producer_owned(void)
         work.producer && work.producer_tid==osal_get_current_tid();
     osal_irq_restore(key);return owned;
 }
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+audio_result ws63_native_work_set_source_prepare(audio_result (*prepare)(uint32_t,uint64_t))
+{
+    if(!prepare)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();
+    audio_result r=AUDIO_OK;
+    if(!work.enabled || work.producer_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(!work.producer || work.producer_started || work.prepare)r=AUDIO_E_BUSY;
+    else work.prepare=prepare;
+    osal_irq_restore(key);return r;
+}
+void ws63_native_work_note_prepared_source(void)
+{
+    unsigned key=osal_irq_lock();
+    if(work.stats.prepare_used!=UINT32_MAX)++work.stats.prepare_used;
+    osal_irq_restore(key);
+}
+#endif
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
 audio_result ws63_native_work_source_release_read(uint32_t generation,uint64_t due,ws63_source_release *out)
 {
@@ -1516,6 +1551,22 @@ audio_result ws63_native_work_kick(void)
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
     unsigned int key=osal_irq_lock();
     if(!work.enabled || !g_gle_fsminst) { osal_irq_restore(key); return AUDIO_E_STATE; }
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+    if(work.preparing) { osal_irq_restore(key); return AUDIO_E_BUSY; }
+    if(work.pending && work.prepare_due && work.prepare && !work.producing &&
+       work.producer_tid==osal_get_current_tid() && work.instance==g_gle_fsminst) {
+        const uint32_t generation=work.prepare_generation;
+        const uint64_t due=work.prepare_due;
+        audio_result (*prepare)(uint32_t,uint64_t)=work.prepare;
+        work.prepare_due=0;work.preparing=1;++work.stats.coalesced;
+        osal_irq_restore(key);
+        audio_result result=prepare(generation,due);
+        key=osal_irq_lock();work.preparing=0;
+        if(work.stats.prepare_calls!=UINT32_MAX)++work.stats.prepare_calls;
+        if(result==AUDIO_OK && work.stats.prepare_ready!=UINT32_MAX)++work.stats.prepare_ready;
+        osal_irq_restore(key);return AUDIO_E_BUSY;
+    }
+#endif
     if(work.pending) { ++work.stats.coalesced; osal_irq_restore(key); return AUDIO_E_BUSY; }
     if(work.stats.posted==UINT32_MAX || work.publication==UINT32_MAX) {
 #ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
@@ -1536,6 +1587,9 @@ audio_result ws63_native_work_kick(void)
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     /* Reserve before opening IRQs: a notification never queues a concurrent
      * Host item, and a recursive kick observes this exact borrowed slot. */
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+    work.prepare_due=0;
+#endif
     work.pending=1;work.producing=1;work.producer_started=1;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
     /* Coalesced/BUSY kicks never reach this acknowledgement. A timer IRQ
@@ -1633,7 +1687,11 @@ audio_result ws63_native_work_stop(void)
     (void)ws63_schedule_trace_end();
 #endif
     if(work.waiting && work.signal_ready)signal_locked();
-    audio_result r=work.pending?AUDIO_E_BUSY:AUDIO_OK; osal_irq_restore(key); return r;
+    unsigned busy=work.pending;
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+    work.prepare_due=0;busy|=work.preparing;
+#endif
+    audio_result r=busy?AUDIO_E_BUSY:AUDIO_OK; osal_irq_restore(key); return r;
 }
 void ws63_native_work_get_stats(ws63_native_work_stats *out)
 {

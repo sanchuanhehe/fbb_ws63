@@ -58,6 +58,9 @@ static int audio_task(void *unused)
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     if(r==AUDIO_OK)r=ws63_native_work_set_producer(audio_pcm_endpoint_produce,NULL);
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+    if(r==AUDIO_OK)r=ws63_native_work_set_source_prepare(audio_pcm_endpoint_prepare);
+#endif
 #ifdef WS63_AUDIO_PCM_STOP_TEST
     if(r==AUDIO_OK && WS63_AUDIO_CONTROL_NODE==WS63_AUDIO_PCM_STOP_TEST) {
         audio_result before_init=ws63_audio_control_request_stop();

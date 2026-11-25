@@ -91,6 +91,9 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
     uint32_t deadline_preserved,deadline_offers,overdue_source_requests;
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+    uint32_t prepare_calls,prepare_ready,prepare_used;
+#endif
 } ws63_native_work_stats;
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user);
 audio_result ws63_native_work_kick(void);
@@ -118,6 +121,12 @@ audio_result ws63_native_work_idle_read(ws63_work_idle_stats *);
  * stop during production returns BUSY, never permission to release user data. */
 audio_result ws63_native_work_set_producer(void (*producer)(void *),void *user);
 int ws63_native_work_producer_owned(void);
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+/* The registered relay may borrow private scratch while the coalesced Host
+ * item has custody. This callback must not submit, call Host, or use a timer. */
+audio_result ws63_native_work_set_source_prepare(audio_result (*prepare)(uint32_t,uint64_t));
+void ws63_native_work_note_prepared_source(void);
+#endif
 audio_result ws63_native_work_producer_reasons(uint32_t *reasons);
 #endif
 #if defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_RX_WAKE_DRAIN)

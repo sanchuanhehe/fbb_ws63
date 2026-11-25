@@ -72,10 +72,22 @@ audio_result ws63_native_deadline_future(long owner,uint32_t generation,uint32_t
         due==deadline_due && now && now<due && due-now<=10000u?AUDIO_OK:AUDIO_E_BUSY;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+static void relay_run(int cancel);
+#endif
 static void interrupt_generation(void)
 {
     if(!close_on_generation)return;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+    if(close_on_generation==5) {
+        close_on_generation=0;
+        assert(source_owner.status.busy && !source_relay.running && !core.stats.tx_used);
+        relay_run(0);
+        assert(source_owner.status.busy && !core.stats.tx_used);
+        return;
+    }
+#endif
     if(close_on_generation==2) {
         close_on_generation=0;
         assert(ws63_native_work_stop()==AUDIO_E_BUSY);return;
@@ -204,6 +216,9 @@ static void relay_setup(unsigned node)
     task_id=11;assert(ws63_native_work_configure(relay_host,NULL)==AUDIO_OK);
     assert(ws63_native_work_signal_enable()==AUDIO_OK);
     assert(ws63_native_work_set_producer(audio_pcm_endpoint_produce,NULL)==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+    assert(ws63_native_work_set_source_prepare(audio_pcm_endpoint_prepare)==AUDIO_OK);
+#endif
     task_id=15;init_for_parent(node,next_parent++);
     /* The fixture bootstraps the endpoint outside execute. Establish its
      * observed scope in a real Host item BEFORE the future absolute source. */

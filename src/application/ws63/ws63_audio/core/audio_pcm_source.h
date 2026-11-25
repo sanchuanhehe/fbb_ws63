@@ -35,6 +35,7 @@ typedef struct {
     uint32_t lease,index,skipped,ticket;
     audio_result result;
     uint8_t generated,submit_called;
+    uint8_t prepared;
 } audio_pcm_source_record;
 typedef struct {
     uint32_t lease,next,attempts,generated,accepted,rejected,skipped;
@@ -51,6 +52,8 @@ typedef struct audio_pcm_source {
     size_t capacity;
     audio_pcm_source_config config;
     audio_pcm_source_status status;
+    uint64_t prepared_at,prepared_done;
+    uint32_t prepared_index;
 } audio_pcm_source;
 
 audio_result audio_pcm_source_init(audio_pcm_source *,audio_context *,uint8_t *,size_t);
@@ -63,6 +66,11 @@ audio_result audio_pcm_source_read(audio_pcm_source *,audio_pcm_source_status *)
  * No reservation or clock read. Failure preserves out. Poll still rechecks
  * the lease, stream state and absolute ordinal before claiming an attempt. */
 audio_result audio_pcm_source_read_window(audio_pcm_source *,audio_pcm_source_window *);
+/* Prepare at most one current ordinal in the existing scratch. No credit,
+ * submit, or schedule advancement. The same producer owns prepare and poll.
+ * Host control can stop while a prepare borrows scratch; the terminal wake
+ * uses the same retirement contract as poll. */
+audio_result audio_pcm_source_prepare(audio_pcm_source *,uint32_t lease,uint64_t observed_us);
 /* One absolute-period attempt; missed indices are skipped, never burst/retried.
  * Deadline remains scheduled+100ms, not actual generation+100ms. BUSY/not-due
  * leaves out unchanged. An attempted but rejected frame has its actual result

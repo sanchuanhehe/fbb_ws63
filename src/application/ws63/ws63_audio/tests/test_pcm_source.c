@@ -359,11 +359,51 @@ static void test_terminal_completion_waits_for_claimed_source(void)
     assert(audio_pcm_source_poll(&source,lease,&unchanged)==AUDIO_E_RESOURCE && unchanged.ticket==99 && !source.status.busy);
     f.core.source_borrows=0;assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK);
 }
+static void test_preparation_consumption_and_expiry(void)
+{
+    fixture f;setup(&f);
+    uint64_t start_us=f.time;
+    assert(audio_pcm_source_prepare(&source,lease,f.time-1)==AUDIO_E_BUSY);
+    f.irq=1;assert(audio_pcm_source_prepare(&source,lease,f.time)==AUDIO_E_CONTEXT);f.irq=0;
+    assert(audio_pcm_source_prepare(&source,lease,f.time)==AUDIO_OK);
+    assert(audio_pcm_source_prepare(&source,lease,f.time)==AUDIO_E_BUSY);
+    assert(!source.status.attempts && !f.core.stats.tx_used && f.core.stats.credits==2 && !f.submit_wakes);
+    f.time+=400;
+    audio_pcm_source_record reused=produce(&f,AUDIO_OK);
+    assert(reused.prepared && reused.entered_us==start_us && reused.generated_us==start_us &&
+        reused.submit_us==start_us+400 && reused.index==0);
+    size_t mismatch=0;
+    assert(audio_pcm_verify_frame(&f.core.format,AUDIO_PCM_RAMP,0,0x2000,
+        f.core.tx[0].data,320,&mismatch)==AUDIO_OK);
+    f.time=start_us+10000;assert(audio_pcm_source_prepare(&source,lease,f.time)==AUDIO_OK);
+    f.time=start_us+20000;
+    audio_pcm_source_record next=produce(&f,AUDIO_OK);
+    assert(!next.prepared && next.index==2 && next.skipped==1);
+    assert(audio_pcm_verify_frame(&f.core.format,AUDIO_PCM_RAMP,0,0x2000+320,
+        f.core.tx[1].data,320,&mismatch)==AUDIO_OK);
+    assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK);op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+    assert(!f.core.stats.tx_used && f.core.stats.credits==2);
+}
+static void test_stop_during_preparation(void)
+{
+    fixture f;setup(&f);
+    close_at=1;close_core=1;poll_stop=1;
+    assert(audio_pcm_source_prepare(&source,lease,f.time)==AUDIO_E_CANCELLED);
+    assert(!source.prepared_done && !source.status.busy && !f.core.source_borrows && quiet_notices==1);
+    assert(audio_poll(&f.core)==AUDIO_OK && audio_get_state(&f.core)==AUDIO_READY && f.core.stats.credits==2);
+    op(&f,AUDIO_START,NULL);audio_pcm_source_config p=config(&f);uint32_t old=lease;
+    assert(audio_pcm_source_start(&source,&p,&lease)==AUDIO_OK && lease==old+1);
+    assert(audio_pcm_source_prepare(&source,old,f.time)==AUDIO_E_STALE);
+    assert(audio_pcm_source_prepare(&source,lease,f.time)==AUDIO_OK);
+    assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK && !source.prepared_done);
+    op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+}
 int main(void)
 {
     test_copy_and_credit();test_host_interleave();test_cancel_restart();test_cancel_between_admit_and_copy();test_boundaries();
     test_source_window_revalidation();test_stamp_before_wake_and_reuse();
     test_distinct_source_ids_and_rearm();test_invalid_stamp_does_not_publish();
     test_terminal_completion_waits_for_claimed_source();
+    test_preparation_consumption_and_expiry();test_stop_during_preparation();
     puts("PCM task producer + actual public core interleaving PASS; no native/RF/scheduling claim");return 0;
 }

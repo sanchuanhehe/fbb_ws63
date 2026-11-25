@@ -4359,6 +4359,17 @@ foreach(source_prearm_case RANGE 18 20)
     add_test(NAME source_prearm_endpoint_${source_prearm_case} COMMAND test_source_prearm_endpoint ${source_prearm_case})
 endforeach()
 
+add_executable(test_source_prepare_endpoint tests/test_source_owner_endpoint.c platform/ws63_native_work.c platform/ws63_control_journal.c)
+foreach(property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_OPTIONS LINK_LIBRARIES)
+    get_target_property(source_prearm_property test_source_prearm_endpoint ${property})
+    if(source_prearm_property)
+        set_target_properties(test_source_prepare_endpoint PROPERTIES ${property} "${source_prearm_property}")
+    endif()
+endforeach()
+target_compile_definitions(test_source_prepare_endpoint PRIVATE WS63_AUDIO_PCM_SOURCE_PREPARE=1)
+add_test(NAME source_prepare_while_host_item_pending COMMAND test_source_prepare_endpoint 21)
+add_test(NAME source_prepare_yields_to_executing_host COMMAND test_source_prepare_endpoint 22)
+
 # Exercise Host note import before actual endpoint TX-zero tracing, including
 # STOP before the queued Host item. Same C and work fixture, distinct core ABI.
 add_executable(test_source_owner_zero_endpoint tests/test_source_owner_endpoint.c platform/ws63_native_work.c platform/ws63_control_journal.c)

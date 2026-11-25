@@ -197,6 +197,30 @@ int main(int argc,char **argv)
         relay_finish();
     }
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+    else if(mode==21 || mode==22) {
+        relay_setup(1);
+        uint64_t due=endpoint.origin;
+        clock_us=due-1000;
+        assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
+        clock_us=due+400;
+        irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,
+            WS63_SOURCE_TIMER_TOKEN_BIT+1,due,clock_us);ws63_native_work_notify_deadline();irq=0;
+        if(mode==22)close_on_generation=5; /* original Host item runs inside preparation */
+        assert(ws63_native_work_kick()==AUDIO_E_BUSY && source_owner.prepared_at==due+400);
+        assert(!source_attempt.pending && !core.stats.tx_used && core.stats.credits==2 &&
+            !source_owner.status.attempts);
+        if(mode==21) {assert(ws63_native_work_kick()==AUDIO_E_BUSY);relay_run(0);}
+        else assert(!relay_queued && !close_on_generation);
+        clock_us=due+1300;
+        assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.record.prepared &&
+            source_attempt.record.entered_us==due+400 && source_attempt.admission_us==due+1300);
+        relay_run(0);ws63_native_work_stats s;ws63_native_work_get_stats(&s);
+        assert(s.prepare_calls==1 && s.prepare_ready==1 && s.prepare_used==1);
+        assert(transmissions==1 && endpoint.submitted==1 && core.stats.credits==2);
+        relay_finish();
+    }
+#endif
     else assert(0);
     task_id=15;source_run_closed(3);
     assert(endpoint.source_status_result==AUDIO_OK && !endpoint.source_status.active && !endpoint.source_status.busy);

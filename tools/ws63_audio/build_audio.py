@@ -1191,6 +1191,7 @@ def main():
     p.add_argument('--pcm-preclaim-irq',action='store_true',help='reuse the TX IRQ/task collector from the selected dispatch through origin lookup')
     p.add_argument('--pcm-source-timer',action='store_true',help='independent absolute source wake in the retained secure PCM profile')
     p.add_argument('--pcm-source-wake-once',action='store_true',help='retain an expired source target instead of repeatedly arming its native timer')
+    p.add_argument('--pcm-source-prepare',action='store_true',help='prepare one current PCM ordinal in existing task scratch while a Host item holds custody')
     p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: atomic native FIFO-empty RX reason ack and stale notified-wake skip; timeout/bootstrap and all other reasons retained')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
@@ -1254,6 +1255,7 @@ def main():
         allowed.add('pcm_preclaim_irq')
         allowed.add('pcm_source_timer')
         allowed.add('pcm_source_wake_once')
+        allowed.add('pcm_source_prepare')
         allowed.add('pcm_tx_clock_fallback')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
@@ -1295,6 +1297,8 @@ def main():
         p.error('--pcm-source-timer uses the retained secure source trace and ordinary relay fallback')
     if a.pcm_source_wake_once and not a.pcm_source_timer:
         p.error('--pcm-source-wake-once requires --pcm-source-timer')
+    if a.pcm_source_prepare and not (a.pcm_source_wake_once and a.pcm_source_owner):
+        p.error('--pcm-source-prepare requires the independent source cadence and the PCM source owner')
     if a.pcm_rx_wake_drain and not (a.pcm_body_periodic and a.pcm_relay_source and a.pcm_body_task_service and a.pcm_normal_stop and
             a.native_cancel_source and a.native_event_source and not any((a.pcm_idle_timeout,a.pcm_submit_drain,
             a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
@@ -1734,6 +1738,7 @@ def main():
     env['WS63_AUDIO_PCM_PRECLAIM_IRQ']=str(int(a.pcm_preclaim_irq))
     env['WS63_AUDIO_PCM_SOURCE_TIMER']=str(int(a.pcm_source_timer))
     env['WS63_AUDIO_PCM_SOURCE_WAKE_ONCE']=str(int(a.pcm_source_wake_once))
+    env['WS63_AUDIO_PCM_SOURCE_PREPARE']=str(int(a.pcm_source_prepare))
     env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
     env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and a.pcm_idle_timeout))
     env['WS63_AUDIO_PCM_DEFER_SOURCE_ARM']=str(int(a.pcm_defer_source_arm))
@@ -1891,6 +1896,8 @@ def main():
         raise RuntimeError('Relay source marker/selection mismatch')
     if (b'SOURCE_OWNER_POLICY version=1' in raw.read_bytes())!=a.pcm_source_owner:
         raise RuntimeError('PCM source owner marker/selection mismatch')
+    if (b'SOURCE_PREPARE version=1 calls=' in raw.read_bytes())!=a.pcm_source_prepare:
+        raise RuntimeError('PCM source preparation marker/selection mismatch')
     if (b'SOURCE_ACCOUNT_POLICY version=1' in raw.read_bytes())!=a.pcm_source_owner:
         raise RuntimeError('PCM source Host accounting marker/selection mismatch')
     if (b'SOURCE_DEADLINE_WAKE version=1' in raw.read_bytes())!=a.pcm_source_owner:
@@ -2918,6 +2925,7 @@ def main():
         'pcm_preclaim_irq_version':int(a.pcm_preclaim_irq),
         'pcm_source_timer_version':3 if a.pcm_source_wake_once else int(a.pcm_source_timer),
         'pcm_source_irq_custody_version':int(a.pcm_source_wake_once and a.pcm_host_stages),
+        'pcm_source_prepare_version':int(a.pcm_source_prepare),
         'pcm_source_core_entry_version':int(a.pcm_body_restart and a.pcm_relay_source and a.pcm_post_phases and a.pcm_pre_tx_ingress and a.pcm_tx_only_flush),
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_start_commit_version':int(a.pcm_session),

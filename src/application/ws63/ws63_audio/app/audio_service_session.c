@@ -1990,6 +1990,10 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     osal_printk("[AUDIOPCM] SOURCE_OVERDUE_WAKE version=2 requests=%u scope=boot-level-host-hint irq=0\r\n",
         w.overdue_source_requests);
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+    osal_printk("[AUDIOPCM] SOURCE_PREPARE version=1 calls=%u ready=%u used=%u irq=0\r\n",
+        w.prepare_calls,w.prepare_ready,w.prepare_used);
+#endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
     idle_timeout_report();
 #endif
