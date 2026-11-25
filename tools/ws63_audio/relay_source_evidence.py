@@ -254,18 +254,39 @@ def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False):
     return dict(checks=checks,selected=selected,timer_binding=binding,scope='Sized selected calls only; no complete CFG, timer scheduling, dataflow or wall-time proof',full_acceptance=False)
 
 
+def _timer_create_sites(body):
+    """ROM calls and the exact two-instruction same-function timer1 tail."""
+    import re
+    instructions=body['instructions']
+    tails={current[0] for current,nxt in zip(instructions,instructions[1:]) if
+        current[1]=='li' and current[2]=='a0,1' and nxt[1] in ('j','j16','tail') and
+        nxt[2].endswith('<uapi_timer_create>')}
+    sites=[]
+    for at,op,arg in instructions:
+        if op not in ('jal','jal16','call'):continue
+        if arg.endswith('<uapi_timer_create>'):
+            sites.append(at)
+            continue
+        target=re.search(r'([0-9a-f]+) <ws63_native_deadline_init\+0x([0-9a-f]+)>$',arg)
+        if target and int(target[1],16)==body['address']+int(target[2],16) in tails:
+            sites.append(at)
+    return sites
+
+
 def source_timer_linked(assembly,build):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
     names=('arm_stream_deadline','ws63_native_deadline_stream_at','ws63_native_deadline_init',
-        'expired','source_expired','ws63_native_deadline_at','ws63_native_deadline_cancel')
+        'expired','source_expired','ws63_native_deadline_at','ws63_native_deadline_cancel','deadline_stop_locked')
     selected=selected_functions(image_layout(build),assembly,names)
     def calls(function,target):
         return _sites(selected[function]['instructions'],target)
     checks=dict(stream_selector_calls_split=len(calls(names[0],names[1]))==1,
-        two_fixed_leases=len(calls(names[2],'uapi_timer_create'))==2,
+        two_fixed_leases=len(_timer_create_sites(selected[names[2]]))==2,
         paired_selector_starts=bool(calls(names[1],'uapi_timer_start')),
-        host_only_start_preserved=bool(calls(names[5],'uapi_timer_start')))
+        host_only_start_preserved=bool(calls(names[5],'uapi_timer_start')),
+        both_lanes_retire_through_native_stop=len(calls(names[6],names[7]))==2 and
+            len(calls(names[7],'uapi_timer_stop'))==1)
     for callback in names[3:5]:
         checks[callback+'_wakes_and_observes']=(
             len(calls(callback,'ws63_native_work_observe_deadline'))==

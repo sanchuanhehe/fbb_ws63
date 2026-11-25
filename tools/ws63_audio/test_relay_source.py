@@ -9,6 +9,17 @@ from wake_budget_evidence import rows,source_job_observation,post_phase_observat
 
 
 class SourceRelease(unittest.TestCase):
+    def test_split_timer_create_audit_follows_only_exact_local_tail(self):
+        from relay_source_evidence import _timer_create_sites
+        body=dict(address=0x100,instructions=[
+            (0x100,'jal','ra,120 <ws63_native_deadline_init+0x20>'),
+            (0x104,'jal','ra,120 <ws63_native_deadline_init+0x20>'),
+            (0x108,'jal','ra,120 <ws63_native_deadline_init+0x24>'),
+            (0x120,'li','a0,1'),(0x122,'j16','10a76c <uapi_timer_create>')])
+        self.assertEqual(_timer_create_sites(body),[0x100,0x104])
+        body['instructions'][-2]=(0x120,'li','a0,2')
+        self.assertEqual(_timer_create_sites(body),[])
+
     @staticmethod
     def release_fixture(**overrides):
         data=fixture();jobs=rows(data,'SOURCE_JOB_SAMPLE','slot parent generation index ticket post due_us')
