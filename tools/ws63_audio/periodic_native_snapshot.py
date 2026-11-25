@@ -16,6 +16,8 @@ import subprocess
 ROOT=Path(__file__).resolve().parents[2]
 GDB=ROOT/'src/tools/bin/compiler/riscv/cc_riscv32_musl_105/cc_riscv32_musl/bin/riscv32-linux-musl-gdb'
 HS=ROOT.parent/'hs-openocd/output/openocd-linux-x64'
+AUDIO_PAIR=('23121301','23121305')
+COUPLER_PAIR=('23121301','23121309')
 QUIET={
     'tx_active':"'ws63_native_tx.c'::path.active",
     'tx_preparing':"'ws63_native_tx.c'::path.preparing",
@@ -337,7 +339,7 @@ def source_timer_observation(values):
 
 def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_public=False,crypto_worker=False,coupler_rf=False,r1_epoch=False):
     build=build.resolve();out=out.resolve();flash=json.loads(flash_record.read_text());m=json.loads((build/'manifest.json').read_text())
-    allowed=('23121301','23121309') if coupler_rf is True else ('23121301','23121305')
+    allowed=COUPLER_PAIR if coupler_rf is True else AUDIO_PAIR
     if type(coupler_rf) is not bool or serial not in allowed or not out.is_relative_to(ROOT/'artifacts'):
         raise ValueError('authorized serial and new artifact output required')
     for name in ('ws63-audio.elf','ws63-audio-sign.bin'):
@@ -470,8 +472,8 @@ def capture_pair_resources(requests,output,*,body_restart=True,fault_public=Fals
     if not isinstance(requests,(list,tuple)) or len(requests)!=2 or any(
         not isinstance(q,dict) or set(q)!={'serial','build','flash_record'} for q in requests):
         raise ValueError('two explicit serial/build/flash_record requests required')
-    pair={'23121301','23121309'} if coupler_rf is True else {'23121301','23121305'}
-    if type(coupler_rf) is not bool or {q['serial'] for q in requests}!=pair:
+    pair=COUPLER_PAIR if coupler_rf is True else AUDIO_PAIR
+    if type(coupler_rf) is not bool or {q['serial'] for q in requests}!=set(pair):
         raise ValueError('exact authorized pair required before target access')
     output=Path(output).resolve()
     if not output.is_relative_to(ROOT/'artifacts'):
@@ -502,14 +504,15 @@ def capture_pair_resources(requests,output,*,body_restart=True,fault_public=Fals
     save();return report
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('serial',choices=('23121301','23121305'))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('serial')
     p.add_argument('build',type=Path);p.add_argument('output',type=Path);p.add_argument('--flash-record',required=True,type=Path)
     p.add_argument('--periodic',action='store_true',help='also copy existing frozen report/header/descriptor observations; no live media result inferred')
     p.add_argument('--body-restart-resources',action='store_true',help='explicit retained BODY resource inventory; incompatible with periodic detail')
     p.add_argument('--fault-public',action='store_true',help='also read one frozen fault public completion partition; requires BODY resources and callback revision1; match its owner to UART separately')
     p.add_argument('--crypto-worker',action='store_true',help='also read eight owned worker identity/retirement scalars after normal retirement; requires BODY resources and IRQ cost revision1, not a TaskCB or CPU-time proof')
     p.add_argument('--r1-epoch',action='store_true',help='read the existing last assembler failure prefix after retirement; no new firmware or RF verdict; requires BODY resources and R1 audit')
-    a=p.parse_args();r=capture(a.serial,a.build,a.output,a.flash_record,a.periodic,body_restart=a.body_restart_resources,fault_public=a.fault_public,crypto_worker=a.crypto_worker,r1_epoch=a.r1_epoch)
+    p.add_argument('--coupler-rf',action='store_true',help='select the 23121301/23121309 coupler pair')
+    a=p.parse_args();r=capture(a.serial,a.build,a.output,a.flash_record,a.periodic,body_restart=a.body_restart_resources,fault_public=a.fault_public,crypto_worker=a.crypto_worker,r1_epoch=a.r1_epoch,coupler_rf=a.coupler_rf)
     result={'quiet':r['quiet'],'resumed':r.get('resumed',False),'scope':r['scope']}
     if a.fault_public:result['frozen_public_outcomes']=r.get('frozen_public_outcomes')
     if a.r1_epoch:result['r1_epoch_observation']=r.get('r1_epoch_observation')

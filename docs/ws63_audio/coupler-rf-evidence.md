@@ -490,3 +490,37 @@ not a pre-cleanup snapshot or root-cause proof. No current device process remain
 应用。仍先核对真实应用分区、当前设备所有权、备份和退休边界；不扩展到启动器、
 校准、NV、eFuse或其他设备，也不改变耦合器/E310物理接线。本次fault-live只写301/
 305，309继续保留前轮8db node1音频候选，未操作309或E310。既有原始备份继续保留。
+
+## 2026-11-25 耦合板应用身份与资源预检
+
+三只 J-Link 均可枚举。设备空闲后，用正式工具回读了 23121309 的应用区间
+`[0x230000,0x3d8000)`。全区 1,736,704 B 与 8db91df31 node1 的签名应用加擦除填充
+逐字节一致，也通过独立 `cmp` 与 11 月 21 日的装机回读一致。区间 SHA-256 为
+`f30d59a6c9daa031b687b56e1f0547042a5fac8bcff49edaf677302ebd0a8ab3`。
+随后短暂 halt/read/resume，13 项原生资源计数均为 0，CPU 恢复运行。原厂应用备份
+及双读核验仍位于 `rf-repaired-readiness-20261121-r1/`，备份的区间 SHA-256 为
+`c44fbb03699e1280ffb158bbba9ad91c8d9e1ac5f261a258d43c8ce7955d8608`。
+
+预检复用了旧固件、原烧写回执和其中的资源证据。新的 `--application-only` 入口用于
+缺少后续 IRQ/prepare 审计配置的原 RF 候选，限定为烧写记录的精确应用范围。默认
+回读继续校验 SRAM、TCM 和实际中断分发表。主机 98 项工具测试通过，包含错误板号
+模式、区间越界、擦除尾部损坏和默认完整校验不通过的回归。本次实板范围为应用
+回读和资源快照，新增 RF／PCM 轮次为 0，新增 CRC 解码及逐包关联数为 0。
+301/305 两角色的实际源时长和原质量失败见 `source-host-job-budget.md`。
+
+```sh
+base=artifacts/ws63-audio
+prior="$base/rf-repaired-readiness-20261121-r1/round-02"
+build="$base/build-fault-stream-node1-20261121-r1"
+flash="$prior/flash-23121309/metadata.json"
+python3 tools/ws63_audio/runtime_image.py 23121309 "$build" "$base/NEW_READBACK" \
+  --coupler-rf --application-only --flash-record "$flash" \
+  --resource-snapshot "$prior/resources/23121309/snapshot.json"
+python3 tools/ws63_audio/periodic_native_snapshot.py 23121309 "$build" "$base/NEW_RESOURCES" \
+  --coupler-rf --body-restart-resources --flash-record "$flash"
+```
+
+原始命令、读回和日志保存在 `artifacts/ws63-audio/` 下的
+`coupler-309-readback-20261125-r1/` 和 `coupler-309-resources-20261125-r1/`。
+安装身份已核验。下一批正常 IOB/RF 仍需分别冻结 PCM 与采样窗口，并将实际无线包和
+对端正式交付逐包关联。原 M0～M5 验收继续开放。

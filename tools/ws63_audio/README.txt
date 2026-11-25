@@ -108,13 +108,17 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
 2026-11-24 post-retirement runtime readback
   runtime_image.py SERIAL BUILD NEW_ARTIFACT_OUTPUT --flash-record FLASH/metadata.json
   --resource-snapshot POSTFLIGHT/SERIAL/snapshot.json
-  Dependencies: pinned local OpenOCD, RISC-V ELF tooling, Python; audio301/305 only.
+  Dependencies: pinned local OpenOCD, RISC-V ELF tooling and Python. Select
+  --coupler-rf for 23121301/23121309 and a matching coupler flash receipt.
   Requires exact image/ELF and this flash-record's quiet/resumed snapshot before
   creating output or accessing USB. Reuses the old sequential2000kHz AP1 method;
   reads padded application, prepare SRAM, policy, IRQ table/registration and
   finish TCM. No flash/reset/halt/write or application calls. Stores raw bytes,
   config, command/PID/log and comparisons; image identity is not PCM acceptance.
-  This consolidates prior archived runtime-driver glue; no factory AT commands.
+  Use --application-only for a candidate without the IRQ/prepare audit profile.
+  It requires the flash receipt to match the exact application start and padded
+  end address. Its single dump verifies the signed application and erased padding.
+  Full runtime checks remain the default. No factory AT commands.
   periodic_native_snapshot additionally checks SOURCE_OWNERv1 active/busy0 in
   its coherent post-retirement halt/resume snapshot. Lease matching, never
   started, and the prior stop result are reported separately; they do not
@@ -422,6 +426,7 @@ Frozen public completion inventory (read-only device operation)
 -------------------------------------------------------------
 periodic_native_snapshot.py SERIAL BUILD NEW_OUTPUT --flash-record FLASH_JSON
 
+  --coupler-rf selects the 23121301/23121309 mapping for this snapshot.
   Optional --body-restart-resources --r1-epoch reads the existing LAST assembler
   failure prefix (four bounded entries), after retirement. Requires the exact
   ELF/signed image hashes, successful matching flash record and R1 audit build.

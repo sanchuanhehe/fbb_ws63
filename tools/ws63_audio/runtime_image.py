@@ -12,15 +12,17 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from periodic_native_snapshot import ROOT,HS
+from periodic_native_snapshot import ROOT,HS,AUDIO_PAIR,COUPLER_PAIR
 from kernel_context_evidence import image_layout
 from native_prepare_evidence import verify_runtime,section_bytes
 from irq_queue_evidence import linked,runtime_dispatch
 
 
-def capture(serial,build,out,flash_record,resource_snapshot):
+def capture(serial,build,out,flash_record,resource_snapshot,*,coupler_rf=False,application_only=False):
     build=Path(build).resolve();out=Path(out).resolve()
-    if serial not in ('23121301','23121305') or not out.is_relative_to(ROOT/'artifacts') or out.exists():
+    allowed=COUPLER_PAIR if coupler_rf is True else AUDIO_PAIR
+    if (type(coupler_rf) is not bool or type(application_only) is not bool or serial not in allowed or
+        not out.is_relative_to(ROOT/'artifacts') or out.exists()):
         raise ValueError('authorized audio serial and new artifacts output required')
     if any(c in str(out) for c in '{}\\\r\n'):raise ValueError('unsafe Tcl output path')
     m=json.loads((build/'manifest.json').read_text());flash=json.loads(Path(flash_record).read_text())
@@ -28,7 +30,8 @@ def capture(serial,build,out,flash_record,resource_snapshot):
     for name in ('ws63-audio.elf','ws63-audio-sign.bin'):
         if hashlib.sha256((build/name).read_bytes()).hexdigest()!=m['files'][name]['sha256']:
             raise ValueError('frozen build hash mismatch')
-    if (flash.get('serial')!=serial or flash.get('flash_exit')!=0 or flash.get('reset_exit')!=0 or
+    if (flash.get('serial')!=serial or (coupler_rf and flash.get('coupler_rf') is not True) or
+        flash.get('flash_exit')!=0 or flash.get('reset_exit')!=0 or
         flash.get('image_sha256')!=m['files']['ws63-audio-sign.bin']['sha256'] or
         quiet.get('serial')!=serial or quiet.get('quiet') is not True or quiet.get('resumed') is not True or
         quiet.get('ELF_sha256')!=m['files']['ws63-audio.elf']['sha256'] or
@@ -36,6 +39,54 @@ def capture(serial,build,out,flash_record,resource_snapshot):
         raise ValueError('matching successful flash and quiet/resumed snapshot required')
     image=(build/'ws63-audio-sign.bin').read_bytes();span=(len(image)+4095)&~4095
     if not 0<span<=0x1d0000:raise ValueError('application readback outside retained4MiB layout')
+    if application_only:
+        if flash.get('application_begin')!=0x230000 or flash.get('application_end')!=0x230000+span:
+            raise ValueError('matching application bounds required for application-only readback')
+        ranges={'application':(0x230000,span)}
+    else:
+        ranges,expected_tcm,dispatch_audit=runtime_ranges(build,span)
+    out.mkdir();shutil.copy2(__file__,out/'driver.py')
+    commands=['source [find jlink.cfg]',f'adapter serial {serial}','adapter speed 2000',
+        'gdb_port disabled','tcl_port disabled','telnet_port disabled','set WS63_FLASH 0',
+        'source [find ws63.cfg]','init','poll','poll off','echo CODE_BEGIN=[WS63.cpu curstate]']
+    for name,(address,size) in ranges.items():commands.append(f'ws63_ap1_dump {{{out/(name+".bin")}}} {address:#x} {size:#x}')
+    commands+=['targets WS63.cpu','poll','echo CODE_END=[WS63.cpu curstate]','shutdown']
+    config=out/'readback.cfg';config.write_text('\n'.join(commands)+'\n')
+    command=[str(HS/'openocd'),'-s',str(HS),'-f',str(config)]
+    scope=('post-retirement application bytes and erased padding only; no reset/halt/write, not running code, RF or PCM acceptance'
+        if application_only else 'post-retirement code/image/dispatch identity only; no reset/halt/write, not RF or PCM acceptance')
+    report=dict(serial=serial,build=str(build),flash_record=str(Path(flash_record).resolve()),
+        resource_snapshot=str(Path(resource_snapshot).resolve()),command=command,ranges=ranges,
+        phase='capturing',pass_=False,full_acceptance=False,scope=scope)
+    if application_only:report['application_only']=True
+    if coupler_rf:report['coupler_rf']=True
+    def save():(out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
+    save()
+    with (out/'openocd.log').open('xb') as log:
+        process=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT);report['pid']=process.pid;save()
+        report['exit']=process.wait()  # Continue this handle on observation timeout; no automatic retry.
+    text=(out/'openocd.log').read_text(errors='replace')
+    report['CPU_running']='CODE_BEGIN=running' in text and 'CODE_END=running' in text
+    try:
+        data=(out/'application.bin').read_bytes()
+        report['whole_application_matches']=data==image+b'\xff'*(span-len(image))
+        report['application_sha256']=hashlib.sha256(data).hexdigest()
+        report['pass_']=report['exit']==0 and report['CPU_running'] and report['whole_application_matches']
+        if not application_only:
+            report['SRAM']=verify_runtime(build,out/'sram.bin')
+            report['policy_unchanged']=(out/'policy.bin').read_bytes().hex()=='06140a0105ffffff'
+            report['dispatch']=runtime_dispatch(build,(out/'dispatch.bin').read_bytes())
+            report['GLE_registration_matches']=int.from_bytes((out/'registration.bin').read_bytes(),'little')==dispatch_audit['gle_dispatcher']
+            report['TCM_matches']=(out/'finish-TCM.bin').read_bytes()==expected_tcm
+            report['pass_'] &= report['SRAM']['pass'] and all(report[k] for k in (
+                'policy_unchanged','GLE_registration_matches','TCM_matches'))
+    except (OSError,KeyError,ValueError) as error:
+        report['error']=repr(error)
+        report['pass_']=False
+    report['phase']='terminal';save();return report
+
+
+def runtime_ranges(build,span):
     placement=json.loads((build/'native-prepare-placement.json').read_text());sram=placement['SRAM_code']
     if not 0xa00000<=sram['address']<sram['address']+sram['size']<=0xa85f00:
         raise ValueError('bounded actual SRAM code section required')
@@ -46,46 +97,19 @@ def capture(serial,build,out,flash_record,resource_snapshot):
     section=sections[0];expected_tcm=section_bytes((build/'ws63-audio.elf').read_bytes(),section)
     expected_tcm=expected_tcm[finish['address']-section['address']:finish['address']-section['address']+finish['size']]
     dispatch_audit=linked(build)
-    out.mkdir();shutil.copy2(__file__,out/'driver.py')
     ranges={'sram':(sram['address'],sram['size']),'policy':(0x180348,8),
         'application':(0x230000,span),'dispatch':(0x180360,100),'registration':(0x183924,4),
         'finish-TCM':(finish['address'],finish['size'])}
-    commands=['source [find jlink.cfg]',f'adapter serial {serial}','adapter speed 2000',
-        'gdb_port disabled','tcl_port disabled','telnet_port disabled','set WS63_FLASH 0',
-        'source [find ws63.cfg]','init','poll','poll off','echo CODE_BEGIN=[WS63.cpu curstate]']
-    for name,(address,size) in ranges.items():commands.append(f'ws63_ap1_dump {{{out/(name+".bin")}}} {address:#x} {size:#x}')
-    commands+=['targets WS63.cpu','poll','echo CODE_END=[WS63.cpu curstate]','shutdown']
-    config=out/'readback.cfg';config.write_text('\n'.join(commands)+'\n')
-    command=[str(HS/'openocd'),'-s',str(HS),'-f',str(config)]
-    report=dict(serial=serial,build=str(build),flash_record=str(Path(flash_record).resolve()),
-        resource_snapshot=str(Path(resource_snapshot).resolve()),command=command,ranges=ranges,
-        phase='capturing',pass_=False,full_acceptance=False,
-        scope='post-retirement code/image/dispatch identity only; no reset/halt/write, not RF or PCM acceptance')
-    def save():(out/'result.json').write_text(json.dumps(report,indent=2)+'\n')
-    save()
-    with (out/'openocd.log').open('xb') as log:
-        process=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT);report['pid']=process.pid;save()
-        report['exit']=process.wait()  # Continue this handle on observation timeout; no automatic retry.
-    text=(out/'openocd.log').read_text(errors='replace')
-    report['CPU_running']='CODE_BEGIN=running' in text and 'CODE_END=running' in text
-    try:
-        report['SRAM']=verify_runtime(build,out/'sram.bin')
-        report['whole_application_matches']=(out/'application.bin').read_bytes()==image+b'\xff'*(span-len(image))
-        report['application_sha256']=hashlib.sha256((out/'application.bin').read_bytes()).hexdigest()
-        report['policy_unchanged']=(out/'policy.bin').read_bytes().hex()=='06140a0105ffffff'
-        report['dispatch']=runtime_dispatch(build,(out/'dispatch.bin').read_bytes())
-        report['GLE_registration_matches']=int.from_bytes((out/'registration.bin').read_bytes(),'little')==dispatch_audit['gle_dispatcher']
-        report['TCM_matches']=(out/'finish-TCM.bin').read_bytes()==expected_tcm
-        report['pass_']=bool(report['exit']==0 and report['CPU_running'] and report['SRAM']['pass'] and
-            all(report[k] for k in ('whole_application_matches','policy_unchanged','GLE_registration_matches','TCM_matches')))
-    except (OSError,KeyError,ValueError) as error:report['error']=repr(error)
-    report['phase']='terminal';save();return report
+    return ranges,expected_tcm,dispatch_audit
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('serial');p.add_argument('build',type=Path);p.add_argument('output',type=Path)
-    p.add_argument('--flash-record',type=Path,required=True);p.add_argument('--resource-snapshot',type=Path,required=True);a=p.parse_args()
-    result=capture(a.serial,a.build,a.output,a.flash_record,a.resource_snapshot)
+    p.add_argument('--flash-record',type=Path,required=True);p.add_argument('--resource-snapshot',type=Path,required=True)
+    p.add_argument('--coupler-rf',action='store_true',help='select the 23121301/23121309 coupler pair')
+    p.add_argument('--application-only',action='store_true',help='verify signed application and erased padding; no runtime dispatch or code verification')
+    a=p.parse_args()
+    result=capture(a.serial,a.build,a.output,a.flash_record,a.resource_snapshot,coupler_rf=a.coupler_rf,application_only=a.application_only)
     print(json.dumps(result,indent=2));return 0 if result['pass_'] else 1
 
 
