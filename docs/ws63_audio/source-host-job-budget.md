@@ -17,6 +17,19 @@ firings 和 early 计数对账。无运行时输出和新媒体缓冲。保留�
 `artifacts/ws63-audio/source-irq-custody-software-20261125-r1/`。
 本节点只增加排障证据，320B/10ms、加密、缓存、r1、门槛和 credit 均沿用。
 
+源码 `581dad8d` 的两份 SDK 构建成功。各 494 个组件输入与 Git 比对一致，
+Controller/Host 原厂成员与 G 客户端候选一致。最终 ELF 中每端增加 116 B
+计数，原回调观察函数无新 TCXO 调用。选定 OPEN 调用路径保留 2928 B，
+组件可写 SRAM 为 171792 B。两份签名 SHA-256 为
+`86cecc9f0ab1aa62423448301e342e746cb0dedd53b742ac6ee78891725e0dd5`
+和 `252205b5d0189db48ba3a6fb8c1d6aa87659b58b05d925690a967c0ecfff531a`。
+两份应用擦写终点均为 0x3de000。构建索引 2306 项与本机文件匹配。
+预检确认 23121301、23121305 资源静止且 CPU 恢复。冻结 G301/T305 后接
+G305/T301，仍为 G 客户端，每端每轮两段名义 3 秒，每轮观察 40 秒，零重试。
+首个原安全异常或新定时计数不闭合即停止。原质量失败继续保留。
+冻结与复现入口见 `tools/ws63_audio/configs/pcm-source-irq-custody.json`，
+完整构建记录见 `artifacts/ws63-audio/source-irq-custody-sdk-20261125-r1/`。
+
 
 2026-11-25 分离应用客户端与无线角色
 
