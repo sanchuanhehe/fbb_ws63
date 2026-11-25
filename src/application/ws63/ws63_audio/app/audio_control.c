@@ -1569,10 +1569,10 @@ void ws63_audio_control_init(void)
 #endif
 }
 #ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
-static __attribute__((noinline)) int pcm_priority_pass(unsigned *ran)
+static __attribute__((noinline)) int pcm_priority_pass(unsigned *ran,const uint64_t *host_due)
 {
     WS63_HOST_STAGE(WS63_STAGE_SOURCE);
-    int result=audio_pcm_endpoint_poll_priority(generation,ran);
+    int result=audio_pcm_endpoint_poll_priority(generation,ran,host_due);
     if(result<0 || !*ran)return result;
     /* Reuse the exact existing flush. Session/peer STOP/security refresh,
      * bounded pre-RX, fresh TX collection and post-TX formal delivery remain.
@@ -1601,14 +1601,15 @@ __attribute__((noinline))
 static int pcm_prepared_source_entry(unsigned parent_live,unsigned *ran)
 {
     unsigned preferred=0;*ran=0;
-    audio_result r=parent_live?audio_pcm_endpoint_prepared_tx_first(generation,&preferred):AUDIO_OK;
+    uint64_t host_due=0;
+    audio_result r=parent_live?audio_pcm_endpoint_prepared_tx_first(generation,&preferred,&host_due):AUDIO_OK;
     if(r!=AUDIO_OK)return r;
     if(!preferred) {
         WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
         r=audio_service_session_body_task_service(0);if(r!=AUDIO_OK)return r;
     }
     if(parent_live) {
-        int result=pcm_priority_pass(ran);if(result<0)return result;
+        int result=pcm_priority_pass(ran,preferred?&host_due:NULL);if(result<0)return result;
     }
     if(preferred)WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
     return preferred?audio_service_session_body_task_service(0):AUDIO_OK;
@@ -1751,7 +1752,7 @@ void ws63_audio_control_poll(void *unused)
         unsigned parent_live=mailbox.connected && !mailbox.down;
         osal_irq_restore(priority_key);
         if(parent_live) {
-            int priority_result=pcm_priority_pass(&priority_ran);
+            int priority_result=pcm_priority_pass(&priority_ran,NULL);
             if(priority_result<0){fail("pcm_source_priority",(unsigned)priority_result);return;}
         }
     }

@@ -130,6 +130,23 @@ audio_result ws63_native_deadline_at_source(uint32_t g,uint64_t due)
 }
 #endif
 audio_result ws63_native_deadline_cancel(void) { if(cancel_result)return cancel_result;deadline_active=0;return AUDIO_OK; }
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+static unsigned prearm_calls,paired_calls;
+static uint64_t prearm_host_due;
+static audio_result prearm_result;
+audio_result ws63_native_deadline_stream_at(uint32_t g,uint64_t source,uint64_t host)
+{
+    ++paired_calls;
+    return ws63_native_deadline_at(g,host && host<source?host:source);
+}
+audio_result ws63_native_deadline_prearm_source(uint32_t g,uint64_t source,uint64_t host)
+{
+    assert(deadline_active && g==deadline_gen && source>clock_us);
+    ++prearm_calls;prearm_host_due=host;
+    return prearm_result;
+}
+void ws63_native_deadline_get_source_stats(ws63_native_deadline_stats *s) { *s=(ws63_native_deadline_stats){0}; }
+#endif
 audio_result ws63_native_deadline_quiescent(void)
 { return timer_quiet?timer_quiet:(deadline_active || deadline_stuck?AUDIO_E_BUSY:AUDIO_OK); }
 void ws63_native_deadline_get_stats(ws63_native_deadline_stats *s) { memset(s,0,sizeof(*s));s->active=deadline_active;s->armed=deadline_stuck; }

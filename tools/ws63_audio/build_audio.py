@@ -2605,7 +2605,8 @@ def main():
             (out/'source-preclaim-trace-link-audit.json').write_text(json.dumps(preclaim_trace_linked(out,irq=a.pcm_preclaim_irq),indent=2)+'\n')
         if a.pcm_source_timer:
             from relay_source_evidence import source_timer_linked
-            (out/'source-timer-link-audit.json').write_text(json.dumps(source_timer_linked(disassembly,out),indent=2)+'\n')
+            (out/'source-timer-link-audit.json').write_text(json.dumps(
+                source_timer_linked(disassembly,out,prearm=a.pcm_source_wake_once),indent=2)+'\n')
         if a.pcm_source_handoff:
             from source_handoff_evidence import linked
             (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out,internal=a.pcm_internal_handoff),indent=2)+'\n')

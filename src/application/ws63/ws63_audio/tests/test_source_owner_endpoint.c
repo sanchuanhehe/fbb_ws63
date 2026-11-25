@@ -77,7 +77,7 @@ int main(int argc,char **argv)
         uint32_t generation=core.generation,parent=source_attempt.parent;
         ++source_attempt.parent;task_id=15;
         unsigned ran=1;
-        assert(audio_pcm_endpoint_poll_priority(parent,&ran)==AUDIO_E_STALE && !ran &&
+        assert(audio_pcm_endpoint_poll_priority(parent,&ran,NULL)==AUDIO_E_STALE && !ran &&
             source_attempt.pending && !endpoint.relay_job.ticket);
         assert(audio_pcm_endpoint_rearm(parent)==AUDIO_E_BUSY && source_attempt.pending &&
             endpoint.fault==AUDIO_E_STALE && !endpoint.submitted && !endpoint.source_attempts &&
@@ -180,7 +180,24 @@ int main(int argc,char **argv)
         assert(after.deadline_offers==before.deadline_offers+1 && transmissions==1 && core.stats.credits==2);
         assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
         relay_finish();
-    } else assert(0);
+    }
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    else if(mode>=18 && mode<=20) {
+        relay_setup(1);
+        assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending);
+        order_receive_result=AUDIO_OK;
+        order_receive_due=clock_us+(mode==20?1u:5000u);
+        prearm_result=mode==19?AUDIO_E_BUSY:AUDIO_OK;
+        unsigned prior_pairs=paired_calls;
+        relay_run(0);
+        assert(prearm_calls==(mode!=20));
+        if(mode!=20)assert(prearm_host_due==order_receive_due);
+        assert(paired_calls==prior_pairs+(mode==18?1u:2u) && !source_before_flush);
+        assert(transmissions==1 && endpoint.submitted==1 && core.stats.credits==2);
+        relay_finish();
+    }
+#endif
+    else assert(0);
     task_id=15;source_run_closed(3);
     assert(endpoint.source_status_result==AUDIO_OK && !endpoint.source_status.active && !endpoint.source_status.busy);
     assert(endpoint.source_status.lease==endpoint.source_lease &&

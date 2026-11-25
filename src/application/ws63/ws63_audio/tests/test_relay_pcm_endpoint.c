@@ -132,7 +132,13 @@ static void relay_host(void *unused)
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
     unsigned arms_before=deadline_at_calls,deferred_before=endpoint.arm_defer.deferred;
 #endif
-    int result=audio_pcm_endpoint_poll_priority(endpoint.parent_generation,&ran);
+    const uint64_t *host_due=NULL;
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    unsigned preferred=0;uint64_t next_host=0;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred,&next_host)==AUDIO_OK);
+    if(preferred)host_due=&next_host;
+#endif
+    int result=audio_pcm_endpoint_poll_priority(endpoint.parent_generation,&ran,host_due);
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
     assert(!endpoint.arm_defer.before_flush);
     if(endpoint.arm_defer.deferred!=deferred_before) {
@@ -162,7 +168,7 @@ static void relay_host(void *unused)
         assert(ws63_native_work_flush_step(2)==AUDIO_OK);
     }
     if(ran)assert(ws63_native_work_flush_end(AUDIO_OK)==AUDIO_OK);
-#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+#if defined(WS63_AUDIO_PCM_IDLE_TIMEOUT) || defined(WS63_AUDIO_PCM_SOURCE_WAKE_ONCE)
     assert(audio_pcm_endpoint_rearm_after_flush(endpoint.parent_generation)==AUDIO_OK);
 #endif
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
@@ -424,35 +430,35 @@ static void rejected_partial_identity(void)
 static void prepared_order_model(void)
 {
     relay_setup(1);task_id=15;unsigned preferred=77;
-    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred,NULL)==AUDIO_OK && !preferred);
     task_id=11;assert(ws63_native_work_kick()==AUDIO_OK && relay_handoff_pending());
     task_id=15;
     uint64_t submitted_before=core.stats.submitted;uint64_t origin_before=endpoint.origin;
-    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && preferred);
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred,NULL)==AUDIO_OK && preferred);
     uint32_t lead=AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US;
     order_receive_result=AUDIO_OK;order_receive_due=clock_us+lead;
-    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred,NULL)==AUDIO_OK && !preferred);
     ++order_receive_due;
-    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && preferred);
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred,NULL)==AUDIO_OK && preferred);
     order_receive_result=AUDIO_E_STALE;
-    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred,NULL)==AUDIO_OK && !preferred);
     order_receive_result=AUDIO_E_BUSY;
     core.have_playout=1;core.next_playout=clock_us+lead;
-    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred,NULL)==AUDIO_OK && !preferred);
     ++core.next_playout;
-    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && preferred);
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred,NULL)==AUDIO_OK && preferred);
     core.have_playout=0;
-    for(unsigned i=0;i<4;i++)assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && preferred);
+    for(unsigned i=0;i<4;i++)assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred,NULL)==AUDIO_OK && preferred);
     assert(endpoint.tx_order.used==4 && endpoint.tx_order.preferred==7 && endpoint.tx_order.receive_urgent==1 &&
         endpoint.tx_order.sink_urgent==1 && endpoint.tx_order.unknown==1 && core.stats.submitted==submitted_before &&
         endpoint.origin==origin_before && core.stats.tx_used==1 && !transmissions);
     audio_state old_state=core.state;core.state=AUDIO_STOPPING;
-    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);core.state=old_state;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred,NULL)==AUDIO_OK && !preferred);core.state=old_state;
     preferred=77;
-    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation+1u,&preferred)==AUDIO_E_STALE && preferred==77);
-    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,NULL)==AUDIO_E_ARGUMENT);
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation+1u,&preferred,NULL)==AUDIO_E_STALE && preferred==77);
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,NULL,NULL)==AUDIO_E_ARGUMENT);
     uint64_t saved=clock_us;clock_us=UINT64_MAX;
-    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred)==AUDIO_OK && !preferred);clock_us=saved;
+    assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred,NULL)==AUDIO_OK && !preferred);clock_us=saved;
     task_id=11;relay_run(0);relay_finish();
 }
 #endif

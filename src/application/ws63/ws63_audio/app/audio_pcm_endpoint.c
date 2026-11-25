@@ -393,6 +393,13 @@ _Static_assert(sizeof(source_attempt)<=104,"one bounded source result");
 #endif
 static __attribute__((noinline)) void source_owner_account(void);
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+#ifndef WS63_AUDIO_PCM_POST_FLUSH_REARM
+#error Prepared source prearm requires the regular post-flush selector
+#endif
+/* Only the serialized priority pass has a post-flush selector. */
+static const uint64_t *source_before_flush;
+#endif
 /* Shared by serialized Host report/rearm and bounded source-reject sampling,
  * never a callback. No automatic audio_stats copy on the shared Host stack. */
 static audio_stats endpoint_stats;
@@ -3120,7 +3127,16 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
         audio_result arm=source_arm_before_flush(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
 #else
-        audio_result arm=arm_stream_deadline(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
+        uint64_t due=endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us;
+        audio_result arm=AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+        if(source_before_flush && source_relay.lease && source_relay.generation==endpoint.tx.generation) {
+            /* Keep Host RX/sink obligations armed through TX. The normal
+             * post-flush selector recomputes both from current state. */
+            arm=ws63_native_deadline_prearm_source(endpoint.tx.generation,due,*source_before_flush);
+        }
+#endif
+        if(arm==AUDIO_E_BUSY)arm=arm_stream_deadline(due);
 #endif
         if(arm!=AUDIO_OK)endpoint_fault_set(arm,__LINE__);
         return endpoint.fault;
@@ -3205,7 +3221,7 @@ static void priority_count(uint32_t *value)
 #endif
 static void tx_order_count(uint32_t *value)
 { if(*value==UINT32_MAX)endpoint.tx_order.saturated=1;else ++*value; }
-audio_result audio_pcm_endpoint_prepared_tx_first(uint32_t parent,unsigned *preferred)
+audio_result audio_pcm_endpoint_prepared_tx_first(uint32_t parent,unsigned *preferred,uint64_t *host_due)
 {
     if(!preferred || !parent)return AUDIO_E_ARGUMENT;
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
@@ -3236,6 +3252,10 @@ audio_result audio_pcm_endpoint_prepared_tx_first(uint32_t parent,unsigned *pref
     if(r==AUDIO_OK && receive<=now+lead) {tx_order_count(&endpoint.tx_order.receive_urgent);return AUDIO_OK;}
     if(p==AUDIO_OK && sink<=now+lead) {tx_order_count(&endpoint.tx_order.sink_urgent);return AUDIO_OK;}
     *preferred=1;tx_order_count(&endpoint.tx_order.preferred);
+    if(host_due) {
+        *host_due=p==AUDIO_OK?sink:0;
+        if(r==AUDIO_OK && (!*host_due || receive<*host_due))*host_due=receive;
+    }
     if(endpoint.tx_order.used<4) {
         unsigned n=endpoint.tx_order.used++;
         endpoint.tx_order.sample[n].now=now;endpoint.tx_order.sample[n].receive=r==AUDIO_OK?receive:0;
@@ -3246,8 +3266,11 @@ audio_result audio_pcm_endpoint_prepared_tx_first(uint32_t parent,unsigned *pref
     return AUDIO_OK;
 }
 #endif
-int audio_pcm_endpoint_poll_priority(uint32_t parent,unsigned *ran)
+int audio_pcm_endpoint_poll_priority(uint32_t parent,unsigned *ran,const uint64_t *host_due)
 {
+#ifndef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    (void)host_due;
+#endif
     if(!ran || !parent)return AUDIO_E_ARGUMENT;
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
     if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
@@ -3267,7 +3290,14 @@ int audio_pcm_endpoint_poll_priority(uint32_t parent,unsigned *ran)
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
     endpoint.arm_defer.before_flush=1;
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    if(endpoint.relay_job.result==AUDIO_OK && endpoint.relay_job.phase_mask==1)
+        source_before_flush=host_due;
+#endif
     int result=audio_pcm_endpoint_poll();
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    source_before_flush=NULL;
+#endif
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
     endpoint.arm_defer.before_flush=0;
 #endif

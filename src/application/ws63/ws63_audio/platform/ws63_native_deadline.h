@@ -37,6 +37,11 @@ audio_result ws63_native_deadline_at(uint32_t generation,uint64_t absolute_us);
  * earlier obligation. A zero host target disarms that lane. Host-only at()
  * stops the source lane, and cancel() invalidates and stops both. */
 audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_us,uint64_t host_us);
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+/* Before the source flush, arm only a future source target. The Host lane
+ * stays live. BUSY means use the ordinary paired selector immediately. */
+audio_result ws63_native_deadline_prearm_source(uint32_t generation,uint64_t source_us,uint64_t host_us);
+#endif
 void ws63_native_deadline_get_source_stats(ws63_native_deadline_stats *);
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER

@@ -48,7 +48,9 @@ void audio_pcm_endpoint_produce(void *unused);
  * No startup realignment, radio admission or time-target change. *ran tells
  * the control owner to skip a second source poll in THIS Host callback.
  * The owner must still flush through normal session/security/TX/RX paths. */
-int audio_pcm_endpoint_poll_priority(uint32_t parent_generation,unsigned *ran);
+/* host_due comes from the immediately preceding prepared-TX query in this
+ * Host turn. NULL requires the complete pre-flush selection. */
+int audio_pcm_endpoint_poll_priority(uint32_t parent_generation,unsigned *ran,const uint64_t *host_due);
 /* Fresh owning-task eligibility after flush; 0=gated,1=streaming,<0=error.
  * No state/clock/timer change, no cached grant to submit or dispatch. */
 int audio_pcm_endpoint_handoff_ready(uint32_t parent_generation);
@@ -114,7 +116,7 @@ uint32_t audio_pcm_endpoint_received_frames(uint32_t parent_generation);
 #ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
 /* Private owning-Host ordering preference only. No submit/RX authorization;
  * all original guards and absolute deadlines remain in their actual workers. */
-audio_result audio_pcm_endpoint_prepared_tx_first(uint32_t parent,unsigned *preferred);
+audio_result audio_pcm_endpoint_prepared_tx_first(uint32_t parent,unsigned *preferred,uint64_t *host_due);
 #endif
 
 #endif

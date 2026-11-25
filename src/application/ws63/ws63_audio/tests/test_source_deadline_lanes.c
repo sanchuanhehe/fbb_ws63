@@ -173,6 +173,35 @@ static void partial_arm_failure_preserves_retirement_work(void)
 }
 
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+static void prepared_source_reuses_only_the_current_host_arm(void)
+{
+    reset();
+    assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
+    fake_timer *host=&timers[0], *source=&timers[1];
+    const uint64_t receive=1001500, next_source=1005000;
+    assert(ws63_native_deadline_stream_at(1,1001000,receive)==AUDIO_OK);
+    uintptr_t host_token=host->token;
+    assert(ws63_native_deadline_prearm_source(2,next_source,receive)==AUDIO_E_STALE);
+    tid=12;assert(ws63_native_deadline_prearm_source(1,next_source,receive)==AUDIO_E_CONTEXT);tid=11;
+    assert(ws63_native_deadline_prearm_source(1,next_source,receive+1)==AUDIO_E_BUSY);
+    assert(ws63_native_deadline_prearm_source(1,next_source,0)==AUDIO_E_BUSY);
+    assert(ws63_native_deadline_prearm_source(1,now,receive)==AUDIO_E_BUSY);
+    assert(ws63_native_deadline_prearm_source(1,receive,receive)==AUDIO_E_BUSY);
+    assert(source->starts==1 && !source->stops);
+    now=1001000;fire(source);
+    assert(ws63_native_deadline_prearm_source(1,receive,receive)==AUDIO_OK && !source->running);
+    assert(ws63_native_deadline_prearm_source(1,next_source,receive)==AUDIO_OK);
+    assert(host->token==host_token && host->target==receive && host->starts==1 && !host->stops);
+    assert(source->target==next_source && source->starts==2 && !hints);
+    assert(ws63_native_deadline_prearm_source(1,next_source-1,receive)==AUDIO_E_BUSY);
+    now=receive;fire(host);
+    assert(ws63_native_deadline_prearm_source(1,next_source,receive)==AUDIO_E_BUSY);
+    assert(ws63_native_deadline_stream_at(1,next_source,receive+500)==AUDIO_OK);
+    assert(host->starts==2 && source->starts==2); /* post-flush updates only Host */
+    assert(ws63_native_deadline_at(1,receive+3000)==AUDIO_OK && !source->running);
+    assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
+}
+
 static void fired_target_is_offered_once_without_rearming(void)
 {
     reset();
@@ -215,6 +244,7 @@ int main(void)
     retire_both_and_reject_old_callbacks();
     partial_arm_failure_preserves_retirement_work();
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    prepared_source_reuses_only_the_current_host_arm();
     fired_target_is_offered_once_without_rearming();
 #endif
     return 0;
