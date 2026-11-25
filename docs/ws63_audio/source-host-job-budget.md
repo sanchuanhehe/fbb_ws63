@@ -33,6 +33,41 @@ IRQ 排除内确认原 Host 唤醒已装入且匹配，或本轮没有 Host 期�
 `[0x230000,0x3de000)`，原质量和首异常停止条件沿用。SDK、链接和指令证据在
 `artifacts/ws63-audio/source-prearm-sdk-20261125-r1/`。
 
+固定两轮均执行并正常退休。八段源首末生成跨度 2.851485～3.040141 秒。两轮原质量失败，
+停止、再次 START、RELEASE、credit2、原生事件全 NORMAL（2,554 个）和装机读回通过。
+32 个保留的正式应用回调样本独立复算 PCM CRC 一致，内容、重复和 ISR 应用回调错误为
+0。20 帧 STOP 尾部已实际消费。最终 301 保留 T、305 保留 G，两板 CPU 运行，双路
+定时器和观察任务的退休检查通过。309 和 E310 本轮无操作。
+
+| 角色互换的有限短测 | 公开提交 | 领取前过期 | TX 窗口过期 | 有效回调且消费 | 补零 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 上批已触发源合并 | 2,369 | 745 | 1,062 | 1,117 | 1,258 |
+| 本批预置源目标 | 2,299 | 786 | 1,090 | 1,054 | 1,305 |
+
+本批 1,208 帧安全退休为 UNCONFIRMED，另有 1 次本机时钟采样预算失败。
+25 次公开 Host 迟到拒收与补零分别保留。源端跳过 103 个 index，其中反向映射的
+T301 跳过 84 个。它们属于生产侧缺口。该板的 224 次到期 defer 包含
+107 次仅 dirty、105 次仅 Host 期限、12 次两者同时；目前无法把同比变化归到单个阻塞源。
+
+独立重放保留两份原始质量失败。在各 16 条严格同票号样本中，Host 入场到 flush
+中位数 302→296.5 µs，最大值 1,128→1,076 µs；领取前过窗 4→5 条。刷新结束到
+core 入口的中位数 104→105.5 µs。有限对照的有效交付减少，候选不推广为默认。
+当前记录没有直接统计预置分支命中率，无法把整体差额归因于这一路改动。
+校准端到端、RF 同包、持续交付、恢复和普通 SLE 继续按原 M0～M5 验收。
+
+冻结提交 `044095227`。SDK 索引 2,296 项及实板索引 438 项均匹配。
+实板索引 SHA-256 为
+`a92862fdbc134ba2116d9c9af668cb754fe64693c1bdfc3064a21656dea2a990`。
+原装机回读、UART、分代时间、失败和同票号证据见
+`artifacts/ws63-audio/source-prearm-hardware-20261125-r1/`。
+
+```sh
+base=artifacts/ws63-audio/source-prearm-hardware-20261125-r1
+python3 tools/ws63_audio/verify_evidence.py index "$base/evidence-index.json"
+python3 "$base/compare-host-path.py"
+python3 tools/ws63_audio/source_owner_accounting.py "$base" /tmp/NEW-source-prearm-accounting.json
+```
+
 2026-11-25 合并已触发源目标的重复唤醒
 
 独立源 timer1 基准对 2,383 次源生成记录到了 5,436 次源 IRQ。完整的逐目标计数
