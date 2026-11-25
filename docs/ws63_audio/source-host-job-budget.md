@@ -38,6 +38,41 @@ version 3 复用现有 `--pcm-source-wake-once` 候选。已经触发的目标�
 每端每轮两段名义 3 秒，40 秒 UART 观察，0 重试。原读取、资源、质量和停止判据沿用。
 SDK 记录位于 `artifacts/ws63-audio/source-cadence-sdk-20261125-r1/`。
 
+两轮均按冻结顺序执行，八段源首末生成跨度 2.990236～3.030385 秒。源租约
+2,422 次装入对应 2,417 次触发和 5 次取消。四个退休快照共
+记录 1,451 次周期推进装入。两轮原质量都失败，STOP、再次 START、RELEASE、
+credit2、全应用及运行代码读回通过，2,562 个原生事件均 NORMAL。19 帧 STOP
+尾部均消费，32 个正式回调 PCM CRC 独立复算一致。最终 301 保留 T、305 保留 G，
+两板资源和观察任务退休，CPU 运行。
+
+| 双角色短测 | 公开提交 | 源跳过 | 领取前过期 | TX 窗口过期 | 有效回调并消费 | 补零 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 上批源预置 v2 | 2,299 | 103 | 786 | 1,090 | 1,054 | 1,305 |
+| 本批周期推进 v3 | 2,372 | 40 | 838 | 1,166 | 1,055 | 1,311 |
+
+T301 的跳过 84→23、到期让行 224→81，与源唤醒改善一致。两批源跨度和
+Host/RF 条件并非严格配对，保留有限重复的边界。本批仍有 1,204 帧安全退休为
+UNCONFIRMED，1 次时钟采样预算失败、1 次 BUSY、2 次公开 Host 迟到拒收。
+两组各 16 个同票号采样中，领用前越窗 5→1 条；全量领用前过期却增加 52 帧，
+故有限前缀不能作为持续供给改善的证据。
+
+本批 T305/T301 各有 400/384 帧 TX 窗口过期，G301/G305 分别为 190/192。
+两轮分别由 T 实际消费 388/381 帧，由 G 消费 140/146 帧。下一轮诊断优先核对这项
+跨板角色差异的已生成帧领用延迟及发布余量。保留源周期候选默认关闭和原质量 FAIL；
+校准端到端、RF 同包、恢复、普通 SLE 与长测仍需独立验收。
+
+冻结提交 `4d501802`。SDK 索引 2,295 项和实板索引 440 项均匹配。
+实板索引 SHA-256 为
+`916899ae206a0adf5bc0b1657693d1b3ecf6acc3db95da13872fd51bf77755a1`。
+保留原始编译、读回、UART、同票据及失败记录。
+
+```sh
+base=artifacts/ws63-audio/source-cadence-hardware-20261125-r1
+python3 tools/ws63_audio/verify_evidence.py index "$base/evidence-index.json"
+python3 "$base/review-source-cadence.py"
+python3 tools/ws63_audio/source_owner_accounting.py "$base" /tmp/NEW-source-cadence-accounting.json
+```
+
 2026-11-25 缩短已有 Host 唤醒覆盖时的源 flush 前路径
 
 沿用已结束的两轮 `source-wake-once-hardware-20261125-r1`。16 条同票号记录的
