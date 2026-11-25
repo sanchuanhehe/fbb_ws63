@@ -5,9 +5,29 @@ import json
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
-from source_distribution_evidence import observation,policy,critical_path,preclaim_observation
+from source_distribution_evidence import observation,policy,critical_path,preclaim_observation,irq_custody
 from pcm_profile import periodic_body_capture_profile
 from test_source_handoff import selected
+
+
+class SourceIrqCustodyTests(unittest.TestCase):
+    def test_closed_population_and_invalid_evidence(self):
+        build = dict(pcm_source_irq_custody_version=1, pcm_source_timer_version=3, pcm_host_stage_version=1)
+        base = (b'[AUDIOPCM] SOURCE_IRQ_CUSTODY version=1 result=0 free=2 producing=1 in_flight=3 '
+                b'early=1 invalid=0 saturated=0 stage_version=1 scope=independent-timer-lifetime irq=0\n'
+                b'[AUDIOPCM] DEADLINE_SOURCE version=3 fired=12 early=1 active=0 armed=0 irq=0\n')
+        stages = (b'[AUDIOPCM] SOURCE_IRQ_STAGE stage=0 fired=1 irq=0\n'
+                  b'[AUDIOPCM] SOURCE_IRQ_STAGE stage=10 fired=4 irq=0\n')
+        result = irq_custody(base+stages, build)
+        self.assertTrue(result['observation_pass'], result)
+        self.assertEqual((result['total'], result['stages']), (12, {0: 1, 10: 4}))
+        for record in (base, base+stages+stages, base+stages.replace(b'stage=10', b'stage=23'),
+                       base.replace(b'saturated=0', b'saturated=1')+stages,
+                       base.replace(b'fired=12', b'fired=13')+stages,
+                       base.replace(b'armed=0', b'armed=1')+stages):
+            self.assertFalse(irq_custody(record, build)['observation_pass'])
+        self.assertTrue(irq_custody(b'', {})['observation_pass'])
+        self.assertFalse(irq_custody(base+stages, {})['observation_pass'])
 
 
 class SourceDistributionTests(unittest.TestCase):

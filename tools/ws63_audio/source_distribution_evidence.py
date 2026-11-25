@@ -5,6 +5,50 @@ PHASES=('due_to_generation_entry','generation','generated_to_Host','Host_to_flus
 BINS=((0,0),(1,249),(250,499),(500,999),(1000,1999),(2000,3999),(4000,7999),(8000,2**64-1))
 
 
+def irq_custody(data, build):
+    """Partition actual independent timer callbacks by work-slot state."""
+    version = build.get('pcm_source_irq_custody_version', 0)
+    if type(version) is not int or version not in (0, 1):
+        raise ValueError('invalid source IRQ custody version')
+    stage_marker = b'[AUDIOPCM] SOURCE_IRQ_STAGE '
+    if not version:
+        return dict(selected=False, observation_pass=not (
+            stage_marker in data or b'[AUDIOPCM] SOURCE_IRQ_CUSTODY ' in data))
+    stage_version = build.get('pcm_host_stage_version')
+    if build.get('pcm_source_timer_version') != 3 or type(stage_version) is not int or stage_version not in (1, 2):
+        raise ValueError('source IRQ custody requires the cadence timer and Host stages')
+    fields = 'version result free producing in_flight early invalid saturated stage_version irq'
+    custody = _row(data, 'SOURCE_IRQ_CUSTODY', fields, 'PCM')
+    timer = _row(data, 'DEADLINE_SOURCE', 'version fired early active armed irq', 'PCM')
+    stages = {}
+    errors = []
+    for line in re.findall(rb'^\[AUDIOPCM\] SOURCE_IRQ_STAGE [^\r\n]+\r?$', data, re.M):
+        row = _row(line, 'SOURCE_IRQ_STAGE', 'stage fired irq', 'PCM')
+        if (not row or set(row) != {'stage', 'fired', 'irq'} or row['irq'] or
+                not 0 <= row['stage'] <= (22 if stage_version == 1 else 24) or
+                not 0 < row['fired'] < 2**32 or row['stage'] in stages):
+            errors.append('invalid or duplicate stage')
+        else:
+            stages[row['stage']] = row['fired']
+    if len(stages) != data.count(stage_marker):
+        errors.append('malformed stage coverage')
+    if not custody or set(custody) != set(fields.split()) | {'scope'} or any(
+            custody[k] != v for k, v in dict(version=1, result=0, invalid=0, saturated=0, irq=0,
+                stage_version=stage_version, scope='independent-timer-lifetime').items()):
+        errors.append('missing or invalid IRQ custody scope')
+    if not timer or timer['version'] != 3 or any(timer[k] for k in ('active', 'armed', 'irq')):
+        errors.append('missing or active source timer')
+    total = None
+    if not errors:
+        keys = ('free', 'producing', 'in_flight', 'early')
+        total = sum(custody[k] for k in keys) + sum(stages.values())
+        if (not all(0 <= custody[k] < 2**32 for k in keys) or not 0 < timer['fired'] < 2**32 or
+                timer['early'] != custody['early'] or timer['fired'] != total):
+            errors.append('IRQ custody does not balance against timer firings')
+    return dict(selected=True, observation_pass=not errors, errors=errors, total=total,
+        custody=custody, stages=stages, scope='work-slot state at timer callback, not CPU or per-SDU causality')
+
+
 def policy(build):
     v=build.get('pcm_source_distribution_version',0)
     if type(v) is not int or v not in (0,1):raise ValueError('typed source distribution version0/1 required')

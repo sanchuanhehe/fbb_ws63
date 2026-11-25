@@ -2267,6 +2267,17 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         prefix,source.arms,source.fired,source.cancelled,source.stale,source.errors,source.early,
         source.allocated,source.active,source.armed,source.generation,(unsigned long long)source.late_max_us,
         source.repeat_skipped,source.cadence_arms,e->irq);
+#ifdef WS63_AUDIO_PCM_HOST_STAGES
+    ws63_source_irq_custody custody;
+    audio_result custody_result=ws63_native_work_source_irq_custody(&custody);
+    if(custody_result==AUDIO_OK) {
+        osal_printk("[%s] SOURCE_IRQ_CUSTODY version=1 result=0 free=%u producing=%u in_flight=%u early=%u invalid=%u saturated=%u stage_version=%u scope=independent-timer-lifetime irq=0\r\n",
+            prefix,custody.free,custody.producing,custody.in_flight,custody.early,custody.invalid,
+            custody.saturated,WS63_HOST_STAGE_VERSION);
+        for(unsigned i=0;i<=WS63_HOST_STAGE_LAST;i++)
+            if(custody.stage[i])osal_printk("[%s] SOURCE_IRQ_STAGE stage=%u fired=%u irq=0\r\n",prefix,i,custody.stage[i]);
+    } else osal_printk("[%s] SOURCE_IRQ_CUSTODY version=1 result=%d irq=0\r\n",prefix,custody_result);
+#endif
 #else
     osal_printk("[%s] DEADLINE_SOURCE version=1 arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu irq=%u\r\n",
         prefix,source.arms,source.fired,source.cancelled,source.stale,source.errors,source.early,

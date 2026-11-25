@@ -435,6 +435,16 @@ enum {
 #define WS63_HOST_STAGE_LAST WS63_STAGE_PERIODIC
 #endif
 audio_result ws63_native_work_stage(unsigned stage);
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+/* Lifetime counts at the independent timer callback. `stage[0]` is running
+ * with no valid stage marker for the current post. Other stages identify the
+ * last recorded checkpoint, not the interrupted instruction or CPU owner. */
+typedef struct {
+    uint32_t free,producing,in_flight,early,invalid,saturated;
+    uint32_t stage[WS63_HOST_STAGE_LAST+1];
+} ws63_source_irq_custody;
+audio_result ws63_native_work_source_irq_custody(ws63_source_irq_custody *);
+#endif
 #define WS63_HOST_STAGE(stage) ((void)ws63_native_work_stage(stage))
 #else
 #define WS63_HOST_STAGE(stage) ((void)0)

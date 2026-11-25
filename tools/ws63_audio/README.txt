@@ -9918,3 +9918,16 @@ Deferred known-peer server diagnostics (server observation v2):
   original failure branches; no queue/credit/window increase or new consumer.
   discovery_evidence --query-campaign requires matching typed build/record versions.
   Readers/tests do not access devices; build/flash/campaign effects as documented.
+
+Independent source timer custody evidence
+
+With cadence v3 and Host stages selected, retired UART reports include
+SOURCE_IRQ_CUSTODY and nonempty SOURCE_IRQ_STAGE counts. From the repo root:
+
+  PYTHONPATH=tools/ws63_audio python3 -c 'import json,sys; from pathlib import Path; from source_distribution_evidence import irq_custody; r=irq_custody(Path(sys.argv[1]).read_bytes(),json.loads(Path(sys.argv[2]).read_text())); print(json.dumps(r,indent=2)); raise SystemExit(not r["observation_pass"])' SELECTED_UART BUILD_MANIFEST
+
+This offline command reads one boot's selected UART and the matching build
+manifest. It prints JSON and exits nonzero on inconsistent or missing declared
+evidence. It does not connect to, flash or reset a board. Stages are the last
+checkpoint of the matching Host item. The output gives timer IRQ population
+coverage without establishing CPU residence or frame-specific expiry causes.

@@ -2917,6 +2917,7 @@ def main():
         'pcm_preclaim_trace_version':int(a.pcm_preclaim_trace),
         'pcm_preclaim_irq_version':int(a.pcm_preclaim_irq),
         'pcm_source_timer_version':3 if a.pcm_source_wake_once else int(a.pcm_source_timer),
+        'pcm_source_irq_custody_version':int(a.pcm_source_wake_once and a.pcm_host_stages),
         'pcm_source_core_entry_version':int(a.pcm_body_restart and a.pcm_relay_source and a.pcm_post_phases and a.pcm_pre_tx_ingress and a.pcm_tx_only_flush),
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_start_commit_version':int(a.pcm_session),

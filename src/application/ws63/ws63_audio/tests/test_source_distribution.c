@@ -14,9 +14,23 @@ static uint64_t clock_us;
 static unsigned clock_calls,partial_job,index_in_scope;
 static uint32_t stream=1;
 uint64_t uapi_tcxo_get_us(void){++clock_calls;return clock_us;}
+static void fire_source(uint32_t token,uint64_t at)
+{
+    unsigned calls=clock_calls;
+    irq=1;ws63_native_work_observe_deadline(stream,token,1000,at);irq=0;
+    assert(clock_calls==calls && !depth);
+}
+static void source_irq_producer(void *p)
+{
+    assert(p==&model_user && ws63_native_work_producer_owned());
+    fire_source(WS63_SOURCE_TIMER_TOKEN_BIT+1u,1000);
+}
 static void measured_host(void *p)
 {
     assert(p==&model_user && tid==7);
+    fire_source(WS63_SOURCE_TIMER_TOKEN_BIT+2u,1000);
+    assert(ws63_native_work_stage(WS63_STAGE_CONTROL)==AUDIO_OK);
+    fire_source(WS63_SOURCE_TIMER_TOKEN_BIT+3u,1000);
     assert(ws63_native_work_source_scope(20,stream,3000)==AUDIO_OK);
     uint32_t job_index=index_in_scope++;
     const ws63_source_job_sample job={.parent=20,.generation=stream,.index=job_index,
@@ -33,11 +47,26 @@ static void measured_host(void *p)
     clock_us=2500;
 }
 static void invoke(void)
-{ clock_us=1000;tid=1;assert(ws63_native_work_kick()==AUDIO_OK);run(0); }
+{
+    clock_us=1000;tid=1;assert(ws63_native_work_kick()==AUDIO_OK);
+    fire_source(WS63_SOURCE_TIMER_TOKEN_BIT+4u,1000);
+    run(0);
+}
 int main(void)
 {
     g_gle_fsminst=&fsm1;assert(ws63_native_work_configure(measured_host,&model_user)==AUDIO_OK);
+    assert(ws63_native_work_set_producer(source_irq_producer,&model_user)==AUDIO_OK);
+    fire_source(1u,1000); /* Host token never counts */
+    fire_source(WS63_SOURCE_TIMER_TOKEN_BIT+5u,1000);
+    fire_source(WS63_SOURCE_TIMER_TOKEN_BIT+6u,999);
+    fire_source(WS63_SOURCE_TIMER_TOKEN_BIT+7u,0);
     invoke();tid=7;ws63_source_distribution d,old;
+    ws63_source_irq_custody custody;
+    assert(ws63_native_work_source_irq_custody(&custody)==AUDIO_OK);
+    assert(custody.free==1 && custody.producing==1 && custody.in_flight==1);
+    assert(custody.early==1 && custody.invalid==1 && !custody.saturated);
+    assert(custody.stage[0]==1 && custody.stage[WS63_STAGE_CONTROL]==1);
+    tid=1;assert(ws63_native_work_source_irq_custody(&custody)==AUDIO_E_CONTEXT);tid=7;
     assert(ws63_native_work_source_distribution_read(20,1,&d)==AUDIO_OK);
     const uint64_t expected[6]={10,90,800,50,950,500};uint64_t sum=0;
     assert(d.jobs==1 && d.complete==1 && !d.partial && !d.invalid && !d.saturated);
@@ -67,6 +96,12 @@ int main(void)
     assert(ws63_native_work_source_distribution_read(20,1,&d)==AUDIO_E_STALE);
     assert(ws63_native_work_source_distribution_read(20,2,&d)==AUDIO_OK && d.jobs==1 && d.complete==1 && d.partial==0);
     assert(old.generation==1 && old.jobs==2 && old.complete==1 && old.partial==1);
+    assert(ws63_native_work_source_irq_custody(&custody)==AUDIO_OK);
+    assert(custody.stage[0]==3 && custody.stage[WS63_STAGE_CONTROL]==3);
+    source_irq_custody.free=UINT32_MAX;
+    fire_source(WS63_SOURCE_TIMER_TOKEN_BIT+8u,1000);
+    assert(ws63_native_work_source_irq_custody(&custody)==AUDIO_OK);
+    assert(custody.free==UINT32_MAX && custody.saturated && work.enabled);
     assert(ws63_native_work_stop()==AUDIO_OK);assert(!depth && !irq);
     puts("source phases: actual owner/return, exhaustive intervals and failed evidence; clock/FSM fixtures,not PCM/RF");
 }

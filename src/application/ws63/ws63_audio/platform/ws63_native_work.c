@@ -167,6 +167,10 @@ static struct {
     uint64_t begin_us;
     uint32_t stage,post,marks,errors;
 } host_stage;
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+static ws63_source_irq_custody source_irq_custody;
+static void observe_source_irq(uint64_t due,uint64_t fired,int valid);
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY
 static ws63_host_stage_history host_history;
 _Static_assert(sizeof(ws63_host_stage_point)==16,"Host history point RV32/host layout");
@@ -297,7 +301,11 @@ void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64
      * not silently lend the previous valid fire to a later source job. */
     timing.last_fire=(ws63_source_release){.serial=serial};
 #endif
-    if(!osal_in_interrupt() || !generation || !token || !due || !fired) {
+    int valid=osal_in_interrupt() && generation && token && due && fired;
+#if defined(WS63_AUDIO_PCM_SOURCE_WAKE_ONCE) && defined(WS63_AUDIO_PCM_HOST_STAGES)
+    if(independent)observe_source_irq(due,fired,valid);
+#endif
+    if(!valid) {
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
         if(!independent)
 #endif
@@ -669,6 +677,38 @@ static __attribute__((noinline)) int source_host_enter(void)
 #endif
     return 1;
 }
+#if defined(WS63_AUDIO_PCM_SOURCE_WAKE_ONCE) && defined(WS63_AUDIO_PCM_HOST_STAGES)
+/* Called inside the existing timer observer's exclusion. Read current work
+ * identity only, with one saturating increment and no new clock sampling. */
+static void observe_source_irq(uint64_t due,uint64_t fired,int valid)
+{
+    uint32_t *count;
+    if(!valid)count=&source_irq_custody.invalid;
+    else if(fired<due)count=&source_irq_custody.early;
+    else if(work.producing)count=&source_irq_custody.producing;
+    else if(!work.pending)count=&source_irq_custody.free;
+    else if(!source_jobs.running || source_jobs.post!=work.stats.posted)
+        count=&source_irq_custody.in_flight;
+    else {
+        unsigned stage=host_stage.post==source_jobs.post && host_stage.stage<=WS63_HOST_STAGE_LAST?
+            host_stage.stage:0;
+        count=&source_irq_custody.stage[stage];
+    }
+    if(*count==UINT32_MAX)source_irq_custody.saturated=1;
+    else ++*count;
+}
+audio_result ws63_native_work_source_irq_custody(ws63_source_irq_custody *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();
+    audio_result r=AUDIO_OK;
+    if(!work.have_tid || work.host_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else *out=source_irq_custody;
+    osal_irq_restore(key);
+    return r;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_POST_PHASES
 static __attribute__((noinline)) void source_phase_finish(uint64_t now)
 {
