@@ -26,6 +26,23 @@ WS63 SDK 配置为 timer1 提供六个软件槽。实际可用槽仍由原厂
 credit 和接收判据保持。原始软件记录在
 `artifacts/ws63-audio/source-deadline-lanes-software-20261125-r1/`。
 
+实现 `923aef17f`，构建入口及退休读回 `6abe647f`，链接审计 `5b7b4863`。
+24 项 ASan/UBSan C 测试、260 项工具测试通过，上一批 UART 重放逐字节相同。
+首次 SDK CLI 因新开关未纳入隔离配置白名单退出，首次编译后的 ELF 则暴露了
+共用 timer1 ROM 调用和停止 helper 的审计缺口。修正审计后原 ELF 可原样重放，
+最终两种角色的 SDK 均通过。原始失败、双 SDK、Git 路径和有序厂商库成员复核在
+`artifacts/ws63-audio/source-deadline-lanes-sdk-20261125-r{1,2,3}/`。
+
+两份固件签名 SHA-256 依次为
+`73077f995c7ef51b72fe10f85aca43d025243e254d82f5b374cd382a393dccf4` 与
+`c0e323f368e48f386f5c38a9495a11d7cfaa9edd2598dfad1b28a7060fd248e4`。
+组件可写 SRAM 为 171,616 B，增量 184 B。选定 OPEN 调用路径仍为 2,928 B。
+两板重新确认已跟踪资源退休、CPU 运行。应用区写入和读回仍为
+`[0x230000, 0x3de000)`，沿用逐板分区表与备份的校验。
+`tools/ws63_audio/configs/pcm-source-timer.json` 固定两板互换角色、每端两段
+名义 3 秒源、40 秒观察、零重试。保留原 PCM 质量判据，增加双租约退休点检及通知对账。
+固件准备完成，实板结果另记。
+
 2026-11-25 派发至原生成时刻查询返回的调度取证
 
 `--pcm-preclaim-irq` 在现有五点取证和 TX IRQ 记录配置上启用。只有通过 Host、
