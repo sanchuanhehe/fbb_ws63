@@ -18,6 +18,16 @@ TaskCB 验证在访问任何目标前同时复核两个镜像和烧写回执。
 来源分账和测试日志在
 `artifacts/ws63-audio/source-role-cross-software-20261125-r1/`。
 
+源码 `735059eca` 两份 SDK、链接与有界栈审查通过。完整 manifest 参数只改
+客户端角色，Controller 及 Host 有序库成员载荷一致。组件可写 SRAM 为
+171,676 B，选定 OPEN 调用链为 2,928 B。两份签名 SHA-256 分别为
+`2b9e6de8cecf3c5456b52c3b76e9c7bee40cc9a85999067127b729172166819e` 和
+`8a73ad94cbb7be117ac0cd410dc9add2ef6ee64f26ec3e11ee2ceb7aabdf84d3`。
+冻结 `tools/ws63_audio/configs/pcm-source-role-cross.json` 使用 G301/客户端、
+T305/服务端，然后 G305/客户端、T301/服务端。每端每轮两段名义 3 秒，
+40 秒 UART 观察，0 重试，原质量与首个安全异常门槛沿用。301/305 在位预检
+资源及 CPU 恢复通过。构建证据位于 `artifacts/ws63-audio/source-role-cross-sdk-20261125-r1/`。
+
 2026-11-25 保持源任务在生产受阻时的绝对唤醒
 
 上一批 G305/T301 的 T301 共跳过 84 个源序号。原 UART 的 8 条有界
