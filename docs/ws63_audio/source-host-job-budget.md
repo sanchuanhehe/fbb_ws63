@@ -28,6 +28,20 @@
 可到达旧入队调用。准备分支共用生成器，未出现直接提交、native 媒体或
 计时器调用。两份实际旧／新 ELF 的审计重放通过。
 
+`597ad970` 双节点 SDK 和最终链接检查通过，另有 10 项核心协议／停止回归
+通过。组件可写 SRAM 171880 B，选定 OPEN 路径 2928 B；不是整机峰值。
+两份签名 SHA-256 为
+`ac2dbfb76c391edd9be0ab15c26d577de5cbc5b4f3fd557cc127e2014fec836d`
+和 `3ad1fc3fd9c2ce82db9f73af4986d38d3bd1b8a3e3edecf1a947444d255e00f2`。
+原 Controller、Host 库的有序成员及内容均一致。两板双读备份新增扇区
+`[0x3de000,0x3df000)`，实测全 FF 且与原备份一致。已核对应用分区和
+原会话安全退休。实际写入限定 `[0x230000,0x3df000)`。
+冻结 `tools/ws63_audio/configs/pcm-source-prepare.json`。G301/T305 后接
+G305/T301，每端每轮两段名义 3 秒，40 秒观察，零重试。固定原优先级、
+无线和媒体参数；原质量判据保持。构建和预检证据见
+`artifacts/ws63-audio/source-prepare-sdk-20261125-r3/` 与
+`artifacts/ws63-audio/source-prepare-hardware-20261125-r1/`。
+
 
 2026-11-25 源定时器到期时的 Host 工作状态
 
