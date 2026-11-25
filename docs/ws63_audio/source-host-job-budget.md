@@ -42,6 +42,30 @@ G305/T301，每端每轮两段名义 3 秒，40 秒观察，零重试。固定�
 `artifacts/ws63-audio/source-prepare-sdk-20261125-r3/` 与
 `artifacts/ws63-audio/source-prepare-hardware-20261125-r1/`。
 
+冻结 `1b90206a` 两轮均完成，八段源的实际首末跨度 2.989963～3.039948 秒。
+2,421 次独立源定时器回调中，1,491 次发生在已有 Host 回调执行期间、41 次
+发生在工作项已保留但 Host 尚未入场期间。两种物理角色映射的四份板端
+回执均为 `calls=0 ready=0 used=0`。当前 relay25、Host11 的实板运行
+未进入独立准备入口，因此保留为调度对照，没有得到该分支的实板活性或性能
+证据。仅以 IRQ 看见待处理项不能推断 relay 在该项释放之前已拿到执行机会。
+接下来在当前准备模式下单独验证 relay 就绪优先级，继续保留 BT 和 Host
+优先级、时间轴和原验收；旧无准备入口的优先级实验不能替代此组合。
+
+两轮原质量均 FAIL。共 2408 帧公开提交、1087 帧正式交付并消费、1285 次
+补零。TX 收集窗口过期 1151，其中 803 次在领用入口已迟，另有取钟预算拒绝
+和 BUSY 各 1。安全退休 UNCONFIRMED 1255。内容、重复和 ISR 应用回调错误
+均为零，32 个正式样本 CRC 独立复算一致，2554 个所观测原生事件均 NORMAL。
+两轮 STOP／通道复用 START／RELEASE、尾部 12 帧实际排空、公开池与
+credit 归位、全应用与运行时代码读取均通过。最终 305 为 G 客户端、
+301 为 T 服务端，两板资源静止、CPU 已恢复，309 未操作。
+
+构建证据索引 2295 项全匹配，硬件索引 446 项全匹配。原始失败、板端 UART
+和分析均在对应 artifacts。可从仓库根目录只读复现：
+
+    python3 artifacts/ws63-audio/source-prepare-hardware-20261125-r1/review-preparation.py
+    python3 tools/ws63_audio/source_owner_accounting.py artifacts/ws63-audio/source-prepare-hardware-20261125-r1 /tmp/ws63-source-prepare-accounting.json
+    python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/source-prepare-hardware-20261125-r1/evidence-index.json
+
 
 2026-11-25 源定时器到期时的 Host 工作状态
 
