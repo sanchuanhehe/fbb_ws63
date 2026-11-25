@@ -854,6 +854,12 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
             source_owner_closes_before_reuse=('source_run_closed','audio_pcm_source_stop'),
             source_owner_stop_snapshot=('source_run_closed','audio_pcm_source_read'),
             source_owner_preserves_borrow_guard=('source_owner_admit','ws63_native_work_producer_owned'))
+        if cold_control_call_witness(disassembly,'audio_pcm_source_poll_observed','source_generate'):
+            edges['source_owner_actual_generator']=('source_generate','audio_pcm_generate_frame')
+            edges['source_owner_uses_shared_generator']=('audio_pcm_source_poll_observed','source_generate')
+        if cold_control_call_witness(disassembly,'audio_task','ws63_native_work_set_source_prepare'):
+            edges.update(source_prepare_uses_core_lease=('audio_pcm_endpoint_prepare','audio_pcm_source_prepare'),
+                source_prepare_uses_shared_generator=('audio_pcm_source_prepare','source_generate'))
     edges['deadline_reads_public_playout']=('arm_stream_deadline','audio_backend_next_playout')
     if receive_budget:
         edges.update(receive_budget_validation=('audio_backend_receive','audio_receive_clock_check'),

@@ -18,6 +18,12 @@
 日志在 `artifacts/ws63-audio/source-prepare-software-20261125-r1/`。
 这个节点的测试不能证明真实 RTOS 抢占频度或 PCM 质量改善。
 
+首个 node1 SDK 的签名及链接已生成，原生成器审计要求调用者直接
+进入 PCM 生成函数，未承认本次两个入口复用的 `source_generate`。
+原构建按失败保留。已用实际反汇编复核原提交和准备入口均到达同一生成器。
+审计补查启动注册、准备到 core 与共享生成器调用；69 项相关工具测试通过。
+记录见 `source-prepare-sdk-20261125-r1` 和软件目录的 `tools-audit.log`。
+
 
 2026-11-25 源定时器到期时的 Host 工作状态
 
