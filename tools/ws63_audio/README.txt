@@ -9652,6 +9652,18 @@ overlap between IRQ time and time away from Host, and reports whether the
 largest saved intervals contain the original cutoff. Firmware build and
 read-only analysis are separate from the existing hardware campaign tools.
 
+For the retained secure BODY profile above, add --pcm-source-timer to arm
+the absolute source and the Host RX/sink deadlines independently on two
+leases from the existing timer1 pool. The build needs the same local SDK
+and emits source-timer-link-audit.json plus pcm_source_timer_version=1 in
+manifest.json. Building does not access hardware. The normal campaign still
+resets the pair. Its DEADLINE_SOURCE row is required, and the UART reader
+reconciles both timer lanes with the existing deadline notifications.
+The resource-only AP1 snapshot resolves both handles from the matching ELF
+and checks they are distinct and unarmed. It halts and resumes the target,
+without flashing or resetting it. Offline parser test: PYTHONPATH=tools/ws63_audio
+python3 -m unittest test_pcm_session_evidence test_periodic_native_snapshot
+
 生产任务就绪对照（2026-11-23，默认OFF）
   build_audio.py EXISTING_FLAGS --pcm-relay-ready-priority
   依赖：normal-stop/body-psk4m/relay-source/irq-queue；与response-priority互斥。

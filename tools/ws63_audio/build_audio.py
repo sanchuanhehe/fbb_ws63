@@ -1246,6 +1246,7 @@ def main():
         allowed.add('pcm_core_dispatch')
         allowed.add('pcm_preclaim_trace')
         allowed.add('pcm_preclaim_irq')
+        allowed.add('pcm_source_timer')
         allowed.add('pcm_tx_clock_fallback')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')

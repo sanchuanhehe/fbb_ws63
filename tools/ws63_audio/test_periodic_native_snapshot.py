@@ -4,6 +4,17 @@ from periodic_native_snapshot import QUIET,fields,locations,observations,quiet,f
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_split_timer_requires_two_distinct_unarmed_handles(self):
+        from periodic_native_snapshot import source_timer_observation
+        snapshot={lane+'_timer_'+name:0 for lane in ('host','source')
+                  for name in ('handle','active','armed','fault')}
+        snapshot.update(host_timer_handle=0x180448,source_timer_handle=0x180468)
+        self.assertTrue(source_timer_observation(snapshot)['quiet'])
+        for change in ({'source_timer_handle':0},{'source_timer_handle':True},
+                       {'source_timer_handle':snapshot['host_timer_handle']},
+                       {'source_timer_armed':1},{'host_timer_active':1},{'source_timer_fault':1}):
+            self.assertFalse(source_timer_observation(snapshot|change)['quiet'])
+
     @staticmethod
     def epoch_fixture():
         from periodic_native_snapshot import r1_epoch_fields
