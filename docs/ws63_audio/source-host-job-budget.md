@@ -22,6 +22,24 @@
 `artifacts/ws63-audio/source-host-claim-software-20261125-r1/`。本阶段的
 主机测试使用已控制的任务切入和时钟，实际调度与交付收益待签名构建及实板验证。
 
+`adf361fa` 两个 SDK 候选构建并签名成功。node1 为 1763904 B，SHA-256
+`0a81170be201c73d99296eecfd7d41094f6a617fc64487fe81c6a1ad0c755da4`；
+node2 为 1764032 B，SHA-256
+`2aaba23daecd6b37bbdaf51298fbca4f1156badc87196e2cada6cabcf11a5faf`。
+两份证据的源码与该提交一致，Host 和 Controller 库的有序成员与对照一致。
+两个 ELF 都核实了 Host 回调至公开构造器所选调用链，累计 832 B，relay
+调用同一构造器的独立链为 480 B。间接准入、厂商调度与上下文另计，实际
+栈峰值待运行测量。栈审计工具 21 项测试通过。
+
+入场回读确认 301／305 原运行资源静止，CPU 恢复运行。冻结配置为
+`tools/ws63_audio/configs/pcm-source-host-claim.json`，两种 G/T 映射各一轮，
+每端两段名义 3 秒，观察窗口 40 秒，首个安全或身份错误即停，零重试。
+PCM、r1、门槛、credit、缓存、PHY、时隙及应用区间保持；写入和读回仍限
+`[0x230000,0x3df000)`，复用已双读验证的应用区备份。309 保留现有固件。
+构建原始证据为 `artifacts/ws63-audio/source-host-claim-sdk-20261125-r1/`，
+冻结配置和本轮实板原始证据位于
+`artifacts/ws63-audio/source-host-claim-hardware-20261125-r1/`。
+
 2026-11-25 提高源准备任务的就绪优先级
 
 接续 `b4fdbb51` 两轮原优先级观测，使用已有

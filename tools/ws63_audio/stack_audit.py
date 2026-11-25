@@ -419,19 +419,24 @@ def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_pe
 def relay_source_paths(rows):
     producer=[r for r in rows if r['name']=='audio_pcm_endpoint_produce']
     owned=len(producer)==1 and any(e['symbol']=='audio_pcm_source_poll_observed' for e in producer[0]['edges'])
-    owner=next((r for r in rows if r['name']=='audio_pcm_source_poll_observed'),None)
+    owned_entry=next((r for r in rows if r['name']=='audio_pcm_source_poll_observed'),None) if owned else None
+    split=owned_entry and any(e['symbol']=='source_poll_owned' for e in owned_entry['edges'])
+    owner_chain=['audio_pcm_source_poll_observed']+(['source_poll_owned'] if split else []) if owned else []
+    owner=next((r for r in rows if owner_chain and r['name']==owner_chain[-1]),None)
     entry='audio_submit_source_before' if owned and owner and any(e['symbol']=='audio_submit_source_before' for e in owner['edges']) else 'audio_submit_before'
-    copy=['audio_pcm_endpoint_produce']+(['audio_pcm_source_poll_observed'] if owned else [])+[entry]
+    copy_tail=[entry]
     constructor=next((r for r in rows if r['name']==entry),None)
     if constructor:
         common={e['symbol'] for e in constructor['edges'] if re.fullmatch(r'submit(?:\.(?:isra|constprop|part)\.\d+)*',e['symbol'])}
-        if len(common)==1:copy.extend(common)
-    paths={'public_copy':copy,
+        if len(common)==1:copy_tail.extend(common)
+    relay_chain=['audio_pcm_endpoint_produce']+owner_chain
+    paths={'public_copy':relay_chain+copy_tail,
         'borrow_query':['audio_pcm_endpoint_produce','ws63_native_work_producer_owned'],
         'wake_query':['audio_pcm_endpoint_produce','ws63_native_work_producer_reasons'],
         'register':['audio_task','ws63_native_work_set_producer']}
     if owned:
-        paths.update(generate=['audio_pcm_endpoint_produce','audio_pcm_source_poll_observed','audio_pcm_generate_frame'],
+        generator=(['source_generate'] if owner and any(e['symbol']=='source_generate' for e in owner['edges']) else [])
+        paths.update(generate=relay_chain+generator+['audio_pcm_generate_frame'],
             publish_config=['source_alignment_poll','audio_pcm_source_start'],
             close=['source_run_closed','audio_pcm_source_stop'],
             private_guard=['source_owner_admit','ws63_native_work_producer_owned'])
@@ -440,6 +445,10 @@ def relay_source_paths(rows):
         if any(r['name']=='source_owner_account' for r in rows):
             paths.update(Host_accounting=['owner_context','source_owner_account'],
                 close_accounting=['source_run_closed','source_owner_account'])
+    if any(r['name']=='audio_pcm_endpoint_claim_prepared' for r in rows):
+        claim=['ws63_audio_control_poll','audio_pcm_endpoint_claim_prepared','audio_pcm_source_claim_prepared']
+        paths['Host_claim_copy']=claim+['source_poll_owned','audio_submit_source_before']+copy_tail[1:]
+        paths['Host_claim_admission']=['source_owner_admit','ws63_native_work_host_source_allowed']
     return {name:path_evidence(rows,path) for name,path in paths.items()}
 
 
@@ -631,7 +640,7 @@ def audit(build, out):
             ['audio_pcm_endpoint_poll_priority','ws63_native_work_source_external'])
         report['relay_producer_paths']=relay_source_paths(rows)
         report['relay_task_frames']=[r for r in rows if r['name'] in ('audio_task','audio_pcm_endpoint_produce','ws63_native_work_kick')]
-        report['relay_stack_scope']='Relay creation stack4096B; Host stack8192B. Producer callback is indirect and precedes enqueue; these are separate frontiers, never summed with Host callback, sequential enqueue or ISR/ROM/context. Runtime task identity/watermarks and whole bounds remain unproved.'
+        report['relay_stack_scope']='Relay creation stack4096B; Host stack8192B. Relay producer and Host claim run on separate stacks. The producer callback and the source copy admission guard use indirect calls. Guard, sequential enqueue and later Host flush are separate frontiers; ISR/ROM/context and runtime watermarks remain outside this static bound.'
     if 'receive_failures' in available:
         report['r1_failure_paths']={name:path_evidence(rows,path) for name,path in {
             'dispatch_core':['work','audio_periodic_poll_timed'],

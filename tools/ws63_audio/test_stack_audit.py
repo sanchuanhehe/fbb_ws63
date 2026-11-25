@@ -5,6 +5,34 @@ from stack_audit import adjustment, analyze_function, functions, instructions, m
 
 
 class StackAuditTest(unittest.TestCase):
+    def test_prepared_host_copy_and_relay_use_shared_frames_from_distinct_stacks(self):
+        from stack_audit import relay_source_paths
+        relay = ['audio_pcm_endpoint_produce', 'audio_pcm_source_poll_observed']
+        host = ['ws63_audio_control_poll', 'audio_pcm_endpoint_claim_prepared', 'audio_pcm_source_claim_prepared']
+        common = ['source_poll_owned', 'audio_submit_source_before', 'submit']
+        names = relay + host + common
+        frames = dict(zip(names, (288, 0, 112, 80, 0, 128, 48, 96)))
+        addresses = {name: 0x100 + i * 0x100 for i, name in enumerate(names)}
+        edges = dict(zip(relay, relay[1:] + common))
+        edges.update(zip(host, host[1:] + common))
+        edges.update(zip(common, common[1:]))
+        rows = []
+        for name in names:
+            address = addresses[name]
+            frame = frames[name]
+            code = [(address, 'push', f'{{ra}},-{frame}')] if frame else []
+            if name in edges:
+                target = edges[name]
+                operand = f'{addresses[target]:x} <{target}>'
+                code.append((address + 2, 'jal', f'ra,{operand}') if frame else (address, 'j', operand))
+            rows.append(analyze_function(dict(name=name, address=address, size=32), code, set(addresses.values())))
+        paths = relay_source_paths(rows)
+        self.assertEqual(paths['public_copy']['selected_path_reservation'], 560)
+        self.assertEqual(paths['Host_claim_copy']['selected_path_reservation'], 464)
+        broken = [dict(row, edges=[]) if row['name'] == host[1] else row for row in rows]
+        self.assertTrue(relay_source_paths(broken)['public_copy']['all_edges_present'])
+        self.assertFalse(relay_source_paths(broken)['Host_claim_copy']['all_edges_present'])
+
     def test_stamped_copy_includes_shared_constructor_frame(self):
         from stack_audit import relay_source_paths
         names=['audio_pcm_endpoint_produce','audio_pcm_source_poll_observed','audio_submit_source_before','submit',
