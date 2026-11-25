@@ -1,0 +1,325 @@
+{
+  "version": 1,
+  "source_commit": "9bc14a4a7491a8bdc612feb30f4cb3e92ad70bcf",
+  "baseline_source_commit": "5b7b4863eb8c1b8e8850bb7ea5b46d97ef80cdd5",
+  "scope": "coalesce rearming of an already-fired source target in split timer1 profile",
+  "images": {
+    "A": [
+      {
+        "arm": "A",
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-source-deadline-lanes-node1-20261125-r2",
+        "manifest_sha256": "a5745525c8d46013568ca5a18f35e7941ce73091fac1e08ac0041a78fa0a3f7e",
+        "files": {
+          "acb-timeout-link-audit.json": "75c23fb8c501cb4785d771ee2239d23530573bc007a5f7a06138893f8102c95e",
+          "controller-overlay/libbgtp.a": "1444464bdfb4c14d535802ec9458c297cdb2515cdd85b4b58cb14ee7bd32f04e",
+          "host-overlay/libbth_gle.a": "80725e13f7ec586339b062324b72a68a03936628bde207b628d89c34e50e5216",
+          "irq-queue-link-audit.json": "b0b2b3af881ea44107c271f4e5112381858fd633f18662729e92e7ff207b9d4f",
+          "native-prepare-code.bin": "46ac0a737b33e60b6c213a77985fde24e03d0e057fb24ca0b7d2ed283d300e31",
+          "native-prepare-placement.json": "73100a92667c556c53030878823d00b906d5222b89b87086afdfac6fff4d32d2",
+          "pcm-session-link-audit.json": "ff591af61880d195c5767980478fc59e18f4daa79f9084c2e4917f5c33ba0c0d",
+          "relay-source-link-audit.json": "f7b2e071c57f21a911c2ae375b35346800b18285bccd7c073f6f31977301fff3",
+          "response-priority-link-audit.json": "103916b51243afbcda721f6aa34151c1ee933086d7d551c41ce62f79041cfb44",
+          "rx-wake-drain-link-audit.json": "58c4108c192ffb96c3573a070dcaaaa2b4ebe70d76cb138f8ae5e040d8095630",
+          "service-timing-link-audit.json": "bcb514744e2b8cfc10f45655c029b426f57c03719f51a42dce680a9eb0e064ad",
+          "source-core-dispatch-link-audit.json": "f2e4d2dd5bc1251522ee89244201ab80b6886cb4d2be48827ffa6a4f5d429ccd",
+          "source-core-entry-link-audit.json": "7518d1b79a609caa398bc9a8a540e27d97350d8bb99e1e7d451f4e3f4026417c",
+          "source-release-link-audit.json": "3ef7b99611b97e1fadd45ef43b04773810f8f2f1db3dc2861378a5ee63aae944",
+          "ssap-handoff-link-audit.json": "c2c8ec02992be38f22e1055826e85633c40121547705a1849beb205bcebd6397",
+          "ws63-audio-app.fwpkg": "911cc7dde4866c340ce77307eccf46e88cec0318637cb887a8ce9cf5f65d93b2",
+          "ws63-audio-sign.bin": "73077f995c7ef51b72fe10f85aca43d025243e254d82f5b374cd382a393dccf4",
+          "ws63-audio.elf": "761191473df85043713f9c61841a84f5b6bfd36d1964ad4ead99ad75fd5d2cbb",
+          "period-irq-clock-link-audit.json": "f0e86bcda48fe88bd446c904c58aad876ce465db449d9b7f7cf4aba573cd00ad",
+          "tx-timeout-clock-link-audit.json": "de594fcaad9d34d5478b5a22fe38097d21a2b3604f64fd1e7387ee171926e433",
+          "source-preclaim-trace-link-audit.json": "73d80dbcaae3b4524baf9540cd5d38a0e12048c3a6bcaaadd3c6348851c0c228",
+          "source-timer-link-audit.json": "7bc976bec0b1e87cfda8e374151042532476cd211d83c41622140150b0fc2f56"
+        },
+        "image_bytes": 1758912,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4055040,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1758912,
+            "address": 2293760,
+            "burn": 1758912,
+            "kind": 1
+          }
+        ]
+      },
+      {
+        "arm": "A",
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-source-deadline-lanes-node2-20261125-r2",
+        "manifest_sha256": "9872ba35b05cc80728a992d29c071547a254f7865b3a25197b32aa47f9649a48",
+        "files": {
+          "acb-timeout-link-audit.json": "a9cb500cb5082eeab5d031666d78b70bff8317f86ceb1641dfa6385935b66692",
+          "controller-overlay/libbgtp.a": "a2390cf7e26343465526c4b6703bca0722f0f4ee96310ed3c8de897b2b20b8ac",
+          "host-overlay/libbth_gle.a": "f2da2b0e892adbc75d821a0339a21bd3dcb7dde307a0e5922c895040b62dc088",
+          "irq-queue-link-audit.json": "a28539216f8675c349bd0cf3dfdf56300d12ce65dda30d93d22def2b7961e436",
+          "native-prepare-code.bin": "9fd78f8550e74e903d1a388fc23a8d38585c72e4901f4b26cfc90b7687eae883",
+          "native-prepare-placement.json": "b928f7b40b906993cbd4dc49900db890dd39aba474f21b940d4ce79173bb3d8e",
+          "pcm-session-link-audit.json": "1a9b4047a54230c6b842904e214580985796a4f72247d2191e085451429c2fd3",
+          "relay-source-link-audit.json": "2d5b43d63ae718e9e957dc072a76fef6f6962a805799316246361d95b788cc41",
+          "response-priority-link-audit.json": "f75375c0c7b076d10dc71f627f80c2061bd3b39781a9d3b7f8ddca7534ccaacd",
+          "rx-wake-drain-link-audit.json": "36af1a8410651675c2374adcd09b52a656934aa0a228de2de559537c2441a1c4",
+          "service-timing-link-audit.json": "b86dd35800279eecaf007822c22470945f5a8c17e87a14e01431200c04a57306",
+          "source-core-dispatch-link-audit.json": "ea53f99711b86059cd9c8813c6843bfc0a291208270e74fbaa7670ad2d9bdade",
+          "source-core-entry-link-audit.json": "613ebc957786a6935e809f7de7d71966329d910807eb19de4479f0e1338f217e",
+          "source-release-link-audit.json": "22bf06b53f048246ae3e434519f1b29845795c18bb01d5a89ab22d0b31ca9bb9",
+          "ssap-handoff-link-audit.json": "c2c8ec02992be38f22e1055826e85633c40121547705a1849beb205bcebd6397",
+          "ws63-audio-app.fwpkg": "7811cb121a50d5fa668770808c16edfca18494e8b5338b6f8e67e43b8e59426f",
+          "ws63-audio-sign.bin": "c0e323f368e48f386f5c38a9495a11d7cfaa9edd2598dfad1b28a7060fd248e4",
+          "ws63-audio.elf": "28e4e3ed8d39fbaa74796cdc106edf73d3765f730edabdf87060b2c0268c348d",
+          "period-irq-clock-link-audit.json": "f0e86bcda48fe88bd446c904c58aad876ce465db449d9b7f7cf4aba573cd00ad",
+          "tx-timeout-clock-link-audit.json": "cbf120ff10eb1c1794b3f201bd8f37103a99710e23363efb26864187b2d42a7c",
+          "source-preclaim-trace-link-audit.json": "1052e028ee329d70751d489e0685ed153b16d85db6057910f39b38f736b01e41",
+          "source-timer-link-audit.json": "39cf9a77009fccf331a138c537d3da3218b56440bf3ffbc5187fee461a54f5e2"
+        },
+        "image_bytes": 1758976,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4055040,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1758976,
+            "address": 2293760,
+            "burn": 1758976,
+            "kind": 1
+          }
+        ]
+      }
+    ],
+    "B": [
+      {
+        "arm": "B",
+        "node": 1,
+        "build": "artifacts/ws63-audio/build-source-wake-once-node1-20261125-r1",
+        "manifest_sha256": "0bc66ab557d5e15e4e04d026587177ef25934ae960e599e73a8b34eba825f6a8",
+        "files": {
+          "acb-timeout-link-audit.json": "aedba56ab331f8a9ea07f41c3333f2a2b9f107c5df2d12112f8dbfb4e2d9ba5c",
+          "controller-overlay/libbgtp.a": "73adc0189702572f0964b564aaa7874bf76474dc78907b30ea6bc905b4571e62",
+          "host-overlay/libbth_gle.a": "68e1538981a1608b71f67d77013d5a99aaaa831d33ff58eab4d52dbb2571c2f1",
+          "irq-queue-link-audit.json": "15c06974b826b7387422496e4a375bf9c7c4c750b69a80612695c902db732f51",
+          "native-prepare-code.bin": "1899f68d38769548c365bdb2cb0527975e2798c91c7d2156a22053a58e7decea",
+          "native-prepare-placement.json": "378e015e927e765ebb00c8644528128142a34715b284b92fd99f071cafd1bb2c",
+          "pcm-session-link-audit.json": "d0f85121456e59d9984c674a63afd64216614245996aeafe62d2ea1619be08ac",
+          "relay-source-link-audit.json": "8c694eea4938fd182db38f7103a3892b4c57c0d6af699daed86d551d948acc3a",
+          "response-priority-link-audit.json": "71dbc619d6ec8ac2a2b053d0e4b5b8b226aeca9343d59a8c68e1172bd51bcfcf",
+          "rx-wake-drain-link-audit.json": "2f0907c9127eb47c4484207ec4a71aed5dd0e1bccae836b88850372c83913f2c",
+          "service-timing-link-audit.json": "f9f282c9de040d603c7b5875fb3dafff5f94c242b5b3507bbb7f56c997c7c02b",
+          "source-core-dispatch-link-audit.json": "9e1157b70344cacef365e9e9f658ca0c220f764d323471949e49858fe151898b",
+          "source-core-entry-link-audit.json": "e9fc8dfda7c6fe9786f9fd7e69523afb28c6e5ff5a0193876ff89beb2280e989",
+          "source-release-link-audit.json": "2274b9cfbf24acf3901be1bd3e04b1f9bcf4b1c0fcc5dfb2cf76ceb5769f51d9",
+          "ssap-handoff-link-audit.json": "c2c8ec02992be38f22e1055826e85633c40121547705a1849beb205bcebd6397",
+          "ws63-audio-app.fwpkg": "49da4eaf2ac3697f600051d7cbf7232a22fa81deec4df203659e5f503b040997",
+          "ws63-audio-sign.bin": "e886ff5a7967341723b6c17ddefad0f988abcf4c2a6a3e8bf217c2d4f166291e",
+          "ws63-audio.elf": "4db0e75e4b2ed69031b1b515b3cf7a974d8e1eb2a3bf7c8d8a516d7cfd073345",
+          "period-irq-clock-link-audit.json": "f0e86bcda48fe88bd446c904c58aad876ce465db449d9b7f7cf4aba573cd00ad",
+          "tx-timeout-clock-link-audit.json": "895bfcfbc05fd6a524528561093dfefa5e288b3d4a2721fdd7076090f1f7bf23",
+          "source-preclaim-trace-link-audit.json": "69d1a3e9497a5db7032cb5e544f9597e10eaa3875b1f08eec386a3d919af67e9",
+          "source-timer-link-audit.json": "3e84bbaf57245137f7b0be36479ad703fe39f363295d4c801b590c0f0cf76b39"
+        },
+        "image_bytes": 1759104,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4055040,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1759104,
+            "address": 2293760,
+            "burn": 1759104,
+            "kind": 1
+          }
+        ]
+      },
+      {
+        "arm": "B",
+        "node": 2,
+        "build": "artifacts/ws63-audio/build-source-wake-once-node2-20261125-r1",
+        "manifest_sha256": "7cbbe542df4b071e145fd93f9825f183f1fdd28c419582881ea5360374f1b99a",
+        "files": {
+          "acb-timeout-link-audit.json": "cd6bba6805457055dc83a5fb1adab8414b1a5cc0388c5a058d395cc17e1f0321",
+          "controller-overlay/libbgtp.a": "6cd1fb6b76f62a4aac7a940c4253a1e81c295d7db452a4fcaeefd971a4f30134",
+          "host-overlay/libbth_gle.a": "45742621d357bc720cefcd984fbfb919d24f4bb229cb7d58985c31bcef4d2e9c",
+          "irq-queue-link-audit.json": "3aab288dd9e2421c75bdbc219fa77b3151d50254cf470bb94a18d15ab9b6edef",
+          "native-prepare-code.bin": "3733b75ded02328efbee57e854e37017aea8617534508da7087792e6335b28c2",
+          "native-prepare-placement.json": "1582a3bc2a714b3bdb2bcd40a0c26198acaca0ba75ac94d0834ebdc0f98716eb",
+          "pcm-session-link-audit.json": "d80a890e60e9546d9f0e5cad29886ac8a2d79e0e9bd35f5d61ad78a4234191e1",
+          "relay-source-link-audit.json": "dc93919bbe055de3edac5630011652f22e48cb513d159f15d4d536710d905c93",
+          "response-priority-link-audit.json": "abf9c02f37162200c5aafa97f7df5d6c7c4851992d4bc9cc4a6161e06ea26e93",
+          "rx-wake-drain-link-audit.json": "5551ca517aef2cece29654a645867f7423064dc8ba632c7fdb3d335d5fcbb9de",
+          "service-timing-link-audit.json": "c7f876f41311e1484838e69719af054630f656c9c4dcad2a6d70093b74d48ef9",
+          "source-core-dispatch-link-audit.json": "0c8d7acc2df1c0602f9ac3ce5675eaa55a5711e04fc54650c12e2d87f03b167a",
+          "source-core-entry-link-audit.json": "08eed76e0cac27370eba4ed6e80269f5e8cf37fc8c0fe6e1decaf6cd7f31fa34",
+          "source-release-link-audit.json": "cdf5ff110b083487937c188f79096b8c3ecd1d521d06b730a85c0d746f4b89b9",
+          "ssap-handoff-link-audit.json": "c2c8ec02992be38f22e1055826e85633c40121547705a1849beb205bcebd6397",
+          "ws63-audio-app.fwpkg": "ed6759433807b0dd141d74fd39ef35e02a830925830fcf99bbb154de829bb07f",
+          "ws63-audio-sign.bin": "0cbd2513fca04311d68e691f6a1f8f7f9d7f4c4b96cb901e3c3df997554238e4",
+          "ws63-audio.elf": "92ce60c8c7a1c0d2ea0f48d43bdcf1ed8a47c8256339898cc0ea859cce51eeb4",
+          "period-irq-clock-link-audit.json": "f0e86bcda48fe88bd446c904c58aad876ce465db449d9b7f7cf4aba573cd00ad",
+          "tx-timeout-clock-link-audit.json": "05c8bf669370499e9fd6bcdab8175bca71ef08beb34ea906ef9cdc318e6d2129",
+          "source-preclaim-trace-link-audit.json": "d3d3e3da5e5838a4574fa9543e67170b4e98d0768c3ef450f6237417cbf9a5e2",
+          "source-timer-link-audit.json": "6ee09d1df6560c29542cd4b7dbb8f813613dd2291441ae9057d0a1140d04ced6"
+        },
+        "image_bytes": 1759232,
+        "application_begin": 2293760,
+        "erase_aligned_application_end": 4055040,
+        "package_sections": [
+          {
+            "name": "loaderboot.bin",
+            "offset": 116,
+            "size": 31808,
+            "address": 0,
+            "burn": 2097152,
+            "kind": 0
+          },
+          {
+            "name": "ws63-audio-sign.bin",
+            "offset": 31940,
+            "size": 1759232,
+            "address": 2293760,
+            "burn": 1759232,
+            "kind": 1
+          }
+        ]
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "arm": "B",
+      "G": "23121301",
+      "T": "23121305"
+    },
+    {
+      "index": 2,
+      "arm": "B",
+      "G": "23121305",
+      "T": "23121301"
+    }
+  ],
+  "nominal_source_ms_per_stream": 3000,
+  "streams": 2,
+  "UART_observation_seconds": 40,
+  "hardware_retries": 0,
+  "RF_capture": false,
+  "application_begin": 2293760,
+  "readback_end": 4055040,
+  "readback_scope": "each image entire own sector-aligned application span;readback_end is maximum,not assumed FF in another image unwritten tail",
+  "hold": [
+    "320B/10ms/BODY323/MIC4/align4/EM guard",
+    "60ms/r1/local2ms/credit2/PHY/slots/source phase unchanged",
+    "normal local/peer DRAIN,retained START/RELEASE",
+    "producer25,Host11,BT1 and all other task priorities unchanged",
+    "existing prepare SRAM;submit O2/SRAM and RX checked-copy remainOFF"
+  ],
+  "difference": "retain the source IRQ target after firing, allow one existing Host reoffer, retain Host and relay fallback",
+  "runtime_dispatch": {
+    "address": 1573728,
+    "bytes": 100,
+    "registration_slot": 1587492,
+    "required": true
+  },
+  "gate": "original native/map/content/resource/whole-image/TaskCB gates plus v2 release/containing timer1 dispatch and final selection ledger and four exact same-token start brackets and exact RX wake ledger/exercise declaration;invalid final clock/saturated metadata stops later rounds; first real fault stops later rounds; no retries or quality waiver; source owner policy/cycle counters and actual active/busy retirement required;lease relationship/previous stop result reported separately",
+  "full_acceptance": false,
+  "goal_complete": false,
+  "readback_transport": "sequential 2000kHz AP1 per board,no reset/halt/write;before/after poll proves CPU state",
+  "failure": "first original safety/native/content/map/retirement/identity failure stops. Eight origin-bound scheduler windows, actual distinct timer leases retired and joint UART wake accounting with a typed skipped-rearm counter required",
+  "source_owner_version": 1,
+  "tool_inputs": {
+    "tools/ws63_audio/body_restart_evidence.py": "cbd984b2c747656687cb141202610863a83d5c8d582b2fe6adf14c0b64e7a521",
+    "tools/ws63_audio/tx_clock_evidence.py": "af7dfa0e8b5391983d63d54c37f12013ec65afe7844697de886159b7ba5b7174",
+    "tools/ws63_audio/pcm_profile.py": "9285d3b15e351ef7ab303ffe3b53e8796a8ba025e5aa28871671ca2047f8e6d6",
+    "tools/ws63_audio/relay_source_evidence.py": "905ba75b7f899c05fd95ca67d9f789a08fdfccce402abff9675eb5b617aa799d",
+    "tools/ws63_audio/analyze_control.py": "777d19b2f151b36a513f35724ef07ed23860fcd57913db3808345491814452a5",
+    "tools/ws63_audio/stack_audit.py": "c66a68885c59dfac5c9922a4a38d6135ab274519002d0f5473a66faeb0a44b60",
+    "tools/ws63_audio/source_distribution_evidence.py": "555a9b51858fcd2731bca67f7ba6d43bdad18f698561ee1aa7d9c1933f86cb2b",
+    "tools/ws63_audio/event_fence_evidence.py": "b86771be2f656e793664e663abe6f53477e53ab1cdc49f9cd5943d57145d13d0",
+    "tools/ws63_audio/source_owner_accounting.py": "c13ff49b8341d29545ce9a0cbe2486f630df095a998d1b0e67480c4a3f22cd03",
+    "tools/ws63_audio/runtime_image.py": "91a908e2f7baa1cdc170ea89596ce4ec58a4d9306d81c774b6a499516bbda71a",
+    "tools/ws63_audio/periodic_native_snapshot.py": "54a042673caba2bc3f57540f0deb1b0c37ffe8a0bdac1a691a0de4a6583d2120",
+    "tools/ws63_audio/pcm_session_evidence.py": "8c0f7396f9d099d02dcc0a653a31ff901fb667c76c0eb340d4ad2c7e17db34ab",
+    "tools/ws63_audio/retired_task_owners.py": "4f9765bbd95e9c8bf16b9f0386b811a0b588a9eb6adb9c50deb0316a4fd9a33e",
+    "tools/iso_probe/serial_flash.py": "d9ec44d31cf2e05898f2537e6bd62cd0475b6c8ee8202b0ae314fa274c606d1a",
+    "tools/ws63_audio/provenance.py": "9341a380ab7ef6d9b4cb9be58bfb4e4db206dfb5286ff8bc2657e7288fca8945",
+    "tools/ws63_audio/review_pcm_round.py": "75e35da2e307ab5d22c62a00c3f6cd29eb807ebbfe5b938fb5eabda32af3aa71",
+    "tools/ws63_audio/service_timing_evidence.py": "b833c37511169f85e7817700e2995a4a48c0f63e867315655af23d172f1f9110",
+    "tools/ws63_audio/control_campaign.py": "676f313fe8cce8faffbeb8701aa1e1410caab88ec3f994dfb9a4d67fac4c1fe2"
+  },
+  "baseline_reference_only": "historical A role pair archived; finite B results do not establish causality",
+  "SDK_identity": {
+    "path": "artifacts/ws63-audio/source-wake-once-sdk-20261125-r1/SDK-identity.json",
+    "sha256": "6a2715e166db9a847e3de0850297dd50363e8424b84fdd6587c8ec1e7a569244"
+  },
+  "source_slot_version": 1,
+  "first_stop_condition": "first original safety/native/content/map/retirement/identity failure stops. Eight origin-bound scheduler windows, actual distinct timer leases retired and joint UART wake accounting with a typed skipped-rearm counter required",
+  "preflight": {
+    "resources": "artifacts/ws63-audio/source-wake-once-hardware-20261125-r1/preflight/pair-resources.json",
+    "resources_sha256": "1a766e090a0c690964a9ee88ea065fef6c4b207d737c2900d55c1d3c7a9161aa",
+    "runtime_summary": "artifacts/ws63-audio/source-preclaim-irq-hardware-20261125-r1/preflight-runtime/summary.json",
+    "runtime_sha256": "c37b022ac189767fad60a6b6a9495a6cb7e1adab29180101cb64cdf84e445bd0",
+    "custody": "artifacts/ws63-audio/source-preclaim-irq-hardware-20261125-r1/preflight-custody/snapshot.json",
+    "custody_sha256": "51bdb806d97117de1c78e69fa2e881b1fface84b5f8a71ca96ceed2a6fff1f8a",
+    "previous_custody": "artifacts/ws63-audio/source-deadline-lanes-hardware-20261125-r1/final-custody/snapshot.json",
+    "previous_custody_sha256": "f73ae64bdda9a7fa9cdf6901b49095c5adf891b58b674b3d842f59930bf52cdd"
+  },
+  "original_backups": {
+    "23121301": {
+      "path": "artifacts/ws63-iso/initial/flash-backups/23121301-flash-0x200000-0x400000.bin",
+      "begin": 2097152,
+      "end": 6291456,
+      "length": 4194304,
+      "filename_second_hex_is_length_not_end": true,
+      "sha256": "1f8b928866183e929ab0c2b121cc5c2c2e9b4ddca69b8d6e65e04d570abf250b",
+      "restore": "retained original image;normal tool app-only candidate rollback available;no boot/calibration/NV/eFuse writes"
+    },
+    "23121305": {
+      "path": "artifacts/ws63-iso/initial/flash-backups/23121305-flash-0x200000-0x400000.bin",
+      "begin": 2097152,
+      "end": 6291456,
+      "length": 4194304,
+      "filename_second_hex_is_length_not_end": true,
+      "sha256": "226fe904baee632e2c1d43f60c0efb28b5ed9588717bc39086918b3c3fbb56cc",
+      "restore": "retained original image;normal tool app-only candidate rollback available;no boot/calibration/NV/eFuse writes"
+    }
+  },
+  "source_borrow_exact_boundary_forced_in_hardware": false,
+  "planned_controlled_PCM_rounds": 2,
+  "native_period_irq_clock_version": 1,
+  "IRQ_clock_boundary_forced_on_hardware": false,
+  "pcm_source_accounting_version": 1,
+  "application_partition_preflight": {
+    "path": "artifacts/ws63-audio/source-preclaim-irq-hardware-20261125-r1/application-preflight/summary.json",
+    "sha256": "773666a9d8cc12c182d2cb707da8f2e7cd4ad1d34d2a0f6f37cf0aba58ba5b9b"
+  },
+  "pcm_source_timer_version": 2
+}
