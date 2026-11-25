@@ -213,6 +213,36 @@ int main(int argc,char **argv)
         assert(transmissions==1 && endpoint.submitted==1 && core.stats.credits==2);
         relay_finish();
     }
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    else if(mode>=24 && mode<=26) {
+        relay_setup(1);
+        uint64_t due=endpoint.origin;
+        clock_us=due-1000;
+        assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
+        clock_us=due+400;preempt_with_prepare=1;try_host_claim=mode-23u;
+        relay_run(0);
+        assert(!preempt_with_prepare && !try_host_claim && !relay_queued && !source_attempt.pending);
+        assert(transmissions==(mode==24) && endpoint.submitted==transmissions);
+        if(mode==26) {
+            task_id=15;source_run_closed(2);
+            assert(!source_owner.prepared_done && !source_owner.status.busy &&
+                !core.source_borrows && !core.stats.tx_used && core.stats.credits==2);
+        } else {
+            clock_us=due+1300;
+            assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending==(mode==25));
+            relay_run(0);ws63_native_work_stats stats;ws63_native_work_get_stats(&stats);
+            assert(stats.prepare_used==1 && stats.host_prepare_used==(mode==24));
+            assert(transmissions==1 && endpoint.submitted==1 && core.stats.credits==2);
+            task_id=15;ws63_source_job_stats job_stats;ws63_source_job_sample job;
+            assert(ws63_native_work_source_read(0,&job_stats,&job)==AUDIO_OK &&
+                job_stats.completed==1 && job.valid && job.phase_mask==7);
+            if(mode==24)assert(job.host_enter_us<job.host_claim_us && job.generated_us<=job.host_claim_us &&
+                job.host_claim_us<=job.submit_enter_us && job.submitted_us<=job.flush_enter_us);
+            else assert(!job.host_claim_us && job.producer_exit_us<=job.host_enter_us);
+        }
+        relay_finish();
+    }
+#endif
 #endif
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_PREPARE

@@ -2236,6 +2236,16 @@ void ws63_audio_control_poll(void *unused)
         WS63_HOST_STAGE(WS63_STAGE_SOURCE);
         pcm_clock_observe(t);
         int pcm_result=0;
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+        if(!priority_ran && connected && !down) {
+            int claimed=audio_pcm_endpoint_claim_prepared(generation);
+            if(claimed<0){fail("pcm_host_source_claim",(unsigned)claimed);return;}
+            if(claimed) {
+                pcm_result=pcm_priority_pass(&priority_ran,NULL);
+                if(pcm_result<0 || !priority_ran){fail("pcm_host_source_note",pcm_result<0?(unsigned)pcm_result:0);return;}
+            }
+        }
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
         if(!priority_ran) {
 #endif

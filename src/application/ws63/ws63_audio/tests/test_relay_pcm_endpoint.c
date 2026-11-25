@@ -26,6 +26,9 @@ void osal_irq_restore(unsigned k){assert(irq_depth==k+1);irq_depth=k;}
 #ifdef WS63_AUDIO_PCM_RELAY_READY_PRIORITY
 #include "los_task.h"
 static unsigned preempt_with_prepare;
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+static unsigned try_host_claim;
+#endif
 uint16_t LOS_TaskPriGet(uint32_t tid)
 {
     assert(irq_depth && (tid==11 || tid==15));
@@ -142,6 +145,21 @@ static void relay_host(void *unused)
         task_id=11;assert(ws63_native_work_kick()==AUDIO_E_BUSY);
         task_id=15;assert(source_owner.prepared_at==due+400 && !source_attempt.pending &&
             !core.stats.tx_used && core.stats.credits==2 && !source_owner.status.attempts && !relay_queued);
+    }
+#endif
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    if(try_host_claim) {
+        unsigned expected=try_host_claim;try_host_claim=0;
+        if(expected==2){
+            order_receive_result=AUDIO_OK;order_receive_due=clock_us+300;
+        } else if(expected==3) {
+            assert(audio_request_stop(&core,AUDIO_STOP_DRAIN)==AUDIO_OK);
+        }
+        int took=audio_pcm_endpoint_claim_prepared(endpoint.parent_generation);
+        assert(took==(expected==1));
+        assert(expected!=1 || (core.stats.tx_used==1 && source_attempt.pending &&
+            !relay_queued && source_attempt.host_claimed));
+        order_receive_result=AUDIO_E_BUSY;
     }
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER

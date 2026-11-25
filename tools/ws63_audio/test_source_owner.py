@@ -129,6 +129,19 @@ class SourceOwner(unittest.TestCase):
             with self.subTest(field=field),self.assertRaises(ValueError):
                 owner_policy(dict(build,**{field:value}))
 
+    def test_host_claim_preserves_actual_host_entry_and_prepare_end(self):
+        from relay_source_evidence import producer_clocks,source_service_us
+        job=dict(due_us=100,generated_us=160,host_enter_us=125,host_exit_us=300)
+        relay=dict(producer_enter_us=135,producer_exit_us=160,host_claim_us=200)
+        recorded=producer_clocks(job,relay)
+        self.assertEqual(recorded['host_enter_us'],125)
+        self.assertEqual(recorded['producer_exit_us'],160)
+        self.assertEqual(source_service_us(recorded),200)
+        for invalid in (dict(relay,host_claim_us=124),dict(relay,host_claim_us=301),
+                        dict(relay,producer_exit_us=161),dict(relay,host_claim_us=True),
+                        dict(relay,host_claim_us=0)):
+            with self.assertRaises(ValueError):producer_clocks(job,invalid)
+
     def test_typed_complete_accounting_not_delivery(self):
         data,windows=fixture();result=owner_observation(data,windows,1)
         self.assertTrue(result['observation_pass']);self.assertFalse(result['full_acceptance'])

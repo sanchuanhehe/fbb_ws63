@@ -4380,6 +4380,18 @@ endforeach()
 target_compile_definitions(test_source_ready_prepare_endpoint PRIVATE WS63_AUDIO_PCM_RELAY_READY_PRIORITY=1)
 add_test(NAME source_ready_prepare_preempts_host_in_fixture COMMAND test_source_ready_prepare_endpoint 23)
 
+add_executable(test_source_host_claim_endpoint tests/test_source_owner_endpoint.c platform/ws63_native_work.c platform/ws63_control_journal.c)
+foreach(property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_OPTIONS LINK_LIBRARIES)
+    get_target_property(host_claim_property test_source_ready_prepare_endpoint ${property})
+    if(host_claim_property)
+        set_target_properties(test_source_host_claim_endpoint PROPERTIES ${property} "${host_claim_property}")
+    endif()
+endforeach()
+target_compile_definitions(test_source_host_claim_endpoint PRIVATE WS63_AUDIO_PCM_HOST_SOURCE_CLAIM=1)
+add_test(NAME host_claims_one_prepared_source_in_existing_callback COMMAND test_source_host_claim_endpoint 24)
+add_test(NAME host_claim_defers_to_urgent_receive COMMAND test_source_host_claim_endpoint 25)
+add_test(NAME host_claim_rejects_stopped_source_and_retires_scratch COMMAND test_source_host_claim_endpoint 26)
+
 # Exercise Host note import before actual endpoint TX-zero tracing, including
 # STOP before the queued Host item. Same C and work fixture, distinct core ABI.
 add_executable(test_source_owner_zero_endpoint tests/test_source_owner_endpoint.c platform/ws63_native_work.c platform/ws63_control_journal.c)

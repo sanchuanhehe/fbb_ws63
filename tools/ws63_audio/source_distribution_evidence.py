@@ -372,7 +372,9 @@ def critical_path(timing):
             if r['result']!=result or r['observed_us']!=observed:
                 raise ValueError('receipt/result/clock contradiction')
             parts=prefix['intervals_us'];flush_begin=f['backend_us']-parts['session_refresh']
-            points=[('due',j['due_us']),('generation_complete',j['generated_us']),('Host_entry',j['host_enter_us']),
+            from relay_source_evidence import source_service_us
+            service='Host_claim' if j.get('host_claim_us') else 'Host_entry'
+            points=[('due',j['due_us']),('generation_complete',j['generated_us']),(service,source_service_us(j)),
                 ('flush_entry',flush_begin),('session_refresh_done',f['backend_us']),('SDU_claim_before',r['before_us']),
                 ('SDU_claim_after',r['after_us'])]
             if a is not None:
@@ -455,7 +457,8 @@ def preclaim_observation(path,dispatch,arm,trace=None,scheduler=None):
             if (core['backend_us'],core['return_us'])!=(t['session_refresh_done'],t['TX_drain_return']) or not (
                 core['backend_us']<=core['entry_us']<=dispatch_at<=t['SDU_claim_before']<=t['SDU_claim_after']<=core['return_us']):
                 raise ValueError('same-ticket core entry, dispatch and receipt do not bracket')
-            stages=[(s,t[s]) for s in ('due','generation_complete','Host_entry','flush_entry','session_refresh_done')]
+            service='Host_claim' if 'Host_claim' in t else 'Host_entry'
+            stages=[(s,t[s]) for s in ('due','generation_complete',service,'flush_entry','session_refresh_done')]
             stages.extend((('core_entry',core['entry_us']),('core_dispatch',dispatch_at)))
             sample=extra.get(identity)
             if extra:

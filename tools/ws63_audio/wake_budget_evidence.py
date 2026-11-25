@@ -310,7 +310,10 @@ def source_job_observation(data,parent,stream,*,relay_version=0,accounting_versi
                     before=b[0]['before_us']
                     snapshot=b[0]['accepted_us']
                     if accounting_version:
-                        identity &= r['generated_us']<=before<=r['producer_exit_us']<=snapshot<=r['host_exit_us']
+                        if r.get('host_claim_us'):
+                            identity &= r['host_claim_us']<=before<=snapshot<=r['host_exit_us']
+                        else:
+                            identity &= r['generated_us']<=before<=r['producer_exit_us']<=snapshot<=r['host_exit_us']
                     else:
                         identity &= r['generated_us']<=before<=snapshot<=(r['producer_exit_us'] if relay_version else r['host_exit_us'])
                 identity &= len(a)==len(b)==1
@@ -318,7 +321,10 @@ def source_job_observation(data,parent,stream,*,relay_version=0,accounting_versi
                 a=[s for s in rejected if (s['generation'],s['index'],s['generated_us'])==key and s['planned_us' if relay_version else 'due_us']==r['due_us'] and s['result']==r['result'] and s['irq']==0]
                 identity &= len(a)==1
                 if accounting_version and len(a)==1:
-                    identity &= r['generated_us']<=a[0]['attempted_us']<=r['producer_exit_us']<=a[0]['observed_us']<=r['host_exit_us']
+                    if r.get('host_claim_us'):
+                        identity &= r['host_claim_us']<=a[0]['attempted_us']<=a[0]['observed_us']<=r['host_exit_us']
+                    else:
+                        identity &= r['generated_us']<=a[0]['attempted_us']<=r['producer_exit_us']<=a[0]['observed_us']<=r['host_exit_us']
             samples.append(dict(index=r['index'],ticket=r['ticket'],post=r['post'],result=r['result'],
                 planned_to_host_return_us=r['host_exit_us']-r['due_us'],
                 host_callback_us=r['host_exit_us']-r['host_enter_us'],
@@ -398,7 +404,7 @@ def post_phase_observation(data,parent,stream,*,relay_version=0,retained_cycles=
         old.update(value)
     def intervals(p,j,ceiling):
         origin=j.get('producer_enter_us',j['host_enter_us'])
-        producer_end=j['producer_exit_us'] if accounting_version else ceiling
+        producer_end=j['producer_exit_us'] if accounting_version and not j.get('host_claim_us') else ceiling
         if p['mask']==0:
             if (not origin<=p['generation_enter_us']<=j['generated_us']<=min(producer_end,ceiling) or
                 j.get('result',p.get('submit_result',0))==0 or
@@ -407,6 +413,7 @@ def post_phase_observation(data,parent,stream,*,relay_version=0,retained_cycles=
             return dict(control_prefix_us=None if relay_version else p['generation_enter_us']-j['host_enter_us'],generation_us=j['generated_us']-p['generation_enter_us'],
                 prepare_submit_us=None,submit_us=None,before_flush_us=None,flush_us=None)
         if (p['mask'] not in (1,3,7) or not origin<=p['generation_enter_us']<=j['generated_us']<=p['submit_enter_us']<=p['submitted_us']<=min(producer_end,ceiling) or
+            j.get('host_claim_us',0)>p['submit_enter_us'] or
             p['mask']==1 and (p['flush_enter_us'] or p['flush_return_us'] or p['flush_result']) or
             p['mask']>=3 and not p['submitted_us']<=p['flush_enter_us']<=ceiling or
             p['mask']==3 and (p['flush_return_us'] or p['flush_result']) or

@@ -168,7 +168,11 @@ audio_result audio_pcm_source_prepare(audio_pcm_source *s,uint32_t lease,uint64_
     if(notify)notify();
     return r;
 }
-audio_result audio_pcm_source_poll_observed(audio_pcm_source *s,uint32_t lease,uint64_t now,audio_pcm_source_record *out)
+#if defined(WS63_AUDIO_PCM_HOST_SOURCE_CLAIM) && defined(__GNUC__) && !defined(__clang__)
+__attribute__((noinline,noclone))
+#endif
+static audio_result source_poll_owned(audio_pcm_source *s,uint32_t lease,uint64_t now,audio_pcm_source_record *out,
+    unsigned prepared_only)
 {
     if(!s || !s->context || !lease || !output_ok(s,out,sizeof(*out)))return AUDIO_E_ARGUMENT;
     audio_context *c=s->context;
@@ -177,10 +181,12 @@ audio_result audio_pcm_source_poll_observed(audio_pcm_source *s,uint32_t lease,u
     uint32_t index;
     audio_result r=source_index(s,lease,now,&index);
     if(r!=AUDIO_OK){c->backend.unlock(c->backend.user,key);return r;}
+    unsigned prepared=s->prepared_done && s->prepared_index==index && s->prepared_done<=now;
+    if(prepared_only && !prepared){c->backend.unlock(c->backend.user,key);return AUDIO_E_BUSY;}
     s->status.busy=1;++c->source_borrows;
     audio_pcm_source_record record={.lease=lease,.index=index,.skipped=index-s->status.next,
         .scheduled_us=s->config.origin_us+(uint64_t)index*s->config.format.interval_us,.entered_us=now};
-    if(s->prepared_done && s->prepared_index==index && s->prepared_done<=now) {
+    if(prepared) {
         record.entered_us=s->prepared_at;record.generated_us=s->prepared_done;
         record.prepared=1;record.generated=1;
     }
@@ -224,3 +230,9 @@ audio_result audio_pcm_source_poll_observed(audio_pcm_source *s,uint32_t lease,u
     if(notify)notify();
     return r;
 }
+audio_result audio_pcm_source_poll_observed(audio_pcm_source *s,uint32_t lease,uint64_t now,audio_pcm_source_record *out)
+{ return source_poll_owned(s,lease,now,out,0); }
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+audio_result audio_pcm_source_claim_prepared(audio_pcm_source *s,uint32_t lease,uint64_t now,audio_pcm_source_record *out)
+{ return source_poll_owned(s,lease,now,out,1); }
+#endif

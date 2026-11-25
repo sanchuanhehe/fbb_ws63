@@ -27,7 +27,7 @@ TRANSPORT_REVISIONS+=('pcm_irq_queue_version',)
 TRANSPORT_REVISIONS+=('pcm_relay_ready_priority_version',)
 TRANSPORT_REVISIONS+=('pcm_core_dispatch_version','native_prepare_sram_version','pcm_submit_sram_version','pcm_cycle_tx_reject_version','pcm_submit_o2_version','pcm_rx_handoff_copy_version','pcm_source_distribution_version','pcm_source_core_entry_version','pcm_normal_stop_version')
 TRANSPORT_REVISIONS+=('pcm_preclaim_trace_version','pcm_preclaim_irq_version')
-TRANSPORT_REVISIONS+=('pcm_source_timer_version','pcm_source_prepare_version')
+TRANSPORT_REVISIONS+=('pcm_source_timer_version','pcm_source_prepare_version','pcm_host_source_claim_version')
 
 
 def rx_handoff_copy_policy(build):

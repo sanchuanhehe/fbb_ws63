@@ -16,6 +16,11 @@ def owner_policy(build):
     if type(prepare) is not int or prepare not in (0,1) or prepare and (
             not version or not accounting or type(timer) is not int or timer!=3):
         raise ValueError('scratch preparation requires the owned source and independent cadence')
+    claim=build.get('pcm_host_source_claim_version',0)
+    ready=build.get('pcm_relay_ready_priority_version',0)
+    if type(claim) is not int or claim not in (0,1) or claim and (
+            not prepare or type(ready) is not int or ready!=1):
+        raise ValueError('Host claim requires the prepared source and the elevated relay')
     if version:
         from application_radio_role import normal_stop_policy
         if (normal_stop_policy(build)!=1 or type(build.get('pcm_body_psk4m_version')) is not int or
@@ -25,6 +30,27 @@ def owner_policy(build):
                  'pcm_defer_source_arm_version','pcm_publish_atomic_version','pcm_tx_controller_first_version','pcm_idle_timeout_version'))):
             raise ValueError('source owner requires serialized normal-STOP PSK4M; elevated relay requires scratch preparation')
     return version
+
+
+def source_service_us(job):
+    """Actual source service boundary, keeping original callback entry separate."""
+    claim=job.get('host_claim_us',0)
+    if type(claim) is not int or not 0<=claim<2**64:
+        raise ValueError('typed Host claim clock required')
+    if claim and (not 0<job['host_enter_us']<=claim or
+                  job.get('host_exit_us',0) and claim>job['host_exit_us']):
+        raise ValueError('prepared claim outside its Host callback')
+    return claim or job['host_enter_us']
+
+
+def producer_clocks(job,relay):
+    claim=relay.get('host_claim_us',0)
+    begin,end=relay['producer_enter_us'],relay['producer_exit_us']
+    point=source_service_us(dict(job,host_claim_us=claim))
+    if not 0<job['due_us']<=begin<=job['generated_us']<=end<=point<2**64 or (
+            claim and end!=job['generated_us']):
+        raise ValueError('producer/Host clock order or scratch identity')
+    return dict(job,producer_enter_us=begin,producer_exit_us=end,**({'host_claim_us':claim} if claim else {}))
 
 
 def accounting_marker_matches(data,version):
@@ -97,7 +123,8 @@ def release_observation(data,parent,stream,version=0):
         for r,j,p in zip(release,jobs,relay):
             checks['owner'] &= all(r[k]==j[k]==p[k] for k in ('slot','parent','generation','index','ticket','post')) and r['parent']==parent and r['generation']==stream and r['version']==version and p['version']==1 and r['irq']==p['irq']==0 and r.get('scope')=='first-retained-IRQ-for-source-target-not-causal'
             checks['typed_bounds'] &= all(type(r[k]) is int and 0<=r[k]<2**32 for k in ('timer_generation','timer_token','timer_serial','flags','cache_evicted')) and 0<=r['timer_due_us']<2**64 and 0<=r['fired_us']<2**64 and r['flags'] in (0,1,2,3,5,7)
-            checks['typed_bounds'] &= 0<j['due_us']<=p['producer_enter_us']<=j['generated_us']<=p['producer_exit_us']<=j['host_enter_us']<=j['host_exit_us']<2**64
+            j=producer_clocks(j,p)
+            checks['typed_bounds'] &= source_service_us(j)<=j['host_exit_us']<2**64
             checks['typed_bounds'] &= bool(r['flags']) or all(r[k]==0 for k in ('timer_generation','timer_token','timer_due_us','fired_us'))
             valid=bool(r['flags']&1) and all(r[k]>0 for k in ('timer_generation','timer_token','timer_serial','timer_due_us','fired_us'))
             checks['typed_bounds'] &= not r['flags']&1 or valid
@@ -210,7 +237,7 @@ def source_copy_target(instructions):
     return found[0] if len(found)==1 else None
 
 
-def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False):
+def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False,host_claim=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
     import re
@@ -219,8 +246,11 @@ def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False):
     selected=selected_functions(image_layout(build),assembly,names)
     code={n:v['instructions'] for n,v in selected.items()}
     if type(source_owner) is not bool:raise ValueError('typed source owner required')
+    if type(host_claim) is not bool or host_claim and not source_owner:
+        raise ValueError('Host claim requires source owner')
+    copy_owner='source_poll_owned' if host_claim else 'audio_pcm_source_poll_observed'
     if source_owner:
-        selected.update(selected_functions(image_layout(build),assembly,('audio_pcm_source_poll_observed',)))
+        selected.update(selected_functions(image_layout(build),assembly,(copy_owner,)))
         code.update({n:v['instructions'] for n,v in selected.items()})
     a=_sites(code[names[0]],names[1]);b=_sites(code[names[0]],'audio_pcm_source_poll_observed' if source_owner else 'audio_submit_before')
     checks=dict(actual_producer_snapshot_before_public_copy=len(a)==len(b)==1 and a[0]<b[0],
@@ -229,7 +259,7 @@ def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False):
             for n in names[1:3] for _,op,arg in code[n] if op in ('jal','jal16','call','j','j16','tail')),
         cold_report_has_reader=bool(_sites(code[names[3]],'ws63_native_work_source_read')))
     if source_owner:
-        checks['owner_has_one_public_copy']=source_copy_target(code['audio_pcm_source_poll_observed']) is not None
+        checks['owner_has_one_public_copy']=source_copy_target(code[copy_owner]) is not None
         checks['no_second_public_copy_in_producer']=not _sites(code[names[0]],'audio_submit_before')
     binding=None
     if type(irq_entry) is not bool:raise ValueError('typed source dispatch selection required')
@@ -447,13 +477,12 @@ def producers(data,parent,stream,jobs):
     if len(raw)!=len(jobs):raise ValueError('missing/duplicate producer prefix')
     result=[]
     for p,j in zip(raw,jobs):
-        if (p['version']!=1 or p['irq'] or any(p[k]!=j[k] for k in ('slot','parent','generation','post','index','ticket')) or
-            not 0<j['due_us']<=p['producer_enter_us']<=j['generated_us']<=p['producer_exit_us']<=j['host_enter_us']<2**64):
-            raise ValueError('producer/Host identity or nonoverlap changed')
-        result.append(dict(j,producer_enter_us=p['producer_enter_us'],producer_exit_us=p['producer_exit_us']))
+        if p['version']!=1 or p['irq'] or any(p[k]!=j[k] for k in ('slot','parent','generation','post','index','ticket')):
+            raise ValueError('producer/Host identity changed')
+        result.append(producer_clocks(j,p))
     if not result or endpoint['produced']<len(result):raise ValueError('producer lifetime coverage')
     if (scope['max_producer_us']<max(j['producer_exit_us']-j['producer_enter_us'] for j in result) or
-        scope['max_producer_to_host_us']<max(j['host_enter_us']-j['producer_exit_us'] for j in result)):
+        scope['max_producer_to_host_us']<max(source_service_us(j)-j['producer_exit_us'] for j in result)):
         raise ValueError('producer prefix exceeds aggregate maximum')
     return result,dict(policy=policy,record=scope,endpoint=endpoint)
 
@@ -467,15 +496,15 @@ def failures(data,posts):
         if p['version']!=1 or p['irq'] or any(p[k]!=j[k] for k in ('slot','post','kind','source_post','parent','generation','index','ticket')):
             raise ValueError('frozen producer identity changed')
         if j['kind']:
-            if not 0<j['due_us']<=p['producer_enter_us']<=j['generated_us']<=p['producer_exit_us']<=j['host_enter_us']<2**64:
-                raise ValueError('frozen producer/Host clock order')
-        elif p['producer_enter_us'] or p['producer_exit_us']:
-            raise ValueError('unknown source invented a producer')
-        result.append(dict(j,producer_enter_us=p['producer_enter_us'],producer_exit_us=p['producer_exit_us']))
+            result.append(producer_clocks(j,p))
+        else:
+            if p['producer_enter_us'] or p['producer_exit_us'] or p.get('host_claim_us',0)!=0:
+                raise ValueError('unknown source invented a producer')
+            result.append(dict(j,producer_enter_us=0,producer_exit_us=0))
     return result
 
 
-def linked(assembly,build,source_owner=False,source_prepare=False):
+def linked(assembly,build,source_owner=False,source_prepare=False,host_claim=False):
     """Sized selected call sites; not complete indirect dataflow, CFG or timing proof."""
     import re
     from kernel_context_evidence import image_layout,selected_functions
@@ -487,6 +516,12 @@ def linked(assembly,build,source_owner=False,source_prepare=False):
     if type(source_owner) is not bool:raise ValueError('typed serialized source owner required')
     if type(source_prepare) is not bool or source_prepare and not source_owner:
         raise ValueError('source preparation requires the owned PCM path')
+    if type(host_claim) is not bool or host_claim and not source_prepare:
+        raise ValueError('Host claim requires source preparation')
+    copy_owner='source_poll_owned' if host_claim else 'audio_pcm_source_poll_observed'
+    if host_claim:
+        selected.update(selected_functions(image_layout(build),assembly,
+            (copy_owner,'audio_pcm_source_claim_prepared','audio_pcm_endpoint_claim_prepared')))
     if source_owner:
         selected.update(selected_functions(image_layout(build),assembly,
             ('audio_pcm_source_poll_observed','source_owner_account','owner_context','source_run_closed')))
@@ -503,7 +538,7 @@ def linked(assembly,build,source_owner=False,source_prepare=False):
     checks=dict(task_registers_producer=len(sites('audio_task','ws63_native_work_set_producer'))==1,
         producer_borrows_same_slot=bool(sites('audio_pcm_endpoint_produce','ws63_native_work_producer_owned') and sites('audio_pcm_endpoint_produce','ws63_native_work_producer_reasons')),
         pure_PCM_uses_public_copy=(len(sites('audio_pcm_endpoint_produce','audio_pcm_source_poll_observed'))==1 and
-            source_copy_target(code['audio_pcm_source_poll_observed']) is not None and
+            source_copy_target(code[copy_owner]) is not None and
             not sites('audio_pcm_endpoint_produce','audio_submit_before')) if source_owner else
             len(sites('audio_pcm_endpoint_produce','audio_submit_before'))==1,
         producer_before_original_enqueue=len(producer_calls)==1+source_prepare and len(publish_calls)==1,
@@ -524,12 +559,16 @@ def linked(assembly,build,source_owner=False,source_prepare=False):
         checks['task_registers_scratch_prepare']=len(sites('audio_task','ws63_native_work_set_source_prepare'))==1
         checks['scratch_prepare_uses_core_owner']=len(sites('audio_pcm_endpoint_prepare','audio_pcm_source_prepare'))==1
         checks['both_paths_use_same_generator']=(len(sites('audio_pcm_source_prepare','source_generate'))==
-            len(sites('audio_pcm_source_poll_observed','source_generate'))==
+            len(sites(copy_owner,'source_generate'))==
             len(sites('source_generate','audio_pcm_generate_frame'))==1)
         checks['scratch_prepare_has_no_direct_publication']=not any(re.search(
             r'<[^>]*(?:audio_submit|audio_ws63_host_|fsm_event|ws63_native_(?:tx|iob|deadline)|printk)[^>]*>',arg)
             for name in ('audio_pcm_endpoint_prepare','audio_pcm_source_prepare','source_generate')
             for _,_,arg in code[name])
+    if host_claim:
+        checks['both_claims_share_one_core_submit']=(len(sites('audio_pcm_source_poll_observed',copy_owner))==
+            len(sites('audio_pcm_source_claim_prepared',copy_owner))==
+            len(sites('audio_pcm_endpoint_claim_prepared','audio_pcm_source_claim_prepared'))==1)
     if not all(checks.values()):raise ValueError('relay producer/Host link boundary failed '+repr(checks))
     return dict(scope=linked.__doc__,checks=checks,selected=selected,
         registration_pointer_dataflow_proven=False,kernel_scheduling_proven=False,hardware_execution=False,full_acceptance=False)
@@ -561,13 +600,14 @@ def partials(data,parent,stream,version,*,accounting_version=0):
             raise ValueError('missing/duplicate partial rows or stream window')
         window=windows[0];joined=[]
         for p in samples:
+            service=source_service_us(p)
             if (any(p[k]!=v for k,v in dict(version=1,read=0,parent=parent,generation=stream,valid=1,irq=0).items()) or
                 not 0<=p['index']<2**32 or not 0<p['post']<2**32 or p['mask'] not in (0,1,3,7) or
                 not 0<=p['steps']<=3 or p['steps']==3 and p['mask']==7 or
                 not -15<=p['result']<=0 or not -15<=p['flush_result']<=0 or
                 bool(p['ticket'])!=(p['result']==0) or not 0<=p['ticket']<2**32 or
-                not 0<p['due_us']<=p['generated_us']<=p['host_enter_us']<=p['host_exit_us']<2**64 or
-                not window['request_us']<=p['generated_us']<=p['host_enter_us']<=window['end_us']):
+                not 0<p['due_us']<=p['generated_us']<=service<=p['host_exit_us']<2**64 or
+                not window['request_us']<=p['generated_us']<=service<=window['end_us']):
                 raise ValueError('partial job identity or chronology')
             classification='ACCEPTED_JOB_INCOMPLETE_FLUSH'
             if p['result']<0:

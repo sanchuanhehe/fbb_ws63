@@ -971,10 +971,18 @@ static __attribute__((noinline)) void source_job_report(void)
         static ws63_source_partial partial;
         audio_result read=ws63_native_work_source_partial_read(i,&partial);
         const ws63_source_partial *p=&partial;
-        osal_printk("[AUDIOPCM] SOURCE_PARTIAL_SAMPLE version=1 slot=%u read=%d parent=%u generation=%u index=%u ticket=%u post=%u valid=%u steps=%u mask=%u result=%d flush_result=%d due_us=%llu generated_us=%llu host_enter_us=%llu host_exit_us=%llu irq=0\r\n",
+        osal_printk("[AUDIOPCM] SOURCE_PARTIAL_SAMPLE version=1 slot=%u read=%d parent=%u generation=%u index=%u ticket=%u post=%u valid=%u steps=%u mask=%u result=%d flush_result=%d due_us=%llu generated_us=%llu host_enter_us=%llu host_exit_us=%llu"
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+            " host_claim_us=%llu"
+#endif
+            " irq=0\r\n",
             i,read,p->parent,p->generation,p->index,p->ticket,p->post,p->valid,p->steps,p->mask,p->result,p->flush_result,
             (unsigned long long)p->due_us,(unsigned long long)p->generated_us,
-            (unsigned long long)p->host_enter_us,(unsigned long long)p->host_exit_us);
+            (unsigned long long)p->host_enter_us,(unsigned long long)p->host_exit_us
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+            ,(unsigned long long)p->host_claim_us
+#endif
+            );
     }
 #endif
 #endif
@@ -1011,9 +1019,17 @@ static __attribute__((noinline)) void source_job_report(void)
 #endif
 #endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
-        osal_printk("[AUDIOPCM] RELAY_JOB_SAMPLE version=1 slot=%u parent=%u generation=%u post=%u index=%u ticket=%u producer_enter_us=%llu producer_exit_us=%llu irq=0\r\n",
+        osal_printk("[AUDIOPCM] RELAY_JOB_SAMPLE version=1 slot=%u parent=%u generation=%u post=%u index=%u ticket=%u producer_enter_us=%llu producer_exit_us=%llu"
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+            " host_claim_us=%llu"
+#endif
+            " irq=0\r\n",
             i,p->parent,p->generation,p->post,p->index,p->ticket,
-            (unsigned long long)p->producer_enter_us,(unsigned long long)p->producer_exit_us);
+            (unsigned long long)p->producer_enter_us,(unsigned long long)p->producer_exit_us
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+            ,(unsigned long long)p->host_claim_us
+#endif
+            );
 #endif
         osal_printk("[AUDIOPCM] SOURCE_JOB_SAMPLE slot=%u parent=%u generation=%u index=%u ticket=%u post=%u due_us=%llu generated_us=%llu host_enter_us=%llu host_exit_us=%llu valid=%u result=%d irq=0\r\n",
             i,p->parent,p->generation,p->index,p->ticket,p->post,(unsigned long long)p->due_us,
@@ -1167,9 +1183,17 @@ static __attribute__((noinline)) void r1_failure_report(void)
 #ifdef WS63_AUDIO_PCM_POST_PHASES
         const ws63_source_job_sample *j=&h->source;
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
-        osal_printk("[AUDIOPCM] R1_RELAY_JOB version=1 slot=%u post=%u kind=%u source_post=%u parent=%u generation=%u index=%u ticket=%u producer_enter_us=%llu producer_exit_us=%llu irq=0\r\n",
+        osal_printk("[AUDIOPCM] R1_RELAY_JOB version=1 slot=%u post=%u kind=%u source_post=%u parent=%u generation=%u index=%u ticket=%u producer_enter_us=%llu producer_exit_us=%llu"
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+            " host_claim_us=%llu"
+#endif
+            " irq=0\r\n",
             i,h->post,h->source_kind,j->post,j->parent,j->generation,j->index,j->ticket,
-            (unsigned long long)j->producer_enter_us,(unsigned long long)j->producer_exit_us);
+            (unsigned long long)j->producer_enter_us,(unsigned long long)j->producer_exit_us
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+            ,(unsigned long long)j->host_claim_us
+#endif
+            );
 #endif
         osal_printk("[AUDIOPCM] R1_SOURCE_POST version=1 slot=%u post=%u kind=%u source_post=%u parent=%u generation=%u index=%u ticket=%u mask=%u due_us=%llu generation_enter_us=%llu generated_us=%llu submit_enter_us=%llu submitted_us=%llu flush_enter_us=%llu flush_return_us=%llu host_enter_us=%llu host_exit_us=%llu valid=%u submit_result=%d flush_result=%d irq=0\r\n",
             i,h->post,h->source_kind,j->post,j->parent,j->generation,j->index,j->ticket,j->phase_mask,
@@ -1993,6 +2017,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
 #ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
     osal_printk("[AUDIOPCM] SOURCE_PREPARE version=1 calls=%u ready=%u used=%u irq=0\r\n",
         w.prepare_calls,w.prepare_ready,w.prepare_used);
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    osal_printk("[AUDIOPCM] SOURCE_HOST_CLAIM version=1 used=%u irq=0\r\n",w.host_prepare_used);
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
     idle_timeout_report();

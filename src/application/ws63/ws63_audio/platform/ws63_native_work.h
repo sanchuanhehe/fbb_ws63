@@ -93,6 +93,9 @@ typedef struct {
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
     uint32_t prepare_calls,prepare_ready,prepare_used;
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    uint32_t host_prepare_used;
+#endif
 #endif
 } ws63_native_work_stats;
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user);
@@ -269,6 +272,9 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     uint64_t producer_enter_us,producer_exit_us;
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    uint64_t host_claim_us; /* zero for publication by the relay before the callback */
+#endif
     uint32_t parent,generation,index,ticket,post,valid;
     audio_result result;
 #ifdef WS63_AUDIO_PCM_POST_PHASES
@@ -362,10 +368,13 @@ typedef struct {
  * A rejected API and an incomplete flush are joined by identity, not totals. */
 typedef struct {
     uint64_t due_us,generated_us,host_enter_us,host_exit_us;
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    uint64_t host_claim_us;
+#endif
     uint32_t parent,generation,index,ticket,post,valid,steps,mask;
     audio_result result,flush_result;
 } ws63_source_partial;
-_Static_assert(sizeof(ws63_source_partial)<=72,"bounded partial-job metadata");
+_Static_assert(sizeof(ws63_source_partial)<=80,"bounded partial-job metadata");
 audio_result ws63_native_work_source_partial_read(unsigned index,ws63_source_partial *);
 #endif
 /* Task metadata only, on the currently executing registered Host callback.
@@ -397,6 +406,11 @@ audio_result ws63_native_work_source_mark(uint32_t parent,uint32_t generation,ui
  * total and the actual Host bracket; generation before Host entry is explicit.
  * No PCM/resource custody is transferred by this metadata API. */
 audio_result ws63_native_work_source_external(const ws63_source_job_sample *);
+#endif
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+/* A live Host callback with no source job and no waiting urgent RX/control. */
+int ws63_native_work_host_source_allowed(uint32_t parent,uint32_t generation);
+void ws63_native_work_note_host_prepared_source(void);
 #endif
 audio_result ws63_native_work_source_read(unsigned index,ws63_source_job_stats *,ws63_source_job_sample *);
 #ifdef WS63_AUDIO_PCM_POST_PHASES

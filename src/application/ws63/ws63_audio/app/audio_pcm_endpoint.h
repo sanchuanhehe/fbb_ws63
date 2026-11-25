@@ -46,6 +46,11 @@ void audio_pcm_endpoint_produce(void *unused);
 #ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
 audio_result audio_pcm_endpoint_prepare(uint32_t generation,uint64_t due_us);
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+/* After normal receive/control service, before the existing Host tail flush.
+ * Positive means a source attempt must be imported by the priority poll. */
+int audio_pcm_endpoint_claim_prepared(uint32_t parent);
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
 /* Same owning-task poll, only when the established absolute source is due.
  * No startup realignment, radio admission or time-target change. *ran tells

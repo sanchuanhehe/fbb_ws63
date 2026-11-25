@@ -846,20 +846,26 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
     if type(source_owner) is not bool or source_owner and not relay_source:
         raise ValueError('explicit serialized relay source-owner selection required')
     if source_owner:
+        split=cold_control_call_witness(disassembly,'audio_pcm_source_poll_observed','source_poll_owned')
+        copy_owner='source_poll_owned' if split else 'audio_pcm_source_poll_observed'
         edges['endpoint_submits_public_pcm']=('audio_pcm_endpoint_produce','audio_pcm_source_poll_observed')
-        edges.update(source_owner_public_copy=('audio_pcm_source_poll_observed','audio_submit_source_before' if source_slot else 'audio_submit_before'),
-            source_owner_actual_generator=('audio_pcm_source_poll_observed','audio_pcm_generate_frame'),
+        edges.update(source_owner_public_copy=(copy_owner,'audio_submit_source_before' if source_slot else 'audio_submit_before'),
+            source_owner_actual_generator=(copy_owner,'audio_pcm_generate_frame'),
             source_owner_initialized=('audio_pcm_endpoint_init_format','audio_pcm_source_init'),
             source_owner_live_alignment=('source_alignment_poll','audio_pcm_source_start'),
             source_owner_closes_before_reuse=('source_run_closed','audio_pcm_source_stop'),
             source_owner_stop_snapshot=('source_run_closed','audio_pcm_source_read'),
             source_owner_preserves_borrow_guard=('source_owner_admit','ws63_native_work_producer_owned'))
-        if cold_control_call_witness(disassembly,'audio_pcm_source_poll_observed','source_generate'):
+        if cold_control_call_witness(disassembly,copy_owner,'source_generate'):
             edges['source_owner_actual_generator']=('source_generate','audio_pcm_generate_frame')
-            edges['source_owner_uses_shared_generator']=('audio_pcm_source_poll_observed','source_generate')
+            edges['source_owner_uses_shared_generator']=(copy_owner,'source_generate')
         if cold_control_call_witness(disassembly,'audio_task','ws63_native_work_set_source_prepare'):
             edges.update(source_prepare_uses_core_lease=('audio_pcm_endpoint_prepare','audio_pcm_source_prepare'),
                 source_prepare_uses_shared_generator=('audio_pcm_source_prepare','source_generate'))
+        if split:
+            edges.update(host_claim_at_control_tail=('ws63_audio_control_poll','audio_pcm_endpoint_claim_prepared'),
+                host_claim_uses_core=('audio_pcm_endpoint_claim_prepared','audio_pcm_source_claim_prepared'),
+                host_claim_uses_one_public_copy=('audio_pcm_source_claim_prepared','source_poll_owned'))
     edges['deadline_reads_public_playout']=('arm_stream_deadline','audio_backend_next_playout')
     if receive_budget:
         edges.update(receive_budget_validation=('audio_backend_receive','audio_receive_clock_check'),
@@ -1198,6 +1204,7 @@ def main():
     p.add_argument('--pcm-source-timer',action='store_true',help='independent absolute source wake in the retained secure PCM profile')
     p.add_argument('--pcm-source-wake-once',action='store_true',help='retain an expired source target instead of repeatedly arming its native timer')
     p.add_argument('--pcm-source-prepare',action='store_true',help='prepare one current PCM ordinal in existing task scratch while a Host item holds custody')
+    p.add_argument('--pcm-host-source-claim',action='store_true',help='allow the running Host to consume one prepared current PCM frame after normal receive service')
     p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: atomic native FIFO-empty RX reason ack and stale notified-wake skip; timeout/bootstrap and all other reasons retained')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
@@ -1262,6 +1269,7 @@ def main():
         allowed.add('pcm_source_timer')
         allowed.add('pcm_source_wake_once')
         allowed.add('pcm_source_prepare')
+        allowed.add('pcm_host_source_claim')
         allowed.add('pcm_tx_clock_fallback')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
@@ -1305,6 +1313,8 @@ def main():
         p.error('--pcm-source-wake-once requires --pcm-source-timer')
     if a.pcm_source_prepare and not (a.pcm_source_wake_once and a.pcm_source_owner):
         p.error('--pcm-source-prepare requires the independent source cadence and the PCM source owner')
+    if a.pcm_host_source_claim and not (a.pcm_source_prepare and a.pcm_relay_ready_priority):
+        p.error('--pcm-host-source-claim requires the retained preparation and elevated-relay comparison')
     if a.pcm_rx_wake_drain and not (a.pcm_body_periodic and a.pcm_relay_source and a.pcm_body_task_service and a.pcm_normal_stop and
             a.native_cancel_source and a.native_event_source and not any((a.pcm_idle_timeout,a.pcm_submit_drain,
             a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
@@ -1745,6 +1755,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_TIMER']=str(int(a.pcm_source_timer))
     env['WS63_AUDIO_PCM_SOURCE_WAKE_ONCE']=str(int(a.pcm_source_wake_once))
     env['WS63_AUDIO_PCM_SOURCE_PREPARE']=str(int(a.pcm_source_prepare))
+    env['WS63_AUDIO_PCM_HOST_SOURCE_CLAIM']=str(int(a.pcm_host_source_claim))
     env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
     env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and a.pcm_idle_timeout))
     env['WS63_AUDIO_PCM_DEFER_SOURCE_ARM']=str(int(a.pcm_defer_source_arm))
@@ -1904,6 +1915,8 @@ def main():
         raise RuntimeError('PCM source owner marker/selection mismatch')
     if (b'SOURCE_PREPARE version=1 calls=' in raw.read_bytes())!=a.pcm_source_prepare:
         raise RuntimeError('PCM source preparation marker/selection mismatch')
+    if (b'SOURCE_HOST_CLAIM version=1 used=' in raw.read_bytes())!=a.pcm_host_source_claim:
+        raise RuntimeError('PCM Host source claim marker/selection mismatch')
     if (b'SOURCE_ACCOUNT_POLICY version=1' in raw.read_bytes())!=a.pcm_source_owner:
         raise RuntimeError('PCM source Host accounting marker/selection mismatch')
     if (b'SOURCE_DEADLINE_WAKE version=1' in raw.read_bytes())!=a.pcm_source_owner:
@@ -2628,9 +2641,11 @@ def main():
             (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out,internal=a.pcm_internal_handoff),indent=2)+'\n')
         if a.pcm_relay_source:
             from relay_source_evidence import linked as relay_linked,source_copy_target
-            relay_audit=relay_linked(disassembly,out,source_owner=a.pcm_source_owner,source_prepare=a.pcm_source_prepare)
+            relay_audit=relay_linked(disassembly,out,source_owner=a.pcm_source_owner,source_prepare=a.pcm_source_prepare,
+                host_claim=a.pcm_host_source_claim)
             if a.pcm_source_owner:
-                entry=source_copy_target(relay_audit['selected']['audio_pcm_source_poll_observed']['instructions'])
+                copy_owner='source_poll_owned' if a.pcm_host_source_claim else 'audio_pcm_source_poll_observed'
+                entry=source_copy_target(relay_audit['selected'][copy_owner]['instructions'])
                 if entry!='audio_submit_source_before':raise RuntimeError('source-slot v1 requires the actual stamped core constructor')
                 relay_audit['source_slot_version']=1;relay_audit['source_copy_entry']=entry
             (out/'relay-source-link-audit.json').write_text(json.dumps(relay_audit,indent=2)+'\n')
@@ -2640,7 +2655,7 @@ def main():
                     raise RuntimeError('linked source release metadata missing')
                 if a.pcm_tx_irq_cost and b'SOURCE_ARM version=1 ' not in raw.read_bytes():
                     raise RuntimeError('linked same-token timer arm metadata missing')
-                (out/'source-release-link-audit.json').write_text(json.dumps(release_linked(disassembly,out,irq_entry=a.pcm_tx_irq_cost,arm=a.pcm_tx_irq_cost,source_owner=a.pcm_source_owner),indent=2)+'\n')
+                (out/'source-release-link-audit.json').write_text(json.dumps(release_linked(disassembly,out,irq_entry=a.pcm_tx_irq_cost,arm=a.pcm_tx_irq_cost,source_owner=a.pcm_source_owner,host_claim=a.pcm_host_source_claim),indent=2)+'\n')
         if a.pcm_post_tx_cost:
             from post_tx_cost_evidence import linked
             (out/'post-tx-cost-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
@@ -2932,6 +2947,7 @@ def main():
         'pcm_source_timer_version':3 if a.pcm_source_wake_once else int(a.pcm_source_timer),
         'pcm_source_irq_custody_version':int(a.pcm_source_wake_once and a.pcm_host_stages),
         'pcm_source_prepare_version':int(a.pcm_source_prepare),
+        'pcm_host_source_claim_version':int(a.pcm_host_source_claim),
         'pcm_source_core_entry_version':int(a.pcm_body_restart and a.pcm_relay_source and a.pcm_post_phases and a.pcm_pre_tx_ingress and a.pcm_tx_only_flush),
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_start_commit_version':int(a.pcm_session),

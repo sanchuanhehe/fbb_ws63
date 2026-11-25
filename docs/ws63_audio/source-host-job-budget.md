@@ -1,3 +1,27 @@
+2026-11-25 在已有 Host 回调中领用已准备的当前帧
+
+上轮 relay10 实测提前准备了 PCM，但生成结束到 Host 处理的平均用时
+达到 1636.91 µs。隔离候选 `--pcm-host-source-claim` 复用已验证的
+`--pcm-source-prepare --pcm-relay-ready-priority` 组合。现有 Host
+回调完成控制与媒体接收处理后，仅在当前父连接与流代次一致、未执行过
+优先发送、没有待处理的紧急 RX／控制工作，且剩余时间满足接收、播放和
+当前源周期约束时，领取当前帧已完成的 scratch。正式提交继续经过公开池，
+随后走原有发送处理。准备未完成时仍可走 relay；同一源周期最多接受一次
+提交。停止和代次变化继续使用原有的借用回收保护。
+
+观测保留实际 Host 回调入口，并另记 `host_claim_us`；源准备完成与提交
+分别计时。未领取帧沿用原回调入口定义。阶段二的终点按记录区分 Host
+入口与当前回调中的领取点，阶段三由同一点起算。`SOURCE_HOST_CLAIM`
+只统计领取次数，实际交付、消费及过期仍由各自的原有路径判断。
+
+25 项 C ASan／UBSan 用例和 123 项工具测试通过，包括单次领取、紧急
+接收优先、STOP 时拒绝领取并退休 scratch，以及保留真实回调入口。
+命令涉及 `test_source_host_claim_endpoint`、`test_source_ready_prepare_endpoint`、
+`test_source_prepare_endpoint`、`test_source_owner_endpoint`、`test_pcm_source`
+和 `tools/ws63_audio/` 的 Host／relay 观测用例，输出在
+`artifacts/ws63-audio/source-host-claim-software-20261125-r1/`。本阶段的
+主机测试使用已控制的任务切入和时钟，实际调度与交付收益待签名构建及实板验证。
+
 2026-11-25 提高源准备任务的就绪优先级
 
 接续 `b4fdbb51` 两轮原优先级观测，使用已有
