@@ -11,6 +11,9 @@ Host11、Controller/BT1、源绝对时刻、PCM、无线及生命周期策略保
 Host 释放后一次正式提交，核对代次、两个时刻、单次领用、credit 和退休。
 模型模拟任务切入，实际抢占及交付效果待双板对照。
 主机命令和输出在 `artifacts/ws63-audio/source-ready-prepare-software-20261125-r1/`。
+退休探测按已冻结的 manifest 选择 relay10 或 relay25。准备模式还在两次
+TaskCB 采样中核对待准备时刻、借用及有效 scratch 标记均归零，避免把仍
+持有源资源的停止记为通过。增加退休探测后，相关工具测试共 93 项通过。
 
 
 2026-11-25 让源准备独立于 Host 工作项

@@ -14,8 +14,9 @@ from periodic_native_snapshot import GDB,HS,ROOT,QUIET,locations,observations,qu
 from application_radio_role import round_nodes,policy as role_policy
 
 
-def owner_fields(retired_idle=False):
-    if type(retired_idle) is not bool:raise ValueError('typed retired-idle selection required')
+def owner_fields(retired_idle=False, *, source_prepare=False):
+    if type(retired_idle) is not bool or type(source_prepare) is not bool:
+        raise ValueError('typed retired-idle and scratch preparation selections required')
     result=dict(QUIET)
     result.update({k:"'ws63_native_work.c'::work."+k for k in
         ('host_tid','producer_tid','have_tid','pending','producing','enabled','publication')})
@@ -30,6 +31,11 @@ def owner_fields(retired_idle=False):
             deadline_active="'ws63_native_deadline.c'::deadline.stats.active",
             deadline_armed="'ws63_native_deadline.c'::deadline.stats.armed",
             deadline_fault="'ws63_native_deadline.c'::deadline.fault")
+    if source_prepare:
+        result.update(preparing="'ws63_native_work.c'::work.preparing",
+            prepare_due="'ws63_native_work.c'::work.prepare_due",
+            prepared_done="'audio_pcm_endpoint.c'::source_owner.prepared_done",
+            source_borrows="'ws63_platform.c'::instance.source_borrows")
     return result
 
 
@@ -46,14 +52,19 @@ def task_fields(v):
     return result
 
 
-def observation(before,after,entries,retired_idle=False):
+def observation(before,after,entries,retired_idle=False,*,relay_ready=False,source_prepare=False):
     checks={};tasks={}
     try:
+        if type(relay_ready) is not bool:raise ValueError('typed relay priority selection required')
+        fields=owner_fields(retired_idle,source_prepare=source_prepare)
         checks['typed_complete']=all(type(v.get(k)) is int and 0<=v[k]<2**64
-            for v in (before,after) for k in owner_fields(retired_idle))
+            for v in (before,after) for k in fields)
         if retired_idle:
             checks['idle_policy_retired']=all(v[k]==0 for v in (before,after) for k in
                 ('idle_token','idle_invalid','idle_saturated','deadline_active','deadline_armed','deadline_fault'))
+        if source_prepare:
+            checks['scratch_retired']=all(v[k]==0 for v in (before,after)
+                for k in ('preparing','prepare_due','prepared_done','source_borrows'))
         checks['native_resources']=quiet(before) and quiet(after)
         checks['stopped_public_media']=all(v['endpoint_phase'] in (8,9) and v['core_state']==0 and
             v['tx_used']==v['rx_used']==0 and v['credits']==2 for v in (before,after))
@@ -62,7 +73,7 @@ def observation(before,after,entries,retired_idle=False):
         checks['bounded_transient_work']=all(v[k] in (0,1) for v in (before,after) for k in ('pending','producing'))
         checks['empty_work_progress']=all(0<=before[k]<after[k]<2**32 for k in ('posted','executed'))
         task_fields(before);task_fields(after)
-        for name,tid,priority in (('Host',before['host_tid'],11),('producer',before['producer_tid'],25),('observed_BT',6,1)):
+        for name,tid,priority in (('Host',before['host_tid'],11),('producer',before['producer_tid'],10 if relay_ready else 25),('observed_BT',6,1)):
             sp=after[name+'_state_priority'];ie=after[name+'_ID_entry']
             if type(sp) is not int or not 0<=sp<2**32 or type(ie) is not int or not 0<=ie<2**64:raise ValueError('typed TaskCB words required')
             t=dict(tid=ie&0xffffffff,entry=ie>>32,state=sp&0xffff,priority=sp>>16)
@@ -99,23 +110,33 @@ def capture_round(receipt,plan_file,output,retired_idle=False):
         raise ValueError('existing retired resource/full-image receipts required before target access')
     prepared=[]
     for serial,node in round_nodes(p,s['plan']):
-        b=ROOT/p['images'][s['plan']['arm']][node-1]['build'];m=json.loads((b/'manifest.json').read_text())
-        if any(hashlib.sha256((b/k).read_bytes()).hexdigest()!=v for k,v in p['images'][s['plan']['arm']][node-1]['files'].items()):raise ValueError('frozen build identity changed')
+        image=p['images'][s['plan']['arm']][node-1]
+        b=ROOT/image['build'];manifest_bytes=(b/'manifest.json').read_bytes();m=json.loads(manifest_bytes)
+        if ('manifest_sha256' in image and hashlib.sha256(manifest_bytes).hexdigest()!=image['manifest_sha256'] or
+            any(hashlib.sha256((b/k).read_bytes()).hexdigest()!=v for k,v in image['files'].items())):
+            raise ValueError('frozen build identity changed')
         if 'client_radio_role' in p and role_policy(m)!=(1,p['client_radio_role']):
             raise ValueError('frozen client role disagrees with the build')
         if type(m.get('pcm_relay_source_version')) is not int or m['pcm_relay_source_version']!=1 or type(m.get('pcm_idle_timeout_version',0)) is not int or m.get('pcm_idle_timeout_version',0)!=int(retired_idle):raise ValueError('explicit retained relay/retired-idle scope required')
+        ready=m.get('pcm_relay_ready_priority_version',0)
+        prepare=m.get('pcm_source_prepare_version',0)
+        if any(type(v) is not int or v not in (0,1) for v in (ready,prepare)):
+            raise ValueError('typed build priority and preparation versions required')
+        if any(key in p and (type(p[key]) is not int or p[key]!=v)
+               for key,v in (('pcm_relay_ready_priority_version',ready),('pcm_source_prepare_version',prepare))):
+            raise ValueError('frozen relay scheduling policy disagrees with the build')
         if retired_idle:
             from pcm_profile import idle_cancel_observation_policy
             if idle_cancel_observation_policy(m)!=1:raise ValueError('declared idle/CANCEL composition required')
         flash=json.loads((ROOT/s['flashes'][serial]/'metadata.json').read_text())
         if flash.get('serial')!=serial or flash.get('flash_exit')!=0 or flash.get('reset_exit')!=0 or flash.get('image_sha256')!=m['files']['ws63-audio-sign.bin']['sha256']:raise ValueError('matching flash receipt required')
-        prepared.append((serial,b,m))
+        prepared.append((serial,b,m,bool(ready),bool(prepare)))
     out.mkdir(exist_ok=False);report=dict(boards={},complete=False,full_acceptance=False)
     if retired_idle:report['retired_idle_version']=1
     (out/'driver.py').write_bytes(Path(__file__).read_bytes())
     def save():(out/'readback.json').write_text(json.dumps(report,indent=2)+'\n')
     save()
-    for serial,b,m in prepared:
+    for serial,b,m,ready,prepare in prepared:
         abi=json.loads((b/'tx-irq-cost-link-audit.json').read_text())
         if not all(abi['checks'].get(k) is True for k in ('actual_task_stride108','actual_task_entry_offset','actual_task_id_offset','actual_task_state_priority')):raise ValueError('paired TaskCB ABI audit required')
         entries={};syms=(b/'symbols.txt').read_text()
@@ -123,11 +144,11 @@ def capture_round(receipt,plan_file,output,retired_idle=False):
             found=re.findall(r'^([0-9a-f]+)(?: [0-9a-f]+)? [A-Za-z] '+symbol+r'$',syms,re.M)
             if len(found)!=1:raise ValueError('one actual task entry required')
             entries[name]=int(found[0],16)
-        d=out/serial;d.mkdir();names=owner_fields(retired_idle);args=[str(GDB),'-batch','-ex','file '+str(b/'ws63-audio.elf')]
+        d=out/serial;d.mkdir();names=owner_fields(retired_idle,source_prepare=prepare);args=[str(GDB),'-batch','-ex','file '+str(b/'ws63-audio.elf')]
         for e in names.values():args+=['-ex','p/x &'+e,'-ex','p sizeof('+e+')']
         raw=subprocess.check_output(args,text=True);(d/'gdb-layout.txt').write_text(raw);layout=locations(raw,names)
         before=_capture(serial,d,layout,'before');after=_capture(serial,d,dict(layout,**task_fields(before)),'after')
-        observed=observation(before,after,entries,retired_idle)
+        observed=observation(before,after,entries,retired_idle,relay_ready=ready,source_prepare=prepare)
         report['boards'][serial]=dict(build=str(b),ELF_sha256=m['files']['ws63-audio.elf']['sha256'],
             abi_audit_sha256=hashlib.sha256((b/'tx-irq-cost-link-audit.json').read_bytes()).hexdigest(),
             before=before,after=after,observation=observed)

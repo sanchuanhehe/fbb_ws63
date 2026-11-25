@@ -53,6 +53,19 @@ class RetiredOwners(unittest.TestCase):
         for pending,producing in ((0,0),(1,0),(1,1)):
             self.assertTrue(observation(dict(a,pending=pending,producing=producing),b,e)['observation_pass'])
 
+    def test_elevated_relay_preparation_readback_requires_retired_scratch(self):
+        a,b,e=self.fixture()
+        fields=set(owner_fields(source_prepare=True))-set(owner_fields())
+        a.update(dict.fromkeys(fields,0));b.update(dict.fromkeys(fields,0))
+        self.assertFalse(observation(a,b,e,relay_ready=True,source_prepare=True)['observation_pass'])
+        b['producer_state_priority']=8|(10<<16)
+        r=observation(a,b,e,relay_ready=True,source_prepare=True)
+        self.assertTrue(r['observation_pass'],r)
+        self.assertTrue(r['checks']['scratch_retired'])
+        for k in fields:
+            self.assertFalse(observation(dict(a,**{k:1}),b,e,relay_ready=True,source_prepare=True)['observation_pass'],k)
+            self.assertFalse(observation(a,dict(b,**{k:1}),e,relay_ready=True,source_prepare=True)['observation_pass'],k)
+
     def test_active_media_or_any_original_resource_still_fails(self):
         from periodic_native_snapshot import QUIET
         a,b,e=self.fixture()
