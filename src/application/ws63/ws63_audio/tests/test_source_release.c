@@ -60,8 +60,24 @@ int main(void)
     for(unsigned i=0;i<9;i++)fire_note(3,10+i,5000+i,5010+i);
     requested_generation=2;requested_due=2020;fire_note(2,30,2020,6000);capture_once();
     assert(captured.flags==5 && captured.cache_evicted>0); /* no false earliest after eviction */
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    unsigned wakes=timing.stats.seen;
+    uint32_t source_token=WS63_SOURCE_TIMER_TOKEN_BIT+1u;
+    ws63_native_work_observe_arm(3,source_token,8200,8050,8055,150);
+    ws63_native_work_observe_arm(3,31,8100,8056,8060,50);
+    fire_note(3,31,8100,8101);
+    fire_note(3,source_token,8200,8201);
+    requested_generation=3;requested_due=8200;capture_once();
+    assert(timing.stats.seen==wakes+1 && captured.token==source_token &&
+        captured.arm_flags==1 && captured.arm_begin_us==8050 && captured.arm_return_us==8055);
+    requested_due=8100;capture_once();
+    assert(captured.token==31 && captured.arm_flags==1 && captured.arm_begin_us==8056);
+    timing.release_serial=UINT32_MAX-1u;
+#else
+    timing.stats.seen=UINT32_MAX-1u;
+#endif
     requested_generation=3;requested_due=9000;
-    timing.stats.seen=UINT32_MAX-1u;fire_note(3,2,9000,4999);capture_once();
+    fire_note(3,2,9000,4999);capture_once();
     assert(captured.serial==UINT32_MAX && captured.flags==3 && captured.fired_us==4999);
     requested_due=10000;fire_note(3,3,10000,6001);capture_once();assert(captured.serial==UINT32_MAX && captured.flags==3);
     assert(ws63_native_work_stop()==AUDIO_OK);

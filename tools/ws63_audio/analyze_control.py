@@ -450,7 +450,7 @@ def analyze(out, *, result_path=None, write_result=True):
             if b'[AUDIOPCM] SOURCE_TIMING ' in raw or b'[AUDIOPCM] RX_NATIVE ' in raw:
                 boards[sn]['cadence_observation']=cadence_observation(pcm_raw,period_us)
             if b'[AUDIOPCM] DEADLINE ' in raw or b'deadline_signals=' in raw:
-                boards[sn]['deadline_observation']=deadline_observation(pcm_raw)
+                boards[sn]['deadline_observation']=deadline_observation(pcm_raw,expected.get('pcm_source_timer_version',0))
             if b'[AUDIOPCM] RX_PHASE ' in raw or b'rx_phase=1' in raw:
                 boards[sn]['rx_phase_observation']=rx_phase_observation(pcm_raw)
             if b'[AUDIOPCM] RX_ERROR ' in raw or b'rx_error=1' in raw:

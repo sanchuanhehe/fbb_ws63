@@ -254,6 +254,29 @@ def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False):
     return dict(checks=checks,selected=selected,timer_binding=binding,scope='Sized selected calls only; no complete CFG, timer scheduling, dataflow or wall-time proof',full_acceptance=False)
 
 
+def source_timer_linked(assembly,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    from relay_budget_evidence import _sites
+    names=('arm_stream_deadline','ws63_native_deadline_stream_at','ws63_native_deadline_init',
+        'expired','source_expired','ws63_native_deadline_at','ws63_native_deadline_cancel')
+    selected=selected_functions(image_layout(build),assembly,names)
+    def calls(function,target):
+        return _sites(selected[function]['instructions'],target)
+    checks=dict(stream_selector_calls_split=len(calls(names[0],names[1]))==1,
+        two_fixed_leases=len(calls(names[2],'uapi_timer_create'))==2,
+        paired_selector_starts=bool(calls(names[1],'uapi_timer_start')),
+        host_only_start_preserved=bool(calls(names[5],'uapi_timer_start')))
+    for callback in names[3:5]:
+        checks[callback+'_wakes_and_observes']=(
+            len(calls(callback,'ws63_native_work_observe_deadline'))==
+            len(calls(callback,'ws63_native_work_notify_deadline'))==1)
+        checks[callback+'_no_native_timer_mutation']=not any(calls(callback,s) for s in (
+            'uapi_timer_start','uapi_timer_create','uapi_timer_stop','fsm_event_func_external'))
+    if not all(checks.values()):raise ValueError('source timer link boundary: '+repr(checks))
+    return dict(checks=checks,selected=selected,
+        scope='Selected ELF boundaries; pool use and shared timer IRQ behavior still require hardware',full_acceptance=False)
+
+
 def ready_priority_observation(data,version=0):
     """Cold creation guard/readback only; not applied Host timing or WCET."""
     if type(version) is not int or version not in (0,1):raise ValueError('typed relay readiness priority0/1 required')

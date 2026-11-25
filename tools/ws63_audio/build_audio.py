@@ -1184,6 +1184,7 @@ def main():
     p.add_argument('--pcm-core-dispatch',action='store_true',help='default-OFF: record existing core TX dispatch clock in same-source fixed prefix; no new TCXO read')
     p.add_argument('--pcm-preclaim-trace',action='store_true',help='timestamp origin, security and update boundaries for the first four owned dispatches per stream')
     p.add_argument('--pcm-preclaim-irq',action='store_true',help='reuse the TX IRQ/task collector from the selected dispatch through origin lookup')
+    p.add_argument('--pcm-source-timer',action='store_true',help='independent absolute source wake in the retained secure PCM profile')
     p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: atomic native FIFO-empty RX reason ack and stale notified-wake skip; timeout/bootstrap and all other reasons retained')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
@@ -1282,6 +1283,8 @@ def main():
         p.error('--pcm-preclaim-trace requires retained source dispatch and secure BODY MEDIA')
     if a.pcm_preclaim_irq and not (a.pcm_preclaim_trace and a.pcm_tx_irq_cost):
         p.error('--pcm-preclaim-irq requires serial TX cost and preclaim observations')
+    if a.pcm_source_timer and not (a.pcm_preclaim_irq and a.pcm_service_timing and not a.pcm_idle_timeout):
+        p.error('--pcm-source-timer uses the retained secure source trace and ordinary relay fallback')
     if a.pcm_rx_wake_drain and not (a.pcm_body_periodic and a.pcm_relay_source and a.pcm_body_task_service and a.pcm_normal_stop and
             a.native_cancel_source and a.native_event_source and not any((a.pcm_idle_timeout,a.pcm_submit_drain,
             a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
@@ -1717,6 +1720,7 @@ def main():
     env['WS63_AUDIO_PCM_CORE_DISPATCH']=str(int(a.pcm_core_dispatch))
     env['WS63_AUDIO_PCM_PRECLAIM_TRACE']=str(int(a.pcm_preclaim_trace))
     env['WS63_AUDIO_PCM_PRECLAIM_IRQ']=str(int(a.pcm_preclaim_irq))
+    env['WS63_AUDIO_PCM_SOURCE_TIMER']=str(int(a.pcm_source_timer))
     env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
     env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and a.pcm_idle_timeout))
     env['WS63_AUDIO_PCM_DEFER_SOURCE_ARM']=str(int(a.pcm_defer_source_arm))
@@ -2588,6 +2592,9 @@ def main():
         if a.pcm_preclaim_trace:
             from source_distribution_evidence import preclaim_trace_linked
             (out/'source-preclaim-trace-link-audit.json').write_text(json.dumps(preclaim_trace_linked(out,irq=a.pcm_preclaim_irq),indent=2)+'\n')
+        if a.pcm_source_timer:
+            from relay_source_evidence import source_timer_linked
+            (out/'source-timer-link-audit.json').write_text(json.dumps(source_timer_linked(disassembly,out),indent=2)+'\n')
         if a.pcm_source_handoff:
             from source_handoff_evidence import linked
             (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out,internal=a.pcm_internal_handoff),indent=2)+'\n')
@@ -2894,6 +2901,7 @@ def main():
         'pcm_core_dispatch_version':int(a.pcm_core_dispatch),
         'pcm_preclaim_trace_version':int(a.pcm_preclaim_trace),
         'pcm_preclaim_irq_version':int(a.pcm_preclaim_irq),
+        'pcm_source_timer_version':int(a.pcm_source_timer),
         'pcm_source_core_entry_version':int(a.pcm_body_restart and a.pcm_relay_source and a.pcm_post_phases and a.pcm_pre_tx_ingress and a.pcm_tx_only_flush),
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_start_commit_version':int(a.pcm_session),

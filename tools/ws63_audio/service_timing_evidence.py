@@ -1487,7 +1487,7 @@ def periodic_body_capture(folder):
             if overdue_source_version:=build.get('pcm_source_overdue_wake_version',0):
                 from pcm_session_evidence import tx_notification_checks,deadline_observation
                 wake=tx_notification_checks(data,overdue_source_version=overdue_source_version)
-                timer=deadline_observation(data)
+                timer=deadline_observation(data,build.get('pcm_source_timer_version',0))
                 checks['source_overdue_wake_accounting']=wake['pass'] and timer['pass']
                 result['source_overdue_wake']={'notification':wake,'timer':timer}
             from tx_clock_evidence import timeout_fallback

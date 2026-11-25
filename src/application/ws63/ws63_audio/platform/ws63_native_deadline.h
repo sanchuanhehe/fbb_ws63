@@ -7,7 +7,7 @@
 #error "Kernel context requires the relay/failure ownership audit"
 #endif
 #endif
-/* One system-lifetime lease from the already initialized timer1 fixed pool.
+/* System-lifetime leases from the already initialized timer1 fixed pool.
  * Never initializes/adapts/deinitializes shared hardware. Task-only init;
  * begin/at/cancel belong to one Host owner. IRQ only signals native_work.
  * Each arm has a non-reused token. Stop invalidates admission before stopping
@@ -26,6 +26,13 @@ audio_result ws63_native_deadline_begin(uint32_t generation);
  * generation or hides a sticky failure. Used by the pending START candidate. */
 audio_result ws63_native_deadline_ensure(uint32_t generation);
 audio_result ws63_native_deadline_at(uint32_t generation,uint64_t absolute_us);
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+/* Keep the source's absolute wake armed even if delivery or playout has an
+ * earlier obligation. A zero host target disarms that lane. Host-only at()
+ * stops the source lane, and cancel() invalidates and stops both. */
+audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_us,uint64_t host_us);
+void ws63_native_deadline_get_source_stats(ws63_native_deadline_stats *);
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 /* Same absolute timer and retirement, with a bounded task wake for a newly
  * overdue source target. Only the actual source selector may call this. */

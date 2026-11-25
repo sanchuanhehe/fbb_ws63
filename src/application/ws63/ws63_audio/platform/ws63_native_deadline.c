@@ -7,7 +7,7 @@
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
 #include "los_task.h"
 #endif
-static struct {
+typedef struct {
     timer_handle_t timer;
     uint64_t due;
     uint32_t token,maximum_us;
@@ -29,56 +29,97 @@ static struct {
 #endif
 #endif
     ws63_native_deadline_stats stats;
-} deadline;
-static void expired(uintptr_t token)
+} deadline_state;
+static deadline_state deadline;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+#ifndef WS63_AUDIO_PCM_SOURCE_OWNER
+#error A separate source timer requires the retained source owner
+#endif
+static deadline_state source_deadline;
+#endif
+
+static inline __attribute__((always_inline)) void deadline_expired(deadline_state *d,uintptr_t token)
 {
     unsigned key=osal_irq_lock();
-    if(!deadline.stats.active || !deadline.stats.armed || token!=deadline.token || deadline.fault) {
-        ++deadline.stats.stale;osal_irq_restore(key);return;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    /* A fault in either lane invalidates this stream's wake admission. */
+    if(!deadline.stats.active || deadline.fault || source_deadline.fault) {
+        ++d->stats.stale;osal_irq_restore(key);return;
     }
-    deadline.stats.armed=0;++deadline.stats.fired;
+#endif
+    if(!d->stats.active || !d->stats.armed || token!=d->token || d->fault) {
+        ++d->stats.stale;osal_irq_restore(key);return;
+    }
+    d->stats.armed=0;++d->stats.fired;
     uint64_t now=uapi_tcxo_get_us();
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
-    deadline.fire_due_us=deadline.due;deadline.fire_us=now;
-    deadline.fire_generation=deadline.stats.generation;deadline.fire_token=deadline.token;
+    d->fire_due_us=d->due;d->fire_us=now;
+    d->fire_generation=d->stats.generation;d->fire_token=d->token;
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     /* Direct kernel getters have no error logging/allocation path. The task
      * is the interrupted task, not proof of which nested IRQ blocked relay. */
-    deadline.fire_tid=LOS_CurTaskIDGet();deadline.fire_priority=LOS_TaskPriGet(deadline.fire_tid);
-    deadline.fire_irq=(uint32_t)!!osal_in_interrupt();
+    d->fire_tid=LOS_CurTaskIDGet();d->fire_priority=LOS_TaskPriGet(d->fire_tid);
+    d->fire_irq=(uint32_t)!!osal_in_interrupt();
 #ifdef WS63_AUDIO_PCM_KERNEL_CONTEXT
     uint64_t context_begin=uapi_tcxo_get_us();
-    ws63_kernel_context_read(deadline.fire_tid,deadline.fire_priority,&deadline.kernel);
-    deadline.kernel.begin_us=context_begin;deadline.kernel.end_us=uapi_tcxo_get_us();
+    ws63_kernel_context_read(d->fire_tid,d->fire_priority,&d->kernel);
+    d->kernel.begin_us=context_begin;d->kernel.end_us=uapi_tcxo_get_us();
 #endif
 #endif
 #endif
-    if(now<deadline.due)++deadline.stats.early;
-    else if(now-deadline.due>deadline.stats.late_max_us)deadline.stats.late_max_us=now-deadline.due;
+    if(now<d->due)++d->stats.early;
+    else if(now-d->due>d->stats.late_max_us)d->stats.late_max_us=now-d->due;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
-    ws63_native_work_observe_deadline(deadline.stats.generation,deadline.token,deadline.due,now);
+    ws63_native_work_observe_deadline(d->stats.generation,d->token,d->due,now);
 #endif
     /* No timer re-arm, Host enqueue, user callback, logging or allocation. */
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
-    deadline.notify_begin_us=uapi_tcxo_get_us();
+    d->notify_begin_us=uapi_tcxo_get_us();
 #endif
     ws63_native_work_notify_deadline();
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
-    deadline.notify_return_us=uapi_tcxo_get_us();
+    d->notify_return_us=uapi_tcxo_get_us();
 #endif
     osal_irq_restore(key);
 }
+static void expired(uintptr_t token)
+{ deadline_expired(&deadline,token); }
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+static void source_expired(uintptr_t token)
+{ deadline_expired(&source_deadline,token); }
+#endif
+
 audio_result ws63_native_deadline_init(void)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     unsigned key=osal_irq_lock();
-    if(deadline.timer) { osal_irq_restore(key);return AUDIO_OK; }
-    uint32_t max=uapi_timer_get_max_us();
-    if(max<10000 || uapi_timer_create(TIMER_INDEX_1,&deadline.timer)!=ERRCODE_SUCC || !deadline.timer) {
-        ++deadline.stats.errors;osal_irq_restore(key);return AUDIO_E_RESOURCE;
+    if(!deadline.timer) {
+        uint32_t max=uapi_timer_get_max_us();
+        if(max<10000 || uapi_timer_create(TIMER_INDEX_1,&deadline.timer)!=ERRCODE_SUCC || !deadline.timer) {
+            ++deadline.stats.errors;osal_irq_restore(key);return AUDIO_E_RESOURCE;
+        }
+        deadline.maximum_us=max;deadline.stats.allocated=1;
     }
-    deadline.maximum_us=max;deadline.stats.allocated=1;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    if(!source_deadline.timer) {
+        /* Keep the first lease on a partial allocation; a retry may only
+         * acquire the still-missing slot in the shared timer1 pool. */
+        if(uapi_timer_create(TIMER_INDEX_1,&source_deadline.timer)!=ERRCODE_SUCC || !source_deadline.timer) {
+            ++source_deadline.stats.errors;osal_irq_restore(key);return AUDIO_E_RESOURCE;
+        }
+        source_deadline.maximum_us=deadline.maximum_us;source_deadline.stats.allocated=1;
+        source_deadline.token=WS63_SOURCE_TIMER_TOKEN_BIT;
+    }
+#endif
     osal_irq_restore(key);return AUDIO_OK;
+}
+static int deadline_healthy(void)
+{
+    return deadline.timer && !deadline.fault
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        && source_deadline.timer && !source_deadline.fault
+#endif
+        ;
 }
 audio_result ws63_native_deadline_begin(uint32_t generation)
 {
@@ -86,11 +127,15 @@ audio_result ws63_native_deadline_begin(uint32_t generation)
     if(!generation)return AUDIO_E_ARGUMENT;
     unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
     if(deadline.have_owner && deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
-    else if(!deadline.timer || deadline.fault)r=AUDIO_E_RESOURCE;
+    else if(!deadline_healthy())r=AUDIO_E_RESOURCE;
     else if(deadline.stats.active || deadline.stats.armed)r=AUDIO_E_BUSY;
     else {
         deadline.owner=osal_get_current_tid();deadline.have_owner=1;
         deadline.stats.generation=generation;deadline.stats.active=1;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        source_deadline.stats.generation=generation;source_deadline.stats.active=1;
+        source_deadline.source_hint_due=0;
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
         deadline.source_hint_due=0;
 #endif
@@ -103,24 +148,29 @@ audio_result ws63_native_deadline_ensure(uint32_t generation)
     if(!generation)return AUDIO_E_ARGUMENT;
     unsigned key=osal_irq_lock();audio_result r=AUDIO_E_BUSY;
     if(deadline.have_owner && deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
-    else if(!deadline.timer || deadline.fault)r=AUDIO_E_RESOURCE;
+    else if(!deadline_healthy())r=AUDIO_E_RESOURCE;
     else if(deadline.stats.active)r=deadline.stats.generation==generation?AUDIO_OK:AUDIO_E_STALE;
     else if(deadline.stats.armed)r=AUDIO_E_STATE;
     osal_irq_restore(key);
     return r==AUDIO_E_BUSY?ws63_native_deadline_begin(generation):r;
 }
-static inline __attribute__((always_inline)) audio_result deadline_at(uint32_t generation,uint64_t due,int source)
+static inline __attribute__((always_inline)) audio_result deadline_arm_locked(deadline_state *d,uint32_t generation,
+    uint64_t due,timer_callback_t callback,int source)
 {
+#ifndef WS63_AUDIO_SOURCE_IRQ_ENTRY
+    (void)generation;
+#endif
 #ifndef WS63_AUDIO_PCM_SOURCE_OWNER
     (void)source;
 #endif
-    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
-    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
-    if(!deadline.have_owner || deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
-    else if(!deadline.stats.active || deadline.fault)r=AUDIO_E_STATE;
-    else if(generation!=deadline.stats.generation)r=AUDIO_E_STALE;
-    else if(deadline.stats.armed && deadline.due==due) { /* unrelated wakes do not postpone the deadline */ }
-    else if(deadline.token==UINT32_MAX) { deadline.fault=1;++deadline.stats.errors;r=AUDIO_E_RESOURCE; }
+    audio_result r=AUDIO_OK;
+    if(d->stats.armed && d->due==due) { /* unrelated wakes do not postpone the deadline */ }
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    else if(d==&deadline && d->token==WS63_SOURCE_TIMER_TOKEN_BIT-1u) {
+        d->fault=1;++d->stats.errors;r=AUDIO_E_RESOURCE;
+    }
+#endif
+    else if(d->token==UINT32_MAX) { d->fault=1;++d->stats.errors;r=AUDIO_E_RESOURCE; }
     else {
         uint64_t now=uapi_tcxo_get_us();uint64_t wait=due>now?due-now:0;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
@@ -129,24 +179,24 @@ static inline __attribute__((always_inline)) audio_result deadline_at(uint32_t g
         /* Bound early-fire correction and overdue scheduling; never spin/arm0.
          * Always recompute from the absolute source deadline, not last firing. */
         if(wait<50)wait=50;
-        if(wait>deadline.maximum_us)r=AUDIO_E_ARGUMENT;
+        if(wait>d->maximum_us)r=AUDIO_E_ARGUMENT;
         else {
             /* ROM start updates elapsed time of existing running timers. Stop
              * our old arm before replacing it so that update cannot subtract
              * old elapsed time from the newly installed relative duration. */
-            if(deadline.stats.armed && uapi_timer_stop(deadline.timer)!=ERRCODE_SUCC) {
-                deadline.stats.active=0;deadline.fault=1;++deadline.stats.errors;
-                osal_irq_restore(key);return AUDIO_E_RESOURCE;
+            if(d->stats.armed && uapi_timer_stop(d->timer)!=ERRCODE_SUCC) {
+                d->stats.active=0;d->fault=1;++d->stats.errors;
+                return AUDIO_E_RESOURCE;
             }
-            if(deadline.stats.armed) {
-                ++deadline.stats.cancelled;deadline.stats.armed=0;
+            if(d->stats.armed) {
+                ++d->stats.cancelled;d->stats.armed=0;
                 /* wait was checked before changing a live arm. Stopping it
                  * takes time too: retain the absolute target, not that stale
                  * relative duration. Do not restart an unrelated same-due wake. */
                 uint64_t stopped=uapi_tcxo_get_us();
                 if(!stopped || stopped<now) {
-                    deadline.stats.active=0;deadline.fault=1;++deadline.stats.errors;
-                    osal_irq_restore(key);return AUDIO_E_DATA;
+                    d->stats.active=0;d->fault=1;++d->stats.errors;
+                    return AUDIO_E_DATA;
                 }
                 wait=due>stopped?due-stopped:0;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
@@ -154,27 +204,27 @@ static inline __attribute__((always_inline)) audio_result deadline_at(uint32_t g
 #endif
                 if(wait<50)wait=50;
             }
-            ++deadline.token;deadline.due=due;deadline.stats.armed=1;
+            ++d->token;d->due=due;d->stats.armed=1;
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
-            deadline.armed_us=now;
+            d->armed_us=now;
 #endif
 #ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
             uint64_t arm_begin=uapi_tcxo_get_us();
 #endif
-            if(uapi_timer_start(deadline.timer,(uint32_t)wait,expired,deadline.token)!=ERRCODE_SUCC) {
-                deadline.stats.active=0;deadline.fault=1;++deadline.stats.errors;r=AUDIO_E_RESOURCE;
+            if(uapi_timer_start(d->timer,(uint32_t)wait,callback,d->token)!=ERRCODE_SUCC) {
+                d->stats.active=0;d->fault=1;++d->stats.errors;r=AUDIO_E_RESOURCE;
                 /* Could retain native state: cancel must confirm stop, no free. */
             } else {
-                ++deadline.stats.arms;
+                ++d->stats.arms;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
-                deadline.armed_overdue=sampled && sampled>=due;
+                d->armed_overdue=sampled && sampled>=due;
 #endif
 #ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
                 /* Same successful token and relative wait, before restoring
                  * IRQs. The two reads observe software API boundaries, not
                  * timer hardware installation or a physical IRQ assertion.
                  * Do not recompute/retarget the original schedule here. */
-                ws63_native_work_observe_arm(generation,deadline.token,due,arm_begin,
+                ws63_native_work_observe_arm(generation,d->token,due,arm_begin,
                     uapi_tcxo_get_us(),(uint32_t)wait);
 #endif
             }
@@ -184,11 +234,39 @@ static inline __attribute__((always_inline)) audio_result deadline_at(uint32_t g
     /* Reuse the successful arm's original (or post-stop) clock under the
      * same exclusion. A source target is monotone within its lease. Its
      * timer remains the fallback if the software wake is already pending. */
-    if(source && r==AUDIO_OK && deadline.armed_overdue && due>deadline.source_hint_due) {
-        deadline.source_hint_due=due;
+    if(source && r==AUDIO_OK && d->armed_overdue && due>d->source_hint_due) {
+        d->source_hint_due=due;
         ws63_native_work_request_source_due();
     }
 #endif
+    return r;
+}
+static audio_result deadline_stop_locked(deadline_state *d)
+{
+    if(!d->stats.armed)return AUDIO_OK;
+    if(uapi_timer_stop(d->timer)!=ERRCODE_SUCC) {
+        d->fault=1;++d->stats.errors;return AUDIO_E_RESOURCE;
+    }
+    d->stats.armed=0;++d->stats.cancelled;return AUDIO_OK;
+}
+
+static inline __attribute__((always_inline)) audio_result deadline_at(uint32_t generation,uint64_t due,int source)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!deadline.have_owner || deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(!deadline.stats.active || !deadline_healthy())r=AUDIO_E_STATE;
+    else if(generation!=deadline.stats.generation)r=AUDIO_E_STALE;
+    else {
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        /* Pending START and STOP/DRAIN use the original Host-only lane. */
+        uint64_t now=uapi_tcxo_get_us();
+        if(!now)r=AUDIO_E_DATA;
+        else if(due>now && due-now>deadline.maximum_us)r=AUDIO_E_ARGUMENT;
+        else r=deadline_stop_locked(&source_deadline);
+#endif
+        if(r==AUDIO_OK)r=deadline_arm_locked(&deadline,generation,due,expired,source);
+    }
     osal_irq_restore(key);return r;
 }
 audio_result ws63_native_deadline_at(uint32_t generation,uint64_t due)
@@ -197,6 +275,38 @@ audio_result ws63_native_deadline_at(uint32_t generation,uint64_t due)
 audio_result ws63_native_deadline_at_source(uint32_t generation,uint64_t due)
 { return deadline_at(generation,due,1); }
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_due,uint64_t host_due)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!source_due)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(!deadline.have_owner || deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(!deadline.stats.active || !deadline_healthy())r=AUDIO_E_STATE;
+    else if(generation!=deadline.stats.generation)r=AUDIO_E_STALE;
+    else {
+        uint64_t now=uapi_tcxo_get_us();
+        if(!now)r=AUDIO_E_DATA;
+        else if((source_due>now && source_due-now>deadline.maximum_us) ||
+                (host_due>now && host_due-now>deadline.maximum_us))r=AUDIO_E_ARGUMENT;
+        else {
+            /* One wake suffices for coincident obligations. Use the existing
+             * Host lane so the original receive/sink priority and trace apply. */
+            r=source_due==host_due?deadline_stop_locked(&source_deadline):
+                deadline_arm_locked(&source_deadline,generation,source_due,source_expired,1);
+            if(r==AUDIO_OK)r=host_due?deadline_arm_locked(&deadline,generation,host_due,expired,0):
+                deadline_stop_locked(&deadline);
+        }
+    }
+    osal_irq_restore(key);return r;
+}
+
+void ws63_native_deadline_get_source_stats(ws63_native_deadline_stats *out)
+{
+    if(out) { unsigned key=osal_irq_lock();*out=source_deadline.stats;osal_irq_restore(key); }
+}
+#endif
+
 audio_result ws63_native_deadline_cancel(void)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
@@ -204,11 +314,12 @@ audio_result ws63_native_deadline_cancel(void)
     if(deadline.have_owner && deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
     else {
         deadline.stats.active=0;
-        if(deadline.stats.armed) {
-            if(uapi_timer_stop(deadline.timer)!=ERRCODE_SUCC) {
-                deadline.fault=1;++deadline.stats.errors;r=AUDIO_E_RESOURCE;
-            } else { deadline.stats.armed=0;++deadline.stats.cancelled; }
-        }
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        source_deadline.stats.active=0;
+        r=deadline_stop_locked(&source_deadline);
+#endif
+        audio_result host=deadline_stop_locked(&deadline);
+        if(r==AUDIO_OK)r=host;
     }
     osal_irq_restore(key);return r;
 }
@@ -251,7 +362,7 @@ audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *out)
     if(r==AUDIO_OK)*out=(ws63_deadline_snapshot){.due_us=deadline.due,.armed_us=deadline.armed_us,
         .fire_due_us=deadline.fire_due_us,.fire_us=deadline.fire_us,
         .generation=deadline.stats.generation,.token=deadline.token,.active=deadline.stats.active,
-        .armed=deadline.stats.armed,.fault=deadline.fault,.fire_generation=deadline.fire_generation,
+        .armed=deadline.stats.armed,.fault=(uint32_t)!deadline_healthy(),.fire_generation=deadline.fire_generation,
         .fire_token=deadline.fire_token
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
         ,.notify_begin_us=deadline.notify_begin_us,.notify_return_us=deadline.notify_return_us,
@@ -270,7 +381,15 @@ audio_result ws63_native_deadline_quiescent(void)
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
     if(deadline.have_owner && deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
-    else if(!deadline.timer || deadline.fault || deadline.token==UINT32_MAX)r=AUDIO_E_RESOURCE;
-    else if(deadline.stats.active || deadline.stats.armed)r=AUDIO_E_BUSY;
+    else if(!deadline_healthy() || deadline.token==UINT32_MAX
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        || source_deadline.token==UINT32_MAX
+#endif
+        )r=AUDIO_E_RESOURCE;
+    else if(deadline.stats.active || deadline.stats.armed
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        || source_deadline.stats.active || source_deadline.stats.armed
+#endif
+        )r=AUDIO_E_BUSY;
     osal_irq_restore(key);return r;
 }

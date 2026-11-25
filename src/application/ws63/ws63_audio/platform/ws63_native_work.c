@@ -199,11 +199,18 @@ static struct {
     uint64_t enqueue_begin,enqueue_end;
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
     ws63_source_release last_fire;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    uint32_t release_serial;
+#endif
 #ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
     struct {
         uint64_t due_us,begin_us,return_us;
         uint32_t generation,token,wait_us,flags;
-    } arm;
+    } arm[1
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        +1
+#endif
+    ];
 #endif
     /* Eight distinct absolute targets; repeated arms of an overdue source
      * retain its FIRST observed IRQ instead of attributing a later retry as
@@ -224,13 +231,22 @@ static uint64_t trace_clock(void)
     return value;
 }
 #ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+static unsigned timer_arm_lane(uint32_t token)
+{
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    return !!(token&WS63_SOURCE_TIMER_TOKEN_BIT);
+#else
+    (void)token;return 0;
+#endif
+}
 void ws63_native_work_observe_arm(uint32_t generation,uint32_t token,uint64_t due,
     uint64_t begin,uint64_t returned,uint32_t wait)
 {
     unsigned key=osal_irq_lock();
-    timing.arm.due_us=due;timing.arm.generation=generation;timing.arm.token=token;
-    timing.arm.begin_us=begin;timing.arm.return_us=returned;timing.arm.wait_us=wait;
-    timing.arm.flags=!osal_in_interrupt() && generation && token && due && begin &&
+    unsigned lane=timer_arm_lane(token);
+    timing.arm[lane].due_us=due;timing.arm[lane].generation=generation;timing.arm[lane].token=token;
+    timing.arm[lane].begin_us=begin;timing.arm[lane].return_us=returned;timing.arm[lane].wait_us=wait;
+    timing.arm[lane].flags=!osal_in_interrupt() && generation && token && due && begin &&
         returned>=begin && wait>=50u?1u:2u;
     osal_irq_restore(key);
 }
@@ -262,25 +278,43 @@ void ws63_native_work_source_irq_exit(uint32_t id,uint32_t handler)
 #endif
 void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired)
 {
-    unsigned key=osal_irq_lock();trace_increment(&timing.stats.seen);
+    unsigned key=osal_irq_lock();
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    int independent=!!(token&WS63_SOURCE_TIMER_TOKEN_BIT);
+    if(!independent)trace_increment(&timing.stats.seen);
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    trace_increment(&timing.release_serial);
+    uint32_t serial=timing.release_serial;
+#endif
+#else
+    trace_increment(&timing.stats.seen);
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    uint32_t serial=timing.stats.seen;
+#endif
+#endif
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
     /* Independent of the old first16 UART prefix. Invalid observations must
      * not silently lend the previous valid fire to a later source job. */
-    timing.last_fire=(ws63_source_release){.serial=timing.stats.seen};
+    timing.last_fire=(ws63_source_release){.serial=serial};
 #endif
     if(!osal_in_interrupt() || !generation || !token || !due || !fired) {
-        trace_increment(&timing.stats.invalid);osal_irq_restore(key);return;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        if(!independent)
+#endif
+        trace_increment(&timing.stats.invalid);
+        osal_irq_restore(key);return;
     }
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
     timing.last_fire=(ws63_source_release){.due_us=due,.fired_us=fired,
-        .generation=generation,.token=token,.serial=timing.stats.seen,
-        .flags=timing.stats.seen==UINT32_MAX?3u:1u};
+        .generation=generation,.token=token,.serial=serial,
+        .flags=serial==UINT32_MAX?3u:1u};
 #ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
-    if(timing.arm.generation==generation && timing.arm.token==token && timing.arm.due_us==due) {
-        timing.last_fire.arm_begin_us=timing.arm.begin_us;
-        timing.last_fire.arm_return_us=timing.arm.return_us;
-        timing.last_fire.arm_wait_us=timing.arm.wait_us;timing.last_fire.arm_flags=timing.arm.flags;
-        if(timing.arm.return_us>fired)timing.last_fire.arm_flags=2u;
+    const __typeof__(timing.arm[0]) *arm=&timing.arm[timer_arm_lane(token)];
+    if(arm->generation==generation && arm->token==token && arm->due_us==due) {
+        timing.last_fire.arm_begin_us=arm->begin_us;
+        timing.last_fire.arm_return_us=arm->return_us;
+        timing.last_fire.arm_wait_us=arm->wait_us;timing.last_fire.arm_flags=arm->flags;
+        if(arm->return_us>fired)timing.last_fire.arm_flags=2u;
     }
     if(timing.dispatch.depth) {
         timing.last_fire.entered_us=timing.dispatch.entered_us;
@@ -303,6 +337,12 @@ void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64
         timing.first_fire[i]=timing.last_fire;
         if(due<=timing.evicted_due)timing.first_fire[i].flags|=4u;
     }
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    /* Independent source tokens can fire in another order than they were
+     * armed. Retain their exact release witness without misordering the
+     * original single-lane WAKE_SAMPLE sequence. */
+    if(independent) {osal_irq_restore(key);return;}
 #endif
     if(timing.stats.samples>=WS63_WORK_WAKE_SAMPLES) {
         trace_increment(&timing.stats.overflow);osal_irq_restore(key);return;
@@ -1411,7 +1451,13 @@ audio_result ws63_native_work_source_release_read(uint32_t generation,uint64_t d
             *out=timing.first_fire[i];break;
         }
     out->cache_evicted=timing.fire_evicted;
-    if(timing.stats.seen==UINT32_MAX || timing.fire_evicted==UINT32_MAX)out->flags|=2u;
+    if(
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+       timing.release_serial==UINT32_MAX ||
+#else
+       timing.stats.seen==UINT32_MAX ||
+#endif
+       timing.fire_evicted==UINT32_MAX)out->flags|=2u;
     osal_irq_restore(key);
     return AUDIO_OK;
 }

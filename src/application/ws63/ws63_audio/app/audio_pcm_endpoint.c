@@ -857,6 +857,9 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
     audio_state state=audio_get_state(endpoint.context);
     if(state==AUDIO_STOPPING)return arm_stop_deadline(NULL);
     if(state!=AUDIO_STREAMING)return ws63_native_deadline_cancel();
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    const uint64_t absolute_source=source_due;
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     uint64_t host_due=0;
 #endif
@@ -885,9 +888,14 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
     source_host_due(host_due);
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    if(source_relay.lease && source_relay.generation==endpoint.tx.generation)
+        return ws63_native_deadline_stream_at(endpoint.tx.generation,absolute_source,host_due);
+#else
     if(source_relay.lease && source_relay.generation==endpoint.tx.generation &&
        (!host_due || host_due>source_due))
         return ws63_native_deadline_at_source(endpoint.tx.generation,source_due);
+#endif
 #endif
     return ws63_native_deadline_at(endpoint.tx.generation,source_due);
 }
@@ -2243,6 +2251,13 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     osal_printk("[%s] DEADLINE arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu irq=%u\r\n",prefix,
         d->arms,d->fired,d->cancelled,d->stale,d->errors,d->early,d->allocated,d->active,d->armed,d->generation,
         (unsigned long long)d->late_max_us,e->irq);
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    ws63_native_deadline_stats source;
+    ws63_native_deadline_get_source_stats(&source);
+    osal_printk("[%s] DEADLINE_SOURCE version=1 arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu irq=%u\r\n",
+        prefix,source.arms,source.fired,source.cancelled,source.stale,source.errors,source.early,
+        source.allocated,source.active,source.armed,source.generation,(unsigned long long)source.late_max_us,e->irq);
+#endif
 }
 static __attribute__((noinline)) void report_playout_samples(void)
 {

@@ -231,8 +231,10 @@ def rx_notification_checks(data):
         exercised=bool(passed and receive['signals']>0),full_acceptance=False)
 
 
-def deadline_observation(data):
-    """One retained timer lease and retired arms, not source-rate acceptance."""
+def deadline_observation(data,source_timer_version=0):
+    """Retained timer leases and retired arms, not source-rate acceptance."""
+    if type(source_timer_version) is not int or source_timer_version not in (0,1):
+        raise ValueError('typed source timer version0/1 required')
     fields='arms fired cancelled stale errors early allocated active armed generation late_max_us'.split()
     pattern=rb'\[AUDIOPCM\] DEADLINE '+b' '.join(n.encode()+rb'=(\d+)' for n in fields)+rb' irq=0\r?\n'
     rows=[dict(zip(fields,map(int,m))) for m in re.findall(pattern,data)]
@@ -244,8 +246,24 @@ def deadline_observation(data):
         checks['retired_arm_accounting']=(r['allocated']==1 and r['active']==r['armed']==r['errors']==0 and
             r['generation']>0 and r['arms']==r['fired']+r['cancelled']>0 and r['early']<=r['fired'])
         checks['wake_accounting']=len(wakes)==1 and int(wakes[0])==r['fired']>0
-    return {'pass':all(checks.values()),'checks':checks,'rows':rows,
+    result={'checks':checks,'rows':rows,
             'scope':'retained single timer lease and arm retirement only; not RF, PCM rate, latency or recovery acceptance'}
+    tag=b'[AUDIOPCM] DEADLINE_SOURCE '
+    if source_timer_version:
+        source_pattern=pattern.replace(rb'\[AUDIOPCM\] DEADLINE ',rb'\[AUDIOPCM\] DEADLINE_SOURCE version=1 ',1)
+        source_rows=[dict(zip(fields,map(int,m))) for m in re.findall(source_pattern,data)]
+        checks['one_source_timer_snapshot']=len(source_rows)==data.count(tag)==1
+        checks['source_timer_retired']=False
+        checks['wake_accounting']=False
+        if len(rows)==len(source_rows)==1:
+            s=source_rows[0]
+            checks['source_timer_retired']=(s['allocated']==1 and s['active']==s['armed']==s['errors']==0 and
+                s['generation']==r['generation'] and s['arms']==s['fired']+s['cancelled'] and 0<s['fired'] and s['early']<=s['fired'])
+            checks['wake_accounting']=len(wakes)==1 and int(wakes[0])==r['fired']+s['fired']
+        result.update(source_rows=source_rows,scope='two retained timer1 leases and separate arm retirement; no source-rate, RF or latency acceptance')
+    elif tag in data:
+        checks['undeclared_source_timer']=False
+    return {'pass':all(checks.values()),**result}
 
 
 def cadence_observation(data,period_us=10000):

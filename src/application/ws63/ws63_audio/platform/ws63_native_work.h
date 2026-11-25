@@ -197,6 +197,11 @@ typedef struct { uint32_t seen,samples,overflow,invalid,clock_errors; } ws63_nat
  * to a future post, not the callback already in progress. Source-release builds
  * also keep eight first-fire keys; this does not reset this first16 prefix. */
 void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired);
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+/* Separate callback-token range; the legacy Host wake prefix retains its own
+ * sequence. Exact source release records may use either timer lane. */
+#define WS63_SOURCE_TIMER_TOKEN_BIT UINT32_C(0x80000000)
+#endif
 audio_result ws63_native_work_wake_read(unsigned index,ws63_native_work_wake_stats *,ws63_native_work_wake_sample *);
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
