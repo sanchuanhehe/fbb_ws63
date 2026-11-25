@@ -24,6 +24,20 @@ version 3 复用现有 `--pcm-source-wake-once` 候选。已经触发的目标�
 校验，v3 另检查计数属于总 arm。主机覆盖见
 `artifacts/ws63-audio/source-cadence-software-20261125-r1/`。
 
+同代 STOP 尾帧的计划消费时刻为 9,557,341 µs。45 序号样本的首末 Host 期限
+7,917,341 和 8,367,341 µs 与该播放轴同相。此结果将播放期限列为具体待判别项；
+原 Host 合并期限未保存获选来源，仍不能排除接收期限恰好同相。
+
+源码 `a050c94b` 两份 SDK 构建以及最终 ELF 检查通过。预置、周期推进、原 Host
+单独装入、双路退休的调用边已核验。组件可写 SRAM 171,676 B，选定 OPEN 调用链
+2,928 B。签名镜像 SHA-256 为
+`aca03967bf10ed69c056d34c492ad9d62f941d8938d68106e84d80203ee2d4f8` 和
+`7e549951ca7b3459ff00bc418c08ca46a62c1ace4ad9eeccb24c35c75d0e536c`。
+板端预检确认原资源和 CPU 恢复。首次测试冻结
+`tools/ws63_audio/configs/pcm-source-cadence.json`，G301/T305 后接 G305/T301，
+每端每轮两段名义 3 秒，40 秒 UART 观察，0 重试。原读取、资源、质量和停止判据沿用。
+SDK 记录位于 `artifacts/ws63-audio/source-cadence-sdk-20261125-r1/`。
+
 2026-11-25 缩短已有 Host 唤醒覆盖时的源 flush 前路径
 
 沿用已结束的两轮 `source-wake-once-hardware-20261125-r1`。16 条同票号记录的
