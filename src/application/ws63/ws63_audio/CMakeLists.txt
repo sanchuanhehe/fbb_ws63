@@ -4243,16 +4243,20 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME source_arm_actual_deadline_boundaries COMMAND test_source_arm_deadline)
 
-add_executable(test_source_deadline_lanes tests/test_source_deadline_lanes.c)
-target_include_directories(test_source_deadline_lanes PRIVATE include core platform tests/native_stubs)
-target_compile_definitions(test_source_deadline_lanes PRIVATE WS63_AUDIO_PCM_SOURCE_OWNER=1
-    WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_TIMER=1)
-target_compile_options(test_source_deadline_lanes PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
-if(AUDIO_SANITIZERS)
-    target_compile_options(test_source_deadline_lanes PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(test_source_deadline_lanes PRIVATE -fsanitize=address,undefined)
-endif()
+foreach(lanes_target IN ITEMS test_source_deadline_lanes test_source_wake_once)
+    add_executable(${lanes_target} tests/test_source_deadline_lanes.c)
+    target_include_directories(${lanes_target} PRIVATE include core platform tests/native_stubs)
+    target_compile_definitions(${lanes_target} PRIVATE WS63_AUDIO_PCM_SOURCE_OWNER=1
+        WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_TIMER=1)
+    target_compile_options(${lanes_target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${lanes_target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${lanes_target} PRIVATE -fsanitize=address,undefined)
+    endif()
+endforeach()
+target_compile_definitions(test_source_wake_once PRIVATE WS63_AUDIO_PCM_SOURCE_WAKE_ONCE=1)
 add_test(NAME source_deadline_independent_native_lease COMMAND test_source_deadline_lanes)
+add_test(NAME source_deadline_suppresses_fired_target COMMAND test_source_wake_once)
 
 # Reuse original mismatch/lifetime and producer-lease models. Scheduling,
 # priorities and native/FSM/IRQ effects remain fixtures,not RTOS timing proof.

@@ -9664,6 +9664,13 @@ and checks they are distinct and unarmed. It halts and resumes the target,
 without flashing or resetting it. Offline parser test: PYTHONPATH=tools/ws63_audio
 python3 -m unittest test_pcm_session_evidence test_periodic_native_snapshot
 
+Add --pcm-source-wake-once to --pcm-source-timer for timer profile version 2.
+An already-fired absolute source target keeps the existing task wake and
+tick fallback, with one conditional reoffer when Host debt clears. The
+observer requires DEADLINE_SOURCE version=2 with the skipped-rearm counter.
+The original timer profile and the normal campaign command remain available.
+Run the C regression with ctest --test-dir BUILD -R source_deadline_suppresses_fired_target.
+
 生产任务就绪对照（2026-11-23，默认OFF）
   build_audio.py EXISTING_FLAGS --pcm-relay-ready-priority
   依赖：normal-stop/body-psk4m/relay-source/irq-queue；与response-priority互斥。

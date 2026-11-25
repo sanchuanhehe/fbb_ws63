@@ -172,11 +172,50 @@ static void partial_arm_failure_preserves_retirement_work(void)
     assert(host->stops==1 && ws63_native_deadline_quiescent()==AUDIO_E_RESOURCE);
 }
 
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+static void fired_target_is_offered_once_without_rearming(void)
+{
+    reset();
+    assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
+    fake_timer *host=&timers[0], *source=&timers[1];
+    const uint64_t due=1001000;
+    assert(ws63_native_deadline_stream_at(1,due,0)==AUDIO_OK);
+    uintptr_t token=source->token;
+    /* A vendor callback before the absolute target allows a corrective arm. */
+    now=due-200;
+    source->running=0;
+    deliver(source->callback,token);
+    assert(wakes==1 && hints==0 && source_deadline.stats.early==1);
+    assert(ws63_native_deadline_stream_at(1,due,0)==AUDIO_OK && source->starts==2);
+    now=due;
+    fire(source);
+    assert(wakes==2 && hints==0 && source_deadline.source_fired_due==due);
+    /* Host still owes a sink/RX target. Do not spend the bounded reoffer
+     * until that target was serviced. Its native wake stays independent. */
+    assert(ws63_native_deadline_stream_at(1,due,due-1)==AUDIO_OK);
+    assert(host->running && !source->running && hints==0);
+    now+=50;fire(host);
+    assert(ws63_native_deadline_stream_at(1,due,0)==AUDIO_OK && hints==1);
+    assert(ws63_native_deadline_stream_at(1,due,0)==AUDIO_OK && hints==1);
+    assert(source->starts==2 && !source->running && source_deadline.stats.repeat_skipped==3);
+    assert(ws63_native_deadline_stream_at(1,due+10000,0)==AUDIO_OK);
+    assert(source->running && source->starts==3);
+    assert(ws63_native_deadline_stream_at(1,due,due)==AUDIO_OK);
+    assert(source->running && source->target==due+10000 && host->running);
+    assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
+    assert(ws63_native_deadline_begin(2)==AUDIO_OK);
+    assert(ws63_native_deadline_stream_at(2,due,0)==AUDIO_OK && source->running);
+}
+#endif
+
 int main(void)
 {
     pending_host_does_not_delay_source();
     change_only_the_obligation_that_moved();
     retire_both_and_reject_old_callbacks();
     partial_arm_failure_preserves_retirement_work();
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    fired_target_is_offered_once_without_rearming();
+#endif
     return 0;
 }

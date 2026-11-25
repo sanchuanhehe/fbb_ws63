@@ -1,6 +1,9 @@
 #ifndef WS63_NATIVE_DEADLINE_H
 #define WS63_NATIVE_DEADLINE_H
 #include "ws63_audio.h"
+#if defined(WS63_AUDIO_PCM_SOURCE_WAKE_ONCE) && !defined(WS63_AUDIO_PCM_SOURCE_TIMER)
+#error A source wake latch requires the independent source timer
+#endif
 #ifdef WS63_AUDIO_PCM_KERNEL_CONTEXT
 #include "ws63_kernel_context.h"
 #ifndef WS63_AUDIO_PCM_RELAY_BUDGET
@@ -18,6 +21,9 @@ typedef struct {
     uint32_t arms,fired,cancelled,stale,errors,early;
     uint32_t allocated,active,armed,generation;
     uint64_t late_max_us;
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    uint32_t repeat_skipped;
+#endif
 } ws63_native_deadline_stats;
 audio_result ws63_native_deadline_init(void);
 audio_result ws63_native_deadline_begin(uint32_t generation);

@@ -2254,9 +2254,16 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
     ws63_native_deadline_stats source;
     ws63_native_deadline_get_source_stats(&source);
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    osal_printk("[%s] DEADLINE_SOURCE version=2 arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu repeat_skipped=%u irq=%u\r\n",
+        prefix,source.arms,source.fired,source.cancelled,source.stale,source.errors,source.early,
+        source.allocated,source.active,source.armed,source.generation,(unsigned long long)source.late_max_us,
+        source.repeat_skipped,e->irq);
+#else
     osal_printk("[%s] DEADLINE_SOURCE version=1 arms=%u fired=%u cancelled=%u stale=%u errors=%u early=%u allocated=%u active=%u armed=%u generation=%u late_max_us=%llu irq=%u\r\n",
         prefix,source.arms,source.fired,source.cancelled,source.stale,source.errors,source.early,
         source.allocated,source.active,source.armed,source.generation,(unsigned long long)source.late_max_us,e->irq);
+#endif
 #endif
 }
 static __attribute__((noinline)) void report_playout_samples(void)
@@ -2938,7 +2945,7 @@ void audio_pcm_endpoint_produce(void *unused)
     if(!now || !window.origin_us || !window.period_us)return;
     /* Preserve urgent native RX/control and the existing sink/periodic axis.
      * This read can defer source work, never authorize a receive or clear a
-     * notification. The Host re-arms the same absolute source when still due. */
+     * notification. The Host revisits the same absolute source when still due. */
     int held=(reasons&24u) || (host_due && now>=host_due);
     source_due_observe(&window,now,reasons,host_due,held);
     if(held) {

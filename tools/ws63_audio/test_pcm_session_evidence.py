@@ -139,6 +139,18 @@ class PublicPCMEvidence(unittest.TestCase):
                         (b'arms=612',b'arms=611'),(b'allocated=1',b'allocated=0')):
             self.assertFalse(deadline_observation(host+source.replace(old,new)+wake,1)['pass'])
         self.assertFalse(deadline_observation(host+source+wake.replace(b'915',b'309'),1)['pass'])
+    def test_source_wake_once_requires_versioned_repeat_count(self):
+        host=b'[AUDIOPCM] DEADLINE arms=4 fired=3 cancelled=1 stale=0 errors=0 early=0 allocated=1 active=0 armed=0 generation=2 late_max_us=2 irq=0\n'
+        source=b'[AUDIOPCM] DEADLINE_SOURCE version=2 arms=5 fired=5 cancelled=0 stale=0 errors=0 early=1 allocated=1 active=0 armed=0 generation=2 late_max_us=20 repeat_skipped=3 irq=0\n'
+        wake=b'[AUDIOPCM] TX_WAKE signals=8 deadline_signals=8 irq=0\n'
+        data=host+source+wake
+        result=deadline_observation(data,2)
+        self.assertTrue(result['pass'])
+        self.assertEqual(result['source_rows'][0]['repeat_skipped'],3)
+        self.assertFalse(deadline_observation(data,1)['pass'])
+        self.assertFalse(deadline_observation(data.replace(b' repeat_skipped=3',b''),2)['pass'])
+        self.assertFalse(deadline_observation(data.replace(b'repeat_skipped=3',b'repeat_skipped=4294967296'),2)['pass'])
+
     def test_cadence_and_raw_rx_are_separate_observations(self):
         data=(b'[AUDIOPCM] END node=1 fault=0 submitted=4 skipped=2 rejected=1 received=3 rest\n'
               b'[AUDIOPCM] SOURCE_TIMING polls=10 attempts=5 skip_events=1 records=1 gap_max_us=30000 phase_sum_us=1500 phase_max_us=500 scope=local-tcxo irq=0\n'

@@ -17,6 +17,9 @@ typedef struct {
     uint64_t source_hint_due;
     unsigned armed_overdue;
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    uint64_t source_fired_due;
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     uint64_t armed_us,fire_due_us,fire_us;
     uint32_t fire_generation,fire_token;
@@ -52,6 +55,10 @@ static inline __attribute__((always_inline)) void deadline_expired(deadline_stat
     }
     d->stats.armed=0;++d->stats.fired;
     uint64_t now=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    if(d==&source_deadline && now>=d->due && d->due>d->source_fired_due)
+        d->source_fired_due=d->due;
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     d->fire_due_us=d->due;d->fire_us=now;
     d->fire_generation=d->stats.generation;d->fire_token=d->token;
@@ -135,6 +142,9 @@ audio_result ws63_native_deadline_begin(uint32_t generation)
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
         source_deadline.stats.generation=generation;source_deadline.stats.active=1;
         source_deadline.source_hint_due=0;
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+        source_deadline.source_fired_due=0;
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
         deadline.source_hint_due=0;
@@ -290,10 +300,25 @@ audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_
         else if((source_due>now && source_due-now>deadline.maximum_us) ||
                 (host_due>now && host_due-now>deadline.maximum_us))r=AUDIO_E_ARGUMENT;
         else {
-            /* One wake suffices for coincident obligations. Use the existing
-             * Host lane so the original receive/sink priority and trace apply. */
-            r=source_due==host_due?deadline_stop_locked(&source_deadline):
-                deadline_arm_locked(&source_deadline,generation,source_due,source_expired,1);
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+            if(source_due<=source_deadline.source_fired_due && source_due<=now) {
+                if(source_due!=host_due && source_deadline.stats.repeat_skipped!=UINT32_MAX)
+                    ++source_deadline.stats.repeat_skipped;
+                /* The source IRQ already attempted its wake. When urgent
+                 * Host work delayed the first offer, allow one task
+                 * reoffer at Host retirement, then use the existing tick
+                 * fallback. Keep any armed later source target intact. */
+                if(source_due>source_deadline.source_hint_due && (!host_due || now<host_due)) {
+                    source_deadline.source_hint_due=source_due;
+                    ws63_native_work_request_source_due();
+                }
+            } else
+#endif
+            if(source_due==host_due) {
+                /* Coalesce coincident targets without suppressing Host duty. */
+                r=deadline_stop_locked(&source_deadline);
+            }
+            else r=deadline_arm_locked(&source_deadline,generation,source_due,source_expired,1);
             if(r==AUDIO_OK)r=host_due?deadline_arm_locked(&deadline,generation,host_due,expired,0):
                 deadline_stop_locked(&deadline);
         }
@@ -316,6 +341,9 @@ audio_result ws63_native_deadline_cancel(void)
         deadline.stats.active=0;
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
         source_deadline.stats.active=0;
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+        source_deadline.source_fired_due=0;
+#endif
         r=deadline_stop_locked(&source_deadline);
 #endif
         audio_result host=deadline_stop_locked(&deadline);
