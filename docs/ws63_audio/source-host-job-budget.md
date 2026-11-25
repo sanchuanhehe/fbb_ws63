@@ -21,6 +21,18 @@ IRQ 排除内确认原 Host 唤醒已装入且匹配，或本轮没有 Host 期�
 入口，补齐后重跑；原输出保留。主机与工具日志在
 `artifacts/ws63-audio/source-prearm-software-20261125-r1/`。
 
+源码 `05167d0f` 的两份 SDK 和最终 ELF 检查通过。ELF 验证端点走正确的预置入口，
+真实 timer1 起动调用存在，原双路选择和 STOP 退休边仍存在。Controller、Host
+静态库的有序成员载荷以及协商选项与上一候选一致。组件可写 SRAM 为 171,676 B
+（+4 B），选定 OPEN 调用链为 2,928 B；这些是选定静态量。两份签名 SHA-256 依次为
+`f180f9b95916d567a094139d40f6698741adef8ade7ad85fa609ec829e85ce11` 和
+`55c974452023ea2f8890afc5a9e97cc0624b9d9dd4582bd4d66c67e82ccbd519`。
+实板预检确认 301、305 的原资源及两条租约已退休，CPU 恢复。冻结
+`tools/ws63_audio/configs/pcm-source-prearm.json` 选定 G301/T305、G305/T301，
+每端每轮两段名义 3 秒源、40 秒 UART、0 重试。应用范围仍为
+`[0x230000,0x3de000)`，原质量和首异常停止条件沿用。SDK、链接和指令证据在
+`artifacts/ws63-audio/source-prearm-sdk-20261125-r1/`。
+
 2026-11-25 合并已触发源目标的重复唤醒
 
 独立源 timer1 基准对 2,383 次源生成记录到了 5,436 次源 IRQ。完整的逐目标计数
