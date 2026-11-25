@@ -39,6 +39,18 @@ class NormalStop(unittest.TestCase):
         self.assertFalse(normal_stop_observation(marker()+data,cancel_build(1),1,tail)['observation_pass'])
         # Selecting DRAIN alone never asserts deadline/contents/retirement PASS.
         q=normal_stop_observation(marker()+data,selected(),1,tail);self.assertFalse(q['full_acceptance'])
+    def test_cadence_g_client_requires_matching_roles_and_runtime_marker(self):
+        g={sn:dict(selected(node),pcm_client_radio_role=0,pcm_source_timer_version=3)
+           for node,sn in enumerate(('23121301','23121305'),1)}
+        periodic_body_capture_profile(g)
+        for node,b in enumerate(g.values(),1):
+            self.assertEqual(role_policy(b),(1,0))
+            self.assertTrue(role_observation(role_log(node,0),b,node,node-1)['observation_pass'])
+            self.assertFalse(role_observation(role_log(node,1),b,node,node-1)['observation_pass'])
+            for timer in (0,1,2,True,'3'):
+                with self.assertRaises(ValueError):periodic_body_profile(dict(b,pcm_source_timer_version=timer))
+        mixed={**g,'23121305':dict(g['23121305'],pcm_client_radio_role=1)}
+        with self.assertRaises(ValueError):periodic_body_capture_profile(mixed)
     def test_build_selection_fails_before_artifact_creation(self):
         import build_audio
         flags=json.loads((ROOT/'tools/ws63_audio/configs/pcm-body-media-update.json').read_text())['arguments']

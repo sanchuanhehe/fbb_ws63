@@ -3,16 +3,36 @@ import re
 from secure_pcm_evidence import _row
 
 
+def media_client_role_allowed(build):
+    role=build.get('pcm_client_radio_role')
+    if type(role) is not int:return False
+    if role==1:return True
+    timer=build.get('pcm_source_timer_version')
+    stop=build.get('pcm_normal_stop_version')
+    return role==0 and type(timer) is int and timer==3 and type(stop) is int and stop==1
+
+
+def round_nodes(plan,row):
+    """Return (serial, application node) for a frozen physical G/T mapping."""
+    role=plan.get('client_radio_role',1)
+    if type(role) is not int or role not in (0,1):
+        raise ValueError('typed frozen client G0/T1 required')
+    if 'client_radio_role' in plan and row not in plan.get('rounds',()):
+        raise ValueError('round must be present in the explicit client-role plan')
+    client,server=('T','G') if role==1 else ('G','T')
+    return ((row[client],1),(row[server],2))
+
+
 def normal_stop_policy(build):
     version=build.get('pcm_normal_stop_version',0)
     if type(version) is not int or version not in (0,1):raise ValueError('typed normal STOP version0/1 required')
     if version and (any(type(build.get(k)) is not int or build[k]!=v for k,v in (
-            ('pcm_stop_cancel_version',0),('pcm_application_radio_role_version',1),('pcm_client_radio_role',1),
+            ('pcm_stop_cancel_version',0),('pcm_application_radio_role_version',1),
             ('pcm_body_periodic_version',1),('pcm_body_restart_version',1),('pcm_body_media_update_version',1),
             ('pcm_relay_source_version',1),('pcm_ready_project_version',1))) or
-            build.get('pcm_secure_experiment') is not True or any(build.get(k,0) for k in
+            not media_client_role_allowed(build) or build.get('pcm_secure_experiment') is not True or any(build.get(k,0) for k in
                 ('pcm_host_continuation_version','pcm_controller_clock_provider_version','pcm_stop_slow_version'))):
-        raise ValueError('normal STOP requires exact secure retained T-client BODY MEDIA and no CANCEL/slow/clock variant')
+        raise ValueError('normal STOP requires exact secure retained BODY MEDIA and a supported client role')
     return version
 
 def policy(build):

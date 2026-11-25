@@ -5,9 +5,21 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 from retired_task_owners import owner_fields,task_fields,observation,capture_round
+from application_radio_role import round_nodes
 
 
 class RetiredOwners(unittest.TestCase):
+    def test_frozen_application_nodes_follow_explicit_client_role(self):
+        row=dict(G='23121301',T='23121305',index=1,arm='B')
+        legacy=(('23121305',1),('23121301',2))
+        self.assertEqual(round_nodes({},row),legacy)
+        self.assertEqual(round_nodes(dict(client_radio_role=1,rounds=[row]),row),legacy)
+        self.assertEqual(round_nodes(dict(client_radio_role=0,rounds=[row]),row),
+                         (('23121301',1),('23121305',2)))
+        for bad in (False,2,'0',None):
+            with self.assertRaises(ValueError):round_nodes(dict(client_radio_role=bad,rounds=[row]),row)
+        with self.assertRaises(ValueError):round_nodes(dict(client_radio_role=0,rounds=[row]),dict(row,index=2))
+
     def test_idle_build_requires_its_real_policy_and_timer_retired_in_both_snapshots(self):
         a,b,e=self.fixture()
         extra={k:0 for k in set(owner_fields(True))-set(owner_fields())}

@@ -318,7 +318,7 @@ def periodic_body_profile(build):
         raise ValueError('typed deferred return witness requires explicit BODY MEDIA')
     if type(media) is not int or media not in (0,1) or type(build.get('iob_media_update_phase_version',0)) is not int or build.get('iob_media_update_phase_version',0)!=media:
         raise ValueError('BODY MEDIA requires matching typed intersection/phase versions')
-    from application_radio_role import normal_stop_policy
+    from application_radio_role import normal_stop_policy,media_client_role_allowed
     normal_stop=normal_stop_policy(build)
     irq_queue=build.get('pcm_irq_queue_version',0)
     if type(irq_queue) is not int or irq_queue not in (0,1) or irq_queue and (
@@ -335,11 +335,12 @@ def periodic_body_profile(build):
         raise ValueError('passive ACB timeout requires exact normal STOP PSK4M/no-recovery scope')
     if media and (restart!=1 or build.get('iob_media_retirement_version')!=2 or
         any(build.get(k)!=v for k,v in (('pcm_relay_source_version',1),('pcm_ready_project_version',1),
-            ('pcm_stop_cancel_version',0 if normal_stop else 2),('pcm_application_radio_role_version',1),('pcm_client_radio_role',1))) or
+            ('pcm_stop_cancel_version',0 if normal_stop else 2),('pcm_application_radio_role_version',1))) or
+        not media_client_role_allowed(build) or
         any(build.get(k,0) for k in ('pcm_body_due_first_version','pcm_host_continuation_version',
             'pcm_controller_clock_provider_version','pcm_crypto_identity_cache_version')) or
         (build.get('pcm_rx_checked_copy_version',0) and not composition)):
-        raise ValueError('BODY MEDIA1 requires exact retained T-client relay/ready/CANCEL scope')
+        raise ValueError('BODY MEDIA1 requires exact retained relay/ready and a supported client role')
     diagnostic=build.get('pcm_rx_identity_diag_version',1)
     if type(diagnostic) is not int or diagnostic not in (1,2):raise ValueError('typed RX diagnostic revision1/2 required')
     budget=body_timing_policy(build)
@@ -560,6 +561,9 @@ def periodic_body_capture_profile(expected,*,coupler_rf=False):
         raise ValueError('matching single or two-stream BODY profiles required')
     if len({b.get('pcm_body_media_update_version',0) for b in expected.values()})!=1:
         raise ValueError('matching explicit BODY MEDIA selections required')
+    from application_radio_role import policy as role_policy
+    if len({role_policy(b) for b in expected.values()})!=1:
+        raise ValueError('matching explicit application/radio role policy required')
     if len({b.get('pcm_body_media_return_version',0) for b in expected.values()})!=1:
         raise ValueError('matching BODY deferred return witness versions required')
     if len({b.get('pcm_tx_reject_cost_version',0) for b in expected.values()})!=1:

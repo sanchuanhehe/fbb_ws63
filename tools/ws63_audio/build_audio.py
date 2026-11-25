@@ -1400,14 +1400,16 @@ def main():
     a.pcm_rx_handoff_copy=bool(a.pcm_rx_checked_copy and a.pcm_source_handoff)
     if a.pcm_rx_handoff_copy and not (a.pcm_body_media_update and a.pcm_relay_source):
         p.error('checked RX/source handoff composition requires the existing retained MEDIA relay')
+    media_client=(a.pcm_client_radio_role=='T' or
+        a.pcm_client_radio_role=='G' and a.pcm_normal_stop and a.pcm_source_wake_once)
     if a.pcm_body_media_update and not (a.pcm_body_restart and a.pcm_secure and a.parent_fresh_pair and
         a.pcm_source_priority and a.pcm_relay_source and a.pcm_source_handoff and a.pcm_ready_project and
-        a.pcm_tx_checked_copy and (a.pcm_stop_cancel or a.pcm_normal_stop) and a.pcm_client_radio_role=='T' and
+        a.pcm_tx_checked_copy and (a.pcm_stop_cancel or a.pcm_normal_stop) and media_client and
         a.pcm_duration_ms==3000 and a.pcm_body_host_budget_us==2000 and
         not any((a.pcm_body_due_first,a.pcm_host_continuation,a.pcm_body_control_service,a.pcm_tx_block_start,
             a.pcm_controller_clock_use,a.pcm_crypto_identity_cache)) and
         (not a.pcm_rx_checked_copy or a.pcm_rx_handoff_copy)):
-        p.error('BODY MEDIA requires exact retained3000ms secure T-client relay/ready explicit STOP baseline; other candidates excluded')
+        p.error('BODY MEDIA requires retained3000ms secure relay/ready, explicit STOP and a supported client role')
     if a.pcm_normal_stop and (not a.pcm_body_media_update or a.pcm_stop_cancel or a.pcm_recovery or
             a.pcm_stop_sink_node or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.pcm_wrong_key_role is not None):
         p.error('--pcm-normal-stop requires exact retained secure BODY MEDIA,excludes CANCEL/fault/slow fixtures')

@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 from periodic_native_snapshot import GDB,HS,ROOT,QUIET,locations,observations,quiet
+from application_radio_role import round_nodes,policy as role_policy
 
 
 def owner_fields(retired_idle=False):
@@ -96,20 +97,25 @@ def capture_round(receipt,plan_file,output,retired_idle=False):
         raise ValueError('authorized pair and fresh artifact output required')
     if not all(v is True for v in (s['resources']['resources_quiet'],s['resources']['CPU_resumed'],s['runtime_code']['pass_'])):
         raise ValueError('existing retired resource/full-image receipts required before target access')
-    out.mkdir(exist_ok=False);report=dict(boards={},complete=False,full_acceptance=False)
-    if retired_idle:report['retired_idle_version']=1
-    (out/'driver.py').write_bytes(Path(__file__).read_bytes())
-    def save():(out/'readback.json').write_text(json.dumps(report,indent=2)+'\n')
-    save()
-    for serial,node in ((s['plan']['T'],1),(s['plan']['G'],2)):
+    prepared=[]
+    for serial,node in round_nodes(p,s['plan']):
         b=ROOT/p['images'][s['plan']['arm']][node-1]['build'];m=json.loads((b/'manifest.json').read_text())
         if any(hashlib.sha256((b/k).read_bytes()).hexdigest()!=v for k,v in p['images'][s['plan']['arm']][node-1]['files'].items()):raise ValueError('frozen build identity changed')
+        if 'client_radio_role' in p and role_policy(m)!=(1,p['client_radio_role']):
+            raise ValueError('frozen client role disagrees with the build')
         if type(m.get('pcm_relay_source_version')) is not int or m['pcm_relay_source_version']!=1 or type(m.get('pcm_idle_timeout_version',0)) is not int or m.get('pcm_idle_timeout_version',0)!=int(retired_idle):raise ValueError('explicit retained relay/retired-idle scope required')
         if retired_idle:
             from pcm_profile import idle_cancel_observation_policy
             if idle_cancel_observation_policy(m)!=1:raise ValueError('declared idle/CANCEL composition required')
         flash=json.loads((ROOT/s['flashes'][serial]/'metadata.json').read_text())
         if flash.get('serial')!=serial or flash.get('flash_exit')!=0 or flash.get('reset_exit')!=0 or flash.get('image_sha256')!=m['files']['ws63-audio-sign.bin']['sha256']:raise ValueError('matching flash receipt required')
+        prepared.append((serial,b,m))
+    out.mkdir(exist_ok=False);report=dict(boards={},complete=False,full_acceptance=False)
+    if retired_idle:report['retired_idle_version']=1
+    (out/'driver.py').write_bytes(Path(__file__).read_bytes())
+    def save():(out/'readback.json').write_text(json.dumps(report,indent=2)+'\n')
+    save()
+    for serial,b,m in prepared:
         abi=json.loads((b/'tx-irq-cost-link-audit.json').read_text())
         if not all(abi['checks'].get(k) is True for k in ('actual_task_stride108','actual_task_entry_offset','actual_task_id_offset','actual_task_state_priority')):raise ValueError('paired TaskCB ABI audit required')
         entries={};syms=(b/'symbols.txt').read_text()

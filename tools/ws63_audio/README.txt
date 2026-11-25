@@ -8617,6 +8617,10 @@ Original native_work/relay regression executable and CTest names are retained.
   LLCP身份检查；native/retained/PCM/资源由既有观察器核。缺记录不能推断角色。
   python3 -m unittest discover -s tools/ws63_audio -p test_application_radio_role.py
   不烧录/复位；实际SDK头C验证与在线协商/空口/正式交付严格分开。
+  Secure BODY MEDIA + normal DRAIN + independent source cadence v3 also
+  accepts G as the explicit application client. Pair both nodes with the same
+  mode. Frozen plans with client_radio_role use 0=G/1=T; retired_task_owners.py
+  verifies both manifests and flash receipts before either TaskCB readback.
 
 2026-11-20 retained BODY RX链独立诊断
   service_timing_evidence.periodic_body_rx_chain_observation(...,owner_revision=2)
