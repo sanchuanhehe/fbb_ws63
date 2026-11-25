@@ -2628,7 +2628,7 @@ def main():
             (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out,internal=a.pcm_internal_handoff),indent=2)+'\n')
         if a.pcm_relay_source:
             from relay_source_evidence import linked as relay_linked,source_copy_target
-            relay_audit=relay_linked(disassembly,out,source_owner=a.pcm_source_owner)
+            relay_audit=relay_linked(disassembly,out,source_owner=a.pcm_source_owner,source_prepare=a.pcm_source_prepare)
             if a.pcm_source_owner:
                 entry=source_copy_target(relay_audit['selected']['audio_pcm_source_poll_observed']['instructions'])
                 if entry!='audio_submit_source_before':raise RuntimeError('source-slot v1 requires the actual stamped core constructor')

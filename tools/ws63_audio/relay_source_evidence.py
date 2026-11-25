@@ -469,23 +469,30 @@ def failures(data,posts):
     return result
 
 
-def linked(assembly,build,source_owner=False):
+def linked(assembly,build,source_owner=False,source_prepare=False):
     """Sized selected call sites; not complete indirect dataflow, CFG or timing proof."""
     import re
     from kernel_context_evidence import image_layout,selected_functions
-    from relay_budget_evidence import _sites
+    from wake_budget_evidence import _reachable,_sites
     names=('audio_task','ws63_native_work_kick','audio_pcm_endpoint_produce',
         'audio_pcm_endpoint_poll_priority','ws63_native_work_source_external','execute',
         'source_host_leave','source_flush_finish','source_job_report')
     selected=selected_functions(image_layout(build),assembly,names)
     if type(source_owner) is not bool:raise ValueError('typed serialized source owner required')
+    if type(source_prepare) is not bool or source_prepare and not source_owner:
+        raise ValueError('source preparation requires the owned PCM path')
     if source_owner:
         selected.update(selected_functions(image_layout(build),assembly,
             ('audio_pcm_source_poll_observed','source_owner_account','owner_context','source_run_closed')))
+    if source_prepare:
+        selected.update(selected_functions(image_layout(build),assembly,
+            ('audio_pcm_endpoint_prepare','audio_pcm_source_prepare','source_generate')))
     code={n:v['instructions'] for n,v in selected.items()}
     sites=lambda a,b:_sites(code[a],b)
     producer_calls=[a for a,op,_ in code['ws63_native_work_kick'] if op=='jalr']
     enqueue=sites('ws63_native_work_kick','__wrap_fsm_event_func_external')+sites('ws63_native_work_kick','fsm_event_func_external')
+    publish_calls=[a for a in producer_calls if len(enqueue)==1 and
+        _reachable(code['ws63_native_work_kick'],a,enqueue[0],set())]
     forbidden=r'<[^>]*(?:audio_ws63_host_|ws63_native_(?:tx|iob|deadline)|audio_poll>|printk|malloc|kmalloc)[^>]*>'
     checks=dict(task_registers_producer=len(sites('audio_task','ws63_native_work_set_producer'))==1,
         producer_borrows_same_slot=bool(sites('audio_pcm_endpoint_produce','ws63_native_work_producer_owned') and sites('audio_pcm_endpoint_produce','ws63_native_work_producer_reasons')),
@@ -493,7 +500,7 @@ def linked(assembly,build,source_owner=False):
             source_copy_target(code['audio_pcm_source_poll_observed']) is not None and
             not sites('audio_pcm_endpoint_produce','audio_submit_before')) if source_owner else
             len(sites('audio_pcm_endpoint_produce','audio_submit_before'))==1,
-        producer_before_original_enqueue=bool(len(producer_calls)==len(enqueue)==1 and producer_calls[0]<enqueue[0]),
+        producer_before_original_enqueue=len(producer_calls)==1+source_prepare and len(publish_calls)==1,
         Host_receives_producer_note=len(sites('audio_pcm_endpoint_poll_priority','ws63_native_work_source_external'))==1,
         partial_frozen_at_job_return=bool(sites('source_host_leave','source_flush_finish')),
         partial_only_cold_task_read=bool(sites('source_job_report','ws63_native_work_source_partial_read')),
@@ -507,6 +514,16 @@ def linked(assembly,build,source_owner=False):
         checks['Host_account_never_regenerates_or_resubmits']=not any(re.search(
             r'<(?:audio_pcm_source_poll(?:_observed)?|audio_pcm_generate_frame|audio_submit(?:_source_before|_before)?)>',arg)
             for _,_,arg in code['source_owner_account'])
+    if source_prepare:
+        checks['task_registers_scratch_prepare']=len(sites('audio_task','ws63_native_work_set_source_prepare'))==1
+        checks['scratch_prepare_uses_core_owner']=len(sites('audio_pcm_endpoint_prepare','audio_pcm_source_prepare'))==1
+        checks['both_paths_use_same_generator']=(len(sites('audio_pcm_source_prepare','source_generate'))==
+            len(sites('audio_pcm_source_poll_observed','source_generate'))==
+            len(sites('source_generate','audio_pcm_generate_frame'))==1)
+        checks['scratch_prepare_has_no_direct_publication']=not any(re.search(
+            r'<[^>]*(?:audio_submit|audio_ws63_host_|fsm_event|ws63_native_(?:tx|iob|deadline)|printk)[^>]*>',arg)
+            for name in ('audio_pcm_endpoint_prepare','audio_pcm_source_prepare','source_generate')
+            for _,_,arg in code[name])
     if not all(checks.values()):raise ValueError('relay producer/Host link boundary failed '+repr(checks))
     return dict(scope=linked.__doc__,checks=checks,selected=selected,
         registration_pointer_dataflow_proven=False,kernel_scheduling_proven=False,hardware_execution=False,full_acceptance=False)
