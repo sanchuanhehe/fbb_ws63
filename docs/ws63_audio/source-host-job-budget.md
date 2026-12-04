@@ -6645,3 +6645,73 @@ PYTHONPATH=../../opensparklink/sparklink-sim/src:artifacts/ws63-audio/wire-codec
 
 实板对照冻结后保持相同 G305/T301、双向 320 B／10 ms 和原验收。只有实际
 源首末有效跨度用于计算交付。原 208 帧领取前过期及整体 FAIL 均保留。
+
+### 同角色实板对照
+
+源码 `ab6c07ea`，冻结配置 `a8f17e6f`。两份签名镜像已核对实际
+应用区间、源码副本和厂商 Host／Controller 库的有序成员。镜像文件如下。
+
+| 节点 | 实验角色 | 大小 | SHA-256 |
+| --- | --- | ---: | --- |
+| node1 | G305 | 1764416 B | `98401859498ac692d0212e607092ff8bd8d356cb2a7c46e2d7c6d1540432839a` |
+| node2 | T301 | 1764544 B | `38285154fa10f94ebb960ae69175de382642307e6570434c6785a91ad2237dca` |
+
+两份 ELF 都可见入口从同一个局部跳板进入领取。间接经过该局部跳板的
+栈保留量由工具标为未知，已识别入口帧合计 880 B。入口至 flush 所选
+链为 464 B。两条链依次执行。厂商外层、抢占和任务实际峰值另计。
+SDK、主机、映像和入场快照封存索引列出 2324 项，SHA-256 为
+`eb0ce453df94192d4482efef1e7478b5d9922aba963cbb621f1ff60000d31365`。
+
+一轮 G305/T301，双向加密 320 B／10 ms，两代流。每板两段实际源首末跨度
+2.989878～3.040133 秒。40 秒是 UART 观察窗口。零自动重试。
+共 1208 帧公开接受，751 帧经过正式回调并实际消费，443 次补零。
+两个方向的收发队列分别保留独立统计。原质量报告继续为 FAIL。
+
+| 指标 | G305 原版 → 早领 | T301 原版 → 早领 |
+| --- | ---: | ---: |
+| 本地发送窗口过期 | 203 → 184 | 276 → 114 |
+| 其中领取前已过窗 | 44 → 62 | 164 → 66 |
+| 本地生成完成至 Host 入口或领取均值／µs | 702.3 → 667.8 | 759.9 → 507.2 |
+| 同一区间超过或等于 2ms 的作业 | 4 → 4 | 33 → 2 |
+| 正式接收并消费 | 270 → 424 | 371 → 327 |
+| 周期派发迟到 | 5 → 5 | 16 → 77 |
+| 补零 | 323 → 174 | 224 → 269 |
+
+T301 的正式接收从 371 降至 327，两段派发迟到 29／48，比对照的
+13／3 都高。T301 同时出现发送侧领取提前和接收派发迟到增加。
+`audio_ws63_host_next_receive()` 只通过 `audio_periodic_next_delivery()`
+取得当前已占用的重组槽目标。空槽返回 BUSY，不能给即将到达的原生 RX
+提供安全空闲区间。IRQ 紧急位只能覆盖已经发布的消息。前置领取、复制
+和发送可以占用入口 RX 之前的时间。现有聚合计数与有限同票号样本无法
+将这 77 帧逐一归因于前置领取。后续需用同帧的原生 RX 入队、首次
+转换和派发时刻，区分本轮已有 held 帧与 flush 期间到达的帧。
+
+910 帧由底层安全退休且标记 UNCONFIRMED，另有 298 次本地发送窗口过期。
+过期分账为领取前 128、取钟处 80、其余选择期 51、发布期 39。两板
+正式回调内容错误、重复和 ISR 回调为 0，16 个回调样本独立重算 CRC
+一致。10 个符合条件的 STOP 尾帧全部消费。两代正常 STOP、再次 START、
+RELEASE 及资源复查完成。两端公开池、TXPD、buffer 和 native 队列静止，
+credit 各为 2。两个应用区全量读回与签名镜像加擦除填充逐字节一致，实际
+SRAM／TCM 代码核对通过，CPU 均运行。
+
+本次结果不足以采用发送前置策略。后续构建恢复版本 1 的入口 RX 先行顺序。
+恢复后的 1718 项 ASan／UBSan 和 1899 项工具用例通过。版本 2 的源码与
+冻结配置留作对照，两板保留本次已回读的版本 2 镜像。下一次实板运行需按
+所选源码重新冻结镜像。23121309 和 E310 操作为 0。RF 解码 CRC 成功包、
+空口同包关联、校准端到端时延测量均为 0。换角验证、安全恢复、普通 SLE、
+长测和 M0～M5 继续开放。
+
+实板索引 `artifacts/ws63-audio/source-before-root-rx-hardware-20261205/evidence-index.json`
+核对 214 项，SHA-256
+`1aa1bb958018c7956882d386dd109c6fa58eefdd51b5793bc857b2f3f1a826af`。
+`same-role-comparison.json` 包含两板选定 UART 哈希、按代次的周期计数及
+同票号样本。下列命令可独立复验文件完整性与源和应用交付对账，均只读设备证据。
+
+```sh
+out=artifacts/ws63-audio/source-before-root-rx-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$out/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$out" /tmp/ws63-source-before-root-accounting.json --round 2
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-source-before-root-rx-g305-20261205 \
+  --output /tmp/ws63-source-before-root-distribution.json --budget-partition --preclaim --replay-current
+```
