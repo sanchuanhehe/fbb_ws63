@@ -9975,3 +9975,17 @@ against END and both CYCLE_RX generations. JSON reports consumption,
 cancellation after callback, and expiry after callback. The original quality
 and diagnostic verdicts are carried in each round. The command reads files
 and creates one report. It does not access devices, flash or reset boards.
+
+2026-12-05 SLE-only startup task roster
+
+  python3 tools/ws63_audio/boot_task_roster.py SERIAL BUILD RUNTIME_RESULT OUTPUT
+
+  SERIAL is 23121301 or 23121305. BUILD is the exact verified candidate directory.
+  RUNTIME_RESULT is the successful runtime_image.py receipt from the same retired
+  boot. OUTPUT is a new directory under artifacts/. Requires the SDK RV32 GDB,
+  the existing WS63 OpenOCD configuration and exclusive use of the board adapter.
+  Reads the pinned TaskCB layout and bounded SRAM roster while the media resources
+  are quiet, then resumes the CPU. Performs zero flash writes, resets or firmware
+  calls. Writes ABI evidence, original OpenOCD logs, raw task data and summary.json.
+  An SLE-only boot requires live BT service tasks and no live Wi-Fi, TCP/IP, or
+  Radar workers in the snapshot. The result covers that observation point.
