@@ -323,6 +323,28 @@ class PreclaimTests(unittest.TestCase):
             self.assertFalse(parse(dict(sample,**fields))['observation_pass'])
         self.assertFalse(parse(sample,0)['observation_pass'])
 
+        path,_,arm=self.fixture()
+        trace['records'][0]['record'].update(used=5,origin_us=1055,security_enter_us=1056,
+            security_leave_us=1057,update_enter_us=1058,update_leave_us=1060)
+        receipt_sample=dict(sample,version=2,at_receipt=1,end_us=1075)
+        result=parse(receipt_sample,2)
+        self.assertTrue(result['observation_pass'],result)
+        self.assertEqual(result['complete_samples'],1)
+        joined=preclaim_observation(path,dispatch,arm,trace,result)
+        self.assertTrue(joined['observation_pass'],joined)
+        scheduler=joined['records'][0]['scheduler']
+        self.assertEqual(scheduler['receipt_to_close_us'],3)
+        self.assertEqual(scheduler['maximum_interval_covers_cutoff'],dict(irq=True,task=True))
+
+        early_close=parse(dict(receipt_sample,end_us=1071),2)
+        self.assertTrue(early_close['observation_pass'])
+        self.assertFalse(preclaim_observation(path,dispatch,arm,trace,early_close)['observation_pass'])
+        fallback=parse(dict(receipt_sample,at_receipt=0),2)
+        self.assertTrue(fallback['observation_pass'])
+        self.assertEqual(fallback['complete_samples'],0)
+        self.assertFalse(parse(dict(receipt_sample,at_receipt=2),2)['observation_pass'])
+        self.assertFalse(parse(receipt_sample)['observation_pass'])
+
 
 class CoreEntryTests(unittest.TestCase):
     def fixture(self):

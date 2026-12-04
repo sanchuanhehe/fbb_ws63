@@ -1,3 +1,28 @@
+2026-12-04 观察完整 SDU 准入前的调度间隔
+
+G305 末代票号 304 在更新复核退出后 746 µs 才到达完整 SDU 准入，
+当时已过本地收集截止 591 µs。旧的 v1 调度观察在取到发送来源时
+结束，既有 TX 开销观察又在准入之后开始。两段记录均没有覆盖这个
+间隔；单条样本无法解释其他帧或空口缺失。
+
+诊断开关 `--pcm-preclaim-irq` 现在输出 v2。复用原调度观察和
+每代前四个已选源作业，原来源、鉴权及更新复核时间点独立保留。
+定时 SDU 入口先正常读取完整准入时钟括号，再由同父连接、同代次、
+同票号及同 Host 所有者关闭观察，后续 TX 可以继续独占原观察器。
+提前拒绝和 flush／Host 退场只关闭观察，输出 `at_receipt=0`。
+记录尺寸限制、媒体数据、准入和空口配置保持原样。
+
+分析工具继续读历史 v1。v2 独立报告观察关闭与同票号准入之间的
+间隔；最长 IRQ／任务离开区间跨过截止，仅在截止早于准入点时作为
+证据。IRQ 和任务离开时长可能重叠，观察关闭也可能受抢占。该前缀
+及其诊断开销不用于推断全量丢帧、纯 CPU 时间或最坏上界。
+
+```sh
+CCACHE_DISABLE=1 cmake --build /tmp/ws63-preclaim-trace-build --parallel 6
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build
+python3 -m unittest discover -s tools/ws63_audio -p 'test_source_distribution_evidence.py'
+```
+
 2026-12-04 周期单 SDU／单 PDU 的收集算术
 
 提前领取的两个 G 端共 483 次本地发送过期。其中 129 次在领取和取钟

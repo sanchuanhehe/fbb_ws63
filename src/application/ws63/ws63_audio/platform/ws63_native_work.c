@@ -530,21 +530,32 @@ static ws63_source_preclaim_irq preclaim_irq;
 static ws63_irq_cost preclaim_irq_scratch;
 static unsigned preclaim_irq_active;
 
-static __attribute__((noinline)) uint64_t preclaim_irq_end(const ws63_source_job_sample *job)
+static __attribute__((noinline)) void preclaim_irq_end(const ws63_source_job_sample *job,unsigned at_receipt)
 {
-    if(!preclaim_irq_active)return 0;
+    if(!preclaim_irq_active)return;
     ws63_irq_cost *c=&preclaim_irq_scratch;
     preclaim_irq.end_result=ws63_irq_cost_end(job->parent,job->generation,job->ticket,c,NULL);
-    if(preclaim_irq.end_result!=AUDIO_OK)return 0;
-    preclaim_irq_active=0;
+    if(preclaim_irq.end_result!=AUDIO_OK)return;
+    __atomic_store_n(&preclaim_irq_active,0,__ATOMIC_RELAXED);
     preclaim_irq.begin_us=c->begin_us;preclaim_irq.end_us=c->end_us;
     preclaim_irq.irq_us=c->total_us;preclaim_irq.away_us=c->away_us;
     preclaim_irq.irq_begin_us=c->maximum_begin_us;preclaim_irq.irq_end_us=c->maximum_end_us;
     preclaim_irq.task_begin_us=c->task_begin_us;preclaim_irq.task_end_us=c->task_end_us;
     preclaim_irq.calls=c->calls;preclaim_irq.switches=c->switches;
     preclaim_irq.irq_id=c->maximum_irq;preclaim_irq.handler=c->maximum_handler;
-    preclaim_irq.task=c->maximum_task;preclaim_irq.valid=c->valid;
-    return c->end_us;
+    preclaim_irq.task=c->maximum_task;preclaim_irq.valid=(uint8_t)(c->valid!=0);
+    preclaim_irq.at_receipt=(uint8_t)(at_receipt!=0);
+}
+
+void ws63_native_work_source_receipt(uint32_t parent,uint32_t generation,uint32_t ticket)
+{
+    if(!__atomic_load_n(&preclaim_irq_active,__ATOMIC_RELAXED))return;
+    unsigned key=osal_irq_lock();
+    const ws63_source_job_sample *job=&source_jobs.current;
+    if(source_context() && source_jobs.marked && job->post==source_jobs.post &&
+       job->parent==parent && job->generation==generation && job->ticket==ticket)
+        preclaim_irq_end(job,1);
+    osal_irq_restore(key);
 }
 #endif
 
@@ -560,21 +571,15 @@ void ws63_native_work_source_preclaim(uint32_t generation,uint32_t ticket,ws63_p
        preclaim_active) {
         unsigned i=(unsigned)stage;
 #ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
-        uint64_t ended=0;
-        if(stage==WS63_PRECLAIM_ORIGIN || stage==WS63_PRECLAIM_ABORT)
-            ended=preclaim_irq_end(job);
         if(stage==WS63_PRECLAIM_ABORT) {
+            preclaim_irq_end(job,0);
             __atomic_store_n(&preclaim_active,0,__ATOMIC_RELAXED);
             osal_irq_restore(key);return;
         }
 #endif
         if(i!=preclaim.used || i>=WS63_PRECLAIM_POINTS)preclaim.invalid=1;
         else {
-#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
-            uint64_t at=ended?ended:uapi_tcxo_get_us();
-#else
             uint64_t at=uapi_tcxo_get_us();
-#endif
             uint64_t previous=i?preclaim.us[i-1]:source_dispatch_point.at;
             if(!at || at<previous)preclaim.invalid=1;
             else {preclaim.us[i]=at;++preclaim.used;}
@@ -603,7 +608,7 @@ audio_result ws63_native_work_source_dispatch(uint32_t generation,uint32_t ticke
         if(!preclaim_irq_active) {
             preclaim_irq=(ws63_source_preclaim_irq){.end_result=AUDIO_E_STATE};
             preclaim_irq.start_result=ws63_irq_cost_begin(source_jobs.current.parent,generation,ticket);
-            preclaim_irq_active=preclaim_irq.start_result==AUDIO_OK;
+            __atomic_store_n(&preclaim_irq_active,preclaim_irq.start_result==AUDIO_OK,__ATOMIC_RELAXED);
         }
 #endif
         __atomic_store_n(&preclaim_active,1,__ATOMIC_RELAXED);
@@ -839,7 +844,7 @@ static __attribute__((noinline)) void source_host_leave(void)
     __atomic_store_n(&preclaim_active,0,__ATOMIC_RELAXED);
 #endif
 #ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
-    if(source_jobs.marked)(void)preclaim_irq_end(&source_jobs.current);
+    if(source_jobs.marked)preclaim_irq_end(&source_jobs.current,0);
 #endif
 #ifdef WS63_AUDIO_PCM_POST_TX_COST
     post_tx_cost_end(); /* existing task/IRQ slot released before cold readers */
@@ -1023,7 +1028,7 @@ __attribute__((noinline)) audio_result ws63_native_work_flush_step(unsigned step
         if(!at || at<previous) {p->flush_error=1;r=AUDIO_E_DATA;}
         else {p->flush_step_us[step]=at;++p->flush_steps;
 #ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
-            if(step==1)(void)preclaim_irq_end(p); /* exceptional path missed the origin */
+            if(step==1)preclaim_irq_end(p,0); /* exceptional path missed the receipt */
 #endif
 #ifdef WS63_AUDIO_PCM_POST_TX_COST
             if(step==1)post_tx_cost_begin(); /* original TX collector has already ended */
