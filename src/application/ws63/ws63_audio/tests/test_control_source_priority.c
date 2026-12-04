@@ -61,6 +61,39 @@ audio_result audio_pcm_endpoint_prepared_tx_first(uint32_t parent,unsigned *out,
 }
 audio_result audio_service_session_body_task_service(unsigned boundary)
 { assert(boundary==0);if(!order)++entry_before;else {assert(order==5);++entry_after;}return AUDIO_OK; }
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_EARLY
+static unsigned claim_calls;
+static int claim_result;
+int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
+{
+    assert(parent==generation && host_due && !order && entry_before);
+    ++claim_calls;
+    if(claim_result>0)*host_due=20000;
+    return claim_result;
+}
+static void early_claim_models(void)
+{
+    unsigned initial_before=entry_before,initial_after=entry_after,initial_claims=claim_calls,ran=99;
+    order=0;prefer_entry=0;chosen=1;claim_result=1;expected_host_due=20000;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && ran==1 && order==5);
+    assert(entry_before==initial_before+1 && entry_after==initial_after && claim_calls==initial_claims+1);
+
+    order=0;claim_result=0;chosen=0;expected_host_due=0;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && !ran && order==1);
+    assert(entry_before==initial_before+2 && entry_after==initial_after && claim_calls==initial_claims+2);
+
+    order=0;claim_result=AUDIO_E_STALE;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_E_STALE && !ran && !order);
+    assert(entry_before==initial_before+3 && claim_calls==initial_claims+3);
+
+    order=0;prefer_entry=1;chosen=1;expected_host_due=10000;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && ran==1 && order==5);
+    assert(entry_after==initial_after+1 && claim_calls==initial_claims+3);
+    order=0;assert(pcm_prepared_source_entry(0,&ran)==AUDIO_OK && !ran && !order);
+    assert(entry_before==initial_before+4 && claim_calls==initial_claims+3);
+    claim_result=0;expected_host_due=0;
+}
+#endif
 static void prepared_entry_models(void)
 {
     generation=5;chosen=1;source_result=0;flush_result=AUDIO_OK;rearm_result=AUDIO_OK;
@@ -79,6 +112,9 @@ int main(void)
 {
 #ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
     prepared_entry_models();
+#endif
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_EARLY
+    early_claim_models();
 #endif
     assert(legacy_control_models()==0);
     unsigned ran=99;order=chosen=0;source_result=flush_result=AUDIO_OK;

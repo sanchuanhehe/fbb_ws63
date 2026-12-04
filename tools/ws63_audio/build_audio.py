@@ -1205,6 +1205,7 @@ def main():
     p.add_argument('--pcm-source-wake-once',action='store_true',help='retain an expired source target instead of repeatedly arming its native timer')
     p.add_argument('--pcm-source-prepare',action='store_true',help='prepare one current PCM ordinal in existing task scratch while a Host item holds custody')
     p.add_argument('--pcm-host-source-claim',action='store_true',help='allow the running Host to consume one prepared current PCM frame after normal receive service')
+    p.add_argument('--pcm-host-source-early',action='store_true',help='try the same guarded Host claim immediately after root RX service')
     p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: atomic native FIFO-empty RX reason ack and stale notified-wake skip; timeout/bootstrap and all other reasons retained')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
@@ -1270,6 +1271,7 @@ def main():
         allowed.add('pcm_source_wake_once')
         allowed.add('pcm_source_prepare')
         allowed.add('pcm_host_source_claim')
+        allowed.add('pcm_host_source_early')
         allowed.add('pcm_tx_clock_fallback')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
@@ -1315,6 +1317,8 @@ def main():
         p.error('--pcm-source-prepare requires the independent source cadence and the PCM source owner')
     if a.pcm_host_source_claim and not (a.pcm_source_prepare and a.pcm_relay_ready_priority):
         p.error('--pcm-host-source-claim requires the retained preparation and elevated-relay comparison')
+    if a.pcm_host_source_early and not (a.pcm_host_source_claim and a.pcm_prepared_tx_first):
+        p.error('--pcm-host-source-early requires --pcm-host-source-claim and --pcm-prepared-tx-first')
     if a.pcm_rx_wake_drain and not (a.pcm_body_periodic and a.pcm_relay_source and a.pcm_body_task_service and a.pcm_normal_stop and
             a.native_cancel_source and a.native_event_source and not any((a.pcm_idle_timeout,a.pcm_submit_drain,
             a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
@@ -1756,6 +1760,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_WAKE_ONCE']=str(int(a.pcm_source_wake_once))
     env['WS63_AUDIO_PCM_SOURCE_PREPARE']=str(int(a.pcm_source_prepare))
     env['WS63_AUDIO_PCM_HOST_SOURCE_CLAIM']=str(int(a.pcm_host_source_claim))
+    env['WS63_AUDIO_PCM_HOST_SOURCE_EARLY']=str(int(a.pcm_host_source_early))
     env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
     env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and a.pcm_idle_timeout))
     env['WS63_AUDIO_PCM_DEFER_SOURCE_ARM']=str(int(a.pcm_defer_source_arm))
@@ -2247,6 +2252,13 @@ def main():
         if not all(checks.values()):raise RuntimeError('BODY selected-parent witness edge missing: '+str(checks))
         (out/'body-selected-parent-link-audit.json').write_text(json.dumps(dict(version=2,checks=checks,
             scope='actual selected-map capture/task outlet only; no MEDIA update or RF proof'),indent=2)+'\n')
+    if a.pcm_host_source_early:
+        entry='pcm_prepared_source_entry'
+        edges=((entry,'audio_service_session_body_task_service'),(entry,'audio_pcm_endpoint_claim_prepared'),
+            (entry,'pcm_priority_pass'),('ws63_audio_control_poll','audio_pcm_endpoint_claim_prepared'))
+        checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee) for caller,callee in edges}
+        if not all(checks.values()):raise RuntimeError('early Host source call edge missing: '+str(checks))
+        (out/'early-host-source-link-audit.json').write_text(json.dumps(dict(version=1,checks=checks),indent=2)+'\n')
     if a.pcm_rx_entry:
         edges=((('ws63_audio_control_poll','audio_service_session_body_task_service'),
                 ('audio_service_session_body_task_service','ws63_service_channel_body_task_service'),
@@ -2948,6 +2960,7 @@ def main():
         'pcm_source_irq_custody_version':int(a.pcm_source_wake_once and a.pcm_host_stages),
         'pcm_source_prepare_version':int(a.pcm_source_prepare),
         'pcm_host_source_claim_version':int(a.pcm_host_source_claim),
+        **({'pcm_host_source_early_version':1} if a.pcm_host_source_early else {}),
         'pcm_source_core_entry_version':int(a.pcm_body_restart and a.pcm_relay_source and a.pcm_post_phases and a.pcm_pre_tx_ingress and a.pcm_tx_only_flush),
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_start_commit_version':int(a.pcm_session),

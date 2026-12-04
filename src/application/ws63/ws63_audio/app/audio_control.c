@@ -1609,7 +1609,18 @@ static int pcm_prepared_source_entry(unsigned parent_live,unsigned *ran)
         r=audio_service_session_body_task_service(0);if(r!=AUDIO_OK)return r;
     }
     if(parent_live) {
-        int result=pcm_priority_pass(ran,preferred?&host_due:NULL);if(result<0)return result;
+        const uint64_t *flush_due=preferred?&host_due:NULL;
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_EARLY
+        if(!preferred) {
+            /* Root RX ran above. Claim through the same live lease, urgent
+             * work, RX and sink checks as the control tail. A deferral leaves
+             * the tail to handle any preparation completed later this turn. */
+            int claimed=audio_pcm_endpoint_claim_prepared(generation,&host_due);
+            if(claimed<0)return claimed;
+            if(claimed)flush_due=&host_due;
+        }
+#endif
+        int result=pcm_priority_pass(ran,flush_due);if(result<0)return result;
     }
     if(preferred)WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
     return preferred?audio_service_session_body_task_service(0):AUDIO_OK;

@@ -4164,18 +4164,22 @@ target_compile_options(test_control_source_handoff PRIVATE -ffunction-sections -
 target_link_options(test_control_source_handoff PRIVATE -Wl,--gc-sections)
 target_link_libraries(test_control_source_handoff PRIVATE ws63_audio_core)
 add_test(NAME control_source_handoff_progress_guards COMMAND test_control_source_handoff)
-add_executable(test_control_prepared_source tests/test_control_source_priority.c)
-target_include_directories(test_control_prepared_source PRIVATE include core app platform tests/native_stubs
+foreach(prepared_target test_control_prepared_source test_control_early_host_source)
+add_executable(${prepared_target} tests/test_control_source_priority.c)
+target_include_directories(${prepared_target} PRIVATE include core app platform tests/native_stubs
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../include" "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/middleware/services/bts/sle")
-target_compile_definitions(test_control_prepared_source PRIVATE WS63_AUDIO_PCM_PREPARED_TX_FIRST=1 WS63_AUDIO_PCM_SOURCE_HANDOFF=1
+target_compile_definitions(${prepared_target} PRIVATE WS63_AUDIO_PCM_PREPARED_TX_FIRST=1 WS63_AUDIO_PCM_SOURCE_HANDOFF=1
     WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SERVICE_TIMING=1
     WS63_AUDIO_PCM_R1_FAILURES=1 WS63_AUDIO_PCM_BODY_TASK_SERVICE=1
     WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1)
-target_compile_options(test_control_prepared_source PRIVATE -ffunction-sections -fdata-sections)
-target_link_options(test_control_prepared_source PRIVATE -Wl,--gc-sections)
-target_link_libraries(test_control_prepared_source PRIVATE ws63_audio_core)
+target_compile_options(${prepared_target} PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(${prepared_target} PRIVATE -Wl,--gc-sections)
+target_link_libraries(${prepared_target} PRIVATE ws63_audio_core)
+endforeach()
+target_compile_definitions(test_control_early_host_source PRIVATE WS63_AUDIO_PCM_HOST_SOURCE_EARLY=1 WS63_AUDIO_PCM_HOST_SOURCE_CLAIM=1)
 add_test(NAME prepared_TX_actual_control_entry_order COMMAND test_control_prepared_source)
-foreach(handoff_target test_native_source_handoff test_control_source_handoff test_control_prepared_source)
+add_test(NAME early_Host_claim_actual_control_entry_order COMMAND test_control_early_host_source)
+foreach(handoff_target test_native_source_handoff test_control_source_handoff test_control_prepared_source test_control_early_host_source)
     if(AUDIO_SDK_HEADERS AND NOT handoff_target STREQUAL "test_native_source_handoff")
         target_include_directories(${handoff_target} PRIVATE "${AUDIO_SDK_HEADERS}")
     endif()
