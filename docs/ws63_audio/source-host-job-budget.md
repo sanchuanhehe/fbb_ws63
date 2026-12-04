@@ -7117,3 +7117,31 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
   artifacts/ws63-audio/control-adjacent-collection-opening-g301-20261205 \
   --output /tmp/ws63-adjacent-opening-distribution.json --budget-partition --preclaim --replay-current
 ```
+
+## 2026-12-05 START 后用同一份 SED 读回复核并留证
+
+`88683192` 保留的 G301 票号 308 和 T305 票号 305 均有 IRQ47 区间覆盖原
+发布截止。本轮复核两端实际分发表和 IRQ 边界，两次队列索引均前进两项，
+仍无法把整段 IRQ 墙钟归给某个子回调。仅修正独立核实的原生 START 重复工作。
+
+原 `evt_task_gle_iob_start_cbk` 在原厂 callback 返回后先定位 SED，读取信道
+图字和控制位作校验，随后再次定位 SED 并读取同一组字作 `live_map` 留证。
+校验和证据因此可能来自不同读取。现有两个读者统一为 `post_map_readback`，
+在原 IRQ 排除和同一 parent/安装身份内，以半字读取一次 SED 14、15、16、
+69、70。保留这五个字并用于比较。SED70 的使能位从同一个原始字读取，
+同时从保存的图字中剔除。SED8／93、LM 所有者和 LM 图仍独立复核。启动前
+写入、回读、信道图选择与跨度、原厂调用、过窗拒绝和延期故障退休均沿用。
+读回是有序的软件采样，未将这些半字解释为硬件同时锁存。
+
+复用原 native config 用例，逐个破坏五个图字、四个控制位和 LM 图，验证
+捕获字节与实际比较一致，保留已返回的原厂错误，拒绝再进入并按原路径释放。
+1722 项 ASan／UBSan 主机测试和 1900 项工具测试通过，日志在
+`artifacts/ws63-audio/native-post-map-readback-software-20261205/`。
+时钟取样、缓存、r1、2 ms 容差、
+发送阶段及 PCM 格式没有调整。当前无证据量化本改动对 IRQ47 驻留和正式
+PCM 交付的影响，需在同映射同配置下核验。
+
+```sh
+CCACHE_DIR=/tmp/ws63-collect-opening-ccache cmake --build /tmp/ws63-preclaim-trace-build -j 10
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build --parallel 10 --output-on-failure
+```

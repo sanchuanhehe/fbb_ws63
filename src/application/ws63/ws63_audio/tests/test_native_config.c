@@ -75,7 +75,9 @@ uint64_t uapi_tcxo_get_us(void) { ++tcxo_reads;return local_us; }
 static int formal_live=1;
 int ws63_native_iob_tx_live(uint16_t id,uint32_t generation)
 { assert(irq && id<8 && generation==9);return formal_live && active[id] && lm[id]; }
-static int event_result,event_corrupt_map,eeq_model,eeq_result,eeq_bad_count;
+static int event_result,event_corrupt_lm,eeq_model,eeq_result,eeq_bad_count;
+static unsigned event_corrupt_word;
+static uint16_t event_corrupt_mask;
 static unsigned eeq_calls;
 static uint32_t sync_update[4];static int sync_result;
 /* Native list/pointer ABI modeled explicitly, real future/lease code below.
@@ -197,10 +199,12 @@ int native_evt_task_gle_iob_start_cbk(void *task,const void *info)
         after_base=native_base(e); /* prog_tx after judge_flush */
         if(eeq_model)++e[7]; /* Original START increments the real task header. */
     }
-    if(event_corrupt_map) {
+    if(event_corrupt_mask) {
         uint16_t id=*(uint16_t *)task;
-        uint16_t *s=(uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u*id);s[14]^=1;
+        uint16_t *s=(uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u*id);
+        s[event_corrupt_word]^=event_corrupt_mask;
     }
+    if(event_corrupt_lm)lm_env[*(uint16_t *)task][76]^=1u;
     /* Opaque original callback may change the software scheduler/identity.
      * The production post-native check must use a fresh view, never the
      * pre-native installation snapshot. Only enabled at the target below. */
@@ -431,7 +435,7 @@ static void reset(void)
         .group_ticks=160,.event_ticks=40,.first_offset_ticks=20,.reservation_ticks=100,.event_count=2,.role=0};
     memset(input,0x5a,sizeof(input));
     guard_calls=0;guard_pre=guard_post=AUDIO_OK;
-    event_result=event_corrupt_map=0;counter_corrupt=0;formal_live=1;first_check_result=AUDIO_OK;first_checks=0;
+    event_result=event_corrupt_lm=0;event_corrupt_mask=0;counter_corrupt=0;formal_live=1;first_check_result=AUDIO_OK;first_checks=0;
     scheduler_probe=scheduler_corrupt=destroy_result=scheduler_hidden=0;scheduler_publications=0;
     scheduler_reads=native_scheduler_reads=native_scheduler_damage=0;
     scheduler_read_advance=0;
@@ -486,7 +490,7 @@ static void map_trace_boundaries(void)
     assert(ws63_native_iob_map_trace_read(task,9,0,0,&h,&row)==AUDIO_E_ARGUMENT);
     ws63_iob_first_parent first,first_canary;memset(&first_canary,0xa5,sizeof(first_canary));first=first_canary;
     assert(ws63_native_iob_first_parent_read(task,9,&h,&first)==AUDIO_E_BUSY && !memcmp(&first,&first_canary,sizeof(first)));
-    map_result=AUDIO_OK;event_result=event_corrupt_map=0;
+    map_result=AUDIO_OK;event_result=event_corrupt_lm=0;event_corrupt_mask=0;
     for(unsigned n=0;n<12;n++) {
         expected_begin=(AUDIO_RADIO_MASK-100u+n*160u)&AUDIO_RADIO_MASK;expected_fine=20;
         selected=(ws63_event_map){.revision=n+1,.instant=(expected_begin-80u)&AUDIO_RADIO_MASK,
@@ -554,18 +558,27 @@ static void map_trace_boundaries(void)
 }
 static void post_map_fault(void)
 {
-    for(unsigned fail=0;fail<2;fail++) {
+    const struct {unsigned word,byte;uint16_t mask;} damage[]={
+        {14,0,1},{15,2,1},{16,4,1},{69,6,1},{70,8,1},
+        {8,10,0x80},{8,10,0x8000},{70,10,0x8000},{93,10,0x80},{0,10,0},
+    };
+    for(unsigned i=0;i<sizeof(damage)/sizeof(damage[0]);i++)for(unsigned fail=0;fail<2;fail++) {
         reset();requested.map_valid=requested.follow_parent=1;
         memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
         ws63_native_iob_build build;assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
         uint16_t h=build.handle;uint8_t info[12]={0};wr32(info,1000);wr16(info+10,20);
         selected=(ws63_event_map){.revision=1,.instant=800,.remote_begin={999,20}};
         memcpy(selected.sed_map,requested.sed_map,10);map_result=AUDIO_OK;event_starts=map_faults=0;expected_begin=999;expected_fine=20;
-        event_corrupt_map=1;event_result=fail?-7:0;in_irq=1;
+        event_corrupt_word=damage[i].word;event_corrupt_mask=damage[i].mask;
+        event_corrupt_lm=event_corrupt_mask==0;
+        uint8_t expected[10];memcpy(expected,selected.sed_map,sizeof(expected));
+        if(damage[i].byte<sizeof(expected))expected[damage[i].byte]^=1u;
+        event_result=fail?-7:0;in_irq=1;
         assert(evt_task_gle_iob_start_cbk(&h,info)==(fail?-7:-1) && event_starts==1 && map_faults==1);in_irq=0;
         ws63_iob_map_status status;ws63_iob_map_trace trace;ws63_iob_rx_phase_stats stats;
-        assert(ws63_native_iob_map_status(h,9,&status)==AUDIO_OK && status.fault==AUDIO_E_DATA && !status.startup[0].map_after_native &&
-            status.startup[0].native_result==(fail?-7:0) && status.startup[0].live_map[0]!=status.startup[0].sed_map[0]);
+        assert(ws63_native_iob_map_status(h,9,&status)==AUDIO_OK && status.fault==AUDIO_E_DATA &&
+            status.startup[0].map_after_native==event_corrupt_lm && status.startup[0].lm_after_native==!event_corrupt_lm &&
+            status.startup[0].native_result==(fail?-7:0) && !memcmp(status.startup[0].live_map,expected,sizeof(expected)));
         assert(ws63_native_iob_map_trace_read(h,9,0,0,&trace,NULL)==AUDIO_OK && trace.invalid==1);
         assert(ws63_native_iob_rx_phase_read(h,9,&stats,0,NULL)==AUDIO_OK && stats.start_fault.stage==WS63_START_POST_MAP);
         in_irq=1;assert(evt_task_gle_iob_start_cbk(&h,info)==-1 && event_starts==1);in_irq=0;stop(h);

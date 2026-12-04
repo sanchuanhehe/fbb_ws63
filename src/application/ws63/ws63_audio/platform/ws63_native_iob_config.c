@@ -779,26 +779,29 @@ audio_result ws63_native_iob_rx_status_read(uint16_t handle,uint32_t generation,
     (void)handle;(void)index;(void)bin;return AUDIO_E_UNSUPPORTED;
 #endif
 }
+static const unsigned map_offsets[5]={14,15,16,69,70};
 static void write_map(volatile uint16_t *s,const uint8_t map[10])
 {
-    const unsigned offsets[5]={14,15,16,69,70};
-    for(unsigned n=0;n<5;n++) s[offsets[n]]=get16(map+2*n);
+    for(unsigned n=0;n<5;n++) s[map_offsets[n]]=get16(map+2*n);
     s[70]|=0x8000u;s[8]=(uint16_t)((s[8]|0x8000u)&0xff7fu);s[93]&=0xff7fu;
 }
 static int map_matches(volatile uint16_t *s,const uint8_t map[10])
 {
-    const unsigned offsets[5]={14,15,16,69,70};
     if(!s) return 0;
-    for(unsigned n=0;n<5;n++) if((s[offsets[n]]&(n==4?0x7fffu:0xffffu))!=get16(map+2*n)) return 0;
+    for(unsigned n=0;n<5;n++) if((s[map_offsets[n]]&(n==4?0x7fffu:0xffffu))!=get16(map+2*n)) return 0;
     return (s[8]&0x8080u)==0x8000u && (s[70]&0x8000u) && !(s[93]&0x80u);
 }
-static void read_map(const volatile uint16_t *s,uint8_t map[10])
+static __attribute__((noinline)) WS63_NATIVE_PREP_TEXT int post_map_readback(const volatile uint16_t *s,
+    const uint8_t expected[10],uint8_t observed[10])
 {
-    const unsigned offsets[5]={14,15,16,69,70};
-    for(unsigned n=0;n<5;n++) {
-        uint16_t v=(uint16_t)(s[offsets[n]]&(n==4?0x7fffu:0xffffu));
-        map[2*n]=(uint8_t)v;map[2*n+1]=(uint8_t)(v>>8);
-    }
+    if(!s)return 0;
+    /* Use the same actual EM values for the verdict and the retained map.
+     * The high bit of the last halfword is a control bit, not a map bit. */
+    for(unsigned n=0;n<4;n++)put16(observed+2*n,s[map_offsets[n]]);
+    const uint16_t tail=s[map_offsets[4]];
+    put16(observed+8,(uint16_t)(tail&0x7fffu));
+    return !memcmp(observed,expected,10) &&
+        (s[8]&0x8080u)==0x8000u && (tail&0x8000u) && !(s[93]&0x80u);
 }
 
 void evt_task_gle_iob_init_sed(void *opaque)
@@ -1399,10 +1402,9 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
            map_trace[slot].header.installation==sample_installation) {
             ws63_iob_event_observation *o=&map_trace[slot].current;
             o->native_result=result;
-            o->map_after_native=(uint8_t)map_matches(sed(sample_owner->handle),o->sed_map);
+            o->map_after_native=(uint8_t)post_map_readback(sed(sample_owner->handle),o->sed_map,o->live_map);
             o->lm_after_native=(uint8_t)(sample_owner->lm && lm_comm_get_desc_env(sample_owner->handle)==sample_owner->lm &&
                 !memcmp(sample_owner->lm+76,o->sed_map,10));
-            volatile uint16_t *s=sed(sample_owner->handle);if(s)read_map(s,o->live_map);
             if(result || !o->map_after_native || !o->lm_after_native) {
                 if(map_trace[slot].header.invalid==UINT32_MAX)map_trace[slot].header.saturated=1;
                 else ++map_trace[slot].header.invalid;
