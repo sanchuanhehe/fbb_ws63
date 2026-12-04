@@ -9940,3 +9940,14 @@ keeps the public copy on the existing serialized path. SOURCE_PREPARE in
 retired UART reports counts offered calls, completed preparation and consumed
 preparations for the boot. The build command emits the normal signed app and
 manifest under artifacts/ws63-audio. Building does not flash or reset.
+
+Formal callback and digital consumption accounting
+
+  python3 tools/ws63_audio/source_owner_accounting.py ROUND_DIRECTORY NEW_REPORT.json
+
+Reads the two frozen source-owner rounds, selected UART, original control
+results and diagnostic review. Version 2 verifies public receive retirement
+against END and both CYCLE_RX generations. JSON reports consumption,
+cancellation after callback, and expiry after callback. The original quality
+and diagnostic verdicts are carried in each round. The command reads files
+and creates one report. It does not access devices, flash or reset boards.

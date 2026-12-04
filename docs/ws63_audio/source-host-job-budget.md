@@ -11,7 +11,12 @@ sink 目标，进入现有 flush 路径却传入空指针，导致再走一次�
 现有测试同时覆盖单次提交时的快速路径和预置不匹配后的回退。
 27 项 C ASan／UBSan 用例通过，日志位于
 `artifacts/ws63-audio/source-host-claim-prearm-software-20261204/`。这是后续
-候选，另行构建与验证。已冻结的 `c7d395b3` 实板批次继续使用原镜像。
+候选。144 项工具测试及两份 SDK 签名构建通过。`b3cfd2fe` 固件 SHA-256
+为 `ece9eed046625ebeb0fbb7e91996a5fb0caf387bb8e09b8a8286d2b2c6711d7c`
+和 `5a719f30931c382355c49428b7e11b29be698742ed5d2d22f3798520170d0462`。
+两个 ELF 的所选 Host 和 relay 栈链仍为 848 B 和 496 B。构建证据位于
+`artifacts/ws63-audio/source-host-claim-prearm-sdk-20261204/`。以下两轮
+实板使用 `c7d395b3` 镜像，定时器选择优化的实板效益待验证。
 
 2026-12-04 Host 领取被临时拒绝时保留当前 PCM 帧
 
@@ -50,6 +55,43 @@ G301/T305、G305/T301 各一轮，每端两代名义 3 秒，40 秒 UART 观察�
 应用读写范围为 `[0x230000,0x3df000)`，零重试，沿用原安全停止条件。
 构建命令、实际静态栈审计和镜像身份位于
 `artifacts/ws63-audio/source-host-claim-guard-sdk-20261204/`。
+
+两种角色均完成，实际源首末跨度为 2.989933～3.040096 秒。2403 帧
+公开接受，0 次公开拒绝，8 个流代次的 core 记录完整。原质量两轮均
+FAIL。两板最终保留修复版，301 为 T、305 为 G，CPU 运行。应用区及
+运行代码、STOP 后再次 START、RELEASE、公开 credit2、源借用和原生
+资源退休均核对。记录到的 Host 峰值最高 3928 B，四份 UART 无越界。
+
+| 映射 | G 实际消费 | T 实际消费 | G 发送窗口过期 | T 发送窗口过期 |
+| --- | ---: | ---: | ---: | ---: |
+| G301/T305 | 59 | 449 | 83 | 485 |
+| G305/T301 | 92 | 429 | 137 | 456 |
+
+T 两端共 941 次发送窗口过期，G 两端 220 次。738 次过期在进入收集
+处理时已经发生。两轮合计正式交付 1030 帧，实际消费 1029 帧，补零
+1335 次，STOP 尾帧有 7 帧消费、零取消。交换角色后 T301 首代的 1 帧
+在正式交付后超过消费期限，原 `normal_control` 和诊断判据均保留失败。
+`RX_PUBLIC` 与两代 `CYCLE_RX` 独立对账确认这 1 帧的处置，序号缺失。
+1239 次 TX 安全退休为 UNCONFIRMED。3 次传输 BUSY 在公开接受之后。
+保存的 32 个正式回调样本均独立重算 CRC 一致。
+
+两轮各 8 个末代样本可同票关联到原收集截止点。交换角色后 G305 和
+T301 各有一个样本在 Host 领取和 flush 入口之间跨窗。首轮样本还有在
+后续参数检查结束与底层领取间跨窗的情况。当前 10 ms 配置的源预算和
+Host 调度闭环仍未达到交付要求。RF、校准时延、异常恢复、第三方、长测
+及 M0～M5 的其余实板验收继续开放。
+
+原始证据位于 `artifacts/ws63-audio/source-host-claim-guard-hardware-20261204/`。
+421 个文件封存索引 SHA-256 为
+`9ee1d146a27655d561d56ed9ffba7740bf5bd8565e85f0127160164669d2dc4c`。
+独立工具 v2 增加了回调后取消、过期与消费的对账，44 项工具测试通过，
+旧批次独立重放的原有计数和质量结果也通过对比。可从新路径重放。
+
+```sh
+base=artifacts/ws63-audio/source-host-claim-guard-hardware-20261204
+python3 tools/ws63_audio/verify_evidence.py index "$base/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$base" /tmp/ws63-claim-guard-accounting.json
+```
 
 2026-11-25 在已有 Host 回调中领用已准备的当前帧
 

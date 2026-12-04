@@ -502,6 +502,25 @@ def ownership_trace(node):
 
 
 class OwnershipEvidence(unittest.TestCase):
+    def test_two_stream_accounting_keeps_consumption_and_nonplayed_callbacks_separate(self):
+        from source_owner_accounting import post_delivery_retirement
+
+        data=ownership_trace(1).replace(b'cancel_after=6 expire_before=0 expire_after=0',
+            b'cancel_after=5 expire_before=0 expire_after=1')
+        data+=b'[AUDIOPCM] RX_PERIODIC_TOTAL epochs=2 active=0 accepted=300 delivered=300 duplicates=0 stale=0 invalid=0 expired=0 overflow=0 cancelled=0 high=7 used=0 irq=0\n'
+        data+=b'[AUDIOPCM] CYCLE_RX index=0 generation=1 delivered=150 consumed=149 cancel_after=0 expire_after=1 irq=0\n'
+        data+=b'[AUDIOPCM] CYCLE_RX index=1 generation=2 delivered=150 consumed=145 cancel_after=5 expire_after=0 irq=0\n'
+        end={'received':300,'consumed':294}
+        self.assertEqual(post_delivery_retirement(data,end,[1,2]),
+            dict(delivered=300,consumed=294,cancel_after=5,expire_after=1))
+        for old,new in ((b'consumed=149',b'consumed=150'),(b'cancel_after=5',b'cancel_after=6'),
+                        (b'index=1 generation=2',b'index=1 generation=1'),
+                        (b'expire_after=1 used=0',b'expire_after=1 used=1')):
+            with self.assertRaises(ValueError):
+                post_delivery_retirement(data.replace(old,new),end,[1,2])
+        with self.assertRaises(ValueError):
+            post_delivery_retirement(data,dict(end,consumed=300),[1,2])
+
     def test_radio_resync_ownership_accounting(self):
         data=ownership_trace(1)
         radio=b'[AUDIOPCM] RX_RADIO_DELIVERY generation=1 dropped=1 resyncs=1 lost=0 irq=0\n'

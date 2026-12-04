@@ -11,14 +11,35 @@ import argparse,json,zlib
 R=Path(__file__).resolve().parents[2]
 from wake_budget_evidence import rows
 from secure_pcm_evidence import _row
+from pcm_session_evidence import rx_ownership_checks
+
+
+def post_delivery_retirement(data, end, source_generations):
+    """Reconcile formal callbacks with consumption, cancellation and expiry."""
+    report=rx_ownership_checks(data,streams=2)
+    if not all(report['checks'][k] for k in ('rx_public','consume_retirement')):
+        raise ValueError('public receive retirement ledger is incomplete')
+    public=report['rows']['RX_PUBLIC']
+    fields=('delivered','consumed','cancel_after','expire_after')
+    cycles=rows(data,'CYCLE_RX','index generation irq '+' '.join(fields))
+    if (public['used'] or (end['received'],end['consumed'])!=(public['delivered'],public['consumed']) or
+        [(r['index'],r['generation'],r['irq']) for r in cycles]!=
+            [(i,generation,0) for i,generation in enumerate(source_generations)] or
+        any(type(r[k]) is not int or r[k]<0 for r in cycles for k in fields)):
+        raise ValueError('receive retirement identity or counter mismatch')
+    if (any(r['delivered']!=r['consumed']+r['cancel_after']+r['expire_after'] for r in cycles) or
+        any(sum(r[k] for r in cycles)!=public[k] for k in fields)):
+        raise ValueError('receive retirement does not reconcile per generation')
+    return {k:public[k] for k in fields}
 
 
 def summarize(round_directory):
     O=Path(round_directory).resolve()
     if not O.is_relative_to(R/'artifacts/ws63-audio'):raise ValueError('existing frozen audio round directory required')
     plan=json.loads((O/'matrix-plan.json').read_text());assert plan['source_owner_version']==1 and len(plan['rounds'])==2
-    summary={'scope':'two frozen finite controlled-boot PCM rounds;not A/B performance,RF,calibrated E2E or full goal acceptance','rounds':[],'hardware_retries':0,'RF_CRC_packets':0,'unique_RF_associations':0,'full_acceptance':False}
+    summary={'version':2,'scope':'two frozen finite controlled-boot PCM rounds;not A/B performance,RF,calibrated E2E or full goal acceptance','rounds':[],'hardware_retries':0,'RF_CRC_packets':0,'unique_RF_associations':0,'full_acceptance':False}
     totals={k:0 for k in ('generated','public_accepted','public_rejected','skipped_source_indices','formal','consumed','zero','bad','duplicate','IRQ_app','tx_completed','tx_unconfirmed','tx_expired','tx_cancelled','tx_failed','tail_eligible','tail_consumed','tail_cancelled','tail_expired','public_HOST_LATE_rejections','public_UNKNOWN_rejections','service_TX_accepted','service_TX_expired','service_CLOCK_SAMPLE','service_BUSY','service_STALE','native_queued_expired')};spans=[];crc_count=0
+    totals.update(public_RX_cancel_after=0,public_RX_expire_after=0)
     for index in (1,2):
      state=json.loads((O/f'round-{index:02}.json').read_text());control=json.loads((R/'artifacts/ws63-audio'/state['name']/'control-result.json').read_text());review=json.loads((O/f'review-{index:02}.json').read_text());rd={'index':index,'G':state['plan']['G'],'T':state['plan']['T'],'original_quality_pass':control['pass'],'diagnostic_gate_pass':review['continue_diagnostic_only'],'failed_diagnostic_gates':[k for k,v in review['checks'].items() if not v],'live_maps':control['live_maps']['observation_pass'],'boards':{}}
      for sn,b in control['boards'].items():
@@ -28,7 +49,8 @@ def summarize(round_directory):
       assert sum(o['accepted'] for o in owners)==end['submitted'] and sum(o['rejected'] for o in owners)==end['rejected']
       assert end['submitted']==sum(outcome[k] for k in ('completed','unconfirmed','expired','cancelled','failed'))
       assert sum(o['generated'] for o in owners)==sum(s['generated'] for s in sources)
-      assert end['consumed']==end['received'] and not end['bad'] and not end['duplicate'] and not end['irq']
+      assert not end['bad'] and not end['duplicate'] and not end['irq']
+      retirement=post_delivery_retirement(data,end,[s['generation'] for s in sources])
       ledger=_row(data,'TX_LEDGER','submitted programmed returned expired collected free queued inflight done irq','PCM')
       assert ledger['submitted']==ledger['collected']==sum(r['accepted'] for r in rejects) and ledger['returned']==outcome['unconfirmed']
       assert outcome['expired']==sum(r['expired'] for r in rejects)+ledger['expired']
@@ -45,6 +67,7 @@ def summarize(round_directory):
        sample_crc.append(dict(cycle=int(fields[b'cycle']),local_generation=gen,frame=frame,crc=f'{observed:08x}',match=True))
       assert len(sample_crc)==8;crc_count+=len(sample_crc)
       values={'generated':sum(o['generated'] for o in owners),'public_accepted':sum(o['accepted'] for o in owners),'public_rejected':sum(o['rejected'] for o in owners),'skipped_source_indices':sum(o['skipped'] for o in owners),'formal':end['received'],'consumed':end['consumed'],'zero':end['zero'],'bad':end['bad'],'duplicate':end['duplicate'],'IRQ_app':end['irq'],'tx_completed':outcome['completed'],'tx_unconfirmed':outcome['unconfirmed'],'tx_expired':outcome['expired'],'tx_cancelled':outcome['cancelled'],'tx_failed':outcome['failed'],'tail_eligible':sum(t['eligible'] for t in tails),'tail_consumed':sum(t['consumed'] for t in tails),'tail_cancelled':sum(t['cancel_before']+t['cancel_after'] for t in tails),'tail_expired':sum(t['expired'] for t in tails),'public_HOST_LATE_rejections':sum(t['host_late'] for t in rx),'public_UNKNOWN_rejections':sum(t['unknown'] for t in rx),'service_TX_accepted':sum(t['accepted'] for t in rejects),'service_TX_expired':sum(t['expired'] for t in rejects),'service_CLOCK_SAMPLE':sum(t['clock_sample'] for t in rejects),'service_BUSY':sum(t['busy'] for t in rejects),'service_STALE':sum(t['stale'] for t in rejects),'native_queued_expired':ledger['expired']}
+      values.update(public_RX_cancel_after=retirement['cancel_after'],public_RX_expire_after=retirement['expire_after'])
       for k,v in values.items():totals[k]+=v
       fence=b['timing']['native_event_anomaly'];cancel=review['details'][sn]['diagnostics']['cancel_source']
       rd['boards'][sn]=dict(node=b['node'],end=end,counts=values,source_windows=all_times,owners=owners,TX_outcome=outcome,native_TX_ledger=ledger,TX_rejections=rejects,clock_sample_declared=sum(t['clock_sample'] for t in rejects),tail=tails,RX_rejections=rx,saved_PCM_CRC=sample_crc,CRC_scope='independent Python ramp reconstruction for declared receiver pattern/generation;not RF CRC/MIC or unique TX-RF-RX identity',native_fence=fence['fence'],cancel_source=cancel,tracked_resources_quiet=state['resources']['boards'][sn]['quiet'],CPU_resumed=state['resources']['boards'][sn]['resumed'],runtime_image_pass=state['runtime_code']['pass_'])
