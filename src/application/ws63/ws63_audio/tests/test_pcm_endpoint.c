@@ -287,12 +287,14 @@ static audio_result collect_error;
 audio_result audio_ws63_host_collect_retired(uint32_t generation,audio_source_credit_observation *out)
 {
     assert(generation==core.generation && !osal_in_interrupt() && task_id==15 && out);
-    *out=(audio_source_credit_observation){.before=core.stats.credits,.after=core.stats.credits};
+    *out=(audio_source_credit_observation){.before=core.stats.credits,.after=core.stats.credits,
+        .checked=core.stats.credits==0};
     ++collect_requests;
     if(collect_stops){--collect_stops;assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);}
 #ifdef TEST_PCM_COLLECT_HOOK
     TEST_PCM_COLLECT_HOOK();
 #endif
+    out->after=core.stats.credits;
     return collect_error;
 }
 static void init_for_parent(unsigned node,uint32_t parent)

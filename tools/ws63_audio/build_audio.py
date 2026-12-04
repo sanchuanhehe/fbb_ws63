@@ -871,7 +871,17 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         if split:
             edges.update(host_claim_at_control_tail=('ws63_audio_control_poll','audio_pcm_endpoint_claim_prepared'),
                 host_claim_uses_core=('audio_pcm_endpoint_claim_prepared','audio_pcm_source_claim_prepared'),
-                host_claim_uses_one_public_copy=('audio_pcm_source_claim_prepared','source_poll_owned'))
+                host_claim_uses_one_public_copy=('audio_pcm_source_claim_prepared','source_poll_owned'),
+                relay_credit_pressure_prepares_source=('audio_pcm_endpoint_produce','audio_pcm_source_prepare'),
+                host_claim_collects_safe_retirements=('audio_pcm_endpoint_claim_prepared','audio_ws63_host_collect_retired'),
+                claim_collection_uses_service=('audio_ws63_host_collect_retired','audio_service_session_pcm_collect_tx'),
+                claim_collection_refreshes_session=('audio_ws63_host_collect_retired','audio_session_backend_poll'),
+                claim_collection_releases_only_completed=('audio_ws63_host_collect_retired','audio_backend_poll_tx_completions'),
+                claim_service_uses_channel=('audio_service_session_pcm_collect_tx','ws63_service_channel_collect_tx'),
+                claim_channel_collects_native=('ws63_service_channel_collect_tx','tx_completions'))
+            for other in ('audio_ws63_host_poll','audio_backend_poll_tx','audio_poll'):
+                if cold_control_call_witness(disassembly,'audio_ws63_host_collect_retired',other):
+                    raise ValueError('Host claim collection must not dispatch public queues')
     edges['deadline_reads_public_playout']=('arm_stream_deadline','audio_backend_next_playout')
     if receive_budget:
         edges.update(receive_budget_validation=('audio_backend_receive','audio_receive_clock_check'),

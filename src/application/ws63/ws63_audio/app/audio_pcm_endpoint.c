@@ -275,6 +275,9 @@ typedef struct {
     bad_pcm_sample bad_samples[2];
     uint32_t reject_credit,reject_full,reject_state,reject_busy,reject_expired;
     uint32_t credit_polls,credit_checks,credit_collected,credit_restored,credit_errors;
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    struct { uint32_t checks,collected,restored,errors; } host_source_credit;
+#endif
     /* Diagnostic endpoint: observed completion is separate from the absolute
      * source schedule. Bounded metadata only, no wait/retry or PCM wire header. */
     uint64_t last_poll,poll_gap_max,phase_sum,phase_max;
@@ -336,6 +339,7 @@ static struct {
     uint64_t host_due_us;
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
     uint64_t claim_before_us;
+    uint32_t credit_index_next;
 #endif
     uint32_t parent,generation,lease;
     unsigned running,accounted;
@@ -2186,6 +2190,11 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     osal_printk("[%s] SOURCE_REJECT_SCOPE records=%u rejected=%u capacity=8 irq=0\r\n",prefix,e->source_reject_count,e->rejected);
     osal_printk("[%s] SOURCE_CREDIT generation=%u polls=%u checks=%u collected=%u restored=%u errors=%u scope=latest-stream irq=0\r\n",prefix,
         e->tx.generation,e->credit_polls,e->credit_checks,e->credit_collected,e->credit_restored,e->credit_errors);
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    osal_printk("[%s] SOURCE_HOST_CREDIT version=1 parent=%u generation=%u checks=%u collected=%u restored=%u errors=%u scope=endpoint-lifetime irq=0\r\n",prefix,
+        e->parent_generation,e->tx.generation,e->host_source_credit.checks,e->host_source_credit.collected,
+        e->host_source_credit.restored,e->host_source_credit.errors);
+#endif
     for(unsigned i=0;i<e->source_reject_count;i++) {
         const source_reject_sample *s=&e->source_rejects[i];
         osal_printk("[%s] SOURCE_REJECT slot=%u generation=%u index=%u period_us=%u result=%d generated_us=%llu attempted_us=%llu observed_us=%llu tx_used=%u credits=%u reference_result=%d producer_us=%llu due_us=%llu irq=0\r\n",
@@ -2709,6 +2718,9 @@ static __attribute__((noinline)) audio_result source_alignment_poll(uint64_t *no
     source_relay.parent=endpoint.parent_generation;
     source_relay.generation=endpoint.tx.generation;
     source_relay.lease=endpoint.source_lease;
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    source_relay.credit_index_next=0;
+#endif
 #endif
 #if WS63_AUDIO_PCM_MULTI_CYCLES
     cycles[completed_cycles].origin=endpoint.origin;endpoint.last_poll=endpoint.origin;
@@ -2984,36 +2996,74 @@ audio_result audio_pcm_endpoint_prepare(uint32_t generation,uint64_t due)
 }
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+static int source_claim_live(uint32_t parent,uint32_t generation,uint32_t lease)
+{
+    return parent==endpoint.parent_generation && generation==endpoint.tx.generation &&
+        lease && lease==source_relay.lease && source_relay.generation==generation &&
+        endpoint.phase==STREAM && !endpoint.pending && !endpoint.fault && !endpoint.stop_requested &&
+        !endpoint.busy && !endpoint.callback_depth && !endpoint.source_alignment_pending &&
+        !source_attempt.pending && !endpoint.relay_pending && !source_relay.accounted &&
+        !source_relay.claim_before_us && ws63_native_work_host_source_allowed(parent,generation);
+}
+static uint64_t source_claim_fence(uint32_t generation,uint64_t *now,uint64_t *host_deadline)
+{
+    uint64_t rx=0,sink=0;
+    audio_result r=audio_ws63_host_next_receive(generation,&rx);
+    audio_result p=audio_backend_next_playout(endpoint.context,generation,&sink);
+    if((r!=AUDIO_OK && r!=AUDIO_E_BUSY) || (p!=AUDIO_OK && p!=AUDIO_E_BUSY))return 0;
+    uint64_t at=uapi_tcxo_get_us();
+    const uint32_t lead=AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US;
+    if(!at || at<endpoint.origin || !endpoint.format.interval_us ||
+       at>UINT64_MAX-lead || (r==AUDIO_OK && rx<=at+lead) ||
+       (p==AUDIO_OK && sink<=at+lead))return 0;
+    uint32_t remaining=endpoint.format.interval_us-(uint32_t)((at-endpoint.origin)%endpoint.format.interval_us);
+    if(at>UINT64_MAX-remaining)return 0;
+    uint64_t due=p==AUDIO_OK?sink:0;
+    if(r==AUDIO_OK && (!due || rx<due))due=rx;
+    uint64_t fence=at+remaining;
+    if(due && due-lead<fence)fence=due-lead;
+    *now=at;*host_deadline=due;
+    return fence;
+}
 int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
 {
     if(!host_due)return AUDIO_E_ARGUMENT;
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
     if(parent!=endpoint.parent_generation)return AUDIO_E_STALE;
     uint32_t generation=endpoint.tx.generation,lease=source_relay.lease;
-    if(!lease || endpoint.phase!=STREAM || endpoint.pending || endpoint.fault || endpoint.stop_requested ||
-       endpoint.busy || endpoint.callback_depth || endpoint.source_alignment_pending ||
-       source_attempt.pending || endpoint.relay_pending || source_relay.accounted ||
-       source_relay.claim_before_us || source_relay.generation!=generation ||
-       !ws63_native_work_host_source_allowed(parent,generation))return 0;
-    /* This backend's core lock is osal_irq_lock. A scratch borrow changing
-     * after this probe is harmless: the actual claim rechecks under that lock. */
-    unsigned key=osal_irq_lock();int prepared=source_owner.prepared_done!=0;osal_irq_restore(key);
+    if(!source_claim_live(parent,generation,lease))return 0;
+    /* The core and the source scratch use the same IRQ lock. The actual
+     * claim rechecks the prepared ordinal and live lease. */
+    unsigned key=osal_irq_lock();int prepared=source_owner.prepared_done!=0;
+    uint32_t index=source_owner.prepared_index;osal_irq_restore(key);
     if(!prepared)return 0;
-    uint64_t rx=0,sink=0,now;
-    r=audio_ws63_host_next_receive(generation,&rx);
-    audio_result p=audio_backend_next_playout(endpoint.context,generation,&sink);
-    if((r!=AUDIO_OK && r!=AUDIO_E_BUSY) || (p!=AUDIO_OK && p!=AUDIO_E_BUSY))return 0;
-    now=uapi_tcxo_get_us();
-    const uint32_t lead=AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US;
-    if(!now || now<endpoint.origin || !endpoint.format.interval_us ||
-       now>UINT64_MAX-lead || (r==AUDIO_OK && rx<=now+lead) ||
-       (p==AUDIO_OK && sink<=now+lead))return 0;
-    uint32_t remaining=endpoint.format.interval_us-(uint32_t)((now-endpoint.origin)%endpoint.format.interval_us);
-    if(now>UINT64_MAX-remaining)return 0;
-    uint64_t host_deadline=p==AUDIO_OK?sink:0;
-    if(r==AUDIO_OK && (!host_deadline || rx<host_deadline))host_deadline=rx;
-    uint64_t fence=now+remaining;
-    if(host_deadline && host_deadline-lead<fence)fence=host_deadline-lead;
+    uint64_t now,host_deadline;
+    uint64_t fence=source_claim_fence(generation,&now,&host_deadline);
+    if(!fence || (now-endpoint.origin)/endpoint.format.interval_us!=index)return 0;
+    audio_pcm_source_window window;
+    if(audio_pcm_source_read_window(&source_owner,&window)!=AUDIO_OK ||
+       window.generation!=generation || window.lease!=lease)return 0;
+    if(!window.credits && source_relay.credit_index_next<=index) {
+        /* May invoke sent callbacks. Collect at most once for this ordinal.
+         * Recheck STOP and urgent work using fresh time before copying PCM. */
+        source_relay.credit_index_next=index+1u;
+        audio_source_credit_observation credit;
+        r=audio_ws63_host_collect_retired(generation,&credit);
+        uint32_t restored=credit.after>credit.before?credit.after-credit.before:0;
+        ++endpoint.credit_polls;
+        endpoint.credit_checks+=credit.checked;endpoint.credit_collected+=credit.native_collected;
+        endpoint.credit_restored+=restored;
+        endpoint.host_source_credit.checks+=credit.checked;
+        endpoint.host_source_credit.collected+=credit.native_collected;
+        endpoint.host_source_credit.restored+=restored;
+        if(r!=AUDIO_OK && r!=AUDIO_E_BUSY) {
+            ++endpoint.credit_errors;++endpoint.host_source_credit.errors;return r;
+        }
+        if(!source_claim_live(parent,generation,lease))return 0;
+        uint64_t after=source_claim_fence(generation,&now,&host_deadline);
+        if(!after || now>=fence || audio_get_state(endpoint.context)!=AUDIO_STREAMING)return 0;
+        if(after<fence)fence=after;
+    }
     source_relay.claim_before_us=fence;
     audio_pcm_source_record *record=&source_attempt.record;
     *record=(audio_pcm_source_record){0};
@@ -3083,6 +3133,14 @@ void audio_pcm_endpoint_produce(void *unused)
     if(elapsed>=window.duration_us)return;
     uint32_t index=(uint32_t)(elapsed/window.period_us);
     if(index<window.next)return;
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    /* Leave a single prepared copy in the existing scratch, for the Host
+     * callback that this same producer wake already publishes. */
+    if(!window.credits) {
+        audio_result prepared=audio_pcm_source_prepare(&source_owner,window.lease,now);
+        if(prepared==AUDIO_OK || prepared==AUDIO_E_BUSY)return;
+    }
+#endif
 #ifndef WS63_AUDIO_PCM_SOURCE_OWNER
     uint64_t previous=endpoint.source_polls?endpoint.last_poll:window.origin_us;
     if(now<previous)return;

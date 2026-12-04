@@ -339,7 +339,15 @@ audio_result audio_ws63_host_collect_retired(uint32_t generation,audio_source_cr
     if(r!=AUDIO_OK || out->before)return r;
     out->checked=1;
     r=audio_service_session_pcm_collect_tx(generation,&out->native_collected);
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    if(r==AUDIO_OK) {
+        r=audio_session_backend_poll(&session);
+        audio_result retired=audio_backend_poll_tx_completions(&instance,generation);
+        if(retired!=AUDIO_OK)r=retired;
+    }
+#else
     if(r==AUDIO_OK)r=audio_ws63_host_poll();
+#endif
     k=osal_irq_lock();out->after=instance.stats.credits;osal_irq_restore(k);
     return r;
 #else

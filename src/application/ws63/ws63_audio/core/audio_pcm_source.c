@@ -99,7 +99,7 @@ audio_result audio_pcm_source_read_window(audio_pcm_source *s,audio_pcm_source_w
     if(r==AUDIO_OK)*out=(audio_pcm_source_window){.origin_us=s->config.origin_us,
         .duration_us=s->config.end_us-s->config.origin_us,.generation=s->config.stream.generation,
         .lease=s->status.lease,.period_us=s->config.format.interval_us,.next=s->status.next,
-        .generated=s->status.generated};
+        .generated=s->status.generated,.credits=c->stats.credits};
     c->backend.unlock(c->backend.user,key);return r;
 }
 audio_result audio_pcm_source_poll(audio_pcm_source *s,uint32_t lease,audio_pcm_source_record *out)

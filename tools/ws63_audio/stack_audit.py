@@ -590,17 +590,24 @@ def audit(build, out):
                               'source basename ownership is restricted to retained component source; inspect object rows for collisions',
                               'ELF FUNC boundaries exclude OBJECT symbols/data headings; intra-function compiler thunks stay local'])
     if 'audio_ws63_host_collect_retired' in available:
-        base=['pcm_endpoint_poll_owned','audio_ws63_host_collect_retired']
+        claim='audio_backend_poll_tx_completions' in available and 'audio_pcm_endpoint_claim_prepared' in available
+        base=['audio_pcm_endpoint_claim_prepared' if claim else 'pcm_endpoint_poll_owned',
+              'audio_ws63_host_collect_retired']
         native=['audio_service_session_pcm_collect_tx','ws63_service_channel_collect_tx',
                 'tx_completions','ws63_native_tx_take']
         # Native collection and public callback dispatch happen sequentially.
         # Keep each frontier separate; an outlined endpoint jump may leave its
         # retained SP unknown, and callbacks/ROM are not a bounded whole path.
-        report['source_credit_paths']={name:path_evidence(rows,path) for name,path in {
+        frontiers={
             'source_native_collection':base+native,
             'owner_native_collection':base[1:]+native,
-            'source_public_poll':base+['audio_ws63_host_poll','audio_poll'],
-        }.items()}
+        }
+        if claim:
+            frontiers['source_session_refresh']=base+['audio_session_backend_poll']
+            frontiers['source_public_retirement']=base+['audio_backend_poll_tx_completions']
+        else:
+            frontiers['source_public_poll']=base+['audio_ws63_host_poll','audio_poll']
+        report['source_credit_paths']={name:path_evidence(rows,path) for name,path in frontiers.items()}
     if 'ws63_native_llcp_task_clock' in available:
         base=['ws63_audio_control_poll','sample_clock_reference','ws63_native_llcp_task_clock']
         report['radio_task_clock_paths']={name:path_evidence(rows,clock_path(rows,path)) for name,path in {

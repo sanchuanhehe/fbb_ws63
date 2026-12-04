@@ -32,8 +32,10 @@ typedef struct {
 } audio_source_credit_observation;
 /* Source/Host owner only, outside a public poll/callback. A zero-credit
  * snapshot triggers at most one bounded native completion take pass and one
- * ordinary public poll (including normal security/peer-STOP checks). May run
- * task application callbacks: caller MUST recheck state before generating.
+ * ordinary public poll (including normal security/peer-STOP checks). With
+ * prepared relay frames, the public pass emits only TX completions and
+ * leaves queued TX for normal dispatch. May run task application callbacks:
+ * caller MUST recheck state before generating or claiming.
  * No wait/retry/reservation or guarantee of a credit; actual submit still
  * decides. Output initialized and preserves partial observations on errors. */
 audio_result audio_ws63_host_collect_retired(uint32_t,audio_source_credit_observation *);

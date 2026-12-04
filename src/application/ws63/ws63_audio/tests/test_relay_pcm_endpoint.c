@@ -27,6 +27,8 @@ void osal_irq_restore(unsigned k){assert(irq_depth==k+1);irq_depth=k;}
 #include "los_task.h"
 static unsigned preempt_with_prepare;
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+static unsigned try_pressure_claim;
+static uint32_t pressure_done;
 static unsigned try_host_claim;
 static audio_result expire_during_host_admission(void *unused)
 {
@@ -134,7 +136,21 @@ static void interrupt_generation(void)
 /* The real legacy collection helper may run a full public poll when credit
  * is exhausted. Model its side effect, not a harmless counter-only stub. */
 static void collect_poll_hook(void)
-{ assert(audio_poll(&core)==AUDIO_OK); }
+{
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    assert(try_pressure_claim && !core.stats.credits);
+    if(pressure_done){
+        assert(audio_backend_tx_done(&core,endpoint.tx.generation,pressure_done,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+        pressure_done=0;
+    }
+    assert(audio_backend_poll_tx_completions(&core,endpoint.tx.generation)==AUDIO_OK);
+    if(try_pressure_claim==3){
+        order_receive_result=AUDIO_OK;order_receive_due=clock_us+300;
+    }
+#else
+    assert(audio_poll(&core)==AUDIO_OK);
+#endif
+}
 static void relay_host(void *unused)
 {
     (void)unused;assert(task_id==15 && !irq_depth && !irq);++relay_callbacks;
@@ -156,7 +172,23 @@ static void relay_host(void *unused)
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
     uint64_t claim_host_due=UINT64_MAX;
     int took=0;
+    unsigned pressure=try_pressure_claim;
     unsigned claim_prearms=prearm_calls,claim_pairs=paired_calls;
+    if(try_pressure_claim) {
+        unsigned mode=try_pressure_claim,previous=transmissions,checks=collect_requests;
+        took=audio_pcm_endpoint_claim_prepared(endpoint.parent_generation,&claim_host_due);
+        assert(took==(mode<=2) && collect_requests==checks+1 && previous==transmissions);
+        assert(endpoint.host_source_credit.checks==1 && !endpoint.host_source_credit.errors);
+        if(took)assert(source_attempt.pending && source_attempt.record.prepared &&
+            source_attempt.record.result==(mode==1?AUDIO_OK:AUDIO_E_NO_CREDIT));
+        else {
+            assert(!source_attempt.pending && !source_owner.status.attempts);
+            uint64_t ignored=0;
+            assert(audio_pcm_endpoint_claim_prepared(endpoint.parent_generation,&ignored)==0 && collect_requests==checks+1);
+        }
+        order_receive_result=AUDIO_E_BUSY;
+        try_pressure_claim=0;
+    }
     if(try_host_claim) {
         unsigned expected=try_host_claim;try_host_claim=0;
         if(expected==1 || expected==5) {
@@ -216,7 +248,7 @@ static void relay_host(void *unused)
 #endif
     int result=audio_pcm_endpoint_poll_priority(endpoint.parent_generation,&ran,host_due);
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
-    if(took)assert(prearm_calls==claim_prearms+1 && prearm_host_due==claim_host_due &&
+    if(took && !pressure)assert(prearm_calls==claim_prearms+1 && prearm_host_due==claim_host_due &&
         paired_calls==claim_pairs+(prearm_result==AUDIO_E_BUSY));
 #endif
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM

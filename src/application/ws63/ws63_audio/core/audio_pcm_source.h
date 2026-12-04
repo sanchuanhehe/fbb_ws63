@@ -43,7 +43,7 @@ typedef struct {
 } audio_pcm_source_status;
 typedef struct {
     uint64_t origin_us,duration_us;
-    uint32_t generation,lease,period_us,next,generated;
+    uint32_t generation,lease,period_us,next,generated,credits;
 } audio_pcm_source_window;
 typedef struct audio_pcm_source {
     audio_context *context;

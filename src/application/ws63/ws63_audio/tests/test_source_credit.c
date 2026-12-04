@@ -129,6 +129,27 @@ int main(int argc,char **argv)
         assert(!context->stats.tx_used && context->stats.credits==2);return 0;
     }
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    if(!strcmp(mode,"only-done")) {
+        uint32_t done,queued;
+        assert(audio_submit(context,h,pcm,sizeof(pcm),now,&done)==AUDIO_OK);
+        assert(audio_ws63_host_flush_submissions()==AUDIO_OK && native_submitted==1);
+        assert(audio_submit(context,h,pcm,sizeof(pcm),now,&queued)==AUDIO_OK);
+        audio_rx_info info={.sequence=0,.length=TEST_PCM_BYTES,.status=AUDIO_RX_VALID,.time_quality=AUDIO_TIME_LOCAL};
+        media.receive(media.user,rh,pcm,&info);
+        assert(audio_backend_poll_tx_completions(context,h.generation+1)==AUDIO_E_STALE);
+        irq=1;assert(audio_backend_poll_tx_completions(context,h.generation)==AUDIO_E_CONTEXT);irq=0;
+        collect_ticket=done;collect_ready=1;
+        assert(audio_ws63_host_collect_retired(h.generation,&c)==AUDIO_OK);
+        assert(c.checked && !c.before && c.after==1 && c.native_collected==1 && collect_calls==1);
+        assert(native_submitted==1 && sent==1 && !received && !consumed && context->stats.tx_used==1);
+        assert(context->stats.tx_unconfirmed==1 && context->stats.tx_dispatch_samples==1);
+        poll();assert(received==1 && !consumed && native_submitted==2);
+        media.sent(media.user,h,queued,AUDIO_E_TX_UNCONFIRMED);poll();
+        assert(!context->stats.tx_used && context->stats.credits==2 && sent==2);
+        return 0;
+    }
+#endif
     uint32_t first=0,second=0,third=99;
     assert(audio_submit(context,h,pcm,sizeof(pcm),now,&first)==AUDIO_OK);
     assert(audio_submit(context,h,pcm,sizeof(pcm),now,&second)==AUDIO_OK);
@@ -152,10 +173,15 @@ int main(int argc,char **argv)
 #ifdef WS63_AUDIO_PCM_SECURE
     if(!strcmp(mode,"security")) {
         assert(r==AUDIO_E_SECURITY && c.native_collected==1 && c.after==1 && context->stats.tx_used==1);
-        assert(audio_get_state(context)==AUDIO_FAULTED && audio_backend_failure(context)==AUDIO_E_SECURITY);
+        assert(audio_backend_failure(context)==AUDIO_E_SECURITY);
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+        assert(audio_get_state(context)==AUDIO_STREAMING); /* full worker publishes fault state */
+#else
+        assert(audio_get_state(context)==AUDIO_FAULTED);
+#endif
         assert(audio_submit(context,h,pcm,sizeof(pcm),now,&third)==AUDIO_E_STATE);
         media.sent(media.user,h,second,AUDIO_E_TX_UNCONFIRMED);(void)audio_ws63_host_poll();
-        assert(!context->stats.tx_used && context->stats.credits==2);return 0;
+        assert(audio_get_state(context)==AUDIO_FAULTED && !context->stats.tx_used && context->stats.credits==2);return 0;
     }
 #endif
     assert(r==AUDIO_OK);

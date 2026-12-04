@@ -888,6 +888,22 @@ static __attribute__((noinline)) size_t core_scan_rx(audio_context *c,size_t at,
 }
 #endif
 
+/* Caller holds the lock for a completed slot. Release before application
+ * code can request STOP or submit again. Both TX polls share this ledger. */
+static inline __attribute__((always_inline)) void tx_complete(audio_context *c,audio_tx_slot *s,uintptr_t k)
+{
+    audio_result r = s->result; uint32_t ticket = s->ticket;
+    audio_stream_handle h = {s->generation,1};
+    s->state = 0;s->source=(audio_tx_source_stamp){0}; c->stats.tx_used--; c->stats.credits++;
+    if (r == AUDIO_OK) { c->stats.tx_completed++; }
+    else if (r == AUDIO_E_CANCELLED) { c->stats.tx_cancelled++; }
+    else if (r == AUDIO_E_TIMEOUT) { c->stats.tx_expired++; }
+    else if (r == AUDIO_E_TX_UNCONFIRMED) { c->stats.tx_unconfirmed++; }
+    else { c->stats.tx_failed++; }
+    unlock(c,k);
+    if (c->callbacks.sent) { c->callbacks.sent(c->callbacks.user,h,ticket,r); }
+}
+
 static void tx_poll(audio_context *c)
 {
     for (size_t i=0; i<AUDIO_TX_SLOTS; ++i) {
@@ -927,16 +943,7 @@ static void tx_poll(audio_context *c)
             }
         }
         if (s->state != 3) { unlock(c,k); continue; }
-        audio_result r = s->result; uint32_t ticket = s->ticket;
-        audio_stream_handle h = {s->generation,1};
-        s->state = 0;s->source=(audio_tx_source_stamp){0}; c->stats.tx_used--; c->stats.credits++;
-        if (r == AUDIO_OK) { c->stats.tx_completed++; }
-        else if (r == AUDIO_E_CANCELLED) { c->stats.tx_cancelled++; }
-        else if (r == AUDIO_E_TIMEOUT) { c->stats.tx_expired++; }
-        else if (r == AUDIO_E_TX_UNCONFIRMED) { c->stats.tx_unconfirmed++; }
-        else { c->stats.tx_failed++; }
-        unlock(c,k);
-        if (c->callbacks.sent) { c->callbacks.sent(c->callbacks.user,h,ticket,r); }
+        tx_complete(c,s,k);
     }
 }
 
@@ -1298,6 +1305,22 @@ audio_result audio_backend_poll_tx(audio_context *c,uint32_t generation)
     receive_watchdog(c,t);
     c->poll_time=t;c->polling=1;unlock(c,k);
     control_poll(c);tx_poll(c);
+    k=lock(c);c->polling=0;unlock(c,k);return AUDIO_OK;
+}
+
+audio_result audio_backend_poll_tx_completions(audio_context *c,uint32_t generation)
+{
+    if(!c)return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t k=lock(c);
+    if(c->polling){unlock(c,k);return AUDIO_E_CONTEXT;}
+    if(generation!=c->generation){unlock(c,k);return AUDIO_E_STALE;}
+    c->polling=1;unlock(c,k);
+    for(size_t i=0;i<AUDIO_TX_SLOTS;++i) {
+        k=lock(c);
+        if(c->tx[i].state==3)tx_complete(c,&c->tx[i],k);
+        else unlock(c,k);
+    }
     k=lock(c);c->polling=0;unlock(c,k);return AUDIO_OK;
 }
 

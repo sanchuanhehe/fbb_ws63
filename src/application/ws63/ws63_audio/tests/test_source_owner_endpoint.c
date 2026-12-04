@@ -214,6 +214,31 @@ int main(int argc,char **argv)
         relay_finish();
     }
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    else if(mode>=34 && mode<=37) {
+        relay_setup(1);uint8_t bytes[320]={0};uint32_t tickets[2];
+        task_id=15;
+        for(unsigned i=0;i<2;++i)
+            assert(audio_submit(&core,endpoint.tx,bytes,sizeof(bytes),clock_us,&tickets[i])==AUDIO_OK);
+        held=1;assert(audio_poll(&core)==AUDIO_OK && !core.stats.credits && transmissions==2);
+        try_pressure_claim=mode-33u;
+        pressure_done=mode!=35?tickets[0]:0;
+        if(mode==37)collect_stops=1;
+        task_id=11;
+        assert(ws63_native_work_kick()==AUDIO_OK && source_owner.prepared_done &&
+            !source_attempt.pending && !source_owner.status.attempts && !collect_requests);
+        held=0;relay_run(0);
+        assert(!try_pressure_claim && !pressure_done && transmissions==(mode==34?3u:2u));
+        assert(endpoint.submitted==(mode==34?1u:0u) && endpoint.reject_credit==(mode==35?1u:0u));
+        assert(!source_attempt.pending && !core.source_borrows);
+        task_id=15;
+        if(mode!=37) {
+            assert(core.stats.credits==(mode==35?0u:1u));
+            if(mode==35)assert(audio_backend_tx_done(&core,endpoint.tx.generation,tickets[0],AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+            assert(audio_backend_tx_done(&core,endpoint.tx.generation,tickets[1],AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+        } else assert(audio_get_state(&core)==AUDIO_READY);
+        assert(audio_poll(&core)==AUDIO_OK && core.stats.credits==2 && !core.stats.tx_used);
+        relay_finish();
+    }
     else if(mode>=24 && mode<=28) {
         int claimed=mode==24 || mode==28;
         relay_setup(1);

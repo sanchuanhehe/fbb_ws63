@@ -7,6 +7,10 @@
  * traverse RX or consume PCM. Caller must retain the normal full poll and
  * absolute RX/sink wake path. No retry/retarget of backend rejection. */
 audio_result audio_backend_poll_tx(audio_context *,uint32_t generation);
+/* Task owner only. Dispatch callbacks and return credits for completed TX
+ * already recorded by the backend. Queued and borrowed slots are untouched.
+ * The caller retains the normal control, security, RX and sink polls. */
+audio_result audio_backend_poll_tx_completions(audio_context *,uint32_t generation);
 
 /* Private platform boundary; no native Controller structs cross this interface.
  * The backend MUST exclusively own the connection's SSAP dispatcher. These

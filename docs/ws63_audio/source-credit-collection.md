@@ -110,3 +110,43 @@ OPEN结束观测已3540，不归因于尚未执行的源收集。配置／OPEN�
 硬件证据、源码提交、固件哈希、精确构建／烧录／实验命令和文档／工具快照索引：
 `artifacts/ws63-audio/source-credit-hardware-evidence-20261104-r1/index.json`。
 后续继续实际时钟／收集交付、多SDU与资源、生产planner／切换；M0～M5仍未完成。
+
+## Relay 源的零 credit 收取
+
+2026-12-05，基线 `d5c299aeb`。上一轮 G305/T301 加密 320B/10ms 在
+T301 第一次 START、序号153记录 `AUDIO_E_NO_CREDIT`。生成于8133808µs，
+尝试于8135339µs，观察于8135515µs，公开槽占用2、credit为0。两槽在
+本帧尝试时分别处于哪一层仍无逐票证据。原判据将旧运行代次的拒绝与
+第二次 START 的源原点对齐，得到错误的相位。独立对齐使用第一段源的
+6603439µs原点和8133439µs计划时刻，生成实际晚369µs。
+见 `artifacts/ws63-audio/shared-source-wake-hardware-20261205/public-reject-attribution.json`。
+原始 FAIL、源拒绝和质量结论保留。
+
+- `WS63_AUDIO_PCM_HOST_SOURCE_CLAIM` 下，零 credit 时 relay 复用已有源 scratch，
+  准备当前绝对周期内的 PCM，交给同一次唤醒已排定的 Host。该路径无需额外唤醒、
+  PCM 队列或 credit。
+- Host 仍先检查接收和播放的服务余量，再用现有 service 入口有界收取真实 DONE。
+  session 刷新保留 peer STOP 与安全门槛。公开 completion-only pass 只消费
+  已完成的 TX 槽及调用其任务完成回调。待发送槽、RX 回调和数字消费继续由正常
+  Host flush/poll 负责。与非 relay 版本沿用的完整公开 poll 分开。
+- 每个当前序号最多收一次。收取可以触发回调，之后重新校验会话、租约、原周期
+  和 RX/sink 限期。余量不足即让出，仍无 credit 时真实提交保留原拒绝结果。
+  STOP 停止准入，安全故障保留并进入原处理，安全退休仍单独记录。
+- `SOURCE_CREDIT` 保留原最新流口径。`SOURCE_HOST_CREDIT` 补记端点生命周期
+  的收取检查、实际收取、净归还及错误计数，退休后由任务输出。净归还可能
+  被任务回调提交立即消费，与实际 take 分别统计。
+
+复现 C 侧验证，实际执行 endpoint/core/platform 与 work bridge。Controller
+退休、定时与线程调度使用夹具。工具检查直接调用边和栈前沿，ROM、回调与
+抢占的完整峰值仍未知。构建和上板另记。
+
+主机 ASan／UBSan 1733/1733，工具 1906/1906。新增夹具覆盖真实公开完成、
+无 DONE 时保留拒绝、待发与 RX 不推进、回调消费 credit、收取时 STOP／
+接收期限变化及安全失效。原始输出见
+`artifacts/ws63-audio/host-source-credit-software-20261205/`。
+
+```sh
+cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-credit -DAUDIO_SANITIZERS=ON
+cmake --build /tmp/ws63-credit --parallel 10
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-credit --output-on-failure
+```
