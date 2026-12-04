@@ -200,6 +200,7 @@ def main():
             p.error('owned HCI timer link audit hash mismatch')
         expected[sn]={'node':node,'build':str(b.resolve()),'image_sha256':digest,
                       'owned_hci_timer_audit':bool(timer_audit),
+                      'sle_only_boot_version':m.get('sle_only_boot_version',0),
                       'llcp_binding_audit':m.get('llcp_binding_audit',False),
                       'service_channel_audit':m.get('service_channel_audit',False),
                       'native_tx_drain_version':m.get('native_tx_drain_version',0),

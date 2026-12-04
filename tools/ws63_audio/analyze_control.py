@@ -15,7 +15,7 @@ import hashlib
 from parent_timeout import timeout_observation
 from parent_update_evidence import update_observation
 from commissioning import protocol_checks, POLICY, open_timing_observation
-from startup import startup_observation
+from startup import isolated_host_binding, paired_startup, startup_observation
 from pathlib import Path
 import re
 from syncword_reference import expected as syncword_expected
@@ -143,7 +143,10 @@ def analyze(out, *, result_path=None, write_result=True):
         destination=out/'control-result.json' if result_path is None else Path(result_path)
         if write_result:destination.write_text(json.dumps(result,indent=2)+'\n')
         return result
-    for sn,expected in manifest['expected_boards'].items():
+    expected_boards = manifest['expected_boards']
+    if any('sle_only_boot_version' in board for board in expected_boards.values()):
+        paired_startup(expected_boards)
+    for sn,expected in expected_boards.items():
         period_us,size,experimental=selected(expected)
         lead_us=source_lead(expected)
         configured=bool(expected.get('service_channel_audit'))
@@ -232,9 +235,16 @@ def analyze(out, *, result_path=None, write_result=True):
             signature=(f"SYNCWORD vectors={vectors['vectors']} hash={vectors['hash']} "
                        f"rejected_fsk={vectors['rejected_fsk']} mismatch=0 irq=0 scope=local-ABI").encode()
             checks['syncword_native_abi']=(data.count(b'SYNCWORD ')==1 and data.count(signature)==1)
-        native_role=None;native_acb=None
+        native_role=None;native_acb=None;isolated_host=None
         if expected.get('llcp_binding_audit'):
-            binding=re.findall(rb'LLCP_BOUND acb=(\d+) role=([01]) generation=1 host_tid=15',data)
+            boot_policy = expected.get('sle_only_boot_version', 0)
+            binding = []
+            if type(boot_policy) is int and boot_policy == 2:
+                isolated_host = isolated_host_binding(data, expected['node'])
+                if isolated_host is not None:
+                    binding = [(isolated_host['acb'], isolated_host['role'])]
+            elif type(boot_policy) is int and boot_policy in (0, 1):
+                binding=re.findall(rb'LLCP_BOUND acb=(\d+) role=([01]) generation=1 host_tid=15',data)
             checks['llcp_binding']=len(binding)==1
             if len(binding)==1: native_acb,native_role=map(int,binding[0])
             count=1 if expected.get('iob_reject_audit') else 0
@@ -355,6 +365,8 @@ def analyze(out, *, result_path=None, write_result=True):
             checks['period_switch_manifest']=bool(expected.get('pcm_period_switch_experiment'))==(b'pcm_period_switch=1' in data) and bool(expected.get('pcm_reconfigure_experiment'))
             checks['pcm_period_switch_acceptance_supported']=False
         boards[sn]={'node':expected['node'],'service_db':service_row,'properties':property_row,'native_role':native_role,'checks':checks,'pass':all(checks.values())}
+        if isolated_host is not None:
+            boards[sn]['isolated_host_binding'] = isolated_host
         if expected.get('pcm_receive_cache_profile_version',0) or isinstance(pcm_raw,bytes) and b'] RECEIVE_CACHE_PROFILE ' in pcm_raw:
             from receive_cache_evidence import observation as cache_observation
             cache=cache_observation(pcm_raw or b'',expected)

@@ -601,6 +601,24 @@ class ControlEvidence(unittest.TestCase):
                 (out/'23121301.uart.bin').write_bytes(logs['23121301'].replace(old,new))
                 self.assertFalse(analyze(out)['pass'],(old,new))
 
+            # A pinned isolated build can move the real Host task number.
+            isolated = {sn: dict(board, sle_only_boot_version=2) for sn, board in boards.items()}
+            (out/'campaign.json').write_text(json.dumps({'expected_boards': isolated}))
+            for sn, board in isolated.items():
+                ready = f'[AUDIOCTRL] READY node={board["node"]} client=1 server=1 host_tid=12\n'.encode()
+                raw = logs[sn].replace(b'host_tid=15', b'host_tid=12')
+                raw = raw.replace(b'[AUDIOCTRL] BOUND ', ready + b'[AUDIOCTRL] BOUND ')
+                (out/f'{sn}.uart.bin').write_bytes(raw)
+            result = analyze(out)
+            self.assertTrue(result['pass'])
+            self.assertEqual(result['boards']['23121301']['isolated_host_binding']['tid'], 12)
+            (out/'campaign.json').write_text(json.dumps({'expected_boards': boards}))
+            self.assertFalse(analyze(out)['pass'])
+            isolated['23121305']['sle_only_boot_version'] = 0
+            (out/'campaign.json').write_text(json.dumps({'expected_boards': isolated}))
+            with self.assertRaises(ValueError):
+                analyze(out)
+
             for sn,board in boards.items():
                 board['iob_reject_audit']=True
                 role=board['node']-1

@@ -15,6 +15,33 @@ def paired_startup(expected):
     return values[0]
 
 
+def isolated_host_binding(data, node):
+    """Corroborate the relocated Host task ID within one selected UART boot."""
+    ready = list(re.finditer(
+        rb'^\[AUDIOCTRL\] READY node=(\d+) client=1 server=1 host_tid=(\d+)\r?$',
+        data, re.M))
+    ssap = list(re.finditer(
+        rb'^\[AUDIOCTRL\] BOUND lcid=\d+ generation=1 host_tid=(\d+)\r?$',
+        data, re.M))
+    llcp = list(re.finditer(
+        rb'^\[AUDIOCTRL\] LLCP_BOUND acb=(\d+) role=([01]) generation=1 host_tid=(\d+)\r?$',
+        data, re.M))
+    if not all(len(rows) == 1 for rows in (ready, ssap, llcp)):
+        return None
+    if any(data.count(b'[AUDIOCTRL] ' + tag + b' ') != 1
+           for tag in (b'READY', b'BOUND', b'LLCP_BOUND')):
+        return None
+    ready_row, ssap_row, llcp_row = ready[0], ssap[0], llcp[0]
+    actual_node, tid = map(int, ready_row.groups())
+    acb, role, llcp_tid = map(int, llcp_row.groups())
+    # Encrypted startup binds LLCP before SSAP. Both follow Host readiness.
+    if (actual_node != node or not 0 < tid < 128 or not
+            tid == int(ssap_row[1]) == llcp_tid or
+            ready_row.start() >= min(ssap_row.start(), llcp_row.start())):
+        return None
+    return dict(acb=acb, role=role, tid=tid)
+
+
 def linked_boot_tasks(elf,section_text,assembly,symbols,*,sle_only):
     """Decode the actual RV32 boot table and one boot initializer's call sites."""
     from compiled_evidence import Functions,edge

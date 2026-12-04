@@ -1,6 +1,6 @@
 import unittest
 import struct
-from startup import paired_startup,linked_boot_tasks,linked_startup,startup_observation
+from startup import isolated_host_binding,paired_startup,linked_boot_tasks,linked_startup,startup_observation
 
 
 def linked():
@@ -21,6 +21,22 @@ GOOD=b'[AUDIOPCM] BOOT model\r\n[AUDIO] STARTUP pcm_startup=ready-gate result=0 
 
 
 class Startup(unittest.TestCase):
+    def test_isolated_control_host_is_correlated_within_one_boot(self):
+        ready = b'[AUDIOCTRL] READY node=1 client=1 server=1 host_tid=12\r\n'
+        ssap = b'[AUDIOCTRL] BOUND lcid=0 generation=1 host_tid=12\r\n'
+        llcp = b'[AUDIOCTRL] LLCP_BOUND acb=0 role=0 generation=1 host_tid=12\r\n'
+        expected = dict(acb=0, role=0, tid=12)
+        self.assertEqual(isolated_host_binding(ready + ssap + llcp, 1), expected)
+        self.assertEqual(isolated_host_binding(ready + llcp + ssap, 1), expected)
+        for capture in (ssap + llcp, ready + llcp, ready + ssap, ssap + ready + llcp,
+                        ready * 2 + ssap + llcp, ready + ssap + llcp + llcp.replace(b'role=0', b'role=2'),
+                        ready + ssap + llcp.replace(b'host_tid=12', b'host_tid=13'),
+                        ready + ssap.replace(b'generation=1', b'generation=2') + llcp,
+                        (ready + ssap + llcp).replace(b'host_tid=12', b'host_tid=0'),
+                        (ready + ssap + llcp).replace(b'host_tid=12', b'host_tid=129'),
+                        ready.replace(b'node=1', b'node=2') + ssap + llcp):
+            self.assertIsNone(isolated_host_binding(capture, 1), capture)
+
     def test_pair_and_legacy(self):
         self.assertIsNone(paired_startup({'a':{},'b':{}}))
         for policy in ('legacy-delay','ready-gate'):

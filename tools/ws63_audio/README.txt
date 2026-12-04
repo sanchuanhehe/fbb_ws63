@@ -9989,3 +9989,8 @@ and creates one report. It does not access devices, flash or reset boards.
   calls. Writes ABI evidence, original OpenOCD logs, raw task data and summary.json.
   An SLE-only boot requires live BT service tasks and no live Wi-Fi, TCP/IP, or
   Radar workers in the snapshot. The result covers that observation point.
+  For version 2, the control runner records the verified build's boot policy in
+  campaign.json. The analyzer correlates READY, SSAP BOUND and LLCP_BOUND task
+  IDs within the selected boot. Hardware validation additionally checks that
+  the live TaskCB entry at that ID points to the linked schedule_loop. Legacy
+  campaign replays keep their original task ID check.
