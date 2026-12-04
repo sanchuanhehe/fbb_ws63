@@ -127,3 +127,39 @@ artifacts/ws63-audio/native-post-map-sle-builds-20261205/ 保留失败 SDK 日�
 保存完整命令、四个签名哈希、SDK 和工具日志。
 `evidence-index.json` 独立核验 5342／5342 项，索引 SHA-256 为
 `88d494b053735d8776d30c5fa682e9f3c618ccd7d2fb670290a3b16bed0e289f`。
+
+## 2026-12-05 当前 SDK 的两种角色空 ISO 实板回归
+
+`2fea58c9` 冻结相同两份 `14b3be8e` 的空 ISO SDK 候选、设备范围、镜像和
+FWPKG 哈希。先核对上一轮 PCM 的完整应用读回和终态，再在同两板上重新取
+资源快照，确认静止且 CPU 恢复。依计划只写两板应用，230400 baud，
+先 G305/T301 再 G301/T305，每轮约 45 秒 UART 观察，实际 45.131／45.150 秒。
+两轮均出具原始 PASS，均没有重试。
+
+两种映射均通过 77 项本地检查每板，以及双方协商 wire 和配置图一致。
+覆盖普通 SLE 连接、服务和属性发现、预期对端方法拒绝、正常配置、空 ISO
+OPEN、原生准备、释放、父链清理。隔离构建未启用 PCM 或首事件 live map
+独立审计，源运行时长为 0。同一固件下的 PCM 共存、停止后复用、纯 SSAP
+变体实板、安全恢复及长测仍开放。该轮没有 RF 捕获和第三方对端。
+
+四次应用区读回均覆盖 `[0x230000,0x3a2000)`。独立逐字节比较签名应用和
+擦除尾，每板 13 项原生资源均归零，CPU 在读回前后运行。最终保留
+301/node1、305/node2 的空 ISO 镜像。没有操作 309 或 E310。两份签名
+SHA-256 为
+`b163cfc0666bd301ffcae7fca60c2b53ecb25ee1bb35c2c0a9de5386a4ab6e00` 和
+`e1c57f1bb1916f9d9e0619884d94c7d6d45d02b3a0e21efc63420273787309d0`。
+
+`tools/ws63_audio/configs/sle-current-iso-hardware.json` 是实际冻结配置。
+`artifacts/ws63-audio/current-sle-iso-hardware-20261205/` 的 `sequence.json`
+保存烧录、复位、采集和回读记录，`independent-check.json` 保存相同观察器
+独立重放、原结果和镜像逐字节对账。下列命令只读取证据，不操作设备。
+索引独立核验 145／145 项，SHA-256 为
+`4fe37e2c0cf7b3de769d890b913089848f6eb24cd42b54da9e83c8f6e2b1f511`。
+
+```sh
+base=artifacts/ws63-audio
+a="$base/current-sle-iso-hardware-20261205"
+python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
+campaign="$base/control-sle-current-iso-g305-20261205"
+PYTHONPATH=tools/ws63_audio python3 "$campaign/analyze_control.py" "$campaign" --read-only
+```
