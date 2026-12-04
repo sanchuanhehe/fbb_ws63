@@ -162,3 +162,46 @@ Host/Controller 库成员的核对见 `artifacts/ws63-audio/radio-coarse-fine-sd
 `tools/ws63_audio/configs/pcm-radio-coarse-fine.json` 在写板前固定 G305/T301
 一轮对照，保留 v3 观测及原模式。每板两段名义 3 秒源，40 秒 UART 观察，使用
 230400 baud，仅写既有应用区，零重试。两板现有资源退休的实板预检已通过。
+
+### 一轮同配置实板结果
+
+按 `86bae9de` 完成 G305/T301 一轮，两板均保留候选。四段源的首末帧跨度
+为 2.989946～3.040277 秒。原质量判据为 **FAIL**，独立重放一致。两端应用区
+均完整回读 1,765,376 B，签名与擦除尾部逐字节匹配，运行代码和中断分发表通过。
+两板完成同通道再次 START 和最终 RELEASE，协议资源及任务所有权退休，CPU 运行。
+
+1207 帧公开接受，对应 728 次底层安全退休 UNCONFIRMED 和 479 次本地发送过期。
+G305/T301 分别正式交付且实际消费 270/371 帧，共 547 次补零。16 份正式回调
+样本的 PCM CRC 独立复算一致，记录的内容错误、重复和 ISR 应用回调均为零。
+8 帧已缓存 STOP 尾帧全部消费。上一轮同角色有 773 帧完成消费，本轮为 641 帧，
+单轮比较不足以解释整体交付的下降。两轮均沿用原媒体配置和门槛。
+
+同票号且同样选择下一原生组，同时排除记录到的 IRQ／任务离开贡献可能覆盖选择
+区间的样本，旧 G305 仅有 1 条，为 169 µs，新 G305 有 3 条，为 155、156、156 µs。
+这是一小批本地墙钟样本，T301 在两轮均没有满足该筛选的样本。479 次发送过期中，
+208 次已在 SDU 领取处过窗，101 次在时钟观测处过窗，另有 89 次选择期和
+81 次发布期过期。周期 RX 另有 52 次准入迟到、21 次派发迟到和 6 次 `push_other`。
+
+T301 第二代 ticket 304 由 `9850446 µs` 的时钟观测进入选择，原截止为
+`9851786 µs`，选择完成于 `9852381 µs`。选择期间最长任务 6 离开区间为
+`9851050～9851430 µs`，对应 `bt_thread_handle`。随后 IRQ47 的
+`9851484～9852045 µs` 区间覆盖截止。现场队头为类型 5，索引从 8 到 9，
+回读分发表指向 `evt_prog_start_isr`。两板归档 ROM 哈希一致。针对该入口的
+指令核对确认它分别处理两张事件队列后触发调度，入口队头无法给出整段 IRQ 的
+独占子回调耗时。继续把领取前等待与已确认的 GLE 调度区间分开追踪。
+
+软件索引 2390 项核验通过，SHA-256 为
+`e8947c1e238495e7fd0e6eb2c24c03a4b00f62ef7005d97de030df267ef600b2`。
+实板索引 238 项核验通过，SHA-256 为
+`05ce8e079b2cdd308661de3a423a41546ce2839a429001f60daf6d9680b9d30f`。
+原始质量报告、两板 UART、完整回读与派生分析均保留。本轮 RF CRC、同包关联及
+校准时延测量为零。M0～M5、换角、安全恢复、普通 SLE 和长测仍按原条件验收。
+
+```sh
+out=artifacts/ws63-audio/radio-coarse-fine-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$out/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$out" /tmp/ws63-coarse-fine-replay.json --round 2
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-radio-coarse-fine-g305-20261205 \
+  --output /tmp/ws63-coarse-fine-distribution.json --budget-partition --preclaim --replay-current
+```
