@@ -2780,7 +2780,8 @@ static void source_due_generated(uint32_t index,uint64_t now,pcm_source_skip *sk
  * retained legacy path still generates/copies under its exclusive borrow.
  * Neither path owns a native descriptor or timer here. */
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
-static inline __attribute__((always_inline)) audio_result source_owner_commit_attempt(uint32_t index,uint64_t elapsed,uint64_t gap)
+static inline __attribute__((always_inline)) audio_result source_owner_commit_attempt(uint32_t index,uint64_t elapsed,
+    uint64_t gap,uint64_t phase)
 #else
 static inline __attribute__((always_inline)) audio_result source_generate(uint32_t index,uint64_t elapsed,uint64_t gap)
 #endif
@@ -2798,7 +2799,10 @@ static inline __attribute__((always_inline)) audio_result source_generate(uint32
             endpoint.skip[i].elapsed=elapsed;endpoint.skip[i].gap=gap;
         }
     }
-    uint64_t phase=elapsed%endpoint.format.interval_us;endpoint.phase_sum+=phase;
+#ifndef WS63_AUDIO_PCM_SOURCE_OWNER
+    uint64_t phase=elapsed%endpoint.format.interval_us;
+#endif
+    endpoint.phase_sum+=phase;
     if(phase>endpoint.phase_max)endpoint.phase_max=phase;
     ++endpoint.source_attempts;
     endpoint.skipped+=index-endpoint.next;endpoint.next=index+1;
@@ -2922,11 +2926,16 @@ static __attribute__((noinline)) void source_owner_account(void)
     admission=source_attempt.admission_us;
 #endif
     uint64_t previous=endpoint.source_polls?endpoint.last_poll:endpoint.origin;
+    /* The note already proposes an index. Verify its half-open source window
+     * and reuse the resulting phase, without division before the TX flush. */
+    uint64_t elapsed=admission-endpoint.origin;
+    uint64_t offset=(uint64_t)s->index*endpoint.format.interval_us;
     if(source_attempt.parent!=endpoint.parent_generation || source_attempt.generation!=endpoint.tx.generation ||
        source_attempt.owner!=source_owner.id || !s->lease ||
        s->lease!=endpoint.source_lease || s->index<endpoint.next ||
        s->entered_us<endpoint.origin || admission<s->entered_us || admission<previous ||
-       !endpoint.format.interval_us || (admission-endpoint.origin)/endpoint.format.interval_us!=s->index ||
+        elapsed<offset || elapsed-offset>=endpoint.format.interval_us ||
+        s->scheduled_us!=endpoint.origin+offset ||
        s->skipped!=s->index-endpoint.next) {
         endpoint_fault_set(s->result?s->result:AUDIO_E_STALE,__LINE__);
         return; /* retain the unmatched note */
@@ -2954,7 +2963,7 @@ static __attribute__((noinline)) void source_owner_account(void)
     endpoint.relay_pending=1;relay_count(&endpoint.relay_produced);
     uint64_t gap=admission-previous;endpoint.last_poll=admission;++endpoint.source_polls;
     if(gap>endpoint.poll_gap_max)endpoint.poll_gap_max=gap;
-    (void)source_owner_commit_attempt(s->index,admission-endpoint.origin,gap);
+    (void)source_owner_commit_attempt(s->index,elapsed,gap,elapsed-offset);
 }
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_PREPARE

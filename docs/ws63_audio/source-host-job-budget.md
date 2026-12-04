@@ -1,3 +1,28 @@
+2026-12-05 Host 领取复用已核实的源周期位置
+
+上一轮 G305 第二代 ticket 303 的同板记录显示，Host 领取到 flush 入口
+用时 1122 µs。该帧随后在 core dispatch 到读取源时刻之间过窗，IRQ47
+的运行区间覆盖截止点。对 Host 前段的独立检查发现，旧 ELF 在
+`source_owner_account()` 分别调用 `__wrap___udivdi3` 校验源周期编号和
+`__wrap___umoddi3` 统计相位。这两次调用位于进入 flush 前。现有记录
+无法将该帧过窗归因到整数计算。
+
+Host 使用已提交非空源记录的周期编号与周期长度算出首时刻，校验领取时间
+落在该周期的半开区间，并与记录的绝对计划时刻核对。相位统计复用同一差值。
+提交、协商、原生收集截止和安全退休沿用原入口。周期不匹配仍保留诊断记录，
+已进入公开池的副本仍由原所有者处理。
+
+入口 `app/audio_pcm_endpoint.c` 中的 `source_owner_account()` 使用以下主机
+用例。覆盖周期首微秒、末微秒、提前一微秒、下一周期首微秒和错误计划时刻。
+33 项定向用例及全部 1718 项 ASan／UBSan 用例通过，日志见
+`artifacts/ws63-audio/source-owner-slot-software-20261205/`。实时时钟、
+控制器和线程交错使用夹具，未测量硬件时延。
+
+```sh
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build \
+  -R 'source_owner_absolute_window|source_owner_actual_relay|host_claim' --output-on-failure
+```
+
 2026-12-05 BODY 提交复用首片形状
 
 IRQ47 的已知本地过窗与厂商队列派发细项仍分开。沿发送调用链检查时，

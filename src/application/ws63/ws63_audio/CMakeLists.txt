@@ -4349,6 +4349,9 @@ endif()
 foreach(source_owner_case RANGE 0 17)
     add_test(NAME source_owner_actual_relay_lifecycle_${source_owner_case} COMMAND test_source_owner_endpoint ${source_owner_case})
 endforeach()
+foreach(source_owner_case RANGE 29 33)
+    add_test(NAME source_owner_absolute_window_${source_owner_case} COMMAND test_source_owner_endpoint ${source_owner_case})
+endforeach()
 
 add_executable(test_source_prearm_endpoint tests/test_source_owner_endpoint.c platform/ws63_native_work.c platform/ws63_control_journal.c)
 foreach(property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_OPTIONS LINK_LIBRARIES)
@@ -4397,6 +4400,9 @@ add_test(NAME host_claim_defers_to_urgent_receive COMMAND test_source_host_claim
 add_test(NAME host_claim_rejects_stopped_source_and_retires_scratch COMMAND test_source_host_claim_endpoint 26)
 add_test(NAME host_claim_defers_if_admission_expires_during_claim COMMAND test_source_host_claim_endpoint 27)
 add_test(NAME host_claim_refreshes_timer_selection_when_prearm_is_busy COMMAND test_source_host_claim_endpoint 28)
+foreach(source_owner_case RANGE 29 33)
+    add_test(NAME prepared_source_owner_absolute_window_${source_owner_case} COMMAND test_source_host_claim_endpoint ${source_owner_case})
+endforeach()
 
 # Exercise Host note import before actual endpoint TX-zero tracing, including
 # STOP before the queued Host item. Same C and work fixture, distinct core ABI.
