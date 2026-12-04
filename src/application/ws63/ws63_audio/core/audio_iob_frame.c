@@ -71,7 +71,8 @@ audio_result audio_iob_periodic_shape_get(const audio_iob_periodic_geometry *g,
     if(!g || !out || !g->max_sdu_bytes || g->max_sdu_bytes>4095 ||
        !g->max_fragment_data_bytes || g->max_fragment_data_bytes>AUDIO_IOB_DATA_MAX ||
        overlap(g,sizeof(*g),out,sizeof(*out)))return AUDIO_E_ARGUMENT;
-    unsigned count=((unsigned)g->max_sdu_bytes+g->max_fragment_data_bytes-1u)/g->max_fragment_data_bytes;
+    unsigned count=g->max_sdu_bytes<=g->max_fragment_data_bytes?1u:
+        ((unsigned)g->max_sdu_bytes+g->max_fragment_data_bytes-1u)/g->max_fragment_data_bytes;
     if(count>AUDIO_IOB_PERIODIC_FRAGMENT_LIMIT)return AUDIO_E_UNSUPPORTED;
     if(fragment>=count)return AUDIO_E_ARGUMENT;
     unsigned offset=fragment*g->max_fragment_data_bytes;

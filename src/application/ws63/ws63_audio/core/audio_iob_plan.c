@@ -27,8 +27,13 @@ static inline __attribute__((always_inline)) audio_result periodic_measure(const
        w->anchor_delay_us>0xffffff || w->reference_delay_us>0xffffff)return AUDIO_E_DATA;
     if(first?w->first_adaptation:w->second_adaptation)return AUDIO_E_UNSUPPORTED;
     uint32_t group=w->group_interval*125u;
-    if(group%period)return AUDIO_E_UNSUPPORTED;
-    uint32_t count=group/period,fragments=(sdu+data_pdu-1u)/data_pdu;
+    uint32_t count=1;
+    if(group!=period) {
+        count=group/period;
+        /* The floor quotient times period cannot exceed group. */
+        if(count*period!=group)return AUDIO_E_UNSUPPORTED;
+    }
+    uint32_t fragments=sdu<=data_pdu?1u:(sdu+data_pdu-1u)/data_pdu;
     if(!count || count>15 || fragments>15 || count*fragments>15)return AUDIO_E_UNSUPPORTED;
     audio_iob_periodic_budget p={0};
     p.sdus_per_group=(uint8_t)count;p.pdus_per_sdu=(uint8_t)fragments;
@@ -84,7 +89,10 @@ static inline __attribute__((always_inline)) audio_result periodic_identify(cons
     if(base>((UINT64_C(1)<<39)-1u)-(bn-1u))return AUDIO_E_DATA;
     audio_iob_periodic_identity id={.counter=base+ordinal,.group=group,.ordinal=ordinal,
         .sdus_per_group=b->sdus_per_group,.pdus_per_sdu=b->pdus_per_sdu};
-    id.sdu_in_group=(uint8_t)(ordinal/b->pdus_per_sdu);id.fragment=(uint8_t)(ordinal%b->pdus_per_sdu);
+    if(bn!=1u) {
+        id.sdu_in_group=(uint8_t)(ordinal/b->pdus_per_sdu);
+        id.fragment=(uint8_t)(ordinal%b->pdus_per_sdu);
+    }
     id.sdu=id.group*b->sdus_per_group+id.sdu_in_group;
     /* Only the low30 radio bits are used: unsigned32 wrap before that mask
      * is identical to the original full-width product, even for39-bit groups.
