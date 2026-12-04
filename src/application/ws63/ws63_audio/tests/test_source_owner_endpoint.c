@@ -242,13 +242,13 @@ int main(int argc,char **argv)
         assert(audio_poll(&core)==AUDIO_OK && core.stats.credits==2 && !core.stats.tx_used);
         relay_finish();
     }
-    else if(mode>=24 && mode<=28) {
-        int claimed=mode==24 || mode==28;
+    else if((mode>=24 && mode<=28) || mode==38) {
+        int claimed=mode==24 || mode==28 || mode==38;
         relay_setup(1);
         uint64_t due=endpoint.origin;
         clock_us=due-1000;
         assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
-        clock_us=due+400;preempt_with_prepare=1;try_host_claim=mode-23u;
+        clock_us=due+400;preempt_with_prepare=mode==38?2u:1u;try_host_claim=mode==38?1u:mode-23u;
         relay_run(0);
         assert(!preempt_with_prepare && !try_host_claim && !relay_queued && !source_attempt.pending);
         assert(transmissions==(unsigned)claimed && endpoint.submitted==transmissions);
@@ -285,7 +285,7 @@ int main(int argc,char **argv)
         assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
         clock_us=due+400;
         irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,
-            WS63_SOURCE_TIMER_TOKEN_BIT+1,due,clock_us);ws63_native_work_notify_deadline();irq=0;
+            WS63_SOURCE_TIMER_TOKEN_BIT+1,due,clock_us,0);ws63_native_work_notify_deadline();irq=0;
         if(mode==22)close_on_generation=5; /* original Host item runs inside preparation */
         assert(ws63_native_work_kick()==AUDIO_E_BUSY && source_owner.prepared_at==due+400);
         assert(!source_attempt.pending && !core.stats.tx_used && core.stats.credits==2 &&

@@ -8039,3 +8039,30 @@ a=artifacts/ws63-audio/shared-source-wake-hardware-20261205
 python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 python3 tools/ws63_audio/source_owner_accounting.py "$a" /tmp/ws63-shared-wake-accounting.json --round 2
 ```
+
+### 共用定时器到点后推进源节拍
+
+上一轮 G305/T301 的 371 次发送过期可由两端 `CYCLE_TX_REJECT` 的两段记录对账。
+135 次在领取完整 SDU 时已过窗，138 次在其后的时钟观察时过窗，另有 66 次选择过期
+和 32 次发布过期。分项是阶段归因。T301 第二代 ticket302 的已记录 IRQ47
+区间覆盖截止点；没有证据把全部过期归于同一 IRQ 或函数。共用投影的历史对照已撤回。
+
+现有 Host 定时器可以通过 `carries_source` 同时持有一个源目标，独立源定时器
+也可能保留未来目标。原回调只有高位 token 的独立源定时器能登记已到点的源目标
+并交给已在执行的工作项准备。共用 arm 实际到点后，原源节拍仍可能把这一目标
+按最短 50µs 再 arm。主机测试在旧 C 路径复现该重复装定。
+
+匹配当前 arm 的回调现在消费所持共用标记。到达原绝对目标时，共用 wake 参与
+同一源节拍推进。已有 Host 工作项可以通过同一个准备槽处理该源目标。回调早到、
+旧 token、Host 专用目标和停止后的旧回调均没有源准备资格。定时器回调保留
+自己的 token、记录和一次工作通知。PCM 生成、提交、抢占后的状态检查及正式回调仍
+在任务上下文。原完整 SDU 领取、安全校验、收集与播放期限继续执行。
+`DEADLINE_SHARED_SOURCE` 在退休后给出实际成熟的共用 Host arm 数，独立定时器
+统计与原 UART 判据继续使用原格式。
+
+ASan／UBSan 1734 项主机测试及 1906 项工具测试通过。实际 C 夹具覆盖
+共用到点向下一绝对周期推进、普通 Host wake、早到与旧
+token、STOP 及已执行 Host 工作项中的准备与一次提交。内核、定时器和无线事件
+由夹具提供。原始日志位于
+`artifacts/ws63-audio/shared-source-fire-software-20261205/`。该修复只关闭
+共用 wake 的确定性错误，上一轮 371 次过期的根因和实板性能仍需独立验证。

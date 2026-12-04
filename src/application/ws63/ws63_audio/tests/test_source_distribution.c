@@ -17,7 +17,7 @@ uint64_t uapi_tcxo_get_us(void){++clock_calls;return clock_us;}
 static void fire_source(uint32_t token,uint64_t at)
 {
     unsigned calls=clock_calls;
-    irq=1;ws63_native_work_observe_deadline(stream,token,1000,at);irq=0;
+    irq=1;ws63_native_work_observe_deadline(stream,token,1000,at,0);irq=0;
     assert(clock_calls==calls && !depth);
 }
 static void source_irq_producer(void *p)

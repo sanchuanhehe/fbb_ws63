@@ -210,13 +210,15 @@ typedef struct {
     uint32_t generation,token,post,state,joined_existing;
 } ws63_native_work_wake_sample;
 typedef struct { uint32_t seen,samples,overflow,invalid,clock_errors; } ws63_native_work_wake_stats;
-/* Diagnostic metadata only: bounded writes from the real deadline IRQ; no
- * enqueue/allocation/callback. Existing notify/kick remain authoritative.
+/* Bounded writes from the real deadline IRQ. A validated shared Host token
+ * may offer preparation for this exact source target; the task still has to
+ * check its lease. Existing notify/kick remain authoritative.
  * First16 system-lifetime firings, never reset by configure or generation reuse.
  * Several IRQs may share one subsequent task post. A fire during execute belongs
  * to a future post, not the callback already in progress. Source-release builds
  * also keep eight first-fire keys; this does not reset this first16 prefix. */
-void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired);
+void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired,
+    unsigned shared_source);
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
 /* Separate callback-token range; the legacy Host wake prefix retains its own
  * sequence. Exact source release records may use either timer lane. */

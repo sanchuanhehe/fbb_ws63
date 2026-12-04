@@ -42,7 +42,7 @@ static unsigned fire_in_callback,run_inside_enqueue;
 uint64_t uapi_tcxo_get_us(void) { trace_now+=10;return trace_now; }
 static void trace_fire(uint32_t token)
 {
-    irq=1;ws63_native_work_observe_deadline(99,token,trace_now-50,trace_now);
+    irq=1;ws63_native_work_observe_deadline(99,token,trace_now-50,trace_now,0);
     ws63_native_work_notify_deadline();irq=0;
 }
 #endif
@@ -394,7 +394,7 @@ int main(void)
     irq=1;assert(ws63_native_work_wake_read(0,&timing,&c)==AUDIO_E_CONTEXT);irq=0;
     assert(ws63_native_work_wake_read(16,&timing,&c)==AUDIO_E_ARGUMENT);
     assert(ws63_native_work_wake_read(0,NULL,&c)==AUDIO_E_ARGUMENT);
-    ws63_native_work_observe_deadline(99,21,trace_now,trace_now);
+    ws63_native_work_observe_deadline(99,21,trace_now,trace_now,0);
     assert(ws63_native_work_wake_read(0,&timing,NULL)==AUDIO_OK && timing.invalid==1 && !timing.clock_errors);
     assert(ws63_native_work_stop()==AUDIO_OK);
 #endif

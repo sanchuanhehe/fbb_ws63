@@ -2296,6 +2296,8 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         prefix,source.arms,source.fired,source.cancelled,source.stale,source.errors,source.early,
         source.allocated,source.active,source.armed,source.generation,(unsigned long long)source.late_max_us,
         source.repeat_skipped,source.cadence_arms,e->irq);
+    osal_printk("[%s] DEADLINE_SHARED_SOURCE version=1 fired=%u host_fired=%u irq=%u\r\n",
+        prefix,d->shared_source_fired,d->fired,e->irq);
 #ifdef WS63_AUDIO_PCM_HOST_STAGES
     ws63_source_irq_custody custody;
     audio_result custody_result=ws63_native_work_source_irq_custody(&custody);

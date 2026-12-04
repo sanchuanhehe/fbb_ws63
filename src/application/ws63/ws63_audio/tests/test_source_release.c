@@ -20,7 +20,7 @@ static void capture_release(void *unused)
     assert(ws63_native_work_source_release_read(requested_generation,requested_due,&captured)==AUDIO_OK);
 }
 static void fire_note(uint32_t gen,uint32_t token,uint64_t due,uint64_t fired)
-{ irq=1;ws63_native_work_observe_deadline(gen,token,due,fired);irq=0; }
+{ irq=1;ws63_native_work_observe_deadline(gen,token,due,fired,0);irq=0; }
 static void capture_once(void)
 {
     assert(ws63_native_work_kick()==AUDIO_OK);run(0);

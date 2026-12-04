@@ -159,11 +159,20 @@ static void relay_host(void *unused)
     }
 #ifdef WS63_AUDIO_PCM_RELAY_READY_PRIORITY
     if(preempt_with_prepare) {
+        unsigned shared=preempt_with_prepare==2;
         preempt_with_prepare=0;
         uint64_t due=endpoint.origin;
         assert(clock_us==due+400 && !source_attempt.pending && !relay_queued);
+        if(shared) {
+            /* An early source wake and a matching Host-only wake can alert the
+             * worker, but neither authorizes this exact source preparation. */
+            irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,1,due,due-1,1);
+            ws63_native_work_observe_deadline(endpoint.tx.generation,2,due,clock_us,0);irq=0;
+            task_id=11;assert(ws63_native_work_kick()==AUDIO_E_BUSY && !source_owner.prepared_done);task_id=15;
+        }
         irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,
-            WS63_SOURCE_TIMER_TOKEN_BIT+1,due,clock_us);ws63_native_work_notify_deadline();irq=0;
+            shared?3u:WS63_SOURCE_TIMER_TOKEN_BIT+1,due,clock_us,shared);
+        ws63_native_work_notify_deadline();irq=0;
         task_id=11;assert(ws63_native_work_kick()==AUDIO_E_BUSY);
         task_id=15;assert(source_owner.prepared_at==due+400 && !source_attempt.pending &&
             !core.stats.tx_used && core.stats.credits==2 && !source_owner.status.attempts && !relay_queued);
@@ -338,7 +347,7 @@ static void source_and_cancel(unsigned node)
     relay_setup(node);uint64_t origin=endpoint.origin;
     unsigned arms=deadline_at_calls,collects=collect_requests;
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
-    irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,1,origin,origin-10);irq=0;
+    irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,1,origin,origin-10,0);irq=0;
 #endif
     task_id=11;assert(ws63_native_work_kick()==AUDIO_OK);
     assert(relay_handoff_pending());
@@ -359,7 +368,7 @@ static void source_and_cancel(unsigned node)
      * kick cannot generate the same SDU or overwrite its pending note. */
     relay_run(1);assert(relay_handoff_pending() && core.stats.tx_used==1);
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
-    irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,2,origin+10000,origin+50);irq=0;
+    irq=1;ws63_native_work_observe_deadline(endpoint.tx.generation,2,origin+10000,origin+50,0);irq=0;
 #endif
     clock_us+=100;assert(ws63_native_work_kick()==AUDIO_OK);relay_run(0);
     assert(relay_ran==1 && !relay_handoff_pending() && endpoint.submitted==1 && transmissions==1);

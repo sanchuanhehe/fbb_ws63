@@ -4416,6 +4416,7 @@ add_test(NAME prepared_source_collects_real_public_completion_before_copy COMMAN
 add_test(NAME prepared_source_keeps_no_credit_without_completion COMMAND test_source_host_claim_endpoint 35)
 add_test(NAME prepared_source_respects_receive_guard_after_collection COMMAND test_source_host_claim_endpoint 36)
 add_test(NAME prepared_source_respects_stop_during_collection COMMAND test_source_host_claim_endpoint 37)
+add_test(NAME shared_host_wake_prepares_the_current_source COMMAND test_source_host_claim_endpoint 38)
 
 # Exercise Host note import before actual endpoint TX-zero tracing, including
 # STOP before the queued Host item. Same C and work fixture, distinct core ABI.

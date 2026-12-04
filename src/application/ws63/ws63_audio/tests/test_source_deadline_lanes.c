@@ -11,7 +11,7 @@ typedef struct {
 
 static fake_timer timers[2];
 static uint64_t now;
-static unsigned allocated, capacity, depth, wakes, hints, host_fires, source_fires;
+static unsigned allocated, capacity, depth, wakes, hints, host_fires, source_fires, shared_fires;
 static int irq;
 static long tid;
 
@@ -50,11 +50,13 @@ unsigned uapi_timer_stop(timer_handle_t handle)
     return ERRCODE_SUCC;
 }
 
-void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired)
+void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired,
+    unsigned shared_source)
 {
     const deadline_state *lane=token&WS63_SOURCE_TIMER_TOKEN_BIT?&source_deadline:&deadline;
     assert(irq && depth && generation==lane->stats.generation);
     assert(token==lane->token && due==lane->due && fired==now);
+    if(shared_source){assert(lane==&deadline);++shared_fires;}
     if(lane==&deadline)++host_fires;else ++source_fires;
 }
 void ws63_native_work_notify_deadline(void) { assert(irq && depth);++wakes; }
@@ -76,7 +78,7 @@ static void reset(void)
 {
     deadline=(deadline_state){0};source_deadline=(deadline_state){0};
     timers[0]=(fake_timer){0};timers[1]=(fake_timer){0};
-    capacity=2;allocated=depth=wakes=hints=host_fires=source_fires=0;
+    capacity=2;allocated=depth=wakes=hints=host_fires=source_fires=shared_fires=0;
     irq=0;tid=11;now=1000000;
 }
 
@@ -127,9 +129,13 @@ static void change_only_the_obligation_that_moved(void)
     now=1001000;fire(host);
     assert(wakes==1 && host_fires==1);
     assert(ws63_native_deadline_stream_at(1,now,0,10000)==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    assert(source->token!=first && source->target==now+10000 && hints==1);
+#else
     assert(source->token!=first && source->target==now+50 && hints==1);
+#endif
     assert(ws63_native_deadline_stream_at(1,now,0,10000)==AUDIO_OK && hints==1 && source->starts==2);
-    now+=50;fire(source);
+    now=source->target;fire(source);
     assert(wakes==2 && host_fires==1);
 }
 
@@ -258,6 +264,32 @@ static void partial_arm_failure_preserves_retirement_work(void)
 }
 
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+static void shared_fire_updates_cadence_only_for_a_live_mature_source(void)
+{
+    reset();
+    assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
+    fake_timer *host=&timers[0],*source=&timers[1];
+    const uint64_t due=now+2000;
+    assert(ws63_native_deadline_stream_at(1,due,due,10000)==AUDIO_OK);
+    uintptr_t early=host->token;
+    now=due-100;host->running=0;deliver(host->callback,early);
+    assert(!source_deadline.source_fired_due && !deadline.carries_source && shared_fires==1);
+    assert(ws63_native_deadline_stream_at(1,due,due,10000)==AUDIO_OK);
+    deliver(host->callback,early);
+    assert(!source_deadline.source_fired_due && deadline.carries_source && wakes==1);
+    now=due;fire(host);
+    assert(source_deadline.source_fired_due==due && !deadline.carries_source && wakes==2 && shared_fires==2);
+    /* A Host-only RX/DRAIN wake cannot credit a source even on its grid. */
+    assert(ws63_native_deadline_at(1,due+10000)==AUDIO_OK);
+    now=due+10000;fire(host);
+    assert(source_deadline.source_fired_due==due && !source->running && wakes==3 && shared_fires==2);
+    assert(deadline.stats.shared_source_fired==1 && !source_deadline.stats.shared_source_fired);
+    assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
+    assert(ws63_native_deadline_begin(2)==AUDIO_OK && !source_deadline.source_fired_due);
+    deliver(host->callback,early);
+    assert(!source_deadline.source_fired_due && wakes==3);
+}
+
 static void prepared_source_reuses_only_the_current_host_arm(void)
 {
     reset();
@@ -407,6 +439,7 @@ int main(void)
     retire_both_and_reject_old_callbacks();
     partial_arm_failure_preserves_retirement_work();
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
+    shared_fire_updates_cadence_only_for_a_live_mature_source();
     prepared_source_reuses_only_the_current_host_arm();
     fired_target_is_offered_once_without_rearming();
     missed_source_keeps_waking_on_its_absolute_grid(10000);

@@ -22,7 +22,7 @@ typedef struct {
     uint32_t allocated,active,armed,generation;
     uint64_t late_max_us;
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
-    uint32_t repeat_skipped,cadence_arms;
+    uint32_t repeat_skipped,cadence_arms,shared_source_fired;
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
     uint32_t rx_entry_arms,rx_entry_splits;

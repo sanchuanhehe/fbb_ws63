@@ -286,8 +286,12 @@ void ws63_native_work_source_irq_exit(uint32_t id,uint32_t handler)
     osal_irq_restore(key);
 }
 #endif
-void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired)
+void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired,
+    unsigned shared_source)
 {
+#ifndef WS63_AUDIO_PCM_SOURCE_PREPARE
+    (void)shared_source;
+#endif
     unsigned key=osal_irq_lock();
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
     int independent=!!(token&WS63_SOURCE_TIMER_TOKEN_BIT);
@@ -309,7 +313,7 @@ void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64
 #endif
     int valid=osal_in_interrupt() && generation && token && due && fired;
 #ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
-    if(independent && valid && fired>=due && work.pending && !work.producing && work.prepare) {
+    if((independent || shared_source) && valid && fired>=due && work.pending && !work.producing && work.prepare) {
         work.prepare_due=due;
         work.prepare_generation=generation;
     }

@@ -58,9 +58,18 @@ static inline __attribute__((always_inline)) void deadline_expired(deadline_stat
     }
     d->stats.armed=0;++d->stats.fired;
     uint64_t now=uapi_tcxo_get_us();
+#if defined(WS63_AUDIO_PCM_SOURCE_WAKE_ONCE) || defined(WS63_AUDIO_PCM_SERVICE_TIMING)
+    unsigned shared_source=0;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    shared_source=d==&deadline && d->carries_source;
+    d->carries_source=0;
+#endif
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
-    if(d==&source_deadline && now>=d->due && d->due>d->source_fired_due)
-        d->source_fired_due=d->due;
+    if((d==&source_deadline || shared_source) && now>=d->due) {
+        if(d->due>source_deadline.source_fired_due)source_deadline.source_fired_due=d->due;
+        if(shared_source && d->stats.shared_source_fired!=UINT32_MAX)++d->stats.shared_source_fired;
+    }
 #endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     d->fire_due_us=d->due;d->fire_us=now;
@@ -80,7 +89,7 @@ static inline __attribute__((always_inline)) void deadline_expired(deadline_stat
     if(now<d->due)++d->stats.early;
     else if(now-d->due>d->stats.late_max_us)d->stats.late_max_us=now-d->due;
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
-    ws63_native_work_observe_deadline(d->stats.generation,d->token,d->due,now);
+    ws63_native_work_observe_deadline(d->stats.generation,d->token,d->due,now,shared_source);
 #endif
     /* No timer re-arm, Host enqueue, user callback, logging or allocation. */
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET

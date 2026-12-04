@@ -44,8 +44,10 @@ void ws63_native_work_observe_arm(uint32_t generation,uint32_t token,uint64_t du
     arm_begin=begin;arm_return=returned;arm_wait=wait;
 }
 #endif
-void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired)
+void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64_t due,uint64_t fired,
+    unsigned shared_source)
 {
+    assert(!shared_source);
     assert(irq && depth && generation==deadline.stats.generation && token==deadline.token && due==deadline.due && fired==now);
     ++observations;assert(observations==signals+1);
 }
