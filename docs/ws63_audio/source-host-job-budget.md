@@ -6809,3 +6809,76 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
   artifacts/ws63-audio/control-rx-entry-wake-g305-20261205 \
   --output /tmp/ws63-rx-entry-wake-distribution.json --budget-partition --preclaim --replay-current
 ```
+
+### 同镜像换角
+
+`24995c90` 固定同一对 `bc4cc64d` 签名镜像，把 node1／G 从 23121305
+移到 23121301，把 node2／T 从 23121301 移到 23121305。原波特率、应用
+分区、320 B／10 ms 双向加密、阈值、每板两段源和零重试保持。实板 LLCP
+与 READY 核对实际角色。应用客户端固定随 node1，与 G/T 绑定，故本对照
+可交换物理板，单独分离角色与应用节点还需要另一组实验。四段源首末跨度
+2.989947～3.030058 秒。40 秒为 UART 观察窗口。
+
+| 指标 | G305 → G301 | T301 → T305 |
+| --- | ---: | ---: |
+| 正式接收并数字消费 | 433 → 355 | 415 → 402 |
+| 补零 | 163 → 236 | 182 → 196 |
+| 入口实际装载 | 9 → 13 | 225 → 377 |
+| 周期准入迟到 | 18 → 12 | 1 → 2 |
+| 周期派发迟到 | 18 → 28 | 2 → 23 |
+| 本地发送窗口过期 | 180 → 167 | 131 → 202 |
+| 其中发布阶段过期 | 23 → 28 | 56 → 87 |
+
+入口装载的角色／节点分布随换角保留。两端本轮派发迟到均增加，单轮装载
+计数不能预测交付率。两端各保留前四条派发迟到，八条均可关联同代次、同
+目标和同 timer token。G301 在目标后 1332～3977 µs 装载，其中两次当前
+Host post 在截止后才进入。T305 在目标后 1283～1440 µs 装载，进入 Host
+时还剩 242～389 µs，实际派发超期 80～322 µs。以上是有限软件投影样本，
+既未覆盖全部迟到，也未区分每次装载来自入口覆盖还是后续选择器。
+
+T305 末代最先保留的四个发布超时均可用原票号串起选择、原生入口和
+实际 IRQ。软件选择先于原截止，原生发布入口晚于截止，且四票的
+`copied_us` 和 `published_us` 都为零。IRQ47 的实测区间在每一票
+都覆盖截止。用本轮实际回读的分发表独立核对，前三票在 IRQ 外层
+采样时读到类型 5 的已就绪队头，模队列索引前进一项，表项为
+`evt_prog_start_isr`。第四票进入 IRQ 时队头未就绪。所见队头与外层
+IRQ 墙钟仍不能给出唯一子回调执行、独占成本或全量掉帧根因。
+
+| 第二代 T305 票号 | 选择距截止尚余 µs | 进入原生发布时已超期 µs | IRQ47 区间 µs |
+| --- | ---: | ---: | --- |
+| 302 | 1299 | 2113 | 9820962～9821522 |
+| 303 | 1297 | 870 | 9830794～9831354 |
+| 304 | 431 | 502 | 9840792～9841339 |
+| 306 | 400 | 520 | 9860794～9861341 |
+
+原诊断门槛同样未通过。T305 票号 304 的源目标为 `9837388 µs`，仅取得
+目标 `9835361 µs`、实际触发 `9835704 µs` 的相邻 Host timer 记录，
+因此严格的源 arm 与 dispatch 证据均保持不完整。其余三条源样本证据
+保留。该原因和票号 304 随后确证跨过发布截止的问题分别报告。本轮
+执行器在原配置的一轮后停止，零重复重试。
+
+独立对账为 1205 帧公开接受、757 帧正式交付并数字消费、432 次补零。
+TX 有 836 帧安全退休且标记 UNCONFIRMED，另有 369 次本地过窗。
+内容错误、重复以及 ISR 应用回调为零，16 个正式回调样本 CRC 独立一致，
+12 个符合条件的 STOP 尾帧已消费。两板 STOP／再次 START／RELEASE、
+应用区全量逐字节回读、实际运行代码和退休所有权检查均通过，credit
+各为 2，CPU 运行。Host 栈记录最高为 G301 的 3636 B、T305 的 3928 B，
+两端容量 8192 B，记录中溢出为零。两板保留交换后的相同签名镜像。
+本次 M2 同候选换角介质短测有交付记录，原整体质量仍 FAIL。校准时延、
+RF、恢复、普通 SLE、长测及 M0～M5 完整验收继续开放。
+
+原日志、同镜像换角分账、发布过窗的样本和退场读取在
+`artifacts/ws63-audio/rx-entry-wake-role-swap-hardware-20261205/`。
+实板索引 226 项全部匹配，SHA-256
+`8ffd0ad0f99dea4857101333bf64f74a8bde918250b5923662f52192b076cf6a`。
+
+```sh
+out=artifacts/ws63-audio/rx-entry-wake-role-swap-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$out/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$out" /tmp/ws63-rx-role-swap-accounting.json --round 1
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-rx-entry-wake-role-swap-g301-20261205 \
+  --output /tmp/ws63-rx-role-swap-distribution.json --budget-partition --preclaim --replay-current
+python3 tools/ws63_audio/irq_queue_evidence.py artifacts/ws63-audio/build-rx-entry-wake-node2-20261205 \
+  --uart "$out/01-23121305.selected.uart.bin" --dispatch-file "$out/runtime-code-01/23121305/dispatch.bin"
+```
