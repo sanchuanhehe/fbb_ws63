@@ -1,3 +1,48 @@
+2026-12-04 周期单 SDU／单 PDU 的收集算术
+
+提前领取的两个 G 端共 483 次本地发送过期。其中 129 次在领取和取钟
+观测之后的其他选择阶段过期。G305 四个接受样本的锁存括号为 13～20 µs，
+其余过期样本缺少全量同票锁存证据。现阶段只收缩可验证的周期算术，保留
+窗口投影、原收集截止、源相位、任务顺序和发布前复核。
+
+`ae919780` 让组周期等于 SDU 周期时直接取得每组一个 SDU，业务长度
+不超过片容量时直接取得一个 PDU。多 SDU 使用商乘回周期验证整除；
+多片仍按原上取整。BN1 的组内 SDU 编号和分片编号为 0，保留原计数器、
+上限和分段校验。没有跨帧缓存，收集窗口仍走原投影与安全门。
+
+同一 ASan／UBSan 主机配置完整 1708 项通过。固定种子 50000 组输入的
+25 万次公开算术／形状调用与 `624b531b5` 逐字段结果相同，失败输出
+哨兵也未变化。原厂 RV32 构造器
+和计数器的定时 SDU 组合 24 项通过，使用原测试的时钟、EM 和控制夹具。
+`a0a9c299` 修复旧主机目标中未被使用的时间戳函数导致的编译错误，已有
+两类消费者的定义和调用保留。初次缓存只读、LeakSanitizer 受宿主约束及
+QEMU 调试套接字权限失败的原日志分别保留。成功轮关闭 LSan，QEMU 使用
+本地 Unix 调试套接字重跑。
+
+主机和等价性证据在 `artifacts/ws63-audio/periodic-arithmetic-20261204/`，
+RV32 证据在 `artifacts/ws63-audio/periodic-arithmetic-timed-sdu-rv32-20261204/`。
+
+```sh
+base=artifacts/ws63-audio/periodic-arithmetic-20261204
+replay=$(mktemp -d /tmp/ws63-periodic-oracle.XXXXXXXX)
+cp "$base/oracle.c" "$replay/"
+ASAN_OPTIONS=detect_leaks=0 bash "$base/run-oracle.sh" "$replay"
+```
+
+两份 SDK 构建签名通过，厂商 Host／Controller 的有序对象成员和原早领
+候选一致。实际 ELF 在周期与形状函数保留通用除法，单 SDU／PDU 分支
+绕过这些指令。BN1 分支绕过组内编号的除法与取余，保留无线时间的单位
+换算。所选 Host 领取、flush 和 relay 复制链仍为 880／464／496 B。
+签名应用分别为 1764096／1764288 B，应用区间仍为
+`[0x230000,0x3df000)`。镜像身份、分支和栈审计在
+`artifacts/ws63-audio/periodic-arithmetic-sdk-20261204/`，3560 个索引
+文件通过校验，索引 SHA-256 为
+`8b3e8d50f41588186a2b45b1a399e9ba228b7e70df28ea18710be4ef8371cab5`。
+
+`tools/ws63_audio/configs/pcm-periodic-arithmetic.json` 冻结一轮
+G305/T301，对照选取已有完整的同映射结果。按原参数每端两代、每代
+名义 3 秒，40 秒 UART 观察，零重试。采集与退场读回分开执行。
+
 2026-12-04 在入口接收服务之后领取已准备帧
 
 原 Host 入口的发送选择能够优先处理 relay 已提交的帧。即使 scratch
