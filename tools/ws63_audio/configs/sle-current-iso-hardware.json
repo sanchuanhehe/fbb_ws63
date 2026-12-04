@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "scope": "isolated ordinary SLE control and empty ISO lifecycle on current SDK",
+  "candidate": [
+    {
+      "node": 1,
+      "build": "artifacts/ws63-audio/build-post-map-sle-iso_lifecycle-node1-20261205-r2",
+      "commit": "14b3be8ebec61b659558829d0cbe4310ae5c5c9e",
+      "table": [
+        {
+          "name": "loaderboot.bin",
+          "offset": 116,
+          "size": 31808,
+          "address": 0,
+          "burn": 2097152,
+          "kind": 0
+        },
+        {
+          "name": "ws63-audio-sign.bin",
+          "offset": 31940,
+          "size": 1513728,
+          "address": 2293760,
+          "burn": 1513728,
+          "kind": 1
+        }
+      ],
+      "application": [
+        2293760,
+        3809280
+      ],
+      "image": {
+        "path": "artifacts/ws63-audio/build-post-map-sle-iso_lifecycle-node1-20261205-r2/ws63-audio-sign.bin",
+        "sha256": "b163cfc0666bd301ffcae7fca60c2b53ecb25ee1bb35c2c0a9de5386a4ab6e00"
+      },
+      "package": {
+        "path": "artifacts/ws63-audio/build-post-map-sle-iso_lifecycle-node1-20261205-r2/ws63-audio-app.fwpkg",
+        "sha256": "a63d0e4b8d37a2ae8029df1df7eddfaa7d4f59cd214440ecf91ec2336fd64bd1"
+      },
+      "manifest": {
+        "path": "artifacts/ws63-audio/build-post-map-sle-iso_lifecycle-node1-20261205-r2/manifest.json",
+        "sha256": "f1cfcb0ea4523570e32ca4c63b25ebabb51c8de001069571f0f7ef77fb2a272a"
+      },
+      "elf": {
+        "path": "artifacts/ws63-audio/build-post-map-sle-iso_lifecycle-node1-20261205-r2/ws63-audio.elf",
+        "sha256": "75c319e1251936921368a222557b8d1397f8ee448ef727846d050607f13a7b28"
+      }
+    },
+    {
+      "node": 2,
+      "build": "artifacts/ws63-audio/build-post-map-sle-iso_lifecycle-node2-20261205-r2",
+      "commit": "14b3be8ebec61b659558829d0cbe4310ae5c5c9e",
+      "table": [
+        {
+          "name": "loaderboot.bin",
+          "offset": 116,
+          "size": 31808,
+          "address": 0,
+          "burn": 2097152,
+          "kind": 0
+        },
+        {
+          "name": "ws63-audio-sign.bin",
+          "offset": 31940,
+          "size": 1511744,
+          "address": 2293760,
+          "burn": 1511744,
+          "kind": 1
+        }
+      ],
+      "application": [
+        2293760,
+        3809280
+      ],
+      "image": {
+        "path": "artifacts/ws63-audio/build-post-map-sle-iso_lifecycle-node2-20261205-r2/ws63-audio-sign.bin",
+        "sha256": "e1c57f1bb1916f9d9e0619884d94c7d6d45d02b3a0e21efc63420273787309d0"
+      },
+      "package": {
+        "path": "artifacts/ws63-audio/build-post-map-sle-iso_lifecycle-node2-20261205-r2/ws63-audio-app.fwpkg",
+        "sha256": "772cb0ae2053a5174b6ec96be5700cd9ee83abe148c76c7e7c22617da8fdfcb0"
+      },
+      "manifest": {
+        "path": "artifacts/ws63-audio/build-post-map-sle-iso_lifecycle-node2-20261205-r2/manifest.json",
+        "sha256": "64779aee99cc8d734834f24eb5afe9c4085e1add090ddac54c13f0c20389eebe"
+      },
+      "elf": {
+        "path": "artifacts/ws63-audio/build-post-map-sle-iso_lifecycle-node2-20261205-r2/ws63-audio.elf",
+        "sha256": "f76d4e285795701000138bf6038fc59110855565cbb5a619b5226b1010f0400a"
+      }
+    }
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "G": "23121305",
+      "T": "23121301"
+    },
+    {
+      "index": 2,
+      "G": "23121301",
+      "T": "23121305"
+    }
+  ],
+  "seconds": 45,
+  "hardware_retries": 0,
+  "flash_baud": 230400,
+  "stop_after_first_failed": "flash, original control, retirement, or application identity check",
+  "previous_round": {
+    "path": "artifacts/ws63-audio/native-post-map-readback-hardware-20261205/round-01.json",
+    "sha256": "b897a19c2f6dd7c7141cb9ca9b6560afc1a5a996de8d8bd838286a8f7084529a"
+  },
+  "previous_index": {
+    "path": "artifacts/ws63-audio/native-post-map-readback-hardware-20261205/evidence-index.json",
+    "sha256": "dd47ca64c8126745585f7de0798605249ecb3afece276f4a1f97a02cf9f0fe1c"
+  },
+  "sdk_index": {
+    "path": "artifacts/ws63-audio/native-post-map-sle-builds-20261205-r2/evidence-index.json",
+    "sha256": "88d494b053735d8776d30c5fa682e9f3c618ccd7d2fb670290a3b16bed0e289f"
+  },
+  "partition": {
+    "path": "artifacts/ws63-audio/source-prepare-hardware-20261125-r1/application-preflight/summary.json",
+    "sha256": "7b114cd2913545f8fb3070590e1c975fa5b9bd2555b4708276ea305821f147bd"
+  },
+  "layout": {
+    "path": "artifacts/ws63-audio/current-sle-iso-hardware-20261205/layouts.json",
+    "sha256": "974b97e7747c08d1feee776919ca947752a9947f437321cbf694799484284d4a"
+  },
+  "tool_inputs": {
+    "tools/iso_probe/serial_flash.py": "d9ec44d31cf2e05898f2537e6bd62cd0475b6c8ee8202b0ae314fa274c606d1a",
+    "tools/iso_probe/devices.py": "8f6d5e52142de31ca56edc669e0120a46f53a5406adfc74386698ccccbd3e397",
+    "tools/ws63_audio/control_campaign.py": "f9705c03ad5dd89c04321ea315ab17ffb666b144ae8be167e926687e7fd997a6",
+    "tools/ws63_audio/analyze_control.py": "1d7c9e348e0ac43be4b6903b2a60a29e7a58a7e46ac6758ea24270f2ed33367c",
+    "tools/ws63_audio/periodic_native_snapshot.py": "16087a2ebb41f3b5300708f39363b15212bbeb56361eb783e79a6c73a8ae3db6",
+    "tools/ws63_audio/retired_task_owners.py": "9d489055c50a8f9cdb70dd31bcfa8cf05f1f58479fbdcd680f5adc0ab28ad0ef",
+    "tools/ws63_audio/runtime_image.py": "ace463a51c3969fe604da60b2b882673c26eb64921bb6b756f5386b254536320",
+    "tools/ws63_audio/configs/sle-control.json": "630b496043cb4f096270cdd414011bc588611fb86d33d13536714cf2dd970f0e",
+    "tools/iso_probe/devices.json": "c3c4a9016e256b4cdd82ee47d5371a22e6642ec24c0ddcfe608b77a794c09d20"
+  },
+  "flasher": {
+    "path": "artifacts/ws63-audio/host-tools-20261120-r1/hisiflash",
+    "sha256": "27d051eeefca072824837f659b84486fae336161c4ed003efc0c3f1e24c906be"
+  },
+  "loader_sha256": "15ec28cf80d6e88c3a336954297bb46f7e3e8a74bc9e6f69530be58f8cdddbee"
+}
