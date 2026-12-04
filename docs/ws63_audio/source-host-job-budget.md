@@ -6991,3 +6991,39 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
 python3 tools/ws63_audio/irq_queue_evidence.py artifacts/ws63-audio/build-body-prepared-view-node2-20261205-r2 \
   --uart "$out/01-23121305.selected.uart.bin" --dispatch-file "$out/runtime-code-01/23121305/dispatch.bin"
 ```
+
+## 2026-12-05 复用相邻收集窗的同一个开启点
+
+`c739a527` 的同映射硬件账目中，244 次本地 TX 过窗为 196 次选窗阶段和
+48 次发布阶段。选窗阶段里已有计数分别定位 115 次领取时超期和 53 次取钟
+后超期，余下 28 次由后续边界拒绝。T305 保存的第二代票号 303、310、318、
+321 都在原生当前组之后的第一组完成选择。取钟观测至选择的墙钟分别为
+874、1025、1015、157 µs，仍包含抢占。此前三点共用样本验证的尝试及撤回
+见本文件 11 月 21 日记录。
+
+本次只复用一次同步选择内已经成功投影的同一个端点。单 SDU/组验证保证
+SDU 周期等于组周期。同一轴上前一个候选的 `next_opening` 恰好是相邻候选的
+`opening`，两者使用同一冻结 clock sample、代次、now 和误差模型。只有当前
+候选完整验证且原准入规则要求继续搜索时，才把该端点及其误差范围借给下一
+候选。组起点和下一开启点继续使用原投影；跨生效组时重新投影，保留未发布
+新轴的 BUSY。没有跨 SDU 缓存、重新领取、换目标、开关中断或修改时间门槛。
+原生发布仍复核截止、资源、安全及实际复制结果。
+
+`pcm_collect_opening_reuse_version=1` 登记执行路径。配对工具继续要求一致的
+明确版本，链接工具核对原起点、完整 SDU 路径和 cutover 调用同一个投影函数。
+复用现有收集窗口测试验证第二和第三候选、30 位粗时钟回绕、39 位组号边界、
+非零误差余量、真实 cutover 和未到生效条件。独立主机比较固定 iob 原始 C
+`c739a5274`，普通和 cutover 各 50000 条，状态、成功窗口各字段及失败无输出
+全部一致。实际 C 包装计数分别减少 39334、26267 次投影调用。该计数覆盖测试
+生成的输入分布，硬件收益与交付变化需单独验证。
+
+软件证据在 `artifacts/ws63-audio/adjacent-collection-opening-software-20261205/`。
+首个主机构建因默认缓存目录只读退出；保留该日志，之后使用本次专用的
+`/tmp/ws63-collect-opening-ccache`。没有因此改动 CMake 或共享缓存。复现独立
+比较和主机套件均无需访问设备。
+
+```sh
+sh artifacts/ws63-audio/adjacent-collection-opening-software-20261205/reproduce.sh
+CCACHE_DIR=/tmp/ws63-collect-opening-ccache cmake --build /tmp/ws63-preclaim-trace-build -j 10
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build --parallel 10 --output-on-failure
+```

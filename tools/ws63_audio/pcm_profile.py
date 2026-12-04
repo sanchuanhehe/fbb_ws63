@@ -30,6 +30,7 @@ TRANSPORT_REVISIONS+=('pcm_preclaim_trace_version','pcm_preclaim_irq_version')
 TRANSPORT_REVISIONS+=('pcm_source_timer_version','pcm_source_prepare_version','pcm_host_source_claim_version')
 TRANSPORT_REVISIONS+=('pcm_rx_entry_wake_version',)
 TRANSPORT_REVISIONS+=('pcm_body_prepared_view_version',)
+TRANSPORT_REVISIONS+=('pcm_collect_opening_reuse_version',)
 
 
 def rx_handoff_copy_policy(build):

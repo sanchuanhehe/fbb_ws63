@@ -15,6 +15,33 @@ static void reject(audio_iob_sdu_receipt r,uint64_t now,audio_result want)
     assert(audio_iob_collect_assign_received_origin(&wire,1,0,&sample,7,now,&limits,5,1000,&r,&v)==want);
     assert(!memcmp(&v,&saved,sizeof(v)));
 }
+static void successors(const audio_iob_wire *w,const audio_radio_task_sample *s,uint64_t origin)
+{
+    /* Nonzero rate produces different margins for different endpoints. The
+     * reusable projection includes the full margin of this exact endpoint. */
+    const audio_radio_task_limits drift={1000000,173,12,3};
+    const uint64_t now=1030000,current=origin+4u;
+    for(unsigned first=0;first<2;first++)for(unsigned step=0;step<3;step++) {
+        audio_iob_collect_window v,expected;
+        assert(audio_iob_collect_at_origin(w,first,origin,s,7,now,&drift,current+step,1000,&expected)==AUDIO_OK);
+        audio_iob_sdu_receipt receipt={expected.after_us+1u,expected.after_us+3u};
+        assert(audio_iob_collect_assign_received_origin(w,first,origin,s,7,now,&drift,current,1000,&receipt,&v)==AUDIO_OK);
+        assert(!memcmp(&v,&expected,sizeof(v)));
+    }
+    audio_iob_wire next=*w;
+    next.instant=(w->instant+5u*w->group_interval+7u)&AUDIO_RADIO_MASK;
+    audio_iob_collect_cutover t={w,&next,origin,origin+5u,1};
+    audio_iob_collect_window v,expected;
+    /* Inspect three candidates across the real boundary, then reuse only
+     * the second candidate's next opening on the new anchor. */
+    assert(audio_iob_collect_at_cutover(&t,1,s,7,now,&drift,current+2u,1000,&expected)==AUDIO_OK);
+    audio_iob_sdu_receipt receipt={expected.after_us+1u,expected.after_us+3u};
+    assert(audio_iob_collect_assign_received_cutover(&t,1,s,7,now,&drift,current,1000,&receipt,&v)==AUDIO_OK);
+    assert(!memcmp(&v,&expected,sizeof(v)));
+    t.new_tx_ready=0;
+    assert(audio_iob_collect_assign_received_cutover(&t,1,s,7,now,&drift,current,1000,&receipt,&v)==AUDIO_E_BUSY);
+    assert(!memcmp(&v,&expected,sizeof(v)));
+}
 int main(void)
 {
     audio_iob_sdu_receipt r={1000000,1000001};audio_iob_collect_window legacy,v;
@@ -56,8 +83,11 @@ int main(void)
         assert((edge.after_us>v.through_us)==(i==2));
     }
     /* Actual 30-bit radio wrap is not task time or a native counter wrap. */
+    successors(&wire,&sample,0);
     wire.instant=AUDIO_RADIO_MASK-399u;sample.remote.coarse=sample.local_tick=sample.reference.remote_tick=sample.reference.local_tick=AUDIO_RADIO_MASK-111u;
     assert(audio_iob_collect_assign_received_origin(&wire,0,0,&sample,7,1010000,&limits,5,1000,&r,&v)==AUDIO_OK && v.group_start.coarse==0 && v.counter==5);
+    wire.reference_delay_us=6001;
+    successors(&wire,&sample,(UINT64_C(1)<<39)-10u);
     union {audio_iob_collect_window out;audio_iob_wire w;audio_iob_sdu_receipt r;audio_radio_task_sample s;} u,saved;
     memset(&u,0,sizeof(u));u.r=r;saved=u;
     assert(audio_iob_collect_assign_received_origin(&wire,0,0,&sample,7,1010000,&limits,5,1000,&u.r,&u.out)==AUDIO_E_ARGUMENT && !memcmp(&u,&saved,sizeof(u)));

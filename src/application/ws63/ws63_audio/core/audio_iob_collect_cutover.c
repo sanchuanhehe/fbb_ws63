@@ -18,9 +18,10 @@ static audio_result cutover_shape(const audio_iob_collect_cutover *t,unsigned fi
         return AUDIO_E_UNSUPPORTED;
     return AUDIO_OK;
 }
-WS63_SUBMIT_TEXT audio_result audio_iob_collect_at_cutover(const audio_iob_collect_cutover *t,unsigned first,
+static WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result collect_at_cutover(const audio_iob_collect_cutover *t,unsigned first,
     const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
-    const audio_radio_task_limits *limits,uint64_t counter,uint32_t setup,audio_iob_collect_window *out)
+    const audio_radio_task_limits *limits,uint64_t counter,uint32_t setup,
+    const audio_radio_task_window *prior_opening,audio_iob_collect_window *out)
 {
     if(!out || !sample || !limits || counter>=(UINT64_C(1)<<39)-1u)return AUDIO_E_ARGUMENT;
     audio_result r=cutover_shape(t,first);if(r!=AUDIO_OK)return r;
@@ -30,7 +31,9 @@ WS63_SUBMIT_TEXT audio_result audio_iob_collect_at_cutover(const audio_iob_colle
     const audio_iob_wire *w=newer?t->after:t->before;
     uint64_t origin=newer?t->new_origin:t->old_origin;
     audio_iob_collect_window v;
-    r=audio_iob_collect_at_origin(w,first,origin,sample,generation,now,limits,counter,setup,&v);
+    /* Evaluate both sides independently at the exact negotiated cutover. */
+    r=audio_iob_collect_project_origin(w,first,origin,sample,generation,now,limits,counter,setup,
+        counter!=t->new_origin?prior_opening:NULL,&v);
     if(r!=AUDIO_OK)return r;
     if(!newer && counter+1u==t->new_origin) {
         audio_iob_periodic_budget b;r=audio_iob_periodic_measure(t->after,first,&b);
@@ -49,6 +52,12 @@ WS63_SUBMIT_TEXT audio_result audio_iob_collect_at_cutover(const audio_iob_colle
         if(v.after_us>=v.through_us)return AUDIO_E_UNSUPPORTED;
     }
     *out=v;return AUDIO_OK;
+}
+WS63_SUBMIT_TEXT audio_result audio_iob_collect_at_cutover(const audio_iob_collect_cutover *t,unsigned first,
+    const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
+    const audio_radio_task_limits *limits,uint64_t counter,uint32_t setup,audio_iob_collect_window *out)
+{
+    return collect_at_cutover(t,first,sample,generation,now,limits,counter,setup,NULL,out);
 }
 audio_result audio_iob_collect_select_cutover(const audio_iob_collect_cutover *t,unsigned first,
     const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
@@ -76,9 +85,9 @@ WS63_SUBMIT_TEXT audio_result audio_iob_collect_assign_received_cutover(const au
     if(!t || !t->before || !t->after || current>(UINT64_C(1)<<39)-4u ||
        receipt_alias(t,sizeof(*t),out,sizeof(*out)) || receipt_alias(t->before,sizeof(*t->before),out,sizeof(*out)) ||
        receipt_alias(t->after,sizeof(*t->after),out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    audio_iob_collect_window v;
     for(unsigned i=0;i<3;i++) {
-        audio_iob_collect_window v;
-        r=audio_iob_collect_at_cutover(t,first,s,generation,now,l,current+i,setup,&v);
+        r=collect_at_cutover(t,first,s,generation,now,l,current+i,setup,i?&v.next_opening:NULL,&v);
         if(r!=AUDIO_OK)return r;
         r=receipt_candidate(receipt,&v);if(r==AUDIO_E_STALE)continue;
         if(r!=AUDIO_OK)return r;

@@ -503,10 +503,12 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,prepared_view=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,prepared_view=False,opening_reuse=False):
     if type(direct_shape) is not bool:raise ValueError("typed direct shape selection required")
     if type(prepared_view) is not bool or prepared_view and not body_periodic:
         raise ValueError('prepared view requires timed periodic BODY selection')
+    if type(opening_reuse) is not bool or opening_reuse and not receipt:
+        raise ValueError('opening reuse requires recorded SDU receipt')
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -577,6 +579,14 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         if media_update:
             required['media_selection']='ws63_service_timing_submit audio_iob_collect_assign_received_cutover'
             required['receipt_uses_accepted_cutover']='audio_iob_collect_assign_received_cutover audio_iob_collect_at_cutover'
+        if opening_reuse:
+            required.update(receipt_uses_existing_projection='audio_iob_collect_assign_received_origin audio_iob_collect_project_origin',
+                origin_uses_same_projection='audio_iob_collect_at_origin audio_iob_collect_project_origin',
+                projection_checks_each_new_point='audio_iob_collect_project_origin audio_radio_task_project')
+            if media_update:
+                required.update(receipt_uses_accepted_cutover='audio_iob_collect_assign_received_cutover collect_at_cutover',
+                    cutover_uses_same_projection='collect_at_cutover audio_iob_collect_project_origin',
+                    cutover_checks_next_anchor='collect_at_cutover audio_radio_task_project')
     if body_periodic:
         if not (source_budget and projected_context and receive_budget and radio_anchor and retirement_join and receipt) or late_complete:
             raise ValueError('isolated periodic BODY owner selections required')

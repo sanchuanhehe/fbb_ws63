@@ -341,6 +341,14 @@ def radio_anchor_path(rows,path):
             result.append(target)
             if calls(target,'task_project'):result.append('task_project')
             continue
+        if name=='audio_iob_collect_at_origin':
+            worker='audio_iob_collect_project_origin'
+            if result and calls(result[-1],worker):
+                result.append(worker)
+                continue
+            if calls(name,worker):
+                result.extend((name,worker))
+                continue
         new=aliases.get(name)
         if new and result and calls(result[-1],new):result.append(new)
         elif new and calls(name,new):result.extend((name,new))
@@ -390,6 +398,11 @@ def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_pe
         prefix=['ws63_service_channel_submit_origin','body_submit','ws63_service_timing_submit_periodic','ws63_service_timing_submit']
         paths['tx_collection_arithmetic']=prefix+['audio_iob_collect_assign_received_origin','audio_iob_collect_at_origin','audio_iob_periodic_measure']
         paths['tx_collection_projection']=prefix+['audio_iob_collect_assign_received_origin','audio_iob_collect_at_origin','audio_radio_task_project','audio_radio_unproject']
+        if any(r['name']=='collect_at_cutover' for r in rows):
+            paths['tx_body_cutover_projection']=[prefix[0],prefix[1],'ws63_service_update_submit_periodic',
+                'ws63_service_timing_submit_periodic_cutover',*prefix[2:],
+                'audio_iob_collect_assign_received_cutover','collect_at_cutover',
+                'audio_iob_collect_project_origin','audio_radio_task_project','audio_radio_unproject']
         paths['tx_collection_capture']=prefix+['ws63_native_llcp_task_clock','ws63_native_clock_latch']
         paths['source_origin_projection']=['ws63_service_timing_origin','audio_iob_collect_at_origin','audio_radio_task_project','audio_radio_unproject']
         paths['tx_borrow_dispatch']=prefix+['publish_periodic']

@@ -78,7 +78,7 @@ def abi_source(contract):
         '};*n=sizeof(v)/sizeof(v[0]);return v;}\n')
 
 
-def linked_math(assembly,radio_anchor=False,shared_projection=False):
+def linked_math(assembly,radio_anchor=False,shared_projection=False,opening_reuse=False):
     """Actual selected RV32 divide/zero-branch witnesses, not a cycle bound."""
     def body(name):
         m=re.findall(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
@@ -88,7 +88,11 @@ def linked_math(assembly,radio_anchor=False,shared_projection=False):
         return [(i,a,arg) for i,(a,op,arg) in enumerate(code) if op in ('jal','jal16','j','j16','call','tail') and re.search(r'<[^>]*(?:div|mod)di3>',arg)]
     if type(radio_anchor) is not bool:raise ValueError('explicit radio anchor selection required')
     if type(shared_projection) is not bool:raise ValueError('explicit shared projection selection required')
-    unproject=body('audio_radio_unproject');collect=body('audio_iob_collect_at_origin' if radio_anchor else 'audio_iob_collect_at')
+    if type(opening_reuse) is not bool or opening_reuse and (shared_projection or not radio_anchor):
+        raise ValueError('opening reuse requires the explicit anchor and single-point projection')
+    unproject=body('audio_radio_unproject')
+    collect=body('audio_iob_collect_project_origin' if opening_reuse else
+                 'audio_iob_collect_at_origin' if radio_anchor else 'audio_iob_collect_at')
     task=body('task_project' if shared_projection else 'audio_radio_task_project')
     division=divides(task);zero=[];addresses={a:i for i,(a,_,_) in enumerate(task)}
     if len(division)==1:
@@ -119,6 +123,9 @@ def linked_math(assembly,radio_anchor=False,shared_projection=False):
             worker_unprojects_one_sample=len(_sites(task,'audio_radio_unproject'))==1,
             collection_uses_triple=len(_sites(collect,'audio_radio_task_project3'))==1 and
                 not _sites(collect,'audio_radio_task_project'))
+    if opening_reuse:
+        checks.update(origin_uses_same_worker=len(_sites(body('audio_iob_collect_at_origin'),'audio_iob_collect_project_origin'))==1,
+            collection_uses_single_points=len(_sites(collect,'audio_radio_task_project'))==3)
     if not all(checks.values()):raise ValueError('radio math link witness failed: '+repr(checks))
     return dict(scope='selected actual RV32 call and zero-branch witnesses only; NOT all-path cycles, oscillator error, RF or M0-M5 acceptance',
         checks=checks,zero_rate_witness=zero[0],full_acceptance=False,

@@ -536,6 +536,20 @@ class ServiceTiming(unittest.TestCase):
         target=addresses['audio_iob_collect_at']
         received=received.replace(label,label+f' {addresses["audio_iob_collect_select"]:x}: 000000ef jal ra,{target:x} <audio_iob_collect_at_origin>\n')
         self.assertTrue(all(linked_service_timing(received,True,radio_anchor=True,receipt=True)['checks'].values()))
+        worker_address=0x30000
+        worker='audio_iob_collect_project_origin'
+        project=addresses['audio_radio_task_project']
+        at_label=f'{target:08x} <audio_iob_collect_at_origin>:\n'
+        # Keep the first source-origin edge; only the receipt search and
+        # single-anchor wrapper reach the new worker directly.
+        receipt_edge=f' {addresses["audio_iob_collect_select"]:x}: 000000ef jal ra,{target:x} <audio_iob_collect_at_origin>\n'
+        reuse=received.replace(receipt_edge,receipt_edge.replace(f'{target:x} <audio_iob_collect_at_origin>',
+            f'{worker_address:x} <{worker}>'))
+        reuse=reuse.replace(at_label,at_label+f' {target:x}: 000000ef jal ra,{worker_address:x} <{worker}>\n')
+        reuse+=f'\n{worker_address:08x} <{worker}>:\n {worker_address:x}: 000000ef jal ra,{project:x} <audio_radio_task_project>\n'
+        self.assertTrue(all(linked_service_timing(reuse,True,radio_anchor=True,receipt=True,opening_reuse=True)['checks'].values()))
+        with self.assertRaises(ValueError):linked_service_timing(reuse,True,radio_anchor=True,receipt=True)
+        with self.assertRaises(ValueError):linked_service_timing(received,True,radio_anchor=True,receipt=True,opening_reuse=True)
         with self.assertRaises(ValueError):linked_service_timing(received,True,radio_anchor=True)
         with self.assertRaises(ValueError):linked_service_timing(received,True,radio_anchor=True,receipt=1)
         with self.assertRaises(ValueError):linked_service_timing(anchored,True)

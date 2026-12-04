@@ -1,5 +1,11 @@
 #ifndef AUDIO_IOB_COLLECT_INTERNAL_H
 #define AUDIO_IOB_COLLECT_INTERNAL_H
+/* opening may only borrow the immediately preceding candidate's next_opening
+ * within one receipt search, with the same wire axis, sample, now and limits.
+ * On the one-SDU/group axis both endpoints denote exactly the same instant. */
+audio_result audio_iob_collect_project_origin(const audio_iob_wire *,unsigned first,uint64_t origin,
+    const audio_radio_task_sample *,uint32_t generation,uint64_t now,const audio_radio_task_limits *,
+    uint64_t counter,uint32_t setup,const audio_radio_task_window *opening,audio_iob_collect_window *);
 /* Private shared receipt classification; no alternate timing calculator. */
 static inline int receipt_alias(const void *a,size_t an,const void *b,size_t bn)
 {

@@ -15,11 +15,17 @@ SUBMIT_FUNCTIONS=('ws63_service_timing_submit','publish_periodic',
     'audio_iob_collect_at_cutover','audio_iob_collect_assign_received_cutover')
 
 
-def placement(layout,enabled,submit=False):
+def placement(layout,enabled,submit=False,*,opening_reuse=False):
     if type(enabled) is not bool:raise ValueError('explicit placement bool required')
     if type(submit) is not bool or submit and not enabled:raise ValueError('submit placement requires explicit prepare baseline')
+    if type(opening_reuse) is not bool or opening_reuse and not submit:
+        raise ValueError('opening reuse placement requires submit placement')
+    submit_functions=SUBMIT_FUNCTIONS
+    if opening_reuse:
+        submit_functions=tuple(name for name in submit_functions if name!='audio_iob_collect_at_cutover')
+        submit_functions+=('audio_iob_collect_project_origin','collect_at_cutover')
     result=[];absent=[]
-    for name in FUNCTIONS+(SUBMIT_FUNCTIONS if submit else ()):
+    for name in FUNCTIONS+(submit_functions if submit else ()):
         found=[f for f in layout['functions'] if f['name']==name or re.fullmatch(re.escape(name)+r'\.(?:isra|constprop|part)\.\d+',f['name'])]
         if not found and name in FUNCTIONS and name not in REQUIRED:absent.append(name);continue
         if len(found)!=1 or not found[0]['size']:raise ValueError('one sized prepare FUNC required: '+name)
@@ -47,9 +53,9 @@ def section_bytes(data,section):
     return data[start:start+size]
 
 
-def linked_placement(build,enabled,submit=False):
+def linked_placement(build,enabled,submit=False,*,opening_reuse=False):
     from kernel_context_evidence import image_layout
-    build=Path(build);layout=image_layout(build);result=placement(layout,enabled,submit)
+    build=Path(build);layout=image_layout(build);result=placement(layout,enabled,submit,opening_reuse=opening_reuse)
     if enabled:
         sec=next(s for s in layout['sections'] if s['name']=='.text_sram')
         nm=(build/'symbols.txt').read_text()
