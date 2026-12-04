@@ -40,6 +40,47 @@ PCM、r1、门槛、credit、缓存、PHY、时隙及应用区间保持；写入
 冻结配置和本轮实板原始证据位于
 `artifacts/ws63-audio/source-host-claim-hardware-20261125-r1/`。
 
+这两轮实板各运行两代 320 B／10 ms 双向加密 PCM。八段源的实际生成
+首末跨度为 2.989862～3.029956 秒。首轮正式交付并消费 562 帧，交换
+角色后为 511 帧。两轮原质量均为 FAIL。独立工具按预定 PCM 发生器
+重算 32 个回调样本的 CRC，全部一致。正式回调内容错误、重复及 ISR
+回调均为零，共有 15 个符合条件的 STOP 尾帧实际消费，尾帧取消和过期
+均为零。公开池与底层 credit 完成对账，1181 次 TX 结果为 UNCONFIRMED。
+
+| 指标 | relay10 对照 | Host 直接领取 |
+| --- | ---: | ---: |
+| 公开提交接受 | 2406 | 2398 |
+| 正式交付且消费 | 1050 | 1073 |
+| 发送收集窗口过期 | 1297 | 1216 |
+| 进入发送收集处理时已过期 | 928 | 853 |
+| 补零 | 1330 | 1281 |
+| 生成结束至 Host 入口或领取，平均 µs | 1636.91 | 1063.68 |
+| Host 入口或领取至发送处理开始，平均 µs | 543.83 | 848.33 |
+| 发送处理开始至返回，平均 µs | 2399.18 | 2579.31 |
+
+四个板端共准备领用 1788 帧，其中在已有 Host 回调直接领用 1528 帧。
+上表由每代本地时钟样本汇总，两次短测使用各自实际角色与源时间。发送
+处理阶段的用时仍包含会话复核、收发处理和抢占。历史对照只提供期间观测。
+
+第二轮原始记录停在运行镜像检查，OpenOCD 保存完整应用区和 SRAM 后
+无法创建 `dispatch.bin`。2026-12-04 的独立只读回验通过 301 完整应用、
+SRAM、TCM、策略与 GLE 分发表核对，应用区 SHA-256 与失败记录已保存
+的字节一致。两板 TaskCB、源借用、计时器和原生资源后续点检通过。
+交换角色轮仍有四个不完整的 core entry 记录。T301 第二代保留的
+`SOURCE_PARTIAL_SAMPLE` 显示 index 295 有 `host_claim_us`、`result=-4`、
+`ticket=0` 和 `mask=0`。另外三条缺少逐帧证据，保留未知。主机回验补齐
+设备身份，原轮观察门及原媒体失败均保留。RF 捕获、逐包关联与校准时延
+测量本批均未执行。封存索引对应 461 份，SHA-256 为
+`28f2d237b53bcd3b61304c071cb7efee7c06c53df90853366e21f74376426324`。
+
+```sh
+base=artifacts/ws63-audio/source-host-claim-hardware-20261125-r1
+replay="$base/readback-followup-20261204/replay"
+python3 tools/ws63_audio/verify_evidence.py index "$base/evidence-index.json"
+python3 tools/ws63_audio/review_pcm_round.py "$replay" 2 --output /tmp/ws63-host-claim-review.json
+python3 tools/ws63_audio/source_owner_accounting.py "$replay" /tmp/ws63-host-claim-accounting.json
+```
+
 2026-11-25 提高源准备任务的就绪优先级
 
 接续 `b4fdbb51` 两轮原优先级观测，使用已有

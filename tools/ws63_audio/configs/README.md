@@ -1,3 +1,10 @@
+`pcm-source-host-claim.json` 固定 `adf361fa` 签名候选的两板对照。
+按 G301/T305、G305/T301 各执行一轮，每端两代 320B／10ms 加密 PCM，
+名义源时长各 3 秒，UART 观察 40 秒。配置提供镜像、应用区间、工具身份和
+退休预检。配套 `serial_flash.py` 和 `control_campaign.py` 会烧写及复位
+301／305。源时长、实板失败和只读证据回放见
+`docs/ws63_audio/source-host-job-budget.md`。
+
 `pcm-source-deadline-wake.json` 固定 `1c8120e7` 的源 deadline 唤醒回归。先
 G301/T305，再 G305/T301，各一轮、零重试，每端两代名义 3 秒。40 秒是 UART 观察窗。
 实际执行烧写及复位 301/305，并在退休后回读资源和完整应用区。候选可保留。参数、
