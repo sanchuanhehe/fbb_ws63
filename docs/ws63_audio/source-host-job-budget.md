@@ -23,6 +23,16 @@ ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build \
   -R 'source_owner_absolute_window|source_owner_actual_relay|host_claim' --output-on-failure
 ```
 
+`0ede1993` 的两个签名 SDK 构建和 1899 项工具用例通过。两个新 ELF
+中该函数均已移除这两次除法库调用。归档的组件文件逐份匹配该提交，
+Host 和 Controller 库的成员内容及顺序与前轮一致。构建身份、固件哈希
+和链接核查保存在 `artifacts/ws63-audio/source-owner-slot-sdk-20261205/`。
+
+`tools/ws63_audio/configs/pcm-source-owner-slot.json` 固定 G305/T301 一轮，
+每板两段名义 3 秒的源，40 秒为 UART 观察窗口。使用已验证的 230400 baud
+应用区烧写，本轮零重试。以 `4e794821` 的同角色结果为对照。开始前两板的
+新快照确认资源静止且 CPU 已恢复运行。实板结果按原质量门槛验收。
+
 2026-12-05 BODY 提交复用首片形状
 
 IRQ47 的已知本地过窗与厂商队列派发细项仍分开。沿发送调用链检查时，
