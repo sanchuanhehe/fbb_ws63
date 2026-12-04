@@ -48,7 +48,7 @@ def frozen(root):
 
 
 class PeriodicCapture(unittest.TestCase):
-    def test_preclaim_revision_pair_admits_origin_and_receipt_observers(self):
+    def test_preclaim_revision_pair_admits_origin_receipt_and_handoff_observers(self):
         from test_cancel_source import source_build
         metadata=dict(native_rx_drain_version=1,pcm_fault_source_version=1,pcm_fault_stream_version=1,
             pcm_core_fault_diag_version=1,native_event_anomaly_version=1,native_event_source_version=1,
@@ -61,9 +61,9 @@ class PeriodicCapture(unittest.TestCase):
         def pair(left,right):
             return {serial:dict(source_build(node),**metadata,pcm_preclaim_irq_version=version)
                     for serial,node,version in zip(SERIALS,(1,2),(left,right),strict=True)}
-        for version in (1,2):
+        for version in (1,2,3):
             self.assertEqual(periodic_body_capture_profile(pair(version,version)),(10000,320,False))
-        for left,right in ((1,2),(2,0),(3,3),(True,True),('2','2')):
+        for left,right in ((1,2),(2,0),(2,3),(4,4),(True,True),('2','2')):
             with self.subTest(left=left,right=right),self.assertRaises(ValueError):
                 periodic_body_capture_profile(pair(left,right))
 

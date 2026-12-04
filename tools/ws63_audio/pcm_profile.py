@@ -1063,11 +1063,11 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         values=[b.get(key,0) for b in expected.values()]
         if key=='pcm_retired_report_version':
             allowed=(0,1,2,3,4)
-        elif key=='pcm_source_timer_version':
+        elif key in ('pcm_source_timer_version','pcm_preclaim_irq_version'):
             allowed=(0,1,2,3)
         elif key in ('pcm_tx_prepare_version','service_channel_open_map_arbiter_version',
                      'service_channel_open_map_entry_version','service_channel_selected_parent_version',
-                     'native_period_cost_version','pcm_source_overdue_wake_version','pcm_preclaim_irq_version'):
+                     'native_period_cost_version','pcm_source_overdue_wake_version'):
             allowed=(0,1,2)
         else:
             allowed=(0,1)
