@@ -188,7 +188,10 @@ static inline __attribute__((always_inline)) audio_result deadline_arm_locked(de
         uint64_t now=uapi_tcxo_get_us();uint64_t wait=due>now?due-now:0;
         /* Moving a still-live shared source onto a second lease must not
          * replace an imminent IRQ with a new minimum-duration timer. */
-        if(mode==ARM_PRESERVE_FUTURE && (!now || wait<50))return now?AUDIO_E_BUSY:AUDIO_E_DATA;
+        if(mode==ARM_PRESERVE_FUTURE) {
+            if(!now)return AUDIO_E_DATA;
+            if(d->stats.armed || wait<50)return AUDIO_E_BUSY;
+        }
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
         uint64_t sampled=now;
 #endif
@@ -200,11 +203,11 @@ static inline __attribute__((always_inline)) audio_result deadline_arm_locked(de
             /* ROM start updates elapsed time of existing running timers. Stop
              * our old arm before replacing it so that update cannot subtract
              * old elapsed time from the newly installed relative duration. */
-            if(d->stats.armed && uapi_timer_stop(d->timer)!=ERRCODE_SUCC) {
+            if(mode!=ARM_PRESERVE_FUTURE && d->stats.armed && uapi_timer_stop(d->timer)!=ERRCODE_SUCC) {
                 d->stats.active=0;d->fault=1;++d->stats.errors;
                 return AUDIO_E_RESOURCE;
             }
-            if(d->stats.armed) {
+            if(mode!=ARM_PRESERVE_FUTURE && d->stats.armed) {
                 ++d->stats.cancelled;d->stats.armed=0;
                 /* wait was checked before changing a live arm. Stopping it
                  * takes time too: retain the absolute target, not that stale
