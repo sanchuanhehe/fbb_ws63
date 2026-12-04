@@ -4,13 +4,15 @@ import re
 from stack_audit import instructions
 
 
-def linked(assembly,*,media=False,selected_parent=False,application_return=False,body_periodic=False,body_return=False):
+def linked(assembly,*,media=False,selected_parent=False,application_return=False,body_periodic=False,body_return=False,opening_reuse=False):
     if type(body_periodic) is not bool or body_periodic and not media:raise ValueError('BODY update requires explicit MEDIA owner')
     if type(body_return) is not bool or body_return and not body_periodic:raise ValueError('deferred return witness requires BODY update')
     if type(selected_parent) is not bool or selected_parent and not media:
         raise ValueError('selected parent routing requires explicit MEDIA profile')
     if type(application_return) is not bool or application_return and not media:
         raise ValueError('application return routing requires explicit MEDIA profile')
+    if type(opening_reuse) is not bool or opening_reuse and not body_periodic:
+        raise ValueError('opening reuse requires timed BODY update')
     bodies={}
     for m in re.finditer(r'^[0-9a-f]+ <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(m[1],[]).append(m[2])
@@ -80,6 +82,9 @@ def linked(assembly,*,media=False,selected_parent=False,application_return=False
             requirements['ws63_service_timing_submit']={'audio_iob_collect_assign_received_cutover'}
             requirements.pop('audio_iob_collect_select_cutover')
             requirements['audio_iob_collect_assign_received_cutover']={'audio_iob_collect_at_cutover'}
+            if opening_reuse:
+                requirements['audio_iob_collect_assign_received_cutover']={'collect_at_cutover'}
+                requirements['collect_at_cutover']={'audio_iob_collect_project_origin','audio_radio_task_project'}
             requirements['ws63_service_update_submit_periodic']={'ws63_native_iob_update_timeline','ws63_service_timing_submit_periodic'}
     if selected_parent:
         requirements.update({

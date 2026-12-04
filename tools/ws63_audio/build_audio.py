@@ -2286,7 +2286,8 @@ def main():
     if a.iob_update_empty or a.iob_media_update:
         from update_install_evidence import linked as linked_update_install
         (out/'update-install-link-audit.json').write_text(json.dumps(linked_update_install(disassembly,
-            media=a.iob_media_update,selected_parent=a.iob_media_update,body_periodic=a.pcm_body_media_update,body_return=a.pcm_body_media_update),indent=2)+'\n')
+            media=a.iob_media_update,selected_parent=a.iob_media_update,body_periodic=a.pcm_body_media_update,
+            body_return=a.pcm_body_media_update,opening_reuse=a.pcm_body_media_update),indent=2)+'\n')
     if a.pcm_session and a.service_channel:
         from rx_custody_evidence import linked as linked_rx_custody
         (out/'rx-custody-link-audit.json').write_text(json.dumps(linked_rx_custody(disassembly),indent=2)+'\n')

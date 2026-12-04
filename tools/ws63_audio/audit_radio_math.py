@@ -124,8 +124,25 @@ def linked_math(assembly,radio_anchor=False,shared_projection=False,opening_reus
             collection_uses_triple=len(_sites(collect,'audio_radio_task_project3'))==1 and
                 not _sites(collect,'audio_radio_task_project'))
     if opening_reuse:
+        projector='audio_radio_task_project'
+        # GCC can share argument reloads with a single in-function leaf thunk.
+        # Count its callers, excluding the tail jump already counted below.
+        positions={address:i for i,(address,_,_) in enumerate(collect)}
+        sites=set(_sites(collect,projector))
+        for address,opcode,operand in collect:
+            target=re.fullmatch(r'ra,([0-9a-f]+) <audio_iob_collect_project_origin\+0x[0-9a-f]+>',operand)
+            if opcode not in ('jal','jal16') or not target or int(target[1],16) not in positions:continue
+            start=positions[int(target[1],16)]
+            for tail,op,arg in collect[start:start+8]:
+                if tail in sites and op in ('j','j16'):
+                    sites.add(address)
+                    break
+                if not (op=='lw' and re.fullmatch(r'a[0-7],\d+\(sp\)',arg) or
+                        op=='mv' and re.fullmatch(r'a[0-7],s(?:[0-9]|1[01])',arg)):
+                    break
+        jump_sites=set(_sites([r for r in collect if r[1] in ('j','j16')],projector))
         checks.update(origin_uses_same_worker=len(_sites(body('audio_iob_collect_at_origin'),'audio_iob_collect_project_origin'))==1,
-            collection_uses_single_points=len(_sites(collect,'audio_radio_task_project'))==3)
+            collection_uses_single_points=len(sites-jump_sites)==3)
     if not all(checks.values()):raise ValueError('radio math link witness failed: '+repr(checks))
     return dict(scope='selected actual RV32 call and zero-branch witnesses only; NOT all-path cycles, oscillator error, RF or M0-M5 acceptance',
         checks=checks,zero_rate_witness=zero[0],full_acceptance=False,

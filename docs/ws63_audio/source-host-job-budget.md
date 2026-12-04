@@ -7027,3 +7027,12 @@ sh artifacts/ws63-audio/adjacent-collection-opening-software-20261205/reproduce.
 CCACHE_DIR=/tmp/ws63-collect-opening-ccache cmake --build /tmp/ws63-preclaim-trace-build -j 10
 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build --parallel 10 --output-on-failure
 ```
+
+实际 RV32 定时组合 24 项全部通过。两次输出除重现命令路径外逐字段相同。
+用例执行实际 Host 适配 C、原厂 TXPD 构造及计数指令；时钟、加密状态和退休
+仍用夹具。这些证据在 `adjacent-collection-opening-timed-rv32-20261205/`。
+第一份 SDK 已生成签名和 ELF，旧运行期更新审计仍要求从收集入口调用旧的
+公开单窗函数，因而拒绝。沿真实 `collect_at_cutover` 调用边核对新锚点检查
+及共享投影。普通收集的三处投影调用由 GCC 合并到一个仅重载参数的函数内
+跳板，审计验证三处入口及确切尾跳。新旧 ELF 各按自己的路径配置通过，互换
+配置均被拒绝。首次 SDK 退出及原 ELF 保留，当前结果待完整 SDK 重建。
