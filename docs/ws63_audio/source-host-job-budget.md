@@ -6882,3 +6882,27 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
 python3 tools/ws63_audio/irq_queue_evidence.py artifacts/ws63-audio/build-rx-entry-wake-node2-20261205 \
   --uart "$out/01-23121305.selected.uart.bin" --dispatch-file "$out/runtime-code-01/23121305/dispatch.bin"
 ```
+
+## 2026-12-05 定时发布复用选窗前的 BODY 视图
+
+换角的 T305 四条发布超时均发生在已经选择目标之后、进入原生发布之前。
+选择至原生入口的本板墙钟为 920～3412 µs。IRQ47 覆盖了每条的原截止，
+因此这些区间不能作为纯 C 计算耗时。路径审查另发现一个确定的重复工作：
+选窗前校验首片形状后，原发布桥复制整份请求，随后再从相同的不可变 SDU
+和几何构造首片视图。
+
+定时 BODY 单片现在在原取钟、选窗之前用同一标准编解码函数构造一次首片
+视图，然后在同步发布桥中借用它以及原请求和新选定的窗口。拒绝过长 SDU
+仍先做约定的几何和线参数验证。普通定时与 cutover 都进入同一发布所有者，
+容量、原生 credit、元数据 lease、最终安全与时钟检查继续在原入口执行，
+按原窗口拷贝及发布。双片及非定时入口沿用通用构造。既有 SDU 领取时点、
+截止、时钟、配置、空口字节及中断屏蔽边界沿用。未新增数据池或异步留存。
+
+`pcm_body_prepared_view_version=1` 记录这条执行路径，配对检查拒绝不同版本。
+原始软件证据在 `artifacts/ws63-audio/body-prepared-view-software-20261205/`。
+主机 ASan／UBSan 用例 1722 项、工具 1900 项通过。定时桥的错误优先级及
+零 EM／元数据副作用用例加入现有组合。RV32 中相同原厂构造指令和计数器
+的 24 条用例全部通过。除重现命令路径外，本次及此前首片复用的保留输出
+逐字段一致。首次沙箱执行无法创建调试 Unix socket，原失败记录保留，
+本机离线重跑的结果存于 `body-prepared-view-timed-rv32-20261205-r2`。
+真实 Host 调度收益、两板质量及空口结果单独核验。

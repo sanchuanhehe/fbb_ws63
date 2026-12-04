@@ -15,7 +15,11 @@ static __attribute__((noinline)) audio_result cutover_shape(const audio_iob_coll
 #endif
 /* No new queue/pool/copy. This borrowed join exists only on the serialized
  * adapter stack while the existing timing and native owners finish the call. */
-typedef struct { ws63_service_tx *owner;const ws63_service_tx_sdu *request; } publication;
+typedef struct {
+    ws63_service_tx *owner;
+    const ws63_service_tx_sdu *request;
+    audio_iob_periodic_view first;
+} publication;
 static int overlap(const void *a,size_t an,const void *b,size_t bn)
 {
     uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
@@ -24,8 +28,7 @@ static int overlap(const void *a,size_t an,const void *b,size_t bn)
 static WS63_SUBMIT_TEXT audio_result publish_body_sdu(void *user,const ws63_native_tx_pair_window *window)
 {
     const publication *p=user;
-    ws63_service_tx_sdu request=*p->request;request.window=window;
-    return ws63_service_tx_submit_periodic(p->owner,&request);
+    return ws63_service_tx_submit_periodic_view(p->owner,p->request,window,&p->first);
 }
 WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic(ws63_service_timing *s,uint16_t acb,
     const audio_iob_wire *w,unsigned first,uint64_t group_origin,ws63_service_tx *owner,const ws63_service_tx_sdu *r)
@@ -48,15 +51,20 @@ WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic(ws63_service_t
         if(checked!=AUDIO_OK)return checked;
     }
 #endif
-    audio_iob_periodic_shape shape;audio_iob_periodic_budget budget;
-    audio_result result=audio_iob_periodic_shape_get(&r->geometry,0,&shape);if(result!=AUDIO_OK)return result;
-    if(shape.fragments!=1 || r->sdu_in_group || r->part_ticket[1])return AUDIO_E_UNSUPPORTED;
+    publication p={.owner=owner,.request=r};
+    /* Preserve geometry/wire error precedence even for an oversized SDU.
+     * A too-long request never lends this view to the publisher. */
+    size_t length=r->length<=r->geometry.max_sdu_bytes?r->length:0;
+    audio_result result=audio_iob_periodic_sdu_view_bounded(&r->geometry,0,0,r->data,length,1,&p.first);
+    if(result!=AUDIO_OK)return result;
+    if(r->sdu_in_group || r->part_ticket[1])return AUDIO_E_UNSUPPORTED;
+    audio_iob_periodic_budget budget;
     result=audio_iob_periodic_measure_geometry(w,first,&r->geometry,&budget);if(result!=AUDIO_OK)return result;
     if(budget.sdus_per_group!=1 || budget.pdus_per_sdu!=1 ||
        (first?w->first_new_packets:w->second_new_packets)!=1 || (first?w->first_flush:w->second_flush)!=1)
         return AUDIO_E_UNSUPPORTED;
     if(r->length>r->geometry.max_sdu_bytes)return AUDIO_E_ARGUMENT;
-    const publication p={owner,r};s->borrowed_publish=publish_body_sdu;s->borrowed_publish_user=(void *)&p;s->borrowed_receipt=&receipt;
+    s->borrowed_publish=publish_body_sdu;s->borrowed_publish_user=&p;s->borrowed_receipt=&receipt;
     result=ws63_service_timing_submit(s,acb,r->handle,r->parent,w,first,group_origin,
         r->generation,r->ticket,r->data,r->length,r->generated_us,r->deadline_us);
     s->borrowed_publish=NULL;s->borrowed_publish_user=NULL;s->borrowed_receipt=NULL;return result;

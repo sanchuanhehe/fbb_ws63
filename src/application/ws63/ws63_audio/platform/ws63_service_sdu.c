@@ -20,20 +20,30 @@ static int alias(const void *a,size_t an,const void *b,size_t bn)
     uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
     return an>UINTPTR_MAX-x || bn>UINTPTR_MAX-y || (an && bn && x<y+bn && y<x+an);
 }
-static audio_result submit_periodic(ws63_service_tx *s,const ws63_service_tx_sdu *r,int bounded)
+static audio_result submit_periodic(ws63_service_tx *s,const ws63_service_tx_sdu *r,int bounded,
+    const ws63_native_tx_pair_window *prepared_window,const audio_iob_periodic_view *first)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!s || !r || alias(s,sizeof(*s),r,sizeof(*r)))return AUDIO_E_ARGUMENT;
-    if((r->window!=NULL)!=bounded || (!r->data && r->length) || alias(s,sizeof(*s),r->data,r->length) ||
-       (r->window && alias(s,sizeof(*s),r->window,sizeof(*r->window))))return AUDIO_E_ARGUMENT;
+    const ws63_native_tx_pair_window *window=first?prepared_window:r->window;
+    if((window!=NULL)!=bounded || (!r->data && r->length) || alias(s,sizeof(*s),r->data,r->length) ||
+       (window && alias(s,sizeof(*s),window,sizeof(*window))))return AUDIO_E_ARGUMENT;
     if(r->sdu_in_group>31)return AUDIO_E_ARGUMENT;
     /* This BN1/BN2, FT1 boundary carries ONE SDU/group.
      * The codec's wider ordinal syntax is not native multi-SDU admission. */
     if(r->sdu_in_group)return AUDIO_E_UNSUPPORTED;
     audio_iob_periodic_view v;
-    audio_result result=audio_iob_periodic_sdu_view_bounded(&r->geometry,r->sdu_in_group,0,
-        r->data,r->length,WS63_TX_CREDITS,&v);
-    if(result!=AUDIO_OK)return result;
+    audio_result result;
+    if(first) {
+        if(r->window || first->fragments!=1 || first->length!=r->length ||
+           first->data!=(r->length?r->data:NULL))return AUDIO_E_ARGUMENT;
+        v=*first;
+    }
+    else {
+        result=audio_iob_periodic_sdu_view_bounded(&r->geometry,r->sdu_in_group,0,
+            r->data,r->length,WS63_TX_CREDITS,&v);
+        if(result!=AUDIO_OK)return result;
+    }
     const unsigned fragments=v.fragments;
     ws63_native_tx_input input[WS63_TX_CREDITS];
     uint16_t maximum[WS63_TX_CREDITS];
@@ -82,8 +92,8 @@ static audio_result submit_periodic(ws63_service_tx *s,const ws63_service_tx_sdu
     for(unsigned n=0;n<fragments;n++)if(maximum[n]>cap.maximum_sdu){result=AUDIO_E_UNSUPPORTED;goto done;}
     result=ws63_service_tx_prepare(s,&plan,&lease);if(result!=AUDIO_OK)goto done;
     if(bounded)result=fragments==1?ws63_native_tx_submit_input_window(r->handle,r->parent,input,r->generation,
-        r->generated_us,r->deadline_us,r->window):ws63_native_tx_submit_pair_window(r->handle,r->parent,input,r->generation,
-        r->generated_us,r->deadline_us,r->window);
+        r->generated_us,r->deadline_us,window):ws63_native_tx_submit_pair_window(r->handle,r->parent,input,r->generation,
+        r->generated_us,r->deadline_us,window);
     else result=fragments==1?ws63_native_tx_submit_input_origin(r->handle,r->parent,input,r->generation,
         r->generated_us,r->deadline_us):ws63_native_tx_submit_pair(r->handle,r->parent,input,r->generation,
         r->generated_us,r->deadline_us);
@@ -111,6 +121,12 @@ done:
     return result;
 }
 audio_result ws63_service_tx_submit_periodic(ws63_service_tx *s,const ws63_service_tx_sdu *r)
-{return submit_periodic(s,r,1);}
+{return submit_periodic(s,r,1,NULL,NULL);}
 audio_result ws63_service_tx_submit_periodic_fifo(ws63_service_tx *s,const ws63_service_tx_sdu *r)
-{return submit_periodic(s,r,0);}
+{return submit_periodic(s,r,0,NULL,NULL);}
+audio_result ws63_service_tx_submit_periodic_view(ws63_service_tx *s,const ws63_service_tx_sdu *r,
+    const ws63_native_tx_pair_window *window,const audio_iob_periodic_view *first)
+{
+    if(!first)return osal_in_interrupt()?AUDIO_E_CONTEXT:AUDIO_E_ARGUMENT;
+    return submit_periodic(s,r,1,window,first);
+}

@@ -503,8 +503,10 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,prepared_view=False):
     if type(direct_shape) is not bool:raise ValueError("typed direct shape selection required")
+    if type(prepared_view) is not bool or prepared_view and not body_periodic:
+        raise ValueError('prepared view requires timed periodic BODY selection')
     bodies={}
     for address,name,code in re.findall(r'^([0-9a-f]+) <([^>]+)>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S):
         bodies.setdefault(name,[]).append((address,code))
@@ -585,6 +587,9 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         required.update(body_timing_bridge='body_submit ws63_service_timing_submit_periodic',
             same_body_timing='ws63_service_timing_submit_periodic ws63_service_timing_submit',
             body_publisher='publish_body_sdu ws63_service_tx_submit_periodic')
+        if prepared_view:
+            required['body_prepare_view']='ws63_service_timing_submit_periodic audio_iob_periodic_sdu_view_bounded'
+            required['body_publisher']='publish_body_sdu ws63_service_tx_submit_periodic_view'
         if media_update:
             for key in ('media_base','media_cutover','media_same_submit'):required.pop(key)
             required.update(body_timing_bridge='body_submit ws63_service_update_submit_periodic',

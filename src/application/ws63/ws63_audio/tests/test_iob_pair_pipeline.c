@@ -275,6 +275,13 @@ static void bridge_rejections(void)
         assert(!timing.borrowed_publish && !timing.borrowed_publish_user && !timing.borrowed_receipt &&
             !memcmp(em_before,ws63_test_em,sizeof(em_before)) && !memcmp(&saved,&tx_sdus,sizeof(saved)) && !stats().submitted);
     }
+    ws63_service_tx_sdu oversized=r;oversized.length=321;
+    audio_iob_wire wrong=accepted_wire;
+    if(direction_first)--wrong.first_sdu;
+    else --wrong.second_sdu;
+    assert(ws63_service_timing_submit_periodic(&timing,0,&wrong,direction_first,0,&tx_sdus,&oversized)==AUDIO_E_DATA);
+    assert(!timing.borrowed_publish && !timing.borrowed_publish_user && !timing.borrowed_receipt &&
+        !memcmp(em_before,ws63_test_em,sizeof(em_before)) && !memcmp(&saved,&tx_sdus,sizeof(saved)) && !stats().submitted);
     /* A distinct unaccepted request, not a retry of the public PCM below. */
     bridge_clock_result=AUDIO_E_BUSY;
     assert(ws63_service_timing_submit_periodic(&timing,0,&accepted_wire,direction_first,0,&tx_sdus,&r)==AUDIO_E_BUSY);

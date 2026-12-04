@@ -88,6 +88,12 @@ typedef struct {
  * corruption after native acceptance is a fault with resources RETAINED, never
  * aborted/cleared. Caller must use the existing safe fault/retirement path. */
 audio_result ws63_service_tx_submit_periodic(ws63_service_tx *,const ws63_service_tx_sdu *);
+/* Internal timed bridge only. 'first' is the standard single-fragment view
+ * made from this exact borrowed request before clock acquisition. The
+ * request, view and window stay immutable until native copy returns.
+ * Live capacity, metadata lease and native publication checks still run. */
+audio_result ws63_service_tx_submit_periodic_view(ws63_service_tx *,const ws63_service_tx_sdu *,
+    const ws63_native_tx_pair_window *,const audio_iob_periodic_view *first);
 /* Explicit untargeted counterpart: request.window MUST be NULL. Same standard
  * codec, owned copy and retirement join; NO collection-window/r1 claim. Used
  * only after the owner has independently established its native framing and

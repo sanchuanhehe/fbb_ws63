@@ -2366,7 +2366,7 @@ def main():
         if a.pcm_tx_clock_fallback:
             from tx_clock_evidence import linked_timeout
             (out/'tx-timeout-clock-link-audit.json').write_text(json.dumps(linked_timeout(disassembly,out),indent=2)+'\n')
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update,retirement_join=True,receipt=True,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget,rx_controller=a.pcm_rx_controller_clock,direct_shape=True),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update,retirement_join=True,receipt=True,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget,rx_controller=a.pcm_rx_controller_clock,direct_shape=True,prepared_view=a.pcm_body_periodic),indent=2)+'\n')
         from service_timing_evidence import linked_tx_flush
         (out/'tx-flush-link-audit.json').write_text(json.dumps(linked_tx_flush(disassembly,out,a.pcm_tx_only_flush),indent=2)+'\n')
         if a.pcm_late_complete:
@@ -2958,6 +2958,7 @@ def main():
         'pcm_preclaim_irq_version':3 if a.pcm_preclaim_irq else 0,
         'pcm_source_timer_version':3 if a.pcm_source_wake_once else int(a.pcm_source_timer),
         **({'pcm_rx_entry_wake_version':1} if a.pcm_source_timer and a.pcm_rx_entry else {}),
+        **({'pcm_body_prepared_view_version':1} if a.pcm_body_periodic else {}),
         'pcm_source_irq_custody_version':int(a.pcm_source_wake_once and a.pcm_host_stages),
         'pcm_source_prepare_version':int(a.pcm_source_prepare),
         'pcm_host_source_claim_version':int(a.pcm_host_source_claim),

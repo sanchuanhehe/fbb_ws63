@@ -29,6 +29,7 @@ TRANSPORT_REVISIONS+=('pcm_core_dispatch_version','native_prepare_sram_version',
 TRANSPORT_REVISIONS+=('pcm_preclaim_trace_version','pcm_preclaim_irq_version')
 TRANSPORT_REVISIONS+=('pcm_source_timer_version','pcm_source_prepare_version','pcm_host_source_claim_version')
 TRANSPORT_REVISIONS+=('pcm_rx_entry_wake_version',)
+TRANSPORT_REVISIONS+=('pcm_body_prepared_view_version',)
 
 
 def rx_handoff_copy_policy(build):
@@ -1078,6 +1079,8 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
            not b.get('pcm_source_timer_version',0) or b.get('pcm_rx_entry_version')!=2)
            for b in expected.values()):
         raise ValueError('RX wake coverage requires an independent timer and periodic RX entry')
+    if not periodic_body and any(b.get('pcm_body_prepared_view_version',0) for b in expected.values()):
+        raise ValueError('prepared BODY view requires periodic capture')
     if any(b.get('pcm_tx_clock_fallback_version',0) and (not periodic_body or
            b.get('pcm_source_owner_version')!=1 or b.get('pcm_rx_controller_clock_version')!=1 or
            b.get('pcm_tx_controller_first_version',0) or b.get('pcm_rx_last_good_version',0))
