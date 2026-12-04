@@ -7351,3 +7351,36 @@ python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 python3 "$a/publication-clock-driver.py" "$a" /tmp/ws63-irq47-publication-replay.json
 python3 tools/ws63_audio/source_owner_accounting.py "$a" /tmp/ws63-irq47-owner-replay.json --round 1
 ```
+
+## 2026-12-05 定时 BODY 在选窗前准备原生输入
+
+签名镜像的两段拷贝实际调用 ROM `memcpy_s`（`0x10aeb4`），分别搬运
+3 字节 BODY 头和 320 字节 PCM。G301 的拷贝越窗保留原归因。T305 另有
+发生在原生入口之前的跨窗，已记录的 IRQ 和任务等待不能算作 C 复制成本。
+
+沿 `ws63_service_timing_submit_periodic` 检查，v1 在选窗前生成首片视图，
+随后才在借用发布回调组装原生输入、描述符容量和 SDU 完成计划。v2 在原
+领取时点和几何检查之后、选窗之前准备这三个纯数据对象。它们借用同一份
+请求和载荷，只在本次同步调用中存在。准备错误仍在原发布位置报告，保留
+先选窗再报告发布错误的顺序。普通单片、双片和 FIFO 入口复用同一片段构造
+及资源提交逻辑。
+
+选窗后继续核对活跃容量和 credit，取得元数据 lease，再在同一原生所有者
+内拷贝并复核地址、安全、窗口和截止，按原规则提交或回滚。业务字节、存储
+布局、窗口和接收路径沿用原配置。`pcm_body_prepared_view_version=2` 要求
+两板版本相同。链接审计分别核对准备调用和实际发布所有者，保留 v1 规则。
+
+ASan／UBSan 主机 1722 项、工具 1901 项通过。RV32 明文和加密配置合计 24 项
+通过。除命令路径外，与前次 24 项保留字段逐项相同。原厂 TXPD 构造及计数器
+指令在 RV32 中执行，父时钟、分配器、MIC 查询及退休条件仍由夹具提供。
+首次运行的调试套接字权限错误保留，后续本机运行完成。复算和日志位于
+`artifacts/ws63-audio/body-prepared-input-software-20261205/`，原始 RV32
+结果位于 `artifacts/ws63-audio/body-prepared-input-timed-rv32-20261205-r2/`。
+此次改动的实际墙钟收益及正式 PCM 质量需按冻结候选在板上核验。
+
+```sh
+python3 tools/ws63_audio/native_tx_contract.py <new-artifact-name> \
+  --qemu artifacts/ws63-sle-registers-research-20261028/qemu/build/qemu-system-riscv32 \
+  --probe-dir artifacts/ws63-audio/body-prepared-view-timed-rv32-20261205-r2/probe-support \
+  --case-set timed-sdu --counter-functions native --profiles plain secure
+```

@@ -409,6 +409,10 @@ def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_pe
         prepared=any(r['name']=='ws63_service_tx_submit_periodic_view' for r in rows)
         publisher='ws63_service_tx_submit_periodic_view' if prepared else 'ws63_service_tx_submit_periodic'
         paths['tx_borrow_publisher']=['publish_body_sdu',publisher,'submit_periodic','ws63_native_tx_submit_input_window']
+        if any(r['name']=='ws63_service_tx_submit_periodic_prepared' for r in rows):
+            paths['tx_borrow_prepare']=prefix[:-1]+['ws63_service_tx_prepare_periodic_view']
+            paths['tx_borrow_publisher']=['publish_body_sdu','ws63_service_tx_submit_periodic_prepared',
+                'submit_plan','ws63_native_tx_submit_input_window']
         if source_budget:
             paths['source_phase_projection']=['ws63_service_timing_origin','plan_source_phase','audio_iob_collect_next_receive_origin','audio_radio_task_project','audio_radio_unproject']
             paths['source_phase_periodic']=['ws63_service_timing_origin','plan_source_phase','audio_iob_collect_next_receive_origin','audio_iob_periodic_measure']

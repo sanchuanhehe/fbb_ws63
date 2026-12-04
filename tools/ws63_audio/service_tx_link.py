@@ -44,20 +44,21 @@ def _path(functions,root,callee,allowed,limit,metadata):
     return dict(pass_=False,path=[],owner=None,metadata=list(required),scope='missing bounded owning submit path')
 
 
-def service_tx_submit_link(assembly,callee,*,body_transport=False,body_periodic=False,symbols=None,media_update=False,direct_shape=False,prepared_view=False):
+def service_tx_submit_link(assembly,callee,*,body_transport=False,body_periodic=False,symbols=None,media_update=False,direct_shape=False,prepared_view=False,prepared_plan=False):
     """Address-resolved private paths. The periodic bridge is NOT all-direct.
 
     Its bounded synchronous callback is separately witnessed by its installation
     literal, exact sized callback/bridge sites and metadata-owner path. No claim
     is made that this proves arbitrary indirect targets or argument dataflow.
     """
-    if any(type(v) is not bool for v in (body_transport,body_periodic,media_update,direct_shape,prepared_view)) or prepared_view and not body_periodic:
+    if (any(type(v) is not bool for v in (body_transport,body_periodic,media_update,direct_shape,prepared_view,prepared_plan))
+            or prepared_view and not body_periodic or prepared_plan and not prepared_view):
         raise ValueError('explicit BODY selections required')
     functions=_graph(assembly,symbols)
     if not body_periodic:
         return _path(functions,'ws63_service_channel_submit_origin',callee,
-            ('submit','body_submit','ws63_service_tx_submit_periodic_fifo','submit_periodic') if body_transport else ('submit','submit_native'),
-            6 if body_transport else 3,True)
+            ('submit','body_submit','ws63_service_tx_submit_periodic_fifo','submit_periodic','submit_plan') if body_transport else ('submit','submit_native'),
+            7 if body_transport else 3,True)
     if not body_transport or callee!='ws63_native_tx_submit_input_window' or symbols is None:
         raise ValueError('periodic BODY requires exact symbols and bounded input target')
     from compiled_evidence import Functions,edge
@@ -65,13 +66,19 @@ def service_tx_submit_link(assembly,callee,*,body_transport=False,body_periodic=
     outer=_path(functions,'ws63_service_channel_submit_origin','ws63_service_timing_submit_periodic',
         ('submit','body_submit','ws63_service_update_submit_periodic') if media_update else ('submit','body_submit'),5 if media_update else 4,False)
     view_submit='ws63_service_tx_submit_periodic_view' if prepared_view else 'ws63_service_tx_submit_periodic'
-    publisher=_path(functions,'publish_body_sdu',callee,(view_submit,'submit_periodic'),4,True)
+    publisher_edges=('ws63_service_tx_submit_periodic_prepared','submit_plan') if prepared_plan else (view_submit,'submit_periodic')
+    publisher=_path(functions,'publish_body_sdu',callee,publisher_edges,4,True)
     bridge=sized.code('ws63_service_timing_submit_periodic')
     checks=dict(outer_path=outer['pass_'],publisher_path=publisher['pass_'],
         same_timing_owner=edge(bridge,'ws63_service_timing_submit'),
         publisher_installation_literal=sized.pointer(bridge,'publish_body_sdu',None),
         bounded_borrow_dispatch=edge(sized.code('ws63_service_timing_submit'),'publish_periodic'),
         indirect_dispatch_present=any(op=='jalr' for _,op,_ in sized.code('publish_periodic')))
+    if prepared_plan:
+        calls=lambda target:[addr for addr,op,arg in bridge if edge(((addr,op,arg),),target)]
+        prepare,capture=(calls(name) for name in ('ws63_service_tx_prepare_periodic_view','ws63_service_timing_submit'))
+        checks['preparation_precedes_timing_call']=len(prepare)==len(capture)==1 and prepare[0]<capture[0]
+        checks['prepared_publisher_entry']=edge(sized.code('publish_body_sdu'),publisher_edges[0])
     if media_update:checks.update(
         accepted_axis=edge(sized.code('ws63_service_update_submit_periodic'),'ws63_native_iob_update_timeline'),
         cutover_bridge=edge(sized.code('ws63_service_update_submit_periodic'),'ws63_service_timing_submit_periodic_cutover'),

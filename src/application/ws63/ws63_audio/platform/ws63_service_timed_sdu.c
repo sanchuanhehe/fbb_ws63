@@ -18,7 +18,8 @@ static __attribute__((noinline)) audio_result cutover_shape(const audio_iob_coll
 typedef struct {
     ws63_service_tx *owner;
     const ws63_service_tx_sdu *request;
-    audio_iob_periodic_view first;
+    ws63_service_tx_prepared_sdu prepared;
+    audio_result preparation;
 } publication;
 static int overlap(const void *a,size_t an,const void *b,size_t bn)
 {
@@ -28,7 +29,8 @@ static int overlap(const void *a,size_t an,const void *b,size_t bn)
 static WS63_SUBMIT_TEXT audio_result publish_body_sdu(void *user,const ws63_native_tx_pair_window *window)
 {
     const publication *p=user;
-    return ws63_service_tx_submit_periodic_view(p->owner,p->request,window,&p->first);
+    if(p->preparation!=AUDIO_OK)return p->preparation;
+    return ws63_service_tx_submit_periodic_prepared(p->owner,p->request,window,&p->prepared);
 }
 WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic(ws63_service_timing *s,uint16_t acb,
     const audio_iob_wire *w,unsigned first,uint64_t group_origin,ws63_service_tx *owner,const ws63_service_tx_sdu *r)
@@ -51,11 +53,11 @@ WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic(ws63_service_t
         if(checked!=AUDIO_OK)return checked;
     }
 #endif
-    publication p={.owner=owner,.request=r};
     /* Preserve geometry/wire error precedence even for an oversized SDU.
      * A too-long request never lends this view to the publisher. */
     size_t length=r->length<=r->geometry.max_sdu_bytes?r->length:0;
-    audio_result result=audio_iob_periodic_sdu_view_bounded(&r->geometry,0,0,r->data,length,1,&p.first);
+    audio_iob_periodic_view view;
+    audio_result result=audio_iob_periodic_sdu_view_bounded(&r->geometry,0,0,r->data,length,1,&view);
     if(result!=AUDIO_OK)return result;
     if(r->sdu_in_group || r->part_ticket[1])return AUDIO_E_UNSUPPORTED;
     audio_iob_periodic_budget budget;
@@ -64,6 +66,11 @@ WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic(ws63_service_t
        (first?w->first_new_packets:w->second_new_packets)!=1 || (first?w->first_flush:w->second_flush)!=1)
         return AUDIO_E_UNSUPPORTED;
     if(r->length>r->geometry.max_sdu_bytes)return AUDIO_E_ARGUMENT;
+    publication p;
+    p.owner=owner;p.request=r;
+    /* Keep the receipt and rejection ordering. This pure preparation is
+     * reported only if timing selects a window and calls the publisher. */
+    p.preparation=ws63_service_tx_prepare_periodic_view(r,&view,&p.prepared);
     s->borrowed_publish=publish_body_sdu;s->borrowed_publish_user=&p;s->borrowed_receipt=&receipt;
     result=ws63_service_timing_submit(s,acb,r->handle,r->parent,w,first,group_origin,
         r->generation,r->ticket,r->data,r->length,r->generated_us,r->deadline_us);

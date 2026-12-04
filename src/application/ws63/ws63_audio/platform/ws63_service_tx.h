@@ -88,12 +88,18 @@ typedef struct {
  * corruption after native acceptance is a fault with resources RETAINED, never
  * aborted/cleared. Caller must use the existing safe fault/retirement path. */
 audio_result ws63_service_tx_submit_periodic(ws63_service_tx *,const ws63_service_tx_sdu *);
-/* Internal timed bridge only. 'first' is the standard single-fragment view
- * made from this exact borrowed request before clock acquisition. The
- * request, view and window stay immutable until native copy returns.
- * Live capacity, metadata lease and native publication checks still run. */
-audio_result ws63_service_tx_submit_periodic_view(ws63_service_tx *,const ws63_service_tx_sdu *,
-    const ws63_native_tx_pair_window *,const audio_iob_periodic_view *first);
+/* Internal timed bridge only. The prepared input borrows this exact request's
+ * payload and is used synchronously on the caller's stack. Preparation owns
+ * no resources. Live capacity, lease and native checks still run at submit. */
+typedef struct {
+    ws63_native_tx_input input;
+    ws63_service_tx_plan plan;
+    uint16_t maximum;
+} ws63_service_tx_prepared_sdu;
+audio_result ws63_service_tx_prepare_periodic_view(const ws63_service_tx_sdu *,
+    const audio_iob_periodic_view *,ws63_service_tx_prepared_sdu *);
+audio_result ws63_service_tx_submit_periodic_prepared(ws63_service_tx *,const ws63_service_tx_sdu *,
+    const ws63_native_tx_pair_window *,const ws63_service_tx_prepared_sdu *);
 /* Explicit untargeted counterpart: request.window MUST be NULL. Same standard
  * codec, owned copy and retirement join; NO collection-window/r1 claim. Used
  * only after the owner has independently established its native framing and

@@ -503,10 +503,12 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,prepared_view=False,opening_reuse=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,prepared_view=False,opening_reuse=False,prepared_plan=False):
     if type(direct_shape) is not bool:raise ValueError("typed direct shape selection required")
     if type(prepared_view) is not bool or prepared_view and not body_periodic:
         raise ValueError('prepared view requires timed periodic BODY selection')
+    if type(prepared_plan) is not bool or prepared_plan and not (prepared_view and retirement_join):
+        raise ValueError('prepared plan requires the timed view and retirement join')
     if type(opening_reuse) is not bool or opening_reuse and not receipt:
         raise ValueError('opening reuse requires recorded SDU receipt')
     bodies={}
@@ -600,6 +602,9 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         if prepared_view:
             required['body_prepare_view']='ws63_service_timing_submit_periodic audio_iob_periodic_sdu_view_bounded'
             required['body_publisher']='publish_body_sdu ws63_service_tx_submit_periodic_view'
+        if prepared_plan:
+            required['body_prepare_native_input']='ws63_service_timing_submit_periodic ws63_service_tx_prepare_periodic_view'
+            required['body_publisher']='publish_body_sdu ws63_service_tx_submit_periodic_prepared'
         if media_update:
             for key in ('media_base','media_cutover','media_same_submit'):required.pop(key)
             required.update(body_timing_bridge='body_submit ws63_service_update_submit_periodic',
@@ -639,7 +644,7 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
                 quiet_RX_point='rx_clock_report rx_clock_point')
         elif 'ws63_native_clock_continue' in bodies:raise ValueError('RX trace cannot enable undeclared continuation')
     checks={k:edge(*v.split()) for k,v in required.items()}
-    tx_sdu_map=service_tx_submit_link(assembly,required['owned_submit'].split()[1],body_transport=body_periodic,body_periodic=body_periodic,symbols=symbols,media_update=media_update and body_periodic,direct_shape=direct_shape,prepared_view=prepared_view) if retirement_join else None
+    tx_sdu_map=service_tx_submit_link(assembly,required['owned_submit'].split()[1],body_transport=body_periodic,body_periodic=body_periodic,symbols=symbols,media_update=media_update and body_periodic,direct_shape=direct_shape,prepared_view=prepared_view,prepared_plan=prepared_plan) if retirement_join else None
     if retirement_join:checks['owned_submit']=tx_sdu_map['pass_']
     rom_edges={}
     if clock_deadline or rx_clock_budget:
