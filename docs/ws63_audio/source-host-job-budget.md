@@ -33,6 +33,37 @@ G305/T301 一轮。对照为前一轮准入观察 v2；每端两段名义 3 秒�
 `[0x230000,0x3df000)`，保留原时隙、缓存、credit 和判据。
 两份构建档案已用正式配对规则离线核验。硬件结果另记。
 
+### 写入失败和设备恢复
+
+冻结 `8d6f2d7c` 的试验在首块 301 的 460800 baud 应用烧写中停止。
+YMODEM 在偏移 `0xCC000` 传输失败，烧写器内部降速后没有重新建立
+SEBOOT 握手，退出码 1。305 没有烧写或复位，正式采集未启动，
+新候选的受控 PCM、空口和校准时延轮次均为 0。原 `flash-failed`
+终态和不追加试次规则保持。
+
+301 的 AP1 只读全区快照为 1765376 字节。前 204 个 4 KiB 页与
+新候选一致，后 227 页为擦除态；第一处差异恰好在 `0xCC000`。
+失败原因尚不能区分串口、装载器或目标写入环境。失败读回 SHA-256
+为 `8d0a92c6c1c73142982de7744c6e154384937663fb2f09b9ac16c5dfbd21493f`。
+301 以单独流程用 230400 baud 返回上一版签名镜像。独立全区
+`cmp` 与上一版完整读回一致，SHA-256 为
+`0b8bebcc1a16be1f3c47ebf9927654b3a725e159c139f862ecf11f51b2b95f08`。
+恢复后的 SRAM／TCM、分发表、TX／RX 及定时器资源检查通过，CPU 运行。
+单次恢复成功不足以确定 460800 baud 失败的原因。本阶段只完成恢复，
+未重试 PCM 试验，仍没有首片复用候选的实板性能数据。
+
+原失败、失败后应用原件、页比较、恢复命令与独立全区读回均位于
+`artifacts/ws63-audio/body-first-view-hardware-20261205/`。52 个文件
+均通过索引校验，索引 SHA-256 为
+`d08183e23d2e14019f808588a745d40735a4f87e7a18bbd92b5c36c98a684c3b`。
+
+```sh
+base=artifacts/ws63-audio/body-first-view-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$base/evidence-index.json"
+cmp "$base/recovery-runtime-301/application.bin" \
+  artifacts/ws63-audio/sdu-receipt-window-hardware-20261204/runtime-code-02/23121301/application.bin
+```
+
 2026-12-04 观察完整 SDU 准入前的调度间隔
 
 G305 末代票号 304 在更新复核退出后 746 µs 才到达完整 SDU 准入，
