@@ -2238,10 +2238,11 @@ void ws63_audio_control_poll(void *unused)
         int pcm_result=0;
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
         if(!priority_ran && connected && !down) {
-            int claimed=audio_pcm_endpoint_claim_prepared(generation);
+            uint64_t host_due;
+            int claimed=audio_pcm_endpoint_claim_prepared(generation,&host_due);
             if(claimed<0){fail("pcm_host_source_claim",(unsigned)claimed);return;}
             if(claimed) {
-                pcm_result=pcm_priority_pass(&priority_ran,NULL);
+                pcm_result=pcm_priority_pass(&priority_ran,&host_due);
                 if(pcm_result<0 || !priority_ran){fail("pcm_host_source_note",pcm_result<0?(unsigned)pcm_result:0);return;}
             }
         }

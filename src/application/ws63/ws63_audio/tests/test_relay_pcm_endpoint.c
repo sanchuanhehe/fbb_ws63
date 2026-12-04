@@ -154,9 +154,15 @@ static void relay_host(void *unused)
     }
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    uint64_t claim_host_due=UINT64_MAX;
+    int took=0;
+    unsigned claim_prearms=prearm_calls,claim_pairs=paired_calls;
     if(try_host_claim) {
         unsigned expected=try_host_claim;try_host_claim=0;
-        if(expected==2){
+        if(expected==1 || expected==5) {
+            order_receive_result=AUDIO_OK;order_receive_due=clock_us+6000;
+            prearm_result=expected==5?AUDIO_E_BUSY:AUDIO_OK;
+        } else if(expected==2){
             order_receive_result=AUDIO_OK;order_receive_due=clock_us+300;
         } else if(expected==3) {
             assert(audio_request_stop(&core,AUDIO_STOP_DRAIN)==AUDIO_OK);
@@ -164,9 +170,10 @@ static void relay_host(void *unused)
             order_receive_result=AUDIO_OK;order_receive_due=clock_us+2700;
             source_owner.config.admit=expire_during_host_admission;
         }
-        int took=audio_pcm_endpoint_claim_prepared(endpoint.parent_generation);
-        assert(took==(expected==1));
-        assert(expected!=1 || (core.stats.tx_used==1 && source_attempt.pending &&
+        took=audio_pcm_endpoint_claim_prepared(endpoint.parent_generation,&claim_host_due);
+        assert(took==(expected==1 || expected==5));
+        assert(claim_host_due==(took?order_receive_due:UINT64_MAX));
+        assert(!took || (core.stats.tx_used==1 && source_attempt.pending &&
             !relay_queued && source_attempt.host_claimed));
         if(expected==4) {
             source_owner.config.admit=source_owner_admit;
@@ -204,7 +211,14 @@ static void relay_host(void *unused)
     assert(audio_pcm_endpoint_prepared_tx_first(endpoint.parent_generation,&preferred,&next_host)==AUDIO_OK);
     if(preferred)host_due=&next_host;
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    if(took)host_due=&claim_host_due;
+#endif
     int result=audio_pcm_endpoint_poll_priority(endpoint.parent_generation,&ran,host_due);
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    if(took)assert(prearm_calls==claim_prearms+1 && prearm_host_due==claim_host_due &&
+        paired_calls==claim_pairs+(prearm_result==AUDIO_E_BUSY));
+#endif
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
     assert(!endpoint.arm_defer.before_flush);
     if(endpoint.arm_defer.deferred!=deferred_before) {

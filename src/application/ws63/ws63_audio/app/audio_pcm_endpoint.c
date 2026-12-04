@@ -2971,8 +2971,9 @@ audio_result audio_pcm_endpoint_prepare(uint32_t generation,uint64_t due)
 }
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
-int audio_pcm_endpoint_claim_prepared(uint32_t parent)
+int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
 {
+    if(!host_due)return AUDIO_E_ARGUMENT;
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
     if(parent!=endpoint.parent_generation)return AUDIO_E_STALE;
     uint32_t generation=endpoint.tx.generation,lease=source_relay.lease;
@@ -2996,9 +2997,10 @@ int audio_pcm_endpoint_claim_prepared(uint32_t parent)
        (p==AUDIO_OK && sink<=now+lead))return 0;
     uint32_t remaining=endpoint.format.interval_us-(uint32_t)((now-endpoint.origin)%endpoint.format.interval_us);
     if(now>UINT64_MAX-remaining)return 0;
+    uint64_t host_deadline=p==AUDIO_OK?sink:0;
+    if(r==AUDIO_OK && (!host_deadline || rx<host_deadline))host_deadline=rx;
     uint64_t fence=now+remaining;
-    if(r==AUDIO_OK && rx-lead<fence)fence=rx-lead;
-    if(p==AUDIO_OK && sink-lead<fence)fence=sink-lead;
+    if(host_deadline && host_deadline-lead<fence)fence=host_deadline-lead;
     source_relay.claim_before_us=fence;
     audio_pcm_source_record *record=&source_attempt.record;
     *record=(audio_pcm_source_record){0};
@@ -3020,6 +3022,7 @@ int audio_pcm_endpoint_claim_prepared(uint32_t parent)
 #endif
     ws63_native_work_note_host_prepared_source();
     source_attempt.host_claimed=1;source_attempt.pending=1;
+    *host_due=host_deadline;
     return 1; /* the normal Host priority poll imports this note before flushing */
 }
 #endif

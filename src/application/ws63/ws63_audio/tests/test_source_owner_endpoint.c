@@ -214,7 +214,8 @@ int main(int argc,char **argv)
         relay_finish();
     }
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
-    else if(mode>=24 && mode<=27) {
+    else if(mode>=24 && mode<=28) {
+        int claimed=mode==24 || mode==28;
         relay_setup(1);
         uint64_t due=endpoint.origin;
         clock_us=due-1000;
@@ -222,7 +223,7 @@ int main(int argc,char **argv)
         clock_us=due+400;preempt_with_prepare=1;try_host_claim=mode-23u;
         relay_run(0);
         assert(!preempt_with_prepare && !try_host_claim && !relay_queued && !source_attempt.pending);
-        assert(transmissions==(mode==24) && endpoint.submitted==transmissions);
+        assert(transmissions==(unsigned)claimed && endpoint.submitted==transmissions);
         if(mode==26) {
             task_id=15;source_run_closed(2);
             assert(!source_owner.prepared_done && !source_owner.status.busy &&
@@ -230,16 +231,16 @@ int main(int argc,char **argv)
         } else {
             if(mode==27)clock_us+=450;
             else clock_us=due+1300;
-            assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending==(mode!=24));
+            assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending==!claimed);
             if(mode==27)assert(source_attempt.record.prepared && source_attempt.record.index==0 &&
                 source_attempt.record.entered_us==due+400);
             relay_run(0);ws63_native_work_stats stats;ws63_native_work_get_stats(&stats);
-            assert(stats.prepare_used==1 && stats.host_prepare_used==(mode==24));
+            assert(stats.prepare_used==1 && stats.host_prepare_used==(unsigned)claimed);
             assert(transmissions==1 && endpoint.submitted==1 && core.stats.credits==2);
             task_id=15;ws63_source_job_stats job_stats;ws63_source_job_sample job;
             assert(ws63_native_work_source_read(0,&job_stats,&job)==AUDIO_OK &&
                 job_stats.completed==1 && job.valid && job.phase_mask==7);
-            if(mode==24)assert(job.host_enter_us<job.host_claim_us && job.generated_us<=job.host_claim_us &&
+            if(claimed)assert(job.host_enter_us<job.host_claim_us && job.generated_us<=job.host_claim_us &&
                 job.host_claim_us<=job.submit_enter_us && job.submitted_us<=job.flush_enter_us);
             else assert(!job.host_claim_us && job.producer_exit_us<=job.host_enter_us);
         }

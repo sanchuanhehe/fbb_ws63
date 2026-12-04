@@ -48,16 +48,17 @@ audio_result audio_pcm_endpoint_prepare(uint32_t generation,uint64_t due_us);
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
 /* After normal receive/control service, before the existing Host tail flush.
- * Positive means a source attempt must be imported by the priority poll. */
-int audio_pcm_endpoint_claim_prepared(uint32_t parent);
+ * Positive means a source attempt must be imported by the priority poll.
+ * The earliest Host deadline from this claim is valid for that poll only. */
+int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due);
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_PRIORITY
 /* Same owning-task poll, only when the established absolute source is due.
  * No startup realignment, radio admission or time-target change. *ran tells
  * the control owner to skip a second source poll in THIS Host callback.
  * The owner must still flush through normal session/security/TX/RX paths. */
-/* host_due comes from the immediately preceding prepared-TX query in this
- * Host turn. NULL requires the complete pre-flush selection. */
+/* host_due comes from the prepared-TX query or claim in this Host turn.
+ * NULL requires the complete pre-flush selection. */
 int audio_pcm_endpoint_poll_priority(uint32_t parent_generation,unsigned *ran,const uint64_t *host_due);
 /* Fresh owning-task eligibility after flush; 0=gated,1=streaming,<0=error.
  * No state/clock/timer change, no cached grant to submit or dispatch. */
