@@ -31,6 +31,55 @@ v1/v2，补齐了同版本 v3 的核验，继续拒绝混合版本及未定义�
 `artifacts/ws63-audio/source-timing-handoff-sdk-20261205-r2/SDK-identity.json`。
 Host 和 Controller 库的成员顺序及逐项内容与 v2 对照一致。
 
+### 实板结果
+
+按 `403f8ea6` 完成固定的一轮，原质量判据 **FAIL**，冻结读者重放一致。
+每板两段源的实际首末帧跨度为 2.989630～3.010270 秒。1204 次公开接受对应
+826 次底层安全退休（UNCONFIRMED）、377 次本地发送过期和 1 次 BUSY。
+G305/T301 分别有 466/307 帧经应用回调交付并实际消费，共 417 次补零。
+正式链路的错误内容、重复和 ISR 应用回调计数均为零。16 份 PCM 样本 CRC
+独立重算一致。两板共消费 11 帧 STOP 尾帧。补零逐帧归因仍开放。
+
+两板原始日志各有 8 条 v3 交接记录通过解析。第二段流选定的 8 个票号
+逐一核对前段结束与后段开始时间完全相同，领取到交接耗时 70～77 µs。
+其中 7 个票号从交接到时钟观测为 165～181 µs，G305 的 ticket 304 为
+794 µs。这批采样未重现上轮的领取后长空档。
+
+对于 ticket 304，本板时钟观测为 `6536694 µs`，原收集截止为
+`6537024 µs`，选择完成为 `6537702 µs`。IRQ47 的实测区间
+`6536804～6537369 µs` 覆盖截止，持续 565 µs，实际 HW dispatch
+身份为 `dts_osal_gle_isr`。同次 IRQ 的 EM 队头是已就绪类型 5，索引
+从 14 前进到 15，回读的类型 5 回调指向 `evt_prog_start_isr`。
+该记录支持继续追踪这次事件开始和媒体节拍的相位关系。单个子回调的独占
+耗时和其他票号的原因仍缺证据。
+
+同票后段还记录了一个未保存端点的外层 IRQ。两次 IRQ 互不嵌套，总时长
+934 µs，扣除已保存的 565 µs 后剩余 369 µs。后段在已保存 IRQ 结束后
+只剩 362 µs，该另一次 IRQ 必在其前。由时钟观测到已保存 IRQ 开始只有
+110 µs，可推得另一次 IRQ 有 259～369 µs 落在时钟观测前。它的中断号和
+具体端点仍未知。以上为同板、同票号的有限对照，性能和时延门槛保持原值。
+
+两个应用区均完整回读并与镜像和擦除尾部逐字节一致，SRAM、TCM、IRQ
+分发表和退休任务核验通过。最终两板的 SSAP／LLCP／HCI 活动所有权已退休，
+CPU 均恢复运行。本轮覆盖一个 G/T 映射。新增 RF CRC 包、同包关联和校准
+时延测量均为零。普通 SLE 完整回归、异常恢复、换角、长测仍待验收。
+
+证据在 `artifacts/ws63-audio/source-timing-handoff-hardware-20261205/`，包括
+`selection-cutoff-evidence.json`、`irq-queue-23121305.json` 和实际回读。
+实板索引核验 238 项，SHA-256 为
+`5e3d0a38a4fdbad146bf57de607d9b03c11c7d9435c87072247d671a66ef927f`。
+软件和 SDK 索引核验 3459 项，SHA-256 为
+`206b7170461b824fe347d3e345d23de430fbe20740e490dec0b2f0a692743552`。
+
+```sh
+out=artifacts/ws63-audio/source-timing-handoff-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$out/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$out" /tmp/ws63-handoff-replay.json --round 2
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-source-timing-handoff-g305-20261205 \
+  --output /tmp/ws63-handoff-distribution.json --budget-partition --preclaim --replay-current
+```
+
 2026-12-05 Host 领取复用已核实的源周期位置
 
 上一轮 G305 第二代 ticket 303 的同板记录显示，Host 领取到 flush 入口
