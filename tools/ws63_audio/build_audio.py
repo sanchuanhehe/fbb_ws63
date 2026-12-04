@@ -690,13 +690,19 @@ def discovery_radio_link(assembly,connect=False,server=False):
     return dict(scope='compiled SDK radio/copy/codec call edges; not runtime/PCM/interop acceptance',checks=checks)
 
 
-def ssap_handoff_link(assembly):
+def ssap_handoff_link(assembly, *, pcm_session):
+    # The application CMake enables --wrap for PCM session builds only.
+    base_post='fsm_event_func_external'
+    wrapped_post='__wrap_fsm_event_func_external'
+    post,other=(wrapped_post,base_post) if pcm_session else (base_post,wrapped_post)
     edges=(('native_finish','gle_tm_data_recv_core'),('native_finish','ssap_recv_data_ind_cbk'),
-        ('native_finish','__wrap_fsm_event_func_external'),('native_enqueue','btos_new'),
-        ('native_enqueue','__wrap_fsm_event_func_external'),('gle_tm_data_recv','__wrap_fsm_event_func_external'))
+        ('native_enqueue','btos_new'))
     checks={a+'->'+b:cold_control_call_witness(assembly,a,b) for a,b in edges}
+    for caller in ('native_finish','native_enqueue','gle_tm_data_recv'):
+        checks[caller+'->'+post]=cold_control_call_witness(assembly,caller,post)
+        checks[caller+' excludes '+other]=not cold_control_call_witness(assembly,caller,other)
     if not all(checks.values()):raise ValueError('native SSAP handoff call sites missing: '+repr(checks))
-    return dict(version=1,scope='actual linked original TM/SSAP consumers and deferred repost; not runtime ownership or media acceptance',checks=checks)
+    return dict(version=2,fsm_post=post,scope='linked original TM/SSAP consumers and configured deferred repost',checks=checks)
 
 
 def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False,relay_source=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,source_owner=False,source_slot=False,source_timer=False,prepared_view=False):
@@ -2428,7 +2434,7 @@ def main():
         (out/'radio-math-link-audit.json').write_text(json.dumps(linked_math(disassembly,radio_anchor=True,opening_reuse=True),indent=2)+'\n')
         (out/'periodic-identity-math-link-audit.json').write_text(json.dumps(linked_periodic_math(disassembly,out,radio_anchor=True),indent=2)+'\n')
     if a.control_node:
-        (out/'ssap-handoff-link-audit.json').write_text(json.dumps(ssap_handoff_link(disassembly),indent=2)+'\n')
+        (out/'ssap-handoff-link-audit.json').write_text(json.dumps(ssap_handoff_link(disassembly,pcm_session=a.pcm_session),indent=2)+'\n')
     if a.device_discovery:
         (out/'discovery-radio-link-audit.json').write_text(json.dumps(discovery_radio_link(disassembly,a.device_connect,a.device_server),indent=2)+'\n')
     if dynamic_peer:

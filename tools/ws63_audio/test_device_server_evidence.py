@@ -144,12 +144,25 @@ class DeviceServerEvidence(unittest.TestCase):
             self.assertFalse(handoff_retirement(tagged.replace(b' '+name+b'=0',b''),2)['observation_pass'])
 
     def test_handoff_sdk_requires_original_consumers_and_repost(self):
-        missing=None
-        with patch('build_audio.cold_control_call_witness',side_effect=lambda _,a,b:(a,b)!=missing):
-            self.assertTrue(all(build_audio.ssap_handoff_link('model')['checks'].values()))
-            for missing in (('native_finish','gle_tm_data_recv_core'),('native_finish','__wrap_fsm_event_func_external'),
-                ('native_finish','ssap_recv_data_ind_cbk')):
-                with self.assertRaises(ValueError):build_audio.ssap_handoff_link('model')
+        native='fsm_event_func_external'
+        wrapped='__wrap_fsm_event_func_external'
+        callers=('native_finish','native_enqueue','gle_tm_data_recv')
+        for pcm_session,post,other in ((False,native,wrapped),(True,wrapped,native)):
+            with self.subTest(pcm_session=pcm_session):
+                expected={('native_finish','gle_tm_data_recv_core'),
+                    ('native_finish','ssap_recv_data_ind_cbk'),('native_enqueue','btos_new')}
+                expected.update((caller,post) for caller in callers)
+                linked=expected.copy()
+                with patch('build_audio.cold_control_call_witness',side_effect=lambda _,a,b:(a,b) in linked):
+                    result=build_audio.ssap_handoff_link('model',pcm_session=pcm_session)
+                    self.assertEqual(result['fsm_post'],post)
+                    self.assertTrue(all(result['checks'].values()))
+                    for missing in expected:
+                        linked=expected-{missing}
+                        with self.assertRaises(ValueError):build_audio.ssap_handoff_link('model',pcm_session=pcm_session)
+                    for caller in callers:
+                        linked=expected|{(caller,other)}
+                        with self.assertRaises(ValueError):build_audio.ssap_handoff_link('model',pcm_session=pcm_session)
 
     def test_real_call_edges_are_required(self):
         missing=None
