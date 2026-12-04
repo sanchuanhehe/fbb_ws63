@@ -6913,3 +6913,81 @@ python3 tools/ws63_audio/irq_queue_evidence.py artifacts/ws63-audio/build-rx-ent
 `publish_body_sdu` 到专用借用入口、同一元数据所有者及原生限时发布的
 实际指令后，补齐显式版本的链接规则。旧版本仍要求旧边，新版本也不能
 借用旧边证明发布。旧 SDK 失败和 ELF 保留供复核。
+
+审计修正 `74f3140b` 的两份 SDK 成功。两端最终 ELF 证明选窗前调用
+标准有界视图函数，发布仍经过同一个有界原生入口。node1 的
+`publish_body_sdu` 从 28 B 指令缩为 12 B，发布侧被选中的调用链
+栈保留量 288→208 B，另有独立的上游借用帧。这些尺寸不构成整任务
+峰值或执行时延保证。SDK 和软件索引核对 5284 项，SHA-256
+`7f90c8d8b4311371ce88d37917e324e5b0161df0ee0b57b56f1ab08356b7780c`。冻结 `7f58ac7e`
+固定一次 G301/T305、两代每板名义 3 秒及 40 秒观察，保持前轮质量与
+诊断失败原样，应用范围 `[0x230000,0x3df000)`，零重试。
+
+| 节点 | 实验角色 | 签名大小 | SHA-256 |
+| --- | --- | ---: | --- |
+| node1 | G301 | 1765120 B | `6bf98e0e5798b993dd8a0b1013ff3fb72065c5473f0beff8a27db14678331a14` |
+| node2 | T305 | 1765248 B | `ccd37d6bd75a220c3c68aadad8fd99a96dfe87cd7daeb642285c415da8b5747d` |
+
+### 同映射实板对照
+
+一轮 G301/T305 双向加密 320 B／10 ms，四段源首末跨度
+2.989954～3.010157 秒，观察窗口 40 秒，零重试。前版取同映射的
+入口唤醒换角轮。原周期质量判据仍为 FAIL。
+
+| 指标 | G301 前版 → 复用视图 | T305 前版 → 复用视图 |
+| --- | ---: | ---: |
+| 公开接受 | 600 → 600 | 605 → 604 |
+| 正式接收并实际消费 | 355 → 421 | 402 → 445 |
+| 补零 | 236 → 167 | 196 → 154 |
+| 本地发送过窗 | 167 → 124 | 202 → 120 |
+| 其中发布阶段过窗 | 28 → 20 | 87 → 28 |
+| 周期准入迟到 | 12 → 38 | 2 → 1 |
+| 周期派发迟到 | 28 → 16 | 23 → 30 |
+
+G301 在记录可排除外层 IRQ 和离开 Host 任务区间重叠的接受样本中，
+选窗至原生入口的本板墙钟从 164～170 µs 变为 141～147 µs（分别
+4 条、3 条）。其他样本继续保留。T305 的保留测量不足以给出同样的
+排除条件。以上仅说明已观察到的发布路径变化，两轮总交付差额和
+发布过窗差额无法全部归因于首片视图复用。
+
+T305 第二代保留的四个发布拒绝样本都在截止前选窗，到原生入口时已超期，
+且未拷贝或发布。前三票的同板 IRQ47 记录覆盖各自原截止；票号 303 进入
+外层 IRQ 时就绪队头记录为类型 5，分发表读回对应 `evt_prog_start_isr`。
+票号 310 和 318 没有可归于单一回调的队头证据。票号 321 的 IRQ 区间
+未被有效采样，具体等待原因保持 UNKNOWN。
+
+| T305 票号 | 选窗时剩余 µs | 进入原生时超期 µs | IRQ47 区间 µs |
+| --- | ---: | ---: | --- |
+| 303 | 489 | 538 | 9628921～9629471 |
+| 310 | 328 | 762 | 9698915～9699443 |
+| 318 | 332 | 746 | 9778921～9779455 |
+| 321 | 1194 | 688 | 未测得 |
+
+独立对账确认 1204 帧公开接受、866 帧正式有效交付并数字消费、321 次
+补零。发送侧 960 帧安全退休，空口结果为 UNCONFIRMED，另有 244 次
+本地过窗。正式回调无内容错误、重复或 ISR 调用，保存的 16 条正式回调
+CRC 全部一致，9 帧符合条件的 STOP 尾帧均已实际消费。补零的逐帧归因
+继续开放。两板原有 STOP／再次 START／RELEASE 生命周期检查通过，原生
+TX free credit 各 2，TX、RX、worker 和 timer 终态资源检查通过。两板
+完整应用区逐字节复核、运行代码及任务所有权读回均通过，保留本轮镜像。
+有限 Host 栈水位为 G301 3812 B、T305 3928 B，容量各 8192 B，记录中
+溢出为零。诊断检查通过，原正式 PCM 质量仍 FAIL，冻结一轮后停止。
+
+本轮范围为 301／305。309 保持既有音频固件，RF 采集、CRC 解包及逐包
+关联新增数均为 0。空口标准封装、安全恢复、校准时延、普通 SLE、长测和
+M0～M5 完整验收继续开放。
+
+实板索引 213 项全部匹配，SHA-256
+`df2ebc8380f38abc57f947bce7b69e6649e04c508ec02c3901dd407e4962a556`。
+同目录保留冻结配置、运行指令、原始 UART、读回、原始 FAIL 和复算脚本。
+
+```sh
+out=artifacts/ws63-audio/body-prepared-view-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$out/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$out" /tmp/ws63-prepared-body-accounting.json --round 1
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-body-prepared-view-g301-20261205 \
+  --output /tmp/ws63-prepared-body-distribution.json --budget-partition --preclaim --replay-current
+python3 tools/ws63_audio/irq_queue_evidence.py artifacts/ws63-audio/build-body-prepared-view-node2-20261205-r2 \
+  --uart "$out/01-23121305.selected.uart.bin" --dispatch-file "$out/runtime-code-01/23121305/dispatch.bin"
+```
