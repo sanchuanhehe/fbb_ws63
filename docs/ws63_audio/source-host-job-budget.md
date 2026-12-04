@@ -8066,3 +8066,48 @@ token、STOP 及已执行 Host 工作项中的准备与一次提交。内核、�
 由夹具提供。原始日志位于
 `artifacts/ws63-audio/shared-source-fire-software-20261205/`。该修复只关闭
 共用 wake 的确定性错误，上一轮 371 次过期的根因和实板性能仍需独立验证。
+
+#### G301／T305 实板换角回归
+
+源码 `41810c9d`、固定配置 `92f59ef4`。两份签名 SDK 及实际回调链接检查通过。
+以原 G305／T301 装机身份检查静止后，只写两板 `[0x230000,0x3e0000)` 应用分区。
+换角后通过 LLCP／READY 确认真实 G301／T305。共执行一轮，零重试，加密双向
+320B／10ms。每端两段名义 3 秒，首末生成跨度 2.990012～3.040256 秒。
+40 秒为 UART 观察窗口。
+
+| 本端角色与板号 | 公开接受 | 本端正式回调且消费 | 本端补零 | 本端发送过期 | 安全退休／UNCONFIRMED |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| G301 | 600 | 374 | 222 | 230 | 370 |
+| T305 | 606 | 364 | 233 | 200 | 406 |
+
+内容错误、重复交付、ISR 应用回调及公开拒绝为零，另有 1 个源序号跳过。
+16 条留存 PCM CRC 独立复算一致，14 帧正常 STOP 尾帧全部消费，
+公开 RX 的 Host 迟到拒绝为 6。独立逐票分析可关联 8 条第二代前缀。
+原生命周期诊断通过，原质量判据仍为 FAIL。共用定时器成熟触发 0／0，Host 定时器有效回调
+1361／941，本轮没有覆盖共用分支。与上一轮同时变更固件及物理角色，不能由合计差
+推断该修复的性能收益。
+
+430 次发送侧过期分为领取时已迟 221、取钟完成后越界 119、其它选择过期 51 和
+发布过期 39。G301 第二代 ticket303 在本板 6466727µs 收集截止点前进入安全检查，
+返回已过截止。对应墙钟 791µs，IRQ47 已记录区间 6466615～6467153µs 覆盖截止点，
+之后还有已记录的任务切换。本例不足以把完整区间算成安全检查 CPU 开销。
+保留正常鉴权及窗口检查，继续核查源完成至 Host 领取、取钟占用和截止前发布余量。
+
+原始 UART、固件身份与证据索引位于
+`artifacts/ws63-audio/shared-source-fire-hardware-20261205/`。
+`collection-stages.json` 保存阶段对账，`distribution.json` 保存同票时间链，
+`source-owner-accounting-02.json` 保存正式交付、STOP 与退休计数，
+`independent-readback.json` 保存两板各 1,769,472 字节的逐字节校验。
+STOP 后同通道再次 START，最终 RELEASE；跟踪的资源静止，credit 回 2，
+CPU 恢复运行，候选留板。此轮未执行 RF 或跨端时延测量。
+
+主机、构建和实板索引分别核对 22、2361、242 项，质量失败及此前失败均保留。
+
+```sh
+b=artifacts/ws63-audio/shared-source-fire-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$b/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-shared-fire-accounting.json --round 2
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-shared-source-fire-g301-20261205 \
+  --budget-partition --preclaim --replay-current --output /tmp/ws63-shared-fire-distribution.json
+```
