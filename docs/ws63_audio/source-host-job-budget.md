@@ -7644,3 +7644,25 @@ SLE 入场，使用 230400 baud、G301/T305 一轮、45 秒观察和零重试。
 保存安装身份、TaskCB 和资源读回。独立重放使用同一批 UART，仅从实际构建清单
 补回采集时遗漏的启动版本。该实验覆盖所选普通 SLE、SSAP 与空 ISO 生命周期，
 无 PCM 源、无 RF 采集。
+
+复核采用工具提交 `d41bb78fc`，1904 项工具测试通过。封存索引 109 项
+逐项核对，SHA-256
+`86d07e262f23fc3dd870825c5491e8a870d9bc65364f6eb9805e76dc46a40f2b`。
+原始失败可用原采集目录内保存的解析器重放。复核记录
+`ordinary-verified-with-observer-correction.json` 同时固化原 FAIL、修正后
+控制结果、实际 TaskCB 和独立首事件地图。
+
+```sh
+a=artifacts/ws63-audio/sle-only-boot-v2-ordinary-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
+python3 tools/ws63_audio/channel_map_evidence.py artifacts/ws63-audio/control-sle-only-boot-v2-iso-g301-20261205
+```
+
+### 加密 PCM 隔离对照冻结
+
+`tools/ws63_audio/configs/pcm-sle-only-boot-v2-hardware.json` 指向以上同轮
+复核与原始失败，同时固定已通过 ABI 检查的两份候选。范围为 G301/T305 一轮、
+双向加密 320 B／10 ms、每端两段名义 3 秒、40 秒观察、零硬件重试。烧写仅
+在现有已读回的应用范围 `[0x230000,0x3e0000)`，使用 230400 baud。
+保留上一轮源／调度对照、加密和正式回调判据。结束后核查应用及运行代码、
+任务表、底层安全退休、credit 和资源。该轮为同角色的受控短测。
