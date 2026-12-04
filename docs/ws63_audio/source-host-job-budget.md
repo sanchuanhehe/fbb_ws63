@@ -8130,3 +8130,47 @@ epoch，共 8 字节字段。每帧仍核对当前方向的 SDU、PDU、周期�
 资源静止、正式送收、STOP／START 和 RELEASE。时钟、控制器与底层借用由夹具提供。
 全量 1734 项 ASan／UBSan 主机测试及 1906 项工具测试通过，日志位于
 `artifacts/ws63-audio/body-open-shape-software-20261205/`。
+
+#### G301／T305 同角色签名镜像对照
+
+源码 `1e08bcb3`、固定配置 `6c811679`。两份 SDK 均链接到现有的定时 BODY 发布链；
+旧 ELF 的 `body_submit → body_extent` 调用消失，`work_open` 仍通往原 `audio_iob_periodic_extent_get`
+和原生打开／暂停。所选 `body_submit` 和 `work_open` 入口栈为 128 B 和 144 B，与基线相同。
+模型测试和链接指令分别说明所有权与调用变化，完整栈峰值由实测另行验收。
+
+一轮加密双向 320B／10ms，同物理角色 G301／T305。两端各有两段名义 3 秒，实测
+首末生成跨度 2.989880～3.030068 秒。40 秒为 UART 观察窗口，零重试。
+
+| 本端角色 | 公开接受 | 本端正式交付并消费 | 本端补零 | 本端发送过期 | 安全退休／UNCONFIRMED |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| G301 | 600 | 473 | 126 | 166 | 434 |
+| T305 | 606 | 403 | 193 | 93 | 513 |
+
+与前一同角色轮相比，正式交付并消费 738→876，补零 455→319，发送过期 430→259。
+当前轮 259 次可分为领取已迟 143、取钟结束越界 75、其它选择过期 22、发布过期 19。
+公开 RX 的 Host 迟到拒绝由 6 次变为 35 次。内容错误、重复、ISR 应用回调及公开 TX
+提交拒绝均为 0。16 份正式回调留存 CRC 独立复算一致，15 个 STOP 尾帧全部消费。
+两轮的原质量判据均为 FAIL。一轮同角色结果不足以将交付变化全部归因于几何复用。
+
+每轮两端各 4 个末代同票号样本。安全检查结束至进入更新选择的本地墙钟，
+基线 63～73µs，候选 27～36µs。该区间包含 BODY 几何的原计算位置，仍可能包含抢占；
+每帧的前置等待及全部过期仍未逐票测得。两板候选前缀均在收集截止前领取。
+
+两板正常 STOP、复用通道再次 START 并最终 RELEASE。跟踪资源静止，credit 回 2，
+CPU 均恢复运行。两板整应用及擦除尾部各 1,769,472 字节读回一致，保留候选。
+原独立生命周期与退场诊断通过，继续沿用原质量门槛。
+
+原始证据在 `artifacts/ws63-audio/body-open-shape-hardware-20261205/`。
+`claim-frontier-comparison.json` 含两轮阶段分账及逐票墙钟。
+`source-owner-accounting-02.json`、`independent-readback.json` 分别为应用／资源及镜像复核。
+实板证据索引 244 项逐项核验；主机索引 18 项，签名 SDK 索引 2352 项。
+本轮仅覆盖相同角色的一次对照，校准时延、RF、640B／20ms 重配置及长测继续验收。
+
+```sh
+b=artifacts/ws63-audio/body-open-shape-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$b/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-body-open-shape-accounting.json --round 2
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-body-open-shape-g301-20261205 \
+  --budget-partition --preclaim --replay-current --output /tmp/ws63-body-open-shape-distribution.json
+```
