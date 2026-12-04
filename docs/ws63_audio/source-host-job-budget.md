@@ -6741,3 +6741,71 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
 仅计入口成功装载次数。它的计数范围是任务生命周期，装载成功与 Host
 响应、正式交付、绝对端到端时延分别验收。两板观察保持原 G305/T301
 参数，以恢复后的 RX 先行镜像为主要对照。源生成跨度用本板首末帧计时。
+
+### 同角色实板对照
+
+源码 `bc4cc64d`、冻结配置 `a0232cc4`。两份 SDK 的链接核对了入口到
+Host timer 覆盖的调用边、原 timer 启动和 IRQ 通知边界。Host 实际
+ASan／UBSan 用例 1722 项及工具用例 1900 项通过。构建、入场和软件
+证据索引在 `artifacts/ws63-audio/rx-entry-wake-sdk-20261205/evidence-index.json`，
+2335 项核对通过，SHA-256
+`de8cdef624aa49d58dc4ab5db3a24f11f0c87a704cc531f6f95ba1e01620289a`。
+
+| 节点 | 实验角色 | 签名大小 | SHA-256 |
+| --- | --- | ---: | --- |
+| node1 | G305 | 1765056 B | `cc604f8c908acfa80c0ee2ec5aca9f21e9d4e3dfb23854fc126384ee2b3bcdfa` |
+| node2 | T301 | 1765184 B | `2370831738d8892974e4fd25463fa68b2b8c3ff62468dad5e034dc6c64782df0` |
+
+一轮双向加密 320 B／10 ms，两段源每板均完成。四段源首末跨度为
+2.989915～3.019944 秒。40 秒为 UART 观察时间，零重试。基线取原 RX
+先行的 `3ca9cafa3` 实板，前置 TX 的失败报告保持独立。
+
+| 指标 | G305 原 RX 先行 → 入口覆盖 | T301 原 RX 先行 → 入口覆盖 |
+| --- | ---: | ---: |
+| 本地发送窗口过期 | 203 → 180 | 276 → 131 |
+| 其中领取前已过窗 | 44 → 80 | 164 → 30 |
+| 正式接收并消费 | 270 → 433 | 371 → 415 |
+| 周期准入迟到 | 51 → 18 | 1 → 1 |
+| 周期派发迟到 | 5 → 18 | 16 → 2 |
+| 补零 | 323 → 163 | 224 → 182 |
+
+G305 和 T301 分别观察到 9 和 225 次入口实际 arm，对应全部 Host arm
+1229 和 1053 次。两端实现相同，现有计数只覆盖成功提前装载的动作。
+两端机会差异仍待区分。T301 保留的两条派发迟到仍在目标过去 1368 和
+1267 µs 后才装载，实际超期 19 和 46 µs。剩余派发迟到中，G305 有三条
+保留记录关联同一 timer 目标和 token，均在目标后才装载。这些现场说明
+晚装载条件仍可发生。其余派发晚、底层缺口及接收异常继续保留各自口径。
+总体验收仍 FAIL。单轮数据只支持继续保留该候选及换角复验。
+
+同板同票号 G305 第二代 ticket 303 的原收集截止为 `6567004 µs`。
+安全复核阶段于 `6566777 µs` 进入，原生 SDU 领取前沿为 `6567691 µs`。
+入场调度记录中的 IRQ47 区间 `6566800～6567363 µs` 覆盖截止，随后
+任务 6 的区间为 `6567406～6567559 µs`。本票的领取已经超期 687 µs。
+原来领取后的 TX cost window 未记录 IRQ，这次越过截止在该窗口开始前
+发生。该证据定位一条实际的迟到边界，可用于追查无线事件与源作业相位。
+它无法给出整个 IRQ 的子回调独占时间或说明其他票号的根因。
+
+独立对账确认 1205 帧公开接受，848 帧正式交付并实际消费，345 次补零。
+本地 TX 过窗 311，底层安全退休 894 且标记 UNCONFIRMED。正式回调内容
+错误、重复和 ISR 回调为 0，16 个回调样本的 CRC 独立匹配。13 个符合
+条件的 STOP 尾帧全部消费。两端 STOP、再次 START、RELEASE 完成。
+公开池和原生资源静止，底层 credit 各恢复到 2。所读 Host 栈阶段峰值
+为 G305 的 3624 B 和 T301 的 3928 B，容量 8192 B，记录中溢出为 0。
+两块板应用区逐字节回读、实际代码和退场所有权检查通过，均保留本次镜像，
+CPU 运行。309 和 E310 操作为 0。RF CRC 解码、空口同包关联、校准时延
+测量均为 0。换角、异常恢复、普通 SLE、长测及 M0～M5 继续开放。
+
+实板索引 `artifacts/ws63-audio/rx-entry-wake-hardware-20261205/evidence-index.json`
+核对 211 项，SHA-256
+`c1825c8a4df18bba3a7235edfeb24430995b7d5a54a90b0be09810d4bc7f1f4c`。
+`same-role-comparison.json` 保存三个同角色镜像的独立 UART 哈希、
+逐代派发计数、入口实际 arm 和失败票号的分账。
+
+```sh
+out=artifacts/ws63-audio/rx-entry-wake-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$out/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$out" /tmp/ws63-rx-entry-wake-accounting.json --round 2
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-rx-entry-wake-g305-20261205 \
+  --output /tmp/ws63-rx-entry-wake-distribution.json --budget-partition --preclaim --replay-current
+```
