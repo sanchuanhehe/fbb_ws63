@@ -7488,3 +7488,17 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
   artifacts/ws63-audio/control-body-prepared-input-g301-20261205 \
   --output /tmp/ws63-preselection-replay.json --budget-partition --preclaim --replay-current
 ```
+
+### SDK 与实板对照冻结
+
+源码 `12cc77e1c` 的两份签名 SDK 通过构建、算术、定时及会话所有权核查。
+最终 ELF 中 `audio_iob_collect_project_origin` 的 128 B 完整窗口复制消失，
+保留 32 B 的相邻开启点复制。`collect_at_cutover` 的 128 B 完整窗口复制也
+消失。两函数入口栈分别由 256 B、288 B 降至 128 B、160 B，属于所选函数的
+静态栈分配。Host 与 Controller 库原厂成员和顺序核对一致。
+
+`tools/ws63_audio/configs/pcm-collect-candidate-workspace-hardware.json` 固定
+G301/T305 一轮，双向加密 320 B／10 ms，两端各两段名义 3 秒源、40 秒观察、
+零重试。应用范围为 `[0x230000,0x3e0000)`，烧录速率 230400。入场时两板
+当前旧镜像及应用填充逐字节读回，SRAM／TCM、实际分发表、资源核验通过，
+CPU 运行。原先的失败轮次、原门槛与原失约计数保留。
