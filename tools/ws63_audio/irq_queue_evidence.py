@@ -88,19 +88,23 @@ def linked(build):
         from controller_clock_evidence import NAMES,entry_clock_checks
         from kernel_context_evidence import image_layout,selected_functions
         from wake_budget_evidence import _sites
-        names=NAMES[:3]+('irq_entry_span','ws63_native_llcp_irq_clock_read',
-            'OsIntConsumeTimeExit','service_irq_queue_report')
-        selected=selected_functions(image_layout(build),assembly,names)
+        layout=image_layout(build)
+        span,=[item['name'] for item in layout['functions'] if re.fullmatch(
+            r'irq_entry_span(?:\.constprop\.\d+)?',item['name'])]
+        names=NAMES[:3]+(span,'ws63_native_llcp_irq_clock_read','OsIntConsumeTimeExit')
+        selected=selected_functions(layout,assembly,names)
         checks,return_pc=entry_clock_checks(selected)
-        clock_copy=selected['irq_entry_span']['instructions']
+        clock_copy=selected[span]['instructions']
         getter=selected['ws63_native_llcp_irq_clock_read']['instructions']
         checks['one_existing_raw_copy']=len(_sites(clock_copy,'ws63_native_llcp_irq_clock_read'))==1
-        checks['existing_exit_owns_copy']=len(_sites(selected['OsIntConsumeTimeExit']['instructions'],'irq_entry_span'))==1
-        checks['no_new_clock_or_callback']=not any(op=='jalr' or re.search(r'<[^>]*(?:tcxo|dts_gle_read|clock_latch|printk|alloc|notify)[^>]*>',arg)
-            for _,op,arg in clock_copy+getter)
+        checks['existing_exit_owns_copy']=len(_sites(selected['OsIntConsumeTimeExit']['instructions'],span))==1
+        copy_calls=[arg.split()[-1] for _,op,arg in clock_copy if op in ('jal','jal16','call','tail','jalr')]
+        getter_calls=[arg.split()[-1] for _,op,arg in getter if op in ('jal','jal16','call','tail','jalr')]
+        checks['copy_and_context_only']=copy_calls==['<ws63_native_llcp_irq_clock_read>'] and getter_calls==['<osal_in_interrupt>','<__wrap_memcpy>']
+        checks['fixed_getter_extent']=any(op=='li' and arg=='a2,32' for _,op,arg in getter)
         checks['task_output_present']=b'SERVICE_IRQ_ENTRY_CLOCK version=1 ' in (build/'ws63-audio.bin').read_bytes()
         if not all(checks.values()):raise ValueError('IRQ entry-clock linked ABI mismatch: '+repr(checks))
-        audit['entry_clock']=dict(version=1,return_pc=return_pc,checks=checks,extra_clocks=0)
+        audit['entry_clock']=dict(version=1,return_pc=return_pc,selected_copy=span,checks=checks,extra_clocks=0)
     return audit
 
 def runtime_dispatch(build,data):
