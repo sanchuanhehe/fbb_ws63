@@ -113,7 +113,7 @@ static void inverse_fine_phase_boundaries(void)
 
 static void g_identity_boundaries(void)
 {
-    static const int32_t edges[]={-8001,-8000,-7999,0,7999,8000,8001};
+    static const int32_t edges[]={-0x20000000,-0x1fffffff,-8001,-8000,-7999,0,7999,8000,8001,0x1fffffff};
     audio_radio_reference r=ref();
     r.role=0;
     r.local_fine_us=0;
@@ -124,7 +124,7 @@ static void g_identity_boundaries(void)
             uint32_t coarse=(r.local_tick+(uint32_t)edges[i])&AUDIO_RADIO_MASK;
             for(uint16_t fine=0;fine<125u;++fine) {
                 audio_radio_instant local={coarse,fine},out;
-                int32_t distance=edges[i]*125+fine;
+                int64_t distance=(int64_t)edges[i]*125+fine;
                 if(distance < -1000000 || distance > 1000000) {
                     inverse_rejected(&r,3,110000,local,AUDIO_E_ARGUMENT);
                 } else {

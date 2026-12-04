@@ -37,12 +37,6 @@ static inline int32_t coarse_delta(uint32_t target,uint32_t base)
     return (int32_t)(wrapped^half)-(int32_t)half;
 }
 
-static inline int inverse_distance_valid(int32_t ticks,int32_t fine)
-{
-    const int32_t limit=(int32_t)AUDIO_RADIO_PROJECTION_MAX_TICKS;
-    return ticks>=-limit && (ticks<limit || (ticks==limit && !fine));
-}
-
 audio_result audio_radio_unproject(const audio_radio_reference *r,uint32_t generation,
     uint64_t now,audio_radio_instant local,audio_radio_instant *out)
 {
@@ -50,21 +44,16 @@ audio_result audio_radio_unproject(const audio_radio_reference *r,uint32_t gener
        local.fine_us>=AUDIO_RADIO_TICK_US) return AUDIO_E_ARGUMENT;
     audio_result result=reference_valid(r,generation,now);
     if(result!=AUDIO_OK) return result;
-    int32_t ticks=coarse_delta(local.coarse,r->local_tick);
-    /* A validated G reference has equal ticks and zero fine offset. The
-     * distance gate still applies, including at the coarse counter wrap. */
-    if(!r->role) {
-        if(!inverse_distance_valid(ticks,local.fine_us))return AUDIO_E_ARGUMENT;
-        *out=local;
-        return AUDIO_OK;
-    }
+    uint32_t offset=local.coarse-r->local_tick;
     int32_t fine=(int32_t)local.fine_us-r->local_fine_us;
-    /* Fine phases span less than one tick. One borrow gives the floor
-     * representation and lets us check the closed range lexicographically. */
-    if(fine<0) { fine+=(int32_t)AUDIO_RADIO_TICK_US;--ticks; }
-    if(!inverse_distance_valid(ticks,fine))return AUDIO_E_ARGUMENT;
+    if(fine<0) { fine+=(int32_t)AUDIO_RADIO_TICK_US;--offset; }
+    /* After any fine borrow, bias by the negative endpoint in the 30-bit
+     * counter domain. The closed distance range becomes one unsigned interval. */
+    const uint32_t span=2u*AUDIO_RADIO_PROJECTION_MAX_TICKS;
+    uint32_t biased=(offset+AUDIO_RADIO_PROJECTION_MAX_TICKS)&AUDIO_RADIO_MASK;
+    if(biased>span || (biased==span && fine))return AUDIO_E_ARGUMENT;
     audio_radio_instant value={
-        (r->remote_tick+(uint32_t)ticks)&AUDIO_RADIO_MASK,(uint16_t)fine};
+        (r->remote_tick+offset)&AUDIO_RADIO_MASK,(uint16_t)fine};
     *out=value;return AUDIO_OK;
 }
 

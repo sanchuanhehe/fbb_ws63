@@ -7892,3 +7892,10 @@ PYTHONPATH=tools/ws63_audio python3 "$a/publication-clock-driver.py" "$a" /tmp/w
 主机 ASan／UBSan 1722 项通过。新增 G 边界用例覆盖两端 30 bit 回绕、全部
 125 种细相位、±1 秒端点、无效参考、旧代次和失败时输出未写入。既有差分模型
 仍与历史算法比较。原始日志在 `artifacts/ws63-audio/g-identity-software-20261205/`。
+
+`e1f43f2e5` 的 ELF 中，按角色分支带来的参数栈读写和函数内部调用抵消了
+G 侧简化，原候选保留作为编译证据。后续实现把借位后的距离放在 30 bit
+环上，以负端点为起点检查单个无符号闭区间，两个角色共用该路径。负端
+允许正细相位，正端仅允许细相位为零。输入及参考校验保持在写出之前。
+该版主机 ASan／UBSan 1722 项通过，日志在
+`artifacts/ws63-audio/radio-inverse-distance-software-20261205/`。
