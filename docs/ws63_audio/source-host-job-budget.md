@@ -55,8 +55,48 @@ sink 目标，进入现有 flush 路径却传入空指针，导致再走一次�
 为 `ece9eed046625ebeb0fbb7e91996a5fb0caf387bb8e09b8a8286d2b2c6711d7c`
 和 `5a719f30931c382355c49428b7e11b29be698742ed5d2d22f3798520170d0462`。
 两个 ELF 的所选 Host 和 relay 栈链仍为 848 B 和 496 B。构建证据位于
-`artifacts/ws63-audio/source-host-claim-prearm-sdk-20261204/`。以下两轮
-实板使用 `c7d395b3` 镜像，定时器选择优化的实板效益待验证。
+`artifacts/ws63-audio/source-host-claim-prearm-sdk-20261204/`。
+
+冻结提交 `fd01fdd83` 的两种角色均完成 PCM 采集，实际源首末跨度为
+2.989975～3.040263 秒，40 秒为 UART 观察窗口。两轮原质量均 FAIL。
+2412 帧公开接受，1056 帧正式交付并实际消费，1290 次补零。32 份有界
+回调样本独立重算 CRC 一致。12 帧 STOP 尾帧全部消费，公开池无残留，
+无回调后取消或过期。1326 次底层安全退休为 UNCONFIRMED。
+
+| 映射 | G 实际消费 | T 实际消费 | G 发送窗口过期 | T 发送窗口过期 |
+| --- | ---: | ---: | ---: | ---: |
+| G301/T305 | 228 | 282 | 246 | 294 |
+| G305/T301 | 65 | 481 | 85 | 461 |
+
+1086 次发送窗口过期中，690 次在进入收集处理时已经过期。与上一候选
+同样两个映射的 1161 次相比，减少 75 次，但角色、板间和轮间分布差异很大。
+两轮可逐票比较的 16 个样本中，5 个过窗。首次跨窗发生在 Host 领取到
+flush 入口两次，另三次分别在会话复核、更新检查后到原生领取，以及 core
+入口到派发。记录的是同板墙钟区间，各阶段的 CPU、抢占和 IRQ 贡献尚未分离。
+本次有限样本未能建立定时器复用的可靠收益。公开有效性检查中的 67 次
+HOST_LATE 单独记账，未据此定位原生空口损失或逐次补零原因。
+
+换角轮的原始退场状态保持 `runtime-failed-no-later-round`。资源快照已
+确认两板退休并恢复 CPU。23121301 的完整 AP1 回读在 `0x24c6b8` 报错，
+文件只保存 112 KiB，逐字节等于期望镜像前缀，且没有当次 CPU 末态和
+dispatch。该轮诊断仍失败，媒体轮未重跑。随后独立回读确认 23121301 的
+完整应用、SRAM、TCM 和中断分发表身份。新只读工具在 23121305 也完成
+全部范围和 CPU 末态检查。两份补证与实际 UART 分发索引一致，两板在
+最终所有权快照中均已退休、CPU 运行。此补证只供下一候选安全准入，
+不改写原始轮次或验收判据。
+
+原始失败、只读补证和独立对账位于
+`artifacts/ws63-audio/source-host-claim-prearm-hardware-20261204/`。封存
+439 个文件，索引 SHA-256 为
+`75896356bf1e21e824033eb4299e8140084add6dbe7b9eb04a5ed8e516dd92c0`。
+本轮只有 301／305 参与。新增 RF CRC 包和同包关联均为 0。校准端到端
+时延、交付门槛、异常恢复和长测保持未完成。
+
+```sh
+base=artifacts/ws63-audio/source-host-claim-prearm-hardware-20261204
+python3 tools/ws63_audio/verify_evidence.py index "$base/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$base" /tmp/ws63-prearm-accounting.json
+```
 
 2026-12-04 Host 领取被临时拒绝时保留当前 PCM 帧
 
