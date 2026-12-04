@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "parent_config": "tools/ws63_audio/configs/pcm-source-host-early.json",
+  "parent_config_sha256": "be62e0aca1335a76db72d94762817fea94a31a4c6168937812aabb6dd7648968",
+  "parent_round": 2,
+  "prior_capture": "artifacts/ws63-audio/source-host-early-hardware-20261204",
+  "prior_index_sha256": "899a70f42a0d6f6b65cf27aaecac0c1eaa8412f3117987c53e0932e04b4ff7f4",
+  "prior_interrupted_round_sha256": "ef57ff55374df509c12097ebb2c3d2fd0aec0a4cf829987e064b8483f958a133",
+  "prior_postflight_sha256": "4d9d5a83cf366a786074492b3f2ecfb9c91e3c78ca7af0397d95faa4d2c41068",
+  "prior_custody_sha256": "7c0c2ad9303163bd77d1f4485898f95ec23b3793585bb6162ca2beab1b6a982d",
+  "capture": "control-source-host-early-role-swap-g305-20261204",
+  "evidence": "artifacts/ws63-audio/source-host-early-role-swap-20261204",
+  "G": "23121305",
+  "T": "23121301",
+  "planned_controlled_PCM_rounds": 1,
+  "hardware_retries": 0,
+  "reflash": false,
+  "allow_controlled_boot_reset": true,
+  "RF_capture": false,
+  "capture_and_postflight_separate_commands": true,
+  "gate": "Use the parent matrix native, media, image and retirement checks unmodified. Preserve the interrupted capture independently. Do not repeat this observation after a second process or quality failure.",
+  "full_acceptance": false
+}
