@@ -7881,3 +7881,14 @@ python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 python3 tools/ws63_audio/source_owner_accounting.py "$a" /tmp/ws63-single-clock-accounting.json --round 2
 PYTHONPATH=tools/ws63_audio python3 "$a/publication-clock-driver.py" "$a" /tmp/ws63-single-clock-publication.json
 ```
+
+### G 侧无线时刻反投影
+
+原生 Host 时钟在 IRQ 锁内调用 `audio_radio_unproject()`。参考通过代次、
+年龄、字段和角色检查后，G 侧的两组粗时钟相同，细相位为零。新路径在通过
+原有 ±1 秒距离检查后直接返回输入时刻。T 侧继续计算有符号细相位和借位。
+锁存、样本新鲜度、准入、r1、缓存及 credit 策略沿用单时钟候选配置。
+
+主机 ASan／UBSan 1722 项通过。新增 G 边界用例覆盖两端 30 bit 回绕、全部
+125 种细相位、±1 秒端点、无效参考、旧代次和失败时输出未写入。既有差分模型
+仍与历史算法比较。原始日志在 `artifacts/ws63-audio/g-identity-software-20261205/`。

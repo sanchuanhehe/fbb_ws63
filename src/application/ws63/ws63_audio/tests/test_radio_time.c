@@ -110,6 +110,37 @@ static void inverse_fine_phase_boundaries(void)
         }
     }
 }
+
+static void g_identity_boundaries(void)
+{
+    static const int32_t edges[]={-8001,-8000,-7999,0,7999,8000,8001};
+    audio_radio_reference r=ref();
+    r.role=0;
+    r.local_fine_us=0;
+    for(unsigned wrap=0;wrap<2;++wrap) {
+        r.local_tick=wrap?AUDIO_RADIO_MASK-1u:1u;
+        r.remote_tick=r.local_tick;
+        for(size_t i=0;i<sizeof(edges)/sizeof(edges[0]);++i) {
+            uint32_t coarse=(r.local_tick+(uint32_t)edges[i])&AUDIO_RADIO_MASK;
+            for(uint16_t fine=0;fine<125u;++fine) {
+                audio_radio_instant local={coarse,fine},out;
+                int32_t distance=edges[i]*125+fine;
+                if(distance < -1000000 || distance > 1000000) {
+                    inverse_rejected(&r,3,110000,local,AUDIO_E_ARGUMENT);
+                } else {
+                    assert(audio_radio_unproject(&r,3,110000,local,&out)==AUDIO_OK);
+                    assert(out.coarse==local.coarse && out.fine_us==local.fine_us);
+                }
+            }
+        }
+    }
+    audio_radio_instant local={r.local_tick,1};
+    inverse_rejected(&r,2,10000,local,AUDIO_E_STALE);
+    inverse_rejected(&r,3,110001,local,AUDIO_E_STALE);
+    ++r.local_fine_us;
+    inverse_rejected(&r,3,10000,local,AUDIO_E_DATA);
+}
+
 int main(void)
 {
     audio_radio_reference r=ref();audio_radio_instant out;
@@ -153,5 +184,6 @@ int main(void)
     }
     inverse();
     inverse_fine_phase_boundaries();
+    g_identity_boundaries();
     puts("Radio reference arithmetic PASS; no dispatch/latency/airtime proof");return 0;
 }
