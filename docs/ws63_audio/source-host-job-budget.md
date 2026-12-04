@@ -7145,3 +7145,73 @@ PCM 交付的影响，需在同映射同配置下核验。
 CCACHE_DIR=/tmp/ws63-collect-opening-ccache cmake --build /tmp/ws63-preclaim-trace-build -j 10
 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build --parallel 10 --output-on-failure
 ```
+
+`c801e038` 两份 PCM SDK 均通过全部链接检查。两端实际 ELF 中的读回函数
+位于 SRAM，原厂 START 返回后可达，启动前独立复核仍保留。核对真实图字
+偏移表、半字读指令、四次循环和 tail/control 路径。正常成功路径的 START
+后 SED 半字读取从原 13 次变为 7 次，控制位及 LM 验证仍在。签名分别为
+1765184 B 和 1765376 B，SHA-256 为
+`fcebbd0d19cf58202ae8981f071ca61f7c57c77f34a12b953b430553f32438a0` 和
+`f06340a630130eeae1b0bfac36f803462ea0509f5a7dd32fb80c0ce9520cce98`。
+两端 Host 与 Controller 库的有序成员和内容与对照一致。
+
+`bccd25d3` 冻结同映射 G301/T305 一轮，230400 baud，应用范围
+`[0x230000,0x3df000)`，每板两段名义 3 秒、40 秒 UART 观察，零重试。
+按原冻结标准执行。上一篇 T305 timer1 关联失败保留，通过新预检只确认
+原资源静止和两板 CPU 恢复。软件、链接核验和预检的 2341 项索引均匹配，
+SHA-256 为 `a8782568fc026a88162f95e03f24c52061ea143fcef90c88b70ca3fcb4a5e76d`。
+改动的有限实板观测复用既有 `IOB_UPDATE_COST`。原厂返回至 wrapper 返回的
+区间含后续所有者、map 和参数读回校验，仍是本板墙钟的一部分。
+
+一次冻结实板轮次已完成，G301/T305，两端均为加密 16kHz／16bit／单声道
+320B／10ms。G 的两段源首末跨度为 2.989958／2.989971 秒，T 为
+3.010371／3.020104 秒。40 秒为 UART 观察窗。本轮零重试。两板通过完整
+应用区读回、CPU 恢复和退休后资源静止检查，保留现写候选。309 和 E310
+未参与，本轮新增空口 CRC 解码和 RF 关联均为零。
+
+| 观测 | G23121301 | T23121305 | 合计 |
+| --- | ---: | ---: | ---: |
+| 源生成及公开接受 | 600 | 605 | 1205 |
+| 对端 PCM 在本板正式交付并消费 | 357 | 405 | 762 |
+| 本板补零 | 235 | 195 | 430 |
+| 本板发送过窗 | 179 | 186 | 365 |
+| 本板发送 BUSY | 0 | 1 | 1 |
+| 安全退休但发送结果未确认 | 421 | 418 | 839 |
+| 已交付 STOP 尾帧消费 | 5 | 6 | 11 |
+
+正式回调无内容错误、重复或 ISR 回调。16 个留存 PCM CRC 独立核对匹配，
+正式交付后的取消及过期均为零。RX 准入过期 35 次，派发过期 25 次，
+另有 2 次其他准入拒绝。仍无逐帧证据将全部补零对应到发送端过窗、底层
+缺失或接收端过期。两板按原状态机完成正常 OPEN、首事件 live map、
+STOP、同通道再次 START 及最终 RELEASE，每次末尾 credit 都回到 2。
+独立诊断和资源检查通过。原质量结果保持 FAIL。
+
+原厂 START 返回至 wrapper 返回的四个生成后样本保留活动身份，前版事件
+43／79，本版 44／81。G 侧墙钟 76／95 → 80／82 µs，T 侧
+89／67 → 81／74 µs。两版范围重叠，这次实测未确认耗时收益。正式交付
+由上一轮 839 降到 762，补零 357 → 430，发送过窗 255 → 365。每版本
+只有这一轮同映射对照，无法将变化归因于读回改动。源码上的确定收益限于
+同份证据核验和消除六次 SED 读操作。
+
+八个有界领取前样本均未跨截止。另对四个原发送拒绝样本确认及时选窗、
+进入原生发布时已过窗，且同票 IRQ47 区间覆盖原截止。G 票号 302，
+T 票号 305／312／316，均观察到队列索引模增量 2。所见 IRQ47 外层跨窗
+持续存在，仍无法识别其中唯一的内部分发，也无法外推到全部过窗。保留
+发布前等待、接收端准入／派发、安全恢复、校准时延和长测为独立问题。
+
+本轮完整日志和驱动在 `artifacts/ws63-audio/native-post-map-readback-hardware-20261205/`。
+`round-01.json` 保存实际命令及应用区 SHA-256，`independent-readback.json`
+核对签名字节和擦除尾，`post-map-comparison.json` 保留原值和本轮墙钟，
+`publish-cutoff-irq-evidence.json` 保存同票发布跨窗。独立证据索引
+214／214 项匹配，SHA-256 为
+`dd47ca64c8126745585f7de0798605249ecb3afece276f4a1f97a02cf9f0fe1c`。
+
+```sh
+base=artifacts/ws63-audio
+a="$base/native-post-map-readback-hardware-20261205"
+python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$a" /tmp/ws63-post-map-owner.json --round 1
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  "$base/control-native-post-map-readback-g301-20261205" \
+  --output /tmp/ws63-post-map-distribution.json --budget-partition --preclaim --replay-current
+```
