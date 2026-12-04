@@ -369,10 +369,22 @@ static void borrowed_views(void)
         assert(audio_iob_periodic_sdu_view(&g,13,n,length?data:NULL,length,&v)==AUDIO_OK);
         unsigned start=n*240u,amount=length>start?length-start:0;if(amount>240)amount=240;
         unsigned capacity=n==2?160u:240u,segment=n==0?2u:n==1?4u:6u;
-        assert(v.data==(amount?data+start:NULL) && v.length==amount && v.data_capacity==capacity &&
+        assert(v.fragments==3 && v.data==(amount?data+start:NULL) && v.length==amount && v.data_capacity==capacity &&
             v.head[0]==(uint8_t)((amount%32u)*8u+segment) && v.head[1]==amount/32u && v.head[2]==13);
     }
     assert(!memcmp(data,before,sizeof(before)));memset(&canary,0xa5,sizeof(canary));v=canary;
+    assert(audio_iob_periodic_sdu_view_bounded(&g,13,0,data,640,2,&v)==AUDIO_E_UNSUPPORTED &&
+        !memcmp(&v,&canary,sizeof(v)));
+    assert(audio_iob_periodic_sdu_view_bounded(&g,13,0,data,640,0,&v)==AUDIO_E_ARGUMENT &&
+        !memcmp(&v,&canary,sizeof(v)));
+    const audio_iob_periodic_geometry one={320,320},two={640,320};
+    assert(audio_iob_periodic_sdu_view_bounded(&one,0,0,data,320,1,&v)==AUDIO_OK &&
+        v.fragments==1 && v.data==data && v.data_capacity==320 && v.length==320 &&
+        v.head[0]==0 && v.head[1]==10 && v.head[2]==0);
+    assert(audio_iob_periodic_sdu_view_bounded(&two,0,1,NULL,0,2,&v)==AUDIO_OK &&
+        v.fragments==2 && !v.data && v.data_capacity==320 && !v.length &&
+        v.head[0]==6 && v.head[1]==0 && v.head[2]==0);
+    v=canary;
     assert(audio_iob_periodic_sdu_view(&g,32,0,data,640,&v)==AUDIO_E_ARGUMENT && !memcmp(&v,&canary,sizeof(v)));
     assert(audio_iob_periodic_sdu_view(&g,0,3,data,640,&v)==AUDIO_E_ARGUMENT && !memcmp(&v,&canary,sizeof(v)));
     assert(audio_iob_periodic_sdu_view(&g,0,0,data,641,&v)==AUDIO_E_ARGUMENT && !memcmp(&v,&canary,sizeof(v)));

@@ -85,19 +85,28 @@ audio_result audio_iob_periodic_shape_get(const audio_iob_periodic_geometry *g,
         .fragments=(uint8_t)count,.segment=(uint8_t)segment};
     return AUDIO_OK;
 }
-audio_result audio_iob_periodic_sdu_view(const audio_iob_periodic_geometry *g,
-    uint8_t ordinal,unsigned fragment,const uint8_t *sdu,size_t length,audio_iob_periodic_view *out)
+audio_result audio_iob_periodic_sdu_view_bounded(const audio_iob_periodic_geometry *g,
+    uint8_t ordinal,unsigned fragment,const uint8_t *sdu,size_t length,
+    unsigned fragment_cap,audio_iob_periodic_view *out)
 {
     if(!g || !out || (!sdu && length) || ordinal>31 || overlap(g,sizeof(*g),out,sizeof(*out)) ||
-       overlap(sdu,length,out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+       overlap(sdu,length,out,sizeof(*out)) || !fragment_cap ||
+       fragment_cap>AUDIO_IOB_PERIODIC_FRAGMENT_LIMIT)return AUDIO_E_ARGUMENT;
     audio_iob_periodic_shape shape;audio_result result=audio_iob_periodic_shape_get(g,fragment,&shape);
     if(result!=AUDIO_OK)return result;
+    if(shape.fragments>fragment_cap)return AUDIO_E_UNSUPPORTED;
     if(length>g->max_sdu_bytes)return AUDIO_E_ARGUMENT;
     size_t amount=length>shape.data_offset?length-shape.data_offset:0;
     if(amount>shape.data_capacity)amount=shape.data_capacity;
     audio_iob_periodic_view v={.data=amount?sdu+shape.data_offset:NULL,.length=(uint16_t)amount,
-        .data_capacity=shape.data_capacity};
+        .data_capacity=shape.data_capacity,.fragments=shape.fragments};
     head(v.head,v.length,shape.segment,ordinal);*out=v;return AUDIO_OK;
+}
+audio_result audio_iob_periodic_sdu_view(const audio_iob_periodic_geometry *g,
+    uint8_t ordinal,unsigned fragment,const uint8_t *sdu,size_t length,audio_iob_periodic_view *out)
+{
+    return audio_iob_periodic_sdu_view_bounded(g,ordinal,fragment,sdu,length,
+        AUDIO_IOB_PERIODIC_FRAGMENT_LIMIT,out);
 }
 audio_result audio_iob_periodic_sdu_encode(const audio_iob_periodic_geometry *g,
     uint8_t ordinal,unsigned fragment,const uint8_t *sdu,size_t length,

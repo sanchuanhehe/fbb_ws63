@@ -68,9 +68,15 @@ typedef struct {
     uint16_t length; /* business DATA only; native body would add sizeof(head) */
     uint16_t data_capacity; /* configured slice maximum, not current short N */
     uint8_t head[AUDIO_IOB_PERIODIC_BODY_HEAD];
+    uint8_t fragments;
 } audio_iob_periodic_view;
 audio_result audio_iob_periodic_sdu_view(const audio_iob_periodic_geometry *,
     uint8_t sdu_in_group,unsigned fragment,const uint8_t *sdu,size_t length,audio_iob_periodic_view *);
+/* The transport's cap limits the complete SDU, even when requesting only its
+ * first view. SUCCESS returns that view and the validated total fragment count. */
+audio_result audio_iob_periodic_sdu_view_bounded(const audio_iob_periodic_geometry *,
+    uint8_t sdu_in_group,unsigned fragment,const uint8_t *sdu,size_t length,
+    unsigned fragment_cap,audio_iob_periodic_view *);
 typedef struct {
     uint16_t data_offset,data_capacity,body_capacity;
     uint8_t fragments,segment;
