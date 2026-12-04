@@ -7288,3 +7288,66 @@ python3 tools/ws63_audio/irq_queue_evidence.py "$base/build-irq-entry-clock-node
 两板仍运行已通过普通 SLE／空 ISO 的固件。先冻结新 PCM 轮次后再获取
 同票时间对，保留原 PCM 质量失败。有效交付率、消耗时延、安全、AUTO、
 恢复和长测未获新证据，M0～M5 仍开放。
+
+### 2026-12-05 同票 IRQ47 时钟分段实板结果
+
+`df1771dd` 冻结 G301/T305 一轮。两端 320B／10ms 加密 PCM，原媒体和
+无线参数保持，额外擦除页逐板双读备份。原空 ISO 候选的 13 项资源重新
+读回归零后，才烧录两端 `[0x230000,0x3e0000)` 应用。每板两段源实际
+首末帧跨度为 2.989884～3.030249 秒，40 秒只用于 UART 观察。零重试，
+未操作 309 或 E310，新增 RF CRC 与唯一关联均为 0。
+
+| 指标 | G301 | T305 | 合计 |
+| --- | ---: | ---: | ---: |
+| 公开接受 | 600 | 603 | 1203 |
+| 本板收到的正式应用回调帧 | 351 | 452 | 803 |
+| 本板数字 sink 消费帧 | 351 | 451 | 802 |
+| 本板补零 | 239 | 146 | 385 |
+| 本板发送过窗 | 138 | 185 | 323 |
+| 安全退休且发送结果未确认 | 462 | 418 | 880 |
+| 已交付后播放游标过期 | 0 | 1 | 1 |
+| 已交付 STOP 尾帧消费 | 6 | 4 | 10 |
+
+16 个留存 PCM CRC 独立重算相符，内容、重复、ISR 应用回调计数均为零。
+T305 第一段明确报告 218 次交付、217 次消费、1 次交付后过期、0 次取消，
+该段跳过一个播放位置。签名 SDK 中 `sink_poll` 只有游标已经越过以及显式
+期限已过两个分支增加 `rx_expire_after`，后者还增加生命周期
+`CONSUMPTION expired`。本板寿命计数显式期限为 0，故可以将这 1 次定位到
+播放游标越过分支。10 帧正常 STOP 尾帧均消费，尾帧过期为 0。该帧的
+具体序号、任务延迟起因和跨端校准延迟没有证据。原质量及正式两代总体
+判据保持 FAIL。
+
+各板 8 个队列窗口记录均完整，11 个取得有效时钟分段。原生时钟括号
+2～4 µs，观察到的读钟后段为 335～612 µs。T305 第二代票 302 从选择完成到
+IRQ47 进入经过 1316 µs，其中同票保存的任务 6 区间有 484 µs 在该段中。
+外层 IRQ47 为 558 µs，依次为读钟前 6 µs、原生时钟括号 2 µs、读钟后
+550 µs。其原收集截止落在读钟后 140 µs。IRQ 退出到原生发布入口仍为
+403 µs。进入 IRQ 的队头已就绪，类型 5，实际回读指向
+`evt_prog_start_isr`，索引模前进 1。这个队头证据及时间分段仍无法给出
+唯一内部回调执行、独占成本或总体原因。G301 同代票 312 则在 native
+拷贝后比原截止晚 1 µs，发布为 0，已记录的 IRQ47 在拷贝后 10 µs 才进入。
+该票与 T305 的发布前跨窗分账。
+
+原严格诊断仍 FAIL。G301 第二代票 303 的源到期为 6513002 µs，保留的
+同代邻近 Host timer 到期为 6511003 µs，解析保留 OTHER_DEADLINE，源定时器
+的同票 arm 和派发证据不完整。两路定时器总体退休核对通过。T305 的 1 帧
+游标过期使原正式门槛失败。两板实际 STOP、同通道再次 START、RELEASE、
+credit 各 2，以及应用、SRAM／TCM、实际 IRQ 分发表和 TaskCB 核验完成。
+两板保留本轮签名镜像，CPU 运行。对照的前一轮有 762 帧交付并消费；
+本轮的有限差异无法归因到观测改动。该结果保留为一个失败轮次，未跑额外
+轮次以改变结论。下一阶段继续处理原生 START 派发和 Host 等待，当前
+控件覆盖率、媒体质量、校准、安全恢复、切换及 M0～M5 均保持原验收范围。
+
+证据根目录 `artifacts/ws63-audio/irq-entry-clock-hardware-20261205/`。
+`publication-clock-partition.json` 用实际 IRQ 表重建同票分段，
+`playout-retirement-branches.json` 核对签名源码的两个计数分支；
+`source-owner-accounting-01.json` 复算 CRC 和生命周期资源。
+索引 221／221 项独立匹配，SHA-256
+`830a68dd87bbf2c97d23475662b27ca553a05695ce1c6ca4c3c22d883eda05bf`。
+
+```sh
+a=artifacts/ws63-audio/irq-entry-clock-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
+python3 "$a/publication-clock-driver.py" "$a" /tmp/ws63-irq47-publication-replay.json
+python3 tools/ws63_audio/source_owner_accounting.py "$a" /tmp/ws63-irq47-owner-replay.json --round 1
+```
