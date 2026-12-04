@@ -112,12 +112,18 @@ def audit_irq_cost(build,*,rejected=False):
     layout=image_layout(build);assembly=(build/'linked.asm').read_text()
     names=('OsIntHandle','OsIntConsumeTimeEnter','OsIntConsumeTimeExit',
         'ws63_irq_cost_begin','ws63_irq_cost_end','ws63_service_timing_submit','irq_cost_switched','OsTaskSwitchCheck','LOS_TaskSwitchHookReg')
-    selected=selected_functions(layout,assembly,names+(
+    finalizers=tuple(x['name'] for x in layout['functions'] if
+        re.fullmatch(r'finish_cost(?:\.(?:constprop|isra)\.\d+)?',x['name']))
+    selected=selected_functions(layout,assembly,names+finalizers+(
         ('ws63_kernel_task_read','OsTaskEntry','LOS_CurTaskIDGet','LOS_TaskInfoGet') if rejected else ()))
     def sites(code,name):
         return [a for a,op,arg in code if op in ('jal','jal16','j','j16','call','tail','jalr') and
                 re.search(r'<'+re.escape(name)+r'>$',arg)]
     body=lambda n:selected[n]['instructions']
+    registry='LOS_TaskSwitchHookReg'
+    end=body('ws63_irq_cost_end')
+    linked_close=bool(sites(end,registry)) or any(
+        len(sites(end,n))==1 and bool(sites(body(n),registry)) for n in finalizers)
     dispatch=body('OsIntHandle');before=sites(dispatch,'OsIntConsumeTimeEnter');after=sites(dispatch,'OsIntConsumeTimeExit')
     handlers=[a for a,op,arg in dispatch if op=='jalr' and '<' not in arg and len(before)==len(after)==1 and
         _reachable(dispatch,before[0],a,set(after)) and _reachable(dispatch,a,after[0],set(before))]
@@ -133,7 +139,7 @@ def audit_irq_cost(build,*,rejected=False):
         task_slot_object4=layout['symbols'].get('g_pfnUsrTskSwitchHook',{}).get('size')==4,
         kernel_switch_reads_slot=layout['symbols'].get('g_pfnUsrTskSwitchHook',{}).get('address') in literal_loads(body('OsTaskSwitchCheck'))[0],
         task_registration_writes_same_slot=layout['symbols'].get('g_pfnUsrTskSwitchHook',{}).get('address') in literal_loads(body('LOS_TaskSwitchHookReg'),('sw',))[0],
-        cost_begin_end_use_registry=all(sites(body(n),'LOS_TaskSwitchHookReg') for n in ('ws63_irq_cost_begin','ws63_irq_cost_end')),
+        cost_begin_end_use_registry=bool(sites(body('ws63_irq_cost_begin'),registry)) and linked_close,
         task_hook_reads_actual_clock=bool(sites(body('irq_cost_switched'),'uapi_tcxo_get_us')),
         timed_owner_arms_and_ends=bool(sites(body('ws63_service_timing_submit'),'ws63_irq_cost_begin')) and bool(sites(body('ws63_service_timing_submit'),'ws63_irq_cost_end')))
     if rejected:
