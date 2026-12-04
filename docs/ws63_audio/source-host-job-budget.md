@@ -7899,3 +7899,15 @@ G 侧简化，原候选保留作为编译证据。后续实现把借位后的距
 允许正细相位，正端仅允许细相位为零。输入及参考校验保持在写出之前。
 该版主机 ASan／UBSan 1722 项通过，日志在
 `artifacts/ws63-audio/radio-inverse-distance-software-20261205/`。
+
+`dcdfcc508` 的两份签名 SDK 构建和 1906 项工具测试通过。每个 ELF 的原生
+Host 时钟仍在 IRQ 锁内调用 `audio_radio_unproject()`。排除相同的参考检查
+子程序，所审有效路径从 40／43 条降至 36／38 条（闭区间上端从 41／44
+条降至 37／39 条）。这是链接指令路径统计，执行时间仍待实测。记录及完整
+签名哈希位于 `artifacts/ws63-audio/radio-inverse-distance-frozen-20261205/`。
+
+`tools/ws63_audio/configs/pcm-radio-inverse-distance.json` 固定一次 G305/T301
+短测，与单时钟候选同角色、同周期和安全配置。每端两段名义 3 秒源，UART
+观察窗 40 秒。使用应用写入区间 `[0x230000,0x3e0000)` 及 230400 baud，
+在核对旧应用、UART 独占及资源安静后直接烧写。运行后检查内容、消费、
+STOP／START／RELEASE、credit 和装机应用。零自动重试，沿用原质量和诊断判据。
