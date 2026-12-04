@@ -6,7 +6,7 @@ from stack_audit import instructions,sections
 
 def paired_startup(expected):
     boot=[v.get('sle_only_boot_version',0) for v in expected.values()]
-    if len(boot)!=2 or any(type(v) is not int or v not in (0,1) for v in boot) or boot[0]!=boot[1]:
+    if len(boot)!=2 or any(type(v) is not int or v not in (0,1,2) for v in boot) or boot[0]!=boot[1]:
         raise ValueError('matching typed boot task policies required')
     values=[v.get('pcm_startup') for v in expected.values()]
     if values==[None,None]:return None
@@ -52,6 +52,10 @@ def linked_boot_tasks(elf,section_text,assembly,symbols,*,sle_only):
     boot=f.code('main')
     checks={name:edge(boot,name) for name in ('init_dev_addr','cmu_xo_trim_init')}
     if not all(checks.values()):raise ValueError('shared device address or clock initializer missing')
+    if sle_only:
+        for name in ('wifi_host_task','radar_driver_task','radar_feature_task'):
+            f.code(name)
+        checks['background_link_roots']=True
     return dict(sle_only=sle_only,table_address=start,table_bytes=size,tasks=tasks,checks=checks,
                 scope='linked startup rows and shared initializer calls',full_acceptance=False)
 

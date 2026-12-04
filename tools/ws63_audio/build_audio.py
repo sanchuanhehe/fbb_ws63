@@ -2948,7 +2948,7 @@ def main():
         'pcm_delivery_distribution_version':1 if a.pcm_receive_budget else 0,
         'pcm_time_observation_version':1 if a.pcm_session else 0,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,
-        **({'sle_only_boot_version':1} if a.sle_only_boot else {}),
+        **({'sle_only_boot_version':2} if a.sle_only_boot else {}),
         'pcm_commissioning':'protocol-only' if a.pcm_session and not a.peer_discovery else None,
         'iob_open_lead_events':(a.iob_open_lead_events or 40) if a.service_channel else None,
         'initial_parent_interval_us':(a.initial_parent_interval_us or 10000) if a.control_node else None,

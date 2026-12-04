@@ -58,6 +58,12 @@ if("$ENV{WS63_AUDIO}" STREQUAL "1")
         # host boot domain while leaving shared address and clock init alone.
         set_property(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/main.c APPEND PROPERTY
             COMPILE_DEFINITIONS WS63_AUDIO_SLE_ONLY_BOOT=1)
+        # Dropping these last references also discards vendor TCM inputs and
+        # relocates the pinned GLE IRQ registration. Keep the link roots only.
+        target_link_options(${TARGET_NAME} PRIVATE
+            -Wl,--undefined=wifi_host_task
+            -Wl,--undefined=radar_driver_task
+            -Wl,--undefined=radar_feature_task)
     endif()
 endif()
 

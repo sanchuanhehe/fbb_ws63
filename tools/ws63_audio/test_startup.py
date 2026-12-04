@@ -27,8 +27,8 @@ class Startup(unittest.TestCase):
             self.assertEqual(paired_startup({n:{'pcm_startup':policy} for n in ('a','b')}),policy)
         for values in ((None,'ready-gate'),('ready-gate','legacy-delay'),('guess','guess')):
             with self.assertRaises(ValueError):paired_startup({str(i):{'pcm_startup':v} for i,v in enumerate(values)})
-        self.assertIsNone(paired_startup({n:{'sle_only_boot_version':1} for n in ('a','b')}))
-        for values in ((0,1),(False,False),(2,2)):
+        self.assertIsNone(paired_startup({n:{'sle_only_boot_version':2} for n in ('a','b')}))
+        for values in ((0,1),(1,2),(False,False),(3,3)):
             with self.assertRaises(ValueError):paired_startup({str(i):{'sle_only_boot_version':v} for i,v in enumerate(values)})
         linked_startup(b'pcm_startup=legacy-delay\0','','','legacy-delay')
         with self.assertRaises(ValueError):linked_startup(b'pcm_startup=legacy-delay\0','',' T ws63_boot_gate_arm','legacy-delay')
@@ -60,10 +60,15 @@ class Startup(unittest.TestCase):
             symbols.append(f'{address:08x} 00000004 t {entry}')
             struct.pack_into('<4I',data,0x100+i*16,text+0xf00,2048,4,address)
         assembly='1200: 000000ef jal ra,1400 <init_dev_addr>\n1204: 000000ef jal ra,1500 <cmu_xo_trim_init>'
+        for i,name in enumerate(('wifi_host_task','radar_driver_task','radar_feature_task')):
+            address=0x1600+i*4
+            symbols.append(f'{address:08x} 00000004 t {name}')
+            assembly+=f'\n{address:x}: 00008067 ret'
         nm='\n'.join(symbols)
         r=linked_boot_tasks(bytes(data),sections,assembly,nm,sle_only=True)
         self.assertEqual([(t['name'],t['symbol']) for t in r['tasks']],list(tasks.items()))
         with self.assertRaises(ValueError):linked_boot_tasks(bytes(data),sections,assembly,nm,sle_only=False)
+        with self.assertRaises(ValueError):linked_boot_tasks(bytes(data),sections,assembly,nm.replace('wifi_host_task','unrelated'),sle_only=True)
         with self.assertRaises(ValueError):linked_boot_tasks(bytes(data),sections,assembly.replace('jal','lw'),nm,sle_only=True)
         struct.pack_into('<I',data,0x10c,0x1304)  # valid function, wrong boot duty
         with self.assertRaises(ValueError):linked_boot_tasks(bytes(data),sections,assembly,nm,sle_only=True)
