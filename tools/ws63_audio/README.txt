@@ -9994,3 +9994,17 @@ and creates one report. It does not access devices, flash or reset boards.
   IDs within the selected boot. Hardware validation additionally checks that
   the live TaskCB entry at that ID points to the linked schedule_loop. Legacy
   campaign replays keep their original task ID check.
+
+2026-12-05 Physical PCM role contrast
+
+  python3 tools/ws63_audio/pcm_role_contrast.py FORWARD_DIR REVERSE_DIR NEW_REPORT.json
+
+  Python 3. Inputs are two terminal and sealed single-round directories with
+  capture and matrix plans, installed-image readbacks, original PCM control
+  results, and selected UART. The same signed applications exchange physical
+  boards. The tool checks the observed role, negotiated profile excluding the
+  session instant, source duration, and recorded control result before it
+  joins rows by physical board and radio role. Receiver counts retain the
+  tested peer's submission count. Adapter expiry and native queued expiry
+  remain separate. Output is a new JSON file. It reads files and performs no
+  device access, flash or reset.
