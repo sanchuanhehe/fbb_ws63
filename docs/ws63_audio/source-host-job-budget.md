@@ -38,6 +38,45 @@ python3 tools/ws63_audio/verify_evidence.py index "$base/source-host-early-sdk-2
 python3 tools/ws63_audio/stack_audit.py "$base/build-source-host-early-node1-20261204" "$base/NEW_STACK_OUTPUT"
 ```
 
+实板冻结 `7d357335` 保持 320 B／10 ms、60 ms 缓存、原 r1／2 ms、
+credit2、PHY、时隙和任务优先级。G301/T305 完成两代，四段实际源
+首末跨度为 2.989673～3.009936 秒，40 秒是 UART 观察窗口。应用区
+完整回读、运行代码、任务所有权、STOP 后再次 START、最终 RELEASE
+和资源退休通过。原质量结果为 FAIL。
+
+| G301/T305 同角色观测 | 定时器复用 | 提前领取 |
+| --- | ---: | ---: |
+| 公开接受 | 1204 | 1203 |
+| 正式交付及实际消费 | 510 | 668 |
+| G301 / T305 发送窗口过期 | 246 / 294 | 253 / 135 |
+| 进入收集时已过窗 | 319 | 117 |
+| 补零 | 664 | 518 |
+
+首轮的 16 个正式回调样本独立重算 CRC 一致，内容错误、重复、ISR 回调
+均为 0。10 个 STOP 尾帧全部实际消费，取消和回调后过期为 0。815 次
+TX 安全退休为 UNCONFIRMED。T305 的生成结束至 Host 处理平均墙钟由
+约 1030 µs 变为 568 µs。8 个同票号观测有 1 个跨窗，位于更新复核内。
+这次改善只在固定角色的短样本中观察到。G 侧窗口过期仍多，未建立最坏
+时延或重复、交换角色的性能结论。
+
+G305/T301 随后烧写并启动原定采集。执行器返回 143，两个 UART 原件停在
+终态统计前，未生成 `control-result.json`。保留 `round-02.json`、复位日志
+和部分 UART。此轮不计入交付、消费、源时长或质量通过，也未补跑。后续
+编排将有设备操作的两轮和读回拆成独立执行，避免一个执行器周期覆盖整个
+矩阵。已有完整轮仍保留全部原判据。
+
+独立退场补证确认两个完整应用区和运行代码与签名固件一致，原生、公开池
+和所有权快照静止，CPU 均运行。最终保留 301/node2、305/node1。309 和
+E310 未操作。本批 RF CRC、唯一逐包关联均为 0。封存 402 个文件，索引
+SHA-256 `899a70f42a0d6f6b65cf27aaecac0c1eaa8412f3117987c53e0932e04b4ff7f4`。
+交换角色的交付率、校准时延、安全恢复和长测仍未验收。
+
+```sh
+base=artifacts/ws63-audio/source-host-early-hardware-20261204
+python3 tools/ws63_audio/verify_evidence.py index "$base/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$base" /tmp/ws63-early-round1.json --round 1
+```
+
 2026-12-04 复用同一次 Host 领取时的定时器目标
 
 11 月 25 日首轮 G301 的同票号记录中，两个超时帧分别在领取与 flush
