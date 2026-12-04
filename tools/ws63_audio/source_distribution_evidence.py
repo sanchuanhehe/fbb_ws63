@@ -264,8 +264,8 @@ def preclaim_trace_observation(data,dispatch,version):
 
 def preclaim_irq_policy(build):
     version=build.get('pcm_preclaim_irq_version',0)
-    if type(version) is not int or version not in (0,1,2):
-        raise ValueError('typed preclaim IRQ0/1/2 required')
+    if type(version) is not int or version not in (0,1,2,3):
+        raise ValueError('typed preclaim IRQ0/1/2/3 required')
     if version and (preclaim_trace_policy(build)!=1 or type(build.get('pcm_tx_irq_cost_version')) is not int or
             build['pcm_tx_irq_cost_version']!=1):
         raise ValueError('preclaim IRQ requires serial TX cost and preclaim observations')
@@ -275,13 +275,13 @@ def preclaim_irq_policy(build):
 def preclaim_irq_observation(data,dispatch,trace,version):
     from wake_budget_evidence import rows
     tag='CYCLE_PRECLAIM_SCHED'
-    if type(version) is not int or version not in (0,1,2):
-        raise ValueError('typed preclaim IRQ0/1/2 required')
+    if type(version) is not int or version not in (0,1,2,3):
+        raise ValueError('typed preclaim IRQ0/1/2/3 required')
     if not version:
         return dict(selected=False,observation_pass=b'[AUDIOPCM] CYCLE_PRECLAIM_SCHED ' not in data,full_acceptance=False)
     identity='index parent generation slot source_index ticket post'.split()
     values='begin_us end_us irq_us away_us calls switches irq_id handler task irq_begin_us irq_end_us task_begin_us task_end_us'.split()
-    endpoint=['at_receipt'] if version==2 else []
+    endpoint={2:['at_receipt'],3:['handoff']}.get(version,[])
     fields=' '.join(['version',*identity,'start','end','valid',*endpoint,*values,'irq'])
     records=[];errors=[]
     try:
@@ -289,14 +289,16 @@ def preclaim_irq_observation(data,dispatch,trace,version):
         if not trace['selected'] or not trace['observation_pass'] or len(samples)!=len(trace['records']):
             raise ValueError('complete set of same-owner scheduler records required')
         for p,d,t in zip(samples,dispatch['records'],trace['records'],strict=True):
+            bound=bool(endpoint and p[endpoint[0]])
             if (set(p)!=set(fields.split()) or p['version']!=version or p['irq'] or
-                    p.get('at_receipt',0) not in (0,1) or any(p[k]!=t['record'][k] for k in identity)):
+                    any(p[k] not in (0,1) for k in endpoint) or any(p[k]!=t['record'][k] for k in identity)):
                 raise ValueError('preclaim scheduler identity failure')
             if p['start'] or p['end']:
                 if p['valid'] or any(p[k] for k in (*values,*endpoint)):
                     raise ValueError('unavailable scheduler window carries samples')
                 record=dict(record=p,origin_bound=False)
                 if version==2:record['receipt_bound']=False
+                if version==3:record['timing_handoff']=False
                 records.append(record)
                 continue
             begin,end=p['begin_us'],p['end_us']
@@ -310,21 +312,21 @@ def preclaim_irq_observation(data,dispatch,trace,version):
                 if not p[counter] and (p[total] or left or right):
                     raise ValueError('scheduler time without a matching counter')
             origin=t['record']['origin_us']
-            if ((version==1 and origin) or p.get('at_receipt',0)) and end>d['core']['return_us']:
+            if ((version==1 and origin) or bound) and end>d['core']['return_us']:
                 raise ValueError('scheduler end lies outside the source drain')
             if version==1 and origin and origin!=end:
                 raise ValueError('scheduler end differs from the actual origin stamp')
             record=dict(record=p,origin_bound=version==1 and bool(origin),
                 accounted_us=[max(p['irq_us'],p['away_us']),min(end-begin,p['irq_us']+p['away_us'])])
-            if version==2:
-                if p['at_receipt'] and (not t['record']['update_leave_us'] or not begin<=origin<=t['record']['update_leave_us']<=end):
+            if endpoint:
+                if bound and (not t['record']['update_leave_us'] or not begin<=origin<=t['record']['update_leave_us']<=end):
                     raise ValueError('receipt flag without an ordered complete prefix')
-                record['receipt_bound']=bool(p['at_receipt'])
+                record['receipt_bound' if version==2 else 'timing_handoff']=bound
             records.append(record)
     except (KeyError,TypeError,ValueError) as exc:
         errors.append(str(exc))
     return dict(selected=True,records=records,errors=errors,observation_pass=not errors,
-        complete_samples=sum(r['origin_bound'] or r.get('receipt_bound',False) for r in records),
+        complete_samples=sum(r['origin_bound'] or r.get('receipt_bound',False) or r.get('timing_handoff',False) for r in records),
         full_population=False,full_acceptance=False)
 
 
@@ -515,15 +517,24 @@ def preclaim_observation(path,dispatch,arm,trace=None,scheduler=None):
                     raise ValueError('scheduler window belongs to another origin')
                 covers=None
                 receipt_bound=witness.get('receipt_bound',False)
-                if receipt_bound and point['end_us']<t['SDU_claim_after']:
+                handoff=witness.get('timing_handoff',False)
+                if (receipt_bound or handoff) and point['end_us']<t['SDU_claim_after']:
                     raise ValueError('scheduler close precedes the same-ticket receipt')
+                if handoff:
+                    cost=r.get('cost_window')
+                    if not cost or point['end_us']!=cost['begin_us'] or point['end_us']>t['clock_observed']:
+                        raise ValueError('scheduler handoff does not meet the same-ticket TX window')
                 if cutoff is not None and (witness['origin_bound'] or
-                        (receipt_bound and cutoff<t['SDU_claim_before'])):
+                        (receipt_bound and cutoff<t['SDU_claim_before']) or
+                        (handoff and point['begin_us']<=cutoff<point['end_us'])):
                     covers={kind:bool(point[kind+'_begin_us'] and point[kind+'_begin_us']<=cutoff<point[kind+'_end_us'])
                         for kind in ('irq','task')}
                 rows[-1]['scheduler']=dict(**witness,maximum_interval_covers_cutoff=covers)
                 if receipt_bound:
                     rows[-1]['scheduler']['receipt_to_close_us']=point['end_us']-t['SDU_claim_after']
+                if handoff:
+                    rows[-1]['scheduler']['receipt_to_handoff_us']=point['end_us']-t['SDU_claim_after']
+                    rows[-1]['scheduler']['handoff_to_clock_us']=t['clock_observed']-point['end_us']
     except (ValueError,KeyError,TypeError,IndexError) as exc:
         errors.append(str(exc))
     return dict(records=rows,unmatched_source=path.get('unmatched_source',[]),errors=errors,
@@ -780,9 +791,10 @@ def preclaim_trace_linked(build,*,irq=False):
             re.fullmatch(r'preclaim_irq_end(?:\.(?:constprop|isra)\.\d+)?',x['name'])]
         if len(resolved)!=1:raise ValueError('one actual preclaim IRQ close FUNC required')
         closer=resolved[0]
-        receipt='ws63_native_work_source_receipt'
+        handoff='ws63_native_work_source_tx_timing'
         claim='ws63_service_timing_submit_periodic'
-        names+=(dispatch,closer,receipt,claim)
+        timing='ws63_service_timing_submit'
+        names+=(dispatch,closer,handoff,claim,timing)
     code=selected_functions(layout,(build/'linked.asm').read_text(),names)
     def calls(source,target):
         return _sites(code[source]['instructions'],target)
@@ -806,12 +818,15 @@ def preclaim_trace_linked(build,*,irq=False):
             r'<[^>]*(?:printk|alloc|Event|notify|timer_|fsm_event)[^>]*>',arg) for _,op,arg in code[hook]['instructions']))
     if irq:
         stamps=calls(claim,'uapi_tcxo_get_us')
-        closes=calls(claim,receipt)
-        submits=calls(claim,'ws63_service_timing_submit')
+        submits=calls(claim,timing)
+        transfers=calls(timing,handoff)
+        groups=calls(timing,'ws63_native_tx_current_group')
         checks.update(dispatch_starts_existing_observer=len(calls(dispatch,'ws63_irq_cost_begin'))==1,
-            receipt_closes_existing_observer=len(calls(receipt,closer))==1 and len(calls(closer,'ws63_irq_cost_end'))==1,
-            stamp_pair_precedes_close_and_submit=len(stamps)==2 and len(closes)==len(submits)==1 and
-                stamps[0]<stamps[1]<closes[0]<submits[0])
+            same_collector_handoff_and_cleanup=len(calls(handoff,closer))==1 and
+                len(calls(closer,'ws63_irq_cost_split'))==len(calls(closer,'ws63_irq_cost_end'))==1,
+            stamp_pair_precedes_submit=len(stamps)==2 and len(submits)==1 and stamps[0]<stamps[1]<submits[0],
+            submit_transfers_before_group=len(transfers)==len(groups)==1 and
+                _reachable(code[timing]['instructions'],transfers[0],groups[0],set()))
     if not all(checks.values()):raise ValueError('preclaim selected call witness '+repr(checks))
     return dict(checks=checks,functions={n:{k:code[n][k] for k in ('address','size')} for n in names},
         scope='Selected sized ELF callsites. Source-owner and timing limits are checked separately.',full_acceptance=False)

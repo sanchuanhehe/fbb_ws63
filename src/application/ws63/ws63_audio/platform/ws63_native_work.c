@@ -530,12 +530,14 @@ static ws63_source_preclaim_irq preclaim_irq;
 static ws63_irq_cost preclaim_irq_scratch;
 static unsigned preclaim_irq_active;
 
-static __attribute__((noinline)) void preclaim_irq_end(const ws63_source_job_sample *job,unsigned at_receipt)
+static __attribute__((noinline)) audio_result preclaim_irq_end(const ws63_source_job_sample *job,int handoff)
 {
-    if(!preclaim_irq_active)return;
+    if(!preclaim_irq_active)return AUDIO_E_UNSUPPORTED;
     ws63_irq_cost *c=&preclaim_irq_scratch;
-    preclaim_irq.end_result=ws63_irq_cost_end(job->parent,job->generation,job->ticket,c,NULL);
-    if(preclaim_irq.end_result!=AUDIO_OK)return;
+    audio_result split=handoff?ws63_irq_cost_split(job->parent,job->generation,job->ticket,c):AUDIO_E_UNSUPPORTED;
+    preclaim_irq.end_result=split==AUDIO_OK?AUDIO_OK:
+        ws63_irq_cost_end(job->parent,job->generation,job->ticket,c,NULL);
+    if(preclaim_irq.end_result!=AUDIO_OK)return preclaim_irq.end_result;
     __atomic_store_n(&preclaim_irq_active,0,__ATOMIC_RELAXED);
     preclaim_irq.begin_us=c->begin_us;preclaim_irq.end_us=c->end_us;
     preclaim_irq.irq_us=c->total_us;preclaim_irq.away_us=c->away_us;
@@ -544,18 +546,21 @@ static __attribute__((noinline)) void preclaim_irq_end(const ws63_source_job_sam
     preclaim_irq.calls=c->calls;preclaim_irq.switches=c->switches;
     preclaim_irq.irq_id=c->maximum_irq;preclaim_irq.handler=c->maximum_handler;
     preclaim_irq.task=c->maximum_task;preclaim_irq.valid=(uint8_t)(c->valid!=0);
-    preclaim_irq.at_receipt=(uint8_t)(at_receipt!=0);
+    preclaim_irq.handoff=(uint8_t)(split==AUDIO_OK);
+    return split;
 }
 
-void ws63_native_work_source_receipt(uint32_t parent,uint32_t generation,uint32_t ticket)
+audio_result ws63_native_work_source_tx_timing(uint32_t parent,uint32_t generation,uint32_t ticket,int measure)
 {
-    if(!__atomic_load_n(&preclaim_irq_active,__ATOMIC_RELAXED))return;
+    if(!__atomic_load_n(&preclaim_irq_active,__ATOMIC_RELAXED))return AUDIO_E_UNSUPPORTED;
     unsigned key=osal_irq_lock();
     const ws63_source_job_sample *job=&source_jobs.current;
+    audio_result result=AUDIO_E_UNSUPPORTED;
     if(source_context() && source_jobs.marked && job->post==source_jobs.post &&
        job->parent==parent && job->generation==generation && job->ticket==ticket)
-        preclaim_irq_end(job,1);
+        result=preclaim_irq_end(job,measure);
     osal_irq_restore(key);
+    return result;
 }
 #endif
 

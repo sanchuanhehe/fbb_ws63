@@ -87,11 +87,11 @@ static void measured(void *p)
         assert(clock_calls==calls+(trial==2?1u:limit));
 #ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
         calls=clock_calls;
-        ws63_native_work_source_receipt(21,stream,index+1);
-        ws63_native_work_source_receipt(20,stream+1,index+1);
-        ws63_native_work_source_receipt(20,stream,index+2);
-        tid=8;ws63_native_work_source_receipt(20,stream,index+1);tid=7;
-        irq=1;ws63_native_work_source_receipt(20,stream,index+1);irq=0;
+        assert(ws63_native_work_source_tx_timing(21,stream,index+1,1)==AUDIO_E_UNSUPPORTED);
+        assert(ws63_native_work_source_tx_timing(20,stream+1,index+1,1)==AUDIO_E_UNSUPPORTED);
+        assert(ws63_native_work_source_tx_timing(20,stream,index+2,1)==AUDIO_E_UNSUPPORTED);
+        tid=8;assert(ws63_native_work_source_tx_timing(20,stream,index+1,1)==AUDIO_E_UNSUPPORTED);tid=7;
+        irq=1;assert(ws63_native_work_source_tx_timing(20,stream,index+1,1)==AUDIO_E_UNSUPPORTED);irq=0;
         assert(clock_calls==calls);
         if(trial==0) {
             assert(g_pfnUsrTskSwitchHook);
@@ -99,11 +99,30 @@ static void measured(void *p)
             irq=1;clock_us=1331;OsIntConsumeTimeEnter(47,1234);
             clock_us=1333;OsIntConsumeTimeExit(47,1234);irq=0;
             clock_us=1334;g_pfnUsrTskSwitchHook(8,7);
+            ws63_irq_cost untouched={.begin_us=11};
+            assert(ws63_irq_cost_split(20,stream,index+2,&untouched)==AUDIO_E_STALE && untouched.begin_us==11);
+            __typeof__(g_pfnUsrTskSwitchHook) hook=g_pfnUsrTskSwitchHook;
+            g_pfnUsrTskSwitchHook=foreign_hook;
+            assert(ws63_irq_cost_split(20,stream,index+1,&untouched)==AUDIO_E_STATE && untouched.begin_us==11);
+            assert(g_pfnUsrTskSwitchHook==foreign_hook);
+            g_pfnUsrTskSwitchHook=hook;
+            clock_us=1333;assert(ws63_irq_cost_split(20,stream,index+1,&untouched)==AUDIO_E_DATA);
+            assert(g_pfnUsrTskSwitchHook==hook && untouched.begin_us==11);
         }
-        clock_us=1340;ws63_native_work_source_receipt(20,stream,index+1);
+        clock_us=1340;
+        audio_result handoff=ws63_native_work_source_tx_timing(20,stream,index+1,trial==0);
         calls=clock_calls;assert(!preclaim_irq_active);
-        ws63_native_work_source_receipt(20,stream,index+1);
+        assert(ws63_native_work_source_tx_timing(20,stream,index+1,1)==AUDIO_E_UNSUPPORTED);
         assert(clock_calls==calls);
+        if(trial==0) {
+            assert(handoff==AUDIO_OK && g_pfnUsrTskSwitchHook);
+            assert(ws63_irq_cost_begin(20,stream,index+1)==AUDIO_E_BUSY);
+            irq=1;clock_us=1343;OsIntConsumeTimeEnter(47,1234);
+            clock_us=1346;OsIntConsumeTimeExit(47,1234);irq=0;
+            ws63_irq_cost rest;
+            clock_us=1350;assert(ws63_irq_cost_end(20,stream,index+1,&rest,NULL)==AUDIO_OK);
+            assert(rest.valid && rest.begin_us==1340 && rest.end_us==1350 && rest.total_us==3 && !rest.away_us);
+        } else assert(handoff==AUDIO_E_UNSUPPORTED);
         }
         if(trial==5)assert(g_pfnUsrTskSwitchHook);
         else {
@@ -156,7 +175,7 @@ int main(void)
 #ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
     const ws63_source_preclaim_irq *q=&d.preclaim_irq[0];
     assert(q->start_result==AUDIO_OK && q->end_result==AUDIO_OK && q->valid);
-    assert(q->begin_us==1300 && q->end_us==1340 && q->at_receipt);
+    assert(q->begin_us==1300 && q->end_us==1340 && q->handoff);
     assert(d.preclaim[0].us[WS63_PRECLAIM_ORIGIN]==1310 && d.preclaim[0].us[WS63_PRECLAIM_UPDATE_LEAVE]==1314);
     assert(q->irq_begin_us==1331 && q->task_begin_us==1330);
     assert(q->irq_us==2 && q->away_us==4 && q->irq_id==47 && q->task==8);
@@ -186,7 +205,7 @@ int main(void)
     stream=3;job_index=0;trial=5;invoke();tid=7;
     assert(ws63_native_work_source_core_read(20,3,&d)==AUDIO_OK);
     assert(d.preclaim[0].used==0 && d.preclaim_irq[0].valid && d.preclaim_irq[0].end_us==1500 &&
-           !d.preclaim_irq[0].at_receipt);
+           !d.preclaim_irq[0].handoff);
     ws63_post_tx_cost after;
     assert(ws63_native_work_post_tx_cost_read(0,&after)==AUDIO_OK &&
            after.cost.begin_us==1500 && after.cost.end_us==2500 && after.cost.valid);

@@ -328,24 +328,46 @@ audio_result ws63_irq_cost_begin(uint32_t parent,uint32_t generation,uint32_t ti
     }
     osal_irq_restore(key);return r;
 }
-audio_result ws63_irq_cost_end(uint32_t parent,uint32_t generation,uint32_t ticket,
-    ws63_irq_cost *out,uint64_t *finished)
+static audio_result finish_cost(uint32_t parent,uint32_t generation,uint32_t ticket,
+    ws63_irq_cost *out,uint64_t *finished,int split)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;ws63_irq_cost *c=&irq_window.cost;
     if(!irq_window.active)r=AUDIO_E_STATE;
     else if(irq_window.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
     else if(c->parent!=parent || c->generation!=generation || c->ticket!=ticket)r=AUDIO_E_STALE;
+    else if(split && (g_pfnUsrTskSwitchHook!=irq_cost_switched || irq_window.depth || irq_window.away_begin_us))
+        r=AUDIO_E_STATE;
     else {
-        c->end_us=uapi_tcxo_get_us();irq_window.active=0;
-        if(g_pfnUsrTskSwitchHook==irq_cost_switched)LOS_TaskSwitchHookReg(NULL);
-        else irq_count(&c->errors); /* preserve the foreign owner */
+        uint64_t at=uapi_tcxo_get_us();
+        if(split && (!at || at<c->begin_us || at<irq_window.previous_us)) {
+            osal_irq_restore(key);return AUDIO_E_DATA;
+        }
+        c->end_us=at;
+        if(!split) {
+            irq_window.active=0;
+            if(g_pfnUsrTskSwitchHook==irq_cost_switched)LOS_TaskSwitchHookReg(NULL);
+            else irq_count(&c->errors); /* preserve the foreign owner */
+        }
         if(irq_window.depth || irq_window.away_begin_us || c->away_us>c->end_us-c->begin_us || c->end_us<c->begin_us || c->end_us<irq_window.previous_us || c->total_us>c->end_us-c->begin_us ||
            c->calls!=c->completed)irq_count(&c->errors);
         c->valid=(uint32_t)(!c->errors && !c->overflow);
         if(out)*out=*c;
         if(finished)*finished=c->end_us;
+        if(split) {
+            *c=(ws63_irq_cost){.parent=parent,.generation=generation,.ticket=ticket,.begin_us=at};
+            irq_window.previous_us=at;
+        }
     }
     osal_irq_restore(key);return r;
+}
+audio_result ws63_irq_cost_end(uint32_t parent,uint32_t generation,uint32_t ticket,
+    ws63_irq_cost *out,uint64_t *finished)
+{ return finish_cost(parent,generation,ticket,out,finished,0); }
+
+audio_result ws63_irq_cost_split(uint32_t parent,uint32_t generation,uint32_t ticket,ws63_irq_cost *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    return finish_cost(parent,generation,ticket,out,NULL,1);
 }
 #endif

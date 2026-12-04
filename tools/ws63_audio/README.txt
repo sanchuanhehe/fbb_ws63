@@ -9665,14 +9665,15 @@ receipt boundary. These build and offline analysis commands do not flash
 or reset hardware.
 
 Add --pcm-preclaim-irq to the same diagnostic build when --pcm-tx-irq-cost
-is active. CYCLE_PRECLAIM_SCHED v2 closes the existing kernel observer
-after stamping the complete SDU receipt and before starting the serial TX
-observer. A cleanup close carries at_receipt=0. Replay --preclaim continues
-to read historical v1 origin windows and uses the same-ticket receipt for
-v2. It reports the extra time between receipt and observer close and tests
-whether the largest saved IRQ or task intervals contain a pre-receipt
-cutoff. The two costs can overlap. Building and replaying do not access a
-device. Flashing and reset use the existing hardware campaign tools.
+is active. CYCLE_PRECLAIM_SCHED v3 uses one serialized kernel observer
+through receipt, geometry and entry to the timing submission. The same
+clock read ends the prefix and begins the existing TX-cost window when
+handoff=1. Handoff=0 reports closure without a shared timestamp. Replay
+--preclaim verifies the same-ticket receipt, both timestamps at the handoff
+and the order relative to the clock observation. Historical v1 origin
+windows and v2 at_receipt records remain readable. The IRQ and task times
+can overlap. Build and replay use local files. The normal hardware campaign
+tools perform any separately requested flash and reset.
 
 For the retained secure BODY profile above, add --pcm-source-timer to arm
 the absolute source and the Host RX/sink deadlines independently on two

@@ -3,6 +3,9 @@
 #include "ws63_native_llcp.h"
 #include "tcxo.h"
 #include "ws63_pcm_source.h"
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+#include "ws63_native_work.h"
+#endif
 /* Explicit offset-only diagnostic model. Bounds are conditional and MUST NOT
  * set physical_bound_verified, calibrated time quality or AUTO proof bits. */
 static const audio_radio_task_limits limits={1000000u,0,0,1};
@@ -314,11 +317,16 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
 #ifdef WS63_AUDIO_PCM_TX_REJECT_COST
     /* Original accepted prefix plus at most the first16 attempts for rejected
      * evidence. No extra collector, unbounded wait, media retry or retarget. */
-    audio_result irq_started=(s->tx_used<4 || (s->tx_attempts<=16 && s->rejection_used<4))?
-        ws63_irq_cost_begin(generation,stream,ticket):AUDIO_E_UNSUPPORTED;
+    int measure=s->tx_used<4 || (s->tx_attempts<=16 && s->rejection_used<4);
 #else
-    audio_result irq_started=s->tx_used<4?ws63_irq_cost_begin(generation,stream,ticket):AUDIO_E_UNSUPPORTED;
+    int measure=s->tx_used<4;
 #endif
+    audio_result irq_started=AUDIO_E_UNSUPPORTED;
+#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+    if(s->borrowed_receipt)
+        irq_started=ws63_native_work_source_tx_timing(generation,stream,ticket,measure);
+#endif
+    if(measure && irq_started!=AUDIO_OK)irq_started=ws63_irq_cost_begin(generation,stream,ticket);
 #endif
     unsigned stage=WS63_REJECT_GROUP,flags=0;
     unsigned assigned=0;

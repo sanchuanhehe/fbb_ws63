@@ -345,6 +345,22 @@ class PreclaimTests(unittest.TestCase):
         self.assertFalse(parse(dict(receipt_sample,at_receipt=2),2)['observation_pass'])
         self.assertFalse(parse(receipt_sample)['observation_pass'])
 
+        handoff_sample=dict(sample,version=3,handoff=1,end_us=1090)
+        scheduler=parse(handoff_sample,3)
+        self.assertTrue(scheduler['observation_pass'],scheduler)
+        self.assertTrue(scheduler['records'][0]['timing_handoff'])
+        row=path['records'][0]
+        row['intervals'][-1:] = [dict(begin='SDU_claim_after',begin_us=1072,end='clock_observed',end_us=1110),
+                                 dict(begin='clock_observed',begin_us=1110,end='TX_drain_return',end_us=1300)]
+        for begin in (1090,1091,1089,None):
+            row['cost_window']=dict(begin_us=begin) if begin is not None else None
+            joined=preclaim_observation(path,dispatch,arm,trace,scheduler)
+            self.assertEqual(joined['observation_pass'],begin==1090,joined)
+        row['cost_window']=dict(begin_us=1090)
+        joined=preclaim_observation(path,dispatch,arm,trace,scheduler)['records'][0]['scheduler']
+        self.assertEqual((joined['receipt_to_handoff_us'],joined['handoff_to_clock_us']),(18,20))
+        self.assertFalse(parse(dict(handoff_sample,handoff=2),3)['observation_pass'])
+
 
 class CoreEntryTests(unittest.TestCase):
     def fixture(self):

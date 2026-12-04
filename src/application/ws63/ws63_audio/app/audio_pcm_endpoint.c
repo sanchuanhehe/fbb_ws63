@@ -1983,8 +1983,8 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
 #endif
 #ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
         const ws63_source_preclaim_irq *q=&sc->preclaim_irq[j];
-        osal_printk("[%s] CYCLE_PRECLAIM_SCHED version=2 index=%u parent=%u generation=%u slot=%u source_index=%u ticket=%u post=%u start=%d end=%d valid=%u at_receipt=%u begin_us=%llu end_us=%llu irq_us=%llu away_us=%llu calls=%u switches=%u irq_id=%u handler=%u task=%u irq_begin_us=%llu irq_end_us=%llu task_begin_us=%llu task_end_us=%llu irq=0\r\n",
-            prefix,index,sc->parent,sc->generation,j,s->index,s->ticket,s->post,q->start_result,q->end_result,q->valid,q->at_receipt,
+        osal_printk("[%s] CYCLE_PRECLAIM_SCHED version=3 index=%u parent=%u generation=%u slot=%u source_index=%u ticket=%u post=%u start=%d end=%d valid=%u handoff=%u begin_us=%llu end_us=%llu irq_us=%llu away_us=%llu calls=%u switches=%u irq_id=%u handler=%u task=%u irq_begin_us=%llu irq_end_us=%llu task_begin_us=%llu task_end_us=%llu irq=0\r\n",
+            prefix,index,sc->parent,sc->generation,j,s->index,s->ticket,s->post,q->start_result,q->end_result,q->valid,q->handoff,
             (unsigned long long)q->begin_us,(unsigned long long)q->end_us,
             (unsigned long long)q->irq_us,(unsigned long long)q->away_us,q->calls,q->switches,q->irq_id,q->handler,q->task,
             (unsigned long long)q->irq_begin_us,(unsigned long long)q->irq_end_us,

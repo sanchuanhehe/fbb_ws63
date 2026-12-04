@@ -4684,7 +4684,7 @@ foreach(target IN ITEMS test_source_core_dispatch test_source_preclaim_irq test_
     endif()
 endforeach()
 add_test(NAME source_core_dispatch_owned_clock_reuse COMMAND test_source_core_dispatch)
-add_test(NAME source_preclaim_irq_closes_before_later_tx COMMAND test_source_preclaim_irq)
+add_test(NAME source_preclaim_irq_handoff_and_cleanup COMMAND test_source_preclaim_irq)
 add_test(NAME actual_core_dispatch_precedes_backend_without_new_clock COMMAND test_tx_flush_dispatch)
 add_executable(test_core_dispatch_platform tests/test_source_credit.c platform/ws63_platform.c app/audio_session_backend.c)
 target_include_directories(test_core_dispatch_platform PRIVATE include core platform app tests/native_stubs)

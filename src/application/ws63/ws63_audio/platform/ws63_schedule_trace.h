@@ -69,4 +69,7 @@ typedef struct {
 audio_result ws63_irq_cost_begin(uint32_t parent,uint32_t generation,uint32_t ticket);
 audio_result ws63_irq_cost_end(uint32_t parent,uint32_t generation,uint32_t ticket,
     ws63_irq_cost *,uint64_t *finished_us);
+/* Same task and ticket. Save the first window and begin the second at the
+ * exact same instant, retaining hook ownership. Errors leave it active. */
+audio_result ws63_irq_cost_split(uint32_t parent,uint32_t generation,uint32_t ticket,ws63_irq_cost *);
 #endif

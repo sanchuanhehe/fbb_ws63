@@ -32,11 +32,11 @@ typedef struct {
     uint64_t begin_us,end_us,irq_us,away_us,irq_begin_us,irq_end_us,task_begin_us,task_end_us;
     uint32_t calls,switches,irq_id,handler,task;
     audio_result start_result,end_result;
-    uint8_t valid,at_receipt;
+    uint8_t valid,handoff;
 } ws63_source_preclaim_irq;
-/* Close the diagnostic window after the real receipt has been stamped, before
- * the serial submit observer starts. Only the active source owner can close it. */
-void ws63_native_work_source_receipt(uint32_t parent,uint32_t generation,uint32_t ticket);
+/* For the same Host ticket, hand the running observer to the submit path.
+ * With measure=false, only close the prefix. A missing prefix is unsupported. */
+audio_result ws63_native_work_source_tx_timing(uint32_t parent,uint32_t generation,uint32_t ticket,int measure);
 #endif
 #define WS63_WORK_PUBLICATION_TOKEN_VERSION 1u
 #if defined(WS63_AUDIO_PCM_IDLE_TIMEOUT) && (!defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_R1_FAILURES) || !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE) || !defined(WS63_AUDIO_PCM_SOURCE_PRIORITY))

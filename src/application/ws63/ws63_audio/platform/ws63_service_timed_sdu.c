@@ -2,9 +2,6 @@
 #include "ws63_service_timing.h"
 #include "soc_osal.h"
 #include "tcxo.h"
-#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
-#include "ws63_native_work.h"
-#endif
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
 #include "audio_iob_update.h"
 /* BODY geometry must stay identical across this currently phase-only native
@@ -45,9 +42,6 @@ WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic(ws63_service_t
      * Preserve this bracket through preemption; do not fit a later interval. */
     audio_iob_sdu_receipt receipt={.before_us=uapi_tcxo_get_us()};
     receipt.after_us=uapi_tcxo_get_us();
-#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
-    ws63_native_work_source_receipt(r->parent,r->generation,r->ticket);
-#endif
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
     if(s->cutover) {
         audio_result checked=cutover_shape(s->cutover,w,group_origin);
