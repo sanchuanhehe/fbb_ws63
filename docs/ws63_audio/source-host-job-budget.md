@@ -7720,3 +7720,14 @@ python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 python3 tools/ws63_audio/source_owner_accounting.py "$a" /tmp/ws63-sle-only-accounting.json --round 1
 PYTHONPATH=tools/ws63_audio python3 "$a/publication-clock-driver.py" "$a" /tmp/ws63-sle-only-publication.json
 ```
+
+### 同签名镜像的物理角色交换冻结
+
+`tools/ws63_audio/configs/pcm-sle-only-boot-v2-role-swap.json` 固定独立的
+G305/T301 一轮。按前一轮归档的签名 SHA-256 交换两份原镜像，G 仍为应用
+客户端、T 仍为服务端。该对照用于区分物理板及布置与绑定的协议角色组合。
+配置继续采用双向加密 320 B／10 ms，两端各两段名义 3 秒源、40 秒观察窗口。
+既有收集窗、缓存、credit 和正式交付判据沿用，零硬件重试。仅写应用范围
+`[0x230000,0x3e0000)`，230400 baud。烧写前以当前实际安装镜像的 ELF
+重新检查媒体资源和 CPU，结束后复查新安装身份、控制路径、任务和退休账目。
+首轮的原质量 FAIL 和诊断通过记录一并钉住。该轮不包含 RF 测量。
