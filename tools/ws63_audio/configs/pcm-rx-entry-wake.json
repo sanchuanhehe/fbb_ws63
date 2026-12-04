@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "source_commit": "bc4cc64d171928edde0e328c39409503f51412b8",
+  "parent_config": "tools/ws63_audio/configs/pcm-radio-coarse-fine.json",
+  "parent_config_sha256": "ae4cc9740489c86eaf8d551a273e32937328f702b5962b1670298359375c6363",
+  "prior_observation": {
+    "round": {
+      "path": "artifacts/ws63-audio/source-before-root-rx-hardware-20261205/round-02.json",
+      "sha256": "0fbc03b9eb1aed052c06b5b2e8f6a28317843754774bbe7a563b7c10848ebb8c"
+    },
+    "runtime_and_custody_index": {
+      "path": "artifacts/ws63-audio/source-before-root-rx-hardware-20261205/evidence-index.json",
+      "sha256": "1aa1bb958018c7956882d386dd109c6fa58eefdd51b5793bc857b2f3f1a826af"
+    },
+    "fresh_resources": {
+      "path": "artifacts/ws63-audio/rx-entry-wake-preflight-20261205/resources/pair-resources.json",
+      "sha256": "7a431dc9650e32a2127244635c7af5bbe0057195b12a4bfe2225fcb66dbecf82"
+    },
+    "rx_first_baseline": {
+      "path": "artifacts/ws63-audio/radio-coarse-fine-hardware-20261205/evidence-index.json",
+      "sha256": "05ce8e079b2cdd308661de3a423a41546ce2839a429001f60daf6d9680b9d30f"
+    }
+  },
+  "build_identity": {
+    "path": "artifacts/ws63-audio/rx-entry-wake-sdk-20261205/SDK-identity.json",
+    "sha256": "0819052cf6b011886d2da4cd6e1c9c8a5288cc498ad12bce0181e7dff71798c5"
+  },
+  "candidate": [
+    {
+      "node": 1,
+      "build": "artifacts/ws63-audio/build-rx-entry-wake-node1-20261205",
+      "manifest_sha256": "35b250c9fd5ac672ed79796e110c7fde7b80b93e5a14497968e88b01a6618523",
+      "signed_sha256": "cc604f8c908acfa80c0ee2ec5aca9f21e9d4e3dfb23854fc126384ee2b3bcdfa"
+    },
+    {
+      "node": 2,
+      "build": "artifacts/ws63-audio/build-rx-entry-wake-node2-20261205",
+      "manifest_sha256": "9102aa86e05337488d062f8bc28004a22e457c2790bbff8090a1b11cb6d1f098",
+      "signed_sha256": "2370831738d8892974e4fd25463fa68b2b8c3ff62468dad5e034dc6c64782df0"
+    }
+  ],
+  "installed_flash_records": {
+    "23121301": {
+      "path": "artifacts/ws63-audio/flash-source-before-root-rx-23121301-20261205/metadata.json",
+      "sha256": "3b78b7031f84387abe111d7f38100fdde19172eb1f5acd40e06748e083b4c049"
+    },
+    "23121305": {
+      "path": "artifacts/ws63-audio/flash-source-before-root-rx-23121305-20261205/metadata.json",
+      "sha256": "928c61846ca9a275eb4ddaa7d0b6ed741c80344aa79861a087d3c0d3ad023c4b"
+    }
+  },
+  "round": {
+    "index": 2,
+    "arm": "B",
+    "G": "23121305",
+    "T": "23121301"
+  },
+  "campaign": "control-rx-entry-wake-g305-20261205",
+  "flash_baud": 230400,
+  "planned_controlled_PCM_rounds": 1,
+  "hardware_retries": 0,
+  "source_spans_per_board": 2,
+  "nominal_source_ms_per_span": 3000,
+  "UART_observation_seconds": 40,
+  "application_begin": 2293760,
+  "application_end": 4059136,
+  "RF_capture": false,
+  "full_acceptance": false,
+  "scope": "one G305/T301 same-profile RX entry wake coverage compared with previous RX-first build",
+  "first_stop_condition": "first original safety/native/content/map/retirement/identity failure stops. Eight timing-handoff scheduler windows, actual distinct timer leases retired and joint UART wake accounting with a typed skipped-rearm and cadence-arm counters and independent IRQ work-custody partition and typed PCM preparation and Host claim counts required",
+  "tool_inputs": {
+    "tools/ws63_audio/periodic_native_snapshot.py": "16087a2ebb41f3b5300708f39363b15212bbeb56361eb783e79a6c73a8ae3db6",
+    "tools/ws63_audio/relay_source_evidence.py": "122f5d3018d664ec94e9202c33fbd4c8b4f699a80629ab3a10ade329ae661a46",
+    "tools/ws63_audio/stack_audit.py": "8d05bc5dbee3b8ded498fb2eb37e0c5b4ca46a2bb8d1e9ae7b5599ee55e1c8e5",
+    "tools/ws63_audio/application_radio_role.py": "ab0262b8113926b24a953b58974e38b2da2cccdb8253086b1e7e16f6aecbc78e",
+    "tools/ws63_audio/pcm_session_evidence.py": "b8d3af1e8e7253e71583a2d243af888feafd7a37a99be9f6977f04c15dd21bb4",
+    "tools/ws63_audio/tx_clock_evidence.py": "af7dfa0e8b5391983d63d54c37f12013ec65afe7844697de886159b7ba5b7174",
+    "tools/ws63_audio/control_campaign.py": "f9705c03ad5dd89c04321ea315ab17ffb666b144ae8be167e926687e7fd997a6",
+    "tools/ws63_audio/pcm_profile.py": "d79d1d6afd4aa245491a6a990238c1ab0652331d6b0f643e7e2eb31c83c584b9",
+    "tools/ws63_audio/service_timing_evidence.py": "b833c37511169f85e7817700e2995a4a48c0f63e867315655af23d172f1f9110",
+    "tools/ws63_audio/review_pcm_round.py": "6d845008dda4deeea8736422734b541379aa714c03d07f658e5572cbc5fd8bb1",
+    "tools/ws63_audio/retired_task_owners.py": "9d489055c50a8f9cdb70dd31bcfa8cf05f1f58479fbdcd680f5adc0ab28ad0ef",
+    "tools/iso_probe/serial_flash.py": "d9ec44d31cf2e05898f2537e6bd62cd0475b6c8ee8202b0ae314fa274c606d1a",
+    "tools/ws63_audio/provenance.py": "9341a380ab7ef6d9b4cb9be58bfb4e4db206dfb5286ff8bc2657e7288fca8945",
+    "tools/ws63_audio/source_distribution_evidence.py": "cef2b0fcbdf55684ac23169d1051442e41d28a9b4d64fc92ada201ff43de69cc",
+    "tools/ws63_audio/source_owner_accounting.py": "f9bcb41ca4cfdaed643ad7edf42b6c211c230242fdc55c751f2c03fbfb33f8f6",
+    "tools/ws63_audio/runtime_image.py": "ace463a51c3969fe604da60b2b882673c26eb64921bb6b756f5386b254536320",
+    "tools/ws63_audio/event_fence_evidence.py": "b86771be2f656e793664e663abe6f53477e53ab1cdc49f9cd5943d57145d13d0",
+    "tools/ws63_audio/analyze_control.py": "1d7c9e348e0ac43be4b6903b2a60a29e7a58a7e46ac6758ea24270f2ed33367c",
+    "tools/ws63_audio/body_restart_evidence.py": "cbd984b2c747656687cb141202610863a83d5c8d582b2fe6adf14c0b64e7a521"
+  }
+}
