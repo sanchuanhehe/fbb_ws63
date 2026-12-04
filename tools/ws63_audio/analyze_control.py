@@ -92,6 +92,8 @@ def iob_reject_payload(instant, establish=False):
 
 def analyze(out, *, result_path=None, write_result=True):
     manifest=json.loads((out/'campaign.json').read_text()); boards={}
+    if manifest.get('termination_reason') == 'observation_active':
+        raise ValueError('capture has no terminal observation record')
     if manifest.get('periodic_body_capture_version',0):
         if manifest.get('periodic_body_fault_capture_version',0):
             from body_fault_evidence import campaign

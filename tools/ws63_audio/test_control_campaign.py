@@ -87,6 +87,55 @@ class MediaLossWindow(unittest.TestCase):
 
 
 class StartupManifest(unittest.TestCase):
+    def test_normal_capture_checkpoints_each_reset_before_terminal_observation(self):
+        import contextlib, hashlib, io, json, tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        import control_campaign as c
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);out=root/'artifacts/ws63-audio/trial';builds=[]
+            for n in (1,2):
+                build=root/str(n);build.mkdir();builds.append(build)
+                signed=b'model-only';(build/'ws63-audio-sign.bin').write_bytes(signed)
+                m={'control_node':n,'files':{'ws63-audio-sign.bin':{'sha256':hashlib.sha256(signed).hexdigest()}}}
+                (build/'manifest.json').write_text(json.dumps(m))
+
+            def checkpoint():
+                found=json.loads((out/'campaign.json').read_text())
+                self.assertEqual(found['termination_reason'],'observation_active')
+                return found
+
+            launches=[]
+            def reset(command, *, stdout, stderr):
+                del command,stderr
+                self.assertEqual(len(checkpoint()['reset_offsets']),len(launches))
+                launches.append(len(launches))
+                stdout.write(b'CAPTURE_RESET_ASSERTED\nCAPTURE_RESET_RELEASED\n')
+                stdout.flush()
+                return SimpleNamespace(pid=17+len(launches),poll=lambda:0,returncode=0)
+
+            def interrupt(_):
+                self.assertEqual(set(checkpoint()['reset_offsets']),{'23121301','23121305'})
+                raise SystemExit(143)
+
+            uart=MagicMock()
+            uart.__enter__.return_value=uart
+            uart.started=0;uart.data={'23121301':bytearray(), '23121305':bytearray()}
+            uart.collect.side_effect=interrupt
+            args=['campaign','trial','--node1-build',str(builds[0]),'--node2-build',str(builds[1])]
+            with patch.object(c,'ROOT',root),patch.object(c,'repository_state',return_value={}), \
+                 patch.object(c,'Session',return_value=uart),patch.object(c.subprocess,'Popen',side_effect=reset), \
+                 patch.object(c,'held_reset_boundary',return_value={'offset':0}),patch('sys.argv',args), \
+                 contextlib.redirect_stdout(io.StringIO()),self.assertRaises(SystemExit) as raised:
+                c.main()
+            self.assertEqual(raised.exception.code,143)
+            self.assertEqual([e['exit'] for e in checkpoint()['reset_events']],[0,0])
+            with self.assertRaisesRegex(ValueError,'no terminal observation'):
+                c.analyze(out)
+            self.assertFalse((out/'control-result.json').exists())
+
     def test20ms_peer_reset_preflight_runs_before_device_access(self):
         import contextlib,io,json,hashlib,tempfile
         from pathlib import Path

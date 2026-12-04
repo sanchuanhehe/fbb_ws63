@@ -143,6 +143,12 @@ def held_reset_boundary(session,serial,log,clock=time.monotonic):
     raise RuntimeError('no verified held-reset UART drain boundary; preserve capture and do not restart')
 
 
+def save_campaign_manifest(out, manifest):
+    checkpoint = out / 'campaign-progress.json'
+    checkpoint.write_text(json.dumps(manifest, indent=2) + '\n')
+    checkpoint.replace(out / 'campaign.json')
+
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--node1-build',type=Path,required=True); p.add_argument('--node2-build',type=Path,required=True)
@@ -508,7 +514,7 @@ def main():
               'periodic_body_capture_version':int(a.periodic_body_capture),'periodic_observer_tools':observer_tools,
               'periodic_body_fault_capture_version':int(a.periodic_body_fault_capture),
               'tx_pressure_capture_version':int(a.tx_pressure_capture),
-              'initial_parent_interval_us':initial_interval,'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'full_window_requested':a.full_window,'termination_reason':'observation_deadline'}
+              'initial_parent_interval_us':initial_interval,'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'full_window_requested':a.full_window,'termination_reason':'observation_active'}
     if a.coupler_rf:manifest['coupler_rf_version']=1
     if fault_delay is not None:
         manifest['fault_injection']={'kind':'peer_nreset','serial':fault_serial,'target_node':expected[fault_serial]['node'],'after_stream_ms':fault_delay,
@@ -517,7 +523,7 @@ def main():
         if a.periodic_body_fault_trigger=='native-ready':
             manifest['fault_injection'].update(trigger_version=3,trigger_mode='paired-native-ready',
                 trigger='both fresh matching live native OPEN READY records; host monotonic delay, NOT public START/media or radio timing')
-    (out/'campaign.json').write_text(json.dumps(manifest,indent=2)+'\n')
+    save_campaign_manifest(out, manifest)
     hs=ROOT.parent/'hs-openocd/output/openocd-linux-x64'
     observation_started=None
     try:
@@ -547,13 +553,9 @@ def main():
                     if (raw_log.count(b'CAPTURE_RESET_ASSERTED')!=1 or raw_log.count(b'CAPTURE_RESET_RELEASED')!=1 or
                         raw_log.find(b'CAPTURE_RESET_ASSERTED')>=raw_log.find(b'CAPTURE_RESET_RELEASED')):
                         raise RuntimeError('reset marker lifecycle incomplete; preserve capture')
-                if a.coupler_rf:
-                    # Publish the existing canonical held-reset UART offsets
-                    # before an external passive receiver considers a trigger.
-                    # No factory/source command or firmware timing change.
-                    progress=out/'campaign-progress.json'
-                    progress.write_text(json.dumps(manifest,indent=2)+'\n')
-                    progress.replace(out/'campaign.json')
+                # Retain each verified UART boundary even if collection is
+                # interrupted. The active marker prevents a quality verdict.
+                save_campaign_manifest(out, manifest)
                 print('reset',sn,flush=True)
             observation_started=time.monotonic()
             until=observation_started+a.seconds; printed={sn:0 for sn in order};streaming_at=None
@@ -594,16 +596,18 @@ def main():
                     continue
                 reason=capture_stop_reason(current,bool(a.full_window or partial_fixture or loss_fixture or initial_interval==20000))
                 if reason:
-                    manifest['termination_reason']=reason
                     if reason=='control_complete':session.collect(1)
+                    manifest['termination_reason']=reason
                     break
+            else:
+                manifest['termination_reason']='observation_deadline'
             if fault_delay is not None and not manifest['fault_injection']['executed']:
                 raise RuntimeError('requested peer reset was not triggered; no fault experiment completed')
     except Exception as error:
         manifest['error']=str(error);manifest['termination_reason']='exception';print(str(error),flush=True)
     finally:
         if observation_started is not None:manifest['observed_seconds_after_resets']=time.monotonic()-observation_started
-        (out/'campaign.json').write_text(json.dumps(manifest,indent=2)+'\n')
+        save_campaign_manifest(out, manifest)
     result=analyze(out); print(json.dumps(result,indent=2)); return 0 if result['pass'] and 'error' not in manifest else 1
 
 

@@ -493,6 +493,11 @@ at setup and the one requested peer once after both fresh real START records.
 No flashing by this tool; existing serial_flash.py separately DOES flash/reset.
 Raw UART/reset logs/build references/fault manifest/control-result are saved in
 artifacts. Ordinary aggregate remains FAIL; never retries automatically.
+Verified reset markers and UART offsets are atomically checkpointed in
+campaign.json after each completed setup reset. A remaining observation_active
+marker means the capture has no terminal record. analyze_control rejects it
+before producing a quality result. Only passively observed evidence survives
+an interruption, and the tool does not attempt to restart either board.
 python3 tools/ws63_audio/body_fault_evidence.py CAPTURE reads existing data;
 exit0 means only exact survivor retirement observation, never RF/PCM quality/
 automatic secure recovery. Missing evidence fails. Only after source-bound
