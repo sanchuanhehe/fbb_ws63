@@ -460,6 +460,7 @@ static struct {
     uint32_t previous_post;
 #endif
 } source_jobs;
+#if defined(WS63_AUDIO_SOURCE_DISTRIBUTION) || defined(WS63_AUDIO_PCM_RELAY_SOURCE)
 static inline uint64_t source_service_us(const ws63_source_job_sample *r)
 {
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
@@ -467,6 +468,7 @@ static inline uint64_t source_service_us(const ws63_source_job_sample *r)
 #endif
     return r->host_enter_us;
 }
+#endif
 #ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
 static ws63_source_distribution source_distribution;
 static unsigned source_distribution_bin(uint64_t n)
