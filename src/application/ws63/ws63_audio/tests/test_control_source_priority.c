@@ -53,57 +53,76 @@ static void handoff_models(void)
 }
 #endif
 #ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
-static unsigned prefer_entry,entry_before,entry_after,preference_queries;
+static unsigned prefer_entry,entry_before,entry_after,preference_queries,root_seen;
 audio_result audio_pcm_endpoint_prepared_tx_first(uint32_t parent,unsigned *out,uint64_t *host_due)
 {
     assert(parent==generation && out && host_due && !order);
     ++preference_queries;*out=prefer_entry;*host_due=10000;return AUDIO_OK;
 }
 audio_result audio_service_session_body_task_service(unsigned boundary)
-{ assert(boundary==0);if(!order)++entry_before;else {assert(order==5);++entry_after;}return AUDIO_OK; }
+{
+    assert(boundary==0 && !root_seen);
+    root_seen=1;
+    if(!order)++entry_before;
+    else {assert(order==5);++entry_after;}
+    return AUDIO_OK;
+}
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_EARLY
-static unsigned claim_calls;
-static int claim_result;
+static unsigned claims_before,claims_after;
+static int claim_before_result,claim_after_result;
 int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
 {
-    assert(parent==generation && host_due && !order && entry_before);
-    ++claim_calls;
-    if(claim_result>0)*host_due=20000;
-    return claim_result;
+    assert(parent==generation && host_due && !order);
+    if(root_seen)++claims_after;
+    else ++claims_before;
+    int result=root_seen?claim_after_result:claim_before_result;
+    if(result>0)*host_due=20000;
+    return result;
 }
 static void early_claim_models(void)
 {
-    unsigned initial_before=entry_before,initial_after=entry_after,initial_claims=claim_calls,ran=99;
-    order=0;prefer_entry=0;chosen=1;claim_result=1;expected_host_due=20000;
+    unsigned ran=99;
+    entry_before=entry_after=claims_before=claims_after=0;
+    order=root_seen=0;prefer_entry=0;chosen=1;
+    claim_before_result=1;expected_host_due=20000;
     assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && ran==1 && order==5);
-    assert(entry_before==initial_before+1 && entry_after==initial_after && claim_calls==initial_claims+1);
+    assert(!entry_before && entry_after==1 && claims_before==1 && !claims_after);
 
-    order=0;claim_result=0;chosen=0;expected_host_due=0;
+    /* Urgent RX or an unfinished source can defer the first claim. */
+    order=root_seen=0;claim_before_result=0;claim_after_result=1;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && ran==1 && order==5);
+    assert(entry_before==1 && entry_after==1 && claims_before==2 && claims_after==1);
+
+    order=root_seen=0;claim_after_result=0;chosen=0;expected_host_due=0;
     assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && !ran && order==1);
-    assert(entry_before==initial_before+2 && entry_after==initial_after && claim_calls==initial_claims+2);
+    assert(entry_before==2 && entry_after==1 && claims_before==3 && claims_after==2);
 
-    order=0;claim_result=AUDIO_E_STALE;
+    order=root_seen=0;claim_before_result=AUDIO_E_STALE;
     assert(pcm_prepared_source_entry(1,&ran)==AUDIO_E_STALE && !ran && !order);
-    assert(entry_before==initial_before+3 && claim_calls==initial_claims+3);
+    assert(!root_seen && claims_before==4 && claims_after==2);
 
-    order=0;prefer_entry=1;chosen=1;expected_host_due=10000;
+    order=root_seen=0;claim_before_result=0;claim_after_result=AUDIO_E_STALE;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_E_STALE && !ran && !order);
+    assert(root_seen && entry_before==3 && claims_before==5 && claims_after==3);
+
+    order=root_seen=0;prefer_entry=1;chosen=1;expected_host_due=10000;
     assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && ran==1 && order==5);
-    assert(entry_after==initial_after+1 && claim_calls==initial_claims+3);
-    order=0;assert(pcm_prepared_source_entry(0,&ran)==AUDIO_OK && !ran && !order);
-    assert(entry_before==initial_before+4 && claim_calls==initial_claims+3);
-    claim_result=0;expected_host_due=0;
+    assert(entry_after==2 && claims_before==5 && claims_after==3);
+    order=root_seen=0;assert(pcm_prepared_source_entry(0,&ran)==AUDIO_OK && !ran && !order);
+    assert(entry_before==4 && claims_before==5 && claims_after==3);
+    claim_after_result=0;expected_host_due=0;
 }
 #endif
 static void prepared_entry_models(void)
 {
     generation=5;chosen=1;source_result=0;flush_result=AUDIO_OK;rearm_result=AUDIO_OK;
-    unsigned ran=99;order=0;prefer_entry=0;
+    unsigned ran=99;order=root_seen=0;prefer_entry=0;
     assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && ran==1 && order==5 && entry_before==1 && !entry_after);
-    order=0;prefer_entry=1;expected_host_due=10000;
+    order=root_seen=0;prefer_entry=1;expected_host_due=10000;
     assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && ran==1 && order==5 && entry_before==1 && entry_after==1);
-    order=0;
+    order=root_seen=0;
     assert(pcm_prepared_source_entry(0,&ran)==AUDIO_OK && !ran && !order && entry_before==2 && entry_after==1 && preference_queries==2);
-    order=0;source_result=AUDIO_E_STALE;
+    order=root_seen=0;source_result=AUDIO_E_STALE;
     assert(pcm_prepared_source_entry(1,&ran)==AUDIO_E_STALE && order==1 && entry_after==1);
     order=0;source_result=0;expected_host_due=0;
 }

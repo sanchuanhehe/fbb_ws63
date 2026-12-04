@@ -1604,6 +1604,16 @@ static int pcm_prepared_source_entry(unsigned parent_live,unsigned *ran)
     uint64_t host_due=0;
     audio_result r=parent_live?audio_pcm_endpoint_prepared_tx_first(generation,&preferred,&host_due):AUDIO_OK;
     if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_EARLY
+    if(parent_live && !preferred) {
+        /* As for an already submitted relay frame, take the early route
+         * only when the live claim admits it. A busy claim retains the
+         * scratch and leaves pending RX/control work ahead of this source. */
+        int claimed=audio_pcm_endpoint_claim_prepared(generation,&host_due);
+        if(claimed<0)return claimed;
+        preferred=claimed>0;
+    }
+#endif
     if(!preferred) {
         WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
         r=audio_service_session_body_task_service(0);if(r!=AUDIO_OK)return r;
@@ -1612,9 +1622,8 @@ static int pcm_prepared_source_entry(unsigned parent_live,unsigned *ran)
         const uint64_t *flush_due=preferred?&host_due:NULL;
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_EARLY
         if(!preferred) {
-            /* Root RX ran above. Claim through the same live lease, urgent
-             * work, RX and sink checks as the control tail. A deferral leaves
-             * the tail to handle any preparation completed later this turn. */
+            /* Root RX may have retired the urgent work or preparation may
+             * have completed while it ran. Recheck the same live fence. */
             int claimed=audio_pcm_endpoint_claim_prepared(generation,&host_due);
             if(claimed<0)return claimed;
             if(claimed)flush_due=&host_due;

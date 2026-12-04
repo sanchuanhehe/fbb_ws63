@@ -1205,7 +1205,7 @@ def main():
     p.add_argument('--pcm-source-wake-once',action='store_true',help='retain an expired source target instead of repeatedly arming its native timer')
     p.add_argument('--pcm-source-prepare',action='store_true',help='prepare one current PCM ordinal in existing task scratch while a Host item holds custody')
     p.add_argument('--pcm-host-source-claim',action='store_true',help='allow the running Host to consume one prepared current PCM frame after normal receive service')
-    p.add_argument('--pcm-host-source-early',action='store_true',help='try the same guarded Host claim immediately after root RX service')
+    p.add_argument('--pcm-host-source-early',action='store_true',help='try the guarded Host claim before root RX, retrying after RX if deferred')
     p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: atomic native FIFO-empty RX reason ack and stale notified-wake skip; timeout/bootstrap and all other reasons retained')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
@@ -2258,7 +2258,7 @@ def main():
             (entry,'pcm_priority_pass'),('ws63_audio_control_poll','audio_pcm_endpoint_claim_prepared'))
         checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee) for caller,callee in edges}
         if not all(checks.values()):raise RuntimeError('early Host source call edge missing: '+str(checks))
-        (out/'early-host-source-link-audit.json').write_text(json.dumps(dict(version=1,checks=checks),indent=2)+'\n')
+        (out/'early-host-source-link-audit.json').write_text(json.dumps(dict(version=2,checks=checks),indent=2)+'\n')
     if a.pcm_rx_entry:
         edges=((('ws63_audio_control_poll','audio_service_session_body_task_service'),
                 ('audio_service_session_body_task_service','ws63_service_channel_body_task_service'),
@@ -2960,7 +2960,7 @@ def main():
         'pcm_source_irq_custody_version':int(a.pcm_source_wake_once and a.pcm_host_stages),
         'pcm_source_prepare_version':int(a.pcm_source_prepare),
         'pcm_host_source_claim_version':int(a.pcm_host_source_claim),
-        **({'pcm_host_source_early_version':1} if a.pcm_host_source_early else {}),
+        **({'pcm_host_source_early_version':2} if a.pcm_host_source_early else {}),
         'pcm_source_core_entry_version':int(a.pcm_body_restart and a.pcm_relay_source and a.pcm_post_phases and a.pcm_pre_tx_ingress and a.pcm_tx_only_flush),
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_start_commit_version':int(a.pcm_session),

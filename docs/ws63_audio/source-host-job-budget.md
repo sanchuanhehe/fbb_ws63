@@ -6612,3 +6612,36 @@ device-connect-publication-software-20261123-r1/claim-investigation.json，绑�
 同次原厂ACB producer明确124−raw，不能套用IOB的125端点归一；无证据不改这两个
 原路径。T的119 CLOCK_SAMPLE拒绝仍未据此解释。下一源/Host优化保留原安全/期限，
 并行接续现有D1b1请求发布守卫与正式发现/会话交接，不将该控制竞态充作PCM迟到根因。
+
+## 2026-12-05 在入口无紧急 RX 时提前领取
+
+`radio-coarse-fine-hardware-20261205` 的 G305/T301 实板轮有 208 次完整 SDU
+在适配器领取时已超过原收集截止。`source-distribution-02.json` 的 8 个末代
+同票号样本均在截止前领取。全量 `CYCLE_SOURCE_PHASE` 覆盖 G305 的 600
+和 T301 的 607 个作业，各板阶段 2 的最大墙钟为 4313／5563 µs，阶段 3
+为 2506／2697 µs。阶段 2 是生成至 Host 入口或实际领取，阶段 3 是该时刻
+至 flush 入口。聚合分布缺少与 208 个过窗票号的交叉索引，无法按阶段为这些
+票号分账，也无法将区间解释为纯 CPU 开销。
+
+`--pcm-host-source-early` 版本 2 在无已提交 relay 优先帧时先尝试一次现有
+领取。紧急 RX／控制标记、RX 及 sink 期限、源周期、流代次和 STOP 仍由
+同一领取入口检查。紧急工作在借用中出现时，提交前会再次检查，暂缓则归还
+借用并保留当前帧。入口领取成功时复用原 flush 和其前后接收服务，再运行
+一次 root RX。暂缓时先运行 root RX，完成后按原方式重试领取，控制尾部
+仍可处理本轮后段才准备好的帧。设计上移的是同一个有界领取点。协议目标、
+本地容差、缓存、credit、载荷、定时租约和资源发布检查沿用原实现。对尚未
+准备、已 STOP 或紧急接收未解除的回调，增加一次资格检查；其收益及风险
+由实板对照判断。
+
+主机 ASan／UBSan 用例 1718/1718，Python 工具用例 1899/1899。新增路径
+测试包含领取先行、暂缓后 RX 解阻再领取、两次暂缓、两处代次拒绝、已有
+relay 提交以及父连接失效。原配对顺序在构建时未启用此选项的模型中覆盖。
+日志位于 `artifacts/ws63-audio/source-before-root-rx-software-20261205/`。
+
+```sh
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build --parallel 8 --output-on-failure
+PYTHONPATH=../../opensparklink/sparklink-sim/src:artifacts/ws63-audio/wire-codec-hardware-20261121-r1/external-readonly-deps python3 -m unittest discover -s tools/ws63_audio -p 'test_*.py'
+```
+
+实板对照冻结后保持相同 G305/T301、双向 320 B／10 ms 和原验收。只有实际
+源首末有效跨度用于计算交付。原 208 帧领取前过期及整体 FAIL 均保留。
