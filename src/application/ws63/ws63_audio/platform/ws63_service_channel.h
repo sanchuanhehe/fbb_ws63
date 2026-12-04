@@ -333,6 +333,11 @@ typedef struct ws63_service_channel {
      * Valid only after close succeeds; not a second resource owner. */
     ws63_native_tx_stats tx_final;
     ws63_service_tx tx_sdus; /* accepted SDU -> actual native retirement map */
+#ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
+    /* The installed OPEN owns this geometry across STOP/START. */
+    audio_iob_periodic_geometry tx_body;
+    uint32_t tx_body_epoch;
+#endif
     uint8_t tx_final_valid;
     ws63_native_tx_drain tx_drain;
     uint8_t tx_drain_held;

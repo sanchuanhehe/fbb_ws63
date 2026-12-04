@@ -220,6 +220,17 @@ int main(void)
         assert(ws63_service_channel_poll(&s)==AUDIO_OK);
         assert(ws63_service_channel_source_start(&s,1)==AUDIO_OK);
         for(unsigned i=0;i<320;i++)pcm[i]=(uint8_t)(i*37u+role*91u);
+        uint32_t epoch=s.native.epoch;
+        assert(epoch && s.tx_body_epoch==epoch && s.tx_body.max_sdu_bytes==320 &&
+            s.tx_body.max_fragment_data_bytes==320);
+        ++s.native.epoch;
+        assert(ws63_service_channel_submit_origin(&s,1,1,pcm,320,now,now+10000)==AUDIO_E_STALE);
+        s.native.epoch=epoch;
+        uint32_t *pdu=role?&s.native.wire.second_pdu:&s.native.wire.first_pdu;
+        ++*pdu;
+        assert(ws63_service_channel_submit_origin(&s,1,1,pcm,320,now,now+10000)==AUDIO_E_UNSUPPORTED);
+        --*pdu;
+        assert(!tx_inflight && ws63_service_tx_quiet(&s.tx_sdus)==AUDIO_OK);
         assert(ws63_service_channel_submit_origin(&s,1,1,pcm,320,now,now+10000)==AUDIO_OK && tx_inflight);
         assert(ws63_service_channel_submit_origin(&s,1,2,pcm,320,now,now+10000)==AUDIO_E_NO_CREDIT);
         assert(tx_origin_stream==1 && tx_origin_parent==owner.generation && tx_origin_us==now);
@@ -239,9 +250,10 @@ int main(void)
         assert(!audio_as_owner_method(&owner,owner.generation,17,0,begin,sizeof(begin),answer,&answer_length) && !answer[3]);
         assert(ws63_service_channel_poll(&s)==AUDIO_OK && tx_opens==before_opens+1u);
         assert(ws63_service_channel_source_start(&s,2)==AUDIO_OK);
+        assert(s.tx_body_epoch==epoch);
         method(&owner,4,0);assert(ws63_service_channel_poll(&s)==AUDIO_OK);
         method(&owner,5,0);assert(ws63_service_channel_poll(&s)==AUDIO_E_BUSY);
-        retired=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK && !tx_live && !s.ready);
+        retired=1;assert(ws63_service_channel_poll(&s)==AUDIO_OK && !tx_live && !s.ready && !s.tx_body_epoch);
         assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
     }
     for(uint8_t role=0;role<2;role++)formal_restart(role);

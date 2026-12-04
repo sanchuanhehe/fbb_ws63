@@ -8111,3 +8111,22 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
   artifacts/ws63-audio/control-shared-source-fire-g301-20261205 \
   --budget-partition --preclaim --replay-current --output /tmp/ws63-shared-fire-distribution.json
 ```
+
+### 复用已安装 OPEN 的 BODY 发送几何
+
+换角轮的 430 次发送过期中，221 次发生在领取完整 SDU 时。检查安全检查结束至
+领取前的实际发送代码，`body_submit` 会重算 OPEN 已用于原生 TX 最大长度准入的
+单片 BODY 几何。该计算的位置可以确定，实板样本尚不足以确定其 CPU 时间或它在
+过窗中占多少。
+
+在原生 TX 成功打开并暂停后，由原 Host 通道保存当前 OPEN 的发送几何与安装
+epoch，共 8 字节字段。每帧仍核对当前方向的 SDU、PDU、周期、新包数和 flush
+约束，然后按当前 epoch 使用安装时的几何。STOP／START 保留同通道几何，最终
+安全关闭清除 epoch。纯相位更新仍使用实际时间线；几何缓存不保存时钟、参考、
+安全状态或资源快照。正式领取点、链路检查、当前时钟、收集窗、发布和资源借用沿用
+原路径。该路径仍使用 320B／10ms；640B 及其正式重配置按原目标继续验证。
+
+两角色实际 service C 用例从 OPEN 进入，覆盖错误 epoch、协商 PDU 变更、拒绝后
+资源静止、正式送收、STOP／START 和 RELEASE。时钟、控制器与底层借用由夹具提供。
+全量 1734 项 ASan／UBSan 主机测试及 1906 项工具测试通过，日志位于
+`artifacts/ws63-audio/body-open-shape-software-20261205/`。

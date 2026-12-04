@@ -157,16 +157,24 @@ static uint16_t rx_pdu(const ws63_service_channel *s)
 /* Diagnostic standard BODY carried through the EXISTING opaque native input.
  * This establishes software responsibility only, not uniqueness of an RF head.
  * Keep the accepted wire/airtime and320B business format unchanged. */
+static inline int body_profile(const audio_iob_wire *w,unsigned first)
+{
+    return (first?w->first_sdu:w->second_sdu)==320 &&
+        (first?w->first_pdu:w->second_pdu)==327 &&
+        (first?w->first_period_us:w->second_period_us)==10000 &&
+        (first?w->first_new_packets:w->second_new_packets)==1 &&
+        (first?w->first_flush:w->second_flush)==1;
+}
+
 static audio_result body_extent(const ws63_service_channel *s,unsigned transmit,audio_iob_periodic_extent *out)
 {
     unsigned first=transmit?!s->role:s->role;
     const audio_iob_wire *w=&s->native.wire;
-    uint32_t sdu=first?w->first_sdu:w->second_sdu,pdu=first?w->first_pdu:w->second_pdu;
-    if(sdu!=320 || pdu!=327 || (first?w->first_period_us:w->second_period_us)!=10000 ||
-       (first?w->first_new_packets:w->second_new_packets)!=1 || (first?w->first_flush:w->second_flush)!=1)
-        return AUDIO_E_UNSUPPORTED;
+    if(!body_profile(w,first))return AUDIO_E_UNSUPPORTED;
+    uint16_t sdu=(uint16_t)(first?w->first_sdu:w->second_sdu);
+    uint16_t pdu=(uint16_t)(first?w->first_pdu:w->second_pdu);
     const audio_iob_periodic_layout layout={1,1,1,AUDIO_WS63_MIC_BYTES};
-    audio_result r=audio_iob_periodic_extent_get((uint16_t)sdu,(uint16_t)pdu,&layout,out);
+    audio_result r=audio_iob_periodic_extent_get(sdu,pdu,&layout,out);
     return r!=AUDIO_OK?r:out->fragments!=1 || out->body_bytes!=323?AUDIO_E_UNSUPPORTED:AUDIO_OK;
 }
 #endif
@@ -1162,9 +1170,11 @@ static audio_result submit_native(ws63_service_channel *s,uint32_t generation,ui
 static __attribute__((noinline)) audio_result body_submit(ws63_service_channel *s,uint32_t generation,uint32_t ticket,
     const uint8_t *p,uint16_t n,uint64_t generated,uint64_t deadline)
 {
-    audio_iob_periodic_extent extent;audio_result r=body_extent(s,1,&extent);if(r!=AUDIO_OK)return r;
-    const ws63_service_tx_sdu request={.geometry=extent.data,.data=p,.generated_us=generated,.deadline_us=deadline,
+    if(!body_profile(&s->native.wire,!s->role))return AUDIO_E_UNSUPPORTED;
+    if(!s->tx_open || !s->tx_body_epoch || s->tx_body_epoch!=s->native.epoch)return AUDIO_E_STALE;
+    const ws63_service_tx_sdu request={.geometry=s->tx_body,.data=p,.generated_us=generated,.deadline_us=deadline,
         .parent=s->generation,.generation=generation,.ticket=ticket,.part_ticket={ticket,0},.handle=s->native.handle,.length=n};
+    audio_result r;
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
     r=ws63_service_update_submit_periodic(s,&request);
@@ -1521,6 +1531,9 @@ static audio_result retire(ws63_service_channel *s)
         if(r==AUDIO_E_BUSY)return AUDIO_E_BUSY;
         if(r!=AUDIO_OK)return fail(s,r);
         s->tx_open=0;s->tx_final_valid=1;
+#ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
+        s->tx_body_epoch=0;
+#endif
     }
     if(s->native.native_retired && s->rx.initialized) {
         audio_result r=rx_stop(s);if(r!=AUDIO_OK)return fail(s,r);
@@ -1826,6 +1839,10 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
         s->tx_open=1;s->tx_final_valid=0;
         r=ws63_native_tx_pause(s->native.handle,s->generation);
         if(r!=AUDIO_OK)return fail(s,r);
+#ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
+        s->tx_body=extent.data;
+        s->tx_body_epoch=s->native.epoch;
+#endif
     }
     r=receive_init(s,s->generation);
     if(r!=AUDIO_OK)return fail(s,r);
