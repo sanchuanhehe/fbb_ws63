@@ -46,6 +46,62 @@ G305/T301、每端两个名义 3 秒源、40 秒 UART 观察、零重试。前�
 和非整数。原命令与失败状态留在硬件目录。已签名候选和原轮次
 保持；重新核查当前已装应用的退场资源后直接采集，无二次烧写。
 
+### G305/T301 实板观察
+
+`25931d0e` 冻结候选，`532c077d` 补齐采集版本校验。完成一轮
+320B／10ms 双向加密数字 PCM，每端两代。四段源首末跨度
+2.989885～3.040328 秒，UART 观察 40.191 秒，零追加轮次。
+1207 帧公开接受，正式回调及实际消费各为 666 帧，补零 525 次。
+接收内容错误、重复和 ISR 应用回调均为 0。843 帧安全退休
+UNCONFIRMED，364 次发送期限过期。11 个正常 STOP 尾帧全部消费，
+通道保留后再次 START，最后 RELEASE。全轮原周期交付判据仍 FAIL。
+
+| 同角色短测 | 周期算术 | 准入观察 v2 |
+| --- | ---: | ---: |
+| G305 正式交付／实际消费 | 293 | 405 |
+| T301 正式交付／实际消费 | 364 | 261 |
+| G305 本地发送过期 | 207 | 262 |
+| T301 本地发送过期 | 215 | 102 |
+| 双端合计补零 | 530 | 525 |
+
+两端各有八条 v2 准入关闭记录；独立重放在末代取到八个严格同票号
+的准入与截止交集。G305 第 2 代票号 302 在鉴权复核退出时还有
+202 µs。保存的 IRQ47 最长区间为 6686776～6687370 µs，
+本地截止 6686927 µs 位于其中。当前 ELF 将 0x14d400 解析为
+`dts_osal_gle_isr`。更新复核在截止后 771 µs 才进入，真实准入在
+截止后 822 µs，确证这次越过截止发生于 IRQ47 驻留期间。
+同票任务 6 的最长驻留区间在该截止之后。IRQ47 子分发仍未识别；
+现有发送后段队列观察不覆盖这个区间，别的票号不能用于归因。
+
+本批八个交集的更新复核退出至准入为 19～26 µs，未复现旧票号
+304 的 746 µs 间隔。实际准入时钟括号结束至观察关闭为
+14～20 µs。两个批次只有单轮同角色证据，新增诊断可影响时序，
+不能量化性能收益，也不能将这个 IRQ47 样本推广到全部 364 次
+过期。未做 RF 或跨端校时。本批只操作 301 和 305，原备份继续保留。
+
+独立对账重算 16 个正式回调 PCM 样本的 CRC，全部一致，共交付
+213120 B。76 次公开接收 Host 迟到保持独立计数。补零尚未全部逐帧
+归因。两板原生资源、整应用区、SRAM／TCM 运行身份、任务归属与
+最终租约检查通过，CPU 均恢复运行，保留当前候选。
+第二次工具全量包含采集准入回归，1899 项通过。
+
+证据保存于 `artifacts/ws63-audio/sdu-receipt-window-hardware-20261204/`。
+`source-distribution-02.json` 含同票号调度时间点，`round-02.json`
+含烧写、采集和退场，`admission-rejected-round-02.json` 保留首次
+采集命令的原始退出。250 个硬件索引项目全部匹配，索引 SHA-256 为
+`4a5eb17440876a3c67c9202710e92d971ab7439e9332cab1f94bcc156597a056`。
+软件和 SDK 索引 2327 项全部匹配，SHA-256 为
+`827ed686cf361ca2e38c26ea00729ec9b19683481d90a3ab56832cfe8f775c9e`。
+
+```sh
+base=artifacts/ws63-audio/sdu-receipt-window-hardware-20261204
+python3 tools/ws63_audio/verify_evidence.py index "$base/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$base" /tmp/ws63-receipt-accounting-new.json --round 2
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-sdu-receipt-window-g305-20261204 \
+  --output /tmp/ws63-receipt-distribution-new.json --budget-partition --preclaim --replay-current
+```
+
 2026-12-04 周期单 SDU／单 PDU 的收集算术
 
 提前领取的两个 G 端共 483 次本地发送过期。其中 129 次在领取和取钟
