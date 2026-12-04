@@ -52,9 +52,14 @@ class ServiceTxLink(unittest.TestCase):
             '  304: 00000000 l.li a5,0x600\n  30a: 8082 ret').replace('  500: 8082 ret',
             '  500: 00000000 jalr a5\n  504: 8082 ret')
         nm=''.join(f'{a:08x} 00000040 t {n}\n' for a,n,_ in rows)
-        def audit(t=text,n=nm):return service_tx_submit_link(t,'ws63_native_tx_submit_input_window',
-            body_transport=True,body_periodic=True,symbols=n)
+        def audit(t=text,n=nm,prepared=False):return service_tx_submit_link(t,'ws63_native_tx_submit_input_window',
+            body_transport=True,body_periodic=True,symbols=n,prepared_view=prepared)
         r=audit();self.assertTrue(r['pass_']);self.assertTrue(r['indirect_dispatch']);self.assertFalse(r['full_acceptance'])
+        old='ws63_service_tx_submit_periodic';new=old+'_view'
+        prepared_text,prepared_nm=text.replace(old,new),nm.replace(old,new)
+        self.assertTrue(audit(prepared_text,prepared_nm,True)['pass_'])
+        self.assertFalse(audit(prepared_text,prepared_nm)['pass_'])
+        self.assertFalse(audit(prepared=True)['pass_'])
         for old,new in [('l.li a5,0x600','l.li a5,0x604'),('jalr a5','ret'),
             ('800: 000000ef jal ra,900 <ws63_service_tx_prepare>','800: 000000ef .word 900 <ws63_service_tx_prepare>'),
             ('<ws63_service_timing_submit>','<unrelated>'),

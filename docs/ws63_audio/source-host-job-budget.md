@@ -6906,3 +6906,10 @@ python3 tools/ws63_audio/irq_queue_evidence.py artifacts/ws63-audio/build-rx-ent
 逐字段一致。首次沙箱执行无法创建调试 Unix socket，原失败记录保留，
 本机离线重跑的结果存于 `body-prepared-view-timed-rv32-20261205-r2`。
 真实 Host 调度收益、两板质量及空口结果单独核验。
+
+32 条非定时单／双片 RV32 回归也与原输入的保留输出逐字段一致，证据在
+`body-prepared-view-pair-rv32-20261205`。首次 SDK 已签名，旧审计中的
+所有权图仍只允许旧 BODY 包装入口，因此停止。核对首次 ELF 中从
+`publish_body_sdu` 到专用借用入口、同一元数据所有者及原生限时发布的
+实际指令后，补齐显式版本的链接规则。旧版本仍要求旧边，新版本也不能
+借用旧边证明发布。旧 SDK 失败和 ELF 保留供复核。

@@ -44,14 +44,15 @@ def _path(functions,root,callee,allowed,limit,metadata):
     return dict(pass_=False,path=[],owner=None,metadata=list(required),scope='missing bounded owning submit path')
 
 
-def service_tx_submit_link(assembly,callee,*,body_transport=False,body_periodic=False,symbols=None,media_update=False,direct_shape=False):
+def service_tx_submit_link(assembly,callee,*,body_transport=False,body_periodic=False,symbols=None,media_update=False,direct_shape=False,prepared_view=False):
     """Address-resolved private paths. The periodic bridge is NOT all-direct.
 
     Its bounded synchronous callback is separately witnessed by its installation
     literal, exact sized callback/bridge sites and metadata-owner path. No claim
     is made that this proves arbitrary indirect targets or argument dataflow.
     """
-    if any(type(v) is not bool for v in (body_transport,body_periodic,media_update,direct_shape)):raise ValueError('explicit BODY selections required')
+    if any(type(v) is not bool for v in (body_transport,body_periodic,media_update,direct_shape,prepared_view)) or prepared_view and not body_periodic:
+        raise ValueError('explicit BODY selections required')
     functions=_graph(assembly,symbols)
     if not body_periodic:
         return _path(functions,'ws63_service_channel_submit_origin',callee,
@@ -63,7 +64,8 @@ def service_tx_submit_link(assembly,callee,*,body_transport=False,body_periodic=
     sized=Functions(assembly,symbols)
     outer=_path(functions,'ws63_service_channel_submit_origin','ws63_service_timing_submit_periodic',
         ('submit','body_submit','ws63_service_update_submit_periodic') if media_update else ('submit','body_submit'),5 if media_update else 4,False)
-    publisher=_path(functions,'publish_body_sdu',callee,('ws63_service_tx_submit_periodic','submit_periodic'),4,True)
+    view_submit='ws63_service_tx_submit_periodic_view' if prepared_view else 'ws63_service_tx_submit_periodic'
+    publisher=_path(functions,'publish_body_sdu',callee,(view_submit,'submit_periodic'),4,True)
     bridge=sized.code('ws63_service_timing_submit_periodic')
     checks=dict(outer_path=outer['pass_'],publisher_path=publisher['pass_'],
         same_timing_owner=edge(bridge,'ws63_service_timing_submit'),
