@@ -721,3 +721,8 @@ validated BODY view against the completed receipt-observer capture. The
 existing capture driver writes the app range and uses nRESET. Postflight
 reads resources, runtime code and the complete app range. The config itself
 is data. One controlled round, no retries, no 309 or RF capture.
+
+`pcm-body-first-view-230400.json` binds an independent same-role capture
+after the first upload failure and verified 301 restoration. It uses the
+same two signed builds with an initial 230400 baud for each app upload.
+The original failed plan, terminal record and evidence index are preserved.

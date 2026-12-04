@@ -64,6 +64,15 @@ cmp "$base/recovery-runtime-301/application.bin" \
   artifacts/ws63-audio/sdu-receipt-window-hardware-20261204/runtime-code-02/23121301/application.bin
 ```
 
+### 230400 baud 独立复测
+
+`tools/ws63_audio/configs/pcm-body-first-view-230400.json` 绑定已验证的
+恢复后 301 和原 305 烧写记录、原失败索引及同一对签名候选。
+新实验先读取两端资源，只启动一次 G305/T301、每端两段名义 3 秒源、
+40 秒 UART 观察。两端初始上传波特率均为 230400。应用范围、媒体
+参数和原判据沿用，采集启动前遇到任何写入失败即停，无外部重试。
+此次冻结未改变初次 460800 baud 的失败状态或原始记录。
+
 2026-12-04 观察完整 SDU 准入前的调度间隔
 
 G305 末代票号 304 在更新复核退出后 746 µs 才到达完整 SDU 准入，
