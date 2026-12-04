@@ -3138,6 +3138,7 @@ void audio_pcm_endpoint_produce(void *unused)
      * callback that this same producer wake already publishes. */
     if(!window.credits) {
         audio_result prepared=audio_pcm_source_prepare(&source_owner,window.lease,now);
+        ws63_native_work_note_source_preparation(prepared);
         if(prepared==AUDIO_OK || prepared==AUDIO_E_BUSY)return;
     }
 #endif

@@ -135,6 +135,8 @@ T301 第一次 START、序号153记录 `AUDIO_E_NO_CREDIT`。生成于8133808µs
 - `SOURCE_CREDIT` 保留原最新流口径。`SOURCE_HOST_CREDIT` 补记端点生命周期
   的收取检查、实际收取、净归还及错误计数，退休后由任务输出。净归还可能
   被任务回调提交立即消费，与实际 take 分别统计。
+- `SOURCE_PREPARE` 的调用、准备完成和使用计数覆盖两条 scratch 准备入口。
+  零 credit 分支准备后即使因 RX 或 STOP 让出，仍计入实际准备，使用次数保持为零。
 
 复现 C 侧验证，实际执行 endpoint/core/platform 与 work bridge。Controller
 退休、定时与线程调度使用夹具。工具检查直接调用边和栈前沿，ROM、回调与

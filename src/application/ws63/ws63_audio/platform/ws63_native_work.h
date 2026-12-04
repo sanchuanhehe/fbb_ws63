@@ -132,6 +132,10 @@ int ws63_native_work_producer_owned(void);
 /* The registered relay may borrow private scratch while the coalesced Host
  * item has custody. This callback must not submit, call Host, or use a timer. */
 audio_result ws63_native_work_set_source_prepare(audio_result (*prepare)(uint32_t,uint64_t));
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+/* Relay-owned preparation uses the same report as timer-triggered preparation. */
+void ws63_native_work_note_source_preparation(audio_result);
+#endif
 void ws63_native_work_note_prepared_source(void);
 #endif
 audio_result ws63_native_work_producer_reasons(uint32_t *reasons);

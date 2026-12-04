@@ -1550,6 +1550,17 @@ audio_result ws63_native_work_set_source_prepare(audio_result (*prepare)(uint32_
     else work.prepare=prepare;
     osal_irq_restore(key);return r;
 }
+static void count_source_preparation(audio_result result)
+{
+    if(work.stats.prepare_calls!=UINT32_MAX)++work.stats.prepare_calls;
+    if(result==AUDIO_OK && work.stats.prepare_ready!=UINT32_MAX)++work.stats.prepare_ready;
+}
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+void ws63_native_work_note_source_preparation(audio_result result)
+{
+    unsigned key=osal_irq_lock();count_source_preparation(result);osal_irq_restore(key);
+}
+#endif
 void ws63_native_work_note_prepared_source(void)
 {
     unsigned key=osal_irq_lock();
@@ -1617,8 +1628,7 @@ audio_result ws63_native_work_kick(void)
         osal_irq_restore(key);
         audio_result result=prepare(generation,due);
         key=osal_irq_lock();work.preparing=0;
-        if(work.stats.prepare_calls!=UINT32_MAX)++work.stats.prepare_calls;
-        if(result==AUDIO_OK && work.stats.prepare_ready!=UINT32_MAX)++work.stats.prepare_ready;
+        count_source_preparation(result);
         osal_irq_restore(key);return AUDIO_E_BUSY;
     }
 #endif

@@ -231,6 +231,9 @@ int main(int argc,char **argv)
         assert(endpoint.submitted==(mode==34?1u:0u) && endpoint.reject_credit==(mode==35?1u:0u));
         assert(!source_attempt.pending && !core.source_borrows);
         task_id=15;
+        ws63_native_work_stats stats;ws63_native_work_get_stats(&stats);
+        assert(stats.prepare_calls==1 && stats.prepare_ready==1 &&
+            stats.prepare_used==(mode<=35?1u:0u) && stats.host_prepare_used==stats.prepare_used);
         if(mode!=37) {
             assert(core.stats.credits==(mode==35?0u:1u));
             if(mode==35)assert(audio_backend_tx_done(&core,endpoint.tx.generation,tickets[0],AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
