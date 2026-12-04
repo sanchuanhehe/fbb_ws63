@@ -7502,3 +7502,58 @@ G301/T305 一轮，双向加密 320 B／10 ms，两端各两段名义 3 秒源�
 零重试。应用范围为 `[0x230000,0x3e0000)`，烧录速率 230400。入场时两板
 当前旧镜像及应用填充逐字节读回，SRAM／TCM、实际分发表、资源核验通过，
 CPU 运行。原先的失败轮次、原门槛与原失约计数保留。
+
+### 实板结果
+
+按 `744bd719` 完成 G301/T305 一轮，零重试。两端各两段实际源首末
+跨度为 2.989935～3.030310 秒。原质量判据 **FAIL**，两板均有周期链路
+拒绝。两端实际 STOP、同通道再次 START 及最终 RELEASE 完成。16 份
+正式回调留存 CRC 独立重算一致，内容错误、重复和 ISR 应用回调均为 0。
+
+| 计数 | G301 | T305 | 合计 |
+| --- | ---: | ---: | ---: |
+| 公开提交接受 | 600 | 598 | 1198 |
+| 本板正式交付且已消费 | 290 | 423 | 713 |
+| 本板补零 | 302 | 175 | 477 |
+| 本板发送过窗 | 153 | 268 | 421 |
+| 底层安全退休，空口结果未确认 | 447 | 330 | 777 |
+| STOP 排空并实际消费 | 6 | 4 | 10 |
+
+T305 另有 9 个源索引跳过。两板各归还 2 个 credit，原生队列和已追踪资源
+归零。源索引跳过、发送拒绝、接收补零与正式交付继续分别统计。
+
+上一轮同角色的正式交付为 G301 355、T305 373。本轮第二段的选窗拒绝
+从 153 到 171，发布拒绝从 51 到 41。T305 的领取前迟到从 26 到 77，
+发生在本次窗口投影改动之前。G301 覆盖选择区间且记录可排除 IRQ 和任务
+重叠的样本为旧两条 160～161 µs、新三条 157～161 µs。该有限样本支持
+保留静态栈改善，硬件选择耗时和交付率的改善尚无结论。
+
+T305 第二代 301 票在截止前 1355 µs 完成选择，到原生入口时已过窗 985 µs，
+未进入拷贝。同票 IRQ47 跨截止，墙钟 571 µs，原生读钟括号 3 µs，之后
+560 µs。已就绪队头类型 5，环索引模前进 1，IRQ 退出后到原生入口 524 µs。
+这保留了实际队头和分段证据，回调独占成本尚无法确定。严格诊断另在 T305
+第二代票 303、304 遇到同源目标 IRQ 晚于生产入口，无法建立对应派发，
+原判据仍 FAIL。
+
+上轮签名镜像的同票复核将 T305 的 311、313 两票关联到
+`frw_task_process`、`tcpip_thread`。两者在 IRQ47 前分别有 254、278 µs
+的已保存任务区间。ELF 显示 `wifi_host_task` 调用 `uapi_wifi_init` 和
+`tcpip_init`，前者经 `device_main_init` 调用 `frw_main_init` 并启动
+`frw_task_init`。这给出了可隔离的后台任务来源，活动起因及 SLE 对共享
+初始化的依赖仍需验证。对应脚本及带哈希的结果在
+`preselection-attribution-20261205/previous-wifi-host-attribution.json` 同目录。
+
+两板的应用全区及擦除填充独立读回匹配，运行 SRAM／TCM、分发表和任务身份
+核验通过。两板保留本轮镜像，CPU 运行。本轮固定范围已结束，后续需分别验证
+角色交换、RF、校准时延、恢复、普通 SLE 和 M0～M5 长测门槛。
+
+实板证据 `artifacts/ws63-audio/collect-candidate-workspace-hardware-20261205/`，
+原始语义重放、同角色比较和回读已封存。索引 214／214 项一致，SHA-256
+`4a0d9a10873daf7267ec4f083893f6b6b97cf8ef31c195f3f20feb69f68a9e48`。
+
+```sh
+a=artifacts/ws63-audio/collect-candidate-workspace-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$a" /tmp/ws63-collection-candidate-accounting.json --round 1
+python3 "$a/publication-clock-driver.py" "$a" /tmp/ws63-collection-candidate-irq47.json
+```
