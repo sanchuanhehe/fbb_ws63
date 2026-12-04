@@ -80,6 +80,23 @@ class ApplicationReadbackTests(unittest.TestCase):
                 self.assertIs(report['full_acceptance'], False)
                 self.assertNotIn('dispatch', report)
 
+    def test_read_failure_preserves_cpu_observation_and_rejects_incomplete_range(self):
+        def read_device(command, stdout, **unused):
+            config = Path(command[-1]).read_text()
+            self.assertLess(config.index('if {[catch {'), config.index('ws63_ap1_dump '))
+            self.assertLess(config.index('echo READBACK_FAILED=1'), config.index('echo CODE_END='))
+            (self.output / 'application.bin').write_bytes(self.image)
+            stdout.write(b'CODE_BEGIN=running\nREADBACK_FAILED=1\nCODE_END=running\n')
+            return Mock(pid=1234, wait=Mock(return_value=0))
+
+        with patch.object(runtime_image.subprocess, 'Popen', side_effect=read_device):
+            report = self.capture(coupler_rf=True)
+        self.assertTrue(report['CPU_running'])
+        self.assertTrue(report['readback_failed'])
+        self.assertEqual(report['range_bytes'], {'application': len(self.image)})
+        self.assertFalse(report['whole_application_matches'])
+        self.assertFalse(report['pass_'])
+
     def test_default_readback_still_requires_full_runtime_checks(self):
         serial = '23121301'
         self.flash.write_text(json.dumps(dict(self.flash_metadata, serial=serial, coupler_rf=False)))

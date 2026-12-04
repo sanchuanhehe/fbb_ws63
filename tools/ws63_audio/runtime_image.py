@@ -48,9 +48,11 @@ def capture(serial,build,out,flash_record,resource_snapshot,*,coupler_rf=False,a
     out.mkdir();shutil.copy2(__file__,out/'driver.py')
     commands=['source [find jlink.cfg]',f'adapter serial {serial}','adapter speed 2000',
         'gdb_port disabled','tcl_port disabled','telnet_port disabled','set WS63_FLASH 0',
-        'source [find ws63.cfg]','init','poll','poll off','echo CODE_BEGIN=[WS63.cpu curstate]']
+        'source [find ws63.cfg]','init','poll','poll off','echo CODE_BEGIN=[WS63.cpu curstate]',
+        'if {[catch {']
     for name,(address,size) in ranges.items():commands.append(f'ws63_ap1_dump {{{out/(name+".bin")}}} {address:#x} {size:#x}')
-    commands+=['targets WS63.cpu','poll','echo CODE_END=[WS63.cpu curstate]','shutdown']
+    commands+=['} dump_error]} {','echo READBACK_FAILED=1','echo $dump_error','}',
+        'targets WS63.cpu','poll','echo CODE_END=[WS63.cpu curstate]','shutdown']
     config=out/'readback.cfg';config.write_text('\n'.join(commands)+'\n')
     command=[str(HS/'openocd'),'-s',str(HS),'-f',str(config)]
     scope=('post-retirement application bytes and erased padding only; no reset/halt/write, not running code, RF or PCM acceptance'
@@ -67,11 +69,16 @@ def capture(serial,build,out,flash_record,resource_snapshot,*,coupler_rf=False,a
         report['exit']=process.wait()  # Continue this handle on observation timeout; no automatic retry.
     text=(out/'openocd.log').read_text(errors='replace')
     report['CPU_running']='CODE_BEGIN=running' in text and 'CODE_END=running' in text
+    report['readback_failed']='READBACK_FAILED=1' in text.splitlines()
+    observed={name:out/(name+'.bin') for name in ranges}
+    report['range_bytes']={name:file.stat().st_size if file.is_file() else None for name,file in observed.items()}
+    complete=all(report['range_bytes'][name]==size for name,(_,size) in ranges.items())
     try:
         data=(out/'application.bin').read_bytes()
         report['whole_application_matches']=data==image+b'\xff'*(span-len(image))
         report['application_sha256']=hashlib.sha256(data).hexdigest()
-        report['pass_']=report['exit']==0 and report['CPU_running'] and report['whole_application_matches']
+        report['pass_']=(report['exit']==0 and not report['readback_failed'] and complete and
+                         report['CPU_running'] and report['whole_application_matches'])
         if not application_only:
             report['SRAM']=verify_runtime(build,out/'sram.bin')
             report['policy_unchanged']=(out/'policy.bin').read_bytes().hex()=='06140a0105ffffff'

@@ -115,6 +115,9 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
   reads padded application, prepare SRAM, policy, IRQ table/registration and
   finish TCM. No flash/reset/halt/write or application calls. Stores raw bytes,
   config, command/PID/log and comparisons; image identity is not PCM acceptance.
+  The first AP1 read error stops remaining reads and still attempts the final CPU
+  state observation. A read error or incomplete byte range fails verification
+  even if OpenOCD terminates normally. The tool does not retry.
   Use --application-only for a candidate without the IRQ/prepare audit profile.
   It requires the flash receipt to match the exact application start and padded
   end address. Its single dump verifies the signed application and erased padding.

@@ -30,7 +30,17 @@ def review(out,index):
     for sn,b in x['boards'].items():
      checks[sn+'_passive_timeout_complete']=state['passive_timeout'][sn].get('complete') is True
      from irq_queue_evidence import linked as queue_linked,observation as queue_observation,runtime_dispatch
-     B=r/plan['images'][state['plan']['arm']][b['node']-1]['build'];m=json.loads((B/'manifest.json').read_text());audit=queue_linked(B);table=runtime_dispatch(B,(r/state['runtime_paths'][sn]/'dispatch.bin').read_bytes() if 'runtime_paths' in state else (out/f'runtime-code-{index:02d}'/(sn+'.dispatch.bin')).read_bytes());queue_result=queue_observation((out/f'{index:02d}-{sn}.selected.uart.bin').read_bytes(),m,dict(audit,dispatch=table['dispatch']));checks[sn+'_IRQ_queue_complete']=queue_result['observation_pass']
+     B=r/plan['images'][state['plan']['arm']][b['node']-1]['build'];m=json.loads((B/'manifest.json').read_text());audit=queue_linked(B)
+     runtime_path=state.get('runtime_paths',{}).get(sn)
+     dispatch_path=r/runtime_path/'dispatch.bin' if runtime_path else out/f'runtime-code-{index:02d}'/(sn+'.dispatch.bin')
+     try:
+      table=runtime_dispatch(B,dispatch_path.read_bytes())
+     except (FileNotFoundError,ValueError) as error:
+      table=None
+      queue_result={'observation_pass':False,'error':str(error),'dispatch_path':str(dispatch_path)}
+     else:
+      queue_result=queue_observation((out/f'{index:02d}-{sn}.selected.uart.bin').read_bytes(),m,dict(audit,dispatch=table['dispatch']))
+     checks[sn+'_IRQ_queue_complete']=queue_result['observation_pass']
      ready=ready_priority_observation((out/f'{index:02d}-{sn}.selected.uart.bin').read_bytes(),m.get('pcm_relay_ready_priority_version',0));checks[sn+'_ready_priority_complete']=ready['observation_pass']
      checks[sn+'_native_event_source']=b.get('timing',{}).get('native_event_source',{}).get('observation_pass',False)
      data=(out/f'{index:02d}-{sn}.selected.uart.bin').read_bytes();sc=_row(data,'SERVICE_TIMING_SCOPE','generation source_generation rx_mapped clock_errors','PCM');d={'owner':sc,'diagnostics':{},'IRQ_queue':queue_result,'runtime_table':table,'ready_priority':ready}
