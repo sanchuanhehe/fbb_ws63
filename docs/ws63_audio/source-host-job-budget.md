@@ -22,6 +22,20 @@ ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build \
   --output-on-failure -R '^host_claim'
 ```
 
+`c7d395b3` 两个 SDK 镜像已签名并通过身份核验。node1 为 1763968 B，
+SHA-256 `6a1485642191a1e32caeb5e5680ae86c12947b4471c7fe60cf74d57f24c72517`。
+node2 为 1764160 B，SHA-256
+`42c1f542aa7b94217b6459675774d0d30a19c6405bc817fee98ab6cd449531d4`。
+ELF 审计的所选 Host 领取链为 848 B，独立 relay 复制链为 496 B，均比
+旧候选增加 16 B。外层调度和动态栈峰值另计。两份 manifest 的协议和
+调度参数与上一批一致，厂商 Host／Controller 库成员也逐个匹配。
+
+`tools/ws63_audio/configs/pcm-source-host-claim-guard.json` 固定下一批
+G301/T305、G305/T301 各一轮，每端两代名义 3 秒，40 秒 UART 观察。
+应用读写范围为 `[0x230000,0x3df000)`，零重试，沿用原安全停止条件。
+构建命令、实际静态栈审计和镜像身份位于
+`artifacts/ws63-audio/source-host-claim-guard-sdk-20261204/`。
+
 2026-11-25 在已有 Host 回调中领用已准备的当前帧
 
 上轮 relay10 实测提前准备了 PCM，但生成结束到 Host 处理的平均用时

@@ -1,3 +1,7 @@
+`pcm-source-host-claim-guard.json` 固定 `c7d395b3` 对临时 BUSY 的修复验证，
+沿用下面的角色、源时长、定位参数与设备操作。`A` 指向上一批原始对照，
+本次执行 `B`。构建与证据路径见 `docs/ws63_audio/source-host-job-budget.md`。
+
 `pcm-source-host-claim.json` 固定 `adf361fa` 签名候选的两板对照。
 按 G301/T305、G305/T301 各执行一轮，每端两代 320B／10ms 加密 PCM，
 名义源时长各 3 秒，UART 观察 40 秒。配置提供镜像、应用区间、工具身份和
