@@ -7456,3 +7456,35 @@ python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 python3 tools/ws63_audio/source_owner_accounting.py "$a" /tmp/body-prepared-input-accounting.json --round 1
 python3 "$a/publication-clock-driver.py" "$a" /tmp/body-prepared-input-irq47.json
 ```
+
+## 2026-12-05 选窗复用本次候选存储
+
+当前失败轮的两板各四条完整源路径可重放，原质量结果逐字段一致。T305
+第二代 303 票在 9749895 µs 已完成 SDU 领取，剩余 1556 µs。随后到取钟
+观察点用时 2089 µs，其中实际硬件读钟括号为 11 µs。跨过原截止的
+IRQ47 区间长 519 µs，另外有 155 µs 的已记录任务区间。余下墙钟的原因
+尚缺证据。最终选窗计算在观察点之后另用 181 µs。分析只覆盖这次完整记录，
+其他选窗失败保留聚合分账。
+
+原投影器在栈上构造整份窗口，再复制给当前候选。切换分支另复制一次，
+最后成功时调用者才发布该窗口。本次仅使用调用者这一次的私有候选存储。
+同一轴的相邻开启点仍在覆盖前读出。跨轴时仍独立投影远端开启点并保留
+未发布新轴的拒绝。公共入口仍在成功后才发布完整结果，各层继续原样返回
+失败。轮数、投影次数、源时点、截止、资源、MIC、PCM 载荷和安全检查沿用。
+`pcm_collect_opening_reuse_version=2` 标识实现，配对仍校验同版本。
+
+固定旧源 `4c564a476` 的独立主机比较覆盖普通、切换各 50000 条。状态、
+成功结果各字段、投影次数和失败零输出均一致。主机 ASan／UBSan 1722 项、
+工具 1901 项通过。RV32 定时组合明文、加密共 24 项通过，除命令外结果与
+上一版逐字段一致。父时钟、分配、MIC 查询和退休条件继续使用夹具，原厂
+TXPD 构造和计数器组合执行。源码改动的实板收益需要由本板墙钟单独核验。
+
+软件输出位于 `artifacts/ws63-audio/preselection-attribution-20261205/`，
+RV32 原始运行位于 `artifacts/ws63-audio/collect-candidate-workspace-timed-rv32-20261205/`。
+
+```sh
+sh artifacts/ws63-audio/preselection-attribution-20261205/reproduce.sh
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-body-prepared-input-g301-20261205 \
+  --output /tmp/ws63-preselection-replay.json --budget-partition --preclaim --replay-current
+```

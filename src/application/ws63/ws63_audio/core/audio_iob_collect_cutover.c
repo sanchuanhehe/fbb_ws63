@@ -30,10 +30,9 @@ static WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result collect_at_cutove
     if(newer && !t->new_tx_ready)return AUDIO_E_BUSY;
     const audio_iob_wire *w=newer?t->after:t->before;
     uint64_t origin=newer?t->new_origin:t->old_origin;
-    audio_iob_collect_window v;
     /* Evaluate both sides independently at the exact negotiated cutover. */
     r=audio_iob_collect_project_origin(w,first,origin,sample,generation,now,limits,counter,setup,
-        counter!=t->new_origin?prior_opening:NULL,&v);
+        counter!=t->new_origin?prior_opening:NULL,out);
     if(r!=AUDIO_OK)return r;
     if(!newer && counter+1u==t->new_origin) {
         audio_iob_periodic_budget b;r=audio_iob_periodic_measure(t->after,first,&b);
@@ -45,19 +44,23 @@ static WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result collect_at_cutove
         audio_radio_instant opening={
             (t->after->instant-ticks-(rem!=0u))&AUDIO_RADIO_MASK,
             (uint16_t)(rem?125u-rem:0u)};
-        r=audio_radio_task_project(sample,generation,now,opening,limits,&v.next_opening);
+        r=audio_radio_task_project(sample,generation,now,opening,limits,&out->next_opening);
         if(r!=AUDIO_OK)return r;
-        v.through_us=v.group.earliest_us-setup;
-        if(v.next_opening.earliest_us<v.through_us)v.through_us=v.next_opening.earliest_us;
-        if(v.after_us>=v.through_us)return AUDIO_E_UNSUPPORTED;
+        out->through_us=out->group.earliest_us-setup;
+        if(out->next_opening.earliest_us<out->through_us)out->through_us=out->next_opening.earliest_us;
+        if(out->after_us>=out->through_us)return AUDIO_E_UNSUPPORTED;
     }
-    *out=v;return AUDIO_OK;
+    return AUDIO_OK;
 }
 WS63_SUBMIT_TEXT audio_result audio_iob_collect_at_cutover(const audio_iob_collect_cutover *t,unsigned first,
     const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
     const audio_radio_task_limits *limits,uint64_t counter,uint32_t setup,audio_iob_collect_window *out)
 {
-    return collect_at_cutover(t,first,sample,generation,now,limits,counter,setup,NULL,out);
+    if(!out)return AUDIO_E_ARGUMENT;
+    audio_iob_collect_window candidate;
+    audio_result r=collect_at_cutover(t,first,sample,generation,now,limits,counter,setup,NULL,&candidate);
+    if(r==AUDIO_OK)*out=candidate;
+    return r;
 }
 audio_result audio_iob_collect_select_cutover(const audio_iob_collect_cutover *t,unsigned first,
     const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
@@ -66,7 +69,7 @@ audio_result audio_iob_collect_select_cutover(const audio_iob_collect_cutover *t
     if(!out || current>(UINT64_C(1)<<39)-4u)return AUDIO_E_ARGUMENT;
     for(unsigned i=0;i<3;i++) {
         audio_iob_collect_window v;
-        audio_result r=audio_iob_collect_at_cutover(t,first,sample,generation,now,limits,current+i,setup,&v);
+        audio_result r=collect_at_cutover(t,first,sample,generation,now,limits,current+i,setup,NULL,&v);
         if(r!=AUDIO_OK)return r;
         if(now<=v.after_us)return AUDIO_E_BUSY;
         if(now<=v.next_opening.earliest_us) {

@@ -2970,7 +2970,7 @@ def main():
         'pcm_source_timer_version':3 if a.pcm_source_wake_once else int(a.pcm_source_timer),
         **({'pcm_rx_entry_wake_version':1} if a.pcm_source_timer and a.pcm_rx_entry else {}),
         **({'pcm_body_prepared_view_version':2} if a.pcm_body_periodic else {}),
-        **({'pcm_collect_opening_reuse_version':1} if a.pcm_service_timing else {}),
+        **({'pcm_collect_opening_reuse_version':2} if a.pcm_service_timing else {}),
         'pcm_source_irq_custody_version':int(a.pcm_source_wake_once and a.pcm_host_stages),
         'pcm_source_prepare_version':int(a.pcm_source_prepare),
         'pcm_host_source_claim_version':int(a.pcm_host_source_claim),

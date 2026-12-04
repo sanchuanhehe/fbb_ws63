@@ -59,6 +59,17 @@ int main(void)
         newer.instant=1384; /* new opening overlaps the old opening: no feasible window */
         reject(&t,first,last,998001,AUDIO_E_UNSUPPORTED);
     }
+    /* All old-axis projections fit. The replacement next-opening projection
+     * fails after the private candidate is filled. No partial public result. */
+    newer=old;newer.instant=1520;
+    audio_iob_collect_cutover distant={&old,&newer,0,6,1};
+    const audio_radio_task_limits short_projection={20000,0,0,1};
+    audio_iob_collect_window partial,saved;
+    memset(&partial,0xa5,sizeof(partial));memcpy(&saved,&partial,sizeof(saved));
+    assert(audio_iob_collect_at_origin(&old,1,0,&sample,7,1000000,&short_projection,5,1000,&partial)==AUDIO_OK);
+    memcpy(&partial,&saved,sizeof(partial));
+    assert(audio_iob_collect_at_cutover(&distant,1,&sample,7,1000000,&short_projection,5,1000,&partial)==AUDIO_E_ARGUMENT &&
+        !memcmp(&partial,&saved,sizeof(partial)));
     /* 30-bit clock wrap, with a non-slot-aligned A/R source span. */
     old.instant=AUDIO_RADIO_MASK-399u;old.reference_delay_us=6001;newer=old;newer.instant=81;
     audio_iob_collect_cutover wrap={&old,&newer,0,6,1};audio_radio_task_sample wrapped=sample;

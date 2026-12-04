@@ -24,31 +24,34 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result audio_
        (first?w->first_new_packets:w->second_new_packets)!=1 ||
        (first?w->first_flush:w->second_flush)!=1 || w->instant>AUDIO_RADIO_MASK)return AUDIO_E_UNSUPPORTED;
     if(counter<group_origin)return AUDIO_E_STALE;
-    audio_iob_collect_window v={.counter=counter,
-        .group_start={(uint32_t)((w->instant+(counter-group_origin)*w->group_interval)&AUDIO_RADIO_MASK),0}};
-    r=audio_radio_task_project(sample,generation,now,v.group_start,limits,&v.group);
+    out->counter=counter;
+    out->group_start=(audio_radio_instant){(uint32_t)((w->instant+(counter-group_origin)*w->group_interval)&AUDIO_RADIO_MASK),0};
+    r=audio_radio_task_project(sample,generation,now,out->group_start,limits,&out->group);
     if(r!=AUDIO_OK)return r;
-    audio_radio_instant opening=shift(v.group_start,-(int32_t)b.source_span_us);
-    if(prior_opening)v.opening=*prior_opening;
+    audio_radio_instant opening=shift(out->group_start,-(int32_t)b.source_span_us);
+    if(prior_opening)out->opening=*prior_opening;
     else {
-        r=audio_radio_task_project(sample,generation,now,opening,limits,&v.opening);
+        r=audio_radio_task_project(sample,generation,now,opening,limits,&out->opening);
         if(r!=AUDIO_OK)return r;
     }
     uint32_t period=first?w->first_period_us:w->second_period_us;
-    r=audio_radio_task_project(sample,generation,now,shift(opening,(int32_t)period),limits,&v.next_opening);
+    r=audio_radio_task_project(sample,generation,now,shift(opening,(int32_t)period),limits,&out->next_opening);
     if(r!=AUDIO_OK)return r;
-    if(v.group.earliest_us<setup)return AUDIO_E_DATA;
-    v.after_us=v.opening.latest_us;
-    v.through_us=v.group.earliest_us-setup;
-    if(v.next_opening.earliest_us<v.through_us)v.through_us=v.next_opening.earliest_us;
-    if(v.after_us>=v.through_us)return AUDIO_E_UNSUPPORTED;
-    *out=v;return AUDIO_OK;
+    if(out->group.earliest_us<setup)return AUDIO_E_DATA;
+    out->after_us=out->opening.latest_us;
+    out->through_us=out->group.earliest_us-setup;
+    if(out->next_opening.earliest_us<out->through_us)out->through_us=out->next_opening.earliest_us;
+    return out->after_us<out->through_us?AUDIO_OK:AUDIO_E_UNSUPPORTED;
 }
 WS63_SUBMIT_TEXT audio_result audio_iob_collect_at_origin(const audio_iob_wire *w,unsigned first,uint64_t group_origin,
     const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
     const audio_radio_task_limits *limits,uint64_t counter,uint32_t setup,audio_iob_collect_window *out)
 {
-    return audio_iob_collect_project_origin(w,first,group_origin,sample,generation,now,limits,counter,setup,NULL,out);
+    if(!out)return AUDIO_E_ARGUMENT;
+    audio_iob_collect_window candidate;
+    audio_result r=audio_iob_collect_project_origin(w,first,group_origin,sample,generation,now,limits,counter,setup,NULL,&candidate);
+    if(r==AUDIO_OK)*out=candidate;
+    return r;
 }
 audio_result audio_iob_collect_select_origin(const audio_iob_wire *w,unsigned first,uint64_t group_origin,
     const audio_radio_task_sample *sample,uint32_t generation,uint64_t now,
@@ -57,7 +60,7 @@ audio_result audio_iob_collect_select_origin(const audio_iob_wire *w,unsigned fi
     if(!out || current>(UINT64_C(1)<<39)-4u)return AUDIO_E_ARGUMENT;
     for(unsigned i=0;i<3;i++) {
         audio_iob_collect_window v;
-        audio_result r=audio_iob_collect_at_origin(w,first,group_origin,sample,generation,now,limits,current+i,setup,&v);
+        audio_result r=audio_iob_collect_project_origin(w,first,group_origin,sample,generation,now,limits,current+i,setup,NULL,&v);
         if(r!=AUDIO_OK)return r;
         if(now<=v.after_us)return AUDIO_E_BUSY; /* strict opening; no origin fit */
         if(now<=v.next_opening.earliest_us) {
