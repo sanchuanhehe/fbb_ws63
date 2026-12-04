@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "source_commit": "167784224ae6489438912903d7271c2bada3c2b2",
+  "parent_config": "tools/ws63_audio/configs/pcm-radio-inverse-distance.json",
+  "parent_config_sha256": "78c4820dc475be515cd82a79eb45511e22f410d96c127c89b8139daad94140a1",
+  "prior_observation": {
+    "previous_hardware_index": {
+      "path": "artifacts/ws63-audio/collect-candidate-workspace-hardware-20261205/evidence-index.json",
+      "sha256": "4a0d9a10873daf7267ec4f083893f6b6b97cf8ef31c195f3f20feb69f68a9e48"
+    },
+    "previous_failed_round": {
+      "path": "artifacts/ws63-audio/collect-candidate-workspace-hardware-20261205/round-01.json",
+      "sha256": "489633b5cf2c78829b48656a71be25f31c2f1ba87578054ebb06a7a2f6e6e673"
+    },
+    "ordinary_index": {
+      "path": "artifacts/ws63-audio/sle-only-boot-v2-ordinary-hardware-20261205/evidence-index.json",
+      "sha256": "86d07e262f23fc3dd870825c5491e8a870d9bc65364f6eb9805e76dc46a40f2b"
+    },
+    "ordinary_verified": {
+      "path": "artifacts/ws63-audio/sle-only-boot-v2-ordinary-hardware-20261205/ordinary-verified-with-observer-correction.json",
+      "sha256": "094a0266bd995ee2c368bc1e89e81cef484e3f78d011fd2f288b3a28052f5188"
+    },
+    "ordinary_layout": {
+      "path": "artifacts/ws63-audio/sle-only-boot-v2-ordinary-hardware-20261205/layouts.json",
+      "sha256": "974b97e7747c08d1feee776919ca947752a9947f437321cbf694799484284d4a"
+    },
+    "sdk_index": {
+      "path": "artifacts/ws63-audio/shared-source-wake-frozen-20261205/evidence-index.json",
+      "sha256": "7451d1fad3df1167acd531c7ceca3e793ba92f5b9653de323197463c090042f9"
+    },
+    "ordinary_original": {
+      "path": "artifacts/ws63-audio/sle-only-boot-v2-ordinary-hardware-20261205/sequence.json",
+      "sha256": "71ad1492197b8f2bfd0a84289f2a6ac8796322bfd18229ff016598afd1511567"
+    },
+    "ordinary_original_control": {
+      "path": "artifacts/ws63-audio/control-sle-only-boot-v2-iso-g301-20261205/control-result.json",
+      "sha256": "35617e17ab3a17be819c66eef4c91827150cd228b806de444d10068c47109ab5"
+    },
+    "ordinary_corrected": {
+      "path": "artifacts/ws63-audio/sle-only-boot-v2-ordinary-hardware-20261205/control-observer-correction.json",
+      "sha256": "12585300a6195de00c98439c35421e1f123dcb9aa6d37aa72a1cd671a98c7353"
+    },
+    "ordinary_live_map": {
+      "path": "artifacts/ws63-audio/sle-only-boot-v2-ordinary-hardware-20261205/live-map-replay.json",
+      "sha256": "e89159aa2821a815d8a0155d0122cf66ca8070d8cd5c271c0ff353d259f8b630"
+    },
+    "roster_driver": {
+      "path": "tools/ws63_audio/boot_task_roster.py",
+      "sha256": "8f5bd25e7005c17b92b8e8e001caf0f530b1b72d78f32d6f20b0ab63d704bb5c"
+    },
+    "partition_index": {
+      "path": "artifacts/ws63-audio/irq-entry-clock-tail-preflight-20261205/evidence-index.json",
+      "sha256": "1c2c61703ca938e2ac55f95d806511e6abf462c6d9798aae148da7f95854f687"
+    },
+    "forward_index": {
+      "path": "artifacts/ws63-audio/radio-inverse-distance-hardware-20261205/evidence-index.json",
+      "sha256": "52117f7a696e8f7a8d92a71410c206b05bef7a50d37be54e3baf599341eaf1a8"
+    },
+    "forward_round": {
+      "path": "artifacts/ws63-audio/radio-inverse-distance-hardware-20261205/round-02.json",
+      "sha256": "17e114decfbd02af5e003b42a970b9510bbb1344cf58856bec6416ffd01f8901"
+    },
+    "forward_review": {
+      "path": "artifacts/ws63-audio/radio-inverse-distance-hardware-20261205/review-02.json",
+      "sha256": "077b7946f22b5778bd3c54eb2b104b648e5c9ef780b7f0aa1774656a2d260bd8"
+    },
+    "linked_projection": {
+      "path": "artifacts/ws63-audio/radio-inverse-distance-frozen-20261205/linked-projection-review.json",
+      "sha256": "8a86416426d3d5f15f2b492f28fec8ff93be8b2c94a96e673d3c022fe971bb35"
+    }
+  },
+  "build_identity": {
+    "path": "artifacts/ws63-audio/shared-source-wake-frozen-20261205/verified-builds.json",
+    "sha256": "7aac6ac9758cc7bef468146f1077e766fe9c3dd2f118c12a41322268b3f509f1"
+  },
+  "candidate": [
+    {
+      "node": 1,
+      "build": "artifacts/ws63-audio/build-shared-source-wake-start-only-node1-20261205",
+      "manifest_sha256": "f025ff42f737429ca8482eb4d0e40f54806fee84f5029c0323bf583241efdb9b",
+      "signed_sha256": "d7be9bdae06591b9a06b4b62af5e5b9ac4d49ecebaa35e28b794473a4a201d70",
+      "package_sha256": "98c50026503389947355c85e96932d0d965efab126a8ef9c311879464a389427"
+    },
+    {
+      "node": 2,
+      "build": "artifacts/ws63-audio/build-shared-source-wake-start-only-node2-20261205",
+      "manifest_sha256": "d9cb88a698c7223d82643c7b504893ce9c80f1e1db44f1cae8a08e9645ab4e6a",
+      "signed_sha256": "f04f39da6da91b3496a4dac56fc969f9b6a1d4ae9fef263d9fe6483eb032f89d",
+      "package_sha256": "87c209d7080f2dbe5dc786b74c0cc856cf0f49d2bbba2f5145b3b8dba5c68948"
+    }
+  ],
+  "installed_flash_records": {
+    "23121305": {
+      "path": "artifacts/ws63-audio/flash-radio-inverse-distance-23121305-20261205/metadata.json",
+      "sha256": "1d3e257486e4a39478b438375cd7b3a8d1c3313cd480f326012afe041920a768",
+      "node": 1
+    },
+    "23121301": {
+      "path": "artifacts/ws63-audio/flash-radio-inverse-distance-23121301-20261205/metadata.json",
+      "sha256": "a7fced8f7e5368fb4f76319008b5f4c29240c750ced4f61d4d6d5f6d4070e4c2",
+      "node": 2
+    }
+  },
+  "flasher": {
+    "path": "artifacts/ws63-audio/host-tools-20261120-r1/hisiflash",
+    "sha256": "27d051eeefca072824837f659b84486fae336161c4ed003efc0c3f1e24c906be"
+  },
+  "round": {
+    "index": 2,
+    "arm": "B",
+    "G": "23121305",
+    "T": "23121301"
+  },
+  "campaign": "control-shared-source-wake-g305-20261205",
+  "flash_baud": 230400,
+  "planned_controlled_PCM_rounds": 1,
+  "hardware_retries": 0,
+  "source_spans_per_board": 2,
+  "nominal_source_ms_per_span": 3000,
+  "UART_observation_seconds": 40,
+  "application_begin": 2293760,
+  "application_end": 4063232,
+  "RF_capture": false,
+  "full_acceptance": false,
+  "scope": "one G305/T301 encrypted PCM comparison with safe handoff of a shared source wake",
+  "first_stop_condition": "first original safety/native/content/map/retirement/identity failure stops. Eight timing-handoff scheduler windows, actual distinct timer leases retired and joint UART wake accounting with a typed skipped-rearm and cadence-arm counters and independent IRQ work-custody partition and typed PCM preparation and Host claim counts required",
+  "tool_inputs": {
+    "tools/iso_probe/devices.json": "c3c4a9016e256b4cdd82ee47d5371a22e6642ec24c0ddcfe608b77a794c09d20",
+    "tools/iso_probe/devices.py": "8f6d5e52142de31ca56edc669e0120a46f53a5406adfc74386698ccccbd3e397",
+    "tools/iso_probe/serial_flash.py": "d9ec44d31cf2e05898f2537e6bd62cd0475b6c8ee8202b0ae314fa274c606d1a",
+    "tools/ws63_audio/analyze_control.py": "85711e31916bc10b6c1a4c1f4915b5b377ced5caf6ccd97d366df6ecc0c6d6f6",
+    "tools/ws63_audio/application_radio_role.py": "ab0262b8113926b24a953b58974e38b2da2cccdb8253086b1e7e16f6aecbc78e",
+    "tools/ws63_audio/body_restart_evidence.py": "cbd984b2c747656687cb141202610863a83d5c8d582b2fe6adf14c0b64e7a521",
+    "tools/ws63_audio/control_campaign.py": "7272af2089fffcc827695d232d36ff9804439b07f003578bb48e3f83a2454feb",
+    "tools/ws63_audio/event_fence_evidence.py": "b86771be2f656e793664e663abe6f53477e53ab1cdc49f9cd5943d57145d13d0",
+    "tools/ws63_audio/irq_queue_evidence.py": "c16e842737e5b62f0fffa3bcc24eb68fb3ffbf808c683c7a5c468fc5c4002714",
+    "tools/ws63_audio/pcm_profile.py": "82d4abcfb5cb70b66a64fb7be250d4e72a56469653c5590c2062c2c672e4e9b5",
+    "tools/ws63_audio/pcm_session_evidence.py": "b8d3af1e8e7253e71583a2d243af888feafd7a37a99be9f6977f04c15dd21bb4",
+    "tools/ws63_audio/periodic_native_snapshot.py": "16087a2ebb41f3b5300708f39363b15212bbeb56361eb783e79a6c73a8ae3db6",
+    "tools/ws63_audio/provenance.py": "9341a380ab7ef6d9b4cb9be58bfb4e4db206dfb5286ff8bc2657e7288fca8945",
+    "tools/ws63_audio/relay_source_evidence.py": "122f5d3018d664ec94e9202c33fbd4c8b4f699a80629ab3a10ade329ae661a46",
+    "tools/ws63_audio/retired_task_owners.py": "9d489055c50a8f9cdb70dd31bcfa8cf05f1f58479fbdcd680f5adc0ab28ad0ef",
+    "tools/ws63_audio/review_pcm_round.py": "6d845008dda4deeea8736422734b541379aa714c03d07f658e5572cbc5fd8bb1",
+    "tools/ws63_audio/runtime_image.py": "ace463a51c3969fe604da60b2b882673c26eb64921bb6b756f5386b254536320",
+    "tools/ws63_audio/service_timing_evidence.py": "dced9064d05c99ddc15e4bc8ed0c853121a997c48ebb7e2e8c12ae861d65cba2",
+    "tools/ws63_audio/source_distribution_evidence.py": "cef2b0fcbdf55684ac23169d1051442e41d28a9b4d64fc92ada201ff43de69cc",
+    "tools/ws63_audio/source_owner_accounting.py": "f9bcb41ca4cfdaed643ad7edf42b6c211c230242fdc55c751f2c03fbfb33f8f6",
+    "tools/ws63_audio/stack_audit.py": "e740066f64759e62114d67568becd7713fd6f298bcd1bd4596b2578a65c6af25",
+    "tools/ws63_audio/tx_clock_evidence.py": "af7dfa0e8b5391983d63d54c37f12013ec65afe7844697de886159b7ba5b7174",
+    "tools/ws63_audio/startup.py": "93d6d6b0c7f12204b249bf3f07ba88c033dd37426fd8b4bf32c568665b7a5ebc"
+  },
+  "capture_seconds": 40,
+  "source_nominal_ms_per_epoch": 3000,
+  "driver_sha256": "67ae3c0de181ba6ecfea2360dcebfcbf626fda98f27a48c0402c62c073f4e7db",
+  "previous_candidate": [
+    {
+      "node": 1,
+      "build": "artifacts/ws63-audio/build-radio-inverse-distance-node1-20261205",
+      "manifest_sha256": "9ffaa70cc6124617c29b8ed03470387fde3eb9d0ab9933ae18aaf290b516d6b3",
+      "signed_sha256": "3e6905a62661e6b9bca687c718d679137ae9f34da684d9baad16dc05ed63ff62",
+      "package_sha256": "541ee38fa049cb984ba4a0ac4c401137c3194744561bb3bba75f043c25493ac2"
+    },
+    {
+      "node": 2,
+      "build": "artifacts/ws63-audio/build-radio-inverse-distance-node2-20261205",
+      "manifest_sha256": "2e26669575bb06dbfe6b1403474368ef14db043f885cd39d8a863c35742b1c3b",
+      "signed_sha256": "e5e7009fdc6584731514ec0f2b6636a7d70e8e25f96a3173474473e24152e762",
+      "package_sha256": "023cc38c786506bdafadfa21ea13555596c3c0922949199816b1e1816314ed39"
+    }
+  ]
+}
