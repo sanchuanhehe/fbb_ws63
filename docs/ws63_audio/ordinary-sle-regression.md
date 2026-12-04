@@ -93,3 +93,37 @@ artifacts/ws63-audio/sle-control-hardware-evidence-20261107-r1/index.json终态1
 仍写入输出日志。复现仍用Git内sle-control.json、build_audio/serial_flash/control_campaign，
 按上文矩阵选node1/2并使用新目录。烧录和nRESET沿用两设备授权，未触及其他设备。
 完整普通SLE、PCM共存、安全/恢复与M5长测仍未完成；本表仅关闭此前未执行三格。
+
+## 2026-12-05 按构建入口复核 SSAP 延后投递
+
+本次空 ISO node1 已生成 ELF 和签名文件，原构建仍因 SSAP 链接审计未通过
+而退出。实际反汇编中的 `native_finish`、`native_enqueue` 和
+`gle_tm_data_recv` 都直接调用原厂 `fsm_event_func_external`。
+PCM 会话 node1 的同三个入口则均指向 `__wrap_fsm_event_func_external`。
+应用 CMake 仅在 `WS63_AUDIO_PCM_SESSION=1` 启用该 wrapper。
+
+`14b3be8e` 的构建审计根据入口要求对应的实际调用，且拒绝同一入口混用两
+个目标。原厂 TM／SSAP 消费者和分配调用仍为必需。链接审计结果版本为 2，
+明确输出 `fsm_post`。修订只涉及构建审计和测试。控制型与 PCM 的实际 ELF
+均通过对应模式的独立复核，两者分别以错误模式复核时均被拒绝。
+
+九项相关工具测试通过。按既有只读依赖配置运行全部 1900 项工具测试通过。
+原环境漏带 RF 解析依赖的导入失败保留。SSAP、空 ISO 各 node1／2 的四份
+SDK 独立构建和签名完成，均通过配置对应的链接审计。没有将这些镜像烧录
+到板上。普通 SLE 实板回归及与 PCM 的同机复用仍需验证。
+
+复现使用 `tools/ws63_audio/configs/sle-control.json` 的共同参数和变体
+参数。以下命令只构建，输出到新的 artifacts 目录。
+
+```sh
+python3 tools/ws63_audio/build_audio.py NEW_SLE_SSAP_BUILD --control-node 1 \
+  --service-db --service-properties --service-config
+python3 tools/ws63_audio/build_audio.py NEW_SLE_ISO_BUILD --control-node 1 \
+  --service-db --service-properties --service-config --service-channel
+```
+
+artifacts/ws63-audio/native-post-map-sle-builds-20261205/ 保留失败 SDK 日志及
+对两种实际 ELF 的独立重放。native-post-map-sle-builds-20261205-r2/
+保存完整命令、四个签名哈希、SDK 和工具日志。
+`evidence-index.json` 独立核验 5342／5342 项，索引 SHA-256 为
+`88d494b053735d8776d30c5fa682e9f3c618ccd7d2fb670290a3b16bed0e289f`。
