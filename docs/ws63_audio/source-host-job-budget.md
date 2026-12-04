@@ -43,6 +43,44 @@ ASAN_OPTIONS=detect_leaks=0 bash "$base/run-oracle.sh" "$replay"
 G305/T301，对照选取已有完整的同映射结果。按原参数每端两代、每代
 名义 3 秒，40 秒 UART 观察，零重试。采集与退场读回分开执行。
 
+冻结提交 `c98235db` 的实板轮已结束。四段实际源首末跨度为
+2.989912～3.019928 秒，UART 观察 40.195 秒。1204 帧公开接受，G305
+正式交付并消费 293 帧，T301 为 364 帧。16 帧独立重算 CRC 一致，
+内容错误、重复、ISR 回调与公开拒绝均为 0。530 次补零，10 个 STOP
+尾帧全部实际消费。782 次 TX 安全退休为 UNCONFIRMED。原质量 FAIL，
+两板 STOP、复用通道再次 START、最终 RELEASE、完整应用与运行代码
+回读、任务归属及资源退休均通过。301/node2、305/node1 保留现装镜像，
+CPU 均运行。
+
+| G305/T301 同映射短测 | 提前领取基线 | 周期算术候选 |
+| --- | ---: | ---: |
+| 双向正式交付并消费 | 672 | 657 |
+| G 发送窗口过期 | 230 | 207 |
+| T 发送窗口过期 | 116 | 215 |
+| 双向发送窗口过期 | 346 | 422 |
+| 补零 | 517 | 530 |
+
+单轮未观察到总体交付收益。两板共有 8 个同票号样本，其中 G305
+末代票号 304 在切换复核退出后还剩 155 µs，746 µs 后才到达完整 SDU
+领取入口，已超期 591 µs。该间隔缺少任务／IRQ 时间覆盖，原因未定。
+8 个同票号前缀只覆盖本轮末代，不能外推到 422 次过期。按角色的领取、
+时钟观测、选择和发布分账见 `same-role-comparison.json`。
+
+现用采集工具在两次 setup nRESET 成功后保存了活跃状态的 UART 边界。
+独立只读验证确认，该活跃检查点会在生成质量结果前拒绝分析。终态
+`campaign.json` 随正常采集落盘。309、E310 未操作，新增 RF 和同包
+关联为 0。校准时延、高交付率、故障恢复及长测仍未验收。
+
+实板证据在 `artifacts/ws63-audio/periodic-arithmetic-hardware-20261204/`，
+234 个索引文件核对通过，SHA-256
+`4b71bf175aff7e3b8f2ba00d765a9c39d9768c6b05f86b4afbe073946a76c815`。
+
+```sh
+base=artifacts/ws63-audio/periodic-arithmetic-hardware-20261204
+python3 tools/ws63_audio/verify_evidence.py index "$base/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$base" /tmp/ws63-arithmetic-round2.json --round 2
+```
+
 2026-12-04 在入口接收服务之后领取已准备帧
 
 原 Host 入口的发送选择能够优先处理 relay 已提交的帧。即使 scratch
