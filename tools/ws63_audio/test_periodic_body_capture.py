@@ -48,6 +48,25 @@ def frozen(root):
 
 
 class PeriodicCapture(unittest.TestCase):
+    def test_preclaim_revision_pair_admits_origin_and_receipt_observers(self):
+        from test_cancel_source import source_build
+        metadata=dict(native_rx_drain_version=1,pcm_fault_source_version=1,pcm_fault_stream_version=1,
+            pcm_core_fault_diag_version=1,native_event_anomaly_version=1,native_event_source_version=1,
+            native_period_cost_version=2,pcm_irq_queue_version=1,pcm_relay_ready_priority_version=1,
+            pcm_stop_cancel_version=0,pcm_normal_stop_version=1,pcm_fault_live_version=1,
+            pcm_source_owner_version=1,pcm_source_accounting_version=1,pcm_source_slot_version=1,
+            pcm_tx_reject_cost_version=1,pcm_service_duration_version=3,pcm_duration_ms=3000,
+            pcm_source_distribution_version=1,pcm_core_dispatch_version=1,pcm_preclaim_trace_version=1,
+            pcm_source_timer_version=3,pcm_source_prepare_version=1,pcm_source_core_entry_version=1)
+        def pair(left,right):
+            return {serial:dict(source_build(node),**metadata,pcm_preclaim_irq_version=version)
+                    for serial,node,version in zip(SERIALS,(1,2),(left,right),strict=True)}
+        for version in (1,2):
+            self.assertEqual(periodic_body_capture_profile(pair(version,version)),(10000,320,False))
+        for left,right in ((1,2),(2,0),(3,3),(True,True),('2','2')):
+            with self.subTest(left=left,right=right),self.assertRaises(ValueError):
+                periodic_body_capture_profile(pair(left,right))
+
     def test_native_frontier_requires_exact_pre_TX_pair_and_keeps_default_off(self):
         from pcm_profile import periodic_body_profile,service_timing_policy
         pair={s:dict(build(n),pcm_body_timing_policy_version=2,pcm_body_host_budget_us=2000,

@@ -72,7 +72,7 @@
     "tools/ws63_audio/pcm_session_evidence.py": "b8d3af1e8e7253e71583a2d243af888feafd7a37a99be9f6977f04c15dd21bb4",
     "tools/ws63_audio/tx_clock_evidence.py": "af7dfa0e8b5391983d63d54c37f12013ec65afe7844697de886159b7ba5b7174",
     "tools/ws63_audio/control_campaign.py": "f9705c03ad5dd89c04321ea315ab17ffb666b144ae8be167e926687e7fd997a6",
-    "tools/ws63_audio/pcm_profile.py": "837626d05bb1c871b4d75a6029e44bca39a3e624afb7db13c1bceeb25e0377a3",
+    "tools/ws63_audio/pcm_profile.py": "8b4d202235a0f95b0a7fd519ebd8f7a74e0ec845fdf18031bc3c3d9447a824fb",
     "tools/ws63_audio/service_timing_evidence.py": "b833c37511169f85e7817700e2995a4a48c0f63e867315655af23d172f1f9110",
     "tools/ws63_audio/review_pcm_round.py": "6d845008dda4deeea8736422734b541379aa714c03d07f658e5572cbc5fd8bb1",
     "tools/ws63_audio/retired_task_owners.py": "9d489055c50a8f9cdb70dd31bcfa8cf05f1f58479fbdcd680f5adc0ab28ad0ef",
@@ -84,5 +84,11 @@
     "tools/ws63_audio/event_fence_evidence.py": "b86771be2f656e793664e663abe6f53477e53ab1cdc49f9cd5943d57145d13d0",
     "tools/ws63_audio/analyze_control.py": "1d7c9e348e0ac43be4b6903b2a60a29e7a58a7e46ac6758ea24270f2ed33367c",
     "tools/ws63_audio/body_restart_evidence.py": "cbd984b2c747656687cb141202610863a83d5c8d582b2fe6adf14c0b64e7a521"
+  },
+  "capture_preflight_repair": {
+    "failure_record": "artifacts/ws63-audio/sdu-receipt-window-hardware-20261204/admission-rejected-round-02.json",
+    "capture_exit": 2,
+    "controlled_round_started": false,
+    "flash_again": false
   }
 }
