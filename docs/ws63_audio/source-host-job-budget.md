@@ -77,6 +77,53 @@ python3 tools/ws63_audio/verify_evidence.py index "$base/evidence-index.json"
 python3 tools/ws63_audio/source_owner_accounting.py "$base" /tmp/ws63-early-round1.json --round 1
 ```
 
+2026-12-04 提前领取候选的换角补证
+
+`27f3a01d` 冻结一轮 G305/T301 的独立采集。复用签名版本 `5d047095d`
+及上次全区读回的 node1/2 配对。两板新鲜资源快照静止后，只做原受控
+nRESET 和 40 秒 UART 采集，另起命令检查退场。没有再次烧写或追加
+试次。原先的进程退出 143、两份短 UART 和缺少的终态全部保留在原目录。
+
+新轮两代有效源首末跨度为 2.989950～3.019923 秒。1204 帧公开接受，
+G305 正式交付并消费 364 帧，T301 为 308 帧，合计 672 帧。16 个样本
+独立重算 PCM CRC 一致，内容错误、重复、ISR 回调、公开拒绝均为 0。
+517 次补零，11 个 STOP 尾帧全部消费，858 次 TX 安全退休为
+UNCONFIRMED。整体质量判据原样 FAIL。正式应用、周期消费和 TX 退休
+另有各自的完整计数。两端正常 STOP、再次 START、RELEASE、运行代码、
+两段完整应用区回读与任务所有权检查通过。
+
+| 角色映射 | 正式交付／消费，定时器复用 → 提前领取 | G 发送窗口过期 | T 发送窗口过期 |
+| --- | ---: | ---: | ---: |
+| G301/T305 | 510 → 668 | 246 → 253 | 294 → 135 |
+| G305/T301 | 546 → 672 | 85 → 230 | 461 → 116 |
+
+两种 T 上，PCM 生成结束到 Host 处理的当板平均墙钟分别从约
+1030／1378 µs 降至 568／472 µs。新候选两轮共 734 次发送窗口过期，
+其中 483 次发生在 G；按原计数器分为在完整 SDU 领取时已经过窗 106、
+领取后至时钟观测越过截止 162、其他选择期过期 129、发布期过期 86。
+这里是调用边界和分账，尚不能直接解释为取钟的纯 CPU 开销。提前领取在
+两种 T 上呈现同方向变化，G 侧两轮均有恶化，特别是 G305。有限对照仍
+保留不同轮次的 RX 负荷和抢占差异，未验证稳态双向目标。
+
+本轮实板证据在 `artifacts/ws63-audio/source-host-early-role-swap-20261204/`。
+`matched-role-comparison.json` 保留按角色分账、同板墙钟和各 UART SHA-256。
+证据索引核对 230 个文件，SHA-256
+`bbea8cef1f89622c74a72644be5690ff7f950d796a7fc91f509c2dada74638d4`。
+最终 301/node2、305/node1 保留已验证镜像，CPU 均运行且所有权快照静止。
+309 和 E310 未操作，新增 RF 捕获和逐包关联为 0。
+
+```sh
+base=artifacts/ws63-audio/source-host-early-role-swap-20261204
+python3 tools/ws63_audio/verify_evidence.py index "$base/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$base" /tmp/ws63-early-role-swap.json --round 2
+```
+
+工具 `4b98737c` 在每个 setup nRESET 完成后原子保存 UART 边界，采集
+中断时保留 `observation_active`，明确拒绝生成终态质量结果。149 项
+主机测试包含正常采集的中断夹具，两份已保存的早领候选实际结果用新分析器
+逐字段重放一致。新工具没有参与上述实板采集。证据见
+`artifacts/ws63-audio/control-capture-checkpoint-20261204/`。
+
 2026-12-04 复用同一次 Host 领取时的定时器目标
 
 11 月 25 日首轮 G301 的同票号记录中，两个超时帧分别在领取与 flush
