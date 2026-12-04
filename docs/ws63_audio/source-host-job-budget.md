@@ -7818,3 +7818,17 @@ TX-only 夹具确认前者恰好记录同票同代的交接时刻，已知过期
 CCACHE_DIR=/tmp/ws63-collect-opening-ccache cmake --build /tmp/ws63-preclaim-trace-build --parallel 10
 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build --parallel 8 --output-on-failure
 ```
+
+`8ff92b1d0` 的两份签名 SDK 通过。两份实际 ELF 中，`tx_poll` 进入
+时钟函数的逻辑调用点从两个变为一个，派发观察器仍为一个调用点。
+厂商 Host／Controller 的有序库成员、启动任务政策及 IRQ 注册槽保持。
+构建及本轮证明的源快照见
+`artifacts/ws63-audio/core-single-dispatch-clock-frozen-20261205/`。
+索引 2432 项均匹配，SHA-256
+`d741177b319a27b8a19224bca83cc92673443927fc9781e41fa6350748816a89`。
+
+`tools/ws63_audio/configs/pcm-core-single-dispatch-clock.json` 固定一轮
+G305/T301，复用已退场验证的同角色镜像作为对照。两端各两段名义 3 秒源，
+40 秒 UART 观测，零重试。应用写入范围 `[0x230000,0x3e0000)`，使用
+230400 baud。入场重新确认原装机资源和 CPU。上一轮 T301 的两项定时
+关联完整性失败原样保留，本轮独立执行原有质量、诊断和资源判据。
