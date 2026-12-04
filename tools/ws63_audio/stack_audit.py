@@ -447,8 +447,13 @@ def relay_source_paths(rows):
                 close_accounting=['source_run_closed','source_owner_account'])
     if any(r['name']=='audio_pcm_endpoint_claim_prepared' for r in rows):
         claim=['ws63_audio_control_poll','audio_pcm_endpoint_claim_prepared','audio_pcm_source_claim_prepared']
-        paths['Host_claim_copy']=claim+['source_poll_owned','audio_submit_source_before']+copy_tail[1:]
+        claim_copy=claim+['source_poll_owned','audio_submit_source_before']+copy_tail[1:]
+        paths['Host_claim_copy']=claim_copy
         paths['Host_claim_admission']=['source_owner_admit','ws63_native_work_host_source_allowed']
+        early='pcm_prepared_source_entry'
+        if any(r['name']==early for r in rows):
+            paths['Host_entry_claim_copy']=claim_copy[:1]+[early]+claim_copy[1:]
+            paths['Host_entry_flush']=[claim[0],early,'pcm_priority_pass','audio_ws63_host_flush_submissions']
     return {name:path_evidence(rows,path) for name,path in paths.items()}
 
 

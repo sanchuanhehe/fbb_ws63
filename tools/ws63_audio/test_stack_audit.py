@@ -29,9 +29,33 @@ class StackAuditTest(unittest.TestCase):
         paths = relay_source_paths(rows)
         self.assertEqual(paths['public_copy']['selected_path_reservation'], 560)
         self.assertEqual(paths['Host_claim_copy']['selected_path_reservation'], 464)
+        self.assertNotIn('Host_entry_claim_copy', paths)
         broken = [dict(row, edges=[]) if row['name'] == host[1] else row for row in rows]
         self.assertTrue(relay_source_paths(broken)['public_copy']['all_edges_present'])
         self.assertFalse(relay_source_paths(broken)['Host_claim_copy']['all_edges_present'])
+
+        early, priority, flush = ('pcm_prepared_source_entry', 'pcm_priority_pass',
+                                  'audio_ws63_host_flush_submissions')
+        addresses.update({early: 0x900, priority: 0xa00, flush: 0xb00})
+        frames.update({early: 32, priority: 16, flush: 128})
+
+        def entry(name, targets):
+            address = addresses[name]
+            code = [(address, 'push', f'{{ra}},-{frames[name]}')]
+            code.extend((address + 2 + i * 4, 'jal', f'ra,{addresses[callee]:x} <{callee}>')
+                        for i, callee in enumerate(targets))
+            return analyze_function(dict(name=name, address=address, size=32), code, set(addresses.values()))
+
+        rows = [r for r in rows if r['name'] != host[0]] + [entry(host[0], [early, host[1]]),
+            entry(early, [host[1], priority]), entry(priority, [flush]), entry(flush, [])]
+        paths = relay_source_paths(rows)
+        self.assertEqual(paths['Host_entry_claim_copy']['selected_path_reservation'], 496)
+        self.assertEqual(paths['Host_entry_flush']['selected_path_reservation'], 288)
+        self.assertEqual(paths['Host_claim_copy']['selected_path_reservation'], 464)
+        rows = [entry(host[0], [host[1]]) if r['name'] == host[0] else r for r in rows]
+        disconnected = relay_source_paths(rows)
+        self.assertFalse(disconnected['Host_entry_claim_copy']['all_edges_present'])
+        self.assertIsNone(disconnected['Host_entry_flush']['selected_path_reservation'])
 
     def test_stamped_copy_includes_shared_constructor_frame(self):
         from stack_audit import relay_source_paths

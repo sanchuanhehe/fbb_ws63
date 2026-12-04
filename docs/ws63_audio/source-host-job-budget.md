@@ -12,6 +12,32 @@
 的第一批 7 项 ASan／UBSan 通过，源码、构建日志和实板判据分别记录。
 软件日志位于 `artifacts/ws63-audio/source-host-early-software-20261204/`。
 
+`5d047095d` 两份 SDK 签名构建、源码快照和链接校验通过。与定时器复用
+候选相比，构建参数只新增 `--pcm-host-source-early`，厂商 Host 和
+Controller 库的有序成员内容一致。应用镜像如下，扇区末端均为 `0x3df000`。
+
+| 节点 | 签名应用大小 | SHA-256 |
+| --- | ---: | --- |
+| node1 | 1764032 B | `8fdff5855f74b372866350425644d331b221c38ab9a1db160f9b86e1a8a5cb5d` |
+| node2 | 1764160 B | `56033ae345e9bbed71897b2b2ae6110ea59ef2120ab8e8bc21ab07f9054d17a3` |
+
+两个 ELF 均有从 Host poll 到入口、从入口到领取及 flush 的直接边，
+并保留独立的尾部领取。到公开构造器的入口领取链为 880 B、尾部链为
+848 B，入口到 flush 所选边为 464 B，relay 复制链为 496 B。领取与
+flush 依次执行，栈链不相加。间接调用、任务外层、IRQ 上下文和在板峰值
+另待验证。6 项专门的入口／领取 C 用例和 193 项工具用例通过。
+
+源身份、构建命令、实际 ELF 栈审计和证据索引位于
+`artifacts/ws63-audio/source-host-early-sdk-20261204/`。索引核对 2308 个文件，
+SHA-256 `1985431ea597baba903882df2a06da75255a3f754f85f9ae5c16ea4c3d2953ce`。
+本节的 SDK 身份核验未涉及烧录、空口或 PCM 实板交付验收。
+
+```sh
+base=artifacts/ws63-audio
+python3 tools/ws63_audio/verify_evidence.py index "$base/source-host-early-sdk-20261204/evidence-index.json"
+python3 tools/ws63_audio/stack_audit.py "$base/build-source-host-early-node1-20261204" "$base/NEW_STACK_OUTPUT"
+```
+
 2026-12-04 复用同一次 Host 领取时的定时器目标
 
 11 月 25 日首轮 G301 的同票号记录中，两个超时帧分别在领取与 flush
