@@ -708,3 +708,10 @@ PCM quality or prove wake causation. Inputs include exact source, ELF/firmware,
 archive and audit hashes. Existing build/flash/control_campaign/snapshot tools
 are reused; executing the frozen hardware recipe burns application flash and
 uses nRESET on authorized301/305. Offline config/readers do not access hardware.
+
+`pcm-sdu-receipt-window.json` pins one G305/T301 receipt observer comparison.
+Each board runs two nominal 3 s sources during a 40 s UART capture, with zero
+retries. The prior same-role arithmetic campaign supplies the read-only
+control. The existing capture driver and tools write the verified application
+range and use nRESET. The separate postflight checks retirement, image and
+task identity. The config itself is data. No 309 or RF capture is in this round.

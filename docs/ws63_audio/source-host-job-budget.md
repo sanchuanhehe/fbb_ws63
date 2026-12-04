@@ -23,6 +23,23 @@ ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build
 python3 -m unittest discover -s tools/ws63_audio -p 'test_source_distribution_evidence.py'
 ```
 
+源码 `28c022d7` 的 ASan／UBSan 主机 1708 项、工具 1898 项全部
+通过，旧 v1 UART 独立重放保留原质量 FAIL。工具全量用系统 Python
+和 SciPy，另读取本机 `sparklink-sim/src`。早先缺少模块的启动失败
+保留在软件日志目录。两份 SDK 签名完成，所选 ELF 指令顺序核对为
+原两个准入时钟、诊断关闭、原提交。厂商 Host／Controller
+成员与算术候选一致。所选入口领取、flush、公开复制栈链仍为
+880／464／496 B，未作全任务或中断峰值保证。证据位于
+`artifacts/ws63-audio/sdu-receipt-window-software-20261204/` 与
+`artifacts/ws63-audio/sdu-receipt-window-sdk-20261204/`。
+
+`tools/ws63_audio/configs/pcm-sdu-receipt-window.json` 固定一轮
+G305/T301、每端两个名义 3 秒源、40 秒 UART 观察、零重试。前轮
+同映射数据只读。写入和回读仍限定在 `[0x230000,0x3df000)`，
+先复核旧资源，随后核查 STOP、保留路径的 START、RELEASE、完整
+应用、运行代码和资源。按原质量与安全判据报告，另要求每端八条
+同所有者的准入关闭记录。软件通过及方案冻结只是开跑条件。
+
 2026-12-04 周期单 SDU／单 PDU 的收集算术
 
 提前领取的两个 G 端共 483 次本地发送过期。其中 129 次在领取和取钟
