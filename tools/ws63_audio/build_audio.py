@@ -17,7 +17,7 @@ from service_tx_link import service_tx_submit_link
 from parent_timeout import verify_linked_timeout
 from parent_update_evidence import linked_initial_interval
 from commissioning import linked_policy, linked_open_lead
-from startup import linked_startup
+from startup import linked_boot_tasks,linked_startup
 from audit_timer import owned_timer_edges
 from rx_event_evidence import native_event_fence_link,linked_rx_events,linked_rx_copy
 from tx_drain_evidence import linked as linked_tx_drain
@@ -1056,6 +1056,7 @@ def main():
     p.add_argument('--native-config-audit',action='store_true',help='with --repair-probe: pre-scheduler native field experiment, not normal ISO')
     p.add_argument('--native-timing-profile',choices=('baseline','offset23'),default='baseline',help='native diagnostic timing only, no PCM payload claim')
     p.add_argument('--control-node',type=int,choices=(1,2),help='M0 normal SLE/SSAP control exercise; no PCM capability claim')
+    p.add_argument('--sle-only-boot',action='store_true',help='control-node isolation: omit Wi-Fi Host and Radar boot tasks, retain shared address and clock setup')
     p.add_argument('--iob-establish',action='store_true',help='with --control-node: normal IOB lifecycle, empty frames, no PCM claim')
     p.add_argument('--iob-parent-loss',action='store_true',help='with --iob-establish: drop the parent while IOB is active')
     p.add_argument('--require-map-transaction',action='store_true',help='with --control-node: require an observed completed native map transaction; does not trigger one')
@@ -1657,6 +1658,7 @@ def main():
     if a.native_config_audit and not a.repair_probe: p.error('--native-config-audit requires --repair-probe')
     if a.resource_audit and not a.repair_probe: p.error('--resource-audit requires --repair-probe')
     if a.control_node and a.repair_probe: p.error('--control-node is a formal component entry, not a repair probe')
+    if a.sle_only_boot and not a.control_node:p.error('--sle-only-boot requires an explicit control node')
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new directory name required')
     artifact_root=(a.artifact_root or ROOT/'artifacts/ws63-audio').resolve()
     if artifact_root!=ROOT/'artifacts/ws63-audio' and not (len(artifact_root.parts)>=3 and artifact_root.is_relative_to(Path('/tmp'))):
@@ -1691,6 +1693,7 @@ def main():
              WS63_AUDIO_BGTP_OVERLAY=str(overlay),WS63_AUDIO_HOST_OVERLAY=str(host_overlay or ''),
              WS63_AUDIO_CONTROL_NODE=str(a.control_node or 0),WS63_AUDIO_NATIVE_CONFIG=str(int(native_config)),CCACHE_DISABLE='1')
     env['WS63_AUDIO_LIVE_MAP_UPDATE']=str(int(a.live_map_update))
+    env['WS63_AUDIO_SLE_ONLY_BOOT']=str(int(a.sle_only_boot))
     env['WS63_AUDIO_SERVICE_DB']=str(int(a.service_db))
     env['WS63_AUDIO_SERVICE_CONFIG']=str(int(a.service_config))
     env['WS63_AUDIO_SERVICE_CHANNEL']=str(int(a.service_channel))
@@ -2241,6 +2244,11 @@ def main():
             if len(lines)!=1 or ' T ' not in lines[0] or int(lines[0].split()[1],16)<=12:
                 raise RuntimeError('new implementation not linked: '+name)
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
+    if a.sle_only_boot:
+        elf=out/(prefix+'.elf')
+        section_text=subprocess.check_output([TOOL/'riscv32-linux-musl-readelf','-SW',elf],text=True)
+        boot_tasks=linked_boot_tasks(elf.read_bytes(),section_text,disassembly,nm,sle_only=True)
+        (out/'boot-tasks-link-audit.json').write_text(json.dumps(boot_tasks,indent=2)+'\n')
     if a.pcm_layout_capture:
         (out/'cold-record-link-audit.json').write_text(json.dumps(cold_record_link(disassembly,nm,a.pcm_tx_envelope,a.pcm_rx_envelope),indent=2)+'\n')
     if a.pcm_tx_pressure:
@@ -2940,6 +2948,7 @@ def main():
         'pcm_delivery_distribution_version':1 if a.pcm_receive_budget else 0,
         'pcm_time_observation_version':1 if a.pcm_session else 0,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,
+        **({'sle_only_boot_version':1} if a.sle_only_boot else {}),
         'pcm_commissioning':'protocol-only' if a.pcm_session and not a.peer_discovery else None,
         'iob_open_lead_events':(a.iob_open_lead_events or 40) if a.service_channel else None,
         'initial_parent_interval_us':(a.initial_parent_interval_us or 10000) if a.control_node else None,

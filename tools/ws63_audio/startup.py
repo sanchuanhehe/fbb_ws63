@@ -1,14 +1,59 @@
 """Startup profile/link/observation evidence; no device access or acceptance waiver."""
 import re
-from stack_audit import instructions
+import struct
+from stack_audit import instructions,sections
 
 
 def paired_startup(expected):
+    boot=[v.get('sle_only_boot_version',0) for v in expected.values()]
+    if len(boot)!=2 or any(type(v) is not int or v not in (0,1) for v in boot) or boot[0]!=boot[1]:
+        raise ValueError('matching typed boot task policies required')
     values=[v.get('pcm_startup') for v in expected.values()]
     if values==[None,None]:return None
     if len(values)!=2 or values[0]!=values[1] or values[0] not in ('legacy-delay','ready-gate'):
         raise ValueError('matching known startup profiles required')
     return values[0]
+
+
+def linked_boot_tasks(elf,section_text,assembly,symbols,*,sle_only):
+    """Decode the actual RV32 boot table and one boot initializer's call sites."""
+    from compiled_evidence import Functions,edge
+    from native_prepare_evidence import section_bytes
+    if type(sle_only) is not bool:raise ValueError('typed SLE-only boot selection required')
+    table=re.findall(r'^([0-9a-f]+) ([0-9a-f]+) [tr] g_app_tasks$',symbols,re.M)
+    if len(table)!=1:raise ValueError('one sized boot task table required')
+    start,size=(int(v,16) for v in table[0])
+    if not size or size%16 or size>16*16:raise ValueError('unexpected RV32 boot task table size')
+    indexed=sections(section_text)
+    def selected(address,length):
+        rows=[s for s in indexed if 'AX' in s['flags'] and s['address']<=address and
+              address+length<=s['address']+s['size']]
+        if len(rows)!=1:raise ValueError('boot task data outside unique file-backed section')
+        section=rows[0];offset=address-section['address']
+        return section_bytes(elf,section)[offset:offset+length]
+
+    f=Functions(assembly,symbols)
+    entries={a:n for a,size,n in f.symbols if size}
+    tasks=[]
+    for string,stack,priority,entry in struct.iter_unpack('<4I',selected(start,size)):
+        raw=selected(string,16);name,separator,_=raw.partition(b'\0')
+        if not separator or not name or not stack or priority>31 or entry not in entries:
+            raise ValueError('invalid boot task row')
+        tasks.append(dict(name=name.decode('ascii'),stack=stack,priority=priority,
+                         entry=entry,symbol=entries[entry]))
+    expected=(('app','app_main'),('log','log_main'),('bt','bt_thread_handle'),
+              ('bt_sdk','bt_acore_task_main'),('bth_sdk','sdk_msg_thread'),
+              ('bt_service','btsrv_task_body'),('at','uapi_at_msg_main'))
+    if not sle_only:
+        expected+=(('wifi','wifi_host_task'),('radar_driver','radar_driver_task'),
+                   ('radar_feature','radar_feature_task'))
+    if tuple((t['name'],t['symbol']) for t in tasks)!=expected:
+        raise ValueError('boot task table disagrees with selected isolation')
+    boot=f.code('main')
+    checks={name:edge(boot,name) for name in ('init_dev_addr','cmu_xo_trim_init')}
+    if not all(checks.values()):raise ValueError('shared device address or clock initializer missing')
+    return dict(sle_only=sle_only,table_address=start,table_bytes=size,tasks=tasks,checks=checks,
+                scope='linked startup rows and shared initializer calls',full_acceptance=False)
 
 
 def linked_startup(image,assembly,symbols,policy):

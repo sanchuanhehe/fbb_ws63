@@ -7557,3 +7557,22 @@ python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 python3 tools/ws63_audio/source_owner_accounting.py "$a" /tmp/ws63-collection-candidate-accounting.json --round 1
 python3 "$a/publication-clock-driver.py" "$a" /tmp/ws63-collection-candidate-irq47.json
 ```
+
+## 2026-12-05 隔离 Wi-Fi Host 与依赖其 HMAC 的 Radar 启动任务
+
+保留两端现有定时、流控和协议路径，以验证独立的启动任务变量。上轮观察到
+T305 发送截止前的 `frw_task_process`、`tcpip_thread` 运行区间。链接审计
+把它们追到 `wifi_host_task` 的 Wi-Fi 和 TCP/IP 启动调用。Radar 启动任务
+还注册 HMAC 控制和上报回调，因此隔离构建把 Radar 的两个启动入口和 Wi-Fi
+Host 一起移出应用任务表，避免留下依赖未启动 HMAC 的 Radar 任务。
+
+`build_audio.py --sle-only-boot` 仅用于带明确控制节点的候选。普通构建仍用
+原任务表。隔离开关只作用于 SDK `main.c` 的三条启动记录，设备地址读取、晶振
+初始化、BT／SLE 服务、共享库、射频协议参数和 PCM 处理路径沿用。构建从最终
+ELF 解出启动任务表、实际入口和地址／晶振初始化调用，并将 `sle_only_boot_version`
+标为 1。两板控制实验要求同一版本。该配置的实板范围为普通 SLE、SSAP、空 ISO
+先行，通过后才进入加密 PCM 实验。
+
+既有普通 SLE 和 PCM 基线已用实际 ELF 重放，共十条启动任务。新增主机测试验证
+错误入口、任务隔离和两端版本匹配。1722 项主机测试和 1902 项工具测试通过。
+Radar、Wi-Fi、共享启动代码对具体截止的因果贡献仍待实板核查。

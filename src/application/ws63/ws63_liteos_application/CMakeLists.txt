@@ -53,6 +53,12 @@ if("$ENV{WS63_AUDIO}" STREQUAL "1")
         message(FATAL_ERROR "WS63_AUDIO and WS63_ISO_PROBE are separate firmware entries")
     endif()
     include(${CMAKE_CURRENT_SOURCE_DIR}/../ws63_audio/component.cmake)
+    if("$ENV{WS63_AUDIO_SLE_ONLY_BOOT}" STREQUAL "1")
+        # Radar boot tasks register HMAC callbacks. Keep them with the Wi-Fi
+        # host boot domain while leaving shared address and clock init alone.
+        set_property(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/main.c APPEND PROPERTY
+            COMPILE_DEFINITIONS WS63_AUDIO_SLE_ONLY_BOOT=1)
+    endif()
 endif()
 
 if("$ENV{WS63_AUDIO_REPAIR_PROBE}" STREQUAL "1")

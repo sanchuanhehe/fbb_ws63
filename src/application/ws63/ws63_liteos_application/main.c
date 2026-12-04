@@ -209,7 +209,7 @@ static const app_task_definition_t g_app_tasks[] = {
 #ifdef AT_COMMAND
     {"at", AT_STACK_SIZE, TASK_PRIORITY_CMD, (osal_kthread_handler)uapi_at_msg_main},
 #endif
-#ifndef DEVICE_BGLE_ALL
+#if !defined(DEVICE_BGLE_ALL) && !defined(WS63_AUDIO_SLE_ONLY_BOOT)
 #ifdef WIFI_TASK_EXIST
     /* 栈大小待确认 任务优先级待确认 */
     {"wifi", WIFI_STACK_SIZE, TASK_PRIORITY_WF, (osal_kthread_handler)wifi_host_task},
