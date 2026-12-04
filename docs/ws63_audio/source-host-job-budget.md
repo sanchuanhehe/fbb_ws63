@@ -7911,3 +7911,48 @@ Host 时钟仍在 IRQ 锁内调用 `audio_radio_unproject()`。排除相同的�
 观察窗 40 秒。使用应用写入区间 `[0x230000,0x3e0000)` 及 230400 baud，
 在核对旧应用、UART 独占及资源安静后直接烧写。运行后检查内容、消费、
 STOP／START／RELEASE、credit 和装机应用。零自动重试，沿用原质量和诊断判据。
+
+#### 无符号距离候选实板结果
+
+按 `a4b424a2` 完成 G305/T301 一轮直接烧写和加密 320B／10ms PCM。两端各有
+两段实际源，首末生成跨度 2.989930～3.030076 秒。两板应用完整回读与签名
+固件及擦除尾部逐字节一致，保留候选运行。首事件信道图检查通过，STOP 后
+复用通道 START，最终 RELEASE，资源及 credit 完整退休。13 帧 STOP 尾部
+全部消费。原质量判据保持 **FAIL**。
+
+| 本端指标 | 单时钟 G305／T301 | 无符号距离 G305／T301 |
+| --- | ---: | ---: |
+| 正式接收并消费 | 434／420 | 372／440 |
+| 发送过窗 | 174／136 | 146／174 |
+| 接收补零 | 163／178 | 224／159 |
+| 公共 RX 的 Host 迟到拒绝 | 11／2 | 35／3 |
+
+公开提交接受 1207 帧。886 帧安全退休且空口状态为 UNCONFIRMED，320 帧
+发送过窗，另有 1 次 STALE。正式交付并消费 812 帧（259,840 B），补零
+383 次。固件记录的内容错误、重复和 ISR 应用回调均为零。独立复算的
+16 份回调 PCM 校验值全部一致。补零逐帧根因和原生 RX 缺口仍待闭合。
+
+T301 第二代 ticket 304 在选择完成时距截止点 1422 µs，2046 µs 后才进入
+原生发布，已过窗 624 µs。期间可关联到 BT 任务 6 的 441 µs 区间和 IRQ47
+的 551 µs 区间。IRQ47 跨过该截止点，现有记录只覆盖部分墙钟。该端同段
+在完整 SDU 领取时已过窗的计数从 44 升至 69。有限同配置对照表明在换算
+之前及选择之后都还有过窗，无法把总体变化归因于少执行几条指令。
+
+T301 的 `source_arm_complete` 和 `source_dispatch_complete` 继续失败。
+本轮 ticket 306 留存定时器目标为 9662636 µs，PCM 生产目标为 9664682 µs。
+原观察器分类为 `OTHER_DEADLINE`，同目标 IRQ/生产者关联保持 UNKNOWN。
+这与上一轮同目标回调晚于生产入口的样本分开记录。
+
+原观察器重放与原判据一致。签名 SDK 证据索引核验 2339 项，SHA-256
+`97e4d965f49b70f2530c091e6585a1d319520d79c5d442a6b5bc5cf9f6d4416f`。
+实板证据索引核验 245 项，SHA-256
+`52117f7a696e8f7a8d92a71410c206b05bef7a50d37be54e3baf599341eaf1a8`。
+本轮止于原定一轮。没有新增 RF/CRC 解码或逐包关联。角色交换、校准时延、
+安全恢复、普通 SLE 回归及长测继续按原门槛验收。
+
+```sh
+a=artifacts/ws63-audio/radio-inverse-distance-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$a" /tmp/ws63-inverse-accounting.json --round 2
+PYTHONPATH=tools/ws63_audio python3 "$a/publication-clock-driver.py" "$a" /tmp/ws63-inverse-publication.json
+```
