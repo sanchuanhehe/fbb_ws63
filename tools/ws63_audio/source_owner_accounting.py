@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Read-only finite source-owner batch accounting, not media qualification.
 
-Usage: source_owner_accounting.py ROUND_DIRECTORY NEW_REPORT.json
-Requires the two completed controlled-boot slots and SOURCE_OWNERv1. Rebuilds
+Usage: source_owner_accounting.py ROUND_DIRECTORY NEW_REPORT.json [--round N]
+Requires complete controlled-boot evidence and SOURCE_OWNERv1 for each selected round. Rebuilds
 saved declared-pattern PCM CRCs in Python. Does not claim RF/MIC, unique packet
 association, calibrated E2E, complete zero attribution, or throughput/WCET bounds.
 """
@@ -33,14 +33,22 @@ def post_delivery_retirement(data, end, source_generations):
     return {k:public[k] for k in fields}
 
 
-def summarize(round_directory):
+def summarize(round_directory, selected_round=None):
     O=Path(round_directory).resolve()
     if not O.is_relative_to(R/'artifacts/ws63-audio'):raise ValueError('existing frozen audio round directory required')
     plan=json.loads((O/'matrix-plan.json').read_text());assert plan['source_owner_version']==1 and len(plan['rounds'])==2
+    indices=range(1,3)
     summary={'version':2,'scope':'two frozen finite controlled-boot PCM rounds;not A/B performance,RF,calibrated E2E or full goal acceptance','rounds':[],'hardware_retries':0,'RF_CRC_packets':0,'unique_RF_associations':0,'full_acceptance':False}
+    if selected_round is not None:
+        if type(selected_round) is not int or selected_round not in indices:
+            raise ValueError('one explicit frozen round index required')
+        outside_scope=[index for index in indices if index!=selected_round]
+        indices=(selected_round,)
+        summary.update(scope='one selected frozen PCM round only',
+                       analyzed_round_indices=list(indices), outside_scope_round_indices=outside_scope)
     totals={k:0 for k in ('generated','public_accepted','public_rejected','skipped_source_indices','formal','consumed','zero','bad','duplicate','IRQ_app','tx_completed','tx_unconfirmed','tx_expired','tx_cancelled','tx_failed','tail_eligible','tail_consumed','tail_cancelled','tail_expired','public_HOST_LATE_rejections','public_UNKNOWN_rejections','service_TX_accepted','service_TX_expired','service_CLOCK_SAMPLE','service_BUSY','service_STALE','native_queued_expired')};spans=[];crc_count=0
     totals.update(public_RX_cancel_after=0,public_RX_expire_after=0)
-    for index in (1,2):
+    for index in indices:
      state=json.loads((O/f'round-{index:02}.json').read_text());control=json.loads((R/'artifacts/ws63-audio'/state['name']/'control-result.json').read_text());review=json.loads((O/f'review-{index:02}.json').read_text());rd={'index':index,'G':state['plan']['G'],'T':state['plan']['T'],'original_quality_pass':control['pass'],'diagnostic_gate_pass':review['continue_diagnostic_only'],'failed_diagnostic_gates':[k for k,v in review['checks'].items() if not v],'live_maps':control['live_maps']['observation_pass'],'boards':{}}
      for sn,b in control['boards'].items():
       data=(O/f'{index:02}-{sn}.selected.uart.bin').read_bytes();end=_row(data,'END','node fault submitted skipped rejected received bad duplicate consumed zero irq','PCM');outcome=_row(data,'TX_OUTCOME','completed unconfirmed expired cancelled failed irq','PCM');identity=_row(data,'SESSION','id parent pattern_base','PCM')
@@ -80,9 +88,14 @@ def summarize(round_directory):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('round_directory',type=Path);p.add_argument('output',type=Path);args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('round_directory',type=Path);p.add_argument('output',type=Path)
+    p.add_argument('--round',type=int,choices=(1,2),help='analyze only one frozen round with complete UART and review')
+    args=p.parse_args()
     if args.output.exists():p.error('new output path required')
-    summary=summarize(args.round_directory)
+    try:
+        summary=summarize(args.round_directory,args.round)
+    except FileNotFoundError as error:
+        p.error(f'incomplete round evidence: {error.filename}')
     args.output.write_text(json.dumps(summary,indent=2)+'\n')
     print(json.dumps(dict(accounting_consistent=True,totals=summary['totals'],source_span_us=summary['source_first_to_last_us_range'],full_acceptance=False),indent=2))
     return 0

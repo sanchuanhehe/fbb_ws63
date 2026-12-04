@@ -94,6 +94,9 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
 
 2026-11-24 source-owner finite batch accounting (read only)
   source_owner_accounting.py ROUND_DIRECTORY NEW_REPORT.json
+  Use --round 1 or --round 2 to analyze only one slot with a complete capture
+  and review. The report names the other frozen slot as outside its scope.
+  An interrupted slot without those inputs cannot produce a report.
   Python standard library plus existing ledger readers; requires two completed
   SOURCE_OWNERv1 controlled-boot slots, matching source/owner/public/native/STOP
   counters. Reconstructs32 saved declared-pattern PCM CRCs independently in Python.
