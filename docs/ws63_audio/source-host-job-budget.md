@@ -7242,3 +7242,49 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
 `artifacts/ws63-audio/irq-entry-clock-software-20261205/`。
 现有媒体窗口、无线参数、缓存、credit 和业务验收条件不变。新分段在
 最终 SDK 链接及准入前仍需核验，当前无新实板 PCM 时钟归因。
+
+`509b3d0a` 提交观测，`08a87cd7` 按真实编译器产物复核唯一有尺寸的
+`irq_entry_span.constprop.0`。保留第一份 SDK 因原审计只接受未克隆名称
+而退出的记录。修正审计对该 ELF 独立重放通过，随后两份 SDK 从源重构并
+通过全部链接检查。每端确认原 `gle_isr` 唯一时钟调用、精确 wrapper 返回
+位置、两次原有 TCXO、采样只复制一次已有 32 B 原始记录。Host／Controller
+归档的有序成员和内容与上轮相同。最终 Python 1901 项通过。
+
+| 旧轮次样本 | 选窗剩余 µs | IRQ47 退出至原生入口 µs | 选窗至原生入口扣除该 IRQ47 区间 µs | 已知该后段 task6 区间 µs |
+| --- | ---: | ---: | ---: | ---: |
+| G301 ticket 302 | 134 | 459 | 486 | — |
+| T305 ticket 305 | 250 | 489 | 519 | 199 |
+| T305 ticket 312 | 424 | 330 | 471 | — |
+| T305 ticket 316 | 353 | 359 | 464 | 154 |
+
+旧轮次复算复用原始 TX frontier、IRQ 和任务身份。同四票在扣除该 IRQ47 的
+已观察墙钟区间后仍超出各自选窗剩余；这是一项墙钟分解，不能模拟改变调度
+后的结果。已记录的 task6 区间可与其他 IRQ 重合。破折号代表最长任务记录
+没有落在该后段。剩余时段的组成、IRQ47 内部分发和所有过窗的总体原因
+仍需核实。旧版四个其他更新事件的时钟括号为 3～5 µs，与这四票的 IRQ47
+均未匹配，不能代替同票测量。复算见
+`irq-entry-clock-software-20261205/post-return-budget.json`，SHA-256
+`a5b61b8d98dda36698fe8db678a563af6d0e03923fd097e5798d50d977f50483`。
+
+候选签名分别为 1765888 和 1766016 B，SHA-256 分别为
+`359902b3e8167f8feab3e9490f52872b3ae047b654ad7347724b4eb9bb8a8336` 和
+`7da19d6cd61c2c38b702a683dce4d504bf3c0a888e7008b961d02e34e1ecd809`。
+两端目标擦除对齐范围均为 `[0x230000,0x3e0000)`。额外一页
+`[0x3df000,0x3e0000)` 已在普通 SLE 终态后双读两板，均为空白且与原始
+备份一致，分区表逐字节匹配，CPU 前后均运行。未在这一步修改设备。
+预检在 `irq-entry-clock-tail-preflight-20261205/`，索引 12／12 项，
+SHA-256 为 `1c2c61703ca938e2ac55f95d806511e6abf462c6d9798aae148da7f95854f687`。
+候选 SDK 与旧轮次复算的索引 2337／2337 项，SHA-256 为
+`3581a225ac8c29461434b8b04bcc6a716d847a6be7865c7fecd64d1dcfee6e55`。
+
+```sh
+base=artifacts/ws63-audio
+python3 tools/ws63_audio/verify_evidence.py index "$base/irq-entry-clock-tail-preflight-20261205/evidence-index.json"
+python3 tools/ws63_audio/verify_evidence.py index "$base/irq-entry-clock-sdk-20261205-r2/evidence-index.json"
+python3 tools/ws63_audio/irq_queue_evidence.py "$base/build-irq-entry-clock-node1-20261205-r2"
+```
+
+候选尚未烧录。新增 IRQ 栈路径预算独立记入 `host-stack-budget.txt`。
+两板仍运行已通过普通 SLE／空 ISO 的固件。先冻结新 PCM 轮次后再获取
+同票时间对，保留原 PCM 质量失败。有效交付率、消耗时延、安全、AUTO、
+恢复和长测未获新证据，M0～M5 仍开放。

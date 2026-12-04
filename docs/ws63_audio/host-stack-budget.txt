@@ -2629,3 +2629,16 @@ size8192/overflow0，最大peak3924B；relay4KiB未测，不是ROM/IRQ/安全异
 为值类型延迟返回见证及记录，非PCM池扩容，不含全厂商/对齐/堆/EM/任务栈。
 内存与原始水位在body-media-update-hardware-20261120-r2/memory-review及summary，
 身份/实际源时长/失败与输入SHA见native-update-install.md同日节。质量未通过。
+
+2026-12-05 IRQ47 入口时钟分段观测，源码 509b3d0a，最终 SDK 08a87cd7。
+两端 map 的 g_system_stack_begin=0xa58cd0，__irq_stack_top=0xa594d0，
+保留 2048 B IRQ 区，与 schedule_loop 的 8 KiB Host 栈分开。
+实际两份 ELF 的 OsIntHandle 32 B，OsIntConsumeTimeExit 从 32 到 48 B；
+新增归一化函数 64 B 与既有原始 getter 16 B 为嵌套调用。所选活跃帧
+合计 160 B（含 OsIntHandle），尚未计入 kernel 上下文、ROM／libc、其他
+异常和多层抢占。原 queue_after 的 0 B 入口帧与这条新增路径顺序执行。
+没有 IRQ 栈动态水位或 worst-case 证明。仅当既有队列和周期 IRQ clock
+观察均选中时添加该路径，未增加任何栈配置。两端组件 SRAM 输入段
+178686→179070 B，其中可写 172008→172392 B，仍不含对齐、运行动态内存、
+Controller EM 或其他任务。实际代码和分账见
+artifacts/ws63-audio/irq-entry-clock-sdk-20261205-r2/linked-and-stack-summary.json。
