@@ -25,7 +25,7 @@ typedef struct {
     uint32_t repeat_skipped,cadence_arms;
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
-    uint32_t rx_entry_arms;
+    uint32_t rx_entry_arms,rx_entry_splits;
 #endif
 } ws63_native_deadline_stats;
 audio_result ws63_native_deadline_init(void);
@@ -43,9 +43,9 @@ audio_result ws63_native_deadline_at(uint32_t generation,uint64_t absolute_us);
 audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_us,uint64_t host_us,
     uint32_t period_us);
 /* Cover a newly held RX obligation on the active Host lane. Retain an equal
- * or earlier arm and leave the source lane untouched. BUSY leaves selection
- * to the ordinary owner when there is no active lease or the existing Host
- * arm could also carry the source obligation. */
+ * or earlier arm. If its current arm carries the source too, keep the source
+ * target on the independent lane before moving Host. BUSY leaves the old
+ * arms live for the ordinary selector when the handoff cannot be made. */
 audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due_us);
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
 /* Before the source flush, arm only a future source target. The Host lane

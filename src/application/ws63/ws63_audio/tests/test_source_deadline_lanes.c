@@ -161,10 +161,61 @@ static void cover_new_receive_without_moving_source(void)
     assert(ws63_native_deadline_stream_at(1,now+2000,now+2000,10000)==AUDIO_OK);
     assert(host->running && !source->running);
     host_token=host->token;
-    assert(ws63_native_deadline_cover_rx(1,now+1000)==AUDIO_E_BUSY);
-    assert(host->token==host_token && host->target==now+2000 && deadline.stats.rx_entry_arms==1);
+    assert(ws63_native_deadline_cover_rx(1,now+2000)==AUDIO_OK);
+    assert(host->token==host_token && !source->running);
+    assert(ws63_native_deadline_cover_rx(1,now+1000)==AUDIO_OK);
+    assert(host->token!=host_token && host->target==now+1000 && source->target==now+2000);
+    assert(deadline.stats.rx_entry_arms==2 && deadline.stats.rx_entry_splits==1 && !deadline.carries_source);
+    deliver(host->callback,host_token);
+    assert(wakes==2);
+    now=host->target;fire(host);
+    now=source->target;fire(source);
+    assert(wakes==4 && host_fires==2 && source_fires==2);
     assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
     assert(ws63_native_deadline_cover_rx(1,now+1000)==AUDIO_E_BUSY);
+}
+
+static void preserve_original_arm_when_split_cannot_start(void)
+{
+    reset();
+    assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
+    fake_timer *host=&timers[0],*source=&timers[1];
+    const uint64_t shared=now+2000;
+    assert(ws63_native_deadline_stream_at(1,shared,shared,10000)==AUDIO_OK);
+    uintptr_t token=host->token;
+    now=shared-49;
+    assert(ws63_native_deadline_cover_rx(1,now+1)==AUDIO_E_BUSY);
+    now=shared;
+    assert(ws63_native_deadline_cover_rx(1,shared-1)==AUDIO_E_BUSY);
+    assert(host->running && host->token==token && !host->stops && !source->starts);
+    fire(host);
+    assert(wakes==1 && host_fires==1);
+}
+
+static void split_faults_keep_their_native_retirement(void)
+{
+    for(unsigned fault=0;fault<3;fault++) {
+        reset();
+        assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
+        fake_timer *host=&timers[0],*source=&timers[1];
+        const uint64_t shared=now+2000;
+        assert(ws63_native_deadline_stream_at(1,shared,shared,10000)==AUDIO_OK);
+        const uintptr_t token=host->token;
+        if(fault==0)source->fail_start=1;
+        else if(fault==1)host->fail_stop=1;
+        else host->fail_start=1;
+        assert(ws63_native_deadline_cover_rx(1,now+1000)==AUDIO_E_RESOURCE);
+        assert(!deadline.stats.rx_entry_arms && !deadline.stats.rx_entry_splits);
+        assert(deadline.stats.armed && source_deadline.stats.armed);
+        if(fault==0)assert(host->running && host->token==token && !host->stops && !source->running);
+        else assert(source->running && source->target==shared);
+        deliver(host->callback,token);
+        deliver(source_expired,source_deadline.token);
+        assert(!wakes);
+        host->fail_stop=0;
+        assert(ws63_native_deadline_cancel()==AUDIO_OK && !source->running && !host->running);
+        assert(ws63_native_deadline_quiescent()==AUDIO_E_RESOURCE);
+    }
 }
 
 static void retire_both_and_reject_old_callbacks(void)
@@ -227,6 +278,10 @@ static void prepared_source_reuses_only_the_current_host_arm(void)
     assert(ws63_native_deadline_prearm_source(1,next_source,receive)==AUDIO_OK);
     assert(host->token==host_token && host->target==receive && host->starts==1 && !host->stops);
     assert(source->target==next_source && source->starts==2 && !hints);
+    /* Coincident prearm named the Host wake as source coverage. Do not
+     * replace an independently armed next source just to split that pair. */
+    assert(ws63_native_deadline_cover_rx(1,now+100)==AUDIO_E_BUSY);
+    assert(host->token==host_token && source->target==next_source && !source->stops);
     assert(ws63_native_deadline_prearm_source(1,next_source-1,receive)==AUDIO_E_BUSY);
     now=receive;fire(host);
     assert(ws63_native_deadline_prearm_source(1,next_source,receive)==AUDIO_E_BUSY);
@@ -325,6 +380,21 @@ static void source_cadence_shares_a_coincident_wake_and_checks_bounds(void)
     assert(ws63_native_deadline_stream_at(1,now-10000,0,10000)==AUDIO_E_RESOURCE);
     assert(timers[1].starts==1 && hints==2);
 }
+
+static void split_a_coincident_wake_created_by_cadence(void)
+{
+    reset();
+    assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
+    const uint64_t old=now;
+    now+=10700;
+    const uint64_t shared=old+20000;
+    assert(ws63_native_deadline_stream_at(1,old,shared,10000)==AUDIO_OK);
+    assert(deadline.carries_source && !timers[1].running);
+    uint64_t receive=now+1000;
+    assert(ws63_native_deadline_cover_rx(1,receive)==AUDIO_OK);
+    assert(timers[0].target==receive && timers[1].target==shared && deadline.stats.rx_entry_splits==1);
+    assert(hints==1);
+}
 #endif
 
 int main(void)
@@ -332,6 +402,8 @@ int main(void)
     pending_host_does_not_delay_source();
     change_only_the_obligation_that_moved();
     cover_new_receive_without_moving_source();
+    preserve_original_arm_when_split_cannot_start();
+    split_faults_keep_their_native_retirement();
     retire_both_and_reject_old_callbacks();
     partial_arm_failure_preserves_retirement_work();
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
@@ -340,6 +412,7 @@ int main(void)
     missed_source_keeps_waking_on_its_absolute_grid(10000);
     missed_source_keeps_waking_on_its_absolute_grid(20000);
     source_cadence_shares_a_coincident_wake_and_checks_bounds();
+    split_a_coincident_wake_created_by_cadence();
 #endif
     return 0;
 }

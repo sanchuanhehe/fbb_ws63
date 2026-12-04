@@ -7956,3 +7956,25 @@ python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 python3 tools/ws63_audio/source_owner_accounting.py "$a" /tmp/ws63-inverse-accounting.json --round 2
 PYTHONPATH=tools/ws63_audio python3 "$a/publication-clock-driver.py" "$a" /tmp/ws63-inverse-publication.json
 ```
+
+### 接收入口拆分共享唤醒
+
+接收入口只为已经持有的重组数据装载绝对交付目标。原实现遇到 Host 和源
+共用一次定时器唤醒时，拒绝提前装载新到接收帧的目标，留待常规选择器。
+已有两板记录证明晚装载和后续派发迟到均发生过。旧 UART 只统计成功装载，
+无法确认其中有多少次是共享唤醒阻挡。此前两条原失败判据均保留。
+
+Host 定时器现在随当前 arm 记录它是否也承接源唤醒。当收到更早的交付目标时，
+先在既有独立源租约保持原绝对源时刻，再替换 Host arm。已有更早 Host arm
+继续覆盖。源租约正承接另一个时刻，或原源目标距当前不足硬件接口的 50 µs
+最小编程间隔时，保留原 arm 并交由常规选择器处理。启动、停止、周期推进及
+预置路径都维护同一所有权标记。定时器故障仍停用唤醒入口并等待安全取消。
+接收入口仍仅处理已持有的帧。任务上下文、协议时刻、2 ms 容差、源周期、
+数据格式和 credit 保持既有契约。
+
+退场记录 `DEADLINE_RX_ENTRY` 增加 `splits`，仅统计两路成功完成的覆盖拆分。
+IRQ 不增加写入或回调工作。软件使用实际 C 定时器所有者和两槽替身验证
+普通、周期推进和预置共享、次序、临近与已到期目标、旧回调、代次、
+部分失败及资源退场。1722 项主机 ASan／UBSan 用例通过。原始日志在
+`artifacts/ws63-audio/shared-source-wake-software-20261205/`。实际 ROM timer1
+装载、Host 响应及 PCM 交付改善尚待实板核对。
