@@ -180,6 +180,23 @@ static __attribute__((noinline)) void irq_queue_after(ws63_irq_queue *q)
     unsigned type=(q->before0>>25)&63u;
     if((q->before0&UINT32_C(0x80000000)) && type<25u)q->callback_after=g_gle_isr_process_tbl[type];
 }
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+#include "ws63_controller_clock.h"
+/* With no nested dispatch, a strictly internal sample can only come from
+ * this GLE handler's link-audited entry clock call. Copy after the original
+ * end timestamp. An older or saturated stamp leaves the bracket unknown. */
+static __attribute__((noinline)) void irq_entry_span(ws63_irq_entry_span *out,
+    uint64_t begin,uint64_t end,int owned_gle)
+{
+    out->before_us=0;out->after_us=0;out->sequence=0;
+    if(!owned_gle)return;
+    ws63_gle_irq_clock sample;
+    if(ws63_native_llcp_irq_clock_read(&sample)!=AUDIO_OK || sample.saturated ||
+       !sample.sequence || sample.before_us<=begin || sample.after_us<sample.before_us ||
+       sample.after_us>end)return;
+    out->before_us=sample.before_us;out->after_us=sample.after_us;out->sequence=sample.sequence;
+}
+#endif
 #endif
 static struct {
     ws63_irq_cost cost;
@@ -297,6 +314,10 @@ void OsIntConsumeTimeExit(uint32_t id,uint32_t handler)
                          * but remains inside full source-job wall time. */
                         irq_queue_after(&irq_window.outer_queue);
                         c->maximum_queue=irq_window.outer_queue;
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+                        irq_entry_span(&c->maximum_entry_span,begin,now,
+                            id==47u && handler==(uint32_t)(uintptr_t)dts_osal_gle_isr && !c->nested);
+#endif
 #endif
                     }
                 }

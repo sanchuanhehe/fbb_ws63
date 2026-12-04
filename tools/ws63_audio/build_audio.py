@@ -2107,6 +2107,9 @@ def main():
         raise RuntimeError('Native ACB timeout trace marker disagrees with explicit selection')
     if (b'SERVICE_IRQ_QUEUE version=1 ' in raw.read_bytes())!=a.pcm_irq_queue:
         raise RuntimeError('IRQ queue trace marker disagrees with explicit selection')
+    irq_entry_clock=a.pcm_irq_queue and a.native_period_irq_clock
+    if (b'SERVICE_IRQ_ENTRY_CLOCK version=1 ' in raw.read_bytes())!=irq_entry_clock:
+        raise RuntimeError('IRQ entry-clock marker disagrees with queue and period-clock selection')
     if (b'HOST_IDLE_TIMEOUT version=1 ' in raw.read_bytes())!=a.pcm_idle_timeout:
         raise SystemExit('idle timeout image marker mismatch')
     if (b'WORK_RX_DRAIN version=1 ' in raw.read_bytes())!=a.pcm_rx_wake_drain:
@@ -2738,6 +2741,7 @@ def main():
         'native_period_irq_clock_version':int(a.native_period_irq_clock),
         'native_acb_timeout_version':int(a.native_acb_timeout),
         'pcm_irq_queue_version':int(a.pcm_irq_queue),
+        **({'pcm_irq_entry_clock_version':1} if irq_entry_clock else {}),
         'pcm_relay_ready_priority_version':int(a.pcm_relay_ready_priority),
         'native_prepare_sram_version':int(a.native_prepare_sram),
         'pcm_submit_sram_version':int(a.pcm_submit_sram),

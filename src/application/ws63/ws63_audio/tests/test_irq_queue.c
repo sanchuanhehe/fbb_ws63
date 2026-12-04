@@ -2,16 +2,27 @@
 #define main original_irq_cost_model
 #include "test_irq_cost.c"
 #undef main
+#include "ws63_controller_clock.h"
 uint8_t ws63_irq_test_em[1024] __attribute__((aligned(4)));
 uint8_t *g_gle_isr_queue_head;
 uint8_t g_gle_isr_queue_idx,g_gle_isr_queue_max_deep,g_em_gle_int_queue_cnt;
 uint16_t g_em_gle_int_queue_offset;
 uint32_t g_em_size,g_gle_isr_process_tbl[25];
 void dts_osal_gle_isr(void) {}
+static ws63_gle_irq_clock stamp;
+static unsigned stamp_reads;
+audio_result ws63_native_llcp_irq_clock_read(ws63_gle_irq_clock *out)
+{
+    assert(irq && depth);
+    ++stamp_reads;
+    if(!stamp.sequence)return AUDIO_E_BUSY;
+    *out=stamp;return AUDIO_OK;
+}
 static uint32_t *head(void)
 { return (uint32_t *)(ws63_irq_test_em+g_em_gle_int_queue_offset+(unsigned)g_gle_isr_queue_idx*8u); }
 static void setup(unsigned type)
 {
+    stamp=(ws63_gle_irq_clock){0};
     memset(ws63_irq_test_em,0,sizeof(ws63_irq_test_em));
     g_em_size=sizeof(ws63_irq_test_em);g_em_gle_int_queue_offset=64;
     g_gle_isr_queue_head=ws63_irq_test_em+64;g_gle_isr_queue_max_deep=4;
@@ -29,6 +40,7 @@ int main(void)
     assert(original_irq_cost_model()==0);
     setup(7);uint8_t before[sizeof(ws63_irq_test_em)];memcpy(before,ws63_irq_test_em,sizeof(before));
     unsigned n=reads;gle_enter();assert(reads==n+1 && !memcmp(before,ws63_irq_test_em,sizeof(before)));
+    stamp=(ws63_gle_irq_clock){.before_us=clock_us+5,.after_us=clock_us+12,.sequence=9};
     uint32_t w=head()[0];head()[0]&=UINT32_C(0x7fffffff);g_gle_isr_queue_idx=0;
     memcpy(before,ws63_irq_test_em,sizeof(before));n=reads;gle_leave();assert(reads==n+1);
     assert(!memcmp(before,ws63_irq_test_em,sizeof(before)));++clock_us;ws63_irq_cost out=end();
@@ -36,6 +48,30 @@ int main(void)
     assert(out.valid && q->state==1 && q->capacity==4 && q->before_index==3 && !q->after_index &&
         q->before0==w && q->after0==(w&UINT32_C(0x7fffffff)) && q->before1==0x12345678 && q->after1==q->before1 &&
         q->callback_before==g_gle_isr_process_tbl[7] && q->callback_after==q->callback_before);
+    assert(stamp_reads==1 && out.maximum_entry_span.sequence==9);
+    assert(out.maximum_entry_span.before_us==out.maximum_begin_us+5 &&
+        out.maximum_entry_span.after_us==out.maximum_begin_us+12);
+    for(unsigned bad=0;bad<4;++bad) {
+        setup(7);gle_enter();
+        stamp=(ws63_gle_irq_clock){.before_us=clock_us+5,.after_us=clock_us+12,.sequence=10};
+        if(bad==0)stamp.before_us=clock_us;
+        if(bad==1)stamp.after_us=clock_us+101;
+        if(bad==2)stamp.after_us=clock_us+4;
+        if(bad==3)stamp.saturated=1;
+        gle_leave();++clock_us;out=end();
+        assert(out.valid && !out.maximum_entry_span.sequence &&
+            !out.maximum_entry_span.before_us && !out.maximum_entry_span.after_us);
+    }
+    setup(7);gle_enter();
+    stamp=(ws63_gle_irq_clock){.before_us=clock_us+5,.after_us=clock_us+12,.sequence=11};
+    enter(3,clock_us+6);leave(3,clock_us+7);
+    n=stamp_reads;gle_leave();++clock_us;out=end();
+    assert(out.valid && out.maximum_irq==47 && out.nested==1 && stamp_reads==n && !out.maximum_entry_span.sequence);
+    setup(7);gle_enter();
+    stamp=(ws63_gle_irq_clock){.before_us=clock_us+5,.after_us=clock_us+5,.sequence=12};
+    gle_leave();enter(3,clock_us+5);leave(3,clock_us+200);
+    ++clock_us;out=end();
+    assert(out.valid && out.maximum_irq==3 && !out.maximum_entry_span.sequence);
     /* Guard failures are observation failures, never changes to the IRQ result. */
     for(unsigned bad=0;bad<5;++bad) {
         setup(7);

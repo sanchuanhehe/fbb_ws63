@@ -17,8 +17,8 @@ def fixture(kind=0,ready=True,type_=7,after=0):
         word0_before=word,word1_before=123,word0_after=word&0x7fffffff,word1_after=123,
         callback_before=cb,callback_after=cb,clocks=0,scope='outer-hook-head-not-dispatch-count')
     return audit,c,m,q
+def line(tag,values):return ('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in values.items())+'\n').encode()
 def raw(c,m,q,kind=0):
-    def line(tag,values):return ('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in values.items())+'\n').encode()
     prefix='SERVICE_ACCEPT' if not kind else 'SERVICE_REJECT'
     return line(prefix+'_IRQ',c)+line(prefix+'_IRQ_MAX',m)+line('SERVICE_IRQ_QUEUE',q)
 
@@ -85,6 +85,28 @@ class IRQQueue(unittest.TestCase):
             for value in (True,2,'1',None):
                 with self.subTest(k=k,value=value),self.assertRaises(ValueError):policy(dict(build(),**{k:value}))
         a,c,m,q=fixture();self.assertTrue(observation(b'',{},a)['observation_pass']);self.assertFalse(observation(raw(c,m,q),{},a)['observation_pass'])
+    def test_irq_entry_bracket_is_same_ticket_and_outer_irq(self):
+        manifest=dict(build(),pcm_irq_entry_clock_version=1,native_event_source_version=1,native_period_irq_clock_version=1)
+        a,c,m,q=fixture(kind=1,ready=False);a['entry_clock']={'version':1}
+        stamp=dict(version=1,kind=1,slot=0,parent=1,generation=2,ticket=301,
+            sequence=19,before_us=160,after_us=560,irq=0)
+        def report(s):return observation(raw(c,m,q,1)+line('SERVICE_IRQ_ENTRY_CLOCK',s),manifest,a)
+        r=report(stamp);self.assertTrue(r['observation_pass'],r)
+        result=r['records'][0]['entry_clock']
+        self.assertEqual(result['wall_us'],dict(before_native_call_us=10,native_call_bracket_us=400,after_native_call_us=90))
+        self.assertFalse(result['unique_inner_dispatch_proven'])
+        for k,v in (('version',2),('generation',3),('ticket',302),('irq',1),('before_us',150),
+                    ('before_us',561),('after_us',651),('sequence',0),('sequence',2**32)):
+            with self.subTest(k=k,v=v):self.assertFalse(report(dict(stamp,**{k:v}))['observation_pass'])
+        self.assertIsNone(report(dict(stamp,sequence=0,before_us=0,after_us=0))['records'][0]['entry_clock']['wall_us'])
+        m.update(nested=1,depth=2)
+        self.assertIsNone(report(stamp)['records'][0]['entry_clock']['wall_us'])
+        data=raw(c,m,q,1)+line('SERVICE_IRQ_ENTRY_CLOCK',stamp)
+        self.assertFalse(observation(data,build(),a)['observation_pass'])
+        self.assertFalse(observation(data+line('SERVICE_IRQ_ENTRY_CLOCK',stamp),manifest,a)['observation_pass'])
+        self.assertFalse(observation(raw(c,m,q,1),manifest,a)['observation_pass'])
+        a.pop('entry_clock')
+        self.assertFalse(observation(data,manifest,a)['observation_pass'])
     def test_bad_CLI_scope_does_not_create_build_or_device_output(self):
         import build_audio
         with tempfile.TemporaryDirectory() as d,contextlib.redirect_stderr(io.StringIO()),patch('sys.argv',['build_audio.py','invalid','--artifact-root',d,'--pcm-irq-queue']):

@@ -7215,3 +7215,30 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
   "$base/control-native-post-map-readback-g301-20261205" \
   --output /tmp/ws63-post-map-distribution.json --budget-partition --preclaim --replay-current
 ```
+
+## 2026-12-05 IRQ47 外层区间的原生时钟分段
+
+上轮四个同票发布跨窗样本的 IRQ47 外层墙钟为 530～574 µs，队列入口均
+没有 ready 位，结束索引模增量均为 2。两端原记录的嵌套计数均为零。
+实际链接 `gle_isr` 在入口之后先读/清中断状态，再执行唯一原厂时钟读取，
+随后查队列首项。按条件从原路径进行一次 5 µs 等待及重读。后段还可能
+执行多笔队列派发、直接 START 和原有唤醒。以前的入口 head 与事后表
+回读无法区分这几段。
+
+在 `--pcm-irq-queue` 与 `--native-period-irq-clock` 同时启用的观察构建，
+最大外层 IRQ 退出后从既有原厂读钟 wrapper 的常驻记录复制一份时间对。
+只接受与原 handler、原外层区间匹配，严格晚于入口、早于或等于出口的
+同板时间对。整个原窗口有嵌套记录时保留原始字段及不确定性。过期、倒序、
+饱和、外层非 GLE 或缺失没有有效分段。仅复用原 hook 时间和原 raw pair，
+不加 TCXO 调用、射频时钟请求、表写入、ISR 输出或新缓冲队列。
+原 `SERVICE_IRQ_QUEUE` 格式不变，新增逐票 `SERVICE_IRQ_ENTRY_CLOCK`
+仅随原退休报告输出。算出的前段、原生调用括号和后段三项均为墙钟。
+原生调用括号包含测量边界本身，后段可能含多个派发，也未确认持续负载上界。
+
+主机 C 验证时间对的有效、缺失、陈旧、倒序、越界、饱和、嵌套及被更长
+非 GLE IRQ 替换等行为。1722 项 ASan／UBSan 和 1901 项工具测试通过。
+新读者对上一轮两份实际 UART 各保留 8 条旧队列记录，无新增时钟证据，
+原质量 FAIL 保持。原始输出见
+`artifacts/ws63-audio/irq-entry-clock-software-20261205/`。
+现有媒体窗口、无线参数、缓存、credit 和业务验收条件不变。新分段在
+最终 SDK 链接及准入前仍需核验，当前无新实板 PCM 时钟归因。

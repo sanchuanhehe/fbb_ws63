@@ -1288,6 +1288,12 @@ static __attribute__((noinline,cold)) void service_irq_queue_report(unsigned kin
         (unsigned long long)c->maximum_begin_us,(unsigned long long)c->maximum_end_us,
         q->state,q->head,q->offset,q->em_bytes,q->capacity,q->before_index,q->after_index,
         q->before0,q->before1,q->after0,q->after1,q->callback_before,q->callback_after);
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+    const ws63_irq_entry_span *span=&c->maximum_entry_span;
+    osal_printk("[AUDIOPCM] SERVICE_IRQ_ENTRY_CLOCK version=1 kind=%u slot=%u parent=%u generation=%u ticket=%u sequence=%u before_us=%llu after_us=%llu irq=0\r\n",
+        kind,slot,channel.generation,generation,ticket,span->sequence,
+        (unsigned long long)span->before_us,(unsigned long long)span->after_us);
+#endif
 }
 #endif
 #ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK

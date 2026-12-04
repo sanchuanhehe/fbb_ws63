@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 from kernel_context_evidence import image_layout,selected_functions
 from secure_pcm_evidence import _row
+from wake_budget_evidence import _sites
 
 ROM_CLOCK=0x136576
 RETURN_OFFSET=24
@@ -15,13 +16,9 @@ NAMES=('gle_isr','__wrap_dts_gle_read_cur_clock','ws63_native_llcp_clock_observe
        'ws63_service_timing_project','ws63_service_timing_origin')
 
 
-def audit_selected(selected,provider=False,*,rx_only=False):
-    if type(rx_only) is not bool or rx_only and provider:raise ValueError("explicit separate RX-only source required")
-    if type(provider) is not bool:raise ValueError('explicit provider selection required')
+def entry_clock_checks(selected):
     def body(n):return selected[n]['instructions']
-    def sites(n,target):
-        return [a for a,o,v in body(n) if o in ('jal','jal16','call','j','j16','tail') and
-            re.search(r'<'+re.escape(target)+r'>$',v)]
+    def sites(n,target):return _sites(body(n),target)
     code=body('gle_isr');calls=sites('gle_isr','__wrap_dts_gle_read_cur_clock')
     successors=[code[i+1][0] for i,v in enumerate(code[:-1]) if v[0] in calls]
     native=[(a,v) for a,o,v in body('__wrap_dts_gle_read_cur_clock') if
@@ -49,6 +46,15 @@ def audit_selected(selected,provider=False,*,rx_only=False):
         wrapper_pairs_native_sample=len(sites('__wrap_dts_gle_read_cur_clock','ws63_native_llcp_clock_observed'))==1,
         wrapper_uses_two_tcxo_sites=len(sites('__wrap_dts_gle_read_cur_clock','uapi_tcxo_get_us'))==2,
         producer_checks_isr=bool(sites('ws63_native_llcp_clock_observed','osal_in_interrupt')))
+    return checks,expected
+
+
+def audit_selected(selected,provider=False,*,rx_only=False):
+    if type(rx_only) is not bool or rx_only and provider:raise ValueError("explicit separate RX-only source required")
+    if type(provider) is not bool:raise ValueError('explicit provider selection required')
+    checks,expected=entry_clock_checks(selected)
+    def body(n):return selected[n]['instructions']
+    def sites(n,target):return _sites(body(n),target)
     if rx_only:
         checks.update(rx_uses_copy=bool(sites('project_rx_owned','ws63_native_llcp_controller_clock')),
             tx_retains_Host_clock=bool(sites('ws63_service_timing_submit','ws63_native_llcp_task_clock')),

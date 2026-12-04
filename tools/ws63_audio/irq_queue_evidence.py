@@ -8,6 +8,8 @@ FIELDS='version kind slot parent generation ticket result number handler begin_u
 QUEUE='head offset em_bytes capacity index_before index_after word0_before word1_before word0_after word1_after callback_before callback_after'.split()
 MAXIMUM='version slot parent generation ticket calls completed nested depth errors overflow number handler begin_us end_us irq'.split()
 COST='version slot parent generation ticket result valid begin_us end_us total_us irq'.split()
+ENTRY_CLOCK='version kind slot parent generation ticket sequence before_us after_us irq'.split()
+OWNER=('kind','slot','parent','generation','ticket')
 
 def memset28_path(insns,base):
     """Explicit28B libc path; the exported alias has no FUNC size."""
@@ -25,6 +27,14 @@ def policy(m):
     if v and any(type(m.get(k)) is not int or m[k]!=1 for k in ('pcm_normal_stop_version','pcm_body_psk4m_version','pcm_tx_reject_cost_version','pcm_tx_irq_cost_version','pcm_tx_native_frontier_version')):
         raise ValueError('IRQ queue requires current normal STOP PSK4M and existing frontier/IRQ owner')
     return v
+
+def entry_clock_policy(m):
+    revision=m.get('pcm_irq_entry_clock_version',0)
+    if type(revision) is not int or revision not in (0,1):raise ValueError('typed IRQ entry-clock revision required')
+    if revision and (policy(m)!=1 or any(type(m.get(k)) is not int or m[k]!=1
+        for k in ('native_event_source_version','native_period_irq_clock_version'))):
+        raise ValueError('IRQ entry-clock split requires the existing queue and period clock provenance')
+    return revision
 
 def linked(build):
     from prepare_overlay import LIB,PIN
@@ -72,8 +82,26 @@ def linked(build):
     if len(objects)!=1 or int(objects[0][0],16)!=table or int(objects[0][1],16)!=100:raise ValueError('actual25-slot table extent required')
     # This ROM-initialized RAM export is NOBITS in this ELF. Never turn ELF
     # section padding into runtime callbacks; require actual100B readback.
-    return dict(version=1,ELF_SHA256=m['files']['ws63-audio.elf']['sha256'],Controller_SHA256=PIN,handler=address('dts_osal_gle_isr'),gle_dispatcher=gle[0][0],registration_slot=0x183924,table=table,table_bytes=100,runtime_dispatch_required=True,functions=functions,owned_initialization=initialization,
+    audit=dict(version=1,ELF_SHA256=m['files']['ws63-audio.elf']['sha256'],Controller_SHA256=PIN,handler=address('dts_osal_gle_isr'),gle_dispatcher=gle[0][0],registration_slot=0x183924,table=table,table_bytes=100,runtime_dispatch_required=True,functions=functions,owned_initialization=initialization,
         scope='actual bounded code/table and no-extra-clock witnesses,not complete CFG/native execution/dispatch count/WCET',full_acceptance=False)
+    if entry_clock_policy(m):
+        from controller_clock_evidence import NAMES,entry_clock_checks
+        from kernel_context_evidence import image_layout,selected_functions
+        from wake_budget_evidence import _sites
+        names=NAMES[:3]+('irq_entry_span','ws63_native_llcp_irq_clock_read',
+            'OsIntConsumeTimeExit','service_irq_queue_report')
+        selected=selected_functions(image_layout(build),assembly,names)
+        checks,return_pc=entry_clock_checks(selected)
+        clock_copy=selected['irq_entry_span']['instructions']
+        getter=selected['ws63_native_llcp_irq_clock_read']['instructions']
+        checks['one_existing_raw_copy']=len(_sites(clock_copy,'ws63_native_llcp_irq_clock_read'))==1
+        checks['existing_exit_owns_copy']=len(_sites(selected['OsIntConsumeTimeExit']['instructions'],'irq_entry_span'))==1
+        checks['no_new_clock_or_callback']=not any(op=='jalr' or re.search(r'<[^>]*(?:tcxo|dts_gle_read|clock_latch|printk|alloc|notify)[^>]*>',arg)
+            for _,op,arg in clock_copy+getter)
+        checks['task_output_present']=b'SERVICE_IRQ_ENTRY_CLOCK version=1 ' in (build/'ws63-audio.bin').read_bytes()
+        if not all(checks.values()):raise ValueError('IRQ entry-clock linked ABI mismatch: '+repr(checks))
+        audit['entry_clock']=dict(version=1,return_pc=return_pc,checks=checks,extra_clocks=0)
+    return audit
 
 def runtime_dispatch(build,data):
     if len(data)!=100:raise ValueError('exact100B runtime dispatch table required')
@@ -93,7 +121,9 @@ def _executable_entries(build):
 
 def observation(data,m,audit):
     selected=policy(m)
-    if not selected:return dict(selected=False,observation_pass=b'[AUDIOPCM] SERVICE_IRQ_QUEUE ' not in data,full_acceptance=False)
+    clock_selected=entry_clock_policy(m)
+    marker=b'[AUDIOPCM] SERVICE_IRQ_ENTRY_CLOCK '
+    if not selected:return dict(selected=False,observation_pass=b'[AUDIOPCM] SERVICE_IRQ_QUEUE ' not in data and marker not in data,full_acceptance=False)
     errors=[];out=[]
     try:
         if audit['version']!=1 or len(audit['dispatch'])!=25:raise ValueError('matching linked queue contract required')
@@ -106,14 +136,36 @@ def observation(data,m,audit):
                 if x['version']!=1 or x['irq'] or not 0<=x['slot']<4 or any(not 0<x[k]<2**32 for k in ('parent','generation','ticket')) or key in expected or any(x[k]!=c[k] for k in ('version','slot','parent','generation','ticket','irq')):raise ValueError('original IRQ identity mismatch')
                 expected[key]=(x,c)
         if not expected or len(captured)!=len(expected):raise ValueError('complete queue/original IRQ intersection required')
+        clock_rows={}
+        if clock_selected:
+            if audit.get('entry_clock',{}).get('version')!=1:raise ValueError('linked entry-clock evidence required')
+            for record in rows(data,'SERVICE_IRQ_ENTRY_CLOCK',ENTRY_CLOCK,subsystem='PCM'):
+                owner=tuple(record[k] for k in OWNER)
+                if owner not in expected or owner in clock_rows:raise ValueError('IRQ entry-clock owner mismatch')
+                clock_rows[owner]=record
+            if clock_rows.keys()!=expected.keys():raise ValueError('incomplete IRQ entry-clock records')
+        elif marker in data:raise ValueError('undeclared IRQ entry-clock records')
         for v in captured:
-            key=tuple(v[k] for k in ('kind','slot','parent','generation','ticket'));x,c=expected.pop(key)
+            key=tuple(v[k] for k in OWNER);x,c=expected.pop(key)
             if v['version']!=1 or v['irq'] or v['clocks'] or v['scope']!='outer-hook-head-not-dispatch-count' or v['result']!=c['result'] or any(v[k]!=x[k] for k in ('number','handler','begin_us','end_us')):raise ValueError('queue owner/maximum clock mismatch')
             if any(type(n) is not int or not 0<=n<2**32 for k,n in v.items() if k not in ('scope','result','begin_us','end_us')):raise ValueError('typed RV32 queue metadata required')
             gle=x['number']==47 and x['handler']==audit['handler']
+            clock={}
+            if clock_selected:
+                read=clock_rows[key];seq=read['sequence'];first=read['before_us'];last=read['after_us']
+                if read['version']!=1 or read['irq']!=0 or not 0<=seq<2**32:
+                    raise ValueError('invalid IRQ entry-clock metadata')
+                if seq:
+                    if not (gle and 0<x['begin_us']<first<=last<=x['end_us']<2**64):
+                        raise ValueError('clock pair outside its native outer IRQ')
+                elif first or last:raise ValueError('partial IRQ entry-clock observation')
+                timing=(dict(before_native_call_us=first-x['begin_us'],native_call_bracket_us=last-first,
+                    after_native_call_us=x['end_us']-last) if seq and not x['nested'] else None)
+                clock['entry_clock']=dict(record=read,wall_us=timing,
+                    nested_window=bool(x['nested']),unique_inner_dispatch_proven=False)
             if not gle:
                 if v['state'] or any(v[k] for k in QUEUE):raise ValueError('non-GLE maximum borrowed queue data')
-                out.append(dict(identity=key,measured=False,classification='NO_GLE_OUTER_MAXIMUM',record=v));continue
+                out.append(dict(identity=key,measured=False,classification='NO_GLE_OUTER_MAXIMUM',record=v,**clock));continue
             if v['state']!=1:raise ValueError('queue bounds/identity changed during IRQ')
             if c['result'] or c['valid']!=1 or x['calls']<1 or x['completed']!=x['calls'] or x['errors'] or x['overflow'] or not 1<=x['depth']<=4 or not 0<c['begin_us']<=x['begin_us']<x['end_us']<=c['end_us']<2**64:
                 raise ValueError('original valid outer-IRQ clock interval required')
@@ -125,7 +177,7 @@ def observation(data,m,audit):
             elif v['callback_before'] or v['callback_after']:raise ValueError('unready/out-of-table type claims a callback')
             delta=(v['index_after']-idx)%cap;stable=(v['word0_before']&0x7fffffff)==(v['word0_after']&0x7fffffff) and v['word1_before']==v['word1_after']
             category='READY_HEAD_ADVANCED_MODULO' if ready and delta and stable else 'NO_READY_HEAD_AT_ENTRY' if not ready else 'HEAD_OR_INDEX_AMBIGUOUS'
-            out.append(dict(identity=key,measured=True,native_type=typ if ready else None,index_advance_modulo=delta,head_content_stable=stable,classification=category,record=v,sole_dispatch_proven=False,full_ring_wrap_excluded=False,whole_IRQ_wall_us=v['end_us']-v['begin_us']))
+            out.append(dict(identity=key,measured=True,native_type=typ if ready else None,index_advance_modulo=delta,head_content_stable=stable,classification=category,record=v,sole_dispatch_proven=False,full_ring_wrap_excluded=False,whole_IRQ_wall_us=v['end_us']-v['begin_us'],**clock))
         if expected:raise ValueError('missing queue observations')
     except (ValueError,KeyError,TypeError) as e:errors.append(str(e))
     return dict(version=1,selected=True,records=out,errors=errors,observation_pass=not errors,extra_clocks=0,

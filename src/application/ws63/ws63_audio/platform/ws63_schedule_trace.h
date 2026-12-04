@@ -52,6 +52,12 @@ typedef struct {
     uint8_t capacity,before_index,after_index,state;
 } ws63_irq_queue;
 _Static_assert(sizeof(ws63_irq_queue)==40,"IRQ queue observation fixed layout");
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+typedef struct {
+    uint64_t before_us,after_us;
+    uint32_t sequence;
+} ws63_irq_entry_span;
+#endif
 #endif
 typedef struct {
     uint64_t begin_us,end_us,total_us,maximum_begin_us,maximum_end_us;
@@ -64,6 +70,9 @@ typedef struct {
 #endif
 #ifdef WS63_AUDIO_PCM_IRQ_QUEUE
     ws63_irq_queue maximum_queue;
+#ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
+    ws63_irq_entry_span maximum_entry_span;
+#endif
 #endif
 } ws63_irq_cost;
 audio_result ws63_irq_cost_begin(uint32_t parent,uint32_t generation,uint32_t ticket);

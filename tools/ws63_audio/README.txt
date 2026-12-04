@@ -9626,6 +9626,16 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   campaign's old classifier failure is preserved; continuation of only its
   unexecuted original round is SHA-bound in configs/pcm-irq-queue.json.
 
+  In builds also selecting --native-period-irq-clock, the same observer copies
+  the existing native entry clock pair after the selected IRQ exits. The typed
+  manifest adds pcm_irq_entry_clock_version1 and the retired log adds one
+  SERVICE_IRQ_ENTRY_CLOCK per existing queue record. The same BUILD/UART/table
+  command verifies the owner and splits outer wall time around the native
+  clock bracket. Missing, stale or nested evidence yields no split. A zero
+  duration is used only for a qualified same-tick pair. There is no new TCXO
+  call or PHY clock request. The suffix still includes several possible native
+  operations and cannot identify one dispatch or prove worst-case latency.
+
 2026-11-23 same-population source budget partition (read-only Python3)
   Requires the original campaign/frozen reader inputs and matching retained
   SDK/build evidence used by the normal periodic report; not a bare UART parser.
