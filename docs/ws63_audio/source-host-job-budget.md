@@ -7384,3 +7384,19 @@ python3 tools/ws63_audio/native_tx_contract.py <new-artifact-name> \
   --probe-dir artifacts/ws63-audio/body-prepared-view-timed-rv32-20261205-r2/probe-support \
   --case-set timed-sdu --counter-functions native --profiles plain secure
 ```
+
+### SDK 与实板对照冻结
+
+源码 `90f7cba77` 的两个签名 SDK 均通过构建、定时及会话链接审计。
+Host、Controller 库成员逐项一致。两端选窗后的三个发布函数共含 104 条
+反汇编指令，v1 为 215 条。选定发布路径的静态驻留量从 208 B 降为 112 B。
+指令计数含未执行分支，静态驻留量也未计入全部调用和上下文开销。
+`body-prepared-input-sdk-20261205/` 保存构建命令、签名、库对账和链接结果。
+单独的栈审计回放记录定时桥到选窗前准备函数的直接路径。
+
+`tools/ws63_audio/configs/pcm-body-prepared-input-hardware.json` 冻结单轮
+G301/T305，对照上一轮相同角色，应用范围 `[0x230000,0x3e0000)`。
+两端各两段名义 3 秒源，UART 观察 40 秒，零重试，沿用原加密 PCM 判据。
+烧录前从正在运行的两板独立读回旧应用、SRAM／TCM、IRQ 分发表及资源状态。
+两板已静止，CPU 运行。上轮原判据 FAIL 保留。该轮依用户直接烧录授权保留
+新候选，原备份仍供恢复；23121309 和 E310 沿用当前安排。
