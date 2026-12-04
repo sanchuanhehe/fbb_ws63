@@ -85,7 +85,8 @@ audio_result audio_pcm_source_poll_observed(audio_pcm_source *,uint32_t lease,ui
     audio_pcm_source_record *out);
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
 /* Host may consume only a completed preparation for the current ordinal.
- * On an absent, expired or busy preparation the caller's record is untouched.
+ * A busy admission guard preserves the scratch, ordinal and caller's record
+ * for the regular relay. STOP still retires the preparation.
  * Same source borrow, single ordinal advancement and public-copy contract. */
 audio_result audio_pcm_source_claim_prepared(audio_pcm_source *,uint32_t lease,uint64_t observed_us,
     audio_pcm_source_record *out);

@@ -4391,6 +4391,7 @@ target_compile_definitions(test_source_host_claim_endpoint PRIVATE WS63_AUDIO_PC
 add_test(NAME host_claims_one_prepared_source_in_existing_callback COMMAND test_source_host_claim_endpoint 24)
 add_test(NAME host_claim_defers_to_urgent_receive COMMAND test_source_host_claim_endpoint 25)
 add_test(NAME host_claim_rejects_stopped_source_and_retires_scratch COMMAND test_source_host_claim_endpoint 26)
+add_test(NAME host_claim_defers_if_admission_expires_during_claim COMMAND test_source_host_claim_endpoint 27)
 
 # Exercise Host note import before actual endpoint TX-zero tracing, including
 # STOP before the queued Host item. Same C and work fixture, distinct core ABI.

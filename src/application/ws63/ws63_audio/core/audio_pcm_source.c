@@ -168,6 +168,13 @@ audio_result audio_pcm_source_prepare(audio_pcm_source *s,uint32_t lease,uint64_
     if(notify)notify();
     return r;
 }
+static void source_advance(audio_pcm_source *s,const audio_pcm_source_record *record)
+{
+    s->prepared_done=0;
+    s->status.skipped+=record->skipped;
+    s->status.next=record->index+1u;
+    ++s->status.attempts;
+}
 #if defined(WS63_AUDIO_PCM_HOST_SOURCE_CLAIM) && defined(__GNUC__) && !defined(__clang__)
 __attribute__((noinline,noclone))
 #endif
@@ -190,8 +197,7 @@ static audio_result source_poll_owned(audio_pcm_source *s,uint32_t lease,uint64_
         record.entered_us=s->prepared_at;record.generated_us=s->prepared_done;
         record.prepared=1;record.generated=1;
     }
-    s->prepared_done=0;
-    s->status.skipped+=record.skipped;s->status.next=index+1u;++s->status.attempts;
+    if(!prepared_only)source_advance(s,&record);
     /* Config/scratch cannot be replaced until busy retires. Stop only changes
      * active. No lock over generation, public copy, notify_submit or callbacks. */
     c->backend.unlock(c->backend.user,key);
@@ -210,14 +216,29 @@ static audio_result source_poll_owned(audio_pcm_source *s,uint32_t lease,uint64_
         if(!s->status.active)r=AUDIO_E_CANCELLED;
         c->backend.unlock(c->backend.user,key);
         if(r==AUDIO_OK && s->config.admit)r=s->config.admit(s->config.admit_user);
-        if(r==AUDIO_OK) {
-            record.submit_called=1;
-            const audio_tx_source_stamp stamp={.version=AUDIO_TX_SOURCE_VERSION,.owner=s->id,
-                .lease=lease,.index=index,.scheduled_us=record.scheduled_us,
-                .entered_us=record.entered_us,.submit_us=record.submit_us};
-            r=audio_submit_source_before(c,s->config.stream,s->scratch,s->config.format.sdu_bytes,
-                record.generated_us,record.scheduled_us+100000u,s,&stamp,&record.ticket);
+    }
+    if(prepared_only) {
+        key=c->backend.lock(c->backend.user);
+        /* A Host guard can change while this borrow is held. Leave the
+         * current PCM and ordinal available for the regular relay if the
+         * guard becomes busy. STOP may already have invalidated the scratch. */
+        if(r==AUDIO_E_BUSY && s->status.active) {
+            void (*notify)(void)=source_unborrow(s);
+            c->backend.unlock(c->backend.user,key);
+            if(notify)notify();
+            return AUDIO_E_BUSY;
         }
+        if(!s->status.active)r=AUDIO_E_CANCELLED;
+        source_advance(s,&record);
+        c->backend.unlock(c->backend.user,key);
+    }
+    if(r==AUDIO_OK) {
+        record.submit_called=1;
+        const audio_tx_source_stamp stamp={.version=AUDIO_TX_SOURCE_VERSION,.owner=s->id,
+            .lease=lease,.index=index,.scheduled_us=record.scheduled_us,
+            .entered_us=record.entered_us,.submit_us=record.submit_us};
+        r=audio_submit_source_before(c,s->config.stream,s->scratch,s->config.format.sdu_bytes,
+            record.generated_us,record.scheduled_us+100000u,s,&stamp,&record.ticket);
     }
     record.returned_us=c->backend.now_us(c->backend.user);record.result=r;
     key=c->backend.lock(c->backend.user);

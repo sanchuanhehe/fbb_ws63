@@ -214,7 +214,7 @@ int main(int argc,char **argv)
         relay_finish();
     }
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
-    else if(mode>=24 && mode<=26) {
+    else if(mode>=24 && mode<=27) {
         relay_setup(1);
         uint64_t due=endpoint.origin;
         clock_us=due-1000;
@@ -228,8 +228,11 @@ int main(int argc,char **argv)
             assert(!source_owner.prepared_done && !source_owner.status.busy &&
                 !core.source_borrows && !core.stats.tx_used && core.stats.credits==2);
         } else {
-            clock_us=due+1300;
-            assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending==(mode==25));
+            if(mode==27)clock_us+=450;
+            else clock_us=due+1300;
+            assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending==(mode!=24));
+            if(mode==27)assert(source_attempt.record.prepared && source_attempt.record.index==0 &&
+                source_attempt.record.entered_us==due+400);
             relay_run(0);ws63_native_work_stats stats;ws63_native_work_get_stats(&stats);
             assert(stats.prepare_used==1 && stats.host_prepare_used==(mode==24));
             assert(transmissions==1 && endpoint.submitted==1 && core.stats.credits==2);

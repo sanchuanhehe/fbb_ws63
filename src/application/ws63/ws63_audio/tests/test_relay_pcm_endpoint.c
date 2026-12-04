@@ -28,6 +28,12 @@ void osal_irq_restore(unsigned k){assert(irq_depth==k+1);irq_depth=k;}
 static unsigned preempt_with_prepare;
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
 static unsigned try_host_claim;
+static audio_result expire_during_host_admission(void *unused)
+{
+    assert(source_relay.claim_before_us>clock_us && source_owner.status.busy && core.source_borrows==1);
+    clock_us=source_relay.claim_before_us;
+    return source_owner_admit(unused);
+}
 #endif
 uint16_t LOS_TaskPriGet(uint32_t tid)
 {
@@ -154,11 +160,20 @@ static void relay_host(void *unused)
             order_receive_result=AUDIO_OK;order_receive_due=clock_us+300;
         } else if(expected==3) {
             assert(audio_request_stop(&core,AUDIO_STOP_DRAIN)==AUDIO_OK);
+        } else if(expected==4) {
+            order_receive_result=AUDIO_OK;order_receive_due=clock_us+2700;
+            source_owner.config.admit=expire_during_host_admission;
         }
         int took=audio_pcm_endpoint_claim_prepared(endpoint.parent_generation);
         assert(took==(expected==1));
         assert(expected!=1 || (core.stats.tx_used==1 && source_attempt.pending &&
             !relay_queued && source_attempt.host_claimed));
+        if(expected==4) {
+            source_owner.config.admit=source_owner_admit;
+            assert(source_owner.prepared_done && !source_owner.status.attempts && !source_owner.status.next &&
+                !source_owner.status.busy && !core.source_borrows && !core.stats.tx_used &&
+                core.stats.credits==2 && !source_attempt.pending);
+        }
         order_receive_result=AUDIO_E_BUSY;
     }
 #endif

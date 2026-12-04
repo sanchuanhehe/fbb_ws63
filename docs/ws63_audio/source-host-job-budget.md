@@ -1,3 +1,27 @@
+2026-12-04 Host 领取被临时拒绝时保留当前 PCM 帧
+
+第二轮 T301 的第 295 帧在 Host 领取后、公开提交前被准入保护返回
+`AUDIO_E_BUSY`。旧代码在复核前已清除准备记录并推进源序号。现场日志
+没有区分触发的是剩余时间还是紧急工作检查。
+
+将 Host 领取的序号推进移到准入复核之后。复核返回 BUSY 且源仍活动时，
+只归还借用，保留 PCM、序号和 credit，供原 relay 路径处理同一帧。真正
+提交前继续复核公开池的流身份、状态和期限。STOP 期间已失效的准备记录
+继续按现有取消和资源退休路径处理。
+
+新回归用例在领取开始和提交前复核之间让接收保护边界到期。旧代码在
+`took` 检查失败。修复后 Host 没有提交帧，原 relay 领取同一块 scratch
+并发送一次，相同序号和生成时刻得到核对，credit 恢复。26 项 C
+ASan／UBSan 及 144 项工具测试通过。输出位于
+`artifacts/ws63-audio/source-host-claim-guard-20261204/`。该修复覆盖一次
+已定位的准入竞态，其余三条不完整样本的原因和实板交付影响待验证。
+
+```sh
+cmake --build /tmp/ws63-preclaim-trace-build --target test_source_host_claim_endpoint
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build \
+  --output-on-failure -R '^host_claim'
+```
+
 2026-11-25 在已有 Host 回调中领用已准备的当前帧
 
 上轮 relay10 实测提前准备了 PCM，但生成结束到 Host 处理的平均用时
