@@ -380,9 +380,8 @@ static void test_admission_wake_and_dispatch_delay(void)
 }
 static void test_dispatch_clock_crosses_deadline(void)
 {
-    /* No queued control/RX: poll entry, control progress, slot eligibility,
-     * then dispatch are the first four clocks. Move time at the actual
-     * dispatch read, after eligibility succeeded, not before audio_poll. */
+    /* No queued control/RX: poll entry, control progress, then the slot
+     * dispatch are the first three clocks. Cross the deadline at handoff. */
     for(unsigned explicit_deadline=0;explicit_deadline<2;explicit_deadline++) {
         for(unsigned boundary=0;boundary<3;boundary++) {
             fixture f;init(&f,1);start(&f,10000);
@@ -391,8 +390,8 @@ static void test_dispatch_clock_crosses_deadline(void)
             uint64_t deadline=f.time+(explicit_deadline?100u:100000u);
             assert((explicit_deadline?audio_submit_before(&f.core,tx,pcm,320,f.time,deadline,&ticket):
                 audio_submit(&f.core,tx,pcm,320,f.time,&ticket))==AUDIO_OK);
-            f.time=deadline-2u;f.jump_clock_at=4;f.jump_clock_to=deadline-1u+boundary;
-            assert(audio_poll(&f.core)==AUDIO_OK && f.clock_reads>=4);
+            f.time=deadline-2u;f.jump_clock_at=3;f.jump_clock_to=deadline-1u+boundary;
+            assert(audio_poll(&f.core)==AUDIO_OK && f.clock_reads>=3);
             f.jump_clock_at=0;
             if(!boundary) {
                 assert(f.transmit_calls==1 && !f.sent && f.borrowed && f.borrowed[0]==0x63);
@@ -417,7 +416,7 @@ static void test_dispatch_clock_crosses_deadline(void)
     assert(audio_poll(&f.core)==AUDIO_OK && f.transmit_calls==1);
     const uint8_t *borrowed=f.borrowed;uint64_t deadline=f.time+100;
     pcm[0]=0x32;assert(audio_submit_before(&f.core,tx,pcm,320,f.time,deadline,&expired)==AUDIO_OK);
-    f.time=deadline-2;f.clock_reads=0;f.jump_clock_at=4;f.jump_clock_to=deadline;
+    f.time=deadline-2;f.clock_reads=0;f.jump_clock_at=3;f.jump_clock_to=deadline;
     assert(audio_poll(&f.core)==AUDIO_OK);f.jump_clock_at=0;
     assert(f.transmit_calls==1 && f.sent==1 && f.last_sent_result==AUDIO_E_TIMEOUT);
     assert(f.core.stats.tx_used==1 && f.core.stats.credits==1 && borrowed[0]==0x31);

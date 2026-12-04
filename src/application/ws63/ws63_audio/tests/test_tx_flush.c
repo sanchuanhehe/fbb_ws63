@@ -95,15 +95,17 @@ static void tx_only_dispatch_expiry(void)
         fixture f;init(&f,1);start(&f,10000);uint8_t pcm[320]={0};uint32_t ticket;
         uint64_t deadline=f.time+100;
         assert(audio_submit_before(&f.core,tx_handle(&f),pcm,320,f.time,deadline,&ticket)==AUDIO_OK);
-        f.time=deadline-2;f.jump_clock_at=4;f.jump_clock_to=deadline-1+boundary;
+        f.time=deadline-2;f.jump_clock_at=3;f.jump_clock_to=deadline-1+boundary;
 #ifdef WS63_AUDIO_PCM_CORE_DISPATCH
         unsigned before_calls=dispatch_calls;
 #endif
-        assert(audio_backend_poll_tx(&f.core,f.core.generation)==AUDIO_OK && f.clock_reads==4);
+        assert(audio_backend_poll_tx(&f.core,f.core.generation)==AUDIO_OK && f.clock_reads==3);
         f.jump_clock_at=0;
         assert(f.transmit_calls==(boundary?0u:1u));
 #ifdef WS63_AUDIO_PCM_CORE_DISPATCH
         assert(dispatch_calls==before_calls+(boundary?0u:1u));
+        if(!boundary)assert(last_dispatch==deadline-1 &&
+            dispatch_generation==f.core.generation && dispatch_ticket==ticket);
 #endif
         if(!boundary) {
             assert(audio_backend_tx_done(&f.core,f.core.generation,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);

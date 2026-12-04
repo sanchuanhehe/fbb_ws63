@@ -7791,3 +7791,30 @@ python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 python3 tools/ws63_audio/source_owner_accounting.py "$a" /tmp/ws63-sle-only-role-swap-accounting.json --round 2
 python3 tools/ws63_audio/pcm_role_contrast.py "$b" "$a" /tmp/ws63-sle-only-role-contrast.json
 ```
+
+### Core TX 交接使用一次新鲜时钟
+
+从换角轮的阶段计数继续检查 TX 交接。两板总体过窗主要发生在适配器，
+其中一部分已经在完成 SDU 领取前越界。选定两份旧 ELF 的 `tx_poll`
+在同一 TX 槽锁内有两个到 `now` 的入口，共用内部跳板。中间只检查 core
+状态、故障和期限，随后用第二个读数记录派发并向后端借出该槽。
+
+Core 现用一次新的交接时刻同时检查期限并记录派发。每个排队槽独立取样，
+回调或此前槽的处理用时已包含在其取样时刻。已知 STOP 或故障仍优先取消，
+在期限到达时退休仍未借出的公开槽并归还 credit。统计、实际派发和可选
+观察器使用同一时刻。适配器及原生提交后的新鲜时钟、收集窗口、计数、
+安全与资源门槛继续执行。该改动减少活跃交接的一次时钟读取，并未增加
+新的排队步骤。它不能解释已在此前发生的过窗。
+
+实际 C 测试覆盖完整 poll 与 TX-only poll，在交接读数上注入
+deadline−1、deadline、deadline+1。核对调用后端、派发时间戳、已取消
+回调和 credit，同时保留另一未退休的 native 借用。含派发钩子的
+TX-only 夹具确认前者恰好记录同票同代的交接时刻，已知过期不产生派发。
+1722 项 ASan／UBSan 主机测试通过，`ASAN_OPTIONS=detect_leaks=0`。
+日志在 `artifacts/ws63-audio/core-single-dispatch-clock-software-20261205/`。
+两个签名 SDK 的实际指令减量与交付效果待独立验证。
+
+```sh
+CCACHE_DIR=/tmp/ws63-collect-opening-ccache cmake --build /tmp/ws63-preclaim-trace-build --parallel 10
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build --parallel 8 --output-on-failure
+```
