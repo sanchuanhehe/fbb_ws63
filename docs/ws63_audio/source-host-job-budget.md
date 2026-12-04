@@ -17,7 +17,21 @@ ASan／UBSan 主机用例 1708 项、工具 1899 项通过。结果覆盖单片�
 软件日志在 `artifacts/ws63-audio/body-first-view-software-20261205/`，
 该目录的 `rv32-equivalence.json` 绑定新旧输入哈希；
 `artifacts/ws63-audio/body-first-view-timed-rv32-20261205/` 保存
-构建、原指令和用例输出。当前待签名 SDK 与双板复测确认影响。
+构建、原指令和用例输出。另有 32 个双片 RV32 用例通过，保存在
+`artifacts/ws63-audio/body-first-view-pair-rv32-20261205/`。
+
+源码 `4e794821` 的两份 SDK 签名和 ELF 核验通过。两个 ELF 的
+`submit_periodic` 都移除一次独立形状计算，首片构造仍调用同一个
+标准模型；后续视图与原生容量检查可达。厂商 Host、Controller
+库成员保持一致。3590 项软件与构建索引匹配，SHA-256 为
+`76d43ca8f9a072063b17cbdbbe815448c4fb63bb58344e222881cb93e103ce64`。
+证据位于 `artifacts/ws63-audio/body-first-view-sdk-20261205/`。
+
+`tools/ws63_audio/configs/pcm-body-first-view.json` 冻结同角色
+G305/T301 一轮。对照为前一轮准入观察 v2；每端两段名义 3 秒源，
+40 秒 UART 观察，零重试。写入范围为已备份的应用区
+`[0x230000,0x3df000)`，保留原时隙、缓存、credit 和判据。
+两份构建档案已用正式配对规则离线核验。硬件结果另记。
 
 2026-12-04 观察完整 SDU 准入前的调度间隔
 

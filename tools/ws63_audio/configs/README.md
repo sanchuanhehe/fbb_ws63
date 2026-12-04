@@ -715,3 +715,9 @@ retries. The prior same-role arithmetic campaign supplies the read-only
 control. The existing capture driver and tools write the verified application
 range and use nRESET. The separate postflight checks retirement, image and
 task identity. The config itself is data. No 309 or RF capture is in this round.
+
+`pcm-body-first-view.json` pins a G305/T301 comparison of reuse of the first
+validated BODY view against the completed receipt-observer capture. The
+existing capture driver writes the app range and uses nRESET. Postflight
+reads resources, runtime code and the complete app range. The config itself
+is data. One controlled round, no retries, no 309 or RF capture.
