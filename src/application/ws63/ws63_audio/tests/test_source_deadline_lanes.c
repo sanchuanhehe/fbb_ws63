@@ -133,6 +133,40 @@ static void change_only_the_obligation_that_moved(void)
     assert(wakes==2 && host_fires==1);
 }
 
+static void cover_new_receive_without_moving_source(void)
+{
+    reset();
+    assert(ws63_native_deadline_init()==AUDIO_OK);
+    assert(ws63_native_deadline_cover_rx(1,now+1000)==AUDIO_E_BUSY);
+    assert(ws63_native_deadline_begin(1)==AUDIO_OK);
+    fake_timer *host=&timers[0], *source=&timers[1];
+    assert(ws63_native_deadline_stream_at(1,now+2000,now+1500,10000)==AUDIO_OK);
+    uintptr_t host_token=host->token,source_token=source->token;
+    assert(ws63_native_deadline_cover_rx(2,now+900)==AUDIO_E_STALE);
+    tid=12;assert(ws63_native_deadline_cover_rx(1,now+900)==AUDIO_E_CONTEXT);tid=11;
+    irq=1;assert(ws63_native_deadline_cover_rx(1,now+900)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_native_deadline_cover_rx(1,0)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_deadline_cover_rx(1,now+1500)==AUDIO_OK);
+    assert(ws63_native_deadline_cover_rx(1,now+1600)==AUDIO_OK);
+    assert(host->token==host_token && host->starts==1 && !host->stops);
+    assert(ws63_native_deadline_cover_rx(1,now+900)==AUDIO_OK);
+    assert(host->token!=host_token && host->target==now+900 && deadline.stats.rx_entry_arms==1);
+    assert(host->starts==2 && host->stops==1 && source->starts==1 && !source->stops);
+    assert(source->token==source_token && source->target==now+2000);
+    deliver(host->callback,host_token);
+    assert(!wakes && !host_fires);
+    now=host->target;fire(host);
+    now=source->target;fire(source);
+    assert(host_fires==1 && source_fires==1 && !hints);
+    assert(ws63_native_deadline_stream_at(1,now+2000,now+2000,10000)==AUDIO_OK);
+    assert(host->running && !source->running);
+    host_token=host->token;
+    assert(ws63_native_deadline_cover_rx(1,now+1000)==AUDIO_E_BUSY);
+    assert(host->token==host_token && host->target==now+2000 && deadline.stats.rx_entry_arms==1);
+    assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
+    assert(ws63_native_deadline_cover_rx(1,now+1000)==AUDIO_E_BUSY);
+}
+
 static void retire_both_and_reject_old_callbacks(void)
 {
     reset();
@@ -297,6 +331,7 @@ int main(void)
 {
     pending_host_does_not_delay_source();
     change_only_the_obligation_that_moved();
+    cover_new_receive_without_moving_source();
     retire_both_and_reject_old_callbacks();
     partial_arm_failure_preserves_retirement_work();
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE

@@ -2647,7 +2647,7 @@ def main():
             from relay_source_evidence import source_timer_linked
             (out/'source-timer-link-audit.json').write_text(json.dumps(
                 source_timer_linked(disassembly,out,prearm=a.pcm_source_wake_once,
-                    cadence=a.pcm_source_wake_once),indent=2)+'\n')
+                    cadence=a.pcm_source_wake_once,rx_entry=a.pcm_rx_entry),indent=2)+'\n')
         if a.pcm_source_handoff:
             from source_handoff_evidence import linked
             (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out,internal=a.pcm_internal_handoff),indent=2)+'\n')
@@ -2957,6 +2957,7 @@ def main():
         'pcm_preclaim_trace_version':int(a.pcm_preclaim_trace),
         'pcm_preclaim_irq_version':3 if a.pcm_preclaim_irq else 0,
         'pcm_source_timer_version':3 if a.pcm_source_wake_once else int(a.pcm_source_timer),
+        **({'pcm_rx_entry_wake_version':1} if a.pcm_source_timer and a.pcm_rx_entry else {}),
         'pcm_source_irq_custody_version':int(a.pcm_source_wake_once and a.pcm_host_stages),
         'pcm_source_prepare_version':int(a.pcm_source_prepare),
         'pcm_host_source_claim_version':int(a.pcm_host_source_claim),

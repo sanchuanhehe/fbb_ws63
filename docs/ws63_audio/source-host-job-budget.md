@@ -6715,3 +6715,29 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
   artifacts/ws63-audio/control-source-before-root-rx-g305-20261205 \
   --output /tmp/ws63-source-before-root-distribution.json --budget-partition --preclaim --replay-current
 ```
+
+## 2026-12-05 已持有 RX 的入口唤醒覆盖
+
+对 `radio-coarse-fine-hardware-20261205` 和 `source-before-root-rx-hardware-20261205`
+的 T301 选定 UART 使用原 R1 失败读者重新核对。前置发送轮的首四条派发
+失败都关联到同代、同绝对目标和同 timer token。对应 Host timer 在目标过去
+1512、1492、1629、1519 µs 后才装载，距离前一 Host post 退出仅 28～37 µs。
+本轮四条 Host 入口还剩 67～176 µs 到截止，实际派发超期 194～522 µs。
+原先 RX 先行轮也找到两条同类记录，其中一条在进入 Host 前已过截止。
+这些是六条实际软件观测，不能外推到全部 77 次失约或认定定时器 IRQ 故障。
+重放结果和原 UART 哈希在
+`artifacts/ws63-audio/rx-entry-wake-software-20261205/previous-arm-attribution.json`。
+
+保留入口 RX 先行。在已选独立源 timer 的 BODY 周期构建中，有界原生
+入口成功新增重组数据并归还 FIFO 借用后，查询当前最早已持有的绝对
+交付目标。仅在任务上下文使用同一流代次的有效 Host timer。已有相同或
+更早的 Host arm 继续使用，源 timer 不取消。如果先前 Host arm 可能
+合并承载源，两条路径留给正常选择器协调。当前 RX 槽的 r1、2 ms 截止、
+容量、credit、回调、STOP 及安全围栏沿用原契约。普通选择器仍在原有
+入口重核 RX、播放和源目标。IRQ 只沿既有信号路径唤醒。
+
+构建在 manifest 中记录 `pcm_rx_entry_wake_version=1`。配对工具拒绝混用
+版本及没有独立源 timer 的配置。退休任务中的 `DEADLINE_RX_ENTRY`
+仅计入口成功装载次数。它的计数范围是任务生命周期，装载成功与 Host
+响应、正式交付、绝对端到端时延分别验收。两板观察保持原 G305/T301
+参数，以恢复后的 RX 先行镜像为主要对照。源生成跨度用本板首末帧计时。

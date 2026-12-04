@@ -4,6 +4,18 @@
 #include "test_body_periodic_channel.c"
 #undef main
 static unsigned callback_stop,slow_callback;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+static unsigned covered;
+static uint64_t covered_due;
+audio_result ws63_native_deadline_cover_rx(uint32_t stream_generation,uint64_t due)
+{
+    ws63_native_rx_custody q;
+    assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && !q.borrowed);
+    assert(!irq && channel.busy && !core.polling && stream_generation==generation && now<due);
+    ++covered;covered_due=due;
+    return AUDIO_OK;
+}
+#endif
 static void task_rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 {
     app_rx(u,h,p,i);
@@ -85,6 +97,9 @@ int main(int argc,char **argv)
         assert(ws63_service_channel_body_task_service(&channel,1)==AUDIO_OK && received==cycle);
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && !q.used && channel.rx.stats.duplicates==1);
         uint64_t due=0;assert(ws63_service_channel_next_delivery(&channel,generation,&due)==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        assert(covered==cycle+1u && covered_due==due);
+#endif
         now=due-1;assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
         guard_checks=channel.due_priority.checks;
@@ -135,6 +150,9 @@ int main(int argc,char **argv)
     operation(AUDIO_RELEASE);ws63_native_rx_custody q;assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK);
     assert(received==2 && consumed==2 && !q.used && !q.borrowed && !q.active_bindings && q.offered==q.freed && q.copied==q.copy_retired);
     assert(!core.stats.rx_used && !core.stats.tx_used && core.stats.credits==2 && !channel.body_task_service.running);
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    assert(covered==2);
+#endif
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
     const ws63_body_task_service_stats *c=&channel.body_task_service;
     assert(c->calls[2]+c->calls[3]==c->ready_gated+c->ready_empty+c->ready_future+c->ready_due+c->ready_fallback+c->ready_errors);

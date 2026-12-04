@@ -5,6 +5,9 @@
 #include "audio_zero_trace.h"
 #include "ws63_native_work.h"
 #include "ws63_audio_backend.h"
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+#include "ws63_native_deadline.h"
+#endif
 #ifdef WS63_AUDIO_PCM_SCHEDULE_TRACE
 #include "ws63_schedule_trace.h"
 #endif
@@ -1959,7 +1962,22 @@ __attribute__((noinline)) audio_result ws63_service_channel_poll_rx_entry(ws63_s
     audio_result r=receive_admission(s); /* public async STOP fence, unchanged */
     if(r==AUDIO_OK && !s->local_receive_closed) {
         rx_entry_count(s,&s->rx_entry.runs);
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        uint32_t pushed=s->rx_pushed;
+#endif
         r=ws63_native_iob_poll_budget(1); /* existing ownership/reentry/cascade path */
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        if(r==AUDIO_OK && s->rx_pushed!=pushed && !s->fault && !s->local_receive_closed &&
+           s->media_context && audio_get_state(s->media_context)==AUDIO_STREAMING) {
+            /* Native FIFO custody has returned. Publish coverage for work
+             * already held by this generation before doing unrelated Host
+             * work. The normal selector still reconciles RX and playout. */
+            uint64_t due=0;
+            r=audio_periodic_next_delivery(&s->rx,&due);
+            if(r==AUDIO_OK)r=ws63_native_deadline_cover_rx(s->stream_generation,due);
+            if(r==AUDIO_E_BUSY)r=AUDIO_OK;
+        }
+#endif
     } else rx_entry_count(s,&s->rx_entry.gated);
     if(r==AUDIO_OK && s->fault)r=s->fault;
     s->busy=0;

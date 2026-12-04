@@ -271,6 +271,19 @@ class RelaySource(unittest.TestCase):
             with self.subTest(key=key),self.assertRaises(ValueError):periodic_body_profile(dict(selected_relay(),**{key:val}))
         with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':selected_relay(1),'23121305':selected(2)})
 
+    def test_rx_wake_coverage_requires_paired_independent_timers(self):
+        def pair(**updates):
+            return {serial:dict(selected_relay(node),pcm_rx_entry_version=2,
+                               pcm_source_timer_version=3,**updates)
+                    for node,serial in enumerate(('23121301','23121305'),1)}
+        periodic_body_capture_profile(pair(pcm_rx_entry_wake_version=1))
+        for key,value in (('pcm_rx_entry_wake_version',0),('pcm_rx_entry_wake_version',True),
+                          ('pcm_rx_entry_version',0),('pcm_source_timer_version',0)):
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):
+                builds=pair(pcm_rx_entry_wake_version=1)
+                builds['23121301'][key]=value
+                periodic_body_capture_profile(builds)
+
     def test_explicit_producer_clock_and_original_total(self):
         raw=fixture();r=source_job_observation(raw,7,19,relay_version=1)
         self.assertTrue(r['observation_pass'],r)

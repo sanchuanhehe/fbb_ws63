@@ -286,6 +286,24 @@ audio_result ws63_native_deadline_at_source(uint32_t generation,uint64_t due)
 { return deadline_at(generation,due,1); }
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation || !due)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
+    if(deadline.have_owner && deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(!deadline_healthy())r=AUDIO_E_STATE;
+    else if(!deadline.stats.active)r=AUDIO_E_BUSY;
+    else if(deadline.stats.generation!=generation)r=AUDIO_E_STALE;
+    else if(!deadline.stats.armed || due<deadline.due) {
+        /* The paired selector can coalesce source and Host on the Host lane.
+         * Do not remove that wake if the source timer may be relying on it. */
+        if(deadline.stats.armed && !source_deadline.stats.armed)r=AUDIO_E_BUSY;
+        else r=deadline_arm_locked(&deadline,generation,due,expired,0);
+        if(r==AUDIO_OK && deadline.stats.rx_entry_arms<UINT32_MAX)++deadline.stats.rx_entry_arms;
+    }
+    osal_irq_restore(key);return r;
+}
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
 audio_result ws63_native_deadline_prearm_source(uint32_t generation,uint64_t due,uint64_t host_due)
 {

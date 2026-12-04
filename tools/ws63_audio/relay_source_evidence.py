@@ -309,13 +309,14 @@ def _timer_create_sites(body):
     return sites
 
 
-def source_timer_linked(assembly,build,*,prearm=False,cadence=False):
+def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
     names=('arm_stream_deadline','ws63_native_deadline_stream_at','ws63_native_deadline_init',
         'expired','source_expired','ws63_native_deadline_at','ws63_native_deadline_cancel','deadline_stop_locked')
     if prearm:names+=('pcm_endpoint_poll_owned','ws63_native_deadline_prearm_source')
     if cadence:names+=('deadline_roll_source_locked',)
+    if rx_entry:names+=('ws63_service_channel_poll_rx_entry','ws63_native_deadline_cover_rx')
     selected=selected_functions(image_layout(build),assembly,names)
     def calls(function,target):
         return _sites(selected[function]['instructions'],target)
@@ -345,6 +346,13 @@ def source_timer_linked(assembly,build,*,prearm=False,cadence=False):
             len(calls(roll,'ws63_native_work_request_source_due'))==1)
         checks['roll_does_not_run_producer_or_host']=not any(calls(roll,s) for s in (
             'audio_pcm_endpoint_produce','ws63_audio_control_poll','fsm_event_func_external'))
+    if rx_entry:
+        ingress,cover=names[-2:]
+        checks['rx_entry_covers_held_delivery']=len(calls(ingress,cover))==1
+        checks['rx_cover_starts_existing_lane']=len(calls(cover,'uapi_timer_start'))==1
+        checks['rx_cover_no_source_or_host_dispatch']=not any(calls(cover,s) for s in (
+            'ws63_native_deadline_at','ws63_native_deadline_stream_at','ws63_native_deadline_cancel',
+            'ws63_native_work_request_source_due','ws63_native_work_notify_deadline','fsm_event_func_external'))
     if not all(checks.values()):raise ValueError('source timer link boundary: '+repr(checks))
     return dict(checks=checks,selected=selected,
         scope='Selected ELF boundaries; pool use and shared timer IRQ behavior still require hardware',full_acceptance=False)
