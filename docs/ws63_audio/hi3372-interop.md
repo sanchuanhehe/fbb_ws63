@@ -16,11 +16,14 @@
 
 本轮已在 `/dev/serial/by-path/pci-0000:c5:00.3-usb-0:2.1.3.4:1.0-port0`（当时为 `/dev/ttyUSB4`）以 115200、8N1 发送 `AT^SLECFG?=addr`，收到 Hi3372 的 `^sleaddr` 与 `OK`。原始应答、哈希和无复位记录见 `hi3372-peer-profile-20261205/uart/`。WS63 309 使用另一物理口 `2.1.4.3`，当时为 `/dev/ttyUSB3`。
 
+SDK 的《Hi3372V100 硬件用户指南》§3.9 表 3-18 将同一对 12/13 脚区分为出厂空片的 UART_H0 下载和应用启动后的 UART_L0 AT，接口电平为 1.8 V。实板 stock AT 命令报告 grant、无活动配对、无远端连接，地址白名单查询为空；这组查询不读取安全栈的完整历史绑定。首轮 AT 复位后未收到 RomBoot 应答，另一次 SWD 芯片软复位后读到 stock BMIC RX 启动消息，仍未收到 RomBoot 应答。见 `hi3372-peer-profile-20261205/{uart/stock-state-r1,rom-receiver/entry-r1,rom-receiver/entry-r2}/`。底板电源图（第 3 页）显示 CH340K 的 VBUS 位于 SW1 的上游。用 SW1 给 Hi3372 冷上电可保留主机侧串口监听。
+
 ## 固件与阶段判据
 
 实板两种读取路径所得 384 B 分区表与 headset SDK 的 `demo_bmic_rx` 相同。蓝牙和 DSP 镜像头中的长度分别为 401904 和 541264 B，各自声明的正文 SHA-256 均与对应 SDK 镜像的正文实算值相同。原 ACPU 声明的正文长度 1164016 B，哈希开头为 `8b1e10f6`，和当前重新编译的 stock RX 应用不同。构建选择、镜像来源、板卡走线分别核对。原始对照见 `artifacts/ws63-audio/hi3372-peer-profile-20261205/{report.json,live/result.json}`。
 
 * Hi3372 候选 r3（`bd0da294`），签名 ACPU SHA-256 为 `7c5dccc96b7b303c98c523b37032bd5af5b1f37f222f751957477f700991271b`。原厂 BMIC/BGS 单一所有者在使能后请求发现，保存至多 8 项去重的扫描结果。保留原始 SDK 地址、事件、长度和逐字节公开信息。PCM 能力响应已在主机验证，r3 的实际广播与服务不发布未接通的 PCM 后端。
+* 烧录前追到 r3 所调用的 `bs_central_start_pair_impl` 有已有绑定时删除远端的分支。将 r3 保留为软件测试用例，独立现场发现须采用不触碰绑定的扫描入口。证据在 `hi3372-peer-sdk-20261205/bgs-seek/bs_central_connect_manager.c.obj.asm`。
 * 在 309 原有固件上，标准 AT 扫描已执行一轮，主机观察 3.0007 s；启动和停止请求均获接受，串口窗口中收到零条扫描结果。该轮未取得对端身份。原始记录在 `artifacts/ws63-audio/hi3372-peer-at-scan-20261205-r1/`。
 * 随后的 309 配置使用既有 `f4cd0eae` 节点 2 标准服务广播固件，SHA-256 为 `91626ed16d9e0d8164df6d583a0399f0c1fbdcb981c78c5dc87ec3f9bd0afb75`。原应用在写入前两次读回相同，采集范围为 `[0x230000,0x3d8000)`；本次实际仅写 `[0x230000,0x3b0000)`。烧写命令、设备映射、日志和返回值见 `artifacts/ws63-audio/hi3372-peer-air-20261205-r1/flash309/metadata.json`。
 * 写后通过 AP1 独立读回 309 整个 1572864 B 区间，前 1572608 B 与签名固件逐字节相同，余下 256 B 全为 0xff，读取前后 CPU 均在运行。详见同轮 `readback309/result.json`。

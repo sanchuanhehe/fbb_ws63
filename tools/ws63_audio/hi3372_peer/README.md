@@ -40,4 +40,14 @@ python3 -m unittest discover -s "$peer" -p test_record.py
 
 ## 已保存的构建证据
 
+### 在耦合器 WS63 上观察跨芯片发现窗口
+
+`observe_309.py` 仅操作 WS63 23121309，要求已有本轮 `flash309/metadata.json` 和整段读回的 `readback309/result.json`。运行前应确认 Hi3372 已安装经过核对的发现候选，309 已结束上一轮活动。工具通过原有调试器对 309 施加一次 nRESET，在独立的 115200 串口保存复位前后原始数据，随后观察 30 秒。输入为该实验目录和一个全新的输出目录。需要 pyserial、本机 hs-openocd、309 串口及 J-Link。每轮保存原始 UART、复位日志、主机时间与哈希。遇到适用的 SDK 启动广播请求时原子写入 `announce-request.json` 供 Hi3372 协同启动。实际广播使能与跨板收到的地址和字节仍分别核查。该命令不烧写固件。
+
+```sh
+python3 tools/ws63_audio/hi3372_peer/observe_309.py \
+  artifacts/ws63-audio/hi3372-peer-air-20261205-r1 \
+  artifacts/ws63-audio/hi3372-peer-air-20261205-r1/synchronized
+```
+
 `artifacts/ws63-audio/hi3372-peer-sdk-20261205` 存放 stock 构建日志和三次候选构建。r1 的通用 SSF discovery 缺少 `saf_cdsm_encode_adv_data`。r2 链入同版本 SAF 并调用通用 SSF enable 后仍有未解析符号，详见其 build.log。r3 经 stock BMIC/BGS 单一所有者完成 ACPU 构建与签名。其余未实际执行的阶段包括标准音频服务的实板读写验证、ISO 协商、正式 PCM 提交与接收、数字消费及资源退休，各阶段需分开验收。
