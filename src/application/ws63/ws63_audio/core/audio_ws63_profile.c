@@ -213,10 +213,10 @@ audio_result audio_ws63_pcm_configuration(const audio_as_configuration *a)
 {
     if(!a)return AUDIO_E_ARGUMENT;
     const audio_as_sle_qos *q=&a->qos;
-    if(a->present!=AUDIO_AS_CONFIGURED || !profile(&a->format) ||
+    if(a->present!=AUDIO_AS_CONFIGURED || !audio_as_sle_qos_valid(q) || !profile(&a->format) ||
        q->maximum_sdu!=a->format.sdu_bytes || q->interval_us!=a->format.interval_us ||
        q->adaptation || q->retransmissions || q->transport_ms!=AUDIO_WS63_TRANSPORT_MS ||
-       q->buffer_ms!=AUDIO_WS63_BUFFER_MS || !q->set_id || !q->group_id)return AUDIO_E_UNSUPPORTED;
+       q->buffer_ms!=AUDIO_WS63_BUFFER_MS)return AUDIO_E_UNSUPPORTED;
     audio_iob_slot_budget budget;
     audio_result r=profile_budget(profile(&a->format),&budget);
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC

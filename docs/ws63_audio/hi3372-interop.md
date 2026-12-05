@@ -35,6 +35,10 @@ T/XS 30003 V1.1.0 表 6 的两项 QoS 标识分别指音频流映射到的事件
 
 这说明固定的集合 1 不能承接方格普通单播组分配的 8～10。成员索引到空口事件组的转换、两端实际 `0x22` 内容和此代 Controller 能否产生当前 WS63 调度配置，仍要由后续正常协议实验验证。对象、工具命令和完整 SHA-256 见 `artifacts/ws63-audio/hi3372-host-sdu-20261205-r1/manifest.json`。本节核对的是 `dbf10ebf` 对应原厂归档和源码，无新增硬件轮次。
 
+WS63 已统一 `audio_service_wire.c` 与 `audio_ws63_profile.c` 的 QoS 范围检查。T/XS 10003 V1.1.0 §8.10.1 对集合号和组号均允许 `0x00–0xEF`。此前 SSAP 解码允许 0，PCM 准入却拒绝它，直接调用准入还能给出保留值。修复后 0 由配置状态确定是否有效，`0xF0–0xFF` 仍属保留值。双 AP 的两项 ID 必须一致、线上提案仍须与配置完全匹配。主机用 `(0,0)`、`(8,0)`、`(0xEF,0xEF)` 验证从已配置 AP 到提案的保真、错误组的拒绝及保留值失败时输出不变。此处 `(8,0)` 是协议字段测试向量，方格成员索引到空口事件组的对应仍待实测。
+
+主机 ASan／UBSan 1741 项全部通过，记录见 `artifacts/ws63-audio/open-qos-identifiers-20261206-r1/host-test.log`。被动已鉴权控制 SDK 构建在 `artifacts/ws63-audio/build-fangge-open-qos-identifiers-309-20261206-r1/`，签名 SHA-256 `351035c6dd435640bfa0235f7d0cc897f066b621f55e0bdfdaab22ba3b10d21d`。加密周期 PCM BODY SDK 重建在 `artifacts/ws63-audio/build-body-open-qos-identifiers-node2-20261206-r2/`，签名 SHA-256 `aa98f51d3a3dc9374a813fd63a1a46e6698271c9a082c95abd6cb04998bf0849`。两个目录均有 `driver-command.json`。加密 BODY 的 r1 被旧链接审计拦截，因为编译器保留了 `configure_admit → audio_ws63_pcm_compatible_configuration → audio_ws63_pcm_configuration`。新审计逐段检查直接调用指令并记录实际路线，离线移除其中一段会失败。此变更只验证到软件及构建，未替换现有两块实板的已验证候选。
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。

@@ -130,6 +130,21 @@ static void row(uint32_t period)
     }
     /* The exact serialized subset is checked in both local roles. */
     assert(audio_ws63_pcm_peer_supported(ap,1,&w));
+
+    /* The AS codec and native proposal must preserve legal endpoint IDs,
+     * including the native allocator's first member index when mapped to 0. */
+    static const uint8_t group_ids[][2]={{0,0},{8,0},{0xef,0xef}};
+    for(unsigned i=0;i<sizeof(group_ids)/sizeof(group_ids[0]);i++) {
+        ap[0].qos.set_id=group_ids[i][0];ap[0].qos.group_id=group_ids[i][1];ap[1]=ap[0];
+        assert(audio_ws63_pcm_proposal(ap,0,0x123456,3220,&t)==AUDIO_OK);
+        assert(t.set_id==group_ids[i][0] && t.group_id==group_ids[i][1]);
+        assert(audio_ws63_pcm_peer_supported(ap,1,&t));
+        t.group_id=1;
+        assert(!audio_ws63_pcm_peer_supported(ap,1,&t));
+    }
+    ap[0].qos.group_id=ap[1].qos.group_id=0xf0;reject(ap);
+    ap[0].qos.group_id=ap[1].qos.group_id=0;
+    ap[0].qos.set_id=ap[1].qos.set_id=0xf0;reject(ap);
 }
 int main(void)
 {

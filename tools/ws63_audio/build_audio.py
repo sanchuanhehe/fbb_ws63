@@ -549,7 +549,6 @@ def audit_service_channel_link(disassembly):
         'media_method_reserves_response':('audio_service_session_method','ws63_native_ssap_defer'),
         'media_poll_completes_response':('audio_service_session_channel_poll','ws63_native_ssap_respond'),
         'configuration_uses_checked_planner':('audio_as_owner_method','audio_as_plan_configure_checked'),
-        'configuration_uses_radio_profile':('configure_admit','audio_ws63_pcm_configuration'),
         'open_uses_radio_profile':('admit','audio_ws63_pcm_pair'),
         'peer_uses_radio_profile':('work_open','audio_ws63_pcm_peer_supported'),
         'normal_map_report_uses_shared_rows':('audio_channel_map_report','map_report'),
@@ -561,13 +560,21 @@ def audit_service_channel_link(disassembly):
         'open_releases_map_after_observation':('work_open','ws63_native_llcp_open_map_release'),
     }
     checks={label:'<'+callee+'>' in body(caller) for label,(caller,callee) in edges.items()}
+    # The target compiler may inline the pair check into configure_admit, or
+    # keep the shared compatibility function as an explicit call boundary.
+    direct=cold_control_call_witness(disassembly,'configure_admit','audio_ws63_pcm_configuration')
+    via_compatibility=(not direct and cold_control_call_witness(disassembly,'configure_admit','audio_ws63_pcm_compatible_configuration') and
+        cold_control_call_witness(disassembly,'audio_ws63_pcm_compatible_configuration','audio_ws63_pcm_configuration'))
+    checks['configuration_uses_radio_profile']=direct or via_compatibility
     checks['initial_map_request_does_not_seed_timeline']='<audio_map_record>' not in body('ws63_native_llcp_initial_map_request')
     policy=re.search(r'^([0-9a-f]+) <configure_admit>:',disassembly,re.M)
     checks['consumer_installs_configuration_policy']=bool(policy and re.search(
         r'\bl\.li\s+\w+,0x'+format(int(policy.group(1),16),'x')+r'\b',body('ws63_service_channel_bind')))
     checks['diagnostic_lifecycle_absent']=not re.search(r'^[0-9a-f]+ <audio_iob_lifecycle_init>:',disassembly,re.M)
     if not all(checks.values()): raise RuntimeError('Configured-session call-site audit failed: '+repr(checks))
-    return {'scope':'actual static session/consumer call sites, not hardware completion','checks':checks}
+    route='direct' if direct else 'via_compatibility'
+    return {'scope':'actual static session/consumer call sites, not hardware completion','checks':checks,
+        'configuration_radio_profile_route':route}
 
 
 def audit_pcm_host_stack_inputs(out):

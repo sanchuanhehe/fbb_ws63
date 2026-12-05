@@ -9,14 +9,6 @@ static void put32(uint8_t *p,uint32_t n)
 { put16(p,(uint16_t)n);put16(p+2,(uint16_t)(n>>16)); }
 static uint32_t get24(const uint8_t *p) { return get16(p)|((uint32_t)p[2]<<16); }
 static void put24(uint8_t *p,uint32_t n) { put16(p,(uint16_t)n);p[2]=(uint8_t)(n>>16); }
-static int valid_qos(const audio_as_sle_qos *q)
-{
-    /* T/XS10003-2025 V1.1 §8.10.1 (30003's §8.4.5 reference is stale).
-     * Keep DLI range validation separate from the platform admission policy. */
-    return q && q->set_id<=0xef && q->group_id<=0xef && q->adaptation<=1 &&
-        q->interval_us>=255 && q->interval_us<=0xfffff && q->maximum_sdu<=0xfff &&
-        q->transport_ms>=5 && q->transport_ms<=4000;
-}
 audio_result audio_as_decode_qos_item(const uint8_t *p,size_t n,audio_as_sle_qos *out,size_t *used)
 {
     if(!p || !out || !used)return AUDIO_E_ARGUMENT;
@@ -24,13 +16,13 @@ audio_result audio_as_decode_qos_item(const uint8_t *p,size_t n,audio_as_sle_qos
     if(p[0]!=2 || p[1]!=0 || p[2]!=2)return AUDIO_E_UNSUPPORTED;
     if(n<16)return AUDIO_E_DATA;
     audio_as_sle_qos q={get24(p+6),get16(p+9),get16(p+12),get16(p+14),p[3],p[4],p[5],p[11]};
-    if(!valid_qos(&q))return AUDIO_E_UNSUPPORTED;
+    if(!audio_as_sle_qos_valid(&q))return AUDIO_E_UNSUPPORTED;
     *out=q;*used=16;return AUDIO_OK;
 }
 audio_result audio_as_encode_qos_item(const audio_as_sle_qos *q,uint8_t *p,size_t cap,size_t *length)
 {
     if(!p || !length || !q)return AUDIO_E_ARGUMENT;
-    if(!valid_qos(q))return AUDIO_E_UNSUPPORTED;
+    if(!audio_as_sle_qos_valid(q))return AUDIO_E_UNSUPPORTED;
     if(cap<16)return AUDIO_E_QUEUE_FULL;
     p[0]=2;p[1]=0;p[2]=2;p[3]=q->set_id;p[4]=q->group_id;p[5]=q->adaptation;
     put24(p+6,q->interval_us);put16(p+9,q->maximum_sdu);p[11]=q->retransmissions;
@@ -39,7 +31,7 @@ audio_result audio_as_encode_qos_item(const audio_as_sle_qos *q,uint8_t *p,size_
 audio_result audio_as_recommend_qos(const audio_as_sle_qos *q,uint8_t *p,size_t cap,size_t *length)
 {
     if(!q || !p || !length)return AUDIO_E_ARGUMENT;
-    if(!valid_qos(q))return AUDIO_E_UNSUPPORTED;
+    if(!audio_as_sle_qos_valid(q))return AUDIO_E_UNSUPPORTED;
     if(cap<14)return AUDIO_E_QUEUE_FULL;
     /* Recommendation omits set/group identifiers. Hi3322 asms_encode_ep_rsp
      * independently packs 1+2+11 bytes for this branch; no HCI units inferred. */
@@ -166,7 +158,7 @@ static int valid_result(const audio_as_result *r)
         }
         if(p[0]==2 && n==14 && p[1]==0 && p[2]==2) {
             audio_as_sle_qos q={get24(p+4),get16(p+7),get16(p+10),get16(p+12),0,0,p[3],p[9]};
-            return valid_qos(&q);
+            return audio_as_sle_qos_valid(&q);
         }
         return 0; /* Non-transparent ports require their actual allocator. */
     }

@@ -66,6 +66,15 @@ typedef struct {
     uint16_t maximum_sdu,transport_ms,buffer_ms;
     uint8_t set_id,group_id,adaptation,retransmissions;
 } audio_as_sle_qos;
+/* T/XS 10003-2025 V1.1 §8.10.1. Both event-group identifiers may be zero.
+ * A configured endpoint's presence and the accepted transaction establish
+ * ownership. Platform checks still decide which legal QoS can run. */
+static inline int audio_as_sle_qos_valid(const audio_as_sle_qos *q)
+{
+    return q && q->set_id<=0xef && q->group_id<=0xef && q->adaptation<=1 &&
+        q->interval_us>=255 && q->interval_us<=0xfffff && q->maximum_sdu<=0xfff &&
+        q->transport_ms>=5 && q->transport_ms<=4000;
+}
 audio_result audio_as_decode_qos_item(const uint8_t *,size_t,audio_as_sle_qos *,size_t *);
 audio_result audio_as_encode_qos_item(const audio_as_sle_qos *,uint8_t *,size_t,size_t *);
 audio_result audio_as_recommend_qos(const audio_as_sle_qos *,uint8_t *,size_t,size_t *);
