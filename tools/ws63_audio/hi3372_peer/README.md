@@ -65,3 +65,15 @@ python3 tools/ws63_audio/hi3372_peer/compare_discovery.py <309观察目录> <Hi3
 ## Hi3372 单应用 FOTA 离线制包
 
 `fota.py` 需要 Linux、Python 3 及本机 headset SDK。它在临时目录运行 SDK 原版 LZMA 和制包工具，接受已冻结的应用镜像或带哈希的完整 ACPU 分区备份，输出独立目录中的产品升级包、构建日志和完整性校验 JSON。它不访问设备。命令、实测哈希、签名模式及板端准入条件见[产品 FOTA 记录](../../../docs/ws63_audio/hi3372-hid-fota.md)。
+
+## 原厂 BMIC 与 309 的单次发现窗口复核
+
+`stock_window.py` 离线复核 2026-12-05 的一轮原厂 BMIC 扫描。运行时仅需 Python 3 和保留原相对目录的证据。输入包括已回读的 309 签名应用、对应 ELF 和 DWARF 布局、两次 AP1 快照、两板 UART、Hi3372 原应用备份及公开广播回调观察日志。脚本不打开硬件。以下命令将 JSON 写入这轮实验目录。
+
+```sh
+python3 tools/ws63_audio/hi3372_peer/stock_window.py artifacts/ws63-audio \
+  > artifacts/ws63-audio/hi3372-peer-air-20261205-r1/stock-scan-window-r1/stock-and-309.json
+python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_stock_window.py
+```
+
+退出码 0 表示证据身份、内容与观测窗口校验完成。`ws63_retired` 给出 309 交给广播栈的字节和广播回调计数，`target_reports` 给出原厂 Hi3372 回调中的匹配数量。`cross_board_discovery` 单独给出跨板结论。任一文件或快照不匹配时退出码为 2。
