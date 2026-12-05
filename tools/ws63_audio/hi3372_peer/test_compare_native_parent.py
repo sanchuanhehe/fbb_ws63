@@ -10,7 +10,7 @@ from service_config_evidence import codec, metadata, qos
 class TestNativeParent(unittest.TestCase):
     def test_label_completion_is_required_before_the_actual_create(self):
         send = dict(stage='send',opcode=0x280f)
-        complete = dict(stage='label_report',status=0)
+        complete = dict(stage='label_report',status=0,parameters_present=True)
         create = dict(stage='queue',opcode=0xa812)
         self.assertTrue(labels_before_create(dict(entries=[send,complete,create])))
         for order in ([send,create,complete], [send,create], [complete,create], [send,dict(complete,status=11),create]):

@@ -164,6 +164,12 @@ T/XS 10003-2025 附录 A 将 `0x0b` 定义为指令不允许，`0x0f` 为无效�
 
 修复候选 `--native-label-control` 在 OPEN 方法成功后接入原厂标签 API，只有同代次、集合、父连接及成员标签的实际成功报告才提交成员创建。保留原厂完成与资源保护，标签等待上限 800 ms，不修改 WS63 接收门槛。固定 286 扇区，方格签名 `9637ced5157998fe45760b53de951bb4b4925798317ff86455abce8912ea14a6`，ELF `4f586484387dd1b8004df5071d3160e4024371a10b544979fc94676f34a9c807`，全范围期望 SHA-256 `060c63827fbb843d60180456f62ca3d1efd78bd4e39b655ac03b7cdc921bca53`。完整 SDK 构建及七个 ASan/UBSan 标签／成员用例通过。两板硬件结果独立归档于 `artifacts/ws63-audio/hi3372-peer-air-native-member-label-20261206-r1/`。
 
+`5a677bdf8` 实板观察 30.018 秒，全量 P2 读回与预期一致。方格发送 `0x280f` 体 `08 01 a2 00 01 00`，收到原始 Command Status `0f 28 01 00`，随后 Host 消费 36 B 异步结果，前缀为 `00 01 00 a2 00 08 00 28`。应用没有收到标签报告，成员门禁未开放，`create_rc=UINT32_MAX`，DLI 未发送 `0x2812`。309 的 OPEN 在等待真实建链指示时超时 `-8`，故障退出后父连接已关闭，native、TXPD、缓冲均为零。方格不满足安全删除条件，保留组资源。独立复核为 `independent-label-r1.json`，两端 PCM 源均为 0 秒，未采集 IQ。
+
+回调表 ABI 复核使用同版 `ssf_as_client.c.obj::sle_init_as_client+0xa0..+0xa4`。原厂把标签回调写到 `s0-64`，注册表从 `s0-88` 开始，RV32 偏移为 `0x18`，前一版接到了 `0x10`。Host 标签通知分支 `.LBB27_14` 的 `+0x264..+0x27a` 从 `0x18` 取函数后传入组号、类型、借用的成员行、借用的参数视图及原始状态。成员行起始为小端父连接句柄，偏移 2 为成员标签。修正后只在完整成功报告上更新门禁，回调返回前不保留借用指针。缺参数、错误成员、晚到和重复报告由夹具验证。
+
+方格候选 `native-member-label-309-r2` 完整 SDK 构建通过，标签与成员的八个 C ASan/UBSan 用例、82 个 Python 工具用例通过。实际链接 ELF 的 `iso_callbacks` 在 `0x70058fcc`，偏移 `0x18` 回读为 `0x70058f38`（`member_label_report`），偏移 `0x10` 为零。签名应用 SHA-256 `f12bfbdd12be602ef77474cd1efed4bdfca4808103d144f335bad5dfaaeb9ea8`，ELF `8871f5a2b2f1a6bb076285a4ed9c585dbc16853b1ae7700282ff4803d575687c`，预计 P2 全范围 SHA-256 `2e41e8ad2fdd4524c3734ec5f42e4fe2a189b123f3d6b6d73d16ff599d3babbb`。同一 309 固件，固定一次 30 秒观察，源运行 0 秒。部署清单和原始回执位于 `artifacts/ws63-audio/hi3372-peer-air-native-member-label-abi-20261206-r1/`，实际通道建立和清退另行判定。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM

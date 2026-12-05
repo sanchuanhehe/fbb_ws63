@@ -13,7 +13,7 @@ static unsigned host_retires, commands, completions, clocks, transport_calls, in
 
 #ifdef HI3372_NATIVE_OPEN_CONTROL
 enum { MEMBER_FIXTURE_OK, MEMBER_FIXTURE_NO_INGRESS, MEMBER_FIXTURE_FOREIGN, MEMBER_FIXTURE_KEEP_ROW,
-       MEMBER_FIXTURE_BAD_LABEL, MEMBER_FIXTURE_NO_LABEL, MEMBER_FIXTURE_FOREIGN_LABEL };
+       MEMBER_FIXTURE_BAD_LABEL, MEMBER_FIXTURE_NO_LABEL, MEMBER_FIXTURE_FOREIGN_LABEL, MEMBER_FIXTURE_NO_LABEL_INFO };
 static unsigned member_case, member_requests;
 #ifdef HI3372_NATIVE_LABEL_CONTROL
 static unsigned label_requests;
@@ -24,7 +24,9 @@ uint32_t sle_iso_start_member_label_delivery(uint8_t type,uint8_t set,uint8_t co
     ++label_requests;
     if (member_case!=MEMBER_FIXTURE_NO_LABEL) {
         uint8_t info[]={member_case==MEMBER_FIXTURE_FOREIGN_LABEL?2:1,0,0};
-        callbacks->label_report(set,type,info,0,member_case==MEMBER_FIXTURE_BAD_LABEL?0x0b:0);
+        uint8_t params=0;
+        callbacks->label_report(set,type,info,member_case==MEMBER_FIXTURE_NO_LABEL_INFO?NULL:&params,
+                                member_case==MEMBER_FIXTURE_BAD_LABEL?0x0b:0);
     }
     return 0;
 }
@@ -291,7 +293,7 @@ int main(int argc,char **argv)
     if (!strncmp(argv[1],"member-",7)) {
         const char *member_cases[]={"member-ok","member-missing-ingress","member-foreign","member-keep-row",
 #ifdef HI3372_NATIVE_LABEL_CONTROL
-            "member-label-rejected","member-label-timeout","member-label-foreign"
+            "member-label-rejected","member-label-timeout","member-label-foreign","member-label-missing-parameters"
 #endif
         };
         while (member_case<sizeof(member_cases)/sizeof(member_cases[0]) &&

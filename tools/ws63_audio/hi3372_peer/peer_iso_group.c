@@ -57,14 +57,14 @@ typedef struct {
     void (*configured)(uint8_t, uint8_t, uint8_t, const native_group_member *, uint16_t);
     void (*removed)(uint8_t, uint8_t, uint8_t);
     void (*state_changed)(uint8_t, uint8_t, const uint8_t *, uint8_t, uint8_t);
-    void (*member_request)(void);
-    void (*label_report)(uint8_t, uint8_t, const uint8_t *, uint8_t, uint8_t);
-    void (*other[6])(void);
+    void (*before_label[3])(void);
+    void (*label_report)(uint8_t, uint8_t, const uint8_t *, const void *, uint8_t);
+    void (*other[4])(void);
 } native_iso_callbacks;
 _Static_assert(sizeof(native_group_member)==4, "native group member fields");
 #if UINTPTR_MAX == UINT32_MAX
 _Static_assert(sizeof(native_member_profile)==8 && offsetof(native_member_profile,qos)==4 &&
-               sizeof(native_iso_callbacks)==44 && offsetof(native_iso_callbacks,label_report)==16,
+               sizeof(native_iso_callbacks)==44 && offsetof(native_iso_callbacks,label_report)==24,
                "RV32 ISO callbacks/profile layout");
 #endif
 extern uint32_t sle_iso_register_callbacks(const native_iso_callbacks *);
@@ -126,8 +126,8 @@ static uint16_t read16(const uint8_t *data) { return (uint16_t)(data[0] | (uint1
 enum {
     MEMBER_TRACE_LIMIT=24, MEMBER_SECURITY_HOST=0x9c28, MEMBER_SECURITY_DLI=0x1c28,
     MEMBER_CREATE_HOST=0xa812, MEMBER_CREATE_DLI=0x2812,
-    MEMBER_LABEL_HOST=0xa80f,
-    MEMBER_STANDARD_CREATE=0x2803, MEMBER_OTHER_CREATE=0x280f,
+    MEMBER_LABEL_HOST=0xa80f, MEMBER_LABEL_DLI=0x280f,
+    MEMBER_STANDARD_CREATE=0x2803,
     MEMBER_TRACE_QUEUE=1, MEMBER_TRACE_SEND, MEMBER_TRACE_SENT, MEMBER_TRACE_INGRESS, MEMBER_TRACE_RETIRE,
     MEMBER_TRACE_CALLBACK, MEMBER_TRACE_LABEL_REPORT
 };
@@ -148,7 +148,7 @@ static bool member_trace_opcode(uint16_t opcode)
 {
     return member_trace.generation && (opcode==MEMBER_SECURITY_HOST || opcode==MEMBER_SECURITY_DLI ||
            opcode==MEMBER_CREATE_HOST || opcode==MEMBER_CREATE_DLI || opcode==MEMBER_LABEL_HOST ||
-           opcode==MEMBER_STANDARD_CREATE || opcode==MEMBER_OTHER_CREATE);
+           opcode==MEMBER_STANDARD_CREATE || opcode==MEMBER_LABEL_DLI);
 }
 
 static void member_trace_locked(uint8_t stage,uint16_t opcode,const uint8_t *bytes,uint16_t length,uint32_t detail)
@@ -428,14 +428,14 @@ static struct {
     unsigned reports;
 } label;
 
-static void member_label_report(uint8_t set,uint8_t type,const uint8_t *info,uint8_t flags,uint8_t status)
+static void member_label_report(uint8_t set,uint8_t type,const uint8_t *info,const void *parameters,uint8_t status)
 {
     unsigned irq=osal_irq_lock();
     if (label.pending && type==GROUP_UNICAST && set==member_receipt.set) {
-        if (info && read16(info)==member_receipt.conn && info[2]==member_receipt.id) {
+        if (info && (parameters || status) && read16(info)==member_receipt.conn && info[2]==member_receipt.id) {
             ++label.reports;
             label.status=status;
-            member_trace_locked(MEMBER_TRACE_LABEL_REPORT,0,NULL,0,(uint32_t)flags | ((uint32_t)status<<8));
+            member_trace_locked(MEMBER_TRACE_LABEL_REPORT,0,NULL,0,(uint32_t)(parameters!=NULL) | ((uint32_t)status<<8));
         } else {
             ++member_receipt.foreign;
         }

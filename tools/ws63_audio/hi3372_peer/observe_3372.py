@@ -56,7 +56,10 @@ NATIVE_MEMBER_HCI_ELF = '1b0842e9fc6aafc20abd45d7111ecf9836a2f05fa8a43c361b6c63f
 NATIVE_MEMBER_HCI_SIGNED = 'c9e9b1e86774c87e2fbac9e931024dd297c7406dee483966bc2a320fc6b48d41'
 NATIVE_MEMBER_LABEL_ELF = '4f586484387dd1b8004df5071d3160e4024371a10b544979fc94676f34a9c807'
 NATIVE_MEMBER_LABEL_SIGNED = '9637ced5157998fe45760b53de951bb4b4925798317ff86455abce8912ea14a6'
-NATIVE_MEMBER_TRACE_IMAGES = (NATIVE_MEMBER_HCI_SIGNED, NATIVE_MEMBER_LABEL_SIGNED)
+NATIVE_MEMBER_LABEL_ABI_ELF = '8871f5a2b2f1a6bb076285a4ed9c585dbc16853b1ae7700282ff4803d575687c'
+NATIVE_MEMBER_LABEL_ABI_SIGNED = 'f12bfbdd12be602ef77474cd1efed4bdfca4808103d144f335bad5dfaaeb9ea8'
+NATIVE_MEMBER_LABEL_IMAGES = (NATIVE_MEMBER_LABEL_SIGNED, NATIVE_MEMBER_LABEL_ABI_SIGNED)
+NATIVE_MEMBER_TRACE_IMAGES = (NATIVE_MEMBER_HCI_SIGNED, *NATIVE_MEMBER_LABEL_IMAGES)
 NATIVE_OPEN_IMAGES = (NATIVE_OPEN_SIGNED, *NATIVE_MEMBER_TRACE_IMAGES)
 CONTROLLER_CROSS_IMAGES = (NATIVE_CONTROLLER_CROSS_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED)
 CONTROLLER_IMAGES = (NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NATIVE_CONTROLLER_RESULT_SIGNED,
@@ -144,6 +147,10 @@ def service_release(elf):
         return ServiceRelease('native-member-label', NATIVE_MEMBER_LABEL_SIGNED, 1167840,
             '4549b61fe53aad58b059c22b40d9fffed4549b968cfad14f0027d484d727e669',
             '060c63827fbb843d60180456f62ca3d1efd78bd4e39b655ac03b7cdc921bca53', 0x11e000)
+    if identity == NATIVE_MEMBER_LABEL_ABI_ELF:
+        return ServiceRelease('native-member-label', NATIVE_MEMBER_LABEL_ABI_SIGNED, 1167856,
+            '060c63827fbb843d60180456f62ca3d1efd78bd4e39b655ac03b7cdc921bca53',
+            '2e41e8ad2fdd4524c3734ec5f42e4fe2a189b123f3d6b6d73d16ff599d3babbb', 0x11e000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -399,7 +406,7 @@ def native_member_hci_record(data):
         elif stage==6:
             item.update(member_state=detail & 0xff, reason=detail >> 8)
         elif stage==7:
-            item.update(flags=detail & 0xff, status=detail >> 8)
+            item.update(parameters_present=bool(detail & 1), status=detail >> 8)
         entries.append(item)
     return dict(initialized=True, generation=generation, conn=conn, set=set_id, handle=handle,
                 overflow=overflow, complete=not overflow, entries=entries)
