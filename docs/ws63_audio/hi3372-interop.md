@@ -45,3 +45,9 @@ SDK 的《Hi3372V100 硬件用户指南》§3.9 表 3-18 将同一对 12/13 脚�
 SDK 的 `demo_bmic_rx.config` 启用 `CONFIG_USB_MODE_HOTPLUG_DRIVEN`，关闭 `CONFIG_SUPPORT_START_USB_COMPOSITE`。`usb_device.c` 在开机检测到 VBUS 时报告 `USB_CONNECTED_BEFORE_PWR_ON`（0），运行中检测到新插入时报告 `USB_CONNECTED_AFTER_PWR_ON`（1），相同状态会被去重。USB 服务在已有供电的分支还要检查产品启动开关。实板原 ACPU 备份内，对应分支在分区内偏移 `0x37090`。参数为 1 时进入设备开启路径，为 0 时调用 `0x700656b4`，返回值为 0 时跳过开启。这与 r4 带符号 ELF 的 `ux_usb_start_service_process` 和 `is_support_usb_device_connect` 一致。两份反汇编保存在上述 `usb-power-event-r1/{stock,candidate}-usb-start.asm`。这解释了为什么带 VBUS 复位不足以触发枚举。本次没有采到原厂应用收到 P1 插入事件的参数，数据线到主控的实际连通性仍待验证。
 
 产品升级包、版本和校验结果见 [Hi3372 HID/FOTA 记录](hi3372-hid-fota.md)。正式 PCM 互通须从对端可见的扫描、服务和数据回调逐级取得证据。
+
+## 指定方格板的 WS63 服务查询候选
+
+309 当前用于发现的固件 SHA-256 以 `91626ed1` 开头。它注册的入站父连接观察者只接纳旧夹具 `026300000001`。仅做扫描时可以使用这个固件。下一阶段的查询构建支持 `--device-server-peer`，把同一实际地址交给 SSAP 预绑定、连接回调和父连接交接。地址类型仍须是 public，代次、连接号及资源退休条件沿用旧路径。Hi3372 原应用 AT 地址回执为 `1175A496EA17`。本版 SDK 的 AT 读取按数组下标 0 至 5 打印。新候选运行后的实际地址和对端连接回调仍须验证。
+
+从既有 node2 配方增加 `--device-server-peer 1175a496ea17`。两个主机模型分别使用默认地址和显式地址，通过实际 C 的连接回调与交接检查。独立 ELF 读取在原查询固件 `pcm_peer` 中读到 `026300000001`，在新固件中读到 `1175a496ea17`。首轮链接后审计因查询专用构建无媒体投影入口而失败。保留首轮记录，第二轮审计仍要求实际父图取时路径、临界区和转换器，对媒体 ELF 继续检查媒体投影入口。新候选完成 SDK 构建、签名和链接审计，SHA-256 为 `74454d1e36f06129bc787a2c56b6ba54d6061a778b28c3fe5dc27dab92b1fed3`。重现参数及原始输出见 `artifacts/ws63-audio/build-fangge-query-server-309-20261205-r{1,2}/` 中的 `driver-command.json` 与第二轮的 `manifest.json`。截至本阶段，该查询版尚未刷入 309。

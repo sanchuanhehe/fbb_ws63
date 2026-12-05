@@ -59,6 +59,12 @@ static unsigned fault_control_retired;
 static unsigned pcm_watch;
 #ifdef WS63_AUDIO_DEVICE_CONNECT
 static uint8_t pcm_peer[6]; /* published once from a fresh stopped-scan candidate */
+#elif defined(WS63_AUDIO_DEVICE_SERVER_PEER_BYTES)
+#ifndef WS63_AUDIO_DEVICE_SERVER
+#error Explicit incoming peer address requires the known-peer server
+#endif
+static const uint8_t pcm_peer[]={WS63_AUDIO_DEVICE_SERVER_PEER_BYTES};
+_Static_assert(sizeof(pcm_peer)==6, "SLE public peer address is six bytes");
 #else
 static const uint8_t pcm_peer[6]={2,0x63,0,0,0,3-WS63_AUDIO_CONTROL_NODE};
 #endif

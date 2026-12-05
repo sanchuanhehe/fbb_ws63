@@ -34,6 +34,17 @@ def deferred_fixture():
 
 
 class DeviceServerEvidence(unittest.TestCase):
+    def test_explicit_server_peer_requires_exact_public_parent(self):
+        peer='1175a496ea17'
+        data=deferred_fixture().replace(b'address=026300000001 callback',b'address='+peer.encode()+b' callback')
+        self.assertTrue(server_board(data,peer.upper())['observation_pass'])
+        self.assertFalse(server_board(data)['observation_pass'])
+        self.assertFalse(server_board(deferred_fixture(),peer)['observation_pass'])
+        self.assertFalse(server_board(data.replace(b'type=0 address='+peer.encode(),b'type=1 address='+peer.encode()),peer)['observation_pass'])
+        for invalid in ('', '000000000000', 'ffffffffffff', '026300000002'):
+            with self.assertRaises(ValueError):
+                server_board(data,invalid)
+
     def test_complete_query_is_not_pairing_or_pcm(self):
         r=server_board(fixture());self.assertTrue(r['observation_pass'],r)
         self.assertFalse(r['full_acceptance']);self.assertFalse(r['pairing_proven']);self.assertFalse(r['PCM_delivery_proven'])

@@ -139,5 +139,22 @@ class PreparePlacement(unittest.TestCase):
         stale=event_map_clock_link(body(wrapper),body(wrapper),body(worker[1:]),'')
         self.assertFalse(stale['event_map_consumes_fresh_parent_time'])
 
+        # The discovery-server link may discard the standalone media observer.
+        # The event-map entry, its worker and converter remain independently audited.
+        query=event_map_clock_link(body(wrapper),None,body(worker),'',query_server=True)
+        self.assertEqual(query,result)
+        media=event_map_clock_link(body(wrapper),None,body(worker),'')
+        self.assertFalse(media['event_map_consumes_fresh_parent_time'])
+        self.assertFalse(media['event_time_uses_one_exclusion'])
+        broken=event_map_clock_link(body(wrapper),'',body(worker),'',query_server=True)
+        self.assertFalse(broken['event_map_consumes_fresh_parent_time'])
+        self.assertFalse(broken['event_time_uses_one_exclusion'])
+        for calls,helpers,check in [(wrapper[:-1],worker,'event_time_uses_one_exclusion'),
+                (wrapper,worker+('osal_irq_lock',),'event_time_uses_one_exclusion'),
+                (wrapper,worker[1:],'event_map_consumes_fresh_parent_time'),
+                (wrapper[:1]+wrapper[2:],worker,'event_map_consumes_fresh_parent_time')]:
+            with self.subTest(calls=calls,helpers=helpers):
+                self.assertFalse(event_map_clock_link(body(calls),None,body(helpers),'',query_server=True)[check])
+
 
 if __name__=='__main__':unittest.main()

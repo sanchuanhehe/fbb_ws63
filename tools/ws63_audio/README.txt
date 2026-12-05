@@ -9925,6 +9925,10 @@ Standard known-peer server (DEVICE_SERVER v1, discovery radio scope v3):
   Companion node1 uses --device-connect instead of --device-server.
   discovery_evidence.py UART --server-uart reads one supplied file, emits JSON;
   no device writes, reset/provenance, pairing, PCM or third-party pass inferred.
+  For a designated public peer, append --device-server-peer 12HEX to the build,
+  in SDK address-array order. Use --peer-address 12HEX with --server-uart to
+  require that same address. Omitting the option retains the node1 fixture.
+  The server still admits one exact public address and its original generation.
   control_campaign.py reuses actual reset/capture ownership and preserves aggregate
   checks; metadata records DEVICE_CONNECT/DEVICE_SERVER separately. Query-only
   source runtime is zero, UART observation duration is not PCM runtime.

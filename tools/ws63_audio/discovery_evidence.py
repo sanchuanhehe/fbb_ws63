@@ -230,13 +230,16 @@ def connection_board(data):
     result['observation_pass']=all(checks.values());return result
 
 
-def server_board(data):
+def server_board(data, peer_address=None):
     """Known-peer standard advertiser -> real parent/query; no PCM/pairing proof."""
     from peer_discovery_evidence import board as peer_board
+    expected_peer='026300000001' if peer_address is None else peer_address.lower()
+    if not re.fullmatch('[0-9a-f]{12}',expected_peer) or expected_peer in ('000000000000','ffffffffffff','026300000002'):
+        raise ValueError('expected a remote public peer address in SDK order')
     radio=board(data,2,server=True);capability=peer_board(data)
     checks=dict(radio_retired=radio['observation_pass'],known_peer_request=False,
         matching_actual_parent=False,normal_peer_capabilities=capability['observation_pass'])
-    result=dict(scope=server_board.__doc__,checks=checks,radio=radio,capability=capability,
+    result=dict(scope=server_board.__doc__,checks=checks,radio=radio,capability=capability,expected_peer=expected_peer,
         observation_pass=False,full_acceptance=False,pairing_proven=False,PCM_delivery_proven=False)
     try:
         build=control_one(data,'DEVICE_SERVER_BUILD','version one_campaign known_peer_only irq'.split(),['scope'],['output'])
@@ -254,7 +257,7 @@ def server_board(data):
         checks['known_peer_request']=(version in (1,2) and build==expected and
             watch==dict(generation=parent['generation'],irq=0) and order)
         checks['matching_actual_parent']=(parent['version']==version and parent['irq']==parent['type']==0 and
-            parent['known_peer_only']==parent['radio_removed']==1 and parent['address']=='026300000001' and
+            parent['known_peer_only']==parent['radio_removed']==1 and parent['address']==expected_peer and
             parent['scope']==('owned-parent-snapshot-not-live' if deferred else 'actual-parent-not-authentication-or-PCM') and
             parent['generation']==radio.get('scope',{}).get('generation')==capability.get('query',{}).get('generation') and
             parent['parent']==capability.get('ranges',{}).get('conn') and
@@ -356,13 +359,15 @@ def main(argv=None):
     mode.add_argument('--server-uart',action='store_true',help='known-peer advertiser supplied UART, not generic pairing or PCM')
     mode.add_argument('--connection-uart',action='store_true',help='read one supplied client UART; no reset/campaign/hardware provenance inferred')
     mode.add_argument('--scanner-uart',action='store_true',help='decode retained candidates, including service-list-only peers, from one discovery-only scanner boot')
-    p.add_argument('--peer-address',help='optional public address to look up in scanner reports (12 hex digits in SDK order)')
+    p.add_argument('--peer-address',help='public address to find in scanner reports or require on the query server (12 hex digits in SDK order)')
     a=p.parse_args(argv)
-    if a.peer_address is not None and not a.scanner_uart:p.error('--peer-address requires --scanner-uart')
+    if a.peer_address is not None and not (a.scanner_uart or a.server_uart):p.error('--peer-address requires --scanner-uart or --server-uart')
     try:
         if a.scanner_uart:r=scanner_uart(a.capture.read_bytes(),a.peer_address)
         elif a.connection_uart or a.server_uart:
-            raw=a.capture.read_bytes();r=(server_board if a.server_uart else connection_board)(raw);r.update(input=str(a.capture.resolve()),input_sha256=hashlib.sha256(raw).hexdigest(),provenance='supplied-file-no-reset-selection-proof')
+            raw=a.capture.read_bytes()
+            r=server_board(raw,a.peer_address) if a.server_uart else connection_board(raw)
+            r.update(input=str(a.capture.resolve()),input_sha256=hashlib.sha256(raw).hexdigest(),provenance='supplied-file-no-reset-selection-proof')
         elif a.query_campaign:r=query_campaign(a.capture)
         else:r=campaign(a.capture)
     except (OSError,ValueError,KeyError,TypeError) as e:r=dict(error=str(e),observation_pass=False,full_acceptance=False)

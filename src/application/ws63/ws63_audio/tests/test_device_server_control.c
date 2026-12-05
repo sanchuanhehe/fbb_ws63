@@ -84,6 +84,15 @@ int main(void)
     reset();assert(device_server_begin()==AUDIO_OK);admitted=1;p=peer();p.addr[5]^=1;
     connection(18,&p,SLE_ACB_STATE_CONNECTED,0,0);
     assert(!mailbox.connected && !property_calls && foreign_calls==1 && device_server.error==AUDIO_E_STATE);
+    reset();assert(device_server_begin()==AUDIO_OK);admitted=1;p=peer();p.type=1;
+    connection(18,&p,SLE_ACB_STATE_CONNECTED,0,0);
+    assert(!mailbox.connected && !property_calls && foreign_calls==1);
+    sle_addr_t fixture={.type=0,.addr={2,0x63,0,0,0,1}};
+    if(memcmp(fixture.addr,pcm_peer,sizeof(fixture.addr))) {
+        reset();assert(device_server_begin()==AUDIO_OK);admitted=1;
+        connection(18,&fixture,SLE_ACB_STATE_CONNECTED,0,0);
+        assert(!mailbox.connected && !property_calls && foreign_calls==1);
+    }
     reset();assert(device_server_begin()==AUDIO_OK);admitted=1;p=peer();
     connection(17,&p,SLE_ACB_STATE_CONNECTED,0,0);quiet_result=AUDIO_E_TIMEOUT;
     assert(device_server_handoff()==AUDIO_E_TIMEOUT && pcm_watch && device_server.phase==1);

@@ -274,7 +274,7 @@ def initial_map_comparison_link(disassembly):
     return dict(checks=checks,pass_=all(checks.values()),scope='actual linked comparison edges; not a runtime MAP acceptance')
 
 
-def event_map_clock_link(map_body, time_body, locked_body, converter_body):
+def event_map_clock_link(map_body, time_body, locked_body, converter_body, *, query_server=False):
     """Verify the protected shared time worker and the audited pure converter."""
     from stack_audit import instructions
     lock_names={'osal_irq_lock','__wrap_osal_irq_lock'}
@@ -282,23 +282,30 @@ def event_map_clock_link(map_body, time_body, locked_body, converter_body):
     def targets(code):
         return [arg.split('<',1)[1][:-1] for _,op,arg in instructions(code)
                 if op in ('jal','jal16','call','tail','j','j16') and '<' in arg and arg.endswith('>')]
-    maps,times,locked=map(targets,(map_body,time_body,locked_body))
+    # Only a confirmed non-media query server may discard the public, unused
+    # time wrapper. Its event-map wrapper and shared locked worker stay live.
+    maps,locked=map(targets,(map_body,locked_body))
+    wrappers=[maps]
+    if time_body is not None or not query_server:
+        wrappers.append(targets(time_body or ''))
     def once(steps,names):return sum(step in names for step in steps)==1
     raw=b''.join(int(word,16).to_bytes(len(word)//2,'little') for word in
         re.findall(r'^\s*[0-9a-f]+:\s+([0-9a-f]{8}|[0-9a-f]{4})\s+[a-z]\w*',converter_body,re.M))
     return dict(event_map_consumes_fresh_parent_time='event_time_locked' in maps and
-                'ws63_native_llcp_event_time' not in maps and 'event_time_locked' in times and
+                'ws63_native_llcp_event_time' not in maps and all('event_time_locked' in steps for steps in wrappers) and
                 all(name in locked for name in ('controller_live','uapi_tcxo_get_us','reference_locked_at','audio_radio_unproject')),
         event_time_uses_one_exclusion=all(once(steps,lock_names) and once(steps,restore_names)
-                                        for steps in (maps,times)) and not (lock_names|restore_names).intersection(locked),
+                                        for steps in wrappers) and not (lock_names|restore_names).intersection(locked),
         event_map_cache_pins_pure_conversion=len(raw)==124 and hashlib.sha256(raw).hexdigest()==
             '0e76774a08b571fab7862d51b6a8458a48e9042f21e441b10bff4bd376bb0c27')
 
 
-def audit_llcp_link(disassembly, secure=False,build=None,workspace=False):
-    def body(name):
+def audit_llcp_link(disassembly, secure=False,build=None,workspace=False,*,query_server=False):
+    def body(name,optional=False):
         match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
-        if not match: raise RuntimeError('Missing LLCP function: '+name)
+        if not match:
+            if optional:return None
+            raise RuntimeError('Missing LLCP function: '+name)
         return match.group(2)
     from relay_budget_evidence import linked_channel_owned_start
     selected_start=linked_channel_owned_start(disassembly,build,workspace=workspace) if secure or workspace else None
@@ -383,15 +390,21 @@ def audit_llcp_link(disassembly, secure=False,build=None,workspace=False):
         'rx_metadata_reads_actual_sed':'<evt_task_gle_iob_get_base>' in body('receive_descriptor'),
     }
     if workspace:checks['open_map_uses_native_restore']='<fsm_msg_restore_to_head_ext>' in body('ws63_native_llcp_open_map_release')
-    if re.search(r'^[0-9a-f]+ <event_time_locked>:',disassembly,re.M):
-        checks.update(event_map_clock_link(body('ws63_native_llcp_event_map'),body('ws63_native_llcp_event_time'),
-            body('event_time_locked'),body('lm_gle_acb_llcp_map_to_sed_map')))
+    time_entry='not selected'
+    if workspace or secure or query_server or re.search(r'^[0-9a-f]+ <event_time_locked>:',disassembly,re.M):
+        if query_server and (secure or not workspace or not body('ws63_device_discovery_begin_server')):
+            raise RuntimeError('Expected non-media discovery-server build for optional time wrapper')
+        time_body=body('ws63_native_llcp_event_time',optional=query_server)
+        time_entry='audited' if time_body is not None else 'absent in query-only server'
+        checks.update(event_map_clock_link(body('ws63_native_llcp_event_map'),time_body,
+            body('event_time_locked'),body('lm_gle_acb_llcp_map_to_sed_map'),query_server=query_server))
     callback=re.search(r'^([0-9a-f]+) <lm_gle_acb_map_instant_prog_cbk>:',disassembly,re.M)
     checks['map_program_callback_is_observer']=bool(callback and re.search(
         r'l\.li\s+\w+,0x'+format(int(callback.group(1),16),'x')+r'\b',
         body('lm_gle_acb_map_add_instant_prog')))
     if not all(checks.values()): raise RuntimeError('LLCP call-site audit failed: '+repr(checks))
-    return {'scope':'static native call sites only; no ISO readiness claim','checks':checks,'selected_start':selected_start}
+    return {'scope':'static native call sites only; no ISO readiness claim','checks':checks,
+            'selected_start':selected_start,'standalone_event_time':time_entry}
 
 
 def schedule_end_link(disassembly,acquisition_gate=True):
@@ -1183,6 +1196,8 @@ def main():
     p.add_argument('--pcm-cold-control',action='store_true',help='explicit timed-restart comparison: bounded task control journal, emit only after actual media release; no deadline/radio change')
     p.add_argument('--pcm-baseline-journal',action='store_true',help='plain320B two-start comparison: reuse bounded control journal after normal parent retirement; default OFF')
     p.add_argument('--device-server',action='store_true',help='single known-peer control-node2 standard advertiser -> real parent/capability query; no wildcard pairing or PCM')
+    p.add_argument('--device-server-peer',metavar='12HEX',
+                   help='known public peer for --device-server, six bytes in SLE SDK array order')
     p.add_argument('--device-connect',action='store_true',help='single boot control-node1 client: standard candidate discovery -> actual connection -> real peer capabilities; no PCM configuration or safe reopen claim')
     p.add_argument('--device-discovery',action='store_true',help='radio-only standard discovery campaign; requires baseline service database/Host owner; no connection, pairing or PCM')
     p.add_argument('--peer-discovery',action='store_true',help='bound real SSAP dynamic AP/group/capability read campaign; fixed peer connection, no configure/open/PCM')
@@ -1259,6 +1274,12 @@ def main():
     p.add_argument('--pcm-rx-last-good',action='store_true',help='default-OFF strict RX: preserve an already-valid same-reference sample after SPAN alone; bounded continuity and all original age/owner checks')
     p.add_argument('--pcm-rx-clock-budget',action='store_true',help='explicit RX-only same pending request continuation within existing1000us sample bracket,4096 status polls plus final read; no TX/source/guard extension or SDU retry')
     a=p.parse_args()
+    if a.device_server_peer is not None:
+        if not a.device_server or not re.fullmatch('[0-9A-Fa-f]{12}', a.device_server_peer):
+            p.error('--device-server-peer requires --device-server and exactly six hex bytes in SDK order')
+        a.device_server_peer=a.device_server_peer.lower()
+        if a.device_server_peer in ('000000000000','ffffffffffff','026300000002'):
+            p.error('--device-server-peer must identify a remote public device')
     if a.pcm_tx_clock_fallback and not (a.pcm_body_periodic and a.pcm_source_owner and a.pcm_rx_controller_clock and
             not a.pcm_rx_last_good and not a.pcm_tx_controller_first):
         p.error('--pcm-tx-clock-fallback requires the retained source owner and strict RX Controller copy')
@@ -1877,6 +1898,7 @@ def main():
     env['WS63_AUDIO_DEVICE_DISCOVERY']=str(int(a.device_discovery))
     env['WS63_AUDIO_DEVICE_CONNECT']=str(int(a.device_connect))
     env['WS63_AUDIO_DEVICE_SERVER']=str(int(a.device_server))
+    env['WS63_AUDIO_DEVICE_SERVER_PEER']=a.device_server_peer or ''
     env['WS63_AUDIO_PEER_DISCOVERY']=str(int(dynamic_peer))
     env['WS63_AUDIO_PEER_SESSION']=str(int(a.peer_session))
     env['WS63_AUDIO_PCM_PENDING_START_RX']=str(int(a.pcm_pending_start_rx))
@@ -2593,7 +2615,8 @@ def main():
             (out/'hci-node-link-audit.json').write_text(json.dumps(hci_node_link(disassembly,nm,(out/(prefix+'.map')).read_text()),indent=2)+'\n')
             from security_hci_evidence import linked as security_hci_link
             (out/'security-hci-link-audit.json').write_text(json.dumps(security_hci_link(disassembly,nm,version=2),indent=2)+'\n')
-        (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,build=out,workspace=a.service_channel),indent=2)+'\n')
+        (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,
+            build=out,workspace=a.service_channel,query_server=a.device_server and not media_session),indent=2)+'\n')
         plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
         if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
         required_airtime='audio_iob_psk2_airtime' if a.pcm_psk4m else 'audio_iob_gfsk_airtime'
@@ -2773,6 +2796,7 @@ def main():
         'device_discovery_radio_version':(3 if a.device_server else 2 if a.device_connect else 1) if a.device_discovery else 0,
         'device_discovery_only':a.device_discovery and not (a.device_connect or a.device_server),
         'device_server_version':2 if a.device_server else 0,
+        'device_server_peer_sdk_order':(a.device_server_peer or '026300000001') if a.device_server else None,
         'native_ssap_handoff_version':2*int(bool(a.control_node)),
         'device_connect_version':2 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
