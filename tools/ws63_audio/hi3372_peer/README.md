@@ -339,3 +339,15 @@ python3 "$peer/loader_download.py" "$backup" "$candidate" --from-discover "$pare
 也可用固定读取选项 `capability-span`、预期 `expected-predecessor.bin` 完整导出 282 个扇区，在 `prepare` 时只给这份 `--predecessor-readback`。独立 B4 导出须同目录保留 `result.json` 和两向 UART，以实际命令、数据块、终止帧、校验及应答重放恢复 `flash.bin`。使用前任安装后 `after.bin` 时须有该次完整 `apply` 回执。设备阶段由现场所有者按当前实板结果决定；安装/恢复仍在同一 P2 会话重新逐字节核对写前状态及全部写后结果。
 
 本次离线记录在 `loader-discover-to-caps-offline-r2/`。旧窗口的真实写后回读 SHA-256 为 `4291dbb6…`。正式打包器生成的安装包为 `110cf311…`，恢复包为 `3718e4d5…`。截至此记录，额外 8192 B 尚无本轮独立实读，能力候选实际烧录 0 次。
+
+### 离线复核两端的主服务发现
+
+`compare_services.py` 使用 Python 3 标准库，仅读取试验目录。输入为 309 当次 `observe/` 的 UART、身份与广播触发回执，以及 Hi3372 签名版 `4de5f201…` 当次 `observed-3372/` 的三份 RAM 快照和回执。它核对两端回执、广播字节和连接地址，逐项给出配对与鉴权、信息交换、FIND 是否受理、原生完成状态和两个服务范围。WS63 向 Hi3372 发起的查询在反向单独列出。所有连接号均为板端本地值。工具不需要设备连接，无烧录、复位或状态变更。
+
+```sh
+d=artifacts/ws63-audio/hi3372-peer-air-ssap-20261205-r1
+python3 tools/ws63_audio/hi3372_peer/compare_services.py "$d" > "$d/independent-services-r1.json"
+python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_compare_services.py
+```
+
+退出 0 要求 Hi3372 客户端鉴权完成并找到 0605／0606，同时 309 原生入口记录了同一连接上的主服务请求。仅客户端已确认时保留独立字段。退出 1 表示观察有效但判据未满足，退出 2 表示文件或试验身份核验失败。持久化绑定和 PCM 交付需要另行验证。
