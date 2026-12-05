@@ -5,6 +5,7 @@ from pathlib import Path
 
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
+from coupler_rf import FANGGE_NATIVE_OPEN_INGRESS_PAIR
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
                          NATIVE_PARENT_SIGNED, native_controller_record, native_group_record,
@@ -275,6 +276,31 @@ def labels_before_create(trace):
     return len(sent)==len(report)==len(create)==1 and sent[0]<report[0]<create[0]
 
 
+def inspect_open_ingress(uart):
+    scopes = ws63_events(uart, 'QUERY_OPEN_RX_SCOPE')
+    rows = ws63_events(uart, 'QUERY_OPEN_RX_HEADER')
+    if len(scopes) != 1:
+        return dict(complete=False, outcome='controller_ingress_scope_unverified', scope=scopes, headers=rows)
+    scope = scopes[0]
+    valid = (scope.get('version') == '1' and scope.get('scope') == 'controller-llcp-entry' and
+             scope.get('irq') == scope.get('overflow') == '0' and scope.get('count') == str(len(rows)) and
+             len(rows) <= 8)
+    decisions = {'1': 'original_receiver', '2': 'security_rejected', '3': 'invalid_envelope',
+                 '4': 'identity_or_role_rejected', '5': 'queue_full', '6': 'queued'}
+    result = dict(complete=valid, scope=scope, headers=rows, establish=[], other=[])
+    for row in rows:
+        decision = decisions.get(row.get('decision'))
+        if row.get('version') != '1' or row.get('irq') != '0' or decision is None:
+            result['complete'] = False
+        owned = row.get('generation') == scope.get('generation') and row.get('acb') == scope.get('acb')
+        key = 'establish' if row.get('opcode') == '0022' and owned else 'other'
+        result[key].append(dict(row, decision_name=decision, owned=owned))
+    result['outcome'] = ('controller_ingress_incomplete' if not result['complete'] else
+                         'establish_observed_at_entry' if result['establish'] else
+                         'establish_not_observed_at_entry')
+    return result
+
+
 def review(trial):
     plan = json.loads((trial/'plan.json').read_text())
     signed = plan['signed']
@@ -300,7 +326,10 @@ def review(trial):
         channel = verified_snapshot(fangge, 'native-open', native_open_record)
         member = verified_snapshot(fangge, 'native-member', native_member_record)
         link = audio['source'].get('services', {}).get('hi3372_to_ws63')
-        result['open'] = inspect_open(raw[receipt['reset_boundary']['offset']:], link, channel, member, group, controller)
+        current_uart = raw[receipt['reset_boundary']['offset']:]
+        result['open'] = inspect_open(current_uart, link, channel, member, group, controller)
+        if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_NATIVE_OPEN_INGRESS_PAIR:
+            result['open']['controller_ingress'] = inspect_open_ingress(current_uart)
         if signed in NATIVE_MEMBER_TRACE_IMAGES:
             trace = verified_snapshot(fangge, 'native-member-hci', native_member_hci_record)
             result['open']['member_hci'] = trace

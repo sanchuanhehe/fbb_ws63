@@ -99,7 +99,9 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('negotiated group IDs', c.peer_announcer_identity(*group))
         native_open = c.FANGGE_NATIVE_OPEN_PAIR
         self.assertIn('passive native OPEN', c.peer_announcer_identity(*native_open))
-        pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group, native_open)
+        open_ingress = c.FANGGE_NATIVE_OPEN_INGRESS_PAIR
+        self.assertIn('LLCP ingress trace', c.peer_announcer_identity(*open_ingress))
+        pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group, native_open, open_ingress)
         for image, expected in pairs:
             for _, package in pairs:
                 if expected != package:

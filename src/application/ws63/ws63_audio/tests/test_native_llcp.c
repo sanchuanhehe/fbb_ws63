@@ -1658,6 +1658,23 @@ int main(int argc,char **argv)
     ws63_llcp_stats stats;ws63_native_llcp_get_stats(&stats);
     assert(stats.queued==0 && stats.high_water==4 && stats.overflow==1 && stats.acked==2);
     assert(stats.destroyed==2 && stats.invalid==1 && stats.security_rejected==1);
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+    ws63_open_rx_trace trace;
+    irq=1;assert(ws63_native_llcp_open_rx_trace(&trace)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_native_llcp_open_rx_trace(NULL)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_llcp_open_rx_trace(&trace)==AUDIO_OK);
+    assert(trace.count==WS63_OPEN_RX_HEADERS && trace.overflow);
+    assert(trace.entry[0].generation==2 && trace.entry[0].acb==2 && trace.entry[0].opcode==0x22 &&
+           trace.entry[0].length==59 && trace.entry[0].declared==56 && trace.entry[0].expected==59 &&
+           trace.entry[0].decision==WS63_OPEN_RX_QUEUED);
+    assert(trace.entry[1].generation==1 && trace.entry[1].decision==WS63_OPEN_RX_IDENTITY);
+    assert(trace.entry[2].length==58 && trace.entry[2].expected==59 &&
+           trace.entry[2].decision==WS63_OPEN_RX_ENVELOPE);
+    assert(trace.entry[3].decision==WS63_OPEN_RX_SECURITY);
+    const uint8_t legacy[]={0xb2,0,0};
+    unsigned original_fallback=fallback;
+    feed(1,legacy,sizeof(legacy));assert(fallback==original_fallback+1);
+#endif
     assert(ws63_native_llcp_peer_quiescent(peer[0],3)==AUDIO_E_BUSY); /* native host link still present */
     hide_native_peer=1;assert(ws63_native_llcp_peer_quiescent(peer[0],3)==AUDIO_OK);
     assert(ws63_native_llcp_peer_quiescent(NULL,3)==AUDIO_E_ARGUMENT);

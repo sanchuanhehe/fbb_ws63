@@ -106,6 +106,32 @@ static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<
 static uint32_t u32(const uint8_t *p)
 { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 static int iso(uint16_t op) { return op>=0x22 && op<=0x26; }
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+static ws63_open_rx_trace open_rx;
+
+static void open_rx_note(const binding *b,uint16_t acb,uint16_t opcode,uint16_t length,
+    uint8_t declared,uint8_t expected,uint8_t decision)
+{
+    if(!iso(opcode) && opcode!=0xb2 && opcode!=0xb4)return;
+    if(open_rx.count==WS63_OPEN_RX_HEADERS) {
+        if(open_rx.overflow!=UINT32_MAX)++open_rx.overflow;
+        return;
+    }
+    open_rx.entry[open_rx.count++]=(ws63_open_rx_header){
+        b?b->generation:0,acb,opcode,length,declared,expected,decision};
+}
+
+audio_result ws63_native_llcp_open_rx_trace(ws63_open_rx_trace *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();*out=open_rx;osal_irq_restore(k);
+    return AUDIO_OK;
+}
+#define NOTE_OPEN_RX(expected,decision) open_rx_note(b,acb,op,length,p[2],(expected),(decision))
+#else
+#define NOTE_OPEN_RX(expected,decision) ((void)0)
+#endif
 static binding *find(uint16_t acb)
 { for(unsigned n=0;n<LINKS;n++) if(links[n].active && links[n].acb==acb) return &links[n]; return NULL; }
 static void open_count(ws63_open_map_status *s,uint32_t *value)
@@ -1284,19 +1310,26 @@ void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
     uint16_t acb=u16((uint8_t *)env+44);binding *b=find(acb);
     int rejection=((op==3 && length==6) || (op==0x0c && length==5)) && iso(u16(p+3)) && b;
     if(!iso(op) && !rejection) {
+        NOTE_OPEN_RX(0,WS63_OPEN_RX_DELEGATED);
         osal_irq_restore(k);native_evt_task_gle_acb_recv_llcp(env,p,length);return;
     }
     uint16_t count=0;const uint8_t *table=__wrap_evt_task_gle_acb_get_llcp_desc_tbl(&count),*desc=NULL;
     for(unsigned n=0;n<count;n++) if(u16(table+6*n)==op) { desc=table+6*n;break; }
     if(!evt_task_gle_acb_llcp_allowed_rx(env,desc)) {
+        NOTE_OPEN_RX(desc?desc[2]:0,WS63_OPEN_RX_SECURITY);
         ++stats.security_rejected;osal_irq_restore(k);evt_task_gle_acb_send_mic_failure_terminate(acb);return;
     }
     if(!desc || length!=desc[2] || p[2]!=length-3 || !b || b->env!=env || b->dead ||
        b->closing || b->fault || !sender_role(op,(uint8_t)(1u-b->role))) {
+        NOTE_OPEN_RX(desc?desc[2]:0,(!desc || length!=desc[2] || p[2]!=length-3)?
+            WS63_OPEN_RX_ENVELOPE:WS63_OPEN_RX_IDENTITY);
         ++stats.unsupported;uint32_t source=u32((uint8_t *)env+16);
         osal_irq_restore(k);evt_task_gle_acb_send_unknown_rsp(source,source,op);return;
     }
-    if(b->used==SLOTS) { ++stats.overflow;b->fault=AUDIO_E_QUEUE_FULL;osal_irq_restore(k);return; }
+    if(b->used==SLOTS) {
+        NOTE_OPEN_RX(desc[2],WS63_OPEN_RX_FULL);
+        ++stats.overflow;b->fault=AUDIO_E_QUEUE_FULL;osal_irq_restore(k);return;
+    }
     ingress *q=&b->rx[(b->head+b->used)%SLOTS];q->op=op;q->length=(uint16_t)(length-3);
     q->delivery=(ws63_llcp_delivery){.token={.generation=b->generation},.opcode=op};
     if(rejection && (b->lease || b->tx_pending || b->tx_acked) && u16(b->tx)==u16(p+3)) {
@@ -1304,6 +1337,7 @@ void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
             .association=WS63_LLCP_ASSOC_REJECT_CANDIDATE,.owned=b->lease};
     }
     memcpy(q->bytes,p+3,q->length);++b->used;++stats.queued;++stats.received;
+    NOTE_OPEN_RX(desc[2],WS63_OPEN_RX_QUEUED);
     if(stats.queued>stats.high_water) stats.high_water=stats.queued;
     osal_irq_restore(k);
 }

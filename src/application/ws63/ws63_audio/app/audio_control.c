@@ -383,6 +383,20 @@ static audio_result retire_pcm_watch(void)
 }
 #endif
 #if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+static void query_open_ingress_report(void)
+{
+    static ws63_open_rx_trace trace;
+    if(ws63_native_llcp_open_rx_trace(&trace)!=AUDIO_OK)return;
+    osal_printk("[AUDIOCTRL] QUERY_OPEN_RX_SCOPE version=1 generation=%u acb=%u count=%u overflow=%u scope=controller-llcp-entry irq=0\r\n",
+        generation,native_acb,trace.count,trace.overflow);
+    for(unsigned i=0;i<trace.count;++i) {
+        const ws63_open_rx_header *h=&trace.entry[i];
+        osal_printk("[AUDIOCTRL] QUERY_OPEN_RX_HEADER version=1 generation=%u acb=%u opcode=%04x length=%u declared=%u expected=%u decision=%u irq=0\r\n",
+            h->generation,h->acb,h->opcode,h->length,h->declared,h->expected,h->decision);
+    }
+}
+#endif
 static void retire_prehost_control(uint16_t conn)
 {
     if(fault_control_retired || pcm_attached || !pcm_watch)return;
@@ -418,6 +432,9 @@ static void retire_prehost_control(uint16_t conn)
     if(r!=AUDIO_OK)return;
     r=retire_pcm_watch();if(r!=AUDIO_OK)return;
     fault_control_retired=1;
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+    query_open_ingress_report();
+#endif
     parent_entry_report();
     osal_printk("[AUDIOCTRL] PARTIAL_CONTROL_RETIRED generation=%u conn=%u acquired=%u pcm_attached=0 irq=0\r\n",
         generation,conn,attempt_acquired);
@@ -2842,6 +2859,9 @@ void ws63_audio_control_poll(void *unused)
 #endif
         ws63_llcp_stats llcp;ws63_native_llcp_get_stats(&llcp);
         osal_printk("[AUDIOCTRL] LLCP_END close=%d destroyed=%u queued=%u submitted=%u received=%u\r\n",close_result,llcp.destroyed,llcp.queued,llcp.submitted,llcp.received);
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+        query_open_ingress_report();
+#endif
         ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);
 #ifdef WS63_AUDIO_PCM_SESSION
 #if defined(WS63_AUDIO_PEER_DISCOVERY) && !defined(WS63_AUDIO_PEER_SESSION)

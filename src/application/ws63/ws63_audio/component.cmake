@@ -153,6 +153,8 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
                         message(FATAL_ERROR "Passive native OPEN requires the authenticated parent path")
                     endif()
                     list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_QUERY_NATIVE_OPEN=1)
+                    set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_llcp.c
+                        APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_NATIVE_OPEN=1)
                 endif()
                 set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_service_properties.c ${WS63_AUDIO_DIR}/platform/ws63_native_ssap.c
                     APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_RESPONDER=1)

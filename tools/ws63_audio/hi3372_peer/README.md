@@ -473,6 +473,8 @@ done
 
 `--native-label-control` 在同一正式 OPEN 之后加入原厂标签投递及同集合／父连接／成员标签的回调。超时、拒绝、缺失参数及身份冲突均不提交成员创建。此开关包含上面的原始 DLI 追踪。主机夹具再加 `-DHI3372_NATIVE_LABEL_CONTROL`，增加 `member-label-rejected`、`member-label-timeout`、`member-label-foreign` 和 `member-label-missing-parameters`。部署继续使用 286 扇区应用窗口，沿用实际上一版 B4 整段读回。独立判读输出 `open.label_before_create`、`open.hi3372_member_up`、`open.ws63_ready` 和两端清退结果。
 
+309 的 `--query-native-open` 入口候选还在退休后输出 `QUERY_OPEN_RX_SCOPE` 和 `QUERY_OPEN_RX_HEADER`。解析器在 `open.controller_ingress` 中保留记录，区分正常入口拒绝、入队和记录不足。空记录的结论仅限该入口。复用方格已验证部署时，以其原始 `flash3372` 路径及匹配 ELF 调用 `observe_3372.py`，并在新试验 `plan.json` 填写 `hi3372_trial`。该观察会复位方格，309 仍由 `observe_309.py` 单次复位。对 309 新写入的控制候选仍须先用 `--readback-build` 全区比对。
+
 `test_controller_unpack.py` 需要 Clang、LLD 和 `qemu-riscv32-static`。输入为固定版本签名 BT 镜像，输出四张单播组状态动作表，以及原厂／修正命令体、截断、顺序、交叉和混合方式的解包与头部准入结果。它只访问本机文件。
 
 ```sh

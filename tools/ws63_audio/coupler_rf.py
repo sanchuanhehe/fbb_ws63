@@ -118,11 +118,17 @@ FANGGE_NATIVE_OPEN_PAIR = (
     '1b662d0bca36cc1e18fddbb723c4fead3c493f87a9f9aa4368d4184e7a80c9bb',
     'dcf47bb93e9c8f2f5ae0a70127a8b11500eba067340cdfbb7c5b3e682174cdfa',
 )
+FANGGE_NATIVE_OPEN_INGRESS_PAIR = (
+    'b352580717869d90e69a54791000e6d3da18fc9091889fc11ade7d6d51d943cc',
+    '705399a6c8f6f5f7502a081aa1eb44a91f54fd8fdde18b6691652a1e6c9e07ce',
+)
 
 
 def peer_announcer_identity(signed_sha256, package_sha256):
     """Match a single frozen node-2 discovery build and its own FWPKG."""
     pair = (signed_sha256, package_sha256)
+    if pair == FANGGE_NATIVE_OPEN_INGRESS_PAIR:
+        return 'FangGe protected passive native OPEN node2 peer eeef339b8d5c with LLCP ingress trace'
     if pair == FANGGE_NATIVE_OPEN_PAIR:
         return 'FangGe protected passive native OPEN node2 peer eeef339b8d5c'
     if pair == FANGGE_NATIVE_GROUP_PAIR:

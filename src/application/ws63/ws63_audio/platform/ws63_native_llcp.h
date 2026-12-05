@@ -93,6 +93,25 @@ audio_result ws63_native_llcp_control_idle(uint16_t acb,uint32_t generation);
 audio_result ws63_native_llcp_parent_retired(uint16_t acb,uint32_t generation);
 audio_result ws63_native_llcp_poll(void);
 void ws63_native_llcp_get_stats(ws63_llcp_stats *out);
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+/* Header-only evidence for the passive interop probe. Legacy candidate
+ * indices are observed only and still go through the original receiver. */
+enum { WS63_OPEN_RX_HEADERS=8 };
+enum {
+    WS63_OPEN_RX_DELEGATED=1, WS63_OPEN_RX_SECURITY, WS63_OPEN_RX_ENVELOPE,
+    WS63_OPEN_RX_IDENTITY, WS63_OPEN_RX_FULL, WS63_OPEN_RX_QUEUED
+};
+typedef struct {
+    uint32_t generation;
+    uint16_t acb,opcode,length;
+    uint8_t declared,expected,decision;
+} ws63_open_rx_header;
+typedef struct {
+    uint32_t count,overflow;
+    ws63_open_rx_header entry[WS63_OPEN_RX_HEADERS];
+} ws63_open_rx_trace;
+audio_result ws63_native_llcp_open_rx_trace(ws63_open_rx_trace *out);
+#endif
 /* Host-owner snapshot, from a NEW native event after bind, never the initial
  * predicted T fields. Returns BUSY until observed, STALE after100ms. Does not
  * latch the radio clock (unsafe while idle) or claim an E2E timing bound. */

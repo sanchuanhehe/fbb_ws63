@@ -180,6 +180,16 @@ T/XS 10003-2025 附录 A 将 `0x0b` 定义为指令不允许，`0x0f` 为无效�
 
 独立判读仍保留 FAIL。方格本地成员建立与清退已通过，跨端 OPEN 未完成，双向 PCM 源和 E310 采样均为零。原始 309 UART、方格二进制快照、烧录回读和 `independent-label-abi-r1.json` 位于上方同一目录。复现判读使用 `python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py artifacts/ws63-audio/hi3372-peer-air-native-member-label-abi-20261206-r1`。
 
+### 309 的原生 LLCP 入口取证
+
+当前 V2.2.0 路径在 `evt_task_gle_acb_recv_llcp()` 检查安全、完整 59 B 长度、包内 56 B 长度、父连接身份和发送角色，只有入队后才增加 `received`。因此上轮的 `received=0` 也可能来自队列之前的拒绝。固定 BT 镜像另有成员创建消息 `0x4016e`，在 `0x7870c` 对应 `0x6ae6c`。处理函数经过 `0x6adac` 或 `0x6adf4` 时，调用的公共小函数 `0x6b45a` 给出 `0xb2`，调用点随后写入所构造缓冲首字节。现有证据只到构造和后续消息派发，尚无本轮空口字段。只读反汇编与镜像段映射留在上一轮目录的 `controller-create-member.asm`。
+
+沿用 `--query-native-open` 的 309 控制入口。它仅就带完整通用头的所选控制包记录最多八条：代次、ACB、opcode、入口长度、声明长度、期望长度和处理决定。仅检查 `0x22..0x26` 和候选 `0xb2/0xb4`。后两者仍交给原厂入口。没有复制正文，没有更改原校验或处理，也没有活动态输出。日志在控制资源清退后由任务输出。独立工具校验日志数量、代次、溢出和判别原因。零条记录只限定该观察入口和筛选范围。
+
+309 候选签名 `b352580717869d90e69a54791000e6d3da18fc9091889fc11ade7d6d51d943cc`、包 `705399a6c8f6f5f7502a081aa1eb44a91f54fd8fdde18b6691652a1e6c9e07ce`、ELF `d0ee39018664bed21993e519a06b2cba7b4a2f59a4eaf9c304bcc133901c39fb`。同一方格镜像和角色，仅把 309 应用范围增加一扇区至 `[0x230000,0x3bb000)`。扩展扇区以 AP1 双读保存当前内容，SHA-256 `d159aaee00f911f50395e4f82068ca401f9412ed0b191959987f8799b1c50e11`，与旧原厂备份该扇区不同，恢复上一部署应使用该现场读回和上一版的全应用读回。完整镜像回读后才执行一次 30 秒控制观察，继续保持 PCM 源和 IQ 为零。证据目录为 `artifacts/ws63-audio/hi3372-peer-air-native-open-ingress-20261206-r1/`。
+
+309 完整 SDK 构建及实际 ELF 符号检查通过。八个 ASan/UBSan 主机测试通过，沙箱的 ptrace 限制下关闭 LeakSanitizer，未执行泄漏检查。83 个方格工具测试、13 个部署限制测试通过。候选按上一节的 309 构建参数复现，构建目录保留 `driver-command.json`，解析命令沿用同一 `compare_native_parent.py`。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM

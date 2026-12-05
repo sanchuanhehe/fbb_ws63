@@ -1,13 +1,31 @@
 import struct
 import unittest
 
-from compare_native_parent import (inspect_auth, inspect_controller, inspect_group, inspect_open, inspect_parent,
+from compare_native_parent import (inspect_auth, inspect_controller, inspect_group, inspect_open, inspect_open_ingress, inspect_parent,
                                    labels_before_create, native_command_result)
 from observe_3372 import native_member_hci_record, native_member_record, native_open_record
 from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_ingress_distinguishes_empty_rejection_and_dropped_observations(self):
+        scope = (b'[AUDIOCTRL] QUERY_OPEN_RX_SCOPE version=1 generation=1 acb=0 count=0 overflow=0 '
+                 b'scope=controller-llcp-entry irq=0\n')
+        valid = inspect_open_ingress(scope)
+        self.assertTrue(valid['complete'])
+        self.assertEqual(valid['outcome'], 'establish_not_observed_at_entry')
+        row = (b'[AUDIOCTRL] QUERY_OPEN_RX_HEADER version=1 generation=1 acb=0 '
+               b'opcode=0022 length=60 declared=57 expected=59 decision=3 irq=0\n')
+        full = scope.replace(b'count=0', b'count=1')
+        rejection = inspect_open_ingress(full+row)
+        self.assertEqual(rejection['outcome'], 'establish_observed_at_entry')
+        self.assertEqual(rejection['establish'][0]['decision_name'], 'invalid_envelope')
+        foreign = inspect_open_ingress(full+row.replace(b'generation=1', b'generation=0'))
+        self.assertFalse(foreign['establish'])
+        self.assertFalse(foreign['other'][0]['owned'])
+        for invalid in (b'',full,full.replace(b'overflow=0', b'overflow=1')+row):
+            self.assertFalse(inspect_open_ingress(invalid)['complete'])
+
     def test_label_completion_is_required_before_the_actual_create(self):
         send = dict(stage='send',opcode=0x280f)
         complete = dict(stage='label_report',status=0,parameters_present=True)
