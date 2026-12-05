@@ -108,6 +108,47 @@ def ws63_events(raw, tag):
             for line in raw.splitlines() if line.startswith(prefix)]
 
 
+def offline_primary_requests(raw, station):
+    """Decode the bounded native SSAP observation for one unambiguous parent lifetime."""
+    output = {"scope": "offline captured native SSAP ingress only", "requests": []}
+    def positions(tag):
+        prefix = b"[AUDIOCTRL] " + tag.encode() + b" "
+        return [(i, ws63_events(line, tag)[0]) for i, line in enumerate(raw.splitlines(), 1)
+                if line.startswith(prefix)]
+
+    watches, bounds, parents = positions("PREBIND_WATCH"), positions("BOUND"), positions("CONNECTION")
+    if (station.get("address_handoffs") != 1 or station.get("handoff_address") != FANGGE or
+            len(watches) != 1 or len(bounds) != 1 or len(parents) != 2):
+        return dict(output, outcome="ambiguous_parent_lifetime")
+    (watch_line, watch), (bound_line, bound) = watches[0], bounds[0]
+    (up_line, up), (down_line, down) = parents
+    gen, conn = str(station.get("generation")), str(station.get("local_conn"))
+    lcid = bound.get("lcid", "")
+    if (watch.get("generation") != gen or bound.get("generation") != gen or
+            not re.fullmatch(r"[0-9]{1,5}", lcid) or int(lcid) > 65535 or
+            up.get("id") != conn or down.get("id") != conn or up.get("state") != "1" or
+            down.get("state") != "2" or not watch_line < up_line < bound_line < down_line):
+        return dict(output, outcome="ambiguous_parent_lifetime")
+    for line, row in positions("SERVICE_DB_WIRE"):
+        if (row.get("lcid") != lcid or row.get("irq") != "0" or
+                not bound_line < line < down_line):
+            continue
+        payload = row.get("pdu", "")
+        if row.get("length") != "6" or not re.fullmatch(r"04[0-9a-fA-F]{10}", payload):
+            continue
+        pdu = bytes.fromhex(payload)
+        control = pdu[1]
+        scope = (control >> 3) & 3
+        first, last = int.from_bytes(pdu[2:4], "little"), int.from_bytes(pdu[4:6], "little")
+        if (control & 7) != 1 or (control & 0xc0) or scope == 3 or not 0 < first <= last:
+            continue
+        output["requests"].append(dict(uart_line=line, pdu=payload, lcid=int(lcid),
+                                       generation=int(gen), parent=int(conn), control=control,
+                                       entry_scope=("standard", "vendor", "mixed")[scope],
+                                       multiple_responses=bool(control & 0x20), first=first, last=last))
+    return dict(output, outcome="observed" if output["requests"] else "unobserved")
+
+
 def reverse(raw):
     handoffs = [r for r in ws63_events(raw, "DEVICE_SERVER_HANDOFF") if r.get("type") == "0" and
                 r.get("address") == FANGGE and r.get("known_peer_only") == "1" and r.get("irq") == "0"]
@@ -235,6 +276,7 @@ def summarize(trial):
                 discovery=scan, two_endpoint_connection_observed=bound, hi3372_to_ws63=client_result,
                 ws63_to_hi3372=server_result,
                 ws63_passive_mtu=mtu,
+                offline_recovered_primary_requests=offline_primary_requests(uart[start:], server_result),
                 ws63_incoming_server_observation=ingress, client_authenticated_services_found=found,
                 authenticated_primary_services_confirmed=(found and corroborated and mtu["outcome"] in
                     ("not_instrumented", "mtu_confirmed_by_client_and_server")),

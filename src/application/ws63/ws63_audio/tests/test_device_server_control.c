@@ -186,13 +186,27 @@ int main(void)
     assert(responder.pair_status==3 && responder.auth_status==4 && !responder.auth_info);
     query_authenticated(17,&p,0,&formal);
     assert(responder.authenticated==2 && responder.auth_info && !responder.auth_status);
-    const uint8_t primary[]={4,1,1,0,255,255};
+    uint8_t primary[]={4,0x11,1,0,255,255}; /* fifth FangGe round: mixed scope */
     ws63_query_responder_ingress(generation-1,3,primary,sizeof(primary));
     ws63_query_responder_ingress(generation,3,primary,2);
     assert(!responder.queries && responder.invalid==1);
     ws63_query_responder_ingress(generation,3,primary,sizeof(primary));
     ws63_query_responder_ingress(generation,4,primary,sizeof(primary));
     assert(responder.invalid==2 && responder.queries==1 && responder.first==1 && responder.last==65535);
+    assert(responder.first_control==0x11 && responder.lcid==3);
+    for(unsigned scope=0;scope<3;scope++)for(unsigned mode=0;mode<2;mode++) {
+        primary[1]=(uint8_t)(1u|(scope<<3)|(mode<<5));
+        ws63_query_responder_ingress(generation,3,primary,sizeof(primary));
+    }
+    const uint8_t ignored[]={2,3,4,0x13}; /* other structure types */
+    for(unsigned i=0;i<sizeof(ignored);i++) {
+        primary[1]=ignored[i];ws63_query_responder_ingress(generation,3,primary,sizeof(primary));
+    }
+    const uint8_t reserved[]={0x19,0x39,0x41,0x81};
+    for(unsigned i=0;i<sizeof(reserved);i++) {
+        primary[1]=reserved[i];ws63_query_responder_ingress(generation,3,primary,sizeof(primary));
+    }
+    assert(responder.queries==7 && responder.invalid==6 && responder.first_control==0x11);
     deadline=15000;
     assert(query_responder_wait(0,1,14999)==AUDIO_E_BUSY);
     assert(query_responder_wait(0,1,15000)==AUDIO_E_TIMEOUT);

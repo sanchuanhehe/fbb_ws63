@@ -2817,6 +2817,7 @@ def main():
         'device_discovery_only':a.device_discovery and not (a.device_connect or a.device_server),
         'query_responder_passive_mtu':a.query_responder_passive_mtu,
         'query_responder_version':1 if a.query_responder else 0,
+        'query_responder_primary_observation_version':2 if a.query_responder else 0,
         'device_server_version':2 if a.device_server else 0,
         'device_server_peer_sdk_order':(a.device_server_peer or '026300000001') if a.device_server else None,
         'native_ssap_handoff_version':2*int(bool(a.control_node)),

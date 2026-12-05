@@ -1423,3 +1423,23 @@ ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-query-responder-host -R k
 在新签名镜像的最终代码中，`gle_ssap_create_tl_link_by_addr`（0x36ca70）设置状态 2，取本地 MTU 配置、建立链路并返回。这个入口没有主动发送信息请求。控制任务也没有调用客户端的 `ssapc_exchange_info_req`。接到对端的请求后，已有 `__wrap_ssaps_exchange_info_req_handle` 校验可选字段并将内部视图交给原厂 `ssaps_exchange_info_req_handle`（0x36c876）。原厂更新协商 MTU，在空闲状态且成功分配 PDU 时构造 6 字节响应（opcode 3、mask 3、协商 MTU、版本 0x0101），在 0x36c97c 经 `cs_tl_trans_init` 提交；0x36c948 派发服务器事件 11。其他原厂分支也能到达该本地事件，包括应答分配失败。是否到达客户端需看方格的正式完成回调；配对、鉴权、0605/0606 发现及 PCM 继续分别验收。
 
 候选证据目录为 `artifacts/ws63-audio/build-fangge-peer-mtu-309-20261205-r1/`。签名应用 SHA-256 为 `57b1c18827437a81e84883357e2d7ac44426427b5071b5fae2866dbff22db372`，FWPKG 为 `f29f7063a77b73986bf4fbb336b89862094027b5a6ad943d8afc536a3d9f3104`。签名内地址及部署范围分别为 `eeef339b8d5c`、`[0x230000,0x3b1000)`。复现时采用同目录 `driver-command.json` 的参数并换用空产物目录。主机复用上节 CMake 配置，新增目标 `test_known_peer_passive_mtu`，三组实际 C 回调测试 3/3 通过；部署工具 13/13 通过。SDK 编译、签名和最终代码调用检查通过。软件冻结阶段未操作设备，后续实板轮次使用该签名独立登记。
+
+### 第五轮主服务查询的逐字段复核
+
+方格签名应用 `4de5f201…` 和 309 的 `57b1c188…` 实际完成单端发起的 MTU 交换（两端回调状态 0、251）、配对和鉴权。方格原厂客户端收到 3 条服务记录，0605 对应句柄 16～20，0606 对应 21～27，完成状态为 0、类型为 1。309 的旧版 `QUERY_RESPONDER_END` 却报告 0 条主服务请求。两板此轮没有产生 PCM。原始失败与分项判据保存在 `artifacts/ws63-audio/hi3372-peer-air-server-mtu-20261205-r1/independent-services-r1.json`，其中 `client_authenticated_services_found=true`、`authenticated_primary_services_confirmed=false`。
+
+**漏计发生在 309 的入站观察器。** 在 `57b1c188…` 的最终代码中，0x27bee6 将当前 watch 的代次、报文 LCID、指针和长度传给 `ws63_query_responder_ingress`（0x252d3c），随后才决定是否交给原厂。绑定沿用已有 watch 和同一代次，`pcm_watch` 在安全退休后才清除。原观察器要求控制字节整体等于 1。原厂在 0x369eb6 检查此请求长度为 6 B，在 0x369ebc 仅取控制字节低三位识别结构类型，并另行处理标志位。
+
+该轮 `observe/23121309.uart.bin`（SHA-256 `68056fb70636341b9084873c2c5f81653db1f92b05b0aaeb2f4c792582b735c9`）只有一次 watch、连接和绑定。原始行 60 是 generation 1 的 watch，行 72 是父连接 0，行 76 是 generation 1 绑定 LCID 0。行 78 的借用报文为 `04 11 01 00 ff ff`，早于行 81 断链。行 106 的退休记录把 generation 1 的父连接 0 关联到已核实的公开地址 `eeef339b8d5c`。两个 0 来自各自的正式句柄记录。
+
+| T/XS 20001 V1.2.0 §7.4.4.4 表 54 字段 | 本轮接收值 |
+|---|---|
+| 操作码 | 0x04，SSAP_FIND_STRUCTURE_REQ |
+| 控制字节 0x11 的 bits 2:0 | 1，首要服务 |
+| bits 4:3 | 2，标准与厂商混合条目 |
+| bit 5、bits 7:6 | 单次响应，保留位均为 0 |
+| 起始及结束句柄，小端 | 0x0001、0xffff |
+
+`compare_services.py` 在原有双端身份和捕获校验后单列 `offline_recovered_primary_requests`。它从上述单次绑定内的实际字节独立解出 1 条请求；该有界采样无法统计所有 SSAP 流量。使用同目录旧原始输入生成 `independent-primary-control-reread.json`，除附加字段外，与原 FAIL JSON 逐项相同。复现命令 `python3 tools/ws63_audio/hi3372_peer/compare_services.py artifacts/ws63-audio/hi3372-peer-air-server-mtu-20261205-r1` 应返回原判据的退出码 1。
+
+独立候选仅调整入站观察。它按表 54 分类混合、标准或厂商范围并保留首条原始控制字节，在终态以 `QUERY_RESPONDER_END version=2` 输出。查找类型、范围、两个保留位或保留条目类型分别检查；原厂继续处理实际请求、返回结果及检查权限。签名应用 `d960ae8c0b30a0d5ced78b85eabf4c1cdd12f786dc7f5f4576266f5ca2ac300b`，FWPKG `b7e385fabb4f49776e5444fa9109da0272ac861da97a3968951ab91036d4febc`。SDK 构建、最终入站/角色调用审计通过，三个主机 ASan/UBSan 回归和十个服务对账测试通过。构建及复现参数在 `artifacts/ws63-audio/build-fangge-primary-control-309-20261205-r1/`。该修订镜像实板 0 轮，下一轮能力读取沿用已部署的 309 签名。

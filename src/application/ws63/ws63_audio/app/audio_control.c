@@ -766,7 +766,7 @@ static __attribute__((noinline)) audio_result device_connect_parent(uint16_t id,
 static struct {
     uint32_t paired,authenticated,auth_status,pair_status,foreign,queries,invalid;
     uint16_t first,last,lcid;
-    uint8_t auth_info,disconnect_reason,reported;
+    uint8_t auth_info,disconnect_reason,reported,first_control;
 } responder;
 #ifdef WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU
 static struct {
@@ -811,18 +811,21 @@ void __attribute__((noinline)) ws63_query_responder_ingress(uint32_t gen,uint16_
 {
     /* Native adapter holds the watch lock. Count only ordinary range primary
      * service requests; the original native dispatcher receives them intact. */
-    if(!p || n<2 || p[0]!=4 || p[1]!=SSAP_FIND_TYPE_PRIMARY_SERVICE || !gen ||
+    if(!p || n<2 || p[0]!=4 || (p[1]&7u)!=SSAP_FIND_TYPE_PRIMARY_SERVICE || !gen ||
         gen!=generation || !pcm_watch)return;
     uint16_t first=0,last=0;
     if(n==6) {
         first=(uint16_t)(p[2]|((unsigned)p[3]<<8));
         last=(uint16_t)(p[4]|((unsigned)p[5]<<8));
     }
-    if(!first || last<first || (responder.queries && responder.lcid!=id)) {
+    /* T/XS 20001 table 54. Bits 4:3 select the entry scope; 3 is
+     * reserved. Bit 5 selects the response mode, bits 7:6 are reserved. */
+    if((p[1]&0xc0u) || (p[1]&0x18u)==0x18u || !first || last<first ||
+       (responder.queries && responder.lcid!=id)) {
         if(responder.invalid!=UINT32_MAX)++responder.invalid;
         return;
     }
-    if(!responder.queries){responder.first=first;responder.last=last;responder.lcid=id;}
+    if(!responder.queries){responder.first=first;responder.last=last;responder.lcid=id;responder.first_control=p[1];}
     if(responder.queries!=UINT32_MAX)++responder.queries;
 }
 static __attribute__((noinline)) audio_result query_responder_wait(unsigned down,unsigned connected,uint64_t t)
@@ -842,10 +845,10 @@ static void query_responder_report(void)
         responder_mtu.generation,responder_mtu.conn,responder_mtu.events,responder_mtu.status,
         responder_mtu.present,responder_mtu.mtu,responder_mtu.version,responder_mtu.foreign,responder_mtu.conflict);
 #endif
-    osal_printk("[AUDIOCTRL] QUERY_RESPONDER_END version=1 generation=%u conn=%u state=%u down=%u reason=%u pair_events=%u pair_status=%u auth_events=%u auth_status=%u auth_info=%u foreign=%u primary_requests=%u invalid=%u request_lcid=%u first=%u last=%u scope=server-local-not-client-completion irq=0\r\n",
+    osal_printk("[AUDIOCTRL] QUERY_RESPONDER_END version=2 generation=%u conn=%u state=%u down=%u reason=%u pair_events=%u pair_status=%u auth_events=%u auth_status=%u auth_info=%u foreign=%u primary_requests=%u invalid=%u request_lcid=%u first=%u last=%u first_control=%u scope=server-local-not-client-completion irq=0\r\n",
         generation,device_server.parent,stage,device_server.down,responder.disconnect_reason,
         responder.paired,responder.pair_status,responder.authenticated,responder.auth_status,responder.auth_info,
-        responder.foreign,responder.queries,responder.invalid,responder.lcid,responder.first,responder.last);
+        responder.foreign,responder.queries,responder.invalid,responder.lcid,responder.first,responder.last,responder.first_control);
 }
 #endif
 #ifdef WS63_AUDIO_DEVICE_SERVER

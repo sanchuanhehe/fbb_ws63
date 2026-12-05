@@ -1,6 +1,6 @@
 """Synthetic branches of the read-only client/server evidence verdict."""
 import unittest
-from compare_services import PEER, UNSET, forward, passive_mtu, primary, responder, reverse
+from compare_services import FANGGE, PEER, UNSET, forward, offline_primary_requests, passive_mtu, primary, responder, reverse
 
 
 def good():
@@ -16,6 +16,28 @@ def good():
 
 
 class Services(unittest.TestCase):
+    def test_offline_primary_requires_real_bytes_inside_unique_binding(self):
+        raw = (b"[AUDIOCTRL] PREBIND_WATCH generation=2\n"
+               b"[AUDIOCTRL] CONNECTION id=17 state=1\n"
+               b"[AUDIOCTRL] BOUND lcid=0 generation=2\n"
+               b"[AUDIOCTRL] SERVICE_DB_WIRE lcid=0 length=6 pdu=04110100ffff irq=0\n"
+               b"[AUDIOCTRL] CONNECTION id=17 state=2\n")
+        station = dict(address_handoffs=1, handoff_address=FANGGE, generation=2, local_conn=17)
+        decode = lambda data: offline_primary_requests(data, station)
+        row = decode(raw)["requests"][0]
+        self.assertEqual((row["first"], row["last"], row["entry_scope"], row["lcid"], row["parent"]),
+                         (1, 65535, "mixed", 0, 17))
+        self.assertFalse(row["multiple_responses"])
+        for changed in (b"04190100ffff", b"04510100ffff", b"04130100ffff", b"041101000000", b"04110100ff"):
+            self.assertFalse(decode(raw.replace(b"04110100ffff", changed))["requests"])
+        for data in (raw + raw, raw.replace(b"id=17 state=1",b"id=16 state=1"),
+                     raw.replace(b"lcid=0 length", b"lcid=17 length"),
+                     raw.replace(b"BOUND lcid=0 generation=2", b"BOUND lcid=0 generation=3"),
+                     raw.replace(b"irq=0", b"irq=1")):
+            self.assertFalse(decode(data)["requests"])
+        lines = raw.splitlines(keepends=True)
+        self.assertFalse(decode(b"".join(lines[:3]+[lines[4],lines[3]]))["requests"])
+
     def test_server_mtu_is_independent_of_local_client_info_and_version_padding(self):
         raw = (b"[AUDIOCTRL] QUERY_MTU_END version=1 generation=2 conn=0 events=1 status=0 present=1 "
                b"mtu=251 callback_version=0 foreign=0 conflict=0 initiator=peer irq=0\n")
