@@ -39,3 +39,18 @@ python3 tools/ws63_audio/hi3372_peer/fota.py ../hi3372/headset \
 `ota_device_manager_adapter.c` 可在快照无已连接从机时选择 ONLY_MASTER。`upg_master_prepare_detail` 在该模式直接向主机应答；仍使用双阶段的传输布局。第一个准备报文的 `file_len` 用于尾部 TX 暂存，`erase_size - file_len` 用于 RX 包。初始 `left_pkg_len` 固定取 TX 长度，正常 TX 阶段完成后才会改用 RX 长度并将写偏移置零。未确认存在厂商支持的“首包直接 RX”的主机路径。对无从机、仅更新本机 ACPU 的完整上位机事务，还需确认两阶段的文件和应答契约。本次只生成升级文件，未向设备发起 HID 版本查询、准备、传输或重启。
 
 原厂 AT `whitelist_pair` 忽略附带地址。地址必须另行写入白名单，`ux_bs_filter.c` 仅在 `CONFIG_ENABLE_WHITELIST_WRITE_NV` 下写 NV；所查 headset SDK 未启用该选项。AT `pair_info` 遍历 UX 设备管理器链表并筛选 `UX_PAIR_STATE_PAIRED`，LiveMic `remote_has_paired_device` 则查独立的 88B 项目及状态字段。其配对启动分支可能删除先前绑定。AT 所示空列表不能覆盖这条分支的原厂状态，故保留 r4 通用主动扫描方案，本轮未调用 stock 配对。
+
+## 方格板的 Flash 维护边界
+
+本次只读核对 SDK、原厂工具说明、候选 ELF 及既有实板记录。原厂《Hi3372V100R001 升级开发指南》图 1-1 的步骤 3～5 分为本地暂存包、验证包、重启到 SSB（Flashboot）安装、完成后重启。`headset/application/melody/demo_bmic_rx/ota_app/ota_upgrade_usb_processor.c` 调用 prepare、同步写包及 request_upgrade(false)，后者在 `middleware/utils/update/storage/upg_storage.c:324` 按构建选项校验并设置升级标志。`middleware/chips/socmn2/update/common/upg_common_porting.c:186` 的重启函数记录原因后发起芯片重启，`upg_watchdog_kick` 调底层喂狗。staging 和目标 ACPU 安装属于不同阶段。
+
+《Hi3372V100R001 BurnTool工具 使用指南》§3.1 给出启动打断、传送 Loader 和工具 Reset，还单列单线 Flashboot 的 Auto burn 方式。SDK 的 `headset/interim_binary/socmn2/boot/{flashboot_signed.bin,loaderboot_signed.bin}` 为已签名镜像，对应 SHA-256 分别为 `6c815544df3f53ab3effe2600a35b46cfcbe499e9f7d784da445413b19bd5c37`、`17bdfb240dc2e5b8ff5dbaa0c98b60adb1355c2ca467c6dfe03608a1775c8d03`。实板主备 Flashboot 的镜像头声明长度和正文摘要均与 SDK 对照相符，见 `artifacts/ws63-audio/hi3372-peer-profile-20261205/flashboot-ident/result.json`。发布件未附这两个引导程序的对应完整源代码。现有记录没有证明此次实板已进入其正常烧写会话。
+
+| 核对对象 | 本机依据（源码位置相对 headset） | 实际可证范围 |
+|---|---|---|
+| BT 和音频域 | `middleware/chips/socmn2/pm/pm_porting/pm_control.c:96`、`:121`、`:164`；`drivers/chips/socmn2/include/shared/socmn2_lp_ctl_{bt,audio}_rb_reg_offset{,_field}.h` | 正常运行的 PM 所有者有独立的 BT、音频域掉电及拉起接口。两个掉电函数无完成回读。BT 的 `LP_CTL_BT_STS_3` 和 DSP 的 `LP_CTL_AUDIO_STS_1` 各有 CPU/CRG/LGC 低有效复位状态；还应分别核对域电源和隔离状态。PM 缓存值仅代表软件记录。 |
+| MCPU 看门狗 | `drivers/drivers/hal/watchdog/v151/hal_watchdog_v151.c:46`、`:112`、`:140`；`drivers/drivers/driver/watchdog/watchdog.c:185` | v151 HAL 有真实关闭、按模式启用／喂狗和请求锁存倒计数的操作。公共低功耗 suspend 直接返回成功。BT 寄存器表的 `CORE_DBG_WDT_HALT_EN` 属于 BT。HiSpark Studio 的 `resources/connect/CFBB/socmn2/connectCore.JLinkScript`（SHA-256 `6b4d2e85688b64a2bde8aeb1e37a52c13cacd6fc657c2c0b0f522d6cca209dfc`）初始化中有明确注释用于 chip watchdog 的写入；该脚本没有配套的状态读回、旧值保存和退出恢复。 |
+| DMA 及 Flash | `drivers/drivers/hal/dma/v151/hal_dmac_v151.c:486`、`:626`；同目录 `hal_dmac_v151_regs_def.h:241`；`drivers/drivers/hal/sfc_v2/hal_sfc_v150_regs_op.h:70` | DMA 低功耗 suspend 直接成功，resume 会重置控制器。V151 为 M/SDMA 各通道提供 enable、active 状态。SFC 的 bus DMA 有独立的完成条件，NOR 另有 WIP。单次全部空闲无法证明下一时刻没有新请求。 |
+| OpenOCD | `../hs-openocd-hi3372` 的 `2fbd2b7`，`opensource/openocd/doc/hi3372.md` 和 `src/flash/nor/hi3372.c` | 驱动核对 NOR/SFC busy 与保护、按页写、保存恢复 SFC 命令窗口、从 NOR 间接校验。全程独占 SFC 且其他核与 DMA 均静止属于其调用前提。该版本在方格板完成读回，擦写及恢复只做过主机模型验证。 |
+
+原 `startup-quiescence/verdict.json` 记录了 MCPU 停在 ROM 时的一段 4 KiB 间接 NOR 读取。期间 BT 状态改变，看门狗锁存读数从 1019845 变为 839719，三次 M/SDMA enabled 和 SFC DMA 采样均为零。本轮仅复核记录，未操作板子。若走运行态 FOTA 或 BurnTool，应保留正常打断／包校验、安装结果、重启和应用身份读回。若另做调试器 Flash 资格验证，还需要跨整个操作窗口以及失败退出期间的所有者静止、看门狗状态、域状态和恢复证据。
