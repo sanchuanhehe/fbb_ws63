@@ -149,3 +149,20 @@ PYTHONPATH=tools/ws63_audio/hi3372_peer python3 -c 'import sys; from pathlib imp
 本候选以方格 `demo_bmic_rx` 的 `libbth_gle.a`（SHA-256 `b770a1dcf59fda2093624e87f38f586d2b53b0ee3ab387b4536d9034df330780`）为界。两个相关对象分别为 `gle_sample_ssap_client.c.obj`（`ff110ba1…`）和 `sle_srv_ssap_client.c.obj`（`243306e3…`）。请求字段位于 0、2、4、6。原厂样例对发现结果从 0、2 读取句柄，从 4 读取 UUID 长度，短 UUID 位于结果偏移 19、20。同版 SDK 的 `sle_ssap_stru.h` 定义主服务查询与原厂 UUID 结构，配套 `sle_connection_manager.h` 定义 CM 的三项配对/鉴权回调。原厂协议栈仍执行服务发现和安全流程。
 
 `native-discover-309-r1` 已完成 SDK 构建和签名，ACPU SHA-256 为 `4de5f201b56678b218af8531f6695e86d632f067d9382c0952f102452b4d94f9`。13 个独立启动的 ASan/UBSan 主机夹具覆盖两端发起配对、已绑定连接认证、错误身份及迟到回调、缺认证、配对失败、服务遗漏、重复或重叠、错误 UUID 基底、错误终态、断链、注册与退休边界；原连接夹具也已通过。真实 C 执行状态机，协议应答、时间和硬件由夹具提供。签名、来源、原始夹具记录和反汇编保存在 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-discover-309-r1/`。本阶段新候选上板 0 轮，正式配对、服务发现和 PCM 回调均待硬件验证。WS63 查询候选的固定对端为 `1175a496ea17`，其构建未启用加密 PCM；实际是否完成这一轮安全交互也需保留双方现场。构建、主机复现和快照解码命令见 [Hi3372 工具说明](../../tools/ws63_audio/hi3372_peer/README.md)。
+
+## 签名 ACPU 实装与首次跨芯片连接，2026-12-05
+
+方格 P2 安装来自 `bf30cebe2` 的签名连接候选 `bf339ce773b4ee31563aa8f459e3cb6fda448bc6ddd6dbf7082c56cad6e466ec`。写前 B4 读回 280 个扇区与原厂备份相同，写后 B4 导出和重启后 HSLink 的 18 段 XIP 导出均与预期的 1,146,880 B 逐字节相同。范围为应用偏移 `[0x2d000,0x145000)`，整段 SHA-256 为 `4f40eea46c9bbdb8feb1b29e85e2341baa6d55a17cb87f6ee8eecd0d0eec16fd`，含末扇区 3904 B 原数据。原厂 loader 的正常 0x87 重启后，通过应用独有的 RAM 记录确认运行到了星闪栈及其扫描回调。首次启动在 309 准备好之前，只计单板启动检查。WS63 J-Link 23121309 的服务端签名镜像为 `74454d1e36f06129bc787a2c56b6ba54d6061a778b28c3fe5dc27dab92b1fed3`，AP1 独立读回含填充的 1,576,960 B，全部匹配。
+
+一轮同步开窗，观察约 30 秒。Hi3372 完成一次 2 秒配置的主动扫描，正式回调收到 36 份报告，其中两个不同内容、34 份重复、非法和溢出均为零。目标公有地址为 `026300000002`。28 B 广播包含部分标准服务列表 0605/0606、表 89 用途位图 1/1/1。11 B 查询响应的名称为 `WS63AUDIO`。两份均为完整数据，RSSI 为 −49 dBm。Hi3372 的原生连接请求返回 0，连接和断开各一次，本地句柄 1，断开原因原值 17，未超时。309 也报告连接与断开各一次，本地句柄 0。
+
+309 的已知对端夹具只接纳公有地址 `1175a496ea17`，本轮连接回调摘要打印 `ee:**:**:**:8d:5c`，服务端出现 `device_server_radio / 0xfffffffd / stage 14`。这两个地址即使只比首尾可见字节也不匹配。旧验收器未收到退休阶段的发送端 LOCAL 报告，判定仍为 `missing or ambiguous announcer record`。Hi3372 原生扫描结果能独立解出上述两个报文，本轮没有发送端与接收端完整报文的双端比对。应用候选只试发现和原生连接。配对、认证、连接后服务发现、PCM 生成／交付／消费均未验收，源运行 0 秒，E310 未采样。
+
+原始目录以 `artifacts/ws63-audio/` 为根。方格写前、写后及串口协议在 `hi3372-peer-profile-20261205/loader-acpu-install-r1/`，跨接口整段读回在 `hi3372-connect-nor-span-r1/candidate-xip-r1/`。本轮部署计划、309 烧录及回读、两端输出和独立解码在 `hi3372-peer-air-native-connect-20261205-r1/`，其中 `observed-3372/` 为真实扫描和连接回调快照，`observe/` 为 309 原始 UART，`strict-discovery.json` 保留原判据，`independent-r1.json` 保存分项结果。可用下列命令复核。
+
+```sh
+trial=artifacts/ws63-audio/hi3372-peer-air-native-connect-20261205-r1
+python3 tools/ws63_audio/hi3372_peer/read_record.py "$trial/observed-3372/discovery.bin"
+python3 tools/ws63_audio/hi3372_peer/read_connection.py "$trial/observed-3372/connection.bin"
+python3 tools/ws63_audio/hi3372_peer/compare_discovery.py "$trial/observe" "$trial/observed-3372/discovery.bin"
+```
