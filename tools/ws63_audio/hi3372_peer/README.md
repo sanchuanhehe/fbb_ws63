@@ -305,3 +305,5 @@ python3 "$peer/loader_download.py" "$backup" "$candidate" --from-connect "$paren
 ```
 
 首张 `native-connect-309-r1` 使用其自己的签名文件并省略 `--from-connect`。回滚包对应 `restore`。缺少成功事件、整段不匹配、遗留二进制应答、错误镜像或错误前任均会终止。独立 `boot` 输出本轮前置读取和串口，两个入口均记录发送字节、复位前残留文本、其后最多 12 s／64 KiB 的 P2 输出及单调时钟读取批次。无关 ACK、错误 CRC、拒绝或无应答时保留现场，不自动再发。启动后需另用相符 ELF 的 RAM 记录确认应用、连接、鉴权与服务状态。
+
+同一观察器也可选 `native-discover-309-r1`。提供 `--service-elf` 时，第二个位置参数改为本次官方 loader 完成写入后 B4 整段读回所在目录，内含 `before.bin`、`after.bin` 和 `events.jsonl`。工具核对旧版整段、已签名的 `4de5f201…` 应用、原扇区末 272 B、ELF `ca9b27dd…` 及实际完成应答。将本次正常 loader 重启的 `tx.bin`、`rx.uart` 和 `result.json` 保存在本轮的 `hi3372-first-boot/`。在应用普通启动、扫描结束后先加 `--boot-check`，只作一次短暂只读检查。拿到该版本发现、连接及 144 B 服务任务的有效 RAM 对象后，再按同一命令移除 `--boot-check` 开窗。服务快照区分配对、鉴权和 0605／0606 的真实发现回调，不能证明 PCM 内容交付。

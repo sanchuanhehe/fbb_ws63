@@ -9,6 +9,36 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def test_service_release_needs_matching_elf_and_completed_loader_readback(self):
+        sha = lambda data: hashlib.sha256(data).hexdigest()
+        before = bytes(0x118000)
+        signed = bytes([0x11])*1146608
+        after = signed + before[len(signed):]
+        events = [dict(stage='loader-completed', result=0x5a),
+                  dict(stage='readback-confirmed', bytes=len(after), sha256=sha(after))]
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(o, SERVICE_ELF=sha(b'elf'), FULL=sha(before),
+                                                                 SERVICE_FULL=sha(after), SERVICE_SIGNED=sha(signed)):
+            directory = Path(tmp)
+            elf = directory/'application.elf'
+            elf.write_bytes(b'elf')
+            (directory/'before.bin').write_bytes(before)
+            (directory/'after.bin').write_bytes(after)
+            receipt = directory/'events.jsonl'
+            receipt.write_text(''.join(json.dumps(e)+'\n' for e in events))
+            o.service_install(directory, elf)
+            for invalid in (events[:1], [dict(events[0], result=0xa5), events[1]],
+                            [events[0], dict(events[1], bytes=len(after)-1)]):
+                receipt.write_text(''.join(json.dumps(e)+'\n' for e in invalid))
+                with self.assertRaises(ValueError):
+                    o.service_install(directory, elf)
+            receipt.write_text(''.join(json.dumps(e)+'\n' for e in events))
+            (directory/'after.bin').write_bytes(after[:-1]+b'x')
+            with self.assertRaises(ValueError):
+                o.service_install(directory, elf)
+            elf.write_bytes(b'other')
+            with self.assertRaises(ValueError):
+                o.service_install(directory, elf)
+
     def test_marker_identity_and_monotonic_bound(self):
         marker = dict(serial='23121309', text='[ACore] sle start announce in, adv_id:1', receipt_monotonic_ns=10)
         o.accept_marker(marker, 8, 15)

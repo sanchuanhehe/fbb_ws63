@@ -9,9 +9,9 @@ import subprocess
 import time
 
 from observe_309 import ROOT, verified_announcer
-from read_connection import decode as decode_connection
+from read_connection import decode as decode_connection, decode_services
 from read_record import decode as decode_discovery
-from rom_handshake import p2_port
+from rom_handshake import first_ack, p2_port
 
 
 PROBE = 'F35E19CFB4F465E2EED7E97A8CEE09F0'
@@ -21,6 +21,39 @@ SDK = ROOT.parent / 'hs-openocd-hi3372'
 BIN = SDK / 'output/hi3372-validation/chip-reset-linux-x64/openocd-linux-x64'
 TCL = Path(__file__).with_suffix('.tcl')
 ARTIFACTS = ROOT / 'artifacts/ws63-audio'
+SERVICE_SIGNED = '4de5f201b56678b218af8531f6695e86d632f067d9382c0952f102452b4d94f9'
+SERVICE_FULL = '4291dbb64d6e47013d4f7cc0424e49f5eac8f1c31c02e6879a06a87e8c19d3d0'
+SERVICE_ELF = 'ca9b27ddb0381dbbf77ec54a7466ee938574d988288fc40d919d731eb2578372'
+
+
+def service_install(proof, elf):
+    if hashlib.sha256(elf.read_bytes()).hexdigest() != SERVICE_ELF:
+        raise ValueError('unrecognized services ELF layout')
+    before = (proof/'before.bin').read_bytes()
+    after = (proof/'after.bin').read_bytes()
+    if (len(before) != 0x118000 or len(after) != len(before)
+            or hashlib.sha256(before).hexdigest() != FULL or hashlib.sha256(after).hexdigest() != SERVICE_FULL
+            or hashlib.sha256(after[:1146608]).hexdigest() != SERVICE_SIGNED
+            or before[1146608:] != after[1146608:]):
+        raise ValueError('signed services application, predecessor or preserved tail differs')
+    events = [json.loads(row) for row in (proof/'events.jsonl').read_text().splitlines()]
+    if (len(events) < 2 or events[-2].get('stage') != 'loader-completed' or events[-2].get('result') != 0x5a
+            or events[-1].get('stage') != 'readback-confirmed' or events[-1].get('bytes') != len(after)
+            or events[-1].get('sha256') != SERVICE_FULL):
+        raise ValueError('incomplete signed loader operation or B4 readback')
+
+
+def normal_boot(directory):
+    receipt = json.loads((directory/'result.json').read_text())
+    tx = (directory/'tx.bin').read_bytes()
+    rx = (directory/'rx.uart').read_bytes()
+    ack, _ = first_ack(rx, 0)
+    if (tx != bytes.fromhex('efbeadde0c00877800006194') or receipt.get('command_hex') != tx.hex()
+            or receipt.get('rx_sha256') != hashlib.sha256(rx).hexdigest()
+            or not ack or ack != receipt.get('reset_ack') or ack['result'] != 0x5a
+            or b'Reset device...' not in rx[:ack['offset']]):
+        raise ValueError('missing matching normal signed-loader reset receipt')
+    return hashlib.sha256(rx).hexdigest()
 
 
 def installed(proof_path):
@@ -49,28 +82,67 @@ def collect(fd, raw, wait):
         raw.extend(data)
 
 
-def run_debug(out, stage):
+def run_debug(out, stage, service=False):
     log = out / ('normal-restart.log' if stage == 'boot' else 'records.log')
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
             '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled; reset_config none', '-f', str(TCL)]
-    return subprocess.Popen(args, env={**os.environ, 'READOUT': str(out), 'PEER_STAGE': stage},
+    return subprocess.Popen(args, env={**os.environ, 'READOUT': str(out), 'PEER_STAGE': stage,
+                                       'PEER_LAYOUT': 'services' if service else 'connect'},
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def observe(trial, xip):
+def collect_records(out, service):
+    with run_debug(out, 'retired', service) as proc:
+        status = proc.wait(timeout=45)
+    if status or 'PEER_STAGE_OK=retired' not in (out/'records.log').read_text().splitlines():
+        raise RuntimeError('post-window record or return to running not confirmed')
+    records = [('discovery', decode_discovery), ('connection', decode_connection)]
+    if service:
+        records.append(('services', decode_services))
+    hashes = {}
+    for name, decode in records:
+        data = (out / (name + '.bin')).read_bytes()
+        (out / (name + '.json')).write_text(json.dumps(decode(data), indent=2) + '\n')
+        hashes[name + '_sha256'] = hashlib.sha256(data).hexdigest()
+    return hashes
+
+
+def observe(trial, proof, service_elf=None, boot_check=False):
     if not trial.is_relative_to(ARTIFACTS):
         raise ValueError('expected existing trial under artifacts/ws63-audio')
     marker = trial / 'observe/announce-request.json'
     if marker.exists():
         raise ValueError('announcement request already exists')
-    installed(xip)
-    identity = verified_announcer(trial)
     if Path('/sys/bus/usb/devices/1-2.1.3.1/serial').read_text().strip() != PROBE:
         raise ValueError('incorrect or missing FangGe HSLink')
+    if service_elf:
+        service_install(proof, service_elf)
+        boot_hash = normal_boot(trial/'hi3372-first-boot')
+        check = trial/'hi3372-boot-records'
+        if boot_check:
+            check.mkdir(mode=0o700)
+            hashes = collect_records(check, True)
+            (check / 'result.json').write_text(json.dumps(dict(signed=SERVICE_SIGNED, boot_rx=boot_hash,
+                                                               **hashes), indent=2)+'\n')
+            return
+        checked = json.loads((check/'result.json').read_text())
+        if checked.get('signed') != SERVICE_SIGNED or checked.get('boot_rx') != boot_hash:
+            raise ValueError('missing post-install normal application records')
+        for name, decode in [('discovery', decode_discovery), ('connection', decode_connection), ('services', decode_services)]:
+            data = (check/(name+'.bin')).read_bytes()
+            if hashlib.sha256(data).hexdigest() != checked.get(name+'_sha256'):
+                raise ValueError('startup record hash mismatch')
+            decode(data)
+    else:
+        if boot_check:
+            raise ValueError('first-boot record check requires the signed service release and its ELF')
+        installed(proof)
+    identity = verified_announcer(trial)
     out = trial / 'observed-3372'
     out.mkdir(mode=0o700)
-    state = dict(serial=PROBE, paired_ws63=identity, hi3372_signed_sha256=SIGNED, pcm_seconds=0)
+    state = dict(serial=PROBE, paired_ws63=identity, hi3372_signed_sha256=SERVICE_SIGNED if service_elf else SIGNED,
+                 pcm_seconds=0)
     prior, raw = bytearray(), bytearray()
     try:
         with p2_port() as fd:
@@ -92,14 +164,7 @@ def observe(trial, xip):
             if state['boot_exit'] or 'PEER_STAGE_OK=boot' not in (out/'normal-restart.log').read_text().splitlines():
                 raise RuntimeError('normal PMU boot not confirmed')
         state['record_capture_ns'] = time.monotonic_ns()
-        with run_debug(out, 'retired') as proc:
-            state['snapshot_exit'] = proc.wait(timeout=45)
-        if state['snapshot_exit'] or 'PEER_STAGE_OK=retired' not in (out/'records.log').read_text().splitlines():
-            raise RuntimeError('post-window record or return to running not confirmed')
-        for name, decode in (('discovery', decode_discovery), ('connection', decode_connection)):
-            data = (out / (name + '.bin')).read_bytes()
-            (out / (name + '.json')).write_text(json.dumps(decode(data), indent=2) + '\n')
-            state[name + '_sha256'] = hashlib.sha256(data).hexdigest()
+        state.update(collect_records(out, bool(service_elf)), snapshot_exit=0)
     except Exception as exc:
         state['error'] = str(exc)
         raise
@@ -112,6 +177,8 @@ def observe(trial, xip):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trial', type=Path)
-    parser.add_argument('xip', type=Path, help='directory containing native-connect independent XIP chunks and result.json')
+    parser.add_argument('proof', type=Path, help='native-connect XIP directory or native-discover completed loader receipts')
+    parser.add_argument('--service-elf', type=Path, help='matching SDK ELF of the signed service-discovery release')
+    parser.add_argument('--boot-check', action='store_true', help='only read the service objects after normal boot; no reset')
     args = parser.parse_args()
-    observe(args.trial.resolve(), args.xip.resolve())
+    observe(args.trial.resolve(), args.proof.resolve(), args.service_elf, args.boot_check)

@@ -23,8 +23,14 @@ if {$::env(PEER_STAGE) eq "boot"} {
         halt
         hi3372.mcpu arp_waitstate halted 1000
         adapter speed 4000
-        dump_image [file join $::env(READOUT) discovery.bin] 0x6000e598 2252
-        dump_image [file join $::env(READOUT) connection.bin] 0x60006c34 96
+        if {$::env(PEER_LAYOUT) eq "connect"} {
+            dump_image [file join $::env(READOUT) discovery.bin] 0x6000e598 2252
+            dump_image [file join $::env(READOUT) connection.bin] 0x60006c34 96
+        } elseif {$::env(PEER_LAYOUT) eq "services"} {
+            dump_image [file join $::env(READOUT) discovery.bin] 0x6000e6d8 2252
+            dump_image [file join $::env(READOUT) connection.bin] 0x60006d14 96
+            dump_image [file join $::env(READOUT) services.bin] 0x60006780 144
+        } else {error "unknown signed ELF layout"}
     } detail]
     adapter speed 100
     hi3372_debug_release
