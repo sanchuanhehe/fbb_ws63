@@ -77,3 +77,38 @@ python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_stock_windo
 ```
 
 退出码 0 表示证据身份、内容与观测窗口校验完成。`ws63_retired` 给出 309 交给广播栈的字节和广播回调计数，`target_reports` 给出原厂 Hi3372 回调中的匹配数量。`cross_board_discovery` 单独给出跨板结论。任一文件或快照不匹配时退出码为 2。
+
+## Hi3372 主动连接耦合器板
+
+独立开关 `--connect-309` 在正常 Hi3372 扫描结束后发起一次原厂 SLE 异步连接。默认发现构建保留原行为。构建、解码和主机测试只访问文件，运行本候选固件会发起扫描、连接和断开。
+
+```sh
+~/.hs-fbb/venv/bin/python3 tools/ws63_audio/hi3372_peer/build.py \
+  ../hi3372/headset artifacts/ws63-audio/hi3372-native-connect-rebuild --connect-309 -j 12
+nm -S artifacts/ws63-audio/hi3372-native-connect-rebuild/application.elf | rg ' hi3372_pcm_(connection_)?record$'
+python3 tools/ws63_audio/hi3372_peer/read_connection.py <connection-record.bin>
+```
+
+沿用 r4 的原生扫描所有者。设备使能前仅注册一次连接回调表。启动与停止扫描均须收到成功回调，已接收的报告全部静止、无溢出。仅当同一份完整 native report 包含 309 的 public 地址（SDK 顺序 `026300000002`）、0605、0606 和表 89 的基线双向用途时发起连接。用共享的标准 TLV 解析器处理字段顺序、容量、保留及冲突检查。该目标当前将这些信息放在同一份广播，扫描响应另含名称。表 89 只用来选出目标，PCM 能力仍待 SSAP 查询。
+
+`sle_srv_cm.c.obj` SHA-256 为 `89bcbab6edc36d53308beedc2fe34d30573d310c2506eee053cbe554961cc59c`。其中 `sle_connection_register_callbacks+0x30` 至 `+0x3e` 复制 72 字节回调表。`sle_connect_remote_device+0x76` 调用正常连接请求 `sapi_gle_connection_request`。`sle_create_connection_cancel+0x12` 调用 `sapi_gle_connection_cancel`。注册函数、连接状态与配对请求槽的布局按本机库校验。连接适配使用同版公开 `sle_connection_manager.h`，输入哈希记录在 manifest。已接连接的配对请求返回 SDK 的 REJECT，本候选没有创建、遗忘绑定或写密钥的入口。
+
+每次启动只允许一次本地代次 1。5 秒内未收到已连接回调则发出取消请求。正常连接保留 1 秒再请求断开，远端先断立即结束。SDK 回调没有尝试代次，按单个已发起事务、实际地址及回调中的连接号匹配，其中连接号 0 有效。取消后来的同地址已连接回调立即触发一次断开。取消或断开 2 秒仍未收到断开回调时，保留未确认状态、回调所有权和时间超差，禁止下一次尝试。该记录不授予鉴权、PCM 或资源退休通过。
+
+`hi3372_pcm_connection_record` 为 96 字节的小端 v1 快照。读回工具分列原生操作返回值、实际回调次数、连接号、回调地址、generation、断开原因及收尾超时。未调用的 API 返回值为 UINT32_MAX。用 `slot` 定位同一启动的 v2 扫描原始记录。部署后须同 309 的本次连接请求、对端地址及连接回调分别对账，两个芯片的连接号或代次各自独立。
+
+```sh
+sdk=../hi3372/headset
+peer=tools/ws63_audio/hi3372_peer
+audio=src/application/ws63/ws63_audio
+clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -I"$sdk/include" -I"$sdk/include/osal" -I"$sdk/include/middleware/services/bts/sle" \
+  -I../hi3372/microphone/include/middleware/services/bts/sle -I"$audio/core" -I"$audio/include" \
+  "$peer/test_peer_connect.c" "$audio/core/audio_device_info.c" "$audio/core/audio_service_wire.c" \
+  "$audio/core/audio_pcm.c" -o /tmp/hi3372-peer-connect-test
+ASAN_OPTIONS=detect_leaks=0 /tmp/hi3372-peer-connect-test
+```
+
+主机运行真实 C 的筛选和连接状态转换，原厂 API、时间与回调由夹具提供。覆盖错误地址、截断、缺服务或表 89、单向用途、失败扫描、拒绝、超时、迟到、错误连接号、远端先断和断开超时。实际 SDK 构建、签名镜像、反汇编及四个原厂库的身份见 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-connect-309-r1/`。本轮没有烧录，本候选的跨芯片已连接回调与后续服务交互均待实板验证。
+
+同工具关闭新开关后，在 `native-seek-r4-default-check-1/` 重建。应用原文及签名文件均与冻结 r4 的 SHA-256 一致。新候选签名 SHA-256 为 `bf339ce773b4ee31563aa8f459e3cb6fda448bc6ddd6dbf7082c56cad6e466ec`。本 ELF 的连接记录地址为 `0x60006c34`，原始发现记录为 `0x6000e598`、2252 字节，换固件后按新 ELF 重查。

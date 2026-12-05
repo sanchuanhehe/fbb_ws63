@@ -9,6 +9,9 @@
 #include "sle_device_discovery.h"
 #include "audio_device_info.h"
 #include "ssf_config_stru.h"
+#ifdef HI3372_PCM_CONNECT_309
+#include "peer_connect.h"
+#endif
 
 
 enum { REPORT_CAPACITY = 8, SEEK_MS = 2000 };
@@ -267,6 +270,9 @@ void hi3372_pcm_peer_init(void)
     seek.device_cb_rc = seek.discovery_cb_rc = seek.param_rc = seek.enable_rc = UINT32_MAX;
     seek.start = seek.stop = seek.power_result = seek.disable_result = seek.stack_state = seek.state = UINT32_MAX;
     seek.registration = uapi_at_cmd_table_register(commands, 2, 1);
+#ifdef HI3372_PCM_CONNECT_309
+    hi3372_peer_connection_init();
+#endif
     seek.device_cb_rc = sle_dev_manager_register_callbacks(&device_callbacks);
     if (seek.device_cb_rc == ERRCODE_SUCC) {
         seek.discovery_cb_rc = sle_announce_seek_register_callbacks(&discovery);
@@ -281,4 +287,23 @@ void hi3372_pcm_peer_init(void)
         start_seek();
     }
     seek.phase = 4;
+#ifdef HI3372_PCM_CONNECT_309
+    /* Report bytes are stable after a successful stop and the final writer's
+     * publication. Incomplete scans retain evidence and cannot select a peer. */
+    unsigned int irq = osal_irq_lock();
+    bool complete = seek.start == ERRCODE_SUCC && seek.states == 1 && seek.state == ERRCODE_SUCC &&
+                    seek.stop == ERRCODE_SUCC && seek.disable_events == 1 &&
+                    seek.disable_result == ERRCODE_SUCC && !seek.listening && !seek.copying &&
+                    !seek.invalid && !seek.overflow;
+    osal_irq_restore(irq);
+    uint32_t matched = UINT32_MAX;
+    for (unsigned i = 0; complete && i < seek.count; ++i) {
+        const seek_report *r = &seek.rows[i];
+        if (hi3372_peer_candidate(r->address_type, r->address, r->data_status, r->bytes, r->length)) {
+            matched = i;
+            break;
+        }
+    }
+    hi3372_peer_connect_after_scan(complete, matched);
+#endif
 }
