@@ -18,6 +18,19 @@
 
 SDK 的《Hi3372V100 硬件用户指南》§3.9 表 3-18 将同一对 12/13 脚区分为出厂空片的 UART_H0 下载和应用启动后的 UART_L0 AT，接口电平为 1.8 V。实板 stock AT 命令报告 grant、无活动配对、无远端连接，地址白名单查询为空；这组查询不读取安全栈的完整历史绑定。首轮 AT 复位后未收到 RomBoot 应答，另一次 SWD 芯片软复位后读到 stock BMIC RX 启动消息，仍未收到 RomBoot 应答。见 `hi3372-peer-profile-20261205/{uart/stock-state-r1,rom-receiver/entry-r1,rom-receiver/entry-r2}/`。底板电源图（第 3 页）显示 CH340K 的 VBUS 位于 SW1 的上游。用 SW1 给 Hi3372 冷上电可保留主机侧串口监听。
 
+### P2 上的双线 RomBoot 与单线 Flashboot
+
+方格底板原理图第 2 页显示两条独立信号。CH340 的 TXD 经 D1 接模块的 `UART_BURN_AT_RXD`（GPIO13），模块的 `UART_BURN_AT_TXD`（GPIO12）经 Q1 接 CH340 的 RXD。D1 一侧由 R1 上拉至 1.8 V。这一连线已在原应用上双向收发过 AT。芯片《硬件用户指南》§3.7、表 3-18 记录了同一对脚在空片下载及应用态的不同复用。仅凭分区里已有应用，不能推定芯片当前是否开放 RomBoot UART 窗口。
+
+| 模式 | 本机文档及工具 | 该板已有证据 |
+|---|---|---|
+| 双线 RomBoot | Hi3372《BurnTool工具使用指南》图 3-1 为 115200、8N1、无流控。配置项 Burn interval 与表 3-1 的 `-burninterval` 指定打断报文间隔，含 2 ms 快速启动选项。原厂 BurnTool 源码 `1e38b51` 中，`code/BurnToolCommon/Global.cpp:124` 明确选中 Hi3372 及 18 B 请求。`WifiBurnDlg::SlotSetBurninterval` 调用 `SetPeriod`，`BurnCtrl::StartConnect` 的定时器采用该周期。 | AT 复位和调试器芯片复位两轮脚本每次请求后等 ACK 最多 15 ms。SW1 冷启动一轮等待 10 ms，窗口 120.03 s，收到原应用启动信息 184 B、有效握手 0 个、loader 发送 0 B。这些是请求后的主机等待时间，日志没有记录每次边沿。 |
+| 单线 Flashboot | Hi3372《SDK开发指南》§3.3 要求已有支持单线的 Flashboot，使用支持单线的转接板和接法，BurnTool 版本至少 25.10.1。工具中选 Auto burn 并取消 loader。该版原厂 `WifiBurnCtrl::StartConnectSetting` 为 Flashboot 使用 10 ms 定时，`SendCtrlSub` 的 18 B 请求与双线 RomBoot 不同。 | 既有 `rom-receiver/flashboot-r1` 用现有 P2 双线接法发过 Flashboot 请求。目标仅返回 `62 2e 0d 0a`。同轮 OpenOCD 记录已发复位请求，随后调试释放及状态复核失败。未取得独立物理冷启动或单线回包证据。 |
+
+现有 P2 可先验证双线的快速打断。在与 SWD 实验错开的独立窗口预置一次有限的 2 ms RomBoot 请求序列，再物理冷启动；握手试验只收应答。18 B 在 115200、8N1 下理论上占线 1.5625 ms，距下一请求起点余 0.4375 ms。USB 调度和 CH340 缓冲会影响实际线间隔，应分别记录主机写入时刻、丢过的调度点、接收字节及有效应答。有同步电平记录时再报告线间隔。缺少有效应答时，保留未知的启动窗口和引脚复用。单线试验另需明确目标 TRX 所在脚及 1.8 V 半双工收发回路。
+
+复核来源为同级 `hi3372/ReleaseDoc` 的上述三份海思文档及 `fbb_burntool`，原始脚本、日志和串口数据位于 `artifacts/ws63-audio/hi3372-peer-profile-20261205/rom-receiver/`。本节只复核既有回执，本轮未新增串口试次。
+
 ## 固件与阶段判据
 
 实板两种读取路径所得 384 B 分区表与 headset SDK 的 `demo_bmic_rx` 相同。蓝牙和 DSP 镜像头中的长度分别为 401904 和 541264 B，各自声明的正文 SHA-256 均与对应 SDK 镜像的正文实算值相同。原 ACPU 声明的正文长度 1164016 B，哈希开头为 `8b1e10f6`，和当前重新编译的 stock RX 应用不同。构建选择、镜像来源、板卡走线分别核对。原始对照见 `artifacts/ws63-audio/hi3372-peer-profile-20261205/{report.json,live/result.json}`。
