@@ -1,0 +1,11 @@
+#ifndef HI3372_PEER_ISO_GROUP_H
+#define HI3372_PEER_ISO_GROUP_H
+#include <stdbool.h>
+#include <stdint.h>
+
+/* The peer's existing application task owns one unicast set per boot.
+ * The returned pair is used for both directions of the next AS transaction. */
+bool hi3372_peer_iso_group_reserve(uint32_t generation, uint16_t conn);
+bool hi3372_peer_iso_group_ids(uint32_t generation, uint16_t conn, uint8_t *set, uint8_t *group);
+bool hi3372_peer_iso_group_retire(uint32_t generation, uint16_t conn);
+#endif

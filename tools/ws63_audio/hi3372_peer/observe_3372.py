@@ -36,7 +36,9 @@ DUPLEX_ELF = '84e4804a4b0e745e07e9bb65b8ec4e46c3e67bc4fac615d0e37b7738392281eb'
 DUPLEX_SIGNED = 'ff6ec71d95e750569ffcbfa5735e3f41c0ce7ab18ac98bc1963a7824f099f3ac'
 NATIVE_PARENT_ELF = 'a7bd57a3f948ae1802370e07e4a4cd55fd44f58e73628be836fcfa02a82eca15'
 NATIVE_PARENT_SIGNED = 'bb6160a74cc8dd8328479f8f84765b278f9fe3b7b3c0496a09cff05c7bdbfd14'
-DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent')
+NATIVE_GROUP_ELF = '6a804e3a2e6459fbd4debaa39c70802f32a8a185d4c1f07fbb359283d8661201'
+NATIVE_GROUP_SIGNED = 'c64054de0265888b963f5fcddbb2355b7f96bda53e6f1e7d01d5c5e1b4d2b338'
+DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group')
 SOURCE_LAYOUTS = ('source-identity', *DUPLEX_LAYOUTS)
 CONFIGURATION_LAYOUTS = ('configuration', *SOURCE_LAYOUTS)
 CAPABILITY_LAYOUTS = ('capabilities', *CONFIGURATION_LAYOUTS)
@@ -77,6 +79,10 @@ def service_release(elf):
         return ServiceRelease('native-parent', NATIVE_PARENT_SIGNED, 1161696,
             'e2d4fea6d1ac3fa40a9cd6ed127b84f9feddb06de011144831d0f0aa5bf29b62',
             'ff0ffca5d980afa09a944f733f0c8c875c1898969117cc555d1a08a759e046bb', 0x11c000)
+    if identity == NATIVE_GROUP_ELF:
+        return ServiceRelease('native-group', NATIVE_GROUP_SIGNED, 1162576,
+            'ff0ffca5d980afa09a944f733f0c8c875c1898969117cc555d1a08a759e046bb',
+            '6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2', 0x11c000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -215,6 +221,20 @@ def native_parent_record(data):
     return dict(initialized=True, **result)
 
 
+def native_group_record(data):
+    layout = struct.Struct('<17I')
+    if len(data) != layout.size:
+        raise ValueError('incomplete Hi3372 native group record')
+    if data == bytes(layout.size):
+        return dict(initialized=False)
+    fields = ('magic version size generation connection phase init_rc deinit_rc creates removes wrong host_new '
+              'host_gone set group host_set host_member').split()
+    result = dict(zip(fields, layout.unpack(data), strict=True))
+    if (result['magic'], result['version'], result['size']) != (0x47504350, 1, layout.size):
+        raise ValueError('wrong signed Hi3372 native group record')
+    return dict(initialized=True, **result)
+
+
 def records_for(layout):
     records = [('discovery', decode_discovery), ('connection', decode_connection)]
     if layout in ('services', *CAPABILITY_LAYOUTS):
@@ -227,8 +247,10 @@ def records_for(layout):
         records.append(('source-identity', source_record))
     if layout in DUPLEX_LAYOUTS:
         records.append(('sink-configuration', sink_configuration_record))
-    if layout == 'native-parent':
+    if layout in ('native-parent', 'native-group'):
         records.append(('native-parent', native_parent_record))
+    if layout == 'native-group':
+        records.append(('native-group', native_group_record))
     return records
 
 

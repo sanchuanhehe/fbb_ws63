@@ -5,7 +5,9 @@ from pathlib import Path
 
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
-from observe_3372 import DUPLEX_SIGNED, NATIVE_PARENT_SIGNED, native_parent_record
+from observe_3372 import (DUPLEX_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_PARENT_SIGNED,
+                         native_group_record, native_parent_record)
+from service_config_evidence import codec, metadata, qos
 
 
 def inspect_parent(uart, station):
@@ -75,16 +77,62 @@ def inspect_auth(uart, parent):
     return dict(confirmed=True, outcome='sealed_protected_parent_and_clean_retirement', reports=reports)
 
 
+def inspect_group(uart, link, group):
+    summary = dict(confirmed=False, host_record=group)
+    if not group['initialized']:
+        return dict(summary, outcome='native_group_not_started')
+    if (group['generation'], group['connection']) != (link['generation'], link['local_conn']):
+        return dict(summary, outcome='native_group_connection_mismatch')
+    if ((group['init_rc'], group['creates'], group['host_new'], group['wrong']) != (0, 1, 1, 0)
+            or group['set'] not in (8, 9, 10) or group['host_set'] != group['set']
+            or group['group'] != 0 or group['host_member'] != group['group']):
+        return dict(summary, outcome='native_group_reservation_unverified')
+
+    q = qos()
+    expected_qos = q[:2] + bytes((group['set'], group['group'])) + q[4:]
+    rows = ws63_events(uart, 'PCM_CONFIG_SERVE')
+    if len(rows) != 2:
+        return dict(summary, outcome='both_group_configurations_missing')
+    for ap, row in enumerate(rows, 1):
+        wire = bytes.fromhex(row['request'])
+        if not wire or not wire[-1]:
+            return dict(summary, outcome='group_configuration_truncated')
+        items = b'\x01' + codec() + b'\x02' + expected_qos + b'\x03' + metadata(wire[-1])
+        expected = bytes((1, 1, ap)) + len(items).to_bytes(2, 'little') + items
+        if wire != expected or row.get('response') != bytes((1, 1, ap, 0)).hex():
+            return dict(summary, outcome='configured_group_does_not_match_native_allocation')
+    summary['both_configurations_match'] = True
+    if (group['phase'], group['deinit_rc'], group['removes'], group['host_gone']) != (4, 0, 1, 1):
+        return dict(summary, outcome='native_host_group_retirement_unverified')
+    return dict(summary, confirmed=True, outcome='native_host_group_configured_and_retired')
+
+
+def verified_snapshot(directory, name, decode):
+    raw = (directory/(name + '.bin')).read_bytes()
+    receipt = json.loads((directory/'result.json').read_text())
+    if sha(raw) != receipt[name + '_sha256']:
+        raise ValueError(f'Hi3372 {name} snapshot hash mismatch')
+    return decode(raw)
+
+
 def review(trial):
     plan = json.loads((trial/'plan.json').read_text())
-    with_auth = plan['signed'] == NATIVE_PARENT_SIGNED
-    audio = review_configuration(trial, NATIVE_PARENT_SIGNED if with_auth else DUPLEX_SIGNED)
+    signed = plan['signed']
+    with_group = signed == NATIVE_GROUP_SIGNED
+    with_auth = signed in (NATIVE_PARENT_SIGNED, NATIVE_GROUP_SIGNED)
+    audio = review_configuration(trial, signed if with_auth else DUPLEX_SIGNED)
     result = dict(confirmed=False, duplex_configuration=audio['confirmed'], source_seconds=0, rf_samples=0)
+    fangge = trial/'observed-3372'
+    if with_group:
+        group = verified_snapshot(fangge, 'native-group', native_group_record)
+        result['group'] = dict(confirmed=False, host_record=group, outcome='duplex_not_confirmed')
     if not audio['confirmed']:
         if with_auth:
             uart = (trial/'observe/23121309.uart.bin').read_bytes()
             result['auth_observations'] = {tag: ws63_events(uart, tag) for tag in
                 ('QUERY_NATIVE_AUTH_ARMED','QUERY_NATIVE_AUTH_READY','PARENT_AUTH_RETIRED','FAIL')}
+            if with_group:
+                result['group']['configuration_observations'] = ws63_events(uart, 'PCM_CONFIG_SERVE')
         return dict(result, outcome='duplex_configuration_incomplete')
     uart = (trial/'observe/23121309.uart.bin').read_bytes()
     receipt = json.loads((trial/'observe/result.json').read_text())
@@ -92,15 +140,14 @@ def review(trial):
     if sha(uart) != evidence['sha256']['ws63_uart']:
         raise ValueError('WS63 UART hash mismatch')
     uart = uart[receipt['reset_boundary']['offset']:]
+    link = evidence['hi3372_to_ws63']
+    if with_group:
+        result['group'] = inspect_group(uart, link, group)
     result.update(inspect_parent(uart, evidence['ws63_to_hi3372']))
     if not with_auth or not result['confirmed']:
         return result
-    fangge = trial/'observed-3372'
-    raw = (fangge/'native-parent.bin').read_bytes()
-    if sha(raw) != json.loads((fangge/'result.json').read_text())['native-parent_sha256']:
-        raise ValueError('Hi3372 native parent snapshot hash mismatch')
-    request = result['fangge'] = native_parent_record(raw)
-    link, parent = evidence['hi3372_to_ws63'], result['parent']
+    request = result['fangge'] = verified_snapshot(fangge, 'native-parent', native_parent_record)
+    parent = result['parent']
     result['auth'] = inspect_auth(uart, parent)
     requested = (80,80,0,0,0,link['generation'],link['local_conn'])
     actual = tuple(request.get(key) for key in
@@ -111,6 +158,9 @@ def review(trial):
         return dict(result, confirmed=False, outcome='protected_10ms_parent_unverified')
     result['confirmed'] = result['auth']['confirmed']
     result['outcome'] = result['auth']['outcome']
+    if with_group and result['confirmed']:
+        result['confirmed'] = result['group']['confirmed']
+        result['outcome'] = result['group']['outcome']
     return result
 
 

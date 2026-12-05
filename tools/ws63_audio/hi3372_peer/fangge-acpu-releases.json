@@ -32,5 +32,10 @@
     "predecessor": "native-configure-sink-309-r2",
     "signed_bytes": 1161696,
     "signed_sha256": "bb6160a74cc8dd8328479f8f84765b278f9fe3b7b3c0496a09cff05c7bdbfd14"
+  },
+  "native-iso-group-309-r2": {
+    "predecessor": "native-parent-10ms-r1",
+    "signed_bytes": 1162576,
+    "signed_sha256": "c64054de0265888b963f5fcddbb2355b7f96bda53e6f1e7d01d5c5e1b4d2b338"
   }
 }

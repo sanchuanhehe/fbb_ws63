@@ -95,7 +95,9 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('authenticated Controller parent observation', c.peer_announcer_identity(*parent))
         auth = c.FANGGE_NATIVE_AUTH_PAIR
         self.assertIn('peer-initiated protected Controller parent', c.peer_announcer_identity(*auth))
-        pairs = (old, new, responder, passive, source, identity, sink, parent, auth)
+        group = c.FANGGE_NATIVE_GROUP_PAIR
+        self.assertIn('negotiated group IDs', c.peer_announcer_identity(*group))
+        pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group)
         for image, expected in pairs:
             for _, package in pairs:
                 if expected != package:

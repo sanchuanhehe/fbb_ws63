@@ -5,6 +5,9 @@
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
+#ifdef HI3372_NATIVE_ISO_GROUP
+#include "peer_iso_group.h"
+#endif
 #ifdef HI3372_CONFIGURE_SINK
 #include "peer_source_identity.h"
 #endif
@@ -190,6 +193,10 @@ static audio_result configure_wire(uint8_t ap,uint8_t media,uint8_t request[80],
     audio_pcm_format format=audio_pcm_16k(10000);
     audio_as_sle_qos qos={.interval_us=format.interval_us,.maximum_sdu=format.sdu_bytes,
         .transport_ms=20,.buffer_ms=AUDIO_RECEIVE_CACHE_MS,.set_id=1,.group_id=1};
+#ifdef HI3372_NATIVE_ISO_GROUP
+    if (!hi3372_peer_iso_group_ids(record.generation,(uint16_t)record.conn,&qos.set_id,&qos.group_id))
+        return AUDIO_E_STATE;
+#endif
     size_t encoded;
     audio_result r=audio_as_encode_pcm_configuration(&format,&qos,media,request+5,75,&encoded);
     if(r!=AUDIO_OK)return r;

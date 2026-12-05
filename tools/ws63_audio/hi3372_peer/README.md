@@ -401,6 +401,25 @@ python3 "$peer/compare_native_parent.py" artifacts/ws63-audio/hi3372-peer-air-na
 
 `test_peer_connect.c` 可在上面的 Clang 命令增加 `-DHI3372_NATIVE_PARENT_10MS=1`，运行真实连接适配 C，覆盖原厂请求、失败时不发起连接和实际角色回调绑定。原厂 SDK 由夹具提供。该候选的硬件观测窗口为 30 秒，PCM 源时长和 IQ 采样均为零。
 
+### 用原厂集合号配置两个 PCM 访问点
+
+`--native-iso-group` 使用已鉴权的 10 ms 父连接，完成两个方向的能力筛选后预留一套原厂单播组。方格记录 `sle_iso_init_group()` 的输出和实际 Host 组条目，两次 CONFIGURE 读取同一份 `(集合号, 组号)`。完成或取消 CONFIGURE 后调用 `sle_iso_deinit_group()`，在真实 Host 路径中核对该条目消失。该入口止于 Host 组预留和 AS 配置，不调用 Controller 的组参数设定、OPEN 或成员建立。
+
+```sh
+sdk=../hi3372/headset
+peer=tools/ws63_audio/hi3372_peer
+python3 "$peer/build.py" "$sdk" artifacts/ws63-audio/hi3372-group-rebuild --native-iso-group -j 12
+clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -I"$sdk/include" -I"$sdk/include/osal" "$peer/peer_iso_group.c" "$peer/test_peer_iso_group.c" \
+  -o /tmp/hi3372-peer-iso-group-test
+for scenario in ok no-event foreign reject-init reject-remove live-after-remove; do
+  ASAN_OPTIONS=detect_leaks=0 /tmp/hi3372-peer-iso-group-test "$scenario" || exit 1
+done
+python3 "$peer/compare_native_parent.py" artifacts/ws63-audio/hi3372-peer-air-native-group-20261206-r1
+```
+
+方格 `loader_download.py --from-native-parent` 从已全读的 10 ms 父连接前任生成同一应用范围 `[0x2d000,0x149000)` 的安装和恢复包。`apply install --boot-out` 会执行 P2 写入及复位，输入须匹配固定候选和全区写前读回。309 使用已冻结的允许零组号候选，按既有流程独立比较完整应用范围。`observe_3372.py` 的只读组记录绑定具体候选 ELF，离线判读同时检查原生 Host 组、两条实际 AS 方法报文、父连接保护和真实 Host 清退。源运行和 IQ 采样均为零。读取结果及部署文件位于本轮 `artifacts/ws63-audio/` 目录。
+
 ### 离线复核两端的主服务发现
 
 `compare_services.py` 使用 Python 3 标准库，仅读取试验目录。输入为 309 当次 `observe/` 的 UART、身份与广播触发回执，以及 Hi3372 签名版 `4de5f201…` 当次 `observed-3372/` 的三份 RAM 快照和回执。它核对两端回执、广播字节和连接地址，逐项给出配对与鉴权、信息交换、FIND 是否受理、原生完成状态和两个服务范围。WS63 向 Hi3372 发起的查询在反向单独列出。所有连接号均为板端本地值。工具不需要设备连接，无烧录、复位或状态变更。

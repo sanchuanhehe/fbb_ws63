@@ -5,6 +5,9 @@
 #ifdef HI3372_CONFIGURE_SOURCE
 #include "peer_configure.h"
 #endif
+#ifdef HI3372_NATIVE_ISO_GROUP
+#include "peer_iso_group.h"
+#endif
 #include "audio_service_peer.h"
 #include "sle_errcode.h"
 #include "soc_osal.h"
@@ -192,6 +195,13 @@ void hi3372_caps_query(uint16_t as_first, uint16_t as_last, uint16_t cap_first, 
         report.phase=(r==AUDIO_OK) ? CAPS_COMPLETE : CAPS_FAILED;
     }
     osal_irq_restore(key);
+#ifdef HI3372_NATIVE_ISO_GROUP
+    if (r!=AUDIO_OK || tx_result!=AUDIO_OK || rx_result!=AUDIO_OK) return;
+    key=osal_irq_lock();
+    bool live=hi3372_configure_link_locked(report.generation,report.client,report.conn);
+    osal_irq_restore(key);
+    if (!live || !hi3372_peer_iso_group_reserve(report.generation,report.conn)) return;
+#endif
 #ifdef HI3372_CONFIGURE_SOURCE
     if (r==AUDIO_OK && rx_result==AUDIO_OK)
         hi3372_configure_source(report.generation,report.client,report.conn,as_first,as_last,&rx.receive);
@@ -199,5 +209,11 @@ void hi3372_caps_query(uint16_t as_first, uint16_t as_last, uint16_t cap_first, 
 #ifdef HI3372_CONFIGURE_SINK
     if (r==AUDIO_OK && tx_result==AUDIO_OK && rx_result==AUDIO_OK)
         hi3372_configure_sink(report.generation,report.client,report.conn,&tx.transmit);
+#endif
+#ifdef HI3372_NATIVE_ISO_GROUP
+    /* Called on the same application task even if a method rejected, timed
+     * out or the parent exited. No member or Controller resources are made
+     * by this stage. Retain the retirement receipt for independent review. */
+    (void)hi3372_peer_iso_group_retire(report.generation,report.conn);
 #endif
 }

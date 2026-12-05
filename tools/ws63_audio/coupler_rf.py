@@ -110,11 +110,17 @@ FANGGE_NATIVE_AUTH_PAIR = (
     '75a5378d520fd78d8aa9025a2767caa6f68a09afc8315babe9afae59e4918729',
     '3fa257e3e82594718a6321689ed5106c8f5ee4c6a17a4a21eebb6a58f39c10e8',
 )
+FANGGE_NATIVE_GROUP_PAIR = (
+    '351035c6dd435640bfa0235f7d0cc897f066b621f55e0bdfdaab22ba3b10d21d',
+    '65c3fae8e71eb28c6dccaf76f0c5d776377efb5c1bba3a386297abf40d0f810c',
+)
 
 
 def peer_announcer_identity(signed_sha256, package_sha256):
     """Match a single frozen node-2 discovery build and its own FWPKG."""
     pair = (signed_sha256, package_sha256)
+    if pair == FANGGE_NATIVE_GROUP_PAIR:
+        return 'FangGe protected parent and negotiated group IDs node2 peer eeef339b8d5c'
     if pair == FANGGE_NATIVE_AUTH_PAIR:
         return 'FangGe peer-initiated protected Controller parent node2 peer eeef339b8d5c'
     if pair == FANGGE_NATIVE_PARENT_PAIR:

@@ -1,6 +1,7 @@
 import unittest
 
-from compare_native_parent import inspect_auth, inspect_parent
+from compare_native_parent import inspect_auth, inspect_group, inspect_parent
+from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
@@ -35,3 +36,24 @@ class TestNativeParent(unittest.TestCase):
         self.assertTrue(inspect_auth(rows,parent)['confirmed'])
         for good,bad in ((b'cleared=1',b'cleared=0'),(b'pair_seen=1',b'pair_seen=0'),(b'auth_seen=1',b'auth_seen=0')):
             self.assertFalse(inspect_auth(rows.replace(good,bad),parent)['confirmed'])
+
+    def test_group_configuration_requires_both_ids_and_real_retirement(self):
+        link = dict(generation=1, local_conn=7)
+        host = dict(initialized=True, generation=1, connection=7, phase=4, init_rc=0, deinit_rc=0,
+                    creates=1, removes=1, wrong=0, host_new=1, host_gone=1, set=8, group=0,
+                    host_set=8, host_member=0)
+
+        def served(ap, set_id=8, group=0):
+            fields = b'\x01' + codec() + b'\x02' + qos()[:2] + bytes((set_id, group)) + qos()[4:]
+            fields += b'\x03' + metadata(29)
+            wire = bytes((1, 1, ap)) + len(fields).to_bytes(2, 'little') + fields
+            return f'[AUDIOCTRL] PCM_CONFIG_SERVE request={wire.hex()} response=0101{ap:02x}00 irq=0\n'.encode()
+
+        uart = served(1) + served(2)
+        self.assertTrue(inspect_group(uart, link, host)['confirmed'])
+        verdict = inspect_group(served(1) + served(2, 8, 1), link, host)
+        self.assertEqual(verdict['outcome'], 'configured_group_does_not_match_native_allocation')
+        verdict = inspect_group(uart, link, dict(host, host_gone=0))
+        self.assertEqual(verdict['outcome'], 'native_host_group_retirement_unverified')
+        self.assertFalse(inspect_group(uart, link, dict(host, host_set=9))['confirmed'])
+        self.assertFalse(inspect_group(uart, link, dict(host, generation=2))['confirmed'])

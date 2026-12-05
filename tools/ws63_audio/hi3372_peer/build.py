@@ -25,7 +25,9 @@ def sha(path):
 
 
 def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, discover=False,
-          capabilities=False, configure=False, publish_source=False, configure_sink=False, native_parent=False):
+          capabilities=False, configure=False, publish_source=False, configure_sink=False, native_parent=False,
+          native_group=False):
+    native_parent = native_parent or native_group
     configure_sink = configure_sink or native_parent
     publish_source = publish_source or configure_sink
     configure = configure or publish_source
@@ -102,6 +104,15 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         if native_parent:
             add_at(main / "peer_connect.c", '#include "peer_connect.h"',
                    '#define HI3372_NATIVE_PARENT_10MS 1\n#include "peer_connect.h"')
+        if native_group:
+            for name in ("peer_iso_group.c", "peer_iso_group.h"):
+                shutil.copyfile(HERE / name, main / name)
+            for source in ("peer_capabilities.c", "peer_configure.c"):
+                add_at(main / source, '#include "peer_configure.h"',
+                       '#define HI3372_NATIVE_ISO_GROUP 1\n#include "peer_configure.h"')
+            add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_configure.c",
+                   "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_configure.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/peer_iso_group.c")
+            flags.extend(("-Wl,--wrap=gle_dm_iso_create_group_info", "-Wl,--wrap=gle_dm_iso_rmv_group_info"))
         libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
         original = {f.name: sha(f) for f in (libs / "libsle_service.a", libs / "libbth_gle.a", libs / "libbt_all.a", libs / "libbg_common.a")}
         if ssap_db:
@@ -136,7 +147,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
             add_at(stage / "build/cmake/build_linker.cmake", "    ${LINKFLAGS}\n",
                    "    ${LINKFLAGS}\n" + "\n".join("    " + flag for flag in flags) + "\n")
         build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
-                 publish_source, configure_sink, native_parent)
+                 publish_source, configure_sink, native_parent, native_group)
 
 
 def compile_in(main):
@@ -167,7 +178,7 @@ def compile_in(main):
 
 
 def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
-             publish_source, configure_sink, native_parent):
+             publish_source, configure_sink, native_parent, native_group):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -191,6 +202,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
             symbols.extend(("hi3372_configure_sink", "hi3372_pcm_sink_config_record"))
         if native_parent:
             symbols.append("hi3372_pcm_native_parent_record")
+        if native_group:
+            symbols.extend(("hi3372_pcm_iso_group_record", "hi3372_peer_iso_group_reserve", "hi3372_peer_iso_group_retire",
+                            "__wrap_gle_dm_iso_create_group_info", "__wrap_gle_dm_iso_rmv_group_info"))
         for symbol in symbols:
             if not any(line.split()[-1:] == [symbol] for line in mapping.splitlines()):
                 raise ValueError(f"source-identity entry missing from the linked ACPU: {symbol}")
@@ -210,6 +224,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         sources += [HERE / n for n in ("peer_capabilities.c", "peer_capabilities.h")]
     if configure:
         sources += [HERE / n for n in ("peer_configure.c", "peer_configure.h")]
+    if native_group:
+        sources += [HERE / n for n in ("peer_iso_group.c", "peer_iso_group.h")]
     if publish_source:
         sources += [HERE / n for n in ("peer_source_identity.c","peer_source_identity.h")]
     if ssap_db:
@@ -239,6 +255,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         manifest["configure_sink_309"] = True
     if native_parent:
         manifest["native_parent_10ms"] = True
+    if native_group:
+        manifest["native_iso_group_309"] = True
     if connect_309:
         manifest["native_connection_header"] = sha(copied / "sle_connection_manager.h")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -258,7 +276,8 @@ if __name__ == "__main__":
     p.add_argument("--publish-source-identity", action="store_true", help="also publish encrypted and authenticated source identity on the same native SSAP stack")
     p.add_argument("--configure-sink-309", action="store_true", help="configure the discovered sink after the peer reads our live source instance")
     p.add_argument("--native-parent-10ms", action="store_true", help="request 80/80 parent ticks before connection and record the actual local role")
+    p.add_argument("--native-iso-group", action="store_true", help="use one real local unicast set for both CONFIGUREs and verify Host retirement")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
-          a.configure_sink_309, a.native_parent_10ms)
+          a.configure_sink_309, a.native_parent_10ms, a.native_iso_group)

@@ -70,6 +70,17 @@ if {$::env(PEER_STAGE) eq "boot"} {
             dump_image [file join $::env(READOUT) source-identity.bin] 0x6000671c 92
             dump_image [file join $::env(READOUT) sink-configuration.bin] 0x600074c8 84
             dump_image [file join $::env(READOUT) native-parent.bin] 0x60007b04 44
+        } elseif {$::env(PEER_LAYOUT) eq "native-group"} {
+            dump_image [file join $::env(READOUT) discovery.bin] 0x6000ecd8 2252
+            dump_image [file join $::env(READOUT) connection.bin] 0x60006ee4 96
+            dump_image [file join $::env(READOUT) services.bin] 0x6000664c 144
+            dump_image [file join $::env(READOUT) capabilities.bin] 0x60006ce4 96
+            dump_image [file join $::env(READOUT) peer-cache.bin] 0x6000f838 1732
+            dump_image [file join $::env(READOUT) configuration.bin] 0x60006a90 124
+            dump_image [file join $::env(READOUT) source-identity.bin] 0x6000671c 92
+            dump_image [file join $::env(READOUT) sink-configuration.bin] 0x60007510 84
+            dump_image [file join $::env(READOUT) native-parent.bin] 0x60007b4c 44
+            dump_image [file join $::env(READOUT) native-group.bin] 0x600069d8 68
         } else {error "unknown signed ELF layout"}
     } detail]
     adapter speed 100

@@ -37,7 +37,17 @@ T/XS 30003 V1.1.0 表 6 的两项 QoS 标识分别指音频流映射到的事件
 
 WS63 已统一 `audio_service_wire.c` 与 `audio_ws63_profile.c` 的 QoS 范围检查。T/XS 10003 V1.1.0 §8.10.1 对集合号和组号均允许 `0x00–0xEF`。此前 SSAP 解码允许 0，PCM 准入却拒绝它，直接调用准入还能给出保留值。修复后 0 由配置状态确定是否有效，`0xF0–0xFF` 仍属保留值。双 AP 的两项 ID 必须一致、线上提案仍须与配置完全匹配。主机用 `(0,0)`、`(8,0)`、`(0xEF,0xEF)` 验证从已配置 AP 到提案的保真、错误组的拒绝及保留值失败时输出不变。此处 `(8,0)` 是协议字段测试向量，方格成员索引到空口事件组的对应仍待实测。
 
-主机 ASan／UBSan 1741 项全部通过，记录见 `artifacts/ws63-audio/open-qos-identifiers-20261206-r1/host-test.log`。被动已鉴权控制 SDK 构建在 `artifacts/ws63-audio/build-fangge-open-qos-identifiers-309-20261206-r1/`，签名 SHA-256 `351035c6dd435640bfa0235f7d0cc897f066b621f55e0bdfdaab22ba3b10d21d`。加密周期 PCM BODY SDK 重建在 `artifacts/ws63-audio/build-body-open-qos-identifiers-node2-20261206-r2/`，签名 SHA-256 `aa98f51d3a3dc9374a813fd63a1a46e6698271c9a082c95abd6cb04998bf0849`。两个目录均有 `driver-command.json`。加密 BODY 的 r1 被旧链接审计拦截，因为编译器保留了 `configure_admit → audio_ws63_pcm_compatible_configuration → audio_ws63_pcm_configuration`。新审计逐段检查直接调用指令并记录实际路线，离线移除其中一段会失败。此变更只验证到软件及构建，未替换现有两块实板的已验证候选。
+主机 ASan／UBSan 1741 项全部通过，记录见 `artifacts/ws63-audio/open-qos-identifiers-20261206-r1/host-test.log`。被动已鉴权控制 SDK 构建在 `artifacts/ws63-audio/build-fangge-open-qos-identifiers-309-20261206-r1/`，签名 SHA-256 `351035c6dd435640bfa0235f7d0cc897f066b621f55e0bdfdaab22ba3b10d21d`。加密周期 PCM BODY SDK 重建在 `artifacts/ws63-audio/build-body-open-qos-identifiers-node2-20261206-r2/`，签名 SHA-256 `aa98f51d3a3dc9374a813fd63a1a46e6698271c9a082c95abd6cb04998bf0849`。两个目录均有 `driver-command.json`。加密 BODY 的 r1 被旧链接审计拦截，因为编译器保留了 `configure_admit → audio_ws63_pcm_compatible_configuration → audio_ws63_pcm_configuration`。新审计逐段检查直接调用指令并记录实际路线，离线移除其中一段会失败。后续实板使用被动已鉴权控制候选，见下节。
+
+### 真实 Host 单播集合接入双 AP CONFIGURE
+
+方格 `--native-iso-group` 复用已鉴权的 10 ms 路径。在同一条连接的两个 AP 均通过能力筛选后，通过原厂 `sle_iso_init_group(0, 1, …)` 预留本地单播集合。最终 ELF 中，原厂的 `gle_iso_create_init_group_handle` 和 `gle_iso_create_deinit_group_handle` 仍驱动原有 Host 的创建和删除，各经一个有界观测 wrapper。用原厂输出集合和成员、Host 节点 `+0..3` 的身份和 `+16` 的第一个成员互证；无须跨任务保存原厂指针。配置的两次方法使用同一份集合／组标识。随后使用 `sle_iso_deinit_group()`，保留真实 Host 删除前后结果，以及无法确认时的故障状态。本阶段按计划将该成员标签用作将来提交给原厂 DLI 的事件组 ID，尚未执行 DLI 组参数设定。
+
+证据入口为 `artifacts/ws63-audio/hi3372-peer-air-native-group-20261206-r1/`。两板签名应用 SHA-256 为方格 `c64054de0265888b963f5fcddbb2355b7f96bda53e6f1e7d01d5c5e1b4d2b338`，309 `351035c6dd435640bfa0235f7d0cc897f066b621f55e0bdfdaab22ba3b10d21d`。方格的 `manifest.json` 和 `iso-group-link.asm` 位于 `artifacts/ws63-audio/hi3372-peer-sdk-20261206/native-iso-group-309-r2/`，首个 r1 的宏声明顺序导致编译失败，保留原始日志。当前源码的主机测试覆盖真实 C 所有权和异步确认逻辑，原厂调用由夹具提供。复现命令见 `tools/ws63_audio/hi3372_peer/README.md`，离线结果使用 `compare_native_parent.py` 的 `group` 字段，分别判两次实际 SSAP 报文和 Host 清退。
+
+2026-12-06 一轮实板通过，方格 G／309 T。实际 Host 分配集合 8、成员 0，`init_rc=0`、`creates=1`、`host_new=1`。309 在同一条保护位 `0x0f00`、Controller 实读 80 tick（10 ms）的父连接上接收两条 `8/0` 配置，AP1 和 AP2 的回执分别为 `01 01 01 00` 和 `01 01 02 00`。方格 `deinit_rc=0`、`removes=1`、`host_gone=1`、`wrong=0`。断开后 309 的 TM、HCI 各 33/33 退休，私有安全材料已清理。观察 30.008 秒，源运行 0 秒，OPEN、Controller 成员、正式 PCM 及 IQ 均为 0。独立判据见同轮 `independent-native-group-r1.json`。
+
+方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM
 
