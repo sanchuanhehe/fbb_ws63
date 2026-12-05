@@ -305,6 +305,57 @@ class SnapshotTests(unittest.TestCase):
 
 
 
+class ImageWitnessTests(unittest.TestCase):
+    def test_requires_both_exact_witnesses(self):
+        from periodic_native_snapshot import image_witness_result,image_witnesses
+        image=bytes(range(256))*3
+        witnesses=image_witnesses(image)
+        self.assertEqual(dict(witnesses),{0x230128:image[0x128:0x148],0x230280:image[0x280:0x2a0]})
+        entries=[f'IMAGE_WITNESS_{address:#x}='+' '.join(f'{value:#x}' for value in expected)
+                 for address,expected in witnesses.items()]
+        self.assertTrue(image_witness_result('\n'.join(entries),witnesses)['matches'])
+        for rows in (entries[:1],entries*2,[entries[0],entries[1][:-5]], [entries[0],entries[1]+' invalid']):
+            with self.subTest(rows=rows):
+                self.assertFalse(image_witness_result('\n'.join(rows),witnesses)['matches'])
+        self.assertFalse(image_witness_result('\n'.join([entries[0].replace('0x28','0x00',1),entries[1]]),
+                                              witnesses)['matches'])
+
+    def test_image_mismatch_does_not_authorize_resource_interpretation(self):
+        import hashlib,json,tempfile
+        from pathlib import Path
+        from unittest.mock import Mock,patch
+        import periodic_native_snapshot as module
+        from test_body_restart_evidence import restart_build
+        image=bytes(range(256))*3
+        digest=hashlib.sha256(image).hexdigest()
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            build=root/'build';build.mkdir()
+            out=root/'artifacts'/'snapshot';out.parent.mkdir()
+            flash=root/'flash.json'
+            flash.write_text(json.dumps(dict(serial='23121301',flash_exit=0,reset_exit=0,image_sha256=digest)))
+            files={name:{'sha256':digest} for name in ('ws63-audio-sign.bin','ws63-audio.elf')}
+            (build/'manifest.json').write_text(json.dumps(dict(restart_build(1),files=files)))
+            for name in files:(build/name).write_bytes(image)
+            layout='\n'.join(f'${i*2+1} = 0xa00000\n${i*2+2} = 4' for i in range(len(QUIET)))
+            # Even syntactically valid scalar records cannot bypass the live-image witness.
+            log=('IMAGE_WITNESS_0x230128=0\nIMAGE_WITNESS_0x230280=0\nHALT_REQUESTED=0\n'
+                 'SNAPSHOT_RESUMED=running\n'+''.join(f'SNAPSHOT_{key}=0 0 0 0\n' for key in QUIET))
+            def process(command,stdout,stderr):
+                stdout.write(log.encode())
+                return Mock(pid=42,wait=Mock(return_value=0))
+            with patch.object(module,'ROOT',root),patch.object(module.subprocess,'check_output',return_value=layout), \
+                 patch.object(module.subprocess,'Popen',side_effect=process):
+                result=module.capture('23121301',build,out,flash,False,body_restart=True)
+            self.assertTrue(result['resumed'])
+            self.assertFalse(result['halt_requested'])
+            self.assertFalse(result['quiet'])
+            self.assertNotIn('values',result)
+            self.assertIn('identity unverified',result['error'])
+            script=(out/'snapshot.tcl').read_text()
+            self.assertLess(script.index('signed application witness mismatch'),script.index('halt 2000'))
+
+
 class PairResourceTests(unittest.TestCase):
     def run_pair(self,side_effect):
         import tempfile
@@ -342,6 +393,16 @@ class PairResourceTests(unittest.TestCase):
             dict(quiet=True,resumed=True,values={})])
         self.assertEqual(len(calls),2);self.assertTrue(r['completed']);self.assertFalse(r['resources_quiet'])
         self.assertTrue(r['CPU_resumed']);self.assertEqual(r['boards']['23121301']['values']['tx_active'],1)
+
+    def test_image_mismatch_leaves_pair_resource_capture_incomplete(self):
+        r,calls=self.run_pair([dict(quiet=False,resumed=True,image_witness={'matches':False}),
+            dict(quiet=True,resumed=True,values={'tx_active':0},image_witness={'matches':True})])
+        self.assertEqual(len(calls),2)
+        self.assertTrue(r['CPU_resumed'])
+        self.assertFalse(r['resources_quiet'])
+        self.assertFalse(r['completed'])
+        self.assertEqual(r['boards']['23121301']['phase'],'identity_unverified')
+        self.assertEqual(r['boards']['23121301']['values'],{})
 
     def test_interrupt_is_not_converted_to_a_terminal_observation(self):
         with self.assertRaises(KeyboardInterrupt):self.run_pair([KeyboardInterrupt(),dict(quiet=True,resumed=True)])

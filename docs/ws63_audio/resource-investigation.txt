@@ -150,3 +150,65 @@ the reproducible source milestone (git log -1 -- docs/ws63_audio/resource-invest
 Build source/hash snapshot in build-native-resource-tcxo identifies the tested
 pre-commit image exactly. Neither unrelated .gitignore edits nor legacy scripts
 are part of this milestone.
+
+2026-12-06 delayed postflight and application identity
+----------------------------------------------------
+The frozen RX wake retry campaign e3e2cfa4, application source d912efe7,
+ended after its only G305/T301 run. The original UART verdict is FAIL.
+Both boards had two 320 B / 10 ms source segments. Their first-to-last
+source spans were 2.989962 to 3.010337 s per segment. Of 1203 source frames
+accepted, 756 were formally delivered and consumed, with 431 zero fills.
+Each board reported STOP and retained-path restart followed by RELEASE.
+The later coverage branch armed 138 times on G305 and 56 times on T301.
+Five exact target/token witnesses still show the ordinary STREAM arm
+installed 1341 to 1775 us after the target, although the corresponding
+complete frame was already held 485 to 1328 us before the target.
+Coverage and these cases remain separate. The capture establishes neither
+the causal link between a particular retry and delivery nor a complete
+on-time or RF verdict.
+
+The delayed original postflight resumed each CPU, then failed its resource
+gate. Preserve this as an unusable snapshot for the campaign firmware.
+No new PCM round ran. AP1 read all 1,769,472 bytes of [0x230000,0x3e0000)
+on each board with the CPU running before and after the read.
+
+  23121301 application SHA-256
+    af7a360b5747fea80a0d8ea088d02173eac5429b58b0964217a06953d44026e6
+  23121305 application SHA-256
+    2afb92cc258d17d8b8ed96f2e0d209a402fb91271540c9c988d3ae7ca967bdba
+
+On 301 the current 1,304,256 B signed prefix matches the Huawei relay
+image bae48dfd40da19550b7c72e081731e64804144a829a77eeb50efc13277143dae.
+On 305 the current 1,307,840 B signed prefix matches the AP-only relay
+client 14fd81caa384e3207fcff7eac62c48e79cf2839a17bedc6ee779b0b23c44c980.
+The body digests also match the current headers. The last changed byte
+relative to the PCM candidate is 0x36efff on 301 and 0x36ffff on 305.
+The structurally valid but unrelated image prefixes account for the
+disagreement with the PCM ELF layout. The old PCM tail is still present
+on both boards. The delayed snapshot therefore gives no original-session
+resource verdict, even though historical UART contains retirement events.
+
+The snapshot tool now compares two 32 B signed image witnesses at 0x230128
+and 0x230280 over AP1 before requesting a halt. Missing or different bytes
+report image identity failure with no ELF-addressed SRAM interpretation.
+Both active relay applications exercised rejection on real hardware. Their
+CPU state remained running and neither halt was requested. The positive
+resource capture path still requires a board with the matching PCM build.
+The check is bounded to two header ranges. Full joined app/ELF/dispatch
+identity and same-session retirement remain separate.
+
+Raw data, matched SHA-256 values, commands and independent results are in
+artifacts/ws63-audio/rx-cover-retry-hardware-20261205. The delayed observer
+used two historical tool versions recovered from e3e2cfa4. Their hashes
+match the frozen plan. The prior capture-only receipt is preserved as
+round-01-capture-ended.json. The later files are postflight-01/,
+postflight-whole-application/, postflight-image-witness-regression/,
+independent-saved-capture.json and independent-image-attribution.json.
+
+  python3 tools/ws63_audio/periodic_native_snapshot.py SERIAL BUILD OUTPUT \
+    --flash-record FLASH/metadata.json --body-restart-resources
+
+34 focused tests and 1922 WS63 tool tests passed. The tool suite uses the
+frozen model at coupler-iob-rf-20261121-r1/offline-sync/model in PYTHONPATH.
+No target SDK rebuild was needed for this host tool. This turn kept the
+relay applications installed. No flash, new controlled PCM or IQ capture.

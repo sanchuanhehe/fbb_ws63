@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Coherent, bounded snapshots of the authorized periodic PCM candidate.
 
-Briefly halts/resumes one CPU; never resets, frees, writes application memory,
-calls firmware or follows a pointer. Flash metadata is a layout binding, not an
-independent proof of the currently installed image. No radio/latency verdict.
+Checks two signed application witnesses before briefly halting one CPU to read
+fixed SRAM fields and resume it. No flash, reset, firmware calls or pointer
+traversal. These witnesses are narrower than a full application readback.
 """
 import argparse
 import hashlib
@@ -18,6 +18,11 @@ GDB=ROOT/'src/tools/bin/compiler/riscv/cc_riscv32_musl_105/cc_riscv32_musl/bin/r
 HS=ROOT.parent/'hs-openocd/output/openocd-linux-x64'
 AUDIO_PAIR=('23121301','23121305')
 COUPLER_PAIR=('23121301','23121309')
+APPLICATION_BASE=0x230000
+# These two build-specific ranges were distinct in the signed image headers
+# used on the audio boards. Compare the same offsets in the build and XIP.
+IMAGE_WITNESS_OFFSETS=(0x128,0x280)
+IMAGE_WITNESS_SIZE=32
 QUIET={
     'tx_active':"'ws63_native_tx.c'::path.active",
     'tx_preparing':"'ws63_native_tx.c'::path.preparing",
@@ -195,6 +200,51 @@ def observations(text,layout):
     return values,arrays
 
 
+def image_witnesses(image):
+    if len(image)<IMAGE_WITNESS_OFFSETS[-1]+IMAGE_WITNESS_SIZE:
+        raise ValueError('signed application is too short for image witnesses')
+    return {APPLICATION_BASE+offset:image[offset:offset+IMAGE_WITNESS_SIZE]
+            for offset in IMAGE_WITNESS_OFFSETS}
+
+
+def image_witness_commands(witnesses):
+    commands=[
+        'proc snapshot_check_image {address expected} {',
+        '    set actual [read_memory $address 8 [llength $expected]]',
+        '    echo IMAGE_WITNESS_$address=$actual',
+        '    if {[llength $actual] != [llength $expected]} { return 0 }',
+        '    foreach a $actual b $expected { if {$a != $b} { return 0 } }',
+        '    return 1',
+        '}',
+        'targets WS63.cpu',
+        'poll',
+        'poll off',
+        'if {[WS63.cpu curstate] ne "running"} { error "target was not running" }',
+        'targets WS63.ap1',
+        'set image_matches 1',
+    ]
+    for address,expected in witnesses.items():
+        values=' '.join(map(str,expected))
+        commands.append(f'if {{![snapshot_check_image {address:#x} {{{values}}}]}} {{ set image_matches 0 }}')
+    commands.extend(['if {!$image_matches} { error "signed application witness mismatch" }',
+                     'targets WS63.cpu'])
+    return commands
+
+
+def image_witness_result(text,witnesses):
+    captured=re.findall(r'^IMAGE_WITNESS_(0x[0-9a-f]+)=(.*)$',text,re.M)
+    records=[]
+    for address,expected in witnesses.items():
+        rows=[raw for label,raw in captured if int(label,16)==address]
+        actual=None
+        if len(rows)==1:
+            try:actual=bytes(int(value,0) for value in rows[0].split())
+            except ValueError:pass
+        records.append(dict(address=address,expected=expected.hex(),actual=actual.hex() if actual is not None else None,
+                            match=actual==expected))
+    return dict(matches=len(captured)==len(witnesses) and all(row['match'] for row in records),records=records)
+
+
 def quiet(values):
     return all(k in values and values[k]==0 for k in QUIET)
 
@@ -342,8 +392,9 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
     allowed=COUPLER_PAIR if coupler_rf is True else AUDIO_PAIR
     if type(coupler_rf) is not bool or serial not in allowed or not out.is_relative_to(ROOT/'artifacts'):
         raise ValueError('authorized serial and new artifact output required')
-    for name in ('ws63-audio.elf','ws63-audio-sign.bin'):
-        if hashlib.sha256((build/name).read_bytes()).hexdigest()!=m['files'][name]['sha256']:raise ValueError('build hash mismatch')
+    signed=(build/'ws63-audio-sign.bin').read_bytes()
+    for name,data in (('ws63-audio.elf',(build/'ws63-audio.elf').read_bytes()),('ws63-audio-sign.bin',signed)):
+        if hashlib.sha256(data).hexdigest()!=m['files'][name]['sha256']:raise ValueError('build hash mismatch')
     if flash.get('serial')!=serial or flash.get('flash_exit')!=0 or flash.get('reset_exit')!=0 or flash.get('image_sha256')!=m['files']['ws63-audio-sign.bin']['sha256']:
         raise ValueError('matching successful flash metadata required')
     from pcm_profile import body_restart_policy
@@ -359,6 +410,7 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
         raise ValueError('retained R1 epoch requires explicit BODY resources and existing R1 failure audit')
     if m.get('pcm_body_transport_version')!=2 or m.get('pcm_recovery_experiment') or (m.get('pcm_restart_experiment') and not body_restart):
         raise ValueError('single-session BODY or explicit retained-restart resource-only candidate required')
+    witnesses=image_witnesses(signed)
     out.mkdir(exist_ok=False);shutil.copy2(__file__,out/'driver.py')
     args=[str(GDB),'-batch','-ex','file '+json.dumps(str(build/'ws63-audio.elf'))]
     entry=m.get('pcm_rx_entry_version',0)
@@ -405,15 +457,19 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
                 names[lane+'_timer_'+name]=f"'ws63_native_deadline.c'::{symbol}.{field}"
     for expr in names.values():args+=['-ex','p/x &'+expr,'-ex','p sizeof('+expr+')']
     raw=subprocess.check_output(args,text=True);(out/'gdb-layout.txt').write_text(raw);layout=locations(raw,names)
-    commands=['init','poll off','set status [catch {','halt 2000','ws63_ap1_sync_dcache','targets WS63.ap1']
+    commands=['init','set snapshot_halt_requested 0','set status [catch {',*image_witness_commands(witnesses),
+              'set snapshot_halt_requested 1','halt 2000','ws63_ap1_sync_dcache','targets WS63.ap1']
     for k,v in layout.items():commands.append(f'echo SNAPSHOT_{k}=[read_memory {v["address"]} 8 {v["size"]}]')
-    commands+=['} result]','targets WS63.cpu','if {[WS63.cpu curstate] eq "halted"} {resume}',
-        'echo SNAPSHOT_RESUMED=[WS63.cpu curstate]','if {$status != 0} {echo "SNAPSHOT_ERROR $result"}','shutdown']
+    commands+=['} result]','targets WS63.cpu',
+        'if {$snapshot_halt_requested && [WS63.cpu curstate] eq "halted"} {resume}',
+        'echo HALT_REQUESTED=$snapshot_halt_requested','echo SNAPSHOT_RESUMED=[WS63.cpu curstate]',
+        'if {$status != 0} {echo "SNAPSHOT_ERROR $result"}','shutdown']
     script=out/'snapshot.tcl';script.write_text('\n'.join(commands)+'\n')
     cmd=[str(HS/'openocd'),'-s',str(HS),'-f','jlink.cfg','-c',f'adapter serial {serial}; adapter speed 4000; gdb_port disabled; tcl_port disabled; telnet_port disabled; set WS63_FLASH 0; reset_config srst_only srst_nogate','-f','ws63.cfg','-f',str(script)]
-    report=dict(version=1,serial=serial,build=str(build),ELF_sha256=m['files']['ws63-audio.elf']['sha256'],
+    report=dict(version=2,serial=serial,build=str(build),ELF_sha256=m['files']['ws63-audio.elf']['sha256'],
         flash_record=str(flash_record.resolve()),layout=layout,expressions=names,command=cmd,
-        scope='coherent bounded SRAM copies; halt/resume only, no reset/free/application calls; not RF or image readback',quiet=False,full_acceptance=False)
+        scope='two signed flash witnesses before bounded SRAM copies; no reset/free/application calls or full image readback',
+        quiet=False,full_acceptance=False)
     if crypto_worker:report['crypto_worker_scope']='retained creation ID and retirement counters; associate with this boot UART and same-prefix task ID, not live TaskCB identity or pure crypto CPU time; original13 resource gate unchanged'
     (out/'snapshot.json').write_text(json.dumps(report,indent=2)+'\n')
     with (out/'openocd.log').open('wb') as log:
@@ -421,10 +477,16 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
         (out/'snapshot.json').write_text(json.dumps(report,indent=2)+'\n')
         report['exit']=proc.wait() # A live tool is never killed/restarted by an observation timeout.
     text=(out/'openocd.log').read_text(errors='replace')
+    report['resumed']='SNAPSHOT_RESUMED=running' in text.splitlines()
+    report['halt_requested']='HALT_REQUESTED=1' in text.splitlines()
+    report['image_witness']=image_witness_result(text,witnesses)
     try:
+        if not report['image_witness']['matches']:
+            raise ValueError('signed application identity unverified before resource capture')
+        if not report['halt_requested']:
+            raise ValueError('bounded resource capture did not start')
         report['values'],report['arrays']=observations(text,layout)
         report['frozen_endpoint_report_available']=frozen_report_available(report['values']) if periodic else False
-        report['resumed']='SNAPSHOT_RESUMED=running' in text
         report['quiet']=report['exit']==0 and 'SNAPSHOT_ERROR' not in text and report['resumed'] and quiet(report['values'])
         if source_owner:
             v=report['values'];report['source_owner_quiet']=v['source_owner_active']==v['source_owner_busy']==0
@@ -492,9 +554,13 @@ def capture_pair_resources(requests,output,*,body_restart=True,fault_public=Fals
             options=dict(body_restart=True,fault_public=fault_public,crypto_worker=crypto_worker)
             if coupler_rf:options['coupler_rf']=True
             result=capture(sn,Path(q['build']),output/sn,Path(q['flash_record']),False,**options)
-            report['boards'][sn]=dict(phase='observed',snapshot=str(output/sn/'snapshot.json'),
+            identity=result.get('image_witness')
+            phase='identity_unverified' if identity is not None and not identity['matches'] else 'observed'
+            report['boards'][sn]=dict(phase=phase,snapshot=str(output/sn/'snapshot.json'),
                 quiet=result.get('quiet') is True,resumed=result.get('resumed') is True,
                 values=result.get('values',{}))
+            if identity is not None:
+                report['boards'][sn]['image_witness_matches']=identity['matches']
         except Exception as error:
             report['boards'][sn]=dict(phase='observation_error',quiet=False,resumed=False,error=repr(error))
         save()

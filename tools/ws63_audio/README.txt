@@ -131,6 +131,11 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
   replace actual quiescence or make a historical parked lease a resource leak.
   Native retirement/credit remain independent. Use only after the caller has
   verified its experiment is finished and owns the adapter; no timeout retry.
+  periodic_native_snapshot.py SERIAL BUILD NEW_ARTIFACT_OUTPUT --flash-record
+  FLASH/metadata.json --body-restart-resources checks two 32-byte signed-image
+  witnesses through AP1 before halting. A mismatch or missing witness produces
+  no ELF-addressed resource values and no halt request. Whole application and
+  runtime code identity use runtime_image.py after a successful capture.
   review_pcm_round.py ROUND_DIRECTORY INDEX --output NEW.json consolidates the
   prior finite diagnostic safety review. Read-only inputs, no device action;
   never overwrites raw round state or promotes known media-quality FAIL. Replays
