@@ -1196,6 +1196,7 @@ def main():
     p.add_argument('--pcm-cold-control',action='store_true',help='explicit timed-restart comparison: bounded task control journal, emit only after actual media release; no deadline/radio change')
     p.add_argument('--pcm-baseline-journal',action='store_true',help='plain320B two-start comparison: reuse bounded control journal after normal parent retirement; default OFF')
     p.add_argument('--device-server',action='store_true',help='single known-peer control-node2 standard advertiser -> real parent/capability query; no wildcard pairing or PCM')
+    p.add_argument('--query-responder',action='store_true',help='serve a single known client without reciprocal service discovery')
     p.add_argument('--device-server-peer',metavar='12HEX',
                    help='known public peer for --device-server, six bytes in SLE SDK array order')
     p.add_argument('--device-connect',action='store_true',help='single boot control-node1 client: standard candidate discovery -> actual connection -> real peer capabilities; no PCM configuration or safe reopen claim')
@@ -1274,6 +1275,8 @@ def main():
     p.add_argument('--pcm-rx-last-good',action='store_true',help='default-OFF strict RX: preserve an already-valid same-reference sample after SPAN alone; bounded continuity and all original age/owner checks')
     p.add_argument('--pcm-rx-clock-budget',action='store_true',help='explicit RX-only same pending request continuation within existing1000us sample bracket,4096 status polls plus final read; no TX/source/guard extension or SDU retry')
     a=p.parse_args()
+    if a.query_responder and not (a.device_server and a.device_server_peer):
+        p.error('--query-responder requires --device-server and an explicit public --device-server-peer')
     if a.device_server_peer is not None:
         if not a.device_server or not re.fullmatch('[0-9A-Fa-f]{12}', a.device_server_peer):
             p.error('--device-server-peer requires --device-server and exactly six hex bytes in SDK order')
@@ -1897,6 +1900,7 @@ def main():
     env['WS63_AUDIO_PCM_BASELINE_JOURNAL']=str(int(a.pcm_baseline_journal))
     env['WS63_AUDIO_DEVICE_DISCOVERY']=str(int(a.device_discovery))
     env['WS63_AUDIO_DEVICE_CONNECT']=str(int(a.device_connect))
+    env['WS63_AUDIO_QUERY_RESPONDER']=str(int(a.query_responder))
     env['WS63_AUDIO_DEVICE_SERVER']=str(int(a.device_server))
     env['WS63_AUDIO_DEVICE_SERVER_PEER']=a.device_server_peer or ''
     env['WS63_AUDIO_PEER_DISCOVERY']=str(int(dynamic_peer))
@@ -2003,8 +2007,10 @@ def main():
         raise RuntimeError('post-flush absolute wake metadata/compiled record mismatch')
     if (b'BODY_CONTROL_SERVICE version=2' in raw.read_bytes())!=a.pcm_body_control_service:
         raise RuntimeError('BODY control-service metadata/compiled record mismatch')
-    if (b'PEER_DISCOVERY_BUILD version=1 only=1' in raw.read_bytes())!=a.peer_discovery:
+    if (b'PEER_DISCOVERY_BUILD version=1 only=1' in raw.read_bytes())!=(a.peer_discovery and not a.query_responder):
         raise RuntimeError('Peer capability discovery scope/build mismatch')
+    if (b'QUERY_RESPONDER version=1' in raw.read_bytes())!=a.query_responder:
+        raise RuntimeError('Server-initiated discovery role mismatch')
     if (b'PEER_SESSION_BUILD version=1' in raw.read_bytes())!=a.peer_session:
         raise RuntimeError('Selected peer formal session scope/build mismatch')
     if not a.control_node and b'ws63-audio-control-node-' in raw.read_bytes():
@@ -2504,7 +2510,14 @@ def main():
         (out/'ssap-handoff-link-audit.json').write_text(json.dumps(ssap_handoff_link(disassembly,pcm_session=a.pcm_session),indent=2)+'\n')
     if a.device_discovery:
         (out/'discovery-radio-link-audit.json').write_text(json.dumps(discovery_radio_link(disassembly,a.device_connect,a.device_server),indent=2)+'\n')
-    if dynamic_peer:
+    if a.query_responder:
+        checks={name:not cold_control_call_witness(disassembly,'ws63_audio_control_poll',name)
+                for name in ('ssapc_find_structure','audio_service_properties_discovery_begin','audio_ws63_host_attach')}
+        checks['native_ingress']=cold_control_call_witness(disassembly,'__wrap_ssap_recv_tm_data_cbk','ws63_query_responder_ingress')
+        checks['server_wait']=cold_control_call_witness(disassembly,'ws63_audio_control_poll','query_responder_wait')
+        if not all(checks.values()):raise RuntimeError('Passive query role mismatch: '+repr(checks))
+        (out/'query-responder-link-audit.json').write_text(json.dumps(checks,indent=2)+'\n')
+    if dynamic_peer and not a.query_responder:
         checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee)
             for caller,callee in (
                 ('ws63_audio_control_poll','audio_service_properties_discovery_begin'),
@@ -2795,6 +2808,7 @@ def main():
         'pcm_baseline_journal_version':1 if a.pcm_baseline_journal else 0,
         'device_discovery_radio_version':(3 if a.device_server else 2 if a.device_connect else 1) if a.device_discovery else 0,
         'device_discovery_only':a.device_discovery and not (a.device_connect or a.device_server),
+        'query_responder_version':1 if a.query_responder else 0,
         'device_server_version':2 if a.device_server else 0,
         'device_server_peer_sdk_order':(a.device_server_peer or '026300000001') if a.device_server else None,
         'native_ssap_handoff_version':2*int(bool(a.control_node)),

@@ -134,6 +134,33 @@ int main(void)
     stage=14;assert(device_server_unused_watch_ready()==AUDIO_E_STATE);stage=99;
     mailbox.down=1;assert(device_server_unused_watch_ready()==AUDIO_E_STATE);mailbox.down=0;
     quiet_result=AUDIO_E_CONTEXT;assert(device_server_unused_watch_ready()==AUDIO_E_CONTEXT);
+#ifdef WS63_AUDIO_QUERY_RESPONDER
+    reset();memset(&responder,0,sizeof(responder));
+    assert(device_server_begin()==AUDIO_OK);admitted=1;p=peer();
+    connection(17,&p,SLE_ACB_STATE_CONNECTED,0,0);
+    sle_auth_info_evt_t formal={0};sle_addr_t other=p;other.addr[1]^=1;
+    query_paired(17,&other,0);query_authenticated(18,&p,0,&formal);
+    assert(responder.foreign==2 && !responder.paired && !responder.authenticated);
+    query_paired(17,&p,3);query_authenticated(17,&p,4,NULL);
+    assert(responder.pair_status==3 && responder.auth_status==4 && !responder.auth_info);
+    query_authenticated(17,&p,0,&formal);
+    assert(responder.authenticated==2 && responder.auth_info && !responder.auth_status);
+    const uint8_t primary[]={4,1,1,0,255,255};
+    ws63_query_responder_ingress(generation-1,3,primary,sizeof(primary));
+    ws63_query_responder_ingress(generation,3,primary,2);
+    assert(!responder.queries && responder.invalid==1);
+    ws63_query_responder_ingress(generation,3,primary,sizeof(primary));
+    ws63_query_responder_ingress(generation,4,primary,sizeof(primary));
+    assert(responder.invalid==2 && responder.queries==1 && responder.first==1 && responder.last==65535);
+    deadline=15000;
+    assert(query_responder_wait(0,1,14999)==AUDIO_E_BUSY);
+    assert(query_responder_wait(0,1,15000)==AUDIO_E_TIMEOUT);
+    assert(query_responder_wait(1,0,15000)==AUDIO_OK);
+    stage=16;query_responder_report();assert(!responder.reported);
+    connection(17,&p,SLE_ACB_STATE_DISCONNECTED,0,16);
+    query_paired(17,&p,0);assert(responder.foreign==3 && responder.paired==1);
+    stage=98;query_responder_report();assert(responder.reported && responder.disconnect_reason==16);
+#endif
     puts("Known-peer server MODEL PASS: actual helper/callback; no full poll/radio/SSAP/PCM acceptance");return 0;
 }
 #include "native_stubs/audio_control_unreached.h"

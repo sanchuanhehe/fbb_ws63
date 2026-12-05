@@ -84,6 +84,12 @@ class CouplerScope(unittest.TestCase):
         for image, package in ((old[0], new[1]), (new[0], old[1])):
             with self.assertRaises(ValueError):
                 c.peer_announcer_identity(image, package)
+        responder = c.FANGGE_RESPONDER_PAIR
+        self.assertIn('SSAPS responder', c.peer_announcer_identity(*responder))
+        for pair in (old, new):
+            for image, package in ((pair[0], responder[1]), (responder[0], pair[1])):
+                with self.assertRaises(ValueError):
+                    c.peer_announcer_identity(image, package)
 
     def test_repaired_scope_does_not_replace_original_contract(self):
         data=b'repaired candidate';package=b'exact repaired loader package'

@@ -82,11 +82,17 @@ FANGGE_QUERY_PEERS = {(
     '8454638076a19b0619a998f46cb9cd28bd968583fbb10e650b3172afa5579805',
     '7dbbd9203f211ea9184498bc1048cb85db060e7a6e0696deea815cb169146da0',
 ): 'eeef339b8d5c'}
+FANGGE_RESPONDER_PAIR = (
+    '74468f859b7f1d0a470b786b27722c23262b3459c0f58f5388aa83582cd28ce1',
+    '773b054ec218e1e45a15f1351124ba83f3e96c3d142b097f796c49807e6b1f36',
+)
 
 
 def peer_announcer_identity(signed_sha256, package_sha256):
     """Match a single frozen node-2 discovery build and its own FWPKG."""
     pair = (signed_sha256, package_sha256)
+    if pair == FANGGE_RESPONDER_PAIR:
+        return 'FangGe SSAPS responder node2 peer eeef339b8d5c'
     if pair in FANGGE_QUERY_PEERS:
         return 'FangGe query server node2 peer ' + FANGGE_QUERY_PEERS[pair]
     profile = json.loads((ROOT / 'tools/ws63_audio/configs/device-server-query.json').read_text())

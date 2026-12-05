@@ -70,6 +70,11 @@ static audio_result add(uint8_t server,uint16_t service,uint16_t service_uuid,un
         if(r!=AUDIO_OK)return r;
         ssaps_property_info_t info={.uuid=uuid(ids[i]),.permissions=SSAP_PERMISSION_READ|SSAP_PERMISSION_AUTHORIZATION_NEED,
             .operate_indication=SSAP_OPERATE_INDICATION_BIT_READ};
+#ifdef WS63_AUDIO_QUERY_RESPONDER
+        /* The SDK owns authentication for incoming reads; preserve normal
+         * application authorization in addition to this native permission. */
+        info.permissions |= SSAP_PERMISSION_AUTHENTICATION_NEED;
+#endif
         uint16_t provisional;
         if(ssaps_add_property_sync(server,service,&info,&provisional))return AUDIO_E_RESOURCE;
     }

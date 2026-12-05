@@ -602,6 +602,9 @@ void __wrap_ssap_recv_tm_data_cbk(uint32_t type,void *message)
     }
     const uint8_t *p=buffer+4u+offset;
     uint16_t length=(uint16_t)(size-offset);
+#ifdef WS63_AUDIO_QUERY_RESPONDER
+    ws63_query_responder_ingress(b->watch_generation,u16(msg),p,length);
+#endif
     if(!b->used) { osal_irq_restore(key);++stats.delegated;native_enqueue(b,msg,buffer,size);return; }
     int owned=audio_ssap_owns(&b->core,p,length);
     if (!owned) {

@@ -25,6 +25,10 @@ typedef struct {
     uint32_t tm_handoffs,tm_handoff_rejected,native_pending_high;
     uint32_t indication_slot_full,tm_slot_full,core_rx_full;
 } ws63_native_ssap_stats;
+#ifdef WS63_AUDIO_QUERY_RESPONDER
+/* Synchronous, non-owning observation of the sole watched generation after native framing checks. */
+void ws63_query_responder_ingress(uint32_t generation,uint16_t lcid,const uint8_t *p,uint16_t length);
+#endif
 /* Reserve an owner before initiating/accepting this peer connection. Guards
  * pre-bind native RX using the same fixed packet slots as bound RX. Unwatched
  * peers keep the original native path. Host-only; exact generation required. */

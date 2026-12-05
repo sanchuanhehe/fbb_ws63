@@ -1388,3 +1388,26 @@ tools README当日节。源码提交由同目录delivery-source.json在提交后
 后续查询服务在 `device_server_connection` 的 CONNECTED 拒绝分支仅复制首条记录（本 SDK 静态 RAM 28 B）。记录包含本地代次和句柄、地址存在标志、SDK 原序地址和类型、地址字节比较、watch、阶段、是否执行及是否通过无线准入、本地准入错误和原始链路 reason。CONNECTED 中的 reason 沿用回调值；拒收原因按本地检查结果解读。`radio_checked=0` 表示在无线准入前已被其他条件拒绝。`addr_present=0` 时忽略地址与类型字段。控制任务在终态 99 打印一次 `DEVICE_SERVER_REJECT`。拒绝项不写入已接纳的父连接邮箱，不占用 SSAP 句柄，不触发配对。正常连接的输出及实际数据交付另行核查。
 
 这份诊断与 `84546380…` 分开构建。编译输入、map、固件和两个真实回调入口的主机回归日志保存在 `artifacts/ws63-audio/build-fangge-query-server-reject-309-20261205-r1/`。原固定对端与方格实际地址编译各通过 1/1（Clang ASan/UBSan，泄漏检测关闭）；覆盖地址不同、类型不同、缺地址、源缓冲被复用、多个拒绝回调和终态任务只输出一次。SDK 构建、签名和链接审计通过，签名应用 SHA-256 为 `145ae60f8113f83d15502c36080531c2c4dabfa49a7760cdb817362587bc0ce1`。诊断镜像实板 0 轮。现场地址单变量对照继续使用单独冻结的 `84546380…`。
+
+### 方格客户端主动发现、309 仅提供音频服务
+
+第三轮保留为失败。309 的查询固件 `84546380…` 与方格客户端均完成信道信息交换。方格申请配对后，309 反向查找方格上的音频服务得到 `0x0b`、0 项，并在阶段 6 主动断开。方格没有收到配对或鉴权完成回调，正向发现尚未发起。本轮详情见 [双方 UART 和正式回调记录](hi3372-interop.md)。
+
+新选项 `--query-responder` 用于指定公开地址的单连接 SSAPS 服务端。保留本地 0605、0606 注册完成检查、相同广播与扫描响应、双端信道级 MTU 交换、已核实的 SSAP/LLCP 绑定和代次。服务就绪后仅对方格的请求作答，不发起本机到方格的反向主服务和能力查询。原来的对称入口仍可复现上述失败。方格客户端继续使用独立的注册、配对、鉴权、发现结果与完成回调。
+
+| 可见边界 | 软件行为与验收 |
+|---|---|
+| 身份与安全 | 仅接受指定地址 `eeef339b8d5c` 的公开类型。复用原厂 SM；认证与配对的正式回调分别记录次数、原始状态和身份，认证只记参数是否存在。动态属性保留 READ 与应用授权，并要求原厂验证链路认证。连接、MTU、本地属性注册或入站请求均不能代替客户端本轮认证。 |
+| 收到的请求 | 原生入口在已有 watch 上仅按当前代次统计有效的 6 B 常规主服务范围查询，保存第一条的 LCID 与区间、累计数量及格式错误数。入站仍交原厂分发，不生成第二份响应。带其他查询格式的请求由原有协议处理，本计数仅覆盖上述格式。原生受保护属性的应用应答记录仍由 `PCM_PROPERTY_SERVE` 输出。 |
+| 生命周期 | 绑定后最多等待 15 s。正常远端断开由现有清理路径核对资源。等待超时则保留故障并请求断开。终态 `QUERY_RESPONDER_END` 分别记录正式安全回调、主服务请求、来源不匹配和断开原因。阶段 98 只说明该端清理完成。服务发现成功依赖方格端收到两条目标服务及有效完成回调。 |
+| 验证 | 签名应用 `74468f859b7f1d0a470b786b27722c23262b3459c0f58f5388aa83582cd28ce1`，FWPKG `773b054ec218e1e45a15f1351124ba83f3e96c3d142b097f796c49807e6b1f36`。应用区间 `[0x230000,0x3b1000)`。实际文件及交叉搭配拒绝已测试。Clang ASan/UBSan 主机测试 2/2（未启用泄漏检测），部署工具 13/13，SDK 编译、签名和链接检查通过。部署冻结时该新配置的实板验证仍待执行。 |
+
+可复现输入、产物和验证日志位于 `artifacts/ws63-audio/build-fangge-passive-query-309-20261205-r1/`。从同目录 `driver-command.json` 可取得完整 SDK 命令，`query-responder-link-audit.json` 记录最终代码中的原生入站及等待入口、控制任务未直接发起反向查询或挂接 PCM，`signed-deployment.json` 对应可烧写镜像／FWPKG。以下命令仅运行主机回归。
+
+```sh
+cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-query-responder-host -G Ninja \
+  -DCMAKE_C_COMPILER=/usr/bin/clang -DAUDIO_SANITIZERS=ON \
+  -DCMAKE_C_FLAGS=-DWS63_AUDIO_DEVICE_SERVER_PEER_BYTES=0xee,0xef,0x33,0x9b,0x8d,0x5c
+cmake --build /tmp/ws63-query-responder-host --target test_device_server_control test_known_peer_responder
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-query-responder-host -R known_peer_server --output-on-failure
+```
