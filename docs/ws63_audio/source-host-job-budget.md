@@ -8312,3 +8312,100 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
 python3 "$b/clock-pair-replay.py" /tmp/ws63-body-clock-pair-comparison.json \
   artifacts/ws63-audio/body-open-shape-role-exchange-20261205 "$b"
 ```
+
+### 从完整 SDU 领取覆盖 BODY 准备
+
+基线 `65a605d9` 中 G305 第 2 代 ticket305 在现有计量开始前就已过窗。
+本版沿用同一个内核 IRQ／任务 collector，符合原固定采样条件时，在关闭
+完整 SDU 收件括号的 IRQ 排除区内尝试开始计量。前序 preclaim 已持有时，
+仍在原交接处拆分。外部 hook 所有权保留。桥接在准入失败提前退出时释放自己
+开启的计量，正常进入 timing 后由原计量所有者结束。旧样本容量和生命周期保持。
+
+在通过视图及 wire 准入、完成原生 BODY 输入准备后，给同一票补一个本地
+`SERVICE_BODY_PREPARED` 时刻。记录沿原样本退休报告输出。解析器按原
+代次／票号／槽位联结收件、准备、时钟观察、原截止、IRQ 和任务区间。
+只有被计量覆盖的截止才能判最大区间是否跨过。整个区间的 IRQ 和任务
+时间可能重叠，且只有最大区间拥有端点。记录不能证明纯 CPU 时间、物理
+时延、空口成功或调度变化的因果关系。业务截止、credit、发送参数和收件定义
+仍沿用原来的路径。
+
+`f622d84d` 提交观察及复算，`2e5331e9` 处理 SDK GCC 的跳过初始化规则。
+`4f858f34` 复用链接审计的局部尾调用展开，验证本次 SDK 的 4 个逻辑时间戳
+及其分支。原直连 ELF 和新共享尾调用 ELF 均通过同一审计。保留第一次 GCC
+拒绝的原始输出。最终主机 ASan／UBSan 1734 项通过，全套工具 1910 项通过，
+局部尾调用审计修正后另跑 68 项。旧实板分布报告逐字节重放一致。
+两个角色的合成早期 IRQ 用例确认，BODY 准备前的时间被同票计量捕获，
+峰值 IRQ 区间跨越原截止，仍返回原超窗拒绝且未发布原生数据。
+主机 allocator、native clock 及调度输入为夹具。
+
+两份 R2 SDK 使用同一音频源码 `2e5331e9`。node2 开始构建时仓库已记录
+仅修改离线审计器的 `4f858f34`，构建清单及封存记录分别保留真实提交号。
+签名固件 SHA-256 为 node1
+`07609147b0862047126a4143dcd2352a293fbaca9c2132adfbc5ec2a1fdb1003`，node2
+`9f33be69cba67376da145a2471972c05936de3208f0ac23b280cdab4b6003021`。
+软件索引 10／10，SHA-256
+`6eaad155a9739601997f84c66d9b311e882ce1ce9ab72da2b582c975e3a20d5c`。
+SDK 索引 2354／2354，SHA-256
+`4fad016b1ec3e3fa0a524d97f1b16886675490708868057c7a84b0a1210a4ffd`。
+构建命令保存在 `artifacts/ws63-audio/body-receipt-probe-sdk-20261205-r2/processes.json`。
+固定配置 `e3100004` 指定 G305／T301 一轮加密双向 320B／10ms、每端两段名义 3 秒、
+40 秒 UART 观察、应用区 `[0x230000,0x3e0000)` 及零重试。保持原业务截止和验收规则。
+
+各端保留末代 4 个接受和 4 个拒绝样本，16／16 个 BODY 准备标记均能与原票
+关联。样本领取到准备完成是 56～85 µs。原 preclaim 交接继续覆盖适用票，
+新提前计量的样本在领取后 8～10 µs 开始 IRQ／任务计量。原质量回放逐字节一致；
+以下时间取自各板本地计数，跨板时差不参与计算。
+
+G305 第 2 代 ticket308 领取于 6526609 µs，原截止为 6526907 µs。
+BODY 完成于 6526685 µs，尚余 222 µs。最大 IRQ47 区间为
+6526783～6527312 µs，跨过原截止。该 IRQ 内的原生读钟括号为 2 µs。
+已记录的最长离开本任务区间为 6527390～6527540 µs。
+随后服务路径的 TCXO 取钟对为 6527658～6527669 µs，跨 11 µs；
+取钟后观察于 6527686 µs，已晚 779 µs，未进入原生发布。
+这次实际跨窗位于 BODY 完成后、服务取钟事务之前。G305 ticket306 和 T301
+ticket310 是取钟观察尚在窗内、之后选窗过窗的独立样本。T301 ticket303 的
+最大 IRQ47 同样跨截止，但已在截止前 288 µs 完成原生发布，故不能用 IRQ
+跨截止单独推断发送丢弃。上轮 G305 ticket305 缺少前段计量，历史根因保持未知。
+有限样本也无法给出 IRQ47 对整轮丢弃的占比或任何墙钟上界。
+
+实板两端各完成两段，实际源首末生成跨度 2.989957～3.000472 s。
+
+| 本端 | 公开 TX 接受 | 本端有效交付并消费 | 补零 | TX 本地过窗 | RX Host 迟到拒绝 | TX 安全退休／UNCONFIRMED |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| G305 | 600 | 463 | 128 | 155 | 13 | 445 |
+| T301 | 600 | 417 | 176 | 105 | 22 | 495 |
+
+原质量 FAIL。260 次本地发送过窗分为收件已迟 149、取钟后观测已迟 52、其他
+选窗过期 26、发布过期 33。两端共 1200 帧公开接受、880 帧正式交付并消费、
+304 次补零和 35 次 RX Host 迟到拒绝。独立重算的 16 个回调 PCM CRC 均匹配。
+内容错误、重复交付、ISR 应用回调及公开提交拒绝为零。一次源序号跳过独立
+计数。有限的观测无法逐帧闭合所有原生缺口。同角色单轮计数变化保留在
+`receipt-probe-comparison.json`，不足以量化观测改动的净效应。
+
+诊断复核另有两个条目 FAIL，均来自 T301 第二代 ticket304 的同一次来源归因。
+源生产入口为 9704297 µs，早于记录的 timer1 派发 9704325 µs 和回调
+9704344 µs。源定时请求仍有记录，该派发不能解释这票生产入口。保留
+`FIRED_AFTER_PRODUCER_ENTRY`、UNKNOWN 路径及原失败结果，本轮零重试。
+
+两板 STOP 后在关联通道再次 START，最终 RELEASE。13 个已正式交付的 STOP
+尾帧按本地策略消费，尾帧取消和过期各 0。940 次原生安全退休均为
+UNCONFIRMED，credit 每端恢复为 2。两板资源静止、任务表和退休状态核对通过，
+各逐字节回读 1,769,472 B 应用分区及擦除尾部，确认 CPU 运行并保留已烧写候选。
+23121309 和 E310 本轮无操作，RF 解码及唯一关联均为 0。轮次仅覆盖 G305／T301，
+候选反向映射、无线封装、校准时延、安全恢复、普通 SLE、长测及完整 M0～M5 仍待验收。
+
+原始 UART、采集配置、资源、读回及重放放在
+`artifacts/ws63-audio/body-receipt-probe-hardware-20261205/` 及
+`artifacts/ws63-audio/control-body-receipt-probe-g305-20261205/`。
+硬件索引 242／242 项通过，SHA-256
+`a0e35f5f0d1857923be1d4f653506ac49715b19999440c9b90e273b84fc28d5e`。
+
+```sh
+b=artifacts/ws63-audio/body-receipt-probe-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$b/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-receipt-accounting.json --round 1
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-body-receipt-probe-g305-20261205 \
+  --budget-partition --preclaim --body-preparation --replay-current \
+  --output /tmp/ws63-receipt-distribution.json
+```
