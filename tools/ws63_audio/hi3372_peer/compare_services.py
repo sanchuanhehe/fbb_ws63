@@ -14,6 +14,7 @@ FANGGE = "eeef339b8d5c"
 PEER = "026300000002"
 PROBE = "F35E19CFB4F465E2EED7E97A8CEE09F0"
 SERVICE_IMAGE = "4de5f201b56678b218af8531f6695e86d632f067d9382c0952f102452b4d94f9"
+PASSIVE_MTU_IMAGE = "57b1c18827437a81e84883357e2d7ac44426427b5071b5fae2866dbff22db372"
 
 
 def sha(raw):
@@ -163,6 +164,36 @@ def responder(raw, station):
     return {"records": 1, **{k: int(row[k], 0) for k in fields}}
 
 
+def passive_mtu(raw, station, client_exchange, expected):
+    rows = ws63_events(raw, "QUERY_MTU_END")
+    if not rows and not expected:
+        return {"outcome": "not_instrumented", "records": 0}
+    if len(rows) != 1:
+        return {"outcome": "missing_or_ambiguous_record", "records": len(rows)}
+    row = rows[0]
+    result = {"records": 1, **{k: int(row[k], 0) for k in
+              ("generation", "conn", "events", "status", "present", "mtu", "callback_version", "foreign", "conflict")}}
+    if row.get("version") != "1" or row.get("initiator") != "peer" or row.get("irq") != "0":
+        outcome = "invalid_record"
+    elif not result["events"]:
+        outcome = "server_completion_unobserved"
+    elif (result["generation"] != station.get("generation") or result["conn"] != station.get("local_conn") or
+          result["conflict"] or result["foreign"]):
+        outcome = "ambiguous_or_stale"
+    elif result["status"]:
+        outcome = "server_completion_failed"
+    elif result["present"] != 1 or not result["mtu"]:
+        outcome = "invalid_server_result"
+    elif client_exchange["completion"] != "completed":
+        outcome = "client_completion_unverified"
+    elif result["mtu"] != client_exchange["mtu"] or result["mtu"] != 251:
+        outcome = "mtu_disagreement_or_outside_campaign"
+    else:
+        outcome = "mtu_confirmed_by_client_and_server"
+    result["outcome"] = outcome
+    return result
+
+
 def summarize(trial):
     client, server = trial/"observed-3372", trial/"observe"
     creceipt = json.loads((client/"result.json").read_text())
@@ -192,6 +223,7 @@ def summarize(trial):
     client_result = forward(decode_services(raw["services"]), c)
     server_result = reverse(uart[start:])
     ingress = responder(uart[start:], server_result)
+    mtu = passive_mtu(uart[start:], server_result, client_result["exchange"], sreceipt["image"] == PASSIVE_MTU_IMAGE)
     bound = (scan["verdict"] == "matching standard announcement observed" and c["slot"] in scan["same_announce_slots"]
              and client_result["linked"] and server_result.get("link_connected") == 1)
     found = bound and client_result["verdict"] == "both_services_found"
@@ -202,8 +234,10 @@ def summarize(trial):
                 sha256=dict(ws63_uart=sha(uart), **{k: sha(v) for k, v in raw.items()}),
                 discovery=scan, two_endpoint_connection_observed=bound, hi3372_to_ws63=client_result,
                 ws63_to_hi3372=server_result,
+                ws63_passive_mtu=mtu,
                 ws63_incoming_server_observation=ingress, client_authenticated_services_found=found,
-                authenticated_primary_services_confirmed=found and corroborated,
+                authenticated_primary_services_confirmed=(found and corroborated and mtu["outcome"] in
+                    ("not_instrumented", "mtu_confirmed_by_client_and_server")),
                 unevaluated=["bond persistence", "PCM capability", "ISO", "media security", "PCM delivery", "RF"])
 
 

@@ -1,6 +1,6 @@
 """Synthetic branches of the read-only client/server evidence verdict."""
 import unittest
-from compare_services import PEER, UNSET, forward, primary, responder, reverse
+from compare_services import PEER, UNSET, forward, passive_mtu, primary, responder, reverse
 
 
 def good():
@@ -16,6 +16,22 @@ def good():
 
 
 class Services(unittest.TestCase):
+    def test_server_mtu_is_independent_of_local_client_info_and_version_padding(self):
+        raw = (b"[AUDIOCTRL] QUERY_MTU_END version=1 generation=2 conn=0 events=1 status=0 present=1 "
+               b"mtu=251 callback_version=0 foreign=0 conflict=0 initiator=peer irq=0\n")
+        station = dict(generation=2, local_conn=0)
+        client = dict(completion="completed", mtu=251, version=0x0101)
+        f = lambda data: passive_mtu(data, station, client, True)["outcome"]
+        self.assertEqual(f(raw), "mtu_confirmed_by_client_and_server")
+        self.assertEqual(f(raw.replace(b"callback_version=0", b"callback_version=257")), f(raw))
+        self.assertEqual(f(raw.replace(b"events=1", b"events=0")), "server_completion_unobserved")
+        self.assertEqual(f(raw.replace(b"generation=2", b"generation=5")), "ambiguous_or_stale")
+        self.assertEqual(f(raw.replace(b"status=0", b"status=2")), "server_completion_failed")
+        self.assertEqual(f(raw.replace(b"mtu=251", b"mtu=100")), "mtu_disagreement_or_outside_campaign")
+        local = b"[AUDIOCTRL] INFO client=0 conn=0 status=0x0 mtu=251\n"
+        self.assertEqual(f(local), "missing_or_ambiguous_record")
+        self.assertEqual(passive_mtu(local, station, client, False)["outcome"], "not_instrumented")
+
     def test_end_not_found_after_valid_canonical_service_results(self):
         s, c = good()
         f = forward(s, c)

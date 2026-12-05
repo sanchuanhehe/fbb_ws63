@@ -351,3 +351,5 @@ python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_compare_ser
 ```
 
 退出 0 要求 Hi3372 客户端鉴权完成并找到 0605／0606，同时 309 原生入口记录了同一连接上的主服务请求。仅客户端已确认时保留独立字段。退出 1 表示观察有效但判据未满足，退出 2 表示文件或试验身份核验失败。持久化绑定和 PCM 交付需要另行验证。
+
+被动 MTU 候选在 `ws63_passive_mtu` 报告 309 原厂 `mtu_changed_cb` 的端点、事件数、状态、MTU 和原始 `callback_version`。工具按同一已准入连接核对 309 的服务端回调与 Hi3372 发起方的信息交换结果。两端均成功并确认 251 才能判本轮 MTU 通过。WS63 公开头 `sle_ssap_stru.h` 将 `ssap_exchange_info_t.version` 定义为预留字段，服务端回调中的值只用于记录。WS63 的本地主动客户端 `INFO` 使用独立结果列。该候选只接受对端发起的交换，可以正常没有本地主动完成事件。旧固件缺少 `QUERY_MTU_END` 时显示 `not_instrumented`。
