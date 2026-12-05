@@ -60,7 +60,8 @@ def controller_followup(profiles, candidate):
     for name in ("native-controller-group-309-r2", "native-controller-group-309-r3", "native-controller-group-309-r4",
                  "native-controller-group-309-r5", "native-controller-group-309-r6", "native-open-309-r1",
                  "native-member-hci-309-r1", "native-member-label-309-r1", "native-member-label-309-r2",
-                 "native-member-standard-309-r1", "native-incoming-open-309-r1", "native-incoming-open-309-r2"):
+                 "native-member-standard-309-r1", "native-incoming-open-309-r1", "native-incoming-open-309-r2",
+                 "local-features-r1"):
         if profiles.get(name, {}).get("signed_sha256") == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
@@ -115,7 +116,7 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "native-open-309-r1": CONTROLLER_SPAN, "native-member-hci-309-r1": MEMBER_TRACE_SPAN,
                         "native-member-label-309-r1": MEMBER_TRACE_SPAN, "native-member-label-309-r2": MEMBER_TRACE_SPAN,
                         "native-member-standard-309-r1": MEMBER_TRACE_SPAN, "native-incoming-open-309-r1": MEMBER_TRACE_SPAN,
-                        "native-incoming-open-309-r2": MEMBER_TRACE_SPAN}
+                        "native-incoming-open-309-r2": MEMBER_TRACE_SPAN, "local-features-r1": MEMBER_TRACE_SPAN}
     window = expected_windows.get(name, SPAN)
     if target.get("preserve_predecessor_window"):
         required(same_window and predecessor is not None and target.get("predecessor_window_sha256") and
@@ -363,7 +364,7 @@ def main():
     source.add_argument("--from-native-group", type=Path, metavar="PREDECESSOR_SIGNED",
                         help="use the pinned Host native group → Controller group pair with one extra sector")
     source.add_argument("--from-controller-group", type=Path, metavar="PREDECESSOR_SIGNED",
-                        help="use a pinned Controller group follow-up in the same 285 sectors")
+                        help="use a pinned Controller group follow-up and its recorded erase window")
     sub = p.add_subparsers(dest="command", required=True)
     build = sub.add_parser("prepare")
     build.add_argument("sdk", type=Path)

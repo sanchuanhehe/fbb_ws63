@@ -27,7 +27,8 @@ def sha(path):
 def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, discover=False,
           capabilities=False, configure=False, publish_source=False, configure_sink=False, native_parent=False,
           native_group=False, native_controller_group=False, native_fixed_group=False, native_open_control=False,
-          trace_member_hci=False, native_label_control=False, native_standard_create=False, native_incoming_control=False):
+          trace_member_hci=False, native_label_control=False, native_standard_create=False, native_incoming_control=False,
+          local_feature_control=False):
     if native_incoming_control and (native_label_control or native_standard_create or trace_member_hci):
         raise ValueError("incoming OPEN cannot run the outgoing member or label test")
     native_label_control = native_label_control or native_standard_create
@@ -45,6 +46,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
     capabilities = capabilities or configure
     discover = discover or capabilities
     connect_309 = connect_309 or discover
+    if local_feature_control and (connect_309 or ssap_db or host_sdu):
+        raise ValueError("local feature control requires the standalone radio owner")
     if output.is_relative_to(sdk) or sdk.is_relative_to(output):
         raise ValueError("SDK and output must be separate directories")
     output.mkdir(parents=True, exist_ok=False)
@@ -63,6 +66,15 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         shutil.copyfile(discovery, main / "sle_device_discovery.h")
         compile_in(main)
         flags = []
+        if local_feature_control:
+            for name in ("peer_local_features.c", "peer_local_features.h"):
+                shutil.copyfile(HERE / name, main / name)
+            add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/peer.c",
+                   "    ${CMAKE_CURRENT_SOURCE_DIR}/peer.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/peer_local_features.c")
+            add_at(main / "peer.c", '#include "soc_osal.h"',
+                   '#define HI3372_LOCAL_FEATURE_CONTROL 1\n#include "soc_osal.h"')
+            flags.extend(("-Wl,--wrap=hci_data_send", "-Wl,--wrap=hci_tl_gle_recv_event_proc",
+                          "-Wl,--wrap=gle_hci_command_remove"))
         if connect_309:
             cm = discovery.with_name("sle_connection_manager.h")
             if sha(cm) != "0c3bf05fc1a472eacfba5464d2d7009639f256ded59f878e4b3be497379ff05b":
@@ -157,11 +169,13 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                 add_at(main / source, include, '#define HI3372_NATIVE_INCOMING_CONTROL 1\n' + include)
         libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
         original = {f.name: sha(f) for f in (libs / "libsle_service.a", libs / "libbth_gle.a", libs / "libbt_all.a", libs / "libbg_common.a")}
-        if native_controller_group:
+        if native_controller_group or local_feature_control:
             image = stage / "interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin"
             if (original["libbth_gle.a"] != "b770a1dcf59fda2093624e87f38f586d2b53b0ee3ab387b4536d9034df330780" or
                     sha(image) != "79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36"):
-                raise ValueError("the Controller group ABI applies only to the reviewed Host and BT image")
+                raise ValueError("the native Controller ABI applies only to the reviewed Host and BT image")
+        if local_feature_control and original["libbt_all.a"] != "91796991462c37eaad5e11ac62cafd194a375ac21d43492e67c1c31f48a52a4c":
+            raise ValueError("unsupported Hi3372 DLI event ABI")
         if ssap_db:
             from ssap.overlay import enable
             flags.extend(enable(stage, main, AUDIO, add_at))
@@ -196,7 +210,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
                  publish_source, configure_sink, native_parent, native_group, native_controller_group,
                  native_fixed_group, native_open_control, trace_member_hci, native_label_control, native_standard_create,
-                 native_incoming_control)
+                 native_incoming_control, local_feature_control)
 
 
 def compile_in(main):
@@ -228,7 +242,8 @@ def compile_in(main):
 
 def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
              publish_source, configure_sink, native_parent, native_group, native_controller_group, native_fixed_group,
-             native_open_control, trace_member_hci, native_label_control, native_standard_create, native_incoming_control):
+             native_open_control, trace_member_hci, native_label_control, native_standard_create, native_incoming_control,
+             local_feature_control=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -294,6 +309,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         sources += [HERE / n for n in ("peer_configure.c", "peer_configure.h")]
     if native_group:
         sources += [HERE / n for n in ("peer_iso_group.c", "peer_iso_group.h")]
+    if local_feature_control:
+        sources += [HERE / n for n in ("peer_local_features.c", "peer_local_features.h")]
     if publish_source:
         sources += [HERE / n for n in ("peer_source_identity.c","peer_source_identity.h")]
     if ssap_db:
@@ -313,6 +330,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         "overlay": {str(p.relative_to(HERE)): sha(p) for p in sources}}
     manifest["connect_309"] = connect_309
     manifest["discover_services_309"] = discover
+    if local_feature_control:
+        manifest["local_features_dli"] = "0x0403"
     if capabilities:
         manifest["read_capabilities_309"] = True
     if configure:
@@ -372,9 +391,11 @@ if __name__ == "__main__":
                    help="exercise one standard 0x2803 after the same fixed group and asynchronous label report")
     p.add_argument("--native-incoming-open-control", action="store_true",
                    help="act as radio T and confirm a real matching incoming IOB request after duplex configuration")
+    p.add_argument("--local-feature-control", action="store_true",
+                   help="read the Controller's local standard features after SLE enable, without scanning")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
           a.configure_sink_309, a.native_parent_10ms, a.native_iso_group, a.native_controller_group,
           a.native_fixed_controller_group, a.native_open_control, a.trace_member_hci, a.native_label_control,
-          a.native_standard_create_control, a.native_incoming_open_control)
+          a.native_standard_create_control, a.native_incoming_open_control, a.local_feature_control)

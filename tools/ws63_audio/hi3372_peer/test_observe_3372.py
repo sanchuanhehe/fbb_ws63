@@ -10,6 +10,24 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def test_local_feature_receipt_requires_real_native_completion_and_retirement(self):
+        request = bytes.fromhex('a103040000')
+        wire = bytes.fromhex('02000e0003040100a3dfff07120000018001')
+        def read(event, cause=0, malformed=0, ingress=1):
+            data = struct.pack('<15I5s18sx', 0x464c4350, 1, 84, 1, 1, 1, 1, 1, 0, ingress,
+                               len(event), 1, cause, 1, malformed, request, event)
+            return o.local_features_record(data)
+        result = read(wire)
+        self.assertTrue(result['confirmed'])
+        self.assertFalse(result['synchronous_unicast_g'])
+        self.assertTrue(result['synchronous_unicast_t'])
+        self.assertEqual(result['features'], wire[8:].hex())
+        self.assertEqual(read(bytes.fromhex('020004000304010f'))['outcome'], 'controller_rejected')
+        self.assertEqual(read(wire, cause=0x102)['outcome'], 'native_command_retirement_unverified')
+        self.assertEqual(read(b'', cause=0x102, ingress=0)['outcome'], 'no_native_command_complete')
+        self.assertEqual(read(wire, malformed=1)['outcome'], 'invalid_native_command_complete')
+        self.assertEqual(read(bytes.fromhex('0200040003040100'))['outcome'], 'invalid_native_command_complete')
+
     def test_controller_result_preserves_native_prefix_and_absence(self):
         record = bytearray(192)
         struct.pack_into('<III', record, 0, 0x44474350, 3, len(record))

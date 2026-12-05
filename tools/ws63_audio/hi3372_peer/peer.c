@@ -12,6 +12,9 @@
 #ifdef HI3372_PCM_CONNECT_309
 #include "peer_connect.h"
 #endif
+#ifdef HI3372_LOCAL_FEATURE_CONTROL
+#include "peer_local_features.h"
+#endif
 
 
 enum { REPORT_CAPACITY = 8, SEEK_MS = 2000 };
@@ -187,6 +190,7 @@ static at_ret_t read_seek(void)
     return AT_RET_OK;
 }
 
+#ifndef HI3372_LOCAL_FEATURE_CONTROL
 static void start_seek(void)
 {
     sle_seek_param_t config = {.own_addr_type = SLE_ADDRESS_TYPE_PUBLIC,
@@ -210,6 +214,7 @@ static void start_seek(void)
     seek.listening = 0;
     osal_irq_restore(irq);
 }
+#endif
 
 /* Read existing SSF configuration without changing it. The query ABI can
  * return success when its list is shorter than the reported count; retain
@@ -284,7 +289,11 @@ void hi3372_pcm_peer_init(void)
     if (seek.enable_rc == ERRCODE_SUCC && wait_callback(&seek.stack_events) &&
         seek.stack_state == SLE_ENABLE_DISABLE_SUCCESS) {
         seek.phase = 3;
+#ifdef HI3372_LOCAL_FEATURE_CONTROL
+        hi3372_peer_read_local_features();
+#else
         start_seek();
+#endif
     }
     seek.phase = 4;
 #ifdef HI3372_PCM_CONNECT_309

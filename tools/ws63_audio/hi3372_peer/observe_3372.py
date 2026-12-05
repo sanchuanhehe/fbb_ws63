@@ -65,6 +65,9 @@ NATIVE_INCOMING_SIGNED = '2349b43b3286bec911ab9d8496e6b18a9a31d4bf4e4c8b088d2083
 NATIVE_INCOMING_PAIR_OWNER_ELF = '8318febc73a80158a228406c8365799220a9f1ca5e119c3956bfcf1cea0ae467'
 NATIVE_INCOMING_PAIR_OWNER_SIGNED = 'bbc339f782e30d35debff0ef577f423c441398045591cc701130bd06a833f708'
 NATIVE_INCOMING_LAYOUT = 'native-incoming-open'
+LOCAL_FEATURES_LAYOUT = 'local-features'
+LOCAL_FEATURES_ELF = '70268ac42dbccf4a46fcecf166e7f5bfef99d7c59677d2f54b6f5e7f77080efe'
+LOCAL_FEATURES_SIGNED = '109f70d4b14c9c3e9bf3c367d153b59e60f664533b9cb8f1868e13add437fe33'
 NATIVE_INCOMING_IMAGES = (NATIVE_INCOMING_SIGNED, NATIVE_INCOMING_PAIR_OWNER_SIGNED)
 NATIVE_MEMBER_LABEL_IMAGES = (NATIVE_MEMBER_LABEL_SIGNED, NATIVE_MEMBER_LABEL_ABI_SIGNED, NATIVE_MEMBER_STANDARD_SIGNED)
 NATIVE_MEMBER_TRACE_IMAGES = (NATIVE_MEMBER_HCI_SIGNED, *NATIVE_MEMBER_LABEL_IMAGES)
@@ -172,6 +175,10 @@ def service_release(elf):
         return ServiceRelease(NATIVE_INCOMING_LAYOUT, NATIVE_INCOMING_PAIR_OWNER_SIGNED, 1166144,
             '660438e3d3f3ea1de86a53dea55b06f02196b2b787a3e035f285fdd902936dae',
             '5b100d6dc6a31c4db70197844348cb1b3fe99d4f768e837b06a1a631da959912', 0x11e000)
+    if identity == LOCAL_FEATURES_ELF:
+        return ServiceRelease(LOCAL_FEATURES_LAYOUT, LOCAL_FEATURES_SIGNED, 1141584,
+            '5b100d6dc6a31c4db70197844348cb1b3fe99d4f768e837b06a1a631da959912',
+            '1de3a12d20b4d45410338bf9e5274488580727aa2838503be36822091dc9707a', 0x11e000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -184,7 +191,7 @@ def service_install(proof, elf):
             or hashlib.sha256(after[:r.signed_size]).hexdigest() != r.signed
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
-    if r.layout in CAPABILITY_LAYOUTS:
+    if r.layout in CAPABILITY_LAYOUTS or r.layout == LOCAL_FEATURES_LAYOUT:
         verify_loader_receipt(proof, before, after, r.span)
         return r
     events = [json.loads(row) for row in (proof/'events.jsonl').read_text().splitlines()]
@@ -209,7 +216,8 @@ def normal_boot(directory, proof=None, release=None):
                 or (receipt.get('offset'), receipt.get('bytes')) != (0x2d000, release.span if release else 0x118000)
                 or any(receipt.get(k) != v for k, v in expected.items())):
             raise ValueError('normal boot does not belong to this loader installation')
-        if release and release.layout in CAPABILITY_LAYOUTS and not receipt.get('same_session_install_readback'):
+        if (release and (release.layout in CAPABILITY_LAYOUTS or release.layout == LOCAL_FEATURES_LAYOUT) and
+                not receipt.get('same_session_install_readback')):
             raise ValueError('capability client requires the final B4 and reset from the same installation')
     else:
         ack, _ = first_ack(rx, 0)
@@ -446,7 +454,47 @@ def native_member_hci_record(data):
                 overflow=overflow, complete=not overflow, entries=entries)
 
 
+def local_features_record(data):
+    fields = ('magic version size started allocated queue_returned send_calls send_returns send_rc '
+              'ingress_events recorded retired retire_reason window_ended malformed command event').split()
+    layout = struct.Struct('<15I5s18sx')
+    if len(data) != layout.size:
+        raise ValueError('incomplete local feature snapshot')
+    if data == bytes(layout.size):
+        return dict(confirmed=False, outcome='query_not_started')
+    r = dict(zip(fields, layout.unpack(data), strict=True))
+    if (r['magic'], r['version'], r['size']) != (0x464c4350, 1, layout.size) or r['recorded'] > 18:
+        raise ValueError('invalid local feature snapshot')
+    raw = r['event'][:r['recorded']]
+    request = r['command']
+    r.update(command=request.hex(), event=raw.hex(), confirmed=False)
+    if not r['allocated']:
+        return dict(r, outcome='command_allocation_failed')
+    if (r['started'], r['queue_returned'], r['window_ended']) != (1, 1, 1):
+        return dict(r, outcome='query_window_unverified')
+    if ((r['send_calls'], r['send_returns'], r['send_rc']) != (1, 1, 0) or
+            request != bytes.fromhex('a103040000')):
+        return dict(r, outcome='native_transport_unverified')
+    if not r['ingress_events']:
+        return dict(r, outcome='no_native_command_complete')
+    if (r['ingress_events'] != 1 or r['malformed'] or len(raw) < 8 or
+            struct.unpack_from('<HHH', raw) != (2, len(raw)-4, 0x0403)):
+        return dict(r, outcome='invalid_native_command_complete')
+    r.update(status=raw[7], command_credits=raw[6])
+    if r['retired'] != 1 or r['retire_reason']:
+        return dict(r, outcome='native_command_retirement_unverified')
+    if raw[7]:
+        return dict(r, outcome='controller_rejected')
+    if len(raw) != 18:
+        return dict(r, outcome='invalid_native_command_complete')
+    bitmap = raw[8:]
+    return dict(r, confirmed=True, outcome='native_local_features_read', features=bitmap.hex(),
+                synchronous_unicast_g=bool(bitmap[8] & 0x40), synchronous_unicast_t=bool(bitmap[8] & 0x80))
+
+
 def records_for(layout):
+    if layout == LOCAL_FEATURES_LAYOUT:
+        return [('local-features', local_features_record)]
     records = [('discovery', decode_discovery), ('connection', decode_connection)]
     if layout in ('services', *CAPABILITY_LAYOUTS):
         records.append(('services', decode_services))
@@ -493,6 +541,24 @@ def collect_records(out, layout):
     if status or 'PEER_STAGE_OK=retired' not in (out/'records.log').read_text().splitlines():
         raise RuntimeError('post-window record or return to running not confirmed')
     return read_objects(out, layout, save=True)
+
+
+def observe_local_features(trial, proof, elf):
+    if trial.parent != ARTIFACTS or proof != trial / 'flash3372':
+        raise ValueError('expected the original FangGe loader proof from this trial')
+    if Path('/sys/bus/usb/devices/1-2.1.3.1/serial').read_text().strip() != PROBE:
+        raise ValueError('incorrect or missing FangGe HSLink')
+    release = service_install(proof, elf)
+    if release.layout != LOCAL_FEATURES_LAYOUT:
+        raise ValueError('expected the standalone feature query ELF')
+    boot = normal_boot(trial / 'first-boot', proof, release)
+    out = trial / 'observed-3372'
+    out.mkdir(mode=0o700)
+    hashes = collect_records(out, release.layout)
+    decoded = json.loads((out / 'local-features.json').read_text())
+    (out / 'result.json').write_text(json.dumps(dict(signed=release.signed, normal_boot_rx_sha256=boot,
+        snapshot_exit=0, **hashes), indent=2)+'\n')
+    return bool(decoded['confirmed'])
 
 
 def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=None):
@@ -581,6 +647,11 @@ if __name__ == '__main__':
     parser.add_argument('--service-elf', type=Path, help='matching SDK ELF of the signed service-discovery release')
     parser.add_argument('--boot-check', action='store_true', help='only read the service objects after normal boot; no reset')
     parser.add_argument('--announcer-trial', type=Path, help='existing 309 flash/readback directory named by this plan')
+    parser.add_argument('--local-features', action='store_true', help='read the installed standalone 0x0403 snapshot')
     args = parser.parse_args()
+    if args.local_features:
+        if args.service_elf is None or args.boot_check or args.announcer_trial:
+            parser.error('--local-features requires only the matching --service-elf')
+        raise SystemExit(0 if observe_local_features(args.trial.resolve(), args.proof.resolve(), args.service_elf) else 1)
     observe(args.trial.resolve(), args.proof.resolve(), args.service_elf, args.boot_check,
             args.announcer_trial.resolve() if args.announcer_trial else None)

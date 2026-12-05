@@ -23,7 +23,9 @@ if {$::env(PEER_STAGE) eq "boot"} {
         halt
         hi3372.mcpu arp_waitstate halted 1000
         adapter speed 4000
-        if {$::env(PEER_LAYOUT) eq "connect"} {
+        if {$::env(PEER_LAYOUT) eq "local-features"} {
+            dump_image [file join $::env(READOUT) local-features.bin] 0x60006aa8 84
+        } elseif {$::env(PEER_LAYOUT) eq "connect"} {
             dump_image [file join $::env(READOUT) discovery.bin] 0x6000e598 2252
             dump_image [file join $::env(READOUT) connection.bin] 0x60006c34 96
         } elseif {$::env(PEER_LAYOUT) eq "services"} {

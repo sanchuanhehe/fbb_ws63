@@ -531,3 +531,31 @@ python3 tools/ws63_audio/hi3372_peer/compare_capabilities.py "$trial" > "$trial/
 r8 的签名镜像为 `0e90928c…`，ELF 为 `dec89433…`。目标编译器给出的布局与 ELF 符号一致：`hi3372_pcm_caps_record` 位于 `0x60006bc4`（96 B），`hi3372_pcm_peer_cache` 位于 `0x6000f678`（1732 B）。缓存偏移 20 有 32 个 16 B 属性行，偏移 532 为操作指示，偏移 660 为 1024 B 数据池。工具将目标值指针换算到本次快照的数据池内，要求每项拷贝位于连续、互不重叠的已用范围。独立解析器检查服务范围、AP、属性组引用、流用途位图及 PCM 能力，并逐方向对照固件选择的动态句柄。r7 镜像缺少能力任务，遇到该版本会复核既有服务阶段并明确输出 `not_built_in_this_image`。
 
 退出 0 表示本轮两方向各有匹配的远端 PCM 能力且与设备选择一致；1 表示尚未取到这样的结果，可以查看失败阶段、原厂请求或应答状态；2 表示证据文件、身份或布局错误。该结果限于指定 16 kHz／16 位／单声道格式的能力交集。CONFIGURE、ISO、START、正式 PCM 回调及消费继续单独验收。
+
+### 本机标准特性查询
+
+`build.py --local-feature-control` 使用固定的 `demo_bmic_rx` Host／Controller 输入。在 SLE 启用成功后用原厂 Host 队列提交一次 `0x0403`。候选不扫描、不连接，记录固定大小，不修改 Controller。构建及以下 C 测试仅操作本机文件。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+sdk=../hi3372/headset
+python3 "$p/build.py" "$sdk" <新构建目录> --local-feature-control -j12
+test_dir=$(mktemp -d /tmp/ws63-3372-local-feature-test.XXXXXX)
+clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -I"$sdk/include" -I"$sdk/include/osal" \
+  "$p/peer_local_features.c" "$p/test_peer_local_features.c" -o "$test_dir/test"
+for scenario in n a t x d s
+do
+  ASAN_OPTIONS=detect_leaks=0 "$test_dir/test" "$scenario" || exit 1
+done
+PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s "$p" -p 'test_*.py'
+```
+
+部署复用 `--from-controller-group`，输入为同一窗口的前任签名应用及 B4 全区回读。P2 加载器启动、安装与写后正常启动会复位方格并写其 ACPU 应用区。安装在写前、写后分别完整比对指定范围。使用同一候选的 ELF 和本轮安装回执读取记录。
+
+```sh
+python3 "$p/observe_3372.py" <试验目录> <试验目录>/flash3372 \
+  --local-features --service-elf <构建目录>/application.elf
+```
+
+该观察入口仅通过 HSLink 短暂停核读取并恢复运行。输出为 `observed-3372/local-features.bin`、对应 JSON、SWD 日志与结果回执。报告分别列出实际发送、原始完成及原厂队列删除。只有成功且完整的 10 B 才解码标准 G／T 位。

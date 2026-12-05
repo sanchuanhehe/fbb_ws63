@@ -338,6 +338,14 @@ T/XS 10002-2025 V2.2.0 §7.2.4、§7.3.2.12 和 §7.3.2.13 定义 `0x000a/0x000b
 
 本机 microphone SDK 另有测试构建 `standard-socmn2-bt-xts`，签名 SHA-256 `588818a19cc6631c9ccfb54bdd3a1bfd0fb2026e5eb80f9eb0cd50d4fbe2d18b`。它在镜像空间整体上移 `0x40000`，运行 VMA 不变。对照 `standard-socmn2-bt` 的 417,664 个加载字节，只有 `0x0000..0x0400` 加载段的 5 个字节不同，全部落在整体加 `0x40000` 的 5 条 AUIPC 取址指令中。`audit_controller_open.py --include-xts` 独立解出 XTS 的 `0x0022` 普通描述符、前置表、ACB 状态、拒绝和条件过滤，与普通镜像结果相同。证据在 `hi3372-llcp-live-20261206-r1/{xts-segment-compare,pinned-open-tables-with-xts}.json`。未部署 XTS，现有离线证据未找到它提供独立的 OPEN 实现。
 
+### 方格本机标准能力查询
+
+T/XS 10003 V1.1.0 §8.1.3 定义零参数 `0x0403`，成功的命令完成 `0x0002` 携带状态与 10 B 标准特性。固定 bmic 镜像 `79ff4ed4…` 的 `0x8f38` 命令表项将其指向 ROM `0x94e10`（`dm_gle_hci_rd_local_feats_act`）。同 SDK 普通镜像 `c970f914…` 的对应表项在 `0x8ebc`。此前已链接的 `native-incoming-open-309-r2` ELF 中，`gle_aa_cmd_read_buffer_size`（`0x7011404e`）以零参数原厂队列调用 `0x0402`，`gle_aa_cmd_read_local_priv_feat`（`0x70114014`）证明另一条同形命令使用原厂所有者类 `0x55`。同 ELF 的 `gle_hci_get_event_code_by_opscode` 将 `0x0403` 对应到命令完成 2。`0xfc04` 私有特性与此次读取的标准位图分别解释。
+
+候选在 SLE 启用回调成功后，经原厂 Host 队列提交一次 `a1 03 04 00 00`。只在固定 84 B 记录内保存发送、原始入站和原厂删除返回。观测代码不改变原厂事件转发、节点生命周期或功能声明。当原始事件成功、长度有效并且原厂删除返回时，再与已鉴权链路交换中的 G／T 位对照。此构建没有连接、OPEN 和 PCM 流量。
+
+SDK `demo_bmic_rx` 构建及签名通过。候选签名 SHA-256 为 `109f70d4b14c9c3e9bf3c367d153b59e60f664533b9cb8f1868e13add437fe33`，ELF 为 `70268ac42dbccf4a46fcecf166e7f5bfef99d7c59677d2f54b6f5e7f77080efe`。固定一次方格单板查询，沿用 P2 写前和写后整区比对，范围为 `[0x2d000,0x14b000)`。计划、实际链接指令和安装／前任恢复包在 `artifacts/ws63-audio/hi3372-local-features-20261206-r1/`。命令和依赖见 [工具说明](../../tools/ws63_audio/hi3372_peer/README.md#本机标准特性查询)。
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。
