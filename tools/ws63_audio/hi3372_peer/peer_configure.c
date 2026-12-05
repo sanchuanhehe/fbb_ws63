@@ -228,7 +228,7 @@ static bool configuration_qos(const audio_pcm_format *format, audio_as_sle_qos *
 {
     *qos=(audio_as_sle_qos){.interval_us=format->interval_us,.maximum_sdu=format->sdu_bytes,
         .transport_ms=20,.buffer_ms=AUDIO_RECEIVE_CACHE_MS,.set_id=1,.group_id=1};
-#ifdef HI3372_NATIVE_ISO_GROUP
+#if defined(HI3372_NATIVE_ISO_GROUP) && !defined(HI3372_NATIVE_INCOMING_CONTROL)
     return hi3372_peer_iso_group_ids(record.generation,(uint16_t)record.conn,&qos->set_id,&qos->group_id);
 #else
     return true;

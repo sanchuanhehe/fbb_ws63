@@ -60,16 +60,19 @@ NATIVE_MEMBER_LABEL_ABI_ELF = '8871f5a2b2f1a6bb076285a4ed9c585dbc16853b1ae770028
 NATIVE_MEMBER_LABEL_ABI_SIGNED = 'f12bfbdd12be602ef77474cd1efed4bdfca4808103d144f335bad5dfaaeb9ea8'
 NATIVE_MEMBER_STANDARD_ELF = 'fec8856378227d9fc3302d878e7fae92ed6f020871e68e8eb686dcad60de59b6'
 NATIVE_MEMBER_STANDARD_SIGNED = '00cced12f1598b64438d961952cccb014b78f92fa423e98c110e9e7d9c65522a'
+NATIVE_INCOMING_ELF = 'bdcb96a36409e79beda07efdf9ccccfd37494ecc743e7e4d0fc49987aa8e0cb7'
+NATIVE_INCOMING_SIGNED = '2349b43b3286bec911ab9d8496e6b18a9a31d4bf4e4c8b088d2083b0d2229a41'
+NATIVE_INCOMING_LAYOUT = 'native-incoming-open'
 NATIVE_MEMBER_LABEL_IMAGES = (NATIVE_MEMBER_LABEL_SIGNED, NATIVE_MEMBER_LABEL_ABI_SIGNED, NATIVE_MEMBER_STANDARD_SIGNED)
 NATIVE_MEMBER_TRACE_IMAGES = (NATIVE_MEMBER_HCI_SIGNED, *NATIVE_MEMBER_LABEL_IMAGES)
-NATIVE_OPEN_IMAGES = (NATIVE_OPEN_SIGNED, *NATIVE_MEMBER_TRACE_IMAGES)
+NATIVE_OPEN_IMAGES = (NATIVE_OPEN_SIGNED, *NATIVE_MEMBER_TRACE_IMAGES, NATIVE_INCOMING_SIGNED)
 CONTROLLER_CROSS_IMAGES = (NATIVE_CONTROLLER_CROSS_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED)
 CONTROLLER_IMAGES = (NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NATIVE_CONTROLLER_RESULT_SIGNED,
-                     *CONTROLLER_CROSS_IMAGES, NATIVE_CONTROLLER_FIXED_SIGNED, *NATIVE_OPEN_IMAGES)
+                     *CONTROLLER_CROSS_IMAGES, NATIVE_CONTROLLER_FIXED_SIGNED, NATIVE_OPEN_SIGNED, *NATIVE_MEMBER_TRACE_IMAGES)
 NATIVE_OPEN_LAYOUTS = ('native-open', 'native-member-hci', 'native-member-label', 'native-member-standard')
 CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result', 'native-controller-transport',
                       'native-controller-fixed', *NATIVE_OPEN_LAYOUTS)
-DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', *CONTROLLER_LAYOUTS)
+DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', NATIVE_INCOMING_LAYOUT, *CONTROLLER_LAYOUTS)
 SOURCE_LAYOUTS = ('source-identity', *DUPLEX_LAYOUTS)
 CONFIGURATION_LAYOUTS = ('configuration', *SOURCE_LAYOUTS)
 CAPABILITY_LAYOUTS = ('capabilities', *CONFIGURATION_LAYOUTS)
@@ -158,6 +161,10 @@ def service_release(elf):
         return ServiceRelease('native-member-standard', NATIVE_MEMBER_STANDARD_SIGNED, 1167520,
             '2e41e8ad2fdd4524c3734ec5f42e4fe2a189b123f3d6b6d73d16ff599d3babbb',
             '473981bbdbfeb02fa30b7784720c22aef8f84db6d929984aa4e825fdc62d925c', 0x11e000)
+    if identity == NATIVE_INCOMING_ELF:
+        return ServiceRelease(NATIVE_INCOMING_LAYOUT, NATIVE_INCOMING_SIGNED, 1166208,
+            '473981bbdbfeb02fa30b7784720c22aef8f84db6d929984aa4e825fdc62d925c',
+            '660438e3d3f3ea1de86a53dea55b06f02196b2b787a3e035f285fdd902936dae', 0x11e000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -387,6 +394,19 @@ def native_member_record(data):
     return dict(initialized=True, **dict(zip(names.split(), values, strict=True)))
 
 
+def native_incoming_record(data):
+    names = ('generation conn set label role_rc role register_rc standard native standard_handle native_handle '
+             'foreign requests early_state response_issued response_rc linked cleared')
+    if len(data)!=84:
+        raise ValueError('invalid incoming IOB receipt size')
+    if not any(data):
+        return dict(initialized=False)
+    magic,version,size,*values = struct.unpack('<21I',data)
+    if (magic,version,size)!=(0x52584950,1,len(data)):
+        raise ValueError('invalid incoming IOB receipt header')
+    return dict(initialized=True, **dict(zip(names.split(),values,strict=True)))
+
+
 def native_member_hci_record(data):
     header, row = struct.Struct('<9I'), struct.Struct('<IHHBB8s2x')
     if len(data) != header.size + 24*row.size:
@@ -431,14 +451,16 @@ def records_for(layout):
         records.append(('source-identity', source_record))
     if layout in DUPLEX_LAYOUTS:
         records.append(('sink-configuration', sink_configuration_record))
-    if layout in ('native-parent', 'native-group', *CONTROLLER_LAYOUTS):
+    if layout in ('native-parent', 'native-group', NATIVE_INCOMING_LAYOUT, *CONTROLLER_LAYOUTS):
         records.append(('native-parent', native_parent_record))
     if layout in ('native-group', *CONTROLLER_LAYOUTS):
         records.append(('native-group', native_group_record))
     if layout in CONTROLLER_LAYOUTS:
         records.append(('native-controller', native_controller_record))
-    if layout in NATIVE_OPEN_LAYOUTS:
+    if layout in (*NATIVE_OPEN_LAYOUTS,NATIVE_INCOMING_LAYOUT):
         records.extend((('native-open', native_open_record), ('native-member', native_member_record)))
+    if layout==NATIVE_INCOMING_LAYOUT:
+        records.append(('native-incoming',native_incoming_record))
     if layout in NATIVE_OPEN_LAYOUTS[1:]:
         records.append(('native-member-hci', native_member_hci_record))
     return records

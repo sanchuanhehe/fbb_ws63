@@ -57,14 +57,16 @@ typedef struct {
     void (*configured)(uint8_t, uint8_t, uint8_t, const native_group_member *, uint16_t);
     void (*removed)(uint8_t, uint8_t, uint8_t);
     void (*state_changed)(uint8_t, uint8_t, const uint8_t *, uint8_t, uint8_t);
-    void (*before_label[3])(void);
+    void (*connect_request)(uint8_t,uint8_t,const uint8_t *);
+    void (*before_label[2])(void);
     void (*label_report)(uint8_t, uint8_t, const uint8_t *, const void *, uint8_t);
     void (*other[4])(void);
 } native_iso_callbacks;
 _Static_assert(sizeof(native_group_member)==4, "native group member fields");
 #if UINTPTR_MAX == UINT32_MAX
 _Static_assert(sizeof(native_member_profile)==8 && offsetof(native_member_profile,qos)==4 &&
-               sizeof(native_iso_callbacks)==44 && offsetof(native_iso_callbacks,label_report)==24,
+               sizeof(native_iso_callbacks)==44 && offsetof(native_iso_callbacks,connect_request)==12 &&
+               offsetof(native_iso_callbacks,label_report)==24,
                "RV32 ISO callbacks/profile layout");
 #endif
 extern uint32_t sle_iso_register_callbacks(const native_iso_callbacks *);
@@ -121,6 +123,31 @@ _Static_assert(sizeof(controller)==336 && offsetof(typeof(controller),sent_len)=
 #endif
 
 static uint16_t read16(const uint8_t *data) { return (uint16_t)(data[0] | (uint16_t)(data[1] << 8)); }
+
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+enum { STANDARD_MEMBER_REQUEST=0x38, NATIVE_IOB_REQUEST=0x3a, INCOMING_WAITING=3 };
+static struct {
+    uint32_t magic,version,size,generation,conn,set,label,role_rc,role,register_rc;
+    uint32_t standard,native,standard_handle,native_handle,foreign,requests,early_state;
+    uint32_t response_issued,response_rc,linked,cleared;
+} incoming __asm__("hi3372_pcm_iso_incoming_record") __attribute__((used));
+_Static_assert(sizeof(incoming)==84,"incoming ISO receipt ABI");
+
+static void incoming_event(uint16_t type,const uint8_t *body,uint16_t length)
+{
+    if(!incoming.generation || (type!=STANDARD_MEMBER_REQUEST && type!=NATIVE_IOB_REQUEST))return;
+    if(length!=6 || read16(body)!=incoming.conn || body[4]!=incoming.set ||
+       body[5]!=incoming.label || read16(body+2)>0xfff) {
+        ++incoming.foreign;
+    } else if(type==STANDARD_MEMBER_REQUEST) {
+        ++incoming.standard;
+        incoming.standard_handle=read16(body+2);
+    } else {
+        ++incoming.native;
+        incoming.native_handle=read16(body+2);
+    }
+}
+#endif
 
 #ifdef HI3372_TRACE_MEMBER_HCI
 enum {
@@ -248,6 +275,9 @@ void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_even
                 command_sample(&controller.set_ingress,wire+4,length,read16(wire));
             if (opcode==0x2804 && controller.remove_transport.calls)
                 command_sample(&controller.remove_ingress,wire+4,length,read16(wire));
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+            incoming_event(read16(wire),wire+4,length);
+#endif
 #ifdef HI3372_TRACE_MEMBER_HCI
             uint16_t event_type=read16(wire);
             if (length>=4 && (event_type==1 || event_type==2) && member_trace_opcode(opcode)) {
@@ -405,6 +435,7 @@ static struct {
 } member_receipt __asm__("hi3372_pcm_iso_member_record") __attribute__((used));
 _Static_assert(sizeof(member_receipt)==68, "ISO member receipt ABI");
 
+#ifndef HI3372_NATIVE_INCOMING_CONTROL
 static const uint8_t *member_row(uint8_t set,uint8_t label,uint16_t handle)
 {
     const uint8_t *group=gle_dm_iso_get_group_info(set,GROUP_UNICAST);
@@ -412,6 +443,7 @@ static const uint8_t *member_row(uint8_t set,uint8_t label,uint16_t handle)
         group[16]!=label || read16(group+18)!=handle) return NULL;
     return group+16;
 }
+#endif
 
 #ifdef HI3372_NATIVE_STANDARD_CREATE
 extern void *pack_hci_gle_par(uint32_t opcode,uint8_t owner_class);
@@ -457,6 +489,10 @@ static bool member_standard_rejected(void)
 static void member_state(uint8_t set, uint8_t type, const uint8_t *info, uint8_t state, uint8_t reason)
 {
     unsigned irq=osal_irq_lock();
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+    if(incoming.generation && !incoming.response_issued && type==GROUP_UNICAST && set==incoming.set)
+        ++incoming.early_state;
+#endif
     /* The borrowed callback prefix is local ACL connection (LE16), then
      * member label. The ISO handle comes from the Controller group receipt. */
     if (member_receipt.generation && type==GROUP_UNICAST && set==member_receipt.set) {
@@ -476,6 +512,36 @@ static void member_state(uint8_t set, uint8_t type, const uint8_t *info, uint8_t
     }
     osal_irq_restore(irq);
 }
+
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+extern const uint8_t *gle_dm_iso_get_group_info_by_conn_id(uint8_t,uint16_t,uint8_t);
+extern const uint8_t *gle_dm_iso_get_member_info_from_group_by_member_hdl(const uint8_t *,uint16_t);
+extern uint32_t sle_iso_connect_response(uint8_t,uint8_t,const native_group_member *,uint16_t);
+
+static const uint8_t *incoming_group(void)
+{
+    return gle_dm_iso_get_group_info_by_conn_id((uint8_t)incoming.set,(uint16_t)incoming.conn,GROUP_UNICAST);
+}
+
+static const uint8_t *incoming_row(const uint8_t *g,uint16_t handle)
+{
+    if(!g || g[0]!=incoming.set || g[1]!=GROUP_UNICAST || g[2]!=1)return NULL;
+    const uint8_t *row=gle_dm_iso_get_member_info_from_group_by_member_hdl(g,handle);
+    return row && row[0]==incoming.label && read16(row+2)==handle ? row : NULL;
+}
+
+static void incoming_request(uint8_t set,uint8_t type,const uint8_t *info)
+{
+    unsigned irq=osal_irq_lock();
+    if(incoming.generation && type==GROUP_UNICAST) {
+        if(!info || set!=incoming.set || read16(info)!=incoming.conn || info[2]!=incoming.label)
+            ++incoming.foreign;
+        else
+            ++incoming.requests;
+    }
+    osal_irq_restore(irq);
+}
+#endif
 
 #ifdef HI3372_NATIVE_LABEL_CONTROL
 extern uint32_t sle_iso_start_member_label_delivery(uint8_t,uint8_t,uint8_t,const native_group_member *);
@@ -525,6 +591,9 @@ static const native_iso_callbacks iso_callbacks = {
     .configured=controller_configured,.removed=controller_removed,
 #ifdef HI3372_NATIVE_OPEN_CONTROL
     .state_changed=member_state,
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+    .connect_request=incoming_request,
+#endif
 #ifdef HI3372_NATIVE_LABEL_CONTROL
     .label_report=member_label_report,
 #endif
@@ -607,9 +676,59 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
 }
 
 #ifdef HI3372_NATIVE_OPEN_CONTROL
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+bool hi3372_peer_iso_incoming_arm(uint32_t generation,uint16_t conn,const audio_as_sle_qos *qos)
+{
+    if(incoming.generation || !generation || !audio_as_sle_qos_valid(qos) || qos->adaptation)
+        return false;
+    uint8_t role=UINT8_MAX;
+    uint32_t role_rc=sle_get_connect_role(conn,&role);
+    unsigned irq=osal_irq_lock();
+    incoming.magic=0x52584950;
+    incoming.version=1;
+    incoming.size=sizeof(incoming);
+    incoming.generation=generation;
+    incoming.conn=conn;
+    incoming.set=qos->set_id;
+    incoming.label=qos->group_id;
+    incoming.role_rc=role_rc;
+    incoming.role=role;
+    incoming.register_rc=incoming.response_rc=UINT32_MAX;
+    osal_irq_restore(irq);
+    if(role_rc || role!=SLE_LINK_ROLE_T)return false;
+    uint32_t rc=sle_iso_register_callbacks(&iso_callbacks);
+    irq=osal_irq_lock();
+    incoming.register_rc=rc;
+    osal_irq_restore(irq);
+    return rc==0;
+}
+#endif
+
 bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
 {
     unsigned irq=osal_irq_lock();
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+    if(!generation || incoming.generation!=generation || incoming.conn!=conn ||
+       incoming.register_rc || member_receipt.generation) {
+        osal_irq_restore(irq);
+        return false;
+    }
+    for(unsigned elapsed=0;!(incoming.requests && incoming.native) && !incoming.foreign &&
+        elapsed<MEMBER_WAIT_MS;elapsed+=POLL_MS) {
+        osal_irq_restore(irq);
+        osal_msleep(POLL_MS);
+        irq=osal_irq_lock();
+    }
+    const uint8_t *pending=incoming_row(incoming_group(),(uint16_t)incoming.native_handle);
+    if(incoming.requests!=1 || incoming.native!=1 || incoming.foreign || incoming.early_state ||
+       (incoming.standard && (incoming.standard!=1 || incoming.standard_handle!=incoming.native_handle)) ||
+       !pending || pending[1]!=INCOMING_WAITING || read16(pending+4)!=conn) {
+        osal_irq_restore(irq);
+        return false;
+    }
+    uint8_t set=(uint8_t)incoming.set;
+    const native_group_member member={.parent=conn,.id=(uint8_t)incoming.label};
+#else
     /* This firmware creates one member per boot, after the same group and
      * the raw Command Complete agree on the Controller's assigned handle. */
     if (record.phase!=GROUP_PROGRAMMED || generation!=record.generation || conn!=record.conn ||
@@ -626,6 +745,7 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
     }
     uint8_t set=(uint8_t)record.set;
     const native_group_member member={.parent=conn,.id=(uint8_t)record.group};
+#endif
     member_receipt.magic=0x4d4f4350;
     member_receipt.version=1;
     member_receipt.size=sizeof(member_receipt);
@@ -633,7 +753,12 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
     member_receipt.conn=conn;
     member_receipt.set=set;
     member_receipt.id=member.id;
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+    member_receipt.handle=incoming.native_handle;
+    incoming.response_issued=1;
+#else
     member_receipt.handle=controller.member_handle;
+#endif
     member_receipt.create_rc=UINT32_MAX;
 #ifdef HI3372_TRACE_MEMBER_HCI
     member_trace.magic=0x484d4350;
@@ -649,13 +774,18 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
 #ifdef HI3372_NATIVE_LABEL_CONTROL
     if (!member_deliver_label(set,&member)) return false;
 #endif
-#ifdef HI3372_NATIVE_STANDARD_CREATE
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+    uint32_t rc=sle_iso_connect_response(GROUP_UNICAST,set,&member,0);
+#elif defined(HI3372_NATIVE_STANDARD_CREATE)
     uint32_t rc=member_standard_create(set,(uint16_t)member_receipt.handle,conn);
 #else
     uint32_t rc=sle_iso_create_member_connection(GROUP_UNICAST,set,1,&member,0);
 #endif
     irq=osal_irq_lock();
     member_receipt.create_rc=rc;
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+    incoming.response_rc=rc;
+#endif
     for (unsigned elapsed=0; !rc && !member_receipt.up && !member_receipt.down && !member_receipt.failed &&
          !member_receipt.foreign &&
          elapsed<MEMBER_WAIT_MS; elapsed+=POLL_MS) {
@@ -663,11 +793,18 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
         osal_msleep(POLL_MS);
         irq=osal_irq_lock();
     }
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+    const uint8_t *row=incoming_row(incoming_group(),(uint16_t)member_receipt.handle);
+#else
     const uint8_t *row=member_row(set,member.id,(uint16_t)member_receipt.handle);
+#endif
     member_receipt.host_linked=row && row[1]==MEMBER_HOST_LINKED && read16(row+4)==conn;
     bool established=!rc && member_receipt.host_linked && member_receipt.up==1 &&
                      !member_receipt.down && !member_receipt.failed &&
                      !member_receipt.foreign;
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+    incoming.linked=established;
+#endif
     osal_irq_restore(irq);
     return established;
 }
@@ -675,19 +812,34 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
 bool hi3372_peer_iso_member_retire(uint32_t generation,uint16_t conn)
 {
     unsigned irq=osal_irq_lock();
-    if (!member_receipt.generation) { osal_irq_restore(irq); return true; }
+    if (!member_receipt.generation) {
+        osal_irq_restore(irq);
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+        return false;
+#else
+        return true;
+#endif
+    }
     if (member_receipt.generation!=generation || member_receipt.conn!=conn) {
         osal_irq_restore(irq);
         return false;
     }
+#ifndef HI3372_NATIVE_INCOMING_CONTROL
     uint8_t set=(uint8_t)member_receipt.set;
     uint8_t id=(uint8_t)member_receipt.id;
+#endif
     uint16_t handle=(uint16_t)member_receipt.handle;
     osal_irq_restore(irq);
     for (unsigned elapsed=0; elapsed<MEMBER_WAIT_MS; elapsed+=POLL_MS) {
         irq=osal_irq_lock();
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+        const uint8_t *group=incoming_group();
+        const uint8_t *row=incoming_row(group,handle);
+        bool cleared=!group || (row && !row[1] && read16(row+4)==UINT16_MAX);
+#else
         const uint8_t *row=member_row(set,id,handle);
         bool cleared=row && !row[1] && read16(row+4)==UINT16_MAX;
+#endif
         bool terminal=member_receipt.down==1 || (!member_receipt.up && member_receipt.failed==1);
 #ifdef HI3372_NATIVE_STANDARD_CREATE
         if(!member_receipt.up && !member_receipt.down && !member_receipt.failed && member_standard_rejected())
@@ -695,6 +847,9 @@ bool hi3372_peer_iso_member_retire(uint32_t generation,uint16_t conn)
 #endif
         if (terminal && cleared && !member_receipt.foreign) member_receipt.host_clear=1;
         bool retired=member_receipt.host_clear!=0;
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+        incoming.cleared=retired;
+#endif
         osal_irq_restore(irq);
         if (retired) return true;
         osal_msleep(POLL_MS);

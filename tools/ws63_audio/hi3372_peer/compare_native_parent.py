@@ -5,10 +5,11 @@ from pathlib import Path
 
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
-from coupler_rf import FANGGE_NATIVE_OPEN_INGRESS_PAIR
+from coupler_rf import FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
-                         NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_PARENT_SIGNED, native_controller_record, native_group_record,
+                         NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_SIGNED, NATIVE_PARENT_SIGNED,
+                         native_controller_record, native_group_record, native_incoming_record,
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
 from service_channel_evidence import native_channel_rows, release_response_contract
 from service_config_evidence import codec, metadata, qos
@@ -95,26 +96,33 @@ def inspect_group(uart, link, group, controller=False, *, open_trial=False):
             or group['group'] != 0 or group['host_member'] != group['group']):
         return dict(summary, outcome='native_group_reservation_unverified')
 
-    q = qos()
-    expected_qos = q[:2] + bytes((group['set'], group['group'])) + q[4:]
-    rows = ws63_events(uart, 'PCM_CONFIG_SERVE')
-    if open_trial:
-        rows = [row for row in rows if not row.get('request', '').startswith('02')]
-    if len(rows) != 2:
-        return dict(summary, outcome='both_group_configurations_missing')
-    for ap, row in enumerate(rows, 1):
-        wire = bytes.fromhex(row['request'])
-        if not wire or not wire[-1]:
-            return dict(summary, outcome='group_configuration_truncated')
-        items = b'\x01' + codec() + b'\x02' + expected_qos + b'\x03' + metadata(wire[-1])
-        expected = bytes((1, 1, ap)) + len(items).to_bytes(2, 'little') + items
-        if wire != expected or row.get('response') != bytes((1, 1, ap, 0)).hex():
-            return dict(summary, outcome='configured_group_does_not_match_native_allocation')
+    remaining = inspect_configured_group(uart, group['set'], group['group'], open_trial=open_trial)
+    if remaining is not None:
+        return dict(summary, outcome=remaining)
     summary['both_configurations_match'] = True
     deinit_rc = 0xffffffff if controller else 0
     if (group['phase'], group['deinit_rc'], group['removes'], group['host_gone']) != (4, deinit_rc, 1, 1):
         return dict(summary, outcome='native_host_group_retirement_unverified')
     return dict(summary, confirmed=True, outcome='native_host_group_configured_and_retired')
+
+
+def inspect_configured_group(uart, set_id, label, *, open_trial):
+    q = qos()
+    expected_qos = q[:2] + bytes((set_id, label)) + q[4:]
+    rows = ws63_events(uart, 'PCM_CONFIG_SERVE')
+    if open_trial:
+        rows = [row for row in rows if not row.get('request', '').startswith('02')]
+    if len(rows) != 2:
+        return 'both_group_configurations_missing'
+    for ap, row in enumerate(rows, 1):
+        wire = bytes.fromhex(row['request'])
+        if not wire or not wire[-1]:
+            return 'group_configuration_truncated'
+        items = b'\x01' + codec() + b'\x02' + expected_qos + b'\x03' + metadata(wire[-1])
+        expected = bytes((1, 1, ap)) + len(items).to_bytes(2, 'little') + items
+        if wire != expected or row.get('response') != bytes((1, 1, ap, 0)).hex():
+            return 'configured_group_does_not_match_native_allocation'
+    return None
 
 
 def native_command_result(record, opcode):
@@ -221,10 +229,10 @@ def verified_snapshot(directory, name, decode):
     return decode(raw)
 
 
-def inspect_open(uart, link, channel, member, group, controller):
+def inspect_open(uart, link, channel, member, allocation, *, ws63_role=1):
     """Report method acceptance, native link and physical retirement separately."""
     result = dict(confirmed=False, record=channel, member=member)
-    if not channel['initialized'] or not link or not group['initialized']:
+    if not channel['initialized'] or not link:
         return dict(result, outcome='native_open_not_started_or_parent_unverified')
     identity = (link['generation'], link['local_conn'])
     if ((channel['generation'], channel['connection']) != identity or channel['client'] != link['client_id'] or
@@ -241,12 +249,11 @@ def inspect_open(uart, link, channel, member, group, controller):
         (requests[0].get('handle'), requests[0].get('error'), requests[0].get('request'), requests[0].get('response'),
          requests[0].get('irq')) == (str(channel['method']), '0', '02020102', '020201000200', '0'))
     owned_member = (member['initialized'] and (member['generation'], member['connection']) == identity and
-        (member['set'], member['label'], member['handle']) ==
-        (group['set'], group['group'], controller.get('member_handle')) and member['foreign'] == 0)
+        (member['set'], member['label'], member['handle']) == allocation and member['foreign'] == 0)
     result['hi3372_member_up'] = bool(owned_member and channel['member_up'] == 1 and
         (member['create_rc'], member['up'], member['failed'], member['host_linked']) == (0, 1, 0, 1))
     result['ws63_ready'] = (len(bind) == len(ready) == len(result['ws63_rows']['SERVICE_CHANNEL_READY']) == 1 and
-        int(bind[0][1]) == int(ready[0][1]) == 1 and
+        int(bind[0][1]) == int(ready[0][1]) == ws63_role and
         bind[0].start() < ready[0].start() and 0 <= int(ready[0][2]) < 256 and
         int(ready[0][3]) < 65536 and int(ready[0][3]) & 0xbb3f == 0x8000)
     transmit, reply = result['ws63_rows']['SERVICE_MEDIA_REQUEST'], result['ws63_rows']['SERVICE_MEDIA_REPLY']
@@ -265,6 +272,67 @@ def inspect_open(uart, link, channel, member, group, controller):
                 all(result[key] for key in ('ssap_open','hi3372_member_up','ws63_ready','ssap_release',
                                             'hi3372_member_retired','ws63_retired')))
     return dict(result, confirmed=complete, outcome='native_open_and_release_verified' if complete else 'native_open_or_release_incomplete')
+
+
+def inspect_incoming_open(uart, link, channel, member, incoming):
+    result = dict(confirmed=False, incoming=incoming)
+    tags = ('APPLICATION_RADIO_ROLE', 'OPEN_ADMISSION_SAMPLE', 'LLCP_EVENT', 'FAIL',
+            'SERVICE_CHANNEL_FAULT_RETIRED', 'PARENT_AUTH_RETIRED')
+    result['ws63'] = {tag: ws63_events(uart, tag) for tag in tags}
+    if not incoming['initialized'] or not link:
+        return dict(result, outcome='incoming_member_not_armed_or_parent_unverified')
+    generation = str(link['generation'])
+    acknowledgments = [row for row in result['ws63']['LLCP_EVENT'] if row.get('opcode') == '34' and
+                       row.get('event') == '1' and row.get('generation') == generation]
+    result['ws63_establish_ack'] = (len(acknowledgments) == 1 and
+                                    acknowledgments[0].get('result') == acknowledgments[0].get('irq') == '0')
+    arm = (incoming['generation'], incoming['conn'], incoming['role_rc'], incoming['role'], incoming['register_rc'])
+    result['fangge_armed'] = arm == (link['generation'], link['local_conn'], 0, 1, 0)
+    group_error = inspect_configured_group(uart, 1, 1, open_trial=True)
+    result['group_identity_confirmed'] = (incoming['set'], incoming['label']) == (1, 1) and group_error is None
+    result['group_configuration_error'] = group_error
+    handle = incoming['native_handle']
+    native_request = ((incoming['native'], incoming['requests'], incoming['foreign'], incoming['early_state']) == (1, 1, 0, 0)
+                      and 0 < handle <= 0xfff)
+    standard = incoming['standard']
+    result['incoming_identity_confirmed'] = (native_request and
+        (not standard or (standard == 1 and incoming['standard_handle'] == handle)))
+    allocation = (1, 1, handle) if result['incoming_identity_confirmed'] else None
+    result['channel'] = inspect_open(uart, link, channel, member, allocation, ws63_role=0)
+    accepted = (incoming['response_issued'], incoming['response_rc'], incoming['linked'], incoming['cleared']) == (1, 0, 1, 1)
+    complete = (result['ws63_establish_ack'] and result['fangge_armed'] and result['group_identity_confirmed'] and
+                result['incoming_identity_confirmed'] and accepted and result['channel']['confirmed'])
+    return dict(result, confirmed=bool(complete), outcome='native_reverse_open_and_release_verified' if complete else
+                'no_matching_controller_member_request' if not native_request else 'native_reverse_open_or_release_incomplete')
+
+
+def review_incoming(trial, plan):
+    fangge = trial/'observed-3372'
+    ws63 = trial/'observe'
+    receipt = json.loads((ws63/'result.json').read_text())
+    raw = (ws63/'23121309.uart.bin').read_bytes()
+    if ((plan['ws63_signed'], plan['ws63_package']) != FANGGE_NATIVE_OPEN_REVERSE_PAIR or
+            sha(raw) != receipt['uart_sha256']):
+        raise ValueError('reverse OPEN trial or UART hash mismatch')
+    uart = raw[receipt['reset_boundary']['offset']:]
+    audio = review_configuration(trial, NATIVE_INCOMING_SIGNED)
+    evidence = audio['source']['services']
+    link = evidence.get('hi3372_to_ws63')
+    station = evidence.get('ws63_to_hi3372')
+    parent = inspect_parent(uart, station, open_trial=True) if station and station.get('generation') is not None else {}
+    snapshot = parent.get('parent', {})
+    auth = inspect_auth(uart, snapshot) if snapshot else {}
+    channel = verified_snapshot(fangge, 'native-open', native_open_record)
+    member = verified_snapshot(fangge, 'native-member', native_member_record)
+    incoming = verified_snapshot(fangge, 'native-incoming', native_incoming_record)
+    opening = inspect_incoming_open(uart, link, channel, member, incoming)
+    verified = (audio['confirmed'] and parent.get('ten_ms_parent_match') and snapshot.get('role') == 0 and
+                snapshot.get('protection') == 0xf00 and not snapshot.get('map_pending') and auth.get('confirmed') and
+                opening['confirmed'])
+    return dict(confirmed=bool(verified), outcome=(opening['outcome'] if not opening['confirmed'] or verified else
+                'duplex_or_protected_parent_unverified'), duplex_configuration=audio['confirmed'],
+                duplex_lifetime_outcome=audio['outcome'], parent=parent, auth=auth, open=opening,
+                fangge_parent=verified_snapshot(fangge, 'native-parent', native_parent_record), source_seconds=0, rf_samples=0)
 
 
 def labels_before_create(trace, command=0xa812):
@@ -333,6 +401,8 @@ def inspect_open_ingress(uart):
 def review(trial):
     plan = json.loads((trial/'plan.json').read_text())
     signed = plan['signed']
+    if signed == NATIVE_INCOMING_SIGNED:
+        return review_incoming(trial, plan)
     open_trial = signed in NATIVE_OPEN_IMAGES
     with_controller = signed in CONTROLLER_IMAGES
     with_group = with_controller or signed == NATIVE_GROUP_SIGNED
@@ -356,7 +426,8 @@ def review(trial):
         member = verified_snapshot(fangge, 'native-member', native_member_record)
         link = audio['source'].get('services', {}).get('hi3372_to_ws63')
         current_uart = raw[receipt['reset_boundary']['offset']:]
-        result['open'] = inspect_open(current_uart, link, channel, member, group, controller)
+        allocation = (group['set'], group['group'], controller.get('member_handle')) if group['initialized'] else None
+        result['open'] = inspect_open(current_uart, link, channel, member, allocation)
         if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_NATIVE_OPEN_INGRESS_PAIR:
             result['open']['controller_ingress'] = inspect_open_ingress(current_uart)
         if signed in NATIVE_MEMBER_TRACE_IMAGES:

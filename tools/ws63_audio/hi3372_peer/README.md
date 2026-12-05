@@ -477,6 +477,8 @@ done
 
 `build.py --native-standard-create-control` 在同一方格原厂固定组配置和异步标签报告后提交单次标准 `0x2803`。对照委托原厂 Host 队列，状态、Host 超时与真实成员／对端 READY 分开报告。`compare_native_parent.py` 在 `open.standard_create` 输出实际发送体、原始状态及退休记录。只构建或离线判读无需设备。实板复用同一 309 部署，制包用 `--from-controller-group` 和上一版完整 B4 读回，再按前述 P2 下载、全区比对及两板控制观察。此模式不发 START。C 夹具在标签及追踪定义之外加 `-DHI3372_NATIVE_STANDARD_CREATE`，另跑 `member-standard-rejected`、`member-standard-missing` 和 `member-standard-unretired`。
 
+`build.py --native-incoming-open-control` 构建方格 T 接收候选，搭配 309 现有 `--query-native-open --pcm-client-radio-role T`（广播端为 G）。前者收到两条标准 CONFIGURE 成功后武装真实入站请求，使用原厂成员接受和 RELEASE。构建及 `compare_native_parent.py` 为离线操作，输入分别为 SDK／构建目录和本轮固件身份、原始 UART 及 SWD 快照。制包通过 `--from-controller-group` 及上版 B4 完整回读复用已验证的 286 扇区窗口，实际部署及观察会烧录和复位两板。本轮仅提供 OPEN／清退判别。主机 C 命令加 `-DHI3372_NATIVE_FIXED_GROUP -DHI3372_NATIVE_OPEN_CONTROL -DHI3372_NATIVE_INCOMING_CONTROL`，用例为 `incoming-ok`、`incoming-wrong-role`、`incoming-only-standard`、`incoming-foreign`、`incoming-duplicate`、`incoming-unowned`。
+
 `test_controller_unpack.py` 需要 Clang、LLD 和 `qemu-riscv32-static`。输入为固定版本签名 BT 镜像，输出四张单播组状态动作表，以及原厂／修正命令体、截断、顺序、交叉和混合方式的解包与头部准入结果。它只访问本机文件。
 
 ```sh

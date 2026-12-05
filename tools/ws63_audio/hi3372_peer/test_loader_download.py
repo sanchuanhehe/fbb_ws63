@@ -100,6 +100,34 @@ class Downloads(unittest.TestCase):
         self.assertEqual(before, inherited)
         self.assertEqual(after, child + inherited[len(child):])
 
+    def test_shorter_followup_keeps_the_full_pinned_window(self):
+        parent = b'p' * (MEMBER_TRACE_SPAN - 1024)
+        child = b'c' * (CONTROLLER_SPAN - 1024)
+        inherited = b'other bytes'.ljust(1024, b'\xff')
+        prior = parent + inherited
+        blank = b'\xff' * MEMBER_TRACE_SPAN
+        profiles = {
+            'prior': dict(signed_bytes=len(parent), signed_sha256=hashlib.sha256(parent).hexdigest()),
+            'native-incoming-open-309-r1': dict(predecessor='prior', signed_bytes=len(child),
+                signed_sha256=hashlib.sha256(child).hexdigest(), preserve_predecessor_window=True,
+                predecessor_window_sha256=hashlib.sha256(prior).hexdigest()),
+        }
+
+        def image_window(original, signed, digest):
+            self.assertEqual(hashlib.sha256(signed).hexdigest(), digest)
+            span = (len(signed) + 4095) & ~4095
+            return original[:span], signed + original[len(signed):span]
+
+        with patch('loader_download.RELEASES') as releases, patch('loader_download.images', side_effect=image_window):
+            releases.read_text.return_value = json.dumps(profiles)
+            for bad in (None, prior[:CONTROLLER_SPAN], parent + bytes(len(inherited))):
+                with self.assertRaisesRegex(ValueError, 'full pinned predecessor readback required'):
+                    release_spans(blank, child, parent, from_controller_group=True, predecessor_window=bad)
+            before, after = release_spans(blank, child, parent, from_controller_group=True, predecessor_window=prior)
+        self.assertEqual(before, prior)
+        self.assertEqual(len(after), MEMBER_TRACE_SPAN)
+        self.assertEqual(after, child + prior[len(child):])
+
     def test_profile_requires_frozen_pair_and_full_matching_readback(self):
         parent, child = bytes(1142976), bytes(1146608)
         for image, previous in ((parent, parent), (child, None)):

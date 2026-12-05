@@ -10,7 +10,8 @@ from read_connection import decode_capabilities
 from observe_3372 import (CONFIG_SIGNED, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_CROSS_SIGNED,
                          NATIVE_CONTROLLER_FIXED_SIGNED, NATIVE_CONTROLLER_RESULT_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED,
                          NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NATIVE_GROUP_SIGNED,
-                         NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_SIGNED, NATIVE_PARENT_SIGNED, SOURCE_SIGNED)
+                         NATIVE_INCOMING_SIGNED, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_SIGNED,
+                         NATIVE_PARENT_SIGNED, SOURCE_SIGNED)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from peer_discovery_evidence import endpoints
@@ -148,7 +149,7 @@ def review(trial):
     board = trial / "observed-3372"
     receipt = json.loads((board / "result.json").read_text())
     image = receipt["hi3372_signed_sha256"]
-    if image not in (*CONTROLLER_IMAGES, NATIVE_GROUP_SIGNED, NATIVE_PARENT_SIGNED, DUPLEX_SIGNED,
+    if image not in (*CONTROLLER_IMAGES, NATIVE_INCOMING_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_PARENT_SIGNED, DUPLEX_SIGNED,
                      SOURCE_SIGNED, CONFIG_SIGNED, CAPS_IMAGE, SERVICE_IMAGE):
         raise ValueError("unknown FangGe firmware ABI")
     services = summarize(trial, expected_image=image)
@@ -165,6 +166,7 @@ def review(trial):
             raise ValueError(name + " snapshot hash mismatch")
     result["snapshot_sha256"] = {key: sha(value) for key, value in snapshots.items()}
     cache_base = {NATIVE_OPEN_SIGNED: 0x6000fa78, **dict.fromkeys(NATIVE_MEMBER_TRACE_IMAGES, 0x6000fc78),
+                  NATIVE_INCOMING_SIGNED: 0x6000fab8,
                   NATIVE_CONTROLLER_TRANSPORT_SIGNED: 0x6000f978, NATIVE_CONTROLLER_FIXED_SIGNED: 0x6000f9b8,
                   NATIVE_CONTROLLER_CROSS_SIGNED: 0x6000f8f8, NATIVE_CONTROLLER_RESULT_SIGNED: 0x6000f8f8,
                   NATIVE_CONTROLLER_WIRE_SIGNED: 0x6000f8b8,

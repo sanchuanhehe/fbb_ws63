@@ -195,7 +195,7 @@ void hi3372_caps_query(uint16_t as_first, uint16_t as_last, uint16_t cap_first, 
         report.phase=(r==AUDIO_OK) ? CAPS_COMPLETE : CAPS_FAILED;
     }
     osal_irq_restore(key);
-#ifdef HI3372_NATIVE_ISO_GROUP
+#if defined(HI3372_NATIVE_ISO_GROUP) && !defined(HI3372_NATIVE_INCOMING_CONTROL)
     if (r!=AUDIO_OK || tx_result!=AUDIO_OK || rx_result!=AUDIO_OK) return;
     key=osal_irq_lock();
     bool live=hi3372_configure_link_locked(report.generation,report.client,report.conn);
@@ -215,14 +215,21 @@ void hi3372_caps_query(uint16_t as_first, uint16_t as_last, uint16_t cap_first, 
     audio_as_sle_qos qos;
     if (hi3372_configured_duplex_qos(report.generation,report.client,report.conn,&qos)) {
 #ifdef HI3372_NATIVE_OPEN_CONTROL
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+        if(hi3372_peer_iso_incoming_arm(report.generation,report.conn,&qos))
+            hi3372_peer_run_open(report.generation,report.client,report.conn);
+#else
         if (hi3372_peer_iso_group_program(report.generation,report.conn,&qos))
             hi3372_peer_run_open(report.generation,report.client,report.conn);
+#endif
 #else
         (void)hi3372_peer_iso_group_program(report.generation,report.conn,&qos);
 #endif
     }
 #endif
     /* Retire on the same application task even after a rejected method. */
+#ifndef HI3372_NATIVE_INCOMING_CONTROL
     (void)hi3372_peer_iso_group_retire(report.generation,report.conn);
+#endif
 #endif
 }

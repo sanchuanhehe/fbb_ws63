@@ -10,6 +10,75 @@ static uint8_t node[68];
 static bool live;
 static unsigned host_retires, commands, completions, clocks, transport_calls, ingress_calls;
 #define SET_OPCODE_LOW (SET_GROUP_OPCODE & 0xff)
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+static bool incoming_role;
+static unsigned incoming_responses;
+
+const uint8_t *gle_dm_iso_get_group_info_by_conn_id(uint8_t set,uint16_t parent,uint8_t type)
+{
+    assert(set==1 && parent==1 && type==0);
+    return live?node:NULL;
+}
+
+const uint8_t *gle_dm_iso_get_member_info_from_group_by_member_hdl(const uint8_t *group,uint16_t handle)
+{
+    assert(group==node);
+    return read16(group+18)==handle?group+16:NULL;
+}
+
+uint32_t sle_iso_connect_response(uint8_t type,uint8_t set,const native_group_member *member,uint16_t reason)
+{
+    assert(type==0 && set==1 && member->parent==1 && member->id==1 && reason==0);
+    ++incoming_responses;
+    node[17]=MEMBER_HOST_LINKED;
+    uint8_t info[]={1,0,1};
+    callbacks->state_changed(set,type,info,MEMBER_UP,0);
+    return 0;
+}
+
+static void fixture_incoming_event(uint8_t type,uint8_t set)
+{
+    const uint8_t wire[]={type,0,6,0,1,0,0xa2,0,set,1};
+    native_event_message event={.begin=wire,.end=wire+sizeof(wire)};
+    __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+}
+
+static void exercise_incoming(const audio_as_sle_qos *qos,const char *name)
+{
+    incoming_role=strcmp(name,"incoming-wrong-role")!=0;
+    assert(hi3372_peer_iso_incoming_arm(7,1,qos)==incoming_role);
+    if(!incoming_role) {
+        assert(incoming.role==SLE_LINK_ROLE_G && incoming.register_rc==UINT32_MAX);
+        return;
+    }
+    live=true;
+    node[0]=1;
+    node[2]=1;
+    node[16]=1;
+    node[17]=INCOMING_WAITING;
+    node[18]=0xa2;
+    node[20]=1;
+    uint8_t request[]={1,0,1};
+    fixture_incoming_event(STANDARD_MEMBER_REQUEST,1);
+    if(strcmp(name,"incoming-only-standard")) {
+        fixture_incoming_event(NATIVE_IOB_REQUEST,!strcmp(name,"incoming-foreign")?2:1);
+        callbacks->connect_request(1,0,request);
+    }
+    if(!strcmp(name,"incoming-duplicate"))callbacks->connect_request(1,0,request);
+    if(!strcmp(name,"incoming-unowned"))node[2]=0;
+    bool accepted=!strcmp(name,"incoming-ok");
+    assert(hi3372_peer_iso_member_open(7,1)==accepted);
+    assert(incoming_responses==(unsigned)accepted && incoming.linked==(unsigned)accepted);
+    assert(!hi3372_peer_iso_member_retire(7,1));
+    if(accepted) {
+        callbacks->state_changed(1,0,request,MEMBER_DOWN,0x16);
+        assert(!hi3372_peer_iso_member_retire(7,1));
+        live=false;
+        assert(hi3372_peer_iso_member_retire(7,1));
+    }
+    assert(!commands && incoming.cleared==(unsigned)accepted);
+}
+#endif
 
 #ifdef HI3372_NATIVE_OPEN_CONTROL
 enum { MEMBER_FIXTURE_OK, MEMBER_FIXTURE_NO_INGRESS, MEMBER_FIXTURE_FOREIGN, MEMBER_FIXTURE_KEEP_ROW,
@@ -183,7 +252,11 @@ uint32_t sle_iso_deinit_group(uint8_t type,uint8_t set)
 errcode_t sle_get_connect_role(uint16_t conn,uint8_t *role)
 {
     assert(conn == 1);
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+    *role=incoming_role ? SLE_LINK_ROLE_T : SLE_LINK_ROLE_G;
+#else
     *role=mode==WRONG_ROLE ? 1 : SLE_LINK_ROLE_G;
+#endif
     return 0;
 }
 uint32_t sle_iso_register_callbacks(const native_iso_callbacks *table)
@@ -338,6 +411,13 @@ int main(int argc,char **argv)
                          "set-rejected","wrong-member","remove-rejected","no-retirement","wrong-profile-count"};
     assert(argc==2);
     audio_as_sle_qos qos={.set_id=8,.interval_us=10000,.transport_ms=20,.buffer_ms=40,.maximum_sdu=320};
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+    if(!strncmp(argv[1],"incoming-",9)) {
+        qos.set_id=qos.group_id=1;
+        exercise_incoming(&qos,argv[1]);
+        return 0;
+    }
+#endif
 #ifdef HI3372_NATIVE_OPEN_CONTROL
     if (!strncmp(argv[1],"member-",7)) {
         const char *member_cases[]={"member-ok","member-missing-ingress","member-foreign","member-keep-row",

@@ -98,5 +98,12 @@
     "predecessor_window_sha256": "2e41e8ad2fdd4524c3734ec5f42e4fe2a189b123f3d6b6d73d16ff599d3babbb",
     "signed_bytes": 1167520,
     "signed_sha256": "00cced12f1598b64438d961952cccb014b78f92fa423e98c110e9e7d9c65522a"
+  },
+  "native-incoming-open-309-r1": {
+    "predecessor": "native-member-standard-309-r1",
+    "predecessor_window_sha256": "473981bbdbfeb02fa30b7784720c22aef8f84db6d929984aa4e825fdc62d925c",
+    "preserve_predecessor_window": true,
+    "signed_bytes": 1166208,
+    "signed_sha256": "2349b43b3286bec911ab9d8496e6b18a9a31d4bf4e4c8b088d2083b0d2229a41"
   }
 }

@@ -224,6 +224,21 @@ T/XS 10003-2025 附录 A 将 `0x0b` 定义为指令不允许，`0x0f` 为无效�
 
 这轮将标准指令的无响应定位在已验证发送入口之后。本次保留的方格签名组／标签组合没有可用的 `0x2803` 完成。还需验证标准固定组 `0x2802` 和必要的 Controller 实现，不能用这轮判定所有配置。原始日志、逐字节读回、离线判读 `independent-standard-r1.json` 和实际调用反汇编 `native-host-create-abi.asm` 位于上述目录。PCM 源、正式 PCM 回调及 E310 IQ 均为零。
 
+### 309 发起标准同步建链，方格接收
+
+沿用同一受保护父连接、两条 SSAP CONFIGURE 及 320 B／10 ms 业务配置。方格仍作为应用客户端，通过公开库请求父周期 80 tick。309 通过 SDK 广播角色参数申请 G，应用在实际角色和父连接鉴权满足时才武装 OPEN。方格端必须读到 T，使用本轮 CONFIGURE 交换的集合 1／成员标签 1，等原厂 Host 下发的建链回调。
+
+标准 T/XS 10003 V1.1.0 §9.1.48 定义事件 `0x0038`。该方格原厂 `gle_iso_reg_cbk_cfm` 的 `+0x130..0x13c` 注册本机 IOB 请求 `0x003a`。两者按原始事件码分别观察。`ssf_as_server.c.obj` 初始化表使用 RV32 `+0x0c` 请求槽，服务器任务 `+0x6e6..0x6ee` 调用原厂 `sle_iso_connect_response`。采用该原生入口前必须看到同一父连接、集合及标签的 `0x003a`、同身份应用回调，以及同一 native handle 处于入站待接受状态 3 的远端组成员行。若同时出现 `0x0038`，其 native handle 也必须一致。随后分别观察原厂 UP 回调、链接状态 6、309 READY、RELEASE、终止后的 DOWN 和成员行清空。单端 LLCP ACK 只证明 309 的链路确认，单端 READY 只证明本机路径状态。
+
+原厂对象、重定位及事件表证据见 `artifacts/ws63-audio/hi3372-peer-air-native-member-standard-20261206-r1/{hi3372-iso-event-registration.asm,hi3372-rx-member-abi.asm,hi3372-host-request-links.txt}` 和 `hi3372-peer-air-native-open-20261206-r1/stock-member-sequence/`。此次使用正常角色协商及标准 `0x0022` 发送路径。方格保持原有 Controller，避免改写事件号或建立第二个 ISO 协议所有者。发送及接收边界各自报告，缺失的请求不算 OPEN 完成。
+
+| 冻结候选 | 签名 SHA-256 | ELF SHA-256 | 应用写入范围 |
+|---|---|---|---|
+| 方格 `native-incoming-open-309-r1` | `2349b43b3286bec911ab9d8496e6b18a9a31d4bf4e4c8b088d2083b0d2229a41` | `bdcb96a36409e79beda07efdf9ccccfd37494ecc743e7e4d0fc49987aa8e0cb7` | `[0x2d000,0x14b000)`，继承上版整个窗口中的末尾 5248 B |
+| 309 `build-fangge-native-open-reverse-309-20261206-r1` | `b0807f1b47791aa6148932a5fce1e3deb1efcb50399855911b8b6ca2c21eac5e` | `d57f888507429503bbd1516a7938ba5a51744f82f0504ca9691bab218d040725` | `[0x230000,0x3bb000)`，使用原区间应用包并整段比对 |
+
+两边 SDK 构建、C 夹具及 Python 离线单测单独验证。实板计划固定为 309 G／方格 T 的一轮 30 秒控制观察，源运行和 IQ 均固定为零，见 `artifacts/ws63-audio/hi3372-peer-air-native-open-reverse-20261206-r1/plan.json`。持续双向 PCM 的前置条件是同一次真实 OPEN、对端同步成员绑定和两端安全退休。两端实际通过项在实板回合之后补记。
+
 另一处已有实际对象证据是方格的被动入口。原厂 Host `gle_iso_reg_cbk_cfm+0x130..0x13c` 将 DLI 事件 `0x3a` 注册到 `gle_iso_create_iob_req_evt`，后者归一化后分派应用请求事件 2。原厂 `sle_init_as_server+0x1d2..0x21c` 的 RV32 表在偏移 `0x0c` 注册三实参的 `sle_as_iso_connect_request_cbk`，服务任务后续使用 `sle_iso_connect_response`。反向判别须通过正式角色协商取得 309 G／方格 T、保留已鉴权和双 AP 配置，并确认 309 真实发布 `0x0022` 后方格是否到达 `0x3a`。当前两个固件分别把方格原生组配置及 309 被动 OPEN 固定在 G 和 T，角色反转仍需接入单独的入站资源路径。原厂回调存在只证明 Host 接口，实板接收标准请求仍待验证。
 
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。

@@ -1411,7 +1411,9 @@ static __attribute__((noinline)) audio_result query_native_open_arm(void)
 {
     if(attempt_acquired&ACQUIRED_CHANNEL)return AUDIO_OK;
     if(!query_source_authorized() || parent_auth.state!=WS63_AUTH_CONFIRMED)return AUDIO_E_BUSY;
-    if(native_role!=1)return AUDIO_E_STATE;
+    const uint8_t expected=WS63_AUDIO_PCM_CLIENT_RADIO_ROLE ?
+        audio_control_expected_role(WS63_AUDIO_CONTROL_NODE) : 1;
+    if(native_role!=expected)return AUDIO_E_STATE;
     audio_pcm_format format;
     audio_result r=audio_service_session_configured_pair(lcid,generation,&format);
     if(r!=AUDIO_OK)return r;

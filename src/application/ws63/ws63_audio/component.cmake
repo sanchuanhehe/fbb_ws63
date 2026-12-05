@@ -295,8 +295,10 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
                             set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_pcm_endpoint.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_NORMAL_STOP=1)
                         endif()
                         if("$ENV{WS63_AUDIO_PCM_CLIENT_RADIO_ROLE}" MATCHES "^[12]$")
-                            if((NOT "$ENV{WS63_AUDIO_PCM_STOP_CANCEL}" STREQUAL "1" AND NOT "$ENV{WS63_AUDIO_PCM_NORMAL_STOP}" STREQUAL "1") OR NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
-                                message(FATAL_ERROR "Explicit application/radio role requires retained BODY with explicit STOP policy")
+                            if(NOT ("$ENV{WS63_AUDIO_QUERY_NATIVE_OPEN}" STREQUAL "1" AND
+                                    "$ENV{WS63_AUDIO_PCM_CLIENT_RADIO_ROLE}" STREQUAL "2") AND
+                               ((NOT "$ENV{WS63_AUDIO_PCM_STOP_CANCEL}" STREQUAL "1" AND NOT "$ENV{WS63_AUDIO_PCM_NORMAL_STOP}" STREQUAL "1") OR NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1"))
+                                message(FATAL_ERROR "Explicit application/radio role requires retained BODY or the reverse native OPEN query")
                             endif()
                             # The entry/control properties are assigned below;
                             # a per-source append here would be overwritten.

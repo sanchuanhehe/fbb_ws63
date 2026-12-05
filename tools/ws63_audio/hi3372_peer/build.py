@@ -27,10 +27,12 @@ def sha(path):
 def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, discover=False,
           capabilities=False, configure=False, publish_source=False, configure_sink=False, native_parent=False,
           native_group=False, native_controller_group=False, native_fixed_group=False, native_open_control=False,
-          trace_member_hci=False, native_label_control=False, native_standard_create=False):
+          trace_member_hci=False, native_label_control=False, native_standard_create=False, native_incoming_control=False):
+    if native_incoming_control and (native_label_control or native_standard_create or trace_member_hci):
+        raise ValueError("incoming OPEN cannot run the outgoing member or label test")
     native_label_control = native_label_control or native_standard_create
     trace_member_hci = trace_member_hci or native_label_control
-    native_open_control = native_open_control or trace_member_hci
+    native_open_control = native_open_control or trace_member_hci or native_incoming_control
     native_fixed_group = native_fixed_group or native_open_control
     native_controller_group = native_controller_group or native_fixed_group
     if native_controller_group and (ssap_db or host_sdu):
@@ -147,6 +149,11 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         if native_standard_create:
             add_at(main / "peer_iso_group.c", '#include "peer_iso_group.h"',
                    '#define HI3372_NATIVE_STANDARD_CREATE 1\n#include "peer_iso_group.h"')
+        if native_incoming_control:
+            for source, header in (("peer_capabilities.c", "peer_capabilities.h"),
+                                   ("peer_configure.c", "peer_configure.h"), ("peer_iso_group.c", "peer_iso_group.h")):
+                include = f'#include "{header}"'
+                add_at(main / source, include, '#define HI3372_NATIVE_INCOMING_CONTROL 1\n' + include)
         libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
         original = {f.name: sha(f) for f in (libs / "libsle_service.a", libs / "libbth_gle.a", libs / "libbt_all.a", libs / "libbg_common.a")}
         if native_controller_group:
@@ -187,7 +194,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                    "    ${LINKFLAGS}\n" + "\n".join("    " + flag for flag in flags) + "\n")
         build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
                  publish_source, configure_sink, native_parent, native_group, native_controller_group,
-                 native_fixed_group, native_open_control, trace_member_hci, native_label_control, native_standard_create)
+                 native_fixed_group, native_open_control, trace_member_hci, native_label_control, native_standard_create,
+                 native_incoming_control)
 
 
 def compile_in(main):
@@ -219,7 +227,7 @@ def compile_in(main):
 
 def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
              publish_source, configure_sink, native_parent, native_group, native_controller_group, native_fixed_group,
-             native_open_control, trace_member_hci, native_label_control, native_standard_create):
+             native_open_control, trace_member_hci, native_label_control, native_standard_create, native_incoming_control):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -243,10 +251,10 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
             symbols.extend(("hi3372_configure_sink", "hi3372_pcm_sink_config_record"))
         if native_parent:
             symbols.append("hi3372_pcm_native_parent_record")
-        if native_group:
+        if native_group and not native_incoming_control:
             symbols.extend(("hi3372_pcm_iso_group_record", "hi3372_peer_iso_group_reserve", "hi3372_peer_iso_group_retire",
                             "__wrap_gle_dm_iso_create_group_info", "__wrap_gle_dm_iso_rmv_group_info"))
-        if native_controller_group:
+        if native_controller_group and not native_incoming_control:
             symbols.extend(("hi3372_pcm_iso_controller_record", "hi3372_peer_iso_group_program",
                             "__wrap_gle_dm_iso_update_group_info", "__wrap_gle_hci_cmd_send_proc",
                             "__wrap_gle_hci_command_remove", "__wrap_hci_data_send",
@@ -260,6 +268,10 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                 symbols.append("hi3372_pcm_member_hci_record")
             if native_label_control:
                 symbols.append("sle_iso_start_member_label_delivery")
+        if native_incoming_control:
+            symbols.extend(("hi3372_peer_run_open", "hi3372_pcm_iso_open_record", "hi3372_pcm_iso_member_record",
+                            "hi3372_peer_iso_incoming_arm", "hi3372_pcm_iso_incoming_record",
+                            "sle_iso_connect_response", "__wrap_hci_tl_gle_recv_event_proc"))
         for symbol in symbols:
             if not any(line.split()[-1:] == [symbol] for line in mapping.splitlines()):
                 raise ValueError(f"source-identity entry missing from the linked ACPU: {symbol}")
@@ -323,6 +335,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         manifest["native_member_label_before_create"] = True
     if native_standard_create:
         manifest["native_member_create_opcode"] = "0x2803"
+    if native_incoming_control:
+        manifest["native_incoming_open_control_309"] = True
     if connect_309:
         manifest["native_connection_header"] = sha(copied / "sle_connection_manager.h")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -354,9 +368,11 @@ if __name__ == "__main__":
                    help="require the stock asynchronous group member label report before starting member creation")
     p.add_argument("--native-standard-create-control", action="store_true",
                    help="exercise one standard 0x2803 after the same fixed group and asynchronous label report")
+    p.add_argument("--native-incoming-open-control", action="store_true",
+                   help="act as radio T and confirm a real matching incoming IOB request after duplex configuration")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
           a.configure_sink_309, a.native_parent_10ms, a.native_iso_group, a.native_controller_group,
           a.native_fixed_controller_group, a.native_open_control, a.trace_member_hci, a.native_label_control,
-          a.native_standard_create_control)
+          a.native_standard_create_control, a.native_incoming_open_control)

@@ -1208,7 +1208,7 @@ def main():
     p.add_argument('--query-peer-source',action='store_true',help='read the authenticated peer media source after AP1 configuration')
     p.add_argument('--query-native-parent',action='store_true',help='observe the live Controller parent after both PCM APs are configured')
     p.add_argument('--query-native-auth',action='store_true',help='arm the existing native crypto owner before the known peer starts normal pairing')
-    p.add_argument('--query-native-open',action='store_true',help='bind the real passive IOB channel after authenticated duplex CONFIGURE; control-only')
+    p.add_argument('--query-native-open',action='store_true',help='bind the real IOB channel after authenticated duplex CONFIGURE; control-only')
     p.add_argument('--query-responder',action='store_true',help='serve a single known client without reciprocal service discovery')
     p.add_argument('--device-server-peer',metavar='12HEX',
                    help='known public peer for --device-server, six bytes in SLE SDK array order')
@@ -1249,7 +1249,7 @@ def main():
     p.add_argument('--pcm-body-transport',action='store_true',help='isolated baseline320B standard BODY over opaque native input; no RF header-owner/conformance claim')
     p.add_argument('--pcm-tx-pressure',action='store_true',help='BODY capture only: four readonly NO_CREDIT snapshots; output after actual retirement, no submit retry')
     p.add_argument('--pcm-wrong-key-role',type=int,choices=(0,1),help='negative secure test: flip one child-key bit at installation on G0 or T1 only; parent key unchanged')
-    p.add_argument('--pcm-client-radio-role',choices=('G','T'),help='isolated retained BODY CANCEL: normal SDK announcer requests the opposite role; actual parent/child role verification, no Controller role writes')
+    p.add_argument('--pcm-client-radio-role',choices=('G','T'),help='isolated retained BODY or native OPEN query: normal SDK announcer requests the opposite role and checks the actual bind')
     p.add_argument('--pcm-body-due-first',action='store_true',help='isolated retained relay BODY: serve already-due held SDUs before native ingress at Host entry using original full guards; no deadline/radio/queue change')
     p.add_argument('--pcm-body-media-update',action='store_true',help='isolated retained standard BODY: reuse normal phase-only MEDIA installer and accepted SDU axes; no full geometry/AUTO claim')
     p.add_argument('--pcm-body-psk4m',action='store_true',help='explicit secure320B periodic BODY on the existing PSK4M/MCS10 native association; normal OPEN derives airtime/A/R, not AUTO or RF qualification')
@@ -1439,9 +1439,10 @@ def main():
     if a.pcm_body_due_first and not (a.pcm_body_periodic and a.pcm_restart and a.pcm_relay_source and
             a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use and not a.pcm_body_control_service):
         p.error('--pcm-body-due-first requires original retained relay/ready BODY')
-    if a.pcm_client_radio_role and not (a.pcm_body_periodic and (a.pcm_stop_cancel or a.pcm_normal_stop) and a.pcm_restart and
-            a.pcm_relay_source and a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use):
-        p.error('--pcm-client-radio-role requires original retained relay/ready BODY with explicit CANCEL or normal STOP')
+    if (a.pcm_client_radio_role and not (a.query_native_open and a.pcm_client_radio_role=='T') and
+        not (a.pcm_body_periodic and (a.pcm_stop_cancel or a.pcm_normal_stop) and a.pcm_restart and
+            a.pcm_relay_source and a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use)):
+        p.error('--pcm-client-radio-role requires retained relay/ready BODY with STOP policy or reverse native OPEN query')
     if a.pcm_body_periodic and a.pcm_stop_cancel and not (a.pcm_restart and a.pcm_relay_source and
             a.pcm_ready_project and not a.pcm_host_continuation and not a.pcm_controller_clock_use):
         p.error('BODY local CANCEL requires the original retained relay/ready baseline; excludes clock/Host continuation experiments')

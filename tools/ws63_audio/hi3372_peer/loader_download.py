@@ -60,7 +60,7 @@ def controller_followup(profiles, candidate):
     for name in ("native-controller-group-309-r2", "native-controller-group-309-r3", "native-controller-group-309-r4",
                  "native-controller-group-309-r5", "native-controller-group-309-r6", "native-open-309-r1",
                  "native-member-hci-309-r1", "native-member-label-309-r1", "native-member-label-309-r2",
-                 "native-member-standard-309-r1"):
+                 "native-member-standard-309-r1", "native-incoming-open-309-r1"):
         if profiles.get(name, {}).get("signed_sha256") == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
@@ -114,8 +114,12 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "native-controller-group-309-r5": CONTROLLER_SPAN, "native-controller-group-309-r6": CONTROLLER_SPAN,
                         "native-open-309-r1": CONTROLLER_SPAN, "native-member-hci-309-r1": MEMBER_TRACE_SPAN,
                         "native-member-label-309-r1": MEMBER_TRACE_SPAN, "native-member-label-309-r2": MEMBER_TRACE_SPAN,
-                        "native-member-standard-309-r1": MEMBER_TRACE_SPAN}
+                        "native-member-standard-309-r1": MEMBER_TRACE_SPAN, "native-incoming-open-309-r1": MEMBER_TRACE_SPAN}
     window = expected_windows.get(name, SPAN)
+    if target.get("preserve_predecessor_window"):
+        required(same_window and predecessor is not None and target.get("predecessor_window_sha256") and
+                 len(original) <= window, "shorter release requires its verified full predecessor window")
+        original = backup[:window]
     required(len(original) == window, "release differs from its fixed erase window")
     if predecessor is None:
         return original, installed

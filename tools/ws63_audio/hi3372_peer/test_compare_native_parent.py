@@ -1,8 +1,9 @@
 import struct
 import unittest
 
-from compare_native_parent import (inspect_auth, inspect_controller, inspect_group, inspect_open, inspect_open_ingress, inspect_parent,
-                                   labels_before_create, native_command_result, standard_create_status)
+from compare_native_parent import (inspect_auth, inspect_controller, inspect_group, inspect_incoming_open, inspect_open,
+                                   inspect_open_ingress, inspect_parent, labels_before_create, native_command_result,
+                                   standard_create_status)
 from observe_3372 import native_member_hci_record, native_member_record, native_open_record
 from service_config_evidence import codec, metadata, qos
 
@@ -71,7 +72,7 @@ class TestNativeParent(unittest.TestCase):
         member = struct.pack('<17I', 0x4d4f4350, 1, 68, 1, 7, 8, 0, 0xa2, 0, 2, 1, 1, 0, 22, 0, 1, 1)
         channel, member = native_open_record(record), native_member_record(member)
         link = dict(generation=1, local_conn=7, client_id=0)
-        group, controller = dict(initialized=True, set=8, group=0), dict(member_handle=0xa2)
+        allocation = (8, 0, 0xa2)
         transcript = (
             b'[AUDIOCTRL] SERVICE_CHANNEL_BIND generation=1 role=1 irq=0\n'
             b'[AUDIOCTRL] RELEASE_RESPONSE_CONTRACT generation=1 deferred=1 irq=0\n'
@@ -83,16 +84,34 @@ class TestNativeParent(unittest.TestCase):
             b'inflight=0 term_queued=1 term_ack=1 term_rx=0 term_failed=0 rx_used=0 txpd=0 buffers=0 irq=0\n'
             b'[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=2 error=0 value=050201000200 irq=0\n'
             b'[AUDIOCTRL] PCM_CONFIG_CLOSE generation=1 active=0 ap1=0 ap2=0 irq=0\n')
-        self.assertTrue(inspect_open(transcript, link, channel, member, group, controller)['confirmed'])
+        self.assertTrue(inspect_open(transcript, link, channel, member, allocation)['confirmed'])
         for changed in (dict(member, handle=0xa3), dict(member, up=0), dict(member, host_clear=0)):
-            verdict = inspect_open(transcript, link, channel, changed, group, controller)
+            verdict = inspect_open(transcript, link, channel, changed, allocation)
             self.assertFalse(verdict['confirmed'])
             self.assertTrue(verdict['ssap_open'])
         bad_ws63 = transcript.replace(b'term_ack=1', b'term_ack=0')
-        self.assertFalse(inspect_open(bad_ws63, link, channel, member, group, controller)['confirmed'])
+        self.assertFalse(inspect_open(bad_ws63, link, channel, member, allocation)['confirmed'])
         self.assertFalse(native_open_record(bytes(100))['initialized'])
         with self.assertRaises(ValueError):
             native_open_record(record[:-1])
+
+    def test_reverse_ack_without_matching_stock_request_does_not_open(self):
+        link = dict(generation=1, local_conn=7, client_id=0)
+        receipt = dict(initialized=True, generation=1, conn=7, role_rc=0, role=1, register_rc=0, set=1, label=1,
+                       native=0, requests=0, foreign=0, early_state=0, native_handle=0xffffffff, standard=1,
+                       standard_handle=0xa2, response_issued=0, response_rc=0xffffffff, linked=0, cleared=0)
+        no_channel = dict(initialized=False)
+        ack = b'[AUDIOCTRL] LLCP_EVENT generation=1 event=1 opcode=34 result=0 irq=0\n'
+        result = inspect_incoming_open(ack, link, no_channel, no_channel, receipt)
+        self.assertTrue(result['ws63_establish_ack'])
+        self.assertTrue(result['fangge_armed'])
+        self.assertFalse(result['incoming_identity_confirmed'])
+        self.assertFalse(result['confirmed'])
+        self.assertEqual(result['outcome'], 'no_matching_controller_member_request')
+        linked = dict(receipt, native=1, requests=1, native_handle=0xa2, response_issued=1, response_rc=0, linked=1, cleared=1)
+        self.assertTrue(inspect_incoming_open(ack, link, no_channel, no_channel, linked)['incoming_identity_confirmed'])
+        for rejected in (dict(linked, native=2), dict(linked, foreign=1), dict(linked, standard_handle=0xa3)):
+            self.assertFalse(inspect_incoming_open(ack, link, no_channel, no_channel, rejected)['incoming_identity_confirmed'])
 
     def test_controller_retirement_distinguishes_raw_status_paths(self):
         completion = dict(events=1, reason=0, length=6, prefix='0128010f0800')
