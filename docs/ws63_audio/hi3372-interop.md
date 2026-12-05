@@ -254,6 +254,10 @@ T/XS 10003-2025 附录 A 将 `0x0b` 定义为指令不允许，`0x0f` 为无效�
 
 本次仍用同一应用地址范围，方格最后 5312 B 继承前任 B4 原始字节。两份 SDK 完整构建、14 项既有及 3 项被动配对 C 用例通过。309 链接审计分别确认父连接先武装、预期角色分支调用原厂配对及原有安全回调。首次两个链接审计因仍预期旧调用位置而拒绝产生包，保留在 `build-fangge-native-open-reverse-309-20261206-r2-{initial-link-audit,security-link-audit}/`。实板准备和固定一次控制轮参数保存于 `hi3372-peer-air-native-open-reverse-20261206-r2/plan.json`。源和 IQ 仍为零，正式 OPEN 和双向 PCM 继续按先前门槛验收。
 
+该候选 `84ad0fb08` 的每块应用分区全区与预期一致。方格回读 SHA-256 `5b100d6dc6a31c4db70197844348cb1b3fe99d4f768e837b06a1a631da959912`，309 回读 `3b18bc0bd8c57b5144eae29ea9867010884b27802ce9b4cec0140093be275676`。两端再次确认 G／T 和 MTU 251；方格符合被动策略，未发配对请求，也没有收到对端请求。309 输出 `QUERY_SOURCE_BOUND` 后从 `query_native_auth_disconnected` 以 `-9` 清除父连接材料，期间未出现配对 API 调用成功或安全回调。方格在控制等待期结束后主动断开并注销客户端，无入站成员，OPEN 和正式 PCM 均未运行。
+
+源码证实此候选把 `ws63_parent_auth_begin()` 放在阶段 16，它重新调用 `audio_service_session_security_quiescent()`。阶段 5 已由 `audio_service_session_bind_local_source()` 打开本地 `owner`，此状态下安全门禁返回 `AUDIO_E_BUSY`，不会下交原厂 API。此处应把请求移到阶段 5 的 MTU 确认之后、音频所有者绑定之前，沿用同一安全门禁。此处是本地调用顺序问题，尚无 Hi3372 对该主动配对请求的实板响应。后续复用已验证的方格应用，只更新 309。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM
