@@ -8409,3 +8409,93 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
   --budget-partition --preclaim --body-preparation --replay-current \
   --output /tmp/ws63-receipt-distribution.json
 ```
+
+### 单 SDU 收集窗共用轻量准入
+
+`4e74f082` 在收集窗投影前复用周期参数准入。已选方向必须满足每组一个完整 SDU、
+一个 PDU、BN1、FT1，且编码 PDU 容量可容纳 SDU。原先通用周期预算在该分支的
+`collection_span_us` 为零，因此 `source_span_us` 等于已协商的 `reference_delay_us`。
+现按同一周期字段检查后使用该值。旧／新轴交界的下一开启点也独立检查新轴。
+保持原组号、有效参考、投影、精确截止、重配就绪状态及 Controller 发布前复核。
+新入口只供旧单片定时路径，通用多片预算和应用提交接口继续独立运行。
+
+本机 ASan／UBSan 1734 项、工具 1911 项通过。确定种子对比 `0e0adfe22` 的实际
+C 与新入口，20 万组输入逐项运行五个公共入口。返回码、组／窗口字段、漂移裕度及
+拒绝无副作用共 100 万次一致。覆盖两角色时间映射、两方向、30 位粗钟／39 位计数边界、
+相邻候选、无效容量或周期、切换前后和新轴未就绪。用例和编译方法已留档。
+明文与加密 RV32 共 24 项通过，与历史可比较字段一致。原厂构造器及计数器指令实际
+执行，分配器、时钟、MIC 查询和退休仍用夹具。该结果只覆盖既有单片路径。
+
+两份签名 SDK 选项一致，原厂 Host／Controller 有序档案成员和启动任务参数一致。
+已链接的现有轴与切换投影直接调用单片准入，并保留原时钟投影。两端投影器入口栈
+128→96 B，准入所调用的函数入口栈 48→16 B。沿实际 BODY→更新服务→当前轴
+收件投影调用链，选定栈驻留 1024→960 B。`110523a0` 补齐有符号证据的更新服务
+调用链，另跑 69 项审计测试。这里统计已核对的调用和入口栈，运行时峰值及媒体墙钟
+仍需实测。SDK 原始命令和日志在 `artifacts/ws63-audio/single-wire-collect-sdk-20261205/`。
+签名固件 SHA-256 为 node1
+`09df44b3908dce0356f11439946af1b4fef8b844f2daa205544d4ee11d2b52c1`，node2
+`0dac563ef590b5718a71b20004b670e595459223acdb278c2004f949a9f19bc9`。
+构建和软件索引 3010／3010 项，SHA-256
+`b678a542667e4d913be8ed9e038acf1f4cd487905109a6f973e15f923219ab84`。
+
+冻结 `17646afe` 执行 G305／T301 一轮加密 320 B／10 ms，双端各两段名义 3 秒、
+40 秒 UART 观察，应用区 `[0x230000,0x3e0000)`，零重试。上轮 T301 ticket304 的
+来源诊断 FAIL 单独保留，启动新候选前按原镜像确认应用和资源。历史和当前验收器
+均保持原门槛，本次继续核对时间来源、PCM 交付和退休账目。
+
+原选窗后标记的有限前缀中，G305 的 4 个 `clock_observed→selection_done`
+墙钟由前轮 161～173 µs 变为本轮 140～149 µs，T301 的本轮 4 个样本为
+151～890 µs，前轮为 155～841 µs。样本含准入拒绝和调度，短窗不能用来估计
+上界或新实现的 CPU 时间。T301 第 2 代 ticket313 收件时距原截止 297 µs，
+IRQ47 于 9724982～9725569 µs 跨过 9725226 µs 截止，`BODY_PREPARED`
+在 9725821 µs，已经超出 595 µs。本次跨窗发生在进入选窗计算前。该票在执行
+原生发布之前拒绝。局部选窗精简无法解释这一独立阶段的等待。
+
+两板本地 STOP／再次 START／RELEASE 均有记录。原配对生命周期标志仍为 FAIL，
+因为 G305→T301 留存的首个 TX 为组 14、帧 0，首个 RX 为组 15、帧 1。反向
+首包身份匹配。保留两个实际身份和原判据，仅凭有限证据就绪情况无法确认组 14
+的空口结果。
+G305 的首个非正常原生回调与组 14 同属父代次 1、安装 1、句柄 1，程序快照
+身份匹配。现场原生 LATE 的队列类型 7 及 `0x139330` 入口均通过原有检查。
+最近的 ISR 取钟括号为 4 µs，读取粗钟 `28424`，预约本地粗钟 `28420`。
+取钟与目标相差 4 个粗刻度；该证据限定了调度异常身份和边界，空口实际发送状态、
+T301 是否收到组 14 及子分发耗时仍未证实。
+
+两板各完成两段，源首末生成跨度 2.989933～3.030197 s。结果按本板计数。
+
+| 本端 | 公开 TX 接受 | 正式交付并消费 | 补零 | TX 本地过窗 | RX Host 迟到拒绝 | TX 安全退休／UNCONFIRMED |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| G305 | 600 | 471 | 123 | 228 | 4 | 372 |
+| T301 | 605 | 365 | 232 | 106 | 3 | 499 |
+
+合计 1205 帧接受、836 帧正式交付并消费、355 次补零、7 次 RX Host 迟到拒绝。
+334 次 TX 本地过窗中收件已迟 200、取钟后已迟 85、其他选窗 12、发布 37。
+前轮同角色有效交付并消费 880、本地 TX 过窗 260。两轮均为原质量 FAIL，单次
+同角色短测无法估计代码改动的交付净效应。16 份保留的正式回调 PCM CRC 与独立
+重建一致。内容错误、重复交付、公开提交拒绝和 ISR 应用回调均为零。
+
+严格诊断 FAIL 包含 G305 一次原生 LATE，以及双方各一票的源 timer1 归因不足。
+G305 末代 ticket304 留存派发属于另一截止点。T301 末代 ticket304 的生产入口
+在该定时器派发之前 54 µs。诊断与原质量结果保持原样并逐字节重放，本轮零重试。
+两板消费 14 个 STOP 尾帧，尾帧取消和过期均为 0。871 个 TX 资源安全退休并
+保持 UNCONFIRMED，credit 各恢复至 2。资源静止、任务表和 CPU 运行均核对，
+两板应用区及擦除尾共 1,769,472 字节各逐字节匹配，保留本轮候选。
+
+证据保存在 `artifacts/ws63-audio/single-wire-collect-hardware-20261205/`、
+`artifacts/ws63-audio/control-single-wire-collect-g305-20261205/`。
+独立索引 242／242 项，SHA-256
+`9cdf9fe826c4de3666b5a5661377ec4653afb07e2203cb5414c052125e174db0`。
+同轮仅覆盖 G305／T301。23121309、E310 无操作，本轮 RF 捕获和同包关联为 0，
+校准时延、反向映射、安全恢复、普通 SLE、长测及 M0～M5 仍待验收。
+
+```sh
+b=artifacts/ws63-audio/single-wire-collect-hardware-20261205
+s=artifacts/ws63-audio/single-wire-collect-frozen-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$s/evidence-index.json"
+python3 tools/ws63_audio/verify_evidence.py index "$b/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-single-wire-accounting.json --round 1
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-single-wire-collect-g305-20261205 \
+  --budget-partition --preclaim --body-preparation --replay-current \
+  --output /tmp/ws63-single-wire-distribution.json
+```
