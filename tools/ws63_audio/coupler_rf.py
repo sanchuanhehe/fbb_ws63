@@ -75,17 +75,20 @@ def serial_package_contract(image, package, *, repaired=False):
     return digest
 
 
-FANGGE_QUERY_PAIR = (
+FANGGE_QUERY_PEERS = {(
     '74454d1e36f06129bc787a2c56b6ba54d6061a778b28c3fe5dc27dab92b1fed3',
     'e1ac4c8622749afe591d7fb9ad5454c71cfc067e2b1d90072b808022abf389ca',
-)
+): '1175a496ea17', (
+    '8454638076a19b0619a998f46cb9cd28bd968583fbb10e650b3172afa5579805',
+    '7dbbd9203f211ea9184498bc1048cb85db060e7a6e0696deea815cb169146da0',
+): 'eeef339b8d5c'}
 
 
 def peer_announcer_identity(signed_sha256, package_sha256):
     """Match a single frozen node-2 discovery build and its own FWPKG."""
     pair = (signed_sha256, package_sha256)
-    if pair == FANGGE_QUERY_PAIR:
-        return 'FangGe query server node2 peer 1175a496ea17'
+    if pair in FANGGE_QUERY_PEERS:
+        return 'FangGe query server node2 peer ' + FANGGE_QUERY_PEERS[pair]
     profile = json.loads((ROOT / 'tools/ws63_audio/configs/device-server-query.json').read_text())
     if profile['source_commit'] != 'f4cd0eaeccb016180056ef7ecea5e29dcb7172ce':
         raise ValueError('unexpected standard discovery server revision')

@@ -46,7 +46,7 @@ python3 -m unittest discover -s "$peer" -p test_record.py
 
 ### 在耦合器 WS63 上观察跨芯片发现窗口
 
-`observe_309.py` 仅操作 WS63 23121309，要求已有本轮 `flash309/metadata.json` 和整段读回的 `readback309/result.json`。冷启动前还会读取同轮 `readback309/application.bin`，核对整段 SHA-256、签名应用长度及哈希、末扇区的 FF 填充和实际擦除区间。刷写和观察接受两组冻结的 node2 应用／FWPKG 配对：历史标准广播固件（应用 `91626ed1…`）和指定方格板 `1175a496ea17` 的查询固件（应用 `74454d1e…`、包 `e1ac4c86…`）。运行前应确认 Hi3372 已安装经过核对的发现候选，309 已结束上一轮活动。工具通过原有调试器对 309 施加一次 nRESET，在独立的 115200 串口保存复位前后原始数据，随后观察 30 秒。输入为该实验目录和一个全新的输出目录。需要 pyserial、本机 hs-openocd、309 串口及 J-Link。每轮保存原始 UART、复位日志、主机时间与哈希。遇到适用的 SDK 启动广播请求时原子写入 `announce-request.json` 供 Hi3372 协同启动。实际广播使能与跨板收到的地址和字节仍分别核查。该命令不烧写固件。
+`observe_309.py` 仅操作 WS63 23121309，要求已有本轮 `flash309/metadata.json` 和整段读回的 `readback309/result.json`。冷启动前还会读取同轮 `readback309/application.bin`，核对整段 SHA-256、签名应用长度及哈希、末扇区的 FF 填充和实际擦除区间。刷写和观察按应用和 FWPKG 的完整 SHA-256 成对校验。保留标准广播固件（应用 `91626ed1…`）和以旧地址 `1175a496ea17` 为目标的查询固件（应用 `74454d1e…`、包 `e1ac4c86…`）。与方格候选当前实测公开地址 `eeef339b8d5c` 对应的是应用 `84546380…` 与包 `7dbbd920…`。运行前应确认 Hi3372 已安装经过核对的发现候选，309 已结束上一轮活动。工具通过原有调试器对 309 施加一次 nRESET，在独立的 115200 串口保存复位前后原始数据，随后观察 30 秒。输入为该实验目录和一个全新的输出目录。需要 pyserial、本机 hs-openocd、309 串口及 J-Link。每轮保存原始 UART、复位日志、主机时间与哈希。遇到适用的 SDK 启动广播请求时原子写入 `announce-request.json` 供 Hi3372 协同启动。实际广播使能与跨板收到的地址和字节仍分别核查。该命令不烧写固件。
 
 ```sh
 python3 tools/ws63_audio/hi3372_peer/observe_309.py \
@@ -278,3 +278,13 @@ python3 tools/ws63_audio/hi3372_peer/observe_309.py "$trial" "$trial/readback309
 ```
 
 该模式通过 23121309 的 J-Link 读取已写应用的整个扇区范围，保存 `application.bin`、OpenOCD 配置、日志和校验结果。签名镜像、FWPKG、端点身份及烧录范围须与同轮烧录回执一致。成功时还要求读前读后 CPU 均在运行且尾部填充一致。该操作只读，不触发广播窗口或目标复位。
+
+## 同轮记录方格主动连接
+
+`observe_3372.py` 适用于已实装 `native-connect-309-r1` 的方格板。它先独立校验 Hi3372 的 18 个 XIP 读回块和本轮 309 的完整读回。将本轮目录、Hi3372 XIP 读回目录作为输入。需要 Linux、Python 3、已有 Hi3372 OpenOCD、方格下载串口和唯一的 HSLink。等待 `observed-3372/armed` 后启动同一目录的 `observe_309.py`。检测到新广播请求后，该工具只发起一次普通 PMU 复位，在剩余窗口被动接收 P2 串口，30 秒后短暂停核读取匹配 ELF 的发现和连接记录并恢复运行。输出在 `observed-3372/`，包括两端关联用的主机单调时刻、原始 UART、RAM、OpenOCD 日志及解码 JSON。没有 NOR 擦写、绑定及 PCM 操作。回执结论需对照同次 309 的真实广播和连接回调。
+
+```sh
+python3 tools/ws63_audio/hi3372_peer/observe_3372.py "$trial" \
+  artifacts/ws63-audio/hi3372-connect-nor-span-r1/candidate-xip-r1
+python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_observe_3372.py
+```

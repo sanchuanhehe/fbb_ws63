@@ -17,7 +17,7 @@ class CouplerScope(unittest.TestCase):
         image, package = b'PCM discovery fixture', b'test package'
         pair = tuple(hashlib.sha256(value).hexdigest() for value in (image, package))
         full = image.ljust(4096, b'\xff')
-        with tempfile.TemporaryDirectory() as tmp, patch.object(c, 'FANGGE_QUERY_PAIR', pair):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(c.FANGGE_QUERY_PEERS, {pair: '1175a496ea17'}):
             trial = Path(tmp)
             (trial / 'flash309').mkdir()
             (trial / 'readback309').mkdir()
@@ -60,7 +60,7 @@ class CouplerScope(unittest.TestCase):
             self.assertEqual(c.peer_announcer_contract(image, package), (c.BEGIN, c.BEGIN + 8192))
             fangge, fangge_package = b'designated target', b'designated package'
             pair = tuple(hashlib.sha256(data).hexdigest() for data in (fangge, fangge_package))
-            with patch.object(c, 'FANGGE_QUERY_PAIR', pair):
+            with patch.dict(c.FANGGE_QUERY_PEERS, {pair: '1175a496ea17'}):
                 info = c.peer_announcer_metadata(fangge, fangge_package)
                 self.assertIn('1175a496ea17', info['candidate_and_package_contract'])
                 self.assertEqual((info['image_sha256'], info['package_sha256']), pair)
@@ -75,6 +75,15 @@ class CouplerScope(unittest.TestCase):
             config.write_text(json.dumps(dict(profile, images=[dict(server, node=1)])))
             with self.assertRaises(ValueError):
                 c.peer_announcer_contract(image, package)
+
+    def test_frozen_query_packages_cannot_be_swapped_between_peer_addresses(self):
+        entries = {peer: pair for pair, peer in c.FANGGE_QUERY_PEERS.items()}
+        old, new = entries['1175a496ea17'], entries['eeef339b8d5c']
+        for expected, pair in entries.items():
+            self.assertIn(expected, c.peer_announcer_identity(*pair))
+        for image, package in ((old[0], new[1]), (new[0], old[1])):
+            with self.assertRaises(ValueError):
+                c.peer_announcer_identity(image, package)
 
     def test_repaired_scope_does_not_replace_original_contract(self):
         data=b'repaired candidate';package=b'exact repaired loader package'

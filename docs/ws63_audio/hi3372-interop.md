@@ -174,3 +174,28 @@ python3 tools/ws63_audio/hi3372_peer/compare_discovery.py "$trial/observe" "$tri
 十个 ASan/UBSan 主机场景执行实际 C 适配器和共享选择器，模拟原厂属性/读回调。双向夹具在十个属性中实际读八个值，选中对端音宿 AP42、源 AP91；仅有音宿的场景分别输出 TX 可用、RX 不支持。其余场景覆盖错误组引用、提交拒绝、读超时、错误句柄、重复属性、超长值、重复回调和断链。既有十三个初级查询夹具的结果与原记录逐字节一致。
 
 `demo_bmic_rx` SDK 完整链接并签名。源、对象库及镜像清单、ELF、各夹具的原始及解码记录在 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-caps-309-r1/`，签名应用 SHA-256 为 `0e90928cd6225682d3a07efeecbda8a1da39ffc98cc0fa63d199db3e7dea1c29`，大小 1152864 B，超过上一阶段应用写入窗口。该候选未进入烧录版本清单。实板查询、选中 AP 后的标准 CONFIGURE、实际 ISO 路径及 PCM 收发仍待验证。实现、SDK ABI 接点与复现命令见 [工具说明](../../tools/ws63_audio/hi3372_peer/README.md)。
+
+### 309 入站配对、服务注册与实测对端地址
+
+`74454d1e…` 的最终 `linked.asm` 中，WS63 原厂 `gle_sm_pairing_req_recv`（`0x367a32`）检查已有上下文并执行配对协商（`0x367a86`）。协商成功时先调用 `gle_sm_pairing_rsp`（`0x367aa8`），该函数申请并构造响应、重启定时器并下交控制包；协商错误进入失败应答路径（`0x367aa2`）。这条入站路径无需应用再给一次 ACCEPT。查询固件没有注册用于观测的应用 `auth_complete`／`pair_complete`，且没有启用加密 PCM。链路鉴权和加密成功仍需本轮正式事件和原生状态。0605 与 0606 均用 SSAPS primary 注册，`audio_service_catalog.c`、`audio_service_properties.c` 的启动完成回调成功后应用才启动广播。0606 属性的读取授权与链路加密是两个独立条件。309 同时会对来客做反向服务发现，应按方向记录发现结果。
+
+`bf339ce7…` 与旧查询固件在 `hi3372-peer-air-native-connect-20261205-r1` 得到首个跨板连接。方格收到一次连接及一次断开回调。309 记录连接句柄 0、对端 `ee:**:**:**:8d:5c`，随后 `device_server_radio` 在阶段 14 返回 `-3`。旧固件对未通过准入的连接在写入 mailbox 前返回，无法从该回调恢复中间三个地址字节。同轮结束后在**方格板**按匹配 ELF 验证公开地址读取入口 `sle_get_local_addr`（`0x70122a4a`）。公开分支从 `g_gle_product_information_config`（`0x60002f30`）复制 6 B。该区的实板回读为 `ee ef 33 9b 8d 5c`，与 309 连接／断开日志中可见的三个字节一致。它说明方格这次运行的公开地址不同于先前原厂应用的 AT 读数。断电后地址的持续性仍待独立核验。原始记录位于上述实验目录的 `observe/`、`observed-3372/own-public/` 和 `independent-r1.json`。
+
+地址对照沿用同一份应用源码和查询配方，仅将 `--device-server-peer` 设为 `eeef339b8d5c`。494 个 `source/` 输入文件哈希与 `74454d1e…` 的冻结目录一致。新 ELF 的只读 `pcm_peer` 为 `0x254108`，签名应用偏移 `0x24108` 的 6 个字节也与方格公开地址一致。原生观察者与准入回调继续按同一地址、公开类型、会话代次及连接状态判断。该候选没有启用新的配对／安全选项，也没有改变广播、无线及 PCM 参数。
+
+| 项目 | 对照候选证据 |
+|---|---|
+| 源码基线与产物 | 构建清单基线 `768466b1d5436de684523aa05d2e1b2b11f5c34d`，完整输入见 `artifacts/ws63-audio/build-fangge-query-server-address-309-20261205-r1/manifest.json`。同目录保留 `driver-command.json`、`candidate-identity.json`、ELF 与原厂库链接审计。 |
+| 309 签名文件 | `8454638076a19b0619a998f46cb9cd28bd968583fbb10e650b3172afa5579805`，1,573,312 B。 |
+| 对应 FWPKG | `7dbbd9203f211ea9184498bc1048cb85db060e7a6e0696deea815cb169146da0`，应用擦写区间 `[0x230000,0x3b1000)`。 |
+| 软件验证 | SDK 构建、签名及链接审计完成。实际查询回调的主机模型 1/1（新地址，Clang ASan/UBSan，未运行泄漏检测），安装和读回工具范围测试 13/13。新的和旧的镜像／包不可交叉搭配。 |
+| 硬件边界 | 本次冻结及离线验证未操作设备。既有连接轮次 PCM 源 0 秒，RF 0 包；新地址候选的实板准入、鉴权、0605/0606 服务发现和 PCM 交付需各自取证。 |
+
+在仓库根目录可运行：
+
+```sh
+c=artifacts/ws63-audio/build-fangge-query-server-address-309-20261205-r1
+sha256sum "$c/ws63-audio-sign.bin" "$c/ws63-audio-app.fwpkg"
+objdump -sj .plat_text_flash --start-address=0x254108 --stop-address=0x25410e "$c/ws63-audio.elf"
+PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p test_coupler_rf.py
+```
