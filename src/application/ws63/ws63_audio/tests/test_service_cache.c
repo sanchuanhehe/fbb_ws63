@@ -195,9 +195,69 @@ static int never_connected(int race)
     assert(audio_service_properties_connection(4,1,1)==AUDIO_E_STALE);
     assert(!depth);return 0;
 }
+#ifdef WS63_AUDIO_QUERY_PEER_SOURCE
+static int peer_source_query(const char *variant)
+{
+    uint8_t media=0x55;
+    assert(audio_service_properties_connection(4,1,epoch)==AUDIO_OK);
+    assert(audio_service_properties_query_peer_source(1,4,epoch,100,&media)==AUDIO_E_STALE);
+    assert(audio_service_properties_bind(4,7,epoch)==AUDIO_OK);
+    assert(audio_service_properties_query_peer_source(1,4,epoch+1,100,&media)==AUDIO_E_STALE);
+    irq=1;assert(audio_service_properties_query_peer_source(1,4,epoch,100,&media)==AUDIO_E_CONTEXT);irq=0;
+    assert(audio_service_properties_query_peer_source(1,4,epoch,100,&media)==AUDIO_E_BUSY);
+    assert(discovery_count==1 && query.type==SSAP_FIND_TYPE_PRIMARY_SERVICE &&
+           query.start_hdl==1 && query.end_hdl==UINT16_MAX);
+    if(!strcmp(variant,"peer-source-timeout")) {
+        assert(audio_service_properties_query_peer_source(1,4,epoch,2100,&media)==AUDIO_E_TIMEOUT);
+    } else {
+        ssapc_find_service_result_t service={.start_hdl=16,.end_hdl=20};
+        uuid_setu2(&service.uuid,0x0606);audio_service_properties_service(&service,0);
+        service.start_hdl=28;service.end_hdl=30;uuid_setu2(&service.uuid,0x0614);
+        audio_service_properties_service(&service,0);
+        ssapc_find_structure_result_t done={.type=SSAP_FIND_TYPE_PRIMARY_SERVICE};
+        audio_service_properties_discovered(0,12,&done,0);
+        assert(audio_service_properties_query_peer_source(1,4,epoch,101,&media)==AUDIO_E_BUSY);
+        assert(discovery_count==1 && media==0x55);
+        audio_service_properties_discovered(0,4,&done,0x0b);query.start_hdl=0;
+        assert(audio_service_properties_query_peer_source(1,4,epoch,102,&media)==AUDIO_E_BUSY);
+        assert(discovery_count==2 && query.type==SSAP_FIND_TYPE_PROPERTY && query.start_hdl==28 && query.end_hdl==30);
+        ssapc_find_property_result_t property={.handle=29,.operate_indication=1};
+        uuid_setu2(&property.uuid,0x1063);audio_service_properties_found(0,4,&property,0);
+        property.handle=30;uuid_setu2(&property.uuid,0x106f);audio_service_properties_found(0,4,&property,0);
+        done.type=SSAP_FIND_TYPE_PROPERTY;audio_service_properties_discovered(0,4,&done,0);
+        assert(audio_service_properties_query_peer_source(1,4,epoch,103,&media)==AUDIO_E_BUSY);
+        assert(read_count==1 && read_handle==30);
+        uint8_t value=29;
+        ssapc_handle_value_t response={.data_len=1,.data=&value};
+        audio_service_properties_read(0,12,&response,0);
+        assert(audio_service_properties_query_peer_source(1,4,epoch,104,&media)==AUDIO_E_BUSY);
+        if(!strcmp(variant,"peer-source-invalid")) {
+            value=0;audio_service_properties_read(0,4,&response,0);
+            assert(audio_service_properties_query_peer_source(1,4,epoch,105,&media)==AUDIO_E_DATA);
+        } else {
+            audio_service_properties_read(0,4,&response,0);
+            assert(audio_service_properties_query_peer_source(1,4,epoch,105,&media)==AUDIO_OK && media==29);
+        }
+    }
+    assert(audio_service_properties_connection(4,0,epoch)==AUDIO_OK);
+    assert(audio_service_properties_query_peer_source(1,4,epoch,106,&media)==AUDIO_E_STALE);
+    assert(audio_service_properties_retire(4,7,epoch)==AUDIO_E_BUSY);
+    quiet=AUDIO_OK;assert(audio_service_properties_retire(4,7,epoch)==AUDIO_OK);
+    ++epoch;query.start_hdl=0;
+    assert(audio_service_properties_connection(4,1,epoch)==AUDIO_OK);
+    assert(audio_service_properties_bind(4,7,epoch)==AUDIO_OK);
+    media=0x55;
+    assert(audio_service_properties_query_peer_source(1,4,epoch,3000,&media)==AUDIO_E_BUSY);
+    assert(query.type==SSAP_FIND_TYPE_PRIMARY_SERVICE && media==0x55);
+    return 0;
+}
+#endif
 int main(int argc,char **argv)
 {
     if(argc==2) {
+#ifdef WS63_AUDIO_QUERY_PEER_SOURCE
+        if(!strncmp(argv[1],"peer-source-",12))return peer_source_query(argv[1]);
+#endif
         if(!strcmp(argv[1],"never-connected"))return never_connected(0);
         else if(!strcmp(argv[1],"never-connected-race"))return never_connected(1);
         else if(!strcmp(argv[1],"superset"))capability_variant=1;

@@ -1,5 +1,18 @@
 # 方格 Hi3372 DK 与 WS63 单播 PCM 互通记录
 
+## 反向标准音源身份
+
+完成对 309 的 AP1 CONFIGURE 后，方格候选在同一鉴权连接上保留本机 SSAPS，公开标准 0614 服务及 1063、106f 属性。106f 的本地媒体实例为 29，与应用任务、服务端 ID 及属性句柄分别记录。原厂数据库拥有属性值，使用读、鉴权和加密权限。应用在真实服务启动回调后才接受该服务可用，读回调只观测原厂处理。309 在现有受控 PCM responder 中，复核父连接存活与鉴权、加密状态，串行执行主服务枚举、该范围内属性枚举和一次读取。同一连接代次仅发布一次读取结果，失败保持原错误并随已退休连接清理。
+
+ABI 复核取自已固定的 `demo_bmic_rx/libbth_gle.a`（`b770a1dc…`），原始导出在 `artifacts/ws63-audio/hi3372-native-ssaps-abi-20261205/`。`sle_srv_ssap_server_multi_cb.c.obj` 的注册函数复制 40 字节，用户回调表的服务启动与读位置分别为 12 和 20。`gle_ssap_server.c.obj` 的 `ssaps_fill_item_value` 检查鉴权与加密，`ssaps_read_req_handle` 在控制器 Host 路径构造普通属性响应。FangGe ELF 再核对发布入口及 92 B 记录实际已链接。WS63 公开 SDK 的读回调 handle 字段保留，客户使用当前代次唯一在途请求关联，另由双方证据核对枚举范围、请求句柄和读值。
+
+| 配置 | 签名应用 SHA-256 | 复现证据 |
+|---|---|---|
+| 方格 `--publish-source-identity` | `08976483c96015e767721db927952f52718aefdd367cfadcffad101eea4fe6e9` | `artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-publish-source-309-r2/manifest.json` |
+| 309 `--query-peer-source` | `dbc7079f2db3bde476b10010d42b2c8e1457acfbf8395fd34ed9ed7ba6b72690` | `artifacts/ws63-audio/build-fangge-peer-source-309-20261205-r2/driver-command.json` |
+
+两个 SDK 均完成构建。较早的 Hi3372 r1 构建因发布开关的位置未链接入口，签名与旧 CONFIGURE 版相同，保留作为失败证据。r2 的构建检查会拒绝同一问题。干净 Clang 主机配置启用 ASan／UBSan，1741 项测试全通过，另有 77 项工具测试通过。309 主机测试覆盖成功、零值拒绝、超时、跨连接回调忽略和下线退休，回调及 native 队列采用夹具。实板冻结一次 30 秒控制观察，源与 IQ 时长均为 0。反向读取用于准备 AP2，媒体实例尚未接入 AP2 准入，真实 OPEN、ISO 和正式 PCM 留待后续验证。
+
 ## 309 的本地音源 CONFIGURE 候选
 
 启用 `--query-source-config` 时，309 在单端 MTU 交换及同代次 SSAP、LLCP 绑定之后，用原厂已注册的 0605/1017 方法初始化本地音源。方法入口核查连接归属、Controller 当前父连接、鉴权和加密状态。只有本地 AP1 接受正式 CONFIGURE 和预通道 RELEASE，配置提交仍由原有方法响应所有者处理。AP2 缺少独立验证的远端源实例，OPEN 仍等待真实通道后端。已有只读发现固件可作为对照。

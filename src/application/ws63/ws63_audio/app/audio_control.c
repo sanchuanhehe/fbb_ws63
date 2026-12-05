@@ -2123,6 +2123,21 @@ void ws63_audio_control_poll(void *unused)
     uint64_t t=now();
 #ifdef WS63_AUDIO_QUERY_RESPONDER
     if(stage==16) {
+#ifdef WS63_AUDIO_QUERY_PEER_SOURCE
+        static uint32_t media_reported_generation;
+        if(media_reported_generation!=generation && query_source_authorized() &&
+           audio_service_session_local_source_configured(generation)) {
+            uint8_t source=0;
+            audio_result r=audio_service_properties_query_peer_source(client_id,conn,generation,t,&source);
+            if(r==AUDIO_OK) {
+                media_reported_generation=generation;
+                osal_printk("[AUDIOCTRL] PEER_SOURCE_VERIFIED generation=%u conn=%u instance=%u irq=0\r\n",
+                    generation,conn,source);
+            } else if(r!=AUDIO_E_BUSY) {
+                fail("peer_source_identity",(unsigned)r);return;
+            }
+        }
+#endif
         audio_result waiting=query_responder_wait(down,connected,t);
         if(waiting==AUDIO_E_BUSY)return;
         if(waiting!=AUDIO_OK){fail("query_responder_timeout",(unsigned)waiting);return;}

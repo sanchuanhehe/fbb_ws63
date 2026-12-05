@@ -12,6 +12,9 @@
 #ifdef HI3372_CONFIGURE_SOURCE
 #include "peer_configure.h"
 #endif
+#ifdef HI3372_PUBLISH_SOURCE
+#include "peer_source_identity.h"
+#endif
 
 typedef struct { uint16_t start, end; sle_uuid_t uuid; } native_service;
 typedef struct {
@@ -195,6 +198,9 @@ void hi3372_services_init(sle_connection_callbacks_t *callbacks)
 
 bool hi3372_services_prepare(void)
 {
+#ifdef HI3372_PUBLISH_SOURCE
+    if (!hi3372_source_identity_start()) return false;
+#endif
     static native_callbacks callbacks = {.found = found, .complete = complete, .exchange = exchanged
 #ifdef HI3372_READ_CAPABILITIES
         , .property = hi3372_caps_property, .read = hi3372_caps_read
@@ -227,9 +233,15 @@ void hi3372_services_up(uint32_t generation, uint16_t conn, const sle_addr_t *pe
     data.initial_pair_state = pair;
     data.active = 1;
     data.phase = LINK;
+#ifdef HI3372_PUBLISH_SOURCE
+    hi3372_source_identity_up_locked(generation,conn);
+#endif
 }
 void hi3372_services_down(void)
 {
+#ifdef HI3372_PUBLISH_SOURCE
+    hi3372_source_identity_down_locked();
+#endif
 #ifdef HI3372_READ_CAPABILITIES
     hi3372_caps_down_locked();
 #endif
@@ -252,6 +264,9 @@ void hi3372_services_observe(void)
             osal_irq_restore(irq);
             hi3372_caps_query((uint16_t)data.as_start, (uint16_t)data.as_end,
                               (uint16_t)data.ap_start, (uint16_t)data.ap_end);
+#ifdef HI3372_PUBLISH_SOURCE
+            hi3372_source_identity_wait();
+#endif
             return;
         }
 #endif

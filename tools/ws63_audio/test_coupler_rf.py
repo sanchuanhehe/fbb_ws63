@@ -87,7 +87,9 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('peer-initiated MTU', c.peer_announcer_identity(*passive))
         source = c.FANGGE_SOURCE_CONFIG_PAIR
         self.assertIn('source CONFIGURE', c.peer_announcer_identity(*source))
-        pairs = (old, new, responder, passive, source)
+        identity = c.FANGGE_SOURCE_IDENTITY_PAIR
+        self.assertIn('reciprocal source identity', c.peer_announcer_identity(*identity))
+        pairs = (old, new, responder, passive, source, identity)
         for image, expected in pairs:
             for _, package in pairs:
                 if expected != package:

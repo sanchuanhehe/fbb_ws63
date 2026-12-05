@@ -94,11 +94,17 @@ FANGGE_SOURCE_CONFIG_PAIR = (
     '0ba30dd109d757210e4af3f7b2b637085dc722b19c46ede72129618bf870cec1',
     'ff4d5d6c43952db5338c70d09f2f1525859bb2dc8dcb462bb4c2a5cead6699f9',
 )
+FANGGE_SOURCE_IDENTITY_PAIR = (
+    'dbc7079f2db3bde476b10010d42b2c8e1457acfbf8395fd34ed9ed7ba6b72690',
+    'cc83504cf2a44e921ab1445cc3a056a39e22d21da98bed22dacc611f1f21e234',
+)
 
 
 def peer_announcer_identity(signed_sha256, package_sha256):
     """Match a single frozen node-2 discovery build and its own FWPKG."""
     pair = (signed_sha256, package_sha256)
+    if pair == FANGGE_SOURCE_IDENTITY_PAIR:
+        return 'FangGe authenticated reciprocal source identity node2 peer eeef339b8d5c'
     if pair == FANGGE_SOURCE_CONFIG_PAIR:
         return 'FangGe authenticated source CONFIGURE node2 peer eeef339b8d5c'
     if pair == FANGGE_PASSIVE_MTU_PAIR:

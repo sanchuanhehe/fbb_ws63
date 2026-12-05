@@ -62,6 +62,10 @@ audio_result audio_service_properties_recheck_poll(uint16_t conn,uint32_t genera
 #endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
 uint8_t audio_service_properties_peer_media(void);
+#ifdef WS63_AUDIO_QUERY_PEER_SOURCE
+audio_result audio_service_properties_query_peer_source(uint8_t client,uint16_t conn,
+    uint32_t generation,uint64_t now_ms,uint8_t *media);
+#endif
 audio_result audio_service_properties_check_ap(uint8_t client,uint16_t conn,uint8_t ap,
     const uint8_t *expected,size_t length,unsigned step);
 #endif

@@ -29,6 +29,10 @@ SERVICE_ELF = 'ca9b27ddb0381dbbf77ec54a7466ee938574d988288fc40d919d731eb2578372'
 CAPS_ELF = 'dec89433aa6274af29f9e60e79f1e4e1f51514f5dc2c051341044168aa088852'
 CONFIG_ELF = '3b64ec1a71da1e5620b0eed0517829f07c0678f7674dc9239f34b6abe00220fe'
 CONFIG_SIGNED = '987b2e3633b348066f2eeff3371dd54a8d103713938c66ab4f968dc4c6250101'
+SOURCE_ELF = '8d2e2182e96b0747de64d8848c008bb005181eb522ee3f7909e68119aa48e325'
+SOURCE_SIGNED = '08976483c96015e767721db927952f52718aefdd367cfadcffad101eea4fe6e9'
+CONFIGURATION_LAYOUTS = ('configuration', 'source-identity')
+CAPABILITY_LAYOUTS = ('capabilities', *CONFIGURATION_LAYOUTS)
 
 
 @dataclass(frozen=True)
@@ -54,6 +58,10 @@ def service_release(elf):
         return ServiceRelease('configuration',CONFIG_SIGNED,1156112,
             'ace6f8cfe65abc09657852aa0064936f78d2cae7e250d8a9f8193e3f2f793399',
             '5df58cbaa7aff2dc72ca03583d882681f88f734ec00c0e622f4caeaf2e91d8e5',0x11b000)
+    if identity == SOURCE_ELF:
+        return ServiceRelease('source-identity', SOURCE_SIGNED, 1160464,
+            'b04beed4cdde61fe573ed1ca33f687c5ffabed11563eddec6d14491b955ec410',
+            '4946c3f985ffbcbb1042fb0c94f8893fa56f874d8fe26c40b9d3ae49b91201d5', 0x11c000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -66,7 +74,7 @@ def service_install(proof, elf):
             or hashlib.sha256(after[:r.signed_size]).hexdigest() != r.signed
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
-    if r.layout in ('capabilities','configuration'):
+    if r.layout in CAPABILITY_LAYOUTS:
         verify_loader_receipt(proof, before, after, r.span)
         return r
     events = [json.loads(row) for row in (proof/'events.jsonl').read_text().splitlines()]
@@ -91,7 +99,7 @@ def normal_boot(directory, proof=None, release=None):
                 or (receipt.get('offset'), receipt.get('bytes')) != (0x2d000, release.span if release else 0x118000)
                 or any(receipt.get(k) != v for k, v in expected.items())):
             raise ValueError('normal boot does not belong to this loader installation')
-        if release and release.layout in ('capabilities','configuration') and not receipt.get('same_session_install_readback'):
+        if release and release.layout in CAPABILITY_LAYOUTS and not receipt.get('same_session_install_readback'):
             raise ValueError('capability client requires the final B4 and reset from the same installation')
     else:
         ack, _ = first_ack(rx, 0)
@@ -154,14 +162,30 @@ def capability_record(data):
     return dict(initialized=True, **decode_capabilities(data))
 
 
+def source_record(data):
+    import struct
+    layout = struct.Struct('<20I4H4B')
+    if data == bytes(layout.size):
+        return dict(initialized=False)
+    fields = ('magic version size phase register_rc callbacks_rc add_rc name_rc instance_rc start_rc start_status '
+              'remove_rc start_events generation connection active reads instance_reads invalid wait_expired '
+              'service name instance last_read server media removed reserved').split()
+    record = dict(zip(fields, layout.unpack(data), strict=True))
+    if (record['magic'], record['version'], record['size']) != (0x53524350, 1, layout.size):
+        raise ValueError('wrong signed Hi3372 source identity record')
+    return dict(initialized=True, **record)
+
+
 def records_for(layout):
     records = [('discovery', decode_discovery), ('connection', decode_connection)]
-    if layout in ('services', 'capabilities', 'configuration'):
+    if layout in ('services', *CAPABILITY_LAYOUTS):
         records.append(('services', decode_services))
-    if layout in ('capabilities','configuration'):
+    if layout in CAPABILITY_LAYOUTS:
         records.extend([('capabilities', capability_record), ('peer-cache', None)])
-    if layout == 'configuration':
+    if layout in CONFIGURATION_LAYOUTS:
         records.append(('configuration',decode_configuration))
+    if layout == 'source-identity':
+        records.append(('source-identity', source_record))
     return records
 
 
@@ -200,14 +224,14 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         release = service_install(proof, service_elf)
         layout, signed = release.layout, release.signed
         deployment = service_deployment(trial, proof, boot_check, signed)
-        if layout in ('capabilities','configuration') and json.loads((trial/'plan.json').read_text()).get('signed') != signed:
+        if layout in CAPABILITY_LAYOUTS and json.loads((trial/'plan.json').read_text()).get('signed') != signed:
             raise ValueError('capability client must match the frozen trial')
         boot_hash = normal_boot(deployment/'first-boot', proof, release)
         check = deployment/'hi3372-boot-records'
         if boot_check:
             check.mkdir(mode=0o700)
             hashes = collect_records(check, layout)
-            if layout in ('capabilities','configuration'):
+            if layout in CAPABILITY_LAYOUTS:
                 scan = decode_discovery((check/'discovery.bin').read_bytes())
                 if not all(scan[k] for k in ('completed', 'stack_enabled_callback', 'scan_started_callback',
                                               'scan_stopped_callback')):

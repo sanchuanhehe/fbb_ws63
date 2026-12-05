@@ -25,7 +25,8 @@ def sha(path):
 
 
 def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, discover=False,
-          capabilities=False, configure=False):
+          capabilities=False, configure=False, publish_source=False):
+    configure = configure or publish_source
     capabilities = capabilities or configure
     discover = discover or capabilities
     connect_309 = connect_309 or discover
@@ -85,6 +86,13 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
             add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_capabilities.c",
                    "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_capabilities.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/peer_configure.c\n"
                    "    ${CMAKE_CURRENT_SOURCE_DIR}/audio_service_config.c")
+        if publish_source:
+            for name in ("peer_source_identity.c","peer_source_identity.h"):
+                shutil.copyfile(HERE / name,main / name)
+            add_at(main / "peer_services.c", '#include "peer_services.h"',
+                   '#define HI3372_PUBLISH_SOURCE 1\n#include "peer_services.h"')
+            add_at(main / "CMakeLists.txt","    ${CMAKE_CURRENT_SOURCE_DIR}/peer_configure.c",
+                   "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_configure.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/peer_source_identity.c")
         libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
         original = {f.name: sha(f) for f in (libs / "libsle_service.a", libs / "libbth_gle.a", libs / "libbt_all.a", libs / "libbg_common.a")}
         if ssap_db:
@@ -118,7 +126,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         if flags:
             add_at(stage / "build/cmake/build_linker.cmake", "    ${LINKFLAGS}\n",
                    "    ${LINKFLAGS}\n" + "\n".join("    " + flag for flag in flags) + "\n")
-        build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure)
+        build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
+                 publish_source)
 
 
 def compile_in(main):
@@ -148,7 +157,8 @@ def compile_in(main):
            "    ux_at_cmd_init();\n    extern void hi3372_pcm_peer_init(void);\n    hi3372_pcm_peer_init();")
 
 
-def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure):
+def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
+             publish_source):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -165,6 +175,11 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
     raw = (built / "application.bin").read_bytes()
     if len(signed) < 768 + len(raw) or signed[768:768+len(raw)] != raw:
         raise ValueError("signed ACPU body disagrees with the candidate")
+    if publish_source:
+        mapping = (built / "application.map").read_text()
+        for symbol in ("hi3372_source_identity_start", "hi3372_source_identity_record", "hi3372_source_identity_wait"):
+            if not any(line.split()[-1:] == [symbol] for line in mapping.splitlines()):
+                raise ValueError(f"source-identity entry missing from the linked ACPU: {symbol}")
     names = ["application.bin", "application_signed.bin", "application.elf", "application.map"]
     for name in names:
         shutil.copyfile(built / name, output / name)
@@ -181,6 +196,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         sources += [HERE / n for n in ("peer_capabilities.c", "peer_capabilities.h")]
     if configure:
         sources += [HERE / n for n in ("peer_configure.c", "peer_configure.h")]
+    if publish_source:
+        sources += [HERE / n for n in ("peer_source_identity.c","peer_source_identity.h")]
     if ssap_db:
         sources += [HERE / "ssap" / n for n in ("overlay.py", "service_db.c", "service_db.h")]
     if host_sdu:
@@ -202,6 +219,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         manifest["read_capabilities_309"] = True
     if configure:
         manifest["configure_source_309"] = True
+    if publish_source:
+        manifest["publish_source_identity"] = True
     if connect_309:
         manifest["native_connection_header"] = sha(copied / "sle_connection_manager.h")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -218,6 +237,7 @@ if __name__ == "__main__":
     p.add_argument("--discover-services-309", action="store_true", help="enable native pairing and remote primary-service discovery after connection")
     p.add_argument("--read-capabilities-309", action="store_true", help="read authenticated AP and PCM capabilities on the discovered peer")
     p.add_argument("--configure-source-309", action="store_true", help="discover and configure the authenticated peer's selected PCM source")
+    p.add_argument("--publish-source-identity", action="store_true", help="also publish encrypted and authenticated source identity on the same native SSAP stack")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
-          a.discover_services_309, a.read_capabilities_309, a.configure_source_309)
+          a.discover_services_309, a.read_capabilities_309, a.configure_source_309,a.publish_source_identity)

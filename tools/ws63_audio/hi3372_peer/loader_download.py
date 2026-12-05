@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from flash_span import SECTOR, START, check_readback, images, sha
-from loader_upload import APPLICATION_WINDOWS, CAP_SPAN, CONFIG_SPAN, SPAN
+from loader_upload import APPLICATION_WINDOWS, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, SPAN
 
 XIP = 0x70000000
 LOADER = "17bdfb240dc2e5b8ff5dbaa0c98b60adb1355c2ca467c6dfe03608a1775c8d03"
@@ -47,7 +47,12 @@ def package_image(package, image, window=SPAN):
     return image
 
 
-def release_spans(backup, candidate, predecessor, from_discover=False, from_caps=False):
+PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN}
+RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-309-r1",
+                    CONFIG_SPAN: "native-caps-309-r1", SOURCE_SPAN: "native-configure-source-309-r2"}
+
+
+def release_spans(backup, candidate, predecessor, from_discover=False, from_caps=False, from_configure=False):
     profiles = json.loads(Path(__file__).with_name("fangge-acpu-releases.json").read_text())
     name = "native-connect-309-r1" if predecessor is None else "native-discover-309-r1"
     if from_discover:
@@ -56,17 +61,20 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
     if from_caps:
         required(predecessor is not None and not from_discover, "full signed capabilities predecessor required")
         name = "native-configure-source-309-r2"
+    if from_configure:
+        required(predecessor is not None and not (from_discover or from_caps), "full signed CONFIGURE predecessor required")
+        name = "native-publish-source-309-r2"
     target = profiles[name]
     required(len(candidate) == target["signed_bytes"], "wrong signed release length")
     original, installed = images(backup, candidate, target["signed_sha256"])
-    window = CONFIG_SPAN if from_caps else CAP_SPAN if from_discover else SPAN
+    window = SOURCE_SPAN if from_configure else CONFIG_SPAN if from_caps else CAP_SPAN if from_discover else SPAN
     required(len(original) == window, "release differs from its fixed erase window")
     if predecessor is None:
         return original, installed
     parent = profiles[target["predecessor"]]
     required(len(predecessor) == parent["signed_bytes"], "wrong signed predecessor length")
     _, before = images(backup, predecessor, parent["signed_sha256"])
-    parent_window = CAP_SPAN if from_caps else SPAN
+    parent_window = PARENT_WINDOWS.get(window, SPAN)
     required(len(before) == parent_window, "predecessor differs from the approved erase window")
     before += original[parent_window:]
     return before, candidate + before[len(candidate):]
@@ -76,8 +84,8 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
             extension_readback=None, offline=False):
     window = len(original)
     expanded = window > SPAN
-    parent_window = CAP_SPAN if window == CONFIG_SPAN else SPAN
-    required(expanded or (not offline and extension_readback is None), "extra evidence applies only to caps candidate")
+    parent_window = PARENT_WINDOWS.get(window, SPAN)
+    required(expanded or (not offline and extension_readback is None), "extra evidence applies only to an expanded candidate")
     if expanded:
         if extension_readback is not None:
             required(predecessor_readback is not None and len(predecessor_readback) == parent_window,
@@ -88,7 +96,7 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
             required(len(predecessor_readback) in (parent_window, window), "incomplete predecessor evidence")
             check_readback(predecessor_readback, original[:len(predecessor_readback)], "discovery predecessor")
         required(offline or (predecessor_readback is not None and len(predecessor_readback) == window),
-                 "current B4 export covering both additional sectors is required")
+                 "current B4 export covering the additional sectors is required")
     elif predecessor is not None:
         required(predecessor_readback is not None, "complete loader readback of installed predecessor required")
         check_readback(predecessor_readback, original, "predecessor readback")
@@ -103,8 +111,7 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
     if predecessor is not None:
         result["signed_predecessor_sha256"] = sha(predecessor)
         result["predecessor_readback_sha256"] = sha(predecessor_readback) if predecessor_readback is not None else None
-        result["restore_target"] = ("native-caps-309-r1" if window == CONFIG_SPAN else
-                                    "native-discover-309-r1" if expanded else "native-connect-309-r1")
+        result["restore_target"] = RESTORE_RELEASES[window]
         if expanded:
             result["offline_only"] = offline
             result["readback_bytes"] = len(predecessor_readback) if predecessor_readback is not None else 0
@@ -280,6 +287,8 @@ def main():
                         help="use the pinned native-discover → native-caps pair and its 282-sector window")
     source.add_argument("--from-caps", type=Path, metavar="PREDECESSOR_SIGNED",
                         help="use the pinned native-caps → source CONFIGURE pair and its 283-sector window")
+    source.add_argument("--from-configure", type=Path, metavar="PREDECESSOR_SIGNED",
+                        help="use the pinned source CONFIGURE → source identity pair and its 284-sector window")
     sub = p.add_subparsers(dest="command", required=True)
     build = sub.add_parser("prepare")
     build.add_argument("sdk", type=Path)
@@ -299,13 +308,14 @@ def main():
     reset.add_argument("out", type=Path)
     args = p.parse_args()
     candidate = args.candidate.read_bytes()
-    source_path = args.from_caps or args.from_discover or args.from_connect
+    source_path = args.from_configure or args.from_caps or args.from_discover or args.from_connect
     predecessor = source_path.read_bytes() if source_path is not None else None
-    window = CONFIG_SPAN if args.from_caps else CAP_SPAN if args.from_discover else SPAN
-    parent_window = CAP_SPAN if args.from_caps else SPAN
-    expanded = window > SPAN
     original, installed = release_spans(args.backup.read_bytes(), candidate, predecessor,
-                                        from_discover=bool(args.from_discover),from_caps=bool(args.from_caps))
+                                        from_discover=bool(args.from_discover),from_caps=bool(args.from_caps),
+                                        from_configure=bool(args.from_configure))
+    window = len(original)
+    parent_window = PARENT_WINDOWS.get(window, SPAN)
+    expanded = window > SPAN
     if args.command == "prepare":
         if args.predecessor_readback is not None and predecessor is None:
             p.error("--predecessor-readback requires a predecessor release")
@@ -323,7 +333,7 @@ def main():
             if args.extension_readback is not None:
                 extra = verify_export(args.extension_readback, START + parent_window, window - parent_window)
         elif args.extension_readback is not None:
-            p.error("--extension-readback requires --from-discover or --from-caps")
+            p.error("--extension-readback requires an expanded release")
         prepare(args.sdk, args.out, original, installed, candidate, predecessor, observed, extra, args.offline_only)
     else:
         from loader_boot import boot, receipt

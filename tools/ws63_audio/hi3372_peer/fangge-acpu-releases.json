@@ -17,5 +17,10 @@
     "predecessor": "native-caps-309-r1",
     "signed_bytes": 1156112,
     "signed_sha256": "987b2e3633b348066f2eeff3371dd54a8d103713938c66ab4f968dc4c6250101"
+  },
+  "native-publish-source-309-r2": {
+    "predecessor": "native-configure-source-309-r2",
+    "signed_bytes": 1160464,
+    "signed_sha256": "08976483c96015e767721db927952f52718aefdd367cfadcffad101eea4fe6e9"
   }
 }

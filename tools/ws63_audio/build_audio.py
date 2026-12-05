@@ -1198,6 +1198,7 @@ def main():
     p.add_argument('--device-server',action='store_true',help='single known-peer control-node2 standard advertiser -> real parent/capability query; no wildcard pairing or PCM')
     p.add_argument('--query-responder-passive-mtu',action='store_true',help='wait for the selected client to initiate the channel information exchange')
     p.add_argument('--query-source-config',action='store_true',help='enable authenticated pre-channel methods for the local PCM source')
+    p.add_argument('--query-peer-source',action='store_true',help='read the authenticated peer media source after AP1 configuration')
     p.add_argument('--query-responder',action='store_true',help='serve a single known client without reciprocal service discovery')
     p.add_argument('--device-server-peer',metavar='12HEX',
                    help='known public peer for --device-server, six bytes in SLE SDK array order')
@@ -1282,6 +1283,8 @@ def main():
     if a.query_source_config and not (a.query_responder_passive_mtu and a.service_config and
                                       a.service_channel and a.pcm_session):
         p.error('--query-source-config requires passive MTU and the existing audio session')
+    if a.query_peer_source and not a.query_source_config:
+        p.error('--query-peer-source requires --query-source-config')
     if a.query_responder and not (a.device_server and a.device_server_peer):
         p.error('--query-responder requires --device-server and an explicit public --device-server-peer')
     if a.device_server_peer is not None:
@@ -1909,6 +1912,7 @@ def main():
     env['WS63_AUDIO_DEVICE_CONNECT']=str(int(a.device_connect))
     env['WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU']=str(int(a.query_responder_passive_mtu))
     env['WS63_AUDIO_QUERY_SOURCE_CONFIG']=str(int(a.query_source_config))
+    env['WS63_AUDIO_QUERY_PEER_SOURCE']=str(int(a.query_peer_source))
     env['WS63_AUDIO_QUERY_RESPONDER']=str(int(a.query_responder))
     env['WS63_AUDIO_DEVICE_SERVER']=str(int(a.device_server))
     env['WS63_AUDIO_DEVICE_SERVER_PEER']=a.device_server_peer or ''
@@ -2529,6 +2533,8 @@ def main():
             checks['formal_server_callback_gate']=cold_control_call_witness(disassembly,'ws63_audio_control_poll','query_responder_mtu_result')
         checks['local_source_bind']=cold_control_call_witness(
             disassembly,'ws63_audio_control_poll','audio_service_session_bind_local_source') == a.query_source_config
+        checks['peer_source_read']=cold_control_call_witness(
+            disassembly,'ws63_audio_control_poll','audio_service_properties_query_peer_source') == a.query_peer_source
         if not all(checks.values()):raise RuntimeError('Passive query role mismatch: '+repr(checks))
         (out/'query-responder-link-audit.json').write_text(json.dumps(checks,indent=2)+'\n')
     if dynamic_peer and not a.query_responder:
@@ -2824,6 +2830,7 @@ def main():
         'device_discovery_only':a.device_discovery and not (a.device_connect or a.device_server),
         'query_responder_passive_mtu':a.query_responder_passive_mtu,
         'query_source_config':a.query_source_config,
+        'query_peer_source':a.query_peer_source,
         'query_responder_version':1 if a.query_responder else 0,
         'query_responder_primary_observation_version':2 if a.query_responder else 0,
         'device_server_version':2 if a.device_server else 0,

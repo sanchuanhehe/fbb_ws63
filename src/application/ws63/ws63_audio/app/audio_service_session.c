@@ -451,6 +451,11 @@ audio_result __attribute__((noinline)) audio_service_session_bind_local_source(u
     session_task=osal_get_current_tid();
     return AUDIO_OK;
 }
+int audio_service_session_local_source_configured(uint32_t generation)
+{
+    return owner.active && owner.generation==generation && !owner.peer_media &&
+        owner.ap[0].present==AUDIO_AS_CONFIGURED && !owner.ap[1].present && !channel.bound;
+}
 #endif
 audio_result audio_service_session_bind_peer(uint16_t lcid,uint32_t generation,uint8_t media,
     const audio_as_peer_selection *selection,uint32_t revision,const audio_pcm_format *format)

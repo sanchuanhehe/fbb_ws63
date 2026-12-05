@@ -9,6 +9,7 @@ const char *audio_service_session_name(void);
 audio_result audio_service_session_render(uint64_t sample,uint8_t *,size_t);
 audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_t peer_media);
 audio_result audio_service_session_bind_local_source(uint16_t lcid,uint32_t generation);
+int audio_service_session_local_source_configured(uint32_t generation);
 /* Selected-peer binding for the SAME SSAP/Host owner. Caller supplies a complete
  * permitted-read snapshot from this exact parent generation, its revision, the
  * format actually selected, and an independently established remote source

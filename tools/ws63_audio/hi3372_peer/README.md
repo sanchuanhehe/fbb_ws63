@@ -366,6 +366,18 @@ python3 "$peer/compare_configuration.py" artifacts/ws63-audio/hi3372-peer-air-co
 
 安装使用已验证的原厂 P2 下载器。`--from-caps` 要求已写入并读回的能力候选，新增 `configure-extra` 只读取 [0x147000,0x148000) 的一个扇区。整段 [0x2d000,0x148000) 在实际写入前后均从原厂加载器读回，末扇区保留 3056 B。`prepare` 生成安装和恢复包，只操作本机文件。`apply install --boot-out` 写入应用区并在完整比较后重启。`observe_3372.py --boot-check` 短暂停核取证并恢复运行，常规观察另外执行一次标准复位。复现可用本轮目录中的 `plan.json`、`verified-pack/manifest.json` 和两端原始记录。
 
+### 同一连接上的反向音源身份
+
+`--publish-source-identity` 在已验证的 CONFIGURE 基础上启用方格原厂 SSAPS 的 0614/106f，`--query-peer-source` 启用 309 的反向读取。构建和独立判读仅访问本机文件。判读输入是两端签名部署回执、309 UART、方格退休后的 SDK 回调记录及冻结计划。分别检查 AP1 仍成立、0614/106f 真实发现范围、读取同一属性句柄和同一鉴权连接上的一字节结果。
+
+```sh
+peer=tools/ws63_audio/hi3372_peer
+python3 "$peer/build.py" ../hi3372/headset artifacts/ws63-audio/hi3372-source-rebuild --publish-source-identity -j 12
+python3 "$peer/compare_source_identity.py" artifacts/ws63-audio/hi3372-peer-air-source-identity-20261205-r1
+```
+
+方格原厂签名 RAM loader 就绪后，`loader_upload.py source-extra` 只读导出 [0x148000,0x149000)。`loader_download.py --from-configure … prepare` 校验旧 CONFIGURE 全区回执及新增扇区，生成固定 [0x2d000,0x149000) 的安装和恢复包。`apply install --boot-out` 会烧录，并在写后逐字节校验成功时由 loader 正常复位。`observe_3372.py --boot-check` 短暂停核并恢复运行，常规观察等待 `observe_309.py` 触发的真实广播请求再复位方格。实板输入、窗口、读取范围及回执保存在同一轮 `plan.json`、`verified-pack/manifest.json` 及原始记录中。
+
 ### 离线复核两端的主服务发现
 
 `compare_services.py` 使用 Python 3 标准库，仅读取试验目录。输入为 309 当次 `observe/` 的 UART、身份与广播触发回执，以及 Hi3372 签名版 `4de5f201…` 当次 `observed-3372/` 的三份 RAM 快照和回执。它核对两端回执、广播字节和连接地址，逐项给出配对与鉴权、信息交换、FIND 是否受理、原生完成状态和两个服务范围。WS63 向 Hi3372 发起的查询在反向单独列出。所有连接号均为板端本地值。工具不需要设备连接，无烧录、复位或状态变更。
