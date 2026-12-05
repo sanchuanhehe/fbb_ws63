@@ -103,3 +103,13 @@ Hi3372 软件实现分别提交于 `8c75ad0b`（标准 CONFIGURE）、`a96c82b5`
 cmp artifacts/ws63-audio/hi3372-debug-nor-readiness-r1/current-target4k.bin \
     ../hs-openocd-hi3372/output/hi3372-validation/fota-readonly-s90cld/candidate-sfc.bin
 ```
+
+## P2 签名下载器与跨接口回读
+
+同次 SW1 冷启动中，RomBoot 对两线握手返回两份有效的 `5a 00` 应答。接到实时 YMODEM `C` 后，用 P2 向 RAM 传入本版 SDK 的 `loaderboot_signed.bin`，SHA-256 为 `17bdfb240dc2e5b8ff5dbaa0c98b60adb1355c2ca467c6dfe03608a1775c8d03`。30 个 1024 B 数据块均有确认，从发送开始到最终应答约 2.82 s。接收记录包含 `Loadboot Uart Init Succ!`、`Flash Init Succ!`、JEDEC `0x1760c8` 及带正确 CRC 的最终应答 `5a a5`。工具与原始控制字节回放见提交 `bad42a727`。这一阶段的持久写入量为 0 B。
+
+原厂 loader 的 B4 请求以 XIP 地址导出数据。对物理偏移 `0x2d000` 发出对 `0x7002d000` 的 4096 B 请求。第一个接收器将终止帧的未使用填充也要求为零，尽管四个数据块和终止帧 CRC 均正确，主机仍提前退出。第二次请求超时。修正为验证空文件名、编号、整个终止帧 CRC 和最终命令应答后，第三次完整导出，4096 B 与 HSLink 保存的原应用逐字节相同，SHA-256 为 `d2b37b5a027c27c2b0f98f462b13bbeb372a90cdf63c484d3116e3909ee2b4c5`。独立读回工具见 `4324546cd`。
+
+在已备份的空闲 FOTA 扇区 `0x670000`，备用扇区第一次 D2 探针在文件元数据发送前停止。主机误将前一条 B4 应答后的 `Execution Successful` 文本作为下一条 D2 的应答。随后从 P2 再次完整读到原来的 4096 个 FF 字节。该轮没有发送测试载荷，不能计作写入或恢复通过。
+
+以上均为方格板单板证据。原始目录以 `artifacts/ws63-audio/hi3372-peer-profile-20261205/` 为根，分别为 `rom-receiver/dual-2ms-r1/`、`rom-receiver/dual-2ms-loader-r1/`、`rom-receiver/loader-header-r1/` 至 `loader-header-r3/`、`loader-fota-scratch-r1/` 与 `rom-receiver/scratch-recheck-r1/`。回读后的原包和 UART 均留在对应目录。
