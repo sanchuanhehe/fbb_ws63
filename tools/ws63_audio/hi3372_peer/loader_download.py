@@ -224,6 +224,7 @@ def apply(line, upload, action, original, installed, pkg, out, partial=None):
             (out / "after.bin").write_bytes(actual)
             check_readback(actual, after, "after")
             note("readback-confirmed", sha256=sha(actual), bytes=len(actual))
+            return actual
         except BaseException as exc:
             note("stopped", error=str(exc))
             raise
@@ -250,6 +251,11 @@ def main():
     run.add_argument("package", type=Path)
     run.add_argument("out", type=Path)
     run.add_argument("--verified-partial", type=Path, help="restore only, forensic full-span export from this failed write")
+    run.add_argument("--boot-out", type=Path, help="explicitly issue a normal reset after full readback in the same session")
+    reset = sub.add_parser("boot", help="re-export the verified installed image, then issue one normal reset")
+    reset.add_argument("action", choices=("install", "restore"))
+    reset.add_argument("receipt", type=Path, help="complete receipt directory from the matching apply operation")
+    reset.add_argument("out", type=Path)
     args = p.parse_args()
     candidate = args.candidate.read_bytes()
     predecessor = args.from_connect.read_bytes() if args.from_connect is not None else None
@@ -260,12 +266,25 @@ def main():
         observed = args.predecessor_readback.read_bytes() if args.predecessor_readback is not None else None
         prepare(args.sdk, args.out, original, installed, candidate, predecessor, observed)
     else:
+        from loader_boot import boot, receipt
         from loader_upload import Line, upload
         from rom_handshake import p2_port
+        before, after = (original, installed) if args.action == "install" else (installed, original)
+        if args.command == "boot":
+            receipt(args.receipt, before, after)
+            with p2_port() as fd:
+                boot(Line(fd), before, after, args.receipt, args.out, upload=upload)
+            return
+        if args.boot_out and (args.boot_out.exists() or args.out.resolve() == args.boot_out.resolve() or
+                              args.verified_partial is not None):
+            p.error("--boot-out requires a fresh output directory and a regular transfer")
         partial = args.verified_partial.read_bytes() if args.verified_partial else None
         packed = args.package.read_bytes()
         with p2_port() as fd:
-            apply(Line(fd), upload, args.action, original, installed, packed, args.out, partial)
+            line = Line(fd)
+            verified = apply(line, upload, args.action, original, installed, packed, args.out, partial)
+            if args.boot_out:
+                boot(line, before, after, args.out, args.boot_out, verified=verified)
 
 
 def scratch_test(line, upload, out, recover_from=None):

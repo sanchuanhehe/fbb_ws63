@@ -288,3 +288,20 @@ python3 tools/ws63_audio/hi3372_peer/observe_3372.py "$trial" \
   artifacts/ws63-audio/hi3372-connect-nor-span-r1/candidate-xip-r1
 python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_observe_3372.py
 ```
+
+### 完整回读后的原厂正常启动
+
+原厂 BurnTool `code/SecureLink/Channel.h::SEBOOT_RESET` 定义 12 B 的 `0x87` 请求。首次连接候选实板启动捕获的命令为 `efbeadde0c00877800006194`。冻结的 loader 在 P2 输出 `Reset device...`，随后返回带 CRC 的 `5a a5`。从 `artifacts/ws63-audio/hi3372-peer-air-native-connect-20261205-r1/hi3372-first-boot/` 的 35 B 接收数据可在偏移 19 解出这份应答。该轮的 P2 没有应用 banner，应用真正启动由该轮另行取得的专属 RAM 状态确认。
+
+`loader_download.py` 可在仍处于原厂签名 RAM loader 时单独启动，或在同一 P2 会话显式要求写后启动。沿用上节的 `peer`、`backup`、`candidate` 和 `parent` 变量。下面两个示例是分别适用的设备操作，选择其一。单独启动从同一板再次 B4 导出全部 280 个扇区，匹配所选镜像且本地完整写入回执的前、后状态和应答均匹配时才发出一次复位。
+
+```sh
+# 设备操作：已写入且回读成功，现在从签名 loader 正常启动。receipt 为本次 apply 的完整输出目录。
+python3 "$peer/loader_download.py" "$backup" "$candidate" --from-connect "$parent" \
+  boot install "$receipt" "$new_boot_dir"
+# 设备操作：同一进程从已核验前任安装，然后使用该 P2 会话刚导出的整段直接正常启动。
+python3 "$peer/loader_download.py" "$backup" "$candidate" --from-connect "$parent" \
+  apply install "$package" "$new_apply_dir" --boot-out "$new_boot_dir"
+```
+
+首张 `native-connect-309-r1` 使用其自己的签名文件并省略 `--from-connect`。回滚包对应 `restore`。缺少成功事件、整段不匹配、遗留二进制应答、错误镜像或错误前任均会终止。独立 `boot` 输出本轮前置读取和串口，两个入口均记录发送字节、复位前残留文本、其后最多 12 s／64 KiB 的 P2 输出及单调时钟读取批次。无关 ACK、错误 CRC、拒绝或无应答时保留现场，不自动再发。启动后需另用相符 ELF 的 RAM 记录确认应用、连接、鉴权与服务状态。
