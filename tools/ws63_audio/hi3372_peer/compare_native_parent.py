@@ -158,6 +158,25 @@ def native_command_result(record, opcode):
     return dict(outcome='unclassified_retirement', reason=reason)
 
 
+def controller_ingress(ingress, retirement, opcode):
+    """Separate the original DLI event from Host command retirement."""
+    if not ingress['events']:
+        return dict(outcome='unobserved')
+    if ingress['events'] != 1:
+        return dict(outcome='ambiguous', events=ingress['events'])
+    event_type = ingress['reason']
+    if event_type != 2:
+        return dict(outcome='not_command_complete', event_type=event_type)
+    result = native_command_result(dict(ingress, reason=0), opcode)
+    if result['outcome'] != 'command_complete':
+        return dict(outcome='invalid_command_complete')
+    result['matches_host_retirement'] = (
+        retirement['events'] == 1 and retirement['reason'] == 0 and
+        (ingress['length'], ingress['prefix']) == (retirement['length'], retirement['prefix'])
+    )
+    return result
+
+
 def controller_receipt(group, controller):
     summary = dict(confirmed=False, record=controller, configured=False, retired=False,
                    host_node_removed=(group.get('removes'), group.get('host_gone')) == (1, 1))
@@ -166,6 +185,9 @@ def controller_receipt(group, controller):
         summary['set_opcode'] = opcode
         summary['raw_set'] = native_command_result(controller['set_result'], opcode)
         summary['raw_remove'] = native_command_result(controller['remove_result'], 0x2804)
+        if controller['version'] >= 4:
+            summary['set_dli_ingress'] = controller_ingress(controller['set_ingress'], controller['set_result'], opcode)
+            summary['remove_dli_ingress'] = controller_ingress(controller['remove_ingress'], controller['remove_result'], 0x2804)
     return summary
 
 
@@ -207,6 +229,8 @@ def inspect_controller(link, group, controller, allocation=0):
         if (raw.get('outcome'), raw.get('status'), raw.get('returned_set'), raw.get('returned_member_handle')) != (
                 'command_complete', 0, group['set'], controller['member_handle']):
             return dict(summary, outcome='controller_group_raw_completion_unverified')
+    if controller.get('version', 1) >= 4 and not summary['set_dli_ingress'].get('matches_host_retirement'):
+        return dict(summary, outcome='controller_group_dli_completion_unverified')
     summary['configured'] = True
     if ((controller['remove_rc'], controller['remove_done'], controller['remove_status'], controller['remove_len'],
          controller['remove_set']) != (0, 1, 0, 1, group['set']) or
@@ -214,9 +238,12 @@ def inspect_controller(link, group, controller, allocation=0):
         return dict(summary, outcome='controller_group_removal_unverified')
     if 'raw_remove' in summary:
         raw = summary['raw_remove']
-        if (raw.get('outcome'), raw.get('status'), raw.get('returned_set')) != ('command_complete', 0, group['set']):
+        if (raw.get('outcome'), raw.get('status'), raw.get('returned_set'), controller['remove_result']['length']) != (
+                'command_complete', 0, group['set'], 5):
             return dict(summary, outcome='controller_group_raw_removal_unverified')
     if controller.get('version', 1) >= 4:
+        if not summary['remove_dli_ingress'].get('matches_host_retirement'):
+            return dict(summary, outcome='controller_group_dli_removal_unverified')
         tx = controller['remove_transport']
         framed = bytes((0xa1, 0x04, 0x28, 1, 0, group['set']))
         if (tx['calls'], tx['length'], tx['returns'], tx['status'], tx['wire']) != (1, 6, 1, 0, framed.hex()):
@@ -325,6 +352,13 @@ def inspect_fresh_pair(uart):
     return dict(confirmed=complete, observations=observations)
 
 
+def configuration_receipt(audio):
+    return dict(duplex_configuration=audio['confirmed'],
+                duplex_configure_replies_verified=audio['outcome'] == 'duplex_configuration_confirmed',
+                duplex_control_retired=audio.get('retirement', {}).get('confirmed', False),
+                duplex_lifetime_outcome=audio['outcome'])
+
+
 def review_incoming(trial, plan):
     fangge = trial/'observed-3372'
     ws63 = trial/'observe'
@@ -365,6 +399,7 @@ def review_incoming(trial, plan):
     opening = inspect_incoming_open(uart, link, channel, member, incoming)
     if ws63_pair == FANGGE_NATIVE_OPEN_FEATURE_PAIR:
         opening['peer_features'] = inspect_peer_features(uart, station)
+    configuration = configuration_receipt(audio)
     fangge_parent = verified_snapshot(fangge, 'native-parent', native_parent_record)
     verified = (audio['confirmed'] and parent.get('ten_ms_parent_match') and snapshot.get('role') == 0 and
                 snapshot.get('protection') == 0xf00 and not snapshot.get('map_pending') and auth.get('confirmed') and
@@ -375,13 +410,14 @@ def review_incoming(trial, plan):
            for row in security['FAIL']):
         outcome = 'parent_security_failed_before_open'
     elif not audio['confirmed']:
-        outcome = 'duplex_configuration_incomplete'
+        outcome = ('duplex_control_retirement_unverified' if configuration['duplex_configure_replies_verified']
+                   else 'duplex_configuration_incomplete')
     elif opening['confirmed'] and not verified:
         outcome = 'protected_parent_unverified'
     else:
         outcome = opening['outcome']
-    return dict(confirmed=bool(verified), outcome=outcome, duplex_configuration=audio['confirmed'],
-                duplex_lifetime_outcome=audio['outcome'], parent=parent, auth=auth, security=security, open=opening,
+    return dict(confirmed=bool(verified), outcome=outcome, **configuration,
+                parent=parent, auth=auth, security=security, open=opening,
                 fangge_parent=fangge_parent, source_seconds=0, rf_samples=0)
 
 
@@ -503,8 +539,7 @@ def review(trial):
     with_group = with_controller or signed == NATIVE_GROUP_SIGNED
     with_auth = with_group or signed == NATIVE_PARENT_SIGNED
     audio = review_configuration(trial, signed if with_auth else DUPLEX_SIGNED)
-    result = dict(confirmed=False, duplex_configuration=audio['confirmed'],
-                  duplex_lifetime_outcome=audio['outcome'], source_seconds=0, rf_samples=0)
+    result = dict(confirmed=False, **configuration_receipt(audio), source_seconds=0, rf_samples=0)
     fangge = trial/'observed-3372'
     if with_group:
         group = verified_snapshot(fangge, 'native-group', native_group_record)
@@ -549,7 +584,8 @@ def review(trial):
                 ('QUERY_NATIVE_AUTH_ARMED','QUERY_NATIVE_AUTH_READY','PARENT_AUTH_RETIRED','FAIL')}
             if with_group:
                 result['group']['configuration_observations'] = ws63_events(uart, 'PCM_CONFIG_SERVE')
-        return dict(result, outcome='duplex_configuration_incomplete')
+        return dict(result, outcome='duplex_control_retirement_unverified' if result['duplex_configure_replies_verified']
+                    else 'duplex_configuration_incomplete')
     uart = (trial/'observe/23121309.uart.bin').read_bytes()
     receipt = json.loads((trial/'observe/result.json').read_text())
     evidence = audio['source']['services']

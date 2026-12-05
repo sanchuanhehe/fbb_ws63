@@ -1,7 +1,8 @@
 import struct
 import unittest
 
-from compare_native_parent import (inspect_auth, inspect_controller, inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
+from compare_native_parent import (configuration_receipt, controller_ingress, inspect_auth, inspect_controller,
+                                   inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, labels_before_create,native_command_result,
                                    standard_create_status)
 from observe_3372 import native_member_hci_record, native_member_record, native_open_record
@@ -252,11 +253,31 @@ class TestNativeParent(unittest.TestCase):
         self.assertEqual(inspect_controller(link, group, invalid_remove, allocation=1)['outcome'],
                          'controller_group_raw_removal_unverified')
         tx = dict(calls=1, length=27, returns=1, status=0, wire='a101281600'+cross['sent_wire'])
-        cross.update(version=4, set_transport=tx,
+        cross.update(version=4, set_transport=tx, set_ingress=dict(set_result, reason=2),
+                     remove_ingress=dict(remove_result, reason=2),
                      remove_transport=dict(calls=1, length=6, returns=1, status=0, wire='a10428010008'))
         self.assertTrue(inspect_controller(link, group, cross, allocation=1)['confirmed'])
         self.assertFalse(inspect_controller(link, group, dict(cross, set_transport=dict(tx, returns=0)),
                                             allocation=1)['confirmed'])
+
+    def test_controller_ingress_does_not_promote_status_or_late_completion(self):
+        complete = dict(events=1, length=8, reason=2, prefix='012801000801a200')
+        retired = dict(complete, reason=0)
+        self.assertTrue(controller_ingress(complete, retired, 0x2801)['matches_host_retirement'])
+        self.assertEqual(controller_ingress(dict(complete, reason=1), retired, 0x2801)['outcome'],
+                         'not_command_complete')
+        self.assertEqual(controller_ingress(dict(complete, events=2), retired, 0x2801)['outcome'], 'ambiguous')
+        self.assertEqual(controller_ingress(dict(complete, events=0), retired, 0x2801)['outcome'], 'unobserved')
+        self.assertEqual(controller_ingress(complete, retired, 0x2811)['outcome'], 'invalid_command_complete')
+        timeout = dict(events=1, length=6, reason=0x102, prefix='0d0001280000')
+        self.assertFalse(controller_ingress(complete, timeout, 0x2801)['matches_host_retirement'])
+
+    def test_configuration_replies_survive_unverified_control_retirement(self):
+        receipt = configuration_receipt(dict(confirmed=False, outcome='duplex_configuration_confirmed',
+                                             retirement=dict(confirmed=False)))
+        self.assertTrue(receipt['duplex_configure_replies_verified'])
+        self.assertFalse(receipt['duplex_control_retired'])
+        self.assertFalse(receipt['duplex_configuration'])
 
     def test_fixed_controller_requires_stock_wire_and_native_member(self):
         link = dict(local_conn=7, generation=1)
@@ -270,8 +291,17 @@ class TestNativeParent(unittest.TestCase):
                       set_result=dict(events=1, length=8, reason=0, prefix='1128010008010101'),
                       remove_transport=dict(calls=1, length=6, returns=1, status=0, wire='a10428010008'),
                       remove_result=dict(events=1, length=5, reason=0, prefix='0428010008'))
+        record.update(set_ingress=dict(record['set_result'], reason=2),
+                      remove_ingress=dict(record['remove_result'], reason=2))
         self.assertTrue(inspect_controller(link, group, record)['confirmed'])
         bad = dict(record, set_result=dict(record['set_result'], prefix='0128010008010101'))
         self.assertFalse(inspect_controller(link, group, bad)['confirmed'])
         bad = dict(record, set_transport=dict(record['set_transport'], status=1))
         self.assertFalse(inspect_controller(link, group, bad)['confirmed'])
+        bad = dict(record, set_ingress=dict(record['set_ingress'], events=0))
+        self.assertEqual(inspect_controller(link, group, bad)['outcome'], 'controller_group_dli_completion_unverified')
+        bad = dict(record, remove_ingress=dict(record['remove_ingress'], prefix='0428010009'))
+        verdict = inspect_controller(link, group, bad)
+        self.assertTrue(verdict['configured'])
+        self.assertFalse(verdict['retired'])
+        self.assertEqual(verdict['outcome'], 'controller_group_dli_removal_unverified')

@@ -461,6 +461,8 @@ done
 
 `native-controller-group-309-r6` 用 `--native-fixed-controller-group` 构建，实测前先用前任 r5 的签名应用和 B4 完整读回经同一 `--from-controller-group` 制包。该模式在两条 CONFIGURE 成功后调用 SDK 原厂 v1 入口，观测 `0x2811` 原样发送及 `0x2804` 清退。396 B 记录包含两条传输全帧及有界结果。主机 C 复现采用上面的命令并额外加 `-DHI3372_NATIVE_FIXED_GROUP`，两种模式各跑同一组十个用例。SDK 构建、静态指令检查和主机用例只访问本机文件。部署及观察使用上面的 P2 和 SWD 流程，会烧录或复位实板。该候选只跑组控制，正式 OPEN 和应用流在后续独立验证。
 
+对于带 DLI 入站观测的 r5/r6 记录，`compare_native_parent.py` 分别报告 `raw_set`／`raw_remove` 的 Host 退休记录和 `set_dli_ingress`／`remove_dli_ingress` 的原始事件。验收需要单条 Command Complete 与 Host 退休逐字节一致。缺记录、重复事件、Command Status 或迟到后遇 Host 超时均保留各自结果。`duplex_configure_replies_verified` 与 `duplex_control_retired` 分别记录 CONFIGURE 成功应答和控制生命周期清退，既有 `duplex_configuration` 仍是两者的组合门槛。
+
 ### 跨芯片 OPEN 控制
 
 `python3 tools/ws63_audio/hi3372_peer/build.py ../hi3372/headset <产物目录> --native-open-control -j12` 使用同一 `0x2811` 配置。方格在正式 OPEN 方法成功后请求原厂成员建立。输出的 `native-open.bin` 和 `native-member.bin` 分别保存方法接受、成员回调及实际 Host 行。测试仅运行 OPEN/RELEASE，不启动 PCM。309 构建复现见该固件目录中的 `driver-command.json`。
