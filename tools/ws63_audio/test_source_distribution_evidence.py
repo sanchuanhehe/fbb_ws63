@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
-from source_distribution_evidence import observation,policy,critical_path,preclaim_observation,irq_custody
+from source_distribution_evidence import observation,policy,critical_path,preclaim_observation,irq_custody,body_preparation_observation
 from pcm_profile import periodic_body_capture_profile
 from test_source_handoff import selected
 
@@ -28,6 +28,37 @@ class SourceIrqCustodyTests(unittest.TestCase):
             self.assertFalse(irq_custody(record, build)['observation_pass'])
         self.assertTrue(irq_custody(b'', {})['observation_pass'])
         self.assertFalse(irq_custody(base+stages, {})['observation_pass'])
+
+
+class BodyPreparationTests(unittest.TestCase):
+    def fixture(self):
+        base=dict(slot=0,parent=7,stream=2,after_us=100,observed_us=600,assigned=1,cutoff_us=250)
+        receipt=dict(observation_pass=True,samples=[dict(record=dict(base,kind=0,ticket=5,cutoff_us=900)),
+            dict(record=dict(base,kind=1,ticket=6))])
+        accepted=dict(observation_pass=True,records=[dict(ticket=5,cost=dict(begin_us=401,end_us=800),
+            maximum=dict(begin_us=0,end_us=0),task=dict(begin_us=0,end_us=0))])
+        rejected=dict(observation_pass=True,records=[dict(ticket=6,measured=True,cost=dict(begin_us=102,end_us=750),
+            maximum=dict(begin_us=160,end_us=340),task=dict(begin_us=0,end_us=0))])
+        good=(b'[AUDIOPCM] SERVICE_BODY_PREPARED version=1 kind=0 slot=0 parent=7 generation=2 ticket=5 prepared_us=200 irq=0\n')
+        late=(b'[AUDIOPCM] SERVICE_BODY_PREPARED version=1 kind=1 slot=0 parent=7 generation=2 ticket=6 prepared_us=400 irq=0\n')
+        return good,late,dict(receipt=receipt,irq_cost=accepted,rejected_tx_cost=rejected)
+
+    def test_only_covered_cutoff_uses_observed_scheduling_intervals(self):
+        good,late,timing=self.fixture()
+        r=body_preparation_observation(good+late,timing)
+        self.assertTrue(r['observation_pass'],r)
+        before,after=r['records']
+        self.assertIsNone(before['maximum_interval_covers_cutoff'])
+        self.assertIsNone(before['first_late_boundary'])
+        self.assertEqual(after['collector_start_gap_us'],2)
+        self.assertEqual(after['first_late_boundary'],'body_prepared')
+        self.assertEqual(after['maximum_interval_covers_cutoff'],dict(irq=True,task=False))
+
+    def test_reject_wrong_identity_and_incomplete_join(self):
+        good,late,timing=self.fixture()
+        for raw in (good,good+late+late,good+late.replace(b'ticket=6',b'ticket=5'),
+                    good+late.replace(b'prepared_us=400',b'prepared_us=601')):
+            self.assertFalse(body_preparation_observation(raw,timing)['observation_pass'])
 
 
 class SourceDistributionTests(unittest.TestCase):

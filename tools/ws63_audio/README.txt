@@ -9685,6 +9685,15 @@ windows and v2 at_receipt records remain readable. The IRQ and task times
 can overlap. Build and replay use local files. The normal hardware campaign
 tools perform any separately requested flash and reset.
 
+For timed BODY with TX IRQ-cost enabled, the existing collector can begin
+at complete SDU receipt. An active preclaim session keeps its existing
+handoff, and an unavailable hook stays unmeasured. SERVICE_BODY_PREPARED
+records the end of preparation for the retained samples only. Run
+source_distribution_evidence.py CAMPAIGN --body-preparation --replay-current
+--output NEW.json to join the stamp to the receipt, clock observation, cutoff
+and the same ticket's IRQ and task brackets. It requires the raw UART and
+frozen evidence, writes a new JSON report, and uses no board or reset.
+
 For the retained secure BODY profile above, add --pcm-source-timer to arm
 the absolute source and the Host RX/sink deadlines independently on two
 leases from the existing timer1 pool. The build needs the same local SDK

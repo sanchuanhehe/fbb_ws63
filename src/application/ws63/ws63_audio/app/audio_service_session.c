@@ -1325,6 +1325,9 @@ static __attribute__((noinline)) void service_rejection_point(unsigned slot,cons
 #endif
 #ifdef WS63_AUDIO_PCM_TX_REJECT_COST
     const ws63_irq_cost *cost=&p->irq_cost;
+    if(p->body_prepared_us)
+        osal_printk("[AUDIOPCM] SERVICE_BODY_PREPARED version=1 kind=1 slot=%u parent=%u generation=%u ticket=%u prepared_us=%llu irq=0\r\n",
+            slot,channel.generation,p->source_generation,p->ticket,(unsigned long long)p->body_prepared_us);
     osal_printk("[AUDIOPCM] SERVICE_REJECT_IRQ version=1 slot=%u parent=%u generation=%u ticket=%u result=%d valid=%u begin_us=%llu end_us=%llu total_us=%llu irq=0\r\n",
         slot,channel.generation,p->source_generation,p->ticket,p->irq_result,cost->valid,
         (unsigned long long)cost->begin_us,(unsigned long long)cost->end_us,(unsigned long long)cost->total_us);
@@ -1383,6 +1386,9 @@ static __attribute__((noinline)) void service_timing_point(unsigned slot,unsigne
 #endif
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
         const ws63_irq_cost *c=&p->irq_cost;
+        if(p->body_prepared_us)
+            osal_printk("[AUDIOPCM] SERVICE_BODY_PREPARED version=1 kind=0 slot=%u parent=%u generation=%u ticket=%u prepared_us=%llu irq=0\r\n",
+                slot,channel.generation,p->stream_generation,p->ticket,(unsigned long long)p->body_prepared_us);
         osal_printk("[AUDIOPCM] SERVICE_ACCEPT_IRQ version=1 slot=%u parent=%u generation=%u ticket=%u result=%d valid=%u begin_us=%llu end_us=%llu total_us=%llu irq=0\r\n",
             slot,c->parent,c->generation,c->ticket,p->irq_result,c->valid,
             (unsigned long long)c->begin_us,(unsigned long long)c->end_us,(unsigned long long)c->total_us);

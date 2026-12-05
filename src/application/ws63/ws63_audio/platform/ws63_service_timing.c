@@ -309,24 +309,26 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
     audio_iob_sdu_receipt receipt;
     if(s->borrowed_receipt)receipt=*s->borrowed_receipt;
     else {receipt.before_us=uapi_tcxo_get_us();receipt.after_us=uapi_tcxo_get_us();}
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    int measure=ws63_service_tx_cost_wanted(s);
+#endif
     s->busy=1;++s->tx_attempts;
 #ifdef WS63_AUDIO_PCM_TX_CONTROLLER_FIRST
     s->tx_clock=(ws63_tx_clock_route){0}; /* group failure cannot borrow an old route */
 #endif
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
-#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
-    /* Original accepted prefix plus at most the first16 attempts for rejected
-     * evidence. No extra collector, unbounded wait, media retry or retarget. */
-    int measure=s->tx_used<4 || (s->tx_attempts<=16 && s->rejection_used<4);
-#else
-    int measure=s->tx_used<4;
-#endif
     audio_result irq_started=AUDIO_E_UNSUPPORTED;
+    ws63_service_body_probe *probe=s->borrowed_probe;
+    if(probe && probe->owns_cost) {
+        irq_started=AUDIO_OK;
+        probe->owns_cost=0; /* this call now closes the existing cost session */
+    } else {
 #ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
-    if(s->borrowed_receipt)
-        irq_started=ws63_native_work_source_tx_timing(generation,stream,ticket,measure);
+        if(s->borrowed_receipt)
+            irq_started=ws63_native_work_source_tx_timing(generation,stream,ticket,measure);
 #endif
-    if(measure && irq_started!=AUDIO_OK)irq_started=ws63_irq_cost_begin(generation,stream,ticket);
+        if(measure && irq_started!=AUDIO_OK)irq_started=ws63_irq_cost_begin(generation,stream,ticket);
+    }
 #endif
     unsigned stage=WS63_REJECT_GROUP,flags=0;
     unsigned assigned=0;
@@ -471,6 +473,7 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
             p->selected_us=selected;p->finished_us=uapi_tcxo_get_us();
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
             p->irq_cost=(ws63_irq_cost){0};p->irq_result=irq_started;
+            p->body_prepared_us=probe?probe->prepared_us:0;
             if(irq_started==AUDIO_OK) {
                 p->irq_result=ws63_irq_cost_end(generation,stream,ticket,&p->irq_cost,&p->finished_us);
                 irq_started=AUDIO_E_STATE;
@@ -499,6 +502,7 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
             p->stage=(uint8_t)stage;p->flags=(uint8_t)flags;
 #ifdef WS63_AUDIO_PCM_TX_REJECT_COST
             p->irq_cost=(ws63_irq_cost){0};p->irq_result=irq_started;
+            p->body_prepared_us=probe?probe->prepared_us:0;
             if(irq_started==AUDIO_OK) {
                 p->irq_result=ws63_irq_cost_end(generation,stream,ticket,&p->irq_cost,&p->finished_us);
                 irq_started=AUDIO_E_STATE;

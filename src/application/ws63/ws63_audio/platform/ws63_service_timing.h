@@ -9,6 +9,10 @@
 #endif
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
 #include "ws63_schedule_trace.h"
+typedef struct {
+    uint64_t prepared_us;
+    unsigned owns_cost;
+} ws63_service_body_probe;
 #endif
 #if defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE) && !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK)
 typedef struct {
@@ -93,6 +97,7 @@ typedef struct {
     ws63_native_tx_attempt native;
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
     ws63_irq_cost irq_cost;
+    uint64_t body_prepared_us;
     audio_result irq_result;
 #endif
 #endif
@@ -192,6 +197,7 @@ typedef struct {
     uint8_t receipt_assigned; /* assignment can be known even when too late to load */
 #ifdef WS63_AUDIO_PCM_TX_REJECT_COST
     ws63_irq_cost irq_cost;
+    uint64_t body_prepared_us;
     audio_result irq_result;
 #endif
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
@@ -220,6 +226,9 @@ typedef struct {
     audio_result (*borrowed_publish)(void *,const ws63_native_tx_pair_window *);
     void *borrowed_publish_user;
     const audio_iob_sdu_receipt *borrowed_receipt;
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    ws63_service_body_probe *borrowed_probe;
+#endif
     audio_radio_task_sample clock;
 #ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
     ws63_tx_clock_fallback tx_clock_fallback;
@@ -277,6 +286,17 @@ typedef struct {
     uint32_t source_phase_checks,source_phase_failures;
 #endif
 } ws63_service_timing;
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+/* Both callers ask before the timing stage increments its attempt count. */
+static inline int ws63_service_tx_cost_wanted(const ws63_service_timing *s)
+{
+#ifdef WS63_AUDIO_PCM_TX_REJECT_COST
+    return s->tx_used<4 || (s->tx_attempts<16 && s->rejection_used<4);
+#else
+    return s->tx_used<4;
+#endif
+}
+#endif
 audio_result ws63_service_timing_project(ws63_service_timing *,uint16_t acb,uint32_t generation,audio_radio_instant);
 #ifdef WS63_AUDIO_PCM_RX_CLOCK_TRACE
 /* Same conditional projection; default clock retains256 polls, trace3 uses

@@ -37,6 +37,9 @@ WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic(ws63_service_t
 {
     if(!s || !w || !owner || !r || first>1)return AUDIO_E_ARGUMENT;
     if(osal_in_interrupt() || s->busy || s->borrowed_publish || s->borrowed_publish_user || s->borrowed_receipt)return AUDIO_E_CONTEXT;
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    if(s->borrowed_probe)return AUDIO_E_CONTEXT;
+#endif
     if(r->window || (!r->data && r->length) || !r->parent || !r->generation || !r->ticket || !r->part_ticket[0] ||
        overlap(s,sizeof(*s),w,sizeof(*w)) || overlap(s,sizeof(*s),owner,sizeof(*owner)) ||
        overlap(s,sizeof(*s),r,sizeof(*r)) || overlap(s,sizeof(*s),r->data,r->length) ||
@@ -46,32 +49,59 @@ WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic(ws63_service_t
     /* Complete, well-addressed SDU claim BEFORE geometry/clock/resource work.
      * Preserve this bracket through preemption; do not fit a later interval. */
     audio_iob_sdu_receipt receipt={.before_us=uapi_tcxo_get_us()};
-    receipt.after_us=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    ws63_service_body_probe probe={0};
+    int measure=ws63_service_tx_cost_wanted(s);
+    if(measure) {
+        /* Close the receipt and arm the existing collector in one exclusion
+         * interval. An already armed preclaim or foreign hook stays owned. */
+        unsigned key=osal_irq_lock();
+        receipt.after_us=uapi_tcxo_get_us();
+        probe.owns_cost=ws63_irq_cost_begin(r->parent,r->generation,r->ticket)==AUDIO_OK;
+        osal_irq_restore(key);
+    } else
+#endif
+        receipt.after_us=uapi_tcxo_get_us();
+    audio_result result;
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
     if(s->cutover) {
-        audio_result checked=cutover_shape(s->cutover,w,group_origin);
-        if(checked!=AUDIO_OK)return checked;
+        result=cutover_shape(s->cutover,w,group_origin);
+        if(result!=AUDIO_OK)goto done;
     }
 #endif
     /* Preserve geometry/wire error precedence even for an oversized SDU.
      * A too-long request never lends this view to the publisher. */
     size_t length=r->length<=r->geometry.max_sdu_bytes?r->length:0;
     audio_iob_periodic_view view;
-    audio_result result=audio_iob_periodic_sdu_view_bounded(&r->geometry,0,0,r->data,length,1,&view);
-    if(result!=AUDIO_OK)return result;
-    if(r->sdu_in_group || r->part_ticket[1])return AUDIO_E_UNSUPPORTED;
+    result=audio_iob_periodic_sdu_view_bounded(&r->geometry,0,0,r->data,length,1,&view);
+    if(result!=AUDIO_OK)goto done;
+    if(r->sdu_in_group || r->part_ticket[1]) {result=AUDIO_E_UNSUPPORTED;goto done;}
     result=audio_iob_periodic_admit_single_view(w,first,&view);
-    if(result!=AUDIO_OK)return result;
-    if(r->length>r->geometry.max_sdu_bytes)return AUDIO_E_ARGUMENT;
+    if(result!=AUDIO_OK)goto done;
+    if(r->length>r->geometry.max_sdu_bytes) {result=AUDIO_E_ARGUMENT;goto done;}
     publication p;
     p.owner=owner;p.request=r;
     /* Keep the receipt and rejection ordering. This pure preparation is
      * reported only if timing selects a window and calls the publisher. */
     p.preparation=ws63_service_tx_prepare_periodic_view(r,&view,&p.prepared);
     s->borrowed_publish=publish_body_sdu;s->borrowed_publish_user=&p;s->borrowed_receipt=&receipt;
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    if(measure) {
+        probe.prepared_us=uapi_tcxo_get_us();
+        s->borrowed_probe=&probe;
+    }
+#endif
     result=ws63_service_timing_submit(s,acb,r->handle,r->parent,w,first,group_origin,
         r->generation,r->ticket,r->data,r->length,r->generated_us,r->deadline_us);
-    s->borrowed_publish=NULL;s->borrowed_publish_user=NULL;s->borrowed_receipt=NULL;return result;
+    s->borrowed_publish=NULL;s->borrowed_publish_user=NULL;s->borrowed_receipt=NULL;
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    s->borrowed_probe=NULL;
+#endif
+done:
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    if(probe.owns_cost)(void)ws63_irq_cost_end(r->parent,r->generation,r->ticket,NULL,NULL);
+#endif
+    return result;
 }
 WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic_cutover(ws63_service_timing *s,uint16_t acb,
     const audio_iob_collect_cutover *t,unsigned first,ws63_service_tx *owner,const ws63_service_tx_sdu *r)

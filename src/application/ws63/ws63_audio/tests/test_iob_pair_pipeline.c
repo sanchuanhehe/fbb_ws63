@@ -2,7 +2,11 @@
  * constructor/return and control completion are fixtures. No second sender. */
 #define WS63_PAIR_TEST_MAIN pair_unit_models
 #define WS63_PAIR_DYNAMIC_PAYLOAD 1
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+#define osal_irq_restore fixture_irq_restore
+#endif
 #include "test_native_tx_pair.c"
+#undef osal_irq_restore
 #include "audio_internal.h"
 #include "audio_iob_frame.h"
 #include "audio_iob_collect.h"
@@ -20,9 +24,20 @@ static unsigned use_window,direction_first;
 static ws63_service_timing timing;
 #ifdef WS63_AUDIO_PCM_TX_IRQ_COST
 static uint64_t bridge_irq_us;
+static int interrupt_before_body_prepared;
 void (*g_pfnUsrTskSwitchHook)(uint32_t,uint32_t);
 void LOS_TaskSwitchHookReg(void (*hook)(uint32_t,uint32_t))
 {assert(depth);g_pfnUsrTskSwitchHook=hook;}
+void osal_irq_restore(unsigned key)
+{
+    fixture_irq_restore(key);
+    if(interrupt_before_body_prepared && !depth && !irq && g_pfnUsrTskSwitchHook && !timing.busy) {
+        extern void OsIntConsumeTimeEnter(uint32_t,uint32_t),OsIntConsumeTimeExit(uint32_t,uint32_t);
+        interrupt_before_body_prepared=0;
+        irq=1;OsIntConsumeTimeEnter(78,10078);clock_us+=10000;
+        OsIntConsumeTimeExit(78,10078);irq=0;
+    }
+}
 #ifdef WS63_AUDIO_PCM_TX_REJECT_COST
 int ws63_kernel_task_read(uint32_t id,ws63_kernel_task *out)
 { assert(depth);(void)id;*out=(ws63_kernel_task){0};return 0; }
@@ -274,12 +289,21 @@ static void bridge_rejections(void)
         irq=0;timing.busy=0;
         assert(!timing.borrowed_publish && !timing.borrowed_publish_user && !timing.borrowed_receipt &&
             !memcmp(em_before,ws63_test_em,sizeof(em_before)) && !memcmp(&saved,&tx_sdus,sizeof(saved)) && !stats().submitted);
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+        assert(!g_pfnUsrTskSwitchHook && !timing.borrowed_probe);
+#endif
     }
     ws63_service_tx_sdu oversized=r;oversized.length=321;
     audio_iob_wire wrong=accepted_wire;
     if(direction_first)--wrong.first_sdu;
     else --wrong.second_sdu;
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    assert(ws63_irq_cost_begin(99,99,99)==AUDIO_OK);
+#endif
     assert(ws63_service_timing_submit_periodic(&timing,0,&wrong,direction_first,0,&tx_sdus,&oversized)==AUDIO_E_DATA);
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+    assert(ws63_irq_cost_end(99,99,99,NULL,NULL)==AUDIO_OK && !timing.borrowed_probe);
+#endif
     assert(!timing.borrowed_publish && !timing.borrowed_publish_user && !timing.borrowed_receipt &&
         !memcmp(em_before,ws63_test_em,sizeof(em_before)) && !memcmp(&saved,&tx_sdus,sizeof(saved)) && !stats().submitted);
     /* A distinct unaccepted request, not a retry of the public PCM below. */
@@ -311,7 +335,14 @@ int main(int argc,char **argv)
         /* Actual producer observes an EMPTY previous group; the fixture then
          * advances to the next real group. Never program the same group twice. */
         p16(env+100,80);p16(env+102,0);counter=5;produce_current_group();counter=6;native_base=5;native_origin=0;
-        bridge_reentry=1;if(use_window==7)bridge_clock_delay=10000;
+        bridge_reentry=1;
+        if(use_window==7) {
+#ifdef WS63_AUDIO_PCM_TX_IRQ_COST
+            interrupt_before_body_prepared=1;
+#else
+            bridge_clock_delay=10000;
+#endif
+        }
     }
     const audio_iob_periodic_layout layout={1,1,1,
 #ifdef WS63_AUDIO_PCM_SECURE
@@ -375,6 +406,8 @@ int main(int argc,char **argv)
             q->irq_cost.calls==1 && q->irq_cost.completed==1 && q->irq_cost.maximum_irq==77 &&
             q->irq_cost.end_us==q->finished_us && q->irq_cost.parent==11 &&
             q->irq_cost.generation==q->stream_generation && q->irq_cost.ticket==q->ticket);
+        assert(q->receipt.after_us<=q->irq_cost.begin_us && q->irq_cost.begin_us<=q->body_prepared_us &&
+            q->body_prepared_us<=q->observed_us && !timing.borrowed_probe);
 #endif
         if(use_window==5)assert(q->native_read==AUDIO_E_STALE && !q->native.valid);
         else assert(q->native_read==AUDIO_OK && q->native.valid==1 && q->native.flags==15 &&
@@ -395,9 +428,13 @@ int main(int argc,char **argv)
     if(use_window==7) {
 #ifdef WS63_AUDIO_PCM_TX_REJECT_COST
         const ws63_service_timing_rejection *reject=&timing.rejection[0];
-        assert(reject->irq_result==AUDIO_OK && reject->irq_cost.valid && reject->irq_cost.total_us==20 &&
+        assert(reject->irq_result==AUDIO_OK && reject->irq_cost.valid && reject->irq_cost.total_us==10020 &&
+            reject->irq_cost.maximum_irq==78 && !interrupt_before_body_prepared &&
             reject->irq_cost.parent==11 && reject->irq_cost.generation==public_generation &&
             reject->irq_cost.ticket==public_ticket && reject->irq_cost.end_us==reject->finished_us && !g_pfnUsrTskSwitchHook);
+        assert(reject->receipt.after_us<=reject->irq_cost.begin_us && reject->irq_cost.begin_us<=reject->body_prepared_us &&
+            reject->body_prepared_us<=reject->observed_us && !timing.borrowed_probe);
+        assert(reject->receipt.after_us<=reject->through_us && reject->through_us<reject->body_prepared_us);
 #endif
         assert(!core.stats.tx_used && core.stats.credits==backend.tx_credits && app_sent==1 && !app_received &&
             !stats().submitted && ws63_service_tx_quiet(&tx_sdus)==AUDIO_OK && timing.rejection_used==1 &&

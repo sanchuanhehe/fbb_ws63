@@ -644,6 +644,62 @@ def budget_partition(formal):
         scope='same-population telescoping sums only;TX drain includes rejected calls;whole callback retained;not native acceptance,retirement,CPU,WCET or quality verdict')
 
 
+def body_preparation_observation(data,timing):
+    """Join BODY preparation to the same bounded receipt and IRQ/task records."""
+    from wake_budget_evidence import rows
+    fields='version kind slot parent generation ticket prepared_us irq'
+    output=[];errors=[]
+    try:
+        receipt=timing['receipt']
+        costs=(timing['irq_cost'],timing['rejected_tx_cost'])
+        if any(q['observation_pass'] is not True for q in (receipt,*costs)):
+            raise ValueError('original receipt and TX cost gates must pass')
+        records=rows(data,'SERVICE_BODY_PREPARED',fields)
+        if len(records)!=data.count(b'[AUDIOPCM] SERVICE_BODY_PREPARED '):
+            raise ValueError('malformed BODY preparation record')
+        expected={(q['record']['kind'],q['record']['slot']):q['record'] for q in receipt['samples']}
+        by_ticket={q['ticket']:q for group in costs for q in group['records']}
+        if len(by_ticket)!=sum(len(q['records']) for q in costs):
+            raise ValueError('duplicate TX cost ticket')
+        required={key for key,r in expected.items() if key[0]==0 or
+            by_ticket.get(r['ticket'],{}).get('measured') is True}
+        seen=set()
+        for stamp in records:
+            if set(stamp)!=set(fields.split()) or any(type(v) is not int for v in stamp.values()) or stamp['version']!=1 or stamp['irq']:
+                raise ValueError('invalid BODY preparation record')
+            key=(stamp['kind'],stamp['slot']);r=expected[key]
+            at=stamp['prepared_us']
+            if (key in seen or (stamp['parent'],stamp['generation'],stamp['ticket'])!=(r['parent'],r['stream'],r['ticket']) or
+                not 0<r['after_us']<=at<=r['observed_us']<2**64):
+                raise ValueError('BODY preparation receipt identity or order mismatch')
+            seen.add(key)
+            cutoff=r['cutoff_us'] if r['assigned'] else None
+            clock=r['observed_us']
+            crossing=None
+            if cutoff is not None:
+                for boundary,point in (('receipt',r['after_us']),('body_prepared',at),('clock_observed',clock)):
+                    if point>cutoff:
+                        crossing=boundary;break
+            cost=by_ticket.get(r['ticket'],{})
+            overlap=None;start=None
+            if cost.get('measured',True) and cost:
+                window=cost['cost'];start=window['begin_us']
+                if not r['after_us']<=start<=clock<=window['end_us']:
+                    raise ValueError('BODY preparation TX cost window mismatch')
+                if cutoff is not None and start<=cutoff<window['end_us']:
+                    overlap={kind:bool(cost[k]['begin_us'] and cost[k]['begin_us']<=cutoff<cost[k]['end_us'])
+                        for kind,k in (('irq','maximum'),('task','task'))}
+            output.append(dict(record=stamp,receipt_after_us=r['after_us'],observed_us=clock,cutoff_us=cutoff,
+                receipt_to_prepared_us=at-r['after_us'],prepared_to_clock_observed_us=clock-at,
+                collector_begin_us=start,collector_start_gap_us=None if start is None else start-r['after_us'],
+                first_late_boundary=crossing,maximum_interval_covers_cutoff=overlap))
+        if required-seen or not output:
+            raise ValueError('missing BODY preparation for a required TX sample')
+    except (ValueError,KeyError,TypeError) as error:errors.append(str(error))
+    return dict(observation_pass=not errors,errors=errors,records=output,full_population=False,
+        CPU_bound=False,full_acceptance=False)
+
+
 def main():
     """Offline replay/join only. No device access, reset, flash or media change."""
     import argparse,hashlib,json,subprocess,sys
@@ -653,6 +709,7 @@ def main():
     p.add_argument('campaign',type=Path);p.add_argument('--output',type=Path,required=True)
     p.add_argument('--budget-partition',action='store_true',help='also join complete per-STOP source/core population sums;no new budget or quality verdict')
     p.add_argument('--preclaim',action='store_true',help='join the retained same-ticket core dispatch and timer witnesses to the original collection cutoff')
+    p.add_argument('--body-preparation',action='store_true',help='require and join the same-ticket prepared BODY boundary and TX collector')
     p.add_argument('--replay-current',action='store_true',
         help='verify original replay with the frozen reader, then report joins using the current reader')
     args=p.parse_args()
@@ -691,11 +748,14 @@ def main():
             build_manifest_sha256=b['build_manifest_sha256'],selection=b['selection'],
             source_actual_spans_us=[s['actual_source_span_us'] for s in b['formal']['streams']],critical_path=q)
         if args.budget_partition:boards[serial]['budget_partition']=budget_partition(b['formal'])
-        if args.preclaim:
+        if args.preclaim or args.body_preparation:
             from secure_pcm_evidence import campaign_boot_epoch
-            from relay_source_evidence import arm_observation
             raw,selection=campaign_boot_epoch(folder/(serial+'.uart.bin'),folder/'campaign.json',b['node']-1)
             if selection!=b['selection']:raise ValueError('raw source boot identity changed')
+        if args.body_preparation:
+            boards[serial]['body_preparation']=body_preparation_observation(raw,b['timing'])
+        if args.preclaim:
+            from relay_source_evidence import arm_observation
             build_raw=(Path(expected['build'])/'manifest.json').read_bytes()
             if hashlib.sha256(build_raw).hexdigest()!=b['build_manifest_sha256']:
                 raise ValueError('source timer policy build identity changed')
@@ -720,6 +780,7 @@ def main():
         out['observation_pass'] &= all(r['bounds'].get('available') is True for b in boards.values()
             for r in b['residency_bounds'] if r['measured'])
     if args.preclaim:out['observation_pass'] &= all(b['preclaim']['observation_pass'] for b in boards.values())
+    if args.body_preparation:out['observation_pass'] &= all(b['body_preparation']['observation_pass'] for b in boards.values())
     if args.replay_current:
         out.update(join_reader='current',current_observer_pass=result['pass'],
             current_reader_board_checks={sn:dict(b['checks']) for sn,b in result['boards'].items()})
@@ -821,10 +882,28 @@ def preclaim_trace_linked(build,*,irq=False):
         submits=calls(claim,timing)
         transfers=calls(timing,handoff)
         groups=calls(timing,'ws63_native_tx_current_group')
+        starts=calls(claim,'ws63_irq_cost_begin')
+        claim_code=code[claim]['instructions']
+        if starts:
+            # The measured and unmeasured branches each close the receipt.
+            # Follow the actual CFG for the additional BODY-prepared stamp.
+            before=stamps[0] if stamps else 0
+            arm=starts[0]
+            stamp_pair=len(stamps)==4 and len(submits)==1 and not _reachable(claim_code,claim_code[0][0],arm,{before})
+            if stamp_pair:
+                after=[p for p in stamps[1:] if _reachable(claim_code,before,p,{arm}) and
+                    _reachable(claim_code,p,arm,set())]
+                prepared=[p for p in stamps[1:] if _reachable(claim_code,arm,p,{submits[0]}) and
+                    _reachable(claim_code,p,submits[0],set())]
+                stamp_pair=len(after)==len(prepared)==1 and after[0]!=prepared[0]
+            checks.update(receipt_arms_existing_collector=len(starts)==1 and len(calls(claim,'ws63_irq_cost_end'))==1,
+                prepared_stamp_on_collected_path=stamp_pair)
+        else:
+            stamp_pair=len(stamps)==2 and len(submits)==1 and stamps[0]<stamps[1]<submits[0]
         checks.update(dispatch_starts_existing_observer=len(calls(dispatch,'ws63_irq_cost_begin'))==1,
             same_collector_handoff_and_cleanup=len(calls(handoff,closer))==1 and
                 len(calls(closer,'ws63_irq_cost_split'))==len(calls(closer,'ws63_irq_cost_end'))==1,
-            stamp_pair_precedes_submit=len(stamps)==2 and len(submits)==1 and stamps[0]<stamps[1]<submits[0],
+            stamp_pair_precedes_submit=stamp_pair,
             submit_transfers_before_group=len(transfers)==len(groups)==1 and
                 _reachable(code[timing]['instructions'],transfers[0],groups[0],set()))
     if not all(checks.values()):raise ValueError('preclaim selected call witness '+repr(checks))
