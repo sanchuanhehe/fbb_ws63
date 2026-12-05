@@ -35,3 +35,13 @@ SDK 的《Hi3372V100 硬件用户指南》§3.9 表 3-18 将同一对 12/13 脚�
 2026-12-05 在板子断电时先打开已核实的 CH340K，用户随后打开 SW1 并保持通电。本轮监听 120.03 s，原始串口 184 B，包含 `[sample] microphone RX init`。未收到有效 RomBoot 应答，签名 RAM loader 发送 0 B，NOR 写入 0 B。该结果证明原应用启动及 UART 返回链路可用。详见 `hi3372-peer-profile-20261205/rom-receiver/cold-r1/result.json`。实板主/备 Flashboot 的已声明正文长度及哈希与本版 SDK 镜像正文相符，详见同级 `flashboot-ident/result.json`。按供应商独立的 Flashboot 握手再进行一次软复位判别，仅接收 4 B，未获得协议应答；未向该入口发送写入请求。此轮不能证明 bootloader 收发两端均可达。
 
 已用标准原生主动扫描替换配对入口，独立候选 r4 源码 `2cbbda859`，签名 ACPU 1141184 B，SHA-256 为 `07bf12e12644d3fbd57ff553b2bb2aace77eda0432a2cf6edf193b9f30d8cadd`。替换后的候选和回退包覆盖 279 个扇区 `[0x2d000,0x144000)`。原始包、哈希和实际目标范围见 `hi3372-peer-profile-20261205/original-acpu/native-seek-r4/`。309 对照、角色、扫描设置和实际跨芯片验收条件在 `hi3372-peer-air-20261205-r1/peer-candidate.json` 冻结。冷启动试验使用原厂固件，这次不能计入 r4 的跨芯片发现轮次。
+
+## P1 原生 USB 实测
+
+用户在 SW1 保持通电且下载串口仍连接时，为 P1 增接 USB 数据线。供电图上两路 VBUS 经过 D8/D9 汇合；单独读取芯片 VBUS 有电不能判定 P1 的 D+/D− 链路。应用正常重启后观察 12 s，Linux USB 设备增删为 0。随后从已确认的 grant 空闲状态发送一次原厂 `AT^UXTEST=power,usb_plug`，请求返回 OK，10 s 内 USB 设备增删仍为 0。原厂应用的地址查询仍可响应，调试读取所得 SDK VBUS 检测位为 1。此轮没有可寻址的该板 HID，未发送版本查询或向升级分区写数据。
+
+证据保存在 `hi3372-peer-profile-20261205/uart/{usb-at-boot-r1,usb-power-event-r1}/`，含前后枚举、两个观察窗口及 UART。后续 HID 验证需有可归属到实际板子的 USB 接口、对应报告描述符和 SDK 的真实版本响应。无线发现轮次、PCM 回调帧数、数字消费及 RF 解码包数继续单独计量。
+
+SDK 的 `demo_bmic_rx.config` 启用 `CONFIG_USB_MODE_HOTPLUG_DRIVEN`，关闭 `CONFIG_SUPPORT_START_USB_COMPOSITE`。`usb_device.c` 在开机检测到 VBUS 时报告 `USB_CONNECTED_BEFORE_PWR_ON`（0），运行中检测到新插入时报告 `USB_CONNECTED_AFTER_PWR_ON`（1），相同状态会被去重。USB 服务在已有供电的分支还要检查产品启动开关。实板原 ACPU 备份内，对应分支在分区内偏移 `0x37090`。参数为 1 时进入设备开启路径，为 0 时调用 `0x700656b4`，返回值为 0 时跳过开启。这与 r4 带符号 ELF 的 `ux_usb_start_service_process` 和 `is_support_usb_device_connect` 一致。两份反汇编保存在上述 `usb-power-event-r1/{stock,candidate}-usb-start.asm`。这解释了为什么带 VBUS 复位不足以触发枚举。本次没有采到原厂应用收到 P1 插入事件的参数，数据线到主控的实际连通性仍待验证。
+
+产品升级包、版本和校验结果见 [Hi3372 HID/FOTA 记录](hi3372-hid-fota.md)。正式 PCM 互通须从对端可见的扫描、服务和数据回调逐级取得证据。
