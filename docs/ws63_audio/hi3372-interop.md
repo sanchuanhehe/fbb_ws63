@@ -22,6 +22,19 @@ T/XS 30003 V1.1.0 §8.2.4 图 15 将开启数据通道的方法回执置于同�
 
 按 `demo_bmic_rx/libbth_gle.a`（`b770a1dc…`）反汇编，`sle_iso_init_group()` 分配本地组与成员标签，`sle_iso_set_group_param_v1()` 走实际 DLI，`sle_iso_create_member_connection()` 最终调用 `sapi_gle_iso_establish_connections()`。相同目标的 `libsle_service.a::ssf_as_client` 流程在标签交付回调后才进入成员建立。`sle_iso_register_callbacks()` 的单一 44 B 表区分标签、成员状态及路径结果。`artifacts/ws63-audio/hi3372-host-sdu-20261205-r1/sle_srv_isom.c.obj.asm` 保存 Host 调用证据。参考的音乐、通话组配置使用各自的原厂参数，仍需逐字段核对适用于 320 B PCM 的 QoS、成员方向、标签与句柄。现有 `hi3372_pcm_path` 适配只有在取得已建立的真实成员身份后才可接入唯一 ISO 回调表。两轮冻结的父连接检查均为一次 30 秒控制观察，源运行 0 秒、IQ 0 样本，不发 OPEN 或 ISO 命令。
 
+### OPEN 前必须协调音频 QoS 标识与原生事件组
+
+T/XS 30003 V1.1.0 表 6 的两项 QoS 标识分别指音频流映射到的事件组集合和事件组。方格当前 `peer_configure.c::configure_wire()` 为已验证的控制候选固定选择集合 1、组 1。WS63 `audio_ws63_pcm_proposal()` 将两项协商值写入 `0x22`，`audio_ws63_pcm_peer_supported()` 将收到的完整提案和该配置生成的期望提案逐字段核对（比较编码结果）。跨芯片候选需要从真实组分配和参数配置取这两项值，再用于两次 CONFIGURE。属性能力分组、AS QoS 集合、Host 成员标签、空口事件组和 Controller 连接句柄应分别记录。
+
+| 环节 | 当前固定库指令证据 | 后续必须取得的运行证据 |
+|---|---|---|
+| 预留组 | `sle_srv_isom.c.obj::sle_iso_init_group+0x84–0xb4` 使用三位空闲池并加 8。`+0x124–0x136` 逐项写成员索引，`+0x198–0x1ac` 仅在正常返回分支写集合号。 | 同一连接代次下 `type=0,count=1` 的真实集合和成员。首个成员索引 0 应按 API 成功结果判断，不能用非零作为通用有效性判断。 |
+| 配置组 | `gle_isom_core.c.obj::gle_iso_set_group_param_handle+0x84–0x9c` 将原请求的集合号传给 v1 构造器；`gle_aa_iso_con_ui.c.obj::gle_aa_ios_set_group_param_v1+0x22` 把该号写入命令偏移 0。`+0x128–0x144` 在单播分支发本机 DLI `0x2811`。 | 原生配置完成回调、与实配 QoS 一致的两个标识、实际 group/member 返回。v2 单播分支 `+0xea–0x106` 计算 `0x2801`；T/XS 10003 V1.1.0 §8.10.2 的标准固定参数命令号是 `0x2802`。三个入口各按自己的布局和时基验证。 |
+| 创建链接 | `ssf_as_client.c.obj::sle_as_iso_label_report_cbk` 在真实标签回调上驱动创建；`sle_srv_isom.c.obj::sle_iso_create_member_connection` 调用 `sapi_gle_iso_establish_connections`。 | 方格成员建立完成和 309 实际收到的 `0x22` 能关联到同一条会话中的两个 AP。使用 309 的真实准入结果检查组身份、时序、PHY、长度和安全绑定。 |
+| 清退组 | `sle_srv_isom.c.obj::sle_iso_deinit_group+0x26–0x66` 要求空闲组，在发送底层 deinit 前先删除本地组节点。 | 记录两侧真实删除完成。若提交底层 deinit 失败，保留原始组身份和故障，不能依靠查不到本地节点判退休。 |
+
+这说明固定的集合 1 不能承接方格普通单播组分配的 8～10。成员索引到空口事件组的转换、两端实际 `0x22` 内容和此代 Controller 能否产生当前 WS63 调度配置，仍要由后续正常协议实验验证。对象、工具命令和完整 SHA-256 见 `artifacts/ws63-audio/hi3372-host-sdu-20261205-r1/manifest.json`。本节核对的是 `dbf10ebf` 对应原厂归档和源码，无新增硬件轮次。
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。
