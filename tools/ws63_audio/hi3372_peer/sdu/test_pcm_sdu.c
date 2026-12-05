@@ -1,4 +1,5 @@
 #include "pcm_sdu.h"
+#include "pcm_path_native.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,6 +11,110 @@ static uint16_t expected_seq;
 static bool in_irq, backpressure, stop_in_callback;
 static uint8_t raw[4 + 5 + 8 + 320];
 static uint8_t instance_marker;
+
+
+/* These stubs replace only the pinned SDK's registry and asynchronous request
+ * entry points. Completion is fed separately with the real slot 8/9 ABI. */
+static const struct hi3372_pcm_link link = {{0x48a, 7}, 0, 14};
+static uint16_t native_group = 0x562, native_member = 0x123;
+static uint32_t lookup_rc, setup_rc, remove_rc, setups, removes;
+static uint8_t native_dir;
+static const uint8_t config[] = {0x12, 0x78};
+static const struct hi3372_pcm_dli_codec test_codec = {
+    .delay_us = 987, .company = 3, .vendor = 8, .format = 0xff,
+    .config_bytes = sizeof(config), .config = config
+};
+
+static void check_identity(uint8_t type, uint8_t group, const struct hi3372_pcm_member *id)
+{
+    assert(type == link.type && group == link.group && id &&
+           id->connection == link.id.connection && id->member == link.id.member);
+}
+
+uint32_t sle_iso_get_link_hdl(uint8_t type, uint8_t group, const struct hi3372_pcm_member *id,
+                              uint16_t *group_hdl, uint16_t *member_hdl)
+{
+    check_identity(type, group, id);
+    if (!lookup_rc) { *group_hdl = native_group; *member_hdl = native_member; }
+    return lookup_rc;
+}
+uint32_t sle_iso_set_data_path(uint8_t type, uint8_t group, const struct hi3372_pcm_member *id,
+                               const struct native_path_config *cfg)
+{
+    check_identity(type, group, id);
+    assert(cfg && cfg->direction == native_dir && cfg->path_id == 0 &&
+           cfg->format == test_codec.format && cfg->company == test_codec.company &&
+           cfg->vendor == test_codec.vendor && cfg->delay_us == test_codec.delay_us &&
+           cfg->config_bytes == sizeof(config) && memcmp(cfg->config, config, sizeof(config)) == 0);
+    ++setups;
+    return setup_rc;
+}
+uint32_t sle_iso_remove_data_path(uint8_t type, uint8_t group, const struct hi3372_pcm_member *id,
+                                  uint8_t direction)
+{
+    check_identity(type, group, id);
+    assert(native_dir == direction);
+    ++removes;
+    return remove_rc;
+}
+
+static enum hi3372_pcm_path_result result(struct hi3372_pcm_path *p, bool removing, uint8_t dir)
+{
+    return hi3372_pcm_path_result(p, generation, removing, link.group, link.type, &link.id, dir, 0);
+}
+
+static void path_transactions(struct hi3372_pcm_path *rx_path)
+{
+    struct hi3372_pcm_path tx_path = {0};
+    struct hi3372_pcm_member foreign_id = link.id;
+    foreign_id.connection++;
+    lookup_rc = 1;
+    assert(!hi3372_pcm_path_setup(rx_path, generation, &link, HI3372_PCM_RX, &test_codec));
+    assert(setups == 0);
+    lookup_rc = 0;
+    native_member |= 0x1000;
+    assert(!hi3372_pcm_path_setup(rx_path, generation, &link, HI3372_PCM_RX, &test_codec));
+    assert(setups == 0);
+    native_member &= 0xfff;
+    native_dir = HI3372_PCM_RX;
+    setup_rc = 8;
+    assert(!hi3372_pcm_path_setup(rx_path, generation, &link, HI3372_PCM_RX, &test_codec));
+    assert(rx_path->state == HI3372_PATH_EMPTY);
+    setup_rc = 0;
+    assert(hi3372_pcm_path_setup(rx_path, generation, &link, HI3372_PCM_RX, &test_codec));
+    assert(!hi3372_pcm_path_setup(rx_path, generation, &link, HI3372_PCM_RX, &test_codec));
+    assert(!hi3372_pcm_path_current(rx_path, generation, HI3372_PCM_RX));
+    assert(!hi3372_pcm_path_remove(rx_path, generation));
+    assert(result(rx_path, true, native_dir) == HI3372_PATH_UNRELATED);
+    assert(result(rx_path, false, HI3372_PCM_TX) == HI3372_PATH_UNRELATED);
+    assert(hi3372_pcm_path_result(rx_path, generation, false, link.group, link.type, &foreign_id,
+                                  native_dir, 0) == HI3372_PATH_UNRELATED);
+    assert(hi3372_pcm_path_result(rx_path, generation + 1, false, link.group, link.type, &link.id,
+                                  native_dir, 0) == HI3372_PATH_UNRELATED);
+    assert(hi3372_pcm_path_result(rx_path, generation, false, 0, 0, NULL,
+                                  native_dir, 0x0c) == HI3372_PATH_UNATTRIBUTED_ERROR);
+    assert(rx_path->state == HI3372_PATH_SETTING);
+    assert(result(rx_path, false, native_dir) == HI3372_PATH_CONFIRMED);
+    assert(!hi3372_pcm_path_current(rx_path, generation, HI3372_PCM_TX));
+    ++native_group;
+    assert(!hi3372_pcm_path_current(rx_path, generation, HI3372_PCM_RX));
+    --native_group;
+    native_dir = HI3372_PCM_TX;
+    assert(hi3372_pcm_path_setup(&tx_path, generation, &link, HI3372_PCM_TX, &test_codec));
+    hi3372_pcm_path_cancel(&tx_path, generation);
+    assert(result(&tx_path, false, native_dir) == HI3372_PATH_CONFIRMED);
+    assert(!hi3372_pcm_path_current(&tx_path, generation, HI3372_PCM_TX));
+    assert(hi3372_pcm_path_remove(&tx_path, generation));
+    assert(result(&tx_path, true, native_dir) == HI3372_PATH_CONFIRMED);
+    assert(tx_path.state == HI3372_PATH_REMOVED && removes == 1);
+    tx_path = (struct hi3372_pcm_path){0};
+    assert(hi3372_pcm_path_setup(&tx_path, generation, &link, HI3372_PCM_TX, &test_codec));
+    native_member++;
+    assert(result(&tx_path, false, native_dir) == HI3372_PATH_FAILED);
+    assert(tx_path.state == HI3372_PATH_FAULT);
+    native_member--;
+    native_dir = HI3372_PCM_RX;
+}
 
 unsigned int osal_irq_lock(void) { return irq_depth++; }
 void osal_irq_restore(unsigned int key) { assert(key + 1 == irq_depth); irq_depth = key; }
@@ -58,11 +163,17 @@ int main(void)
     generation = 1;
     struct hi3372_pcm_sdu_binding b = {generation, HANDLE, offer};
     const audio_pcm_format fmt = {16000, 10000, 320, 16, 1, 1, 1};
+    struct hi3372_pcm_path path = {0};
+    assert(!hi3372_pcm_sdu_bind(&b, &fmt, &path));
+    path_transactions(&path);
+    b.member_handle ^= 0x100;
+    assert(!hi3372_pcm_sdu_bind(&b, &fmt, &path));
+    b.member_handle ^= 0x100;
     audio_pcm_format invalid = fmt; invalid.interval_us = 5000;
     input(HANDLE, 0, 320, 324, 328, false);
-    assert(!hi3372_pcm_sdu_bind(&b, &invalid));
-    assert(hi3372_pcm_sdu_bind(&b, &fmt));
-    assert(!hi3372_pcm_sdu_bind(&b, &fmt) && !hi3372_pcm_sdu_retired(generation));
+    assert(!hi3372_pcm_sdu_bind(&b, &invalid, &path));
+    assert(hi3372_pcm_sdu_bind(&b, &fmt, &path));
+    assert(!hi3372_pcm_sdu_bind(&b, &fmt, &path) && !hi3372_pcm_sdu_retired(generation));
     input(HANDLE+1, 0, 320, 324, 328, false);
     input(HANDLE, 0, 320, 324, 1, false);
     input(HANDLE, 0, 320, 324, 7, true);
@@ -97,10 +208,21 @@ int main(void)
            c.invalid_length == 3 && c.wrong_context == 1 && c.unsupported_fragment == 3 &&
            c.short_header == 1 && c.timestamped == 1 && c.stopping == 1 &&
            c.status[1] == 1 && c.status[2] == 1 && c.status[3] == 1);
-    assert(hi3372_pcm_sdu_retired(generation) && !hi3372_pcm_sdu_bind(&b, &fmt));
+    assert(hi3372_pcm_sdu_retired(generation) && !hi3372_pcm_sdu_bind(&b, &fmt, &path));
     input(HANDLE, 2, 320, 324, 328, false);
+    remove_rc = 12;
+    assert(!hi3372_pcm_path_remove(&path, generation) && path.state == HI3372_PATH_READY);
+    remove_rc = 0;
+    assert(hi3372_pcm_path_remove(&path, generation));
+    assert(!hi3372_pcm_path_current(&path, generation, HI3372_PCM_RX));
+    assert(result(&path, true, native_dir) == HI3372_PATH_CONFIRMED);
+    assert(path.state == HI3372_PATH_REMOVED);
     b.generation = ++generation;
-    assert(hi3372_pcm_sdu_bind(&b, &fmt));
+    assert(!hi3372_pcm_sdu_bind(&b, &fmt, &path));
+    path = (struct hi3372_pcm_path){0};
+    assert(hi3372_pcm_path_setup(&path, generation, &link, HI3372_PCM_RX, &test_codec));
+    assert(result(&path, false, native_dir) == HI3372_PATH_CONFIRMED);
+    assert(hi3372_pcm_sdu_bind(&b, &fmt, &path));
     expected_seq = 8000;
     input(HANDLE, expected_seq, 320, 324, 328, true);
     assert(hi3372_pcm_sdu_retired(generation));

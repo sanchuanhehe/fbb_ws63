@@ -55,11 +55,16 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False):
                 raise ValueError("unsupported Hi3372 DLI demultiplexer")
             if original["libbth_gle.a"] != "b770a1dcf59fda2093624e87f38f586d2b53b0ee3ab387b4536d9034df330780":
                 raise ValueError("unsupported Hi3372 Host SDU library")
-            for name in ("pcm_sdu.c", "pcm_sdu.h"):
+            for name in ("pcm_sdu.c", "pcm_sdu.h", "pcm_path.c", "pcm_path.h", "pcm_path_native.h"):
                 shutil.copyfile(HERE / "sdu" / name, main / name)
             add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/peer.c",
-                   "    ${CMAKE_CURRENT_SOURCE_DIR}/peer.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_sdu.c")
+                   "    ${CMAKE_CURRENT_SOURCE_DIR}/peer.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_sdu.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_path.c")
             flags.append("-Wl,--wrap=hci_tl_gle_recv_icb_data_proc")
+            # Keep the actual local path request, result and owner-facing lifecycle
+            # in the candidate for ABI inspection, even before it has a live AS.
+            for symbol in ("pcm_path_setup", "pcm_path_remove", "pcm_path_result", "pcm_path_cancel",
+                           "pcm_sdu_bind", "pcm_sdu_stop", "pcm_sdu_retired"):
+                flags.append("-Wl,-u,hi3372_" + symbol)
         if flags:
             add_at(stage / "build/cmake/build_linker.cmake", "    ${LINKFLAGS}\n",
                    "    ${LINKFLAGS}\n" + "\n".join("    " + flag for flag in flags) + "\n")
@@ -121,7 +126,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu):
     if ssap_db:
         sources += [HERE / "ssap" / n for n in ("overlay.py", "service_db.c", "service_db.h")]
     if host_sdu:
-        sources += [HERE / "sdu" / n for n in ("pcm_sdu.c", "pcm_sdu.h")]
+        sources += [HERE / "sdu" / n for n in ("pcm_sdu.c", "pcm_sdu.h", "pcm_path.c", "pcm_path.h", "pcm_path_native.h")]
     copied = stage / "application/melody/demo_bmic_rx/main"
     manifest = {"target": "demo_bmic_rx", "command": cmd, "sdk": {
         str(f.relative_to(stage)): sha(f) for f in files}, "output": {

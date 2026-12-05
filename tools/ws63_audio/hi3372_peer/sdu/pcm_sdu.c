@@ -18,12 +18,15 @@ static uint16_t le16(const uint8_t *p)
 }
 
 bool hi3372_pcm_sdu_bind(const struct hi3372_pcm_sdu_binding *binding,
-                         const audio_pcm_format *negotiated)
+                         const audio_pcm_format *negotiated, const struct hi3372_pcm_path *path)
 {
     if (!binding || !binding->generation || binding->member_handle > 0xfff || !binding->offer ||
         !negotiated || negotiated->sdu_bytes != PCM_BYTES || negotiated->interval_us != 10000 ||
         negotiated->sample_rate_hz != 16000 || negotiated->bits != 16 ||
         negotiated->channels != 1 || negotiated->signed_samples != 1 || negotiated->little_endian != 1)
+        return false;
+    if (!hi3372_pcm_path_current(path, binding->generation, HI3372_PCM_RX) ||
+        path->member_handle != binding->member_handle)
         return false;
     unsigned int irq = osal_irq_lock();
     bool ok = !rx.binding.generation && binding->generation > rx.last_generation;

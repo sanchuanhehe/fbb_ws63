@@ -81,3 +81,20 @@ sha256sum "$libs/libbth_gle.a" "$libs/libsle_service.a"
 "$bin/llvm-objdump" -dr gle_isom_core.c.obj
 "$bin/llvm-readelf" -rW sle_srv_isom.c.obj
 ```
+
+## 单播成员及本地 DLI 路径的控制边界
+
+2026-12-05，核对同一组 `demo_bmic_rx` 归档。Hi3372 的标准 AS 客户端对象在 `sle_as_asmc_operation_result_callback` 的相应分支调用 `sle_iso_set_group_param_v1`。`sle_as_iso_label_report_cbk` 在成员标识到达后调用 `sle_iso_create_member_connection`。服务端有对端建链请求和 `sle_iso_connect_response`。客户端和服务端分别配置本地数据路径。G/T 角色、音源/音宿和 Host 数据方向要分别记录。当前发现应用没有启动这条音频建链链路。
+
+| 本机指令与规范 | 实现与验收要求 |
+|---|---|
+| `sle_srv_isom.c.obj:sle_iso_get_link_hdl+0x18/+0x2e` 分别查组、查成员，+0x3e/+0x46 分别写 16 位组/成员句柄。`get_group_node_by_conn_id` 检查组 ID、连接类型、组中存在父连接，随后 `get_member_info` 按成员 ID 查找 | 用同一条真实成员建立记录中的父连接、类型、组及成员 ID。先在单对单会话核对，分别保存完整句柄。这个查询本身没有鉴权，也没有报告 Host 路径或音频状态 |
+| `ssf_as_client.c.obj:sle_bind_member_hdl_to_ep_info+0x40` 调用上述查询。+0x64 后读取成员结果的低字节并放入其私有端点信息 | 从截断的私有字段无法恢复完整的 DLI 成员句柄。公开 TWS 绑定事件还缺少 PCM 单播连接和数据路径身份 |
+| T/XS 10003 §8.10.13、§8.10.14 定义本地 0x280D／0x280E。方向 0 为 Host→Controller，1 为 Controller→Host。0x280D 的路径 ID 0 为 DLI | 同一块板双向传输要分别完成输入和输出路径。对端也按自己的数据方向配置。提供同代的真实本地 DLI 编码配置，保留其编码、控制器时延和参数。不能从 AS 的 PCM 能力编号单独确定 Controller 的编码号 |
+| `ssf_as_server.c.obj:sle_as_server_switch_data_path+0xa2…0xc2` 使用 24 B 模板，字节 0、1 是 00 01。内部 +0x120 只准备前三个调用参数。`sle_srv_isom.c.obj:sle_iso_set_data_path+0x60…0x94` 搬运配置字段，`gle_aa_iso_con_ui.c.obj:gle_aa_iso_set_data_path+0x20…0x2c` 把方向和路径 ID 写入命令偏移 2、3 | 该服务端分支选择输入方向的供应商路径 1。它本身无法证明主机可用路径 0。适配器 `pcm_path.c` 通过原厂建路、撤路入口分别选择本地已协商的方向，固定请求 DLI 路径 0。指令执行状态仍需原厂异步事件 |
+| `sle_srv_isom.c.obj:btsrv_handle_sle_iso_connection_msg+0x31e/+0x330` 选择全局表第 8/9 槽，成功经 +0x3d8/+0x3e8→+0x40e 带回组、类型、父连接/成员、方向、状态。失败经 +0x340 可能只有方向和错误码，身份指针为 NULL。完成中没有路径 ID 或本地事务代次 | 单一 AS 所有者按序保留真实请求和原始回调。匹配代次、操作、方向、成员身份并复查原厂句柄后才发布 READY/REMOVED。匿名失败留待原所有者故障隔离；禁止把它记入任意成员，或者清空仍可能在途的资源 |
+| `subprocess_iso.c.obj:sle_iso_set_data_path_cbk+0x04` 遇到错误即返回，+0x34…+0x42 调上级钩子时把第四个参数改为常量 1 | 单凭 BGS 钩子无法确认本地 RX 方向、原始错误及 DLI 路径。接入点是已有单一 ISO owner 的原始第 8/9 槽，需在转发时携带属于该操作的记录。原表仅有一份，单独注册数据回调会覆盖其他协议事件 |
+
+`sdu/pcm_path.c` 将两方向的配置/移除、暂存的本地安装身份与 ICB 绑定连接起来。建路请求被接受时，新记录仍在 SETTING。取消后即使随后收到成功，也只允许撤销，不允许启用 PCM；对端复位和超时仍须由连接所有者确认整个旧成员和事件队列静止。标准端点状态、DLI 方向确认和真机 0xa4 数据属于三个独立观测点。当前 AS 默认入口没有发起真实 OPEN，没有完成编解码号与 Controller 配置的实板核实，不发布 PCM 能力。双向 PCM、STOP 后复用和无线互通仍需实板验证。
+
+重现所用归档、对象 SHA、对象反汇编及命令在 `artifacts/ws63-audio/hi3372-host-sdu-20261205-r1/manifest.json` 及其同目录。SDK/RV32 构建使用工具 README 中的命令，增加 `check_link.py --paths` 核对最终指令实际调用的路由。软件测试输入使用人工设置的 codec 与句柄，未将其作为产品候选参数。
