@@ -1,4 +1,7 @@
 #include "peer_connect.h"
+#ifdef HI3372_DISCOVER_SERVICES
+#include "peer_services.h"
+#endif
 #include "audio_device_info.h"
 #include "sle_connection_manager.h"
 #include "soc_osal.h"
@@ -68,12 +71,18 @@ static void state_changed(uint16_t conn_id, const sle_addr_t *address, sle_acb_s
         record.connected_generation = record.generation;
         record.pair_state_at_connect = pair;
         record.phase = close_late ? DISCONNECTING : CONNECTED;
+#ifdef HI3372_DISCOVER_SERVICES
+        if (!close_late) hi3372_services_up(record.generation, conn_id, address, pair);
+#endif
     } else if (address && target_address(address->type, address->addr) && state == SLE_ACB_STATE_DISCONNECTED &&
                (pending || (owns_link && conn_id == record.conn_id))) {
         ++record.disconnected;
         record.disconnect_id = conn_id;
         record.disconnect_reason = reason;
         record.phase = DISCONNECTED;
+#ifdef HI3372_DISCOVER_SERVICES
+        hi3372_services_down();
+#endif
     } else {
         ++record.unmatched_callbacks;
     }
@@ -101,6 +110,9 @@ static void decline_pair(uint16_t conn_id, const sle_addr_t *address)
 void hi3372_peer_connection_init(void)
 {
     static sle_connection_callbacks_t callbacks = {.connect_state_changed_cb = state_changed, .pair_request_cb = decline_pair};
+#ifdef HI3372_DISCOVER_SERVICES
+    hi3372_services_init(&callbacks);
+#endif
     record.magic = 0x434d4350u;
     record.version = 1;
     record.size = sizeof(record);
@@ -134,6 +146,14 @@ void hi3372_peer_connect_after_scan(bool scan_complete, uint32_t matched_slot)
     record.generation = 1;
     record.phase = CONNECTING;
     osal_irq_restore(irq);
+#ifdef HI3372_DISCOVER_SERVICES
+    if (!hi3372_services_prepare()) {
+        irq = osal_irq_lock();
+        record.phase = REGISTER_FAILED;
+        osal_irq_restore(irq);
+        return;
+    }
+#endif
     uint32_t rc = sle_connect_remote_device(&target);
     irq = osal_irq_lock();
     record.connect_rc = rc;
@@ -153,7 +173,11 @@ void hi3372_peer_connect_after_scan(bool scan_complete, uint32_t matched_slot)
         record.cancel_rc = rc;
         osal_irq_restore(irq);
     } else {
+#ifdef HI3372_DISCOVER_SERVICES
+        hi3372_services_observe();
+#else
         for (unsigned t = 0; t < OBSERVE_MS && phase() == CONNECTED; t += POLL_MS) osal_msleep(POLL_MS);
+#endif
         irq = osal_irq_lock();
         bool drop = record.phase == CONNECTED;
         if (drop) record.phase = DISCONNECTING;
@@ -162,7 +186,12 @@ void hi3372_peer_connect_after_scan(bool scan_complete, uint32_t matched_slot)
     }
     for (unsigned t = 0; t < CLEANUP_WAIT_MS; t += POLL_MS) {
         uint32_t state = phase();
-        if (state != DISCONNECTING && state != CANCELLING) return;
+        if (state != DISCONNECTING && state != CANCELLING) {
+#ifdef HI3372_DISCOVER_SERVICES
+            if (state == DISCONNECTED || state == REQUEST_REJECTED) hi3372_services_retire();
+#endif
+            return;
+        }
         osal_msleep(POLL_MS);
     }
     irq = osal_irq_lock();

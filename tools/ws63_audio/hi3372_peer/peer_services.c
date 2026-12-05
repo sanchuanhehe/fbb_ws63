@@ -1,0 +1,243 @@
+/* The headset SDK omits sle_ssap_client.h. These declarations cover the
+ * primary-discovery ABI in the fingerprinted demo_bmic_rx libbth_gle only. */
+#include "peer_services.h"
+#include "sle_ssap_stru.h"
+#include "sle_errcode.h"
+#include "soc_osal.h"
+#include <stddef.h>
+#include <string.h>
+
+typedef struct { uint16_t start, end; sle_uuid_t uuid; } native_service;
+typedef struct { uint8_t type; uint16_t start, end; sle_uuid_t uuid; uint8_t reserved; } native_find;
+typedef struct { uint8_t type; sle_uuid_t uuid; } native_completion;
+typedef struct {
+    void (*found)(uint8_t, uint16_t, native_service *, errcode_t);
+    void (*property)(void);
+    void (*complete)(uint8_t, uint16_t, native_completion *, errcode_t);
+    void (*unused_rw[3])(void);
+    void (*exchange)(uint8_t, uint16_t, ssap_exchange_info_t *, errcode_t);
+    void (*unused_async[4])(void);
+} native_callbacks;
+_Static_assert(offsetof(native_find, start) == 2 && offsetof(native_find, uuid) == 6, "native SSAP request");
+_Static_assert(offsetof(native_service, uuid) == 4, "native SSAP service result");
+#if UINTPTR_MAX == UINT32_MAX
+_Static_assert(sizeof(native_callbacks) == 44 && offsetof(native_callbacks, complete) == 8 &&
+               offsetof(native_callbacks, exchange) == 24, "pinned headset SSAP callbacks");
+#endif
+extern errcode_t ssapc_register_client(sle_uuid_t *, uint8_t *);
+extern errcode_t ssapc_unregister_client(uint8_t);
+extern errcode_t ssapc_register_callbacks(native_callbacks *);
+extern errcode_t ssapc_find_structure(uint8_t, uint16_t, native_find *);
+extern errcode_t ssapc_exchange_info_req(uint8_t, uint16_t, ssap_exchange_info_t *);
+extern void uuid_setu2(sle_uuid_t *, uint16_t);
+
+enum service_phase { IDLE, LINK, EXCHANGE, PAIR, FIND, FOUND, FAILED, TIMED_OUT, LOST_LINK };
+typedef struct {
+    uint32_t magic, version, size, generation, conn, active, phase;
+    uint32_t callbacks_rc, register_rc, client, unregister_rc;
+    uint32_t exchange_rc, exchange_events, exchange_status, mtu, ssap_version;
+    uint32_t initial_pair_state, pair_rc, offers, confirm_rc, paired, pair_status;
+    uint32_t authenticated, auth_status, auth_info_present;
+    uint32_t find_rc, results, invalid, completed, complete_status, complete_type;
+    uint32_t as_start, as_end, ap_start, ap_end, stale;
+} service_record;
+service_record hi3372_pcm_services_record;
+#define data hi3372_pcm_services_record
+static sle_addr_t target;
+static sle_uuid_t as_service, ap_service;
+static bool peer_owned(uint16_t conn, const sle_addr_t *peer)
+{
+    return data.active && conn == data.conn && peer && peer->type == target.type &&
+           !memcmp(peer->addr, target.addr, sizeof(target.addr));
+}
+static bool client_owned(uint8_t client, uint16_t conn, enum service_phase expected)
+{
+    return data.active && data.client == client && data.conn == conn && data.phase == (uint32_t)expected;
+}
+
+static void pair_offer(uint16_t conn, const sle_addr_t *peer)
+{
+    unsigned irq = osal_irq_lock();
+    bool owned = peer_owned(conn, peer) && data.phase >= LINK && data.phase <= PAIR && !data.offers;
+    if (owned) ++data.offers; else ++data.stale;
+    osal_irq_restore(irq);
+    if (owned) {
+        errcode_t rc = sle_set_pair_request_result(conn, SLE_PARIR_REQUEST_CONFIRM_ACCEPT);
+        irq = osal_irq_lock();
+        data.confirm_rc = rc;
+        if (data.active && rc) data.phase = FAILED;
+        osal_irq_restore(irq);
+    }
+}
+
+static void paired(uint16_t conn, const sle_addr_t *peer, errcode_t status)
+{
+    unsigned irq = osal_irq_lock();
+    if (peer_owned(conn, peer) && data.phase >= LINK && data.phase <= PAIR) {
+        ++data.paired;
+        data.pair_status = status;
+        if (status) data.phase = FAILED;
+    } else ++data.stale;
+    osal_irq_restore(irq);
+}
+
+static void authenticated(uint16_t conn, const sle_addr_t *peer, errcode_t status, const sle_auth_info_evt_t *info)
+{
+    unsigned irq = osal_irq_lock();
+    if (peer_owned(conn, peer) && data.phase >= LINK && data.phase <= PAIR) {
+        ++data.authenticated;
+        data.auth_status = status;
+        data.auth_info_present = (info != NULL);
+        if (status || !info) data.phase = FAILED;
+    } else ++data.stale;
+    osal_irq_restore(irq);
+}
+
+static void exchanged(uint8_t client, uint16_t conn, ssap_exchange_info_t *p, errcode_t status)
+{
+    unsigned irq = osal_irq_lock();
+    if (client_owned(client, conn, EXCHANGE) && !data.exchange_events) {
+        ++data.exchange_events;
+        data.exchange_status = status;
+        if (p) { data.mtu = p->mtu_size; data.ssap_version = p->version; }
+        if (status || !p || !p->mtu_size || !p->version) data.phase = FAILED;
+    } else ++data.stale;
+    osal_irq_restore(irq);
+}
+
+static void found(uint8_t client, uint16_t conn, native_service *p, errcode_t status)
+{
+    unsigned irq = osal_irq_lock();
+    if (!client_owned(client, conn, FIND)) {
+        ++data.stale;
+    } else if (status || !p || !p->start || p->end < p->start) {
+        ++data.invalid;
+        data.phase = FAILED;
+    } else {
+        ++data.results;
+        uint32_t *range = NULL;
+        if (!memcmp(&p->uuid, &as_service, sizeof(sle_uuid_t))) range = &data.as_start;
+        if (!memcmp(&p->uuid, &ap_service, sizeof(sle_uuid_t))) range = &data.ap_start;
+        if (range) {
+            if (*range) { ++data.invalid; data.phase = FAILED; }
+            else if (range == &data.as_start) { data.as_start = p->start; data.as_end = p->end; }
+            else { data.ap_start = p->start; data.ap_end = p->end; }
+        }
+    }
+    osal_irq_restore(irq);
+}
+
+static void complete(uint8_t client, uint16_t conn, native_completion *p, errcode_t status)
+{
+    unsigned irq = osal_irq_lock();
+    if (client_owned(client, conn, FIND)) {
+        ++data.completed;
+        data.complete_status = status;
+        if (p) data.complete_type = p->type;
+        bool end = !status || status == SSAP_ERRCODE_ATTRIBUTE_NOT_FOUND || status == ERRCODE_SSAP_ENTRIES_NOT_FOUND;
+        bool separated = data.as_end < data.ap_start || data.ap_end < data.as_start;
+        bool valid = p && p->type == SSAP_FIND_TYPE_PRIMARY_SERVICE && end && !data.invalid &&
+                     data.as_start && data.ap_start && separated;
+        data.phase = valid ? FOUND : FAILED;
+    } else ++data.stale;
+    osal_irq_restore(irq);
+}
+
+void hi3372_services_init(sle_connection_callbacks_t *callbacks)
+{
+    data.magic = 0x44534350u;
+    data.version = 1;
+    data.size = sizeof(data);
+    data.conn = data.client = data.register_rc = data.unregister_rc = data.callbacks_rc = UINT32_MAX;
+    data.exchange_rc = data.exchange_status = data.pair_rc = data.confirm_rc = data.pair_status = UINT32_MAX;
+    data.auth_status = data.find_rc = data.complete_status = data.complete_type = UINT32_MAX;
+    callbacks->pair_request_cb = pair_offer;
+    callbacks->auth_complete_cb = authenticated;
+    callbacks->pair_complete_cb = paired;
+}
+
+bool hi3372_services_prepare(void)
+{
+    static native_callbacks callbacks = {.found = found, .complete = complete, .exchange = exchanged};
+    sle_uuid_t owner = {.len = 16, .uuid = {0x33,0x72,0x50,0x43,0x4d,0x2d,0x53,0x53,0x41,0x50,1,0,0,0,0,1}};
+    uint8_t client = UINT8_MAX;
+    uuid_setu2(&as_service, 0x0605);
+    uuid_setu2(&ap_service, 0x0606);
+    data.register_rc = ssapc_register_client(&owner, &client);
+    if (!data.register_rc) {
+        data.client = client;
+        data.callbacks_rc = ssapc_register_callbacks(&callbacks);
+    }
+    if (data.register_rc || data.callbacks_rc) {
+        data.phase = FAILED;
+        if (!data.register_rc) hi3372_services_retire();
+        return false;
+    }
+    return true;
+}
+void hi3372_services_up(uint32_t generation, uint16_t conn, const sle_addr_t *peer, sle_pair_state_t pair)
+{
+    data.generation = generation;
+    data.conn = conn;
+    target = *peer;
+    data.initial_pair_state = pair;
+    data.active = 1;
+    data.phase = LINK;
+}
+void hi3372_services_down(void)
+{
+    data.active = 0;
+    if (data.phase >= LINK && data.phase <= FIND) data.phase = LOST_LINK;
+}
+
+void hi3372_services_observe(void)
+{
+    enum { BUDGET_MS = 10000, STEP_MS = 10 };
+    for (unsigned t = 0; t < BUDGET_MS; t += STEP_MS) {
+        enum { WAIT, SEND_EXCHANGE, SEND_PAIR, SEND_FIND } action = WAIT;
+        unsigned irq = osal_irq_lock();
+        if (!data.active || data.phase >= FOUND) { osal_irq_restore(irq); return; }
+        uint8_t client = (uint8_t)data.client;
+        uint16_t conn = (uint16_t)data.conn;
+        if (data.phase == LINK) {
+            data.phase = EXCHANGE;
+            action = SEND_EXCHANGE;
+        } else if (data.phase == EXCHANGE && data.exchange_events) {
+            data.phase = PAIR;
+            if (data.initial_pair_state == SLE_PAIR_NONE && !data.offers && !data.paired && !data.authenticated)
+                action = SEND_PAIR;
+        } else if (data.phase == PAIR && (data.paired || data.initial_pair_state == SLE_PAIR_PAIRED) &&
+                   data.authenticated && data.auth_info_present) {
+            data.phase = FIND;
+            action = SEND_FIND;
+        }
+        osal_irq_restore(irq);
+
+        errcode_t rc = ERRCODE_SUCC;
+        if (action == SEND_EXCHANGE) {
+            ssap_exchange_info_t info = {.mtu_size = 251, .version = 0x0101};
+            rc = ssapc_exchange_info_req(client, conn, &info);
+        } else if (action == SEND_PAIR) {
+            rc = sle_pair_remote_device(&target);
+        } else if (action == SEND_FIND) {
+            native_find req = {.type = SSAP_FIND_TYPE_PRIMARY_SERVICE, .start = 1, .end = UINT16_MAX};
+            rc = ssapc_find_structure(client, conn, &req);
+        }
+        irq = osal_irq_lock();
+        if (action == SEND_EXCHANGE) data.exchange_rc = rc;
+        if (action == SEND_PAIR) data.pair_rc = rc;
+        if (action == SEND_FIND) data.find_rc = rc;
+        if (rc && data.active) data.phase = FAILED;
+        osal_irq_restore(irq);
+        osal_msleep(STEP_MS);
+    }
+    unsigned irq = osal_irq_lock();
+    if (data.active && data.phase < FOUND) data.phase = TIMED_OUT;
+    osal_irq_restore(irq);
+}
+
+void hi3372_services_retire(void)
+{
+    if (data.client != UINT32_MAX && data.unregister_rc == UINT32_MAX)
+        data.unregister_rc = ssapc_unregister_client((uint8_t)data.client);
+}

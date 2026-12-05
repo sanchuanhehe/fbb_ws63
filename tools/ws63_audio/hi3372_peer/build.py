@@ -24,7 +24,8 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False):
+def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, discover=False):
+    connect_309 = connect_309 or discover
     if output.is_relative_to(sdk) or sdk.is_relative_to(output):
         raise ValueError("SDK and output must be separate directories")
     output.mkdir(parents=True, exist_ok=False)
@@ -53,6 +54,13 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False):
             add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/peer.c",
                    "    ${CMAKE_CURRENT_SOURCE_DIR}/peer.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/peer_connect.c")
             add_at(main / "peer.c", '#include "soc_osal.h"', '#define HI3372_PCM_CONNECT_309 1\n#include "soc_osal.h"')
+        if discover:
+            for name in ("peer_services.c", "peer_services.h"):
+                shutil.copyfile(HERE / name, main / name)
+            add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_connect.c",
+                   "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_connect.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/peer_services.c")
+            add_at(main / "peer_connect.c", '#include "peer_connect.h"',
+                   '#define HI3372_DISCOVER_SERVICES 1\n#include "peer_connect.h"')
         libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
         original = {f.name: sha(f) for f in (libs / "libsle_service.a", libs / "libbth_gle.a", libs / "libbt_all.a", libs / "libbg_common.a")}
         if ssap_db:
@@ -86,7 +94,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False):
         if flags:
             add_at(stage / "build/cmake/build_linker.cmake", "    ${LINKFLAGS}\n",
                    "    ${LINKFLAGS}\n" + "\n".join("    " + flag for flag in flags) + "\n")
-        build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309)
+        build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover)
 
 
 def compile_in(main):
@@ -116,7 +124,7 @@ def compile_in(main):
            "    ux_at_cmd_init();\n    extern void hi3372_pcm_peer_init(void);\n    hi3372_pcm_peer_init();")
 
 
-def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309):
+def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -143,6 +151,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309):
     sources = [HERE / n for n in ("peer.c", "capability.c", "capability.h", "build.py")]
     if connect_309:
         sources += [HERE / n for n in ("peer_connect.c", "peer_connect.h")]
+    if discover:
+        sources += [HERE / n for n in ("peer_services.c", "peer_services.h")]
     if ssap_db:
         sources += [HERE / "ssap" / n for n in ("overlay.py", "service_db.c", "service_db.h")]
     if host_sdu:
@@ -159,6 +169,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309):
         "native_discovery_header": sha(copied / "sle_device_discovery.h"),
         "overlay": {str(p.relative_to(HERE)): sha(p) for p in sources}}
     manifest["connect_309"] = connect_309
+    manifest["discover_services_309"] = discover
     if connect_309:
         manifest["native_connection_header"] = sha(copied / "sle_connection_manager.h")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -172,5 +183,6 @@ if __name__ == "__main__":
     p.add_argument("--ssap-db", action="store_true", help="link the pinned standard SSF database adapter")
     p.add_argument("--host-sdu", action="store_true", help="link the pinned Host DLI SDU adapter")
     p.add_argument("--connect-309", action="store_true", help="connect once to the observed standard WS63 309 endpoint")
+    p.add_argument("--discover-services-309", action="store_true", help="enable native pairing and remote primary-service discovery after connection")
     a = p.parse_args()
-    build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309)
+    build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309, a.discover_services_309)

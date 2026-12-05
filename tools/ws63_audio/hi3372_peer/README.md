@@ -197,3 +197,28 @@ ACPU 的物理区域为 `[0x2d000,0x145000)`，D2 使用 XIP 地址 `0x7002d000`
 现场输出保存原始串口字节、各阶段事件和整段读回。FOTA 探针在写测试数据前实时检查全 FF；完成帧后若全长内容不匹配，仍执行一次规定的原 FF 恢复并保留失败。如果串口或接收状态不明，脚本报错退出。恢复时先重新确认原厂 loader 和同一区域的整个导出，再使用 `scratch --recover-from` 或 ACPU 的 `apply restore --verified-partial` 指定该次失败现场的导出文件。脚本会再次读取并匹配，地址与恢复内容均固定。应用启动和跨芯片连接另行验收。主机情景测试使用 `python3 -m unittest discover -s "$peer" -p test_loader_download.py`。
 
 冻结的 Loaderboot 在 D2 数据接收路径中先输出诊断文字。`0x211bc–0x211ca` 打印 `Ready for download`，随后调用 `0x216b4` 生成带 CRC 的 SEBOOT 应答。进入 YMODEM 后，`0x21a7c–0x21a8c` 发送字节 0x43。工具在 35 秒内最多读取 2048 次、单个诊断行最多 256 字节，按 CR/LF 或 SEBOOT 起始符划定文本边界。收到有效成功应答后才等待 YMODEM 请求。在已证实的控制字位置，如果 C 的后面紧跟可打印字符，则继续读作诊断行。失败应答及损坏的 CRC 保留在原始 UART，并中止传输。
+
+### Hi3372 客户端配对与远端主服务发现
+
+`--discover-services-309` 复用 `--connect-309` 的有界扫描、地址及表 89 筛选和单次连接。在连接前注册本机 SSAP 客户端。连接后依次尝试原厂信息交换、正常配对/认证和远端主服务发现，观察 10 秒后沿既有路径断开。正常配对可能使原厂栈保存绑定。本工具只构建文件。实际运行候选才会发起这些无线操作。本地客户端、同一板的连接号和当前启动的代次一起限定回调。查询前须在本次连接收到正式成功的认证回调，已绑定分支另记录连接回调的 PAIRED 状态。没有本次认证回调会保留超时。
+
+```sh
+sdk=../hi3372/headset
+peer=tools/ws63_audio/hi3372_peer
+audio=src/application/ws63/ws63_audio
+~/.hs-fbb/venv/bin/python3 "$peer/build.py" "$sdk" artifacts/ws63-audio/hi3372-native-discovery-rebuild --discover-services-309 -j 10
+nm -S artifacts/ws63-audio/hi3372-native-discovery-rebuild/application.elf | rg ' hi3372_pcm_(connection|services)_record$'
+python3 "$peer/read_connection.py" --services <services-record.bin>
+clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -DHI3372_DISCOVER_SERVICES \
+  -I"$sdk/include" -I"$sdk/include/osal" -I"$sdk/include/middleware/services/bts/sle" \
+  -I../hi3372/microphone/include/middleware/services/bts/sle -I"$audio/core" -I"$audio/include" \
+  "$peer/test_peer_services.c" "$peer/peer_connect.c" "$audio/core/audio_device_info.c" \
+  "$audio/core/audio_service_wire.c" "$audio/core/audio_pcm.c" -o /tmp/hi3372-peer-services-test
+for case_id in a b c d e f g h i j k l m; do
+  ASAN_OPTIONS=detect_leaks=0 /tmp/hi3372-peer-services-test "$case_id" >"/tmp/hi3372-peer-case-$case_id.bin" || exit 1
+done
+```
+
+`hi3372_pcm_services_record` 是 144 字节小端记录。用同一轮 ELF 的符号地址读取，阶段、原厂调用返回、逐服务回调、发现完成和客户端注销结果分别保留。未调用项的状态值为 UINT32_MAX。回调只记公开 UUID 命中的句柄范围、服务数量、协商的 MTU/版本及认证事件是否带参数。密钥由原厂安全栈管理。检查物理链路断开还须同轮 v1 connection record；清理未确认时客户端保留，避免复用仍在途的客户端 ID。实际音频能力需继续读访问点和属性。
+
+冻结候选与主机夹具快照在 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-discover-309-r1/`。复核该版本的对象布局可使用同一目录 `abi/` 下的对象、反汇编及链接符号，或在临时目录用 `ar p libbth_gle.a gle_sample_ssap_client.c.obj` 和 `ar p libbth_gle.a sle_srv_ssap_client.c.obj` 提取后运行 SDK 的 `llvm-objdump -dr`。本候选未执行实板配对、服务查询或 PCM。

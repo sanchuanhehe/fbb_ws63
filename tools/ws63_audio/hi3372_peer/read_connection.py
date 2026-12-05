@@ -25,7 +25,28 @@ def decode(data):
     return dict(record, phase_name=PHASES[record["phase"]], address_type=addr_type, address_sdk=addr.hex())
 
 
+SERVICE_FIELDS = (
+    "magic version size generation conn active phase callbacks_rc register_rc client unregister_rc "
+    "exchange_rc exchange_events exchange_status mtu ssap_version initial_pair_state pair_rc offers confirm_rc "
+    "paired pair_status authenticated auth_status auth_info_present find_rc results invalid completed "
+    "complete_status complete_type as_start as_end ap_start ap_end stale"
+).split()
+SERVICE_PHASES = ("idle", "link", "exchange", "pair", "find", "found", "failed", "timed_out", "lost_link")
+
+
+def decode_services(raw):
+    layout = struct.Struct(f"<{len(SERVICE_FIELDS)}I")
+    if len(raw) != layout.size:
+        raise ValueError("incomplete Hi3372 remote service snapshot")
+    s = dict(zip(SERVICE_FIELDS, layout.unpack(raw)))
+    if (s["magic"], s["version"], s["size"]) != (0x44534350, 1, layout.size) or s["phase"] >= len(SERVICE_PHASES):
+        raise ValueError("unsupported Hi3372 remote service snapshot")
+    return dict(s, phase_name=SERVICE_PHASES[s["phase"]])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("record", type=Path)
-    print(json.dumps(decode(parser.parse_args().record.read_bytes()), indent=2))
+    parser.add_argument("--services", action="store_true", help="decode the distinct Hi3372 SSAP primary discovery record")
+    args = parser.parse_args()
+    print(json.dumps((decode_services if args.services else decode)(args.record.read_bytes()), indent=2))
