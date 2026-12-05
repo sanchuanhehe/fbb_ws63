@@ -6,15 +6,25 @@
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
+#ifdef HI3372_READ_CAPABILITIES
+#include "peer_capabilities.h"
+#endif
 
 typedef struct { uint16_t start, end; sle_uuid_t uuid; } native_service;
-typedef struct { uint8_t type; uint16_t start, end; sle_uuid_t uuid; uint8_t reserved; } native_find;
-typedef struct { uint8_t type; sle_uuid_t uuid; } native_completion;
 typedef struct {
     void (*found)(uint8_t, uint16_t, native_service *, errcode_t);
+#ifdef HI3372_READ_CAPABILITIES
+    void (*property)(uint8_t, uint16_t, native_property *, errcode_t);
+#else
     void (*property)(void);
+#endif
     void (*complete)(uint8_t, uint16_t, native_completion *, errcode_t);
+#ifdef HI3372_READ_CAPABILITIES
+    void (*read)(uint8_t, uint16_t, native_read *, errcode_t);
+    void (*unused_rw[2])(void);
+#else
     void (*unused_rw[3])(void);
+#endif
     void (*exchange)(uint8_t, uint16_t, ssap_exchange_info_t *, errcode_t);
     void (*unused_async[4])(void);
 } native_callbacks;
@@ -27,9 +37,7 @@ _Static_assert(sizeof(native_callbacks) == 44 && offsetof(native_callbacks, comp
 extern errcode_t ssapc_register_client(sle_uuid_t *, uint8_t *);
 extern errcode_t ssapc_unregister_client(uint8_t);
 extern errcode_t ssapc_register_callbacks(native_callbacks *);
-extern errcode_t ssapc_find_structure(uint8_t, uint16_t, native_find *);
 extern errcode_t ssapc_exchange_info_req(uint8_t, uint16_t, ssap_exchange_info_t *);
-extern void uuid_setu2(sle_uuid_t *, uint16_t);
 
 enum service_phase { IDLE, LINK, EXCHANGE, PAIR, FIND, FOUND, FAILED, TIMED_OUT, LOST_LINK };
 typedef struct {
@@ -130,6 +138,13 @@ static void found(uint8_t client, uint16_t conn, native_service *p, errcode_t st
 static void complete(uint8_t client, uint16_t conn, native_completion *p, errcode_t status)
 {
     unsigned irq = osal_irq_lock();
+#ifdef HI3372_READ_CAPABILITIES
+    if (client_owned(client, conn, FOUND)) {
+        hi3372_caps_complete_locked(client, conn, p, status);
+        osal_irq_restore(irq);
+        return;
+    }
+#endif
     if (client_owned(client, conn, FIND)) {
         ++data.completed;
         data.complete_status = status;
@@ -158,7 +173,11 @@ void hi3372_services_init(sle_connection_callbacks_t *callbacks)
 
 bool hi3372_services_prepare(void)
 {
-    static native_callbacks callbacks = {.found = found, .complete = complete, .exchange = exchanged};
+    static native_callbacks callbacks = {.found = found, .complete = complete, .exchange = exchanged
+#ifdef HI3372_READ_CAPABILITIES
+        , .property = hi3372_caps_property, .read = hi3372_caps_read
+#endif
+    };
     sle_uuid_t owner = {.len = 16, .uuid = {0x33,0x72,0x50,0x43,0x4d,0x2d,0x53,0x53,0x41,0x50,1,0,0,0,0,1}};
     uint8_t client = UINT8_MAX;
     uuid_setu2(&as_service, 0x0605);
@@ -186,6 +205,9 @@ void hi3372_services_up(uint32_t generation, uint16_t conn, const sle_addr_t *pe
 }
 void hi3372_services_down(void)
 {
+#ifdef HI3372_READ_CAPABILITIES
+    hi3372_caps_down_locked();
+#endif
     data.active = 0;
     if (data.phase >= LINK && data.phase <= FIND) data.phase = LOST_LINK;
 }
@@ -196,6 +218,15 @@ void hi3372_services_observe(void)
     for (unsigned t = 0; t < BUDGET_MS; t += STEP_MS) {
         enum { WAIT, SEND_EXCHANGE, SEND_PAIR, SEND_FIND } action = WAIT;
         unsigned irq = osal_irq_lock();
+#ifdef HI3372_READ_CAPABILITIES
+        if (data.active && data.phase == FOUND) {
+            hi3372_caps_begin_locked(data.generation, (uint8_t)data.client, (uint16_t)data.conn);
+            osal_irq_restore(irq);
+            hi3372_caps_query((uint16_t)data.as_start, (uint16_t)data.as_end,
+                              (uint16_t)data.ap_start, (uint16_t)data.ap_end);
+            return;
+        }
+#endif
         if (!data.active || data.phase >= FOUND) { osal_irq_restore(irq); return; }
         uint8_t client = (uint8_t)data.client;
         uint16_t conn = (uint16_t)data.conn;

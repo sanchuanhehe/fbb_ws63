@@ -166,3 +166,11 @@ python3 tools/ws63_audio/hi3372_peer/read_record.py "$trial/observed-3372/discov
 python3 tools/ws63_audio/hi3372_peer/read_connection.py "$trial/observed-3372/connection.bin"
 python3 tools/ws63_audio/hi3372_peer/compare_discovery.py "$trial/observe" "$trial/observed-3372/discovery.bin"
 ```
+
+### 读取已认证对端的音源、音宿及 PCM 能力
+
+`native-caps-309-r1` 将同一 Hi3372 客户端的鉴权、0605/0606 主服务发现一直连接到原厂属性发现、按句柄读取和两个方向的格式交集。它保存对端给出的访问点、组、能力和用途句柄。仅访问经本次成功鉴权的连接；在途读只有一个，回调必须匹配真实客户端、连接、句柄及属性值类型。缓存最多保留 32 项和 1024 B，各项值至多 128 B，属于本适配器预算。远端多种编码或额外可选属性通过共享选择器检查。内存借用只持续到原厂回调返回。
+
+十个 ASan/UBSan 主机场景执行实际 C 适配器和共享选择器，模拟原厂属性/读回调。双向夹具在十个属性中实际读八个值，选中对端音宿 AP42、源 AP91；仅有音宿的场景分别输出 TX 可用、RX 不支持。其余场景覆盖错误组引用、提交拒绝、读超时、错误句柄、重复属性、超长值、重复回调和断链。既有十三个初级查询夹具的结果与原记录逐字节一致。
+
+`demo_bmic_rx` SDK 完整链接并签名。源、对象库及镜像清单、ELF、各夹具的原始及解码记录在 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-caps-309-r1/`，签名应用 SHA-256 为 `0e90928cd6225682d3a07efeecbda8a1da39ffc98cc0fa63d199db3e7dea1c29`，大小 1152864 B，超过上一阶段应用写入窗口。该候选未进入烧录版本清单。实板查询、选中 AP 后的标准 CONFIGURE、实际 ISO 路径及 PCM 收发仍待验证。实现、SDK ABI 接点与复现命令见 [工具说明](../../tools/ws63_audio/hi3372_peer/README.md)。

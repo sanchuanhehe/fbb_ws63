@@ -244,3 +244,29 @@ python3 "$peer/loader_download.py" "$backup" "$candidate" --from-connect "$paren
 已冻结结果在 `loader-connect-to-discover-r2/`。其 `manifest.json` 记录两份 FWPKG 及实际传输内容哈希，`sectors.json` 保存逐扇区前后摘要，`independent-r1.json` 对照实际 B4 回读逐扇区复核。安装包 SHA-256 为 `938d29cce3bf0404971667450b253bb3c1cdbc5003be0b0b526885559643c797`；恢复包和第一张候选使用的原安装包逐字节相同。
 
 设备阶段沿用同一脚本的 `apply install` 和 `apply restore`，二者均在 `apply` 前给出相同的 `--from-connect "$parent"`。安装前会从 P2 再次读取整个前任范围并逐字节比较，恢复前则检查整个服务发现候选；每次操作在写入后都要再次回读相同范围。两份包与源码冻结时，第二张候选尚未上板。
+
+### 读取对端音源与音宿能力
+
+`--read-capabilities-309` 在同一客户端完成鉴权和主服务发现后，按对端返回的 0605、0606 起止句柄依次枚举属性，再按实际句柄一次读取一个属性值。复用 `audio_service_peer.c` 的表 2 访问点、表 25/26 组引用及 PCM 能力/用途解析，分别查找本端发往对端音宿、本端接收对端音源的 16 kHz、16 bit、单声道、10 ms/320 B 交集。公开能力、CONFIGURE、ISO 或 PCM 提交不由这项只读查询触发。已冻结的初级服务发现候选仍使用原入口。
+
+SDK sample 对象 `gle_sample_ssap_client.c.obj:sle_sample_ssapc_register_cbk` 在 +0x48、+0x50 分别将属性、读结果回调写到表 +4、+12。属性样例在 +0x1a 取句柄、+0x2e 取 UUID 长度；构造方 `sle_srv_ssap_client.c.obj:ssapc_internal_discovery_character_cbk` 在 +0x84/+0x88 写入操作位图与 UUID。读结果样例在 +0xe/+0x1c/+0x20 取句柄、长度、指针；构造方 `ssapc_internal_value_handle_cbk` 的 +0x3e6 与 +0x406 分别从内部消息取句柄及数据长度。`ssapc_read_req` +0x6e 进入原厂 `sapi_ssapc_read_req`。依据为上节同一库版本的两个实际对象与重定位；枚举类型、属性类型使用同版 SDK 的公开 `sle_ssap_stru.h`。
+
+构建和主机回放命令如下。构建依赖与上一节相同；回放使用 Clang、ASan/UBSan 和同一套 SDK 头。输出为签名应用、ELF、map、来源清单及每例的二进制快照。两条路径均只访问本地文件。
+
+```sh
+sdk=../hi3372/headset
+peer=tools/ws63_audio/hi3372_peer
+audio=src/application/ws63/ws63_audio
+~/.hs-fbb/venv/bin/python3 "$peer/build.py" "$sdk" artifacts/ws63-audio/hi3372-capability-rebuild --read-capabilities-309 -j 10
+clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -ffunction-sections -fdata-sections -Wl,--gc-sections \
+  -I"$sdk/include" -I"$sdk/include/osal" -I"$sdk/include/middleware/services/bts/sle" \
+  -I../hi3372/microphone/include/middleware/services/bts/sle -I"$audio/tests" -I"$audio/core" -I"$audio/include" \
+  "$peer/test_peer_capabilities.c" "$audio/core/audio_service_peer.c" "$audio/core/audio_service_wire.c" "$audio/core/audio_pcm.c" \
+  -o /tmp/hi3372-peer-capabilities-test
+for case_id in a s g r t h x o b d; do
+  ASAN_OPTIONS=detect_leaks=0 /tmp/hi3372-peer-capabilities-test "$case_id" >"/tmp/hi3372-caps-$case_id.bin" || exit 1
+done
+python3 "$peer/read_connection.py" --capabilities /tmp/hi3372-caps-a.bin
+```
+
+编入候选的 `hi3372_pcm_caps_record` 为 96 B，`hi3372_pcm_peer_cache` 保存实际接收值和回读句柄。连接中止、过期、重复结果、错句柄及超出有界容量分别保留失败。读完后的 `tx_result`、`rx_result` 各自决定相应方向是否有兼容且空闲的 AP；`phase_name=reads_complete` 只表示查询已结束。消费者按同一轮 ELF 和连接记录核对代次及鉴权。一个启动周期只运行一次查询。

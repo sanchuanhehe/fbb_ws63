@@ -44,9 +44,32 @@ def decode_services(raw):
     return dict(s, phase_name=SERVICE_PHASES[s["phase"]])
 
 
+def decode_capabilities(data):
+    header = struct.Struct("<16I3i")
+    endpoint = struct.Struct("<4H2B")
+    if len(data) != header.size + 2 * endpoint.size:
+        raise ValueError("incomplete native capability snapshot")
+    fields = ("magic version size generation client conn active phase service handle native_request native_reply "
+              "stale overflow properties reads result tx_result rx_result").split()
+    record = dict(zip(fields, header.unpack_from(data)))
+    phases = ("idle", "started", "enumerating_properties", "reading_value", "reads_complete", "failed")
+    if (record["magic"], record["version"], record["size"]) != (0x43415050, 1, len(data)):
+        raise ValueError("unsupported native capability snapshot")
+    if record["phase"] >= len(phases):
+        raise ValueError("invalid native capability phase")
+    record["phase_name"] = phases[record["phase"]]
+    for index, direction in enumerate(("local_tx_remote_sink", "local_rx_remote_source")):
+        items = endpoint.unpack_from(data, header.size + index * endpoint.size)
+        record[direction] = dict(zip(("ap_handle", "group_handle", "capability_handle", "type_handle", "ap", "group"), items))
+    return record
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("record", type=Path)
-    parser.add_argument("--services", action="store_true", help="decode the distinct Hi3372 SSAP primary discovery record")
+    kind = parser.add_mutually_exclusive_group()
+    kind.add_argument("--services", action="store_true", help="decode the SSAP primary discovery record")
+    kind.add_argument("--capabilities", action="store_true", help="decode the remote PCM capability read/selection record")
     args = parser.parse_args()
-    print(json.dumps((decode_services if args.services else decode)(args.record.read_bytes()), indent=2))
+    decoder = decode_capabilities if args.capabilities else decode_services if args.services else decode
+    print(json.dumps(decoder(args.record.read_bytes()), indent=2))
