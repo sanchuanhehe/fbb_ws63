@@ -9967,10 +9967,11 @@ manifest under artifacts/ws63-audio. Building does not flash or reset.
 
 Formal callback and digital consumption accounting
 
-  python3 tools/ws63_audio/source_owner_accounting.py ROUND_DIRECTORY NEW_REPORT.json
+  python3 tools/ws63_audio/source_owner_accounting.py ROUND_DIRECTORY NEW_REPORT.json [--round N]
 
-Reads the two frozen source-owner rounds, selected UART, original control
-results and diagnostic review. Version 2 verifies public receive retirement
+Reads the declared rounds in matrix-plan.json, selected UART, original control
+results and diagnostic review. --round N chooses a declared round. The receipt
+must match its frozen row. Version 2 verifies public receive retirement
 against END and both CYCLE_RX generations. JSON reports consumption,
 cancellation after callback, and expiry after callback. The original quality
 and diagnostic verdicts are carried in each round. The command reads files

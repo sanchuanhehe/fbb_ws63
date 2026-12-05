@@ -33,23 +33,40 @@ def post_delivery_retirement(data, end, source_generations):
     return {k:public[k] for k in fields}
 
 
+def frozen_rounds(plan, selected_round):
+    rows = plan.get('rounds')
+    version = plan.get('source_owner_version')
+    if type(version) is not int or version != 1 or not isinstance(rows, list) or not rows:
+        raise ValueError('nonempty frozen SOURCE_OWNERv1 round plan required')
+    by_index = {}
+    for row in rows:
+        index = row.get('index') if isinstance(row, dict) else None
+        if type(index) is not int or index < 1 or index in by_index:
+            raise ValueError('unique positive frozen round indices required')
+        by_index[index] = row
+    if selected_round is None:
+        return by_index, []
+    if type(selected_round) is not int or selected_round not in by_index:
+        raise ValueError('one explicit frozen round index required')
+    return {selected_round: by_index[selected_round]}, [i for i in by_index if i != selected_round]
+
+
 def summarize(round_directory, selected_round=None):
     O=Path(round_directory).resolve()
     if not O.is_relative_to(R/'artifacts/ws63-audio'):raise ValueError('existing frozen audio round directory required')
-    plan=json.loads((O/'matrix-plan.json').read_text());assert plan['source_owner_version']==1 and len(plan['rounds'])==2
-    indices=range(1,3)
-    summary={'version':2,'scope':'two frozen finite controlled-boot PCM rounds;not A/B performance,RF,calibrated E2E or full goal acceptance','rounds':[],'hardware_retries':0,'RF_CRC_packets':0,'unique_RF_associations':0,'full_acceptance':False}
+    plan=json.loads((O/'matrix-plan.json').read_text())
+    planned, outside_scope = frozen_rounds(plan, selected_round)
+    summary={'version':2,'scope':'frozen finite controlled-boot PCM rounds;not A/B performance,RF,calibrated E2E or full goal acceptance','rounds':[],'hardware_retries':0,'RF_CRC_packets':0,'unique_RF_associations':0,'full_acceptance':False}
     if selected_round is not None:
-        if type(selected_round) is not int or selected_round not in indices:
-            raise ValueError('one explicit frozen round index required')
-        outside_scope=[index for index in indices if index!=selected_round]
-        indices=(selected_round,)
         summary.update(scope='one selected frozen PCM round only',
-                       analyzed_round_indices=list(indices), outside_scope_round_indices=outside_scope)
+                       analyzed_round_indices=list(planned), outside_scope_round_indices=outside_scope)
     totals={k:0 for k in ('generated','public_accepted','public_rejected','skipped_source_indices','formal','consumed','zero','bad','duplicate','IRQ_app','tx_completed','tx_unconfirmed','tx_expired','tx_cancelled','tx_failed','tail_eligible','tail_consumed','tail_cancelled','tail_expired','public_HOST_LATE_rejections','public_UNKNOWN_rejections','service_TX_accepted','service_TX_expired','service_CLOCK_SAMPLE','service_BUSY','service_STALE','native_queued_expired')};spans=[];crc_count=0
     totals.update(public_RX_cancel_after=0,public_RX_expire_after=0)
-    for index in indices:
-     state=json.loads((O/f'round-{index:02}.json').read_text());control=json.loads((R/'artifacts/ws63-audio'/state['name']/'control-result.json').read_text());review=json.loads((O/f'review-{index:02}.json').read_text());rd={'index':index,'G':state['plan']['G'],'T':state['plan']['T'],'original_quality_pass':control['pass'],'diagnostic_gate_pass':review['continue_diagnostic_only'],'failed_diagnostic_gates':[k for k,v in review['checks'].items() if not v],'live_maps':control['live_maps']['observation_pass'],'boards':{}}
+    for index, planned_round in planned.items():
+     state=json.loads((O/f'round-{index:02}.json').read_text())
+     if state['plan'] != planned_round:
+        raise ValueError(f'round {index} receipt does not match the frozen plan')
+     control=json.loads((R/'artifacts/ws63-audio'/state['name']/'control-result.json').read_text());review=json.loads((O/f'review-{index:02}.json').read_text());rd={'index':index,'G':state['plan']['G'],'T':state['plan']['T'],'original_quality_pass':control['pass'],'diagnostic_gate_pass':review['continue_diagnostic_only'],'failed_diagnostic_gates':[k for k,v in review['checks'].items() if not v],'live_maps':control['live_maps']['observation_pass'],'boards':{}}
      for sn,b in control['boards'].items():
       data=(O/f'{index:02}-{sn}.selected.uart.bin').read_bytes();end=_row(data,'END','node fault submitted skipped rejected received bad duplicate consumed zero irq','PCM');outcome=_row(data,'TX_OUTCOME','completed unconfirmed expired cancelled failed irq','PCM');identity=_row(data,'SESSION','id parent pattern_base','PCM')
       sources=rows(data,'CYCLE_SOURCE','index generation generated first_index last_index first_us last_us stop_observed_us stop_kind clock_errors irq');owners=rows(data,'SOURCE_OWNER_CYCLE','version index parent generation result lease active busy next attempts generated accepted rejected skipped irq');tails=rows(data,'CYCLE_STOP_TAIL','version generation eligible consumed cancel_before cancel_after expired result native_quiet associated irq');rejects=rows(data,'CYCLE_TX_REJECT','index generation attempts accepted rejected clock select publish expired clock_sample busy stale irq');rx=rows(data,'CYCLE_REJECT','index generation unknown valid content_invalid incomplete host_late irq')
@@ -89,13 +106,15 @@ def summarize(round_directory, selected_round=None):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('round_directory',type=Path);p.add_argument('output',type=Path)
-    p.add_argument('--round',type=int,choices=(1,2),help='analyze only one frozen round with complete UART and review')
+    p.add_argument('--round',type=int,help='analyze this declared round with complete UART and review')
     args=p.parse_args()
     if args.output.exists():p.error('new output path required')
     try:
         summary=summarize(args.round_directory,args.round)
     except FileNotFoundError as error:
         p.error(f'incomplete round evidence: {error.filename}')
+    except ValueError as error:
+        p.error(str(error))
     args.output.write_text(json.dumps(summary,indent=2)+'\n')
     print(json.dumps(dict(accounting_consistent=True,totals=summary['totals'],source_span_us=summary['source_first_to_last_us_range'],full_acceptance=False),indent=2))
     return 0

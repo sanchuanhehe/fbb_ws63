@@ -502,6 +502,28 @@ def ownership_trace(node):
 
 
 class OwnershipEvidence(unittest.TestCase):
+    def test_accounting_uses_the_declared_rounds(self):
+        from source_owner_accounting import frozen_rounds
+
+        reverse = {'index': 2, 'G': '23121305', 'T': '23121301'}
+        plan = {'source_owner_version': 1, 'rounds': [reverse]}
+        self.assertEqual(frozen_rounds(plan, None), ({2: reverse}, []))
+        self.assertEqual(frozen_rounds(plan, 2), ({2: reverse}, []))
+        with self.assertRaises(ValueError):
+            frozen_rounds(plan, 1)
+
+        forward = {'index': 1, 'G': '23121301', 'T': '23121305'}
+        plan['rounds'].insert(0, forward)
+        self.assertEqual(frozen_rounds(plan, 2), ({2: reverse}, [1]))
+        self.assertEqual(frozen_rounds(plan, None), ({1: forward, 2: reverse}, []))
+
+    def test_accounting_rejects_invalid_frozen_round_identities(self):
+        from source_owner_accounting import frozen_rounds
+
+        for indices in ([], [1, 1], [0], [True], ['1']):
+            with self.subTest(indices=indices), self.assertRaises(ValueError):
+                frozen_rounds({'source_owner_version': 1, 'rounds': [{'index': i} for i in indices]}, None)
+
     def test_two_stream_accounting_keeps_consumption_and_nonplayed_callbacks_separate(self):
         from source_owner_accounting import post_delivery_retirement
 
