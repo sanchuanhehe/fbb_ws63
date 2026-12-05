@@ -268,6 +268,20 @@ T/XS 10003-2025 附录 A 将 `0x0b` 定义为指令不允许，`0x0f` 为无效�
 
 309 签名 SHA-256 `7ad1032737d8631d0eca29fea62044044955bd5507faaf2b4238a6c54bb832e4`，ELF `b629b90aec73c853d370fa064c0eb870e09b0267bf01d5218a1bab2f60a45c48`。SDK 完整构建及链接到原 SDK 解绑的审计通过；`parent_unpair_one_peer_async_drain`、`parent_auth_request_completion_retirement`、`configured_session_native_consumer` 通过 ASan／UBSan 主机验证。从本机 Hi3372 SDK 头文件编译确认 `ERRCODE_SLE_AUTH_PKEY_MISS == 0x8000600D` 及 `SLE_PAIR_NONE == 1`。实际设备前置验证要求同一轮 `PAIR_REMOVE_CONFIRMED`、当前 G 角色、从无鉴权状态开始并由 309 发起。固定控制计划保存在 `artifacts/ws63-audio/hi3372-peer-air-native-open-reverse-20261206-r4/plan.json`。
 
+#### 实板新配对通过，标准 OPEN 到达 Controller 边界
+
+`ca1836ee9` 按计划运行一次，309 观察窗 30.007 秒。309 的 1,617,920 B 全区回读一致，SHA-256 `0bc3ef5962e25e04d7025711b47fdc5f07247e5c96d6f9119da1b027091af6ba`；方格使用第二轮已回读镜像，未重新烧录。
+
+| 边界 | 同轮结果 |
+|---|---|
+| 现有绑定与新配对 | 受控启动时 `initial_record=0`，单对端删除 API 和异步回执均为 0，记录实际不存在且队列静止。309 G 从 `auth=0` 发起。方格 T 正常收到并接受一个配对请求，鉴权及配对回调各一次、状态均为 0。309 两个回调俱全，保护位 `0x0f00`，父材料成功封存。受控启动确认从无记录开始，无法从此次窗口判断旧密钥在哪次启动消失。 |
+| 连接、CONFIGURE、OPEN 请求 | MTU 251，已保护父周期 80 × 125 µs。双向 320 B／10 ms，双方配置集合 1／标签 1。两个 CONFIGURE 成功，OPEN 方法回复 `02 02 01 00 02 00`，两端一致。 |
+| 309 原生建链 | 按同代次 control token 发布标准 `0x0022`；收到一次原生 TX ACK，安装及调度回执均成功。随后等待真实 native READY 超时 `-8`。ACK 仅作为链路确认，原始 IQ 与独立空口解码均未执行。 |
+| 方格本地接收 | 回调表注册状态 0，实际 T 角色正确。本轮已武装的 DLI 观察中匹配 `0x0038`、`0x003A`、外来身份及应用成员请求计数均为 0。未发接受、未见成员 UP，也未安装 PCM 路径。 |
+| 终止与回收 | 309 经故障父连接关闭后，native、TXPD、缓冲、收发队列归零，已清父连接私有材料。正常 RELEASE 没有完成；方格未确认可释放成员，最后父连接断开、客户端注销。源时长、正式 PCM 回调、E310 IQ 样本和独立 RF 关联均为零。 |
+
+`independent-reverse-r1.json` 在同一轮输出 `no_matching_controller_member_request`。`fangge-linked-incoming-boundary.asm` 从已安装 ELF 核对 `0x700eb4b2..0x700eb4c4` 向原厂 FSM 投递 `0x70057f8c` 的观察入口，`0x70116cda..0x70116cde` 按原始帧头读长度和事件类型，`0x70123050..0x70123054` 原厂注册 `0x003A`。该观测界限在 Controller 到 Host 事件入口，无法判断 Controller 对 `0x0022` 的接收、长度检查、内部状态分派或事件生成中哪一步首先分歧。下一步须核对方格 Controller 的 `0x0022` 解包与相应状态表，必要时用同一连接上的 E310 抓包关联实际发送和 Controller 入口。既有 `0x2811` 方式 1 本地分配／清退证据继续单列；跨端原生 OPEN、双向正式 PCM 和第三方互通仍未完成。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM
