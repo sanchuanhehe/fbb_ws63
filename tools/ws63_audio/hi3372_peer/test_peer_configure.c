@@ -2,6 +2,11 @@
 #include "peer_configure.c"
 
 static unsigned mode, calls;
+#ifdef HI3372_CONFIGURE_SINK
+static uint8_t seen_media;
+uint8_t hi3372_source_identity_observed(uint32_t gen,uint16_t conn)
+{ assert(gen==9 && conn==12);return seen_media; }
+#endif
 unsigned osal_irq_lock(void) { return 0; }
 void osal_irq_restore(unsigned key) { assert(!key); }
 unsigned long osal_msleep(unsigned ms) { return ms; }
@@ -50,7 +55,20 @@ errcode_t ssapc_call_method_req(uint8_t client,uint16_t conn,native_method *p)
     audio_as_iterator iter;
     audio_as_entry item;
     audio_as_iterate(&wire,&iter);
-    assert(audio_as_next(&iter,&item)==AUDIO_OK && item.id==3 && item.configuration[item.length-1]==4);
+    assert(audio_as_next(&iter,&item)==AUDIO_OK);
+#ifdef HI3372_CONFIGURE_SINK
+    if(item.id==2) {
+        assert(item.configuration[item.length-1]==29);
+        uint8_t response[]={AUDIO_AS_CONFIGURE,1,2,mode==5?7:0};
+        native_method reply={.handle=42,.length=sizeof(response),.value=response};
+        hi3372_configure_response(client,conn+1,&reply);
+        assert(sink_record.phase==SINK_CALL);
+        if(mode==6)hi3372_configure_down_locked();
+        else hi3372_configure_response(client,conn,&reply);
+        return 0;
+    }
+#endif
+    assert(item.id==3 && item.configuration[item.length-1]==4);
     uint8_t response[]={AUDIO_AS_CONFIGURE,1,3,mode==3?12:0};
     native_method reply={.handle=42,.length=sizeof(response),.value=response};
     hi3372_configure_response(client,conn+1,&reply);
@@ -72,4 +90,18 @@ int main(void)
         assert(calls==(mode==1 || mode==2 ? 0u : 1u));
         if(mode==0)assert(record.response[2]==3 && record.handle==42 && record.media==4 && record.stale==2);
     }
+#ifdef HI3372_CONFIGURE_SINK
+    for(unsigned scenario=0;scenario<4;++scenario) {
+        record.phase=CONFIGURED;record.active=1;record.handle=42;
+        memset(&sink_record,0,sizeof(sink_record));calls=0;
+        const audio_as_peer_endpoint endpoint={.ap=2,.ap_handle=44};
+        mode=scenario+4;seen_media=scenario==3?0:29;
+        hi3372_configure_sink(8,2,12,&endpoint);
+        assert(!calls && sink_record.phase==SINK_IDLE);
+        hi3372_configure_sink(9,2,12,&endpoint);
+        const unsigned expected[]={SINK_CONFIGURED,SINK_REJECTED,SINK_FAILED,SINK_FAILED};
+        assert(sink_record.phase==expected[scenario] && calls==(scenario==3?0u:1u));
+        assert(record.phase==CONFIGURED);
+    }
+#endif
 }

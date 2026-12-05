@@ -7,7 +7,7 @@ import sys
 
 from compare_services import SERVICE_IMAGE, sha, summarize, ws63_events
 from read_connection import decode_capabilities
-from observe_3372 import CONFIG_SIGNED, SOURCE_SIGNED
+from observe_3372 import CONFIG_SIGNED, DUPLEX_SIGNED, SOURCE_SIGNED
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from peer_discovery_evidence import endpoints
@@ -145,7 +145,7 @@ def review(trial):
     board = trial / "observed-3372"
     receipt = json.loads((board / "result.json").read_text())
     image = receipt["hi3372_signed_sha256"]
-    if image not in (SOURCE_SIGNED, CONFIG_SIGNED, CAPS_IMAGE, SERVICE_IMAGE):
+    if image not in (DUPLEX_SIGNED, SOURCE_SIGNED, CONFIG_SIGNED, CAPS_IMAGE, SERVICE_IMAGE):
         raise ValueError("unknown FangGe firmware ABI")
     services = summarize(trial, expected_image=image)
     result = dict(scope="remote PCM capability intersection only", services=services,
@@ -160,7 +160,7 @@ def review(trial):
         if sha(snapshots[name]) != receipt[name + "_sha256"]:
             raise ValueError(name + " snapshot hash mismatch")
     result["snapshot_sha256"] = {key: sha(value) for key, value in snapshots.items()}
-    cache_base = {SOURCE_SIGNED: 0x6000f778, CONFIG_SIGNED: 0x6000f6f8}.get(image, CACHE_BASE)
+    cache_base = {DUPLEX_SIGNED: 0x6000f7b8, SOURCE_SIGNED: 0x6000f778, CONFIG_SIGNED: 0x6000f6f8}.get(image, CACHE_BASE)
     result.update(capability_verdict(snapshots["capabilities"], snapshots["peer-cache"], services,cache_base))
     if "cache" in result:
         uart = (trial / "observe/23121309.uart.bin").read_bytes()

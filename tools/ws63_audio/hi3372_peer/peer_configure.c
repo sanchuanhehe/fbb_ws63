@@ -5,6 +5,9 @@
 #include "soc_osal.h"
 #include <stddef.h>
 #include <string.h>
+#ifdef HI3372_CONFIGURE_SINK
+#include "peer_source_identity.h"
+#endif
 
 /* RV32 result records from sle_srv_ssap_client.c.obj::ssapc_find_structure_result_handle.
  * These records and any pointees are borrowed only while the callback runs. */
@@ -37,11 +40,22 @@ static struct {
     uint8_t ap,media,response[42];
 } record __asm__("hi3372_pcm_config_record") __attribute__((used));
 static bool done;
+#ifdef HI3372_CONFIGURE_SINK
+enum { SINK_IDLE, SINK_WAIT_IDENTITY, SINK_CALL, SINK_CONFIGURED, SINK_REJECTED, SINK_FAILED };
+static struct {
+    uint32_t magic,version,size,generation,connection,phase,call_rc,invalid;
+    uint16_t method,access_point,response_length;
+    uint8_t ap,media,response[42];
+} sink_record __asm__("hi3372_pcm_sink_config_record") __attribute__((used));
+#endif
 
 bool hi3372_configure_active_locked(void) { return record.active!=0; }
 void hi3372_configure_down_locked(void)
 {
     if(record.active && record.phase<CONFIGURED)record.phase=FAILED;
+#ifdef HI3372_CONFIGURE_SINK
+    if(sink_record.phase==SINK_WAIT_IDENTITY || sink_record.phase==SINK_CALL)sink_record.phase=SINK_FAILED;
+#endif
     record.active=0;
 }
 static bool owned(uint8_t client,uint16_t conn,unsigned phase)
@@ -115,6 +129,25 @@ void hi3372_configure_read_locked(uint8_t client,uint16_t conn,native_read *p,er
 void hi3372_configure_response(uint8_t client,uint16_t conn,native_method *p)
 {
     unsigned key=osal_irq_lock();
+#ifdef HI3372_CONFIGURE_SINK
+    if(sink_record.phase==SINK_CALL) {
+        if(!record.active || client!=record.client || conn!=sink_record.connection) {
+            ++sink_record.invalid;
+        } else if(!p || !p->value || p->handle!=sink_record.method || p->length<4 ||
+                  p->length>sizeof(sink_record.response)) {
+            ++sink_record.invalid;
+            sink_record.phase=SINK_FAILED;
+        } else {
+            const uint8_t accepted[]={AUDIO_AS_CONFIGURE,1,sink_record.ap,0};
+            sink_record.response_length=p->length;
+            memcpy(sink_record.response,p->value,p->length);
+            sink_record.phase=p->length==sizeof(accepted) && !memcmp(p->value,accepted,sizeof(accepted)) ?
+                SINK_CONFIGURED : SINK_REJECTED;
+        }
+        osal_irq_restore(key);
+        return;
+    }
+#endif
     if(owned(client,conn,CALL)) {
         if(!p || p->handle!=record.handle || !p->value || p->length<4 || p->length>sizeof(record.response))
             record.phase=FAILED;
@@ -152,6 +185,19 @@ static bool next(unsigned phase)
     osal_irq_restore(key);
     return live;
 }
+static audio_result configure_wire(uint8_t ap,uint8_t media,uint8_t request[80],uint16_t *length)
+{
+    audio_pcm_format format=audio_pcm_16k(10000);
+    audio_as_sle_qos qos={.interval_us=format.interval_us,.maximum_sdu=format.sdu_bytes,
+        .transport_ms=20,.buffer_ms=AUDIO_RECEIVE_CACHE_MS,.set_id=1,.group_id=1};
+    size_t encoded;
+    audio_result r=audio_as_encode_pcm_configuration(&format,&qos,media,request+5,75,&encoded);
+    if(r!=AUDIO_OK)return r;
+    request[0]=AUDIO_AS_CONFIGURE;request[1]=1;request[2]=ap;
+    request[3]=(uint8_t)encoded;request[4]=(uint8_t)(encoded>>8);
+    *length=(uint16_t)(encoded+5);
+    return AUDIO_OK;
+}
 void hi3372_configure_source(uint32_t gen,uint8_t client,uint16_t conn,
     uint16_t as_first,uint16_t as_last,const audio_as_peer_endpoint *source)
 {
@@ -170,19 +216,63 @@ void hi3372_configure_source(uint32_t gen,uint8_t client,uint16_t conn,
     native_find find={.type=SSAP_FIND_TYPE_PROPERTY,.start=record.media_first,.end=record.media_last};
     if(!wait_step(ssapc_find_structure(client,conn,&find),&record.find_rc,&budget) || !next(READ))return;
     if(!wait_step(ssapc_read_req(client,conn,record.media_handle,SSAP_PROPERTY_TYPE_VALUE),&record.read_rc,&budget))return;
-    audio_pcm_format format=audio_pcm_16k(10000);
-    audio_as_sle_qos qos={.interval_us=format.interval_us,.maximum_sdu=format.sdu_bytes,
-        .transport_ms=20,.buffer_ms=AUDIO_RECEIVE_CACHE_MS,.set_id=1,.group_id=1};
-    uint8_t request[80]={AUDIO_AS_CONFIGURE,1,source->ap};
-    size_t length;
-    if(audio_as_encode_pcm_configuration(&format,&qos,record.media,request+5,sizeof(request)-5,&length)!=AUDIO_OK) {
+    uint8_t request[80];uint16_t length;
+    if(configure_wire(source->ap,record.media,request,&length)!=AUDIO_OK) {
         (void)next(FAILED);
         return;
     }
-    request[3]=(uint8_t)length;request[4]=(uint8_t)(length>>8);
-    native_method method={record.handle,(uint16_t)(length+5),request};
+    native_method method={record.handle,length,request};
     if(!next(CALL) || !wait_step(ssapc_call_method_req(client,conn,&method),&record.call_rc,&budget))return;
     const uint8_t accepted[]={AUDIO_AS_CONFIGURE,1,source->ap,0};
     (void)next(record.response_length==sizeof(accepted) && !memcmp(record.response,accepted,sizeof(accepted))
                ? CONFIGURED : REJECTED);
 }
+
+#ifdef HI3372_CONFIGURE_SINK
+void hi3372_configure_sink(uint32_t gen,uint8_t client,uint16_t conn,const audio_as_peer_endpoint *sink)
+{
+    unsigned key=osal_irq_lock();
+    if(sink_record.phase || !record.active || record.phase!=CONFIGURED || record.generation!=gen ||
+       record.client!=client || record.conn!=conn || !hi3372_configure_link_locked(gen,client,conn) ||
+       !sink || !sink->ap || sink->ap==record.ap || sink->ap_handle<=record.as_first || sink->ap_handle>record.as_last) {
+        osal_irq_restore(key);
+        return;
+    }
+    sink_record.magic=0x534b4350;sink_record.version=1;sink_record.size=sizeof(sink_record);
+    sink_record.generation=gen;sink_record.connection=conn;sink_record.phase=SINK_WAIT_IDENTITY;
+    sink_record.call_rc=UINT32_MAX;sink_record.method=record.handle;sink_record.access_point=sink->ap_handle;
+    sink_record.ap=sink->ap;
+    osal_irq_restore(key);
+
+    uint8_t media=0;
+    for(unsigned attempts=0;attempts<200 && !media;++attempts) {
+        media=hi3372_source_identity_observed(gen,conn);
+        if(media)break;
+        key=osal_irq_lock();
+        bool active=sink_record.phase==SINK_WAIT_IDENTITY;
+        osal_irq_restore(key);
+        if(!active)return;
+        osal_msleep(10);
+    }
+    uint8_t request[80];uint16_t length;
+    audio_result r=configure_wire(sink->ap,media,request,&length);
+    key=osal_irq_lock();
+    if(r!=AUDIO_OK || sink_record.phase!=SINK_WAIT_IDENTITY || !hi3372_configure_link_locked(gen,client,conn)) {
+        sink_record.phase=SINK_FAILED;osal_irq_restore(key);return;
+    }
+    sink_record.media=media;sink_record.phase=SINK_CALL;
+    osal_irq_restore(key);
+
+    native_method method={record.handle,length,request};
+    errcode_t rc=ssapc_call_method_req(client,conn,&method);
+    key=osal_irq_lock();
+    sink_record.call_rc=rc;
+    for(unsigned attempts=0;!rc && sink_record.phase==SINK_CALL && attempts<200;++attempts) {
+        osal_irq_restore(key);
+        osal_msleep(10);
+        key=osal_irq_lock();
+    }
+    if(rc || sink_record.phase==SINK_CALL)sink_record.phase=SINK_FAILED;
+    osal_irq_restore(key);
+}
+#endif

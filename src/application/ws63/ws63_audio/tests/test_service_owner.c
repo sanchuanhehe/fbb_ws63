@@ -22,6 +22,13 @@ static void response(audio_as_owner *s,const uint8_t *p,uint16_t n,const uint8_t
     assert(audio_as_owner_method(s,s->generation,s->method,0,p,n,out,&used)==0);
     assert(used==length && !memcmp(out,expected,length));
 }
+static void require_ap_pair(void *user,uint8_t ap,const audio_as_configuration *candidate,
+    const audio_as_configuration *other,audio_as_outcome *outcome)
+{
+    assert(!user && ap==2 && other->present==AUDIO_AS_CONFIGURED);
+    if(candidate->qos.group_id!=other->qos.group_id)
+        *outcome=(audio_as_outcome){.code=7,.information={3},.length=1};
+}
 int main(void)
 {
     audio_as_owner s={0};uint8_t p[160],out[160];uint16_t cap;size_t length;
@@ -98,7 +105,24 @@ int main(void)
     const uint8_t open_local[]={2,1,1}, no_channel[]={2,1,1,12};
     response(&s,open_local,sizeof(open_local),no_channel,sizeof(no_channel));
     assert(!s.queued && !s.associated);
-    response(&s,release,sizeof(release),released,sizeof(released));
+    assert(audio_as_owner_bind_peer_source(&s,2,29,require_ap_pair)==AUDIO_E_STALE);
+    assert(audio_as_owner_bind_peer_source(&s,3,0,require_ap_pair)==AUDIO_E_ARGUMENT);
+    assert(audio_as_owner_bind_peer_source(&s,3,29,require_ap_pair)==AUDIO_OK);
+    assert(audio_as_owner_bind_peer_source(&s,3,7,require_ap_pair)==AUDIO_E_STATE);
+    n=request(p,7,1);p[2]=2;
+    const uint8_t wrong_source[]={1,1,2,0x89,1,3};
+    response(&s,p,n,wrong_source,sizeof(wrong_source));
+    n=request(p,29,1);p[2]=2;
+    p[5+sizeof(codec)+4]=2;
+    const uint8_t wrong_group[]={1,1,2,0x87,3};
+    response(&s,p,n,wrong_group,sizeof(wrong_group));
+    assert(!s.ap[1].present);
+    p[5+sizeof(codec)+4]=1;
+    const uint8_t second_ap[]={1,1,2,0};
+    response(&s,p,n,second_ap,sizeof(second_ap));
+    assert(s.ap[1].present==7 && s.ap[1].metadata[13]==29);
+    response(&s,unsupported,sizeof(unsupported),reject,sizeof(reject));
+    response(&s,release,sizeof(release),both_release,sizeof(both_release));
     assert(audio_as_owner_close(&s)==AUDIO_OK && !s.ap[0].present);
     puts("Host configuration owner: identity, response reservation, rollback and generation; no ISO acceptance");
     return 0;

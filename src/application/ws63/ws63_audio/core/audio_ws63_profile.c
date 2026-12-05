@@ -225,13 +225,19 @@ audio_result audio_ws63_pcm_configuration(const audio_as_configuration *a)
 #endif
     return r;
 }
+audio_result audio_ws63_pcm_compatible_configuration(const audio_as_configuration *a,const audio_as_configuration *other)
+{
+    if(!a || !other)return AUDIO_E_ARGUMENT;
+    if(audio_ws63_pcm_configuration(a)!=AUDIO_OK)return AUDIO_E_UNSUPPORTED;
+    if(other->present==AUDIO_AS_CONFIGURED && (a->format.interval_us!=other->format.interval_us ||
+       a->qos.set_id!=other->qos.set_id || a->qos.group_id!=other->qos.group_id))return AUDIO_E_UNSUPPORTED;
+    return AUDIO_OK;
+}
 audio_result audio_ws63_pcm_pair(const audio_as_configuration ap[2])
 {
     if(!ap)return AUDIO_E_ARGUMENT;
-    if(audio_ws63_pcm_configuration(&ap[0])!=AUDIO_OK ||
-       audio_ws63_pcm_configuration(&ap[1])!=AUDIO_OK ||
-       ap[0].format.interval_us!=ap[1].format.interval_us ||
-       ap[0].qos.set_id!=ap[1].qos.set_id || ap[0].qos.group_id!=ap[1].qos.group_id)
+    if(audio_ws63_pcm_compatible_configuration(&ap[0],&ap[1])!=AUDIO_OK ||
+       audio_ws63_pcm_configuration(&ap[1])!=AUDIO_OK)
         return AUDIO_E_UNSUPPORTED;
     return AUDIO_OK;
 }

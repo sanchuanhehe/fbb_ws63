@@ -199,6 +199,7 @@ enum {
 audio_result audio_ws63_pcm_format_supported(const audio_pcm_format *);
 /* Pure static checks; no parent/resource access and no allocation. */
 audio_result audio_ws63_pcm_configuration(const audio_as_configuration *);
+audio_result audio_ws63_pcm_compatible_configuration(const audio_as_configuration *,const audio_as_configuration *other);
 audio_result audio_ws63_pcm_pair(const audio_as_configuration ap[2]);
 /* Pinned local radio catalog, independent of the selected PCM service row.
  * ESTABLISH frame/BW/pilot fields do not themselves negotiate arbitrary MCS.

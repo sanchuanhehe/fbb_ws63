@@ -52,7 +52,8 @@ RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-30
                     CONFIG_SPAN: "native-caps-309-r1", SOURCE_SPAN: "native-configure-source-309-r2"}
 
 
-def release_spans(backup, candidate, predecessor, from_discover=False, from_caps=False, from_configure=False):
+def release_spans(backup, candidate, predecessor, from_discover=False, from_caps=False, from_configure=False,
+                  from_source=False):
     profiles = json.loads(Path(__file__).with_name("fangge-acpu-releases.json").read_text())
     name = "native-connect-309-r1" if predecessor is None else "native-discover-309-r1"
     if from_discover:
@@ -64,27 +65,33 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
     if from_configure:
         required(predecessor is not None and not (from_discover or from_caps), "full signed CONFIGURE predecessor required")
         name = "native-publish-source-309-r2"
+    if from_source:
+        required(predecessor is not None and not (from_discover or from_caps or from_configure),
+                 "full signed source identity predecessor required")
+        name = "native-configure-sink-309-r2"
     target = profiles[name]
     required(len(candidate) == target["signed_bytes"], "wrong signed release length")
     original, installed = images(backup, candidate, target["signed_sha256"])
-    window = SOURCE_SPAN if from_configure else CONFIG_SPAN if from_caps else CAP_SPAN if from_discover else SPAN
+    window = SOURCE_SPAN if from_source or from_configure else CONFIG_SPAN if from_caps else CAP_SPAN if from_discover else SPAN
     required(len(original) == window, "release differs from its fixed erase window")
     if predecessor is None:
         return original, installed
     parent = profiles[target["predecessor"]]
     required(len(predecessor) == parent["signed_bytes"], "wrong signed predecessor length")
     _, before = images(backup, predecessor, parent["signed_sha256"])
-    parent_window = PARENT_WINDOWS.get(window, SPAN)
+    parent_window = SOURCE_SPAN if from_source else PARENT_WINDOWS.get(window, SPAN)
     required(len(before) == parent_window, "predecessor differs from the approved erase window")
     before += original[parent_window:]
     return before, candidate + before[len(candidate):]
 
 
 def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_readback,
-            extension_readback=None, offline=False):
+            extension_readback=None, offline=False, from_source=False):
     window = len(original)
     expanded = window > SPAN
-    parent_window = PARENT_WINDOWS.get(window, SPAN)
+    parent_window = SOURCE_SPAN if from_source else PARENT_WINDOWS.get(window, SPAN)
+    required(not from_source or (window == SOURCE_SPAN and extension_readback is None and not offline),
+             "source identity predecessor must match the same whole application window")
     required(expanded or (not offline and extension_readback is None), "extra evidence applies only to an expanded candidate")
     if expanded:
         if extension_readback is not None:
@@ -111,7 +118,7 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
     if predecessor is not None:
         result["signed_predecessor_sha256"] = sha(predecessor)
         result["predecessor_readback_sha256"] = sha(predecessor_readback) if predecessor_readback is not None else None
-        result["restore_target"] = RESTORE_RELEASES[window]
+        result["restore_target"] = "native-publish-source-309-r2" if from_source else RESTORE_RELEASES[window]
         if expanded:
             result["offline_only"] = offline
             result["readback_bytes"] = len(predecessor_readback) if predecessor_readback is not None else 0
@@ -289,6 +296,8 @@ def main():
                         help="use the pinned native-caps → source CONFIGURE pair and its 283-sector window")
     source.add_argument("--from-configure", type=Path, metavar="PREDECESSOR_SIGNED",
                         help="use the pinned source CONFIGURE → source identity pair and its 284-sector window")
+    source.add_argument("--from-source", type=Path, metavar="PREDECESSOR_SIGNED",
+                        help="use the pinned source identity → duplex CONFIGURE pair in the same 284 sectors")
     sub = p.add_subparsers(dest="command", required=True)
     build = sub.add_parser("prepare")
     build.add_argument("sdk", type=Path)
@@ -308,19 +317,21 @@ def main():
     reset.add_argument("out", type=Path)
     args = p.parse_args()
     candidate = args.candidate.read_bytes()
-    source_path = args.from_configure or args.from_caps or args.from_discover or args.from_connect
+    source_path = args.from_source or args.from_configure or args.from_caps or args.from_discover or args.from_connect
     predecessor = source_path.read_bytes() if source_path is not None else None
     original, installed = release_spans(args.backup.read_bytes(), candidate, predecessor,
                                         from_discover=bool(args.from_discover),from_caps=bool(args.from_caps),
-                                        from_configure=bool(args.from_configure))
+                                        from_configure=bool(args.from_configure),from_source=bool(args.from_source))
     window = len(original)
-    parent_window = PARENT_WINDOWS.get(window, SPAN)
+    parent_window = SOURCE_SPAN if args.from_source else PARENT_WINDOWS.get(window, SPAN)
     expanded = window > SPAN
     if args.command == "prepare":
         if args.predecessor_readback is not None and predecessor is None:
             p.error("--predecessor-readback requires a predecessor release")
         observed = args.predecessor_readback.read_bytes() if args.predecessor_readback is not None else None
         extra = None
+        if args.from_source and args.extension_readback is not None:
+            p.error("--from-source uses the same verified window")
         if expanded:
             from loader_boot import receipt
             from loader_upload import verify_export
@@ -334,7 +345,8 @@ def main():
                 extra = verify_export(args.extension_readback, START + parent_window, window - parent_window)
         elif args.extension_readback is not None:
             p.error("--extension-readback requires an expanded release")
-        prepare(args.sdk, args.out, original, installed, candidate, predecessor, observed, extra, args.offline_only)
+        prepare(args.sdk, args.out, original, installed, candidate, predecessor, observed, extra, args.offline_only,
+                from_source=bool(args.from_source))
     else:
         from loader_boot import boot, receipt
         from loader_upload import Line, upload

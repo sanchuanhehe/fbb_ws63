@@ -378,6 +378,14 @@ python3 "$peer/compare_source_identity.py" artifacts/ws63-audio/hi3372-peer-air-
 
 方格原厂签名 RAM loader 就绪后，`loader_upload.py source-extra` 只读导出 [0x148000,0x149000)。`loader_download.py --from-configure … prepare` 校验旧 CONFIGURE 全区回执及新增扇区，生成固定 [0x2d000,0x149000) 的安装和恢复包。`apply install --boot-out` 会烧录，并在写后逐字节校验成功时由 loader 正常复位。`observe_3372.py --boot-check` 短暂停核并恢复运行，常规观察等待 `observe_309.py` 触发的真实广播请求再复位方格。实板输入、窗口、读取范围及回执保存在同一轮 `plan.json`、`verified-pack/manifest.json` 及原始记录中。
 
+### 在同一连接上配置 AP1 和 AP2
+
+`build.py --configure-sink-309` 启用 AP1 方法、源身份服务和 AP2 方法。复用上节构建命令并选择新输出目录。方格安装使用 `loader_download.py --from-source`，提供同一范围中实际已安装的源身份固件及其 `flash3372/after.bin`。旧 B4 回执用于制包，设备在 `apply install` 仍需完成新的写前／写后全读。方格和 309 的单轮部署、输入检测及设备操作方式同上。下列离线工具校验 AP1 与 AP2 原生回复、真实身份读取、能力选中的音宿句柄、AP2 对应的媒体实例和 309 的配置状态。
+
+```sh
+python3 tools/ws63_audio/hi3372_peer/compare_duplex_configuration.py artifacts/ws63-audio/hi3372-peer-air-sink-config-20261205-r1
+```
+
 ### 离线复核两端的主服务发现
 
 `compare_services.py` 使用 Python 3 标准库，仅读取试验目录。输入为 309 当次 `observe/` 的 UART、身份与广播触发回执，以及 Hi3372 签名版 `4de5f201…` 当次 `observed-3372/` 的三份 RAM 快照和回执。它核对两端回执、广播字节和连接地址，逐项给出配对与鉴权、信息交换、FIND 是否受理、原生完成状态和两个服务范围。WS63 向 Hi3372 发起的查询在反向单独列出。所有连接号均为板端本地值。工具不需要设备连接，无烧录、复位或状态变更。

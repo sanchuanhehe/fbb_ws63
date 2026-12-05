@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import select
+import struct
 import subprocess
 import time
 
@@ -31,7 +32,10 @@ CONFIG_ELF = '3b64ec1a71da1e5620b0eed0517829f07c0678f7674dc9239f34b6abe00220fe'
 CONFIG_SIGNED = '987b2e3633b348066f2eeff3371dd54a8d103713938c66ab4f968dc4c6250101'
 SOURCE_ELF = '8d2e2182e96b0747de64d8848c008bb005181eb522ee3f7909e68119aa48e325'
 SOURCE_SIGNED = '08976483c96015e767721db927952f52718aefdd367cfadcffad101eea4fe6e9'
-CONFIGURATION_LAYOUTS = ('configuration', 'source-identity')
+DUPLEX_ELF = '84e4804a4b0e745e07e9bb65b8ec4e46c3e67bc4fac615d0e37b7738392281eb'
+DUPLEX_SIGNED = 'ff6ec71d95e750569ffcbfa5735e3f41c0ce7ab18ac98bc1963a7824f099f3ac'
+SOURCE_LAYOUTS = ('source-identity', 'duplex-configuration')
+CONFIGURATION_LAYOUTS = ('configuration', *SOURCE_LAYOUTS)
 CAPABILITY_LAYOUTS = ('capabilities', *CONFIGURATION_LAYOUTS)
 
 
@@ -62,6 +66,10 @@ def service_release(elf):
         return ServiceRelease('source-identity', SOURCE_SIGNED, 1160464,
             'b04beed4cdde61fe573ed1ca33f687c5ffabed11563eddec6d14491b955ec410',
             '4946c3f985ffbcbb1042fb0c94f8893fa56f874d8fe26c40b9d3ae49b91201d5', 0x11c000)
+    if identity == DUPLEX_ELF:
+        return ServiceRelease('duplex-configuration', DUPLEX_SIGNED, 1161344,
+            '4946c3f985ffbcbb1042fb0c94f8893fa56f874d8fe26c40b9d3ae49b91201d5',
+            'e2d4fea6d1ac3fa40a9cd6ed127b84f9feddb06de011144831d0f0aa5bf29b62', 0x11c000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -163,7 +171,6 @@ def capability_record(data):
 
 
 def source_record(data):
-    import struct
     layout = struct.Struct('<20I4H4B')
     if data == bytes(layout.size):
         return dict(initialized=False)
@@ -176,6 +183,19 @@ def source_record(data):
     return dict(initialized=True, **record)
 
 
+def sink_configuration_record(data):
+    layout = struct.Struct('<8I3H2B42s2x')
+    if data == bytes(layout.size):
+        return dict(initialized=False)
+    fields = ('magic version size generation connection phase call_rc invalid method access_point '
+              'response_length ap media response').split()
+    result = dict(zip(fields, layout.unpack(data), strict=True))
+    if (result['magic'], result['version'], result['size']) != (0x534b4350, 1, layout.size) or result['response_length'] > 42:
+        raise ValueError('wrong signed Hi3372 sink configuration record')
+    result['response'] = result['response'][:result['response_length']].hex()
+    return dict(initialized=True, **result)
+
+
 def records_for(layout):
     records = [('discovery', decode_discovery), ('connection', decode_connection)]
     if layout in ('services', *CAPABILITY_LAYOUTS):
@@ -184,8 +204,10 @@ def records_for(layout):
         records.extend([('capabilities', capability_record), ('peer-cache', None)])
     if layout in CONFIGURATION_LAYOUTS:
         records.append(('configuration',decode_configuration))
-    if layout == 'source-identity':
+    if layout in SOURCE_LAYOUTS:
         records.append(('source-identity', source_record))
+    if layout == 'duplex-configuration':
+        records.append(('sink-configuration', sink_configuration_record))
     return records
 
 

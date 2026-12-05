@@ -1,0 +1,81 @@
+"""Confirm two native PCM CONFIGURE replies on one authenticated FangGe–309 link."""
+import argparse
+import json
+from pathlib import Path
+
+from compare_capabilities import review as review_capabilities
+from compare_services import sha, ws63_events
+from compare_source_identity import review as review_source
+from observe_3372 import DUPLEX_SIGNED, sink_configuration_record
+
+
+def compare_sink_reply(uart, station, record, media):
+    prefix = f"[AUDIOCTRL] CONNECTION id={station['local_conn']} state=".encode()
+    lines = uart.splitlines()
+    link = [(i, line[len(prefix):].split()[:1]) for i, line in enumerate(lines) if line.startswith(prefix)]
+    if [state for _, state in link] != [[b'1'], [b'2']]:
+        return 'unknown_connection_lifetime'
+    events = []
+    for line in lines[link[0][0]:link[1][0]]:
+        for tag in ('PCM_CONFIG_SERVE', 'PEER_SOURCE_VERIFIED'):
+            for row in ws63_events(line, tag):
+                events.append((tag, row))
+    if [tag for tag, _ in events] != ['PCM_CONFIG_SERVE', 'PEER_SOURCE_VERIFIED', 'PCM_CONFIG_SERVE']:
+        return 'missing_or_reordered_control_transactions'
+    ap1, _, ap2 = (row for _, row in events)
+    if (ap2.get('handle'), ap2.get('irq'), ap2.get('error'), ap2.get('ap1'), ap2.get('ap2')) != (
+            str(record['method']), '0', '0', '7', '7'):
+        return 'sink_state_unverified'
+    if ap2.get('response') != record['response']:
+        return 'endpoints_disagree_on_sink_response'
+    source_request = bytes.fromhex(ap1['request'])
+    sink_request = bytes.fromhex(ap2['request'])
+    # The already verified 320B/10ms profile is shared by both directions.
+    # Only the access point and independently established media ID differ.
+    if len(source_request) != 72 or sink_request != source_request[:2] + bytes((record['ap'],)) + source_request[3:-1] + bytes((media,)):
+        return 'sink_wire_or_source_identity_mismatch'
+    return 'duplex_configuration_confirmed'
+
+
+def review(trial):
+    source = review_source(trial, DUPLEX_SIGNED)
+    result = dict(confirmed=False, source_seconds=0, rf_samples=0, source=source)
+    directory = trial/'observed-3372'
+    receipt = json.loads((directory/'result.json').read_text())
+    raw = (directory/'sink-configuration.bin').read_bytes()
+    if sha(raw) != receipt['sink-configuration_sha256']:
+        raise ValueError('Hi3372 sink configuration snapshot hash mismatch')
+    sink = result['sink'] = sink_configuration_record(raw)
+    if not source['confirmed']:
+        return dict(result, outcome='source_identity_prerequisite_incomplete')
+    if not sink['initialized']:
+        return dict(result, outcome='sink_configuration_not_started')
+    capabilities = review_capabilities(trial)
+    direction = capabilities['directions']['local_tx_remote_sink']
+    link = source['services']['hi3372_to_ws63']
+    expected = direction['selected_from_peer']
+    if not direction['compatible'] or (sink['generation'], sink['connection'], sink['ap'], sink['access_point'], sink['media']) != (
+            link['generation'], link['local_conn'], expected['ap'], expected['handle'], source['publisher']['media']):
+        return dict(result, outcome='sink_identity_unverified')
+    expected_response = bytes((1,1,sink['ap'],0)).hex()
+    if sink['phase'] != 3 or sink['call_rc'] or sink['invalid'] or sink['response'] != expected_response:
+        return dict(result, outcome='sink_configuration_incomplete')
+    uart = (trial/'observe/23121309.uart.bin').read_bytes()
+    window = json.loads((trial/'observe/result.json').read_text())['reset_boundary']['offset']
+    if sha(uart) != source['services']['sha256']['ws63_uart']:
+        raise ValueError('WS63 UART changed during verification')
+    outcome = compare_sink_reply(uart[window:], source['services']['ws63_to_hi3372'], sink, source['publisher']['media'])
+    return dict(result, outcome=outcome, confirmed=outcome=='duplex_configuration_confirmed')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('trial', type=Path)
+    args = parser.parse_args()
+    try:
+        result = review(args.trial)
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        print(json.dumps(dict(outcome='invalid_evidence', error=str(error)), indent=2))
+        raise SystemExit(2)
+    print(json.dumps(result, indent=2))
+    raise SystemExit(0 if result['confirmed'] else 1)

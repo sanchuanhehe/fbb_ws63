@@ -22,5 +22,10 @@
     "predecessor": "native-configure-source-309-r2",
     "signed_bytes": 1160464,
     "signed_sha256": "08976483c96015e767721db927952f52718aefdd367cfadcffad101eea4fe6e9"
+  },
+  "native-configure-sink-309-r2": {
+    "predecessor": "native-publish-source-309-r2",
+    "signed_bytes": 1161344,
+    "signed_sha256": "ff6ec71d95e750569ffcbfa5735e3f41c0ce7ab18ac98bc1963a7824f099f3ac"
   }
 }

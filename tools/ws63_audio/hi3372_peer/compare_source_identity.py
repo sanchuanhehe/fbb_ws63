@@ -46,11 +46,11 @@ def reciprocal_read(uart, link, remote, publisher):
     return 'authenticated_source_identity_confirmed'
 
 
-def review(trial):
+def review(trial, expected_image=SOURCE_SIGNED):
     plan = json.loads((trial/'plan.json').read_text())
-    if (plan['rounds'], plan['source_seconds'], plan['rf_samples'], plan['signed']) != (1, 0, 0, SOURCE_SIGNED):
+    if (plan['rounds'], plan['source_seconds'], plan['rf_samples'], plan['signed']) != (1, 0, 0, expected_image):
         raise ValueError('unexpected source identity trial scope')
-    evidence = summarize(trial, expected_image=SOURCE_SIGNED)
+    evidence = summarize(trial, expected_image=expected_image)
     candidate = trial/'observed-3372'
     receipt = json.loads((candidate/'result.json').read_text())
     observation = json.loads((trial/'observe/result.json').read_text())

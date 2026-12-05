@@ -98,11 +98,17 @@ FANGGE_SOURCE_IDENTITY_PAIR = (
     'dbc7079f2db3bde476b10010d42b2c8e1457acfbf8395fd34ed9ed7ba6b72690',
     'cc83504cf2a44e921ab1445cc3a056a39e22d21da98bed22dacc611f1f21e234',
 )
+FANGGE_SINK_CONFIG_PAIR = (
+    '2af459093efcd0723c9674d0bd8ee6c0dab0cc8f09bb23aa4d1e0cb099499516',
+    'e17555e20aa539bbc17463961f234124f227e7dbfc171176e5b1014e51bc84f6',
+)
 
 
 def peer_announcer_identity(signed_sha256, package_sha256):
     """Match a single frozen node-2 discovery build and its own FWPKG."""
     pair = (signed_sha256, package_sha256)
+    if pair == FANGGE_SINK_CONFIG_PAIR:
+        return 'FangGe authenticated duplex PCM configuration node2 peer eeef339b8d5c'
     if pair == FANGGE_SOURCE_IDENTITY_PAIR:
         return 'FangGe authenticated reciprocal source identity node2 peer eeef339b8d5c'
     if pair == FANGGE_SOURCE_CONFIG_PAIR:

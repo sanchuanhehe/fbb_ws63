@@ -2130,6 +2130,8 @@ void ws63_audio_control_poll(void *unused)
             uint8_t source=0;
             audio_result r=audio_service_properties_query_peer_source(client_id,conn,generation,t,&source);
             if(r==AUDIO_OK) {
+                r=audio_service_session_bind_remote_source(lcid,generation,source);
+                if(r!=AUDIO_OK) { fail("bind_peer_source",(unsigned)r);return; }
                 media_reported_generation=generation;
                 osal_printk("[AUDIOCTRL] PEER_SOURCE_VERIFIED generation=%u conn=%u instance=%u irq=0\r\n",
                     generation,conn,source);

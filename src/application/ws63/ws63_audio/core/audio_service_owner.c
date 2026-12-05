@@ -17,6 +17,18 @@ audio_result audio_as_owner_open(audio_as_owner *s,uint32_t gen,uint16_t method,
 audio_result audio_as_owner_open_local(audio_as_owner *s,uint32_t gen,uint16_t method,uint16_t max,
     uint8_t local)
 { return owner_open(s,gen,method,max,local,0); }
+audio_result audio_as_owner_bind_peer_source(audio_as_owner *s,uint32_t gen,uint8_t peer,
+    audio_as_configuration_admit configure)
+{
+    if(!s || !peer || !configure || !gen)return AUDIO_E_ARGUMENT;
+    if(!s->active || gen!=s->generation)return AUDIO_E_STALE;
+    if(s->dispatching || s->queued || s->inflight || s->associated || s->streaming)return AUDIO_E_BUSY;
+    if(s->admit || s->peer_media || s->channel_fault || s->ap[1].present ||
+       s->ap[0].present!=AUDIO_AS_CONFIGURED)return AUDIO_E_STATE;
+    s->peer_media=peer;
+    s->configure=configure;
+    return AUDIO_OK;
+}
 audio_result audio_as_owner_close(audio_as_owner *s)
 {
     if(!s)return AUDIO_E_ARGUMENT;

@@ -1,0 +1,29 @@
+import unittest
+
+from compare_duplex_configuration import compare_sink_reply
+
+
+class TestDuplexConfiguration(unittest.TestCase):
+    def setUp(self):
+        src = bytes((1,1,1)) + bytes(68) + bytes((1,))
+        sink = src[:2] + bytes((2,)) + src[3:-1] + bytes((29,))
+        self.lines = [b'[AUDIOCTRL] CONNECTION id=0 state=1',
+                      b'[AUDIOCTRL] PCM_CONFIG_SERVE request=' + src.hex().encode(),
+                      b'[AUDIOCTRL] PEER_SOURCE_VERIFIED conn=0 instance=29',
+                      b'[AUDIOCTRL] PCM_CONFIG_SERVE handle=17 irq=0 error=0 ap1=7 ap2=7 response=01010200 request=' + sink.hex().encode(),
+                      b'[AUDIOCTRL] CONNECTION id=0 state=2']
+
+    def verdict(self, media=29, response='01010200'):
+        return compare_sink_reply(b'\n'.join(self.lines), dict(local_conn=0),
+                                  dict(method=17, ap=2, response=response), media)
+
+    def test_both_endpoints_and_order(self):
+        self.assertEqual(self.verdict(), 'duplex_configuration_confirmed')
+        self.lines[2], self.lines[3] = self.lines[3], self.lines[2]
+        self.assertEqual(self.verdict(), 'missing_or_reordered_control_transactions')
+
+    def test_mismatched_media_response_or_server_state(self):
+        self.assertEqual(self.verdict(media=1), 'sink_wire_or_source_identity_mismatch')
+        self.assertEqual(self.verdict(response='0101020c'), 'endpoints_disagree_on_sink_response')
+        self.lines[3] = self.lines[3].replace(b'ap2=7', b'ap2=0')
+        self.assertEqual(self.verdict(), 'sink_state_unverified')

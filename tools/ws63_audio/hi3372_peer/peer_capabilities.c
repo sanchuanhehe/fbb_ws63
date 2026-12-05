@@ -196,4 +196,8 @@ void hi3372_caps_query(uint16_t as_first, uint16_t as_last, uint16_t cap_first, 
     if (r==AUDIO_OK && rx_result==AUDIO_OK)
         hi3372_configure_source(report.generation,report.client,report.conn,as_first,as_last,&rx.receive);
 #endif
+#ifdef HI3372_CONFIGURE_SINK
+    if (r==AUDIO_OK && tx_result==AUDIO_OK && rx_result==AUDIO_OK)
+        hi3372_configure_sink(report.generation,report.client,report.conn,&tx.transmit);
+#endif
 }

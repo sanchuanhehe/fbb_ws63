@@ -6,6 +6,7 @@
 typedef struct { uint16_t handle, length; uint8_t *value; } native_method;
 void hi3372_configure_source(uint32_t gen,uint8_t client,uint16_t conn,
     uint16_t as_first,uint16_t as_last,const audio_as_peer_endpoint *source);
+void hi3372_configure_sink(uint32_t gen,uint8_t client,uint16_t conn,const audio_as_peer_endpoint *sink);
 bool hi3372_configure_active_locked(void);
 bool hi3372_configure_link_locked(uint32_t,uint8_t,uint16_t);
 void hi3372_configure_down_locked(void);

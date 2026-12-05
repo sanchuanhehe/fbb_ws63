@@ -120,8 +120,7 @@ static void configure_admit(void *user,uint8_t ap,const audio_as_configuration *
     /* Static format/pair checks, shared with OPEN. Never treat a transient
      * parent window/queue/resource shortage as unsupported configuration. */
     if(!context(s) || ap<1 || ap>2) { *out=(audio_as_outcome){.code=12};return; }
-    if(audio_ws63_pcm_configuration(candidate)!=AUDIO_OK ||
-       (other->present==AUDIO_AS_CONFIGURED && (candidate->format.interval_us!=other->format.interval_us || candidate->qos.set_id!=other->qos.set_id || candidate->qos.group_id!=other->qos.group_id)))
+    if(audio_ws63_pcm_compatible_configuration(candidate,other)!=AUDIO_OK)
         *out=(audio_as_outcome){.code=7,.information={3},.length=1};
 }
 static audio_result admit(void *user,const audio_as_channel_request *r)

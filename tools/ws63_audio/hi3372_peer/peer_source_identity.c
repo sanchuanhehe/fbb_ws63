@@ -148,6 +148,15 @@ void hi3372_source_identity_up_locked(uint32_t generation,uint16_t conn)
 void hi3372_source_identity_down_locked(void)
 { state.active=0; }
 
+uint8_t hi3372_source_identity_observed(uint32_t generation,uint16_t conn)
+{
+    unsigned key=osal_irq_lock();
+    uint8_t media=state.active && state.generation==generation && state.connection==conn &&
+        state.instance_reads==1 && state.last_read==state.instance && !state.invalid ? state.media : 0;
+    osal_irq_restore(key);
+    return media;
+}
+
 void hi3372_source_identity_wait(void)
 {
     unsigned key=osal_irq_lock();
