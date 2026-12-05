@@ -878,7 +878,7 @@ def preclaim_trace_linked(build,*,irq=False):
         no_queue_allocation_or_logging=not any(op=='jalr' or re.search(
             r'<[^>]*(?:printk|alloc|Event|notify|timer_|fsm_event)[^>]*>',arg) for _,op,arg in code[hook]['instructions']))
     if irq:
-        stamps=calls(claim,'uapi_tcxo_get_us')
+        stamps,_=logical_tail_sites(code[claim]['instructions'],'uapi_tcxo_get_us')
         submits=calls(claim,timing)
         transfers=calls(timing,handoff)
         groups=calls(timing,'ws63_native_tx_current_group')
