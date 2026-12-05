@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from audit_controller_open import inspect_tables, table_getter, unknown_tables
+from audit_controller_open import MappedImage, inspect_tables, table_getter, unknown_tables
 
 
 class ImageFixture:
@@ -16,6 +16,17 @@ class ImageFixture:
 
 
 class ControllerOpenAuditTest(unittest.TestCase):
+    def test_relocated_load_address_preserves_runtime_address(self):
+        data = bytearray(0x404)
+        struct.pack_into('<II', data, 0x300, 11, 0)
+        for i in range(11):
+            entry = (3, 0x8000, 0x8004, 0x9024d400) if i == 0 else (1, 0, 0, 0)
+            struct.pack_into('<5I', data, 0x308 + i * 20, *entry, 0xffffffff)
+        data[0x400:] = bytes.fromhex('22003b00')
+        with self.assertRaisesRegex(ValueError, 'load mapping outside image'):
+            MappedImage(data)
+        self.assertEqual(MappedImage(data, 0x9024d000).read(0x8000, 4), bytes.fromhex('22003b00'))
+
     def test_checks_bmic_rom_trampolines_and_both_getter_encodings(self):
         image = ImageFixture({
             0x37f8: bytes.fromhex('6f000348'),

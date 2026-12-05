@@ -336,6 +336,8 @@ T/XS 10002-2025 V2.2.0 §7.2.4、§7.3.2.12 和 §7.3.2.13 定义 `0x000a/0x000b
 
 以工具 README 的命令复核，`independent-open-feature-r1.json` 退出 1，SHA-256 `d2c8517839b44071cfd7ab322d2eff18182132cba8e2a391118ac80d49c27730`。`open.peer_features` 为 `bound_peer_feature_seen`，`open` 为 `no_matching_controller_member_request`。这是当前方格固件真实交换的标准能力声明，与之前本机 `0x2811/0x2812` 的分配、成员 UP/DOWN 和清退并存。缺失角色位与标准 OPEN 未建立是同轮证据，尚不能定位 `0x0022` 的具体丢弃指令。继续核对方格本端 `0x0403` 和有明确标准同步单播声明、实际状态动作的 Controller 版本。正式互通仍须同轮确认能力、接收分派、成员 UP、READY 和正常 RELEASE，再启动双向正式 PCM。
 
+本机 microphone SDK 另有测试构建 `standard-socmn2-bt-xts`，签名 SHA-256 `588818a19cc6631c9ccfb54bdd3a1bfd0fb2026e5eb80f9eb0cd50d4fbe2d18b`。它在镜像空间整体上移 `0x40000`，运行 VMA 不变。对照 `standard-socmn2-bt` 的 417,664 个加载字节，只有 `0x0000..0x0400` 加载段的 5 个字节不同，全部落在整体加 `0x40000` 的 5 条 AUIPC 取址指令中。`audit_controller_open.py --include-xts` 独立解出 XTS 的 `0x0022` 普通描述符、前置表、ACB 状态、拒绝和条件过滤，与普通镜像结果相同。证据在 `hi3372-llcp-live-20261206-r1/{xts-segment-compare,pinned-open-tables-with-xts}.json`。未部署 XTS，现有离线证据未找到它提供独立的 OPEN 实现。
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。

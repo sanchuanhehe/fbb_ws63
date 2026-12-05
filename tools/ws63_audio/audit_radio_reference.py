@@ -59,7 +59,7 @@ HI3372_TOOLS = HI / ('tools/bin/compiler/bisheng_25_09_1/'
 ISA = '+m,+c,+b0p92,+xlinxma,+xlinxmb,+xlinxmc,+xlinxmd'
 
 
-def image_segments(data):
+def image_segments(data, load_base=0x9020d000):
     """Pinned3372 container: 0x300 signed prefix, count/reserved, 20B records.
 
     Load addresses are image-space addresses, NOT file offsets. Conversion is
@@ -79,7 +79,7 @@ def image_segments(data):
         entry = dict(index=i, type=kind, start=start, end=end, load=load)
         if kind == 3:
             # This image-space base already includes the signed prefix.
-            offset = load - 0x9020d000
+            offset = load - load_base
             if offset < 0x308 + count * 20 or offset + end - start > len(data):
                 raise ValueError('Controller load mapping outside image')
             entry['file_offset'] = offset

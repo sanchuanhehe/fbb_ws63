@@ -17,6 +17,9 @@ PROFILES = {
     'standard': ('microphone', 'standard-socmn2-bt',
                  'c970f914e0678d1d5eac9e5fd2c191459f44f3733862cb619d50c795452e3905',
                  'f2d56a04d9b055a17c30db952f311cac76ab13dcf22aeffa0a694bc623184530'),
+    'xts': ('microphone', 'standard-socmn2-bt-xts',
+            '588818a19cc6631c9ccfb54bdd3a1bfd0fb2026e5eb80f9eb0cd50d4fbe2d18b',
+            'f2d56a04d9b055a17c30db952f311cac76ab13dcf22aeffa0a694bc623184530'),
 }
 OPEN_OPCODES = (0x22, 0xb0, 0xb1, 0xb2, 0xb4)
 RX_MESSAGE = 0x80000
@@ -30,9 +33,9 @@ GETTERS = {
 
 
 class MappedImage:
-    def __init__(self, data):
+    def __init__(self, data, load_base=0x9020d000):
         self.data = data
-        self.segments = image_segments(data)
+        self.segments = image_segments(data, load_base)
 
     def read(self, address, size):
         segments = [s for s in self.segments if s['type'] == 3 and size > 0 and
@@ -169,7 +172,9 @@ def audit_profile(root, profile):
     data, symbols = firmware.read_bytes(), rom_symbols.read_bytes()
     if (sha(data), sha(symbols)) != (image_hash, symbols_hash):
         raise ValueError(f'{profile}: expected the pinned Controller image and ROM symbol listing')
-    image = MappedImage(data)
+    # The pinned XTS container is placed 256 KiB higher in flash. Its runtime
+    # segment VMAs and ROM symbols retain the standard profile's mapping.
+    image = MappedImage(data, 0x9024d000 if profile == 'xts' else 0x9020d000)
     addresses = symbol_addresses(symbols.decode())
     unknown = unknown_tables(image, addresses.pop('unknown'))
     tables = {name: table_getter(image, address) for name, address in addresses.items()}
@@ -180,9 +185,11 @@ def audit_profile(root, profile):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--sdk-root', type=Path, default=SDK, help='directory containing headset and microphone SDKs')
+    p.add_argument('--include-xts', action='store_true', help='also inspect the pinned SDK test image')
     args = p.parse_args()
     try:
-        profiles = {name: audit_profile(args.sdk_root.resolve(), name) for name in PROFILES}
+        names = ('bmic','standard','xts') if args.include_xts else ('bmic','standard')
+        profiles = {name: audit_profile(args.sdk_root.resolve(), name) for name in names}
     except (OSError, ValueError) as error:
         p.exit(1, f'{error}\n')
     print(json.dumps(dict(scope='Static load image tables; running ROM and dynamic dispatch are unobserved',
