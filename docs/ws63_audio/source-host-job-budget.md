@@ -8231,3 +8231,84 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
   artifacts/ws63-audio/control-body-open-shape-g305-20261205 \
   --budget-partition --preclaim --replay-current --output /tmp/ws63-body-role-distribution.json
 ```
+
+### 定时 BODY 准入复用编解码器视图
+
+前两轮保留的 7 条 `CLOCK_WORK_AFTER_LOAD_CUTOFF` 记录按代次、票号及拒绝
+槽位关联本地收件和取钟对，截止均落在取钟对之前。收件结束到取钟开始为
+877～1013 µs，取钟对为 7～19 µs。5 条带调度计量记录中，有 4 条到原 TX
+计量起点已晚 511～636 µs。另一条的 IRQ47 最大区间跨过截止。
+这些是有限的同票本地时间，覆盖领取、准入、调度及驱动执行的不同边界。
+
+在 `ws63_service_timing_submit_periodic` 中，原编解码器已经验证视图仅含一片，
+容量等于完整业务 SDU。随后通用周期预算会重新求片形、周期计数和时长。
+`f592b4f8` 复用视图容量，沿同一周期字段校验检查单 SDU／单 PDU、BN1、FT1。
+普通周期预算、时钟获取、收集窗分配、跨轴验证、截止检查和安全发布沿用原入口。
+短实际长度仍使用配置容量核对，错误顺序通过双方向回归覆盖。此改动不新增
+运行时协议模式、时钟查询、缓冲、重试或数据复制。
+
+主机 ASan／UBSan 1734 项、工具 1908 项通过。RV32 明文及加密各 12 项，
+执行实际组合的原厂 TXPD／计数器指令。24 项除命令中的路径外与原组合记录
+逐字段相同。罗列的主机和模拟范围不代表空口格式、射频时延或完整资源验收。
+原始证据在 `artifacts/ws63-audio/body-single-view-software-20261205/` 和
+`artifacts/ws63-audio/body-single-view-timed-rv32-20261205-r2/`。
+软件索引 9／9 通过，SHA-256
+`92d8f006979a95c1a16f7daf84efdaea5c15a86111a80d8972c481945ab40105`。
+
+冻结 `56114714` 的两份签名 SDK 均通过。两端实际定时桥接入口栈从 208 B
+降至 176 B。新单片准入函数为无调用叶子函数，原通用预算入口另用 64 B。
+已检查视图构造、新准入、定时发布、原生组号、取钟与两种选窗调用。Host 和
+Controller 有序档案成员与基线一致。该静态范围只覆盖选择的调用和入口栈。
+签名 SHA-256 分别为
+`229eb261694e96cbc1d47edd0db083252748081b74c627e46b4156b73bbae77c` 和
+`69e42d0bfe616c683c5f37bf8f34ee70b1b31ef837b5f9b0ab7effdff2eaaa0a`。
+完整构建命令在 `artifacts/ws63-audio/body-single-view-sdk-20261205/processes.json`。
+SDK 索引 2377／2377 通过，SHA-256
+`22947d6674603b4b084411049b15ebf8533a44eb321dabe4d6d5d81d6811275c`。
+
+实板冻结为同角色 G305／T301 一轮加密 320B／10ms，双端各两段名义 3 秒，
+40 秒 UART 观察。条件沿用前轮，应用区 `[0x230000,0x3e0000)`，零重试。
+
+两端各完成两段源，实际首末生成跨度 2.989919～3.049919 s。原周期链路判据
+继续 FAIL，同一分析器重放与原结果一致。以下均为该板本地计数。
+
+| 本端 | 公开 TX 接受 | 本端有效交付并消费 | 补零 | TX 本地过窗 | RX Host 迟到拒绝 | TX 安全退休／UNCONFIRMED |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| G305 | 600 | 448 | 149 | 203 | 21 | 397 |
+| T301 | 609 | 387 | 212 | 126 | 1 | 483 |
+
+相同物理映射下，有效交付并消费 862→835，本地发送过窗 216→329，RX Host
+迟到拒绝 95→22。329 次发送过窗中，166 次领取已迟、86 次截至取钟后观测
+已迟、32 次其它选窗过期、45 次发布过期。接收样本量也随供给变化。暂不能从
+这一次对照量化代码修改对整体质量的净影响。
+
+两端原先保留 7 个成功票，候选保留 8 个。各自完整 SDU 领取到取钟对开始的
+本地墙钟，G305 为 228～241→204～211 µs，T301 为 240～252→213～235 µs。
+区间内含准入和调度，未排除抢占。候选 G305 第 2 代 ticket305 的收件尚有
+176 µs 余量，825 µs 后才进入原 TX 调度计量，927 µs 后才到取钟对开始。
+同票取钟跨度为 13 µs。后段计量 IRQ 和任务切换均为零，截止落在计量起点
+之前。本轮确认精简了正常样本路径，过窗样本的未覆盖等待仍需在收件与原
+TX 计量交接之间核查。该边界应独立于取钟本身和选窗、发布处理。
+
+两板通过原诊断门禁。STOP 后在同一通道再次 START，最终 RELEASE，12 个已
+正式交付的 STOP 尾帧全部消费。内容错误、重复、公开提交拒绝及 ISR 应用回调均
+为零。16 个正式回调 PCM CRC 独立重算一致。880 次 TX 安全退休状态为 UNCONFIRMED。
+credit 各回 2，资源静止，CPU 运行；每板应用及尾部共 1,769,472 字节逐字节
+回读一致，保留候选。该轮 RF 及唯一同包关联均为 0，校准时延、640B／20ms、恢复、
+第三方与长测仍在完整 M0～M5 验收范围。
+
+原始证据及 `body-admission-comparison.json`、`clock-pair-comparison.json` 位于
+`artifacts/ws63-audio/body-single-view-hardware-20261205/`。索引 244／244 项通过，
+SHA-256 `9925aa643dcf40b28801ee6758bc6fa7468aba78580659115afa71ab847b843d`。
+保留原 FAIL、完整取钟间隔和所有同票缺口。
+
+```sh
+b=artifacts/ws63-audio/body-single-view-hardware-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$b/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-body-single-view-accounting.json --round 1
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-body-single-view-g305-20261205 \
+  --budget-partition --preclaim --replay-current --output /tmp/ws63-body-single-view-distribution.json
+python3 "$b/clock-pair-replay.py" /tmp/ws63-body-clock-pair-comparison.json \
+  artifacts/ws63-audio/body-open-shape-role-exchange-20261205 "$b"
+```
