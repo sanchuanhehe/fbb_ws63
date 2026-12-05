@@ -14,6 +14,7 @@ extern uint8_t bs_ssaps_get_item_id_with_handle(const uint8_t *instance, uint16_
 
 static const uint16_t control_items[] = {0x1015, 0x1016, 0x1017, 0x1018};
 static const uint16_t property_items[] = {0x1019, 0x101a, 0x1077, 0x101f, 0x1020, 0x1078};
+static const uint16_t media_source_items[] = {0x1063, 0x106f};
 
 errcode_t hi3372_pcm_install_service(uint8_t server, uint16_t uuid,
     const bs_sle_ssaps_callbacks_t *handlers, hi3372_pcm_template *storage, uint8_t *instance)
@@ -23,11 +24,16 @@ errcode_t hi3372_pcm_install_service(uint8_t server, uint16_t uuid,
         return ERRCODE_INVALID_PARAM;
     }
     const bool management = uuid == HI3372_STREAM_MANAGEMENT;
-    if ((management && !handlers->call_method_cb) || (!management && uuid != HI3372_AUDIO_PROPERTIES)) {
+    if ((management && !handlers->call_method_cb) ||
+        (!management && uuid != HI3372_AUDIO_PROPERTIES && uuid != HI3372_MEDIA_SOURCE_IDENTITY)) {
         return ERRCODE_INVALID_PARAM;
     }
     const uint16_t *items = management ? control_items : property_items;
     size_t count = management ? sizeof(control_items)/sizeof(*items) : sizeof(property_items)/sizeof(*items);
+    if (uuid == HI3372_MEDIA_SOURCE_IDENTITY) {
+        items = media_source_items;
+        count = sizeof(media_source_items)/sizeof(*items);
+    }
     memset(storage, 0, sizeof(*storage));
     uuid_setu2(&storage->service.uuid, uuid);
     storage->service.is_primary = 1;
@@ -49,6 +55,33 @@ errcode_t hi3372_pcm_install_service(uint8_t server, uint16_t uuid,
         }
     }
     return bs_sle_ssaps_service_instance_init(server, &storage->service, instance);
+}
+
+audio_result hi3372_pcm_read_source_identity(const hi3372_pcm_config_route *route,
+    uint32_t live_generation,uint16_t device,uint8_t server,uint8_t instance,bool authorized,
+    const bs_sle_ssaps_req_read_cb_t *request,uint8_t *out,size_t capacity,size_t *length)
+{
+    static const uint8_t name[] = "Hi3372 PCM source";
+    if (!route || !route->owner || !route->handles || !request || !out || !length ||
+        !request->need_rsp || request->type != BS_SSAP_PROPERTY_TYPE_VALUE || request->item_id > 1)
+        return AUDIO_E_ARGUMENT;
+    const audio_as_owner *owner = route->owner;
+    if (!owner->active || !owner->local_media || route->direction != 1)
+        return AUDIO_E_STATE;
+    if (!live_generation || live_generation != route->generation || live_generation != owner->generation ||
+        device == UINT16_MAX || device != route->device || server != route->handles->server ||
+        instance == UINT8_MAX || instance != request->inst_id ||
+        instance == route->handles->control || instance == route->handles->properties)
+        return AUDIO_E_STALE;
+    if (!authorized)
+        return AUDIO_E_SECURITY;
+    size_t size = request->item_id ? 1 : sizeof(name)-1;
+    if (capacity < size)
+        return AUDIO_E_QUEUE_FULL;
+    if (request->item_id) out[0] = owner->local_media;
+    else memcpy(out,name,size);
+    *length=size;
+    return AUDIO_OK;
 }
 
 audio_result hi3372_pcm_resolve_handles(uint8_t server, uint8_t control, uint8_t properties,

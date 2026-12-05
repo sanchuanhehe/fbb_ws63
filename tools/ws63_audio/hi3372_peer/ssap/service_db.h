@@ -4,7 +4,8 @@
 #include "capability.h"
 #include "audio_service_owner.h"
 
-enum { HI3372_STREAM_MANAGEMENT = 0x605, HI3372_AUDIO_PROPERTIES = 0x606 };
+enum { HI3372_STREAM_MANAGEMENT = 0x605, HI3372_AUDIO_PROPERTIES = 0x606,
+       HI3372_MEDIA_SOURCE_IDENTITY = 0x614 };
 enum { HI3372_DB_MAX_ITEMS = 6 };
 
 /* Immutable after install until SSF deletion and all callbacks have retired.
@@ -58,6 +59,14 @@ typedef struct {
     uint16_t request_id;
     uint8_t ap_result; /* Table 17 status, including additional-information bit. */
 } hi3372_pcm_config_receipt;
+
+/* Identity properties for the PCM source within the media control service.
+ * The caller resolves the actual started SSF instance and verifies the current
+ * authenticated link/device. The source instance is the existing owner value
+ * used by its audio configuration, independent of SSF and AP identifiers. */
+audio_result hi3372_pcm_read_source_identity(const hi3372_pcm_config_route *,
+    uint32_t live_generation,uint16_t device,uint8_t server,uint8_t instance,bool authorized,
+    const bs_sle_ssaps_req_read_cb_t *,uint8_t *out,size_t capacity,size_t *length);
 
 /* Handles exactly one known operation with one AP. On OK the real SDK has
  * copied/enqueued the returned Table 17 body; it can contain a rejection.

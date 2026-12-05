@@ -36,6 +36,10 @@ ASAN_OPTIONS=detect_leaks=0 /tmp/hi3372-db-test
 
 SDK 初始化边界已定位到 `ssf_init.c.obj:sle_service_init` +0x98 的服务数据库初始化和 `bs_sle_enable` +0xaa 的 SSF 任务创建。SSF 的读／方法回调另经 `sle_get_device_id_by_conn_id`，回复按 `sle_get_remote_conn_id` 反向解析。单有 ACPU 可链接的两个服务模板还缺能处理这两种身份的真实连接管理。初始化消息队列、回调所有者和真实设备映射必须属于同一个产品实例。单独启动原生扫描后直接调用 SSAP 服务接口不能证明这些前提。组合编译证据存于 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-seek-ssap-sdu-r1`。签名应用 SHA-256 为 `942c7aae1308321075e9f1c59bd2970ca95a2a1aa801f211e573da444f188f7c`。此构建同时包含原厂 SSF 服务函数、共用 AP 状态读取、实际 ICB 接收入口；端点仍未在实板发布。
 
+方格作为 PCM 音源时，现有 SSF 模板支持 0614 的两项身份属性 1063/106f。媒体实例取当前音源所有者的 `local_media`。读取需要同一已启动的 SSF 服务实例、正确设备、服务器、会话代次及已核验鉴权。主机用例以互不相同的 AP、SSF 实例和媒体实例核对返回值，同时覆盖旧代次、其他设备、未鉴权、小缓冲和已关闭所有者。此处提供有限身份属性，实板从 309 反向读取和最终 OPEN 仍待接入。
+
+本次构建位于 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/ssf-source-identity-r1/`。签名 SHA-256 为 `790dcb276943eb602c9de2a283edec017fc935fed23eab315746860a589d74a8`。ELF 中 `hi3372_pcm_install_service` 位于 `0x70056eea`，`hi3372_pcm_read_source_identity` 位于 `0x70056ff0`。启动仍走原来的原生扫描路径。下一接入点需明确建立 SSF 服务运行所依赖的任务及设备映射，或复用与本次实板原生 SSAP 客户端配套的同版原生 SSAPS 服务回调。随后由 309 在原鉴权父链上读取 106f，并把该值用于 AP2 的配置准入。
+
 ## 0605 单向 CONFIGURE 接入
 
 同一个 SSF 连接所有者在方法 1017 回调中，将 SDK 的 device/server、`bs_sle_ssaps_req_call_method_cb_t`、已核对的本代身份与当前鉴权结果交给 `hi3372_pcm_configure_respond`。安装时 `hi3372_pcm_config_route` 绑定已实读的 0605 句柄、设备、代次和允许的一个方向。公开回调本身只给 device ID；复用该 ID 前，所有者须证明旧 SSF 回调和响应队列已静止。app 或 SSF 线程不得把“当前代次”直接标注到尚未查清来源的旧请求。

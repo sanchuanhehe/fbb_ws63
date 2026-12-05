@@ -44,9 +44,10 @@ errcode_t bs_sle_ssaps_service_instance_init(uint8_t server,
 {
     assert(server == 2 && s->uuid.len == 2 && s->uuid.uuid[15] == 6 && s->is_primary);
     assert((s->uuid.uuid[14] == 5 && s->item_count == 4) ||
-           (s->uuid.uuid[14] == 6 && s->item_count == 6));
+           (s->uuid.uuid[14] == 6 && s->item_count == 6) ||
+           (s->uuid.uuid[14] == 0x14 && s->item_count == 2));
     ++calls;
-    *instance = s->uuid.uuid[14] == 5 ? 3 : 8;
+    *instance = s->uuid.uuid[14] == 5 ? 3 : s->uuid.uuid[14] == 6 ? 8 : 11;
     return 0;
 }
 
@@ -142,6 +143,39 @@ static void configure_calls(const hi3372_pcm_handles *h)
     current_owner=NULL;
 }
 
+static void read_source_identity(const hi3372_pcm_handles *handles,uint8_t instance)
+{
+    audio_as_owner owner={0};
+    assert(audio_as_owner_open_local(&owner,23,handles->method,320,29)==AUDIO_OK);
+    const hi3372_pcm_config_route route={
+        .owner=&owner,.handles=handles,.generation=23,.device=0x2456,.direction=1
+    };
+    bs_sle_ssaps_req_read_cb_t request={
+        .inst_id=instance,.item_id=1,.need_rsp=true,.type=BS_SSAP_PROPERTY_TYPE_VALUE
+    };
+    uint8_t value[32]={0};
+    size_t length=sizeof(value);
+    assert(hi3372_pcm_read_source_identity(&route,22,0x2456,2,instance,true,&request,
+                                          value,sizeof(value),&length)==AUDIO_E_STALE);
+    assert(hi3372_pcm_read_source_identity(&route,23,0x2457,2,instance,true,&request,
+                                          value,sizeof(value),&length)==AUDIO_E_STALE);
+    assert(hi3372_pcm_read_source_identity(&route,23,0x2456,2,instance,false,&request,
+                                          value,sizeof(value),&length)==AUDIO_E_SECURITY);
+    assert(length==sizeof(value) && !value[0]);
+    assert(hi3372_pcm_read_source_identity(&route,23,0x2456,2,instance,true,&request,
+                                          value,sizeof(value),&length)==AUDIO_OK);
+    assert(length==1 && value[0]==29 && value[0]!=instance && value[0]!=route.direction);
+    request.item_id=0;
+    assert(hi3372_pcm_read_source_identity(&route,23,0x2456,2,instance,true,&request,
+                                          value,1,&length)==AUDIO_E_QUEUE_FULL);
+    assert(hi3372_pcm_read_source_identity(&route,23,0x2456,2,instance,true,&request,
+                                          value,sizeof(value),&length)==AUDIO_OK);
+    assert(length==17 && !memcmp(value,"Hi3372 PCM source",length));
+    assert(audio_as_owner_close(&owner)==AUDIO_OK);
+    assert(hi3372_pcm_read_source_identity(&route,23,0x2456,2,instance,true,&request,
+                                          value,sizeof(value),&length)==AUDIO_E_STATE);
+}
+
 int main(void)
 {
     hi3372_pcm_template control = {0}, properties = {0};
@@ -184,5 +218,13 @@ int main(void)
     assert(audio_as_owner_close(&owner) == AUDIO_OK);
     assert(hi3372_pcm_read_ap(&h,&owner,12,2,&req,body,sizeof(body),&n) == AUDIO_E_STATE);
     configure_calls(&before);
+    hi3372_pcm_template media={0};
+    uint8_t instance=UINT8_MAX;
+    assert(hi3372_pcm_install_service(2,HI3372_MEDIA_SOURCE_IDENTITY,&cb,&media,&instance)==0 && instance==11);
+    assert(media.service.item_count==2);
+    assert(media.items[0].type==BS_SSAP_ITEM_TYPE_PROPERTY && media.items[0].property.uuid.uuid[14]==0x63);
+    assert(media.items[1].type==BS_SSAP_ITEM_TYPE_PROPERTY && media.items[1].property.uuid.uuid[14]==0x6f);
+    assert(media.items[1].property.permissions==(BS_SSAP_PERMISSION_READ | BS_SSAP_PERMISSION_AUTHORIZATION_NEED));
+    read_source_identity(&before,instance);
     puts("PASS Hi3372 SSF schema, native IDs, CONFIGURE queue rollback and AP readback (host SSF fixtures)");
 }
