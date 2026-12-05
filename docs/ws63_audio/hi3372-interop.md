@@ -237,9 +237,11 @@ T/XS 10003-2025 附录 A 将 `0x0b` 定义为指令不允许，`0x0f` 为无效�
 | 方格 `native-incoming-open-309-r1` | `2349b43b3286bec911ab9d8496e6b18a9a31d4bf4e4c8b088d2083b0d2229a41` | `bdcb96a36409e79beda07efdf9ccccfd37494ecc743e7e4d0fc49987aa8e0cb7` | `[0x2d000,0x14b000)`，继承上版整个窗口中的末尾 5248 B |
 | 309 `build-fangge-native-open-reverse-309-20261206-r1` | `b0807f1b47791aa6148932a5fce1e3deb1efcb50399855911b8b6ca2c21eac5e` | `d57f888507429503bbd1516a7938ba5a51744f82f0504ca9691bab218d040725` | `[0x230000,0x3bb000)`，使用原区间应用包并整段比对 |
 
-两边 SDK 构建、C 夹具及 Python 离线单测单独验证。实板计划固定为 309 G／方格 T 的一轮 30 秒控制观察，源运行和 IQ 均固定为零，见 `artifacts/ws63-audio/hi3372-peer-air-native-open-reverse-20261206-r1/plan.json`。持续双向 PCM 的前置条件是同一次真实 OPEN、对端同步成员绑定和两端安全退休。两端实际通过项在实板回合之后补记。
+同一提交 `f9d0688c3` 两端 SDK 构建、10 项 C 和 99 项 Python 离线测试通过。实际运行一轮 309 G／方格 T，309 观察窗 30.017 秒。方格 B4 整段 1,171,456 B 与预期逐字节一致，SHA-256 `660438e3d3f3ea1de86a53dea55b06f02196b2b787a3e035f285fdd902936dae`。309 首次在串口烧录复位后约 0.1 秒连接 SWD 未能检查内核，读出 0 B。保留失败，待应用启动后仅重新读回。全区 1,617,920 B 包含擦除尾部，SHA-256 `850bd07e95ec73b7f93f805ee707c3d5b05b8d39cc0a9a0d928d72bd25ca96d8`，读前后 CPU 均运行。无二次烧录。
 
-另一处已有实际对象证据是方格的被动入口。原厂 Host `gle_iso_reg_cbk_cfm+0x130..0x13c` 将 DLI 事件 `0x3a` 注册到 `gle_iso_create_iob_req_evt`，后者归一化后分派应用请求事件 2。原厂 `sle_init_as_server+0x1d2..0x21c` 的 RV32 表在偏移 `0x0c` 注册三实参的 `sle_as_iso_connect_request_cbk`，服务任务后续使用 `sle_iso_connect_response`。反向判别须通过正式角色协商取得 309 G／方格 T、保留已鉴权和双 AP 配置，并确认 309 真实发布 `0x0022` 后方格是否到达 `0x3a`。当前两个固件分别把方格原生组配置及 309 被动 OPEN 固定在 G 和 T，角色反转仍需接入单独的入站资源路径。原厂回调存在只证明 Host 接口，实板接收标准请求仍待验证。
+实际无线角色分别为 309 G（0）及方格 T（1）。MTU 251 交换完成。方格 T 的 `sle_pair_remote_device` 调用返回 0，配对请求回调、鉴权完成、配对完成及 FIND 均未发生。309 在 `initial auth=1 / enc=0 / protection=0` 的状态等待，10 秒后 `query_native_auth` 返回 `-8`。方格连接和客户端已退休，入站成员记录保持未初始化。309 没有交付 `0x0022`，native 通道未武装，父连接断开且私有材料清零。这个失败发生在双 AP 配置之前，对方格 Controller 能否接收 `0x0022` 尚无判别力。持续双向 PCM 仍须通过同一次实际 OPEN、对端同步成员绑定和两端安全退休。PCM 源、正式回调和 IQ 均为零。
+
+原始结果、两板读回及复现参数位于 `artifacts/ws63-audio/hi3372-peer-air-native-open-reverse-20261206-r1/`。`independent-reverse-r1.json` 使用 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py <试验目录>` 复核。`group-hci-prerequisite-review.json` 同时复核了此前两次 `0x2801` 的命令体只有偏移 8 改变，方式 0 的状态 `0x0f`、方式 1 的 Host 超时与固定入口 `0x2811` 的组及成员实测清退独立记录。固定镜像离线重放输出在 `controller-allocation-replay.txt`。
 
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
