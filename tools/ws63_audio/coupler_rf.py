@@ -86,11 +86,17 @@ FANGGE_RESPONDER_PAIR = (
     '74468f859b7f1d0a470b786b27722c23262b3459c0f58f5388aa83582cd28ce1',
     '773b054ec218e1e45a15f1351124ba83f3e96c3d142b097f796c49807e6b1f36',
 )
+FANGGE_PASSIVE_MTU_PAIR = (
+    '57b1c18827437a81e84883357e2d7ac44426427b5071b5fae2866dbff22db372',
+    'f29f7063a77b73986bf4fbb336b89862094027b5a6ad943d8afc536a3d9f3104',
+)
 
 
 def peer_announcer_identity(signed_sha256, package_sha256):
     """Match a single frozen node-2 discovery build and its own FWPKG."""
     pair = (signed_sha256, package_sha256)
+    if pair == FANGGE_PASSIVE_MTU_PAIR:
+        return 'FangGe peer-initiated MTU SSAPS responder node2 peer eeef339b8d5c'
     if pair == FANGGE_RESPONDER_PAIR:
         return 'FangGe SSAPS responder node2 peer eeef339b8d5c'
     if pair in FANGGE_QUERY_PEERS:

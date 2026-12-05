@@ -49,14 +49,55 @@ audio_result audio_service_properties_post_connection(uint16_t id,int connected,
 {assert(!locks && id==17 && gen==generation && (connected==0 || connected==1));++property_calls;return AUDIO_OK;}
 static void reset(void)
 {
+#ifdef WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU
+    memset(&responder_mtu,0,sizeof(responder_mtu));
+#endif
     memset(&device_server,0,sizeof(device_server));memset(&mailbox,0,sizeof(mailbox));
     memset(&device_server_reject,0,sizeof(device_server_reject));reject_log[0]='\0';
     fault_control_retired=0;stage=bound=attempt_acquired=pcm_attached=0;pcm_watch=0;generation=7;clock_us=1000000;irq=locks=watch_calls=begin_calls=foreign_calls=property_calls=prints=wakes=radio_reports=0;
     watched_result=begin_result=AUDIO_OK;quiet_result=AUDIO_E_BUSY;admitted=0;
 }
 static sle_addr_t peer(void){sle_addr_t p={.type=0};memcpy(p.addr,pcm_peer,6);return p;}
+#ifdef WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU
+static void exercise_server_mtu(void)
+{
+    sle_addr_t remote=peer();
+    ssap_exchange_info_t params={.mtu_size=251,.version=0x0101};
+    reset();assert(device_server_begin()==AUDIO_OK);
+    irq=1;
+    server_info(0,17,&params,0); /* no accepted parent */
+    admitted=1;stage=14;connection(17,&remote,SLE_ACB_STATE_CONNECTED,0,0);
+    server_info(1,17,&params,0);server_info(0,18,&params,0);
+    assert(!responder_mtu.events && responder_mtu.foreign==3);
+    irq=0;mailbox.info=1;mailbox.mtu=251;mailbox.info_status=0; /* client mailbox cannot open gate */
+    assert(query_responder_mtu_result(17,generation)==AUDIO_E_BUSY);
+    unsigned before=prints;
+    irq=1;server_info(0,17,&params,0);server_info(0,17,&params,0);irq=0;
+    params.mtu_size=0; /* SDK may reuse its buffer before stage 5 */
+    assert(prints==before && responder_mtu.events==2 && responder_mtu.mtu==251 && !responder_mtu.conflict);
+    assert(query_responder_mtu_result(17,generation)==AUDIO_OK);
+    assert(query_responder_mtu_result(17,generation+1)==AUDIO_E_STALE);
+    assert(query_responder_mtu_result(18,generation)==AUDIO_E_STALE);
+    params.mtu_size=250;server_info(0,17,&params,0);
+    assert(responder_mtu.conflict && query_responder_mtu_result(17,generation)==AUDIO_E_DATA);
+    connection(17,&remote,SLE_ACB_STATE_DISCONNECTED,0,28);server_info(0,17,&params,0);
+    assert(responder_mtu.foreign==4 && responder_mtu.events==3);
+
+    for(unsigned n=0;n<3;n++) {
+        reset();assert(device_server_begin()==AUDIO_OK);admitted=1;
+        connection(17,&remote,SLE_ACB_STATE_CONNECTED,0,0);
+        params.mtu_size=n==1?0x100fb:251;
+        server_info(0,17,n==2?NULL:&params,n==0?2:0);
+        assert(query_responder_mtu_result(17,generation)==AUDIO_E_DATA);
+        assert(responder_mtu.status==(n==0?2u:0u) && responder_mtu.present==(n!=2));
+    }
+}
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU
+    exercise_server_mtu();
+#endif
     reset();watched_result=AUDIO_E_BUSY;
     assert(device_server_begin()==AUDIO_E_BUSY && !begin_calls && !pcm_watch);
     watched_result=AUDIO_OK;assert(device_server_begin()==AUDIO_OK && pcm_watch && begin_calls==1);

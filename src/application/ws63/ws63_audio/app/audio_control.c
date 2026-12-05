@@ -768,6 +768,26 @@ static struct {
     uint16_t first,last,lcid;
     uint8_t auth_info,disconnect_reason,reported;
 } responder;
+#ifdef WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU
+static struct {
+    uint32_t generation,mtu,status,events,foreign;
+    uint16_t conn,version;
+    uint8_t present,conflict;
+} responder_mtu;
+static __attribute__((noinline)) audio_result query_responder_mtu_result(uint16_t conn,uint32_t gen)
+{
+    unsigned k=osal_irq_lock();
+    audio_result r=AUDIO_E_BUSY;
+    if(responder_mtu.events) {
+        if(responder_mtu.conn!=conn || responder_mtu.generation!=gen)r=AUDIO_E_STALE;
+        else if(responder_mtu.conflict || responder_mtu.status || !responder_mtu.present ||
+                responder_mtu.mtu!=251)r=AUDIO_E_DATA;
+        else r=AUDIO_OK;
+    }
+    osal_irq_restore(k);
+    return r;
+}
+#endif
 static void query_security_event(uint16_t conn,const sle_addr_t *p,errcode_t status,int auth,int present)
 {
     unsigned k=osal_irq_lock();
@@ -817,6 +837,11 @@ static void query_responder_report(void)
     if(responder.reported || (!device_server.down && device_server.seen)) {osal_irq_restore(k);return;}
     responder.reported=1;
     osal_irq_restore(k);
+#ifdef WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU
+    osal_printk("[AUDIOCTRL] QUERY_MTU_END version=1 generation=%u conn=%u events=%u status=%u present=%u mtu=%u callback_version=%u foreign=%u conflict=%u initiator=peer irq=0\r\n",
+        responder_mtu.generation,responder_mtu.conn,responder_mtu.events,responder_mtu.status,
+        responder_mtu.present,responder_mtu.mtu,responder_mtu.version,responder_mtu.foreign,responder_mtu.conflict);
+#endif
     osal_printk("[AUDIOCTRL] QUERY_RESPONDER_END version=1 generation=%u conn=%u state=%u down=%u reason=%u pair_events=%u pair_status=%u auth_events=%u auth_status=%u auth_info=%u foreign=%u primary_requests=%u invalid=%u request_lcid=%u first=%u last=%u scope=server-local-not-client-completion irq=0\r\n",
         generation,device_server.parent,stage,device_server.down,responder.disconnect_reason,
         responder.paired,responder.pair_status,responder.authenticated,responder.auth_status,responder.auth_info,
@@ -1226,11 +1251,32 @@ static void info(uint8_t id,uint16_t conn,ssap_exchange_info_t *p,errcode_t stat
 }
 static void server_info(uint8_t id,uint16_t conn,ssap_exchange_info_t *p,errcode_t status)
 {
+#ifdef WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU
+    /* The SDK owns p until return. Accept an early event, even before Host
+     * stage4/5, only after the strict parent callback established its owner. */
+    unsigned k=osal_irq_lock();
+    int current=id==0 && device_server.seen && !device_server.down && pcm_watch &&
+        conn==device_server.parent;
+    if(!current) {
+        if(responder_mtu.foreign!=UINT32_MAX)++responder_mtu.foreign;
+    } else {
+        uint32_t mtu=p?p->mtu_size:0;
+        uint16_t version=p?p->version:0;
+        if(!responder_mtu.events) {
+            responder_mtu.generation=generation;responder_mtu.conn=conn;responder_mtu.status=status;
+            responder_mtu.present=p!=NULL;responder_mtu.mtu=mtu;responder_mtu.version=version;
+        } else if(responder_mtu.status!=status || responder_mtu.present!=(p!=NULL) ||
+                  responder_mtu.mtu!=mtu || responder_mtu.version!=version)responder_mtu.conflict=1;
+        if(responder_mtu.events!=UINT32_MAX)++responder_mtu.events;
+    }
+    osal_irq_restore(k);
+#else
     (void)p;
     osal_printk("[AUDIOCTRL] SERVER_INFO server=%u conn=%u status=0x%x\r\n",id,conn,status);
     unsigned k=osal_irq_lock();int current=id==0 && mailbox.connected && conn==mailbox.conn_id && !status;
     if(current)mailbox.server_info=1;
     osal_irq_restore(k);
+#endif
     if(current)control_event_ready();
 }
 static void service(uint8_t id,uint16_t conn,ssapc_find_service_result_t *p,errcode_t status)
@@ -1937,9 +1983,13 @@ void ws63_audio_control_poll(void *unused)
 #ifndef WS63_AUDIO_DEVICE_CONNECT
     unsigned peer_found=mailbox.found,seek_done=mailbox.seek_stopped;
 #endif
-    unsigned connected=mailbox.connected,info_done=mailbox.info,server_done=mailbox.server_info,discovery_done=mailbox.discovery,down=mailbox.down;
-    errcode_t enable_status=mailbox.enable_status,info_status=mailbox.info_status,discovery_status=mailbox.discovery_status;
-    uint16_t conn=mailbox.conn_id,mtu=mailbox.mtu; sle_addr_t peer=mailbox.peer;
+    unsigned connected=mailbox.connected,discovery_done=mailbox.discovery,down=mailbox.down;
+    errcode_t enable_status=mailbox.enable_status,discovery_status=mailbox.discovery_status;
+    uint16_t conn=mailbox.conn_id; sle_addr_t peer=mailbox.peer;
+#ifndef WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU
+    unsigned info_done=mailbox.info,server_done=mailbox.server_info;
+    errcode_t info_status=mailbox.info_status;uint16_t mtu=mailbox.mtu;
+#endif
     osal_irq_restore(k);
 #ifdef WS63_AUDIO_PCM_SECURE
     if(parent_auth.state==WS63_AUTH_CONFIRMED && stage>0 && stage<9 && connected) {
@@ -2156,11 +2206,20 @@ void ws63_audio_control_poll(void *unused)
 #endif
         CONTROL_TIME(PARENT);
         ACQUISITION_PROBE(0);
+#ifndef WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU
         ssap_exchange_info_t parameters={.mtu_size=251,.version=0x0101};
         if(!check(ssapc_exchange_info_req(client_id,conn,&parameters),"exchange_info")) return;
+#endif
         stage=5; deadline=t+35000;
+#ifdef WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU
+    } else if(stage==5 && connected) {
+        audio_result mtu_result=query_responder_mtu_result(conn,generation);
+        if(mtu_result==AUDIO_E_BUSY)return;
+        if(mtu_result!=AUDIO_OK){fail("server_mtu_exchange",(unsigned)mtu_result);return;}
+#else
     } else if(stage==5 && info_done && server_done) {
         if(!check(info_status,"exchange_info_callback") || mtu!=251) { if(stage!=99) fail("negotiated_mtu",mtu); return; }
+#endif
 #ifdef WS63_AUDIO_PCM_SECURE
         /* Arm before publishing SSAP service ownership: the other board may
          * finish discovery first and initiate normal pairing immediately. */

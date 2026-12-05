@@ -1411,3 +1411,15 @@ cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-query-responder-host -G Ni
 cmake --build /tmp/ws63-query-responder-host --target test_device_server_control test_known_peer_responder
 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-query-responder-host -R known_peer_server --output-on-failure
 ```
+
+### 方格发起 SSAP 信息交换，309 由原厂 SSAPS 响应
+
+上一轮两板已完成标准广播发现和父连接。双方各自发起信息交换，两个客户端都收到状态 2、MTU 251，随后两端记录断链原因 28。309 在阶段 5 以 `prehost_parent_down` 失败，方格尚未发起配对和主服务发现。该轮源时长 0 s。原始 UART、方格回调快照及分别按方向给出的结果在 `artifacts/ws63-audio/hi3372-peer-air-server-ssap-20261205-r1/independent-services-r1.json`。
+
+**第四轮状态 2 的来源尚未定位。** 对该轮签名应用 `74468f859b7f1d0a470b786b27722c23262b3459c0f58f5388aa83582cd28ce1`，可在 `artifacts/ws63-audio/build-fangge-passive-query-309-20261205-r1/linked.asm` 复核一个本地来源。原厂 `gle_disconnect_create_cfm`（0x362c44）在 0x362c94 取链路对象字节 1，0x362cd2 检查该值为 2 的分支，0x362ce8 重读并作为第三参数在 0x362cee 调用 `__wrap_gle_ssap_delete_tl_link_by_addr`。正常退休分支将该值传入原厂删除函数（0x36ca1e），由 0x36ca6e 传入 `cs_tl_done`。队列仍有挂起任务时，0x3612c6 将此状态交给 `cs_task_complete`。此路径可以产生数值 2 的本地清退结果。该轮缺少执行分支或对应 SSAP 错误响应包的取证，回调保留原值 2。已有受控的初始 ACB 等待超时可产生 28，当前自然断链的成因也待核对。参见 [受控 ACB 超时证据](peer-cache-retirement.md)。
+
+新候选只改主动交换的方向和对应入场凭据。在 `--query-responder` 下显式加 `--query-responder-passive-mtu` 后，309 保留原来的服务注册与 `ssaps_set_info(server_id, {251, 0x0101})`。阶段 4 等待既定对端连接，阶段 5 等待同一代次、父句柄及通道级 ID 0 的 `ssaps_callbacks_t.mtu_changed_cb`。入场需要参数存在、原始 status 为 0、32 位 MTU 恰为 251，彼此矛盾的重复回调报错。服务端锁内复制借用参数与版本。严格地址准入后、Host 推进阶段 4 前到达的合法事件同样可用。来源不匹配或断开后到达的事件单独计数，客户端回调无法打开阶段 5。35 s 阶段期限、15 s 已绑定服务等待期限、配对与属性权限沿用既有分支。终态 `QUERY_MTU_END` 的 `events=0` 表示没有取得有效来源的回调，此时 status 和 mtu 只是字段初值。
+
+在新签名镜像的最终代码中，`gle_ssap_create_tl_link_by_addr`（0x36ca70）设置状态 2，取本地 MTU 配置、建立链路并返回。这个入口没有主动发送信息请求。控制任务也没有调用客户端的 `ssapc_exchange_info_req`。接到对端的请求后，已有 `__wrap_ssaps_exchange_info_req_handle` 校验可选字段并将内部视图交给原厂 `ssaps_exchange_info_req_handle`（0x36c876）。原厂更新协商 MTU，在空闲状态且成功分配 PDU 时构造 6 字节响应（opcode 3、mask 3、协商 MTU、版本 0x0101），在 0x36c97c 经 `cs_tl_trans_init` 提交；0x36c948 派发服务器事件 11。其他原厂分支也能到达该本地事件，包括应答分配失败。是否到达客户端需看方格的正式完成回调；配对、鉴权、0605/0606 发现及 PCM 继续分别验收。
+
+候选证据目录为 `artifacts/ws63-audio/build-fangge-peer-mtu-309-20261205-r1/`。签名应用 SHA-256 为 `57b1c18827437a81e84883357e2d7ac44426427b5071b5fae2866dbff22db372`，FWPKG 为 `f29f7063a77b73986bf4fbb336b89862094027b5a6ad943d8afc536a3d9f3104`。签名内地址及部署范围分别为 `eeef339b8d5c`、`[0x230000,0x3b1000)`。复现时采用同目录 `driver-command.json` 的参数并换用空产物目录。主机复用上节 CMake 配置，新增目标 `test_known_peer_passive_mtu`，三组实际 C 回调测试 3/3 通过；部署工具 13/13 通过。SDK 编译、签名和最终代码调用检查通过。软件冻结阶段未操作设备，后续实板轮次使用该签名独立登记。
