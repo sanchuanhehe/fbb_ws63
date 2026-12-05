@@ -1326,3 +1326,91 @@ prepare-sram-20261121-r1包含2489输入/246456804B，二次SHA全部匹配，�
 短测、不盲增共享提前量或队列/缓存/credit。旧第二代G301 RX0本批未复现而非关闭；
 标准空口唯一封装/同包身份、UNKNOWN/补零逐次归因、Host迟到、TX状态、安全恢复、
 AUTO、普通SLE、第三方、高格式低时延及M0～M5长测继续未完成，goal ACTIVE。
+
+## 2026-12-05 普通媒体组 LATE 与事件信道图路径
+
+接 `381f08ff` 的 G305／T301 轮次。G305 首个源帧的 TX 留存记录给出
+父代次 1、源代次 1、句柄 1、组 14，实际异常回调和最后编程上下文均匹配
+安装 1 和组 14。该组的 `lease_held=0`，正常参数更新留档组为 44、80。
+因此组 14 未匹配到这两次变更，仍独立于更新首事件 LATE 统计。T301 的首个
+RX 留存是组 15。实际 type7 原生入口与读取粗钟差 4 ticks 的记录仍保留，
+组 14 的发送、对端丢弃或各子调用用时尚无独立证据。
+独立复算为 `artifacts/ws63-audio/event-map-reuse-software-20261205/group14-baseline.json`，
+SHA-256 `8d56f1fd1863fbcdb9cf0581a285e66a7151e91b41f14da1b036a89e96c38639`。
+
+`a9070132` 将 `ws63_native_llcp_event_time()` 和现有每事件选图入口的共用
+取时拆成同一个锁内函数。选图已有父连接锁和查找，直接借用该父连接。仍按实际
+generation、Controller 身份、参考序号/年龄、局部时间和同一跨度选图，两个原
+TCXO 观测点保留。事件选图后只复用同一父连接下输入逐字节相同的转换结果。
+原厂 `lm_gle_acb_llcp_map_to_sed_map` 的 124 B 本机函数体在两份链接镜像中逐字节
+匹配，SHA-256 `0e76774a08b571fab7862d51b6a8458a48e9042f21e441b10bff4bd376bb0c27`。
+该函数只读 10 字节输入、写对应 10 字节输出，局部跳转保留在同一函数内。
+缓存随父连接绑定初始化，非法转换不会更新。每个 native START 的信道图选择、
+有效时间确认、LM／SED 写入和回读继续执行，原厂编程以及控制、加密和组身份
+保护继续按原路径。非媒体时的选图也共享同一基础实现。
+
+上轮同票 TX 只读留存括号为 3297635～3297669 µs，原生 START 后的同票实际
+描述符/SED 留存为 3297801～3297864 µs。合计 97 µs 的本板墙钟属于两段
+有界诊断操作。它们位于既有编程与 EEQ 提交路径，尚无组 14 的实际 EEQ
+提交时刻，不能确定它们是否使此组越过预约边界。
+
+主机 ASan／UBSan 1734 项、工具 1913 项通过。覆盖相同 MAP 但新事件/参考时间、跨
+更新时间边界、末尾字节不同、非法输出及未更新缓存。两份签名 SDK 的配置、
+启动任务和原厂 Host／Controller 有序档案成员与对照相同。两端原生起始回调到
+事件投影的选定静态栈仍为 512 B；独立事件取时的 wrapper 指令保留一个 48 B
+入口帧，由运行路径与共享锁内函数的栈另行计入。两份父连接记录合计 2992→3024 B。
+node1 map 同一对象的 SRAM 输入段中，可写段增加 32 B，代码段增加 148 B。
+静态计量不提供实际调用墙钟、ISR 占用或最坏时延。软件与 SDK 索引 2368／2368 项，
+SHA-256 `1b795ab7d1c259be355f535acc062665c8214246374670cf672057616d1ed59b`。
+构建命令见 `artifacts/ws63-audio/event-map-reuse-sdk-20261205/processes.json`。
+node1 签名 SHA-256 `1d4474a252fa318af969c5f5dea087969f2cf48b50a24d2d6d7e2116d3a17a34`，
+node2 为 `581f6a505f1734e8bba20ae084bf964ec7bc69307860ae383d4ce168b38182f3`。
+
+冻结 `3c719fbe` 执行 G305／T301 一轮加密双向 320 B／10 ms，每端两段名义 3 秒，
+40 秒 UART 观察，零重试。应用区 `[0x230000,0x3e0000)`，先确认上轮已退休、CPU
+运行和已装签名身份。保持原始 LATE、首包和诊断判据及本轮退场检查。
+
+两端正常协商、首次事件地图及前 8 个实际读回一致。运行中在组 50、150、250、
+350、450、550 切换了 6 次实际信道图，双端保留的有效时刻和地图读回一致。
+PSK 周期实验中的参数更新组为 41、77，
+两端原更新事务与 EEQ 观察通过。G305→T301 首组窗口留存为组 15、帧 1，T301→G305
+为组 14、帧 0；两条均通过原同组、帧号、BODY、wire 的配对检查。原配对生命周期
+判据通过。本轮 635 个／端原生事件全部正常，LATE/SKIP/CANCEL 均为 0。首个 G305
+业务 TX 从上一轮组 14 变为本轮组 15，本轮没有重复上次同一组的首次负载条件。
+无异常轮不能证明历史 LATE 根因或处理时限已关闭。两段诊断留存继续启用，
+本轮 G305 首个包的两个墙钟括号合计 98 µs，和上一轮的 97 µs 接近。
+
+两端各两段实际源首末跨度 2.989877～3.029999 秒。以下是各板本地计数。
+
+| 本端 | 公开 TX 接受 | 正式交付并消费 | 补零 | TX 本地过窗 | RX Host 迟到拒绝 | TX 安全退休／UNCONFIRMED |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| G305 | 599 | 453 | 145 | 237 | 9 | 362 |
+| T301 | 607 | 351 | 245 | 120 | 8 | 487 |
+
+合计 1206 帧提交、804 帧正式交付并消费、390 次补零、17 次 RX Host 迟到拒绝。
+357 次 TX 本地过窗分为收件已迟 204、取钟后已迟 90、其他选窗 20、发布时间
+越过截止 43。内容错误、重复交付、ISR 应用回调和公开提交拒绝均为零；16 个
+正式回调载荷 CRC 独立重算匹配，一次源序号跳过另计。诊断 51 项通过，原总体质量
+FAIL 并逐字节重放一致。同角色前轮正式交付并消费 836 帧，单轮差异无法量化 MAP
+处理变化的交付影响。时间戳仍为各板本地计数，未判定校准消费时延。
+
+两板 STOP 后在关联通道再次 START，最后 RELEASE；13 个已交付 STOP 尾帧均消费。
+849 次安全退休保留 UNCONFIRMED，credit 每端恢复 2。两板任务、资源、完整应用区
+及擦除尾各 1,769,472 B 已核对，CPU 运行并保留候选。未操作 309/E310，本轮无 RF
+解码或同包关联。反向物理映射、普通 SLE 共存、安全恢复和长测仍需独立证据。
+
+原始证据与复算在 `artifacts/ws63-audio/event-map-reuse-hardware-20261205/` 和
+`artifacts/ws63-audio/control-event-map-reuse-g305-20261205/`。硬件索引 252／252 项，
+SHA-256 `4160bc756ac694fc65b20062e4b738594fd75adebce2f1874700a65a33bb038e`。
+
+```sh
+b=artifacts/ws63-audio/event-map-reuse-hardware-20261205
+s=artifacts/ws63-audio/event-map-reuse-frozen-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$b/evidence-index.json"
+python3 tools/ws63_audio/verify_evidence.py index "$s/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-event-map-account.json --round 1
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-event-map-reuse-g305-20261205 \
+  --budget-partition --preclaim --body-preparation --replay-current \
+  --output /tmp/ws63-event-map-distribution.json
+```
