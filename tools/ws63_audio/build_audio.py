@@ -274,6 +274,27 @@ def initial_map_comparison_link(disassembly):
     return dict(checks=checks,pass_=all(checks.values()),scope='actual linked comparison edges; not a runtime MAP acceptance')
 
 
+def event_map_clock_link(map_body, time_body, locked_body, converter_body):
+    """Verify the protected shared time worker and the audited pure converter."""
+    from stack_audit import instructions
+    lock_names={'osal_irq_lock','__wrap_osal_irq_lock'}
+    restore_names={'osal_irq_restore','__wrap_osal_irq_restore'}
+    def targets(code):
+        return [arg.split('<',1)[1][:-1] for _,op,arg in instructions(code)
+                if op in ('jal','jal16','call','tail','j','j16') and '<' in arg and arg.endswith('>')]
+    maps,times,locked=map(targets,(map_body,time_body,locked_body))
+    def once(steps,names):return sum(step in names for step in steps)==1
+    raw=b''.join(int(word,16).to_bytes(len(word)//2,'little') for word in
+        re.findall(r'^\s*[0-9a-f]+:\s+([0-9a-f]{8}|[0-9a-f]{4})\s+[a-z]\w*',converter_body,re.M))
+    return dict(event_map_consumes_fresh_parent_time='event_time_locked' in maps and
+                'ws63_native_llcp_event_time' not in maps and 'event_time_locked' in times and
+                all(name in locked for name in ('controller_live','uapi_tcxo_get_us','reference_locked_at','audio_radio_unproject')),
+        event_time_uses_one_exclusion=all(once(steps,lock_names) and once(steps,restore_names)
+                                        for steps in (maps,times)) and not (lock_names|restore_names).intersection(locked),
+        event_map_cache_pins_pure_conversion=len(raw)==124 and hashlib.sha256(raw).hexdigest()==
+            '0e76774a08b571fab7862d51b6a8458a48e9042f21e441b10bff4bd376bb0c27')
+
+
 def audit_llcp_link(disassembly, secure=False,build=None,workspace=False):
     def body(name):
         match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
@@ -362,6 +383,9 @@ def audit_llcp_link(disassembly, secure=False,build=None,workspace=False):
         'rx_metadata_reads_actual_sed':'<evt_task_gle_iob_get_base>' in body('receive_descriptor'),
     }
     if workspace:checks['open_map_uses_native_restore']='<fsm_msg_restore_to_head_ext>' in body('ws63_native_llcp_open_map_release')
+    if re.search(r'^[0-9a-f]+ <event_time_locked>:',disassembly,re.M):
+        checks.update(event_map_clock_link(body('ws63_native_llcp_event_map'),body('ws63_native_llcp_event_time'),
+            body('event_time_locked'),body('lm_gle_acb_llcp_map_to_sed_map')))
     callback=re.search(r'^([0-9a-f]+) <lm_gle_acb_map_instant_prog_cbk>:',disassembly,re.M)
     checks['map_program_callback_is_observer']=bool(callback and re.search(
         r'l\.li\s+\w+,0x'+format(int(callback.group(1),16),'x')+r'\b',

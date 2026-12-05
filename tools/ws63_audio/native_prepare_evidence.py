@@ -25,7 +25,8 @@ def placement(layout,enabled,submit=False,*,opening_reuse=False):
         submit_functions=tuple(name for name in submit_functions if name!='audio_iob_collect_at_cutover')
         submit_functions+=('audio_iob_collect_project_origin','collect_at_cutover')
     result=[];absent=[]
-    for name in FUNCTIONS+(submit_functions if submit else ()):
+    shared=('event_time_locked',) if any(f['name']=='event_time_locked' for f in layout['functions']) else ()
+    for name in FUNCTIONS+shared+(submit_functions if submit else ()):
         found=[f for f in layout['functions'] if f['name']==name or re.fullmatch(re.escape(name)+r'\.(?:isra|constprop|part)\.\d+',f['name'])]
         if not found and name in FUNCTIONS and name not in REQUIRED:absent.append(name);continue
         if len(found)!=1 or not found[0]['size']:raise ValueError('one sized prepare FUNC required: '+name)

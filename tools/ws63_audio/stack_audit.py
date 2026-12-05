@@ -344,6 +344,9 @@ def radio_anchor_path(rows,path):
             result.append(target)
             if calls(target,'task_project'):result.append('task_project')
             continue
+        if name=='audio_radio_unproject' and result and calls(result[-1],'event_time_locked') and \
+           calls('event_time_locked',name):
+            result.append('event_time_locked')
         if name=='audio_iob_collect_at_origin':
             worker='audio_iob_collect_project_origin'
             if result and calls(result[-1],worker):

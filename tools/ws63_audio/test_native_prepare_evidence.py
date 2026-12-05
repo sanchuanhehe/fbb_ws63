@@ -115,5 +115,29 @@ class PreparePlacement(unittest.TestCase):
         bad=bytearray(expected);bad[0]^=1
         self.assertTrue(runtime_compare(sec,f,expected,bytes(bad))['pass_']) # outside selected code is not claimed
 
+    def test_shared_event_clock_is_part_of_the_prepare_runtime_copy(self):
+        layout=self.layout()
+        layout['functions'].append(dict(name='event_time_locked',address=0xa10800,size=96))
+        result=placement(layout,True)
+        self.assertEqual(result['selected_function_bytes'],480)
+        self.assertIn('event_time_locked',{row['name'] for row in result['functions']})
+        layout['functions'][-1]['address']=0x280000
+        with self.assertRaises(ValueError):placement(layout,True)
+
+    def test_event_map_link_requires_fresh_checked_worker_under_one_lock(self):
+        from build_audio import event_map_clock_link
+        def body(names):
+            return '\n'.join(f'{0x1000+4*i:x}: 000000ef jal ra,2000 <{n}>' for i,n in enumerate(names))
+        wrapper=('__wrap_osal_irq_lock','event_time_locked','__wrap_osal_irq_restore')
+        worker=('controller_live','uapi_tcxo_get_us','reference_locked_at','audio_radio_unproject')
+        result=event_map_clock_link(body(wrapper),body(wrapper),body(worker),'')
+        self.assertTrue(result['event_map_consumes_fresh_parent_time'])
+        self.assertTrue(result['event_time_uses_one_exclusion'])
+        self.assertFalse(result['event_map_cache_pins_pure_conversion'])
+        nested=event_map_clock_link(body(wrapper),body(wrapper),body(worker+('osal_irq_lock',)),'')
+        self.assertFalse(nested['event_time_uses_one_exclusion'])
+        stale=event_map_clock_link(body(wrapper),body(wrapper),body(worker[1:]),'')
+        self.assertFalse(stale['event_map_consumes_fresh_parent_time'])
+
 
 if __name__=='__main__':unittest.main()

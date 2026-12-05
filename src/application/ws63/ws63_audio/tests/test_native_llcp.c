@@ -17,11 +17,11 @@ static uint8_t env[2][300],host[2][32],lm[2][160],peer[2][6]={{1},{2}},table[46]
 _Alignas(4) uint8_t ws63_test_em[1024];
 uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_sed_offset=0;
-static unsigned lm_replaced,converter_calls,hide_native_peer;
+static unsigned lm_replaced,converter_calls,converter_invalid,hide_native_peer;
 static unsigned event_queries,lm_queries,sed_queries;
 static uint8_t sed_kind[2]={7,7};
 static unsigned map_pending,param_pending[2],param_lookups;
-static unsigned locks,irq,allocated,send_count,fail_alloc,fallback,unknown,mic,destroy,deinit,close_in_cb;
+static unsigned locks,lock_entries,irq,allocated,send_count,fail_alloc,fallback,unknown,mic,destroy,deinit,close_in_cb;
 void *lm_gle_acb_fsm_find_srv(void *p,uint32_t id)
 {
     assert(locks); /* Native list lookup has no internal IRQ exclusion. */
@@ -126,7 +126,7 @@ void native_evt_task_gle_acb_save_time_info(void *e,const void *event)
         memcpy(p+114,i+8,2);
     }
 }
-unsigned int osal_irq_lock(void) { return locks++; }
+unsigned int osal_irq_lock(void) { ++lock_entries;return locks++; }
 void osal_irq_restore(unsigned int k) { assert(locks==k+1);locks=k; }
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return tid; }
@@ -136,7 +136,11 @@ void *evt_task_comm_env_get(uint16_t h) { ++event_queries;return h>=1 && h<=2 &&
 void *lm_comm_get_desc_env(uint16_t h)
 { ++lm_queries;return h>=1 && h<=2 && (present[h-1] || lm_linger[h-1])?(lm_replaced?(void *)env[h-1]:(void *)lm[h-1]):NULL; }
 void lm_gle_acb_llcp_map_to_sed_map(const uint8_t *src,uint8_t *dst)
-{ assert(locks);++converter_calls;memcpy(dst,hardware_map,10);dst[0]^=(uint8_t)(src[0]^wire_map[0]); }
+{
+    assert(locks);++converter_calls;memcpy(dst,hardware_map,10);
+    dst[0]^=(uint8_t)(src[0]^wire_map[0]);dst[8]^=(uint8_t)(src[8]^wire_map[8]);
+    if(converter_invalid)dst[9]=0x80;
+}
 uint8_t em_get_sed_type(uint16_t h) { assert(h==1 || h==2);++sed_queries;return sed_kind[h-1]; }
 const void *__real_evt_task_gle_acb_get_llcp_desc_tbl(uint16_t *n) { *n=46;return table; }
 void native_evt_task_gle_acb_recv_llcp(void *e,const uint8_t *p,uint16_t n)
@@ -801,7 +805,17 @@ static void map_records(void)
     irq=1;ws63_native_llcp_map_record(1,env[0],lm[0],17,WS63_MAP_QUEUED,800,old,next,0);irq=0;
     ws63_event_map chosen,guard;memset(&guard,0xa5,sizeof(guard));chosen=guard;
     irq=1;
+    unsigned before_locks=lock_entries,before_conversions=converter_calls;
     assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){799,0},125,&chosen)==AUDIO_OK && chosen.revision==0);
+    assert(lock_entries==before_locks+1 && converter_calls==before_conversions+1);
+    ws63_event_map cached=chosen;
+    uint64_t before_clock=clock_us;
+    clock_us+=16;
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){799,1},124,&chosen)==AUDIO_OK &&
+           chosen.revision==0 && chosen.remote_begin.fine_us==1 &&
+           chosen.reference_age_us==cached.reference_age_us+16 && !memcmp(chosen.sed_map,cached.sed_map,10));
+    assert(lock_entries==before_locks+2 && converter_calls==before_conversions+1);
+    clock_us=before_clock;
     chosen=guard;assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){799,124},2,&chosen)==AUDIO_E_BUSY && !memcmp(&chosen,&guard,sizeof(chosen)));
     assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){800,0},125,&chosen)==AUDIO_E_STATE);
     irq=0;
@@ -911,13 +925,21 @@ static void map_records(void)
     irq=0;
     /* A newer pending transaction must not replace the evidence for the map
      * installed in the current event. Bounded history expires old revisions. */
-    uint8_t following[10]={24};
+    uint8_t following[10]={12,[8]=3}; /* Same leading byte as next. */
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_QUEUED,1000,next,following,0);
     assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_OK && !memcmp(&s,&completed,sizeof(s)));
     assert(ws63_native_llcp_map_revision(1,1,2,&s)==AUDIO_OK && !s.approved && s.instant==1000);
     assert(ws63_native_llcp_map_transition(1,1,2,&entry)==AUDIO_OK && !entry.approved && !entry.settled);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_ACK,0,next,following,1);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_EFFECTIVE,1000,next,following,1);
+    before_conversions=converter_calls;
+    converter_invalid=1;chosen=guard;
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1000,0},125,&chosen)==AUDIO_E_DATA &&
+           !memcmp(&chosen,&guard,sizeof(chosen)) && converter_calls==before_conversions+1);
+    converter_invalid=0;
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1000,0},125,&chosen)==AUDIO_OK &&
+           chosen.revision==2 && chosen.instant==1000 && chosen.sed_map[8]==(uint8_t)(hardware_map[8]^wire_map[8]^3) &&
+           converter_calls==before_conversions+2);
     memcpy(lm[0]+95,following,10);
     first_key=osal_irq_lock();lm_gle_acb_llcp_map_to_sed_map(following,accepted_sed);osal_irq_restore(first_key);
     for(unsigned i=0;i<5;i++)parent_sed[map_words[i]]=(uint16_t)((uint16_t)accepted_sed[2*i]|((uint16_t)accepted_sed[2*i+1]<<8));
