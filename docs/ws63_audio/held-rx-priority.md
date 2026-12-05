@@ -274,9 +274,40 @@ ASan／UBSan 主机全量 1746 项和 Python 工具 1923 项通过。确认旧�
 
 ```sh
 python3 tools/ws63_audio/test_host.py <新证据目录名> --sanitize
-PYTHONPATH="tools/ws63_audio:../opensparklink/sparklink-sim/src" python3 -m unittest discover -s tools/ws63_audio
+PYTHONPATH="tools/ws63_audio:../../opensparklink/sparklink-sim/src" python3 -m unittest discover -s tools/ws63_audio
 python3 tools/ws63_audio/verify_evidence.py build artifacts/ws63-audio/build-held-rx-flush-tail-node1-20261206/manifest.json
 python3 tools/ws63_audio/verify_evidence.py build artifacts/ws63-audio/build-held-rx-flush-tail-node2-20261206/manifest.json
 ```
 
 首轮硬件对照使用同角色 G305／T301，各端两段名义 3 秒源，观察窗口 40 秒，保持既有加密周期 BODY 和所有准入条件。两板应用写入范围均为 `[0x230000,0x3e1000)`。305 多出的一扇区纳入写前对账和恢复包。固定映射、源配置、签名及恢复范围见 `artifacts/ws63-audio/held-rx-flush-tail-hardware-20261206/plan.json`。质量、资源和是否实际执行分别记录。
+
+### 同角色实板对照
+
+应用 `64e6dc077` 所对应的冻结构建完成一轮 G305／T301。G305 节点 1 签名 SHA-256 为 `975cf6079261b50fbe10d3a7fbd02ee94f2315d7b4436be42dff0ac126519eae`，T301 节点 2 为 `0a290fe244043387767b535eb2f4dfb185a5135008bf0bae6c5d0ff91c29db60`。两板旧应用读取、305 扩展扇区、迁移前静止检查、应用区写后完整比对均通过。观察 40.050 秒，源运行时段按每轮首末生成计。G305 的接收来自 T301，T301 的接收来自 G305。
+
+| 本地板／代次 | 源运行（秒） | 本地生成 | 对端帧正式回调 | 数字消费 | 补零 |
+|---|---:|---:|---:|---:|---:|
+| G305／1 | 2.989982 | 299 | 219 | 219 | 81 |
+| G305／2 | 2.989909 | 300 | 238 | 238 | 61 |
+| T301／1 | 3.019917 | 303 | 258 | 258 | 41 |
+| T301／2 | 3.019921 | 303 | 277 | 277 | 23 |
+
+同一底层通道的两次 START、两次 STOP 及最终 RELEASE 通过，第二次 START 复用通道。两个方向的首个封装见证及首事件 live map 均通过。同一启动身份下，两板内容错误和重复交付均为零，16 条正式回调 CRC 见证均通过。1,205 帧生成，其中 992 个对端帧经正式回调且已消费，补零 206。1,071 项底层 TX 安全退休和取回，状态均为 UNCONFIRMED，134 次本地 TX 过期，其中 SELECT 86、PUBLISH 48。两板公开池归零并恢复到 credit 2。36 条 Host 栈阶段记录中，G305 最大水位 3656 B，T301 为 3960 B，两端栈均为 8192 B，均未记录溢出。
+
+| 同角色短测 | 上一轮 | 本轮 |
+|---|---:|---:|
+| 正式回调并消费 | 790 | 992 |
+| 补零 | 404 | 206 |
+| Host 准入迟到拒收 | 59 | 64 |
+| Host 派发迟到 | 32 | 4 |
+| 本地 TX 过期 | 301 | 134 |
+
+退休实录显示 G305 365 次、T301 283 次本轮新增持有帧服务，均通过记录契约核对。这些值只计调用。两次短测观察到的差异不能量化由这一改动挽回的帧数。候选的 10 个原生 TX 到对端 RX 入队计数缺口仍标为 UNKNOWN。RX 入队到正式回调还有 69 个计数缺口，其中 64 次准入拒收和 4 次派发迟到，剩 1 个无法按当前原因计数对齐。按帧关联未完成。
+
+4 次派发迟到中，3 条有同目标和 token 证据。三次异常的 Host 均提前约 2.8～3.0 ms 进入。目标时刻都落在本次 Host 的周期处理区间。两个截止点落在 source flush，另一个落在公开核心区间。上一轮八条相邻回调尾部特征在本轮这三个样本上未出现。时间区间包含中断和抢占，只能定位截止点相对任务阶段的位置。
+
+保留式 RX 链已按父连接、媒体代次、事件组和失败序号关联 G305 两条准入迟到样本。原生队列分别在条件投影目标前 1892 和 1872 µs 发布，当时 Host 正在根 RX 阶段和 LLCP 阶段。两帧均到后续通道原生轮询才取出，各晚于目标 44 和 75 µs。入队至取出等待分别为 1936～1938 和 1947～1949 µs，时间投影阶段另耗 368 和 335 µs 墙钟时间。准入决定分别晚于目标 466 和 465 µs，仍有 1534 和 1535 µs 本地派发预算。其余 62 次准入失败未保存逐帧链。下一轮优先验证根 RX 检查之后到达的帧如何及时唤醒现有 Host 接收任务，沿用原门槛并保持控制预算隔离。
+
+质量原判仍为 FAIL。两板退场资源快照通过，CPU 均恢复运行。完整应用区、SRAM、TCM、原生策略及分派表均通过读回，保留本轮候选及已校验的两份恢复包。没有额外轮次、G/T 交换、IQ 或校准端到端时延。原 UART 和原判据保存在 `artifacts/ws63-audio/control-held-rx-flush-tail-g305-20261206/`，冻结分析器重放与原结果逐字段一致。
+
+硬件执行命令、完整读回及独立复算保存在 `artifacts/ws63-audio/held-rx-flush-tail-hardware-20261206/`。从仓库根目录运行 `PYTHONPATH=tools/ws63_audio python3 <该目录>/compare-capture.py --output <新输出目录>` 可复算。原数据与工具的 SHA-256 核对入口为 `python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/held-rx-flush-tail-hardware-20261206/evidence-index.json`。这轮不关闭原 M0～M5 的持续交付、同步恢复、安全及普通 SLE 验收。
