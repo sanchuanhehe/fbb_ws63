@@ -260,6 +260,10 @@ T/XS 10003-2025 附录 A 将 `0x0b` 定义为指令不允许，`0x0f` 为无效�
 
 309 顺序修正版签名 `6b07dca5cce7bbbda9f743d90283ca6469592089f6d630619c9067ce15789066`，ELF `da3fd1bf1dd0fc6a46e97f84f2b4f48365f9cfeefc8f340825699dcc7395ac61`。沿用同一 MTU 和原厂安全门禁，配对请求在本地音频所有者绑定之前同步下交。SDK 完整构建及绑定顺序独立判读通过；最终 ELF 的既有控制任务在 `0x2543d4` 调用 MTU 结果检查、`0x2543fa` 启动安全过程、`0x254572` 绑定本地音频所有者。未配置 G 发起的既有被动候选也通过 SDK 构建。主机验证包含 `configured_session_native_consumer`、`parent_auth_request_completion_retirement` 两项 ASan／UBSan 用例及 99 项 Python 测试。实板计划固定一轮，同配置、零 PCM 源、零 IQ，继续独立验证正常配对、OPEN 和资源清退。
 
+`ff90a04e4` 实板顺序对照运行一轮，309 观察窗 30.000 秒。仅更新 309，应用区全量回读 SHA-256 `108944c7ced3400d761fbed66e8edea0130e01e5f3606206c0071f59a8a4d11c`。实际 309 G／方格 T、MTU 251；309 记录 `initiator=1` 先于 `QUERY_SOURCE_BOUND`，原厂安全代次捕获及审核各一次。309 当前连接初始 `auth=1, enc=0, protection=0`，方格原始连接状态是 `SLE_PAIR_NONE`（1），未发自己的配对请求。方格原厂配对完成错误 `0x8000600D`，固定 SDK 头文件 `include/middleware/services/bts/sle/sle_errcode.h` 将其定义为 `ERRCODE_SLE_AUTH_PKEY_MISS`。309 随后以 `-10` 退出并清除父材料，方格连接及客户端退休。没有双 AP 配置、成员、OPEN、正式 PCM 或 IQ。
+
+`artifacts/ws63-audio/hi3372-peer-air-native-open-reverse-20261206-r3/independent-reverse-r1.json` 保留错误回调及前置顺序。初始安全状态与无绑定标志表明两端对现有密钥的状态不一致。现有证据止于缺密钥状态和 SDK 回调，不能证明密钥内容或原始缺失位置。隔离对照使用现有单对端删除流程，只处理 309 处的方格实验对端，并要求删除完成回调和本机记录确实消失后再广播。方格继续复用已核验镜像。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM
