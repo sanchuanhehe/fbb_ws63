@@ -105,8 +105,10 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('node2 role G', c.peer_announcer_identity(*reverse))
         pair_owner = c.FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR
         self.assertIn('309 initiates pairing', c.peer_announcer_identity(*pair_owner))
+        pre_bind = c.FANGGE_NATIVE_OPEN_PRE_BIND_PAIR
+        self.assertIn('pairing before audio bind', c.peer_announcer_identity(*pre_bind))
         pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group, native_open, open_ingress, reverse,
-                 pair_owner)
+                 pair_owner, pre_bind)
         for image, expected in pairs:
             for _, package in pairs:
                 if expected != package:

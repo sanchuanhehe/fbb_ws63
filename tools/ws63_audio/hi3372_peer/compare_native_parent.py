@@ -6,7 +6,7 @@ from pathlib import Path
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
 from coupler_rf import (FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
-                        FANGGE_NATIVE_OPEN_REVERSE_PAIR)
+                        FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
                          NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_PAIR_OWNER_SIGNED,
@@ -314,8 +314,9 @@ def review_incoming(trial, plan):
     receipt = json.loads((ws63/'result.json').read_text())
     raw = (ws63/'23121309.uart.bin').read_bytes()
     initiator = plan['signed'] == NATIVE_INCOMING_PAIR_OWNER_SIGNED
-    expected_ws63 = FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR if initiator else FANGGE_NATIVE_OPEN_REVERSE_PAIR
-    if ((plan['ws63_signed'], plan['ws63_package']) != expected_ws63 or sha(raw) != receipt['uart_sha256']):
+    ws63_pair = (plan['ws63_signed'], plan['ws63_package'])
+    pairs = (FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR, FANGGE_NATIVE_OPEN_PRE_BIND_PAIR) if initiator else (FANGGE_NATIVE_OPEN_REVERSE_PAIR,)
+    if ws63_pair not in pairs or sha(raw) != receipt['uart_sha256']:
         raise ValueError('reverse OPEN trial or UART hash mismatch')
     uart = raw[receipt['reset_boundary']['offset']:]
     audio = review_configuration(trial, plan['signed'])
@@ -328,6 +329,11 @@ def review_incoming(trial, plan):
     armed = security['QUERY_NATIVE_AUTH_ARMED']
     security['pair_owner_verified'] = (not initiator or (len(armed) == 1 and armed[0].get('initiator') == '1' and
         bool(link) and link['pairing']['request'] == 'not_issued'))
+    if ws63_pair == FANGGE_NATIVE_OPEN_PRE_BIND_PAIR:
+        gate = [tag for line in uart.splitlines() for tag in ('QUERY_NATIVE_AUTH_ARMED', 'QUERY_SOURCE_BOUND')
+                if ws63_events(line, tag)]
+        security['pre_bind_order_verified'] = gate == ['QUERY_NATIVE_AUTH_ARMED', 'QUERY_SOURCE_BOUND']
+        security['pair_owner_verified'] &= security['pre_bind_order_verified']
     parent = inspect_parent(uart, station, open_trial=True) if station and station.get('generation') is not None else {}
     snapshot = parent.get('parent', {})
     auth = inspect_auth(uart, snapshot) if snapshot else {}
@@ -340,7 +346,8 @@ def review_incoming(trial, plan):
                 snapshot.get('protection') == 0xf00 and not snapshot.get('map_pending') and auth.get('confirmed') and
                 security['pair_owner_verified'] and
                 opening['confirmed'] and fangge_parent.get('role_rc') == 0 and fangge_parent.get('role') == 1)
-    if any(row.get('where') in ('query_native_auth', 'query_native_auth_arm', 'query_native_auth_start') for row in security['FAIL']):
+    if any(row.get('where') in ('query_native_auth', 'query_native_auth_arm', 'query_native_auth_start',
+                                'query_native_auth_disconnected') for row in security['FAIL']):
         outcome = 'parent_security_failed_before_open'
     elif not audio['confirmed']:
         outcome = 'duplex_configuration_incomplete'

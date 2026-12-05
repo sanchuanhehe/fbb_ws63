@@ -1390,8 +1390,8 @@ static __attribute__((noinline)) audio_result query_native_auth_arm(uint16_t con
         audio_result r=ws63_parent_auth_arm_before_media(&parent_auth,conn,native_acb,generation,address);
         if(r!=AUDIO_OK)return r;
     }
-    /* With the reversed radio roles the G starts security after MTU and
-     * service binding, when the peer's normal pair callbacks are ready. */
+    /* With reversed radio roles the G starts after MTU and before the audio
+     * service owner is bound, while the pre-media security gate is empty. */
     return query_native_auth_is_initiator()?AUDIO_OK:query_native_auth_start(conn);
 }
 #endif
@@ -2240,10 +2240,6 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_QUERY_RESPONDER
     if(stage==16) {
 #ifdef WS63_AUDIO_QUERY_NATIVE_AUTH
-        if(!down && connected && parent_auth.state==WS63_AUTH_ARMED && query_native_auth_is_initiator()) {
-            audio_result auth=query_native_auth_start(conn);
-            if(auth!=AUDIO_OK && auth!=AUDIO_E_BUSY) { fail("query_native_auth_start",(unsigned)auth);return; }
-        }
         if(!down && connected && parent_auth.state==WS63_AUTH_WAITING) {
             audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
             if(auth==AUDIO_OK)
@@ -2412,6 +2408,13 @@ void ws63_audio_control_poll(void *unused)
 #else
     } else if(stage==5 && info_done && server_done) {
         if(!check(info_status,"exchange_info_callback") || mtu!=251) { if(stage!=99) fail("negotiated_mtu",mtu); return; }
+#endif
+#ifdef WS63_AUDIO_QUERY_NATIVE_AUTH
+        if(query_native_auth_is_initiator() && parent_auth.state==WS63_AUTH_ARMED) {
+            audio_result auth=query_native_auth_start(conn);
+            if(auth==AUDIO_E_BUSY)return;
+            if(auth!=AUDIO_OK) { fail("query_native_auth_start",(unsigned)auth);return; }
+        }
 #endif
 #ifdef WS63_AUDIO_PCM_SECURE
         /* Arm before publishing SSAP service ownership: the other board may
