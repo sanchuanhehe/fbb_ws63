@@ -736,3 +736,12 @@ Postflight reads back the app, running code, resources and tasks.
 The JSON itself is data. See the held RX section in
 `docs/ws63_audio/source-host-job-budget.md` for the offline reader and
 integer arm-origin contract.
+
+`pcm-rx-cover-retry.json` pins one further same-role comparison on
+23121305/23121301 with the same encrypted PCM profile and original checks.
+The candidate retains a later RX coverage request until an existing Host
+checkpoint can reconsider it. Two nominal 3 s sources per board, a 40 s
+UART observation, zero retries. The archived capture driver writes the
+existing application range and uses nRESET. Postflight reads the signed
+application and retired resources. The JSON and offline evidence readers
+do not operate devices.
