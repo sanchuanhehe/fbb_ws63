@@ -198,6 +198,39 @@ static void preserve_original_arm_when_split_cannot_start(void)
     assert(wakes==1 && host_fires==1);
 }
 
+static void earlier_receive_replaces_only_live_future_host_arm(void)
+{
+    reset();
+    assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
+    fake_timer *host=&timers[0], *source=&timers[1];
+    const uint64_t source_due=now+1000,host_due=now+2500;
+    assert(ws63_native_deadline_stream_at(1,source_due,host_due,10000)==AUDIO_OK);
+    const uintptr_t host_token=host->token,source_token=source->token;
+    now=source_due;
+    fire(source);
+    assert(!source->running && !deadline.carries_source && host->token==host_token);
+    now=0;
+    assert(ws63_native_deadline_cover_rx(1,source_due+600)==AUDIO_E_BUSY);
+    now=source_due;
+    assert(ws63_native_deadline_cover_rx(1,now+600)==AUDIO_OK);
+    assert(host->running && host->token!=host_token && host->target==now+600);
+    assert(source->token==source_token && source->starts==1 && !source->stops);
+    assert(deadline.stats.rx_entry_arms==1 && !deadline.stats.rx_entry_splits &&
+        deadline.stats.rx_entry_host_only==1);
+    deliver(host->callback,host_token);
+    assert(wakes==1 && !host_fires);
+    now=host->target-49;
+    const uintptr_t replacement=host->token;
+    assert(ws63_native_deadline_cover_rx(1,now+1)==AUDIO_E_BUSY);
+    now=host->target;
+    assert(ws63_native_deadline_cover_rx(1,now-1)==AUDIO_E_BUSY);
+    assert(host->token==replacement && host->stops==1 && !source->running &&
+        deadline.stats.rx_entry_host_only==1);
+    fire(host);
+    assert(wakes==2 && host_fires==1 && source_fires==1);
+    assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
+}
+
 static void split_faults_keep_their_native_retirement(void)
 {
     for(unsigned fault=0;fault<3;fault++) {
@@ -435,6 +468,7 @@ int main(void)
     change_only_the_obligation_that_moved();
     cover_new_receive_without_moving_source();
     preserve_original_arm_when_split_cannot_start();
+    earlier_receive_replaces_only_live_future_host_arm();
     split_faults_keep_their_native_retirement();
     retire_both_and_reject_old_callbacks();
     partial_arm_failure_preserves_retirement_work();

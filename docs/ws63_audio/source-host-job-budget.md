@@ -8562,8 +8562,8 @@ IRQ 重叠和 389 µs 任务重叠，两类时间不能直接相加或从样本�
 迟到点。
 
 原质量 FAIL 复放一致。诊断 49／51 项通过，T301 四个源留存样本中两条
-同 token 软件 start 括号不完整，相应 timer1 派发关联为 UNKNOWN。该缺口
-不能判定 timer 未触发。按冻结条件结束，未增加轮次。301／305 保留候选，
+未满足同源目标且回调早于生产的关联门槛。两个 timer1 的原始 start 括号
+及派发记录都存在，详见后续复核。按冻结条件结束，未增加轮次。301／305 保留候选，
 本轮无角色交换或 309／E310 操作，RF 解码及唯一关联均 0。校准消费时延、
 安全恢复、AUTO、普通 SLE 共存、第三方和长测仍按原验收要求开放。
 
@@ -8582,4 +8582,44 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
   artifacts/ws63-audio/control-prepared-ordinal-g305-20261205 \
   --budget-partition --preclaim --body-preparation --replay-current \
   --output /tmp/ws63-prepared-ordinal-distribution.json
+```
+
+## 2026-12-05 保留源义务并提前已持有 RX 的 Host 唤醒
+
+复核 `ed033a65` 对应 T301 第二代原始 UART。票 303 保留的 timer token
+是 Host lane 的 516，原目标早于源目标 2074 µs，回调早于生产入口。票 304
+保留的独立源 timer 与源目标相同，但生产在 timer1 软件派发前 51 µs 进入，
+在回调前 72 µs 进入。两条可确认原始软件 start、派发和回调，原诊断
+要求的同一源唤醒关联仍然缺失。两次生产入口均在各自源目标后 56／50 µs，
+其实际唤醒来源仍未知。继续保留原两个失败项，不依据缓存保留结果推定
+未执行的回调。附录证据为
+`artifacts/ws63-audio/rx-host-only-software-20261205/prepared-ordinal-t301-timer.json`，
+SHA-256 `4c08a7d6cd72c6b487812bf939b497a124998747c3e13c23990e51fd7b11692e`。
+
+入口覆盖原先在独立源 timer 空闲时连 Host-only arm 也拒绝提前。
+模型先执行独立源回调，保留更晚的 Host-only arm，再提交更早的已持有 RX。
+两种原 C 配置均可重复返回 BUSY，仍只能等待后续正常选择器。
+已按现有 Host 所有者和 generation 在相同 IRQ 排除区修复。独立源空闲且
+旧 Host arm 明确没有源义务时，可以用已持有的更早 RX 时间更新 Host
+arm。已有相同或更早的目标继续保留。旧 Host 已到期、距到期不超过
+50 µs 的既有最小装载时间，或时钟无效时，仍由普通路径处理。共享源
+arm 继续先把原绝对源目标保存到独立 lane。原生 stop/start 失败、迟到
+旧 token、取消和资源确认语义不变，后续普通选择器继续重核源、RX 和播放
+目标。没有改交付窗口、发送截止、缓存、容量或准入门槛。
+
+原定时器 C 联合桩覆盖两种源 wake 配置、旧 Host token 无效、源 timer
+已经触发但不被另行启动、旧 Host 到期或临近时不替换、无效时钟、正常取消。
+退休时的原 `DEADLINE_RX_ENTRY` 增加 `host_only`，只统计成功替换次数。
+该值说明新分支在已装固件中执行过，不能推定原始失败来自该分支，
+也不能证明实际派发及时。没有新增 IRQ 输出或逐包热路径记录。
+
+Clang ASan／UBSan 1735 项和工具 1913 项通过。原逻辑的两个失败模型用例
+及修复后的全量结果均保存在 `artifacts/ws63-audio/rx-host-only-software-20261205/`。
+
+```sh
+e=artifacts/ws63-audio/rx-host-only-software-20261205
+PYTHONPATH=tools/ws63_audio python3 "$e/timer-review.py" > /tmp/ws63-t301-timer-review.json
+cmp "$e/prepared-ordinal-t301-timer.json" /tmp/ws63-t301-timer-review.json
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build \
+  --output-on-failure -R '^source_deadline_(independent_native_lease|suppresses_fired_target)$'
 ```
