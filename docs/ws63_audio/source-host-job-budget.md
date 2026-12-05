@@ -8520,3 +8520,66 @@ RX 与消费截止时刻复核同一个序号。公开复制前的 core 锁内�
 整数边界和拒绝时固定池、credit、借用及序号不变。已有含 STOP、急迫 RX、
 credit 归还、临界时间和旧代次的真实 C 夹具继续执行。芯片链接指令核对及
 固定次数的双板比较单独记录。
+
+主机 ASan／UBSan 1735 项、工具测试 1913 项通过。两个签名 SDK 均构建成功，
+构建命令在 `artifacts/ws63-audio/prepared-ordinal-sdk-20261205/processes.json`。
+同基线的 SDK 配置、启动任务和原厂 Controller／Host 档案成员及顺序逐项匹配。
+两份 ELF 均确认 Host fence 与 endpoint 领取入口不再调用 64 位取模和除法，
+core 普通生成分支仍保留除法，Host 分支在同一锁内校验明确序号。反汇编中
+endpoint 入口静态帧由 128 B 增至 144 B，core 共用入口仍为 192 B，锁内改调用
+32 B 的来源状态检查。该链接核查没有测量 ROM helper 的实际栈和 CPU 时间。
+软件及 SDK 证据索引 2368／2368 项，SHA-256
+`1ac101bc5e95cc7052b5fd3222672ea4d6415ed157f7e95f236de44262ce0a75`。
+node1 签名 SHA-256 `2488730b12671a366500bbf83eb6c9b211ce00bb135a5ad7696790d5a725e286`，
+node2 为 `f001c6f758557872c38d183af4fc371cb3b526f6efc12594b9c459a99b5f683d`。
+
+冻结配置 `b0af8948` 固定 G305／T301 一轮，双向加密 320 B／10 ms，每端两段
+名义 3 秒，UART 观察 40 秒，零重试。用户已确认三个 J-Link 对应的板可直接
+烧写。该轮仅写 301／305 的应用区 `[0x230000,0x3e0000)`，保留原备份。
+
+应用区读回在两端均逐字节匹配签名和擦除尾，每端 1,769,472 B。两端 CPU 运行，
+已退休资源静止，START 后的 STOP 保留通道，下一次 START 复用，最后 RELEASE。
+首包与首事件信道图配对通过，运行中 5 次实际地图切换的身份及回读两端一致。
+实际源首末跨度 2.990002～3.019900 秒。下表的 TX 与 RX 均以本板为统计位置。
+
+| 本端 | TX 公开接受 | 正式 RX／消费 | 补零 | 本地 TX 过窗 | RX Host 迟到拒绝 | TX 安全退休／UNCONFIRMED |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| G305 | 600 | 456／456 | 139 | 256 | 11 | 344 |
+| T301 | 604 | 313／313 | 284 | 112 | 28 | 492 |
+
+14 个已交付 STOP 尾帧全部消费，两端 credit 各恢复 2。16 个留存正式回调
+的 PCM CRC 独立复算相同，内容错误、重复交付和 ISR 应用回调为零。
+本地 TX 过窗 368 次，包括完整 SDU 领取已迟 151、取钟后已迟 143、其他选窗
+43、发布时 31。与同角色上轮 804 帧正式消费及 357 次本地过窗相比，本轮
+为 769 帧、368 次。单次对照仍未显示交付改善，也无法把差异归因于算术修改。
+
+本轮 G305 第二代 ticket 303 从生成完成到 Host 领取耗时 1768 µs，领取到
+flush 入口耗时 1180 µs，session refresh 后再过 1162 µs 才到 SDU 领取前，
+此时已越过原截止 813 µs。T301 第二代 ticket 302 在取钟后还有 1439 µs，
+选窗历时 1980 µs，结束时越过 541 µs。后者的有界记录包含最多 533 µs
+IRQ 重叠和 389 µs 任务重叠，两类时间不能直接相加或从样本推出最坏耗时。
+两条证据说明后续需继续处理实测 Host 等待及选窗调度，保留各自不同的首次
+迟到点。
+
+原质量 FAIL 复放一致。诊断 49／51 项通过，T301 四个源留存样本中两条
+同 token 软件 start 括号不完整，相应 timer1 派发关联为 UNKNOWN。该缺口
+不能判定 timer 未触发。按冻结条件结束，未增加轮次。301／305 保留候选，
+本轮无角色交换或 309／E310 操作，RF 解码及唯一关联均 0。校准消费时延、
+安全恢复、AUTO、普通 SLE 共存、第三方和长测仍按原验收要求开放。
+
+原始结果在 `artifacts/ws63-audio/control-prepared-ordinal-g305-20261205/`；
+复算、固件回读和原诊断在 `artifacts/ws63-audio/prepared-ordinal-hardware-20261205/`。
+硬件索引 242／242 项，SHA-256
+`d2d8b098e8832447b6b122346a5720a06752636d67045eba4ad8b2f260d4afce`。
+
+```sh
+b=artifacts/ws63-audio/prepared-ordinal-hardware-20261205
+s=artifacts/ws63-audio/prepared-ordinal-frozen-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$s/evidence-index.json"
+python3 tools/ws63_audio/verify_evidence.py index "$b/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-prepared-ordinal-account.json --round 1
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-prepared-ordinal-g305-20261205 \
+  --budget-partition --preclaim --body-preparation --replay-current \
+  --output /tmp/ws63-prepared-ordinal-distribution.json
+```
