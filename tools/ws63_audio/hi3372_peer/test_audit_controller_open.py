@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from audit_controller_open import MappedImage, inspect_tables, table_getter, unknown_tables
+from audit_controller_open import MappedImage, inspect_group, inspect_tables, table_getter, unknown_tables
 
 
 class ImageFixture:
@@ -16,6 +16,12 @@ class ImageFixture:
 
 
 class ControllerOpenAuditTest(unittest.TestCase):
+    def test_group_requires_registration_for_type_79(self):
+        # The pinned bmic call still targets fsm_register, but the type is 0x78.
+        image = ImageFixture({0x51c1a: bytes.fromhex('930580072285efe0b31b')})
+        with self.assertRaisesRegex(ValueError, 'unverified ISO group FSM registration'):
+            inspect_group(image, 0x74eb4, 0x51bf2, 0x51c20)
+
     def test_relocated_load_address_preserves_runtime_address(self):
         data = bytearray(0x404)
         struct.pack_into('<II', data, 0x300, 11, 0)

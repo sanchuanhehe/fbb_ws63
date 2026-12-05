@@ -379,6 +379,18 @@ SDK `demo_bmic_rx` 构建及签名通过。候选签名 SHA-256 为 `109f70d4b14
 
 重放用 `python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py <试验目录>`，依次选择 `hi3372-peer-air-native-controller-{result,transport,fixed}-20261206-r1` 和 `hi3372-peer-air-native-open-feature-20261206-r1`，退出码为 1、1、0、1。新证据、SDK 反汇编、QEMU 输出及校验索引保存在 `artifacts/ws63-audio/hi3372-hci-groups-replay-20261206/`。旧轮次和旧判读均保留。
 
+### 复核装机身份及同 SDK 的可用候选
+
+证据位于 `artifacts/ws63-audio/hi3372-open-gate-20261206/`。从原始二进制及 UART 再判读了方式 0、方式 1 自动入口、方式 1 固定入口及两方向的 OPEN。方式 0 的 `0x0f` 来自 Controller 完成字节。方式 1 的 `0x2801` 仍只观测到 Host 超时。方式 1 的 `0x2811` 确认组 8 和成员句柄 `0x00a2`，`0x2804` 返回状态 0，Host 删除原组。方格为 G 的原厂创建仍在 309 入口只记录到 `0x00b2`。309 为 G 的标准 `0x0022` 对照仍缺方格匹配的成员请求。五轮重放退出码为 1、1、0、1、1。参见 `replay-exits.txt` 和各轮 JSON。
+
+本轮实板只读取证。方格以 HSLink 短暂停核，先在同一次读取中比对 ACPU 和 BT 各 72 B 的代码信息，再读取已退休的 `0x0403` 记录。ACPU 与 `109f70d4…` 的安装回执匹配，BT 与 SDK bmic 签名镜像 `79ff4ed4…` 的代码信息匹配。主核在读取前及释放后均为 authenticated、allrunning。原始完成仍为 `02 00 0e 00 03 04 01 00 a3 df ff 07 12 00 00 01 00 01`，G/T 特性位均为 0。309 用 AP1 实读应用代码信息和另一段正文，共 200 B，两段均与先前完整读回的 `5165342a…` 候选一致，读取前后均在运行。本轮按选定字节核对身份，两板整区依据仍为各自历史读回。见 `fangge-live/` 和 `309-live/`。新 HCI 请求、新两板无线轮次、PCM 源时长及 IQ 样本均为 0。
+
+扩展原有镜像审计。对 bmic 在 `0x51bf2`／`0x51c20`，普通与 XTS 在 `0x52b8e`／`0x52bbc`，沿表读取调用和 `fsm_register(0x79)` 指令确认使用的四张组动作表。三份镜像均有 35 B 的 `0x2802` 和 6 B 的 `0x2803` 描述项。四张表里均未登记 `0x12802` 或 `0x12803`，原厂固定配置、成员创建和组删除动作均存在。已解析的基础 ACB 动作表仍缺显式 `0x00080022`。详见 `pinned-group-and-open.json`，运行时 ROM 缺省分派继续未观察。
+
+复现方式见 [Hi3372 工具说明](../../tools/ws63_audio/hi3372_peer/README.md)。309 读取复用了 `runtime_image.ap1_read_command()`，生成的两个范围和命令留在 `309-live/readback.cfg`。主机工具 98 项通过，原厂 bmic 校验指令的已有 QEMU 重放通过，三份 SDK 镜像静态审计通过。证据 SHA-256 见同目录 `evidence-index.json`，本轮无新 SDK 构建。
+
+方式 1 原厂分配及清退的实板结果保留。正式 OPEN 的下一验收条件是取得具有对应角色能力、可观测标准组完成和成员处理的 Controller／Host 组合。先验证同轮双端标准 OPEN、成员 READY 和清退，再启动 320 B／10 ms 双向正式回调。当前三个 SDK 镜像的已核查路径未提供这一组合。未改变特性位、当前固件或验收门槛。
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。

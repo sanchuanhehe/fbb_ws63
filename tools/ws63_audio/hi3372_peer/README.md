@@ -494,7 +494,7 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/test_controller
   ../hi3372/headset/interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin
 ```
 
-`audit_controller_open.py` 使用 Python 3 和本仓 `audit_radio_reference.py`。输入为 Hi3372 的 `headset` 与 `microphone` SDK 中固定版本的签名 BT 镜像和 ROM 符号表，默认为 `../hi3372`，可以用 `--sdk-root` 指定。工具输出 JSON，独立列出普通和前置 LLCP 描述符、依赖父连接状态的未知指令表、基础 ACB 接收动作和拒绝路由。字段是镜像中的原始值，运行中的 ROM 缺省分派、回调和空口结果不在此次观测范围。命令只读本地文件。
+`audit_controller_open.py` 使用 Python 3 和本仓 `audit_radio_reference.py`。输入为 Hi3372 的 `headset` 与 `microphone` SDK 中固定版本的签名 BT 镜像和 ROM 符号表，默认为 `../hi3372`，可以用 `--sdk-root` 指定。JSON 保存普通和前置 LLCP 描述符、条件未知指令表、基础 ACB 动作和拒绝路由。`iso_group` 还保存组 HCI 解包描述项、实际取表及注册调用和四张组动作表。运行中的 ROM 缺省分派、回调和空口结果要另行验证。命令只读本地文件。
 
 加 `--include-xts` 时也检查 microphone SDK 附带的固定 XTS 测试镜像。按其已核对的加载基址解析，VMA 保持原值。此选项仅生成离线对比，部署规则无变化。
 
@@ -560,4 +560,6 @@ python3 "$p/observe_3372.py" <试验目录> <试验目录>/flash3372 \
   --local-features --service-elf <构建目录>/application.elf
 ```
 
-该观察入口仅通过 HSLink 短暂停核读取并恢复运行。输出为 `observed-3372/local-features.bin`、对应 JSON、SWD 日志与结果回执。报告分别列出实际发送、原始完成及原厂队列删除。只有成功且完整的 10 B 才解码标准 G／T 位。
+该观察入口通过 HSLink 短暂停核，先读取 ACPU 与 BT 各 72 B 代码信息，与已验证的写后读回及固定 SDK 签名 BT 镜像一致时再读原始 HCI 记录，最后恢复运行。输出包括代码信息对照、`local-features.bin`、解码 JSON、SWD 日志和结果回执。代码信息比对只覆盖这两处字节。本步骤不发 HCI、复位或烧录。原始完成成功、10 B 位图完整且原厂命令退休后才解码标准 G／T 位。
+
+重复读回时加 `--snapshot-out <artifacts/ws63-audio 下尚不存在的目录>`，继续传原试验、原 P2 回执和同一个 ELF。工具保留首次回执和全部历史快照。

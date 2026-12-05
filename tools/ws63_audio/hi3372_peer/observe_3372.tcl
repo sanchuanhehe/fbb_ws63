@@ -1,4 +1,18 @@
 # One already identified native-connect firmware. Both operations restore running state.
+proc verify_code_info {name address} {
+    set expected [file join $::env(READOUT) "$name-expected-code-info.bin"]
+    set live [file join $::env(READOUT) "$name-live-code-info.bin"]
+    set source [open $expected rb]
+    set reference [read $source]
+    close $source
+    if {[string length $reference] != 72} {error "invalid $name reference size"}
+    dump_image $live $address 72
+    set source [open $live rb]
+    set actual [read $source]
+    close $source
+    if {$actual ne $reference} {error "live $name code information differs"}
+}
+
 init
 set before [hi3372_mcpu_status]
 echo "BEFORE=$before"
@@ -24,6 +38,8 @@ if {$::env(PEER_STAGE) eq "boot"} {
         hi3372.mcpu arp_waitstate halted 1000
         adapter speed 4000
         if {$::env(PEER_LAYOUT) eq "local-features"} {
+            verify_code_info acpu 0x7002d100
+            verify_code_info bt 0x7020d100
             dump_image [file join $::env(READOUT) local-features.bin] 0x60006aa8 84
         } elseif {$::env(PEER_LAYOUT) eq "connect"} {
             dump_image [file join $::env(READOUT) discovery.bin] 0x6000e598 2252

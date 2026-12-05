@@ -11,6 +11,7 @@ import subprocess
 import time
 
 from observe_309 import ROOT, verified_announcer
+from audit_radio_reference import HI3372_CONTROLLER_PIN
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
 from read_record import decode as decode_discovery
@@ -68,6 +69,9 @@ NATIVE_INCOMING_LAYOUT = 'native-incoming-open'
 LOCAL_FEATURES_LAYOUT = 'local-features'
 LOCAL_FEATURES_ELF = '70268ac42dbccf4a46fcecf166e7f5bfef99d7c59677d2f54b6f5e7f77080efe'
 LOCAL_FEATURES_SIGNED = '109f70d4b14c9c3e9bf3c367d153b59e60f664533b9cb8f1868e13add437fe33'
+BMIC_CONTROLLER = (ROOT.parent / 'hi3372/headset/interim_binary/socmn2/bt'
+                   / 'standard-socmn2-bt-bmic/bt_signed.bin')
+CODE_INFO = slice(0x100, 0x148)
 NATIVE_INCOMING_IMAGES = (NATIVE_INCOMING_SIGNED, NATIVE_INCOMING_PAIR_OWNER_SIGNED)
 NATIVE_MEMBER_LABEL_IMAGES = (NATIVE_MEMBER_LABEL_SIGNED, NATIVE_MEMBER_LABEL_ABI_SIGNED, NATIVE_MEMBER_STANDARD_SIGNED)
 NATIVE_MEMBER_TRACE_IMAGES = (NATIVE_MEMBER_HCI_SIGNED, *NATIVE_MEMBER_LABEL_IMAGES)
@@ -543,7 +547,17 @@ def collect_records(out, layout):
     return read_objects(out, layout, save=True)
 
 
-def observe_local_features(trial, proof, elf):
+def local_feature_image_witnesses(application, controller):
+    if hashlib.sha256(controller).hexdigest() != HI3372_CONTROLLER_PIN:
+        raise ValueError('unexpected signed FangGe BT image')
+    for image, magic in ((application, 0x4b0f2d2d), (controller, 0x4bf01e2d)):
+        witness = image[CODE_INFO]
+        if len(witness) != 0x48 or struct.unpack_from('<I', witness)[0] != magic:
+            raise ValueError('invalid code information in reference image')
+    return {'acpu': application[CODE_INFO], 'bt': controller[CODE_INFO]}
+
+
+def observe_local_features(trial, proof, elf, output=None):
     if trial.parent != ARTIFACTS or proof != trial / 'flash3372':
         raise ValueError('expected the original FangGe loader proof from this trial')
     if Path('/sys/bus/usb/devices/1-2.1.3.1/serial').read_text().strip() != PROBE:
@@ -552,11 +566,22 @@ def observe_local_features(trial, proof, elf):
     if release.layout != LOCAL_FEATURES_LAYOUT:
         raise ValueError('expected the standalone feature query ELF')
     boot = normal_boot(trial / 'first-boot', proof, release)
-    out = trial / 'observed-3372'
+    out = output or trial / 'observed-3372'
+    if not out.is_relative_to(ARTIFACTS) or any(ch in str(out) for ch in '{}\\\r\n'):
+        raise ValueError('expected a new snapshot directory under artifacts/ws63-audio')
+    witnesses = local_feature_image_witnesses((proof / 'after.bin').read_bytes(), BMIC_CONTROLLER.read_bytes())
     out.mkdir(mode=0o700)
+    for name, expected in witnesses.items():
+        (out / f'{name}-expected-code-info.bin').write_bytes(expected)
     hashes = collect_records(out, release.layout)
+    for name, expected in witnesses.items():
+        actual = (out / f'{name}-live-code-info.bin').read_bytes()
+        if actual != expected:
+            raise ValueError(f'{name} live code information differs')
+        hashes[f'{name}_live_code_info_sha256'] = hashlib.sha256(actual).hexdigest()
     decoded = json.loads((out / 'local-features.json').read_text())
     (out / 'result.json').write_text(json.dumps(dict(signed=release.signed, normal_boot_rx_sha256=boot,
+        controller_reference_signed=HI3372_CONTROLLER_PIN, live_code_info_matched=True,
         snapshot_exit=0, **hashes), indent=2)+'\n')
     return bool(decoded['confirmed'])
 
@@ -648,10 +673,15 @@ if __name__ == '__main__':
     parser.add_argument('--boot-check', action='store_true', help='only read the service objects after normal boot; no reset')
     parser.add_argument('--announcer-trial', type=Path, help='existing 309 flash/readback directory named by this plan')
     parser.add_argument('--local-features', action='store_true', help='read the installed standalone 0x0403 snapshot')
+    parser.add_argument('--snapshot-out', type=Path, help='new directory for --local-features repeat read')
     args = parser.parse_args()
+    if args.snapshot_out and not args.local_features:
+        parser.error('--snapshot-out requires --local-features')
     if args.local_features:
         if args.service_elf is None or args.boot_check or args.announcer_trial:
             parser.error('--local-features requires only the matching --service-elf')
-        raise SystemExit(0 if observe_local_features(args.trial.resolve(), args.proof.resolve(), args.service_elf) else 1)
+        output = args.snapshot_out.resolve() if args.snapshot_out else None
+        raise SystemExit(0 if observe_local_features(args.trial.resolve(), args.proof.resolve(),
+                                                     args.service_elf, output) else 1)
     observe(args.trial.resolve(), args.proof.resolve(), args.service_elf, args.boot_check,
             args.announcer_trial.resolve() if args.announcer_trial else None)

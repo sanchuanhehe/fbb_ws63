@@ -1,4 +1,4 @@
-"""Read the pinned Hi3372 LLCP descriptor, reject and ACB action tables."""
+"""Read pinned Hi3372 LLCP and ISO group dispatch tables."""
 
 import argparse
 import json
@@ -23,6 +23,13 @@ PROFILES = {
 }
 OPEN_OPCODES = (0x22, 0xb0, 0xb1, 0xb2, 0xb4)
 RX_MESSAGE = 0x80000
+# Descriptor first row, group table getter call, and fsm_register call.
+GROUP_SITES = {
+    'bmic': (0x74eb4, 0x51bf2, 0x51c20),
+    'standard': (0x747a4, 0x52b8e, 0x52bbc),
+    'xts': (0x747a4, 0x52b8e, 0x52bbc),
+}
+GROUP_COMMANDS = (0x2801, 0x2802, 0x2811, 0x2803)
 GETTERS = {
     'descriptor': '__wrap_evt_task_gle_acb_get_llcp_desc_tbl',
     'pre_descriptor': '__wrap_evt_task_gle_acb_get_pre_llcp_desc_tbl',
@@ -52,10 +59,10 @@ def signed(value, bits):
     return (value ^ high) - high
 
 
-def jump_target(pc, instruction):
-    """Decode the unconditional RV32 JAL x0 used by these ROM trampolines."""
-    if instruction & 0xfff != 0x06f:
-        raise ValueError(f'expected JAL x0 at {pc:#x}')
+def jump_target(pc, instruction, link=0):
+    """Decode the RV32 JAL used by these ROM trampolines and group call sites."""
+    if instruction & 0xfff != ((link << 7) | 0x6f):
+        raise ValueError(f'expected JAL x{link} at {pc:#x}')
     displacement = ((instruction >> 31) << 20) | (((instruction >> 12) & 0xff) << 12)
     displacement |= ((instruction >> 20) & 1) << 11
     displacement |= ((instruction >> 21) & 0x3ff) << 1
@@ -63,12 +70,16 @@ def jump_target(pc, instruction):
 
 
 def table_getter(image, trampoline):
+    target = jump_target(trampoline, struct.unpack('<I', image.read(trampoline, 4))[0])
+    return dict(trampoline=trampoline, **decode_table_getter(image, target))
+
+
+def decode_table_getter(image, target):
     """Check the complete getter before using the two returned constants.
 
     Both images use LUI a1; LI a2; ADDI a1; SH a2,(a0); MV a0,a1; RET.
     The first two instructions may use their compressed encodings.
     """
-    target = jump_target(trampoline, struct.unpack('<I', image.read(trampoline, 4))[0])
     first, = struct.unpack('<H', image.read(target, 2))
     if first & 0xef83 == 0x6581:  # C.LUI a1, imm
         upper = signed((((first >> 12) & 1) << 5) | ((first >> 2) & 0x1f), 6) << 12
@@ -94,7 +105,7 @@ def table_getter(image, trampoline):
     adjustment, tail = struct.unpack('<I6s', image.read(pc, 10))
     if adjustment & 0xfffff != 0x58593 or tail != bytes.fromhex('12a12e858280') or not 0 < count <= 128:
         raise ValueError(f'unexpected table getter tail at {pc:#x}')
-    return dict(trampoline=trampoline, getter=target, address=upper + signed(adjustment >> 20, 12),
+    return dict(getter=target, address=upper + signed(adjustment >> 20, 12),
                 count=count, getter_bytes=image.read(target, pc + 10 - target).hex())
 
 
@@ -164,6 +175,42 @@ def inspect_tables(image, tables):
     return dict(getters=tables, **selected, acb_states=states, reject_routes=rejects)
 
 
+def inspect_group(image, descriptor_base, getter_call, register_call):
+    def call(address):
+        return jump_target(address, struct.unpack('<I', image.read(address, 4))[0], link=1)
+
+    # LI a1,0x79; MV a0,s0; JAL ra,fsm_register.
+    if call(register_call) != 0x905da or image.read(register_call - 6, 6) != bytes.fromhex('930590072285'):
+        raise ValueError('unverified ISO group FSM registration')
+    getter = decode_table_getter(image, call(getter_call))
+    if getter['count'] != 4 or image.read(getter_call + 4, 4) != bytes.fromhex('93059014'):
+        raise ValueError('unverified ISO group state table')
+
+    descriptors = {}
+    for i, (opcode, expected_size) in enumerate(zip(GROUP_COMMANDS, (22, 35, 36, 6), strict=True)):
+        address = descriptor_base + i * 20
+        row = image.read(address, 20)
+        actual_opcode, _, owner_type, size, _, unpack, _ = struct.unpack('<HHHHIII', row)
+        if (actual_opcode, owner_type, size) != (opcode, 0x79, expected_size):
+            raise ValueError(f'unexpected ISO group command descriptor at {address:#x}')
+        image.read(unpack, 2)
+        descriptors[f'0x{opcode:04x}'] = dict(address=address, size=size, unpack=unpack, raw=row.hex())
+
+    states = []
+    for index, (state, count, address) in enumerate(struct.iter_unpack('<HHI', image.read(getter['address'], 32))):
+        if state != 0x149 + index or not 0 < count <= 16:
+            raise ValueError('invalid ISO group state descriptor')
+        actions = dict(struct.iter_unpack('<II', image.read(address, count * 8)))
+        if len(actions) != count:
+            raise ValueError(f'duplicate message in ISO group state {state:#x}')
+        for handler in actions.values():
+            image.read(handler, 2)
+        states.append(dict(state=state, address=address,
+                           actions={f'0x{msg:05x}': handler for msg, handler in actions.items()}))
+    return dict(getter_call=getter_call, table=getter, register_call=register_call,
+                hci_descriptors=descriptors, states=states)
+
+
 def audit_profile(root, profile):
     sdk, variant, image_hash, symbols_hash = PROFILES[profile]
     base = root / sdk
@@ -179,7 +226,8 @@ def audit_profile(root, profile):
     unknown = unknown_tables(image, addresses.pop('unknown'))
     tables = {name: table_getter(image, address) for name, address in addresses.items()}
     return dict(image=str(firmware), image_sha256=image_hash, rom_symbols=str(rom_symbols),
-                rom_symbols_sha256=symbols_hash, unknown_opcode_filter=unknown, **inspect_tables(image, tables))
+                rom_symbols_sha256=symbols_hash, unknown_opcode_filter=unknown,
+                iso_group=inspect_group(image, *GROUP_SITES[profile]), **inspect_tables(image, tables))
 
 
 def main():

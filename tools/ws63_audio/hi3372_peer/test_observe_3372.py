@@ -10,6 +10,18 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def test_local_feature_witness_rejects_unknown_controller_and_short_application(self):
+        offset = o.CODE_INFO.start
+        application = bytes(offset) + struct.pack('<I', 0x4b0f2d2d) + b'A' * 68
+        controller = bytes(offset) + struct.pack('<I', 0x4bf01e2d) + b'B' * 68
+        with patch.object(o, 'HI3372_CONTROLLER_PIN', hashlib.sha256(controller).hexdigest()):
+            self.assertEqual(o.local_feature_image_witnesses(application, controller),
+                             {'acpu': application[offset:], 'bt': controller[offset:]})
+            with self.assertRaisesRegex(ValueError, 'unexpected signed FangGe BT'):
+                o.local_feature_image_witnesses(application, controller + b'X')
+            with self.assertRaisesRegex(ValueError, 'invalid code information'):
+                o.local_feature_image_witnesses(application[:-1], controller)
+
     def test_local_feature_receipt_requires_real_native_completion_and_retirement(self):
         request = bytes.fromhex('a103040000')
         wire = bytes.fromhex('02000e0003040100a3dfff07120000018001')
