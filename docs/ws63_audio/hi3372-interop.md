@@ -29,3 +29,9 @@ SDK 的《Hi3372V100 硬件用户指南》§3.9 表 3-18 将同一对 12/13 脚�
 * 写后通过 AP1 独立读回 309 整个 1572864 B 区间，前 1572608 B 与签名固件逐字节相同，余下 256 B 全为 0xff，读取前后 CPU 均在运行。详见同轮 `readback309/result.json`。
 * Hi3372 的 ACPU 分区（480 个 4 KiB 扇区）已完整备份，SHA-256 为 `aab3cb4e403647cfce854482d110534a2c6dfea3a47728d8bb31c66c60fa37a6`。受影响的 284 个扇区另存原字节，起止偏移为 `[0x2d000,0x149000)`。SDK 已分别打包签名 RAM loader 加 r3 应用、同一 loader 加原扇区，证据在 `hi3372-peer-profile-20261205/original-acpu/{preservation.json,candidate-and-restore.json}`。恢复包的构造和校验单独记录，实际回写结果须由相应板测给出。
 * 跨芯片发现须将 Hi3372 原厂扫描回调中的类型、地址及标准 TLV 与 309 已安装的发送配置相互核对。进入后续阶段还需取得真实服务发现、兼容配置、已绑定的 ISO 成员及有效的完整 SDU，并在正式 PCM 回调内逐字节验证。E310 保持原接线，单独计算实际采集及解码包数。已核实的 Host 分段、身份和注册边界见 [Hi3372 Host 数据入口](hi3372-host-sdu.md)；构建和读取扫描结果的方法见 [候选工具](../../tools/ws63_audio/hi3372_peer/README.md)。
+
+## SW1 冷启动与下一版扫描固件
+
+2026-12-05 在板子断电时先打开已核实的 CH340K，用户随后打开 SW1 并保持通电。本轮监听 120.03 s，原始串口 184 B，包含 `[sample] microphone RX init`。未收到有效 RomBoot 应答，签名 RAM loader 发送 0 B，NOR 写入 0 B。该结果证明原应用启动及 UART 返回链路可用。详见 `hi3372-peer-profile-20261205/rom-receiver/cold-r1/result.json`。实板主/备 Flashboot 的已声明正文长度及哈希与本版 SDK 镜像正文相符，详见同级 `flashboot-ident/result.json`。按供应商独立的 Flashboot 握手再进行一次软复位判别，仅接收 4 B，未获得协议应答；未向该入口发送写入请求。此轮不能证明 bootloader 收发两端均可达。
+
+已用标准原生主动扫描替换配对入口，独立候选 r4 源码 `2cbbda859`，签名 ACPU 1141184 B，SHA-256 为 `07bf12e12644d3fbd57ff553b2bb2aace77eda0432a2cf6edf193b9f30d8cadd`。替换后的候选和回退包覆盖 279 个扇区 `[0x2d000,0x144000)`。原始包、哈希和实际目标范围见 `hi3372-peer-profile-20261205/original-acpu/native-seek-r4/`。309 对照、角色、扫描设置和实际跨芯片验收条件在 `hi3372-peer-air-20261205-r1/peer-candidate.json` 冻结。冷启动试验使用原厂固件，这次不能计入 r4 的跨芯片发现轮次。
