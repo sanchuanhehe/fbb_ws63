@@ -31,6 +31,9 @@
 #if defined(WS63_AUDIO_PCM_SOURCE_JOBS) || defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_CONTROL_DUE)
 #include "ws63_native_work.h"
 #endif
+#if defined(WS63_AUDIO_PCM_SOURCE_TIMER) && defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE) && defined(WS63_AUDIO_PCM_POST_FLUSH_REARM)
+#define WS63_PCM_HELD_REARM 1
+#endif
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
@@ -288,6 +291,9 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_POST_FLUSH_REARM
     struct {
         uint32_t checks,gated,accepted,errors,saturated;
+#ifdef WS63_PCM_HELD_REARM
+        uint32_t held_runs;
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
         uint32_t earlier,other,snapshot_errors,records,omitted;
         struct { uint64_t before_due,after_due,source_due;uint32_t generation,before_token,after_token,next; } rows[4];
@@ -879,12 +885,18 @@ static __attribute__((noinline)) audio_result arm_pending_start_receive(void)
 }
 #endif
 static audio_result arm_stop_deadline(unsigned *cancelled);
-static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t source_due)
+#ifdef WS63_PCM_HELD_REARM
+static void post_flush_count(uint32_t *value);
+#endif
+static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t source_due,int after_flush)
 {
+#ifndef WS63_PCM_HELD_REARM
+    (void)after_flush;
+#endif
     audio_state state=audio_get_state(endpoint.context);
     if(state==AUDIO_STOPPING)return arm_stop_deadline(NULL);
     if(state!=AUDIO_STREAMING)return ws63_native_deadline_cancel();
-#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+#if defined(WS63_AUDIO_PCM_SOURCE_TIMER) && defined(WS63_AUDIO_PCM_SOURCE_OWNER)
     const uint64_t absolute_source=source_due;
 #endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
@@ -893,6 +905,24 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     uint64_t receive_due=0;
     audio_result receive=audio_ws63_host_next_receive(endpoint.tx.generation,&receive_due);
+#ifdef WS63_PCM_HELD_REARM
+    if(after_flush && receive==AUDIO_OK) {
+        uint64_t now=uapi_tcxo_get_us();
+        if(!now)return AUDIO_E_DATA;
+        if(now>=receive_due) {
+            /* Still in the serialized Host turn. Apply the normal cutoff
+             * before routing an already-due held slot through another wake. */
+            post_flush_count(&endpoint.post_flush.held_runs);
+            audio_result held=audio_service_session_body_held_rx(endpoint.tx.generation);
+            if(held!=AUDIO_OK)return held;
+            if(endpoint.fault)return endpoint.fault;
+            state=audio_get_state(endpoint.context);
+            if(state==AUDIO_STOPPING)return arm_stop_deadline(NULL);
+            if(state!=AUDIO_STREAMING)return ws63_native_deadline_cancel();
+            receive=audio_ws63_host_next_receive(endpoint.tx.generation,&receive_due);
+        }
+    }
+#endif
     if(receive==AUDIO_OK){if(receive_due<source_due)source_due=receive_due;
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
         host_due=receive_due;
@@ -942,7 +972,7 @@ static __attribute__((noinline)) audio_result source_arm_before_flush(uint64_t d
         arm_defer_count(&endpoint.arm_defer.deferred);endpoint.arm_defer.pending=1;return AUDIO_OK;
     }
     if(endpoint.arm_defer.pending)arm_defer_count(&endpoint.arm_defer.invalid);
-    return arm_stream_deadline(due);
+    return arm_stream_deadline(due,0);
 }
 static void source_arm_settled(unsigned cancelled)
 {
@@ -2231,6 +2261,10 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
     osal_printk("[%s] POST_FLUSH_REARM version=1 parent=%u generation=%u checks=%u gated=%u accepted=%u errors=%u saturated=%u scope=absolute-minimum-not-delivery irq=0\r\n",prefix,
         e->parent_generation,e->source_run.generation,e->post_flush.checks,e->post_flush.gated,
         e->post_flush.accepted,e->post_flush.errors,e->post_flush.saturated);
+#ifdef WS63_PCM_HELD_REARM
+    osal_printk("[%s] POST_FLUSH_HELD_RX version=1 parent=%u generation=%u passes=%u scope=held-rx-before-absolute-rearm irq=0\r\n",prefix,
+        e->parent_generation,e->source_run.generation,e->post_flush.held_runs);
+#endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     osal_printk("[%s] POST_FLUSH_TIMER version=1 parent=%u generation=%u earlier=%u other=%u snapshot_errors=%u records=%u omitted=%u capacity=4 scope=metadata-not-fire irq=0\r\n",prefix,
         e->parent_generation,e->source_run.generation,e->post_flush.earlier,e->post_flush.other,
@@ -2700,7 +2734,7 @@ static __attribute__((noinline)) audio_result source_alignment_poll(uint64_t *no
          * Clamp without overflow; do not restart the timeout on each query. */
         s->wake_us=endpoint.source_alignment_deadline-s->after_us<=1000u?
             endpoint.source_alignment_deadline:s->after_us+1000u;
-        s->arm_result=arm_stream_deadline(s->wake_us);
+        s->arm_result=arm_stream_deadline(s->wake_us,0);
         return s->arm_result==AUDIO_OK?AUDIO_E_BUSY:s->arm_result;
     }
     if(s->decision!=AUDIO_OK)return s->decision;
@@ -3295,7 +3329,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         }
         if(endpoint.source_origin_wait) {
             if(now<endpoint.origin) {
-                audio_result r=arm_stream_deadline(endpoint.origin);
+                audio_result r=arm_stream_deadline(endpoint.origin,0);
                 if(r!=AUDIO_OK)endpoint_fault_set(r,__LINE__);
                 return endpoint.fault;
             }
@@ -3324,7 +3358,7 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
             arm=ws63_native_deadline_prearm_source(endpoint.tx.generation,due,*source_before_flush);
         }
 #endif
-        if(arm==AUDIO_E_BUSY)arm=arm_stream_deadline(due);
+        if(arm==AUDIO_E_BUSY)arm=arm_stream_deadline(due,0);
 #endif
         if(arm!=AUDIO_OK)endpoint_fault_set(arm,__LINE__);
         return endpoint.fault;
@@ -3335,13 +3369,13 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         if(gap>endpoint.poll_gap_max)endpoint.poll_gap_max=gap;
         uint32_t index=(uint32_t)(elapsed/endpoint.format.interval_us);
         if(index<endpoint.next) {
-            audio_result arm=arm_stream_deadline(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
+            audio_result arm=arm_stream_deadline(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us,0);
             if(arm!=AUDIO_OK)endpoint_fault_set(arm,__LINE__);
             return endpoint.fault;
         }
         (void)source_generate(index,elapsed,gap);
         audio_result arm=!endpoint.fault?
-            arm_stream_deadline(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us):
+            arm_stream_deadline(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us,0):
             ws63_native_deadline_cancel();
         if(arm!=AUDIO_OK)endpoint_fault_set(arm,__LINE__);
         return endpoint.fault;
@@ -3551,7 +3585,7 @@ __attribute__((noinline)) audio_result audio_pcm_endpoint_rearm_after_flush(uint
     audio_result previous=ws63_native_deadline_snapshot(&before);
 #endif
     endpoint.busy=1;
-    r=arm_stream_deadline(source_due);
+    r=arm_stream_deadline(source_due,1);
     endpoint.busy=0;
     if(r!=AUDIO_OK){post_flush_count(&endpoint.post_flush.errors);return r;}
     post_flush_count(&endpoint.post_flush.accepted);
@@ -3683,7 +3717,7 @@ static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *s
     /* Callbacks may request STOP. Preserve the retained sink wake during drain;
      * other inactive states cancel. Never regenerate PCM or spin to catch up. */
     if(r==AUDIO_OK && !endpoint.fault)r=arm_stream_deadline(
-        endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);
+        endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us,0);
 #endif
     /* Entry does not know that first source alignment has finished. The normal
      * endpoint poll later in this callback owns rearm, including STOP/cancel;
@@ -3747,7 +3781,7 @@ audio_result audio_pcm_endpoint_service_after_source(void)
             else {
                 uint64_t offset=(uint64_t)endpoint.next*endpoint.format.interval_us;
                 if(offset>UINT64_MAX-endpoint.origin)r=AUDIO_E_RESOURCE;
-                else r=arm_stream_deadline(endpoint.origin+offset);
+                else r=arm_stream_deadline(endpoint.origin+offset,0);
                 if(r==AUDIO_OK)++endpoint.after_rearms;
             }
         }

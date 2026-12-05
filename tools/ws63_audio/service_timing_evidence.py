@@ -1244,7 +1244,8 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     priority=source_priority_observation(data,parent,generation,profile['source_priority_version'])
     result['source_priority']=priority;result['checks']['selected_source_priority']=priority['observation_pass']
     from parameter_evidence import post_flush_rearm_observation
-    rearm=post_flush_rearm_observation(data,parent,generation,profile['post_flush_rearm_version'])
+    rearm=post_flush_rearm_observation(data,parent,generation,profile['post_flush_rearm_version'],
+        held_revision=profile.get('post_flush_held_rx_version',0))
     result['post_flush_rearm']=rearm;result['checks']['selected_post_flush_rearm']=rearm['observation_pass']
     from wake_budget_evidence import host_history_observation
     history=host_history_observation(data,parent,generation,profile['host_history_version'],

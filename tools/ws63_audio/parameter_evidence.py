@@ -521,11 +521,15 @@ def source_priority_observation(data,parent,stream,revision):
     return result
 
 
-def post_flush_rearm_observation(data,parent,stream,revision):
+def post_flush_rearm_observation(data,parent,stream,revision,*,held_revision=0):
     """Absolute timer selection and declared first-four prefix, not timer fire or PCM quality."""
     result=dict(observation_pass=False,full_acceptance=False,physical_bound_verified=False)
     try:
         if type(revision) is not int or revision not in (0,1):raise ValueError('typed post-flush selection required')
+        if type(held_revision) is not int or held_revision not in (0,1) or held_revision and not revision:
+            raise ValueError('typed held RX requires the post-flush selector')
+        if not held_revision and b'] POST_FLUSH_HELD_RX ' in data:
+            raise ValueError('unselected post-flush held RX evidence')
         tags=(b'] POST_FLUSH_REARM ',b'] POST_FLUSH_TIMER ',b'] POST_FLUSH_EARLIER ')
         if not revision:
             if any(t in data for t in tags):raise ValueError('unselected post-flush evidence')
@@ -543,6 +547,12 @@ def post_flush_rearm_observation(data,parent,stream,revision):
             t['capacity']!=4 or t['records']!=min(4,t['earlier']) or t['omitted']!=t['earlier']-t['records'] or
             r.get('scope')!='absolute-minimum-not-delivery' or t.get('scope')!='metadata-not-fire'):
             raise ValueError('post-flush attempts/metadata partition required')
+        if held_revision:
+            held=_row(data,'POST_FLUSH_HELD_RX','version parent generation passes irq','PCM')
+            if (not held or (held['version'],held['parent'],held['generation'],held['irq'])!=(1,parent,stream,0) or
+                not 0<=held['passes']<=r['accepted'] or held.get('scope')!='held-rx-before-absolute-rearm'):
+                raise ValueError('owned held RX pass count required')
+            result['held_rx_passes']=held
         lines=[x for x in data.splitlines() if tags[2] in x]
         if len(lines)!=t['records']:raise ValueError('exact declared first-four prefix required')
         rows=[]

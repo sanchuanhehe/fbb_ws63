@@ -46,4 +46,18 @@ class PostFlush(unittest.TestCase):
             with self.subTest(k=k,v=v),self.assertRaises(ValueError):periodic_body_profile(dict(a,**{k:v}))
         with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':dict(b,pcm_post_flush_rearm_version=0)})
 
+    def test_held_rx_passes_share_owner_and_do_not_prove_delivery(self):
+        held=(b'[AUDIOPCM] POST_FLUSH_HELD_RX version=1 parent=7 generation=19 passes=3 '
+              b'scope=held-rx-before-absolute-rearm irq=0\n')
+        result=post_flush_rearm_observation(sample()+held,7,19,1,held_revision=1)
+        self.assertTrue(result['observation_pass'])
+        self.assertEqual(result['held_rx_passes']['passes'],3)
+        self.assertFalse(result['full_acceptance'])
+        for raw in (sample(),sample()+held+held,sample()+held.replace(b'generation=19',b'generation=18'),
+                    sample()+held.replace(b'passes=3',b'passes=11')):
+            self.assertFalse(post_flush_rearm_observation(raw,7,19,1,held_revision=1)['observation_pass'])
+        self.assertFalse(post_flush_rearm_observation(sample()+held,7,19,1)['observation_pass'])
+        self.assertTrue(post_flush_rearm_observation(sample()+held.replace(b'passes=3',b'passes=0'),
+                                                     7,19,1,held_revision=1)['observation_pass'])
+
 if __name__=='__main__':unittest.main()

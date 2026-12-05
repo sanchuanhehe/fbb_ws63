@@ -64,6 +64,14 @@ static audio_result order_receive_result=AUDIO_E_BUSY;
 static uint64_t order_receive_due;
 audio_result audio_ws63_host_next_receive(uint32_t generation,uint64_t *due)
 {assert(task_id==15 && generation==core.generation && due);if(order_receive_result==AUDIO_OK)*due=order_receive_due;return order_receive_result;}
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+audio_result audio_service_session_body_held_rx(uint32_t generation)
+{
+    assert(!irq && task_id==15 && generation==core.generation && order_receive_result==AUDIO_OK && clock_us>=order_receive_due);
+    order_receive_result=AUDIO_E_BUSY;
+    return AUDIO_OK;
+}
+#endif
 audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *p)
 {
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
@@ -230,10 +238,10 @@ static void relay_host(void *unused)
         uint64_t due=endpoint.origin;
         unsigned prior=source_deadline_calls;
         order_receive_result=AUDIO_OK;order_receive_due=due;
-        assert(arm_stream_deadline(due)==AUDIO_OK && deadline_due==due && source_deadline_calls==prior);
+        assert(arm_stream_deadline(due,0)==AUDIO_OK && deadline_due==due && source_deadline_calls==prior);
         order_receive_due=due+1000;
-        assert(arm_stream_deadline(due)==AUDIO_OK && deadline_due==due && source_deadline_calls==prior+1);
-        assert(arm_stream_deadline(due)==AUDIO_OK && source_deadline_calls==prior+2); /* coalesces */
+        assert(arm_stream_deadline(due,0)==AUDIO_OK && deadline_due==due && source_deadline_calls==prior+1);
+        assert(arm_stream_deadline(due,0)==AUDIO_OK && source_deadline_calls==prior+2); /* coalesces */
         order_receive_result=AUDIO_E_BUSY;source_hint_fixture=0;return;
     }
 #endif

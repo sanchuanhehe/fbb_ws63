@@ -257,3 +257,26 @@ ACB 和 IRQ 队列审计。两个审计均通过。源 timer 链接审计对旧�
 应用前的本地 r1 计数共 59 次准入迟拒、32 次派发迟到。前 4 份样本／端都关联到相同代次、目标和 timer token。完整帧早于目标 496～1327 µs 已持有，STREAM timer 晚于目标 1333～2681 µs 装载，距离前一 Host post 退出仅 33～49 µs。8 条均能关联当前 post 的阶段。2 条进入当前 post 前已超本地截止点，1 条在入口的已持有 RX 检查期间跨越截止点，另 5 条在 `root-native-rx` 的墙钟区段跨越。区段包括等待及抢占，目前只定位跨线位置。前一 post 的工作组成及准入迟拒的逐条身份仍缺失，其余 83 条没有逐条快照。上一轮相同映射为 1203 帧生成、756 帧正式回调与消费、431 次补零。本次的计数变化来自单轮对照，尚不能归因于补丁。优先定位前一 Host post 延续至目标之后的工作和两次 RX 服务机会之间的交接，同时追踪 SELECT 前的收据与取时等待。
 
 原始质量结果仍为 FAIL。没有交换 G/T、IQ 或校准后的端到端延迟。产物目录 `artifacts/ws63-audio/control-rx-cover-next-held-g305-20261206/` 保留原 UART、原 `control-result.json` 和实际冻结分析器。可用该目录的 `analyze_control.py <该目录> --read-only` 原样重放。`readback-recovery/compare_capture.py` 按独立的启动身份、代次和资源账复核，保留既有判据。`python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/rx-cover-next-held-hardware-20261206/readback-recovery/evidence-index.json` 校验固件、原始日志、读回和复算产物。无附加无线轮次。M0～M5 均继续按原验收计划推进。
+
+### 本次 Host 回调结束前处理已持有的到期帧
+
+上轮八条可按同目标和 token 关联的派发失败中，帧在目标前 496～1327 µs 已持有。实际 STREAM timer 装载落在目标后 1333～2681 µs，当时上一个 Host 回调还要 33～49 µs 才退出。前一轮已经在弹出一帧后为下一持有槽补覆盖。这次处理另一处路径，即本次回调最后一次普通 RX 检查之后、重新装载 timer 之前到期的持有帧。只有六条历史样本的装载还处在原截止点内。任务能否在余量内完成所有校验和回调需实测。
+
+`audio_pcm_endpoint_rearm_after_flush()` 只在独立源 timer、BODY 任务服务和既有 post-flush 装载同时启用时，在同一 Host 任务内为已经到交付目标的持有帧执行一次有界 RX 服务。通过原 `ws63_service_channel_poll_due()` 检查父连接、安全、无线状态和 STOP 准入，再走正式 `audio_backend_poll_rx()` 交付。控制查询的原生 RX 预算为 0。应用在回调内接受 STOP 时立即关闭准入，随后按已有 sink 排空时间轴重新选 timer。保留原绝对源时刻、r1、本地 2 ms 截止、缓存和 credit。过截止的帧仍按原迟到状态报告。
+
+新增的 `POST_FLUSH_HELD_RX` 只在退休时输出本轮有界服务调用次数。校验器检查同一父连接及最终媒体代次、记录完整性和计数上限。判定交付及消费仍使用正式回调、sink 和现有每帧计数，调用次数可包含控制门禁挡下或已超过截止的尝试。
+
+实际 C 回归使用原生 FIFO、周期组装器、服务通道和公开 PCM 核心。G/T 各覆盖正常接收和回调请求 STOP，验证可在原本截止内交付持有帧，等待中的第二个 RX 描述符留在队列。真实端点选择器的回归同时检验下次绝对源时刻和 STOP 唤醒。旧选择器用同一端点回归会在目标检查处失败，编译旧例时仅补了未使用变量的夹具标记。全量回归另校正了旧等待夹具，零预算的控制轮询只核对控制状态，注入等待仍发生在实际消耗 RX 的非零预算入口。
+
+复现入口如下。原失败、回归日志、链接指令及固件清单保存在 `artifacts/ws63-audio/held-rx-flush-tail-20261206/` 及两端 SDK 构建目录。SDK 清单的编译基线为 `6ebc56e43`，实际参与编译的 app／core／platform 和 CMake 源文件按保存哈希与当前实现逐一核对。后续主机夹具修正另见主机快照。
+
+ASan／UBSan 主机全量 1746 项和 Python 工具 1923 项通过。确认旧端点回归在指定断言失败，修复后的目标组 10 项通过。两张 SDK 签名构建完成，清单哈希分别匹配 1272／1272 和 1261／1261 个文件。两张 ELF 各 10 条直接调用边证明正式 RX 及原控制预算路径已链接，执行时序及峰值仍待实板观察。
+
+```sh
+python3 tools/ws63_audio/test_host.py <新证据目录名> --sanitize
+PYTHONPATH="tools/ws63_audio:../opensparklink/sparklink-sim/src" python3 -m unittest discover -s tools/ws63_audio
+python3 tools/ws63_audio/verify_evidence.py build artifacts/ws63-audio/build-held-rx-flush-tail-node1-20261206/manifest.json
+python3 tools/ws63_audio/verify_evidence.py build artifacts/ws63-audio/build-held-rx-flush-tail-node2-20261206/manifest.json
+```
+
+首轮硬件对照使用同角色 G305／T301，各端两段名义 3 秒源，观察窗口 40 秒，保持既有加密周期 BODY 和所有准入条件。两板应用写入范围均为 `[0x230000,0x3e1000)`。305 多出的一扇区纳入写前对账和恢复包。固定映射、源配置、签名及恢复范围见 `artifacts/ws63-audio/held-rx-flush-tail-hardware-20261206/plan.json`。质量、资源和是否实际执行分别记录。

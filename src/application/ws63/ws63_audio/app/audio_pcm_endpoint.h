@@ -68,8 +68,9 @@ int audio_pcm_endpoint_handoff_ready(uint32_t parent_generation);
 #define WS63_AUDIO_PCM_POST_FLUSH_REARM 1
 /* Owning Host only, AFTER a normally accepted flush has returned. Re-evaluate
  * the same absolute source/RX/sink minimum: flush may have admitted an earlier
- * peer target after the source poll already armed its next period. Does not
- * generate, deliver, move an axis, or touch a setup/lifecycle timer. */
+ * peer target after the source poll already armed its next period. With the
+ * independent source timer, service one already-due held RX pass before
+ * rearming. No new ingress, source generation or axis change. */
 audio_result audio_pcm_endpoint_rearm_after_flush(uint32_t parent_generation);
 #endif
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE

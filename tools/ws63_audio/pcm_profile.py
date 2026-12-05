@@ -29,6 +29,7 @@ TRANSPORT_REVISIONS+=('pcm_core_dispatch_version','native_prepare_sram_version',
 TRANSPORT_REVISIONS+=('pcm_preclaim_trace_version','pcm_preclaim_irq_version')
 TRANSPORT_REVISIONS+=('pcm_source_timer_version','pcm_source_prepare_version','pcm_host_source_claim_version')
 TRANSPORT_REVISIONS+=('pcm_rx_entry_wake_version',)
+TRANSPORT_REVISIONS+=('pcm_post_flush_held_rx_version',)
 TRANSPORT_REVISIONS+=('pcm_body_prepared_view_version',)
 TRANSPORT_REVISIONS+=('pcm_collect_opening_reuse_version',)
 
@@ -420,6 +421,10 @@ def periodic_body_profile(build):
     rearm=build.get('pcm_post_flush_rearm_version',0)
     if type(rearm) is not int or rearm not in (0,1) or rearm and not (priority and build.get('pcm_body_task_service_version')==1):
         raise ValueError('typed post-flush rearm requires the BODY task/source owner')
+    held_rearm=build.get('pcm_post_flush_held_rx_version',0)
+    if type(held_rearm) is not int or held_rearm not in (0,1) or held_rearm and (
+            rearm!=1 or build.get('pcm_source_timer_version',0) not in (1,3)):
+        raise ValueError('held RX before rearm requires the independent Host/source timers')
     ready=build.get('pcm_ready_project_version',0)
     if type(ready) is not int or ready not in (0,1) or ready and not (priority and restart):
         raise ValueError('typed complete-before-projection requires the retained BODY source owner')
@@ -530,6 +535,7 @@ def periodic_body_profile(build):
         task_service_version=build.get('pcm_body_task_service_version',0),
         tx_prepare_version=prepare,input_single_lock_version=single_lock,native_frontier_version=frontier,accept_frontier_version=accepted,irq_cost_version=irq_cost,reject_cost_version=rejected_cost,
         source_partial_version=partial,relay_source_version=relay,source_job_version=job,post_tx_cost_version=post_cost,source_handoff_version=handoff,source_priority_version=priority,post_flush_rearm_version=rearm,host_history_version=history,
+        **({'post_flush_held_rx_version':held_rearm} if held_rearm else {}),
         body_control_service_version=control,**({'rx_wake_drain_version':rx_drain} if rx_drain else {}),
         checked_copy=checked,rx_identity_diag_version=diagnostic,source_duration_ms=duration,
         physical_bound_verified=False,full_acceptance=False)

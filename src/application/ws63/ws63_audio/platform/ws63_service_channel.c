@@ -2254,9 +2254,9 @@ static __attribute__((noinline)) audio_result body_control_ready(ws63_service_ch
 #ifdef WS63_AUDIO_PCM_BODY_DUE_FIRST
 /* Keep the shared guarded path an explicit sized boundary in this candidate;
  * GCC otherwise folds its busy-store/argument setup into internal thunks. */
-static __attribute__((noinline)) audio_result body_dispatch_owned(ws63_service_channel *s)
+static __attribute__((noinline)) audio_result body_dispatch_owned(ws63_service_channel *s,int task_pass)
 #else
-static inline __attribute__((always_inline)) audio_result body_dispatch_owned(ws63_service_channel *s)
+static inline __attribute__((always_inline)) audio_result body_dispatch_owned(ws63_service_channel *s,int task_pass)
 #endif
 {
     ws63_body_task_service_stats *t=&s->body_task_service;
@@ -2264,13 +2264,16 @@ static inline __attribute__((always_inline)) audio_result body_dispatch_owned(ws
     if(r==AUDIO_E_BUSY) {
         /* Includes pending control, no due frame, native retirement or
          * radio notices. BUSY is never permission to call the application. */
-        body_service_count(t,&t->deferred);r=AUDIO_OK;
+        if(task_pass)body_service_count(t,&t->deferred);
+        r=AUDIO_OK;
     } else if(r==AUDIO_OK) {
         /* Dispatch the SAME fixed public slots, without unrelated TX or
          * another full session/control traversal in this urgent pass. */
         s->busy=1;r=audio_backend_poll_rx(s->media_context,s->stream_generation);
-        if(r==AUDIO_E_BUSY) {body_service_count(t,&t->deferred);r=AUDIO_OK;}
-        else if(r==AUDIO_OK)body_service_count(t,&t->dispatch_runs);
+        if(r==AUDIO_E_BUSY) {
+            if(task_pass)body_service_count(t,&t->deferred);
+            r=AUDIO_OK;
+        } else if(r==AUDIO_OK && task_pass)body_service_count(t,&t->dispatch_runs);
         /* An app callback may accept async STOP. Close assembler admission
          * immediately; the normal core retains/drains committed sink data. */
         if(r==AUDIO_OK)r=receive_admission(s);
@@ -2278,6 +2281,21 @@ static inline __attribute__((always_inline)) audio_result body_dispatch_owned(ws
     }
     return r;
 }
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+audio_result ws63_service_channel_body_held_rx(ws63_service_channel *s,uint32_t generation)
+{
+    if(!context(s) || s->busy || s->body_task_service.running)return AUDIO_E_CONTEXT;
+    if(generation!=s->stream_generation)return AUDIO_E_STALE;
+    if(!s->media_context || !s->bound || s->parent_update_pending ||
+       audio_get_state(s->media_context)!=AUDIO_STREAMING)return AUDIO_OK;
+
+    ws63_body_task_service_stats *t=&s->body_task_service;
+    t->running=1;
+    audio_result r=body_dispatch_owned(s,0);
+    t->running=0;
+    return r;
+}
+#endif
 __attribute__((noinline)) audio_result ws63_service_channel_body_task_service(ws63_service_channel *s,unsigned boundary)
 {
     if(!context(s) || s->busy)return AUDIO_E_CONTEXT;
@@ -2306,7 +2324,7 @@ __attribute__((noinline)) audio_result ws63_service_channel_body_task_service(ws
                 /* Readiness is only a task-local ordering hint. Full live
                  * parent/security/radio/STOP checks remain in this SAME
                  * delivery path. No native FIFO record is taken early. */
-                audio_result held=body_dispatch_owned(s);
+                audio_result held=body_dispatch_owned(s,1);
                 if(held==AUDIO_OK)body_service_count(t,&t->held_completed);
                 if(held!=AUDIO_OK || s->local_receive_closed ||
                    audio_get_state(s->media_context)!=AUDIO_STREAMING) {
@@ -2336,7 +2354,7 @@ __attribute__((noinline)) audio_result ws63_service_channel_body_task_service(ws
     } else
 #endif
         r=ws63_service_channel_poll_rx_entry(s);
-    if(r==AUDIO_OK)r=body_dispatch_owned(s);
+    if(r==AUDIO_OK)r=body_dispatch_owned(s,1);
     if(r!=AUDIO_OK)body_service_count(t,&t->errors);
     t->running=0;return r;
 }

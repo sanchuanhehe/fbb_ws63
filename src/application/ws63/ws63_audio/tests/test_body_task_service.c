@@ -37,7 +37,13 @@ static void task_rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_r
 }
 int main(int argc,char **argv)
 {
-    assert(argc==3);unsigned role=(unsigned)strtoul(argv[1],NULL,10),created=0;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    assert(argc==3 || (argc==4 && !strcmp(argv[3],"tail")));
+    unsigned tail=argc==4;
+#else
+    assert(argc==3);
+#endif
+    unsigned role=(unsigned)strtoul(argv[1],NULL,10),created=0;
     unsigned expected_service_errors=0;
     callback_stop=(unsigned)strtoul(argv[2],NULL,10);assert(callback_stop<=1);
     audio_iob_service_timing t=open_model_channel(role,&created);capture();
@@ -167,7 +173,23 @@ int main(int argc,char **argv)
         delivery_boundary=2u+cycle;
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
-        if(cycle && !callback_stop) {
+        if(tail && !cycle) {
+            /* A ready RX crossed its target after the prior RX traversal.
+             * Use the rearm-only pass while another native descriptor waits. */
+            now=due+1750u;
+            model_rx_feed(owned_body,current_group,sequence,0);
+            assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1 && !q.borrowed);
+            unsigned entries=channel.rx_entry.runs;
+            unsigned dispatches=channel.body_task_service.dispatch_runs;
+            assert(ws63_service_channel_body_held_rx(&channel,generation+1u)==AUDIO_E_STALE);
+            irq=1;assert(ws63_service_channel_body_held_rx(&channel,generation)==AUDIO_E_CONTEXT);irq=0;
+            channel.parent_update_pending=1;
+            assert(ws63_service_channel_body_held_rx(&channel,generation)==AUDIO_OK && !received);
+            channel.parent_update_pending=0;
+            assert(ws63_service_channel_body_held_rx(&channel,generation)==AUDIO_OK && received==1);
+            assert(channel.rx_entry.runs==entries && channel.body_task_service.dispatch_runs==dispatches);
+            assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1 && !q.borrowed);
+        } else if(cycle && !callback_stop) {
             assert(ws63_service_channel_poll(&channel)==AUDIO_OK && received==cycle && ordinary_polls==polls+1u);
             ordinary_callback=1;
             assert(audio_backend_poll_rx(&core,generation)==AUDIO_OK && received==cycle+1u);

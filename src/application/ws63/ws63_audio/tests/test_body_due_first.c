@@ -9,7 +9,10 @@ static unsigned lost;
 audio_result __real_ws63_native_iob_poll_budget(unsigned maximum);
 audio_result __wrap_ws63_native_iob_poll_budget(unsigned maximum)
 {
-    now+=ingress_wait;ingress_wait=0;
+    if(maximum) {
+        now+=ingress_wait;
+        ingress_wait=0;
+    }
     return __real_ws63_native_iob_poll_budget(maximum);
 }
 static void receive_owned(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)

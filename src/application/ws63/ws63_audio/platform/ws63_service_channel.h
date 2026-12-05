@@ -417,6 +417,10 @@ audio_result ws63_service_channel_poll_due(ws63_service_channel *,uint32_t gener
  * Full control/TX/sink/lifecycle polling still follows in the same turn. */
 /* 0 entry / 1 post TX; opt-in 2 after LLCP / 3 after auth are held-SDU only. */
 audio_result ws63_service_channel_body_task_service(ws63_service_channel *,unsigned boundary);
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+/* One held-RX pass before the existing absolute Host rearm. No new ingress. */
+audio_result ws63_service_channel_body_held_rx(ws63_service_channel *,uint32_t generation);
+#endif
 #endif
 audio_result ws63_service_channel_unbind(ws63_service_channel *);
 audio_result ws63_service_channel_abort(ws63_service_channel *,audio_result);

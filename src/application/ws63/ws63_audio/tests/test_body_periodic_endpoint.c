@@ -9,6 +9,18 @@ static ws63_service_timing source_timing;
 static audio_iob_wire source_wire;
 static unsigned source_scopes,source_marks,source_overruns;
 static uint64_t receive_due;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+static unsigned held_passes,held_stop;
+void ws63_native_deadline_get_source_stats(ws63_native_deadline_stats *s)
+{ memset(s,0,sizeof(*s)); }
+audio_result audio_service_session_body_held_rx(uint32_t generation)
+{
+    assert(generation==core.generation && !irq && endpoint.busy && clock_us>=receive_due && receive_due);
+    ++held_passes;receive_due=0;
+    if(held_stop)assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
+    return AUDIO_OK;
+}
+#endif
 audio_result audio_ws63_host_next_receive(uint32_t generation,uint64_t *out)
 {assert(generation==core.generation && out && !irq);if(!receive_due)return AUDIO_E_BUSY;*out=receive_due;return AUDIO_OK;}
 audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,uint32_t budget)
@@ -70,6 +82,15 @@ int main(void)
         assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_OK);
 #endif
         assert(deadline_due==receive_due && transmissions==6 && endpoint.origin==origin && endpoint.next==6);
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        unsigned held_before=held_passes;
+        clock_us=receive_due; /* After flush, before the existing wake is selected. */
+        assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_OK);
+        assert(held_passes==held_before+1 && !receive_due &&
+            deadline_due==origin+60000u && transmissions==6 && endpoint.next==6);
+        receive_due=clock_us+1000u;
+        assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_OK && deadline_due==receive_due);
+#endif
         unsigned arms=deadline_at_calls;
         irq=1;assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_E_CONTEXT);irq=0;
         task_id=42;assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_E_CONTEXT);task_id=15;
@@ -89,6 +110,12 @@ int main(void)
         clock_us=origin+85000;assert(audio_pcm_endpoint_poll()==0 && audio_poll(&core)==AUDIO_OK &&
             endpoint.skipped==2 && endpoint.source_run.last_index==8 && endpoint.origin==origin && source_overruns==1);
         assert(deadline_due==origin+90000); /* never actual-arrival+period */
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        held_stop=1;receive_due=clock_us;
+        assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_OK && core.state==AUDIO_STOPPING);
+        assert(!deadline_active && held_passes==held_before+2 && !receive_due);
+        held_stop=0;
+#endif
         assert(audio_pcm_endpoint_request_stop(clock_us)==AUDIO_OK && audio_pcm_endpoint_poll()==0 && poll_stop_tail()==AUDIO_OK);
         assert(endpoint.phase==(node==1?RELEASE:WAIT_RELEASE));
         arms=deadline_at_calls;

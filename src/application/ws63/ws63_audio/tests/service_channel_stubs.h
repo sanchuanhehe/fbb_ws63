@@ -252,7 +252,7 @@ audio_result ws63_native_channel_open(ws63_native_channel *c,uint32_t epoch,cons
     ++opens;*c=(ws63_native_channel){.state=WS63_CHANNEL_OPENING,.epoch=epoch,
         .generation=p->reference.generation,.handle=3,.wire=*w,.plan={.phase_us=2500}};return AUDIO_OK;
 }
-static audio_result model_native_poll(ws63_native_channel *c)
+static audio_result model_native_poll(ws63_native_channel *c,int control_only)
 {
     if(c->state==WS63_CHANNEL_OPENING && !construct_blocked) {
 #ifdef WS63_TEST_REAL_NATIVE_RX
@@ -261,8 +261,10 @@ static audio_result model_native_poll(ws63_native_channel *c)
         c->owned=1;c->state=WS63_CHANNEL_ACQUIRING;
     }
 #ifdef WS63_TEST_REAL_NATIVE_RX
-    assert(ws63_native_iob_poll()==AUDIO_OK);
-    if(model_rx_after_poll){void (*hook)(void)=model_rx_after_poll;model_rx_after_poll=NULL;hook();}
+    assert((control_only?ws63_native_iob_poll_budget(0):ws63_native_iob_poll())==AUDIO_OK);
+    if(!control_only && model_rx_after_poll){void (*hook)(void)=model_rx_after_poll;model_rx_after_poll=NULL;hook();}
+#else
+    (void)control_only;
 #endif
     if(c->owned && retired) {
         c->native_retired=1;
@@ -300,7 +302,7 @@ audio_result ws63_native_channel_poll_control(ws63_native_channel *c)
 #ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
     now+=guard_delay[0];guard_clock_fault=guard_fault_after_control;guard_fault_after_control=0;
 #endif
-    return model_native_poll(c); }
+    return model_native_poll(c,1); }
 #endif
 audio_result ws63_native_channel_poll(ws63_native_channel *c)
 {
@@ -310,7 +312,7 @@ audio_result ws63_native_channel_poll(ws63_native_channel *c)
     if(ordinary_hook)ordinary_hook(c);
 #endif
 #endif
-    return model_native_poll(c);
+    return model_native_poll(c,0);
 }
 audio_result ws63_native_channel_close(ws63_native_channel *c,uint32_t e,uint8_t reason,int signal)
 {

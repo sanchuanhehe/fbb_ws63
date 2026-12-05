@@ -2044,6 +2044,8 @@ def main():
         raise RuntimeError('source priority metadata/compiled record mismatch')
     if (b'POST_FLUSH_REARM version=1' in raw.read_bytes())!=bool(a.pcm_source_priority and a.pcm_body_task_service):
         raise RuntimeError('post-flush absolute wake metadata/compiled record mismatch')
+    if (b'POST_FLUSH_HELD_RX version=1' in raw.read_bytes())!=bool(a.pcm_source_priority and a.pcm_body_task_service and a.pcm_source_timer):
+        raise RuntimeError('post-flush held RX metadata/compiled record mismatch')
     if (b'BODY_CONTROL_SERVICE version=2' in raw.read_bytes())!=a.pcm_body_control_service:
         raise RuntimeError('BODY control-service metadata/compiled record mismatch')
     if (b'PEER_DISCOVERY_BUILD version=1 only=1' in raw.read_bytes())!=(a.peer_discovery and not a.query_responder):
@@ -3016,6 +3018,7 @@ def main():
         'pcm_source_job_version':2 if a.pcm_relay_source else 1 if a.pcm_source_jobs else 0,
         'pcm_source_priority_version':int(a.pcm_source_priority),
         'pcm_post_flush_rearm_version':int(a.pcm_source_priority and a.pcm_body_task_service),
+        'pcm_post_flush_held_rx_version':int(a.pcm_source_priority and a.pcm_body_task_service and a.pcm_source_timer),
         'pcm_body_control_service_version':2 if a.pcm_body_control_service else 0,
         'pcm_body_task_service_version':1 if a.pcm_body_task_service else 0,
         'pcm_r1_failures_audit':a.pcm_r1_failures,

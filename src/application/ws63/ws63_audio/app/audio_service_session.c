@@ -2268,6 +2268,10 @@ __attribute__((noinline)) audio_result audio_service_session_channel_poll_rx_ent
 #ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
 __attribute__((noinline)) audio_result audio_service_session_body_task_service(unsigned boundary)
 { return channel.bound?ws63_service_channel_body_task_service(&channel,boundary):AUDIO_OK; }
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+audio_result audio_service_session_body_held_rx(uint32_t generation)
+{ return ws63_service_channel_body_held_rx(&channel,generation); }
+#endif
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
 audio_result audio_service_session_pre_tx_ingress(uint32_t generation)
 { return channel.bound?ws63_service_channel_poll_rx_pre_tx(&channel,generation):AUDIO_E_STATE; }
