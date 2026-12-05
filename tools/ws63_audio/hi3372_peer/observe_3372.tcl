@@ -1,0 +1,37 @@
+# One already identified native-connect firmware. Both operations restore running state.
+init
+set before [hi3372_mcpu_status]
+echo "BEFORE=$before"
+if {![dict get $before authenticated] || ![dict get $before allrunning]} {error "unexpected prior core state"}
+if {$::env(PEER_STAGE) eq "boot"} {
+    set result [hi3372_chip_reset run]
+    echo "PMU=$result"
+    if {![dict get $result request_sent]} {error "PMU reset not sent"}
+    sleep 1000
+    set confirmed 0
+    for {set i 0} {$i < 10 && $confirmed < 2} {incr i} {
+        if {![catch {hi3372_mcpu_status} status] && [dict get $status authenticated] && [dict get $status allrunning]} {
+            incr confirmed
+            echo "BOOT_SAMPLE_$i=$status"
+        }
+        sleep 150
+    }
+    if {$confirmed != 2} {error "unconfirmed post-reset core state"}
+} elseif {$::env(PEER_STAGE) eq "retired"} {
+    set rd [catch {
+        hi3372_mcpu_connect
+        halt
+        hi3372.mcpu arp_waitstate halted 1000
+        adapter speed 4000
+        dump_image [file join $::env(READOUT) discovery.bin] 0x6000e598 2252
+        dump_image [file join $::env(READOUT) connection.bin] 0x60006c34 96
+    } detail]
+    adapter speed 100
+    hi3372_debug_release
+    set after [hi3372_mcpu_status]
+    echo "AFTER=$after"
+    if {![dict get $after authenticated] || ![dict get $after allrunning]} {error "return to running failed"}
+    if {$rd} {error $detail}
+} else {error "unknown observation stage"}
+echo "PEER_STAGE_OK=$::env(PEER_STAGE)"
+shutdown
