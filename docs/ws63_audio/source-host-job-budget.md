@@ -8174,3 +8174,60 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
   artifacts/ws63-audio/control-body-open-shape-g301-20261205 \
   --budget-partition --preclaim --replay-current --output /tmp/ws63-body-open-shape-distribution.json
 ```
+
+#### 同一签名镜像换角至 G305／T301
+
+冻结提交 `120804aa`，源码仍为 `1e08bcb3`。将前轮相同的 node1-G 与 node2-T 签名镜像
+换到对面物理板。320B／10ms、加密 BODY、60ms 缓存、协议 r1、工程 2ms 门槛、
+credit2 和固定无线参数保持前轮配置。两个端各两段名义 3 秒，实测首末生成跨度
+2.989925～3.019980 秒。40 秒为 UART 观察窗口。执行固定一轮，零重试。
+
+| 本端 | 公开 TX 接受 | 本端正式交付并消费 | 本端补零 | 本端发送过期 | 本端 RX Host 迟到拒绝 | TX 安全退休／UNCONFIRMED |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| G305 | 600 | 439 | 158 | 132 | 52 | 468 |
+| T301 | 605 | 423 | 175 | 84 | 43 | 521 |
+
+原周期链路质量仍为 FAIL。两端累计消费 862 帧有效 PCM，333 次补零。
+216 次本地发送过期分为入口已迟 114、取钟结束越界 65、其它选窗过期 19、发布过期 18。
+前轮 G301／T305 分别记录 65／10 次取钟结束越界，换角后 G305／T301 为 55／10。
+因此进一步核查 G 路径的收件后时钟区间，同时保留两个角色共有的入口已迟及 RX Host 迟到问题。
+这个对照绑定了应用 client 与 G、server 与 T，各映射仅一个短样本，区分无线角色、应用角色及
+物理板差异仍需更充分证据。
+
+末代每端 4 个同票样本，在本地计划生成时刻至原收集截止点之间有 3.733～3.833ms，
+完整 SDU 收件用去 1.877～2.191ms。G 的 4 个正常发布样本余量 985～1113µs，
+T 的 3 个正常发布样本余量 183～369µs；T 另一个样本已选好目标，随后未能按时发布。
+完整 SDU 收件前的秒表与选窗后的发布余量分别追踪。TX drain return 包含失败
+及其后续处理，不能当作成功发布时刻。两种映射的每段实测 Host 完整工作均值为
+4.668～5.149ms，超过声明的 3ms 实验预算；两次末代共 1207 个 Host 工作均超出该声明。
+整个回调尾与 TX 截止前工作须分别预算，不能用均值或这 16 个同票样本作为运行上界。
+
+T301 第 2 代 ticket303 提供了明确的本地丢弃边界。当次收件距离截止还有 1600µs，
+选窗完成时剩 434µs，正式进入原生发布时已晚 477µs。所记录的 IRQ47 最大区间跨过当次截止。
+同轮 T301 的已发布 ticket304/305 在取钟之后到选窗完成分别经过 901/864µs，
+而同角色本次成功样本的原生时钟事务括号只覆盖 16～22µs。短括号不能代表完整取钟
+路径，跨截止的 IRQ 记录也不足以把全部过窗归给同一处理程序。
+
+此轮原 51 项诊断检查均通过。两端 STOP 后在原通道再次 START，最终 RELEASE，
+15 个已交付 STOP 尾帧均消费，无尾帧取消或过期。内容错误、重复、ISR 应用回调和
+公开提交拒绝均为 0。保留的 16 个正式回调 PCM CRC 通过独立斜坡数据重算。
+RX Host 迟到拒绝合计 95，前轮为 35。TX 退休 989 帧保持 UNCONFIRMED，credit 各回 2。
+两板资源静止且 CPU 运行，分别逐字节核对 1,769,472 字节应用及擦除尾部，反向映射
+留在板上。当前轮仅验证此签名诊断固件的短时行为。RF 有效捕获及同包关联均为 0，
+校准时延、安全恢复、640B／20ms、第三方互通和长测仍待覆盖。M0～M5 继续验收。
+
+对账工具 `8e5e732e` 读取冻结文件内实际声明的轮次，并校验运行收据的行身份。
+原两行计划的指定轮报告逐字节复现，单行计划正常完成对账，59 项针对性工具测试通过。
+构建身份沿用前一节的两份 SDK，本轮复核签名文件与实板回读。原始日志、FLASH 回读、
+`role-comparison.json`、`distribution.json` 和 `source-owner-accounting-01.json` 在
+`artifacts/ws63-audio/body-open-shape-role-exchange-20261205/`。索引 242／242 项通过，
+SHA-256 `7b0088f8d1ec4fe896fdcd133601425a8804762c1ad8ad2f92fbf00d1f5ffb99`。
+
+```sh
+b=artifacts/ws63-audio/body-open-shape-role-exchange-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$b/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-body-role-accounting.json --round 1
+python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-body-open-shape-g305-20261205 \
+  --budget-partition --preclaim --replay-current --output /tmp/ws63-body-role-distribution.json
+```
