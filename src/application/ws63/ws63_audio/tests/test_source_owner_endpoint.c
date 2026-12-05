@@ -214,6 +214,37 @@ int main(int argc,char **argv)
         relay_finish();
     }
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    else if(mode==39) {
+        relay_setup(1);
+        uint32_t period=endpoint.format.interval_us,index=1,lease=source_relay.lease;
+        uint64_t start=endpoint.origin+period,end=start+period;
+        clock_us=start;
+        assert(audio_pcm_source_prepare(&source_owner,lease,clock_us)==AUDIO_OK);
+        assert(source_owner.prepared_index==index);
+        task_id=15;
+        uint64_t now=0,host_due=UINT64_MAX;
+        clock_us=start-1u;
+        assert(!source_claim_fence(endpoint.tx.generation,index,&now,&host_due));
+        assert(!now && host_due==UINT64_MAX);
+        clock_us=start;
+        assert(source_claim_fence(endpoint.tx.generation,index,&now,&host_due)==end && now==start && !host_due);
+        clock_us=end-1u;
+        assert(source_claim_fence(endpoint.tx.generation,index,&now,&host_due)==end && now==end-1u);
+        clock_us=end;
+        assert(!source_claim_fence(endpoint.tx.generation,index,&now,&host_due) && now==end-1u);
+
+        audio_pcm_source_record unchanged={.ticket=99};
+        assert(audio_pcm_source_claim_prepared(&source_owner,lease,index,end,&unchanged)==AUDIO_E_BUSY);
+        assert(audio_pcm_source_claim_prepared(&source_owner,lease,index+1u,end,&unchanged)==AUDIO_E_BUSY);
+        assert(audio_pcm_source_claim_prepared(&source_owner,lease,UINT32_MAX,end,&unchanged)==AUDIO_E_ARGUMENT);
+        assert(unchanged.ticket==99 && !core.source_borrows && !core.stats.tx_used && core.stats.credits==2 &&
+            !source_owner.status.next && !source_owner.status.attempts && source_owner.prepared_done);
+        assert(audio_pcm_source_slot_remaining(UINT64_MAX-5u,10,0,UINT64_MAX)==5);
+        assert(!audio_pcm_source_slot_remaining(start,0,index,start));
+        assert(audio_pcm_source_slot_remaining(1,UINT32_MAX,UINT32_MAX-1u,
+            1u+(uint64_t)UINT32_MAX*(UINT32_MAX-1u))==UINT32_MAX);
+        relay_finish();
+    }
     else if(mode>=34 && mode<=37) {
         relay_setup(1);uint8_t bytes[320]={0};uint32_t tickets[2];
         task_id=15;

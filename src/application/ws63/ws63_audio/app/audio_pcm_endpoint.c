@@ -3007,7 +3007,7 @@ static int source_claim_live(uint32_t parent,uint32_t generation,uint32_t lease)
         !source_attempt.pending && !endpoint.relay_pending && !source_relay.accounted &&
         !source_relay.claim_before_us && ws63_native_work_host_source_allowed(parent,generation);
 }
-static uint64_t source_claim_fence(uint32_t generation,uint64_t *now,uint64_t *host_deadline)
+static uint64_t source_claim_fence(uint32_t generation,uint32_t index,uint64_t *now,uint64_t *host_deadline)
 {
     uint64_t rx=0,sink=0;
     audio_result r=audio_ws63_host_next_receive(generation,&rx);
@@ -3015,11 +3015,10 @@ static uint64_t source_claim_fence(uint32_t generation,uint64_t *now,uint64_t *h
     if((r!=AUDIO_OK && r!=AUDIO_E_BUSY) || (p!=AUDIO_OK && p!=AUDIO_E_BUSY))return 0;
     uint64_t at=uapi_tcxo_get_us();
     const uint32_t lead=AUDIO_WS63_PERIODIC_HOST_US+AUDIO_WS63_PERIODIC_CLOCK_US;
-    if(!at || at<endpoint.origin || !endpoint.format.interval_us ||
-       at>UINT64_MAX-lead || (r==AUDIO_OK && rx<=at+lead) ||
+    if(!at || at>UINT64_MAX-lead || (r==AUDIO_OK && rx<=at+lead) ||
        (p==AUDIO_OK && sink<=at+lead))return 0;
-    uint32_t remaining=endpoint.format.interval_us-(uint32_t)((at-endpoint.origin)%endpoint.format.interval_us);
-    if(at>UINT64_MAX-remaining)return 0;
+    uint32_t remaining=audio_pcm_source_slot_remaining(endpoint.origin,endpoint.format.interval_us,index,at);
+    if(!remaining || at>UINT64_MAX-remaining)return 0;
     uint64_t due=p==AUDIO_OK?sink:0;
     if(r==AUDIO_OK && (!due || rx<due))due=rx;
     uint64_t fence=at+remaining;
@@ -3040,8 +3039,8 @@ int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
     uint32_t index=source_owner.prepared_index;osal_irq_restore(key);
     if(!prepared)return 0;
     uint64_t now,host_deadline;
-    uint64_t fence=source_claim_fence(generation,&now,&host_deadline);
-    if(!fence || (now-endpoint.origin)/endpoint.format.interval_us!=index)return 0;
+    uint64_t fence=source_claim_fence(generation,index,&now,&host_deadline);
+    if(!fence)return 0;
     audio_pcm_source_window window;
     if(audio_pcm_source_read_window(&source_owner,&window)!=AUDIO_OK ||
        window.generation!=generation || window.lease!=lease)return 0;
@@ -3062,14 +3061,14 @@ int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
             ++endpoint.credit_errors;++endpoint.host_source_credit.errors;return r;
         }
         if(!source_claim_live(parent,generation,lease))return 0;
-        uint64_t after=source_claim_fence(generation,&now,&host_deadline);
+        uint64_t after=source_claim_fence(generation,index,&now,&host_deadline);
         if(!after || now>=fence || audio_get_state(endpoint.context)!=AUDIO_STREAMING)return 0;
         if(after<fence)fence=after;
     }
     source_relay.claim_before_us=fence;
     audio_pcm_source_record *record=&source_attempt.record;
     *record=(audio_pcm_source_record){0};
-    r=audio_pcm_source_claim_prepared(&source_owner,lease,now,record);
+    r=audio_pcm_source_claim_prepared(&source_owner,lease,index,now,record);
     source_relay.claim_before_us=0;
     if(!record->lease)return r==AUDIO_E_BUSY || r==AUDIO_E_STATE || r==AUDIO_E_STALE?0:r;
 

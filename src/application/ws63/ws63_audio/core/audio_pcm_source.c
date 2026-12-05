@@ -110,7 +110,7 @@ audio_result audio_pcm_source_poll(audio_pcm_source *s,uint32_t lease,audio_pcm_
     uint64_t now=c->backend.now_us(c->backend.user);
     return audio_pcm_source_poll_observed(s,lease,now,out);
 }
-static audio_result source_index(const audio_pcm_source *s,uint32_t lease,uint64_t now,uint32_t *index)
+static audio_result source_observed(const audio_pcm_source *s,uint32_t lease,uint64_t now)
 {
     const audio_context *c=s->context;
     audio_result r=lease==s->status.lease?source_available(s,c):AUDIO_E_STALE;
@@ -119,6 +119,12 @@ static audio_result source_index(const audio_pcm_source *s,uint32_t lease,uint64
     if(now<s->config.origin_us)return AUDIO_E_BUSY;
     if(now>=s->config.end_us)return AUDIO_E_STATE;
     if(c->source_borrows==UINT32_MAX)return AUDIO_E_RESOURCE;
+    return AUDIO_OK;
+}
+static audio_result source_index(const audio_pcm_source *s,uint32_t lease,uint64_t now,uint32_t *index)
+{
+    audio_result r=source_observed(s,lease,now);
+    if(r!=AUDIO_OK)return r;
     *index=(uint32_t)((now-s->config.origin_us)/s->config.format.interval_us);
     return *index<s->status.next?AUDIO_E_BUSY:AUDIO_OK;
 }
@@ -179,17 +185,28 @@ static void source_advance(audio_pcm_source *s,const audio_pcm_source_record *re
 __attribute__((noinline,noclone))
 #endif
 static audio_result source_poll_owned(audio_pcm_source *s,uint32_t lease,uint64_t now,audio_pcm_source_record *out,
-    unsigned prepared_only)
+    uint32_t expected_index)
 {
     if(!s || !s->context || !lease || !output_ok(s,out,sizeof(*out)))return AUDIO_E_ARGUMENT;
     audio_context *c=s->context;
     if(c->backend.in_isr(c->backend.user))return AUDIO_E_CONTEXT;
     uintptr_t key=c->backend.lock(c->backend.user);
-    uint32_t index;
-    audio_result r=source_index(s,lease,now,&index);
+    const unsigned prepared_only=expected_index!=UINT32_MAX;
+    uint32_t index=expected_index;
+    audio_result r;
+    unsigned prepared=0;
+    if(prepared_only) {
+        r=source_observed(s,lease,now);
+        if(r==AUDIO_OK && (index<s->status.next || s->prepared_index!=index ||
+            !s->prepared_done || s->prepared_done>now ||
+            !audio_pcm_source_slot_remaining(s->config.origin_us,s->config.format.interval_us,index,now)))
+            r=AUDIO_E_BUSY;
+        prepared=1;
+    } else {
+        r=source_index(s,lease,now,&index);
+        if(r==AUDIO_OK)prepared=s->prepared_done && s->prepared_index==index && s->prepared_done<=now;
+    }
     if(r!=AUDIO_OK){c->backend.unlock(c->backend.user,key);return r;}
-    unsigned prepared=s->prepared_done && s->prepared_index==index && s->prepared_done<=now;
-    if(prepared_only && !prepared){c->backend.unlock(c->backend.user,key);return AUDIO_E_BUSY;}
     s->status.busy=1;++c->source_borrows;
     audio_pcm_source_record record={.lease=lease,.index=index,.skipped=index-s->status.next,
         .scheduled_us=s->config.origin_us+(uint64_t)index*s->config.format.interval_us,.entered_us=now};
@@ -252,8 +269,12 @@ static audio_result source_poll_owned(audio_pcm_source *s,uint32_t lease,uint64_
     return r;
 }
 audio_result audio_pcm_source_poll_observed(audio_pcm_source *s,uint32_t lease,uint64_t now,audio_pcm_source_record *out)
-{ return source_poll_owned(s,lease,now,out,0); }
+{ return source_poll_owned(s,lease,now,out,UINT32_MAX); }
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
-audio_result audio_pcm_source_claim_prepared(audio_pcm_source *s,uint32_t lease,uint64_t now,audio_pcm_source_record *out)
-{ return source_poll_owned(s,lease,now,out,1); }
+audio_result audio_pcm_source_claim_prepared(audio_pcm_source *s,uint32_t lease,uint32_t index,
+    uint64_t now,audio_pcm_source_record *out)
+{
+    if(index==UINT32_MAX)return AUDIO_E_ARGUMENT;
+    return source_poll_owned(s,lease,now,out,index);
+}
 #endif

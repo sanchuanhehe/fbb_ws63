@@ -56,6 +56,18 @@ typedef struct audio_pcm_source {
     uint32_t prepared_index;
 } audio_pcm_source;
 
+/* A prepared ordinal already identifies one half-open source interval.
+ * Zero means outside that interval. Subtract the origin before comparing
+ * so the interval test also works when an absolute end would overflow. */
+static inline uint32_t audio_pcm_source_slot_remaining(uint64_t origin,uint32_t period,
+    uint32_t index,uint64_t now)
+{
+    if(now<origin)return 0;
+    uint64_t elapsed=now-origin,offset=(uint64_t)index*period;
+    if(elapsed<offset || elapsed-offset>=period)return 0;
+    return period-(uint32_t)(elapsed-offset);
+}
+
 audio_result audio_pcm_source_init(audio_pcm_source *,audio_context *,uint8_t *,size_t);
 /* Only the already configured STREAMING format/handle is accepted. START does
  * not create a public session or change capability. No output/state on failure. */
@@ -88,7 +100,7 @@ audio_result audio_pcm_source_poll_observed(audio_pcm_source *,uint32_t lease,ui
  * A busy admission guard preserves the scratch, ordinal and caller's record
  * for the regular relay. STOP still retires the preparation.
  * Same source borrow, single ordinal advancement and public-copy contract. */
-audio_result audio_pcm_source_claim_prepared(audio_pcm_source *,uint32_t lease,uint64_t observed_us,
-    audio_pcm_source_record *out);
+audio_result audio_pcm_source_claim_prepared(audio_pcm_source *,uint32_t lease,uint32_t index,
+    uint64_t observed_us,audio_pcm_source_record *out);
 #endif
 #endif
