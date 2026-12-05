@@ -27,9 +27,11 @@ SDK 的《Hi3372V100 硬件用户指南》§3.9 表 3-18 将同一对 12/13 脚�
 | 双线 RomBoot | Hi3372《BurnTool工具使用指南》图 3-1 为 115200、8N1、无流控。配置项 Burn interval 与表 3-1 的 `-burninterval` 指定打断报文间隔，含 2 ms 快速启动选项。原厂 BurnTool 源码 `1e38b51` 中，`code/BurnToolCommon/Global.cpp:124` 明确选中 Hi3372 及 18 B 请求。`WifiBurnDlg::SlotSetBurninterval` 调用 `SetPeriod`，`BurnCtrl::StartConnect` 的定时器采用该周期。 | AT 复位和调试器芯片复位两轮脚本每次请求后等 ACK 最多 15 ms。SW1 冷启动一轮等待 10 ms，窗口 120.03 s，收到原应用启动信息 184 B、有效握手 0 个、loader 发送 0 B。这些是请求后的主机等待时间，日志没有记录每次边沿。 |
 | 单线 Flashboot | Hi3372《SDK开发指南》§3.3 要求已有支持单线的 Flashboot，使用支持单线的转接板和接法，BurnTool 版本至少 25.10.1。工具中选 Auto burn 并取消 loader。该版原厂 `WifiBurnCtrl::StartConnectSetting` 为 Flashboot 使用 10 ms 定时，`SendCtrlSub` 的 18 B 请求与双线 RomBoot 不同。 | 既有 `rom-receiver/flashboot-r1` 用现有 P2 双线接法发过 Flashboot 请求。目标仅返回 `62 2e 0d 0a`。同轮 OpenOCD 记录已发复位请求，随后调试释放及状态复核失败。未取得独立物理冷启动或单线回包证据。 |
 
-现有 P2 可先验证双线的快速打断。在与 SWD 实验错开的独立窗口预置一次有限的 2 ms RomBoot 请求序列，再物理冷启动；握手试验只收应答。18 B 在 115200、8N1 下理论上占线 1.5625 ms，距下一请求起点余 0.4375 ms。USB 调度和 CH340 缓冲会影响实际线间隔，应分别记录主机写入时刻、丢过的调度点、接收字节及有效应答。有同步电平记录时再报告线间隔。缺少有效应答时，保留未知的启动窗口和引脚复用。单线试验另需明确目标 TRX 所在脚及 1.8 V 半双工收发回路。
+2026-12-05，方格板关电时先在 P2 上启动双线探测器（`f03bafcc`），用户随后操作 SW1 开电。原接线不变。60 s 为预设超时，收到目标应答后提前结束。自工具就绪至主机接到应答为 6.968572 s。18 B、115200、8N1 理论占线 1.5625 ms。主机共提交 3483 个请求，其中任意相邻两次写入起点的最小间隔为 1.845485 ms，中位数为 1.999995 ms，最大为 3.434359 ms。跳过两个过密的机会，未记录驱动发送队列积压。采集未记录 SW1 或 UART 的物理边沿，因而无法从此次对照单独确定旧试次错过握手的原因。
 
-复核来源为同级 `hi3372/ReleaseDoc` 的上述三份海思文档及 `fbb_burntool`，原始脚本、日志和串口数据位于 `artifacts/ws63-audio/hi3372-peer-profile-20261205/rom-receiver/`。本节只复核既有回执，本轮未新增串口试次。
+原始接收 36 B，起始 4 B 为 `62 2e 0d 0a`。偏移 4 和 16 各收到一个完整的 `efbeadde0c00e11e5a009522`。按 BurnTool 的应答结构独立检查，两包的长度均为 12，类型及反码为 E1/1E，结果为 5A、错误码为 00，前 10 B 的 CRC-CCITT 均为 0x2295。尾部 8 B 仅构成下一个应答头，未计入完整包。本次没有原样请求回显，也没有原应用初始化标记。**方格板 P2 双线 RomBoot 进入已在实板确认。** 本轮签名 loader 发送 0 B，Flash 擦写 0 B。后续 loader 接受、应用写入、逐字节读回和 PCM 互通须各自取得回执。单线 Flashboot 仍需独立验证。
+
+来源为同级 `hi3372/ReleaseDoc` 的上述三份海思文档与 `fbb_burntool`。原始脚本、串口及早期失败轮次均保留在 `artifacts/ws63-audio/hi3372-peer-profile-20261205/rom-receiver/`。本轮 `dual-2ms-r1/rx.uart` 的 SHA-256 为 `5c19fff32b2c62d86de22f3c923894ffac8f7ff2546713d0d2d14d0032c4e221`，`times.json` 保存主机逐次读写时刻，`independent.json` 保存原始文件哈希与独立解码。
 
 ## 固件与阶段判据
 
