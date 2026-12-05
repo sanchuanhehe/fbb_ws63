@@ -8723,3 +8723,70 @@ assembler 持有、流正在运行且父更新、控制队列和 STOP 门禁都�
 正式回调和数字 sink 交付并消费，独立模拟器和实体 timer 继续分别验收。
 同时扩展 SDK 链接审计，验证普通 native 返回后才能到共用检查、两条
 任务路径共用检查以及无额外 native FIFO 或公开 dispatch 入口。
+
+### 已冻结的签名候选
+
+`f82723dd` 的两份 SDK 均通过 21 项 timer 路径检查，构建命令在
+`artifacts/ws63-audio/rx-full-drain-sdk-20261205/processes.json`。
+配置、启动任务和原厂 Host／Controller 的有序档案成员与基线匹配。
+两份 ELF 的普通 `work` 入口帧均为 48 B，共用覆盖检查为 32 B，
+timer 覆盖函数 96→112 B，单条入口 48→32 B，共享源转移维持 64 B。
+这是局部栈对照，native drain 返回路径与覆盖路径不同时驻留。
+主机 ASan／UBSan 1735 项、工具 1913 项通过，原对照的独立分析复算逐字节相同。
+签名 SHA-256 为 node1 `6f599e5b9e0cc4c63e94e34772c191f5b04ed7fe12d0ae671f1a042abd40e039`，
+node2 `6c882d4184bfbe983866dffc8b2e6ae2fa9f0f9e8738129c75e567c4e5d3b5bf`。
+软件和构建索引共 2382 项，SHA-256
+`39e35132ee01e05f58928db4ee1f74067bfaa702b192a47cf4139465000b3e91`。
+
+`1819fd04` 固定 G305／T301 一轮加密 320 B／10 ms，每端两段名义 3 秒，
+40 秒 UART 观察，零重试。两块板仅直接烧写 `[0x230000,0x3e0000)` 应用区，
+原备份保留。
+
+### 实板结果与剩余晚装载
+
+两板四段源的实际首末跨度为 2.989897～3.049941 秒。正式回调和数字消费
+均为 913 帧。本板发送与本板接收分开统计。
+
+| 本端 | TX 公开接受 | 正式 RX／消费 | 补零 | 本地 TX 过窗 | RX Host 迟到拒绝 | TX 安全退休／UNCONFIRMED |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| G305 | 600 | 454／454 | 143 | 108 | 18 | 492 |
+| T301 | 608 | 459／459 | 140 | 110 | 33 | 498 |
+
+完整 drain 向 timer 提交已有 RX 目标 G305／T301 为 421／105 次，
+实际装载为 321／105 次；包含它们的总 RX 覆盖装载为 359／389 次。
+因此两板实际执行了新增调度路径。相对于同角色单轮对照，正式消费
+868→913、本地 TX 过窗 290→218，RX Host 迟到拒绝同时 16→51。
+一次对照无法将交付差异归因于覆盖机制。质量判据仍 FAIL，原诊断
+51／51 项通过。
+
+本轮 8 条可匹配同代次、同目标和同 token 的迟派发，Host arm 仍晚于
+RX 目标 1310～3575 µs，距上一 Host post 退出 40～57 µs。实际派发超过
+本地截止 10～2403 µs。G305 组 19 已有本机 RX 身份记录，token 7 在
+3374770 µs 装载，冲过 3373195 µs 截止；距回调仅 98 µs。
+RX 身份未带首次完整持有时刻，这一例可定位迟到在 timer 装载之前，
+仍未知首次持有及实际装载调用者所在阶段。下一处需将首次完整持有时间
+和装载来源与相同组、代次及 token 对齐，区分入场已晚、普通 drain 持有
+和 Host 尾部重复选择。保留本轮增加的迟到证据和原时间窗口。
+
+首包配对、首事件地图和六次运行期地图读回相符。对端 STOP 后复用
+原数据通道再次 START，最后 RELEASE。14 个已交付 STOP 尾帧都消费，
+两端 credit 各为 2。16 份正式回调 PCM CRC 独立复算通过，内容错误、
+重复交付及 ISR 应用回调均为零。两端各 1,769,472 B 应用区逐字节读回，
+资源静止且 CPU 运行，保留当前候选。本轮未换角，也未操作 309／E310。
+RF 解码与唯一关联均为 0；校准、安全恢复、AUTO、SLE 回归、第三方和
+长测等继续按 M0～M5 原目标验收。
+
+硬件索引见 `artifacts/ws63-audio/rx-full-drain-hardware-20261205/`，
+242／242 项独立核对，SHA-256
+`e3e2366bfff0b5f1f83ce9f5572b303fcf3c99ae66cb03411e23939325604805`。
+原始 UART 与控制判据在 `artifacts/ws63-audio/control-rx-full-drain-g305-20261205/`。
+
+```sh
+b=artifacts/ws63-audio/rx-full-drain-hardware-20261205
+s=artifacts/ws63-audio/rx-full-drain-frozen-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$s/evidence-index.json"
+python3 tools/ws63_audio/verify_evidence.py index "$b/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-rx-full-drain-account.json --round 1
+PYTHONPATH=tools/ws63_audio python3 "$b/result-driver.py" > /tmp/ws63-rx-full-drain-result.json
+cmp /tmp/ws63-rx-full-drain-result.json "$b/rx-full-drain-result.json"
+```
