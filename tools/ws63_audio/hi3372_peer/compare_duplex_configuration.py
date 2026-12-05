@@ -37,6 +37,23 @@ def compare_sink_reply(uart, station, record, media):
     return 'duplex_configuration_confirmed'
 
 
+def retire_control(uart, station, remote):
+    generation = str(station['generation'])
+    evidence = {}
+    for tag, completed in (('TM_RETIRED', 'delivered'), ('HCI_QUEUE_RETIRED', 'executed')):
+        records = [row for row in ws63_events(uart, tag) if row.get('generation') == generation]
+        if len(records) != 1:
+            return dict(confirmed=False, records=evidence)
+        row = evidence[tag] = records[0]
+        counters = ('discarded', 'cancelled', 'rejected')
+        if tag == 'HCI_QUEUE_RETIRED':
+            counters += ('pending', 'invalid', 'context_errors')
+        if (row.get('irq') != '0' or row.get('queued') != row[completed] or int(row['queued']) <= 0 or
+                any(row.get(key) != '0' for key in counters)):
+            return dict(confirmed=False, records=evidence)
+    return dict(confirmed=remote['client_unregistered'] and remote['disconnect_reason'] is not None, records=evidence)
+
+
 def review(trial):
     source = review_source(trial, DUPLEX_SIGNED)
     result = dict(confirmed=False, source_seconds=0, rf_samples=0, source=source)
@@ -64,8 +81,11 @@ def review(trial):
     window = json.loads((trial/'observe/result.json').read_text())['reset_boundary']['offset']
     if sha(uart) != source['services']['sha256']['ws63_uart']:
         raise ValueError('WS63 UART changed during verification')
-    outcome = compare_sink_reply(uart[window:], source['services']['ws63_to_hi3372'], sink, source['publisher']['media'])
-    return dict(result, outcome=outcome, confirmed=outcome=='duplex_configuration_confirmed')
+    raw_uart, station = uart[window:], source['services']['ws63_to_hi3372']
+    outcome = compare_sink_reply(raw_uart, station, sink, source['publisher']['media'])
+    retirement = retire_control(raw_uart, station, link)
+    return dict(result, outcome=outcome, retirement=retirement,
+                confirmed=outcome=='duplex_configuration_confirmed' and retirement['confirmed'])
 
 
 if __name__ == '__main__':

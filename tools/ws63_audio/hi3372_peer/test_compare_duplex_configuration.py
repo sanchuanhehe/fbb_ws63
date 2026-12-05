@@ -1,6 +1,6 @@
 import unittest
 
-from compare_duplex_configuration import compare_sink_reply
+from compare_duplex_configuration import compare_sink_reply, retire_control
 
 
 class TestDuplexConfiguration(unittest.TestCase):
@@ -27,3 +27,12 @@ class TestDuplexConfiguration(unittest.TestCase):
         self.assertEqual(self.verdict(response='0101020c'), 'endpoints_disagree_on_sink_response')
         self.lines[3] = self.lines[3].replace(b'ap2=7', b'ap2=0')
         self.assertEqual(self.verdict(), 'sink_state_unverified')
+
+    def test_retire_is_bound_to_its_generation(self):
+        log = (b'[AUDIOCTRL] TM_RETIRED generation=2 queued=4 delivered=4 discarded=0 cancelled=0 rejected=0 irq=0\n'
+               b'[AUDIOCTRL] HCI_QUEUE_RETIRED generation=2 queued=4 executed=4 discarded=0 cancelled=0 rejected=0 '
+               b'pending=0 invalid=0 context_errors=0 irq=0\n')
+        link = dict(client_unregistered=True, disconnect_reason=16)
+        self.assertTrue(retire_control(log, dict(generation=2), link)['confirmed'])
+        self.assertFalse(retire_control(log, dict(generation=3), link)['confirmed'])
+        self.assertFalse(retire_control(log.replace(b'pending=0', b'pending=1'), dict(generation=2), link)['confirmed'])
