@@ -40,7 +40,11 @@ typedef struct {
 } native_member_qos;
 _Static_assert(sizeof(native_group_profile)==16 && offsetof(native_group_profile,adaptation)==13 &&
                sizeof(native_member_qos)==30 && offsetof(native_member_qos,tx_bn)==28, "fixed profile ABI");
+#ifdef HI3372_STANDARD_FIXED_GROUP
+enum { SET_GROUP_OPCODE=0x2802, ORIGINAL_SET_WIRE=35, FORWARDED_SET_WIRE=35, TRANSPORT_WIRE=44, RECEIPT_VERSION=6 };
+#else
 enum { SET_GROUP_OPCODE=0x2811, ORIGINAL_SET_WIRE=36, FORWARDED_SET_WIRE=36, TRANSPORT_WIRE=44, RECEIPT_VERSION=5 };
+#endif
 #else
 /* sle_srv_isom v2 copies four 32-bit inputs followed by the two byte modes. */
 typedef struct {
@@ -70,7 +74,10 @@ _Static_assert(sizeof(native_member_profile)==8 && offsetof(native_member_profil
                "RV32 ISO callbacks/profile layout");
 #endif
 extern uint32_t sle_iso_register_callbacks(const native_iso_callbacks *);
-#ifdef HI3372_NATIVE_FIXED_GROUP
+#ifdef HI3372_STANDARD_FIXED_GROUP
+extern void *pack_hci_gle_par(uint32_t opcode,uint8_t owner_class);
+extern void gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t length,uint32_t owner);
+#elif defined(HI3372_NATIVE_FIXED_GROUP)
 extern uint32_t sle_iso_set_group_param_v1(uint8_t, uint8_t, const native_group_profile *, uint8_t,
                                            const native_member_profile *);
 #else
@@ -112,7 +119,10 @@ static struct {
     native_transport_tx set_transport, remove_transport;
     native_command_result set_ingress, remove_ingress;
 } controller __asm__("hi3372_pcm_iso_controller_record") __attribute__((used));
-#ifdef HI3372_NATIVE_FIXED_GROUP
+#ifdef HI3372_STANDARD_FIXED_GROUP
+_Static_assert(sizeof(controller)==392 && offsetof(typeof(controller),sent_len)==120 &&
+               offsetof(typeof(controller),set_result)==160, "standard fixed Controller receipt layout");
+#elif defined(HI3372_NATIVE_FIXED_GROUP)
 _Static_assert(sizeof(controller)==396 && offsetof(typeof(controller),sent_len)==124 &&
                offsetof(typeof(controller),set_result)==164 && sizeof(native_command_result)==28,
                "fixed Controller receipt layout");
@@ -347,8 +357,9 @@ void __wrap_gle_hci_cmd_send_proc(void *command, const uint8_t *payload, uint16_
         if (record.phase == GROUP_PROGRAMMING && opcode == SET_GROUP_OPCODE && owner == record.set && payload[0] == record.set) {
             uint16_t host_length = length;
 #ifdef HI3372_NATIVE_FIXED_GROUP
-            if (controller.set_len || length != sizeof(controller.set_wire) || payload[15] != 1 ||
-                payload[16] != record.group) {
+            enum { MEMBER_OFFSET=ORIGINAL_SET_WIRE-20 };
+            if (controller.set_len || length != sizeof(controller.set_wire) || payload[MEMBER_OFFSET-1] != 1 ||
+                payload[MEMBER_OFFSET] != record.group) {
                 controller.conflict = 1;
             } else {
                 memcpy(controller.set_wire,payload,length);
@@ -609,6 +620,32 @@ enum { FIXED_PCM_PERIOD_US=10000, FIXED_PCM_SDU=320, FIXED_PCM_PDU=327,
        FIXED_GROUP_UNIT_US=250, FIXED_GFSK_PILOT=3 };
 #endif
 
+#ifdef HI3372_STANDARD_FIXED_GROUP
+static uint32_t standard_fixed_group_request(uint8_t set,uint8_t member)
+{
+    /* T/XS 10003-2025 §8.10.2, one member, using the values from the
+     * 0x2811 control. The standard does not carry its extra prefix byte. */
+    const uint8_t body[]={set, 0x10,0x27,0, 0x10,0x27,0, 1,1, 40,0, 0,
+        CONTROLLER_INTERLEAVED_EVENTS,0,1, member,1, 0x40,1,0x40,1,
+        0x47,1,0x47,1, 0,0,0,0,0,0, FIXED_GFSK_PILOT,FIXED_GFSK_PILOT,1,1};
+    _Static_assert(sizeof(body)==ORIGINAL_SET_WIRE,"one standard fixed ISO member");
+    void *command=pack_hci_gle_par(SET_GROUP_OPCODE,55);
+    if (!command) return (uint32_t)AUDIO_E_NO_CREDIT;
+    gle_hci_cmd_send_proc(command,body,sizeof(body),set);
+    return 0;
+}
+
+static bool standard_fixed_group_applied(uint8_t set)
+{
+    const native_command_result *raw=&controller.set_ingress, *host=&controller.set_result;
+    return raw->events==1 && raw->reason==2 && raw->present && raw->length==8 &&
+           host->events==1 && !host->reason && host->present && host->length==raw->length &&
+           !memcmp(raw->body,host->body,raw->length) && read16(raw->body)==SET_GROUP_OPCODE &&
+           !raw->body[3] && raw->body[4]==set && raw->body[5]==1 &&
+           read16(raw->body+6)==controller.member_handle && controller.member_handle<=0xfff;
+}
+#endif
+
 bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const audio_as_sle_qos *qos)
 {
     uint8_t set, member;
@@ -635,25 +672,29 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
     controller.register_rc=sle_iso_register_callbacks(&iso_callbacks);
     if (controller.register_rc) return false;
 
-#ifdef HI3372_NATIVE_FIXED_GROUP
+#if defined(HI3372_NATIVE_FIXED_GROUP) && !defined(HI3372_STANDARD_FIXED_GROUP)
     const native_group_profile profile={.tx_interval=qos->interval_us,.rx_interval=qos->interval_us,
         .group_interval=qos->interval_us/FIXED_GROUP_UNIT_US,.tx_flush=1,.rx_flush=1,
         .allocation=CONTROLLER_INTERLEAVED_EVENTS,.adaptation=qos->adaptation};
     const native_member_qos member_qos={.events=1,.tx_max_sdu=qos->maximum_sdu,.rx_max_sdu=qos->maximum_sdu,
         .tx_max_pdu=FIXED_PCM_PDU,.rx_max_pdu=FIXED_PCM_PDU,.tx_pilot=FIXED_GFSK_PILOT,
         .rx_pilot=FIXED_GFSK_PILOT,.tx_bn=1,.rx_bn=1};
-#else
+#elif !defined(HI3372_STANDARD_FIXED_GROUP)
     /* The pinned BT image's 0x2801 handler accepts only cross allocation
      * (0x52c66..0x52c68). One configured member has no other event to reorder. */
     const native_group_profile profile={.tx_interval=qos->interval_us,.rx_interval=qos->interval_us,
         .tx_latency=qos->transport_ms,.rx_latency=qos->transport_ms,.allocation=CONTROLLER_INTERLEAVED_EVENTS};
     const native_member_qos member_qos={qos->maximum_sdu,qos->maximum_sdu,qos->retransmissions,qos->retransmissions};
 #endif
+#ifndef HI3372_STANDARD_FIXED_GROUP
     const native_member_profile members={.member=member,.count=1,.qos=&member_qos};
+#endif
     unsigned irq=osal_irq_lock();
     record.phase=GROUP_PROGRAMMING;
     osal_irq_restore(irq);
-#ifdef HI3372_NATIVE_FIXED_GROUP
+#ifdef HI3372_STANDARD_FIXED_GROUP
+    uint32_t rc=standard_fixed_group_request(set,member);
+#elif defined(HI3372_NATIVE_FIXED_GROUP)
     uint32_t rc=sle_iso_set_group_param_v1(GROUP_UNICAST,set,&profile,1,&members);
 #else
     uint32_t rc=sle_iso_set_group_param_v2(GROUP_UNICAST,set,&profile,1,&members);
@@ -665,7 +706,12 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
         osal_msleep(POLL_MS);
         irq=osal_irq_lock();
     }
-    if (!rc && controller.set_done && !controller.set_status) record.phase=GROUP_PROGRAMMED;
+    bool configured=!rc && controller.set_done && !controller.set_status;
+#ifdef HI3372_STANDARD_FIXED_GROUP
+    configured=configured && standard_fixed_group_applied(set) && !controller.conflict &&
+               controller.count==1 && controller.member==member && controller.group_handle<UINT16_MAX;
+#endif
+    if (configured) record.phase=GROUP_PROGRAMMED;
     else if (rc && !controller.set_done && !controller.set_len) record.phase=GROUP_READY;
     else record.phase=GROUP_FAULT;
     bool valid=record.phase==GROUP_PROGRAMMED && controller.count==1 && controller.member==member &&

@@ -28,13 +28,15 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           capabilities=False, configure=False, publish_source=False, configure_sink=False, native_parent=False,
           native_group=False, native_controller_group=False, native_fixed_group=False, native_open_control=False,
           trace_member_hci=False, native_label_control=False, native_standard_create=False, native_incoming_control=False,
-          local_feature_control=False):
+          local_feature_control=False, standard_fixed_group=False):
     if native_incoming_control and (native_label_control or native_standard_create or trace_member_hci):
         raise ValueError("incoming OPEN cannot run the outgoing member or label test")
     native_label_control = native_label_control or native_standard_create
     trace_member_hci = trace_member_hci or native_label_control
     native_open_control = native_open_control or trace_member_hci or native_incoming_control
-    native_fixed_group = native_fixed_group or native_open_control
+    if standard_fixed_group and (native_open_control or native_fixed_group):
+        raise ValueError("the standard fixed group trial is separate from stock group or OPEN")
+    native_fixed_group = native_fixed_group or native_open_control or standard_fixed_group
     native_controller_group = native_controller_group or native_fixed_group
     if native_controller_group and (ssap_db or host_sdu):
         raise ValueError("the Controller group trial needs exclusive ISO callback ownership")
@@ -147,6 +149,9 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         if native_fixed_group:
             add_at(main / "peer_iso_group.c", '#include "peer_iso_group.h"',
                    '#define HI3372_NATIVE_FIXED_GROUP 1\n#include "peer_iso_group.h"')
+        if standard_fixed_group:
+            add_at(main / "peer_iso_group.c", '#include "peer_iso_group.h"',
+                   '#define HI3372_STANDARD_FIXED_GROUP 1\n#include "peer_iso_group.h"')
         if native_open_control:
             for source, header in (("peer_capabilities.c", "peer_configure.h"),
                                    ("peer_configure.c", "peer_configure.h"), ("peer_iso_group.c", "peer_iso_group.h")):
@@ -210,7 +215,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
                  publish_source, configure_sink, native_parent, native_group, native_controller_group,
                  native_fixed_group, native_open_control, trace_member_hci, native_label_control, native_standard_create,
-                 native_incoming_control, local_feature_control)
+                 native_incoming_control, local_feature_control, standard_fixed_group)
 
 
 def compile_in(main):
@@ -243,7 +248,7 @@ def compile_in(main):
 def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
              publish_source, configure_sink, native_parent, native_group, native_controller_group, native_fixed_group,
              native_open_control, trace_member_hci, native_label_control, native_standard_create, native_incoming_control,
-             local_feature_control=False):
+             local_feature_control=False, standard_fixed_group=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -276,7 +281,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                             "__wrap_gle_hci_command_remove", "__wrap_hci_data_send",
                             "__wrap_hci_tl_gle_recv_event_proc"))
             if native_fixed_group:
-                symbols.append("sle_iso_set_group_param_v1")
+                symbols.append("pack_hci_gle_par" if standard_fixed_group else "sle_iso_set_group_param_v1")
             if native_open_control:
                 symbols.extend(("hi3372_peer_run_open", "hi3372_pcm_iso_open_record", "hi3372_pcm_iso_member_record",
                                 "pack_hci_gle_par" if native_standard_create else "sle_iso_create_member_connection"))
@@ -346,7 +351,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         manifest["native_iso_group_309"] = True
     if native_controller_group and not native_incoming_control:
         manifest["native_controller_group_309"] = True
-        manifest["native_controller_group_opcode"] = "0x2811" if native_fixed_group else "0x2801"
+        manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
+            "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:
         manifest["native_open_control_309"] = True
     if trace_member_hci:
@@ -381,6 +387,8 @@ if __name__ == "__main__":
     p.add_argument("--native-controller-group", action="store_true", help="program and retire one Controller ISO group after accepted duplex CONFIGURE")
     p.add_argument("--native-fixed-controller-group", action="store_true",
                    help="test the stock fixed 0x2811 group path for 320 B/10 ms after duplex CONFIGURE")
+    p.add_argument("--standard-fixed-controller-group", action="store_true",
+                   help="observe one standard fixed 0x2802 group for 320 B/10 ms, without OPEN")
     p.add_argument("--native-open-control", action="store_true",
                    help="use the stock fixed group and verify real SSAP OPEN, ISO member and RELEASE without media")
     p.add_argument("--trace-member-hci", action="store_true",
@@ -398,4 +406,5 @@ if __name__ == "__main__":
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
           a.configure_sink_309, a.native_parent_10ms, a.native_iso_group, a.native_controller_group,
           a.native_fixed_controller_group, a.native_open_control, a.trace_member_hci, a.native_label_control,
-          a.native_standard_create_control, a.native_incoming_open_control, a.local_feature_control)
+          a.native_standard_create_control, a.native_incoming_open_control, a.local_feature_control,
+          a.standard_fixed_controller_group)

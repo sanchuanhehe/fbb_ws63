@@ -51,6 +51,8 @@ NATIVE_CONTROLLER_TRANSPORT_ELF = '73b120dd471ceb7302ca8f1567ae0ca41408530d25d30
 NATIVE_CONTROLLER_TRANSPORT_SIGNED = '66232d55a8d410c85b4ccbad8f64ecb601b312a7ae088b1d0b02b7251883e827'
 NATIVE_CONTROLLER_FIXED_ELF = '7fe3dc0e0e7ce328a4a535ccfbfadc292b2ee0a6fb21e8da0144edbc8dc916d5'
 NATIVE_CONTROLLER_FIXED_SIGNED = '875b17f52c7b06399bba30004f28c3832e1747e4dce62c9463580bd8872f2371'
+STANDARD_CONTROLLER_FIXED_ELF = '5e27d4e6ac99d2b2765a5f86ee68d11fea17913ca85804a1bff280d333672d7e'
+STANDARD_CONTROLLER_FIXED_SIGNED = 'fa6622b825aee46b6bff1c381d1c09f2a4cb589fa76bdccc362a7df1d0b09940'
 NATIVE_OPEN_ELF = 'db7a80a8c99f0dc57162d20fa76865aa622f541c1508c67dedb524151d95ea7e'
 NATIVE_OPEN_SIGNED = '6ea3775c360a6ff93ee5cc596f15506245b2ed60c8075b52cdcc9273fec83e43'
 NATIVE_MEMBER_HCI_ELF = '1b0842e9fc6aafc20abd45d7111ecf9836a2f05fa8a43c361b6c63fc7f3ba056'
@@ -78,10 +80,11 @@ NATIVE_MEMBER_TRACE_IMAGES = (NATIVE_MEMBER_HCI_SIGNED, *NATIVE_MEMBER_LABEL_IMA
 NATIVE_OPEN_IMAGES = (NATIVE_OPEN_SIGNED, *NATIVE_MEMBER_TRACE_IMAGES, *NATIVE_INCOMING_IMAGES)
 CONTROLLER_CROSS_IMAGES = (NATIVE_CONTROLLER_CROSS_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED)
 CONTROLLER_IMAGES = (NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NATIVE_CONTROLLER_RESULT_SIGNED,
-                     *CONTROLLER_CROSS_IMAGES, NATIVE_CONTROLLER_FIXED_SIGNED, NATIVE_OPEN_SIGNED, *NATIVE_MEMBER_TRACE_IMAGES)
+                     *CONTROLLER_CROSS_IMAGES, NATIVE_CONTROLLER_FIXED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
+                     NATIVE_OPEN_SIGNED, *NATIVE_MEMBER_TRACE_IMAGES)
 NATIVE_OPEN_LAYOUTS = ('native-open', 'native-member-hci', 'native-member-label', 'native-member-standard')
 CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result', 'native-controller-transport',
-                      'native-controller-fixed', *NATIVE_OPEN_LAYOUTS)
+                      'native-controller-fixed', 'standard-controller-fixed', *NATIVE_OPEN_LAYOUTS)
 DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', NATIVE_INCOMING_LAYOUT, *CONTROLLER_LAYOUTS)
 SOURCE_LAYOUTS = ('source-identity', *DUPLEX_LAYOUTS)
 CONFIGURATION_LAYOUTS = ('configuration', *SOURCE_LAYOUTS)
@@ -183,6 +186,10 @@ def service_release(elf):
         return ServiceRelease(LOCAL_FEATURES_LAYOUT, LOCAL_FEATURES_SIGNED, 1141584,
             '5b100d6dc6a31c4db70197844348cb1b3fe99d4f768e837b06a1a631da959912',
             '1de3a12d20b4d45410338bf9e5274488580727aa2838503be36822091dc9707a', 0x11e000)
+    if identity == STANDARD_CONTROLLER_FIXED_ELF:
+        return ServiceRelease('standard-controller-fixed', STANDARD_CONTROLLER_FIXED_SIGNED, 1164960,
+            '1de3a12d20b4d45410338bf9e5274488580727aa2838503be36822091dc9707a',
+            '193f041a506b10961adc38a4b83cb11a07e5bcebd5ce04f2077419ff88b76b01', 0x11e000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -340,7 +347,8 @@ def native_controller_record(data):
     layouts = {108: (1, struct.Struct('<21I23sB')), 136: (2, struct.Struct('<21I23sBI22s2x')),
                192: (3, struct.Struct('<21I23sBI22s2x28s28s')),
                336: (4, struct.Struct('<21I23sBI22s2x28s28s44s44s28s28s')),
-               396: (5, struct.Struct('<21I36sB3xI36s28s28s60s60s28s28s'))}
+               396: (5, struct.Struct('<21I36sB3xI36s28s28s60s60s28s28s')),
+               392: (6, struct.Struct('<21I35sBI35sx28s28s60s60s28s28s'))}
     if len(data) not in layouts:
         raise ValueError('invalid native Controller snapshot size')
     version, layout = layouts[len(data)]

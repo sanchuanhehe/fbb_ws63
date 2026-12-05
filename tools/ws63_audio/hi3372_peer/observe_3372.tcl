@@ -198,9 +198,11 @@ if {$::env(PEER_STAGE) eq "boot"} {
             dump_image [file join $::env(READOUT) native-controller.bin] 0x60008594 396
             dump_image [file join $::env(READOUT) native-open.bin] 0x60007b88 100
             dump_image [file join $::env(READOUT) native-member.bin] 0x60007008 68
-        } elseif {$::env(PEER_LAYOUT) in {"native-controller-transport" "native-controller-fixed"}} {
+        } elseif {$::env(PEER_LAYOUT) in {"native-controller-transport" "native-controller-fixed" "standard-controller-fixed"}} {
             if {$::env(PEER_LAYOUT) eq "native-controller-fixed"} {
                 lassign {0x6000ee58 0x6000f9b8 0x60005efc 0x60008658 396} discovery cache group controller size
+            } elseif {$::env(PEER_LAYOUT) eq "standard-controller-fixed"} {
+                lassign {0x6000ee58 0x6000f9b8 0x60005fac 0x60008658 392} discovery cache group controller size
             } else {
                 lassign {0x6000ee18 0x6000f978 0x60005fac 0x60008260 336} discovery cache group controller size
             }

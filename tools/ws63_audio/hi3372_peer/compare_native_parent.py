@@ -140,7 +140,7 @@ def native_command_result(record, opcode):
         result = dict(outcome='command_complete', status=prefix[3], controller_credit=prefix[2])
         if len(prefix) >= 5:
             result['returned_set'] = prefix[4]
-        if opcode in (0x2801, 0x2811) and len(prefix) >= 6:
+        if opcode in (0x2801, 0x2802, 0x2811) and len(prefix) >= 6:
             result['returned_member_count'] = prefix[5]
             if prefix[3] == 0 and prefix[5] == 1 and record['length'] == len(prefix) == 8:
                 result['returned_member_handle'] = int.from_bytes(prefix[6:8], 'little')
@@ -181,7 +181,7 @@ def controller_receipt(group, controller):
     summary = dict(confirmed=False, record=controller, configured=False, retired=False,
                    host_node_removed=(group.get('removes'), group.get('host_gone')) == (1, 1))
     if controller.get('version', 1) >= 3:
-        opcode = 0x2811 if controller['version'] == 5 else 0x2801
+        opcode = {5: 0x2811, 6: 0x2802}.get(controller['version'], 0x2801)
         summary['set_opcode'] = opcode
         summary['raw_set'] = native_command_result(controller['set_result'], opcode)
         summary['raw_remove'] = native_command_result(controller['remove_result'], 0x2804)
@@ -199,11 +199,13 @@ def inspect_controller(link, group, controller, allocation=0):
         return dict(summary, outcome='controller_group_connection_mismatch')
     if (controller['role_rc'], controller['role'], controller['register_rc']) != (0, 0, 0):
         return dict(summary, outcome='controller_group_role_or_callback_setup_failed')
-    fixed = controller.get('version', 1) == 5
+    fixed = controller.get('version', 1) in (5, 6)
     if fixed:
         wire = bytearray.fromhex('08 00 102700 102700 01 01 2800 00 01 00 01 00 01 '
                                  '4001 4001 4701 4701 00 00 00 00 00 00 03 03 01 01')
         wire[0], wire[16] = group['set'], group['group']
+        if controller['version'] == 6:
+            del wire[1]
     else:
         wire = bytearray.fromhex('08 102700 102700 00 00 00 1400 1400 01 01 00 4001 4001 00 00')
         wire[0], wire[8], wire[16] = group['set'], allocation, group['group']

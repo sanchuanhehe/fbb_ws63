@@ -461,6 +461,8 @@ done
 
 `native-controller-group-309-r6` 用 `--native-fixed-controller-group` 构建，实测前先用前任 r5 的签名应用和 B4 完整读回经同一 `--from-controller-group` 制包。该模式在两条 CONFIGURE 成功后调用 SDK 原厂 v1 入口，观测 `0x2811` 原样发送及 `0x2804` 清退。396 B 记录包含两条传输全帧及有界结果。主机 C 复现采用上面的命令并额外加 `-DHI3372_NATIVE_FIXED_GROUP`，两种模式各跑同一组十个用例。SDK 构建、静态指令检查和主机用例只访问本机文件。部署及观察使用上面的 P2 和 SWD 流程，会烧录或复位实板。该候选只跑组控制，正式 OPEN 和应用流在后续独立验证。
 
+`standard-fixed-309-r1` 用 `--standard-fixed-controller-group` 构建。在相同业务配置与资源方式下，实际给原厂 Host／DLI 队列下交标准 35 B `0x2802`，以 392 B 记录保存实际发送、原始 Controller 完成、Host 成员登记及删除证据。主机 C 复用上述十用例，并同时添加 `-DHI3372_NATIVE_FIXED_GROUP -DHI3372_STANDARD_FIXED_GROUP`。`compare_native_parent.py <试验目录>` 将标准方式 1、原厂方式 1 和 Host 超时分别报告。若成功回执与 Host 组成员登记不齐备，候选保留待确认资源，不发送 `0x2804`。候选只跑组控制。方格安装使用原厂 P2 loader、`--from-controller-group` 和前任 `local-features-r1` 的全区 B4 回执。309 使用 `351035c6…` 的 T 端构建和整区读回。`--boot-check` 与正式 `observe_3372.py` 观测必须指定本候选 ELF。部署需要烧录及复位两块实验板，离线判读只读文件。
+
 对于带 DLI 入站观测的 r5/r6 记录，`compare_native_parent.py` 分别报告 `raw_set`／`raw_remove` 的 Host 退休记录和 `set_dli_ingress`／`remove_dli_ingress` 的原始事件。验收需要单条 Command Complete 与 Host 退休逐字节一致。缺记录、重复事件、Command Status 或迟到后遇 Host 超时均保留各自结果。`duplex_configure_replies_verified` 与 `duplex_control_retired` 分别记录 CONFIGURE 成功应答和控制生命周期清退，既有 `duplex_configuration` 仍是两者的组合门槛。
 
 ### 跨芯片 OPEN 控制

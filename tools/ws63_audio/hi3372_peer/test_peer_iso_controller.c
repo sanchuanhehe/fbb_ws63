@@ -296,7 +296,10 @@ void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t len
     }
 #endif
     if (((uint8_t *)command)[4]==SET_OPCODE_LOW && mode!=WRONG_PROFILE_COUNT) {
-#ifdef HI3372_NATIVE_FIXED_GROUP
+#if defined(HI3372_STANDARD_FIXED_GROUP)
+        const uint8_t standard[]={8,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
+            0x40,1,0x40,1,0x47,1,0x47,1,0,0,0,0,0,0,3,3,1,1};
+#elif defined(HI3372_NATIVE_FIXED_GROUP)
         const uint8_t standard[]={8,0,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
             0x40,1,0x40,1,0x47,1,0x47,1,0,0,0,0,0,0,3,3,1,1};
 #else
@@ -304,7 +307,10 @@ void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t len
 #endif
         assert(length==sizeof(standard) && !memcmp(body,standard,sizeof(standard)));
     }
-    if (mode==SUCCESS || mode==SET_TIMEOUT) {
+#ifndef HI3372_STANDARD_FIXED_GROUP
+    if (mode==SUCCESS || mode==SET_TIMEOUT)
+#endif
+    {
         uint8_t frame[TRANSPORT_WIRE]={0xa1,((uint8_t *)command)[4],0x28,(uint8_t)length,0};
         memcpy(frame+5,body,length);
         assert(__wrap_hci_data_send(frame,length+5)==0);
@@ -334,6 +340,38 @@ bool __real_gle_dm_iso_update_group_info(uint8_t *group,uint16_t handle,uint8_t 
     node[18]=(uint8_t)members[0]; node[19]=(uint8_t)(members[0]>>8);
     return true;
 }
+#ifdef HI3372_STANDARD_FIXED_GROUP
+static uint8_t standard_command[28]={[4]=SET_OPCODE_LOW,[5]=0x28,[24]=8};
+
+void *pack_hci_gle_par(uint32_t opcode,uint8_t owner_class)
+{
+    assert(opcode==0x2802 && owner_class==55);
+    return mode==REQUEST_REFUSED ? NULL : standard_command;
+}
+
+void gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t length,uint32_t owner)
+{
+    assert(command==standard_command && owner==8 && length==35);
+    __wrap_gle_hci_cmd_send_proc(command,body,length,owner);
+    if (mode==SET_TIMEOUT) return;
+    uint8_t raw[]={2,0,8,0,SET_OPCODE_LOW,0x28,1,0,8,1,5,1};
+    if (mode==SET_REJECTED) raw[7]=0x0f;
+    if (mode==WRONG_PROFILE_COUNT) raw[9]=2;
+    native_event_message event={.begin=raw,.end=raw+sizeof(raw)};
+    __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+    __wrap_gle_hci_command_remove(command,raw+4,8,0);
+    if (mode==FOREIGN_COMPLETION) return;
+    if (mode==SET_REJECTED) {
+        __wrap_gle_dm_iso_rmv_group_info(8,0);
+        callbacks->configured(8,0,0,NULL,raw[7]);
+        return;
+    }
+    uint16_t handle=0x105;
+    assert(__wrap_gle_dm_iso_update_group_info(node,0x99,1,&handle));
+    const native_group_member member={.parent=UINT16_MAX,.id=mode==WRONG_MEMBER ? 1 : 0};
+    callbacks->configured(8,0,1,&member,0);
+}
+#else
 #ifdef HI3372_NATIVE_FIXED_GROUP
 uint32_t sle_iso_set_group_param_v1(uint8_t type,uint8_t set,const native_group_profile *p,uint8_t count,
 #else
@@ -391,6 +429,7 @@ uint32_t sle_iso_set_group_param_v2(uint8_t type,uint8_t set,const native_group_
     callbacks->configured(set,type,1,&member,0);
     return 0;
 }
+#endif
 uint32_t sle_iso_remove_group(uint8_t type,uint8_t set)
 {
     uint8_t command[]={0,0,0,0,4,0x28};
@@ -452,23 +491,39 @@ int main(int argc,char **argv)
     assert(!hi3372_peer_iso_group_program(7,1,&qos));
     assert(!hi3372_peer_iso_group_retire(7,0));
     bool released=mode==SUCCESS || mode==WRONG_ROLE || mode==REQUEST_REFUSED || mode==WRONG_MEMBER;
+#ifdef HI3372_STANDARD_FIXED_GROUP
+    released=mode==SUCCESS || mode==WRONG_ROLE || mode==REQUEST_REFUSED;
+#endif
     assert(hi3372_peer_iso_group_retire(7,1)==released);
     assert(!hi3372_peer_iso_group_retire(7,1));
     assert(host_retires==(unsigned)(mode==WRONG_ROLE || mode==REQUEST_REFUSED));
+#ifdef HI3372_STANDARD_FIXED_GROUP
+    assert(live != (released || mode==SET_REJECTED));
+    if (mode==FOREIGN_COMPLETION || mode==WRONG_PROFILE_COUNT || mode==WRONG_MEMBER)
+        assert(controller.set_ingress.events==1 && !controller.set_ingress.body[3] && !controller.remove_len);
+#else
     assert(live != (released || mode==SET_REJECTED || mode==WRONG_PROFILE_COUNT));
+#endif
     if (mode==SUCCESS) {
         assert(commands==2 && controller.group_handle==0x99 && controller.member_handle==0x105);
         assert(controller.set_len==ORIGINAL_SET_WIRE && controller.sent_len==FORWARDED_SET_WIRE &&
                controller.remove_set==8);
-#ifdef HI3372_NATIVE_FIXED_GROUP
+#ifdef HI3372_STANDARD_FIXED_GROUP
+        assert(!memcmp(controller.set_wire,controller.sent_wire,FORWARDED_SET_WIRE) &&
+               controller.sent_wire[17]==0x40 && controller.sent_wire[12]==1);
+        assert(completions==2 && controller.set_result.events==1 && controller.set_ingress.events==1 &&
+               standard_fixed_group_applied(8));
+#elif defined(HI3372_NATIVE_FIXED_GROUP)
         assert(!memcmp(controller.set_wire,controller.sent_wire,FORWARDED_SET_WIRE) &&
                controller.sent_wire[18]==0x40 && controller.sent_wire[13]==1);
 #else
         assert(controller.set_wire[17]==0x40 && controller.sent_wire[16]==0x40 && controller.sent_wire[8]==1);
 #endif
+#ifndef HI3372_STANDARD_FIXED_GROUP
         assert(completions==4 && controller.set_result.events==2 && !controller.set_result.reason &&
                controller.set_result.length==14 && controller.set_result.present && !controller.set_result.body[3] &&
                controller.set_result.body[11]==9);
+#endif
         assert(controller.remove_result.events==1 && controller.remove_result.reason==6 &&
                controller.remove_result.length==1 && !controller.remove_result.present);
         assert(transport_calls==2 && controller.set_transport.calls==1 &&

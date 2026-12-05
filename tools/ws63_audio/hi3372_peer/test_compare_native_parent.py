@@ -305,3 +305,16 @@ class TestNativeParent(unittest.TestCase):
         self.assertTrue(verdict['configured'])
         self.assertFalse(verdict['retired'])
         self.assertEqual(verdict['outcome'], 'controller_group_dli_removal_unverified')
+        standard_body = body[:2] + body[4:]
+        complete = dict(events=1, length=8, reason=0, prefix='0228010008010101')
+        standard = dict(record, version=6, set_len=35, set_wire=standard_body, sent_len=35,
+                        sent_wire=standard_body, set_result=complete, set_ingress=dict(complete, reason=2),
+                        set_transport=dict(calls=1, length=40, returns=1, status=0, wire='a102282300'+standard_body))
+        self.assertTrue(inspect_controller(link, group, standard)['confirmed'])
+        self.assertFalse(inspect_controller(link, group, dict(standard, set_wire=body))['configured'])
+        timeout = dict(events=1, length=6, reason=0x102, prefix='0d0002280000')
+        unconfirmed = dict(standard, set_done=0, set_result=timeout, set_ingress=dict(events=0))
+        verdict = inspect_controller(link, group, unconfirmed)
+        self.assertFalse(verdict['confirmed'])
+        self.assertEqual(verdict['raw_set']['outcome'], 'host_command_timeout')
+        self.assertEqual(verdict['set_dli_ingress']['outcome'], 'unobserved')
