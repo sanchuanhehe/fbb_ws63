@@ -1,6 +1,22 @@
 # Hi3372 demo_bmic_rx 的 Host PCM 数据入口
 
-2026-12-05 在 headset SDK 的 `demo_bmic_rx` ACPU 上核查。当前可链接原厂 ISO 发送与接收。要把这两个入口用于单播 PCM，仍需取得已协商的流与链路身份，并在接收端保留完整 SDU 的分段和有效性信息。
+2026-12-05 在 headset SDK 的 `demo_bmic_rx` ACPU 上核查。实际产品的 **0xa4 同步单播 Host RX 在 ICB 空处理函数处停止**。独立 SDK 链接验证可保留原厂 TX；现有发现固件仍未形成双向 PCM。启用本次 RX 修正须由真实协商取得成员、流代次、Host 路径和格式。
+
+## 对 65bb9020 的更正
+
+先前审计从 `libbth_gle.a` 的接收函数追到了服务回调，忽略了最终产品选择的 DLI 类型分发器。该链的指令和 PB 投影证据保留，适用路径已缩小。T/XS 10003-2025 表1将 0xa4 定义为同步单播、0xa5 定义为异步组播。以下按方向分开。
+
+| 方向 | 实际入口和结果 |
+|---|---|
+| Host → Controller | `gle_hci_iso_data_send2tl` 将常量 0xa4 写到 DLI 类型处。独立强引用配置已链接，r3 没有使用或发送该数据 |
+| Controller → Host，0xa4 | 实际 `libbt_all.a:hci_core_ram.c.obj:hci_tl_recv_data_buff` 从缓冲读取类型并推进游标；比较 164 后在 +0xcc 调用 `hci_tl_recv_data_buff_gle_icb`。它向原厂 FSM 投递 `hci_tl_gle_recv_icb_data_proc`。固定 `libbth_gle.a:gle_hci_data.c.obj` 的这个函数仅入栈、设栈帧、返回。这是库存 ACPU 接收路径首次确定的空处理点 |
+| Controller → Host，0xa5 | 同一个分发器在 +0xa0 调用 `hci_tl_recv_data_buff_gle_imb`，这里安装 `hci_tl_gle_recv_imb_data_proc`。下文的去头和 PB 投影属于这条链。另一个库对象中的 `recv_hci_data_buff_gle_iso` 未进入所检产品 ELF |
+
+首次尝试的 `--wrap=...imb_data_proc` 配置在 `hi3372-host-sdu-20261205-r1/standalone/`，SDK 构建成功，最终 ELF 证实它拦在 0xa5。这份反例保留；该固件未用于互通或板测。
+
+正确的专用配置只接管 **0xa4 的 FSM 事件**。匹配已授权的成员时，在原去头位置之前验证无时间戳、完整 PB、DLI 长度及 RFU、SDU 状态、320 B SDU 长度与单调的 16 位包序号。把精确的 PCM 视图交给原厂 FSM 任务中的非阻塞消费者。状态错误、分片、重复、迟到、STOP 和背压均有独立账目。非匹配成员走该版本空的原函数；0xa5 与其余类型保持各自的原厂分发。这个候选尚缺运行中真实的 START 绑定和跨板交付。[接入、构建与验证说明](../../tools/ws63_audio/hi3372_peer/sdu/README.md)
+
+内存归属另核查 `libbg_common.a:bg_stack_fsm.c.obj`。原厂 ICB 生产者将正常处理函数、取消函数 `fsm_free`、缓冲与事件标志分别入队。正常调度时 `schedule_loop` +0x58 至 +0x7c 选取正常处理或异常清理中的一个，将事件数据作为 a2 传入。排队取消/入队失败仍由原厂清理。`fsm_free` 将 a2 交给 `btos_free`。新入口借用至回调结束，对收到的每个非空事件使用这同一个释放函数一次；本地在途标记覆盖原缓冲释放。这个结论须与该版本的空 ICB 函数、DLI 分发器和 FSM 库共同使用。
 
 ## 固定输入与结果
 
@@ -33,7 +49,7 @@
 
 完整 SDK 链接可追至 `gle_iso_send_data_handle → gle_aa_iso_send_data → gle_hci_internal_imb_data_send → gle_hci_iso_data_send2tl`。在 `gle_hci_internal_imb_data_send` 的成员分支，会查组、查成员并检查状态值 6，随后才传入控制器句柄。失败分支释放待发缓冲。后续在 `gle_hci_iso_data_send2tl` 查询可用 credit 与分片容量，生成类型 0xa4 的 DLI 数据报并调用 `hci_data_send`。首片或整包的 PB 由长度/容量比较计算，后续片另选 PB。这个路径保留原厂 credit 与内存所有权。在投递 SAPI 成功时，仅能记入本地接受。
 
-## 接收中首次丢失的信息
+## 原始 IMB 接收链中的信息投影
 
 T/XS 10003-2025 §7.5 图6区分 DLI 的 PB、包序号、SDU 总长度与包状态，周期适配无时间戳。完整、首、中、末四种 PB 为 0、1、2、3。这里讨论的是 Host–Controller 的 DLI，空口分段与 §7.3.3 的适配头须另查。
 
@@ -44,7 +60,7 @@ T/XS 10003-2025 §7.5 图6区分 DLI 的 PB、包序号、SDU 总长度与包状
 
 ## 可维护的接入边界
 
-先让既有 AS 服务在所选单播方向完成真实 PCM 配置、OPEN、START 和 Host 数据路径安装，从其完成事件绑定带代次的连接、组及成员，同时保留 STOP/RELEASE 所有者。发送仅接受这个绑定，沿原厂函数复制纯 PCM。接收在 `hci_tl_gle_recv_imb_data_proc` 去头之前保留 PB、状态、SDU 总长度、序号及本次句柄，检查 DLI 的实际长度与协商上限。仅为同一个已绑定成员完成分段/重组、状态判定与去重后，交给现有任务上下文的 PCM 回调。其他成员保持原有所有者。运行期重新建立时必须先静止旧接收和回调，再启用新代次。
+既有 AS 服务须先在所选单播方向完成真实 PCM 配置、OPEN、START 和 Host 数据路径安装，从其完成事件绑定带代次的连接、组及成员，同时保留 STOP/RELEASE 所有者。发送仅接受这个绑定，沿原厂函数复制纯 PCM。接收在 **ICB** 正常分发器检查 PB、状态、SDU 总长度、序号、本次句柄及协商上限。当前只接收完整单段；以后支持分片须增加有界重组与超时。重新建立前必须先静止旧接收和回调，再启用新代次。
 
 如果首轮只启用完整且无时间戳的周期 DLI，要同时证明实际路径、每方向单包容量和每包的 PB、状态、声明长度。此时可明确拒绝分段和不支持的变体，以后再扩展。不能以低于某个固定字节数作为完整性判据。目前 r3 没有这些协商完成证据。下一次实板可先独立核对鉴权、标准 PCM 属性协商、所选方向的 OPEN 响应与数据路径确认，随后在这个唯一接入点取证。GT-TE、RF 和 WS63 正式 PCM 的跨板证据独立记录。
 

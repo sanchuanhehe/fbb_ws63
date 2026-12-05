@@ -1,0 +1,160 @@
+/* Hi3372 demo_bmic_rx, pinned libbth_gle. See hi3372-host-sdu.md. */
+#include "pcm_sdu.h"
+#include <stddef.h>
+#include "soc_osal.h"
+
+enum { PCM_BYTES = 320, DLI_HEADER_BYTES = 8 };
+static struct {
+    struct hi3372_pcm_sdu_binding binding;
+    struct hi3372_pcm_sdu_counts counts;
+    uint32_t last_generation, in_flight;
+    uint16_t last_sequence;
+    bool have_sequence, offering, stopping;
+} rx;
+
+static uint16_t le16(const uint8_t *p)
+{
+    return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
+}
+
+bool hi3372_pcm_sdu_bind(const struct hi3372_pcm_sdu_binding *binding,
+                         const audio_pcm_format *negotiated)
+{
+    if (!binding || !binding->generation || binding->member_handle > 0xfff || !binding->offer ||
+        !negotiated || negotiated->sdu_bytes != PCM_BYTES || negotiated->interval_us != 10000 ||
+        negotiated->sample_rate_hz != 16000 || negotiated->bits != 16 ||
+        negotiated->channels != 1 || negotiated->signed_samples != 1 || negotiated->little_endian != 1)
+        return false;
+    unsigned int irq = osal_irq_lock();
+    bool ok = !rx.binding.generation && binding->generation > rx.last_generation;
+    if (ok) {
+        rx.binding = *binding;
+        rx.last_generation = binding->generation;
+        rx.counts = (struct hi3372_pcm_sdu_counts){0};
+        rx.have_sequence = false;
+        rx.stopping = false;
+    }
+    osal_irq_restore(irq);
+    return ok;
+}
+
+bool hi3372_pcm_sdu_stop(uint32_t generation)
+{
+    unsigned int irq = osal_irq_lock();
+    bool ok = generation && rx.binding.generation == generation;
+    if (ok)
+        rx.stopping = true;
+    osal_irq_restore(irq);
+    return ok;
+}
+
+bool hi3372_pcm_sdu_retired(uint32_t generation)
+{
+    unsigned int irq = osal_irq_lock();
+    bool ok = generation && rx.binding.generation == generation && rx.stopping && !rx.in_flight;
+    if (ok)
+        rx.binding = (struct hi3372_pcm_sdu_binding){0};
+    osal_irq_restore(irq);
+    return ok;
+}
+
+bool hi3372_pcm_sdu_counts(uint32_t generation, struct hi3372_pcm_sdu_counts *out)
+{
+    unsigned int irq = osal_irq_lock();
+    bool ok = generation && generation == rx.last_generation && out;
+    if (ok)
+        *out = rx.counts;
+    osal_irq_restore(irq);
+    return ok;
+}
+
+/* schedule_loop dispatches (instance, event, owned event data). On this
+ * pinned target the stock ICB handler is empty. fsm_free is the release
+ * function registered by the original ICB producer on enqueue/cancel. */
+extern void __real_hci_tl_gle_recv_icb_data_proc(void *, uint8_t, void *);
+extern void fsm_free(void *, uint8_t, void *);
+
+static bool offer_member(const uint8_t *dli, uint16_t size)
+{
+    if (size < 2)
+        return false; /* no member identity */
+    uint16_t flags = le16(dli);
+    unsigned int irq = osal_irq_lock();
+    struct hi3372_pcm_sdu_binding bound = rx.binding;
+    if (!bound.generation || (flags & 0xfff) != bound.member_handle) {
+        osal_irq_restore(irq);
+        return false;
+    }
+    ++rx.in_flight;
+    uint16_t sequence = 0;
+    bool offer = false;
+    if (rx.stopping) {
+        ++rx.counts.stopping;
+    } else if (osal_in_interrupt()) {
+        ++rx.counts.wrong_context;
+    } else if (size < DLI_HEADER_BYTES) {
+        ++rx.counts.short_header;
+    } else if (flags & 0x4000u) {
+        ++rx.counts.timestamped;
+    } else if (flags & 0x3000u) {
+        ++rx.counts.unsupported_fragment;
+    } else if ((le16(dli + 2) & 0xc000u) || le16(dli + 2) != size - 4u) {
+        ++rx.counts.invalid_length; /* includes DLI RFU and extent mismatch */
+    } else {
+        uint16_t sdu = le16(dli + 6);
+        unsigned status = sdu >> 14;
+        sequence = le16(dli + 4);
+        ++rx.counts.status[status];
+        if (status == 0) {
+            uint16_t delta = (uint16_t)(sequence - rx.last_sequence);
+            if (size != DLI_HEADER_BYTES + PCM_BYTES || (sdu & 0x3fff) != PCM_BYTES)
+                ++rx.counts.invalid_length;
+            else if (rx.offering)
+                ++rx.counts.busy;
+            else if (rx.have_sequence && delta == 0)
+                ++rx.counts.duplicate;
+            else if (rx.have_sequence && delta >= 0x8000u)
+                ++rx.counts.stale;
+            else
+                offer = rx.offering = true;
+        }
+    }
+    osal_irq_restore(irq);
+    if (offer) {
+        bool accepted = bound.offer(bound.generation, sequence, dli + DLI_HEADER_BYTES, PCM_BYTES);
+        irq = osal_irq_lock();
+        if (accepted) {
+            ++rx.counts.delivered;
+            rx.have_sequence = true;
+            rx.last_sequence = sequence;
+        } else {
+            ++rx.counts.refused;
+        }
+        rx.offering = false;
+        osal_irq_restore(irq);
+    }
+    return true;
+}
+
+void __wrap_hci_tl_gle_recv_icb_data_proc(void *instance, uint8_t event, void *buffer)
+{
+    const uint8_t *raw = buffer;
+    bool member = false;
+    if (raw) {
+        uint16_t total = le16(raw);
+        uint16_t offset = le16(raw + 2);
+        /* Upstream SDK allocation extent is its responsibility. Its buffer
+         * starts at +4, independent of the data cursor described by offset. */
+        if (offset <= total)
+            member = offer_member(raw + 4u + offset, (uint16_t)(total - offset));
+    }
+    if (!member)
+        __real_hci_tl_gle_recv_icb_data_proc(instance, event, buffer);
+    if (buffer)
+        fsm_free(instance, event, buffer);
+    if (member) {
+        unsigned int irq = osal_irq_lock();
+        --rx.in_flight;
+        osal_irq_restore(irq);
+    }
+}
