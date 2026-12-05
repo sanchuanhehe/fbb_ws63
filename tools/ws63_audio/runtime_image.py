@@ -18,6 +18,19 @@ from native_prepare_evidence import verify_runtime,section_bytes
 from irq_queue_evidence import linked,runtime_dispatch
 
 
+def ap1_read_command(serial, ranges, out):
+    """Write the read-only AP1 batch and return the matching OpenOCD command."""
+    commands=['source [find jlink.cfg]',f'adapter serial {serial}','adapter speed 2000',
+        'gdb_port disabled','tcl_port disabled','telnet_port disabled','set WS63_FLASH 0',
+        'source [find ws63.cfg]','init','poll','poll off','echo CODE_BEGIN=[WS63.cpu curstate]',
+        'if {[catch {']
+    for name,(address,size) in ranges.items():commands.append(f'ws63_ap1_dump {{{out/(name+".bin")}}} {address:#x} {size:#x}')
+    commands+=['} dump_error]} {','echo READBACK_FAILED=1','echo $dump_error','}',
+        'targets WS63.cpu','poll','echo CODE_END=[WS63.cpu curstate]','shutdown']
+    config=out/'readback.cfg';config.write_text('\n'.join(commands)+'\n')
+    return [str(HS/'openocd'),'-s',str(HS),'-f',str(config)]
+
+
 def capture(serial,build,out,flash_record,resource_snapshot,*,coupler_rf=False,application_only=False):
     build=Path(build).resolve();out=Path(out).resolve()
     allowed=COUPLER_PAIR if coupler_rf is True else AUDIO_PAIR
@@ -46,15 +59,7 @@ def capture(serial,build,out,flash_record,resource_snapshot,*,coupler_rf=False,a
     else:
         ranges,expected_tcm,dispatch_audit=runtime_ranges(build,span)
     out.mkdir();shutil.copy2(__file__,out/'driver.py')
-    commands=['source [find jlink.cfg]',f'adapter serial {serial}','adapter speed 2000',
-        'gdb_port disabled','tcl_port disabled','telnet_port disabled','set WS63_FLASH 0',
-        'source [find ws63.cfg]','init','poll','poll off','echo CODE_BEGIN=[WS63.cpu curstate]',
-        'if {[catch {']
-    for name,(address,size) in ranges.items():commands.append(f'ws63_ap1_dump {{{out/(name+".bin")}}} {address:#x} {size:#x}')
-    commands+=['} dump_error]} {','echo READBACK_FAILED=1','echo $dump_error','}',
-        'targets WS63.cpu','poll','echo CODE_END=[WS63.cpu curstate]','shutdown']
-    config=out/'readback.cfg';config.write_text('\n'.join(commands)+'\n')
-    command=[str(HS/'openocd'),'-s',str(HS),'-f',str(config)]
+    command=ap1_read_command(serial, ranges, out)
     scope=('post-retirement application bytes and erased padding only; no reset/halt/write, not running code, RF or PCM acceptance'
         if application_only else 'post-retirement code/image/dispatch identity only; no reset/halt/write, not RF or PCM acceptance')
     report=dict(serial=serial,build=str(build),flash_record=str(Path(flash_record).resolve()),

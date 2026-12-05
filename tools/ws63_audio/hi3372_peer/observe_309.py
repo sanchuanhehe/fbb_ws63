@@ -9,8 +9,9 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control_campaign import held_reset_boundary, reset_command
-from coupler_rf import peer_announcer_identity, peer_announcer_interval
+from coupler_rf import peer_announcer_identity, peer_announcer_interval, peer_announcer_metadata
 from hardware_session import ROOT, Session
+from runtime_image import ap1_read_command
 
 SERIAL = "23121309"
 ANNOUNCE = b"[ACore] sle start announce in, adv_id:1"
@@ -48,6 +49,37 @@ def verified_announcer(trial):
         raise ValueError("309 XIP bytes differ from the frozen signed image or its erased padding")
     return dict(image=flash["image_sha256"], package_sha256=flash["package_sha256"],
                 candidate_and_package_contract=identity, verified_scope=[begin, end], readback_sha256=actual)
+
+
+def readback_announcer(trial, build, output):
+    if (not trial.is_relative_to(ROOT / "artifacts/ws63-audio") or output != trial / "readback309"
+            or any(char in str(output) for char in "{}\\\r\n")):
+        raise ValueError("expected the trial's readback309 artifact directory")
+    image = (build / "ws63-audio-sign.bin").read_bytes()
+    package = (build / "ws63-audio-app.fwpkg").read_bytes()
+    identity = peer_announcer_metadata(image, package)
+    flash = json.loads((trial / "flash309/metadata.json").read_text())
+    if (flash.get("entry") != "ws63-audio" or flash.get("serial") != SERIAL or flash.get("coupler_rf")
+            or flash.get("terminal") is not True or flash.get("phase") != "finished"
+            or flash.get("reset_exit") != 0 or flash.get("flash_exit") != 0
+            or any(flash.get(k) != v for k, v in identity.items())):
+        raise ValueError("successful flash receipt for this exact 309 image and package required")
+    begin, end = peer_announcer_interval(len(image))
+    output.mkdir(mode=0o700, exist_ok=False)
+    command = ap1_read_command(SERIAL, {"application": (begin, end - begin)}, output)
+    with (output / "openocd.log").open("xb") as log:
+        process = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=210)
+    log_lines = (output / "openocd.log").read_text(errors="replace").splitlines()
+    path = output / "application.bin"
+    data = path.read_bytes() if path.is_file() else b""
+    pad = bytes([255]) * (end - begin - len(image))
+    result = dict(serial=SERIAL, scope=[begin, end], bytes_read=len(data), signed_image_length=len(image),
+                  same_signed_image=data[:len(image)] == image, erased_pad=data[len(image):] == pad,
+                  whole_range_matches=data == image + pad, sha256_read=hashlib.sha256(data).hexdigest(),
+                  cpu_running_before_and_after=(process.returncode == 0 and "READBACK_FAILED=1" not in log_lines
+                                                and "CODE_BEGIN=running" in log_lines and "CODE_END=running" in log_lines))
+    receipt(output / "result.json", result)
+    return verified_announcer(trial)
 
 
 def capture(trial, output):
@@ -94,5 +126,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trial", type=Path, help="directory with flash309 and readback309 receipts")
     parser.add_argument("output", type=Path, help="fresh directory for this observation")
+    parser.add_argument("--readback-build", type=Path,
+                        help="read and compare a just-flashed 309 build with AP1; output must be TRIAL/readback309")
     options = parser.parse_args()
+    if options.readback_build is not None:
+        print(json.dumps(readback_announcer(options.trial.resolve(), options.readback_build.resolve(),
+                                            options.output.resolve()), indent=2))
+        sys.exit(0)
     sys.exit(0 if capture(options.trial.resolve(), options.output.resolve()) else 1)

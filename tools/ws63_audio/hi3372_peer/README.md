@@ -270,3 +270,11 @@ python3 "$peer/read_connection.py" --capabilities /tmp/hi3372-caps-a.bin
 ```
 
 编入候选的 `hi3372_pcm_caps_record` 为 96 B，`hi3372_pcm_peer_cache` 保存实际接收值和回读句柄。连接中止、过期、重复结果、错句柄及超出有界容量分别保留失败。读完后的 `tx_result`、`rx_result` 各自决定相应方向是否有兼容且空闲的 AP；`phase_name=reads_complete` 只表示查询已结束。消费者按同一轮 ELF 和连接记录核对代次及鉴权。一个启动周期只运行一次查询。
+
+使用同一轮 `flash309/metadata.json` 和已冻结的服务端构建，可直接生成观察前所需的 AP1 回读记录：
+
+```sh
+python3 tools/ws63_audio/hi3372_peer/observe_309.py "$trial" "$trial/readback309" --readback-build "$build"
+```
+
+该模式通过 23121309 的 J-Link 读取已写应用的整个扇区范围，保存 `application.bin`、OpenOCD 配置、日志和校验结果。签名镜像、FWPKG、端点身份及烧录范围须与同轮烧录回执一致。成功时还要求读前读后 CPU 均在运行且尾部填充一致。该操作只读，不触发广播窗口或目标复位。
