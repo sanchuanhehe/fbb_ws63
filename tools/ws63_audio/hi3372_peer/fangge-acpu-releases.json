@@ -42,5 +42,10 @@
     "predecessor": "native-iso-group-309-r2",
     "signed_bytes": 1164848,
     "signed_sha256": "6f65fb87db6beaf3ffcda77546332e8c25f74cb3014f440fdca5cefbceab513b"
+  },
+  "native-controller-group-309-r2": {
+    "predecessor": "native-controller-group-309-r1",
+    "signed_bytes": 1165008,
+    "signed_sha256": "198560c5c7d72cc6f5faec64841cf0870e04ca9bbd24228b12f98a9b500794ea"
   }
 }

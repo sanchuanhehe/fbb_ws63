@@ -5,7 +5,8 @@ from pathlib import Path
 
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
-from observe_3372 import (DUPLEX_SIGNED, NATIVE_CONTROLLER_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_PARENT_SIGNED,
+from observe_3372 import (DUPLEX_SIGNED, NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED,
+                         NATIVE_GROUP_SIGNED, NATIVE_PARENT_SIGNED,
                          native_controller_record, native_group_record, native_parent_record)
 from service_config_evidence import codec, metadata, qos
 
@@ -109,7 +110,8 @@ def inspect_group(uart, link, group, controller=False):
 
 
 def inspect_controller(link, group, controller):
-    summary = dict(confirmed=False, record=controller, configured=False, retired=False)
+    summary = dict(confirmed=False, record=controller, configured=False, retired=False,
+                   host_node_removed=(group['removes'], group['host_gone']) == (1, 1))
     if not controller['initialized']:
         return dict(summary, outcome='controller_group_not_started')
     if (controller['generation'], controller['connection']) != (link['generation'], link['local_conn']):
@@ -120,6 +122,10 @@ def inspect_controller(link, group, controller):
     wire[0], wire[16] = group['set'], group['group']
     if (controller['set_len'], controller['set_wire'], controller['conflict']) != (len(wire), wire.hex(), 0):
         return dict(summary, outcome='controller_group_native_command_unverified')
+    if controller.get('version') == 2:
+        del wire[14]
+        if (controller['sent_len'], controller['sent_wire']) != (len(wire), wire.hex()):
+            return dict(summary, outcome='controller_group_forwarded_command_unverified')
     if ((controller['set_rc'], controller['set_done'], controller['set_status'], controller['count'],
          controller['member']) != (0, 1, 0, 1, group['group']) or controller['group_handle'] >= 0xffff
             or controller['member_handle'] > 0xfff):
@@ -143,7 +149,7 @@ def verified_snapshot(directory, name, decode):
 def review(trial):
     plan = json.loads((trial/'plan.json').read_text())
     signed = plan['signed']
-    with_controller = signed == NATIVE_CONTROLLER_SIGNED
+    with_controller = signed in (NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED)
     with_group = with_controller or signed == NATIVE_GROUP_SIGNED
     with_auth = with_group or signed == NATIVE_PARENT_SIGNED
     audio = review_configuration(trial, signed if with_auth else DUPLEX_SIGNED)

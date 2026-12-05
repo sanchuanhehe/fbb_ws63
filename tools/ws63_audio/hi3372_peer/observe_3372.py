@@ -40,7 +40,10 @@ NATIVE_GROUP_ELF = '6a804e3a2e6459fbd4debaa39c70802f32a8a185d4c1f07fbb359283d866
 NATIVE_GROUP_SIGNED = 'c64054de0265888b963f5fcddbb2355b7f96bda53e6f1e7d01d5c5e1b4d2b338'
 NATIVE_CONTROLLER_ELF = 'af42f7cee8df7f67c902f012805e86fe199d281a6292461e5c6356771057658d'
 NATIVE_CONTROLLER_SIGNED = '6f65fb87db6beaf3ffcda77546332e8c25f74cb3014f440fdca5cefbceab513b'
-DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', 'native-controller')
+NATIVE_CONTROLLER_WIRE_ELF = '8050c16e52ff546b00d442071fe0f8d5747305a07677dd85dfae02d988d905d3'
+NATIVE_CONTROLLER_WIRE_SIGNED = '198560c5c7d72cc6f5faec64841cf0870e04ca9bbd24228b12f98a9b500794ea'
+CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire')
+DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', *CONTROLLER_LAYOUTS)
 SOURCE_LAYOUTS = ('source-identity', *DUPLEX_LAYOUTS)
 CONFIGURATION_LAYOUTS = ('configuration', *SOURCE_LAYOUTS)
 CAPABILITY_LAYOUTS = ('capabilities', *CONFIGURATION_LAYOUTS)
@@ -89,6 +92,10 @@ def service_release(elf):
         return ServiceRelease('native-controller', NATIVE_CONTROLLER_SIGNED, 1164848,
             '60fdecb2f74ec1db34ea594a8b13cb8bdd28f46d3b0d2ab3c4c2e50390cc3516',
             'f6dd398145e13fb4bdd7ca2c172369b9aeff665dd3dd1f4bc79d8293da28bdb6', 0x11d000)
+    if identity == NATIVE_CONTROLLER_WIRE_ELF:
+        return ServiceRelease('native-controller-wire', NATIVE_CONTROLLER_WIRE_SIGNED, 1165008,
+            'f6dd398145e13fb4bdd7ca2c172369b9aeff665dd3dd1f4bc79d8293da28bdb6',
+            '75b2805f61f2bec73344d8dc086823482b979fed9e5a9d324f61421899f22313', 0x11d000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -242,18 +249,23 @@ def native_group_record(data):
 
 
 def native_controller_record(data):
-    layout = struct.Struct('<21I23sB')
-    if len(data) != layout.size:
+    layouts = {108: (1, struct.Struct('<21I23sB')), 136: (2, struct.Struct('<21I23sBI22s2x'))}
+    if len(data) not in layouts:
         raise ValueError('invalid native Controller snapshot size')
+    version, layout = layouts[len(data)]
     if data == bytes(layout.size):
         return dict(initialized=False)
     fields = ('magic version size generation connection role_rc role register_rc set_rc remove_rc '
               'set_done set_status remove_done remove_status count member group_handle member_handle '
               'set_len remove_len conflict set_wire remove_set').split()
+    if version == 2:
+        fields.extend(('sent_len', 'sent_wire'))
     result = dict(zip(fields, layout.unpack(data), strict=True))
-    if (result['magic'], result['version'], result['size']) != (0x44474350, 1, layout.size):
+    if (result['magic'], result['version'], result['size']) != (0x44474350, version, layout.size):
         raise ValueError('invalid native Controller snapshot header')
     result['set_wire'] = result['set_wire'].hex()
+    if version == 2:
+        result['sent_wire'] = result['sent_wire'].hex()
     return dict(initialized=True, **result)
 
 
@@ -269,11 +281,11 @@ def records_for(layout):
         records.append(('source-identity', source_record))
     if layout in DUPLEX_LAYOUTS:
         records.append(('sink-configuration', sink_configuration_record))
-    if layout in ('native-parent', 'native-group', 'native-controller'):
+    if layout in ('native-parent', 'native-group', *CONTROLLER_LAYOUTS):
         records.append(('native-parent', native_parent_record))
-    if layout in ('native-group', 'native-controller'):
+    if layout in ('native-group', *CONTROLLER_LAYOUTS):
         records.append(('native-group', native_group_record))
-    if layout == 'native-controller':
+    if layout in CONTROLLER_LAYOUTS:
         records.append(('native-controller', native_controller_record))
     return records
 

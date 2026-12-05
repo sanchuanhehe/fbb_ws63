@@ -57,21 +57,41 @@ static struct {
     uint32_t set_done, set_status, remove_done, remove_status, count, member, group_handle, member_handle;
     uint32_t set_len, remove_len, conflict;
     uint8_t set_wire[23], remove_set;
+    uint32_t sent_len;
+    uint8_t sent_wire[22];
 } controller __asm__("hi3372_pcm_iso_controller_record") __attribute__((used));
-_Static_assert(sizeof(controller)==108, "controller group receipt layout");
+_Static_assert(sizeof(controller)==136 && offsetof(typeof(controller),sent_len)==108,
+               "controller group receipt layout");
 
 static uint16_t read16(const uint8_t *data) { return (uint16_t)(data[0] | (uint16_t)(data[1] << 8)); }
 
 void __wrap_gle_hci_cmd_send_proc(void *command, const uint8_t *payload, uint16_t length, uint32_t owner)
 {
+    uint8_t standard[sizeof(controller.sent_wire)];
     if (command && payload && length) {
         const uint8_t *header = command;
         uint16_t opcode = read16(header + 4);
         unsigned irq = osal_irq_lock();
-        if (record.phase == GROUP_PROGRAMMING && opcode == 0x2801 && payload[0] == record.set) {
-            if (controller.set_len || length != sizeof(controller.set_wire)) controller.conflict = 1;
-            else memcpy(controller.set_wire,payload,length);
-            controller.set_len = length;
+        if (record.phase == GROUP_PROGRAMMING && opcode == 0x2801 && owner == record.set && payload[0] == record.set) {
+            uint16_t host_length = length;
+            /* This pinned Host inserts a profile count at +14. The linked
+             * Controller's 0x2801 unpacker expects one member at +14, then a
+             * single six-byte QoS for that member. Its standard form is 22 B. */
+            if (controller.set_len || length != sizeof(controller.set_wire) || payload[14] != 1 ||
+                payload[15] != 1 || payload[16] != record.group) {
+                controller.conflict = 1;
+            } else {
+                memcpy(controller.set_wire,payload,length);
+                memcpy(standard,payload,14);
+                memcpy(standard+14,payload+15,sizeof(standard)-14);
+                memcpy(controller.sent_wire,standard,sizeof(standard));
+                controller.sent_len=sizeof(standard);
+                /* The original sender copies the body into its own node
+                 * before returning and forever owns that node. */
+                payload=standard;
+                length=sizeof(standard);
+            }
+            controller.set_len = host_length;
         } else if (record.phase == GROUP_RETIRING && controller.set_done && opcode == 0x2804 && payload[0] == record.set) {
             if (controller.remove_len || length != 1) controller.conflict = 1;
             controller.remove_len = length;
@@ -133,7 +153,7 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
         return false;
 
     controller.magic=0x44474350;
-    controller.version=1;
+    controller.version=2;
     controller.size=sizeof(controller);
     controller.generation=generation;
     controller.conn=conn;
@@ -169,7 +189,7 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
     else record.phase=GROUP_FAULT;
     bool valid=record.phase==GROUP_PROGRAMMED && controller.count==1 && controller.member==member &&
                controller.group_handle<UINT16_MAX && controller.member_handle<=0xfff && !controller.conflict &&
-               controller.set_len==sizeof(controller.set_wire);
+               controller.set_len==sizeof(controller.set_wire) && controller.sent_len==sizeof(controller.sent_wire);
     osal_irq_restore(irq);
     return valid;
 }

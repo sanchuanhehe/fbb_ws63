@@ -124,6 +124,11 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
             flags.extend(("-Wl,--wrap=gle_dm_iso_update_group_info", "-Wl,--wrap=gle_hci_cmd_send_proc"))
         libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
         original = {f.name: sha(f) for f in (libs / "libsle_service.a", libs / "libbth_gle.a", libs / "libbt_all.a", libs / "libbg_common.a")}
+        if native_controller_group:
+            image = stage / "interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin"
+            if (original["libbth_gle.a"] != "b770a1dcf59fda2093624e87f38f586d2b53b0ee3ab387b4536d9034df330780" or
+                    sha(image) != "79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36"):
+                raise ValueError("the 0x2801 Controller body contract applies only to the reviewed Host and BT image")
         if ssap_db:
             from ssap.overlay import enable
             flags.extend(enable(stage, main, AUDIO, add_at))

@@ -76,3 +76,6 @@ class TestNativeParent(unittest.TestCase):
             self.assertTrue(verdict['configured'])
             self.assertFalse(verdict['retired'])
         self.assertFalse(inspect_controller(link, dict(group, host_gone=0), record)['retired'])
+        fixed = dict(record, version=2, sent_len=22, sent_wire=record['set_wire'][:28]+record['set_wire'][30:])
+        self.assertTrue(inspect_controller(link, group, fixed)['confirmed'])
+        self.assertFalse(inspect_controller(link, group, dict(fixed, sent_len=23))['configured'])

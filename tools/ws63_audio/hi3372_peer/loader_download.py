@@ -54,7 +54,8 @@ RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-30
 
 
 def release_spans(backup, candidate, predecessor, from_discover=False, from_caps=False, from_configure=False,
-                  from_source=False, from_duplex=False, from_native_parent=False, from_native_group=False):
+                  from_source=False, from_duplex=False, from_native_parent=False, from_native_group=False,
+                  from_controller_group=False):
     profiles = json.loads(Path(__file__).with_name("fangge-acpu-releases.json").read_text())
     name = "native-connect-309-r1" if predecessor is None else "native-discover-309-r1"
     if from_discover:
@@ -83,14 +84,19 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                                                       from_duplex, from_native_parent)),
                  "full signed native Host group predecessor required")
         name = "native-controller-group-309-r1"
+    if from_controller_group:
+        required(predecessor is not None and not any((from_discover, from_caps, from_configure, from_source,
+                                                      from_duplex, from_native_parent, from_native_group)),
+                 "full signed Controller group predecessor required")
+        name = "native-controller-group-309-r2"
     target = profiles[name]
     required(len(candidate) == target["signed_bytes"], "wrong signed release length")
     original, installed = images(backup, candidate, target["signed_sha256"])
-    same_window = from_source or from_duplex or from_native_parent
+    same_window = from_source or from_duplex or from_native_parent or from_controller_group
     expected_windows = {"native-caps-309-r1": CAP_SPAN, "native-configure-source-309-r2": CONFIG_SPAN,
                         "native-publish-source-309-r2": SOURCE_SPAN, "native-configure-sink-309-r2": SOURCE_SPAN,
                         "native-parent-10ms-r1": SOURCE_SPAN, "native-iso-group-309-r2": SOURCE_SPAN,
-                        "native-controller-group-309-r1": CONTROLLER_SPAN}
+                        "native-controller-group-309-r1": CONTROLLER_SPAN, "native-controller-group-309-r2": CONTROLLER_SPAN}
     window = expected_windows.get(name, SPAN)
     required(len(original) == window, "release differs from its fixed erase window")
     if predecessor is None:
@@ -109,7 +115,7 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
     window = len(original)
     expanded = window > SPAN
     parent_window = window if same_window_predecessor else PARENT_WINDOWS.get(window, SPAN)
-    required(not same_window_predecessor or (window == SOURCE_SPAN and extension_readback is None and not offline),
+    required(not same_window_predecessor or (window in (SOURCE_SPAN, CONTROLLER_SPAN) and extension_readback is None and not offline),
              "predecessor must match the same whole application window")
     required(expanded or (not offline and extension_readback is None), "extra evidence applies only to an expanded candidate")
     if expanded:
@@ -323,6 +329,8 @@ def main():
                         help="use the pinned 10 ms native parent → native group pair in the same 284 sectors")
     source.add_argument("--from-native-group", type=Path, metavar="PREDECESSOR_SIGNED",
                         help="use the pinned Host native group → Controller group pair with one extra sector")
+    source.add_argument("--from-controller-group", type=Path, metavar="PREDECESSOR_SIGNED",
+                        help="use the pinned Controller command-layout correction in the same 285 sectors")
     sub = p.add_subparsers(dest="command", required=True)
     build = sub.add_parser("prepare")
     build.add_argument("sdk", type=Path)
@@ -342,16 +350,19 @@ def main():
     reset.add_argument("out", type=Path)
     args = p.parse_args()
     candidate = args.candidate.read_bytes()
-    source_path = (args.from_native_group or args.from_native_parent or args.from_duplex or args.from_source or args.from_configure or
+    source_path = (args.from_controller_group or args.from_native_group or args.from_native_parent or
+                   args.from_duplex or args.from_source or args.from_configure or
                    args.from_caps or args.from_discover or args.from_connect)
     predecessor = source_path.read_bytes() if source_path is not None else None
     original, installed = release_spans(args.backup.read_bytes(), candidate, predecessor,
                                         from_discover=bool(args.from_discover),from_caps=bool(args.from_caps),
                                         from_configure=bool(args.from_configure),from_source=bool(args.from_source),
                                         from_duplex=bool(args.from_duplex),from_native_parent=bool(args.from_native_parent),
-                                        from_native_group=bool(args.from_native_group))
+                                        from_native_group=bool(args.from_native_group),
+                                        from_controller_group=bool(args.from_controller_group))
     window = len(original)
-    same_window_predecessor = ('native-parent-10ms-r1' if args.from_native_parent else
+    same_window_predecessor = ('native-controller-group-309-r1' if args.from_controller_group else
+                               'native-parent-10ms-r1' if args.from_native_parent else
                                'native-configure-sink-309-r2' if args.from_duplex else
                                'native-publish-source-309-r2' if args.from_source else None)
     parent_window = window if same_window_predecessor else PARENT_WINDOWS.get(window, SPAN)

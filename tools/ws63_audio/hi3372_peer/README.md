@@ -445,13 +445,22 @@ test_dir=$(mktemp -d /tmp/ws63-3372-controller-test.XXXXXX)
 clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined \
   -I"$h" -I"$h/osal" -I"$m" -I"$c/core" -I"$c/include" \
   "$p/test_peer_iso_controller.c" -o "$test_dir/test"
-for scenario in ok wrong-role request-refused set-timeout foreign-completion set-rejected wrong-member remove-rejected no-retirement
+for scenario in ok wrong-role request-refused set-timeout foreign-completion set-rejected wrong-member remove-rejected no-retirement wrong-profile-count
 do
   ASAN_OPTIONS=detect_leaks=0 "$test_dir/test" "$scenario" || exit 1
 done
 ```
 
 部署沿用 P2 签名 RAM loader 和本版固定清单。`loader_upload.py controller-extra` 只读新增扇区 `[0x149000,0x14a000)`，需要经原厂备份校验的精确比对文件。`loader_download.py --from-native-group … prepare` 需要上一版 B4 全区 `after.bin` 和新增扇区的原始 B4 回执，然后生成安装和恢复包。`apply install --boot-out` 对 `[0x2d000,0x14a000)` 写入前后完整比对，并在成功后重启。测试复用已读回的 309 应用，`observe_3372.py … --announcer-trial` 绑定 309 原部署。两板观察会复位，读取并恢复调试状态。实板样本与原始输入位置均记录在本轮 `plan.json`。
+
+命令体修正版通过 `--from-controller-group` 从首轮已回读的版本准备同范围部署。读取脚本按签名 ELF 区分旧版 108 B 和修正版 136 B 记录，保留旧版 FAIL。修正版独立核对原厂 23 B Host 命令体与实际交给原厂发送器的 22 B，分别报告组完成、Host 节点删除和原厂组释放完成。
+
+`test_controller_unpack.py` 可独立复现两个命令体在固定 BT 镜像中的解包差异，需要 Clang、LLD 和 `qemu-riscv32-static`。输入为该版本签名 BT 镜像，输出为三种输入的字段与解析结果。它不访问硬件。
+
+```sh
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/test_controller_unpack.py \
+  ../hi3372/headset/interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin
+```
 
 ### 离线复核两端的主服务发现
 

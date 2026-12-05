@@ -60,6 +60,14 @@ WS63 已统一 `audio_service_wire.c` 与 `audio_ws63_profile.c` 的 QoS 范围�
 
 候选签名 `6f65fb87db6beaf3ffcda77546332e8c25f74cb3014f440fdca5cefbceab513b`，ELF `af42f7cee8df7f67c902f012805e86fe199d281a6292461e5c6356771057658d`。SDK 构建和签名通过，9 个 ASan／UBSan 主机用例覆盖成功、错误角色、请求拒绝、无完成、外来完成、Controller 拒绝、错误成员、移除失败和未观察到 Host 退休。主机用例执行实际 C，回调、原厂原语和时钟由夹具模拟。SDK 清单及构建记录位于 `artifacts/ws63-audio/hi3372-peer-sdk-20261206/native-controller-group-309-r1/`。
 
+`f91f3fd6` 候选在方格 G／309 T 跑一轮，控制窗口 30.013 秒。方格 P2 对 `[0x2d000,0x14a000)` 的 1,167,360 B 写前、写后全读，写后 SHA-256 `f6dd398145e13fb4bdd7ca2c172369b9aeff665dd3dd1f4bc79d8293da28bdb6`，原厂下载器确认正常重启。309 在同一保护父连接上读得 80 tick、`0x0f00`、`map_pending=0`，接受 AP1 和 AP2 的真实 8/0 PCM 配置。方格请求返回 0，采得 23 B 内部命令体。组回调状态 4，成员数 0，未取得句柄。原厂移除了此前分配的 Host 节点，组删除命令未发出。Host `gle_iso_set_iog_param_cfm+0x54..0x74` 在未取得结果数据时报告应用状态 4，`gle_iso_set_group_param_cfm+0x1c..0x3c` 在收到非零结果时也报告 4。当前状态无法还原 Controller 原始状态码。
+
+首处分歧位于 Host 与 BT Controller 的命令体。固定 SDK BT 镜像 SHA-256 `79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36`。复用 [原段映射](radio-slot-budget.md)，在实际 VMA `0x74eb4` 的命令描述记录定位 `0x2801` 解包器 `0x4d33e`。解包器 `0x4d3aa..0x4d3bc` 把体偏移 14 读作成员数，`0x4d3c8..0x4d402` 紧接读取每项 `1+2+2+1+1` B。这个消费顺序与本机《T/XS 10003-2025》§8.10.1 一致。原厂 Host 在该位置另插入 profile 数 1。旧体因两个数均为 1 而没有在计数处明显失败，后续却被拆成成员 1、双向 16384／16385 B。
+
+QEMU 用户态运行原解包核心 `0x4d33e..0x4d42f` 及边界复制控制 `0x4c7d2..0x4c817`。夹具替换原厂压栈／出栈指令及 ROM 复制函数，保留其余解析指令和地址。原始 23 B 得出上述错位，删除偏移 14 后的 22 B 得出成员 0、双向各 320 B。21 B 截断样本返回边界错误。此结果验证解包，Controller 准入和资源生命周期由两板实测判断。读回、原始 FAIL、反汇编和可重放素材分别位于 `artifacts/ws63-audio/hi3372-peer-air-native-controller-20261206-r1/` 及 `artifacts/ws63-audio/hi3372-peer-air-native-controller-wire-20261206-r1/`。
+
+修正接在独占的 `gle_hci_cmd_send_proc` 入口，固定 Host 库和 BT 镜像身份。仅转换本次单成员、单 profile 的 `0x2801`。命令节点的所有权、请求排队、结果和删除继续由原厂处理。原厂发送器 `+0x3a..0x52` 在返回前分配并复制新体，`+0xb2` 记录实参长度。诊断记录独立保存转换前后的字节。修正版签名为 `198560c5c7d72cc6f5faec64841cf0870e04ca9bbd24228b12f98a9b500794ea`，ELF 为 `8050c16e52ff546b00d442071fe0f8d5747305a07677dd85dfae02d988d905d3`。两轮均未安排 OPEN、PCM 源或 E310 采样。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM

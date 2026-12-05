@@ -3,7 +3,7 @@
 #include <assert.h>
 
 enum scenario { SUCCESS, WRONG_ROLE, REQUEST_REFUSED, SET_TIMEOUT, FOREIGN_COMPLETION,
-                SET_REJECTED, WRONG_MEMBER, REMOVE_REJECTED, NO_RETIREMENT };
+                SET_REJECTED, WRONG_MEMBER, REMOVE_REJECTED, NO_RETIREMENT, WRONG_PROFILE_COUNT };
 static enum scenario mode;
 static const native_iso_callbacks *callbacks;
 static uint8_t node[68];
@@ -54,7 +54,11 @@ uint32_t sle_iso_register_callbacks(const native_iso_callbacks *table)
 }
 void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t length,uint32_t owner)
 {
-    assert(command && body && length && owner==7);
+    assert(command && body && length && owner==8);
+    if (((uint8_t *)command)[4]==1 && mode!=WRONG_PROFILE_COUNT) {
+        const uint8_t standard[]={8,0x10,0x27,0,0x10,0x27,0,0,0,0,20,0,20,0,1,0,0x40,1,0x40,1,0,0};
+        assert(length==sizeof(standard) && !memcmp(body,standard,sizeof(standard)));
+    }
     ++commands;
 }
 bool __real_gle_dm_iso_update_group_info(uint8_t *group,uint16_t handle,uint8_t count,const uint16_t *members)
@@ -73,10 +77,12 @@ uint32_t sle_iso_set_group_param_v2(uint8_t type,uint8_t set,const native_group_
     assert(!m->qos->tx_rtn && !m->qos->rx_rtn);
     if (mode==REQUEST_REFUSED) return 7;
     uint8_t command[]={0,0,0,0,1,0x28};
-    const uint8_t body[]={8,0x10,0x27,0,0x10,0x27,0,0,0,0,20,0,20,0,1,1,0,0x40,1,0x40,1,0,0};
-    __wrap_gle_hci_cmd_send_proc(command,body,sizeof(body),7);
+    uint8_t body[]={8,0x10,0x27,0,0x10,0x27,0,0,0,0,20,0,20,0,1,1,0,0x40,1,0x40,1,0,0};
+    if (mode==WRONG_PROFILE_COUNT) body[14]=2;
+    __wrap_gle_hci_cmd_send_proc(command,body,sizeof(body),8);
+    assert(body[15]==1 && body[16]==0 && body[17]==0x40);
     if (mode==SET_TIMEOUT) return 0;
-    if (mode==SET_REJECTED) {
+    if (mode==SET_REJECTED || mode==WRONG_PROFILE_COUNT) {
         __wrap_gle_dm_iso_rmv_group_info(set,type);
         callbacks->configured(set,type,0,NULL,3);
         return 0;
@@ -94,7 +100,7 @@ uint32_t sle_iso_set_group_param_v2(uint8_t type,uint8_t set,const native_group_
 uint32_t sle_iso_remove_group(uint8_t type,uint8_t set)
 {
     uint8_t command[]={0,0,0,0,4,0x28};
-    __wrap_gle_hci_cmd_send_proc(command,&set,1,7);
+    __wrap_gle_hci_cmd_send_proc(command,&set,1,8);
     if (mode!=REMOVE_REJECTED && mode!=NO_RETIREMENT)
         __wrap_gle_dm_iso_rmv_group_info(set,type);
     callbacks->removed(set,type,mode==REMOVE_REJECTED ? 3 : 0);
@@ -104,7 +110,7 @@ uint32_t sle_iso_remove_group(uint8_t type,uint8_t set)
 int main(int argc,char **argv)
 {
     const char *cases[]={"ok","wrong-role","request-refused","set-timeout","foreign-completion",
-                         "set-rejected","wrong-member","remove-rejected","no-retirement"};
+                         "set-rejected","wrong-member","remove-rejected","no-retirement","wrong-profile-count"};
     assert(argc==2);
     unsigned index=0;
     while (index<sizeof(cases)/sizeof(cases[0]) && strcmp(cases[index],argv[1])) ++index;
@@ -121,10 +127,11 @@ int main(int argc,char **argv)
     assert(hi3372_peer_iso_group_retire(7,1)==released);
     assert(!hi3372_peer_iso_group_retire(7,1));
     assert(host_retires==(unsigned)(mode==WRONG_ROLE || mode==REQUEST_REFUSED));
-    assert(live != (released || mode==SET_REJECTED));
+    assert(live != (released || mode==SET_REJECTED || mode==WRONG_PROFILE_COUNT));
     if (mode==SUCCESS) {
         assert(commands==2 && controller.group_handle==0x99 && controller.member_handle==0x105);
-        assert(controller.set_len==23 && controller.set_wire[17]==0x40 && controller.remove_set==8);
+        assert(controller.set_len==23 && controller.set_wire[17]==0x40 && controller.sent_wire[16]==0x40 &&
+               controller.sent_len==22 && controller.remove_set==8);
     }
     if (mode==SET_TIMEOUT || mode==FOREIGN_COMPLETION || mode==NO_RETIREMENT) assert(clocks==50);
 }
