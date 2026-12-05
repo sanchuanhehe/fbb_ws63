@@ -151,7 +151,7 @@ python3 tools/ws63_audio/hi3372_peer/rom_loader.py \
 python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_rom_loader.py
 ```
 
-本轮的 RomBoot 成功应答与实时 YMODEM 接收请求 `C` 是传输前置条件。镜像经过 30 个 1024 B 数据块传入 RAM。阶段成功须同时取得块确认、CRC 正确的加载完成应答（实测 `5a a5`）及顺序正确的 UART 初始化、Flash 初始化、JEDEC `0x1760c8` 消息。输出含原始握手、加载阶段收发字节和结果 JSON。2026-12-05 已用方格板完整 278 B loader 接收记录复放验证，证据在 `hi3372-peer-profile-20261205/rom-receiver/dual-2ms-loader-r1/`。正式集成入口的实板使用情况应按每轮独立记录。
+本轮的 RomBoot 成功应答与实时 YMODEM 接收请求 `C` 是传输前置条件。镜像经过 30 个 1024 B 数据块传入 RAM。阶段成功须同时取得块确认、CRC 正确的加载完成应答（实测 `5a a5`）及顺序正确的 UART 初始化、Flash 初始化、JEDEC `0x1760c8` 消息。输出含原始握手、加载阶段收发字节和结果 JSON。2026-12-05 已用方格板完整 278 B loader 接收记录复放验证，证据在 `hi3372-peer-profile-20261205/rom-receiver/dual-2ms-loader-r1/`。首次集成运行（`pmu-dual-loader-r1`）已收到同轮握手和接收请求、发完数据，但原程序在第二个结束 ACK 处提前退出。修订版在该处接纳实板出现的两个 ACK，随后独立核对接收请求、终帧、启动文本和厂商结果。应按同一轮保存的整体结果判定加载成功。
 
 ## 通过签名 Loaderboot 导出指定 Flash 区域
 
