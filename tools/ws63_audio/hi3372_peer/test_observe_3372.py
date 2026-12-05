@@ -9,6 +9,23 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def test_reuse_installed_service_candidate_for_a_new_radio_window(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(o, 'ARTIFACTS', Path(tmp)):
+            old = Path(tmp)/'installed'
+            trial = Path(tmp)/'new-server-window'
+            trial.mkdir()
+            proof = old/'flash3372'
+            self.assertEqual(o.service_deployment(old, proof, True), old)
+            plan = dict(hi3372_trial=old.name, signed=o.SERVICE_SIGNED)
+            (trial/'plan.json').write_text(json.dumps(plan))
+            self.assertEqual(o.service_deployment(trial, proof, False), old)
+            for path, check, change in [(proof, True, {}), (old/'first-boot', False, {}),
+                                         (proof, False, dict(hi3372_trial=trial.name)),
+                                         (proof, False, dict(signed='other'))]:
+                (trial/'plan.json').write_text(json.dumps(dict(plan, **change)))
+                with self.assertRaises(ValueError):
+                    o.service_deployment(trial, path, check)
+
     def test_normal_reset_bound_to_b4_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)

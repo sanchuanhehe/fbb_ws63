@@ -83,6 +83,18 @@ def accept_marker(marker, armed, seen):
         raise ValueError('expected a fresh 309 announcement request from this armed window')
 
 
+def service_deployment(trial, proof, boot_check):
+    deployment = proof.parent
+    if proof.name != 'flash3372' or deployment.parent != ARTIFACTS:
+        raise ValueError('expected original service deployment flash3372 directory')
+    if deployment != trial:
+        plan = json.loads((trial/'plan.json').read_text())
+        if (boot_check or plan.get('hi3372_trial') != deployment.name
+                or plan.get('signed') != SERVICE_SIGNED):
+            raise ValueError('existing Hi3372 deployment must match this frozen trial')
+    return deployment
+
+
 def collect(fd, raw, wait):
     if select.select([fd], [], [], max(0, wait))[0]:
         data = os.read(fd, 4096)
@@ -126,9 +138,10 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     if Path('/sys/bus/usb/devices/1-2.1.3.1/serial').read_text().strip() != PROBE:
         raise ValueError('incorrect or missing FangGe HSLink')
     if service_elf:
+        deployment = service_deployment(trial, proof, boot_check)
         service_install(proof, service_elf)
-        boot_hash = normal_boot(trial/'first-boot', proof)
-        check = trial/'hi3372-boot-records'
+        boot_hash = normal_boot(deployment/'first-boot', proof)
+        check = deployment/'hi3372-boot-records'
         if boot_check:
             check.mkdir(mode=0o700)
             hashes = collect_records(check, True)
@@ -155,6 +168,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     out.mkdir(mode=0o700)
     state = dict(serial=PROBE, paired_ws63=identity, ws63_deployment=str(announcer_trial or trial),
                  hi3372_signed_sha256=SERVICE_SIGNED if service_elf else SIGNED,
+                 hi3372_install_proof=str(proof),
                  pcm_seconds=0)
     prior, raw = bytearray(), bytearray()
     try:
