@@ -1,0 +1,16 @@
+#ifndef HI3372_PEER_CONFIGURE_H
+#define HI3372_PEER_CONFIGURE_H
+#include "peer_capabilities.h"
+#include "audio_service_peer.h"
+
+typedef struct { uint16_t handle, length; uint8_t *value; } native_method;
+void hi3372_configure_source(uint32_t gen,uint8_t client,uint16_t conn,
+    uint16_t as_first,uint16_t as_last,const audio_as_peer_endpoint *source);
+bool hi3372_configure_active_locked(void);
+bool hi3372_configure_link_locked(uint32_t,uint8_t,uint16_t);
+void hi3372_configure_down_locked(void);
+void hi3372_configure_property_locked(uint8_t,uint16_t,native_property *,errcode_t);
+void hi3372_configure_complete_locked(uint8_t,uint16_t,native_completion *,errcode_t);
+void hi3372_configure_read_locked(uint8_t,uint16_t,native_read *,errcode_t);
+void hi3372_configure_response(uint8_t,uint16_t,native_method *);
+#endif

@@ -7,6 +7,7 @@ import sys
 
 from compare_services import SERVICE_IMAGE, sha, summarize, ws63_events
 from read_connection import decode_capabilities
+from observe_3372 import CONFIG_SIGNED
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from peer_discovery_evidence import endpoints
@@ -19,13 +20,13 @@ PROPERTY = struct.Struct("<HHH2xII")
 DIRECTIONS = {"local_tx_remote_sink": (1, "tx_result"), "local_rx_remote_source": (2, "rx_result")}
 
 
-def cache_view(raw):
+def cache_view(raw, base=CACHE_BASE):
     """Translate only pointers into the captured object. Preserve partial progress on a failed read."""
     if len(raw) != CACHE_BYTES:
         raise ValueError("wrong RV32 cache object size")
     gen, cf, cl, af, al, table, count = struct.unpack_from("<I4HII", raw)
     used, state, enumerated, cursor, read_count, fault = struct.unpack_from("<H4B2xi", raw, 1720)
-    if not gen or table != CACHE_BASE + 20 or count > 32 or used > 1024 or cursor > count or read_count > count:
+    if not gen or table != base + 20 or count > 32 or used > 1024 or cursor > count or read_count > count:
         raise ValueError("invalid captured property table or cache counters")
     rows = []
     consumed = 0
@@ -33,7 +34,7 @@ def cache_view(raw):
         svc, uuid, handle, ptr, n = PROPERTY.unpack_from(raw, 20 + i * PROPERTY.size)
         ops, = struct.unpack_from("<I", raw, 532 + 4*i)
         if n:
-            if n > 128 or n > used - consumed or ptr != CACHE_BASE + ARENA + consumed:
+            if n > 128 or n > used - consumed or ptr != base + ARENA + consumed:
                 raise ValueError("value lies outside the sequential owned arena")
         elif ptr:
             raise ValueError("unexpected pointer for an unread property")
@@ -47,7 +48,7 @@ def cache_view(raw):
                 state=state, enumerated=enumerated, cursor=cursor, fault=fault, rows=rows, used=used, reads=read_count)
 
 
-def capability_verdict(report_bytes, cache_bytes, services):
+def capability_verdict(report_bytes, cache_bytes, services, cache_base=CACHE_BASE):
     if len(report_bytes) != 96 or len(cache_bytes) != CACHE_BYTES:
         raise ValueError("incomplete capability snapshots")
     if not any(report_bytes):
@@ -65,7 +66,7 @@ def capability_verdict(report_bytes, cache_bytes, services):
         if report["phase_name"] == "reads_complete" or report["reads"]:
             raise ValueError("completed reads paired with an empty cache")
         return result
-    cache = cache_view(cache_bytes)
+    cache = cache_view(cache_bytes,cache_base)
     result["cache"] = cache
     if cache["generation"] != report["generation"]:
         raise ValueError("cache and query generation disagree")
@@ -144,7 +145,7 @@ def review(trial):
     board = trial / "observed-3372"
     receipt = json.loads((board / "result.json").read_text())
     image = receipt["hi3372_signed_sha256"]
-    if image not in (CAPS_IMAGE, SERVICE_IMAGE):
+    if image not in (CONFIG_SIGNED, CAPS_IMAGE, SERVICE_IMAGE):
         raise ValueError("unknown FangGe firmware ABI")
     services = summarize(trial, expected_image=image)
     result = dict(scope="remote PCM capability intersection only", services=services,
@@ -159,7 +160,8 @@ def review(trial):
         if sha(snapshots[name]) != receipt[name + "_sha256"]:
             raise ValueError(name + " snapshot hash mismatch")
     result["snapshot_sha256"] = {key: sha(value) for key, value in snapshots.items()}
-    result.update(capability_verdict(snapshots["capabilities"], snapshots["peer-cache"], services))
+    cache_base=0x6000f6f8 if image == CONFIG_SIGNED else CACHE_BASE
+    result.update(capability_verdict(snapshots["capabilities"], snapshots["peer-cache"], services,cache_base))
     if "cache" in result:
         uart = (trial / "observe/23121309.uart.bin").read_bytes()
         if sha(uart) != services["sha256"]["ws63_uart"]:

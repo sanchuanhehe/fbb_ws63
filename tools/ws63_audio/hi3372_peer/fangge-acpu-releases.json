@@ -12,5 +12,10 @@
     "predecessor": "native-discover-309-r1",
     "signed_bytes": 1152864,
     "signed_sha256": "0e90928cd6225682d3a07efeecbda8a1da39ffc98cc0fa63d199db3e7dea1c29"
+  },
+  "native-configure-source-309-r2": {
+    "predecessor": "native-caps-309-r1",
+    "signed_bytes": 1156112,
+    "signed_sha256": "987b2e3633b348066f2eeff3371dd54a8d103713938c66ab4f968dc4c6250101"
   }
 }

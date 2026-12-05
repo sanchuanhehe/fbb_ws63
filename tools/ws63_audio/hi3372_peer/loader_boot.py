@@ -8,7 +8,7 @@ import struct
 import time
 
 from flash_span import START, check_readback
-from loader_upload import CAP_SPAN, SPAN
+from loader_upload import APPLICATION_WINDOWS, SPAN
 from rom_handshake import ACK
 
 PREFIX = struct.pack("<IHBBH", 0xdeadbeef, 12, 0x87, 0x78, 0)
@@ -18,7 +18,7 @@ LIMIT = 64 * 1024
 
 
 def receipt(path, before, after, window=SPAN):
-    if window not in (SPAN, CAP_SPAN) or len(before) != window or len(after) != window:
+    if window not in APPLICATION_WINDOWS or len(before) != window or len(after) != window:
         raise ValueError("unexpected ACPU boot range")
     check_readback((path / "before.bin").read_bytes(), before, "installation before.bin")
     check_readback((path / "after.bin").read_bytes(), after, "installation after.bin")

@@ -9,6 +9,9 @@
 #ifdef HI3372_READ_CAPABILITIES
 #include "peer_capabilities.h"
 #endif
+#ifdef HI3372_CONFIGURE_SOURCE
+#include "peer_configure.h"
+#endif
 
 typedef struct { uint16_t start, end; sle_uuid_t uuid; } native_service;
 typedef struct {
@@ -26,7 +29,12 @@ typedef struct {
     void (*unused_rw[3])(void);
 #endif
     void (*exchange)(uint8_t, uint16_t, ssap_exchange_info_t *, errcode_t);
+#ifdef HI3372_CONFIGURE_SOURCE
+    void (*unused_async[3])(void);
+    void (*method)(uint8_t,uint16_t,native_method *);
+#else
     void (*unused_async[4])(void);
+#endif
 } native_callbacks;
 _Static_assert(offsetof(native_find, start) == 2 && offsetof(native_find, uuid) == 6, "native SSAP request");
 _Static_assert(offsetof(native_service, uuid) == 4, "native SSAP service result");
@@ -62,6 +70,10 @@ static bool client_owned(uint8_t client, uint16_t conn, enum service_phase expec
 {
     return data.active && data.client == client && data.conn == conn && data.phase == (uint32_t)expected;
 }
+#ifdef HI3372_CONFIGURE_SOURCE
+bool hi3372_configure_link_locked(uint32_t gen,uint8_t client,uint16_t conn)
+{ return client_owned(client,conn,FOUND) && data.generation==gen; }
+#endif
 
 static void pair_offer(uint16_t conn, const sle_addr_t *peer)
 {
@@ -116,6 +128,12 @@ static void exchanged(uint8_t client, uint16_t conn, ssap_exchange_info_t *p, er
 static void found(uint8_t client, uint16_t conn, native_service *p, errcode_t status)
 {
     unsigned irq = osal_irq_lock();
+#ifdef HI3372_CONFIGURE_SOURCE
+    if (hi3372_configure_active_locked() && client_owned(client,conn,FOUND)) {
+        osal_irq_restore(irq);
+        return;
+    }
+#endif
     if (!client_owned(client, conn, FIND)) {
         ++data.stale;
     } else if (status || !p || !p->start || p->end < p->start) {
@@ -140,6 +158,10 @@ static void complete(uint8_t client, uint16_t conn, native_completion *p, errcod
     unsigned irq = osal_irq_lock();
 #ifdef HI3372_READ_CAPABILITIES
     if (client_owned(client, conn, FOUND)) {
+#ifdef HI3372_CONFIGURE_SOURCE
+        if (hi3372_configure_active_locked()) hi3372_configure_complete_locked(client,conn,p,status);
+        else
+#endif
         hi3372_caps_complete_locked(client, conn, p, status);
         osal_irq_restore(irq);
         return;
@@ -177,6 +199,9 @@ bool hi3372_services_prepare(void)
 #ifdef HI3372_READ_CAPABILITIES
         , .property = hi3372_caps_property, .read = hi3372_caps_read
 #endif
+#ifdef HI3372_CONFIGURE_SOURCE
+        , .method = hi3372_configure_response
+#endif
     };
     sle_uuid_t owner = {.len = 16, .uuid = {0x33,0x72,0x50,0x43,0x4d,0x2d,0x53,0x53,0x41,0x50,1,0,0,0,0,1}};
     uint8_t client = UINT8_MAX;
@@ -207,6 +232,9 @@ void hi3372_services_down(void)
 {
 #ifdef HI3372_READ_CAPABILITIES
     hi3372_caps_down_locked();
+#endif
+#ifdef HI3372_CONFIGURE_SOURCE
+    hi3372_configure_down_locked();
 #endif
     data.active = 0;
     if (data.phase >= LINK && data.phase <= FIND) data.phase = LOST_LINK;

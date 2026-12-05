@@ -342,6 +342,30 @@ python3 "$peer/loader_download.py" "$backup" "$candidate" --from-discover "$pare
 
 本次离线记录在 `loader-discover-to-caps-offline-r2/`。旧窗口的真实写后回读 SHA-256 为 `4291dbb6…`。正式打包器生成的安装包为 `110cf311…`，恢复包为 `3718e4d5…`。截至此记录，额外 8192 B 尚无本轮独立实读，能力候选实际烧录 0 次。
 
+### 方格客户端发起音源 CONFIGURE
+
+`--configure-source-309` 将已鉴权连接上的能力读取接到原厂完整服务发现，校验 0605 实际范围里的 1017 方法，并从 0614 实际范围读取 106f 媒体实例。客户端提交 320 B／10 ms 的音源配置，保存返回的同句柄方法响应。当前阶段覆盖音源 AP1，ISO 和数据面继续独立验收。
+
+同版 `sle_srv_ssap_client.c.obj` 的 `ssapc_find_structure_result_handle` 按 44 B 服务记录、20 B 方法记录组装正式回调结果。`ssapc_call_method_req` 复制 handle、length 和载荷再提交。`btsrv_handle_sle_ssap_client_msg` 在 +0x1c2～+0x1e2 通过原回调表 +40 下交三参方法响应。请求已受理与有效配置结果分别存入方格的 124 B 记录。
+
+构建命令和输入输出哈希保存在 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-configure-source-309-r2/manifest.json`。运行：
+
+```sh
+sdk=../hi3372/headset
+peer=tools/ws63_audio/hi3372_peer
+audio=src/application/ws63/ws63_audio
+python3 "$peer/build.py" "$sdk" artifacts/ws63-audio/hi3372-configure-rebuild --configure-source-309
+clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -I"$sdk/include" -I"$sdk/include/osal" -I"$sdk/include/middleware/services/bts/sle" \
+  -I../hi3372/microphone/include/middleware/services/bts/sle -I"$audio/core" -I"$audio/include" \
+  "$peer/test_peer_configure.c" "$audio/core/audio_service_config.c" "$audio/core/audio_service_wire.c" \
+  "$audio/core/audio_pcm.c" -o /tmp/hi3372-peer-configure-test
+ASAN_OPTIONS=detect_leaks=0 /tmp/hi3372-peer-configure-test
+python3 "$peer/compare_configuration.py" artifacts/ws63-audio/hi3372-peer-air-configure-20261205-r1
+```
+
+安装使用已验证的原厂 P2 下载器。`--from-caps` 要求已写入并读回的能力候选，新增 `configure-extra` 只读取 [0x147000,0x148000) 的一个扇区。整段 [0x2d000,0x148000) 在实际写入前后均从原厂加载器读回，末扇区保留 3056 B。`prepare` 生成安装和恢复包，只操作本机文件。`apply install --boot-out` 写入应用区并在完整比较后重启。`observe_3372.py --boot-check` 短暂停核取证并恢复运行，常规观察另外执行一次标准复位。复现可用本轮目录中的 `plan.json`、`verified-pack/manifest.json` 和两端原始记录。
+
 ### 离线复核两端的主服务发现
 
 `compare_services.py` 使用 Python 3 标准库，仅读取试验目录。输入为 309 当次 `observe/` 的 UART、身份与广播触发回执，以及 Hi3372 签名版 `4de5f201…` 当次 `observed-3372/` 的三份 RAM 快照和回执。它核对两端回执、广播字节和连接地址，逐项给出配对与鉴权、信息交换、FIND 是否受理、原生完成状态和两个服务范围。WS63 向 Hi3372 发起的查询在反向单独列出。所有连接号均为板端本地值。工具不需要设备连接，无烧录、复位或状态变更。

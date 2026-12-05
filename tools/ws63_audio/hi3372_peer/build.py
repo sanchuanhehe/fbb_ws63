@@ -24,7 +24,9 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, discover=False, capabilities=False):
+def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, discover=False,
+          capabilities=False, configure=False):
+    capabilities = capabilities or configure
     discover = discover or capabilities
     connect_309 = connect_309 or discover
     if output.is_relative_to(sdk) or sdk.is_relative_to(output):
@@ -72,6 +74,17 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
             add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_services.c",
                    "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_services.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/peer_capabilities.c\n"
                    "    ${CMAKE_CURRENT_SOURCE_DIR}/audio_service_peer.c")
+        if configure:
+            for name in ("peer_configure.c", "peer_configure.h"):
+                shutil.copyfile(HERE / name, main / name)
+            for name in ("audio_service_config.c", "audio_receive_cache_profile.h"):
+                shutil.copyfile(AUDIO / "core" / name, main / name)
+            for source in ("peer_services.c", "peer_capabilities.c"):
+                add_at(main / source, '#include "peer_capabilities.h"',
+                       '#define HI3372_CONFIGURE_SOURCE 1\n#include "peer_capabilities.h"')
+            add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_capabilities.c",
+                   "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_capabilities.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/peer_configure.c\n"
+                   "    ${CMAKE_CURRENT_SOURCE_DIR}/audio_service_config.c")
         libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
         original = {f.name: sha(f) for f in (libs / "libsle_service.a", libs / "libbth_gle.a", libs / "libbt_all.a", libs / "libbg_common.a")}
         if ssap_db:
@@ -105,7 +118,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         if flags:
             add_at(stage / "build/cmake/build_linker.cmake", "    ${LINKFLAGS}\n",
                    "    ${LINKFLAGS}\n" + "\n".join("    " + flag for flag in flags) + "\n")
-        build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities)
+        build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure)
 
 
 def compile_in(main):
@@ -135,7 +148,7 @@ def compile_in(main):
            "    ux_at_cmd_init();\n    extern void hi3372_pcm_peer_init(void);\n    hi3372_pcm_peer_init();")
 
 
-def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities):
+def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -166,6 +179,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         sources += [HERE / n for n in ("peer_services.c", "peer_services.h")]
     if capabilities:
         sources += [HERE / n for n in ("peer_capabilities.c", "peer_capabilities.h")]
+    if configure:
+        sources += [HERE / n for n in ("peer_configure.c", "peer_configure.h")]
     if ssap_db:
         sources += [HERE / "ssap" / n for n in ("overlay.py", "service_db.c", "service_db.h")]
     if host_sdu:
@@ -185,6 +200,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
     manifest["discover_services_309"] = discover
     if capabilities:
         manifest["read_capabilities_309"] = True
+    if configure:
+        manifest["configure_source_309"] = True
     if connect_309:
         manifest["native_connection_header"] = sha(copied / "sle_connection_manager.h")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -200,6 +217,7 @@ if __name__ == "__main__":
     p.add_argument("--connect-309", action="store_true", help="connect once to the observed standard WS63 309 endpoint")
     p.add_argument("--discover-services-309", action="store_true", help="enable native pairing and remote primary-service discovery after connection")
     p.add_argument("--read-capabilities-309", action="store_true", help="read authenticated AP and PCM capabilities on the discovered peer")
+    p.add_argument("--configure-source-309", action="store_true", help="discover and configure the authenticated peer's selected PCM source")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
-          a.discover_services_309, a.read_capabilities_309)
+          a.discover_services_309, a.read_capabilities_309, a.configure_source_309)

@@ -11,7 +11,7 @@ import time
 
 from observe_309 import ROOT, verified_announcer
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
-from read_connection import decode as decode_connection, decode_capabilities, decode_services
+from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
 from read_record import decode as decode_discovery
 from rom_handshake import first_ack, p2_port
 
@@ -27,6 +27,8 @@ SERVICE_SIGNED = '4de5f201b56678b218af8531f6695e86d632f067d9382c0952f102452b4d94
 SERVICE_FULL = '4291dbb64d6e47013d4f7cc0424e49f5eac8f1c31c02e6879a06a87e8c19d3d0'
 SERVICE_ELF = 'ca9b27ddb0381dbbf77ec54a7466ee938574d988288fc40d919d731eb2578372'
 CAPS_ELF = 'dec89433aa6274af29f9e60e79f1e4e1f51514f5dc2c051341044168aa088852'
+CONFIG_ELF = '3b64ec1a71da1e5620b0eed0517829f07c0678f7674dc9239f34b6abe00220fe'
+CONFIG_SIGNED = '987b2e3633b348066f2eeff3371dd54a8d103713938c66ab4f968dc4c6250101'
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,10 @@ def service_release(elf):
             '0e90928cd6225682d3a07efeecbda8a1da39ffc98cc0fa63d199db3e7dea1c29', 1152864,
             '590763a5530e237dea18da195619259bd7a43afc7b00575e931fab2dae6e3678',
             '3d17efb0e5c34bd6c97ee514ab23a128b864bfb90bc8bb5681bac92de772604f', 0x11a000)
+    if identity == CONFIG_ELF:
+        return ServiceRelease('configuration',CONFIG_SIGNED,1156112,
+            'ace6f8cfe65abc09657852aa0064936f78d2cae7e250d8a9f8193e3f2f793399',
+            '5df58cbaa7aff2dc72ca03583d882681f88f734ec00c0e622f4caeaf2e91d8e5',0x11b000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -60,7 +66,7 @@ def service_install(proof, elf):
             or hashlib.sha256(after[:r.signed_size]).hexdigest() != r.signed
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
-    if r.layout == 'capabilities':
+    if r.layout in ('capabilities','configuration'):
         verify_loader_receipt(proof, before, after, r.span)
         return r
     events = [json.loads(row) for row in (proof/'events.jsonl').read_text().splitlines()]
@@ -85,7 +91,7 @@ def normal_boot(directory, proof=None, release=None):
                 or (receipt.get('offset'), receipt.get('bytes')) != (0x2d000, release.span if release else 0x118000)
                 or any(receipt.get(k) != v for k, v in expected.items())):
             raise ValueError('normal boot does not belong to this loader installation')
-        if release and release.layout == 'capabilities' and not receipt.get('same_session_install_readback'):
+        if release and release.layout in ('capabilities','configuration') and not receipt.get('same_session_install_readback'):
             raise ValueError('capability client requires the final B4 and reset from the same installation')
     else:
         ack, _ = first_ack(rx, 0)
@@ -150,10 +156,12 @@ def capability_record(data):
 
 def records_for(layout):
     records = [('discovery', decode_discovery), ('connection', decode_connection)]
-    if layout in ('services', 'capabilities'):
+    if layout in ('services', 'capabilities', 'configuration'):
         records.append(('services', decode_services))
-    if layout == 'capabilities':
+    if layout in ('capabilities','configuration'):
         records.extend([('capabilities', capability_record), ('peer-cache', None)])
+    if layout == 'configuration':
+        records.append(('configuration',decode_configuration))
     return records
 
 
@@ -192,14 +200,14 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         release = service_install(proof, service_elf)
         layout, signed = release.layout, release.signed
         deployment = service_deployment(trial, proof, boot_check, signed)
-        if layout == 'capabilities' and json.loads((trial/'plan.json').read_text()).get('signed') != signed:
+        if layout in ('capabilities','configuration') and json.loads((trial/'plan.json').read_text()).get('signed') != signed:
             raise ValueError('capability client must match the frozen trial')
         boot_hash = normal_boot(deployment/'first-boot', proof, release)
         check = deployment/'hi3372-boot-records'
         if boot_check:
             check.mkdir(mode=0o700)
             hashes = collect_records(check, layout)
-            if layout == 'capabilities':
+            if layout in ('capabilities','configuration'):
                 scan = decode_discovery((check/'discovery.bin').read_bytes())
                 if not all(scan[k] for k in ('completed', 'stack_enabled_callback', 'scan_started_callback',
                                               'scan_stopped_callback')):

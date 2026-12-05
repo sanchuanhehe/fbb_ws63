@@ -2,6 +2,9 @@
  * is borrowed. Copy bounded records and evaluate the peer database on the
  * existing discovery task. No global SSAP callback table is installed here. */
 #include "peer_capabilities.h"
+#ifdef HI3372_CONFIGURE_SOURCE
+#include "peer_configure.h"
+#endif
 #include "audio_service_peer.h"
 #include "sle_errcode.h"
 #include "soc_osal.h"
@@ -54,6 +57,13 @@ static bool owned(uint8_t client, uint16_t conn, unsigned phase)
 void hi3372_caps_property(uint8_t client, uint16_t conn, native_property *p, errcode_t status)
 {
     unsigned key=osal_irq_lock();
+#ifdef HI3372_CONFIGURE_SOURCE
+    if (hi3372_configure_active_locked()) {
+        hi3372_configure_property_locked(client,conn,p,status);
+        osal_irq_restore(key);
+        return;
+    }
+#endif
     if (owned(client,conn,CAPS_PROPERTIES)) {
         if (!p || status || inbox.done) { report.native_reply=status; fail_locked(AUDIO_E_DATA); }
         else if (inbox.count==AUDIO_AS_PEER_PROPERTIES) { ++report.overflow; fail_locked(AUDIO_E_QUEUE_FULL); }
@@ -76,6 +86,13 @@ void hi3372_caps_complete_locked(uint8_t client, uint16_t conn, native_completio
 void hi3372_caps_read(uint8_t client, uint16_t conn, native_read *p, errcode_t status)
 {
     unsigned key=osal_irq_lock();
+#ifdef HI3372_CONFIGURE_SOURCE
+    if (hi3372_configure_active_locked()) {
+        hi3372_configure_read_locked(client,conn,p,status);
+        osal_irq_restore(key);
+        return;
+    }
+#endif
     if (owned(client,conn,CAPS_READING)) {
         report.native_reply=status;
         if (status || !p || !p->value || !p->length || p->handle!=report.handle ||
@@ -175,4 +192,8 @@ void hi3372_caps_query(uint16_t as_first, uint16_t as_last, uint16_t cap_first, 
         report.phase=(r==AUDIO_OK) ? CAPS_COMPLETE : CAPS_FAILED;
     }
     osal_irq_restore(key);
+#ifdef HI3372_CONFIGURE_SOURCE
+    if (r==AUDIO_OK && rx_result==AUDIO_OK)
+        hi3372_configure_source(report.generation,report.client,report.conn,as_first,as_last,&rx.receive);
+#endif
 }

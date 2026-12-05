@@ -102,7 +102,9 @@ class Downloads(unittest.TestCase):
         transmit(m, extended, lambda *args, **kwargs: None, window=CAP_SPAN)
         self.assertTrue(m.completed)
         self.assertEqual(m.offset, CAP_SPAN)
-        for window, scratch in ((CAP_SPAN + 4096, False), (SPAN + 4096, False), (CAP_SPAN, True)):
+        command = download_command(False, CAP_SPAN + 4096)
+        self.assertEqual(struct.unpack_from("<II",command,12),(CAP_SPAN+4096,)*2)
+        for window, scratch in ((CAP_SPAN + 8192, False), (SPAN + 4096, False), (CAP_SPAN, True)):
             with self.assertRaisesRegex(ValueError, "unknown download window"):
                 download_command(scratch, window)
 
@@ -112,7 +114,7 @@ class Downloads(unittest.TestCase):
             prepare(None, None, extended, extended, b"", b"", self.image)
         with self.assertRaisesRegex(ValueError, "differing NOR offset 0x145000"):
             prepare(None, None, extended, extended, b"", b"", self.image, b"y" * 8192)
-        with self.assertRaisesRegex(ValueError, "incomplete discovery predecessor"):
+        with self.assertRaisesRegex(ValueError, "incomplete predecessor"):
             prepare(None, None, extended, extended, b"", b"", self.image[:4096])
 
     def test_refusal_and_block_failure(self):

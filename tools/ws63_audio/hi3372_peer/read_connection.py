@@ -64,12 +64,31 @@ def decode_capabilities(data):
     return record
 
 
+def decode_configuration(data):
+    if len(data) != 124:
+        raise ValueError("incomplete source configuration snapshot")
+    if not any(data):
+        return dict(initialized=False, phase_name="not_started")
+    fields = ("magic version size generation client conn phase active discover_rc discover_status "
+              "find_rc find_status read_rc read_status call_rc stale as_first as_last media_first "
+              "media_last handle media_handle response_length ap media response").split()
+    record = dict(zip(fields,struct.unpack("<16I7H2B42s2x",data)))
+    phases = ("idle","discovering","enumerating_media","reading_media","calling","configured","rejected","failed")
+    if ((record["magic"],record["version"],record["size"]) != (0x43464750,1,len(data))
+            or record["phase"]>=len(phases) or record["response_length"]>42):
+        raise ValueError("unsupported source configuration snapshot")
+    record["response"] = record["response"][:record["response_length"]].hex()
+    return dict(record,initialized=True,phase_name=phases[record["phase"]])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("record", type=Path)
     kind = parser.add_mutually_exclusive_group()
     kind.add_argument("--services", action="store_true", help="decode the SSAP primary discovery record")
     kind.add_argument("--capabilities", action="store_true", help="decode the remote PCM capability read/selection record")
+    kind.add_argument("--configuration", action="store_true", help="decode the source CONFIGURE method result")
     args = parser.parse_args()
-    decoder = decode_capabilities if args.capabilities else decode_services if args.services else decode
+    decoder = (decode_configuration if args.configuration else decode_capabilities if args.capabilities
+               else decode_services if args.services else decode)
     print(json.dumps(decoder(args.record.read_bytes()), indent=2))
