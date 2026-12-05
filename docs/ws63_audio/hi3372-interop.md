@@ -170,6 +170,16 @@ T/XS 10003-2025 附录 A 将 `0x0b` 定义为指令不允许，`0x0f` 为无效�
 
 方格候选 `native-member-label-309-r2` 完整 SDK 构建通过，标签与成员的八个 C ASan/UBSan 用例、82 个 Python 工具用例通过。实际链接 ELF 的 `iso_callbacks` 在 `0x70058fcc`，偏移 `0x18` 回读为 `0x70058f38`（`member_label_report`），偏移 `0x10` 为零。签名应用 SHA-256 `f12bfbdd12be602ef77474cd1efed4bdfca4808103d144f335bad5dfaaeb9ea8`，ELF `8871f5a2b2f1a6bb076285a4ed9c585dbc16853b1ae7700282ff4803d575687c`，预计 P2 全范围 SHA-256 `2e41e8ad2fdd4524c3734ec5f42e4fe2a189b123f3d6b6d73d16ff599d3babbb`。同一 309 固件，固定一次 30 秒观察，源运行 0 秒。部署清单和原始回执位于 `artifacts/ws63-audio/hi3372-peer-air-native-member-label-abi-20261206-r1/`，实际通道建立和清退另行判定。
 
+`be7ee173e` 实板一轮，方格 G／309 T，309 观察 30.002 秒。P2 写后完整回读 1,171,456 B，与预计 SHA-256 一致，正常启动检查通过。309 复用此前全读的签名应用。一次真实 OPEN 方法往返中，两端均核对到应答 `02 02 01 00 02 00`，其后的结果如下。
+
+| 阶段 | 同轮实测 |
+|---|---|
+| 方格标签与创建 | `0x280f` 原始 Command Status `0f 28 01 00`，Host 消费 36 B，应用收到正确身份且参数存在的标签成功报告。随后才排队 `0xa812` 并发送 `0x2812` 体 `08 00 01 a2 00 01 00`。原始状态 `12 28 01 00`，随后 Host 消费 35 B，成员回调 UP 一次，原厂 Host 行实读已绑定。13 条记录，溢出 0。 |
+| 309 原生 OPEN | 201 次 peer 阶段等待，首尾快照均为 `received=0`、`ingress=0`。未进入构造、没有 READY，约 2 秒后在 OPEN 等待终止，结果 `-8`。该证据缺少解码前的实际 LLCP 字节，不能判定对端未发送、入口长度拒绝或其他 Controller 分派差异。 |
+| 两端清退 | WS63 RELEASE 两个访问点返回 `0x0c`。方格收到同成员 DOWN，原因 `0x10`，Host 成员行解除绑定。组删除原始完成 `04 28 01 00 08`，同一 Host 组节点消失。309 故障清退后父连接已关闭，原生、TXPD 和缓冲均为零，私有认证材料已清，认证退休仍记录故障 `-9`。 |
+
+独立判读仍保留 FAIL。方格本地成员建立与清退已通过，跨端 OPEN 未完成，双向 PCM 源和 E310 采样均为零。原始 309 UART、方格二进制快照、烧录回读和 `independent-label-abi-r1.json` 位于上方同一目录。复现判读使用 `python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py artifacts/ws63-audio/hi3372-peer-air-native-member-label-abi-20261206-r1`。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM
