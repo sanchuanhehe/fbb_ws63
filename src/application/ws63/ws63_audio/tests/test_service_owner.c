@@ -85,6 +85,21 @@ int main(void)
     assert(audio_as_owner_open(&s,1,17,320,7,9)==AUDIO_E_STALE);
     assert(audio_as_owner_open(&s,2,17,320,7,9)==AUDIO_OK);
     assert(audio_as_owner_read(&s,1,1,out,sizeof(out),&length)==AUDIO_E_STALE);
+    assert(audio_as_owner_close(&s)==AUDIO_OK);
+    assert(audio_as_owner_open_local(&s,3,17,320,7)==AUDIO_OK);
+    n=request(p,7,1);
+    p[2]=2;
+    const uint8_t no_peer_source[]={1,1,2,12};
+    response(&s,p,n,no_peer_source,sizeof(no_peer_source));
+    assert(!s.ap[0].present && !s.ap[1].present);
+    p[2]=1;
+    response(&s,p,n,ok,sizeof(ok));
+    assert(s.ap[0].present==7 && !s.ap[1].present && !s.peer_media);
+    const uint8_t open_local[]={2,1,1}, no_channel[]={2,1,1,12};
+    response(&s,open_local,sizeof(open_local),no_channel,sizeof(no_channel));
+    assert(!s.queued && !s.associated);
+    response(&s,release,sizeof(release),released,sizeof(released));
+    assert(audio_as_owner_close(&s)==AUDIO_OK && !s.ap[0].present);
     puts("Host configuration owner: identity, response reservation, rollback and generation; no ISO acceptance");
     return 0;
 }

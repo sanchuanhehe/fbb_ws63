@@ -1309,8 +1309,26 @@ static void discovery(uint8_t id,uint16_t conn,ssapc_find_structure_result_t *p,
     if(current)control_event_ready();
     osal_printk("[AUDIOCTRL] DISCOVERY client=%u conn=%u status=0x%x\r\n",id,conn,status);
 }
+#ifdef WS63_AUDIO_QUERY_SOURCE_CONFIG
+extern unsigned gle_sm_link_is_authenticated(uint16_t);
+extern unsigned gle_sm_link_is_encrypted(uint16_t);
+static int query_source_authorized(void)
+{
+    if(osal_in_interrupt())return 0;
+    unsigned key=osal_irq_lock();
+    int authorized=stage==16 && device_server.seen && !device_server.down &&
+        mailbox.connected && !mailbox.down && device_server.parent==mailbox.conn_id &&
+        ws63_native_llcp_parent_alive(native_acb,generation) &&
+        gle_sm_link_is_authenticated(native_acb)==1 && gle_sm_link_is_encrypted(native_acb)==1;
+    osal_irq_restore(key);
+    return authorized;
+}
+#endif
 static uint8_t access_method(void *u,uint16_t handle)
 { (void)u;
+#ifdef WS63_AUDIO_QUERY_SOURCE_CONFIG
+    if(!query_source_authorized())return 0x0c;
+#endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
     return audio_service_session_access(handle);
 #else
@@ -1319,6 +1337,9 @@ static uint8_t access_method(void *u,uint16_t handle)
 }
 static uint8_t unsupported_method(void *u,uint16_t h,int cmd,const uint8_t *p,uint16_t n,uint8_t *reply,uint16_t *length)
 { (void)u;
+#ifdef WS63_AUDIO_QUERY_SOURCE_CONFIG
+    if(!query_source_authorized())return 0x0c;
+#endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
     return audio_service_session_method(h,cmd,p,n,reply,length);
 #else
@@ -2289,6 +2310,11 @@ void ws63_audio_control_poll(void *unused)
         audio_iob_lifecycle_bind(native_acb,native_role,generation);
 #endif
 #ifdef WS63_AUDIO_QUERY_RESPONDER
+#ifdef WS63_AUDIO_QUERY_SOURCE_CONFIG
+        r=audio_service_session_bind_local_source(lcid,generation);
+        if(r!=AUDIO_OK) { fail("query_source_bind",(unsigned)r);return; }
+        osal_printk("[AUDIOCTRL] QUERY_SOURCE_BOUND generation=%u lcid=%u ap=1 irq=0\r\n",generation,lcid);
+#endif
         stage=16;deadline=t+15000;
 #else
         ssapc_find_structure_param_t find={.type=SSAP_FIND_TYPE_PRIMARY_SERVICE,.start_hdl=1,.end_hdl=0xffff};

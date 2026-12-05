@@ -58,6 +58,41 @@ static void reset(void)
     watched_result=begin_result=AUDIO_OK;quiet_result=AUDIO_E_BUSY;admitted=0;
 }
 static sle_addr_t peer(void){sle_addr_t p={.type=0};memcpy(p.addr,pcm_peer,6);return p;}
+#ifdef WS63_AUDIO_QUERY_SOURCE_CONFIG
+static int parent_live;
+static unsigned link_auth, link_encryption, security_checks;
+int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t gen)
+{ assert(locks && acb==3 && gen==generation);return parent_live; }
+unsigned gle_sm_link_is_authenticated(uint16_t acb)
+{ assert(locks && parent_live && acb==3);++security_checks;return link_auth; }
+unsigned gle_sm_link_is_encrypted(uint16_t acb)
+{ assert(locks && parent_live && link_auth && acb==3);++security_checks;return link_encryption; }
+static void exercise_source_security(void)
+{
+    reset();
+    native_acb=3;
+    stage=16;
+    assert(!query_source_authorized() && !security_checks);
+    device_server.seen=mailbox.connected=1;
+    device_server.parent=mailbox.conn_id=17;
+    assert(!query_source_authorized() && !security_checks);
+    parent_live=1;
+    assert(!query_source_authorized() && security_checks==1);
+    link_auth=1;
+    assert(!query_source_authorized() && security_checks==3);
+    link_encryption=1;
+    assert(query_source_authorized() && security_checks==5);
+    irq=1;
+    assert(!query_source_authorized() && security_checks==5);
+    irq=0;
+    device_server.down=1;
+    assert(!query_source_authorized() && security_checks==5);
+    device_server.down=0;
+    mailbox.conn_id=18;
+    assert(!query_source_authorized() && security_checks==5);
+    reset();
+}
+#endif
 #ifdef WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU
 static void exercise_server_mtu(void)
 {
@@ -215,6 +250,9 @@ int main(void)
     connection(17,&p,SLE_ACB_STATE_DISCONNECTED,0,16);
     query_paired(17,&p,0);assert(responder.foreign==3 && responder.paired==1);
     stage=98;query_responder_report();assert(responder.reported && responder.disconnect_reason==16);
+#endif
+#ifdef WS63_AUDIO_QUERY_SOURCE_CONFIG
+    exercise_source_security();
 #endif
     puts("Known-peer server MODEL PASS: actual helper/callback; no full poll/radio/SSAP/PCM acceptance");return 0;
 }

@@ -40,6 +40,9 @@ typedef struct {
 } audio_as_owner;
 audio_result audio_as_owner_open(audio_as_owner *,uint32_t generation,uint16_t method,
     uint16_t maximum_sdu,uint8_t local_media,uint8_t peer_media);
+/* Pre-channel AP1 CONFIGURE/RELEASE. No remote media identity is required. */
+audio_result audio_as_owner_open_local(audio_as_owner *,uint32_t generation,uint16_t method,
+    uint16_t maximum_sdu,uint8_t local_media);
 /* BUSY retains the whole owner while queued/inflight/associated work exists. */
 audio_result audio_as_owner_close(audio_as_owner *);
 audio_result audio_as_owner_channel_backend(audio_as_owner *,uint32_t,audio_as_channel_admit,void *);

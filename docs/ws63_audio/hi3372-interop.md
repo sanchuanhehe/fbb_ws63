@@ -1,5 +1,11 @@
 # 方格 Hi3372 DK 与 WS63 单播 PCM 互通记录
 
+## 309 的本地音源 CONFIGURE 候选
+
+启用 `--query-source-config` 时，309 在单端 MTU 交换及同代次 SSAP、LLCP 绑定之后，用原厂已注册的 0605/1017 方法初始化本地音源。方法入口核查连接归属、Controller 当前父连接、鉴权和加密状态。只有本地 AP1 接受正式 CONFIGURE 和预通道 RELEASE，配置提交仍由原有方法响应所有者处理。AP2 缺少独立验证的远端源实例，OPEN 仍等待真实通道后端。已有只读发现固件可作为对照。
+
+候选目录 `artifacts/ws63-audio/build-fangge-source-config-309-20261205-r1/` 包含复现命令 `driver-command.json` 和最终调用审计。签名应用 SHA-256 `0ba30dd109d757210e4af3f7b2b637085dc722b19c46ede72129618bf870cec1`。五项相关主机测试及 WS63 SDK 构建通过。主机测试对 Controller 活性、鉴权及加密取值使用夹具。沙箱中的 LeakSanitizer 无法执行，因此主机复验保留 ASan 和 UBSan并关闭漏检。该候选的实板 CONFIGURE、ISO 和 PCM 均待执行。
+
 目标端是方格 Hi3372 DK 和经定向耦合器连接 E310 的 WS63（J-Link 23121309）。首个格式为 16 kHz、16 位有符号小端、单声道，每 10 ms 产生 320 B。发现阶段源时长为零。发现、已鉴权连接、0605/0606 服务、兼容 PCM 配置、ISO 数据路径、正式回调和数字消费各自保留证据。
 
 ## 开发板与下载口

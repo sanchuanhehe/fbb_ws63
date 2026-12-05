@@ -116,6 +116,17 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
                 if("$ENV{WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU}" STREQUAL "1")
                     list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU=1)
                 endif()
+                if("$ENV{WS63_AUDIO_QUERY_SOURCE_CONFIG}" STREQUAL "1")
+                    if(NOT "$ENV{WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU}" STREQUAL "1" OR
+                       NOT "$ENV{WS63_AUDIO_SERVICE_CONFIG}" STREQUAL "1" OR
+                       NOT "$ENV{WS63_AUDIO_SERVICE_CHANNEL}" STREQUAL "1" OR
+                       NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1")
+                        message(FATAL_ERROR "Source CONFIGURE requires passive MTU and the existing audio session")
+                    endif()
+                    list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_QUERY_SOURCE_CONFIG=1)
+                    set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_service_session.c
+                        APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_SOURCE_CONFIG=1)
+                endif()
                 set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_service_properties.c ${WS63_AUDIO_DIR}/platform/ws63_native_ssap.c
                     APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_RESPONDER=1)
             endif()

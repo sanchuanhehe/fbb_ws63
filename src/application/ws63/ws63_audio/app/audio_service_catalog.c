@@ -185,6 +185,15 @@ audio_result audio_service_catalog_methods(uint16_t *local,uint16_t *peer)
     if(!catalog.active || !catalog.reported || catalog.phase!=3)return AUDIO_E_BUSY;
     *local=catalog.local_method;*peer=catalog.method;return AUDIO_OK;
 }
+audio_result audio_service_catalog_local_method(uint16_t lcid,uint32_t generation,uint16_t *method)
+{
+    if(!method)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt() || catalog.task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(!catalog.active || !catalog.reported || !catalog.local_method)return AUDIO_E_STATE;
+    if(catalog.generation!=generation || catalog.lcid!=lcid)return AUDIO_E_STALE;
+    *method=catalog.local_method;
+    return AUDIO_OK;
+}
 audio_result audio_service_catalog_events(uint16_t *local,uint16_t *peer)
 {
     if(!local || !peer)return AUDIO_E_ARGUMENT;

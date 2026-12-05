@@ -1,16 +1,22 @@
 #include "audio_service_owner.h"
 #include <string.h>
 
-audio_result audio_as_owner_open(audio_as_owner *s,uint32_t gen,uint16_t method,uint16_t max,
+static audio_result owner_open(audio_as_owner *s,uint32_t gen,uint16_t method,uint16_t max,
     uint8_t local,uint8_t peer)
 {
-    if(!s || !gen || !method || !local || !peer)return AUDIO_E_ARGUMENT;
+    if(!s || !gen || !method || !local)return AUDIO_E_ARGUMENT;
     if(!audio_as_pcm_maximum_supported(max))return AUDIO_E_UNSUPPORTED;
     if(s->active)return AUDIO_E_BUSY;
     if(gen<=s->generation)return AUDIO_E_STALE;
     memset(s,0,sizeof(*s));s->generation=gen;s->method=method;s->maximum=max;
     s->local_media=local;s->peer_media=peer;s->active=1;return AUDIO_OK;
 }
+audio_result audio_as_owner_open(audio_as_owner *s,uint32_t gen,uint16_t method,uint16_t max,
+    uint8_t local,uint8_t peer)
+{ return peer ? owner_open(s,gen,method,max,local,peer) : AUDIO_E_ARGUMENT; }
+audio_result audio_as_owner_open_local(audio_as_owner *s,uint32_t gen,uint16_t method,uint16_t max,
+    uint8_t local)
+{ return owner_open(s,gen,method,max,local,0); }
 audio_result audio_as_owner_close(audio_as_owner *s)
 {
     if(!s)return AUDIO_E_ARGUMENT;
@@ -138,6 +144,8 @@ uint8_t audio_as_owner_method(audio_as_owner *s,uint32_t gen,uint16_t handle,int
         if(audio_as_next(&it,&entry)!=AUDIO_OK)return 3;
         audio_as_outcome outcome={0};unsigned index=entry.id==1?0u:1u;
         if(entry.id!=1 && entry.id!=2)outcome.code=4;
+        else if(!s->peer_media && (index || (req.opcode!=AUDIO_AS_CONFIGURE && req.opcode!=AUDIO_AS_RELEASE)))
+            outcome.code=12;
         else if((s->associated&(1u<<index)) && req.opcode!=AUDIO_AS_RELEASE &&
                 req.opcode!=AUDIO_AS_START && req.opcode!=AUDIO_AS_STOP)outcome.code=12;
         else if((s->queued || s->inflight) && (s->request.mask&(1u<<index)))outcome.code=12;

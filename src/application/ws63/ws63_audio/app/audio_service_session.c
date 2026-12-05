@@ -435,6 +435,23 @@ static audio_result session_bind(uint16_t lcid,uint32_t generation,uint8_t media
 }
 audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_t media)
 { return session_bind(lcid,generation,media,NULL,0,NULL); }
+#ifdef WS63_AUDIO_QUERY_SOURCE_CONFIG
+audio_result __attribute__((noinline)) audio_service_session_bind_local_source(uint16_t lcid,uint32_t generation)
+{
+    if(osal_in_interrupt() || (session_task && session_task!=osal_get_current_tid()))return AUDIO_E_CONTEXT;
+    if(owner.active || channel.bound)return AUDIO_E_BUSY;
+    uint16_t method;
+    audio_result r=audio_service_catalog_local_method(lcid,generation,&method);
+    if(r!=AUDIO_OK)return r;
+    r=audio_as_owner_open_local(&owner,generation,method,AUDIO_WS63_PCM_CAPACITY,audio_service_session_media());
+    if(r!=AUDIO_OK)return r;
+    memset(&peer,0,sizeof(peer));
+    peer.lcid=lcid;
+    recovery_lcid=lcid;
+    session_task=osal_get_current_tid();
+    return AUDIO_OK;
+}
+#endif
 audio_result audio_service_session_bind_peer(uint16_t lcid,uint32_t generation,uint8_t media,
     const audio_as_peer_selection *selection,uint32_t revision,const audio_pcm_format *format)
 {
