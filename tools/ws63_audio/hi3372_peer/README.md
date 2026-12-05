@@ -111,4 +111,19 @@ ASAN_OPTIONS=detect_leaks=0 /tmp/hi3372-peer-connect-test
 
 主机运行真实 C 的筛选和连接状态转换，原厂 API、时间与回调由夹具提供。覆盖错误地址、截断、缺服务或表 89、单向用途、失败扫描、拒绝、超时、迟到、错误连接号、远端先断和断开超时。实际 SDK 构建、签名镜像、反汇编及四个原厂库的身份见 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-connect-309-r1/`。本轮没有烧录，本候选的跨芯片已连接回调与后续服务交互均待实板验证。
 
+## 准备直接烧录的扇区及核对读回
+
+`flash_span.py` 只读本地文件，依赖 Python 3 和同目录的 `fota.py`。输入为已识别方格板的完整原 ACPU 分区、签名候选及冻结的候选 SHA-256。它复核两份镜像头和正文摘要，把候选最后一个扇区内超出签名镜像的字节从原板备份复制回来。输出含候选和原始的完整擦除范围、物理偏移、大小和两个摘要。工具本身不连接探针、擦写或复位设备。
+
+```sh
+root=artifacts/ws63-audio
+backup="$root/hi3372-peer-profile-20261205/original-acpu/acpu-partition.bin"
+candidate="$root/hi3372-peer-sdk-20261205/native-connect-309-r1/application_signed.bin"
+hash=bf339ce773b4ee31563aa8f459e3cb6fda448bc6ddd6dbf7082c56cad6e466ec
+python3 tools/ws63_audio/hi3372_peer/flash_span.py "$backup" "$candidate" "$hash" \
+  --prepare "$root/hi3372-connect-nor-span-rebuild"
+```
+
+写后以同一输入运行 `--compare candidate --readback 路径`，恢复后使用 `--compare original`。每个读回文件必须是从物理偏移 0x2d000 开始的完整操作区。可以多次指定 `--readback` 分别核对独立读回文件，采集路径、缓存状态与复位回执需由设备操作日志证明。读取长度或任意字节不同即失败。
+
 同工具关闭新开关后，在 `native-seek-r4-default-check-1/` 重建。应用原文及签名文件均与冻结 r4 的 SHA-256 一致。新候选签名 SHA-256 为 `bf339ce773b4ee31563aa8f459e3cb6fda448bc6ddd6dbf7082c56cad6e466ec`。本 ELF 的连接记录地址为 `0x60006c34`，原始发现记录为 `0x6000e598`、2252 字节，换固件后按新 ELF 重查。
