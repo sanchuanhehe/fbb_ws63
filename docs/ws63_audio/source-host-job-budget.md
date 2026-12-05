@@ -8595,6 +8595,11 @@ python3 tools/ws63_audio/source_distribution_evidence.py \
 未执行的回调。附录证据为
 `artifacts/ws63-audio/rx-host-only-software-20261205/prepared-ordinal-t301-timer.json`，
 SHA-256 `4c08a7d6cd72c6b487812bf939b497a124998747c3e13c23990e51fd7b11692e`。
+同一轮可匹配确切 RX 目标、代次与 timer token 的 5 条保留迟派发中，
+Host arm 发生在 RX 目标后 1002～2127 µs。旧记录没有保存当时独立源
+lane 的状态，尚不能把这些样本归因于下面的空闲源 lane 分支。
+参见同目录的 `late-r1-before.json`，SHA-256
+`84f464e5f4ab13ca5052d01a36dd97258961cdf5bfc3e48ac5936b5373afbc84`。
 
 入口覆盖原先在独立源 timer 空闲时连 Host-only arm 也拒绝提前。
 模型先执行独立源回调，保留更晚的 Host-only arm，再提交更早的已持有 RX。
@@ -8615,11 +8620,17 @@ arm 继续先把原绝对源目标保存到独立 lane。原生 stop/start 失�
 
 Clang ASan／UBSan 1735 项和工具 1913 项通过。原逻辑的两个失败模型用例
 及修复后的全量结果均保存在 `artifacts/ws63-audio/rx-host-only-software-20261205/`。
+首个 SDK 的链接审计发现，编译器在 RX 函数仍保留一个未走到的源 hint
+调用点。初版镜像和失败输出保存于 `rx-host-only-sdk-20261205/` 及
+`build-rx-host-only-node1-20261205/`。将临近 Host IRQ 的保护作为独立参数，
+使 RX 使用固定的普通启动模式，沿用原链接检查。
 
 ```sh
 e=artifacts/ws63-audio/rx-host-only-software-20261205
 PYTHONPATH=tools/ws63_audio python3 "$e/timer-review.py" > /tmp/ws63-t301-timer-review.json
 cmp "$e/prepared-ordinal-t301-timer.json" /tmp/ws63-t301-timer-review.json
+PYTHONPATH=tools/ws63_audio python3 "$e/late-r1-review.py" > /tmp/ws63-rx-late-before.json
+cmp "$e/late-r1-before.json" /tmp/ws63-rx-late-before.json
 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build \
   --output-on-failure -R '^source_deadline_(independent_native_lease|suppresses_fired_target)$'
 ```

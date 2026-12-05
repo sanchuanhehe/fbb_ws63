@@ -177,11 +177,11 @@ audio_result ws63_native_deadline_ensure(uint32_t generation)
     osal_irq_restore(key);
     return r==AUDIO_E_BUSY?ws63_native_deadline_begin(generation):r;
 }
-typedef enum { ARM_NORMAL,ARM_SOURCE_HINT,ARM_PRESERVE_FUTURE,ARM_ADVANCE_HOST } deadline_arm_mode;
+typedef enum { ARM_NORMAL,ARM_SOURCE_HINT,ARM_PRESERVE_FUTURE } deadline_arm_mode;
 enum { MINIMUM_ARM_US=50 };
 
 static inline __attribute__((always_inline)) audio_result deadline_arm_locked(deadline_state *d,uint32_t generation,
-    uint64_t due,timer_callback_t callback,deadline_arm_mode mode)
+    uint64_t due,timer_callback_t callback,deadline_arm_mode mode,unsigned preserve_host_irq)
 {
 #ifndef WS63_AUDIO_SOURCE_IRQ_ENTRY
     (void)generation;
@@ -205,7 +205,7 @@ static inline __attribute__((always_inline)) audio_result deadline_arm_locked(de
         /* An RX target can replace a Host-only wake while the source lane is
          * idle. Leave a due or imminent old IRQ live: the timer's minimum
          * duration would otherwise risk postponing work already about to run. */
-        if(mode==ARM_ADVANCE_HOST && (!now || d->due<=now || d->due-now<=MINIMUM_ARM_US))
+        if(preserve_host_irq && (!now || d->due<=now || d->due-now<=MINIMUM_ARM_US))
             return AUDIO_E_BUSY;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
         uint64_t sampled=now;
@@ -299,7 +299,7 @@ static inline __attribute__((always_inline)) audio_result deadline_at(uint32_t g
         else if(due>now && due-now>deadline.maximum_us)r=AUDIO_E_ARGUMENT;
         else r=deadline_stop_locked(&source_deadline);
 #endif
-        if(r==AUDIO_OK)r=deadline_arm_locked(&deadline,generation,due,expired,source?ARM_SOURCE_HINT:ARM_NORMAL);
+        if(r==AUDIO_OK)r=deadline_arm_locked(&deadline,generation,due,expired,source?ARM_SOURCE_HINT:ARM_NORMAL,0);
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
         if(r==AUDIO_OK)deadline.carries_source=(unsigned)source;
 #endif
@@ -319,7 +319,7 @@ static __attribute__((noinline)) audio_result cover_shared_source(uint32_t gener
      * Never displace a different obligation already running on that lane. */
     if(source_deadline.stats.armed)
         return source_deadline.due==deadline.due?AUDIO_OK:AUDIO_E_BUSY;
-    return deadline_arm_locked(&source_deadline,generation,deadline.due,source_expired,ARM_PRESERVE_FUTURE);
+    return deadline_arm_locked(&source_deadline,generation,deadline.due,source_expired,ARM_PRESERVE_FUTURE,0);
 }
 
 audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due)
@@ -335,8 +335,7 @@ audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due)
         unsigned shared=deadline.stats.armed && deadline.carries_source;
         unsigned host_only=deadline.stats.armed && !shared && !source_deadline.stats.armed;
         if(shared)r=cover_shared_source(generation);
-        if(r==AUDIO_OK)r=deadline_arm_locked(&deadline,generation,due,expired,
-            host_only?ARM_ADVANCE_HOST:ARM_NORMAL);
+        if(r==AUDIO_OK)r=deadline_arm_locked(&deadline,generation,due,expired,ARM_NORMAL,host_only);
         if(r==AUDIO_OK) {
             deadline.carries_source=0;
             if(shared && deadline.stats.rx_entry_splits<UINT32_MAX)++deadline.stats.rx_entry_splits;
@@ -366,7 +365,7 @@ audio_result ws63_native_deadline_prearm_source(uint32_t generation,uint64_t due
             r=source_deadline.stats.armed?AUDIO_E_BUSY:AUDIO_OK;
             if(r==AUDIO_OK)deadline.carries_source=1;
         }
-        else r=deadline_arm_locked(&source_deadline,generation,due,source_expired,ARM_NORMAL);
+        else r=deadline_arm_locked(&source_deadline,generation,due,source_expired,ARM_NORMAL,0);
     }
     osal_irq_restore(key);return r;
 }
@@ -393,7 +392,7 @@ static __attribute__((noinline)) audio_result deadline_roll_source_locked(uint32
         }
         else {
             int replacing=!source->stats.armed || source->due!=next;
-            r=deadline_arm_locked(source,generation,next,source_expired,ARM_NORMAL);
+            r=deadline_arm_locked(source,generation,next,source_expired,ARM_NORMAL,0);
             if(r==AUDIO_OK && replacing && source->stats.cadence_arms!=UINT32_MAX)
                 ++source->stats.cadence_arms;
         }
@@ -434,8 +433,8 @@ audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_
                 r=deadline_stop_locked(&source_deadline);
                 shared=1;
             }
-            else r=deadline_arm_locked(&source_deadline,generation,source_due,source_expired,ARM_SOURCE_HINT);
-            if(r==AUDIO_OK)r=host_due?deadline_arm_locked(&deadline,generation,host_due,expired,ARM_NORMAL):
+            else r=deadline_arm_locked(&source_deadline,generation,source_due,source_expired,ARM_SOURCE_HINT,0);
+            if(r==AUDIO_OK)r=host_due?deadline_arm_locked(&deadline,generation,host_due,expired,ARM_NORMAL,0):
                 deadline_stop_locked(&deadline);
             if(r==AUDIO_OK)deadline.carries_source=shared;
         }
