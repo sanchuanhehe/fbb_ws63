@@ -1,5 +1,6 @@
 """Bounded device/image scope counterexamples; no hardware access."""
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,6 +12,24 @@ import periodic_native_snapshot as snapshots
 
 
 class CouplerScope(unittest.TestCase):
+    def test_peer_announce_scope_checks_server_pair_and_erase_extent(self):
+        image, package = b'i' * 4097, b'p'
+        server = {'node': 2, 'files': {'ws63-audio-sign.bin': hashlib.sha256(image).hexdigest(),
+                                       'ws63-audio-app.fwpkg': hashlib.sha256(package).hexdigest()}}
+        profile = {'source_commit': 'f4cd0eaeccb016180056ef7ecea5e29dcb7172ce',
+                   'application_begin': c.BEGIN, 'images': [server]}
+        with tempfile.TemporaryDirectory() as td, patch.object(c, 'ROOT', Path(td)):
+            config = Path(td) / 'tools/ws63_audio/configs/device-server-query.json'
+            config.parent.mkdir(parents=True)
+            config.write_text(json.dumps(profile))
+            self.assertEqual(c.peer_announcer_contract(image, package), (c.BEGIN, c.BEGIN + 8192))
+            for bad_image, bad_package in ((b'changed', package), (image, b'changed')):
+                with self.assertRaises(ValueError):
+                    c.peer_announcer_contract(bad_image, bad_package)
+            config.write_text(json.dumps(dict(profile, images=[dict(server, node=1)])))
+            with self.assertRaises(ValueError):
+                c.peer_announcer_contract(image, package)
+
     def test_repaired_scope_does_not_replace_original_contract(self):
         data=b'repaired candidate';package=b'exact repaired loader package'
         digest=hashlib.sha256(data).hexdigest();ph=hashlib.sha256(package).hexdigest()

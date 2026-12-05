@@ -10034,3 +10034,12 @@ and creates one report. It does not access devices, flash or reset boards.
   tested peer's submission count. Adapter expiry and native queued expiry
   remain separate. Output is a new JSON file. It reads files and performs no
   device access, flash or reset.
+
+Hi3372 对端发现的 WS63 广播固件
+使用 configs/device-server-query.json 中已在两块 WS63 验证过的 f4cd0eae node2。
+下列命令会用 nRESET 和独占串口烧写耦合板 23121309 的应用区 [0x230000,0x3b0000)。
+依赖 pyserial、已配置的 OpenOCD、hisiflash 及该构建的原签名镜像与 FWPKG。新输出目录
+保存固件与下载器哈希、设备映射、复位及串口烧写回执。烧写前核对现装应用和备份。
+实际广播发布 0605/0606 和用途位图；此固件的接入策略仍限定已知对端，媒体源时长为零。
+
+python3 tools/iso_probe/serial_flash.py 23121309 artifacts/ws63-audio/build-server-retired-output-node2-20261123-r1 NEW_OUTPUT --entry ws63-audio --peer-announcer --baud 230400 --flasher PATH_TO_HISIFLASH

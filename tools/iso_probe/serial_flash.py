@@ -30,24 +30,35 @@ def main():
                    help="explicit existing hisiflash executable; checked before nRESET")
     p.add_argument("--entry", choices=["iso-probe", "ws63-audio"], default="iso-probe",
                    help="select existing diagnostic or formal audio package name")
-    p.add_argument('--coupler-rf', action='store_true',
+    scope = p.add_mutually_exclusive_group()
+    scope.add_argument('--coupler-rf', action='store_true',
                    help='explicit authorized301/309 audio scope; exact frozen candidate and FWPKG only')
+    scope.add_argument('--peer-announcer', action='store_true',
+                       help='install the frozen standard audio discovery server on coupler board 23121309')
     p.add_argument('--coupler-rf-repaired',action='store_true',help='explicit newly authorized8db candidates and3d8000 end; requires --coupler-rf')
     args = p.parse_args()
     if args.coupler_rf_repaired and not args.coupler_rf:p.error('repaired scope requires explicit coupler selection')
-    if args.serial == '23121309' and not args.coupler_rf:
-        p.error('309 requires explicit authorized --coupler-rf scope')
+    use_coupler_uart = args.coupler_rf or args.peer_announcer
+    if args.serial == '23121309' and not use_coupler_uart:
+        p.error('309 requires an explicit coupler firmware scope')
+    if args.peer_announcer and (args.serial != '23121309' or args.entry != 'ws63-audio'):
+        p.error('peer announcer requires 23121309 and the ws63-audio entry')
     if args.coupler_rf and (args.serial not in ('23121301','23121309') or args.entry != 'ws63-audio'):
         p.error('coupler scope is audio301/309 only')
     package = (args.build / (args.entry + "-app.fwpkg")).resolve()
     image = args.build / (args.entry + "-sign.bin")
     if not package.is_file() or not image.is_file() or not (0 < image.stat().st_size <= 0x240000):
         p.error("Missing package or image exceeds the confirmed application partition")
-    if args.coupler_rf:
+    if use_coupler_uart:
         sys.path.insert(0, str(ROOT/'tools/ws63_audio'))
-        from coupler_rf import mapping as coupler_mapping, serial_package_contract
-        try:serial_package_contract(image.read_bytes(), package.read_bytes(),repaired=args.coupler_rf_repaired)
-        except ValueError as error:p.error(str(error))
+        from coupler_rf import mapping as coupler_mapping, serial_package_contract, peer_announcer_contract
+        try:
+            if args.peer_announcer:
+                app_begin, app_end = peer_announcer_contract(image.read_bytes(), package.read_bytes())
+            else:
+                serial_package_contract(image.read_bytes(), package.read_bytes(), repaired=args.coupler_rf_repaired)
+        except ValueError as error:
+            p.error(str(error))
     hs = ROOT.parent / "hs-openocd/output/openocd-linux-x64"
     flasher = args.flasher.resolve()
     if not flasher.is_file() or not os.access(flasher, os.X_OK):
@@ -55,7 +66,7 @@ def main():
     if not (hs / "openocd").is_file() or not os.access(hs / "openocd", os.X_OK):
         p.error("OpenOCD executable unavailable; no reset performed")
     args.output.mkdir(parents=True, exist_ok=False)
-    mapping = coupler_mapping(args.output) if args.coupler_rf else load_devices(args.output)
+    mapping = coupler_mapping(args.output) if use_coupler_uart else load_devices(args.output)
     reset = [str(hs / "openocd"), "-s", str(hs), "-f", "jlink.cfg", "-c",
              f"adapter serial {args.serial}; adapter speed 4000; gdb_port disabled; "
              "tcl_port disabled; telnet_port disabled; set WS63_FLASH 0; "
@@ -76,6 +87,9 @@ def main():
     if args.coupler_rf:
         metadata.update(coupler_rf=True, application_begin=0x230000, application_end=0x3d8000 if args.coupler_rf_repaired else 0x3d6000,
                         candidate_and_package_contract='exact frozen8db91df31' if args.coupler_rf_repaired else 'exact frozen9ecfbd1b; default device scope unchanged')
+    if args.peer_announcer:
+        metadata.update(peer_announcer=True, application_begin=app_begin, application_end=app_end,
+                        candidate_and_package_contract='f4cd0eae node2 standard advertising and SSAP query')
     def save():
         (args.output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     with reset_log.open("wb") as log, (args.output / "flash.log").open("wb") as output:

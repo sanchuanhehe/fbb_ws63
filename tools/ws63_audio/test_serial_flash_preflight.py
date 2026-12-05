@@ -25,7 +25,9 @@ class SerialFlashPreflight(unittest.TestCase):
     def test309_requires_explicit_audio_scope_before_device_access(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);build,out=self.setup_files(root);m=module()
-            for extra in ([],['--entry','iso-probe','--coupler-rf'],['--entry','ws63-audio','--coupler-rf']):
+            for extra in ([],['--entry','iso-probe','--coupler-rf'],['--entry','ws63-audio','--coupler-rf'],
+                          ['--peer-announcer'],['--entry','ws63-audio','--peer-announcer'],
+                          ['--entry','ws63-audio','--peer-announcer','--coupler-rf']):
                 argv=['serial_flash','23121309',str(build),str(out),*extra]
                 with patch.object(sys,'argv',argv),patch.object(m,'load_devices') as devices,patch.object(m.subprocess,'Popen') as processes,contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit) as result:
                     m.main()

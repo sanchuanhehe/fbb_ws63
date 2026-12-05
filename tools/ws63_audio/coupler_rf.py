@@ -75,6 +75,23 @@ def serial_package_contract(image, package, *, repaired=False):
     return digest
 
 
+def peer_announcer_contract(image, package):
+    """The 3372 discovery trial reuses the exact, previously tested 0605/0606 server."""
+    profile = json.loads((ROOT / 'tools/ws63_audio/configs/device-server-query.json').read_text())
+    if profile['source_commit'] != 'f4cd0eaeccb016180056ef7ecea5e29dcb7172ce':
+        raise ValueError('unexpected standard discovery server revision')
+    servers = [entry for entry in profile['images'] if entry['node'] == 2]
+    if len(servers) != 1 or profile['application_begin'] != BEGIN:
+        raise ValueError('expected one server in the application partition')
+    for data, name in ((image, 'ws63-audio-sign.bin'), (package, 'ws63-audio-app.fwpkg')):
+        if hashlib.sha256(data).hexdigest() != servers[0]['files'][name]:
+            raise ValueError('discovery server hash mismatch: ' + name)
+    end = BEGIN + ((len(image) + 4095) & ~4095)
+    if not BEGIN < end <= REPAIRED_END:
+        raise ValueError('server exceeds the backed-up application interval')
+    return BEGIN, end
+
+
 def prepared_precontrol(before, boot_id, actual):
     """Select the original quiet precontrol; cleanup may also have a postcontrol.
 
