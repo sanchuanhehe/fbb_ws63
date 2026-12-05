@@ -52,11 +52,14 @@ NATIVE_CONTROLLER_FIXED_ELF = '7fe3dc0e0e7ce328a4a535ccfbfadc292b2ee0a6fb21e8da0
 NATIVE_CONTROLLER_FIXED_SIGNED = '875b17f52c7b06399bba30004f28c3832e1747e4dce62c9463580bd8872f2371'
 NATIVE_OPEN_ELF = 'db7a80a8c99f0dc57162d20fa76865aa622f541c1508c67dedb524151d95ea7e'
 NATIVE_OPEN_SIGNED = '6ea3775c360a6ff93ee5cc596f15506245b2ed60c8075b52cdcc9273fec83e43'
+NATIVE_MEMBER_HCI_ELF = '1b0842e9fc6aafc20abd45d7111ecf9836a2f05fa8a43c361b6c63fc7f3ba056'
+NATIVE_MEMBER_HCI_SIGNED = 'c9e9b1e86774c87e2fbac9e931024dd297c7406dee483966bc2a320fc6b48d41'
+NATIVE_OPEN_IMAGES = (NATIVE_OPEN_SIGNED, NATIVE_MEMBER_HCI_SIGNED)
 CONTROLLER_CROSS_IMAGES = (NATIVE_CONTROLLER_CROSS_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED)
 CONTROLLER_IMAGES = (NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NATIVE_CONTROLLER_RESULT_SIGNED,
-                     *CONTROLLER_CROSS_IMAGES, NATIVE_CONTROLLER_FIXED_SIGNED, NATIVE_OPEN_SIGNED)
+                     *CONTROLLER_CROSS_IMAGES, NATIVE_CONTROLLER_FIXED_SIGNED, *NATIVE_OPEN_IMAGES)
 CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result', 'native-controller-transport',
-                      'native-controller-fixed', 'native-open')
+                      'native-controller-fixed', 'native-open', 'native-member-hci')
 DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', *CONTROLLER_LAYOUTS)
 SOURCE_LAYOUTS = ('source-identity', *DUPLEX_LAYOUTS)
 CONFIGURATION_LAYOUTS = ('configuration', *SOURCE_LAYOUTS)
@@ -130,6 +133,10 @@ def service_release(elf):
         return ServiceRelease('native-open', NATIVE_OPEN_SIGNED, 1167216,
             'b22b7c0c483ab7774d3dcdec4f781db7d2851cbca573f67233acefa958ae2762',
             '781d51bb049a5df999f0db270d1bfa2117ba8129e31bb2409593eb3d2eef48d3', 0x11d000)
+    if identity == NATIVE_MEMBER_HCI_ELF:
+        return ServiceRelease('native-member-hci', NATIVE_MEMBER_HCI_SIGNED, 1167600,
+            '07c3e68c3b211336b316ccb6c504ad531a99d07a34ae1cf8b728120997233100',
+            '4549b61fe53aad58b059c22b40d9fffed4549b968cfad14f0027d484d727e669', 0x11e000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -359,6 +366,36 @@ def native_member_record(data):
     return dict(initialized=True, **dict(zip(names.split(), values, strict=True)))
 
 
+def native_member_hci_record(data):
+    header, row = struct.Struct('<9I'), struct.Struct('<IHHBB8s2x')
+    if len(data) != header.size + 24*row.size:
+        raise ValueError('invalid member HCI journal size')
+    if not any(data):
+        return dict(initialized=False)
+    magic, version, size, generation, conn, set_id, handle, used, overflow = header.unpack_from(data)
+    if ((magic, version, size) != (0x484d4350, 1, len(data)) or not generation or not 0 <= used <= 24
+            or (overflow and used != 24) or any(data[header.size + used*row.size:])):
+        raise ValueError('invalid member HCI journal header or unused records')
+    stages = ('queue', 'send', 'send_return', 'ingress', 'retire', 'member_callback')
+    entries = []
+    for i in range(used):
+        detail, opcode, length, stage, captured, prefix = row.unpack_from(data, header.size + i*row.size)
+        is_security = opcode in (0x9c28, 0x1c28)
+        if (not 1 <= stage <= len(stages) or (stage==6) != (opcode==0) or
+            opcode not in (0,0x9c28,0x1c28,0xa812,0x2812,0x2803,0x280f) or
+            captured > min(length, len(prefix)) or (is_security and captured) or any(prefix[captured:])):
+            raise ValueError('invalid member HCI journal entry')
+        item = dict(stage=stages[stage-1], opcode=opcode, length=length, detail=detail,
+                    prefix=prefix[:captured].hex())
+        if stage==4:
+            item.update(event_type=detail & 0xffff, status=detail >> 16)
+        elif stage==6:
+            item.update(member_state=detail & 0xff, reason=detail >> 8)
+        entries.append(item)
+    return dict(initialized=True, generation=generation, conn=conn, set=set_id, handle=handle,
+                overflow=overflow, complete=not overflow, entries=entries)
+
+
 def records_for(layout):
     records = [('discovery', decode_discovery), ('connection', decode_connection)]
     if layout in ('services', *CAPABILITY_LAYOUTS):
@@ -377,8 +414,10 @@ def records_for(layout):
         records.append(('native-group', native_group_record))
     if layout in CONTROLLER_LAYOUTS:
         records.append(('native-controller', native_controller_record))
-    if layout == 'native-open':
+    if layout in ('native-open', 'native-member-hci'):
         records.extend((('native-open', native_open_record), ('native-member', native_member_record)))
+    if layout == 'native-member-hci':
+        records.append(('native-member-hci', native_member_hci_record))
     return records
 
 

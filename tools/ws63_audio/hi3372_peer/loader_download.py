@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from flash_span import SECTOR, START, check_readback, images, sha
-from loader_upload import APPLICATION_WINDOWS, CAP_SPAN, CONFIG_SPAN, CONTROLLER_SPAN, SOURCE_SPAN, SPAN
+from loader_upload import APPLICATION_WINDOWS, CAP_SPAN, CONFIG_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, SOURCE_SPAN, SPAN
 
 XIP = 0x70000000
 LOADER = "17bdfb240dc2e5b8ff5dbaa0c98b60adb1355c2ca467c6dfe03608a1775c8d03"
@@ -47,18 +47,20 @@ def package_image(package, image, window=SPAN):
     return image
 
 
-PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN}
+PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN,
+                  MEMBER_TRACE_SPAN: CONTROLLER_SPAN}
 RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-309-r1",
                     CONFIG_SPAN: "native-caps-309-r1", SOURCE_SPAN: "native-configure-source-309-r2",
-                    CONTROLLER_SPAN: "native-iso-group-309-r2"}
+                    CONTROLLER_SPAN: "native-iso-group-309-r2", MEMBER_TRACE_SPAN: "native-open-309-r1"}
 RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
 
 
 def controller_followup(profiles, candidate):
     digest = sha(candidate)
     for name in ("native-controller-group-309-r2", "native-controller-group-309-r3", "native-controller-group-309-r4",
-                 "native-controller-group-309-r5", "native-controller-group-309-r6", "native-open-309-r1"):
-        if profiles[name]["signed_sha256"] == digest:
+                 "native-controller-group-309-r5", "native-controller-group-309-r6", "native-open-309-r1",
+                 "native-member-hci-309-r1"):
+        if profiles.get(name, {}).get("signed_sha256") == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
 
@@ -102,14 +104,14 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
     target = profiles[name]
     required(len(candidate) == target["signed_bytes"], "wrong signed release length")
     original, installed = images(backup, candidate, target["signed_sha256"])
-    same_window = from_source or from_duplex or from_native_parent or from_controller_group
+    same_window = from_source or from_duplex or from_native_parent or (from_controller_group and not target.get("extra_sector"))
     expected_windows = {"native-caps-309-r1": CAP_SPAN, "native-configure-source-309-r2": CONFIG_SPAN,
                         "native-publish-source-309-r2": SOURCE_SPAN, "native-configure-sink-309-r2": SOURCE_SPAN,
                         "native-parent-10ms-r1": SOURCE_SPAN, "native-iso-group-309-r2": SOURCE_SPAN,
                         "native-controller-group-309-r1": CONTROLLER_SPAN, "native-controller-group-309-r2": CONTROLLER_SPAN,
                         "native-controller-group-309-r3": CONTROLLER_SPAN, "native-controller-group-309-r4": CONTROLLER_SPAN,
                         "native-controller-group-309-r5": CONTROLLER_SPAN, "native-controller-group-309-r6": CONTROLLER_SPAN,
-                        "native-open-309-r1": CONTROLLER_SPAN}
+                        "native-open-309-r1": CONTROLLER_SPAN, "native-member-hci-309-r1": MEMBER_TRACE_SPAN}
     window = expected_windows.get(name, SPAN)
     required(len(original) == window, "release differs from its fixed erase window")
     if predecessor is None:
@@ -391,7 +393,9 @@ def main():
                                'native-publish-source-309-r2' if args.from_source else None)
     if args.from_controller_group:
         profiles = json.loads(RELEASES.read_text())
-        same_window_predecessor = profiles[controller_followup(profiles, candidate)]["predecessor"]
+        profile = profiles[controller_followup(profiles, candidate)]
+        if not profile.get("extra_sector"):
+            same_window_predecessor = profile["predecessor"]
     parent_window = window if same_window_predecessor else PARENT_WINDOWS.get(window, SPAN)
     expanded = window > SPAN
     if args.command == "prepare":

@@ -6,7 +6,7 @@ from pathlib import Path
 from compare_capabilities import review as review_capabilities
 from compare_services import sha, ws63_events
 from compare_source_identity import review as review_source
-from observe_3372 import DUPLEX_SIGNED, NATIVE_OPEN_SIGNED, sink_configuration_record
+from observe_3372 import DUPLEX_SIGNED, NATIVE_OPEN_IMAGES, sink_configuration_record
 
 
 def compare_sink_reply(uart, station, record, media, *, open_trial=False):
@@ -85,7 +85,7 @@ def review(trial, expected_image=DUPLEX_SIGNED):
         raise ValueError('WS63 UART changed during verification')
     raw_uart, station = uart[window:], source['services']['ws63_to_hi3372']
     outcome = compare_sink_reply(raw_uart, station, sink, source['publisher']['media'],
-                                 open_trial=expected_image==NATIVE_OPEN_SIGNED)
+                                 open_trial=expected_image in NATIVE_OPEN_IMAGES)
     retirement = retire_control(raw_uart, station, link)
     return dict(result, outcome=outcome, retirement=retirement,
                 confirmed=outcome=='duplex_configuration_confirmed' and retirement['confirmed'])

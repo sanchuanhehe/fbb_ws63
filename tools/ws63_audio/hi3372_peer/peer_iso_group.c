@@ -119,6 +119,52 @@ _Static_assert(sizeof(controller)==336 && offsetof(typeof(controller),sent_len)=
 
 static uint16_t read16(const uint8_t *data) { return (uint16_t)(data[0] | (uint16_t)(data[1] << 8)); }
 
+#ifdef HI3372_TRACE_MEMBER_HCI
+enum {
+    MEMBER_TRACE_LIMIT=24, MEMBER_SECURITY_HOST=0x9c28, MEMBER_SECURITY_DLI=0x1c28,
+    MEMBER_CREATE_HOST=0xa812, MEMBER_CREATE_DLI=0x2812,
+    MEMBER_STANDARD_CREATE=0x2803, MEMBER_OTHER_CREATE=0x280f,
+    MEMBER_TRACE_QUEUE=1, MEMBER_TRACE_SEND, MEMBER_TRACE_SENT, MEMBER_TRACE_INGRESS, MEMBER_TRACE_RETIRE,
+    MEMBER_TRACE_CALLBACK
+};
+typedef struct {
+    uint32_t detail;
+    uint16_t opcode, length;
+    uint8_t stage, captured, prefix[8];
+} member_trace_row;
+static struct {
+    uint32_t magic, version, size, generation, conn, set, handle, used, overflow;
+    member_trace_row entries[MEMBER_TRACE_LIMIT];
+} member_trace __asm__("hi3372_pcm_member_hci_record") __attribute__((used));
+_Static_assert(sizeof(member_trace_row)==20 && sizeof(member_trace)==516,"member HCI trace ABI");
+
+/* Every writer holds the original wrapper's IRQ guard. Only format, status,
+ * identity and the non-secret create command body can enter the journal. */
+static bool member_trace_opcode(uint16_t opcode)
+{
+    return member_trace.generation && (opcode==MEMBER_SECURITY_HOST || opcode==MEMBER_SECURITY_DLI ||
+           opcode==MEMBER_CREATE_HOST || opcode==MEMBER_CREATE_DLI ||
+           opcode==MEMBER_STANDARD_CREATE || opcode==MEMBER_OTHER_CREATE);
+}
+
+static void member_trace_locked(uint8_t stage,uint16_t opcode,const uint8_t *bytes,uint16_t length,uint32_t detail)
+{
+    if (member_trace.used==MEMBER_TRACE_LIMIT) {
+        if (member_trace.overflow!=UINT32_MAX) ++member_trace.overflow;
+        return;
+    }
+    member_trace_row *row=&member_trace.entries[member_trace.used++];
+    row->opcode=opcode;
+    row->stage=stage;
+    row->length=length;
+    row->detail=detail;
+    if (bytes && opcode!=MEMBER_SECURITY_HOST && opcode!=MEMBER_SECURITY_DLI) {
+        row->captured=length<sizeof(row->prefix)?length:sizeof(row->prefix);
+        memcpy(row->prefix,bytes,row->captured);
+    }
+}
+#endif
+
 static void command_sample(native_command_result *sample, const uint8_t *body, uint16_t length, uint32_t reason)
 {
     if (sample->events==UINT32_MAX) return;
@@ -137,9 +183,18 @@ static void command_sample(native_command_result *sample, const uint8_t *body, u
 uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
 {
     native_transport_tx *sample=NULL;
+#ifdef HI3372_TRACE_MEMBER_HCI
+    uint16_t traced_opcode=0;
+#endif
     if (wire && length>=6 && wire[0]==0xa1 && read16(wire+3)==length-5) {
         uint16_t opcode=read16(wire+1);
         unsigned irq=osal_irq_lock();
+#ifdef HI3372_TRACE_MEMBER_HCI
+        if (member_trace_opcode(opcode)) {
+            traced_opcode=opcode;
+            member_trace_locked(MEMBER_TRACE_SEND,opcode,wire+5,length-5,wire[0]);
+        }
+#endif
         if (wire[5]==record.set) {
             if (opcode==SET_GROUP_OPCODE && controller.set_len) sample=&controller.set_transport;
             if (opcode==0x2804 && controller.remove_len) sample=&controller.remove_transport;
@@ -155,6 +210,13 @@ uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
         osal_irq_restore(irq);
     }
     uint32_t rc=__real_hci_data_send(wire,length);
+#ifdef HI3372_TRACE_MEMBER_HCI
+    if (traced_opcode) {
+        unsigned irq=osal_irq_lock();
+        member_trace_locked(MEMBER_TRACE_SENT,traced_opcode,NULL,length,rc);
+        osal_irq_restore(irq);
+    }
+#endif
     if (sample) {
         unsigned irq=osal_irq_lock();
         if (sample->returns!=UINT32_MAX) {
@@ -179,6 +241,13 @@ void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_even
                 command_sample(&controller.set_ingress,wire+4,length,read16(wire));
             if (opcode==0x2804 && controller.remove_transport.calls)
                 command_sample(&controller.remove_ingress,wire+4,length,read16(wire));
+#ifdef HI3372_TRACE_MEMBER_HCI
+            uint16_t event_type=read16(wire);
+            if (length>=4 && (event_type==1 || event_type==2) && member_trace_opcode(opcode)) {
+                uint32_t detail=event_type | ((uint32_t)wire[7]<<16);
+                member_trace_locked(MEMBER_TRACE_INGRESS,opcode,wire+4,length,detail);
+            }
+#endif
             osal_irq_restore(irq);
         }
     }
@@ -202,6 +271,10 @@ void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t len
                 observed=&controller.remove_result;
         }
         if (observed) command_sample(observed,payload,length,reason);
+#ifdef HI3372_TRACE_MEMBER_HCI
+        if (member_trace_opcode(opcode))
+            member_trace_locked(MEMBER_TRACE_RETIRE,opcode,payload,length,reason);
+#endif
         osal_irq_restore(irq);
     }
     __real_gle_hci_command_remove(command,payload,length,reason);
@@ -216,6 +289,10 @@ void __wrap_gle_hci_cmd_send_proc(void *command, const uint8_t *payload, uint16_
         const uint8_t *header = command;
         uint16_t opcode = read16(header + 4);
         unsigned irq = osal_irq_lock();
+#ifdef HI3372_TRACE_MEMBER_HCI
+        if (member_trace_opcode(opcode))
+            member_trace_locked(MEMBER_TRACE_QUEUE,opcode,payload,length,owner);
+#endif
         if (record.phase == GROUP_PROGRAMMING && opcode == SET_GROUP_OPCODE && owner == record.set && payload[0] == record.set) {
             uint16_t host_length = length;
 #ifdef HI3372_NATIVE_FIXED_GROUP
@@ -326,6 +403,9 @@ static void member_state(uint8_t set, uint8_t type, const uint8_t *info, uint8_t
         } else {
             member_receipt.last_state=state;
             member_receipt.last_reason=reason;
+#ifdef HI3372_TRACE_MEMBER_HCI
+            member_trace_locked(MEMBER_TRACE_CALLBACK,0,NULL,0,(uint32_t)state | ((uint32_t)reason<<8));
+#endif
             if (state==MEMBER_UP && !reason) ++member_receipt.up;
             else if (state==MEMBER_DOWN) ++member_receipt.down;
             else if (state==MEMBER_FAILED) ++member_receipt.failed;
@@ -447,6 +527,15 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
     member_receipt.id=member.id;
     member_receipt.handle=controller.member_handle;
     member_receipt.create_rc=UINT32_MAX;
+#ifdef HI3372_TRACE_MEMBER_HCI
+    member_trace.magic=0x484d4350;
+    member_trace.version=1;
+    member_trace.size=sizeof(member_trace);
+    member_trace.generation=generation;
+    member_trace.conn=conn;
+    member_trace.set=set;
+    member_trace.handle=controller.member_handle;
+#endif
     osal_irq_restore(irq);
 
     uint32_t rc=sle_iso_create_member_connection(GROUP_UNICAST,set,1,&member,0);

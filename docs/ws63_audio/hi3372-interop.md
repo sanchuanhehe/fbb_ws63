@@ -144,7 +144,13 @@ sha256sum "$trial/flash3372/after.bin"
 
 T/XS 10003-2025 附录 A 将 `0x0b` 定义为指令不允许，`0x0f` 为无效的指令参数。此处 `0x0b` 来自成员回调。当前固件的原始 DLI 过滤只覆盖组设置和删除，创建及可能先行的安全配置尚无对应的原始发送和事件记录。该轮双向 PCM 及 IQ 为零。源码、首次工具 ABI 解码失败及按匹配 ELF 修正缓存基址后的完整判读分别保留，入口为 `artifacts/ws63-audio/hi3372-peer-air-native-open-20261206-r1/independent-open-abi-r1.json`。
 
-固定 ACPU ELF 的 `gle_aa_iso_create_member` 在 `0x70116100..0x7011610a` 将命令字 `0x0062a812` 交给原厂发送器，打包体在 `0x701160c8..0x701160e8` 多一个方式字节。建立流程 `gle_iso_establish_connections_handle+0x7c..0xd6` 在所需安全阶段先走 `gle_aa_iso_enable_encryption`，其命令字为 `0x00119c28`。固定 BT 镜像的已定位标准创建指令 `0x2803` 登记在 `0x74ef0`，单成员体为 6 B，解包入口 `0x4d71e`。这证明两侧存在不同入口和格式，尚需获取真实运行时命令顺序、原始状态以及 ROM／专用入口分派，才能定位哪一条先拒绝。禁止仅凭这些字节替换命令或跳过密钥与成员身份流程。
+固定 ACPU ELF 的 `gle_aa_iso_create_member` 在 `0x70116100..0x7011610a` 将命令字 `0x0062a812` 交给原厂发送器，单成员体在 `0x701160c8..0x701160e8` 写入额外方式字段。建立流程 `gle_iso_establish_connections_handle+0x7c..0xd6` 在所需安全阶段先走 `gle_aa_iso_enable_encryption`，其命令字为 `0x00119c28`。同版 `gle_hci_internal_command_send+0x6..0x1e` 为这两类命令取低 15 位，`gle_hci_command_encode_send_tl+0x1c..0x2a` 写 DLI 命令 `0x2812` 和 `0x1c28`。两种命令均在固定 BT 镜像登记，其中 `0x2812` 的单成员体为 7 B，状态机 `0x14a..0x14c` 注册处理程序 `0x5349c`。标准创建 `0x2803` 在 `0x74ef0` 登记单成员 6 B 体，解包入口 `0x4d71e`，代码不把它与原厂 `0x2812` 混用。
+
+固定 `0x2812` 处理程序调用 `0x52fe2` 校验，前置检查从组对象偏移 38 读状态，若 `(state | 2) != 2` 返回 `0x0b`。这只是候选分支，成员回调给出的 `0x0b` 尚未归到 `0x1c28`、`0x2812` 或该检查。下一轮应先比较 Host 命令排队、真实 DLI 发送及原始状态，保留原厂安全和成员身份流程。
+
+同版 `libsle_service.a`（`cb8a73d3…`）的原厂路径提供独立线索。`ssf_as_client.c.obj::sle_as_asmc_operation_result_callback+0xc42` 先调用 `sle_iso_start_member_label_delivery`，随后 `sle_as_iso_label_report_cbk+0x19a` 才调用成员创建（方式 0）。原厂 Host 栈 `gle_aa_iso_set_label` 发送 DLI `0x280f`。初始组状态 `0x149` 中对应 `0x52ef8`，成功路径 `0x52f50..0x52f5a` 调用 `fsm_trans_state_ext` 将组推进到 `0x14a`，该状态才登记 `0x2812`。当前 OPEN 候选缺少这一标签流程，已证实调用次序不同。这个差异与本轮症状相符，具体原始拒绝路径以隔离追踪为准。静态证据位于 `hi3372-peer-air-native-open-20261206-r1/stock-member-sequence/` 与 `controller-group-state.asm`。
+
+追踪候选沿用同一 309 固件、同样的双向 CONFIGURE、OPEN、成员和 RELEASE 入口。单次开窗独立保存原始 DLI 顺序，既有状态和参数不变。新增记录为 516 B，最多 24 条。安全相关命令只保留去载荷的元数据。应用签名 `c9e9b1e86774c87e2fbac9e931024dd297c7406dee483966bc2a320fc6b48d41`，ELF `1b0842e9fc6aafc20abd45d7111ecf9836a2f05fa8a43c361b6c63fc7f3ba056`。该候选超出旧的 285 扇区窗口 240 B，只增加一个已备份的 4 KiB 扇区。原厂签名 P2 loader 单独读回扩展扇区，和原备份完全一致。候选未增加无线轮次或 PCM 时长，固定范围见 `artifacts/ws63-audio/hi3372-peer-air-native-member-hci-20261206-r1/plan.json`。
 
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 

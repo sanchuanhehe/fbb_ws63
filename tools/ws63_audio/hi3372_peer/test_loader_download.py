@@ -9,7 +9,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from loader_download import (
-    START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, XIP, FOTA, SAMPLE, ERASED, d2_ready, download_command,
+    START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, XIP, FOTA, SAMPLE, ERASED,
+    d2_ready, download_command,
     prepare, release_spans, scratch_test, transmit,
 )
 
@@ -128,7 +129,7 @@ class Downloads(unittest.TestCase):
         self.assertEqual(m.offset, CAP_SPAN)
         command = download_command(False, CAP_SPAN + 4096)
         self.assertEqual(struct.unpack_from("<II",command,12),(CAP_SPAN+4096,)*2)
-        for window, scratch in ((CONTROLLER_SPAN + 4096, False), (SPAN + 4096, False), (CAP_SPAN, True)):
+        for window, scratch in ((MEMBER_TRACE_SPAN + 4096, False), (SPAN + 4096, False), (CAP_SPAN, True)):
             with self.assertRaisesRegex(ValueError, "unknown download window"):
                 download_command(scratch, window)
 

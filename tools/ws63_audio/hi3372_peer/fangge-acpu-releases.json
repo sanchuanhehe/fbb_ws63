@@ -73,5 +73,12 @@
     "predecessor_window_sha256": "b22b7c0c483ab7774d3dcdec4f781db7d2851cbca573f67233acefa958ae2762",
     "signed_bytes": 1167216,
     "signed_sha256": "6ea3775c360a6ff93ee5cc596f15506245b2ed60c8075b52cdcc9273fec83e43"
+  },
+  "native-member-hci-309-r1": {
+    "predecessor": "native-open-309-r1",
+    "predecessor_window_sha256": "781d51bb049a5df999f0db270d1bfa2117ba8129e31bb2409593eb3d2eef48d3",
+    "extra_sector": true,
+    "signed_bytes": 1167600,
+    "signed_sha256": "c9e9b1e86774c87e2fbac9e931024dd297c7406dee483966bc2a320fc6b48d41"
   }
 }

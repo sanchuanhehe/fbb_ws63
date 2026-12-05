@@ -2,11 +2,26 @@ import struct
 import unittest
 
 from compare_native_parent import inspect_auth, inspect_controller, inspect_group, inspect_open, inspect_parent, native_command_result
-from observe_3372 import native_member_record, native_open_record
+from observe_3372 import native_member_hci_record, native_member_record, native_open_record
 from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_member_hci_trace_keeps_security_metadata_but_rejects_bytes(self):
+        def journal(rows, overflow=0):
+            header = struct.pack('<9I', 0x484d4350, 1, 516, 1, 7, 8, 0xa2, len(rows), overflow)
+            return (header + b''.join(struct.pack('<IHHBB8s2x', *row) for row in rows)).ljust(516, b'\0')
+        rows = [(161, 0x1c28, 27, 2, 0, b''), (0x0b0001, 0x1c28, 4, 4, 0, b''),
+                (161, 0x2812, 7, 2, 7, bytes.fromhex('080001a2000100'))]
+        trace = native_member_hci_record(journal(rows))
+        self.assertTrue(trace['complete'])
+        self.assertEqual([entry['prefix'] for entry in trace['entries']], ['', '', '080001a2000100'])
+        self.assertEqual(trace['entries'][1]['detail'], 0x0b0001)
+        self.assertEqual((trace['entries'][1]['event_type'], trace['entries'][1]['status']), (1, 0x0b))
+        with self.assertRaises(ValueError):
+            native_member_hci_record(journal([(161, 0x1c28, 27, 2, 1, b'x')]))
+        self.assertFalse(native_member_hci_record(journal([rows[0]]*24, overflow=1))['complete'])
+
     def test_open_reply_cannot_substitute_for_member_or_retirement(self):
         record = struct.pack('<15I3I6s2x3I6s2x', 0x414f4350, 1, 100, 1, 0, 7, 42, 1, 2, 0, 0, 1, 1, 1, 1,
                              0, 1, 6, bytes.fromhex('020201000200'), 0, 1, 6, bytes.fromhex('050201000200'))

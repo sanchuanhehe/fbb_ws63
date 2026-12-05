@@ -117,12 +117,18 @@ if {$::env(PEER_STAGE) eq "boot"} {
             dump_image [file join $::env(READOUT) native-parent.bin] 0x60007b44 44
             dump_image [file join $::env(READOUT) native-group.bin] 0x600060f0 68
             dump_image [file join $::env(READOUT) native-controller.bin] 0x60007b70 192
-        } elseif {$::env(PEER_LAYOUT) eq "native-open"} {
-            dump_image [file join $::env(READOUT) discovery.bin] 0x6000ef18 2252
+        } elseif {$::env(PEER_LAYOUT) in {"native-open" "native-member-hci"}} {
+            if {$::env(PEER_LAYOUT) eq "native-member-hci"} {
+                lassign {0x6000f118 0x6000fc78} discovery cache
+                dump_image [file join $::env(READOUT) native-member-hci.bin] 0x6000aa04 516
+            } else {
+                lassign {0x6000ef18 0x6000fa78} discovery cache
+            }
+            dump_image [file join $::env(READOUT) discovery.bin] $discovery 2252
             dump_image [file join $::env(READOUT) connection.bin] 0x60006f30 96
             dump_image [file join $::env(READOUT) services.bin] 0x60006704 144
             dump_image [file join $::env(READOUT) capabilities.bin] 0x60006cdc 96
-            dump_image [file join $::env(READOUT) peer-cache.bin] 0x6000fa78 1732
+            dump_image [file join $::env(READOUT) peer-cache.bin] $cache 1732
             dump_image [file join $::env(READOUT) configuration.bin] 0x6000626c 124
             dump_image [file join $::env(READOUT) source-identity.bin] 0x600067d4 92
             dump_image [file join $::env(READOUT) sink-configuration.bin] 0x60006e54 84

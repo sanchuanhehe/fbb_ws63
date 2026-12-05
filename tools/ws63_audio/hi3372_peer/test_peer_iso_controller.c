@@ -14,11 +14,40 @@ static unsigned host_retires, commands, completions, clocks, transport_calls, in
 #ifdef HI3372_NATIVE_OPEN_CONTROL
 enum { MEMBER_FIXTURE_OK, MEMBER_FIXTURE_NO_INGRESS, MEMBER_FIXTURE_FOREIGN, MEMBER_FIXTURE_KEEP_ROW };
 static unsigned member_case, member_requests;
+#ifdef HI3372_TRACE_MEMBER_HCI
+static void member_command_boundaries(void)
+{
+    uint8_t secret_body[27];
+    memset(secret_body,0xa7,sizeof(secret_body)); /* synthetic marker, never retained */
+    uint8_t frame[32]={0xa1,0x28,0x1c,27,0};
+    memcpy(frame+5,secret_body,sizeof(secret_body));
+    uint8_t node_header[28]={[4]=0x28,[5]=0x9c};
+    __wrap_gle_hci_cmd_send_proc(node_header,secret_body,sizeof(secret_body),0);
+    assert(__wrap_hci_data_send(frame,sizeof(frame))==0);
+    uint8_t raw[]={1,0,4,0,0x28,0x1c,1,0x0b};
+    native_event_message event={.begin=raw,.end=raw+sizeof(raw)};
+    __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+    __wrap_gle_hci_command_remove(node_header,secret_body,sizeof(secret_body),0x0b);
+    assert(member_trace.used==5 && member_trace.entries[3].detail==0x0b0001);
+    for (unsigned i=0;i<member_trace.used;++i) {
+        assert(!member_trace.entries[i].captured);
+        assert(!memcmp(member_trace.entries[i].prefix,(uint8_t[8]){0},8));
+    }
+    uint8_t create[]={0xa1,0x12,0x28,7,0,8,0,1,5,1,1,0};
+    assert(!__wrap_hci_data_send(create,sizeof(create)));
+    assert(member_trace.entries[5].captured==7 &&
+           !memcmp(member_trace.entries[5].prefix,create+5,7));
+}
+#endif
+
 uint32_t sle_iso_create_member_connection(uint8_t type,uint8_t set,uint8_t count,
                                          const native_group_member *member,uint8_t group_mode)
 {
     assert(type==0 && set==8 && count==1 && member->parent==1 && member->id==0 && group_mode==0);
     ++member_requests;
+#ifdef HI3372_TRACE_MEMBER_HCI
+    member_command_boundaries();
+#endif
     node[17]=6;
     node[20]=1;
     node[21]=0;
@@ -59,6 +88,11 @@ static void exercise_member(const audio_as_sle_qos *qos)
     bool retired=member_case==MEMBER_FIXTURE_OK;
     assert(hi3372_peer_iso_member_retire(7,1)==retired);
     assert(hi3372_peer_iso_group_retire(7,1)==retired && live!=retired);
+#ifdef HI3372_TRACE_MEMBER_HCI
+    unsigned initial=member_trace.used;
+    for (unsigned i=0;i<MEMBER_TRACE_LIMIT;++i) member_trace_locked(MEMBER_TRACE_SENT,MEMBER_CREATE_DLI,NULL,0,0);
+    assert(member_trace.used==MEMBER_TRACE_LIMIT && member_trace.overflow==initial);
+#endif
 }
 #endif
 
@@ -106,6 +140,12 @@ uint32_t sle_iso_register_callbacks(const native_iso_callbacks *table)
 }
 void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t length,uint32_t owner)
 {
+#ifdef HI3372_TRACE_MEMBER_HCI
+    if (command && read16((uint8_t *)command+4)==MEMBER_SECURITY_HOST) {
+        assert(body && length==27 && owner==0);
+        return;
+    }
+#endif
     assert(command && body && length && owner==8);
     if (((uint8_t *)command)[4]==SET_OPCODE_LOW && mode!=WRONG_PROFILE_COUNT) {
 #ifdef HI3372_NATIVE_FIXED_GROUP
