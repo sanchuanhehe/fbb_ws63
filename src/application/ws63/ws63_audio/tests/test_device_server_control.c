@@ -2,6 +2,7 @@
  * modeled. No claim of authentication, arbitrary incoming peer or PCM. */
 #include <assert.h>
 #include <stdio.h>
+#include <stdarg.h>
 #define WS63_AUDIO_CONTROL_NODE 2
 #define WS63_AUDIO_PCM_SESSION 1
 #define WS63_AUDIO_SERVICE_PROPERTIES 1
@@ -16,12 +17,22 @@ static unsigned irq,locks,watch_calls,begin_calls,foreign_calls,property_calls,p
 static int admitted;
 static uint64_t clock_us=1000000;
 static audio_result watched_result,begin_result,quiet_result;
+static char reject_log[384];
 unsigned osal_irq_lock(void){return locks++;}
 void osal_irq_restore(unsigned key){assert(locks==key+1);locks=key;}
 int osal_in_interrupt(void){return (int)irq;}
 long osal_get_current_tid(void){return 15;}
 uint64_t uapi_tcxo_get_us(void){return clock_us;}
-int osal_printk(const char *format,...){(void)format;assert(!irq && !locks);++prints;return 0;}
+int osal_printk(const char *format,...)
+{
+    assert(!irq && !locks);++prints;
+    if(strstr(format,"DEVICE_SERVER_REJECT")) {
+        va_list args;va_start(args,format);
+        int n=vsnprintf(reject_log,sizeof(reject_log),format,args);va_end(args);
+        assert(n>=0 && (size_t)n<sizeof(reject_log));
+    }
+    return 0;
+}
 void ws63_native_work_notify_control(void){assert(!locks);++wakes;}
 void ws63_device_discovery_report(void){assert(!irq && !locks);++radio_reports;}
 void ws63_device_discovery_connection_seen(void){assert(!locks);++foreign_calls;}
@@ -39,6 +50,7 @@ audio_result audio_service_properties_post_connection(uint16_t id,int connected,
 static void reset(void)
 {
     memset(&device_server,0,sizeof(device_server));memset(&mailbox,0,sizeof(mailbox));
+    memset(&device_server_reject,0,sizeof(device_server_reject));reject_log[0]='\0';
     fault_control_retired=0;stage=bound=attempt_acquired=pcm_attached=0;pcm_watch=0;generation=7;clock_us=1000000;irq=locks=watch_calls=begin_calls=foreign_calls=property_calls=prints=wakes=radio_reports=0;
     watched_result=begin_result=AUDIO_OK;quiet_result=AUDIO_E_BUSY;admitted=0;
 }
@@ -82,11 +94,27 @@ int main(void)
     connection(17,&p,SLE_ACB_STATE_DISCONNECTED,0,0);quiet_result=AUDIO_OK;
     assert(device_server_handoff()==AUDIO_E_STALE && device_server.phase==1);
     reset();assert(device_server_begin()==AUDIO_OK);admitted=1;p=peer();p.addr[5]^=1;
-    connection(18,&p,SLE_ACB_STATE_CONNECTED,0,0);
+    irq=1;before=prints;
+    connection(18,&p,SLE_ACB_STATE_CONNECTED,0,17);
     assert(!mailbox.connected && !property_calls && foreign_calls==1 && device_server.error==AUDIO_E_STATE);
+    assert(device_server_reject.seen && !device_server_reject.matches && !device_server_reject.radio_checked);
+    assert(!memcmp(device_server_reject.address,p.addr,6) && device_server_reject.generation==7);
+    assert(device_server_reject.id==18 && device_server_reject.link_reason==17 && device_server_reject.present);
+    char copied[32];
+    snprintf(copied,sizeof(copied),"address=%02x%02x%02x%02x%02x%02x",p.addr[0],p.addr[1],p.addr[2],p.addr[3],p.addr[4],p.addr[5]);
+    memset(p.addr,0,6);connection(23,&p,SLE_ACB_STATE_CONNECTED,0,5);
+    stage=99;device_server_rejection_report();assert(prints==before && !device_server_reject.reported);
+    irq=0;stage=14;device_server_rejection_report();assert(prints==before);
+    stage=99;device_server_rejection_report();device_server_rejection_report();
+    assert(prints==before+1 && strstr(reject_log,copied) && strstr(reject_log,"id=18 addr_present=1 type=0"));
+    assert(strstr(reject_log,"address_matches=0") && strstr(reject_log,"radio_checked=0") && strstr(reject_log,"link_reason=17"));
     reset();assert(device_server_begin()==AUDIO_OK);admitted=1;p=peer();p.type=1;
     connection(18,&p,SLE_ACB_STATE_CONNECTED,0,0);
     assert(!mailbox.connected && !property_calls && foreign_calls==1);
+    assert(device_server_reject.matches && device_server_reject.type==1 && !device_server_reject.radio_checked);
+    reset();assert(device_server_begin()==AUDIO_OK);admitted=1;
+    connection(18,NULL,SLE_ACB_STATE_CONNECTED,0,0);
+    assert(device_server_reject.seen && !device_server_reject.present && !mailbox.connected && !property_calls);
     sle_addr_t fixture={.type=0,.addr={2,0x63,0,0,0,1}};
     if(memcmp(fixture.addr,pcm_peer,sizeof(fixture.addr))) {
         reset();assert(device_server_begin()==AUDIO_OK);admitted=1;

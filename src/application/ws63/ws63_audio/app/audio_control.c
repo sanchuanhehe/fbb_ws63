@@ -107,6 +107,16 @@ static struct {
     uint16_t parent;
     uint8_t phase,seen,down,reported;
 } device_server;
+/* Single-boot query server. The callback address is borrowed only for the
+ * duration of the callback. Save the first rejected CONNECTED independently
+ * of the admitted parent and its native SSAP watch. */
+static struct {
+    uint32_t generation,link_reason;
+    uint16_t id;
+    uint8_t address[6],type,present,matches,phase,watch,radio_checked,radio_admitted;
+    uint8_t seen,reported;
+    audio_result error;
+} device_server_reject;
 #endif
 #ifdef WS63_AUDIO_SERVICE_DB
 #include "audio_service_catalog.h"
@@ -766,13 +776,16 @@ static __attribute__((noinline)) audio_result device_server_begin(void)
     if(r==AUDIO_OK)device_server.phase=1;
     return r;
 }
-static __attribute__((noinline)) int device_server_connection(uint16_t id,const sle_addr_t *peer,sle_acb_state_t state)
+static __attribute__((noinline)) int device_server_connection(uint16_t id,const sle_addr_t *peer,sle_acb_state_t state,
+    sle_disc_reason_t reason)
 {
     if(state!=SLE_ACB_STATE_CONNECTED && state!=SLE_ACB_STATE_DISCONNECTED)return 0;
     unsigned key=osal_irq_lock();
-    int match=peer && !peer->type && !memcmp(peer->addr,pcm_peer,6);
-    int valid=match && pcm_watch && device_server.phase &&
-        ws63_device_discovery_parent_admit(generation);
+    int address_matches=peer && !memcmp(peer->addr,pcm_peer,6);
+    int match=address_matches && !peer->type;
+    int radio_checked=match && pcm_watch && device_server.phase;
+    int radio_admitted=radio_checked && ws63_device_discovery_parent_admit(generation);
+    int valid=radio_admitted;
     if(state==SLE_ACB_STATE_CONNECTED) {
         if(!valid)device_server.error=AUDIO_E_STATE;
         else if(device_server.down || (device_server.seen && device_server.parent!=id))
@@ -788,10 +801,44 @@ static __attribute__((noinline)) int device_server_connection(uint16_t id,const 
     }
     /* Preserve a matching real disconnect for existing cleanup even after a
      * fault; the fault still prevents any new connection or handoff. */
-    if(state==SLE_ACB_STATE_CONNECTED)valid=valid && device_server.error==AUDIO_OK;
+    if(state==SLE_ACB_STATE_CONNECTED) {
+        valid=valid && device_server.error==AUDIO_OK;
+        if(!valid && !device_server_reject.seen) {
+            device_server_reject.generation=generation;
+            device_server_reject.link_reason=(uint32_t)reason;
+            device_server_reject.id=id;
+            device_server_reject.present=peer!=NULL;
+            if(peer) {
+                device_server_reject.type=peer->type;
+                memcpy(device_server_reject.address,peer->addr,sizeof(device_server_reject.address));
+            }
+            device_server_reject.matches=(uint8_t)address_matches;
+            device_server_reject.phase=device_server.phase;
+            device_server_reject.watch=pcm_watch!=0;
+            device_server_reject.radio_checked=(uint8_t)radio_checked;
+            device_server_reject.radio_admitted=(uint8_t)radio_admitted;
+            device_server_reject.error=device_server.error;
+            device_server_reject.seen=1;
+        }
+    }
     osal_irq_restore(key);
     if(!valid && state==SLE_ACB_STATE_CONNECTED)ws63_device_discovery_connection_seen();
     return valid;
+}
+static void device_server_rejection_report(void)
+{
+    if(stage!=99 || osal_in_interrupt())return;
+    unsigned key=osal_irq_lock();
+    int emit=device_server_reject.seen && !device_server_reject.reported;
+    if(emit)device_server_reject.reported=1;
+    osal_irq_restore(key);
+    if(!emit)return;
+    const uint8_t *a=device_server_reject.address;
+    osal_printk("[AUDIOCTRL] DEVICE_SERVER_REJECT version=1 generation=%u id=%u addr_present=%u type=%u address=%02x%02x%02x%02x%02x%02x address_matches=%u watch=%u phase=%u radio_checked=%u radio_admitted=%u admission_error=%d link_reason=%u irq=0\r\n",
+        device_server_reject.generation,device_server_reject.id,device_server_reject.present,device_server_reject.type,
+        a[0],a[1],a[2],a[3],a[4],a[5],device_server_reject.matches,device_server_reject.watch,
+        device_server_reject.phase,device_server_reject.radio_checked,device_server_reject.radio_admitted,
+        device_server_reject.error,device_server_reject.link_reason);
 }
 static __attribute__((noinline)) audio_result device_server_handoff(void)
 {
@@ -1028,7 +1075,7 @@ static void connection(uint16_t id,const sle_addr_t *address,sle_acb_state_t sta
 {
     (void)pair;
 #ifdef WS63_AUDIO_DEVICE_SERVER
-    if(!device_server_connection(id,address,state)) {control_event_ready();return;}
+    if(!device_server_connection(id,address,state,reason)) {control_event_ready();return;}
 #elif defined(WS63_AUDIO_DEVICE_DISCOVERY) && !defined(WS63_AUDIO_DEVICE_CONNECT)
     if(state==SLE_ACB_STATE_CONNECTED) {
         ws63_device_discovery_connection_seen();control_event_ready();return;
@@ -1690,6 +1737,7 @@ void ws63_audio_control_poll(void *unused)
         if(r==AUDIO_E_BUSY && stage!=99)return;
         device_server_report();
         if(r!=AUDIO_OK && r!=AUDIO_E_BUSY) {if(stage!=99)fail("device_server_radio",(unsigned)r);}
+        device_server_rejection_report();
         if(stage!=99 && r==AUDIO_OK && stage==14) {
             r=device_server_handoff();
             if(r==AUDIO_E_BUSY) {
