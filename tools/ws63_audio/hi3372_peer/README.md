@@ -61,3 +61,7 @@ python3 tools/ws63_audio/hi3372_peer/compare_discovery.py <309观察目录> <Hi3
 ```
 
 `artifacts/ws63-audio/hi3372-peer-sdk-20261205` 存放 stock 构建日志和三次候选构建。r1 的通用 SSF discovery 缺少 `saf_cdsm_encode_adv_data`。r2 链入同版本 SAF 并调用通用 SSF enable 后仍有未解析符号，详见其 build.log。r3 经 stock BMIC/BGS 单一所有者完成 ACPU 构建与签名。r4 原生 discovery 候选的签名应用 SHA-256 为 `07bf12e12644d3fbd57ff553b2bb2aace77eda0432a2cf6edf193b9f30d8cadd`，存于同目录的 `native-seek-r4`。其余未实际执行的阶段包括标准音频服务的实板读写验证、ISO 协商、正式 PCM 提交与接收、数字消费及资源退休，各阶段需分开验收。
+
+## Hi3372 单应用 FOTA 离线制包
+
+`fota.py` 需要 Linux、Python 3 及本机 headset SDK。它在临时目录运行 SDK 原版 LZMA 和制包工具，接受已冻结的应用镜像或带哈希的完整 ACPU 分区备份，输出独立目录中的产品升级包、构建日志和完整性校验 JSON。它不访问设备。命令、实测哈希、签名模式及板端准入条件见[产品 FOTA 记录](../../../docs/ws63_audio/hi3372-hid-fota.md)。
