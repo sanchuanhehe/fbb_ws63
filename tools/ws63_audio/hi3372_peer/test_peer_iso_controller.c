@@ -9,6 +9,7 @@ static const native_iso_callbacks *callbacks;
 static uint8_t node[68];
 static bool live;
 static unsigned host_retires, commands, completions, clocks, transport_calls, ingress_calls;
+#define SET_OPCODE_LOW (SET_GROUP_OPCODE & 0xff)
 
 unsigned osal_irq_lock(void) { return 0; }
 void osal_irq_restore(unsigned irq) { assert(!irq); }
@@ -55,12 +56,17 @@ uint32_t sle_iso_register_callbacks(const native_iso_callbacks *table)
 void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t length,uint32_t owner)
 {
     assert(command && body && length && owner==8);
-    if (((uint8_t *)command)[4]==1 && mode!=WRONG_PROFILE_COUNT) {
+    if (((uint8_t *)command)[4]==SET_OPCODE_LOW && mode!=WRONG_PROFILE_COUNT) {
+#ifdef HI3372_NATIVE_FIXED_GROUP
+        const uint8_t standard[]={8,0,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
+            0x40,1,0x40,1,0x47,1,0x47,1,0,0,0,0,0,0,3,3,1,1};
+#else
         const uint8_t standard[]={8,0x10,0x27,0,0x10,0x27,0,0,1,0,20,0,20,0,1,0,0x40,1,0x40,1,0,0};
+#endif
         assert(length==sizeof(standard) && !memcmp(body,standard,sizeof(standard)));
     }
     if (mode==SUCCESS || mode==SET_TIMEOUT) {
-        uint8_t frame[28]={0xa1,((uint8_t *)command)[4],0x28,(uint8_t)length,0};
+        uint8_t frame[TRANSPORT_WIRE]={0xa1,((uint8_t *)command)[4],0x28,(uint8_t)length,0};
         memcpy(frame+5,body,length);
         assert(__wrap_hci_data_send(frame,length+5)==0);
     }
@@ -89,22 +95,40 @@ bool __real_gle_dm_iso_update_group_info(uint8_t *group,uint16_t handle,uint8_t 
     node[18]=(uint8_t)members[0]; node[19]=(uint8_t)(members[0]>>8);
     return true;
 }
+#ifdef HI3372_NATIVE_FIXED_GROUP
+uint32_t sle_iso_set_group_param_v1(uint8_t type,uint8_t set,const native_group_profile *p,uint8_t count,
+#else
 uint32_t sle_iso_set_group_param_v2(uint8_t type,uint8_t set,const native_group_profile *p,uint8_t count,
+#endif
                                    const native_member_profile *m)
 {
     assert(callbacks && type==0 && set==8 && count==1 && p->tx_interval==10000 && p->rx_interval==10000);
-    assert(p->tx_latency==20 && p->rx_latency==20 && p->allocation==1 && !p->adaptation);
+    assert(p->allocation==1 && !p->adaptation);
     assert(!m->member && m->count==1 && m->qos->tx_max_sdu==320 && m->qos->rx_max_sdu==320);
+#ifdef HI3372_NATIVE_FIXED_GROUP
+    assert(p->group_interval==40 && p->tx_flush==1 && p->rx_flush==1);
+    assert(m->qos->tx_max_pdu==327 && m->qos->rx_max_pdu==327 && m->qos->events==1);
+    assert(!m->qos->tx_frame && !m->qos->rx_frame && !m->qos->tx_bw && !m->qos->rx_bw);
+    assert(!m->qos->tx_mcs && !m->qos->rx_mcs && m->qos->tx_pilot==3 && m->qos->rx_pilot==3);
+    assert(m->qos->tx_bn==1 && m->qos->rx_bn==1);
+    uint8_t body[]={8,0,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
+        0x40,1,0x40,1,0x47,1,0x47,1,0,0,0,0,0,0,3,3,1,1};
+    if (mode==WRONG_PROFILE_COUNT) body[15]=2;
+#else
+    assert(p->tx_latency==20 && p->rx_latency==20);
     assert(!m->qos->tx_rtn && !m->qos->rx_rtn);
-    if (mode==REQUEST_REFUSED) return 7;
-    uint8_t command[]={0,0,0,0,1,0x28};
     uint8_t body[]={8,0x10,0x27,0,0x10,0x27,0,0,1,0,20,0,20,0,1,1,0,0x40,1,0x40,1,0,0};
     if (mode==WRONG_PROFILE_COUNT) body[14]=2;
+#endif
+    if (mode==REQUEST_REFUSED) return 7;
+    uint8_t command[]={0,0,0,0,SET_OPCODE_LOW,0x28};
     __wrap_gle_hci_cmd_send_proc(command,body,sizeof(body),8);
+#ifndef HI3372_NATIVE_FIXED_GROUP
     assert(body[15]==1 && body[16]==0 && body[17]==0x40);
+#endif
     if (mode==SUCCESS) {
-        uint8_t native[28]={[4]=1,[5]=0x28,[24]=9};
-        uint8_t result[]={1,0x28,1,0,8,1,4,5,6,7,8,9,10,11};
+        uint8_t native[28]={[4]=SET_OPCODE_LOW,[5]=0x28,[24]=9};
+        uint8_t result[]={SET_OPCODE_LOW,0x28,1,0,8,1,4,5,6,7,8,9,10,11};
         __wrap_gle_hci_command_remove(native,result,sizeof(result),0);
         assert(!controller.set_result.events);
         native[24]=8;
@@ -154,6 +178,11 @@ int main(int argc,char **argv)
     audio_as_sle_qos qos={.set_id=8,.interval_us=10000,.transport_ms=20,.buffer_ms=40,.maximum_sdu=320};
     assert(hi3372_peer_iso_group_reserve(7,1));
     assert(!hi3372_peer_iso_group_program(8,1,&qos) && !commands);
+#ifdef HI3372_NATIVE_FIXED_GROUP
+    audio_as_sle_qos unsupported=qos;
+    unsupported.retransmissions=1;
+    assert(!hi3372_peer_iso_group_program(7,1,&unsupported) && !commands && !controller.generation);
+#endif
     bool programmed= mode==SUCCESS || mode==REMOVE_REJECTED || mode==NO_RETIREMENT;
     assert(hi3372_peer_iso_group_program(7,1,&qos)==programmed);
     assert(!hi3372_peer_iso_group_program(7,1,&qos));
@@ -165,26 +194,32 @@ int main(int argc,char **argv)
     assert(live != (released || mode==SET_REJECTED || mode==WRONG_PROFILE_COUNT));
     if (mode==SUCCESS) {
         assert(commands==2 && controller.group_handle==0x99 && controller.member_handle==0x105);
-        assert(controller.set_len==23 && controller.set_wire[17]==0x40 && controller.sent_wire[16]==0x40 &&
-               controller.sent_len==22 && controller.remove_set==8);
+        assert(controller.set_len==ORIGINAL_SET_WIRE && controller.sent_len==FORWARDED_SET_WIRE &&
+               controller.remove_set==8);
+#ifdef HI3372_NATIVE_FIXED_GROUP
+        assert(!memcmp(controller.set_wire,controller.sent_wire,FORWARDED_SET_WIRE) &&
+               controller.sent_wire[18]==0x40 && controller.sent_wire[13]==1);
+#else
+        assert(controller.set_wire[17]==0x40 && controller.sent_wire[16]==0x40 && controller.sent_wire[8]==1);
+#endif
         assert(completions==4 && controller.set_result.events==2 && !controller.set_result.reason &&
                controller.set_result.length==14 && controller.set_result.present && !controller.set_result.body[3] &&
                controller.set_result.body[11]==9);
         assert(controller.remove_result.events==1 && controller.remove_result.reason==6 &&
                controller.remove_result.length==1 && !controller.remove_result.present);
         assert(transport_calls==2 && controller.set_transport.calls==1 &&
-               controller.set_transport.returns==1 && controller.set_transport.length==27 &&
-               !controller.set_transport.first_rc && controller.set_transport.wire[13]==1 &&
+               controller.set_transport.returns==1 && controller.set_transport.length==FORWARDED_SET_WIRE+5 &&
+               !controller.set_transport.first_rc &&
                controller.remove_transport.calls==1 && controller.remove_transport.wire[5]==8);
     }
     if (mode==SET_TIMEOUT) {
-        uint8_t raw[]={0x02,0xab,8,0,1,0x28,1,0,8,1,5,1};
+        uint8_t raw[]={0x02,0xab,8,0,SET_OPCODE_LOW,0x28,1,0,8,1,5,1};
         native_event_message message={.begin=raw,.end=raw+sizeof(raw)-1};
         __wrap_hci_tl_gle_recv_event_proc(1,2,&message);
         assert(!controller.set_ingress.events);
         message.end=raw+sizeof(raw);
         __wrap_hci_tl_gle_recv_event_proc(1,2,&message);
-        uint8_t command[28]={[4]=1,[5]=0x28,[24]=8};
+        uint8_t command[28]={[4]=SET_OPCODE_LOW,[5]=0x28,[24]=8};
         __wrap_gle_hci_command_remove(command,raw+4,8,0);
         assert(ingress_calls==2 && completions==1 && controller.set_ingress.events==1 &&
                controller.set_ingress.reason==0xab02 && controller.set_result.events==1 &&

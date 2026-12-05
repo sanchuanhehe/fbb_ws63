@@ -117,3 +117,21 @@ class TestNativeParent(unittest.TestCase):
         self.assertTrue(inspect_controller(link, group, cross, allocation=1)['confirmed'])
         self.assertFalse(inspect_controller(link, group, dict(cross, set_transport=dict(tx, returns=0)),
                                             allocation=1)['confirmed'])
+
+    def test_fixed_controller_requires_stock_wire_and_native_member(self):
+        link = dict(local_conn=7, generation=1)
+        group = dict(set=8, group=0, phase=4, deinit_rc=0xffffffff, removes=1, host_gone=1)
+        body = '080010270010270001012800000100010001400140014701470100000000000003030101'
+        record = dict(initialized=True, version=5, generation=1, connection=7, role_rc=0, role=0, register_rc=0,
+                      set_rc=0, set_done=1, set_status=0, count=1, member=0, group_handle=0, member_handle=0x101,
+                      remove_rc=0, remove_done=1, remove_status=0, remove_len=1, remove_set=8, conflict=0,
+                      set_len=36, set_wire=body, sent_len=36, sent_wire=body,
+                      set_transport=dict(calls=1, length=41, returns=1, status=0, wire='a111282400'+body),
+                      set_result=dict(events=1, length=8, reason=0, prefix='1128010008010101'),
+                      remove_transport=dict(calls=1, length=6, returns=1, status=0, wire='a10428010008'),
+                      remove_result=dict(events=1, length=5, reason=0, prefix='0428010008'))
+        self.assertTrue(inspect_controller(link, group, record)['confirmed'])
+        bad = dict(record, set_result=dict(record['set_result'], prefix='0128010008010101'))
+        self.assertFalse(inspect_controller(link, group, bad)['confirmed'])
+        bad = dict(record, set_transport=dict(record['set_transport'], status=1))
+        self.assertFalse(inspect_controller(link, group, bad)['confirmed'])

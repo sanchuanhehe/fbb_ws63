@@ -117,18 +117,23 @@ if {$::env(PEER_STAGE) eq "boot"} {
             dump_image [file join $::env(READOUT) native-parent.bin] 0x60007b44 44
             dump_image [file join $::env(READOUT) native-group.bin] 0x600060f0 68
             dump_image [file join $::env(READOUT) native-controller.bin] 0x60007b70 192
-        } elseif {$::env(PEER_LAYOUT) eq "native-controller-transport"} {
-            dump_image [file join $::env(READOUT) discovery.bin] 0x6000ee18 2252
+        } elseif {$::env(PEER_LAYOUT) in {"native-controller-transport" "native-controller-fixed"}} {
+            if {$::env(PEER_LAYOUT) eq "native-controller-fixed"} {
+                lassign {0x6000ee58 0x6000f9b8 0x60005efc 0x60008658 396} discovery cache group controller size
+            } else {
+                lassign {0x6000ee18 0x6000f978 0x60005fac 0x60008260 336} discovery cache group controller size
+            }
+            dump_image [file join $::env(READOUT) discovery.bin] $discovery 2252
             dump_image [file join $::env(READOUT) connection.bin] 0x60006edc 96
             dump_image [file join $::env(READOUT) services.bin] 0x60006700 144
             dump_image [file join $::env(READOUT) capabilities.bin] 0x60006cdc 96
-            dump_image [file join $::env(READOUT) peer-cache.bin] 0x6000f978 1732
+            dump_image [file join $::env(READOUT) peer-cache.bin] $cache 1732
             dump_image [file join $::env(READOUT) configuration.bin] 0x60006544 124
             dump_image [file join $::env(READOUT) source-identity.bin] 0x600067d0 92
             dump_image [file join $::env(READOUT) sink-configuration.bin] 0x60007180 84
             dump_image [file join $::env(READOUT) native-parent.bin] 0x60007b44 44
-            dump_image [file join $::env(READOUT) native-group.bin] 0x60005fac 68
-            dump_image [file join $::env(READOUT) native-controller.bin] 0x60008260 336
+            dump_image [file join $::env(READOUT) native-group.bin] $group 68
+            dump_image [file join $::env(READOUT) native-controller.bin] $controller $size
         } else {error "unknown signed ELF layout"}
     } detail]
     adapter speed 100

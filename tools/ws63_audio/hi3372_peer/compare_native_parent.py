@@ -120,7 +120,7 @@ def native_command_result(record, opcode):
         result = dict(outcome='command_complete', status=prefix[3], controller_credit=prefix[2])
         if len(prefix) >= 5:
             result['returned_set'] = prefix[4]
-        if opcode == 0x2801 and len(prefix) >= 6:
+        if opcode in (0x2801, 0x2811) and len(prefix) >= 6:
             result['returned_member_count'] = prefix[5]
             if prefix[3] == 0 and prefix[5] == 1 and record['length'] == len(prefix) == 8:
                 result['returned_member_handle'] = int.from_bytes(prefix[6:8], 'little')
@@ -142,7 +142,9 @@ def controller_receipt(group, controller):
     summary = dict(confirmed=False, record=controller, configured=False, retired=False,
                    host_node_removed=(group.get('removes'), group.get('host_gone')) == (1, 1))
     if controller.get('version', 1) >= 3:
-        summary['raw_set'] = native_command_result(controller['set_result'], 0x2801)
+        opcode = 0x2811 if controller['version'] == 5 else 0x2801
+        summary['set_opcode'] = opcode
+        summary['raw_set'] = native_command_result(controller['set_result'], opcode)
         summary['raw_remove'] = native_command_result(controller['remove_result'], 0x2804)
     return summary
 
@@ -155,17 +157,24 @@ def inspect_controller(link, group, controller, allocation=0):
         return dict(summary, outcome='controller_group_connection_mismatch')
     if (controller['role_rc'], controller['role'], controller['register_rc']) != (0, 0, 0):
         return dict(summary, outcome='controller_group_role_or_callback_setup_failed')
-    wire = bytearray.fromhex('08 102700 102700 00 00 00 1400 1400 01 01 00 4001 4001 00 00')
-    wire[0], wire[8], wire[16] = group['set'], allocation, group['group']
+    fixed = controller.get('version', 1) == 5
+    if fixed:
+        wire = bytearray.fromhex('08 00 102700 102700 01 01 2800 00 01 00 01 00 01 '
+                                 '4001 4001 4701 4701 00 00 00 00 00 00 03 03 01 01')
+        wire[0], wire[16] = group['set'], group['group']
+    else:
+        wire = bytearray.fromhex('08 102700 102700 00 00 00 1400 1400 01 01 00 4001 4001 00 00')
+        wire[0], wire[8], wire[16] = group['set'], allocation, group['group']
     if (controller['set_len'], controller['set_wire'], controller['conflict']) != (len(wire), wire.hex(), 0):
         return dict(summary, outcome='controller_group_native_command_unverified')
     if controller.get('version', 1) >= 2:
-        del wire[14]
+        if not fixed:
+            del wire[14]
         if (controller['sent_len'], controller['sent_wire']) != (len(wire), wire.hex()):
             return dict(summary, outcome='controller_group_forwarded_command_unverified')
         if controller.get('version', 1) >= 4:
             tx = controller['set_transport']
-            framed = bytes((0xa1, 0x01, 0x28, len(wire), 0)) + wire
+            framed = b'\xa1' + summary['set_opcode'].to_bytes(2, 'little') + bytes((len(wire), 0)) + wire
             if (tx['calls'], tx['length'], tx['returns'], tx['status'], tx['wire']) != (
                     1, len(framed), 1, 0, framed.hex()):
                 return dict(summary, outcome='controller_group_transport_send_unverified')

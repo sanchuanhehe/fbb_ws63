@@ -25,13 +25,32 @@ static struct {
 _Static_assert(sizeof(record) == 68, "group receipt layout");
 
 #ifdef HI3372_NATIVE_CONTROLLER_GROUP
-/* sle_srv_isom v2 copies four 32-bit inputs followed by the two byte modes.
- * Its member row has a 6-byte QoS pointed to at RV32 offset 4. */
+#ifdef HI3372_NATIVE_FIXED_GROUP
+/* Pinned sle_srv_isom v1 takes the 16-byte group and 30-byte QoS records
+ * used by the stock SSF path. Its group interval uses 250 us units. */
+typedef struct {
+    uint32_t tx_interval, rx_interval;
+    uint16_t group_interval;
+    uint8_t tx_flush, rx_flush, allocation, adaptation;
+} native_group_profile;
+typedef struct {
+    uint16_t profile, events, tx_max_sdu, rx_max_sdu, tx_max_pdu, rx_max_pdu;
+    uint16_t tx_frame, rx_frame, tx_bw, rx_bw, tx_mcs, rx_mcs, tx_pilot, rx_pilot;
+    uint8_t tx_bn, rx_bn;
+} native_member_qos;
+_Static_assert(sizeof(native_group_profile)==16 && offsetof(native_group_profile,adaptation)==13 &&
+               sizeof(native_member_qos)==30 && offsetof(native_member_qos,tx_bn)==28, "fixed profile ABI");
+enum { SET_GROUP_OPCODE=0x2811, ORIGINAL_SET_WIRE=36, FORWARDED_SET_WIRE=36, TRANSPORT_WIRE=44, RECEIPT_VERSION=5 };
+#else
+/* sle_srv_isom v2 copies four 32-bit inputs followed by the two byte modes. */
 typedef struct {
     uint32_t tx_interval, rx_interval, tx_latency, rx_latency;
     uint8_t allocation, adaptation;
 } native_group_profile;
 typedef struct { uint16_t tx_max_sdu, rx_max_sdu; uint8_t tx_rtn, rx_rtn; } native_member_qos;
+_Static_assert(offsetof(native_group_profile,adaptation)==17 && sizeof(native_member_qos)==6, "automatic profile ABI");
+enum { SET_GROUP_OPCODE=0x2801, ORIGINAL_SET_WIRE=23, FORWARDED_SET_WIRE=22, TRANSPORT_WIRE=28, RECEIPT_VERSION=4 };
+#endif
 typedef struct { uint8_t member, count; const native_member_qos *qos; } native_member_profile;
 typedef struct { uint16_t parent; uint8_t id; } native_group_member;
 typedef struct {
@@ -39,15 +58,19 @@ typedef struct {
     void (*removed)(uint8_t, uint8_t, uint8_t);
     void (*other[9])(void);
 } native_iso_callbacks;
-_Static_assert(offsetof(native_group_profile,adaptation)==17 && sizeof(native_member_qos)==6 &&
-               sizeof(native_group_member)==4, "native group/profile fields");
+_Static_assert(sizeof(native_group_member)==4, "native group member fields");
 #if UINTPTR_MAX == UINT32_MAX
 _Static_assert(sizeof(native_member_profile)==8 && offsetof(native_member_profile,qos)==4 &&
                sizeof(native_iso_callbacks)==44, "RV32 ISO callbacks/profile layout");
 #endif
 extern uint32_t sle_iso_register_callbacks(const native_iso_callbacks *);
+#ifdef HI3372_NATIVE_FIXED_GROUP
+extern uint32_t sle_iso_set_group_param_v1(uint8_t, uint8_t, const native_group_profile *, uint8_t,
+                                           const native_member_profile *);
+#else
 extern uint32_t sle_iso_set_group_param_v2(uint8_t, uint8_t, const native_group_profile *, uint8_t,
                                            const native_member_profile *);
+#endif
 extern uint32_t sle_iso_remove_group(uint8_t, uint8_t);
 extern void __real_gle_hci_cmd_send_proc(void *, const uint8_t *, uint16_t, uint32_t);
 extern void __real_gle_hci_command_remove(void *, uint8_t *, uint16_t, uint32_t);
@@ -69,23 +92,29 @@ typedef struct {
 
 typedef struct {
     uint32_t calls, length, returns, first_rc;
-    uint8_t wire[28];
+    uint8_t wire[TRANSPORT_WIRE];
 } native_transport_tx;
 
 static struct {
     uint32_t magic, version, size, generation, conn, role_rc, role, register_rc, set_rc, remove_rc;
     uint32_t set_done, set_status, remove_done, remove_status, count, member, group_handle, member_handle;
     uint32_t set_len, remove_len, conflict;
-    uint8_t set_wire[23], remove_set;
+    uint8_t set_wire[ORIGINAL_SET_WIRE], remove_set;
     uint32_t sent_len;
-    uint8_t sent_wire[22];
+    uint8_t sent_wire[FORWARDED_SET_WIRE];
     native_command_result set_result, remove_result;
     native_transport_tx set_transport, remove_transport;
     native_command_result set_ingress, remove_ingress;
 } controller __asm__("hi3372_pcm_iso_controller_record") __attribute__((used));
+#ifdef HI3372_NATIVE_FIXED_GROUP
+_Static_assert(sizeof(controller)==396 && offsetof(typeof(controller),sent_len)==124 &&
+               offsetof(typeof(controller),set_result)==164 && sizeof(native_command_result)==28,
+               "fixed Controller receipt layout");
+#else
 _Static_assert(sizeof(controller)==336 && offsetof(typeof(controller),sent_len)==108 &&
                offsetof(typeof(controller),set_result)==136 && sizeof(native_command_result)==28,
                "controller group receipt layout");
+#endif
 
 static uint16_t read16(const uint8_t *data) { return (uint16_t)(data[0] | (uint16_t)(data[1] << 8)); }
 
@@ -111,7 +140,7 @@ uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
         uint16_t opcode=read16(wire+1);
         unsigned irq=osal_irq_lock();
         if (wire[5]==record.set) {
-            if (opcode==0x2801 && controller.set_len) sample=&controller.set_transport;
+            if (opcode==SET_GROUP_OPCODE && controller.set_len) sample=&controller.set_transport;
             if (opcode==0x2804 && controller.remove_len) sample=&controller.remove_transport;
         }
         if (sample && sample->calls!=UINT32_MAX) {
@@ -145,7 +174,7 @@ void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_even
         if (length>=2 && length==(uintptr_t)message->end-(uintptr_t)wire-4u) {
             uint16_t opcode=read16(wire+4);
             unsigned irq=osal_irq_lock();
-            if (opcode==0x2801 && controller.set_transport.calls)
+            if (opcode==SET_GROUP_OPCODE && controller.set_transport.calls)
                 command_sample(&controller.set_ingress,wire+4,length,read16(wire));
             if (opcode==0x2804 && controller.remove_transport.calls)
                 command_sample(&controller.remove_ingress,wire+4,length,read16(wire));
@@ -166,7 +195,7 @@ void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t len
         if (header[24]==record.set && !header[25] && !read16(header+26)) {
             /* Keep evidence after the application times out. One group
              * attempt is allowed per boot. This path cannot reopen it. */
-            if (controller.sent_len && opcode==0x2801)
+            if (controller.sent_len && opcode==SET_GROUP_OPCODE)
                 observed=&controller.set_result;
             else if (controller.remove_len && opcode==0x2804)
                 observed=&controller.remove_result;
@@ -179,13 +208,25 @@ void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t len
 
 void __wrap_gle_hci_cmd_send_proc(void *command, const uint8_t *payload, uint16_t length, uint32_t owner)
 {
+#ifndef HI3372_NATIVE_FIXED_GROUP
     uint8_t standard[sizeof(controller.sent_wire)];
+#endif
     if (command && payload && length) {
         const uint8_t *header = command;
         uint16_t opcode = read16(header + 4);
         unsigned irq = osal_irq_lock();
-        if (record.phase == GROUP_PROGRAMMING && opcode == 0x2801 && owner == record.set && payload[0] == record.set) {
+        if (record.phase == GROUP_PROGRAMMING && opcode == SET_GROUP_OPCODE && owner == record.set && payload[0] == record.set) {
             uint16_t host_length = length;
+#ifdef HI3372_NATIVE_FIXED_GROUP
+            if (controller.set_len || length != sizeof(controller.set_wire) || payload[15] != 1 ||
+                payload[16] != record.group) {
+                controller.conflict = 1;
+            } else {
+                memcpy(controller.set_wire,payload,length);
+                memcpy(controller.sent_wire,payload,length);
+                controller.sent_len=length;
+            }
+#else
             /* This pinned Host inserts a profile count at +14. The linked
              * Controller's 0x2801 unpacker expects one member at +14, then a
              * single six-byte QoS for that member. Its standard form is 22 B. */
@@ -203,6 +244,7 @@ void __wrap_gle_hci_cmd_send_proc(void *command, const uint8_t *payload, uint16_
                 payload=standard;
                 length=sizeof(standard);
             }
+#endif
             controller.set_len = host_length;
         } else if (record.phase == GROUP_RETIRING && controller.set_done && opcode == 0x2804 && payload[0] == record.set) {
             if (controller.remove_len || length != 1) controller.conflict = 1;
@@ -258,15 +300,27 @@ static void controller_removed(uint8_t set,uint8_t type,uint8_t status)
 static const native_iso_callbacks iso_callbacks = {.configured = controller_configured,.removed = controller_removed};
 enum { CONTROLLER_INTERLEAVED_EVENTS = 1 };
 
+#ifdef HI3372_NATIVE_FIXED_GROUP
+/* This control-only candidate matches the WS63 320 B/10 ms secure GFSK row:
+ * 327 B PDU before MIC, one event and one new PDU per direction, FT=1.
+ * The pinned v1 constructor supplies the sleep-clock field itself. */
+enum { FIXED_PCM_PERIOD_US=10000, FIXED_PCM_SDU=320, FIXED_PCM_PDU=327,
+       FIXED_GROUP_UNIT_US=250, FIXED_GFSK_PILOT=3 };
+#endif
+
 bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const audio_as_sle_qos *qos)
 {
     uint8_t set, member;
     if (controller.generation || !audio_as_sle_qos_valid(qos) || qos->adaptation ||
         !hi3372_peer_iso_group_ids(generation,conn,&set,&member) || qos->set_id != set || qos->group_id != member)
         return false;
+#ifdef HI3372_NATIVE_FIXED_GROUP
+    if (qos->interval_us!=FIXED_PCM_PERIOD_US || qos->maximum_sdu!=FIXED_PCM_SDU ||
+        qos->transport_ms!=20 || qos->retransmissions) return false;
+#endif
 
     controller.magic=0x44474350;
-    controller.version=4;
+    controller.version=RECEIPT_VERSION;
     controller.size=sizeof(controller);
     controller.generation=generation;
     controller.conn=conn;
@@ -280,16 +334,29 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
     controller.register_rc=sle_iso_register_callbacks(&iso_callbacks);
     if (controller.register_rc) return false;
 
+#ifdef HI3372_NATIVE_FIXED_GROUP
+    const native_group_profile profile={.tx_interval=qos->interval_us,.rx_interval=qos->interval_us,
+        .group_interval=qos->interval_us/FIXED_GROUP_UNIT_US,.tx_flush=1,.rx_flush=1,
+        .allocation=CONTROLLER_INTERLEAVED_EVENTS,.adaptation=qos->adaptation};
+    const native_member_qos member_qos={.events=1,.tx_max_sdu=qos->maximum_sdu,.rx_max_sdu=qos->maximum_sdu,
+        .tx_max_pdu=FIXED_PCM_PDU,.rx_max_pdu=FIXED_PCM_PDU,.tx_pilot=FIXED_GFSK_PILOT,
+        .rx_pilot=FIXED_GFSK_PILOT,.tx_bn=1,.rx_bn=1};
+#else
     /* The pinned BT image's 0x2801 handler accepts only cross allocation
      * (0x52c66..0x52c68). One configured member has no other event to reorder. */
     const native_group_profile profile={.tx_interval=qos->interval_us,.rx_interval=qos->interval_us,
         .tx_latency=qos->transport_ms,.rx_latency=qos->transport_ms,.allocation=CONTROLLER_INTERLEAVED_EVENTS};
     const native_member_qos member_qos={qos->maximum_sdu,qos->maximum_sdu,qos->retransmissions,qos->retransmissions};
+#endif
     const native_member_profile members={.member=member,.count=1,.qos=&member_qos};
     unsigned irq=osal_irq_lock();
     record.phase=GROUP_PROGRAMMING;
     osal_irq_restore(irq);
+#ifdef HI3372_NATIVE_FIXED_GROUP
+    uint32_t rc=sle_iso_set_group_param_v1(GROUP_UNICAST,set,&profile,1,&members);
+#else
     uint32_t rc=sle_iso_set_group_param_v2(GROUP_UNICAST,set,&profile,1,&members);
+#endif
     irq=osal_irq_lock();
     controller.set_rc=rc;
     for (unsigned elapsed=0; !rc && !controller.set_done && elapsed<RESERVE_WAIT_MS; elapsed+=POLL_MS) {

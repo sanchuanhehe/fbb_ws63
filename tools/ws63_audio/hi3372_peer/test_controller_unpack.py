@@ -1,4 +1,4 @@
-"""Run the pinned FangGe 0x2801 Controller unpacker and header checks in QEMU."""
+"""Inspect the pinned FangGe ISO dispatch and replay 0x2801 admission in QEMU."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -7,6 +7,33 @@ import subprocess
 import tempfile
 
 from audit_radio_reference import HI3372_CONTROLLER_PIN, image_segments
+
+
+def group_dispatch(image):
+    if hashlib.sha256(image).hexdigest() != HI3372_CONTROLLER_PIN:
+        raise ValueError("wrong FangGe BT Controller image")
+    segments = image_segments(image)
+
+    def at(address, size):
+        segment, = (s for s in segments if s["type"] == 3 and
+                    s["start"] <= address and address + size <= s["end"])
+        index = segment["file_offset"] + address - segment["start"]
+        return image[index:index + size]
+
+    # 0x51c20 registers type 0x79 and 0x6f29c supplies four state descriptors
+    # starting at 0x78be4. State 0x149 is installed at 0x51c02.
+    states = {}
+    for index in range(4):
+        state, count, actions = struct.unpack("<HHI", at(0x78be4 + index * 8, 8))
+        if state != 0x149 + index or count != (4, 5, 4, 4)[index]:
+            raise ValueError("unexpected Controller group state descriptor")
+        states[state] = dict(struct.iter_unpack("<II", at(actions, count * 8)))
+    if (states[0x149].get(0x12801), states[0x149].get(0x12811),
+        states[0x149].get(0x12804)) != (0x52cf4, 0x52be0, 0x53666):
+        raise ValueError("unexpected initial Controller group dispatch")
+    if any(0x12802 in rows for rows in states.values()):
+        raise ValueError("unexpected 0x12802 per-state handler")
+    return states
 
 
 def branch(source, target):
@@ -193,4 +220,7 @@ def check(image):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bt_signed", type=Path, help="exact demo_bmic_rx BT signed image")
-    check(parser.parse_args().bt_signed.read_bytes())
+    image = parser.parse_args().bt_signed.read_bytes()
+    for state, rows in group_dispatch(image).items():
+        print(f"group state {state:#05x}: " + ", ".join(f"{op:#07x}->{address:#07x}" for op, address in rows.items()))
+    check(image)

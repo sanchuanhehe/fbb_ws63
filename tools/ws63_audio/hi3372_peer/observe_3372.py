@@ -48,10 +48,13 @@ NATIVE_CONTROLLER_CROSS_ELF = '6cd007c29628a7a91f2b65afa670b79c437bad05abe5bec34
 NATIVE_CONTROLLER_CROSS_SIGNED = '5e3d6d186debb37bdce8a1aa55cf389ad6a4ada6c80123eeed4529791410b00f'
 NATIVE_CONTROLLER_TRANSPORT_ELF = '73b120dd471ceb7302ca8f1567ae0ca41408530d25d3014cf7ecdfd984e49fd9'
 NATIVE_CONTROLLER_TRANSPORT_SIGNED = '66232d55a8d410c85b4ccbad8f64ecb601b312a7ae088b1d0b02b7251883e827'
+NATIVE_CONTROLLER_FIXED_ELF = '7fe3dc0e0e7ce328a4a535ccfbfadc292b2ee0a6fb21e8da0144edbc8dc916d5'
+NATIVE_CONTROLLER_FIXED_SIGNED = '875b17f52c7b06399bba30004f28c3832e1747e4dce62c9463580bd8872f2371'
 CONTROLLER_CROSS_IMAGES = (NATIVE_CONTROLLER_CROSS_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED)
 CONTROLLER_IMAGES = (NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NATIVE_CONTROLLER_RESULT_SIGNED,
-                     *CONTROLLER_CROSS_IMAGES)
-CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result', 'native-controller-transport')
+                     *CONTROLLER_CROSS_IMAGES, NATIVE_CONTROLLER_FIXED_SIGNED)
+CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result', 'native-controller-transport',
+                      'native-controller-fixed')
 DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', *CONTROLLER_LAYOUTS)
 SOURCE_LAYOUTS = ('source-identity', *DUPLEX_LAYOUTS)
 CONFIGURATION_LAYOUTS = ('configuration', *SOURCE_LAYOUTS)
@@ -117,6 +120,10 @@ def service_release(elf):
         return ServiceRelease('native-controller-transport', NATIVE_CONTROLLER_TRANSPORT_SIGNED, 1165536,
             '8d904eddd1104768a8858c4615e9e589b5d383b3a750e8dfff6c76a47d418385',
             '85816bbefc0905dcd4bbc532e3c4df4d55477efae1019415a810e2fa86647b93', 0x11d000)
+    if identity == NATIVE_CONTROLLER_FIXED_ELF:
+        return ServiceRelease('native-controller-fixed', NATIVE_CONTROLLER_FIXED_SIGNED, 1164800,
+            '85816bbefc0905dcd4bbc532e3c4df4d55477efae1019415a810e2fa86647b93',
+            'b22b7c0c483ab7774d3dcdec4f781db7d2851cbca573f67233acefa958ae2762', 0x11d000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -272,7 +279,8 @@ def native_group_record(data):
 def native_controller_record(data):
     layouts = {108: (1, struct.Struct('<21I23sB')), 136: (2, struct.Struct('<21I23sBI22s2x')),
                192: (3, struct.Struct('<21I23sBI22s2x28s28s')),
-               336: (4, struct.Struct('<21I23sBI22s2x28s28s44s44s28s28s'))}
+               336: (4, struct.Struct('<21I23sBI22s2x28s28s44s44s28s28s')),
+               396: (5, struct.Struct('<21I36sB3xI36s28s28s60s60s28s28s'))}
     if len(data) not in layouts:
         raise ValueError('invalid native Controller snapshot size')
     version, layout = layouts[len(data)]
@@ -306,7 +314,9 @@ def native_controller_record(data):
                                 truncated=bool(present and length > len(body)))
     if version >= 4:
         for name in ('set_transport', 'remove_transport'):
-            calls, length, returns, status, wire = struct.unpack('<IIII28s', result[name])
+            sample = result[name]
+            calls, length, returns, status = struct.unpack_from('<IIII', sample)
+            wire = sample[16:]
             result[name] = dict(calls=calls, length=length, returns=returns, status=status if returns else None,
                                 wire=wire[:length].hex(), truncated=length>len(wire))
     return dict(initialized=True, **result)

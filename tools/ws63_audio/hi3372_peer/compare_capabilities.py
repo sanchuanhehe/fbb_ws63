@@ -8,7 +8,7 @@ import sys
 from compare_services import SERVICE_IMAGE, sha, summarize, ws63_events
 from read_connection import decode_capabilities
 from observe_3372 import (CONFIG_SIGNED, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_CROSS_SIGNED,
-                         NATIVE_CONTROLLER_RESULT_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED,
+                         NATIVE_CONTROLLER_FIXED_SIGNED, NATIVE_CONTROLLER_RESULT_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED,
                          NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NATIVE_GROUP_SIGNED,
                          NATIVE_PARENT_SIGNED, SOURCE_SIGNED)
 
@@ -164,7 +164,7 @@ def review(trial):
         if sha(snapshots[name]) != receipt[name + "_sha256"]:
             raise ValueError(name + " snapshot hash mismatch")
     result["snapshot_sha256"] = {key: sha(value) for key, value in snapshots.items()}
-    cache_base = {NATIVE_CONTROLLER_TRANSPORT_SIGNED: 0x6000f978,
+    cache_base = {NATIVE_CONTROLLER_TRANSPORT_SIGNED: 0x6000f978, NATIVE_CONTROLLER_FIXED_SIGNED: 0x6000f9b8,
                   NATIVE_CONTROLLER_CROSS_SIGNED: 0x6000f8f8, NATIVE_CONTROLLER_RESULT_SIGNED: 0x6000f8f8,
                   NATIVE_CONTROLLER_WIRE_SIGNED: 0x6000f8b8,
                   NATIVE_CONTROLLER_SIGNED: 0x6000f878, NATIVE_GROUP_SIGNED: 0x6000f838,

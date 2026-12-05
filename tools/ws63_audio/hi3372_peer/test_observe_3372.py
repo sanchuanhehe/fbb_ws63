@@ -38,6 +38,17 @@ class NativeConnectionWindow(unittest.TestCase):
         self.assertEqual(decoded['set_result']['events'], 0)
         self.assertIsNone(decoded['remove_transport']['status'])
 
+    def test_fixed_snapshot_retains_full_transport_frame(self):
+        record = bytearray(396)
+        struct.pack_into('<III', record, 0, 0x44474350, 5, len(record))
+        wire = b'\xa1\x11\x28\x24\0' + bytes(range(36))
+        struct.pack_into('<IIII44s', record, 220, 1, len(wire), 1, 0, wire)
+        struct.pack_into('<IIII12s', record, 340, 1, 0x3001, 8, 1, bytes.fromhex('1128010008010101'))
+        decoded = o.native_controller_record(record)
+        self.assertEqual(decoded['set_transport']['wire'], wire.hex())
+        self.assertFalse(decoded['set_transport']['truncated'])
+        self.assertEqual(decoded['set_ingress']['prefix'], '1128010008010101')
+
     def test_capability_release_binds_signed_bytes_tail_and_loader(self):
         sha = lambda data: hashlib.sha256(data).hexdigest()
         with tempfile.TemporaryDirectory() as tmp:

@@ -57,7 +57,7 @@ RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
 def controller_followup(profiles, candidate):
     digest = sha(candidate)
     for name in ("native-controller-group-309-r2", "native-controller-group-309-r3", "native-controller-group-309-r4",
-                 "native-controller-group-309-r5"):
+                 "native-controller-group-309-r5", "native-controller-group-309-r6"):
         if profiles[name]["signed_sha256"] == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
@@ -108,7 +108,7 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "native-parent-10ms-r1": SOURCE_SPAN, "native-iso-group-309-r2": SOURCE_SPAN,
                         "native-controller-group-309-r1": CONTROLLER_SPAN, "native-controller-group-309-r2": CONTROLLER_SPAN,
                         "native-controller-group-309-r3": CONTROLLER_SPAN, "native-controller-group-309-r4": CONTROLLER_SPAN,
-                        "native-controller-group-309-r5": CONTROLLER_SPAN}
+                        "native-controller-group-309-r5": CONTROLLER_SPAN, "native-controller-group-309-r6": CONTROLLER_SPAN}
     window = expected_windows.get(name, SPAN)
     required(len(original) == window, "release differs from its fixed erase window")
     if predecessor is None:

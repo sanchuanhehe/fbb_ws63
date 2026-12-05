@@ -459,7 +459,9 @@ done
 
 `native-controller-group-309-r5` 使用同一方式 1 和同一 285 扇区窗口。336 B 记录另保存 `set_transport`／`remove_transport` 的完整 A1 报文、原厂传输入口返回计数，以及 `set_ingress`／`remove_ingress` 的事件类型和有界前缀，超时后仍观察原命令删除。复用上述构建命令和 `--from-controller-group`，提供前任 r4 的签名应用及完整 B4 回执。读回脚本只接受对应 ELF，窗口结束后短暂停核读取并恢复运行。发送入口返回、DLI 入站、异步完成、成员句柄和集合删除报告独立结果；需逐项验证才通过。
 
-`test_controller_unpack.py` 可独立复现两个命令体在固定 BT 镜像中的解包差异，需要 Clang、LLD 和 `qemu-riscv32-static`。输入为该版本签名 BT 镜像，输出为三种输入的字段与解析结果。它不访问硬件。
+`native-controller-group-309-r6` 用 `--native-fixed-controller-group` 构建，实测前先用前任 r5 的签名应用和 B4 完整读回经同一 `--from-controller-group` 制包。该模式在两条 CONFIGURE 成功后调用 SDK 原厂 v1 入口，观测 `0x2811` 原样发送及 `0x2804` 清退。396 B 记录包含两条传输全帧及有界结果。主机 C 复现采用上面的命令并额外加 `-DHI3372_NATIVE_FIXED_GROUP`，两种模式各跑同一组十个用例。SDK 构建、静态指令检查和主机用例只访问本机文件。部署及观察使用上面的 P2 和 SWD 流程，会烧录或复位实板。该候选只跑组控制，正式 OPEN 和应用流在后续独立验证。
+
+`test_controller_unpack.py` 需要 Clang、LLD 和 `qemu-riscv32-static`。输入为固定版本签名 BT 镜像，输出四张单播组状态动作表，以及原厂／修正命令体、截断、顺序、交叉和混合方式的解包与头部准入结果。它只访问本机文件。
 
 ```sh
 PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/test_controller_unpack.py \
