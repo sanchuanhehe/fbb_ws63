@@ -113,3 +113,24 @@ cmp artifacts/ws63-audio/hi3372-debug-nor-readiness-r1/current-target4k.bin \
 在已备份的空闲 FOTA 扇区 `0x670000`，备用扇区第一次 D2 探针在文件元数据发送前停止。主机误将前一条 B4 应答后的 `Execution Successful` 文本作为下一条 D2 的应答。随后从 P2 再次完整读到原来的 4096 个 FF 字节。该轮没有发送测试载荷，不能计作写入或恢复通过。
 
 以上均为方格板单板证据。原始目录以 `artifacts/ws63-audio/hi3372-peer-profile-20261205/` 为根，分别为 `rom-receiver/dual-2ms-r1/`、`rom-receiver/dual-2ms-loader-r1/`、`rom-receiver/loader-header-r1/` 至 `loader-header-r3/`、`loader-fota-scratch-r1/` 与 `rom-receiver/scratch-recheck-r1/`。回读后的原包和 UART 均留在对应目录。
+
+### 空闲 FOTA 扇区的实板写入与恢复
+
+2026-12-05 在同一块方格 Hi3372、同一 P2 签名下载器上完成一轮。工具版本 `721ca849` 将串口诊断文本、带 CRC 的 D2 命令应答和 YMODEM 接收就绪字节分别解析。两次 D2 均收到 `Ready for download`、有效的 `5a a5`、单个独立的 `C`，随后各传 4 个 1024 B 数据块，并收到最终命令应答。两次写入均限于物理偏移 `[0x670000,0x671000)`，分别用于写入已知测试数据和恢复原内容。
+
+| B4 完整回读 | 字节数 | 内容校验 | SHA-256 |
+|---|---:|---|---|
+| 写入前 `before.bin` | 4096 | 全部为 FF | `f47a8ec3e9aff2318d896942282ad4fe37d6391c82914f54a5da8a37de1300c6` |
+| 写入后 `pattern.bin` | 4096 | 与本版工具的 `SAMPLE` 逐字节相同 | `2c264fc5a449dbc8e3a24012ae075988fb43f54e208d29090e11be5cfec0a9ea` |
+| 恢复后 `restored.bin` | 4096 | 与写入前逐字节相同 | `f47a8ec3e9aff2318d896942282ad4fe37d6391c82914f54a5da8a37de1300c6` |
+
+证据保存在上述根目录的 `loader-fota-scratch-r2/`。独立离线回放逐字节复现主机发送的全部 8895 B，解析目标返回的 13623 B 中的 13603 B，余下 20 B 为最后一次 B4 的 `Execution Successful` 文本。回放结果和双向 UART 哈希见 `independent-r1.json`，实板阶段记录见 `events.jsonl`。可在仓库根目录离线复核三个回读文件。
+
+```sh
+evidence=artifacts/ws63-audio/hi3372-peer-profile-20261205/loader-fota-scratch-r2
+sha256sum "$evidence"/{before.bin,pattern.bin,restored.bin,rx.uart,tx.uart}
+cmp "$evidence/before.bin" "$evidence/restored.bin"
+PYTHONPATH=tools/ws63_audio/hi3372_peer python3 -c 'import sys; from pathlib import Path; from loader_download import SAMPLE; assert Path(sys.argv[1]).read_bytes() == SAMPLE' "$evidence/pattern.bin"
+```
+
+本轮确认的能力是通过本版签名加载器写入、读回和恢复指定的 4 KiB 非启动数据扇区。上一轮失败仍保留。该轮 PCM 源运行 0 秒，无 RF 采样、应用安装或跨板音频交付结果。
