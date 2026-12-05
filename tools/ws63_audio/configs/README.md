@@ -726,3 +726,13 @@ is data. One controlled round, no retries, no 309 or RF capture.
 after the first upload failure and verified 301 restoration. It uses the
 same two signed builds with an initial 230400 baud for each app upload.
 The original failed plan, terminal record and evidence index are preserved.
+
+`pcm-rx-held-arm.json` freezes one G305/T301 encrypted 320 B/10 ms
+diagnostic, with two nominal 3 s sources per board and a 40 s UART
+observation. It pins the prior full-drain run, signed candidates and
+the original checks. No retries. The archived capture driver writes
+the application range and uses nRESET on the two listed boards.
+Postflight reads back the app, running code, resources and tasks.
+The JSON itself is data. See the held RX section in
+`docs/ws63_audio/source-host-job-budget.md` for the offline reader and
+integer arm-origin contract.
