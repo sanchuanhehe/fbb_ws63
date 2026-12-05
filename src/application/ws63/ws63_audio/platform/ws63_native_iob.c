@@ -909,6 +909,18 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum)
 }
 audio_result ws63_native_iob_poll(void)
 { return ws63_native_iob_poll_budget(AUDIO_RX_SLOTS); }
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+int ws63_native_iob_rx_head_matches(uint16_t handle,uint32_t parent,uint32_t epoch)
+{
+    if(osal_in_interrupt())return 0;
+    unsigned key=osal_irq_lock();
+    const ws63_native_rx *r=&queue[tail];
+    int matches=initialized && !polling && stats.used &&
+        r->handle==handle && r->generation==parent && r->stream_epoch==epoch;
+    osal_irq_restore(key);
+    return matches;
+}
+#endif
 void ws63_native_iob_stats(ws63_native_stats *out)
 { if (out) { unsigned int k=osal_irq_lock(); *out=stats; osal_irq_restore(k); } }
 audio_result ws63_native_iob_rx_custody_read(ws63_native_rx_custody *out)

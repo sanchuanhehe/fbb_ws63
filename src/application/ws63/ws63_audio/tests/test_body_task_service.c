@@ -35,11 +35,101 @@ static void task_rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_r
 #endif
     if(callback_stop)assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK);
 }
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+static void llcp_receive(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
+{
+    (void)u;
+    audio_result r=audio_backend_receive(&core,h,p,i);
+    assert(i->status==AUDIO_RX_VALID?r==AUDIO_OK:r==AUDIO_E_DATA);
+}
+
+static void after_llcp_case(audio_iob_service_timing t,int checkpoint)
+{
+    generation=1;current_group=5;sequence=5;now=group5_begin-t.reference_us-1000u;
+    operation(AUDIO_START);
+    const audio_callbacks bridge={.receive=llcp_receive,.sent=media_sent};
+    assert(ws63_service_channel_media_context(&channel,generation,&bridge,&core)==AUDIO_OK);
+    uint8_t start[]={AUDIO_AS_START,1,2},answer[6];
+    uint16_t length=sizeof(answer);
+    assert(audio_as_owner_method(&owner,owner.generation,17,0,start,sizeof(start),answer,&length)==AUDIO_OK && !answer[3]);
+    assert(ws63_service_channel_poll(&channel)==AUDIO_OK && ws63_service_channel_source_start(&channel,generation)==AUDIO_OK);
+
+    audio_iob_periodic_identity id;
+    assert(audio_iob_periodic_identify_at(&channel.native.wire,role_now?1u:0u,0,0,current_group,0,&id)==AUDIO_OK);
+    ws63_service_timing projection=channel.timing;
+    assert(ws63_service_timing_project(&projection,channel.acb,channel.generation,id.delivery)==AUDIO_OK);
+    uint64_t due=projection.projected.latest_us;
+    assert(due>now+1800u);
+
+    /* The root RX entry has already run. Publication occurs during the
+     * modeled control interval, about 1.8 ms before the protocol target. */
+    now=due-2000u;
+    assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK);
+    unsigned rx_runs=channel.rx_entry.runs;
+    assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && channel.rx_entry.runs==rx_runs);
+    memset(owned_body,0,3);owned_body[1]=10;
+    for(unsigned i=0;i<320;i++)owned_body[i+3u]=value(i);
+    now=due-1800u;
+    model_rx_feed(owned_body,current_group,sequence,0);
+    assert(ws63_native_iob_rx_head_matches(channel.native.handle,channel.generation,channel.rx_epoch));
+    assert(!ws63_native_iob_rx_head_matches((uint16_t)(channel.native.handle+1u),channel.generation,channel.rx_epoch) &&
+        !ws63_native_iob_rx_head_matches(channel.native.handle,channel.generation+1u,channel.rx_epoch) &&
+        !ws63_native_iob_rx_head_matches(channel.native.handle,channel.generation,channel.rx_epoch+1u));
+
+    rx_task_delay=360u; /* injected projection wall time, not CPU or hardware evidence */
+    if(checkpoint) {
+        model_rx_feed(owned_body,current_group,sequence,0);
+        now=due-450u;complete_us=now+rx_task_delay;
+        irq=1;assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_E_CONTEXT);irq=0;
+        tid=77;assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_E_CONTEXT);tid=15;
+        channel.parent_update_pending=1;
+        assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && channel.rx_entry.runs==rx_runs);
+        channel.parent_update_pending=0;
+        assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK && now==complete_us &&
+            !received && channel.rx.stats.used==1 && channel.rx_after_llcp.runs==1 && channel.rx_after_llcp.accepted==1);
+        ws63_native_rx_custody q;
+        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1 && !q.borrowed);
+        rx_task_delay=0;now=due;
+        assert(ws63_service_channel_body_held_rx(&channel,generation)==AUDIO_OK && received==1);
+        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1 && !q.borrowed);
+        if(callback_stop) {
+            assert(core.state==AUDIO_STOPPING && channel.local_receive_closed);
+            assert(ws63_service_channel_poll_rx_after_llcp(&channel)==AUDIO_OK);
+            assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1 && !q.borrowed);
+        }
+    } else {
+        now=due+44u;
+        assert(ws63_service_channel_poll(&channel)==AUDIO_OK && !received && !channel.rx.stats.used &&
+            channel.rx.timing.rejected_late==1);
+        rx_task_delay=0;
+    }
+    if(core.state!=AUDIO_STOPPING)operation(AUDIO_STOP);
+    else assert(audio_poll(&core)==AUDIO_OK);
+    assert(stop_token && ws63_service_channel_poll(&channel)==AUDIO_OK);
+    if(checkpoint) {
+        play_us=complete_us+60000u;now=play_us;
+        assert(audio_poll(&core)==AUDIO_OK && consumed==1);
+    }
+    assert(audio_backend_complete(&core,stop_gen,stop_token,AUDIO_OK)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
+    assert(core.state==AUDIO_READY && core.stats.credits==2);
+    method(&owner,AUDIO_AS_RELEASE,0);assert(ws63_service_channel_poll(&channel)==AUDIO_E_BUSY);
+    retired=1;assert(ws63_service_channel_poll(&channel)==AUDIO_OK);operation(AUDIO_RELEASE);
+    ws63_native_rx_custody q;
+    assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && !q.used && !q.borrowed && !q.active_bindings &&
+        q.offered==q.freed && q.copied==q.copy_retired && !core.stats.rx_used && !core.stats.tx_used);
+}
+#endif
 int main(int argc,char **argv)
 {
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+    int llcp=argc==4 && (!strcmp(argv[3],"llcp") || !strcmp(argv[3],"llcp-baseline"));
+    assert(argc==3 || (argc==4 && (!strcmp(argv[3],"tail") || llcp)));
+    unsigned tail=argc==4 && !llcp;
+#else
     assert(argc==3 || (argc==4 && !strcmp(argv[3],"tail")));
     unsigned tail=argc==4;
+#endif
 #else
     assert(argc==3);
 #endif
@@ -52,6 +142,12 @@ int main(int argc,char **argv)
     const audio_callbacks cb={.receive=task_rx,.consume=app_sink,.sent=app_sent};
     assert(audio_core_init(&core,&b,&cb)==AUDIO_OK);
     for(audio_operation op=AUDIO_DISCOVER;op<=AUDIO_ENABLE;op=(audio_operation)(op+1))operation(op);
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+    if(llcp) {
+        after_llcp_case(t,!strcmp(argv[3],"llcp"));
+        return 0;
+    }
+#endif
     assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && !received);
     for(unsigned cycle=0;cycle<2;cycle++) {
         generation=cycle+1u;sequence=(uint16_t)(cycle?13:5);current_group=sequence;

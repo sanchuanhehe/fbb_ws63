@@ -162,6 +162,12 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
   Test: test_host.py NEW --sanitize; PYTHONPATH=tools/ws63_audio python3 -m unittest
   test_source_owner test_relay_source test_body_restart_evidence test_source_distribution_evidence
   test_normal_stop test_rx_wake_drain. Builds/tests do not flash/reset devices.
+  With the retained timed BODY and RX wake drain profile,
+  --pcm-rx-after-llcp checks the FIFO head once after LLCP. The same
+  budget-one receiver handles a matching live stream. RX_AFTER_LLCP in
+  the cold report counts ingress attempts and accepted assembler input.
+  It does not count formal delivery. The named actual_BODY_RX_after_LLCP
+  CTest cases and test_rx_wake_drain cover the host path and evidence.
   Source/RAM owner and the next exact-parameter hardware gate are documented in
   docs/ws63_audio/source-host-job-budget.md. Prior inactive-module result below
   remains historical; full1667 model success is not SDK/radio acceptance.

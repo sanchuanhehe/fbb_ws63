@@ -2031,6 +2031,27 @@ __attribute__((noinline)) audio_result ws63_service_channel_poll_rx_entry(ws63_s
     if(r!=AUDIO_OK)rx_entry_count(s,&s->rx_entry.errors);
     return r;
 }
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+audio_result ws63_service_channel_poll_rx_after_llcp(ws63_service_channel *s)
+{
+    if(!context(s) || s->busy || s->body_task_service.running)return AUDIO_E_CONTEXT;
+    if(!s->rx_epoch_active || !s->media_context || audio_get_state(s->media_context)!=AUDIO_STREAMING)
+        return AUDIO_OK;
+    rx_entry_count(s,&s->rx_after_llcp.checks);
+    if(!ws63_native_iob_rx_head_matches(s->native.handle,s->generation,s->rx_epoch))return AUDIO_OK;
+    rx_entry_count(s,&s->rx_after_llcp.ready);
+    WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
+
+    /* Only the task advances the FIFO tail. The IRQ may append, but the
+     * original budget-one receiver still owns all live guards and borrowing. */
+    uint32_t runs=s->rx_entry.runs,pushed=s->rx_pushed;
+    audio_result r=ws63_service_channel_poll_rx_entry(s);
+    if(s->rx_entry.runs!=runs)rx_entry_count(s,&s->rx_after_llcp.runs);
+    if(s->rx_pushed!=pushed)rx_entry_count(s,&s->rx_after_llcp.accepted);
+    if(r!=AUDIO_OK)rx_entry_count(s,&s->rx_after_llcp.errors);
+    return r;
+}
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
 static void pre_tx_count(ws63_service_channel *s,uint32_t *value)

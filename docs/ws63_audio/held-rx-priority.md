@@ -311,3 +311,17 @@ python3 tools/ws63_audio/verify_evidence.py build artifacts/ws63-audio/build-hel
 质量原判仍为 FAIL。两板退场资源快照通过，CPU 均恢复运行。完整应用区、SRAM、TCM、原生策略及分派表均通过读回，保留本轮候选及已校验的两份恢复包。没有额外轮次、G/T 交换、IQ 或校准端到端时延。原 UART 和原判据保存在 `artifacts/ws63-audio/control-held-rx-flush-tail-g305-20261206/`，冻结分析器重放与原结果逐字段一致。
 
 硬件执行命令、完整读回及独立复算保存在 `artifacts/ws63-audio/held-rx-flush-tail-hardware-20261206/`。从仓库根目录运行 `PYTHONPATH=tools/ws63_audio python3 <该目录>/compare-capture.py --output <新输出目录>` 可复算。原数据与工具的 SHA-256 核对入口为 `python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/held-rx-flush-tail-hardware-20261206/evidence-index.json`。这轮不关闭原 M0～M5 的持续交付、同步恢复、安全及普通 SLE 验收。
+
+### 在 LLCP 返回后检查已经发布的原生 RX
+
+上一轮 G305 两条已关联样本的 LLCP 返回时刻分别在目标前 427 和 445 µs。原生队列发布时当前 Host 已经持有工作槽，IRQ 只通知现有唤醒事件。当前 Host 不重入，随后的属性处理、父连接鉴权及通道工作先于正常取出。在冻结的正式 PCM 镜像中，旧空 ISO 诊断路径的无条件根 RX 轮询没有链接到控制回调。两条样本的真正取出均在后续通道原生轮询。
+
+`--pcm-rx-after-llcp` 为同一 retained BODY 配置提供单变量对照。LLCP 返回后在现有 Host 任务上读一次队首标记。只有句柄、父连接代次和 RX 代次匹配时才调用原单条预算入口。检查不借用记录、不清理通知、不启动第二个任务。原入口重做 STOP、控制事务、父连接及通道门禁，实际投递仍走周期组装及公开回调。未选本开关的构建保留原调用路径。正式 r1、2 ms 截止、缓存、无线参数、TX credit 和队列容量均沿用原配置。
+
+退休记录 `RX_AFTER_LLCP` 单独报告检查、队首匹配、原入口运行及其组装器返回成功次数。最后一项可包括组装器接受的重复内容，正式回调和数字消费继续使用原计数。有匹配队首才记录一次 RX 阶段边界，活动态无新增打印。计数和阶段样本均没有未来延迟上界含义。
+
+使用真实原生 FIFO、通道、周期组装和公开核心的 C 回归。主机夹具重放原路径在目标后 44 µs 取出、投影耗时 360 µs 的等待。G/T 两角色的旧路径均记录准入迟到，候选在目标前 450 µs 进入原取出路径后均能正式回调及消费。每次最多借一条。还检查了队首身份不符、空队列、父连接更新、错误任务、ISR 调用，以及正式回调内的 STOP。夹具模拟其中的时钟、原厂 Controller 和退场，实板是否有相同余量另行判断。
+
+复现使用 `artifacts/ws63-audio/rx-after-llcp-20261206/` 下保存的 SDK 命令和实际主机日志。硬件对照沿用 G305／T301、两段名义 3 秒源和 40 秒观察的冻结条件，应用区范围 `[0x230000,0x3e1000)`，保留上一配置的恢复包。冻结计划及原始设备输出留在 `artifacts/ws63-audio/rx-after-llcp-hardware-20261206/`。
+
+ASan／UBSan 全量 1752 项和 Python 工具 1924 项通过。针对性 14 项覆盖新回归和旧的两条持有帧服务路径。两个 SDK 均验证了 LLCP 后的位置、仅检查匹配队首、原单条预算调用，以及无单独公开派发。签名分别为节点 1 `b953cb36aaa2e55f7addeae91008cd042865268b5b8c4f40edf2569f3ae8a330`，节点 2 `402f1cd65ebcc2f06b51dca8f71ea80479e24aac7052be45d896acf56ae06f84`。两份构建清单分别核对 1360／1360 和 1262／1262 个文件。首个构建命令被旧配置允许列表拒绝，补入新开关后按同一硬件配置构建。

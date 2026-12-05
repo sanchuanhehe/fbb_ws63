@@ -3909,7 +3909,7 @@ foreach(body_task_mode plain secure pretx control held rxwake)
         list(APPEND body_task_defs WS63_AUDIO_PCM_BODY_DUE_FIRST=1)
     endif()
     if(body_task_mode STREQUAL "rxwake")
-        list(APPEND body_task_defs WS63_AUDIO_PCM_SOURCE_TIMER=1)
+        list(APPEND body_task_defs WS63_AUDIO_PCM_SOURCE_TIMER=1 WS63_AUDIO_PCM_RX_AFTER_LLCP=1)
     endif()
     set(body_task_defs_${body_task_mode} ${body_task_defs})
     set(body_task_core ws63_audio_body_task_${body_task_mode}_core)
@@ -3938,8 +3938,14 @@ foreach(body_task_mode plain secure pretx control held rxwake)
             if(body_task_mode STREQUAL "rxwake")
                 add_test(NAME actual_BODY_held_rearm_${body_task_role}_${body_task_stop}
                     COMMAND ${body_task_target} ${body_task_role} ${body_task_stop} tail)
+                add_test(NAME actual_BODY_RX_after_LLCP_${body_task_role}_${body_task_stop}
+                    COMMAND ${body_task_target} ${body_task_role} ${body_task_stop} llcp)
             endif()
         endforeach()
+        if(body_task_mode STREQUAL "rxwake")
+            add_test(NAME actual_BODY_RX_after_LLCP_baseline_${body_task_role}
+                COMMAND ${body_task_target} ${body_task_role} 0 llcp-baseline)
+        endif()
     endforeach()
 endforeach()
 

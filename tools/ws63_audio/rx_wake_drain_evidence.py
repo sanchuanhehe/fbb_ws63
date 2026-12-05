@@ -61,3 +61,58 @@ def linked(assembly,build):
     if not all(checks.values()):raise ValueError('RX wake drain sized-call witness '+repr(checks))
     return dict(checks=checks,functions={n:{k:v[k] for k in ('address','size')} for n,v in code.items()},
         scope='Selected sized call witnesses only;actual C tests cover FIFO/atomicity,not complete CFG or latency bound',full_acceptance=False)
+
+
+def after_llcp_policy(build):
+    version=build.get('pcm_rx_after_llcp_version',0)
+    if type(version) is not int or version not in (0,1):
+        raise ValueError('typed post-LLCP ingress revision required')
+    timer=build.get('pcm_source_timer_version',0)
+    if version and (not policy(build) or type(timer) is not int or timer not in (1,3)):
+        raise ValueError('post-LLCP ingress requires retained timed BODY and RX wake drain')
+    return version
+
+
+def after_llcp_observation(data,parent,stream,epoch,version):
+    tag=b'[AUDIOPCM] RX_AFTER_LLCP '
+    if type(version) is not int or version not in (0,1):
+        raise ValueError('typed post-LLCP ingress revision required')
+    if not version:
+        return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    fields='version parent generation epoch checks ready runs accepted errors saturated budget irq'
+    row=_row(data,'RX_AFTER_LLCP',fields,'PCM')
+    valid=bool(data.count(tag)==1 and row and set(row)==set(fields.split())|{'scope'} and
+        all(type(row[k]) is int and 0<=row[k]<2**32 for k in fields.split()) and
+        (row['version'],row['parent'],row['generation'],row['epoch'],row['budget'])==(1,parent,stream,epoch,1) and
+        row['errors']==row['saturated']==row['irq']==0 and
+        row['accepted']<=row['runs']<=row['ready']<=row['checks'] and row['scope']=='timed-ingress-not-delivery')
+    return dict(selected=True,record=row,observation_pass=valid,
+        exercised=bool(valid and row['runs']),full_acceptance=False)
+
+
+def linked_after_llcp(assembly,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    from relay_budget_evidence import _sites
+    control='ws63_audio_control_poll'
+    session='audio_service_session_rx_after_llcp'
+    check='ws63_service_channel_poll_rx_after_llcp'
+    entry='ws63_service_channel_poll_rx_entry'
+    head='ws63_native_iob_rx_head_matches'
+    layout=image_layout(build)
+    selected=selected_functions(layout,assembly,(control,session,check,entry,head))
+    calls=lambda fn,target:_sites(selected[fn]['instructions'],target)
+    llcp,checkpoint,properties=(calls(control,target) for target in
+        ('ws63_native_llcp_poll',session,'audio_service_properties_connections_poll'))
+    ready,ingress=calls(check,head),calls(check,entry)
+    checks=dict(ordered_control=len(llcp)==len(checkpoint)==len(properties)==1 and
+                     llcp[0]<checkpoint[0]<properties[0],
+        one_owned_session_call=len(calls(session,check))==1,
+        matching_head_first=len(ready)==len(ingress)==1 and ready[0]<ingress[0],
+        existing_bounded_receiver=len(calls(entry,'ws63_native_iob_poll_budget'))==1,
+        no_extra_dispatch=not any(calls(fn,target) for fn in (session,check,head) for target in
+            ('ws63_native_iob_poll','ws63_native_iob_poll_budget','audio_backend_poll_rx',
+             'audio_periodic_poll_timed','ws63_native_work_notify_receive')))
+    if not all(checks.values()):
+        raise ValueError('post-LLCP ingress call witness '+repr(checks))
+    return dict(checks=checks,elf_sha256=layout['elf_sha256'],scope='selected actual call edges',
+        full_acceptance=False)

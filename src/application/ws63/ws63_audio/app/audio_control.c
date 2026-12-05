@@ -2113,6 +2113,12 @@ void ws63_audio_control_poll(void *unused)
 #endif
     WS63_HOST_STAGE(WS63_STAGE_SSAP);(void)ws63_native_ssap_poll();
     WS63_HOST_STAGE(WS63_STAGE_LLCP);(void)ws63_native_llcp_poll();
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+    if(pcm_attached && stage==8) {
+        audio_result ingress=audio_service_session_rx_after_llcp();
+        if(ingress!=AUDIO_OK){fail("pcm_rx_after_llcp",(unsigned)ingress);return;}
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
     if(pcm_attached && stage==8) {
         audio_result held=audio_service_session_body_task_service(2);

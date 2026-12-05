@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from rx_wake_drain_evidence import observation,policy
+from rx_wake_drain_evidence import after_llcp_observation,after_llcp_policy,observation,policy
 from pcm_profile import periodic_body_profile,periodic_body_capture_profile
 
 ROW=b'[AUDIOPCM] WORK_RX_DRAIN version=1 parent=9 read=0 checks=7 cleared=3 preserved=2 empty_wakes=1 rejected=0 mask=8 saturated=0 scope=boot-native-FIFO-empty-not-SDU-count irq=0\r\n'
@@ -23,6 +23,22 @@ def build(node=1):
 
 
 class RXWakeDrain(unittest.TestCase):
+    def test_after_llcp_is_owned_ingress_and_requires_the_existing_wake(self):
+        selected=dict(build(),pcm_rx_after_llcp_version=1,pcm_source_timer_version=3)
+        self.assertEqual(after_llcp_policy(selected),1)
+        for changed in (dict(pcm_source_timer_version=0),dict(pcm_source_timer_version=True),
+                        dict(pcm_rx_wake_drain_version=0),dict(pcm_rx_after_llcp_version=True)):
+            with self.assertRaises(ValueError):after_llcp_policy(selected|changed)
+        tag=(b'[AUDIOPCM] RX_AFTER_LLCP version=1 parent=9 generation=2 epoch=6 checks=20 ready=6 runs=4 '
+             b'accepted=3 errors=0 saturated=0 budget=1 scope=timed-ingress-not-delivery irq=0\n')
+        r=after_llcp_observation(tag,9,2,6,1)
+        self.assertTrue(r['observation_pass'] and r['exercised'])
+        self.assertFalse(r['full_acceptance'])
+        for wrong in (b'',tag+tag,tag.replace(b'epoch=6',b'epoch=7'),tag.replace(b'accepted=3',b'accepted=5'),
+                      tag.replace(b'budget=1',b'budget=2'),tag.replace(b'irq=0',b'irq=1')):
+            self.assertFalse(after_llcp_observation(wrong,9,2,6,1)['observation_pass'])
+        self.assertFalse(after_llcp_observation(tag,9,2,6,0)['observation_pass'])
+
     def test_link_witness_keeps_exact_wrapped_IRQ_and_retired_report(self):
         from rx_wake_drain_evidence import linked
         names=('ws63_native_iob_poll_budget','ws63_native_work_receive_drained',

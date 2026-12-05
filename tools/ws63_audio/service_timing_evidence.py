@@ -1241,6 +1241,12 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     from parameter_evidence import pre_tx_ingress_observation,source_priority_observation,body_control_service_observation
     pre=pre_tx_ingress_observation(data,parent,generation,epoch,profile['pre_tx_ingress_version'])
     result['pre_tx_ingress']=pre;result['checks']['selected_pre_TX_ingress']=pre['observation_pass']
+    after_llcp=profile.get('rx_after_llcp_version',0)
+    if after_llcp or b'[AUDIOPCM] RX_AFTER_LLCP ' in data:
+        from rx_wake_drain_evidence import after_llcp_observation
+        ingress=after_llcp_observation(data,parent,generation,epoch,after_llcp)
+        result['rx_after_llcp']=ingress
+        result['checks']['selected_post_LLCP_ingress']=ingress['observation_pass']
     priority=source_priority_observation(data,parent,generation,profile['source_priority_version'])
     result['source_priority']=priority;result['checks']['selected_source_priority']=priority['observation_pass']
     from parameter_evidence import post_flush_rearm_observation

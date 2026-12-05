@@ -17,6 +17,9 @@
 #if defined(WS63_AUDIO_PCM_RX_ENTRY) && !defined(WS63_AUDIO_PCM_SERVICE_TIMING)
 #error RX entry admission requires the timed task-owned receiver
 #endif
+#if defined(WS63_AUDIO_PCM_RX_AFTER_LLCP) && !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
+#error Post-LLCP ingress requires the timed BODY task owner
+#endif
 #if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) && !defined(WS63_AUDIO_PCM_R1_FAILURES)
 #error RX admission trace requires bounded R1 failure ownership
 #endif
@@ -278,6 +281,9 @@ typedef struct ws63_service_channel {
 #ifdef WS63_AUDIO_PCM_RX_ENTRY
     /* Parent-lifetime execution counts, not SDUs or successful reception. */
     struct { uint32_t checks,runs,gated,errors,saturated; } rx_entry;
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+    struct { uint32_t checks,ready,runs,accepted,errors; } rx_after_llcp;
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
     uint8_t rx_cover_pending; /* the next target must be read from the assembler */
 #endif
@@ -400,6 +406,9 @@ audio_result ws63_service_channel_poll(ws63_service_channel *);
  * and only admits to the timed assembler. No timer/target/queue-size change.
  * Normal channel/control/public polling MUST follow in the same Host pass. */
 audio_result ws63_service_channel_poll_rx_entry(ws63_service_channel *);
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+audio_result ws63_service_channel_poll_rx_after_llcp(ws63_service_channel *);
+#endif
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
 audio_result ws63_service_channel_poll_rx_pre_tx(ws63_service_channel *,uint32_t generation);
 #endif

@@ -1237,6 +1237,7 @@ def main():
     p.add_argument('--pcm-body-periodic',action='store_true',help='isolated320B periodic BODY: implies timed/source-budget/source-jobs/receive-budget; no RF or hardware acceptance claim')
     p.add_argument('--pcm-body-host-budget-us',type=int,help='explicit unverified RF-end to owned-complete-SDU model budget1000..4000us in125us steps; solver derives standard OPEN A/R, not a local r1 offset')
     p.add_argument('--pcm-pre-tx-ingress',action='store_true',help='isolated BODY: original bounded native RX ingress before public TX drain, no app dispatch; preserves post-TX service and all deadlines')
+    p.add_argument('--pcm-rx-after-llcp',action='store_true',help='timed BODY: take one matching native RX head after LLCP through the original ingress, no application dispatch')
     p.add_argument('--pcm-post-tx-cost',action='store_true',help='first4 marked source post-TX IRQ/task observation using existing collector, no media outcome change')
     p.add_argument('--pcm-source-handoff',action='store_true',help='isolated retained BODY: after source/flush/rearm return existing Host slot and resume controls on its next event; no new task/queue/timer')
     p.add_argument('--pcm-relay-source',action='store_true',help='retained BODY: existing relay produces pure PCM into the public fixed pool under the work-slot lease; v2 producer/Host total timing, same native/STOP/deadline owners')
@@ -1360,6 +1361,7 @@ def main():
         allowed.add('pcm_submit_sram')
         allowed.add('pcm_submit_o2')
         allowed.add('pcm_rx_wake_drain')
+        allowed.add('pcm_rx_after_llcp')
         allowed.add('pcm_core_dispatch')
         allowed.add('pcm_preclaim_trace')
         allowed.add('pcm_preclaim_irq')
@@ -1457,6 +1459,8 @@ def main():
         p.error('--pcm-input-single-lock requires explicit BODY/MEDIA rejected-cost baseline')
     if a.pcm_body_control_service and not a.pcm_source_priority:
         p.error('--pcm-body-control-service requires the isolated source-priority BODY owner')
+    if a.pcm_rx_after_llcp and not (a.pcm_body_task_service and a.pcm_source_timer and a.pcm_rx_wake_drain and a.pcm_normal_stop):
+        p.error('--pcm-rx-after-llcp requires retained timed BODY with the existing RX wake owner')
     if a.pcm_tx_block_start and not (a.pcm_body_periodic and a.pcm_body_task_service and a.pcm_secure and
         a.parent_fresh_pair and a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope and a.pcm_post_phases):
         p.error('--pcm-tx-block-start requires the isolated secure BODY task-service/post-phase/envelope baseline')
@@ -1862,6 +1866,7 @@ def main():
     env['WS63_AUDIO_PCM_HOST_SOURCE_CLAIM']=str(int(a.pcm_host_source_claim))
     env['WS63_AUDIO_PCM_HOST_SOURCE_EARLY']=str(int(a.pcm_host_source_early))
     env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
+    env['WS63_AUDIO_PCM_RX_AFTER_LLCP']=str(int(a.pcm_rx_after_llcp))
     env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and a.pcm_idle_timeout))
     env['WS63_AUDIO_PCM_DEFER_SOURCE_ARM']=str(int(a.pcm_defer_source_arm))
     env['WS63_AUDIO_PCM_PUBLISH_ATOMIC']=str(int(a.pcm_publish_atomic))
@@ -2046,6 +2051,8 @@ def main():
         raise RuntimeError('post-flush absolute wake metadata/compiled record mismatch')
     if (b'POST_FLUSH_HELD_RX version=1' in raw.read_bytes())!=bool(a.pcm_source_priority and a.pcm_body_task_service and a.pcm_source_timer):
         raise RuntimeError('post-flush held RX metadata/compiled record mismatch')
+    if (b'RX_AFTER_LLCP version=1' in raw.read_bytes())!=a.pcm_rx_after_llcp:
+        raise RuntimeError('post-LLCP ingress metadata/compiled record mismatch')
     if (b'BODY_CONTROL_SERVICE version=2' in raw.read_bytes())!=a.pcm_body_control_service:
         raise RuntimeError('BODY control-service metadata/compiled record mismatch')
     if (b'PEER_DISCOVERY_BUILD version=1 only=1' in raw.read_bytes())!=(a.peer_discovery and not a.query_responder):
@@ -2542,6 +2549,9 @@ def main():
             from relay_budget_evidence import linked_rx_task_dispatch
             (out/'rx-task-dispatch-link-audit.json').write_text(json.dumps(linked_rx_task_dispatch(disassembly,out,a.pcm_body_task_service,
                 control_service=a.pcm_body_control_service,control_revision=2 if a.pcm_body_control_service else 1,held_first=a.pcm_body_due_first,prepared=a.pcm_prepared_tx_first),indent=2)+'\n')
+        if a.pcm_rx_after_llcp:
+            from rx_wake_drain_evidence import linked_after_llcp
+            (out/'rx-after-llcp-link-audit.json').write_text(json.dumps(linked_after_llcp(disassembly,out),indent=2)+'\n')
         if a.pcm_submit_drain:
             from relay_budget_evidence import linked_submit_drain
             (out/'submit-drain-link-audit.json').write_text(json.dumps(linked_submit_drain(disassembly,out),indent=2)+'\n')
@@ -3019,6 +3029,7 @@ def main():
         'pcm_source_priority_version':int(a.pcm_source_priority),
         'pcm_post_flush_rearm_version':int(a.pcm_source_priority and a.pcm_body_task_service),
         'pcm_post_flush_held_rx_version':int(a.pcm_source_priority and a.pcm_body_task_service and a.pcm_source_timer),
+        'pcm_rx_after_llcp_version':int(a.pcm_rx_after_llcp),
         'pcm_body_control_service_version':2 if a.pcm_body_control_service else 0,
         'pcm_body_task_service_version':1 if a.pcm_body_task_service else 0,
         'pcm_r1_failures_audit':a.pcm_r1_failures,

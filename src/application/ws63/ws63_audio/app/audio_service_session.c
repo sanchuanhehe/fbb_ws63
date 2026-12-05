@@ -2222,6 +2222,12 @@ static void retired_detail_report(void)
         channel.generation,channel.rx_entry.checks,channel.rx_entry.runs,channel.rx_entry.gated,
         channel.rx_entry.errors,channel.rx_entry.saturated);
 #endif
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+    osal_printk("[AUDIOPCM] RX_AFTER_LLCP version=1 parent=%u generation=%u epoch=%u checks=%u ready=%u runs=%u accepted=%u errors=%u saturated=%u budget=1 scope=timed-ingress-not-delivery irq=0\r\n",
+        channel.generation,channel.stream_generation,channel.native.epoch,channel.rx_after_llcp.checks,
+        channel.rx_after_llcp.ready,channel.rx_after_llcp.runs,channel.rx_after_llcp.accepted,
+        channel.rx_after_llcp.errors,channel.rx_entry.saturated);
+#endif
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
     osal_printk("[AUDIOPCM] PRE_TX_INGRESS version=1 parent=%u generation=%u epoch=%u checks=%u runs=%u gated=%u errors=%u saturated=%u budget=1 dispatch=deferred scope=owner-calls-not-SDUs irq=0\r\n",
         channel.generation,channel.stream_generation,channel.native.epoch,channel.pre_tx_ingress.checks,
@@ -2268,6 +2274,10 @@ __attribute__((noinline)) audio_result audio_service_session_channel_poll_rx_ent
 #ifdef WS63_AUDIO_PCM_BODY_TASK_SERVICE
 __attribute__((noinline)) audio_result audio_service_session_body_task_service(unsigned boundary)
 { return channel.bound?ws63_service_channel_body_task_service(&channel,boundary):AUDIO_OK; }
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+audio_result audio_service_session_rx_after_llcp(void)
+{ return channel.bound?ws63_service_channel_poll_rx_after_llcp(&channel):AUDIO_OK; }
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
 audio_result audio_service_session_body_held_rx(uint32_t generation)
 { return ws63_service_channel_body_held_rx(&channel,generation); }

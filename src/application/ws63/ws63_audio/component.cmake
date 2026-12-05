@@ -1902,6 +1902,21 @@ if("$ENV{WS63_AUDIO_PCM_IDLE_TIMEOUT}" STREQUAL "1")
     endforeach()
 endif()
 
+# One timed ingress pass for a matching FIFO head after LLCP.
+if("$ENV{WS63_AUDIO_PCM_RX_AFTER_LLCP}" STREQUAL "1")
+    foreach(required WS63_AUDIO_PCM_BODY_TASK_SERVICE WS63_AUDIO_PCM_SOURCE_TIMER
+            WS63_AUDIO_PCM_RX_WAKE_DRAIN WS63_AUDIO_PCM_NORMAL_STOP)
+        if(NOT "$ENV{${required}}" STREQUAL "1")
+            message(FATAL_ERROR "Post-LLCP RX requires the retained timed BODY receiver")
+        endif()
+    endforeach()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RX_AFTER_LLCP=1)
+        endif()
+    endforeach()
+endif()
+
 # Isolated RX wake acknowledgement; preserve timeout and other reason paths.
 if("$ENV{WS63_AUDIO_PCM_RX_WAKE_DRAIN}" STREQUAL "1")
     foreach(required WS63_AUDIO_PCM_BODY_PERIODIC WS63_AUDIO_PCM_RELAY_SOURCE WS63_AUDIO_PCM_BODY_TASK_SERVICE

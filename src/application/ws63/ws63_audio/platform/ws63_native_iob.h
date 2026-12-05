@@ -200,6 +200,10 @@ audio_result ws63_native_iob_poll(void);
  * control/lifetime work without borrowing, delivering or releasing RX queue
  * storage. Later normal polling must still drain it. No ISR use. */
 audio_result ws63_native_iob_poll_budget(unsigned maximum);
+#ifdef WS63_AUDIO_PCM_RX_AFTER_LLCP
+/* Task-only FIFO hint. Does not borrow storage, admit RX or clear a wake. */
+int ws63_native_iob_rx_head_matches(uint16_t handle,uint32_t parent,uint32_t epoch);
+#endif
 void ws63_native_iob_stats(ws63_native_stats *out);
 /* Private per-binding terminal evidence, available until unbind: bit0 actual
  * peer termination dispatched, bit1 actual owned termination packet ACKed.
