@@ -57,11 +57,13 @@ def pcm_compatible(value):
         pcm[2][0]&2 and pcm[3][0]>=1 and pcm[4][0]&2 and pcm[5][0] in (1,2) and
         int.from_bytes(pcm[6],'little')>=320)
 
-def endpoints(rows,ranges,generation):
+def endpoints(rows,ranges,generation,require_duplex=True,uart_context=True):
     properties={};groups={};aps=[];read_count=0;used=0
+    fields=set('generation service uuid handle operations length value'.split())
+    if uart_context:fields.add('irq')
     for p in rows:
-        if set(p)!=set('generation service uuid handle operations length value irq'.split()):raise ValueError('property fields')
-        if p['generation']!=generation or p['irq']!=0 or p['service'] not in (0x605,0x606):raise ValueError('property owner')
+        if set(p)!=fields:raise ValueError('property fields')
+        if p['generation']!=generation or (uart_context and p['irq']!=0) or p['service'] not in (0x605,0x606):raise ValueError('property owner')
         if not 0<=p['operations']<2**32 or not 0<=p['uuid']<65536:raise ValueError('property integer bounds')
         first,last=(ranges['control_first'],ranges['control_last']) if p['service']==0x605 else (ranges['capability_first'],ranges['capability_last'])
         if not first<p['handle']<=last or p['handle'] in properties:raise ValueError('property handle/range')
@@ -104,8 +106,8 @@ def endpoints(rows,ranges,generation):
         if compatible and int.from_bytes(types,'little')&1:
             choices[2 if source else 1].append(dict(ap=a['bytes'][1],group=group,handle=a['handle'],
                 capability=cap['handle'],types=handles[5],group_handle=group_handle))
-    if not all(choices.values()):raise ValueError('no duplex PCM intersection')
-    return {k:min(v,key=lambda p:p['ap']) for k,v in choices.items()},read_count,used
+    if require_duplex and not all(choices.values()):raise ValueError('no duplex PCM intersection')
+    return {k:min(v,key=lambda p:p['ap']) for k,v in choices.items() if v},read_count,used
 
 def board(data):
     checks=dict(complete_records=False,declared_scope=False,complete_query=False,independent_intersection=False,

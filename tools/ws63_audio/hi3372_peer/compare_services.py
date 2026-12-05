@@ -235,12 +235,12 @@ def passive_mtu(raw, station, client_exchange, expected):
     return result
 
 
-def summarize(trial):
+def summarize(trial, expected_image=SERVICE_IMAGE):
     client, server = trial/"observed-3372", trial/"observe"
     creceipt = json.loads((client/"result.json").read_text())
     sreceipt = json.loads((server/"result.json").read_text())
     marker = json.loads((server/"announce-request.json").read_text())
-    if (creceipt["serial"] != PROBE or creceipt["hi3372_signed_sha256"] != SERVICE_IMAGE or
+    if (creceipt["serial"] != PROBE or creceipt["hi3372_signed_sha256"] != expected_image or
             creceipt["snapshot_exit"] != 0 or creceipt["boot_exit"] != 0 or creceipt["marker"] != marker):
         raise ValueError("Hi3372 target, image, snapshot or cross-board observation marker mismatch")
     identity = creceipt["paired_ws63"]
@@ -271,7 +271,7 @@ def summarize(trial):
     corroborated = (ingress["records"] == 1 and ingress["primary_requests"] > 0 and
                     ingress["invalid"] == 0 and 0 < ingress["first"] <= ingress["last"] <= 0xffff)
     return dict(scope="one boot; authenticated primary service discovery", source_seconds=sreceipt["source_seconds"],
-                ws63_image=sreceipt["image"], hi3372_signed=SERVICE_IMAGE,
+                ws63_image=sreceipt["image"], hi3372_signed=expected_image,
                 sha256=dict(ws63_uart=sha(uart), **{k: sha(v) for k, v in raw.items()}),
                 discovery=scan, two_endpoint_connection_observed=bound, hi3372_to_ws63=client_result,
                 ws63_to_hi3372=server_result,

@@ -1,0 +1,79 @@
+"""Construct target-ABI RAM images from the existing independent PCM service vectors."""
+import struct
+import unittest
+from compare_capabilities import ARENA, CACHE_BASE, CACHE_BYTES, PROPERTY, capability_verdict
+from test_peer_discovery_evidence import ATTRS
+
+
+def fixture():
+    gen, client, conn = 1, 7, 11
+    services = dict(client_authenticated_services_found=True, hi3372_to_ws63=dict(generation=gen, client_id=client,
+                    local_conn=conn, primary=dict(ranges={"0605":[0x100,0x180], "0606":[0x200,0x280]})))
+    data = bytearray(CACHE_BYTES)
+    rows = sorted(ATTRS, key=lambda row: row[2])
+    reads = used = 0
+    struct.pack_into("<I4HII", data, 0, gen,0x100,0x180,0x200,0x280,CACHE_BASE+20,len(rows))
+    for idx, (service, uuid, handle, value) in enumerate(rows):
+        ptr = CACHE_BASE+ARENA+used if value else 0
+        PROPERTY.pack_into(data,20+idx*PROPERTY.size,service,uuid,handle,ptr,len(value))
+        struct.pack_into("<I",data,532+4*idx,29)
+        data[ARENA+used:ARENA+used+len(value)] = value
+        used += len(value)
+        reads += bool(value)
+    struct.pack_into("<H4B2xi",data,1720,used,3,3,len(rows),reads,0)
+    report = bytearray(96)
+    struct.pack_into("<16I3i",report,0,0x43415050,1,96,gen,client,conn,0,4,0x606,0x243,0,0,0,0,len(rows),reads,0,0,0)
+    struct.pack_into("<4H2B4H2B",report,76,0x126,0x241,0x242,0x243,42,9,0x113,0x221,0x222,0x223,91,7)
+    return report, data, services
+
+
+class Capabilities(unittest.TestCase):
+    def test_two_independent_directions(self):
+        report,data,service = fixture()
+        r = capability_verdict(report,data,service)
+        self.assertTrue(r["duplex_capability_confirmed"])
+        self.assertEqual(r["directions"]["local_rx_remote_source"]["selected_from_peer"]["ap"],91)
+        report[76]=0x25
+        r = capability_verdict(report,data,service)
+        self.assertEqual(r["outcome"],"selection_mismatch")
+        self.assertTrue(r["directions"]["local_rx_remote_source"]["compatible"])
+
+    def test_read_only_one_compatible_direction(self):
+        report,data,service = fixture()
+        # Keep all peer handles legal, remove only current remote-source availability.
+        for i in range(len(ATTRS)):
+            _,uuid,_,ptr,_ = PROPERTY.unpack_from(data, 20 + 16*i)
+            if uuid==0x1077:
+                struct.pack_into("<I",data,ptr-CACHE_BASE,0)
+        struct.pack_into("<i",report,72,-2)
+        report[86:96]=bytes(10)
+        r = capability_verdict(report,data,service)
+        self.assertEqual(r["outcome"],"no_duplex_intersection")
+        self.assertTrue(r["directions"]["local_tx_remote_sink"]["compatible"])
+        self.assertTrue(r["directions"]["local_rx_remote_source"]["agrees"])
+
+    def test_zero_bss_and_cross_connection(self):
+        report,data,service = fixture()
+        self.assertEqual(capability_verdict(bytes(96),bytes(CACHE_BYTES),service)["outcome"],"not_started")
+        with self.assertRaises(ValueError):
+            capability_verdict(bytes(96),data,service)
+        service["hi3372_to_ws63"]["generation"]+=1
+        self.assertFalse(capability_verdict(report,data,service)["duplex_capability_confirmed"])
+
+    def test_external_or_overlapping_pointer_is_never_followed(self):
+        report,data,service = fixture()
+        struct.pack_into("<I",data,28,CACHE_BASE+ARENA-1)
+        with self.assertRaisesRegex(ValueError,"sequential owned"):
+            capability_verdict(report,data,service)
+        struct.pack_into("<I",data,12,0x70000000)
+        with self.assertRaisesRegex(ValueError,"property table"):
+            capability_verdict(report,data,service)
+
+    def test_negative_read_result_keeps_stage_and_partial_cache(self):
+        report,data,service = fixture()
+        struct.pack_into("<I",report,28,5)
+        struct.pack_into("<i",report,64,-3)
+        result=capability_verdict(report,data,service)
+        self.assertEqual(result["outcome"],"query_failed")
+        self.assertEqual(result["report"]["result"],-3)
+        self.assertFalse(result["duplex_capability_confirmed"])

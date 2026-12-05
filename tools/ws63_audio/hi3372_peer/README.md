@@ -355,3 +355,16 @@ python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_compare_ser
 退出 0 要求 Hi3372 客户端鉴权完成并找到 0605／0606，同时 309 原生入口记录了同一连接上的主服务请求。仅客户端已确认时保留独立字段。退出 1 表示观察有效但判据未满足，退出 2 表示文件或试验身份核验失败。持久化绑定和 PCM 交付需要另行验证。
 
 被动 MTU 候选在 `ws63_passive_mtu` 报告 309 原厂 `mtu_changed_cb` 的端点、事件数、状态、MTU 和原始 `callback_version`。工具按同一已准入连接核对 309 的服务端回调与 Hi3372 发起方的信息交换结果。两端均成功并确认 251 才能判本轮 MTU 通过。WS63 公开头 `sle_ssap_stru.h` 将 `ssap_exchange_info_t.version` 定义为预留字段，服务端回调中的值只用于记录。WS63 的本地主动客户端 `INFO` 使用独立结果列。该候选只接受对端发起的交换，可以正常没有本地主动完成事件。旧固件缺少 `QUERY_MTU_END` 时显示 `not_instrumented`。
+
+### 从 r8 原始 RAM 独立复核 PCM 能力
+
+`compare_capabilities.py` 读取同一轮 `observed-3372/{discovery,connection,services,capabilities,peer-cache}.bin`、其 SHA 回执、309 广播触发及原始 UART。依赖 Python 3 标准库及本仓已有的音频属性解码器。命令仅离线解析，不烧录、复位或访问设备。
+
+```sh
+trial=artifacts/ws63-audio/hi3372-peer-air-caps-20261205-r1
+python3 tools/ws63_audio/hi3372_peer/compare_capabilities.py "$trial" > "$trial/independent-capabilities-r1.json"
+```
+
+r8 的签名镜像为 `0e90928c…`，ELF 为 `dec89433…`。目标编译器给出的布局与 ELF 符号一致：`hi3372_pcm_caps_record` 位于 `0x60006bc4`（96 B），`hi3372_pcm_peer_cache` 位于 `0x6000f678`（1732 B）。缓存偏移 20 有 32 个 16 B 属性行，偏移 532 为操作指示，偏移 660 为 1024 B 数据池。工具将目标值指针换算到本次快照的数据池内，要求每项拷贝位于连续、互不重叠的已用范围。独立解析器检查服务范围、AP、属性组引用、流用途位图及 PCM 能力，并逐方向对照固件选择的动态句柄。r7 镜像缺少能力任务，遇到该版本会复核既有服务阶段并明确输出 `not_built_in_this_image`。
+
+退出 0 表示本轮两方向各有匹配的远端 PCM 能力且与设备选择一致；1 表示尚未取到这样的结果，可以查看失败阶段、原厂请求或应答状态；2 表示证据文件、身份或布局错误。该结果限于指定 16 kHz／16 位／单声道格式的能力交集。CONFIGURE、ISO、START、正式 PCM 回调及消费继续单独验收。
