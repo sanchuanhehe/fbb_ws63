@@ -104,6 +104,52 @@ static void periodic_measurement(void)
     assert((uint64_t)p.discard_span_us==UINT64_C(65535)*125*255 &&
         (uint64_t)p.delivery_offset_us==UINT64_C(65535)*125*254+0xffffff);
 }
+static void single_view_admission(void)
+{
+    const audio_iob_periodic_geometry geometry={320,600};
+    uint8_t data[320]={0};
+    for(unsigned first=0;first<=1;++first) {
+        for(unsigned change=0;change<14;++change) {
+            audio_iob_wire w=wire();
+            uint32_t *sdu=first?&w.first_sdu:&w.second_sdu;
+            uint32_t *pdu=first?&w.first_pdu:&w.second_pdu;
+            uint32_t *period=first?&w.first_period_us:&w.second_period_us;
+            uint32_t *flush=first?&w.first_flush:&w.second_flush;
+            uint32_t *bn=first?&w.first_new_packets:&w.second_new_packets;
+            *pdu=327;*bn=*flush=1;
+            switch(change) {
+            case 1:*sdu=319;break;
+            case 2:*pdu=319;break; /* independent encoded PDU field, not the view's data capacity */
+            case 3:*pdu=0;break;
+            case 4:*pdu=2048;break;
+            case 5:*period=5000;break;
+            case 6:*period=3333;break;
+            case 7:*period=0;break;
+            case 8:*flush=2;break;
+            case 9:*flush=256;break;
+            case 10:*bn=2;break;
+            case 11:w.group_interval=65536;break;
+            case 12:w.anchor_delay_us=0x1000000;break;
+            case 13:if(first)w.first_adaptation=1;else w.second_adaptation=1;break;
+            }
+            audio_iob_periodic_budget old;
+            audio_result expected=audio_iob_periodic_measure_geometry(&w,first,&geometry,&old);
+            if(expected==AUDIO_OK &&
+                (old.sdus_per_group!=1 || old.pdus_per_sdu!=1 || *bn!=1 || *flush!=1))
+                expected=AUDIO_E_UNSUPPORTED;
+            for(size_t length=0;length<=sizeof(data);length+=sizeof(data)) {
+                audio_iob_periodic_view view;
+                assert(audio_iob_periodic_sdu_view_bounded(&geometry,0,0,data,length,1,&view)==AUDIO_OK);
+                assert(view.data_capacity==geometry.max_sdu_bytes);
+                assert(audio_iob_periodic_admit_single_view(&w,first,&view)==expected);
+            }
+        }
+    }
+    audio_iob_periodic_view fragment={.data_capacity=160,.fragments=2};
+    audio_iob_wire w=wire();
+    assert(audio_iob_periodic_admit_single_view(&w,0,&fragment)==AUDIO_E_ARGUMENT);
+    assert(audio_iob_periodic_admit_single_view(&w,0,NULL)==AUDIO_E_ARGUMENT);
+}
 int main(void)
 {
     /* Exact lengths, no header write or PHY reduction. This arithmetic also
@@ -131,6 +177,7 @@ int main(void)
     }
     assert(audio_iob_buffer_measure(320,327,0,1,NULL)==AUDIO_E_ARGUMENT);
     periodic_measurement();
+    single_view_admission();
     oracle o;reset(&o);audio_iob_limits lim=limits(&o);audio_iob_wire w=wire();
     audio_radio_reference r=reference();audio_iob_plan p;
     assert(build(&w,&r,&lim,&p)==AUDIO_OK && o.calls==2);

@@ -60,11 +60,8 @@ WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic(ws63_service_t
     audio_result result=audio_iob_periodic_sdu_view_bounded(&r->geometry,0,0,r->data,length,1,&view);
     if(result!=AUDIO_OK)return result;
     if(r->sdu_in_group || r->part_ticket[1])return AUDIO_E_UNSUPPORTED;
-    audio_iob_periodic_budget budget;
-    result=audio_iob_periodic_measure_geometry(w,first,&r->geometry,&budget);if(result!=AUDIO_OK)return result;
-    if(budget.sdus_per_group!=1 || budget.pdus_per_sdu!=1 ||
-       (first?w->first_new_packets:w->second_new_packets)!=1 || (first?w->first_flush:w->second_flush)!=1)
-        return AUDIO_E_UNSUPPORTED;
+    result=audio_iob_periodic_admit_single_view(w,first,&view);
+    if(result!=AUDIO_OK)return result;
     if(r->length>r->geometry.max_sdu_bytes)return AUDIO_E_ARGUMENT;
     publication p;
     p.owner=owner;p.request=r;

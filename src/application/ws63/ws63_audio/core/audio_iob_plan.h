@@ -27,6 +27,11 @@ audio_result audio_iob_periodic_measure(const audio_iob_wire *,unsigned first,
  * Neither function supplies framing/native/PHY admission or proof flags. */
 audio_result audio_iob_periodic_measure_geometry(const audio_iob_wire *,unsigned first,
     const audio_iob_periodic_geometry *,audio_iob_periodic_budget *);
+/* Validate the selected wire direction against a codec-validated single
+ * fragment view. Requires one SDU/group, BN1 and FT1. Only admission is
+ * returned; collection, native capacity, deadlines and ownership are separate. */
+audio_result audio_iob_periodic_admit_single_view(const audio_iob_wire *,unsigned first,
+    const audio_iob_periodic_view *);
 /* Explicit periodic batch-counter origin, NOT a timestamp/nonce guarantee.
  * base is the first PDU counter of the ORIGINAL collection group, relative to
  * caller-verified origin. Do not pass an unverified retransmission/flush head.

@@ -17,7 +17,7 @@ audio_result audio_iob_buffer_measure(uint32_t sdu,uint32_t pdu,uint8_t mic,
 static inline __attribute__((always_inline)) audio_result periodic_measure(const audio_iob_wire *w,unsigned first,
     uint32_t data_pdu,audio_iob_periodic_budget *out)
 {
-    if(!w || !out || first>1)return AUDIO_E_ARGUMENT;
+    if(!w || first>1)return AUDIO_E_ARGUMENT;
     uint32_t sdu=first?w->first_sdu:w->second_sdu;
     uint32_t pdu=first?w->first_pdu:w->second_pdu;
     uint32_t period=first?w->first_period_us:w->second_period_us;
@@ -27,6 +27,11 @@ static inline __attribute__((always_inline)) audio_result periodic_measure(const
        w->anchor_delay_us>0xffffff || w->reference_delay_us>0xffffff)return AUDIO_E_DATA;
     if(first?w->first_adaptation:w->second_adaptation)return AUDIO_E_UNSUPPORTED;
     uint32_t group=w->group_interval*125u;
+    /* A caller with a complete one-fragment view needs eligibility, not
+     * timing spans. The cardinality predicates reduce to these comparisons. */
+    if(!out)
+        return group==period && sdu<=data_pdu && flush==1 &&
+            (first?w->first_new_packets:w->second_new_packets)==1?AUDIO_OK:AUDIO_E_UNSUPPORTED;
     uint32_t count=1;
     if(group!=period) {
         count=group/period;
@@ -50,8 +55,19 @@ static inline __attribute__((always_inline)) audio_result periodic_measure(const
 audio_result audio_iob_periodic_measure(const audio_iob_wire *w,unsigned first,
     audio_iob_periodic_budget *out)
 {
-    if(!w || first>1)return AUDIO_E_ARGUMENT;
+    if(!w || !out || first>1)return AUDIO_E_ARGUMENT;
     return periodic_measure(w,first,first?w->first_pdu:w->second_pdu,out);
+}
+
+audio_result audio_iob_periodic_admit_single_view(const audio_iob_wire *w,unsigned first,
+    const audio_iob_periodic_view *view)
+{
+    if(!w || !view || first>1 || view->fragments!=1 || !view->data_capacity ||
+       view->data_capacity>AUDIO_IOB_DATA_MAX)return AUDIO_E_ARGUMENT;
+    /* For a complete single fragment, the codec's data capacity is the
+     * configured full SDU size, regardless of the current payload length. */
+    if(view->data_capacity!=(first?w->first_sdu:w->second_sdu))return AUDIO_E_DATA;
+    return periodic_measure(w,first,view->data_capacity,NULL);
 }
 static int axis_alias(const void *a,size_t an,const void *b,size_t bn)
 {
