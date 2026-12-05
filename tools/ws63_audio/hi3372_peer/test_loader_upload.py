@@ -1,8 +1,12 @@
 import binascii
+import hashlib
+import json
 import struct
+import tempfile
 import unittest
+from pathlib import Path
 
-from loader_upload import ACK, START, SPAN, command, upload
+from loader_upload import ACK, START, SPAN, CAP_SPAN, command, upload, verify_export
 
 
 def packet(seq, data, prefix=2):
@@ -38,6 +42,30 @@ class FakeLine:
 
 
 class ExportTest(unittest.TestCase):
+    def test_extra_sector_evidence_is_the_actual_b4_exchange(self):
+        source = bytes(range(256)) * 32
+        addr = START + SPAN
+        size = CAP_SPAN - SPAN
+        line = FakeLine(source)
+        body = bytes(line.stream)
+        self.assertEqual(upload(line, addr, size), source)
+        ack = bytes.fromhex("efbeadde0c00e11e5aa5dac7")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "flash.bin"
+            path.write_bytes(source)
+            (root / "rx.uart").write_bytes(ack + body + ack)
+            (root / "tx.uart").write_bytes(b"".join(line.tx))
+            report = dict(offset=addr, size=size, matches=True, flash_bytes_written=0, xip_address=0x70000000+addr,
+                          actual_sha256=hashlib.sha256(source).hexdigest())
+            (root / "result.json").write_text(json.dumps(report))
+            self.assertEqual(verify_export(path, addr, size), source)
+            with self.assertRaisesRegex(ValueError, "wrong-region"):
+                verify_export(path, START, size)
+            (root / "rx.uart").write_bytes(ack + body[:135] + ack)
+            with self.assertRaises(ValueError):
+                verify_export(path, addr, size)
+
     def test_wire_command_matches_typed_loader_frame(self):
         msg = command(START, 4096)
         fields = struct.unpack("<IHBBIIH", msg)

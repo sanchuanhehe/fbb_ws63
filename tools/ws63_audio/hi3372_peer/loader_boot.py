@@ -8,7 +8,7 @@ import struct
 import time
 
 from flash_span import START, check_readback
-from loader_upload import SPAN
+from loader_upload import CAP_SPAN, SPAN
 from rom_handshake import ACK
 
 PREFIX = struct.pack("<IHBBH", 0xdeadbeef, 12, 0x87, 0x78, 0)
@@ -17,8 +17,8 @@ RESET_NOTICE = b"Reset device..."
 LIMIT = 64 * 1024
 
 
-def receipt(path, before, after):
-    if len(before) != SPAN or len(after) != SPAN:
+def receipt(path, before, after, window=SPAN):
+    if window not in (SPAN, CAP_SPAN) or len(before) != window or len(after) != window:
         raise ValueError("unexpected ACPU boot range")
     check_readback((path / "before.bin").read_bytes(), before, "installation before.bin")
     check_readback((path / "after.bin").read_bytes(), after, "installation after.bin")
@@ -30,10 +30,10 @@ def receipt(path, before, after):
         raise ValueError("incomplete or failed installation receipt")
     if (core[0]["sha256"] != hashlib.sha256(before).hexdigest() or
         core[-1]["sha256"] != hashlib.sha256(after).hexdigest() or
-        not all(e["bytes"] == SPAN for e in (core[4], core[6])) or
+        not all(e["bytes"] == window for e in (core[4], core[6])) or
         not all((e["result"], e["detail"]) == (0x5a, 0xa5) for e in (core[2], core[5]))):
         raise ValueError("installation receipt does not match the verified transfer")
-    if not all((path / f).is_file() and (path / f).stat().st_size > SPAN for f in ("rx.uart", "tx.uart")):
+    if not all((path / f).is_file() and (path / f).stat().st_size > window for f in ("rx.uart", "tx.uart")):
         raise ValueError("missing full-duplex installation UART evidence")
 
 
@@ -61,9 +61,9 @@ def capture(fd, data, reads):
         data.extend(block)
 
 
-def boot(line, before, after, receipt_path, out, verified=None, upload=None, capture_rx=capture):
+def boot(line, before, after, receipt_path, out, verified=None, upload=None, capture_rx=capture, window=SPAN):
     """verified comes only from apply's final B4 in the same open P2 session."""
-    receipt(receipt_path, before, after)
+    receipt(receipt_path, before, after, window)
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     data = bytearray()
     reads = []
@@ -73,7 +73,7 @@ def boot(line, before, after, receipt_path, out, verified=None, upload=None, cap
     try:
         if verified is None:
             try:
-                verified = upload(line, START, SPAN)
+                verified = upload(line, START, window)
             finally:
                 (out / "preflight-rx.uart").write_bytes(line.rx)
                 (out / "preflight-tx.uart").write_bytes(line.tx)

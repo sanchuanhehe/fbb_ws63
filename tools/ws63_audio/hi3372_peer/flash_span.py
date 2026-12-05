@@ -31,12 +31,12 @@ def images(backup, candidate, expected_hash):
     return backup[:end], candidate + backup[len(candidate):end]
 
 
-def check_readback(actual, expected, path):
+def check_readback(actual, expected, path, base=START):
     if len(actual) != len(expected):
         raise ValueError(f"{path}: read {len(actual)} bytes, expected {len(expected)}")
     if actual != expected:
         offset = next(i for i, (a, b) in enumerate(zip(actual, expected)) if a != b)
-        raise ValueError(f"{path}: first differing NOR offset {START + offset:#x}")
+        raise ValueError(f"{path}: first differing NOR offset {base + offset:#x}")
 
 
 def main():

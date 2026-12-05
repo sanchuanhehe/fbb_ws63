@@ -2,6 +2,7 @@
 import argparse
 import binascii
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,9 @@ from rom_handshake import ACK, p2_port
 
 START = 0x2d000
 SPAN = 280 * 4096
-REGIONS = {"header": (START, 4096), "fota-sector": (0x670000, 4096), "app-span": (START, SPAN)}
+CAP_SPAN = SPAN + 2 * 4096
+REGIONS = {"header": (START, 4096), "fota-sector": (0x670000, 4096), "app-span": (START, SPAN),
+           "capability-extra": (START + SPAN, CAP_SPAN - SPAN), "capability-span": (START, CAP_SPAN)}
 WIRE_BASE = 0x70000000
 SOH = 1
 BLOCKS = {1: 128, 2: 1024, 0xa: 2048, 0xb: 4096, 0xc: 8192}
@@ -140,6 +143,37 @@ def upload(line, address, size):
     line.send(b"\x06")
     check_ack(line)
     return bytes(received)
+
+
+def verify_export(path, address, size):
+    """Verify a saved standalone B4 export and replay its complete control/data frames offline."""
+    if path.name != "flash.bin":
+        raise ValueError("expected a loader B4 flash.bin and its original capture")
+    record = json.loads(path.with_name("result.json").read_text())
+    if ((record["offset"], record["size"], record["xip_address"]) != (address, size, WIRE_BASE + address)
+            or record["matches"] is not True or record["flash_bytes_written"] != 0 or record.get("error")):
+        raise ValueError("unsuccessful or wrong-region B4 capture")
+    rx = io.BytesIO(path.with_name("rx.uart").read_bytes())
+    tx = io.BytesIO(path.with_name("tx.uart").read_bytes())
+
+    class Playback:
+        ack = Line.ack
+
+        def send(self, data):
+            if tx.read(len(data)) != data:
+                raise ValueError("B4 capture sent different control bytes")
+
+        def take(self, n, seconds=3):
+            data = rx.read(n)
+            if len(data) != n:
+                raise ValueError("short B4 response capture")
+            return data
+
+    actual = upload(Playback(), address, size)
+    digest = hashlib.sha256(actual).hexdigest()
+    if tx.read(1) or record["actual_sha256"] != digest or path.read_bytes() != actual:
+        raise ValueError("B4 raw capture differs from the saved export")
+    return actual
 
 
 def run(args):

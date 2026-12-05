@@ -309,3 +309,31 @@ python3 "$peer/loader_download.py" "$backup" "$candidate" --from-connect "$paren
 同一观察器也可选 `native-discover-309-r1`。提供 `--service-elf` 时，第二个位置参数改为本次官方 loader 完成写入后 B4 整段读回所在目录，内含 `before.bin`、`after.bin` 和 `events.jsonl`。工具核对旧版整段、已签名的 `4de5f201…` 应用、原扇区末 272 B、ELF `ca9b27dd…` 及实际完成应答。将本次正常 loader 重启的 `tx.bin`、`rx.uart` 和 `result.json` 保存在本轮的 `first-boot/`（`loader_download.py --boot-out` 的正规同轮输出）。在应用普通启动、扫描结束后先加 `--boot-check`，只作一次短暂只读检查。拿到该版本发现、连接及 144 B 服务任务的有效 RAM 对象后，再按同一命令移除 `--boot-check` 开窗。服务快照区分配对、鉴权和 0605／0606 的真实发现回调，不能证明 PCM 内容交付。
 
 若本轮保留 309 上一轮的实装镜像，可通过 `--announcer-trial` 指定冻结计划 `plan.json` 的 `ws63_trial` 所指的回读目录。观察器会重验该目录中的应用内容及全区尾部，在新实验目录监听本轮独立广播 marker。
+
+### 能力查询候选的 282 扇区写入与恢复
+
+`--from-discover` 仅选择签名 SHA-256 为 `4de5f201…` 的前任和 `0e90928c…` 的后继。新候选为 1152864 B，应用窗口变为物理 `[0x2d000,0x147000)`，仅多出 `[0x145000,0x147000)`。原板备份中的这 8192 B 含数据，SHA-256 为 `ed719a377f5e734ae36c6ddddc9d29b6a9ad0a5fecbd9887125cd1745d46075e`。恢复包覆盖整个新窗口，还原前任的 280 个扇区和原来这两个扇区。安装保留末扇区的 2208 B。原有两张固件仍使用 280 个扇区。
+
+在仓库根目录用同版签名工具及前述 SDK 制包。下列第一条命令只操作本地文件。产物中的 `expected-extension.bin` 来自完整出厂备份，`expected-predecessor.bin` 是对新窗口的预期。若缺少当前额外扇区读回，生成的包标为 `offline_only`。`apply` 会在打开 P2 前拒绝这种包。
+
+```sh
+d=artifacts/ws63-audio/hi3372-peer-profile-20261205
+r=artifacts/ws63-audio/hi3372-peer-sdk-20261205
+peer=tools/ws63_audio/hi3372_peer
+backup="$d/original-acpu/acpu-partition.bin"
+parent="$r/native-discover-309-r1/application_signed.bin"
+candidate="$r/native-caps-309-r1/application_signed.bin"
+live280=artifacts/ws63-audio/hi3372-peer-air-ssap-20261205-r1/flash3372/after.bin
+python3 "$peer/loader_download.py" "$backup" "$candidate" --from-discover "$parent" prepare \
+  ../hi3372/headset "$offline_out" --predecessor-readback "$live280" --offline-only
+
+# 设备只读：在该板的正式签名 loader 已就绪时读取额外两个扇区；不烧录、不复位。
+python3 "$peer/loader_upload.py" capability-extra "$offline_out/expected-extension.bin" "$new_b4_dir"
+# 再次仅离线制包：核对两段实际 B4 记录、全部 282 个扇区和前任状态。
+python3 "$peer/loader_download.py" "$backup" "$candidate" --from-discover "$parent" prepare \
+  ../hi3372/headset "$verified_pack_dir" --predecessor-readback "$live280" --extension-readback "$new_b4_dir/flash.bin"
+```
+
+也可用固定读取选项 `capability-span`、预期 `expected-predecessor.bin` 完整导出 282 个扇区，在 `prepare` 时只给这份 `--predecessor-readback`。独立 B4 导出须同目录保留 `result.json` 和两向 UART，以实际命令、数据块、终止帧、校验及应答重放恢复 `flash.bin`。使用前任安装后 `after.bin` 时须有该次完整 `apply` 回执。设备阶段由现场所有者按当前实板结果决定；安装/恢复仍在同一 P2 会话重新逐字节核对写前状态及全部写后结果。
+
+本次离线记录在 `loader-discover-to-caps-offline-r2/`。旧窗口的真实写后回读 SHA-256 为 `4291dbb6…`。正式打包器生成的安装包为 `110cf311…`，恢复包为 `3718e4d5…`。截至此记录，额外 8192 B 尚无本轮独立实读，能力候选实际烧录 0 次。

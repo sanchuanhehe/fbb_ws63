@@ -10,8 +10,8 @@ import time
 from pathlib import Path
 
 from flash_span import SECTOR, START, check_readback, images, sha
+from loader_upload import CAP_SPAN, SPAN
 
-SPAN = 0x118000
 XIP = 0x70000000
 LOADER = "17bdfb240dc2e5b8ff5dbaa0c98b60adb1355c2ca467c6dfe03608a1775c8d03"
 ITEM = struct.Struct("<32sIIIII")
@@ -26,14 +26,15 @@ def required(condition, message):
         raise ValueError(message)
 
 
-def package_image(package, image):
+def package_image(package, image, window=SPAN):
+    required(window in (SPAN, CAP_SPAN), "unknown application window")
     magic, crc, count, size = struct.unpack_from("<IHHI", package)
     end = 12 + 2 * ITEM.size
     required((magic, count, size) == (0xefbeaddf, 2, len(package)) and
              binascii.crc_hqx(package[6:end], 0) == crc, "bad SDK package header")
     last = end
     for index, (kind, address, erase, filename) in enumerate((
-            (0, 0, 0x10000, b"loaderboot_signed.bin"), (1, XIP + START, SPAN, b"application_signed.bin"))):
+            (0, 0, 0x10000, b"loaderboot_signed.bin"), (1, XIP + START, window, b"application_signed.bin"))):
         name, offset, length, addr, span, typ = ITEM.unpack_from(package, 12 + index * ITEM.size)
         required((name.rstrip(b"\0"), addr, span, typ) == (filename, address, erase, kind) and
                  offset >= last and length > 0 and offset + length <= size, "wrong FWPKG item")
@@ -42,28 +43,47 @@ def package_image(package, image):
         if kind == 0:
             required(sha(data) == LOADER, "wrong RAM loader in FWPKG")
         else:
-            required(length == SPAN and data == image, "application span or preserved tail differs")
+            required(length == window and data == image, "application span or preserved tail differs")
     return image
 
 
-def release_spans(backup, candidate, predecessor):
+def release_spans(backup, candidate, predecessor, from_discover=False):
     profiles = json.loads(Path(__file__).with_name("fangge-acpu-releases.json").read_text())
     name = "native-connect-309-r1" if predecessor is None else "native-discover-309-r1"
+    if from_discover:
+        required(predecessor is not None, "full signed discovery predecessor required")
+        name = "native-caps-309-r1"
     target = profiles[name]
     required(len(candidate) == target["signed_bytes"], "wrong signed release length")
     original, installed = images(backup, candidate, target["signed_sha256"])
-    required(len(original) == SPAN, "release differs from the approved erase window")
+    required(len(original) == (CAP_SPAN if from_discover else SPAN), "release differs from its fixed erase window")
     if predecessor is None:
         return original, installed
     parent = profiles[target["predecessor"]]
     required(len(predecessor) == parent["signed_bytes"], "wrong signed predecessor length")
     _, before = images(backup, predecessor, parent["signed_sha256"])
     required(len(before) == SPAN, "predecessor differs from the approved erase window")
+    before += original[SPAN:]
     return before, candidate + before[len(candidate):]
 
 
-def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_readback):
-    if predecessor is not None:
+def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_readback,
+            extension_readback=None, offline=False):
+    window = len(original)
+    expanded = window == CAP_SPAN
+    required(expanded or (not offline and extension_readback is None), "extra evidence applies only to caps candidate")
+    if expanded:
+        if extension_readback is not None:
+            required(predecessor_readback is not None and len(predecessor_readback) == SPAN,
+                     "split evidence requires the previous 280-sector B4 export")
+            check_readback(extension_readback, original[SPAN:], "extension", START + SPAN)
+            predecessor_readback += extension_readback
+        if predecessor_readback is not None:
+            required(len(predecessor_readback) in (SPAN, CAP_SPAN), "incomplete discovery predecessor evidence")
+            check_readback(predecessor_readback, original[:len(predecessor_readback)], "discovery predecessor")
+        required(offline or (predecessor_readback is not None and len(predecessor_readback) == CAP_SPAN),
+                 "current B4 export covering both additional sectors is required")
+    elif predecessor is not None:
         required(predecessor_readback is not None, "complete loader readback of installed predecessor required")
         check_readback(predecessor_readback, original, "predecessor readback")
     loader = sdk / "interim_binary/socmn2/boot/loaderboot_signed.bin"
@@ -72,14 +92,19 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
     required(sha(packer.read_bytes()) == "bad2ce67bda41d7408e7a92c410f0e610a8e58bdefa8bc86bd0f1dc9b747b6b9",
              "unexpected SDK FWPKG packer")
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
-    result = {"start": START, "end": START + SPAN, "xip": XIP + START, "tail": SPAN - len(candidate),
+    result = {"start": START, "end": START + window, "xip": XIP + START, "tail": window - len(candidate),
               "loader_sha256": LOADER, "signed_candidate_sha256": sha(candidate), "items": {}}
     if predecessor is not None:
         result["signed_predecessor_sha256"] = sha(predecessor)
-        result["predecessor_readback_sha256"] = sha(predecessor_readback)
-        result["restore_target"] = "native-connect-309-r1"
+        result["predecessor_readback_sha256"] = sha(predecessor_readback) if predecessor_readback is not None else None
+        result["restore_target"] = "native-discover-309-r1" if expanded else "native-connect-309-r1"
+        if expanded:
+            result["offline_only"] = offline
+            result["readback_bytes"] = len(predecessor_readback) if predecessor_readback is not None else 0
+            (out / "expected-predecessor.bin").write_bytes(original)
+            (out / "expected-extension.bin").write_bytes(original[SPAN:])
         sectors = [{"offset": START + i, "before_sha256": sha(original[i:i + SECTOR]),
-                    "after_sha256": sha(installed[i:i + SECTOR])} for i in range(0, SPAN, SECTOR)]
+                    "after_sha256": sha(installed[i:i + SECTOR])} for i in range(0, window, SECTOR)]
         (out / "sectors.json").write_text(json.dumps(sectors, indent=2) + "\n")
     with tempfile.TemporaryDirectory() as tmp:
         # The SDK packer opens inputs rb+. Keep the released SDK read-only.
@@ -90,17 +115,18 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
             app.write_bytes(data)
             pkg = (out / f"{action}.fwpkg").resolve()
             subprocess.run([sys.executable, str(packer), "-packet", str(pkg),
-                            f"{loader_copy}|0|0x10000|0", f"{app}|{XIP + START:#x}|{SPAN:#x}|1"],
+                            f"{loader_copy}|0|0x10000|0", f"{app}|{XIP + START:#x}|{window:#x}|1"],
                            check=True, stdout=subprocess.DEVNULL, cwd=tmp)
             packed = pkg.read_bytes()
-            package_image(packed, data)
+            package_image(packed, data, window)
             result["items"][action] = {"fwpkg": sha(packed), "transferred": sha(data)}
     (out / "manifest.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
-def download_command(scratch=False):
+def download_command(scratch=False, window=SPAN):
     # Channel.h::SEBOOT_DOWNLOAD_FLASHIMAGE, type=1 ordinary flash, sector erase.
-    addr, length = (FOTA, len(ERASED)) if scratch else (START, SPAN)
+    required(window in (SPAN, CAP_SPAN) and not (scratch and window != SPAN), "unknown download window")
+    addr, length = (FOTA, len(ERASED)) if scratch else (START, window)
     cmd = struct.pack("<IHBBIIIBB", MAGIC, 24, 0xd2, 0x2d, XIP + addr, length, length, 0, 0xff)
     return cmd + struct.pack("<H", binascii.crc_hqx(cmd, 0))
 
@@ -168,12 +194,12 @@ def d2_ready(line, note):
     raise ValueError("D2 diagnostics exceed total byte limit")
 
 
-def transmit(line, image, note, scratch=False):
+def transmit(line, image, note, scratch=False, window=SPAN):
     if scratch:
         required(image in (SAMPLE, ERASED), "unknown FOTA diagnostic bytes")
     else:
-        required(len(image) == SPAN, "wrong application span")
-    line.send(download_command(scratch))
+        required(len(image) == window, "wrong application span")
+    line.send(download_command(scratch, window))
     note("d2-command-sent")
     d2_ready(line, note)
     note("loader-ready")
@@ -204,23 +230,24 @@ def transmit(line, image, note, scratch=False):
     note("loader-completed", result=result[0], detail=result[1])
 
 
-def apply(line, upload, action, original, installed, pkg, out, partial=None):
+def apply(line, upload, action, original, installed, pkg, out, partial=None, window=SPAN):
     before, after = (original, installed) if action == "install" else (installed, original)
-    package_image(pkg, after)
+    required(len(before) == len(after) == window, "incorrect installation/restore span")
+    package_image(pkg, after, window)
     if partial is not None:
-        required(action == "restore" and len(partial) == SPAN, "partial restore input requires the exact erase span")
+        required(action == "restore" and len(partial) == window, "partial restore input requires the exact erase span")
         before = partial
     out.mkdir(mode=0o700, exist_ok=False)
     with (out / "events.jsonl").open("x", buffering=1) as events:
         def note(stage, **data):
             print(json.dumps({"stage": stage, **data}), file=events, flush=True)
         try:
-            initial = upload(line, START, SPAN)
+            initial = upload(line, START, window)
             (out / "before.bin").write_bytes(initial)
             check_readback(initial, before, "before")
             note("preimage-confirmed", sha256=sha(initial))
-            transmit(line, after, note)
-            actual = upload(line, START, SPAN)
+            transmit(line, after, note, window=window)
+            actual = upload(line, START, window)
             (out / "after.bin").write_bytes(actual)
             check_readback(actual, after, "after")
             note("readback-confirmed", sha256=sha(actual), bytes=len(actual))
@@ -239,13 +266,18 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("backup", type=Path)
     p.add_argument("candidate", type=Path)
-    p.add_argument("--from-connect", type=Path, metavar="PREDECESSOR_SIGNED",
-                   help="use the pinned native-connect → native-discover pair; restore returns to native-connect")
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--from-connect", type=Path, metavar="PREDECESSOR_SIGNED",
+                        help="use the pinned native-connect → native-discover pair")
+    source.add_argument("--from-discover", type=Path, metavar="PREDECESSOR_SIGNED",
+                        help="use the pinned native-discover → native-caps pair and its 282-sector window")
     sub = p.add_subparsers(dest="command", required=True)
     build = sub.add_parser("prepare")
     build.add_argument("sdk", type=Path)
     build.add_argument("out", type=Path)
-    build.add_argument("--predecessor-readback", type=Path, help="complete B4 export after installing native-connect")
+    build.add_argument("--predecessor-readback", type=Path, help="complete B4 export of the corresponding installed predecessor")
+    build.add_argument("--extension-readback", type=Path, help="current B4 export of exactly the extra 8192 bytes")
+    build.add_argument("--offline-only", action="store_true", help="prepare non-deployable capability packs pending B4 evidence")
     run = sub.add_parser("apply")
     run.add_argument("action", choices=("install", "restore"))
     run.add_argument("package", type=Path)
@@ -258,33 +290,56 @@ def main():
     reset.add_argument("out", type=Path)
     args = p.parse_args()
     candidate = args.candidate.read_bytes()
-    predecessor = args.from_connect.read_bytes() if args.from_connect is not None else None
-    original, installed = release_spans(args.backup.read_bytes(), candidate, predecessor)
+    source_path = args.from_discover or args.from_connect
+    predecessor = source_path.read_bytes() if source_path is not None else None
+    expanded = args.from_discover is not None
+    window = CAP_SPAN if expanded else SPAN
+    original, installed = release_spans(args.backup.read_bytes(), candidate, predecessor, from_discover=expanded)
     if args.command == "prepare":
         if args.predecessor_readback is not None and predecessor is None:
-            p.error("--predecessor-readback requires --from-connect")
+            p.error("--predecessor-readback requires a predecessor release")
         observed = args.predecessor_readback.read_bytes() if args.predecessor_readback is not None else None
-        prepare(args.sdk, args.out, original, installed, candidate, predecessor, observed)
+        extra = None
+        if expanded:
+            from loader_boot import receipt
+            from loader_upload import verify_export
+            path = args.predecessor_readback
+            if path is not None:
+                if path.name == "after.bin":
+                    receipt(path.parent, path.with_name("before.bin").read_bytes(), original[:SPAN])
+                else:
+                    verify_export(path, START, len(observed))
+            if args.extension_readback is not None:
+                extra = verify_export(args.extension_readback, START + SPAN, CAP_SPAN - SPAN)
+        elif args.extension_readback is not None:
+            p.error("--extension-readback requires --from-discover")
+        prepare(args.sdk, args.out, original, installed, candidate, predecessor, observed, extra, args.offline_only)
     else:
         from loader_boot import boot, receipt
         from loader_upload import Line, upload
         from rom_handshake import p2_port
         before, after = (original, installed) if args.action == "install" else (installed, original)
         if args.command == "boot":
-            receipt(args.receipt, before, after)
+            receipt(args.receipt, before, after, window)
             with p2_port() as fd:
-                boot(Line(fd), before, after, args.receipt, args.out, upload=upload)
+                boot(Line(fd), before, after, args.receipt, args.out, upload=upload, window=window)
             return
         if args.boot_out and (args.boot_out.exists() or args.out.resolve() == args.boot_out.resolve() or
                               args.verified_partial is not None):
             p.error("--boot-out requires a fresh output directory and a regular transfer")
         partial = args.verified_partial.read_bytes() if args.verified_partial else None
         packed = args.package.read_bytes()
+        if expanded:
+            result = json.loads(args.package.with_name("manifest.json").read_text())
+            required(result.get("offline_only") is False and result.get("readback_bytes") == window and
+                     result.get("predecessor_readback_sha256") == sha(original) and
+                     result["items"][args.action]["fwpkg"] == sha(packed) and
+                     result["items"][args.action]["transferred"] == sha(after), "unverified capability release package")
         with p2_port() as fd:
             line = Line(fd)
-            verified = apply(line, upload, args.action, original, installed, packed, args.out, partial)
+            verified = apply(line, upload, args.action, original, installed, packed, args.out, partial, window)
             if args.boot_out:
-                boot(line, before, after, args.out, args.boot_out, verified=verified)
+                boot(line, before, after, args.out, args.boot_out, verified=verified, window=window)
 
 
 def scratch_test(line, upload, out, recover_from=None):

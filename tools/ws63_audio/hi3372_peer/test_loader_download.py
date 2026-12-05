@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from loader_download import (
-    START, SPAN, XIP, FOTA, SAMPLE, ERASED, d2_ready, download_command, prepare, release_spans, scratch_test, transmit,
+    START, SPAN, CAP_SPAN, XIP, FOTA, SAMPLE, ERASED, d2_ready, download_command, prepare, release_spans, scratch_test, transmit,
 )
 
 
@@ -92,6 +92,28 @@ class Downloads(unittest.TestCase):
         transmit(m, self.image, lambda *a, **kw: None)
         self.assertEqual(m.offset, 1146880)
         self.assertTrue(m.completed)
+
+    def test_capability_release_has_a_distinct_fixed_window(self):
+        extended = self.image + b"y" * 8192
+        m = Loader(extended)
+        with self.assertRaisesRegex(ValueError, "wrong application span"):
+            transmit(m, extended, lambda *args: None)
+        self.assertFalse(m.tx)
+        transmit(m, extended, lambda *args, **kwargs: None, window=CAP_SPAN)
+        self.assertTrue(m.completed)
+        self.assertEqual(m.offset, CAP_SPAN)
+        for window, scratch in ((CAP_SPAN + 4096, False), (SPAN + 4096, False), (CAP_SPAN, True)):
+            with self.assertRaisesRegex(ValueError, "unknown download window"):
+                download_command(scratch, window)
+
+    def test_capability_extra_must_be_present_and_identical(self):
+        extended = self.image + b"x" * 8192
+        with self.assertRaisesRegex(ValueError, "current B4 export"):
+            prepare(None, None, extended, extended, b"", b"", self.image)
+        with self.assertRaisesRegex(ValueError, "differing NOR offset 0x145000"):
+            prepare(None, None, extended, extended, b"", b"", self.image, b"y" * 8192)
+        with self.assertRaisesRegex(ValueError, "incomplete discovery predecessor"):
+            prepare(None, None, extended, extended, b"", b"", self.image[:4096])
 
     def test_refusal_and_block_failure(self):
         for m in (Loader(self.image, refuse=True), Loader(self.image, drop_seq=258)):
