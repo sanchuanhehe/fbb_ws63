@@ -1,0 +1,11 @@
+{
+  "native-connect-309-r1": {
+    "signed_bytes": 1142976,
+    "signed_sha256": "bf339ce773b4ee31563aa8f459e3cb6fda448bc6ddd6dbf7082c56cad6e466ec"
+  },
+  "native-discover-309-r1": {
+    "predecessor": "native-connect-309-r1",
+    "signed_bytes": 1146608,
+    "signed_sha256": "4de5f201b56678b218af8531f6695e86d632f067d9382c0952f102452b4d94f9"
+  }
+}

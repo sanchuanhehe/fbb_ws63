@@ -9,11 +9,10 @@ import tempfile
 import time
 from pathlib import Path
 
-from flash_span import START, check_readback, images, sha
+from flash_span import SECTOR, START, check_readback, images, sha
 
 SPAN = 0x118000
 XIP = 0x70000000
-CANDIDATE = "bf339ce773b4ee31563aa8f459e3cb6fda448bc6ddd6dbf7082c56cad6e466ec"
 LOADER = "17bdfb240dc2e5b8ff5dbaa0c98b60adb1355c2ca467c6dfe03608a1775c8d03"
 ITEM = struct.Struct("<32sIIIII")
 MAGIC = 0xdeadbeef
@@ -47,12 +46,41 @@ def package_image(package, image):
     return image
 
 
-def prepare(sdk, out, original, installed):
+def release_spans(backup, candidate, predecessor):
+    profiles = json.loads(Path(__file__).with_name("fangge-acpu-releases.json").read_text())
+    name = "native-connect-309-r1" if predecessor is None else "native-discover-309-r1"
+    target = profiles[name]
+    required(len(candidate) == target["signed_bytes"], "wrong signed release length")
+    original, installed = images(backup, candidate, target["signed_sha256"])
+    required(len(original) == SPAN, "release differs from the approved erase window")
+    if predecessor is None:
+        return original, installed
+    parent = profiles[target["predecessor"]]
+    required(len(predecessor) == parent["signed_bytes"], "wrong signed predecessor length")
+    _, before = images(backup, predecessor, parent["signed_sha256"])
+    required(len(before) == SPAN, "predecessor differs from the approved erase window")
+    return before, candidate + before[len(candidate):]
+
+
+def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_readback):
+    if predecessor is not None:
+        required(predecessor_readback is not None, "complete loader readback of installed predecessor required")
+        check_readback(predecessor_readback, original, "predecessor readback")
     loader = sdk / "interim_binary/socmn2/boot/loaderboot_signed.bin"
     required(sha(loader.read_bytes()) == LOADER, "wrong SDK loader")
+    packer = sdk.resolve() / "tools/pkg/packet_create.py"
+    required(sha(packer.read_bytes()) == "bad2ce67bda41d7408e7a92c410f0e610a8e58bdefa8bc86bd0f1dc9b747b6b9",
+             "unexpected SDK FWPKG packer")
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
-    result = {"start": START, "end": START + SPAN, "xip": XIP + START, "tail": 3904,
-              "loader_sha256": LOADER, "signed_candidate_sha256": CANDIDATE, "items": {}}
+    result = {"start": START, "end": START + SPAN, "xip": XIP + START, "tail": SPAN - len(candidate),
+              "loader_sha256": LOADER, "signed_candidate_sha256": sha(candidate), "items": {}}
+    if predecessor is not None:
+        result["signed_predecessor_sha256"] = sha(predecessor)
+        result["predecessor_readback_sha256"] = sha(predecessor_readback)
+        result["restore_target"] = "native-connect-309-r1"
+        sectors = [{"offset": START + i, "before_sha256": sha(original[i:i + SECTOR]),
+                    "after_sha256": sha(installed[i:i + SECTOR])} for i in range(0, SPAN, SECTOR)]
+        (out / "sectors.json").write_text(json.dumps(sectors, indent=2) + "\n")
     with tempfile.TemporaryDirectory() as tmp:
         # The SDK packer opens inputs rb+. Keep the released SDK read-only.
         loader_copy = Path(tmp) / loader.name
@@ -61,7 +89,7 @@ def prepare(sdk, out, original, installed):
         for action, data in (("install", installed), ("restore", original)):
             app.write_bytes(data)
             pkg = (out / f"{action}.fwpkg").resolve()
-            subprocess.run([sys.executable, str(sdk.resolve() / "tools/pkg/packet_create.py"), "-packet", str(pkg),
+            subprocess.run([sys.executable, str(packer), "-packet", str(pkg),
                             f"{loader_copy}|0|0x10000|0", f"{app}|{XIP + START:#x}|{SPAN:#x}|1"],
                            check=True, stdout=subprocess.DEVNULL, cwd=tmp)
             packed = pkg.read_bytes()
@@ -210,20 +238,27 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("backup", type=Path)
     p.add_argument("candidate", type=Path)
+    p.add_argument("--from-connect", type=Path, metavar="PREDECESSOR_SIGNED",
+                   help="use the pinned native-connect → native-discover pair; restore returns to native-connect")
     sub = p.add_subparsers(dest="command", required=True)
     build = sub.add_parser("prepare")
     build.add_argument("sdk", type=Path)
     build.add_argument("out", type=Path)
+    build.add_argument("--predecessor-readback", type=Path, help="complete B4 export after installing native-connect")
     run = sub.add_parser("apply")
     run.add_argument("action", choices=("install", "restore"))
     run.add_argument("package", type=Path)
     run.add_argument("out", type=Path)
     run.add_argument("--verified-partial", type=Path, help="restore only, forensic full-span export from this failed write")
     args = p.parse_args()
-    original, installed = images(args.backup.read_bytes(), args.candidate.read_bytes(), CANDIDATE)
-    required(len(original) == SPAN and len(installed) == SPAN, "unexpected geometry")
+    candidate = args.candidate.read_bytes()
+    predecessor = args.from_connect.read_bytes() if args.from_connect is not None else None
+    original, installed = release_spans(args.backup.read_bytes(), candidate, predecessor)
     if args.command == "prepare":
-        prepare(args.sdk, args.out, original, installed)
+        if args.predecessor_readback is not None and predecessor is None:
+            p.error("--predecessor-readback requires --from-connect")
+        observed = args.predecessor_readback.read_bytes() if args.predecessor_readback is not None else None
+        prepare(args.sdk, args.out, original, installed, candidate, predecessor, observed)
     else:
         from loader_upload import Line, upload
         from rom_handshake import p2_port

@@ -222,3 +222,25 @@ done
 `hi3372_pcm_services_record` 是 144 字节小端记录。用同一轮 ELF 的符号地址读取，阶段、原厂调用返回、逐服务回调、发现完成和客户端注销结果分别保留。未调用项的状态值为 UINT32_MAX。回调只记公开 UUID 命中的句柄范围、服务数量、协商的 MTU/版本及认证事件是否带参数。密钥由原厂安全栈管理。检查物理链路断开还须同轮 v1 connection record；清理未确认时客户端保留，避免复用仍在途的客户端 ID。实际音频能力需继续读访问点和属性。
 
 冻结候选与主机夹具快照在 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-discover-309-r1/`。复核该版本的对象布局可使用同一目录 `abi/` 下的对象、反汇编及链接符号，或在临时目录用 `ar p libbth_gle.a gle_sample_ssap_client.c.obj` 和 `ar p libbth_gle.a sle_srv_ssap_client.c.obj` 提取后运行 SDK 的 `llvm-objdump -dr`。本候选未执行实板配对、服务查询或 PCM。
+
+### 从连接候选升级至服务发现候选
+
+`loader_download.py` 的 `--from-connect` 选择固定的两个 `demo_bmic_rx` 签名镜像。仓库中的 `fangge-acpu-releases.json` 记录其大小、SHA-256 和前任关系。两张固件按各自长度向上取整后均占 280 个 4 KiB 扇区，物理范围为 `[0x2d000,0x145000)`。升级包保留前任尾部 272 B，恢复包还原前任应用及其完整 3904 B 尾部。回到出厂应用时还需使用前一阶段独立的回厂包。
+
+从仓库根目录离线制包。输入包括原板完整 ACPU 分区备份及第一张安装后通过 B4 独立导出的整段数据。签名镜像、完整备份、发布版本、产品头或实际前任读回不符即停止。SDK 原厂打包器与 RAM loader 均按哈希核对。此命令只写新建的本地输出目录。
+
+```sh
+d=artifacts/ws63-audio/hi3372-peer-profile-20261205
+r=artifacts/ws63-audio/hi3372-peer-sdk-20261205
+peer=tools/ws63_audio/hi3372_peer
+backup="$d/original-acpu/acpu-partition.bin"
+parent="$r/native-connect-309-r1/application_signed.bin"
+candidate="$r/native-discover-309-r1/application_signed.bin"
+python3 "$peer/loader_download.py" "$backup" "$candidate" --from-connect "$parent" prepare \
+  ../hi3372/headset "$d/loader-connect-to-discover-new" \
+  --predecessor-readback "$d/loader-acpu-install-r1/after.bin"
+```
+
+已冻结结果在 `loader-connect-to-discover-r2/`。其 `manifest.json` 记录两份 FWPKG 及实际传输内容哈希，`sectors.json` 保存逐扇区前后摘要，`independent-r1.json` 对照实际 B4 回读逐扇区复核。安装包 SHA-256 为 `938d29cce3bf0404971667450b253bb3c1cdbc5003be0b0b526885559643c797`；恢复包和第一张候选使用的原安装包逐字节相同。
+
+设备阶段沿用同一脚本的 `apply install` 和 `apply restore`，二者均在 `apply` 前给出相同的 `--from-connect "$parent"`。安装前会从 P2 再次读取整个前任范围并逐字节比较，恢复前则检查整个服务发现候选；每次操作在写入后都要再次回读相同范围。两份包与源码冻结时，第二张候选尚未上板。

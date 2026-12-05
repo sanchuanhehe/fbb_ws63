@@ -5,7 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from loader_download import START, SPAN, XIP, FOTA, SAMPLE, ERASED, d2_ready, download_command, scratch_test, transmit
+from loader_download import (
+    START, SPAN, XIP, FOTA, SAMPLE, ERASED, d2_ready, download_command, prepare, release_spans, scratch_test, transmit,
+)
 
 
 class Loader:
@@ -72,6 +74,18 @@ class Loader:
 
 class Downloads(unittest.TestCase):
     image = bytes([i%251 for i in range(1024)]) * (SPAN//1024)
+
+    def test_profile_requires_frozen_pair_and_full_matching_readback(self):
+        parent, child = bytes(1142976), bytes(1146608)
+        for image, previous in ((parent, parent), (child, None)):
+            with self.assertRaisesRegex(ValueError, "signed release length"):
+                release_spans(b"", image, previous)
+        with self.assertRaisesRegex(ValueError, "wrong original partition"):
+            release_spans(bytes(SPAN), child, parent)
+        for seen, err in ((None, "readback of installed predecessor required"),
+                          (self.image[:-1], "bytes, expected"), (bytes(SPAN), "first differing NOR")):
+            with self.assertRaisesRegex(ValueError, err):
+                prepare(None, None, self.image, b"", child, parent, seen)
 
     def test_application_transfer(self):
         m = Loader(self.image)
