@@ -112,3 +112,59 @@ audio_result hi3372_pcm_read_ap(const hi3372_pcm_handles *handles, const audio_a
     return audio_as_owner_read(owner, generation, (uint8_t)(request->item_id + 1),
                                body, capacity, length);
 }
+
+audio_result hi3372_pcm_configure_respond(const hi3372_pcm_config_route *route,
+    uint32_t live_generation, uint16_t device, uint8_t server, bool authorized,
+    const bs_sle_ssaps_req_call_method_cb_t *request, hi3372_pcm_config_receipt *receipt)
+{
+    if (!route || !route->owner || !route->handles || !request || !receipt ||
+        !request->value || !request->length || route->direction < 1 || route->direction > 2) {
+        return AUDIO_E_ARGUMENT;
+    }
+    audio_as_owner *owner = route->owner;
+    const hi3372_pcm_handles *handles = route->handles;
+    if (!owner->active || owner->dispatching) return AUDIO_E_STATE;
+    if (device == UINT16_MAX || device != route->device || server != handles->server || !live_generation ||
+        live_generation != route->generation || live_generation != owner->generation ||
+        handles->control != request->inst_id || request->item_id != 2 ||
+        !handles->ap[route->direction - 1u] || !handles->method || handles->method != owner->method) {
+        return AUDIO_E_STALE;
+    }
+    if (!authorized) return AUDIO_E_SECURITY;
+    if (!request->need_rsp || request->value[0] != AUDIO_AS_CONFIGURE) return AUDIO_E_UNSUPPORTED;
+
+    audio_as_request parsed;
+    audio_result result = audio_as_decode_request(request->value, request->length, &parsed);
+    if (result != AUDIO_OK) return result;
+    if (parsed.count != 1) return AUDIO_E_UNSUPPORTED;
+
+    const uint8_t ap = parsed.entries[0];
+    const bool allow = ap == route->direction && owner->maximum == 320 && owner->media_enabled &&
+                       owner->admit && owner->configure && owner->channel_fault == AUDIO_OK;
+    uint8_t body[42]; /* Table 17 single-AP result, including largest recommendation. */
+    uint16_t length = sizeof(body);
+    audio_as_configuration previous;
+    if (allow) {
+        /* The shared owner mutates configuration only after preparing a full
+         * reply. No radio operation or additional AP can enter this branch. */
+        previous = owner->ap[ap - 1u];
+        if (audio_as_owner_method(owner, live_generation, handles->method, 0,
+                                  request->value, request->length, body, &length)) return AUDIO_E_DATA;
+    } else {
+        audio_as_result decline = {.code = ap == 1 || ap == 2 ? 12 : 4};
+        size_t written;
+        result = audio_as_encode_response(&parsed, &decline, 1, body, sizeof(body), &written);
+        if (result != AUDIO_OK) return result;
+        length = (uint16_t)written;
+    }
+    bs_sle_ssaps_send_rsp_t reply = {
+        .request_id = request->request_id, .value_len = length, .value = body
+    };
+    owner->dispatching = 1;
+    errcode_t queued = bs_sle_ssaps_send_method_response(device, server, &reply);
+    if (queued != ERRCODE_SUCC && allow) owner->ap[ap - 1u] = previous;
+    owner->dispatching = 0;
+    *receipt = (hi3372_pcm_config_receipt){.sdk_enqueue=queued, .request_id=request->request_id,
+                                         .ap_result=body[3]};
+    return queued == ERRCODE_SUCC ? AUDIO_OK : AUDIO_E_RESOURCE;
+}

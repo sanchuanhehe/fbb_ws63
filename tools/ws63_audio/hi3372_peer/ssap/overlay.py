@@ -37,5 +37,5 @@ def enable(stage, main, audio, add_at):
     # Linker -u only retains functions. The discovery-only boot never calls them.
     return ["-Wl,-u," + name for name in (
         "hi3372_pcm_install_service", "hi3372_pcm_resolve_handles", "hi3372_pcm_encode_group",
-        "hi3372_pcm_read_ap", "hi3372_pcm_capability_reply", "bs_sle_ssaps_register_server",
-        "bs_sle_ssaps_unregister_server")]
+        "hi3372_pcm_read_ap", "hi3372_pcm_configure_respond", "hi3372_pcm_capability_reply", "bs_sle_ssaps_register_server",
+        "bs_sle_ssaps_unregister_server", "bs_ssap_service_handle_msg")]

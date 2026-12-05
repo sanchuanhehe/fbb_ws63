@@ -35,3 +35,15 @@ ASAN_OPTIONS=detect_leaks=0 /tmp/hi3372-db-test
 该构建保留以上函数、真实 SSF 服务注册、原厂句柄解析及 SSAP 回复函数于完整 ACPU ELF。默认启动仍执行有界发现。未就绪的媒体后端不会在无线侧公开能力。当前实板仍需要完成 SSF 所有者初始化、安装/开始回调读回和第三方逐属性发现，以及后续控制、加密 ISO 和 PCM 数据交付。该工具只在本地临时目录编译签名，不烧录或复位。
 
 SDK 初始化边界已定位到 `ssf_init.c.obj:sle_service_init` +0x98 的服务数据库初始化和 `bs_sle_enable` +0xaa 的 SSF 任务创建。SSF 的读／方法回调另经 `sle_get_device_id_by_conn_id`，回复按 `sle_get_remote_conn_id` 反向解析。单有 ACPU 可链接的两个服务模板还缺能处理这两种身份的真实连接管理。初始化消息队列、回调所有者和真实设备映射必须属于同一个产品实例。单独启动原生扫描后直接调用 SSAP 服务接口不能证明这些前提。组合编译证据存于 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-seek-ssap-sdu-r1`。签名应用 SHA-256 为 `942c7aae1308321075e9f1c59bd2970ca95a2a1aa801f211e573da444f188f7c`。此构建同时包含原厂 SSF 服务函数、共用 AP 状态读取、实际 ICB 接收入口；端点仍未在实板发布。
+
+## 0605 单向 CONFIGURE 接入
+
+同一个 SSF 连接所有者在方法 1017 回调中，将 SDK 的 device/server、`bs_sle_ssaps_req_call_method_cb_t`、已核对的本代身份与当前鉴权结果交给 `hi3372_pcm_configure_respond`。安装时 `hi3372_pcm_config_route` 绑定已实读的 0605 句柄、设备、代次和允许的一个方向。公开回调本身只给 device ID；复用该 ID 前，所有者须证明旧 SSF 回调和响应队列已静止。app 或 SSF 线程不得把“当前代次”直接标注到尚未查清来源的旧请求。
+
+该节点处理方法调用中的单 AP CONFIGURE。它复用两端的 `audio_as_owner_method` 编解码表 17，执行媒体身份、格式、分步／单步以及平台配置准入。当前上限为 320B。后端缺真实通道准入、媒体处理或平台格式检查时，合法请求收到逐 AP 拒绝。成功入队的请求关联 SDK 所给 16 位 request_id。SDK 拒绝入队会恢复这次修改的唯一 AP，其余 AP、ISO association 和 streaming 均保持原状态。多 AP、其他 opcode、无响应的 command、无效身份及畸形请求交回同一控制所有者处理；该函数不会将这些返回值编码为成功响应。1018 不为 CONFIGURE 发明完成通知。
+
+原版 `ssf_ssaps.c.obj::bs_sle_ssaps_send_method_response` 在 +0x10 分配消息、+0x3a 复制整个响应，再通过 +0x46 的 outlined helper 转入 `ssf_send_simple_msg`。工作任务的 `bs_ssaps_send_method_response_proc` 会自行解析 device 到连接并调用 `ssaps_send_method_response`。返回 `AUDIO_OK` 表示 SDK 已接收这个 Table 17 响应，仍要单独看 `receipt.ap_result`；本机入队不能证明对端读到回复。上层要从对端 SSAP 回调或双方可关联的报文验收该事务。
+
+主机测试调用正式方法参数和回复 API 的夹具，检查本地 AP2 的 320B/10ms 单向配置，经真实 AP 属性编码读回 74B，以及错误方向、无后端、鉴权/代次错误、畸形请求、命令、重入和发送失败回滚。SDK 组合候选另行链接原生方法应答接口及 SSF 分发逻辑。原始证据位于 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/ssap-pcm-configure-r2/`。当前实际设备默认启动候选仍只扫描；缺少已鉴权连接、真正媒体后端及唯一 SSF 服务所有者时不发布 PCM。没有在实板执行 CONFIGURE、OPEN 或数据交付。
+
+`r1` SDK 构建中的未启用任务被链接器裁剪，保留了应用→入队接口，缺少原厂后续分发入口。对照保留于 `ssap-pcm-configure-r1/`。在 `r2` 离线链接中保留原厂 `bs_ssap_service_handle_msg` 后，独立反汇编确认 `0x70057886` 调用真实 SDK 入队、原厂工作处理在 `0x7012f034` 调用 `ssaps_send_method_response`，后者在 `0x70127e5c` 调用 SAPI。签名应用 SHA-256 为 `8a197f3cfad96e7507ec107b07973e73af17fd62d6e324f422a94fcd87e7cb7c`。这些函数存在于最终程序，不代表 SSF 任务已经在板上运行。
