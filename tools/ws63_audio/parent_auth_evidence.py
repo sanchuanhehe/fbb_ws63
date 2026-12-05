@@ -155,8 +155,10 @@ def linked_security_queue(nm, disassembly):
             'checks': checks, 'full_acceptance': False}
 
 
-def linked_auth(disassembly, ssap_recheck=False, material=False, before_media=False, auth_budget=False, passive_query=False):
+def linked_auth(disassembly, ssap_recheck=False, material=False, before_media=False, auth_budget=False,
+                query_responder=False, query_initiator=False):
     if type(auth_budget) is not bool:raise ValueError('typed AUTH budget link selection required')
+    if query_initiator and not query_responder:raise ValueError('query initiator requires a query responder build')
     edges = {
         'host_arms_identity': ('ws63_audio_control_poll', 'ws63_parent_auth_arm'),
         'host_requests_pairing': ('ws63_audio_control_poll', 'ws63_parent_auth_begin'),
@@ -183,13 +185,15 @@ def linked_auth(disassembly, ssap_recheck=False, material=False, before_media=Fa
             'begin_rechecks_empty_media': ('ws63_parent_auth_begin','audio_service_session_security_quiescent'),
             'retire_rechecks_empty_media': ('ws63_parent_auth_retire','audio_service_session_security_quiescent'),
         })
-    if passive_query:
+    if query_responder:
         if not before_media or not material or ssap_recheck or auth_budget:
-            raise ValueError('passive query requires the early native material owner')
+            raise ValueError('query responder requires the early native material owner')
+        starter='ws63_audio_control_poll' if query_initiator else 'query_native_auth_arm'
         edges.update({
             'known_peer_gate': ('ws63_audio_control_poll','query_native_auth_arm'),
             'host_arms_identity': ('query_native_auth_arm','ws63_parent_auth_arm_before_media'),
-            'host_waits_peer_pairing': ('query_native_auth_arm','ws63_parent_auth_begin'),
+            'query_pairing_owner': (starter,'query_native_auth_start'),
+            'host_starts_query_auth': ('query_native_auth_start','ws63_parent_auth_begin'),
             'auth_callback': ('query_authenticated','ws63_parent_auth_notify'),
             'encryption_callback': ('query_paired','ws63_parent_auth_pair_notify'),
         })

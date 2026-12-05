@@ -5,7 +5,7 @@
 #include "peer_services.c"
 
 enum scenario { NORMAL, REMOTE_PAIR, BOUND, WRONG_AUTH, PAIR_ERROR, MISSING, OVERLAP, DUPLICATE,
-                WRONG_UUID, BAD_END, STALE_ONLY, DOWN, CALLBACK_REJECT, NO_DISCONNECT };
+                WRONG_UUID, BAD_END, STALE_ONLY, DOWN, CALLBACK_REJECT, NO_DISCONNECT, PASSIVE_NO_OFFER };
 static enum scenario mode;
 static sle_connection_callbacks_t *cm;
 static native_callbacks *ssap;
@@ -16,7 +16,15 @@ static uint32_t registrations, pairs_sent, offers_accepted, disconnects, unregis
 static bool ready;
 unsigned int osal_irq_lock(void) { return 0; }
 void osal_irq_restore(unsigned int key) { (void)key; }
-unsigned long osal_msleep(unsigned int ms) { slept += ms; return 0; }
+unsigned long osal_msleep(unsigned int ms)
+{
+    slept += ms;
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+    if (mode == REMOTE_PAIR && ready && data.phase == PAIR && !offers_accepted)
+        cm->pair_request_cb(connection, &remote);
+#endif
+    return 0;
+}
 void uuid_setu2(sle_uuid_t *u, uint16_t n)
 {
     memset(u, 0x74, sizeof(*u));
@@ -45,7 +53,9 @@ errcode_t sle_connect_remote_device(const sle_addr_t *peer)
     remote = *peer;
     cm->connect_state_changed_cb(connection, peer, SLE_ACB_STATE_CONNECTED,
                                  mode == BOUND ? SLE_PAIR_PAIRED : SLE_PAIR_NONE, 0);
+#ifndef HI3372_NATIVE_INCOMING_CONTROL
     if (mode == REMOTE_PAIR) cm->pair_request_cb(connection, peer);
+#endif
     if (mode == BOUND) {
         sle_auth_info_evt_t info = {0};
         cm->auth_complete_cb(connection, peer, 0, &info);
@@ -114,7 +124,7 @@ int main(int argc, char **argv)
     hi3372_peer_connection_init();
     hi3372_peer_connect_after_scan(true, 0);
     enum service_phase expected = FOUND;
-    if (mode == WRONG_AUTH || mode == STALE_ONLY) expected = TIMED_OUT;
+    if (mode == WRONG_AUTH || mode == STALE_ONLY || mode == PASSIVE_NO_OFFER) expected = TIMED_OUT;
     else if (mode == DOWN) expected = LOST_LINK;
     else if (mode >= PAIR_ERROR && mode <= BAD_END) expected = FAILED;
     else if (mode == CALLBACK_REJECT) expected = FAILED;
@@ -123,7 +133,11 @@ int main(int argc, char **argv)
     assert(disconnects == (mode != DOWN && mode != CALLBACK_REJECT));
     assert((data.active != 0) == (mode == NO_DISCONNECT));
     assert(offers_accepted == (mode == REMOTE_PAIR));
+#ifdef HI3372_NATIVE_INCOMING_CONTROL
+    assert(!pairs_sent && data.pair_rc == UINT32_MAX);
+#else
     assert(pairs_sent == (mode != REMOTE_PAIR && mode != BOUND && mode != CALLBACK_REJECT));
+#endif
     if (expected == FOUND) assert(data.completed == 1 && data.as_start == 1 && data.ap_start == 15 && data.mtu == 251);
     if (mode == WRONG_AUTH || mode == PAIR_ERROR) assert(data.find_rc == UINT32_MAX && !data.completed);
     if (expected == TIMED_OUT) assert(slept >= 10000);

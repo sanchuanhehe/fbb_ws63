@@ -126,11 +126,17 @@ FANGGE_NATIVE_OPEN_REVERSE_PAIR = (
     'b0807f1b47791aa6148932a5fce1e3deb1efcb50399855911b8b6ca2c21eac5e',
     '80eb804e1a13703e2a8dfda5ff536dcc386fef33ffcb8b28c1ec3a29b5fec811',
 )
+FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR = (
+    'cd35e1c110ac2365f8e0c0e57a0070c2ecbb0e002f14bcee3f0bc64c506428ef',
+    'a4e3015a0cb868d86cd3c246333b25b71449af7c3586687c183f9067299fd6c6',
+)
 
 
 def peer_announcer_identity(signed_sha256, package_sha256):
     """Match a single frozen node-2 discovery build and its own FWPKG."""
     pair = (signed_sha256, package_sha256)
+    if pair == FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR:
+        return 'FangGe protected native OPEN node2 role G, 309 initiates pairing, peer eeef339b8d5c'
     if pair == FANGGE_NATIVE_OPEN_REVERSE_PAIR:
         return 'FangGe protected native OPEN node2 role G peer eeef339b8d5c'
     if pair == FANGGE_NATIVE_OPEN_INGRESS_PAIR:

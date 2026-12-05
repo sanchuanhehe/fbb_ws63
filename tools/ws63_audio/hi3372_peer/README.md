@@ -479,6 +479,8 @@ done
 
 `build.py --native-incoming-open-control` 构建方格 T 接收候选，搭配 309 现有 `--query-native-open --pcm-client-radio-role T`（广播端为 G）。前者收到两条标准 CONFIGURE 成功后武装真实入站请求，使用原厂成员接受和 RELEASE。构建及 `compare_native_parent.py` 为离线操作，输入分别为 SDK／构建目录和本轮固件身份、原始 UART 及 SWD 快照。制包通过 `--from-controller-group` 及上版 B4 完整回读复用已验证的 286 扇区窗口，实际部署及观察会烧录和复位两板。本轮仅提供 OPEN／清退判别。主机 C 命令加 `-DHI3372_NATIVE_FIXED_GROUP -DHI3372_NATIVE_OPEN_CONTROL -DHI3372_NATIVE_INCOMING_CONTROL`，用例为 `incoming-ok`、`incoming-wrong-role`、`incoming-only-standard`、`incoming-foreign`、`incoming-duplicate`、`incoming-unowned`。
 
+当前反向构建由实际 G 在 MTU 和服务绑定后发起配对，方格 T 处理本轮原厂配对回调。`compare_native_parent.py` 的 `security.pair_owner_verified` 核对 309 发起及方格未另发请求。方格 `test_peer_services.c` 的构建命令沿用服务发现夹具并加 `-DHI3372_NATIVE_INCOMING_CONTROL`，运行 `b`、`c`、`o` 验证对端发起、已绑定及等待超时。第二版签名更短，制包仍必须提供上一版完整 B4 而非按缩小后的镜像长度重构尾部。
+
 `test_controller_unpack.py` 需要 Clang、LLD 和 `qemu-riscv32-static`。输入为固定版本签名 BT 镜像，输出四张单播组状态动作表，以及原厂／修正命令体、截断、顺序、交叉和混合方式的解包与头部准入结果。它只访问本机文件。
 
 ```sh

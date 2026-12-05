@@ -60,7 +60,7 @@ def controller_followup(profiles, candidate):
     for name in ("native-controller-group-309-r2", "native-controller-group-309-r3", "native-controller-group-309-r4",
                  "native-controller-group-309-r5", "native-controller-group-309-r6", "native-open-309-r1",
                  "native-member-hci-309-r1", "native-member-label-309-r1", "native-member-label-309-r2",
-                 "native-member-standard-309-r1", "native-incoming-open-309-r1"):
+                 "native-member-standard-309-r1", "native-incoming-open-309-r1", "native-incoming-open-309-r2"):
         if profiles.get(name, {}).get("signed_sha256") == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
@@ -114,7 +114,8 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "native-controller-group-309-r5": CONTROLLER_SPAN, "native-controller-group-309-r6": CONTROLLER_SPAN,
                         "native-open-309-r1": CONTROLLER_SPAN, "native-member-hci-309-r1": MEMBER_TRACE_SPAN,
                         "native-member-label-309-r1": MEMBER_TRACE_SPAN, "native-member-label-309-r2": MEMBER_TRACE_SPAN,
-                        "native-member-standard-309-r1": MEMBER_TRACE_SPAN, "native-incoming-open-309-r1": MEMBER_TRACE_SPAN}
+                        "native-member-standard-309-r1": MEMBER_TRACE_SPAN, "native-incoming-open-309-r1": MEMBER_TRACE_SPAN,
+                        "native-incoming-open-309-r2": MEMBER_TRACE_SPAN}
     window = expected_windows.get(name, SPAN)
     if target.get("preserve_predecessor_window"):
         required(same_window and predecessor is not None and target.get("predecessor_window_sha256") and
@@ -125,16 +126,18 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
         return original, installed
     parent = profiles[target["predecessor"]]
     required(len(predecessor) == parent["signed_bytes"], "wrong signed predecessor length")
-    _, before = images(backup, predecessor, parent["signed_sha256"])
     parent_window = window if same_window else PARENT_WINDOWS.get(window, SPAN)
-    required(len(before) == parent_window, "predecessor differs from the approved erase window")
     if expected := target.get("predecessor_window_sha256"):
         # A shorter previous image preserved bytes from its own predecessor.
         # Use the exact proven full window instead of recreating that tail.
         required(predecessor_window is not None and len(predecessor_window) == parent_window and
-                 predecessor_window[:len(predecessor)] == predecessor and sha(predecessor_window) == expected,
+                 sha(predecessor) == parent["signed_sha256"] and predecessor_window[:len(predecessor)] == predecessor and
+                 sha(predecessor_window) == expected,
                  "full pinned predecessor readback required")
         before = predecessor_window
+    else:
+        _, before = images(backup, predecessor, parent["signed_sha256"])
+        required(len(before) == parent_window, "predecessor differs from the approved erase window")
     before += original[parent_window:]
     return before, candidate + before[len(candidate):]
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from compare_capabilities import review as review_capabilities
 from compare_services import sha, ws63_events
-from observe_3372 import (CONFIG_SIGNED, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_INCOMING_SIGNED,
+from observe_3372 import (CONFIG_SIGNED, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_INCOMING_IMAGES,
                          NATIVE_PARENT_SIGNED, SOURCE_SIGNED)
 from read_connection import decode_configuration
 
@@ -14,7 +14,7 @@ def review(trial):
     client = trial/"observed-3372"
     receipt = json.loads((client/"result.json").read_text())
     if receipt["hi3372_signed_sha256"] not in (CONFIG_SIGNED, SOURCE_SIGNED, DUPLEX_SIGNED, NATIVE_PARENT_SIGNED,
-                                                NATIVE_GROUP_SIGNED, NATIVE_INCOMING_SIGNED, *CONTROLLER_IMAGES):
+                                                NATIVE_GROUP_SIGNED, *NATIVE_INCOMING_IMAGES, *CONTROLLER_IMAGES):
         raise ValueError("expected the frozen Hi3372 source configuration ABI")
     raw = (client/"configuration.bin").read_bytes()
     if sha(raw) != receipt["configuration_sha256"]:

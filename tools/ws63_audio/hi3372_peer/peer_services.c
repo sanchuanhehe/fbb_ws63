@@ -278,8 +278,10 @@ void hi3372_services_observe(void)
             action = SEND_EXCHANGE;
         } else if (data.phase == EXCHANGE && data.exchange_events) {
             data.phase = PAIR;
+#ifndef HI3372_NATIVE_INCOMING_CONTROL
             if (data.initial_pair_state == SLE_PAIR_NONE && !data.offers && !data.paired && !data.authenticated)
                 action = SEND_PAIR;
+#endif
         } else if (data.phase == PAIR && (data.paired || data.initial_pair_state == SLE_PAIR_PAIRED) &&
                    data.authenticated && data.auth_info_present) {
             data.phase = FIND;

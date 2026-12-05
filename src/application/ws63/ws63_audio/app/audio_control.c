@@ -1359,6 +1359,23 @@ static int query_source_authorized(void)
 }
 #ifdef WS63_AUDIO_QUERY_NATIVE_AUTH
 static void llcp_event(void *,uint32_t,ws63_llcp_event,uint16_t,const audio_iob_wire *,audio_result);
+static bool query_native_auth_is_initiator(void)
+{
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+    return WS63_AUDIO_PCM_CLIENT_RADIO_ROLE && audio_control_expected_role(WS63_AUDIO_CONTROL_NODE)==0;
+#else
+    return false;
+#endif
+}
+static __attribute__((noinline)) audio_result query_native_auth_start(uint16_t conn)
+{
+    audio_result r=ws63_parent_auth_begin(&parent_auth,query_native_auth_is_initiator(),uapi_tcxo_get_us());
+    if(r==AUDIO_OK)
+        osal_printk("[AUDIOCTRL] QUERY_NATIVE_AUTH_ARMED generation=%u conn=%u acb=%u auth=%u enc=%u protection=%u initiator=%u irq=0\r\n",
+            generation,conn,native_acb,parent_auth.initial_authenticated,parent_auth.encrypted,parent_auth.protection,
+            parent_auth.initiator);
+    return r;
+}
 static __attribute__((noinline)) audio_result query_native_auth_arm(uint16_t conn,const sle_addr_t *address)
 {
     if(!(attempt_acquired&ACQUIRED_LLCP)) {
@@ -1373,13 +1390,9 @@ static __attribute__((noinline)) audio_result query_native_auth_arm(uint16_t con
         audio_result r=ws63_parent_auth_arm_before_media(&parent_auth,conn,native_acb,generation,address);
         if(r!=AUDIO_OK)return r;
     }
-    /* The known peer drives the normal SLE security procedure. Begin arms
-     * callback/queue ownership and sends no pair request on this endpoint. */
-    audio_result r=ws63_parent_auth_begin(&parent_auth,0,uapi_tcxo_get_us());
-    if(r==AUDIO_OK)
-        osal_printk("[AUDIOCTRL] QUERY_NATIVE_AUTH_ARMED generation=%u conn=%u acb=%u auth=%u enc=%u protection=%u irq=0\r\n",
-            generation,conn,native_acb,parent_auth.initial_authenticated,parent_auth.encrypted,parent_auth.protection);
-    return r;
+    /* With the reversed radio roles the G starts security after MTU and
+     * service binding, when the peer's normal pair callbacks are ready. */
+    return query_native_auth_is_initiator()?AUDIO_OK:query_native_auth_start(conn);
 }
 #endif
 #ifdef WS63_AUDIO_QUERY_NATIVE_PARENT
@@ -2227,6 +2240,10 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_QUERY_RESPONDER
     if(stage==16) {
 #ifdef WS63_AUDIO_QUERY_NATIVE_AUTH
+        if(!down && connected && parent_auth.state==WS63_AUTH_ARMED && query_native_auth_is_initiator()) {
+            audio_result auth=query_native_auth_start(conn);
+            if(auth!=AUDIO_OK && auth!=AUDIO_E_BUSY) { fail("query_native_auth_start",(unsigned)auth);return; }
+        }
         if(!down && connected && parent_auth.state==WS63_AUTH_WAITING) {
             audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
             if(auth==AUDIO_OK)

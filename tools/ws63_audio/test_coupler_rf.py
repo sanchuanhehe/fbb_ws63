@@ -103,7 +103,10 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('LLCP ingress trace', c.peer_announcer_identity(*open_ingress))
         reverse = c.FANGGE_NATIVE_OPEN_REVERSE_PAIR
         self.assertIn('node2 role G', c.peer_announcer_identity(*reverse))
-        pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group, native_open, open_ingress, reverse)
+        pair_owner = c.FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR
+        self.assertIn('309 initiates pairing', c.peer_announcer_identity(*pair_owner))
+        pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group, native_open, open_ingress, reverse,
+                 pair_owner)
         for image, expected in pairs:
             for _, package in pairs:
                 if expected != package:

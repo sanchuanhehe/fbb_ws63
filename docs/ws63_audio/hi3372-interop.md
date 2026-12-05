@@ -243,6 +243,17 @@ T/XS 10003-2025 附录 A 将 `0x0b` 定义为指令不允许，`0x0f` 为无效�
 
 原始结果、两板读回及复现参数位于 `artifacts/ws63-audio/hi3372-peer-air-native-open-reverse-20261206-r1/`。`independent-reverse-r1.json` 使用 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py <试验目录>` 复核。`group-hci-prerequisite-review.json` 同时复核了此前两次 `0x2801` 的命令体只有偏移 8 改变，方式 0 的状态 `0x0f`、方式 1 的 Host 超时与固定入口 `0x2811` 的组及成员实测清退独立记录。固定镜像离线重放输出在 `controller-allocation-replay.txt`。
 
+#### 由实际 G 发起配对的反向对照
+
+第二个候选保留标准 OPEN 与安全检查。309 在实际角色符合预期后先绑定父连接及原厂事件所有者。MTU 交换及服务绑定之后，由原有父连接鉴权适配调用 `sle_pair_remote_device`。方格 T 通过现有回调接受当前父连接的配对请求，等待真实鉴权及配对通知。仅反向构建禁用方格的主动请求，方格 G 的固定组及既有 WS63 双板配置沿用历史入口。原厂 API 返回、保护位、材料封存、对端回调及 Host 清退继续分别验明。
+
+| 冻结候选 | 签名 SHA-256 | ELF SHA-256 |
+|---|---|---|
+| 方格 `native-incoming-open-309-r2` | `bbc339f782e30d35debff0ef577f423c441398045591cc701130bd06a833f708` | `8318febc73a80158a228406c8365799220a9f1ca5e119c3956bfcf1cea0ae467` |
+| 309 `build-fangge-native-open-reverse-309-20261206-r2` | `cd35e1c110ac2365f8e0c0e57a0070c2ecbb0e002f14bcee3f0bc64c506428ef` | `731757c3c394112fd7544848d7519d470be3d00eea69a1bb94c37ef1d389fe55` |
+
+本次仍用同一应用地址范围，方格最后 5312 B 继承前任 B4 原始字节。两份 SDK 完整构建、14 项既有及 3 项被动配对 C 用例通过。309 链接审计分别确认父连接先武装、预期角色分支调用原厂配对及原有安全回调。首次两个链接审计因仍预期旧调用位置而拒绝产生包，保留在 `build-fangge-native-open-reverse-309-20261206-r2-{initial-link-audit,security-link-audit}/`。实板准备和固定一次控制轮参数保存于 `hi3372-peer-air-native-open-reverse-20261206-r2/plan.json`。源和 IQ 仍为零，正式 OPEN 和双向 PCM 继续按先前门槛验收。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM

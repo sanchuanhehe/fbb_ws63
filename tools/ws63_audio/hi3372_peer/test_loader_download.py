@@ -101,9 +101,9 @@ class Downloads(unittest.TestCase):
         self.assertEqual(after, child + inherited[len(child):])
 
     def test_shorter_followup_keeps_the_full_pinned_window(self):
-        parent = b'p' * (MEMBER_TRACE_SPAN - 1024)
+        parent = b'p' * (CONTROLLER_SPAN - 128)
         child = b'c' * (CONTROLLER_SPAN - 1024)
-        inherited = b'other bytes'.ljust(1024, b'\xff')
+        inherited = b'other bytes'.ljust(MEMBER_TRACE_SPAN - len(parent), b'\xff')
         prior = parent + inherited
         blank = b'\xff' * MEMBER_TRACE_SPAN
         profiles = {

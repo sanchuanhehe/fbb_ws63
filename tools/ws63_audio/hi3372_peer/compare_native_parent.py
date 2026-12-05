@@ -5,10 +5,12 @@ from pathlib import Path
 
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
-from coupler_rf import FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR
+from coupler_rf import (FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
+                        FANGGE_NATIVE_OPEN_REVERSE_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
-                         NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_SIGNED, NATIVE_PARENT_SIGNED,
+                         NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_PAIR_OWNER_SIGNED,
+                         NATIVE_PARENT_SIGNED,
                          native_controller_record, native_group_record, native_incoming_record,
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
 from service_channel_evidence import native_channel_rows, release_response_contract
@@ -311,14 +313,21 @@ def review_incoming(trial, plan):
     ws63 = trial/'observe'
     receipt = json.loads((ws63/'result.json').read_text())
     raw = (ws63/'23121309.uart.bin').read_bytes()
-    if ((plan['ws63_signed'], plan['ws63_package']) != FANGGE_NATIVE_OPEN_REVERSE_PAIR or
-            sha(raw) != receipt['uart_sha256']):
+    initiator = plan['signed'] == NATIVE_INCOMING_PAIR_OWNER_SIGNED
+    expected_ws63 = FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR if initiator else FANGGE_NATIVE_OPEN_REVERSE_PAIR
+    if ((plan['ws63_signed'], plan['ws63_package']) != expected_ws63 or sha(raw) != receipt['uart_sha256']):
         raise ValueError('reverse OPEN trial or UART hash mismatch')
     uart = raw[receipt['reset_boundary']['offset']:]
-    audio = review_configuration(trial, NATIVE_INCOMING_SIGNED)
+    audio = review_configuration(trial, plan['signed'])
     evidence = audio['source']['services']
     link = evidence.get('hi3372_to_ws63')
     station = evidence.get('ws63_to_hi3372')
+    security = {tag: ws63_events(uart, tag) for tag in ('QUERY_NATIVE_AUTH_ARMED', 'QUERY_NATIVE_AUTH_READY',
+                                                       'FAIL', 'PARENT_MATERIAL_RETIRED', 'PARENT_AUTH_RETIRED')}
+    security['fangge'] = {key: link[key] for key in ('pairing', 'authentication', 'verdict')} if link else {}
+    armed = security['QUERY_NATIVE_AUTH_ARMED']
+    security['pair_owner_verified'] = (not initiator or (len(armed) == 1 and armed[0].get('initiator') == '1' and
+        bool(link) and link['pairing']['request'] == 'not_issued'))
     parent = inspect_parent(uart, station, open_trial=True) if station and station.get('generation') is not None else {}
     snapshot = parent.get('parent', {})
     auth = inspect_auth(uart, snapshot) if snapshot else {}
@@ -326,13 +335,22 @@ def review_incoming(trial, plan):
     member = verified_snapshot(fangge, 'native-member', native_member_record)
     incoming = verified_snapshot(fangge, 'native-incoming', native_incoming_record)
     opening = inspect_incoming_open(uart, link, channel, member, incoming)
+    fangge_parent = verified_snapshot(fangge, 'native-parent', native_parent_record)
     verified = (audio['confirmed'] and parent.get('ten_ms_parent_match') and snapshot.get('role') == 0 and
                 snapshot.get('protection') == 0xf00 and not snapshot.get('map_pending') and auth.get('confirmed') and
-                opening['confirmed'])
-    return dict(confirmed=bool(verified), outcome=(opening['outcome'] if not opening['confirmed'] or verified else
-                'duplex_or_protected_parent_unverified'), duplex_configuration=audio['confirmed'],
-                duplex_lifetime_outcome=audio['outcome'], parent=parent, auth=auth, open=opening,
-                fangge_parent=verified_snapshot(fangge, 'native-parent', native_parent_record), source_seconds=0, rf_samples=0)
+                security['pair_owner_verified'] and
+                opening['confirmed'] and fangge_parent.get('role_rc') == 0 and fangge_parent.get('role') == 1)
+    if any(row.get('where') in ('query_native_auth', 'query_native_auth_arm', 'query_native_auth_start') for row in security['FAIL']):
+        outcome = 'parent_security_failed_before_open'
+    elif not audio['confirmed']:
+        outcome = 'duplex_configuration_incomplete'
+    elif opening['confirmed'] and not verified:
+        outcome = 'protected_parent_unverified'
+    else:
+        outcome = opening['outcome']
+    return dict(confirmed=bool(verified), outcome=outcome, duplex_configuration=audio['confirmed'],
+                duplex_lifetime_outcome=audio['outcome'], parent=parent, auth=auth, security=security, open=opening,
+                fangge_parent=fangge_parent, source_seconds=0, rf_samples=0)
 
 
 def labels_before_create(trace, command=0xa812):
@@ -401,7 +419,7 @@ def inspect_open_ingress(uart):
 def review(trial):
     plan = json.loads((trial/'plan.json').read_text())
     signed = plan['signed']
-    if signed == NATIVE_INCOMING_SIGNED:
+    if signed in NATIVE_INCOMING_IMAGES:
         return review_incoming(trial, plan)
     open_trial = signed in NATIVE_OPEN_IMAGES
     with_controller = signed in CONTROLLER_IMAGES

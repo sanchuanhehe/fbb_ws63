@@ -2564,10 +2564,17 @@ def main():
                     ('query_native_parent','audio_service_session_configured_pair'),
                     ('query_native_parent','ws63_native_llcp_parent')))
         if a.query_native_auth:
-            checks['native_auth_before_peer_pairing']=all(cold_control_call_witness(disassembly,caller,callee)
+            checks['native_auth_armed_before_pairing']=all(cold_control_call_witness(disassembly,caller,callee)
                 for caller,callee in (('ws63_audio_control_poll','query_native_auth_arm'),
-                    ('query_native_auth_arm','ws63_parent_auth_arm_before_media'),
-                    ('query_native_auth_arm','ws63_parent_auth_begin')))
+                    ('query_native_auth_arm','ws63_parent_auth_arm_before_media')))
+            initiating = a.query_native_open and a.pcm_client_radio_role == 'T'
+            auth_start = 'query_native_auth_start'
+            starter = 'ws63_audio_control_poll' if initiating else 'query_native_auth_arm'
+            other = 'query_native_auth_arm' if initiating else 'ws63_audio_control_poll'
+            checks['native_auth_starts_from_expected_owner'] = (
+                cold_control_call_witness(disassembly, starter, auth_start) and
+                not cold_control_call_witness(disassembly, other, auth_start) and
+                cold_control_call_witness(disassembly, auth_start, 'ws63_parent_auth_begin'))
         if a.query_native_open:
             checks['native_open_after_configuration']=all(cold_control_call_witness(disassembly,caller,callee)
                 for caller,callee in (('ws63_audio_control_poll','query_native_open_arm'),
@@ -2719,7 +2726,8 @@ def main():
         from parent_auth_evidence import linked_auth, linked_iso_install, linked_secure_pcm, linked_security_queue
         (out/'security-queue-link-audit.json').write_text(json.dumps(linked_security_queue(nm,disassembly),indent=2)+'\n')
         (out/'parent-auth-link-audit.json').write_text(json.dumps(linked_auth(disassembly,ssap_recheck=a.parent_auth_after_pcm,material=True,
-            before_media=a.pcm_secure,auth_budget=a.pcm_auth_budget,passive_query=a.query_native_auth),indent=2)+'\n')
+            before_media=a.pcm_secure,auth_budget=a.pcm_auth_budget,query_responder=a.query_native_auth,
+            query_initiator=a.query_native_open and a.pcm_client_radio_role=='T'),indent=2)+'\n')
         if a.pcm_auth_budget:
             from auth_budget_evidence import linked as linked_auth_budget
             (out/'auth-budget-link-audit.json').write_text(json.dumps(linked_auth_budget(disassembly,out),indent=2)+'\n')

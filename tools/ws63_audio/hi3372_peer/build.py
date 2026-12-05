@@ -151,7 +151,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                    '#define HI3372_NATIVE_STANDARD_CREATE 1\n#include "peer_iso_group.h"')
         if native_incoming_control:
             for source, header in (("peer_capabilities.c", "peer_capabilities.h"),
-                                   ("peer_configure.c", "peer_configure.h"), ("peer_iso_group.c", "peer_iso_group.h")):
+                                   ("peer_configure.c", "peer_configure.h"), ("peer_iso_group.c", "peer_iso_group.h"),
+                                   ("peer_services.c", "peer_services.h")):
                 include = f'#include "{header}"'
                 add_at(main / source, include, '#define HI3372_NATIVE_INCOMING_CONTROL 1\n' + include)
         libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
@@ -324,7 +325,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         manifest["native_parent_10ms"] = True
     if native_group:
         manifest["native_iso_group_309"] = True
-    if native_controller_group:
+    if native_controller_group and not native_incoming_control:
         manifest["native_controller_group_309"] = True
         manifest["native_controller_group_opcode"] = "0x2811" if native_fixed_group else "0x2801"
     if native_open_control:
@@ -337,6 +338,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         manifest["native_member_create_opcode"] = "0x2803"
     if native_incoming_control:
         manifest["native_incoming_open_control_309"] = True
+        manifest["parent_pairing_initiator"] = "native-G-309"
     if connect_309:
         manifest["native_connection_header"] = sha(copied / "sle_connection_manager.h")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

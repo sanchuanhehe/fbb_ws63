@@ -105,5 +105,12 @@
     "preserve_predecessor_window": true,
     "signed_bytes": 1166208,
     "signed_sha256": "2349b43b3286bec911ab9d8496e6b18a9a31d4bf4e4c8b088d2083b0d2229a41"
+  },
+  "native-incoming-open-309-r2": {
+    "predecessor": "native-incoming-open-309-r1",
+    "predecessor_window_sha256": "660438e3d3f3ea1de86a53dea55b06f02196b2b787a3e035f285fdd902936dae",
+    "preserve_predecessor_window": true,
+    "signed_bytes": 1166144,
+    "signed_sha256": "bbc339f782e30d35debff0ef577f423c441398045591cc701130bd06a833f708"
   }
 }
