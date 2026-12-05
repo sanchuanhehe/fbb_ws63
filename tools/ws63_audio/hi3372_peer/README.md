@@ -490,13 +490,13 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/test_controller
   ../hi3372/headset/interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin
 ```
 
-`audit_controller_open.py` 使用 Python 3 和本仓 `audit_radio_reference.py`。输入为 Hi3372 的 `headset` 与 `microphone` SDK 中固定版本的签名 BT 镜像和 ROM 符号表，默认为 `../hi3372`，可以用 `--sdk-root` 指定。工具输出 JSON，独立列出普通和前置 LLCP 描述符、基础 ACB 接收动作和拒绝路由。字段是镜像中的原始值，运行中的 ROM 缺省分派、回调和空口结果不在此次观测范围。命令只读本地文件。
+`audit_controller_open.py` 使用 Python 3 和本仓 `audit_radio_reference.py`。输入为 Hi3372 的 `headset` 与 `microphone` SDK 中固定版本的签名 BT 镜像和 ROM 符号表，默认为 `../hi3372`，可以用 `--sdk-root` 指定。工具输出 JSON，独立列出普通和前置 LLCP 描述符、依赖父连接状态的未知指令表、基础 ACB 接收动作和拒绝路由。字段是镜像中的原始值，运行中的 ROM 缺省分派、回调和空口结果不在此次观测范围。命令只读本地文件。
 
 ```sh
 d=artifacts/ws63-audio/hi3372-llcp-rx-dispatch-20261206-r1
 mkdir -p "$d"
 PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controller_open.py \
-  > "$d/pinned-open-tables.json"
+  > "$d/pinned-open-tables-with-filter.json"
 PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio/hi3372_peer \
   -p test_audit_controller_open.py
 ```

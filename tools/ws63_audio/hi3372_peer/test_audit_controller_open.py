@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from audit_controller_open import inspect_tables, table_getter
+from audit_controller_open import inspect_tables, table_getter, unknown_tables
 
 
 class ImageFixture:
@@ -35,6 +35,20 @@ class ControllerOpenAuditTest(unittest.TestCase):
         })
         with self.assertRaisesRegex(ValueError, 'unexpected table getter tail'):
             table_getter(image, 0x37f8)
+
+    def test_unknown_opcode_filter_depends_on_masked_link_flags(self):
+        image = ImageFixture({
+            0x3818: bytes.fromhex('6f000348'),
+            0x33c98: bytes.fromhex('1375d50f19c5373507001546130545b531a0373507003946130585b392a18280'),
+            0x72b54: bytes.fromhex('21001700110014009501'),
+            0x72b38: bytes.fromhex('3a001800100013007100b3002200b200b400b5009401030206020902'),
+        })
+        report = unknown_tables(image, 0x3818)
+        self.assertEqual(report['flag_mask'], 0xfd)
+        self.assertEqual(report['masked_nonzero']['address'], 0x72b54)
+        self.assertNotIn('0x0022', report['masked_nonzero']['opcodes'])
+        self.assertEqual(report['masked_zero']['address'], 0x72b38)
+        self.assertIn('0x0022', report['masked_zero']['opcodes'])
 
     def test_descriptor_and_reject_are_independent_of_normal_action(self):
         image = ImageFixture({

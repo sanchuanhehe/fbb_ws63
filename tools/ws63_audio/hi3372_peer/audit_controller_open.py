@@ -23,6 +23,7 @@ RX_MESSAGE = 0x80000
 GETTERS = {
     'descriptor': '__wrap_evt_task_gle_acb_get_llcp_desc_tbl',
     'pre_descriptor': '__wrap_evt_task_gle_acb_get_pre_llcp_desc_tbl',
+    'unknown': '__wrap_evt_task_gle_acb_get_unknown_llcp_tbl',
     'acb_states': '__wrap_lm_gle_acb_get_sta_tbl',
     'acb_reject': '__wrap_lm_gle_acb_get_reject_tbl',
 }
@@ -94,6 +95,28 @@ def table_getter(image, trampoline):
                 count=count, getter_bytes=image.read(target, pc + 10 - target).hex())
 
 
+def unknown_tables(image, trampoline):
+    """Decode the two u16 opcode lists chosen by the ACB flag byte & 0xfd."""
+    target = jump_target(trampoline, struct.unpack('<I', image.read(trampoline, 4))[0])
+    code = image.read(target, 32)
+    if (code[:6] != bytes.fromhex('1375d50f19c5') or code[16:18] != bytes.fromhex('31a0') or
+            code[28:] != bytes.fromhex('92a18280')):
+        raise ValueError(f'unexpected unknown opcode table selector at {target:#x}')
+
+    branches = {}
+    for name, offset in (('masked_nonzero', 6), ('masked_zero', 18)):
+        high, count_load, low = struct.unpack_from('<IHI', code, offset)
+        if high & 0xfff != 0x537 or count_load & 0xff83 != 0x4601 or low & 0xfffff != 0x50513:
+            raise ValueError(f'unexpected unknown opcode table branch at {target + offset:#x}')
+        count = (count_load >> 2) & 0x1f
+        if not count:
+            raise ValueError('empty unknown opcode table')
+        address = (high & 0xfffff000) + signed(low >> 20, 12)
+        rows = struct.unpack(f'<{count}H', image.read(address, count * 2))
+        branches[name] = dict(address=address, count=count, opcodes=[f'0x{opcode:04x}' for opcode in rows])
+    return dict(trampoline=trampoline, getter=target, getter_bytes=code.hex(), flag_mask=0xfd, **branches)
+
+
 def symbol_addresses(symbols):
     addresses = {}
     for name, symbol in GETTERS.items():
@@ -147,9 +170,11 @@ def audit_profile(root, profile):
     if (sha(data), sha(symbols)) != (image_hash, symbols_hash):
         raise ValueError(f'{profile}: expected the pinned Controller image and ROM symbol listing')
     image = MappedImage(data)
-    tables = {name: table_getter(image, address) for name, address in symbol_addresses(symbols.decode()).items()}
+    addresses = symbol_addresses(symbols.decode())
+    unknown = unknown_tables(image, addresses.pop('unknown'))
+    tables = {name: table_getter(image, address) for name, address in addresses.items()}
     return dict(image=str(firmware), image_sha256=image_hash, rom_symbols=str(rom_symbols),
-                rom_symbols_sha256=symbols_hash, **inspect_tables(image, tables))
+                rom_symbols_sha256=symbols_hash, unknown_opcode_filter=unknown, **inspect_tables(image, tables))
 
 
 def main():
