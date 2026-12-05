@@ -63,6 +63,9 @@ WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic(ws63_service_t
 #endif
         receipt.after_us=uapi_tcxo_get_us();
     audio_result result;
+    size_t length;
+    audio_iob_periodic_view view;
+    publication p;
 #ifdef WS63_AUDIO_IOB_MEDIA_UPDATE
     if(s->cutover) {
         result=cutover_shape(s->cutover,w,group_origin);
@@ -71,15 +74,13 @@ WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit_periodic(ws63_service_t
 #endif
     /* Preserve geometry/wire error precedence even for an oversized SDU.
      * A too-long request never lends this view to the publisher. */
-    size_t length=r->length<=r->geometry.max_sdu_bytes?r->length:0;
-    audio_iob_periodic_view view;
+    length=r->length<=r->geometry.max_sdu_bytes?r->length:0;
     result=audio_iob_periodic_sdu_view_bounded(&r->geometry,0,0,r->data,length,1,&view);
     if(result!=AUDIO_OK)goto done;
     if(r->sdu_in_group || r->part_ticket[1]) {result=AUDIO_E_UNSUPPORTED;goto done;}
     result=audio_iob_periodic_admit_single_view(w,first,&view);
     if(result!=AUDIO_OK)goto done;
     if(r->length>r->geometry.max_sdu_bytes) {result=AUDIO_E_ARGUMENT;goto done;}
-    publication p;
     p.owner=owner;p.request=r;
     /* Keep the receipt and rejection ordering. This pure preparation is
      * reported only if timing selects a window and calls the publisher. */
