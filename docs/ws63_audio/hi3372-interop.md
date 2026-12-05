@@ -207,3 +207,11 @@ PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 
 第二轮沿用原方格固件，仅将 309 查询端的指定对端从 `1175a496ea17` 改为实测值。309 镜像 `84546380…` 在 AP1 完整读回 1,576,960 B 后执行一轮，观察 30 秒，Hi3372 主动扫描配置为 2 秒。22 份查询回调中有两个不同内容，20 份重复，溢出及非法计数均为零。两端本轮保存的广播 28 B、查询响应 11 B 分别逐字节匹配，原严格校验器判定 `matching standard announcement observed`。方格连接和断开各一次，309 输出 `DEVICE_SERVER_HANDOFF`，其中 `type=0 address=eeef339b8d5c known_peer_only=1 radio_removed=1`。这项对照验证了已知对端准入。方格连接候选按设计在约 1 秒后断开，309 在阶段 5 报 `prehost_parent_down`，随后 `PREBIND_RETIRED` 记录入队 1、交付 1、丢弃 0，`pcm_attached=0`。该结果保留为控制会话未完成，PCM 源、正式交付和消费仍为零。
 
 本轮计划、两端原始 UART／回调快照、严格广播校验及分项结论均在 `artifacts/ws63-audio/hi3372-peer-air-admit-20261205-r1/`，入口为 `independent-r1.json`。发现测试期间 E310 未采样。下一阶段沿用这张 309 固件，独立验证方格端的配对与鉴权结果，以及通过 SSAP 查询返回的远端主服务范围。
+
+### 首轮真实信息交换及配对请求
+
+保持 309 为同一已验证的 `84546380…` 服务端。方格端改用 `ce263036` 构建的签名候选 `4de5f201…`，P2 在写入前比对上一镜像，写后回读完整 1,146,880 B，SHA-256 为 `4291dbb64d6e47013d4f7cc0424e49f5eac8f1c31c02e6879a06a87e8c19d3d0`。同一会话内正常启动，以本版 ELF 的三份独立 RAM 记录确认应用运行。
+
+本轮一次主动扫描和连接。Hi3372 原厂 SSAP 客户端注册、回调注册和信息交换均成功，在真实连接 1 上收到一次成功的信息交换回调，MTU 251，协议版本 0x0101。其原厂配对请求返回 0，链路断开前收到配对完成回调 0 次、认证回调 0 次。客户端按设计始终没有提交受鉴权约束的正向服务发现请求，服务范围均为空，记录终态为 `lost_link`，客户端注销返回 0。WS63 的对称查询夹具另外向方格发起反向服务查询，实际返回状态 `0x0b`，随后记录 `FAIL where=service_discovery code=0xfffffff5 stage=6` 和断开。该因果链与地址单变量轮的阶段 5 故障分别保留。后续服务端角色需按原等值身份检查保持父连接，独立接收客户端正常配对和查询。
+
+证据入口为 `artifacts/ws63-audio/hi3372-peer-air-ssap-20261205-r1/independent-r1.json`。同目录 `ram-loader/`、`flash3372/`、`first-boot/` 保存部署链，`observed-3372/services.bin` 保存真实 144 B 服务记录。运行 `python3 tools/ws63_audio/hi3372_peer/read_connection.py --services artifacts/ws63-audio/hi3372-peer-air-ssap-20261205-r1/observed-3372/services.bin` 可复核每个请求和回调。两端广播字节匹配，已鉴权服务发现和 PCM 均未通过，源运行 0 秒，E310 未采样。
