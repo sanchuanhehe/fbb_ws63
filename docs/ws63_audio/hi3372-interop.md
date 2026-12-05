@@ -105,6 +105,24 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_
 
 冻结签名 `875b17f52c7b06399bba30004f28c3832e1747e4dce62c9463580bd8872f2371`，ELF `7fe3dc0e0e7ce328a4a535ccfbfadc292b2ee0a6fb21e8da0144edbc8dc916d5`。固定一次方格 G／接 E310 的 309 T 的 30 秒控制窗口，源和 IQ 均为零。验收要求同轮核对实际发送、原始完成、真实成员句柄、Host 回读、原始删除完成及 Host 条目消失。均确认后才允许下一阶段 OPEN。本机 `0x2811` 对照独立记录，标准 `0x2802` 和 PCM 空口互通仍需各自证据。
 
+实板对照按 `a5b974cf1` 完成，方格 G／309 T，观察 30.024 秒，零重试。方格应用范围 `[0x2d000,0x14a000)` 的 P2 写前读回匹配上一版，写后 1,167,360 B 逐字节一致，SHA-256 `b22b7c0c483ab7774d3dcdec4f781db7d2851cbca573f67233acefa958ae2762`。309 保留已读回的 `351035c6…`。309 实际父周期 80 tick，保护位 `0x0f00`。两端 AP1/AP2 均成功配置。
+
+| 边界 | 同轮实测 |
+|---|---|
+| 发送 | 单次 `0x2811` 的 36 B 命令体与 41 B DLI 记录一致，DLI 返回 0。 |
+| 配置完成 | DLI 入站和 Host 完成钩子均保存原始 `11 28 01 00 08 01 a2 00`。状态 0，集合 8，成员数量 1，成员标签 0，成员句柄 `0x00a2`，Host 回读相同。 |
+| 组清退 | 实际发送 `0x2804`，DLI 入站和 Host 完成均为 `04 28 01 00 08`。原厂 Host 节点有且仅有一次删除，无身份冲突，309 的父连接私有安全材料清除。 |
+
+本轮打开了后续 OPEN 的前置门槛。已分配成员句柄，成员连接建立、数据路径、OPEN、PCM 正式回调、数字消费和 RF 尚待验证。本轮实际源时长 0 秒，IQ 0 样本。方式 1 的自动 `0x2801` 超时仍保留在先前的独立结果。SDK 原厂 v1 对照仍使用资源配置方式 1。
+
+```sh
+trial=artifacts/ws63-audio/hi3372-peer-air-native-controller-fixed-20261206-r1
+python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py "$trial"
+sha256sum "$trial/flash3372/after.bin"
+```
+
+部署计划、完整 P2 读回、两端原始快照及 `independent-native-controller-fixed-r1.json` 均在该试验目录。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM
