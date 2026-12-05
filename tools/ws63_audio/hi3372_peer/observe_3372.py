@@ -58,14 +58,17 @@ NATIVE_MEMBER_LABEL_ELF = '4f586484387dd1b8004df5071d3160e4024371a10b544979fc946
 NATIVE_MEMBER_LABEL_SIGNED = '9637ced5157998fe45760b53de951bb4b4925798317ff86455abce8912ea14a6'
 NATIVE_MEMBER_LABEL_ABI_ELF = '8871f5a2b2f1a6bb076285a4ed9c585dbc16853b1ae7700282ff4803d575687c'
 NATIVE_MEMBER_LABEL_ABI_SIGNED = 'f12bfbdd12be602ef77474cd1efed4bdfca4808103d144f335bad5dfaaeb9ea8'
-NATIVE_MEMBER_LABEL_IMAGES = (NATIVE_MEMBER_LABEL_SIGNED, NATIVE_MEMBER_LABEL_ABI_SIGNED)
+NATIVE_MEMBER_STANDARD_ELF = 'fec8856378227d9fc3302d878e7fae92ed6f020871e68e8eb686dcad60de59b6'
+NATIVE_MEMBER_STANDARD_SIGNED = '00cced12f1598b64438d961952cccb014b78f92fa423e98c110e9e7d9c65522a'
+NATIVE_MEMBER_LABEL_IMAGES = (NATIVE_MEMBER_LABEL_SIGNED, NATIVE_MEMBER_LABEL_ABI_SIGNED, NATIVE_MEMBER_STANDARD_SIGNED)
 NATIVE_MEMBER_TRACE_IMAGES = (NATIVE_MEMBER_HCI_SIGNED, *NATIVE_MEMBER_LABEL_IMAGES)
 NATIVE_OPEN_IMAGES = (NATIVE_OPEN_SIGNED, *NATIVE_MEMBER_TRACE_IMAGES)
 CONTROLLER_CROSS_IMAGES = (NATIVE_CONTROLLER_CROSS_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED)
 CONTROLLER_IMAGES = (NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NATIVE_CONTROLLER_RESULT_SIGNED,
                      *CONTROLLER_CROSS_IMAGES, NATIVE_CONTROLLER_FIXED_SIGNED, *NATIVE_OPEN_IMAGES)
+NATIVE_OPEN_LAYOUTS = ('native-open', 'native-member-hci', 'native-member-label', 'native-member-standard')
 CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result', 'native-controller-transport',
-                      'native-controller-fixed', 'native-open', 'native-member-hci', 'native-member-label')
+                      'native-controller-fixed', *NATIVE_OPEN_LAYOUTS)
 DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', *CONTROLLER_LAYOUTS)
 SOURCE_LAYOUTS = ('source-identity', *DUPLEX_LAYOUTS)
 CONFIGURATION_LAYOUTS = ('configuration', *SOURCE_LAYOUTS)
@@ -151,6 +154,10 @@ def service_release(elf):
         return ServiceRelease('native-member-label', NATIVE_MEMBER_LABEL_ABI_SIGNED, 1167856,
             '060c63827fbb843d60180456f62ca3d1efd78bd4e39b655ac03b7cdc921bca53',
             '2e41e8ad2fdd4524c3734ec5f42e4fe2a189b123f3d6b6d73d16ff599d3babbb', 0x11e000)
+    if identity == NATIVE_MEMBER_STANDARD_ELF:
+        return ServiceRelease('native-member-standard', NATIVE_MEMBER_STANDARD_SIGNED, 1167520,
+            '2e41e8ad2fdd4524c3734ec5f42e4fe2a189b123f3d6b6d73d16ff599d3babbb',
+            '473981bbdbfeb02fa30b7784720c22aef8f84db6d929984aa4e825fdc62d925c', 0x11e000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -396,7 +403,7 @@ def native_member_hci_record(data):
         detail, opcode, length, stage, captured, prefix = row.unpack_from(data, header.size + i*row.size)
         is_security = opcode in (0x9c28, 0x1c28)
         if (not 1 <= stage <= len(stages) or (stage>=6) != (opcode==0) or
-            opcode not in (0,0x9c28,0x1c28,0xa812,0x2812,0xa80f,0x2803,0x280f) or
+            opcode not in (0,0x9c28,0x1c28,0xa812,0x2812,0xa80f,0xa803,0x2803,0x280f) or
             captured > min(length, len(prefix)) or (is_security and captured) or any(prefix[captured:])):
             raise ValueError('invalid member HCI journal entry')
         item = dict(stage=stages[stage-1], opcode=opcode, length=length, detail=detail,
@@ -430,9 +437,9 @@ def records_for(layout):
         records.append(('native-group', native_group_record))
     if layout in CONTROLLER_LAYOUTS:
         records.append(('native-controller', native_controller_record))
-    if layout in ('native-open', 'native-member-hci', 'native-member-label'):
+    if layout in NATIVE_OPEN_LAYOUTS:
         records.extend((('native-open', native_open_record), ('native-member', native_member_record)))
-    if layout in ('native-member-hci', 'native-member-label'):
+    if layout in NATIVE_OPEN_LAYOUTS[1:]:
         records.append(('native-member-hci', native_member_hci_record))
     return records
 

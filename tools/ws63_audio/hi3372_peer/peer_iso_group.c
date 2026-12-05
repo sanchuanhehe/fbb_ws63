@@ -127,7 +127,7 @@ enum {
     MEMBER_TRACE_LIMIT=24, MEMBER_SECURITY_HOST=0x9c28, MEMBER_SECURITY_DLI=0x1c28,
     MEMBER_CREATE_HOST=0xa812, MEMBER_CREATE_DLI=0x2812,
     MEMBER_LABEL_HOST=0xa80f, MEMBER_LABEL_DLI=0x280f,
-    MEMBER_STANDARD_CREATE=0x2803,
+    MEMBER_STANDARD_CREATE=0x2803, MEMBER_STANDARD_HOST=0xa803,
     MEMBER_TRACE_QUEUE=1, MEMBER_TRACE_SEND, MEMBER_TRACE_SENT, MEMBER_TRACE_INGRESS, MEMBER_TRACE_RETIRE,
     MEMBER_TRACE_CALLBACK, MEMBER_TRACE_LABEL_REPORT
 };
@@ -141,6 +141,9 @@ static struct {
     member_trace_row entries[MEMBER_TRACE_LIMIT];
 } member_trace __asm__("hi3372_pcm_member_hci_record") __attribute__((used));
 _Static_assert(sizeof(member_trace_row)==20 && sizeof(member_trace)==516,"member HCI trace ABI");
+#ifdef HI3372_NATIVE_STANDARD_CREATE
+static bool standard_retire_returned;
+#endif
 
 /* Every writer holds the original wrapper's IRQ guard. Only format, status,
  * identity and the non-secret create command body can enter the journal. */
@@ -148,7 +151,7 @@ static bool member_trace_opcode(uint16_t opcode)
 {
     return member_trace.generation && (opcode==MEMBER_SECURITY_HOST || opcode==MEMBER_SECURITY_DLI ||
            opcode==MEMBER_CREATE_HOST || opcode==MEMBER_CREATE_DLI || opcode==MEMBER_LABEL_HOST ||
-           opcode==MEMBER_STANDARD_CREATE || opcode==MEMBER_LABEL_DLI);
+           opcode==MEMBER_STANDARD_CREATE || opcode==MEMBER_STANDARD_HOST || opcode==MEMBER_LABEL_DLI);
 }
 
 static void member_trace_locked(uint8_t stage,uint16_t opcode,const uint8_t *bytes,uint16_t length,uint32_t detail)
@@ -260,6 +263,9 @@ void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_even
 
 void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t length, uint32_t reason)
 {
+#ifdef HI3372_NATIVE_STANDARD_CREATE
+    bool standard=false;
+#endif
     if (command) {
         const uint8_t *header=command;
         uint16_t opcode=read16(header+4);
@@ -279,9 +285,20 @@ void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t len
         if (member_trace_opcode(opcode))
             member_trace_locked(MEMBER_TRACE_RETIRE,opcode,payload,length,reason);
 #endif
+#ifdef HI3372_NATIVE_STANDARD_CREATE
+        standard=member_trace.generation && opcode==MEMBER_STANDARD_HOST && read16(header+24)==member_trace.set &&
+                 !read16(header+26);
+#endif
         osal_irq_restore(irq);
     }
     __real_gle_hci_command_remove(command,payload,length,reason);
+#ifdef HI3372_NATIVE_STANDARD_CREATE
+    if(standard) {
+        unsigned irq=osal_irq_lock();
+        standard_retire_returned=true;
+        osal_irq_restore(irq);
+    }
+#endif
 }
 
 void __wrap_gle_hci_cmd_send_proc(void *command, const uint8_t *payload, uint16_t length, uint32_t owner)
@@ -395,6 +412,47 @@ static const uint8_t *member_row(uint8_t set,uint8_t label,uint16_t handle)
         group[16]!=label || read16(group+18)!=handle) return NULL;
     return group+16;
 }
+
+#ifdef HI3372_NATIVE_STANDARD_CREATE
+extern void *pack_hci_gle_par(uint32_t opcode,uint8_t owner_class);
+extern void gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t length,uint32_t owner);
+
+static uint32_t member_standard_create(uint8_t set,uint16_t handle,uint16_t parent)
+{
+    /* V1.1.0 §8.10.3. Keep the original Host node, owner class and ISO
+     * establishment event selector. The sender masks bit 15 on DLI. */
+    enum { ISO_MEMBER_COMPLETE=0x62, ISO_OWNER_CLASS=0x55 };
+    const uint8_t body[]={set,1,(uint8_t)handle,(uint8_t)(handle>>8),(uint8_t)parent,(uint8_t)(parent>>8)};
+    void *command=pack_hci_gle_par((ISO_MEMBER_COMPLETE<<16)|MEMBER_STANDARD_HOST,ISO_OWNER_CLASS);
+    if(!command)return (uint32_t)AUDIO_E_NO_CREDIT;
+    gle_hci_cmd_send_proc(command,body,sizeof(body),set);
+    return 0; /* handed to the native queue; transport and Controller status follow */
+}
+
+/* Called under the member lock. A Host timeout or an unpaired rejection
+ * does not establish that the Controller never acquired the child. */
+static bool member_standard_rejected(void)
+{
+    unsigned sends=0,ingress=0,retired=0;
+    uint8_t status=0;
+    if(member_trace.overflow || !standard_retire_returned)return false;
+    for(unsigned i=0;i<member_trace.used;++i) {
+        const member_trace_row *row=&member_trace.entries[i];
+        if(row->stage==MEMBER_TRACE_SEND && row->opcode==MEMBER_STANDARD_CREATE) {
+            if(++sends!=1 || row->length!=6 || row->captured!=6 || row->prefix[0]!=member_receipt.set ||
+               row->prefix[1]!=1 || read16(row->prefix+2)!=member_receipt.handle ||
+               read16(row->prefix+4)!=member_receipt.conn)return false;
+        } else if(row->stage==MEMBER_TRACE_INGRESS && row->opcode==MEMBER_STANDARD_CREATE) {
+            if(sends!=1 || ++ingress!=1 || (uint16_t)row->detail!=1 || row->length!=4 || row->captured!=4)
+                return false;
+            status=row->prefix[3];
+        } else if(row->stage==MEMBER_TRACE_RETIRE && row->opcode==MEMBER_STANDARD_HOST) {
+            if(!ingress || !status || row->detail!=status || ++retired!=1)return false;
+        }
+    }
+    return sends==1 && ingress==1 && retired==1;
+}
+#endif
 
 static void member_state(uint8_t set, uint8_t type, const uint8_t *info, uint8_t state, uint8_t reason)
 {
@@ -591,7 +649,11 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
 #ifdef HI3372_NATIVE_LABEL_CONTROL
     if (!member_deliver_label(set,&member)) return false;
 #endif
+#ifdef HI3372_NATIVE_STANDARD_CREATE
+    uint32_t rc=member_standard_create(set,(uint16_t)member_receipt.handle,conn);
+#else
     uint32_t rc=sle_iso_create_member_connection(GROUP_UNICAST,set,1,&member,0);
+#endif
     irq=osal_irq_lock();
     member_receipt.create_rc=rc;
     for (unsigned elapsed=0; !rc && !member_receipt.up && !member_receipt.down && !member_receipt.failed &&
@@ -627,6 +689,10 @@ bool hi3372_peer_iso_member_retire(uint32_t generation,uint16_t conn)
         const uint8_t *row=member_row(set,id,handle);
         bool cleared=row && !row[1] && read16(row+4)==UINT16_MAX;
         bool terminal=member_receipt.down==1 || (!member_receipt.up && member_receipt.failed==1);
+#ifdef HI3372_NATIVE_STANDARD_CREATE
+        if(!member_receipt.up && !member_receipt.down && !member_receipt.failed && member_standard_rejected())
+            terminal=true;
+#endif
         if (terminal && cleared && !member_receipt.foreign) member_receipt.host_clear=1;
         bool retired=member_receipt.host_clear!=0;
         osal_irq_restore(irq);

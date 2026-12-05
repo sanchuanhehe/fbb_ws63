@@ -13,7 +13,8 @@ static unsigned host_retires, commands, completions, clocks, transport_calls, in
 
 #ifdef HI3372_NATIVE_OPEN_CONTROL
 enum { MEMBER_FIXTURE_OK, MEMBER_FIXTURE_NO_INGRESS, MEMBER_FIXTURE_FOREIGN, MEMBER_FIXTURE_KEEP_ROW,
-       MEMBER_FIXTURE_BAD_LABEL, MEMBER_FIXTURE_NO_LABEL, MEMBER_FIXTURE_FOREIGN_LABEL, MEMBER_FIXTURE_NO_LABEL_INFO };
+       MEMBER_FIXTURE_BAD_LABEL, MEMBER_FIXTURE_NO_LABEL, MEMBER_FIXTURE_FOREIGN_LABEL, MEMBER_FIXTURE_NO_LABEL_INFO,
+       MEMBER_FIXTURE_STANDARD_REJECTED, MEMBER_FIXTURE_STANDARD_MISSING, MEMBER_FIXTURE_STANDARD_UNRETIRED };
 static unsigned member_case, member_requests;
 #ifdef HI3372_NATIVE_LABEL_CONTROL
 static unsigned label_requests;
@@ -31,7 +32,7 @@ uint32_t sle_iso_start_member_label_delivery(uint8_t type,uint8_t set,uint8_t co
     return 0;
 }
 #endif
-#ifdef HI3372_TRACE_MEMBER_HCI
+#if defined(HI3372_TRACE_MEMBER_HCI) && !defined(HI3372_NATIVE_STANDARD_CREATE)
 static void member_command_boundaries(void)
 {
     unsigned offset=member_trace.used;
@@ -58,6 +59,28 @@ static void member_command_boundaries(void)
 }
 #endif
 
+static void member_bound(uint8_t set,uint8_t type)
+{
+    node[17]=6;
+    node[20]=1;
+    node[21]=0;
+    uint8_t info[]={member_case==MEMBER_FIXTURE_FOREIGN?2:1,0,0};
+    callbacks->state_changed(set,type,info,MEMBER_UP,0);
+}
+
+#ifdef HI3372_NATIVE_STANDARD_CREATE
+void *pack_hci_gle_par(uint32_t opcode,uint8_t owner_class)
+{
+    assert(opcode==0x0062a803 && owner_class==0x55);
+    static uint8_t header[32]={[4]=0x03,[5]=0xa8,[6]=0x62,[24]=8};
+    return header;
+}
+
+void gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t length,uint32_t owner)
+{
+    __wrap_gle_hci_cmd_send_proc(command,body,length,owner);
+}
+#else
 uint32_t sle_iso_create_member_connection(uint8_t type,uint8_t set,uint8_t count,
                                          const native_group_member *member,uint8_t group_mode)
 {
@@ -66,13 +89,10 @@ uint32_t sle_iso_create_member_connection(uint8_t type,uint8_t set,uint8_t count
 #ifdef HI3372_TRACE_MEMBER_HCI
     member_command_boundaries();
 #endif
-    node[17]=6;
-    node[20]=1;
-    node[21]=0;
-    uint8_t info[]={member_case==MEMBER_FIXTURE_FOREIGN?2:1,0,0};
-    callbacks->state_changed(set,type,info,MEMBER_UP,0);
+    member_bound(set,type);
     return 0;
 }
+#endif
 
 static void exercise_member(const audio_as_sle_qos *qos)
 {
@@ -95,7 +115,7 @@ static void exercise_member(const audio_as_sle_qos *qos)
     }
 #ifdef HI3372_NATIVE_LABEL_CONTROL
     assert(label_requests==1 && !label.pending);
-    if (member_case>=MEMBER_FIXTURE_BAD_LABEL) {
+    if (member_case>=MEMBER_FIXTURE_BAD_LABEL && member_case<=MEMBER_FIXTURE_NO_LABEL_INFO) {
         assert(!member_requests && member_receipt.create_rc==UINT32_MAX);
         assert(!hi3372_peer_iso_group_retire(7,1) && live);
         return;
@@ -104,6 +124,14 @@ static void exercise_member(const audio_as_sle_qos *qos)
     assert(member_requests==1 && member_receipt.handle==0x105);
     assert(!hi3372_peer_iso_member_open(7,1));
     assert(!hi3372_peer_iso_group_retire(7,1) && live);
+#ifdef HI3372_NATIVE_STANDARD_CREATE
+    if(member_case>=MEMBER_FIXTURE_STANDARD_REJECTED) {
+        bool terminal=member_case==MEMBER_FIXTURE_STANDARD_REJECTED;
+        assert(hi3372_peer_iso_member_retire(7,1)==terminal);
+        assert(hi3372_peer_iso_group_retire(7,1)==terminal && live!=terminal);
+        return;
+    }
+#endif
     uint8_t info[]={1,0,0};
     callbacks->state_changed(8,0,info,MEMBER_DOWN,0x16);
     if (member_case!=MEMBER_FIXTURE_KEEP_ROW) {
@@ -173,6 +201,27 @@ void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t len
     }
 #endif
     assert(command && body && length && owner==8);
+#ifdef HI3372_NATIVE_STANDARD_CREATE
+    if(read16((uint8_t *)command+4)==MEMBER_STANDARD_HOST) {
+        const uint8_t expected[]={8,1,5,1,1,0};
+        assert(length==sizeof(expected) && !memcmp(body,expected,sizeof(expected)));
+        ++member_requests;
+        uint8_t frame[]={0xa1,0x03,0x28,6,0,8,1,5,1,1,0};
+        assert(__wrap_hci_data_send(frame,sizeof(frame))==0);
+        if(member_case!=MEMBER_FIXTURE_STANDARD_MISSING) {
+            uint8_t status=member_case>=MEMBER_FIXTURE_STANDARD_REJECTED?0x0b:0;
+            uint8_t raw[]={1,0,4,0,3,0x28,1,status};
+            native_event_message event={.begin=raw,.end=raw+sizeof(raw)};
+            __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+            if(!status)member_bound(8,0);
+            else if(member_case!=MEMBER_FIXTURE_STANDARD_UNRETIRED) {
+                uint8_t removed[]={status,0,0xee,0,0,0};
+                __wrap_gle_hci_command_remove(command,removed,sizeof(removed),status);
+            }
+        }
+        return;
+    }
+#endif
     if (((uint8_t *)command)[4]==SET_OPCODE_LOW && mode!=WRONG_PROFILE_COUNT) {
 #ifdef HI3372_NATIVE_FIXED_GROUP
         const uint8_t standard[]={8,0,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
@@ -293,7 +342,10 @@ int main(int argc,char **argv)
     if (!strncmp(argv[1],"member-",7)) {
         const char *member_cases[]={"member-ok","member-missing-ingress","member-foreign","member-keep-row",
 #ifdef HI3372_NATIVE_LABEL_CONTROL
-            "member-label-rejected","member-label-timeout","member-label-foreign","member-label-missing-parameters"
+            "member-label-rejected","member-label-timeout","member-label-foreign","member-label-missing-parameters",
+#endif
+#ifdef HI3372_NATIVE_STANDARD_CREATE
+            "member-standard-rejected","member-standard-missing","member-standard-unretired",
 #endif
         };
         while (member_case<sizeof(member_cases)/sizeof(member_cases[0]) &&

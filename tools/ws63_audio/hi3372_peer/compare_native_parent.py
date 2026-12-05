@@ -8,7 +8,7 @@ from compare_services import sha, ws63_events
 from coupler_rf import FANGGE_NATIVE_OPEN_INGRESS_PAIR
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
-                         NATIVE_PARENT_SIGNED, native_controller_record, native_group_record,
+                         NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_PARENT_SIGNED, native_controller_record, native_group_record,
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
 from service_channel_evidence import native_channel_rows, release_response_contract
 from service_config_evidence import codec, metadata, qos
@@ -267,13 +267,42 @@ def inspect_open(uart, link, channel, member, group, controller):
     return dict(result, confirmed=complete, outcome='native_open_and_release_verified' if complete else 'native_open_or_release_incomplete')
 
 
-def labels_before_create(trace):
+def labels_before_create(trace, command=0xa812):
     entries = trace.get('entries', ())
     sent = [i for i, row in enumerate(entries) if row['stage']=='send' and row['opcode']==0x280f]
     report = [i for i, row in enumerate(entries) if row['stage']=='label_report' and row['status']==0 and
               row['parameters_present']]
-    create = [i for i, row in enumerate(entries) if row['stage']=='queue' and row['opcode']==0xa812]
+    create = [i for i, row in enumerate(entries) if row['stage']=='queue' and row['opcode']==command]
     return len(sent)==len(report)==len(create)==1 and sent[0]<report[0]<create[0]
+
+
+def standard_create_status(trace, member):
+    entries = trace.get('entries', ())
+    queue = [i for i, row in enumerate(entries) if row['stage']=='queue' and row['opcode']==0xa803]
+    tx = [i for i, row in enumerate(entries) if row['stage']=='send' and row['opcode']==0x2803]
+    tx_done = [i for i, row in enumerate(entries) if row['stage']=='send_return' and row['opcode']==0x2803]
+    rx = [row for row in entries if row['stage']=='ingress' and row['opcode']==0x2803]
+    retired = [row for row in entries if row['stage']=='retire' and row['opcode']==0xa803]
+    expected = None
+    if member.get('initialized'):
+        expected = (bytes((member['set'], 1)) + member['handle'].to_bytes(2, 'little') +
+                    member['connection'].to_bytes(2, 'little')).hex()
+    sent = bool(trace.get('complete') and expected and len(queue)==len(tx)==len(tx_done)==1 and
+                queue[0]<tx[0]<tx_done[0] and entries[queue[0]]['prefix']==entries[tx[0]]['prefix']==expected and
+                entries[tx_done[0]]['detail']==0 and
+                not any(row['opcode'] in (0xa812,0x2812) for row in entries))
+    result = dict(body=expected, transport_verified=sent, raw_status=None, ingress=rx, host_retired=retired)
+    if not sent:
+        return dict(result, outcome='standard_create_transport_unverified')
+    if not rx:
+        timeout = len(retired)==1 and retired[0]['detail']==0x102 and retired[0]['prefix']=='0d0003280000'
+        return dict(result, outcome='host_command_timeout' if timeout else 'no_observed_controller_status')
+    if (len(rx)!=1 or rx[0]['event_type']!=1 or rx[0]['length']!=4 or
+            len(rx[0]['prefix'])!=8 or not rx[0]['prefix'].startswith('0328') or
+            not 0<=rx[0]['status']<=255 or int(rx[0]['prefix'][6:],16)!=rx[0]['status']):
+        return dict(result, outcome='unexpected_controller_event')
+    status = rx[0]['status']
+    return dict(result, raw_status=status, outcome='controller_rejected' if status else 'command_status_accepted')
 
 
 def inspect_open_ingress(uart):
@@ -338,9 +367,15 @@ def review(trial):
                 not trace['complete']):
                 result['open'].update(confirmed=False, outcome='member_hci_identity_or_capacity_unverified')
             if signed in NATIVE_MEMBER_LABEL_IMAGES:
-                result['open']['label_before_create'] = labels_before_create(trace)
+                standard = signed == NATIVE_MEMBER_STANDARD_SIGNED
+                result['open']['label_before_create'] = labels_before_create(trace, 0xa803 if standard else 0xa812)
                 if not result['open']['label_before_create']:
                     result['open'].update(confirmed=False, outcome='member_label_before_create_unverified')
+                if standard:
+                    status = standard_create_status(trace, member)
+                    result['open']['standard_create'] = status
+                    if status['raw_status'] != 0:
+                        result['open'].update(confirmed=False, outcome=status['outcome'])
     if not audio['confirmed']:
         if with_auth:
             uart = (trial/'observe/23121309.uart.bin').read_bytes()

@@ -2,12 +2,28 @@ import struct
 import unittest
 
 from compare_native_parent import (inspect_auth, inspect_controller, inspect_group, inspect_open, inspect_open_ingress, inspect_parent,
-                                   labels_before_create, native_command_result)
+                                   labels_before_create, native_command_result, standard_create_status)
 from observe_3372 import native_member_hci_record, native_member_record, native_open_record
 from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_standard_create_checks_actual_command_and_preserves_missing_status(self):
+        member = dict(initialized=True, set=8, handle=0xa2, connection=1)
+        wire = '0801a2000100'
+        events = [dict(stage='queue', opcode=0xa803, prefix=wire), dict(stage='send', opcode=0x2803, prefix=wire),
+                  dict(stage='send_return', opcode=0x2803, detail=0)]
+        status = dict(stage='ingress', opcode=0x2803, event_type=1, length=4, prefix='0328010b', status=11)
+        timeout = dict(stage='retire', opcode=0xa803, detail=0x102, prefix='0d0003280000')
+        def review(rows):
+            return standard_create_status(dict(complete=True,entries=rows), member)
+        self.assertEqual(review(events+[status])['raw_status'],11)
+        self.assertEqual(review(events+[timeout])['outcome'],'host_command_timeout')
+        self.assertEqual(review(events)['outcome'],'no_observed_controller_status')
+        self.assertEqual(review(events+[dict(status,status=0)])['outcome'],'unexpected_controller_event')
+        self.assertFalse(review(events+[dict(stage='send',opcode=0x2812)])['transport_verified'])
+        self.assertFalse(review([events[0],dict(events[1],prefix='0800a2000100'),events[2]])['transport_verified'])
+
     def test_ingress_distinguishes_empty_rejection_and_dropped_observations(self):
         scope = (b'[AUDIOCTRL] QUERY_OPEN_RX_SCOPE version=1 generation=1 acb=0 count=0 overflow=0 '
                  b'scope=controller-llcp-entry irq=0\n')

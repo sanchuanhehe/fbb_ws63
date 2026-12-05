@@ -475,6 +475,8 @@ done
 
 309 的 `--query-native-open` 入口候选还在退休后输出 `QUERY_OPEN_RX_SCOPE` 和 `QUERY_OPEN_RX_HEADER`。解析器在 `open.controller_ingress` 中保留记录，区分正常入口拒绝、入队和记录不足。空记录的结论仅限该入口。复用方格已验证部署时，以其原始 `flash3372` 路径及匹配 ELF 调用 `observe_3372.py`，并在新试验 `plan.json` 填写 `hi3372_trial`。该观察会复位方格，309 仍由 `observe_309.py` 单次复位。对 309 新写入的控制候选仍须先用 `--readback-build` 全区比对。
 
+`build.py --native-standard-create-control` 在同一方格原厂固定组配置和异步标签报告后提交单次标准 `0x2803`。对照委托原厂 Host 队列，状态、Host 超时与真实成员／对端 READY 分开报告。`compare_native_parent.py` 在 `open.standard_create` 输出实际发送体、原始状态及退休记录。只构建或离线判读无需设备。实板复用同一 309 部署，制包用 `--from-controller-group` 和上一版完整 B4 读回，再按前述 P2 下载、全区比对及两板控制观察。此模式不发 START。C 夹具在标签及追踪定义之外加 `-DHI3372_NATIVE_STANDARD_CREATE`，另跑 `member-standard-rejected`、`member-standard-missing` 和 `member-standard-unretired`。
+
 `test_controller_unpack.py` 需要 Clang、LLD 和 `qemu-riscv32-static`。输入为固定版本签名 BT 镜像，输出四张单播组状态动作表，以及原厂／修正命令体、截断、顺序、交叉和混合方式的解包与头部准入结果。它只访问本机文件。
 
 ```sh
