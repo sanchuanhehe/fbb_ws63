@@ -9,6 +9,25 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def test_normal_reset_bound_to_b4_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            tx = o.RESET
+            rx = b'\r\nReset device...\r\n' + bytes.fromhex('efbeadde0c00e11e5aa5dac7')
+            proof = path / 'flash3372'
+            record = dict(o.classify(rx), command='SEBOOT_RESET', reset_issued=True,
+                          expected_sha256=o.SERVICE_FULL, offset=0x2d000, bytes=0x118000,
+                          rx_sha256=hashlib.sha256(rx).hexdigest(), receipt=str(proof))
+            (path/'result.json').write_text(json.dumps(record))
+            (path/'tx.bin').write_bytes(tx)
+            (path/'rx.uart').write_bytes(rx)
+            self.assertEqual(o.normal_boot(path, proof), record['rx_sha256'])
+            with self.assertRaises(ValueError):
+                o.normal_boot(path, path/'another')
+            (path/'rx.uart').write_bytes(rx[:-1])
+            with self.assertRaises(ValueError):
+                o.normal_boot(path, proof)
+
     def test_service_release_needs_matching_elf_and_completed_loader_readback(self):
         sha = lambda data: hashlib.sha256(data).hexdigest()
         before = bytes(0x118000)

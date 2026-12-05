@@ -9,6 +9,7 @@ import subprocess
 import time
 
 from observe_309 import ROOT, verified_announcer
+from loader_boot import RESET, classify
 from read_connection import decode as decode_connection, decode_services
 from read_record import decode as decode_discovery
 from rom_handshake import first_ack, p2_port
@@ -43,16 +44,24 @@ def service_install(proof, elf):
         raise ValueError('incomplete signed loader operation or B4 readback')
 
 
-def normal_boot(directory):
+def normal_boot(directory, proof=None):
     receipt = json.loads((directory/'result.json').read_text())
     tx = (directory/'tx.bin').read_bytes()
     rx = (directory/'rx.uart').read_bytes()
-    ack, _ = first_ack(rx, 0)
-    if (tx != bytes.fromhex('efbeadde0c00877800006194') or receipt.get('command_hex') != tx.hex()
-            or receipt.get('rx_sha256') != hashlib.sha256(rx).hexdigest()
-            or not ack or ack != receipt.get('reset_ack') or ack['result'] != 0x5a
-            or b'Reset device...' not in rx[:ack['offset']]):
+    expected = classify(rx)
+    if tx != RESET or not expected['reset_acknowledged'] or receipt.get('rx_sha256') != hashlib.sha256(rx).hexdigest():
         raise ValueError('missing matching normal signed-loader reset receipt')
+    if proof is not None:
+        if (receipt.get('command') != 'SEBOOT_RESET' or not receipt.get('reset_issued')
+                or receipt.get('expected_sha256') != SERVICE_FULL
+                or Path(receipt.get('receipt', '')).resolve() != proof.resolve()
+                or (receipt.get('offset'), receipt.get('bytes')) != (0x2d000, 0x118000)
+                or any(receipt.get(k) != v for k, v in expected.items())):
+            raise ValueError('normal boot does not belong to this loader installation')
+    else:
+        ack, _ = first_ack(rx, 0)
+        if receipt.get('command_hex') != tx.hex() or receipt.get('reset_ack') != ack:
+            raise ValueError('invalid archived normal-boot receipt')
     return hashlib.sha256(rx).hexdigest()
 
 
@@ -108,7 +117,7 @@ def collect_records(out, service):
     return hashes
 
 
-def observe(trial, proof, service_elf=None, boot_check=False):
+def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=None):
     if not trial.is_relative_to(ARTIFACTS):
         raise ValueError('expected existing trial under artifacts/ws63-audio')
     marker = trial / 'observe/announce-request.json'
@@ -118,7 +127,7 @@ def observe(trial, proof, service_elf=None, boot_check=False):
         raise ValueError('incorrect or missing FangGe HSLink')
     if service_elf:
         service_install(proof, service_elf)
-        boot_hash = normal_boot(trial/'hi3372-first-boot')
+        boot_hash = normal_boot(trial/'first-boot', proof)
         check = trial/'hi3372-boot-records'
         if boot_check:
             check.mkdir(mode=0o700)
@@ -138,10 +147,14 @@ def observe(trial, proof, service_elf=None, boot_check=False):
         if boot_check:
             raise ValueError('first-boot record check requires the signed service release and its ELF')
         installed(proof)
-    identity = verified_announcer(trial)
+    if announcer_trial and (announcer_trial.parent != ARTIFACTS or
+                            json.loads((trial/'plan.json').read_text()).get('ws63_trial') != announcer_trial.name):
+        raise ValueError('309 deployment must match this frozen trial')
+    identity = verified_announcer(announcer_trial or trial)
     out = trial / 'observed-3372'
     out.mkdir(mode=0o700)
-    state = dict(serial=PROBE, paired_ws63=identity, hi3372_signed_sha256=SERVICE_SIGNED if service_elf else SIGNED,
+    state = dict(serial=PROBE, paired_ws63=identity, ws63_deployment=str(announcer_trial or trial),
+                 hi3372_signed_sha256=SERVICE_SIGNED if service_elf else SIGNED,
                  pcm_seconds=0)
     prior, raw = bytearray(), bytearray()
     try:
@@ -180,5 +193,7 @@ if __name__ == '__main__':
     parser.add_argument('proof', type=Path, help='native-connect XIP directory or native-discover completed loader receipts')
     parser.add_argument('--service-elf', type=Path, help='matching SDK ELF of the signed service-discovery release')
     parser.add_argument('--boot-check', action='store_true', help='only read the service objects after normal boot; no reset')
+    parser.add_argument('--announcer-trial', type=Path, help='existing 309 flash/readback directory named by this plan')
     args = parser.parse_args()
-    observe(args.trial.resolve(), args.proof.resolve(), args.service_elf, args.boot_check)
+    observe(args.trial.resolve(), args.proof.resolve(), args.service_elf, args.boot_check,
+            args.announcer_trial.resolve() if args.announcer_trial else None)
