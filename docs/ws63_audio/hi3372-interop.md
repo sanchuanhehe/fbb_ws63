@@ -1,0 +1,28 @@
+# 方格 Hi3372 DK 与 WS63 单播 PCM 互通记录
+
+目标端是方格 Hi3372 DK 和经定向耦合器连接 E310 的 WS63（J-Link 23121309）。首个格式为 16 kHz、16 位有符号小端、单声道，每 10 ms 产生 320 B。发现阶段源时长为零。发现、已鉴权连接、0605/0606 服务、兼容 PCM 配置、ISO 数据路径、正式回调和数字消费各自保留证据。
+
+## 开发板与下载口
+
+2026-12-05 用户提供方格电子的规格书及两张多页原理图。下表页码为 PDF 页号。原件及 SHA-256 清单在 `artifacts/ws63-audio/hi3372-peer-profile-20261205/board-docs/`。
+
+| 文件 | 可复核的位置 | 对本次实板的用途 |
+|---|---|---|
+| `ABUIABA9GAAgnJnb1gYopd301gI.pdf`，Hi3372 DK 规格书 V1.0 | 第 4 页底板与核心板布局，第 7 页表 2，第 9 页 §3.1、§4 | 表 2 和 §3.1 将 P2 指向 CH340、UART_L0 下载调试，将 P1 指向芯片原生 USB。§4 步骤 1 却将枚举 CH340K 的口写作 P1。以信号走线及设备实际响应核对 |
+| `ABUIABA9GAAgmpnb1gYooNndowM.pdf`，HI3372 DVB 底板 VB | 第 2 页 UART TYPE C 与 U1 CH340K，第 5 页 CN1、J11、J15 | 模块侧串口信号由 VDD_1V8 电路衔接。接口丝印的 P 编号和原理图连接器位号 J1 分开记录。CN1 从针 1 至 4 依次为 GND、JLINK_CLK、JLINK_DATA、VDD_1V8，仅这四线 |
+| `ABUIABA9GAAgm5nb1gYooNHIDg.pdf`，HI3372 MODULE VB | 第 4 页 U1.4 与连接器 | UART_BURN_AT_TXD 对应 S_AGPIO12（球 J6），UART_BURN_AT_RXD 对应 S_AGPIO13（球 K6）。UART_LOG_TXD/RXD 分别走 22/23。JLINK_CLK/DATA 分别走 30/31 |
+
+规格书把 SW1 定义为整机电源开关。图上 CH340K 的 DTR#/RTS# 没有接到芯片复位网。探针 F35E19CFB4F465E2EED7E97A8CEE09F0 的集成串口与独立 USB 转串口分开。用户确认下载口接在独立转串口；同一 Hub 下 `1-2.1.3.4` 是 CH340 系列（1a86:7522）。仅凭 VID/PID 或枚举先后不能确定目标端回应。每次操作以稳定 USB 拓扑选择端口，并保存串口查询或启动握手。用户提供的资料确定了板卡设计；实物 PCB 丝印未单独读取。
+
+本轮已在 `/dev/serial/by-path/pci-0000:c5:00.3-usb-0:2.1.3.4:1.0-port0`（当时为 `/dev/ttyUSB4`）以 115200、8N1 发送 `AT^SLECFG?=addr`，收到 Hi3372 的 `^sleaddr` 与 `OK`。原始应答、哈希和无复位记录见 `hi3372-peer-profile-20261205/uart/`。WS63 309 使用另一物理口 `2.1.4.3`，当时为 `/dev/ttyUSB3`。
+
+## 固件与阶段判据
+
+实板两种读取路径所得 384 B 分区表与 headset SDK 的 `demo_bmic_rx` 相同。蓝牙和 DSP 镜像头中的长度分别为 401904 和 541264 B，各自声明的正文 SHA-256 均与对应 SDK 镜像的正文实算值相同。原 ACPU 声明的正文长度 1164016 B，哈希开头为 `8b1e10f6`，和当前重新编译的 stock RX 应用不同。构建选择、镜像来源、板卡走线分别核对。原始对照见 `artifacts/ws63-audio/hi3372-peer-profile-20261205/{report.json,live/result.json}`。
+
+* Hi3372 候选 r3（`bd0da294`），签名 ACPU SHA-256 为 `7c5dccc96b7b303c98c523b37032bd5af5b1f37f222f751957477f700991271b`。原厂 BMIC/BGS 单一所有者在使能后请求发现，保存至多 8 项去重的扫描结果。保留原始 SDK 地址、事件、长度和逐字节公开信息。PCM 能力响应已在主机验证，r3 的实际广播与服务不发布未接通的 PCM 后端。
+* 在 309 原有固件上，标准 AT 扫描已执行一轮，主机观察 3.0007 s；启动和停止请求均获接受，串口窗口中收到零条扫描结果。该轮未取得对端身份。原始记录在 `artifacts/ws63-audio/hi3372-peer-at-scan-20261205-r1/`。
+* 随后的 309 配置使用既有 `f4cd0eae` 节点 2 标准服务广播固件，SHA-256 为 `91626ed16d9e0d8164df6d583a0399f0c1fbdcb981c78c5dc87ec3f9bd0afb75`。原应用在写入前两次读回相同，采集范围为 `[0x230000,0x3d8000)`；本次实际仅写 `[0x230000,0x3b0000)`。烧写命令、设备映射、日志和返回值见 `artifacts/ws63-audio/hi3372-peer-air-20261205-r1/flash309/metadata.json`。
+* 写后通过 AP1 独立读回 309 整个 1572864 B 区间，前 1572608 B 与签名固件逐字节相同，余下 256 B 全为 0xff，读取前后 CPU 均在运行。详见同轮 `readback309/result.json`。
+* Hi3372 的 ACPU 分区（480 个 4 KiB 扇区）已完整备份，SHA-256 为 `aab3cb4e403647cfce854482d110534a2c6dfea3a47728d8bb31c66c60fa37a6`。受影响的 284 个扇区另存原字节，起止偏移为 `[0x2d000,0x149000)`。SDK 已分别打包签名 RAM loader 加 r3 应用、同一 loader 加原扇区，证据在 `hi3372-peer-profile-20261205/original-acpu/{preservation.json,candidate-and-restore.json}`。恢复包的构造和校验单独记录，实际回写结果须由相应板测给出。
+* 跨芯片发现须将 Hi3372 原厂扫描回调中的类型、地址及标准 TLV 与 309 已安装的发送配置相互核对。进入后续阶段还需取得真实服务发现、兼容配置、已绑定的 ISO 成员及有效的完整 SDU，并在正式 PCM 回调内逐字节验证。E310 保持原接线，单独计算实际采集及解码包数。已核实的 Host 分段、身份和注册边界见 [Hi3372 Host 数据入口](hi3372-host-sdu.md)；构建和读取扫描结果的方法见 [候选工具](../../tools/ws63_audio/hi3372_peer/README.md)。
