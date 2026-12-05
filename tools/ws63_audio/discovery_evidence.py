@@ -141,6 +141,39 @@ def control_one(data,tag,fields,strings,optional_strings=()):
     if 'address' in row and not re.fullmatch(r'[0-9a-f]{12}',row['address']):raise ValueError('address '+tag)
     return row
 
+
+def scanner_uart(data, peer_address=None):
+    """Observe one discovery-only WS63 scanner. Address lookup is public (type 0)."""
+    if peer_address is not None and not re.fullmatch(r'[0-9A-Fa-f]{12}',peer_address):
+        raise ValueError('peer address must be six hex bytes in SDK display order')
+    result=board(data,1)
+    boot=b'[AUDIOCTRL] BOOT '
+    checks=result['checks']
+    checks['single_scanner_boot']=(data.count(boot)==1 and
+        data.count(boot+b'ws63-audio-control-node-1 ')==1 and
+        data.index(boot)<data.find(b'[AUDIODISC] SCOPE '))
+    checks['no_stack_exception']=not any(tag in data for tag in (b'SP error!',b'APP|exception:'))
+    candidates=result.get('candidates',[])
+    identities={(c['type'],bytes.fromhex(c['address'])) for c in candidates}
+    checks['distinct_peer_addresses']=len(identities)==len(candidates)
+    for candidate in candidates:
+        decoded=candidate['decoded']
+        candidate['advertises_audio_services']=all(u in decoded['services'] for u in (0x605,0x606))
+        candidate['table89_present']='streams' in decoded
+        candidate['display_name']=bytes.fromhex(decoded['name']).decode('utf-8')
+    result['observation_pass']=all(checks.values())
+    if peer_address is not None:
+        result['public_address_lookup']={
+            'address':peer_address.lower(),
+            'matched_indices':[c['index'] for c in candidates if c['type']==0 and
+                               c['address'].lower()==peer_address.lower()]}
+    result.update(input_sha256=hashlib.sha256(data).hexdigest(),
+                  scope_description='retained SDK scan reports from one supplied UART window',
+                  reset_provenance='requires separate capture receipt',
+                  peer_hardware_identity_proven=False,PCM_capability_confirmed=False,
+                  PCM_delivery_proven=False)
+    return result
+
 def connection_board(data):
     """Single supplied log; candidate -> real parent -> real capability reads.
 
@@ -322,9 +355,13 @@ def main(argv=None):
     mode.add_argument('--query-campaign',action='store_true',help='verify typed query builds/reset boundaries and independent paired observations')
     mode.add_argument('--server-uart',action='store_true',help='known-peer advertiser supplied UART, not generic pairing or PCM')
     mode.add_argument('--connection-uart',action='store_true',help='read one supplied client UART; no reset/campaign/hardware provenance inferred')
+    mode.add_argument('--scanner-uart',action='store_true',help='decode retained candidates, including service-list-only peers, from one discovery-only scanner boot')
+    p.add_argument('--peer-address',help='optional public address to look up in scanner reports (12 hex digits in SDK order)')
     a=p.parse_args(argv)
+    if a.peer_address is not None and not a.scanner_uart:p.error('--peer-address requires --scanner-uart')
     try:
-        if a.connection_uart or a.server_uart:
+        if a.scanner_uart:r=scanner_uart(a.capture.read_bytes(),a.peer_address)
+        elif a.connection_uart or a.server_uart:
             raw=a.capture.read_bytes();r=(server_board if a.server_uart else connection_board)(raw);r.update(input=str(a.capture.resolve()),input_sha256=hashlib.sha256(raw).hexdigest(),provenance='supplied-file-no-reset-selection-proof')
         elif a.query_campaign:r=query_campaign(a.capture)
         else:r=campaign(a.capture)

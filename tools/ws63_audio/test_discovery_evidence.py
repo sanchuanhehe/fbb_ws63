@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
-from discovery_evidence import board,public_information,SCOPE,campaign
+from discovery_evidence import board,public_information,SCOPE,campaign,scanner_uart
 
 A='010101020102070405060606030e0606010000000100000001000000'
 R='0b0957533633415544494f'
@@ -21,6 +21,35 @@ def fixture(node=1):
     return scope+time+local+candidate+end
 
 class DiscoveryEvidence(unittest.TestCase):
+    def test_partial_audio_list_without_table89_is_retained_but_not_selected(self):
+        boot=b'[AUDIOCTRL] BOOT ws63-audio-control-node-1 fixture\n'
+        candidate_address=b'0123456789af'
+        data=fixture().replace(b'address=026300000002',b'address='+candidate_address)
+        prefix,data=data.split(b'[AUDIODISC] CANDIDATE ')
+        data=data.replace(A.encode(),b'070405060606').replace(R.encode(),b'0b0454657374')
+        data=data.replace(b'name='+R[4:].encode(),b'name=54657374')
+        data=data.replace(b'streams=1 transmit=1 receive=1',b'streams=0 transmit=0 receive=0')
+        data=boot+prefix+b'[AUDIODISC] CANDIDATE '+data.replace(b'eligible=1',b'eligible=0')
+        result=scanner_uart(data,'0123456789AF')
+        self.assertTrue(result['observation_pass'],result)
+        row=result['candidates'][0]
+        self.assertEqual(row['display_name'],'Test')
+        self.assertTrue(row['advertises_audio_services'])
+        self.assertFalse(row['table89_present'])
+        self.assertEqual((row['eligible'],row['announce']),(0,'070405060606'))
+        self.assertEqual(result['public_address_lookup']['matched_indices'],[0])
+        self.assertFalse(result['peer_hardware_identity_proven'])
+        self.assertFalse(result['PCM_capability_confirmed'])
+        self.assertFalse(result['PCM_delivery_proven'])
+        self.assertFalse(scanner_uart(data.replace(b'CANDIDATE index=0',b'CANDIDATE index=1').replace(
+            b'type=0 address='+candidate_address,b'type=1 address='+candidate_address),
+            candidate_address.decode())['public_address_lookup']['matched_indices'])
+        self.assertFalse(scanner_uart(boot+data)['observation_pass'])
+        self.assertFalse(scanner_uart(data.replace(boot,b''))['observation_pass'])
+        self.assertFalse(scanner_uart(data+b'APP|exception:\n')['observation_pass'])
+        self.assertFalse(scanner_uart(data.replace(b'report_drops=0',b'report_drops=1'))['observation_pass'])
+        with self.assertRaises(ValueError):scanner_uart(data,'1234')
+
     def boot_fixture(self,root):
         sn='23121301';build=root/'build';build.mkdir()
         expected=dict(node=1,build=str(build),pcm_session_audit=True,

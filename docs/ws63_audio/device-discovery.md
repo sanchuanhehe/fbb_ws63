@@ -1,3 +1,28 @@
+## Hi3372 实板发现的判据（2026-12-05）
+
+T/XS 30003 V1.1.0 第12章允许音频服务端广播公开信息。采用表89时，0x03 字段
+含 0x0606 和三个 32 位用途位图。缺少表89时，扫描仍可观察 0605/0606 服务列表；
+服务能力和方向需要连接后读取。WS63 的 D1a 保留这种结构有效的记录，
+设备选择策略仍要求两种服务和相容的用途位。扫描结束时仅输出四个槽内、仍在
+2 秒有效期的记录。原始 UART 保留计数和有效载荷，可分别检查启停、截断和溢出。
+
+本机 Hi3372 headset SDK 的 `usb_dli_dongle`、`demo_bmic_tx`、`demo_bmic_rx`
+三份 `libsle_service.a` SHA-256 均为
+`cb8a73d394ad5ac1887560516f8ca447db61ebcc5a8e4fbe4b14f8d4afd01e7d`。
+其中 `ssf_discovery.c.obj:sle_announce_get_data` 的重定位引用了部分标准服务、
+短名、全名及厂商字段的构造器。`ssf_announce_config_part_standard_service`
+输出 `07 04 05 06 06 06`。这些指令说明该库可以构造哪些信息。目标板所装固件、
+广播状态、实际发送字节和地址需分别取得证据；现场发现的名称或相似服务列表
+不能唯一标识方格电子实板。对象、反汇编及原标准索引见
+`artifacts/ws63-audio/device-info-reference-20261114-r1/`。
+
+`tools/ws63_audio/discovery_evidence.py SELECTED.uart.bin --scanner-uart` 可独立
+解析 D1a 单扫描端的一次启动，包括没有用途位图或未被选中的设备。可传
+`--peer-address` 查对来自独立来源的公有地址，六字节顺序与 SDK 日志相同。
+请分别保存 UART、复位边界及固件身份；观察器只验证传入窗口。旧扫描 301、305
+的两个已封存窗口回放分别为 50 和 45 份 SDK 报告。这两组数据来自原 WS63 实验。
+用途与服务信息用于后续标准 SSAP 查询；正式 PCM 互通仍须独立的能力协商和接收回调。
+
 ## 接续正式PCM回归的边界
 
 查询专项2角色通过后，共享SSAP同槽修复已回到固定对端320B/10ms正式PCM，两角色

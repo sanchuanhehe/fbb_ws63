@@ -993,6 +993,22 @@ Observer2 additionally requires verified held-reset assertion/release receipts
 and one correct node boot. It preserves raw prefixes and rejects failures inside
 the reset window; never picks a later good scope to hide a failed instance.
 
+For a single D1a scanner observing an external advertiser, run:
+
+  python3 tools/ws63_audio/discovery_evidence.py SELECTED.uart.bin --scanner-uart
+
+Use --peer-address 0123456789ab only with the peer's independently known public
+address in SDK display order. The Python 3 tool reads one supplied scanner
+boot and prints JSON. Keep the raw UART, reset receipt and selected-window
+hash alongside the result. Each retained address has its original announce
+and response, display name, 0605/0606 membership, table 89 presence and the
+existing local selection decision. The scanner can hear an advertisement
+without table 89. Seeing the two service IDs supports a service-discovery
+observation; PCM capability requires the connected SSAP reads. The result
+covers retained entries within the local TTL and capacity and preserves any
+drops. It establishes neither peer hardware identity nor formal PCM delivery.
+This offline command never accesses, resets or flashes either device.
+
 One campaign per callback-owner lifetime: this SDK has no scan request token.
 Timeouts retain ambiguous state; the source refuses silent generation reuse.
 Candidates are task-owned,4 slots,255B combined payload per slot (local policy),
