@@ -1,0 +1,127 @@
+"""Check the live Controller parent sampled after both PCM APs configured."""
+import argparse
+import json
+from pathlib import Path
+
+from compare_duplex_configuration import review as review_configuration
+from compare_services import sha, ws63_events
+from observe_3372 import DUPLEX_SIGNED, NATIVE_PARENT_SIGNED, native_parent_record
+
+
+def inspect_parent(uart, station):
+    generation, conn = str(station['generation']), str(station['local_conn'])
+    prefix = f'[AUDIOCTRL] CONNECTION id={conn} state='.encode()
+    lines = uart.splitlines()
+    bounds = [(i, line[len(prefix):].split()[:1]) for i, line in enumerate(lines) if line.startswith(prefix)]
+    if [state for _, state in bounds] != [[b'1'], [b'2']]:
+        return dict(confirmed=False, outcome='parent_lifetime_unverified')
+    events = []
+    tags = ('LLCP_BOUND', 'PCM_CONFIG_SERVE', 'QUERY_NATIVE_PARENT', 'QUERY_NATIVE_PARENT_UNAVAILABLE')
+    for line in lines[bounds[0][0]:bounds[1][0]]:
+        for tag in tags:
+            events.extend((tag, row) for row in ws63_events(line, tag))
+    expected = ['LLCP_BOUND', 'PCM_CONFIG_SERVE', 'PCM_CONFIG_SERVE']
+    if [tag for tag, _ in events[:3]] != expected or len(events) > 4:
+        return dict(confirmed=False, outcome='ambiguous_parent_observation')
+    if len(events) == 3:
+        return dict(confirmed=False, outcome='native_snapshot_unobserved')
+    tag, row = events[3]
+    binding = events[0][1]
+    if (row.get('generation'), row.get('conn'), row.get('acb'), row.get('irq')) != (
+            generation, conn, binding.get('acb'), '0') or binding.get('generation') != generation:
+        return dict(confirmed=False, outcome='native_parent_identity_mismatch')
+    if tag != 'QUERY_NATIVE_PARENT':
+        return dict(confirmed=False, outcome='native_snapshot_rejected', native_error=int(row['result']))
+    if (row.get('version'), row.get('role'), row.get('pcm_us'), row.get('pcm_bytes')) != (
+            '1', binding.get('role'), '10000', '320'):
+        return dict(confirmed=False, outcome='native_snapshot_layout_mismatch')
+    fields = ('generation', 'conn', 'acb', 'role', 'interval', 'sequence', 'duration88', 'duration92',
+              'timeout', 'protection', 'map_pending', 'pcm_us', 'pcm_bytes')
+    parent = {name: int(row[name]) for name in fields}
+    if (parent['role'] not in (0, 1) or not 0 < parent['interval'] <= 65535 or parent['sequence'] <= 0 or
+        not 0 < parent['duration88'] <= parent['interval'] or not 0 < parent['duration92'] <= parent['interval'] or
+        not 0 < parent['timeout'] <= 65535 or parent['protection'] & ~0xf00 or parent['map_pending'] not in (0,1)):
+        return dict(confirmed=False, outcome='invalid_native_snapshot', parent=parent)
+    parent_us = parent['interval'] * 125
+    return dict(confirmed=True, outcome='live_controller_parent_observed', parent=parent,
+                interval_us=parent_us, protected=bool(parent['protection']),
+                ten_ms_parent_match=parent_us == parent['pcm_us'])
+
+
+def inspect_auth(uart, parent):
+    identity = (str(parent['generation']), str(parent['conn']), str(parent['acb']), '0')
+    tags = ('QUERY_NATIVE_AUTH_ARMED','QUERY_NATIVE_AUTH_READY','QUERY_NATIVE_PARENT',
+            'PARENT_MATERIAL_RETIRED','PARENT_AUTH_RETIRED')
+    events = []
+    for line in uart.splitlines():
+        for tag in tags:
+            events.extend((tag, row) for row in ws63_events(line, tag))
+    reports = dict(events)
+    if [tag for tag, _ in events] != list(tags):
+        return dict(confirmed=False, outcome='native_auth_lifetime_unverified', reports=reports)
+    armed, ready, _, material, retired = (row for _, row in events)
+    for row in (armed, ready):
+        if tuple(row.get(key) for key in ('generation','conn','acb','irq')) != identity:
+            return dict(confirmed=False, outcome='native_auth_identity_mismatch', reports=reports)
+    for row in (material, retired):
+        if (row.get('generation'), row.get('fault'), row.get('irq')) != (identity[0], '0', '0'):
+            return dict(confirmed=False, outcome='native_auth_retirement_unverified', reports=reports)
+    if ((armed.get('enc'), armed.get('protection'), ready.get('sealed'), ready.get('pair_seen'),
+         ready.get('protection'), material.get('cleared'), retired.get('notification_error')) !=
+        ('0','0','1','1',str(0xf00),'1','0')):
+        return dict(confirmed=False, outcome='native_auth_confirmation_unverified', reports=reports)
+    if armed.get('auth') != '1' and ready.get('auth_seen') != '1':
+        return dict(confirmed=False, outcome='native_authentication_unverified', reports=reports)
+    return dict(confirmed=True, outcome='sealed_protected_parent_and_clean_retirement', reports=reports)
+
+
+def review(trial):
+    plan = json.loads((trial/'plan.json').read_text())
+    with_auth = plan['signed'] == NATIVE_PARENT_SIGNED
+    audio = review_configuration(trial, NATIVE_PARENT_SIGNED if with_auth else DUPLEX_SIGNED)
+    result = dict(confirmed=False, duplex_configuration=audio['confirmed'], source_seconds=0, rf_samples=0)
+    if not audio['confirmed']:
+        if with_auth:
+            uart = (trial/'observe/23121309.uart.bin').read_bytes()
+            result['auth_observations'] = {tag: ws63_events(uart, tag) for tag in
+                ('QUERY_NATIVE_AUTH_ARMED','QUERY_NATIVE_AUTH_READY','PARENT_AUTH_RETIRED','FAIL')}
+        return dict(result, outcome='duplex_configuration_incomplete')
+    uart = (trial/'observe/23121309.uart.bin').read_bytes()
+    receipt = json.loads((trial/'observe/result.json').read_text())
+    evidence = audio['source']['services']
+    if sha(uart) != evidence['sha256']['ws63_uart']:
+        raise ValueError('WS63 UART hash mismatch')
+    uart = uart[receipt['reset_boundary']['offset']:]
+    result.update(inspect_parent(uart, evidence['ws63_to_hi3372']))
+    if not with_auth or not result['confirmed']:
+        return result
+    fangge = trial/'observed-3372'
+    raw = (fangge/'native-parent.bin').read_bytes()
+    if sha(raw) != json.loads((fangge/'result.json').read_text())['native-parent_sha256']:
+        raise ValueError('Hi3372 native parent snapshot hash mismatch')
+    request = result['fangge'] = native_parent_record(raw)
+    link, parent = evidence['hi3372_to_ws63'], result['parent']
+    result['auth'] = inspect_auth(uart, parent)
+    requested = (80,80,0,0,0,link['generation'],link['local_conn'])
+    actual = tuple(request.get(key) for key in
+                   ('min_interval','max_interval','set_rc','role_rc','role','generation','connection'))
+    accepted = (request['initialized'] and actual == requested and parent['role'] == 1 and
+                result['ten_ms_parent_match'] and parent['protection'] == 0xf00 and not parent['map_pending'])
+    if not accepted:
+        return dict(result, confirmed=False, outcome='protected_10ms_parent_unverified')
+    result['confirmed'] = result['auth']['confirmed']
+    result['outcome'] = result['auth']['outcome']
+    return result
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('trial', type=Path)
+    args = parser.parse_args()
+    try:
+        result = review(args.trial)
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        print(json.dumps(dict(outcome='invalid_evidence', error=str(error)), indent=2))
+        raise SystemExit(2)
+    print(json.dumps(result, indent=2))
+    raise SystemExit(0 if result['confirmed'] else 1)

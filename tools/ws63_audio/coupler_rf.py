@@ -102,11 +102,23 @@ FANGGE_SINK_CONFIG_PAIR = (
     '2af459093efcd0723c9674d0bd8ee6c0dab0cc8f09bb23aa4d1e0cb099499516',
     'e17555e20aa539bbc17463961f234124f227e7dbfc171176e5b1014e51bc84f6',
 )
+FANGGE_NATIVE_PARENT_PAIR = (
+    'd1ff50c3b5771791b475b7ec77c2b7496363eebd01ac0183173521d5c5433361',
+    '5acbdb74da17927e2fa9f46f2a4cd813dcf170068b0b12972523fbdea43af928',
+)
+FANGGE_NATIVE_AUTH_PAIR = (
+    '75a5378d520fd78d8aa9025a2767caa6f68a09afc8315babe9afae59e4918729',
+    '3fa257e3e82594718a6321689ed5106c8f5ee4c6a17a4a21eebb6a58f39c10e8',
+)
 
 
 def peer_announcer_identity(signed_sha256, package_sha256):
     """Match a single frozen node-2 discovery build and its own FWPKG."""
     pair = (signed_sha256, package_sha256)
+    if pair == FANGGE_NATIVE_AUTH_PAIR:
+        return 'FangGe peer-initiated protected Controller parent node2 peer eeef339b8d5c'
+    if pair == FANGGE_NATIVE_PARENT_PAIR:
+        return 'FangGe authenticated Controller parent observation node2 peer eeef339b8d5c'
     if pair == FANGGE_SINK_CONFIG_PAIR:
         return 'FangGe authenticated duplex PCM configuration node2 peer eeef339b8d5c'
     if pair == FANGGE_SOURCE_IDENTITY_PAIR:

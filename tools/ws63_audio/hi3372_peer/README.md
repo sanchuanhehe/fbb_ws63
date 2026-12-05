@@ -386,6 +386,21 @@ python3 "$peer/compare_source_identity.py" artifacts/ws63-audio/hi3372-peer-air-
 python3 tools/ws63_audio/hi3372_peer/compare_duplex_configuration.py artifacts/ws63-audio/hi3372-peer-air-sink-config-20261205-r1
 ```
 
+### 原生父连接配置及保护状态
+
+`build.py --native-parent-10ms` 保留双 AP 配置，通过原厂接口提出 80 tick 的父连接周期，并记录真实连接的 G/T 角色。`build_audio.py --query-native-parent` 在完成双 AP 配置后读取 309 Controller 的实际父连接。另启用 `--query-native-auth` 时，309 在同一条已知对端连接上归属原生安全事件，验证实际保护状态和断开后的材料退休。构建的完整参数保存在各输出目录的 manifest／`driver-command.json`。
+
+方格 P2 以 `loader_download.py --from-duplex` 制备同一固定范围 `[0x2d000,0x149000)` 的签名 loader 安装和恢复包。输入是前任签名应用和对应 B4 全区回执。`prepare` 仅生成文件。`apply install --boot-out` 会写入 P2，原厂 loader 完成写前和写后全区比较后才复位。原厂 RAM loader 的启动和 309 的 `observe_309.py` 设备操作沿用上文。离线判读不用探针或串口，只读取部署回执、309 原始 UART 和方格的同轮 RAM 快照。退出 0 表示指定候选的证据条件满足，其中快照模式允许报告实测父周期与 PCM 周期不同。退出 1 表示目标未验证，退出 2 表示证据无法使用。
+
+```sh
+peer=tools/ws63_audio/hi3372_peer
+python3 "$peer/build.py" ../hi3372/headset artifacts/ws63-audio/hi3372-parent-rebuild --native-parent-10ms -j 12
+python3 "$peer/compare_native_parent.py" artifacts/ws63-audio/hi3372-peer-air-native-parent-20261206-r1
+python3 "$peer/compare_native_parent.py" artifacts/ws63-audio/hi3372-peer-air-native-auth-20261206-r1
+```
+
+`test_peer_connect.c` 可在上面的 Clang 命令增加 `-DHI3372_NATIVE_PARENT_10MS=1`，运行真实连接适配 C，覆盖原厂请求、失败时不发起连接和实际角色回调绑定。原厂 SDK 由夹具提供。该候选的硬件观测窗口为 30 秒，PCM 源时长和 IQ 采样均为零。
+
 ### 离线复核两端的主服务发现
 
 `compare_services.py` 使用 Python 3 标准库，仅读取试验目录。输入为 309 当次 `observe/` 的 UART、身份与广播触发回执，以及 Hi3372 签名版 `4de5f201…` 当次 `observed-3372/` 的三份 RAM 快照和回执。它核对两端回执、广播字节和连接地址，逐项给出配对与鉴权、信息交换、FIND 是否受理、原生完成状态和两个服务范围。WS63 向 Hi3372 发起的查询在反向单独列出。所有连接号均为板端本地值。工具不需要设备连接，无烧录、复位或状态变更。

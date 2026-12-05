@@ -54,8 +54,8 @@ def retire_control(uart, station, remote):
     return dict(confirmed=remote['client_unregistered'] and remote['disconnect_reason'] is not None, records=evidence)
 
 
-def review(trial):
-    source = review_source(trial, DUPLEX_SIGNED)
+def review(trial, expected_image=DUPLEX_SIGNED):
+    source = review_source(trial, expected_image)
     result = dict(confirmed=False, source_seconds=0, rf_samples=0, source=source)
     directory = trial/'observed-3372'
     receipt = json.loads((directory/'result.json').read_text())

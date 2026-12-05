@@ -1,5 +1,27 @@
 # 方格 Hi3372 DK 与 WS63 单播 PCM 互通记录
 
+## 从 CONFIGURE 到原生 OPEN 的父连接准入
+
+T/XS 30003 V1.1.0 §8.2.4 图 15 将开启数据通道的方法回执置于同步链路建立之前。T/XS 10003 V1.1.0 §8.10.3 同样区分 DLI `0x2803` 命令状态和成员实际建立完成。WS63 的 `audio_service_session_method()` 保留立即的 OPEN 方法应答，`ws63_service_channel.c::work_open()` 等待真实 LLCP `0x22` 后再推进通道。Hi3372 的独立 OPEN 客户端还需兑现这两种完成条件，等真实成员和本地数据路径建立完成才可 START。
+
+第一轮复用已全区读回的方格 `ff6ec71d…`，309 启用 `--query-native-parent`。两端再次完成同一鉴权连接上的 AP1、AP2 配置。309 的 Host 任务随后用 `ws63_native_llcp_parent()` 实读 Controller。本地连接 0、ACB 0、代次 1、角色 T，父周期 100 个 125 µs tick（12.5 ms），两方向各占 8 tick，监督参数原始值 508，保护位 `0x0f00`，`map_pending=0`。此处 10 ms／320 B 来自正式会话配置，12.5 ms 来自真实 Controller。当前 WS63 原生调度准入要求 IOB 组周期是父周期的整数倍，10 ms 组无法从该结果通过。普通鉴权状态也不能代替当前保护路径需要的同代次安全所有权及材料确认。第一轮独立结果位于 `artifacts/ws63-audio/hi3372-peer-air-native-parent-20261206-r1/independent-native-parent-r1.json`。
+
+方格 `--native-parent-10ms` 在正常连接前用原厂 `sle_default_connection_param_set()` 提出固定 80 tick，保存真实设置返回值并在实际连接回调后调用 `sle_get_connect_role()`。309 `--query-native-auth` 在已知对端的父连接建立后、被动 MTU 等待前归属原生鉴权所有者，由方格驱动原厂安全过程。确认依据是同代次本机安全回调、队列和材料封存。撤销后验证安全材料已清理，日志仅包含状态。该候选保持原有双 AP CONFIGURE 和 320 B 音频参数，用实际 Controller 快照判定 10 ms 是否生效。
+
+| 候选 | 签名应用 SHA-256 | 构建证据 |
+|---|---|---|
+| 309 父连接快照 | `d1ff50c3b5771791b475b7ec77c2b7496363eebd01ac0183173521d5c5433361` | `artifacts/ws63-audio/build-fangge-native-parent-309-20261206-r1/driver-command.json` |
+| 方格 80 tick 及真实角色 | `bb6160a74cc8dd8328479f8f84765b278f9fe3b7b3c0496a09cff05c7bdbfd14` | `artifacts/ws63-audio/hi3372-peer-sdk-20261206/native-parent-10ms-r1/manifest.json` |
+| 309 被动原生鉴权 | `75a5378d520fd78d8aa9025a2767caa6f68a09afc8315babe9afae59e4918729` | `artifacts/ws63-audio/build-fangge-native-auth-309-20261206-r2/driver-command.json` |
+
+第二轮独立判读通过。方格的原厂设置和角色读取均返回 0，实际为 G（本地连接 1）。309 为 T（本地连接 0），同代次 `QUERY_NATIVE_AUTH_ARMED` 记录 `enc=0 protection=0`。随后实际得到配对回调和鉴权回调，保护位 `0x0f00`，材料封存完成。AP1 和 AP2 均获原生成功应答，实际父周期为 80 tick（10 ms），两方向父占用仍各为 8 tick，`map_pending=0`。断链后 HCI 队列 33/33 执行退休，安全材料已清理，鉴权适配器无 fault。证据入口为 `artifacts/ws63-audio/hi3372-peer-air-native-auth-20261206-r1/independent-native-auth-r1.json`。使用 `python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py <试验目录>` 离线复核任一轮。
+
+第二轮方格通过 HSLink/OpenOCD 触发 PMU 复位进入 ROM，P2 使用原厂签名 RAM loader 烧录。写前和写后均比较应用范围 `[0x2d000,0x149000)` 共 1,163,264 B，写后 B4 SHA-256 为 `ff0ffca5d980afa09a944f733f0c8c875c1898969117cc555d1a08a759e046bb`，同一会话随后正常复位。309 在串口写入后由 OpenOCD 单独回读 `[0x230000,0x3b9000)` 共 1,609,728 B，SHA-256 为 `82edb8902b36592c7adea53a2f33bee63950f1bffa12cd8064695ef1e31333b2`。只使用方格和 WS63 309，E310 与 301/305 保持原状。两端保持已验证的候选，方格的前任恢复包与原厂备份仍留档。
+
+软件证据包括两端 SDK 构建，WS63 主机 ASan／UBSan 1741 项，方格实际连接适配 C 的 ASan／UBSan 测试，以及 83 项 Python 测试。主机测试的原厂 API、时间和异步通知来自夹具。309 早期 r1 因控制固件与媒体路径共用的链接审计误报被拦截，保留了失败构建记录。r2 区分了被动原生查询与媒体链接审计，仍核对原厂调用、安全生命周期和封存清理路径。
+
+按 `demo_bmic_rx/libbth_gle.a`（`b770a1dc…`）反汇编，`sle_iso_init_group()` 分配本地组与成员标签，`sle_iso_set_group_param_v1()` 走实际 DLI，`sle_iso_create_member_connection()` 最终调用 `sapi_gle_iso_establish_connections()`。相同目标的 `libsle_service.a::ssf_as_client` 流程在标签交付回调后才进入成员建立。`sle_iso_register_callbacks()` 的单一 44 B 表区分标签、成员状态及路径结果。`artifacts/ws63-audio/hi3372-host-sdu-20261205-r1/sle_srv_isom.c.obj.asm` 保存 Host 调用证据。参考的音乐、通话组配置使用各自的原厂参数，仍需逐字段核对适用于 320 B PCM 的 QoS、成员方向、标签与句柄。现有 `hi3372_pcm_path` 适配只有在取得已建立的真实成员身份后才可接入唯一 ISO 回调表。两轮冻结的父连接检查均为一次 30 秒控制观察，源运行 0 秒、IQ 0 样本，不发 OPEN 或 ISO 命令。
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。

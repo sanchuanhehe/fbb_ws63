@@ -11,6 +11,7 @@ audio_result audio_service_session_bind(uint16_t lcid,uint32_t generation,uint8_
 audio_result audio_service_session_bind_local_source(uint16_t lcid,uint32_t generation);
 int audio_service_session_local_source_configured(uint32_t generation);
 audio_result audio_service_session_bind_remote_source(uint16_t lcid,uint32_t generation,uint8_t media);
+audio_result audio_service_session_configured_pair(uint16_t lcid,uint32_t generation,audio_pcm_format *format);
 /* Selected-peer binding for the SAME SSAP/Host owner. Caller supplies a complete
  * permitted-read snapshot from this exact parent generation, its revision, the
  * format actually selected, and an independently established remote source

@@ -570,6 +570,14 @@ static void empty_security_barrier(void)
 #undef HELD
     owner.generation=2;channel.task=tid;
     assert(audio_service_session_security_quiescent(1)==AUDIO_E_STALE);owner.generation=0;channel.task=0;
+    owner.generation=1;session_task=tid;owner.active=1;
+    assert(audio_service_session_security_quiescent(1)==AUDIO_E_BUSY);
+    owner.active=0;deferred.active=1;
+    assert(audio_service_session_security_quiescent(1)==AUDIO_E_BUSY);
+    deferred.active=0;
+    assert(audio_service_session_security_quiescent(1)==AUDIO_OK);
+    assert(audio_service_session_security_quiescent(2)==AUDIO_E_STALE);
+    owner.generation=0;session_task=0;
     session_task=tid+1;assert(audio_service_session_security_quiescent(1)==AUDIO_E_CONTEXT);session_task=0;
 }
 #ifdef WS63_AUDIO_PCM_BASELINE_JOURNAL

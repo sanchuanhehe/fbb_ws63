@@ -27,6 +27,47 @@ _Static_assert(sizeof(sle_connection_callbacks_t) == 72 &&
                offsetof(sle_connection_callbacks_t, pair_request_cb) == 12, "sle_srv_cm callbacks (18 pointers)");
 #endif
 
+#ifdef HI3372_NATIVE_PARENT_10MS
+static struct {
+    uint32_t magic,version,size,generation,set_rc,role_rc,connection,role;
+    uint16_t min_interval,max_interval,supervision,scan_interval,scan_window;
+    uint8_t gt_negotiate,initiate_phys;
+} parent_record __asm__("hi3372_pcm_native_parent_record") __attribute__((used));
+
+static bool configure_native_parent(void)
+{
+    /* Keep the controller's observed initiator scan, supervision and role
+     * negotiation policy. Change only its requested connection interval. */
+    sle_default_connect_param_t params={.initiate_phys=1,.gt_negotiate=1,.scan_interval=32,.scan_window=32,
+        .min_interval=80,.max_interval=80,.timeout=508};
+    parent_record.magic=0x50434d50;parent_record.version=1;parent_record.size=sizeof(parent_record);
+    parent_record.generation=record.generation;
+    parent_record.connection=parent_record.role_rc=parent_record.role=UINT32_MAX;
+    parent_record.min_interval=params.min_interval;parent_record.max_interval=params.max_interval;
+    parent_record.supervision=params.timeout;parent_record.scan_interval=params.scan_interval;
+    parent_record.scan_window=params.scan_window;parent_record.gt_negotiate=params.gt_negotiate;
+    parent_record.initiate_phys=params.initiate_phys;
+    parent_record.set_rc=sle_default_connection_param_set(&params);
+    return parent_record.set_rc==0;
+}
+
+static void observe_native_parent_role(void)
+{
+    unsigned key=osal_irq_lock();
+    bool live=record.phase==CONNECTED && record.connected_generation==parent_record.generation;
+    uint16_t conn=(uint16_t)record.conn_id;
+    osal_irq_restore(key);
+    if(!live)return;
+    uint8_t role=UINT8_MAX;
+    errcode_t status=sle_get_connect_role(conn,&role);
+    key=osal_irq_lock();
+    if(record.phase==CONNECTED && record.connected_generation==parent_record.generation && record.conn_id==conn) {
+        parent_record.connection=conn;parent_record.role_rc=status;parent_record.role=role;
+    }
+    osal_irq_restore(key);
+}
+#endif
+
 /* This product's SDK reports the address in array order. One local attempt per boot;
  * callbacks have neither attempt IDs nor the peer's local generation. */
 static const sle_addr_t target = {.type = SLE_ADDRESS_TYPE_PUBLIC, .addr = {2, 0x63, 0, 0, 0, 2}};
@@ -146,6 +187,14 @@ void hi3372_peer_connect_after_scan(bool scan_complete, uint32_t matched_slot)
     record.generation = 1;
     record.phase = CONNECTING;
     osal_irq_restore(irq);
+#ifdef HI3372_NATIVE_PARENT_10MS
+    if(!configure_native_parent()) {
+        irq=osal_irq_lock();
+        record.phase=REQUEST_REJECTED;
+        osal_irq_restore(irq);
+        return;
+    }
+#endif
 #ifdef HI3372_DISCOVER_SERVICES
     if (!hi3372_services_prepare()) {
         irq = osal_irq_lock();
@@ -173,6 +222,9 @@ void hi3372_peer_connect_after_scan(bool scan_complete, uint32_t matched_slot)
         record.cancel_rc = rc;
         osal_irq_restore(irq);
     } else {
+#ifdef HI3372_NATIVE_PARENT_10MS
+        observe_native_parent_role();
+#endif
 #ifdef HI3372_DISCOVER_SERVICES
         hi3372_services_observe();
 #else

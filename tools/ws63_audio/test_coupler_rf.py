@@ -91,7 +91,11 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('reciprocal source identity', c.peer_announcer_identity(*identity))
         sink = c.FANGGE_SINK_CONFIG_PAIR
         self.assertIn('duplex PCM configuration', c.peer_announcer_identity(*sink))
-        pairs = (old, new, responder, passive, source, identity, sink)
+        parent = c.FANGGE_NATIVE_PARENT_PAIR
+        self.assertIn('authenticated Controller parent observation', c.peer_announcer_identity(*parent))
+        auth = c.FANGGE_NATIVE_AUTH_PAIR
+        self.assertIn('peer-initiated protected Controller parent', c.peer_announcer_identity(*auth))
+        pairs = (old, new, responder, passive, source, identity, sink, parent, auth)
         for image, expected in pairs:
             for _, package in pairs:
                 if expected != package:

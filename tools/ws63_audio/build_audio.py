@@ -392,7 +392,7 @@ def audit_llcp_link(disassembly, secure=False,build=None,workspace=False,*,query
     if workspace:checks['open_map_uses_native_restore']='<fsm_msg_restore_to_head_ext>' in body('ws63_native_llcp_open_map_release')
     time_entry='not selected'
     if workspace or secure or query_server or re.search(r'^[0-9a-f]+ <event_time_locked>:',disassembly,re.M):
-        if query_server and (secure or not workspace or not body('ws63_device_discovery_begin_server')):
+        if query_server and (not workspace or not body('ws63_device_discovery_begin_server') or body('audio_ws63_host_attach',optional=True)):
             raise RuntimeError('Expected non-media discovery-server build for optional time wrapper')
         time_body=body('ws63_native_llcp_event_time',optional=query_server)
         time_entry='audited' if time_body is not None else 'absent in query-only server'
@@ -1199,6 +1199,8 @@ def main():
     p.add_argument('--query-responder-passive-mtu',action='store_true',help='wait for the selected client to initiate the channel information exchange')
     p.add_argument('--query-source-config',action='store_true',help='enable authenticated pre-channel methods for the local PCM source')
     p.add_argument('--query-peer-source',action='store_true',help='read the authenticated peer media source after AP1 configuration')
+    p.add_argument('--query-native-parent',action='store_true',help='observe the live Controller parent after both PCM APs are configured')
+    p.add_argument('--query-native-auth',action='store_true',help='arm the existing native crypto owner before the known peer starts normal pairing')
     p.add_argument('--query-responder',action='store_true',help='serve a single known client without reciprocal service discovery')
     p.add_argument('--device-server-peer',metavar='12HEX',
                    help='known public peer for --device-server, six bytes in SLE SDK array order')
@@ -1285,6 +1287,12 @@ def main():
         p.error('--query-source-config requires passive MTU and the existing audio session')
     if a.query_peer_source and not a.query_source_config:
         p.error('--query-peer-source requires --query-source-config')
+    if a.query_native_parent and not a.query_peer_source:
+        p.error('--query-native-parent requires --query-peer-source')
+    if a.query_native_auth and not (a.query_native_parent and a.pcm_secure and not a.parent_fresh_pair):
+        p.error('--query-native-auth requires --query-native-parent --pcm-secure and retains existing bonds')
+    if a.query_responder and a.pcm_secure and not a.query_native_auth:
+        p.error('secure known-peer queries require --query-native-auth')
     if a.query_responder and not (a.device_server and a.device_server_peer):
         p.error('--query-responder requires --device-server and an explicit public --device-server-peer')
     if a.device_server_peer is not None:
@@ -1484,13 +1492,14 @@ def main():
     if a.device_connect and not (a.device_discovery and a.peer_discovery and a.control_node==1 and not a.peer_session):
         p.error('--device-connect requires --device-discovery --peer-discovery and control-node1, without --peer-session')
     if a.peer_discovery and not (a.pcm_session and a.service_channel and a.service_properties and
-        a.startup_policy=='ready-gate' and not any((a.peer_session,a.device_discovery and not (a.device_connect or a.device_server),a.pcm_secure,a.pcm_psk4m,a.pcm_1440_session,
+        a.startup_policy=='ready-gate' and not any((a.peer_session,a.device_discovery and not (a.device_connect or a.device_server),
+        a.pcm_secure and not a.query_native_auth,a.pcm_psk4m,a.pcm_1440_session,
         a.pcm_restart,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_recovery,a.pcm_20ms_experiment,
         a.pcm_baseline_journal,a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair,
         a.parent_auth_after_pcm,a.pcm_service_timing,a.pcm_duration_ms is not None))):
         p.error('--peer-discovery requires baseline ready-gated service/Host ownership and excludes media/security experiments')
     if a.device_discovery and not (a.pcm_session and a.service_channel and a.service_properties and
-        a.startup_policy=='ready-gate' and not any((a.pcm_secure,a.pcm_psk4m,a.pcm_1440_session,
+        a.startup_policy=='ready-gate' and not any((a.pcm_secure and not a.query_native_auth,a.pcm_psk4m,a.pcm_1440_session,
         a.pcm_restart,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_recovery,a.pcm_20ms_experiment,
         a.pcm_baseline_journal,a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair,
         a.parent_auth_after_pcm,a.pcm_duration_ms is not None))):
@@ -1913,6 +1922,8 @@ def main():
     env['WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU']=str(int(a.query_responder_passive_mtu))
     env['WS63_AUDIO_QUERY_SOURCE_CONFIG']=str(int(a.query_source_config))
     env['WS63_AUDIO_QUERY_PEER_SOURCE']=str(int(a.query_peer_source))
+    env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
+    env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
     env['WS63_AUDIO_QUERY_RESPONDER']=str(int(a.query_responder))
     env['WS63_AUDIO_DEVICE_SERVER']=str(int(a.device_server))
     env['WS63_AUDIO_DEVICE_SERVER_PEER']=a.device_server_peer or ''
@@ -2535,6 +2546,16 @@ def main():
             disassembly,'ws63_audio_control_poll','audio_service_session_bind_local_source') == a.query_source_config
         checks['peer_source_read']=cold_control_call_witness(
             disassembly,'ws63_audio_control_poll','audio_service_properties_query_peer_source') == a.query_peer_source
+        if a.query_native_parent:
+            checks['native_parent_after_configuration']=all(cold_control_call_witness(disassembly,caller,callee)
+                for caller,callee in (('ws63_audio_control_poll','query_native_parent'),
+                    ('query_native_parent','audio_service_session_configured_pair'),
+                    ('query_native_parent','ws63_native_llcp_parent')))
+        if a.query_native_auth:
+            checks['native_auth_before_peer_pairing']=all(cold_control_call_witness(disassembly,caller,callee)
+                for caller,callee in (('ws63_audio_control_poll','query_native_auth_arm'),
+                    ('query_native_auth_arm','ws63_parent_auth_arm_before_media'),
+                    ('query_native_auth_arm','ws63_parent_auth_begin')))
         if not all(checks.values()):raise RuntimeError('Passive query role mismatch: '+repr(checks))
         (out/'query-responder-link-audit.json').write_text(json.dumps(checks,indent=2)+'\n')
     if dynamic_peer and not a.query_responder:
@@ -2680,7 +2701,8 @@ def main():
         (out/'owned-sm-timer-link-audit.json').write_text(json.dumps(sm_timer_edges(disassembly,nm,(out/(prefix+'.map')).read_text(),free_gate=True),indent=2)+'\n')
         from parent_auth_evidence import linked_auth, linked_iso_install, linked_secure_pcm, linked_security_queue
         (out/'security-queue-link-audit.json').write_text(json.dumps(linked_security_queue(nm,disassembly),indent=2)+'\n')
-        (out/'parent-auth-link-audit.json').write_text(json.dumps(linked_auth(disassembly,ssap_recheck=a.parent_auth_after_pcm,material=True,before_media=a.pcm_secure,auth_budget=a.pcm_auth_budget),indent=2)+'\n')
+        (out/'parent-auth-link-audit.json').write_text(json.dumps(linked_auth(disassembly,ssap_recheck=a.parent_auth_after_pcm,material=True,
+            before_media=a.pcm_secure,auth_budget=a.pcm_auth_budget,passive_query=a.query_native_auth),indent=2)+'\n')
         if a.pcm_auth_budget:
             from auth_budget_evidence import linked as linked_auth_budget
             (out/'auth-budget-link-audit.json').write_text(json.dumps(linked_auth_budget(disassembly,out),indent=2)+'\n')
@@ -2700,7 +2722,8 @@ def main():
             (out/'syncword-validation-link-audit.json').write_text(json.dumps(linked_validation(disassembly,nm),indent=2)+'\n')
             from parent_auth_evidence import linked_identity_encoding
             (out/'crypto-identity-encoding-link-audit.json').write_text(json.dumps(linked_identity_encoding(disassembly,out),indent=2)+'\n')
-        if a.pcm_secure:(out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly,out,media_rebind=True),indent=2)+'\n')
+        if a.pcm_secure and not a.query_native_auth:
+            (out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly,out,media_rebind=True),indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
     shutil.copy2(sdk/'output/ws63/acore/boot_bin/root_loaderboot_sign.bin',out/'loaderboot.bin')
@@ -2831,6 +2854,8 @@ def main():
         'query_responder_passive_mtu':a.query_responder_passive_mtu,
         'query_source_config':a.query_source_config,
         'query_peer_source':a.query_peer_source,
+        'query_native_parent':a.query_native_parent,
+        'query_native_auth':a.query_native_auth,
         'query_responder_version':1 if a.query_responder else 0,
         'query_responder_primary_observation_version':2 if a.query_responder else 0,
         'device_server_version':2 if a.device_server else 0,
