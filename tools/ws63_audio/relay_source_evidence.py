@@ -313,6 +313,7 @@ def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=Fal
         rx_retry=False,rx_guarded_retry=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _reachable,_sites
+    from wake_budget_evidence import logical_tail_sites
     names=('arm_stream_deadline','ws63_native_deadline_stream_at','ws63_native_deadline_init',
         'expired','source_expired','ws63_native_deadline_at','ws63_native_deadline_cancel','deadline_stop_locked')
     if prearm:names+=('pcm_endpoint_poll_owned','ws63_native_deadline_prearm_source')
@@ -322,7 +323,7 @@ def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=Fal
     if rx_full:
         if not rx_entry:raise ValueError('full RX wake coverage requires bounded RX entry')
         names+=('work','cover_rx_after_poll','ws63_native_channel_poll','ws63_native_channel_work')
-    if rx_retry and not rx_full or rx_guarded_retry and not rx_retry:
+    if (rx_retry and not rx_full) or (rx_guarded_retry and not rx_retry):
         raise ValueError('RX retry requires ordinary RX wake coverage')
     if rx_guarded_retry:names+=('due_owned',)
     selected=selected_functions(image_layout(build),assembly,names)
@@ -362,9 +363,12 @@ def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=Fal
             'ws63_native_deadline_at','ws63_native_deadline_stream_at','ws63_native_deadline_cancel',
             'ws63_native_work_request_source_due','ws63_native_work_notify_deadline','fsm_event_func_external'))
     if rx_full:
-        covered=calls('work',wake)
         native=calls('work','ws63_native_channel_poll')
         body=selected['work']['instructions']
+        # GCC may outline the common argument load and tail jump. Validate
+        # the invoking sites so both native-return and periodic ordering hold.
+        covered,shared_tail=logical_tail_sites(body,wake)
+        selected['work']['rx_cover_calls']=dict(sites=covered,shared_tail=shared_tail)
         checks['full_rx_covers_after_native_return']=len(native)==1 and len(covered)==1+int(rx_retry) and all(
             _reachable(body,native[0],site,set()) and not _reachable(body,body[0][0],site,set(native))
             for site in covered)
