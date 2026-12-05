@@ -1,0 +1,78 @@
+import binascii
+import struct
+import unittest
+
+from loader_upload import ACK, START, SPAN, command, upload
+
+
+def packet(seq, data, prefix=2):
+    h = bytes((prefix, seq & 255, ~seq & 255))
+    return h + data + struct.pack(">H", binascii.crc_hqx(data, 0))
+
+
+class FakeLine:
+    def __init__(self, source, damaged=False):
+        self.tx = []
+        meta = (b"upload.bin\0" + hex(len(source)).encode()).ljust(128, b'\0')
+        self.stream = bytearray(packet(0, meta, 1))
+        for i in range(0, len(source), 1024):
+            body = packet(i // 1024 + 1, source[i:i + 1024])
+            if damaged and i == 0:
+                body = body[:-1] + bytes([body[-1] ^ 1])
+            self.stream.extend(body)
+        self.stream.extend(b'\x04' + packet(0, bytes(125) + bytes.fromhex("310145"), 1))
+        self.acks = [(0x5a, 0), (0x5a, 0xa5)]
+
+    def ack(self):
+        return self.acks.pop(0)
+
+    def take(self, n):
+        b = bytes(self.stream[:n])
+        del self.stream[:n]
+        if len(b) != n:
+            raise ValueError("fixture exhausted")
+        return b
+
+    def send(self, data):
+        self.tx.append(data)
+
+
+class ExportTest(unittest.TestCase):
+    def test_wire_command_matches_typed_loader_frame(self):
+        msg = command(START, 4096)
+        fields = struct.unpack("<IHBBIIH", msg)
+        self.assertEqual(fields[:6], (0xdeadbeef, 18, 0xb4, 0x4b, 4096, 0x7002d000))
+        self.assertEqual(fields[-1], binascii.crc_hqx(msg[:-2], 0))
+        for addr, length in ((0, 4096), (START, 8), (0x7002d000, 4096), (START, SPAN + 4)):
+            with self.assertRaises(ValueError):
+                command(addr, length)
+
+    def test_raw_transfer(self):
+        source = bytes(range(256)) * 16
+        line = FakeLine(source)
+        self.assertEqual(upload(line, START, len(source)), source)
+        self.assertEqual(line.tx, [command(START, 4096), b'C', b'\x06C'] + [b'\x06'] * 4 + [b'C', b'\x06'])
+        self.assertEqual(line.acks, [])
+
+    def test_crc_and_rejected_loader(self):
+        line = FakeLine(bytes(4096), damaged=True)
+        with self.assertRaisesRegex(ValueError, "data CRC"):
+            upload(line, START, 4096)
+        self.assertEqual(len(line.tx), 3)
+        line = FakeLine(bytes(4096))
+        line.acks[0] = (0xa5, 1)
+        with self.assertRaisesRegex(ValueError, "rejected"):
+            upload(line, START, 4096)
+        self.assertEqual(line.tx, [command(START, 4096)])
+
+    def test_only_terminal_filename_and_crc_define_the_empty_header(self):
+        for payload, corrupt, expected in ((b"upload.bin".ljust(128, b"\0"), False, "empty filename"),
+                                           (bytes(125) + bytes.fromhex("310145"), True, "data CRC")):
+            line = FakeLine(bytes(4096))
+            end = bytearray(packet(0, payload, 1))
+            if corrupt:
+                end[-1] ^= 1
+            line.stream[-133:] = end
+            with self.assertRaisesRegex(ValueError, expected):
+                upload(line, START, 4096)
+            self.assertEqual(line.tx[-1], b"C")

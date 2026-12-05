@@ -139,3 +139,18 @@ python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_rom_handsha
 ```
 
 输出必须是新目录。每 2 ms 按主机单调钟安排一次，串口驱动待发送队列未空、超期或两次写入距离不足时跳过相应机会，不追补。记录 `pre-arm.uart`、`rx.uart` 原始串口、`times.json` 主机时间戳和 `result.json`。退出 0 需要12 B 目标应答的帧头、类型、长度、CRC 和结果 0x5a 同时成立。原样回显请求、应用启动文本、拒绝码和未知结果不能通过。成功表明设备应答了握手，签名 loader 及 Flash 操作仍须分别验证。无逻辑分析仪波形时，主机写间隔及 TIOCOUTQ 仅限定主机发包行为。
+
+## 通过签名 Loaderboot 导出指定 Flash 区域
+
+`loader_upload.py` 使用已在方格板 RAM 中运行的原厂签名 Loaderboot，发送 BurnTool 的 0xB4 导出请求，接收并校验 YMODEM 的头、序号、反码、块 CRC、声明长度、结束帧及最终应答。需要 Linux、Python 3 和已有 P2 下载会话。工具不复位或写 Flash。
+
+```sh
+archive=artifacts/ws63-audio/hi3372-peer-profile-20261205
+python3 tools/ws63_audio/hi3372_peer/loader_upload.py header \
+  "$archive/original-acpu/first-sector.bin" "$archive/rom-receiver/loader-header-repro"
+python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_loader_upload.py
+```
+
+命令接受 `region expected out`，expected 为同一窗口的既有可信字节，out 为新目录。`header` 导出物理偏移 0x2d000 的首个应用扇区（4 KiB）；`app-span` 导出从该处开始的冻结 280 个扇区；`fota-sector` 只导出物理偏移 0x670000 的单个 4 KiB 扇区。与 expected 逐字节相同时才返回 0。原始串口、协议结果及完整读回文件保存在本次输出目录。读取另一份文件作原件比较前应独立核对它来自同一块板。
+
+在原厂 `fbb_burntool` 的 `1e38b51`，`Channel.h:211` 和 `WifiBurnCtrl::StartUpload` 将字节长度与文件地址按此顺序写入小端 18 B 请求，以 CRC-CCITT 校验。板上已接受的签名 loader（`17bdfb240dc2…`）在对应文件偏移 0x167c 处以 0x70800000 检查地址和长度上限，并将原地址交给导出路径。工具用 0x70000000 加物理偏移选择该板 NOR 的 XIP 窗口。头部模式的结果可与独立 SWD 备份交叉验证。Flash 导出与应用擦写为分开的协议操作。
