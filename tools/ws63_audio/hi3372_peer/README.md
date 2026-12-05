@@ -127,3 +127,15 @@ python3 tools/ws63_audio/hi3372_peer/flash_span.py "$backup" "$candidate" "$hash
 写后以同一输入运行 `--compare candidate --readback 路径`，恢复后使用 `--compare original`。每个读回文件必须是从物理偏移 0x2d000 开始的完整操作区。可以多次指定 `--readback` 分别核对独立读回文件，采集路径、缓存状态与复位回执需由设备操作日志证明。读取长度或任意字节不同即失败。
 
 同工具关闭新开关后，在 `native-seek-r4-default-check-1/` 重建。应用原文及签名文件均与冻结 r4 的 SHA-256 一致。新候选签名 SHA-256 为 `bf339ce773b4ee31563aa8f459e3cb6fda448bc6ddd6dbf7082c56cad6e466ec`。本 ELF 的连接记录地址为 `0x60006c34`，原始发现记录为 `0x6000e598`、2252 字节，换固件后按新 ELF 重查。
+
+## 方格 P2 双线 RomBoot 握手
+
+Linux 上运行 `rom_handshake.py` 只使用本板固定物理口的 CH340，依赖 Python 3 标准库。先释放该串口并与 HSLink 操作者协调复位时机。默认由外部操作者在 `armed` 出现后进行一次已确认的整芯片复位或 SW1 冷启动；也可用 `--at-reset` 在同一串口先发送一次原厂 `AT^RESET` 请求。AT 请求是否真正导致复位需另有回执。两种模式都只发送固定的 18 B RomBoot 握手，发送 loader、写 Flash、改变设备 NV 的字节数均为零。收到有效应答后目标可能停留在正常下载入口，试验结束须核对或恢复原应用运行。
+
+```sh
+python3 tools/ws63_audio/hi3372_peer/rom_handshake.py \
+  artifacts/ws63-audio/hi3372-peer-profile-20261205/rom-receiver/dual-2ms-r1 --seconds 30
+python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_rom_handshake.py
+```
+
+输出必须是新目录。每 2 ms 按主机单调钟安排一次，串口驱动待发送队列未空、超期或两次写入距离不足时跳过相应机会，不追补。记录 `pre-arm.uart`、`rx.uart` 原始串口、`times.json` 主机时间戳和 `result.json`。退出 0 需要12 B 目标应答的帧头、类型、长度、CRC 和结果 0x5a 同时成立。原样回显请求、应用启动文本、拒绝码和未知结果不能通过。成功表明设备应答了握手，签名 loader 及 Flash 操作仍须分别验证。无逻辑分析仪波形时，主机写间隔及 TIOCOUTQ 仅限定主机发包行为。
