@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import sys
 
-from compare_services import SERVICE_IMAGE, sha, summarize
+from compare_services import SERVICE_IMAGE, sha, summarize, ws63_events
 from read_connection import decode_capabilities
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -110,6 +110,36 @@ def capability_verdict(report_bytes, cache_bytes, services):
     return result
 
 
+def property_reply_evidence(uart, services, cache):
+    """Corroborate handle and length within the sole verified server lifetime."""
+    result = dict(outcome="server_lifetime_unverified", replies=[])
+    station = services["ws63_to_hi3372"]
+    if not services["two_endpoint_connection_observed"]:
+        return result
+    lines = uart.splitlines()
+    conn = str(station["local_conn"])
+    generation = str(station["generation"])
+    boundaries = []
+    for index, line in enumerate(lines):
+        for row in ws63_events(line, "CONNECTION"):
+            boundaries.append((index, row.get("id"), row.get("state")))
+    if len(boundaries) != 2 or [entry[1:] for entry in boundaries] != [(conn, "1"), (conn, "2")]:
+        return result
+    begin, end = boundaries[0][0], boundaries[1][0]
+    lifetime = b"\n".join(lines[begin+1:end])
+    if [row.get("generation") for row in ws63_events(lifetime, "BOUND")] != [generation]:
+        return result
+    replies = [dict((key, int(row[key])) for key in ("handle", "request", "status", "length", "result", "irq"))
+               for row in ws63_events(lifetime, "PCM_PROPERTY_SERVE")]
+    expected = sorted((row["handle"], row["length"]) for row in cache["rows"] if row["length"])
+    actual = sorted((row["handle"], row["length"]) for row in replies)
+    valid = all(not (row["status"] or row["result"] or row["irq"]) for row in replies)
+    unique = len({row["request"] for row in replies}) == len(replies)
+    result.update(outcome="reply_handles_and_lengths_match" if expected and expected == actual and valid and unique
+                  else "reply_evidence_incomplete", replies=replies)
+    return result
+
+
 def review(trial):
     board = trial / "observed-3372"
     receipt = json.loads((board / "result.json").read_text())
@@ -129,7 +159,15 @@ def review(trial):
         if sha(snapshots[name]) != receipt[name + "_sha256"]:
             raise ValueError(name + " snapshot hash mismatch")
     result["snapshot_sha256"] = {key: sha(value) for key, value in snapshots.items()}
-    return dict(result, **capability_verdict(snapshots["capabilities"], snapshots["peer-cache"], services))
+    result.update(capability_verdict(snapshots["capabilities"], snapshots["peer-cache"], services))
+    if "cache" in result:
+        uart = (trial / "observe/23121309.uart.bin").read_bytes()
+        if sha(uart) != services["sha256"]["ws63_uart"]:
+            raise ValueError("WS63 raw UART changed during verification")
+        receipt = json.loads((trial / "observe/result.json").read_text())
+        result["server_property_replies"] = property_reply_evidence(
+            uart[receipt["reset_boundary"]["offset"]:], services, result["cache"])
+    return result
 
 
 if __name__ == "__main__":

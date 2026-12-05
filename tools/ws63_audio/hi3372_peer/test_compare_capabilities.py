@@ -1,7 +1,7 @@
 """Construct target-ABI RAM images from the existing independent PCM service vectors."""
 import struct
 import unittest
-from compare_capabilities import ARENA, CACHE_BASE, CACHE_BYTES, PROPERTY, capability_verdict
+from compare_capabilities import ARENA, CACHE_BASE, CACHE_BYTES, PROPERTY, capability_verdict, property_reply_evidence
 from test_peer_discovery_evidence import ATTRS
 
 
@@ -28,6 +28,21 @@ def fixture():
 
 
 class Capabilities(unittest.TestCase):
+    def test_server_property_replies_belong_to_verified_lifetime(self):
+        station = dict(local_conn=0, generation=1)
+        services = dict(two_endpoint_connection_observed=True, ws63_to_hi3372=station)
+        cache = dict(rows=[dict(handle=19, length=4), dict(handle=20, length=6)])
+        up = b"[AUDIOCTRL] CONNECTION id=0 state=1\n[AUDIOCTRL] BOUND lcid=0 generation=1\n"
+        down = b"[AUDIOCTRL] CONNECTION id=0 state=2\n"
+        reply = b"[AUDIOCTRL] PCM_PROPERTY_SERVE handle=19 request=0 status=0 length=4 result=0 irq=0\n"
+        other = reply.replace(b"19 request=0", b"20 request=1").replace(b"length=4", b"length=6")
+        self.assertEqual(property_reply_evidence(up+reply+other+down, services, cache)["outcome"],
+                         "reply_handles_and_lengths_match")
+        self.assertEqual(property_reply_evidence(up+reply+down+other, services, cache)["outcome"],
+                         "reply_evidence_incomplete")
+        self.assertEqual(property_reply_evidence(up+reply+other.replace(b"request=1", b"request=0")+down,
+                                                 services, cache)["outcome"], "reply_evidence_incomplete")
+
     def test_two_independent_directions(self):
         report,data,service = fixture()
         r = capability_verdict(report,data,service)
