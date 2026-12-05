@@ -8634,3 +8634,65 @@ cmp "$e/late-r1-before.json" /tmp/ws63-rx-late-before.json
 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-preclaim-trace-build \
   --output-on-failure -R '^source_deadline_(independent_native_lease|suppresses_fired_target)$'
 ```
+
+### 已签名候选及实板对照
+
+源码 `1379659b` 的两个 SDK 构建均通过，命令在
+`artifacts/ws63-audio/rx-host-only-explicit-mode-sdk-20261205/processes.json`。
+两份原厂 Host／Controller 档案成员有序匹配。链接核对通过 18 项 timer
+检查，RX 覆盖函数仍只有原生 timer 的装载／停止及同 token 观测相关路径，
+无源请求或外部 Host 派发调用。三段相关入口帧与基线同为 48／96／64 B，
+分别对应 RX 入口、Host arm 和共享转移。node1 的两个 timer 状态可写
+段仍各 176 B。这些是静态局部预算，未计完整调用链或 IRQ 开销。
+
+签名 SHA-256 为 node1 `5a48e5c7f9609c1c6b0e4650baabeb2b33e43eda3387406091c24444cc1645e3`，
+node2 `c4d68ed867cae85a559a443741bb42f173c41731d63958aba96dcb8c1f217fa5`。
+软件与构建索引 2377 项，SHA-256
+`89157893f7aca1aa0533363914ad70db0f65bc7260eeb476de7825eba7fe2b36`。
+冻结 `82ab1a03`，G305／T301 一轮加密 320 B／10 ms，双端各两段名义
+3 秒，40 秒 UART 观察，零重试。写入范围只限 `[0x230000,0x3e0000)`。
+
+两端实际源首末跨度为 2.989972～3.030113 秒。首包匹配，前 8 个首事件
+地图判据通过，6 次运行期地图更新在两端的组、有效时刻和实际读回相同。
+正式数据按本板统计如下。
+
+| 本端 | TX 公开接受 | 正式 RX／消费 | 补零 | 本地 TX 过窗 | RX Host 迟到拒绝 | TX 安全退休／UNCONFIRMED |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| G305 | 600 | 459／459 | 137 | 182 | 11 | 418 |
+| T301 | 606 | 409／409 | 190 | 108 | 5 | 498 |
+
+16 个留存正式回调 PCM CRC 独立复算相符，内容、重复及 ISR 应用回调
+计数为零。14 个已交付 STOP 尾帧全部消费。STOP 后复用通道再次 START，
+最终 RELEASE，credit 各归还到 2。应用区签名和擦除尾每板 1,769,472 B
+均逐字节匹配，资源静止、CPU 恢复运行，保留候选。309／E310 未操作，
+独立 RF 解码及同包关联均为 0。
+
+入口覆盖装载 G305／T301 为 45／321 次，普通 Host 总装载 1342／1109 次。
+新增的 `host_only` 均为 0，本轮没有实板触发新增分支。正式消费从同角色
+对照 769 变为 868，本地 TX 过窗从 368 变为 290，不能归因于这次分支
+修复。原媒体质量 FAIL，诊断 49／51 项通过。T301 票 306 的软件 start
+和 timer1 派发仍可读，生产比派发入口早 36 µs、比回调早 57 µs，
+其实际唤醒来源继续未知。派发和同源 arm 两个原诊断项失败，按冻结计划退场。
+
+本轮 7 条迟派发可以绑定同一代次、同一 RX 目标和同一 token。
+Host arm 均在 RX 目标之后 1311～2510 µs，距前一 Host post 的退出
+仅 31～48 µs。最终派发超过原本地截止 7～1763 µs。重复的证据把下一处
+排查缩小到前一 Host 作业内晚装载的路径。原快照尚不能区分 RX 在此前
+是否已持有、装载的具体调用点以及是否先经过 TX／控制，因此仍需保持
+原交付窗口，对准首次 held 与实际 arm 的关联继续处理。总体交付、校准、
+AUTO、安全恢复、普通 SLE、角色交换、第三方和长测继续按原门槛验收。
+
+硬件原始输出见 `artifacts/ws63-audio/control-rx-host-only-g305-20261205/`。
+读回、复算和证据索引在 `artifacts/ws63-audio/rx-host-only-hardware-20261205/`。
+索引 242／242 项，SHA-256
+`f60cfc5f49f1c1d17d69717e8d17eb48581fcad0f3af13c283575ac5506289fe`。
+
+```sh
+b=artifacts/ws63-audio/rx-host-only-hardware-20261205
+s=artifacts/ws63-audio/rx-host-only-frozen-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$b/evidence-index.json"
+python3 tools/ws63_audio/verify_evidence.py index "$s/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-host-only-account.json --round 1
+PYTHONPATH=tools/ws63_audio python3 "$b/result-driver.py" > /tmp/ws63-host-only-result.json
+cmp /tmp/ws63-host-only-result.json "$b/rx-wake-result.json"
+```
