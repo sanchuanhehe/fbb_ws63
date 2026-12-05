@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from read_record import decode, HEADER, SIZE
+from read_record import decode, HEADER, HEADER_V2, SIZE
 
 
 class RecordTest(unittest.TestCase):
@@ -31,6 +31,19 @@ class RecordTest(unittest.TestCase):
         struct.pack_into("<H", raw, 102, 256)
         with self.assertRaises(ValueError):
             decode(raw)
+
+    def test_native_active_seek(self):
+        prior = self.snapshot()
+        raw = prior[:92] + bytearray(16) + prior[92:]
+        struct.pack_into("<2I", raw, 4, 2, len(raw))
+        struct.pack_into("<I", raw, 36, 0)
+        struct.pack_into("<I", raw, 52, 1)
+        struct.pack_into("<2I", raw, 92, 1, 0)
+        self.assertEqual(len(HEADER_V2), 27)
+        res = decode(raw)
+        self.assertTrue(res["scan_requests_accepted"] and res["scan_started_callback"] and res["scan_stopped_callback"])
+        self.assertTrue(res["stack_enabled_callback"] and "pairing_mode_requests_accepted" not in res)
+        self.assertEqual(res["reports"][0]["data_status"], 0)
 
     def test_incomplete(self):
         raw = self.snapshot()

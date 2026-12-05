@@ -1,10 +1,10 @@
 # Hi3372 PCM 互通工具
 
-此处适配 Hi3372 headset SDK 的 `demo_bmic_rx`。当前冻结的 r3 是发现阶段的 ACPU 候选。蓝牙及 DSP 镜像沿用板上版本，所有协议结果按所到达的接口分别记录。
+此处适配 Hi3372 headset SDK 的 `demo_bmic_rx`。当前冻结的 r4 是主动发现阶段的 ACPU 候选。蓝牙及 DSP 镜像沿用板上版本，所有协议结果按所到达的接口分别记录。
 
 ## 构建和输入
 
-在 WS63 仓库根目录运行。依赖 headset SDK、SDK 的 BiSheng 工具链和 Python 环境、rsync、CMake、make、ccache，以及 SDK 随附的应用签名工具。指定尚不存在的输出目录。构建器复制 SDK 至临时目录并复用只读编译器，签名 ACPU 后逐字节核对签名包中的应用正文，保存 ELF、map、原始应用、签名应用、构建日志和 SHA-256 清单。构建和离线解码均不访问设备。
+在 WS63 仓库根目录运行。依赖同一发布包的 headset SDK、相邻 microphone SDK 所附公开 discovery API 头、SDK 的 BiSheng 工具链和 Python 环境、rsync、CMake、make、ccache，以及 SDK 随附的应用签名工具。指定尚不存在的输出目录。构建器复制 SDK 至临时目录并复用只读编译器，签名 ACPU 后逐字节核对签名包中的应用正文，保存 ELF、map、原始应用、签名应用、构建日志和 SHA-256 清单。构建和离线解码均不访问设备。
 
 ```sh
 ~/.hs-fbb/venv/bin/python3 tools/ws63_audio/hi3372_peer/build.py \
@@ -15,15 +15,19 @@ python3 tools/ws63_audio/hi3372_peer/read_record.py /path/to/full-record.bin
 
 ## 实板发现入口
 
-实验人员先让已核对身份的 WS63 开启广播，再让已部署候选的 Hi3372 正常启动。ACPU 由原应用任务初始化唯一的 BMIC/BGS 无线所有者，配置 RX 角色并注册 SDK 工作状态、配对模式状态和广播结果回调。临时 SDK 副本中的原 LiveMic UX 无线所有者在取得资源前返回错误。候选收到栈初始化和 2.4 GHz 使能回调后，以原厂 `bs_central_start_pair` 进入可配对扫描。同步接受后观察两秒并请求停止。本程序不确认地址、不建立绑定、不提交音频。设备或 SDK 底层默认的扫描筛选仍可能影响报告。
+实验人员先让已核对身份的 WS63 开启广播，再让已部署候选的 Hi3372 正常启动。临时 SDK 副本中的原 LiveMic UX 在申请产品无线所有权前返回错误。r4 直接注册本机设备与发现回调，调用 `enable_sle`，并等待实际 enable 回调。它通过 `sle_set_seek_param` 设置 1M PHY、主动扫描、无名单过滤、间隔及窗口各 800 × 0.125 ms。启动扫描回调成功后观察两秒，调用 `sle_stop_seek` 并保留停止完成回调。源与汇均不提交配对请求。每个异步门槛单独记录两秒回调等待，对应的状态和错误码均保留。
 
-扫描结果记录来自实际 SDK 回调，按地址类型、原始 SDK 地址、事件、长度和字节去重。最多保留 8 种记录以及重复、非法和溢出计数。活动窗口内无逐包 UART 输出。可以在退出后通过 `AT+PCMSEEK?` 读结果，也可按 ELF 符号只读取得整个 `hi3372_pcm_record`。版本 1 为 2236 字节，23 个 32 位小端字段之后是 8 个 268 字节槽。解码器复用现有公开信息 TLV 独立解析器，并保留每槽原字节。角色设置、回调注册、栈使能、扫描请求、扫描状态变化和实际接收记录分别核查。广播中宣告的音源、音宿和流用途须另经连接后的服务与格式协商验证。
+r3 仅作历史构建。原厂 BMIC 的 `bs_central_start_pair_impl` 在已有配对设备的分支上会调用 `sle_remove_paired_remote_device`，停止配对流程另有删除设备记录的分支。r3 未部署。r4 的启动路径完全使用原生 discovery，保留既有绑定。该库的 `enable_sle` 会从原厂保存的状态恢复密钥。本候选不读取或输出密钥。r3 的原 BGS RX 转发会先解析本地名称／厂商数据，再将原始公开信息的指针和长度独立交给 UX。旧 UX 的厂商筛选不适合作为标准扫描成功条件。
+
+r4 用同包 microphone 侧补发的公开头文件 `sle_device_discovery.h`，SHA-256 为 `a6b8a403b949609c8a7a13efe09dac1b72c2d44c6fdf6f9b297a80a345cf0961`。实际运行库始终是 headset `libbth_gle.a`，本版 `sle_srv_dd.c.obj` SHA-256 为 `e6d434b04f3fa77257eb49180baf5a1936ca0c7463aed97e7d41141f647ea2c7`。已核对回调表 32B、参数 20B、结果 24B，事件、地址类型/地址、RSSI、数据状态、长度和缓冲指针偏移分别为 0、1/2、15、16、17 和 20。r4 的 ELF 中实际调用位置见 `native-seek-r4/seek-entry.asm`，底层对象与反汇编见 `bgs-seek/`。
+
+扫描回调按地址类型、原始 SDK 地址、事件、数据状态、长度和字节去重。最多保留 8 种记录，以及重复、非法和溢出计数。窗口结束后由 AT 或 SWD 读出。快照 v1 为 2236B，v2 为 2252B，v2 27 个 32 位小端字段之后是 8 个 268B 槽。解码器保留原始字节及状态，复用已有公开信息 TLV 解析器。属性分片、API 接受和广播接收各自归档。r4 未发起 SSF 管理服务发现、配置或媒体。
 
 `AT+PCMPROFILE` 查询 SSF 配置中记录的 codec 数量和属性。返回值、长度和未填写槽分别保留。记录中出现 codec ID 0 不能证明发送能力。SDK 的 stock 音频流配置联合体公开的是 L2HC 参数，本版 `ssf_as_get_codec_payload_len` 对 codec 0 返回 0x80006003。
 
 ## PCM 能力编码与主机边界测试
 
-`capability.c` 复用 WS63 的 PCM 格式准入与 T/XS 30003 表 28 能力编码，为已安装的 0x101a 或 0x1020 只读属性准备不可变值，经本版 SDK 的 `bs_sle_ssaps_send_response` 回复。调用方负责实际实例、条目身份、鉴权、响应退休及会话生命周期。r3 未启用可运行的 PCM 后端，因此未注册这两个能力属性。主机测试用 SDK 公开原型替身截取最后一次回送，覆盖真实编码、事务错误、端点不匹配、授权和错误格式。运行命令如下。
+`capability.c` 复用 WS63 的 PCM 格式准入与 T/XS 30003 表 28 能力编码，为已安装的 0x101a 或 0x1020 只读属性准备不可变值，经本版 SDK 的 `bs_sle_ssaps_send_response` 回复。调用方负责实际实例、条目身份、鉴权、响应退休及会话生命周期。r3／r4 未启用可运行的 PCM 后端，因此未注册这两个能力属性。主机测试用 SDK 公开原型替身截取最后一次回送，覆盖真实编码、事务错误、端点不匹配、授权和错误格式。运行命令如下。
 
 ```sh
 sdk=../hi3372/headset
@@ -50,4 +54,4 @@ python3 tools/ws63_audio/hi3372_peer/observe_309.py \
   artifacts/ws63-audio/hi3372-peer-air-20261205-r1/synchronized
 ```
 
-`artifacts/ws63-audio/hi3372-peer-sdk-20261205` 存放 stock 构建日志和三次候选构建。r1 的通用 SSF discovery 缺少 `saf_cdsm_encode_adv_data`。r2 链入同版本 SAF 并调用通用 SSF enable 后仍有未解析符号，详见其 build.log。r3 经 stock BMIC/BGS 单一所有者完成 ACPU 构建与签名。其余未实际执行的阶段包括标准音频服务的实板读写验证、ISO 协商、正式 PCM 提交与接收、数字消费及资源退休，各阶段需分开验收。
+`artifacts/ws63-audio/hi3372-peer-sdk-20261205` 存放 stock 构建日志和三次候选构建。r1 的通用 SSF discovery 缺少 `saf_cdsm_encode_adv_data`。r2 链入同版本 SAF 并调用通用 SSF enable 后仍有未解析符号，详见其 build.log。r3 经 stock BMIC/BGS 单一所有者完成 ACPU 构建与签名。r4 原生 discovery 候选的签名应用 SHA-256 为 `07bf12e12644d3fbd57ff553b2bb2aace77eda0432a2cf6edf193b9f30d8cadd`，存于同目录的 `native-seek-r4`。其余未实际执行的阶段包括标准音频服务的实板读写验证、ISO 协商、正式 PCM 提交与接收、数字消费及资源退休，各阶段需分开验收。

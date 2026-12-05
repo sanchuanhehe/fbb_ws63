@@ -5,7 +5,8 @@
 #include "soc_osal.h"
 #include "at.h"
 #include "dut.h"
-#include "bc_api.h"
+#include "sle_device_manager.h"
+#include "sle_device_discovery.h"
 #include "audio_device_info.h"
 #include "ssf_config_stru.h"
 
@@ -17,6 +18,7 @@ typedef struct {
     uint8_t address[6];
     uint8_t event;
     int8_t rssi;
+    uint8_t data_status;
     uint16_t length;
     uint8_t bytes[AUDIO_DI_INPUT_MAX];
 } seek_report;
@@ -25,19 +27,27 @@ typedef struct {
  * Do not join two campaigns, discard callbacks or free storage on timeout. */
 struct peer_record {
     uint32_t magic, version, size, phase;
-    uint32_t role_rc, init_rc, stack_cb_rc, enable_rc, stack_events, stack_state;
+    uint32_t device_cb_rc, discovery_cb_rc, param_rc, enable_rc, stack_events, stack_state;
     uint32_t registration, start, stop, states, state, reports, count, duplicate, overflow, invalid;
     uint32_t listening, copying, used;
+    uint32_t disable_events, disable_result, power_events, power_result;
     seek_report rows[REPORT_CAPACITY];
 };
 struct peer_record hi3372_pcm_record;
 #define seek hi3372_pcm_record
-_Static_assert(offsetof(struct peer_record, rows) == 92 && sizeof(seek_report) == 268,
-               "record ABI v1");
+_Static_assert(offsetof(struct peer_record, rows) == 108 && sizeof(seek_report) == 268,
+               "record ABI v2");
 _Static_assert(offsetof(seek_report, bytes) == 12, "report ABI");
 
-static void report(uint8_t event, const bs_addr_t *source, const bs_scan_result_t *result,
-                   uint8_t *data, uint16_t length)
+_Static_assert(sizeof(sle_seek_param_t) == 20 && offsetof(sle_seek_param_t, seek_type) == 4 &&
+               offsetof(sle_seek_param_t, seek_window) == 14, "sle_srv_dd scan config ABI");
+_Static_assert(sizeof(sle_announce_seek_callbacks_t) == 32 &&
+               offsetof(sle_announce_seek_callbacks_t, seek_result_cb) == 24, "sle_srv_dd callback ABI");
+_Static_assert(offsetof(sle_seek_result_info_t, addr) == 1 && offsetof(sle_seek_result_info_t, rssi) == 15 &&
+               offsetof(sle_seek_result_info_t, data_length) == 17 && offsetof(sle_seek_result_info_t, data) == 20,
+               "sle_srv_dd report ABI");
+
+static void report(sle_seek_result_info_t *result)
 {
     unsigned int irq = osal_irq_lock();
     if (!seek.listening) {
@@ -45,11 +55,15 @@ static void report(uint8_t event, const bs_addr_t *source, const bs_scan_result_
         return;
     }
     ++seek.reports;
-    if (!source || !result || !data || !length || length > AUDIO_DI_INPUT_MAX) {
+    if (!result || !result->data || !result->data_length) {
         ++seek.invalid;
         osal_irq_restore(irq);
         return;
     }
+    const sle_addr_t *source = &result->addr;
+    const uint8_t *data = result->data;
+    uint16_t length = result->data_length;
+    uint8_t event = result->event_type;
     if (seek.copying) {
         ++seek.overflow;
         osal_irq_restore(irq);
@@ -60,7 +74,7 @@ static void report(uint8_t event, const bs_addr_t *source, const bs_scan_result_
     unsigned i;
     for (i = 0; i < seek.count; ++i) {
         const seek_report *r = &seek.rows[i];
-        if (r->event == event && r->address_type == source->type &&
+        if (r->event == event && r->data_status == result->data_status && r->address_type == source->type &&
             memcmp(r->address, source->addr, sizeof(r->address)) == 0 &&
             r->length == length && memcmp(r->bytes, data, length) == 0) {
             break;
@@ -72,6 +86,7 @@ static void report(uint8_t event, const bs_addr_t *source, const bs_scan_result_
         r->address_type = source->type;
         memcpy(r->address, source->addr, sizeof(r->address));
         r->event = event;
+        r->data_status = result->data_status;
         r->rssi = result->rssi;
         r->length = length;
         memcpy(r->bytes, data, length);
@@ -96,23 +111,44 @@ static void stack_changed(uint8_t state)
     osal_irq_restore(irq);
 }
 
-static bool stack_enabled(void)
+static void power_on(uint8_t status)
 {
     unsigned int irq = osal_irq_lock();
-    bool ready = seek.stack_events && (seek.stack_state & (BS_WORK_STATE_STACK_INIT | BS_WORK_STATE_2_4_G_ENABLED)) ==
-                 (BS_WORK_STATE_STACK_INIT | BS_WORK_STATE_2_4_G_ENABLED);
+    ++seek.power_events;
+    seek.power_result = status;
     osal_irq_restore(irq);
-    return ready;
 }
 
-static void state_changed(bs_phy_type_t type, bs_common_state_t state)
+static void scan_started(errcode_t status)
 {
     unsigned int irq = osal_irq_lock();
-    if (seek.used && type == BS_PHY_TYPE_2_4_G) {
-        ++seek.states;
-        seek.state = state;
-    }
+    ++seek.states;
+    seek.state = status;
     osal_irq_restore(irq);
+}
+
+static void scan_stopped(errcode_t status)
+{
+    unsigned int irq = osal_irq_lock();
+    ++seek.disable_events;
+    seek.disable_result = status;
+    osal_irq_restore(irq);
+}
+
+static bool received(const uint32_t *count)
+{
+    unsigned int irq = osal_irq_lock();
+    bool seen = *count != 0;
+    osal_irq_restore(irq);
+    return seen;
+}
+
+static bool wait_callback(const uint32_t *count)
+{
+    for (unsigned i = 0; i < 200 && !received(count); ++i) {
+        osal_msleep(10);
+    }
+    return received(count);
 }
 
 static at_ret_t read_seek(void)
@@ -148,27 +184,28 @@ static at_ret_t read_seek(void)
     return AT_RET_OK;
 }
 
-static at_ret_t start_seek(void)
+static void start_seek(void)
 {
-    if (seek.used || !stack_enabled()) {
-        return AT_RET_RUN_ERROR;
-    }
+    sle_seek_param_t config = {.own_addr_type = SLE_ADDRESS_TYPE_PUBLIC,
+        .seek_filter_policy = SLE_SEEK_FILTER_ALLOW_ALL, .seek_phys = SLE_SEEK_PHY_1M,
+        .seek_type = {SLE_SEEK_ACTIVE}, .seek_interval = {800}, .seek_window = {800}};
+    seek.param_rc = sle_set_seek_param(&config);
+    if (seek.param_rc != ERRCODE_SUCC) return;
     seek.used = 1;
-
     unsigned int irq = osal_irq_lock();
     seek.listening = 1;
     osal_irq_restore(irq);
-    seek.start = bs_central_start_pair(BS_PHY_TYPE_2_4_G);
+    seek.start = sle_start_seek();
     if (seek.start == ERRCODE_SUCC) {
-        osal_msleep(SEEK_MS);
+        if (wait_callback(&seek.states) && seek.state == ERRCODE_SUCC) {
+            osal_msleep(SEEK_MS);
+        }
+        seek.stop = sle_stop_seek();
+        if (seek.stop == ERRCODE_SUCC) (void)wait_callback(&seek.disable_events);
     }
     irq = osal_irq_lock();
     seek.listening = 0;
     osal_irq_restore(irq);
-    if (seek.start == ERRCODE_SUCC) {
-        seek.stop = bs_central_stop_pair(BS_PHY_TYPE_2_4_G);
-    }
-    return seek.start == ERRCODE_SUCC && seek.stop == ERRCODE_SUCC ? AT_RET_OK : AT_RET_RUN_ERROR;
 }
 
 /* Read existing SSF configuration without changing it. The query ABI can
@@ -220,42 +257,28 @@ void hi3372_pcm_peer_init(void)
         .name = "PCMPROFILE", .cmd_id = 1, .attribute = DUT_CMD_LEVEL_WHITELIST,
         .cmd = read_profile,
     }};
-    static bs_livemic_callback_t callbacks = {
-        .work_state_change_cb = stack_changed,
-        .pairing_state_changed_cb = state_changed,
-        .bs_2_4_g_scan_result_cb = report,
-    };
+    static sle_dev_manager_callbacks_t device_callbacks = {.sle_power_on_cb = power_on, .sle_enable_cb = stack_changed};
+    static sle_announce_seek_callbacks_t discovery = {
+        .seek_enable_cb = scan_started, .seek_disable_cb = scan_stopped, .seek_result_cb = report};
     seek.magic = 0x374d4350u;
-    seek.version = 1;
+    seek.version = 2;
     seek.size = sizeof(seek);
     seek.phase = 1;
-    seek.role_rc = seek.init_rc = seek.stack_cb_rc = seek.enable_rc = UINT32_MAX;
-    seek.registration = seek.start = seek.stop = UINT32_MAX;
-    errcode_t at_rc = uapi_at_cmd_table_register(commands, 2, 1);
-    seek.registration = at_rc;
-    osal_printk("[PCMPEER] board=demo_bmic_rx stage=discovery at_register=%x\r\n", at_rc);
-    /* Use the stock BMIC role and single BGS owner, without installing the
-     * product-specific vendor-data filter or confirming/pairing any address. */
-    bs_config_work_mode_t mode = {.work_mode = BS_WORK_MODE_RX};
-    seek.role_rc = bs_livemic_config(BS_CFG_WORK_MODE, &mode);
-    if (!seek.role_rc) {
-        seek.stack_cb_rc = bs_livemic_register_callback(&callbacks);
+    seek.device_cb_rc = seek.discovery_cb_rc = seek.param_rc = seek.enable_rc = UINT32_MAX;
+    seek.start = seek.stop = seek.power_result = seek.disable_result = seek.stack_state = seek.state = UINT32_MAX;
+    seek.registration = uapi_at_cmd_table_register(commands, 2, 1);
+    seek.device_cb_rc = sle_dev_manager_register_callbacks(&device_callbacks);
+    if (seek.device_cb_rc == ERRCODE_SUCC) {
+        seek.discovery_cb_rc = sle_announce_seek_register_callbacks(&discovery);
     }
-    if (!seek.stack_cb_rc) {
-        seek.init_rc = bs_livemic_init();
-    }
-    if (!seek.init_rc) {
+    if (seek.discovery_cb_rc == ERRCODE_SUCC) {
         seek.phase = 2;
-        seek.enable_rc = bs_livemic_enable(BS_PHY_TYPE_2_4_G);
+        seek.enable_rc = enable_sle();
     }
-    if (!seek.enable_rc) {
-        for (unsigned i = 0; i < 200 && !stack_enabled(); ++i) {
-            osal_msleep(10);
-        }
-        if (stack_enabled()) {
-            seek.phase = 3;
-            (void)start_seek();
-        }
+    if (seek.enable_rc == ERRCODE_SUCC && wait_callback(&seek.stack_events) &&
+        seek.stack_state == SLE_ENABLE_DISABLE_SUCCESS) {
+        seek.phase = 3;
+        start_seek();
     }
     seek.phase = 4;
 }
