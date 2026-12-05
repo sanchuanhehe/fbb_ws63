@@ -199,3 +199,11 @@ sha256sum "$c/ws63-audio-sign.bin" "$c/ws63-audio-app.fwpkg"
 objdump -sj .plat_text_flash --start-address=0x254108 --stop-address=0x25410e "$c/ws63-audio.elf"
 PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p test_coupler_rf.py
 ```
+
+### 309 指定对端地址单变量实板结果
+
+方格 `bf339ce7` 运行时公共地址为 `eeef339b8d5c`，本版 SDK 的公开地址读取函数从产品配置对象的前 6 B 按原序读取。第一次正式断开后用 HSLink 读出相同 6 B，随后又与签名镜像的初始化数据、匹配 ELF 和完整 XIP 回读交叉核对。该地址可识别此夹具上的候选，不能保证安装相同 SDK 镜像的其他板各有不同地址。证据为 `artifacts/ws63-audio/hi3372-peer-air-native-connect-20261205-r1/observed-3372/own-public/verdict.json`。
+
+第二轮沿用原方格固件，仅将 309 查询端的指定对端从 `1175a496ea17` 改为实测值。309 镜像 `84546380…` 在 AP1 完整读回 1,576,960 B 后执行一轮，观察 30 秒，Hi3372 主动扫描配置为 2 秒。22 份查询回调中有两个不同内容，20 份重复，溢出及非法计数均为零。两端本轮保存的广播 28 B、查询响应 11 B 分别逐字节匹配，原严格校验器判定 `matching standard announcement observed`。方格连接和断开各一次，309 输出 `DEVICE_SERVER_HANDOFF`，其中 `type=0 address=eeef339b8d5c known_peer_only=1 radio_removed=1`。这项对照验证了已知对端准入。方格连接候选按设计在约 1 秒后断开，309 在阶段 5 报 `prehost_parent_down`，随后 `PREBIND_RETIRED` 记录入队 1、交付 1、丢弃 0，`pcm_attached=0`。该结果保留为控制会话未完成，PCM 源、正式交付和消费仍为零。
+
+本轮计划、两端原始 UART／回调快照、严格广播校验及分项结论均在 `artifacts/ws63-audio/hi3372-peer-air-admit-20261205-r1/`，入口为 `independent-r1.json`。发现测试期间 E310 未采样。下一阶段沿用这张 309 固件，独立验证方格端的配对与鉴权结果，以及通过 SSAP 查询返回的远端主服务范围。
