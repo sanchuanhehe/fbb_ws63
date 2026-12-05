@@ -548,6 +548,11 @@ class ServiceTiming(unittest.TestCase):
         reuse=reuse.replace(at_label,at_label+f' {target:x}: 000000ef jal ra,{worker_address:x} <{worker}>\n')
         reuse+=f'\n{worker_address:08x} <{worker}>:\n {worker_address:x}: 000000ef jal ra,{project:x} <audio_radio_task_project>\n'
         self.assertTrue(all(linked_service_timing(reuse,True,radio_anchor=True,receipt=True,opening_reuse=True)['checks'].values()))
+        leaf='audio_iob_periodic_admit_single_wire'
+        orphan=reuse+f'\n00031000 <{leaf}>:\n 31000: 00008067 ret\n'
+        with self.assertRaises(ValueError):linked_service_timing(orphan,True,radio_anchor=True,receipt=True,opening_reuse=True)
+        joined=orphan.replace(f'<{worker}>:\n',f'<{worker}>:\n 30004: 000000ef jal ra,31000 <{leaf}>\n')
+        self.assertTrue(linked_service_timing(joined,True,radio_anchor=True,receipt=True,opening_reuse=True)['checks'][worker+'_single_wire_admission'])
         with self.assertRaises(ValueError):linked_service_timing(reuse,True,radio_anchor=True,receipt=True)
         with self.assertRaises(ValueError):linked_service_timing(received,True,radio_anchor=True,receipt=True,opening_reuse=True)
         with self.assertRaises(ValueError):linked_service_timing(received,True,radio_anchor=True)

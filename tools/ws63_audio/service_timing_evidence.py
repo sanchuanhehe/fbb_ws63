@@ -644,6 +644,14 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
                 quiet_RX_point='rx_clock_report rx_clock_point')
         elif 'ws63_native_clock_continue' in bodies:raise ValueError('RX trace cannot enable undeclared continuation')
     checks={k:edge(*v.split()) for k,v in required.items()}
+    if opening_reuse and 'audio_iob_periodic_admit_single_wire' in bodies:
+        # Older captures keep the original receipts and link audit results.
+        # A present leaf is insufficient unless the real projector calls it.
+        timings=['audio_iob_collect_project_origin']
+        if media_update:timings.append('collect_at_cutover')
+        for caller in timings:
+            checks[caller+'_single_wire_admission']=edge(caller,'audio_iob_periodic_admit_single_wire')
+            checks[caller+'_no_general_budget']=not edge(caller,'audio_iob_periodic_measure')
     tx_sdu_map=service_tx_submit_link(assembly,required['owned_submit'].split()[1],body_transport=body_periodic,body_periodic=body_periodic,symbols=symbols,media_update=media_update and body_periodic,direct_shape=direct_shape,prepared_view=prepared_view,prepared_plan=prepared_plan) if retirement_join else None
     if retirement_join:checks['owned_submit']=tx_sdu_map['pass_']
     rom_edges={}

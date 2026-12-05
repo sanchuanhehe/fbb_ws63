@@ -18,17 +18,15 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result audio_
 {
     if(!w || !sample || !limits || !out || first>1 || !setup || setup>10000u ||
        group_origin>=(UINT64_C(1)<<39) || counter>=(UINT64_C(1)<<39)-1u)return AUDIO_E_ARGUMENT;
-    audio_iob_periodic_budget b;audio_result r=audio_iob_periodic_measure(w,first,&b);
+    audio_result r=audio_iob_periodic_admit_single_wire(w,first);
     if(r!=AUDIO_OK)return r;
-    if(b.sdus_per_group!=1 || b.pdus_per_sdu!=1 ||
-       (first?w->first_new_packets:w->second_new_packets)!=1 ||
-       (first?w->first_flush:w->second_flush)!=1 || w->instant>AUDIO_RADIO_MASK)return AUDIO_E_UNSUPPORTED;
+    if(w->instant>AUDIO_RADIO_MASK)return AUDIO_E_UNSUPPORTED;
     if(counter<group_origin)return AUDIO_E_STALE;
     out->counter=counter;
     out->group_start=(audio_radio_instant){(uint32_t)((w->instant+(counter-group_origin)*w->group_interval)&AUDIO_RADIO_MASK),0};
     r=audio_radio_task_project(sample,generation,now,out->group_start,limits,&out->group);
     if(r!=AUDIO_OK)return r;
-    audio_radio_instant opening=shift(out->group_start,-(int32_t)b.source_span_us);
+    audio_radio_instant opening=shift(out->group_start,-(int32_t)w->reference_delay_us);
     if(prior_opening)out->opening=*prior_opening;
     else {
         r=audio_radio_task_project(sample,generation,now,opening,limits,&out->opening);

@@ -27,6 +27,9 @@ audio_result audio_iob_periodic_measure(const audio_iob_wire *,unsigned first,
  * Neither function supplies framing/native/PHY admission or proof flags. */
 audio_result audio_iob_periodic_measure_geometry(const audio_iob_wire *,unsigned first,
     const audio_iob_periodic_geometry *,audio_iob_periodic_budget *);
+/* Admit the existing single-SDU/PDU, BN1/FT1 wire timing model using the
+ * encoded PDU limit. On success the source span is the reference delay. */
+audio_result audio_iob_periodic_admit_single_wire(const audio_iob_wire *,unsigned first);
 /* Validate the selected wire direction against a codec-validated single
  * fragment view. Requires one SDU/group, BN1 and FT1. Only admission is
  * returned; collection, native capacity, deadlines and ownership are separate. */

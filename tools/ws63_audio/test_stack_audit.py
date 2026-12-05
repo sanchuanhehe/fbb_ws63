@@ -171,6 +171,19 @@ class StackAuditTest(unittest.TestCase):
         self.assertFalse(service_timing_paths(bad,body_periodic=True)['tx_borrow_dispatch']['all_edges_present'])
         self.assertNotIn('publish_periodic',[f['name'] for f in result['tx_borrow_publisher']['functions']])
 
+    def test_collection_stack_uses_observed_single_wire_admission(self):
+        from stack_audit import radio_anchor_path
+        choose='audio_iob_collect_assign_received_origin'
+        worker='audio_iob_collect_project_origin'
+        small='audio_iob_periodic_admit_single_wire'
+        full='audio_iob_periodic_measure'
+        path=[choose,'audio_iob_collect_at_origin',full]
+        rows=[dict(name=choose,edges=[dict(symbol=worker)]),dict(name=small)]
+        self.assertEqual(radio_anchor_path(rows+[dict(name=worker,edges=[dict(symbol=full)])],path),
+            [choose,worker,full])
+        self.assertEqual(radio_anchor_path(rows+[dict(name=worker,edges=[dict(symbol=small)])],path),
+            [choose,worker,small])
+
     def test_deadline_clock_tx_and_ordinary_paths_have_distinct_owner_calls(self):
         tx=['ws63_service_timing_submit','ws63_native_llcp_task_clock','ws63_native_clock_latch']
         names=tx+['ws63_native_llcp_task_clock_observed','ws63_native_clock_latch_observed',

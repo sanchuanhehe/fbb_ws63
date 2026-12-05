@@ -349,6 +349,11 @@ def radio_anchor_path(rows,path):
             if calls(name,worker):
                 result.extend((name,worker))
                 continue
+        if name=='audio_iob_periodic_measure' and result and \
+           result[-1]=='audio_iob_collect_project_origin' and \
+           calls(result[-1],'audio_iob_periodic_admit_single_wire'):
+            result.append('audio_iob_periodic_admit_single_wire')
+            continue
         new=aliases.get(name)
         if new and result and calls(result[-1],new):result.append(new)
         elif new and calls(name,new):result.extend((name,new))

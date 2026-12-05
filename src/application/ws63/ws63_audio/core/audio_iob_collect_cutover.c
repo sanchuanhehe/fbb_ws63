@@ -35,12 +35,11 @@ static WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result collect_at_cutove
         counter!=t->new_origin?prior_opening:NULL,out);
     if(r!=AUDIO_OK)return r;
     if(!newer && counter+1u==t->new_origin) {
-        audio_iob_periodic_budget b;r=audio_iob_periodic_measure(t->after,first,&b);
+        r=audio_iob_periodic_admit_single_wire(t->after,first);
         if(r!=AUDIO_OK)return r;
-        if(b.sdus_per_group!=1 || b.pdus_per_sdu!=1)return AUDIO_E_UNSUPPORTED;
-        /* source_span is the accepted A/R-derived bound, NOT PCM length or
-         * RF airtime. Split coarse/fine without fitting any clock origin. */
-        uint32_t ticks=b.source_span_us/125u,rem=b.source_span_us%125u;
+        /* One SDU/group: the source span is exactly the accepted reference
+         * delay. Split coarse/fine without fitting any clock origin. */
+        uint32_t ticks=t->after->reference_delay_us/125u,rem=t->after->reference_delay_us%125u;
         audio_radio_instant opening={
             (t->after->instant-ticks-(rem!=0u))&AUDIO_RADIO_MASK,
             (uint16_t)(rem?125u-rem:0u)};

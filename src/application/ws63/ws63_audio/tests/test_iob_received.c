@@ -41,6 +41,10 @@ static void successors(const audio_iob_wire *w,const audio_radio_task_sample *s,
     t.new_tx_ready=0;
     assert(audio_iob_collect_assign_received_cutover(&t,1,s,7,now,&drift,current,1000,&receipt,&v)==AUDIO_E_BUSY);
     assert(!memcmp(&v,&expected,sizeof(v)));
+    /* The valid last old group still needs a proven opening on the new axis. */
+    next.first_pdu=next.first_sdu-1u;
+    assert(audio_iob_collect_at_cutover(&t,1,s,7,now,&drift,current,1000,&v)==AUDIO_E_UNSUPPORTED);
+    assert(!memcmp(&v,&expected,sizeof(v)));
 }
 int main(void)
 {

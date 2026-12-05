@@ -137,6 +137,12 @@ static void single_view_admission(void)
             if(expected==AUDIO_OK &&
                 (old.sdus_per_group!=1 || old.pdus_per_sdu!=1 || *bn!=1 || *flush!=1))
                 expected=AUDIO_E_UNSUPPORTED;
+            audio_result wire_result=audio_iob_periodic_measure(&w,first,&old);
+            if(wire_result==AUDIO_OK &&
+                (old.sdus_per_group!=1 || old.pdus_per_sdu!=1 || *bn!=1 || *flush!=1))
+                wire_result=AUDIO_E_UNSUPPORTED;
+            assert(audio_iob_periodic_admit_single_wire(&w,first)==wire_result);
+            if(wire_result==AUDIO_OK)assert(old.source_span_us==w.reference_delay_us);
             for(size_t length=0;length<=sizeof(data);length+=sizeof(data)) {
                 audio_iob_periodic_view view;
                 assert(audio_iob_periodic_sdu_view_bounded(&geometry,0,0,data,length,1,&view)==AUDIO_OK);
@@ -147,6 +153,8 @@ static void single_view_admission(void)
     }
     audio_iob_periodic_view fragment={.data_capacity=160,.fragments=2};
     audio_iob_wire w=wire();
+    assert(audio_iob_periodic_admit_single_wire(NULL,0)==AUDIO_E_ARGUMENT);
+    assert(audio_iob_periodic_admit_single_wire(&w,2)==AUDIO_E_ARGUMENT);
     assert(audio_iob_periodic_admit_single_view(&w,0,&fragment)==AUDIO_E_ARGUMENT);
     assert(audio_iob_periodic_admit_single_view(&w,0,NULL)==AUDIO_E_ARGUMENT);
 }

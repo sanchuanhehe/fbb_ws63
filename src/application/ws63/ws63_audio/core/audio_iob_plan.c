@@ -59,6 +59,12 @@ audio_result audio_iob_periodic_measure(const audio_iob_wire *w,unsigned first,
     return periodic_measure(w,first,first?w->first_pdu:w->second_pdu,out);
 }
 
+audio_result audio_iob_periodic_admit_single_wire(const audio_iob_wire *w,unsigned first)
+{
+    if(!w || first>1)return AUDIO_E_ARGUMENT;
+    return periodic_measure(w,first,first?w->first_pdu:w->second_pdu,NULL);
+}
+
 audio_result audio_iob_periodic_admit_single_view(const audio_iob_wire *w,unsigned first,
     const audio_iob_periodic_view *view)
 {
