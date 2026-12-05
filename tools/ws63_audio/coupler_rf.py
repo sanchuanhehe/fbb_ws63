@@ -134,11 +134,17 @@ FANGGE_NATIVE_OPEN_PRE_BIND_PAIR = (
     '6b07dca5cce7bbbda9f743d90283ca6469592089f6d630619c9067ce15789066',
     '90d5ec4cc1895045163b1997d287dd33a8b0273b8cdd4e7784b01c77abbc727e',
 )
+FANGGE_NATIVE_OPEN_FRESH_PAIR = (
+    '7ad1032737d8631d0eca29fea62044044955bd5507faaf2b4238a6c54bb832e4',
+    '65e13988237c95020eb994e3b16231b72d239896d46d19a6ffd492254445968f',
+)
 
 
 def peer_announcer_identity(signed_sha256, package_sha256):
     """Match a single frozen node-2 discovery build and its own FWPKG."""
     pair = (signed_sha256, package_sha256)
+    if pair == FANGGE_NATIVE_OPEN_FRESH_PAIR:
+        return 'FangGe protected native OPEN node2 role G, known peer fresh pair eeef339b8d5c'
     if pair == FANGGE_NATIVE_OPEN_PRE_BIND_PAIR:
         return 'FangGe protected native OPEN node2 role G, pairing before audio bind, peer eeef339b8d5c'
     if pair == FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR:

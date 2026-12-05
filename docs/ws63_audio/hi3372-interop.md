@@ -264,6 +264,10 @@ T/XS 10003-2025 附录 A 将 `0x0b` 定义为指令不允许，`0x0f` 为无效�
 
 `artifacts/ws63-audio/hi3372-peer-air-native-open-reverse-20261206-r3/independent-reverse-r1.json` 保留错误回调及前置顺序。初始安全状态与无绑定标志表明两端对现有密钥的状态不一致。现有证据止于缺密钥状态和 SDK 回调，不能证明密钥内容或原始缺失位置。隔离对照使用现有单对端删除流程，只处理 309 处的方格实验对端，并要求删除完成回调和本机记录确实消失后再广播。方格继续复用已核验镜像。
 
+新配对候选 `build-fangge-native-open-reverse-309-20261206-r4` 仅对有明确 public 对端且由 309 担任 G 的 OPEN 试验开放现有 `--parent-fresh-pair`。应用复用 `ws63_parent_unpair_begin/poll()` 和原厂 `sle_remove_paired_remote_device()`。确认期间既有连接、所有相关队列、原厂回调和真实记录继续参与门禁。连接建立后如仍带原来的已鉴权状态则拒绝本轮。固件仅用于隔离验收，每轮冷启动对这一个地址执行现有删除流程。两端安全、配置和成员验收逻辑仍使用原路径。
+
+309 签名 SHA-256 `7ad1032737d8631d0eca29fea62044044955bd5507faaf2b4238a6c54bb832e4`，ELF `b629b90aec73c853d370fa064c0eb870e09b0267bf01d5218a1bab2f60a45c48`。SDK 完整构建及链接到原 SDK 解绑的审计通过；`parent_unpair_one_peer_async_drain`、`parent_auth_request_completion_retirement`、`configured_session_native_consumer` 通过 ASan／UBSan 主机验证。从本机 Hi3372 SDK 头文件编译确认 `ERRCODE_SLE_AUTH_PKEY_MISS == 0x8000600D` 及 `SLE_PAIR_NONE == 1`。实际设备前置验证要求同一轮 `PAIR_REMOVE_CONFIRMED`、当前 G 角色、从无鉴权状态开始并由 309 发起。固定控制计划保存在 `artifacts/ws63-audio/hi3372-peer-air-native-open-reverse-20261206-r4/plan.json`。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM

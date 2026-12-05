@@ -5,7 +5,7 @@ from pathlib import Path
 
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
-from coupler_rf import (FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
+from coupler_rf import (FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
@@ -308,6 +308,22 @@ def inspect_incoming_open(uart, link, channel, member, incoming):
                 'no_matching_controller_member_request' if not native_request else 'native_reverse_open_or_release_incomplete')
 
 
+def inspect_fresh_pair(uart):
+    tags = ('PAIR_REMOVE_REQUEST', 'PAIR_REMOVE_CONFIRMED', 'APPLICATION_RADIO_ROLE', 'QUERY_NATIVE_AUTH_ARMED')
+    events = [(tag, row) for line in uart.splitlines() for tag in tags for row in ws63_events(line, tag)]
+    observations = dict(events)
+    complete = False
+    if tuple(tag for tag, _ in events) == tags:
+        request, removal, role, pairing = (row for _, row in events)
+        complete = (request.get('initial_record') in ('0', '1') and request.get('accepted') == '1' and
+                    (request.get('scope'), request.get('irq')) == ('only-test-peer', '0') and
+                    tuple(removal.get(k) for k in ('api','callback','seen','native_absent','queues_quiet','foreign','irq')) ==
+                    ('0','0','1','1','1','0','0') and role.get('actual') == role.get('expected') == '0' and
+                    role.get('generation') == pairing.get('generation') and role.get('acb') == pairing.get('acb') and
+                    tuple(pairing.get(k) for k in ('auth','enc','protection','initiator','irq')) == ('0','0','0','1','0'))
+    return dict(confirmed=complete, observations=observations)
+
+
 def review_incoming(trial, plan):
     fangge = trial/'observed-3372'
     ws63 = trial/'observe'
@@ -315,7 +331,8 @@ def review_incoming(trial, plan):
     raw = (ws63/'23121309.uart.bin').read_bytes()
     initiator = plan['signed'] == NATIVE_INCOMING_PAIR_OWNER_SIGNED
     ws63_pair = (plan['ws63_signed'], plan['ws63_package'])
-    pairs = (FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR, FANGGE_NATIVE_OPEN_PRE_BIND_PAIR) if initiator else (FANGGE_NATIVE_OPEN_REVERSE_PAIR,)
+    pairs = ((FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR, FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR)
+             if initiator else (FANGGE_NATIVE_OPEN_REVERSE_PAIR,))
     if ws63_pair not in pairs or sha(raw) != receipt['uart_sha256']:
         raise ValueError('reverse OPEN trial or UART hash mismatch')
     uart = raw[receipt['reset_boundary']['offset']:]
@@ -329,11 +346,14 @@ def review_incoming(trial, plan):
     armed = security['QUERY_NATIVE_AUTH_ARMED']
     security['pair_owner_verified'] = (not initiator or (len(armed) == 1 and armed[0].get('initiator') == '1' and
         bool(link) and link['pairing']['request'] == 'not_issued'))
-    if ws63_pair == FANGGE_NATIVE_OPEN_PRE_BIND_PAIR:
+    if ws63_pair in (FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR):
         gate = [tag for line in uart.splitlines() for tag in ('QUERY_NATIVE_AUTH_ARMED', 'QUERY_SOURCE_BOUND')
                 if ws63_events(line, tag)]
         security['pre_bind_order_verified'] = gate == ['QUERY_NATIVE_AUTH_ARMED', 'QUERY_SOURCE_BOUND']
         security['pair_owner_verified'] &= security['pre_bind_order_verified']
+    if ws63_pair == FANGGE_NATIVE_OPEN_FRESH_PAIR:
+        security['fresh_pair'] = inspect_fresh_pair(uart)
+        security['pair_owner_verified'] &= security['fresh_pair']['confirmed']
     parent = inspect_parent(uart, station, open_trial=True) if station and station.get('generation') is not None else {}
     snapshot = parent.get('parent', {})
     auth = inspect_auth(uart, snapshot) if snapshot else {}
@@ -347,7 +367,8 @@ def review_incoming(trial, plan):
                 security['pair_owner_verified'] and
                 opening['confirmed'] and fangge_parent.get('role_rc') == 0 and fangge_parent.get('role') == 1)
     if any(row.get('where') in ('query_native_auth', 'query_native_auth_arm', 'query_native_auth_start',
-                                'query_native_auth_disconnected') for row in security['FAIL']):
+                                'query_native_auth_disconnected', 'pair_remove_begin', 'pair_remove_poll')
+           for row in security['FAIL']):
         outcome = 'parent_security_failed_before_open'
     elif not audio['confirmed']:
         outcome = 'duplex_configuration_incomplete'

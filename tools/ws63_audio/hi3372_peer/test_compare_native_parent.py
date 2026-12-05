@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from compare_native_parent import (inspect_auth, inspect_controller, inspect_group, inspect_incoming_open, inspect_open,
+from compare_native_parent import (inspect_auth, inspect_controller, inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
                                    inspect_open_ingress, inspect_parent, labels_before_create, native_command_result,
                                    standard_create_status)
 from observe_3372 import native_member_hci_record, native_member_record, native_open_record
@@ -9,6 +9,19 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_fresh_pair_requires_native_absence_before_role_and_auth(self):
+        request = b'[AUDIOCTRL] PAIR_REMOVE_REQUEST initial_record=1 accepted=1 scope=only-test-peer irq=0\n'
+        removed = (b'[AUDIOCTRL] PAIR_REMOVE_CONFIRMED api=0 callback=0 seen=1 native_absent=1 queues_quiet=1 '
+                   b'foreign=0 irq=0\n')
+        role = b'[AUDIOCTRL] APPLICATION_RADIO_ROLE expected=0 actual=0 generation=1 acb=2 irq=0\n'
+        arm = b'[AUDIOCTRL] QUERY_NATIVE_AUTH_ARMED generation=1 acb=2 auth=0 enc=0 protection=0 initiator=1 irq=0\n'
+        transcript = request + removed + role + arm
+        self.assertTrue(inspect_fresh_pair(transcript)['confirmed'])
+        for bad in (request + role + removed + arm, transcript.replace(b'native_absent=1', b'native_absent=0'),
+                    transcript.replace(b'auth=0', b'auth=1'), transcript.replace(b'foreign=0', b'foreign=1'),
+                    transcript + removed):
+            self.assertFalse(inspect_fresh_pair(bad)['confirmed'])
+
     def test_standard_create_checks_actual_command_and_preserves_missing_status(self):
         member = dict(initialized=True, set=8, handle=0xa2, connection=1)
         wire = '0801a2000100'

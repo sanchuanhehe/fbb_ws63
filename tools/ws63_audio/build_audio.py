@@ -1297,8 +1297,11 @@ def main():
         p.error('--query-peer-source requires --query-source-config')
     if a.query_native_parent and not a.query_peer_source:
         p.error('--query-native-parent requires --query-peer-source')
-    if a.query_native_auth and not (a.query_native_parent and a.pcm_secure and not a.parent_fresh_pair):
-        p.error('--query-native-auth requires --query-native-parent --pcm-secure and retains existing bonds')
+    reverse_open_fresh_pair = (a.query_native_open and a.pcm_client_radio_role=='T' and
+                               a.device_server and a.device_server_peer is not None)
+    if a.query_native_auth and not (a.query_native_parent and a.pcm_secure and
+                                    (not a.parent_fresh_pair or reverse_open_fresh_pair)):
+        p.error('--query-native-auth requires --query-native-parent --pcm-secure; only explicit reverse OPEN may remove its known peer bond')
     if a.query_native_open and not a.query_native_auth:
         p.error('--query-native-open requires --query-native-auth')
     if a.query_responder and a.pcm_secure and not a.query_native_auth:
@@ -1506,13 +1509,13 @@ def main():
         a.startup_policy=='ready-gate' and not any((a.peer_session,a.device_discovery and not (a.device_connect or a.device_server),
         a.pcm_secure and not a.query_native_auth,a.pcm_psk4m,a.pcm_1440_session,
         a.pcm_restart,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_recovery,a.pcm_20ms_experiment,
-        a.pcm_baseline_journal,a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair,
+        a.pcm_baseline_journal,a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair and not reverse_open_fresh_pair,
         a.parent_auth_after_pcm,a.pcm_service_timing,a.pcm_duration_ms is not None))):
         p.error('--peer-discovery requires baseline ready-gated service/Host ownership and excludes media/security experiments')
     if a.device_discovery and not (a.pcm_session and a.service_channel and a.service_properties and
         a.startup_policy=='ready-gate' and not any((a.pcm_secure and not a.query_native_auth,a.pcm_psk4m,a.pcm_1440_session,
         a.pcm_restart,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_recovery,a.pcm_20ms_experiment,
-        a.pcm_baseline_journal,a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair,
+        a.pcm_baseline_journal,a.pcm_cold_control,a.iob_parameters,a.parent_fresh_pair and not reverse_open_fresh_pair,
         a.parent_auth_after_pcm,a.pcm_duration_ms is not None))):
         p.error('--device-discovery requires the baseline ready-gated service/Host owner and excludes PCM/security experiments')
     a.pcm_body_restart=bool(a.pcm_body_periodic and a.pcm_restart)
@@ -2575,6 +2578,11 @@ def main():
                 cold_control_call_witness(disassembly, starter, auth_start) and
                 not cold_control_call_witness(disassembly, other, auth_start) and
                 cold_control_call_witness(disassembly, auth_start, 'ws63_parent_auth_begin'))
+            if a.parent_fresh_pair:
+                checks['native_auth_uses_existing_peer_removal'] = all(cold_control_call_witness(disassembly,caller,callee)
+                    for caller,callee in (('ws63_audio_control_poll','ws63_parent_unpair_begin'),
+                        ('ws63_audio_control_poll','ws63_parent_unpair_poll'),
+                        ('ws63_parent_unpair_begin','sle_remove_paired_remote_device')))
         if a.query_native_open:
             checks['native_open_after_configuration']=all(cold_control_call_witness(disassembly,caller,callee)
                 for caller,callee in (('ws63_audio_control_poll','query_native_open_arm'),

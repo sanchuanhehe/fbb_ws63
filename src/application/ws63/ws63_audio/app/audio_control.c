@@ -1389,6 +1389,9 @@ static __attribute__((noinline)) audio_result query_native_auth_arm(uint16_t con
     if(parent_auth.state==WS63_AUTH_IDLE) {
         audio_result r=ws63_parent_auth_arm_before_media(&parent_auth,conn,native_acb,generation,address);
         if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_PARENT_FRESH_PAIR
+        if(parent_auth.initial_authenticated)return AUDIO_E_SECURITY;
+#endif
     }
     /* With reversed radio roles the G starts after MTU and before the audio
      * service owner is bound, while the pre-media security gate is empty. */
