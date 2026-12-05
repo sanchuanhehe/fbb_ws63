@@ -46,6 +46,9 @@ class R1Failures(unittest.TestCase):
         self.assertEqual(result['samples'][1]['held_arm'],
             dict(complete_us=109500,held_us=110012,held_past_target_us=12,
                 arm_origin='STREAM',arm_past_held_us=-5012))
+        retried=r1_failure_observation(raw.replace(b'arm_origin=2 fire_origin=2',b'arm_origin=6 fire_origin=6'),7,19)
+        self.assertTrue(retried['observation_pass'],retried)
+        self.assertEqual(retried['samples'][1]['held_arm']['arm_origin'],'RX_RETRY')
         unrelated=raw.replace(b'token=21 active=',b'token=22 active=')
         value=r1_failure_observation(unrelated,7,19)
         self.assertTrue(value['observation_pass'],value)

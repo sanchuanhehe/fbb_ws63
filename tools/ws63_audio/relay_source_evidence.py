@@ -309,7 +309,8 @@ def _timer_create_sites(body):
     return sites
 
 
-def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=False,rx_full=False):
+def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=False,rx_full=False,
+        rx_retry=False,rx_guarded_retry=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _reachable,_sites
     names=('arm_stream_deadline','ws63_native_deadline_stream_at','ws63_native_deadline_init',
@@ -321,6 +322,9 @@ def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=Fal
     if rx_full:
         if not rx_entry:raise ValueError('full RX wake coverage requires bounded RX entry')
         names+=('work','cover_rx_after_poll','ws63_native_channel_poll','ws63_native_channel_work')
+    if rx_retry and not rx_full or rx_guarded_retry and not rx_retry:
+        raise ValueError('RX retry requires ordinary RX wake coverage')
+    if rx_guarded_retry:names+=('due_owned',)
     selected=selected_functions(image_layout(build),assembly,names)
     def calls(function,target):
         return _sites(selected[function]['instructions'],target)
@@ -361,9 +365,13 @@ def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=Fal
         covered=calls('work',wake)
         native=calls('work','ws63_native_channel_poll')
         body=selected['work']['instructions']
-        checks['full_rx_covers_after_native_return']=len(native)==len(covered)==1 and (
-            _reachable(body,native[0],covered[0],set()) and
-            not _reachable(body,body[0][0],covered[0],set(native)))
+        checks['full_rx_covers_after_native_return']=len(native)==1 and len(covered)==1+int(rx_retry) and all(
+            _reachable(body,native[0],site,set()) and not _reachable(body,body[0][0],site,set(native))
+            for site in covered)
+        if rx_retry:
+            dispatch=set(calls('work','audio_periodic_poll_timed')+calls('work','audio_periodic_poll'))
+            checks['ordinary_rx_retry_after_periodic_service']=bool(dispatch) and sum(
+                not _reachable(body,body[0][0],site,dispatch) for site in covered)==1
         checks['ordinary_channel_keeps_native_fifo']=(
             len(calls('ws63_native_channel_poll','ws63_native_channel_work'))==1 and
             len(calls('ws63_native_channel_work','ws63_native_iob_poll'))==1)
@@ -371,6 +379,15 @@ def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=Fal
             calls(wake,s) for s in ('audio_periodic_poll_timed','audio_backend_poll_rx',
                 'ws63_native_iob_poll','ws63_native_iob_poll_budget','ws63_native_work_request_source_due',
                 'ws63_native_work_notify_deadline','fsm_event_func_external'))
+    if rx_guarded_retry:
+        body=selected['due_owned']['instructions']
+        query=calls('due_owned','audio_periodic_next_delivery')
+        clock=calls('due_owned','uapi_tcxo_get_us')
+        retry=calls('due_owned',wake)
+        checks['guarded_rx_retry_after_target_and_clock']=len(query)==len(retry)==1 and bool(clock) and (
+            _reachable(body,query[0],retry[0],set()) and
+            not _reachable(body,body[0][0],retry[0],set(query)) and
+            not _reachable(body,body[0][0],retry[0],set(clock)))
     if not all(checks.values()):raise ValueError('source timer link boundary: '+repr(checks))
     return dict(checks=checks,selected=selected,
         scope='Selected ELF boundaries; pool use and shared timer IRQ behavior still require hardware',full_acceptance=False)

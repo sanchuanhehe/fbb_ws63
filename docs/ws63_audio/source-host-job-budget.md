@@ -8891,3 +8891,31 @@ python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-rx-held-arm-a
 PYTHONPATH=tools/ws63_audio python3 "$b/result-driver.py" > /tmp/ws63-rx-held-arm-result.json
 cmp /tmp/ws63-rx-held-arm-result.json "$b/rx-held-arm-result.json"
 ```
+
+## 2026-12-05 较早 Host timer 触发后的 RX 覆盖
+
+上一轮 7 条匹配记录把延误定位在常规流计划装载前。首个覆盖决定
+仍未知。静态检查另发现一个可重现的缺口。已持有 RX 的目标晚于
+现存 Host timer 时，覆盖入口原先返回成功并保留较早的 timer。
+较早 timer 触发后，单条及完整 drain 只在本轮新持有帧时申请
+覆盖。没有新帧的 Host 轮次因而可能到常规流计划才为原帧装载。
+原硬件记录不足以把 7 条样本逐一归入该缺口。
+
+精确相同的目标仍算已覆盖。较早 arm 保持有效并明确返回待重试。
+通道仅保留一个待覆盖标志，不缓存业务数据、原目标或旧 timer
+token。下一次现有 BODY 到期检查以及普通周期处理末尾，按当前
+assembler 的最早目标、流代次和原 STOP、父连接、无线状态门禁
+重试。保留双 lane 的源唤醒和取消语义，STOP 安全清理 RX 时清掉
+待覆盖标志。没有增加任务、定时器或媒体队列，也没有移动交付目标。
+
+退休计数 `earlier` 表示新覆盖遇到严格更早的 Host arm，`retry`
+表示在后续检查点真正装载的次数。`R1_FAILURE_TIMER` 来源 6 表示
+这条重试入口。按同代次、目标及 token 关联，旧记录的来源和验收
+结果继续保留。这些计数都不表示收到或消费了 SDU。
+
+主机组合夹具同时覆盖两角色、本地及回调 STOP。使用实际 native
+FIFO／周期 BODY／公开回调及数字 sink，先保留模拟的较早 arm，
+然后在没有新帧的普通或有界检查点覆盖现有帧。原生产代码四个定向
+用例均因无法再获覆盖失败。独立 timer 夹具测试保持较早 token、
+源 arm、重试后的确切来源及取消。原错误和重现见
+`artifacts/ws63-audio/rx-cover-retry-software-20261205/`。

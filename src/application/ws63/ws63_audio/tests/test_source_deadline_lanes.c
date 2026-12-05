@@ -153,7 +153,7 @@ static void cover_new_receive_without_moving_source(void)
     irq=1;assert(ws63_native_deadline_cover_rx(1,now+900,WS63_RX_WAKE_ENTRY)==AUDIO_E_CONTEXT);irq=0;
     assert(ws63_native_deadline_cover_rx(1,0,WS63_RX_WAKE_ENTRY)==AUDIO_E_ARGUMENT);
     assert(ws63_native_deadline_cover_rx(1,now+1500,WS63_RX_WAKE_ENTRY)==AUDIO_OK);
-    assert(ws63_native_deadline_cover_rx(1,now+1600,WS63_RX_WAKE_ENTRY)==AUDIO_OK);
+    assert(ws63_native_deadline_cover_rx(1,now+1600,WS63_RX_WAKE_ENTRY)==AUDIO_E_BUSY);
     assert(host->token==host_token && host->starts==1 && !host->stops);
     assert(ws63_native_deadline_cover_rx(1,now+900,WS63_RX_WAKE_ENTRY)==AUDIO_OK);
     assert(host->token!=host_token && host->target==now+900 && deadline.stats.rx_entry_arms==1);
@@ -215,7 +215,7 @@ static void earlier_receive_replaces_only_live_future_host_arm(void)
     assert(ws63_native_deadline_cover_rx(1,now+600,WS63_RX_WAKE_FULL_POLL)==AUDIO_OK);
     assert(host->running && host->token!=host_token && host->target==now+600);
     assert(source->token==source_token && source->starts==1 && !source->stops);
-    assert(ws63_native_deadline_cover_rx(1,now+800,WS63_RX_WAKE_FULL_POLL)==AUDIO_OK);
+    assert(ws63_native_deadline_cover_rx(1,now+800,WS63_RX_WAKE_FULL_POLL)==AUDIO_E_BUSY);
     assert(deadline.stats.rx_entry_arms==1 && !deadline.stats.rx_entry_splits &&
         deadline.stats.rx_entry_host_only==1 && deadline.stats.rx_full_calls==2 && deadline.stats.rx_full_arms==1);
     deliver(host->callback,host_token);
@@ -256,6 +256,28 @@ static void full_poll_leaves_due_receive_to_its_current_host_job(void)
     assert(ws63_native_deadline_snapshot(&s)==AUDIO_OK && s.arm_origin==WS63_ARM_STREAM &&
         s.fire_origin==WS63_ARM_RX_ENTRY && s.fire_token!=s.token);
     assert(deadline.stats.rx_full_due==2 && !deadline.stats.rx_full_arms);
+    assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
+}
+
+static void cover_after_the_earlier_host_target_fires(void)
+{
+    reset();
+    assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
+    fake_timer *host=&timers[0],*source=&timers[1];
+    uint64_t earlier=now+200,receive=now+650,source_due=now+1500;
+    assert(ws63_native_deadline_stream_at(1,source_due,earlier,10000)==AUDIO_OK);
+    uintptr_t host_token=host->token,source_token=source->token;
+    assert(ws63_native_deadline_cover_rx(1,receive,WS63_RX_WAKE_ENTRY)==AUDIO_E_BUSY);
+    assert(ws63_native_deadline_cover_rx(1,receive,WS63_RX_WAKE_RETRY)==AUDIO_E_BUSY);
+    assert(deadline.stats.rx_earlier==1 && !deadline.stats.rx_retry_arms &&
+        host->token==host_token && host->running && !host->stops);
+    now=earlier;fire(host);
+    assert(ws63_native_deadline_cover_rx(1,receive,WS63_RX_WAKE_RETRY)==AUDIO_OK);
+    assert(host->running && host->target==receive && host->token!=host_token &&
+        deadline.stats.rx_retry_arms==1 && source->token==source_token && source->running && !source->stops);
+    now=receive;fire(host);
+    ws63_deadline_snapshot s;
+    assert(ws63_native_deadline_snapshot(&s)==AUDIO_OK && s.fire_origin==WS63_ARM_RX_RETRY && s.fire_token==s.token);
     assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
 }
 
@@ -498,6 +520,7 @@ int main(void)
     preserve_original_arm_when_split_cannot_start();
     earlier_receive_replaces_only_live_future_host_arm();
     full_poll_leaves_due_receive_to_its_current_host_job();
+    cover_after_the_earlier_host_target_fires();
     split_faults_keep_their_native_retirement();
     retire_both_and_reject_old_callbacks();
     partial_arm_failure_preserves_retirement_work();

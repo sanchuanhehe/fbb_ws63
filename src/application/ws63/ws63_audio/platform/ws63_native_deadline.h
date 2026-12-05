@@ -26,6 +26,7 @@ typedef struct {
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
     uint32_t rx_entry_arms,rx_entry_splits,rx_entry_host_only,rx_full_calls,rx_full_arms,rx_full_due;
+    uint32_t rx_earlier,rx_retry_arms;
 #endif
 } ws63_native_deadline_stats;
 audio_result ws63_native_deadline_init(void);
@@ -42,12 +43,14 @@ audio_result ws63_native_deadline_at(uint32_t generation,uint64_t absolute_us);
  * period lets the wake advance even while the producer's next index is held. */
 audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_us,uint64_t host_us,
     uint32_t period_us);
-/* Cover a newly held RX obligation on the active Host lane. Retain an equal
- * or earlier arm. If its current arm carries the source too, keep the source
- * target on the independent lane before moving Host. An idle source lane
+/* Cover the current held RX target on the active Host lane. An equal arm
+ * already covers it. An earlier arm stays live and returns BUSY so the owner
+ * can check again at its next guarded checkpoint. If the arm being replaced
+ * carries the source too, keep the source target on the independent lane
+ * before moving Host. An idle source lane
  * does not prevent advancing a Host-only future arm. BUSY leaves the old
  * arms live when the handoff cannot be made or that Host arm is imminent. */
-typedef enum { WS63_RX_WAKE_ENTRY,WS63_RX_WAKE_FULL_POLL } ws63_rx_wake_origin;
+typedef enum { WS63_RX_WAKE_ENTRY,WS63_RX_WAKE_FULL_POLL,WS63_RX_WAKE_RETRY } ws63_rx_wake_origin;
 audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due_us,ws63_rx_wake_origin);
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
 /* Before the source flush, arm only a future source target. The Host lane
@@ -63,7 +66,8 @@ audio_result ws63_native_deadline_at_source(uint32_t generation,uint64_t absolut
 #endif
 audio_result ws63_native_deadline_cancel(void);
 typedef enum {
-    WS63_ARM_UNKNOWN,WS63_ARM_DIRECT,WS63_ARM_STREAM,WS63_ARM_RX_ENTRY,WS63_ARM_RX_FULL,WS63_ARM_SOURCE
+    WS63_ARM_UNKNOWN,WS63_ARM_DIRECT,WS63_ARM_STREAM,WS63_ARM_RX_ENTRY,WS63_ARM_RX_FULL,WS63_ARM_SOURCE,
+    WS63_ARM_RX_RETRY
 } ws63_deadline_arm_origin;
 /* Healthy retained timer, no live arm/admission; sticky timer faults reject. */
 audio_result ws63_native_deadline_quiescent(void);

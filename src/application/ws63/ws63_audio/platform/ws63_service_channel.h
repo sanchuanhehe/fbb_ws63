@@ -278,6 +278,9 @@ typedef struct ws63_service_channel {
 #ifdef WS63_AUDIO_PCM_RX_ENTRY
     /* Parent-lifetime execution counts, not SDUs or successful reception. */
     struct { uint32_t checks,runs,gated,errors,saturated; } rx_entry;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    uint8_t rx_cover_pending; /* the next target must be read from the assembler */
+#endif
 #ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
     struct { uint32_t checks,runs,gated,errors,saturated; } pre_tx_ingress;
 #endif

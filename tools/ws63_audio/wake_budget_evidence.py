@@ -627,7 +627,7 @@ def _r1_held_arm(f,t,exact):
     if (type(complete) is not int or type(held) is not int or
         not (complete==held==0 or f['kind'] in (2,4) and 0<complete<=held<=f['observed_us'])):
         raise ValueError('invalid held RX time pair')
-    origins=('UNKNOWN','DIRECT','STREAM','RX_ENTRY','RX_FULL','SOURCE')
+    origins=('UNKNOWN','DIRECT','STREAM','RX_ENTRY','RX_FULL','SOURCE','RX_RETRY')
     if (type(armed_from) is not int or type(fired_from) is not int or
         not 0<=armed_from<len(origins) or not 0<=fired_from<len(origins) or
         t['result'] and (armed_from or fired_from) or not t['fire_token'] and fired_from):

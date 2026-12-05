@@ -346,7 +346,13 @@ audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due,ws63
     else {
         if(origin==WS63_RX_WAKE_FULL_POLL && deadline.stats.rx_full_calls<UINT32_MAX)
             ++deadline.stats.rx_full_calls;
-        if(deadline.stats.armed && due>=deadline.due) {osal_irq_restore(key);return AUDIO_OK;}
+        if(deadline.stats.armed && due>=deadline.due) {
+            if(due>deadline.due) {
+                if(origin!=WS63_RX_WAKE_RETRY && deadline.stats.rx_earlier<UINT32_MAX)++deadline.stats.rx_earlier;
+                r=AUDIO_E_BUSY;
+            }
+            osal_irq_restore(key);return r;
+        }
         if(origin==WS63_RX_WAKE_FULL_POLL) {
             /* The ordinary channel pass resolves due RX itself after this
              * check. Do not displace either live lane to post it again. */
@@ -360,14 +366,19 @@ audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due,ws63
         unsigned shared=deadline.stats.armed && deadline.carries_source;
         unsigned host_only=deadline.stats.armed && !shared && !source_deadline.stats.armed;
         if(shared)r=cover_shared_source(generation);
+        ws63_deadline_arm_origin arm=WS63_ARM_RX_ENTRY;
+        if(origin==WS63_RX_WAKE_FULL_POLL)arm=WS63_ARM_RX_FULL;
+        if(origin==WS63_RX_WAKE_RETRY)arm=WS63_ARM_RX_RETRY;
         if(r==AUDIO_OK)r=deadline_arm_locked(&deadline,generation,due,expired,ARM_NORMAL,host_only,
-            origin==WS63_RX_WAKE_FULL_POLL?WS63_ARM_RX_FULL:WS63_ARM_RX_ENTRY);
+            arm);
         if(r==AUDIO_OK) {
             deadline.carries_source=0;
             if(shared && deadline.stats.rx_entry_splits<UINT32_MAX)++deadline.stats.rx_entry_splits;
             if(host_only && deadline.stats.rx_entry_host_only<UINT32_MAX)++deadline.stats.rx_entry_host_only;
             if(origin==WS63_RX_WAKE_FULL_POLL && deadline.stats.rx_full_arms<UINT32_MAX)
                 ++deadline.stats.rx_full_arms;
+            if(origin==WS63_RX_WAKE_RETRY && deadline.stats.rx_retry_arms<UINT32_MAX)
+                ++deadline.stats.rx_retry_arms;
             if(deadline.stats.rx_entry_arms<UINT32_MAX)++deadline.stats.rx_entry_arms;
         }
     }
