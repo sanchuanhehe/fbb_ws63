@@ -6,6 +6,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from flash_span import START, check_readback, images, sha
@@ -89,6 +90,56 @@ def acknowledged(line, seconds, ignore_c=False):
     required(response == b"\x06", f"YMODEM block not acknowledged ({response.hex()})")
 
 
+def d2_ready(line, note):
+    """Consume bounded UART diagnostic text, then the current loader's framed reply and C."""
+    deadline = time.monotonic() + 35
+    text = bytearray()
+    accepted = False
+
+    def log_text():
+        if text:
+            note("loader-diagnostic", text=text.decode("ascii"))
+            text.clear()
+
+    for _ in range(2048):
+        remaining = deadline - time.monotonic()
+        required(remaining > 0, "D2 readiness deadline expired")
+        ch = line.take(1, remaining)
+        if ch == b"\xef":
+            log_text()  # A binary boundary also ends a preceding unterminated line.
+            frame = ch + line.take(11, min(remaining, 3))
+            required(frame[:8] == bytes.fromhex("efbeadde0c00e11e") and
+                     binascii.crc_hqx(frame[:10], 0) == int.from_bytes(frame[10:], "little"),
+                     "invalid D2 ACK " + frame.hex())
+            note("command-response", result=frame[8], detail=frame[9])
+            required(frame[8] == 0x5a, "loader refused D2 " + frame.hex())
+            required(not accepted, "duplicate D2 response")
+            accepted = True
+            continue
+        if ch in (b"\r", b"\n"):
+            log_text()
+            continue
+        if accepted and not text and ch == b"C":
+            # Pinned loader emits a raw C after its binary success response.
+            # A line such as "CRC..." received at this boundary stays text.
+            try:
+                following = line.take(1, min(remaining, 0.1))
+            except TimeoutError:
+                return
+            required(0x20 <= following[0] < 0x7f or following in (b"\r", b"\n"),
+                     "unexpected byte after D2 request")
+            text.extend(ch)
+            if following in (b"\r", b"\n"):
+                log_text()
+            else:
+                text.extend(following)
+            continue
+        required(0x20 <= ch[0] < 0x7f or ch == b"\t", "unexpected D2 reply " + ch.hex())
+        required(len(text) < 256, "D2 diagnostic line exceeds bound")
+        text.extend(ch)
+    raise ValueError("D2 diagnostics exceed total byte limit")
+
+
 def transmit(line, image, note, scratch=False):
     if scratch:
         required(image in (SAMPLE, ERASED), "unknown FOTA diagnostic bytes")
@@ -96,14 +147,7 @@ def transmit(line, image, note, scratch=False):
         required(len(image) == SPAN, "wrong application span")
     line.send(download_command(scratch))
     note("d2-command-sent")
-    lead = line.take(1, 35)
-    if lead != b"C":
-        ack = lead + line.take(11, 3)
-        required(ack[:8] == bytes.fromhex("efbeadde0c00e11e") and
-                 binascii.crc_hqx(ack[:10], 0) == int.from_bytes(ack[10:], "little") and
-                 ack[8] == 0x5a, "invalid or refused D2 response " + ack.hex())
-        note("command-response", result=ack[8], detail=ack[9])
-        required(line.take(1, 35) == b"C", "loader did not request YMODEM")
+    d2_ready(line, note)
     note("loader-ready")
     filename = b"scratch.bin" if scratch else b"application_signed.bin"
     metadata = filename + b"\0" + hex(len(image)).encode("ascii")

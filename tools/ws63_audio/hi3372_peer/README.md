@@ -195,3 +195,5 @@ python3 "$peer/loader_download.py" "$backup" "$app" apply install "$d/loader-acp
 ACPU 的物理区域为 `[0x2d000,0x145000)`，D2 使用 XIP 地址 `0x7002d000`。冻结的签名候选为 1142976 B，同一传输的末尾保留原扇区 3904 B，共 1146880 B。恢复包使用原备份的相同范围。脚本校验原分区、签名候选、其中声明的正文哈希和产品头、厂方包目录 CRC、两条记录和全部内容。首次制包因原厂打包器以 rb+ 打开源镜像而停止，第二轮在临时目录使用相同 loader 副本，原 SDK 保持只读。第二轮的安装包 SHA-256 以 `b7ea9fec` 开头，恢复包以 `8269b071` 开头。
 
 现场输出保存原始串口字节、各阶段事件和整段读回。FOTA 探针在写测试数据前实时检查全 FF；完成帧后若全长内容不匹配，仍执行一次规定的原 FF 恢复并保留失败。如果串口或接收状态不明，脚本报错退出。恢复时先重新确认原厂 loader 和同一区域的整个导出，再使用 `scratch --recover-from` 或 ACPU 的 `apply restore --verified-partial` 指定该次失败现场的导出文件。脚本会再次读取并匹配，地址与恢复内容均固定。应用启动和跨芯片连接另行验收。主机情景测试使用 `python3 -m unittest discover -s "$peer" -p test_loader_download.py`。
+
+冻结的 Loaderboot 在 D2 数据接收路径中先输出诊断文字。`0x211bc–0x211ca` 打印 `Ready for download`，随后调用 `0x216b4` 生成带 CRC 的 SEBOOT 应答。进入 YMODEM 后，`0x21a7c–0x21a8c` 发送字节 0x43。工具在 35 秒内最多读取 2048 次、单个诊断行最多 256 字节，按 CR/LF 或 SEBOOT 起始符划定文本边界。收到有效成功应答后才等待 YMODEM 请求。在已证实的控制字位置，如果 C 的后面紧跟可打印字符，则继续读作诊断行。失败应答及损坏的 CRC 保留在原始 UART，并中止传输。

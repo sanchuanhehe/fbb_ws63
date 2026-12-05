@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from loader_download import START, SPAN, XIP, FOTA, SAMPLE, ERASED, download_command, scratch_test, transmit
+from loader_download import START, SPAN, XIP, FOTA, SAMPLE, ERASED, d2_ready, download_command, scratch_test, transmit
 
 
 class Loader:
@@ -59,7 +59,8 @@ class Loader:
                 self.seq += 1
 
     def take(self, count, seconds):
-        assert len(self.pending) >= count
+        if len(self.pending) < count:
+            raise TimeoutError("fixture drained")
         out = bytes(self.pending[:count])
         del self.pending[:count]
         return out
@@ -90,6 +91,31 @@ class Downloads(unittest.TestCase):
             transmit(m, self.image[:-1], lambda *a, **kw: None)
         self.assertFalse(m.pending)
         self.assertEqual(len(download_command()), 24)
+
+    def test_real_b4_tail_plus_d2_diagnostics(self):
+        ack = bytes.fromhex('efbeadde0c00e11e5aa5dac7')
+        line = Loader(self.image)
+        line.pending += (b'Execution Successful\r\nStarting sector CRC check\r\n'
+                         b'Flash erase begin!\r\nFlash0 erase ok!\r\nReady for download' +
+                         ack + b'CRC status\r\nCC in a diagnostic\r\nC')
+        notes = []
+        d2_ready(line, lambda stage, **fields: notes.append((stage, fields)))
+        self.assertIn(('loader-diagnostic', {'text': 'CRC status'}), notes)
+        self.assertIn(('loader-diagnostic', {'text': 'CC in a diagnostic'}), notes)
+        self.assertIn(('command-response', {'result': 0x5a, 'detail': 0xa5}), notes)
+
+    def test_words_containing_c_do_not_trigger_or_supersede_refusal(self):
+        ack = bytes.fromhex('efbeadde0c00e11e5aa5dac7')
+        failure = ack[:8] + bytes([0xa5, 0x00])
+        failure += struct.pack('<H', binascii.crc_hqx(failure, 0))
+        for raw, error in ((b'Execution Successful', TimeoutError),
+                           (b'C', TimeoutError), (ack+b'CRC check\r\n', TimeoutError),
+                           (b'Start CRC\r\n'+failure+b'C', ValueError),
+                           (b'Execution Successful'+ack[:-1]+b'\x00C', ValueError)):
+            line = Loader(self.image)
+            line.pending += raw
+            with self.assertRaises(error):
+                d2_ready(line, lambda *a, **kw: None)
 
     def test_fixed_sector_restore_and_preserve_first_failure(self):
         for mismatch in (False, True):
