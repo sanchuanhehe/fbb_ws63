@@ -8819,3 +8819,75 @@ cmp /tmp/ws63-rx-full-drain-result.json "$b/rx-full-drain-result.json"
 源 timer 配置的定向回归中均触发断言。重现与完整结果在
 `artifacts/ws63-audio/rx-held-arm-software-20261205/`。两板结果
 应比较真实装载、准入拒绝和派发超差，逐条保留同 token 的符号时间差。
+
+`14142344` 通过 1735 项主机 ASan／UBSan 用例和 1914 项工具
+测试。上一轮独立分析用新读者重放后逐字节相同，SHA-256
+`b383d8be33a7e25fd511f5a219a2e34d8f2f67e73698ce4d516e6988e7085695`。
+两份 SDK 均通过 21 项 timer 和 6 项失败观测链接检查，原厂 Host／
+Controller 有序档案成员、启动任务和既有选项一致。链接 ELF 中
+`work` 入口帧为 48→32 B，`ws63_native_deadline_cover_rx` 仍为
+112 B，仅反映相关函数的栈帧。签名 SHA-256 为 node1
+`19a6b49674546f5e0457708aa1f937c9719ba9c2cd2ed4eb4864821e08226aa7`，
+node2 `613c47586c26f47eb860ca937e6ef0900af85ac1af9ec7019d91b74b707da4b1`。
+构建、命令及分析索引共 2387 项，SHA-256
+`efb01addb0974cf5f08e1e924b485a5d5bb05e98cdfc3cf5e805b811a4bd02e0`，
+见 `artifacts/ws63-audio/rx-held-arm-frozen-20261205/`。
+
+`284436e8` 固定一轮同角色的加密 320 B／10 ms 对照。G305／T301
+每端两段名义 3 秒源，40 秒 UART 观察，零重试。经旧固件资源退场
+与 CPU 状态确认后，直接烧写已有的 `[0x230000,0x3e0000)` 应用区；
+原始备份保留。309、E310 及 RF 采样不在本轮。
+
+### 实板迟派发证据
+
+普通 drain 后跳过已经到期的替换，G305／T301 实际触发 23／1 次。
+完整 drain 提交 timer 检查 397／108 次，其中实际装载 256／107 次。
+已保存的 8 条失败前缀中，7 条为完整帧迟派发，另 1 条为独立准入拒绝。
+7 条迟派发全部关联本板同代次、同目标、同 token，装载来源均为
+`STREAM`。各帧在本地投影交付目标前 372～1117 µs 已完整持有，
+装载在持有后 1890～4126 µs 才发生，晚于目标 1353～3478 µs，
+距离上一 Host post 退出 30～55 µs。实派发超过原截止 110～2327 µs。
+这 7 条样本的延误已经出现在 Host timer 装载前。现有证据还不能
+区分持有所在路径未申请、先前覆盖失效，以及源／控制工作抢占。
+下一处以同一组和 Host post 追查首次覆盖决定，并核对该轮是否已经
+有可用的更早 arm。此前独立的已持有 RX 检查点对照见
+`post-phase-budget.md`，需要沿此次捕获的阶段缩小验证范围。
+
+| 本端 | TX 公开接受 | 正式 RX／消费 | 补零 | 本地 TX 过窗 | RX 准入晚／派发晚 | TX 安全退休／UNCONFIRMED |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| G305 | 600 | 438／438 | 152 | 248 | 42／8 | 352 |
+| T301 | 602 | 337／337 | 260 | 101 | 0／10 | 501 |
+
+对照上一同角色单轮，正式消费 913→775、补零 283→412、本地 TX
+过窗 218→349。该质量结果保留 FAIL，有限对照无法单独识别变更的
+效果。TX 资源安全退休与空口结果分开，补零原因保留逐帧未知项。
+实际四段源首末跨度 2.989881～3.000262 秒，40 秒为 UART 观察。
+两端均通过正式回调与数字 sink 消费已交付帧，设备记录内容错误、
+重复交付及 ISR 应用回调均为 0。12 帧 STOP 已交付尾帧全部消费。
+保持原生通道执行 STOP 后 START，最终 RELEASE 时每端 credit 为 2。
+
+16 条保存的正式 PCM 回调 CRC 均独立复算匹配。T301 两条回调分别
+比本机源周期原点早 51／47 µs，仍比同代次公开 START 晚
+11187／11357 µs，且在 STOP 完成前。原 `digests` 使用源周期
+原点作为回调窗口起点，因此保留其失败结果。内容复算和正式运行
+窗口分别记录，未修改原验收器。
+
+原首事件及首八个 live map 核对通过，诊断检查 51／51。两端各
+1,769,472 B 应用区逐字节读回匹配，运行代码、任务优先级、退场
+资源和 CPU 状态已核对。两板保留这次直接烧写的候选。
+本轮单角色映射，RF CRC 和唯一关联均为 0。校准时延、安全恢复、
+普通 SLE、AUTO、换角、第三方和长测仍按 M0～M5 原门槛验收。
+
+原始 UART 和原判据见 `artifacts/ws63-audio/control-rx-held-arm-g305-20261205/`。
+硬件索引独立核对 243／243 项，SHA-256
+`dc6da274ee134c5d772eaf34fc1a62b6bf3af8059fd6d0b2d0d400a56219a7f5`。
+
+```sh
+b=artifacts/ws63-audio/rx-held-arm-hardware-20261205
+s=artifacts/ws63-audio/rx-held-arm-frozen-20261205
+python3 tools/ws63_audio/verify_evidence.py index "$b/evidence-index.json"
+python3 tools/ws63_audio/verify_evidence.py index "$s/evidence-index.json"
+python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-rx-held-arm-account.json --round 1
+PYTHONPATH=tools/ws63_audio python3 "$b/result-driver.py" > /tmp/ws63-rx-held-arm-result.json
+cmp /tmp/ws63-rx-held-arm-result.json "$b/rx-held-arm-result.json"
+```
