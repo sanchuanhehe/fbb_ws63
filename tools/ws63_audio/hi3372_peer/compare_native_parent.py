@@ -2,10 +2,11 @@
 import argparse
 import json
 from pathlib import Path
+import re
 
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
-from coupler_rf import (FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
+from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
@@ -331,7 +332,8 @@ def review_incoming(trial, plan):
     raw = (ws63/'23121309.uart.bin').read_bytes()
     initiator = plan['signed'] == NATIVE_INCOMING_PAIR_OWNER_SIGNED
     ws63_pair = (plan['ws63_signed'], plan['ws63_package'])
-    pairs = ((FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR, FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR)
+    fresh_pairs = (FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_FEATURE_PAIR)
+    pairs = ((FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR, FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, *fresh_pairs)
              if initiator else (FANGGE_NATIVE_OPEN_REVERSE_PAIR,))
     if ws63_pair not in pairs or sha(raw) != receipt['uart_sha256']:
         raise ValueError('reverse OPEN trial or UART hash mismatch')
@@ -346,12 +348,12 @@ def review_incoming(trial, plan):
     armed = security['QUERY_NATIVE_AUTH_ARMED']
     security['pair_owner_verified'] = (not initiator or (len(armed) == 1 and armed[0].get('initiator') == '1' and
         bool(link) and link['pairing']['request'] == 'not_issued'))
-    if ws63_pair in (FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR):
+    if ws63_pair in (FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, *fresh_pairs):
         gate = [tag for line in uart.splitlines() for tag in ('QUERY_NATIVE_AUTH_ARMED', 'QUERY_SOURCE_BOUND')
                 if ws63_events(line, tag)]
         security['pre_bind_order_verified'] = gate == ['QUERY_NATIVE_AUTH_ARMED', 'QUERY_SOURCE_BOUND']
         security['pair_owner_verified'] &= security['pre_bind_order_verified']
-    if ws63_pair == FANGGE_NATIVE_OPEN_FRESH_PAIR:
+    if ws63_pair in fresh_pairs:
         security['fresh_pair'] = inspect_fresh_pair(uart)
         security['pair_owner_verified'] &= security['fresh_pair']['confirmed']
     parent = inspect_parent(uart, station, open_trial=True) if station and station.get('generation') is not None else {}
@@ -361,6 +363,8 @@ def review_incoming(trial, plan):
     member = verified_snapshot(fangge, 'native-member', native_member_record)
     incoming = verified_snapshot(fangge, 'native-incoming', native_incoming_record)
     opening = inspect_incoming_open(uart, link, channel, member, incoming)
+    if ws63_pair == FANGGE_NATIVE_OPEN_FEATURE_PAIR:
+        opening['peer_features'] = inspect_peer_features(uart, station)
     fangge_parent = verified_snapshot(fangge, 'native-parent', native_parent_record)
     verified = (audio['confirmed'] and parent.get('ten_ms_parent_match') and snapshot.get('role') == 0 and
                 snapshot.get('protection') == 0xf00 and not snapshot.get('map_pending') and auth.get('confirmed') and
@@ -441,6 +445,51 @@ def inspect_open_ingress(uart):
     result['outcome'] = ('controller_ingress_incomplete' if not result['complete'] else
                          'establish_observed_at_entry' if result['establish'] else
                          'establish_not_observed_at_entry')
+    return result
+
+
+def inspect_peer_features(uart, station):
+    scopes = ws63_events(uart, 'QUERY_FEATURE_RX_SCOPE')
+    rows = ws63_events(uart, 'QUERY_FEATURE_RX')
+    result = dict(complete=False, outcome='feature_capture_unverified', scopes=scopes, records=[])
+    if not station or len(scopes)!=1:
+        return result
+    scope = scopes[0]
+    bind = [row for row in ws63_events(uart, 'LLCP_BOUND') if row.get('generation') == str(station.get('generation'))]
+    if (len(bind)!=1 or (scope.get('generation'), scope.get('acb')) != (bind[0]['generation'], bind[0].get('acb')) or
+            scope.get('version') != '1' or scope.get('overflow') != '0' or scope.get('irq') != '0' or
+            scope.get('count') != str(len(rows)) or len(rows)>4):
+        return result
+    result['complete'] = True
+    declarations = set()
+    for row in rows:
+        feature_format = re.fullmatch('[0-9a-f]{20}',row.get('features',''))
+        if (not feature_format or row.get('version') != '1' or row.get('irq') != '0' or
+                row.get('opcode') not in ('000a','000b')):
+            result['complete'] = False
+            continue
+        bitmap = bytes.fromhex(row['features'])
+        g, t = bool(bitmap[8] & 0x40), bool(bitmap[8] & 0x80)
+        same_peer = (row.get('peer') == station.get('handoff_address') and row.get('peer_type') == '0' and
+                     row.get('acb') == scope['acb'] and row.get('role') == bind[0].get('role'))
+        if same_peer and row.get('generation') == scope['generation']:
+            identity = 'bound_parent'
+            declarations.add((g,t))
+        elif same_peer and row.get('generation') == '0':
+            identity = 'configured_peer_seen_before_bind'
+        else:
+            identity = 'foreign_or_stale'
+        result['records'].append(dict(row, identity=identity, synchronous_unicast_g=g, synchronous_unicast_t=t))
+    if result['complete']:
+        if len(declarations)==1:
+            g,t = declarations.pop()
+            result.update(outcome='bound_peer_feature_seen', synchronous_unicast_g=g, synchronous_unicast_t=t)
+        elif declarations:
+            result['outcome'] = 'conflicting_bound_peer_features'
+        elif any(row['identity']=='configured_peer_seen_before_bind' for row in result['records']):
+            result['outcome'] = 'configured_peer_seen_before_bind'
+        else:
+            result['outcome'] = 'bound_peer_feature_unobserved'
     return result
 
 

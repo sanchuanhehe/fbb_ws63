@@ -384,9 +384,11 @@ static audio_result retire_pcm_watch(void)
 #endif
 #if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
 #ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+static void log_hex(char *out,const uint8_t *bytes,unsigned length);
 static void query_open_ingress_report(void)
 {
     static ws63_open_rx_trace trace;
+    static ws63_feature_rx_trace features;
     if(ws63_native_llcp_open_rx_trace(&trace)!=AUDIO_OK)return;
     osal_printk("[AUDIOCTRL] QUERY_OPEN_RX_SCOPE version=1 generation=%u acb=%u count=%u overflow=%u scope=controller-llcp-entry irq=0\r\n",
         generation,native_acb,trace.count,trace.overflow);
@@ -394,6 +396,17 @@ static void query_open_ingress_report(void)
         const ws63_open_rx_header *h=&trace.entry[i];
         osal_printk("[AUDIOCTRL] QUERY_OPEN_RX_HEADER version=1 generation=%u acb=%u opcode=%04x length=%u declared=%u expected=%u decision=%u irq=0\r\n",
             h->generation,h->acb,h->opcode,h->length,h->declared,h->expected,h->decision);
+    }
+    if(ws63_native_llcp_feature_rx_trace(&features)!=AUDIO_OK)return;
+    osal_printk("[AUDIOCTRL] QUERY_FEATURE_RX_SCOPE version=1 generation=%u acb=%u count=%u overflow=%u irq=0\r\n",
+        generation,native_acb,features.count,features.overflow);
+    for(unsigned i=0;i<features.count;++i) {
+        const ws63_feature_rx_record *f=&features.entry[i];
+        char address[13],payload[21];
+        log_hex(address,f->peer,sizeof(f->peer));
+        log_hex(payload,f->features,sizeof(f->features));
+        osal_printk("[AUDIOCTRL] QUERY_FEATURE_RX version=1 generation=%u acb=%u role=%u opcode=%04x peer_type=%u peer=%s features=%s irq=0\r\n",
+            f->generation,f->acb,f->role,f->opcode,f->peer_type,address,payload);
     }
 }
 #endif

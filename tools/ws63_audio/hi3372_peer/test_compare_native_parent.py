@@ -2,13 +2,32 @@ import struct
 import unittest
 
 from compare_native_parent import (inspect_auth, inspect_controller, inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
-                                   inspect_open_ingress, inspect_parent, labels_before_create, native_command_result,
+                                   inspect_open_ingress, inspect_parent, inspect_peer_features, labels_before_create,native_command_result,
                                    standard_create_status)
 from observe_3372 import native_member_hci_record, native_member_record, native_open_record
 from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_features_distinguish_role_bits_parent_generations_and_loss(self):
+        station = dict(generation=4,handoff_address='eeef339b8d5c')
+        scope = (b'[AUDIOCTRL] LLCP_BOUND acb=2 role=0 generation=4 host_tid=15\n'
+                 b'[AUDIOCTRL] QUERY_FEATURE_RX_SCOPE version=1 generation=4 acb=2 count=1 overflow=0 irq=0\n')
+        row = (b'[AUDIOCTRL] QUERY_FEATURE_RX version=1 generation=4 acb=2 role=0 opcode=000b '
+               b'peer_type=0 peer=eeef339b8d5c features=01000000000000008000 irq=0\n')
+        result = inspect_peer_features(scope+row,station)
+        self.assertEqual(result['outcome'],'bound_peer_feature_seen')
+        self.assertFalse(result['synchronous_unicast_g'])
+        self.assertTrue(result['synchronous_unicast_t'])
+        before_bind = inspect_peer_features(scope+row.replace(b'generation=4',b'generation=0'),station)
+        self.assertEqual(before_bind['outcome'],'configured_peer_seen_before_bind')
+        self.assertNotIn('synchronous_unicast_t',before_bind)
+        wrong = inspect_peer_features(scope+row.replace(b'acb=2',b'acb=3'),station)
+        self.assertEqual(wrong['outcome'],'bound_peer_feature_unobserved')
+        self.assertFalse(inspect_peer_features(scope.replace(b'overflow=0',b'overflow=1')+row,station)['complete'])
+        conflict = scope.replace(b'count=1',b'count=2')+row+row.replace(b'8000',b'4000')
+        self.assertEqual(inspect_peer_features(conflict,station)['outcome'],'conflicting_bound_peer_features')
+
     def test_fresh_pair_requires_native_absence_before_role_and_auth(self):
         request = b'[AUDIOCTRL] PAIR_REMOVE_REQUEST initial_record=1 accepted=1 scope=only-test-peer irq=0\n'
         removed = (b'[AUDIOCTRL] PAIR_REMOVE_CONFIRMED api=0 callback=0 seen=1 native_absent=1 queues_quiet=1 '

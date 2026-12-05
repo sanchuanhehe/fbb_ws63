@@ -1501,8 +1501,36 @@ static void parent_failure_case(unsigned reason)
     assert(ws63_native_llcp_close(handle)==AUDIO_OK);
     puts("Actual Controller live predicate: short-circuit/first-failure/owner/generation; native getters are fixtures");
 }
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+static void feature_exchange_trace(void)
+{
+    setup();
+    uint8_t p[]={0x0b,0,10,1,2,3,4,5,6,7,8,0xc0,10};
+    feed(0,p,sizeof(p)-1);
+    p[2]=9;feed(0,p,sizeof(p));p[2]=10;
+    present[0]=0;feed(0,p,sizeof(p));present[0]=1;
+    feed(0,p,sizeof(p));
+    bind(0,1);
+    p[0]=0x0a;feed(0,p,sizeof(p));
+    feed(0,p,sizeof(p));feed(0,p,sizeof(p));feed(0,p,sizeof(p));
+    ws63_feature_rx_trace trace;
+    irq=1;assert(ws63_native_llcp_feature_rx_trace(&trace)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_native_llcp_feature_rx_trace(NULL)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_llcp_feature_rx_trace(&trace)==AUDIO_OK && trace.count==4 && trace.overflow==1);
+    assert(trace.entry[0].generation==0 && trace.entry[0].acb==1 && trace.entry[0].opcode==0x0b);
+    assert(trace.entry[1].generation==1 && trace.entry[1].acb==1 && trace.entry[1].opcode==0x0a);
+    assert(trace.entry[1].role==0 && trace.entry[1].peer_type==lm[0][68] &&
+        !memcmp(trace.entry[1].peer,peer[0],6) && !memcmp(trace.entry[1].features,p+3,10));
+    ws63_open_rx_trace open;
+    assert(ws63_native_llcp_open_rx_trace(&open)==AUDIO_OK && !open.count && !open.overflow);
+    assert(fallback==8 && ws63_native_llcp_close(1)==AUDIO_OK);
+}
+#endif
 int main(int argc,char **argv)
 {
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+    if(argc==2 && !strcmp(argv[1],"features")) { feature_exchange_trace();return 0; }
+#endif
     if(argc==2) { assert(argv[1][0]>='1' && argv[1][0]<='7' && !argv[1][1]);parent_failure_case((unsigned)(argv[1][0]-'0'));return 0; }
 #ifdef WS63_AUDIO_UPDATE_MAP_TEST
     update_map_arbitration();return 0;

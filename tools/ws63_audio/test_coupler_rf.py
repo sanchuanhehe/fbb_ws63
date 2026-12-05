@@ -109,8 +109,10 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('pairing before audio bind', c.peer_announcer_identity(*pre_bind))
         fresh = c.FANGGE_NATIVE_OPEN_FRESH_PAIR
         self.assertIn('known peer fresh pair', c.peer_announcer_identity(*fresh))
+        feature = c.FANGGE_NATIVE_OPEN_FEATURE_PAIR
+        self.assertIn('feature RX trace', c.peer_announcer_identity(*feature))
         pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group, native_open, open_ingress, reverse,
-                 pair_owner, pre_bind, fresh)
+                 pair_owner, pre_bind, fresh, feature)
         for image, expected in pairs:
             for _, package in pairs:
                 if expected != package:

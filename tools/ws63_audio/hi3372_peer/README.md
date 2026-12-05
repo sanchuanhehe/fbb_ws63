@@ -475,6 +475,8 @@ done
 
 309 的 `--query-native-open` 入口候选还在退休后输出 `QUERY_OPEN_RX_SCOPE` 和 `QUERY_OPEN_RX_HEADER`。解析器在 `open.controller_ingress` 中保留记录，区分正常入口拒绝、入队和记录不足。空记录的结论仅限该入口。复用方格已验证部署时，以其原始 `flash3372` 路径及匹配 ELF 调用 `observe_3372.py`，并在新试验 `plan.json` 填写 `hi3372_trial`。该观察会复位方格，309 仍由 `observe_309.py` 单次复位。对 309 新写入的控制候选仍须先用 `--readback-build` 全区比对。
 
+同一构建在退场时报告 `QUERY_FEATURE_RX_SCOPE` 和最多四条 `QUERY_FEATURE_RX`。沿用诊断候选的 `driver-command.json` 复现构建，沿用 `compare_native_parent.py <试验目录>` 离线判读。对固定特性观测候选，`open.peer_features` 按 ACB、角色、真实地址和代次报告标准同步单播 G/T 位。代次 0 只记录绑定前相符地址，空记录、溢出以及同一代次有冲突不推出支持与否。固件走原厂特性交换，无额外发包。构建、判读和主机用例只访问文件。部署需要 `serial_flash.py --entry ws63-audio --peer-announcer`，随后使用上述整区回读及单轮观察，会烧录 309、复位两板。
+
 `build.py --native-standard-create-control` 在同一方格原厂固定组配置和异步标签报告后提交单次标准 `0x2803`。对照委托原厂 Host 队列，状态、Host 超时与真实成员／对端 READY 分开报告。`compare_native_parent.py` 在 `open.standard_create` 输出实际发送体、原始状态及退休记录。只构建或离线判读无需设备。实板复用同一 309 部署，制包用 `--from-controller-group` 和上一版完整 B4 读回，再按前述 P2 下载、全区比对及两板控制观察。此模式不发 START。C 夹具在标签及追踪定义之外加 `-DHI3372_NATIVE_STANDARD_CREATE`，另跑 `member-standard-rejected`、`member-standard-missing` 和 `member-standard-unretired`。
 
 `build.py --native-incoming-open-control` 构建方格 T 接收候选，搭配 309 现有 `--query-native-open --pcm-client-radio-role T`（广播端为 G）。前者收到两条标准 CONFIGURE 成功后武装真实入站请求，使用原厂成员接受和 RELEASE。构建及 `compare_native_parent.py` 为离线操作，输入分别为 SDK／构建目录和本轮固件身份、原始 UART 及 SWD 快照。制包通过 `--from-controller-group` 及上版 B4 完整回读复用已验证的 286 扇区窗口，实际部署及观察会烧录和复位两板。本轮仅提供 OPEN／清退判别。主机 C 命令加 `-DHI3372_NATIVE_FIXED_GROUP -DHI3372_NATIVE_OPEN_CONTROL -DHI3372_NATIVE_INCOMING_CONTROL`，用例为 `incoming-ok`、`incoming-wrong-role`、`incoming-only-standard`、`incoming-foreign`、`incoming-duplicate`、`incoming-unowned`。

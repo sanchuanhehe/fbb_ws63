@@ -108,6 +108,34 @@ static uint32_t u32(const uint8_t *p)
 static int iso(uint16_t op) { return op>=0x22 && op<=0x26; }
 #ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
 static ws63_open_rx_trace open_rx;
+static ws63_feature_rx_trace feature_rx;
+
+static void feature_rx_note(const binding *b,const void *env,uint16_t acb,
+    uint16_t opcode,const uint8_t *packet,uint16_t length)
+{
+    if(length!=WS63_FEATURE_BYTES+3 || packet[2]!=WS63_FEATURE_BYTES ||
+       acb>=g_max_nb_active_link || evt_task_comm_env_get(acb)!=env)return;
+    const uint8_t *lm=lm_comm_get_desc_env(acb);
+    const uint8_t role=((const uint8_t *)env)[46];
+    if(!lm || role>1 || lm[52]!=role || (b && (b->env!=env || b->lm!=lm || b->dead || b->closing)))return;
+    if(feature_rx.count==WS63_FEATURE_RX_RECORDS) {
+        if(feature_rx.overflow!=UINT32_MAX)++feature_rx.overflow;
+        return;
+    }
+    ws63_feature_rx_record *record=&feature_rx.entry[feature_rx.count++];
+    record->generation=b?b->generation:0;
+    record->acb=acb;record->opcode=opcode;record->role=role;record->peer_type=lm[68];
+    memcpy(record->peer,lm+69,sizeof(record->peer));
+    memcpy(record->features,packet+3,sizeof(record->features));
+}
+
+audio_result ws63_native_llcp_feature_rx_trace(ws63_feature_rx_trace *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();*out=feature_rx;osal_irq_restore(k);
+    return AUDIO_OK;
+}
 
 static void open_rx_note(const binding *b,uint16_t acb,uint16_t opcode,uint16_t length,
     uint8_t declared,uint8_t expected,uint8_t decision)
@@ -1310,6 +1338,9 @@ void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
     uint16_t acb=u16((uint8_t *)env+44);binding *b=find(acb);
     int rejection=((op==3 && length==6) || (op==0x0c && length==5)) && iso(u16(p+3)) && b;
     if(!iso(op) && !rejection) {
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+        if(op==0x0a || op==0x0b)feature_rx_note(b,env,acb,op,p,length);
+#endif
         NOTE_OPEN_RX(0,WS63_OPEN_RX_DELEGATED);
         osal_irq_restore(k);native_evt_task_gle_acb_recv_llcp(env,p,length);return;
     }

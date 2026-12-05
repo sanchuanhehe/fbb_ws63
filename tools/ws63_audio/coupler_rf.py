@@ -138,11 +138,17 @@ FANGGE_NATIVE_OPEN_FRESH_PAIR = (
     '7ad1032737d8631d0eca29fea62044044955bd5507faaf2b4238a6c54bb832e4',
     '65e13988237c95020eb994e3b16231b72d239896d46d19a6ffd492254445968f',
 )
+FANGGE_NATIVE_OPEN_FEATURE_PAIR = (
+    '5165342ab89d37d3ae70db1f373904fd484b18944b71524798b2a3c30a2c0be6',
+    'c1512ad2e46ab59a50caef38590c4b543d21a440c5061a7d7e6d18ba7fc9e857',
+)
 
 
 def peer_announcer_identity(signed_sha256, package_sha256):
     """Match a single frozen node-2 discovery build and its own FWPKG."""
     pair = (signed_sha256, package_sha256)
+    if pair == FANGGE_NATIVE_OPEN_FEATURE_PAIR:
+        return 'FangGe protected native OPEN node2 role G, known peer fresh pair eeef339b8d5c, feature RX trace'
     if pair == FANGGE_NATIVE_OPEN_FRESH_PAIR:
         return 'FangGe protected native OPEN node2 role G, known peer fresh pair eeef339b8d5c'
     if pair == FANGGE_NATIVE_OPEN_PRE_BIND_PAIR:

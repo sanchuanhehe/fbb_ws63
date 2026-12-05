@@ -892,6 +892,7 @@ foreach(clock_target test_native_llcp test_native_llcp_rx_clock_trace test_nativ
 endforeach()
 add_test(NAME native_initial_map_normal_refresh COMMAND test_native_initial_map)
 add_test(NAME native_llcp_abi_model COMMAND test_native_llcp)
+add_test(NAME native_llcp_passive_peer_feature_exchange COMMAND test_native_llcp features)
 foreach(parent_failure_reason RANGE 1 7)
     add_test(NAME native_parent_first_failure_${parent_failure_reason}
         COMMAND test_native_llcp ${parent_failure_reason})

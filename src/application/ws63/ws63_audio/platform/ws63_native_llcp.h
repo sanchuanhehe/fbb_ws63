@@ -111,6 +111,19 @@ typedef struct {
     ws63_open_rx_header entry[WS63_OPEN_RX_HEADERS];
 } ws63_open_rx_trace;
 audio_result ws63_native_llcp_open_rx_trace(ws63_open_rx_trace *out);
+/* Standard Feature Exchange Request/Response from the original RX path. A
+ * generation of zero means the application had not yet bound that parent. */
+enum { WS63_FEATURE_RX_RECORDS=4, WS63_FEATURE_BYTES=10 };
+typedef struct {
+    uint32_t generation;
+    uint16_t acb,opcode;
+    uint8_t role,peer_type,peer[6],features[WS63_FEATURE_BYTES];
+} ws63_feature_rx_record;
+typedef struct {
+    uint32_t count,overflow;
+    ws63_feature_rx_record entry[WS63_FEATURE_RX_RECORDS];
+} ws63_feature_rx_trace;
+audio_result ws63_native_llcp_feature_rx_trace(ws63_feature_rx_trace *out);
 #endif
 /* Host-owner snapshot, from a NEW native event after bind, never the initial
  * predicted T fields. Returns BUSY until observed, STALE after100ms. Does not
