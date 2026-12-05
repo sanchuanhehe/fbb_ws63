@@ -140,6 +140,19 @@ python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_rom_handsha
 
 输出必须是新目录。每 2 ms 按主机单调钟安排一次，串口驱动待发送队列未空、超期或两次写入距离不足时跳过相应机会，不追补。记录 `pre-arm.uart`、`rx.uart` 原始串口、`times.json` 主机时间戳和 `result.json`。退出 0 需要12 B 目标应答的帧头、类型、长度、CRC 和结果 0x5a 同时成立。原样回显请求、应用启动文本、拒绝码和未知结果不能通过。成功表明设备应答了握手，签名 loader 及 Flash 操作仍须分别验证。无逻辑分析仪波形时，主机写间隔及 TIOCOUTQ 仅限定主机发包行为。
 
+## 通过厂商 RomBoot 装载签名 RAM loader
+
+`rom_loader.py` 使用方格 P2、Linux 和 Python 3 标准库。参数为 SDK 的签名 loader、全新证据目录和 1～60 秒的握手等待时间。工具会在打开设备前检查 30,720 B 镜像长度及 SHA-256，保持同一个 P2 文件描述符直到加载结束。见到 `handshake/armed` 后由操作者按已约定方式启动板子。该工具不切换电源、不复位，不发送 NOR 擦写命令。成功后板子会运行厂商下载服务。
+
+```sh
+python3 tools/ws63_audio/hi3372_peer/rom_loader.py \
+  ../hi3372/headset/interim_binary/socmn2/boot/loaderboot_signed.bin \
+  artifacts/ws63-audio/hi3372-loader-cold-repro --seconds 60
+python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_rom_loader.py
+```
+
+本轮的 RomBoot 成功应答与实时 YMODEM 接收请求 `C` 是传输前置条件。镜像经过 30 个 1024 B 数据块传入 RAM。阶段成功须同时取得块确认、CRC 正确的加载完成应答（实测 `5a a5`）及顺序正确的 UART 初始化、Flash 初始化、JEDEC `0x1760c8` 消息。输出含原始握手、加载阶段收发字节和结果 JSON。2026-12-05 已用方格板完整 278 B loader 接收记录复放验证，证据在 `hi3372-peer-profile-20261205/rom-receiver/dual-2ms-loader-r1/`。正式集成入口的实板使用情况应按每轮独立记录。
+
 ## 通过签名 Loaderboot 导出指定 Flash 区域
 
 `loader_upload.py` 使用已在方格板 RAM 中运行的原厂签名 Loaderboot，发送 BurnTool 的 0xB4 导出请求，接收并校验 YMODEM 的头、序号、反码、块 CRC、声明长度、结束帧及最终应答。需要 Linux、Python 3 和已有 P2 下载会话。工具不复位或写 Flash。
@@ -154,3 +167,31 @@ python3 -m unittest discover -s tools/ws63_audio/hi3372_peer -p test_loader_uplo
 命令接受 `region expected out`，expected 为同一窗口的既有可信字节，out 为新目录。`header` 导出物理偏移 0x2d000 的首个应用扇区（4 KiB）；`app-span` 导出从该处开始的冻结 280 个扇区；`fota-sector` 只导出物理偏移 0x670000 的单个 4 KiB 扇区。与 expected 逐字节相同时才返回 0。原始串口、协议结果及完整读回文件保存在本次输出目录。读取另一份文件作原件比较前应独立核对它来自同一块板。
 
 在原厂 `fbb_burntool` 的 `1e38b51`，`Channel.h:211` 和 `WifiBurnCtrl::StartUpload` 将字节长度与文件地址按此顺序写入小端 18 B 请求，以 CRC-CCITT 校验。板上已接受的签名 loader（`17bdfb240dc2…`）在对应文件偏移 0x167c 处以 0x70800000 检查地址和长度上限，并将原地址交给导出路径。工具用 0x70000000 加物理偏移选择该板 NOR 的 XIP 窗口。头部模式的结果可与独立 SWD 备份交叉验证。Flash 导出与应用擦写为分开的协议操作。
+
+### 已加载原厂 RAM loader 后的固定区写入和读回
+
+`loader_download.py` 仅支持方格板 P2、既有 115200 波特率和两处已核对的区域。依赖 Python 3、同目录的串口传输与镜像校验模块。离线制包还需 headset SDK 的 `tools/pkg/packet_create.py`。先通过上一节的只读 B4 导出比对。执行写入前应确认仍在同一次已完成握手的原厂 loader 会话中，其他 UART 观察者已经释放 P2。
+
+参考实现为本机 `../fbb_burntool` 的 `1e38b51`。Hi3372 使用 `WifiBurnCtrl.cpp` 的普通 IMAGE_TYPE_NORMAL 路径。同版固件包的两个条目是已签名 loader（type 0）与普通 Flash 内容（type 1）。`Channel.h::SEBOOT_DOWNLOAD_FLASHIMAGE` 的 D2 指令按序携带 XIP 目标地址、传输长度、扇区擦除长度、formal 和反码。普通 Flash 的 formal 为零。本工具只生成两个规定的范围。第 0 个 YMODEM 包按 `DataConvertor.cpp::ParseFwpkgInfo`、`WifiBurnCtrl.cpp::YmodemPrepareIntialPacket` 使用条目文件名、NUL 和十六进制长度字符串。后续 1024 B STX 包有块序号、反码和 CRC，逐包等待 ACK；SEBOOT 完成帧也校验 CRC。每次完整对账使用独立的 B4 请求。330X 加密镜像枚举、整片擦除和 NV/校准项均没有入口。
+
+```sh
+peer=tools/ws63_audio/hi3372_peer
+d=artifacts/ws63-audio/hi3372-peer-profile-20261205
+backup="$d/original-acpu/acpu-partition.bin"
+app=artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-connect-309-r1/application_signed.bin
+
+# 离线生成 install.fwpkg、restore.fwpkg 与 manifest。输出必须是新目录。
+python3 "$peer/loader_download.py" "$backup" "$app" prepare ../hi3372/headset "$d/loader-packs-new"
+
+# 设备操作：先核对已保留的 FOTA 状态，再实时读 0x670000 的 4 KiB。
+# 整个扇区仍为 FF 时才写指定 ASCII 数据，完整导出比较，再写回 FF 并完整导出比较。
+python3 "$peer/loader_download.py" scratch artifacts/ws63-audio/hi3372-debug-nor-readiness-r1/readiness.json "$d/loader-sector-new"
+
+# 设备操作：用已冻结的安装包，先读原状，再写 ACPU，最后再次导出并逐字节比对。
+python3 "$peer/loader_download.py" "$backup" "$app" apply install "$d/loader-acpu-pack-r2/install.fwpkg" "$d/loader-install-new"
+# 如需恢复原应用，改用 apply restore、restore.fwpkg 和新的输出目录。
+```
+
+ACPU 的物理区域为 `[0x2d000,0x145000)`，D2 使用 XIP 地址 `0x7002d000`。冻结的签名候选为 1142976 B，同一传输的末尾保留原扇区 3904 B，共 1146880 B。恢复包使用原备份的相同范围。脚本校验原分区、签名候选、其中声明的正文哈希和产品头、厂方包目录 CRC、两条记录和全部内容。首次制包因原厂打包器以 rb+ 打开源镜像而停止，第二轮在临时目录使用相同 loader 副本，原 SDK 保持只读。第二轮的安装包 SHA-256 以 `b7ea9fec` 开头，恢复包以 `8269b071` 开头。
+
+现场输出保存原始串口字节、各阶段事件和整段读回。FOTA 探针在写测试数据前实时检查全 FF；完成帧后若全长内容不匹配，仍执行一次规定的原 FF 恢复并保留失败。如果串口或接收状态不明，脚本报错退出。恢复时先重新确认原厂 loader 和同一区域的整个导出，再使用 `scratch --recover-from` 或 ACPU 的 `apply restore --verified-partial` 指定该次失败现场的导出文件。脚本会再次读取并匹配，地址与恢复内容均固定。应用启动和跨芯片连接另行验收。主机情景测试使用 `python3 -m unittest discover -s "$peer" -p test_loader_download.py`。

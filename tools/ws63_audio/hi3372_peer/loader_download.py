@@ -1,0 +1,252 @@
+"""Prepare or install the frozen FangGe ACPU through the normal Hi3372 resident signed loader."""
+import argparse
+import binascii
+import json
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from flash_span import START, check_readback, images, sha
+
+SPAN = 0x118000
+XIP = 0x70000000
+CANDIDATE = "bf339ce773b4ee31563aa8f459e3cb6fda448bc6ddd6dbf7082c56cad6e466ec"
+LOADER = "17bdfb240dc2e5b8ff5dbaa0c98b60adb1355c2ca467c6dfe03608a1775c8d03"
+ITEM = struct.Struct("<32sIIIII")
+MAGIC = 0xdeadbeef
+FOTA = 0x670000
+ERASED = b"\xff" * 4096
+SAMPLE = (b"FangGe Hi3372 FOTA spare sector data readback\n" * 90).ljust(4096, b".")[:4096]
+
+
+def required(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def package_image(package, image):
+    magic, crc, count, size = struct.unpack_from("<IHHI", package)
+    end = 12 + 2 * ITEM.size
+    required((magic, count, size) == (0xefbeaddf, 2, len(package)) and
+             binascii.crc_hqx(package[6:end], 0) == crc, "bad SDK package header")
+    last = end
+    for index, (kind, address, erase, filename) in enumerate((
+            (0, 0, 0x10000, b"loaderboot_signed.bin"), (1, XIP + START, SPAN, b"application_signed.bin"))):
+        name, offset, length, addr, span, typ = ITEM.unpack_from(package, 12 + index * ITEM.size)
+        required((name.rstrip(b"\0"), addr, span, typ) == (filename, address, erase, kind) and
+                 offset >= last and length > 0 and offset + length <= size, "wrong FWPKG item")
+        last = offset + length
+        data = package[offset:last]
+        if kind == 0:
+            required(sha(data) == LOADER, "wrong RAM loader in FWPKG")
+        else:
+            required(length == SPAN and data == image, "application span or preserved tail differs")
+    return image
+
+
+def prepare(sdk, out, original, installed):
+    loader = sdk / "interim_binary/socmn2/boot/loaderboot_signed.bin"
+    required(sha(loader.read_bytes()) == LOADER, "wrong SDK loader")
+    out.mkdir(mode=0o700, parents=True, exist_ok=False)
+    result = {"start": START, "end": START + SPAN, "xip": XIP + START, "tail": 3904,
+              "loader_sha256": LOADER, "signed_candidate_sha256": CANDIDATE, "items": {}}
+    with tempfile.TemporaryDirectory() as tmp:
+        # The SDK packer opens inputs rb+. Keep the released SDK read-only.
+        loader_copy = Path(tmp) / loader.name
+        loader_copy.write_bytes(loader.read_bytes())
+        app = Path(tmp) / "application_signed.bin"
+        for action, data in (("install", installed), ("restore", original)):
+            app.write_bytes(data)
+            pkg = (out / f"{action}.fwpkg").resolve()
+            subprocess.run([sys.executable, str(sdk.resolve() / "tools/pkg/packet_create.py"), "-packet", str(pkg),
+                            f"{loader_copy}|0|0x10000|0", f"{app}|{XIP + START:#x}|{SPAN:#x}|1"],
+                           check=True, stdout=subprocess.DEVNULL, cwd=tmp)
+            packed = pkg.read_bytes()
+            package_image(packed, data)
+            result["items"][action] = {"fwpkg": sha(packed), "transferred": sha(data)}
+    (out / "manifest.json").write_text(json.dumps(result, indent=2) + "\n")
+
+
+def download_command(scratch=False):
+    # Channel.h::SEBOOT_DOWNLOAD_FLASHIMAGE, type=1 ordinary flash, sector erase.
+    addr, length = (FOTA, len(ERASED)) if scratch else (START, SPAN)
+    cmd = struct.pack("<IHBBIIIBB", MAGIC, 24, 0xd2, 0x2d, XIP + addr, length, length, 0, 0xff)
+    return cmd + struct.pack("<H", binascii.crc_hqx(cmd, 0))
+
+
+def packet(seq, payload):
+    required(len(payload) in (128, 1024), "wrong YMODEM block size")
+    head = bytes((1 if len(payload) == 128 else 2, seq & 255, (~seq) & 255))
+    return head + payload + struct.pack(">H", binascii.crc_hqx(payload, 0))
+
+
+def acknowledged(line, seconds, ignore_c=False):
+    response = line.take(1, seconds)
+    if ignore_c and response == b"C":
+        response = line.take(1, seconds)
+    required(response == b"\x06", f"YMODEM block not acknowledged ({response.hex()})")
+
+
+def transmit(line, image, note, scratch=False):
+    if scratch:
+        required(image in (SAMPLE, ERASED), "unknown FOTA diagnostic bytes")
+    else:
+        required(len(image) == SPAN, "wrong application span")
+    line.send(download_command(scratch))
+    note("d2-command-sent")
+    lead = line.take(1, 35)
+    if lead != b"C":
+        ack = lead + line.take(11, 3)
+        required(ack[:8] == bytes.fromhex("efbeadde0c00e11e") and
+                 binascii.crc_hqx(ack[:10], 0) == int.from_bytes(ack[10:], "little") and
+                 ack[8] == 0x5a, "invalid or refused D2 response " + ack.hex())
+        note("command-response", result=ack[8], detail=ack[9])
+        required(line.take(1, 35) == b"C", "loader did not request YMODEM")
+    note("loader-ready")
+    filename = b"scratch.bin" if scratch else b"application_signed.bin"
+    metadata = filename + b"\0" + hex(len(image)).encode("ascii")
+    line.send(packet(0, metadata.ljust(128, b"\0")))
+    acknowledged(line, 4)
+    for i in range(0, len(image), 1024):
+        seq = i // 1024 + 1
+        line.send(packet(seq, image[i:i+1024]))
+        acknowledged(line, 5, ignore_c=(i == 0))
+        if seq % 128 == 0:
+            note("data-acknowledged", bytes=i+1024)
+    note("all-data-acknowledged", bytes=len(image))
+    line.send(b"\x04")
+    response = line.take(1, 6)
+    for _ in range(2):
+        if response != b"\x06":
+            break
+        response = line.take(1, 6)
+    required(response == b"C", "missing end-of-batch request")
+    line.send(packet(0, bytes(128)))
+    acknowledged(line, 5)
+    result = line.ack(35)
+    # Vendor tests the result byte. Keep the detail verbatim; a CRC-checked
+    # success response on this resident loader can carry the marker 0xa5.
+    required(result[0] == 0x5a, f"loader reported {result!r}")
+    note("loader-completed", result=result[0], detail=result[1])
+
+
+def apply(line, upload, action, original, installed, pkg, out, partial=None):
+    before, after = (original, installed) if action == "install" else (installed, original)
+    package_image(pkg, after)
+    if partial is not None:
+        required(action == "restore" and len(partial) == SPAN, "partial restore input requires the exact erase span")
+        before = partial
+    out.mkdir(mode=0o700, exist_ok=False)
+    with (out / "events.jsonl").open("x", buffering=1) as events:
+        def note(stage, **data):
+            print(json.dumps({"stage": stage, **data}), file=events, flush=True)
+        try:
+            initial = upload(line, START, SPAN)
+            (out / "before.bin").write_bytes(initial)
+            check_readback(initial, before, "before")
+            note("preimage-confirmed", sha256=sha(initial))
+            transmit(line, after, note)
+            actual = upload(line, START, SPAN)
+            (out / "after.bin").write_bytes(actual)
+            check_readback(actual, after, "after")
+            note("readback-confirmed", sha256=sha(actual), bytes=len(actual))
+        except BaseException as exc:
+            note("stopped", error=str(exc))
+            raise
+        finally:
+            (out / "rx.uart").write_bytes(line.rx)
+            (out / "tx.uart").write_bytes(line.tx)
+
+
+def main():
+    if sys.argv[1:2] == ["scratch"]:
+        return scratch_cli(sys.argv[2:])
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("backup", type=Path)
+    p.add_argument("candidate", type=Path)
+    sub = p.add_subparsers(dest="command", required=True)
+    build = sub.add_parser("prepare")
+    build.add_argument("sdk", type=Path)
+    build.add_argument("out", type=Path)
+    run = sub.add_parser("apply")
+    run.add_argument("action", choices=("install", "restore"))
+    run.add_argument("package", type=Path)
+    run.add_argument("out", type=Path)
+    run.add_argument("--verified-partial", type=Path, help="restore only, forensic full-span export from this failed write")
+    args = p.parse_args()
+    original, installed = images(args.backup.read_bytes(), args.candidate.read_bytes(), CANDIDATE)
+    required(len(original) == SPAN and len(installed) == SPAN, "unexpected geometry")
+    if args.command == "prepare":
+        prepare(args.sdk, args.out, original, installed)
+    else:
+        from loader_upload import Line, upload
+        from rom_handshake import p2_port
+        partial = args.verified_partial.read_bytes() if args.verified_partial else None
+        packed = args.package.read_bytes()
+        with p2_port() as fd:
+            apply(Line(fd), upload, args.action, original, installed, packed, args.out, partial)
+
+
+def scratch_test(line, upload, out, recover_from=None):
+    """Once per invocation, on a resident signed loader. No retry while its FSM is unknown."""
+    out.mkdir(mode=0o700, exist_ok=False)
+    with (out / "events.jsonl").open("x", buffering=1) as events:
+        def note(stage, **data):
+            print(json.dumps({"stage": stage, **data}), file=events, flush=True)
+        try:
+            before = upload(line, FOTA, len(ERASED))
+            (out / "before.bin").write_bytes(before)
+            if recover_from is None:
+                required(before == ERASED, "FOTA sector not erased; no write issued")
+                note("original-erased", offset=FOTA, sha256=sha(before))
+                transmit(line, SAMPLE, note, scratch=True)
+                seen = upload(line, FOTA, len(ERASED))
+                (out / "pattern.bin").write_bytes(seen)
+                required(len(seen) == len(ERASED), "incomplete export; loader state unconfirmed")
+                matched = seen == SAMPLE
+                note("pattern-read", matches=matched, sha256=sha(seen))
+            else:
+                required(len(recover_from) == len(ERASED) and before == recover_from,
+                         "recovery export did not match the saved failed-sector evidence")
+                matched = False
+                note("recovery-preimage-confirmed", sha256=sha(before))
+                if before == ERASED:
+                    note("already-restored")
+                    return
+            transmit(line, ERASED, note, scratch=True)
+            restored = upload(line, FOTA, len(ERASED))
+            (out / "restored.bin").write_bytes(restored)
+            required(restored == ERASED, "FOTA readback after restore differs")
+            note("original-restored", sha256=sha(restored))
+            required(matched or recover_from is not None, "data mismatch; FOTA restoration verified")
+        except BaseException as exc:
+            note("stopped", error=str(exc))
+            raise
+        finally:
+            (out / "rx.uart").write_bytes(line.rx)
+            (out / "tx.uart").write_bytes(line.tx)
+
+
+def scratch_cli(argv):
+    p = argparse.ArgumentParser(description="One fixed 4 KiB ordinary-data FOTA read/write/restore probe.")
+    p.add_argument("readiness", type=Path)
+    p.add_argument("out", type=Path)
+    p.add_argument("--recover-from", type=Path, help="freshly exported full sector after an interrupted probe")
+    a = p.parse_args(argv)
+    evidence = json.loads(a.readiness.read_text())
+    fota = evidence["fota"]
+    required(evidence["probe"] == "F35E19CFB4F465E2EED7E97A8CEE09F0" and
+             fota["recognized_requested_update"] is False and fota["sector_matches_erased"] is True and
+             int(fota["candidate_sector_offset"], 16) == FOTA and fota["size"] == len(ERASED),
+             "wrong board or FOTA sector evidence")
+    from loader_upload import Line, upload
+    from rom_handshake import p2_port
+    prior = a.recover_from.read_bytes() if a.recover_from else None
+    with p2_port() as fd:
+        scratch_test(Line(fd), upload, a.out, prior)
+
+
+if __name__ == "__main__":
+    main()
