@@ -1,6 +1,6 @@
 import unittest
 
-from compare_native_parent import inspect_auth, inspect_group, inspect_parent
+from compare_native_parent import inspect_auth, inspect_controller, inspect_group, inspect_parent
 from service_config_evidence import codec, metadata, qos
 
 
@@ -57,3 +57,22 @@ class TestNativeParent(unittest.TestCase):
         self.assertEqual(verdict['outcome'], 'native_host_group_retirement_unverified')
         self.assertFalse(inspect_group(uart, link, dict(host, host_set=9))['confirmed'])
         self.assertFalse(inspect_group(uart, link, dict(host, generation=2))['confirmed'])
+        self.assertTrue(inspect_group(uart, link, dict(host, deinit_rc=0xffffffff), controller=True)['confirmed'])
+        self.assertFalse(inspect_group(uart, link, host, controller=True)['confirmed'])
+
+    def test_controller_requires_native_body_completion_and_retirement(self):
+        link = dict(generation=1, local_conn=7)
+        group = dict(set=8, group=0, phase=4, deinit_rc=0xffffffff, removes=1, host_gone=1)
+        record = dict(initialized=True, generation=1, connection=7, role_rc=0, role=0, register_rc=0,
+                      set_rc=0, set_done=1, set_status=0, count=1, member=0, group_handle=0x50, member_handle=0x101,
+                      remove_rc=0, remove_done=1, remove_status=0, remove_len=1, remove_set=8, conflict=0, set_len=23,
+                      set_wire='0810270010270000000014001400010100400140010000')
+        self.assertTrue(inspect_controller(link, group, record)['confirmed'])
+        for change in (dict(generation=2), dict(set_wire='00'*23), dict(set_done=0), dict(set_status=1),
+                       dict(member_handle=0xffff), dict(conflict=1)):
+            self.assertFalse(inspect_controller(link, group, dict(record, **change))['configured'])
+        for change in (dict(remove_done=0), dict(remove_status=1), dict(remove_set=9)):
+            verdict = inspect_controller(link, group, dict(record, **change))
+            self.assertTrue(verdict['configured'])
+            self.assertFalse(verdict['retired'])
+        self.assertFalse(inspect_controller(link, dict(group, host_gone=0), record)['retired'])

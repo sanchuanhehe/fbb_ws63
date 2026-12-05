@@ -1,6 +1,10 @@
 #include "peer_iso_group.h"
 #include "soc_osal.h"
 #include <stddef.h>
+#ifdef HI3372_NATIVE_CONTROLLER_GROUP
+#include "sle_connection_manager.h"
+#include <string.h>
+#endif
 
 /* Pinned demo_bmic_rx libbth_gle.a. These wrappers observe the original Host
  * calls. They never retain or modify a vendor group pointer. */
@@ -10,7 +14,8 @@ extern const uint8_t *gle_dm_iso_get_group_info(uint8_t, uint8_t);
 extern uint8_t *__real_gle_dm_iso_create_group_info(uint8_t, uint8_t, uint8_t, uint8_t);
 extern void __real_gle_dm_iso_rmv_group_info(uint8_t, uint8_t);
 
-enum { GROUP_NEW, GROUP_RESERVING, GROUP_READY, GROUP_RETIRING, GROUP_RETIRED, GROUP_FAULT };
+enum { GROUP_NEW, GROUP_RESERVING, GROUP_READY, GROUP_RETIRING, GROUP_RETIRED, GROUP_FAULT,
+       GROUP_PROGRAMMING, GROUP_PROGRAMMED };
 enum { GROUP_UNICAST = 0, RESERVE_WAIT_MS = 500, POLL_MS = 10 };
 static struct {
     uint32_t magic, version, size, generation, conn, phase;
@@ -18,6 +23,157 @@ static struct {
     uint32_t set, group, host_set, host_member;
 } record __asm__("hi3372_pcm_iso_group_record") __attribute__((used));
 _Static_assert(sizeof(record) == 68, "group receipt layout");
+
+#ifdef HI3372_NATIVE_CONTROLLER_GROUP
+/* sle_srv_isom v2 copies four 32-bit inputs followed by the two byte modes.
+ * Its member row has a 6-byte QoS pointed to at RV32 offset 4. */
+typedef struct {
+    uint32_t tx_interval, rx_interval, tx_latency, rx_latency;
+    uint8_t allocation, adaptation;
+} native_group_profile;
+typedef struct { uint16_t tx_max_sdu, rx_max_sdu; uint8_t tx_rtn, rx_rtn; } native_member_qos;
+typedef struct { uint8_t member, count; const native_member_qos *qos; } native_member_profile;
+typedef struct { uint16_t parent; uint8_t id; } native_group_member;
+typedef struct {
+    void (*configured)(uint8_t, uint8_t, uint8_t, const native_group_member *, uint16_t);
+    void (*removed)(uint8_t, uint8_t, uint8_t);
+    void (*other[9])(void);
+} native_iso_callbacks;
+_Static_assert(offsetof(native_group_profile,adaptation)==17 && sizeof(native_member_qos)==6 &&
+               sizeof(native_group_member)==4, "native group/profile fields");
+#if UINTPTR_MAX == UINT32_MAX
+_Static_assert(sizeof(native_member_profile)==8 && offsetof(native_member_profile,qos)==4 &&
+               sizeof(native_iso_callbacks)==44, "RV32 ISO callbacks/profile layout");
+#endif
+extern uint32_t sle_iso_register_callbacks(const native_iso_callbacks *);
+extern uint32_t sle_iso_set_group_param_v2(uint8_t, uint8_t, const native_group_profile *, uint8_t,
+                                           const native_member_profile *);
+extern uint32_t sle_iso_remove_group(uint8_t, uint8_t);
+extern void __real_gle_hci_cmd_send_proc(void *, const uint8_t *, uint16_t, uint32_t);
+extern bool __real_gle_dm_iso_update_group_info(uint8_t *, uint16_t, uint8_t, const uint16_t *);
+
+static struct {
+    uint32_t magic, version, size, generation, conn, role_rc, role, register_rc, set_rc, remove_rc;
+    uint32_t set_done, set_status, remove_done, remove_status, count, member, group_handle, member_handle;
+    uint32_t set_len, remove_len, conflict;
+    uint8_t set_wire[23], remove_set;
+} controller __asm__("hi3372_pcm_iso_controller_record") __attribute__((used));
+_Static_assert(sizeof(controller)==108, "controller group receipt layout");
+
+static uint16_t read16(const uint8_t *data) { return (uint16_t)(data[0] | (uint16_t)(data[1] << 8)); }
+
+void __wrap_gle_hci_cmd_send_proc(void *command, const uint8_t *payload, uint16_t length, uint32_t owner)
+{
+    if (command && payload && length) {
+        const uint8_t *header = command;
+        uint16_t opcode = read16(header + 4);
+        unsigned irq = osal_irq_lock();
+        if (record.phase == GROUP_PROGRAMMING && opcode == 0x2801 && payload[0] == record.set) {
+            if (controller.set_len || length != sizeof(controller.set_wire)) controller.conflict = 1;
+            else memcpy(controller.set_wire,payload,length);
+            controller.set_len = length;
+        } else if (record.phase == GROUP_RETIRING && controller.set_done && opcode == 0x2804 && payload[0] == record.set) {
+            if (controller.remove_len || length != 1) controller.conflict = 1;
+            controller.remove_len = length;
+            controller.remove_set = payload[0];
+        }
+        osal_irq_restore(irq);
+    }
+    __real_gle_hci_cmd_send_proc(command,payload,length,owner);
+}
+
+bool __wrap_gle_dm_iso_update_group_info(uint8_t *node, uint16_t handle, uint8_t count, const uint16_t *members)
+{
+    bool applied = __real_gle_dm_iso_update_group_info(node,handle,count,members);
+    if (applied && node && node[1] == GROUP_UNICAST && node[2] == 0) {
+        unsigned irq = osal_irq_lock();
+        if (record.phase == GROUP_PROGRAMMING && node[0] == record.set) {
+            controller.group_handle = read16(node+4);
+            if (count == 1 && node[3] == 1 && node[16] == record.group)
+                controller.member_handle = read16(node+18);
+            else controller.conflict = 1;
+        }
+        osal_irq_restore(irq);
+    }
+    return applied;
+}
+
+static void controller_configured(uint8_t set,uint8_t type,uint8_t count,const native_group_member *member,uint16_t status)
+{
+    unsigned irq = osal_irq_lock();
+    if (record.phase == GROUP_PROGRAMMING && set == record.set && type == GROUP_UNICAST) {
+        if (controller.set_done) controller.conflict = 1;
+        else {
+            controller.set_done = 1;
+            controller.set_status = status;
+            controller.count = count;
+            if (!status && count == 1 && member && member->parent == UINT16_MAX) controller.member = member->id;
+        }
+    }
+    osal_irq_restore(irq);
+}
+
+static void controller_removed(uint8_t set,uint8_t type,uint8_t status)
+{
+    unsigned irq = osal_irq_lock();
+    if (record.phase == GROUP_RETIRING && set == record.set && type == GROUP_UNICAST) {
+        if (controller.remove_done) controller.conflict = 1;
+        else { controller.remove_done = 1; controller.remove_status = status; }
+    }
+    osal_irq_restore(irq);
+}
+
+static const native_iso_callbacks iso_callbacks = {.configured = controller_configured,.removed = controller_removed};
+
+bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const audio_as_sle_qos *qos)
+{
+    uint8_t set, member;
+    if (controller.generation || !audio_as_sle_qos_valid(qos) || qos->adaptation ||
+        !hi3372_peer_iso_group_ids(generation,conn,&set,&member) || qos->set_id != set || qos->group_id != member)
+        return false;
+
+    controller.magic=0x44474350;
+    controller.version=1;
+    controller.size=sizeof(controller);
+    controller.generation=generation;
+    controller.conn=conn;
+    controller.register_rc=controller.set_rc=controller.remove_rc=UINT32_MAX;
+    controller.set_status=controller.remove_status=controller.group_handle=controller.member_handle=UINT32_MAX;
+    controller.member=UINT32_MAX;
+    uint8_t role=UINT8_MAX;
+    controller.role_rc=sle_get_connect_role(conn,&role);
+    controller.role=role;
+    if (controller.role_rc || role != SLE_LINK_ROLE_G) return false;
+    controller.register_rc=sle_iso_register_callbacks(&iso_callbacks);
+    if (controller.register_rc) return false;
+
+    /* Both accepted PCM directions use the same QoS; use microseconds for
+     * the SDU interval and milliseconds for transport latency in this ABI. */
+    const native_group_profile profile={.tx_interval=qos->interval_us,.rx_interval=qos->interval_us,
+        .tx_latency=qos->transport_ms,.rx_latency=qos->transport_ms};
+    const native_member_qos member_qos={qos->maximum_sdu,qos->maximum_sdu,qos->retransmissions,qos->retransmissions};
+    const native_member_profile members={.member=member,.count=1,.qos=&member_qos};
+    unsigned irq=osal_irq_lock();
+    record.phase=GROUP_PROGRAMMING;
+    osal_irq_restore(irq);
+    uint32_t rc=sle_iso_set_group_param_v2(GROUP_UNICAST,set,&profile,1,&members);
+    irq=osal_irq_lock();
+    controller.set_rc=rc;
+    for (unsigned elapsed=0; !rc && !controller.set_done && elapsed<RESERVE_WAIT_MS; elapsed+=POLL_MS) {
+        osal_irq_restore(irq);
+        osal_msleep(POLL_MS);
+        irq=osal_irq_lock();
+    }
+    if (!rc && controller.set_done && !controller.set_status) record.phase=GROUP_PROGRAMMED;
+    else if (rc && !controller.set_done && !controller.set_len) record.phase=GROUP_READY;
+    else record.phase=GROUP_FAULT;
+    bool valid=record.phase==GROUP_PROGRAMMED && controller.count==1 && controller.member==member &&
+               controller.group_handle<UINT16_MAX && controller.member_handle<=0xfff && !controller.conflict &&
+               controller.set_len==sizeof(controller.set_wire);
+    osal_irq_restore(irq);
+    return valid;
+}
+#endif
 
 static bool iso_set(uint8_t set) { return set >= 8 && set <= 10; }
 
@@ -54,14 +210,15 @@ uint8_t *__wrap_gle_dm_iso_create_group_info(uint8_t set, uint8_t count, uint8_t
 void __wrap_gle_dm_iso_rmv_group_info(uint8_t set, uint8_t type)
 {
     unsigned irq = osal_irq_lock();
-    bool selected = record.phase == GROUP_RETIRING && type == GROUP_UNICAST && set == record.set;
+    bool selected = (record.phase == GROUP_RETIRING || record.phase == GROUP_PROGRAMMING) &&
+                    type == GROUP_UNICAST && set == record.set;
     osal_irq_restore(irq);
     bool existed = selected && group_matches(gle_dm_iso_get_group_info(set, type), set, 0);
     __real_gle_dm_iso_rmv_group_info(set, type);
     if (selected) {
         bool gone = existed && gle_dm_iso_get_group_info(set, type) == NULL;
         irq = osal_irq_lock();
-        if (record.phase == GROUP_RETIRING && !record.removes) {
+        if ((record.phase == GROUP_RETIRING || record.phase == GROUP_PROGRAMMING) && !record.removes) {
             record.removes = 1;
             record.host_gone = gone;
         } else if (record.wrong != UINT32_MAX) {
@@ -127,7 +284,8 @@ bool hi3372_peer_iso_group_ids(uint32_t generation, uint16_t conn, uint8_t *set,
 bool hi3372_peer_iso_group_retire(uint32_t generation, uint16_t conn)
 {
     unsigned irq = osal_irq_lock();
-    if (record.phase != GROUP_READY || record.generation != generation || record.conn != conn) {
+    bool programmed = record.phase == GROUP_PROGRAMMED;
+    if ((record.phase != GROUP_READY && !programmed) || record.generation != generation || record.conn != conn) {
         osal_irq_restore(irq);
         return false;
     }
@@ -135,6 +293,24 @@ bool hi3372_peer_iso_group_retire(uint32_t generation, uint16_t conn)
     record.phase = GROUP_RETIRING;
     osal_irq_restore(irq);
 
+#ifdef HI3372_NATIVE_CONTROLLER_GROUP
+    if (programmed) {
+        uint32_t rc=sle_iso_remove_group(GROUP_UNICAST,set);
+        irq=osal_irq_lock();
+        controller.remove_rc=rc;
+        for (unsigned elapsed=0; !rc && !(controller.remove_done && (controller.remove_status || record.removes)) &&
+             elapsed<RESERVE_WAIT_MS; elapsed+=POLL_MS) {
+            osal_irq_restore(irq);
+            osal_msleep(POLL_MS);
+            irq=osal_irq_lock();
+        }
+        bool retired=!rc && controller.remove_done && !controller.remove_status && record.host_gone && !record.wrong &&
+                     !controller.conflict && controller.remove_len==1 && controller.remove_set==set;
+        record.phase=retired?GROUP_RETIRED:GROUP_FAULT;
+        osal_irq_restore(irq);
+        return retired;
+    }
+#endif
     uint32_t rc = sle_iso_deinit_group(GROUP_UNICAST, set);
     if (!rc) wait_host(true);
 

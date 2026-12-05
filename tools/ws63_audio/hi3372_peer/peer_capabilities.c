@@ -211,9 +211,12 @@ void hi3372_caps_query(uint16_t as_first, uint16_t as_last, uint16_t cap_first, 
         hi3372_configure_sink(report.generation,report.client,report.conn,&tx.transmit);
 #endif
 #ifdef HI3372_NATIVE_ISO_GROUP
-    /* Called on the same application task even if a method rejected, timed
-     * out or the parent exited. No member or Controller resources are made
-     * by this stage. Retain the retirement receipt for independent review. */
+#ifdef HI3372_NATIVE_CONTROLLER_GROUP
+    audio_as_sle_qos qos;
+    if (hi3372_configured_duplex_qos(report.generation,report.client,report.conn,&qos))
+        (void)hi3372_peer_iso_group_program(report.generation,report.conn,&qos);
+#endif
+    /* Retire on the same application task even after a rejected method. */
     (void)hi3372_peer_iso_group_retire(report.generation,report.conn);
 #endif
 }

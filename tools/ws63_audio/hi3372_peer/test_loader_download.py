@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from loader_download import (
-    START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, XIP, FOTA, SAMPLE, ERASED, d2_ready, download_command,
+    START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, XIP, FOTA, SAMPLE, ERASED, d2_ready, download_command,
     prepare, release_spans, scratch_test, transmit,
 )
 
@@ -105,7 +105,7 @@ class Downloads(unittest.TestCase):
         self.assertEqual(m.offset, CAP_SPAN)
         command = download_command(False, CAP_SPAN + 4096)
         self.assertEqual(struct.unpack_from("<II",command,12),(CAP_SPAN+4096,)*2)
-        for window, scratch in ((SOURCE_SPAN + 4096, False), (SPAN + 4096, False), (CAP_SPAN, True)):
+        for window, scratch in ((CONTROLLER_SPAN + 4096, False), (SPAN + 4096, False), (CAP_SPAN, True)):
             with self.assertRaisesRegex(ValueError, "unknown download window"):
                 download_command(scratch, window)
 
@@ -116,6 +116,16 @@ class Downloads(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'current B4 export'):
             prepare(None, None, extended, extended, b'', b'', previous)
         with self.assertRaisesRegex(ValueError, 'differing NOR offset 0x148000'):
+            prepare(None, None, extended, extended, b'', b'', previous, b'x'*4096)
+
+    def test_controller_release_requires_its_exact_additional_sector(self):
+        previous = self.image.ljust(SOURCE_SPAN, b'x')
+        extended = previous.ljust(CONTROLLER_SPAN, b'y')
+        self.assertEqual(struct.unpack_from('<II', download_command(False, CONTROLLER_SPAN), 12),
+                         (CONTROLLER_SPAN, CONTROLLER_SPAN))
+        with self.assertRaisesRegex(ValueError, 'current B4 export'):
+            prepare(None, None, extended, extended, b'', b'', previous)
+        with self.assertRaisesRegex(ValueError, 'differing NOR offset 0x149000'):
             prepare(None, None, extended, extended, b'', b'', previous, b'x'*4096)
 
     def test_capability_extra_must_be_present_and_identical(self):

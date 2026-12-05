@@ -1,0 +1,130 @@
+#define HI3372_NATIVE_CONTROLLER_GROUP 1
+#include "peer_iso_group.c"
+#include <assert.h>
+
+enum scenario { SUCCESS, WRONG_ROLE, REQUEST_REFUSED, SET_TIMEOUT, FOREIGN_COMPLETION,
+                SET_REJECTED, WRONG_MEMBER, REMOVE_REJECTED, NO_RETIREMENT };
+static enum scenario mode;
+static const native_iso_callbacks *callbacks;
+static uint8_t node[68];
+static bool live;
+static unsigned host_retires, commands, clocks;
+
+unsigned osal_irq_lock(void) { return 0; }
+void osal_irq_restore(unsigned irq) { assert(!irq); }
+unsigned long osal_msleep(unsigned int ms) { assert(ms == 10); ++clocks; return 0; }
+const uint8_t *gle_dm_iso_get_group_info(uint8_t set, uint8_t type)
+{
+    return live && set == 8 && type == 0 ? node : NULL;
+}
+uint8_t *__real_gle_dm_iso_create_group_info(uint8_t set,uint8_t count,uint8_t type,uint8_t origin)
+{
+    assert(!live && set == 8 && count == 1 && type == 0 && origin == 0);
+    node[0]=set; node[1]=type; node[2]=origin; node[3]=count; live=true;
+    return node;
+}
+void __real_gle_dm_iso_rmv_group_info(uint8_t set,uint8_t type)
+{
+    assert(live && set == 8 && type == 0);
+    live=false;
+}
+uint32_t sle_iso_init_group(uint8_t type,uint8_t count,uint8_t *set,uint8_t *member)
+{
+    *set=8; *member=0;
+    assert(__wrap_gle_dm_iso_create_group_info(*set,count,type,0) == node);
+    return 0;
+}
+uint32_t sle_iso_deinit_group(uint8_t type,uint8_t set)
+{
+    ++host_retires;
+    __wrap_gle_dm_iso_rmv_group_info(set,type);
+    return 0;
+}
+errcode_t sle_get_connect_role(uint16_t conn,uint8_t *role)
+{
+    assert(conn == 1);
+    *role=mode==WRONG_ROLE ? 1 : SLE_LINK_ROLE_G;
+    return 0;
+}
+uint32_t sle_iso_register_callbacks(const native_iso_callbacks *table)
+{
+    assert(!callbacks && table->configured && table->removed);
+    callbacks=table;
+    return 0;
+}
+void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t length,uint32_t owner)
+{
+    assert(command && body && length && owner==7);
+    ++commands;
+}
+bool __real_gle_dm_iso_update_group_info(uint8_t *group,uint16_t handle,uint8_t count,const uint16_t *members)
+{
+    assert(group==node && count==1);
+    node[4]=(uint8_t)handle; node[5]=(uint8_t)(handle>>8);
+    node[18]=(uint8_t)members[0]; node[19]=(uint8_t)(members[0]>>8);
+    return true;
+}
+uint32_t sle_iso_set_group_param_v2(uint8_t type,uint8_t set,const native_group_profile *p,uint8_t count,
+                                   const native_member_profile *m)
+{
+    assert(callbacks && type==0 && set==8 && count==1 && p->tx_interval==10000 && p->rx_interval==10000);
+    assert(p->tx_latency==20 && p->rx_latency==20 && !p->allocation && !p->adaptation);
+    assert(!m->member && m->count==1 && m->qos->tx_max_sdu==320 && m->qos->rx_max_sdu==320);
+    assert(!m->qos->tx_rtn && !m->qos->rx_rtn);
+    if (mode==REQUEST_REFUSED) return 7;
+    uint8_t command[]={0,0,0,0,1,0x28};
+    const uint8_t body[]={8,0x10,0x27,0,0x10,0x27,0,0,0,0,20,0,20,0,1,1,0,0x40,1,0x40,1,0,0};
+    __wrap_gle_hci_cmd_send_proc(command,body,sizeof(body),7);
+    if (mode==SET_TIMEOUT) return 0;
+    if (mode==SET_REJECTED) {
+        __wrap_gle_dm_iso_rmv_group_info(set,type);
+        callbacks->configured(set,type,0,NULL,3);
+        return 0;
+    }
+    if (mode==FOREIGN_COMPLETION) {
+        callbacks->configured(9,type,1,NULL,0);
+        return 0;
+    }
+    uint16_t handle=0x105;
+    assert(__wrap_gle_dm_iso_update_group_info(node,0x99,1,&handle));
+    const native_group_member member={.parent=UINT16_MAX,.id=mode==WRONG_MEMBER ? 1 : 0};
+    callbacks->configured(set,type,1,&member,0);
+    return 0;
+}
+uint32_t sle_iso_remove_group(uint8_t type,uint8_t set)
+{
+    uint8_t command[]={0,0,0,0,4,0x28};
+    __wrap_gle_hci_cmd_send_proc(command,&set,1,7);
+    if (mode!=REMOVE_REJECTED && mode!=NO_RETIREMENT)
+        __wrap_gle_dm_iso_rmv_group_info(set,type);
+    callbacks->removed(set,type,mode==REMOVE_REJECTED ? 3 : 0);
+    return 0;
+}
+
+int main(int argc,char **argv)
+{
+    const char *cases[]={"ok","wrong-role","request-refused","set-timeout","foreign-completion",
+                         "set-rejected","wrong-member","remove-rejected","no-retirement"};
+    assert(argc==2);
+    unsigned index=0;
+    while (index<sizeof(cases)/sizeof(cases[0]) && strcmp(cases[index],argv[1])) ++index;
+    assert(index<sizeof(cases)/sizeof(cases[0]));
+    mode=(enum scenario)index;
+    audio_as_sle_qos qos={.set_id=8,.interval_us=10000,.transport_ms=20,.buffer_ms=40,.maximum_sdu=320};
+    assert(hi3372_peer_iso_group_reserve(7,1));
+    assert(!hi3372_peer_iso_group_program(8,1,&qos) && !commands);
+    bool programmed= mode==SUCCESS || mode==REMOVE_REJECTED || mode==NO_RETIREMENT;
+    assert(hi3372_peer_iso_group_program(7,1,&qos)==programmed);
+    assert(!hi3372_peer_iso_group_program(7,1,&qos));
+    assert(!hi3372_peer_iso_group_retire(7,0));
+    bool released=mode==SUCCESS || mode==WRONG_ROLE || mode==REQUEST_REFUSED || mode==WRONG_MEMBER;
+    assert(hi3372_peer_iso_group_retire(7,1)==released);
+    assert(!hi3372_peer_iso_group_retire(7,1));
+    assert(host_retires==(unsigned)(mode==WRONG_ROLE || mode==REQUEST_REFUSED));
+    assert(live != (released || mode==SET_REJECTED));
+    if (mode==SUCCESS) {
+        assert(commands==2 && controller.group_handle==0x99 && controller.member_handle==0x105);
+        assert(controller.set_len==23 && controller.set_wire[17]==0x40 && controller.remove_set==8);
+    }
+    if (mode==SET_TIMEOUT || mode==FOREIGN_COMPLETION || mode==NO_RETIREMENT) assert(clocks==50);
+}

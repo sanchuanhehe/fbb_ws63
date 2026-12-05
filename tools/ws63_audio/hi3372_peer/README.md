@@ -420,6 +420,39 @@ python3 "$peer/compare_native_parent.py" artifacts/ws63-audio/hi3372-peer-air-na
 
 方格 `loader_download.py --from-native-parent` 从已全读的 10 ms 父连接前任生成同一应用范围 `[0x2d000,0x149000)` 的安装和恢复包。`apply install --boot-out` 会执行 P2 写入及复位，输入须匹配固定候选和全区写前读回。309 使用已冻结的允许零组号候选，按既有流程独立比较完整应用范围。`observe_3372.py` 的只读组记录绑定具体候选 ELF，离线判读同时检查原生 Host 组、两条实际 AS 方法报文、父连接保护和真实 Host 清退。源运行和 IQ 采样均为零。读取结果及部署文件位于本轮 `artifacts/ws63-audio/` 目录。
 
+### 原厂 Controller 单播集合
+
+`build.py --native-controller-group` 在两条 PCM CONFIGURE 成功后调用原厂 v2 组参数及删除接口。需支持 `demo_bmic_rx` 的本机 SDK 和编译器。候选以独占的原厂 ISO 回调表收集命令体、异步完成及真实组删除。离线检查器 `compare_native_parent.py` 从该轮 UART、ELF 绑定的二进制记录和部署回执生成 JSON。它不访问设备。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+sdk=../hi3372/headset
+build=artifacts/ws63-audio/hi3372-peer-sdk-20261206/native-controller-group-309-r1
+trial=artifacts/ws63-audio/hi3372-peer-air-native-controller-20261206-r1
+python3 "$p/build.py" "$sdk" "$build" --native-controller-group -j 12
+PYTHONPATH=tools/ws63_audio python3 "$p/compare_native_parent.py" "$trial"
+PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s "$p" -p 'test*.py'
+```
+
+主机 C 复现需要 Clang、对应的方格 SDK 头文件和仓库 PCM 头文件。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+h=../hi3372/headset/include
+m=../hi3372/microphone/include/middleware/services/bts/sle
+c=src/application/ws63/ws63_audio
+test_dir=$(mktemp -d /tmp/ws63-3372-controller-test.XXXXXX)
+clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -I"$h" -I"$h/osal" -I"$m" -I"$c/core" -I"$c/include" \
+  "$p/test_peer_iso_controller.c" -o "$test_dir/test"
+for scenario in ok wrong-role request-refused set-timeout foreign-completion set-rejected wrong-member remove-rejected no-retirement
+do
+  ASAN_OPTIONS=detect_leaks=0 "$test_dir/test" "$scenario" || exit 1
+done
+```
+
+部署沿用 P2 签名 RAM loader 和本版固定清单。`loader_upload.py controller-extra` 只读新增扇区 `[0x149000,0x14a000)`，需要经原厂备份校验的精确比对文件。`loader_download.py --from-native-group … prepare` 需要上一版 B4 全区 `after.bin` 和新增扇区的原始 B4 回执，然后生成安装和恢复包。`apply install --boot-out` 对 `[0x2d000,0x14a000)` 写入前后完整比对，并在成功后重启。测试复用已读回的 309 应用，`observe_3372.py … --announcer-trial` 绑定 309 原部署。两板观察会复位，读取并恢复调试状态。实板样本与原始输入位置均记录在本轮 `plan.json`。
+
 ### 离线复核两端的主服务发现
 
 `compare_services.py` 使用 Python 3 标准库，仅读取试验目录。输入为 309 当次 `observe/` 的 UART、身份与广播触发回执，以及 Hi3372 签名版 `4de5f201…` 当次 `observed-3372/` 的三份 RAM 快照和回执。它核对两端回执、广播字节和连接地址，逐项给出配对与鉴权、信息交换、FIND 是否受理、原生完成状态和两个服务范围。WS63 向 Hi3372 发起的查询在反向单独列出。所有连接号均为板端本地值。工具不需要设备连接，无烧录、复位或状态变更。

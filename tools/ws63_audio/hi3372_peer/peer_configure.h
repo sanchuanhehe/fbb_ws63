@@ -14,4 +14,7 @@ void hi3372_configure_property_locked(uint8_t,uint16_t,native_property *,errcode
 void hi3372_configure_complete_locked(uint8_t,uint16_t,native_completion *,errcode_t);
 void hi3372_configure_read_locked(uint8_t,uint16_t,native_read *,errcode_t);
 void hi3372_configure_response(uint8_t,uint16_t,native_method *);
+#ifdef HI3372_NATIVE_CONTROLLER_GROUP
+bool hi3372_configured_duplex_qos(uint32_t,uint8_t,uint16_t,audio_as_sle_qos *);
+#endif
 #endif

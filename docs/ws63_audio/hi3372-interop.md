@@ -47,6 +47,19 @@ WS63 已统一 `audio_service_wire.c` 与 `audio_ws63_profile.c` 的 QoS 范围�
 
 2026-12-06 一轮实板通过，方格 G／309 T。实际 Host 分配集合 8、成员 0，`init_rc=0`、`creates=1`、`host_new=1`。309 在同一条保护位 `0x0f00`、Controller 实读 80 tick（10 ms）的父连接上接收两条 `8/0` 配置，AP1 和 AP2 的回执分别为 `01 01 01 00` 和 `01 01 02 00`。方格 `deinit_rc=0`、`removes=1`、`host_gone=1`、`wrong=0`。断开后 309 的 TM、HCI 各 33/33 退休，私有安全材料已清理。观察 30.008 秒，源运行 0 秒，OPEN、Controller 成员、正式 PCM 及 IQ 均为 0。独立判据见同轮 `independent-native-group-r1.json`。
 
+### 方格 Controller 集合参数和清退
+
+`--native-controller-group` 在 G 角色、原厂分配集合且双 AP 的 CONFIGURE 均返回成功后，复用同一份 PCM QoS 调用方格 `sle_iso_set_group_param_v2`。本轮 G/T 两方向均为 320 B／10 ms、20 ms 传输期限、RTN 0。实板准入、命令请求、Controller 完成、Host 句柄发布和清退各自取证。请求未交接时由原有 Host 路径回收。已交接且缺少确认时保留故障状态，不强制清除原厂对象。
+
+| 本机接口 | 证据与验证要求 |
+|---|---|
+| SDK ABI | 固定的 `demo_bmic_rx/libbth_gle.a` SHA-256 `b770a1dcf59fda2093624e87f38f586d2b53b0ee3ab387b4536d9034df330780`。`sle_srv_isom.c.obj::gle_set_iso_group_param_v2+0x4c..0x80` 读取双向周期、期限和两个模式。成员记录的 QoS 指针位于 RV32 偏移 4，双向最大 SDU 为 LE16，RTN 各 1 B。 |
+| Controller 请求 | `gle_aa_iso_con_ui.c.obj::gle_aa_ios_set_group_param_v2+0x18..0x68` 编排头和方向，`+0x78..0xba` 编排成员及其 QoS，`+0xea..0x106` 提交单播命令 `0x2801`。用只读 wrapper 复制本版原厂 Host 的 23 B 内部命令体。含第 14 字节的 profile 数，须与正式 DLI 标准字段单独核对，不能作为线上字节证据。 |
+| 集合完成 | 绑定本版 44 B ISO 回调表的首槽。匹配当前集合、类型、成员数和成员标识，要求状态 0。并从原厂成功更新后的同一节点采集集合句柄及成员句柄，原厂节点指针不跨回调保存。该句柄表示 Controller 组配置结果，成员同步状态另行验证。 |
+| 真正清退 | 已被 Controller 接受的集合走 `sle_iso_remove_group`，观察同一集合的 `0x2804` 请求、原厂完成回调和 Host 实际移除。此前仅 Host 预留的候选继续走 `sle_iso_deinit_group`。 |
+
+候选签名 `6f65fb87db6beaf3ffcda77546332e8c25f74cb3014f440fdca5cefbceab513b`，ELF `af42f7cee8df7f67c902f012805e86fe199d281a6292461e5c6356771057658d`。SDK 构建和签名通过，9 个 ASan／UBSan 主机用例覆盖成功、错误角色、请求拒绝、无完成、外来完成、Controller 拒绝、错误成员、移除失败和未观察到 Host 退休。主机用例执行实际 C，回调、原厂原语和时钟由夹具模拟。SDK 清单及构建记录位于 `artifacts/ws63-audio/hi3372-peer-sdk-20261206/native-controller-group-309-r1/`。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM

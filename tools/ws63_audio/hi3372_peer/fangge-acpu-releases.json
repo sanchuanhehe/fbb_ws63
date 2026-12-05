@@ -37,5 +37,10 @@
     "predecessor": "native-parent-10ms-r1",
     "signed_bytes": 1162576,
     "signed_sha256": "c64054de0265888b963f5fcddbb2355b7f96bda53e6f1e7d01d5c5e1b4d2b338"
+  },
+  "native-controller-group-309-r1": {
+    "predecessor": "native-iso-group-309-r2",
+    "signed_bytes": 1164848,
+    "signed_sha256": "6f65fb87db6beaf3ffcda77546332e8c25f74cb3014f440fdca5cefbceab513b"
   }
 }

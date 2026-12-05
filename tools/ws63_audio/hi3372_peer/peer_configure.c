@@ -188,15 +188,21 @@ static bool next(unsigned phase)
     osal_irq_restore(key);
     return live;
 }
+static bool configuration_qos(const audio_pcm_format *format, audio_as_sle_qos *qos)
+{
+    *qos=(audio_as_sle_qos){.interval_us=format->interval_us,.maximum_sdu=format->sdu_bytes,
+        .transport_ms=20,.buffer_ms=AUDIO_RECEIVE_CACHE_MS,.set_id=1,.group_id=1};
+#ifdef HI3372_NATIVE_ISO_GROUP
+    return hi3372_peer_iso_group_ids(record.generation,(uint16_t)record.conn,&qos->set_id,&qos->group_id);
+#else
+    return true;
+#endif
+}
 static audio_result configure_wire(uint8_t ap,uint8_t media,uint8_t request[80],uint16_t *length)
 {
     audio_pcm_format format=audio_pcm_16k(10000);
-    audio_as_sle_qos qos={.interval_us=format.interval_us,.maximum_sdu=format.sdu_bytes,
-        .transport_ms=20,.buffer_ms=AUDIO_RECEIVE_CACHE_MS,.set_id=1,.group_id=1};
-#ifdef HI3372_NATIVE_ISO_GROUP
-    if (!hi3372_peer_iso_group_ids(record.generation,(uint16_t)record.conn,&qos.set_id,&qos.group_id))
-        return AUDIO_E_STATE;
-#endif
+    audio_as_sle_qos qos;
+    if (!configuration_qos(&format,&qos)) return AUDIO_E_STATE;
     size_t encoded;
     audio_result r=audio_as_encode_pcm_configuration(&format,&qos,media,request+5,75,&encoded);
     if(r!=AUDIO_OK)return r;
@@ -281,5 +287,19 @@ void hi3372_configure_sink(uint32_t gen,uint8_t client,uint16_t conn,const audio
     }
     if(rc || sink_record.phase==SINK_CALL)sink_record.phase=SINK_FAILED;
     osal_irq_restore(key);
+}
+#endif
+
+#ifdef HI3372_NATIVE_CONTROLLER_GROUP
+bool hi3372_configured_duplex_qos(uint32_t gen,uint8_t client,uint16_t conn,audio_as_sle_qos *qos)
+{
+    unsigned key=osal_irq_lock();
+    bool accepted=record.active && record.phase==CONFIGURED && record.generation==gen &&
+        record.client==client && record.conn==conn && sink_record.phase==SINK_CONFIGURED &&
+        sink_record.generation==gen && sink_record.connection==conn &&
+        hi3372_configure_link_locked(gen,client,conn);
+    osal_irq_restore(key);
+    audio_pcm_format format=audio_pcm_16k(10000);
+    return accepted && configuration_qos(&format,qos);
 }
 #endif

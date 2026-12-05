@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from flash_span import SECTOR, START, check_readback, images, sha
-from loader_upload import APPLICATION_WINDOWS, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, SPAN
+from loader_upload import APPLICATION_WINDOWS, CAP_SPAN, CONFIG_SPAN, CONTROLLER_SPAN, SOURCE_SPAN, SPAN
 
 XIP = 0x70000000
 LOADER = "17bdfb240dc2e5b8ff5dbaa0c98b60adb1355c2ca467c6dfe03608a1775c8d03"
@@ -47,13 +47,14 @@ def package_image(package, image, window=SPAN):
     return image
 
 
-PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN}
+PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN}
 RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-309-r1",
-                    CONFIG_SPAN: "native-caps-309-r1", SOURCE_SPAN: "native-configure-source-309-r2"}
+                    CONFIG_SPAN: "native-caps-309-r1", SOURCE_SPAN: "native-configure-source-309-r2",
+                    CONTROLLER_SPAN: "native-iso-group-309-r2"}
 
 
 def release_spans(backup, candidate, predecessor, from_discover=False, from_caps=False, from_configure=False,
-                  from_source=False, from_duplex=False, from_native_parent=False):
+                  from_source=False, from_duplex=False, from_native_parent=False, from_native_group=False):
     profiles = json.loads(Path(__file__).with_name("fangge-acpu-releases.json").read_text())
     name = "native-connect-309-r1" if predecessor is None else "native-discover-309-r1"
     if from_discover:
@@ -77,11 +78,20 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
         required(predecessor is not None and not (from_discover or from_caps or from_configure or from_source or from_duplex),
                  "full signed 10 ms parent predecessor required")
         name = "native-iso-group-309-r2"
+    if from_native_group:
+        required(predecessor is not None and not any((from_discover, from_caps, from_configure, from_source,
+                                                      from_duplex, from_native_parent)),
+                 "full signed native Host group predecessor required")
+        name = "native-controller-group-309-r1"
     target = profiles[name]
     required(len(candidate) == target["signed_bytes"], "wrong signed release length")
     original, installed = images(backup, candidate, target["signed_sha256"])
     same_window = from_source or from_duplex or from_native_parent
-    window = SOURCE_SPAN if same_window or from_configure else CONFIG_SPAN if from_caps else CAP_SPAN if from_discover else SPAN
+    expected_windows = {"native-caps-309-r1": CAP_SPAN, "native-configure-source-309-r2": CONFIG_SPAN,
+                        "native-publish-source-309-r2": SOURCE_SPAN, "native-configure-sink-309-r2": SOURCE_SPAN,
+                        "native-parent-10ms-r1": SOURCE_SPAN, "native-iso-group-309-r2": SOURCE_SPAN,
+                        "native-controller-group-309-r1": CONTROLLER_SPAN}
+    window = expected_windows.get(name, SPAN)
     required(len(original) == window, "release differs from its fixed erase window")
     if predecessor is None:
         return original, installed
@@ -311,12 +321,14 @@ def main():
                         help="use the pinned duplex CONFIGURE → 10 ms native parent pair in the same 284 sectors")
     source.add_argument("--from-native-parent", type=Path, metavar="PREDECESSOR_SIGNED",
                         help="use the pinned 10 ms native parent → native group pair in the same 284 sectors")
+    source.add_argument("--from-native-group", type=Path, metavar="PREDECESSOR_SIGNED",
+                        help="use the pinned Host native group → Controller group pair with one extra sector")
     sub = p.add_subparsers(dest="command", required=True)
     build = sub.add_parser("prepare")
     build.add_argument("sdk", type=Path)
     build.add_argument("out", type=Path)
     build.add_argument("--predecessor-readback", type=Path, help="complete B4 export of the corresponding installed predecessor")
-    build.add_argument("--extension-readback", type=Path, help="current B4 export of exactly the extra 8192 bytes")
+    build.add_argument("--extension-readback", type=Path, help="current B4 export of exactly the added sectors")
     build.add_argument("--offline-only", action="store_true", help="prepare non-deployable capability packs pending B4 evidence")
     run = sub.add_parser("apply")
     run.add_argument("action", choices=("install", "restore"))
@@ -330,13 +342,14 @@ def main():
     reset.add_argument("out", type=Path)
     args = p.parse_args()
     candidate = args.candidate.read_bytes()
-    source_path = (args.from_native_parent or args.from_duplex or args.from_source or args.from_configure or
+    source_path = (args.from_native_group or args.from_native_parent or args.from_duplex or args.from_source or args.from_configure or
                    args.from_caps or args.from_discover or args.from_connect)
     predecessor = source_path.read_bytes() if source_path is not None else None
     original, installed = release_spans(args.backup.read_bytes(), candidate, predecessor,
                                         from_discover=bool(args.from_discover),from_caps=bool(args.from_caps),
                                         from_configure=bool(args.from_configure),from_source=bool(args.from_source),
-                                        from_duplex=bool(args.from_duplex),from_native_parent=bool(args.from_native_parent))
+                                        from_duplex=bool(args.from_duplex),from_native_parent=bool(args.from_native_parent),
+                                        from_native_group=bool(args.from_native_group))
     window = len(original)
     same_window_predecessor = ('native-parent-10ms-r1' if args.from_native_parent else
                                'native-configure-sink-309-r2' if args.from_duplex else

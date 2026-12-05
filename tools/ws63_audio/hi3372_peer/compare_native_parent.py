@@ -5,8 +5,8 @@ from pathlib import Path
 
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
-from observe_3372 import (DUPLEX_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_PARENT_SIGNED,
-                         native_group_record, native_parent_record)
+from observe_3372 import (DUPLEX_SIGNED, NATIVE_CONTROLLER_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_PARENT_SIGNED,
+                         native_controller_record, native_group_record, native_parent_record)
 from service_config_evidence import codec, metadata, qos
 
 
@@ -77,7 +77,7 @@ def inspect_auth(uart, parent):
     return dict(confirmed=True, outcome='sealed_protected_parent_and_clean_retirement', reports=reports)
 
 
-def inspect_group(uart, link, group):
+def inspect_group(uart, link, group, controller=False):
     summary = dict(confirmed=False, host_record=group)
     if not group['initialized']:
         return dict(summary, outcome='native_group_not_started')
@@ -102,9 +102,34 @@ def inspect_group(uart, link, group):
         if wire != expected or row.get('response') != bytes((1, 1, ap, 0)).hex():
             return dict(summary, outcome='configured_group_does_not_match_native_allocation')
     summary['both_configurations_match'] = True
-    if (group['phase'], group['deinit_rc'], group['removes'], group['host_gone']) != (4, 0, 1, 1):
+    deinit_rc = 0xffffffff if controller else 0
+    if (group['phase'], group['deinit_rc'], group['removes'], group['host_gone']) != (4, deinit_rc, 1, 1):
         return dict(summary, outcome='native_host_group_retirement_unverified')
     return dict(summary, confirmed=True, outcome='native_host_group_configured_and_retired')
+
+
+def inspect_controller(link, group, controller):
+    summary = dict(confirmed=False, record=controller, configured=False, retired=False)
+    if not controller['initialized']:
+        return dict(summary, outcome='controller_group_not_started')
+    if (controller['generation'], controller['connection']) != (link['generation'], link['local_conn']):
+        return dict(summary, outcome='controller_group_connection_mismatch')
+    if (controller['role_rc'], controller['role'], controller['register_rc']) != (0, 0, 0):
+        return dict(summary, outcome='controller_group_role_or_callback_setup_failed')
+    wire = bytearray.fromhex('08 102700 102700 00 00 00 1400 1400 01 01 00 4001 4001 00 00')
+    wire[0], wire[16] = group['set'], group['group']
+    if (controller['set_len'], controller['set_wire'], controller['conflict']) != (len(wire), wire.hex(), 0):
+        return dict(summary, outcome='controller_group_native_command_unverified')
+    if ((controller['set_rc'], controller['set_done'], controller['set_status'], controller['count'],
+         controller['member']) != (0, 1, 0, 1, group['group']) or controller['group_handle'] >= 0xffff
+            or controller['member_handle'] > 0xfff):
+        return dict(summary, outcome='controller_group_completion_unverified')
+    summary['configured'] = True
+    if ((controller['remove_rc'], controller['remove_done'], controller['remove_status'], controller['remove_len'],
+         controller['remove_set']) != (0, 1, 0, 1, group['set']) or
+            (group['phase'], group['deinit_rc'], group['removes'], group['host_gone']) != (4, 0xffffffff, 1, 1)):
+        return dict(summary, outcome='controller_group_removal_unverified')
+    return dict(summary, confirmed=True, retired=True, outcome='native_controller_group_programmed_and_retired')
 
 
 def verified_snapshot(directory, name, decode):
@@ -118,14 +143,18 @@ def verified_snapshot(directory, name, decode):
 def review(trial):
     plan = json.loads((trial/'plan.json').read_text())
     signed = plan['signed']
-    with_group = signed == NATIVE_GROUP_SIGNED
-    with_auth = signed in (NATIVE_PARENT_SIGNED, NATIVE_GROUP_SIGNED)
+    with_controller = signed == NATIVE_CONTROLLER_SIGNED
+    with_group = with_controller or signed == NATIVE_GROUP_SIGNED
+    with_auth = with_group or signed == NATIVE_PARENT_SIGNED
     audio = review_configuration(trial, signed if with_auth else DUPLEX_SIGNED)
     result = dict(confirmed=False, duplex_configuration=audio['confirmed'], source_seconds=0, rf_samples=0)
     fangge = trial/'observed-3372'
     if with_group:
         group = verified_snapshot(fangge, 'native-group', native_group_record)
         result['group'] = dict(confirmed=False, host_record=group, outcome='duplex_not_confirmed')
+    if with_controller:
+        controller = verified_snapshot(fangge, 'native-controller', native_controller_record)
+        result['controller'] = dict(confirmed=False, record=controller, outcome='duplex_not_confirmed')
     if not audio['confirmed']:
         if with_auth:
             uart = (trial/'observe/23121309.uart.bin').read_bytes()
@@ -142,7 +171,9 @@ def review(trial):
     uart = uart[receipt['reset_boundary']['offset']:]
     link = evidence['hi3372_to_ws63']
     if with_group:
-        result['group'] = inspect_group(uart, link, group)
+        result['group'] = inspect_group(uart, link, group, with_controller)
+    if with_controller and group['initialized'] and group['set'] in (8, 9, 10) and group['group'] == 0:
+        result['controller'] = inspect_controller(link, group, controller)
     result.update(inspect_parent(uart, evidence['ws63_to_hi3372']))
     if not with_auth or not result['confirmed']:
         return result
@@ -161,6 +192,10 @@ def review(trial):
     if with_group and result['confirmed']:
         result['confirmed'] = result['group']['confirmed']
         result['outcome'] = result['group']['outcome']
+    if with_controller and (result['confirmed'] or result['group'].get('both_configurations_match')):
+        result['confirmed'] = result['confirmed'] and result['controller']['confirmed']
+        if result['auth']['confirmed']:
+            result['outcome'] = result['controller']['outcome']
     return result
 
 
