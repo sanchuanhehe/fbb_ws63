@@ -8,7 +8,7 @@ static enum scenario mode;
 static const native_iso_callbacks *callbacks;
 static uint8_t node[68];
 static bool live;
-static unsigned host_retires, commands, completions, clocks;
+static unsigned host_retires, commands, completions, clocks, transport_calls, ingress_calls;
 
 unsigned osal_irq_lock(void) { return 0; }
 void osal_irq_restore(unsigned irq) { assert(!irq); }
@@ -59,12 +59,28 @@ void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t len
         const uint8_t standard[]={8,0x10,0x27,0,0x10,0x27,0,0,1,0,20,0,20,0,1,0,0x40,1,0x40,1,0,0};
         assert(length==sizeof(standard) && !memcmp(body,standard,sizeof(standard)));
     }
+    if (mode==SUCCESS || mode==SET_TIMEOUT) {
+        uint8_t frame[28]={0xa1,((uint8_t *)command)[4],0x28,(uint8_t)length,0};
+        memcpy(frame+5,body,length);
+        assert(__wrap_hci_data_send(frame,length+5)==0);
+    }
     ++commands;
 }
 void __real_gle_hci_command_remove(void *command,uint8_t *body,uint16_t length,uint32_t reason)
 {
     assert(command && (body || reason) && length);
     ++completions;
+}
+uint32_t __real_hci_data_send(const uint8_t *wire,uint16_t length)
+{
+    assert(wire && length>=6);
+    ++transport_calls;
+    return 0;
+}
+void __real_hci_tl_gle_recv_event_proc(uint32_t fsm,uint32_t event,native_event_message *message)
+{
+    assert(fsm==1 && event==2 && message);
+    ++ingress_calls;
 }
 bool __real_gle_dm_iso_update_group_info(uint8_t *group,uint16_t handle,uint8_t count,const uint16_t *members)
 {
@@ -156,6 +172,24 @@ int main(int argc,char **argv)
                controller.set_result.body[11]==9);
         assert(controller.remove_result.events==1 && controller.remove_result.reason==6 &&
                controller.remove_result.length==1 && !controller.remove_result.present);
+        assert(transport_calls==2 && controller.set_transport.calls==1 &&
+               controller.set_transport.returns==1 && controller.set_transport.length==27 &&
+               !controller.set_transport.first_rc && controller.set_transport.wire[13]==1 &&
+               controller.remove_transport.calls==1 && controller.remove_transport.wire[5]==8);
+    }
+    if (mode==SET_TIMEOUT) {
+        uint8_t raw[]={0x02,0xab,8,0,1,0x28,1,0,8,1,5,1};
+        native_event_message message={.begin=raw,.end=raw+sizeof(raw)-1};
+        __wrap_hci_tl_gle_recv_event_proc(1,2,&message);
+        assert(!controller.set_ingress.events);
+        message.end=raw+sizeof(raw);
+        __wrap_hci_tl_gle_recv_event_proc(1,2,&message);
+        uint8_t command[28]={[4]=1,[5]=0x28,[24]=8};
+        __wrap_gle_hci_command_remove(command,raw+4,8,0);
+        assert(ingress_calls==2 && completions==1 && controller.set_ingress.events==1 &&
+               controller.set_ingress.reason==0xab02 && controller.set_result.events==1 &&
+               !controller.set_done && record.phase==GROUP_FAULT && live);
+        assert(!hi3372_peer_iso_group_retire(7,1) && !controller.remove_transport.calls);
     }
     if (mode==SET_TIMEOUT || mode==FOREIGN_COMPLETION || mode==NO_RETIREMENT) assert(clocks==50);
 }

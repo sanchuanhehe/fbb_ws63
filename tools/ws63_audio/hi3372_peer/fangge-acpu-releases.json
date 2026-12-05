@@ -57,5 +57,10 @@
     "predecessor": "native-controller-group-309-r3",
     "signed_bytes": 1165184,
     "signed_sha256": "5e3d6d186debb37bdce8a1aa55cf389ad6a4ada6c80123eeed4529791410b00f"
+  },
+  "native-controller-group-309-r5": {
+    "predecessor": "native-controller-group-309-r4",
+    "signed_bytes": 1165536,
+    "signed_sha256": "66232d55a8d410c85b4ccbad8f64ecb601b312a7ae088b1d0b02b7251883e827"
   }
 }

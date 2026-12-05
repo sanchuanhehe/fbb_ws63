@@ -52,11 +52,25 @@ extern uint32_t sle_iso_remove_group(uint8_t, uint8_t);
 extern void __real_gle_hci_cmd_send_proc(void *, const uint8_t *, uint16_t, uint32_t);
 extern void __real_gle_hci_command_remove(void *, uint8_t *, uint16_t, uint32_t);
 extern bool __real_gle_dm_iso_update_group_info(uint8_t *, uint16_t, uint8_t, const uint16_t *);
+extern uint32_t __real_hci_data_send(const uint8_t *, uint16_t);
+
+/* recv_hci_data_buff_gle_event constructs this view for the original FSM
+ * receiver. Its buffer ends at one-past-end and starts with type and length. */
+typedef struct { uint32_t source; const uint8_t *begin, *end; } native_event_message;
+#if UINTPTR_MAX == UINT32_MAX
+_Static_assert(sizeof(native_event_message)==12, "RV32 native event message");
+#endif
+extern void __real_hci_tl_gle_recv_event_proc(uint32_t, uint32_t, native_event_message *);
 
 typedef struct {
     uint32_t events, reason, length, present;
     uint8_t body[12];
 } native_command_result;
+
+typedef struct {
+    uint32_t calls, length, returns, first_rc;
+    uint8_t wire[28];
+} native_transport_tx;
 
 static struct {
     uint32_t magic, version, size, generation, conn, role_rc, role, register_rc, set_rc, remove_rc;
@@ -66,12 +80,80 @@ static struct {
     uint32_t sent_len;
     uint8_t sent_wire[22];
     native_command_result set_result, remove_result;
+    native_transport_tx set_transport, remove_transport;
+    native_command_result set_ingress, remove_ingress;
 } controller __asm__("hi3372_pcm_iso_controller_record") __attribute__((used));
-_Static_assert(sizeof(controller)==192 && offsetof(typeof(controller),sent_len)==108 &&
+_Static_assert(sizeof(controller)==336 && offsetof(typeof(controller),sent_len)==108 &&
                offsetof(typeof(controller),set_result)==136 && sizeof(native_command_result)==28,
                "controller group receipt layout");
 
 static uint16_t read16(const uint8_t *data) { return (uint16_t)(data[0] | (uint16_t)(data[1] << 8)); }
+
+static void command_sample(native_command_result *sample, const uint8_t *body, uint16_t length, uint32_t reason)
+{
+    if (sample->events==UINT32_MAX) return;
+    if (!sample->events) {
+        sample->reason=reason;
+        sample->length=length;
+        sample->present=body!=NULL;
+        if (body) {
+            size_t copy=length<sizeof(sample->body)?length:sizeof(sample->body);
+            memcpy(sample->body,body,copy);
+        }
+    }
+    ++sample->events;
+}
+
+uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
+{
+    native_transport_tx *sample=NULL;
+    if (wire && length>=6 && wire[0]==0xa1 && read16(wire+3)==length-5) {
+        uint16_t opcode=read16(wire+1);
+        unsigned irq=osal_irq_lock();
+        if (wire[5]==record.set) {
+            if (opcode==0x2801 && controller.set_len) sample=&controller.set_transport;
+            if (opcode==0x2804 && controller.remove_len) sample=&controller.remove_transport;
+        }
+        if (sample && sample->calls!=UINT32_MAX) {
+            if (!sample->calls) {
+                sample->length=length;
+                size_t copy=length<sizeof(sample->wire)?length:sizeof(sample->wire);
+                memcpy(sample->wire,wire,copy);
+            }
+            ++sample->calls;
+        }
+        osal_irq_restore(irq);
+    }
+    uint32_t rc=__real_hci_data_send(wire,length);
+    if (sample) {
+        unsigned irq=osal_irq_lock();
+        if (sample->returns!=UINT32_MAX) {
+            if (!sample->returns) sample->first_rc=rc;
+            ++sample->returns;
+        }
+        osal_irq_restore(irq);
+    }
+    return rc;
+}
+
+void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_event_message *message)
+{
+    if (fsm && message && message->begin && (uintptr_t)message->end>=(uintptr_t)message->begin &&
+        (uintptr_t)message->end-(uintptr_t)message->begin>=6u) {
+        const uint8_t *wire=message->begin;
+        uint16_t length=read16(wire+2);
+        if (length>=2 && length==(uintptr_t)message->end-(uintptr_t)wire-4u) {
+            uint16_t opcode=read16(wire+4);
+            unsigned irq=osal_irq_lock();
+            if (opcode==0x2801 && controller.set_transport.calls)
+                command_sample(&controller.set_ingress,wire+4,length,read16(wire));
+            if (opcode==0x2804 && controller.remove_transport.calls)
+                command_sample(&controller.remove_ingress,wire+4,length,read16(wire));
+            osal_irq_restore(irq);
+        }
+    }
+    __real_hci_tl_gle_recv_event_proc(fsm,event,message);
+}
 
 void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t length, uint32_t reason)
 {
@@ -82,23 +164,14 @@ void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t len
         native_command_result *observed=NULL;
         /* +24 is the command owner installed by the original sender. */
         if (header[24]==record.set && !header[25] && !read16(header+26)) {
-            if (record.phase==GROUP_PROGRAMMING && controller.sent_len && opcode==0x2801)
+            /* Keep evidence after the application times out. One group
+             * attempt is allowed per boot. This path cannot reopen it. */
+            if (controller.sent_len && opcode==0x2801)
                 observed=&controller.set_result;
-            else if (record.phase==GROUP_RETIRING && controller.remove_len && opcode==0x2804)
+            else if (controller.remove_len && opcode==0x2804)
                 observed=&controller.remove_result;
         }
-        if (observed && observed->events!=UINT32_MAX) {
-            if (!observed->events) {
-                observed->reason=reason;
-                observed->length=length;
-                observed->present=payload!=NULL;
-                if (payload) {
-                    size_t copy=length<sizeof(observed->body)?length:sizeof(observed->body);
-                    memcpy(observed->body,payload,copy);
-                }
-            }
-            ++observed->events;
-        }
+        if (observed) command_sample(observed,payload,length,reason);
         osal_irq_restore(irq);
     }
     __real_gle_hci_command_remove(command,payload,length,reason);
@@ -193,7 +266,7 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
         return false;
 
     controller.magic=0x44474350;
-    controller.version=3;
+    controller.version=4;
     controller.size=sizeof(controller);
     controller.generation=generation;
     controller.conn=conn;

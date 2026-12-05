@@ -457,6 +457,8 @@ done
 
 同一部署入口还支持从修正版全区 B4 回读升级至原始完成观测版。其 192 B 记录另含 `set_result` 和 `remove_result`，报告首次匹配的原始事件长度、前 12 B、移除原因和总事件数。`prefix=null` 表示没有原始缓冲，`events=0` 表示观测点未命中。
 
+`native-controller-group-309-r5` 使用同一方式 1 和同一 285 扇区窗口。336 B 记录另保存 `set_transport`／`remove_transport` 的完整 A1 报文、原厂传输入口返回计数，以及 `set_ingress`／`remove_ingress` 的事件类型和有界前缀，超时后仍观察原命令删除。复用上述构建命令和 `--from-controller-group`，提供前任 r4 的签名应用及完整 B4 回执。读回脚本只接受对应 ELF，窗口结束后短暂停核读取并恢复运行。发送入口返回、DLI 入站、异步完成、成员句柄和集合删除报告独立结果；需逐项验证才通过。
+
 `test_controller_unpack.py` 可独立复现两个命令体在固定 BT 镜像中的解包差异，需要 Clang、LLD 和 `qemu-riscv32-static`。输入为该版本签名 BT 镜像，输出为三种输入的字段与解析结果。它不访问硬件。
 
 ```sh

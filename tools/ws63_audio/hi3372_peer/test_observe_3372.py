@@ -24,6 +24,20 @@ class NativeConnectionWindow(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'result presence'):
             o.native_controller_record(record)
 
+    def test_transport_snapshot_separates_request_return_and_ingress(self):
+        record = bytearray(336)
+        struct.pack_into('<III', record, 0, 0x44474350, 4, len(record))
+        wire = bytes.fromhex('a10128160008102700102700000100140014000100400140010000')
+        struct.pack_into('<IIII28s', record, 192, 1, len(wire), 1, 0, wire)
+        struct.pack_into('<IIII12s', record, 280, 1, 0x3001, 8, 1, bytes.fromhex('0128010008010101'))
+        decoded = o.native_controller_record(record)
+        self.assertEqual(decoded['set_transport'], dict(calls=1, length=len(wire), returns=1, status=0,
+                         wire=wire.hex(), truncated=False))
+        self.assertEqual(decoded['set_ingress'], dict(events=1, reason=0x3001, length=8,
+                         prefix='0128010008010101', truncated=False))
+        self.assertEqual(decoded['set_result']['events'], 0)
+        self.assertIsNone(decoded['remove_transport']['status'])
+
     def test_capability_release_binds_signed_bytes_tail_and_loader(self):
         sha = lambda data: hashlib.sha256(data).hexdigest()
         with tempfile.TemporaryDirectory() as tmp:

@@ -46,9 +46,12 @@ NATIVE_CONTROLLER_RESULT_ELF = 'e4428f2128974fb50636867c7218e61663a3bcb3e9d2b5d5
 NATIVE_CONTROLLER_RESULT_SIGNED = '349e13c467e1bf17ebbec0ee8405f90ad397f925bd0927b4909b43e86c052fa8'
 NATIVE_CONTROLLER_CROSS_ELF = '6cd007c29628a7a91f2b65afa670b79c437bad05abe5bec34f32149fb3cee746'
 NATIVE_CONTROLLER_CROSS_SIGNED = '5e3d6d186debb37bdce8a1aa55cf389ad6a4ada6c80123eeed4529791410b00f'
+NATIVE_CONTROLLER_TRANSPORT_ELF = '73b120dd471ceb7302ca8f1567ae0ca41408530d25d3014cf7ecdfd984e49fd9'
+NATIVE_CONTROLLER_TRANSPORT_SIGNED = '66232d55a8d410c85b4ccbad8f64ecb601b312a7ae088b1d0b02b7251883e827'
+CONTROLLER_CROSS_IMAGES = (NATIVE_CONTROLLER_CROSS_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED)
 CONTROLLER_IMAGES = (NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NATIVE_CONTROLLER_RESULT_SIGNED,
-                     NATIVE_CONTROLLER_CROSS_SIGNED)
-CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result')
+                     *CONTROLLER_CROSS_IMAGES)
+CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result', 'native-controller-transport')
 DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', *CONTROLLER_LAYOUTS)
 SOURCE_LAYOUTS = ('source-identity', *DUPLEX_LAYOUTS)
 CONFIGURATION_LAYOUTS = ('configuration', *SOURCE_LAYOUTS)
@@ -110,6 +113,10 @@ def service_release(elf):
         return ServiceRelease('native-controller-result', NATIVE_CONTROLLER_CROSS_SIGNED, 1165184,
             'c511bacfdf01829340c7bb946b7c92fe912f825433b3259e5ce2c1f2c4269426',
             '8d904eddd1104768a8858c4615e9e589b5d383b3a750e8dfff6c76a47d418385', 0x11d000)
+    if identity == NATIVE_CONTROLLER_TRANSPORT_ELF:
+        return ServiceRelease('native-controller-transport', NATIVE_CONTROLLER_TRANSPORT_SIGNED, 1165536,
+            '8d904eddd1104768a8858c4615e9e589b5d383b3a750e8dfff6c76a47d418385',
+            '85816bbefc0905dcd4bbc532e3c4df4d55477efae1019415a810e2fa86647b93', 0x11d000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -264,7 +271,8 @@ def native_group_record(data):
 
 def native_controller_record(data):
     layouts = {108: (1, struct.Struct('<21I23sB')), 136: (2, struct.Struct('<21I23sBI22s2x')),
-               192: (3, struct.Struct('<21I23sBI22s2x28s28s'))}
+               192: (3, struct.Struct('<21I23sBI22s2x28s28s')),
+               336: (4, struct.Struct('<21I23sBI22s2x28s28s44s44s28s28s'))}
     if len(data) not in layouts:
         raise ValueError('invalid native Controller snapshot size')
     version, layout = layouts[len(data)]
@@ -275,22 +283,32 @@ def native_controller_record(data):
               'set_len remove_len conflict set_wire remove_set').split()
     if version >= 2:
         fields.extend(('sent_len', 'sent_wire'))
-    if version == 3:
+    if version >= 3:
         fields.extend(('set_result', 'remove_result'))
+    if version >= 4:
+        fields.extend(('set_transport', 'remove_transport', 'set_ingress', 'remove_ingress'))
     result = dict(zip(fields, layout.unpack(data), strict=True))
     if (result['magic'], result['version'], result['size']) != (0x44474350, version, layout.size):
         raise ValueError('invalid native Controller snapshot header')
     result['set_wire'] = result['set_wire'].hex()
     if version >= 2:
         result['sent_wire'] = result['sent_wire'].hex()
-    if version == 3:
-        for name in ('set_result', 'remove_result'):
+    if version >= 3:
+        snapshots = ('set_result', 'remove_result')
+        if version >= 4:
+            snapshots += ('set_ingress', 'remove_ingress')
+        for name in snapshots:
             events, reason, length, present, body = struct.unpack('<IIII12s', result[name])
             if present not in (0, 1):
                 raise ValueError('invalid native Controller result presence')
             result[name] = dict(events=events, reason=reason, length=length,
                                 prefix=body[:min(length, len(body))].hex() if present else None,
                                 truncated=bool(present and length > len(body)))
+    if version >= 4:
+        for name in ('set_transport', 'remove_transport'):
+            calls, length, returns, status, wire = struct.unpack('<IIII28s', result[name])
+            result[name] = dict(calls=calls, length=length, returns=returns, status=status if returns else None,
+                                wire=wire[:length].hex(), truncated=length>len(wire))
     return dict(initialized=True, **result)
 
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
-from observe_3372 import (CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_CROSS_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_PARENT_SIGNED,
+from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_PARENT_SIGNED,
                          native_controller_record, native_group_record, native_parent_record)
 from service_config_evidence import codec, metadata, qos
 
@@ -122,6 +122,8 @@ def native_command_result(record, opcode):
             result['returned_set'] = prefix[4]
         if opcode == 0x2801 and len(prefix) >= 6:
             result['returned_member_count'] = prefix[5]
+            if prefix[3] == 0 and prefix[5] == 1 and record['length'] == len(prefix) == 8:
+                result['returned_member_handle'] = int.from_bytes(prefix[6:8], 'little')
         return result
     # The Command Status path forwards the on-wire status as argument 4.
     # Its host-made buffer stores that status followed by the 0x00ee marker.
@@ -131,16 +133,21 @@ def native_command_result(record, opcode):
     return dict(outcome='unclassified_retirement', reason=reason)
 
 
-def inspect_controller(link, group, controller, allocation=0):
+def controller_receipt(group, controller):
     summary = dict(confirmed=False, record=controller, configured=False, retired=False,
-                   host_node_removed=(group['removes'], group['host_gone']) == (1, 1))
+                   host_node_removed=(group.get('removes'), group.get('host_gone')) == (1, 1))
+    if controller.get('version', 1) >= 3:
+        summary['raw_set'] = native_command_result(controller['set_result'], 0x2801)
+        summary['raw_remove'] = native_command_result(controller['remove_result'], 0x2804)
+    return summary
+
+
+def inspect_controller(link, group, controller, allocation=0):
+    summary = controller_receipt(group, controller)
     if not controller['initialized']:
         return dict(summary, outcome='controller_group_not_started')
     if (controller['generation'], controller['connection']) != (link['generation'], link['local_conn']):
         return dict(summary, outcome='controller_group_connection_mismatch')
-    if controller.get('version', 1) >= 3:
-        summary['raw_set'] = native_command_result(controller['set_result'], 0x2801)
-        summary['raw_remove'] = native_command_result(controller['remove_result'], 0x2804)
     if (controller['role_rc'], controller['role'], controller['register_rc']) != (0, 0, 0):
         return dict(summary, outcome='controller_group_role_or_callback_setup_failed')
     wire = bytearray.fromhex('08 102700 102700 00 00 00 1400 1400 01 01 00 4001 4001 00 00')
@@ -151,15 +158,35 @@ def inspect_controller(link, group, controller, allocation=0):
         del wire[14]
         if (controller['sent_len'], controller['sent_wire']) != (len(wire), wire.hex()):
             return dict(summary, outcome='controller_group_forwarded_command_unverified')
+        if controller.get('version', 1) >= 4:
+            tx = controller['set_transport']
+            framed = bytes((0xa1, 0x01, 0x28, len(wire), 0)) + wire
+            if (tx['calls'], tx['length'], tx['returns'], tx['status'], tx['wire']) != (
+                    1, len(framed), 1, 0, framed.hex()):
+                return dict(summary, outcome='controller_group_transport_send_unverified')
     if ((controller['set_rc'], controller['set_done'], controller['set_status'], controller['count'],
          controller['member']) != (0, 1, 0, 1, group['group']) or controller['group_handle'] >= 0xffff
             or controller['member_handle'] > 0xfff):
         return dict(summary, outcome='controller_group_completion_unverified')
+    if 'raw_set' in summary:
+        raw = summary['raw_set']
+        if (raw.get('outcome'), raw.get('status'), raw.get('returned_set'), raw.get('returned_member_handle')) != (
+                'command_complete', 0, group['set'], controller['member_handle']):
+            return dict(summary, outcome='controller_group_raw_completion_unverified')
     summary['configured'] = True
     if ((controller['remove_rc'], controller['remove_done'], controller['remove_status'], controller['remove_len'],
          controller['remove_set']) != (0, 1, 0, 1, group['set']) or
             (group['phase'], group['deinit_rc'], group['removes'], group['host_gone']) != (4, 0xffffffff, 1, 1)):
         return dict(summary, outcome='controller_group_removal_unverified')
+    if 'raw_remove' in summary:
+        raw = summary['raw_remove']
+        if (raw.get('outcome'), raw.get('status'), raw.get('returned_set')) != ('command_complete', 0, group['set']):
+            return dict(summary, outcome='controller_group_raw_removal_unverified')
+    if controller.get('version', 1) >= 4:
+        tx = controller['remove_transport']
+        framed = bytes((0xa1, 0x04, 0x28, 1, 0, group['set']))
+        if (tx['calls'], tx['length'], tx['returns'], tx['status'], tx['wire']) != (1, 6, 1, 0, framed.hex()):
+            return dict(summary, outcome='controller_group_removal_transport_send_unverified')
     return dict(summary, confirmed=True, retired=True, outcome='native_controller_group_programmed_and_retired')
 
 
@@ -178,14 +205,15 @@ def review(trial):
     with_group = with_controller or signed == NATIVE_GROUP_SIGNED
     with_auth = with_group or signed == NATIVE_PARENT_SIGNED
     audio = review_configuration(trial, signed if with_auth else DUPLEX_SIGNED)
-    result = dict(confirmed=False, duplex_configuration=audio['confirmed'], source_seconds=0, rf_samples=0)
+    result = dict(confirmed=False, duplex_configuration=audio['confirmed'],
+                  duplex_lifetime_outcome=audio['outcome'], source_seconds=0, rf_samples=0)
     fangge = trial/'observed-3372'
     if with_group:
         group = verified_snapshot(fangge, 'native-group', native_group_record)
         result['group'] = dict(confirmed=False, host_record=group, outcome='duplex_not_confirmed')
     if with_controller:
         controller = verified_snapshot(fangge, 'native-controller', native_controller_record)
-        result['controller'] = dict(confirmed=False, record=controller, outcome='duplex_not_confirmed')
+        result['controller'] = dict(controller_receipt(group, controller), outcome='duplex_not_confirmed')
     if not audio['confirmed']:
         if with_auth:
             uart = (trial/'observe/23121309.uart.bin').read_bytes()
@@ -204,7 +232,7 @@ def review(trial):
     if with_group:
         result['group'] = inspect_group(uart, link, group, with_controller)
     if with_controller and group['initialized'] and group['set'] in (8, 9, 10) and group['group'] == 0:
-        result['controller'] = inspect_controller(link, group, controller, int(signed == NATIVE_CONTROLLER_CROSS_SIGNED))
+        result['controller'] = inspect_controller(link, group, controller, int(signed in CONTROLLER_CROSS_IMAGES))
     result.update(inspect_parent(uart, evidence['ws63_to_hi3372']))
     if not with_auth or not result['confirmed']:
         return result

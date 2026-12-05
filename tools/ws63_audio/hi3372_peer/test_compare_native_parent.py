@@ -96,3 +96,20 @@ class TestNativeParent(unittest.TestCase):
         cross = {key: fixed[key][:16] + '01' + fixed[key][18:] for key in ('set_wire', 'sent_wire')}
         self.assertTrue(inspect_controller(link, group, dict(fixed, **cross), allocation=1)['confirmed'])
         self.assertFalse(inspect_controller(link, group, fixed, allocation=1)['configured'])
+        cross = dict(fixed, **cross, version=3)
+        set_result = dict(events=1, reason=0, length=8, prefix='0128010008010101')
+        remove_result = dict(events=1, reason=0, length=5, prefix='0428010008')
+        cross.update(set_result=set_result, remove_result=remove_result)
+        self.assertTrue(inspect_controller(link, group, cross, allocation=1)['confirmed'])
+        invalid_handle = dict(cross, set_result=dict(set_result, prefix='0128010008010001'))
+        self.assertEqual(inspect_controller(link, group, invalid_handle, allocation=1)['outcome'],
+                         'controller_group_raw_completion_unverified')
+        invalid_remove = dict(cross, remove_result=dict(remove_result, prefix='042801000a'))
+        self.assertEqual(inspect_controller(link, group, invalid_remove, allocation=1)['outcome'],
+                         'controller_group_raw_removal_unverified')
+        tx = dict(calls=1, length=27, returns=1, status=0, wire='a101281600'+cross['sent_wire'])
+        cross.update(version=4, set_transport=tx,
+                     remove_transport=dict(calls=1, length=6, returns=1, status=0, wire='a10428010008'))
+        self.assertTrue(inspect_controller(link, group, cross, allocation=1)['confirmed'])
+        self.assertFalse(inspect_controller(link, group, dict(cross, set_transport=dict(tx, returns=0)),
+                                            allocation=1)['confirmed'])
