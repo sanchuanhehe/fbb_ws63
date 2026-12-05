@@ -109,3 +109,31 @@ sha256sum "$libs/libbth_gle.a" "$libs/libsle_service.a"
 - 收发执行都依赖实时安全状态。SSF 所有者从当前连接的安全事件提供授权状态。Host 容量不足、DLI 分片、未证实的 Controller codec、旧会话回调和停止后复用由相应里程碑另行验收。
 
 完整 SDK 的可复现构建、主机测试和最终 ELF 调用检查见工具 README。在实板收到标准方法、正常建链与原始路径完成前还不能触发业务收发。验证对端需要自身完成相同 PCM 配置、加密状态、对应方向路径和 START，再在正式回调核对序号、逐字节内容及实际消费。
+
+## 方格 Hi3372 的 ACB 建链参数从哪里来
+
+适用镜像为 `artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-discover-309-r1/` 中的 r7。签名 SHA-256 为 `4de5f201b56678b218af8531f6695e86d632f067d9382c0952f102452b4d94f9`，ELF 为 `ca9b27ddb0381dbbf77ec54a7466ee938574d988288fc40d919d731eb2578372`。该目录的 manifest 固定了耳机 SDK 的 `libbth_gle.a`、BT 镜像，以及构建中使用的麦克风 SDK 连接管理头文件。
+
+| 入口 | 源码或已链接指令中的行为 |
+|---|---|
+| `peer.c:start_seek` | 初始主动发现设置 1M、查询间隔和窗口各 800。发现停止后，应用凭选中的公开地址调用 `sle_connect_remote_device`。该调用另有一套建链参数。 |
+| `gle_hci_connect_param_init@7010ea00` | Host RAM 对象 `g_hci_connect_param` 的 27 B 初值由多个小端存储指令写入。过滤策略为 0，GT 协商字节为 1，initiate_phys 为 1，建链扫描间隔／窗口均为 32，最小／最大周期均为 100，监督超时为 508。数值为程序初始化时的原始计数。 |
+| `bs_get_default_conn_param@7012d78a` | 产品层可按最大连接数选择 14 B 表项。签名应用的偏移 `0x117876` 起依次为 1v2、1v4、1v8，对应最小／最大周期 80/80、320/320、640/640，扫描间隔／窗口均 32，超时均 508。产品层再按工作角色写 GT 值 2 或 3。`bs_set_default_all_param@7012e252` 会调用公开 setter。该产品分支在本轮是否执行，现有回调无记录。 |
+| `gle_access_link_establish_request@70110f68` | 默认分支在 `70110fa8` 调用 getter、复制 27 B，填入指定对端，在 `70110fec` 调用 HCI 发送。版本核查可沿公开 setter `70121fe4`、13 B 内部请求及 `gle_set_hci_default_connect_param@7010eabe` 的逐字段映射复算。实际下交值仍需在当前事务中取证。 |
+
+T/XS 10003-2025 §8.4.1 对 0x1401 的查询间隔、窗口及事件组周期规定 0.125 ms 单位，超时单位为 10 ms。Hi3372 头文件 `sle_device_discovery.h` 对某些广播参数结构的连接间隔另写 0.25 ms；`sle_connection_manager.h` 的默认连接结构对此未注明单位。上表保留本库原始计数。可用已解码的同版 DLI 请求确认字段对应关系后换算。§9.1.14 的 0x0015 成功完成事件提供实际 G/T、事件组周期、T 节点延迟及超时。连接扫描窗口属于发起方查询参数。
+
+在 `hi3372-peer-air-server-ssap-20261205-r1` 的单次窗口里，两板上报连接回调后均以 `0x1c` 断开。Hi3372 指定公开头定义其为 `SLE_ESTABLISH_CONNECT_FAIL`。方格端 `observed-3372/services.json` 的 Exchange 状态为 2、配对和发现均未开始。309 的 `observe/23121309.uart.bin` 记录其申请值 80、500。方格 `connection.bin` 仅记录连接句柄、对端、连接／配对状态与断开原因；当轮未取得实际周期、窗口或 G/T。该原因码的粒度不足以定位到某个时间参数。
+
+后续可在方格已退休的观察窗口读取 getter `7010eb22` 所指配置的非敏感字段。匹配本 ELF 时，过滤策略取 `60005ed8` 处 1 B，GT、PHY、扫描间隔／窗口及最小／最大周期取 `60005ee1` 起 10 B，超时取 `60005eed` 起 2 B。此读数表明读数时刻的 Host 默认值。若需证明本次生效值，在建链阶段按同一代次和句柄有界保存命令与对应完成事件，离线解码。实际库 `sle_srv_cm.c.obj:sle_get_connect_role` 依句柄查活动列表，只拷出一字节角色；可以在后续固件的活动窗口使用。`connect_param_update_cb` 的成功回调给出更新后的 `interval/latency/supervision`，触发条件是参数更新。本轮连接状态回调没有这些字段。
+
+以下命令从仓库根目录复核上述 ELF 的静态证据。
+
+```sh
+a=artifacts/ws63-audio/hi3372-peer-sdk-20261205/native-discover-309-r1
+od=../hi3372/headset/tools/bin/compiler/bisheng_25_09_1/BiSheng-llvm-15.0.4-riscv-x86-linux-25.09.1/bin/llvm-objdump
+sha256sum "$a/application_signed.bin" "$a/application.elf"
+"$od" -d --no-show-raw-insn --start-address=0x7010ea00 --stop-address=0x7010eb30 "$a/application.elf"
+"$od" -d --no-show-raw-insn --start-address=0x70110f68 --stop-address=0x7011100c "$a/application.elf"
+od -An -tx1 -j $((0x117876)) -N 42 "$a/application_signed.bin"
+```
