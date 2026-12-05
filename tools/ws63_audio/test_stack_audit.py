@@ -183,6 +183,12 @@ class StackAuditTest(unittest.TestCase):
             [choose,worker,full])
         self.assertEqual(radio_anchor_path(rows+[dict(name=worker,edges=[dict(symbol=small)])],path),
             [choose,worker,small])
+        wrapper='ws63_service_update_submit_periodic'
+        submit='ws63_service_timing_submit_periodic'
+        linked=[dict(name='body_submit',edges=[dict(symbol=wrapper)]),
+                dict(name=wrapper,edges=[dict(symbol=submit)])]
+        self.assertEqual(radio_anchor_path(linked,['body_submit',submit]),['body_submit',wrapper,submit])
+        self.assertEqual(radio_anchor_path(linked[:1],['body_submit',submit]),['body_submit',submit])
 
     def test_deadline_clock_tx_and_ordinary_paths_have_distinct_owner_calls(self):
         tx=['ws63_service_timing_submit','ws63_native_llcp_task_clock','ws63_native_clock_latch']

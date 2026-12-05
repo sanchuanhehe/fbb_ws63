@@ -331,11 +331,14 @@ def radio_anchor_path(rows,path):
     aliases={n:n+suffix for n,suffix in (
         ('audio_iob_collect_at','_origin'),('audio_iob_collect_select','_origin'),
         ('audio_iob_collect_next_receive','_origin'),('audio_iob_periodic_identify','_at'))}
+    update_owner={'ws63_service_timing_submit':'ws63_service_update_submit',
+                  'ws63_service_timing_submit_periodic':'ws63_service_update_submit_periodic'}
     def calls(c,t):return any(e['symbol']==t for e in lookup.get(c,{}).get('edges',[]))
     for name in path:
-        if name=='ws63_service_timing_submit' and result and not calls(result[-1],name) and \
-           calls(result[-1],'ws63_service_update_submit') and calls('ws63_service_update_submit',name):
-            result.append('ws63_service_update_submit')
+        owner=update_owner.get(name)
+        if owner and result and not calls(result[-1],name) and \
+           calls(result[-1],owner) and calls(owner,name):
+            result.append(owner)
         if name=='audio_radio_task_project':
             target='audio_radio_task_project3' if result and calls(result[-1],'audio_radio_task_project3') else name
             result.append(target)
