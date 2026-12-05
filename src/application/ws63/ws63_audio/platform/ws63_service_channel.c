@@ -1965,12 +1965,15 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
             r=radio_poll(s);if(r!=AUDIO_OK)return r;
             if(!s->radio_lost) {
                 WS63_HOST_STAGE(WS63_STAGE_PERIODIC);
+#if defined(WS63_AUDIO_PCM_RX_ENTRY) && defined(WS63_AUDIO_PCM_SOURCE_TIMER)
+                unsigned held=s->rx.stats.used;
+#endif
                 r=s->rx.timed?audio_periodic_poll_timed(&s->rx):audio_periodic_poll(&s->rx,now);
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
                 if(s->rx.timed)receive_failures(s);
 #endif
 #if defined(WS63_AUDIO_PCM_RX_ENTRY) && defined(WS63_AUDIO_PCM_SOURCE_TIMER)
-                if(r==AUDIO_OK && s->rx_cover_pending)
+                if(r==AUDIO_OK && (s->rx_cover_pending || (s->rx.stats.used && s->rx.stats.used<held)))
                     r=cover_rx_after_poll(s,WS63_RX_WAKE_RETRY);
 #endif
                 if(r!=AUDIO_OK)return fail(s,r);
@@ -2151,6 +2154,9 @@ static __attribute__((noinline)) audio_result due_owned(ws63_service_channel *s,
 #endif
     ++DUE_COUNT(runs);
     uint32_t delivered=s->rx.stats.delivered,late=s->rx.timing.late,incomplete=s->rx.timing.incomplete;
+#if defined(WS63_AUDIO_PCM_RX_ENTRY) && defined(WS63_AUDIO_PCM_SOURCE_TIMER)
+    unsigned held=s->rx.stats.used;
+#endif
     r=audio_periodic_poll_timed(&s->rx); /* actual current clock and unchanged deadline */
 #ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE
     due_guard_stamp(&s->due_guard);
@@ -2161,6 +2167,13 @@ static __attribute__((noinline)) audio_result due_owned(ws63_service_channel *s,
 #undef DUE_COUNT
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     receive_failures(s);
+#endif
+#if defined(WS63_AUDIO_PCM_RX_ENTRY) && defined(WS63_AUDIO_PCM_SOURCE_TIMER)
+    /* The previous earliest slot could have been covered exactly, with no
+     * pending retry. Once it leaves the assembler, cover the next held
+     * target before returning to unrelated work or dispatching public RX. */
+    if(r==AUDIO_OK && s->rx.stats.used && s->rx.stats.used<held)
+        r=cover_rx_after_poll(s,WS63_RX_WAKE_RETRY);
 #endif
     DUE_RETURN(r==AUDIO_OK?r:fail(s,r));
 #undef DUE_RETURN

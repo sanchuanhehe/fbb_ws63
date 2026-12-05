@@ -3,7 +3,7 @@
 #define main retained_body_periodic_model
 #include "test_body_periodic_channel.c"
 #undef main
-static unsigned callback_stop,slow_callback;
+static unsigned callback_stop,slow_callback,ordinary_callback;
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
 #include "ws63_native_deadline.h"
 static unsigned covered,covered_full,recovered,earlier_host_arm;
@@ -27,7 +27,8 @@ audio_result ws63_native_deadline_cover_rx(uint32_t stream_generation,uint64_t d
 static void task_rx(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *i)
 {
     app_rx(u,h,p,i);
-    assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_E_CONTEXT);
+    if(ordinary_callback)assert(!channel.body_task_service.running);
+    else assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_E_CONTEXT);
     if(slow_callback)now+=3000; /* bounded adversarial task callback, not a clock calibration */
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
     if(callback_stop)channel.rx_cover_pending=1; /* test STOP with already deferred timer work */
@@ -140,6 +141,17 @@ int main(int argc,char **argv)
         assert(ws63_service_channel_body_task_service(&channel,3)==AUDIO_OK && received==cycle);
         assert(channel.due_priority.checks==guard_checks && channel.body_task_service.ready_future>0);
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        /* An already held successor did not acquire separate coverage while
+         * the first target was the earliest RX slot. Seed it at the timed
+         * assembler boundary using the same bytes and the next absolute slot. */
+        uint64_t successor_due=due+10000u;
+        if(cycle) {
+            assert(audio_periodic_push_timed(&channel.rx,generation,sequence+1u,owned_body+3u,320,
+                successor_due,successor_due+2000u)==AUDIO_OK);
+            assert(channel.rx.stats.used==2 && covered_due==due && !channel.rx_cover_pending);
+        }
+#endif
         now=due;channel.parent_update_pending=1;
         assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);channel.parent_update_pending=0;
         owner.queued=1;assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);owner.queued=0;
@@ -154,8 +166,22 @@ int main(int argc,char **argv)
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
         delivery_boundary=2u+cycle;
 #endif
-        assert(ws63_service_channel_body_task_service(&channel,delivery_boundary)==AUDIO_OK && received==cycle+1u && ordinary_polls==polls);
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        if(cycle && !callback_stop) {
+            assert(ws63_service_channel_poll(&channel)==AUDIO_OK && received==cycle && ordinary_polls==polls+1u);
+            ordinary_callback=1;
+            assert(audio_backend_poll_rx(&core,generation)==AUDIO_OK && received==cycle+1u);
+            ordinary_callback=0;
+        } else
+#endif
+            assert(ws63_service_channel_body_task_service(&channel,delivery_boundary)==AUDIO_OK && received==cycle+1u && ordinary_polls==polls);
         assert(core.stats.rx_task_delivered==cycle+1u && !channel.body_task_service.running && channel.body_task_service.errors==expected_service_errors);
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        if(cycle) {
+            assert(channel.rx.stats.used==!callback_stop && covered_due==successor_due && recovered==3);
+            assert(now<successor_due && !channel.rx_cover_pending);
+        }
+#endif
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
         assert(model_child_secure_checks>secure_checks && channel.body_task_service.ready_due>=cycle+1u);
 #endif
@@ -183,7 +209,7 @@ int main(int argc,char **argv)
         assert(audio_backend_complete(&core,stop_gen,stop_token,AUDIO_OK)==AUDIO_OK && audio_poll(&core)==AUDIO_OK);
         assert(core.state==AUDIO_READY && tx_live && tx_paused && core.stats.credits==2 && !core.stats.rx_used);
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
-        assert(!channel.rx_cover_pending && recovered==cycle+1);
+        assert(!channel.rx_cover_pending && recovered==cycle+1+cycle);
 #endif
     }
     method(&owner,AUDIO_AS_RELEASE,0);assert(ws63_service_channel_poll(&channel)==AUDIO_E_BUSY && channel.native.owned);

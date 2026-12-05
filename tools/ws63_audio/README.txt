@@ -142,6 +142,14 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
   on archived rounds must write outside sealed evidence. Runtime dispatch may
   come from this round's explicit runtime_paths or the original archived layout.
 
+2026-12-06 held RX successor timer coverage
+  With the existing bounded RX entry and separate source timer, the signed
+  build now marks pcm_rx_cover_advance_version=1. The source timer link audit
+  checks the call after timed dispatch separately from the older retry before
+  dispatch. Pass rx_advance=False with archived pre-change ELF inputs. The
+  DEADLINE_RX_ENTRY retry total includes the successor arm in this new build.
+  Counters and link checks do not report application delivery or RF.
+
 2026-11-24 source owner actual serialized-relay integration (default OFF)
   Add --pcm-source-owner to the exact retained normal-STOP/PSK4M BODY recipe.
   Same pending borrow, priorities, PCM/radio/deadlines/credit; not concurrency

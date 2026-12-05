@@ -2809,11 +2809,11 @@ def main():
             (out/'source-preclaim-trace-link-audit.json').write_text(json.dumps(preclaim_trace_linked(out,irq=a.pcm_preclaim_irq),indent=2)+'\n')
         if a.pcm_source_timer:
             from relay_source_evidence import source_timer_linked
+            guarded_rx=a.pcm_rx_entry and (a.pcm_due_priority or a.pcm_body_task_service)
             (out/'source-timer-link-audit.json').write_text(json.dumps(
                 source_timer_linked(disassembly,out,prearm=a.pcm_source_wake_once,
                     cadence=a.pcm_source_wake_once,rx_entry=a.pcm_rx_entry,rx_full=a.pcm_rx_entry,
-                    rx_retry=a.pcm_rx_entry,rx_guarded_retry=a.pcm_rx_entry and
-                        (a.pcm_due_priority or a.pcm_body_task_service)),indent=2)+'\n')
+                    rx_retry=a.pcm_rx_entry,rx_guarded_retry=guarded_rx,rx_advance=guarded_rx),indent=2)+'\n')
         if a.pcm_source_handoff:
             from source_handoff_evidence import linked
             (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out,internal=a.pcm_internal_handoff),indent=2)+'\n')
@@ -3134,7 +3134,7 @@ def main():
         'pcm_preclaim_trace_version':int(a.pcm_preclaim_trace),
         'pcm_preclaim_irq_version':3 if a.pcm_preclaim_irq else 0,
         'pcm_source_timer_version':3 if a.pcm_source_wake_once else int(a.pcm_source_timer),
-        **({'pcm_rx_entry_wake_version':1,'pcm_rx_cover_retry_version':1}
+        **({'pcm_rx_entry_wake_version':1,'pcm_rx_cover_retry_version':1,'pcm_rx_cover_advance_version':1}
            if a.pcm_source_timer and a.pcm_rx_entry else {}),
         **({'pcm_body_prepared_view_version':2} if a.pcm_body_periodic else {}),
         **({'pcm_collect_opening_reuse_version':2} if a.pcm_service_timing else {}),

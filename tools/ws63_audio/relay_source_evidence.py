@@ -310,7 +310,7 @@ def _timer_create_sites(body):
 
 
 def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=False,rx_full=False,
-        rx_retry=False,rx_guarded_retry=False):
+        rx_retry=False,rx_guarded_retry=False,rx_advance=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _reachable,_sites
     from wake_budget_evidence import logical_tail_sites
@@ -325,6 +325,8 @@ def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=Fal
         names+=('work','cover_rx_after_poll','ws63_native_channel_poll','ws63_native_channel_work')
     if (rx_retry and not rx_full) or (rx_guarded_retry and not rx_retry):
         raise ValueError('RX retry requires ordinary RX wake coverage')
+    if rx_advance and not rx_guarded_retry:
+        raise ValueError('successor coverage requires the guarded RX checkpoint')
     if rx_guarded_retry:names+=('due_owned',)
     selected=selected_functions(image_layout(build),assembly,names)
     def calls(function,target):
@@ -387,11 +389,16 @@ def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=Fal
         body=selected['due_owned']['instructions']
         query=calls('due_owned','audio_periodic_next_delivery')
         clock=calls('due_owned','uapi_tcxo_get_us')
-        retry=calls('due_owned',wake)
-        checks['guarded_rx_retry_after_target_and_clock']=len(query)==len(retry)==1 and bool(clock) and (
-            _reachable(body,query[0],retry[0],set()) and
-            not _reachable(body,body[0][0],retry[0],set(query)) and
-            not _reachable(body,body[0][0],retry[0],set(clock)))
+        retry,shared_tail=logical_tail_sites(body,wake)
+        selected['due_owned']['rx_cover_calls']=dict(sites=retry,shared_tail=shared_tail)
+        checks['guarded_rx_retry_after_target_and_clock']=len(query)==1 and len(retry)==1+int(rx_advance) and bool(clock) and all(
+            _reachable(body,query[0],site,set()) and
+            not _reachable(body,body[0][0],site,set(query)) and
+            not _reachable(body,body[0][0],site,set(clock)) for site in retry)
+        if rx_advance:
+            dispatch=set(calls('due_owned','audio_periodic_poll_timed'))
+            checks['guarded_successor_coverage_after_dispatch']=len(dispatch)==1 and sum(
+                not _reachable(body,body[0][0],site,dispatch) for site in retry)==1
     if not all(checks.values()):raise ValueError('source timer link boundary: '+repr(checks))
     return dict(checks=checks,selected=selected,
         scope='Selected ELF boundaries; pool use and shared timer IRQ behavior still require hardware',full_acceptance=False)
