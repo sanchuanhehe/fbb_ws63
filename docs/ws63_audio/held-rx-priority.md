@@ -325,3 +325,24 @@ python3 tools/ws63_audio/verify_evidence.py build artifacts/ws63-audio/build-hel
 复现使用 `artifacts/ws63-audio/rx-after-llcp-20261206/` 下保存的 SDK 命令和实际主机日志。硬件对照沿用 G305／T301、两段名义 3 秒源和 40 秒观察的冻结条件，应用区范围 `[0x230000,0x3e1000)`，保留上一配置的恢复包。冻结计划及原始设备输出留在 `artifacts/ws63-audio/rx-after-llcp-hardware-20261206/`。
 
 ASan／UBSan 全量 1752 项和 Python 工具 1924 项通过。针对性 14 项覆盖新回归和旧的两条持有帧服务路径。两个 SDK 均验证了 LLCP 后的位置、仅检查匹配队首、原单条预算调用，以及无单独公开派发。签名分别为节点 1 `b953cb36aaa2e55f7addeae91008cd042865268b5b8c4f40edf2569f3ae8a330`，节点 2 `402f1cd65ebcc2f06b51dca8f71ea80479e24aac7052be45d896acf56ae06f84`。两份构建清单分别核对 1360／1360 和 1262／1262 个文件。首个构建命令被旧配置允许列表拒绝，补入新开关后按同一硬件配置构建。
+
+### LLCP 后取帧候选的实板结果
+
+`7904fac7` 的冻结候选完成 G305／T301 单轮，观察 40.060 秒。G305 两段源为 2.989882／2.989907 秒，T301 为 3.019910／3.020089 秒。本轮各板正式回调和消费分别为 G305 221／238 帧，T301 260／264 帧。双端写前、写后全应用区比对，以及最终资源快照均通过。同一底层通道完成两次 START、两次 STOP 及最终 RELEASE，首事件 live map、首包双向封装见证和 16 条独立回调 CRC 均通过。两板内容错误和重复交付均为 0。
+
+| 同角色短测 | 上一轮持有帧重装 | 本轮另加 LLCP 后取帧 |
+|---|---:|---:|
+| 生成 | 1205 | 1205 |
+| 正式回调并数字消费 | 992 | 983 |
+| 补零 | 206 | 211 |
+| Host 准入迟到拒收 | 64 | 12 |
+| Host 派发迟到 | 4 | 1 |
+| 本地 TX 过期 | 134（SELECT 86／PUBLISH 48） | 193（SELECT 132／PUBLISH 61） |
+
+冷记录核验通过。新入口在 G305 和 T301 分别实际取出并得到组装器成功返回 46 和 47 次。1,012 个 TX 安全退休，全部保持 UNCONFIRMED。两端 credit 恢复至 2，池使用量归零。仍有 10 个原生 TX 到对端 RX 入队的 UNKNOWN 计数缺口。RX 入队到正式回调有 19 个缺口，准入和派发迟到计数共 13，尚余 6 项不能按现有计数归因。质量原判保留 FAIL，单轮总交付未改善，开关保留为隔离候选。
+
+5 条可按身份关联的剩余准入迟到，现在都已在本次 Host 回调进入前发布，并在本次根 RX 取出。G 侧 4 帧发布后前一回调仍运行 1.714～2.155 ms，当前回调直到条件目标后 61～423 µs 才进入。T 侧一帧在前一回调退出 529 µs 后发布，距下一 Host 回调进入仍有 5.050 ms。当前记录无法把这段等待唯一归到 RX 通知、生产者持有或任务调度。另 7 次准入拒收超出有界逐条记录。剩余一条派发迟到的目标与截止分别落在当前周期处理和 source flush。
+
+优先核对源提交的 SELECT／PUBLISH 过期，以及 RX 发布到下一次 Host 入场这两类剩余等待。当前同角色对照只提供阶段和数量证据，无法单独解释增加的 TX 过期，也无法给出最坏时延或两角色结论。未交换 G/T、采集 IQ 或执行跨端时延校准。
+
+两端退场后 CPU 均恢复运行，完整应用区、SRAM、TCM、原生策略和分派读回通过。固件保留在板上，恢复包已校验。原 UART 和原判据在 `artifacts/ws63-audio/control-rx-after-llcp-g305-20261206/`。从仓库根目录运行 `PYTHONPATH=tools/ws63_audio python3 artifacts/ws63-audio/rx-after-llcp-hardware-20261206/compare-capture.py --output <新输出目录>` 可复算，独立比较结果两次逐字节相同，冻结分析器与原判据逐字段相同。完整哈希核对入口为 `python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/rx-after-llcp-hardware-20261206/evidence-index.json`。
