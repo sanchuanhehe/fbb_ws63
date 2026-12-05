@@ -7,14 +7,19 @@ _Static_assert(AUDIO_PERIODIC_FRAGMENTS==AUDIO_IOB_PERIODIC_FRAGMENT_LIMIT,
     "standard body and existing assembler fragment ceilings differ");
 static void timing_failure(audio_periodic_rx *r,uint8_t kind,uint64_t group,
     uint64_t delivery,uint64_t deadline,uint64_t observed,uint16_t length,uint8_t status,
-    const audio_delivery_projection *projection)
+    const audio_delivery_projection *projection,const audio_periodic_slot *held)
 {
     audio_periodic_timing_stats *t=&r->timing;
     if(t->failures==UINT32_MAX)t->failure_saturated=1;else ++t->failures;
     if(t->failure_samples<4) {
-        t->failure[t->failure_samples++]=(audio_periodic_failure){.group=group,.delivery=delivery,
+        audio_periodic_failure *f=&t->failure[t->failure_samples++];
+        *f=(audio_periodic_failure){.group=group,.delivery=delivery,
             .deadline=deadline,.observed=observed,.length=length,.kind=kind,.status=status};
-        if(projection)t->failure[t->failure_samples-1u].projection=*projection;
+        if(projection)f->projection=*projection;
+        if(held && held->completion_valid && held->status==AUDIO_RX_VALID && held->complete_after_us &&
+           held->complete_after_us<=held->held_us && held->held_us<=observed) {
+            f->complete_us=held->complete_after_us;f->held_us=held->held_us;
+        }
     } else if(t->failure_overflow==UINT32_MAX)t->failure_saturated=1;else ++t->failure_overflow;
 }
 static void remember(audio_periodic_rx *r,uint64_t group)
@@ -270,7 +275,7 @@ static audio_result push_ready(audio_periodic_rx *r,uint64_t group,
             if(result==AUDIO_OK && observed>=held->delivery) {
                 ++r->timing.rejected_late;result=AUDIO_E_TIMEOUT;
                 timing_failure(r,AUDIO_PERIODIC_LATE_PUSH,group,held->delivery,
-                    held->deadline,observed,length,AUDIO_RX_LOST,&held->projection);
+                    held->deadline,observed,length,AUDIO_RX_LOST,&held->projection,NULL);
             }
             /* Before target, retain the original duplicate/conflict rule:
              * no second copy, conflicting bytes poison the held SDU. */
@@ -303,12 +308,13 @@ static audio_result push_ready(audio_periodic_rx *r,uint64_t group,
         if(result==AUDIO_OK && after>=projection.latest_us) {
             ++r->timing.rejected_late;++r->timing.ready_rejected;result=AUDIO_E_TIMEOUT;
             timing_failure(r,AUDIO_PERIODIC_LATE_PUSH,group,projection.latest_us,deadline,
-                decision,length,AUDIO_RX_LOST,&projection);
+                decision,length,AUDIO_RX_LOST,&projection,NULL);
         }
     }
     if(result==AUDIO_OK) {
         slot->projection=projection;slot->delivery=projection.latest_us;slot->deadline=deadline;
         slot->complete_before_us=before;slot->complete_after_us=after;slot->completion_valid=1;
+        slot->held_us=decision;
         slot->active=1;++r->stats.used;++r->timing.held;
         if(r->stats.used>r->stats.high_water)r->stats.high_water=r->stats.used;
         if(decision>=slot->delivery)++r->timing.ready_late_bind;
@@ -346,7 +352,7 @@ static audio_result push_timed(audio_periodic_rx *r,uint32_t generation,
     uint64_t group=r->fragments==1u?counter:counter/r->fragments;
     if(result==AUDIO_OK && now>=delivery){
         ++r->timing.rejected_late;result=AUDIO_E_TIMEOUT;
-        timing_failure(r,AUDIO_PERIODIC_LATE_PUSH,group,delivery,deadline,now,length,AUDIO_RX_LOST,projection);
+        timing_failure(r,AUDIO_PERIODIC_LATE_PUSH,group,delivery,deadline,now,length,AUDIO_RX_LOST,projection,NULL);
     }
     if(result==AUDIO_OK && r->have_highest && group<=r->highest) {
         uint64_t age=r->highest-group;
@@ -379,7 +385,9 @@ static audio_result push_timed(audio_periodic_rx *r,uint32_t generation,
         if(r->receive_buffer_us && !ready && slot->ready && slot->status==AUDIO_RX_VALID) {
             slot->complete_before_us=now;
             audio_result capture=observe(r,&slot->complete_after_us);
-            if(capture==AUDIO_OK)slot->completion_valid=1;
+            if(capture==AUDIO_OK) {
+                slot->held_us=slot->complete_after_us;slot->completion_valid=1;
+            }
             else { result=capture;clock_failed=1; }
         }
     }
@@ -518,7 +526,8 @@ audio_result audio_periodic_poll_timed(audio_periodic_rx *r)
         if(!slot->ready){
             reason=AUDIO_DELIVERY_INCOMPLETE;++r->causes.dispatch_incomplete;
             ++r->timing.incomplete;++r->stats.expired;status=AUDIO_RX_LOST;length=0;
-            timing_failure(r,AUDIO_PERIODIC_INCOMPLETE,slot->group,slot->delivery,slot->deadline,now,0,AUDIO_RX_LOST,&slot->projection);
+            timing_failure(r,AUDIO_PERIODIC_INCOMPLETE,slot->group,slot->delivery,slot->deadline,
+                now,0,AUDIO_RX_LOST,&slot->projection,NULL);
         } else if(now>=slot->deadline){
             if(status==AUDIO_RX_VALID && r->late_check) {
                 result=late_window(r,slot,now,&grant,&keep);
@@ -526,14 +535,15 @@ audio_result audio_periodic_poll_timed(audio_periodic_rx *r)
                     /* No dispatch happened, but the known cutoff miss must
                      * survive an UNKNOWN policy/clock error. Keep storage. */
                     timing_failure(r,AUDIO_PERIODIC_LATE_QUERY_ERROR,slot->group,slot->delivery,
-                        slot->deadline,now,length,(uint8_t)status,&slot->projection);
+                        slot->deadline,now,length,(uint8_t)status,&slot->projection,slot);
                     break;
                 }
             }
             reason=AUDIO_DELIVERY_HOST_LATE;++r->causes.dispatch_late;
             ++r->timing.late;
             if(!keep){++r->stats.expired;status=AUDIO_RX_LOST;length=0;}
-            timing_failure(r,AUDIO_PERIODIC_LATE_DISPATCH,slot->group,slot->delivery,slot->deadline,now,length,(uint8_t)status,&slot->projection);
+            timing_failure(r,AUDIO_PERIODIC_LATE_DISPATCH,slot->group,slot->delivery,slot->deadline,
+                now,length,(uint8_t)status,&slot->projection,slot);
         } else if(status==AUDIO_RX_VALID)++r->causes.dispatch_valid;
         else ++r->causes.dispatch_invalid;
         uint64_t dispatched=keep?grant.observed_us:now;

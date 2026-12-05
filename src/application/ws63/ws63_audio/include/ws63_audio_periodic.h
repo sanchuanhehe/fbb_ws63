@@ -14,7 +14,7 @@
 typedef struct {
     uint64_t group,deadline,delivery;
     audio_delivery_projection projection;
-    uint64_t complete_before_us,complete_after_us;
+    uint64_t complete_before_us,complete_after_us,held_us;
     uint16_t mask,lengths[AUDIO_PERIODIC_FRAGMENTS];
     uint16_t total;
     uint8_t active,ready,status;
@@ -62,6 +62,7 @@ enum { AUDIO_PERIODIC_LATE_PUSH=1,AUDIO_PERIODIC_LATE_DISPATCH=2,AUDIO_PERIODIC_
 typedef struct {
     uint64_t group,delivery,deadline,observed;
     audio_delivery_projection projection;
+    uint64_t complete_us,held_us; /* zero unless this failed dispatch refers to a valid held SDU */
     uint16_t length;
     uint8_t kind,status;
 } audio_periodic_failure;

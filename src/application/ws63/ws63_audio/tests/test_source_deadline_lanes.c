@@ -232,6 +232,33 @@ static void earlier_receive_replaces_only_live_future_host_arm(void)
     assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
 }
 
+static void full_poll_leaves_due_receive_to_its_current_host_job(void)
+{
+    reset();
+    assert(ws63_native_deadline_init()==AUDIO_OK && ws63_native_deadline_begin(1)==AUDIO_OK);
+    fake_timer *host=&timers[0],*source=&timers[1];
+    assert(ws63_native_deadline_cover_rx(1,now,WS63_RX_WAKE_FULL_POLL)==AUDIO_E_BUSY);
+    assert(!host->starts && !source->starts);
+    uint64_t shared=now+2000;
+    assert(ws63_native_deadline_stream_at(1,shared,shared,10000)==AUDIO_OK);
+    uintptr_t old=host->token;
+    now+=500;
+    assert(ws63_native_deadline_cover_rx(1,now-1,WS63_RX_WAKE_FULL_POLL)==AUDIO_E_BUSY);
+    assert(host->token==old && host->target==shared && deadline.carries_source &&
+        !source->starts && !host->stops);
+    assert(ws63_native_deadline_cover_rx(1,now-1,WS63_RX_WAKE_ENTRY)==AUDIO_OK);
+    assert(host->target==now+50 && source->target==shared && source->running);
+    ws63_deadline_snapshot s;
+    assert(ws63_native_deadline_snapshot(&s)==AUDIO_OK && s.arm_origin==WS63_ARM_RX_ENTRY && !s.fire_origin);
+    now=host->target;fire(host);
+    assert(ws63_native_deadline_snapshot(&s)==AUDIO_OK && s.fire_token==s.token && s.fire_origin==WS63_ARM_RX_ENTRY);
+    assert(ws63_native_deadline_stream_at(1,shared,shared-400,10000)==AUDIO_OK);
+    assert(ws63_native_deadline_snapshot(&s)==AUDIO_OK && s.arm_origin==WS63_ARM_STREAM &&
+        s.fire_origin==WS63_ARM_RX_ENTRY && s.fire_token!=s.token);
+    assert(deadline.stats.rx_full_due==2 && !deadline.stats.rx_full_arms);
+    assert(ws63_native_deadline_cancel()==AUDIO_OK && ws63_native_deadline_quiescent()==AUDIO_OK);
+}
+
 static void split_faults_keep_their_native_retirement(void)
 {
     for(unsigned fault=0;fault<3;fault++) {
@@ -470,6 +497,7 @@ int main(void)
     cover_new_receive_without_moving_source();
     preserve_original_arm_when_split_cannot_start();
     earlier_receive_replaces_only_live_future_host_arm();
+    full_poll_leaves_due_receive_to_its_current_host_job();
     split_faults_keep_their_native_retirement();
     retire_both_and_reject_old_callbacks();
     partial_arm_failure_preserves_retirement_work();

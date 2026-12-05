@@ -621,6 +621,27 @@ def _retained_failure_windows(data,parent,stream,expected_cycles):
         sources={s['generation']:s for s in timing['records']['CYCLE_SOURCE']})
 
 
+def _r1_held_arm(f,t,exact):
+    complete,held=f['complete_us'],f['held_us']
+    armed_from,fired_from=t['arm_origin'],t['fire_origin']
+    if (type(complete) is not int or type(held) is not int or
+        not (complete==held==0 or f['kind'] in (2,4) and 0<complete<=held<=f['observed_us'])):
+        raise ValueError('invalid held RX time pair')
+    origins=('UNKNOWN','DIRECT','STREAM','RX_ENTRY','RX_FULL','SOURCE')
+    if (type(armed_from) is not int or type(fired_from) is not int or
+        not 0<=armed_from<len(origins) or not 0<=fired_from<len(origins) or
+        t['result'] and (armed_from or fired_from) or not t['fire_token'] and fired_from):
+        raise ValueError('invalid timer arm origin')
+    same_arm=(exact and t['generation']==f['generation'] and t['token']==t['fire_token'] and
+        t['due_us']==f['due_us'] and 0<t['armed_us']<=t['fire_us'])
+    if same_arm and armed_from!=fired_from:
+        raise ValueError('timer arm origin changed under the same token')
+    return dict(complete_us=complete or None,held_us=held or None,
+        held_past_target_us=held-f['due_us'] if held else None,
+        arm_origin=origins[armed_from] if same_arm else None,
+        arm_past_held_us=t['armed_us']-held if same_arm and held else None)
+
+
 def r1_failure_observation(data,parent,stream,*,owner_revision=1,expected_cycles=None):
     """Frozen task snapshots AFTER actual failure; not assumed causal wakes.
 
@@ -676,6 +697,8 @@ def r1_failure_observation(data,parent,stream,*,owner_revision=1,expected_cycles
         expected=list(range(scope['samples'])) if scope else []
         if not scope or any([r['slot'] for r in group]!=expected for group in (failures,hosts,timers)):
             raise ValueError('missing, duplicate or unordered failure/snapshot slots')
+        held_arm=any('complete_us' in f or 'held_us' in f for f in failures) or any(
+            'arm_origin' in t or 'fire_origin' in t for t in timers)
         checks['owned_failure_records']=(all(f['parent']==parent and
             (f['generation']==stream if owner_revision==1 else retained is not None and f['generation'] in retained['windows']) and
             0<f['epoch']<=scope['epoch'] and 0<=f['ordinal']<4 and f['kind'] in ((1,2,3,4) if late else (1,2,3)) and
@@ -738,6 +761,8 @@ def r1_failure_observation(data,parent,stream,*,owner_revision=1,expected_cycles
                 enqueue_return_observed=bool(h['enqueue_end_us']) if valid_host else None,
                 host_to_failure_us=f['observed_us']-h['host_enter_us'] if running else None,
                 previous_post_carryover_us=max(0,h['previous_exit_us']-f['due_us']) if valid_host else None))
+            if held_arm:
+                samples[-1]['held_arm']=_r1_held_arm(f,t,exact)
             own_source=(retained['sources'].get(f['generation']) if retained else None) if owner_revision==2 else source
             own_known=bool(own_source and own_source['generated'] and own_source['first_us']>0 and
                 not own_source['clock_errors']) if owner_revision==2 else source_known

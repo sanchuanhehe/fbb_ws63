@@ -1135,9 +1135,10 @@ static __attribute__((noinline)) void r1_failure_report(void)
 #endif
     for(unsigned i=0;i<t->used && i<4;i++) {
         const ws63_r1_failure_sample *p=&t->sample[i];const audio_periodic_failure *f=&p->failure;
-        osal_printk("[AUDIOPCM] R1_FAILURE_SAMPLE slot=%u parent=%u generation=%u epoch=%u ordinal=%u kind=%u group=%llu due_us=%llu deadline_us=%llu observed_us=%llu length=%u status=%u irq=0\r\n",
+        osal_printk("[AUDIOPCM] R1_FAILURE_SAMPLE slot=%u parent=%u generation=%u epoch=%u ordinal=%u kind=%u group=%llu due_us=%llu deadline_us=%llu observed_us=%llu length=%u status=%u complete_us=%llu held_us=%llu irq=0\r\n",
             i,p->parent,p->generation,p->epoch,p->ordinal,f->kind,(unsigned long long)f->group,
-            (unsigned long long)f->delivery,(unsigned long long)f->deadline,(unsigned long long)f->observed,f->length,f->status);
+            (unsigned long long)f->delivery,(unsigned long long)f->deadline,(unsigned long long)f->observed,f->length,f->status,
+            (unsigned long long)f->complete_us,(unsigned long long)f->held_us);
         osal_printk("[AUDIOPCM] R1_FAILURE_CONTEXT version=1 slot=%u parent=%u generation=%u epoch=%u ordinal=%u projection=%u protocol_tick=%u protocol_fine_us=%u earliest_us=%llu latest_us=%llu mapping=%u schedule_epoch=%u bound_verified=0 irq=0\r\n",
             i,p->parent,p->generation,p->epoch,p->ordinal,f->projection.kind,
             f->projection.protocol_tick,f->projection.protocol_fine_us,
@@ -1208,9 +1209,10 @@ static __attribute__((noinline)) void r1_failure_report(void)
 #endif
 #endif
         const ws63_deadline_snapshot *d=&p->timer;
-        osal_printk("[AUDIOPCM] R1_FAILURE_TIMER slot=%u result=%d generation=%u token=%u active=%u armed=%u fault=%u due_us=%llu armed_us=%llu fire_generation=%u fire_token=%u fire_due_us=%llu fire_us=%llu irq=0\r\n",
+        osal_printk("[AUDIOPCM] R1_FAILURE_TIMER slot=%u result=%d generation=%u token=%u active=%u armed=%u fault=%u due_us=%llu armed_us=%llu fire_generation=%u fire_token=%u fire_due_us=%llu fire_us=%llu arm_origin=%u fire_origin=%u irq=0\r\n",
             i,p->timer_result,d->generation,d->token,d->active,d->armed,d->fault,(unsigned long long)d->due_us,
-            (unsigned long long)d->armed_us,d->fire_generation,d->fire_token,(unsigned long long)d->fire_due_us,(unsigned long long)d->fire_us);
+            (unsigned long long)d->armed_us,d->fire_generation,d->fire_token,(unsigned long long)d->fire_due_us,
+            (unsigned long long)d->fire_us,d->arm_origin,d->fire_origin);
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
         osal_printk("[AUDIOPCM] R1_RELAY_HOST slot=%u post=%u relay_tid=%u relay_priority=%u host_priority=%u wait_sequence=%u wait_begin_us=%llu wait_return_us=%llu wait_result=%d irq=0\r\n",
             i,h->post,h->relay_tid,h->relay_priority,h->host_priority,h->wait_sequence,

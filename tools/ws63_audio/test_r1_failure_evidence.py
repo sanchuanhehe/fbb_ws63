@@ -32,6 +32,30 @@ def fixture(empty=False,extra=0):
 
 
 class R1Failures(unittest.TestCase):
+    def test_held_and_arm_times_require_valid_interval_and_exact_token(self):
+        lines=fixture().splitlines(keepends=True)
+        for i,text in enumerate(lines):
+            if b'] R1_FAILURE_SAMPLE ' in text:
+                stamp=b'complete_us=109500 held_us=110012' if b'slot=1 ' in text else b'complete_us=0 held_us=0'
+                lines[i]=text.replace(b'irq=0',stamp+b' irq=0')
+            elif b'] R1_FAILURE_TIMER ' in text:
+                lines[i]=text.replace(b'irq=0',b'arm_origin=2 fire_origin=2 irq=0')
+        raw=b''.join(lines)
+        result=r1_failure_observation(raw,7,19)
+        self.assertTrue(result['observation_pass'],result)
+        self.assertEqual(result['samples'][1]['held_arm'],
+            dict(complete_us=109500,held_us=110012,held_past_target_us=12,
+                arm_origin='STREAM',arm_past_held_us=-5012))
+        unrelated=raw.replace(b'token=21 active=',b'token=22 active=')
+        value=r1_failure_observation(unrelated,7,19)
+        self.assertTrue(value['observation_pass'],value)
+        self.assertIsNone(value['samples'][1]['held_arm']['arm_origin'])
+        self.assertEqual(value['samples'][1]['held_arm']['held_us'],110012)
+        for bad in (raw.replace(b'held_us=110012',b'held_us=109499'),
+                    raw.replace(b' held_us=110012',b''),
+                    raw.replace(b'arm_origin=2 fire_origin=2',b'arm_origin=2 fire_origin=4')):
+            self.assertFalse(r1_failure_observation(bad,7,19)['observation_pass'])
+
     def test_v2_retained_content_and_query_errors_still_are_cutoff_failures(self):
         data=fixture().replace(b'R1_FAILURE_SCOPE version=1',b'R1_FAILURE_SCOPE version=2').replace(
             b'capacity=4 irq=0',b'capacity=4 query_errors=0 epoch_query_errors=0 irq=0')

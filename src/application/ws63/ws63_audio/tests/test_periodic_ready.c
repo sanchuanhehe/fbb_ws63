@@ -94,6 +94,9 @@ static void completion_boundaries_and_dispatch(void)
     setup(320,320);resolve_cost=2095;assert(push()==AUDIO_OK && now==cutoff);
     assert(audio_periodic_poll_timed(&rx)==AUDIO_OK && calls==1 && delivered.status==AUDIO_RX_LOST);
     assert(delivered.delivery.reason==AUDIO_DELIVERY_HOST_LATE && rx.causes.dispatch_late==1);
+    const audio_periodic_failure *loss=&rx.timing.failure[0];
+    assert(loss->group==id.group && loss->kind==AUDIO_PERIODIC_LATE_DISPATCH && !loss->length &&
+        loss->complete_us==905 && loss->held_us==cutoff && loss->observed==cutoff);
     assert(audio_periodic_stop(&rx)==AUDIO_OK);
 }
 static void errors_duplicates_and_stop(void)

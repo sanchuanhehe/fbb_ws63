@@ -4260,7 +4260,8 @@ foreach(lanes_target IN ITEMS test_source_deadline_lanes test_source_wake_once)
     add_executable(${lanes_target} tests/test_source_deadline_lanes.c)
     target_include_directories(${lanes_target} PRIVATE include core platform tests/native_stubs)
     target_compile_definitions(${lanes_target} PRIVATE WS63_AUDIO_PCM_SOURCE_OWNER=1
-        WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_TIMER=1)
+        WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_TIMER=1 WS63_AUDIO_PCM_R1_FAILURES=1
+        WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SOURCE_JOBS=1)
     target_compile_options(${lanes_target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
     if(AUDIO_SANITIZERS)
         target_compile_options(${lanes_target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)

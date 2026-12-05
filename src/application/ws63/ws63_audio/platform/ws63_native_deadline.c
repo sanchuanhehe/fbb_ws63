@@ -25,7 +25,7 @@ typedef struct {
 #endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     uint64_t armed_us,fire_due_us,fire_us;
-    uint32_t fire_generation,fire_token;
+    uint32_t fire_generation,fire_token,arm_origin,fire_origin;
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     uint64_t notify_begin_us,notify_return_us;
     uint32_t fire_tid,fire_priority,fire_irq;
@@ -74,6 +74,7 @@ static inline __attribute__((always_inline)) void deadline_expired(deadline_stat
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     d->fire_due_us=d->due;d->fire_us=now;
     d->fire_generation=d->stats.generation;d->fire_token=d->token;
+    d->fire_origin=d->arm_origin;
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     /* Direct kernel getters have no error logging/allocation path. The task
      * is the interrupted task, not proof of which nested IRQ blocked relay. */
@@ -151,6 +152,9 @@ audio_result ws63_native_deadline_begin(uint32_t generation)
     else {
         deadline.owner=osal_get_current_tid();deadline.have_owner=1;
         deadline.stats.generation=generation;deadline.stats.active=1;
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+        deadline.arm_origin=WS63_ARM_UNKNOWN; /* before the first arm of this lease */
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
         deadline.carries_source=0;
         source_deadline.stats.generation=generation;source_deadline.stats.active=1;
@@ -181,10 +185,14 @@ typedef enum { ARM_NORMAL,ARM_SOURCE_HINT,ARM_PRESERVE_FUTURE } deadline_arm_mod
 enum { MINIMUM_ARM_US=50 };
 
 static inline __attribute__((always_inline)) audio_result deadline_arm_locked(deadline_state *d,uint32_t generation,
-    uint64_t due,timer_callback_t callback,deadline_arm_mode mode,unsigned preserve_host_irq)
+    uint64_t due,timer_callback_t callback,deadline_arm_mode mode,unsigned preserve_host_irq,
+    ws63_deadline_arm_origin origin)
 {
 #ifndef WS63_AUDIO_SOURCE_IRQ_ENTRY
     (void)generation;
+#endif
+#ifndef WS63_AUDIO_PCM_R1_FAILURES
+    (void)origin;
 #endif
     audio_result r=AUDIO_OK;
     if(d->stats.armed && d->due==due) { /* unrelated wakes do not postpone the deadline */ }
@@ -240,7 +248,7 @@ static inline __attribute__((always_inline)) audio_result deadline_arm_locked(de
             }
             ++d->token;d->due=due;d->stats.armed=1;
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
-            d->armed_us=now;
+            d->armed_us=now;d->arm_origin=WS63_ARM_UNKNOWN;
 #endif
 #ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
             uint64_t arm_begin=uapi_tcxo_get_us();
@@ -250,6 +258,9 @@ static inline __attribute__((always_inline)) audio_result deadline_arm_locked(de
                 /* Could retain native state: cancel must confirm stop, no free. */
             } else {
                 ++d->stats.arms;
+#ifdef WS63_AUDIO_PCM_R1_FAILURES
+                d->arm_origin=(uint32_t)origin;
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
                 d->armed_overdue=sampled && sampled>=due;
 #endif
@@ -299,7 +310,8 @@ static inline __attribute__((always_inline)) audio_result deadline_at(uint32_t g
         else if(due>now && due-now>deadline.maximum_us)r=AUDIO_E_ARGUMENT;
         else r=deadline_stop_locked(&source_deadline);
 #endif
-        if(r==AUDIO_OK)r=deadline_arm_locked(&deadline,generation,due,expired,source?ARM_SOURCE_HINT:ARM_NORMAL,0);
+        if(r==AUDIO_OK)r=deadline_arm_locked(&deadline,generation,due,expired,source?ARM_SOURCE_HINT:ARM_NORMAL,0,
+            source?WS63_ARM_SOURCE:WS63_ARM_DIRECT);
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
         if(r==AUDIO_OK)deadline.carries_source=(unsigned)source;
 #endif
@@ -319,7 +331,7 @@ static __attribute__((noinline)) audio_result cover_shared_source(uint32_t gener
      * Never displace a different obligation already running on that lane. */
     if(source_deadline.stats.armed)
         return source_deadline.due==deadline.due?AUDIO_OK:AUDIO_E_BUSY;
-    return deadline_arm_locked(&source_deadline,generation,deadline.due,source_expired,ARM_PRESERVE_FUTURE,0);
+    return deadline_arm_locked(&source_deadline,generation,deadline.due,source_expired,ARM_PRESERVE_FUTURE,0,WS63_ARM_SOURCE);
 }
 
 audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due,ws63_rx_wake_origin origin)
@@ -335,10 +347,21 @@ audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due,ws63
         if(origin==WS63_RX_WAKE_FULL_POLL && deadline.stats.rx_full_calls<UINT32_MAX)
             ++deadline.stats.rx_full_calls;
         if(deadline.stats.armed && due>=deadline.due) {osal_irq_restore(key);return AUDIO_OK;}
+        if(origin==WS63_RX_WAKE_FULL_POLL) {
+            /* The ordinary channel pass resolves due RX itself after this
+             * check. Do not displace either live lane to post it again. */
+            uint64_t now=uapi_tcxo_get_us();
+            if(!now || due<=now) {
+                if(now && deadline.stats.rx_full_due<UINT32_MAX)++deadline.stats.rx_full_due;
+                osal_irq_restore(key);
+                return AUDIO_E_BUSY;
+            }
+        }
         unsigned shared=deadline.stats.armed && deadline.carries_source;
         unsigned host_only=deadline.stats.armed && !shared && !source_deadline.stats.armed;
         if(shared)r=cover_shared_source(generation);
-        if(r==AUDIO_OK)r=deadline_arm_locked(&deadline,generation,due,expired,ARM_NORMAL,host_only);
+        if(r==AUDIO_OK)r=deadline_arm_locked(&deadline,generation,due,expired,ARM_NORMAL,host_only,
+            origin==WS63_RX_WAKE_FULL_POLL?WS63_ARM_RX_FULL:WS63_ARM_RX_ENTRY);
         if(r==AUDIO_OK) {
             deadline.carries_source=0;
             if(shared && deadline.stats.rx_entry_splits<UINT32_MAX)++deadline.stats.rx_entry_splits;
@@ -370,7 +393,7 @@ audio_result ws63_native_deadline_prearm_source(uint32_t generation,uint64_t due
             r=source_deadline.stats.armed?AUDIO_E_BUSY:AUDIO_OK;
             if(r==AUDIO_OK)deadline.carries_source=1;
         }
-        else r=deadline_arm_locked(&source_deadline,generation,due,source_expired,ARM_NORMAL,0);
+        else r=deadline_arm_locked(&source_deadline,generation,due,source_expired,ARM_NORMAL,0,WS63_ARM_SOURCE);
     }
     osal_irq_restore(key);return r;
 }
@@ -397,7 +420,7 @@ static __attribute__((noinline)) audio_result deadline_roll_source_locked(uint32
         }
         else {
             int replacing=!source->stats.armed || source->due!=next;
-            r=deadline_arm_locked(source,generation,next,source_expired,ARM_NORMAL,0);
+            r=deadline_arm_locked(source,generation,next,source_expired,ARM_NORMAL,0,WS63_ARM_SOURCE);
             if(r==AUDIO_OK && replacing && source->stats.cadence_arms!=UINT32_MAX)
                 ++source->stats.cadence_arms;
         }
@@ -438,8 +461,8 @@ audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_
                 r=deadline_stop_locked(&source_deadline);
                 shared=1;
             }
-            else r=deadline_arm_locked(&source_deadline,generation,source_due,source_expired,ARM_SOURCE_HINT,0);
-            if(r==AUDIO_OK)r=host_due?deadline_arm_locked(&deadline,generation,host_due,expired,ARM_NORMAL,0):
+            else r=deadline_arm_locked(&source_deadline,generation,source_due,source_expired,ARM_SOURCE_HINT,0,WS63_ARM_SOURCE);
+            if(r==AUDIO_OK)r=host_due?deadline_arm_locked(&deadline,generation,host_due,expired,ARM_NORMAL,0,WS63_ARM_STREAM):
                 deadline_stop_locked(&deadline);
             if(r==AUDIO_OK)deadline.carries_source=shared;
         }
@@ -513,7 +536,7 @@ audio_result ws63_native_deadline_snapshot(ws63_deadline_snapshot *out)
         .fire_due_us=deadline.fire_due_us,.fire_us=deadline.fire_us,
         .generation=deadline.stats.generation,.token=deadline.token,.active=deadline.stats.active,
         .armed=deadline.stats.armed,.fault=(uint32_t)!deadline_healthy(),.fire_generation=deadline.fire_generation,
-        .fire_token=deadline.fire_token
+        .fire_token=deadline.fire_token,.arm_origin=deadline.arm_origin,.fire_origin=deadline.fire_origin
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
         ,.notify_begin_us=deadline.notify_begin_us,.notify_return_us=deadline.notify_return_us,
         .fire_tid=deadline.fire_tid,.fire_priority=deadline.fire_priority,.fire_irq=deadline.fire_irq

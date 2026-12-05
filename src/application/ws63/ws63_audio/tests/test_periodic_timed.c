@@ -252,6 +252,7 @@ static void failures_after_successful_prefix(void)
     assert(b->kind==AUDIO_PERIODIC_INCOMPLETE && b->group==7 && b->observed==700 && !b->length);
     assert(c->kind==AUDIO_PERIODIC_LATE_DISPATCH && c->group==8 && c->observed==c->deadline && !c->length);
     assert(a->status==AUDIO_RX_LOST && b->status==AUDIO_RX_LOST && c->status==AUDIO_RX_LOST);
+    assert(!a->held_us && !b->held_us && !c->held_us); /* this fixture has no completion clock */
     for(unsigned i=0;i<5;i++)push(18u+2u*i,pcm,327,800,900,AUDIO_E_TIMEOUT);
     assert(rx.timing.failures==8 && rx.timing.failure_samples==4 && rx.timing.failure_overflow==4 && calls==8);
     rx.timing.failures=rx.timing.failure_overflow=UINT32_MAX;

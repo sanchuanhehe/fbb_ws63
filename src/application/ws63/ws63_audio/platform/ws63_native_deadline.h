@@ -25,7 +25,7 @@ typedef struct {
     uint32_t repeat_skipped,cadence_arms,shared_source_fired;
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
-    uint32_t rx_entry_arms,rx_entry_splits,rx_entry_host_only,rx_full_calls,rx_full_arms;
+    uint32_t rx_entry_arms,rx_entry_splits,rx_entry_host_only,rx_full_calls,rx_full_arms,rx_full_due;
 #endif
 } ws63_native_deadline_stats;
 audio_result ws63_native_deadline_init(void);
@@ -62,6 +62,9 @@ void ws63_native_deadline_get_source_stats(ws63_native_deadline_stats *);
 audio_result ws63_native_deadline_at_source(uint32_t generation,uint64_t absolute_us);
 #endif
 audio_result ws63_native_deadline_cancel(void);
+typedef enum {
+    WS63_ARM_UNKNOWN,WS63_ARM_DIRECT,WS63_ARM_STREAM,WS63_ARM_RX_ENTRY,WS63_ARM_RX_FULL,WS63_ARM_SOURCE
+} ws63_deadline_arm_origin;
 /* Healthy retained timer, no live arm/admission; sticky timer faults reject. */
 audio_result ws63_native_deadline_quiescent(void);
 void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out);
@@ -86,6 +89,7 @@ audio_result ws63_native_deadline_fire_read(ws63_deadline_fire *);
 typedef struct {
     uint64_t due_us,armed_us,fire_due_us,fire_us;
     uint32_t generation,token,active,armed,fault,fire_generation,fire_token;
+    uint32_t arm_origin,fire_origin;
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     uint64_t notify_begin_us,notify_return_us;
     uint32_t fire_tid,fire_priority,fire_irq;

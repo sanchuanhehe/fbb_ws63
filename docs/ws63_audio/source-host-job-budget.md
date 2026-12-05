@@ -8790,3 +8790,32 @@ python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-rx-full-drain
 PYTHONPATH=tools/ws63_audio python3 "$b/result-driver.py" > /tmp/ws63-rx-full-drain-result.json
 cmp /tmp/ws63-rx-full-drain-result.json "$b/rx-full-drain-result.json"
 ```
+
+## 2026-12-05 完整持有与 timer 装载来源
+
+普通 FIFO drain 返回后，若新持有的目标已经到期，且没有同一或更早
+目标的现存 Host arm，跳过这次替换。当前 Host 仍经原控制、STOP 和
+资源门禁执行周期派发。保留单条入口的兜底覆盖、两个 timer lane
+的现存义务和 token。新增退休计数 `full_due` 只统计确有本地时钟
+读数的跳过，时钟无效继续返回待处理，保留同一 Host 轮次。
+没有改动 r1、2 ms 截止、缓存、发送窗口或 credit。
+
+固定前四条周期失败记录增加 `complete_us`、`held_us`。前者是
+本地重组拷贝完成后的现有时钟读数，后者是决定接纳完整帧时的
+本地读数。采用原生同一组号与应用代次。完整有效帧发生晚派发或
+截止查询错误才记录非零成对值，准入拒绝、缺段和未取得可信本地
+时刻保留零值。没有增加逐帧打印或新回调。时间是软件观测边界，
+不能用于推断远端发送或无线到达时刻。
+
+`R1_FAILURE_TIMER` 追加 `arm_origin`、`fire_origin`。依次定义
+0 未知、1 直接 Host arm、2 常规流计划、3 单条 RX 入口、4
+普通完整 drain、5 独立源。实际启动成功后保留 arm 来源，合法
+回调在现有 token 下复制来源。独立读者要求同代次、目标、token
+及时间顺序，才能把装载来源与指定失败帧关联。历史 UART 缺少新增
+字段时保留历史输出；有字段但对应另一 arm 时保持未知。
+
+主机用例覆盖完整 drain 已到期时无 arm、保留共享源义务、单条入口
+仍可补充唤醒、整帧晚派发的持有记录及缺失字段检查。原行为在两个
+源 timer 配置的定向回归中均触发断言。重现与完整结果在
+`artifacts/ws63-audio/rx-held-arm-software-20261205/`。两板结果
+应比较真实装载、准入拒绝和派发超差，逐条保留同 token 的符号时间差。
