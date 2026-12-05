@@ -81,3 +81,23 @@ SDK 的 `demo_bmic_rx.config` 启用 `CONFIG_USB_MODE_HOTPLUG_DRIVEN`，关闭 `
 另行检查了 3372 的烧录恢复条件。MCPU 停在 ROM 入口期间，读出的 4 KiB 与备份一致，BT 核随后解除复位，看门狗也继续倒计时。该状态不能维持共享 NOR 编程所需的静止条件。本轮对 Hi3372 擦写 0 B。原始记录见 `hi3372-peer-profile-20261205/startup-quiescence/verdict.json`。下一次部署需先获得板商确认的在机下载流程或适配器的有效 Flashboot 握手，再写已备份的 ACPU。
 
 Hi3372 软件实现分别提交于 `8c75ad0b`（标准 CONFIGURE）、`a96c82b5`（确认本地收发数据路径）和 `f0c6924d`（标准端点状态接 PCM 提交与任务接收）。主机使用传输夹具验证了 320 B 内容与启停，完整 SDK 产出了组合 ELF。实板仍需实际协商的成员、正确方向的路径完成事件，以及同一帧的正式接收和消费证据。
+
+## 2026-12-05 方格板 OpenOCD NOR 下载预演
+
+使用 `hs-openocd-hi3372` 的 `2fbd2b7` 目标配置和序号为 `F35E19CFB4F465E2EED7E97A8CEE09F0` 的 HSLink 检查共享 Flash 的访问条件。原厂 ACPU 镜像仍在板上。本轮 NOR 编程 0 B、擦除 0 个扇区，未安装互通候选。
+
+| 实板检查 | 观察结果 |
+|---|---|
+| FOTA 目标扇区和升级标志 | 经 XIP 读出偏移 `0x670000` 的完整 4096 B，逐字节均为 FF，与先前由 SFC 命令通路读出的原件相同。另读升级区首 256 B、标志头 128 B，与先前 SFC 备份相同。标志首字为 `0x050134b2`，不满足该 SDK `upg_get_status()` 的请求头条件。 |
+| MCPU 复位与整片 PMU 复位 | 先前的 MCPU reset-halt 能停在 PC 0，期间 BT 实际解除了复位且看门狗继续计数。改用整片 PMU 复位，在复位前为原应用首条指令配置硬件断点。复位后 AP0 先读到 MCPU 调试时钟关闭，再连续五次读到已鉴权且运行的 MCPU。新调试会话读到 `tdata1=0x22000000, tdata2=0`，断点配置已丢失，无法据此停在 BT 加载之前。 |
+| 暂停 MCPU 后的总线观察 | 三次采样均得到 BT 状态 `0x6cc0`、DSP 状态 `0x50`；其 CPU/CRG/LGC 复位状态低三位均为零。监测了 MDMA 8 个、SDMA 4 个通道，各自使能与活动位均为零，SFC DMA 启动位为零。这个观察只覆盖采样时刻。 |
+| 保持静止的预演 | 依照 HiSpark Studio 看门狗调试配置及 SDK 电源控制顺序，尝试保持各域静止。MCPU 内存访问写 `0x570000b4` 时首次明确报错，随后出现 AP 超时。100 kHz 独立 AP0 会话将临时 AON 看门狗等待位从 1 复原并回读 0。此时 BT 软件复位控制为 0，实际状态为 `0xbedf`，低三位已解除复位。DSP 软件复位控制为 2，实际状态为 `0x50`。调试器未能继续核实 MCPU 状态。 |
+
+这里的看门狗、域状态和 DMA 状态均为寄存器读数。只有第一行是 NOR 内容回读。预演没有到达持续保持看门狗和其他主控静止的检查点，也没有进入单扇区试写。结束时已释放探针；普通启动和应用恢复仍待电源重启后独立确认。再次尝试编程前，应以新的可恢复预演读回整段共享 NOR 独占状态，或取得原厂下载模式的有效握手。
+
+原始记录位于 `artifacts/ws63-audio/hi3372-debug-nor-readiness-r1/`。其中 `readiness.json` 记录证据哈希，`clock-ready/pmu.log` 和 `masters/measure.log` 记录两种复位和断点结果，`held-domains/hold.log` 及 `ap0-recovery/` 保留故障和恢复现场。可离线运行下列命令复核扇区原件。
+
+```sh
+cmp artifacts/ws63-audio/hi3372-debug-nor-readiness-r1/current-target4k.bin \
+    ../hs-openocd-hi3372/output/hi3372-validation/fota-readonly-s90cld/candidate-sfc.bin
+```
