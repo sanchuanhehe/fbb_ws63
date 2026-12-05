@@ -1,0 +1,169 @@
+"""Read the pinned Hi3372 LLCP descriptor, reject and ACB action tables."""
+
+import argparse
+import json
+import re
+import struct
+from pathlib import Path
+
+from audit_radio_reference import HI3372_CONTROLLER_PIN, ROOT, image_segments, sha
+
+
+SDK = ROOT.parent / 'hi3372'
+ROM_SYMBOLS = 'build/config/target_config/socmn2/bt_rom.sym'
+PROFILES = {
+    'bmic': ('headset', 'standard-socmn2-bt-bmic', HI3372_CONTROLLER_PIN,
+             '68053cbbd88e90edf6d67d9c36ef98e5c6cd1ffa1bf8623a62f92c694ef903fb'),
+    'standard': ('microphone', 'standard-socmn2-bt',
+                 'c970f914e0678d1d5eac9e5fd2c191459f44f3733862cb619d50c795452e3905',
+                 'f2d56a04d9b055a17c30db952f311cac76ab13dcf22aeffa0a694bc623184530'),
+}
+OPEN_OPCODES = (0x22, 0xb0, 0xb1, 0xb2, 0xb4)
+RX_MESSAGE = 0x80000
+GETTERS = {
+    'descriptor': '__wrap_evt_task_gle_acb_get_llcp_desc_tbl',
+    'pre_descriptor': '__wrap_evt_task_gle_acb_get_pre_llcp_desc_tbl',
+    'acb_states': '__wrap_lm_gle_acb_get_sta_tbl',
+    'acb_reject': '__wrap_lm_gle_acb_get_reject_tbl',
+}
+
+
+class MappedImage:
+    def __init__(self, data):
+        self.data = data
+        self.segments = image_segments(data)
+
+    def read(self, address, size):
+        segments = [s for s in self.segments if s['type'] == 3 and size > 0 and
+                    s['start'] <= address < address + size <= s['end']]
+        if len(segments) != 1:
+            raise ValueError(f'unmapped or ambiguous Controller range {address:#x}+{size}')
+        segment = segments[0]
+        offset = segment['file_offset'] + address - segment['start']
+        return self.data[offset:offset + size]
+
+
+def signed(value, bits):
+    high = 1 << (bits - 1)
+    return (value ^ high) - high
+
+
+def jump_target(pc, instruction):
+    """Decode the unconditional RV32 JAL x0 used by these ROM trampolines."""
+    if instruction & 0xfff != 0x06f:
+        raise ValueError(f'expected JAL x0 at {pc:#x}')
+    displacement = ((instruction >> 31) << 20) | (((instruction >> 12) & 0xff) << 12)
+    displacement |= ((instruction >> 20) & 1) << 11
+    displacement |= ((instruction >> 21) & 0x3ff) << 1
+    return pc + signed(displacement, 21)
+
+
+def table_getter(image, trampoline):
+    """Check the complete getter before using the two returned constants.
+
+    Both images use LUI a1; LI a2; ADDI a1; SH a2,(a0); MV a0,a1; RET.
+    The first two instructions may use their compressed encodings.
+    """
+    target = jump_target(trampoline, struct.unpack('<I', image.read(trampoline, 4))[0])
+    first, = struct.unpack('<H', image.read(target, 2))
+    if first & 0xef83 == 0x6581:  # C.LUI a1, imm
+        upper = signed((((first >> 12) & 1) << 5) | ((first >> 2) & 0x1f), 6) << 12
+        pc = target + 2
+    else:
+        word, = struct.unpack('<I', image.read(target, 4))
+        if word & 0xfff != 0x5b7:  # LUI a1, imm
+            raise ValueError(f'unexpected table address load at {target:#x}')
+        upper = word & 0xfffff000
+        pc = target + 4
+
+    count_halfword, = struct.unpack('<H', image.read(pc, 2))
+    if count_halfword & 0xef83 == 0x4601:  # C.LI a2, imm
+        count = signed((((count_halfword >> 12) & 1) << 5) | ((count_halfword >> 2) & 0x1f), 6)
+        pc += 2
+    else:
+        word, = struct.unpack('<I', image.read(pc, 4))
+        if word & 0xfffff != 0x00613:  # ADDI a2, zero, imm
+            raise ValueError(f'unexpected table count load at {pc:#x}')
+        count = signed(word >> 20, 12)
+        pc += 4
+
+    adjustment, tail = struct.unpack('<I6s', image.read(pc, 10))
+    if adjustment & 0xfffff != 0x58593 or tail != bytes.fromhex('12a12e858280') or not 0 < count <= 128:
+        raise ValueError(f'unexpected table getter tail at {pc:#x}')
+    return dict(trampoline=trampoline, getter=target, address=upper + signed(adjustment >> 20, 12),
+                count=count, getter_bytes=image.read(target, pc + 10 - target).hex())
+
+
+def symbol_addresses(symbols):
+    addresses = {}
+    for name, symbol in GETTERS.items():
+        matches = re.findall(r'^-Wl,--defsym,' + re.escape(symbol) + r'=0x([0-9a-fA-F]+)\r?$', symbols, re.M)
+        if len(matches) != 1:
+            raise ValueError(f'expected one ROM symbol for {symbol}')
+        addresses[name] = int(matches[0], 16)
+    return addresses
+
+
+def inspect_tables(image, tables):
+    def rows(name, layout):
+        entry = tables[name]
+        return struct.iter_unpack(layout, image.read(entry['address'], entry['count'] * struct.calcsize(layout)))
+
+    selected = {}
+    for name in ('descriptor', 'pre_descriptor'):
+        report = {}
+        for opcode, total, *flags in rows(name, '<HBBBB'):
+            if opcode in OPEN_OPCODES:
+                key = f'0x{opcode:04x}'
+                if key in report:
+                    raise ValueError(f'duplicate {name} for {key}')
+                report[key] = dict(total_length_field=total, raw_flags=bytes(flags).hex())
+        selected[name] = report
+
+    states = []
+    for state, count, address in rows('acb_states', '<HHI'):
+        if not 0 < count <= 128:
+            raise ValueError('invalid ACB state action count')
+        fields = list(struct.iter_unpack('<II', image.read(address, count * 8)))
+        messages = {message: handler for message, handler in fields}
+        if len(messages) != count:
+            raise ValueError(f'duplicate ACB state message in state {state:#x}')
+        relevant = (3, *OPEN_OPCODES)
+        states.append(dict(state=state, action_count=count, action_table=address,
+                           selected_rx_actions={f'0x{opcode:04x}': messages.get(RX_MESSAGE | opcode)
+                                                for opcode in relevant}))
+
+    rejects = {f'0x{opcode:04x}': destination for opcode, destination in rows('acb_reject', '<HH')
+               if opcode in OPEN_OPCODES}
+    return dict(getters=tables, **selected, acb_states=states, reject_routes=rejects)
+
+
+def audit_profile(root, profile):
+    sdk, variant, image_hash, symbols_hash = PROFILES[profile]
+    base = root / sdk
+    firmware = base / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+    rom_symbols = base / ROM_SYMBOLS
+    data, symbols = firmware.read_bytes(), rom_symbols.read_bytes()
+    if (sha(data), sha(symbols)) != (image_hash, symbols_hash):
+        raise ValueError(f'{profile}: expected the pinned Controller image and ROM symbol listing')
+    image = MappedImage(data)
+    tables = {name: table_getter(image, address) for name, address in symbol_addresses(symbols.decode()).items()}
+    return dict(image=str(firmware), image_sha256=image_hash, rom_symbols=str(rom_symbols),
+                rom_symbols_sha256=symbols_hash, **inspect_tables(image, tables))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--sdk-root', type=Path, default=SDK, help='directory containing headset and microphone SDKs')
+    args = p.parse_args()
+    try:
+        profiles = {name: audit_profile(args.sdk_root.resolve(), name) for name in PROFILES}
+    except (OSError, ValueError) as error:
+        p.exit(1, f'{error}\n')
+    print(json.dumps(dict(scope='Static load image tables; running ROM and dynamic dispatch are unobserved',
+                          profiles=profiles), indent=2))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

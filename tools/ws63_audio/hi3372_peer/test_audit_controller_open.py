@@ -1,0 +1,64 @@
+import struct
+import unittest
+
+from audit_controller_open import inspect_tables, table_getter
+
+
+class ImageFixture:
+    def __init__(self, regions):
+        self.regions = regions
+
+    def read(self, address, size):
+        for start, data in self.regions.items():
+            if start <= address and address + size <= start + len(data):
+                return data[address - start:address - start + size]
+        raise ValueError(f'unmapped fixture address {address:#x}+{size}')
+
+
+class ControllerOpenAuditTest(unittest.TestCase):
+    def test_checks_bmic_rom_trampolines_and_both_getter_encodings(self):
+        image = ImageFixture({
+            0x37f8: bytes.fromhex('6f000348'),
+            0x33c78: bytes.fromhex('a165130610049385850312a12e858280'),
+            0x40d0: bytes.fromhex('6f501624'),
+            0x69b10: bytes.fromhex('b78507000d469385453f12a12e858280'),
+        })
+        desc = table_getter(image, 0x37f8)
+        state = table_getter(image, 0x40d0)
+        self.assertEqual((desc['getter'], desc['address'], desc['count']), (0x33c78, 0x8038, 65))
+        self.assertEqual((state['getter'], state['address'], state['count']), (0x69b10, 0x783f4, 3))
+
+    def test_refuses_partial_getter_match(self):
+        image = ImageFixture({
+            0x37f8: bytes.fromhex('6f000348'),
+            0x33c78: bytes.fromhex('a165130610049385850312a12e850100'),
+        })
+        with self.assertRaisesRegex(ValueError, 'unexpected table getter tail'):
+            table_getter(image, 0x37f8)
+
+    def test_descriptor_and_reject_are_independent_of_normal_action(self):
+        image = ImageFixture({
+            0x100: bytes.fromhex('22003b003800b2000a003800'),
+            0x200: bytes.fromhex('b2000a003800'),
+            0x300: struct.pack('<HHIHHI', 0x4b, 1, 0x400, 0x4c, 1, 0x410),
+            0x400: struct.pack('<II', 0x800b2, 0x6b146),
+            0x410: struct.pack('<II', 0x80003, 0x69b82),
+            0x500: struct.pack('<HHHH', 0x22, 0x39, 0xb2, 0x39),
+        })
+        tables = {
+            'descriptor': dict(address=0x100, count=2),
+            'pre_descriptor': dict(address=0x200, count=1),
+            'acb_states': dict(address=0x300, count=2),
+            'acb_reject': dict(address=0x500, count=2),
+        }
+        report = inspect_tables(image, tables)
+        self.assertEqual(report['descriptor']['0x0022']['total_length_field'], 59)
+        self.assertNotIn('0x0022', report['pre_descriptor'])
+        self.assertEqual(report['reject_routes']['0x0022'], 0x39)
+        self.assertTrue(all(state['selected_rx_actions']['0x0022'] is None for state in report['acb_states']))
+        self.assertEqual(report['acb_states'][0]['selected_rx_actions']['0x00b2'], 0x6b146)
+        self.assertEqual(report['acb_states'][1]['selected_rx_actions']['0x0003'], 0x69b82)
+
+
+if __name__ == '__main__':
+    unittest.main()

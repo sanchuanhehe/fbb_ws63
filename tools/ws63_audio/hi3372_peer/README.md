@@ -490,6 +490,17 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/test_controller
   ../hi3372/headset/interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin
 ```
 
+`audit_controller_open.py` 使用 Python 3 和本仓 `audit_radio_reference.py`。输入为 Hi3372 的 `headset` 与 `microphone` SDK 中固定版本的签名 BT 镜像和 ROM 符号表，默认为 `../hi3372`，可以用 `--sdk-root` 指定。工具输出 JSON，独立列出普通和前置 LLCP 描述符、基础 ACB 接收动作和拒绝路由。字段是镜像中的原始值，运行中的 ROM 缺省分派、回调和空口结果不在此次观测范围。命令只读本地文件。
+
+```sh
+d=artifacts/ws63-audio/hi3372-llcp-rx-dispatch-20261206-r1
+mkdir -p "$d"
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controller_open.py \
+  > "$d/pinned-open-tables.json"
+PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio/hi3372_peer \
+  -p test_audit_controller_open.py
+```
+
 ### 离线复核两端的主服务发现
 
 `compare_services.py` 使用 Python 3 标准库，仅读取试验目录。输入为 309 当次 `observe/` 的 UART、身份与广播触发回执，以及 Hi3372 签名版 `4de5f201…` 当次 `observed-3372/` 的三份 RAM 快照和回执。它核对两端回执、广播字节和连接地址，逐项给出配对与鉴权、信息交换、FIND 是否受理、原生完成状态和两个服务范围。WS63 向 Hi3372 发起的查询在反向单独列出。所有连接号均为板端本地值。工具不需要设备连接，无烧录、复位或状态变更。
