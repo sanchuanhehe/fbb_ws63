@@ -8,7 +8,7 @@ static enum scenario mode;
 static const native_iso_callbacks *callbacks;
 static uint8_t node[68];
 static bool live;
-static unsigned host_retires, commands, clocks;
+static unsigned host_retires, commands, completions, clocks;
 
 unsigned osal_irq_lock(void) { return 0; }
 void osal_irq_restore(unsigned irq) { assert(!irq); }
@@ -61,6 +61,11 @@ void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t len
     }
     ++commands;
 }
+void __real_gle_hci_command_remove(void *command,uint8_t *body,uint16_t length,uint32_t reason)
+{
+    assert(command && (body || reason) && length);
+    ++completions;
+}
 bool __real_gle_dm_iso_update_group_info(uint8_t *group,uint16_t handle,uint8_t count,const uint16_t *members)
 {
     assert(group==node && count==1);
@@ -81,6 +86,16 @@ uint32_t sle_iso_set_group_param_v2(uint8_t type,uint8_t set,const native_group_
     if (mode==WRONG_PROFILE_COUNT) body[14]=2;
     __wrap_gle_hci_cmd_send_proc(command,body,sizeof(body),8);
     assert(body[15]==1 && body[16]==0 && body[17]==0x40);
+    if (mode==SUCCESS) {
+        uint8_t native[28]={[4]=1,[5]=0x28,[24]=9};
+        uint8_t result[]={1,0x28,1,0,8,1,4,5,6,7,8,9,10,11};
+        __wrap_gle_hci_command_remove(native,result,sizeof(result),0);
+        assert(!controller.set_result.events);
+        native[24]=8;
+        __wrap_gle_hci_command_remove(native,result,sizeof(result),0);
+        result[3]=0xff;
+        __wrap_gle_hci_command_remove(native,result,sizeof(result),6);
+    }
     if (mode==SET_TIMEOUT) return 0;
     if (mode==SET_REJECTED || mode==WRONG_PROFILE_COUNT) {
         __wrap_gle_dm_iso_rmv_group_info(set,type);
@@ -101,6 +116,10 @@ uint32_t sle_iso_remove_group(uint8_t type,uint8_t set)
 {
     uint8_t command[]={0,0,0,0,4,0x28};
     __wrap_gle_hci_cmd_send_proc(command,&set,1,8);
+    if (mode==SUCCESS) {
+        uint8_t native[28]={[4]=4,[5]=0x28,[24]=8};
+        __wrap_gle_hci_command_remove(native,NULL,1,6);
+    }
     if (mode!=REMOVE_REJECTED && mode!=NO_RETIREMENT)
         __wrap_gle_dm_iso_rmv_group_info(set,type);
     callbacks->removed(set,type,mode==REMOVE_REJECTED ? 3 : 0);
@@ -132,6 +151,11 @@ int main(int argc,char **argv)
         assert(commands==2 && controller.group_handle==0x99 && controller.member_handle==0x105);
         assert(controller.set_len==23 && controller.set_wire[17]==0x40 && controller.sent_wire[16]==0x40 &&
                controller.sent_len==22 && controller.remove_set==8);
+        assert(completions==4 && controller.set_result.events==2 && !controller.set_result.reason &&
+               controller.set_result.length==14 && controller.set_result.present && !controller.set_result.body[3] &&
+               controller.set_result.body[11]==9);
+        assert(controller.remove_result.events==1 && controller.remove_result.reason==6 &&
+               controller.remove_result.length==1 && !controller.remove_result.present);
     }
     if (mode==SET_TIMEOUT || mode==FOREIGN_COMPLETION || mode==NO_RETIREMENT) assert(clocks==50);
 }

@@ -455,6 +455,8 @@ done
 
 命令体修正版通过 `--from-controller-group` 从首轮已回读的版本准备同范围部署。读取脚本按签名 ELF 区分旧版 108 B 和修正版 136 B 记录，保留旧版 FAIL。修正版独立核对原厂 23 B Host 命令体与实际交给原厂发送器的 22 B，分别报告组完成、Host 节点删除和原厂组释放完成。
 
+同一部署入口还支持从修正版全区 B4 回读升级至原始完成观测版。其 192 B 记录另含 `set_result` 和 `remove_result`，报告首次匹配的原始事件长度、前 12 B、移除原因和总事件数。`prefix=null` 表示没有原始缓冲，`events=0` 表示观测点未命中。
+
 `test_controller_unpack.py` 可独立复现两个命令体在固定 BT 镜像中的解包差异，需要 Clang、LLD 和 `qemu-riscv32-static`。输入为该版本签名 BT 镜像，输出为三种输入的字段与解析结果。它不访问硬件。
 
 ```sh

@@ -121,7 +121,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                                    ("peer_configure.c", "peer_configure.h"), ("peer_iso_group.c", "peer_iso_group.h")):
                 include = f'#include "{header}"'
                 add_at(main / source, include, '#define HI3372_NATIVE_CONTROLLER_GROUP 1\n' + include)
-            flags.extend(("-Wl,--wrap=gle_dm_iso_update_group_info", "-Wl,--wrap=gle_hci_cmd_send_proc"))
+            flags.extend(("-Wl,--wrap=gle_dm_iso_update_group_info", "-Wl,--wrap=gle_hci_cmd_send_proc",
+                          "-Wl,--wrap=gle_hci_command_remove"))
         libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
         original = {f.name: sha(f) for f in (libs / "libsle_service.a", libs / "libbth_gle.a", libs / "libbt_all.a", libs / "libbg_common.a")}
         if native_controller_group:
@@ -221,7 +222,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                             "__wrap_gle_dm_iso_create_group_info", "__wrap_gle_dm_iso_rmv_group_info"))
         if native_controller_group:
             symbols.extend(("hi3372_pcm_iso_controller_record", "hi3372_peer_iso_group_program",
-                            "__wrap_gle_dm_iso_update_group_info", "__wrap_gle_hci_cmd_send_proc"))
+                            "__wrap_gle_dm_iso_update_group_info", "__wrap_gle_hci_cmd_send_proc",
+                            "__wrap_gle_hci_command_remove"))
         for symbol in symbols:
             if not any(line.split()[-1:] == [symbol] for line in mapping.splitlines()):
                 raise ValueError(f"source-identity entry missing from the linked ACPU: {symbol}")

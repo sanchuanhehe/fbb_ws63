@@ -51,12 +51,21 @@ PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPA
 RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-309-r1",
                     CONFIG_SPAN: "native-caps-309-r1", SOURCE_SPAN: "native-configure-source-309-r2",
                     CONTROLLER_SPAN: "native-iso-group-309-r2"}
+RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
+
+
+def controller_followup(profiles, candidate):
+    digest = sha(candidate)
+    for name in ("native-controller-group-309-r2", "native-controller-group-309-r3"):
+        if profiles[name]["signed_sha256"] == digest:
+            return name
+    raise ValueError("unrecognized signed Controller group follow-up")
 
 
 def release_spans(backup, candidate, predecessor, from_discover=False, from_caps=False, from_configure=False,
                   from_source=False, from_duplex=False, from_native_parent=False, from_native_group=False,
                   from_controller_group=False):
-    profiles = json.loads(Path(__file__).with_name("fangge-acpu-releases.json").read_text())
+    profiles = json.loads(RELEASES.read_text())
     name = "native-connect-309-r1" if predecessor is None else "native-discover-309-r1"
     if from_discover:
         required(predecessor is not None, "full signed discovery predecessor required")
@@ -88,7 +97,7 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
         required(predecessor is not None and not any((from_discover, from_caps, from_configure, from_source,
                                                       from_duplex, from_native_parent, from_native_group)),
                  "full signed Controller group predecessor required")
-        name = "native-controller-group-309-r2"
+        name = controller_followup(profiles, candidate)
     target = profiles[name]
     required(len(candidate) == target["signed_bytes"], "wrong signed release length")
     original, installed = images(backup, candidate, target["signed_sha256"])
@@ -96,7 +105,8 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
     expected_windows = {"native-caps-309-r1": CAP_SPAN, "native-configure-source-309-r2": CONFIG_SPAN,
                         "native-publish-source-309-r2": SOURCE_SPAN, "native-configure-sink-309-r2": SOURCE_SPAN,
                         "native-parent-10ms-r1": SOURCE_SPAN, "native-iso-group-309-r2": SOURCE_SPAN,
-                        "native-controller-group-309-r1": CONTROLLER_SPAN, "native-controller-group-309-r2": CONTROLLER_SPAN}
+                        "native-controller-group-309-r1": CONTROLLER_SPAN, "native-controller-group-309-r2": CONTROLLER_SPAN,
+                        "native-controller-group-309-r3": CONTROLLER_SPAN}
     window = expected_windows.get(name, SPAN)
     required(len(original) == window, "release differs from its fixed erase window")
     if predecessor is None:
@@ -330,7 +340,7 @@ def main():
     source.add_argument("--from-native-group", type=Path, metavar="PREDECESSOR_SIGNED",
                         help="use the pinned Host native group → Controller group pair with one extra sector")
     source.add_argument("--from-controller-group", type=Path, metavar="PREDECESSOR_SIGNED",
-                        help="use the pinned Controller command-layout correction in the same 285 sectors")
+                        help="use a pinned Controller group follow-up in the same 285 sectors")
     sub = p.add_subparsers(dest="command", required=True)
     build = sub.add_parser("prepare")
     build.add_argument("sdk", type=Path)
@@ -361,10 +371,12 @@ def main():
                                         from_native_group=bool(args.from_native_group),
                                         from_controller_group=bool(args.from_controller_group))
     window = len(original)
-    same_window_predecessor = ('native-controller-group-309-r1' if args.from_controller_group else
-                               'native-parent-10ms-r1' if args.from_native_parent else
+    same_window_predecessor = ('native-parent-10ms-r1' if args.from_native_parent else
                                'native-configure-sink-309-r2' if args.from_duplex else
                                'native-publish-source-309-r2' if args.from_source else None)
+    if args.from_controller_group:
+        profiles = json.loads(RELEASES.read_text())
+        same_window_predecessor = profiles[controller_followup(profiles, candidate)]["predecessor"]
     parent_window = window if same_window_predecessor else PARENT_WINDOWS.get(window, SPAN)
     expanded = window > SPAN
     if args.command == "prepare":

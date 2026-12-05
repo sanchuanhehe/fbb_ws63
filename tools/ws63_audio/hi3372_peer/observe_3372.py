@@ -42,7 +42,10 @@ NATIVE_CONTROLLER_ELF = 'af42f7cee8df7f67c902f012805e86fe199d281a6292461e5c63567
 NATIVE_CONTROLLER_SIGNED = '6f65fb87db6beaf3ffcda77546332e8c25f74cb3014f440fdca5cefbceab513b'
 NATIVE_CONTROLLER_WIRE_ELF = '8050c16e52ff546b00d442071fe0f8d5747305a07677dd85dfae02d988d905d3'
 NATIVE_CONTROLLER_WIRE_SIGNED = '198560c5c7d72cc6f5faec64841cf0870e04ca9bbd24228b12f98a9b500794ea'
-CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire')
+NATIVE_CONTROLLER_RESULT_ELF = 'e4428f2128974fb50636867c7218e61663a3bcb3e9d2b5d51bd9f477eef35524'
+NATIVE_CONTROLLER_RESULT_SIGNED = '349e13c467e1bf17ebbec0ee8405f90ad397f925bd0927b4909b43e86c052fa8'
+CONTROLLER_IMAGES = (NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NATIVE_CONTROLLER_RESULT_SIGNED)
+CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result')
 DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', *CONTROLLER_LAYOUTS)
 SOURCE_LAYOUTS = ('source-identity', *DUPLEX_LAYOUTS)
 CONFIGURATION_LAYOUTS = ('configuration', *SOURCE_LAYOUTS)
@@ -96,6 +99,10 @@ def service_release(elf):
         return ServiceRelease('native-controller-wire', NATIVE_CONTROLLER_WIRE_SIGNED, 1165008,
             'f6dd398145e13fb4bdd7ca2c172369b9aeff665dd3dd1f4bc79d8293da28bdb6',
             '75b2805f61f2bec73344d8dc086823482b979fed9e5a9d324f61421899f22313', 0x11d000)
+    if identity == NATIVE_CONTROLLER_RESULT_ELF:
+        return ServiceRelease('native-controller-result', NATIVE_CONTROLLER_RESULT_SIGNED, 1165184,
+            '75b2805f61f2bec73344d8dc086823482b979fed9e5a9d324f61421899f22313',
+            'c511bacfdf01829340c7bb946b7c92fe912f825433b3259e5ce2c1f2c4269426', 0x11d000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -249,7 +256,8 @@ def native_group_record(data):
 
 
 def native_controller_record(data):
-    layouts = {108: (1, struct.Struct('<21I23sB')), 136: (2, struct.Struct('<21I23sBI22s2x'))}
+    layouts = {108: (1, struct.Struct('<21I23sB')), 136: (2, struct.Struct('<21I23sBI22s2x')),
+               192: (3, struct.Struct('<21I23sBI22s2x28s28s'))}
     if len(data) not in layouts:
         raise ValueError('invalid native Controller snapshot size')
     version, layout = layouts[len(data)]
@@ -258,14 +266,24 @@ def native_controller_record(data):
     fields = ('magic version size generation connection role_rc role register_rc set_rc remove_rc '
               'set_done set_status remove_done remove_status count member group_handle member_handle '
               'set_len remove_len conflict set_wire remove_set').split()
-    if version == 2:
+    if version >= 2:
         fields.extend(('sent_len', 'sent_wire'))
+    if version == 3:
+        fields.extend(('set_result', 'remove_result'))
     result = dict(zip(fields, layout.unpack(data), strict=True))
     if (result['magic'], result['version'], result['size']) != (0x44474350, version, layout.size):
         raise ValueError('invalid native Controller snapshot header')
     result['set_wire'] = result['set_wire'].hex()
-    if version == 2:
+    if version >= 2:
         result['sent_wire'] = result['sent_wire'].hex()
+    if version == 3:
+        for name in ('set_result', 'remove_result'):
+            events, reason, length, present, body = struct.unpack('<IIII12s', result[name])
+            if present not in (0, 1):
+                raise ValueError('invalid native Controller result presence')
+            result[name] = dict(events=events, reason=reason, length=length,
+                                prefix=body[:min(length, len(body))].hex() if present else None,
+                                truncated=bool(present and length > len(body)))
     return dict(initialized=True, **result)
 
 

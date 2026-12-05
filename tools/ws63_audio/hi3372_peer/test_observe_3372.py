@@ -1,6 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -9,6 +10,20 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def test_controller_result_preserves_native_prefix_and_absence(self):
+        record = bytearray(192)
+        struct.pack_into('<III', record, 0, 0x44474350, 3, len(record))
+        struct.pack_into('<IIII12s', record, 136, 2, 0, 16, 1, bytes(range(12)))
+        struct.pack_into('<IIII12s', record, 164, 1, 6, 6, 0, bytes(12))
+        decoded = o.native_controller_record(record)
+        self.assertEqual(decoded['set_result'], dict(events=2, reason=0, length=16,
+                         prefix=bytes(range(12)).hex(), truncated=True))
+        self.assertEqual(decoded['remove_result'], dict(events=1, reason=6, length=6, prefix=None, truncated=False))
+        self.assertFalse(o.native_controller_record(bytes(192))['initialized'])
+        record[176] = 2
+        with self.assertRaisesRegex(ValueError, 'result presence'):
+            o.native_controller_record(record)
+
     def test_capability_release_binds_signed_bytes_tail_and_loader(self):
         sha = lambda data: hashlib.sha256(data).hexdigest()
         with tempfile.TemporaryDirectory() as tmp:
