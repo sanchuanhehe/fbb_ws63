@@ -24,7 +24,7 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(sdk, output, jobs):
+def build(sdk, output, jobs, ssap_db=False, host_sdu=False):
     if output.is_relative_to(sdk) or sdk.is_relative_to(output):
         raise ValueError("SDK and output must be separate directories")
     output.mkdir(parents=True, exist_ok=False)
@@ -42,7 +42,28 @@ def build(sdk, output, jobs):
             raise ValueError("unexpected Hi3372 discovery header from SDK companion package")
         shutil.copyfile(discovery, main / "sle_device_discovery.h")
         compile_in(main)
-        build_in(stage, jobs, output)
+        flags = []
+        libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
+        original = {f.name: sha(f) for f in (libs / "libsle_service.a", libs / "libbth_gle.a", libs / "libbt_all.a", libs / "libbg_common.a")}
+        if ssap_db:
+            from ssap.overlay import enable
+            flags.extend(enable(stage, main, AUDIO, add_at))
+        if host_sdu:
+            if original["libbg_common.a"] != "c74300be9ddb4f8be81076703cca6d6965931b9907f4e24b74db1357681da6c2":
+                raise ValueError("unsupported Hi3372 Host work completion ownership")
+            if original["libbt_all.a"] != "91796991462c37eaad5e11ac62cafd194a375ac21d43492e67c1c31f48a52a4c":
+                raise ValueError("unsupported Hi3372 DLI demultiplexer")
+            if original["libbth_gle.a"] != "b770a1dcf59fda2093624e87f38f586d2b53b0ee3ab387b4536d9034df330780":
+                raise ValueError("unsupported Hi3372 Host SDU library")
+            for name in ("pcm_sdu.c", "pcm_sdu.h"):
+                shutil.copyfile(HERE / "sdu" / name, main / name)
+            add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/peer.c",
+                   "    ${CMAKE_CURRENT_SOURCE_DIR}/peer.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_sdu.c")
+            flags.append("-Wl,--wrap=hci_tl_gle_recv_icb_data_proc")
+        if flags:
+            add_at(stage / "build/cmake/build_linker.cmake", "    ${LINKFLAGS}\n",
+                   "    ${LINKFLAGS}\n" + "\n".join("    " + flag for flag in flags) + "\n")
+        build_in(stage, jobs, output, original, ssap_db, host_sdu)
 
 
 def compile_in(main):
@@ -72,7 +93,7 @@ def compile_in(main):
            "    ux_at_cmd_init();\n    extern void hi3372_pcm_peer_init(void);\n    hi3372_pcm_peer_init();")
 
 
-def build_in(stage, jobs, output):
+def build_in(stage, jobs, output, original, ssap_db, host_sdu):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -96,11 +117,20 @@ def build_in(stage, jobs, output):
     files = [libs / f for f in ("libsle_service.a", "libbth_saf.a", "libbth_gle.a")]
     files += [stage / "interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin",
               stage / "interim_binary/socmn2/audio/socmn2_bmic_rx/dsp_signed.bin"]
+    sources = [HERE / n for n in ("peer.c", "capability.c", "capability.h", "build.py")]
+    if ssap_db:
+        sources += [HERE / "ssap" / n for n in ("overlay.py", "service_db.c", "service_db.h")]
+    if host_sdu:
+        sources += [HERE / "sdu" / n for n in ("pcm_sdu.c", "pcm_sdu.h")]
+    copied = stage / "application/melody/demo_bmic_rx/main"
     manifest = {"target": "demo_bmic_rx", "command": cmd, "sdk": {
         str(f.relative_to(stage)): sha(f) for f in files}, "output": {
             name: sha(output / name) for name in names},
-        "native_discovery_header": sha(stage / "application/melody/demo_bmic_rx/main/sle_device_discovery.h"),
-        "overlay": {p.name: sha(p) for p in sorted(HERE.glob("*")) if p.suffix in (".py", ".h", ".c")}}
+        "ssap_db": ssap_db, "host_sdu": host_sdu, "original_archives": original,
+        "core_inputs": {p.name: sha(p) for p in copied.glob("audio_*") if p.is_file()},
+        "public_header": sha(copied / "ws63_audio.h"),
+        "native_discovery_header": sha(copied / "sle_device_discovery.h"),
+        "overlay": {str(p.relative_to(HERE)): sha(p) for p in sources}}
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
@@ -109,5 +139,7 @@ if __name__ == "__main__":
     p.add_argument("sdk", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("-j", type=int, default=8)
+    p.add_argument("--ssap-db", action="store_true", help="link the pinned standard SSF database adapter")
+    p.add_argument("--host-sdu", action="store_true", help="link the pinned Host DLI SDU adapter")
     a = p.parse_args()
-    build(a.sdk.resolve(), a.output.resolve(), a.j)
+    build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu)
