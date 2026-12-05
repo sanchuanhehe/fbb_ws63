@@ -57,12 +57,15 @@ typedef struct {
     void (*configured)(uint8_t, uint8_t, uint8_t, const native_group_member *, uint16_t);
     void (*removed)(uint8_t, uint8_t, uint8_t);
     void (*state_changed)(uint8_t, uint8_t, const uint8_t *, uint8_t, uint8_t);
-    void (*other[8])(void);
+    void (*member_request)(void);
+    void (*label_report)(uint8_t, uint8_t, const uint8_t *, uint8_t, uint8_t);
+    void (*other[6])(void);
 } native_iso_callbacks;
 _Static_assert(sizeof(native_group_member)==4, "native group member fields");
 #if UINTPTR_MAX == UINT32_MAX
 _Static_assert(sizeof(native_member_profile)==8 && offsetof(native_member_profile,qos)==4 &&
-               sizeof(native_iso_callbacks)==44, "RV32 ISO callbacks/profile layout");
+               sizeof(native_iso_callbacks)==44 && offsetof(native_iso_callbacks,label_report)==16,
+               "RV32 ISO callbacks/profile layout");
 #endif
 extern uint32_t sle_iso_register_callbacks(const native_iso_callbacks *);
 #ifdef HI3372_NATIVE_FIXED_GROUP
@@ -123,9 +126,10 @@ static uint16_t read16(const uint8_t *data) { return (uint16_t)(data[0] | (uint1
 enum {
     MEMBER_TRACE_LIMIT=24, MEMBER_SECURITY_HOST=0x9c28, MEMBER_SECURITY_DLI=0x1c28,
     MEMBER_CREATE_HOST=0xa812, MEMBER_CREATE_DLI=0x2812,
+    MEMBER_LABEL_HOST=0xa80f,
     MEMBER_STANDARD_CREATE=0x2803, MEMBER_OTHER_CREATE=0x280f,
     MEMBER_TRACE_QUEUE=1, MEMBER_TRACE_SEND, MEMBER_TRACE_SENT, MEMBER_TRACE_INGRESS, MEMBER_TRACE_RETIRE,
-    MEMBER_TRACE_CALLBACK
+    MEMBER_TRACE_CALLBACK, MEMBER_TRACE_LABEL_REPORT
 };
 typedef struct {
     uint32_t detail;
@@ -143,7 +147,7 @@ _Static_assert(sizeof(member_trace_row)==20 && sizeof(member_trace)==516,"member
 static bool member_trace_opcode(uint16_t opcode)
 {
     return member_trace.generation && (opcode==MEMBER_SECURITY_HOST || opcode==MEMBER_SECURITY_DLI ||
-           opcode==MEMBER_CREATE_HOST || opcode==MEMBER_CREATE_DLI ||
+           opcode==MEMBER_CREATE_HOST || opcode==MEMBER_CREATE_DLI || opcode==MEMBER_LABEL_HOST ||
            opcode==MEMBER_STANDARD_CREATE || opcode==MEMBER_OTHER_CREATE);
 }
 
@@ -414,12 +418,58 @@ static void member_state(uint8_t set, uint8_t type, const uint8_t *info, uint8_t
     }
     osal_irq_restore(irq);
 }
+
+#ifdef HI3372_NATIVE_LABEL_CONTROL
+extern uint32_t sle_iso_start_member_label_delivery(uint8_t,uint8_t,uint8_t,const native_group_member *);
+enum { LABEL_WAIT_MS=800 };
+static struct {
+    bool pending;
+    uint8_t status;
+    unsigned reports;
+} label;
+
+static void member_label_report(uint8_t set,uint8_t type,const uint8_t *info,uint8_t flags,uint8_t status)
+{
+    unsigned irq=osal_irq_lock();
+    if (label.pending && type==GROUP_UNICAST && set==member_receipt.set) {
+        if (info && read16(info)==member_receipt.conn && info[2]==member_receipt.id) {
+            ++label.reports;
+            label.status=status;
+            member_trace_locked(MEMBER_TRACE_LABEL_REPORT,0,NULL,0,(uint32_t)flags | ((uint32_t)status<<8));
+        } else {
+            ++member_receipt.foreign;
+        }
+    }
+    osal_irq_restore(irq);
+}
+
+static bool member_deliver_label(uint8_t set,const native_group_member *member)
+{
+    unsigned irq=osal_irq_lock();
+    label.pending=true;
+    osal_irq_restore(irq);
+    uint32_t rc=sle_iso_start_member_label_delivery(GROUP_UNICAST,set,1,member);
+    irq=osal_irq_lock();
+    for (unsigned elapsed=0; !rc && !label.reports && !member_receipt.foreign && elapsed<LABEL_WAIT_MS; elapsed+=POLL_MS) {
+        osal_irq_restore(irq);
+        osal_msleep(POLL_MS);
+        irq=osal_irq_lock();
+    }
+    bool delivered=!rc && label.reports==1 && !label.status && !member_receipt.foreign;
+    label.pending=false;
+    osal_irq_restore(irq);
+    return delivered;
+}
+#endif
 #endif
 
 static const native_iso_callbacks iso_callbacks = {
     .configured=controller_configured,.removed=controller_removed,
 #ifdef HI3372_NATIVE_OPEN_CONTROL
     .state_changed=member_state,
+#ifdef HI3372_NATIVE_LABEL_CONTROL
+    .label_report=member_label_report,
+#endif
 #endif
 };
 enum { CONTROLLER_INTERLEAVED_EVENTS = 1 };
@@ -538,6 +588,9 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
 #endif
     osal_irq_restore(irq);
 
+#ifdef HI3372_NATIVE_LABEL_CONTROL
+    if (!member_deliver_label(set,&member)) return false;
+#endif
     uint32_t rc=sle_iso_create_member_connection(GROUP_UNICAST,set,1,&member,0);
     irq=osal_irq_lock();
     member_receipt.create_rc=rc;

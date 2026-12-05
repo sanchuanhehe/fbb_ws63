@@ -1,12 +1,21 @@
 import struct
 import unittest
 
-from compare_native_parent import inspect_auth, inspect_controller, inspect_group, inspect_open, inspect_parent, native_command_result
+from compare_native_parent import (inspect_auth, inspect_controller, inspect_group, inspect_open, inspect_parent,
+                                   labels_before_create, native_command_result)
 from observe_3372 import native_member_hci_record, native_member_record, native_open_record
 from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_label_completion_is_required_before_the_actual_create(self):
+        send = dict(stage='send',opcode=0x280f)
+        complete = dict(stage='label_report',status=0)
+        create = dict(stage='queue',opcode=0xa812)
+        self.assertTrue(labels_before_create(dict(entries=[send,complete,create])))
+        for order in ([send,create,complete], [send,create], [complete,create], [send,dict(complete,status=11),create]):
+            self.assertFalse(labels_before_create(dict(entries=order)))
+
     def test_member_hci_trace_keeps_security_metadata_but_rejects_bytes(self):
         def journal(rows, overflow=0):
             header = struct.pack('<9I', 0x484d4350, 1, 516, 1, 7, 8, 0xa2, len(rows), overflow)

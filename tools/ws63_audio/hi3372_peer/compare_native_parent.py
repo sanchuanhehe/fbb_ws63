@@ -5,8 +5,9 @@ from pathlib import Path
 
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
-from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_MEMBER_HCI_SIGNED,
-                         NATIVE_OPEN_IMAGES, NATIVE_PARENT_SIGNED, native_controller_record, native_group_record,
+from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED,
+                         NATIVE_MEMBER_LABEL_SIGNED, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
+                         NATIVE_PARENT_SIGNED, native_controller_record, native_group_record,
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
 from service_channel_evidence import native_channel_rows, release_response_contract
 from service_config_evidence import codec, metadata, qos
@@ -265,6 +266,14 @@ def inspect_open(uart, link, channel, member, group, controller):
     return dict(result, confirmed=complete, outcome='native_open_and_release_verified' if complete else 'native_open_or_release_incomplete')
 
 
+def labels_before_create(trace):
+    entries = trace.get('entries', ())
+    sent = [i for i, row in enumerate(entries) if row['stage']=='send' and row['opcode']==0x280f]
+    report = [i for i, row in enumerate(entries) if row['stage']=='label_report' and row['status']==0]
+    create = [i for i, row in enumerate(entries) if row['stage']=='queue' and row['opcode']==0xa812]
+    return len(sent)==len(report)==len(create)==1 and sent[0]<report[0]<create[0]
+
+
 def review(trial):
     plan = json.loads((trial/'plan.json').read_text())
     signed = plan['signed']
@@ -291,13 +300,17 @@ def review(trial):
         member = verified_snapshot(fangge, 'native-member', native_member_record)
         link = audio['source'].get('services', {}).get('hi3372_to_ws63')
         result['open'] = inspect_open(raw[receipt['reset_boundary']['offset']:], link, channel, member, group, controller)
-        if signed == NATIVE_MEMBER_HCI_SIGNED:
+        if signed in NATIVE_MEMBER_TRACE_IMAGES:
             trace = verified_snapshot(fangge, 'native-member-hci', native_member_hci_record)
             result['open']['member_hci'] = trace
             if trace['initialized'] and ((trace['generation'], trace['conn'], trace['set'], trace['handle']) !=
                 (member.get('generation'), member.get('connection'), member.get('set'), member.get('handle')) or
                 not trace['complete']):
                 result['open'].update(confirmed=False, outcome='member_hci_identity_or_capacity_unverified')
+            if signed == NATIVE_MEMBER_LABEL_SIGNED:
+                result['open']['label_before_create'] = labels_before_create(trace)
+                if not result['open']['label_before_create']:
+                    result['open'].update(confirmed=False, outcome='member_label_before_create_unverified')
     if not audio['confirmed']:
         if with_auth:
             uart = (trial/'observe/23121309.uart.bin').read_bytes()

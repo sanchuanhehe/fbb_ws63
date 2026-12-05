@@ -471,6 +471,8 @@ done
 
 `--trace-member-hci` 在同一控制候选中启用 24 条固定记录。输出 `native-member-hci.bin` 包含排队、实际 DLI 发送及返回、原始状态／完成、Host 移除和成员回调的顺序。安全命令 `0x9c28` 和 `0x1c28` 仅记录元数据，包含状态的记录也不保存安全命令缓冲。主机复现增加 `-DHI3372_TRACE_MEMBER_HCI`，使用相同四个成员用例。签名比上一版超出旧扇区范围，部署前用 `loader_upload.py member-trace-extra <原厂备份中的扩展扇区> <结果目录>` 只读核对 `[0x14a000,0x14b000)`。制包必须同时提供完整前任 `--predecessor-readback` 和本轮 B4 `--extension-readback`。安装和恢复范围为 `[0x2d000,0x14b000)`，保留新镜像后的旧字节。工具仍要求写前确认整个范围。
 
+`--native-label-control` 在同一正式 OPEN 之后加入原厂标签投递及同集合／父连接／成员标签的回调。超时、拒绝及身份冲突均不提交成员创建。此开关包含上面的原始 DLI 追踪。主机夹具再加 `-DHI3372_NATIVE_LABEL_CONTROL`，增加 `member-label-rejected`、`member-label-timeout` 和 `member-label-foreign`。本版继续使用 286 扇区应用窗口，沿用实际上一版 B4 整段读回，无需重复增加扇区。
+
 `test_controller_unpack.py` 需要 Clang、LLD 和 `qemu-riscv32-static`。输入为固定版本签名 BT 镜像，输出四张单播组状态动作表，以及原厂／修正命令体、截断、顺序、交叉和混合方式的解包与头部准入结果。它只访问本机文件。
 
 ```sh

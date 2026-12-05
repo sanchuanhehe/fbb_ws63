@@ -12,11 +12,27 @@ static unsigned host_retires, commands, completions, clocks, transport_calls, in
 #define SET_OPCODE_LOW (SET_GROUP_OPCODE & 0xff)
 
 #ifdef HI3372_NATIVE_OPEN_CONTROL
-enum { MEMBER_FIXTURE_OK, MEMBER_FIXTURE_NO_INGRESS, MEMBER_FIXTURE_FOREIGN, MEMBER_FIXTURE_KEEP_ROW };
+enum { MEMBER_FIXTURE_OK, MEMBER_FIXTURE_NO_INGRESS, MEMBER_FIXTURE_FOREIGN, MEMBER_FIXTURE_KEEP_ROW,
+       MEMBER_FIXTURE_BAD_LABEL, MEMBER_FIXTURE_NO_LABEL, MEMBER_FIXTURE_FOREIGN_LABEL };
 static unsigned member_case, member_requests;
+#ifdef HI3372_NATIVE_LABEL_CONTROL
+static unsigned label_requests;
+uint32_t sle_iso_start_member_label_delivery(uint8_t type,uint8_t set,uint8_t count,const native_group_member *member)
+{
+    assert(type==0 && set==8 && count==1 && member->parent==1 && member->id==0);
+    assert(!member_requests);
+    ++label_requests;
+    if (member_case!=MEMBER_FIXTURE_NO_LABEL) {
+        uint8_t info[]={member_case==MEMBER_FIXTURE_FOREIGN_LABEL?2:1,0,0};
+        callbacks->label_report(set,type,info,0,member_case==MEMBER_FIXTURE_BAD_LABEL?0x0b:0);
+    }
+    return 0;
+}
+#endif
 #ifdef HI3372_TRACE_MEMBER_HCI
 static void member_command_boundaries(void)
 {
+    unsigned offset=member_trace.used;
     uint8_t secret_body[27];
     memset(secret_body,0xa7,sizeof(secret_body)); /* synthetic marker, never retained */
     uint8_t frame[32]={0xa1,0x28,0x1c,27,0};
@@ -28,15 +44,15 @@ static void member_command_boundaries(void)
     native_event_message event={.begin=raw,.end=raw+sizeof(raw)};
     __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
     __wrap_gle_hci_command_remove(node_header,secret_body,sizeof(secret_body),0x0b);
-    assert(member_trace.used==5 && member_trace.entries[3].detail==0x0b0001);
-    for (unsigned i=0;i<member_trace.used;++i) {
+    assert(member_trace.used==offset+5 && member_trace.entries[offset+3].detail==0x0b0001);
+    for (unsigned i=offset;i<member_trace.used;++i) {
         assert(!member_trace.entries[i].captured);
         assert(!memcmp(member_trace.entries[i].prefix,(uint8_t[8]){0},8));
     }
     uint8_t create[]={0xa1,0x12,0x28,7,0,8,0,1,5,1,1,0};
     assert(!__wrap_hci_data_send(create,sizeof(create)));
-    assert(member_trace.entries[5].captured==7 &&
-           !memcmp(member_trace.entries[5].prefix,create+5,7));
+    assert(member_trace.entries[offset+5].captured==7 &&
+           !memcmp(member_trace.entries[offset+5].prefix,create+5,7));
 }
 #endif
 
@@ -75,6 +91,14 @@ static void exercise_member(const audio_as_sle_qos *qos)
         assert(!member_requests && !member_receipt.generation);
         return;
     }
+#ifdef HI3372_NATIVE_LABEL_CONTROL
+    assert(label_requests==1 && !label.pending);
+    if (member_case>=MEMBER_FIXTURE_BAD_LABEL) {
+        assert(!member_requests && member_receipt.create_rc==UINT32_MAX);
+        assert(!hi3372_peer_iso_group_retire(7,1) && live);
+        return;
+    }
+#endif
     assert(member_requests==1 && member_receipt.handle==0x105);
     assert(!hi3372_peer_iso_member_open(7,1));
     assert(!hi3372_peer_iso_group_retire(7,1) && live);
@@ -265,7 +289,11 @@ int main(int argc,char **argv)
     audio_as_sle_qos qos={.set_id=8,.interval_us=10000,.transport_ms=20,.buffer_ms=40,.maximum_sdu=320};
 #ifdef HI3372_NATIVE_OPEN_CONTROL
     if (!strncmp(argv[1],"member-",7)) {
-        const char *member_cases[]={"member-ok","member-missing-ingress","member-foreign","member-keep-row"};
+        const char *member_cases[]={"member-ok","member-missing-ingress","member-foreign","member-keep-row",
+#ifdef HI3372_NATIVE_LABEL_CONTROL
+            "member-label-rejected","member-label-timeout","member-label-foreign"
+#endif
+        };
         while (member_case<sizeof(member_cases)/sizeof(member_cases[0]) &&
                strcmp(member_cases[member_case],argv[1])) ++member_case;
         assert(member_case<sizeof(member_cases)/sizeof(member_cases[0]));
