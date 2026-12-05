@@ -2286,8 +2286,8 @@ static void report_full(const pcm_endpoint_state *e,const audio_stats *stats,
         (unsigned long long)d->late_max_us,e->irq);
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
 #ifdef WS63_AUDIO_PCM_RX_ENTRY
-    osal_printk("[%s] DEADLINE_RX_ENTRY version=1 arms=%u host_arms=%u irq=%u splits=%u host_only=%u\r\n",
-        prefix,d->rx_entry_arms,d->arms,e->irq,d->rx_entry_splits,d->rx_entry_host_only);
+    osal_printk("[%s] DEADLINE_RX_ENTRY version=1 arms=%u host_arms=%u irq=%u splits=%u host_only=%u full_calls=%u full_poll=%u\r\n",
+        prefix,d->rx_entry_arms,d->arms,e->irq,d->rx_entry_splits,d->rx_entry_host_only,d->rx_full_calls,d->rx_full_arms);
 #endif
     ws63_native_deadline_stats source;
     ws63_native_deadline_get_source_stats(&source);

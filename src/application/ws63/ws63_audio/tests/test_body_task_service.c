@@ -5,13 +5,16 @@
 #undef main
 static unsigned callback_stop,slow_callback;
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
-static unsigned covered;
+#include "ws63_native_deadline.h"
+static unsigned covered,covered_full;
 static uint64_t covered_due;
-audio_result ws63_native_deadline_cover_rx(uint32_t stream_generation,uint64_t due)
+audio_result ws63_native_deadline_cover_rx(uint32_t stream_generation,uint64_t due,ws63_rx_wake_origin origin)
 {
     ws63_native_rx_custody q;
     assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && !q.borrowed);
     assert(!irq && channel.busy && !core.polling && stream_generation==generation && now<due);
+    assert(origin==WS63_RX_WAKE_ENTRY || origin==WS63_RX_WAKE_FULL_POLL);
+    if(origin==WS63_RX_WAKE_FULL_POLL)++covered_full;
     ++covered;covered_due=due;
     return AUDIO_OK;
 }
@@ -71,19 +74,31 @@ int main(int argc,char **argv)
 #endif
         channel.parent_update_pending=1;assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK);
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==2);channel.parent_update_pending=0;
-#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
-        core.polling=1;assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_E_CONTEXT);core.polling=0;
-        irq=1;assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_E_CONTEXT);irq=0;
-        tid=77;assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_E_CONTEXT);tid=15;
-        assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation+1u)==AUDIO_E_STALE);
-        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==2);
-        channel.parent_update_pending=1;assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_OK);
-        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==2);channel.parent_update_pending=0;
-        assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_OK && received==cycle && !core.stats.rx_used);
-#else
-        assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        if(cycle) {
+            /* The next copies arrive after the bounded entry checkpoint.
+             * The ordinary channel pass must cover the freshly held SDU
+             * before it returns to the remaining Host work. */
+            assert(ws63_service_channel_poll(&channel)==AUDIO_OK && received==cycle);
+            assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && !q.used && !q.borrowed);
+            assert(covered==2 && covered_full==1 && covered_due>now && !core.stats.rx_used);
+        } else
 #endif
-        assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1); /* exactly one record */
+        {
+#ifdef WS63_AUDIO_PCM_PRE_TX_INGRESS
+            core.polling=1;assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_E_CONTEXT);core.polling=0;
+            irq=1;assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_E_CONTEXT);irq=0;
+            tid=77;assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_E_CONTEXT);tid=15;
+            assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation+1u)==AUDIO_E_STALE);
+            assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==2);
+            channel.parent_update_pending=1;assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_OK);
+            assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==2);channel.parent_update_pending=0;
+            assert(ws63_service_channel_poll_rx_pre_tx(&channel,generation)==AUDIO_OK && received==cycle && !core.stats.rx_used);
+#else
+            assert(ws63_service_channel_body_task_service(&channel,0)==AUDIO_OK && received==cycle);
+#endif
+            assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1); /* exactly one record */
+        }
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
         assert(ws63_service_channel_body_task_service(&channel,2)==AUDIO_OK && received==cycle);
         assert(ws63_native_iob_rx_custody_read(&q)==AUDIO_OK && q.used==1);
@@ -151,7 +166,7 @@ int main(int argc,char **argv)
     assert(received==2 && consumed==2 && !q.used && !q.borrowed && !q.active_bindings && q.offered==q.freed && q.copied==q.copy_retired);
     assert(!core.stats.rx_used && !core.stats.tx_used && core.stats.credits==2 && !channel.body_task_service.running);
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
-    assert(covered==2);
+    assert(covered==2 && covered_full==1);
 #endif
 #ifdef WS63_AUDIO_PCM_BODY_CONTROL_SERVICE
     const ws63_body_task_service_stats *c=&channel.body_task_service;

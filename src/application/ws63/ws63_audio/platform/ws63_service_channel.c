@@ -1868,6 +1868,23 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
 #ifdef WS63_AUDIO_PCM_CHANNEL_DUE
 static audio_result channel_due_checkpoint(ws63_service_channel *,unsigned);
 #endif
+#if defined(WS63_AUDIO_PCM_RX_ENTRY) && defined(WS63_AUDIO_PCM_SOURCE_TIMER)
+static __attribute__((noinline)) audio_result cover_rx_after_poll(ws63_service_channel *s,ws63_rx_wake_origin origin)
+{
+    if(s->fault || s->closing || s->local_receive_closed ||
+       !s->media_context || !s->media_enabled || !s->receiving || !s->rx.initialized ||
+       !s->rx.timed || s->parent_update_pending ||
+       !s->owner->active || s->owner->queued || s->owner->inflight ||
+       s->native.state!=WS63_CHANNEL_LINK_READY || s->native.stop_requested ||
+       audio_get_state(s->media_context)!=AUDIO_STREAMING)return AUDIO_OK;
+    /* Both task drains have returned native FIFO custody. A newly held
+     * absolute RX target can wake this owner before its ordinary tail. */
+    uint64_t due=0;
+    audio_result r=audio_periodic_next_delivery(&s->rx,&due);
+    if(r==AUDIO_OK)r=ws63_native_deadline_cover_rx(s->stream_generation,due,origin);
+    return r==AUDIO_E_BUSY?AUDIO_OK:r;
+}
+#endif
 static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
 {
     uint64_t now=uapi_tcxo_get_us();
@@ -1917,11 +1934,20 @@ static __attribute__((noinline)) audio_result work(ws63_service_channel *s)
         r=channel_due_checkpoint(s,0);if(r!=AUDIO_OK)return r;
 #endif
         WS63_HOST_STAGE(WS63_STAGE_NATIVE_CHANNEL);
+#if defined(WS63_AUDIO_PCM_RX_ENTRY) && defined(WS63_AUDIO_PCM_SOURCE_TIMER)
+        uint32_t pushed=s->rx_pushed;
+#endif
         r=ws63_native_channel_poll(&s->native);
         if(r!=AUDIO_OK && r!=AUDIO_E_BUSY)return fail(s,r);
         if(s->native.native_retired || s->native.state==WS63_CHANNEL_CLOSED) {
             s->ready=0;s->closing=1;s->receiving=s->transmitting=0;return retire(s);
         }
+#if defined(WS63_AUDIO_PCM_RX_ENTRY) && defined(WS63_AUDIO_PCM_SOURCE_TIMER)
+        if(s->rx_pushed!=pushed) {
+            r=cover_rx_after_poll(s,WS63_RX_WAKE_FULL_POLL);
+            if(r!=AUDIO_OK)return fail(s,r);
+        }
+#endif
 #ifdef WS63_AUDIO_PCM_CHANNEL_DUE
         WS63_HOST_STAGE(WS63_STAGE_CHECK_AFTER);
         r=channel_due_checkpoint(s,1);if(r!=AUDIO_OK)return r;
@@ -1984,16 +2010,7 @@ __attribute__((noinline)) audio_result ws63_service_channel_poll_rx_entry(ws63_s
 #endif
         r=ws63_native_iob_poll_budget(1); /* existing ownership/reentry/cascade path */
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
-        if(r==AUDIO_OK && s->rx_pushed!=pushed && !s->fault && !s->local_receive_closed &&
-           s->media_context && audio_get_state(s->media_context)==AUDIO_STREAMING) {
-            /* Native FIFO custody has returned. Publish coverage for work
-             * already held by this generation before doing unrelated Host
-             * work. The normal selector still reconciles RX and playout. */
-            uint64_t due=0;
-            r=audio_periodic_next_delivery(&s->rx,&due);
-            if(r==AUDIO_OK)r=ws63_native_deadline_cover_rx(s->stream_generation,due);
-            if(r==AUDIO_E_BUSY)r=AUDIO_OK;
-        }
+        if(r==AUDIO_OK && s->rx_pushed!=pushed)r=cover_rx_after_poll(s,WS63_RX_WAKE_ENTRY);
 #endif
     } else rx_entry_count(s,&s->rx_entry.gated);
     if(r==AUDIO_OK && s->fault)r=s->fault;

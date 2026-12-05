@@ -25,7 +25,7 @@ typedef struct {
     uint32_t repeat_skipped,cadence_arms,shared_source_fired;
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
-    uint32_t rx_entry_arms,rx_entry_splits,rx_entry_host_only;
+    uint32_t rx_entry_arms,rx_entry_splits,rx_entry_host_only,rx_full_calls,rx_full_arms;
 #endif
 } ws63_native_deadline_stats;
 audio_result ws63_native_deadline_init(void);
@@ -47,7 +47,8 @@ audio_result ws63_native_deadline_stream_at(uint32_t generation,uint64_t source_
  * target on the independent lane before moving Host. An idle source lane
  * does not prevent advancing a Host-only future arm. BUSY leaves the old
  * arms live when the handoff cannot be made or that Host arm is imminent. */
-audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due_us);
+typedef enum { WS63_RX_WAKE_ENTRY,WS63_RX_WAKE_FULL_POLL } ws63_rx_wake_origin;
+audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due_us,ws63_rx_wake_origin);
 #ifdef WS63_AUDIO_PCM_SOURCE_WAKE_ONCE
 /* Before the source flush, arm only a future source target. The Host lane
  * stays live. BUSY means use the ordinary paired selector immediately. */

@@ -322,7 +322,7 @@ static __attribute__((noinline)) audio_result cover_shared_source(uint32_t gener
     return deadline_arm_locked(&source_deadline,generation,deadline.due,source_expired,ARM_PRESERVE_FUTURE,0);
 }
 
-audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due)
+audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due,ws63_rx_wake_origin origin)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!generation || !due)return AUDIO_E_ARGUMENT;
@@ -331,7 +331,10 @@ audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due)
     else if(!deadline_healthy())r=AUDIO_E_STATE;
     else if(!deadline.stats.active)r=AUDIO_E_BUSY;
     else if(deadline.stats.generation!=generation)r=AUDIO_E_STALE;
-    else if(!deadline.stats.armed || due<deadline.due) {
+    else {
+        if(origin==WS63_RX_WAKE_FULL_POLL && deadline.stats.rx_full_calls<UINT32_MAX)
+            ++deadline.stats.rx_full_calls;
+        if(deadline.stats.armed && due>=deadline.due) {osal_irq_restore(key);return AUDIO_OK;}
         unsigned shared=deadline.stats.armed && deadline.carries_source;
         unsigned host_only=deadline.stats.armed && !shared && !source_deadline.stats.armed;
         if(shared)r=cover_shared_source(generation);
@@ -340,6 +343,8 @@ audio_result ws63_native_deadline_cover_rx(uint32_t generation,uint64_t due)
             deadline.carries_source=0;
             if(shared && deadline.stats.rx_entry_splits<UINT32_MAX)++deadline.stats.rx_entry_splits;
             if(host_only && deadline.stats.rx_entry_host_only<UINT32_MAX)++deadline.stats.rx_entry_host_only;
+            if(origin==WS63_RX_WAKE_FULL_POLL && deadline.stats.rx_full_arms<UINT32_MAX)
+                ++deadline.stats.rx_full_arms;
             if(deadline.stats.rx_entry_arms<UINT32_MAX)++deadline.stats.rx_entry_arms;
         }
     }

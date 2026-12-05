@@ -2699,7 +2699,7 @@ def main():
             from relay_source_evidence import source_timer_linked
             (out/'source-timer-link-audit.json').write_text(json.dumps(
                 source_timer_linked(disassembly,out,prearm=a.pcm_source_wake_once,
-                    cadence=a.pcm_source_wake_once,rx_entry=a.pcm_rx_entry),indent=2)+'\n')
+                    cadence=a.pcm_source_wake_once,rx_entry=a.pcm_rx_entry,rx_full=a.pcm_rx_entry),indent=2)+'\n')
         if a.pcm_source_handoff:
             from source_handoff_evidence import linked
             (out/'source-handoff-link-audit.json').write_text(json.dumps(linked(disassembly,out,internal=a.pcm_internal_handoff),indent=2)+'\n')

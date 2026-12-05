@@ -8696,3 +8696,30 @@ python3 tools/ws63_audio/source_owner_accounting.py "$b" /tmp/ws63-host-only-acc
 PYTHONPATH=tools/ws63_audio python3 "$b/result-driver.py" > /tmp/ws63-host-only-result.json
 cmp /tmp/ws63-host-only-result.json "$b/rx-wake-result.json"
 ```
+
+## 2026-12-05 普通完整 FIFO drain 归还借用后覆盖 RX 唤醒
+
+核对 `7c74e0e4` 所记两板的签名 ELF。正式业务没有独立
+`WS63_AUDIO_IOB_ESTABLISH` 入口的全量 poll。实际普通服务路径为
+`work → ws63_native_channel_poll → ws63_native_channel_work → ws63_native_iob_poll`。
+该路径能通过同一个 `rx` 回调持有 SDU，但在 native poll 返回后没有为
+新持有的 RX 目标装载唤醒。单条入口原来已有此动作。此前 7 条精确
+token 启动时间只说明晚装载靠近 Host 作业尾部，不能从旧快照证明它们的
+首次持有均经过完整 drain。
+
+普通完整 drain 归还 FIFO 借用并通过原 terminal 检查后，与单条
+入口共用一次按触发条件调用的 RX 唤醒检查。只有本次 drain 新增了
+assembler 持有、流正在运行且父更新、控制队列和 STOP 门禁都允许时，
+才提交现有最早绝对 RX 目标给原 Host timer。已有更早覆盖继续保留，
+共享源、独立源、取消与失败语义沿用。应用回调仍由原周期任务路径交付，
+不在 native 借用期间执行。这次没有改变 RX 目标、2 ms 截止、缓存、
+发送窗口、重传或 credit。退休记录新增 `full_calls` 和 `full_poll`，
+分别表示有效完整 drain 已交给 timer 选择的次数和实际装载次数，
+两者都不是已交付 SDU 的计数。
+
+在已有 real FIFO／BODY／core 模型中，第二代改由普通完整 drain 取出
+两个原生记录，在到达投影目标前验证旧代码没有为已持有帧请求唤醒。
+基线四个用例均失败，覆盖两个角色及本地／回调触发 STOP。修复后仍由
+正式回调和数字 sink 交付并消费，独立模拟器和实体 timer 继续分别验收。
+同时扩展 SDK 链接审计，验证普通 native 返回后才能到共用检查、两条
+任务路径共用检查以及无额外 native FIFO 或公开 dispatch 入口。

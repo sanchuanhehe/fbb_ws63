@@ -309,14 +309,18 @@ def _timer_create_sites(body):
     return sites
 
 
-def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=False):
+def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=False,rx_full=False):
     from kernel_context_evidence import image_layout,selected_functions
-    from relay_budget_evidence import _sites
+    from relay_budget_evidence import _reachable,_sites
     names=('arm_stream_deadline','ws63_native_deadline_stream_at','ws63_native_deadline_init',
         'expired','source_expired','ws63_native_deadline_at','ws63_native_deadline_cancel','deadline_stop_locked')
     if prearm:names+=('pcm_endpoint_poll_owned','ws63_native_deadline_prearm_source')
     if cadence:names+=('deadline_roll_source_locked',)
-    if rx_entry:names+=('ws63_service_channel_poll_rx_entry','ws63_native_deadline_cover_rx')
+    ingress,cover='ws63_service_channel_poll_rx_entry','ws63_native_deadline_cover_rx'
+    if rx_entry:names+=(ingress,cover)
+    if rx_full:
+        if not rx_entry:raise ValueError('full RX wake coverage requires bounded RX entry')
+        names+=('work','cover_rx_after_poll','ws63_native_channel_poll','ws63_native_channel_work')
     selected=selected_functions(image_layout(build),assembly,names)
     def calls(function,target):
         return _sites(selected[function]['instructions'],target)
@@ -347,12 +351,26 @@ def source_timer_linked(assembly,build,*,prearm=False,cadence=False,rx_entry=Fal
         checks['roll_does_not_run_producer_or_host']=not any(calls(roll,s) for s in (
             'audio_pcm_endpoint_produce','ws63_audio_control_poll','fsm_event_func_external'))
     if rx_entry:
-        ingress,cover=names[-2:]
-        checks['rx_entry_covers_held_delivery']=len(calls(ingress,cover))==1
+        wake='cover_rx_after_poll' if rx_full else cover
+        checks['rx_entry_covers_held_delivery']=len(calls(ingress,wake))==1
         checks['rx_cover_starts_existing_lane']=len(calls(cover,'uapi_timer_start'))==1
         checks['rx_cover_no_source_or_host_dispatch']=not any(calls(cover,s) for s in (
             'ws63_native_deadline_at','ws63_native_deadline_stream_at','ws63_native_deadline_cancel',
             'ws63_native_work_request_source_due','ws63_native_work_notify_deadline','fsm_event_func_external'))
+    if rx_full:
+        covered=calls('work',wake)
+        native=calls('work','ws63_native_channel_poll')
+        body=selected['work']['instructions']
+        checks['full_rx_covers_after_native_return']=len(native)==len(covered)==1 and (
+            _reachable(body,native[0],covered[0],set()) and
+            not _reachable(body,body[0][0],covered[0],set(native)))
+        checks['ordinary_channel_keeps_native_fifo']=(
+            len(calls('ws63_native_channel_poll','ws63_native_channel_work'))==1 and
+            len(calls('ws63_native_channel_work','ws63_native_iob_poll'))==1)
+        checks['rx_drains_share_wake_only']=len(calls(wake,cover))==1 and not any(
+            calls(wake,s) for s in ('audio_periodic_poll_timed','audio_backend_poll_rx',
+                'ws63_native_iob_poll','ws63_native_iob_poll_budget','ws63_native_work_request_source_due',
+                'ws63_native_work_notify_deadline','fsm_event_func_external'))
     if not all(checks.values()):raise ValueError('source timer link boundary: '+repr(checks))
     return dict(checks=checks,selected=selected,
         scope='Selected ELF boundaries; pool use and shared timer IRQ behavior still require hardware',full_acceptance=False)
