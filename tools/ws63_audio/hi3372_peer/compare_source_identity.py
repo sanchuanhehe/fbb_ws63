@@ -18,6 +18,9 @@ def reciprocal_read(uart, link, remote, publisher):
             (remote['generation'], remote['local_conn'], 0) or
             not 0 < publisher['service'] < publisher['name'] < publisher['instance'] or not publisher['media']):
         return 'publisher_connection_or_handles_unverified'
+    if (publisher['reads'], publisher['instance_reads'], publisher['last_read'], publisher['wait_expired']) != (
+            1, 1, publisher['instance'], 0):
+        return 'publisher_read_unverified'
     conn, generation = str(link['local_conn']), str(link['generation'])
     prefix = f'[AUDIOCTRL] CONNECTION id={conn} state='.encode()
     lines = uart.splitlines()

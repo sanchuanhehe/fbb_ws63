@@ -15,7 +15,8 @@ class TestReciprocalRead(unittest.TestCase):
         self.remote = dict(generation=3, local_conn=41)
         self.publisher = dict(initialized=True, phase=2, start_events=1, generation=3, connection=41, active=0,
                               service=16, name=17, instance=18, media=29, register_rc=0, callbacks_rc=0,
-                              add_rc=0, name_rc=0, instance_rc=0, start_rc=0, start_status=0, invalid=0)
+                              add_rc=0, name_rc=0, instance_rc=0, start_rc=0, start_status=0, invalid=0,
+                              reads=1, instance_reads=1, last_read=18, wait_expired=0)
 
     def verdict(self, raw=None, **publisher_changes):
         return reciprocal_read(self.raw if raw is None else raw, self.local, self.remote,
@@ -36,3 +37,4 @@ class TestReciprocalRead(unittest.TestCase):
                          'reciprocal_handles_unverified')
         self.assertEqual(self.verdict(media=1), 'reciprocal_value_mismatch')
         self.assertEqual(self.verdict(start_events=0), 'publisher_start_unverified')
+        self.assertEqual(self.verdict(instance_reads=0), 'publisher_read_unverified')
