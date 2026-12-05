@@ -56,7 +56,7 @@ void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t len
 {
     assert(command && body && length && owner==8);
     if (((uint8_t *)command)[4]==1 && mode!=WRONG_PROFILE_COUNT) {
-        const uint8_t standard[]={8,0x10,0x27,0,0x10,0x27,0,0,0,0,20,0,20,0,1,0,0x40,1,0x40,1,0,0};
+        const uint8_t standard[]={8,0x10,0x27,0,0x10,0x27,0,0,1,0,20,0,20,0,1,0,0x40,1,0x40,1,0,0};
         assert(length==sizeof(standard) && !memcmp(body,standard,sizeof(standard)));
     }
     ++commands;
@@ -77,12 +77,12 @@ uint32_t sle_iso_set_group_param_v2(uint8_t type,uint8_t set,const native_group_
                                    const native_member_profile *m)
 {
     assert(callbacks && type==0 && set==8 && count==1 && p->tx_interval==10000 && p->rx_interval==10000);
-    assert(p->tx_latency==20 && p->rx_latency==20 && !p->allocation && !p->adaptation);
+    assert(p->tx_latency==20 && p->rx_latency==20 && p->allocation==1 && !p->adaptation);
     assert(!m->member && m->count==1 && m->qos->tx_max_sdu==320 && m->qos->rx_max_sdu==320);
     assert(!m->qos->tx_rtn && !m->qos->rx_rtn);
     if (mode==REQUEST_REFUSED) return 7;
     uint8_t command[]={0,0,0,0,1,0x28};
-    uint8_t body[]={8,0x10,0x27,0,0x10,0x27,0,0,0,0,20,0,20,0,1,1,0,0x40,1,0x40,1,0,0};
+    uint8_t body[]={8,0x10,0x27,0,0x10,0x27,0,0,1,0,20,0,20,0,1,1,0,0x40,1,0x40,1,0,0};
     if (mode==WRONG_PROFILE_COUNT) body[14]=2;
     __wrap_gle_hci_cmd_send_proc(command,body,sizeof(body),8);
     assert(body[15]==1 && body[16]==0 && body[17]==0x40);

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
-from observe_3372 import (CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_PARENT_SIGNED,
+from observe_3372 import (CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_CROSS_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_PARENT_SIGNED,
                          native_controller_record, native_group_record, native_parent_record)
 from service_config_evidence import codec, metadata, qos
 
@@ -108,17 +108,43 @@ def inspect_group(uart, link, group, controller=False):
     return dict(summary, confirmed=True, outcome='native_host_group_configured_and_retired')
 
 
-def inspect_controller(link, group, controller):
+def native_command_result(record, opcode):
+    """Decode the pinned Host's command retirement arguments."""
+    if not record['events']:
+        return dict(outcome='unobserved')
+    if record['events'] != 1:
+        return dict(outcome='ambiguous', events=record['events'])
+    prefix = bytes.fromhex(record['prefix'] or '')
+    reason = record['reason']
+    if not reason and len(prefix) >= 4 and int.from_bytes(prefix[:2], 'little') == opcode:
+        result = dict(outcome='command_complete', status=prefix[3], controller_credit=prefix[2])
+        if len(prefix) >= 5:
+            result['returned_set'] = prefix[4]
+        if opcode == 0x2801 and len(prefix) >= 6:
+            result['returned_member_count'] = prefix[5]
+        return result
+    # The Command Status path forwards the on-wire status as argument 4.
+    # Its host-made buffer stores that status followed by the 0x00ee marker.
+    if (0 < reason <= 0xff and record['length'] == 6 and len(prefix) == 6 and
+            prefix[:4] == reason.to_bytes(2, 'little') + b'\xee\0'):
+        return dict(outcome='command_status_error', status=reason)
+    return dict(outcome='unclassified_retirement', reason=reason)
+
+
+def inspect_controller(link, group, controller, allocation=0):
     summary = dict(confirmed=False, record=controller, configured=False, retired=False,
                    host_node_removed=(group['removes'], group['host_gone']) == (1, 1))
     if not controller['initialized']:
         return dict(summary, outcome='controller_group_not_started')
     if (controller['generation'], controller['connection']) != (link['generation'], link['local_conn']):
         return dict(summary, outcome='controller_group_connection_mismatch')
+    if controller.get('version', 1) >= 3:
+        summary['raw_set'] = native_command_result(controller['set_result'], 0x2801)
+        summary['raw_remove'] = native_command_result(controller['remove_result'], 0x2804)
     if (controller['role_rc'], controller['role'], controller['register_rc']) != (0, 0, 0):
         return dict(summary, outcome='controller_group_role_or_callback_setup_failed')
     wire = bytearray.fromhex('08 102700 102700 00 00 00 1400 1400 01 01 00 4001 4001 00 00')
-    wire[0], wire[16] = group['set'], group['group']
+    wire[0], wire[8], wire[16] = group['set'], allocation, group['group']
     if (controller['set_len'], controller['set_wire'], controller['conflict']) != (len(wire), wire.hex(), 0):
         return dict(summary, outcome='controller_group_native_command_unverified')
     if controller.get('version', 1) >= 2:
@@ -178,7 +204,7 @@ def review(trial):
     if with_group:
         result['group'] = inspect_group(uart, link, group, with_controller)
     if with_controller and group['initialized'] and group['set'] in (8, 9, 10) and group['group'] == 0:
-        result['controller'] = inspect_controller(link, group, controller)
+        result['controller'] = inspect_controller(link, group, controller, int(signed == NATIVE_CONTROLLER_CROSS_SIGNED))
     result.update(inspect_parent(uart, evidence['ws63_to_hi3372']))
     if not with_auth or not result['confirmed']:
         return result

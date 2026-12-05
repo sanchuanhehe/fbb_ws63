@@ -183,6 +183,7 @@ static void controller_removed(uint8_t set,uint8_t type,uint8_t status)
 }
 
 static const native_iso_callbacks iso_callbacks = {.configured = controller_configured,.removed = controller_removed};
+enum { CONTROLLER_INTERLEAVED_EVENTS = 1 };
 
 bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const audio_as_sle_qos *qos)
 {
@@ -206,10 +207,10 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
     controller.register_rc=sle_iso_register_callbacks(&iso_callbacks);
     if (controller.register_rc) return false;
 
-    /* Both accepted PCM directions use the same QoS; use microseconds for
-     * the SDU interval and milliseconds for transport latency in this ABI. */
+    /* The pinned BT image's 0x2801 handler accepts only cross allocation
+     * (0x52c66..0x52c68). One configured member has no other event to reorder. */
     const native_group_profile profile={.tx_interval=qos->interval_us,.rx_interval=qos->interval_us,
-        .tx_latency=qos->transport_ms,.rx_latency=qos->transport_ms};
+        .tx_latency=qos->transport_ms,.rx_latency=qos->transport_ms,.allocation=CONTROLLER_INTERLEAVED_EVENTS};
     const native_member_qos member_qos={qos->maximum_sdu,qos->maximum_sdu,qos->retransmissions,qos->retransmissions};
     const native_member_profile members={.member=member,.count=1,.qos=&member_qos};
     unsigned irq=osal_irq_lock();

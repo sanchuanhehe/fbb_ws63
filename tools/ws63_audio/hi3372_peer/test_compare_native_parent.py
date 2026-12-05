@@ -1,10 +1,24 @@
 import unittest
 
-from compare_native_parent import inspect_auth, inspect_controller, inspect_group, inspect_parent
+from compare_native_parent import inspect_auth, inspect_controller, inspect_group, inspect_parent, native_command_result
 from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_controller_retirement_distinguishes_raw_status_paths(self):
+        completion = dict(events=1, reason=0, length=6, prefix='0128010f0800')
+        self.assertEqual(native_command_result(completion, 0x2801),
+                         dict(outcome='command_complete', status=15, controller_credit=1,
+                              returned_set=8, returned_member_count=0))
+        self.assertEqual(native_command_result(completion, 0x2804)['outcome'], 'unclassified_retirement')
+        early = dict(events=1, reason=15, length=6, prefix='0f00ee000000')
+        self.assertEqual(native_command_result(early, 0x2801), dict(outcome='command_status_error', status=15))
+        for altered, outcome in ((dict(completion, events=2), 'ambiguous'),
+                                 (dict(completion, events=0), 'unobserved'),
+                                 (dict(completion, prefix=None), 'unclassified_retirement'),
+                                 (dict(early, reason=6), 'unclassified_retirement')):
+            self.assertEqual(native_command_result(altered, 0x2801)['outcome'], outcome)
+
     def setUp(self):
         self.link = dict(local_conn=0, generation=1)
         self.sample = (b'[AUDIOCTRL] QUERY_NATIVE_PARENT version=1 generation=1 conn=0 acb=3 role=1 interval=100 '
@@ -79,3 +93,6 @@ class TestNativeParent(unittest.TestCase):
         fixed = dict(record, version=2, sent_len=22, sent_wire=record['set_wire'][:28]+record['set_wire'][30:])
         self.assertTrue(inspect_controller(link, group, fixed)['confirmed'])
         self.assertFalse(inspect_controller(link, group, dict(fixed, sent_len=23))['configured'])
+        cross = {key: fixed[key][:16] + '01' + fixed[key][18:] for key in ('set_wire', 'sent_wire')}
+        self.assertTrue(inspect_controller(link, group, dict(fixed, **cross), allocation=1)['confirmed'])
+        self.assertFalse(inspect_controller(link, group, fixed, allocation=1)['configured'])
