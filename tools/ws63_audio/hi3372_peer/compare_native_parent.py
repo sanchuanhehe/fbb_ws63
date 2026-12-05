@@ -5,12 +5,14 @@ from pathlib import Path
 
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
-from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_PARENT_SIGNED,
-                         native_controller_record, native_group_record, native_parent_record)
+from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED, NATIVE_OPEN_SIGNED,
+                         NATIVE_PARENT_SIGNED, native_controller_record, native_group_record, native_member_record,
+                         native_open_record, native_parent_record)
+from service_channel_evidence import native_channel_rows, release_response_contract
 from service_config_evidence import codec, metadata, qos
 
 
-def inspect_parent(uart, station):
+def inspect_parent(uart, station, *, open_trial=False):
     generation, conn = str(station['generation']), str(station['local_conn'])
     prefix = f'[AUDIOCTRL] CONNECTION id={conn} state='.encode()
     lines = uart.splitlines()
@@ -21,7 +23,10 @@ def inspect_parent(uart, station):
     tags = ('LLCP_BOUND', 'PCM_CONFIG_SERVE', 'QUERY_NATIVE_PARENT', 'QUERY_NATIVE_PARENT_UNAVAILABLE')
     for line in lines[bounds[0][0]:bounds[1][0]]:
         for tag in tags:
-            events.extend((tag, row) for row in ws63_events(line, tag))
+            for row in ws63_events(line, tag):
+                if open_trial and tag == 'PCM_CONFIG_SERVE' and row.get('request', '').startswith('02'):
+                    continue
+                events.append((tag, row))
     expected = ['LLCP_BOUND', 'PCM_CONFIG_SERVE', 'PCM_CONFIG_SERVE']
     if [tag for tag, _ in events[:3]] != expected or len(events) > 4:
         return dict(confirmed=False, outcome='ambiguous_parent_observation')
@@ -77,7 +82,7 @@ def inspect_auth(uart, parent):
     return dict(confirmed=True, outcome='sealed_protected_parent_and_clean_retirement', reports=reports)
 
 
-def inspect_group(uart, link, group, controller=False):
+def inspect_group(uart, link, group, controller=False, *, open_trial=False):
     summary = dict(confirmed=False, host_record=group)
     if not group['initialized']:
         return dict(summary, outcome='native_group_not_started')
@@ -91,6 +96,8 @@ def inspect_group(uart, link, group, controller=False):
     q = qos()
     expected_qos = q[:2] + bytes((group['set'], group['group'])) + q[4:]
     rows = ws63_events(uart, 'PCM_CONFIG_SERVE')
+    if open_trial:
+        rows = [row for row in rows if not row.get('request', '').startswith('02')]
     if len(rows) != 2:
         return dict(summary, outcome='both_group_configurations_missing')
     for ap, row in enumerate(rows, 1):
@@ -212,9 +219,56 @@ def verified_snapshot(directory, name, decode):
     return decode(raw)
 
 
+def inspect_open(uart, link, channel, member, group, controller):
+    """Report method acceptance, native link and physical retirement separately."""
+    result = dict(confirmed=False, record=channel, member=member)
+    if not channel['initialized'] or not link or not group['initialized']:
+        return dict(result, outcome='native_open_not_started_or_parent_unverified')
+    identity = (link['generation'], link['local_conn'])
+    if ((channel['generation'], channel['connection']) != identity or channel['client'] != link['client_id'] or
+            (channel['source'], channel['sink']) != (1, 2)):
+        return dict(result, outcome='native_open_connection_or_endpoint_mismatch')
+    bind, ready, retired, closed = native_channel_rows(uart)
+    deferred, contract_ok, contract_at = release_response_contract(uart)
+    result['ws63_rows'] = {tag: ws63_events(uart, tag) for tag in
+        ('QUERY_NATIVE_OPEN_ARMED','SERVICE_CHANNEL_READY','SERVICE_CHANNEL_RETIRED','SERVICE_CHANNEL_FAULT_RETIRED',
+         'CHANNEL_BUILD_RETIRED','SERVICE_MEDIA_REQUEST','SERVICE_MEDIA_REPLY','FAIL')}
+    requests = [row for row in ws63_events(uart, 'PCM_CONFIG_SERVE') if row.get('request', '').startswith('02')]
+    result['ssap_open'] = (channel['opened'] == 1 and channel['open'] ==
+        dict(call_rc=0, responses=1, value='020201000200') and len(requests) == 1 and
+        (requests[0].get('handle'), requests[0].get('error'), requests[0].get('request'), requests[0].get('response'),
+         requests[0].get('irq')) == (str(channel['method']), '0', '02020102', '020201000200', '0'))
+    owned_member = (member['initialized'] and (member['generation'], member['connection']) == identity and
+        (member['set'], member['label'], member['handle']) ==
+        (group['set'], group['group'], controller.get('member_handle')) and member['foreign'] == 0)
+    result['hi3372_member_up'] = bool(owned_member and channel['member_up'] == 1 and
+        (member['create_rc'], member['up'], member['failed'], member['host_linked']) == (0, 1, 0, 1))
+    result['ws63_ready'] = (len(bind) == len(ready) == len(result['ws63_rows']['SERVICE_CHANNEL_READY']) == 1 and
+        int(bind[0][1]) == int(ready[0][1]) == 1 and
+        bind[0].start() < ready[0].start() and 0 <= int(ready[0][2]) < 256 and
+        int(ready[0][3]) < 65536 and int(ready[0][3]) & 0xbb3f == 0x8000)
+    transmit, reply = result['ws63_rows']['SERVICE_MEDIA_REQUEST'], result['ws63_rows']['SERVICE_MEDIA_REPLY']
+    result['ssap_release'] = (channel['released'] == 1 and channel['release'] ==
+        dict(call_rc=0, responses=1, value='050201000200') and deferred and contract_ok and len(transmit) == len(reply) == 1 and
+        (transmit[0].get('value'), transmit[0].get('handle'), transmit[0].get('irq'), transmit[0].get('error')) ==
+        ('050201010201', str(channel['method']), '0', '0') and
+        (reply[0].get('value'), reply[0].get('irq'), reply[0].get('error')) == ('050201000200', '0', '0') and
+        transmit[0].get('epoch') == reply[0].get('epoch'))
+    result['hi3372_member_retired'] = bool(owned_member and channel['member_retired'] == 1 and
+        (member['down'], member['last_state'], member['host_clear']) == (1, 2, 1))
+    result['ws63_retired'] = (len(ready) == len(retired) == len(closed) == 1 and
+        0 <= contract_at < ready[0].start() < retired[0].start() < closed[0].start() and
+        all(int(retired[0][part]) == expected for part, expected in ((1, 1), (2, 1), (3, 0))))
+    complete = (not channel['pending'] and not channel['invalid'] and
+                all(result[key] for key in ('ssap_open','hi3372_member_up','ws63_ready','ssap_release',
+                                            'hi3372_member_retired','ws63_retired')))
+    return dict(result, confirmed=complete, outcome='native_open_and_release_verified' if complete else 'native_open_or_release_incomplete')
+
+
 def review(trial):
     plan = json.loads((trial/'plan.json').read_text())
     signed = plan['signed']
+    open_trial = signed == NATIVE_OPEN_SIGNED
     with_controller = signed in CONTROLLER_IMAGES
     with_group = with_controller or signed == NATIVE_GROUP_SIGNED
     with_auth = with_group or signed == NATIVE_PARENT_SIGNED
@@ -228,6 +282,15 @@ def review(trial):
     if with_controller:
         controller = verified_snapshot(fangge, 'native-controller', native_controller_record)
         result['controller'] = dict(controller_receipt(group, controller), outcome='duplex_not_confirmed')
+    if open_trial:
+        raw = (trial/'observe/23121309.uart.bin').read_bytes()
+        receipt = json.loads((trial/'observe/result.json').read_text())
+        if sha(raw) != receipt['uart_sha256']:
+            raise ValueError('OPEN UART hash mismatch')
+        channel = verified_snapshot(fangge, 'native-open', native_open_record)
+        member = verified_snapshot(fangge, 'native-member', native_member_record)
+        link = audio['source'].get('services', {}).get('hi3372_to_ws63')
+        result['open'] = inspect_open(raw[receipt['reset_boundary']['offset']:], link, channel, member, group, controller)
     if not audio['confirmed']:
         if with_auth:
             uart = (trial/'observe/23121309.uart.bin').read_bytes()
@@ -244,10 +307,10 @@ def review(trial):
     uart = uart[receipt['reset_boundary']['offset']:]
     link = evidence['hi3372_to_ws63']
     if with_group:
-        result['group'] = inspect_group(uart, link, group, with_controller)
+        result['group'] = inspect_group(uart, link, group, with_controller, open_trial=open_trial)
     if with_controller and group['initialized'] and group['set'] in (8, 9, 10) and group['group'] == 0:
         result['controller'] = inspect_controller(link, group, controller, int(signed in CONTROLLER_CROSS_IMAGES))
-    result.update(inspect_parent(uart, evidence['ws63_to_hi3372']))
+    result.update(inspect_parent(uart, evidence['ws63_to_hi3372'], open_trial=open_trial))
     if not with_auth or not result['confirmed']:
         return result
     request = result['fangge'] = verified_snapshot(fangge, 'native-parent', native_parent_record)
@@ -269,6 +332,9 @@ def review(trial):
         result['confirmed'] = result['confirmed'] and result['controller']['confirmed']
         if result['auth']['confirmed']:
             result['outcome'] = result['controller']['outcome']
+    if open_trial and result['confirmed']:
+        result['confirmed'] = result['open']['confirmed']
+        result['outcome'] = result['open']['outcome']
     return result
 
 

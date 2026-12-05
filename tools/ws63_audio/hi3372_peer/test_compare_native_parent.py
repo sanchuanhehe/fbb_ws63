@@ -1,10 +1,41 @@
+import struct
 import unittest
 
-from compare_native_parent import inspect_auth, inspect_controller, inspect_group, inspect_parent, native_command_result
+from compare_native_parent import inspect_auth, inspect_controller, inspect_group, inspect_open, inspect_parent, native_command_result
+from observe_3372 import native_member_record, native_open_record
 from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_open_reply_cannot_substitute_for_member_or_retirement(self):
+        record = struct.pack('<15I3I6s2x3I6s2x', 0x414f4350, 1, 100, 1, 0, 7, 42, 1, 2, 0, 0, 1, 1, 1, 1,
+                             0, 1, 6, bytes.fromhex('020201000200'), 0, 1, 6, bytes.fromhex('050201000200'))
+        member = struct.pack('<17I', 0x4d4f4350, 1, 68, 1, 7, 8, 0, 0xa2, 0, 2, 1, 1, 0, 22, 0, 1, 1)
+        channel, member = native_open_record(record), native_member_record(member)
+        link = dict(generation=1, local_conn=7, client_id=0)
+        group, controller = dict(initialized=True, set=8, group=0), dict(member_handle=0xa2)
+        transcript = (
+            b'[AUDIOCTRL] SERVICE_CHANNEL_BIND generation=1 role=1 irq=0\n'
+            b'[AUDIOCTRL] RELEASE_RESPONSE_CONTRACT generation=1 deferred=1 irq=0\n'
+            b'[AUDIOCTRL] PCM_CONFIG_SERVE handle=42 error=0 ap1=7 ap2=7 request=02020102 response=020201000200 irq=0\n'
+            b'[AUDIOCTRL] SERVICE_CHANNEL_READY generation=1 epoch=1 role=1 handle=0 associated=3 tx=1 rx=1 '
+            b'observed_generation=1 status=32768 irq=0 wire=' + b'02'*56 + b' map=' + b'ff'*10 + b'\n'
+            b'[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=42 epoch=2 error=0 value=050201010201 irq=0\n'
+            b'[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation=1 fault=0 owner_fault=0 native=0 tx=0 rx=0 associated=0 queued=0 '
+            b'inflight=0 term_queued=1 term_ack=1 term_rx=0 term_failed=0 rx_used=0 txpd=0 buffers=0 irq=0\n'
+            b'[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=2 error=0 value=050201000200 irq=0\n'
+            b'[AUDIOCTRL] PCM_CONFIG_CLOSE generation=1 active=0 ap1=0 ap2=0 irq=0\n')
+        self.assertTrue(inspect_open(transcript, link, channel, member, group, controller)['confirmed'])
+        for changed in (dict(member, handle=0xa3), dict(member, up=0), dict(member, host_clear=0)):
+            verdict = inspect_open(transcript, link, channel, changed, group, controller)
+            self.assertFalse(verdict['confirmed'])
+            self.assertTrue(verdict['ssap_open'])
+        bad_ws63 = transcript.replace(b'term_ack=1', b'term_ack=0')
+        self.assertFalse(inspect_open(bad_ws63, link, channel, member, group, controller)['confirmed'])
+        self.assertFalse(native_open_record(bytes(100))['initialized'])
+        with self.assertRaises(ValueError):
+            native_open_record(record[:-1])
+
     def test_controller_retirement_distinguishes_raw_status_paths(self):
         completion = dict(events=1, reason=0, length=6, prefix='0128010f0800')
         self.assertEqual(native_command_result(completion, 0x2801),

@@ -26,7 +26,8 @@ def sha(path):
 
 def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, discover=False,
           capabilities=False, configure=False, publish_source=False, configure_sink=False, native_parent=False,
-          native_group=False, native_controller_group=False, native_fixed_group=False):
+          native_group=False, native_controller_group=False, native_fixed_group=False, native_open_control=False):
+    native_fixed_group = native_fixed_group or native_open_control
     native_controller_group = native_controller_group or native_fixed_group
     if native_controller_group and (ssap_db or host_sdu):
         raise ValueError("the Controller group trial needs exclusive ISO callback ownership")
@@ -128,13 +129,18 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         if native_fixed_group:
             add_at(main / "peer_iso_group.c", '#include "peer_iso_group.h"',
                    '#define HI3372_NATIVE_FIXED_GROUP 1\n#include "peer_iso_group.h"')
+        if native_open_control:
+            for source, header in (("peer_capabilities.c", "peer_configure.h"),
+                                   ("peer_configure.c", "peer_configure.h"), ("peer_iso_group.c", "peer_iso_group.h")):
+                include = f'#include "{header}"'
+                add_at(main / source, include, '#define HI3372_NATIVE_OPEN_CONTROL 1\n' + include)
         libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
         original = {f.name: sha(f) for f in (libs / "libsle_service.a", libs / "libbth_gle.a", libs / "libbt_all.a", libs / "libbg_common.a")}
         if native_controller_group:
             image = stage / "interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin"
             if (original["libbth_gle.a"] != "b770a1dcf59fda2093624e87f38f586d2b53b0ee3ab387b4536d9034df330780" or
                     sha(image) != "79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36"):
-                raise ValueError("the 0x2801 Controller body contract applies only to the reviewed Host and BT image")
+                raise ValueError("the Controller group ABI applies only to the reviewed Host and BT image")
         if ssap_db:
             from ssap.overlay import enable
             flags.extend(enable(stage, main, AUDIO, add_at))
@@ -168,7 +174,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                    "    ${LINKFLAGS}\n" + "\n".join("    " + flag for flag in flags) + "\n")
         build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
                  publish_source, configure_sink, native_parent, native_group, native_controller_group,
-                 native_fixed_group)
+                 native_fixed_group, native_open_control)
 
 
 def compile_in(main):
@@ -199,7 +205,8 @@ def compile_in(main):
 
 
 def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
-             publish_source, configure_sink, native_parent, native_group, native_controller_group, native_fixed_group):
+             publish_source, configure_sink, native_parent, native_group, native_controller_group, native_fixed_group,
+             native_open_control):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -233,6 +240,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                             "__wrap_hci_tl_gle_recv_event_proc"))
             if native_fixed_group:
                 symbols.append("sle_iso_set_group_param_v1")
+            if native_open_control:
+                symbols.extend(("hi3372_peer_run_open", "hi3372_pcm_iso_open_record", "hi3372_pcm_iso_member_record",
+                                "sle_iso_create_member_connection"))
         for symbol in symbols:
             if not any(line.split()[-1:] == [symbol] for line in mapping.splitlines()):
                 raise ValueError(f"source-identity entry missing from the linked ACPU: {symbol}")
@@ -288,6 +298,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
     if native_controller_group:
         manifest["native_controller_group_309"] = True
         manifest["native_controller_group_opcode"] = "0x2811" if native_fixed_group else "0x2801"
+    if native_open_control:
+        manifest["native_open_control_309"] = True
     if connect_309:
         manifest["native_connection_header"] = sha(copied / "sle_connection_manager.h")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -311,8 +323,10 @@ if __name__ == "__main__":
     p.add_argument("--native-controller-group", action="store_true", help="program and retire one Controller ISO group after accepted duplex CONFIGURE")
     p.add_argument("--native-fixed-controller-group", action="store_true",
                    help="test the stock fixed 0x2811 group path for 320 B/10 ms after duplex CONFIGURE")
+    p.add_argument("--native-open-control", action="store_true",
+                   help="use the stock fixed group and verify real SSAP OPEN, ISO member and RELEASE without media")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
           a.configure_sink_309, a.native_parent_10ms, a.native_iso_group, a.native_controller_group,
-          a.native_fixed_controller_group)
+          a.native_fixed_controller_group, a.native_open_control)

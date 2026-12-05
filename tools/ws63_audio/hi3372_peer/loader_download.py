@@ -57,7 +57,7 @@ RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
 def controller_followup(profiles, candidate):
     digest = sha(candidate)
     for name in ("native-controller-group-309-r2", "native-controller-group-309-r3", "native-controller-group-309-r4",
-                 "native-controller-group-309-r5", "native-controller-group-309-r6"):
+                 "native-controller-group-309-r5", "native-controller-group-309-r6", "native-open-309-r1"):
         if profiles[name]["signed_sha256"] == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
@@ -65,7 +65,7 @@ def controller_followup(profiles, candidate):
 
 def release_spans(backup, candidate, predecessor, from_discover=False, from_caps=False, from_configure=False,
                   from_source=False, from_duplex=False, from_native_parent=False, from_native_group=False,
-                  from_controller_group=False):
+                  from_controller_group=False, predecessor_window=None):
     profiles = json.loads(RELEASES.read_text())
     name = "native-connect-309-r1" if predecessor is None else "native-discover-309-r1"
     if from_discover:
@@ -108,7 +108,8 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "native-parent-10ms-r1": SOURCE_SPAN, "native-iso-group-309-r2": SOURCE_SPAN,
                         "native-controller-group-309-r1": CONTROLLER_SPAN, "native-controller-group-309-r2": CONTROLLER_SPAN,
                         "native-controller-group-309-r3": CONTROLLER_SPAN, "native-controller-group-309-r4": CONTROLLER_SPAN,
-                        "native-controller-group-309-r5": CONTROLLER_SPAN, "native-controller-group-309-r6": CONTROLLER_SPAN}
+                        "native-controller-group-309-r5": CONTROLLER_SPAN, "native-controller-group-309-r6": CONTROLLER_SPAN,
+                        "native-open-309-r1": CONTROLLER_SPAN}
     window = expected_windows.get(name, SPAN)
     required(len(original) == window, "release differs from its fixed erase window")
     if predecessor is None:
@@ -118,6 +119,13 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
     _, before = images(backup, predecessor, parent["signed_sha256"])
     parent_window = window if same_window else PARENT_WINDOWS.get(window, SPAN)
     required(len(before) == parent_window, "predecessor differs from the approved erase window")
+    if expected := target.get("predecessor_window_sha256"):
+        # A shorter previous image preserved bytes from its own predecessor.
+        # Use the exact proven full window instead of recreating that tail.
+        required(predecessor_window is not None and len(predecessor_window) == parent_window and
+                 predecessor_window[:len(predecessor)] == predecessor and sha(predecessor_window) == expected,
+                 "full pinned predecessor readback required")
+        before = predecessor_window
     before += original[parent_window:]
     return before, candidate + before[len(candidate):]
 
@@ -356,22 +364,27 @@ def main():
     run.add_argument("out", type=Path)
     run.add_argument("--verified-partial", type=Path, help="restore only, forensic full-span export from this failed write")
     run.add_argument("--boot-out", type=Path, help="explicitly issue a normal reset after full readback in the same session")
+    run.add_argument("--predecessor-readback", type=Path,
+                     help="pinned prior B4 window for releases which inherited earlier image bytes")
     reset = sub.add_parser("boot", help="re-export the verified installed image, then issue one normal reset")
     reset.add_argument("action", choices=("install", "restore"))
     reset.add_argument("receipt", type=Path, help="complete receipt directory from the matching apply operation")
     reset.add_argument("out", type=Path)
+    reset.add_argument("--predecessor-readback", type=Path, help="pinned prior B4 window")
     args = p.parse_args()
     candidate = args.candidate.read_bytes()
     source_path = (args.from_controller_group or args.from_native_group or args.from_native_parent or
                    args.from_duplex or args.from_source or args.from_configure or
                    args.from_caps or args.from_discover or args.from_connect)
     predecessor = source_path.read_bytes() if source_path is not None else None
+    readback = args.predecessor_readback
     original, installed = release_spans(args.backup.read_bytes(), candidate, predecessor,
                                         from_discover=bool(args.from_discover),from_caps=bool(args.from_caps),
                                         from_configure=bool(args.from_configure),from_source=bool(args.from_source),
                                         from_duplex=bool(args.from_duplex),from_native_parent=bool(args.from_native_parent),
                                         from_native_group=bool(args.from_native_group),
-                                        from_controller_group=bool(args.from_controller_group))
+                                        from_controller_group=bool(args.from_controller_group),
+                                        predecessor_window=readback.read_bytes() if readback else None)
     window = len(original)
     same_window_predecessor = ('native-parent-10ms-r1' if args.from_native_parent else
                                'native-configure-sink-309-r2' if args.from_duplex else

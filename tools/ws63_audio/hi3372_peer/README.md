@@ -461,6 +461,14 @@ done
 
 `native-controller-group-309-r6` 用 `--native-fixed-controller-group` 构建，实测前先用前任 r5 的签名应用和 B4 完整读回经同一 `--from-controller-group` 制包。该模式在两条 CONFIGURE 成功后调用 SDK 原厂 v1 入口，观测 `0x2811` 原样发送及 `0x2804` 清退。396 B 记录包含两条传输全帧及有界结果。主机 C 复现采用上面的命令并额外加 `-DHI3372_NATIVE_FIXED_GROUP`，两种模式各跑同一组十个用例。SDK 构建、静态指令检查和主机用例只访问本机文件。部署及观察使用上面的 P2 和 SWD 流程，会烧录或复位实板。该候选只跑组控制，正式 OPEN 和应用流在后续独立验证。
 
+### 跨芯片 OPEN 控制
+
+`python3 tools/ws63_audio/hi3372_peer/build.py ../hi3372/headset <产物目录> --native-open-control -j12` 使用同一 `0x2811` 配置。方格在正式 OPEN 方法成功后请求原厂成员建立。输出的 `native-open.bin` 和 `native-member.bin` 分别保存方法接受、成员回调及实际 Host 行。测试仅运行 OPEN/RELEASE，不启动 PCM。309 构建复现见该固件目录中的 `driver-command.json`。
+
+`loader_download.py --from-controller-group … prepare` 和 `apply install` 均要求传入已固定的 r6 全区 `--predecessor-readback`。r6 比 r5 短，r6 尾部从前一镜像继承，不能从原厂备份重构。安装仍独立执行写前读取、分段写、整段读回及正常加载器复位。309 串口安装和整段回读沿用 `serial_flash.py … --peer-announcer` 和 `observe_309.py … --readback-build`。使用已验收的同一 `hisiflash` 可执行文件。
+
+`compare_native_parent.py <实验目录>` 复用父连接和组配置判据，并分开验证 OPEN 方法、成员建立、309 实际 READY、RELEASE 方法和两端资源清退。工具只读归档文件。复现组和成员夹具时在上述 Clang 命令同时加 `-DHI3372_NATIVE_FIXED_GROUP -DHI3372_NATIVE_OPEN_CONTROL`，追加 `member-ok`、`member-missing-ingress`、`member-foreign`、`member-keep-row`。复现方法夹具时在 CONFIGURE 的 Clang 命令加 `-DHI3372_CONFIGURE_SINK -DHI3372_NATIVE_ISO_GROUP -DHI3372_NATIVE_CONTROLLER_GROUP -DHI3372_NATIVE_OPEN_CONTROL`。方法应答和原厂回调由夹具提供。
+
 `test_controller_unpack.py` 需要 Clang、LLD 和 `qemu-riscv32-static`。输入为固定版本签名 BT 镜像，输出四张单播组状态动作表，以及原厂／修正命令体、截断、顺序、交叉和混合方式的解包与头部准入结果。它只访问本机文件。
 
 ```sh

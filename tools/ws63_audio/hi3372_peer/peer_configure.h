@@ -17,4 +17,7 @@ void hi3372_configure_response(uint8_t,uint16_t,native_method *);
 #ifdef HI3372_NATIVE_CONTROLLER_GROUP
 bool hi3372_configured_duplex_qos(uint32_t,uint8_t,uint16_t,audio_as_sle_qos *);
 #endif
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+void hi3372_peer_run_open(uint32_t,uint8_t,uint16_t);
+#endif
 #endif

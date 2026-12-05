@@ -12,4 +12,8 @@ bool hi3372_peer_iso_group_retire(uint32_t generation, uint16_t conn);
 #include "audio_service_wire.h"
 bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const audio_as_sle_qos *qos);
 #endif
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+bool hi3372_peer_iso_member_open(uint32_t generation, uint16_t conn);
+bool hi3372_peer_iso_member_retire(uint32_t generation, uint16_t conn);
+#endif
 #endif

@@ -52,6 +52,33 @@ static struct {
 } sink_record __asm__("hi3372_pcm_sink_config_record") __attribute__((used));
 #endif
 
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+typedef struct {
+    uint32_t call_rc, responses, length;
+    uint8_t value[6];
+} channel_method_result;
+static struct {
+    uint32_t magic, version, size, generation, client, conn, method, source, sink;
+    uint32_t pending, invalid, opened, member_up, released, member_retired;
+    channel_method_result open, release;
+} channel_record __asm__("hi3372_pcm_iso_open_record") __attribute__((used));
+_Static_assert(sizeof(channel_record)==100, "AS OPEN/RELEASE receipt ABI");
+
+static void channel_response_locked(uint8_t client,uint16_t conn,const native_method *p)
+{
+    if (!record.active || client!=channel_record.client || conn!=channel_record.conn ||
+        !p || p->handle!=channel_record.method || !p->value || p->length!=6 ||
+        p->value[0]!=channel_record.pending) {
+        ++channel_record.invalid;
+        return;
+    }
+    channel_method_result *result=channel_record.pending==AUDIO_AS_OPEN?&channel_record.open:&channel_record.release;
+    if (result->responses++) { ++channel_record.invalid; return; }
+    result->length=p->length;
+    memcpy(result->value,p->value,sizeof(result->value));
+}
+#endif
+
 bool hi3372_configure_active_locked(void) { return record.active!=0; }
 void hi3372_configure_down_locked(void)
 {
@@ -132,6 +159,14 @@ void hi3372_configure_read_locked(uint8_t client,uint16_t conn,native_read *p,er
 void hi3372_configure_response(uint8_t client,uint16_t conn,native_method *p)
 {
     unsigned key=osal_irq_lock();
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+    if (channel_record.generation) {
+        if (channel_record.pending) channel_response_locked(client,conn,p);
+        else ++channel_record.invalid;
+        osal_irq_restore(key);
+        return;
+    }
+#endif
 #ifdef HI3372_CONFIGURE_SINK
     if(sink_record.phase==SINK_CALL) {
         if(!record.active || client!=record.client || conn!=sink_record.connection) {
@@ -151,6 +186,7 @@ void hi3372_configure_response(uint8_t client,uint16_t conn,native_method *p)
         return;
     }
 #endif
+
     if(owned(client,conn,CALL)) {
         if(!p || p->handle!=record.handle || !p->value || p->length<4 || p->length>sizeof(record.response))
             record.phase=FAILED;
@@ -301,5 +337,75 @@ bool hi3372_configured_duplex_qos(uint32_t gen,uint8_t client,uint16_t conn,audi
     osal_irq_restore(key);
     audio_pcm_format format=audio_pcm_16k(10000);
     return accepted && configuration_qos(&format,qos);
+}
+#endif
+
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+static bool channel_method(uint8_t opcode,channel_method_result *result)
+{
+    uint8_t source=(uint8_t)channel_record.source,sink=(uint8_t)channel_record.sink;
+    uint8_t request[6]={opcode,2,source,sink};
+    uint16_t size=4;
+    if (opcode==AUDIO_AS_RELEASE) {
+        request[3]=1;
+        request[4]=sink;
+        request[5]=1;
+        size=sizeof(request);
+    }
+    uint8_t client=(uint8_t)channel_record.client;
+    uint16_t conn=(uint16_t)channel_record.conn;
+    unsigned key=osal_irq_lock();
+    if (!hi3372_configure_link_locked(channel_record.generation,client,conn)) {
+        osal_irq_restore(key);
+        return false;
+    }
+    channel_record.pending=opcode;
+    osal_irq_restore(key);
+    native_method method={(uint16_t)channel_record.method,size,request};
+    errcode_t rc=ssapc_call_method_req(client,conn,&method);
+    key=osal_irq_lock();
+    result->call_rc=rc;
+    for (unsigned elapsed=0; !rc && !result->responses && record.active && elapsed<250; ++elapsed) {
+        osal_irq_restore(key);
+        osal_msleep(10);
+        key=osal_irq_lock();
+    }
+    const uint8_t success[]={opcode,2,source,0,sink,0};
+    bool accepted=!rc && result->responses==1 && result->length==sizeof(success) &&
+                  !memcmp(result->value,success,sizeof(success));
+    channel_record.pending=0;
+    osal_irq_restore(key);
+    return accepted;
+}
+
+void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
+{
+    unsigned key=osal_irq_lock();
+    if (channel_record.generation || record.generation!=gen || record.client!=client ||
+        record.conn!=conn || !record.active || record.phase!=CONFIGURED ||
+        sink_record.phase!=SINK_CONFIGURED || sink_record.generation!=gen ||
+        sink_record.connection!=conn || !hi3372_configure_link_locked(gen,client,conn)) {
+        osal_irq_restore(key);
+        return;
+    }
+    channel_record.magic=0x414f4350;
+    channel_record.version=1;
+    channel_record.size=sizeof(channel_record);
+    channel_record.generation=gen;
+    channel_record.client=client;
+    channel_record.conn=conn;
+    channel_record.method=record.handle;
+    channel_record.source=record.ap;
+    channel_record.sink=sink_record.ap;
+    channel_record.open.call_rc=channel_record.release.call_rc=UINT32_MAX;
+    osal_irq_restore(key);
+
+    channel_record.opened=channel_method(AUDIO_AS_OPEN,&channel_record.open);
+    if (channel_record.opened)
+        channel_record.member_up=hi3372_peer_iso_member_open(gen,conn);
+    /* RELEASE the remote configuration even if OPEN was rejected or the
+     * member never became ready. A missing reply cannot retire native state. */
+    channel_record.released=channel_method(AUDIO_AS_RELEASE,&channel_record.release);
+    channel_record.member_retired=hi3372_peer_iso_member_retire(gen,conn);
 }
 #endif

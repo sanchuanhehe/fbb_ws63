@@ -1208,6 +1208,7 @@ def main():
     p.add_argument('--query-peer-source',action='store_true',help='read the authenticated peer media source after AP1 configuration')
     p.add_argument('--query-native-parent',action='store_true',help='observe the live Controller parent after both PCM APs are configured')
     p.add_argument('--query-native-auth',action='store_true',help='arm the existing native crypto owner before the known peer starts normal pairing')
+    p.add_argument('--query-native-open',action='store_true',help='bind the real passive IOB channel after authenticated duplex CONFIGURE; control-only')
     p.add_argument('--query-responder',action='store_true',help='serve a single known client without reciprocal service discovery')
     p.add_argument('--device-server-peer',metavar='12HEX',
                    help='known public peer for --device-server, six bytes in SLE SDK array order')
@@ -1298,6 +1299,8 @@ def main():
         p.error('--query-native-parent requires --query-peer-source')
     if a.query_native_auth and not (a.query_native_parent and a.pcm_secure and not a.parent_fresh_pair):
         p.error('--query-native-auth requires --query-native-parent --pcm-secure and retains existing bonds')
+    if a.query_native_open and not a.query_native_auth:
+        p.error('--query-native-open requires --query-native-auth')
     if a.query_responder and a.pcm_secure and not a.query_native_auth:
         p.error('secure known-peer queries require --query-native-auth')
     if a.query_responder and not (a.device_server and a.device_server_peer):
@@ -1931,6 +1934,7 @@ def main():
     env['WS63_AUDIO_QUERY_PEER_SOURCE']=str(int(a.query_peer_source))
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
     env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
+    env['WS63_AUDIO_QUERY_NATIVE_OPEN']=str(int(a.query_native_open))
     env['WS63_AUDIO_QUERY_RESPONDER']=str(int(a.query_responder))
     env['WS63_AUDIO_DEVICE_SERVER']=str(int(a.device_server))
     env['WS63_AUDIO_DEVICE_SERVER_PEER']=a.device_server_peer or ''
@@ -2563,6 +2567,11 @@ def main():
                 for caller,callee in (('ws63_audio_control_poll','query_native_auth_arm'),
                     ('query_native_auth_arm','ws63_parent_auth_arm_before_media'),
                     ('query_native_auth_arm','ws63_parent_auth_begin')))
+        if a.query_native_open:
+            checks['native_open_after_configuration']=all(cold_control_call_witness(disassembly,caller,callee)
+                for caller,callee in (('ws63_audio_control_poll','query_native_open_arm'),
+                    ('query_native_open_arm','audio_service_session_configured_pair'),
+                    ('query_native_open_arm','audio_service_session_channel_bind')))
         if not all(checks.values()):raise RuntimeError('Passive query role mismatch: '+repr(checks))
         (out/'query-responder-link-audit.json').write_text(json.dumps(checks,indent=2)+'\n')
     if dynamic_peer and not a.query_responder:
@@ -2863,6 +2872,7 @@ def main():
         'query_peer_source':a.query_peer_source,
         'query_native_parent':a.query_native_parent,
         'query_native_auth':a.query_native_auth,
+        'query_native_open':a.query_native_open,
         'query_responder_version':1 if a.query_responder else 0,
         'query_responder_primary_observation_version':2 if a.query_responder else 0,
         'device_server_version':2 if a.device_server else 0,

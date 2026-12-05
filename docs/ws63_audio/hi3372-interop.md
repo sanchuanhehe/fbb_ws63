@@ -123,6 +123,16 @@ sha256sum "$trial/flash3372/after.bin"
 
 部署计划、完整 P2 读回、两端原始快照及 `independent-native-controller-fixed-r1.json` 均在该试验目录。
 
+### 原生 OPEN 控制候选
+
+方格继续使用已实测的 10 ms 受保护父连接和固定组。此次 Host 组创建回执与同步成员句柄均有效后，在已认证同一连接的 1017 方法调用上发送标准 OPEN。下交 `sle_iso_create_member_connection` 还要求匹配本次客户端、连接、方法及两个已配置 AP 的成功应答，并核对原始 DLI 入站完成和 Host 消费的完成均含同一个真成员句柄。同一组真实成员通知与 Host 组内行双重确认。之后发标准 RELEASE，观察原厂成员终态和实际 Host detach，再允许 `0x2804` 删除组。超时保留底层资源及回执。309 复用正式被动通道，只有鉴权及双 AP 配置完成后才绑定。不会启用 PCM 源。
+
+方格 `libbth_gle.a` 中 `gle_iso_member_establish_evt+0x78..0x90` 的成员句柄和父连接号分别来自两个不同的字段。客户端回调组装 `btsrv_handle_sle_iso_connection_msg+0x94..0xa8` 将父连接号和成员标签作为回调前缀。Host 成员行保留独立的 Controller 句柄，`gle_iso_member_establish_evt+0xd8..0xda` 将链接状态置 6，失败路径及 `gle_iso_acb_state_changed_evt+0xba..0xc4` 清除状态并写入无效父连接。成员标签、父连接、Controller 成员句柄以及对端 WS63 本地句柄分别记录。
+
+冻结方格应用 `6ea3775c360a6ff93ee5cc596f15506245b2ed60c8075b52cdcc9273fec83e43`、ELF `db7a80a8c99f0dc57162d20fa76865aa622f541c1508c67dedb524151d95ea7e`，预期全范围读回 `781d51bb049a5df999f0db270d1bfa2117ba8129e31bb2409593eb3d2eef48d3`。309 签名应用 `1b662d0bca36cc1e18fddbb723c4fead3c493f87a9f9aa4368d4184e7a80c9bb`，正式应用包 `dcf47bb93e9c8f2f5ae0a70127a8b11500eba067340cdfbb7c5b3e682174cdfa`，应用写入 `[0x230000,0x3ba000)`。本版保留旧镜像尾部 144 B。两端候选范围、前任恢复包及固定的一轮 30 秒观察在 `artifacts/ws63-audio/hi3372-peer-air-native-open-20261206-r1/plan.json`。
+
+两端 SDK 构建与固定链接检查通过。方格控制与成员 C 夹具 34 项、方法与配置 C 夹具 16 项均通过 ASan/UBSan，工具测试 80 项，309 烧录候选匹配检查 13 项。另保留 r6 实板结果逐字节回放。当前候选的硬件判定另行记录。操作命令见 [Hi3372 工具说明](../../tools/ws63_audio/hi3372_peer/README.md)。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM

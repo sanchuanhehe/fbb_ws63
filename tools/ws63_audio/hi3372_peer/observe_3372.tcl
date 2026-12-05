@@ -117,6 +117,20 @@ if {$::env(PEER_STAGE) eq "boot"} {
             dump_image [file join $::env(READOUT) native-parent.bin] 0x60007b44 44
             dump_image [file join $::env(READOUT) native-group.bin] 0x600060f0 68
             dump_image [file join $::env(READOUT) native-controller.bin] 0x60007b70 192
+        } elseif {$::env(PEER_LAYOUT) eq "native-open"} {
+            dump_image [file join $::env(READOUT) discovery.bin] 0x6000ef18 2252
+            dump_image [file join $::env(READOUT) connection.bin] 0x60006f30 96
+            dump_image [file join $::env(READOUT) services.bin] 0x60006704 144
+            dump_image [file join $::env(READOUT) capabilities.bin] 0x60006cdc 96
+            dump_image [file join $::env(READOUT) peer-cache.bin] 0x6000fa78 1732
+            dump_image [file join $::env(READOUT) configuration.bin] 0x6000626c 124
+            dump_image [file join $::env(READOUT) source-identity.bin] 0x600067d4 92
+            dump_image [file join $::env(READOUT) sink-configuration.bin] 0x60006e54 84
+            dump_image [file join $::env(READOUT) native-parent.bin] 0x60007bec 44
+            dump_image [file join $::env(READOUT) native-group.bin] 0x60005eb0 68
+            dump_image [file join $::env(READOUT) native-controller.bin] 0x60008594 396
+            dump_image [file join $::env(READOUT) native-open.bin] 0x60007b88 100
+            dump_image [file join $::env(READOUT) native-member.bin] 0x60007008 68
         } elseif {$::env(PEER_LAYOUT) in {"native-controller-transport" "native-controller-fixed"}} {
             if {$::env(PEER_LAYOUT) eq "native-controller-fixed"} {
                 lassign {0x6000ee58 0x6000f9b8 0x60005efc 0x60008658 396} discovery cache group controller size

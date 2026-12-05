@@ -6,10 +6,10 @@ from pathlib import Path
 from compare_capabilities import review as review_capabilities
 from compare_services import sha, ws63_events
 from compare_source_identity import review as review_source
-from observe_3372 import DUPLEX_SIGNED, sink_configuration_record
+from observe_3372 import DUPLEX_SIGNED, NATIVE_OPEN_SIGNED, sink_configuration_record
 
 
-def compare_sink_reply(uart, station, record, media):
+def compare_sink_reply(uart, station, record, media, *, open_trial=False):
     prefix = f"[AUDIOCTRL] CONNECTION id={station['local_conn']} state=".encode()
     lines = uart.splitlines()
     link = [(i, line[len(prefix):].split()[:1]) for i, line in enumerate(lines) if line.startswith(prefix)]
@@ -19,6 +19,8 @@ def compare_sink_reply(uart, station, record, media):
     for line in lines[link[0][0]:link[1][0]]:
         for tag in ('PCM_CONFIG_SERVE', 'PEER_SOURCE_VERIFIED'):
             for row in ws63_events(line, tag):
+                if open_trial and tag == 'PCM_CONFIG_SERVE' and row.get('request', '').startswith('02'):
+                    continue
                 events.append((tag, row))
     if [tag for tag, _ in events] != ['PCM_CONFIG_SERVE', 'PEER_SOURCE_VERIFIED', 'PCM_CONFIG_SERVE']:
         return 'missing_or_reordered_control_transactions'
@@ -82,7 +84,8 @@ def review(trial, expected_image=DUPLEX_SIGNED):
     if sha(uart) != source['services']['sha256']['ws63_uart']:
         raise ValueError('WS63 UART changed during verification')
     raw_uart, station = uart[window:], source['services']['ws63_to_hi3372']
-    outcome = compare_sink_reply(raw_uart, station, sink, source['publisher']['media'])
+    outcome = compare_sink_reply(raw_uart, station, sink, source['publisher']['media'],
+                                 open_trial=expected_image==NATIVE_OPEN_SIGNED)
     retirement = retire_control(raw_uart, station, link)
     return dict(result, outcome=outcome, retirement=retirement,
                 confirmed=outcome=='duplex_configuration_confirmed' and retirement['confirmed'])

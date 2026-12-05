@@ -67,5 +67,11 @@
     "predecessor": "native-controller-group-309-r5",
     "signed_bytes": 1164800,
     "signed_sha256": "875b17f52c7b06399bba30004f28c3832e1747e4dce62c9463580bd8872f2371"
+  },
+  "native-open-309-r1": {
+    "predecessor": "native-controller-group-309-r6",
+    "predecessor_window_sha256": "b22b7c0c483ab7774d3dcdec4f781db7d2851cbca573f67233acefa958ae2762",
+    "signed_bytes": 1167216,
+    "signed_sha256": "6ea3775c360a6ff93ee5cc596f15506245b2ed60c8075b52cdcc9273fec83e43"
   }
 }

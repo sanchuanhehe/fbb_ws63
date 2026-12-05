@@ -1389,6 +1389,24 @@ static __attribute__((noinline)) void query_native_parent(uint16_t conn)
         format.interval_us,format.sdu_bytes);
 }
 #endif
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+static __attribute__((noinline)) audio_result query_native_open_arm(void)
+{
+    if(attempt_acquired&ACQUIRED_CHANNEL)return AUDIO_OK;
+    if(!query_source_authorized() || parent_auth.state!=WS63_AUTH_CONFIRMED)return AUDIO_E_BUSY;
+    if(native_role!=1)return AUDIO_E_STATE;
+    audio_pcm_format format;
+    audio_result r=audio_service_session_configured_pair(lcid,generation,&format);
+    if(r!=AUDIO_OK)return r;
+    r=audio_service_session_channel_bind(native_acb,native_role);
+    if(r==AUDIO_OK) {
+        attempt_acquired|=ACQUIRED_CHANNEL;
+        osal_printk("[AUDIOCTRL] QUERY_NATIVE_OPEN_ARMED generation=%u acb=%u role=%u pcm_us=%u pcm_bytes=%u irq=0\r\n",
+            generation,native_acb,native_role,format.interval_us,format.sdu_bytes);
+    }
+    return r;
+}
+#endif
 #endif
 static uint8_t access_method(void *u,uint16_t handle)
 { (void)u;
@@ -2222,6 +2240,14 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_QUERY_NATIVE_PARENT
         query_native_parent(conn);
 #endif
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+        if(connected && !down) {
+            audio_result open=query_native_open_arm();
+            if(open!=AUDIO_OK && open!=AUDIO_E_BUSY && open!=AUDIO_E_STALE) {
+                fail("query_native_open_arm",(unsigned)open);return;
+            }
+        }
+#endif
         audio_result waiting=query_responder_wait(down,connected,t);
         if(waiting==AUDIO_E_BUSY)return;
         if(waiting!=AUDIO_OK){fail("query_responder_timeout",(unsigned)waiting);return;}
@@ -2420,6 +2446,9 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_QUERY_SOURCE_CONFIG
         r=audio_service_session_bind_local_source(lcid,generation);
         if(r!=AUDIO_OK) { fail("query_source_bind",(unsigned)r);return; }
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+        attempt_acquired|=ACQUIRED_SESSION;
+#endif
         osal_printk("[AUDIOCTRL] QUERY_SOURCE_BOUND generation=%u lcid=%u ap=1 irq=0\r\n",generation,lcid);
 #endif
         stage=16;deadline=t+15000;

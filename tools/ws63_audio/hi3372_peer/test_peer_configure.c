@@ -2,6 +2,30 @@
 #include "peer_configure.c"
 
 static unsigned mode, calls;
+#ifdef HI3372_NATIVE_ISO_GROUP
+bool hi3372_peer_iso_group_ids(uint32_t gen,uint16_t conn,uint8_t *set,uint8_t *group)
+{
+    assert(gen==9 && conn==12);
+    *set=8;
+    *group=0;
+    return true;
+}
+#endif
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+static unsigned members_started, members_retired;
+bool hi3372_peer_iso_member_open(uint32_t gen,uint16_t conn)
+{
+    assert(gen==9 && conn==12 && channel_record.opened);
+    ++members_started;
+    return mode!=16;
+}
+bool hi3372_peer_iso_member_retire(uint32_t gen,uint16_t conn)
+{
+    assert(gen==9 && conn==12);
+    ++members_retired;
+    return mode!=15 && mode!=16;
+}
+#endif
 #ifdef HI3372_CONFIGURE_SINK
 static uint8_t seen_media;
 uint8_t hi3372_source_identity_observed(uint32_t gen,uint16_t conn)
@@ -51,6 +75,22 @@ errcode_t ssapc_call_method_req(uint8_t client,uint16_t conn,native_method *p)
     ++calls;
     audio_as_request wire;
     assert(p->handle==42 && audio_as_decode_request(p->value,p->length,&wire)==AUDIO_OK);
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+    if (mode>=10) {
+        bool release=calls==2;
+        assert(wire.opcode==(release?AUDIO_AS_RELEASE:AUDIO_AS_OPEN) && wire.count==2);
+        assert(p->length==(release?6:4));
+        const uint8_t request[]={wire.opcode,2,3,release?1:2,2,1};
+        assert(!memcmp(p->value,request,p->length));
+        if (mode==12 && !release) return 0;
+        uint8_t reply[]={wire.opcode,2,3,(!release && mode==11) || (release && mode==15)?12:0,2,0};
+        native_method result={.handle=p->handle,.length=sizeof(reply),.value=reply};
+        hi3372_configure_response(client,conn+(mode==13 && !release),&result);
+        if (mode==14 && !release) hi3372_configure_response(client,conn,&result);
+        memset(reply,0,sizeof(reply));
+        return 0;
+    }
+#endif
     assert(wire.opcode==AUDIO_AS_CONFIGURE && wire.count==1);
     audio_as_iterator iter;
     audio_as_entry item;
@@ -102,6 +142,33 @@ int main(void)
         const unsigned expected[]={SINK_CONFIGURED,SINK_REJECTED,SINK_FAILED,SINK_FAILED};
         assert(sink_record.phase==expected[scenario] && calls==(scenario==3?0u:1u));
         assert(record.phase==CONFIGURED);
+    }
+#endif
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+    for (mode=10;mode<=16;++mode) {
+        memset(&channel_record,0,sizeof(channel_record));
+        calls=members_started=members_retired=0;
+        record.phase=CONFIGURED;
+        record.active=1;
+        record.generation=9;
+        record.client=2;
+        record.conn=12;
+        record.ap=3;
+        record.handle=42;
+        sink_record.phase=SINK_CONFIGURED;
+        sink_record.generation=9;
+        sink_record.connection=12;
+        sink_record.ap=2;
+        hi3372_peer_run_open(8,2,12);
+        assert(!calls && !channel_record.generation);
+        hi3372_peer_run_open(9,2,12);
+        bool accepted=mode==10 || mode>=15;
+        assert(calls==2 && channel_record.opened==accepted && members_started==(unsigned)accepted);
+        assert(channel_record.member_up==(accepted && mode!=16));
+        assert(channel_record.released==(mode!=15) && channel_record.member_retired==(mode<15));
+        assert(members_retired==1 && !channel_record.pending);
+        hi3372_peer_run_open(9,2,12);
+        assert(calls==2);
     }
 #endif
 }

@@ -56,7 +56,8 @@ typedef struct { uint16_t parent; uint8_t id; } native_group_member;
 typedef struct {
     void (*configured)(uint8_t, uint8_t, uint8_t, const native_group_member *, uint16_t);
     void (*removed)(uint8_t, uint8_t, uint8_t);
-    void (*other[9])(void);
+    void (*state_changed)(uint8_t, uint8_t, const uint8_t *, uint8_t, uint8_t);
+    void (*other[8])(void);
 } native_iso_callbacks;
 _Static_assert(sizeof(native_group_member)==4, "native group member fields");
 #if UINTPTR_MAX == UINT32_MAX
@@ -297,7 +298,50 @@ static void controller_removed(uint8_t set,uint8_t type,uint8_t status)
     osal_irq_restore(irq);
 }
 
-static const native_iso_callbacks iso_callbacks = {.configured = controller_configured,.removed = controller_removed};
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+extern uint32_t sle_iso_create_member_connection(uint8_t, uint8_t, uint8_t, const native_group_member *, uint8_t);
+enum { MEMBER_UP=1, MEMBER_DOWN=2, MEMBER_FAILED=3, MEMBER_HOST_LINKED=6, MEMBER_WAIT_MS=2000 };
+static struct {
+    uint32_t magic, version, size, generation, conn, set, id, handle;
+    uint32_t create_rc, last_state, up, down, failed, last_reason, foreign, host_linked, host_clear;
+} member_receipt __asm__("hi3372_pcm_iso_member_record") __attribute__((used));
+_Static_assert(sizeof(member_receipt)==68, "ISO member receipt ABI");
+
+static const uint8_t *member_row(uint8_t set,uint8_t label,uint16_t handle)
+{
+    const uint8_t *group=gle_dm_iso_get_group_info(set,GROUP_UNICAST);
+    if (!group || group[0]!=set || group[1]!=GROUP_UNICAST || group[2] || group[3]!=1 ||
+        group[16]!=label || read16(group+18)!=handle) return NULL;
+    return group+16;
+}
+
+static void member_state(uint8_t set, uint8_t type, const uint8_t *info, uint8_t state, uint8_t reason)
+{
+    unsigned irq=osal_irq_lock();
+    /* The borrowed callback prefix is local ACL connection (LE16), then
+     * member label. The ISO handle comes from the Controller group receipt. */
+    if (member_receipt.generation && type==GROUP_UNICAST && set==member_receipt.set) {
+        if (!info || read16(info)!=member_receipt.conn || info[2]!=member_receipt.id) {
+            ++member_receipt.foreign;
+        } else {
+            member_receipt.last_state=state;
+            member_receipt.last_reason=reason;
+            if (state==MEMBER_UP && !reason) ++member_receipt.up;
+            else if (state==MEMBER_DOWN) ++member_receipt.down;
+            else if (state==MEMBER_FAILED) ++member_receipt.failed;
+            else ++member_receipt.foreign;
+        }
+    }
+    osal_irq_restore(irq);
+}
+#endif
+
+static const native_iso_callbacks iso_callbacks = {
+    .configured=controller_configured,.removed=controller_removed,
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+    .state_changed=member_state,
+#endif
+};
 enum { CONTROLLER_INTERLEAVED_EVENTS = 1 };
 
 #ifdef HI3372_NATIVE_FIXED_GROUP
@@ -373,6 +417,83 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
     osal_irq_restore(irq);
     return valid;
 }
+
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
+{
+    unsigned irq=osal_irq_lock();
+    /* This firmware creates one member per boot, after the same group and
+     * the raw Command Complete agree on the Controller's assigned handle. */
+    if (record.phase!=GROUP_PROGRAMMED || generation!=record.generation || conn!=record.conn ||
+        member_receipt.generation || controller.set_result.events!=1 || controller.set_result.reason ||
+        !controller.set_result.present || controller.set_result.length!=8 ||
+        controller.set_ingress.events!=1 || controller.set_ingress.reason!=2 ||
+        !controller.set_ingress.present || controller.set_ingress.length!=8 ||
+        memcmp(controller.set_ingress.body,controller.set_result.body,8) ||
+        read16(controller.set_result.body)!=SET_GROUP_OPCODE || controller.set_result.body[3] ||
+        controller.set_result.body[4]!=record.set || controller.set_result.body[5]!=1 ||
+        read16(controller.set_result.body+6)!=controller.member_handle) {
+        osal_irq_restore(irq);
+        return false;
+    }
+    uint8_t set=(uint8_t)record.set;
+    const native_group_member member={.parent=conn,.id=(uint8_t)record.group};
+    member_receipt.magic=0x4d4f4350;
+    member_receipt.version=1;
+    member_receipt.size=sizeof(member_receipt);
+    member_receipt.generation=generation;
+    member_receipt.conn=conn;
+    member_receipt.set=set;
+    member_receipt.id=member.id;
+    member_receipt.handle=controller.member_handle;
+    member_receipt.create_rc=UINT32_MAX;
+    osal_irq_restore(irq);
+
+    uint32_t rc=sle_iso_create_member_connection(GROUP_UNICAST,set,1,&member,0);
+    irq=osal_irq_lock();
+    member_receipt.create_rc=rc;
+    for (unsigned elapsed=0; !rc && !member_receipt.up && !member_receipt.down && !member_receipt.failed &&
+         !member_receipt.foreign &&
+         elapsed<MEMBER_WAIT_MS; elapsed+=POLL_MS) {
+        osal_irq_restore(irq);
+        osal_msleep(POLL_MS);
+        irq=osal_irq_lock();
+    }
+    const uint8_t *row=member_row(set,member.id,(uint16_t)member_receipt.handle);
+    member_receipt.host_linked=row && row[1]==MEMBER_HOST_LINKED && read16(row+4)==conn;
+    bool established=!rc && member_receipt.host_linked && member_receipt.up==1 &&
+                     !member_receipt.down && !member_receipt.failed &&
+                     !member_receipt.foreign;
+    osal_irq_restore(irq);
+    return established;
+}
+
+bool hi3372_peer_iso_member_retire(uint32_t generation,uint16_t conn)
+{
+    unsigned irq=osal_irq_lock();
+    if (!member_receipt.generation) { osal_irq_restore(irq); return true; }
+    if (member_receipt.generation!=generation || member_receipt.conn!=conn) {
+        osal_irq_restore(irq);
+        return false;
+    }
+    uint8_t set=(uint8_t)member_receipt.set;
+    uint8_t id=(uint8_t)member_receipt.id;
+    uint16_t handle=(uint16_t)member_receipt.handle;
+    osal_irq_restore(irq);
+    for (unsigned elapsed=0; elapsed<MEMBER_WAIT_MS; elapsed+=POLL_MS) {
+        irq=osal_irq_lock();
+        const uint8_t *row=member_row(set,id,handle);
+        bool cleared=row && !row[1] && read16(row+4)==UINT16_MAX;
+        bool terminal=member_receipt.down==1 || (!member_receipt.up && member_receipt.failed==1);
+        if (terminal && cleared && !member_receipt.foreign) member_receipt.host_clear=1;
+        bool retired=member_receipt.host_clear!=0;
+        osal_irq_restore(irq);
+        if (retired) return true;
+        osal_msleep(POLL_MS);
+    }
+    return false;
+}
+#endif
 #endif
 
 static bool iso_set(uint8_t set) { return set >= 8 && set <= 10; }
@@ -485,6 +606,9 @@ bool hi3372_peer_iso_group_retire(uint32_t generation, uint16_t conn)
 {
     unsigned irq = osal_irq_lock();
     bool programmed = record.phase == GROUP_PROGRAMMED;
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+    if (member_receipt.generation && !member_receipt.host_clear) { osal_irq_restore(irq); return false; }
+#endif
     if ((record.phase != GROUP_READY && !programmed) || record.generation != generation || record.conn != conn) {
         osal_irq_restore(irq);
         return false;

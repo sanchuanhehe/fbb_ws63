@@ -11,6 +11,57 @@ static bool live;
 static unsigned host_retires, commands, completions, clocks, transport_calls, ingress_calls;
 #define SET_OPCODE_LOW (SET_GROUP_OPCODE & 0xff)
 
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+enum { MEMBER_FIXTURE_OK, MEMBER_FIXTURE_NO_INGRESS, MEMBER_FIXTURE_FOREIGN, MEMBER_FIXTURE_KEEP_ROW };
+static unsigned member_case, member_requests;
+uint32_t sle_iso_create_member_connection(uint8_t type,uint8_t set,uint8_t count,
+                                         const native_group_member *member,uint8_t group_mode)
+{
+    assert(type==0 && set==8 && count==1 && member->parent==1 && member->id==0 && group_mode==0);
+    ++member_requests;
+    node[17]=6;
+    node[20]=1;
+    node[21]=0;
+    uint8_t info[]={member_case==MEMBER_FIXTURE_FOREIGN?2:1,0,0};
+    callbacks->state_changed(set,type,info,MEMBER_UP,0);
+    return 0;
+}
+
+static void exercise_member(const audio_as_sle_qos *qos)
+{
+    assert(hi3372_peer_iso_group_program(7,1,qos));
+    /* The old group test deliberately injects ambiguous raw completions.
+     * A native OPEN requires one genuine result and one matching ingress. */
+    assert(!hi3372_peer_iso_member_open(7,1) && !member_requests);
+    memset(&controller.set_result,0,sizeof(controller.set_result));
+    uint8_t raw[]={SET_OPCODE_LOW,0x28,1,0,8,1,5,1};
+    command_sample(&controller.set_result,raw,sizeof(raw),0);
+    if (member_case!=MEMBER_FIXTURE_NO_INGRESS)
+        command_sample(&controller.set_ingress,raw,sizeof(raw),2);
+    node[20]=node[21]=0xff;
+    assert(!hi3372_peer_iso_member_open(8,1) && !member_requests);
+    bool linked=member_case==MEMBER_FIXTURE_OK || member_case==MEMBER_FIXTURE_KEEP_ROW;
+    assert(hi3372_peer_iso_member_open(7,1)==linked);
+    if (member_case==MEMBER_FIXTURE_NO_INGRESS) {
+        assert(!member_requests && !member_receipt.generation);
+        return;
+    }
+    assert(member_requests==1 && member_receipt.handle==0x105);
+    assert(!hi3372_peer_iso_member_open(7,1));
+    assert(!hi3372_peer_iso_group_retire(7,1) && live);
+    uint8_t info[]={1,0,0};
+    callbacks->state_changed(8,0,info,MEMBER_DOWN,0x16);
+    if (member_case!=MEMBER_FIXTURE_KEEP_ROW) {
+        node[17]=0;
+        node[20]=node[21]=0xff;
+    }
+    assert(!hi3372_peer_iso_member_retire(7,2));
+    bool retired=member_case==MEMBER_FIXTURE_OK;
+    assert(hi3372_peer_iso_member_retire(7,1)==retired);
+    assert(hi3372_peer_iso_group_retire(7,1)==retired && live!=retired);
+}
+#endif
+
 unsigned osal_irq_lock(void) { return 0; }
 void osal_irq_restore(unsigned irq) { assert(!irq); }
 unsigned long osal_msleep(unsigned int ms) { assert(ms == 10); ++clocks; return 0; }
@@ -171,11 +222,22 @@ int main(int argc,char **argv)
     const char *cases[]={"ok","wrong-role","request-refused","set-timeout","foreign-completion",
                          "set-rejected","wrong-member","remove-rejected","no-retirement","wrong-profile-count"};
     assert(argc==2);
+    audio_as_sle_qos qos={.set_id=8,.interval_us=10000,.transport_ms=20,.buffer_ms=40,.maximum_sdu=320};
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+    if (!strncmp(argv[1],"member-",7)) {
+        const char *member_cases[]={"member-ok","member-missing-ingress","member-foreign","member-keep-row"};
+        while (member_case<sizeof(member_cases)/sizeof(member_cases[0]) &&
+               strcmp(member_cases[member_case],argv[1])) ++member_case;
+        assert(member_case<sizeof(member_cases)/sizeof(member_cases[0]));
+        assert(hi3372_peer_iso_group_reserve(7,1));
+        exercise_member(&qos);
+        return 0;
+    }
+#endif
     unsigned index=0;
     while (index<sizeof(cases)/sizeof(cases[0]) && strcmp(cases[index],argv[1])) ++index;
     assert(index<sizeof(cases)/sizeof(cases[0]));
     mode=(enum scenario)index;
-    audio_as_sle_qos qos={.set_id=8,.interval_us=10000,.transport_ms=20,.buffer_ms=40,.maximum_sdu=320};
     assert(hi3372_peer_iso_group_reserve(7,1));
     assert(!hi3372_peer_iso_group_program(8,1,&qos) && !commands);
 #ifdef HI3372_NATIVE_FIXED_GROUP

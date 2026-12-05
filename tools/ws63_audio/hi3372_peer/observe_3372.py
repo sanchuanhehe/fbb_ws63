@@ -50,11 +50,13 @@ NATIVE_CONTROLLER_TRANSPORT_ELF = '73b120dd471ceb7302ca8f1567ae0ca41408530d25d30
 NATIVE_CONTROLLER_TRANSPORT_SIGNED = '66232d55a8d410c85b4ccbad8f64ecb601b312a7ae088b1d0b02b7251883e827'
 NATIVE_CONTROLLER_FIXED_ELF = '7fe3dc0e0e7ce328a4a535ccfbfadc292b2ee0a6fb21e8da0144edbc8dc916d5'
 NATIVE_CONTROLLER_FIXED_SIGNED = '875b17f52c7b06399bba30004f28c3832e1747e4dce62c9463580bd8872f2371'
+NATIVE_OPEN_ELF = 'db7a80a8c99f0dc57162d20fa76865aa622f541c1508c67dedb524151d95ea7e'
+NATIVE_OPEN_SIGNED = '6ea3775c360a6ff93ee5cc596f15506245b2ed60c8075b52cdcc9273fec83e43'
 CONTROLLER_CROSS_IMAGES = (NATIVE_CONTROLLER_CROSS_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED)
 CONTROLLER_IMAGES = (NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NATIVE_CONTROLLER_RESULT_SIGNED,
-                     *CONTROLLER_CROSS_IMAGES, NATIVE_CONTROLLER_FIXED_SIGNED)
+                     *CONTROLLER_CROSS_IMAGES, NATIVE_CONTROLLER_FIXED_SIGNED, NATIVE_OPEN_SIGNED)
 CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result', 'native-controller-transport',
-                      'native-controller-fixed')
+                      'native-controller-fixed', 'native-open')
 DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', *CONTROLLER_LAYOUTS)
 SOURCE_LAYOUTS = ('source-identity', *DUPLEX_LAYOUTS)
 CONFIGURATION_LAYOUTS = ('configuration', *SOURCE_LAYOUTS)
@@ -124,6 +126,10 @@ def service_release(elf):
         return ServiceRelease('native-controller-fixed', NATIVE_CONTROLLER_FIXED_SIGNED, 1164800,
             '85816bbefc0905dcd4bbc532e3c4df4d55477efae1019415a810e2fa86647b93',
             'b22b7c0c483ab7774d3dcdec4f781db7d2851cbca573f67233acefa958ae2762', 0x11d000)
+    if identity == NATIVE_OPEN_ELF:
+        return ServiceRelease('native-open', NATIVE_OPEN_SIGNED, 1167216,
+            'b22b7c0c483ab7774d3dcdec4f781db7d2851cbca573f67233acefa958ae2762',
+            '781d51bb049a5df999f0db270d1bfa2117ba8129e31bb2409593eb3d2eef48d3', 0x11d000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -322,6 +328,37 @@ def native_controller_record(data):
     return dict(initialized=True, **result)
 
 
+def native_open_record(data):
+    fmt = '<15I3I6s2x3I6s2x'
+    if len(data) != struct.calcsize(fmt):
+        raise ValueError('invalid native OPEN receipt size')
+    if not any(data):
+        return dict(initialized=False)
+    magic, version, size, *fields = struct.unpack(fmt, data)
+    if (magic, version, size) != (0x414f4350, 1, len(data)):
+        raise ValueError('invalid native OPEN receipt header')
+    result = dict(zip('generation client connection method source sink pending invalid opened member_up released member_retired'.split(),
+                      fields[:12], strict=True))
+    for i, name in enumerate(('open', 'release')):
+        rc, responses, length, value = fields[12+i*4:16+i*4]
+        if length not in (0, 6):
+            raise ValueError('invalid native method response length')
+        result[name] = dict(call_rc=rc, responses=responses, value=value[:length].hex())
+    return dict(initialized=True, **result)
+
+
+def native_member_record(data):
+    names = 'generation connection set label handle create_rc last_state up down failed last_reason foreign host_linked host_clear'
+    if len(data) != 68:
+        raise ValueError('invalid native member receipt size')
+    if not any(data):
+        return dict(initialized=False)
+    magic, version, size, *values = struct.unpack('<17I', data)
+    if (magic, version, size) != (0x4d4f4350, 1, len(data)):
+        raise ValueError('invalid native member receipt header')
+    return dict(initialized=True, **dict(zip(names.split(), values, strict=True)))
+
+
 def records_for(layout):
     records = [('discovery', decode_discovery), ('connection', decode_connection)]
     if layout in ('services', *CAPABILITY_LAYOUTS):
@@ -340,6 +377,8 @@ def records_for(layout):
         records.append(('native-group', native_group_record))
     if layout in CONTROLLER_LAYOUTS:
         records.append(('native-controller', native_controller_record))
+    if layout == 'native-open':
+        records.extend((('native-open', native_open_record), ('native-member', native_member_record)))
     return records
 
 

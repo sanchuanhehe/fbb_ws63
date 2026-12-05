@@ -1,9 +1,12 @@
 """Run the fixed-span ACPU transfer against a RAM model of the documented loader protocol."""
 import binascii
+import hashlib
+import json
 import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from loader_download import (
     START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, XIP, FOTA, SAMPLE, ERASED, d2_ready, download_command,
@@ -75,6 +78,26 @@ class Loader:
 
 class Downloads(unittest.TestCase):
     image = bytes([i%251 for i in range(1024)]) * (SPAN//1024)
+
+    def test_short_predecessor_preserves_previously_inherited_bytes(self):
+        parent, child = b'prior', b'sequel'
+        inherited = (parent + b'old').ljust(CONTROLLER_SPAN, b'\xff')
+        record = dict(predecessor='prior', signed_bytes=len(child), signed_sha256=hashlib.sha256(child).hexdigest(),
+                      predecessor_window_sha256=hashlib.sha256(inherited).hexdigest())
+        profiles = {'prior': dict(signed_bytes=len(parent), signed_sha256=hashlib.sha256(parent).hexdigest())}
+        names = [f'native-controller-group-309-r{x}' for x in range(2, 7)]
+        profiles.update({name: dict(signed_sha256='historical') for name in names})
+        profiles['native-open-309-r1'] = record
+        blank = b'\xff' * CONTROLLER_SPAN
+        with patch('loader_download.RELEASES') as releases, patch('loader_download.images') as images:
+            releases.read_text.return_value = json.dumps(profiles)
+            images.side_effect = lambda original, signed, _: (original, signed + original[len(signed):])
+            for bad in (None, parent + blank[len(parent):], inherited[:-1]):
+                with self.assertRaisesRegex(ValueError, 'full pinned predecessor readback required'):
+                    release_spans(blank, child, parent, from_controller_group=True, predecessor_window=bad)
+            before, after = release_spans(blank, child, parent, from_controller_group=True, predecessor_window=inherited)
+        self.assertEqual(before, inherited)
+        self.assertEqual(after, child + inherited[len(child):])
 
     def test_profile_requires_frozen_pair_and_full_matching_readback(self):
         parent, child = bytes(1142976), bytes(1146608)

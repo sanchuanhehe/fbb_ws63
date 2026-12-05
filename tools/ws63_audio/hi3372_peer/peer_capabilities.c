@@ -213,8 +213,14 @@ void hi3372_caps_query(uint16_t as_first, uint16_t as_last, uint16_t cap_first, 
 #ifdef HI3372_NATIVE_ISO_GROUP
 #ifdef HI3372_NATIVE_CONTROLLER_GROUP
     audio_as_sle_qos qos;
-    if (hi3372_configured_duplex_qos(report.generation,report.client,report.conn,&qos))
+    if (hi3372_configured_duplex_qos(report.generation,report.client,report.conn,&qos)) {
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+        if (hi3372_peer_iso_group_program(report.generation,report.conn,&qos))
+            hi3372_peer_run_open(report.generation,report.client,report.conn);
+#else
         (void)hi3372_peer_iso_group_program(report.generation,report.conn,&qos);
+#endif
+    }
 #endif
     /* Retire on the same application task even after a rejected method. */
     (void)hi3372_peer_iso_group_retire(report.generation,report.conn);
