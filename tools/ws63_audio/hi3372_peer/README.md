@@ -54,4 +54,10 @@ python3 tools/ws63_audio/hi3372_peer/observe_309.py \
   artifacts/ws63-audio/hi3372-peer-air-20261205-r1/synchronized
 ```
 
+将同一轮 native seek v2 快照与 309 从本次复位边界开始报告的标准广播逐字节关联。工具读取观察回执和原始 UART 并校验哈希，按 SDK 原始地址及地址类型匹配，分别输出匹配的广播槽和扫描响应槽。输入缺失、扫描未完成、溢出及没有匹配各自保留原因。此命令只读取本地文件。
+
+```sh
+python3 tools/ws63_audio/hi3372_peer/compare_discovery.py <309观察目录> <Hi3372原始快照.bin>
+```
+
 `artifacts/ws63-audio/hi3372-peer-sdk-20261205` 存放 stock 构建日志和三次候选构建。r1 的通用 SSF discovery 缺少 `saf_cdsm_encode_adv_data`。r2 链入同版本 SAF 并调用通用 SSF enable 后仍有未解析符号，详见其 build.log。r3 经 stock BMIC/BGS 单一所有者完成 ACPU 构建与签名。r4 原生 discovery 候选的签名应用 SHA-256 为 `07bf12e12644d3fbd57ff553b2bb2aace77eda0432a2cf6edf193b9f30d8cadd`，存于同目录的 `native-seek-r4`。其余未实际执行的阶段包括标准音频服务的实板读写验证、ISO 协商、正式 PCM 提交与接收、数字消费及资源退休，各阶段需分开验收。
