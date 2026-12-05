@@ -130,6 +130,11 @@ def native_command_result(record, opcode):
     if (0 < reason <= 0xff and record['length'] == 6 and len(prefix) == 6 and
             prefix[:4] == reason.to_bytes(2, 'little') + b'\xee\0'):
         return dict(outcome='command_status_error', status=reason)
+    # gle_hci_command_rtx synthesizes a Host record with local error 13 and
+    # the original opcode, then removes the node with reason 0x0102.
+    if (reason == 0x102 and record['length'] == len(prefix) == 6 and
+            prefix[:4] == b'\x0d\x00' + opcode.to_bytes(2, 'little')):
+        return dict(outcome='host_command_timeout', reason=reason, local_error=13)
     return dict(outcome='unclassified_retirement', reason=reason)
 
 

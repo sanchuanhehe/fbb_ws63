@@ -86,6 +86,17 @@ QEMU 用户态运行原解包核心 `0x4d33e..0x4d42f` 及边界复制控制 `0x
 
 下一候选保留方式 1 及 500 ms 工程期限，增加 DLI 三点取证。`gle_hci_command_encode_send_tl` 在已链接 ELF 中把 A1、opcode、长度、命令体交给观测后的原厂 `hci_data_send`。`hci_core_ram.c.obj::hci_tl_recv_data_buff_gle_event` 将处理前的 HCI 事件经 FSM 派发至现有 `hci_tl_gle_recv_event_proc`。记录原报文类型、长度和有界前缀。命令删除点继续观察同一个集合和允许的 opcode，即使应用已进入故障状态。迟到记录保留证据，超时后的应用状态仍保持故障，继续由既有资源准入决定是否可清退。验收从成功命令完成包解成员句柄并与 Host 回读比对，再检查原始删除完成及 Host 条目消失。旧版判读以独立原始记录保留。新增候选签名 `66232d55a8d410c85b4ccbad8f64ecb601b312a7ae088b1d0b02b7251883e827`，ELF `73b120dd471ceb7302ca8f1567ae0ca41408530d25d3014cf7ecdfd984e49fd9`。构建、10 项 C 和 76 项 Python 测试通过。隔离轮次计划为一个 30 秒窗口，仍以组配置、成员句柄和清退作为 OPEN 门槛。
 
+观测版实板执行一轮方格 G／309 T。控制窗口 30.015 秒。方格 ACPU 1,167,360 B 原厂 P2 写后逐字节验证，SHA-256 `85816bbefc0905dcd4bbc532e3c4df4d55477efae1019415a810e2fa86647b93`，正常启动另由同一签名 ELF 绑定的 SWD 快照确认。AP1/AP2 两项方法再次由两端返回成功。DLI 发送实际捕获一次 27 B `a10128160008102700102700000100140014000100400140010000`，传输函数返回 0。HCI 事件入口无匹配记录。命令退休首次记录 `reason=0x0102`，六字节 `0d 00 01 28 00 00`。固定 ELF 的 `gle_hci_command_rtx` 调用 `gle_hci_command_error_new` 构造本地错误 13 和原 opcode，然后以 `0x0102` 删除命令节点。这次确认了 Host 定时器清退命令；Controller 集合、成员句柄和原生删除依然没有确认。DLI 发送返回只说明该边界调用的结果，证据范围止于该发送边界至匹配完成之间，无法定位到 Controller 的某条指令。Host 的集合记录仍处故障，未发 `0x2804`。309 由保护连接的查询超时结束，方格无成功注销回执。OPEN、PCM 源、正式回调和 IQ 均为零。
+
+原始 UART、P2/B4 回执、RAM 和结果在 `artifacts/ws63-audio/hi3372-peer-air-native-controller-transport-20261206-r1/`。`independent-native-controller-transport-r1.json` 保留首次离线解析错误，原因是相同符号在新 ELF 的 cache 基址移至 `0x6000f978`，旧检查器仍用默认地址。修正签名映射后，`independent-native-controller-transport-r2.json` 从同一轮原始证据产生失败结论。复现命令如下。
+
+```sh
+trial=artifacts/ws63-audio/hi3372-peer-air-native-controller-transport-20261206-r1
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py "$trial"
+```
+
+下一处要闭合的是 `0x12802` 异步消息的目标、实际消费和完成返回使用的 opcode。固定镜像另有原厂业务使用的 `0x2811` 单播固定参数入口，`0x52be0..0x52c26` 在两道参数校验后调用 `0x52adc` 并走完成出口。它可以用来区分 `0x2801` 自动参数路径的故障与共同的资源问题。实际采用前需把真实双向 PCM 参数、已验证时隙预算和原生回读对应起来，且沿用同一成员及删除验收。
+
 方格写前和写后均逐字节比较同一 1,163,264 B 范围，写后 SHA-256 `6f7b34e4c2628de614370b9cbae9781ae4cce0bef4819dd5c9a4b9d84e46dea2`。PMU 发出复位请求后调试会话返回恢复错误，P2 原始记录单独确认 ROM 握手、30,720 B RAM loader 和后续完整写后回读，正常复位及启动另有回执。309 在串口写入后独立全读 1,609,728 B，读回 SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。当前两个候选均留在板上。六个方格 Host C 测试、71 项方格 Python 和 13 项板对校验工具测试通过。两轮历史父连接证据重放一致。
 
 ## 同一条鉴权连接配置双向 PCM

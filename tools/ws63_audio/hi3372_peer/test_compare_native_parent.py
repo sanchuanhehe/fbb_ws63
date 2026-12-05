@@ -13,6 +13,10 @@ class TestNativeParent(unittest.TestCase):
         self.assertEqual(native_command_result(completion, 0x2804)['outcome'], 'unclassified_retirement')
         early = dict(events=1, reason=15, length=6, prefix='0f00ee000000')
         self.assertEqual(native_command_result(early, 0x2801), dict(outcome='command_status_error', status=15))
+        timeout = dict(events=1, reason=0x102, length=6, prefix='0d0001280000')
+        self.assertEqual(native_command_result(timeout, 0x2801),
+                         dict(outcome='host_command_timeout', reason=258, local_error=13))
+        self.assertEqual(native_command_result(timeout, 0x2804)['outcome'], 'unclassified_retirement')
         for altered, outcome in ((dict(completion, events=2), 'ambiguous'),
                                  (dict(completion, events=0), 'unobserved'),
                                  (dict(completion, prefix=None), 'unclassified_retirement'),
