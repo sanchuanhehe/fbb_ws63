@@ -51,10 +51,10 @@ def main():
         p.error("Missing package or image exceeds the confirmed application partition")
     if use_coupler_uart:
         sys.path.insert(0, str(ROOT/'tools/ws63_audio'))
-        from coupler_rf import mapping as coupler_mapping, serial_package_contract, peer_announcer_contract
+        from coupler_rf import mapping as coupler_mapping, serial_package_contract, peer_announcer_metadata
         try:
             if args.peer_announcer:
-                app_begin, app_end = peer_announcer_contract(image.read_bytes(), package.read_bytes())
+                announcer = peer_announcer_metadata(image.read_bytes(), package.read_bytes())
             else:
                 serial_package_contract(image.read_bytes(), package.read_bytes(), repaired=args.coupler_rf_repaired)
         except ValueError as error:
@@ -88,8 +88,9 @@ def main():
         metadata.update(coupler_rf=True, application_begin=0x230000, application_end=0x3d8000 if args.coupler_rf_repaired else 0x3d6000,
                         candidate_and_package_contract='exact frozen8db91df31' if args.coupler_rf_repaired else 'exact frozen9ecfbd1b; default device scope unchanged')
     if args.peer_announcer:
-        metadata.update(peer_announcer=True, application_begin=app_begin, application_end=app_end,
-                        candidate_and_package_contract='f4cd0eae node2 standard advertising and SSAP query')
+        if (metadata['image_sha256'], metadata['package_sha256']) != (announcer['image_sha256'], announcer['package_sha256']):
+            raise ValueError('announcer input changed after preflight')
+        metadata.update(announcer)
     def save():
         (args.output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     with reset_log.open("wb") as log, (args.output / "flash.log").open("wb") as output:

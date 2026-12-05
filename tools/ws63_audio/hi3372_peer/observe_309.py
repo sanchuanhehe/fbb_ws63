@@ -9,6 +9,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control_campaign import held_reset_boundary, reset_command
+from coupler_rf import peer_announcer_identity, peer_announcer_interval
 from hardware_session import ROOT, Session
 
 SERIAL = "23121309"
@@ -23,24 +24,41 @@ def receipt(path, record):
     temporary.replace(path)
 
 
-def capture(trial, output):
+def verified_announcer(trial):
     before = json.loads((trial / "readback309/result.json").read_text())
     flash = json.loads((trial / "flash309/metadata.json").read_text())
-    profile = json.loads((ROOT / "tools/ws63_audio/configs/device-server-query.json").read_text())
-    server, = (entry for entry in profile["images"] if entry["node"] == 2)
-    if (before["serial"] != SERIAL or not before["whole_range_matches"]
-            or not before["cpu_running_before_and_after"] or flash["serial"] != SERIAL
-            or flash["image_sha256"] != server["files"]["ws63-audio-sign.bin"]
-            or before["scope"] != [flash["application_begin"], flash["application_end"]]
-            or flash.get("peer_announcer") is not True or flash["flash_exit"] != 0):
+    identity = peer_announcer_identity(flash['image_sha256'], flash['package_sha256'])
+    length = before["signed_image_length"]
+    begin, end = peer_announcer_interval(length)
+    if (flash["serial"] != SERIAL or flash.get("entry") != "ws63-audio"
+            or flash.get("peer_announcer") is not True or flash.get("coupler_rf")
+            or flash.get("terminal") is not True or flash.get("phase") != "finished"
+            or flash.get("reset_exit") != 0 or flash.get("flash_exit") != 0
+            or before["serial"] != SERIAL or before["scope"] != [begin, end]
+            or [flash["application_begin"], flash["application_end"]] != [begin, end]
+            or before["bytes_read"] != end - begin
+            or any(before.get(k) is not True for k in ("same_signed_image", "whole_range_matches",
+                                                       "cpu_running_before_and_after", "erased_pad"))):
         raise ValueError("verified 309 standard announcer image required")
+    data = (trial / "readback309/application.bin").read_bytes()
+    actual = hashlib.sha256(data).hexdigest()
+    if (len(data) != end - begin or actual != before["sha256_read"]
+            or hashlib.sha256(data[:length]).hexdigest() != flash["image_sha256"]
+            or data[length:] != b'\xff' * (end - begin - length)):
+        raise ValueError("309 XIP bytes differ from the frozen signed image or its erased padding")
+    return dict(image=flash["image_sha256"], package_sha256=flash["package_sha256"],
+                candidate_and_package_contract=identity, verified_scope=[begin, end], readback_sha256=actual)
+
+
+def capture(trial, output):
+    verified = verified_announcer(trial)
     if not output.is_relative_to(ROOT / "artifacts/ws63-audio"):
         raise ValueError("capture must be under artifacts/ws63-audio")
     output.mkdir(exist_ok=False)
     session = Session(output, coupler_rf=True)
     session.mapping = {SERIAL: session.mapping[SERIAL]}
     (output / "devices.json").write_text(json.dumps(session.mapping, indent=2) + "\n")
-    state = dict(serial=SERIAL, image=flash["image_sha256"], source_seconds=0,
+    state = dict(serial=SERIAL, **verified, source_seconds=0,
                  window_seconds=30, start_seen=False)
     try:
         with session, (output / "reset.log").open("xb") as log:

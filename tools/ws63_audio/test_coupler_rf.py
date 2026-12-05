@@ -8,10 +8,45 @@ from unittest.mock import patch
 
 import coupler_rf as c
 from control_campaign import reset_command
+from hi3372_peer.observe_309 import verified_announcer
 import periodic_native_snapshot as snapshots
 
 
 class CouplerScope(unittest.TestCase):
+    def test_peer_observer_checks_actual_xip_content_and_flash_scope(self):
+        image, package = b'PCM discovery fixture', b'test package'
+        pair = tuple(hashlib.sha256(value).hexdigest() for value in (image, package))
+        full = image.ljust(4096, b'\xff')
+        with tempfile.TemporaryDirectory() as tmp, patch.object(c, 'FANGGE_QUERY_PAIR', pair):
+            trial = Path(tmp)
+            (trial / 'flash309').mkdir()
+            (trial / 'readback309').mkdir()
+            flash = dict(c.peer_announcer_metadata(image, package), serial='23121309', entry='ws63-audio',
+                         phase='finished', terminal=True, flash_exit=0, reset_exit=0)
+            before = dict(serial='23121309', scope=[c.BEGIN, c.BEGIN + len(full)], bytes_read=len(full),
+                          sha256_read=hashlib.sha256(full).hexdigest(), signed_image_length=len(image),
+                          same_signed_image=True, whole_range_matches=True, cpu_running_before_and_after=True,
+                          erased_pad=True)
+            def verify(meta, receipt, data):
+                (trial / 'flash309/metadata.json').write_text(json.dumps(meta))
+                (trial / 'readback309/result.json').write_text(json.dumps(receipt))
+                (trial / 'readback309/application.bin').write_bytes(data)
+                return verified_announcer(trial)
+            self.assertEqual(verify(flash, before, full)['readback_sha256'], before['sha256_read'])
+            for change in (dict(serial='23121305'), dict(peer_announcer=False), dict(coupler_rf=True),
+                           dict(application_end=c.BEGIN+8192), dict(terminal=False), dict(reset_exit=1),
+                           dict(package_sha256='bad')):
+                with self.assertRaises(ValueError):
+                    verify(dict(flash, **change), before, full)
+            for data in (b'?' + full[1:], full[:-1] + b'\x00', full[:-1]):
+                # A self-consistent hash in the receipt cannot attest altered bytes.
+                with self.assertRaises(ValueError):
+                    verify(flash, dict(before, sha256_read=hashlib.sha256(data).hexdigest()), data)
+            for change in (dict(signed_image_length=len(image)+1), dict(erased_pad=False),
+                           dict(cpu_running_before_and_after=False)):
+                with self.assertRaises(ValueError):
+                    verify(flash, dict(before, **change), full)
+
     def test_peer_announce_scope_checks_server_pair_and_erase_extent(self):
         image, package = b'i' * 4097, b'p'
         server = {'node': 2, 'files': {'ws63-audio-sign.bin': hashlib.sha256(image).hexdigest(),
@@ -23,9 +58,20 @@ class CouplerScope(unittest.TestCase):
             config.parent.mkdir(parents=True)
             config.write_text(json.dumps(profile))
             self.assertEqual(c.peer_announcer_contract(image, package), (c.BEGIN, c.BEGIN + 8192))
-            for bad_image, bad_package in ((b'changed', package), (image, b'changed')):
-                with self.assertRaises(ValueError):
-                    c.peer_announcer_contract(bad_image, bad_package)
+            fangge, fangge_package = b'designated target', b'designated package'
+            pair = tuple(hashlib.sha256(data).hexdigest() for data in (fangge, fangge_package))
+            with patch.object(c, 'FANGGE_QUERY_PAIR', pair):
+                info = c.peer_announcer_metadata(fangge, fangge_package)
+                self.assertIn('1175a496ea17', info['candidate_and_package_contract'])
+                self.assertEqual((info['image_sha256'], info['package_sha256']), pair)
+                self.assertEqual(info['application_end'], c.BEGIN + 4096)
+                for bad_image, bad_package in ((b'changed', package), (image, b'changed'),
+                                               (image, fangge_package), (fangge, package)):
+                    with self.assertRaises(ValueError):
+                        c.peer_announcer_contract(bad_image, bad_package)
+                for size in (0, c.REPAIRED_END - c.BEGIN + 1):
+                    with self.assertRaises(ValueError):
+                        c.peer_announcer_interval(size)
             config.write_text(json.dumps(dict(profile, images=[dict(server, node=1)])))
             with self.assertRaises(ValueError):
                 c.peer_announcer_contract(image, package)

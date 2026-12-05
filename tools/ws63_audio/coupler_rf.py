@@ -75,21 +75,48 @@ def serial_package_contract(image, package, *, repaired=False):
     return digest
 
 
-def peer_announcer_contract(image, package):
-    """The 3372 discovery trial reuses the exact, previously tested 0605/0606 server."""
+FANGGE_QUERY_PAIR = (
+    '74454d1e36f06129bc787a2c56b6ba54d6061a778b28c3fe5dc27dab92b1fed3',
+    'e1ac4c8622749afe591d7fb9ad5454c71cfc067e2b1d90072b808022abf389ca',
+)
+
+
+def peer_announcer_identity(signed_sha256, package_sha256):
+    """Match a single frozen node-2 discovery build and its own FWPKG."""
+    pair = (signed_sha256, package_sha256)
+    if pair == FANGGE_QUERY_PAIR:
+        return 'FangGe query server node2 peer 1175a496ea17'
     profile = json.loads((ROOT / 'tools/ws63_audio/configs/device-server-query.json').read_text())
     if profile['source_commit'] != 'f4cd0eaeccb016180056ef7ecea5e29dcb7172ce':
         raise ValueError('unexpected standard discovery server revision')
     servers = [entry for entry in profile['images'] if entry['node'] == 2]
     if len(servers) != 1 or profile['application_begin'] != BEGIN:
         raise ValueError('expected one server in the application partition')
-    for data, name in ((image, 'ws63-audio-sign.bin'), (package, 'ws63-audio-app.fwpkg')):
-        if hashlib.sha256(data).hexdigest() != servers[0]['files'][name]:
-            raise ValueError('discovery server hash mismatch: ' + name)
-    end = BEGIN + ((len(image) + 4095) & ~4095)
+    files = servers[0]['files']
+    if pair != (files['ws63-audio-sign.bin'], files['ws63-audio-app.fwpkg']):
+        raise ValueError('discovery server image and FWPKG do not match a frozen pair')
+    return 'f4cd0eae node2 standard advertising and SSAP query'
+
+
+def peer_announcer_interval(signed_length):
+    end = BEGIN + ((signed_length + 4095) & ~4095)
     if not BEGIN < end <= REPAIRED_END:
         raise ValueError('server exceeds the backed-up application interval')
     return BEGIN, end
+
+
+def peer_announcer_metadata(image, package):
+    signed_sha = hashlib.sha256(image).hexdigest()
+    package_sha = hashlib.sha256(package).hexdigest()
+    identity = peer_announcer_identity(signed_sha, package_sha)
+    begin, end = peer_announcer_interval(len(image))
+    return dict(peer_announcer=True, image_sha256=signed_sha, package_sha256=package_sha,
+                application_begin=begin, application_end=end, candidate_and_package_contract=identity)
+
+
+def peer_announcer_contract(image, package):
+    receipt = peer_announcer_metadata(image, package)
+    return receipt['application_begin'], receipt['application_end']
 
 
 def prepared_precontrol(before, boot_id, actual):

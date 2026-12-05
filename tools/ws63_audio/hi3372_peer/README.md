@@ -46,7 +46,7 @@ python3 -m unittest discover -s "$peer" -p test_record.py
 
 ### 在耦合器 WS63 上观察跨芯片发现窗口
 
-`observe_309.py` 仅操作 WS63 23121309，要求已有本轮 `flash309/metadata.json` 和整段读回的 `readback309/result.json`。运行前应确认 Hi3372 已安装经过核对的发现候选，309 已结束上一轮活动。工具通过原有调试器对 309 施加一次 nRESET，在独立的 115200 串口保存复位前后原始数据，随后观察 30 秒。输入为该实验目录和一个全新的输出目录。需要 pyserial、本机 hs-openocd、309 串口及 J-Link。每轮保存原始 UART、复位日志、主机时间与哈希。遇到适用的 SDK 启动广播请求时原子写入 `announce-request.json` 供 Hi3372 协同启动。实际广播使能与跨板收到的地址和字节仍分别核查。该命令不烧写固件。
+`observe_309.py` 仅操作 WS63 23121309，要求已有本轮 `flash309/metadata.json` 和整段读回的 `readback309/result.json`。冷启动前还会读取同轮 `readback309/application.bin`，核对整段 SHA-256、签名应用长度及哈希、末扇区的 FF 填充和实际擦除区间。刷写和观察接受两组冻结的 node2 应用／FWPKG 配对：历史标准广播固件（应用 `91626ed1…`）和指定方格板 `1175a496ea17` 的查询固件（应用 `74454d1e…`、包 `e1ac4c86…`）。运行前应确认 Hi3372 已安装经过核对的发现候选，309 已结束上一轮活动。工具通过原有调试器对 309 施加一次 nRESET，在独立的 115200 串口保存复位前后原始数据，随后观察 30 秒。输入为该实验目录和一个全新的输出目录。需要 pyserial、本机 hs-openocd、309 串口及 J-Link。每轮保存原始 UART、复位日志、主机时间与哈希。遇到适用的 SDK 启动广播请求时原子写入 `announce-request.json` 供 Hi3372 协同启动。实际广播使能与跨板收到的地址和字节仍分别核查。该命令不烧写固件。
 
 ```sh
 python3 tools/ws63_audio/hi3372_peer/observe_309.py \
