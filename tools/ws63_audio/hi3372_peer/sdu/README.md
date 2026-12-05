@@ -42,3 +42,29 @@ cc -std=c11 -Wall -Wextra -Werror -I"$audio/include" -I"$audio/tests/native_stub
 [原厂分流、数据布局和释放依据](../../../../docs/ws63_audio/hi3372-host-sdu.md)
 
 新增的 `dli-path-verified/` 为本地 DLI 路径候选。签名应用 SHA-256 为 `36665506706769edc71d36aab82be4465c39111b9254bfe307adce0b00748720`，ELF 为 `891b2b30155186f37e5edaab14cd6760e6a3e2cf026ac6cf40bfd71e8646621f`。最终 ICB 入口是 0x70055154，IMB 原厂入口是 0x70114098。该目录的 `check-link.json` 保存 7 个调用者的原厂/适配器直接调用证据。`host-sdu.log` 记录主机 ASan/UBSan 完整测试退出成功，原厂查询、请求接收及异步事件以夹具驱动。此候选硬件轮次为零，两个方向均无真实 OPEN、有效 PCM 或射频计数。
+
+## 将标准 AS 端点接入 ICB
+
+仅当 `--ssap-db --host-sdu` 同时开启时，`pcm_media.c` 才将标准流管理与本机数据路径连起来。源端处理远端就绪后调用 `audio_as_owner_source_started`，由已关联的周期发生器在 AS 所有者任务中调用 `hi3372_pcm_media_submit`。使用该连接当前的授权结果、己方 DLI 16 位序号及纯 PCM。返回值同时载有本地准入结果、实调的 SDK 状态以及 `accepted`。只有 `accepted` 为真，调用方才可记为原厂已复制并接受。
+
+接收端在正常方法已接管同代 AP2 START 事务后，向 `hi3372_pcm_media_sink_start` 传入操作 epoch、原厂确认的 RX 路径和非阻塞的 PCM 消费入口。所有者在真实 sink 就绪后另行完成方法、启停和回收。再次 START 及迟到帧需有前一轮已静止、代次隔离的独立证据。
+
+~~~sh
+a=src/application/ws63/ws63_audio
+p=tools/ws63_audio/hi3372_peer
+sdk=../hi3372/headset
+bin=$sdk/tools/bin/compiler/bisheng_25_09_1/BiSheng-llvm-15.0.4-riscv-x86-linux-25.09.1/bin
+out=artifacts/ws63-audio/hi3372-as-media-replay
+python3 "$p/build.py" "$sdk" "$out" --ssap-db --host-sdu -j 6
+python3 "$p/sdu/check_link.py" "$out/application.elf" "$bin" --media
+clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -I"$sdk/include" -I"$sdk/protocol/bt/host/include/sle/sle_service" \
+  -I"$sdk/include/middleware/services/bts/common" -I"$a/core" -I"$a/include" \
+  -I"$p" -I"$p/ssap" -I"$a/tests/native_stubs" \
+  "$p"/sdu/{pcm_media,pcm_sdu,pcm_path,test_pcm_media}.c \
+  "$a"/core/{audio_pcm,audio_service_owner,audio_service_wire,audio_service_config}.c \
+  -o /tmp/hi3372-test-pcm-media
+ASAN_OPTIONS=detect_leaks=0 /tmp/hi3372-test-pcm-media
+~~~
+
+2026-12-05，`artifacts/ws63-audio/hi3372-host-sdu-20261205-r1/as-media/` 中签名应用 SHA-256 为 `9b625db55476366ffefcf4b3912f2c72536e4a51deb0eb94dfc6f3e77826948b`，ELF 为 `eb7b1f0a9cb8c30215459ad6a71c235d4621c45e0f8ca79e80b57db8a6ffc97b`。应用集成入口分别位于 0x700569dc 和 0x70056810。`check-link.json` 核查 16 个调用者及两种 DLI RX 分流，`media-calls.asm` 保存实际指令。`host-media.log` 是主机运行结果，执行真实 AS 报文处理、配置、状态机、发送准入、ICB 检查及 PCM 回调。SDK 函数、路径/成员状态、无线传输和源启动确认均为夹具。当前该节点的实板轮次、正式交付、IQ 解码以及跨芯片内容关联均为零。

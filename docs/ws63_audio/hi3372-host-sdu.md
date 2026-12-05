@@ -98,3 +98,14 @@ sha256sum "$libs/libbth_gle.a" "$libs/libsle_service.a"
 `sdu/pcm_path.c` 将两方向的配置/移除、暂存的本地安装身份与 ICB 绑定连接起来。建路请求被接受时，新记录仍在 SETTING。取消后即使随后收到成功，也只允许撤销，不允许启用 PCM；对端复位和超时仍须由连接所有者确认整个旧成员和事件队列静止。标准端点状态、DLI 方向确认和真机 0xa4 数据属于三个独立观测点。当前 AS 默认入口没有发起真实 OPEN，没有完成编解码号与 Controller 配置的实板核实，不发布 PCM 能力。双向 PCM、STOP 后复用和无线互通仍需实板验证。
 
 重现所用归档、对象 SHA、对象反汇编及命令在 `artifacts/ws63-audio/hi3372-host-sdu-20261205-r1/manifest.json` 及其同目录。SDK/RV32 构建使用工具 README 中的命令，增加 `check_link.py --paths` 核对最终指令实际调用的路由。软件测试输入使用人工设置的 codec 与句柄，未将其作为产品候选参数。
+
+## 标准端点接入纯 PCM 提交与接收
+
+组合构建 `--ssap-db --host-sdu` 在同一个 AS 所有者上使用 `hi3372_pcm_config_route`。SSF 方法回调属于 SDK 的 device 标识域，底层 ISO 使用的是父连接标识。`libsle_service.a:ssf_ssaps_cbk.c.obj:bs_ssaps_call_method_request_cbk+0x18` 使用 `sle_get_device_id_by_conn_id` 转换。其 `ssf_device.c.obj` 实现在 +0x22 读取 16 位设备标识，查找失败返回 0xffff。两对象的 SHA-256 分别为 `e9a09f62b8fc1c32c4a5bd9d9194ec47ea6c876641158ee79b185aa693c50c74` 和 `45ab987b414175b20eb3c1c960c414c8f0dfb43248efef541f09c9df5bebae16`。
+
+- AP1 只有在鉴权授权有效、匹配同一设备与连接代次、端点已关联且进入源发送状态时，周期发生器才能调用 `hi3372_pcm_media_submit`。对源端点已有待处理的 STOP／RELEASE 时拒绝新帧。适用于类型 0 的成员路径，这个值在已核查镜像中总走成员查找。只接受单段 320 B 格式。`gle_tx_icb_data_len_get` 在当前原厂分段器中作为单片有效字节容量，`gle_tx_icb_data_num_get` 读取可用额度。正数允许做一次提交尝试。该快照没有预留 credit，最终检查和扣还仍属原厂 FSM。收到本地背压后仍须按周期及期限处理。
+- 原厂 `sle_iso_send_data+0x46…0x68` 将调用者提供的 16 位周期包序号、长度和纯 PCM 放入原厂内存。`gle_hci_iso_data_send2tl+0x34/+0x50/+0x84/+0x88` 把这个序号写入 DLI 类型字节之后的偏移 4、5。到达 `sapi_gle_iso_send_data` 的成功返回只计为 SDK 接受。资源退休、Controller 结果、对端正式交付及消费各需独立证据。给对端核验的是 DLI 包序号和 320 B 内容，空口组内 SDU 编号另属其作用域。
+- AP2 由正式方法进入 `audio_as_owner_channel_take` 的 START 工作后，后端调用 `hi3372_pcm_media_sink_start`。它检查实际事务 epoch、接收方向、设备及成员身份，建立任务上下文的有界 `offer`。所有者随后须按真实结果完成事务、发送标准结果。只有从 HCI 任务收到合法的 0xa4 完整包后才有一次 PCM 交付。
+- 收发执行都依赖实时安全状态。SSF 所有者从当前连接的安全事件提供授权状态。Host 容量不足、DLI 分片、未证实的 Controller codec、旧会话回调和停止后复用由相应里程碑另行验收。
+
+完整 SDK 的可复现构建、主机测试和最终 ELF 调用检查见工具 README。在实板收到标准方法、正常建链与原始路径完成前还不能触发业务收发。验证对端需要自身完成相同 PCM 配置、加密状态、对应方向路径和 START，再在正式回调核对序号、逐字节内容及实际消费。

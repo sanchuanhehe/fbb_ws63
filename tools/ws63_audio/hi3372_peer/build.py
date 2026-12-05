@@ -65,6 +65,14 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False):
             for symbol in ("pcm_path_setup", "pcm_path_remove", "pcm_path_result", "pcm_path_cancel",
                            "pcm_sdu_bind", "pcm_sdu_stop", "pcm_sdu_retired"):
                 flags.append("-Wl,-u,hi3372_" + symbol)
+        if ssap_db and host_sdu:
+            if original["libsle_service.a"] != "cb8a73d394ad5ac1887560516f8ca447db61ebcc5a8e4fbe4b14f8d4afd01e7d":
+                raise ValueError("unsupported SSF parent-connection to device mapping")
+            for name in ("pcm_media.c", "pcm_media.h", "pcm_media_native.h"):
+                shutil.copyfile(HERE / "sdu" / name, main / name)
+            add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_sdu.c",
+                   "    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_sdu.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_media.c")
+            flags.extend(("-Wl,-u,hi3372_pcm_media_sink_start", "-Wl,-u,hi3372_pcm_media_submit"))
         if flags:
             add_at(stage / "build/cmake/build_linker.cmake", "    ${LINKFLAGS}\n",
                    "    ${LINKFLAGS}\n" + "\n".join("    " + flag for flag in flags) + "\n")
@@ -127,6 +135,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu):
         sources += [HERE / "ssap" / n for n in ("overlay.py", "service_db.c", "service_db.h")]
     if host_sdu:
         sources += [HERE / "sdu" / n for n in ("pcm_sdu.c", "pcm_sdu.h", "pcm_path.c", "pcm_path.h", "pcm_path_native.h")]
+    if ssap_db and host_sdu:
+        sources += [HERE / "sdu" / n for n in ("pcm_media.c", "pcm_media.h", "pcm_media_native.h")]
     copied = stage / "application/melody/demo_bmic_rx/main"
     manifest = {"target": "demo_bmic_rx", "command": cmd, "sdk": {
         str(f.relative_to(stage)): sha(f) for f in files}, "output": {

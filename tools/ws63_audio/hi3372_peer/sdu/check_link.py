@@ -7,7 +7,7 @@ import re
 import subprocess
 
 
-def check(elf, tools, paths=False):
+def check(elf, tools, paths=False, media=False):
     def read(tool, *args):
         return subprocess.check_output([tools / tool, *args, elf], text=True)
 
@@ -31,7 +31,7 @@ def check(elf, tools, paths=False):
             raise ValueError(f"{producer} installs {address:#x}, expected {expected}")
         rows.append({"producer": producer, "handler": expected, "address": hex(address)})
     result = {"elf_sha256": hashlib.sha256(elf.read_bytes()).hexdigest(), "registrations": rows}
-    if paths:
+    if paths or media:
         edges = {
             "hi3372_pcm_path_setup": ("resolve_pcm_handles", "sle_iso_set_data_path"),
             "hi3372_pcm_path_remove": ("pcm_handles_match", "sle_iso_remove_data_path"),
@@ -41,6 +41,20 @@ def check(elf, tools, paths=False):
             "gle_iso_set_data_path_handle": ("gle_aa_iso_set_data_path",),
             "gle_iso_remove_data_path_handle": ("gle_aa_iso_remove_data_path",),
         }
+        if media:
+            edges.update({
+                "hi3372_pcm_media_sink_start": ("media_route", "hi3372_pcm_sdu_bind"),
+                "media_route": ("sle_get_device_id_by_conn_id",),
+                "hi3372_pcm_media_submit": ("media_route", "gle_tx_icb_data_len_get",
+                    "hi3372_pcm_path_current", "gle_tx_icb_data_num_get", "sle_iso_send_data"),
+                "sle_iso_send_data": ("sapi_gle_iso_send_data",),
+                "gle_iso_send_data_handle": ("gle_aa_iso_send_data",),
+                "gle_aa_iso_send_data": ("gle_hci_imb_data_send",),
+                "gle_hci_internal_imb_data_send": ("gle_hci_iso_data_send2tl",),
+                "gle_hci_iso_data_send2tl": ("gle_tx_icb_data_len_get",
+                    "__RISCV_TRANSFERThunk_hci_data_send", "gle_tx_icb_num_sub"),
+                "__RISCV_TRANSFERThunk_hci_data_send": ("hci_data_send",),
+            })
         for caller, targets in edges.items():
             asm = read("llvm-objdump", "-d", "--disassemble-symbols=" + caller)
             for target in targets:
@@ -55,5 +69,6 @@ if __name__ == "__main__":
     parser.add_argument("elf", type=Path)
     parser.add_argument("llvm_tools", type=Path)
     parser.add_argument("--paths", action="store_true", help="also verify native path requests and START gate")
+    parser.add_argument("--media", action="store_true", help="verify the combined SSAP and SDU media adapters")
     args = parser.parse_args()
-    print(json.dumps(check(args.elf, args.llvm_tools, args.paths), indent=2))
+    print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media), indent=2))
