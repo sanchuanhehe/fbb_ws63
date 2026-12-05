@@ -30,6 +30,12 @@ if {$::env(PEER_STAGE) eq "boot"} {
             dump_image [file join $::env(READOUT) discovery.bin] 0x6000e6d8 2252
             dump_image [file join $::env(READOUT) connection.bin] 0x60006d14 96
             dump_image [file join $::env(READOUT) services.bin] 0x60006780 144
+        } elseif {$::env(PEER_LAYOUT) eq "capabilities"} {
+            dump_image [file join $::env(READOUT) discovery.bin] 0x6000eb18 2252
+            dump_image [file join $::env(READOUT) connection.bin] 0x60006d74 96
+            dump_image [file join $::env(READOUT) services.bin] 0x60006780 144
+            dump_image [file join $::env(READOUT) capabilities.bin] 0x60006bc4 96
+            dump_image [file join $::env(READOUT) peer-cache.bin] 0x6000f678 1732
         } else {error "unknown signed ELF layout"}
     } detail]
     adapter speed 100

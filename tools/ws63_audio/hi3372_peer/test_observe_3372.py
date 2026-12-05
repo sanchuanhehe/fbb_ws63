@@ -9,6 +9,45 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def test_capability_release_binds_signed_bytes_tail_and_loader(self):
+        sha = lambda data: hashlib.sha256(data).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            elf = path/'capabilities.elf'
+            elf.write_bytes(b'caps elf')
+            with patch.object(o, 'CAPS_ELF', sha(elf.read_bytes())):
+                release = o.service_release(elf)
+            self.assertEqual((release.layout, release.span, release.signed_size),
+                             ('capabilities', 282*4096, 1152864))
+            before = bytes([1])*release.span
+            after = bytes([2])*release.signed_size + before[release.signed_size:]
+            test_release = o.ServiceRelease('capabilities', sha(after[:release.signed_size]), release.signed_size,
+                                            sha(before), sha(after), len(before))
+            (path/'before.bin').write_bytes(before)
+            (path/'after.bin').write_bytes(after)
+            with patch.object(o, 'service_release', return_value=test_release), patch.object(o, 'verify_loader_receipt') as verify:
+                self.assertEqual(o.service_install(path, elf), test_release)
+                verify.assert_called_once_with(path, before, after, test_release.span)
+                verify.reset_mock()
+                (path/'before.bin').write_bytes(before[:0x118000])
+                with self.assertRaises(ValueError):
+                    o.service_install(path, elf)
+                verify.assert_not_called()
+
+    def test_capability_objects_include_cache_and_preserve_unstarted_phase(self):
+        self.assertEqual([name for name, _ in o.records_for('capabilities')],
+                         ['discovery', 'connection', 'services', 'capabilities', 'peer-cache'])
+        self.assertEqual(o.capability_record(bytes(96)), dict(initialized=False, phase_name='not_started'))
+        with self.assertRaises(ValueError):
+            o.capability_record(bytes(95))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(o, 'records_for', return_value=[('peer-cache', None)]):
+            path = Path(tmp)
+            (path/'peer-cache.bin').write_bytes(bytes(1731))
+            with self.assertRaises(ValueError):
+                o.read_objects(path, 'capabilities')
+            (path/'peer-cache.bin').write_bytes(bytes(1732))
+            self.assertEqual(o.read_objects(path, 'capabilities'), {'peer-cache_sha256': hashlib.sha256(bytes(1732)).hexdigest()})
+
     def test_reuse_installed_service_candidate_for_a_new_radio_window(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(o, 'ARTIFACTS', Path(tmp)):
             old = Path(tmp)/'installed'

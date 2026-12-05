@@ -1,5 +1,6 @@
 """Run one FangGe native-connect boot on 309's fresh announcement request and read retired records."""
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -9,8 +10,8 @@ import subprocess
 import time
 
 from observe_309 import ROOT, verified_announcer
-from loader_boot import RESET, classify
-from read_connection import decode as decode_connection, decode_services
+from loader_boot import RESET, classify, receipt as verify_loader_receipt
+from read_connection import decode as decode_connection, decode_capabilities, decode_services
 from read_record import decode as decode_discovery
 from rom_handshake import first_ack, p2_port
 
@@ -25,26 +26,52 @@ ARTIFACTS = ROOT / 'artifacts/ws63-audio'
 SERVICE_SIGNED = '4de5f201b56678b218af8531f6695e86d632f067d9382c0952f102452b4d94f9'
 SERVICE_FULL = '4291dbb64d6e47013d4f7cc0424e49f5eac8f1c31c02e6879a06a87e8c19d3d0'
 SERVICE_ELF = 'ca9b27ddb0381dbbf77ec54a7466ee938574d988288fc40d919d731eb2578372'
+CAPS_ELF = 'dec89433aa6274af29f9e60e79f1e4e1f51514f5dc2c051341044168aa088852'
+
+
+@dataclass(frozen=True)
+class ServiceRelease:
+    layout: str
+    signed: str
+    signed_size: int
+    predecessor: str
+    full: str
+    span: int
+
+
+def service_release(elf):
+    identity = hashlib.sha256(elf.read_bytes()).hexdigest()
+    if identity == SERVICE_ELF:
+        return ServiceRelease('services', SERVICE_SIGNED, 1146608, FULL, SERVICE_FULL, 0x118000)
+    if identity == CAPS_ELF:
+        return ServiceRelease('capabilities',
+            '0e90928cd6225682d3a07efeecbda8a1da39ffc98cc0fa63d199db3e7dea1c29', 1152864,
+            '590763a5530e237dea18da195619259bd7a43afc7b00575e931fab2dae6e3678',
+            '3d17efb0e5c34bd6c97ee514ab23a128b864bfb90bc8bb5681bac92de772604f', 0x11a000)
+    raise ValueError('unrecognized services ELF layout')
 
 
 def service_install(proof, elf):
-    if hashlib.sha256(elf.read_bytes()).hexdigest() != SERVICE_ELF:
-        raise ValueError('unrecognized services ELF layout')
+    r = service_release(elf)
     before = (proof/'before.bin').read_bytes()
     after = (proof/'after.bin').read_bytes()
-    if (len(before) != 0x118000 or len(after) != len(before)
-            or hashlib.sha256(before).hexdigest() != FULL or hashlib.sha256(after).hexdigest() != SERVICE_FULL
-            or hashlib.sha256(after[:1146608]).hexdigest() != SERVICE_SIGNED
-            or before[1146608:] != after[1146608:]):
+    if (len(before) != r.span or len(after) != len(before)
+            or hashlib.sha256(before).hexdigest() != r.predecessor or hashlib.sha256(after).hexdigest() != r.full
+            or hashlib.sha256(after[:r.signed_size]).hexdigest() != r.signed
+            or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
+    if r.layout == 'capabilities':
+        verify_loader_receipt(proof, before, after, r.span)
+        return r
     events = [json.loads(row) for row in (proof/'events.jsonl').read_text().splitlines()]
     if (len(events) < 2 or events[-2].get('stage') != 'loader-completed' or events[-2].get('result') != 0x5a
             or events[-1].get('stage') != 'readback-confirmed' or events[-1].get('bytes') != len(after)
-            or events[-1].get('sha256') != SERVICE_FULL):
+            or events[-1].get('sha256') != r.full):
         raise ValueError('incomplete signed loader operation or B4 readback')
+    return r
 
 
-def normal_boot(directory, proof=None):
+def normal_boot(directory, proof=None, release=None):
     receipt = json.loads((directory/'result.json').read_text())
     tx = (directory/'tx.bin').read_bytes()
     rx = (directory/'rx.uart').read_bytes()
@@ -53,11 +80,13 @@ def normal_boot(directory, proof=None):
         raise ValueError('missing matching normal signed-loader reset receipt')
     if proof is not None:
         if (receipt.get('command') != 'SEBOOT_RESET' or not receipt.get('reset_issued')
-                or receipt.get('expected_sha256') != SERVICE_FULL
+                or receipt.get('expected_sha256') != (release.full if release else SERVICE_FULL)
                 or Path(receipt.get('receipt', '')).resolve() != proof.resolve()
-                or (receipt.get('offset'), receipt.get('bytes')) != (0x2d000, 0x118000)
+                or (receipt.get('offset'), receipt.get('bytes')) != (0x2d000, release.span if release else 0x118000)
                 or any(receipt.get(k) != v for k, v in expected.items())):
             raise ValueError('normal boot does not belong to this loader installation')
+        if release and release.layout == 'capabilities' and not receipt.get('same_session_install_readback'):
+            raise ValueError('capability client requires the final B4 and reset from the same installation')
     else:
         ack, _ = first_ack(rx, 0)
         if receipt.get('command_hex') != tx.hex() or receipt.get('reset_ack') != ack:
@@ -83,14 +112,14 @@ def accept_marker(marker, armed, seen):
         raise ValueError('expected a fresh 309 announcement request from this armed window')
 
 
-def service_deployment(trial, proof, boot_check):
+def service_deployment(trial, proof, boot_check, signed=SERVICE_SIGNED):
     deployment = proof.parent
     if proof.name != 'flash3372' or deployment.parent != ARTIFACTS:
         raise ValueError('expected original service deployment flash3372 directory')
     if deployment != trial:
         plan = json.loads((trial/'plan.json').read_text())
         if (boot_check or plan.get('hi3372_trial') != deployment.name
-                or plan.get('signed') != SERVICE_SIGNED):
+                or plan.get('signed') != signed):
             raise ValueError('existing Hi3372 deployment must match this frozen trial')
     return deployment
 
@@ -103,30 +132,51 @@ def collect(fd, raw, wait):
         raw.extend(data)
 
 
-def run_debug(out, stage, service=False):
+def run_debug(out, stage, layout='connect'):
     log = out / ('normal-restart.log' if stage == 'boot' else 'records.log')
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
             '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled; reset_config none', '-f', str(TCL)]
     return subprocess.Popen(args, env={**os.environ, 'READOUT': str(out), 'PEER_STAGE': stage,
-                                       'PEER_LAYOUT': 'services' if service else 'connect'},
+                                       'PEER_LAYOUT': layout},
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def collect_records(out, service):
-    with run_debug(out, 'retired', service) as proc:
+def capability_record(data):
+    if data == bytes(96):
+        return dict(initialized=False, phase_name='not_started')
+    return dict(initialized=True, **decode_capabilities(data))
+
+
+def records_for(layout):
+    records = [('discovery', decode_discovery), ('connection', decode_connection)]
+    if layout in ('services', 'capabilities'):
+        records.append(('services', decode_services))
+    if layout == 'capabilities':
+        records.extend([('capabilities', capability_record), ('peer-cache', None)])
+    return records
+
+
+def read_objects(out, layout, save=False):
+    hashes = {}
+    for name, decode in records_for(layout):
+        data = (out / (name + '.bin')).read_bytes()
+        if decode:
+            result = decode(data)
+            if save:
+                (out / (name + '.json')).write_text(json.dumps(result, indent=2) + '\n')
+        elif len(data) != 1732:
+            raise ValueError('incomplete capability cache snapshot')
+        hashes[name + '_sha256'] = hashlib.sha256(data).hexdigest()
+    return hashes
+
+
+def collect_records(out, layout):
+    with run_debug(out, 'retired', layout) as proc:
         status = proc.wait(timeout=45)
     if status or 'PEER_STAGE_OK=retired' not in (out/'records.log').read_text().splitlines():
         raise RuntimeError('post-window record or return to running not confirmed')
-    records = [('discovery', decode_discovery), ('connection', decode_connection)]
-    if service:
-        records.append(('services', decode_services))
-    hashes = {}
-    for name, decode in records:
-        data = (out / (name + '.bin')).read_bytes()
-        (out / (name + '.json')).write_text(json.dumps(decode(data), indent=2) + '\n')
-        hashes[name + '_sha256'] = hashlib.sha256(data).hexdigest()
-    return hashes
+    return read_objects(out, layout, save=True)
 
 
 def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=None):
@@ -137,25 +187,32 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         raise ValueError('announcement request already exists')
     if Path('/sys/bus/usb/devices/1-2.1.3.1/serial').read_text().strip() != PROBE:
         raise ValueError('incorrect or missing FangGe HSLink')
+    layout, signed = 'connect', SIGNED
     if service_elf:
-        deployment = service_deployment(trial, proof, boot_check)
-        service_install(proof, service_elf)
-        boot_hash = normal_boot(deployment/'first-boot', proof)
+        release = service_install(proof, service_elf)
+        layout, signed = release.layout, release.signed
+        deployment = service_deployment(trial, proof, boot_check, signed)
+        if layout == 'capabilities' and json.loads((trial/'plan.json').read_text()).get('signed') != signed:
+            raise ValueError('capability client must match the frozen trial')
+        boot_hash = normal_boot(deployment/'first-boot', proof, release)
         check = deployment/'hi3372-boot-records'
         if boot_check:
             check.mkdir(mode=0o700)
-            hashes = collect_records(check, True)
-            (check / 'result.json').write_text(json.dumps(dict(signed=SERVICE_SIGNED, boot_rx=boot_hash,
+            hashes = collect_records(check, layout)
+            if layout == 'capabilities':
+                scan = decode_discovery((check/'discovery.bin').read_bytes())
+                if not all(scan[k] for k in ('completed', 'stack_enabled_callback', 'scan_started_callback',
+                                              'scan_stopped_callback')):
+                    raise ValueError('primary application startup scan has not completed')
+            (check / 'result.json').write_text(json.dumps(dict(signed=signed, boot_rx=boot_hash,
                                                                **hashes), indent=2)+'\n')
             return
         checked = json.loads((check/'result.json').read_text())
-        if checked.get('signed') != SERVICE_SIGNED or checked.get('boot_rx') != boot_hash:
+        if checked.get('signed') != signed or checked.get('boot_rx') != boot_hash:
             raise ValueError('missing post-install normal application records')
-        for name, decode in [('discovery', decode_discovery), ('connection', decode_connection), ('services', decode_services)]:
-            data = (check/(name+'.bin')).read_bytes()
-            if hashlib.sha256(data).hexdigest() != checked.get(name+'_sha256'):
+        for key, digest in read_objects(check, layout).items():
+            if checked.get(key) != digest:
                 raise ValueError('startup record hash mismatch')
-            decode(data)
     else:
         if boot_check:
             raise ValueError('first-boot record check requires the signed service release and its ELF')
@@ -167,7 +224,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     out = trial / 'observed-3372'
     out.mkdir(mode=0o700)
     state = dict(serial=PROBE, paired_ws63=identity, ws63_deployment=str(announcer_trial or trial),
-                 hi3372_signed_sha256=SERVICE_SIGNED if service_elf else SIGNED,
+                 hi3372_signed_sha256=signed,
                  hi3372_install_proof=str(proof),
                  pcm_seconds=0)
     prior, raw = bytearray(), bytearray()
@@ -191,7 +248,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             if state['boot_exit'] or 'PEER_STAGE_OK=boot' not in (out/'normal-restart.log').read_text().splitlines():
                 raise RuntimeError('normal PMU boot not confirmed')
         state['record_capture_ns'] = time.monotonic_ns()
-        state.update(collect_records(out, bool(service_elf)), snapshot_exit=0)
+        state.update(collect_records(out, layout), snapshot_exit=0)
     except Exception as exc:
         state['error'] = str(exc)
         raise
