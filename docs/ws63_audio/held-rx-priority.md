@@ -1035,3 +1035,25 @@ d=artifacts/ws63-audio/llcp-map-ack-path-20261206
 python3 "$d/audit-builds.py" | cmp - "$d/build-audit.json"
 python3 -m unittest tools/ws63_audio/test_channel_map_evidence.py
 ```
+
+#### 父图 ACK 候选的自然对照结果
+
+`f24c3b974` 的冻结候选执行 G305／T301 一轮。在 `[0x230000,0x3e3000)` 写前及写后，两板各独立读回 1,781,760 B 并逐字节比对。写后整区 SHA-256 分别为 G305 `f683d51af599c9a68d4237621cd984a6270b451d1363ba2355e3785c0aac3fb4`、T301 `6286f5dacf90513207f9d9128a9ba069aa6fe3733ab56a0bcf0e56863dfb56b7`。两板各正常启动一次，观察 115.178242 秒，活动期间无在线 AP1、注入复位、重试或 IQ。源仍为 320 B／10 ms，缓存、期限、credit 和无线参数沿用对照。
+
+| 方向 | 各段实际生成首末跨度 | 生成 | 正式回调 | 数字消费 | 接收端补零 | 发送端本地期限过期 |
+|---|---|---:|---:|---:|---:|---:|
+| G305 → T301 | 29.989922／29.990180 秒 | 6000 | 5301（88.35%） | 5300 | 698 | 488 |
+| T301 → G305 | 30.039921／30.029990 秒 | 5969 | 4421（74.07%） | 4421 | 1574 | 1408 |
+
+16 个留存正式样本 CRC 全部独立匹配，实板端统计的内容错误、重复及 ISR 应用回调皆为 0。T301 有一帧正式交付后播放过期，另有 48 个公开 RX 无效输入。G305 和 T301 分别有 5511 和 4557 个原生 TX 安全退休并全部收集，状态均为 `UNCONFIRMED`，两端 credit 回到 2，资源静止、CPU 恢复。源周期本地过期与对端交付缺口分别保留，未逐帧关联的余量仍记未知。两板有双向首包见证、两次正常 STOP、同通道再次 START 和最终 RELEASE 的原始记录。严格验收仍为 FAIL，T301 的 `normal_control`、源派发覆盖、preclaim 记录和公开源拒收记录未通过。未验收跨板校准时延。
+
+首事件身份及实际 map 一致，本轮未复现事件图拒绝或看门狗。两板均报告 6038 个 IOB 事件和 60 次 map 切换。每端只留 8 次切换明细，溢出 52；父图时间线只保留最新 4 版并标记截断。完整 live map 证据判据仍为 FAIL／UNKNOWN。没有生成故障专用 `CHANNEL_MAP_ACK_PATH`，此前第 46 版 ACK 的断点待实板复现。双向交付率过低的问题在这一轮已独立复现，下一步继续用同代次的 SELECT／PUBLISH 期限证据拆分 Host 等待和调度预算。
+
+上层工具全量 1,962 项通过。原始 UART 在 `artifacts/ws63-audio/control-llcp-map-ack-natural-g305-20261206/`，冻结配置、两板读回、恢复包和独立校验在 `artifacts/ws63-audio/llcp-map-ack-path-20261206/`。`independent.json` SHA-256 为 `c9267c0b3e204a04d600508c8721326f3d558a6629d02cccc504808774b0ca86`，索引 276 项匹配。之前的自然拒绝和实际选择器重放结果逐字节一致。本轮只覆盖一组 G/T 映射，角色交换、恢复、安全、普通 SLE 及长测继续保留原门槛。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+d=artifacts/ws63-audio/llcp-map-ack-path-20261206
+python3 "$d/review-pair.py" | cmp - "$d/independent.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
