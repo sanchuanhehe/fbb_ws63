@@ -9791,6 +9791,24 @@ kick return nor a reported interrupt source proves why progress stopped.
 Decode and build do not access a board. The separate hardware campaign
 performs the authorized application write, reset and readback.
 
+For a running image built with the NMI and Host stage witnesses, read the
+watchdog and progress independently of crash UART output:
+
+  python3 tools/ws63_audio/watchdog_progress.py SERIAL BUILD_DIR NEW_ARTIFACTS_DIR
+
+This uses the local WS63 OpenOCD and llvm-nm. Confirm board ownership and
+installed image readback before starting. The tool matches the ELF hash to
+the build manifest and checks the local SRAM symbol sizes. It emits the
+OpenOCD configuration, raw log and structured result. The J-Link operation
+leaves the CPU running and performs no Flash programming, nRESET, watchdog
+kick or clear. To observe a normal campaign, wait for both exclusive nRESET
+processes to finish before opening the J-Links. The fixed 90-second watchdog
+comparison used --samples 360 at the default 250 ms sleep. Read time adds
+to that interval. AP1 transport errors are recorded as gaps and yield a
+nonzero exit. The RAM and MMIO reads are sequential and share a local RTC
+bracket. They cannot establish cross-board timing or exclude short stalls
+between samples. The active debugger may affect the power or bus state.
+
 For the retained secure BODY profile above, add --pcm-source-timer to arm
 the absolute source and the Host RX/sink deadlines independently on two
 leases from the existing timer1 pool. The build needs the same local SDK

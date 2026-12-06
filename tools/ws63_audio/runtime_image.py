@@ -18,13 +18,14 @@ from native_prepare_evidence import verify_runtime,section_bytes
 from irq_queue_evidence import linked,runtime_dispatch
 
 
-def ap1_read_command(serial, ranges, out):
+def ap1_read_command(serial, ranges, out, *, read_commands=()):
     """Write the read-only AP1 batch and return the matching OpenOCD command."""
     commands=['source [find jlink.cfg]',f'adapter serial {serial}','adapter speed 2000',
         'gdb_port disabled','tcl_port disabled','telnet_port disabled','set WS63_FLASH 0',
         'source [find ws63.cfg]','init','poll','poll off','echo CODE_BEGIN=[WS63.cpu curstate]',
         'if {[catch {']
     for name,(address,size) in ranges.items():commands.append(f'ws63_ap1_dump {{{out/(name+".bin")}}} {address:#x} {size:#x}')
+    commands.extend(read_commands)
     commands+=['} dump_error]} {','echo READBACK_FAILED=1','echo $dump_error','}',
         'targets WS63.cpu','poll','echo CODE_END=[WS63.cpu curstate]','shutdown']
     config=out/'readback.cfg';config.write_text('\n'.join(commands)+'\n')
