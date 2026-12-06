@@ -538,3 +538,29 @@ G305 异常记录 `mcause=0x8000000c`、`mepc=0xa0e0a0`、`ra=0x2746a0`。匹配
 诊断构建重用上一轮两个节点的 `driver-command.json`，仅更改输出名并追加 `--pcm-system-nmi`。构建输入、链接审计、失败日志、模拟验证和写前全区回读保存在 `artifacts/ws63-audio/nmi-source-observation-20261206/` 与 `artifacts/ws63-audio/build-system-nmi-frozen-node{1,2}-20261206/`。实板固定一轮 G305／T301，每端两段名义 30 秒，观察窗 90 秒，无自动无线重试。原质量判据继续有效。
 
 两张最终候选的 1273 项构建清单分别通过。两端各 295 项媒体／生命周期清单值和引导下载器逐字节沿用。节点 1 签名 SHA-256 为 `65d20c50ad54ced81dbe788de5b108ecf06c700615378bf093df4aad594afd6f`，节点 2 为 `88cf1ad2202bc0e68e99381bf8787cb03922d97cffa9942a562ba8e9317b4649`。写前整区与上一轮现场签名均匹配，原故障会话的晚到清退已确认，仍保留两份完整应用恢复包。
+
+#### 30 秒候选实板首段中断与复位历史
+
+`9eb340b1a` 候选固定一轮 G305／T301。两端各 1,773,568 B 应用区写后逐字节匹配，计划各一次 nRESET。观测 90.048467 秒。G305 仅运行第一段，源完成首末跨度 15.369921 秒，生成并提交 1,538 帧，正式回调并消费 1,313 帧，补零 217 次。四条留存回调 CRC 独立复算匹配，板端内容、重复及 ISR 应用回调错误均为零。T301 在这轮唯一计划复位后又出现一组完整启动标记，未取得可用于该端源时长和交付分母的正式结果。两端 UART 均未留下本次诊断的原始 NMI 记录。
+
+G305 在 IOB 事件 1553、本地粗时钟 151860 的 map 选择阶段报 `AUDIO_E_STATE`（−3）。上一事件的实际安装为 revision 15，预留跨度 1250 µs。保留的 revision 16 记录 `effective=151840, pre=16, applied=16, acked=15, approved=0, settled=1`。其中 `applied` 计原厂生效回调入口。原厂在 G 未获 ACK 时可用旧新图并集，入口计数不能证明子事件已安装新图或两端一致。
+
+将实际新旧图、revision 和 instant 输入真实 `audio_map_select()`，按 G 粗时钟关系和原 −1 tick 取事件起点 151859，沿用最近实际跨度。该区间起点比生效点晚 2375 µs，模型复现 −3。只有在模型输入显式补上同 revision 的批准后才选中 16。此测试证实未批准地图足以触发当前屏障。运行时也可能在更早的父链或时间检查返回相同错误，且尚无证据说明 ACK 未及时到达、处理或记录的哪个环节发生在先。现有地图保护保留。
+
+G305 的正式故障清退对账通过，TXPD、buffer、RX 队列和公开资源归零，credit 回到 2。两端最终资源静止，运行应用全区读回复核匹配。无第二段成功、角色交换、IQ 或跨端校准。原质量及重启生命周期判据继续 FAIL。
+
+退场后两板只读 `0x400000a0` 分别得到 T301 `0x19`、G305 `0x18`。按 `reboot_port_get_rst_reason()`，bit 0 是系统看门狗复位历史。同步数据缓存后复读一致，两端短暂停核窗口均约 24 ms，均恢复运行，未清历史位。两种 SRAM 读法都未得到合法保留区魔数，其余保留字段无效。缺本轮开始前的硬件历史位基线，仍无法将 T301 的 bit 0 归属到这次额外重启，或与 G305 地图故障建立因果或跨端时序。
+
+正常 STOP 观察器在 G305 缺少所有权记录的情况下返回部分结构。`a9f9be05` 修正后的 `--preclaim` 回放保存原 FAIL、报告缺失的前置证据，独立生成 JSON 并退出 1。它没有匹配到完整 STOP 的时序样本，故障流读者保存的 15.369921 秒仍可独立使用。45 项定向工具测试及使用冻结 RF 模型的 1937 项全量工具测试通过。第一次全量调用未包含模型，导入失败的日志单独保留。
+
+原始轮次在 `artifacts/ws63-audio/control-system-nmi-g305-20261206/`。复现如下。原固件、两次 SRAM 读回、`map-failure-input.json`、实际 C 重放与独立回调证据均纳入索引。313／313 项哈希匹配，索引 SHA-256 为 `ba6424ce88e77c8a7bd87a8c96dab6981f96cff489967e4bdea13bdf597b7a44`。
+
+```sh
+d=artifacts/ws63-audio/nmi-source-observation-20261206
+r=artifacts/ws63-audio/control-system-nmi-g305-20261206
+PYTHONPATH=tools/ws63_audio python3 "$d/review-campaign.py"
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/source_distribution_evidence.py "$r" \
+  --output /tmp/ws63-nmi-fault-new.json --rx-expiry --tx-expiry --budget-partition \
+  --preclaim --body-preparation --replay-current
+python3 tools/ws63_audio/verify_evidence.py index "$d/hardware-evidence-index.json"
+```
