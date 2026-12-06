@@ -124,10 +124,15 @@ int evt_sched_update_acl_param_with_instant(const uint32_t *p)
 static audio_result map_result;
 static ws63_event_map selected;
 static uint32_t expected_begin=999;static uint16_t expected_fine=20;
-audio_result ws63_native_llcp_event_map(uint16_t acb,uint32_t gen,audio_radio_instant begin,uint32_t span,ws63_event_map *out)
+audio_result ws63_native_llcp_event_map(uint16_t acb,uint32_t gen,audio_radio_instant begin,uint32_t span,ws63_event_map *out,
+    ws63_event_map_reject *reject)
 {
     assert(acb==0 && gen==9 && irq && begin.coarse==expected_begin && begin.fine_us==expected_fine && span==12750);
-    ++map_queries;if(map_result==AUDIO_OK)*out=selected;return map_result;
+    ++map_queries;
+    if(map_result==AUDIO_OK)*out=selected;
+    else if(reject)*reject=(ws63_event_map_reject){.stage=WS63_MAP_REJECT_REFERENCE,.checked_us=101000,
+        .reference_us=999,.reference_sequence=42,.t_reference_valid=1};
+    return map_result;
 }
 static audio_result first_check_result;
 static unsigned first_checks;
@@ -843,7 +848,9 @@ static void start_failure_observation(void)
     assert(h.start_fault.stage==WS63_START_EVENT_MAP && h.start_fault.error==AUDIO_E_STALE &&
         h.start_fault.local==1160 && h.start_fault.fine==21 && h.start_fault.event==1 &&
         h.start_fault.previous_local==1000 && h.start_fault.previous_event==0 &&
-        h.start_fault.previous_fine==20 && h.start_fault.have_schedule && h.start_fault.info_valid);
+        h.start_fault.previous_fine==20 && h.start_fault.have_schedule && h.start_fault.info_valid &&
+        h.start_fault.map_reject.stage==WS63_MAP_REJECT_REFERENCE && h.start_fault.map_reject.checked_us==101000 &&
+        h.start_fault.map_reject.reference_us==999 && h.start_fault.map_reject.reference_sequence==42);
     saved=h.start_fault;tracking_apply(task,1320,22,2,-1);
     assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_OK && !memcmp(&saved,&h.start_fault,sizeof(saved)));
     assert(ws63_native_iob_rx_phase_read(other.handle,9,&other_stats,0,NULL)==AUDIO_OK && !other_stats.start_fault.stage);
@@ -854,7 +861,8 @@ static void start_failure_observation(void)
     next_id=task;requested.generation=10;
     assert(ws63_native_iob_start_configured(input,&requested,&other)==AUDIO_OK);
     assert(ws63_native_iob_rx_phase_read(task,9,&h,0,NULL)==AUDIO_E_STATE);
-    assert(ws63_native_iob_rx_phase_read(task,10,&h,0,NULL)==AUDIO_OK && !h.start_fault.stage);
+    assert(ws63_native_iob_rx_phase_read(task,10,&h,0,NULL)==AUDIO_OK && !h.start_fault.stage &&
+        !h.start_fault.map_reject.stage);
     stop(task);
     /* Existing coarse-phase guard remains unchanged, with its actual oracle. */
     task=tracking_setup(1000,20,0);tracking_apply(task,1169,20,1,-1);

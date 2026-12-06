@@ -24,6 +24,9 @@ REPORT_SCOPE='version parent child role handle installation captured_us begin_us
 INITIAL_PREPARE='version parent role requests actions comparisons forced forwarded forced_forwarded requested_us handled_us send_result native_result enabled requested saturated irq'.split()
 FAULT='version parent child role handle installation fault state retired owned phase_result phase_parent starts cancels counter_fault stage error valid scheduled event local fine expected irq'.split()
 REJECT='version parent child role handle installation observed revision effective remote remote_fine ref age selection_only'.split()
+EVENT_MAP_REJECT=('version parent child role handle installation event step error checked_us reference_us sequence '
+    'reference_invalid t_valid ref_interval live_interval remote_valid remote remote_fine history truncated oldest '
+    'latest latest_us timeline_fault irq').split()
 RETIRED_FAULT='generation epoch fault native_fault owner_fault state native_retired native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive irq'.split()
 TAGS=('FIRST_EVENT_MAP','STARTUP_EVENT_MAP','CURRENT_MAP','BEFORE_TRANSITION_MAP','TRANSITION_MAP')
 MASK=(1<<30)-1
@@ -377,6 +380,43 @@ def acquisition_normalization(data,expected,identity,startup):
     return result
 
 
+def map_reject_observation(data, fault, retired):
+    """Join the first failed lookup to the original event and retired owner."""
+    rows, exact = _rows(data, 'CHANNEL_MAP_REJECT', EVENT_MAP_REJECT)
+    row = rows[0] if len(rows)==1 else None
+    result = dict(record=row, valid=False, reason='unverified')
+    names = ('input','parent','reference','projection','parent_map','timeline','conversion')
+    if not (exact and row and fault and retired and row['version']==1 and fault['stage']==1
+            and fault['phase_result']==0 and fault['phase_parent']==fault['parent'] and fault['valid']==1
+            and retired['generation']==fault['parent'] and retired['epoch']==fault['child']
+            and retired['native_retired']==1 and retired['parent_alive']==0 and retired['state']==fault['state']==6
+            and retired['_at']<fault['_at']<row['_at'] and row['irq']==fault['irq']==retired['irq']==0
+            and fault['retired']==1 and not fault['owned']
+            and all(not retired[k] for k in 'native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done'.split())
+            and all(row[k]==fault[k] for k in IDENTITY+['event','error'])
+            and row['error']==retired['native_fault']<0 and 1<=row['step']<=len(names)
+            and all(row[k] in (0,1) for k in ('reference_invalid','t_valid','remote_valid','truncated'))
+            and 0<=row['event']<=65535 and 0<=row['history']<=4 and row['remote_valid']==int(row['step']>=5)
+            and 0<=row['remote']<=MASK and 0<=row['remote_fine']<125 and 0<=row['oldest']<=MASK
+            and all(0<=row[k]<2**64 for k in ('checked_us','reference_us','latest_us'))
+            and all(0<=row[k]<2**32 for k in ('sequence','ref_interval','live_interval','latest'))):
+        return result
+    step=reason=names[row['step']-1]
+    if step=='reference' and row['error']==-7:
+        if row['reference_invalid']:reason='invalid_parent_reference'
+        elif row['role']==1 and not row['t_valid']:reason='native_t_reference_cleared'
+        elif row['ref_interval']!=row['live_interval']:reason='parent_interval_changed'
+        elif not row['checked_us']:reason='reference_clock_unavailable'
+        elif row['checked_us']<row['reference_us']:reason='reference_clock_reversed'
+        elif row['checked_us']-row['reference_us']>100000:reason='parent_reference_expired'
+    if step=='timeline' and row['error']==-7:
+        if row['timeline_fault']==row['error']:reason='recorded_timeline_fault'
+        elif row['checked_us']>=row['latest_us'] and row['truncated'] and row['history']==4 and _delta(row['remote'],row['oldest'])<0:
+            reason='map_history_evicted'
+        elif row['checked_us']<row['latest_us'] and not row['truncated']:reason='timeline_clock_reversed'
+    return dict(result,valid=True,step=step,reason=reason)
+
+
 def fault_board(data,expected):
     """Quiet failure diagnostics only. Never supplies missing first-live proof."""
     fs,fok=_rows(data,'CHANNEL_MAP_FAULT',FAULT)
@@ -396,6 +436,8 @@ def fault_board(data,expected):
         len(fs)==len(rs)==len(bs)==len(ps)==len(hs)==len(ph)==len(retired)==1 and
         b'CHANNEL_MAP_FAULT_UNAVAILABLE ' not in data)
     result.update(fault=fs[0] if len(fs)==1 else None,rejected_selection=rs[0] if len(rs)==1 else None)
+    if b'[AUDIOCTRL] CHANNEL_MAP_REJECT ' in data:
+        result['event_map_rejection']=map_reject_observation(data,result['fault'],retired[0] if len(retired)==1 else None)
     if b'[AUDIOCTRL] ACQUISITION_FAULT ' in data:
         result['acquisition_failure']=acquisition_failure(data,result['fault'])
     if not checks['exact_shapes']:

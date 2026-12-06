@@ -115,6 +115,20 @@ typedef struct {
     uint64_t reference_age_us;
     uint8_t sed_map[10];
 } ws63_event_map;
+enum {
+    WS63_MAP_REJECT_INPUT=1,WS63_MAP_REJECT_PARENT,WS63_MAP_REJECT_REFERENCE,
+    WS63_MAP_REJECT_PROJECTION,WS63_MAP_REJECT_PARENT_MAP,WS63_MAP_REJECT_TIMELINE,
+    WS63_MAP_REJECT_CONVERSION
+};
+/* Failure-only receipt. checked_us is the existing clock read at the rejected
+ * step, never a later sample. A remote instant exists only after projection. */
+typedef struct {
+    uint64_t checked_us,reference_us,timeline_latest_us;
+    uint32_t reference_sequence,reference_interval,live_interval,oldest_instant,latest_revision;
+    audio_radio_instant remote_begin;
+    audio_result timeline_fault;
+    uint8_t stage,reference_invalid,t_reference_valid,remote_valid,count,truncated;
+} ws63_event_map_reject;
 /* Controller/IRQ-safe read-only witness for an already selected event map.
  * Copies the exact recent native snapshot and accepted timeline entry under
  * the same exclusion as selection. No Host lookup, clock read, map seeding or
@@ -144,9 +158,10 @@ audio_result ws63_native_llcp_first_map_check(uint16_t,uint32_t,
 /* IRQ-safe whole-window selection from a bounded transaction timeline and a
  * fresh actual parent reference. No Host lookup. Output untouched on failure;
  * BUSY for a window crossing an instant, STALE for evicted/old references.
- * The caller supplies the real local reservation, including any RX advance. */
+ * The caller supplies the real local reservation, including any RX advance.
+ * Optional reject is only written on failure, under the same IRQ exclusion. */
 audio_result ws63_native_llcp_event_map(uint16_t acb,uint32_t generation,
-    audio_radio_instant local_begin,uint32_t span_us,ws63_event_map *out);
+    audio_radio_instant local_begin,uint32_t span_us,ws63_event_map *out,ws63_event_map_reject *reject);
 
 void evt_task_gle_acb_add_instant_prog(uint16_t acb,const void *parameters);
 void evt_task_gle_acb_refresh_map_instant(void *env,void *packet);

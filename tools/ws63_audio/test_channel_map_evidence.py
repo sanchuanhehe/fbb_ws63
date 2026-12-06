@@ -159,6 +159,24 @@ class Evidence(unittest.TestCase):
         self.assertTrue(f['safe_rejection_observed']);self.assertFalse(f['first_map_change_proven'])
         self.assertIn('UNKNOWN',f['classification'])
 
+    def test_event_map_rejection_joins_retired_owner_without_promoting_first_live(self):
+        raw=rejected().replace(b'stage=11 error=-7',b'stage=1 error=-7')
+        line=(b'[AUDIOCTRL] CHANNEL_MAP_REJECT version=1 parent=1 child=1 role=0 handle=3 installation=9 '
+              b'event=0 step=3 error=-7 checked_us=101000 reference_us=999 sequence=42 reference_invalid=0 '
+              b't_valid=0 ref_interval=80 live_interval=80 remote_valid=0 remote=0 remote_fine=0 history=4 '
+              b'truncated=1 oldest=48100 latest=6 latest_us=950 timeline_fault=0 irq=0\n')
+        reply=fault_board(raw+line,BINDING)
+        self.assertTrue(reply['event_map_rejection']['valid'])
+        self.assertEqual(reply['event_map_rejection']['reason'],'parent_reference_expired')
+        self.assertFalse(reply['safe_rejection_observed'])
+        self.assertFalse(reply['full_acceptance'])
+        for changed in (line.replace(b'event=0',b'event=1'),line.replace(b'installation=9',b'installation=8'),line+line):
+            self.assertFalse(fault_board(raw+changed,BINDING)['event_map_rejection']['valid'])
+        evicted=line.replace(b'step=3',b'step=6').replace(b'remote_valid=0 remote=0',b'remote_valid=1 remote=48000')
+        self.assertEqual(fault_board(raw+evicted,BINDING)['event_map_rejection']['reason'],'map_history_evicted')
+        sticky=evicted.replace(b'timeline_fault=0',b'timeline_fault=-7')
+        self.assertEqual(fault_board(raw+sticky,BINDING)['event_map_rejection']['reason'],'recorded_timeline_fault')
+
     def test_binding_is_declared_and_matches_actual_first_event(self):
         raw=evidence();ident='version=1 parent=1 child=1 role=0 handle=3 installation=9'
         line=f'[AUDIOCTRL] FIRST_MAP_BIND {ident} valid=1 bound_parent=1 acb=0 head=2 revision=2 effective=48000 begin=48820 begin_fine=20 remote=48820 remote_fine=20 span=6000 ref=2 age=100 map={MAP} irq=0\n'.encode()

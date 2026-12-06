@@ -324,6 +324,17 @@ audio_result audio_channel_map_fault_report(const ws63_native_channel *c,audio_r
         c->generation,c->epoch,c->parent.reference.role,c->handle,c->build.map_installation,c->fault,
         c->state,phase_result,p->generation,p->counter_starts,p->counter_cancels,p->counter_fault,
         f->stage,f->error,f->info_valid,f->have_schedule,f->event,f->local,f->fine,f->expected);
+    const ws63_event_map_reject *reject=&f->map_reject;
+    if(phase_result==AUDIO_OK && f->stage==WS63_START_EVENT_MAP && reject->stage) {
+        osal_printk("[AUDIOCTRL] CHANNEL_MAP_REJECT version=1 parent=%u child=%u role=%u handle=%u installation=%u event=%u step=%u error=%d checked_us=%llu reference_us=%llu sequence=%u reference_invalid=%u t_valid=%u ref_interval=%u live_interval=%u remote_valid=%u remote=%u remote_fine=%u history=%u truncated=%u oldest=%u latest=%u latest_us=%llu timeline_fault=%d irq=0\r\n",
+            c->generation,c->epoch,c->parent.reference.role,c->handle,c->build.map_installation,
+            f->event,reject->stage,f->error,(unsigned long long)reject->checked_us,
+            (unsigned long long)reject->reference_us,reject->reference_sequence,
+            reject->reference_invalid,reject->t_reference_valid,reject->reference_interval,reject->live_interval,
+            reject->remote_valid,reject->remote_begin.coarse,reject->remote_begin.fine_us,
+            reject->count,reject->truncated,reject->oldest_instant,reject->latest_revision,
+            (unsigned long long)reject->timeline_latest_us,reject->timeline_fault);
+    }
     osal_printk("[AUDIOCTRL] FIRST_MAP_REJECT version=1 parent=%u child=%u role=%u handle=%u installation=%u observed=%u revision=%u effective=%u remote=%u remote_fine=%u ref=%u age=%llu selection_only=1 selected=%s irq=0\r\n",
         c->generation,c->epoch,c->parent.reference.role,c->handle,c->build.map_installation,
         f->first_map_observed_valid,m->revision,m->instant,m->remote_begin.coarse,m->remote_begin.fine_us,

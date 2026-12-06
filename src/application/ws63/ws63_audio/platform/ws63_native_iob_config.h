@@ -478,6 +478,7 @@ typedef struct {
      * Copied once under the existing IRQ lock; no fresh lookup or clock read. */
     uint8_t first_map_observed_valid;
     ws63_event_map first_map_observed;
+    ws63_event_map_reject map_reject;
 } ws63_iob_start_fault;
 /* First acquisition failure only, not START/map selection or an RX delivery.
  * Raw native env fields copied before teardown; no clock/protocol changes. */

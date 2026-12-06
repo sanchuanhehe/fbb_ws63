@@ -134,6 +134,15 @@ int main(void)
     assert(strstr(output,"ACQUISITION_FAULT version=2 parent=9 child=7 role=0 handle=1 installation=3 observed=0 reason=0"));
     assert(strstr(output,"FIRST_MAP_REJECT version=1 parent=9 child=7 role=0 handle=1 installation=3 observed=1 revision=2 effective=950"));
     assert(strstr(output,"selection_only=1 selected=06000000000000000000") && !strstr(output,"SERVICE_CHANNEL_RETIRED "));
+    assert(!strstr(output,"CHANNEL_MAP_REJECT "));
+    used=0;output[0]=0;
+    p.start_fault=(ws63_iob_start_fault){.stage=WS63_START_EVENT_MAP,.error=AUDIO_E_STALE,.event=2631,
+        .map_reject={.stage=WS63_MAP_REJECT_REFERENCE,.checked_us=101000,.reference_us=999,
+            .reference_sequence=42,.reference_interval=80,.live_interval=80,.count=4,.truncated=1,.oldest_instant=208400,
+            .latest_revision=26,.timeline_latest_us=920}};
+    assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_OK && live_reads==live_before);
+    assert(strstr(output,"CHANNEL_MAP_REJECT version=1 parent=9 child=7 role=0 handle=1 installation=3 event=2631 step=3 error=-7 checked_us=101000 reference_us=999 sequence=42"));
+    assert(strstr(output,"remote_valid=0 remote=0 remote_fine=0 history=4 truncated=1 oldest=208400 latest=26 latest_us=920 timeline_fault=0 irq=0"));
     static ws63_service_channel service;audio_as_owner owner={0};
     service.owner=&owner;service.task=15;service.generation=9;service.open_admission.epoch=7;
     service.open_admission.deadline_us=2001000;service.deadline_us=9001000;

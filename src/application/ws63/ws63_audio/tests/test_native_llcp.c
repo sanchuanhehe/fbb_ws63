@@ -796,8 +796,24 @@ static void event_times(void)
     uint64_t saved=clock_us;
     clock_us=r.observed_us+100000;
     assert(ws63_native_llcp_event_time(2,2,local,&out)==AUDIO_OK && out.reference_age_us==100000);
+    ws63_event_map map={.revision=UINT32_MAX};
+    ws63_event_map_reject reject={0};
     ++clock_us;event_time_rejected(2,2,local,AUDIO_E_STALE);
+    assert(ws63_native_llcp_event_map(2,2,local,125,&map,&reject)==AUDIO_E_STALE &&
+        reject.stage==WS63_MAP_REJECT_REFERENCE && reject.checked_us==clock_us &&
+        reject.reference_us==r.observed_us && reject.reference_sequence==r.sequence &&
+        reject.reference_interval==80 && reject.live_interval==80 && reject.t_reference_valid &&
+        !reject.reference_invalid && !reject.remote_valid && map.revision==UINT32_MAX);
     clock_us=0;event_time_rejected(2,2,local,AUDIO_E_STALE);clock_us=saved;
+    env[1][103]=0;
+    assert(ws63_native_llcp_event_map(2,2,local,125,&map,&reject)==AUDIO_E_STALE &&
+        reject.stage==WS63_MAP_REJECT_REFERENCE && !reject.t_reference_valid &&
+        reject.checked_us==saved && reject.reference_us==r.observed_us && map.revision==UINT32_MAX);
+    env[1][103]=1;
+    audio_radio_instant beyond={(local.coarse+AUDIO_RADIO_PROJECTION_MAX_TICKS)&AUDIO_RADIO_MASK,local.fine_us};
+    assert(ws63_native_llcp_event_map(2,2,beyond,125,&map,&reject)==AUDIO_E_ARGUMENT &&
+        reject.stage==WS63_MAP_REJECT_PROJECTION && reject.checked_us==saved &&
+        reject.reference_sequence==r.sequence && !reject.remote_valid && map.revision==UINT32_MAX);
     osal_irq_restore(key);irq=0;tid=15;
 }
 static void map_records(void)
@@ -807,20 +823,26 @@ static void map_records(void)
     uint8_t old[10]={6},next[10]={12};
     irq=1;ws63_native_llcp_map_record(1,env[0],lm[0],17,WS63_MAP_QUEUED,800,old,next,0);irq=0;
     ws63_event_map chosen,guard;memset(&guard,0xa5,sizeof(guard));chosen=guard;
+    ws63_event_map_reject reject={.stage=UINT8_MAX,.checked_us=UINT64_MAX};
     irq=1;
     unsigned before_locks=lock_entries,before_conversions=converter_calls;
-    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){799,0},125,&chosen)==AUDIO_OK && chosen.revision==0);
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){799,0},125,&chosen,&reject)==AUDIO_OK &&
+        chosen.revision==0 && reject.stage==UINT8_MAX && reject.checked_us==UINT64_MAX);
     assert(lock_entries==before_locks+1 && converter_calls==before_conversions+1);
     ws63_event_map cached=chosen;
     uint64_t before_clock=clock_us;
     clock_us+=16;
-    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){799,1},124,&chosen)==AUDIO_OK &&
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){799,1},124,&chosen,NULL)==AUDIO_OK &&
            chosen.revision==0 && chosen.remote_begin.fine_us==1 &&
            chosen.reference_age_us==cached.reference_age_us+16 && !memcmp(chosen.sed_map,cached.sed_map,10));
     assert(lock_entries==before_locks+2 && converter_calls==before_conversions+1);
     clock_us=before_clock;
-    chosen=guard;assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){799,124},2,&chosen)==AUDIO_E_BUSY && !memcmp(&chosen,&guard,sizeof(chosen)));
-    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){800,0},125,&chosen)==AUDIO_E_STATE);
+    chosen=guard;
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){799,124},2,&chosen,&reject)==AUDIO_E_BUSY &&
+        !memcmp(&chosen,&guard,sizeof(chosen)) && reject.stage==WS63_MAP_REJECT_TIMELINE &&
+        reject.remote_valid && reject.remote_begin.coarse==799 && reject.remote_begin.fine_us==124 &&
+        reject.checked_us==clock_us && reject.latest_revision==1 && reject.oldest_instant==800);
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){800,0},125,&chosen,NULL)==AUDIO_E_STATE);
     irq=0;
     old[0]=next[0]=0x55;
     assert(ws63_native_llcp_map_snapshot(1,1,&s)==AUDIO_OK && s.revision==1 && s.generation==1 &&
@@ -921,10 +943,11 @@ static void map_records(void)
     tid=99;assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_E_CONTEXT);tid=15;
     assert(!memcmp(&s,&canary,sizeof(s)));
     irq=1;
-    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){900,0},125,&chosen)==AUDIO_OK &&
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){900,0},125,&chosen,NULL)==AUDIO_OK &&
            chosen.revision==1 && chosen.instant==900 && chosen.reference_sequence>0);
-    chosen=guard;assert(ws63_native_llcp_event_map(1,2,(audio_radio_instant){900,0},125,&chosen)==AUDIO_E_STALE &&
-           !memcmp(&chosen,&guard,sizeof(chosen)));
+    chosen=guard;assert(ws63_native_llcp_event_map(1,2,(audio_radio_instant){900,0},125,&chosen,&reject)==AUDIO_E_STALE &&
+           !memcmp(&chosen,&guard,sizeof(chosen)) && reject.stage==WS63_MAP_REJECT_PARENT &&
+           !reject.reference_sequence && !reject.count && !reject.checked_us);
     irq=0;
     /* A newer pending transaction must not replace the evidence for the map
      * installed in the current event. Bounded history expires old revisions. */
@@ -937,10 +960,11 @@ static void map_records(void)
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_EFFECTIVE,1000,next,following,1);
     before_conversions=converter_calls;
     converter_invalid=1;chosen=guard;
-    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1000,0},125,&chosen)==AUDIO_E_DATA &&
-           !memcmp(&chosen,&guard,sizeof(chosen)) && converter_calls==before_conversions+1);
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1000,0},125,&chosen,&reject)==AUDIO_E_DATA &&
+           !memcmp(&chosen,&guard,sizeof(chosen)) && converter_calls==before_conversions+1 &&
+           reject.stage==WS63_MAP_REJECT_CONVERSION && reject.remote_valid && !reject.checked_us);
     converter_invalid=0;
-    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1000,0},125,&chosen)==AUDIO_OK &&
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1000,0},125,&chosen,NULL)==AUDIO_OK &&
            chosen.revision==2 && chosen.instant==1000 && chosen.sed_map[8]==(uint8_t)(hardware_map[8]^wire_map[8]^3) &&
            converter_calls==before_conversions+2);
     memcpy(lm[0]+95,following,10);
@@ -954,6 +978,13 @@ static void map_records(void)
         uint8_t previous[10];memcpy(previous,following,10);following[0]=(uint8_t)(following[0]^6u);
         ws63_native_llcp_map_record(1,env[0],lm[0],16+revision,WS63_MAP_LATE,800+revision*100,previous,following,1);
     }
+    chosen=guard;irq=1;
+    assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){950,0},125,&chosen,&reject)==AUDIO_E_STALE &&
+        !memcmp(&chosen,&guard,sizeof(chosen)) && reject.stage==WS63_MAP_REJECT_TIMELINE &&
+        reject.checked_us==clock_us && reject.count==AUDIO_MAP_HISTORY && reject.truncated &&
+        reject.oldest_instant==1000 && reject.latest_revision==5 &&
+        reject.remote_valid && reject.remote_begin.coarse==950 && !reject.timeline_fault);
+    irq=0;
     entry=unchanged;assert(ws63_native_llcp_map_transition(1,1,1,&entry)==AUDIO_E_STALE && !memcmp(&entry,&unchanged,sizeof(entry)));
     witness=witness_canary;witnessed=unchanged;irq=1;
     assert(ws63_native_llcp_map_witness(1,1,&actual,&witness,&witnessed)==AUDIO_E_STALE &&

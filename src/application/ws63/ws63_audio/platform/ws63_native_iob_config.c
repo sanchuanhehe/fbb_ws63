@@ -1218,8 +1218,11 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
             if(period_applied)period_cost_mark(b,1,r);
 #endif
             if(r!=AUDIO_OK)start_fault_record(b,info,WS63_START_PERIOD,r,0);
-            if(r==AUDIO_OK)r=ws63_native_llcp_event_map(b->config.parent_acb,b->config.generation,
-                start,(uint32_t)b->config.reservation_ticks*125u+250u,&map);
+            if(r==AUDIO_OK) {
+                ws63_iob_start_fault *f=&rx_phase[b-slots].stats.start_fault;
+                r=ws63_native_llcp_event_map(b->config.parent_acb,b->config.generation,
+                    start,(uint32_t)b->config.reservation_ticks*125u+250u,&map,f->stage?NULL:&f->map_reject);
+            }
             if(r!=AUDIO_OK)start_fault_record(b,info,WS63_START_EVENT_MAP,r,0);
             if(r==AUDIO_OK && !b->map_status.events && b->config.first_map.valid) {
                 const ws63_first_map *first=&b->config.first_map;

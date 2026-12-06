@@ -908,29 +908,55 @@ int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t generation)
     int alive=b && b->generation==generation && controller_live(b);
     osal_irq_restore(k);return alive;
 }
+/* Use only observations and the owned binding at the rejecting boundary.
+ * Callers with a missing, stale or retired parent pass no binding. */
+static __attribute__((noinline,cold)) void event_map_rejected(ws63_event_map_reject *fault,
+    const binding *b,uint8_t stage,uint64_t checked,const ws63_radio_event_time *time)
+{
+    if(!fault)return;
+    memset(fault,0,sizeof(*fault));
+    fault->stage=stage;fault->checked_us=checked;
+    if(!b)return;
+    const uint8_t *env=b->env;
+    fault->reference_us=b->reference.observed_us;
+    fault->reference_sequence=b->reference.sequence;
+    fault->reference_interval=b->reference.interval_ticks;
+    fault->live_interval=u32(env+84);
+    fault->reference_invalid=b->reference_invalid;
+    fault->t_reference_valid=(uint8_t)(b->role && env[103]);
+    if(time) {fault->remote_begin=time->remote;fault->remote_valid=1;}
+    const audio_map_timeline *t=&b->timeline;
+    fault->timeline_fault=t->fault;fault->count=t->count;fault->truncated=t->truncated;
+    if(t->count) {
+        fault->oldest_instant=t->entries[0].instant;
+        fault->latest_revision=t->entries[t->count-1u].revision;
+        fault->timeline_latest_us=t->entries[t->count-1u].observed_us;
+    }
+}
 /* Both public readers check inputs and hold IRQ exclusion before borrowing b. */
 static __attribute__((noinline)) audio_result WS63_NATIVE_PREP_TEXT event_time_locked(binding *b,uint32_t generation,
-    audio_radio_instant local,ws63_radio_event_time *out)
+    audio_radio_instant local,ws63_radio_event_time *out,ws63_event_map_reject *reject)
 {
-    audio_result result=AUDIO_OK;
-    if(!b) result=AUDIO_E_STATE;
-    else if(b->generation!=generation) result=AUDIO_E_STALE;
-    else if(!controller_live(b)) result=AUDIO_E_STATE;
-    if(result==AUDIO_OK) {
-        uint64_t now=uapi_tcxo_get_us();
-        audio_radio_reference reference;
-        result=reference_locked_at(b,now,&reference);
-        if(result==AUDIO_OK) {
-            ws63_radio_event_time value={0};
-            result=audio_radio_unproject(&reference,generation,now,local,&value.remote);
-            if(result==AUDIO_OK) {
-                value.reference_sequence=reference.sequence;
-                value.reference_age_us=now-reference.observed_us;
-                *out=value;
-            }
-        }
+    if(!b || b->generation!=generation || !controller_live(b)) {
+        event_map_rejected(reject,NULL,WS63_MAP_REJECT_PARENT,0,NULL);
+        return b && b->generation!=generation?AUDIO_E_STALE:AUDIO_E_STATE;
     }
-    return result;
+    uint64_t now=uapi_tcxo_get_us();
+    audio_radio_reference reference;
+    audio_result result=reference_locked_at(b,now,&reference);
+    if(result!=AUDIO_OK) {
+        event_map_rejected(reject,b,WS63_MAP_REJECT_REFERENCE,now,NULL);
+        return result;
+    }
+    ws63_radio_event_time value={0};
+    result=audio_radio_unproject(&reference,generation,now,local,&value.remote);
+    if(result!=AUDIO_OK) {
+        event_map_rejected(reject,b,WS63_MAP_REJECT_PROJECTION,now,NULL);
+        return result;
+    }
+    value.reference_sequence=reference.sequence;
+    value.reference_age_us=now-reference.observed_us;
+    *out=value;return AUDIO_OK;
 }
 static int event_time_arguments(uint32_t generation,audio_radio_instant local,const void *out)
 {
@@ -941,7 +967,7 @@ audio_result WS63_NATIVE_PREP_TEXT ws63_native_llcp_event_time(uint16_t acb,uint
 {
     if(!event_time_arguments(generation,local,out))return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();
-    audio_result result=event_time_locked(find(acb),generation,local,out);
+    audio_result result=event_time_locked(find(acb),generation,local,out,NULL);
     osal_irq_restore(k);return result;
 }
 
@@ -1013,19 +1039,28 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
     osal_irq_restore(k);
 }
 audio_result WS63_NATIVE_PREP_TEXT ws63_native_llcp_event_map(uint16_t acb,uint32_t generation,
-    audio_radio_instant local,uint32_t span,ws63_event_map *out)
+    audio_radio_instant local,uint32_t span,ws63_event_map *out,ws63_event_map_reject *reject)
 {
-    if(!event_time_arguments(generation,local,out) || !span || span>1000000u) return AUDIO_E_ARGUMENT;
-    unsigned k=osal_irq_lock();binding *b=find(acb);ws63_radio_event_time time;
-    audio_result r=event_time_locked(b,generation,local,&time);
-    if(r==AUDIO_OK && b->map.fault) r=b->map.fault;
-    audio_map_selection selection={0};
-    if(r==AUDIO_OK) {
-        if(b->timeline.count) r=audio_map_select(&b->timeline,time.remote,span,uapi_tcxo_get_us(),&selection);
-        else if(b->timeline.fault) r=b->timeline.fault;
-        else if(memcmp(b->initial_map,(uint8_t *)b->lm+95,10)) r=AUDIO_E_DATA;
-        else memcpy(selection.map,b->initial_map,10);
+    if(!event_time_arguments(generation,local,out) || !span || span>1000000u) {
+        event_map_rejected(reject,NULL,WS63_MAP_REJECT_INPUT,0,NULL);
+        return AUDIO_E_ARGUMENT;
     }
+    unsigned k=osal_irq_lock();binding *b=find(acb);ws63_radio_event_time time;
+    audio_result r=event_time_locked(b,generation,local,&time,reject);
+    if(r!=AUDIO_OK) {osal_irq_restore(k);return r;}
+    if(b->map.fault) {
+        event_map_rejected(reject,b,WS63_MAP_REJECT_PARENT_MAP,0,&time);
+        r=b->map.fault;osal_irq_restore(k);return r;
+    }
+    audio_map_selection selection={0};
+    uint64_t map_checked_us=0;
+    if(b->timeline.count) {
+        map_checked_us=uapi_tcxo_get_us();
+        r=audio_map_select(&b->timeline,time.remote,span,map_checked_us,&selection);
+    } else if(b->timeline.fault) r=b->timeline.fault;
+    else if(memcmp(b->initial_map,(uint8_t *)b->lm+95,10)) r=AUDIO_E_DATA;
+    else memcpy(selection.map,b->initial_map,10);
+    if(r!=AUDIO_OK)event_map_rejected(reject,b,WS63_MAP_REJECT_TIMELINE,map_checked_us,&time);
     if(r==AUDIO_OK) {
         ws63_event_map result={.remote_begin=time.remote,.revision=selection.revision,
             .instant=selection.instant,.reference_sequence=time.reference_sequence,.reference_age_us=time.reference_age_us};
@@ -1038,7 +1073,9 @@ audio_result WS63_NATIVE_PREP_TEXT ws63_native_llcp_event_map(uint16_t acb,uint3
         } else {
             lm_gle_acb_llcp_map_to_sed_map(selection.map,result.sed_map);
             unsigned any=0;for(unsigned n=0;n<10;n++) any|=result.sed_map[n];
-            if(!any || (result.sed_map[9]&0xf0u))r=AUDIO_E_DATA;
+            if(!any || (result.sed_map[9]&0xf0u)) {
+                r=AUDIO_E_DATA;event_map_rejected(reject,b,WS63_MAP_REJECT_CONVERSION,0,&time);
+            }
             else {
                 memcpy(b->event_map_conversion.wire,selection.map,10);
                 memcpy(b->event_map_conversion.sed,result.sed_map,10);
@@ -1159,7 +1196,7 @@ audio_result ws63_native_llcp_first_map(uint16_t acb,uint32_t generation,
     unsigned k=osal_irq_lock();binding *b=NULL;audio_result r=parent_binding(acb,generation,&b);
     if(r==AUDIO_OK)r=first_map_ready(b);
     ws63_event_map map;
-    if(r==AUDIO_OK)r=ws63_native_llcp_event_map(acb,generation,local,span,&map);
+    if(r==AUDIO_OK)r=ws63_native_llcp_event_map(acb,generation,local,span,&map,NULL);
     if(r==AUDIO_OK) {
         const audio_map_transition *selected=NULL;
         for(unsigned i=0;i<b->timeline.count;i++)if(b->timeline.entries[i].revision==map.revision)selected=&b->timeline.entries[i];
@@ -1256,7 +1293,7 @@ static audio_result WS63_NATIVE_PREP_TEXT parent_guard(const ws63_iob_parent *p,
     if(r==AUDIO_OK){parent_guard_step(d,WS63_PARENT_GUARD_REFERENCE);r=reference_locked(b,&reference);}
     if(r==AUDIO_OK) {
         parent_guard_step(d,WS63_PARENT_GUARD_EVENT_MAP);
-        r=ws63_native_llcp_event_map(p->acb,b->generation,first->local_begin,first->span_us,&map);
+        r=ws63_native_llcp_event_map(p->acb,b->generation,first->local_begin,first->span_us,&map,NULL);
         if(r==AUDIO_OK && d) {
             d->selected_revision=map.revision;d->selected_instant=map.instant;
             d->remote_tick=map.remote_begin.coarse;d->remote_fine=map.remote_begin.fine_us;d->reference=map.reference_sequence;
