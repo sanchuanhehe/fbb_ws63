@@ -5,7 +5,7 @@ from unittest.mock import patch
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_context,
-                                   inspect_vendor_instant, inspect_vendor_open_ingress,
+                                   inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_radio,
                                    labels_before_create, main,
                                    native_command_result,
                                    standard_create_status)
@@ -218,6 +218,30 @@ class TestNativeParent(unittest.TestCase):
         ambiguous=dict(summary,preceding_b0_identity_matches=[dict(b2_index=1,b0_indexes=[0,0])])
         self.assertFalse(inspect_vendor_context(uart,ambiguous)['confirmed'])
         self.assertFalse(inspect_vendor_context(uart,dict(summary,complete=False))['confirmed'])
+
+    def test_vendor_radio_checks_raw_profile_and_keeps_block_distinct(self):
+        b0 = 'b0003800080050002455ae7d55ae7d1027007102110101737e8a7f737e8a7f000001007017f600f6000170170070170000f04001281c85a380011800'
+        b2 = 'b20021080000b472000000febe8f010080f3bfff3f' + '00'*15
+        ingress = dict(preceding_b0_identity_matches=[dict(b2_index=1,b0_indexes=[0])],
+                       records=[dict(pdu=b0),dict(pdu=b2)])
+        context = dict(confirmed=True, records=[dict(generation='7',acb='0')])
+        base = (b'[AUDIOCTRL] QUERY_VENDOR_RADIO version=1 generation=7 acb=0 pid=7dae55 '
+                b'period_g=10000 period_t=10000 pdu_g=327 pdu_t=327 slot_g=24 slot_t=24 '
+                b'stage=5 result=-4 irq=0\n')
+        maps = (b'[AUDIOCTRL] QUERY_VENDOR_RADIO_MAP version=1 generation=7 acb=0 local_begin=600 '
+                b'phase_us=3000 ref=1 reservation=52 revision=0 effective=0 '
+                b'peer=febe8f010080f3bfff3f parent_sed=00000000000000000000 irq=0\n')
+        blocked = inspect_vendor_radio(base+maps,ingress,context)
+        self.assertEqual((blocked['confirmed'],blocked['outcome'],blocked['installed']),
+                         (True,'conditional_block',False))
+        passed = base.replace(b'stage=5 result=-4',b'stage=6 result=0')
+        self.assertFalse(inspect_vendor_radio(passed+maps,ingress,context)['confirmed'])
+        witness = maps.replace(b'revision=0',b'revision=1').replace(b'parent_sed=00',b'parent_sed=01')
+        self.assertEqual(inspect_vendor_radio(passed+witness,ingress,context)['outcome'],'conditional_match')
+        for damaged in (base+base+maps, base+maps.replace(b'peer=fe',b'peer=ff'),
+                        base.replace(b'slot_t=24',b'slot_t=23')+maps,
+                        base+maps.replace(b'generation=7',b'generation=8')):
+            self.assertFalse(inspect_vendor_radio(damaged,ingress,context)['confirmed'])
 
     def test_member_hci_trace_keeps_security_metadata_but_rejects_bytes(self):
         def journal(rows, overflow=0):

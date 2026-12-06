@@ -530,6 +530,34 @@ def inspect_bmic_vendor_response_states(image, symbols, group):
         rom_calls=rom_calls)
 
 
+def inspect_bmic_vendor_radio(image):
+    """Pin the byte fields consumed by the conditional WS63 radio comparison."""
+    witnesses = {
+        0x590f6: '03a5c9508d3103a509519305c9000d469939485c03c6b90383c6c9030c5c834794021357c5002ba5a5282b26c7102b26d6188306a4024a84ab27f620db09e44013578501418121825b0eb45ea181c1830cb050b074b038b028a0',
+        0x55452: '13052403834554035b4645008981aba5c50cabe5055aeebc8345740310213421ab25b610aba5d520abe5755a2390b404',
+        0x554c4: '2c3128212b25b5102b654552239ca4040345b4038345a4032ba5a5101375f51f239da404',
+        0x55560: '13059a009385c95015281305ca00938509512d20',
+        0x6ae54: '1384b50013060576a945a94622851934',
+        0x6b0fe: '2cd24c219d89a381b95048211d8909e91385097613863402a945a946efb01101',
+        0x54bc0: '832a05065285ef60fea249cd',
+        0x3eb22: '2322240723202409',
+        0x35f76: '0c213021143593f5e50f0ca19375f60b13f6f6032ca110b58280c0993284b022',
+    }
+    for addr, encoding in witnesses.items():
+        code = bytes.fromhex(encoding)
+        if image.read(addr, len(code)) != code:
+            raise ValueError(f'unverified bmic vendor radio field at {addr:#x}')
+    return dict(offsets_include_llcp_envelope=True,
+                b0_pid=dict(offsets=[9, 12], width=24, rx=0x55560, tx=0x590f6),
+                b0_period=dict(start_bit=120, width=20, count=2, tx=0x59108),
+                b0_pdu=dict(start_bit=426, width=13, count=2, rx=0x55452),
+                b0_slot=dict(start_bits=[452, 464], width=9, rx=0x554c4),
+                b2_map=dict(offset=11, length=10, selector_offset=10, selector_mask=7,
+                            select_value=0, tx=0x6ae54, rx=0x6b11a, reserved_filter=0x35f76),
+                b2_candidate_instant=dict(offset=6, length=4, member_offset=96,
+                                          rx=0x6b0fe, scheduler_call=0x54bc6, scheduler_store=0x3eb22))
+
+
 def audit_profile(root, profile):
     sdk, variant, image_hash, symbols_hash = PROFILES[profile]
     base = root / sdk
@@ -555,6 +583,7 @@ def audit_profile(root, profile):
         result['vendor_tx_boundaries'] = inspect_bmic_vendor_tx_boundaries(image, symbols)
         result['vendor_precursor'] = inspect_bmic_vendor_precursor(image, result['vendor_tx_boundaries']['send_rom'])
         result['vendor_response_states'] = inspect_bmic_vendor_response_states(image, symbols, group)
+        result['vendor_radio'] = inspect_bmic_vendor_radio(image)
     return result
 
 

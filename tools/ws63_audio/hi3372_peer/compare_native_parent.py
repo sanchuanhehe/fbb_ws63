@@ -8,7 +8,7 @@ from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
-                        FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR)
+                        FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
@@ -602,6 +602,49 @@ def inspect_vendor_context(uart, ingress):
     return dict(result, confirmed=True, outcome='matching_vendor_context_retired')
 
 
+def inspect_vendor_radio(uart, ingress, context):
+    """Bind the conditional local result to the independently retained B0/B2."""
+    rows = ws63_events(uart, 'QUERY_VENDOR_RADIO')
+    maps = ws63_events(uart, 'QUERY_VENDOR_RADIO_MAP')
+    result = dict(confirmed=False, outcome='vendor_radio_unverified', profile=rows, maps=maps,
+                  installed=False)
+    if not context['confirmed'] or len(rows) != 1 or len(maps) != 1:
+        return result
+    link, = ingress['preceding_b0_identity_matches']
+    b0_index, = link['b0_indexes']
+    b0 = bytes.fromhex(ingress['records'][b0_index]['pdu'])
+    b2 = bytes.fromhex(ingress['records'][link['b2_index']]['pdu'])
+    packed = int.from_bytes(b0, 'little')
+    row, map_row = rows[0], maps[0]
+    identity = {key: context['records'][0][key] for key in ('generation', 'acb')}
+    identity.update(version='1', irq='0')
+    pid = b0[9:12]
+    if not any(pid) or pid != b0[12:15] or b2[10] & 7:
+        return dict(result, outcome='vendor_radio_identity_mismatch')
+    expected = dict(identity, pid=f"{int.from_bytes(pid, 'little'):06x}")
+    for field, starts, width, required in (
+            ('period', (120, 140), 20, 10000), ('pdu', (426, 439), 13, 327), ('slot', (452, 464), 9, 24)):
+        for direction, bit in zip(('g', 't'), starts):
+            value = (packed >> bit) & ((1 << width)-1)
+            if value != required:
+                return dict(result, outcome='vendor_radio_profile_mismatch')
+            expected[f'{field}_{direction}'] = str(value)
+    if (any(row.get(k) != v for k, v in expected.items()) or
+            any(map_row.get(k) != v for k, v in dict(identity, peer=b2[11:21].hex()).items()) or
+            not re.fullmatch(r'[1-6]', row.get('stage', '')) or
+            not re.fullmatch(r'(?:0|-[0-9]+)', row.get('result', '')) or
+            (row['stage'] == '6') != (row['result'] == '0') or
+            not all(re.fullmatch(r'[0-9]+', map_row.get(k, ''))
+                    for k in ('local_begin', 'phase_us', 'ref', 'reservation', 'revision', 'effective')) or
+            not re.fullmatch(r'[0-9a-f]{20}', map_row.get('parent_sed', ''))):
+        return dict(result, outcome='vendor_radio_report_mismatch')
+    if row['stage'] == '6' and (not all(int(map_row[k]) for k in ('ref', 'reservation', 'revision')) or
+                                not any(bytes.fromhex(map_row['parent_sed']))):
+        return dict(result, outcome='vendor_radio_missing_map_evidence')
+    return dict(result, confirmed=True, outcome='conditional_match' if row['stage'] == '6' else 'conditional_block',
+                stage=int(row['stage']), result=int(row['result']))
+
+
 def inspect_vendor_instant(log, opening):
     """Join one halted FangGe callback to its real parent and member receipt."""
     lines = log.splitlines()
@@ -723,13 +766,16 @@ def review(trial):
             result['open']['controller_ingress'] = inspect_open_ingress(current_uart)
         pair = (plan.get('ws63_signed'), plan.get('ws63_package'))
         capture_version = {FANGGE_VENDOR_OPEN_CAPTURE_PAIR: '1', FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR: '2',
-                           FANGGE_VENDOR_CONTEXT_PAIR: '2'}.get(pair)
+                           FANGGE_VENDOR_CONTEXT_PAIR: '2', FANGGE_VENDOR_RADIO_PAIR: '2'}.get(pair)
         if capture_version:
             station = audio['source'].get('services', {}).get('ws63_to_hi3372')
             result['open']['vendor_ingress'] = inspect_vendor_open_ingress(
                 current_uart, station, result['open'], expected_version=capture_version)
-            if pair == FANGGE_VENDOR_CONTEXT_PAIR:
+            if pair in (FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR):
                 result['open']['vendor_context'] = inspect_vendor_context(current_uart, result['open']['vendor_ingress'])
+            if pair == FANGGE_VENDOR_RADIO_PAIR:
+                result['open']['vendor_radio'] = inspect_vendor_radio(
+                    current_uart, result['open']['vendor_ingress'], result['open']['vendor_context'])
         if signed in NATIVE_MEMBER_TRACE_IMAGES:
             trace = verified_snapshot(fangge, 'native-member-hci', native_member_hci_record)
             result['open']['member_hci'] = trace

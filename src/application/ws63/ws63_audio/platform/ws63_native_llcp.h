@@ -129,12 +129,30 @@ audio_result ws63_native_llcp_vendor_open_rx_trace(ws63_vendor_open_rx_trace *ou
 #ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
 /* Owns only the remote proposal for the armed authenticated parent. No native
  * group, scheduled event, acknowledgement or OPEN completion is implied. */
+typedef enum {
+    WS63_VENDOR_RADIO_UNCHECKED,
+    WS63_VENDOR_RADIO_PROFILE,
+    WS63_VENDOR_RADIO_PARENT,
+    WS63_VENDOR_RADIO_PROJECT,
+    WS63_VENDOR_RADIO_WINDOW,
+    WS63_VENDOR_RADIO_MAP,
+    WS63_VENDOR_RADIO_MATCH
+} ws63_vendor_radio_stage;
+typedef struct {
+    uint32_t shared_pid,period_us[2],local_begin,map_revision,map_instant,phase_us;
+    uint32_t reference_sequence;
+    uint16_t pdu_bytes[2],slot_ticks[2],reservation_ticks;
+    uint8_t peer_map[10],parent_sed_map[10];
+    ws63_vendor_radio_stage stage;
+    audio_result result;
+} ws63_vendor_radio_report;
 typedef struct {
     uint32_t generation,instant;
     uint16_t acb,group_ticks,sdu_g,sdu_t;
     uint8_t group,label,member,precursor,proposal,retired;
     uint16_t rejected,duplicates;
     audio_result last_error;
+    ws63_vendor_radio_report radio;
 } ws63_vendor_context_report;
 audio_result ws63_native_llcp_vendor_arm(uint16_t acb,uint32_t generation,uint8_t group,uint8_t label,
     uint32_t interval_us,uint16_t sdu_bytes);

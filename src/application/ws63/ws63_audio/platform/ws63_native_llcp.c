@@ -56,6 +56,10 @@ typedef struct {
     ws63_llcp_delivery delivery;
 } ingress;
 #ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+#include "audio_iob_airtime.h"
+#include "audio_iob_budget.h"
+#include "audio_iob_syncword.h"
+#include "audio_ws63_profile.h"
 extern int encrypt_is_rx_mic_en(uint8_t acb);
 enum { VENDOR_PRECURSOR=0xb0, VENDOR_PROPOSAL=0xb2, VENDOR_PRECURSOR_BODY=56, VENDOR_PROPOSAL_BODY=33 };
 _Static_assert((unsigned)AUDIO_IOB_WIRE_MAX>=VENDOR_PRECURSOR_BODY,"single-member vendor ingress fits the owned queue");
@@ -337,42 +341,154 @@ static __attribute__((noinline)) void vendor_enqueue(binding *b,uint16_t op,cons
     if(stats.queued>stats.high_water)stats.high_water=stats.queued;
 }
 
-/* Host task owns admission. Header and layout are the pinned single-member
- * bmic ABI. Preserve the unconsumed bytes for subsequent radio admission. */
-static void vendor_apply(binding *b,const ingress *q)
+/* p starts four bytes after the B0 opcode. Both directions share packed
+ * bytes, so masks must precede validation. Offsets are for the pinned bmic
+ * image's single-member layout. */
+static audio_result vendor_precursor_radio(const uint8_t *p,uint16_t ticks,ws63_vendor_radio_report *out)
+{
+    const uint32_t pid=u32(p+5)&0xffffffu;
+    const uint32_t reverse_pid=u32(p+8)&0xffffffu;
+    const uint32_t periods[2]={u32(p+11)&0xfffffu,(u32(p+13)>>4)&0xfffffu};
+    const uint16_t pdus[2]={(u16(p+49)>>2)&0x1fffu,(u32(p+50)>>7)&0x1fffu};
+    const uint16_t slots[2]={(u16(p+52)>>4)&0x1ffu,u16(p+54)&0x1ffu};
+    const uint32_t group_us=(uint32_t)ticks*AUDIO_RADIO_TICK_US;
+    if(!pid || pid!=reverse_pid || periods[0]!=group_us || periods[1]!=group_us ||
+       pdus[0]!=327 || pdus[1]!=327 || slots[0]!=24 || slots[1]!=24)return AUDIO_E_UNSUPPORTED;
+    *out=(ws63_vendor_radio_report){.shared_pid=pid,.period_us={periods[0],periods[1]},
+        .pdu_bytes={pdus[0],pdus[1]},.slot_ticks={slots[0],slots[1]}};
+    return AUDIO_OK;
+}
+
+/* Host task owns admission. Preserve the unconsumed bytes. Return true once
+ * when the first complete pair can be compared to the live WS63 parent. */
+static int vendor_apply(binding *b,const ingress *q)
 {
     vendor_context *c=&b->vendor;ws63_vendor_context_report *r=&c->report;
     const uint8_t *p=q->bytes;
     uint64_t now=uapi_tcxo_get_us();
-    if(!r->generation || q->delivery.token.generation!=r->generation)return;
-    if(!vendor_protected(b)){vendor_reject(c,AUDIO_E_SECURITY);return;}
-    if(!now || now>=c->deadline_us){vendor_reject(c,AUDIO_E_TIMEOUT);return;}
-    if(p[0]!=r->group || p[1]!=r->label){vendor_reject(c,AUDIO_E_STALE);return;}
+    if(!r->generation || q->delivery.token.generation!=r->generation)return 0;
+    if(!vendor_protected(b)){vendor_reject(c,AUDIO_E_SECURITY);return 0;}
+    if(!now || now>=c->deadline_us){vendor_reject(c,AUDIO_E_TIMEOUT);return 0;}
+    if(p[0]!=r->group || p[1]!=r->label){vendor_reject(c,AUDIO_E_STALE);return 0;}
     if(q->op==VENDOR_PRECURSOR) {
         uint16_t ticks=u16(p+2),g=(uint16_t)(u16(p+46)&0x1fffu);
         uint16_t t=(uint16_t)(u16(p+47)>>5);
         if(p[29]!=1 || ticks!=c->expected_ticks || g!=c->expected_sdu || t!=c->expected_sdu) {
-            vendor_reject(c,AUDIO_E_UNSUPPORTED);return;
+            vendor_reject(c,AUDIO_E_UNSUPPORTED);return 0;
         }
         if(r->precursor) {
             if(memcmp(c->precursor,p,sizeof(c->precursor)))vendor_reject(c,AUDIO_E_BUSY);
             else if(r->duplicates!=UINT16_MAX)++r->duplicates;
-            return;
+            return 0;
         }
+        audio_result checked=vendor_precursor_radio(p,ticks,&r->radio);
+        if(checked!=AUDIO_OK){vendor_reject(c,checked);return 0;}
         memcpy(c->precursor,p,sizeof(c->precursor));
         r->group_ticks=ticks;r->sdu_g=g;r->sdu_t=t;r->precursor=1;
     } else {
         uint32_t instant=u32(p+3);
-        if(!r->precursor){vendor_reject(c,AUDIO_E_STATE);return;}
-        if(p[2] || instant>AUDIO_RADIO_MASK) {vendor_reject(c,AUDIO_E_UNSUPPORTED);return;}
+        if(!r->precursor){vendor_reject(c,AUDIO_E_STATE);return 0;}
+        if(p[2] || instant>AUDIO_RADIO_MASK || (p[7]&7u)) {vendor_reject(c,AUDIO_E_UNSUPPORTED);return 0;}
         if(r->proposal) {
             if(memcmp(c->proposal,p,sizeof(c->proposal)))vendor_reject(c,AUDIO_E_BUSY);
             else if(r->duplicates!=UINT16_MAX)++r->duplicates;
-            return;
+            return 0;
         }
+        const uint8_t *map=p+8;
+        if((map[0]&1u) || (map[2]&0x40u) || (map[9]&0xc0u) ||
+           !(u32(map)|u32(map+4)|u16(map+8))) {vendor_reject(c,AUDIO_E_DATA);return 0;}
         memcpy(c->proposal,p,sizeof(c->proposal));
+        memcpy(r->radio.peer_map,map,sizeof(r->radio.peer_map));
         r->instant=instant;r->member=p[2];r->proposal=1;
+        return 1;
     }
+    return 0;
+}
+
+/* Conditional comparison against the current secure GFSK PCM profile. B0's
+ * native PHY/CRC programming and B2's final clock adjustment are independent
+ * ABI questions. No projection here can authorize installation or a reply. */
+static audio_result vendor_radio_measure(const ws63_vendor_context_report *r,ws63_vendor_radio_report *radio)
+{
+    radio->stage=WS63_VENDOR_RADIO_PROFILE;
+    audio_result checked=audio_iob_syncword_validate(radio->shared_pid,0);
+    if(checked!=AUDIO_OK)return checked;
+    audio_iob_slot_request slots={.group_ticks=r->group_ticks,.events=1};
+    for(unsigned i=0;i<2;i++) {
+        const audio_iob_direction direction={.pilot=3,.feedback=i?7:26,
+            .pdu_max=radio->pdu_bytes[i],.storage_bytes=(uint16_t)(radio->pdu_bytes[i]+4u)};
+        audio_iob_slot_direction *slot=&slots.direction[i];
+        checked=audio_iob_gfsk_airtime(NULL,&direction,&slot->frame_us);
+        if(checked!=AUDIO_OK)return checked;
+        slot->gap_us=AUDIO_WS63_GAP_US;
+        slot->offset_ticks=radio->slot_ticks[i];
+        slot->new_cap=slot->required_new=1;
+    }
+    audio_iob_slot_budget geometry;
+    checked=audio_iob_slots_measure(&slots,&geometry);
+    if(checked!=AUDIO_OK)return checked;
+
+    radio->stage=WS63_VENDOR_RADIO_PARENT;
+    ws63_iob_parent parent;
+    checked=ws63_native_llcp_parent(r->acb,r->generation,&parent);
+    if(checked!=AUDIO_OK)return checked;
+    if(parent.protection!=0xf00u || parent.reference.role!=1)return AUDIO_E_SECURITY;
+    if(parent.map_pending)return AUDIO_E_BUSY;
+    if(parent.reference.interval_ticks>UINT16_MAX)return AUDIO_E_DATA;
+
+    radio->stage=WS63_VENDOR_RADIO_PROJECT;
+    radio->reference_sequence=parent.reference.sequence;
+    audio_radio_instant projected;
+    checked=audio_radio_project(&parent.reference,r->generation,uapi_tcxo_get_us(),r->instant,0,&projected);
+    if(checked!=AUDIO_OK)return checked;
+    const uint16_t advance=4;
+    radio->local_begin=(projected.coarse-advance)&AUDIO_RADIO_MASK;
+    uint32_t delta=(r->instant-parent.reference.remote_tick)&AUDIO_RADIO_MASK;
+    radio->phase_us=(delta%parent.reference.interval_ticks)*AUDIO_RADIO_TICK_US;
+
+    radio->stage=WS63_VENDOR_RADIO_WINDOW;
+    const uint32_t busy=parent.duration_88_ticks>parent.duration_92_ticks?
+        parent.duration_88_ticks:parent.duration_92_ticks;
+    const audio_iob_parent_window window={.group_ticks=r->group_ticks,
+        .parent_ticks=(uint16_t)parent.reference.interval_ticks,.parent_busy_ticks=(uint16_t)busy,
+        .advance_ticks=advance,.phase_us=radio->phase_us,.occupied_us=geometry.occupied_us,
+        .before_us=AUDIO_WS63_GUARD_BEFORE_US,.after_us=AUDIO_WS63_GUARD_AFTER_US};
+    audio_iob_parent_budget budget;
+    checked=audio_iob_parent_measure(&window,&budget);
+    if(checked!=AUDIO_OK)return checked;
+    radio->reservation_ticks=budget.reservation_ticks;
+
+    radio->stage=WS63_VENDOR_RADIO_MAP;
+    ws63_first_map first;
+    const audio_radio_instant begin={(radio->local_begin-1u)&AUDIO_RADIO_MASK,projected.fine_us};
+    checked=ws63_native_llcp_first_map(r->acb,r->generation,begin,
+        ((uint32_t)budget.reservation_ticks+2u)*AUDIO_RADIO_TICK_US,&first);
+    if(checked!=AUDIO_OK)return checked;
+    if(first.reference_sequence!=parent.reference.sequence)return AUDIO_E_STALE;
+    radio->map_revision=first.revision;
+    radio->map_instant=first.instant;
+    memcpy(radio->parent_sed_map,first.sed_map,sizeof(radio->parent_sed_map));
+    uint8_t peer_sed[10]={0};
+    unsigned key=osal_irq_lock();
+    lm_gle_acb_llcp_map_to_sed_map(radio->peer_map,peer_sed);
+    osal_irq_restore(key);
+    if(memcmp(peer_sed,first.sed_map,sizeof(peer_sed)))return AUDIO_E_DATA;
+    radio->stage=WS63_VENDOR_RADIO_MATCH;
+    return AUDIO_OK;
+}
+
+static __attribute__((noinline)) void vendor_radio_compare(uint16_t acb,uint32_t generation)
+{
+    ws63_vendor_context_report snapshot;
+    if(ws63_native_llcp_vendor_context(acb,generation,&snapshot)!=AUDIO_OK ||
+       snapshot.retired || !snapshot.proposal)return;
+    snapshot.radio.result=vendor_radio_measure(&snapshot,&snapshot.radio);
+    unsigned k=osal_irq_lock();
+    binding *b=find(acb);
+    if(b && b->generation==generation && !b->closing && b->vendor.report.proposal &&
+       b->vendor.report.instant==snapshot.instant && live(b) && vendor_protected(b))
+        b->vendor.report.radio=snapshot.radio;
+    osal_irq_restore(k);
 }
 #endif
 
@@ -2183,7 +2299,11 @@ audio_result ws63_native_llcp_poll(void)
                 q=b->rx[b->head];b->head=(b->head+1)%SLOTS;--b->used;--stats.queued;
 #ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
                 if(q.op==VENDOR_PRECURSOR || q.op==VENDOR_PROPOSAL) {
-                    vendor_apply(b,&q);osal_irq_restore(k);continue;
+                    uint16_t acb=b->acb;
+                    int compare=vendor_apply(b,&q);
+                    osal_irq_restore(k);
+                    if(compare)vendor_radio_compare(acb,q.delivery.token.generation);
+                    continue;
                 }
 #endif
                 event=q.op==3?WS63_LLCP_PEER_REJECT:q.op==0x0c?WS63_LLCP_PEER_UNKNOWN:WS63_LLCP_RX;op=q.op;decode=1;

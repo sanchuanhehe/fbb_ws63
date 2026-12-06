@@ -7,7 +7,8 @@ import re
 
 from compare_discovery import compare
 from coupler_rf import (FANGGE_ADDRESS_ISOLATED_309, FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR,
-                        FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR, FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR)
+                        FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR, FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR,
+                        FANGGE_VENDOR_RADIO_PAIR)
 from observe_3372 import ISOLATED_ADDRESS_IMAGES, VENDOR_OPEN_CAPTURE_SIGNED
 from read_connection import decode, decode_services
 
@@ -265,7 +266,7 @@ def summarize(trial, expected_image=SERVICE_IMAGE):
     isolated = expected_image in ISOLATED_ADDRESS_IMAGES
     installed_pair = (identity["image"], identity["package_sha256"])
     capture = installed_pair in (FANGGE_VENDOR_OPEN_CAPTURE_PAIR, FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR,
-                                 FANGGE_VENDOR_CONTEXT_PAIR)
+                                 FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR)
     if capture != (expected_image == VENDOR_OPEN_CAPTURE_SIGNED):
         raise ValueError("vendor OPEN capture requires both frozen applications")
     if isolated != (capture or installed_pair in (FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR)):

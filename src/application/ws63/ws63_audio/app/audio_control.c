@@ -418,11 +418,24 @@ static void query_open_ingress_report(void)
     }
 #ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
     ws63_vendor_context_report context;
-    if(ws63_native_llcp_vendor_context(native_acb,generation,&context)==AUDIO_OK)
+    if(ws63_native_llcp_vendor_context(native_acb,generation,&context)==AUDIO_OK) {
         osal_printk("[AUDIOCTRL] QUERY_VENDOR_CONTEXT version=1 generation=%u acb=%u group=%u label=%u precursor=%u proposal=%u member=%u instant=%u ticks=%u sdu_g=%u sdu_t=%u rejected=%u duplicates=%u error=%d retired=%u irq=0\r\n",
             context.generation,context.acb,context.group,context.label,context.precursor,context.proposal,context.member,
             context.instant,context.group_ticks,context.sdu_g,context.sdu_t,context.rejected,context.duplicates,
             context.last_error,context.retired);
+        if(context.proposal && context.retired) {
+            const ws63_vendor_radio_report *r=&context.radio;
+            char peer_map[21],parent_sed[21];
+            log_hex(peer_map,r->peer_map,sizeof(r->peer_map));
+            log_hex(parent_sed,r->parent_sed_map,sizeof(r->parent_sed_map));
+            osal_printk("[AUDIOCTRL] QUERY_VENDOR_RADIO version=1 generation=%u acb=%u pid=%06x period_g=%u period_t=%u pdu_g=%u pdu_t=%u slot_g=%u slot_t=%u stage=%u result=%d irq=0\r\n",
+                context.generation,context.acb,r->shared_pid,r->period_us[0],r->period_us[1],
+                r->pdu_bytes[0],r->pdu_bytes[1],r->slot_ticks[0],r->slot_ticks[1],r->stage,r->result);
+            osal_printk("[AUDIOCTRL] QUERY_VENDOR_RADIO_MAP version=1 generation=%u acb=%u local_begin=%u phase_us=%u ref=%u reservation=%u revision=%u effective=%u peer=%s parent_sed=%s irq=0\r\n",
+                context.generation,context.acb,r->local_begin,r->phase_us,r->reference_sequence,
+                r->reservation_ticks,r->map_revision,r->map_instant,peer_map,parent_sed);
+        }
+    }
 #endif
     if(ws63_native_llcp_feature_rx_trace(&features)!=AUDIO_OK)return;
     osal_printk("[AUDIOCTRL] QUERY_FEATURE_RX_SCOPE version=1 generation=%u acb=%u count=%u overflow=%u irq=0\r\n",

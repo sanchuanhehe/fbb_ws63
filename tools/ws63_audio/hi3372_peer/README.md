@@ -549,6 +549,8 @@ bmic 的 `vendor_tx_boundaries` 按固定镜像的参数设置指令和 ROM 符�
 
 309 的 `build_audio.py --query-vendor-context` 复用 `--query-native-open` 的已鉴权双向配置，在原 T 角色中启用单成员 B0/B2 上下文。本选项改变出入栈处理，构建命令本身不接触设备。配合已冻结的 309/方格控制试验，`compare_native_parent.py` 在 `open.vendor_context` 用 v2 原始数据逐字段核验退休时的 `QUERY_VENDOR_CONTEXT`。正常 OPEN、RELEASE 和空口仍用原有判据。部署照旧需要实际烧录、整区读回和两板复位。主机见 `native_llcp_vendor_context_parent_and_retirement`，包含实板原始报文作为夹具。
 
+带 B0/B2 排程对照的冻结候选另输出 `open.vendor_radio`。输入仍是同轮构建身份、方格快照和 309 UART。读者独立解码 PDU 容量、槽参数、逻辑身份及候选图，并报告 309 走到的比较阶段。条件匹配保留与真实安装、READY 和 RELEASE 各自独立的结果。离线复现使用同一 `compare_native_parent.py "$trial"`。固定镜像字段证据在 `audit_controller_open.py` 的 `profiles.bmic.vendor_radio`。两个工具均只读文件。
+
 加 `--include-xts` 时也检查 microphone SDK 附带的固定 XTS 测试镜像。按其已核对的加载基址解析，VMA 保持原值。此选项仅生成离线对比，部署规则无变化。
 
 加 `--feature-snapshot` 可读入已有的 bmic `0x0403` 实板证据目录。工具校验 `result.json`、原始 `local-features.bin` 和 `bt-live-code-info.bin`，再把原始完成中的 10 B 与各加载镜像 VMA `0x550` 的候选数据逐字节比较。输出分别给出原始 HCI 完成、装机 bmic 的标准角色位、各静态镜像的地址与文件偏移。运行态角色位仅适用于已实读的 bmic 镜像。此命令不连接、复位或烧录设备。

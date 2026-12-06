@@ -522,6 +522,50 @@ python3 tools/ws63_audio/verify_evidence.py index "$trial/evidence-index.json"
 `b1869da376ad7d5e356805e5fea1d70be1601ce53a5ff43f4330889597543780`。118 项 Hi3372 和
 1972 项 WS63 Python 工具测试通过。本轮两板复用已构建的固件。
 
+#### 方格 B0/B2 与 309 父链排程对照
+
+在受保护的单成员原厂控制路径复用同一个接收 FIFO、父链代次和退休记录。B0/B2
+各自验证完整包长、组、标签、版本和来源。字段表中的偏移从 LLCP 包起点计。
+
+| 字段 | 已复核的 bmic 固定镜像指令 | 309 用法 |
+|---|---|---|
+| B0 两个 24 位逻辑身份，字节 9 和 12 | `0x590f6–0x59106` 从成员 +1292/+1296 打包，`0x55560–0x55572` 读回。+1292 也进入本镜像的受保护成员终止构造。 | 检查两个值相同且非零。对照 309 的 GFSK 候选时复用同步字校验。 |
+| B0 两个 20 位 SDU 周期，起始位 120 和 140 | `0x59108–0x5914e` 存入打包区，反向 `0x5378e–0x537bc`。 | 各为 10000 µs，与已武装 80 ticks 一致。 |
+| B0 双向 PDU 上限，起始位 426 和 439 | `0x55452–0x5547e` 解包两个 13 位值。 | 各为 327 B。320 B 仍为纯 PCM，另按候选的 PHY、安全和时隙预算计费。 |
+| B0 双向槽参数，起始位 452 和 464 | `0x554c4–0x554e4` 解包两个 9 位值。 | 各为 24 ticks。当前本地候选的两槽合计 6000 µs，再检查父事件、T 接收提前量和保护时间。 |
+| B2 选择值、十字节信道图 | 字节 10 的低三位为零时，`0x6ae54` 从成员缓存取图到字节 11，`0x6b11a` 读回，`0x35f76` 清除保留位。 | 仅接收该分支的非空有效位形图。用本机转换器和首事件父图时间线比较 SED 形式。 |
+| B2 字节 6–9 的候选时刻 | `0x6b0fe` 写成员槽 +96，`0x54bc0` 读取，`0x54c36` 进入 `0x3ead8`，其 `0x3eb22` 写入调度对象。该路径可能还应用原厂跨时钟修正。 | 条件性映射为 G 的 30 位 tick，保留建议时刻，再依据同一父连接的新鲜引用检测本机放置和跨图切换。 |
+
+309 的 `vendor_radio_compare` 在任务中执行一次，复用本机同步字、GFSK 完整 airtime、
+槽预算、父窗口和首事件图选择器。跨越切换、计划引用不一致和图比较失败都保留结果。
+本阶段尚无写 SED、资源租约、发送应答或厂商成员安装。命中比较只表示当前
+WS63 候选模型可用，原厂实际 PHY、CRC 初始化及 `0x54bec` 分支的时钟修正还需验证。
+B0 字节 23–30 的两个 32 位值尚未接入 CRC 配置。SDK ELF 显示比较函数
+入口栈帧 432 B，另计被调函数及调用者，本轮未量化整条链路的硬件栈水位。
+
+`QUERY_VENDOR_RADIO` 和 `QUERY_VENDOR_RADIO_MAP` 只在退场后由任务输出。
+`compare_native_parent.py` 独立从原始 B0/B2 解码同一组字段，保留
+`open.vendor_radio` 的匹配或阻塞及原 OPEN 和 RELEASE 判据。
+`audit_controller_open.py` 的 `profiles.bmic.vendor_radio` 对应固定镜像中的指令范围。
+
+```sh
+t=artifacts/ws63-audio/hi3372-vendor-radio-20261207
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controller_open.py
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py "$t"
+CCACHE_DISABLE=1 cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-fangge-radio-clang-r1 \
+  -DCMAKE_C_COMPILER=clang -DAUDIO_SANITIZERS=ON
+CCACHE_DISABLE=1 cmake --build /tmp/ws63-fangge-radio-clang-r1 -j 10
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-fangge-radio-clang-r1 -R '^native_llcp_' --output-on-failure
+```
+
+SDK 复现见 `build-fangge-vendor-radio-309-20261207-r1/driver-command.json`。
+签名应用 SHA-256 `2869e778153a7dab0985eec0a2e980c1ca71bd1057eef1f42699888829e7b8f1`，
+FWPKG `c10a33cfe79d372fdc6de42857f2b8b46520551c0fd630e41f43c1cccfca4183`。
+ASan/UBSan 夹具涵盖同事务接收、其他代次、模式／长度／图拒绝、图匹配、不匹配和退休。
+时钟、父图与 SED 寄存器由夹具提供。全量主机 C 1762 项、Hi3372 工具 120 项和烧录身份
+工具 13 项通过。第一次全量构建触及 /tmp 配额，已在忽略的工作目录重新全量构建并测试。
+同一读者重放上一轮控制结果与旧 JSON 逐字节一致。
+
 ### 同一固定组的标准成员创建对照
 
 已装的 Hi3372 bmic BT 镜像（`79ff4ed4…`）和同 SDK 标准版 BT 镜像（`c970f914…`）都包含标准 `0x2803` DLI 解包描述项，后者的描述项地址为 `0x747e0`。在两份镜像的已映射加载段中未找到字对齐的 `0x00012803`，同样的枚举能定位各自 `0x12812` 的多条处理项。该检索不覆盖 ROM 或运行时生成项。原厂 Host 的单播创建参数选择 0 时发送 `0x2812`。另一分支选择 1 时发送 `0x2816`，固定镜像里对应另一目的类型 `0x5f`，不能把该开关当作标准 `0x2803`。

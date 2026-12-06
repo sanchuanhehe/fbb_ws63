@@ -101,6 +101,21 @@ class ControllerOpenAuditTest(unittest.TestCase):
                 altered[image.file_offset(address, 1)] ^= 1
                 audit.inspect_bmic_vendor_response_states(MappedImage(altered), symbols, group)
 
+    def test_pinned_bmic_radio_layout_requires_exact_instruction_witnesses(self):
+        sdk, variant, pin, _ = audit.PROFILES['bmic']
+        path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        if not path.is_file() or audit.sha(data := path.read_bytes()) != pin:
+            self.skipTest('pinned bmic firmware unavailable')
+        image = MappedImage(data)
+        report = audit.inspect_bmic_vendor_radio(image)
+        self.assertEqual(report['b0_slot']['start_bits'], [452, 464])
+        self.assertEqual(report['b2_map']['length'], 10)
+        for address in (0x59108, 0x5547e, 0x554e4, 0x6b11a, 0x3eb22):
+            with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'unverified bmic'):
+                altered = bytearray(data)
+                altered[image.file_offset(address, 1)] ^= 1
+                audit.inspect_bmic_vendor_radio(MappedImage(altered))
+
     def test_host_group_completion_checks_instructions_and_relocations(self):
         code = bytes.fromhex(
             'c49997020000e782020081c103864500838635000387550008419905231004fe'

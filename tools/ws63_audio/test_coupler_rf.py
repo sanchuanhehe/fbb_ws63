@@ -107,6 +107,8 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('vendor precursor ingress', c.peer_announcer_identity(*precursor))
         context = c.FANGGE_VENDOR_CONTEXT_PAIR
         self.assertIn('owned vendor proposal context', c.peer_announcer_identity(*context))
+        radio = c.FANGGE_VENDOR_RADIO_PAIR
+        self.assertIn('conditional B0/B2 radio comparison', c.peer_announcer_identity(*radio))
         reverse = c.FANGGE_NATIVE_OPEN_REVERSE_PAIR
         self.assertIn('node2 role G', c.peer_announcer_identity(*reverse))
         pair_owner = c.FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR
@@ -117,7 +119,7 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('known peer fresh pair', c.peer_announcer_identity(*fresh))
         feature = c.FANGGE_NATIVE_OPEN_FEATURE_PAIR
         self.assertIn('feature RX trace', c.peer_announcer_identity(*feature))
-        pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group, native_open, open_ingress, vendor_ingress, precursor, context, reverse,
+        pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group, native_open, open_ingress, vendor_ingress, precursor, context, radio, reverse,
                  pair_owner, pre_bind, fresh, feature)
         for image, expected in pairs:
             for _, package in pairs:
