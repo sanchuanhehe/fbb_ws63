@@ -272,6 +272,70 @@ def inspect_group(image, descriptor_base, getter_call, register_call):
                                        for msg in GROUP_MESSAGE_IDS})
 
 
+def inspect_bmic_hci_ingress(image, group):
+    """Trace the signed bmic image from IPC 77 to the ROM FSM handoff."""
+    # Same image as the physical IPC capture. Check the instruction witnesses
+    # before treating fixed addresses as code, including the vendor branches.
+    witnesses = {
+        0x42048: '37350400930585941305d004ef00b015',  # IPC 77 registers 0x42948
+        0x42984: '3725070013055597eff00fc0ca852686eff0afba11c9',  # BtcChannel enqueue
+        0x4bd8c: 'a2450356410088211335050a649d4533',  # queue consumer selects packet family
+        0x4bb46: '2b0505075c2181cf084178256316d700',  # match packet type at row +14
+        0x4bb8c: '00988505349211b7',  # skip the packet type byte
+        0x4bb0e: '144093950a01c1814a8552868296',  # call the handler pointer at row +0
+        0x4dbec: 'b75507002d469385851910a12e858280',  # 11 opcode groups at 0x75198
+        0x4e3cc: '1305f1009d9029388345f1001356a400a2865d3429c5aa84',
+        0x4e400: '380091472685ce854a86a28602c47d380dc9',  # owner selection before unpacking
+        0x4e442: '2245a6852286ce864a870d3d',  # call the common command unpack/dispatch path
+        0x4dccc: '035845000b20184d9308c8fa0bd31811',
+        0x4dd24: '0b0d184d9305200c631eb800',
+        0x4dd48: 'ba8681453e87ddbd',
+        0x4dc44: '40994e2136840b8705391305000c6383a5028b9415790822a28500993a866f40605c',
+        0x4e27e: '409b2a89aa21ba8a368ab289ae84d53e05c92a8463020a048824098905e9',
+        0x4e2ca: 'd4442285d6855286829661fd13960929ca85a286009b370505007d1509a06f109452',
+    }
+    for address, encoding in witnesses.items():
+        code = bytes.fromhex(encoding)
+        if image.read(address, len(code)) != code:
+            raise ValueError(f'unverified bmic HCI ingress instructions at {address:#x}')
+    if image.read(0x71975, 11) != b'BtcChannel\0':
+        raise ValueError('unverified bmic HCI receive queue name')
+
+    packet_table, packet_count = struct.unpack('<II', image.read(0x8744, 8))
+    if packet_table != 0x8804 or packet_count != 3:
+        raise ValueError('unverified bmic HCI packet table')
+    rows = image.read(packet_table, packet_count * 20)
+    matches = [rows[i:i+20] for i in range(0, len(rows), 20) if rows[i+14] == 0xa1]
+    if len(matches) != 1 or struct.unpack_from('<I', matches[0])[0] != 0x4e37c:
+        raise ValueError('unverified bmic SLE command handler')
+
+    opcodes = (0x2801, 0x2802, 0x2811)
+    families = list(struct.iter_unpack('<IHH', image.read(0x75198, 11 * 8)))
+    selected = [row for row in families if row[2] == opcodes[0] >> 10]
+    if selected != [(0x74eb4, 23, 0x0a)]:
+        raise ValueError('unverified bmic ISO command family')
+    table, count, _ = selected[0]
+    descriptors = [struct.unpack('<HHHHIII', image.read(table + i * 20, 20)) for i in range(count)]
+    routes = {}
+    for opcode in opcodes:
+        key = f'0x{opcode:04x}'
+        found = [row for row in descriptors if row[0] == opcode]
+        if len(found) != 1:
+            raise ValueError(f'missing or duplicate bmic HCI descriptor {key}')
+        _, storage, owner, length, flags, unpack, _ = found[0]
+        if owner != 0x79 or flags != 3 or unpack != group['hci_descriptors'][key]['unpack']:
+            raise ValueError(f'unverified bmic HCI descriptor {key}')
+        # bseti a2,s3,16 is reached on successful unpack. The ROM call is
+        # still a boundary. Per-state and callback matches are image evidence.
+        message = opcode | 0x10000
+        routes[key] = dict(owner=owner, allocation_size=storage, descriptor_length=length, unpack=unpack,
+                           message=f'0x{message:05x}',
+                           visible_group_action=group['visible_group_actions'][f'0x{message:05x}'])
+    return dict(ipc_message=77, ipc_callback=0x42948, receive_queue='BtcChannel',
+                queue_reader=0x4bd72, packet_type=0xa1, packet_handler=0x4e37c,
+                group_selector=0x52228, unpack_call=0x4e2d2, rom_handoff=0x90010, commands=routes)
+
+
 def compare_feature_snapshot(snapshot, bmic_image):
     """Decode an archived physical 0x0403 completion with its BT identity witness."""
     receipt = json.loads((snapshot / 'result.json').read_text())
@@ -342,9 +406,13 @@ def audit_profile(root, profile):
     tables = {name: table_getter(image, address) for name, address in addresses.items()}
     feature_data = dict(address=FEATURE_DATA_ADDRESS, file_offset=image.file_offset(FEATURE_DATA_ADDRESS, 10),
                         raw=image.read(FEATURE_DATA_ADDRESS, 10).hex())
-    return dict(image=str(firmware), image_sha256=image_hash, rom_symbols=str(rom_symbols),
-                rom_symbols_sha256=symbols_hash, feature_data_candidate=feature_data, unknown_opcode_filter=unknown,
-                iso_group=inspect_group(image, *GROUP_SITES[profile]), **inspect_tables(image, tables))
+    group = inspect_group(image, *GROUP_SITES[profile])
+    result = dict(image=str(firmware), image_sha256=image_hash, rom_symbols=str(rom_symbols),
+                  rom_symbols_sha256=symbols_hash, feature_data_candidate=feature_data, unknown_opcode_filter=unknown,
+                  iso_group=group, **inspect_tables(image, tables))
+    if profile == 'bmic':
+        result['hci_ingress'] = inspect_bmic_hci_ingress(image, group)
+    return result
 
 
 def main():

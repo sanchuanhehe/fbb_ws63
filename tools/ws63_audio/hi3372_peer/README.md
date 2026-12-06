@@ -25,6 +25,8 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/hci_mailbox_evi
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
 
+`audit_controller_open.py --include-xts --host-group-completion` 另在 bmic 的 `hci_ingress` 输出固定签名镜像中的 IPC 77 接收回调、HCI 类型 `0xa1` 分派、ISO 描述项和成功解包后的 ROM 消息号。该项离线读取，不访问设备。要在已冻结的两板控制试验中查看运行期 AP2 状态，可在已使用 `--service-elf` 和 `--announcer-trial` 的 `observe_3372.py` 命令增加 `--bcpu-status-window`。它复用原有的一次正常复位，在主核恢复运行后对 AP2 采样 24 次，结果进 `observed-3372/normal-restart.log`；无需额外复位或烧录。状态读数本身不表示已执行 HCI 指令。
+
 ## 实板发现入口
 
 实验人员先让已核对身份的 WS63 开启广播，再让已部署候选的 Hi3372 正常启动。临时 SDK 副本中的原 LiveMic UX 在申请产品无线所有权前返回错误。r4 直接注册本机设备与发现回调，调用 `enable_sle`，并等待实际 enable 回调。它通过 `sle_set_seek_param` 设置 1M PHY、主动扫描、无名单过滤、间隔及窗口各 800 × 0.125 ms。启动扫描回调成功后观察两秒，调用 `sle_stop_seek` 并保留停止完成回调。源与汇均不提交配对请求。每个异步门槛单独记录两秒回调等待，对应的状态和错误码均保留。

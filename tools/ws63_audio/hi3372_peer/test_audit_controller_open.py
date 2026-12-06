@@ -21,6 +21,24 @@ class ImageFixture:
 
 
 class ControllerOpenAuditTest(unittest.TestCase):
+    def test_pinned_bmic_hci_command_routes(self):
+        sdk, variant, pin, _ = audit.PROFILES['bmic']
+        path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        if not path.is_file() or audit.sha(data := path.read_bytes()) != pin:
+            self.skipTest('pinned bmic firmware fixture is unavailable')
+        image = MappedImage(data)
+        group = inspect_group(image, *audit.GROUP_SITES['bmic'])
+        report = audit.inspect_bmic_hci_ingress(image, group)
+        self.assertEqual((report['ipc_message'], report['packet_type'], report['rom_handoff']), (77, 0xa1, 0x90010))
+        self.assertEqual([(row['message'], row['visible_group_action']) for row in report['commands'].values()],
+                         [('0x12801', True), ('0x12802', False), ('0x12811', True)])
+        for address in (0x42050, 0x8812, 0x74ec8, 0x4e2d6):
+            with self.subTest(address=hex(address)):
+                altered = bytearray(data)
+                altered[image.file_offset(address, 1)] ^= 1
+                with self.assertRaises(ValueError):
+                    audit.inspect_bmic_hci_ingress(MappedImage(altered), group)
+
     def test_host_group_completion_checks_instructions_and_relocations(self):
         code = bytes.fromhex(
             'c49997020000e782020081c103864500838635000387550008419905231004fe'

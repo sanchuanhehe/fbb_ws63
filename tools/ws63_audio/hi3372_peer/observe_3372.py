@@ -275,13 +275,14 @@ def collect(fd, raw, wait):
         raw.extend(data)
 
 
-def run_debug(out, stage, layout='connect'):
+def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
     log = out / ('normal-restart.log' if stage == 'boot' else 'records.log')
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
             '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled; reset_config none', '-f', str(TCL)]
     return subprocess.Popen(args, env={**os.environ, 'READOUT': str(out), 'PEER_STAGE': stage,
-                                       'PEER_LAYOUT': layout},
+                                       'PEER_LAYOUT': layout,
+                                       'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))},
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -594,12 +595,14 @@ def observe_local_features(trial, proof, elf, output=None):
     return bool(decoded['confirmed'])
 
 
-def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=None):
+def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=None, *, bcpu_status_window=False):
     if not trial.is_relative_to(ARTIFACTS):
         raise ValueError('expected existing trial under artifacts/ws63-audio')
     marker = trial / 'observe/announce-request.json'
     if marker.exists():
         raise ValueError('announcement request already exists')
+    if bcpu_status_window and (boot_check or not service_elf or not announcer_trial):
+        raise ValueError('BCPU status window requires a frozen two-board control run')
     if Path('/sys/bus/usb/devices/1-2.1.3.1/serial').read_text().strip() != PROBE:
         raise ValueError('incorrect or missing FangGe HSLink')
     layout, signed = 'connect', SIGNED
@@ -642,6 +645,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                  hi3372_signed_sha256=signed,
                  hi3372_install_proof=str(proof),
                  pcm_seconds=0)
+    if bcpu_status_window:
+        state['bcpu_status_window'] = True
     prior, raw = bytearray(), bytearray()
     try:
         with p2_port() as fd:
@@ -655,7 +660,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             announced = json.loads(marker.read_text())
             accept_marker(announced, armed, seen)
             state.update(marker=announced, marker_seen_ns=seen, pmu_launch_ns=time.monotonic_ns())
-            with run_debug(out, 'boot') as proc:
+            with run_debug(out, 'boot', bcpu_status_window=bcpu_status_window) as proc:
                 end = time.monotonic() + 30
                 while time.monotonic() < end:
                     collect(fd, raw, min(0.2, end - time.monotonic()))
@@ -680,16 +685,19 @@ if __name__ == '__main__':
     parser.add_argument('--service-elf', type=Path, help='matching SDK ELF of the signed service-discovery release')
     parser.add_argument('--boot-check', action='store_true', help='only read the service objects after normal boot; no reset')
     parser.add_argument('--announcer-trial', type=Path, help='existing 309 flash/readback directory named by this plan')
+    parser.add_argument('--bcpu-status-window', action='store_true',
+                        help='sample AP2 status after normal boot during a frozen two-board control run')
     parser.add_argument('--local-features', action='store_true', help='read the installed standalone 0x0403 snapshot')
     parser.add_argument('--snapshot-out', type=Path, help='new directory for --local-features repeat read')
     args = parser.parse_args()
     if args.snapshot_out and not args.local_features:
         parser.error('--snapshot-out requires --local-features')
     if args.local_features:
-        if args.service_elf is None or args.boot_check or args.announcer_trial:
+        if args.service_elf is None or args.boot_check or args.announcer_trial or args.bcpu_status_window:
             parser.error('--local-features requires only the matching --service-elf')
         output = args.snapshot_out.resolve() if args.snapshot_out else None
         raise SystemExit(0 if observe_local_features(args.trial.resolve(), args.proof.resolve(),
                                                      args.service_elf, output) else 1)
     observe(args.trial.resolve(), args.proof.resolve(), args.service_elf, args.boot_check,
-            args.announcer_trial.resolve() if args.announcer_trial else None)
+            args.announcer_trial.resolve() if args.announcer_trial else None,
+            bcpu_status_window=args.bcpu_status_window)
