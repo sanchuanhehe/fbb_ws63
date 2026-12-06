@@ -17,7 +17,8 @@ init
 set before [hi3372_mcpu_status]
 echo "BEFORE=$before"
 if {![dict get $before authenticated] || ![dict get $before allrunning]} {error "unexpected prior core state"}
-if {$::env(PEER_STAGE) eq "offset-boot-trace" && $::env(PEER_LAYOUT) in {"stock-acb-offset" "stock-acb-offset-phase"}} {
+if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
+    $::env(PEER_LAYOUT) in {"stock-acb-offset" "stock-acb-offset-phase" "stock-peer-schedule"}} {
     source [file join [file dirname [info script]] stock_acb_offset_trace.tcl]
     stock_acb_offset_boot_trace
 } elseif {$::env(PEER_STAGE) in {"schedule-boot-trace" "schedule-parent-boot-trace"} &&
@@ -200,6 +201,29 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" && $::env(PEER_LAYOUT) in {"stock-
             dump_image [file join $::env(READOUT) native-controller.bin] 0x600085ac 396
             dump_image [file join $::env(READOUT) native-open.bin] 0x60007ba0 100
             dump_image [file join $::env(READOUT) native-member.bin] 0x60006d54 68
+        } elseif {$::env(PEER_LAYOUT) eq "stock-peer-schedule"} {
+            verify_code_info acpu 0x7002d100
+            verify_code_info bt 0x7020d100
+            foreach {file address length} {
+                acb-offset 0x60006d54 116
+                peer-schedule 0x60008160 256
+                native-member-hci 0x6000ab8c 516
+                discovery 0x6000f298 2252
+                connection 0x60007000 96
+                services 0x6000671c 144
+                capabilities 0x60006cf4 96
+                peer-cache 0x6000fdf8 1732
+                configuration 0x60006284 124
+                source-identity 0x600067ec 92
+                sink-configuration 0x60006f24 84
+                native-parent 0x60007c74 44
+                native-group 0x60005d20 68
+                native-controller 0x6000871c 396
+                native-open 0x60007c10 100
+                native-member 0x60006dc8 68
+            } {
+                dump_image [file join $::env(READOUT) "$file.bin"] $address $length
+            }
         } elseif {$::env(PEER_LAYOUT) in {"stock-acb-offset" "stock-acb-offset-phase"}} {
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100

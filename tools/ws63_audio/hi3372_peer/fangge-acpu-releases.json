@@ -168,5 +168,12 @@
     "preserve_predecessor_window": true,
     "signed_bytes": 1168864,
     "signed_sha256": "7886d047d7287baa5b148c4bda01422302a2cd58b3d31d25130d69cff66017d6"
+  },
+  "stock-peer-schedule-309-r1": {
+    "predecessor": "stock-acb-offset-phase-309-r2",
+    "predecessor_window_sha256": "964a54383ffc86f672544e20cca8357cc3678184d44975885a81727da10992a1",
+    "preserve_predecessor_window": true,
+    "signed_bytes": 1169968,
+    "signed_sha256": "8ac825c2d13a2295eb8a48f2650f56c7a6bd77b8626f9cfc2524efad1dc8d797"
   }
 }

@@ -66,9 +66,13 @@ STOCK_ACB_PHASE_ELF = 'f825cebb90b31fcaa43f6e1755f556c6aedfea75a0f2b4f7e54f5b940
 STOCK_ACB_PHASE_SIGNED = '14230328a4f1179abb5d08d28d6c36e24b91e01598700be61e5f3f5cdcf9553a'
 STOCK_ACB_PHASE_R2_ELF = 'b494e6d4ca8416130039ee1b1bfae0889e83f611b4a27e0661cb0c86e5137a33'
 STOCK_ACB_PHASE_R2_SIGNED = '7886d047d7287baa5b148c4bda01422302a2cd58b3d31d25130d69cff66017d6'
+STOCK_PEER_SCHEDULE_ELF = '6d13b52bdc731fe0ca0dc2fb14814c4aad14714529de6b69ae23f96697b462d0'
+STOCK_PEER_SCHEDULE_SIGNED = '8ac825c2d13a2295eb8a48f2650f56c7a6bd77b8626f9cfc2524efad1dc8d797'
 STOCK_ACB_PHASE_LAYOUT = 'stock-acb-offset-phase'
-STOCK_ACB_LAYOUTS = (STOCK_ACB_OFFSET_LAYOUT, STOCK_ACB_PHASE_LAYOUT)
-STOCK_ACB_PHASE_IMAGES = (STOCK_ACB_PHASE_SIGNED, STOCK_ACB_PHASE_R2_SIGNED)
+STOCK_PEER_SCHEDULE_LAYOUT = 'stock-peer-schedule'
+STOCK_PHASE_LAYOUTS = (STOCK_ACB_PHASE_LAYOUT, STOCK_PEER_SCHEDULE_LAYOUT)
+STOCK_ACB_LAYOUTS = (STOCK_ACB_OFFSET_LAYOUT, *STOCK_PHASE_LAYOUTS)
+STOCK_ACB_PHASE_IMAGES = (STOCK_ACB_PHASE_SIGNED, STOCK_ACB_PHASE_R2_SIGNED, STOCK_PEER_SCHEDULE_SIGNED)
 ISOLATED_ADDRESS_IMAGES = (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLATED_SIGNED,
                            VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED, *STOCK_ACB_PHASE_IMAGES)
 NATIVE_OPEN_ELF = 'db7a80a8c99f0dc57162d20fa76865aa622f541c1508c67dedb524151d95ea7e'
@@ -235,6 +239,10 @@ def service_release(elf):
         return ServiceRelease(STOCK_ACB_PHASE_LAYOUT, STOCK_ACB_PHASE_R2_SIGNED, 1168864,
             'a982dfb39215fad9323666049618dbd70d86db20b794343eb0616522fe32cdde',
             '964a54383ffc86f672544e20cca8357cc3678184d44975885a81727da10992a1', 0x11e000)
+    if identity == STOCK_PEER_SCHEDULE_ELF:
+        return ServiceRelease(STOCK_PEER_SCHEDULE_LAYOUT, STOCK_PEER_SCHEDULE_SIGNED, 1169968,
+            '964a54383ffc86f672544e20cca8357cc3678184d44975885a81727da10992a1',
+            'a8bf3a1a946c2e66785c500772327b68f2f386099ee73193830a105b12d1dbdd', 0x11e000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -439,6 +447,49 @@ def stock_offset_timeout_retired(record):
                                        prefix='0d000bfc0000', truncated=False))
 
 
+def native_peer_schedule_command(data, opcode, expected_body):
+    layout = struct.Struct('<10I28s28s16s')
+    if not any(data):
+        return dict(started=False, confirmed=False)
+    keys = 'opcode started api_rc queued sends returns send_rc retired success conflicts ingress retirement wire'.split()
+    row = dict(zip(keys, layout.unpack(data), strict=True))
+    if (row['opcode']!=opcode or row['started']!=1 or row['success'] not in (0,1) or
+            row['retired'] not in (0,1) or row['queued'] not in (0,1)):
+        raise ValueError('invalid peer schedule command header')
+    for name in ('ingress','retirement'):
+        row[name] = native_command_sample(row[name])
+    raw, retired = row['ingress'], row['retirement']
+    body = bytes.fromhex(raw['prefix'] or '')
+    header = struct.pack('<BHH', 0xa1, opcode, len(expected_body))
+    proof = (row['api_rc']==row['send_rc']==row['conflicts']==0 and
+             row['queued']==row['sends']==row['returns']==row['retired']==1 and
+             row['wire']==header+expected_body+b'\0' and raw['events']==retired['events']==1 and
+             raw['reason']==2 and retired['reason']==0 and raw['prefix']==retired['prefix'] and
+             not raw['truncated'] and not retired['truncated'] and
+             len(body)==raw['length']==retired['length']>=4 and int.from_bytes(body[:2],'little')==opcode and not body[3])
+    if row['success'] and not proof:
+        raise ValueError('peer schedule success lacks its own native completion and retirement')
+    row['wire'] = row['wire'].hex()
+    return dict(confirmed=bool(row['success'] and proof), **row)
+
+
+def native_peer_schedule_record(data):
+    if len(data)!=256:
+        raise ValueError('invalid peer schedule receipt size')
+    if not any(data):
+        return dict(initialized=False)
+    magic, version, size, generation, blocked, body, reserved = struct.unpack_from('<5I10s2s',data)
+    if ((magic,version,size)!=(0x31534350,1,len(data)) or not generation or blocked not in (0,1) or
+            body[6:]!=b'\x01\0\x08\0' or any(reserved)):
+        raise ValueError('invalid peer schedule receipt')
+    set_command = native_peer_schedule_command(data[32:144],0xfc20,body)
+    clear_command = native_peer_schedule_command(data[144:],0xfc22,body)
+    if not set_command['started'] or clear_command['started'] and not set_command['retired']:
+        raise ValueError('unexpected peer schedule registration/clear order')
+    return dict(initialized=True, generation=generation, address=body[:6].hex(), group=8,
+                cleanup_blocked=bool(blocked), set=set_command, clear=clear_command)
+
+
 def native_controller_record(data):
     layouts = {108: (1, struct.Struct('<21I23sB')), 136: (2, struct.Struct('<21I23sBI22s2x')),
                192: (3, struct.Struct('<21I23sBI22s2x28s28s')),
@@ -623,6 +674,8 @@ def records_for(layout):
         records.append(('native-member-hci', native_member_hci_record))
     if layout in STOCK_ACB_LAYOUTS:
         records.append(('acb-offset', native_acb_offset_record))
+    if layout == STOCK_PEER_SCHEDULE_LAYOUT:
+        records.append(('peer-schedule', native_peer_schedule_record))
     return records
 
 
@@ -723,7 +776,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                       else collect_records(check, layout))
             if layout in STOCK_ACB_LAYOUTS:
                 offset = native_acb_offset_record((check/'acb-offset.bin').read_bytes())
-                if not offset.get('confirmed') and not (layout == STOCK_ACB_PHASE_LAYOUT and stock_offset_timeout_retired(offset)):
+                if not offset.get('confirmed') and not (layout in STOCK_PHASE_LAYOUTS and stock_offset_timeout_retired(offset)):
                     raise ValueError('expected native completion or pinned phase-control timeout retirement')
             if layout in CAPABILITY_LAYOUTS:
                 scan = decode_discovery((check/'discovery.bin').read_bytes())
@@ -774,7 +827,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             announced = json.loads(marker.read_text())
             accept_marker(announced, armed, seen)
             state.update(marker=announced, marker_seen_ns=seen, pmu_launch_ns=time.monotonic_ns())
-            phase_trial = layout == STOCK_ACB_PHASE_LAYOUT
+            phase_trial = layout in STOCK_PHASE_LAYOUTS
             stage = 'boot'
             if trace_parent:
                 stage = 'schedule-parent-boot-trace'

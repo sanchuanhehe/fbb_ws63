@@ -305,6 +305,113 @@ bool hi3372_peer_stock_acb_offset_phase_retired(void)
 #endif
 #endif
 
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+/* Fixed demo_bmic_rx LiveMic peer registration ABI. Group 8 is the first
+ * unicast set in this isolated boot. Verify the later actual Host allocation. */
+enum { PEER_SCHEDULE_SET=0xfc20, PEER_SCHEDULE_CLEAR=0xfc22, PEER_SCHEDULE_GROUP=8,
+       PEER_SCHEDULE_TYPE=1, PEER_SCHEDULE_WAIT_MS=2700 };
+extern uint32_t sle_set_peer_device_addr_with_type(uint16_t, uint8_t, const sle_addr_t *);
+extern uint32_t sle_clear_peer_device_addr_with_type(uint16_t, uint8_t, const sle_addr_t *);
+
+typedef struct {
+    uint32_t opcode, started, api_rc, queued, sends, returns, send_rc, retired, success, conflicts;
+    native_command_result ingress, retirement;
+    uint8_t wire[16];
+} peer_schedule_command;
+
+static struct {
+    uint32_t magic,version,size,generation,cleanup_blocked;
+    uint8_t body[10], reserved[2];
+    peer_schedule_command set, clear;
+} peer_schedule __asm__("hi3372_pcm_peer_schedule_record") __attribute__((used));
+_Static_assert(sizeof(peer_schedule_command)==112 && offsetof(typeof(peer_schedule),set)==32 &&
+               sizeof(peer_schedule)==256,"peer schedule receipt ABI");
+static void *peer_schedule_pending;
+
+static peer_schedule_command *match_schedule_command(uint16_t opcode)
+{
+    if (opcode==PEER_SCHEDULE_SET && peer_schedule.set.started) return &peer_schedule.set;
+    if (opcode==PEER_SCHEDULE_CLEAR && peer_schedule.clear.started) return &peer_schedule.clear;
+    return NULL;
+}
+
+static bool schedule_command_completed(const peer_schedule_command *request)
+{
+    const native_command_result *in=&request->ingress,*out=&request->retirement;
+    return !request->api_rc && !request->conflicts && request->queued==1 &&
+           request->sends==1 && request->returns==1 && !request->send_rc &&
+           request->retired && in->events==1 && out->events==1 && in->reason==2 && !out->reason &&
+           in->present && out->present && in->length>=4 && in->length<=sizeof(in->body) &&
+           in->length==out->length && read16(in->body)==request->opcode && !in->body[3] &&
+           !memcmp(in->body,out->body,in->length);
+}
+
+static bool run_schedule_command(peer_schedule_command *request, uint16_t opcode)
+{
+    const bool setting=opcode==PEER_SCHEDULE_SET;
+    sle_addr_t address={.type=SLE_ADDRESS_TYPE_PUBLIC};
+    memcpy(address.addr,peer_schedule.body,sizeof(address.addr));
+    unsigned irq=osal_irq_lock();
+    request->opcode=opcode;
+    request->started=1;
+    request->api_rc=request->send_rc=UINT32_MAX;
+    osal_irq_restore(irq);
+
+    const uint32_t rc=setting ?
+        sle_set_peer_device_addr_with_type(PEER_SCHEDULE_GROUP,PEER_SCHEDULE_TYPE,&address) :
+        sle_clear_peer_device_addr_with_type(PEER_SCHEDULE_GROUP,PEER_SCHEDULE_TYPE,&address);
+    irq=osal_irq_lock();
+    request->api_rc=rc;
+    for (unsigned elapsed=0; !rc && elapsed<PEER_SCHEDULE_WAIT_MS; elapsed+=POLL_MS) {
+        if (request->retired && request->returns==request->sends) break;
+        osal_irq_restore(irq);
+        osal_msleep(POLL_MS);
+        irq=osal_irq_lock();
+    }
+    const bool complete=schedule_command_completed(request);
+    request->success=complete;
+    osal_irq_restore(irq);
+    return complete;
+}
+
+bool hi3372_peer_schedule_register(uint32_t generation, const uint8_t address[6])
+{
+    unsigned irq=osal_irq_lock();
+    if (!generation || !address || peer_schedule.magic || record.phase!=GROUP_NEW) {
+        osal_irq_restore(irq);
+        return false;
+    }
+    peer_schedule.magic=0x31534350;
+    peer_schedule.version=1;
+    peer_schedule.size=sizeof(peer_schedule);
+    peer_schedule.generation=generation;
+    memcpy(peer_schedule.body,address,6);
+    peer_schedule.body[6]=PEER_SCHEDULE_TYPE;
+    peer_schedule.body[8]=PEER_SCHEDULE_GROUP;
+    osal_irq_restore(irq);
+    return run_schedule_command(&peer_schedule.set,PEER_SCHEDULE_SET);
+}
+
+void hi3372_peer_schedule_finish(uint32_t generation, bool parent_quiet)
+{
+    unsigned irq=osal_irq_lock();
+    const peer_schedule_command *set=&peer_schedule.set;
+    if (!generation || generation!=peer_schedule.generation || peer_schedule.clear.started ||
+        (set->api_rc && !set->queued)) {
+        osal_irq_restore(irq);
+        return;
+    }
+    const bool can_clear=parent_quiet && (record.phase==GROUP_NEW || record.phase==GROUP_RETIRED) &&
+        set->queued==1 && set->sends==1 && set->returns==1 && !set->send_rc &&
+        set->retired && !set->conflicts && !peer_schedule_pending;
+    if (!can_clear) peer_schedule.cleanup_blocked=1;
+    osal_irq_restore(irq);
+    /* Even when the set completion is unknown, the exact sent command can
+     * have modified the table. Clear it only after ownership is quiescent. */
+    if (can_clear) (void)run_schedule_command(&peer_schedule.clear,PEER_SCHEDULE_CLEAR);
+}
+#endif
+
 uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
 {
     native_transport_tx *sample=NULL;
@@ -313,6 +420,9 @@ uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
 #endif
 #ifdef HI3372_TRACE_MEMBER_HCI
     uint16_t traced_opcode=0;
+#endif
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    peer_schedule_command *schedule_send=NULL;
 #endif
     if (wire && length>=6 && wire[0]==0xa1 && read16(wire+3)==length-5) {
         uint16_t opcode=read16(wire+1);
@@ -324,6 +434,18 @@ uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
             else {
                 offset_send=true;
                 if (!acb_offset.sends++) memcpy(acb_offset.wire,wire,length);
+            }
+        }
+#endif
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+        peer_schedule_command *request=match_schedule_command(opcode);
+        if (request) {
+            if (!peer_schedule_pending || request->retired || length!=15 ||
+                memcmp(wire+5,peer_schedule.body,sizeof(peer_schedule.body))) {
+                ++request->conflicts;
+            } else {
+                schedule_send=request;
+                if (!request->sends++) memcpy(request->wire,wire,length);
             }
         }
 #endif
@@ -348,6 +470,13 @@ uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
         osal_irq_restore(irq);
     }
     uint32_t rc=__real_hci_data_send(wire,length);
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    if (schedule_send) {
+        unsigned irq=osal_irq_lock();
+        if (!schedule_send->returns++) schedule_send->send_rc=rc;
+        osal_irq_restore(irq);
+    }
+#endif
 #ifdef HI3372_STOCK_ACB_OFFSET
     if (offset_send) {
         unsigned irq=osal_irq_lock();
@@ -382,6 +511,14 @@ void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_even
         if (length>=2 && length==(uintptr_t)message->end-(uintptr_t)wire-4u) {
             uint16_t opcode=read16(wire+4);
             unsigned irq=osal_irq_lock();
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+            peer_schedule_command *request=match_schedule_command(opcode);
+            if (request && peer_schedule_pending && request->sends && !request->retired) {
+                const uint16_t type=read16(wire);
+                if (type==2) command_sample(&request->ingress,wire+4,length,type);
+                else if (type==1 && (length<4 || wire[7])) ++request->conflicts;
+            }
+#endif
 #ifdef HI3372_STOCK_ACB_OFFSET
             if (opcode==ACB_OFFSET_COMMAND && acb_offset_pending && acb_offset.sends &&
                 (read16(wire)==1 || read16(wire)==ACB_OFFSET_EVENT_COMPLETE)) {
@@ -412,6 +549,10 @@ void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_even
 
 void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t length, uint32_t reason)
 {
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    peer_schedule_command *schedule_retired=NULL;
+    native_command_result retired_sample={0};
+#endif
 #ifdef HI3372_STOCK_ACB_OFFSET
     bool offset_retired=false;
     native_command_result offset_sample={0};
@@ -423,6 +564,15 @@ void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t len
         const uint8_t *header=command;
         uint16_t opcode=read16(header+4);
         unsigned irq=osal_irq_lock();
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+        if (command==peer_schedule_pending) {
+            schedule_retired=match_schedule_command(opcode);
+            if (schedule_retired) {
+                peer_schedule_pending=NULL;
+                command_sample(&retired_sample,payload,length,reason);
+            }
+        }
+#endif
 #ifdef HI3372_STOCK_ACB_OFFSET
         if (acb_offset_pending && command==acb_offset_pending) {
             acb_offset_pending=NULL;
@@ -452,6 +602,14 @@ void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t len
         osal_irq_restore(irq);
     }
     __real_gle_hci_command_remove(command,payload,length,reason);
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    if (schedule_retired) {
+        unsigned irq=osal_irq_lock();
+        schedule_retired->retirement=retired_sample;
+        schedule_retired->retired=1;
+        osal_irq_restore(irq);
+    }
+#endif
 #ifdef HI3372_STOCK_ACB_OFFSET
     if (offset_retired) {
         unsigned irq=osal_irq_lock();
@@ -477,6 +635,18 @@ void __wrap_gle_hci_cmd_send_proc(void *command, const uint8_t *payload, uint16_
         const uint8_t *header = command;
         uint16_t opcode = read16(header + 4);
         unsigned irq = osal_irq_lock();
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+        peer_schedule_command *request=match_schedule_command(opcode);
+        if (request) {
+            if (request->queued || peer_schedule_pending || owner || length!=sizeof(peer_schedule.body) ||
+                memcmp(payload,peer_schedule.body,sizeof(peer_schedule.body))) {
+                ++request->conflicts;
+            } else {
+                peer_schedule_pending=command;
+                ++request->queued;
+            }
+        }
+#endif
 #ifdef HI3372_STOCK_ACB_OFFSET
         if (acb_offset.magic && opcode==ACB_OFFSET_COMMAND) {
             if (acb_offset.queued || owner || length!=sizeof(acb_offset_payload) ||
@@ -1140,6 +1310,10 @@ bool hi3372_peer_iso_group_ids(uint32_t generation, uint16_t conn, uint8_t *set,
     unsigned irq = osal_irq_lock();
     bool ready = record.phase == GROUP_READY && record.generation == generation &&
                  record.conn == conn && !record.wrong;
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    ready=ready && peer_schedule.set.success && peer_schedule.generation==generation &&
+          record.set==PEER_SCHEDULE_GROUP;
+#endif
     if (ready) {
         *set = (uint8_t)record.set;
         *group = (uint8_t)record.group;

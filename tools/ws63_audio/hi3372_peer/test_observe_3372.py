@@ -38,6 +38,30 @@ class NativeConnectionWindow(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'opened without a complete result'):
             o.native_acb_offset_record(receipt(1, body, bytes.fromhex('0bfc010f')))
 
+    def test_stock_peer_schedule_verifies_each_command_and_cleanup(self):
+        body = bytes.fromhex('02630000030901000800')
+        header = struct.pack('<5I10s2x',0x31534350,1,256,1,0,body)
+
+        def request(opcode, *, result=0, success=True, retired=True, wire_body=body):
+            event = struct.pack('<HBB',opcode,1,result)
+            ingress = struct.pack('<IIII12s',1,2,len(event),1,event)
+            host = struct.pack('<IIII12s',1,0,len(event),1,event) if retired else bytes(28)
+            wire = struct.pack('<BHH10sx',0xa1,opcode,len(wire_body),wire_body)
+            return struct.pack('<10I28s28s16s',opcode,1,0,1,1,1,0,retired,success,0,ingress,host,wire)
+
+        applied = request(0xfc20)
+        cleared = request(0xfc22)
+        record = o.native_peer_schedule_record(header+applied+cleared)
+        self.assertTrue(record['set']['confirmed'])
+        self.assertTrue(record['clear']['confirmed'])
+        self.assertEqual(record['address'],'026300000309')
+        self.assertFalse(o.native_peer_schedule_record(header+applied+request(
+            0xfc22,result=6,success=False))['clear']['confirmed'])
+        with self.assertRaisesRegex(ValueError,'without|lacks'):
+            o.native_peer_schedule_record(header+request(0xfc20,wire_body=b'\x03'+body[1:])+cleared)
+        with self.assertRaisesRegex(ValueError,'registration/clear order'):
+            o.native_peer_schedule_record(header+request(0xfc20,retired=False,success=False)+cleared)
+
     def test_local_feature_witness_rejects_unknown_controller_and_short_application(self):
         offset = o.CODE_INFO.start
         application = bytes(offset) + struct.pack('<I', 0x4b0f2d2d) + b'A' * 68

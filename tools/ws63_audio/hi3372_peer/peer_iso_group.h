@@ -26,4 +26,8 @@ bool hi3372_peer_apply_stock_acb_offset(void);
 bool hi3372_peer_stock_acb_offset_phase_retired(void);
 #endif
 #endif
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+bool hi3372_peer_schedule_register(uint32_t generation, const uint8_t address[6]);
+void hi3372_peer_schedule_finish(uint32_t generation, bool parent_quiet);
+#endif
 #endif

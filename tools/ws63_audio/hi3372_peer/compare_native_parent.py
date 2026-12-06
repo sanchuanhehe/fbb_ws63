@@ -14,7 +14,8 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
                          NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_PAIR_OWNER_SIGNED,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
-                         STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, stock_offset_timeout_retired,
+                         STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_SCHEDULE_SIGNED,
+                         stock_offset_timeout_retired, native_peer_schedule_record,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
                          native_acb_offset_record, native_controller_record, native_group_record, native_incoming_record,
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
@@ -941,6 +942,11 @@ def review(trial):
     result = dict(confirmed=False, **configuration_receipt(audio), source_seconds=0, rf_samples=0)
     fangge = trial/'observed-3372'
     vendor_schedule = None
+    if signed == STOCK_PEER_SCHEDULE_SIGNED:
+        result['peer_registration'] = verified_snapshot(fangge,'peer-schedule',native_peer_schedule_record)
+        registration = result['peer_registration']
+        if registration.get('initialized') and registration['address'] != plan['ws63_address']:
+            raise ValueError('peer schedule target differs from the frozen peer')
     if signed == STOCK_ACB_OFFSET_SIGNED:
         result['acb_offset'] = verified_snapshot(fangge, 'acb-offset', native_acb_offset_record)
         if not result['acb_offset'].get('confirmed'):
@@ -1034,6 +1040,14 @@ def review(trial):
             if result['open']['confirmed'] and (not schedule_report['verified'] or
                     with_parent and not schedule_report.get('parent', {}).get('verified')):
                 result['open'].update(confirmed=False, outcome='vendor_schedule_evidence_incomplete')
+        if signed == STOCK_PEER_SCHEDULE_SIGNED:
+            protected = bool(registration.get('initialized') and registration['set']['confirmed'] and
+                             member.get('initialized') and
+                             (registration['generation'],registration['group']) == (member['generation'],member['set']))
+            registration['member_matched'] = protected
+            if result['open']['confirmed'] and (not protected or registration['cleanup_blocked'] or
+                                                not registration['clear']['confirmed']):
+                result['open'].update(confirmed=False, outcome='verified_peer_schedule_lifetime_missing')
         if 'debugger_address' in plan:
             snapshot = json.loads((fangge/'result.json').read_text())
             diagnostics = {'0x54dac': (FANGGE_VENDOR_CONTEXT_PAIR, 'vendor_instant', inspect_vendor_instant),

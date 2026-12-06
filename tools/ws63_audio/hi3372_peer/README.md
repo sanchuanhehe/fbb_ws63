@@ -582,6 +582,19 @@ PYTHONPATH=tools/ws63_audio python3 "$p/audit_controller_open.py" \
 
 镜像审计需要 `ar`、`llvm-objdump` 及固定 headset／microphone SDK。它报告 Host 重传参数命令的匹配描述项，以及 LiveMic 连接前的地址登记、两条 Controller 动作和 B2 地址表查询。输出是静态 ABI 证据，包括库、对象和指令片段身份。地址登记是否在运行期生效及是否改变 B2 查询结果需要独立实板证据。
 
+`--stock-peer-schedule-control` 在原厂 offset 对照上增加 LiveMic 连接前登记。构建需要固定 headset／microphone SDK 与原有签名工具，只读 SDK，输出应用、ELF、map 和输入清单。候选在正常扫描确认固定 309 对端后调用 `sle_set_peer_device_addr_with_type(8, 1, peer)`。核对同一 native 节点的提交、实际 DLI、返回、原始完成及退休。只有成功完成才连接，后续 Host 配组还须匹配组 8。正常退场或连接前失败且资源已静止时，同样记录 `0xFC22` 的真实清除结果。超时和仍持有资源时保留原始故障及清除状态。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+d=artifacts/ws63-audio/hi3372-live-peer-schedule-20261207
+python3 "$p/build.py" ../hi3372/headset "$d/candidate" --native-label-control \
+  --target-309-address 026300000309 --stock-acb-offset --stock-acb-offset-phase-control \
+  --stock-peer-schedule-control -j12
+PYTHONPATH=tools/ws63_audio python3 "$p/compare_native_parent.py" "$d"
+```
+
+实板运行脚本保存在试验目录，依据该目录冻结的应用及恢复包先完整读回方格 ACPU，再烧录、完整复读并复位。309 复用已核对的 T 应用并复位一次。运行会修改方格应用，开启一次空 ISO 控制观察，结果进 `observed-3372/peer-schedule.bin` 和两端 UART。独立判读只读已捕获文件，输出 `peer_registration` 及独立的 OPEN 结果。
+
 加 `--include-xts` 时也检查 microphone SDK 附带的固定 XTS 测试镜像。按其已核对的加载基址解析，VMA 保持原值。此选项仅生成离线对比，部署规则无变化。
 
 加 `--feature-snapshot` 可读入已有的 bmic `0x0403` 实板证据目录。工具校验 `result.json`、原始 `local-features.bin` 和 `bt-live-code-info.bin`，再把原始完成中的 10 B 与各加载镜像 VMA `0x550` 的候选数据逐字节比较。输出分别给出原始 HCI 完成、装机 bmic 的标准角色位、各静态镜像的地址与文件偏移。运行态角色位仅适用于已实读的 bmic 镜像。此命令不连接、复位或烧录设备。

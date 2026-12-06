@@ -30,7 +30,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           native_group=False, native_controller_group=False, native_fixed_group=False, native_open_control=False,
           trace_member_hci=False, native_label_control=False, native_standard_create=False, native_incoming_control=False,
           local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
-          stock_acb_offset_phase_control=False):
+          stock_acb_offset_phase_control=False, stock_peer_schedule_control=False):
     if native_incoming_control and (native_label_control or native_standard_create or trace_member_hci):
         raise ValueError("incoming OPEN cannot run the outgoing member or label test")
     native_label_control = native_label_control or native_standard_create
@@ -41,6 +41,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         raise ValueError("stock ACB offset requires the isolated 309 stock member control trial")
     if stock_acb_offset_phase_control and not stock_acb_offset:
         raise ValueError("ACB phase control requires the original offset command")
+    if stock_peer_schedule_control and not stock_acb_offset_phase_control:
+        raise ValueError("peer schedule control requires the same offset and isolated OPEN baseline")
     if standard_fixed_group and (native_open_control or native_fixed_group):
         raise ValueError("the standard fixed group trial is separate from stock group or OPEN")
     native_fixed_group = native_fixed_group or native_open_control or standard_fixed_group
@@ -189,6 +191,10 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                 if stock_acb_offset_phase_control:
                     defines += '#define HI3372_STOCK_ACB_OFFSET_PHASE_CONTROL 1\n'
                 add_at(main / source, include, defines + include)
+        if stock_peer_schedule_control:
+            for source, include in (("peer_connect.c", '#include "peer_connect.h"'),
+                                    ("peer_iso_group.c", '#include "peer_iso_group.h"')):
+                add_at(main / source, include, '#define HI3372_STOCK_PEER_SCHEDULE 1\n' + include)
         if native_incoming_control:
             for source, header in (("peer_capabilities.c", "peer_capabilities.h"),
                                    ("peer_configure.c", "peer_configure.h"), ("peer_iso_group.c", "peer_iso_group.h"),
@@ -239,7 +245,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  publish_source, configure_sink, native_parent, native_group, native_controller_group,
                  native_fixed_group, native_open_control, trace_member_hci, native_label_control, native_standard_create,
                  native_incoming_control, local_feature_control, standard_fixed_group, target_309_address,
-                 stock_acb_offset, stock_acb_offset_phase_control)
+                 stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control)
 
 
 def compile_in(main):
@@ -273,7 +279,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              publish_source, configure_sink, native_parent, native_group, native_controller_group, native_fixed_group,
              native_open_control, trace_member_hci, native_label_control, native_standard_create, native_incoming_control,
              local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
-             stock_acb_offset_phase_control=False):
+             stock_acb_offset_phase_control=False, stock_peer_schedule_control=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -322,6 +328,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
             symbols.extend(("hi3372_peer_apply_stock_acb_offset", "hi3372_pcm_acb_offset_record", "sle_set_acb_offset"))
         if stock_acb_offset_phase_control:
             symbols.append("hi3372_peer_stock_acb_offset_phase_retired")
+        if stock_peer_schedule_control:
+            symbols.extend(("hi3372_pcm_peer_schedule_record", "sle_set_peer_device_addr_with_type",
+                            "sle_clear_peer_device_addr_with_type"))
         for symbol in symbols:
             if not any(line.split()[-1:] == [symbol] for line in mapping.splitlines()):
                 raise ValueError(f"source-identity entry missing from the linked ACPU: {symbol}")
@@ -397,6 +406,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         manifest["livemic_acb_offset_requires_retired_controller_completion"] = not stock_acb_offset_phase_control
     if stock_acb_offset_phase_control:
         manifest["livemic_acb_offset_phase_control_after_native_timeout"] = True
+    if stock_peer_schedule_control:
+        manifest["livemic_peer_schedule_control"] = {"set": "0xfc20", "clear": "0xfc22", "type": 1, "group": 8}
     if native_incoming_control:
         manifest["native_incoming_open_control_309"] = True
         manifest["parent_pairing_initiator"] = "native-G-309"
@@ -443,10 +454,13 @@ if __name__ == "__main__":
                    help="apply the stock LiveMic RX raw offset 40 before the isolated 309 scan")
     p.add_argument("--stock-acb-offset-phase-control", action="store_true",
                    help="allow the isolated B2 phase control after verified native timeout retirement")
+    p.add_argument("--stock-peer-schedule-control", action="store_true",
+                   help="use the verified stock LiveMic address registration and retirement around protected OPEN")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
           a.configure_sink_309, a.native_parent_10ms, a.native_iso_group, a.native_controller_group,
           a.native_fixed_controller_group, a.native_open_control, a.trace_member_hci, a.native_label_control,
           a.native_standard_create_control, a.native_incoming_open_control, a.local_feature_control,
-          a.standard_fixed_controller_group, a.target_309_address, a.stock_acb_offset, a.stock_acb_offset_phase_control)
+          a.standard_fixed_controller_group, a.target_309_address, a.stock_acb_offset, a.stock_acb_offset_phase_control,
+          a.stock_peer_schedule_control)

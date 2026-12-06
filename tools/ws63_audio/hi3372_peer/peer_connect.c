@@ -2,6 +2,9 @@
 #ifdef HI3372_DISCOVER_SERVICES
 #include "peer_services.h"
 #endif
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+#include "peer_iso_group.h"
+#endif
 #include "audio_device_info.h"
 #include "sle_connection_manager.h"
 #include "soc_osal.h"
@@ -207,6 +210,16 @@ void hi3372_peer_connect_after_scan(bool scan_complete, uint32_t matched_slot)
         return;
     }
 #endif
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    if (!hi3372_peer_schedule_register(record.generation,target.addr)) {
+        irq=osal_irq_lock();
+        record.phase=REQUEST_REJECTED;
+        osal_irq_restore(irq);
+        hi3372_services_retire();
+        hi3372_peer_schedule_finish(record.generation,true);
+        return;
+    }
+#endif
     uint32_t rc = sle_connect_remote_device(&target);
     irq = osal_irq_lock();
     record.connect_rc = rc;
@@ -246,6 +259,9 @@ void hi3372_peer_connect_after_scan(bool scan_complete, uint32_t matched_slot)
 #ifdef HI3372_DISCOVER_SERVICES
             if (state == DISCONNECTED || state == REQUEST_REJECTED) hi3372_services_retire();
 #endif
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+            hi3372_peer_schedule_finish(record.generation,state==DISCONNECTED || state==REQUEST_REJECTED);
+#endif
             return;
         }
         osal_msleep(POLL_MS);
@@ -253,4 +269,7 @@ void hi3372_peer_connect_after_scan(bool scan_complete, uint32_t matched_slot)
     irq = osal_irq_lock();
     record.cleanup_timeout = record.phase == CANCELLING || record.phase == DISCONNECTING;
     osal_irq_restore(irq);
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    hi3372_peer_schedule_finish(record.generation,false);
+#endif
 }

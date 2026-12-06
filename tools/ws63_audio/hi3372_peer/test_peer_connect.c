@@ -19,6 +19,32 @@ static unsigned int calls, cancels, drops, denied, registered, slept_ms;
 static sle_connection_callbacks_t *observer;
 static const sle_addr_t other = {.addr = {2,0x63,0,0,0,1}};
 static const uint16_t channel = 0; /* A valid native connection ID. */
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+static bool reject_schedule, finished_quiet;
+static unsigned schedules, finishes, services_retired;
+
+void hi3372_services_init(sle_connection_callbacks_t *callbacks) {assert(callbacks);}
+bool hi3372_services_prepare(void) {return true;}
+void hi3372_services_up(uint32_t gen,uint16_t conn,const sle_addr_t *peer,sle_pair_state_t pair)
+{assert(gen==1 && conn==channel && peer && !pair);}
+void hi3372_services_down(void) {}
+void hi3372_services_observe(void)
+{
+    for (unsigned elapsed=0; elapsed<OBSERVE_MS && phase()==CONNECTED; elapsed+=POLL_MS) osal_msleep(POLL_MS);
+}
+void hi3372_services_retire(void) {++services_retired;}
+
+bool hi3372_peer_schedule_register(uint32_t gen,const uint8_t address[6])
+{
+    assert(gen==1 && ++schedules==1 && !memcmp(address,target.addr,6));
+    return !reject_schedule;
+}
+void hi3372_peer_schedule_finish(uint32_t gen,bool parent_quiet)
+{
+    assert(gen==1 && ++finishes==1);
+    finished_quiet=parent_quiet;
+}
+#endif
 
 unsigned int osal_irq_lock(void) {return 0;}
 void osal_irq_restore(unsigned int irq) {(void)irq;}
@@ -38,6 +64,9 @@ errcode_t sle_connection_register_callbacks(sle_connection_callbacks_t *c)
 }
 errcode_t sle_connect_remote_device(const sle_addr_t *addr)
 {
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    assert(schedules==1 && !reject_schedule);
+#endif
 #ifdef HI3372_NATIVE_PARENT_10MS
     assert(parent_requests==1);
 #endif
@@ -76,6 +105,10 @@ static void setup(enum scenario m)
     calls = cancels = drops = denied = registered = slept_ms = 0;
     mode = m;
     memset(&record, 0, sizeof(record));
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    schedules=finishes=services_retired=0;
+    reject_schedule=finished_quiet=false;
+#endif
 #ifdef HI3372_NATIVE_PARENT_10MS
     memset(&parent_record,0,sizeof(parent_record));
     parent_requests=reject_parent=0;
@@ -109,15 +142,25 @@ int main(void)
     assert(phase() == DISCONNECTED && record.slot == 3 && record.connected_generation == 1 && !record.conn_id);
     assert(record.connected == 1 && record.disconnected == 1 && drops == 1 && denied == 1 &&
            record.unmatched_callbacks == 2 && slept_ms == OBSERVE_MS);
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    assert(schedules==1 && finishes==1 && finished_quiet && services_retired==1);
+#endif
 #ifdef HI3372_NATIVE_PARENT_10MS
     assert(parent_record.generation==1 && parent_record.connection==0 && parent_record.role==SLE_LINK_ROLE_G);
     assert(!parent_record.set_rc && !parent_record.role_rc && parent_requests==1);
     setup(NORMAL);reject_parent=5;hi3372_peer_connect_after_scan(true, 3);
     assert(parent_record.set_rc==5 && parent_record.role_rc==UINT32_MAX && calls==0 && phase()==REQUEST_REJECTED);
 #endif
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    setup(NORMAL); reject_schedule=true; hi3372_peer_connect_after_scan(true,3);
+    assert(phase()==REQUEST_REJECTED && !calls && schedules==1 && finishes==1 && finished_quiet && services_retired==1);
+#endif
     setup(REFUSED); hi3372_peer_connect_after_scan(true, 0); assert(phase() == REQUEST_REJECTED && !drops && !slept_ms);
     setup(TIMEOUT); hi3372_peer_connect_after_scan(true, 0);
     assert(cancels == 1 && !drops && record.connect_timeout && record.cleanup_timeout && phase() == CANCELLING);
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    assert(finishes==1 && !finished_quiet && !services_retired);
+#endif
     observer->connect_state_changed_cb(7, &target, SLE_ACB_STATE_DISCONNECTED, 0, SLE_DISCONNECT_BY_CONNECT_TIMEOUT);
     assert(phase() == DISCONNECTED && !record.connected && record.cleanup_timeout);
     setup(LATE); hi3372_peer_connect_after_scan(true, 0);

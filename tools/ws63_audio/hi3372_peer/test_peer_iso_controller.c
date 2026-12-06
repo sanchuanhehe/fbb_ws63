@@ -75,6 +75,89 @@ static void exercise_offset(const char *name)
     assert(!hi3372_peer_apply_stock_acb_offset() && offset_calls==1);
 }
 #endif
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+enum { SCHEDULE_OK, SCHEDULE_API_ERROR, SCHEDULE_STATUS_ONLY, SCHEDULE_NO_RETIRE,
+       SCHEDULE_FOREIGN, SCHEDULE_TIMEOUT, SCHEDULE_BAD_WIRE, SCHEDULE_CLEAR_REJECTED,
+       SCHEDULE_PARENT_LIVE, SCHEDULE_GROUP_LIVE, SCHEDULE_BAD_GROUP };
+static unsigned schedule_case, schedule_set_calls, schedule_clear_calls;
+static uint8_t peer_set_node[28]={[4]=0x20,[5]=0xfc}, peer_clear_node[28]={[4]=0x22,[5]=0xfc};
+static uint8_t foreign_schedule_node[28]={[4]=0x20,[5]=0xfc};
+static const uint8_t schedule_addr[]={2,0x63,0,0,3,9};
+
+static uint32_t fixture_schedule_command(uint16_t group, uint8_t type, const sle_addr_t *peer, bool setting)
+{
+    assert(group==8 && type==1 && peer->type==SLE_ADDRESS_TYPE_PUBLIC);
+    assert(!memcmp(peer->addr,schedule_addr,sizeof(schedule_addr)));
+    uint8_t *node=setting?peer_set_node:peer_clear_node;
+    uint8_t body[]={2,0x63,0,0,3,9,1,0,8,0};
+    if (setting && schedule_case==SCHEDULE_API_ERROR) return 6;
+    __wrap_gle_hci_cmd_send_proc(node,body,sizeof(body),0);
+    if (setting && schedule_case==SCHEDULE_TIMEOUT) {
+        const uint8_t timeout[]={13,0,0x20,0xfc,0,0};
+        uint8_t raw[sizeof(timeout)];
+        memcpy(raw,timeout,sizeof(raw));
+        __wrap_gle_hci_command_remove(node,raw,sizeof(raw),0x102);
+        return 0;
+    }
+    uint8_t raw[]={2,0,4,0,node[4],0xfc,1,0};
+    if (setting && schedule_case==SCHEDULE_STATUS_ONLY) raw[0]=1;
+    if (!setting && schedule_case==SCHEDULE_CLEAR_REJECTED) raw[7]=6;
+    native_event_message event={.begin=raw,.end=raw+sizeof(raw)};
+    __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+    if (setting && schedule_case==SCHEDULE_NO_RETIRE) return 0;
+    if (setting && schedule_case==SCHEDULE_FOREIGN) node=foreign_schedule_node;
+    __wrap_gle_hci_command_remove(node,raw+4,4,0);
+    return 0;
+}
+
+uint32_t sle_set_peer_device_addr_with_type(uint16_t group,uint8_t type,const sle_addr_t *peer)
+{
+    ++schedule_set_calls;
+    return fixture_schedule_command(group,type,peer,true);
+}
+
+uint32_t sle_clear_peer_device_addr_with_type(uint16_t group,uint8_t type,const sle_addr_t *peer)
+{
+    ++schedule_clear_calls;
+    return fixture_schedule_command(group,type,peer,false);
+}
+
+static void exercise_schedule(const char *name)
+{
+    const char *cases[]={"schedule-ok","schedule-api-error","schedule-status-only","schedule-no-retire",
+                         "schedule-foreign","schedule-timeout","schedule-bad-wire","schedule-clear-rejected",
+                         "schedule-parent-live","schedule-group-live","schedule-bad-group"};
+    while (schedule_case<sizeof(cases)/sizeof(cases[0]) && strcmp(cases[schedule_case],name)) ++schedule_case;
+    assert(schedule_case<sizeof(cases)/sizeof(cases[0]));
+    bool ready=schedule_case==SCHEDULE_OK || schedule_case>=SCHEDULE_CLEAR_REJECTED;
+    assert(!hi3372_peer_schedule_register(0,schedule_addr));
+    assert(hi3372_peer_schedule_register(7,schedule_addr)==ready);
+    assert(!hi3372_peer_schedule_register(7,schedule_addr) && schedule_set_calls==1);
+    hi3372_peer_schedule_finish(8,true);
+    assert(!schedule_clear_calls);
+    if (schedule_case==SCHEDULE_BAD_GROUP) {
+        uint8_t set, member;
+        record.phase=GROUP_READY;
+        record.generation=7;
+        record.conn=1;
+        record.set=9;
+        assert(!hi3372_peer_iso_group_ids(7,1,&set,&member));
+        record.set=8;
+        assert(hi3372_peer_iso_group_ids(7,1,&set,&member) && set==8 && !member);
+        record.phase=GROUP_RETIRED;
+    }
+    if (schedule_case==SCHEDULE_GROUP_LIVE) record.phase=GROUP_PROGRAMMED;
+    const bool cleared=schedule_case==SCHEDULE_OK || schedule_case==SCHEDULE_STATUS_ONLY ||
+                       schedule_case==SCHEDULE_TIMEOUT || schedule_case==SCHEDULE_BAD_GROUP ||
+                       schedule_case==SCHEDULE_CLEAR_REJECTED;
+    hi3372_peer_schedule_finish(7,schedule_case!=SCHEDULE_PARENT_LIVE);
+    assert(schedule_clear_calls==cleared);
+    assert(peer_schedule.clear.success==(cleared && schedule_case!=SCHEDULE_CLEAR_REJECTED));
+    assert(peer_schedule.cleanup_blocked==(!cleared && schedule_case!=SCHEDULE_API_ERROR));
+    hi3372_peer_schedule_finish(7,false);
+    assert(schedule_clear_calls==cleared);
+}
+#endif
 #ifdef HI3372_NATIVE_INCOMING_CONTROL
 static bool incoming_role;
 static unsigned incoming_responses;
@@ -340,6 +423,16 @@ uint32_t sle_iso_register_callbacks(const native_iso_callbacks *table)
 }
 void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t length,uint32_t owner)
 {
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    if (command==peer_set_node || command==peer_clear_node) {
+        assert(length==10 && !owner);
+        uint8_t frame[15]={0xa1,((uint8_t *)command)[4],0xfc,10,0};
+        memcpy(frame+5,body,length);
+        if (schedule_case==SCHEDULE_BAD_WIRE) frame[5]^=1;
+        assert(__wrap_hci_data_send(frame,sizeof(frame))==0);
+        return;
+    }
+#endif
 #ifdef HI3372_STOCK_ACB_OFFSET
     if (command==offset_command) {
         assert(length==6 && !owner);
@@ -534,6 +627,12 @@ int main(int argc,char **argv)
     const char *cases[]={"ok","wrong-role","request-refused","set-timeout","foreign-completion",
                          "set-rejected","wrong-member","remove-rejected","no-retirement","wrong-profile-count"};
     assert(argc==2);
+#ifdef HI3372_STOCK_PEER_SCHEDULE
+    if (!strncmp(argv[1],"schedule-",9)) {
+        exercise_schedule(argv[1]);
+        return 0;
+    }
+#endif
 #ifdef HI3372_STOCK_ACB_OFFSET
     if (!strncmp(argv[1],"offset-",7)) {
         exercise_offset(argv[1]);
