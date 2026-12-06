@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 
 from compare_discovery import compare
+from coupler_rf import FANGGE_ADDRESS_ISOLATED_309, FANGGE_ADDRESS_ISOLATED_PAIR
+from observe_3372 import STANDARD_ADDRESS_ISOLATED_SIGNED
 from read_connection import decode, decode_services
 
 UNSET = 0xffffffff
@@ -63,11 +65,11 @@ def primary(s):
                 status=s["complete_status"], type=s["complete_type"], invalid=s["invalid"], ranges=ranges)
 
 
-def forward(s, c):
+def forward(s, c, *, expected_address=PEER):
     linked = (c["connected"] == 1 and c["register_rc"] == 0 and c["connect_rc"] == 0 and
               c["generation"] != 0 and c["connected_generation"] == s["generation"] == c["generation"] and
               c["conn_id"] == s["conn"] and c["pair_state_at_connect"] == s["initial_pair_state"] and
-              c["address_type"] == 0 and c["address_sdk"] == PEER)
+              c["address_type"] == 0 and c["address_sdk"] == expected_address)
     exchange = completion(s["exchange_events"], s["exchange_status"])
     pair = completion(s["paired"], s["pair_status"])
     auth = completion(s["authenticated"], s["auth_status"])
@@ -259,9 +261,14 @@ def summarize(trial, expected_image=SERVICE_IMAGE):
             not 0 <= creceipt["marker_seen_ns"] - marker["receipt_monotonic_ns"] <= 500_000_000 or
             not creceipt["marker_seen_ns"] <= creceipt["pmu_launch_ns"] < creceipt["record_capture_ns"]):
         raise ValueError("announcement marker does not identify this recorded observation window")
-    scan = compare(uart, sreceipt, raw["discovery"])
+    isolated = expected_image == STANDARD_ADDRESS_ISOLATED_SIGNED
+    installed_pair = (identity["image"], identity["package_sha256"])
+    if isolated != (installed_pair == FANGGE_ADDRESS_ISOLATED_PAIR):
+        raise ValueError("both sides must match the isolated 309 address trial")
+    address = FANGGE_ADDRESS_ISOLATED_309 if isolated else PEER
+    scan = compare(uart, sreceipt, raw["discovery"], expected_address=address)
     c = decode(raw["connection"])
-    client_result = forward(decode_services(raw["services"]), c)
+    client_result = forward(decode_services(raw["services"]), c, expected_address=address)
     server_result = reverse(uart[start:])
     ingress = responder(uart[start:], server_result)
     mtu = passive_mtu(uart[start:], server_result, client_result["exchange"], sreceipt["image"] == PASSIVE_MTU_IMAGE)

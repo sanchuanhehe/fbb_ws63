@@ -86,6 +86,12 @@ int main(void)
 {
     uint8_t bytes[] = {1,1,1,2,1,2,7,4,5,6,6,6,3,14,6,6,1,0,0,0,1,0,0,0,1,0,0,0};
     assert(hi3372_peer_candidate(0, target.addr, 0, bytes, sizeof(bytes)));
+    const uint8_t default_address[] = {2, 0x63, 0, 0, 0, 2};
+    const uint8_t isolated_address[] = {2, 0x63, 0, 0, 3, 9};
+    assert(hi3372_peer_candidate(0, default_address, 0, bytes, sizeof(bytes)) ==
+           (memcmp(target.addr, default_address, sizeof(default_address)) == 0));
+    assert(hi3372_peer_candidate(0, isolated_address, 0, bytes, sizeof(bytes)) ==
+           (memcmp(target.addr, isolated_address, sizeof(isolated_address)) == 0));
     assert(!hi3372_peer_candidate(1, target.addr, 0, bytes, sizeof(bytes)));
     assert(!hi3372_peer_candidate(0, other.addr, 0, bytes, sizeof(bytes)));
     assert(!hi3372_peer_candidate(0, target.addr, 1, bytes, sizeof(bytes)));

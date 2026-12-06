@@ -57,6 +57,11 @@ enum { ACQUIRED_SSAP=1,ACQUIRED_CATALOG=2,ACQUIRED_PROPERTIES=4,
 static unsigned attempt_acquired;
 static unsigned fault_control_retired;
 static unsigned pcm_watch;
+#ifndef WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES
+#define WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES 2,0x63,0,0,0,WS63_AUDIO_CONTROL_NODE
+#endif
+_Static_assert(sizeof((uint8_t[]){WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES})==6,
+    "SLE local address is six bytes");
 #ifdef WS63_AUDIO_DEVICE_CONNECT
 static uint8_t pcm_peer[6]; /* published once from a fresh stopped-scan candidate */
 #elif defined(WS63_AUDIO_DEVICE_SERVER_PEER_BYTES)
@@ -2403,7 +2408,7 @@ void ws63_audio_control_poll(void *unused)
         if(!catalog_submitted) {
 #endif
         if(!check(enable_status,"enable_callback") || !syncword_audit()) return;
-        sle_addr_t address={.type=0,.addr={2,0x63,0,0,0,WS63_AUDIO_CONTROL_NODE}};
+        sle_addr_t address={.type=0,.addr={WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES}};
         /* Application identity is local registration, not an advertised service. */
         sle_uuid_t app={.len=16,.uuid={0xb2,0x63,0x4a,0x17,0x62,0xc0,0x4f,0x9e,0x82,0x44,0x71,0xab,0x38,0x63,0,1}};
         ssap_exchange_info_t parameters={.mtu_size=251,.version=0x0101};
@@ -2463,7 +2468,7 @@ void ws63_audio_control_poll(void *unused)
             if(!check(sle_set_seek_param(&seek),"seek_parameters") || !check(sle_start_seek(),"seek_start")) return;
             stage=2;
         } else {
-            sle_addr_t own={.type=0,.addr={2,0x63,0,0,0,WS63_AUDIO_CONTROL_NODE}};
+            sle_addr_t own={.type=0,.addr={WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES}};
             sle_announce_param_t announce={0}; announce.own_addr=own; announce.announce_handle=1;
             announce.announce_mode=SLE_ANNOUNCE_MODE_CONNECTABLE_SCANABLE; announce.announce_gt_role=audio_control_announce_role();
             announce.announce_level=SLE_ANNOUNCE_LEVEL_NORMAL; announce.announce_channel_map=7;

@@ -11,7 +11,7 @@ LOCAL = re.compile(rb"^\[AUDIODISC\] LOCAL type=(\d+) address=([0-9a-f]{12}) "
                    rb"announce=([0-9a-f]+) response=([0-9a-f]*) irq=0\r?$", re.M)
 
 
-def compare(uart, observation, snapshot):
+def compare(uart, observation, snapshot, *, expected_address="026300000002"):
     scan = decode(snapshot)
     if scan["header"]["version"] != 2:
         raise ValueError("native seek callback snapshot v2 required")
@@ -34,7 +34,7 @@ def compare(uart, observation, snapshot):
     result["source_address_sdk"] = addr.decode()
     info = public_information([bytes.fromhex(v.decode()) for v in (announce, response)])
     result["public_information"] = info
-    if (int(addr_type) != 0 or addr != b"026300000002" or
+    if (int(addr_type) != 0 or addr.decode() != expected_address or
             not {0x0605, 0x0606}.issubset(info["services"]) or info.get("streams") != (1, 1, 1)):
         result["verdict"] = "advertiser differs from the frozen audio endpoint"
         return result

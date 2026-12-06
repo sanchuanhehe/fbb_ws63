@@ -70,7 +70,11 @@ static void observe_native_parent_role(void)
 
 /* This product's SDK reports the address in array order. One local attempt per boot;
  * callbacks have neither attempt IDs nor the peer's local generation. */
-static const sle_addr_t target = {.type = SLE_ADDRESS_TYPE_PUBLIC, .addr = {2, 0x63, 0, 0, 0, 2}};
+#ifndef HI3372_TARGET_309_BYTES
+#define HI3372_TARGET_309_BYTES 2, 0x63, 0, 0, 0, 2
+#endif
+_Static_assert(sizeof((uint8_t[]){HI3372_TARGET_309_BYTES}) == 6, "SLE peer address is six bytes");
+static const sle_addr_t target = {.type = SLE_ADDRESS_TYPE_PUBLIC, .addr = {HI3372_TARGET_309_BYTES}};
 
 static bool target_address(uint8_t type, const uint8_t *address)
 {

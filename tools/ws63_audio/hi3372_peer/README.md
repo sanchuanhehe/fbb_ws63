@@ -25,7 +25,7 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/hci_mailbox_evi
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
 
-`audit_controller_open.py --include-xts --host-group-completion` 另在 bmic 的 `hci_ingress` 输出固定签名镜像中的 IPC 77 接收回调、HCI 类型 `0xa1` 分派、ISO 描述项和成功解包后的 ROM 消息号。该项离线读取，不访问设备。要在已冻结的两板控制试验中查看运行期 AP2 状态，可在已使用 `--service-elf` 和 `--announcer-trial` 的 `observe_3372.py` 命令增加 `--bcpu-status-window`。它复用原有的一次正常复位，在主核恢复运行后对 AP2 采样 24 次，结果进 `observed-3372/normal-restart.log`；无需额外复位或烧录。状态读数本身不表示已执行 HCI 指令。
+`audit_controller_open.py --include-xts --host-group-completion` 另在 bmic 的 `hci_ingress` 输出固定签名镜像中的 IPC 77 接收回调、HCI 类型 `0xa1` 分派、ISO 描述项和成功解包后的 ROM 消息号。该项离线读取，不访问设备。要在已冻结的两板控制试验中查看运行期 AP2 状态，可在已使用 `--service-elf` 和 `--announcer-trial` 的 `observe_3372.py` 命令增加 `--bcpu-status-window`。它复用原有的一次正常复位，在主核恢复运行后对 AP2 采样 24 次，结果进 `observed-3372/normal-restart.log`。状态读数本身不表示已执行 HCI 指令。
 
 ## 实板发现入口
 
@@ -106,6 +106,8 @@ python3 tools/ws63_audio/hi3372_peer/read_connection.py <connection-record.bin>
 沿用 r4 的原生扫描所有者。设备使能前仅注册一次连接回调表。启动与停止扫描均须收到成功回调，已接收的报告全部静止、无溢出。仅当同一份完整 native report 包含 309 的 public 地址（SDK 顺序 `026300000002`）、0605、0606 和表 89 的基线双向用途时发起连接。用共享的标准 TLV 解析器处理字段顺序、容量、保留及冲突检查。该目标当前将这些信息放在同一份广播，扫描响应另含名称。表 89 只用来选出目标，PCM 能力仍待 SSAP 查询。
 
 `sle_srv_cm.c.obj` SHA-256 为 `89bcbab6edc36d53308beedc2fe34d30573d310c2506eee053cbe554961cc59c`。其中 `sle_connection_register_callbacks+0x30` 至 `+0x3e` 复制 72 字节回调表。`sle_connect_remote_device+0x76` 调用正常连接请求 `sapi_gle_connection_request`。`sle_create_connection_cancel+0x12` 调用 `sapi_gle_connection_cancel`。注册函数、连接状态与配对请求槽的布局按本机库校验。连接适配使用同版公开 `sle_connection_manager.h`，输入哈希记录在 manifest。已接连接的配对请求返回 SDK 的 REJECT，本候选没有创建、遗忘绑定或写密钥的入口。
+
+同址隔离试验中，WS63 的已知对端服务端构建增加 `--device-server-address 026300000309`，方格同一构建增加 `--target-309-address 026300000309`。两端采用 SDK 字节顺序。旧地址仍为默认值。方格在扫描筛选、连接、回调和断开中共用新地址。独立分析器只对已固定签名的两端组合接受该地址。构建和离线验证不操作设备。部署分别复用 309 应用烧录与整区读回、方格 P2 签名加载器和前任完整 B4 读回。
 
 每次启动只允许一次本地代次 1。5 秒内未收到已连接回调则发出取消请求。正常连接保留 1 秒再请求断开，远端先断立即结束。SDK 回调没有尝试代次，按单个已发起事务、实际地址及回调中的连接号匹配，其中连接号 0 有效。取消后来的同地址已连接回调立即触发一次断开。取消或断开 2 秒仍未收到断开回调时，保留未确认状态、回调所有权和时间超差，禁止下一次尝试。该记录不授予鉴权、PCM 或资源退休通过。
 

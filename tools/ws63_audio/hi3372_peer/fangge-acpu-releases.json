@@ -126,5 +126,12 @@
     "preserve_predecessor_window": true,
     "signed_bytes": 1164960,
     "signed_sha256": "fa6622b825aee46b6bff1c381d1c09f2a4cb589fa76bdccc362a7df1d0b09940"
+  },
+  "standard-fixed-address-isolated-309": {
+    "predecessor": "standard-fixed-309-r1",
+    "predecessor_window_sha256": "193f041a506b10961adc38a4b83cb11a07e5bcebd5ce04f2077419ff88b76b01",
+    "preserve_predecessor_window": true,
+    "signed_bytes": 1164960,
+    "signed_sha256": "b4b28896cb6c1129f2d7259ab7179b1bb9aba137110355a66a558fdc6697ae95"
   }
 }

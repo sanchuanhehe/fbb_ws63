@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -28,7 +29,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           capabilities=False, configure=False, publish_source=False, configure_sink=False, native_parent=False,
           native_group=False, native_controller_group=False, native_fixed_group=False, native_open_control=False,
           trace_member_hci=False, native_label_control=False, native_standard_create=False, native_incoming_control=False,
-          local_feature_control=False, standard_fixed_group=False):
+          local_feature_control=False, standard_fixed_group=False, target_309_address=None):
     if native_incoming_control and (native_label_control or native_standard_create or trace_member_hci):
         raise ValueError("incoming OPEN cannot run the outgoing member or label test")
     native_label_control = native_label_control or native_standard_create
@@ -48,6 +49,11 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
     capabilities = capabilities or configure
     discover = discover or capabilities
     connect_309 = connect_309 or discover
+    if target_309_address is not None:
+        if (not connect_309 or not re.fullmatch('[0-9a-fA-F]{12}', target_309_address) or
+                target_309_address.lower() in ('000000000000', 'ffffffffffff', 'eeef339b8d5c')):
+            raise ValueError('target 309 address must be a distinct public peer in SDK array order')
+        target_309_address = target_309_address.lower()
     if local_feature_control and (connect_309 or ssap_db or host_sdu):
         raise ValueError("local feature control requires the standalone radio owner")
     if output.is_relative_to(sdk) or sdk.is_relative_to(output):
@@ -126,6 +132,10 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
             for source in ("peer_capabilities.c", "peer_configure.c"):
                 add_at(main / source, '#include "peer_configure.h"',
                        '#define HI3372_CONFIGURE_SINK 1\n#include "peer_configure.h"')
+        if target_309_address:
+            initializer = ', '.join(f'0x{byte:02x}' for byte in bytes.fromhex(target_309_address))
+            add_at(main / 'peer_connect.c', '#include "peer_connect.h"',
+                   f'#define HI3372_TARGET_309_BYTES {initializer}\n#include "peer_connect.h"')
         if native_parent:
             add_at(main / "peer_connect.c", '#include "peer_connect.h"',
                    '#define HI3372_NATIVE_PARENT_10MS 1\n#include "peer_connect.h"')
@@ -215,7 +225,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
                  publish_source, configure_sink, native_parent, native_group, native_controller_group,
                  native_fixed_group, native_open_control, trace_member_hci, native_label_control, native_standard_create,
-                 native_incoming_control, local_feature_control, standard_fixed_group)
+                 native_incoming_control, local_feature_control, standard_fixed_group, target_309_address)
 
 
 def compile_in(main):
@@ -248,7 +258,7 @@ def compile_in(main):
 def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, discover, capabilities, configure,
              publish_source, configure_sink, native_parent, native_group, native_controller_group, native_fixed_group,
              native_open_control, trace_member_hci, native_label_control, native_standard_create, native_incoming_control,
-             local_feature_control=False, standard_fixed_group=False):
+             local_feature_control=False, standard_fixed_group=False, target_309_address=None):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -334,6 +344,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         "native_discovery_header": sha(copied / "sle_device_discovery.h"),
         "overlay": {str(p.relative_to(HERE)): sha(p) for p in sources}}
     manifest["connect_309"] = connect_309
+    if connect_309:
+        manifest["target_309_address_sdk_order"] = target_309_address or "026300000002"
     manifest["discover_services_309"] = discover
     if local_feature_control:
         manifest["local_features_dli"] = "0x0403"
@@ -377,6 +389,8 @@ if __name__ == "__main__":
     p.add_argument("--ssap-db", action="store_true", help="link the pinned standard SSF database adapter")
     p.add_argument("--host-sdu", action="store_true", help="link the pinned Host DLI SDU adapter")
     p.add_argument("--connect-309", action="store_true", help="connect once to the observed standard WS63 309 endpoint")
+    p.add_argument("--target-309-address", metavar="12HEX",
+                   help="address of the isolated test peer, six bytes in SLE SDK array order")
     p.add_argument("--discover-services-309", action="store_true", help="enable native pairing and remote primary-service discovery after connection")
     p.add_argument("--read-capabilities-309", action="store_true", help="read authenticated AP and PCM capabilities on the discovered peer")
     p.add_argument("--configure-source-309", action="store_true", help="discover and configure the authenticated peer's selected PCM source")
@@ -407,4 +421,4 @@ if __name__ == "__main__":
           a.configure_sink_309, a.native_parent_10ms, a.native_iso_group, a.native_controller_group,
           a.native_fixed_controller_group, a.native_open_control, a.trace_member_hci, a.native_label_control,
           a.native_standard_create_control, a.native_incoming_open_control, a.local_feature_control,
-          a.standard_fixed_controller_group)
+          a.standard_fixed_controller_group, a.target_309_address)

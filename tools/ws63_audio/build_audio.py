@@ -1212,6 +1212,8 @@ def main():
     p.add_argument('--query-responder',action='store_true',help='serve a single known client without reciprocal service discovery')
     p.add_argument('--device-server-peer',metavar='12HEX',
                    help='known public peer for --device-server, six bytes in SLE SDK array order')
+    p.add_argument('--device-server-address',metavar='12HEX',
+                   help='local address of the isolated known-peer test server, six bytes in SLE SDK array order')
     p.add_argument('--device-connect',action='store_true',help='single boot control-node1 client: standard candidate discovery -> actual connection -> real peer capabilities; no PCM configuration or safe reopen claim')
     p.add_argument('--device-discovery',action='store_true',help='radio-only standard discovery campaign; requires baseline service database/Host owner; no connection, pairing or PCM')
     p.add_argument('--peer-discovery',action='store_true',help='bound real SSAP dynamic AP/group/capability read campaign; fixed peer connection, no configure/open/PCM')
@@ -1316,11 +1318,17 @@ def main():
         p.error('secure known-peer queries require --query-native-auth')
     if a.query_responder and not (a.device_server and a.device_server_peer):
         p.error('--query-responder requires --device-server and an explicit public --device-server-peer')
+    if a.device_server_address is not None:
+        if not (a.device_server and a.device_server_peer and re.fullmatch('[0-9A-Fa-f]{12}', a.device_server_address)):
+            p.error('--device-server-address requires a known-peer server and six hex bytes in SDK order')
+        a.device_server_address=a.device_server_address.lower()
+        if a.device_server_address in ('000000000000','ffffffffffff'):
+            p.error('--device-server-address must identify a local public device')
     if a.device_server_peer is not None:
         if not a.device_server or not re.fullmatch('[0-9A-Fa-f]{12}', a.device_server_peer):
             p.error('--device-server-peer requires --device-server and exactly six hex bytes in SDK order')
         a.device_server_peer=a.device_server_peer.lower()
-        if a.device_server_peer in ('000000000000','ffffffffffff','026300000002'):
+        if a.device_server_peer in ('000000000000','ffffffffffff',a.device_server_address or '026300000002'):
             p.error('--device-server-peer must identify a remote public device')
     if a.pcm_tx_clock_fallback and not (a.pcm_body_periodic and a.pcm_source_owner and a.pcm_rx_controller_clock and
             not a.pcm_rx_last_good and not a.pcm_tx_controller_first):
@@ -1981,6 +1989,7 @@ def main():
     env['WS63_AUDIO_QUERY_RESPONDER']=str(int(a.query_responder))
     env['WS63_AUDIO_DEVICE_SERVER']=str(int(a.device_server))
     env['WS63_AUDIO_DEVICE_SERVER_PEER']=a.device_server_peer or ''
+    env['WS63_AUDIO_DEVICE_SERVER_ADDRESS']=a.device_server_address or ''
     env['WS63_AUDIO_PEER_DISCOVERY']=str(int(dynamic_peer))
     env['WS63_AUDIO_PEER_SESSION']=str(int(a.peer_session))
     env['WS63_AUDIO_PCM_PENDING_START_RX']=str(int(a.pcm_pending_start_rx))
@@ -2968,6 +2977,7 @@ def main():
         'query_responder_primary_observation_version':2 if a.query_responder else 0,
         'device_server_version':2 if a.device_server else 0,
         'device_server_peer_sdk_order':(a.device_server_peer or '026300000001') if a.device_server else None,
+        'device_server_address_sdk_order':(a.device_server_address or '026300000002') if a.device_server else None,
         'native_ssap_handoff_version':2*int(bool(a.control_node)),
         'device_connect_version':2 if a.device_connect else 0,
         'pcm_body_transport_version':(2 if a.pcm_body_periodic else 1) if a.pcm_body_transport else 0,
