@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from audit_radio_reference import HI3372_CONTROLLER_PIN, ROOT, image_segments, section_bytes, sha
+from firmware_equivalence import allocated_bytes
 from observe_3372 import CODE_INFO, LOCAL_FEATURES_SIGNED, local_features_record
 
 
@@ -641,6 +642,19 @@ def inspect_bmic_vendor_response_states(image, symbols, group):
         0x557bc: '03158501130505f69319050193d909014e85b93daa8437053900b3e5a900370504001305f516efb0a360',
         0x51c96: '0149130a2015ab042403',
         0x51cac: '0345255069fd03d52901e31a45fd',
+        0x51c3e: '1d2019cd2a840355c54fef208bc309c92a290b14054b2a281305e5ea13351500a098',
+        0x51c6c: '0821652119cd8345850291c930206398c50003456502136525000b1305032d45209b3d45209b',
+        0x51cc4: '03c5594f69d19385c90703c685fb6395ca009021058a11e67d159385c50475f55db7',
+        0x5253c: '0821e13e0e192a848d4503c9f4001219a3032503',
+        0x52af0: '4e859934',
+        0x53738: '83c5850291c120992316c40432880d460c2593f5050291c10546ef024031',
+        0x53a66: '2303c4021218aa83',
+        0x53844: '4a85ce852686ed3503c5590283451100835621004a86ef10b054',
+        0x5571a: '052593051015130660455685993613858a019305b00213067045353e0144',
+        0x5573a: 'd12bef02c0569385bb23efe05aa44a85eff04fc52a8409c5',
+        0x55cc0: '37053900b70504003365a9001386a514aa856fa0c331',
+        0x551e2: '40984a258d3601452098',
+        0x55204: '8355450c81e50345651b15c903c504500b020522ef00d036930520151306203626859920ef02d02d130630368120',
         0x51f76: '268502c402c202c0ed312a844e85a285ef20545f19c4',
         0x52060: 'c099ad452a89ef205451',
     }
@@ -675,6 +689,10 @@ def inspect_bmic_vendor_response_states(image, symbols, group):
     actions = dict(struct.iter_unpack('<II', image.read(0x9c44, 32)))
     if actions != {0x12805: 0x557b8, 0x12806: 0x55900, 0x8001e: 0x6ede0, 0x4016f: 0x5595a}:
         raise ValueError('unverified bmic member accept state actions')
+    scheduled_count, scheduled_base = states[0x151]
+    scheduled = dict(struct.iter_unpack('<II', image.read(scheduled_base, scheduled_count * 8)))
+    if scheduled.get(0x4014a) != 0x551e2 or scheduled.get(0x80003) != 0x551ec:
+        raise ValueError('unverified bmic scheduled-member completion actions')
     label_actions = {row['state']: row['actions']['0x12810'] for row in group['states']
                      if '0x12810' in row['actions']}
     if (label_actions != {0x14a: 0x51f60, 0x14b: 0x51f60, 0x14c: 0x51f60} or
@@ -702,10 +720,21 @@ def inspect_bmic_vendor_response_states(image, symbols, group):
                      event_post=0x55630, next_member_state=0x153, transition=0x55688,
                      timer_message=0x4016f, timer_raw=500),
         member_accept=dict(fsm_type=0x39, table=getter, state=0x153,
-                           actions={f'0x{msg:05x}': address for msg, address in actions.items()}),
+                           actions={f'0x{msg:05x}': address for msg, address in actions.items()},
+                           accept_status_is_separate=True, scheduled_state=0x151,
+                           direct_start_call=0x5574a, deferred_registration=0x5571a,
+                           ready_message=0x4014a, ready_action=0x551e2,
+                           native_event_message=0x80003, native_event_transition=0x55226,
+                           ready_state=0x152),
         label_update=dict(group_actions=label_actions, requires_selected_member_state=0x152,
                           state_check=0x51cb2, fallback_action=0x52060, fallback_raw_status=11,
-                          b4_message=0x40165, b4_dispatch=0x6aa28),
+                          b4_message=0x40165, b4_dispatch=0x6aa28,
+                          gate=dict(group_type_offset=38, local_fixed_group_type=0,
+                                    eligible_group_types=[1, 3], group_member_count_offset=40,
+                                    remote_group_type_store=0x53a66,
+                                    requires_active_parent_state=0x4b, update_flag_offset=1282,
+                                    member_slot_count_offset=1269, member_slot_identity_offset=52,
+                                    member_slot_valid_offset=124, member_slot_stride=76)),
         initiator_instant=dict(registered_at=0x54e2c, callback=0x54d94, member_probe=0x54dac,
                                required_member_state=0x151, zero_operand_state=0x152,
                                nonzero_operand_schedule=0x54b9e, operand_mask=0x3fffffff),
@@ -932,6 +961,54 @@ def inspect_bmic_vendor_event_contract(image):
                 sed_layout=dict(base=0x59810000, bank_offset_word=0x92c, stride=228, cleared_bytes=226))
 
 
+def inspect_bmic_vendor_envelope(image, descriptors, pre_descriptors):
+    """Verify the header prepared for the protected transmit node, before RF."""
+    witnesses = {
+        0x79e4: '14d60700',  # scheduled LLCP preparation callback in the signed table
+        0x520cc: '01462a84b13a1305400b2210a28513d6890108a00385040028b00305794f48a0',
+        0x34b44: 'ef501703c164fd14630e950003c529009305200b6302b402838539002b25b510110521a8',
+        0x34b68: '2285ef509705630c95002a842d2011c903c529000d052310a9000545209a0145209a22858145ef5057012310a90075152381a900ddb7c0982a8413056100efe03cc52b758506483113551548',
+        0x7d630: '29905bc58401838514002b25b510a685289213052100ef704bcf35cd',
+        0x7d65a: '832ac50003552100ef50f8b023a4aa003dc50356210085454e85',
+    }
+    for address, expected in witnesses.items():
+        code = bytes.fromhex(expected)
+        if image.read(address, len(code)) != code:
+            raise ValueError(f'unverified bmic vendor transmit envelope at {address:#x}')
+    if (descriptors.get('0x00b4') != dict(total_length_field=10, raw_flags='003800') or
+            '0x00b4' in pre_descriptors or any(pre_descriptors.get(f'0x{op:04x}') != row for op, row in (
+                (0xb0, dict(total_length_field=242, raw_flags='003800')),
+                (0xb2, dict(total_length_field=10, raw_flags='003800'))))):
+        raise ValueError('unverified bmic vendor envelope descriptors')
+    return dict(program_llcp=0x7d614, length_routine=0x34b3a,
+                b0=dict(length_field_bytes=2, header_bytes=4, variable_pre_descriptor=True),
+                b2=dict(length_field_bytes=1, header_bytes=3, variable_pre_descriptor=True),
+                b4=dict(constructor=0x5209c, constructor_length_byte=0, total_length=10,
+                        normalized_length_byte=7, normalization_store=0x34b98))
+
+
+def inspect_ws63_vendor_baseline(elf):
+    """Check the fixed native ACB composer in the deployed 309 comparison."""
+    pin = '8ed4d0d05a70645124d66b18515129d8388acaeab79c21058c1aed301f0d2760'
+    image = elf.read_bytes()
+    if sha(image) != pin:
+        raise ValueError('expected the deployed 309 vendor comparison ELF')
+    witnesses = {
+        0x339c6a: '653fc167fd172a846316f50026857bceffa805a0',
+        0x339c86: '5b1485063c205285f517fca8',
+        0x339ca2: '28207beecfdb',
+        0x339cec: 'b707180083d647282c207bdedff0',
+    }
+    for address, code in witnesses.items():
+        data = bytes.fromhex(code)
+        if allocated_bytes(image, address, len(data)) != data:
+            raise ValueError(f'unverified WS63 ACB transmit at {address:#x}')
+    return dict(elf_sha256=pin, program_llcp=0x339c50, unknown_opcode_freed=0x339c78,
+                descriptor_length_offset=2, length_subtraction=3, length_store=0x339c90,
+                em_copy=0x339cf6, b0_required_length=56, b0_fixed_descriptor_length=60,
+                b0_fixed_descriptor_produces=57, normal_b4_capture_length=7)
+
+
 def audit_profile(root, profile):
     sdk, variant, image_hash, symbols_hash = PROFILES[profile]
     base = root / sdk
@@ -961,6 +1038,7 @@ def audit_profile(root, profile):
         result['vendor_crc'] = inspect_bmic_vendor_crc(image)
         result['vendor_label_timing'] = inspect_bmic_vendor_label_timing(image)
         result['vendor_event_contract'] = inspect_bmic_vendor_event_contract(image)
+        result['vendor_envelope'] = inspect_bmic_vendor_envelope(image, result['descriptor'], result['pre_descriptor'])
     return result
 
 
@@ -979,6 +1057,8 @@ def main():
                    help='check the pinned Host retry command against the bmic A1 descriptor lookup')
     p.add_argument('--livemic-peer-schedule', action='store_true',
                    help='audit the stock pre-connect peer registration and signed cache routes')
+    p.add_argument('--ws63-vendor-tx-elf', type=Path,
+                   help='compare the fixed ACB composer of the deployed 309 vendor comparison ELF')
     args = p.parse_args()
     try:
         names = ('bmic','standard','xts') if args.include_xts else ('bmic','standard')
@@ -1010,6 +1090,8 @@ def main():
             for profile in profiles.values():
                 candidate = profile['feature_data_candidate']
                 candidate['matches_archived_bmic_bitmap'] = candidate['raw'] == runtime['features']
+        if args.ws63_vendor_tx_elf:
+            report['ws63_vendor_tx_baseline'] = inspect_ws63_vendor_baseline(args.ws63_vendor_tx_elf)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         p.exit(1, f'{error}\n')
     print(json.dumps(report, indent=2))

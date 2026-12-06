@@ -521,13 +521,13 @@ def inspect_open_ingress(uart):
     return result
 
 
-def inspect_vendor_open_ingress(uart, station, open_state, *, expected_version=None):
+def inspect_vendor_open_ingress(uart, station, open_state, *, expected_version=None, receiver_role=1):
     """One protected parent and its received PDUs, before native validation."""
     scopes = ws63_events(uart, 'QUERY_VENDOR_OPEN_RX_SCOPE')
     rows = ws63_events(uart, 'QUERY_VENDOR_OPEN_RX')
     result = dict(complete=False, outcome='vendor_capture_unverified', scopes=scopes, records=[],
                   native_acceptance_proven=False, rf_proven=False)
-    if len(scopes) != 1 or not station or not open_state.get('ssap_open'):
+    if len(scopes) != 1 or not station or not open_state.get('ssap_open') or receiver_role not in (0, 1):
         return result
     scope = scopes[0]
     version = scope.get('version')
@@ -535,13 +535,14 @@ def inspect_vendor_open_ingress(uart, station, open_state, *, expected_version=N
     packet_limit = 64 if version == '2' else 59
     parent = dict(generation=str(station['generation']), acb=scope.get('acb'), irq='0')
     protection = str(0x0f00)
+    role = str(receiver_role)
     order = ('LLCP_BOUND', 'QUERY_NATIVE_AUTH_READY', 'QUERY_NATIVE_OPEN_ARMED', 'QUERY_VENDOR_OPEN_RX_SCOPE')
     observed = [(tag, row) for line in uart.splitlines() for tag in order for row in ws63_events(line, tag)]
     if (not re.fullmatch(r'[0-9]+', parent['acb'] or '') or
             [tag for tag, _ in observed] != list(order) or
             not all(all(row.get(k) == v for k, v in parent.items() if k != 'irq' or tag != 'LLCP_BOUND')
                     for tag, row in observed) or
-            any(row.get('role') != '1' for _, row in (observed[0], observed[2])) or
+            any(row.get('role') != role for _, row in (observed[0], observed[2])) or
             any(observed[1][1].get(k) != v for k, v in dict(sealed='1', pair_seen='1', protection=protection).items()) or
             version not in ('1', '2') or (expected_version and version != expected_version) or
             scope.get('scope') != 'protected-parent-controller-entry' or
@@ -560,7 +561,7 @@ def inspect_vendor_open_ingress(uart, station, open_state, *, expected_version=N
             related = int.from_bytes(pdu[3:5], 'little')
         else:
             return result
-        expected = dict(parent, version=version, index=str(index), role='1', protection=protection,
+        expected = dict(parent, version=version, index=str(index), role=role, protection=protection,
                         peer=station.get('handoff_address'), length=str(len(pdu)), opcode=f'{opcode:04x}',
                         related=f'{related:04x}')
         header_size = 4 if opcode in (0xb0, 0xb1) else 3
@@ -571,7 +572,17 @@ def inspect_vendor_open_ingress(uart, station, open_state, *, expected_version=N
             return result
         result['records'].append(row)
     proposals = [r for r in result['records'] if r['opcode'] == '00b2' and r['length'] == '36']
-    replies = [r for r in result['records'] if r['opcode'] == '00b4']
+    replies = []
+    for row in result['records']:
+        if row['opcode'] != '00b4':
+            continue
+        pdu = bytes.fromhex(row['pdu'])
+        if len(pdu) != 10 or int.from_bytes(pdu[6:10], 'little') >= 1 << 30:
+            return dict(result, outcome='vendor_b4_envelope_unverified')
+        replies.append(dict(index=int(row['index']), group=pdu[3], label=pdu[4], slot=pdu[5],
+                            instant=int.from_bytes(pdu[6:10], 'little')))
+    if replies:
+        result['b4_entry_fields'] = replies
     if version == '2':
         precursors = [r for r in result['records'] if r['opcode'] == '00b0']
         single_member = [r for r in precursors if r['length'] == '60' and r['pdu'][66:68] == '01']

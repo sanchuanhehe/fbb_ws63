@@ -309,6 +309,31 @@ class TestNativeParent(unittest.TestCase):
         self.assertFalse(review(start+scope)['complete'])
         self.assertEqual(review(start+scope.replace(b'count=1', b'count=0'))['long_proposals'], 0)
 
+    def test_vendor_b4_entry_requires_normalized_fixed_shape_and_actual_receiver_role(self):
+        prefix = (b'[AUDIOCTRL] LLCP_BOUND acb=0 role=0 generation=7\n'
+                  b'[AUDIOCTRL] QUERY_NATIVE_AUTH_READY generation=7 conn=0 acb=0 pair_seen=1 sealed=1 protection=3840 irq=0\n'
+                  b'[AUDIOCTRL] QUERY_NATIVE_OPEN_ARMED generation=7 acb=0 role=0 irq=0\n'
+                  b'[AUDIOCTRL] QUERY_VENDOR_OPEN_RX_SCOPE version=2 generation=7 acb=0 count=1 '
+                  b'ignored=0 overflow=0 scope=protected-parent-controller-entry irq=0\n')
+
+        def review(pdu, role=0):
+            wire = bytes.fromhex(pdu)
+            row = (f'[AUDIOCTRL] QUERY_VENDOR_OPEN_RX version=2 index=0 generation=7 acb=0 role=0 peer_type=0 '
+                   f'peer=eeef339b8d5c reference=42 protection=3840 opcode=00b4 related=00b4 '
+                   f'length={len(wire)} pdu={wire.hex()} irq=0\n').encode()
+            return inspect_vendor_open_ingress(prefix+row, dict(generation=7, handoff_address='eeef339b8d5c'),
+                                               dict(ssap_open=True), expected_version='2', receiver_role=role)
+
+        normal = 'b4000708010220000000'
+        report = review(normal)
+        self.assertEqual(report['b4_entry_fields'], [dict(index=0, group=8, label=1, slot=2, instant=32)])
+        self.assertEqual(report['b4_received_at_309'], 1)
+        self.assertFalse(report['native_acceptance_proven'] or report['rf_proven'])
+        self.assertFalse(review(normal, role=1)['complete'])
+        self.assertFalse(review('b4000008010220000000')['complete'])
+        self.assertEqual(review('b40006080102200000')['outcome'], 'vendor_b4_envelope_unverified')
+        self.assertEqual(review('b4000708010220000040')['outcome'], 'vendor_b4_envelope_unverified')
+
     def test_vendor_v2_extended_envelope_and_prior_identity(self):
         start = (b'[AUDIOCTRL] LLCP_BOUND acb=0 role=1 generation=7\n'
                  b'[AUDIOCTRL] QUERY_NATIVE_AUTH_READY generation=7 acb=0 pair_seen=1 sealed=1 protection=3840 irq=0\n'

@@ -123,15 +123,45 @@ class ControllerOpenAuditTest(unittest.TestCase):
         self.assertEqual((report['b2_long']['internal_event'], report['b2_long']['event_bytes']), (0x30038, 6))
         self.assertEqual(report['b2_long']['next_member_state'], report['member_accept']['state'])
         self.assertEqual(report['member_accept']['actions']['0x12805'], 0x557b8)
+        self.assertEqual(report['member_accept']['ready_message'], 0x4014a)
+        self.assertEqual(report['member_accept']['native_event_transition'], 0x55226)
         self.assertEqual(report['label_update']['requires_selected_member_state'], 0x152)
         self.assertEqual(report['label_update']['fallback_raw_status'], 11)
+        gate = report['label_update']['gate']
+        self.assertEqual(gate['eligible_group_types'], [1, 3])
+        self.assertNotIn(gate['local_fixed_group_type'], gate['eligible_group_types'])
+        self.assertEqual(gate['requires_active_parent_state'], 0x4b)
         self.assertEqual(report['initiator_instant']['zero_operand_state'], 0x152)
         self.assertEqual(report['initiator_instant']['nonzero_operand_schedule'], 0x54b9e)
-        for address in (0x6b124, 0x5568e, 0x9c44, 0x51cb2, 0x52062, 0x786d4, 0x54dca, 0x54e1e):
+        for address in (0x6b124, 0x5568e, 0x9c44, 0x9c6c, 0x51cb2, 0x51c82, 0x52540,
+                        0x53a66, 0x55726, 0x55226, 0x52062, 0x786d4, 0x54dca, 0x54e1e):
             with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'unverified bmic'):
                 altered = bytearray(data)
                 altered[image.file_offset(address, 1)] ^= 1
                 audit.inspect_bmic_vendor_response_states(MappedImage(altered), symbols, group)
+
+    def test_pinned_bmic_normalizes_b4_but_preserves_wide_b0_length(self):
+        sdk, variant, pin, _ = audit.PROFILES['bmic']
+        path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        if not path.is_file() or audit.sha(data := path.read_bytes()) != pin:
+            self.skipTest('pinned bmic firmware unavailable')
+        image = MappedImage(data)
+        tables = audit.inspect_tables(image, {
+            key: audit.table_getter(image, addr) for key, addr in
+            audit.symbol_addresses((audit.SDK / sdk / audit.ROM_SYMBOLS).read_text()).items() if key != 'unknown'
+        })
+        descriptor, pre_descriptor = tables['descriptor'], tables['pre_descriptor']
+        report = audit.inspect_bmic_vendor_envelope(image, descriptor, pre_descriptor)
+        self.assertEqual(report['b4']['normalized_length_byte'], 7)
+        self.assertEqual(report['b0']['length_field_bytes'], 2)
+        wrong_b4 = {**descriptor, '0x00b4': dict(total_length_field=9, raw_flags='003800')}
+        with self.assertRaisesRegex(ValueError, 'descriptors'):
+            audit.inspect_bmic_vendor_envelope(image, wrong_b4, pre_descriptor)
+        for address in (0x520de, 0x34b64, 0x34b98, 0x7d646):
+            with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'transmit envelope'):
+                altered = bytearray(data)
+                altered[image.file_offset(address, 1)] ^= 1
+                audit.inspect_bmic_vendor_envelope(MappedImage(altered), descriptor, pre_descriptor)
 
     def test_pinned_bmic_radio_layout_requires_exact_instruction_witnesses(self):
         sdk, variant, pin, _ = audit.PROFILES['bmic']
