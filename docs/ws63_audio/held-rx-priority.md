@@ -679,6 +679,20 @@ PYTHONPATH=tools/ws63_audio python3 "$d/review-candidate.py" | cmp - "$d/round-r
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
 
+### 现有截止约束下的入口源领取对照
+
+对两轮各 3000 帧的 G305 第二段，使用同一次本地采样比较生成器与收集窗起点。原版起点相距 16104 µs，精简取钟候选为 16035 µs。生成完成至 Host 领取至少 1 ms 的次数分别为 174 和 440，平均 350.4 与 447.8 µs。到达领取入口时已经过期的帧分别为 12 和 301。分布来自全量计数，既有四条过期样本另存。这些同板分布不足以定位任务等待的成因，也没有物理跨板时钟误差上界。
+
+候选在已经准备完整 SDU 且标准会话、父连接和代次有效时，让正常 Host 任务尝试于入口 RX 前领取。复用已有 RX、播放截止、控制和所有权守卫。守卫拒绝时继续先做入口 RX，保留原有重试机会。成功时仅运行一次现有优先处理并执行入口 RX 一次。退场记录 `SOURCE_BEFORE_ROOT_RX` 只计候选路径调用成功，正式交付仍来自对端回调。默认构建关闭该选项，原缓存、credit、r1、2 ms 门槛及无线参数继续沿用。
+
+主机 ASan／UBSan 1754 项通过，当前环境关闭 LeakSanitizer。1948 项工具测试通过。节点 1／2 SDK 均已签名，签名 SHA-256 分别为 `689fc27d3b8697caae580a6b5343eec8245fd78e41ad5a3fbfdbbf7d4993bf0b` 和 `c5f8f89cad58a1235ab4b73159f7ce42aa272d1e4501c73f675983c28f57262d`。与 v3 实验相比，媒体和原生配置差异只有入口源领取开关。写前核对仍装在两板的精简取钟候选，资源静止且每板 1,773,568 B 应用整区匹配。冻结对照为 G305／T301 一轮，90 秒观测窗，两段各名义 30 秒源，无自动重试。实验和恢复入口位于 `artifacts/ws63-audio/before-root-source-20261206/`，正式交付与资源结果另记。
+
+```sh
+d=artifacts/ws63-audio/before-root-source-20261206
+PYTHONPATH=tools/ws63_audio python3 "$d/compare-origin.py" | cmp - "$d/origin-comparison.json"
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$d/host" --output-on-failure -R 'entry.*source|before_root'
+```
+
 ### 减少已留满样本后的 native TX 取钟
 
 对 `control-relay-held-notify-g305-20261206` 用现有 `source_distribution_evidence.py` 重放两代源的封存记录。两向账目按公开源提交、目标窗口下交和对端正式交付核对。`OTHER` 是接收准入记录的分类，未证明实际原因。

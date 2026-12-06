@@ -64,13 +64,55 @@ audio_result audio_service_session_body_task_service(unsigned boundary)
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_EARLY
 static unsigned claim_calls;
 static int claim_result;
+#ifdef WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX
+static unsigned claim_defer,claim_root_count;
+#endif
 int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
 {
-    assert(parent==generation && host_due && !order && entry_before && !irq && !depth);
+    assert(parent==generation && host_due && !order && !irq && !depth);
     ++claim_calls;
+#ifdef WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX
+    claim_root_count=entry_before;
+    if(claim_defer){--claim_defer;return 0;}
+#else
+    assert(entry_before);
+#endif
     if(claim_result>0)*host_due=20000;
     return claim_result;
 }
+#ifdef WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX
+static void before_root_claim_models(void)
+{
+    const unsigned before=entry_before,after=entry_after,calls=claim_calls;
+    unsigned ran;
+    order=0;prefer_entry=0;chosen=1;claim_result=1;expected_host_due=20000;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && ran && order==5);
+    assert(claim_calls==calls+1 && claim_root_count==before && entry_before==before &&
+        entry_after==after+1 && source_before_root_runs==1);
+
+    /* The same guard refused the first try. Root RX precedes the existing
+     * retry, even when the ready note becomes eligible during that service. */
+    order=0;claim_defer=1;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && ran && order==5);
+    assert(claim_calls==calls+3 && claim_root_count==before+1 && entry_before==before+1 &&
+        entry_after==after+1 && source_before_root_runs==1);
+
+    order=0;claim_result=0;chosen=0;expected_host_due=0;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && !ran && order==1);
+    assert(claim_calls==calls+5 && entry_before==before+2 && source_before_root_runs==1);
+    order=0;
+    assert(pcm_prepared_source_entry(0,&ran)==AUDIO_OK && !ran && !order);
+    assert(claim_calls==calls+5 && entry_before==before+3);
+
+    claim_result=AUDIO_E_STALE;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_E_STALE && !ran && !order);
+    assert(claim_calls==calls+6 && entry_before==before+3);
+    claim_result=1;expected_host_due=20000;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_E_STATE && !ran && order==1);
+    assert(entry_before==before+3 && entry_after==after+1 && source_before_root_runs==1);
+    claim_result=0;expected_host_due=0;
+}
+#else
 static void early_claim_models(void)
 {
     unsigned initial_before=entry_before,initial_after=entry_after,initial_claims=claim_calls,ran=99;
@@ -93,6 +135,7 @@ static void early_claim_models(void)
     assert(entry_before==initial_before+4 && claim_calls==initial_claims+3);
     claim_result=0;expected_host_due=0;
 }
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
 static void post_llcp_source_models(void)
 {
@@ -174,7 +217,11 @@ int main(void)
     prepared_entry_models();
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_EARLY
+#ifdef WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX
+    before_root_claim_models();
+#else
     early_claim_models();
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
     post_llcp_source_models();

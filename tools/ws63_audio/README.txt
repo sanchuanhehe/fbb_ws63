@@ -175,6 +175,12 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
   priority polls after retirement. The paired observer validates scope and
   counts. Build and analysis do not access the boards. Deployment uses the
   separately frozen application-range preflight, flash and control trial.
+  --pcm-claim-before-root-rx is a default-off comparison for the retained
+  periodic BODY, early Host claim and RX custody options. It uses the existing
+  claim guard before root RX and retains the normal receive-first retry when
+  refused. SOURCE_BEFORE_ROOT_RX is a cold boot-level count of exercised
+  priority polls; formal delivery is checked independently. The build and CTest
+  test_control_before_root_claim do not flash or reset hardware.
   Add --pcm-channel-tail-rx to that same source profile to check the held
   receive target after the normal channel poll and before the public core.
   Only due work enters the existing held-RX guard. The signed image audit

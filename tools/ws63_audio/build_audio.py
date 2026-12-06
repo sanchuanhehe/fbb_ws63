@@ -1277,6 +1277,7 @@ def main():
     p.add_argument('--pcm-source-prepare',action='store_true',help='prepare one current PCM ordinal in existing task scratch while a Host item holds custody')
     p.add_argument('--pcm-host-source-claim',action='store_true',help='allow the running Host to consume one prepared current PCM frame after normal receive service')
     p.add_argument('--pcm-host-source-early',action='store_true',help='try the same guarded Host claim immediately after root RX service')
+    p.add_argument('--pcm-claim-before-root-rx',action='store_true',help='try the existing guarded prepared-source claim before root RX; keep the original retry')
     p.add_argument('--pcm-source-after-llcp',action='store_true',help='retry the same guarded prepared-source claim after LLCP and bounded RX')
     p.add_argument('--pcm-system-nmi',action='store_true',
         help='30-second retained BODY only: capture raw system NMI, normal Idle feed and Host callback progress')
@@ -1376,6 +1377,7 @@ def main():
         allowed.add('pcm_source_prepare')
         allowed.add('pcm_host_source_claim')
         allowed.add('pcm_host_source_early')
+        allowed.add('pcm_claim_before_root_rx')
         allowed.add('pcm_source_after_llcp')
         allowed.add('pcm_system_nmi')
         allowed.add('pcm_channel_tail_rx')
@@ -1427,6 +1429,8 @@ def main():
         p.error('--pcm-host-source-claim requires the retained preparation and elevated-relay comparison')
     if a.pcm_host_source_early and not (a.pcm_host_source_claim and a.pcm_prepared_tx_first):
         p.error('--pcm-host-source-early requires --pcm-host-source-claim and --pcm-prepared-tx-first')
+    if a.pcm_claim_before_root_rx and not (a.pcm_body_periodic and a.pcm_host_source_early and a.pcm_rx_wake_drain):
+        p.error('--pcm-claim-before-root-rx requires BODY, --pcm-host-source-early and --pcm-rx-wake-drain for retained FIFO custody')
     if a.pcm_source_after_llcp and not (a.pcm_host_source_early and a.pcm_rx_after_llcp):
         p.error('--pcm-source-after-llcp requires --pcm-host-source-early and --pcm-rx-after-llcp')
     if a.pcm_system_nmi and not (a.pcm_body_periodic and a.pcm_secure and a.pcm_normal_stop and a.pcm_duration_ms==30000):
@@ -1885,6 +1889,7 @@ def main():
     env['WS63_AUDIO_PCM_SOURCE_PREPARE']=str(int(a.pcm_source_prepare))
     env['WS63_AUDIO_PCM_HOST_SOURCE_CLAIM']=str(int(a.pcm_host_source_claim))
     env['WS63_AUDIO_PCM_HOST_SOURCE_EARLY']=str(int(a.pcm_host_source_early))
+    env['WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX']=str(int(a.pcm_claim_before_root_rx))
     env['WS63_AUDIO_PCM_SOURCE_AFTER_LLCP']=str(int(a.pcm_source_after_llcp))
     env['WS63_AUDIO_PCM_CHANNEL_TAIL_RX']=str(int(a.pcm_channel_tail_rx))
     env['WS63_AUDIO_SYSTEM_NMI']=str(int(a.pcm_system_nmi))
@@ -2428,6 +2433,8 @@ def main():
         checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee) for caller,callee in edges}
         if not all(checks.values()):raise RuntimeError('early Host source call edge missing: '+str(checks))
         (out/'early-host-source-link-audit.json').write_text(json.dumps(dict(version=1,checks=checks),indent=2)+'\n')
+    if (b'SOURCE_BEFORE_ROOT_RX version=1 ' in raw.read_bytes())!=a.pcm_claim_before_root_rx:
+        raise ValueError('claim-before-root retirement record mismatch')
     if a.pcm_rx_entry:
         edges=((('ws63_audio_control_poll','audio_service_session_body_task_service'),
                 ('audio_service_session_body_task_service','ws63_service_channel_body_task_service'),
@@ -3206,6 +3213,7 @@ def main():
         'pcm_source_prepare_version':int(a.pcm_source_prepare),
         'pcm_host_source_claim_version':int(a.pcm_host_source_claim),
         **({'pcm_host_source_early_version':1} if a.pcm_host_source_early else {}),
+        **({'pcm_claim_before_root_rx_version':1} if a.pcm_claim_before_root_rx else {}),
         'pcm_source_core_entry_version':int(a.pcm_body_restart and a.pcm_relay_source and a.pcm_post_phases and a.pcm_pre_tx_ingress and a.pcm_tx_only_flush),
         'pcm_timed_restart_version':int(a.pcm_timed_restart),
         'pcm_start_commit_version':int(a.pcm_session),

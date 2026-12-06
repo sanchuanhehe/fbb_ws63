@@ -1919,6 +1919,9 @@ static __attribute__((noinline)) int pcm_priority_pass(unsigned *ran,const uint6
 }
 #endif
 #ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
+#ifdef WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX
+static uint32_t source_before_root_runs;
+#endif
 /* One entry service in either order, same priority flush and its pre/post RX.
  * The preference cannot bypass any live session/STOP/security/resource checks. */
 #if defined(__GNUC__) && !defined(__clang__)
@@ -1932,6 +1935,16 @@ static int pcm_prepared_source_entry(unsigned parent_live,unsigned *ran)
     uint64_t host_due=0;
     audio_result r=parent_live?audio_pcm_endpoint_prepared_tx_first(generation,&preferred,&host_due):AUDIO_OK;
     if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX
+    unsigned claimed_before_root=0;
+    if(parent_live && !preferred) {
+        /* Reuse the claim's urgent-work/FIFO, RX, sink and live-lease guards.
+         * When they refuse, keep the root RX and its original retry below. */
+        int claimed=audio_pcm_endpoint_claim_prepared(generation,&host_due);
+        if(claimed<0)return claimed;
+        preferred=claimed_before_root=(unsigned)(claimed>0);
+    }
+#endif
     if(!preferred) {
         WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
         r=audio_service_session_body_task_service(0);if(r!=AUDIO_OK)return r;
@@ -1949,6 +1962,12 @@ static int pcm_prepared_source_entry(unsigned parent_live,unsigned *ran)
         }
 #endif
         int result=pcm_priority_pass(ran,flush_due);if(result<0)return result;
+#ifdef WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX
+        if(claimed_before_root) {
+            if(!*ran)return AUDIO_E_STATE;
+            if(source_before_root_runs!=UINT32_MAX)++source_before_root_runs;
+        }
+#endif
     }
     if(preferred)WS63_HOST_STAGE(WS63_STAGE_ROOT_RX);
     return preferred?audio_service_session_body_task_service(0):AUDIO_OK;
@@ -2127,6 +2146,9 @@ void ws63_audio_control_poll(void *unused)
     if(pcm_attached && stage==8) {
         unsigned priority_key=osal_irq_lock();
         unsigned parent_live=mailbox.connected && !mailbox.down;
+#if defined(WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX) && defined(WS63_AUDIO_PCM_RECOVERY)
+        parent_live=parent_live && !stop_requested;
+#endif
         osal_irq_restore(priority_key);
         int entry=pcm_prepared_source_entry(parent_live,&priority_ran);
         if(entry<0){fail("pcm_prepared_source_entry",(unsigned)entry);return;}
@@ -2975,6 +2997,10 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
         osal_printk("[AUDIOCTRL] SOURCE_AFTER_LLCP version=1 parent=%u checks=%u runs=%u saturated=%u scope=guarded-host-poll irq=0\r\n",
             generation,source_after_llcp.checks,source_after_llcp.runs,source_after_llcp.saturated);
+#endif
+#ifdef WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX
+        osal_printk("[AUDIOCTRL] SOURCE_BEFORE_ROOT_RX version=1 runs=%u scope=boot-level-guarded-host-polls irq=0\r\n",
+            source_before_root_runs);
 #endif
 #ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
         osal_printk("[AUDIOCTRL] CHANNEL_TAIL_RX version=1 parent=%u checks=%u attempts=%u saturated=%u scope=held-receive irq=0\r\n",
