@@ -48,6 +48,24 @@ extern unsigned list_size(const void *);
 extern int fsm_msg_save_to_tail_ext(void *,void *,uint32_t);
 extern int fsm_msg_restore_to_head_ext(void *,uint32_t,uint32_t);
 
+#ifdef WS63_AUDIO_VENDOR_B0_TX_LENGTH
+extern void em_wr(const uint8_t *source,unsigned length,unsigned offset,unsigned capacity);
+
+/* Only the pinned LLCP programmer calls this, with an owned queue message
+ * and a newly reserved EM buffer. The original copy is synchronous. */
+void ws63_vendor_b0_copy_to_em(uint8_t *source,unsigned length,unsigned offset,unsigned capacity)
+{
+    if(source && length==60 && capacity>=length && offset<=g_em_size && g_em_size-offset>=length &&
+       source[0]==0xb0 && !source[1] && source[2]==57 && !source[3] && source[33]==1) {
+        source[2]=56;
+        em_wr(source,length,offset,capacity);
+        source[2]=57;
+    } else {
+        em_wr(source,length,offset,capacity);
+    }
+}
+#endif
+
 #define LINKS 2u
 #define SLOTS 4u
 #define TOTAL (AUDIO_IOB_WIRE_MAX+3u)

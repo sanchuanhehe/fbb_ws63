@@ -17,6 +17,46 @@ static uint8_t env[2][300],host[2][32],lm[2][160],peer[2][6]={{1},{2}},table[46]
 _Alignas(4) uint8_t ws63_test_em[1024];
 uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_sed_offset=0;
+#ifdef WS63_AUDIO_VENDOR_B0_TX_LENGTH
+extern void ws63_vendor_b0_copy_to_em(uint8_t *,unsigned,unsigned,unsigned);
+static uint8_t llcp_copy_observed[60];
+static unsigned llcp_copy_calls,llcp_copy_length,llcp_copy_offset,llcp_copy_capacity;
+
+void em_wr(const uint8_t *source,unsigned length,unsigned offset,unsigned capacity)
+{
+    assert(source && length<=sizeof(llcp_copy_observed));
+    ++llcp_copy_calls;
+    llcp_copy_length=length;
+    llcp_copy_offset=offset;
+    llcp_copy_capacity=capacity;
+    memcpy(llcp_copy_observed,source,length);
+}
+
+static void vendor_b0_tx_length(void)
+{
+    uint8_t request[60]={0xb0,0,57,0,8,0,[33]=1,[59]=0x55};
+    uint8_t expected[60];
+    memcpy(expected,request,sizeof(expected));
+    expected[2]=56;
+    ws63_vendor_b0_copy_to_em(request,60,100,62);
+    assert(llcp_copy_calls==1 && llcp_copy_length==60 && llcp_copy_offset==100 && llcp_copy_capacity==62);
+    assert(memcmp(expected,llcp_copy_observed,60)==0);
+    expected[2]=57;
+    assert(memcmp(expected,request,60)==0);
+    ws63_vendor_b0_copy_to_em(request,60,100,59);
+    assert(llcp_copy_calls==2 && llcp_copy_capacity==59 && memcmp(request,llcp_copy_observed,60)==0);
+    ws63_vendor_b0_copy_to_em(request,60,975,62);
+    assert(llcp_copy_calls==3 && llcp_copy_offset==975 && memcmp(request,llcp_copy_observed,60)==0);
+    request[33]=2;
+    ws63_vendor_b0_copy_to_em(request,60,100,62);
+    assert(llcp_copy_calls==4 && memcmp(request,llcp_copy_observed,60)==0);
+    const uint8_t standard[10]={0x24,0,7,8,0};
+    memcpy(request,standard,sizeof(standard));
+    ws63_vendor_b0_copy_to_em(request,sizeof(standard),100,62);
+    assert(llcp_copy_calls==5 && llcp_copy_length==sizeof(standard) &&
+           memcmp(standard,llcp_copy_observed,sizeof(standard))==0);
+}
+#endif
 static unsigned lm_replaced,converter_calls,converter_invalid,hide_native_peer;
 static unsigned event_queries,lm_queries,sed_queries;
 static uint8_t sed_kind[2]={7,7};
@@ -1887,6 +1927,9 @@ static void vendor_context(void)
 #endif
 int main(int argc,char **argv)
 {
+#ifdef WS63_AUDIO_VENDOR_B0_TX_LENGTH
+    if(argc==2 && !strcmp(argv[1],"vendor-b0-tx-length")) { vendor_b0_tx_length();return 0; }
+#endif
 #ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
     if(argc==2 && !strcmp(argv[1],"features")) { feature_exchange_trace();return 0; }
     if(argc==2 && !strcmp(argv[1],"vendor-open")) { vendor_open_trace();return 0; }

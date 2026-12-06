@@ -1067,6 +1067,12 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controlle
   --ws63-vendor-tx-elf artifacts/ws63-audio/build-fangge-vendor-radio-2m-309-20261207/ws63-audio.elf
 ```
 
+#### 309 反向候选的 B0 四字节发送头
+
+隔离开关 `--vendor-b0-tx-length` 限定已鉴权、固定对端的 309 G 反向查询构建。重定位审计要求 `evt_task_gle_acb.c.obj` 只有一处对 `em_wr` 的引用，且位于原厂 `evt_task_gle_acb_prog_llcp` 的 `+0xcc`。候选只替换该调用。原消息仍由原厂队列持有，EM 分配和 TXPD 程序仍属原厂代码。在拥有合法 EM 范围、头为 `b0 00 39 00`、总长 60 B、单成员的条件下，适配器将字节 2 置为 `38` 供原厂同步复制，然后恢复源字节。其他形状按原参数直接复制。复核本机 ROM `0x137c02` 的参数交换及同步复制调用，保留原来三个长度／地址参数。
+
+SDK 签名与最终链接审计已通过，签名 SHA-256 `1550f85446d4aaebe020675b46bf45ee273e33ca5b41873b07ca255f3312f6d7`，ELF `e062247207c12ed7a7bc51fdea2640e086b003b8545d5855f6ba904596195977`。候选和完整复现命令在 `artifacts/ws63-audio/build-fangge-vendor-b0-tx-length-309-20261207/`。Clang ASan／UBSan 的四项 LLCP 用例覆盖修改与恢复、EM 边界、成员数、短标准包和原上下文。最初 ccache 在沙箱不可写，直接 GCC 随后命中未改动的转换及内建函数警告，日志均保留。实际 C 测试使用 EM 复制夹具。候选未部署，也未开放 B0 描述符和发布入口。现有 LLCP TX 身份快照是 59 B，接续须为受保护的 60 B B0 保留完整发送快照、实际 ACK 匹配和安全退休，再核对 B1、长 B2 及原厂 T 的正常 `0x2805/0x2810`。
+
 ### 同一固定组的标准成员创建对照
 
 已装的 Hi3372 bmic BT 镜像（`79ff4ed4…`）和同 SDK 标准版 BT 镜像（`c970f914…`）都包含标准 `0x2803` DLI 解包描述项，后者的描述项地址为 `0x747e0`。在两份镜像的已映射加载段中未找到字对齐的 `0x00012803`，同样的枚举能定位各自 `0x12812` 的多条处理项。该检索不覆盖 ROM 或运行时生成项。原厂 Host 的单播创建参数选择 0 时发送 `0x2812`。另一分支选择 1 时发送 `0x2816`，固定镜像里对应另一目的类型 `0x5f`，不能把该开关当作标准 `0x2803`。

@@ -181,6 +181,13 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
                     list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_QUERY_NATIVE_OPEN=1)
                     set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_llcp.c
                         APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_NATIVE_OPEN=1)
+                    if("$ENV{WS63_AUDIO_VENDOR_B0_TX_LENGTH}" STREQUAL "1")
+                        if(NOT "$ENV{WS63_AUDIO_PCM_CLIENT_RADIO_ROLE}" STREQUAL "2")
+                            message(FATAL_ERROR "Vendor B0 length is limited to the authenticated reverse query")
+                        endif()
+                        set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_llcp.c
+                            APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_B0_TX_LENGTH=1)
+                    endif()
                     if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
                         list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_QUERY_VENDOR_CONTEXT=1)
                         set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_llcp.c

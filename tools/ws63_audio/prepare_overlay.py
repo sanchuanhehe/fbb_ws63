@@ -207,6 +207,25 @@ def initial_map_relocation_contract(text,target='memcmp'):
     return dict(section=found[0][0],offset=0x112,type=found[0][2],target=target)
 
 
+def vendor_b0_copy_relocation(text, target='em_wr'):
+    """Rebind the ACB programmer's single EM copy in the isolated fixture."""
+    allowed = ('em_wr', 'ws63_vendor_b0_copy_to_em')
+    if target not in allowed:
+        raise ValueError('invalid B0 send copy target')
+    section = None
+    found = []
+    for line in text.splitlines():
+        header = re.fullmatch(r'RELOCATION RECORDS FOR \[(.+)\]:', line)
+        if header:
+            section = header[1]
+        fields = line.split()
+        if len(fields) == 3 and fields[2] in allowed:
+            found.append((section, fields[0], fields[1], fields[2]))
+    if found != [('.text.evt_task_gle_acb_prog_llcp', '000000cc', 'R_RISCV_CALL', target)]:
+        raise ValueError('B0 send copy relocation changed: ' + repr(found))
+    return dict(section=found[0][0], offset=0xcc, relocation=found[0][2], target=target)
+
+
 CANCEL_SOURCE_RELOCATIONS = {
     'evt_sched_util_ram.c.obj': [('.text.es_finetimer_get_first_target_time',0x168)],
     'evt_sched_mgr_ram.c.obj': [('.text.es_elt_cancel',0x58),('.text.es_task_insert',0xa2),
@@ -279,7 +298,9 @@ def prepare_eeq_push(archive,out):
     subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj],check=True)
     return dict(version=1,RAM_only=True,sites=sites,ROM_delegate='0x139104; unchanged three arguments,one original call')
 
-def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False,cancel_source=False,tx_mcs=False,period_cost=False,acb_timeout=False):
+def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False,cancel_source=False,tx_mcs=False,period_cost=False,acb_timeout=False,*,vendor_b0_tx_length=False):
+    if vendor_b0_tx_length and not (standard_llcp and native_config):
+        raise ValueError('B0 send length copy requires the native LLCP programmer')
     if type(acb_timeout) is not bool or acb_timeout and not (standard_llcp and native_config):
         raise ValueError('ACB timeout observation requires standard LLCP and native owner')
     if type(rx_event_observation) is not bool or rx_event_observation and not (standard_llcp and native_config):
@@ -360,6 +381,15 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
                 subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
                     '--add-symbol=native_'+symbol+'=.text.'+symbol+':0,global,function',
                     '--weaken-symbol='+symbol,obj],check=True)
+        if vendor_b0_tx_length and name == 'evt_task_gle_acb.c.obj':
+            before = subprocess.check_output([TOOL/'riscv32-linux-musl-objdump', '-r', obj], text=True)
+            original = vendor_b0_copy_relocation(before)
+            subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+                            '--redefine-sym=em_wr=ws63_vendor_b0_copy_to_em', obj], check=True)
+            after = subprocess.check_output([TOOL/'riscv32-linux-musl-objdump', '-r', obj], text=True)
+            selected = vendor_b0_copy_relocation(after, 'ws63_vendor_b0_copy_to_em')
+            (out/'vendor-b0-send-copy.json').write_text(json.dumps(dict(original=original, selected=selected),
+                                                                 indent=2) + '\n')
         if standard_llcp and name=='lm_gle_acb_srv_map.c.obj':
             # Rebind only this archive member's single request comparison.
             # No global memcmp replacement, code-byte patch or changed filter.
