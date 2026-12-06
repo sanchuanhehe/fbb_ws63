@@ -210,6 +210,56 @@ static struct {
     ws63_irq_queue outer_queue;
 #endif
 } irq_window;
+#ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+/* AP1 reads the sequence before, in, and after this record. Totals wrap
+ * modulo 2^32. Count an outer bracket once, including nested handlers. */
+static volatile struct {
+    uint32_t sequence,enabled,completed,errors,total_us,gle_us,timer1_us,other_us;
+} irq_runtime_progress;
+_Static_assert(sizeof(irq_runtime_progress)==32,"fixed AP1 IRQ progress record");
+static struct {
+    uint64_t begin_us;
+    uint32_t depth,id,handler;
+} irq_runtime;
+
+void ws63_irq_runtime_enable(void)
+{
+    if(irq_runtime_progress.enabled || osal_in_interrupt())return;
+    unsigned key=osal_irq_lock();
+    irq_runtime_progress.enabled=1;
+    osal_irq_restore(key);
+}
+
+static void runtime_irq_enter(uint32_t id,uint32_t handler,uint64_t now)
+{
+    if(!irq_runtime_progress.enabled)return;
+    if(irq_runtime.depth++==0){
+        irq_runtime.begin_us=now;irq_runtime.id=id;irq_runtime.handler=handler;
+    }
+}
+
+static void runtime_irq_exit(uint32_t id,uint32_t handler,uint64_t now)
+{
+    if(!irq_runtime_progress.enabled)return;
+    unsigned had_entry=irq_runtime.depth!=0;
+    if(had_entry && --irq_runtime.depth)return;
+
+    ++irq_runtime_progress.sequence;
+    uint64_t begin=irq_runtime.begin_us;
+    if(!had_entry || !begin || now<begin || now-begin>UINT32_MAX ||
+       irq_runtime.id!=id || irq_runtime.handler!=handler) {
+        ++irq_runtime_progress.errors;
+    } else {
+        uint32_t span=(uint32_t)(now-begin);
+        irq_runtime_progress.total_us+=span;
+        if(id==47u)irq_runtime_progress.gle_us+=span;
+        else if(id==27u)irq_runtime_progress.timer1_us+=span;
+        else irq_runtime_progress.other_us+=span;
+        ++irq_runtime_progress.completed;
+    }
+    ++irq_runtime_progress.sequence;
+}
+#endif
 static void irq_count(uint32_t *value)
 { if(*value==UINT32_MAX)irq_window.cost.overflow=1;else ++*value; }
 static void irq_cost_switched(uint32_t old_id,uint32_t new_id)
@@ -252,18 +302,22 @@ static void irq_cost_switched(uint32_t old_id,uint32_t new_id)
 void OsIntConsumeTimeEnter(uint32_t id,uint32_t handler)
 {
     unsigned key=osal_irq_lock();
+    unsigned sample=irq_window.active;
 #ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
-    /* Reuse this clock when a TX-cost window is active. Only timer1 adds a
-     * read outside such a window; do not retime unrelated IRQs or handlers. */
-    uint64_t entry_us=irq_window.active || id==27u?uapi_tcxo_get_us():0;
+    sample|=id==27u;
+#endif
+#ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+    sample|=irq_runtime_progress.enabled && !irq_runtime.depth;
+#endif
+    uint64_t entry_us=sample?uapi_tcxo_get_us():0;
+#ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+    runtime_irq_enter(id,handler,entry_us);
+#endif
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
     if(id==27u)ws63_native_work_source_irq_enter(id,handler,entry_us);
 #endif
     if(irq_window.active) {
-#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
         ws63_irq_cost *c=&irq_window.cost;uint64_t now=entry_us;
-#else
-        ws63_irq_cost *c=&irq_window.cost;uint64_t now=uapi_tcxo_get_us();
-#endif
         irq_count(&c->calls);
         if(!now || now<c->begin_us || now<irq_window.previous_us)irq_count(&c->errors);
         irq_window.previous_us=now;
@@ -290,8 +344,16 @@ void OsIntConsumeTimeExit(uint32_t id,uint32_t handler)
 #ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
     if(id==27u)ws63_native_work_source_irq_exit(id,handler);
 #endif
+    unsigned sample=irq_window.active;
+#ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+    sample|=irq_runtime_progress.enabled && irq_runtime.depth==1;
+#endif
+    uint64_t now=sample?uapi_tcxo_get_us():0;
+#ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+    runtime_irq_exit(id,handler,now);
+#endif
     if(irq_window.active) {
-        ws63_irq_cost *c=&irq_window.cost;uint64_t now=uapi_tcxo_get_us();
+        ws63_irq_cost *c=&irq_window.cost;
         irq_count(&c->completed);
         if(!now || now<irq_window.previous_us)irq_count(&c->errors);
         irq_window.previous_us=now;

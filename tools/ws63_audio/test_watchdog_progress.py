@@ -5,7 +5,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import cpup_progress
-from watchdog_progress import PROGRESS, WORDS, capture, capture_plan, elapsed, read_observation, sample_commands
+from watchdog_progress import (PROGRESS, WORDS, capture, capture_plan, elapsed, irq_total_observations,
+                               read_observation, sample_commands)
 
 
 def row(index, before, after, *, history=0, feed=(0, 0), nmi=0):
@@ -123,6 +124,35 @@ class WatchdogProgressTest(unittest.TestCase):
         self.assertFalse(cpup_progress.scheduler_observations(torn, anchors)['points'][0]['valid'])
         with self.assertRaisesRegex(ValueError, 'duplicate'):
             cpup_progress.scheduler_observations(raw + '\nSCHED_GAP 0|duplicate', anchors)
+
+    def test_irq_totals_records_are_bounded_and_require_a_built_in_record(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder)
+            manifest = path/'manifest.json'
+            manifest.write_text('{"pcm_runtime_irq_totals_version": true}')
+            with self.assertRaisesRegex(ValueError, 'built-in cumulative'):
+                capture_plan(path, 8, 250, irq_totals=True)
+            manifest.write_text('{"pcm_runtime_irq_totals_version": 1}')
+            symbols = {name: (0xa20000 + i * 64, size//4) for i, (name, size) in enumerate(PROGRESS.items())}
+            symbols['irq_runtime_progress'] = (0xa21300, 8)
+            with patch('watchdog_progress.pinned_symbols', return_value=('fixture', symbols)):
+                reads = '\n'.join(capture_plan(path, 8, 250, irq_totals=True)[2])
+            self.assertIn('read_memory 0xa21300 32 8', reads)
+            self.assertIn('IRQ_TOTAL_POINT', reads)
+            self.assertNotIn('CPUP_POINT', reads)
+
+    def test_irq_totals_distinguish_coherent_wrap_and_missing_samples(self):
+        raw = ('IRQ_TOTAL_POINT 0|0xfffffff0|0x6|0xfffffffe 0x1 0xfffffffe 0x1 0x9 0xffffffff 0x4 0x6\n'
+               'IRQ_TOTAL_GAP 4|IRQ totals changed\n'
+               'IRQ_TOTAL_POINT 8|0x10|0x18|0x2 0x1 0x1 0x0 0xf 0x9 0x3 0x2')
+        anchors = [dict(index=i, after=after) for i, after in ((0, 0xfffffff0), (4, 12), (8, 16), (12, 50))]
+        evidence = irq_total_observations(raw, anchors)
+        self.assertEqual(evidence['missing'], [12])
+        self.assertEqual(evidence['gaps'], [dict(index=4, error='IRQ totals changed')])
+        self.assertEqual([p['valid'] for p in evidence['points']], [True, False])
+        self.assertEqual(evidence['points'][0]['read_ticks'], 22)
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            irq_total_observations(raw + '\nIRQ_TOTAL_GAP 0|duplicate', anchors)
 
 
 if __name__ == '__main__':

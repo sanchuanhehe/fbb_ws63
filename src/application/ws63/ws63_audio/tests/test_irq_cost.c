@@ -3,6 +3,9 @@
 #include <stdint.h>
 #include <string.h>
 #include <stdio.h>
+#ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+#include "../platform/ws63_schedule_trace.c"
+#endif
 static unsigned depth,irq,reads;
 static long tid=15;
 static uint64_t clock_us=100;
@@ -35,6 +38,40 @@ static ws63_irq_cost end(void)
     assert(ws63_irq_cost_end(7,19,3,&out,&finished)==AUDIO_OK && finished==clock_us && !depth);
     return out;
 }
+#ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+static void runtime_totals(void)
+{
+    unsigned initial_reads=reads;
+    irq=1;ws63_irq_runtime_enable();irq=0;
+    enter(47,8000);leave(47,8020);
+    assert(reads==initial_reads && !irq_runtime_progress.enabled);
+    ws63_irq_runtime_enable();
+    enter(47,8030);enter(27,8032);leave(27,8050);leave(47,8060);
+    enter(27,8070);leave(27,8080);
+    enter(7,8090);leave(7,8100);
+    assert(reads==initial_reads+6 && irq_runtime_progress.sequence==6 &&
+           irq_runtime_progress.completed==3 && !irq_runtime_progress.errors &&
+           irq_runtime_progress.total_us==50 && irq_runtime_progress.gle_us==30 &&
+           irq_runtime_progress.timer1_us==10 && irq_runtime_progress.other_us==10);
+    ws63_irq_runtime_enable();
+    clock_us=8200;assert(ws63_irq_cost_begin(7,19,3)==AUDIO_OK);
+    initial_reads=reads;
+    enter(47,8300);enter(27,8310);leave(27,8320);leave(47,8330);
+    assert(reads==initial_reads+4); /* totals reuse the per-ticket timestamps */
+    clock_us=8350;ws63_irq_cost measured=end();
+    assert(measured.valid && measured.total_us==30 && irq_runtime_progress.total_us==80 &&
+           irq_runtime_progress.completed==4 && !irq_runtime_progress.errors);
+    leave(47,8400);
+    enter(47,8410);leave(7,8420);
+    enter(47,8430);leave(47,8420);
+    assert(irq_runtime_progress.total_us==80 && irq_runtime_progress.completed==4 &&
+           irq_runtime_progress.errors==3 && irq_runtime_progress.sequence==14 && !irq_runtime.depth);
+    irq_runtime_progress.total_us=UINT32_MAX-5u;
+    enter(7,8460);leave(7,8470);
+    assert(irq_runtime_progress.total_us==4 && irq_runtime_progress.completed==5 &&
+           irq_runtime_progress.errors==3 && irq_runtime_progress.sequence==16);
+}
+#endif
 int main(void)
 {
     enter(1,100);leave(1,101);assert(!reads); /* inactive hooks do not read clocks */
@@ -82,6 +119,9 @@ int main(void)
     clock_us=7000;invalid_task=22;assert(ws63_irq_cost_begin(7,19,3)==AUDIO_OK);
     clock_us=7010;g_pfnUsrTskSwitchHook(15,22);clock_us=7020;g_pfnUsrTskSwitchHook(22,15);
     clock_us=7030;out=end();assert(out.valid && out.maximum_task==22 && !out.task_valid && !out.task_entry && !out.task_priority && !out.task_state);
+#endif
+#ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+    runtime_totals();
 #endif
     assert(!depth);puts("bounded IRQ hook/identity/nesting/overflow model; no CPU or hardware-duration proof");return 0;
 }

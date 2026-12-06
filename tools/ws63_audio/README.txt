@@ -9847,6 +9847,23 @@ is sampled state. It provides neither an IRQ-time total nor a continuous
 record of runnable tasks. The additional reads use the same read-only AP1
 capture and perform no reset or application write.
 
+Build the same 30-second secure BODY candidate with --pcm-runtime-irq-totals
+and its existing --pcm-tx-irq-cost and --pcm-system-nmi options. This adds one
+cumulative SRAM record enabled by the first valid Host work entry. The
+existing LiteOS handler hooks reuse the per-ticket TCXO reads where present
+and read once at each outer edge otherwise. GLE (47), timer1 (27) and other
+outer handlers account for the total, including nested time only once.
+No new task, timer, interrupt owner, output or watchdog policy is added.
+
+Add --irq-totals to watchdog_progress.py and its --check-build preflight.
+The reader brackets the record's sequence, checks modulo-32-bit accounting
+and retains unavailable or torn samples. Compare deltas only within a single
+boot. This measures the linked handler brackets, including any preemption
+within them. It omits IRQ entry/exit outside those hooks and costs of the
+observer itself. The SDK build, preflight and AP1 reader do not flash or
+reset. The separate serial installation and campaign do so on the authorized
+pair. Firmware, raw AP1/UART and manifests belong under artifacts/.
+
 For the retained secure BODY profile above, add --pcm-source-timer to arm
 the absolute source and the Host RX/sink deadlines independently on two
 leases from the existing timer1 pool. The build needs the same local SDK

@@ -22,6 +22,59 @@ WORDS = dict(before=1, **{key: words for key, (_, words) in REGISTERS.items()},
              **{key: size // 4 for key, size in PROGRESS.items()}, after=1)
 PREFIX = 'WDT_SAMPLE '
 GAP = 'WDT_GAP '
+IRQ_TOTALS = ('sequence', 'enabled', 'completed', 'errors', 'total_us', 'gle_us', 'timer1_us', 'other_us')
+
+
+def irq_total_commands(address):
+    """Read one coherent cumulative record every four ordinary samples."""
+    return [
+        'if {$i % 4 == 0} {',
+        'if {[catch {',
+        f'set first [read_memory {address:#x} 32 1]',
+        f'set totals [read_memory {address:#x} 32 {len(IRQ_TOTALS)}]',
+        f'set last [read_memory {address:#x} 32 1]',
+        'set irq_end [read_memory 0x4000501c 32 1]',
+        'if {$first & 1 || $last != $first || [lindex $totals 0] != $first} {error "IRQ totals changed"}',
+        'if {[lindex $totals 1] != 1} {error "IRQ totals not enabled"}',
+        '} irq_error]} {',
+        'echo "IRQ_TOTAL_GAP $i|$irq_error"',
+        '} else {',
+        'echo "IRQ_TOTAL_POINT $i|$after|$irq_end|$totals"',
+        '}',
+        '}',
+    ]
+
+
+def irq_total_observations(raw, watchdog_samples):
+    """Keep bounded cumulative observations, including unavailable samples."""
+    anchors = {row['index']: row for row in watchdog_samples if row['index'] % 4 == 0}
+    seen, points, gaps = set(), [], []
+    for line in raw.splitlines():
+        if not line.startswith(('IRQ_TOTAL_POINT ', 'IRQ_TOTAL_GAP ')):
+            continue
+        tag, values = line.split(' ', maxsplit=1)
+        index, fields = values.split('|', maxsplit=1)
+        index = int(index)
+        if index not in anchors or index in seen:
+            raise ValueError('cumulative IRQ sample duplicate or outside its watchdog batch')
+        seen.add(index)
+        if tag == 'IRQ_TOTAL_GAP':
+            gaps.append(dict(index=index, error=fields))
+            continue
+        begin, end, values = fields.split('|')
+        begin, end = int(begin, 0), int(end, 0)
+        words = values.split()
+        if (len(words) != len(IRQ_TOTALS) or not 0 <= begin <= MASK or not 0 <= end <= MASK or
+                any(not re.fullmatch(r'0x[0-9a-fA-F]{1,8}', word) for word in words)):
+            raise ValueError('invalid cumulative IRQ sample fields')
+        counts = dict(zip(IRQ_TOTALS, (int(word, 16) for word in words), strict=True))
+        tick_span = elapsed(end, begin)
+        valid = (begin == anchors[index]['after'] and tick_span is not None and tick_span < 8192 and
+                 counts['enabled'] == 1 and counts['sequence'] == (2 * (counts['completed'] + counts['errors']) & MASK) and
+                 counts['total_us'] == ((counts['gle_us'] + counts['timer1_us'] + counts['other_us']) & MASK))
+        points.append(dict(index=index, read_end=end, read_ticks=tick_span, valid=valid, **counts))
+    return dict(points=points, gaps=gaps, missing=sorted(anchors.keys()-seen),
+                scope='registered kernel handler brackets, nested handlers charged once to the outer IRQ; excludes out-of-hook IRQ work')
 
 
 def pinned_symbols(build, *, extra_sizes=None):
@@ -109,32 +162,37 @@ def read_observation(raw):
                 readback_failed='READBACK_FAILED=1' in lines, full_acceptance=False)
 
 
-def capture_plan(build, samples, interval_ms, *, cpup=False, scheduler=False):
+def capture_plan(build, samples, interval_ms, *, cpup=False, scheduler=False, irq_totals=False):
     """Resolve the same ELF, symbols and batch used by a live observation."""
     cpup_reads = ()
     if scheduler and not cpup:
         raise ValueError('scheduler sampling requires CPUP and watchdog anchors')
+    sizes = dict(cpup_progress.SYMBOL_SIZES) if cpup else {}
+    if scheduler:
+        sizes.update(cpup_progress.SCHEDULER_SYMBOL_SIZES)
+    if irq_totals:
+        version = json.loads((build/'manifest.json').read_text()).get('pcm_runtime_irq_totals_version')
+        if type(version) is not int or version != 1:
+            raise ValueError('expected the built-in cumulative IRQ totals record')
+        sizes['irq_runtime_progress'] = len(IRQ_TOTALS)*4
+    digest, symbols = pinned_symbols(build, extra_sizes=sizes or None)
+    if irq_totals:
+        cpup_reads = irq_total_commands(symbols['irq_runtime_progress'][0])
     if cpup:
-        sizes = cpup_progress.SYMBOL_SIZES
-        if scheduler:
-            sizes = {**sizes, **cpup_progress.SCHEDULER_SYMBOL_SIZES}
-        digest, symbols = pinned_symbols(build, extra_sizes=sizes)
         if digest not in cpup_progress.AUDITED_ELFS:
             raise ValueError('CPUP layout has not been audited for this ELF')
-        cpup_reads = cpup_progress.read_commands(symbols)
         if scheduler:
             if digest not in cpup_progress.AUDITED_SCHEDULER_ELFS:
                 raise ValueError('scheduler layout has not been audited for this ELF')
-            cpup_reads = cpup_progress.scheduler_commands(symbols) + cpup_reads
-    else:
-        digest, symbols = pinned_symbols(build)
+            cpup_reads = [*cpup_reads, *cpup_progress.scheduler_commands(symbols)]
+        cpup_reads = [*cpup_reads, *cpup_progress.read_commands(symbols)]
     return digest, symbols, sample_commands(symbols, samples, interval_ms, cpup_commands=cpup_reads)
 
 
-def capture(serial, build, out, samples, interval_ms, *, cpup=False, scheduler=False):
+def capture(serial, build, out, samples, interval_ms, *, cpup=False, scheduler=False, irq_totals=False):
     if serial not in AUDIO_PAIR or not out.is_relative_to(ROOT / 'artifacts'):
         raise ValueError('expected an authorized audio board and artifacts output')
-    digest, symbols, reads = capture_plan(build, samples, interval_ms, cpup=cpup, scheduler=scheduler)
+    digest, symbols, reads = capture_plan(build, samples, interval_ms, cpup=cpup, scheduler=scheduler, irq_totals=irq_totals)
     out.mkdir()
     command = ap1_read_command(serial, {}, out, read_commands=reads)
     with (out / 'openocd.log').open('wb') as log:
@@ -145,6 +203,8 @@ def capture(serial, build, out, samples, interval_ms, *, cpup=False, scheduler=F
         report['cpup'] = cpup_progress.observations(raw.decode(errors='replace'), report['samples'])
     if scheduler:
         report['scheduler'] = cpup_progress.scheduler_observations(raw.decode(errors='replace'), report['samples'])
+    if irq_totals:
+        report['irq_totals'] = irq_total_observations(raw.decode(errors='replace'), report['samples'])
     count = len(report['samples']) + len(report['gaps'])
     report.update(serial=serial, elf_sha256=digest, symbols=symbols, command=command, exit=result.returncode,
                   raw_sha256=hashlib.sha256(raw).hexdigest(), scheduled_samples=samples, interval_ms=interval_ms,
@@ -164,19 +224,20 @@ def main():
     parser.add_argument('--interval-ms', type=int, default=250)
     parser.add_argument('--cpup', action='store_true', help='read completed LiteOS task intervals on an audited long-flow build')
     parser.add_argument('--scheduler', action='store_true', help='also sample ready priorities and task states with --cpup')
+    parser.add_argument('--irq-totals', action='store_true', help='sample cumulative handler residency on a build with that record')
     parser.add_argument('--check-build', action='store_true', help='verify the requested observation offline before hardware deployment')
     args = parser.parse_args()
     if args.check_build:
         try:
             digest, symbols, _ = capture_plan(args.build.resolve(), args.samples, args.interval_ms,
-                                              cpup=args.cpup, scheduler=args.scheduler)
+                                              cpup=args.cpup, scheduler=args.scheduler, irq_totals=args.irq_totals)
         except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as error:
             parser.exit(1, f'{error}\n')
-        print(json.dumps(dict(elf_sha256=digest, symbols=symbols, cpup=args.cpup, scheduler=args.scheduler,
+        print(json.dumps(dict(elf_sha256=digest, symbols=symbols, cpup=args.cpup, scheduler=args.scheduler, irq_totals=args.irq_totals,
                               hardware_access=False)))
         return 0
     report = capture(args.serial, args.build.resolve(), args.out.resolve(), args.samples, args.interval_ms,
-                     cpup=args.cpup, scheduler=args.scheduler)
+                     cpup=args.cpup, scheduler=args.scheduler, irq_totals=args.irq_totals)
     return 0 if report['complete'] and not report['gaps'] else 1
 
 

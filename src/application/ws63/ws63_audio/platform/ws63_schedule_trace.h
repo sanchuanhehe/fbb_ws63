@@ -81,4 +81,8 @@ audio_result ws63_irq_cost_end(uint32_t parent,uint32_t generation,uint32_t tick
 /* Same task and ticket. Save the first window and begin the second at the
  * exact same instant, retaining hook ownership. Errors leave it active. */
 audio_result ws63_irq_cost_split(uint32_t parent,uint32_t generation,uint32_t ticket,ws63_irq_cost *);
+#ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+/* Enable the cumulative handler clock after the real Host task starts. */
+void ws63_irq_runtime_enable(void);
+#endif
 #endif

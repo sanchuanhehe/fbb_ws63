@@ -6,7 +6,7 @@
 #ifdef WS63_AUDIO_SYSTEM_NMI
 #include "ws63_audio_nmi.h"
 #endif
-#ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
+#if defined(WS63_AUDIO_PCM_PRECLAIM_IRQ) || defined(WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS)
 #include "ws63_schedule_trace.h"
 #endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
@@ -1466,6 +1466,9 @@ static void execute(void *instance,uint32_t event,void *argument)
     work.callback_active=1;
 #endif
     osal_irq_restore(key);
+#ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+    ws63_irq_runtime_enable();
+#endif
 #ifdef WS63_AUDIO_SYSTEM_NMI
     ws63_audio_nmi_host_enter();
 #endif

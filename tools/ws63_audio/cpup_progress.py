@@ -5,19 +5,19 @@ import re
 
 # The exact installed images have a 28 x 64-byte CPUP allocation, an
 # 11-entry history ring, and a 16-byte per-core record without IRQ accounting.
-AUDITED_ELFS = frozenset((
+AUDITED_SCHEDULER_ELFS = frozenset((
+    '6e472efa06becd1ec4a4579d2204e2af917bd46a02bb3079541ad6b8bed7d97c',
+    '97684037639876c272b0fa4bea2c3d126fc3bbaf10705ced505116746eb5eee5',
+    'fe655cfc86cebee70be65986d8c3901bacc744af64a3a9e14782fa3d3efc1934',
+    '3cf1f85618b5568bd7db09818f60d256cf26559fe2745a5c45f8869d75245059',
+))
+AUDITED_ELFS = AUDITED_SCHEDULER_ELFS | frozenset((
     'd1c8739e912d57790b415e5d3fd0707b15c40f5233ae19d5e1d28461b6e83a24',
     '0597b053c8c96a6a80dc3d6f4c3ae41d5faab6c47ecfc469ae775ea80cbd1e5d',
     '247fc49e47aa82b4af8b356c019ec097726d0d7a7cd15ea632cabf3263464c97',
     '0afd5deb6643871139b7bccd573e5fb853a523db368edd8b3eb788e71f24877a',
     '047d3add7bc5597548e188d5e311458f755d181525ec60b6b94b01b015c162c1',
     '97b34c42b3db07e44fd28f167a4e944ff167d1fbaac54636086fd76b7208afc5',
-    '6e472efa06becd1ec4a4579d2204e2af917bd46a02bb3079541ad6b8bed7d97c',
-    '97684037639876c272b0fa4bea2c3d126fc3bbaf10705ced505116746eb5eee5',
-))
-AUDITED_SCHEDULER_ELFS = frozenset((
-    '6e472efa06becd1ec4a4579d2204e2af917bd46a02bb3079541ad6b8bed7d97c',
-    '97684037639876c272b0fa4bea2c3d126fc3bbaf10705ced505116746eb5eee5',
 ))
 SYMBOL_SIZES = dict(g_cpup=4, g_hisPos=2, g_cpuHistoryTime=88, g_coreCpup=16,
                     g_percpu=48, g_intCount=4, g_wdt_kick_callback=4)
