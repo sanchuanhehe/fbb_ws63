@@ -432,6 +432,16 @@ SDK `demo_bmic_rx` 构建及签名通过。候选签名 SHA-256 为 `109f70d4b14
 
 100 项 Hi3372 主机工具测试与既有 73 项证据哈希通过。方格 P2、HSLink、23121309 和 E310 仍可枚举。本轮新增实板轮次、PCM 源时长、正式回调及 IQ 均为零。下一轮需使用支持所选角色的匹配发行件，先同轮拿到标准组 Controller 完成、Host 成员登记和资源清退，再进入标准 OPEN 和双向 PCM。原始回放及复现参数位于 `artifacts/ws63-audio/hi3372-host-group-completion-20261206-r1/`。该目录审计 JSON 的 SHA-256 为 `196d7690edab818d560daaca089e22de29097dcf550936b856ebf9b4deb95f88`，索引内 12 个文件均匹配。[复现命令](../../tools/ws63_audio/hi3372_peer/README.md)
 
+### 当前装机的方式 1 回读与其余 SDK 目标
+
+从 `86da5d409` 接续。用 HSLink 短暂停住方格主核，在同一次读取中比对 ACPU 和 bmic BT 各 72 B 代码信息，再读取已退出控制试验的 392 B HCI 记录。主核在读取前和释放后均为 authenticated、allrunning。记录 SHA-256 为 `ac717478c4977f5d244b3e15cf77b7f0342008c5689986373d44c5df94f3d76d`，与实板原记录逐字节相同。仍无 `0x2802` Controller 入站或 `0x2804` 删除记录；Host 按 `0x0102` 退休指令，成员句柄未填写。23121309 的 AP1 同轮只读核对包括 72 B 应用代码信息和 128 B 应用正文，均匹配已整区读回的 T 端候选，读取前后 CPU 运行。
+
+六轮历史实板的原始日志和快照重放与 `b7583dbfc` 证据逐字节相同。方式 0 的原始完成为 `01 28 01 0f 08 01 00 00`，已核实的头部校验拒绝方式 0。方式 1 的 `0x2801` 自动入口和 `0x2802` 标准固定入口均只见 Host 超时。方式 1 的原厂 `0x2811` 分配了组标识 8、成员句柄 `0x00a2`，`0x2804` 的 Controller 成功回执与 Host 组条目消失一致。
+
+此次按本机 SDK 目录实际清点了五个 Host 目标和三个签名 BT 镜像。headset 的 `demo_bmic_rx`、`demo_bmic_tx`、`usb_dli_dongle` 三份 `libbth_gle.a` 的 SHA-256 均为 `b770a1dcf59fda2093624e87f38f586d2b53b0ee3ab387b4536d9034df330780`。两个 bmic 制包入口也选择同一份 `standard-socmn2-bt-bmic`。本地 `usb_dli_dongle` 的 `dli_app.c` 只绑定自测回环，`dli_usb_init()` 返回 `-1`，未找到该目标专用的签名 BT 镜像。其余两个 Host 目标是已核查的普通和 XTS 版本。两次标准 OPEN 方向对照的失败继续保留。海思公开产品页载有芯片级 E 2.0 规格，公开开发资源页未查到能与方格板匹配且提供标准组配置的具体发行件。[Hi3372V100 产品页](https://www.hisilicon.com/cn/products/connectivity/smartphone-wearable/nearlink-audio/hi3372v100) [海思开发资源](https://developers.hisilicon.com/cn/devcenter/resources)
+
+解除门槛需要匹配方格板的 Controller／Host 发行件，在选定角色上实报所需同步单播能力，给出标准组成功完成、真实 Host 成员登记及删除回读。满足后再与 23121309 验证 OPEN、双端 READY 及正式双向 320 B／10 ms PCM。此次无新 HCI 指令、无线轮次、烧录、复位或 IQ。100 项 Hi3372 主机工具测试通过。本次回读、SDK 文件与源码入口的哈希、重放命令和 30 项校验文件见 `artifacts/ws63-audio/hi3372-mode1-release-check-20261206/`。
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。
