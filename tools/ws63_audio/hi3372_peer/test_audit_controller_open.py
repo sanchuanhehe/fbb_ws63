@@ -110,7 +110,8 @@ class ControllerOpenAuditTest(unittest.TestCase):
         report = audit.inspect_bmic_vendor_radio(image)
         self.assertEqual(report['b0_slot']['start_bits'], [452, 464])
         self.assertEqual(report['b2_map']['length'], 10)
-        for address in (0x59108, 0x5547e, 0x554e4, 0x6b11a, 0x3eb22):
+        self.assertEqual(report['b2_candidate_instant']['tx_instant_stores'], [0x54f64, 0x54fd4])
+        for address in (0x59108, 0x5547e, 0x554e4, 0x6b11a, 0x3eb22, 0x5506e, 0x54f64, 0x54fd4, 0x6ae0e):
             with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'unverified bmic'):
                 altered = bytearray(data)
                 altered[image.file_offset(address, 1)] ^= 1

@@ -547,6 +547,18 @@ def inspect_bmic_vendor_radio(image):
         code = bytes.fromhex(encoding)
         if image.read(addr, len(code)) != code:
             raise ValueError(f'unverified bmic vendor radio field at {addr:#x}')
+    instant_witnesses = {
+        0x54e32: '40993284ae84453583c5444f0317e4025059abf5b44c8396c5053305d70019ca5a2a28926379e600ac452e952892e36ee6fe11a00147198d09462890',
+        0x54f0e: 'c09aae8489453689328aaa89efe0fdd92a8603c5',
+        0x54f4e: 'ab752a4d83d6450603d7c505b2963387e640abe6067cb4d1ab66077c74c5',
+        0x54f7e: '7845b7050020b7060040b307e640abe7077c63f7f500b307c740abe7077cfc8ffd160ba907010059b307e400b304f640f58c63f695003387c740758ff88c33f7d7008bb9f401ab752a4d83d7c5053e97f98e0357ca4fb4d1',
+        0x5505a: '8344444f5685a2855286f933ab75944c2286a6862392a5065685d285613d',
+        0x6ae0a: 'ab76d54cb45213d406015b83d740a0a313d48601a182a0b394b3',
+    }
+    for addr, encoding in instant_witnesses.items():
+        code = bytes.fromhex(encoding)
+        if image.read(addr, len(code)) != code:
+            raise ValueError(f'unverified bmic B2 instant source at {addr:#x}')
     return dict(offsets_include_llcp_envelope=True,
                 b0_pid=dict(offsets=[9, 12], width=24, rx=0x55560, tx=0x590f6),
                 b0_period=dict(start_bit=120, width=20, count=2, tx=0x59108),
@@ -555,7 +567,11 @@ def inspect_bmic_vendor_radio(image):
                 b2_map=dict(offset=11, length=10, selector_offset=10, selector_mask=7,
                             select_value=0, tx=0x6ae54, rx=0x6b11a, reserved_filter=0x35f76),
                 b2_candidate_instant=dict(offset=6, length=4, member_offset=96,
-                                          rx=0x6b0fe, scheduler_call=0x54bc6, scheduler_store=0x3eb22))
+                                          rx=0x6b0fe, scheduler_call=0x54c36, scheduler_store=0x3eb22,
+                                          tx_load=0x6ae0e, tx_construct=0x5500c,
+                                          tx_phase_helper=0x54e32, tx_phase_store=0x5506e,
+                                          tx_phase_offset=100, tx_scheduler_input=0x54f1a,
+                                          tx_instant_stores=[0x54f64, 0x54fd4]))
 
 
 def audit_profile(root, profile):
