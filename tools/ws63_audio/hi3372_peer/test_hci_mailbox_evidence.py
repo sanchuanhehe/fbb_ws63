@@ -1,7 +1,11 @@
 import struct
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from hci_mailbox_evidence import ELEMENT, HEADER, Mailbox, RING_BYTES, group_reply, reply_packet, send_packet, vendor_exchange
+from hci_mailbox_evidence import (ELEMENT, HEADER, Mailbox, RING_BYTES, compare_fixed_mode1, group_reply,
+                                  reply_packet, send_packet, vendor_exchange)
 
 
 CAPACITY = RING_BYTES - HEADER.size
@@ -71,6 +75,33 @@ class HciMailboxTest(unittest.TestCase):
             with self.subTest(suffix=suffix, packets=packets, snapshot=snapshot):
                 result = vendor_exchange(tx, suffix, packets, snapshot, 'remove', 0x2804, command)
                 self.assertFalse(result['confirmed'])
+
+    def test_fixed_mode1_comparison_requires_matching_body_and_controller(self):
+        reference = dict(tx_peer_cursor_past_unique_match=True, rx_matching_status_or_complete={},
+                         host_controller_ingress=dict(events=0),
+                         host_retirement=dict(events=1, reason=0x102, length=6, prefix='0d0002280000'))
+        with TemporaryDirectory() as directory:
+            standard, vendor = Path(directory) / 'standard', Path(directory) / 'vendor'
+            for path in (standard, vendor):
+                path.mkdir()
+                (path / 'bt-live-code-info.bin').write_bytes(b'same')
+            for identity, prefix, event, rounds_match in (
+                    (b'same', 'a111280300080001', {}, True),
+                    (b'other', 'a111280300080001', {}, False),
+                    (b'same', 'a111280300080002', {}, False),
+                    (b'same', 'a111280300080001', {5: dict(status=0)}, False)):
+                with self.subTest(identity=identity, prefix=prefix, event=event):
+                    (vendor / 'bt-live-code-info.bin').write_bytes(identity)
+                    with (patch('hci_mailbox_evidence.inspect', side_effect=[
+                            dict(reference, rx_matching_status_or_complete=event),
+                            dict(vendor_transport_confirmed=True)]),
+                          patch('hci_mailbox_evidence.native_controller_record', side_effect=[
+                            dict(set_transport=dict(calls=1, returns=1, status=0, truncated=False,
+                                                    length=7, wire='a1022802000801')),
+                            dict(set_transport=dict(calls=1, returns=1, status=0, truncated=False,
+                                                    length=8, wire=prefix))])):
+                        result = compare_fixed_mode1((standard, standard, b'std'), (vendor, vendor, b'vnd'))
+                        self.assertEqual(result['comparison_confirmed'], rounds_match)
 
 
 if __name__ == '__main__':

@@ -156,6 +156,10 @@ def vendor_exchange(tx, retired, rx_packets, record, name, opcode, expected):
 
 def inspect(tx_dir, rx_dir, reference, *, vendor_fixed=False):
     linked_transport = VENDOR_TRANSPORT if vendor_fixed else STANDARD_TRANSPORT
+    for name in ('acpu', 'bt'):
+        filename = f'{name}-expected-code-info.bin'
+        if (tx_dir / filename).read_bytes() != (rx_dir / filename).read_bytes():
+            raise ValueError(f'{name} code identity differs between ring captures')
     for path in (tx_dir, rx_dir):
         if (path / 'native-controller.bin').read_bytes() != reference:
             raise ValueError('live HCI record differs from the frozen reference')
@@ -205,15 +209,50 @@ def inspect(tx_dir, rx_dir, reference, *, vendor_fixed=False):
                 host_retirement=record['set_result'], host_controller_ingress=record['set_ingress'])
 
 
+def compare_fixed_mode1(standard, vendor):
+    """Compare two independently captured boots of the same Controller."""
+    standard_tx, standard_rx, standard_hci = standard
+    vendor_tx, vendor_rx, vendor_hci = vendor
+    reference = inspect(standard_tx, standard_rx, standard_hci)
+    control = inspect(vendor_tx, vendor_rx, vendor_hci, vendor_fixed=True)
+    filename = 'bt-live-code-info.bin'
+    controller_matches = (standard_tx / filename).read_bytes() == (vendor_tx / filename).read_bytes()
+    standard_command = attributed_command(native_controller_record(standard_hci)['set_transport'])
+    vendor_command = attributed_command(native_controller_record(vendor_hci)['set_transport'])
+    # 0x2811 alone carries the extra byte immediately after the set ID.
+    body_matches = vendor_command[6] == 0 and standard_command[5:] == vendor_command[5:6] + vendor_command[7:]
+    timeout = reference['host_retirement']
+    standard_timeout = (reference['tx_peer_cursor_past_unique_match'] and
+                        not reference['rx_matching_status_or_complete'] and
+                        reference['host_controller_ingress']['events'] == 0 and
+                        (timeout['events'], timeout['reason'], timeout['length'], timeout['prefix']) ==
+                        (1, 0x102, 6, '0d0002280000'))
+    return dict(resource_mode=1, controller_code_info_matches=controller_matches,
+                comparable_command_bodies=body_matches, standard_host_timeout_observed=standard_timeout,
+                comparison_confirmed=(controller_matches and body_matches and standard_timeout and
+                                      control['vendor_transport_confirmed']),
+                standard=reference, vendor=control)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('tx_capture', type=Path)
     parser.add_argument('rx_capture', type=Path)
     parser.add_argument('retired_hci', type=Path)
     parser.add_argument('--vendor-fixed', action='store_true', help='correlate vendor configure and remove')
+    parser.add_argument('--against-standard', type=Path, nargs=3, metavar=('TX', 'RX', 'HCI'),
+                        help='compare the vendor control with a captured standard mode-1 trial')
     args = parser.parse_args()
-    evidence = inspect(args.tx_capture, args.rx_capture, args.retired_hci.read_bytes(),
-                       vendor_fixed=args.vendor_fixed)
+    if args.against_standard:
+        if not args.vendor_fixed:
+            parser.error('--against-standard requires --vendor-fixed')
+        tx, rx, hci = args.against_standard
+        evidence = compare_fixed_mode1((tx, rx, hci.read_bytes()),
+                                       (args.tx_capture, args.rx_capture, args.retired_hci.read_bytes()))
+    else:
+        evidence = inspect(args.tx_capture, args.rx_capture, args.retired_hci.read_bytes(),
+                           vendor_fixed=args.vendor_fixed)
     print(json.dumps(evidence, indent=2))
-    if args.vendor_fixed and not evidence['vendor_transport_confirmed']:
+    if args.vendor_fixed and not evidence.get('comparison_confirmed' if args.against_standard else
+                                              'vendor_transport_confirmed'):
         raise SystemExit(1)

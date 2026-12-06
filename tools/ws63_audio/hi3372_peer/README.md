@@ -495,6 +495,8 @@ done
 
 启动标准 OPEN 试验前，可用 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py <试验目录> --require-standard-fixed-group` 核对前置证据。退出 0 要求标准 `0x2802` 的原始组完成、真实 Host 成员及同组清退均通过。原厂试验可按默认方式单独验证，在标准门槛下返回 1。该命令输出原有 JSON，只读试验目录，无设备操作。
 
+`hci_mailbox_evidence.py --vendor-fixed … --against-standard <标准TX目录> <标准RX目录> <标准HCI记录>` 比较两轮实读。除了各轮 IPC 游标、原始回执与 Host 退休结果，还核对两轮 BT 代码信息和命令体。退出 0 表示方式 1 的对照成立，原厂组命令及删除均有跨核回执，标准轮只有 Host 超时。标准 OPEN 前置继续由 `compare_native_parent.py --require-standard-fixed-group` 判定。工具输出 JSON，无烧录、复位或设备读取。
+
 ```sh
 d=artifacts/ws63-audio/hi3372-mode1-boundary-20261206
 bt=../hi3372/headset/interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin

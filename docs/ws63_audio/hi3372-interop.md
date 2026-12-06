@@ -705,6 +705,31 @@ python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 
 公开产品页只列出了产品简介下载。本机已有发行件仍缺实际标准组动作及对应成员登记。取得适配该板的 Controller／Host 后，按 `0x2802` 原始成功完成、真实 Host 成员、`0x2804` 清退的顺序验收，再进入 OPEN 和双向 PCM。[Hi3372V100 产品资料](https://www.hisilicon.com/cn/products/connectivity/smartphone-wearable/nearlink-audio/hi3372v100)
 
+#### 方式 1 正常对照复测与原始字节比对
+
+从 `e57b3168b` 接续。方格 G 沿用 `33b3971a…` 和 BT `79ff4ed4…`，接 E310 的 23121309 T 沿用 `d2b92bab…`。309 应用 `[0x230000,0x3b9000)` 整区回读 1,609,728 B，SHA-256 为 `e22f1a7f8f67699e4dba320d663cfc86391b5804c9163a3572d257e1b80e1fcd`。两端各正常启动一次，实测控制窗口 30.005 秒，Flash 写入 0 B。两条 CONFIGURE 均成功。正常控制无断点，退场一次读取双向通道 1，方格主核恢复运行，两端观测程序均退出 0。
+
+原厂 `0x2811` 和同组 `0x2804` 分别在正向环偏移 1194、1239 唯一匹配，反向原始回执偏移分别为 1227、1248。两环均空，读游标为 1261、1300。配置完成 `11 28 01 00 08 01 a2 00`，Host 实际登记组 8 与成员 `0x00a2`。清退完成 `04 28 01 00 08`，Host 组节点随后消失。两条原始回执与本轮的 Host 入站及退休记录逐字节一致。与历史标准轮读取到的 BT 代码信息一致，原厂命令体去掉偏移 1 的额外 `00` 后与标准 35 B 命令体一致。环偏移仅用于本轮关联。
+
+标准方式 1 沿用独立实板失败和 AP2 指令记录。消息 77 被消费，`0x4d496` 成功解包，`0x12802` 实际入队。`0x905c8` 普通动作为空，同消息对象在默认表 `0x51aba` 查找耗尽后返回。反向环有限残留中没有匹配的 Controller 回执，Host DLI 也未见入站，六字节 `0d 00 02 28 00 00` 属于 `0x0102` 超时。标准组完成、真实成员登记和同组清退仍缺。当前 SDK 的 Host 也缺 `0x2802` 完成分派，须与 Controller 缺动作一起解决。待取得适用于该板的匹配发行件，再验证三项标准组门槛。本轮标准命令新增实发 0 次，OPEN、PCM 源和正式回调、IQ 及 RF 解码包均为零。
+
+111 项方格工具测试和 1960 项上层工具测试通过，历史标准和原厂单轮邮箱 JSON 重放逐字节一致。上层工具首次运行缺参考模型的导入路径，补齐后全量复跑。此轮复用装机固件，SDK 未重建。目录 `artifacts/ws63-audio/hi3372-mode1-live-compare-20261206/` 保存冻结计划、原始读回和两端退出结果。`comparison.json` SHA-256 为 `663a26fa248f05e6cf005e8fa723a019a84f5b6ceb9217cfb75f8a88540de457`。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio/hi3372-mode1-broadcast-address-20261206
+d=artifacts/ws63-audio/hi3372-mode1-live-compare-20261206
+b="$d/observed-3372"
+python3 "$p/hci_mailbox_evidence.py" --vendor-fixed "$b" "$b" "$b/native-controller.bin" \
+  --against-standard "$a/fangge-retired" "$a/fangge-reply" "$a/observed-3372/native-controller.bin" \
+  | cmp - "$d/comparison.json"
+python3 "$p/compare_native_parent.py" "$d"
+python3 "$p/compare_native_parent.py" "$d" --require-standard-fixed-group  # 退出 1
+python3 "$p/compare_native_parent.py" "$a" --require-standard-fixed-group  # 退出 1
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。
