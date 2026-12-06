@@ -119,6 +119,22 @@ class ControllerOpenAuditTest(unittest.TestCase):
                 altered[image.file_offset(address, 1)] ^= 1
                 audit.inspect_bmic_vendor_radio(MappedImage(altered))
 
+    def test_pinned_bmic_label_timing_verifies_the_controller_derived_value(self):
+        sdk, variant, pin, _ = audit.PROFILES['bmic']
+        path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        if not path.is_file() or audit.sha(data := path.read_bytes()) != pin:
+            self.skipTest('pinned bmic firmware unavailable')
+        image = MappedImage(data)
+        report = audit.inspect_bmic_vendor_label_timing(image)
+        self.assertFalse(report['host_body']['phase_parameter'])
+        self.assertEqual(report['scheduler']['whole_group_loop'], 0x53914)
+        self.assertEqual(report['tx']['pdu_instant_offset'], 6)
+        for address in (0x4d870, 0x51eba, 0x53914, 0x51f36, 0x52010, 0x6a9c6, 0x520f0):
+            with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'unverified bmic'):
+                altered = bytearray(data)
+                altered[image.file_offset(address, 1)] ^= 1
+                audit.inspect_bmic_vendor_label_timing(MappedImage(altered))
+
     def test_host_group_completion_checks_instructions_and_relocations(self):
         code = bytes.fromhex(
             'c49997020000e782020081c103864500838635000387550008419905231004fe'

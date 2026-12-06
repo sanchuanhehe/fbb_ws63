@@ -584,6 +584,36 @@ def inspect_bmic_vendor_radio(image):
                                                               store=0x5299c, offset=92)))
 
 
+def inspect_bmic_vendor_label_timing(image):
+    """Pin how the stock label update obtains its internal B4 time value."""
+    witnesses = {
+        0x4d844: '8920dd3619ed1305140025282ac22800e13e01e9930424002800252026c2e93611c1209a842081cc11042800ef02f01d22c25d3e7df5fd140904e5f8ddb7',
+        0x4e24e: '4c0009474a86ce8682824c0005474a86ce8682823389c500',
+        0x51eb0: '082d2b05ac04084111cd6c455b552b80ef10701b5ba2aac0',
+        0x538b0: '85450357ca0485664445a287b3f5ba0a13850696b74abe8bda863386bb02930557009095b3f9a50a9385ba710545ce942bea047c',
+        0x5390e: 'b7050040fd1533066401b386c4403374b600ed8ee3e9a6fe058e6d8e6dd693853a7505454a86a2866d3d',
+        0x51f30: '03d50a0081378325c51ba695b3f64501ce855b22d9c0',
+        0x51fbc: '1d37693e',
+        0x52002: '832a0c006a855a868356c44fd685ef807114',
+        0x6a9c2: '2394340123a22401aea044d1',
+        0x6aa4e: '832b4b00835a',
+        0x520f0: '5b833541b0b113d6890090b1a38fa5fe13d50901a8a1',
+    }
+    for addr, encoding in witnesses.items():
+        code = bytes.fromhex(encoding)
+        if image.read(addr, len(code)) != code:
+            raise ValueError(f'unverified bmic label-update timing at {addr:#x}')
+    return dict(host_body=dict(decoder=0x4d834, header_bytes=3, member_handle_bytes=2,
+                               phase_parameter=False),
+                scheduler=dict(group_base_load=0x51eba, group_base_offset=76, future_helper=0x53876,
+                               minimum_future_guard_raw=2400, whole_group_loop=0x53914,
+                               group_period_member_offset=72, association_adjustment_offset=444,
+                               recipient_clock_projection=0x51f36, modulo_bits=30),
+                tx=dict(queue_site=0x52010, retained_instant_store=0x6a9c6,
+                        retained_instant_offset=4, retained_instant_load=0x6aa4e,
+                        pdu_instant_offset=6, pdu_instant_store=0x520f0))
+
+
 def audit_profile(root, profile):
     sdk, variant, image_hash, symbols_hash = PROFILES[profile]
     base = root / sdk
@@ -610,6 +640,7 @@ def audit_profile(root, profile):
         result['vendor_precursor'] = inspect_bmic_vendor_precursor(image, result['vendor_tx_boundaries']['send_rom'])
         result['vendor_response_states'] = inspect_bmic_vendor_response_states(image, symbols, group)
         result['vendor_radio'] = inspect_bmic_vendor_radio(image)
+        result['vendor_label_timing'] = inspect_bmic_vendor_label_timing(image)
     return result
 
 
