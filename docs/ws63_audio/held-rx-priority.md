@@ -679,20 +679,6 @@ PYTHONPATH=tools/ws63_audio python3 "$d/review-candidate.py" | cmp - "$d/round-r
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
 
-### 现有截止约束下的入口源领取对照
-
-对两轮各 3000 帧的 G305 第二段，使用同一次本地采样比较生成器与收集窗起点。原版起点相距 16104 µs，精简取钟候选为 16035 µs。生成完成至 Host 领取至少 1 ms 的次数分别为 174 和 440，平均 350.4 与 447.8 µs。到达领取入口时已经过期的帧分别为 12 和 301。分布来自全量计数，既有四条过期样本另存。这些同板分布不足以定位任务等待的成因，也没有物理跨板时钟误差上界。
-
-候选在已经准备完整 SDU 且标准会话、父连接和代次有效时，让正常 Host 任务尝试于入口 RX 前领取。复用已有 RX、播放截止、控制和所有权守卫。守卫拒绝时继续先做入口 RX，保留原有重试机会。成功时仅运行一次现有优先处理并执行入口 RX 一次。退场记录 `SOURCE_BEFORE_ROOT_RX` 只计候选路径调用成功，正式交付仍来自对端回调。默认构建关闭该选项，原缓存、credit、r1、2 ms 门槛及无线参数继续沿用。
-
-主机 ASan／UBSan 1754 项通过，当前环境关闭 LeakSanitizer。1948 项工具测试通过。节点 1／2 SDK 均已签名，签名 SHA-256 分别为 `689fc27d3b8697caae580a6b5343eec8245fd78e41ad5a3fbfdbbf7d4993bf0b` 和 `c5f8f89cad58a1235ab4b73159f7ce42aa272d1e4501c73f675983c28f57262d`。与 v3 实验相比，媒体和原生配置差异只有入口源领取开关。写前核对仍装在两板的精简取钟候选，资源静止且每板 1,773,568 B 应用整区匹配。冻结对照为 G305／T301 一轮，90 秒观测窗，两段各名义 30 秒源，无自动重试。实验和恢复入口位于 `artifacts/ws63-audio/before-root-source-20261206/`，正式交付与资源结果另记。
-
-```sh
-d=artifacts/ws63-audio/before-root-source-20261206
-PYTHONPATH=tools/ws63_audio python3 "$d/compare-origin.py" | cmp - "$d/origin-comparison.json"
-ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$d/host" --output-on-failure -R 'entry.*source|before_root'
-```
-
 ### 减少已留满样本后的 native TX 取钟
 
 对 `control-relay-held-notify-g305-20261206` 用现有 `source_distribution_evidence.py` 重放两代源的封存记录。两向账目按公开源提交、目标窗口下交和对端正式交付核对。`OTHER` 是接收准入记录的分类，未证明实际原因。
@@ -740,5 +726,40 @@ ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$d/host" --output-on-failure \
 d=artifacts/ws63-audio/tx-frontier-sampling-20261206
 python3 "$d/round-comparison.py" | cmp - "$d/round-comparison.json"
 PYTHONPATH=tools/ws63_audio python3 "$d/review-candidate.py" | cmp - "$d/round-review.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
+
+### 现有截止约束下的入口源领取对照
+
+对两轮各 3000 帧的 G305 第二段，使用同一次本地采样比较生成器与收集窗起点。原版起点相距 16104 µs，精简取钟候选为 16035 µs。生成完成至 Host 领取至少 1 ms 的次数分别为 174 和 440，平均 350.4 与 447.8 µs。到达领取入口时已经过期的帧分别为 12 和 301。分布来自全量计数，既有四条过期样本另存。这些同板分布不足以定位任务等待的成因，也没有物理跨板时钟误差上界。
+
+候选在已经准备完整 SDU 且标准会话、父连接和代次有效时，让正常 Host 任务尝试于入口 RX 前领取。复用已有 RX、播放截止、控制和所有权守卫。守卫拒绝时继续先做入口 RX，保留原有重试机会。成功时仅运行一次现有优先处理并执行入口 RX 一次。退场记录 `SOURCE_BEFORE_ROOT_RX` 只计候选路径调用成功，正式交付仍来自对端回调。默认构建关闭该选项，原缓存、credit、r1、2 ms 门槛及无线参数继续沿用。
+
+主机 ASan／UBSan 1754 项通过，当前环境关闭 LeakSanitizer。1948 项工具测试通过。节点 1／2 SDK 均已签名，签名 SHA-256 分别为 `689fc27d3b8697caae580a6b5343eec8245fd78e41ad5a3fbfdbbf7d4993bf0b` 和 `c5f8f89cad58a1235ab4b73159f7ce42aa272d1e4501c73f675983c28f57262d`。与 v3 实验相比，媒体和原生配置差异只有入口源领取开关。写前核对仍装在两板的精简取钟候选，资源静止且每板 1,773,568 B 应用整区匹配。冻结对照为 G305／T301 一轮，90 秒观测窗，两段各名义 30 秒源，无自动重试。实验和恢复入口位于 `artifacts/ws63-audio/before-root-source-20261206/`，正式交付与资源结果另记。
+
+```sh
+d=artifacts/ws63-audio/before-root-source-20261206
+PYTHONPATH=tools/ws63_audio python3 "$d/compare-origin.py" | cmp - "$d/origin-comparison.json"
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$d/host" --output-on-failure -R 'entry.*source|before_root'
+```
+
+### 入口源领取实板对照中断
+
+以 `78729bb4` 对应的冻结候选运行 G305／T301 一轮，UART 观察 90.188049 秒。两板写后、开跑前的应用各 1,773,568 B 与签名及填充逐字节相同。两板正常进入第一段流。G305 第一段的首末生成完成跨度为 17.380022 秒，公开提交 1739 帧。本地对端正式回调及数字消费各 1428 帧，补零 302 次，四条留存回调样本均由固定 PCM 生成式独立复算匹配。没有完整的正常 STOP、第二次 START 或双端 RELEASE。T301 中途复位，首段源时长、回调和消费没有同启动终态记录。原总判继续 FAIL，不能与两个完整 30 秒对照段计算交付率变化。
+
+两板退场资源静止，CPU 均运行。G305 退场整区再次匹配。T301 首次退场回读在 `0x002fdbc4` 中断并保留原日志。改用 1500 kHz 仅续读，4096 B 重叠字节匹配，拼接后 1,773,568 B 全区与候选匹配，SRAM、TCM、分派及策略检查也通过。两板保留冻结候选。续读期间无烧录、复位或无线重试。
+
+G305 退场后只读出已链接 4 B 计数 `source_before_root_runs=809`，对应本轮唯一启动；中断退场缺原冷输出。这个计数确认候选任务路径已被使用。G305 原生提交 1704 条，1703 条编程并返回，1 条取消，1704 条均安全收回，credit 恢复到 2。T301 的复位后快照静止，重启前的逐帧资源退休无法从新启动快照证明。
+
+T301 的最后一个 Idle 喂狗记录为本地 RTC 282780，随后 Host 退出计数仍由 931 增到 3911。原始看门狗状态在样本 77 至 133 置位，样本 134 出现一次读取缺口，135 记录到 RTC 回退及复位历史从 `0x18` 变为 `0x19`。UART 第二次 BOOT 与之吻合，未捕获 NMI 入口。G305 的 360 个样本没有看门狗状态置位或历史变化。两端采集为低频顺序读，无法确定两板故障的精确先后。T301 的 Host 在 Idle 喂狗记录停滞期间仍能多次完成工作，尚缺任务可运行状态及占用归因。
+
+G305 在 IOB 事件 1754 的信道图步骤报 `-3`。故障快照中 revision 18 已到生效点且没有 ACK 批准，revision 17 是最后实际安装版本。按上一事件的本地与 remote 对应关系推算 167779 tick，晚于 revision 18 生效点 2375 µs。用实际 `audio_map_select()`、两次留存图和 1250 µs 预留复现 `-3`。在模型输入补上批准后选中 18，实板守卫保持原样。现有快照仍无法确定最后 ACK 止于接收、处理或登记的哪一处。保留原始失败，入口源领取继续默认关闭。
+
+原始 UART 及原判据在 `artifacts/ws63-audio/control-before-root-source-g305-20261206/`。冻结计划、原始看门狗日志、整区回读、停止快照及独立检查在 `artifacts/ws63-audio/before-root-source-20261206/`。305 项证据哈希均匹配。独立报告 SHA-256 为 `42c7cc3c74ef78a31098a69873ad95504d5a0eb8e041862a7093bbbaa3115609`。后续优先查清 Host 持续完成工作时阻止 Idle 的任务来源，并独立验证父图 ACK 与新事件前的安全收敛。两板恢复、角色交换、校准时延及完整 M0～M5 仍开放。
+
+```sh
+d=artifacts/ws63-audio/before-root-source-20261206
+PYTHONPATH=tools/ws63_audio python3 "$d/review-candidate.py" | cmp - "$d/round-review.json"
+python3 "$d/replay-map.py" | cmp - "$d/map-replay.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
