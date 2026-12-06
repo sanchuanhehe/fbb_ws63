@@ -1057,3 +1057,17 @@ d=artifacts/ws63-audio/llcp-map-ack-path-20261206
 python3 "$d/review-pair.py" | cmp - "$d/independent.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+##### 第二段源的 SELECT／PUBLISH 期限复核
+
+从同一轮选定启动的 UART 重放实际适配器领取、选窗时钟和原生提交边界。只使用最终保留的第二段源记录，父代次 1、源代次 2。G305 的 151 个 SELECT 拒绝分为领取时已过窗 21、时钟工作返回已过窗 66、选窗结束已过窗 64。T301 的 294 个 SELECT 拒绝对应 74、39、180 和 1 个未分配窗口的计数差。两端选窗时钟无效和计数饱和均为零。原 PUBLISH 总数分别为 143 和 382。
+
+每端留四条拒绝样本，合计四个 SELECT 超时未进入原生提交。四个 PUBLISH 样本中，G305 ticket 3007、T301 ticket 2994／2996 在原生入口采样时已分别超过截止 714／718／605 µs。这三个样本从选窗时钟到原生入口相隔 916／981／1012 µs。G305 ticket 3011 以 224 µs 余量进入原生提交，最终发布检查超过截止 5 µs。原截止早于这四帧的软件总期限，未发生成功发布。间隔包含适配层工作、调度和抢占，不能直接算作复制或 CPU 耗时，也不能用八条样本外推全部 PUBLISH 分布。
+
+可复现的优先方向是拆分选窗完成到原生调用之间的等待，并同时保留发布检查。沿用原始 320 B／10 ms、窗口、容量及验收。以下重放不访问实板，原 FAIL 不变。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+d=artifacts/ws63-audio/llcp-map-ack-path-20261206
+python3 "$d/review-tx-frontier.py" | cmp - "$d/tx-frontier-recheck.json"
+```
