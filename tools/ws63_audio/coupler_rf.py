@@ -147,6 +147,10 @@ FANGGE_VENDOR_RADIO_PAIR = (
     '2869e778153a7dab0985eec0a2e980c1ca71bd1057eef1f42699888829e7b8f1',
     'c10a33cfe79d372fdc6de42857f2b8b46520551c0fd630e41f43c1cccfca4183',
 )
+FANGGE_VENDOR_RADIO_2M_PAIR = (
+    '81cdbb4b3572c8227c00af5dc098ca590c82ceb518bb34b720accc95b2a1a804',
+    '63a68131dff501893593eb7abd87564c31e4fa79da107cf46ac589ddd63a64b7',
+)
 FANGGE_NATIVE_OPEN_REVERSE_PAIR = (
     'b0807f1b47791aa6148932a5fce1e3deb1efcb50399855911b8b6ca2c21eac5e',
     '80eb804e1a13703e2a8dfda5ff536dcc386fef33ffcb8b28c1ec3a29b5fec811',
@@ -180,6 +184,8 @@ def peer_announcer_identity(signed_sha256, package_sha256):
         return 'FangGe protected 309 T with owned vendor proposal context'
     if pair == FANGGE_VENDOR_RADIO_PAIR:
         return 'FangGe protected 309 T with conditional B0/B2 radio comparison'
+    if pair == FANGGE_VENDOR_RADIO_2M_PAIR:
+        return 'FangGe protected 309 T with conditional 2 MHz B0/B2 radio comparison'
     if pair == FANGGE_NATIVE_OPEN_FEATURE_PAIR:
         return 'FangGe protected native OPEN node2 role G, known peer fresh pair eeef339b8d5c, feature RX trace'
     if pair == FANGGE_NATIVE_OPEN_FRESH_PAIR:

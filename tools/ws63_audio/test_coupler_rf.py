@@ -109,6 +109,10 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('owned vendor proposal context', c.peer_announcer_identity(*context))
         radio = c.FANGGE_VENDOR_RADIO_PAIR
         self.assertIn('conditional B0/B2 radio comparison', c.peer_announcer_identity(*radio))
+        radio_2m = c.FANGGE_VENDOR_RADIO_2M_PAIR
+        self.assertIn('conditional 2 MHz B0/B2 radio comparison', c.peer_announcer_identity(*radio_2m))
+        with self.assertRaises(ValueError):
+            c.peer_announcer_identity(radio_2m[0], radio[1])
         reverse = c.FANGGE_NATIVE_OPEN_REVERSE_PAIR
         self.assertIn('node2 role G', c.peer_announcer_identity(*reverse))
         pair_owner = c.FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR

@@ -175,5 +175,12 @@
     "preserve_predecessor_window": true,
     "signed_bytes": 1169968,
     "signed_sha256": "8ac825c2d13a2295eb8a48f2650f56c7a6bd77b8626f9cfc2524efad1dc8d797"
+  },
+  "stock-peer-gfsk-2m-309-r1": {
+    "predecessor": "stock-peer-schedule-309-r1",
+    "predecessor_window_sha256": "a8bf3a1a946c2e66785c500772327b68f2f386099ee73193830a105b12d1dbdd",
+    "preserve_predecessor_window": true,
+    "signed_bytes": 1169968,
+    "signed_sha256": "6924dffa199a17107d741f0a247193a493de0d77e117a3832742a1e21ded6171"
   }
 }

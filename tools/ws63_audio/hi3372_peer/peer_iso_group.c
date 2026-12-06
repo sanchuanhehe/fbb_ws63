@@ -925,6 +925,15 @@ enum { CONTROLLER_INTERLEAVED_EVENTS = 1 };
  * The pinned v1 constructor supplies the sleep-clock field itself. */
 enum { FIXED_PCM_PERIOD_US=10000, FIXED_PCM_SDU=320, FIXED_PCM_PDU=327,
        FIXED_GROUP_UNIT_US=250, FIXED_GFSK_PILOT=3 };
+#if defined(HI3372_STOCK_PEER_GFSK_2M) && (!defined(HI3372_STOCK_PEER_SCHEDULE) || \
+    !defined(HI3372_NATIVE_FIXED_GROUP) || defined(HI3372_STANDARD_FIXED_GROUP))
+#error "The 2 MHz diagnostic requires the registered stock fixed group"
+#endif
+#ifdef HI3372_STOCK_PEER_GFSK_2M
+enum { FIXED_CONTROL_BANDWIDTH=1 };
+#else
+enum { FIXED_CONTROL_BANDWIDTH=0 };
+#endif
 #endif
 
 #ifdef HI3372_STANDARD_FIXED_GROUP
@@ -984,7 +993,8 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
         .group_interval=qos->interval_us/FIXED_GROUP_UNIT_US,.tx_flush=1,.rx_flush=1,
         .allocation=CONTROLLER_INTERLEAVED_EVENTS,.adaptation=qos->adaptation};
     const native_member_qos member_qos={.events=1,.tx_max_sdu=qos->maximum_sdu,.rx_max_sdu=qos->maximum_sdu,
-        .tx_max_pdu=FIXED_PCM_PDU,.rx_max_pdu=FIXED_PCM_PDU,.tx_pilot=FIXED_GFSK_PILOT,
+        .tx_max_pdu=FIXED_PCM_PDU,.rx_max_pdu=FIXED_PCM_PDU,
+        .tx_bw=FIXED_CONTROL_BANDWIDTH,.rx_bw=FIXED_CONTROL_BANDWIDTH,.tx_pilot=FIXED_GFSK_PILOT,
         .rx_pilot=FIXED_GFSK_PILOT,.tx_bn=1,.rx_bn=1};
 #elif !defined(HI3372_STANDARD_FIXED_GROUP)
     /* The pinned BT image's 0x2801 handler accepts only cross allocation

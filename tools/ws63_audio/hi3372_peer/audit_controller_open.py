@@ -715,6 +715,14 @@ def inspect_bmic_vendor_response_states(image, symbols, group):
 def inspect_bmic_vendor_radio(image):
     """Pin the byte fields consumed by the conditional WS63 radio comparison."""
     witnesses = {
+        0x4d6a0: '13056b14a9284df513055b1689284df113054b18a92049fd13053b1a892049f913052b1c2d2849f513051b1e0d2849f1',
+        0x52320: 'aa9503c545180b53050303c5351a0b42050301458280',
+        0x52a10: '83064418a38ad5028306341a238bd50283066414a38bd50283065416238cd50283060420a38cd5028306f421238dd5028306e423a38dd5028306d425238e',
+        0x553f6: '034514030d89a38aa402030514032b652544238ba402034504033d89a38ba402034504031181238ca402030514032b654544a38ca402034514031981238da402',
+        0x591d2: '0385a4ff8385b4ff050a2b25b50868a4038584ff838594ff0386c4ff8386d4ff2b25b5042b25c5082b25d50c68b4',
+        0x52668: '9305050413086503930415079306a503130735079307850329a89305e50313085503930405079306950313072507930775038a2103c90700030707008022842083450800014619c113064500',
+        0x526c2: 'efc0c5682300a1000145a285efc0056a2301a1002685efc0456ca301a1002685efc0856c2302a1000145ca85e931a300a1000a85efc0a56e',
+        0x5291c: '22853d3b1305d5079309d007b3553503779535c73335a000338aa5008145b30a3a0333d53a03239ca4042285113b83d544053385aa40239ca4062285f7153ac7b3d53503b3893503239d',
         0x590f6: '03a5c9508d3103a509519305c9000d469939485c03c6b90383c6c9030c5c834794021357c5002ba5a5282b26c7102b26d6188306a4024a84ab27f620db09e44013578501418121825b0eb45ea181c1830cb050b074b038b028a0',
         0x55452: '13052403834554035b4645008981aba5c50cabe5055aeebc8345740310213421ab25b610aba5d520abe5755a2390b404',
         0x554c4: '2c3128212b25b5102b654552239ca4040345b4038345a4032ba5a5101375f51f239da404',
@@ -774,6 +782,12 @@ def inspect_bmic_vendor_radio(image):
     return dict(offsets_include_llcp_envelope=True,
                 b0_pid=dict(offsets=[9, 12], width=24, rx=0x55560, tx=0x590f6),
                 b0_period=dict(start_bit=120, width=20, count=2, tx=0x59108),
+                b0_phy=dict(frame_bits=[384,388],bandwidth_bits=[392,394],pilot_bits=[396,398],
+                            dli_body_offsets=dict(frame=[26,27],bandwidth=[28,29],mcs=[30,31],pilot=[32,33]),
+                            member_offsets=dict(frame=[55,56],bandwidth=[53,54],mcs=[112,113],pilot=[57,58]),
+                            unpack=0x4d6a0,bandwidth_range_check=0x52320,member_copy=0x52a10,
+                            pack=0x591d2,rx=0x553f6,airtime=0x5265c,rom_airtime=0xaede0,
+                            slot_stores=[0x52942,0x52964],common_first_guard_us=125),
                 b0_pdu=dict(start_bit=426, width=13, count=2, rx=0x55452),
                 b0_slot=dict(start_bits=[452, 464], width=9, rx=0x554c4),
                 b2_map=dict(offset=11, length=10, selector_offset=10, selector_mask=7,

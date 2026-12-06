@@ -143,6 +143,7 @@ typedef struct {
     uint32_t reference_sequence;
     uint16_t pdu_bytes[2],slot_ticks[2],reservation_ticks;
     uint8_t peer_map[10],parent_sed_map[10];
+    uint8_t frame,bandwidth,pilot; /* symmetric stock B0 diagnostic profile */
     ws63_vendor_radio_stage stage;
     audio_result result;
 } ws63_vendor_radio_report;

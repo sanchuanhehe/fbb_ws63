@@ -340,6 +340,31 @@ class TestNativeParent(unittest.TestCase):
                         base+maps.replace(b'generation=7',b'generation=8')):
             self.assertFalse(inspect_vendor_radio(damaged,ingress,context)['confirmed'])
 
+    def test_vendor_radio_v2_matches_phy_and_preserves_exact_slots(self):
+        b0 = bytearray.fromhex('b0003800080050002455ae7d55ae7d1027007102110101737e8a7f737e8a7f000001'
+                               '007017f600f6000170170070170000f04001281c85a380011800')
+        b0[49], b0[56], b0[57], b0[58] = 0xf5, 0xd0, 0, 13
+        b2 = 'b20021080000b472000000febe8f010080f3bfff3f' + '00'*15
+        context = dict(confirmed=True, records=[dict(generation='7', acb='0')])
+        uart = (b'[AUDIOCTRL] QUERY_VENDOR_RADIO version=2 generation=7 acb=0 pid=7dae55 '
+                b'period_g=10000 period_t=10000 pdu_g=327 pdu_t=327 slot_g=13 slot_t=13 '
+                b'frame=0 bw=1 pilot=3 stage=6 result=0 irq=0\n'
+                b'[AUDIOCTRL] QUERY_VENDOR_RADIO_MAP version=1 generation=7 acb=0 local_begin=600 '
+                b'phase_us=5000 ref=1 reservation=30 revision=1 effective=4 '
+                b'peer=febe8f010080f3bfff3f parent_sed=01000000000000000000 irq=0\n')
+        def parse(sample, precursor):
+            ingress = dict(preceding_b0_identity_matches=[dict(b2_index=1, b0_indexes=[0])],
+                           records=[dict(pdu=precursor.hex()), dict(pdu=b2)])
+            return inspect_vendor_radio(sample, ingress, context)
+        self.assertEqual(parse(uart, b0)['outcome'], 'conditional_match')
+        self.assertFalse(parse(uart.replace(b'bw=1', b'bw=0'), b0)['confirmed'])
+        self.assertFalse(parse(uart.replace(b'reservation=30', b'reservation=29'), b0)['confirmed'])
+        short = bytearray(b0)
+        short[58] = 12
+        self.assertFalse(parse(uart.replace(b'slot_t=13', b'slot_t=12'), short)['confirmed'])
+        b0[49] = 0xf1
+        self.assertEqual(parse(uart, b0)['outcome'], 'vendor_radio_phy_mismatch')
+
     def test_member_hci_trace_keeps_security_metadata_but_rejects_bytes(self):
         def journal(rows, overflow=0):
             header = struct.pack('<9I', 0x484d4350, 1, 516, 1, 7, 8, 0xa2, len(rows), overflow)

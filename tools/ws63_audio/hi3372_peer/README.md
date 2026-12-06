@@ -585,6 +585,8 @@ python3 tools/ws63_audio/verify_evidence.py index "$t/evidence-index.json"
 
 窗口回归在现有主机 CMake 工程中使用 `ctest -R '^directional_exchange_parent_slot_budget$'`。使用冻结的 327 B、4 B MIC 和 24＋24 tick 参数检查 5000 µs 仍被拒绝，并以重新推导的更高带宽槽预算作几何对照。
 
+`--stock-peer-gfsk-2m` 在同一登记控制候选中调用原厂 `0x2811` 请求双向带宽枚举 1。复用原来构建命令并加此开关，输入与输出相同。候选部署仍由现有 P2 和 309 串口入口完成，整段读回后才能开始观察。冻结命令分别在 `hi3372-b0-phy-control-20261207/{build-fangge-command.txt,build-ws63-replay.sh,run-once.sh}`，编译与两条离线判读命令不接触设备，运行 `run-once.sh` 会写入两板应用分区并复位。控制中只比较真实 B0 的帧型、带宽、导频、PDU 及对端给出的精确时隙，原厂应答、ISO 安装、正式 PCM 和 E310 独立验收。旧 1 MHz 固件输出仍可按原版本重放。
+
 ```sh
 p=tools/ws63_audio/hi3372_peer
 trial=artifacts/ws63-audio/hi3372-b2-parent-reservation-20261207

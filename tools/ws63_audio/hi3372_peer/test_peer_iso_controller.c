@@ -475,8 +475,13 @@ void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t len
         const uint8_t standard[]={8,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
             0x40,1,0x40,1,0x47,1,0x47,1,0,0,0,0,0,0,3,3,1,1};
 #elif defined(HI3372_NATIVE_FIXED_GROUP)
+#ifdef HI3372_STOCK_PEER_GFSK_2M
+        const uint8_t standard[]={8,0,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
+            0x40,1,0x40,1,0x47,1,0x47,1,0,0,1,1,0,0,3,3,1,1};
+#else
         const uint8_t standard[]={8,0,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
             0x40,1,0x40,1,0x47,1,0x47,1,0,0,0,0,0,0,3,3,1,1};
+#endif
 #else
         const uint8_t standard[]={8,0x10,0x27,0,0x10,0x27,0,0,1,0,20,0,20,0,1,0,0x40,1,0x40,1,0,0};
 #endif
@@ -563,11 +568,12 @@ uint32_t sle_iso_set_group_param_v2(uint8_t type,uint8_t set,const native_group_
 #ifdef HI3372_NATIVE_FIXED_GROUP
     assert(p->group_interval==40 && p->tx_flush==1 && p->rx_flush==1);
     assert(m->qos->tx_max_pdu==327 && m->qos->rx_max_pdu==327 && m->qos->events==1);
-    assert(!m->qos->tx_frame && !m->qos->rx_frame && !m->qos->tx_bw && !m->qos->rx_bw);
+    assert(!m->qos->tx_frame && !m->qos->rx_frame &&
+           m->qos->tx_bw==FIXED_CONTROL_BANDWIDTH && m->qos->rx_bw==FIXED_CONTROL_BANDWIDTH);
     assert(!m->qos->tx_mcs && !m->qos->rx_mcs && m->qos->tx_pilot==3 && m->qos->rx_pilot==3);
     assert(m->qos->tx_bn==1 && m->qos->rx_bn==1);
     uint8_t body[]={8,0,0x10,0x27,0,0x10,0x27,0,1,1,40,0,0,1,0,1,0,1,
-        0x40,1,0x40,1,0x47,1,0x47,1,0,0,0,0,0,0,3,3,1,1};
+        0x40,1,0x40,1,0x47,1,0x47,1,0,0,FIXED_CONTROL_BANDWIDTH,FIXED_CONTROL_BANDWIDTH,0,0,3,3,1,1};
     if (mode==WRONG_PROFILE_COUNT) body[15]=2;
 #else
     assert(p->tx_latency==20 && p->rx_latency==20);
@@ -631,6 +637,11 @@ int main(int argc,char **argv)
     if (!strncmp(argv[1],"schedule-",9)) {
         exercise_schedule(argv[1]);
         return 0;
+    }
+    if (strncmp(argv[1],"offset-",7)) {
+        assert(hi3372_peer_schedule_register(7,schedule_addr));
+        /* The remaining counters in this fixture describe group activity. */
+        completions=transport_calls=ingress_calls=0;
     }
 #endif
 #ifdef HI3372_STOCK_ACB_OFFSET
@@ -705,7 +716,9 @@ int main(int argc,char **argv)
                standard_fixed_group_applied(8));
 #elif defined(HI3372_NATIVE_FIXED_GROUP)
         assert(!memcmp(controller.set_wire,controller.sent_wire,FORWARDED_SET_WIRE) &&
-               controller.sent_wire[18]==0x40 && controller.sent_wire[13]==1);
+               controller.sent_wire[18]==0x40 && controller.sent_wire[13]==1 &&
+               controller.sent_wire[28]==FIXED_CONTROL_BANDWIDTH &&
+               controller.sent_wire[29]==FIXED_CONTROL_BANDWIDTH);
 #else
         assert(controller.set_wire[17]==0x40 && controller.sent_wire[16]==0x40 && controller.sent_wire[8]==1);
 #endif

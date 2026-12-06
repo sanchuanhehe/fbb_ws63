@@ -141,6 +141,8 @@ class ControllerOpenAuditTest(unittest.TestCase):
         image = MappedImage(data)
         report = audit.inspect_bmic_vendor_radio(image)
         self.assertEqual(report['b0_slot']['start_bits'], [452, 464])
+        self.assertEqual(report['b0_phy']['bandwidth_bits'], [392, 394])
+        self.assertEqual(report['b0_phy']['dli_body_offsets']['bandwidth'], [28, 29])
         self.assertEqual(report['b2_map']['length'], 10)
         self.assertEqual(report['b2_candidate_instant']['tx_instant_stores'], [0x54f64, 0x54fd4])
         self.assertEqual(report['b2_candidate_instant']['tx_basis']['multiply_add'], 0x33d16)
@@ -158,7 +160,8 @@ class ControllerOpenAuditTest(unittest.TestCase):
         self.assertEqual((fallback['primary_raw_result'], fallback['reported_result']), (5, 0))
         self.assertEqual(fallback['output_store'], 0x467f8)
         self.assertEqual(report['b2_candidate_instant']['tx_parent_binding']['record_load'], 0x54e42)
-        for address in (0x59108, 0x5547e, 0x554e4, 0x6b11a, 0x3eb22, 0x5506e, 0x54f64, 0x54cd8,
+        for address in (0x4d6b0, 0x52326, 0x52a14, 0x553fc, 0x591e0, 0x526a8, 0x526f6, 0x52942,
+                        0x59108, 0x5547e, 0x554e4, 0x6b11a, 0x3eb22, 0x5506e, 0x54f64, 0x54cd8,
                         0x54fd4, 0x6ae0e, 0x33d16, 0x527d8, 0x5299c, 0x5257c, 0x534ca,
                         0x53116, 0x53140, 0x5316a, 0x53184, 0x530f2, 0x53102, 0x3652c,
                         0x3673a, 0x355d0, 0x3b1d8, 0x36802, 0x46c24, 0x54ab6, 0x52122, 0x53450, 0x46c26, 0x46c2c,

@@ -8,13 +8,15 @@ from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
-                        FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR)
+                        FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR,
+                        FANGGE_VENDOR_RADIO_2M_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
                          NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_PAIR_OWNER_SIGNED,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
-                         STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_SCHEDULE_SIGNED,
+                         STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
+                         STOCK_PEER_SCHEDULE_IMAGES,
                          stock_offset_timeout_retired, native_peer_schedule_record,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
                          native_acb_offset_record, native_controller_record, native_group_record, native_incoming_record,
@@ -221,7 +223,7 @@ def fixed_group_opcode(plan, controller):
     return opcode
 
 
-def inspect_controller(link, group, controller, allocation=0):
+def inspect_controller(link, group, controller, allocation=0, bandwidth=0):
     summary = controller_receipt(group, controller)
     summary['transport_verified'] = False
     if not controller['initialized']:
@@ -235,6 +237,7 @@ def inspect_controller(link, group, controller, allocation=0):
         wire = bytearray.fromhex('08 00 102700 102700 01 01 2800 00 01 00 01 00 01 '
                                  '4001 4001 4701 4701 00 00 00 00 00 00 03 03 01 01')
         wire[0], wire[16] = group['set'], group['group']
+        wire[28] = wire[29] = bandwidth
         if controller['version'] == 6:
             del wire[1]
     else:
@@ -628,11 +631,18 @@ def inspect_vendor_radio(uart, ingress, context):
     if not any(pid) or pid != b0[12:15] or b2[10] & 7:
         return dict(result, outcome='vendor_radio_identity_mismatch')
     expected = dict(identity, pid=f"{int.from_bytes(pid, 'little'):06x}")
+    bandwidth = 0
+    if row.get('version') == '2':
+        bandwidth = b0[49] & 3
+        if b0[48] != 0 or bandwidth not in (0, 1) or b0[49] != (0xf0 | bandwidth | (bandwidth << 2)):
+            return dict(result, outcome='vendor_radio_phy_mismatch')
+        expected.update(version='2', frame='0', bw=str(bandwidth), pilot='3')
     for field, starts, width, required in (
-            ('period', (120, 140), 20, 10000), ('pdu', (426, 439), 13, 327), ('slot', (452, 464), 9, 24)):
+            ('period', (120, 140), 20, 10000), ('pdu', (426, 439), 13, 327),
+            ('slot', (452, 464), 9, None if bandwidth else 24)):
         for direction, bit in zip(('g', 't'), starts):
             value = (packed >> bit) & ((1 << width)-1)
-            if value != required:
+            if not value or (required is not None and value != required):
                 return dict(result, outcome='vendor_radio_profile_mismatch')
             expected[f'{field}_{direction}'] = str(value)
     if (any(row.get(k) != v for k, v in expected.items()) or
@@ -647,6 +657,11 @@ def inspect_vendor_radio(uart, ingress, context):
     if row['stage'] == '6' and (not all(int(map_row[k]) for k in ('ref', 'reservation', 'revision')) or
                                 not any(bytes.fromhex(map_row['parent_sed']))):
         return dict(result, outcome='vendor_radio_missing_map_evidence')
+    if bandwidth:
+        slots = tuple(int(expected[f'slot_{direction}']) for direction in ('g', 't'))
+        if ((min(slots) < 13 or sum(slots) > 80) and row['stage'] != '1' or
+                row['stage'] in ('5', '6') and int(map_row['reservation']) != sum(slots) + 4):
+            return dict(result, outcome='vendor_radio_peer_slots_not_preserved')
     return dict(result, confirmed=True, outcome='conditional_match' if row['stage'] == '6' else 'conditional_block',
                 stage=int(row['stage']), result=int(row['result']))
 
@@ -943,7 +958,10 @@ def review(trial):
     fangge = trial/'observed-3372'
     vendor_schedule = None
     vendor_peer_phase = None
-    if signed == STOCK_PEER_SCHEDULE_SIGNED:
+    bandwidth = int(signed == STOCK_PEER_GFSK_2M_SIGNED)
+    if plan.get('stock_bandwidth', 0) != bandwidth:
+        raise ValueError('stock bandwidth does not match the pinned application')
+    if signed in STOCK_PEER_SCHEDULE_IMAGES:
         result['peer_registration'] = verified_snapshot(fangge,'peer-schedule',native_peer_schedule_record)
         registration = result['peer_registration']
         if registration.get('initialized') and registration['address'] != plan['ws63_address']:
@@ -963,7 +981,7 @@ def review(trial):
                 with_parent != (snapshot.get('vendor_schedule_parent_observation') is True)):
             raise ValueError('phase-control parent trace differs from frozen plan')
         with_peer_phase = plan.get('vendor_peer_phase') is True
-        if ((with_peer_phase and (not with_schedule or with_parent or signed != STOCK_PEER_SCHEDULE_SIGNED)) or
+        if ((with_peer_phase and (not with_schedule or with_parent or signed not in STOCK_PEER_SCHEDULE_IMAGES)) or
                 with_peer_phase != (snapshot.get('vendor_peer_phase_observation') is True)):
             raise ValueError('peer-phase trace differs from frozen plan')
         trace_name = 'offset-boot-trace.log'
@@ -1016,15 +1034,16 @@ def review(trial):
         if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_NATIVE_OPEN_INGRESS_PAIR:
             result['open']['controller_ingress'] = inspect_open_ingress(current_uart)
         pair = (plan.get('ws63_signed'), plan.get('ws63_package'))
+        radio_pairs = (FANGGE_VENDOR_RADIO_PAIR, FANGGE_VENDOR_RADIO_2M_PAIR)
         capture_version = {FANGGE_VENDOR_OPEN_CAPTURE_PAIR: '1', FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR: '2',
-                           FANGGE_VENDOR_CONTEXT_PAIR: '2', FANGGE_VENDOR_RADIO_PAIR: '2'}.get(pair)
+                           FANGGE_VENDOR_CONTEXT_PAIR: '2', **dict.fromkeys(radio_pairs, '2')}.get(pair)
         if capture_version:
             station = audio['source'].get('services', {}).get('ws63_to_hi3372')
             result['open']['vendor_ingress'] = inspect_vendor_open_ingress(
                 current_uart, station, result['open'], expected_version=capture_version)
-            if pair in (FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR):
+            if pair in (FANGGE_VENDOR_CONTEXT_PAIR, *radio_pairs):
                 result['open']['vendor_context'] = inspect_vendor_context(current_uart, result['open']['vendor_ingress'])
-            if pair == FANGGE_VENDOR_RADIO_PAIR:
+            if pair in radio_pairs:
                 result['open']['vendor_radio'] = inspect_vendor_radio(
                     current_uart, result['open']['vendor_ingress'], result['open']['vendor_context'])
         if signed in NATIVE_MEMBER_TRACE_IMAGES:
@@ -1050,7 +1069,7 @@ def review(trial):
             if result['open']['confirmed'] and (not schedule_report['verified'] or
                     with_parent and not schedule_report.get('parent', {}).get('verified')):
                 result['open'].update(confirmed=False, outcome='vendor_schedule_evidence_incomplete')
-        if signed == STOCK_PEER_SCHEDULE_SIGNED:
+        if signed in STOCK_PEER_SCHEDULE_IMAGES:
             protected = bool(registration.get('initialized') and registration['set']['confirmed'] and
                              member.get('initialized') and
                              (registration['generation'],registration['group']) == (member['generation'],member['set']))
@@ -1091,7 +1110,7 @@ def review(trial):
                     group['set'] in (8, 9, 10) and group['group'] == 0):
                 link = audio['source']['services']['hi3372_to_ws63']
                 result['controller'] = inspect_controller(link, group, controller,
-                                                          int(signed in CONTROLLER_CROSS_IMAGES))
+                                                          int(signed in CONTROLLER_CROSS_IMAGES), bandwidth)
         return dict(result, outcome='duplex_control_retirement_unverified' if result['duplex_configure_replies_verified']
                     else 'duplex_configuration_incomplete')
     uart = (trial/'observe/23121309.uart.bin').read_bytes()
@@ -1104,7 +1123,7 @@ def review(trial):
     if with_group:
         result['group'] = inspect_group(uart, link, group, with_controller, open_trial=open_trial)
     if with_controller and group['initialized'] and group['set'] in (8, 9, 10) and group['group'] == 0:
-        result['controller'] = inspect_controller(link, group, controller, int(signed in CONTROLLER_CROSS_IMAGES))
+        result['controller'] = inspect_controller(link, group, controller, int(signed in CONTROLLER_CROSS_IMAGES), bandwidth)
     result.update(inspect_parent(uart, evidence['ws63_to_hi3372'], open_trial=open_trial))
     if not with_auth or not result['confirmed']:
         return result

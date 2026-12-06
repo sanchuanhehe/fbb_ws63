@@ -63,7 +63,8 @@ def controller_followup(profiles, candidate):
                  "native-member-standard-309-r1", "native-incoming-open-309-r1", "native-incoming-open-309-r2",
                  "local-features-r1", "standard-fixed-309-r1", "standard-fixed-address-isolated-309",
                  "vendor-fixed-address-isolated-309", "vendor-open-capture-309", "stock-acb-offset-309-r2",
-                 "stock-acb-offset-phase-309", "stock-acb-offset-phase-309-r2", "stock-peer-schedule-309-r1"):
+                 "stock-acb-offset-phase-309", "stock-acb-offset-phase-309-r2", "stock-peer-schedule-309-r1",
+                 "stock-peer-gfsk-2m-309-r1"):
         if profiles.get(name, {}).get("signed_sha256") == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
@@ -126,7 +127,8 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "stock-acb-offset-309-r2": MEMBER_TRACE_SPAN,
                         "stock-acb-offset-phase-309": MEMBER_TRACE_SPAN,
                         "stock-acb-offset-phase-309-r2": MEMBER_TRACE_SPAN,
-                        "stock-peer-schedule-309-r1": MEMBER_TRACE_SPAN}
+                        "stock-peer-schedule-309-r1": MEMBER_TRACE_SPAN,
+                        "stock-peer-gfsk-2m-309-r1": MEMBER_TRACE_SPAN}
     window = expected_windows.get(name, SPAN)
     if target.get("preserve_predecessor_window"):
         required(same_window and predecessor is not None and target.get("predecessor_window_sha256") and

@@ -349,13 +349,21 @@ static audio_result vendor_precursor_radio(const uint8_t *p,uint16_t ticks,ws63_
     const uint32_t pid=u32(p+5)&0xffffffu;
     const uint32_t reverse_pid=u32(p+8)&0xffffffu;
     const uint32_t periods[2]={u32(p+11)&0xfffffu,(u32(p+13)>>4)&0xfffffu};
+    const uint8_t frames=p[44],phy=p[45]; /* full B0 bytes 48 and 49 */
+    const uint8_t bandwidth=phy&3u;
     const uint16_t pdus[2]={(u16(p+49)>>2)&0x1fffu,(u32(p+50)>>7)&0x1fffu};
     const uint16_t slots[2]={(u16(p+52)>>4)&0x1ffu,u16(p+54)&0x1ffu};
     const uint32_t group_us=(uint32_t)ticks*AUDIO_RADIO_TICK_US;
+    /* Only symmetric GFSK with the stock pilot selector. Keep the historical
+     * 1 MHz control exact. For the 2 MHz control the peer supplies both exact
+     * offsets and the existing airtime model checks their minimums. */
+    if(frames || bandwidth>1 || ((phy>>2)&3u)!=bandwidth || (phy>>4)!=15u)
+        return AUDIO_E_UNSUPPORTED;
     if(!pid || pid!=reverse_pid || periods[0]!=group_us || periods[1]!=group_us ||
-       pdus[0]!=327 || pdus[1]!=327 || slots[0]!=24 || slots[1]!=24)return AUDIO_E_UNSUPPORTED;
+       pdus[0]!=327 || pdus[1]!=327 || !slots[0] || !slots[1] ||
+       (!bandwidth && (slots[0]!=24 || slots[1]!=24)))return AUDIO_E_UNSUPPORTED;
     *out=(ws63_vendor_radio_report){.shared_pid=pid,.period_us={periods[0],periods[1]},
-        .pdu_bytes={pdus[0],pdus[1]},.slot_ticks={slots[0],slots[1]}};
+        .pdu_bytes={pdus[0],pdus[1]},.slot_ticks={slots[0],slots[1]},.bandwidth=bandwidth,.pilot=3};
     return AUDIO_OK;
 }
 
@@ -415,7 +423,8 @@ static audio_result vendor_radio_measure(const ws63_vendor_context_report *r,ws6
     if(checked!=AUDIO_OK)return checked;
     audio_iob_slot_request slots={.group_ticks=r->group_ticks,.events=1};
     for(unsigned i=0;i<2;i++) {
-        const audio_iob_direction direction={.pilot=3,.feedback=i?7:26,
+        const audio_iob_direction direction={.frame=radio->frame,.bandwidth=radio->bandwidth,
+            .pilot=radio->pilot,.feedback=i?7:26,
             .pdu_max=radio->pdu_bytes[i],.storage_bytes=(uint16_t)(radio->pdu_bytes[i]+4u)};
         audio_iob_slot_direction *slot=&slots.direction[i];
         checked=audio_iob_gfsk_airtime(NULL,&direction,&slot->frame_us);

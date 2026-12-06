@@ -1803,6 +1803,13 @@ static void vendor_context(void)
         assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && !status.precursor &&
             !status.radio.shared_pid && status.last_error==AUDIO_E_UNSUPPORTED);
     }
+    const uint16_t bad_phy[]={0xf001,0xf010,0xf100,0xf400,0xfa00,0xb000,0xe000};
+    for(unsigned i=0;i<sizeof(bad_phy)/sizeof(bad_phy[0]);i++) {
+        memcpy(other,b0,sizeof(other));put16(other+48,bad_phy[i]);
+        vendor_feed(other,sizeof(other));assert(ws63_native_llcp_poll()==AUDIO_OK);
+        assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK &&
+               !status.precursor && status.last_error==AUDIO_E_UNSUPPORTED);
+    }
     vendor_feed(b0,sizeof(b0));assert(ws63_native_llcp_poll()==AUDIO_OK);
     uint8_t bad_map[sizeof(b2)];memcpy(bad_map,b2,sizeof(b2));bad_map[10]=1;
     vendor_feed(bad_map,sizeof(bad_map));assert(ws63_native_llcp_poll()==AUDIO_OK);
@@ -1812,7 +1819,7 @@ static void vendor_context(void)
     vendor_feed(bad_map,sizeof(bad_map));bad_map[11]=1;vendor_feed(bad_map,sizeof(bad_map));
     assert(ws63_native_llcp_poll()==AUDIO_OK);
     assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && !status.proposal &&
-        status.rejected==11 && status.last_error==AUDIO_E_DATA);
+        status.rejected==18 && status.last_error==AUDIO_E_DATA);
 
     /* A real LLCP copy with a fixture supplying a fresh controller
      * association, a settled map and the SED conversion/readback. */
@@ -1843,6 +1850,33 @@ static void vendor_context(void)
     assert(evt_task_gle_acb_destory(2)==17);
     assert(ws63_native_llcp_vendor_context(2,4,&status)==AUDIO_OK && status.retired && status.proposal);
     assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_E_STALE);
+    /* Mutate only the negotiated PHY and exact slot values. This is a C
+     * fixture for ingress and admission, with no native installation. */
+    const uint8_t slot_ticks[]={12,24,13};
+    const ws63_vendor_radio_stage stages[]={WS63_VENDOR_RADIO_PROFILE,WS63_VENDOR_RADIO_WINDOW,WS63_VENDOR_RADIO_MATCH};
+    const audio_result results[]={AUDIO_E_UNSUPPORTED,AUDIO_E_RESOURCE,AUDIO_OK};
+    sync_remote=0x72b4-40;
+    present[1]=1;
+    for(unsigned i=0;i<sizeof(slot_ticks)/sizeof(slot_ticks[0]);i++) {
+        const uint32_t generation=5u+i;
+        assert(ws63_native_llcp_close(2)==AUDIO_OK);bind(1,generation);
+        assert(ws63_native_llcp_vendor_arm(2,generation,8,0,10000,320)==AUDIO_OK);
+        put16(event+8,(uint16_t)(12u+i));
+        sync_update=1;irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
+        ws63_native_llcp_map_record(2,env[1],lm[1],(uint16_t)(21u+i),WS63_MAP_LATE,sync_remote-1,
+                                    clean_map,clean_map,1);
+        memcpy(other,b0,sizeof(b0));other[49]=0xf5;
+        other[56]=(uint8_t)((other[56]&15u)|((slot_ticks[i]&15u)<<4));
+        other[57]=(uint8_t)((other[57]&0xe0u)|(slot_ticks[i]>>4));
+        other[58]=slot_ticks[i];
+        vendor_feed(other,sizeof(other));vendor_feed(bad_map,sizeof(bad_map));
+        assert(ws63_native_llcp_poll()==AUDIO_OK);
+        assert(ws63_native_llcp_vendor_context(2,generation,&status)==AUDIO_OK && status.proposal &&
+               status.radio.frame==0 && status.radio.bandwidth==1 && status.radio.pilot==3 &&
+               status.radio.stage==stages[i] && status.radio.result==results[i] &&
+               status.radio.slot_ticks[0]==slot_ticks[i] && status.radio.slot_ticks[1]==slot_ticks[i]);
+        if(i==2)assert(status.radio.phase_us==5000 && status.radio.reservation_ticks==30);
+    }
     assert(!callbacks && !send_count && !allocated);
     assert(ws63_native_llcp_close(2)==AUDIO_OK && ws63_native_llcp_close(1)==AUDIO_OK);
 }
