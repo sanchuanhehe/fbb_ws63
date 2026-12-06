@@ -1519,3 +1519,60 @@ T301 签名 SHA-256 为
 构建身份、双读及只读复现命令留在
 `artifacts/ws63-audio/map-rx-boundaries-20261206/`。这些结果覆盖编译、模型与
 实板写前检查，运行期收图与原 PCM 验收分别保留。
+
+##### G305 第 18 版未出现在 T301 本机 LLCP 入口
+
+固定 G305／T301 一轮、零重试、无注入。G305 沿用 `29d444873` 对应签名，
+应用写入次数为 0，写前回读 1,781,760 B。T301 使用 `8cafe8e65` 对应签名，
+仅写入已核对范围 `[0x230000,0x3e4000)`，备份和写后分别完整读回 1,785,856 B。
+签名、填充及原应用比对通过，备用恢复包留档。两板均以正常协商 READY，
+OPEN wire 一致，320 B／10 ms、60 ms 缓存、本地交付门槛、credit 和时隙均沿用。
+
+G305 在 IOB 事件 1651 因第 18 版父图未批准退出。图 `feffbf1f00f0ffffff3f`、
+effective instant `160240`。拒绝时的 remote begin 为 `160259`。G305 两次
+读到 ACB SED `+22=0x1fd8`，选中同一载荷 EM 偏移 `0x2468`。其 TXPD
+`+0x0a` 从 `0x0000` 变为 `0x0808`，两点之间有 8 次被接受的 ACB 正常
+返回，原厂 TX 确认和 ACK action 均无匹配。本轮仍执行原图选择和安全阻断。
+
+在 T301 同一轮已鉴权的本地父代次 1、ACB 0，保存了 17 个 ingress、17 个
+LM action、17 个 settled 记录。G305 留存的第 15、16、17 版分别用完整
+10 B 图和 effective instant 在 T301 各找到了三个阶段的唯一匹配。第 18 版
+在这三个软件边界均无匹配。T301 AP1 取得 359 个 watchdog 样本，见证序列
+没有覆写、缺项或读裂。第 126 个 watchdog 采样在复位边界读失败，因此整个
+watchdog 采样退出 1。没有匹配将本轮的排查范围缩到 T301 Controller LLCP 入口
+之前，或 G305 发送及对端收到的实际内容。射频、同步或较早 RX 描述符的过滤
+依然缺证据；这轮没有据此判断未发、空口丢包或 MIC 错误。
+
+T301 watchdog 样本 68 仍为 `raw/masked=0/0`，样本 69 读到 `1/1`。
+按本地 RTC 名义频率 32768 Hz，两次读完距最后一次 Idle 喂狗分别为
+14.303467 和 14.562225 秒。其间 Host 退出数从 3313 增至 3352，随后
+保持至样本 125。样本 127 同时记录 RTC 回退和历史位由 `0x18` 变 `0x19`，
+与 T301 串口第二次启动相符。这证明本轮 Idle 喂狗停滞期间 Host 曾继续完成
+工作。未识别占用 CPU 的完整任务和 IRQ 份额，亦无跨板时钟校准证明故障先后。
+在线 AP1 条件单列，不与无调试器样本混作同一负载。
+
+UART 观察窗为 115.013442 秒。G305 唯一可证的源跨度 16.370027 秒，生成
+1638 帧，收到并消费 964 帧，另补零 666 次，四条正式回调样本的 PCM CRC
+独立复算匹配。原生接受 1604 项，1603 项编程并返回，1 项在编程前取消，
+1604 项安全回收，credit 恢复为 2。T301 缺原代次正式交付、消费和资源账；
+两板最终资源静止且 CPU 运行。原判 FAIL，双向持续交付和正常 STOP／再 START／
+RELEASE 仍待验收。未使用 309／E310，RF CRC 解码及唯一关联包数均为 0。
+
+下一判别边界是 T301 在原厂 ACB RX 描述符处理中的接收和丢弃条件，同时保留
+原 watchdog 调度证据，分别追踪丢图与 Idle 停滞。不得以本轮对端未见图为由
+放宽 runtime map 批准门槛。
+
+原始 UART 在 `artifacts/ws63-audio/control-map-rx-boundaries-g305-20261206/`，
+运行命令、签名／回读、在线原始 AP1 和独立复判在
+`artifacts/ws63-audio/map-rx-boundaries-20261206/`。复判 SHA-256
+`fbb6e58748bb28536b7a77e5fb81cedc981df332e27b535c07e7a9ac5fad6675`。
+证据索引 274／274 项通过，SHA-256
+`ddbdc6bb594ac5d6c28d0c394b1a52d16b40e118b6f12a516f20b224bcb011d2`。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+a=artifacts/ws63-audio/map-rx-boundaries-20261206
+python3 "$a/review-pair.py" | cmp - "$a/independent.json"
+python3 "$a/audit-build.py" | cmp - "$a/build-audit.json"
+python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
+```
