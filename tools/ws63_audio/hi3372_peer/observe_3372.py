@@ -305,7 +305,8 @@ def collect(fd, raw, wait):
 
 
 def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
-    log = out / ('normal-restart.log' if stage == 'boot' else 'records.log')
+    log = out / {'boot': 'normal-restart.log', 'offset-boot-trace': 'offset-boot-trace.log',
+                 'retired': 'records.log', 'offset-ipc': 'records.log'}[stage]
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
             '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled; reset_config none', '-f', str(TCL)]
@@ -612,10 +613,10 @@ def read_objects(out, layout, save=False):
     return hashes
 
 
-def collect_records(out, layout):
-    with run_debug(out, 'retired', layout) as proc:
+def collect_records(out, layout, *, stage='retired'):
+    with run_debug(out, stage, layout) as proc:
         status = proc.wait(timeout=45)
-    if status or 'PEER_STAGE_OK=retired' not in (out/'records.log').read_text().splitlines():
+    if status or f'PEER_STAGE_OK={stage}' not in (out/'records.log').read_text().splitlines():
         raise RuntimeError('post-window record or return to running not confirmed')
     return read_objects(out, layout, save=True)
 
@@ -630,11 +631,11 @@ def local_feature_image_witnesses(application, controller):
     return {'acpu': application[CODE_INFO], 'bt': controller[CODE_INFO]}
 
 
-def collect_identified_records(out, layout, proof):
+def collect_identified_records(out, layout, proof, *, stage='retired'):
     witnesses = local_feature_image_witnesses((proof / 'after.bin').read_bytes(), BMIC_CONTROLLER.read_bytes())
     for name, expected in witnesses.items():
         (out / f'{name}-expected-code-info.bin').write_bytes(expected)
-    hashes = collect_records(out, layout)
+    hashes = collect_records(out, layout) if stage == 'retired' else collect_records(out, layout, stage=stage)
     for name, expected in witnesses.items():
         actual = (out / f'{name}-live-code-info.bin').read_bytes()
         if actual != expected:

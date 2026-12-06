@@ -121,7 +121,7 @@ def capture(directory, direction):
         if len(expected) != 72 or expected != (directory / f'{name}-live-code-info.bin').read_bytes():
             raise ValueError(f'{name} code identity mismatch')
     log = (directory / 'records.log').read_text().splitlines()
-    if 'PEER_STAGE_OK=retired' not in log:
+    if not any(stage in log for stage in ('PEER_STAGE_OK=retired', 'PEER_STAGE_OK=offset-ipc')):
         raise ValueError('read did not confirm resuming the main CPU')
     mailbox = Mailbox(data, source, dest)
     identity = dict(address=address, read=mailbox.read, write=mailbox.write, empty=mailbox.empty,

@@ -17,7 +17,10 @@ init
 set before [hi3372_mcpu_status]
 echo "BEFORE=$before"
 if {![dict get $before authenticated] || ![dict get $before allrunning]} {error "unexpected prior core state"}
-if {$::env(PEER_STAGE) eq "boot"} {
+if {$::env(PEER_STAGE) eq "offset-boot-trace" && $::env(PEER_LAYOUT) eq "stock-acb-offset"} {
+    source [file join [file dirname [info script]] stock_acb_offset_trace.tcl]
+    stock_acb_offset_boot_trace
+} elseif {$::env(PEER_STAGE) eq "boot"} {
     set result [hi3372_chip_reset run]
     echo "PMU=$result"
     if {![dict get $result request_sent]} {error "PMU reset not sent"}
@@ -58,7 +61,8 @@ if {$::env(PEER_STAGE) eq "boot"} {
         if {![dict get $live authenticated] || ![dict get $live allrunning]} {error "MCPU not running after sample"}
         echo "BCPU_WINDOW_MCPU_AFTER=$live"
     }
-} elseif {$::env(PEER_STAGE) eq "retired"} {
+} elseif {$::env(PEER_STAGE) eq "retired" ||
+          ($::env(PEER_STAGE) eq "offset-ipc" && $::env(PEER_LAYOUT) eq "stock-acb-offset")} {
     set rd [catch {
         hi3372_mcpu_connect
         halt
@@ -194,6 +198,19 @@ if {$::env(PEER_STAGE) eq "boot"} {
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100
             dump_image [file join $::env(READOUT) acb-offset.bin] 0x60006f84 116
+            if {$::env(PEER_STAGE) eq "offset-ipc"} {
+                dump_image [file join $::env(READOUT) tl-functions.bin] 0x60006264 16
+                foreach {direction pointers config ring} {
+                    tx 0x60006958 0x600037cc 0x87000200
+                    rx 0x60006968 0x600037fc 0x87001000
+                } {
+                    dump_image [file join $::env(READOUT) "$direction-pointers.bin"] $pointers 8
+                    dump_image [file join $::env(READOUT) "$direction-config.bin"] $config 24
+                    dump_image [file join $::env(READOUT) "$direction-mailbox-before.bin"] $ring 12
+                    dump_image [file join $::env(READOUT) "$direction-mailbox.bin"] $ring 3072
+                    dump_image [file join $::env(READOUT) "$direction-mailbox-after.bin"] $ring 12
+                }
+            }
             dump_image [file join $::env(READOUT) native-member-hci.bin] 0x6000aa84 516
             dump_image [file join $::env(READOUT) discovery.bin] 0x6000f198 2252
             dump_image [file join $::env(READOUT) connection.bin] 0x60006ff8 96

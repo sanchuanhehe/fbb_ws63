@@ -648,3 +648,5 @@ python3 "$p/observe_3372.py" <试验目录> <试验目录>/flash3372 \
 部署复用 `--from-controller-group`、`vendor-open-capture-309` 前任签名及完整 B4 回读。`observe_3372.py` 以候选 ELF 和本轮 `flash3372` 回执为输入。先用 `--boot-check` 在正常启动后短暂停核，核对 ACPU／BT 代码信息并读取 `acb-offset.bin`，随后恢复运行。配对观察另需同轮固定的 309 固件及整区只读回执。`compare_native_parent.py` 独立读取 `acb_offset` 和 B2 的父窗口准入记录。构建、制包和离线判读只访问文件。部署写方格 ACPU 应用区并复位，条件满足后控制对照会复位两块板。冻结输入、执行步骤及输出见[互通记录](../../../docs/ws63_audio/hi3372-interop.md)。
 
 离线使用 `audit_controller_open.py --bmic-acb-offset-dispatch --livemic-acb-offset` 复核固定 SDK 的描述项、动作与回执入口。`hci_mailbox_evidence.py --stock-acb-offset <正向快照> <反向快照> <acb-offset.bin>` 用已退休的 IPC 后缀核对相同签名应用下的请求、应用记录和原始 A2 包。短 A2 也保留原样，只有唯一匹配的真实回执和原厂 Host 记录一致时才确认。两个离线命令都只读文件，无需连接设备。
+
+`trace_stock_acb_offset.py <已验证部署目录> <同版 ELF> <新输出目录>` 先用独立 SWD 会话核对装机 ACPU／BT 和恢复主核，再打开新会话复位方格一次。启动早期最多等待 7.5 秒命中匹配的 `0xFC0B` 解包器，并核对同一对象的参数写入及 ROM 发回执入口。工具保存执行触发器、调试寄存器和两个核的运行状态。`--ipc-only` 在同一次启动中读取两条 IPC 环并恢复主核，且不复位。参数写入的执行证据和 Host 完成事件单独判定。两种模式都需要已固定的 FangGe HSLink 及 OpenOCD；不烧录、不操作 309 或 E310。
