@@ -510,6 +510,22 @@ python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 
 记录在 `artifacts/ws63-audio/hi3372-bcpu-trace-access-20261206/`。`openocd.log` SHA-256 `1f553cfda5c37f646f7059886c68992dd91efe0ae7bbeebbc7b17393b8d4ac4f`，`ap1-openocd.log` SHA-256 `bb0adc54aa24c60365eeca5d6387be4bd4701f9e7c1040aa75d569f3ce783d87`。复用现有 HSLink 的同版 OpenOCD／`hi3372.cfg` 与 `probe.tcl`；AP1 对照用 `probe-ap1.tcl`，设置 `HI3372_MCPU_DEBUG 1` 与绝对 `READOUT` 路径。两个脚本均要求读取前主核在运行，AP1 会短暂停核并恢复。`python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/hi3372-bcpu-trace-access-20261206/evidence-index.json` 核对 9 项原始证据。
 
+#### 标准 0x2802 已越过蓝牙核 IPC 读取边界
+
+复用方式 1 标准固定组第二轮的已退休记录。用 HSLink 分别短暂停核读取一次 APP→BCPU 和 BCPU→APP 的通道 1，每次核对 ACPU／BT 代码信息和同一 392 B HCI 记录，读取前后主核均运行。两个 3072 B 邮箱的头部均经前后比对保持一致。此次只读方格板，未重发 HCI、写 Flash 或复位，也未操作 23121309／E310。
+
+实际 ACPU ELF `5e27d4e6…` 的传输函数槽回读为 `0x700d5f18`。该函数把 HCI 交给目的核 0、通道 1、消息 77、优先级 1 的原厂 IPC。其同步发送在复制入环并通知对端后即可返回。相邻 SDK 的 `ipc_ring.c` 说明写方发布 write，读方在取出消息后推进 read，之后才调用消息处理函数。实板核对两个方向的邮箱地址为 `0x87000200`、`0x87001000`，与固定 bmic BT 镜像 `79ff4ed4…` 内 `0x7d6c`、`0x7d3c` 的映射一致。完整静态摘录及哈希在本轮证据目录。
+
+| 边界 | 本次读回 |
+|---|---|
+| APP→BCPU | 在环偏移 1194 找到唯一一条完整匹配的 IPC 记录。40 B HCI 与 Host 实际下交记录逐字节相同。它结束于 1238，后续一条 8 B HCI 抵达空环的 read=write=1250。两条相接记录及读方游标证明这一命令已越过 IPC 取出边界。 |
+| BCPU→APP | 在读指针之前的 104 条连续可解析 IPC 记录中找到 71 条 `0xa2` 星闪事件，其中无 `0x2802` 命令状态或完成。该环为事后有限残留，无法证明覆盖了运行期的每一次写入。 |
+| Host | 原 392 B 快照逐字节匹配，`0x2802` 的 DLI 入站计数仍为 0。一次 `0x0102` 超时和合成结果 `0d 00 02 28 00 00`。 |
+
+首个未知点是蓝牙核的 IPC 消息回调是否命中，其后依次是 HCI 接收、解包和命令分派。显式组动作表仍缺 `0x12802`，缺少真实执行轨迹以确定具体断点。原厂 `0x2811` 的真实组 8、成员 `0x00a2` 和删除完成继续作为独立对照。当前发行件还缺标准组 Controller 成功回执、Host 成员登记和删除回读。匹配发行件给出这三项结果后，才进入正式 OPEN 和双向 PCM。已有运行期追踪限制继续保留。
+
+本轮新增只读取证 2 次，新增无线轮次 0，PCM 源 0 秒，正式回调和 IQ 均为 0。主机工具测试 106 项通过。原始记录、采集入口及反汇编在 `artifacts/ws63-audio/hi3372-hci-mailbox-20261206/`，`correlation.json` SHA-256 `fefc7936184663b672922b8e1c56dbaf8acf5b4f6667a89bf3f7e0edb6a5d164`。[只读重放命令](../../tools/ws63_audio/hi3372_peer/README.md)
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。

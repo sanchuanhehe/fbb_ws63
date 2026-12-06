@@ -13,6 +13,18 @@ nm -S artifacts/ws63-audio/hi3372-peer-rebuild/application.elf | rg ' hi3372_pcm
 python3 tools/ws63_audio/hi3372_peer/read_record.py /path/to/full-record.bin
 ```
 
+### 重放已退休的 HCI 跨核邮箱
+
+`hci_mailbox_evidence.py` 使用 Python 和现有 Hi3372 快照读者。输入为两份含代码身份及前后环头的通道 1 读回目录，以及对应的 392 B HCI 记录。输出是匹配位置、读游标、可追溯记录数和命令状态 JSON。工具只读取文件，无烧录、复位或设备访问。反向环是有限残留，缺少匹配事件只描述可解析区间。原始环可能含其他连接数据，保存在有权限限制的 `artifacts/` 下。
+
+```sh
+d=artifacts/ws63-audio/hi3372-hci-mailbox-20261206
+r=artifacts/ws63-audio/hi3372-peer-air-standard-fixed-20261206-r2/observed-3372
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/hci_mailbox_evidence.py \
+  "$d/fangge-retired" "$d/fangge-reply" "$r/native-controller.bin"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
+
 ## 实板发现入口
 
 实验人员先让已核对身份的 WS63 开启广播，再让已部署候选的 Hi3372 正常启动。临时 SDK 副本中的原 LiveMic UX 在申请产品无线所有权前返回错误。r4 直接注册本机设备与发现回调，调用 `enable_sle`，并等待实际 enable 回调。它通过 `sle_set_seek_param` 设置 1M PHY、主动扫描、无名单过滤、间隔及窗口各 800 × 0.125 ms。启动扫描回调成功后观察两秒，调用 `sle_stop_seek` 并保留停止完成回调。源与汇均不提交配对请求。每个异步门槛单独记录两秒回调等待，对应的状态和错误码均保留。

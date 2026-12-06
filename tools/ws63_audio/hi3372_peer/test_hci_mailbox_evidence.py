@@ -1,0 +1,58 @@
+import struct
+import unittest
+
+from hci_mailbox_evidence import ELEMENT, HEADER, Mailbox, RING_BYTES, group_reply, reply_packet, send_packet
+
+
+CAPACITY = RING_BYTES - HEADER.size
+
+
+def fixture(read, write, empty, *elements):
+    ring = bytearray(CAPACITY)
+    for offset, data in elements:
+        record = ELEMENT.pack(77, 1, len(data)) + data
+        for index, value in enumerate(record):
+            ring[(offset + index) % CAPACITY] = value
+    return Mailbox(HEADER.pack(2, 0, 1, empty, read, write, CAPACITY) + ring, 2, 0)
+
+
+class HciMailboxTest(unittest.TestCase):
+    def test_wrapped_command_and_later_record_already_retired(self):
+        command = b'\xa1\x02\x28\x02\x00\x08\x10'
+        later = b'\xa1\x03\x14\x01\x00\x01'
+        start = CAPACITY - 5
+        box = fixture(16, 16, 1, (start, command), (6, later))
+        self.assertEqual(box.retired_suffix(send_packet), [6, start])
+        self.assertEqual(box.packet(start)[0], command)
+
+    def test_pending_command_is_not_proved_retired(self):
+        command = b'\xa1\x02\x28\x02\x00\x08\x10'
+        box = fixture(10, 21, 0, (10, command))
+        self.assertEqual(box.packet(10)[0], command)
+        self.assertEqual(box.retired_suffix(send_packet), [])
+
+    def test_no_cursor_inference_across_an_unframed_gap(self):
+        command = b'\xa1\x02\x28\x02\x00\x08\x10'
+        box = fixture(30, 30, 1, (10, command))
+        self.assertEqual(box.retired_suffix(send_packet), [])
+
+    def test_reply_requires_right_event_and_opcode(self):
+        # Original 0x2811 result body from the successful isolated control.
+        body = bytes.fromhex('112801000801a200')
+        inner = b'\xa2' + struct.pack('<HH', 2, len(body)) + body
+        message = struct.pack('<HH', len(inner), 0) + inner
+        self.assertEqual(group_reply(message, 0x2811), dict(event=2, credit=1, status=0, length=8))
+        self.assertIsNone(group_reply(message, 0x2802))
+        self.assertIsNone(group_reply(message[:-1], 0x2811))
+        self.assertIsNone(group_reply(message[:5] + b'\x09' + message[6:], 0x2811))
+        prefixed = struct.pack('<HH', len(inner) + 4, 4) + bytes(4) + inner
+        self.assertTrue(reply_packet(prefixed))
+        self.assertEqual(group_reply(prefixed, 0x2811), group_reply(message, 0x2811))
+
+    def test_invalid_empty_cursor(self):
+        with self.assertRaisesRegex(ValueError, 'invalid mailbox'):
+            fixture(3, 4, 1)
+
+
+if __name__ == '__main__':
+    unittest.main()
