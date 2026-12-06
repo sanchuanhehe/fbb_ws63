@@ -684,7 +684,7 @@ audio_result ws63_native_tx_attempt_read(uint16_t h,uint32_t g,uint32_t source,u
 typedef struct {
     ws63_native_tx_input input;
     uint64_t received_after_us;
-    ws63_native_tx_pair_window frozen_window;
+    ws63_native_tx_window target;
 #ifdef WS63_AUDIO_PCM_INPUT_SINGLE_LOCK
     /* Stack-only request, consumed under the SAME final native owner lock.
      * Neither borrowed metadata pointer enters a slot or survives return. */
@@ -704,20 +704,26 @@ static __attribute__((noinline)) audio_result ws63_tx_input_freeze(ws63_tx_compo
        (window && (!drain_output(window,sizeof(*window)) || overlaps(window,sizeof(*window),(const void *)EM_BASE,g_em_size))))
         return AUDIO_E_ARGUMENT;
     c->input=*input;c->received_after_us=0;
-    if(window){c->frozen_window=*window;c->received_after_us=c->frozen_window.received_after_us;}
     const ws63_native_tx_input *f=&c->input;
     uint16_t payload=f->prefix_length<=f->length?(uint16_t)(f->length-f->prefix_length):0;
     if(f->prefix_length>sizeof(f->prefix) || f->prefix_length>f->length ||
        (payload && (!f->data || payload>UINTPTR_MAX-(uintptr_t)f->data ||
         !drain_output(f->data,payload) || overlaps(f->data,payload,(const void *)EM_BASE,g_em_size))))return AUDIO_E_ARGUMENT;
-    const ws63_native_tx_pair_window *w=&c->frozen_window;
-    if(window && (w->target.bounded!=1 || !w->received_before_us ||
-       w->target.counter>=(UINT64_C(1)<<39)-1u || w->target.after_us>=w->target.through_us ||
-       w->target.through_us>deadline || w->received_after_us<w->received_before_us || generated>w->received_before_us))return AUDIO_E_ARGUMENT;
-    if(window && w->received_before_us<=w->target.after_us)return AUDIO_E_BUSY;
-    if(window && w->received_after_us>w->target.through_us) {
+    if(!window)return AUDIO_OK;
+    /* All borrowed metadata stays under this lock. The start of the receipt
+     * is needed only here; the publisher needs its end and the exact target. */
+    const uint64_t received_before=window->received_before_us,received_after=window->received_after_us;
+    const ws63_native_tx_window *w=&window->target;
+    if(w->bounded!=1 || !received_before || w->counter>=(UINT64_C(1)<<39)-1u ||
+       w->after_us>=w->through_us || w->through_us>deadline ||
+       received_after<received_before || generated>received_before)return AUDIO_E_ARGUMENT;
+    if(received_before<=w->after_us)return AUDIO_E_BUSY;
+    if(received_after>w->through_us) {
         reject_count(&path.stats.reject_window_receipt);return AUDIO_E_TIMEOUT;
     }
+    c->target.counter=w->counter;c->target.after_us=w->after_us;
+    c->target.through_us=w->through_us;c->target.bounded=1;
+    c->received_after_us=received_after;
     return AUDIO_OK;
 }
 static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,uint32_t gen,uint32_t ticket,const uint8_t *data,uint16_t len,
@@ -740,7 +746,7 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
          * attempt/order/slot/credit was published. Do not read an unfrozen row. */
         if(r!=AUDIO_OK){osal_irq_restore(k);return r;}
         ticket=composition->input.ticket;data=composition->input.data;len=composition->input.length;
-        window=composition->borrowed_window?&composition->frozen_window.target:NULL;
+        window=composition->borrowed_window?&composition->target:NULL;
         targeted=window!=NULL;target=window?window->counter:0;
 #if defined(WS63_AUDIO_PCM_TX_NATIVE_FRONTIER) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
         composition->input_exit_us=ws63_tx_attempt_clock();
@@ -1046,7 +1052,7 @@ static audio_result submit_input(uint16_t h,uint32_t gen,const ws63_native_tx_in
      * data remains borrowed immutable until this synchronous copy returns. */
     if(r!=AUDIO_OK)return r;
     return ws63_tx_submit_owned(h,gen,composition.input.ticket,composition.input.data,composition.input.length,
-        source,generated,deadline,window?&composition.frozen_window.target:NULL,&composition);
+        source,generated,deadline,window?&composition.target:NULL,&composition);
 #endif
 }
 audio_result ws63_native_tx_submit_input_window(uint16_t h,uint32_t gen,const ws63_native_tx_input *input,

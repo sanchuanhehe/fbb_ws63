@@ -1235,3 +1235,34 @@ python3 "$a/review-pair.py" | cmp - "$a/independent.json"
 python3 "$a/review-deadline.py" | cmp - "$a/deadline-recheck.json"
 python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 ```
+
+##### 单 PDU 收件只保留发布所需的窗口字段
+
+上一轮 T301 第二段有 140 次取钟返回已晚、168 次最终选窗已晚。留存的发布
+拒绝已经在进入原生提交前过窗。这个优化针对热点内已确认的额外复制，早于它
+发生的等待与 IRQ 重叠需要继续独立观察。
+
+`ws63_tx_input_freeze()` 原先在元数据锁内复制完整 48 B 收件窗口，再另存收件
+结束时刻。现改为在原锁内校验收件两端，只把通过的目标计数、窗口边界及收件
+结束时刻保存在私有提交结构中。释放锁后的提交仍复核所有者、安全、目标计数、
+时限和资源。双 PDU 收集窗口、发布期限、源调度、缓存、时隙和 credit 沿用
+上一轮设置。
+
+实际 C 的 ASan／UBSan 全套 1759 项通过，运行时的时钟、EM 和底层回收由夹具
+提供。最终新增夹具单独通过，覆盖第一把锁放开后改写调用者的窗口描述、原目标
+随取消完成归还、恰在开窗时开始收件的拒绝，以及收件结束越过截止时刻的拒绝。
+错误路径不写 EM。Python 工具 1963 项通过。
+
+两份 SDK 签名构建均通过。对比 `c4c2fdbc` 的两份候选，只改变一份编入固件的
+组件源码，290 项媒体／原生配置、99 个 Host 与 243 个 Controller 成员及 loader
+一致。两份 ELF 的 `ws63_tx_input_freeze` 各少一处 `__wrap_memcpy` 调用，
+`submit_input` 的入口栈帧从 192 B 减为 176 B，校验和发布函数的入口帧维持原值。
+这些是链接指令结果，尚无周期数或实板交付改善结论。两份构建的清单分别保留
+实际冻结的测试文件版本，最终夹具未编入固件。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+a=artifacts/ws63-audio/tx-window-snapshot-20261206
+python3 "$a/audit-builds.py" | cmp - "$a/build-audit.json"
+python3 tools/ws63_audio/test_host.py tx-window-snapshot-replay --sanitize
+```
