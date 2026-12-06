@@ -1371,11 +1371,26 @@ static void psk_installation(void)
         assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_E_CONTEXT);
         sed(b.handle)[63]^=4;calls=event_starts;
         assert(evt_task_gle_iob_start_cbk(&b.handle,info)==-1 && event_starts==calls);
+        in_irq=0;assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_OK &&
+            o.mismatches==1 && (o.sed126&63u)==(0x3bu^4u));
+        in_irq=1;
         evt_task_gle_iob_update_sed(environments[b.handle]);
         assert(evt_task_gle_iob_start_cbk(&b.handle,info)==-1 && event_starts==calls); /* fault stays latched */
         in_irq=0;assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_OK && o.mismatches==1);
         stop(b.handle);assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_OK);
         assert(ws63_native_iob_phy_read(b.handle,10,&o)==AUDIO_E_STATE);
+    }
+    for(unsigned role=0;role<2;role++) {
+        reset();requested.role=(uint8_t)role;requested.phy_profile=WS63_IOB_PHY_PSK4M_MCS10;
+        ws63_native_iob_build b;
+        assert(ws63_native_iob_start_configured(input,&requested,&b)==AUDIO_OK);
+        event_corrupt_word=84;event_corrupt_mask=0x0400u;
+        uint8_t info[12]={0};unsigned calls=event_starts;in_irq=1;
+        assert(evt_task_gle_iob_start_cbk(&b.handle,info)==-1 && event_starts==calls+1);
+        in_irq=0;ws63_iob_phy_observation o;
+        assert(ws63_native_iob_phy_read(b.handle,9,&o)==AUDIO_OK &&
+            o.mismatches==1 && (o.sed168&0x0c00u)==0x0c00u);
+        stop(b.handle);
     }
     reset();puts("PSK4M constructor and runtime corruption gates: MODEL ONLY");
 }

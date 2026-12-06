@@ -1071,3 +1071,30 @@ export PYTHONPATH=tools/ws63_audio
 d=artifacts/ws63-audio/llcp-map-ack-path-20261206
 python3 "$d/review-tx-frontier.py" | cmp - "$d/tx-frontier-recheck.json"
 ```
+
+##### IOB START 的 PHY 判定与诊断共用实读
+
+续查同轮拒绝成本。G305 票 3007 和 T301 票 2994、2996 的选窗完成到
+原生入口之间，`dts_osal_gle_isr`（IRQ47）分别占 525、550、577 µs，均覆盖
+该票收集截止。扣除这一个已知区间仍有 391、431、435 µs 未分解墙钟。
+G305 票 3011 的最长 IRQ 落在原生提交退出后的返回路径，不能用于解释该票
+早先的发布超窗。样本不能给出 IRQ 各分支耗时、全部丢弃归因或可保证的时延界。
+
+PSK4M 成功检查的旧 ELF 在 `phy_matches` 读取八个 SED 半字，在 `observe_phy`
+再次读取同一组寄存器以保留诊断。现在每次检查共用同一组实读，保留相同掩码、
+同步字比较和故障锁存。原厂 START 前和调用返回后仍各自重新取样；后读回不能用
+前一次数据；默认 PHY 仍按自身三个 SED 条件检查。信道图安装及回读、时间窗口、
+PCM、缓存、credit 和资源回收策略沿用对照配置。该优化针对可直接核实的重复
+工作，尚未量出它在 IRQ47 墙钟中占多少。
+
+模型分别覆盖原厂 START 前已损坏，以及原厂 START 内破坏带宽字段后被返回路径
+拦截，并校验失败观测保留对应的原始 SED 值。ASan／UBSan 1759 项、工具 1962 项
+通过。首次临时构建和测试的配额失败保留，复核使用项目证据目录和已释放的临时
+空间。此处是软件验证，签名构建和实板结果按实际范围另记。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+a=artifacts/ws63-audio/phy-sample-20261206
+python3 "$a/review-irq.py" | cmp - "$a/retained-irq-overlap.json"
+python3 tools/ws63_audio/test_host.py phy-sample-host-reproduction --sanitize
+```

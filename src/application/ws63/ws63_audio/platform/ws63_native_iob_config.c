@@ -225,31 +225,40 @@ static void install_phy(binding *b,volatile uint16_t *s)
     s[91]=(uint16_t)b->psk_syncword[0];s[92]=(uint16_t)(b->psk_syncword[0]>>16);
     s[89]=(uint16_t)b->psk_syncword[1];s[90]=(uint16_t)(b->psk_syncword[1]>>16);
 }
-static int phy_matches(const binding *b,const volatile uint16_t *s)
+static int phy_matches(const binding *b,const volatile uint16_t *s,ws63_iob_phy_observation *o)
 {
-    if(!s)return 0;
     const uint8_t *e=b->env;
-    if(!b->config.phy_profile)return !e[60] && !e[61] && !e[62] && !e[63] &&
+    if(!s && !o)return 0;
+    const uint8_t tx=e[60],rx=e[61],tx_bw=e[62],rx_bw=e[63];
+    if(o) {
+        o->format_tx=tx;o->format_rx=rx;
+        o->bandwidth_tx=tx_bw;o->bandwidth_rx=rx_bw;
+    }
+    if(!s)return 0;
+    if(!b->config.phy_profile)return !tx && !rx && !tx_bw && !rx_bw &&
         !(s[46]&0x0707u) && !(s[84]&0x0c00u) && !(s[77]&0xe000u);
+    /* The active-profile verdict and optional evidence use the same raw
+     * halfwords. Each invocation still samples live EM; START checks on both
+     * sides of the original native call, which may change these registers. */
+    const uint16_t format=s[46],bandwidth=s[84],mode=s[77],coding=s[63];
+    const uint16_t tx_low=s[91],tx_high=s[92],rx_low=s[89],rx_high=s[90];
+    if(o) {
+        o->sed92=format;o->sed126=coding;o->sed154=mode;o->sed168=bandwidth;
+        o->sync[0]=tx_low;o->sync[1]=tx_high;o->sync[2]=rx_low;o->sync[3]=rx_high;
+    }
     return b->config.phy_profile==WS63_IOB_PHY_PSK4M_MCS10 &&
-        e[60]==2 && e[61]==2 && e[62]==4 && e[63]==4 &&
-        (s[46]&0x6707u)==0x6404u && (s[84]&0x0c00u)==0x0800u &&
-        (s[77]&0xe000u)==0x4000u && (s[63]&0x003fu)==0x003bu &&
-        s[91]==(uint16_t)b->psk_syncword[0] && s[92]==(uint16_t)(b->psk_syncword[0]>>16) &&
-        s[89]==(uint16_t)b->psk_syncword[1] && s[90]==(uint16_t)(b->psk_syncword[1]>>16);
+        tx==2 && rx==2 && tx_bw==4 && rx_bw==4 &&
+        (format&0x6707u)==0x6404u && (bandwidth&0x0c00u)==0x0800u &&
+        (mode&0xe000u)==0x4000u && (coding&0x003fu)==0x003bu &&
+        tx_low==(uint16_t)b->psk_syncword[0] && tx_high==(uint16_t)(b->psk_syncword[0]>>16) &&
+        rx_low==(uint16_t)b->psk_syncword[1] && rx_high==(uint16_t)(b->psk_syncword[1]>>16);
 }
 static int observe_phy(binding *b)
 {
     volatile uint16_t *s=sed(b->handle);ws63_iob_phy_observation *o=&phy_observed[b-slots];
-    int valid=phy_matches(b,s);o->handle=b->handle;
+    int valid=phy_matches(b,s,o);o->handle=b->handle;
     if(o->checks==UINT32_MAX || o->mismatches==UINT32_MAX)valid=0;
     else { ++o->checks;if(!valid)++o->mismatches; }
-    if(s) {
-        o->sed92=s[46];o->sed126=s[63];o->sed154=s[77];o->sed168=s[84];
-        o->sync[0]=s[91];o->sync[1]=s[92];o->sync[2]=s[89];o->sync[3]=s[90];
-    }
-    o->format_tx=b->env[60];o->format_rx=b->env[61];
-    o->bandwidth_tx=b->env[62];o->bandwidth_rx=b->env[63];
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     o->role=b->env[42];o->env_group=get32(b->env+100);
     o->env104=get32(b->env+104);o->env108=get32(b->env+108);
@@ -441,7 +450,7 @@ static int WS63_NATIVE_PREP_TEXT period_identity(const binding *b)
         get32(e+104)==c->reservation_ticks && get32(e+108)==c->reservation_ticks &&
         get16(e+74)==c->first_offset_ticks && get16(e+76)==c->event_ticks &&
         get16(e+346)==c->event_count && !e[119] && get32(e+120)==c->shared_crc24 &&
-        e[351]==1 && e[352]==1 && e[353]==1 && e[354]==1 && phy_matches(b,s) &&
+        e[351]==1 && e[352]==1 && e[353]==1 && e[354]==1 && phy_matches(b,s,NULL) &&
         s[3]==(uint16_t)b->syncword && s[4]==(uint16_t)(b->syncword>>16) &&
         s[5]==(uint16_t)c->shared_crc24 && (s[6]&255u)==(c->shared_crc24>>16) &&
         (s[2]&0x0f00u)==(c->crypto_epoch?0x0f00u:0u);
@@ -630,7 +639,7 @@ static __attribute__((noinline)) audio_result WS63_NATIVE_PREP_TEXT period_insta
     if(v.node!=period_program[i].node || v.configuration!=period_program[i].configuration ||
        v.pending || v.period!=r->period ||
        v.duration8_us!=(uint32_t)b->config.reservation_ticks*125u ||
-       v.duration12_us!=v.duration8_us || !phy_matches(b,sed(b->handle)))return p->fault=AUDIO_E_DATA;
+       v.duration12_us!=v.duration8_us || !phy_matches(b,sed(b->handle),NULL))return p->fault=AUDIO_E_DATA;
     uint64_t ready=uapi_tcxo_get_us();
     if(!ready || ready<now)return p->fault=AUDIO_E_DATA;
     if(ready>=r->deadline_us)return p->fault=AUDIO_E_TIMEOUT;
@@ -928,7 +937,7 @@ static int matches_layout(binding *b,unsigned protection)
         get32(e+100)==c->group_ticks && get32(e+104)==c->reservation_ticks &&
         get32(e+108)==c->reservation_ticks && get16(e+74)==c->first_offset_ticks &&
         get16(e+76)==c->event_ticks && get16(e+346)==c->event_count &&
-        phy_matches(b,s) && !e[119] &&
+        phy_matches(b,s,NULL) && !e[119] &&
         get32(e+120)==c->shared_crc24 && e[351]==1 && e[352]==1 && e[353]==1 && e[354]==1 &&
         s[3]==(uint16_t)b->syncword && s[4]==(uint16_t)(b->syncword>>16) &&
         s[5]==(uint16_t)c->shared_crc24 && (s[6]&0xffu)==(c->shared_crc24>>16) &&
