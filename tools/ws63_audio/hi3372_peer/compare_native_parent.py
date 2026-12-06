@@ -664,14 +664,24 @@ def review(trial):
     return result
 
 
-if __name__ == '__main__':
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trial', type=Path)
-    args = parser.parse_args()
+    parser.add_argument('--require-standard-fixed-group', action='store_true',
+                        help='require the real 0x2802 configuration, Host member and group retirement before OPEN')
+    args = parser.parse_args(argv)
     try:
         result = review(args.trial)
     except (ValueError, OSError, KeyError, TypeError) as error:
         print(json.dumps(dict(outcome='invalid_evidence', error=str(error)), indent=2))
-        raise SystemExit(2)
+        return 2
     print(json.dumps(result, indent=2))
-    raise SystemExit(0 if result['confirmed'] else 1)
+    confirmed = result['confirmed']
+    if args.require_standard_fixed_group:
+        confirmed = (confirmed and result.get('fixed_group_opcode') == '0x2802' and
+                     result.get('standard_fixed_group_confirmed') is True)
+    return 0 if confirmed else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

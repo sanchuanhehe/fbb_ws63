@@ -1,9 +1,11 @@
 import struct
 import unittest
+from unittest.mock import patch
 
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
-                                   inspect_open_ingress, inspect_parent, inspect_peer_features, labels_before_create,native_command_result,
+                                   inspect_open_ingress, inspect_parent, inspect_peer_features, labels_before_create, main,
+                                   native_command_result,
                                    standard_create_status)
 from observe_3372 import (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLATED_SIGNED,
                          native_member_hci_record, native_member_record, native_open_record)
@@ -11,6 +13,21 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_command_line_open_gate_requires_a_confirmed_standard_group(self):
+        for opcode, confirmed, standard, expected in (
+            ('0x2811', True, False, 1),
+            ('0x2811', True, True, 1),
+            ('0x2802', False, False, 1),
+            ('0x2802', True, False, 1),
+            ('0x2802', True, True, 0),
+        ):
+            result = dict(confirmed=confirmed, fixed_group_opcode=opcode, standard_fixed_group_confirmed=standard)
+            with self.subTest(result=result), patch('compare_native_parent.review', return_value=result), patch('builtins.print'):
+                self.assertEqual(main(['trial']), 0 if confirmed else 1)
+                self.assertEqual(main(['trial', '--require-standard-fixed-group']), expected)
+        with patch('compare_native_parent.review', side_effect=ValueError('missing snapshot')), patch('builtins.print'):
+            self.assertEqual(main(['trial', '--require-standard-fixed-group']), 2)
+
     def test_fixed_group_opcodes_cannot_substitute_for_each_other(self):
         standard = dict(signed=STANDARD_ADDRESS_ISOLATED_SIGNED, opcode='0x2802')
         vendor = dict(signed=VENDOR_ADDRESS_ISOLATED_SIGNED, opcode='0x2811')

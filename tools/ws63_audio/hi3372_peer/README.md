@@ -485,6 +485,8 @@ done
 
 `test_controller_unpack.py` 可用板上读取的 392 B `native-controller.bin` 重放标准固定组的实际 DLI 下交体。它要求一次完整的方式 1 标准下交，使用固定哈希的 bmic BT 镜像、Clang／LLD 和 `qemu-riscv32-static`。输出包括原厂解包返回值、已解字段及少一字节时的返回值。工具只读输入，在临时目录编译并执行夹具，解包结果只覆盖所列指令和 ROM 复制替身。
 
+启动标准 OPEN 试验前，可用 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py <试验目录> --require-standard-fixed-group` 核对前置证据。退出 0 要求标准 `0x2802` 的原始组完成、真实 Host 成员及同组清退均通过。原厂试验可按默认方式单独验证，在标准门槛下返回 1。该命令输出原有 JSON，只读试验目录，无设备操作。
+
 ```sh
 d=artifacts/ws63-audio/hi3372-mode1-boundary-20261206
 bt=../hi3372/headset/interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin
