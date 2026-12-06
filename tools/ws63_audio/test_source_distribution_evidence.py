@@ -390,6 +390,44 @@ class CriticalSourcePathTests(unittest.TestCase):
             self.assertEqual(report['boards']['B']['observer_error'],original['boards']['B']['error'])
             self.assertEqual(report['boards']['B']['critical_path']['records'],[])
 
+    def test_preclaim_keeps_fault_with_formal_reader_but_without_stop_owner(self):
+        from source_distribution_evidence import main
+
+        policy=dict(pcm_source_distribution_version=1,pcm_body_restart_version=1,
+            pcm_relay_source_version=1,pcm_post_phase_version=1,pcm_source_job_version=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);output=root/'derived.json';build=root/'build';build.mkdir()
+            build_raw=b'{}\n'
+            (build/'manifest.json').write_bytes(build_raw)
+            selection=dict(selected_sha256='fault-epoch')
+            timing=self.fixture()
+            timing['source_flush']=dict(observation_pass=False,error='missing STOP owner')
+            original={'pass':False,'boards':{
+                'A':dict(node=1,observation_pass=False,error='more than one boot'),
+                'B':dict(node=2,role=0,selection=selection,checks={},timing=timing,
+                    build_manifest_sha256=hashlib.sha256(build_raw).hexdigest(),
+                    formal=dict(observation_pass=False,streams=[],source_core_dispatch=dict(selected=True)))}}
+            tool=root/'service_timing_evidence.py'
+            tool.write_text('def periodic_body_capture(folder):\n    return '+repr(original)+'\n')
+            manifest=dict(periodic_observer_tools={tool.name:hashlib.sha256(tool.read_bytes()).hexdigest()},
+                expected_boards={s:dict(policy,build=str(build),image_sha256='0'*64) for s in ('A','B')})
+            (root/'campaign.json').write_text(json.dumps(manifest))
+            (root/'control-result.json').write_text(json.dumps(original))
+            argv=['source_distribution_evidence',str(root),'--output',str(output),'--replay-current','--preclaim']
+            with patch('sys.argv',argv),patch('service_timing_evidence.periodic_body_capture',return_value=original),\
+                 patch('secure_pcm_evidence.campaign_boot_epoch',return_value=(b'',selection)),\
+                 patch('relay_source_evidence.arm_observation') as arm:
+                self.assertEqual(main(),1)
+                arm.assert_not_called()
+            report=json.loads(output.read_text())
+            self.assertTrue(report['original_observer_replay_identical'])
+            self.assertFalse(report['original_quality_pass'])
+            self.assertFalse(report['observation_pass'])
+            board=report['boards']['B']
+            self.assertIsNone(board['source_actual_spans_us'])
+            self.assertFalse(board['preclaim']['observation_pass'])
+            self.assertEqual(board['preclaim']['records'],[])
+
 
 
 

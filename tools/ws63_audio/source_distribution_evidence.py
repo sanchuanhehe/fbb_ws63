@@ -910,9 +910,10 @@ def main():
                 critical_path=dict(observation_pass=False,records=[],errors=[b['error']]))
             continue
         q=critical_path(b['timing'])
+        formal=b['formal']
         boards[serial]=dict(node=b['node'],native_role=b['role'],build=expected['build'],image_sha256=expected['image_sha256'],
             build_manifest_sha256=b['build_manifest_sha256'],selection=b['selection'],
-            source_actual_spans_us=[s['actual_source_span_us'] for s in b['formal']['streams']],critical_path=q)
+            source_actual_spans_us=[s['actual_source_span_us'] for s in formal['streams']] or None,critical_path=q)
         if args.budget_partition:boards[serial]['budget_partition']=budget_partition(b['formal'])
         if args.tx_expiry:boards[serial]['tx_expiry']=tx_expiry_observation(b['formal'],b['timing'])
         if args.preclaim or args.body_preparation or args.rx_expiry:
@@ -927,10 +928,13 @@ def main():
             build_raw=(Path(expected['build'])/'manifest.json').read_bytes()
             if hashlib.sha256(build_raw).hexdigest()!=b['build_manifest_sha256']:
                 raise ValueError('source timer policy build identity changed')
-            build=json.loads(build_raw)
-            owner=b['timing']['source_flush']['record']
-            arm=arm_observation(raw,owner['parent'],owner['generation'],build.get('pcm_source_arm_version',0))
-            formal=b['formal']
+            arm={}
+            if q['observation_pass']:
+                build=json.loads(build_raw)
+                owner=b['timing']['source_flush']['record']
+                arm=arm_observation(raw,owner['parent'],owner['generation'],build.get('pcm_source_arm_version',0))
+            # A fault can leave the formal reader intact but no STOP owner.
+            # Carry the unavailable join as a failed observation.
             boards[serial]['preclaim']=preclaim_observation(q,formal['source_core_dispatch'],arm,
                 formal.get('preclaim_trace'),formal.get('preclaim_irq'))
         if args.budget_partition:

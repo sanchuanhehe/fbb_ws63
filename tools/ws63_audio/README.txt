@@ -9733,6 +9733,11 @@ its immutable build manifests and raw UART. NEW.json must be absent. The
 command only reads saved evidence and writes the new report. It does not
 flash or reset a device.
 
+If a fault prevents the STOP owner record, the replay preserves the frozen
+quality verdict and reports the preclaim join as unavailable. A null source
+span means the normal STOP reader supplied no complete source span. The
+fault-stream reader can still prove a partial source span independently.
+
 Build with --pcm-preclaim-trace on the retained secure BODY MEDIA profile
 with --pcm-source-owner and --pcm-core-dispatch. This diagnostic switch
 adds five timestamps on up to four matching source jobs per stream. The
