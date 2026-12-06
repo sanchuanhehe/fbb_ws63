@@ -7,6 +7,7 @@ import struct
 from pathlib import Path
 
 from audit_radio_reference import HI3372_CONTROLLER_PIN, ROOT, image_segments, sha
+from observe_3372 import CODE_INFO, LOCAL_FEATURES_SIGNED, local_features_record
 
 
 SDK = ROOT.parent / 'hi3372'
@@ -30,6 +31,7 @@ GROUP_SITES = {
     'xts': (0x747a4, 0x52b8e, 0x52bbc),
 }
 GROUP_COMMANDS = (0x2801, 0x2802, 0x2811, 0x2803)
+FEATURE_DATA_ADDRESS = 0x550
 GETTERS = {
     'descriptor': '__wrap_evt_task_gle_acb_get_llcp_desc_tbl',
     'pre_descriptor': '__wrap_evt_task_gle_acb_get_pre_llcp_desc_tbl',
@@ -44,13 +46,16 @@ class MappedImage:
         self.data = data
         self.segments = image_segments(data, load_base)
 
-    def read(self, address, size):
+    def file_offset(self, address, size):
         segments = [s for s in self.segments if s['type'] == 3 and size > 0 and
                     s['start'] <= address < address + size <= s['end']]
         if len(segments) != 1:
             raise ValueError(f'unmapped or ambiguous Controller range {address:#x}+{size}')
         segment = segments[0]
-        offset = segment['file_offset'] + address - segment['start']
+        return segment['file_offset'] + address - segment['start']
+
+    def read(self, address, size):
+        offset = self.file_offset(address, size)
         return self.data[offset:offset + size]
 
 
@@ -211,6 +216,25 @@ def inspect_group(image, descriptor_base, getter_call, register_call):
                 hci_descriptors=descriptors, states=states)
 
 
+def compare_feature_snapshot(snapshot, bmic_image):
+    """Decode an archived physical 0x0403 completion with its BT identity witness."""
+    receipt = json.loads((snapshot / 'result.json').read_text())
+    raw = (snapshot / 'local-features.bin').read_bytes()
+    bt_witness = (snapshot / 'bt-live-code-info.bin').read_bytes()
+    if (not isinstance(receipt, dict) or receipt.get('signed') != LOCAL_FEATURES_SIGNED or
+            receipt.get('snapshot_exit') != 0 or
+            receipt.get('controller_reference_signed') != HI3372_CONTROLLER_PIN or
+            receipt.get('live_code_info_matched') is not True or sha(bmic_image) != HI3372_CONTROLLER_PIN or
+            receipt.get('local-features_sha256') != sha(raw) or
+            receipt.get('bt_live_code_info_sha256') != sha(bt_witness) or bt_witness != bmic_image[CODE_INFO]):
+        raise ValueError('unverified bmic 0x0403 snapshot or BT identity witness')
+    result = local_features_record(raw)
+    if not result['confirmed']:
+        raise ValueError(f"unconfirmed bmic 0x0403 completion: {result['outcome']}")
+    return {key: result[key] for key in ('event', 'status', 'features', 'synchronous_unicast_g',
+                                         'synchronous_unicast_t')}
+
+
 def audit_profile(root, profile):
     sdk, variant, image_hash, symbols_hash = PROFILES[profile]
     base = root / sdk
@@ -225,8 +249,10 @@ def audit_profile(root, profile):
     addresses = symbol_addresses(symbols.decode())
     unknown = unknown_tables(image, addresses.pop('unknown'))
     tables = {name: table_getter(image, address) for name, address in addresses.items()}
+    feature_data = dict(address=FEATURE_DATA_ADDRESS, file_offset=image.file_offset(FEATURE_DATA_ADDRESS, 10),
+                        raw=image.read(FEATURE_DATA_ADDRESS, 10).hex())
     return dict(image=str(firmware), image_sha256=image_hash, rom_symbols=str(rom_symbols),
-                rom_symbols_sha256=symbols_hash, unknown_opcode_filter=unknown,
+                rom_symbols_sha256=symbols_hash, feature_data_candidate=feature_data, unknown_opcode_filter=unknown,
                 iso_group=inspect_group(image, *GROUP_SITES[profile]), **inspect_tables(image, tables))
 
 
@@ -234,14 +260,22 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--sdk-root', type=Path, default=SDK, help='directory containing headset and microphone SDKs')
     p.add_argument('--include-xts', action='store_true', help='also inspect the pinned SDK test image')
+    p.add_argument('--feature-snapshot', type=Path, help='archived bmic 0x0403 snapshot with live BT code information')
     args = p.parse_args()
     try:
         names = ('bmic','standard','xts') if args.include_xts else ('bmic','standard')
         profiles = {name: audit_profile(args.sdk_root.resolve(), name) for name in names}
+        report = dict(scope='Static load image tables; running ROM and dynamic dispatch are unobserved', profiles=profiles)
+        if args.feature_snapshot:
+            bmic = Path(profiles['bmic']['image']).read_bytes()
+            runtime = compare_feature_snapshot(args.feature_snapshot, bmic)
+            report['archived_bmic_0x0403'] = runtime
+            for profile in profiles.values():
+                candidate = profile['feature_data_candidate']
+                candidate['matches_archived_bmic_bitmap'] = candidate['raw'] == runtime['features']
     except (OSError, ValueError) as error:
         p.exit(1, f'{error}\n')
-    print(json.dumps(dict(scope='Static load image tables; running ROM and dynamic dispatch are unobserved',
-                          profiles=profiles), indent=2))
+    print(json.dumps(report, indent=2))
     return 0
 
 

@@ -500,6 +500,8 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/test_controller
 
 加 `--include-xts` 时也检查 microphone SDK 附带的固定 XTS 测试镜像。按其已核对的加载基址解析，VMA 保持原值。此选项仅生成离线对比，部署规则无变化。
 
+加 `--feature-snapshot` 可读入已有的 bmic `0x0403` 实板证据目录。工具校验 `result.json`、原始 `local-features.bin` 和 `bt-live-code-info.bin`，再把原始完成中的 10 B 与各加载镜像 VMA `0x550` 的候选数据逐字节比较。输出分别给出原始 HCI 完成、装机 bmic 的标准角色位、各静态镜像的地址与文件偏移。运行态角色位仅适用于已实读的 bmic 镜像。此命令不连接、复位或烧录设备。
+
 ```sh
 d=artifacts/ws63-audio/hi3372-llcp-rx-dispatch-20261206-r1
 mkdir -p "$d"
@@ -507,6 +509,8 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controlle
   > "$d/pinned-open-tables-with-filter.json"
 PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio/hi3372_peer \
   -p test_audit_controller_open.py
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controller_open.py \
+  --include-xts --feature-snapshot artifacts/ws63-audio/hi3372-open-gate-20261206/fangge-live
 ```
 
 ### 离线复核两端的主服务发现

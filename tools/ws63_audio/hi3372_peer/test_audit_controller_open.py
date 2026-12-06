@@ -1,6 +1,11 @@
+import json
+from pathlib import Path
 import struct
+import tempfile
 import unittest
+from unittest.mock import patch
 
+import audit_controller_open as audit
 from audit_controller_open import MappedImage, inspect_group, inspect_tables, table_getter, unknown_tables
 
 
@@ -31,7 +36,39 @@ class ControllerOpenAuditTest(unittest.TestCase):
         data[0x400:] = bytes.fromhex('22003b00')
         with self.assertRaisesRegex(ValueError, 'load mapping outside image'):
             MappedImage(data)
-        self.assertEqual(MappedImage(data, 0x9024d000).read(0x8000, 4), bytes.fromhex('22003b00'))
+        relocated = MappedImage(data, 0x9024d000)
+        self.assertEqual(relocated.read(0x8000, 4), bytes.fromhex('22003b00'))
+        self.assertEqual(relocated.file_offset(0x8001, 3), 0x401)
+
+    def test_feature_snapshot_requires_matching_controller_and_real_completion(self):
+        wire = bytes.fromhex('02000e0003040100a3dfff07120000010001')
+        raw = struct.pack('<15I5s18sx', 0x464c4350, 1, 84, 1, 1, 1, 1, 1, 0, 1,
+                          len(wire), 1, 0, 1, 0, bytes.fromhex('a103040000'), wire)
+        witness = b'B' * 72
+        bmic = bytes(audit.CODE_INFO.start) + witness
+        pin = audit.sha(bmic)
+        receipt = {'signed': audit.LOCAL_FEATURES_SIGNED, 'snapshot_exit': 0,
+                   'controller_reference_signed': pin, 'live_code_info_matched': True,
+                   'local-features_sha256': audit.sha(raw), 'bt_live_code_info_sha256': audit.sha(witness)}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(audit, 'HI3372_CONTROLLER_PIN', pin):
+            snapshot = Path(tmp)
+            (snapshot / 'bt-live-code-info.bin').write_bytes(witness)
+            (snapshot / 'local-features.bin').write_bytes(raw)
+            (snapshot / 'result.json').write_text(json.dumps(receipt))
+            result = audit.compare_feature_snapshot(snapshot, bmic)
+            self.assertEqual(result['event'], wire.hex())
+            self.assertEqual(result['features'], wire[8:].hex())
+            self.assertFalse(result['synchronous_unicast_g'] or result['synchronous_unicast_t'])
+            with self.assertRaisesRegex(ValueError, 'unverified bmic'):
+                audit.compare_feature_snapshot(snapshot, bmic + b'X')
+            unstarted = bytes(len(raw))
+            (snapshot / 'local-features.bin').write_bytes(unstarted)
+            with self.assertRaisesRegex(ValueError, 'unverified bmic'):
+                audit.compare_feature_snapshot(snapshot, bmic)
+            receipt['local-features_sha256'] = audit.sha(unstarted)
+            (snapshot / 'result.json').write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(ValueError, 'query_not_started'):
+                audit.compare_feature_snapshot(snapshot, bmic)
 
     def test_checks_bmic_rom_trampolines_and_both_getter_encodings(self):
         image = ImageFixture({
