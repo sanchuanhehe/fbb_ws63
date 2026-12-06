@@ -211,15 +211,17 @@ static struct {
 #endif
 } irq_window;
 #ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
-/* AP1 reads the sequence before, in, and after this record. Totals wrap
- * modulo 2^32. Count an outer bracket once, including nested handlers. */
+#include "ws63_audio_nmi.h"
+/* Publish the live counters at most every 100 ms during normal RTC/TCXO
+ * progress. AP1 brackets the published record, not the hot IRQ counters. */
 static volatile struct {
-    uint32_t sequence,enabled,completed,errors,total_us,gle_us,timer1_us,other_us;
+    uint32_t sequence,enabled,completed,errors,total_us,gle_us,timer1_us,other_us,rtc;
 } irq_runtime_progress;
-_Static_assert(sizeof(irq_runtime_progress)==32,"fixed AP1 IRQ progress record");
+_Static_assert(sizeof(irq_runtime_progress)==36,"fixed AP1 IRQ progress record");
 static struct {
-    uint64_t begin_us;
+    uint64_t begin_us,last_publish_us;
     uint32_t depth,id,handler;
+    uint32_t completed,errors,total_us,gle_us,timer1_us,other_us;
 } irq_runtime;
 
 void ws63_irq_runtime_enable(void)
@@ -238,26 +240,42 @@ static void runtime_irq_enter(uint32_t id,uint32_t handler,uint64_t now)
     }
 }
 
+static void runtime_irq_publish(uint64_t now)
+{
+    uint64_t previous=irq_runtime.last_publish_us;
+    if(!now || (previous && now>=previous && now-previous<100000u))return;
+    irq_runtime.last_publish_us=now;
+    uint32_t rtc=ws63_audio_nmi_rtc_now();
+    ++irq_runtime_progress.sequence;
+    irq_runtime_progress.completed=irq_runtime.completed;
+    irq_runtime_progress.errors=irq_runtime.errors;
+    irq_runtime_progress.total_us=irq_runtime.total_us;
+    irq_runtime_progress.gle_us=irq_runtime.gle_us;
+    irq_runtime_progress.timer1_us=irq_runtime.timer1_us;
+    irq_runtime_progress.other_us=irq_runtime.other_us;
+    irq_runtime_progress.rtc=rtc;
+    ++irq_runtime_progress.sequence;
+}
+
 static void runtime_irq_exit(uint32_t id,uint32_t handler,uint64_t now)
 {
     if(!irq_runtime_progress.enabled)return;
     unsigned had_entry=irq_runtime.depth!=0;
     if(had_entry && --irq_runtime.depth)return;
 
-    ++irq_runtime_progress.sequence;
     uint64_t begin=irq_runtime.begin_us;
     if(!had_entry || !begin || now<begin || now-begin>UINT32_MAX ||
        irq_runtime.id!=id || irq_runtime.handler!=handler) {
-        ++irq_runtime_progress.errors;
+        ++irq_runtime.errors;
     } else {
         uint32_t span=(uint32_t)(now-begin);
-        irq_runtime_progress.total_us+=span;
-        if(id==47u)irq_runtime_progress.gle_us+=span;
-        else if(id==27u)irq_runtime_progress.timer1_us+=span;
-        else irq_runtime_progress.other_us+=span;
-        ++irq_runtime_progress.completed;
+        irq_runtime.total_us+=span;
+        if(id==47u)irq_runtime.gle_us+=span;
+        else if(id==27u)irq_runtime.timer1_us+=span;
+        else irq_runtime.other_us+=span;
+        ++irq_runtime.completed;
     }
-    ++irq_runtime_progress.sequence;
+    runtime_irq_publish(now);
 }
 #endif
 static void irq_count(uint32_t *value)

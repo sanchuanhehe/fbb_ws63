@@ -39,6 +39,9 @@ static ws63_irq_cost end(void)
     return out;
 }
 #ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+static uint32_t rtc_reads;
+uint32_t ws63_audio_nmi_rtc_now(void)
+{ assert(depth);return ++rtc_reads; }
 static void runtime_totals(void)
 {
     unsigned initial_reads=reads;
@@ -49,27 +52,29 @@ static void runtime_totals(void)
     enter(47,8030);enter(27,8032);leave(27,8050);leave(47,8060);
     enter(27,8070);leave(27,8080);
     enter(7,8090);leave(7,8100);
-    assert(reads==initial_reads+6 && irq_runtime_progress.sequence==6 &&
-           irq_runtime_progress.completed==3 && !irq_runtime_progress.errors &&
-           irq_runtime_progress.total_us==50 && irq_runtime_progress.gle_us==30 &&
-           irq_runtime_progress.timer1_us==10 && irq_runtime_progress.other_us==10);
+    assert(reads==initial_reads+6 && irq_runtime_progress.sequence==2 &&
+           irq_runtime_progress.completed==1 && irq_runtime_progress.total_us==30 && rtc_reads==1);
+    assert(irq_runtime.completed==3 && !irq_runtime.errors && irq_runtime.total_us==50 &&
+           irq_runtime.gle_us==30 && irq_runtime.timer1_us==10 && irq_runtime.other_us==10);
     ws63_irq_runtime_enable();
     clock_us=8200;assert(ws63_irq_cost_begin(7,19,3)==AUDIO_OK);
     initial_reads=reads;
     enter(47,8300);enter(27,8310);leave(27,8320);leave(47,8330);
     assert(reads==initial_reads+4); /* totals reuse the per-ticket timestamps */
     clock_us=8350;ws63_irq_cost measured=end();
-    assert(measured.valid && measured.total_us==30 && irq_runtime_progress.total_us==80 &&
-           irq_runtime_progress.completed==4 && !irq_runtime_progress.errors);
+    assert(measured.valid && measured.total_us==30 && irq_runtime.total_us==80 &&
+           irq_runtime.completed==4 && !irq_runtime.errors);
     leave(47,8400);
     enter(47,8410);leave(7,8420);
     enter(47,8430);leave(47,8420);
-    assert(irq_runtime_progress.total_us==80 && irq_runtime_progress.completed==4 &&
-           irq_runtime_progress.errors==3 && irq_runtime_progress.sequence==14 && !irq_runtime.depth);
-    irq_runtime_progress.total_us=UINT32_MAX-5u;
-    enter(7,8460);leave(7,8470);
+    assert(irq_runtime.total_us==80 && irq_runtime.completed==4 &&
+           irq_runtime.errors==3 && irq_runtime_progress.sequence==2 && !irq_runtime.depth);
+    irq_runtime.total_us=UINT32_MAX-5u;
+    irq_runtime.other_us=irq_runtime.total_us-irq_runtime.gle_us-irq_runtime.timer1_us;
+    enter(7,108050);leave(7,108060);
     assert(irq_runtime_progress.total_us==4 && irq_runtime_progress.completed==5 &&
-           irq_runtime_progress.errors==3 && irq_runtime_progress.sequence==16);
+           irq_runtime_progress.errors==3 && irq_runtime_progress.sequence==4 &&
+           irq_runtime_progress.rtc==2 && rtc_reads==2);
 }
 #endif
 int main(void)

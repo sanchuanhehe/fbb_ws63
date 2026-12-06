@@ -35,6 +35,13 @@ static inline void record_progress(progress_sample *sample)
     ++sample->count;
 }
 
+#ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+uint32_t ws63_audio_nmi_rtc_now(void)
+{
+    return readl(RTC_TIME_OUT_L);
+}
+#endif
+
 void ws63_audio_nmi_idle_kicked(void)
 {
     record_progress(&idle_feed);

@@ -9853,12 +9853,16 @@ cumulative SRAM record enabled by the first valid Host work entry. The
 existing LiteOS handler hooks reuse the per-ticket TCXO reads where present
 and read once at each outer edge otherwise. GLE (47), timer1 (27) and other
 outer handlers account for the total, including nested time only once.
-No new task, timer, interrupt owner, output or watchdog policy is added.
+Version 2 copies the live counters to the AP1 record once per 100 ms of
+normal interrupt progress at most, with an RTC timestamp at publication.
+The legacy version 1 live record remains readable. No new task, timer,
+interrupt owner, output or watchdog policy is added.
 
 Add --irq-totals to watchdog_progress.py and its --check-build preflight.
 The reader brackets the record's sequence, checks modulo-32-bit accounting
 and retains unavailable or torn samples. Compare deltas only within a single
-boot. This measures the linked handler brackets, including any preemption
+boot. Use version 2 publication timestamps as interval boundaries and count
+repeated reads of the same publication once. This measures the linked handler brackets, including any preemption
 within them. It omits IRQ entry/exit outside those hooks and costs of the
 observer itself. The SDK build, preflight and AP1 reader do not flash or
 reset. The separate serial installation and campaign do so on the authorized

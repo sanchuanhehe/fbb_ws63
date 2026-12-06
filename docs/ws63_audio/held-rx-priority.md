@@ -881,3 +881,7 @@ d=artifacts/ws63-audio/runtime-irq-totals-20261206
 PYTHONPATH=tools/ws63_audio python3 "$d/review.py" | cmp - "$d/independent.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+发布修订 2 保留相同的 IRQ 计量边界。IRQ 继续更新本地账，每经过至少 100 ms 正常 TCXO 进展时，外层 handler 退出才将计数复制到 36 B 的 AP1 记录，并保存同板 RTC。AP1 读序列围绕这份稳定记录，分析时按发布时刻取差，重复读取只算一个发布点。没有新工作任务、业务队列、定时器或任何打印。版本 1 的原始记录和重放判据仍可使用。
+
+修订 2 的 1757 项 ASan／UBSan 测试和 1956 项工具测试通过。两份 SDK 已重新构建、签名，并检查 Host 开启点、IRQ 退出中的 RTC 读取、36 B 结构和两份实际内核的状态／优先级布局。签名分别为 `1068c48d1d31830840f31769bc275879ea4354fe606631210a37f8f8827efecb` 与 `7770daeaa1bbd13bb60b463f4e5dbe5aa8ba7a16e1b9ef419dda928f2596f3e9`。`published-node{1,2}-command.json`、`published-audit.json` 及离线探针预检位于同一证据目录。修订 2 对照前，两板仍运行已读回的修订 1 应用。置位前的 IRQ 与 Host 归因、持续质量和 M0～M5 仍待验收。

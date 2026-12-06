@@ -3117,7 +3117,7 @@ def main():
         'pcm_rx_after_llcp_version':int(a.pcm_rx_after_llcp),
         **({'pcm_source_after_llcp_version':1} if a.pcm_source_after_llcp else {}),
         **({'pcm_system_nmi_version':1} if a.pcm_system_nmi else {}),
-        **({'pcm_runtime_irq_totals_version':1} if a.pcm_runtime_irq_totals else {}),
+        **({'pcm_runtime_irq_totals_version':2} if a.pcm_runtime_irq_totals else {}),
         **({'pcm_channel_tail_rx_version':1} if a.pcm_channel_tail_rx else {}),
         'pcm_body_control_service_version':2 if a.pcm_body_control_service else 0,
         'pcm_body_task_service_version':1 if a.pcm_body_task_service else 0,

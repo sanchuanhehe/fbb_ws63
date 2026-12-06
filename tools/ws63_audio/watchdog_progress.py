@@ -23,15 +23,16 @@ WORDS = dict(before=1, **{key: words for key, (_, words) in REGISTERS.items()},
 PREFIX = 'WDT_SAMPLE '
 GAP = 'WDT_GAP '
 IRQ_TOTALS = ('sequence', 'enabled', 'completed', 'errors', 'total_us', 'gle_us', 'timer1_us', 'other_us')
+IRQ_TOTALS_FIELDS = {1: IRQ_TOTALS, 2: (*IRQ_TOTALS, 'publish_rtc')}
 
 
-def irq_total_commands(address):
+def irq_total_commands(address, words):
     """Read one coherent cumulative record every four ordinary samples."""
     return [
         'if {$i % 4 == 0} {',
         'if {[catch {',
         f'set first [read_memory {address:#x} 32 1]',
-        f'set totals [read_memory {address:#x} 32 {len(IRQ_TOTALS)}]',
+        f'set totals [read_memory {address:#x} 32 {words}]',
         f'set last [read_memory {address:#x} 32 1]',
         'set irq_end [read_memory 0x4000501c 32 1]',
         'if {$first & 1 || $last != $first || [lindex $totals 0] != $first} {error "IRQ totals changed"}',
@@ -64,13 +65,20 @@ def irq_total_observations(raw, watchdog_samples):
         begin, end, values = fields.split('|')
         begin, end = int(begin, 0), int(end, 0)
         words = values.split()
-        if (len(words) != len(IRQ_TOTALS) or not 0 <= begin <= MASK or not 0 <= end <= MASK or
+        names = IRQ_TOTALS_FIELDS[2] if len(words) == len(IRQ_TOTALS_FIELDS[2]) else IRQ_TOTALS
+        if (len(words) != len(names) or not 0 <= begin <= MASK or not 0 <= end <= MASK or
                 any(not re.fullmatch(r'0x[0-9a-fA-F]{1,8}', word) for word in words)):
             raise ValueError('invalid cumulative IRQ sample fields')
-        counts = dict(zip(IRQ_TOTALS, (int(word, 16) for word in words), strict=True))
+        counts = dict(zip(names, (int(word, 16) for word in words), strict=True))
         tick_span = elapsed(end, begin)
+        if 'publish_rtc' in counts:
+            age = elapsed(end, counts['publish_rtc'])
+            identity_valid = bool(counts['sequence']) and (counts['sequence'] & 1) == 0 and age is not None
+            counts['publish_age_ticks'] = age
+        else:
+            identity_valid = counts['sequence'] == (2 * (counts['completed'] + counts['errors']) & MASK)
         valid = (begin == anchors[index]['after'] and tick_span is not None and tick_span < 8192 and
-                 counts['enabled'] == 1 and counts['sequence'] == (2 * (counts['completed'] + counts['errors']) & MASK) and
+                 counts['enabled'] == 1 and identity_valid and
                  counts['total_us'] == ((counts['gle_us'] + counts['timer1_us'] + counts['other_us']) & MASK))
         points.append(dict(index=index, read_end=end, read_ticks=tick_span, valid=valid, **counts))
     return dict(points=points, gaps=gaps, missing=sorted(anchors.keys()-seen),
@@ -172,12 +180,12 @@ def capture_plan(build, samples, interval_ms, *, cpup=False, scheduler=False, ir
         sizes.update(cpup_progress.SCHEDULER_SYMBOL_SIZES)
     if irq_totals:
         version = json.loads((build/'manifest.json').read_text()).get('pcm_runtime_irq_totals_version')
-        if type(version) is not int or version != 1:
+        if type(version) is not int or version not in IRQ_TOTALS_FIELDS:
             raise ValueError('expected the built-in cumulative IRQ totals record')
-        sizes['irq_runtime_progress'] = len(IRQ_TOTALS)*4
+        sizes['irq_runtime_progress'] = len(IRQ_TOTALS_FIELDS[version])*4
     digest, symbols = pinned_symbols(build, extra_sizes=sizes or None)
     if irq_totals:
-        cpup_reads = irq_total_commands(symbols['irq_runtime_progress'][0])
+        cpup_reads = irq_total_commands(*symbols['irq_runtime_progress'])
     if cpup:
         if digest not in cpup_progress.AUDITED_ELFS:
             raise ValueError('CPUP layout has not been audited for this ELF')

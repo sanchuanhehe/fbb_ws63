@@ -140,6 +140,12 @@ class WatchdogProgressTest(unittest.TestCase):
             self.assertIn('read_memory 0xa21300 32 8', reads)
             self.assertIn('IRQ_TOTAL_POINT', reads)
             self.assertNotIn('CPUP_POINT', reads)
+            manifest.write_text('{"pcm_runtime_irq_totals_version": 2}')
+            symbols['irq_runtime_progress'] = (0xa21300, 9)
+            with patch('watchdog_progress.pinned_symbols', return_value=('fixture', symbols)) as reader:
+                reads = '\n'.join(capture_plan(path, 8, 250, irq_totals=True)[2])
+            self.assertIn('read_memory 0xa21300 32 9', reads)
+            self.assertEqual(reader.call_args.kwargs['extra_sizes']['irq_runtime_progress'], 36)
 
     def test_irq_totals_distinguish_coherent_wrap_and_missing_samples(self):
         raw = ('IRQ_TOTAL_POINT 0|0xfffffff0|0x6|0xfffffffe 0x1 0xfffffffe 0x1 0x9 0xffffffff 0x4 0x6\n'
@@ -153,6 +159,16 @@ class WatchdogProgressTest(unittest.TestCase):
         self.assertEqual(evidence['points'][0]['read_ticks'], 22)
         with self.assertRaisesRegex(ValueError, 'duplicate'):
             irq_total_observations(raw + '\nIRQ_TOTAL_GAP 0|duplicate', anchors)
+
+    def test_irq_total_publication_retains_its_own_rtc_across_reader_samples(self):
+        raw = ('IRQ_TOTAL_POINT 0|0xfffffff0|0x6|0x2 0x1 0x11 0x0 0x19 0x10 0x4 0x5 0xffffffed\n'
+               'IRQ_TOTAL_POINT 4|0x3a|0x3d|0x2 0x1 0x11 0x0 0x19 0x10 0x4 0x5 0xffffffed')
+        anchors = [dict(index=0, after=0xfffffff0), dict(index=4, after=0x3a)]
+        evidence = irq_total_observations(raw, anchors)
+        self.assertTrue(all(p['valid'] for p in evidence['points']))
+        self.assertEqual([p['publish_age_ticks'] for p in evidence['points']], [25, 80])
+        future = raw.replace('0xffffffed', '0x100')
+        self.assertFalse(any(p['valid'] for p in irq_total_observations(future, anchors)['points']))
 
 
 if __name__ == '__main__':
