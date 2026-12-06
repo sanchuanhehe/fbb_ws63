@@ -632,6 +632,29 @@ python3 tools/ws63_audio/verify_evidence.py index "$a/hi3372-mode1-vendor-contro
 
 原厂对照复核退出 0，标准门槛仍为 false。标准历史轮复核退出 1，原有失败和断点记录均保留。本轮没有再次发送缺动作的标准命令。两端未发起标准 OPEN，PCM 源 0 秒、正式 PCM 回调 0、E310 IQ 0。完整原始记录、`independent.json`、`fixed-group-comparison.json`、`plan.json` 和复现脚本位于 `artifacts/ws63-audio/hi3372-mode1-vendor-control-20261206/`。证据清单 122/122 校验通过，另有 1951 项上层工具测试通过。解除阻塞需要一个带标准组处理及对应 Host 完成更新的 Hi3372 发行件，或具备相同真实功能的 Controller／Host 源码实现。实板仍须依次验证标准配置、成员登记、清退，再进入 OPEN 和双向正式回调。
 
+#### 方式 1 原厂组动作的 AP2 正向取证
+
+从 `286b6340b` 接续，保留方格 `33b3971a…`、BT `79ff4ed4…` 和接 E310 的 309 `d2b92bab…` 装机组合，固定一轮方格 G／309 T。309 应用 `[0x230000,0x3b9000)` 首次只读在尾段中断。已读 1,462,272 B 全部匹配冻结镜像，探针退出后 CPU 仍运行。另起一次 AP1 只读连接，带 4 KiB 重叠读完尾段，重叠与整区均逐字节一致，整区 SHA-256 `e22f1a7f8f67699e4dba320d663cfc86391b5804c9163a3572d257e1b80e1fcd`。归档首次失败和续读两份原始记录。未写 Flash，仅复位启动既定一轮。309 实际观察 30.017 秒，两项 CONFIGURE 成功，源运行 0 秒，正式 PCM 回调和 E310 IQ 均为 0。
+
+| 方式 1 硬件入口 | 实际经过的组分派 | HCI、Host 及清退证据 |
+|---|---|---|
+| 标准 `0x2802`，既有无断点对照和 AP2 取证 | IPC 77 已消费，解包成功，`0x12802` 入队。普通动作返回空，默认表走到 `0x51aba` 无匹配。 | 无 Controller 完成，Host 超时 `0x0102`。标准成员和清退均未确认。 |
+| 原厂 `0x2811`，本轮 AP2 诊断 | 36 B 解包入口 `0x4d5d6`。`0x12811` 与对象 `0x19dac` 在 `0x9007c` 入队，预处理返回 3，`0x905c8` 对该对象返回 `0x52be0`。 | 原始完成 `11 28 01 00 08 01 a2 00`。应用完成标记未置位，未发 `0x2804`，诊断原判 FAIL。 |
+| 原厂 `0x2811`，既有无断点对照 | 同一 BT、309 和地址，去掉原厂命令体偏移 1 的 `00` 后，其他 35 B 与标准轮一致。 | 原始完成相同，Host 核对组 8 与成员 `0x00a2`。`0x2804` 完成 `04 28 01 00 08`，Host 条目消失。 |
+
+正向诊断也停在了 `0x52be0`。探针在函数入口沿用了队列阶段的 `s0` 身份检查，错误地把该命中标为 `unrelated_dispatch`，随后等待超时。已保存的 ROM 指令证明 `0x905d0` 将消息对象移入 `a0`，`0x905d2` 恢复调用者的 `s0`，随后 `0x905d4` 跳转至已选动作。直接证据包括同对象的动作选择和目标 PC，入口 `a0` 未采到。触发器和调试状态已恢复，主核和蓝牙核恢复运行。诊断轮无原厂应用清退证据，不能据原始成功完成认定资源已释放。应用等待配置完成的期限为 500 ms，断点可能影响该期限，未采到回调相对期限的时刻。未强制清零或自动追加无线轮次。生命周期以独立无断点记录为准。
+
+`927fef2ed` 在离线判读器增加 `--require-standard-fixed-group`。历史无断点原厂轮默认退出 0，开启标准检查后退出 1。标准失败轮默认及严格模式均退出 1。两种模式保留原 JSON。109 项方格主机工具、1956 项上层工具及 82 项证据哈希通过。本轮未重建 SDK。正向诊断及判读位于 `artifacts/ws63-audio/hi3372-mode1-vendor-ap2-20261206/`，`dispatch-independent.json` SHA-256 `49d03c8c45ddc18350fe5d7eb5856001159ed799784b4debceaeeb9b43c38557`。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+d=artifacts/ws63-audio/hi3372-mode1-vendor-ap2-20261206
+python3 "$d/dispatch-review.py" | cmp - "$d/dispatch-independent.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
+
+本机 bmic、standard、XTS 三套匹配的 Host／BT 已复核。`opensparklink-dongle` 中所附 bmic BT 和 Host 与现有版本哈希相同。SDK 的 `btc.cmake` 引用的 `libbgtp.a`／`libbgtp_rom.a` 未包含在这些 Hi3372 树，只有已核实的签名 BT 镜像及 Host 库可用。解除标准组阻塞需要能执行 `0x12802` 并生成真实 `0x2802` 完成的匹配 Controller，以及能登记真实成员的 Host。先做组配置、成员登记和同组 `0x2804` 清退，再验证单独的标准成员建立和 OPEN。双向正式 PCM、空口及第三方互通仍待执行。
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。
