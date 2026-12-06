@@ -576,6 +576,13 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_
 
 固定 2 MHz 方格固件的计划可使用 `vendor_schedule: true` 和 `vendor_crc_init: true`，与其他两种排程取证互斥。沿用同一配对入口和签名、回读证明。此次在 `0x3e410` 停一次，只读所属子链、组参数和三处 SED CRC 字段，恢复触发器与蓝牙核后输出 `observed-3372/crc-init-boot-trace.log`。两板各复位一次，无烧录或 IQ。原始目录的 `run-once.sh` 是固定一轮的现场命令，`frozen.sha256` 记录工具和身份。离线运行 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py artifacts/ws63-audio/hi3372-b0-crc-init-20261207`，从 `open.vendor_crc_init` 查看读回与受保护 B0 的同事务结论。正式 OPEN、后续事件 CRC 和 RF 继续分别判定。
 
+同一固定布局可单独选择 `vendor_first_iob_event: true`，与 `vendor_crc_init`、父预约及 peer phase 停点互斥。沿用 `observe_3372.py --trace-vendor-schedule` 和配对的 `observe_309.py`。方格在 `0x3cd18` 验证回调与子链句柄后读取父／子 SED，复用 AP2 恢复和装机校验。309 在开窗前执行 nRESET。输出为 `observed-3372/first-iob-event-boot-trace.log`，不烧录、不采 IQ。读回使用固件实际的 228 B SED 步长，初版以 226 B 清理长度作步长的记录由离线判读拒绝。离线运行以下命令，从 `open.vendor_first_iob_event` 核对原始 SED 地址和同轮 B0/B2。停点发生在回调入口，耗时会扰动后续调度。
+
+```sh
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py \
+  artifacts/ws63-audio/hi3372-first-iob-event-sed-stride-20261207
+```
+
 ```sh
 p=tools/ws63_audio/hi3372_peer
 t=artifacts/ws63-audio/hi3372-peer-phase-operands-20261207-r3

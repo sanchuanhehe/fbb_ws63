@@ -27,13 +27,14 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
     source [file join $dir stock_acb_offset_trace.tcl]
     source [file join $dir stock_b2_schedule_trace.tcl]
     stock_b2_schedule_boot_trace [expr {$::env(PEER_STAGE) eq "schedule-parent-boot-trace"}]
-} elseif {$::env(PEER_STAGE) in {"peer-phase-boot-trace" "crc-init-boot-trace"} &&
+} elseif {$::env(PEER_STAGE) in {"peer-phase-boot-trace" "crc-init-boot-trace" "first-iob-event-boot-trace"} &&
           $::env(PEER_LAYOUT) eq "stock-peer-schedule"} {
     set dir [file dirname [info script]]
     source [file join $dir stock_acb_offset_trace.tcl]
     source [file join $dir stock_b2_schedule_trace.tcl]
     set crc_init [expr {$::env(PEER_STAGE) eq "crc-init-boot-trace"}]
-    stock_b2_schedule_boot_trace 1 [expr {!$crc_init}] $crc_init
+    set first_event [expr {$::env(PEER_STAGE) eq "first-iob-event-boot-trace"}]
+    stock_b2_schedule_boot_trace 1 [expr {!$crc_init && !$first_event}] $crc_init $first_event
 } elseif {$::env(PEER_STAGE) eq "boot"} {
     set result [hi3372_chip_reset run]
     echo "PMU=$result"

@@ -894,6 +894,44 @@ def inspect_bmic_vendor_label_timing(image):
                         pdu_instant_offset=6, pdu_instant_store=0x520f0))
 
 
+def inspect_bmic_vendor_event_contract(image):
+    """Pin the stock B4 schedule writer and the first event readback boundary."""
+    witnesses = {
+        0x6aa92: 'efc0e664',  # protected ROM handoff
+        0x6aaa6: 'ef6042295a85a120',  # arm response timer, then local post-send handling
+        0x6ab0a: '0a208b04055e0b1305790a244c408098b5a5',  # type 121, child and wire clock
+        0x6b19a: '370539009305400b458d2310b100a2852ac62685efb09cdd2ac203258903b7f5030022c411919385c50c2ecc8a852ac82685efb03cd0a899',
+        0x6b310: '46252a8426851d311dc52685ef90bedd19c92a89034525500dc1',  # parent lookup and update gate
+        0x6b3d8: '23090a1a5b45e40114302c303020ab25b6102b25d510ab25b5204e85493b23015951ca850305f4ff230aa94e2685f133',
+        0x36f86: '40992e84aa84efc0cca80b05050b0b17050a2685ef40a06519c96a2d01a826854d3511c50325c50e11a00145098c2b65047c2099',
+        0x54eea: '6c4528490d8d9305d0073355b50288d0',  # slot span to 125 us units at input +32
+        0x3e49a: '6eac8c50232eb41a',  # input +32 to child +444
+        0x3f0cc: '409ac5e51319050113590901',
+        0x3f108: '2389991aab05b404',
+        0x3e922: 'b7d5030037e603006a2c1306c6c0fe10b0c4c8cc138585d0b7e50300938525b0a8c0ecc0',
+        0x3cd08: 'c099aa844a21ef60bca57d5925c52a840315450c8345741605052312a40c8b980502',
+        0x3e2cc: '9305200e04412b75d6e49306200e',
+        0x3ebd2: '0325c5927d162e95ab7485e42b7525e5',
+    }
+    for address, expected in witnesses.items():
+        code = bytes.fromhex(expected)
+        if image.read(address, len(code)) != code:
+            raise ValueError(f'unverified bmic vendor event contract at {address:#x}')
+    return dict(b4_tx=dict(rom_handoff=0x6aa92, local_schedule_tail=0x6ab1a, service_child_offset=8,
+                           service_clock_offset=4),
+                b4_rx=dict(parent_lookup=0x6b316, member_lookup=0x6b31c, update_gate=0x6b324,
+                           schedule_call=0x6b3f4, wire_clock_offset=6, wire_slot_offset=5,
+                           member_update_flag_offset=1282, member_active_slot_offset=1268,
+                           apply_member_geometry=0x6b406),
+                shared_schedule=dict(writer=0x6b186, conversion=0x36f86, modulo_bits=30,
+                                     raw_clock_offset=8, converted_clock_offset=4, callback=0x3f0cc,
+                                     type10_child_adjustment_offset=30, type11_context_adjustment_offset=236),
+                association_adjustment=dict(source=0x54eea, unit_us=125, destination_offset=444),
+                initial_event=dict(callback_slot_offset=64, callback=0x3cd08, probe_pc=0x3cd18,
+                                   event_child_offset=4, child_attempt_count_offset=196),
+                sed_layout=dict(base=0x59810000, bank_offset_word=0x92c, stride=228, cleared_bytes=226))
+
+
 def audit_profile(root, profile):
     sdk, variant, image_hash, symbols_hash = PROFILES[profile]
     base = root / sdk
@@ -922,6 +960,7 @@ def audit_profile(root, profile):
         result['vendor_radio'] = inspect_bmic_vendor_radio(image)
         result['vendor_crc'] = inspect_bmic_vendor_crc(image)
         result['vendor_label_timing'] = inspect_bmic_vendor_label_timing(image)
+        result['vendor_event_contract'] = inspect_bmic_vendor_event_contract(image)
     return result
 
 

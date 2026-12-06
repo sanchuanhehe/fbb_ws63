@@ -722,6 +722,68 @@ def inspect_vendor_crc_init(trace, opening):
     return dict(result, confirmed=True, outcome='crc24_child_initializer_matches_b0')
 
 
+def inspect_first_iob_event(trace, opening):
+    """Attribute the first stock scheduler callback entry to one protected B0/B2."""
+    result = dict(confirmed=False, outcome='first_iob_event_unobserved', rf_verified=False)
+    lines = trace.splitlines()
+    samples = [line for line in lines if line.startswith(b'IOB_EVENT_ENTRY ')]
+    if not samples:
+        return result
+    cleanup = b'OFFSET_TRACE cleanup=running'
+    completed = b'PEER_STAGE_OK=first-iob-event-boot-trace'
+    if (len(samples) != 1 or lines.count(cleanup) != 1 or lines.count(completed) != 1 or
+            not lines.index(samples[0]) < lines.index(cleanup) < lines.index(completed)):
+        return dict(result, outcome='first_iob_event_capture_incomplete')
+    if samples[0].startswith(b'IOB_EVENT_ENTRY version=1 '):
+        return dict(result, outcome='first_iob_event_wrong_sed_stride')
+    match = re.fullmatch(
+        rb'IOB_EVENT_ENTRY version=2 pc=0x3cd18 child=([0-9a-f]{12}) callback=([0-9a-f]{4}) '
+        rb'count=([0-9a-f]{4}) phase=([0-9a-f]{8}) sed_base=([0-9a-f]{8}) '
+        rb'parent_sed=0x([0-9a-f]{8}) child_sed=0x([0-9a-f]{8}) '
+        rb'parent_crc=([0-9a-f]{6}) child_crc=([0-9a-f]{6}) child_select=([0-9a-f]{4}) '
+        rb'halt_read_ms=(\d{1,8})', samples[0])
+    if not match:
+        return dict(result, outcome='first_iob_event_capture_malformed')
+    child, callback, count, phase, base = (bytes.fromhex(field.decode()) for field in match.groups()[:5])
+    parent_sed, child_sed = (int(field, 16) for field in match.groups()[5:7])
+    parent_crc, child_crc, select = (bytes.fromhex(field.decode()) for field in match.groups()[7:10])
+    parent = int.from_bytes(child[2:4], 'little')
+    index = int.from_bytes(child[4:6], 'little')
+    base = int.from_bytes(base, 'little')
+    phase = int.from_bytes(phase, 'little')
+    result.update(native_parent=parent, native_member_index=index, local_group=child[0], label=child[1],
+                  phase_raw=phase, sed_base_offset=base, parent_sed=parent_sed, child_sed=child_sed,
+                  parent_crc24=int.from_bytes(parent_crc, 'little'),
+                  child_crc24=int.from_bytes(child_crc, 'little'), halt_read_ms=int(match[11]))
+    if (count != bytes(2) or callback != child[4:6] or phase >= 1 << 30 or base & 3 or parent == index or
+            (parent_sed, child_sed) != tuple(0x59810000 + base + 228 * k for k in (parent, index)) or
+            max(parent_sed, child_sed) > 0x59820000 - 226 or select[1] & 0x80):
+        return dict(result, outcome='first_iob_event_readback_unverified')
+    stock = opening['member']
+    ingress = opening.get('vendor_ingress', {})
+    pairs = ingress.get('preceding_b0_identity_matches', [])
+    if not (opening.get('label_before_create') and opening.get('vendor_context', {}).get('confirmed') and
+            stock.get('initialized') and len(pairs) == 1 and len(pairs[0]['b0_indexes']) == 1 and
+            child[1] == stock['label'] and index + 0xa0 == stock['handle'] and parent == stock['connection']):
+        return dict(result, outcome='first_iob_event_identity_unverified')
+    pair, = pairs
+    b0_index, = pair['b0_indexes']
+    b0 = bytes.fromhex(ingress['records'][b0_index]['pdu'])
+    b2 = bytes.fromhex(ingress['records'][pair['b2_index']]['pdu'])
+    if (len(b0) != 60 or len(b2) != 36 or b0[31] & 3 or b0[23:27] != b0[27:31] or
+            b0[4:6] != b2[3:5] or tuple(b0[4:6]) != (stock['set'], stock['label'])):
+        return dict(result, outcome='first_iob_event_protected_b0_mismatch')
+    result.update(confirmed=True, child_matches_parent=child_crc == parent_crc,
+                  child_matches_b0=child_crc == b0[23:26],
+                  b0_crc24=int.from_bytes(b0[23:26], 'little'), b0_record=b0_index,
+                  b2_record=pair['b2_index'])
+    if child_crc != parent_crc:
+        return dict(result, outcome='event_entry_crc_differs_from_parent')
+    if child_crc == b0[23:26]:
+        return dict(result, outcome='event_entry_parent_and_b0_crc_equal')
+    return dict(result, outcome='event_entry_crc_matches_parent_not_b0')
+
+
 def inspect_vendor_instant(log, opening):
     """Join one halted FangGe callback to its real parent and member receipt."""
     lines = log.splitlines()
@@ -1015,6 +1077,7 @@ def review(trial):
     vendor_schedule = None
     vendor_peer_phase = None
     vendor_crc_init = None
+    vendor_first_event = None
     bandwidth = int(signed == STOCK_PEER_GFSK_2M_SIGNED)
     if plan.get('stock_bandwidth', 0) != bandwidth:
         raise ValueError('stock bandwidth does not match the pinned application')
@@ -1045,6 +1108,10 @@ def review(trial):
         if ((with_crc and (not with_schedule or with_parent or with_peer_phase or not bandwidth)) or
                 with_crc != (snapshot.get('vendor_crc_init_observation') is True)):
             raise ValueError('CRC initializer trace differs from frozen plan')
+        with_first_event = plan.get('vendor_first_iob_event') is True
+        if ((with_first_event and (not with_schedule or with_parent or with_peer_phase or with_crc or not bandwidth)) or
+                with_first_event != (snapshot.get('vendor_first_iob_event_observation') is True)):
+            raise ValueError('first IOB event trace differs from frozen plan')
         trace_name = 'offset-boot-trace.log'
         trace_hash = 'offset_boot_trace_sha256'
         if with_schedule:
@@ -1054,6 +1121,8 @@ def review(trial):
             trace_name = 'peer-phase-boot-trace.log'
         if with_crc:
             trace_name = 'crc-init-boot-trace.log'
+        if with_first_event:
+            trace_name = 'first-iob-event-boot-trace.log'
         trace = (fangge/trace_name).read_bytes()
         for name in ('acpu', 'bt'):
             live = (fangge/f'{name}-live-code-info.bin').read_bytes()
@@ -1067,6 +1136,9 @@ def review(trial):
         elif with_crc:
             vendor_crc_init = trace
             execution = dict(verified=False, scope='not_sampled_in_crc_init_window')
+        elif with_first_event:
+            vendor_first_event = trace
+            execution = dict(verified=False, scope='not_sampled_in_first_iob_event_window')
         elif with_schedule:
             vendor_schedule = decode_vendor_schedule(trace.decode(errors='replace'), snapshot['boot_exit'],
                                                      with_parent=with_parent)
@@ -1138,6 +1210,8 @@ def review(trial):
                 result['open'].update(confirmed=False, outcome='vendor_schedule_evidence_incomplete')
         if vendor_crc_init is not None:
             result['open']['vendor_crc_init'] = inspect_vendor_crc_init(vendor_crc_init,result['open'])
+        if vendor_first_event is not None:
+            result['open']['vendor_first_iob_event'] = inspect_first_iob_event(vendor_first_event, result['open'])
         if signed in STOCK_PEER_SCHEDULE_IMAGES:
             protected = bool(registration.get('initialized') and registration['set']['confirmed'] and
                              member.get('initialized') and

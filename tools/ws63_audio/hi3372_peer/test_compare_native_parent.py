@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
-                                   inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
+                                   inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_context,
                                    inspect_vendor_crc_init, inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
                                    inspect_vendor_phase_store, inspect_vendor_phase_writer,
@@ -17,6 +17,39 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_first_iob_event_requires_protected_identity_and_distinguishes_seed_sources(self):
+        b0, b2 = bytearray(60), bytearray(36)
+        b0[4:6] = b2[3:5] = b'\x08\0'
+        b0[23:31] = bytes.fromhex('ce716339ce716339')
+        opening = dict(label_before_create=True, member=dict(initialized=True, handle=0xa2,
+                                                              connection=1, set=8, label=0),
+                       vendor_context=dict(confirmed=True),
+                       vendor_ingress=dict(preceding_b0_identity_matches=[dict(b2_index=1, b0_indexes=[0])],
+                                           records=[dict(pdu=b0.hex()), dict(pdu=b2.hex())]))
+        trace = (b'IOB_EVENT_ENTRY version=2 pc=0x3cd18 child=000001000200 callback=0200 count=0000 '
+                 b'phase=4cc80000 sed_base=78370000 parent_sed=0x5981385c child_sed=0x59813940 '
+                 b'parent_crc=abcdef child_crc=abcdef child_select=0001 '
+                 b'halt_read_ms=235\nOFFSET_TRACE cleanup=running\nPEER_STAGE_OK=first-iob-event-boot-trace\n')
+        result = inspect_first_iob_event(trace, opening)
+        self.assertTrue(result['confirmed'])
+        self.assertFalse(result['rf_verified'])
+        self.assertTrue(result['child_matches_parent'])
+        self.assertFalse(result['child_matches_b0'])
+        self.assertEqual(result['outcome'], 'event_entry_crc_matches_parent_not_b0')
+        same = inspect_first_iob_event(trace.replace(b'abcdef', b'ce7163'), opening)
+        self.assertEqual(same['outcome'], 'event_entry_parent_and_b0_crc_equal')
+        different = inspect_first_iob_event(trace.replace(b'child_crc=abcdef', b'child_crc=ce7163'), opening)
+        self.assertEqual(different['outcome'], 'event_entry_crc_differs_from_parent')
+        for before, after in ((b'callback=0200', b'callback=0300'), (b'count=0000', b'count=0100'),
+                              (b'sed_base=78370000', b'sed_base=fcff0000'),
+                              (b'child_sed=0x59813940', b'child_sed=0x5981393c'), (b'version=2', b'version=1'),
+                              (b'child_select=0001', b'child_select=0081'),
+                              (b'cleanup=running', b'cleanup=halted')):
+            with self.subTest(field=before):
+                self.assertFalse(inspect_first_iob_event(trace.replace(before, after), opening)['confirmed'])
+        opening['member']['handle'] = 0xa3
+        self.assertEqual(inspect_first_iob_event(trace, opening)['outcome'], 'first_iob_event_identity_unverified')
+
     def test_crc_initializer_requires_restored_hart_and_same_protected_b0(self):
         b0 = bytearray(60)
         b0[23:31] = bytes.fromhex('ce716339ce716339')

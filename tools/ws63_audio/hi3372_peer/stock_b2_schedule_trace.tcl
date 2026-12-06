@@ -140,7 +140,57 @@ proc offset_b0_crc_init {} {
         $sed $child_id $record_id $group_crc $seed $select $high [expr {[clock milliseconds]-$halted}]]
 }
 
-proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0} {crc_init 0}} {
+proc offset_le_word {hex} {
+    set value 0
+    for {set i 0} {$i < [string length $hex]} {incr i 2} {
+        set octet 0x[string range $hex $i [expr {$i+1}]]
+        set value [expr {$value | ($octet << (4*$i))}]
+    }
+    return $value
+}
+
+proc offset_first_iob_event {} {
+    # First invocation of the stock child scheduler callback, after child
+    # lookup and before it increments the attempt counter at child+196.
+    offset_trigger 0x3cd18
+    offset_resume 1
+    offset_require_pc 0x3cd18 10000
+    set halted [clock milliseconds]
+    set child [offset_gpr 8]
+    set event [offset_gpr 9]
+    set dcsr [offset_csr 0x7b0]
+    if {(($dcsr >> 6) & 7) != 2 || [offset_gpr 1] != 0x3cd12 ||
+        ($child & 3) || $child < 0x10000 || $child > 0x20000-480 ||
+        ($event & 3) || $event < 0x10000 || $event > 0x20000-8} {
+        error "unexpected stock first-IOB callback context"
+    }
+    set ids [offset_memory [expr {$child+24}] 6]
+    set parent [offset_le_word [string range $ids 4 7]]
+    set index [offset_le_word [string range $ids 8 11]]
+    set callback_id [offset_memory [expr {$event+4}] 2]
+    set count [offset_memory [expr {$child+196}] 2]
+    set phase [offset_memory [expr {$child+56}] 4]
+    set crc_base_raw [offset_read_bytes 0x92c 4]
+    set crc_base [offset_le_word $crc_base_raw]
+    # The pinned bmic clears 226 bytes at 0x3e2e0. Its emitted SED address
+    # instructions at 0x3e2d2 and 0x3ebda use a 228-byte stride.
+    set parent_sed [expr {0x59810000+$crc_base+228*$parent}]
+    set child_sed [expr {0x59810000+$crc_base+228*$index}]
+    if {$parent < 0 || $index < 0 || $parent == $index ||
+        $callback_id ne [string range $ids 8 11] ||
+        ($crc_base & 3) || $crc_base < 0 || $parent_sed > 0x59820000-226 ||
+        $child_sed > 0x59820000-226} {
+        error "first-IOB callback has inconsistent child or SED identities"
+    }
+    set parent_crc [offset_read_bytes [expr {$parent_sed+10}] 3]
+    set child_crc [offset_read_bytes [expr {$child_sed+10}] 3]
+    set child_select [offset_read_bytes [expr {$child_sed+134}] 2]
+    echo [format "IOB_EVENT_ENTRY version=2 pc=0x3cd18 child=%s callback=%s count=%s phase=%s sed_base=%s parent_sed=0x%08x child_sed=0x%08x parent_crc=%s child_crc=%s child_select=%s halt_read_ms=%u" \
+        $ids $callback_id $count $phase $crc_base_raw $parent_sed $child_sed $parent_crc $child_crc \
+        $child_select [expr {[clock milliseconds]-$halted}]]
+}
+
+proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0} {crc_init 0} {first_event 0}} {
     set result [hi3372_chip_reset run]
     if {![dict get $result request_sent]} {error "PMU reset not sent"}
     echo "B2_SCHEDULE reset=confirmed"
@@ -148,7 +198,9 @@ proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0} {crc_init 0}} {
     # discovery. Defer only visibility, leaving application timing intact.
     sleep 3100
     adapter speed 1000
-    if {$crc_init} {
+    if {$first_event} {
+        set rc [catch {offset_with_trigger {offset_first_iob_event}} detail]
+    } elseif {$crc_init} {
         set rc [catch {offset_with_trigger {offset_b0_crc_init}} detail]
     } elseif {$peer_phase} {
         set rc [catch {offset_with_trigger {offset_b2_peer_phase}} detail]
