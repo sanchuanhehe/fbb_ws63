@@ -108,6 +108,52 @@ class BodyRestart(unittest.TestCase):
             with self.assertRaises(ValueError):restart_observation(raw,1,duration_ms=v)
         self.assertFalse(all(restart_observation(raw,1,duration_ms=3000)['checks'].values()))
 
+    def test_sustained_capture_requires_exact_30s_and_enough_time_for_both_streams(self):
+        import contextlib
+        import io
+        import json
+        from pathlib import Path
+        import sys
+        import tempfile
+        import control_campaign
+        from pcm_restart_evidence import restart_observation
+        from test_idle_timeout import IdleTimeoutEvidence
+        from test_periodic_body_capture import frozen
+
+        def longer(node):
+            return dict(IdleTimeoutEvidence.cancel_build(node),pcm_idle_timeout_version=0,
+                        pcm_idle_cancel_observation_version=0,pcm_service_duration_version=4,
+                        pcm_duration_ms=30000)
+
+        a,b=longer(1),longer(2)
+        self.assertEqual(periodic_body_profile(a)['source_duration_ms'],30000)
+        self.assertEqual(periodic_body_capture_profile({'23121301':a,'23121305':b}),(10000,320,False))
+        for key,value in (('pcm_normal_stop_version',0),('pcm_body_restart_version',True),
+                          ('pcm_service_duration_version',3),('pcm_duration_ms',29990)):
+            with self.subTest(key=key,value=value),self.assertRaises(ValueError):
+                periodic_body_profile(dict(a,**{key:value}))
+        raw=b'[AUDIOPCM] BOOT restart=1 duration_us=30000000\n'
+        self.assertTrue(restart_observation(raw,1,duration_ms=30000)['checks']['advertised'])
+        self.assertFalse(restart_observation(raw,1,duration_ms=3000)['checks']['advertised'])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);paths,_=frozen(root)
+            for build_path,manifest,node in zip(paths,(a,b),(1,2)):
+                path=Path(build_path)/'manifest.json'
+                path.write_text(json.dumps(json.loads(path.read_text())|manifest|{'control_node':node}))
+            argv=['campaign','duration-test','--node1-build',paths[0],'--node2-build',paths[1],
+                  '--periodic-body-capture','--seconds']
+            with (patch.object(control_campaign,'ROOT',root),
+                  patch.object(control_campaign,'Session',side_effect=RuntimeError('MODEL: no device IO')) as session,
+                  patch.object(control_campaign,'analyze',return_value={'pass':False}),
+                  contextlib.redirect_stderr(io.StringIO()),contextlib.redirect_stdout(io.StringIO())):
+                with patch.object(sys,'argv',argv+['74']),self.assertRaises(SystemExit):
+                    control_campaign.main()
+                session.assert_not_called()
+                with patch.object(sys,'argv',argv+['90']):
+                    self.assertEqual(control_campaign.main(),1)
+                session.assert_called_once()
+
     def test_single_encoding_revision_is_explicit_paired_and_not_an_RF_claim(self):
         b=dict(restart_build(),pcm_crypto_identity_encode_version=1)
         periodic_body_capture_profile({'23121301':b,'23121305':dict(restart_build(2),pcm_crypto_identity_encode_version=1)})

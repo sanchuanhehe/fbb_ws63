@@ -5,6 +5,7 @@ import re
 import struct
 import zlib
 from pcm_session_evidence import rx_ownership_checks
+from pcm_profile import BODY_SUSTAINED_DURATION_MS
 
 
 # Separate, versioned observation. Never relax restart_observation's legacy
@@ -181,9 +182,10 @@ def restart_observation(data,node,*,duration_ms=1000):
     samples=list(re.finditer(rb'\[AUDIOPCM\] CYCLE_SAMPLE cycle=(\d+) generation=(\d+) seq=(\d+) frame=(\d+) crc=([0-9a-f]{8}) capture_us=(\d+) irq=0\r?\n',data))
     events=list(re.finditer(rb'\[AUDIOPCM\] EVENT type=0 op=(\d+) result=0 state=(\d+) sync=0 generation=(\d+) irq=0\r?\n',data))
     expected=[(0,1,1),(1,2,1),(2,3,1),(3,4,1),(4,3,2),(3,4,2),(4,3,3),(5,0,4)]
-    if type(duration_ms) is not int or duration_ms not in (1000,3000):
-        raise ValueError('explicit1s/3s restart source window required')
-    checks={'advertised':node in (1,2) and data.count(b'restart=1')==1 and data.count(f'duration_us={duration_ms*1000}'.encode())==1,
+    if type(duration_ms) is not int or duration_ms not in (1000,3000,BODY_SUSTAINED_DURATION_MS):
+        raise ValueError('explicit 1s/3s/30s restart source window required')
+    advertised_duration=re.findall(rb'(?<!\S)duration_us=(\d+)(?!\S)',data)
+    checks={'advertised':node in (1,2) and data.count(b'restart=1')==1 and advertised_duration==[str(duration_ms*1000).encode()],
         'rows':len(rows)==data.count(b'[AUDIOPCM] CYCLE ')==2,
         'sample_rows':len(samples)==data.count(b'[AUDIOPCM] CYCLE_SAMPLE ')==8,
         'lifecycle':[tuple(map(int,m.groups())) for m in events]==expected and data.count(b'[AUDIOPCM] EVENT ')==8,

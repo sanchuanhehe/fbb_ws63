@@ -68,7 +68,8 @@ def observation(data,build,node):
     # but must not erase separately decoded PCM/STOP/native evidence. In
     # particular, one partial source job is not proof of zero received PCM or
     # different first-event maps. Keep the original dispatch reader unchanged.
-    legacy=restart_observation(data,node,duration_ms=service_duration_ms(build))
+    duration=service_duration_ms(build)
+    legacy=restart_observation(data,node,duration_ms=duration)
     from rx_identity_evidence import diagnostic_observation
     diagnostic=diagnostic_observation(data,windows[0]['parent'] if windows else 1,build.get('pcm_rx_identity_diag_version',1))
     marker=_row(data,'BODY_RESTART','version parent completed expected body_bytes pcm_bytes period_us irq','PCM')
@@ -126,6 +127,13 @@ def observation(data,build,node):
             last_us=source['last_us'],actual_source_span_us=source['last_us']-source['first_us'],
             formal=rx['delivered'],consumed=rx['consumed'],zero=rx['zero'],cancel_before=rx['cancel_before'],
             cancel_after=rx['cancel_after'],expire_before=rx['expire_before'],expire_after=rx['expire_after']))
+    if build.get('pcm_service_duration_version')==4:
+        # First/last completion in each stream, allowing the exclusive final
+        # deadline and one frame of edge timing. This proves elapsed activity
+        # only; the separate sequence, count and delivery checks still apply.
+        minimum_span_us=duration*1000-2*10000
+        checks['sustained_source_spans']=len(streams)==2 and all(
+            stream['actual_source_span_us']>=minimum_span_us for stream in streams)
     return dict(version=2 if cancel else 1,scope='two standard BODY media generations on one retained secure native channel; no RF/quality/E2E acceptance',
         checks=checks,observation_pass=all(checks.values()),timing=timing,samples=samples,native=native,
         post_TX_cost=post_cost,source_handoff=handoff,held_first_entry=held_first,retained=retained,retained_identity=identity,tail=tail,stop_policy=policy,journal=journal,legacy=legacy,streams=streams,copy_backend=copy,rx_diagnostic=diagnostic,
@@ -143,5 +151,5 @@ def observation(data,build,node):
             scope='component evidence rejected; other decoded facts are not an acceptance substitute')}
             if not dispatch['observation_pass'] else {}),
         **({'normal_STOP':normal_stop} if normal_stop['selected'] or b'[AUDIOPCM] NORMAL_STOP_SCOPE ' in data else {}),
-        declared_source_duration_ms=service_duration_ms(build),
+        declared_source_duration_ms=duration,
         full_acceptance=False,second_stream_raw_capture=False,standard_RF_proven=False,calibrated_E2E_proven=False)

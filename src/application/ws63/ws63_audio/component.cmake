@@ -432,16 +432,21 @@ if("$ENV{WS63_AUDIO_PCM_RETAINED_RESTART}" STREQUAL "1")
             message(FATAL_ERROR "Retained baseline restart requires ${requirement}")
         endif()
     endforeach()
-    # The3s candidate changes only source lifetime, never native timing/radio.
-    # Opaque and nonretained entries keep their original1s restriction.
-    if((NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "1000" AND
-        (NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "3000" OR
-         NOT "$ENV{WS63_AUDIO_PCM_BODY_RESTART}" STREQUAL "1" OR
-         NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")) OR
+    # Longer source lifetimes apply only to the retained periodic route.
+    set(ws63_retained_extended_duration FALSE)
+    if("$ENV{WS63_AUDIO_PCM_BODY_RESTART}" STREQUAL "1" AND
+       "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
+        if("$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "3000" OR
+           ("$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "30000" AND "$ENV{WS63_AUDIO_PCM_NORMAL_STOP}" STREQUAL "1"))
+            set(ws63_retained_extended_duration TRUE)
+        endif()
+    endif()
+    if((NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "1000" AND NOT ws63_retained_extended_duration) OR
        ("$ENV{WS63_AUDIO_PCM_SERVICE_TIMING}" STREQUAL "1" AND NOT "$ENV{WS63_AUDIO_PCM_BODY_RESTART}" STREQUAL "1") OR
        "$ENV{WS63_AUDIO_PCM_1440_SESSION}" STREQUAL "1")
-        message(FATAL_ERROR "Retained restart is explicit1000ms or periodic BODY3000ms, not other timed/high format")
+        message(FATAL_ERROR "Retained restart requires 1s, 3s periodic BODY, or 30s periodic BODY with normal STOP")
     endif()
+    unset(ws63_retained_extended_duration)
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RETAINED_RESTART=1)

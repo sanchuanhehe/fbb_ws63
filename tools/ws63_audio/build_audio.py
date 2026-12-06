@@ -21,7 +21,7 @@ from startup import linked_boot_tasks,linked_startup
 from audit_timer import owned_timer_edges
 from rx_event_evidence import native_event_fence_link,linked_rx_events,linked_rx_copy
 from tx_drain_evidence import linked as linked_tx_drain
-from pcm_profile import EVENT_PROFILES,service_timing_policy,service_duration_ms
+from pcm_profile import BODY_SUSTAINED_DURATION_MS,EVENT_PROFILES,service_timing_policy,service_duration_ms
 
 
 def audit_host_link(nm, disassembly,control=False):
@@ -1346,6 +1346,8 @@ def main():
     if a.pcm_body_media_update:
         if not a.pcm_body_periodic:p.error('--pcm-body-media-update requires the explicit periodic BODY profile')
         a.iob_media_update=True
+    body_sustained=(a.pcm_body_periodic and a.pcm_duration_ms==BODY_SUSTAINED_DURATION_MS and
+        a.pcm_restart and a.pcm_normal_stop and a.pcm_secure)
     if a.pcm_body_periodic:
         defaults=vars(p.parse_args([a.name]));allowed={'name','artifact_root','control_node','service_db','service_properties','service_config','pcm_body_media_update','iob_media_update','pcm_tx_reject_cost','pcm_input_single_lock','pcm_body_psk4m','pcm_psk4m','pcm_rx_clock_trace','pcm_rx_clock_budget','pcm_rx_controller_clock','pcm_rx_last_good','native_cancel_source',
             'service_channel','pcm_session','startup_policy','sle_only_boot','iob_open_lead_events','parent_timeout_ms','pcm_duration_ms',
@@ -1388,10 +1390,11 @@ def main():
             p.error('BODY Host history requires paired stages/history on the retained task/source owner')
         if (a.control_node not in (1,2) or not all((a.service_db,a.service_properties,a.service_config,a.service_channel,a.pcm_session)) or
             a.startup_policy!='ready-gate' or a.iob_open_lead_events!=20 or a.parent_timeout_ms!=5000 or
-            a.pcm_duration_ms not in (1000,3000) or (a.pcm_duration_ms==3000 and not a.pcm_restart) or a.pcm_secure!=a.parent_fresh_pair or
+            (a.pcm_duration_ms not in (1000,3000) and not body_sustained) or
+            (a.pcm_duration_ms==3000 and not a.pcm_restart) or a.pcm_secure!=a.parent_fresh_pair or
             (any(capture) and (not all(capture) or not a.pcm_secure)) or
             any(value!=defaults[key] for key,value in vars(a).items() if key not in allowed)):
-            p.error('--pcm-body-periodic requires isolated ready-gated baseline services,1000ms source or explicit retained3000ms,lead20/parent5000; secure requires fresh-pair, no mixed experiments')
+            p.error('--pcm-body-periodic requires ready-gated baseline services,1000ms or retained3000ms/30000ms,lead20/parent5000; 30000ms requires secure normal STOP')
         a.pcm_body_transport=a.pcm_service_timing=a.pcm_source_budget=a.pcm_source_jobs=a.pcm_receive_budget=True
         if a.pcm_post_phases:a.pcm_r1_failures=True
         if a.pcm_body_task_service:
@@ -1539,11 +1542,11 @@ def main():
     if a.pcm_body_media_update and not (a.pcm_body_restart and a.pcm_secure and a.parent_fresh_pair and
         a.pcm_source_priority and a.pcm_relay_source and a.pcm_source_handoff and a.pcm_ready_project and
         a.pcm_tx_checked_copy and (a.pcm_stop_cancel or a.pcm_normal_stop) and media_client and
-        a.pcm_duration_ms==3000 and a.pcm_body_host_budget_us==2000 and
+        (a.pcm_duration_ms==3000 or body_sustained) and a.pcm_body_host_budget_us==2000 and
         not any((a.pcm_body_due_first,a.pcm_host_continuation,a.pcm_body_control_service,a.pcm_tx_block_start,
             a.pcm_controller_clock_use,a.pcm_crypto_identity_cache)) and
         (not a.pcm_rx_checked_copy or a.pcm_rx_handoff_copy)):
-        p.error('BODY MEDIA requires retained3000ms secure relay/ready, explicit STOP and a supported client role')
+        p.error('BODY MEDIA requires retained secure relay/ready, explicit STOP and a supported client role')
     if a.pcm_normal_stop and (not a.pcm_body_media_update or a.pcm_stop_cancel or a.pcm_recovery or
             a.pcm_stop_sink_node or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node or a.pcm_wrong_key_role is not None):
         p.error('--pcm-normal-stop requires exact retained secure BODY MEDIA,excludes CANCEL/fault/slow fixtures')
@@ -1648,9 +1651,13 @@ def main():
         a.pcm_wrong_key_role is not None or a.pcm_gpio_trace or a.pcm_recovery or
         (a.pcm_restart and not (a.pcm_timed_restart or a.pcm_retained_restart)) or a.pcm_reconfigure or a.pcm_stop_node or a.pcm_fail_node or a.pcm_media_loss_node):
         p.error('--pcm-service-timing requires checked1440B/first-margin1, without fault/reuse/GPIO fixtures')
+    duration_revision=0
     if a.pcm_service_timing:
-        try:service_duration_ms(dict(pcm_service_duration_version=(3 if a.pcm_duration_ms==3000 else 2) if a.pcm_body_periodic else 1,pcm_body_periodic_version=int(a.pcm_body_periodic),pcm_duration_ms=a.pcm_duration_ms,
-            pcm_duration_explicit=a.pcm_duration_ms is not None))
+        duration_revision=1 if not a.pcm_body_periodic else 4 if body_sustained else 3 if a.pcm_duration_ms==3000 else 2
+        try:service_duration_ms(dict(pcm_service_duration_version=duration_revision,
+            pcm_body_periodic_version=int(a.pcm_body_periodic),pcm_body_restart_version=int(a.pcm_body_restart),
+            pcm_duration_ms=a.pcm_duration_ms,pcm_duration_explicit=a.pcm_duration_ms is not None,
+            pcm_secure_experiment=a.pcm_secure,pcm_normal_stop_version=int(a.pcm_normal_stop)))
         except ValueError as error:p.error(str(error))
     if a.pcm_source_budget and not a.pcm_service_timing:p.error('--pcm-source-budget requires --pcm-service-timing')
     if a.pcm_source_jobs and not a.pcm_source_budget:p.error('--pcm-source-jobs requires --pcm-source-budget')
@@ -3136,7 +3143,7 @@ def main():
         'pcm_late_retirement_version':1 if a.pcm_late_complete else 0,
         'pcm_late_response_us':a.pcm_late_response_us if a.pcm_late_complete else 0,
         'pcm_late_clock_error_us':a.pcm_late_clock_error_us if a.pcm_late_complete else 0,
-        'pcm_service_duration_version':((3 if a.pcm_duration_ms==3000 else 2) if a.pcm_body_periodic else 1) if a.pcm_service_timing else 0,
+        'pcm_service_duration_version':duration_revision,
         'pcm_delivery_distribution_version':1 if a.pcm_receive_budget else 0,
         'pcm_time_observation_version':1 if a.pcm_session else 0,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,

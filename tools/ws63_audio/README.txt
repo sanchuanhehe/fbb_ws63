@@ -180,6 +180,13 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
   Only due work enters the existing held-RX guard. The signed image audit
   checks ordering and the call to that guard. CHANNEL_TAIL_RX records attempts
   after retirement. Formal callbacks and sink records carry delivery evidence.
+  With secure periodic BODY and retained normal STOP, --pcm-duration-ms 30000
+  selects the explicit 30s source declaration on each of the two streams.
+  Build both nodes with the same duration. Use --periodic-body-capture with
+  at least 75s to include both source windows and control setup/retirement.
+  The observer reads the actual first and last source completion per stream.
+  build_audio.py signs images only. control_campaign.py resets the selected
+  boards for capture. It expects the pair already flashed and verified.
   Source/RAM owner and the next exact-parameter hardware gate are documented in
   docs/ws63_audio/source-host-job-budget.md. Prior inactive-module result below
   remains historical; full1667 model success is not SDK/radio acceptance.

@@ -8,6 +8,7 @@ EVENT_PROFILES={
 EVENT_PROFILES.update({f'first{n}':(f'ws63-pcm-psk4m-mcs10-v10-first{n}-margin-diagnostic',13+n,13)
                        for n in (1,2,3)})
 
+BODY_SUSTAINED_DURATION_MS=30000
 
 COORDINATOR_REVISIONS=('pcm_start_commit_version','pcm_start_budget_version','pcm_cold_control_version','pcm_pending_start_rx_version','pcm_start_hold_version','pcm_auth_budget_version','pcm_core_scan_version')
 TRANSPORT_REVISIONS=('pcm_host_continuation_version','pcm_body_controller_version','pcm_tx_prepare_version','pcm_source_partial_version','pcm_relay_source_version','pcm_post_tx_cost_version','pcm_source_handoff_version','pcm_rx_checked_copy_version','pcm_body_retained_identity_version','pcm_body_host_history_version','pcm_post_flush_rearm_version','pcm_ready_project_version','pcm_tx_irq_cost_version','pcm_tx_accept_frontier_version','pcm_crypto_identity_encode_version','pcm_body_restart_version','pcm_tx_block_start_version','pcm_body_task_service_version','child_crypto_failure_version','native_crypto_publication_version','pcm_sdu_receipt_version','pcm_body_periodic_journal_version','pcm_body_periodic_version','native_llcp_tx_identity_version','service_channel_live_map_version','service_channel_map_binding_version','service_channel_open_map_arbiter_version','service_channel_open_map_entry_version','service_channel_clock_retry_version','service_channel_open_admission_version','service_channel_first_parent_version','service_channel_selected_parent_version','service_channel_initial_map_version','native_rx_custody_version','pcm_retired_report_version','pcm_fault_source_version')
@@ -352,8 +353,9 @@ def periodic_body_profile(build):
     if type(diagnostic) is not int or diagnostic not in (1,2):raise ValueError('typed RX diagnostic revision1/2 required')
     budget=body_timing_policy(build)
     duration=service_duration_ms(build)
-    if build.get("pcm_service_duration_version") not in (2,3) or (build.get("pcm_service_duration_version")==3 and restart!=1):
-        raise ValueError("explicit periodic BODY requires source-duration revision2/3")
+    duration_revision=build.get('pcm_service_duration_version')
+    if duration_revision not in (2,3,4) or (duration_revision in (3,4) and restart!=1):
+        raise ValueError('explicit periodic BODY requires source-duration revision 2, 3 or 4')
     ints=dict(pcm_body_periodic_version=1,pcm_body_transport_version=2,
         pcm_period_us=10000,pcm_sdu_bytes=320,pcm_pool_capacity_bytes=640,pcm_receive_cache_ms=60,
         parent_timeout_ms=5000,iob_open_lead_events=20)
@@ -614,13 +616,20 @@ def service_duration_ms(build):
     the existing bounded source/control timers and explicit10ms-aligned duration.
     Revision2 preserves the explicit1s BODY fixture. Revision3 admits only the
     explicit3s retained secure BODY STOP/START fixture; no fault/rebind expansion.
+    Revision4 holds the same normally stopped secure BODY stream for 30s.
     A longer requested window is not evidence the source actually ran that long.
     """
     revision=build.get('pcm_service_duration_version',0)
     duration=build.get('pcm_duration_ms',3000)
-    if type(revision) is not int or revision not in (0,1,2,3) or type(duration) is not int:
+    if type(revision) is not int or revision not in (0,1,2,3,4) or type(duration) is not int:
         raise ValueError('typed service source-duration revision and milliseconds required')
-    if revision==3:
+    if revision==4:
+        required=('pcm_body_periodic_version','pcm_body_restart_version','pcm_normal_stop_version')
+        if (duration!=BODY_SUSTAINED_DURATION_MS or build.get('pcm_duration_explicit') is not True or
+                build.get('pcm_secure_experiment') is not True or
+                any(type(build.get(key)) is not int or build[key]!=1 for key in required)):
+            raise ValueError('duration revision4 requires explicit30s secure BODY with retained normal STOP')
+    elif revision==3:
         if (type(build.get("pcm_body_periodic_version")) is not int or build["pcm_body_periodic_version"]!=1 or
             duration!=3000 or build.get("pcm_duration_explicit") is not True):
             raise ValueError("duration revision3 is the explicit3s retained secure periodic BODY candidate only")
@@ -1294,13 +1303,13 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if (any(type(v) is not int or v not in (0,1) for v in retained) or retained[0]!=retained[1] or
         retained[0] and not all(selected(b)==(10000,320,False) and b.get('pcm_secure_experiment') is True and b.get('pcm_restart_experiment') is True and
             b.get('parent_fresh_pair_experiment') is True and b.get('pcm_secure_rebind_version')==1 and
-            b.get('pcm_duration_ms')==(3000 if periodic_body and b.get('pcm_service_duration_version')==3 else 1000) and b.get('pcm_cycle_time_version')==2 and
+            (periodic_body or b.get('pcm_duration_ms')==1000) and b.get('pcm_cycle_time_version')==2 and
             (not b.get('pcm_service_timing_experiment') or body_restart_policy(b)==1) and
             not any(b.get(k) for k in ('pcm_recovery_experiment',
                 'pcm_reconfigure_experiment','pcm_1440_session_experiment')) and
             (not b.get('pcm_psk4m_experiment') or periodic_body and b.get('pcm_body_psk4m_version')==1)
             for b in expected.values())):
-        raise ValueError('matching typed retained restart requires fresh secure baseline1s or explicit BODY revision3 normal two-stream reuse')
+        raise ValueError('matching typed retained restart requires fresh secure baseline1s or explicit periodic BODY duration')
     fresh=[b.get('parent_fresh_pair_experiment',False) for b in expected.values()]
     rebind=[b.get('pcm_secure_rebind_version',0) for b in expected.values()]
     if (any(type(v) is not int or v not in (0,1) for v in rebind) or rebind[0]!=rebind[1] or
@@ -1356,7 +1365,7 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('matching checked TX copies require secure aligned1440B native acceptance audits')
     service=[b.get('pcm_service_timing_experiment',False) for b in expected.values()]
     service_durations=[b.get('pcm_service_duration_version',0) for b in expected.values()]
-    if (any(type(v) is not int or v not in ((0,1,2,3) if periodic_body else (0,1)) for v in service_durations) or
+    if (any(type(v) is not int or v not in ((0,1,2,3,4) if periodic_body else (0,1)) for v in service_durations) or
         service_durations[0]!=service_durations[1] or service_durations[0] and not all(v is True for v in service)):
         raise ValueError('matching typed service source-duration revisions require service timing')
     if all(v is True for v in service) and len({service_duration_ms(b) for b in expected.values()})!=1:
