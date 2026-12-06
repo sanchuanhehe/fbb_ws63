@@ -291,7 +291,7 @@ unsigned long osal_msleep(unsigned int ms)
     assert(ms == 10);
     ++clocks;
 #ifdef HI3372_STOCK_ACB_OFFSET_PHASE_CONTROL
-    if (offset_calls && offset_case==OFFSET_LATE_TIMEOUT && clocks==RESERVE_WAIT_MS/POLL_MS+2) fixture_offset_timeout();
+    if (offset_calls && offset_case==OFFSET_LATE_TIMEOUT && clocks==2000/POLL_MS) fixture_offset_timeout();
 #endif
     return 0;
 }

@@ -14,7 +14,7 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
                          NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_PAIR_OWNER_SIGNED,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
-                         STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_SIGNED, stock_offset_timeout_retired,
+                         STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, stock_offset_timeout_retired,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
                          native_acb_offset_record, native_controller_record, native_group_record, native_incoming_record,
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
@@ -30,7 +30,7 @@ FIXED_GROUP_OPCODES = {
     VENDOR_OPEN_CAPTURE_SIGNED: 0x2811,
     NATIVE_CONTROLLER_FIXED_SIGNED: 0x2811,
     STOCK_ACB_OFFSET_SIGNED: 0x2811,
-    STOCK_ACB_PHASE_SIGNED: 0x2811,
+    **dict.fromkeys(STOCK_ACB_PHASE_IMAGES, 0x2811),
 }
 
 
@@ -943,7 +943,7 @@ def review(trial):
         result['acb_offset'] = verified_snapshot(fangge, 'acb-offset', native_acb_offset_record)
         if not result['acb_offset'].get('confirmed'):
             raise ValueError('paired trial lacks a confirmed ACB offset completion')
-    if signed == STOCK_ACB_PHASE_SIGNED:
+    if signed in STOCK_ACB_PHASE_IMAGES:
         result['acb_offset'] = verified_snapshot(fangge, 'acb-offset', native_acb_offset_record)
         snapshot = json.loads((fangge/'result.json').read_text())
         trace = (fangge/'offset-boot-trace.log').read_bytes()

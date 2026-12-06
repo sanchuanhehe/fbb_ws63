@@ -281,8 +281,10 @@ bool hi3372_peer_apply_stock_acb_offset(void)
  * write in this boot before the phase observation can be attributed to it. */
 bool hi3372_peer_stock_acb_offset_phase_retired(void)
 {
+    /* Pinned Host gle_hci_command_check_send arms rtx with 2000 ms. */
+    enum { PHASE_RETIRE_WAIT_MS = 2500 };
     static const uint8_t timeout_body[]={13,0,0x0b,0xfc,0,0};
-    for (unsigned i=0; i<=RESERVE_WAIT_MS/POLL_MS; ++i) {
+    for (unsigned i=0; i<=PHASE_RETIRE_WAIT_MS/POLL_MS; ++i) {
         unsigned irq=osal_irq_lock();
         const native_command_result *retired=&acb_offset.retirement;
         const bool request_valid=acb_offset.magic==ACB_OFFSET_MAGIC && !acb_offset.ready && !acb_offset.api_rc &&
@@ -296,7 +298,7 @@ bool hi3372_peer_stock_acb_offset_phase_retired(void)
             return timeout_retired;
         }
         osal_irq_restore(irq);
-        if (i<RESERVE_WAIT_MS/POLL_MS) osal_msleep(POLL_MS);
+        if (i<PHASE_RETIRE_WAIT_MS/POLL_MS) osal_msleep(POLL_MS);
     }
     return false;
 }

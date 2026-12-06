@@ -372,11 +372,16 @@ def inspect_bmic_acb_offset(image):
         raise ValueError('unverified bmic ACB offset action and selector rows')
     witnesses = {
         0x4d8a4: '03c90400ce94a29928004c00054722c22686ce86953e01c5',
+        0x3559a: '5285ef10801e05c92a845285ef100021c165004883a5050b7794a5c43715805923208b0023ac8a00',
+        0x35756: '26856d33231aa408',
+        0x3b146: '08488b0f05ff6c20b9c55a85efb00fe02a874165832a040109460325050b9305f7fff79aa5c4',
+        0x3b19c: 'c16583a5050bb30ab5406373b500ca9a9385349c05450546d68623839b012d2023205c0123ac5b01',
         0x5c874: '2328d60a93053589',
         0x5c894: '83450500d4a06392850213050500a6855441228582962a86c8a0',
         0x5c8d0: '03499501aa8413056010ef30e36c05c9',
         0x5c8e4: '13868401c840a285a30224010e102aa04a85413f',
         0x5c8f8: '944437052200b705030022867d158905ef20280a',
+        0x7ccb8: 'efe02bc0',
     }
     for address, encoding in witnesses.items():
         code = bytes.fromhex(encoding)
@@ -388,7 +393,12 @@ def inspect_bmic_acb_offset(image):
                 action_row=0x8ff8, internal_message=0x1fc0b, handler=0x5c8ce,
                 selector_row=0x9000, selector=1, setter=0x5c856,
                 value_store=0x5c874, value_address=0x100b0,
-                reply_call=reply_call, rom_reply=reply, reply_kind=0x30002)
+                reply_call=reply_call, rom_reply=reply, reply_kind=0x30002,
+                schedule_readers=[dict(entry=0x35502, caller=0x35758, read=0x355ae, combine=0x355b2,
+                                       schedule_stores=[0x355ba, 0x355be]),
+                                  dict(entry=0x3b0ba, caller=0x7ccb8, read=0x3b160, combine=0x3b168,
+                                       alternate_read=0x3b19e, alternate_subtract=0x3b1a2,
+                                       schedule_stores=[0x3b1bc, 0x3b1c0])])
 
 
 def compare_feature_snapshot(snapshot, bmic_image):

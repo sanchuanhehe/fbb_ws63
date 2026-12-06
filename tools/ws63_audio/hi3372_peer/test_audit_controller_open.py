@@ -84,7 +84,8 @@ class ControllerOpenAuditTest(unittest.TestCase):
         report = audit.inspect_bmic_acb_offset(image)
         self.assertEqual((report['opcode'], report['owner'], report['internal_message']), (0xfc0b, 0x21, 0x1fc0b))
         self.assertEqual((report['selector'], report['value_address'], report['rom_reply']), (1, 0x100b0, 0xde9aa))
-        for address in (0x75080, 0x8ff8, 0x9000, 0x4d8a4, 0x5c874, 0x5c908):
+        self.assertEqual([row['read'] for row in report['schedule_readers']], [0x355ae, 0x3b160])
+        for address in (0x75080, 0x8ff8, 0x9000, 0x4d8a4, 0x5c874, 0x5c908, 0x355ae, 0x3b19e):
             with self.subTest(address=hex(address)), self.assertRaises(ValueError):
                 altered = bytearray(data)
                 altered[image.file_offset(address, 1)] ^= 1
