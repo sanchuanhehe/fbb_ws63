@@ -655,6 +655,29 @@ python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 
 本机 bmic、standard、XTS 三套匹配的 Host／BT 已复核。`opensparklink-dongle` 中所附 bmic BT 和 Host 与现有版本哈希相同。SDK 的 `btc.cmake` 引用的 `libbgtp.a`／`libbgtp_rom.a` 未包含在这些 Hi3372 树，只有已核实的签名 BT 镜像及 Host 库可用。解除标准组阻塞需要能执行 `0x12802` 并生成真实 `0x2802` 完成的匹配 Controller，以及能登记真实成员的 Host。先做组配置、成员登记和同组 `0x2804` 清退，再验证单独的标准成员建立和 OPEN。双向正式 PCM、空口及第三方互通仍待执行。
 
+#### 方式 1 原厂组动作的入口参数
+
+从 `091c1b710` 接续，沿用方格 `33b3971a…`、蓝牙核 `79ff4ed4…` 和接 E310 的 23121309 `d2b92bab…`。保留方格 G／309 T、地址 `026300000309` 及两条双向 CONFIGURE，按诊断轮各复位一次，写 Flash 0 B。309 应用区 `[0x230000,0x3b9000)` 共 1,609,728 B，整段回读 SHA-256 `e22f1a7f8f67699e4dba320d663cfc86391b5804c9163a3572d257e1b80e1fcd`。
+
+通用 `0x4e2e8` 入口触发轮观察 30.004 s。8 次触发均为其他启动 HCI 消息，已按计划停止取证并恢复 AP2，本轮没有关联组动作入口。正式 Host 原始快照仍核实两次 CONFIGURE、方式 1 的 `0x2811` 完成 `11 28 01 00 08 01 a2 00`、原厂 Host 登记组 8／成员 `0x00a2`，以及 `0x2804` 完成 `04 28 01 00 08` 后 Host 节点消失。正常组命令和资源清退通过，通用触发器取证缺失。两项结果各自保存。
+
+另固定一轮，观察 30.015 s，使用原厂 `0x2811` 的专用解包器触发。`0x4d5d6` 实读 36 B 和返回地址 `0x4e2d4`。`0x4e2e8` 实读消息 `0x12811`、目的地 `0x00790036`、载荷指针 `0x19dc4`。由原厂队列封装减去 24 B 得到对象 `0x19dac`。在 `0x52be0` 实读 `a0=0x19dac`，确认同一对象实际进入组动作。此前在此入口读 `s0` 的误判仍保留。调试器核对并恢复硬件触发器和调试模块，蓝牙核恢复运行。随后 AP2 的 24 个状态样本中 5 个读到运行，19 个读零并保留原错误。主核退场读取完成并恢复，原始 HCI 及清退证明控制流程已实际执行。
+
+专用触发轮同样收到 `11 28 01 00 08 01 a2 00`，Host 正式组配置回调、组 8 和成员 `0x00a2` 一致。收到 `04 28 01 00 08` 后，实读确认该 Host 节点消失。两端已完成请求与父连接清退，工具默认判据退出 0，标准门槛退出 1。两轮均为已知原厂命令的控制验证，PCM 源 0 秒，正式 PCM 回调和 E310 IQ 均为 0。
+
+标准方式 1 的运行证据仍为 IPC 77 消费、35 B 解包成功、目的地 `0x00790036` 的 `0x12802` 入队、主表动作空以及同一个对象的缺省查表在 `0x51aba` 耗尽后直接返回。这是蓝牙核漏回完成的首个已证实断点。标准原始 Controller 完成缺失与后续 Host `0x0102` 超时分开记录，Host 预留也缺少清退证明。旧标准轮按严格门槛回放为失败。原厂轮默认通过，按标准门槛仍失败。正式 OPEN 和双向 PCM 保持待执行。
+
+两轮原始数据位于 `artifacts/ws63-audio/hi3372-mode1-vendor-action-entry-20261206/` 和 `hi3372-mode1-vendor-action-unpack-20261206/`。各轮的 `plan.json`、`trace.tcl` 和 `frozen-runner.sh` 保存现场入口，运行硬件入口会复位两板。只读复核如下。109 项方格工具测试通过，两个新索引分别校验 63 项和 58 项。专用触发轮 `action-entry.json` SHA-256 `62a86fd0f736637cc76978717369f6b5e371fb66bba79dee606fbae44f780337`。未重建固件。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+d=artifacts/ws63-audio/hi3372-mode1-vendor-action-unpack-20261206
+python3 "$d/review-action-entry.py" | cmp - "$d/action-entry.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
+
+标准组闭环需要方格适用的 Controller 能执行组 `0x12802` 并回送标准 `0x2802` 完成，配套 Host 能据此登记同组成员并验证 `0x2804` 清退。现有三个本机签名包已分别核查，海思公开开发资源页也未找到可用于该板的替代 Controller／Host 包。[海思开发资源](https://developers.hisilicon.com/cn/devcenter/resources)
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。
