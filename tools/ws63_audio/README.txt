@@ -555,6 +555,14 @@ survivor retirement may existing periodic_native_snapshot resource-only mode
 halt/read/resume. No next attempt while old ownership is unresolved.
 See docs/ws63_audio/fault-recovery.txt for scope, firmware identity and results.
 
+Fault capture revision 2 accepts the paired 30 s BODY source builds with typed
+fault callbacks and automatic recovery disabled. Select
+--periodic-body-fault-trigger native-ready and a window of at least 75 s.
+The existing checked reset path runs once after fresh matching native READY.
+The paired trigger establishes OPEN and does not timestamp media start. The
+retired map rejection, media receipt and resource result are reported separately.
+A survivor reboot that invalidates the capture is reported as missing evidence.
+
 f9b28de1 diagnostic-prefix hardware result: 4 attempts, 3 PCM lifecycle runs;
 last A305 failed before PCM, never retried. B789 derived SDUs retained789 fresh
 formal projections while reducing readonly diagnostics to16. Quality remains

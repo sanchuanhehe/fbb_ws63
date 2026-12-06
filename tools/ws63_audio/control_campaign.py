@@ -461,6 +461,7 @@ def main():
             if type(checks) is not dict or set(checks)!=keys or any(v is not True for v in checks.values()):
                 p.error('periodic journal link witness missing/failed')
             record['build_manifest_sha256']=hashlib.sha256(raw).hexdigest()
+    body_fault_version=0
     try:
         if a.discovery_query_capture:
             profile=discovery_query_capture_profile(expected)
@@ -469,7 +470,11 @@ def main():
             if fault_delay is not None:
                 if not a.periodic_body_fault_capture:raise ValueError('periodic BODY fault requires its explicit capture scope')
                 from body_fault_evidence import capture_profile
-                capture_profile(expected)
+                sustained=all((b['pcm_service_duration_version'],b['pcm_duration_ms'])==(4,30000) for b in expected.values())
+                body_fault_version=2 if sustained else 1
+                if sustained and a.periodic_body_fault_trigger!='native-ready':
+                    raise ValueError('sustained BODY fault capture requires paired native READY')
+                capture_profile(expected,body_fault_version)
         elif a.body_transport_capture:
             from body_transport_evidence import capture_profile
             if fault_delay is not None:raise ValueError('BODY transport capture excludes fault injection')
@@ -515,7 +520,7 @@ def main():
               'body_transport_capture_version':int(a.body_transport_capture),
               'discovery_query_capture_version':int(a.discovery_query_capture),
               'periodic_body_capture_version':int(a.periodic_body_capture),'periodic_observer_tools':observer_tools,
-              'periodic_body_fault_capture_version':int(a.periodic_body_fault_capture),
+              'periodic_body_fault_capture_version':body_fault_version,
               'tx_pressure_capture_version':int(a.tx_pressure_capture),
               'initial_parent_interval_us':initial_interval,'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'full_window_requested':a.full_window,'termination_reason':'observation_active'}
     if a.coupler_rf:manifest['coupler_rf_version']=1

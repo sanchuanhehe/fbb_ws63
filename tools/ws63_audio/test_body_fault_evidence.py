@@ -34,6 +34,46 @@ class BodyFaultEvidence(unittest.TestCase):
         self.assertFalse(q['automatic_recovery_proven']);self.assertFalse(q['whole_Controller_fence_proven'])
         self.assertEqual(q['records']['end']['received'],0) # never calls this a PCM success
 
+    def test_sustained_fault_profile_requires_paired_live_ready_and_callbacks(self):
+        import json
+        from pathlib import Path
+        import tempfile
+        import control_campaign as c
+        from test_idle_timeout import IdleTimeoutEvidence
+        from test_periodic_body_capture import frozen
+
+        sustained={sn:dict(IdleTimeoutEvidence.cancel_build(node),pcm_idle_timeout_version=0,
+                           pcm_idle_cancel_observation_version=0,pcm_service_duration_version=4,
+                           pcm_duration_ms=30000,pcm_body_fault_callbacks_version=1,
+                           pcm_rx_identity_diag_version=2,pcm_tx_checked_copy_experiment=True,
+                           pcm_recovery_experiment=False) for sn,node in (('23121301',1),('23121305',2))}
+        self.assertEqual(capture_profile(sustained,2),(10000,320,False))
+        for profile,version in ((pair(),2),(sustained,1),(sustained,True)):
+            with self.assertRaises(ValueError):capture_profile(profile,version)
+        for field,value in (('pcm_duration_ms',29990),('pcm_body_fault_callbacks_version',0),
+                            ('pcm_recovery_experiment',True)):
+            mismatched=dict(sustained,**{'23121305':dict(sustained['23121305'],**{field:value})})
+            with self.subTest(field=field),self.assertRaises(ValueError):capture_profile(mismatched,2)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);paths,_=frozen(root)
+            for path,flags in zip(paths,sustained.values()):
+                manifest=Path(path)/'manifest.json'
+                manifest.write_text(json.dumps(json.loads(manifest.read_text())|flags))
+            argv=['campaign','sustained-fault','--node1-build',paths[0],'--node2-build',paths[1],
+                  '--seconds','80','--periodic-body-capture','--periodic-body-fault-capture',
+                  '--reset-client-after-stream-ms','1000']
+            with (patch.object(c,'ROOT',root),patch.object(c,'Session',side_effect=RuntimeError('MODEL only')) as device,
+                  patch.object(c,'analyze',return_value={'pass':False}),
+                  contextlib.redirect_stderr(io.StringIO()),contextlib.redirect_stdout(io.StringIO())):
+                with patch('sys.argv',argv),self.assertRaises(SystemExit):c.main()
+                device.assert_not_called()
+                with patch('sys.argv',argv+['--periodic-body-fault-trigger','native-ready']):
+                    self.assertEqual(c.main(),1)
+                device.assert_called_once()
+            manifest=json.loads((root/'artifacts/ws63-audio/sustained-fault/campaign.json').read_text())
+            self.assertEqual(manifest['periodic_body_fault_capture_version'],2)
+            self.assertEqual(manifest['fault_injection']['trigger_mode'],'paired-native-ready')
+
     def test_missing_duplicate_old_owner_and_live_resources_reject(self):
         raw=secure_fixture.FaultSourceEvidence().fixture()
         for tag in ('END','SERVICE_CHANNEL_FAULT_RETIRED','FAULT_CONTROL_RETIRED','REARM_POOLS',

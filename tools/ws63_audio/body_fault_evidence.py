@@ -12,17 +12,21 @@ from pcm_profile import periodic_body_capture_profile,body_restart_policy
 from secure_pcm_evidence import _row,campaign_boot_epoch,fault_source_observation
 
 
-def capture_profile(expected):
+def capture_profile(expected, version=1):
     """Keep normal BODY admission; only the existing reset stimulus is added."""
     profile=periodic_body_capture_profile(expected)
+    if type(version) is not int or version not in (1,2):
+        raise ValueError('unknown periodic BODY fault capture revision')
+    duration_version,duration_ms=(2,1000) if version==1 else (4,30000)
     for b in expected.values():
-        if (body_restart_policy(b)!=1 or b.get('pcm_service_duration_version')!=2 or b.get('pcm_duration_ms')!=1000 or
+        if (body_restart_policy(b)!=1 or b.get('pcm_service_duration_version')!=duration_version or b.get('pcm_duration_ms')!=duration_ms or
             b.get('pcm_recovery_experiment') is not False or
             b.get('pcm_rx_identity_diag_version')!=2 or type(b.get('pcm_rx_identity_diag_version')) is not int or
             b.get('pcm_tx_checked_copy_experiment') is not True):
             raise ValueError('BODY fault capture requires diagnostic2 checked-copy retained profile; automatic recovery remains closed')
         v=b.get('pcm_body_fault_callbacks_version',0)
-        if type(v) is not int or v not in (0,1):raise ValueError('typed BODY fault callback revision0/1 required')
+        if type(v) is not int or v not in (0,1) or (version==2 and v!=1):
+            raise ValueError('fault callback revision required by the selected fault capture')
     if len({b.get('pcm_body_fault_callbacks_version',0) for b in expected.values()})!=1:
         raise ValueError('matching BODY fault callback revisions required')
     return profile
@@ -89,10 +93,12 @@ def retirement(data):
 
 def campaign(folder):
     from control_campaign import current_boot,both_streaming,both_native_ready
-    folder=Path(folder);path=folder/'campaign.json';m=json.loads(path.read_text());expected=m['expected_boards'];capture_profile(expected)
-    if (type(m.get('periodic_body_fault_capture_version')) is not int or m['periodic_body_fault_capture_version']!=1 or
+    folder=Path(folder);path=folder/'campaign.json';m=json.loads(path.read_text());expected=m['expected_boards']
+    version=m.get('periodic_body_fault_capture_version')
+    if (type(version) is not int or version not in (1,2) or
         type(m.get('periodic_body_capture_version')) is not int or m['periodic_body_capture_version']!=1):
-        raise ValueError('explicit periodic BODY fault capture1 required')
+        raise ValueError('explicit periodic BODY fault capture required')
+    capture_profile(expected,version)
     f=m.get('fault_injection',{});target=f.get('serial');survivor=next((x for x in expected if x!=target),None)
     checks=dict(executed=f.get('executed') is True and type(f.get('exit')) is int and f['exit']==0,
         authorized_target=target in expected and f.get('target_node')==expected.get(target,{}).get('node'),
@@ -110,14 +116,24 @@ def campaign(folder):
         if type(offset) is int and type(initial) is int and 0<=initial<offset<=len(raw):prefix[sn]=current_boot(raw[:offset],initial,True)
     ready_mode=f.get('trigger_version')==3 and type(f.get('trigger_version')) is int and f.get('trigger_mode')=='paired-native-ready'
     start_mode=f.get('trigger_version')==2 and type(f.get('trigger_version')) is int and 'trigger_mode' not in f
+    if version==2 and not ready_mode:
+        raise ValueError('sustained BODY fault capture requires paired native READY')
     checks['fresh_trigger']=len(prefix)==2 and (ready_mode and both_native_ready(prefix) or start_mode and both_streaming(prefix))
     checks['build_identity']=bool(build_ok)
-    result=None;selection=None;samples=None
+    result=None;selection=None;samples=None;map_fault=None;epoch_error=None
     if survivor and survivor in expected:
-        data,selection=campaign_boot_epoch(folder/(survivor+'.uart.bin'),path,expected[survivor]['node']-1)
-        result=retirement(data);checks['retirement']=result['observation_pass']
-        checks['survivor_node']=bool(result['records']['end'] and result['records']['end']['node']==expected[survivor]['node'])
-        samples=callback_samples(data,result['source'],expected[survivor]['node'])
+        try:
+            data,selection=campaign_boot_epoch(folder/(survivor+'.uart.bin'),path,expected[survivor]['node']-1)
+        except ValueError as error:
+            if version==1:raise
+            epoch_error=str(error)
+        else:
+            result=retirement(data);checks['retirement']=result['observation_pass']
+            checks['survivor_node']=bool(result['records']['end'] and result['records']['end']['node']==expected[survivor]['node'])
+            samples=callback_samples(data,result['source'],expected[survivor]['node'])
+            if version==2:
+                from channel_map_evidence import fault_board
+                map_fault=fault_board(data,expected[survivor]).get('event_map_rejection')
     media=bool(result and result['source']['source_exercised'] and result['records']['end'] and
         result['records']['end']['received']>0 and result['records']['end']['bad']==result['records']['end']['duplicate']==result['records']['end']['irq']==0)
     return dict(scope='explicit standard BODY peer-reset survivor retirement; not normal PCM/automatic secure recovery/RF/M0-M5 acceptance',
@@ -126,6 +142,7 @@ def campaign(folder):
         formal_callback_samples=samples,media_exercised_in_failed_session=media,
         trigger_mode='paired-native-ready' if ready_mode else 'public-start' if start_mode else 'UNKNOWN',
         source_selection=selection,retirement=result,UART_sha256=inputs,**{'pass':False},
+        **({'version':version,'event_map_rejection':map_fault,'survivor_epoch_error':epoch_error} if version==2 else {}),
         automatic_recovery_proven=False,formal_PCM_quality_proven=False,full_acceptance=False)
 
 
