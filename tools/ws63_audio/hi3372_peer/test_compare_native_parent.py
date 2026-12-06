@@ -5,7 +5,8 @@ from unittest.mock import patch
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_context,
-                                   inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_writer,
+                                   inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
+                                   inspect_vendor_phase_writer,
                                    inspect_vendor_radio,
                                    labels_before_create, main,
                                    native_command_result,
@@ -58,6 +59,28 @@ class TestNativeParent(unittest.TestCase):
             dict(group='8', label='0', member='0', instant='3')]))
         self.assertEqual(inspect_vendor_phase_writer(probe, other)['outcome'],
                          'vendor_phase_proposal_identity_unverified')
+
+    def test_vendor_phase_selector_joins_lookup_to_the_same_retired_proposal(self):
+        opening = dict(confirmed=False, label_before_create=True,
+                       member=dict(initialized=True, handle=0xa2, connection=1, set=8, label=0),
+                       vendor_context=dict(confirmed=True, records=[dict(group='8', label='0', member='0', instant='30004')]))
+        probe = (b'BCPU_VENDOR_SELECTOR version=1 pc=0x5312a entry=0xffac parent=1 request=08000000 '
+                 b'group_phase=0000ff00 group_period=50000000 flags=00010101 pre_refresh=0f000000\n'
+                 b'BCPU_TRACE cleanup=running\nBCPU_TRACE hit_to_running_host_ms=23\n'
+                 b'BCPU_TRACE result=0 detail={}\n')
+        result = inspect_vendor_phase_selector(probe, opening)
+        self.assertEqual(result['outcome'], 'existing_schedule_lookup')
+        self.assertEqual(result['selected_increment_raw'], 40)
+        self.assertEqual(result['pre_refresh_phase_raw'], 15)
+        self.assertEqual(result['proposal_instant'], 30004)
+        new = probe.replace(b'0xffac', b'0x0').replace(b'00010101', b'00000000').replace(b'0f000000', b'00000000')
+        self.assertEqual(inspect_vendor_phase_selector(new, opening)['outcome'], 'new_schedule_lookup')
+        self.assertFalse(opening['confirmed'])
+        for changed in (probe+probe, probe.replace(b'cleanup=running', b'cleanup=failed'),
+                        probe.replace(b'request=0800', b'request=0900'), probe.replace(b'parent=1', b'parent=2'),
+                        probe.replace(b'ff00', b'0000'), probe.replace(b'0xffac', b'0xffb0'),
+                        probe.replace(b'0xffac', b'0x0'), probe.replace(b'0x5312a', b'0x54f64')):
+            self.assertFalse(inspect_vendor_phase_selector(changed, opening)['confirmed'])
 
     def test_command_line_open_gate_requires_a_confirmed_standard_group(self):
         for opcode, confirmed, standard, expected in (
