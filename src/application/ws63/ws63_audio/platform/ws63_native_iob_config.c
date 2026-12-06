@@ -241,6 +241,18 @@ static int phy_matches(const binding *b,const volatile uint16_t *s,ws63_iob_phy_
      * halfwords. Each invocation still samples live EM; START checks on both
      * sides of the original native call, which may change these registers. */
     const uint16_t format=s[46],bandwidth=s[84],mode=s[77],coding=s[63];
+#ifdef WS63_AUDIO_VENDOR_GFSK2M
+    if(b->config.phy_profile==WS63_IOB_PHY_GFSK2M) {
+        const uint16_t low=s[3],high=s[4];
+        if(o) {
+            o->sed92=format;o->sed126=coding;o->sed154=mode;o->sed168=bandwidth;
+            o->sync[0]=low;o->sync[1]=high;o->sync[2]=o->sync[3]=0;
+        }
+        return !tx && !rx && tx_bw==1 && rx_bw==1 &&
+            (format&0x6707u)==0x0101u && !(bandwidth&0x0c00u) && !(mode&0xe000u) &&
+            low==(uint16_t)b->syncword && high==(uint16_t)(b->syncword>>16);
+    }
+#endif
     const uint16_t tx_low=s[91],tx_high=s[92],rx_low=s[89],rx_high=s[90];
     if(o) {
         o->sed92=format;o->sed126=coding;o->sed154=mode;o->sed168=bandwidth;
@@ -838,8 +850,13 @@ void evt_task_gle_iob_init_sed(void *opaque)
         put32(env+100,c->group_ticks);
         put32(env+104,c->reservation_ticks); put32(env+108,c->reservation_ticks);
         put16(env+74,c->first_offset_ticks); put16(env+76,c->event_ticks);
-        env[60]=env[61]=(uint8_t)(c->phy_profile?2:0);
-        env[62]=env[63]=(uint8_t)(c->phy_profile?4:0);
+        if(c->phy_profile!=WS63_IOB_PHY_GFSK2M) {
+            const int psk=c->phy_profile==WS63_IOB_PHY_PSK4M_MCS10;
+            env[60]=env[61]=(uint8_t)(psk?2:0);
+            env[62]=env[63]=(uint8_t)(psk?4:0);
+        }
+        /* GFSK2M arrives through the stock legacy bandwidth fields.
+         * Let stock SED construction consume them and check the result. */
         env[119]=0; put32(env+120,c->shared_crc24);
         env[351]=env[352]=env[353]=env[354]=1;
     }
@@ -2462,10 +2479,18 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
         !c->event_ticks || !c->first_offset_ticks || c->first_offset_ticks>511 ||
         !c->reservation_ticks || c->reservation_ticks>c->group_ticks || !c->event_count ||
         c->shared_crc24>0xffffffu) { return AUDIO_E_ARGUMENT; }
-    if(c->phy_profile>WS63_IOB_PHY_PSK4M_MCS10)return AUDIO_E_UNSUPPORTED;
-#ifndef WS63_AUDIO_PCM_PSK4M
-    if(c->phy_profile)return AUDIO_E_UNSUPPORTED;
+    uint8_t packed_bandwidth;
+    switch(c->phy_profile) {
+    case WS63_IOB_PHY_GFSK1M: packed_bandwidth=0;break;
+#ifdef WS63_AUDIO_PCM_PSK4M
+    case WS63_IOB_PHY_PSK4M_MCS10: packed_bandwidth=0x0a;break;
 #endif
+#ifdef WS63_AUDIO_VENDOR_GFSK2M
+    case WS63_IOB_PHY_GFSK2M: packed_bandwidth=0x05;break;
+#endif
+    default:return AUDIO_E_UNSUPPORTED;
+    }
+    const uint8_t psk=(uint8_t)(c->phy_profile==WS63_IOB_PHY_PSK4M_MCS10);
 #ifndef WS63_AUDIO_PARENT_AUTH
     if(c->crypto_epoch)return AUDIO_E_UNSUPPORTED;
 #endif
@@ -2480,15 +2505,15 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     uint32_t last=(uint32_t)(c->event_count-1u)*c->event_ticks+c->first_offset_ticks;
     if (last>=c->group_ticks || last>=c->reservation_ticks) { return AUDIO_E_UNSUPPORTED; }
     uint32_t words[2];
-    audio_result r=audio_iob_syncword_validate(c->shared_pid,(uint8_t)(c->phy_profile?1:0));
+    audio_result r=audio_iob_syncword_validate(c->shared_pid,psk);
     if (r!=AUDIO_OK) { return r; }
     r=audio_iob_syncword_encode(c->shared_pid,0,words);
     if (r!=AUDIO_OK) { return r; }
     uint32_t params[20]; memcpy(params,legacy,sizeof(params));
     /* Make the copied fields seen by LM agree with the event configuration. */
     uint8_t *p=(uint8_t *)params;
-    put16(p+9,c->group_ticks); p[23]=(uint8_t)(c->phy_profile?0x22:0);
-    p[24]&=0xfeu;p[32]=(uint8_t)((p[32]&0xf0u)|(c->phy_profile?0x0a:0));
+    put16(p+9,c->group_ticks); p[23]=(uint8_t)(psk?0x22:0);
+    p[24]&=0xfeu;p[32]=(uint8_t)((p[32]&0xf0u)|packed_bandwidth);
     p[38]=(uint8_t)c->shared_crc24; p[39]=(uint8_t)(c->shared_crc24>>8);
     p[40]=(uint8_t)(c->shared_crc24>>16); p[41]=0;
     if(c->map_valid) memcpy(p+50,c->sed_map,10);
@@ -2518,7 +2543,7 @@ audio_result ws63_native_iob_start_configured(const void *legacy,
     map_trace[b-slots].header.generation=c->generation;
     if(map_installation==UINT32_MAX)map_trace[b-slots].header.saturated=1;
     else map_trace[b-slots].header.installation=++map_installation;
-    if(c->phy_profile)(void)audio_iob_syncword_encode(c->shared_pid,1,b->psk_syncword);
+    if(psk)(void)audio_iob_syncword_encode(c->shared_pid,1,b->psk_syncword);
     phy_observed[b-slots]=(ws63_iob_phy_observation){.generation=c->generation,.profile=c->phy_profile};
     memset(&counter_step[b-slots],0,sizeof(counter_step[0]));
     memset(&sync_watch[b-slots],0,sizeof(sync_watch[0]));

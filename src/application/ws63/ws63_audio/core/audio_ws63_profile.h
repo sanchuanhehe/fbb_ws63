@@ -206,17 +206,26 @@ audio_result audio_ws63_pcm_pair(const audio_as_configuration ap[2]);
  * PSK resolves only to the existing versioned MCS10 association, when built;
  * the caller must still establish the SAME association with the peer. This
  * is not discovery, a BENCH/proof bit, or permission to change a live link. */
-typedef enum { AUDIO_WS63_RADIO_GFSK1M, AUDIO_WS63_RADIO_PSK4M_MCS10 } audio_ws63_radio_kind;
+typedef enum {
+    AUDIO_WS63_RADIO_GFSK1M,
+    AUDIO_WS63_RADIO_PSK4M_MCS10,
+    AUDIO_WS63_RADIO_GFSK2M
+} audio_ws63_radio_kind;
 enum { AUDIO_WS63_RADIO_CATALOG_VERSION=1 };
 audio_result audio_ws63_radio_resolve(const audio_iob_direction *,audio_ws63_radio_kind *);
 /* Complete standard oracle for ONLY those exact local catalog tuples. Null
  * user required. Failure leaves output unchanged; no heap/device/state access. */
 audio_result audio_ws63_radio_airtime(void *,const audio_iob_direction *,uint32_t *);
+#ifdef WS63_AUDIO_VENDOR_GFSK2M
+enum { AUDIO_WS63_VENDOR_BW_MASK=1u<<1 };
+#else
+enum { AUDIO_WS63_VENDOR_BW_MASK=0 };
+#endif
 #ifdef WS63_AUDIO_PCM_PSK4M
-enum { AUDIO_WS63_RADIO_FRAME_MASK=3, AUDIO_WS63_RADIO_BW_MASK=5,
+enum { AUDIO_WS63_RADIO_FRAME_MASK=3, AUDIO_WS63_RADIO_BW_MASK=5|AUDIO_WS63_VENDOR_BW_MASK,
        AUDIO_WS63_RADIO_PILOT_MASK=12 };
 #else
-enum { AUDIO_WS63_RADIO_FRAME_MASK=1, AUDIO_WS63_RADIO_BW_MASK=1,
+enum { AUDIO_WS63_RADIO_FRAME_MASK=1, AUDIO_WS63_RADIO_BW_MASK=1|AUDIO_WS63_VENDOR_BW_MASK,
        AUDIO_WS63_RADIO_PILOT_MASK=8 };
 #endif
 /* Exact selected template + accepted transaction identity. Output unchanged

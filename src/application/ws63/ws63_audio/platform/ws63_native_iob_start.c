@@ -70,6 +70,11 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
      * individually legal directions must not silently share a compile-time
      * PHY. Reject before exact parent-phase admission or installation. */
     if(tx_radio!=rx_radio)return AUDIO_E_UNSUPPORTED;
+    /* The private GFSK2M installer is CRC24-only. The standard plan exposes
+     * CRC24 masked to 24 bits, so compare the negotiated inputs here before
+     * a wider vendor seed could be mistaken for an equivalent CRC24 seed. */
+    if(tx_radio==AUDIO_WS63_RADIO_GFSK2M && ((v->first_crc|v->second_crc)&0xff000000u))
+        return AUDIO_E_UNSUPPORTED;
     /* Native consumers have only one syncword/CRC, fixed G-first order and
      *125us gaps. Reject rather than silently erase negotiated differences. */
     if(v->receiver_order!=1 || v->first_id!=v->second_id ||
@@ -91,12 +96,14 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
         .before_us=AUDIO_WS63_GUARD_BEFORE_US,.after_us=AUDIO_WS63_GUARD_AFTER_US};
     audio_iob_parent_budget budget;result=audio_iob_parent_measure(&window,&budget);
     if(result!=AUDIO_OK)return result;
+    uint8_t phy=WS63_IOB_PHY_GFSK1M;
+    if(tx_radio==AUDIO_WS63_RADIO_PSK4M_MCS10)phy=WS63_IOB_PHY_PSK4M_MCS10;
+    else if(tx_radio==AUDIO_WS63_RADIO_GFSK2M)phy=WS63_IOB_PHY_GFSK2M;
     p.config=(ws63_native_iob_config){.generation=r->generation,.crypto_epoch=crypto_epoch,.shared_pid=v->first_id,
         .shared_crc24=p.plan.tx.crc_initial,.group_ticks=p.plan.group_ticks,
         .event_ticks=p.plan.event_ticks,.first_offset_ticks=(uint16_t)v->first_max_time,
         .reservation_ticks=budget.reservation_ticks,.event_count=p.plan.events,.role=r->role,.map_valid=1,
-        .follow_parent=1,.parent_acb=parent->acb,.phy_profile=(uint8_t)(tx_radio==AUDIO_WS63_RADIO_GFSK1M?
-            WS63_IOB_PHY_GFSK1M:WS63_IOB_PHY_PSK4M_MCS10)};
+        .follow_parent=1,.parent_acb=parent->acb,.phy_profile=phy};
     memcpy(p.config.sed_map,parent->sed_map,10);
     uint8_t *legacy=(uint8_t *)p.legacy;
     /* This legacy field is a radio start. Nonzero standard synchronization

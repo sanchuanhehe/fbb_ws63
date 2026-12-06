@@ -10,6 +10,10 @@ audio_result audio_ws63_radio_resolve(const audio_iob_direction *d,audio_ws63_ra
     if(!d || !out)return AUDIO_E_ARGUMENT;
     if(d->frame==0 && d->bandwidth==0 && d->pilot==3 && d->crc_type==0)
         *out=AUDIO_WS63_RADIO_GFSK1M;
+#ifdef WS63_AUDIO_VENDOR_GFSK2M
+    else if(d->frame==0 && d->bandwidth==1 && d->pilot==3 && d->crc_type==0)
+        *out=AUDIO_WS63_RADIO_GFSK2M;
+#endif
 #ifdef WS63_AUDIO_PCM_PSK4M
     else if(d->frame==1 && d->bandwidth==2 && d->pilot==2 && d->crc_type==0)
         *out=AUDIO_WS63_RADIO_PSK4M_MCS10;
@@ -22,7 +26,7 @@ audio_result audio_ws63_radio_airtime(void *user,const audio_iob_direction *d,ui
     if(user || !out)return AUDIO_E_ARGUMENT;
     audio_ws63_radio_kind kind;audio_result r=audio_ws63_radio_resolve(d,&kind);
     if(r!=AUDIO_OK)return r;
-    if(kind==AUDIO_WS63_RADIO_GFSK1M)return audio_iob_gfsk_airtime(NULL,d,out);
+    if(kind!=AUDIO_WS63_RADIO_PSK4M_MCS10)return audio_iob_gfsk_airtime(NULL,d,out);
 #ifdef WS63_AUDIO_PCM_PSK4M
     const audio_iob_psk2_mode mode={1,10};
     return audio_iob_psk2_airtime((void *)&mode,d,out);

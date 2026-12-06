@@ -634,6 +634,20 @@ if("$ENV{WS63_AUDIO_PCM_PSK4M}" STREQUAL "1")
     endforeach()
 endif()
 
+# Private native PHY for the protected Hi3372 control fixture. The standard
+# service proposal and supported PCM configurations keep their existing rows.
+if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_QUERY_NATIVE_OPEN}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")
+        message(FATAL_ERROR "Vendor GFSK2M requires the protected native query target")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_GFSK2M=1)
+        endif()
+    endforeach()
+endif()
+
 # Explicit security profile must reach every component translation unit.
 if("$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_PARENT_AUTH}" STREQUAL "1")

@@ -12,6 +12,53 @@ from prepare_overlay import LIB, PIN, ROOT, TOOL, HOST_LIB, HOST_PIN
 from provenance import repository_state
 
 
+def gfsk2_legacy_contract(out):
+    """Legacy LM bandwidth handoff and the stock IOB SED writers."""
+    instructions = {
+        'evt_task_gle_phy_convert': {
+            0x02: r'beqi\s+a1,1,c .*', 0x0c: r'mv\s+a0,a1',
+        },
+        'lm_gle_iob_start': {
+            0x68: r'lw\s+a5,32\(s0\)', 0x70: r'andi\s+a4,a5,3',
+            0x74: r'srli\s+a5,a5,0x2', 0x76: r'andi\s+a5,a5,3',
+            0x78: r'sb\s+a5,89\(sp\)', 0x7e: r'sb\s+a4,88\(sp\)',
+            0xd6: r'addi\s+a2,sp,12',
+        },
+        'evt_task_gle_iob_init': {
+            0x2a: r'lbu\s+a5,76\(a1\)', 0x2e: r'sb\s+a5,62\(a0\)',
+            0x32: r'lbu\s+a5,77\(a1\)', 0x36: r'sb\s+a5,63\(a0\)',
+        },
+        'evt_task_gle_iob_update_sed': {
+            0x1c: r'lbu\s+a5,62\(a0\)', 0x38: r'sh\s+a5,92\(s0\)',
+            0x3c: r'lbu\s+a4,63\(a0\)', 0x4c: r'sh\s+a5,92\(s0\)',
+            0xba: r'sh\s+a5,168\(s0\)', 0xce: r'sh\s+a3,154\(s0\)',
+        },
+        'evt_task_gle_iob_init_sed': {
+            0x124: r'lbu\s+a4,119\(s1\)', 0x132: r'sh\s+a5,154\(s0\)',
+            0x150: r'lbu\s+a5,123\(s1\)', 0x154: r'sb\s+a5,187\(s0\)',
+        },
+    }
+    witnesses = {}
+    for name, fields in instructions.items():
+        assembly = (out/(name+'.asm')).read_text()
+        witnesses[name] = {}
+        for offset, pattern in fields.items():
+            match = re.search(r'^\s*'+f'{offset:x}'+r':\s+[0-9a-f ]+\s+('+pattern+r')[ \t]*$',assembly,re.M)
+            if not match:
+                raise RuntimeError(f'Pinned GFSK2M ABI changed: {name}+{offset:#x}')
+            witnesses[name][hex(offset)] = match.group(1)
+    return {
+        'instructions': witnesses,
+        'legacy32_low_nibble': 5,
+        'normalized_bandwidth_offsets': [76,77],
+        'env_phy_offsets': [60,61,62,63],
+        'expected_env_gfsk2m': [0,0,1,1],
+        'sed92_bandwidth_mask': 0x0707,
+        'expected_sed92_bandwidth': 0x0101,
+        'scope': 'Static ABI only. CRC identity, live programming and RF require separate evidence.',
+    }
+
+
 def schedule_position_contract(create,initial,callback,start,cancel,task,insert):
     """Pinned actual function bodies, not a timestamp/counter equivalence."""
     def instruction(value,address,operation):
@@ -1229,6 +1276,7 @@ def main():
                     'parent phase/guard admission and encrypted two-board capacity'],
             'hardware_verified':False,
         }
+        result['high_rate']['gfsk2_legacy']=gfsk2_legacy_contract(out)
     if args.rom:
         rom=args.rom.read_bytes();rom_pin='22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db'
         if len(rom)!=0x4c000 or hashlib.sha256(rom).hexdigest()!=rom_pin:

@@ -10,7 +10,7 @@
 /* PRIVATE, hash-pinned construction boundary, NOT standard ISO admission.
  * Explicit native ticks are 125us. Their mapping from standard first/second
  * airtime and gaps is constrained by the caller's versioned plan. Default
- * GFSK/1MHz; explicit PSK4M candidate also requires its exact readback row.
+ * GFSK/1MHz; isolated GFSK2M and PSK4M builds require their exact readback rows.
  * Shared bidirectional PID/CRC24 and one new packet/flush=1 only. Nonzero
  * crypto_epoch requires parent-auth construction support and a reserved private
  * key/IV identity; it does NOT advertise or validate secure PCM airtime.
@@ -24,7 +24,7 @@
  * A post-publication failure MUST retain native resources, not unwind/free an
  * already published task. user is borrowed only until start returns. */
 typedef audio_result (*ws63_native_iob_guard)(void *user,uint16_t handle,int published);
-enum { WS63_IOB_PHY_GFSK1M=0, WS63_IOB_PHY_PSK4M_MCS10=1 };
+enum { WS63_IOB_PHY_GFSK1M=0, WS63_IOB_PHY_PSK4M_MCS10=1, WS63_IOB_PHY_GFSK2M=2 };
 typedef struct {
     uint32_t checks,stage,expected_reference,current_reference,anchor,clock,lead;
     uint32_t expected_coarse,projected_coarse;
@@ -48,7 +48,7 @@ typedef struct {
     uint8_t event_count, role; /* 0 G, 1 T */
     uint8_t map_valid,sed_map[10];
     uint8_t follow_parent;
-    uint8_t phy_profile; /* nonzero only in explicit PSK4M candidate build */
+    uint8_t phy_profile; /* nonzero only for a compiled private PHY row */
     uint16_t parent_acb;
     ws63_native_iob_guard guard;
     void *guard_user;
@@ -354,7 +354,9 @@ audio_result ws63_native_iob_period_read(const ws63_iob_schedule_lease *,ws63_io
  * that producer while a T lease is held, no app callback or descriptor free. */
 audio_result ws63_native_iob_schedule_acquire_gate(void *env);
 
-/* Bounded task readback, no secret material. Counters/last registers survive
+/* Bounded task readback, no secret material. For GFSK2M sync[0:2] is the
+ * shared GFSK word low/high; for PSK4M sync[] is TX low/high then RX low/high.
+ * Counters/last registers survive
  * retirement until slot reuse; generation is checked. Checked before/after
  * native START, never an application callback or proof of peer delivery. */
 typedef struct {
