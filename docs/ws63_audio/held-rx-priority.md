@@ -820,3 +820,22 @@ d=artifacts/ws63-audio/retired-output-pacing-20261206
 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$d/host" --output-on-failure -R '^actual_body_periodic_endpoint_'
 PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p test_service_timing_evidence.py
 ```
+
+#### 实板对照在活动流中提前中断
+
+源码 `518297a72`，固定 G305／T301 一轮，观察 115.086 s，零重试。两份签名分别为 `3da1b48c39c3328d4aadfdf36d77ebad780410c8af25d101f93a977d4bce1797`、`6143ecc48cdf1aef4fea9c6be326c76c1db0c3cfc3aca99bff0df75ef33b6c63`。两份清单 1279／1281 项全部核对。256 项媒体和原生配置仅新增退场节流标志，99 个 Host 和 243 个 Controller 归档目标文件内容分别与原版一致。写前新增一扇区各双读全 FF 并生成整区恢复包。两板 `[0x230000,0x3e2000)` 写后全量回读通过。
+
+G305 首段按正常 STOP 收尾并再次 START。首段和中断的第二段实际源跨度 29.989920／22.219794 s，分别生成 3000／2223 帧。G305 本地累计 4086 帧正式回调并被数字端消费，补零 1129 次，独立复算留存的八条回调样本 CRC 均匹配。源跨度和本地对端消费分开记录。其 IOB 事件 5252 的事件图选择入口报 `-3`，图快照缺失，无法进一步区分父连接状态和图时间线。T301 在第二段中额外启动，缺重启前同一启动的完整源、消费和资源终态。没有跨板校准，两个故障的精确先后及因果未知。正常退场节流在两侧都没有留下执行记录，原质量仍为 FAIL。
+
+T301 的 399 条 AP1 样本中，210 至 265 的 56 条均见原始及屏蔽后 WDT 置位，266 读缺，267 同板 RTC 回退并看到 WDT 历史 0x18→0x19。首次置位时 Idle 喂狗已停 14.770 s。同一喂狗计数保持不变的可观测区间中，Host 退出计数又增加 2968 次。置位时最后记录的阶段为 PUBLIC，有限采样只证明 Host 继续推进，仍缺占用任务及中断的归因。G305 400 条样本未见置位。此次在线 AP1 记录 Idle／Host／WDT 原值，未采 CPUP；上一轮结束后 CONTROL 退场报告窗口是独立现象。
+
+两板最终静止，CPU 均运行，整区应用、运行 SRAM／TCM、GLE 分派及已重定位的注册槽回读通过。G305 在同一启动中归还 5163 个底层 TX 对象，其中 5162 个正常退休、1 个取消，credit 恢复到 2。T301 的静止快照来自重启后的启动，原会话逐帧退休仍未验证。正常退场输出修复保留候选，稳定连续交付及全部 M0～M5 仍待验证。
+
+原始数据在 `artifacts/ws63-audio/control-retired-output-pacing-g305-20261206/` 与 `artifacts/ws63-audio/retired-output-pacing-20261206/`。104 项取证哈希均匹配。独立 WDT／故障结果 SHA-256 `783de0290b6cbf16f7763867b3b139c7cc00de874970936b1f19d3b8126b128b`，综合复核 `8416b6d95af4b5d528278b2d77876a13bd1e41f6274e38b596107b8edb6e29cf`。相关主机 ASan／UBSan 1756 项、工具 1951 项通过。
+
+```sh
+d=artifacts/ws63-audio/retired-output-pacing-20261206
+PYTHONPATH=tools/ws63_audio python3 "$d/review-active-fault.py" | cmp - "$d/active-fault.json"
+PYTHONPATH=tools/ws63_audio python3 "$d/review.py" | cmp - "$d/round-review.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
