@@ -481,6 +481,8 @@ done
 
 对于带 DLI 入站观测的 r5/r6 记录，`compare_native_parent.py` 分别报告 `raw_set`／`raw_remove` 的 Host 退休记录和 `set_dli_ingress`／`remove_dli_ingress` 的原始事件。验收需要单条 Command Complete 与 Host 退休逐字节一致。缺记录、重复事件、Command Status 或迟到后遇 Host 超时均保留各自结果。`duplex_configure_replies_verified` 与 `duplex_control_retired` 分别记录 CONFIGURE 成功应答和控制生命周期清退，既有 `duplex_configuration` 仍是两者的组合门槛。
 
+使用 `--native-fixed-controller-group --target-309-address 026300000309` 构建同址方式 1 原厂对照。冻结的 `vendor-fixed-address-isolated-309` 复用标准对照所用的 309 固件和该机当前完整 B4 前任。`loader_download.py --from-controller-group` 需要该前任签名和整段 `after.bin`，在 `[0x2d000,0x14b000)` 内写前后读回并保留尾部。`compare_native_parent.py` 将快照版本与冻结候选的固定 opcode 核对，并独立输出 `fixed_group_opcode` 和 `standard_fixed_group_confirmed`。原厂 `0x2811` 轮可有独立成功结果，标准门槛仍为 false。构建、制包及结果重放只访问本机文件。实板流程会烧录方格 ACPU 应用、复位方格和 309，309 只读回应用。按 [互通记录](../../../docs/ws63_audio/hi3372-interop.md) 的本轮 `plan.json` 和 `frozen-runner.sh` 复现。
+
 `test_controller_unpack.py` 可用板上读取的 392 B `native-controller.bin` 重放标准固定组的实际 DLI 下交体。它要求一次完整的方式 1 标准下交，使用固定哈希的 bmic BT 镜像、Clang／LLD 和 `qemu-riscv32-static`。输出包括原厂解包返回值、已解字段及少一字节时的返回值。工具只读输入，在临时目录编译并执行夹具，解包结果只覆盖所列指令和 ROM 复制替身。
 
 ```sh

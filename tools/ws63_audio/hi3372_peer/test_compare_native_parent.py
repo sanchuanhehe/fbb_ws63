@@ -1,15 +1,30 @@
 import struct
 import unittest
 
-from compare_native_parent import (configuration_receipt, controller_ingress, inspect_auth, inspect_controller,
+from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, labels_before_create,native_command_result,
                                    standard_create_status)
-from observe_3372 import native_member_hci_record, native_member_record, native_open_record
+from observe_3372 import (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLATED_SIGNED,
+                         native_member_hci_record, native_member_record, native_open_record)
 from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_fixed_group_opcodes_cannot_substitute_for_each_other(self):
+        standard = dict(signed=STANDARD_ADDRESS_ISOLATED_SIGNED, opcode='0x2802')
+        vendor = dict(signed=VENDOR_ADDRESS_ISOLATED_SIGNED, opcode='0x2811')
+        for plan, version, opcode in ((standard, 6, 0x2802), (vendor, 5, 0x2811)):
+            with self.subTest(opcode=opcode):
+                record = dict(initialized=True, version=version)
+                self.assertEqual(fixed_group_opcode(plan, record), opcode)
+                self.assertEqual(fixed_group_opcode(plan, {'initialized': False}), opcode)
+                with self.assertRaisesRegex(ValueError, 'pinned opcode'):
+                    fixed_group_opcode(plan, dict(record, version=11 - version))
+                with self.assertRaisesRegex(ValueError, 'pinned opcode'):
+                    wrong = vendor if plan is standard else standard
+                    fixed_group_opcode(dict(plan, opcode=wrong['opcode']), record)
+
     def test_features_distinguish_role_bits_parent_generations_and_loss(self):
         station = dict(generation=4,handoff_address='eeef339b8d5c')
         scope = (b'[AUDIOCTRL] LLCP_BOUND acb=2 role=0 generation=4 host_tid=15\n'

@@ -8,14 +8,24 @@ from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR)
-from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_GROUP_SIGNED,
+from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
+                         NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
                          NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_PAIR_OWNER_SIGNED,
-                         NATIVE_PARENT_SIGNED,
+                         NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
+                         VENDOR_ADDRESS_ISOLATED_SIGNED,
                          native_controller_record, native_group_record, native_incoming_record,
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
 from service_channel_evidence import native_channel_rows, release_response_contract
 from service_config_evidence import codec, metadata, qos
+
+
+FIXED_GROUP_OPCODES = {
+    STANDARD_ADDRESS_ISOLATED_SIGNED: 0x2802,
+    STANDARD_CONTROLLER_FIXED_SIGNED: 0x2802,
+    VENDOR_ADDRESS_ISOLATED_SIGNED: 0x2811,
+    NATIVE_CONTROLLER_FIXED_SIGNED: 0x2811,
+}
 
 
 def inspect_parent(uart, station, *, open_trial=False):
@@ -189,6 +199,18 @@ def controller_receipt(group, controller):
             summary['set_dli_ingress'] = controller_ingress(controller['set_ingress'], controller['set_result'], opcode)
             summary['remove_dli_ingress'] = controller_ingress(controller['remove_ingress'], controller['remove_result'], 0x2804)
     return summary
+
+
+def fixed_group_opcode(plan, controller):
+    """Bind a fixed-group receipt to the opcode of its pinned application."""
+    opcode = FIXED_GROUP_OPCODES.get(plan['signed'])
+    if opcode is None:
+        return None
+    expected_version = 6 if opcode == 0x2802 else 5
+    if (plan.get('opcode', hex(opcode)) != hex(opcode) or
+            (controller['initialized'] and controller['version'] != expected_version)):
+        raise ValueError('fixed-group plan or snapshot does not match the pinned opcode')
+    return opcode
 
 
 def inspect_controller(link, group, controller, allocation=0):
@@ -542,6 +564,7 @@ def review(trial):
     with_controller = signed in CONTROLLER_IMAGES
     with_group = with_controller or signed == NATIVE_GROUP_SIGNED
     with_auth = with_group or signed == NATIVE_PARENT_SIGNED
+    fixed_opcode = None
     audio = review_configuration(trial, signed if with_auth else DUPLEX_SIGNED)
     result = dict(confirmed=False, **configuration_receipt(audio), source_seconds=0, rf_samples=0)
     fangge = trial/'observed-3372'
@@ -550,6 +573,9 @@ def review(trial):
         result['group'] = dict(confirmed=False, host_record=group, outcome='duplex_not_confirmed')
     if with_controller:
         controller = verified_snapshot(fangge, 'native-controller', native_controller_record)
+        fixed_opcode = fixed_group_opcode(plan, controller)
+        if fixed_opcode is not None:
+            result.update(fixed_group_opcode=hex(fixed_opcode), standard_fixed_group_confirmed=False)
         result['controller'] = dict(controller_receipt(group, controller), outcome='duplex_not_confirmed')
     if open_trial:
         raw = (trial/'observe/23121309.uart.bin').read_bytes()
@@ -633,6 +659,8 @@ def review(trial):
     if open_trial and result['confirmed']:
         result['confirmed'] = result['open']['confirmed']
         result['outcome'] = result['open']['outcome']
+    if fixed_opcode == 0x2802:
+        result['standard_fixed_group_confirmed'] = result['confirmed']
     return result
 
 
