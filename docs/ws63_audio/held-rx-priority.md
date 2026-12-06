@@ -702,3 +702,29 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/source_distribution_evidenc
 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$d/host" --output-on-failure \
   -R 'native_tx_attempt|selection_freshness|single_sdu_frontier|bounded_publication'
 ```
+
+#### 固定一轮实板结果与基线处置
+
+候选源码 `a979cf396`。两张签名分别为 `8b762329bfc911484757cc4b9468c01c13a3e4fafdeeeacd6bb7b8c9c3516511`、`420a2adeb0b9130b3e916efe6a5a5ce86818f989640aef953104832adbda952b`。两份清单的 1275／1277 项哈希匹配，同节点 255 项媒体和原生配置逐项相同。用相同 G305／T301 运行 320 B／10 ms 加密双向 PCM，固定一轮，90.105434 秒为 UART 观察窗口。写前与写后均逐字节核对 `[0x230000,0x3e1000)`，预备恢复包留档。候选整套 1753 项 C 主机测试通过。
+
+| 方向 | 候选两段实际源跨度（秒） | 公开提交，原版 → 候选 | 正式交付并消费，原版 → 候选 | 源收集窗过期，原版 → 候选 | 补零，原版 → 候选 |
+| --- | --- | --- | --- | --- | --- |
+| G305 → T301 | 29.990377／29.990026 | 6000 → 6000 | 5632 → 5383 | 196 → 483 | 366 → 616 |
+| T301 → G305 | 30.010115／30.039942 | 5991 → 5997 | 5081 → 5107 | 619 → 601 | 916 → 888 |
+
+原总判仍为 FAIL。两个方向分别为 89.72% 和 85.16%。候选 G305 第二段的 434 次过期中，355 次发生于选窗环节，301 次在完整 SDU 领取边界已越过截止。G305 第二段留存的四条 TX 拒绝样本全部在截止之前领取完成，一条在选择返回后超时，三条到达原生入口时超时。四条同票 IRQ47 观察都覆盖原截止，代表有限样本与时段相交。全量领取迟到和四条样本是不同证据。单轮差异无法将交付变化归因于诊断取钟减少。
+
+两端均完成正常 STOP、同通道再次 START 和最终 RELEASE。G305 尾帧 5／6、T301 尾帧 3／3 均被消费。十六条正式回调留存样本 CRC 独立复算一致。T301 的源交接观察检查失败，运行期图和周期链检查仍有缺项。原生 5517／5392 条提交均编程并安全退休，credit 恢复至 2，退场队列静止。两板最终 CPU 运行且应用再次整区匹配，候选目前仍在两板。端到端时钟校准、空口结果、角色交换和长测继续未通过验收。
+
+新 ELF 缺 CPUP 布局预审，两个在线观察器均拒绝启动。UART 各有一个 BOOT，前后硬件看门狗历史位均为零，期间的在线 WDT／CPUP 样本共 0 条。新增 `watchdog_progress.py --check-build` 可在部署前用同一条路径校验 ELF、布局和采样预算，验证旧两张签名通过并拒绝本轮两张未审计 ELF。工具合计 1948 项测试通过。
+
+仓库恢复 `ca6292318` 的既有 native 取样行为，已冻结的候选和所有失败证据继续可复现。恢复后 37 项针对性 C 测试通过。保留按真实分支检查 ELF 的工具改进。本轮收益不足以推广候选，也不足以证明某项调度根因。继续跟踪完整 SDU 进入 Host 前的响应和 IRQ47 相位，保留原收集窗与消费期限。
+
+原始 UART 和原判据在 `artifacts/ws63-audio/control-tx-frontier-sampling-g305-20261206/`，完整读回、计划、失败观察器及独立结果在 `artifacts/ws63-audio/tx-frontier-sampling-20261206/`。300 项证据哈希匹配，`round-comparison.json` SHA-256 `1f46c88c127748f0634c2ec380daf29fd8792b6874d899971dcbd875501e2cfe`。独立周期重放保留原 FAIL，其中 T301 的 RX 迟到关联仍缺记录。
+
+```sh
+d=artifacts/ws63-audio/tx-frontier-sampling-20261206
+python3 "$d/round-comparison.py" | cmp - "$d/round-comparison.json"
+PYTHONPATH=tools/ws63_audio python3 "$d/review-candidate.py" | cmp - "$d/round-review.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```

@@ -255,11 +255,6 @@ typedef struct {
 typedef struct {
     ws63_native_tx_window target;
     uint64_t received_before_us,received_after_us;
-#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
-    /* Set by the serialized service only after both diagnostic sample sets
-     * are full. Native timing, deadlines and publication checks stay active. */
-    uint8_t omit_attempt_trace;
-#endif
 } ws63_native_tx_pair_window;
 /* PRIVATE two-PDU atomic acceptance into THIS owner, not a second sender.
  * Requires BN2/FT1, both reserved credits FREE and a common source generation,

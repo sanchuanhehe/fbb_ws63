@@ -292,12 +292,7 @@ audio_result ws63_service_timing_project_rx(ws63_service_timing *s,uint16_t acb,
 static __attribute__((noinline)) WS63_SUBMIT_TEXT audio_result publish_periodic(ws63_service_timing *s,const audio_iob_sdu_receipt *receipt)
 {
     const ws63_native_tx_pair_window window={.target={s->choice.counter,s->choice.after_us,s->choice.through_us,1},
-        .received_before_us=receipt->before_us,.received_after_us=receipt->after_us,
-#ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
-        .omit_attempt_trace=(uint8_t)(s->tx_used>=sizeof(s->tx)/sizeof(s->tx[0]) &&
-            s->rejection_used>=sizeof(s->rejection)/sizeof(s->rejection[0])),
-#endif
-    };
+        .received_before_us=receipt->before_us,.received_after_us=receipt->after_us};
     return s->borrowed_publish(s->borrowed_publish_user,&window);
 }
 WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_service_timing *s,uint16_t acb,uint16_t handle,

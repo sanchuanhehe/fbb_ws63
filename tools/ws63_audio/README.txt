@@ -9796,6 +9796,12 @@ watchdog and progress independently of crash UART output:
 
   python3 tools/ws63_audio/watchdog_progress.py SERIAL BUILD_DIR NEW_ARTIFACTS_DIR
 
+Before any deployment that needs online watchdog/CPUP evidence, run the
+same command for both builds with --check-build and the final --samples,
+--interval-ms and --cpup settings. This only reads the manifest and ELF,
+validates the same observation batch, and leaves the device and output
+directory untouched. For CPUP, pass only an ELF whose layout was audited.
+
 This uses the local WS63 OpenOCD and llvm-nm. Confirm board ownership and
 installed image readback before starting. The tool matches the ELF hash to
 the build manifest and checks the local SRAM symbol sizes. It emits the

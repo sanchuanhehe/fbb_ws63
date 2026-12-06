@@ -1,6 +1,9 @@
 import unittest
+from unittest.mock import patch
+from pathlib import Path
 
-from watchdog_progress import PROGRESS, WORDS, elapsed, read_observation, sample_commands
+import cpup_progress
+from watchdog_progress import PROGRESS, WORDS, capture_plan, elapsed, read_observation, sample_commands
 
 
 def row(index, before, after, *, history=0, feed=(0, 0), nmi=0):
@@ -42,6 +45,22 @@ class WatchdogProgressTest(unittest.TestCase):
         for limit in ((401, 250), (360, 300), (8, 199)):
             with self.assertRaises(ValueError):
                 sample_commands(addresses, *limit)
+
+    def test_capture_preflight_requires_exact_cpup_layout_and_sample_budget(self):
+        sizes = PROGRESS | cpup_progress.SYMBOL_SIZES
+        symbols = {name: (0xa20000 + i * 128, size // 4) for i, (name, size) in enumerate(sizes.items())}
+        build = Path('fixture')
+        audited = sorted(cpup_progress.AUDITED_ELFS)[0]
+        with patch('watchdog_progress.pinned_symbols', return_value=('different-elf', symbols)):
+            with self.assertRaisesRegex(ValueError, 'CPUP layout'):
+                capture_plan(build, 360, 250, cpup=True)
+        with patch('watchdog_progress.pinned_symbols', return_value=(audited, symbols)) as reader:
+            digest, validated, reads = capture_plan(build, 360, 250, cpup=True)
+            self.assertEqual((digest, validated), (audited, symbols))
+            reader.assert_called_with(build, extra_sizes=cpup_progress.SYMBOL_SIZES)
+            self.assertTrue(any('CPUP_POINT' in row for row in reads))
+            with self.assertRaisesRegex(ValueError, 'observation budget'):
+                capture_plan(build, 360, 300, cpup=True)
 
 
 if __name__ == '__main__':

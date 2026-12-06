@@ -99,28 +99,6 @@ int main(void)
     input.ticket=103;input.data=ws63_test_em+512;script(prepared,2);
     assert(ws63_native_tx_submit_input_window(1,11,&input,99,9000,20000,&body_window)==AUDIO_E_ARGUMENT);
     assert(ws63_native_tx_attempt_read(1,11,99,103,&out)==AUDIO_E_STALE && !memcmp(unchanged,ws63_test_em,sizeof(unchanged)));
-    /* A retry for the same ticket may opt out after the sample pools fill.
-     * It uses only the initial input clock plus the three acceptance reads.
-     * The old refused attempt may not be returned for the accepted retry. */
-    input.ticket=102;input.data=data;body_window.target.through_us=11035;
-    body_window.omit_attempt_trace=1;script(prepared,4);
-    assert(ws63_native_tx_submit_input_window(1,11,&input,99,9000,20000,&body_window)==AUDIO_OK);
-    assert(attempt_cursor==4);
-    out=canary;
-    assert(ws63_native_tx_attempt_read(1,11,99,102,&out)==AUDIO_E_BUSY && !memcmp(&out,&canary,sizeof(out)));
-    quiet();
-    /* Crossing at the final acceptance clock still rolls back the slot. */
-    ws63_native_tx_stats before,after;ws63_native_tx_stats_get(&before);
-    input.ticket=104;body_window.target.through_us=11029;script(prepared,4);
-    assert(ws63_native_tx_submit_input_window(1,11,&input,99,9000,20000,&body_window)==AUDIO_E_TIMEOUT);
-    ws63_native_tx_stats_get(&after);
-    assert(after.submitted==before.submitted && after.free==before.free && !after.queued);
-    assert(after.reject_window_publication==before.reject_window_publication+1);
-    quiet();
-    /* A sampling request in the next stream still captures the full frontier. */
-    body_window.omit_attempt_trace=0;body_window.target.through_us=12000;script(prepared,8);
-    assert(ws63_native_tx_submit_input_window(1,11,&input,100,9000,20000,&body_window)==AUDIO_OK);
-    assert(ws63_native_tx_attempt_read(1,11,100,104,&out)==AUDIO_OK && out.flags==15);
     quiet();retired_close();
     assert(!depth);
     puts("native TX attempt: actual owner; clocks/security/copy/allocator/retirement modeled, no RF");return 0;
