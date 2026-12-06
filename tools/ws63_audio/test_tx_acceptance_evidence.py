@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from tx_acceptance_evidence import acceptance_observation,linked_acceptance,linked_copy,copy_observation,window_rejections
 import test_pcm_observation_evidence as origin_fixture
 
@@ -362,3 +363,24 @@ class NativeAttemptLink(unittest.TestCase):
             raw+'00009000 <ws63_tx_attempt_start>:\n 9000: 00008067 ret\n']
         for value in bad:
             with self.assertRaises(ValueError):linked_native_frontier(value)
+
+    def test_outlined_optional_preparation_clock_requires_the_metadata_lock_path(self):
+        from tx_acceptance_evidence import linked_preparation
+        code = [
+            (0x10, 'jal', 'ra,9000 <ws63_tx_attempt_clock>'),
+            (0x14, 'jal16', '8000 <__wrap_osal_irq_lock>'),
+            (0x18, 'jal16', '8008 <__wrap_osal_irq_restore>'),
+            (0x1c, 'bnei', 'a5,1,28 <submit_input+0x18>'),
+            (0x20, 'jal', 'ra,9010 <ws63_tx_submit_owned>'),
+            (0x24, 'popret', '{ra},16'),
+            (0x28, 'jal', 'ra,9000 <ws63_tx_attempt_clock>'),
+            (0x2c, 'j', '20 <submit_input+0x10>'),
+        ]
+        selected = {name: {'instructions': []} for name in ('submit_input', 'ws63_tx_submit_owned',
+                                                           'service_native_prepare_point')}
+        selected['submit_input']['instructions'] = code
+        with patch('kernel_context_evidence.image_layout'), patch('kernel_context_evidence.selected_functions', return_value=selected):
+            self.assertTrue(linked_preparation('', None)['checks']['selected_order'])
+            code.insert(0, (0x0c, 'bnez', 'a2,20 <submit_input+0x14>'))
+            with self.assertRaisesRegex(ValueError, 'selected_order'):
+                linked_preparation('', None)

@@ -678,3 +678,27 @@ d=artifacts/ws63-audio/relay-held-notify-hardware-20261206
 PYTHONPATH=tools/ws63_audio python3 "$d/review-candidate.py" | cmp - "$d/round-review.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+### 减少已留满样本后的 native TX 取钟
+
+对 `control-relay-held-notify-g305-20261206` 用现有 `source_distribution_evidence.py` 重放两代源的封存记录。两向账目按公开源提交、目标窗口下交和对端正式交付核对。`OTHER` 是接收准入记录的分类，未证明实际原因。
+
+| 方向 | 公开提交 | 源端窗口过期 | 源端 BUSY | 原生接受到对端准入尝试的计数差 | 对端准入 OTHER | 对端准入迟拒 | 对端派发迟丢 | 正式交付并消费 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| G305 → T301 | 6000 | 196 | 0 | 55 | 78 | 20 | 19 | 5632 |
+| T301 → G305 | 5991 | 619 | 6 | 74 | 0 | 210 | 1 | 5081 |
+
+计数差缺逐包交叉身份，保留未知。T301 第一代 366 次窗口过期含选窗 171 和发布 195 次。第二代 259 次拒绝中有 253 次过期和 6 次 BUSY，过期发生于发布阶段的次数只能约束在 133 至 139。两端保留的八个 TX 拒绝样本均在截止前完成 SDU 领取，之后分别在取钟、选窗、native 入口或锁内越过截止。部分同票 IRQ 间隔覆盖该点，样本无法给出纯 CPU 时间或排除其他抢占。
+
+周期 BODY 保留原有前四条接受和前四条拒绝的诊断样本。`publish_periodic()` 在两个样本数组都满时标记本次可省略 native 观测。双锁路径在现有地址／所有者检查后才读取冻结的标记，保留 input 入口钟、元数据及发布锁和三个真正的时间准入检查。后续完整接受只需四次取钟，相较已采样路径少四次。未采样发布会使旧 native 观测失效，避免同票后续请求误读取前次结果。STOP 仍从全量计数取值，下一代照常重置样本。既有单锁隔离候选继续使用其原观测行为。无新增缓存、credit、重试、IRQ 扩张、时间窗移动或协议字段。
+
+37 项真实 C 组合在 ASan／UBSan 下通过，LeakSanitizer 因当前环境限制单独关闭。覆盖仅在两类样本均满时省略、同票重试读回、四次必要时钟、最终发布过期回滚、下一代继续取样等。1947 项主机工具测试通过。首个 SDK 产出签名后，旧链接检查把位于 owner 调用之后的冷分支误判为时序颠倒。新检查按函数内分支验证两条路径都经过元数据锁和释放，并核验被采样路径的退出钟先于进入 owner。保留首个构建失败及原 ELF。硬件收益须由同条件对照报告。
+
+```sh
+d=artifacts/ws63-audio/tx-frontier-sampling-20261206
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-relay-held-notify-g305-20261206 --output "$d/baseline-replay.json" \
+  --rx-expiry --tx-expiry --budget-partition --preclaim --body-preparation --replay-current
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$d/host" --output-on-failure \
+  -R 'native_tx_attempt|selection_freshness|single_sdu_frontier|bounded_publication'
+```

@@ -455,15 +455,30 @@ def linked_preparation(assembly,build,*,version=1):
     names=('submit_input','ws63_tx_submit_owned','service_native_prepare_point')+(('ws63_tx_input_freeze',) if version==2 else ())
     selected=selected_functions(image_layout(build),assembly,names)
     code={n:v['instructions'] for n,v in selected.items()}
-    from wake_budget_evidence import logical_tail_sites
+    from wake_budget_evidence import _reachable, logical_tail_sites
     calls=lambda n,c:logical_tail_sites(code[n],c)[0] if c=='ws63_tx_attempt_clock' else _sites(code[n],c)
     clocks=calls('submit_input','ws63_tx_attempt_clock')
     locks=calls('submit_input','__wrap_osal_irq_lock')+calls('submit_input','osal_irq_lock')
     restores=calls('submit_input','__wrap_osal_irq_restore')+calls('submit_input','osal_irq_restore')
     submits=calls('submit_input','ws63_tx_submit_owned')
+    selected_order=False
+    if len(clocks)==2 and len(locks)==len(restores)==len(submits)==1:
+        path=code['submit_input']
+        entry=path[0][0]
+        enter,finish=clocks
+        lock,restore,submit=locks[0],restores[0],submits[0]
+        # A compiler may place the optional input-exit observation after the
+        # owner call in address order, with a branch returning to the call.
+        # On every owner path require the original entry clock and both
+        # metadata lock edges. The sampled exit is reachable only after restore.
+        selected_order=(
+            _reachable(path,entry,submit,set()) and
+            all(not _reachable(path,entry,end,{start}) for start,end in
+                ((enter,lock),(lock,restore),(restore,submit),(restore,finish))) and
+            _reachable(path,restore,finish,{submit}) and _reachable(path,finish,submit,{lock,restore}))
     checks=dict(two_input_clocks=len(clocks)==2,one_metadata_lock=len(locks)==1,one_metadata_restore=len(restores)==1,
         original_owner_submit=len(submits)==1,
-        selected_order=bool(len(clocks)==2 and len(locks)==len(restores)==len(submits)==1 and clocks[0]<locks[0]<restores[0]<clocks[1]<submits[0]),
+        selected_order=selected_order,
         cold_report_no_clock=not calls('service_native_prepare_point','uapi_tcxo_get_us'))
     if version==2:
         owner_clocks=calls('ws63_tx_submit_owned','ws63_tx_attempt_clock')
@@ -479,4 +494,4 @@ def linked_preparation(assembly,build,*,version=1):
                 re.search(r'<[^>]*(?:alloc|printk|fsm_event|EventWrite)[^>]*>',arg) for _,op,arg in code['ws63_tx_input_freeze']),
             cold_report_no_clock=not calls('service_native_prepare_point','uapi_tcxo_get_us'))
     if not preparation_compiled_valid(dict(version=version,checks=checks),version):raise ValueError('input preparation linked clocks/owner failed '+repr(checks))
-    return dict(version=version,checks=checks,selected=selected,scope='sized instruction call-site order only, not full CFG/ROM/kernel timing or pointer dataflow proof',hardware_execution=False,full_acceptance=False)
+    return dict(version=version,checks=checks,selected=selected,scope='sized local instruction reachability; ROM, hardware timing and pointer dataflow unobserved',hardware_execution=False,full_acceptance=False)

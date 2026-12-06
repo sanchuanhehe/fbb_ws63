@@ -5,6 +5,12 @@
 #undef main
 static unsigned publisher_calls;
 static ws63_native_tx_pair_window publisher_window;
+audio_result ws63_native_tx_attempt_read(uint16_t handle,uint32_t parent_generation,uint32_t generation,uint32_t ticket,
+    ws63_native_tx_attempt *out)
+{
+    assert(handle==3 && parent_generation==7 && generation==19 && ticket==91 && out);
+    return AUDIO_E_BUSY; /* the publisher fixture does not execute native TX */
+}
 static audio_result publish_checked(void *user,const ws63_native_tx_pair_window *window)
 {
     assert(user==&publisher_calls);++publisher_calls;publisher_window=*window;
@@ -45,6 +51,21 @@ int main(void)
                 !memcmp(&saved,&publisher_window,sizeof(saved)));
         }
         assert(!t.receipt_entry_late && !t.receipt_clock_late && selection_clock_at==3);
+    }
+    /* The existing sample slots, not source sequence or attempt count,
+     * decide when tracing can stop. Any incomplete class keeps sampling. */
+    for(unsigned full=0;full<4;full++) {
+        now=1000000;selection_clock_count=selection_clock_at=0;capture(7,0,1368);
+        const audio_iob_sdu_receipt receipt={now,now};
+        ws63_service_timing t={.borrowed_receipt=&receipt,.borrowed_publish=publish_checked,
+            .borrowed_publish_user=&publisher_calls,.tx_used=(uint8_t)((full&1u)?4u:3u),
+            .rejection_used=(uint8_t)((full&2u)?4u:3u),.tx_attempts=100};
+        selection_clock_values[0]=selection_clock_values[1]=selection_clock_values[2]=now;
+        selection_clock_count=(full&2u)?2u:3u;
+        publisher_calls=0;
+        assert(ws63_service_timing_submit(&t,0,3,7,&wire,1,0,19,91,pcm,320,999900,1100000)==AUDIO_E_NO_CREDIT);
+        assert(publisher_calls==1 && publisher_window.omit_attempt_trace==(full==3) &&
+            t.rejection_used==4 && t.tx_attempts==101 && t.tx_rejected==1 && selection_clock_at==selection_clock_count);
     }
     puts("fresh selection: actual adapter/collection C; no late publisher; exact cutoff inclusive; clocks/native modeled");
     return 0;
