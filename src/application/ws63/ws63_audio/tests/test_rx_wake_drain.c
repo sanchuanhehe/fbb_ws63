@@ -94,9 +94,39 @@ int main(void)
     assert(ws63_native_work_kick()==AUDIO_OK);
     unsigned queued_writes=event_writes;
     ws63_native_work_notify();
+#ifdef WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER
+    ws63_native_work_notify_submission();
+    ws63_native_work_notify_control();
+    feed();
+    assert(event_writes==queued_writes && ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+    execute_host();
+    rx_tid=15;assert(drain_stats().queued_deferred==4 && !drain_stats().source_mask);rx_tid=14;
+    assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+    /* An actually actionable deadline or preparation still wakes immediately. */
+    assert(ws63_native_work_kick()==AUDIO_OK);
+    ws63_native_work_notify_deadline();
+    assert(event_writes==queued_writes+1 && ws63_native_work_wait()==AUDIO_OK);
+    assert(ws63_native_work_kick_notified()==AUDIO_E_BUSY);
+    in_irq=1;ws63_native_work_observe_deadline(1,9,100,100,1);in_irq=0;
+    ws63_native_work_notify();
+    assert(event_writes==queued_writes+2 && ws63_native_work_wait()==AUDIO_OK);
+    assert(ws63_native_work_kick_notified()==AUDIO_E_BUSY && prepared==2);
+    execute_host();
+    /* A vendor cancellation republishes retained reasons once the slot is free. */
+    assert(ws63_native_work_kick()==AUDIO_OK);
+    queued_writes=event_writes;
+    feed();
+    assert(event_writes==queued_writes && ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+    pending_execute=NULL;rx_tid=15;pending_cancel(pending_instance,0,pending_argument);rx_tid=14;
+    assert(event_writes==queued_writes+1);
+    notified_turn();
+    rx_tid=15;assert(drain_stats().queued_deferred==5 && !drain_stats().source_mask);rx_tid=14;
+    assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+#else
     assert(event_writes==queued_writes+1);
     execute_host();
     assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick_notified()==AUDIO_E_BUSY);
+#endif
     /* Not an empty proof: zero budget, exhausted one-record budget, and a new
      * record queued behind a still-borrowed callback all preserve RX. */
     unsigned writes=event_writes;

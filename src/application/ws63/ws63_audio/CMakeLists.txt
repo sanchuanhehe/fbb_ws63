@@ -4659,20 +4659,24 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME checked_native_RX_during_source_and_Host_handoff COMMAND test_rx_handoff_composition)
 
-add_executable(test_rx_wake_drain tests/test_rx_wake_drain.c
-    platform/ws63_native_iob.c platform/ws63_native_work.c)
-target_include_directories(test_rx_wake_drain PRIVATE include core platform tests/native_stubs)
-target_compile_definitions(test_rx_wake_drain PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
-    WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_PCM_RX_CHECKED_COPY=1 WS63_AUDIO_PCM_RX_WAKE_DRAIN=1
-    WS63_AUDIO_PCM_RELAY_SOURCE=1 WS63_AUDIO_PCM_SOURCE_HANDOFF=1 WS63_AUDIO_PCM_SOURCE_JOBS=1
-    WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_R1_FAILURES=1
-    WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SOURCE_TIMER=1 WS63_AUDIO_PCM_SOURCE_PREPARE=1)
-target_compile_options(test_rx_wake_drain PRIVATE -Wall -Wextra -Werror -UNDEBUG)
-if(AUDIO_SANITIZERS)
-    target_compile_options(test_rx_wake_drain PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(test_rx_wake_drain PRIVATE -fsanitize=address,undefined)
-endif()
+foreach(target IN ITEMS test_rx_wake_drain test_rx_queued_wake_defer)
+    add_executable(${target} tests/test_rx_wake_drain.c
+        platform/ws63_native_iob.c platform/ws63_native_work.c)
+    target_include_directories(${target} PRIVATE include core platform tests/native_stubs)
+    target_compile_definitions(${target} PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
+        WS63_AUDIO_PCM_BODY_TRANSPORT=1 WS63_AUDIO_PCM_RX_CHECKED_COPY=1 WS63_AUDIO_PCM_RX_WAKE_DRAIN=1
+        WS63_AUDIO_PCM_RELAY_SOURCE=1 WS63_AUDIO_PCM_SOURCE_HANDOFF=1 WS63_AUDIO_PCM_SOURCE_JOBS=1
+        WS63_AUDIO_PCM_POST_PHASES=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_R1_FAILURES=1
+        WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SOURCE_TIMER=1 WS63_AUDIO_PCM_SOURCE_PREPARE=1)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+    if(AUDIO_SANITIZERS)
+        target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+    endif()
+endforeach()
+target_compile_definitions(test_rx_queued_wake_defer PRIVATE WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1)
 add_test(NAME RX_wake_ack_actual_native_FIFO_and_work_lease COMMAND test_rx_wake_drain)
+add_test(NAME RX_queued_wake_defers_until_execution_or_cancellation COMMAND test_rx_queued_wake_defer)
 
 add_executable(test_source_distribution tests/test_source_distribution.c)
 target_include_directories(test_source_distribution PRIVATE include platform tests/native_stubs)

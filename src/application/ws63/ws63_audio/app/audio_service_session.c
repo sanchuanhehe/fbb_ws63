@@ -2062,7 +2062,16 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     }
 #ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
     ws63_receive_drain_stats drain={0};audio_result drain_read=ws63_native_work_receive_stats(&drain);
-    osal_printk("[AUDIOPCM] WORK_RX_DRAIN version=3 parent=%u read=%d checks=%u cleared=%u preserved=%u empty_wakes=%u deferred=%u relay_deferred=%u rejected=%u mask=%u saturated=%u scope=boot-native-FIFO-empty-not-SDU-count irq=0\r\n",
+    osal_printk("[AUDIOPCM] WORK_RX_DRAIN "
+#ifdef WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER
+        "version=4 queued_deferred=%u "
+#else
+        "version=3 "
+#endif
+        "parent=%u read=%d checks=%u cleared=%u preserved=%u empty_wakes=%u deferred=%u relay_deferred=%u rejected=%u mask=%u saturated=%u scope=boot-native-FIFO-empty-not-SDU-count irq=0\r\n",
+#ifdef WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER
+        drain.queued_deferred,
+#endif
         channel.generation,drain_read,drain.checks,drain.cleared,drain.preserved,drain.empty_wakes,
         drain.deferred,drain.relay_deferred,drain.rejected,drain.source_mask,drain.saturated);
 #endif

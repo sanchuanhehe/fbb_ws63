@@ -1932,6 +1932,12 @@ if("$ENV{WS63_AUDIO_PCM_RX_AFTER_LLCP}" STREQUAL "1")
 endif()
 
 # Isolated RX wake acknowledgement; preserve timeout and other reason paths.
+if("$ENV{WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER}" STREQUAL "1" AND
+   (NOT "$ENV{WS63_AUDIO_PCM_RX_WAKE_DRAIN}" STREQUAL "1" OR
+    NOT "$ENV{WS63_AUDIO_PCM_SOURCE_PREPARE}" STREQUAL "1" OR
+    "$ENV{WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX}" STREQUAL "1"))
+    message(FATAL_ERROR "Queued wake deferral requires the RX owner and source preparation without the earlier claim comparison")
+endif()
 if("$ENV{WS63_AUDIO_PCM_RX_WAKE_DRAIN}" STREQUAL "1")
     foreach(required WS63_AUDIO_PCM_BODY_PERIODIC WS63_AUDIO_PCM_RELAY_SOURCE WS63_AUDIO_PCM_BODY_TASK_SERVICE
             WS63_AUDIO_PCM_NORMAL_STOP WS63_AUDIO_NATIVE_CANCEL_SOURCE WS63_AUDIO_NATIVE_EVENT_SOURCE)
@@ -1949,6 +1955,9 @@ if("$ENV{WS63_AUDIO_PCM_RX_WAKE_DRAIN}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RX_WAKE_DRAIN=1)
+            if("$ENV{WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER}" STREQUAL "1")
+                set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1)
+            endif()
         endif()
     endforeach()
 endif()

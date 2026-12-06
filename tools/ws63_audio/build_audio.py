@@ -1283,6 +1283,8 @@ def main():
         help='30-second retained BODY only: capture raw system NMI, normal Idle feed and Host callback progress')
     p.add_argument('--pcm-channel-tail-rx',action='store_true',help='service due held PCM after regular channel work and before public core, preserving the original cutoffs')
     p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: acknowledge empty RX FIFO and coalesce wakes during Host ownership; source timer and bootstrap kept')
+    p.add_argument('--pcm-rx-queued-wake-defer',action='store_true',
+        help='retain ordinary wake reasons when the existing Host item has already been queued')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
     p.add_argument('--pcm-tx-controller-first',action='store_true',help='TX-only current valid Controller copy, ordinary copy miss falls back once to original Host clock; strict RX unchanged')
@@ -1368,6 +1370,7 @@ def main():
         allowed.add('pcm_submit_sram')
         allowed.add('pcm_submit_o2')
         allowed.add('pcm_rx_wake_drain')
+        allowed.add('pcm_rx_queued_wake_defer')
         allowed.add('pcm_rx_after_llcp')
         allowed.add('pcm_core_dispatch')
         allowed.add('pcm_preclaim_trace')
@@ -1437,6 +1440,8 @@ def main():
         p.error('--pcm-system-nmi requires the 30-second secure BODY NORMAL STOP experiment')
     if a.pcm_channel_tail_rx and not a.pcm_source_after_llcp:
         p.error('--pcm-channel-tail-rx requires the retained --pcm-source-after-llcp profile')
+    if a.pcm_rx_queued_wake_defer and not (a.pcm_rx_wake_drain and a.pcm_source_prepare and not a.pcm_claim_before_root_rx):
+        p.error('--pcm-rx-queued-wake-defer requires RX wake drain and source preparation without the earlier claim comparison')
     if a.pcm_rx_wake_drain and not (a.pcm_body_periodic and a.pcm_relay_source and a.pcm_body_task_service and a.pcm_normal_stop and
             a.native_cancel_source and a.native_event_source and not any((a.pcm_idle_timeout,a.pcm_submit_drain,
             a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
@@ -1894,6 +1899,7 @@ def main():
     env['WS63_AUDIO_PCM_CHANNEL_TAIL_RX']=str(int(a.pcm_channel_tail_rx))
     env['WS63_AUDIO_SYSTEM_NMI']=str(int(a.pcm_system_nmi))
     env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
+    env['WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER']=str(int(a.pcm_rx_queued_wake_defer))
     env['WS63_AUDIO_PCM_RX_AFTER_LLCP']=str(int(a.pcm_rx_after_llcp))
     env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and a.pcm_idle_timeout))
     env['WS63_AUDIO_PCM_DEFER_SOURCE_ARM']=str(int(a.pcm_defer_source_arm))
@@ -2259,7 +2265,9 @@ def main():
         raise RuntimeError('IRQ entry-clock marker disagrees with queue and period-clock selection')
     if (b'HOST_IDLE_TIMEOUT version=1 ' in raw.read_bytes())!=a.pcm_idle_timeout:
         raise SystemExit('idle timeout image marker mismatch')
-    if (b'WORK_RX_DRAIN version=3 ' in raw.read_bytes())!=a.pcm_rx_wake_drain:
+    rx_wake_version=(4 if a.pcm_rx_queued_wake_defer else 3) if a.pcm_rx_wake_drain else 0
+    rx_wake_markers=raw.read_bytes()
+    if any((f'WORK_RX_DRAIN version={v} '.encode() in rx_wake_markers)!=(v==rx_wake_version) for v in (3,4)):
         raise SystemExit('RX wake drain image marker mismatch')
     if (b'SOURCE_ARM_DEFER version=1 ' in raw.read_bytes())!=a.pcm_defer_source_arm:
         raise RuntimeError('linked deferred source arm selection mismatch')
@@ -2985,7 +2993,7 @@ def main():
         'pcm_source_trace_defer_version':int(a.pcm_source_trace_defer),
         'pcm_parent_entry_timing_version':int(bool(a.pcm_session)),
         'pcm_idle_timeout_version':int(a.pcm_idle_timeout),
-        'pcm_rx_wake_drain_version':3 if a.pcm_rx_wake_drain else 0,
+        'pcm_rx_wake_drain_version':rx_wake_version,
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),
         'pcm_publish_atomic_version':int(a.pcm_publish_atomic),
         'pcm_tx_controller_first_version':int(a.pcm_tx_controller_first),

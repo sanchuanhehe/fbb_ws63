@@ -10,6 +10,8 @@ AUDITED_ELFS = frozenset((
     '0597b053c8c96a6a80dc3d6f4c3ae41d5faab6c47ecfc469ae775ea80cbd1e5d',
     '247fc49e47aa82b4af8b356c019ec097726d0d7a7cd15ea632cabf3263464c97',
     '0afd5deb6643871139b7bccd573e5fb853a523db368edd8b3eb788e71f24877a',
+    '047d3add7bc5597548e188d5e311458f755d181525ec60b6b94b01b015c162c1',
+    '97b34c42b3db07e44fd28f167a4e944ff167d1fbaac54636086fd76b7208afc5',
 ))
 SYMBOL_SIZES = dict(g_cpup=4, g_hisPos=2, g_cpuHistoryTime=88, g_coreCpup=16,
                     g_percpu=48, g_intCount=4, g_wdt_kick_callback=4)

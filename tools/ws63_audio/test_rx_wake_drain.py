@@ -131,7 +131,7 @@ class RXWakeDrain(unittest.TestCase):
         for k in ('pcm_idle_timeout_version','pcm_submit_drain_version','pcm_defer_source_arm_version',
                   'pcm_publish_atomic_version','pcm_tx_controller_first_version','pcm_internal_handoff_version','pcm_host_continuation_version'):
             with self.assertRaises(ValueError):policy(dict(a,**{k:1}))
-        for v in (True,4,-1):
+        for v in (True,5,-1):
             with self.assertRaises(ValueError):policy(dict(a,pcm_rx_wake_drain_version=v))
         self.assertNotIn('rx_wake_drain_version',periodic_body_profile(dict(a,pcm_rx_wake_drain_version=0)))
 
@@ -174,6 +174,8 @@ class RXWakeDrain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp,patch.object(build_audio,'ROOT',Path(tmp)),\
              patch.object(build_audio,'audit_pcm_host_stack_inputs',side_effect=Reached),patch.object(sys,'argv',['build','candidate',*argv]):
             with self.assertRaises(Reached):build_audio.main()
+        with patch.object(sys,'argv',['build','bad',*argv,'--pcm-rx-queued-wake-defer']),contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):build_audio.main()
         for missing in ('--pcm-normal-stop','--native-event-source','--native-cancel-source','--pcm-relay-source'):
             with patch.object(sys,'argv',['build','bad',*[x for x in argv if x!=missing]]),contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):build_audio.main()
@@ -191,6 +193,31 @@ class RXWakeDrain(unittest.TestCase):
                 self.assertEqual(x.returncode==0,missing is None,(missing,x.stderr))
             env=dict(clean,**dict.fromkeys(required,'1'),WS63_AUDIO_PCM_IDLE_TIMEOUT='1')
             self.assertNotEqual(subprocess.run(['cmake','-P',str(p)],env=env,capture_output=True).returncode,0)
+            env=dict(clean,**dict.fromkeys(required,'1'),WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER='1')
+            self.assertNotEqual(subprocess.run(['cmake','-P',str(p)],env=env,capture_output=True).returncode,0)
+            env['WS63_AUDIO_PCM_SOURCE_PREPARE']='1'
+            self.assertEqual(subprocess.run(['cmake','-P',str(p)],env=env,capture_output=True).returncode,0)
+            env['WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX']='1'
+            self.assertNotEqual(subprocess.run(['cmake','-P',str(p)],env=env,capture_output=True).returncode,0)
+
+    def test_queued_reasons_are_separate_from_active_callback_reasons(self):
+        a,b=(dict(build(n),pcm_rx_wake_drain_version=4,pcm_body_psk4m_version=1,
+                  pcm_source_prepare_version=1,pcm_source_timer_version=3,pcm_source_owner_version=1,
+                  pcm_source_slot_version=1,pcm_source_accounting_version=1) for n in (1,2))
+        periodic_body_capture_profile({'23121301':a,'23121305':b})
+        with self.assertRaises(ValueError):
+            periodic_body_capture_profile({'23121301':a,'23121305':dict(b,pcm_rx_wake_drain_version=3)})
+        for item in (dict(a,pcm_source_prepare_version=0),dict(a,pcm_claim_before_root_rx_version=1)):
+            with self.assertRaises(ValueError):
+                policy(item)
+        row=ROW.replace(b'version=1',b'version=4 queued_deferred=4').replace(b'rejected=',b'deferred=5 relay_deferred=9 rejected=')
+        rest=b'[AUDIOPCM] RX_WAKE signals=10 irq=0\r\n[AUDIOPCM] TX_WAKE signals=19 wakes=8 irq=0\r\n'
+        result=observation(row+rest,9,4)
+        self.assertTrue(result['observation_pass'])
+        self.assertEqual(result['record']['queued_deferred'],4)
+        self.assertFalse(result['full_acceptance'])
+        for bad in (row.replace(b'queued_deferred=4',b'queued_deferred=6'),row.replace(b'queued_deferred=4 ',b'')):
+            self.assertFalse(observation(bad+rest,9,4)['observation_pass'])
 
     def test_real_capture_metadata_reaches_no_device_fixture(self):
         import control_campaign as c

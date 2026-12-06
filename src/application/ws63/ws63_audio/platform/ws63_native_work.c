@@ -1237,14 +1237,25 @@ static void notify(unsigned source)
         work.dirty=1;
 #endif
 #ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
-        /* A normal relay kick cannot take the slot while the callback runs.
-         * Retain the reason for exit. Keep the deadline wake immediate, and
-         * allow any wake to service an already-published source preparation. */
-        if(source!=2 && work.callback_active
+        unsigned held=work.callback_active;
+#ifdef WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER
+        /* The producer has already handed off this slot. The relay cannot
+         * take it again. If the vendor cancels it, cancel() rearms dirty work. */
+        unsigned queued=!held && work.pending && !work.producing &&
+            work.instance && work.instance==g_gle_fsminst;
+        held|=queued;
+#endif
+        /* Keep deadline and available source preparation wakes immediate.
+         * RX custody and reasons still belong to the normal Host lifecycle. */
+        if(source!=2 && held
 #ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
            && !work.prepare_due
 #endif
         ) {
+#ifdef WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER
+            if(queued)receive_count(&receive_drain.queued_deferred);
+            else
+#endif
             if(source==4)receive_count(&receive_drain.deferred);
             else receive_count(&receive_drain.relay_deferred);
         } else

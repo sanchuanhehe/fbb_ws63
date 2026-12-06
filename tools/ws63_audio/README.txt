@@ -181,6 +181,12 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
   refused. SOURCE_BEFORE_ROOT_RX is a cold boot-level count of exercised
   priority polls; formal delivery is checked independently. The build and CTest
   test_control_before_root_claim do not flash or reset hardware.
+  --pcm-rx-queued-wake-defer selects WORK_RX_DRAIN v4 with the existing
+  RX wake drain and source preparation flags. It retains ordinary reasons
+  for the same queued Host slot. Deadline wakes and available preparation
+  keep immediate notification. The cold queued_deferred counter counts
+  suppressed event writes in that stage. The host test and linked audit do
+  not access, reset or flash a board.
   Add --pcm-channel-tail-rx to that same source profile to check the held
   receive target after the normal channel poll and before the public core.
   Only due work enters the existing held-RX guard. The signed image audit

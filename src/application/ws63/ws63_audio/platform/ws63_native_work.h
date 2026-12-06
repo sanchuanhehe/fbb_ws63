@@ -157,8 +157,15 @@ audio_result ws63_native_work_kick_notified(void);
 audio_result ws63_native_work_receive_drained(void);
 typedef struct {
     uint32_t checks,cleared,preserved,empty_wakes,deferred,relay_deferred,rejected,source_mask,saturated;
+#ifdef WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER
+    uint32_t queued_deferred;
+#endif
 } ws63_receive_drain_stats;
+#ifdef WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER
+_Static_assert(sizeof(ws63_receive_drain_stats)==40,"bounded boot notification counters only");
+#else
 _Static_assert(sizeof(ws63_receive_drain_stats)==36,"bounded boot notification counters only");
+#endif
 audio_result ws63_native_work_receive_stats(ws63_receive_drain_stats *);
 #endif
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN

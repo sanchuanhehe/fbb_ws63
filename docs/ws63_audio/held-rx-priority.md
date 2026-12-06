@@ -763,3 +763,19 @@ PYTHONPATH=tools/ws63_audio python3 "$d/review-candidate.py" | cmp - "$d/round-r
 python3 "$d/replay-map.py" | cmp - "$d/map-replay.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+### 保留已排队工作槽的普通通知
+
+上一轮 T301 的最后一次 Idle 喂狗之后，Host 又完成 2980 次回调才出现看门狗置位。更早的 CPUP 试验中，T301 复位前最后两个可用记账区间的桥接任务占 99% 和 98%。CPUP 随当前任务记入 IRQ 时间，证据不足以把占用归给某条桥接指令。
+
+实际组合夹具确认 v3 在原厂队列已有 Host 工作时仍写入普通事件位。桥接任务在已持有工作槽且没有到时源准备的条件下不能取得新槽，或在同一 Host 工作已消耗 reason 后收到残留事件位。隔离候选 `--pcm-rx-queued-wake-defer` 在工作槽已发布给当前原厂实例时把普通退休、提交、控制和 RX reason 留给该工作槽。截止通知及能进行的源准备仍即时唤醒。执行路径依旧由 FIFO 所有者确认 RX 清空，取消路径释放工作槽并重新通知保留的 reason。发布、执行、取消及截止账本仍使用原有 IRQ 排除和回调上下文，超时兜底继续保留。
+
+候选默认关闭，排除入口源前置领取。新版本 `WORK_RX_DRAIN version=4` 增加 4 B 计数，分别核对待执行阶段与 v3 回调期间的延后记录。旧版解析保留。主机 ASan／UBSan 全部 1755 项通过，当前环境关闭 LeakSanitizer。主机工具 1949 项通过。首次测试使用了沙箱内不可写的共享 ccache，改用本地构建绕开后通过。组合测试覆盖已排队 RX 实际交给所有者、截止通知、能执行的源准备及原厂取消重通知。主机夹具使用实际 C，原厂队列和内核事件为替身，实板阶段另记。
+
+两张 SDK 构建及签名通过，构建清单分别为 1378／1378 和 1279／1279。签名 SHA-256 为 `42f5ff376ad8bd01d8f67500f444f66448bf5f1ea01f7793ce7285560078bb15` 和 `36113336dcd1606039e944b36ca40e6e40d9672b2b15577049ab2b5a904d5048`。两份准确 ELF 重新核查了 CPUP 分配、环更新、任务切换以及 Idle ID 入口，记录在 `artifacts/ws63-audio/queued-wake-defer-20261206/cpup-layout.json`。两块旧应用及静止资源的只读核对通过，固定对照沿用 G305／T301、90 秒观察窗及两段名义 30 秒源，保留原 320 B／10 ms、60 ms 缓存与期限。对照组为 v3 既有结果。实际结论分别读取新的占用、正式回调及生命周期记录。
+
+```sh
+d=artifacts/ws63-audio/queued-wake-defer-20261206
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$d/host" --output-on-failure -R 'RX_(wake_ack|queued_wake)'
+PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p test_rx_wake_drain.py
+```
