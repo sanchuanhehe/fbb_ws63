@@ -952,3 +952,26 @@ d=artifacts/ws63-audio/paired-idle-offline-ap1-20261206
 PYTHONPATH=tools/ws63_audio python3 "$d/review.py" | cmp - "$d/independent.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+#### LLCP 空轮询缩短关中断路径
+
+`08e833485` 保留 OPEN／UPDATE 租约期限和父连接存活检查。无故障、ACK 或待处理报文时直接恢复 IRQ。ACK 和故障只在各自分支发布投递记录。接收支路在原临界区内取走有界队列元素，恢复 IRQ 后再初始化解析对象并解码。应用回调仍在原 Host 任务，回调中的代次、opcode、归属和退出清理沿用原契约。
+
+上一组固件的空轮询在判队列为空之前，已清零 176 B 的解码目标和 80 B 的队列副本，并写投递记录。两份新 ELF 的已链接分支在父链存活检查之后直接选到 IRQ 恢复，空队列路径不再执行这些写入。确认函数入口栈仍为 320 B。两侧各比较 99 个 Host 和 243 个 Controller 归档成员，内容一致。对应地址、对比汇编及固件身份在 `artifacts/ws63-audio/llcp-idle-scratch-20261206/build-audit.json`。没有运行时临界区耗时上界，也不能由指令减少量推导看门狗结论。
+
+1,758 项 ASan／UBSan 测试通过，其中 13 项聚焦 LLCP 和父连接。夹具核对了空轮询到期前无回调、恰好到期的故障回调及投递元数据。第一次构建因 `/tmp` 空间不足在链接处失败，日志保留。工作盘重跑成功，保留源码、JUnit 和重现命令。两份 SDK 构建及签名通过。独立对照固定 G305／T301、一轮、两段名义 30 秒、115 秒观察、零无线重试。活动流期间不连接 AP1，保留 320 B／10 ms、60 ms 缓存、无线配置和原验收门槛。
+
+写入范围为两板既有应用区 `[0x230000,0x3e3000)`，写前及写后每端 1,781,760 B 均逐字节匹配。恢复包保留。305 烧录终态成功后，首次 AP1 回读遇到目标复位，应用读取为 0 B。保留首次日志，恢复运行后再次只读完成整区核对。没有重复烧录 305；301 待终态和 CPU 恢复后完成第一次写后回读。两端预检静止后才开始唯一一轮无线对照。
+
+无线观察为 115.085 秒。G305 有两次 UART 启动，计划启动前和退场后的硬件历史分别为 `0x1a` 和 `0x19`，新增 WDT 位。T301 只有一次启动，历史为 `0x1a` 到 `0x18`。相同 G/T 映射下，之前无在线 AP1 的复现发生在 T301，本轮发生在 G305。G305 重启前完整应用计数缺失。本轮没有实时喂狗样本或跨板校准，无法定位 G305 的首次置位、给出两端故障的精确先后，或判定 WDT 风险下降。
+
+T301 第一段实际源跨度 26.160336 秒，公开提交 2611，正式回调和实际消费各 2300，补零 310。四条留存正式回调样本 CRC 均独立匹配，内容错误、重复交付及 ISR 应用回调计数均为零。事件 2631 退出于 `WS63_START_EVENT_MAP`，返回 `AUDIO_E_STALE`。此阶段尚不能区分父时钟引用失鲜和时间线选择中的其他失鲜原因。正常 STOP／START 与 RELEASE 未完成。T301 同一启动的故障退场账证实原生 1773 次提交，1772 次编程及返还，1 次取消，1773 次收集，credit 回到 2，公开及原生池清空。两板最终静止且 CPU 运行，G305 快照属重启后的新启动。原质量 FAIL、角色交换、校准时延和持续交付门槛保留。
+
+`artifacts/ws63-audio/llcp-idle-scratch-20261206/` 包含只读补回读、接续执行入口、写前写后回读和冻结命令。原始 UART 在 `artifacts/ws63-audio/control-llcp-idle-scratch-g305-20261206/`。独立结果 SHA-256 为 `ba9d2fa96c5525ee29e41cb6e7bf29d9b1bad30dc923e60d6abf51dceddaccef`。证据索引 301 项全部匹配，本轮无 IQ。下列命令只读重放。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+d=artifacts/ws63-audio/llcp-idle-scratch-20261206
+python3 "$d/review-pair.py" | cmp - "$d/independent.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
