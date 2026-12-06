@@ -1676,7 +1676,10 @@ static void feature_exchange_trace(void)
 
 static void vendor_open_trace(void)
 {
-    uint8_t proposal[36]={0xb2,0,33},reply[10]={0xb4,0,7};
+    uint8_t precursor[60]={0xb0,0,56,0,8,1,[33]=1};
+    const uint8_t second[]={0xb1,0,2,0,8,1};
+    uint8_t oversize[WS63_VENDOR_OPEN_RX_MAX+1]={0xb0,0,WS63_VENDOR_OPEN_RX_MAX-3,0};
+    uint8_t proposal[36]={0xb2,0,33};
     const uint8_t unknown_reply[]={0x0c,0,2,0xb4,0};
     ws63_vendor_open_rx_trace trace;
     for(unsigned i=3;i<sizeof(proposal);++i)proposal[i]=(uint8_t)(0xa0+i);
@@ -1689,23 +1692,29 @@ static void vendor_open_trace(void)
     lm[1][69]++;
     feed(1,proposal,sizeof(proposal)); /* Different live peer. */
     lm[1][69]--;
+    feed(1,precursor,3); /* Do not read the incomplete extended header. */
+    precursor[3]=1;feed(1,precursor,sizeof(precursor));precursor[3]=0;
+    feed(1,oversize,sizeof(oversize)); /* Even matching length stays with the original receiver. */
+    feed(1,precursor,sizeof(precursor));
+    feed(1,second,sizeof(second));
     feed(1,proposal,sizeof(proposal));
-    feed(1,reply,sizeof(reply));
     feed(1,unknown_reply,sizeof(unknown_reply));
-    feed(1,reply,sizeof(reply));
-    feed(1,reply,sizeof(reply));
-    assert(fallback==9 && !unknown && !mic && !rx_count);
+    feed(1,proposal,sizeof(proposal));
+    assert(fallback==12 && !unknown && !mic && !rx_count);
     irq=1;assert(ws63_native_llcp_vendor_open_rx_trace(&trace)==AUDIO_E_CONTEXT);irq=0;
     assert(ws63_native_llcp_vendor_open_rx_trace(NULL)==AUDIO_E_ARGUMENT);
     assert(ws63_native_llcp_vendor_open_rx_trace(&trace)==AUDIO_OK);
-    assert(trace.count==4 && trace.ignored==4 && trace.overflow==1);
-    const ws63_vendor_open_rx_record *p=&trace.entry[0];
+    assert(trace.count==4 && trace.ignored==7 && trace.overflow==1);
+    assert(trace.entry[0].opcode==0xb0 && trace.entry[0].length==sizeof(precursor) &&
+        !memcmp(trace.entry[0].packet,precursor,sizeof(precursor)));
+    assert(trace.entry[1].opcode==0xb1 && trace.entry[1].length==sizeof(second) &&
+        !memcmp(trace.entry[1].packet,second,sizeof(second)));
+    const ws63_vendor_open_rx_record *p=&trace.entry[2];
     assert(p->generation==1 && p->acb==2 && p->role==1 && p->peer_type==lm[1][68] &&
            !memcmp(p->peer,peer[1],6) && p->protection==0x0f00 && p->length==sizeof(proposal));
     assert(p->opcode==0xb2 && p->related==0xb2 && !memcmp(p->packet,proposal,p->length));
-    assert(trace.entry[1].opcode==0xb4 && !memcmp(trace.entry[1].packet,reply,sizeof(reply)));
-    assert(trace.entry[2].opcode==0x0c && trace.entry[2].related==0xb4 &&
-           !memcmp(trace.entry[2].packet,unknown_reply,sizeof(unknown_reply)));
+    assert(trace.entry[3].opcode==0x0c && trace.entry[3].related==0xb4 &&
+           !memcmp(trace.entry[3].packet,unknown_reply,sizeof(unknown_reply)));
     assert(ws63_native_llcp_close(2)==AUDIO_OK);
 }
 #endif

@@ -59,6 +59,22 @@ class ControllerOpenAuditTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     audit.inspect_bmic_hci_ingress(MappedImage(altered), group)
 
+    def test_pinned_bmic_b0_precedes_b2_context_use(self):
+        sdk, variant, pin, _ = audit.PROFILES['bmic']
+        path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        if not path.is_file() or audit.sha(data := path.read_bytes()) != pin:
+            self.skipTest('pinned bmic firmware fixture is unavailable')
+        image = MappedImage(data)
+        precursor = audit.inspect_bmic_vendor_precursor(image, 0xd70e0)
+        self.assertEqual((precursor['label_member_message'], precursor['parent_context_offset']), (0x40170, 184))
+        self.assertEqual(precursor['b0_length_base'] + precursor['b0_member_stride'], 60)
+        for address in (0x7888c, 0x592e8, 0x58fa8, 0x6b154, 0x6b452):
+            with self.subTest(address=hex(address)):
+                altered = bytearray(data)
+                altered[image.file_offset(address, 1)] ^= 1
+                with self.assertRaises(ValueError):
+                    audit.inspect_bmic_vendor_precursor(MappedImage(altered), 0xd70e0)
+
     def test_host_group_completion_checks_instructions_and_relocations(self):
         code = bytes.fromhex(
             'c49997020000e782020081c103864500838635000387550008419905231004fe'

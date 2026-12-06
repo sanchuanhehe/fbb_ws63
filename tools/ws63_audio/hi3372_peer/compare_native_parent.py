@@ -7,7 +7,8 @@ import re
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
-                        FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR)
+                        FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
+                        FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
@@ -520,6 +521,9 @@ def inspect_vendor_open_ingress(uart, station, open_state):
     if len(scopes) != 1 or not station or not open_state.get('ssap_open'):
         return result
     scope = scopes[0]
+    version = scope.get('version')
+    related_opcodes = (0xb0, 0xb1, 0xb2, 0xb4) if version == '2' else (0xb2, 0xb4)
+    packet_limit = 64 if version == '2' else 59
     parent = dict(generation=str(station['generation']), acb=scope.get('acb'), irq='0')
     protection = str(0x0f00)
     order = ('LLCP_BOUND', 'QUERY_NATIVE_AUTH_READY', 'QUERY_NATIVE_OPEN_ARMED', 'QUERY_VENDOR_OPEN_RX_SCOPE')
@@ -530,32 +534,43 @@ def inspect_vendor_open_ingress(uart, station, open_state):
                     for tag, row in observed) or
             any(row.get('role') != '1' for _, row in (observed[0], observed[2])) or
             any(observed[1][1].get(k) != v for k, v in dict(sealed='1', pair_seen='1', protection=protection).items()) or
-            scope.get('version') != '1' or scope.get('scope') != 'protected-parent-controller-entry' or
+            version not in ('1', '2') or scope.get('scope') != 'protected-parent-controller-entry' or
             len(rows) > 4 or scope.get('count') != str(len(rows)) or scope.get('ignored') != '0' or
             scope.get('overflow') != '0'):
         return result
     for index, row in enumerate(rows):
         value = row.get('pdu', '')
-        if not re.fullmatch(r'(?:[0-9a-f]{2}){3,59}', value):
+        if not re.fullmatch(rf'(?:[0-9a-f]{{2}}){{3,{packet_limit}}}', value):
             return result
         pdu = bytes.fromhex(value)
         opcode = int.from_bytes(pdu[:2], 'little')
-        if opcode in (0xb2, 0xb4):
+        if opcode in related_opcodes:
             related = opcode
         elif (opcode, len(pdu)) in ((3, 6), (0x0c, 5)):
             related = int.from_bytes(pdu[3:5], 'little')
         else:
             return result
-        expected = dict(parent, version='1', index=str(index), role='1', protection=protection,
+        expected = dict(parent, version=version, index=str(index), role='1', protection=protection,
                         peer=station.get('handoff_address'), length=str(len(pdu)), opcode=f'{opcode:04x}',
                         related=f'{related:04x}')
+        header_size = 4 if opcode in (0xb0, 0xb1) else 3
         if (not expected['peer'] or any(row.get(k) != v for k, v in expected.items()) or
                 row.get('peer_type') not in ('0', '1') or not re.fullmatch(r'[0-9]+', row.get('reference', '')) or
-                pdu[2] != len(pdu)-3 or related not in (0xb2, 0xb4)):
+                len(pdu) < header_size or int.from_bytes(pdu[2:header_size], 'little') != len(pdu)-header_size or
+                related not in related_opcodes):
             return result
         result['records'].append(row)
     proposals = [r for r in result['records'] if r['opcode'] == '00b2' and r['length'] == '36']
     replies = [r for r in result['records'] if r['opcode'] == '00b4']
+    if version == '2':
+        precursors = [r for r in result['records'] if r['opcode'] == '00b0']
+        single_member = [r for r in precursors if r['length'] == '60' and r['pdu'][66:68] == '01']
+        result['precursors_at_entry'] = len(precursors)
+        result['b1_at_entry'] = sum(r['opcode'] == '00b1' for r in result['records'])
+        result['preceding_b0_identity_matches'] = [
+            dict(b2_index=int(b2['index']), b0_indexes=[int(b0['index']) for b0 in single_member
+                 if int(b0['index']) < int(b2['index']) and b0['pdu'][8:12] == b2['pdu'][6:10]])
+            for b2 in proposals]
     return dict(result, complete=True, long_proposals=len(proposals), b4_received_at_309=len(replies),
                 outcome='vendor_long_proposal_at_entry' if proposals else 'vendor_long_proposal_unobserved')
 
@@ -640,7 +655,8 @@ def review(trial):
         result['open'] = inspect_open(current_uart, link, channel, member, allocation)
         if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_NATIVE_OPEN_INGRESS_PAIR:
             result['open']['controller_ingress'] = inspect_open_ingress(current_uart)
-        if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_VENDOR_OPEN_CAPTURE_PAIR:
+        if (plan.get('ws63_signed'), plan.get('ws63_package')) in (
+                FANGGE_VENDOR_OPEN_CAPTURE_PAIR, FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR):
             station = audio['source'].get('services', {}).get('ws63_to_hi3372')
             result['open']['vendor_ingress'] = inspect_vendor_open_ingress(current_uart, station, result['open'])
         if signed in NATIVE_MEMBER_TRACE_IMAGES:

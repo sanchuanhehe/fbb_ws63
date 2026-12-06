@@ -158,12 +158,14 @@ static void vendor_open_rx_note(const binding *b,const void *env,uint16_t acb,
 {
     uint16_t related=opcode;
     if((opcode==3 && length==6) || (opcode==0x0c && length==5))related=u16(packet+3);
-    if(related!=0xb2 && related!=0xb4)return;
+    if(related!=0xb0 && related!=0xb1 && related!=0xb2 && related!=0xb4)return;
+    int wide_envelope=opcode==0xb0 || opcode==0xb1;
+    int declared=wide_envelope ? length>=4 && u16(packet+2)==length-4 : packet[2]==length-3;
     const uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*acb;
     const uint8_t *lm=b?b->lm:NULL;
     /* Same bound parent and SED as the protocol owner. This observer leaves
      * MIC, length policy, and the PDU's disposition to the original path. */
-    if(length>WS63_VENDOR_OPEN_RX_MAX || packet[2]!=length-3 ||
+    if(length>WS63_VENDOR_OPEN_RX_MAX || !declared ||
        !lm || b->env!=env || b->dead || b->closing || b->fault ||
        acb>=g_max_nb_active_link || evt_task_comm_env_get(acb)!=env ||
        lm_comm_get_desc_env(acb)!=lm || em_get_sed_type(acb)!=7 ||
@@ -1594,7 +1596,8 @@ void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
             map_rx_note(b,p+3,u32(p+13),WS63_MAP_RX_INGRESS,0);
 #ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
         if(op==0x0a || op==0x0b)feature_rx_note(b,env,acb,op,p,length);
-        else if(op==0xb2 || op==0xb4 || op==3 || op==0x0c)vendor_open_rx_note(b,env,acb,op,p,length);
+        else if(op==0xb0 || op==0xb1 || op==0xb2 || op==0xb4 || op==3 || op==0x0c)
+            vendor_open_rx_note(b,env,acb,op,p,length);
 #endif
         NOTE_OPEN_RX(0,WS63_OPEN_RX_DELEGATED);
         osal_irq_restore(k);native_evt_task_gle_acb_recv_llcp(env,p,length);return;

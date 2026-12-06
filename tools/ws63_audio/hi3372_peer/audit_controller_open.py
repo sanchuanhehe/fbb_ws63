@@ -417,6 +417,37 @@ def inspect_bmic_vendor_tx_boundaries(image, symbols):
                                          a2_is_packet_pointer=False))
 
 
+def inspect_bmic_vendor_precursor(image, send_rom):
+    """Pin the B0 precursor producer and the B2 receive prerequisite."""
+    witnesses = {
+        0x53994: '37050400014b930b8a05370c3800854c930905178282',  # label action sets 0x40170
+        0x53966: '130404f6aa86b3e584014e86890b02a103258a006fc06369',  # post member action
+        0x7888c: '7001040080920500',  # 0x40170 -> 0x59280
+        0x592ac: '930520022bfba51a',  # 34 + 26 * member_count
+        0x592d8: '370645002308b51ab3e5c4004e855286',  # a2 = allocated packet
+        0x590b6: '1305000ba30009002301c9002300a900135586000d46a301a900',  # B0 envelope
+        0x3418c: 'a821838535002b25b5101105a890638a8400',  # B0 checks le16 + 4
+        0x56972: '1307100b7116a21198a113578600b0a1b8b1',  # B1 constructs le16 + 4
+        0x58f9a: '0325890b19e51305201cefa0ca98232ca90a83459403130620022b74b61a9305201c4e86a286efd0b216',
+        0x6b150: '0325850b1dc5a285ef80cee9',  # B2 stops when the parent pointer is absent
+        0x6b44e: '2a8aa83ccc2cd03ca28685b6',  # member action gets PDU offsets 3..5
+        0x6afce: '8bd014208b5f0af083454502639b950203455502d285ef908efb21cdab75354d83c5c507a1cd',
+    }
+    for address, encoding in witnesses.items():
+        code = bytes.fromhex(encoding)
+        if image.read(address, len(code)) != code:
+            raise ValueError(f'unverified bmic vendor precursor at {address:#x}')
+    send = 0x592e8
+    if jump_target(send, struct.unpack('<I', image.read(send, 4))[0], link=1) != send_rom:
+        raise ValueError('vendor B0 send target differs')
+    return dict(label_member_message=0x40170, b0_action=0x59280, b0_constructor=0x5909a,
+                b0_send=send, b0_packet_register='a2', b0_length_base=34, b0_member_stride=26,
+                b0_group_offset=4, b0_label_offset=5,
+                b0_rx_action=0x58f68, parent_context_offset=184,
+                b2_rx_requires_context=0x6b150, b2_parent_group_member_check=0x6afb8,
+                b2_group_offset=3, b2_label_offset=4, b2_member_slot_offset=5)
+
+
 def audit_profile(root, profile):
     sdk, variant, image_hash, symbols_hash = PROFILES[profile]
     base = root / sdk
@@ -440,6 +471,7 @@ def audit_profile(root, profile):
     if profile == 'bmic':
         result['hci_ingress'] = inspect_bmic_hci_ingress(image, group)
         result['vendor_tx_boundaries'] = inspect_bmic_vendor_tx_boundaries(image, symbols)
+        result['vendor_precursor'] = inspect_bmic_vendor_precursor(image, result['vendor_tx_boundaries']['send_rom'])
     return result
 
 

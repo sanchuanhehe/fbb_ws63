@@ -405,13 +405,13 @@ static void query_open_ingress_report(void)
             h->generation,h->acb,h->opcode,h->length,h->declared,h->expected,h->decision);
     }
     if(ws63_native_llcp_vendor_open_rx_trace(&vendor)==AUDIO_OK) {
-        osal_printk("[AUDIOCTRL] QUERY_VENDOR_OPEN_RX_SCOPE version=1 generation=%u acb=%u count=%u ignored=%u overflow=%u scope=protected-parent-controller-entry irq=0\r\n",
+        osal_printk("[AUDIOCTRL] QUERY_VENDOR_OPEN_RX_SCOPE version=2 generation=%u acb=%u count=%u ignored=%u overflow=%u scope=protected-parent-controller-entry irq=0\r\n",
             generation,native_acb,vendor.count,vendor.ignored,vendor.overflow);
         for(unsigned i=0;i<vendor.count;++i) {
             const ws63_vendor_open_rx_record *packet=&vendor.entry[i];
             char peer[13],bytes[2*WS63_VENDOR_OPEN_RX_MAX+1];
             log_hex(peer,packet->peer,sizeof(packet->peer));log_hex(bytes,packet->packet,packet->length);
-            osal_printk("[AUDIOCTRL] QUERY_VENDOR_OPEN_RX version=1 index=%u generation=%u acb=%u role=%u peer_type=%u peer=%s reference=%u protection=%u opcode=%04x related=%04x length=%u pdu=%s irq=0\r\n",
+            osal_printk("[AUDIOCTRL] QUERY_VENDOR_OPEN_RX version=2 index=%u generation=%u acb=%u role=%u peer_type=%u peer=%s reference=%u protection=%u opcode=%04x related=%04x length=%u pdu=%s irq=0\r\n",
                 i,packet->generation,packet->acb,packet->role,packet->peer_type,peer,packet->reference,
                 packet->protection,packet->opcode,packet->related,packet->length,bytes);
         }

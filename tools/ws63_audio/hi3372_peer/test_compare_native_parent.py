@@ -135,6 +135,43 @@ class TestNativeParent(unittest.TestCase):
         self.assertFalse(review(start+scope)['complete'])
         self.assertEqual(review(start+scope.replace(b'count=1', b'count=0'))['long_proposals'], 0)
 
+    def test_vendor_v2_extended_envelope_and_prior_identity(self):
+        start = (b'[AUDIOCTRL] LLCP_BOUND acb=0 role=1 generation=7\n'
+                 b'[AUDIOCTRL] QUERY_NATIVE_AUTH_READY generation=7 acb=0 pair_seen=1 sealed=1 protection=3840 irq=0\n'
+                 b'[AUDIOCTRL] QUERY_NATIVE_OPEN_ARMED generation=7 acb=0 role=1 irq=0\n')
+        scope = (b'[AUDIOCTRL] QUERY_VENDOR_OPEN_RX_SCOPE version=2 generation=7 acb=0 count=3 '
+                 b'ignored=0 overflow=0 scope=protected-parent-controller-entry irq=0\n')
+
+        def row(index, pdu):
+            op = pdu[:2][::-1].hex()
+            return (f'[AUDIOCTRL] QUERY_VENDOR_OPEN_RX version=2 index={index} generation=7 acb=0 role=1 '
+                    f'peer_type=0 peer=eeef339b8d5c reference=42 protection=3840 opcode={op} related={op} '
+                    f'length={len(pdu)} pdu={pdu.hex()} irq=0\n').encode()
+
+        precursor = bytes.fromhex('b00038000801') + bytes(27) + b'\x01' + bytes(26)
+        confirmation = bytes.fromhex('b10002000801')
+        proposal = bytes.fromhex('b20021080100') + bytes(30)
+
+        def review(first, middle, last, scope_line=scope):
+            uart = start + scope_line + row(0, first) + row(1, middle) + row(2, last)
+            return inspect_vendor_open_ingress(uart, dict(generation=7, handoff_address='eeef339b8d5c'),
+                                               dict(ssap_open=True))
+
+        result = review(precursor, confirmation, proposal)
+        self.assertTrue(result['complete'])
+        self.assertEqual((result['precursors_at_entry'], result['b1_at_entry']), (1, 1))
+        self.assertEqual(result['preceding_b0_identity_matches'], [dict(b2_index=2, b0_indexes=[0])])
+        self.assertFalse(result['native_acceptance_proven'] or result['rf_proven'])
+        self.assertEqual(review(proposal, confirmation, precursor)['preceding_b0_identity_matches'],
+                         [dict(b2_index=0, b0_indexes=[])])
+        for amended in (precursor[:5] + b'\x02' + precursor[6:], precursor[:33] + b'\x02' + precursor[34:]):
+            self.assertEqual(review(amended, confirmation, proposal)['preceding_b0_identity_matches'],
+                             [dict(b2_index=2, b0_indexes=[])])
+        for invalid in (precursor[:3], precursor[:3] + b'\x01' + precursor[4:],
+                        b'\xb0\x00\x3d\x00' + bytes(61)):
+            self.assertFalse(review(invalid, confirmation, proposal)['complete'])
+        self.assertFalse(review(precursor, confirmation, proposal, scope.replace(b'version=2', b'version=1'))['complete'])
+
     def test_label_completion_is_required_before_the_actual_create(self):
         send = dict(stage='send',opcode=0x280f)
         complete = dict(stage='label_report',status=0,parameters_present=True)

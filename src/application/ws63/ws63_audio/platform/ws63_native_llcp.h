@@ -113,7 +113,9 @@ typedef struct {
 audio_result ws63_native_llcp_open_rx_trace(ws63_open_rx_trace *out);
 /* Passive capture before the pinned receiver has validated the PDU. Protection
  * is the live parent SED mode. It does not by itself attest this PDU's MIC. */
-enum { WS63_VENDOR_OPEN_RX_RECORDS=4, WS63_VENDOR_OPEN_RX_MAX=AUDIO_IOB_WIRE_MAX+3 };
+/* Covers the 60-byte single-member vendor precursor as well as the OPEN PDUs.
+ * Oversize packets remain with the original receiver and count as unobserved. */
+enum { WS63_VENDOR_OPEN_RX_RECORDS=4, WS63_VENDOR_OPEN_RX_MAX=64 };
 typedef struct {
     uint32_t generation,reference;
     uint16_t acb,opcode,related,length,protection;
