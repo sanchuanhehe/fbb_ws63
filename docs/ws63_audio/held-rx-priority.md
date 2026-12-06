@@ -395,3 +395,13 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/source_distribution_evidenc
 原始 UART 和结果在 `artifacts/ws63-audio/control-rx-after-llcp-g301-20261206/`，本轮冻结计划、烧录和读回、`tx-expiry.json` 及 `role-comparison.json` 在 `artifacts/ws63-audio/rx-after-llcp-role-swap-hardware-20261206/`。从仓库根目录运行 `PYTHONPATH=tools/ws63_audio python3 artifacts/ws63-audio/rx-after-llcp-role-swap-hardware-20261206/review.py /tmp/ws63-role-comparison.json` 可只读复算，不执行同目录的设备驱动。
 
 两端退场快照确认资源静止及 CPU 恢复运行。完整应用与运行 SRAM／TCM、策略和实际中断分派复核通过。G301／T305 保留本轮候选，应用整区回读 SHA-256 分别为 `f96c647691a9b70c7805071c4e7aecb35d979e257f282e42e4e29e96375578fd` 和 `3c70457dca67a5d61b999b933a70adb778453955ff0860849f7ee4148e255120`。原读者按原结果重放，角色比较两次产生相同 JSON。`verify_evidence.py index` 核对 241／241 项，索引 SHA-256 `72e7ce564f6280e97179ce015fac1c903c9b910191156c0f5c9b09ade72b7558`。本轮只有两个授权 WS63 实验端点参与。
+
+### LLCP 后重试领取已准备的发送帧
+
+沿用 G301／T305 对照。T305 第二段有 76 次过期发生在完整 SDU 领取完成时或之前。该计数和逐段墙钟分布无法确认其中多少由同一回调内的等待造成。原 `ws63_native_work_kick()` 在当前 Host 项仍 pending 且没有并行 producer 时允许 relay 发布准备结果。当前任务在根 RX 后检查一次已准备帧，下一次检查要等 SSAP、LLCP、属性、通道和普通 Host poll 走完。根 RX 检查后发布的新准备，以及根检查被紧急 RX 阻挡而该 RX 随后已退休的情况，都有同回调内提前领取的机会。
+
+在已有 `--pcm-host-source-early --pcm-rx-after-llcp` 上单独加 `--pcm-source-after-llcp`。它在 LLCP 和既有接收检查之后、属性和通道之前尝试原领取入口一次。原控制、鉴权及 STOP 检查保留，任何 RX／sink 期限或紧急工作仍可推迟领取。开始前的父连接邮箱按原方式加锁检查；领取与下交继续使用当前代次、原租约、原 credit 与公开缓冲。成功走原 `pcm_priority_pass()`，并标记本回调已经运行，使后续源路径继续保持一次 poll／flush。暂缓仍有原控制尾部机会。新检查不重新借用已退休的 RX、移动 r1、延长收集窗或变更无线参数。`SOURCE_AFTER_LLCP` 在退场报告检查及实际进入原 priority poll 的次数，不能直接用于计算成功发射或对端交付。
+
+主机针对性用例 `post_LLCP_Host_claim_existing_slot` 覆盖入口暂缓后同回调领取、禁止第二次 flush、父链断开、STOP、无活动流和旧代次，以及领取后原 poll 未接受时显式失败。现有 endpoint 测试继续核对租约、RX/sink 期限和 credit。工具校验两端选择一致、父代次、冷报告次数及实际 ELF 调用顺序。复现使用两个 `build-source-after-llcp-node*-20261206/driver-command.json`。原 7904fac75 的 G301/T305 录制仍按原 `FAIL` 重放。
+
+主机 ASan／UBSan 1753 项、Python 工具 1927 项通过。首次 `/tmp` 构建遇到配额，失败日志留在 `source-after-llcp-host-20261206/`。在磁盘目录重新编译，源码、JUnit 和日志在 `source-after-llcp-host-disk-20261206/`。两张 SDK 候选通过签名、各 1262 个文件的清单复核和各七项实际链接调用检查。两板候选仍使用 `[0x230000,0x3e1000)`，签名 SHA-256 分别为节点 1 `20e0de91258335f6cc40cd329d42e03fc39c8dafea3f56a57dbe0724cb57f780`，节点 2 `1f395ac5efd21dc92c852b3a8e0e3c3288fc8f7fa1b99f2029e137d686a3b024`。此处是主机与构建结果；实板对照的正常启停、开关实际命中情况和媒体损失单独验收。

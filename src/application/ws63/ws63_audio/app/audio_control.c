@@ -1954,6 +1954,37 @@ static int pcm_prepared_source_entry(unsigned parent_live,unsigned *ran)
     return preferred?audio_service_session_body_task_service(0):AUDIO_OK;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
+static struct { uint32_t parent,checks,runs,saturated; } source_after_llcp;
+static __attribute__((noinline)) int pcm_source_after_llcp(unsigned *ran)
+{
+    if(*ran || !pcm_attached || stage!=8)return 0;
+    unsigned key=osal_irq_lock();
+    unsigned live=mailbox.connected && !mailbox.down;
+#ifdef WS63_AUDIO_PCM_RECOVERY
+    live=live && !stop_requested;
+#endif
+    osal_irq_restore(key);
+    if(!live)return 0;
+    if(source_after_llcp.parent!=generation) {
+        memset(&source_after_llcp,0,sizeof(source_after_llcp));source_after_llcp.parent=generation;
+    }
+    if(source_after_llcp.checks==UINT32_MAX)source_after_llcp.saturated=1;
+    else ++source_after_llcp.checks;
+    /* A relay can publish preparation while the current Host slot is busy.
+     * The RX checkpoint has retired its borrow. The original claim still
+     * defers for any remaining urgent work, RX/sink fence or closed lease. */
+    uint64_t host_due;
+    int claimed=audio_pcm_endpoint_claim_prepared(generation,&host_due);
+    if(claimed<=0)return claimed;
+    int result=pcm_priority_pass(ran,&host_due);
+    if(result<0)return result;
+    if(!*ran)return AUDIO_E_STATE;
+    if(source_after_llcp.runs==UINT32_MAX)source_after_llcp.saturated=1;
+    else ++source_after_llcp.runs;
+    return result;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
 #if !defined(WS63_AUDIO_PCM_SOURCE_PRIORITY) || !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 #error "Source handoff requires the existing source/flush/task-service owner"
@@ -2130,6 +2161,10 @@ void ws63_audio_control_poll(void *unused)
         audio_result due=audio_pcm_endpoint_service_control(0);
         if(due!=AUDIO_OK){fail("pcm_due_after_llcp",(unsigned)due);return;}
     }
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
+    int post_llcp_source=pcm_source_after_llcp(&priority_ran);
+    if(post_llcp_source<0){fail("pcm_source_after_llcp",(unsigned)post_llcp_source);return;}
 #endif
 #ifdef WS63_AUDIO_SERVICE_PROPERTIES
     WS63_HOST_STAGE(WS63_STAGE_PROPERTIES);
@@ -2673,7 +2708,11 @@ void ws63_audio_control_poll(void *unused)
 #endif
         WS63_HOST_STAGE(WS63_STAGE_SOURCE);
         pcm_clock_observe(t);
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
+        int pcm_result=post_llcp_source;
+#else
         int pcm_result=0;
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
         if(!priority_ran && connected && !down) {
             uint64_t host_due;
@@ -2900,6 +2939,10 @@ void ws63_audio_control_poll(void *unused)
         osal_printk("[AUDIOCTRL] SOURCE_HANDOFF version=1 parent=%u yields=%u resumes=%u stale=%u controls=%u pending=%u errors=%u owner=existing-host-slot irq=0\r\n",
             source_handoff.parent,source_handoff.yields,source_handoff.resumes,source_handoff.stale,
             source_handoff.control_entered,source_handoff.pending,source_handoff.errors);
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
+        osal_printk("[AUDIOCTRL] SOURCE_AFTER_LLCP version=1 parent=%u checks=%u runs=%u saturated=%u scope=guarded-host-poll irq=0\r\n",
+            generation,source_after_llcp.checks,source_after_llcp.runs,source_after_llcp.saturated);
 #endif
         ws63_llcp_stats llcp;ws63_native_llcp_get_stats(&llcp);
         osal_printk("[AUDIOCTRL] LLCP_END close=%d destroyed=%u queued=%u submitted=%u received=%u\r\n",close_result,llcp.destroyed,llcp.queued,llcp.submitted,llcp.received);

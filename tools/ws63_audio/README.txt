@@ -168,6 +168,13 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
   the cold report counts ingress attempts and accepted assembler input.
   It does not count formal delivery. The named actual_BODY_RX_after_LLCP
   CTest cases and test_rx_wake_drain cover the host path and evidence.
+  Add --pcm-source-after-llcp to the retained --pcm-host-source-early and
+  --pcm-rx-after-llcp profile for one guarded prepared-source retry before
+  properties and channel polling. The image audit checks ordering and the
+  existing claim/flush calls. SOURCE_AFTER_LLCP records checks and actual
+  priority polls after retirement. The paired observer validates scope and
+  counts. Build and analysis do not access the boards. Deployment uses the
+  separately frozen application-range preflight, flash and control trial.
   Source/RAM owner and the next exact-parameter hardware gate are documented in
   docs/ws63_audio/source-host-job-budget.md. Prior inactive-module result below
   remains historical; full1667 model success is not SDK/radio acceptance.

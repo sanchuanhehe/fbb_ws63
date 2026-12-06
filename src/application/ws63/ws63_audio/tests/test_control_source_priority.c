@@ -66,7 +66,7 @@ static unsigned claim_calls;
 static int claim_result;
 int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
 {
-    assert(parent==generation && host_due && !order && entry_before);
+    assert(parent==generation && host_due && !order && entry_before && !irq && !depth);
     ++claim_calls;
     if(claim_result>0)*host_due=20000;
     return claim_result;
@@ -93,6 +93,39 @@ static void early_claim_models(void)
     assert(entry_before==initial_before+4 && claim_calls==initial_claims+3);
     claim_result=0;expected_host_due=0;
 }
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
+static void post_llcp_source_models(void)
+{
+    generation=5;stage=8;pcm_attached=1;mailbox.connected=1;mailbox.down=0;stop_requested=0;
+    order=0;prefer_entry=0;claim_result=0;chosen=0;expected_host_due=0;
+    unsigned ran=99, before=claim_calls;
+    assert(pcm_prepared_source_entry(1,&ran)==AUDIO_OK && !ran && claim_calls==before+1);
+    /* Simulate the existing LLCP/RX checkpoint making the prepared frame
+     * eligible for this same Host turn. The fixture leaves order zero to
+     * distinguish the start of the original poll+flush from the RX work. */
+    order=0;claim_result=1;chosen=1;expected_host_due=20000;
+    assert(pcm_source_after_llcp(&ran)==AUDIO_OK && ran==1 && order==5);
+    assert(source_after_llcp.runs==1 && source_after_llcp.checks==1 && claim_calls==before+2);
+    assert(pcm_source_after_llcp(&ran)==AUDIO_OK && claim_calls==before+2); /* no second flush */
+
+    ran=0;order=0;
+    stop_requested=1;assert(pcm_source_after_llcp(&ran)==AUDIO_OK);stop_requested=0;
+    mailbox.down=1;assert(pcm_source_after_llcp(&ran)==AUDIO_OK);mailbox.down=0;
+    mailbox.connected=0;assert(pcm_source_after_llcp(&ran)==AUDIO_OK);mailbox.connected=1;
+    stage=99;assert(pcm_source_after_llcp(&ran)==AUDIO_OK);stage=8;
+    pcm_attached=0;assert(pcm_source_after_llcp(&ran)==AUDIO_OK);pcm_attached=1;
+    assert(claim_calls==before+2 && !ran && !order);
+
+    ++generation;claim_result=0;
+    assert(pcm_source_after_llcp(&ran)==AUDIO_OK && !ran && !order);
+    assert(source_after_llcp.parent==generation && source_after_llcp.checks==1 && !source_after_llcp.runs);
+    claim_result=AUDIO_E_STALE;
+    assert(pcm_source_after_llcp(&ran)==AUDIO_E_STALE && !ran && !order);
+    claim_result=1;chosen=0;
+    assert(pcm_source_after_llcp(&ran)==AUDIO_E_STATE && !ran && order==1);
+    claim_result=0;expected_host_due=0;
+}
+#endif
 #endif
 static void prepared_entry_models(void)
 {
@@ -115,6 +148,9 @@ int main(void)
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_EARLY
     early_claim_models();
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
+    post_llcp_source_models();
 #endif
     assert(legacy_control_models()==0);
     unsigned ran=99;order=chosen=0;source_result=flush_result=AUDIO_OK;

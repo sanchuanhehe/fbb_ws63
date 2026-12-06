@@ -9,7 +9,8 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from rx_wake_drain_evidence import after_llcp_observation,after_llcp_policy,observation,policy
+from rx_wake_drain_evidence import (after_llcp_observation,after_llcp_policy,observation,policy,
+                                    source_after_llcp_observation,source_after_llcp_policy)
 from pcm_profile import periodic_body_profile,periodic_body_capture_profile
 
 ROW=b'[AUDIOPCM] WORK_RX_DRAIN version=1 parent=9 read=0 checks=7 cleared=3 preserved=2 empty_wakes=1 rejected=0 mask=8 saturated=0 scope=boot-native-FIFO-empty-not-SDU-count irq=0\r\n'
@@ -23,6 +24,24 @@ def build(node=1):
 
 
 class RXWakeDrain(unittest.TestCase):
+    def test_after_llcp_source_is_an_explicit_host_checkpoint(self):
+        selected=dict(build(),pcm_rx_after_llcp_version=1,pcm_source_timer_version=3,
+                      pcm_host_source_early_version=1,pcm_source_after_llcp_version=1)
+        self.assertEqual(source_after_llcp_policy(selected),1)
+        self.assertEqual(periodic_body_profile(selected)['source_after_llcp_version'],1)
+        for key,value in (('pcm_host_source_early_version',0),('pcm_rx_after_llcp_version',0),
+                          ('pcm_source_after_llcp_version',True)):
+            with self.assertRaises(ValueError):source_after_llcp_policy(selected|{key:value})
+        row=(b'[AUDIOCTRL] SOURCE_AFTER_LLCP version=1 parent=9 checks=30 runs=7 saturated=0 '
+             b'scope=guarded-host-poll irq=0\n')
+        result=source_after_llcp_observation(row,9,1)
+        self.assertTrue(result['observation_pass'] and result['exercised'])
+        self.assertFalse(result['full_acceptance'])
+        for wrong in (b'',row+row,row.replace(b'runs=7',b'runs=31'),row.replace(b'parent=9',b'parent=8'),
+                      row.replace(b'irq=0',b'irq=1'),row.replace(b'saturated=0',b'saturated=1')):
+            self.assertFalse(source_after_llcp_observation(wrong,9,1)['observation_pass'])
+        self.assertFalse(source_after_llcp_observation(row,9,0)['observation_pass'])
+
     def test_after_llcp_is_owned_ingress_and_requires_the_existing_wake(self):
         selected=dict(build(),pcm_rx_after_llcp_version=1,pcm_source_timer_version=3)
         self.assertEqual(after_llcp_policy(selected),1)

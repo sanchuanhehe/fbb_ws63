@@ -90,7 +90,33 @@ def after_llcp_observation(data,parent,stream,epoch,version):
         exercised=bool(valid and row['runs']),full_acceptance=False)
 
 
-def linked_after_llcp(assembly,build):
+def source_after_llcp_policy(build):
+    version=build.get('pcm_source_after_llcp_version',0)
+    early=build.get('pcm_host_source_early_version',0)
+    if type(version) is not int or version not in (0,1):
+        raise ValueError('typed post-LLCP source revision required')
+    if version and (not after_llcp_policy(build) or type(early) is not int or early!=1):
+        raise ValueError('post-LLCP source requires existing Host claim and post-LLCP RX ingress')
+    return version
+
+
+def source_after_llcp_observation(data,parent,version):
+    tag=b'[AUDIOCTRL] SOURCE_AFTER_LLCP '
+    if type(version) is not int or version not in (0,1):
+        raise ValueError('typed post-LLCP source revision required')
+    if not version:
+        return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    fields='version parent checks runs saturated irq'
+    row=_row(data,'SOURCE_AFTER_LLCP',fields,'CTRL')
+    valid=bool(data.count(tag)==1 and row and set(row)==set(fields.split())|{'scope'} and
+        all(type(row[k]) is int and 0<=row[k]<2**32 for k in fields.split()) and
+        (row['version'],row['parent'],row['saturated'],row['irq'])==(1,parent,0,0) and
+        row['runs']<=row['checks'] and row['scope']=='guarded-host-poll')
+    return dict(selected=True,record=row,observation_pass=valid,
+        exercised=bool(valid and row['runs']),full_acceptance=False)
+
+
+def linked_after_llcp(assembly,build,*,source=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
     control='ws63_audio_control_poll'
@@ -98,8 +124,10 @@ def linked_after_llcp(assembly,build):
     check='ws63_service_channel_poll_rx_after_llcp'
     entry='ws63_service_channel_poll_rx_entry'
     head='ws63_native_iob_rx_head_matches'
+    source_gate='pcm_source_after_llcp'
     layout=image_layout(build)
-    selected=selected_functions(layout,assembly,(control,session,check,entry,head))
+    names=(control,session,check,entry,head)
+    selected=selected_functions(layout,assembly,names+((source_gate,) if source else ()))
     calls=lambda fn,target:_sites(selected[fn]['instructions'],target)
     llcp,checkpoint,properties=(calls(control,target) for target in
         ('ws63_native_llcp_poll',session,'audio_service_properties_connections_poll'))
@@ -112,6 +140,12 @@ def linked_after_llcp(assembly,build):
         no_extra_dispatch=not any(calls(fn,target) for fn in (session,check,head) for target in
             ('ws63_native_iob_poll','ws63_native_iob_poll_budget','audio_backend_poll_rx',
              'audio_periodic_poll_timed','ws63_native_work_notify_receive')))
+    if source:
+        gate=calls(control,source_gate)
+        claim,flush=(calls(source_gate,target) for target in ('audio_pcm_endpoint_claim_prepared','pcm_priority_pass'))
+        checks.update(source_after_ingress=len(checkpoint)==len(gate)==len(properties)==1 and
+                          checkpoint[0]<gate[0]<properties[0],
+                      source_uses_original_claim_flush=len(claim)==len(flush)==1 and claim[0]<flush[0])
     if not all(checks.values()):
         raise ValueError('post-LLCP ingress call witness '+repr(checks))
     return dict(checks=checks,elf_sha256=layout['elf_sha256'],scope='selected actual call edges',
