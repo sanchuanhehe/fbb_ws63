@@ -9516,6 +9516,13 @@ for read-only reproduction. All QoS/security/RF/long-test requirements remain.
 
 The same module also provides an EXPLICIT offline critical-path command:
   PYTHONPATH=tools/ws63_audio:artifacts/ws63-audio/wire-codec-hardware-20261121-r1/external-readonly-deps python3 tools/ws63_audio/source_distribution_evidence.py CAMPAIGN --output NEW.json
+Add --tx-expiry --replay-current to reconcile the two STOP populations with the
+last stream's receipt, selection freshness, native and IRQ records. The JSON
+contains board-local source/parent/ticket results and strictly after-cutoff
+offsets. Mixed failure populations retain separate result/stage totals rather
+than guessing a joint count. Unmeasured residency stays null. The command
+reads files and creates only the requested JSON. It does not open devices,
+flash or reset. Use the same source-distribution tests below.
 Dependencies: Python3,the existing BODY evidence modules and their pinned local
 wire-codec read-only dependencies. Inputs are an existing source-distribution1
 campaign,its raw UART/build inputs,frozen observer copies and original result.

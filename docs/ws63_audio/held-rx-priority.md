@@ -346,3 +346,30 @@ ASan／UBSan 全量 1752 项和 Python 工具 1924 项通过。针对性 14 项�
 优先核对源提交的 SELECT／PUBLISH 过期，以及 RX 发布到下一次 Host 入场这两类剩余等待。当前同角色对照只提供阶段和数量证据，无法单独解释增加的 TX 过期，也无法给出最坏时延或两角色结论。未交换 G/T、采集 IQ 或执行跨端时延校准。
 
 两端退场后 CPU 均恢复运行，完整应用区、SRAM、TCM、原生策略和分派读回通过。固件保留在板上，恢复包已校验。原 UART 和原判据在 `artifacts/ws63-audio/control-rx-after-llcp-g305-20261206/`。从仓库根目录运行 `PYTHONPATH=tools/ws63_audio python3 artifacts/ws63-audio/rx-after-llcp-hardware-20261206/compare-capture.py --output <新输出目录>` 可复算，独立比较结果两次逐字节相同，冻结分析器与原判据逐字段相同。完整哈希核对入口为 `python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/rx-after-llcp-hardware-20261206/evidence-index.json`。
+
+### 两次同角色短测的 TX 收集截止归因
+
+离线读者先以各轮原冻结工具重放原始 UART，再按板号、父代次、源代次、票据和记录槽连接两次 STOP 计数及末代票据。四个阶段在这两轮的八份 STOP 记录均只见一种失败结果 `EXPIRED`，因此阶段／结果可以对账。今后混有其他返回码时保留边际计数。以下均为本地提交拒绝。
+
+| 截止边界 | 持有帧重装 | 再加 LLCP 后一次取帧 |
+|---|---:|---:|
+| 完整 SDU 领取结束已过截止 | 33 | 52 |
+| 领取及时，取钟后的观测已过截止 | 26 | 49 |
+| 其余 SELECT | 27 | 31 |
+| PUBLISH | 48 | 61 |
+| 合计 | 134 | 193 |
+
+增加的 59 次中，有 42 次落在领取及取钟观测两类。仅在末代保存了单独的选窗完成门禁总数。两轮末代其余 SELECT 的 8 和 10 次均为该门禁，第一代相应的 19 和 21 次未分细类。`clock_observed` 是返回后的本地时间，前段还包含准备、取钟和抢占。
+
+本轮保存的 8 票中，2 票领取完成时已迟 439、1083 µs，3 票在取钟后的首次观测晚 491～784 µs，3 票在选窗完成仍有 237～1355 µs 余量、原生入口却已迟 520～663 µs。后 3 票均未到 EM 复制。T301 票 306、308 的 IRQ47 各覆盖原截止点，最长 BT 任务记录分别在截止前后，且不能对未保存的区间作归因。G305 票 317 无对应 IRQ 计量。G305 票 310 在领取与取钟观测之间的同票 IRQ47 也覆盖截止点。两轮末代分别保留 8/46 和 8/84 条失败票据，第一代没有该前缀。
+
+现有 `PUBLISH_ATOMIC` 的历史固定四轮对照已显示 T 方向的 SELECT 增量可大于 PUBLISH 降幅。本轮证据把主要排查段收敛到产生后进入适配器以及取钟观测之前的调度，继续使用原收集截止、r1、2 ms、缓存、credit 和两次正式启停。IRQ 覆盖只给出同期墙钟证据。本轮未把额外 RX 入口或 IRQ 内的单个函数定为总体差额的根因。
+
+以下复算只读文件，派生结果在 `artifacts/ws63-audio/tx-expiry-cutoff-review-20261206/`。两轮原媒体判据仍为 FAIL。
+
+```sh
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/source_distribution_evidence.py \
+  artifacts/ws63-audio/control-rx-after-llcp-g305-20261206 \
+  --tx-expiry --budget-partition --preclaim --body-preparation --replay-current \
+  --output /tmp/ws63-tx-expiry-review.json
+```

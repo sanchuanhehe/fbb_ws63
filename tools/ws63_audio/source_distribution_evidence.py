@@ -439,6 +439,84 @@ def critical_path(timing):
         full_population=False,CPU_bound=False,physical_bound_verified=False,causation_proven=False,full_acceptance=False)
 
 
+def tx_expiry_observation(formal,timing):
+    """Reconcile local expiry counters and separately locate the saved cutoff crossings."""
+    cycles=[];samples=[];errors=[]
+    try:
+        archive=formal['stopped_tx_reject_archive']
+        receipt=timing['receipt']
+        frontier=timing['native_tx_frontier']
+        costs=timing['rejected_tx_cost']
+        fresh=receipt['selection_freshness']
+        if any(q.get('observation_pass') is not True for q in (archive,receipt,frontier,costs,fresh)):
+            raise ValueError('original STOP, receipt, freshness and rejected ticket readers must pass')
+        stopped=archive['records'];last=stopped[-1];summary=receipt['record'];check=fresh['record']
+        scope=frontier['scope_record']
+        keys=('attempts','assigned','accepted','rejected','entry_late','clock_late')
+        owner=(last['parent'],last['generation'])
+        if (len(stopped)!=2 or [row['index'] for row in stopped]!=[0,1] or stopped[0]['parent']!=owner[0] or
+            stopped[0]['generation']>=owner[1] or owner!=(summary['parent'],summary['stream']) or
+            owner!=(check['parent'],check['stream']) or owner!=(scope['generation'],scope['source_generation']) or
+            any(last[k]!=summary[k] for k in keys)):
+            raise ValueError('STOP and last stream receipt populations differ')
+        for row in stopped:
+            freshness=check['late'] if row is last else None
+            known=row['entry_late']+row['clock_late']+(freshness or 0)
+            if known>min(row['select'],row['expired']):
+                raise ValueError('known selection expiry causes exceed the STOP population')
+            # Stage/result counters are marginals. Only a single-result
+            # population gives an exact crossing for every stage.
+            all_expired=row['expired']==row['rejected']
+            cycles.append(dict(index=row['index'],parent=row['parent'],generation=row['generation'],
+                total_rejected=row['rejected'],expired=row['expired'],entry_late=row['entry_late'],
+                clock_late=row['clock_late'],selection_freshness_late=freshness,
+                selection_expired=row['select'] if all_expired else None,
+                selection_remaining=row['select']-known if all_expired else None,
+                publish_expired=row['publish'] if all_expired else None))
+        saved=[q for q in receipt['samples'] if q['record']['kind']==1]
+        native=frontier['samples'];cost=costs['records']
+        if (len(saved)!=len(native) or len(saved)!=len(cost) or scope['rejected']!=last['rejected'] or
+                scope['omitted']+len(saved)!=last['rejected']):
+            raise ValueError('same rejected prefix and complete last population required')
+        for q,signed,budget in zip(saved,native,cost):
+            r=q['record'];a=signed['rejection'];e=signed['frontier'];ticket=r['ticket']
+            if ((r['parent'],r['stream'])!=owner or (a['generation'],a['source_generation'])!=owner or
+                (r['slot'],ticket,r['result'],r['observed_us'])!=(a['slot'],a['ticket'],a['result'],a['observed_us']) or
+                (e['generation'],e['source_generation'],e['slot'],e['ticket'])!=(*owner,r['slot'],ticket) or
+                budget['ticket']!=ticket):
+                raise ValueError('rejected prefix owner, slot, ticket or clock mismatch')
+            if r['result']!=-8:
+                continue
+            points={};first=None;cutoff=r['cutoff_us'] if r['assigned'] else None
+            n=signed['native']
+            if cutoff is not None:
+                points=dict(claim_complete=r['after_us'],clock_observed=r['observed_us'],selection_done=e['selected_us'])
+                if n['valid']:
+                    points.update((k,n[k]) for k in ('enter_us','locked_us','eligible_us','copied_us','published_us') if n[k])
+                clocks=list(points.values())
+                if any(x>y for x,y in zip(clocks,clocks[1:])):
+                    raise ValueError('unordered rejected timing boundaries')
+                first=next((k for k,t in points.items() if t>cutoff),None)
+            residence=None
+            if budget['measured'] and cutoff is not None:
+                residence={}
+                for field in ('maximum','task'):
+                    interval=budget[field]
+                    if (interval['parent'],interval['generation'],interval['ticket'])!=(*owner,ticket):
+                        raise ValueError('residence owner mismatch')
+                    residence[field]=dict(begin_us=interval['begin_us'],end_us=interval['end_us'],
+                        number=interval['number'],covers_cutoff=interval['begin_us']<=cutoff<interval['end_us'])
+            samples.append(dict(parent=owner[0],stream=owner[1],ticket=ticket,stage=a['stage'],
+                receipt_classification=q['classification'],native_classification=signed['native_classification'],
+                cutoff_us=cutoff,first_past_collection_cutoff=first,
+                offsets_us={k:t-cutoff for k,t in points.items()},residence=residence))
+    except (KeyError,IndexError,TypeError,ValueError) as error:
+        errors.append(str(error))
+    return dict(cycles=cycles,samples=samples,errors=errors,observation_pass=not errors,
+        scope='STOP counter populations and last stream bounded local cutoff crossings',
+        per_packet_full_population=False,CPU_bound=False,RF_proven=False,full_acceptance=False)
+
+
 def preclaim_observation(path,dispatch,arm,trace=None,scheduler=None):
     """Locate the first sampled crossing of the same ticket's collection cutoff."""
     rows=[];errors=[]
@@ -710,6 +788,7 @@ def main():
     p.add_argument('--budget-partition',action='store_true',help='also join complete per-STOP source/core population sums;no new budget or quality verdict')
     p.add_argument('--preclaim',action='store_true',help='join the retained same-ticket core dispatch and timer witnesses to the original collection cutoff')
     p.add_argument('--body-preparation',action='store_true',help='require and join the same-ticket prepared BODY boundary and TX collector')
+    p.add_argument('--tx-expiry',action='store_true',help='join STOP counters and same-ticket local collection cutoff crossings')
     p.add_argument('--replay-current',action='store_true',
         help='verify original replay with the frozen reader, then report joins using the current reader')
     args=p.parse_args()
@@ -748,6 +827,7 @@ def main():
             build_manifest_sha256=b['build_manifest_sha256'],selection=b['selection'],
             source_actual_spans_us=[s['actual_source_span_us'] for s in b['formal']['streams']],critical_path=q)
         if args.budget_partition:boards[serial]['budget_partition']=budget_partition(b['formal'])
+        if args.tx_expiry:boards[serial]['tx_expiry']=tx_expiry_observation(b['formal'],b['timing'])
         if args.preclaim or args.body_preparation:
             from secure_pcm_evidence import campaign_boot_epoch
             raw,selection=campaign_boot_epoch(folder/(serial+'.uart.bin'),folder/'campaign.json',b['node']-1)
@@ -781,6 +861,7 @@ def main():
             for r in b['residency_bounds'] if r['measured'])
     if args.preclaim:out['observation_pass'] &= all(b['preclaim']['observation_pass'] for b in boards.values())
     if args.body_preparation:out['observation_pass'] &= all(b['body_preparation']['observation_pass'] for b in boards.values())
+    if args.tx_expiry:out['observation_pass'] &= all(b['tx_expiry']['observation_pass'] for b in boards.values())
     if args.replay_current:
         out.update(join_reader='current',current_observer_pass=result['pass'],
             current_reader_board_checks={sn:dict(b['checks']) for sn,b in result['boards'].items()})

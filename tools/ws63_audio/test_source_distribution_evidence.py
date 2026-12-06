@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
-from source_distribution_evidence import observation,policy,critical_path,preclaim_observation,irq_custody,body_preparation_observation
+from source_distribution_evidence import (observation,policy,critical_path,preclaim_observation,irq_custody,
+                                          body_preparation_observation,tx_expiry_observation)
 from pcm_profile import periodic_body_capture_profile
 from test_source_handoff import selected
 
@@ -59,6 +60,56 @@ class BodyPreparationTests(unittest.TestCase):
         for raw in (good,good+late+late,good+late.replace(b'ticket=6',b'ticket=5'),
                     good+late.replace(b'prepared_us=400',b'prepared_us=601')):
             self.assertFalse(body_preparation_observation(raw,timing)['observation_pass'])
+
+
+class TxExpiryTests(unittest.TestCase):
+    def fixture(self):
+        stopped=dict(parent=7,generation=2,index=1,attempts=10,assigned=10,accepted=4,rejected=6,
+                     entry_late=2,clock_late=1,select=4,publish=2,expired=6)
+        scope=dict(stopped,stream=2)
+        formal=dict(stopped_tx_reject_archive=dict(observation_pass=True,
+                     records=[dict(stopped,index=0,generation=1,expired=5),stopped]))
+        r=dict(parent=7,stream=2,kind=1,slot=0,ticket=55,result=-8,assigned=1,after_us=171,
+               observed_us=180,cutoff_us=200)
+        a=dict(generation=7,source_generation=2,slot=0,ticket=55,result=-8,observed_us=180,stage=3)
+        e=dict(generation=7,source_generation=2,slot=0,ticket=55,selected_us=200)
+        n=dict(valid=1,enter_us=230,locked_us=231,eligible_us=244,copied_us=0,published_us=0)
+        m=dict(parent=7,generation=2,ticket=55,number=47,begin_us=200,end_us=220)
+        timing=dict(receipt=dict(observation_pass=True,record=scope,
+                    selection_freshness=dict(observation_pass=True,record=dict(parent=7,stream=2,late=1)),
+                    samples=[dict(record=r,classification='NATIVE_OR_LATER_REFUSAL')]),
+                    native_tx_frontier=dict(observation_pass=True,
+                    scope_record=dict(generation=7,source_generation=2,rejected=6,omitted=5),
+                    samples=[dict(rejection=a,frontier=e,native=n,native_classification='WINDOW_PASSED_BY_ENTRY_OBSERVATION')]),
+                    rejected_tx_cost=dict(observation_pass=True,records=[dict(ticket=55,measured=True,
+                    maximum=m,task=dict(m,number=6,begin_us=220,end_us=230))]))
+        return formal,timing
+
+    def test_stage_marginals_and_strict_first_crossing(self):
+        formal,timing=self.fixture()
+        out=tx_expiry_observation(formal,timing)
+        self.assertTrue(out['observation_pass'],out)
+        first,last=out['cycles']
+        self.assertIsNone(first['publish_expired'])
+        self.assertIsNone(first['selection_freshness_late'])
+        self.assertEqual((last['selection_expired'],last['selection_remaining'],last['publish_expired']),(4,0,2))
+        sample,=out['samples']
+        self.assertEqual(sample['first_past_collection_cutoff'],'enter_us')
+        self.assertEqual(sample['offsets_us']['selection_done'],0)
+        self.assertTrue(sample['residence']['maximum']['covers_cutoff'])
+        self.assertFalse(sample['residence']['task']['covers_cutoff'])
+
+    def test_stale_or_incomplete_evidence_fails_and_unmeasured_is_explicit(self):
+        formal,timing=self.fixture()
+        timing['rejected_tx_cost']['records'][0]['measured']=False
+        self.assertIsNone(tx_expiry_observation(formal,timing)['samples'][0]['residence'])
+        for section in ('duplicate_owner','bad_time','bad_count','bad_scope'):
+            a,b=copy.deepcopy((formal,timing))
+            if section=='duplicate_owner':b['native_tx_frontier']['samples'][0]['frontier']['ticket']=56
+            if section=='bad_time':b['native_tx_frontier']['samples'][0]['frontier']['selected_us']=240
+            if section=='bad_count':a['stopped_tx_reject_archive']['records'][1]['select']=1
+            if section=='bad_scope':b['native_tx_frontier']['scope_record']['omitted']=0
+            self.assertFalse(tx_expiry_observation(a,b)['observation_pass'],section)
 
 
 class SourceDistributionTests(unittest.TestCase):
