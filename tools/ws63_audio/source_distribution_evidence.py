@@ -899,9 +899,17 @@ def main():
         raise ValueError('two original board identities required')
     boards={}
     for serial,b in result['boards'].items():
-        if policy(manifest['expected_boards'][serial])!=1:raise ValueError('explicit source distribution1 campaign required')
-        q=critical_path(b['timing'])
         expected=manifest['expected_boards'][serial]
+        if policy(expected)!=1:raise ValueError('explicit source distribution1 campaign required')
+        if b.get('observation_pass') is False and isinstance(b.get('error'),str) and ('timing' not in b or 'formal' not in b):
+            # The original observer can stop before opening a boot or before
+            # deriving formal timing. Do not join another boot's timing or
+            # turn an absent source witness into a zero-length source window.
+            boards[serial]=dict(node=b['node'],build=expected['build'],image_sha256=expected['image_sha256'],
+                selection=b.get('selection'),observer_error=b['error'],source_actual_spans_us=None,
+                critical_path=dict(observation_pass=False,records=[],errors=[b['error']]))
+            continue
+        q=critical_path(b['timing'])
         boards[serial]=dict(node=b['node'],native_role=b['role'],build=expected['build'],image_sha256=expected['image_sha256'],
             build_manifest_sha256=b['build_manifest_sha256'],selection=b['selection'],
             source_actual_spans_us=[s['actual_source_span_us'] for s in b['formal']['streams']],critical_path=q)
@@ -936,16 +944,15 @@ def main():
         new_hardware_rounds=0,full_acceptance=False,goal_complete=False)
     if args.budget_partition:
         out['version']=2
-        out['observation_pass'] &= all(b['budget_partition']['observation_pass'] for b in boards.values())
         out['observation_pass'] &= all(r['bounds'].get('available') is True for b in boards.values()
-            for r in b['residency_bounds'] if r['measured'])
-    if args.preclaim:out['observation_pass'] &= all(b['preclaim']['observation_pass'] for b in boards.values())
-    if args.body_preparation:out['observation_pass'] &= all(b['body_preparation']['observation_pass'] for b in boards.values())
-    if args.tx_expiry:out['observation_pass'] &= all(b['tx_expiry']['observation_pass'] for b in boards.values())
-    if args.rx_expiry:out['observation_pass'] &= all(b['rx_expiry']['observation_pass'] for b in boards.values())
+            for r in b.get('residency_bounds',()) if r['measured'])
+    for key in ('budget_partition','preclaim','body_preparation','tx_expiry','rx_expiry'):
+        if getattr(args,key):
+            out['observation_pass'] &= all(b.get(key,{}).get('observation_pass') is True for b in boards.values())
     if args.replay_current:
         out.update(join_reader='current',current_observer_pass=result['pass'],
-            current_reader_board_checks={sn:dict(b['checks']) for sn,b in result['boards'].items()})
+            current_reader_board_checks={sn:dict(b.get('checks',{})) if 'observer_error' in boards[sn]
+                else dict(b['checks']) for sn,b in result['boards'].items()})
     with args.output.open('x') as f:json.dump(out,f,indent=2);f.write('\n')
     print(json.dumps(dict(output=str(args.output),observation_pass=out['observation_pass'],original_quality_pass=original['pass'],
         joined=sum(len(b['critical_path']['records']) for b in boards.values()))))

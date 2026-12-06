@@ -360,6 +360,36 @@ class CriticalSourcePathTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'two original board'):main()
                 self.assertFalse(output.exists())
 
+    def test_incomplete_boot_keeps_original_failure_with_unknown_source_extent(self):
+        from source_distribution_evidence import main
+        policy=dict(pcm_source_distribution_version=1,pcm_body_restart_version=1,
+            pcm_relay_source_version=1,pcm_post_phase_version=1,pcm_source_job_version=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);output=root/'derived.json'
+            original={'pass':False,'boards':{
+                'A':dict(node=1,observation_pass=False,error='one PCM/control boot required after reset'),
+                'B':dict(node=2,observation_pass=False,error='exact immutable first TX/RX captures required',
+                    selection=dict(selected_sha256='retained'))}}
+            # Exercise the subprocess path with an immutable fixture reader.
+            tool=root/'service_timing_evidence.py'
+            tool.write_text('def periodic_body_capture(folder):\n    return '+repr(original)+'\n')
+            manifest=dict(periodic_observer_tools={tool.name:hashlib.sha256(tool.read_bytes()).hexdigest()},
+                expected_boards={s:dict(policy,build='fixture',image_sha256='0'*64) for s in ('A','B')})
+            (root/'campaign.json').write_text(json.dumps(manifest))
+            (root/'control-result.json').write_text(json.dumps(original))
+            argv=['source_distribution_evidence',str(root),'--output',str(output),'--replay-current',
+                  '--rx-expiry','--tx-expiry','--budget-partition','--preclaim','--body-preparation']
+            with patch('sys.argv',argv),patch('service_timing_evidence.periodic_body_capture',return_value=original):
+                self.assertEqual(main(),1)
+            report=json.loads(output.read_text())
+            self.assertTrue(report['original_observer_replay_identical'])
+            self.assertFalse(report['original_quality_pass'])
+            self.assertFalse(report['observation_pass'])
+            self.assertIsNone(report['boards']['A']['source_actual_spans_us'])
+            self.assertEqual(report['boards']['B']['selection']['selected_sha256'],'retained')
+            self.assertEqual(report['boards']['B']['observer_error'],original['boards']['B']['error'])
+            self.assertEqual(report['boards']['B']['critical_path']['records'],[])
+
 
 
 

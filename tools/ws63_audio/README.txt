@@ -9761,6 +9761,11 @@ source_distribution_evidence.py CAMPAIGN --body-preparation --replay-current
 --output NEW.json to join the stamp to the receipt, clock observation, cutoff
 and the same ticket's IRQ and task brackets. It requires the raw UART and
 frozen evidence, writes a new JSON report, and uses no board or reset.
+If the frozen campaign reader stops at a board error before formal source
+timing exists, the join emits that error for the board and exits 1. The
+source span stays unknown. Use a separate identity-bound fault capture for
+recoverable counters. Failure output still requires an unchanged observer
+replay and never reports a successful timing join for that board.
 
 For the retained secure BODY profile above, add --pcm-source-timer to arm
 the absolute source and the Host RX/sink deadlines independently on two
