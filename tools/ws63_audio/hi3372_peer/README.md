@@ -551,6 +551,8 @@ bmic 的 `vendor_tx_boundaries` 按固定镜像的参数设置指令和 ROM 符�
 
 带 B0/B2 排程对照的冻结候选另输出 `open.vendor_radio`。输入仍是同轮构建身份、方格快照和 309 UART。读者独立解码 PDU 容量、槽参数、逻辑身份及候选图，并报告 309 走到的比较阶段。条件匹配保留与真实安装、READY 和 RELEASE 各自独立的结果。离线复现使用同一 `compare_native_parent.py "$trial"`。固定镜像字段证据在 `audit_controller_open.py` 的 `profiles.bmic.vendor_radio`。两个工具均只读文件。
 
+对于计划指定的方格首建写入点 `0x54f64`，同一离线读者在 `open.vendor_phase_writer` 核对断点、恢复回执、30 位生成算式、原厂成员身份和 309 实际 B2。所需输入是同轮 `observed-3372/normal-restart.log`、已有退场快照及 309 UART 与读回回执。允许仅记录到原厂写入及 309 接收，时间投影、安装和正式 OPEN 继续分别验收。该轮冻结 Tcl 只用于已核对活动状态的两板，会复位两板并短暂停住方格蓝牙核，软件将恢复探针和运行态。离线工具无需探针及串口。
+
 加 `--include-xts` 时也检查 microphone SDK 附带的固定 XTS 测试镜像。按其已核对的加载基址解析，VMA 保持原值。此选项仅生成离线对比，部署规则无变化。
 
 加 `--feature-snapshot` 可读入已有的 bmic `0x0403` 实板证据目录。工具校验 `result.json`、原始 `local-features.bin` 和 `bt-live-code-info.bin`，再把原始完成中的 10 B 与各加载镜像 VMA `0x550` 的候选数据逐字节比较。输出分别给出原始 HCI 完成、装机 bmic 的标准角色位、各静态镜像的地址与文件偏移。运行态角色位仅适用于已实读的 bmic 镜像。此命令不连接、复位或烧录设备。

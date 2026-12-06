@@ -684,6 +684,58 @@ def inspect_vendor_instant(log, opening):
                 proposal_instant=int(row['instant']))
 
 
+def inspect_vendor_phase_writer(log, opening):
+    """Join stock writer arithmetic to the protected B2 without equating clock domains."""
+    lines = log.splitlines()
+    observed = [line for line in lines if line.startswith(b'BCPU_VENDOR_PHASE ')]
+    cleanup = [line for line in lines if line.startswith(b'BCPU_TRACE cleanup=')]
+    completions = [line for line in lines if line.startswith(b'BCPU_TRACE result=')]
+    brackets = [line for line in lines if line.startswith(b'BCPU_TRACE hit_to_running_host_ms=')]
+    result = dict(confirmed=False, outcome='vendor_phase_writer_unobserved', scope='halted-initiator-instant-store')
+    if not observed:
+        return result
+    if (len(observed) != 1 or cleanup != [b'BCPU_TRACE cleanup=running'] or len(completions) != 1 or
+            len(brackets) != 1 or not completions[0].startswith(b'BCPU_TRACE result=0 ') or
+            not lines.index(observed[0]) < lines.index(cleanup[0]) < lines.index(brackets[0]) < lines.index(completions[0])):
+        return dict(result, outcome='vendor_phase_probe_incomplete')
+    sample = re.fullmatch(rb'BCPU_VENDOR_PHASE version=1 pc=0x54f64 slot=(\d{1,2}) base=(\d{1,10}) '
+                          rb'instant=(\d{1,10}) group_base=(\d{1,10}) slot92=([0-9a-f]{8}) '
+                          rb'slot100=([0-9a-f]{8}) group_word=([0-9a-f]{8}) identity_word=([0-9a-f]{8})',
+                          observed[0])
+    bracket = re.fullmatch(rb'BCPU_TRACE hit_to_running_host_ms=(\d{1,8})', brackets[0])
+    if not sample or not bracket:
+        return dict(result, outcome='vendor_phase_probe_malformed')
+    slot, base, instant, group_base = map(int, sample.groups()[:4])
+    offset_word, phase_word, group, identity = (bytes.fromhex(field.decode()) for field in sample.groups()[4:])
+    offset, phase = int.from_bytes(offset_word[:2], 'little'), int.from_bytes(phase_word[:2], 'little')
+    parent, member = int.from_bytes(identity[:2], 'little'), int.from_bytes(identity[2:], 'little')
+    result.update(parent=parent, member_index=member, slot=slot, label=group[3], stock_base=base,
+                  stock_instant=instant, stock_group_base_raw=group_base, writer_phase_ticks=phase,
+                  writer_offset_ticks=offset, hit_to_running_host_ms=int(bracket[1]))
+    mask = (1 << 30) - 1
+    if max(base, instant) > mask or group_base > 0xffffffff or slot != 0:
+        return dict(result, outcome='vendor_phase_probe_out_of_range')
+    if ((base + phase) & mask) != instant or ((instant - offset) & mask) != (group_base & mask):
+        return dict(result, outcome='vendor_phase_writer_arithmetic_mismatch')
+    stock = opening['member']
+    context = opening.get('vendor_context', {})
+    if not (opening.get('label_before_create') and context.get('confirmed') and stock.get('initialized') and
+            0xa0 + member == stock['handle'] and parent == stock['connection'] and
+            group[0] == slot and group[3] == stock['label']):
+        return dict(result, outcome='vendor_phase_member_identity_unverified')
+    row = context['records'][0]
+    if (int(row['group']), int(row['label']), int(row['member']), int(row['instant'])) != (
+            stock['set'], stock['label'], slot, instant):
+        return dict(result, outcome='vendor_phase_proposal_identity_unverified')
+    result.update(confirmed=True, outcome='vendor_phase_writer_matched_proposal')
+    radio = opening.get('vendor_radio', {})
+    if radio.get('confirmed') and radio['stage'] >= 4:
+        result['ws63_parent_relative_phase_us'] = int(radio['maps'][0]['phase_us'])
+        result['ws63_conditional_stage'] = radio['stage']
+        result['ws63_conditional_result'] = radio['result']
+    return result
+
+
 def inspect_peer_features(uart, station):
     scopes = ws63_events(uart, 'QUERY_FEATURE_RX_SCOPE')
     rows = ws63_events(uart, 'QUERY_FEATURE_RX')
@@ -795,12 +847,15 @@ def review(trial):
                         result['open'].update(confirmed=False, outcome=status['outcome'])
         if 'debugger_address' in plan:
             snapshot = json.loads((fangge/'result.json').read_text())
-            if (plan['debugger_address'] != '0x54dac' or signed != VENDOR_OPEN_CAPTURE_SIGNED or
-                    pair != FANGGE_VENDOR_CONTEXT_PAIR or snapshot.get('bcpu_status_window') is not True or
+            diagnostics = {'0x54dac': (FANGGE_VENDOR_CONTEXT_PAIR, 'vendor_instant', inspect_vendor_instant),
+                           '0x54f64': (FANGGE_VENDOR_RADIO_PAIR, 'vendor_phase_writer', inspect_vendor_phase_writer)}
+            diagnostic = diagnostics.get(plan['debugger_address'])
+            if (not diagnostic or signed != VENDOR_OPEN_CAPTURE_SIGNED or pair != diagnostic[0] or
+                    snapshot.get('bcpu_status_window') is not True or
                     snapshot.get('hi3372_signed_sha256') != signed or snapshot.get('boot_exit') != 0 or
                     snapshot.get('snapshot_exit') != 0):
-                raise ValueError('vendor instant probe requires the pinned running control pair and capture')
-            result['open']['vendor_instant'] = inspect_vendor_instant(
+                raise ValueError('vendor debugger witness requires the pinned running control pair and capture')
+            result['open'][diagnostic[1]] = diagnostic[2](
                 (fangge/'normal-restart.log').read_bytes(), result['open'])
     if not audio['confirmed']:
         if with_auth:

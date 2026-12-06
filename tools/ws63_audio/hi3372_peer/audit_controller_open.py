@@ -548,10 +548,16 @@ def inspect_bmic_vendor_radio(image):
         if image.read(addr, len(code)) != code:
             raise ValueError(f'unverified bmic vendor radio field at {addr:#x}')
     instant_witnesses = {
+        0x33cbe: 'ed3daa892285eff0ccf42a8913f5e40fb1458b8104019d4509448b0105022e84eff02cbf83a5491b0329c9008dc10396c9048a29329401cd03a609098c4d6364b600089429a0918df715a4c42e8483a409062090eff06cbf779984c42b65097c',
+        0x527d8: 'b1c92e84814993040505130ad007',
+        0x52828: '5dfc11a081494e85',
+        0x5298e: '8345944f239ba4044a85e618353d239ea40423920406',
+        0x53502: '5a85ef10903025e11145d531',
         0x54e32: '40993284ae84453583c5444f0317e4025059abf5b44c8396c5053305d70019ca5a2a28926379e600ac452e952892e36ee6fe11a00147198d09462890',
         0x54f0e: 'c09aae8489453689328aaa89efe0fdd92a8603c5',
         0x54f4e: 'ab752a4d83d6450603d7c505b2963387e640abe6067cb4d1ab66077c74c5',
         0x54f7e: '7845b7050020b7060040b307e640abe7077c63f7f500b307c740abe7077cfc8ffd160ba907010059b307e400b304f640f58c63f695003387c740758ff88c33f7d7008bb9f401ab752a4d83d7c5053e97f98e0357ca4fb4d1',
+        0x5501a: '6d39ef02d05013068002ef02b04f8145032a0500231e544f0305ea04a3010450230aa44e',
         0x5505a: '8344444f5685a2855286f933ab75944c2286a6862392a5065685d285613d',
         0x6ae0a: 'ab76d54cb45213d406015b83d740a0a313d48601a182a0b394b3',
     }
@@ -571,7 +577,11 @@ def inspect_bmic_vendor_radio(image):
                                           tx_load=0x6ae0e, tx_construct=0x5500c,
                                           tx_phase_helper=0x54e32, tx_phase_store=0x5506e,
                                           tx_phase_offset=100, tx_scheduler_input=0x54f1a,
-                                          tx_instant_stores=[0x54f64, 0x54fd4]))
+                                          tx_instant_stores=[0x54f64, 0x54fd4],
+                                          tx_basis=dict(helper=0x33cb8, event_word=12, link_word=96,
+                                                        multiply_add=0x33d16, modulo_bits=30),
+                                          tx_member_part=dict(helper=0x527d6, zero_index_branch=0x527d8,
+                                                              store=0x5299c, offset=92)))
 
 
 def audit_profile(root, profile):

@@ -5,7 +5,8 @@ from unittest.mock import patch
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_context,
-                                   inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_radio,
+                                   inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_writer,
+                                   inspect_vendor_radio,
                                    labels_before_create, main,
                                    native_command_result,
                                    standard_create_status)
@@ -33,6 +34,30 @@ class TestNativeParent(unittest.TestCase):
                 self.assertFalse(inspect_vendor_instant(data, opening)['confirmed'])
         changed = dict(opening, vendor_context=dict(confirmed=False))
         self.assertFalse(inspect_vendor_instant(probe, changed)['confirmed'])
+
+    def test_vendor_phase_writer_requires_stock_arithmetic_wire_identity_and_cleanup(self):
+        opening = dict(confirmed=False, label_before_create=True,
+                       member=dict(initialized=True, handle=0xa2, connection=1, set=8, label=0),
+                       vendor_context=dict(confirmed=True, records=[dict(group='8', label='0', member='0', instant='2')]),
+                       vendor_radio=dict(confirmed=True, stage=4, result=-13, maps=[dict(phase_us='500')]))
+        probe = (b'BCPU_VENDOR_PHASE version=1 pc=0x54f64 slot=0 base=1073741822 instant=2 group_base=1 '
+                 b'slot92=01000000 slot100=04000000 group_word=00000000 identity_word=01000200\n'
+                 b'BCPU_TRACE cleanup=running\nBCPU_TRACE hit_to_running_host_ms=24\nBCPU_TRACE result=0 detail={}\n')
+        result = inspect_vendor_phase_writer(probe, opening)
+        self.assertTrue(result['confirmed'])
+        self.assertEqual(result['writer_phase_ticks'], 4)
+        self.assertEqual(result['ws63_parent_relative_phase_us'], 500)
+        self.assertFalse(opening['confirmed'])
+        for changed in (probe+probe, probe.replace(b'cleanup=running', b'cleanup=failed'),
+                        probe.replace(b'identity_word=01000200', b'identity_word=01000300'),
+                        probe.replace(b'slot100=0400', b'slot100=0500'),
+                        probe.replace(b'group_base=1', b'group_base=2'),
+                        probe.replace(b'base=1073741822', b'base=1073741824')):
+            self.assertFalse(inspect_vendor_phase_writer(changed, opening)['confirmed'])
+        other = dict(opening, vendor_context=dict(confirmed=True, records=[
+            dict(group='8', label='0', member='0', instant='3')]))
+        self.assertEqual(inspect_vendor_phase_writer(probe, other)['outcome'],
+                         'vendor_phase_proposal_identity_unverified')
 
     def test_command_line_open_gate_requires_a_confirmed_standard_group(self):
         for opcode, confirmed, standard, expected in (
