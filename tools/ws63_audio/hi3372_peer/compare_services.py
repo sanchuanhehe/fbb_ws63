@@ -6,8 +6,9 @@ from pathlib import Path
 import re
 
 from compare_discovery import compare
-from coupler_rf import FANGGE_ADDRESS_ISOLATED_309, FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR
-from observe_3372 import ISOLATED_ADDRESS_IMAGES
+from coupler_rf import (FANGGE_ADDRESS_ISOLATED_309, FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR,
+                        FANGGE_VENDOR_OPEN_CAPTURE_PAIR)
+from observe_3372 import ISOLATED_ADDRESS_IMAGES, VENDOR_OPEN_CAPTURE_SIGNED
 from read_connection import decode, decode_services
 
 UNSET = 0xffffffff
@@ -263,7 +264,10 @@ def summarize(trial, expected_image=SERVICE_IMAGE):
         raise ValueError("announcement marker does not identify this recorded observation window")
     isolated = expected_image in ISOLATED_ADDRESS_IMAGES
     installed_pair = (identity["image"], identity["package_sha256"])
-    if isolated != (installed_pair in (FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR)):
+    capture = installed_pair == FANGGE_VENDOR_OPEN_CAPTURE_PAIR
+    if capture != (expected_image == VENDOR_OPEN_CAPTURE_SIGNED):
+        raise ValueError("vendor OPEN capture requires both frozen applications")
+    if isolated != (capture or installed_pair in (FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR)):
         raise ValueError("both sides must match the isolated 309 address trial")
     address = FANGGE_ADDRESS_ISOLATED_309 if isolated else PEER
     scan = compare(uart, sreceipt, raw["discovery"], expected_address=address)
