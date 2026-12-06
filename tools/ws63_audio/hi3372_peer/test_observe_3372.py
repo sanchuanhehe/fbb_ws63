@@ -10,6 +10,24 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def test_stock_acb_offset_requires_matching_completion_and_native_retirement(self):
+        body = bytes.fromhex('0bfc0100')
+
+        def receipt(ready, retirement, ingress=body):
+            def sample(reason, data):
+                return struct.pack('<IIII12s', int(bool(data)), reason, len(data), int(bool(data)), data)
+            return struct.pack('<12I28s28s11sx', 0x314f4241, 1, 116, 40, 0, 1, 1, 1, 0,
+                               1 if ready else 50, ready, 0, sample(2, ingress), sample(0, retirement),
+                               bytes.fromhex('a10bfc0600050128000000'))
+
+        self.assertTrue(o.native_acb_offset_record(receipt(1, body))['confirmed'])
+        self.assertFalse(o.native_acb_offset_record(receipt(0, body))['confirmed'])
+        self.assertFalse(o.native_acb_offset_record(receipt(0, b''))['confirmed'])
+        with self.assertRaisesRegex(ValueError, 'opened without a complete result'):
+            o.native_acb_offset_record(receipt(1, b''))
+        with self.assertRaisesRegex(ValueError, 'opened without a complete result'):
+            o.native_acb_offset_record(receipt(1, body, bytes.fromhex('0bfc010f')))
+
     def test_local_feature_witness_rejects_unknown_controller_and_short_application(self):
         offset = o.CODE_INFO.start
         application = bytes(offset) + struct.pack('<I', 0x4b0f2d2d) + b'A' * 68

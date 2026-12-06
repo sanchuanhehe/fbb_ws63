@@ -59,7 +59,11 @@ VENDOR_ADDRESS_ISOLATED_ELF = 'de3ef578541baf514f0980561da519f538d6b7ed5f9543bd0
 VENDOR_ADDRESS_ISOLATED_SIGNED = '33b3971a47d6a27da318b56fe980b30fd7b329293079c2ec2ee06b501ecbe294'
 VENDOR_OPEN_CAPTURE_ELF = '1a74e9e8cbb743f8aa01a6a0eb18b514daf4c8d276474f5bd6a8416c97e74a81'
 VENDOR_OPEN_CAPTURE_SIGNED = '826e0f2dc2289dc9ee216bff3dad2341e3fccea2a64062e66a6898b6eb249508'
-ISOLATED_ADDRESS_IMAGES = (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED)
+STOCK_ACB_OFFSET_ELF = 'a2511809f7ff5f610484c06af9939af13577a66ca7efdf31f9a20adac252dc6a'
+STOCK_ACB_OFFSET_SIGNED = '5daa8f32dcb4ef5903d64edd0bf707e2c14d17c8e1275cc1fa1b3ba65f2b0758'
+STOCK_ACB_OFFSET_LAYOUT = 'stock-acb-offset'
+ISOLATED_ADDRESS_IMAGES = (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLATED_SIGNED,
+                           VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED)
 NATIVE_OPEN_ELF = 'db7a80a8c99f0dc57162d20fa76865aa622f541c1508c67dedb524151d95ea7e'
 NATIVE_OPEN_SIGNED = '6ea3775c360a6ff93ee5cc596f15506245b2ed60c8075b52cdcc9273fec83e43'
 NATIVE_MEMBER_HCI_ELF = '1b0842e9fc6aafc20abd45d7111ecf9836a2f05fa8a43c361b6c63fc7f3ba056'
@@ -83,14 +87,15 @@ BMIC_CONTROLLER = (ROOT.parent / 'hi3372/headset/interim_binary/socmn2/bt'
 CODE_INFO = slice(0x100, 0x148)
 NATIVE_INCOMING_IMAGES = (NATIVE_INCOMING_SIGNED, NATIVE_INCOMING_PAIR_OWNER_SIGNED)
 NATIVE_MEMBER_LABEL_IMAGES = (NATIVE_MEMBER_LABEL_SIGNED, NATIVE_MEMBER_LABEL_ABI_SIGNED,
-                              NATIVE_MEMBER_STANDARD_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED)
+                              NATIVE_MEMBER_STANDARD_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED)
 NATIVE_MEMBER_TRACE_IMAGES = (NATIVE_MEMBER_HCI_SIGNED, *NATIVE_MEMBER_LABEL_IMAGES)
 NATIVE_OPEN_IMAGES = (NATIVE_OPEN_SIGNED, *NATIVE_MEMBER_TRACE_IMAGES, *NATIVE_INCOMING_IMAGES)
 CONTROLLER_CROSS_IMAGES = (NATIVE_CONTROLLER_CROSS_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED)
 CONTROLLER_IMAGES = (NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NATIVE_CONTROLLER_RESULT_SIGNED,
                      *CONTROLLER_CROSS_IMAGES, NATIVE_CONTROLLER_FIXED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
                      *ISOLATED_ADDRESS_IMAGES, NATIVE_OPEN_SIGNED, *NATIVE_MEMBER_TRACE_IMAGES)
-NATIVE_OPEN_LAYOUTS = ('native-open', 'native-member-hci', 'native-member-label', 'native-member-standard')
+NATIVE_OPEN_LAYOUTS = ('native-open', 'native-member-hci', 'native-member-label', 'native-member-standard',
+                       STOCK_ACB_OFFSET_LAYOUT)
 CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result', 'native-controller-transport',
                       'native-controller-fixed', 'standard-controller-fixed', *NATIVE_OPEN_LAYOUTS)
 DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', NATIVE_INCOMING_LAYOUT, *CONTROLLER_LAYOUTS)
@@ -210,6 +215,10 @@ def service_release(elf):
         return ServiceRelease('native-member-label', VENDOR_OPEN_CAPTURE_SIGNED, 1167856,
             '8255b8e0b1d1626d96ed9ea4f650a9d8d3e39cc0cc398b1feb05cecde4e54ade',
             '678e5428e87d4bbbe19c587ab3b4257b5f82f4a563a4375edfd8bc1b1ca8cd50', 0x11e000)
+    if identity == STOCK_ACB_OFFSET_ELF:
+        return ServiceRelease(STOCK_ACB_OFFSET_LAYOUT, STOCK_ACB_OFFSET_SIGNED, 1168656,
+            '678e5428e87d4bbbe19c587ab3b4257b5f82f4a563a4375edfd8bc1b1ca8cd50',
+            '273d42221f49db11028d02e590414f076b9fa6cbbd27ce9196579557edf0064b', 0x11e000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -364,6 +373,44 @@ def native_group_record(data):
     return dict(initialized=True, **result)
 
 
+def native_command_sample(data):
+    events, reason, length, present, body = struct.unpack('<IIII12s', data)
+    if present not in (0, 1):
+        raise ValueError('invalid native Controller result presence')
+    return dict(events=events, reason=reason, length=length,
+                prefix=body[:min(length, len(body))].hex() if present else None,
+                truncated=bool(present and length > len(body)))
+
+
+def native_acb_offset_record(data):
+    layout=struct.Struct('<12I28s28s11sx')
+    if len(data)!=layout.size:
+        raise ValueError('invalid ACB offset receipt size')
+    if not any(data):
+        return dict(initialized=False)
+    keys='magic version size raw api_rc queued sends returns send_rc polls ready conflicts ingress retirement wire'.split()
+    result=dict(zip(keys,layout.unpack(data),strict=True))
+    if (result['magic'],result['version'],result['size'],result['raw'])!=(0x314f4241,1,layout.size,40):
+        raise ValueError('invalid ACB offset receipt header')
+    if result['ready'] not in (0,1) or result['polls']>50:
+        raise ValueError('invalid ACB offset scan gate state')
+    for key in ('ingress','retirement'):
+        result[key]=native_command_sample(result[key])
+    result['wire']=result['wire'].hex()
+    received=result['ingress']
+    retired=result['retirement']
+    body=bytes.fromhex(received['prefix'] or '')
+    proof=(result['api_rc']==result['send_rc']==result['conflicts']==0 and
+           result['queued']==result['sends']==result['returns']==1 and
+           result['wire']=='a10bfc0600050128000000' and
+           received['events']==retired['events']==1 and received['reason']==2 and retired['reason']==0 and
+           not received['truncated'] and len(body)==received['length']==retired['length']>=4 and
+           received['prefix']==retired['prefix'] and body[:2]==b'\x0b\xfc' and body[3]==0)
+    if result['ready'] and not proof:
+        raise ValueError('ACB offset discovery gate opened without a complete result')
+    return dict(initialized=True, confirmed=bool(proof and result['ready']), **result)
+
+
 def native_controller_record(data):
     layouts = {108: (1, struct.Struct('<21I23sB')), 136: (2, struct.Struct('<21I23sBI22s2x')),
                192: (3, struct.Struct('<21I23sBI22s2x28s28s')),
@@ -395,12 +442,7 @@ def native_controller_record(data):
         if version >= 4:
             snapshots += ('set_ingress', 'remove_ingress')
         for name in snapshots:
-            events, reason, length, present, body = struct.unpack('<IIII12s', result[name])
-            if present not in (0, 1):
-                raise ValueError('invalid native Controller result presence')
-            result[name] = dict(events=events, reason=reason, length=length,
-                                prefix=body[:min(length, len(body))].hex() if present else None,
-                                truncated=bool(present and length > len(body)))
+            result[name] = native_command_sample(result[name])
     if version >= 4:
         for name in ('set_transport', 'remove_transport'):
             sample = result[name]
@@ -551,6 +593,8 @@ def records_for(layout):
         records.append(('native-incoming',native_incoming_record))
     if layout in NATIVE_OPEN_LAYOUTS[1:]:
         records.append(('native-member-hci', native_member_hci_record))
+    if layout==STOCK_ACB_OFFSET_LAYOUT:
+        records.append(('acb-offset', native_acb_offset_record))
     return records
 
 
@@ -586,6 +630,19 @@ def local_feature_image_witnesses(application, controller):
     return {'acpu': application[CODE_INFO], 'bt': controller[CODE_INFO]}
 
 
+def collect_identified_records(out, layout, proof):
+    witnesses = local_feature_image_witnesses((proof / 'after.bin').read_bytes(), BMIC_CONTROLLER.read_bytes())
+    for name, expected in witnesses.items():
+        (out / f'{name}-expected-code-info.bin').write_bytes(expected)
+    hashes = collect_records(out, layout)
+    for name, expected in witnesses.items():
+        actual = (out / f'{name}-live-code-info.bin').read_bytes()
+        if actual != expected:
+            raise ValueError(f'{name} live code information differs')
+        hashes[f'{name}_live_code_info_sha256'] = hashlib.sha256(actual).hexdigest()
+    return hashes
+
+
 def observe_local_features(trial, proof, elf, output=None):
     if trial.parent != ARTIFACTS or proof != trial / 'flash3372':
         raise ValueError('expected the original FangGe loader proof from this trial')
@@ -598,16 +655,8 @@ def observe_local_features(trial, proof, elf, output=None):
     out = output or trial / 'observed-3372'
     if not out.is_relative_to(ARTIFACTS) or any(ch in str(out) for ch in '{}\\\r\n'):
         raise ValueError('expected a new snapshot directory under artifacts/ws63-audio')
-    witnesses = local_feature_image_witnesses((proof / 'after.bin').read_bytes(), BMIC_CONTROLLER.read_bytes())
     out.mkdir(mode=0o700)
-    for name, expected in witnesses.items():
-        (out / f'{name}-expected-code-info.bin').write_bytes(expected)
-    hashes = collect_records(out, release.layout)
-    for name, expected in witnesses.items():
-        actual = (out / f'{name}-live-code-info.bin').read_bytes()
-        if actual != expected:
-            raise ValueError(f'{name} live code information differs')
-        hashes[f'{name}_live_code_info_sha256'] = hashlib.sha256(actual).hexdigest()
+    hashes = collect_identified_records(out, release.layout, proof)
     decoded = json.loads((out / 'local-features.json').read_text())
     (out / 'result.json').write_text(json.dumps(dict(signed=release.signed, normal_boot_rx_sha256=boot,
         controller_reference_signed=HI3372_CONTROLLER_PIN, live_code_info_matched=True,
@@ -636,7 +685,10 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         check = deployment/'hi3372-boot-records'
         if boot_check:
             check.mkdir(mode=0o700)
-            hashes = collect_records(check, layout)
+            hashes = (collect_identified_records(check, layout, proof) if layout == STOCK_ACB_OFFSET_LAYOUT
+                      else collect_records(check, layout))
+            if layout==STOCK_ACB_OFFSET_LAYOUT and not native_acb_offset_record((check/'acb-offset.bin').read_bytes()).get('confirmed'):
+                raise ValueError('stock ACB offset Controller completion and retirement have not been confirmed')
             if layout in CAPABILITY_LAYOUTS:
                 scan = decode_discovery((check/'discovery.bin').read_bytes())
                 if not all(scan[k] for k in ('completed', 'stack_enabled_callback', 'scan_started_callback',
@@ -688,7 +740,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             if state['boot_exit'] or 'PEER_STAGE_OK=boot' not in (out/'normal-restart.log').read_text().splitlines():
                 raise RuntimeError('normal PMU boot not confirmed')
         state['record_capture_ns'] = time.monotonic_ns()
-        state.update(collect_records(out, layout), snapshot_exit=0)
+        hashes = (collect_identified_records(out, layout, proof) if layout == STOCK_ACB_OFFSET_LAYOUT
+                  else collect_records(out, layout))
+        state.update(hashes, snapshot_exit=0)
     except Exception as exc:
         state['error'] = str(exc)
         raise

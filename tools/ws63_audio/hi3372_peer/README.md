@@ -640,3 +640,9 @@ python3 "$p/observe_3372.py" <试验目录> <试验目录>/flash3372 \
 该观察入口通过 HSLink 短暂停核，先读取 ACPU 与 BT 各 72 B 代码信息，与已验证的写后读回及固定 SDK 签名 BT 镜像一致时再读原始 HCI 记录，最后恢复运行。输出包括代码信息对照、`local-features.bin`、解码 JSON、SWD 日志和结果回执。代码信息比对只覆盖这两处字节。本步骤不发 HCI、复位或烧录。原始完成成功、10 B 位图完整且原厂命令退休后才解码标准 G／T 位。
 
 重复读回时加 `--snapshot-out <artifacts/ws63-audio 下尚不存在的目录>`，继续传原试验、原 P2 回执和同一个 ELF。工具保留首次回执和全部历史快照。
+
+### 原厂 ACB 相位对照
+
+`build.py --native-label-control --target-309-address 026300000309 --stock-acb-offset` 在选定的方格 G 测试入口启用原厂 `sle_set_acb_offset(40)`。只有收到 `0xfc0b` 成功完成并由同一原厂命令节点正常退休，才启动扫描。原值 40 的时基仍待实测。用上面的 Controller C 测试命令加 `-DHI3372_NATIVE_FIXED_GROUP -DHI3372_STOCK_ACB_OFFSET`，再运行 `offset-ok`、`offset-api-error`、`offset-status-only`、`offset-rejected`、`offset-no-retire`、`offset-foreign-retire`、`offset-transport-error` 和 `offset-payload-conflict`。
+
+部署复用 `--from-controller-group`、`vendor-open-capture-309` 前任签名及完整 B4 回读。`observe_3372.py` 以候选 ELF 和本轮 `flash3372` 回执为输入。先用 `--boot-check` 在正常启动后短暂停核，核对 ACPU／BT 代码信息并读取 `acb-offset.bin`，随后恢复运行。配对观察另需同轮固定的 309 固件及整区只读回执。`compare_native_parent.py` 独立读取 `acb_offset` 和 B2 的父窗口准入记录。构建、制包和离线判读只访问文件。部署写方格 ACPU 应用区并复位，条件满足后控制对照会复位两块板。冻结输入、执行步骤及输出见[互通记录](../../../docs/ws63_audio/hi3372-interop.md)。

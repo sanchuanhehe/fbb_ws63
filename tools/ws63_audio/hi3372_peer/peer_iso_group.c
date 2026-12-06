@@ -224,15 +224,80 @@ static void command_sample(native_command_result *sample, const uint8_t *body, u
     ++sample->events;
 }
 
+#ifdef HI3372_STOCK_ACB_OFFSET
+enum { ACB_OFFSET_COMMAND=0xfc0b, ACB_OFFSET_RAW=40, ACB_OFFSET_MAGIC=0x314f4241,
+       ACB_OFFSET_EVENT_COMPLETE=2 };
+extern uint32_t sle_set_acb_offset(uint32_t offset);
+static const uint8_t acb_offset_payload[]={5,1,ACB_OFFSET_RAW,0,0,0};
+static struct {
+    uint32_t magic,version,size,raw,api_rc,queued,sends,returns,send_rc,polls,ready,conflicts;
+    native_command_result ingress,retirement;
+    uint8_t wire[5+sizeof(acb_offset_payload)];
+} acb_offset __asm__("hi3372_pcm_acb_offset_record") __attribute__((used));
+_Static_assert(sizeof(acb_offset)==116 && offsetof(typeof(acb_offset),wire)==104,"ACB offset receipt ABI");
+static void *acb_offset_pending;
+
+/* The native owner retains the command. Continue observing after a timeout,
+ * but never reopen the scan gate once the first attempt has returned. */
+bool hi3372_peer_apply_stock_acb_offset(void)
+{
+    unsigned irq=osal_irq_lock();
+    if (acb_offset.magic) {
+        osal_irq_restore(irq);
+        return false;
+    }
+    acb_offset.magic=ACB_OFFSET_MAGIC;
+    acb_offset.version=1;
+    acb_offset.size=sizeof(acb_offset);
+    acb_offset.raw=ACB_OFFSET_RAW;
+    acb_offset.api_rc=acb_offset.send_rc=UINT32_MAX;
+    osal_irq_restore(irq);
+    const uint32_t rc=sle_set_acb_offset(ACB_OFFSET_RAW);
+    for (unsigned i=0;;++i) {
+        irq=osal_irq_lock();
+        acb_offset.api_rc=rc;
+        acb_offset.polls=i;
+        const native_command_result *in=&acb_offset.ingress,*out=&acb_offset.retirement;
+        if (rc || acb_offset.conflicts || (out->events && acb_offset.returns==acb_offset.sends) ||
+            i==RESERVE_WAIT_MS/POLL_MS) {
+            acb_offset.ready=!rc && !acb_offset.conflicts && acb_offset.queued==1 && acb_offset.sends==1 &&
+                acb_offset.returns==1 && !acb_offset.send_rc && in->events==1 && out->events==1 &&
+                in->reason==ACB_OFFSET_EVENT_COMPLETE && !out->reason && in->present && out->present &&
+                in->length>=4 && in->length==out->length && in->length<=sizeof(in->body) &&
+                read16(in->body)==ACB_OFFSET_COMMAND && !in->body[3] &&
+                !memcmp(in->body,out->body,in->length);
+            bool ready=acb_offset.ready;
+            osal_irq_restore(irq);
+            return ready;
+        }
+        osal_irq_restore(irq);
+        osal_msleep(POLL_MS);
+    }
+}
+#endif
+
 uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
 {
     native_transport_tx *sample=NULL;
+#ifdef HI3372_STOCK_ACB_OFFSET
+    bool offset_send=false;
+#endif
 #ifdef HI3372_TRACE_MEMBER_HCI
     uint16_t traced_opcode=0;
 #endif
     if (wire && length>=6 && wire[0]==0xa1 && read16(wire+3)==length-5) {
         uint16_t opcode=read16(wire+1);
         unsigned irq=osal_irq_lock();
+#ifdef HI3372_STOCK_ACB_OFFSET
+        if (acb_offset.magic && opcode==ACB_OFFSET_COMMAND) {
+            if (!acb_offset_pending || length!=sizeof(acb_offset.wire) ||
+                memcmp(wire+5,acb_offset_payload,sizeof(acb_offset_payload))) ++acb_offset.conflicts;
+            else {
+                offset_send=true;
+                if (!acb_offset.sends++) memcpy(acb_offset.wire,wire,length);
+            }
+        }
+#endif
 #ifdef HI3372_TRACE_MEMBER_HCI
         if (member_trace_opcode(opcode)) {
             traced_opcode=opcode;
@@ -254,6 +319,13 @@ uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
         osal_irq_restore(irq);
     }
     uint32_t rc=__real_hci_data_send(wire,length);
+#ifdef HI3372_STOCK_ACB_OFFSET
+    if (offset_send) {
+        unsigned irq=osal_irq_lock();
+        if (!acb_offset.returns++) acb_offset.send_rc=rc;
+        osal_irq_restore(irq);
+    }
+#endif
 #ifdef HI3372_TRACE_MEMBER_HCI
     if (traced_opcode) {
         unsigned irq=osal_irq_lock();
@@ -281,6 +353,14 @@ void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_even
         if (length>=2 && length==(uintptr_t)message->end-(uintptr_t)wire-4u) {
             uint16_t opcode=read16(wire+4);
             unsigned irq=osal_irq_lock();
+#ifdef HI3372_STOCK_ACB_OFFSET
+            if (opcode==ACB_OFFSET_COMMAND && acb_offset_pending && acb_offset.sends &&
+                (read16(wire)==1 || read16(wire)==ACB_OFFSET_EVENT_COMPLETE)) {
+                if (read16(wire)==ACB_OFFSET_EVENT_COMPLETE)
+                    command_sample(&acb_offset.ingress,wire+4,length,read16(wire));
+                else if (length<4 || wire[7]) ++acb_offset.conflicts;
+            }
+#endif
             if (opcode==SET_GROUP_OPCODE && controller.set_transport.calls)
                 command_sample(&controller.set_ingress,wire+4,length,read16(wire));
             if (opcode==0x2804 && controller.remove_transport.calls)
@@ -303,6 +383,10 @@ void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_even
 
 void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t length, uint32_t reason)
 {
+#ifdef HI3372_STOCK_ACB_OFFSET
+    bool offset_retired=false;
+    native_command_result offset_sample={0};
+#endif
 #ifdef HI3372_NATIVE_STANDARD_CREATE
     bool standard=false;
 #endif
@@ -310,6 +394,13 @@ void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t len
         const uint8_t *header=command;
         uint16_t opcode=read16(header+4);
         unsigned irq=osal_irq_lock();
+#ifdef HI3372_STOCK_ACB_OFFSET
+        if (acb_offset_pending && command==acb_offset_pending) {
+            acb_offset_pending=NULL;
+            offset_retired=true;
+            command_sample(&offset_sample,payload,length,reason);
+        }
+#endif
         native_command_result *observed=NULL;
         /* +24 is the command owner installed by the original sender. */
         if (header[24]==record.set && !header[25] && !read16(header+26)) {
@@ -332,6 +423,13 @@ void __wrap_gle_hci_command_remove(void *command, uint8_t *payload, uint16_t len
         osal_irq_restore(irq);
     }
     __real_gle_hci_command_remove(command,payload,length,reason);
+#ifdef HI3372_STOCK_ACB_OFFSET
+    if (offset_retired) {
+        unsigned irq=osal_irq_lock();
+        acb_offset.retirement=offset_sample;
+        osal_irq_restore(irq);
+    }
+#endif
 #ifdef HI3372_NATIVE_STANDARD_CREATE
     if(standard) {
         unsigned irq=osal_irq_lock();
@@ -350,6 +448,16 @@ void __wrap_gle_hci_cmd_send_proc(void *command, const uint8_t *payload, uint16_
         const uint8_t *header = command;
         uint16_t opcode = read16(header + 4);
         unsigned irq = osal_irq_lock();
+#ifdef HI3372_STOCK_ACB_OFFSET
+        if (acb_offset.magic && opcode==ACB_OFFSET_COMMAND) {
+            if (acb_offset.queued || owner || length!=sizeof(acb_offset_payload) ||
+                memcmp(payload,acb_offset_payload,sizeof(acb_offset_payload))) ++acb_offset.conflicts;
+            else {
+                acb_offset_pending=command;
+                ++acb_offset.queued;
+            }
+        }
+#endif
 #ifdef HI3372_TRACE_MEMBER_HCI
         if (member_trace_opcode(opcode))
             member_trace_locked(MEMBER_TRACE_QUEUE,opcode,payload,length,owner);

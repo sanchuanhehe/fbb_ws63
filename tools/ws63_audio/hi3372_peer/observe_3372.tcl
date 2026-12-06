@@ -190,6 +190,24 @@ if {$::env(PEER_STAGE) eq "boot"} {
             dump_image [file join $::env(READOUT) native-controller.bin] 0x600085ac 396
             dump_image [file join $::env(READOUT) native-open.bin] 0x60007ba0 100
             dump_image [file join $::env(READOUT) native-member.bin] 0x60006d54 68
+        } elseif {$::env(PEER_LAYOUT) eq "stock-acb-offset"} {
+            verify_code_info acpu 0x7002d100
+            verify_code_info bt 0x7020d100
+            dump_image [file join $::env(READOUT) acb-offset.bin] 0x60006f84 116
+            dump_image [file join $::env(READOUT) native-member-hci.bin] 0x6000aa84 516
+            dump_image [file join $::env(READOUT) discovery.bin] 0x6000f198 2252
+            dump_image [file join $::env(READOUT) connection.bin] 0x60006ff8 96
+            dump_image [file join $::env(READOUT) services.bin] 0x60006714 144
+            dump_image [file join $::env(READOUT) capabilities.bin] 0x60006cec 96
+            dump_image [file join $::env(READOUT) peer-cache.bin] 0x6000fcf8 1732
+            dump_image [file join $::env(READOUT) configuration.bin] 0x6000627c 124
+            dump_image [file join $::env(READOUT) source-identity.bin] 0x600067e4 92
+            dump_image [file join $::env(READOUT) sink-configuration.bin] 0x60006ea8 84
+            dump_image [file join $::env(READOUT) native-parent.bin] 0x60007c6c 44
+            dump_image [file join $::env(READOUT) native-group.bin] 0x60005ec0 68
+            dump_image [file join $::env(READOUT) native-controller.bin] 0x60008614 396
+            dump_image [file join $::env(READOUT) native-open.bin] 0x60007c08 100
+            dump_image [file join $::env(READOUT) native-member.bin] 0x60006d4c 68
         } elseif {$::env(PEER_LAYOUT) eq "native-member-label"} {
             dump_image [file join $::env(READOUT) native-member-hci.bin] 0x6000aa14 516
             dump_image [file join $::env(READOUT) discovery.bin] 0x6000f118 2252

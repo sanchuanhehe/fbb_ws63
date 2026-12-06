@@ -3,6 +3,9 @@
 #include <stdint.h>
 #include <string.h>
 #include "soc_osal.h"
+#ifdef HI3372_STOCK_ACB_OFFSET
+#include "peer_iso_group.h"
+#endif
 #include "at.h"
 #include "dut.h"
 #include "sle_device_manager.h"
@@ -292,7 +295,11 @@ void hi3372_pcm_peer_init(void)
 #ifdef HI3372_LOCAL_FEATURE_CONTROL
         hi3372_peer_read_local_features();
 #else
+#ifdef HI3372_STOCK_ACB_OFFSET
+        if (hi3372_peer_apply_stock_acb_offset()) start_seek();
+#else
         start_seek();
+#endif
 #endif
     }
     seek.phase = 4;

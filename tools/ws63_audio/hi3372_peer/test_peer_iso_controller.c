@@ -10,6 +10,52 @@ static uint8_t node[68];
 static bool live;
 static unsigned host_retires, commands, completions, clocks, transport_calls, ingress_calls;
 #define SET_OPCODE_LOW (SET_GROUP_OPCODE & 0xff)
+#ifdef HI3372_STOCK_ACB_OFFSET
+enum { OFFSET_OK, OFFSET_API_ERROR, OFFSET_STATUS_ONLY, OFFSET_REJECTED, OFFSET_NO_RETIRE,
+       OFFSET_FOREIGN_RETIRE, OFFSET_TRANSPORT_ERROR, OFFSET_PAYLOAD_CONFLICT };
+static unsigned offset_case, offset_calls;
+static uint8_t offset_command[28]={[4]=0x0b,[5]=0xfc};
+static uint8_t other_offset_command[28]={[4]=0x0b,[5]=0xfc};
+
+static void fixture_offset_complete(uint8_t *command,uint8_t type,uint8_t status,bool retire)
+{
+    uint8_t raw[]={type,0,4,0,0x0b,0xfc,1,status};
+    native_event_message event={.begin=raw,.end=raw+sizeof(raw)};
+    __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+    if (retire) __wrap_gle_hci_command_remove(command,raw+4,4,0);
+}
+
+uint32_t sle_set_acb_offset(uint32_t offset)
+{
+    assert(offset==40);
+    ++offset_calls;
+    if (offset_case==OFFSET_API_ERROR)return 9;
+    uint8_t payload[]={5,1,40,0,0,0};
+    if (offset_case==OFFSET_PAYLOAD_CONFLICT)payload[2]=80;
+    __wrap_gle_hci_cmd_send_proc(offset_command,payload,sizeof(payload),0);
+    if (offset_case==OFFSET_PAYLOAD_CONFLICT)return 0;
+    if (offset_case==OFFSET_STATUS_ONLY)fixture_offset_complete(offset_command,1,0,true);
+    else fixture_offset_complete(offset_case==OFFSET_FOREIGN_RETIRE?other_offset_command:offset_command,
+                                 2,offset_case==OFFSET_REJECTED?6:0,offset_case!=OFFSET_NO_RETIRE);
+    return 0;
+}
+
+static void exercise_offset(const char *name)
+{
+    const char *cases[]={"offset-ok","offset-api-error","offset-status-only","offset-rejected",
+                          "offset-no-retire","offset-foreign-retire","offset-transport-error","offset-payload-conflict"};
+    while (offset_case<sizeof(cases)/sizeof(cases[0]) && strcmp(cases[offset_case],name)) ++offset_case;
+    assert(offset_case<sizeof(cases)/sizeof(cases[0]));
+    assert(hi3372_peer_apply_stock_acb_offset()==(offset_case==OFFSET_OK));
+    assert(acb_offset.raw==40 && offset_calls==1 && acb_offset.ready==(offset_case==OFFSET_OK));
+    if (offset_case==OFFSET_NO_RETIRE || offset_case==OFFSET_FOREIGN_RETIRE) {
+        assert(acb_offset.polls==RESERVE_WAIT_MS/POLL_MS && !acb_offset.retirement.events);
+        fixture_offset_complete(offset_command,2,0,true);
+        assert(!acb_offset.ready && acb_offset.retirement.events==1);
+    }
+    assert(!hi3372_peer_apply_stock_acb_offset() && offset_calls==1);
+}
+#endif
 #ifdef HI3372_NATIVE_INCOMING_CONTROL
 static bool incoming_role;
 static unsigned incoming_responses;
@@ -267,6 +313,15 @@ uint32_t sle_iso_register_callbacks(const native_iso_callbacks *table)
 }
 void __real_gle_hci_cmd_send_proc(void *command,const uint8_t *body,uint16_t length,uint32_t owner)
 {
+#ifdef HI3372_STOCK_ACB_OFFSET
+    if (command==offset_command) {
+        assert(length==6 && !owner);
+        uint8_t frame[]={0xa1,0x0b,0xfc,6,0,0,0,0,0,0,0};
+        memcpy(frame+5,body,length);
+        assert(__wrap_hci_data_send(frame,sizeof(frame))==(offset_case==OFFSET_TRANSPORT_ERROR?19u:0u));
+        return;
+    }
+#endif
 #ifdef HI3372_TRACE_MEMBER_HCI
     if (command && read16((uint8_t *)command+4)==MEMBER_SECURITY_HOST) {
         assert(body && length==27 && owner==0);
@@ -326,6 +381,9 @@ uint32_t __real_hci_data_send(const uint8_t *wire,uint16_t length)
 {
     assert(wire && length>=6);
     ++transport_calls;
+#ifdef HI3372_STOCK_ACB_OFFSET
+    if (read16(wire+1)==ACB_OFFSET_COMMAND && offset_case==OFFSET_TRANSPORT_ERROR)return 19;
+#endif
     return 0;
 }
 void __real_hci_tl_gle_recv_event_proc(uint32_t fsm,uint32_t event,native_event_message *message)
@@ -449,6 +507,12 @@ int main(int argc,char **argv)
     const char *cases[]={"ok","wrong-role","request-refused","set-timeout","foreign-completion",
                          "set-rejected","wrong-member","remove-rejected","no-retirement","wrong-profile-count"};
     assert(argc==2);
+#ifdef HI3372_STOCK_ACB_OFFSET
+    if (!strncmp(argv[1],"offset-",7)) {
+        exercise_offset(argv[1]);
+        return 0;
+    }
+#endif
     audio_as_sle_qos qos={.set_id=8,.interval_us=10000,.transport_ms=20,.buffer_ms=40,.maximum_sdu=320};
 #ifdef HI3372_NATIVE_INCOMING_CONTROL
     if(!strncmp(argv[1],"incoming-",9)) {

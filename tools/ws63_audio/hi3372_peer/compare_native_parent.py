@@ -14,8 +14,9 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
                          NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_PAIR_OWNER_SIGNED,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
+                         STOCK_ACB_OFFSET_SIGNED,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
-                         native_controller_record, native_group_record, native_incoming_record,
+                         native_acb_offset_record, native_controller_record, native_group_record, native_incoming_record,
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
 from service_channel_evidence import native_channel_rows, release_response_contract
 from service_config_evidence import codec, metadata, qos
@@ -27,6 +28,7 @@ FIXED_GROUP_OPCODES = {
     VENDOR_ADDRESS_ISOLATED_SIGNED: 0x2811,
     VENDOR_OPEN_CAPTURE_SIGNED: 0x2811,
     NATIVE_CONTROLLER_FIXED_SIGNED: 0x2811,
+    STOCK_ACB_OFFSET_SIGNED: 0x2811,
 }
 
 
@@ -935,6 +937,10 @@ def review(trial):
     audio = review_configuration(trial, signed if with_auth else DUPLEX_SIGNED)
     result = dict(confirmed=False, **configuration_receipt(audio), source_seconds=0, rf_samples=0)
     fangge = trial/'observed-3372'
+    if signed == STOCK_ACB_OFFSET_SIGNED:
+        result['acb_offset'] = verified_snapshot(fangge, 'acb-offset', native_acb_offset_record)
+        if not result['acb_offset'].get('confirmed'):
+            raise ValueError('paired trial lacks a confirmed ACB offset completion')
     if with_group:
         group = verified_snapshot(fangge, 'native-group', native_group_record)
         result['group'] = dict(confirmed=False, host_record=group, outcome='duplex_not_confirmed')

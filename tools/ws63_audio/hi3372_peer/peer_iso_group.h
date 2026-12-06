@@ -19,4 +19,8 @@ bool hi3372_peer_iso_member_retire(uint32_t generation, uint16_t conn);
 bool hi3372_peer_iso_incoming_arm(uint32_t generation,uint16_t conn,const audio_as_sle_qos *qos);
 #endif
 #endif
+#ifdef HI3372_STOCK_ACB_OFFSET
+/* One stock setup request after stack enable and before scanning. */
+bool hi3372_peer_apply_stock_acb_offset(void);
+#endif
 #endif

@@ -798,6 +798,23 @@ WS63 工具测试通过，上一阶段两份诊断记录与首轮失败分别可
 分项在 `open.vendor_search`。原厂入口以 `audit_controller_open.py --livemic-acb-offset`
 复现，完整输出 `controller-open-with-livemic-acb-offset.json` SHA-256 为
 `331ae3dced2fe31b023b7dbd48d18a0491bc99410794ddf739e3208c3bf93edc`。
+
+#### 原厂 ACB 参数对照候选
+
+单对单原厂兼容的下一步固定为方格 G、接 E310 的 23121309 T。本轮先检查原厂 `0xfc0b` 的真实完成和退休，再观察同一父链事务的 B0／B2 相位和父窗口准入。成功建链仍要求真实 B4、两端实际安装与 READY，以及 RELEASE 和资源对账。双向 PCM 只在这些门槛通过后启动。标准 `0x0022` 另计。
+
+对照候选在 SLE 启用完成后、扫描前调用一次 SDK 原厂 `sle_set_acb_offset(40)`，继续复用原来的组、标签和成员入口。原厂对象执行 `gle_hci_internal_command_send` 时为 `0xfc00` 命令保留 opcode 位。候选在同一原厂所有者上分别记录 API 返回、已匹配的队列节点、真正下交的 A1 帧、原始 Controller 完成及该节点退休。期望 A1 帧为 `a1 0b fc 06 00 05 01 28 00 00 00`。缺失、拒绝、完成内容冲突和超时都保持扫描关闭。回执仅确认命令成功，是否改变相位仍用 B2 和 WS63 父窗口证据检验。原值 40 不换算成 125 µs tick。
+
+| 冻结项 | 值 |
+|---|---|
+| 方格 SDK 目标 | `demo_bmic_rx`，原厂签名 BT `79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36` |
+| 方格签名应用 | `5daa8f32dcb4ef5903d64edd0bf707e2c14d17c8e1275cc1fa1b3ba65f2b0758` |
+| 方格 ELF | `a2511809f7ff5f610484c06af9939af13577a66ca7efdf31f9a20adac252dc6a` |
+| 方格应用窗口 | `[0x2d000,0x14b000)`，保留前任全区读回，装后比对 `273d42221f49db11028d02e590414f076b9fa6cbbd27ce9196579557edf0064b` |
+| 309 应用 | 复用 `2869e778153a7dab0985eec0a2e980c1ca71bd1057eef1f42699888829e7b8f1`，重新只读校验 |
+| 轮次 | 一次方格启动回执，无重试。门槛通过后最多一次 30 s 控制观察，PCM 源及 IQ 均为 0。 |
+
+原始目录 `artifacts/ws63-audio/hi3372-acb-offset-control-20261207/`。`build-command-r2.txt` 保存 SDK 构建命令，`candidate-r2/manifest.json` 保存参与文件哈希。`verified-pack/manifest.json` 保存离线安装及恢复包的校验值，`plan.json` 与 `run-once.sh` 保存预定试验。主机用例在 `host-c-tests-final.log` 与 `host-python-final.log`。构建和本地测试结果仅覆盖 SDK 链接、固件身份及回执判定逻辑。
 126 项 Hi3372、1972 项 WS63 工具测试和 128 项证据哈希均通过，三份历史判读逐字节一致。
 
 ### 同一固定组的标准成员创建对照

@@ -147,5 +147,12 @@
     "preserve_predecessor_window": true,
     "signed_bytes": 1167856,
     "signed_sha256": "826e0f2dc2289dc9ee216bff3dad2341e3fccea2a64062e66a6898b6eb249508"
+  },
+  "stock-acb-offset-309-r2": {
+    "predecessor": "vendor-open-capture-309",
+    "predecessor_window_sha256": "678e5428e87d4bbbe19c587ab3b4257b5f82f4a563a4375edfd8bc1b1ca8cd50",
+    "preserve_predecessor_window": true,
+    "signed_bytes": 1168656,
+    "signed_sha256": "5daa8f32dcb4ef5903d64edd0bf707e2c14d17c8e1275cc1fa1b3ba65f2b0758"
   }
 }
