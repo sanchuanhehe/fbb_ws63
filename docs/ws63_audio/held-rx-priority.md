@@ -839,3 +839,23 @@ PYTHONPATH=tools/ws63_audio python3 "$d/review-active-fault.py" | cmp - "$d/acti
 PYTHONPATH=tools/ws63_audio python3 "$d/review.py" | cmp - "$d/round-review.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+#### 活动期调度对照在 G305 复现看门狗
+
+`2b3e04f28` 在已安装的两份退场节流候选上增加 AP1 只读观测。两份 ELF 均重新核查 CPUP 的 28×64 B 分配、历史环和任务切换路径。另核查 LiteOS 108 B TCB 的状态、优先级和任务 ID 偏移，以及就绪位图的 CLZ 优先级。读取时核对活体数组、任务上限、已选 TCB 的 ID，前后检查任务指针、IRQ 嵌套及位图，并保留状态变化和不一致样本。正式媒体期间无停核操作。
+
+两端用原签名和应用回读证据核准身份，空闲资源检查均通过。固定 G305／T301 各一次 nRESET，零烧录、零重试。UART 观察 115.095 秒，源仍为两段名义 30 秒的 320 B／10 ms 加密 PCM。AP1 每端计划 400 次基础观测，每四次尝试采一次调度快照和 CPUP。G305 有 42 条可用的调度快照、93 条可用 CPUP，T301 分别为 38 和 99。调度读取前后状态变化分别保留 49 和 55 次，另有 8 和 7 条点样不一致。这些数据描述有限采样区间，读取本身可能影响总线时序。
+
+G305 于样本 177 首次出现原始及屏蔽后 WDT 置位，连续 55 次读回后出现一个 AP1 缺口，样本 233 记录 RTC 回退和 WDT 历史从 0x18 变为 0x19。UART 的第二次启动吻合。首次置位时上一次成功 Idle 喂狗已过 14.7735 秒。在取到的同一喂狗记录区间，Host 已退出 3071 次回调。最近检查点为活动期 FLUSH（阶段 13），T301 本轮无 WDT 置位。两板均无正常退场节流标记。
+
+G305 在样本 128 和 136 两次通过调度状态检查。同启动 UART 核对桥接为任务 11、Host 为任务 12。两次均见 Idle 就绪、桥接处于有期限等待、Host 运行，采样两端 IRQ 嵌套为零。位图另有优先级 27 和 31 的就绪项。喂狗停滞窗口内读取的 14 条较早 CPUP 历史区间中，Host 记账占 83%～100%，桥接最多 17%，13 条 Idle 记账为零。CPUP 历史区间早于读取点，早一条区间可能覆盖最后喂狗前的活动。CPUP 仍把 IRQ 时间计入当前任务，两次 IRQ 为零的观察不能给出累计 IRQ 时间。此次证据在 G 角色独立确认活动期 WDT 并伴随 Host 持续工作。故障曾出现在 T，此次两轮结果均不足以判定板号或角色是根因。
+
+T301 首段正常 STOP 后在同通道再次 START，两段实际源跨度为 30.020170 和 15.110307 秒。T301 正式回调并消费 4069 帧，补零 432 次，八条留存回调样本 CRC 经独立复算一致。T301 的原生 4514 条发送记录为 3793 条 UNCONFIRMED、719 条期限到期和 2 条取消，信用恢复为 2。G305 重启前完整对端计数缺失。最终两板静止，G305 的静止快照属于新启动。原质量结果和工具退出 1 均保留。尚待检查持续 Host 回调中工作成本及轮询节律，累计 IRQ 与任务执行时间应分开核对，再选择可在保留音频时限下验证的调度改动。
+
+原始资料在 `artifacts/ws63-audio/active-scheduler-20261206/` 与 `artifacts/ws63-audio/control-active-scheduler-g305-20261206/`。独立复核 SHA-256 为 `fe58f5b562beddced8ca68b10b1841d1caba3e2be217fffcf4f3b93b43901108`，54 项原始证据哈希均匹配。1953 项主机工具测试通过，本轮使用原装机固件。正式交付率、校准时延、完整恢复及长测门槛仍待验证。
+
+```sh
+d=artifacts/ws63-audio/active-scheduler-20261206
+PYTHONPATH=tools/ws63_audio python3 "$d/review.py" | cmp - "$d/independent.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
