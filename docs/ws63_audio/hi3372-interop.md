@@ -730,6 +730,24 @@ python3 "$p/compare_native_parent.py" "$a" --require-standard-fixed-group  # 退
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
 
+### 仅适配 Host 的可达边界
+
+**现有 Hi3372 发行件没有已验证的标准 `0x0022` 发起入口。** 可在 Host 侧把原厂 `0x2811` 接到统一的组生命周期，保留 Controller 给出的实际成员句柄。这个适配只改变本地 DLI 调用和完成处理。组分配、成员建立、跨端建链须逐项验收。
+
+| 层次 | 标准路径及现有发行件的表现 | 原厂对照 |
+|---|---|---|
+| 本地组配置 | `0x2802` 实际经 IPC 消息 77 解包，`0x12802` 入队后在 `0x51aba` 缺省查表耗尽。未收到 Controller 完成。三份配套 Host 的固定组完成入口也未分派 `0x2802`。 | `0x2811` 实收 `11 28 01 00 08 01 a2 00`，Host 登记组 8／成员 `0x00a2`。同组 `0x2804` 实收 `04 28 01 00 08`，组条目消失。 |
+| 成员建立 | 使用原厂已配置组和成功标签报告，再发标准 `0x2803` 的独立实板对照只有 Host 错误 `0x0102`，没有 Controller 状态、成员 UP 或清退证明。三份签名镜像已核实的单播组动作表均缺 `0x12803`。 | `0x280f` 的同身份标签完成后，`0x2812` 得到原始成功状态及方格本机成员 UP／DOWN。 |
+| 跨端建链 | 309 为 G 的反向轮，原生 `0x0022` 确认一次，方格没有匹配的成员请求，双方未 READY。方格本机 `0x0403` 与该连接的特性交换都显示标准同步单播 G／T 位未置位。 | 方格为 G 的原厂创建使 309 在校验前只记录到 `0x00b2`，入口长 36 B、正文声明 33 B，溢出 0。标准 `0x0022` 需要 56 B 正文，不能由改标签或 opcode 得到。这个记录属于 309 原生接收入口，未采 E310 IQ。 |
+
+OpenHarmony `communication_nearlink_service` 的本机提交 `f0872dfaac33ffa99b80b352f6c05fba2df6414e` 可作为 Host 实现参考。`services/stack/src/dli/interface/dli_opcode.h:280` 中 `0x2801/0x2802` 的符号名与本机 Hi3372 标准命令分析用语不同。`services/stack/src/dli/event/src/dli_event.c:51` 将两者分派给 `DLI_CBK_SET_IOG_PARAM`，独立派发 `0x2803` 成员完成和 `0x2804` 删除。`services/stack/src/cp/bsl/sle/cm/icb/src/cm_icb_mgr.c:218` 的 `CM_IOGSetParamCbk` 验证状态、回执长度、事务组号和成员数边界，再逐项读取 Controller 回执中的小端句柄并入表。Hi3372 适配应使用本机已验证的命令及完成布局，复核同组、真实句柄及代次，再处理失败、旧条目和清退。该参考止于 Host 收到完成之后。对 ACPU 修改回执路由，无法补上当前 BCPU 缺失的组及成员动作，也无法改变 Controller 生成的建链信令。
+
+当前可用的 ACPU 候选目标是 `socmn2/demo_bmic_rx`。实板分区表与该 SDK 目标逐字节匹配。方格附件标注 `HI3372 DVB 底板VB` 和 `HI3372 MODULE VB`，实际 PCB 丝印仍未核验。本机 headset、microphone 及 OpenSparkLink Dongle SDK 中只找到三个独立签名 BT 镜像。两个 `btc.cmake` 声明了 BCPU 构建目标，但依赖发布树中缺失的 `libbgtp.a` 和 `libbgtp_rom.a`。`demo_bmic_rx/build_demo.py` 构建 ACPU 后，直接取现成 `bt_signed.bin` 制包。未找到实现 `0x12802`／`0x12803` 的 Controller 源码或可链接库。Hi3372V100 公开资料给出芯片级 E2.0 能力，公开开发资源未找到适配该板且包含标准组、成员动作的发行件。[Hi3372V100 产品页](https://www.hisilicon.com/cn/products/connectivity/smartphone-wearable/nearlink-audio/hi3372v100) [海思开发资源](https://developers.hisilicon.com/devCenter/index)
+
+实板解除条件是取得匹配板型、启动签名和分区的 Controller／Host 组合，或者取得可为该板构建及部署同等组合的 Controller 源码或配套库。候选应先实读所用角色的能力，并按顺序验收真实 `0x2802` 成功回执、Host 真实成员登记、同组 `0x2804` 清退。随后以 309 原始接收的标准 `0x0022`、双端成员建立及 READY、正常 RELEASE 作为独立建链验收。需要空口结论时用 E310 独立取样。完成这些检查后再开始 320 B／10 ms 双向 PCM 正式回调。已知原厂组对照和现有失败继续各自保留。
+
+本里程碑重放五个既有实板目录，确认原厂组对照退出 0，其余四个标准或跨端用例退出 1。111 项 Hi3372 工具测试通过。新增实板轮次 0、源时长 0 秒、正式回调 0、RF 解码／关联 0。`artifacts/ws63-audio/hi3372-host-controller-boundary-20261206/` 保存复核结果、源码哈希和发行件清单。`controller-host.json` SHA-256 为 `b4e8eb1f096d72d040087be55b0a4696d7730677973f8b08ba7259600fb5636f`。只读复现见 [工具说明的 Controller 路径审计](../../tools/ws63_audio/hi3372_peer/README.md)。
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。
