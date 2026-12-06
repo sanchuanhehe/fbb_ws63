@@ -610,6 +610,28 @@ rg 'BCPU_TRACE' "$d/observed-3372/normal-restart.log"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
 
+#### 同一 309 地址的方式 1 原厂对照
+
+`b4129be0e` 上构建 `vendor-fixed-address-isolated-309`，部署和证据判读在 `809659d8` 固定。方格为 G，接 E310 的 23121309 为 T。沿用标准失败轮实际广播 `026300000309`，并重新整段读回 309 应用 `[0x230000,0x3b9000)`。读回 SHA-256 为 `e22f1a7f8f67699e4dba320d663cfc86391b5804c9163a3572d257e1b80e1fcd`，与标准轮一致。方格 SDK 候选签名为 `33b3971a47d6a27da318b56fe980b30fd7b329293079c2ec2ee06b501ecbe294`，ELF 为 `de3ef578541baf514f0980561da519f538d6b7ed5f9543bd05a12477c2a5e504`。方格 P2 安装及前任恢复包只覆盖 `[0x2d000,0x14b000)`，保留前任的 6656 B 尾部。计划为一次正常控制观察，PCM 源与 E310 IQ 均为零。
+
+标准轮原始邮箱和 AP2 诊断已将命令关联到同一对象。消息 77 取出后，`0x4d496` 的 35 B 解包成功，`0x4e2e8` 投递 `0x12802` 到组 FSM。普通动作指针在 `0x905c8` 为零，默认动作 `0x51ac4` 遍历到 `0x51aba` 无匹配并直接返回。退场快照中的原始匹配完成数为零，`0d 00 02 28 00 00` 来自 Host 的 `0x0102` 超时。bmic、standard、XTS 三份本机签名 Controller 都登记了解包描述项，但均缺对应 `0x12802` 状态及默认动作。它们配套的 Host 组完成分派也缺 `0x2802` 登记。标准门槛需要真实组动作、匹配 Host 登记和同一组的 `0x2804` 清退；跨端标准 OPEN 还需要验证独立的 `0x2803` 和 `0x0022` 路径。
+
+主机验证包括 108 项 Python 测试、两个固定组变体各 10 个 ASan／UBSan 场景及三套固定 SDK Controller／Host 的离线核查。C 夹具提供原厂回调及传输入口。SDK 候选另行构建、签名，位于 `artifacts/ws63-audio/hi3372-peer-sdk-20261206/vendor-fixed-address-isolated-309/`。用下列只读命令复核两条原始实验记录。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio
+python3 "$p/compare_native_parent.py" "$a/hi3372-mode1-broadcast-address-20261206"
+python3 "$p/compare_native_parent.py" "$a/hi3372-mode1-vendor-control-20261206"
+python3 "$p/audit_controller_open.py" --include-xts --host-group-completion
+python3 tools/ws63_audio/verify_evidence.py index "$a/hi3372-mode1-vendor-control-20261206/evidence-index.json"
+```
+
+本次新增一轮实板对照，观察 30.024 秒。P2 写后整区读回为 `8255b8e0b1d1626d96ed9ea4f650a9d8d3e39cc0cc398b1feb05cecde4e54ade`，两个观察入口均正常结束。两条 CONFIGURE 和受保护的 80 tick 父连接有双方证据。原厂实际下交一次 `0x2811`，36 B 命令体的偏移 1 为额外 `00`，剔除此字节后的其余 35 B 与标准轮一致，两个方式字段均为 1。原始配置完成 `11 28 01 00 08 01 a2 00` 与 Host 组节点回读一致，集合号为 8，成员句柄为 `0x00a2`。删除 `0x2804` 的原始完成为 `04 28 01 00 08`，Host 记录一条删除且实读节点消失。309 的 TM 和 HCI 各 33/33 退休，HCI 待处理为零。方格读取后主核恢复运行，保留已验证的对照应用。
+
+原厂对照复核退出 0，标准门槛仍为 false。标准历史轮复核退出 1，原有失败和断点记录均保留。本轮没有再次发送缺动作的标准命令。两端未发起标准 OPEN，PCM 源 0 秒、正式 PCM 回调 0、E310 IQ 0。完整原始记录、`independent.json`、`fixed-group-comparison.json`、`plan.json` 和复现脚本位于 `artifacts/ws63-audio/hi3372-mode1-vendor-control-20261206/`。证据清单 122/122 校验通过，另有 1951 项上层工具测试通过。解除阻塞需要一个带标准组处理及对应 Host 完成更新的 Hi3372 发行件，或具备相同真实功能的 Controller／Host 源码实现。实板仍须依次验证标准配置、成员登记、清退，再进入 OPEN 和双向正式回调。
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。
