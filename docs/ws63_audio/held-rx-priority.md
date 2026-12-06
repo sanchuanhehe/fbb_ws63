@@ -373,3 +373,25 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/source_distribution_evidenc
   --tx-expiry --budget-partition --preclaim --body-preparation --replay-current \
   --output /tmp/ws63-tx-expiry-review.json
 ```
+
+### 同一签名固件交换物理板角色
+
+复用 `7904fac75` 已签名的两个节点，在 G301／T305 上执行固定一轮，零重试。写前按原安装回执核对两块板的完整应用和静止资源，写后分别比对 `[0x230000,0x3e1000)` 的整区字节及填充。无线观察 40.0666 秒。G301 两段实际源首末跨度 2.989842／2.989855 秒，T305 为 3.010046／3.019951 秒。PHY、调度、r1、缓存、队列及 credit 均沿用原镜像。
+
+| 同一对镜像 | G305／T301 先前实板 | G301／T305 本轮实板 |
+|---|---:|---:|
+| G 发送方向，正式回调并消费／产生 | 524／600 | 532／600 |
+| T 发送方向，正式回调并消费／产生 | 459／605 | 401／605 |
+| 补零 | 211 | 263 |
+| 本地 TX 过期，按 G／T | 68／125 | 59／174 |
+| 本地 TX 过期，按 SELECT／PUBLISH | 132／61 | 184／49 |
+| RX 准入／派发迟到 | 12／1 | 23／2 |
+| 原生接受并安全退休，空口状态 UNCONFIRMED | 1012 | 972 |
+
+双向首包见证、计划频道图、首事件 live map、两次正常 STOP、同通道再次 START 及最终 RELEASE 均通过原退休观察。两端分别恢复到 credit 2，公开池归零。16 条留存回调 CRC 独立匹配，正式回调记录的内容、重复和 ISR 应用回调错误均为零。原始整链判据仍为 FAIL，独立读者继续保留每帧关联、空口封装和跨端校准的未验证状态。两端原生 TX 到对端 RX 入队的计数差分别为 4，仍为 UNKNOWN。两端从入队到正式交付缺口 31，23 次准入迟到和 2 次派发迟到后尚余 6 次未按原因闭合。本轮无 IQ。
+
+本轮 T305 的领取结束已过窗为 95 次，其中第二段 76 次。G301 两段合计 20 次。其余阶段走势不同，T 侧 PUBLISH 过期反而由 51 降至 35。T305 第二段 `生成→Host` 和 `Host→flush` 的全量墙钟均值分别为 748.7、758.8 µs，第一段分别为 593.3、566.7 µs。两段之间 `core入口→TX drain返回` 均值则由 1996.0 降至 1802.2 µs。聚合均值与过期票据没有逐条对应。末代的两个同票 IRQ47 最大区间覆盖原截止，位置均在领取完成和取钟后观测之间。两种物理映射均呈现 T 发送方向过期更多，有限两轮无法确定角色与板号的独立影响，也无法给出 IRQ 最坏时间。后续优化应优先对照源生成至 Host 领用及 flush 前的响应时间，同时保留正式 RX 和退休的对账。
+
+原始 UART 和结果在 `artifacts/ws63-audio/control-rx-after-llcp-g301-20261206/`，本轮冻结计划、烧录和读回、`tx-expiry.json` 及 `role-comparison.json` 在 `artifacts/ws63-audio/rx-after-llcp-role-swap-hardware-20261206/`。从仓库根目录运行 `PYTHONPATH=tools/ws63_audio python3 artifacts/ws63-audio/rx-after-llcp-role-swap-hardware-20261206/review.py /tmp/ws63-role-comparison.json` 可只读复算，不执行同目录的设备驱动。
+
+两端退场快照确认资源静止及 CPU 恢复运行。完整应用与运行 SRAM／TCM、策略和实际中断分派复核通过。G301／T305 保留本轮候选，应用整区回读 SHA-256 分别为 `f96c647691a9b70c7805071c4e7aecb35d979e257f282e42e4e29e96375578fd` 和 `3c70457dca67a5d61b999b933a70adb778453955ff0860849f7ee4148e255120`。原读者按原结果重放，角色比较两次产生相同 JSON。`verify_evidence.py index` 核对 241／241 项，索引 SHA-256 `72e7ce564f6280e97179ce015fac1c903c9b910191156c0f5c9b09ade72b7558`。本轮只有两个授权 WS63 实验端点参与。
