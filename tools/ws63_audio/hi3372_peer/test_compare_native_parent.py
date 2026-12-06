@@ -7,7 +7,7 @@ from compare_native_parent import (configuration_receipt, controller_ingress, fi
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_context,
                                    inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
                                    inspect_vendor_phase_store, inspect_vendor_phase_writer,
-                                   inspect_vendor_radio,
+                                   inspect_vendor_radio, inspect_vendor_search,
                                    labels_before_create, main,
                                    native_command_result,
                                    standard_create_status)
@@ -107,6 +107,29 @@ class TestNativeParent(unittest.TestCase):
                         probe.replace(b'link=0x530f6', b'link=0x530f2'),
                         probe.replace(b'saved_link=52340500', b'saved_link=f6300500')):
             self.assertFalse(inspect_vendor_phase_store(changed, opening)['confirmed'])
+
+    def test_vendor_search_distinguishes_primary_and_fallback_before_status_translation(self):
+        opening = dict(confirmed=False, label_before_create=True,
+                       member=dict(initialized=True, handle=0xa2, connection=1, set=8, label=0),
+                       vendor_context=dict(confirmed=True, records=[dict(group='8', label='0', member='0', instant='30004')]))
+        probe = (b'BCPU_VENDOR_SEARCH_BEGIN version=1 pc=0x530f2 request=0x17d00 group=08000000 '
+                 b'interval=50000000 length=02000000\n'
+                 b'BCPU_VENDOR_SEARCH_RESULT version=1 pc=0x46c26 request=0x17d00 saved_link=f6300500 '
+                 b'status=0 primary=4 first_stop_ms=90 second_observe_ms=50\n'
+                 b'BCPU_TRACE cleanup=running\nBCPU_TRACE result=0 detail={}\n')
+        result = inspect_vendor_search(probe, opening)
+        self.assertEqual(result['outcome'], 'primary_search')
+        self.assertEqual(result['requested_length_raw'], 2)
+        self.assertEqual(result['primary_output_raw'], 4)
+        self.assertEqual(result['proposal_instant'], 30004)
+        fallback = probe.replace(b'status=0 primary=4', b'status=5 primary=0')
+        self.assertEqual(inspect_vendor_search(fallback, opening)['outcome'], 'fallback_branch')
+        self.assertFalse(opening['confirmed'])
+        for changed in (probe+probe, probe.replace(b'cleanup=running', b'cleanup=failed'),
+                        probe.replace(b'request=0x17d00 saved_link', b'request=0x17d40 saved_link'),
+                        probe.replace(b'group=08', b'group=09'), probe.replace(b'length=02', b'length=00'),
+                        probe.replace(b'saved_link=f6300500', b'saved_link=00000000')):
+            self.assertFalse(inspect_vendor_search(changed, opening)['confirmed'])
 
     def test_command_line_open_gate_requires_a_confirmed_standard_group(self):
         for opcode, confirmed, standard, expected in (

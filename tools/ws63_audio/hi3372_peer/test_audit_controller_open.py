@@ -21,6 +21,22 @@ class ImageFixture:
 
 
 class ControllerOpenAuditTest(unittest.TestCase):
+    def test_pinned_livemic_uses_normal_acb_offset_api_with_stock_rx_values(self):
+        variant, _ = audit.HOST_PROFILES['bmic']
+        service = audit.SDK / 'headset/interim_binary/socmn2/libs/bluetooth/bth' / variant / 'liblivemic_service.a'
+        if not service.is_file() or audit.sha(service.read_bytes()) != audit.LIVEMIC_SERVICE_PIN:
+            self.skipTest('pinned LiveMic archive unavailable')
+        result = audit.audit_livemic_acb_offset(audit.SDK)
+        self.assertEqual(result['raw_offset_by_max_connections'], {'at_most_2': 40, 'over_2': 80})
+        self.assertEqual((result['api'], result['scalar_bytes']), ('sle_set_acb_offset', 4))
+        self.assertEqual((result['parameter_selector'], result['parameter_bytes']), (0x0105, 6))
+        self.assertEqual(result['host_command_word'], 0xfc0b)
+        self.assertEqual(len(result['sections']), 6)
+        first, *others = audit.ACB_OFFSET_SECTIONS
+        with patch.object(audit, 'ACB_OFFSET_SECTIONS', ((*first[:3], ((0x86, 'CALL', 'wrong'),)), *others)):
+            with self.assertRaisesRegex(ValueError, 'LiveMic offset section or relocation'):
+                audit.audit_livemic_acb_offset(audit.SDK)
+
     def test_vendor_send_calls_and_historical_later_probe(self):
         regions = {
             0x6aed6: bytes.fromhex('b705450056852686c18defc00620'),

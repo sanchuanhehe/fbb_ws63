@@ -52,6 +52,28 @@ HOST_GROUP_RELOCATIONS = {
     0x7c: ('CALL', 'gle_iso_set_group_param_test_cfm'),
     0x84: ('RVC_JUMP', '.LBB4_10'),
 }
+LIVEMIC_SERVICE_PIN = '6e894cc8a4e9a2e2fbb5e81bce9880eef094f4a1effdca8eb2c50b14b411a49c'
+ACB_OFFSET_SECTIONS = (
+    ('bs_main_process', 'bs_local_sle_state_callback',
+     '25d5e9a6f5e6e5c3f97155dea02f45b6018d8b86a3e04d3cbe42c834ad7a3561',
+     ((0x64, 'CALL', 'bs_iso_create_group'), (0x76, 'CALL', 'remote_get_rmt_dev_max_connect_count'),
+      (0x7e, 'CALL', 'bs_get_acb_offset'), (0x86, 'CALL', 'sle_set_acb_offset'))),
+    ('bs_config', 'bs_get_acb_offset',
+     '61950dc6c35394ea6d98981f35c847e2cd7c8cb807314b59c02ba2a8c61115bf',
+     ((0xc, 'BRANCH', '.LBB7_2'),)),
+    ('sle_srv_cm', 'sle_set_acb_offset',
+     'a42d39c580861de316dfbb1d85b845422b0b3dc31d8d0d50fdd3d0667e8ec89f',
+     ((0x10, 'CALL', 'sapi_sle_set_acb_offset'),)),
+    ('sapi_gle_con_manager', 'sapi_sle_set_acb_offset',
+     '4ab35ca04f77af06db5f18e3353229e9b44ed8f7eb6b9c72d8400122d43bacb1',
+     ((0x14, 'CALL', 'btos_new'), (0x36, 'HI20', 'gle_set_acb_offset'))),
+    ('gle_cm_core', 'gle_set_acb_offset',
+     '465a4d8af96875fb59c9df1b0fb16e95a7dff803053d292af402fb6c6fe34a8f',
+     ((0xa, 'CALL', 'gle_aa_set_acb_offset_param'), (0x16, 'CALL', 'btos_free'))),
+    ('gle_aa_connect_ui', 'gle_aa_set_acb_offset_param',
+     '883a2937c7d517f855f06f51cbbd68014aa4f4d0245c8f0f1717d9fa30935c19',
+     ((0x22, 'CALL', 'memcpy_s'), (0x34, 'CALL', 'pack_hci_gle_par'), (0x42, 'CALL', 'gle_hci_cmd_send_proc'))),
+)
 GETTERS = {
     'descriptor': '__wrap_evt_task_gle_acb_get_llcp_desc_tbl',
     'pre_descriptor': '__wrap_evt_task_gle_acb_get_pre_llcp_desc_tbl',
@@ -390,6 +412,39 @@ def audit_host_profile(root, profile):
                 object_sha256=sha(obj), **inspect_host_group_completion(code, disassembly))
 
 
+def audit_livemic_acb_offset(root):
+    """Pin the stock RX setup through the vendor parameter packer only."""
+    variant, host_pin = HOST_PROFILES['bmic']
+    base = root / 'headset/interim_binary/socmn2/libs/bluetooth/bth' / variant
+    service = base / 'liblivemic_service.a'
+    host = base / 'libbth_gle.a'
+    for archive, digest in ((service, LIVEMIC_SERVICE_PIN), (host, host_pin)):
+        if sha(archive.read_bytes()) != digest:
+            raise ValueError(f'expected pinned LiveMic offset archive: {archive}')
+    records = []
+    with tempfile.TemporaryDirectory(prefix='hi3372-host-offset-') as path:
+        for name, symbol, digest, expected_relocs in ACB_OFFSET_SECTIONS:
+            archive = service if name.startswith('bs_') else host
+            obj = Path(path) / (name + '.c.obj')
+            content = subprocess.check_output(['ar', 'p', archive, obj.name])
+            obj.write_bytes(content)
+            section = '.text.' + symbol
+            command = ['llvm-objdump', '-j', section, obj]
+            code = section_bytes(subprocess.check_output([*command, '-s'], text=True), section)
+            disassembly = subprocess.check_output([*command, '-dr'], text=True)
+            rows = re.findall(r'^\s*([0-9a-f]+):\s+R_RISCV_(\w+)\s+(\S+)\s*$', disassembly, re.M)
+            if (sha(code) != digest or any((f'{offset:08x}', kind, target) not in rows
+                                          for offset, kind, target in expected_relocs)):
+                raise ValueError(f'unverified LiveMic offset section or relocation: {symbol}')
+            records.append(dict(archive=str(archive), object=obj.name, sha256=sha(content),
+                                section=section, section_sha256=digest, relocations=expected_relocs))
+    return dict(scope='Pinned Host call chain only; Controller consumption, units and resulting phase unverified',
+                rx_setup='after stock group creation request, before autorate initialisation',
+                raw_offset_by_max_connections={'at_most_2': 40, 'over_2': 80},
+                api='sle_set_acb_offset', scalar_bytes=4, parameter_selector=0x0105,
+                host_command_word=0xfc0b, parameter_bytes=6, sections=records)
+
+
 def inspect_bmic_vendor_tx_boundaries(image, symbols):
     """Verify where the pinned B2/B4 programs hand their buffer to the ROM."""
     match = re.search(rb'^-Wl,--defsym,lm_gle_acb_send_llcp_msg=(0x[0-9a-fA-F]+)$', symbols, re.M)
@@ -688,6 +743,8 @@ def main():
     p.add_argument('--feature-snapshot', type=Path, help='archived bmic 0x0403 snapshot with live BT code information')
     p.add_argument('--host-group-completion', action='store_true',
                    help='audit the paired SDK Host completion functions with ar and llvm-objdump')
+    p.add_argument('--livemic-acb-offset', action='store_true',
+                   help='audit the stock RX role ACB offset setup and parameter packing')
     args = p.parse_args()
     try:
         names = ('bmic','standard','xts') if args.include_xts else ('bmic','standard')
@@ -695,6 +752,8 @@ def main():
         report = dict(scope='Static load image tables; running ROM and dynamic dispatch are unobserved', profiles=profiles)
         if args.host_group_completion:
             report['host_group_completion'] = {name: audit_host_profile(args.sdk_root.resolve(), name) for name in names}
+        if args.livemic_acb_offset:
+            report['livemic_acb_offset'] = audit_livemic_acb_offset(args.sdk_root.resolve())
         if args.feature_snapshot:
             bmic = Path(profiles['bmic']['image']).read_bytes()
             runtime = compare_feature_snapshot(args.feature_snapshot, bmic)

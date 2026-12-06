@@ -559,6 +559,8 @@ bmic 的 `vendor_tx_boundaries` 按固定镜像的参数设置指令和 ROM 符�
 
 计划指定写回后的 `0x53104` 时，读者在 `open.vendor_phase_store` 核对实际原厂创建调用者、调度原值、组周期、写入寄存器、组对象 +46 读回及同组唯一长 B2。309 的父窗口判据独立记录。沿用同一离线命令、固件身份和设备操作边界。探针墙钟只用于标记该次诊断的扰动范围，生产排程仍以无断点轮为准。
 
+计划指定 `0x46c26` 时，`open.vendor_search` 从 `0x530f2` 的专用调用点和同请求的返回分支区分主搜索与回退。原始返回 0 为主搜索，原始返回 5 才进入回退。记录保留原始区间长度、选槽结果、探针恢复及 309 同事务长 B2，无设备操作。`audit_controller_open.py --livemic-acb-offset` 另从已固定的 LiveMic 和 Host 库验证原厂 RX 初始化中的 `sle_set_acb_offset`、参数选择和 HCI 封装。此命令只读本机库，不发送 HCI；输出的 40／80 是 Host 标量，单位及实际 Controller 作用须通过正常请求和完成取证。
+
 加 `--include-xts` 时也检查 microphone SDK 附带的固定 XTS 测试镜像。按其已核对的加载基址解析，VMA 保持原值。此选项仅生成离线对比，部署规则无变化。
 
 加 `--feature-snapshot` 可读入已有的 bmic `0x0403` 实板证据目录。工具校验 `result.json`、原始 `local-features.bin` 和 `bt-live-code-info.bin`，再把原始完成中的 10 B 与各加载镜像 VMA `0x550` 的候选数据逐字节比较。输出分别给出原始 HCI 完成、装机 bmic 的标准角色位、各静态镜像的地址与文件偏移。运行态角色位仅适用于已实读的 bmic 镜像。此命令不连接、复位或烧录设备。

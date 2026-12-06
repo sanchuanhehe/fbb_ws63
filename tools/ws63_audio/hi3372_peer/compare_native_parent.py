@@ -833,6 +833,50 @@ def inspect_vendor_phase_store(log, opening):
     return result
 
 
+def inspect_vendor_search(log, opening):
+    """Join the two stops around the stock phase search to the protected B2."""
+    lines = log.splitlines()
+    prefixes = (b'BCPU_VENDOR_SEARCH_BEGIN ', b'BCPU_VENDOR_SEARCH_RESULT ',
+                b'BCPU_TRACE cleanup=', b'BCPU_TRACE result=')
+    markers = [[row for row in lines if row.startswith(prefix)] for prefix in prefixes]
+    result = dict(confirmed=False, outcome='vendor_search_unobserved', scope='halted-primary-search')
+    if not any(markers[0:2]):
+        return result
+    if any(len(rows) != 1 for rows in markers):
+        return dict(result, outcome='vendor_search_incomplete')
+    first, last, cleanup, completion = (rows[0] for rows in markers)
+    start = re.fullmatch(rb'BCPU_VENDOR_SEARCH_BEGIN version=1 pc=0x530f2 request=0x([0-9a-f]{1,8}) '
+                         rb'group=([0-9a-f]{8}) interval=([0-9a-f]{8}) length=([0-9a-f]{8})', first)
+    end = re.fullmatch(rb'BCPU_VENDOR_SEARCH_RESULT version=1 pc=0x46c26 request=0x([0-9a-f]{1,8}) '
+                       rb'saved_link=([0-9a-f]{8}) status=(\d{1,3}) primary=(\d{1,10}) '
+                       rb'first_stop_ms=(\d{1,8}) second_observe_ms=(\d{1,8})', last)
+    if (not (start and end) or cleanup != b'BCPU_TRACE cleanup=running' or
+            not completion.startswith(b'BCPU_TRACE result=0 ') or
+            not lines.index(first) < lines.index(last) < lines.index(cleanup) < lines.index(completion)):
+        return dict(result, outcome='vendor_search_incomplete')
+    request = int(start[1], 16)
+    group = int(start[2][:2], 16)
+    interval, length = (int.from_bytes(bytes.fromhex(field.decode()), 'little') for field in start.groups()[2:])
+    status, primary, first_stop, second_observe = map(int, end.groups()[2:])
+    if (request != int(end[1], 16) or not 0x10000 <= request <= 0x20000 - 48 or request % 4 or
+            end[2] != b'f6300500' or not 0 < length <= interval or status > 0xff or primary > 0xffffffff):
+        return dict(result, outcome='vendor_search_context_unverified')
+    result.update(group=group, interval_raw=interval, requested_length_raw=length, primary_status=status,
+                  primary_output_raw=primary, first_stop_host_ms=first_stop,
+                  second_observe_host_ms=second_observe)
+    stock = opening['member']
+    context = opening.get('vendor_context', {})
+    if not (opening.get('label_before_create') and context.get('confirmed') and stock.get('initialized') and
+            group == stock['set']):
+        return dict(result, outcome='vendor_search_identity_unverified')
+    row = context['records'][0]
+    if (int(row['group']), int(row['label']), int(row['member'])) != (stock['set'], stock['label'], 0):
+        return dict(result, outcome='vendor_search_proposal_unverified')
+    return dict(result, confirmed=True, outcome={0: 'primary_search', 5: 'fallback_branch'}.get(
+                    status, 'other_primary_status'), label=stock['label'], parent=stock['connection'],
+                proposal_instant=int(row['instant']))
+
+
 def inspect_peer_features(uart, station):
     scopes = ws63_events(uart, 'QUERY_FEATURE_RX_SCOPE')
     rows = ws63_events(uart, 'QUERY_FEATURE_RX')
@@ -947,7 +991,8 @@ def review(trial):
             diagnostics = {'0x54dac': (FANGGE_VENDOR_CONTEXT_PAIR, 'vendor_instant', inspect_vendor_instant),
                            '0x54f64': (FANGGE_VENDOR_RADIO_PAIR, 'vendor_phase_writer', inspect_vendor_phase_writer),
                            '0x5312a': (FANGGE_VENDOR_RADIO_PAIR, 'vendor_phase_selector', inspect_vendor_phase_selector),
-                           '0x53104': (FANGGE_VENDOR_RADIO_PAIR, 'vendor_phase_store', inspect_vendor_phase_store)}
+                           '0x53104': (FANGGE_VENDOR_RADIO_PAIR, 'vendor_phase_store', inspect_vendor_phase_store),
+                           '0x46c26': (FANGGE_VENDOR_RADIO_PAIR, 'vendor_search', inspect_vendor_search)}
             diagnostic = diagnostics.get(plan['debugger_address'])
             if (not diagnostic or signed != VENDOR_OPEN_CAPTURE_SIGNED or pair != diagnostic[0] or
                     snapshot.get('bcpu_status_window') is not True or
