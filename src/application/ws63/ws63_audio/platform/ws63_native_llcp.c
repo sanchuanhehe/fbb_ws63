@@ -1746,27 +1746,45 @@ audio_result ws63_native_llcp_poll(void)
             /* Host state changes are not proof that Controller TX is gone.
              * Only the destruction hook or actual ACK retires its ownership. */
             if(!live(b)) b->fault=AUDIO_E_STATE;
+            /* An empty poll still checks link and lease liveness. It does not
+             * own an ingress copy or a callback delivery record. */
+            if(!b->fault && !b->tx_acked && !b->used) {
+                osal_irq_restore(k);break;
+            }
             ws63_llcp_event event;audio_result result=AUDIO_OK;uint16_t op=0;
-            audio_iob_wire value={0};ingress q={0};int decode=0;
-            b->delivery=(ws63_llcp_delivery){.token={.generation=b->generation}};
-            if(b->fault) { event=WS63_LLCP_FAULT;result=b->fault;b->closing=1;clear_ingress(b); }
+            ingress q;int decode=0;
+            if(b->fault) {
+                b->delivery=(ws63_llcp_delivery){.token={.generation=b->generation}};
+                event=WS63_LLCP_FAULT;result=b->fault;b->closing=1;clear_ingress(b);
+            }
             else if(b->tx_acked) {
                 event=WS63_LLCP_TX_ACK;op=u16(b->tx);b->tx_acked=0;
                 b->delivery=(ws63_llcp_delivery){.token=b->tx_token,.opcode=op,
                     .association=WS63_LLCP_ASSOC_NATIVE_ACK,.owned=b->lease};
             }
-            else if(b->used) {
+            else {
                 q=b->rx[b->head];b->head=(b->head+1)%SLOTS;--b->used;--stats.queued;
                 event=q.op==3?WS63_LLCP_PEER_REJECT:q.op==0x0c?WS63_LLCP_PEER_UNKNOWN:WS63_LLCP_RX;op=q.op;decode=1;
                 b->delivery=q.delivery;
-            } else { osal_irq_restore(k);break; }
+            }
             b->polling=1;b->delivery_valid=1;osal_irq_restore(k);
-            if(decode && q.op==3) { op=u16(q.bytes);value.reason=q.bytes[2]; }
-            else if(decode && q.op==0x0c) { op=u16(q.bytes);result=AUDIO_E_UNSUPPORTED; }
-            else if(decode) result=audio_iob_wire_decode(op,q.bytes,q.length,&value);
-            if(result==AUDIO_E_DATA) { k=osal_irq_lock();++stats.invalid;osal_irq_restore(k); }
-            k=osal_irq_lock();b->delivery.opcode=op;osal_irq_restore(k);
-            b->callback(b->user,b->generation,event,op,decode?&value:NULL,result);
+            audio_iob_wire value;
+            const audio_iob_wire *payload=NULL;
+            if(decode) {
+                value=(audio_iob_wire){0};
+                payload=&value;
+                if(q.op==3) { op=u16(q.bytes);value.reason=q.bytes[2]; }
+                else if(q.op==0x0c) { op=u16(q.bytes);result=AUDIO_E_UNSUPPORTED; }
+                else result=audio_iob_wire_decode(op,q.bytes,q.length,&value);
+            }
+            /* ACK and fault already published their final opcode. */
+            if(decode || result==AUDIO_E_DATA) {
+                k=osal_irq_lock();
+                if(result==AUDIO_E_DATA)++stats.invalid;
+                if(decode)b->delivery.opcode=op;
+                osal_irq_restore(k);
+            }
+            b->callback(b->user,b->generation,event,op,payload,result);
             k=osal_irq_lock();b->polling=0;b->delivery_valid=0;++stats.delivered;osal_irq_restore(k);
         }
     }

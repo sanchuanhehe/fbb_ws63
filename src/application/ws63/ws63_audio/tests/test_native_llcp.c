@@ -177,6 +177,9 @@ static void cb(void *u,uint32_t gen,ws63_llcp_event event,uint16_t op,const audi
     assert(!irq && !locks && tid==15);++callbacks;last_result=r;last_generation=gen;
     assert(ws63_native_llcp_poll()==AUDIO_E_BUSY);
     if(v) last_value=*v;
+    ws63_llcp_delivery d;
+    assert(ws63_native_llcp_delivery((uint16_t)(uintptr_t)u,gen,&d)==AUDIO_OK &&
+        d.token.generation==gen && d.opcode==op);
 #ifdef WS63_AUDIO_UPDATE_CONTROL_TEST
     if(bridge_route) {
         unsigned i=(unsigned)(uintptr_t)u-1u;assert(i<2);
@@ -190,8 +193,6 @@ static void cb(void *u,uint32_t gen,ws63_llcp_event event,uint16_t op,const audi
     }
 #endif
     if(event!=WS63_LLCP_FAULT) {
-        ws63_llcp_delivery d;
-        assert(ws63_native_llcp_delivery((uint16_t)(uintptr_t)u,gen,&d)==AUDIO_OK && d.token.generation==gen && d.opcode==op);
         if(event==WS63_LLCP_TX_ACK)assert(d.association==WS63_LLCP_ASSOC_NATIVE_ACK && d.token.serial);
         if(event==WS63_LLCP_RX)assert(d.association==WS63_LLCP_ASSOC_NONE && !d.token.serial);
         if(token_mode) {
@@ -211,7 +212,9 @@ static void cb(void *u,uint32_t gen,ws63_llcp_event event,uint16_t op,const audi
     switch(event) {
     case WS63_LLCP_RX:assert(op>=0x22 && op<=0x26);++rx_count;break;
     case WS63_LLCP_TX_ACK:assert(!v);++acks;break;
-    case WS63_LLCP_FAULT:assert(r!=AUDIO_OK && !v);++faults;break;
+    case WS63_LLCP_FAULT:
+        assert(r!=AUDIO_OK && !v && !op && d.association==WS63_LLCP_ASSOC_NONE && !d.token.serial && !d.owned);
+        ++faults;break;
     case WS63_LLCP_PEER_REJECT:assert((token_mode || (op==0x22 && v->reason==0x11)));++rejects;break;
     case WS63_LLCP_PEER_UNKNOWN:assert((token_mode || op==0x22) && r==AUDIO_E_UNSUPPORTED);++unknowns;break;
     }
@@ -1142,8 +1145,14 @@ static void open_map_arbitration(void)
             saved_count=20;
             assert(!ws63_native_llcp_open_map_defer(1,lm[0],msg) && save_calls==2 && !restore_calls);
         } else if(which==2) {
+            unsigned before_fault=callbacks, before_timeout=faults;
+            ws63_llcp_delivery delivery;
+            clock_us=8999;
+            assert(ws63_native_llcp_poll()==AUDIO_OK && callbacks==before_fault);
+            assert(ws63_native_llcp_delivery(1,gen,&delivery)==AUDIO_E_CONTEXT);
             clock_us=9000;
-            assert(ws63_native_llcp_poll()==AUDIO_OK && !restore_calls);
+            assert(ws63_native_llcp_poll()==AUDIO_OK && !restore_calls && callbacks==before_fault+1 &&
+                faults==before_timeout+1 && last_generation==gen && last_result==AUDIO_E_TIMEOUT);
         } else {
             /* close is a real cancellation even when it returns BUSY. */
             assert(ws63_native_llcp_close(1)==AUDIO_E_BUSY);
