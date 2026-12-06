@@ -193,6 +193,7 @@ def controller_receipt(group, controller):
 
 def inspect_controller(link, group, controller, allocation=0):
     summary = controller_receipt(group, controller)
+    summary['transport_verified'] = False
     if not controller['initialized']:
         return dict(summary, outcome='controller_group_not_started')
     if (controller['generation'], controller['connection']) != (link['generation'], link['local_conn']):
@@ -222,6 +223,7 @@ def inspect_controller(link, group, controller, allocation=0):
             if (tx['calls'], tx['length'], tx['returns'], tx['status'], tx['wire']) != (
                     1, len(framed), 1, 0, framed.hex()):
                 return dict(summary, outcome='controller_group_transport_send_unverified')
+            summary['transport_verified'] = True
     if ((controller['set_rc'], controller['set_done'], controller['set_status'], controller['count'],
          controller['member']) != (0, 1, 0, 1, group['group']) or controller['group_handle'] >= 0xffff
             or controller['member_handle'] > 0xfff):
@@ -583,9 +585,16 @@ def review(trial):
         if with_auth:
             uart = (trial/'observe/23121309.uart.bin').read_bytes()
             result['auth_observations'] = {tag: ws63_events(uart, tag) for tag in
-                ('QUERY_NATIVE_AUTH_ARMED','QUERY_NATIVE_AUTH_READY','PARENT_AUTH_RETIRED','FAIL')}
+                ('QUERY_NATIVE_AUTH_ARMED','QUERY_NATIVE_AUTH_READY','QUERY_NATIVE_PARENT','PARENT_AUTH_RETIRED','FAIL')}
             if with_group:
                 result['group']['configuration_observations'] = ws63_events(uart, 'PCM_CONFIG_SERVE')
+            # Verified configuration replies establish the connection used by
+            # this control request even if the later connection cleanup fails.
+            if (with_controller and result['duplex_configure_replies_verified'] and group['initialized'] and
+                    group['set'] in (8, 9, 10) and group['group'] == 0):
+                link = audio['source']['services']['hi3372_to_ws63']
+                result['controller'] = inspect_controller(link, group, controller,
+                                                          int(signed in CONTROLLER_CROSS_IMAGES))
         return dict(result, outcome='duplex_control_retirement_unverified' if result['duplex_configure_replies_verified']
                     else 'duplex_configuration_incomplete')
     uart = (trial/'observe/23121309.uart.bin').read_bytes()

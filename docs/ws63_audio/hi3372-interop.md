@@ -397,7 +397,20 @@ SDK `demo_bmic_rx` 构建及签名通过。候选签名 SHA-256 为 `109f70d4b14
 
 方格 `demo_bmic_rx` 通过 SDK 构建及签名。签名 `fa6622b825aee46b6bff1c381d1c09f2a4cb589fa76bdccc362a7df1d0b09940`、ELF `5e27d4e6ac99d2b2765a5f86ee68d11fea17913ca85804a1bff280d333672d7e`。30 项 ASan／UBSan C 用例覆盖自动、原厂固定和标准固定三条控制入口，底层发送、原始回包、回调和组条目由夹具提供。98 项工具测试通过。构建清单在 `hi3372-peer-sdk-20261206/standard-fixed-309-r1/manifest.json`，均位于 `artifacts/ws63-audio/`。
 
-固定方格 G／接 E310 的 309 T 一轮 30 秒控制观察，源和 IQ 为零，双端真实组完成与清退之外仍需另外确认正式 OPEN。方格仅覆盖已备份应用范围 `[0x2d000,0x14b000)`，使用前任 P2 全区回读制备安装和恢复包。309 复用此前已验证的受保护双 AP T 端候选 `351035c6…`，应用范围 `[0x230000,0x3b9000)`。实际窗口和完整身份见 `artifacts/ws63-audio/hi3372-peer-air-standard-fixed-20261206-r1/plan.json`。部署及离线判读见[工具说明](../../tools/ws63_audio/hi3372_peer/README.md)。
+固定方格 G／接 E310 的 309 T 一轮 30 秒控制观察，源和 IQ 为零。方格实证组完成、Host 成员登记和清退后，才进入双端正式 OPEN。方格仅覆盖已备份应用范围 `[0x2d000,0x14b000)`，使用前任 P2 全区回读制备安装和恢复包。309 复用此前已验证的受保护双 AP T 端候选 `351035c6…`，应用范围 `[0x230000,0x3b9000)`。实际窗口和完整身份见 `artifacts/ws63-audio/hi3372-peer-air-standard-fixed-20261206-r1/plan.json`。部署及离线判读见[工具说明](../../tools/ws63_audio/hi3372_peer/README.md)。
+
+`a5ec4da45` 实板候选执行一轮，309 观察窗 30.0266 秒，无无线重试。309 首次 AP1 全读有 98 字节差异，均位于首扇区。未改写或复位即独立读取首扇区并匹配，随后全区 1,609,728 B 匹配，SHA-256 `d61461560dec580baac226f53bd7058d6051a3a63d119893cfc278b8344a560f`。原因尚未确认，原失败在 `readback309-first/`。方格 PMU 请求后调试释放报错，由 P2 同轮握手及原厂 RAM loader 的 `5a a5` 独立确认进入下载器。P2 写前逐字节比对前任，写后 1,171,456 B 与期望匹配，SHA-256 `193f041a506b10961adc38a4b83cb11a07e5bcebd5ce04f2077419ff88b76b01`。原厂正常重启后的空检记录没有组请求。
+
+| 边界 | 同轮结果 |
+|---|---|
+| 父连接及双 AP | 实读父周期 80 tick、保护 `0x0f00`、`map_pending=0`。309 真实回答 `01 01 01 00` 和 `01 01 02 00`，与方格回调一致。 |
+| 标准固定组发送 | 方式 1、35 B 命令体、40 B 原厂 DLI，一次 `a1 02 28 23 00 …`，传输入口一次返回 0。 |
+| 原始 HCI 与成员 | 无匹配 Controller 入站。Host 以 `0x0102` 回收命令并给出 `0d 00 02 28 00 00`。没有组成功回调，没有有效成员句柄。方格仍持有组 8 的 Host 预留，未发 `0x2804`，底层最终状态未获确认。 |
+| 断链和业务 | 309 的等待超时 `-8` 后父连接断开，任务和 HCI 队列分别 33/33，`PARENT_AUTH_RETIRED` 保留 fault `-9`。方格也记录断开，Host 清退检查超时。OPEN、PCM 源、正式 PCM 回调及 IQ 均为零。 |
+
+首份离线判读用了旧缓存基址，保留 `independent-first-invalid-abi.json` 和退出 2，随后按签名 ELF 将缓存固定为 `0x6000f9b8`，未追加硬件轮次。`compare_native_parent.py` 独立确认方式 1 传输和 Host 超时，即使后续父连接清退不满足总判据也保留这一局部证据。最终 `independent-standard-fixed-r1.json` 退出 1，SHA-256 `e576ffe242f8cff1dc401783394ba6e71dc6242a5407ae8e25f7376887ba0bdb`，原始文件由 `evidence-index.json` 校验。
+
+方式 1 的原厂 `0x2811` 实测成功，标准 `0x2802` 已实发但从 DLI 边界仍无 Controller 完成。静态注册表缺少 `0x12802` 与该结果相符，Controller 的运行期首处分歧仍未观察。正式 OPEN 的最小解除条件是具备标准角色的 Controller 返回可核验标准组完成，经 Host 登记实际句柄并完成本地组清退。之后才验证 `0x0022`、双端 READY、RELEASE 及 320 B／10 ms 双向正式回调。未用原厂私有建链成功替代标准任务，当前候选和恢复包均留档。
 
 ## 同一条鉴权连接配置双向 PCM
 

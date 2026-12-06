@@ -316,5 +316,6 @@ class TestNativeParent(unittest.TestCase):
         unconfirmed = dict(standard, set_done=0, set_result=timeout, set_ingress=dict(events=0))
         verdict = inspect_controller(link, group, unconfirmed)
         self.assertFalse(verdict['confirmed'])
+        self.assertTrue(verdict['transport_verified'])
         self.assertEqual(verdict['raw_set']['outcome'], 'host_command_timeout')
         self.assertEqual(verdict['set_dli_ingress']['outcome'], 'unobserved')
