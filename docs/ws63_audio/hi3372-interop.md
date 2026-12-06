@@ -276,6 +276,24 @@ python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 复现使用 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 artifacts/ws63-audio/hi3372-vendor-b4-layout-20261206/review-layout.py`。
 同目录 `result.json` SHA-256 为 `32268115b41495e3a00661f992c9012ffe63ad4c41ab24bbaac6711035375f1d`。
 
+随后找到至少一条可观测的原厂生产路径。bmic Host 的 `sle_iso_update_member_label`
+经 `gle_aa_iso_update_label` 下交，所查分支从私有标识取出 DLI `0x2810`。
+固定 Controller 的描述项 `0x74f68` 指向 `0x4d834` 解包器，内部对象为
+66 B。组状态 `0x14a`、`0x14b` 和 `0x14c` 的 `0x12810` 都进入 `0x51f60`。
+该函数先执行校验，取得活动成员后才写入每成员消息 `0x40165`，并于 `0x52010`
+调用 `0x6a956` 下交。状态 `0x156` 对应的 `0x6aa28` 再判断服务对象和类型，
+走上述构造路径。公开的 `sle_iso_connect_response` 是单独链路，固定 Host
+对象从该链路发 `0x2805` 或 `0x280b` 的接纳分支也已核对。
+
+这为下一次原厂对照提供了具体门槛。应答端先关联实际活动组和成员，分别观察标签
+更新的下交、原始完成、成员内部消息、`0xb4` 最终收发及同成员清退。此前方格 G
+记录只有 `0x280f` 标签发起和 `0x2812` 创建，无这条应答端记录。复核的 bmic
+Host／BT 哈希和 `opensparklink-dongle` 中的本地副本一致，未因副本增加可用版本。
+本轮仍未获得正式 OPEN 或 PCM 回调。
+
+复现将上面的脚本换成 `review-label-producer.py`。同目录 `first-label-audit.json`
+SHA-256 为 `3928a5d63313be81760fa4906242e3c83c8f406a915226b2f42a6f8292473b90`。
+
 ### 同一固定组的标准成员创建对照
 
 已装的 Hi3372 bmic BT 镜像（`79ff4ed4…`）和同 SDK 标准版 BT 镜像（`c970f914…`）都包含标准 `0x2803` DLI 解包描述项，后者的描述项地址为 `0x747e0`。在两份镜像的已映射加载段中未找到字对齐的 `0x00012803`，同样的枚举能定位各自 `0x12812` 的多条处理项。该检索不覆盖 ROM 或运行时生成项。原厂 Host 的单播创建参数选择 0 时发送 `0x2812`。另一分支选择 1 时发送 `0x2816`，固定镜像里对应另一目的类型 `0x5f`，不能把该开关当作标准 `0x2803`。
