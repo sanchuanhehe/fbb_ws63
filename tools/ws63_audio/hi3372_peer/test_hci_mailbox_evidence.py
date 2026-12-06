@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from hci_mailbox_evidence import ELEMENT, HEADER, Mailbox, RING_BYTES, group_reply, reply_packet, send_packet
+from hci_mailbox_evidence import ELEMENT, HEADER, Mailbox, RING_BYTES, group_reply, reply_packet, send_packet, vendor_exchange
 
 
 CAPACITY = RING_BYTES - HEADER.size
@@ -52,6 +52,25 @@ class HciMailboxTest(unittest.TestCase):
     def test_invalid_empty_cursor(self):
         with self.assertRaisesRegex(ValueError, 'invalid mailbox'):
             fixture(3, 4, 1)
+
+    def test_vendor_delete_requires_unique_retired_command_and_equal_raw_completion(self):
+        command = bytes.fromhex('a10428010008')
+        body = bytes.fromhex('0428010008')
+        inner = b'\xa2' + struct.pack('<HH', 2, len(body)) + body
+        reply = struct.pack('<HH', len(inner), 0) + inner
+        receipt = dict(events=1, reason=0, length=len(body), prefix=body.hex(), truncated=False)
+        record = dict(remove_ingress=dict(receipt, reason=2), remove_result=receipt)
+        tx = fixture(10, 10, 1, (0, command))
+        retired = tx.retired_suffix(send_packet)
+        passed = vendor_exchange(tx, retired, {20: reply}, record, 'remove', 0x2804, command)
+        self.assertTrue(passed['confirmed'])
+        for suffix, packets, snapshot in (
+                ([], {20: reply}, record),
+                (retired, {20: reply, 40: reply}, record),
+                (retired, {20: reply}, dict(record, remove_result=dict(receipt, prefix='0428010009')))):
+            with self.subTest(suffix=suffix, packets=packets, snapshot=snapshot):
+                result = vendor_exchange(tx, suffix, packets, snapshot, 'remove', 0x2804, command)
+                self.assertFalse(result['confirmed'])
 
 
 if __name__ == '__main__':

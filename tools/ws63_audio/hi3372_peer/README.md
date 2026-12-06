@@ -25,6 +25,14 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/hci_mailbox_evi
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
 
+方式 1 原厂对照使用 `--vendor-fixed`。可以从同一次主核退场读回取得两环，此时两个目录参数相同，环文件分别带 `tx-` 和 `rx-` 前缀。工具要求组配置和同组 `0x2804` 请求各自唯一出现在已退休的正向后缀，反向完整回执与 Host 入站和退休快照逐字节一致，且两个方向均按配置、删除排序。无法完成关联时退出 1。Host 成员登记、资源清退及标准组门槛另用 `compare_native_parent.py` 判定。
+
+```sh
+d=artifacts/ws63-audio/hi3372-mode1-vendor-mailbox-20261206/retired-recovery
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/hci_mailbox_evidence.py \
+  --vendor-fixed "$d" "$d" "$d/native-controller.bin"
+```
+
 `audit_controller_open.py --include-xts --host-group-completion` 另在 bmic 的 `hci_ingress` 输出固定签名镜像中的 IPC 77 接收回调、HCI 类型 `0xa1` 分派、ISO 描述项和成功解包后的 ROM 消息号。该项离线读取，不访问设备。要在已冻结的两板控制试验中查看运行期 AP2 状态，可在已使用 `--service-elf` 和 `--announcer-trial` 的 `observe_3372.py` 命令增加 `--bcpu-status-window`。它复用原有的一次正常复位，在主核恢复运行后对 AP2 采样 24 次。首个已鉴权且运行的样本额外读取 `DMCONTROL`、`HARTINFO`、`ABSTRACTCS` 和 `SBCS`，只恢复探针的 DAP 时钟及地址游标。结果进 `observed-3372/normal-restart.log`。`BCPU_ACCESS` 是调试能力探测，实际执行 HCI 指令需要另外取证。
 
 ## 实板发现入口

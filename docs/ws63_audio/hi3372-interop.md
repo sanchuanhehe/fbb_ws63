@@ -678,6 +678,33 @@ python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 
 标准组闭环需要方格适用的 Controller 能执行组 `0x12802` 并回送标准 `0x2802` 完成，配套 Host 能据此登记同组成员并验证 `0x2804` 清退。现有三个本机签名包已分别核查，海思公开开发资源页也未找到可用于该板的替代 Controller／Host 包。[海思开发资源](https://developers.hisilicon.com/cn/devcenter/resources)
 
+#### 方式 1 原厂对照的双向跨核回执
+
+基于 `c176e8490`，沿用方格 G `33b3971a…`、蓝牙核 `79ff4ed4…` 和接 E310 的 23121309 T `d2b92bab…`。309 应用区 1,609,728 B 实读 SHA-256 为 `e22f1a7f8f67699e4dba320d663cfc86391b5804c9163a3572d257e1b80e1fcd`，与冻结镜像及擦除填充逐字节一致。两板各正常复位启动一次，观察 30.012 秒，控制过程无断点。写 Flash 0 B，PCM 源 0 秒，正式回调、IQ 及 RF 解码包均为零。
+
+退场读取的两条通道 1 环头各自前后稳定，两环均空。该方格 ELF 映射和实际传输槽都指向 `btsdk_tl_send_data_test=0x700d5e80`。正向读游标为 1261，反向为 154。顺序匹配如下，偏移均从各自的环数据区起算。
+
+| 操作 | APP→BCPU 已退休请求偏移 | BCPU→APP 已退休回执偏移 | 与两份 Host 记录逐字节一致的 Command Complete |
+|---|---:|---:|---|
+| 方式 1 原厂固定组 `0x2811` | 1194 | 81 | `11 28 01 00 08 01 a2 00` |
+| 同组删除 `0x2804` | 1239 | 102 | `04 28 01 00 08` |
+
+两条 CONFIGURE 成功。独立生命周期判读确认组 8、成员 `0x00a2`、原厂 Host 配置回调和删除后的节点消失。命令和回执在两条环的可追溯后缀内均唯一，组配置在删除之前。后缀只覆盖有限残留。与标准命令使用的 35 B 体对照，原厂体只额外携带偏移 1 的 `00`。标准既有 AP2 轨迹在 `0x51aba` 查表失败退出，反向环无匹配事件，Host 仅见 `0x0102` 超时。没有再发送同一缺动作的标准命令。原厂常规判读退出 0，两种命令的严格标准门槛均退出 1。
+
+最初退场读取在 Jim Tcl 复制身份文件时失败，已保存原脚本和报错。使用预置身份文件的脚本再次读取同一轮退休状态，11 份应用记录逐字节一致。第二次读取同时保存两环，之后确认主核恢复运行。恢复未复位、未复跑无线。110 项方格工具及 1959 项上层工具测试通过，原标准邮箱判读逐字节重放一致。本轮未重建 SDK。`vendor-mailbox.json` SHA-256 为 `be2369a21c2ec362499a0281b91bb872ab29d72fb6bc912442dab9b490bd322a`。原始数据、复验入口和清单在 `artifacts/ws63-audio/hi3372-mode1-vendor-mailbox-20261206/`。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+d=artifacts/ws63-audio/hi3372-mode1-vendor-mailbox-20261206
+f="$d/retired-recovery"
+python3 tools/ws63_audio/hi3372_peer/hci_mailbox_evidence.py --vendor-fixed \
+  "$f" "$f" "$f/native-controller.bin" | cmp - "$d/vendor-mailbox.json"
+python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py "$d/replayed"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
+
+公开产品页只列出了产品简介下载。本机已有发行件仍缺实际标准组动作及对应成员登记。取得适配该板的 Controller／Host 后，按 `0x2802` 原始成功完成、真实 Host 成员、`0x2804` 清退的顺序验收，再进入 OPEN 和双向 PCM。[Hi3372V100 产品资料](https://www.hisilicon.com/cn/products/connectivity/smartphone-wearable/nearlink-audio/hi3372v100)
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。
