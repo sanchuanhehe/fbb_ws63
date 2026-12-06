@@ -1427,3 +1427,57 @@ a=artifacts/ws63-audio/map-tx-cursor-20261206
 python3 "$a/audit-builds.py" | cmp - "$a/build-audit.json"
 python3 tools/ws63_audio/test_host.py map-tx-cursor-host-replay --sanitize
 ```
+
+##### 实板关联第 28 版父图的发送指针和正常 ACB 返回
+
+源码 `29d444873`。G305 签名 SHA-256
+`c97e005342cf42b5019297d494440ddb5110e4e50d4667590d9a97b861eba847`，T301
+`24922877a5f88ab869370c08b5215e78a5cd2c613bece6e951e2cf1296ba193b`。
+两份清单分别复核 1306／1282 项。固定 G305／T301 一轮、零重试，320 B／10 ms
+及原缓存、交付门槛、credit 和无线时隙。两端前任和新应用各完整回读应用区
+`[0x230000,0x3e3000)` 的 1,781,760 B，逐字节匹配各自预期。两端 READY 的 OPEN
+wire 相同。
+
+G305 在 IOB 事件 2752 拒绝使用第 28 版父图。父参考年龄 664 µs，拒绝时本板
+投影的 remote begin 为 247779，已过该版图的 effective instant 247760 共
+2375 µs。图已执行本地生效动作，`acked=27`、`approved=0`。相同图版、instant
+及载荷的原厂确认入口和 ACK 动作入口均未观察到。
+
+| 观测项 | EM 刷新 | 时间线拒绝 |
+| --- | ---: | ---: |
+| SED +22 指向的描述符 EM 偏移 | 0x1f30 | 0x1f30 |
+| 描述符载荷 EM 偏移 | 0x2468 | 0x2468 |
+| TXPD +0x0a 原值 | 0x0000 | 0x0808 |
+| ACB 原始 env+116 | 2900 | 2907 |
+| 已接受的正常 ACB reference sequence | 2894 | 2902 |
+| 该 reference 的返回事件号 | 2899 | 2907 |
+
+拒绝时编程链表中只有该匹配项，TXPD 索引 14、`+0x08=0x0039`。SED 引用同一
+描述符及载荷，两个采样之间正常 ACB 观测增加 8 次。该描述符在拒绝时已命中
+原厂刷新函数的 bit 3 跳过条件，bit 7 仍为零。这将本轮问题收窄到 SED 已选择
+但未观察到确认的路径。两个采样无法证明期间每个事件均尝试发送该描述符。
+实际发射、对端收到的图报文、当次反馈、bit 3 的硬件含义仍未知。现有安全阻断
+保留，下一步应优先取得同次图更新的 T 端接收和 G 端原厂反馈证据。
+
+115.065605 秒为观察窗。G305 唯一可证的源段跨度 27.359968 秒，生成 2737 帧，
+正式回调收到 2174 帧并实际消费 2174 帧，另计补零 556 次。四条留存正式回调的
+PCM CRC 独立复算匹配。T301 串口记录两次启动，复位历史 `0x1a → 0x19`，新增
+看门狗位，原代次账目缺失。G305 仅一次启动，历史 `0x1a → 0x18`。两板时钟
+未校准，故障的跨板先后与因果未确定，双方向完整交付率留空。
+
+G305 原生接受 2645 项，2644 项已编程并全部返回，1 项编程前取消，2645 项均
+安全收集，credit 恢复为 2。G305 走故障清退，两板最终资源静止、CPU 运行。
+T301 原代次的完整清退及两端正常 STOP／再 START／RELEASE 未验收，原判 FAIL。
+本轮无故障注入、在线 AP1 或 IQ，RF CRC 解码及唯一关联均为 0。
+
+原始 UART 与原判见 `artifacts/ws63-audio/control-map-tx-cursor-g305-20261206/`。
+计划、固件回读和独立判读在 `artifacts/ws63-audio/map-tx-cursor-20261206/`。
+`independent.json` SHA-256 为 `bde2de13d5cc803b8ba5b33a87732a35fd6ea16ff5652b0a18d7692ccb7a97b5`。
+索引 279／279 项匹配，SHA-256 `b0e988722cb912cd9d9370e1e63e56041e7dfbc8b9c377bc341a268527bd5acb`。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+a=artifacts/ws63-audio/map-tx-cursor-20261206
+python3 "$a/review-pair.py" | cmp - "$a/independent.json"
+python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
+```
