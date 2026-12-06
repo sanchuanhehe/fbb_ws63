@@ -1266,3 +1266,46 @@ a=artifacts/ws63-audio/tx-window-snapshot-20261206
 python3 "$a/audit-builds.py" | cmp - "$a/build-audit.json"
 python3 tools/ws63_audio/test_host.py tx-window-snapshot-replay --sanitize
 ```
+
+##### 单 PDU 收件候选的实板对照遇到看门狗复位
+
+`3a83c17fc` 固定 G305／T301 一轮、零重试，320 B／10 ms、60 ms 缓存和原收件
+时限。两份应用签名 SHA-256 为 G305 `90aae94e…`、T301 `924b8b15…`。写前及
+写后分别从每块板完整回读 `[0x230000,0x3e3000)` 的 1,781,760 B，与各自期望
+逐字节一致。两份构建清单的 1283／1282 项均匹配。两端 READY 的 OPEN wire 一致。
+
+115.061 s 是观察窗。G305 唯一可证的源段跨度为 19.360084 s，共生成 1936 帧。
+G305 的正式应用收到了对端 979 帧，全部由数字 sink 消费，另计 951 次补零。
+四条保留的正式回调按对应源序号独立复算 CRC 均匹配。T301 有两次启动，复位
+历史 `0x1a → 0x19`，新增看门狗历史位。T301 原流缺完整回调、消费、源时长和
+退休记录。G305 只有计划内启动，历史 `0x1a → 0x18`。本轮缺少实时喂狗记录、
+首次看门狗置位及双板时钟校准，无法确定两端故障先后或因果。两方向完整对照
+数为零，单 PDU 复制优化的实板效果未获确认，原质量判据为 FAIL。
+
+G305 在事件 1952 的时间线校验拒绝第 19 版父连接图。该版记录已到生效阶段，
+累计批准确认仍为 18。v2 故障记录在本次所选 instant 只见 EM 内 TXPD 载荷刷新
+见证（`refresh_paths=2`），无匹配或不匹配的确认探针及 ACK 动作入口。该记录
+限于当前版及 instant，仍缺该描述符实际发送、确认来源以及对端收到本版图的
+证据。保留信道图准入。G305 有收件开始超窗 8、取钟返回超窗 6 和选窗完成超窗
+11。三条发布拒绝样本中两条进入原生入口时已过窗，另一次在发布区间跨窗。这些
+是同板墙钟边界，不能作为空口丢包率。
+
+G305 的 1814 个原生 TX 全部安全退休并被取走，credit 回到 2，结果保留
+`UNCONFIRMED`。G305 故障清退将子链路、TXPD、缓冲、父连接和队列归零。两板
+最终外侧快照均资源静止、CPU 运行。T301 复位前的资源退休及正常双端 STOP／
+RELEASE 无通过证据。本轮未注入复位、未在活动流做 AP1 读取或采 IQ，RF 解码
+及唯一关联均为 0。交换角色、恢复、安全、普通 SLE、校准时延及长测继续未验收。
+
+原始 UART 和原判据见 `artifacts/ws63-audio/control-tx-window-snapshot-g305-20261206/`。
+候选、计划、前任恢复包、读回和独立分析见 `artifacts/ws63-audio/tx-window-snapshot-20261206/`。
+`independent.json` SHA-256 为 `9c5a4aaf8f9bd50fbdd8584c5e923b057420263fce92a51ecfdb912b399d662b`。
+证据索引 287／287 项匹配，SHA-256 `46649da24d56c5b75af3ce14fc1ed025bcbdcfff7e90bacced7e6812e4c2dc07`。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+a=artifacts/ws63-audio/tx-window-snapshot-20261206
+python3 "$a/review-pair.py" | cmp - "$a/independent.json"
+python3 "$a/review-deadline.py" | cmp - "$a/deadline-recheck.json"
+python3 "$a/compare-attempts.py" | cmp - "$a/comparison.json"
+python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
+```
