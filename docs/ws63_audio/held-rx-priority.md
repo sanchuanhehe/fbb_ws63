@@ -1098,3 +1098,59 @@ a=artifacts/ws63-audio/phy-sample-20261206
 python3 "$a/review-irq.py" | cmp - "$a/retained-irq-overlap.json"
 python3 tools/ws63_audio/test_host.py phy-sample-host-reproduction --sanitize
 ```
+
+##### PHY 实板对照在第二段终止
+
+源码 `08f9c33c6`。两份 SDK 均签名成功，实际链接保留原厂 START 前后各一个
+PHY 检查。活动 PSK4M 每次检查的 SED 半字读取由 16 次减至 8 次。两份清单
+分别有 1280／1282 项哈希匹配。与上轮比较，290 项媒体及原生参数、99 个
+Host 和 243 个 Controller 归档成员及顺序、loader 一致。期间提交的原厂
+OPEN 观察只编入查询构建，两个候选均无对应链接符号。node1 在提交前打包，
+node2 在提交后打包，两个候选的生产改动文件和模型夹具均与 `08f9c33c6` 一致。
+签名 SHA-256 为 G305 `6bf85578a9675a844da2df0f32289872db1f2e3954b4944aca76830d228b1e97`，
+T301 `42c0014bd33387a86f337c01133225f2cae60d97bcf3eb22a394962d14101766`。
+
+已冻结 G305／T301 一轮，零重试、无故障注入，双向 320 B／10 ms、60 ms 缓存、
+原 2 ms Host 门槛和 credit。每端预定两段名义 30 秒，115.067256 秒是 UART
+观察窗。两端写前及写后各 1,781,760 B 完整应用匹配，写后整区 SHA-256 为 G305
+`016302a528512338c3ce2de5d7279217eefb6ad104187c24e77716ab74b9efff`，T301
+`5ef1e64b2bf86305d79ecd0d28c3bcbace4401bf0cc8925cf856cfcb2f9b5c17`。
+初次 READY 的 OPEN wire 相同。G305 读回 9,911 次 PHY 检查、0 次不匹配。
+
+| G305 本板统计 | 第一段 | 第二段 |
+| --- | ---: | ---: |
+| 源实际生成首末跨度 | 29.989953 秒 | 19.240015 秒 |
+| 公开 TX 接受 | 3000 | 1925 |
+| 正式应用回调并消费 | 2283 | 1467 |
+| 补零 | 714 | 451 |
+
+G305 留存的 8 帧 PCM CRC 均独立复算匹配。事件 4954 投影成功，但父图时间线
+拒绝，原返回 `-3`。记录的第 51 版 effective instant 为 423920，事件投影起点
+423939，比生效点晚 2.375 ms。该版 `tx_seen=0、action=0、approved=0`，当前
+只定位到本地原厂确认未被观测，缺少对端收包及 ACK 证据。仍执行原安全阻断。
+
+T301 有两次应用 BOOT，原定一次 nRESET 后出现额外启动，历史位从写后 `0x1a`
+变为 `0x19`。此前同一板已匹配过 `0x19` 的看门狗置位证据。本次活动流未插入
+AP1，缺少实时报错和看门狗置位前记录。T301 原启动的源时长、正式回调、消费和
+退休账记缺失。两板时钟未校准，不能从各自日志判定看门狗与第 51 版 ACK 缺失
+的因果或精确先后。G305 的 4721 个已编程 TX 全部安全退休，另取消 1 个未编程
+TX，合计收集 4722 条，credit 恢复至 2；空口结果无独立确认。两端最终资源静止、
+CPU 运行，T301 的快照来自新启动。
+
+原质量 FAIL 保留。本轮无法量化 PHY 读回复用对 IRQ 墙钟、发布期限或双向交付率
+的净影响。未交换角色，未执行 IQ／RF、校准时延、负安全、普通 SLE 或长测。
+下一份可区分证据应覆盖原启动的看门狗前进度，以及第 51 版同事务的实际发送／
+对端接收／确认边界，保持原父图批准和媒体准入。
+
+原始 UART 在 `artifacts/ws63-audio/control-phy-sample-g305-20261206/`。构建、冻结
+计划、读回、资源和独立分析在 `artifacts/ws63-audio/phy-sample-20261206/`。
+`independent.json` SHA-256 为 `d6ab5aeeed9cd1cdec400b52261581a6e9a045bfe68d32a0d6864dd73ac75b86`，
+证据索引 284／284 项匹配，SHA-256 `8b2173e5deca7e46072ddfe1e0adf28441722612e35f62d279ec9ce94bb78f16`。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+a=artifacts/ws63-audio/phy-sample-20261206
+python3 "$a/audit-builds.py" | cmp - "$a/build-audit.json"
+python3 "$a/review-pair.py" | cmp - "$a/independent.json"
+python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
+```
