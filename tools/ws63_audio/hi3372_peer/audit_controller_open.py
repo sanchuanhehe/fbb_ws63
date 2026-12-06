@@ -448,6 +448,69 @@ def inspect_bmic_vendor_precursor(image, send_rom):
                 b2_group_offset=3, b2_label_offset=4, b2_member_slot_offset=5)
 
 
+def inspect_bmic_vendor_response_states(image, symbols, group):
+    """Separate the long B2 accept state from the group label-update gate."""
+    witnesses = {
+        0x6b11e: '83d5e94f2285efa0ced09305b0141306c01e4a85ef40b26003d5e94fefa0eed4',
+        0x55642: '9305040a239024012686ca861947aea08305754fccb0c9650345854fef02006cb705030008419385850303054502c8a037057b003365a900809921a0',
+        0x55688: '40992a844537930530151306d041aa84d13eef02a0661306e041f936b7053900370504001306401fc18d00991305f516',
+        0x6f094: '2a842105e52048c013050401f52048c437f5060093050015a2861305a5062ea8b705390048c88a204d8db705090008c0',
+        0x6f0c4: '1386a556930590038a20ef10c250',
+        0x557bc: '03158501130505f69319050193d909014e85b93daa8437053900b3e5a900370504001305f516efb0a360',
+        0x51c96: '0149130a2015ab042403',
+        0x51cac: '0345255069fd03d52901e31a45fd',
+        0x51f76: '268502c402c202c0ed312a844e85a285ef20545f19c4',
+        0x52060: 'c099ad452a89ef205451',
+    }
+    for addr, encoding in witnesses.items():
+        code = bytes.fromhex(encoding)
+        if image.read(addr, len(code)) != code:
+            raise ValueError(f'unverified bmic vendor response instructions at {addr:#x}')
+
+    def jump(address, link=0):
+        return jump_target(address, struct.unpack('<I', image.read(address, 4))[0], link=link)
+
+    rom_calls = {
+        'hci_gle_send_evt_msg': jump(jump(0x55684)),
+        'fsm_trans_state_ext': jump(0x5526c),
+        'btc_timer_set': jump(0x556b8),
+        'fsm_register': jump(0x6f0ce, link=1),
+        'btc_timer_cancel': jump(0x557e2, link=1),
+        'dm_gle_send_status_evt': jump(0x52066, link=1),
+    }
+    for name, address in rom_calls.items():
+        pattern = rb'^-Wl,--defsym,' + name.encode() + rb'=0x([0-9a-fA-F]+)\r?$'
+        rows = re.findall(pattern, symbols, re.M)
+        if len(rows) != 1 or int(rows[0], 16) != address:
+            raise ValueError(f'unverified bmic vendor response ROM call {name}')
+
+    getter = decode_table_getter(image, 0x6f18c)
+    state_rows = list(struct.iter_unpack('<HHI', image.read(getter['address'], getter['count'] * 8)))
+    states = {state: (count, address) for state, count, address in state_rows}
+    if len(states) != len(state_rows) or states.get(0x153) != (4, 0x9c44):
+        raise ValueError('unverified bmic member accept state table')
+    actions = dict(struct.iter_unpack('<II', image.read(0x9c44, 32)))
+    if actions != {0x12805: 0x557b8, 0x12806: 0x55900, 0x8001e: 0x6ede0, 0x4016f: 0x5595a}:
+        raise ValueError('unverified bmic member accept state actions')
+    label_actions = {row['state']: row['actions']['0x12810'] for row in group['states']
+                     if '0x12810' in row['actions']}
+    if (label_actions != {0x14a: 0x51f60, 0x14b: 0x51f60, 0x14c: 0x51f60} or
+            group['group_callback']['actions'].get('0x12810') != 0x52060 or
+            struct.unpack('<II', image.read(0x786d4, 8)) != (0x40165, 0x6aa28)):
+        raise ValueError('unverified bmic label-update group actions')
+
+    return dict(
+        b2_long=dict(action=0x6b0cc, internal_event=0x30038, event_bytes=6,
+                     event_post=0x55630, next_member_state=0x153, transition=0x55688,
+                     timer_message=0x4016f, timer_raw=500),
+        member_accept=dict(fsm_type=0x39, table=getter, state=0x153,
+                           actions={f'0x{msg:05x}': address for msg, address in actions.items()}),
+        label_update=dict(group_actions=label_actions, requires_selected_member_state=0x152,
+                          state_check=0x51cb2, fallback_action=0x52060, fallback_raw_status=11,
+                          b4_message=0x40165, b4_dispatch=0x6aa28),
+        rom_calls=rom_calls)
+
+
 def audit_profile(root, profile):
     sdk, variant, image_hash, symbols_hash = PROFILES[profile]
     base = root / sdk
@@ -472,6 +535,7 @@ def audit_profile(root, profile):
         result['hci_ingress'] = inspect_bmic_hci_ingress(image, group)
         result['vendor_tx_boundaries'] = inspect_bmic_vendor_tx_boundaries(image, symbols)
         result['vendor_precursor'] = inspect_bmic_vendor_precursor(image, result['vendor_tx_boundaries']['send_rom'])
+        result['vendor_response_states'] = inspect_bmic_vendor_response_states(image, symbols, group)
     return result
 
 

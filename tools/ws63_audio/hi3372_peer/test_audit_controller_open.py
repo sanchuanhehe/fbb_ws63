@@ -75,6 +75,30 @@ class ControllerOpenAuditTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     audit.inspect_bmic_vendor_precursor(MappedImage(altered), 0xd70e0)
 
+    def test_pinned_bmic_separates_accept_and_label_update(self):
+        sdk, variant, pin, symbols_pin = audit.PROFILES['bmic']
+        base = audit.SDK / sdk
+        path = base / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        symbols_path = base / audit.ROM_SYMBOLS
+        if not path.is_file() or not symbols_path.is_file():
+            self.skipTest('pinned bmic firmware or ROM symbols unavailable')
+        data, symbols = path.read_bytes(), symbols_path.read_bytes()
+        if (audit.sha(data), audit.sha(symbols)) != (pin, symbols_pin):
+            self.skipTest('pinned bmic firmware or ROM symbols unavailable')
+        image = MappedImage(data)
+        group = inspect_group(image, *audit.GROUP_SITES['bmic'])
+        report = audit.inspect_bmic_vendor_response_states(image, symbols, group)
+        self.assertEqual((report['b2_long']['internal_event'], report['b2_long']['event_bytes']), (0x30038, 6))
+        self.assertEqual(report['b2_long']['next_member_state'], report['member_accept']['state'])
+        self.assertEqual(report['member_accept']['actions']['0x12805'], 0x557b8)
+        self.assertEqual(report['label_update']['requires_selected_member_state'], 0x152)
+        self.assertEqual(report['label_update']['fallback_raw_status'], 11)
+        for address in (0x6b124, 0x5568e, 0x9c44, 0x51cb2, 0x52062, 0x786d4):
+            with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'unverified bmic'):
+                altered = bytearray(data)
+                altered[image.file_offset(address, 1)] ^= 1
+                audit.inspect_bmic_vendor_response_states(MappedImage(altered), symbols, group)
+
     def test_host_group_completion_checks_instructions_and_relocations(self):
         code = bytes.fromhex(
             'c49997020000e782020081c103864500838635000387550008419905231004fe'
