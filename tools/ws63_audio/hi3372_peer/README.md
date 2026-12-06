@@ -505,7 +505,7 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/test_controller
   ../hi3372/headset/interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin
 ```
 
-`audit_controller_open.py` 使用 Python 3 和本仓 `audit_radio_reference.py`。输入为 Hi3372 的 `headset` 与 `microphone` SDK 中固定版本的签名 BT 镜像和 ROM 符号表，默认为 `../hi3372`，可以用 `--sdk-root` 指定。JSON 保存普通和前置 LLCP 描述符、条件未知指令表、基础 ACB 动作和拒绝路由。`iso_group` 还保存组 HCI 解包描述项、实际取表及注册调用和四张组动作表。运行中的 ROM 缺省分派、回调和空口结果要另行验证。命令只读本地文件。
+`audit_controller_open.py` 使用 Python 3 和本仓 `audit_radio_reference.py`。输入为 Hi3372 的 `headset` 与 `microphone` SDK 中固定版本的签名 BT 镜像和 ROM 符号表，默认为 `../hi3372`，可以用 `--sdk-root` 指定。JSON 保存普通和前置 LLCP 描述符、条件未知指令表、基础 ACB 动作和拒绝路由。`iso_group` 保存组 HCI 解包描述项、实际取表及注册调用、四张组动作表和组上下文 `+20` 回调的动作表。`visible_group_actions` 汇总这些静态表中的组消息匹配结果。运行中的 ROM 内部分派和空口结果需要实板验证。命令只读本地文件。
 
 加 `--include-xts` 时也检查 microphone SDK 附带的固定 XTS 测试镜像。按其已核对的加载基址解析，VMA 保持原值。此选项仅生成离线对比，部署规则无变化。
 

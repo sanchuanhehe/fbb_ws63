@@ -477,6 +477,29 @@ python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 
 100 项 Hi3372 工具测试通过。新取证、原始快照、QEMU 输出及 29 项哈希索引位于 `artifacts/ws63-audio/hi3372-mode1-boundary-20261206/`。原实板复测索引的 75 项也全部匹配。复现见 [Hi3372 工具说明](../../tools/ws63_audio/hi3372_peer/README.md)。
 
+### 装机 HCI 读回与组级缺省分派
+
+以 `047cfdc3e` 为源码基线。完成一次 Hi3372 与接 E310 的 23121309 装机读回。Hi3372 主核经 HSLink 短暂停核，核对 ACPU／BT 代码身份并读取 392 B HCI 快照，随后恢复运行。快照 SHA-256 `ac717478c4977f5d244b3e15cf77b7f0342008c5689986373d44c5df94f3d76d`，与此前方式 1 标准固定组实板记录一致。309 的两段应用字节匹配已读回的 `351035c6…` 候选，AP1 读前、读后均确认 CPU 在运行。
+
+| 实板路径 | 原始结果 | 组、成员和清退 |
+|---|---|---|
+| 方式 0，`0x2801` | Controller Command Complete `01 28 01 0f 08 01 00 00`。原厂头部准入指令重放拒绝方式 0。 | 拒绝组配置。 |
+| 方式 1，原厂 `0x2811` | Controller 完成 `11 28 01 00 08 01 a2 00`。 | 原厂 Host 组 8、成员 `0x00a2`。`0x2804` 完成 `04 28 01 00 08`，Host 组条目消失。 |
+| 方式 1，标准 `0x2802` | 已发 35 B 命令体。两次控制实板观察均无匹配 Controller 完成。Host 超时清退原因 `0x0102`，合成记录 `0d 00 02 28 00 00`。 | 没有有效成员句柄。Host 组 8 仍为预留，未发 `0x2804`。 |
+
+将组上下文 `+20` 注册的回调也纳入静态审计。bmic 的 `0x51ac4` 经 `0x51a94` 匹配 `0x9dec` 的四条动作，普通及 XTS 镜像的 `0x52a60` 经 `0x52a30` 匹配 `0x9d60`。两套动作表均只有 `0x12812`、`0x12804`、`0x12811`、`0x12810`。三份镜像的组状态动作表及这条额外分派路径均缺 `0x12802`、`0x12803`。此结果覆盖签名镜像中的显式组级查表，ROM 内部路径和实际执行仍未取证。`opensparklink-dongle` 带的 bmic 签名 BT 与装机参考逐字节相同，SHA-256 `79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36`。
+
+101 项 Hi3372 主机工具测试通过。QEMU 用本次装机读回重放，完整 35 B 的原厂解包返回 0，截短到 34 B 返回 1。四轮历史原始记录的独立判读退出码依次为 1、1、0、1，对应方式 0 自动、方式 1 自动、方式 1 原厂固定、方式 1 标准固定；标准固定最近一轮实际观察 30.003192 秒。记录保存在 `artifacts/ws63-audio/hi3372-mode1-live-gate-20261206/`，`dispatch.json` SHA-256 `5a15228366cbe36dd2ea5757eeda51abec0c3cab9000d687c3489ee39dedf4f0`。本次仅作装机读回与离线核查，新无线轮次、源时长、正式 PCM 回调、E310 IQ 均为零。
+
+继续使用真实标准组完成、真实 Host 成员登记及组清退作为 OPEN 前置条件。现有标准固定组已两次实板复测超时，下一轮的最小解除条件是有匹配发行件或经确认的原厂入口，可在所选角色提供这些结果。
+
+```sh
+d=artifacts/ws63-audio/hi3372-mode1-live-gate-20261206
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controller_open.py \
+  --include-xts --host-group-completion
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。

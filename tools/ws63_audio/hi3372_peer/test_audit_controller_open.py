@@ -53,6 +53,35 @@ class ControllerOpenAuditTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unverified ISO group FSM registration'):
             inspect_group(image, 0x74eb4, 0x51bf2, 0x51c20)
 
+    def test_group_callback_resolves_the_separate_counted_action_table(self):
+        setup = bytes.fromhex('37250500a686aea8b7057900130545acc18dc8c8370509008cc01306a556')
+        lookup = bytes.fromhex(
+            'c0982a84130561003990efd0f1008355610091c9504011058326c5ff6386c600fd15'
+            '2105f5f9a0980c4122858295a098')
+        callback = bytes.fromhex('40986c21c166139605018d456314d600c13781452e852098')
+        actions = {0x12812: 0x531f4, 0x12804: 0x53628, 0x12811: 0x52bb8, 0x12810: 0x52060}
+        regions = {
+            0x51bfc: setup,
+            0x51a94: lookup + callback,
+            0x6f2ac: bytes.fromhex('a96511469385c5de12a12e858280'),
+            0x9dec: b''.join(struct.pack('<II', *row) for row in actions.items()),
+            **{handler: b'\x82\x80' for handler in actions.values()},
+        }
+        report = audit.group_callback_table(ImageFixture(regions), 0x51c20)
+        self.assertEqual((report['callback'], report['lookup']), (0x51ac4, 0x51a94))
+        self.assertEqual(report['table']['address'], 0x9dec)
+        self.assertEqual(report['actions'], {f'0x{msg:05x}': handler for msg, handler in actions.items()})
+
+        # Only the exact configured store and lookup are supported.
+        wrong_store = setup[:18] + bytes.fromhex('ccc8') + setup[20:]
+        with self.assertRaisesRegex(ValueError, 'callback registration'):
+            audit.group_callback_table(ImageFixture({**regions, 0x51bfc: wrong_store}), 0x51c20)
+        with self.assertRaisesRegex(ValueError, 'callback lookup'):
+            audit.group_callback_table(ImageFixture({**regions, 0x51a94: b'\xff' + lookup[1:] + callback}), 0x51c20)
+        duplicate = regions[0x9dec][:8] * 4
+        with self.assertRaisesRegex(ValueError, 'duplicate message'):
+            audit.group_callback_table(ImageFixture({**regions, 0x9dec: duplicate}), 0x51c20)
+
     def test_relocated_load_address_preserves_runtime_address(self):
         data = bytearray(0x404)
         struct.pack_into('<II', data, 0x300, 11, 0)

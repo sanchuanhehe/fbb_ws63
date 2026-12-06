@@ -33,6 +33,7 @@ GROUP_SITES = {
     'xts': (0x747a4, 0x52b8e, 0x52bbc),
 }
 GROUP_COMMANDS = (0x2801, 0x2802, 0x2811, 0x2803)
+GROUP_MESSAGE_IDS = (0x12801, 0x12802, 0x12803, 0x12804, 0x12811)
 FEATURE_DATA_ADDRESS = 0x550
 HOST_PROFILES = {
     'bmic': ('demo_bmic_rx', 'b770a1dcf59fda2093624e87f38f586d2b53b0ee3ab387b4536d9034df330780'),
@@ -199,6 +200,38 @@ def inspect_tables(image, tables):
     return dict(getters=tables, **selected, acb_states=states, reject_routes=rejects)
 
 
+def group_callback_table(image, register_call):
+    # Follow the pointer stored at group context +20 before registering the
+    # ROM fsm_msg_process entry. This is additional to the per-state tables.
+    setup = image.read(register_call - 36, 30)
+    upper, = struct.unpack_from('<I', setup)
+    lower, = struct.unpack_from('<I', setup, 12)
+    if (upper & 0xfff != 0x537 or lower & 0xfffff != 0x50513 or
+            setup[4:12] != bytes.fromhex('a686aea8b7057900') or
+            setup[16:] != bytes.fromhex('c18dc8c8370509008cc01306a556')):
+        raise ValueError('unverified ISO group callback registration')
+    callback = (upper & 0xfffff000) + signed(lower >> 20, 12)
+
+    # The callback calls the lookup at callback-48 for selector 1. That
+    # lookup calls a counted-table getter and compares the full message ID
+    # with each 8-byte row before the indirect call.
+    lookup = callback - 48
+    if (image.read(callback, 24) != bytes.fromhex('40986c21c166139605018d456314d600c13781452e852098') or
+            image.read(lookup, 10) != bytes.fromhex('c0982a84130561003990') or
+            image.read(lookup + 14, 34) != bytes.fromhex(
+                '8355610091c9504011058326c5ff6386c600fd152105f5f9a0980c4122858295a098')):
+        raise ValueError('unverified ISO group callback lookup')
+    getter_call = lookup + 10
+    getter = decode_table_getter(image, jump_target(getter_call, struct.unpack('<I', image.read(getter_call, 4))[0], link=1))
+    actions = dict(struct.iter_unpack('<II', image.read(getter['address'], getter['count'] * 8)))
+    if len(actions) != getter['count']:
+        raise ValueError('duplicate message in ISO group callback table')
+    for handler in actions.values():
+        image.read(handler, 2)
+    return dict(context_offset=20, callback=callback, lookup=lookup, table=getter,
+                actions={f'0x{msg:05x}': handler for msg, handler in actions.items()})
+
+
 def inspect_group(image, descriptor_base, getter_call, register_call):
     def call(address):
         return jump_target(address, struct.unpack('<I', image.read(address, 4))[0], link=1)
@@ -231,8 +264,12 @@ def inspect_group(image, descriptor_base, getter_call, register_call):
             image.read(handler, 2)
         states.append(dict(state=state, address=address,
                            actions={f'0x{msg:05x}': handler for msg, handler in actions.items()}))
+    callback = group_callback_table(image, register_call)
+    visible_actions = set(callback['actions']).union(*(state['actions'] for state in states))
     return dict(getter_call=getter_call, table=getter, register_call=register_call,
-                hci_descriptors=descriptors, states=states)
+                hci_descriptors=descriptors, states=states, group_callback=callback,
+                visible_group_actions={f'0x{msg:05x}': f'0x{msg:05x}' in visible_actions
+                                       for msg in GROUP_MESSAGE_IDS})
 
 
 def compare_feature_snapshot(snapshot, bmic_image):
