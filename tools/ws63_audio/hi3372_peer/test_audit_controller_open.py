@@ -21,6 +21,26 @@ class ImageFixture:
 
 
 class ControllerOpenAuditTest(unittest.TestCase):
+    def test_vendor_send_calls_and_historical_later_probe(self):
+        regions = {
+            0x6aed6: bytes.fromhex('b705450056852686c18defc00620'),
+            0x6aa86: bytes.fromhex('2a8631c1b70545004e85c58defc0e664'),
+            0x6aef8: bytes.fromhex('03a60b0083c609504a85a285ef909eee'),
+        }
+        symbols = b'-Wl,--defsym,lm_gle_acb_send_llcp_msg=0x000d70e0\n'
+        report = audit.inspect_bmic_vendor_tx_boundaries(ImageFixture(regions), symbols)
+        self.assertEqual(report['send_rom'], 0xd70e0)
+        self.assertEqual(report['b2_send'], dict(call=0x6aee0, packet_register='a2'))
+        self.assertEqual(report['b4_send'], dict(call=0x6aa92, packet_register='a2'))
+        self.assertEqual(report['historical_b2_probe'], dict(call=0x6af04, destination=0x54dec,
+            after_send=True, packet_pointer_register='s1', a2_is_packet_pointer=False))
+        for data, context in ((b'', 'symbol'), (symbols.replace(b'd70e0', b'd70e2'), 'target')):
+            with self.subTest(context=context), self.assertRaisesRegex(ValueError, context):
+                audit.inspect_bmic_vendor_tx_boundaries(ImageFixture(regions), data)
+        with self.assertRaisesRegex(ValueError, 'argument setup'):
+            corrupted = {**regions, 0x6aed6: b'\x00' + regions[0x6aed6][1:]}
+            audit.inspect_bmic_vendor_tx_boundaries(ImageFixture(corrupted), symbols)
+
     def test_pinned_bmic_hci_command_routes(self):
         sdk, variant, pin, _ = audit.PROFILES['bmic']
         path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'

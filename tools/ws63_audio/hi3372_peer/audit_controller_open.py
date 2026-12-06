@@ -390,6 +390,33 @@ def audit_host_profile(root, profile):
                 object_sha256=sha(obj), **inspect_host_group_completion(code, disassembly))
 
 
+def inspect_bmic_vendor_tx_boundaries(image, symbols):
+    """Verify where the pinned B2/B4 programs hand their buffer to the ROM."""
+    match = re.search(rb'^-Wl,--defsym,lm_gle_acb_send_llcp_msg=(0x[0-9a-fA-F]+)$', symbols, re.M)
+    if not match:
+        raise ValueError('missing vendor LLCP ROM send symbol')
+    send = int(match[1], 16)
+
+    # These instructions load the destination arguments and move the packet
+    # pointer to a2. Match the instructions before interpreting the JAL sites.
+    setup = {0x6aee0: (0x6aed6, 'b705450056852686c18d'),
+             0x6aa92: (0x6aa86, '2a8631c1b70545004e85c58d'),
+             0x6af04: (0x6aef8, '03a60b0083c609504a85a285')}
+    calls = {}
+    for address, (begin, code) in setup.items():
+        if image.read(begin, address - begin) != bytes.fromhex(code):
+            raise ValueError(f'vendor LLCP argument setup differs at {address:#x}')
+        calls[address] = jump_target(address, struct.unpack('<I', image.read(address, 4))[0], link=1)
+    if calls[0x6aee0] != send or calls[0x6aa92] != send or calls[0x6af04] != 0x54dec:
+        raise ValueError('vendor LLCP send or historical probe call target differs')
+    return dict(send_rom=send,
+                b2_send=dict(call=0x6aee0, packet_register='a2'),
+                b4_send=dict(call=0x6aa92, packet_register='a2'),
+                historical_b2_probe=dict(call=0x6af04, destination=calls[0x6af04],
+                                         after_send=True, packet_pointer_register='s1',
+                                         a2_is_packet_pointer=False))
+
+
 def audit_profile(root, profile):
     sdk, variant, image_hash, symbols_hash = PROFILES[profile]
     base = root / sdk
@@ -412,6 +439,7 @@ def audit_profile(root, profile):
                   iso_group=group, **inspect_tables(image, tables))
     if profile == 'bmic':
         result['hci_ingress'] = inspect_bmic_hci_ingress(image, group)
+        result['vendor_tx_boundaries'] = inspect_bmic_vendor_tx_boundaries(image, symbols)
     return result
 
 

@@ -539,6 +539,8 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/test_controller
 
 `audit_controller_open.py` 使用 Python 3 和本仓 `audit_radio_reference.py`。输入为 Hi3372 的 `headset` 与 `microphone` SDK 中固定版本的签名 BT 镜像和 ROM 符号表，默认为 `../hi3372`，可以用 `--sdk-root` 指定。JSON 保存普通和前置 LLCP 描述符、条件未知指令表、基础 ACB 动作和拒绝路由。`iso_group` 保存组 HCI 解包描述项、实际取表及注册调用、四张组动作表和组上下文 `+20` 回调的动作表。`visible_group_actions` 汇总这些静态表中的组消息匹配结果。运行中的 ROM 内部分派和空口结果需要实板验证。命令只读本地文件。
 
+bmic 的 `vendor_tx_boundaries` 按固定镜像的参数设置指令和 ROM 符号定位 `0x00b2`／`0x00b4` 的提交调用，输出提交时包指针所在寄存器以及旧 `0x6af04` 探针与实际调用的关系。此结果用于选择取证入口。实际发送完成、对端接收和空口仍分别取证。
+
 加 `--include-xts` 时也检查 microphone SDK 附带的固定 XTS 测试镜像。按其已核对的加载基址解析，VMA 保持原值。此选项仅生成离线对比，部署规则无变化。
 
 加 `--feature-snapshot` 可读入已有的 bmic `0x0403` 实板证据目录。工具校验 `result.json`、原始 `local-features.bin` 和 `bt-live-code-info.bin`，再把原始完成中的 10 B 与各加载镜像 VMA `0x550` 的候选数据逐字节比较。输出分别给出原始 HCI 完成、装机 bmic 的标准角色位、各静态镜像的地址与文件偏移。运行态角色位仅适用于已实读的 bmic 镜像。此命令不连接、复位或烧录设备。
