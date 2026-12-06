@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 from rx_wake_drain_evidence import (after_llcp_observation,after_llcp_policy,observation,policy,
                                     source_after_llcp_observation,source_after_llcp_policy)
-from pcm_profile import periodic_body_profile,periodic_body_capture_profile
+from pcm_profile import coordinator_revisions,periodic_body_profile,periodic_body_capture_profile
 
 ROW=b'[AUDIOPCM] WORK_RX_DRAIN version=1 parent=9 read=0 checks=7 cleared=3 preserved=2 empty_wakes=1 rejected=0 mask=8 saturated=0 scope=boot-native-FIFO-empty-not-SDU-count irq=0\r\n'
 
@@ -29,6 +29,9 @@ class RXWakeDrain(unittest.TestCase):
                       pcm_host_source_early_version=1,pcm_source_after_llcp_version=1)
         self.assertEqual(source_after_llcp_policy(selected),1)
         self.assertEqual(periodic_body_profile(selected)['source_after_llcp_version'],1)
+        # The real campaign projects build metadata before profile selection.
+        projected=coordinator_revisions(selected)|{'pcm_rx_wake_drain_version':1}
+        self.assertEqual(source_after_llcp_policy(projected),1)
         for key,value in (('pcm_host_source_early_version',0),('pcm_rx_after_llcp_version',0),
                           ('pcm_source_after_llcp_version',True)):
             with self.assertRaises(ValueError):source_after_llcp_policy(selected|{key:value})

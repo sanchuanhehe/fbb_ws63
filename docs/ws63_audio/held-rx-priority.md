@@ -405,3 +405,5 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/source_distribution_evidenc
 主机针对性用例 `post_LLCP_Host_claim_existing_slot` 覆盖入口暂缓后同回调领取、禁止第二次 flush、父链断开、STOP、无活动流和旧代次，以及领取后原 poll 未接受时显式失败。现有 endpoint 测试继续核对租约、RX/sink 期限和 credit。工具校验两端选择一致、父代次、冷报告次数及实际 ELF 调用顺序。复现使用两个 `build-source-after-llcp-node*-20261206/driver-command.json`。原 7904fac75 的 G301/T305 录制仍按原 `FAIL` 重放。
 
 主机 ASan／UBSan 1753 项、Python 工具 1927 项通过。首次 `/tmp` 构建遇到配额，失败日志留在 `source-after-llcp-host-20261206/`。在磁盘目录重新编译，源码、JUnit 和日志在 `source-after-llcp-host-disk-20261206/`。两张 SDK 候选通过签名、各 1262 个文件的清单复核和各七项实际链接调用检查。两板候选仍使用 `[0x230000,0x3e1000)`，签名 SHA-256 分别为节点 1 `20e0de91258335f6cc40cd329d42e03fc39c8dafea3f56a57dbe0724cb57f780`，节点 2 `1f395ac5efd21dc92c852b3a8e0e3c3288fc8f7fa1b99f2029e137d686a3b024`。此处是主机与构建结果；实板对照的正常启停、开关实际命中情况和媒体损失单独验收。
+
+两板候选写后整区回读及空闲资源通过。第一次采集命令在参数校验阶段退出 2；由签名清单转成两端采集配置时漏带 `pcm_host_source_early_version`。外层记录提前写了 `started_rounds=1`，它在该次表示命令调用，实际尚未建立采集文件或会话，未触发无线轮次的复位。保留 `source-after-llcp-hardware-20261206/campaign.log` 与 `run.json`。修复采集配置投影后，用两张真实清单离线执行到会话创建前的输出准备边界。正式无线试验复用两张已经读回的固件和原定一轮条件。

@@ -194,6 +194,8 @@ def receive_cache_policy(build):
 def coordinator_revisions(manifest):
     """Copy exact typed build values to capture inputs; never infer from UART."""
     return {**{key:manifest.get(key,0) for key in COORDINATOR_REVISIONS+TRANSPORT_REVISIONS},
+        **({'pcm_host_source_early_version':manifest.get('pcm_host_source_early_version',0)}
+           if manifest.get('pcm_source_after_llcp_version',0) else {}),
         **{key:manifest.get(key,default) for key,default in (('pcm_start_hold_node',None),('pcm_start_hold_us',0),('pcm_start_hold_effective_us',0))}}
 
 def service_timing_policy(source_budget=False,*,body_periodic=False,body_host_us=None):
