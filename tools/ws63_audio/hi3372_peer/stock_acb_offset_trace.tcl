@@ -68,9 +68,14 @@ proc offset_csr {register args} {
     return $value
 }
 
-proc offset_memory {address length} {
+proc offset_memory {address length {peer_cache 0}} {
     # Only fields of an attributed SRAM command or the pinned offset word.
-    if {$length < 1 || $length > 52 || $address < 0x10000 || $address > 0x20000 - $length} {
+    # The signed peer table starts at 0xffac, just below the normal SRAM window.
+    set cache_slot [expr {$peer_cache && $length==20 && $address>=0xffac &&
+                          $address<0x100ac && ($address-0xffac)%32==0}]
+    set sram_field [expr {!$peer_cache && $length>=1 && $length<=52 &&
+                           $address>=0x10000 && $address<=0x20000-$length}]
+    if {!$cache_slot && !$sram_field} {
         error "address/length outside bounded BCPU SRAM window: $address/$length"
     }
     set x8 [offset_gpr 8]

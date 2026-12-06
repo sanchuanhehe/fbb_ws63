@@ -1,4 +1,5 @@
 /* Geometry only. No service/latency/security/Controller support attestation. */
+#include "audio_iob_airtime.h"
 #include "audio_iob_budget.h"
 #include <assert.h>
 #include <stdio.h>
@@ -136,6 +137,40 @@ static void wire_phase_bounds(void)
     assert(audio_iob_parent_measure(&w,&budget)==AUDIO_OK);
     assert(audio_iob_parent_phase_bounds(&w,&range)==AUDIO_E_RESOURCE && range.first_tick==20 && range.last_tick==28);
 }
+static void registered_peer_window(void)
+{
+    const uint32_t frame_us[]={2754,1382,696};
+    const uint16_t minimum_ticks[]={24,13,7};
+    const uint32_t tail_slack_us[]={0,1250,2750};
+    audio_iob_parent_window window={.group_ticks=80,.parent_ticks=80,.parent_busy_ticks=8,
+        .advance_ticks=4,.phase_us=5000,.before_us=1000,.after_us=500};
+    for(uint8_t bandwidth=0;bandwidth<3;bandwidth++) {
+        audio_iob_slot_request slots=request();
+        for(unsigned i=0;i<2;i++) {
+            const audio_iob_direction direction={.bandwidth=bandwidth,.pilot=3,
+                .feedback=i?7:26,.pdu_max=327,.storage_bytes=331};
+            assert(audio_iob_gfsk_airtime(NULL,&direction,&slots.direction[i].frame_us)==AUDIO_OK);
+            assert(slots.direction[i].frame_us==frame_us[bandwidth]);
+            slots.direction[i].offset_ticks=24;
+        }
+        audio_iob_slot_budget geometry;
+        audio_iob_parent_budget parent;
+        assert(audio_iob_slots_measure(&slots,&geometry)==AUDIO_OK && geometry.occupied_us==6000);
+        window.occupied_us=geometry.occupied_us;
+        assert(audio_iob_parent_measure(&window,&parent)==AUDIO_E_RESOURCE);
+
+        /* Re-deriving the slots is a hypothetical proposal, never a means of
+         * admitting an exact 24/24 peer reservation or declaring PHY support. */
+        slots.direction[0].offset_ticks=slots.direction[1].offset_ticks=0;
+        assert(audio_iob_slots_measure(&slots,&geometry)==AUDIO_OK);
+        assert(geometry.offset_ticks[0]==minimum_ticks[bandwidth] &&
+               geometry.offset_ticks[1]==minimum_ticks[bandwidth]);
+        window.occupied_us=geometry.occupied_us;
+        assert(audio_iob_parent_measure(&window,&parent)==(bandwidth?AUDIO_OK:AUDIO_E_RESOURCE));
+        if(bandwidth)assert(parent.start_us==4500 && parent.end_us==5000+geometry.occupied_us &&
+                            parent.after_slack_us==tail_slack_us[bandwidth]);
+    }
+}
 static void source_phase(void)
 {
     audio_iob_source_phase_request r={.opening_latest_us=1000000,.cutoff_us=1004860,.rx_earliest_us=1003860,
@@ -211,6 +246,6 @@ static void source_phase(void)
 }
 int main(void)
 {
-    offsets_and_opportunities();rounding_boundaries();parent_windows();wire_phase_bounds();source_phase();
+    offsets_and_opportunities();rounding_boundaries();parent_windows();wire_phase_bounds();registered_peer_window();source_phase();
     puts("Shared directional/event/parent budget PASS; no service or RF admission");return 0;
 }

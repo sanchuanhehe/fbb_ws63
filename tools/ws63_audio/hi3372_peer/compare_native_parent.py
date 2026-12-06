@@ -21,7 +21,7 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
 from service_channel_evidence import native_channel_rows, release_response_contract
 from service_config_evidence import codec, metadata, qos
-from stock_b2_schedule_evidence import decode as decode_vendor_schedule, join_radio
+from stock_b2_schedule_evidence import decode as decode_vendor_schedule, decode_peer_phase, join_radio, join_registered_peer
 from trace_stock_acb_offset import summarize as summarize_offset_trace
 
 
@@ -942,6 +942,7 @@ def review(trial):
     result = dict(confirmed=False, **configuration_receipt(audio), source_seconds=0, rf_samples=0)
     fangge = trial/'observed-3372'
     vendor_schedule = None
+    vendor_peer_phase = None
     if signed == STOCK_PEER_SCHEDULE_SIGNED:
         result['peer_registration'] = verified_snapshot(fangge,'peer-schedule',native_peer_schedule_record)
         registration = result['peer_registration']
@@ -961,11 +962,17 @@ def review(trial):
         if (with_parent and not with_schedule or
                 with_parent != (snapshot.get('vendor_schedule_parent_observation') is True)):
             raise ValueError('phase-control parent trace differs from frozen plan')
+        with_peer_phase = plan.get('vendor_peer_phase') is True
+        if ((with_peer_phase and (not with_schedule or with_parent or signed != STOCK_PEER_SCHEDULE_SIGNED)) or
+                with_peer_phase != (snapshot.get('vendor_peer_phase_observation') is True)):
+            raise ValueError('peer-phase trace differs from frozen plan')
         trace_name = 'offset-boot-trace.log'
         trace_hash = 'offset_boot_trace_sha256'
         if with_schedule:
             trace_name = 'schedule-parent-boot-trace.log' if with_parent else 'schedule-boot-trace.log'
             trace_hash = 'schedule_boot_trace_sha256'
+        if with_peer_phase:
+            trace_name = 'peer-phase-boot-trace.log'
         trace = (fangge/trace_name).read_bytes()
         for name in ('acpu', 'bt'):
             live = (fangge/f'{name}-live-code-info.bin').read_bytes()
@@ -973,7 +980,10 @@ def review(trial):
                 raise ValueError('phase-control image identity differs')
         if sha(trace) != snapshot[trace_hash]:
             raise ValueError('phase-control trace hash mismatch')
-        if with_schedule:
+        if with_peer_phase:
+            vendor_peer_phase = decode_peer_phase(trace.decode(errors='replace'),snapshot['boot_exit'])
+            execution = dict(verified=vendor_peer_phase.get('configured') == 40, scope='live_readback_at_peer_lookup')
+        elif with_schedule:
             vendor_schedule = decode_vendor_schedule(trace.decode(errors='replace'), snapshot['boot_exit'],
                                                      with_parent=with_parent)
             execution = dict(verified=vendor_schedule.get('configured') == 40, scope='live_readback_at_search')
@@ -1045,6 +1055,11 @@ def review(trial):
                              member.get('initialized') and
                              (registration['generation'],registration['group']) == (member['generation'],member['set']))
             registration['member_matched'] = protected
+            if vendor_peer_phase is not None:
+                phase_evidence = join_registered_peer(vendor_peer_phase,result['open'],registration)
+                result['open']['vendor_peer_phase'] = phase_evidence
+                if result['open']['confirmed'] and not phase_evidence['verified']:
+                    result['open'].update(confirmed=False,outcome='vendor_peer_phase_evidence_incomplete')
             if result['open']['confirmed'] and (not protected or registration['cleanup_blocked'] or
                                                 not registration['clear']['confirmed']):
                 result['open'].update(confirmed=False, outcome='verified_peer_schedule_lifetime_missing')

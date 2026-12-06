@@ -149,6 +149,7 @@ class ControllerOpenAuditTest(unittest.TestCase):
         self.assertEqual((phase['existing_schedule']['add_if_set'], phase['existing_schedule']['add_if_clear']),
                          (40, 20))
         self.assertEqual(phase['existing_schedule']['store'], 0x53184)
+        self.assertEqual(phase['existing_schedule']['flag_writer']['cache_phase_store'], 0x36804)
         self.assertEqual(phase['new_schedule']['selection_output_offset'], 24)
         self.assertEqual(phase['new_schedule']['store'], 0x53102)
         self.assertEqual(phase['new_schedule']['link_after_select'], 0x530f6)
@@ -160,7 +161,7 @@ class ControllerOpenAuditTest(unittest.TestCase):
         for address in (0x59108, 0x5547e, 0x554e4, 0x6b11a, 0x3eb22, 0x5506e, 0x54f64, 0x54cd8,
                         0x54fd4, 0x6ae0e, 0x33d16, 0x527d8, 0x5299c, 0x5257c, 0x534ca,
                         0x53116, 0x53140, 0x5316a, 0x53184, 0x530f2, 0x53102, 0x3652c,
-                        0x3673a, 0x46c24, 0x54ab6, 0x52122, 0x53450, 0x46c26, 0x46c2c,
+                        0x3673a, 0x355d0, 0x3b1d8, 0x36802, 0x46c24, 0x54ab6, 0x52122, 0x53450, 0x46c26, 0x46c2c,
                         0x46c2e, 0x467f8, 0x469ec, 0x46a3e):
             with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'unverified bmic'):
                 altered = bytearray(data)

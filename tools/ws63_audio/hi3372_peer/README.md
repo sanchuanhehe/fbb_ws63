@@ -572,6 +572,19 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_
 
 冻结计划在 `vendor_schedule: true` 上增加 `vendor_schedule_parent: true` 时，同一采集命令还在 B2 计算中短暂停核一次，读取父 ACB 环境的预约指针、同组相位和成员句柄。原始输出为 `schedule-parent-boot-trace.log`，独立判读增加 `open.vendor_schedule.parent`。要求该指针在同一主搜索列表中、相位读回一致、父句柄匹配 Host 记录。离线检查接收试验目录和当前文件中的固定 SDK 发行件，不连接设备。
 
+对于已登记 309 的固定 `0xfc20/0xfc22` 候选，冻结计划可在 `vendor_schedule: true` 上改用 `vendor_peer_phase: true`。选项与 `vendor_schedule_parent` 互斥。输出 `peer-phase-boot-trace.log` 记录原厂地址表查询、匹配槽位的 20 B 记录、组相位写入操作数及实际父相位。采集入口仍为 `observe_3372.py --trace-vendor-schedule`，沿用上文的依赖和复位范围。读者在 `open.vendor_peer_phase` 比较组及父句柄、登记地址和唯一受保护 B2 的相位投影，并保留原 OPEN 总判据。静态指令来源和离线复现如下，均只读取文件。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+t=artifacts/ws63-audio/hi3372-peer-phase-operands-20261207-r3
+PYTHONPATH=tools/ws63_audio:"$p" python3 "$p/compare_native_parent.py" "$t"
+PYTHONPATH=tools/ws63_audio:"$p" python3 "$p/audit_controller_open.py" \
+  --livemic-peer-schedule --bmic-acb-event-dispatch
+python3 tools/ws63_audio/verify_evidence.py index "$t/evidence-index.json"
+```
+
+窗口回归在现有主机 CMake 工程中使用 `ctest -R '^directional_exchange_parent_slot_budget$'`。使用冻结的 327 B、4 B MIC 和 24＋24 tick 参数检查 5000 µs 仍被拒绝，并以重新推导的更高带宽槽预算作几何对照。
+
 ```sh
 p=tools/ws63_audio/hi3372_peer
 trial=artifacts/ws63-audio/hi3372-b2-parent-reservation-20261207

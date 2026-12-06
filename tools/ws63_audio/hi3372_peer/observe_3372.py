@@ -332,6 +332,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
     log = out / {'boot': 'normal-restart.log', 'offset-boot-trace': 'offset-boot-trace.log',
                  'schedule-boot-trace': 'schedule-boot-trace.log',
                  'schedule-parent-boot-trace': 'schedule-parent-boot-trace.log',
+                 'peer-phase-boot-trace': 'peer-phase-boot-trace.log',
                  'retired': 'records.log', 'offset-ipc': 'records.log'}[stage]
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
@@ -758,13 +759,18 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         raise ValueError('vendor schedule trace requires the paired stock offset control')
     if Path('/sys/bus/usb/devices/1-2.1.3.1/serial').read_text().strip() != PROBE:
         raise ValueError('incorrect or missing FangGe HSLink')
+    trace_parent = trace_peer_phase = False
     layout, signed = 'connect', SIGNED
     if service_elf:
         release = service_install(proof, service_elf)
         layout, signed = release.layout, release.signed
-        if vendor_schedule and (layout != STOCK_ACB_PHASE_LAYOUT or
-                                json.loads((trial/'plan.json').read_text()).get('vendor_schedule') is not True):
-            raise ValueError('vendor schedule trace requires the pinned phase-control layout')
+        if vendor_schedule:
+            plan = json.loads((trial/'plan.json').read_text())
+            trace_parent = plan.get('vendor_schedule_parent') is True
+            trace_peer_phase = plan.get('vendor_peer_phase') is True
+            expected = STOCK_PEER_SCHEDULE_LAYOUT if trace_peer_phase else STOCK_ACB_PHASE_LAYOUT
+            if layout != expected or plan.get('vendor_schedule') is not True or (trace_parent and trace_peer_phase):
+                raise ValueError('vendor schedule trace requires the matching pinned phase-control layout')
         deployment = service_deployment(trial, proof, boot_check, signed)
         if layout in CAPABILITY_LAYOUTS and json.loads((trial/'plan.json').read_text()).get('signed') != signed:
             raise ValueError('capability client must match the frozen trial')
@@ -811,10 +817,10 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     if vendor_schedule:
         state['vendor_schedule_observation'] = True
     prior, raw = bytearray(), bytearray()
-    trace_parent = (vendor_schedule and (json.loads((trial/'plan.json').read_text())
-                                        .get('vendor_schedule_parent') is True))
     if trace_parent:
         state['vendor_schedule_parent_observation'] = True
+    if trace_peer_phase:
+        state['vendor_peer_phase_observation'] = True
     try:
         with p2_port() as fd:
             armed = time.monotonic_ns()
@@ -829,7 +835,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             state.update(marker=announced, marker_seen_ns=seen, pmu_launch_ns=time.monotonic_ns())
             phase_trial = layout in STOCK_PHASE_LAYOUTS
             stage = 'boot'
-            if trace_parent:
+            if trace_peer_phase:
+                stage = 'peer-phase-boot-trace'
+            elif trace_parent:
                 stage = 'schedule-parent-boot-trace'
             elif vendor_schedule:
                 stage = 'schedule-boot-trace'

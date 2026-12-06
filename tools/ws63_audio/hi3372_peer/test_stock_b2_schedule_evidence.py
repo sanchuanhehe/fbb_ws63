@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from stock_b2_schedule_evidence import decode, inclusive_overlap, join_radio
+from stock_b2_schedule_evidence import decode, decode_peer_phase, inclusive_overlap, join_radio, join_registered_peer
 
 
 def sample(*, phase=4, next_record=0):
@@ -31,6 +31,20 @@ def parent_sample():
         '\nB2_PARENT env=0x000194a8 record=0x000133ec member_parent=1 '
         'group=0x00019340 group_phase=4 link_phase=0000\nOFFSET_TRACE cleanup=running'
     ).replace('PEER_STAGE_OK=schedule-boot-trace', 'PEER_STAGE_OK=schedule-parent-boot-trace')
+
+
+def registered_peer_sample():
+    raw = '02630000030901010200ffff0100080000000000'
+    return (
+        'B2_SCHEDULE reset=confirmed\n'
+        f'B2_PEER lookup entry=0x0000ffac group=0x00019340 id=08000001 config=28000000 raw={raw}\n'
+        f'B2_PEER store entry=0x0000ffac group=0x00019340 interval=5000 added=40 phase=40 raw={raw}\n'
+        'B2_PARENT env=0x000194a8 record=0x000133ec member_parent=1 '
+        'group=0x00019340 group_phase=40 link_phase=0000\n'
+        'OFFSET_TRACE cleanup=running\n'
+        'B2_SCHEDULE mcpu_after=DMSTATUS 0x000c0c82 authenticated 1 allrunning 1 allhalted 0\n'
+        'PEER_STAGE_OK=peer-phase-boot-trace\n'
+    )
 
 
 class StockB2ScheduleTest(unittest.TestCase):
@@ -99,3 +113,31 @@ class StockB2ScheduleTest(unittest.TestCase):
                 self.assertTrue(report['verified'])
                 self.assertFalse(report['parent']['verified'])
                 self.assertEqual(report['parent']['outcome'], outcome)
+
+    def test_registered_first_peer_slot_replays_the_controller_arithmetic(self):
+        capture = registered_peer_sample()
+        report = decode_peer_phase(capture,0)
+        self.assertTrue(report['verified'])
+        self.assertEqual((report['entry'], report['cache_flag'], report['base_phase'], report['added'], report['phase_raw']),
+                         (0xffac, 1, 0, 40, 40))
+        self.assertTrue(report['parent']['verified'])
+        for marker,replacement in (('0000ffac', '0000ffb0'), ('added=40', 'added=20'),
+                                   ('phase=40 raw=', 'phase=20 raw='), ('config=28000000', 'config=27000000')):
+            with self.subTest(marker=marker):
+                self.assertFalse(decode_peer_phase(capture.replace(marker,replacement),0)['verified'])
+        self.assertFalse(decode_peer_phase(capture,1)['verified'])
+
+    def test_registered_join_uses_active_parent_and_reports_a_shift(self):
+        captured = registered_peer_sample().replace('link_phase=0000','link_phase=0400')
+        schedule = decode_peer_phase(captured,0)
+        event = dict(group='8',label='0',member='0',ticks='80',instant='53320',generation='1')
+        radio = dict(confirmed=True,stage=4,result=-13,maps=[dict(phase_us='4500')])
+        opening = dict(member=dict(initialized=True,set=8,label=0,connection=1), label_before_create=True,
+                       vendor_context=dict(confirmed=True,records=[event]),vendor_radio=radio)
+        registration = dict(member_matched=True,address='026300000309',group=8)
+        self.assertEqual(join_registered_peer(schedule,opening,registration)['parent_relative_phase'],36)
+        self.assertTrue(join_registered_peer(schedule,opening,registration)['verified'])
+        radio['maps'][0]['phase_us']='5000'
+        self.assertEqual(join_registered_peer(schedule,opening,registration)['outcome'],'parent_relative_phase_differs')
+        opening['member']['connection']=2
+        self.assertEqual(join_registered_peer(schedule,opening,registration)['outcome'],'registered_peer_identity_unverified')

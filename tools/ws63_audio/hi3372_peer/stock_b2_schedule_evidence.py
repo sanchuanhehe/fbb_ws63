@@ -1,4 +1,4 @@
-"""Decode one bounded AP2 capture of the stock bmic primary B2 search."""
+"""Decode bounded AP2 captures of the stock bmic B2 scheduling paths."""
 import re
 import struct
 
@@ -43,6 +43,8 @@ def decode_parent(lines, schedule_end, group_address, records, phase):
     if not record:
         return dict(result, outcome='parent_interval_unassociated' if row[6] == '-' else 'parent_binding_unverified')
     link_phase = int.from_bytes(bytes.fromhex(row[6]), 'little')
+    if records is None:
+        return dict(result, verified=True, outcome='active_parent_phase_read', link_phase=link_phase)
     matched = [entry for entry in records if entry['address'] == record]
     result['link_phase'] = link_phase
     if not matched:
@@ -141,3 +143,64 @@ def join_radio(schedule, opening):
     if parent and parent['verified'] and parent['member_parent'] != member.get('connection'):
         result['parent'] = dict(parent, verified=False, outcome='parent_handle_not_matched_to_host')
     return result
+
+
+def decode_peer_phase(log, status):
+    """Verify the registered cache lookup and replay its actual phase store."""
+    failed = dict(verified=False, outcome='peer_phase_capture_incomplete')
+    lines = log.splitlines()
+    tagged = [i for i,line in enumerate(lines) if line.startswith('B2_PEER ')]
+    reset, cleanup, complete = 'B2_SCHEDULE reset=confirmed', 'OFFSET_TRACE cleanup=running', 'PEER_STAGE_OK=peer-phase-boot-trace'
+    after = [i for i,line in enumerate(lines) if re.match(
+        r'B2_SCHEDULE mcpu_after=DMSTATUS 0x[0-9a-f]{8} authenticated 1 allrunning 1 allhalted 0\b',line)]
+    if (status or not 1<=len(tagged)<=2 or len(after)!=1 or
+            any(lines.count(marker)!=1 for marker in (reset,cleanup,complete)) or
+            not lines.index(reset)<tagged[0]<=tagged[-1]<lines.index(cleanup)<after[0]<lines.index(complete)):
+        return failed
+    lookup = re.fullmatch(r'B2_PEER lookup entry=0x([0-9a-f]{8}) group=0x([0-9a-f]{8}) '
+                          r'id=([0-9a-f]{8}) config=([0-9a-f]{8}) raw=([0-9a-f]{40}|-)', lines[tagged[0]])
+    if not lookup:
+        return failed
+    entry, group_address = (int(value,16) for value in lookup.groups()[:2])
+    group = int(lookup[3][:2],16)
+    configured = int.from_bytes(bytes.fromhex(lookup[4]),'little')
+    if not address_in_sram(group_address,72) or configured!=40:
+        return dict(failed,outcome='peer_phase_context_unverified')
+    if not entry and len(tagged)==1 and lookup[5]=='-':
+        return dict(failed,outcome='peer_cache_lookup_missed',group=group,configured=configured)
+    if not 0xffac<=entry<0x100ac or (entry-0xffac)%32 or lookup[5]=='-' or len(tagged)!=2:
+        return failed
+    current = re.fullmatch(r'B2_PEER store entry=0x([0-9a-f]{8}) group=0x([0-9a-f]{8}) '
+                           r'interval=([0-9a-f]{4}) added=(\d{1,5}) phase=(\d{1,5}) raw=([0-9a-f]{40})',
+                           lines[tagged[1]])
+    if not current or (int(current[1],16),int(current[2],16))!=(entry,group_address):
+        return dict(failed,outcome='peer_phase_context_unverified')
+    before, at_store = bytes.fromhex(lookup[5]), bytes.fromhex(current[6])
+    interval = int.from_bytes(bytes.fromhex(current[3]),'little')
+    added, phase = int(current[4]), int(current[5])
+    registration_type, registration_group, base = struct.unpack_from('<HHI',at_store,12)
+    if (before[:6]!=at_store[:6] or not before[7] or not at_store[7] or before[12:16]!=at_store[12:16] or
+            (registration_type,registration_group)!=(1,group) or not 0<interval<=2000 or
+            added!=(40 if at_store[6] else 20) or phase!=((base+added)&0xffffffff)%interval):
+        return dict(failed,outcome='peer_phase_operands_unverified')
+    return dict(verified=True,outcome='registered_peer_phase_replayed',group=group,entry=entry,
+                address=at_store[:6].hex(),configured=configured,interval=interval,cache_flag=at_store[6],
+                previous_cache_flag=before[6],previous_cache_phase=struct.unpack_from('<I',before,16)[0],
+                base_phase=base,added=added,phase_raw=phase,
+                parent=decode_parent(lines,lines[tagged[1]],group_address,None,phase))
+
+
+def join_registered_peer(schedule, opening, registration):
+    if not schedule['verified']:
+        return schedule
+    result = join_radio(schedule,opening)
+    if not result['verified']:
+        return result
+    parent = result['parent']
+    if not (parent['verified'] and registration.get('member_matched') and
+            (registration['address'],registration['group'])==(result['address'],result['group'])):
+        return dict(result,verified=False,outcome='registered_peer_identity_unverified')
+    phase = (result['phase_raw']-parent['link_phase'])%result['interval']
+    matched = phase*125 == result['ws63_phase_us']
+    return dict(result,verified=matched, parent_relative_phase=phase,
+                outcome='registered_peer_phase_matches_protected_b2' if matched else 'parent_relative_phase_differs')

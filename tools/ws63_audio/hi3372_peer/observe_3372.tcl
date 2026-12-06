@@ -27,6 +27,11 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
     source [file join $dir stock_acb_offset_trace.tcl]
     source [file join $dir stock_b2_schedule_trace.tcl]
     stock_b2_schedule_boot_trace [expr {$::env(PEER_STAGE) eq "schedule-parent-boot-trace"}]
+} elseif {$::env(PEER_STAGE) eq "peer-phase-boot-trace" && $::env(PEER_LAYOUT) eq "stock-peer-schedule"} {
+    set dir [file dirname [info script]]
+    source [file join $dir stock_acb_offset_trace.tcl]
+    source [file join $dir stock_b2_schedule_trace.tcl]
+    stock_b2_schedule_boot_trace 1 1
 } elseif {$::env(PEER_STAGE) eq "boot"} {
     set result [hi3372_chip_reset run]
     echo "PMU=$result"

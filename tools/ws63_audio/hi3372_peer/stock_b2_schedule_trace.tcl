@@ -82,7 +82,38 @@ proc offset_b2_schedule {with_parent} {
     if {$with_parent} {offset_b2_parent $group}
 }
 
-proc stock_b2_schedule_boot_trace {with_parent} {
+proc offset_b2_peer_phase {} {
+    offset_trigger 0x5312a
+    offset_resume 1
+    offset_require_pc 0x5312a 10000
+    set entry [offset_gpr 10]
+    set group [offset_gpr 19]
+    set link [offset_gpr 1]
+    if {$link != 0x5312a || ($group & 3) || $group < 0x10000 || $group > 0x20000 - 72 ||
+        ($entry && ($entry < 0xffac || $entry >= 0x100ac || ($entry-0xffac)%32))} {
+        error [format "unexpected B2 peer lookup context link=0x%08x group=0x%08x entry=0x%08x" $link $group $entry]
+    }
+    if {[offset_memory [expr {$group+46}] 2] ne "ff00"} {error "B2 group phase was already assigned"}
+    set group_word [offset_memory [expr {$group+36}] 4]
+    set config [offset_memory 0x100b0 4]
+    set before "-"
+    if {$entry} {set before [offset_memory $entry 20 1]}
+    echo [format "B2_PEER lookup entry=0x%08x group=0x%08x id=%s config=%s raw=%s" \
+        $entry $group $group_word $config $before]
+    if {!$entry} {return}
+
+    offset_trigger 0x53184
+    offset_resume 1
+    offset_require_pc 0x53184 350
+    if {[offset_gpr 8] != $entry || [offset_gpr 19] != $group} {error "peer phase store context differs"}
+    set raw [offset_memory $entry 20 1]
+    set interval [offset_memory [expr {$group+68}] 2]
+    echo [format "B2_PEER store entry=0x%08x group=0x%08x interval=%s added=%u phase=%u raw=%s" \
+        $entry $group $interval [offset_gpr 9] [offset_gpr 12] $raw]
+    offset_b2_parent $group
+}
+
+proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0}} {
     set result [hi3372_chip_reset run]
     if {![dict get $result request_sent]} {error "PMU reset not sent"}
     echo "B2_SCHEDULE reset=confirmed"
@@ -90,7 +121,11 @@ proc stock_b2_schedule_boot_trace {with_parent} {
     # discovery. Defer only visibility, leaving application timing intact.
     sleep 3100
     adapter speed 1000
-    set rc [catch {offset_with_trigger {offset_b2_schedule $with_parent}} detail]
+    if {$peer_phase} {
+        set rc [catch {offset_with_trigger {offset_b2_peer_phase}} detail]
+    } else {
+        set rc [catch {offset_with_trigger {offset_b2_schedule $with_parent}} detail]
+    }
     adapter speed 100
     set after [hi3372_mcpu_status]
     echo "B2_SCHEDULE mcpu_after=$after"
