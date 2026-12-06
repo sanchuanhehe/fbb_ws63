@@ -4,7 +4,7 @@ from secure_pcm_evidence import _row
 
 def policy(build):
     v=build.get('pcm_rx_wake_drain_version',0)
-    if type(v) is not int or v not in (0,1,2):raise ValueError('typed RX wake drain0/1/2 required')
+    if type(v) is not int or v not in (0,1,2,3):raise ValueError('typed RX wake drain0/1/2/3 required')
     if v and (any(type(build.get(k)) is not int or build[k]!=1 for k in (
             'pcm_body_periodic_version','pcm_relay_source_version','pcm_body_task_service_version','pcm_normal_stop_version',
             'native_cancel_source_version','native_event_source_version')) or
@@ -16,21 +16,26 @@ def policy(build):
 
 
 def observation(data,parent,version=0):
-    if type(version) is not int or version not in (0,1,2):raise ValueError('typed RX wake drain0/1/2 required')
+    if type(version) is not int or version not in (0,1,2,3):raise ValueError('typed RX wake drain0/1/2/3 required')
     tag=b'[AUDIOPCM] WORK_RX_DRAIN '
     if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
     fields='version parent read checks cleared preserved empty_wakes rejected mask saturated irq'
-    if version==2:fields+=' deferred'
+    if version>=2:fields+=' deferred'
+    if version>=3:fields+=' relay_deferred'
     p=_row(data,'WORK_RX_DRAIN',fields,'PCM')
     valid=bool(data.count(tag)==1 and p and set(p)==set(fields.split())|{'scope'} and
         all(type(p[k]) is int and 0<=p[k]<2**32 for k in fields.split()) and
         p['version']==version and p['parent']==parent and p['read']==p['rejected']==p['saturated']==p['irq']==0 and
         p['mask']<=15 and p['cleared']<=p['checks'] and p['preserved']<=p['checks'] and
         p['scope']=='boot-native-FIFO-empty-not-SDU-count')
-    if valid and version==2:
+    if valid and version>=2:
         signals=_row(data,'RX_WAKE','signals irq','PCM')
         valid=bool(data.count(b'[AUDIOPCM] RX_WAKE ')==1 and signals and set(signals)=={'signals','irq'} and
                    type(signals['signals']) is int and p['deferred']<=signals['signals']<2**32 and signals['irq']==0)
+    if valid and version>=3:
+        wake=_row(data,'TX_WAKE','signals irq','PCM')
+        valid=bool(data.count(b'[AUDIOPCM] TX_WAKE ')==1 and wake and wake['irq']==0 and
+                   type(wake['signals']) is int and p['relay_deferred']+signals['signals']<=wake['signals']<2**32)
     return dict(selected=True,record=p,observation_pass=valid,
         exercised=bool(valid and p['cleared']),stale_wake_skipped=bool(valid and p['empty_wakes']),
         scope='Boot wake accounting,not source-only counts/CPU/time benefit/SDU/RF proof',full_acceptance=False)

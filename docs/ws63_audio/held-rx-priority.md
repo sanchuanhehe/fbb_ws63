@@ -647,3 +647,13 @@ d=artifacts/ws63-audio/cpup-progress-20261206
 PYTHONPATH=tools/ws63_audio python3 "$d/review-round.py" | cmp - "$d/round-review.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+#### Host 持有工作槽期间合并普通桥接通知
+
+沿用默认关闭的 `--pcm-rx-wake-drain`。修订 3 将同一排空规则扩到普通退休、提交和控制通知。Host 回调正在运行、桥接任务无法领取工作槽且没有已发布的源准备时，通知只保存各自的 reason。原有回调退出路径在同一 IRQ 排除区内释放工作槽并唤醒有剩余 reason 的桥接任务。截止时刻通知、已发布的源准备、显式控制交接、Host 尚未进入或已退出时的通知维持即时唤醒。原超时兜底、FIFO 空确认、停止及取消路径沿用。
+
+`WORK_RX_DRAIN version=3` 单列延后的非 RX 即时写入计数。新解析器要求两端修订匹配，按 RX 和总通知计数检查子集边界，旧版重放保持。新增 4 B 有界计数，未更改 PCM 参数、r1、缓存、时隙、credit、优先级或看门狗行为。该修订减少了可证明无法立即获得工作槽的唤醒机会。其对实测 Idle、Host 期限及看门狗复位的影响需同配置实板对照。
+
+ASan／UBSan 组合用真实 FIFO、Host 槽和通知代码，覆盖普通通知在回调期间保留且由退出交接，保留截止通知及可执行源准备，尚在排队的 Host 槽继续允许即时通知，以及原借用、取消和资源退场。受当前执行环境限制，LeakSanitizer 单独关闭。1946 项主机工具测试通过。上一版 v2 实板记录由新版读者重放逐字节一致。源码及原验证命令见 `artifacts/ws63-audio/relay-held-notify-20261206/`。
+
+两张 SDK 候选构建、签名及 RX wake／NMI 链接检查通过。候选清单 1293／1277 个构建文件逐项匹配。与已装 v2 比较，各 255 项媒体、Controller 和原生标志只有 RX wake 修订从 2 变为 3。引导下载器逐字节一致，应用终点仍为 `0x3e1000`。节点 1 签名为 `d2c2d575e02937e4b15b6f991b8944f216c8505409cce0c9864f13f8684beddd`，节点 2 为 `aac1d15a369e62937952de97d8aef2f06dd3d5f3c2d2e8dcdee6ee572d2d0e3b`。按实际指令复核了两个 ELF 的 CPUP 读法。固定 G305／T301、一轮 90 秒、各两段名义 30 秒、零重试的候选和恢复包见 `artifacts/ws63-audio/relay-held-notify-hardware-20261206/`。实板结果另记。

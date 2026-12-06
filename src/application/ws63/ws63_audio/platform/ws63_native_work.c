@@ -40,7 +40,7 @@ static struct {
     long host_tid,producer_tid; unsigned enabled,pending,have_tid;
     unsigned signal_ready,signal_enabled,dirty,waiting;
 #ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
-    unsigned receive_callback_active;
+    unsigned callback_active;
 #endif
     uint32_t publication; /* boot lifetime; reserved before a producer borrow */
 #ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
@@ -1237,15 +1237,16 @@ static void notify(unsigned source)
         work.dirty=1;
 #endif
 #ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
-        /* The running Host still owns the lease. It will either drain RX or
-         * signal the relay at exit. An armed source preparation can use the
-         * relay even while the Host is running, so keep that wake immediate. */
-        if(source==4 && work.receive_callback_active
+        /* A normal relay kick cannot take the slot while the callback runs.
+         * Retain the reason for exit. Keep the deadline wake immediate, and
+         * allow any wake to service an already-published source preparation. */
+        if(source!=2 && work.callback_active
 #ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
            && !work.prepare_due
 #endif
         ) {
-            receive_count(&receive_drain.deferred);
+            if(source==4)receive_count(&receive_drain.deferred);
+            else receive_count(&receive_drain.relay_deferred);
         } else
 #endif
         {
@@ -1451,7 +1452,7 @@ static void execute(void *instance,uint32_t event,void *argument)
     int source_traced=source_host_enter();
 #endif
 #ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
-    work.receive_callback_active=1;
+    work.callback_active=1;
 #endif
     osal_irq_restore(key);
 #ifdef WS63_AUDIO_SYSTEM_NMI
@@ -1463,7 +1464,7 @@ static void execute(void *instance,uint32_t event,void *argument)
 #endif
     key=osal_irq_lock(); ++work.stats.executed; work.pending=0;
 #ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
-    work.receive_callback_active=0;
+    work.callback_active=0;
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
     if(source_traced)source_host_leave();

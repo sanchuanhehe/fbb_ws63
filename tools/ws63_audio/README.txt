@@ -9809,8 +9809,8 @@ nonzero exit. The RAM and MMIO reads are sequential and share a local RTC
 bracket. They cannot establish cross-board timing or exclude short stalls
 between samples. The active debugger may affect the power or bus state.
 
-Pass --cpup while using exactly one of the two audited 30-second RX wake
-ELFs to retain older completed LiteOS history entries. Every fourth sample
+Pass --cpup with an audited 30-second RX wake ELF to retain older completed
+LiteOS history entries. Every fourth sample
 reads two consecutive completed entries for Idle and task IDs 11 and 12,
 with the CPUP table pointer and ring cursor checked before and after.
 Verify IDs 11 and 12 from the same boot's relay/Host UART markers before
@@ -10004,13 +10004,14 @@ RX FIFO wake consumption (--pcm-rx-wake-drain, default OFF):
   and no borrowed callback under the same IRQ exclusion. It clears no other
   reason. A stale event with no reasons skips enqueue; bootstrap/TIMEOUT keep
   the original full kick. No PCM queue/credit/header/clock/priority change.
-  Version 2 keeps RX notification state during the owning Host callback
-  without immediately waking the relay, unless a due source preparation can
-  use it. The normal Host exit wakes any remaining RX reason. The retired
-  WORK_RX_DRAIN row reports deferred EventWrite attempts as part of the
-  existing RX_WAKE lifetime total. A deferred attempt need not have caused
-  an actual task release in the previous version. The reader accepts both
-  archived version 1 and current version 2 with matching pair manifests.
+  Version 3 retains RX, retirement, submission and normal control reasons
+  while the Host callback owns the slot. The normal exit signals remaining
+  work. An already-published source preparation and deadline notifications
+  still signal immediately, as does the explicit control handoff. The
+  retired WORK_RX_DRAIN row separates deferred RX and non-RX EventWrite
+  attempts and checks the subset against boot wake totals. An avoided write
+  is not necessarily an avoided task release. The reader retains versions
+  1 and 2 for archived pairs and requires matching pair manifests.
   Build adds only this option to the exact source-arm baseline argv; normal
   build_audio.py builds but never flashes/resets. Read-only evidence helpers:
   rx_wake_drain_evidence.policy/observation/linked; input manifest/UART/ELF,

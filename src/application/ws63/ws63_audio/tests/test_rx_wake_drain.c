@@ -38,8 +38,9 @@ static void host_for_drain(void *unused)
         offer_prepare=0;
         in_irq=1;ws63_native_work_observe_deadline(1,8,100,100,1);in_irq=0;
         unsigned writes=event_writes;
+        ws63_native_work_notify();
         feed();
-        assert(event_writes==writes+1); /* source preparation still needs immediate wake */
+        assert(event_writes==writes+2); /* both can wake the available source preparer */
         rx_tid=14;
         assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick_notified()==AUDIO_E_BUSY);
         assert(prepared==1);
@@ -50,10 +51,12 @@ static void host_for_drain(void *unused)
         feed();
         assert(event_writes==writes);
     }
+    unsigned writes=event_writes;
     if(other&1u)ws63_native_work_notify();
     if(other&2u)ws63_native_work_notify_submission();
     if(other&4u)ws63_native_work_notify_deadline();
     if(other&8u)ws63_native_work_notify_control();
+    assert(event_writes==writes+!!(other&4u)); /* only the deadline writes during Host ownership */
     borrow_checks=drain_stats().checks;
     unsigned before=fixture_irq_locks;
     if(feed_on_restore)fixture_after_irq_restore=feed;
@@ -82,9 +85,18 @@ int main(void)
         else {unsigned n=posts;assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
             assert(ws63_native_work_kick_notified()==AUDIO_E_BUSY && posts==n);}
     }
-    rx_tid=15;assert(drain_stats().deferred==16);rx_tid=14;
-    offer_prepare=1;turn();rx_tid=15;assert(drain_stats().deferred==16);rx_tid=14;
+    rx_tid=15;assert(drain_stats().deferred==16 && drain_stats().relay_deferred==24);rx_tid=14;
+    offer_prepare=1;turn();
+    rx_tid=15;assert(drain_stats().deferred==16 && drain_stats().relay_deferred==24);rx_tid=14;
+    notified_turn(); /* ordinary retirement notification from that Host turn reached the next slot */
     assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+    /* A slot already queued in the vendor FSM has not entered the callback. */
+    assert(ws63_native_work_kick()==AUDIO_OK);
+    unsigned queued_writes=event_writes;
+    ws63_native_work_notify();
+    assert(event_writes==queued_writes+1);
+    execute_host();
+    assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick_notified()==AUDIO_E_BUSY);
     /* Not an empty proof: zero budget, exhausted one-record budget, and a new
      * record queued behind a still-borrowed callback all preserve RX. */
     unsigned writes=event_writes;

@@ -1,4 +1,4 @@
-"""Decode retained LiteOS CPUP intervals using the two audited WS63 ELFs."""
+"""Decode retained LiteOS CPUP intervals using audited WS63 ELFs."""
 
 import re
 
@@ -8,6 +8,8 @@ import re
 AUDITED_ELFS = frozenset((
     'd1c8739e912d57790b415e5d3fd0707b15c40f5233ae19d5e1d28461b6e83a24',
     '0597b053c8c96a6a80dc3d6f4c3ae41d5faab6c47ecfc469ae775ea80cbd1e5d',
+    '247fc49e47aa82b4af8b356c019ec097726d0d7a7cd15ea632cabf3263464c97',
+    '0afd5deb6643871139b7bccd573e5fb853a523db368edd8b3eb788e71f24877a',
 ))
 SYMBOL_SIZES = dict(g_cpup=4, g_hisPos=2, g_cpuHistoryTime=88, g_coreCpup=16,
                     g_percpu=48, g_intCount=4, g_wdt_kick_callback=4)

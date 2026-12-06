@@ -1281,7 +1281,7 @@ def main():
     p.add_argument('--pcm-system-nmi',action='store_true',
         help='30-second retained BODY only: capture raw system NMI, normal Idle feed and Host callback progress')
     p.add_argument('--pcm-channel-tail-rx',action='store_true',help='service due held PCM after regular channel work and before public core, preserving the original cutoffs')
-    p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: atomic native FIFO-empty RX reason ack and stale notified-wake skip; timeout/bootstrap and all other reasons retained')
+    p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: acknowledge empty RX FIFO and coalesce wakes during Host ownership; source timer and bootstrap kept')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
     p.add_argument('--pcm-tx-controller-first',action='store_true',help='TX-only current valid Controller copy, ordinary copy miss falls back once to original Host clock; strict RX unchanged')
@@ -2254,7 +2254,7 @@ def main():
         raise RuntimeError('IRQ entry-clock marker disagrees with queue and period-clock selection')
     if (b'HOST_IDLE_TIMEOUT version=1 ' in raw.read_bytes())!=a.pcm_idle_timeout:
         raise SystemExit('idle timeout image marker mismatch')
-    if (b'WORK_RX_DRAIN version=2 ' in raw.read_bytes())!=a.pcm_rx_wake_drain:
+    if (b'WORK_RX_DRAIN version=3 ' in raw.read_bytes())!=a.pcm_rx_wake_drain:
         raise SystemExit('RX wake drain image marker mismatch')
     if (b'SOURCE_ARM_DEFER version=1 ' in raw.read_bytes())!=a.pcm_defer_source_arm:
         raise RuntimeError('linked deferred source arm selection mismatch')
@@ -2978,7 +2978,7 @@ def main():
         'pcm_source_trace_defer_version':int(a.pcm_source_trace_defer),
         'pcm_parent_entry_timing_version':int(bool(a.pcm_session)),
         'pcm_idle_timeout_version':int(a.pcm_idle_timeout),
-        'pcm_rx_wake_drain_version':2 if a.pcm_rx_wake_drain else 0,
+        'pcm_rx_wake_drain_version':3 if a.pcm_rx_wake_drain else 0,
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),
         'pcm_publish_atomic_version':int(a.pcm_publish_atomic),
         'pcm_tx_controller_first_version':int(a.pcm_tx_controller_first),

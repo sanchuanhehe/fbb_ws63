@@ -146,7 +146,7 @@ def main():
     parser.add_argument('out', type=Path)
     parser.add_argument('--samples', type=int, default=8)
     parser.add_argument('--interval-ms', type=int, default=250)
-    parser.add_argument('--cpup', action='store_true', help='read completed LiteOS task intervals on either audited long-flow build')
+    parser.add_argument('--cpup', action='store_true', help='read completed LiteOS task intervals on an audited long-flow build')
     args = parser.parse_args()
     report = capture(args.serial, args.build.resolve(), args.out.resolve(), args.samples, args.interval_ms, cpup=args.cpup)
     return 0 if report['complete'] and not report['gaps'] else 1
