@@ -21,6 +21,32 @@ class ImageFixture:
 
 
 class ControllerOpenAuditTest(unittest.TestCase):
+    def test_host_group_completion_checks_instructions_and_relocations(self):
+        code = bytes.fromhex(
+            'c49997020000e782020081c103864500838635000387550008419905231004fe'
+            'a30104fe2324b4fe2301c4fe0d662302d4fea302e4fe930616816300d5009305'
+            '16806310b500130504fe97000000e780000001a0042591450146268597000000'
+            'e780000001206310b5002685849981451703000067000300130504fe97000000'
+            'e780000001206310b500a49997000000e780000097020000e78202008280')
+        assembly = (
+            '\t0000003a: R_RISCV_BRANCH .LBB4_6\n'
+            '\t00000042: R_RISCV_BRANCH .LBB4_7\n'
+            '\t0000004a: R_RISCV_CALL gle_iso_set_group_param_cfm\n'
+            '00000078 <.LBB4_6>:\n'
+            '\t0000007c: R_RISCV_CALL gle_iso_set_group_param_test_cfm\n'
+            '00000084 <.LBB4_7>:\n'
+            '\t00000084: R_RISCV_RVC_JUMP .LBB4_10\n'
+            '00000094 <.LBB4_10>:\n')
+        result = audit.inspect_host_group_completion(code, assembly)
+        self.assertEqual(set(result['nonnull_result_routes']), {'0x2801', '0x2811'})
+        self.assertEqual(result['standard_skip_target_offset'], 0x84)
+        with self.assertRaisesRegex(ValueError, 'instructions'):
+            audit.inspect_host_group_completion(code[:0x3e] + b'\x93\x05\x26\x80' + code[0x42:], assembly)
+        with self.assertRaisesRegex(ValueError, 'relocations'):
+            audit.inspect_host_group_completion(code, assembly.replace('BRANCH .LBB4_7', 'BRANCH .LBB4_6'))
+        with self.assertRaisesRegex(ValueError, 'branch targets'):
+            audit.inspect_host_group_completion(code, assembly.replace('00000084 <', '00000078 <'))
+
     def test_group_requires_registration_for_type_79(self):
         # The pinned bmic call still targets fsm_register, but the type is 0x78.
         image = ImageFixture({0x51c1a: bytes.fromhex('930580072285efe0b31b')})

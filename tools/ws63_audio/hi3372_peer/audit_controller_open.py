@@ -4,9 +4,11 @@ import argparse
 import json
 import re
 import struct
+import subprocess
+import tempfile
 from pathlib import Path
 
-from audit_radio_reference import HI3372_CONTROLLER_PIN, ROOT, image_segments, sha
+from audit_radio_reference import HI3372_CONTROLLER_PIN, ROOT, image_segments, section_bytes, sha
 from observe_3372 import CODE_INFO, LOCAL_FEATURES_SIGNED, local_features_record
 
 
@@ -32,6 +34,23 @@ GROUP_SITES = {
 }
 GROUP_COMMANDS = (0x2801, 0x2802, 0x2811, 0x2803)
 FEATURE_DATA_ADDRESS = 0x550
+HOST_PROFILES = {
+    'bmic': ('demo_bmic_rx', 'b770a1dcf59fda2093624e87f38f586d2b53b0ee3ab387b4536d9034df330780'),
+    'standard': ('demo_earphone', '10290c1c2293e51cfac448fe5ef15fabad0ce7e80687c15dd712bf24f32ad3da'),
+    'xts': ('demo_earphone_with_xts', '0bdc4c79288e5f1dfee796c3c48b898d5a48378d37f375b3cf57940ed6b2e42c'),
+}
+HOST_GROUP_OBJECT = 'gle_isom_core.c.obj'
+HOST_GROUP_SECTION = '.text.gle_iso_set_iog_param_cfm'
+HOST_GROUP_TEXT_SHA = '0b3171ca1bcafd1a5c53a566f0090ca7e0e316a34c703125d5f08c64f22618ae'
+# Offsets within the unlinked function. The byte hash verifies the comparisons
+# with 0x2811 and 0x2801. Relocations resolve their branches and calls.
+HOST_GROUP_RELOCATIONS = {
+    0x3a: ('BRANCH', '.LBB4_6'),
+    0x42: ('BRANCH', '.LBB4_7'),
+    0x4a: ('CALL', 'gle_iso_set_group_param_cfm'),
+    0x7c: ('CALL', 'gle_iso_set_group_param_test_cfm'),
+    0x84: ('RVC_JUMP', '.LBB4_10'),
+}
 GETTERS = {
     'descriptor': '__wrap_evt_task_gle_acb_get_llcp_desc_tbl',
     'pre_descriptor': '__wrap_evt_task_gle_acb_get_pre_llcp_desc_tbl',
@@ -235,6 +254,41 @@ def compare_feature_snapshot(snapshot, bmic_image):
                                          'synchronous_unicast_t')}
 
 
+def inspect_host_group_completion(code, disassembly):
+    code_hash = sha(code)
+    if code_hash != HOST_GROUP_TEXT_SHA:
+        raise ValueError('unverified Host group completion instructions')
+    rows = re.findall(r'^\s*([0-9a-f]+):\s+R_RISCV_(BRANCH|CALL|RVC_JUMP)\s+(\S+)\s*$',
+                      disassembly, re.M)
+    relocations = {int(offset, 16): (kind, target) for offset, kind, target in rows}
+    if any(relocations.get(offset) != entry for offset, entry in HOST_GROUP_RELOCATIONS.items()):
+        raise ValueError('unverified Host group completion relocations')
+    labels = {name: int(offset, 16) for offset, name in re.findall(r'^([0-9a-f]+) <(\.LBB4_\d+)>:', disassembly, re.M)}
+    if tuple(labels.get(label) for label in ('.LBB4_6', '.LBB4_7', '.LBB4_10')) != (0x78, 0x84, 0x94):
+        raise ValueError('unverified Host group completion branch targets')
+    return dict(section=HOST_GROUP_SECTION, section_sha256=code_hash,
+                nonnull_result_routes={'0x2801': relocations[0x4a][1], '0x2811': relocations[0x7c][1]},
+                standard_0x2802_route='skips_both_group_completion_handlers',
+                standard_skip_branch_offset=0x42, standard_skip_target_offset=labels['.LBB4_7'])
+
+
+def audit_host_profile(root, profile):
+    sdk = PROFILES[profile][0]
+    variant, archive_hash = HOST_PROFILES[profile]
+    archive = root / sdk / 'interim_binary/socmn2/libs/bluetooth/bth' / variant / 'libbth_gle.a'
+    if sha(archive.read_bytes()) != archive_hash:
+        raise ValueError(f'{profile}: expected the pinned Host archive')
+    obj = subprocess.check_output(['ar', 'p', archive, HOST_GROUP_OBJECT])
+    with tempfile.TemporaryDirectory(prefix='hi3372-host-group-') as path:
+        object_path = Path(path) / HOST_GROUP_OBJECT
+        object_path.write_bytes(obj)
+        command = ['llvm-objdump', '-j', HOST_GROUP_SECTION, object_path]
+        code = section_bytes(subprocess.check_output([*command, '-s'], text=True), HOST_GROUP_SECTION)
+        disassembly = subprocess.check_output([*command, '-dr'], text=True)
+    return dict(archive=str(archive), archive_sha256=archive_hash, object=HOST_GROUP_OBJECT,
+                object_sha256=sha(obj), **inspect_host_group_completion(code, disassembly))
+
+
 def audit_profile(root, profile):
     sdk, variant, image_hash, symbols_hash = PROFILES[profile]
     base = root / sdk
@@ -261,11 +315,15 @@ def main():
     p.add_argument('--sdk-root', type=Path, default=SDK, help='directory containing headset and microphone SDKs')
     p.add_argument('--include-xts', action='store_true', help='also inspect the pinned SDK test image')
     p.add_argument('--feature-snapshot', type=Path, help='archived bmic 0x0403 snapshot with live BT code information')
+    p.add_argument('--host-group-completion', action='store_true',
+                   help='audit the paired SDK Host completion functions with ar and llvm-objdump')
     args = p.parse_args()
     try:
         names = ('bmic','standard','xts') if args.include_xts else ('bmic','standard')
         profiles = {name: audit_profile(args.sdk_root.resolve(), name) for name in names}
         report = dict(scope='Static load image tables; running ROM and dynamic dispatch are unobserved', profiles=profiles)
+        if args.host_group_completion:
+            report['host_group_completion'] = {name: audit_host_profile(args.sdk_root.resolve(), name) for name in names}
         if args.feature_snapshot:
             bmic = Path(profiles['bmic']['image']).read_bytes()
             runtime = compare_feature_snapshot(args.feature_snapshot, bmic)
@@ -273,7 +331,7 @@ def main():
             for profile in profiles.values():
                 candidate = profile['feature_data_candidate']
                 candidate['matches_archived_bmic_bitmap'] = candidate['raw'] == runtime['features']
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         p.exit(1, f'{error}\n')
     print(json.dumps(report, indent=2))
     return 0

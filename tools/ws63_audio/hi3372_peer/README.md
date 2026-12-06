@@ -513,6 +513,14 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controlle
   --include-xts --feature-snapshot artifacts/ws63-audio/hi3372-open-gate-20261206/fangge-live
 ```
 
+加 `--host-group-completion` 会用 `ar` 和 `llvm-objdump` 从各 Controller 对应的固定 SDK Host 归档只读提取 `gle_isom_core.c.obj`。JSON 保存归档、对象和函数代码 SHA-256、匹配的分支入口及跳转偏移。指令或重定位变化时退出失败。此检查只读 SDK 和历史证据，不访问硬件。
+
+```sh
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controller_open.py \
+  --include-xts --host-group-completion \
+  --feature-snapshot artifacts/ws63-audio/hi3372-open-gate-20261206/fangge-live
+```
+
 ### 离线复核两端的主服务发现
 
 `compare_services.py` 使用 Python 3 标准库，仅读取试验目录。输入为 309 当次 `observe/` 的 UART、身份与广播触发回执，以及 Hi3372 签名版 `4de5f201…` 当次 `observed-3372/` 的三份 RAM 快照和回执。它核对两端回执、广播字节和连接地址，逐项给出配对与鉴权、信息交换、FIND 是否受理、原生完成状态和两个服务范围。WS63 向 Hi3372 发起的查询在反向单独列出。所有连接号均为板端本地值。工具不需要设备连接，无烧录、复位或状态变更。
