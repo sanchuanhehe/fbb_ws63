@@ -1,4 +1,4 @@
-"""Inspect the pinned FangGe ISO dispatch and replay 0x2801 admission in QEMU."""
+"""Inspect the pinned FangGe ISO dispatch and replay group unpacking in QEMU."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 from audit_radio_reference import HI3372_CONTROLLER_PIN, image_segments
+from observe_3372 import native_controller_record
 
 
 def group_dispatch(image):
@@ -85,6 +86,9 @@ def source(image):
         ("bound", 0x4c7d2, 0x4c818, ((0x4c7d2, "c099", 0x4cc00), (0x4c816, "a099", 0x4cc40))),
         ("unpack", 0x4d33e, 0x4d430, ((0x4d33e, "c09a", 0x4d600), (0x4d3b6, "a09a", 0x4d640),
                                       (0x4d412, "a09a", 0x4d640))),
+        ("unpack_fixed", 0x4d496, 0x4d5d6, ((0x4d496, "409c", 0x4d680),
+                 (0x4d508, "209c", 0x4d6c0), (0x4d5b4, "209c", 0x4d6c0))),
+        ("unpack_fixed_helpers", 0x4e228, 0x4e24e, ()),
         ("read_le", 0x5228a, 0x522ae, ((0x52292, "5b471580", 0x52400),)),
         ("check_header", 0x52c2e, 0x52ca6, ((0x52c2e, "4099", 0x52e00), (0x52c9c, "2099", 0x52e40),
             (0x52ca4, "2099", 0x52e40), *((pc, encoding, VALIDATOR_BRANCH_SHIMS+0x20*i)
@@ -113,7 +117,10 @@ SECTIONS {
  .bound 0x4c7d2 : { *(.bound) } :exec
  .bound_shim 0x4cc00 : { *(.bound_shim) } :exec
  .unpack 0x4d33e : { *(.unpack) } :exec
+ .unpack_fixed 0x4d496 : { *(.unpack_fixed) } :exec
  .unpack_shim 0x4d600 : { *(.unpack_shim) } :exec
+ .unpack_fixed_shim 0x4d680 : { *(.unpack_fixed_shim) } :exec
+ .unpack_fixed_helpers 0x4e228 : { *(.unpack_fixed_helpers) } :exec
  .read_le 0x5228a : { *(.read_le) } :exec
  .read_le_shim 0x52400 : { *(.read_le_shim) } :exec
  .check_header 0x52c2e : { *(.check_header) } :exec
@@ -167,11 +174,21 @@ ROM_COPY = """
 HARNESS = """
 typedef unsigned char byte;
 extern unsigned unpack(void *, const byte *, unsigned);
+extern unsigned unpack_fixed(void *, const byte *, unsigned);
 extern unsigned check_header(const void *);
 static const byte before[]={8,0x10,0x27,0,0x10,0x27,0,0,0,0,20,0,20,0,1,1,0,0x40,1,0x40,1,0,0};
 static const byte after[] ={8,0x10,0x27,0,0x10,0x27,0,0,0,0,20,0,20,0,1,0,0x40,1,0x40,1,0,0};
 static byte result[5][9];
 static byte decoded[232];
+static byte fixed_decoded[2][636];
+#include "fixed_body.h"
+static void emit(const void *data, unsigned size) {
+ register int a0 asm("a0")=1;
+ register const void *a1 asm("a1")=data;
+ register unsigned a2 asm("a2")=size;
+ register int a7 asm("a7")=64;
+ asm volatile("ecall" : "+r"(a0) : "r"(a1),"r"(a2),"r"(a7):"memory");
+}
 void _start(void) {
  for (unsigned i=0;i!=5;++i) {
    for(unsigned j=0;j<sizeof(decoded);++j)decoded[j]=0xdd;
@@ -182,45 +199,90 @@ void _start(void) {
    result[i][5]=decoded[108]; result[i][6]=decoded[109]; result[i][7]=decoded[201];
    result[i][8]=result[i][0]==0 && check_header(decoded);
  }
- register int a0 asm("a0")=1;
- register void *a1 asm("a1")=result;
- register int a2 asm("a2")=sizeof(result);
- register int a7 asm("a7")=64;
- asm volatile("ecall" : "+r"(a0) : "r"(a1),"r"(a2),"r"(a7):"memory");
- a0=0;
- a7=93;
+ emit(result,sizeof(result));
+ if (sizeof(fixed_body)==35) {
+   byte status[2];
+   status[0]=unpack_fixed(fixed_decoded[0],fixed_body,sizeof(fixed_body));
+   status[1]=unpack_fixed(fixed_decoded[1],fixed_body,sizeof(fixed_body)-1);
+   emit(status,sizeof(status));
+   emit(fixed_decoded,sizeof(fixed_decoded));
+ }
+ register int a0 asm("a0")=0;
+ register int a7 asm("a7")=93;
  asm volatile("ecall" : : "r"(a0),"r"(a7):"memory");
  __builtin_unreachable();
 }
 """
 
 
-def check(image):
+def standard_fixed_body(raw):
+    record = native_controller_record(raw)
+    if record.get("version") != 6:
+        raise ValueError("expected a standard fixed-group snapshot")
+    sent = record["set_transport"]
+    prefix = bytes.fromhex("a102282300")
+    packet = bytes.fromhex(sent["wire"])
+    body = packet[len(prefix):]
+    if (sent["calls"] != 1 or sent["returns"] != 1 or
+            sent["status"] != 0 or sent["length"] != 40 or sent["truncated"] or
+            not packet.startswith(prefix) or len(body) != 35 or body.hex() != record["sent_wire"] or
+            record["sent_len"] != len(body) or body[7] != 1 or body[14] != 1):
+        raise ValueError("expected one complete standard mode-1 fixed-group DLI submission")
+    return body
+
+
+def report_fixed(body, raw):
+    result_count, decoded_size = 2, 636
+    if len(raw) != result_count * (1 + decoded_size) or raw[:result_count] != bytes((0, 1)):
+        raise ValueError(f"unexpected standard fixed-group replay: {raw[:2].hex()} ({len(raw)} bytes)")
+    # One member. Offsets follow each copy destination in 0x4d496..0x4d5d4.
+    offsets = (0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 47, 78,
+               79, 140, 141, 202, 203, 264, 265, 326, 357, 388, 419, 450, 481, 512, 543, 574, 605)
+    decoded = raw[result_count:result_count + decoded_size]
+    present = {index for index, byte in enumerate(decoded) if byte}
+    if bytes(decoded[index] for index in offsets) != body or not present.issubset(offsets):
+        raise ValueError("original standard decoder did not preserve the submitted field bytes")
+    print(f"standard-35B: parser={raw[0]} set={decoded[0]} allocation={decoded[7]} "
+          f"members={decoded[15]} member={decoded[16]} group_interval_ticks={int.from_bytes(decoded[10:12], 'little')} "
+          f"tx_max_sdu={int.from_bytes(decoded[78:80], 'little')} rx_max_sdu={int.from_bytes(decoded[140:142], 'little')}")
+    print(f"standard-truncated-34B: parser={raw[1]}")
+
+
+def check(image, fixed_body=b""):
     with tempfile.TemporaryDirectory(prefix="fangge-iog-parser-") as tmp:
         work = Path(tmp)
         (work/"parser.S").write_text("".join((*source(image),
             *frame_shim("bound", 16, ("ra", "s0", "s1", "s2"), 0x4c7d4),
             *frame_shim("unpack", 32, ("ra", "s0", "s1", "s2", "s3", "s4"), 0x4d340),
+            *frame_shim("unpack_fixed", 48, ("ra", "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7"),
+                        0x4d498),
             *frame_shim("check_header", 16, ("ra", "s0", "s1"), 0x52c30), *validator_shims(), ROM_COPY)))
         (work/"memory.ld").write_text(LINKER)
         (work/"check.c").write_text(HARNESS)
+        (work/"fixed_body.h").write_text("static const byte fixed_body[]={" + ",".join(map(str, fixed_body)) + "};\n")
         subprocess.run(["clang", "--target=riscv32-linux-gnu", "-march=rv32imc", "-mabi=ilp32", "-fuse-ld=lld",
                         "-fno-pic", "-fno-pie", "-ffreestanding", "-nostdlib", "-static", "-O1", "-Wl,-T,memory.ld",
                         "parser.S", "check.c", "-o", "parser.elf"], cwd=work, check=True)
         raw = subprocess.check_output(["qemu-riscv32-static", "parser.elf"], cwd=work, timeout=10)
-    if raw != bytes.fromhex("000101004001400000 000100400140010000 01010040014001dd00 "
-                            "000100400140010001 000100400140010000"):
+    expected = bytes.fromhex("000101004001400000 000100400140010000 01010040014001dd00 "
+                             "000100400140010001 000100400140010000")
+    if not raw.startswith(expected) or (not fixed_body and raw != expected):
         raise ValueError(f"unexpected Controller unpacker/header result: {raw.hex()}")
     for offset, case in enumerate(("vendor-23B", "sequential-22B", "truncated-21B", "cross-22B", "mixed-22B")):
         rc, count, member, tx, rx, rtn, admitted = struct.unpack_from("<BBBHHBB", raw, 9*offset)
         print(f"{case}: parser={rc} members={count} member={member} tx_max={tx} rx_max={rx} "
               f"rx_rtn={rtn} header_admitted={admitted}")
+    if fixed_body:
+        report_fixed(fixed_body, raw[len(expected):])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bt_signed", type=Path, help="exact demo_bmic_rx BT signed image")
-    image = parser.parse_args().bt_signed.read_bytes()
+    parser.add_argument("--standard-fixed-record", type=Path, help="raw 392-byte mode-1 HCI receipt from the board")
+    args = parser.parse_args()
+    image = args.bt_signed.read_bytes()
     for state, rows in group_dispatch(image).items():
         print(f"group state {state:#05x}: " + ", ".join(f"{op:#07x}->{address:#07x}" for op, address in rows.items()))
-    check(image)
+    fixed_body = standard_fixed_body(args.standard_fixed_record.read_bytes()) if args.standard_fixed_record else b""
+    check(image, fixed_body)

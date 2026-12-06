@@ -465,6 +465,15 @@ done
 
 对于带 DLI 入站观测的 r5/r6 记录，`compare_native_parent.py` 分别报告 `raw_set`／`raw_remove` 的 Host 退休记录和 `set_dli_ingress`／`remove_dli_ingress` 的原始事件。验收需要单条 Command Complete 与 Host 退休逐字节一致。缺记录、重复事件、Command Status 或迟到后遇 Host 超时均保留各自结果。`duplex_configure_replies_verified` 与 `duplex_control_retired` 分别记录 CONFIGURE 成功应答和控制生命周期清退，既有 `duplex_configuration` 仍是两者的组合门槛。
 
+`test_controller_unpack.py` 可用板上读取的 392 B `native-controller.bin` 重放标准固定组的实际 DLI 下交体。它要求一次完整的方式 1 标准下交，使用固定哈希的 bmic BT 镜像、Clang／LLD 和 `qemu-riscv32-static`。输出包括原厂解包返回值、已解字段及少一字节时的返回值。工具只读输入，在临时目录编译并执行夹具，解包结果只覆盖所列指令和 ROM 复制替身。
+
+```sh
+d=artifacts/ws63-audio/hi3372-mode1-boundary-20261206
+bt=../hi3372/headset/interim_binary/socmn2/bt/standard-socmn2-bt-bmic/bt_signed.bin
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/test_controller_unpack.py \
+  "$bt" --standard-fixed-record "$d/fangge-retired-readback/native-controller.bin"
+```
+
 ### 跨芯片 OPEN 控制
 
 `python3 tools/ws63_audio/hi3372_peer/build.py ../hi3372/headset <产物目录> --native-open-control -j12` 使用同一 `0x2811` 配置。方格在正式 OPEN 方法成功后请求原厂成员建立。输出的 `native-open.bin` 和 `native-member.bin` 分别保存方法接受、成员回调及实际 Host 行。测试仅运行 OPEN/RELEASE，不启动 PCM。309 构建复现见该固件目录中的 `driver-command.json`。
