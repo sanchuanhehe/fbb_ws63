@@ -98,6 +98,14 @@ typedef struct {
     ws63_parent_live_failure first_controller_failure;
 } binding;
 static binding links[LINKS];
+/* Independent AP1 reader. The single IRQ-excluded writer uses a monotonic
+ * publication sequence. Entries survive close until overwritten or reboot. */
+static ws63_map_rx_history parent_map_rx_journal[LINKS];
+_Static_assert(sizeof(ws63_map_rx_record)==32 && sizeof(ws63_map_rx_history)==260,"AP1 map RX evidence layout");
+#ifdef WS63_AUDIO_NATIVE_TEST
+const ws63_map_rx_history *ws63_test_map_rx_history(unsigned slot)
+{ return slot<LINKS?&parent_map_rx_journal[slot]:NULL; }
+#endif
 /* Controller action scope owns scalars only; never an on-stack pointer. */
 static struct { uint32_t depth,generation;uint16_t acb;long task;uint8_t compared,forced; } initial_scope;
 static ws63_llcp_stats stats;
@@ -1041,6 +1049,31 @@ audio_result WS63_NATIVE_PREP_TEXT ws63_native_llcp_event_time(uint16_t acb,uint
     osal_irq_restore(k);return result;
 }
 
+static void map_rx_note(const binding *b,const uint8_t *map,uint32_t instant,uint8_t stage,uint8_t phase)
+{
+    if(instant>AUDIO_RADIO_MASK)return;
+    ws63_map_rx_history *history=&parent_map_rx_journal[b-links];
+    uint32_t sequence=history->sequence;
+    if(sequence==UINT32_MAX-1u)return;
+    ws63_map_rx_record *record=&history->records[(sequence/2u)%WS63_MAP_RX_RECORDS];
+    history->sequence=sequence+1u;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    record->ordinal=sequence/2u+1u;record->generation=b->generation;record->instant=instant;
+    record->reference=b->reference.sequence;record->acb=b->acb;record->event=b->reference.event_count;
+    memcpy(record->map,map,sizeof(record->map));record->stage=stage;record->phase=phase;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    history->sequence=sequence+2u;
+}
+
+void ws63_native_llcp_map_rx_action(uint16_t acb,const void *env,const void *lm,const uint8_t *packet)
+{
+    const binding *b=find(acb);
+    if(b && b->role==1 && !b->dead && !b->closing && !b->fault && b->env==env && b->lm==lm &&
+       evt_task_comm_env_get(acb)==env && ((const uint8_t *)env)[46]==1 &&
+       u16(packet)==WS63_MAP_IND && packet[2]==WS63_MAP_IND_BYTES-3)
+        map_rx_note(b,packet+3,u32(packet+13),WS63_MAP_RX_ACTION,0);
+}
+
 void ws63_native_llcp_map_tx_ack(void *env,uint16_t acb,const volatile uint8_t *p,size_t available)
 {
     unsigned k=osal_irq_lock();binding *b=find(acb);
@@ -1141,6 +1174,8 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
         memcpy(entry.old_map,m->old_map,10);memcpy(entry.new_map,m->new_map,10);
         b->map_record_result=audio_map_record(&b->timeline,&entry);
         if(b->map_record_result==AUDIO_OK) {
+            if(b->role==1 && m->approved && (phase==WS63_MAP_EFFECTIVE || phase==WS63_MAP_LATE))
+                map_rx_note(b,m->new_map,m->instant,WS63_MAP_RX_SETTLED,(uint8_t)phase);
             b->map_ack_path.refresh_paths|=(uint8_t)refresh_path;
             if(!b->recent_count || b->recent[b->recent_count-1u].revision!=m->revision) {
                 if(b->recent_count==AUDIO_MAP_HISTORY) {
@@ -1490,6 +1525,10 @@ void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
     uint16_t acb=u16((uint8_t *)env+44);binding *b=find(acb);
     int rejection=((op==3 && length==6) || (op==0x0c && length==5)) && iso(u16(p+3)) && b;
     if(!iso(op) && !rejection) {
+        if(op==WS63_MAP_IND && length==WS63_MAP_IND_BYTES && p[2]==WS63_MAP_IND_BYTES-3 &&
+           b && b->role==1 && !b->dead && !b->closing && !b->fault &&
+           b->env==env && ((const uint8_t *)env)[46]==1)
+            map_rx_note(b,p+3,u32(p+13),WS63_MAP_RX_INGRESS,0);
 #ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
         if(op==0x0a || op==0x0b)feature_rx_note(b,env,acb,op,p,length);
         else if(op==0xb2 || op==0xb4 || op==3 || op==0x0c)vendor_open_rx_note(b,env,acb,op,p,length);

@@ -8,6 +8,7 @@ import re
 import subprocess
 
 import cpup_progress
+import parent_map_rx_evidence
 from runtime_image import ap1_read_command
 from periodic_native_snapshot import AUDIO_PAIR, ROOT
 
@@ -170,7 +171,7 @@ def read_observation(raw):
                 readback_failed='READBACK_FAILED=1' in lines, full_acceptance=False)
 
 
-def capture_plan(build, samples, interval_ms, *, cpup=False, scheduler=False, irq_totals=False):
+def capture_plan(build, samples, interval_ms, *, cpup=False, scheduler=False, irq_totals=False, parent_map_rx=False):
     """Resolve the same ELF, symbols and batch used by a live observation."""
     cpup_reads = ()
     if scheduler and not cpup:
@@ -183,6 +184,8 @@ def capture_plan(build, samples, interval_ms, *, cpup=False, scheduler=False, ir
         if type(version) is not int or version not in IRQ_TOTALS_FIELDS:
             raise ValueError('expected the built-in cumulative IRQ totals record')
         sizes['irq_runtime_progress'] = len(IRQ_TOTALS_FIELDS[version])*4
+    if parent_map_rx:
+        sizes[parent_map_rx_evidence.SYMBOL] = parent_map_rx_evidence.SLOTS * parent_map_rx_evidence.SLOT_BYTES
     digest, symbols = pinned_symbols(build, extra_sizes=sizes or None)
     if irq_totals:
         cpup_reads = irq_total_commands(*symbols['irq_runtime_progress'])
@@ -194,13 +197,16 @@ def capture_plan(build, samples, interval_ms, *, cpup=False, scheduler=False, ir
                 raise ValueError('scheduler layout has not been audited for this ELF')
             cpup_reads = [*cpup_reads, *cpup_progress.scheduler_commands(symbols)]
         cpup_reads = [*cpup_reads, *cpup_progress.read_commands(symbols)]
+    if parent_map_rx:
+        cpup_reads = [*cpup_reads, *parent_map_rx_evidence.read_commands(*symbols[parent_map_rx_evidence.SYMBOL])]
     return digest, symbols, sample_commands(symbols, samples, interval_ms, cpup_commands=cpup_reads)
 
 
-def capture(serial, build, out, samples, interval_ms, *, cpup=False, scheduler=False, irq_totals=False):
+def capture(serial, build, out, samples, interval_ms, *, cpup=False, scheduler=False, irq_totals=False, parent_map_rx=False):
     if serial not in AUDIO_PAIR or not out.is_relative_to(ROOT / 'artifacts'):
         raise ValueError('expected an authorized audio board and artifacts output')
-    digest, symbols, reads = capture_plan(build, samples, interval_ms, cpup=cpup, scheduler=scheduler, irq_totals=irq_totals)
+    digest, symbols, reads = capture_plan(build, samples, interval_ms, cpup=cpup, scheduler=scheduler,
+                                         irq_totals=irq_totals, parent_map_rx=parent_map_rx)
     out.mkdir()
     command = ap1_read_command(serial, {}, out, read_commands=reads)
     with (out / 'openocd.log').open('wb') as log:
@@ -213,6 +219,8 @@ def capture(serial, build, out, samples, interval_ms, *, cpup=False, scheduler=F
         report['scheduler'] = cpup_progress.scheduler_observations(raw.decode(errors='replace'), report['samples'])
     if irq_totals:
         report['irq_totals'] = irq_total_observations(raw.decode(errors='replace'), report['samples'])
+    if parent_map_rx:
+        report['parent_map_rx'] = parent_map_rx_evidence.observations(raw.decode(errors='replace'), report)
     count = len(report['samples']) + len(report['gaps'])
     report.update(serial=serial, elf_sha256=digest, symbols=symbols, command=command, exit=result.returncode,
                   raw_sha256=hashlib.sha256(raw).hexdigest(), scheduled_samples=samples, interval_ms=interval_ms,
@@ -233,19 +241,22 @@ def main():
     parser.add_argument('--cpup', action='store_true', help='read completed LiteOS task intervals on an audited long-flow build')
     parser.add_argument('--scheduler', action='store_true', help='also sample ready priorities and task states with --cpup')
     parser.add_argument('--irq-totals', action='store_true', help='sample cumulative handler residency on a build with that record')
+    parser.add_argument('--parent-map-rx', action='store_true', help='also read the pinned parent map RX journal when it changes')
     parser.add_argument('--check-build', action='store_true', help='verify the requested observation offline before hardware deployment')
     args = parser.parse_args()
     if args.check_build:
         try:
             digest, symbols, _ = capture_plan(args.build.resolve(), args.samples, args.interval_ms,
-                                              cpup=args.cpup, scheduler=args.scheduler, irq_totals=args.irq_totals)
+                                              cpup=args.cpup, scheduler=args.scheduler, irq_totals=args.irq_totals,
+                                              parent_map_rx=args.parent_map_rx)
         except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as error:
             parser.exit(1, f'{error}\n')
         print(json.dumps(dict(elf_sha256=digest, symbols=symbols, cpup=args.cpup, scheduler=args.scheduler, irq_totals=args.irq_totals,
-                              hardware_access=False)))
+                              parent_map_rx=args.parent_map_rx, hardware_access=False)))
         return 0
     report = capture(args.serial, args.build.resolve(), args.out.resolve(), args.samples, args.interval_ms,
-                     cpup=args.cpup, scheduler=args.scheduler, irq_totals=args.irq_totals)
+                     cpup=args.cpup, scheduler=args.scheduler, irq_totals=args.irq_totals,
+                     parent_map_rx=args.parent_map_rx)
     return 0 if report['complete'] and not report['gaps'] else 1
 
 

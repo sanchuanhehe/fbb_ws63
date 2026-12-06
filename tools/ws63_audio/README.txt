@@ -9844,6 +9844,18 @@ nonzero exit. The RAM and MMIO reads are sequential and share a local RTC
 bracket. They cannot establish cross-board timing or exclude short stalls
 between samples. The active debugger may affect the power or bus state.
 
+Pass --parent-map-rx on a matching ELF to add the bounded T-side parent-map
+journal. Run --check-build with the same option. This reads two SRAM sequence
+words per watchdog sample and a slot's fixed 260 bytes only when its sequence
+changes, with a sequence recheck. The result keeps original LLCP ingress,
+LM action entry and accepted settled timeline evidence separate. A raw
+point is not RF decoding or the controller's map installation readback.
+Reboot boundaries, overwritten ordinals, missing samples and torn reads
+are visible in the capture. The output is limited to diagnostic SRAM and
+existing watchdog observation registers. This option never writes, resets,
+halts or grants access to another fixture. The board must already run the
+manifest-matched image and the capture directory must be new.
+
 Pass --cpup with an audited 30-second RX wake ELF to retain older completed
 LiteOS history entries. Every fourth sample
 reads two consecutive completed entries for Idle and task IDs 11 and 12,

@@ -18,12 +18,19 @@ static unsigned initial_enters,initial_leaves;
 static unsigned observed_actions;
 static uint8_t observed_action;
 static unsigned tx_refresh_marks;
+static unsigned rx_actions;
 void ws63_native_llcp_map_tx_refreshed(uint16_t h,void *e,uintptr_t token,uint32_t instant,uint16_t payload)
 { assert(h==1 && e==env && token==(uintptr_t)svc && instant==900 && payload==16 && locks);++tx_refresh_marks; }
 void ws63_native_llcp_map_ack_action(uint16_t h,void *e,void *l,uintptr_t token,uint8_t action)
 {
     assert(h==1 && e==env && l==lm && token==(uintptr_t)svc && locks && !data[0]);
     ++observed_actions;observed_action=action;
+}
+void ws63_native_llcp_map_rx_action(uint16_t h,const void *e,const void *l,const uint8_t *p)
+{
+    assert(h==1 && e==env && l==lm && p==message+20 && locks && lm[52]==1);
+    assert(p[0]==WS63_MAP_IND && p[2]==WS63_MAP_IND_BYTES-3 && p[3]==0x33);
+    ++rx_actions;
 }
 uint32_t ws63_native_llcp_initial_map_enter(uint16_t a,void *l,const void *m)
 { assert(a==1 && l==lm && m==message);++initial_enters;return 1; }
@@ -207,14 +214,15 @@ int main(void)
            last_phase==WS63_MAP_ACK && last_approved && !service &&
            observed_actions==2 && observed_action==WS63_MAP_ACK_AFTER_INSTANT);
     /* T rejects/deferred messages are not accepted merely because action returned. */
-    lm[52]=1;memset(message+23,0x33,10);put32(message+33,950);before=records;
+    lm[52]=1;put16(message+20,WS63_MAP_IND);message[22]=WS63_MAP_IND_BYTES-3;
+    memset(message+23,0x33,10);put32(message+33,950);before=records;
     ind_mode=0;assert(lm_gle_llcp_chnl_map_ind_act(message)==0 && records==before);
     ind_mode=1;assert(lm_gle_llcp_chnl_map_ind_act(message)==1 && records==before);
     uint8_t old[10];memcpy(old,lm+95,10);
     ind_mode=2;assert(lm_gle_llcp_chnl_map_ind_act(message)==0);
     assert(last_phase==WS63_MAP_LATE && last_instant==950 && last_approved &&
            !memcmp(last_old,old,10) && !memcmp(last_new,message+23,10));
-    assert(ind_calls==3 && set_calls==2);
+    assert(ind_calls==3 && rx_actions==3 && set_calls==2);
     before=records;lm_gle_acb_set_map(lm,1);assert(records==before && set_calls==3);
     present=0;evt_task_gle_acb_add_instant_prog(1,params);assert(records==before);
     map_txpd();map_tx_cursor();

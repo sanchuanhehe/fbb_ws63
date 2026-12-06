@@ -227,6 +227,8 @@ static int scoped_action(void *message,int is_ack)
     if(is_ack && context.lm && (destination&0xffff0000u)==0x4b0000u)
         ws63_native_llcp_map_ack_action(context.acb,context.env,context.lm,
             (uintptr_t)lm_gle_acb_fsm_find_srv(context.lm,destination),WS63_MAP_ACK_AFTER_INSTANT);
+    if(!is_ack && context.env && context.lm)
+        ws63_native_llcp_map_rx_action(context.acb,context.env,context.lm,(const uint8_t *)message+20);
     late_context *previous=late;late=&context;osal_irq_restore(k);
     int result=action(message);
     k=osal_irq_lock();late=previous;osal_irq_restore(k);return result;

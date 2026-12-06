@@ -26,6 +26,22 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
     ws63_map_phase phase,uint32_t instant,const uint8_t *old_map,
     const uint8_t *new_map,int approved);
 enum { WS63_MAP_IND=0x13, WS63_MAP_IND_BYTES=17 };
+enum { WS63_MAP_RX_INGRESS=1, WS63_MAP_RX_ACTION, WS63_MAP_RX_SETTLED, WS63_MAP_RX_RECORDS=8 };
+typedef struct {
+    uint32_t ordinal,generation,instant,reference;
+    uint16_t acb,event;
+    uint8_t map[10],stage,phase;
+} ws63_map_rx_record;
+typedef struct {
+    volatile uint32_t sequence;
+    ws63_map_rx_record records[WS63_MAP_RX_RECORDS];
+} ws63_map_rx_history;
+/* Evidence at the native T action before it masks reserved map bits. Caller
+ * holds IRQ exclusion and borrows the original fixed-size map PDU. */
+void ws63_native_llcp_map_rx_action(uint16_t acb,const void *env,const void *lm,const uint8_t *packet);
+#ifdef WS63_AUDIO_NATIVE_TEST
+const ws63_map_rx_history *ws63_test_map_rx_history(unsigned slot);
+#endif
 enum { WS63_MAP_ACK_BEFORE_INSTANT=1, WS63_MAP_ACK_AFTER_INSTANT };
 enum { WS63_MAP_REFRESHED_QUEUE=1, WS63_MAP_REFRESHED_EM=2 };
 typedef struct {

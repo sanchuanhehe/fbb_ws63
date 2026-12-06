@@ -265,6 +265,33 @@ static void bind(unsigned n,uint32_t gen)
 }
 static void feed(unsigned n,const uint8_t *p,uint16_t length)
 { irq=1;evt_task_gle_acb_recv_llcp(env[n],p,length);irq=0; }
+static void map_rx_journal(void)
+{
+    const ws63_map_rx_history *journal=ws63_test_map_rx_history(1);
+    uint8_t p[WS63_MAP_IND_BYTES]={WS63_MAP_IND,0,WS63_MAP_IND_BYTES-3,0xff};
+    p[13]=42;
+    unsigned previous=fallback;
+    ws63_native_llcp_map_rx_action(2,env[0],lm[1],p);
+    feed(0,p,sizeof(p));
+    feed(1,p,sizeof(p)-1);
+    p[16]=0x80;feed(1,p,sizeof(p));p[16]=0;
+    assert(journal->sequence==0 && fallback==previous+3);
+    feed(1,p,sizeof(p));
+    assert(journal->sequence==2 && journal->records[0].stage==WS63_MAP_RX_INGRESS &&
+        journal->records[0].instant==42 && journal->records[0].map[0]==0xff &&
+        journal->records[0].acb==2 && journal->records[0].generation==2);
+    unsigned key=osal_irq_lock();
+    ws63_native_llcp_map_rx_action(2,env[1],lm[1],p);
+    osal_irq_restore(key);
+    p[3]=0xfe;
+    assert(journal->sequence==4 && journal->records[1].ordinal==2 &&
+        journal->records[1].stage==WS63_MAP_RX_ACTION && journal->records[1].map[0]==0xff);
+    for(unsigned n=0;n<WS63_MAP_RX_RECORDS;n++)feed(1,p,sizeof(p));
+    assert(journal->sequence==2*(2+WS63_MAP_RX_RECORDS) &&
+        journal->records[1].ordinal==2+WS63_MAP_RX_RECORDS && journal->records[1].map[0]==0xfe);
+    assert(ws63_test_map_rx_history(0)->sequence==0);
+    fallback=previous;
+}
 static audio_iob_wire value(void)
 {
     audio_iob_wire v={0};v.slot=4;v.first_sdu=v.second_sdu=320;
@@ -1681,7 +1708,7 @@ int main(int argc,char **argv)
     clock_deadline_policy();
 #endif
 #endif
-    event_times();map_records();
+    event_times();map_records();map_rx_journal();
     assert(ws63_native_llcp_send(2,0x22,&v)==AUDIO_E_STATE); /* T cannot originate */
     tid=16;assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_CONTEXT);
     assert(ws63_native_llcp_poll()==AUDIO_E_CONTEXT);tid=15;
