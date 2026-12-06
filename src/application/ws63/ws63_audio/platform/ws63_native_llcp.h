@@ -126,6 +126,20 @@ typedef struct {
     ws63_vendor_open_rx_record entry[WS63_VENDOR_OPEN_RX_RECORDS];
 } ws63_vendor_open_rx_trace;
 audio_result ws63_native_llcp_vendor_open_rx_trace(ws63_vendor_open_rx_trace *out);
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+/* Owns only the remote proposal for the armed authenticated parent. No native
+ * group, scheduled event, acknowledgement or OPEN completion is implied. */
+typedef struct {
+    uint32_t generation,instant;
+    uint16_t acb,group_ticks,sdu_g,sdu_t;
+    uint8_t group,label,member,precursor,proposal,retired;
+    uint16_t rejected,duplicates;
+    audio_result last_error;
+} ws63_vendor_context_report;
+audio_result ws63_native_llcp_vendor_arm(uint16_t acb,uint32_t generation,uint8_t group,uint8_t label,
+    uint32_t interval_us,uint16_t sdu_bytes);
+audio_result ws63_native_llcp_vendor_context(uint16_t acb,uint32_t generation,ws63_vendor_context_report *out);
+#endif
 /* Standard Feature Exchange Request/Response from the original RX path. A
  * generation of zero means the application had not yet bound that parent. */
 enum { WS63_FEATURE_RX_RECORDS=4, WS63_FEATURE_BYTES=10 };

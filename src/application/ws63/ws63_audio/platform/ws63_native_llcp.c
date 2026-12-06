@@ -55,6 +55,17 @@ typedef struct {
     uint16_t op,length; uint8_t bytes[AUDIO_IOB_WIRE_MAX];
     ws63_llcp_delivery delivery;
 } ingress;
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+extern int encrypt_is_rx_mic_en(uint8_t acb);
+enum { VENDOR_PRECURSOR=0xb0, VENDOR_PROPOSAL=0xb2, VENDOR_PRECURSOR_BODY=56, VENDOR_PROPOSAL_BODY=33 };
+_Static_assert((unsigned)AUDIO_IOB_WIRE_MAX>=VENDOR_PRECURSOR_BODY,"single-member vendor ingress fits the owned queue");
+typedef struct {
+    ws63_vendor_context_report report;
+    uint64_t deadline_us;
+    uint16_t expected_ticks,expected_sdu;
+    uint8_t precursor[VENDOR_PRECURSOR_BODY],proposal[VENDOR_PROPOSAL_BODY];
+} vendor_context;
+#endif
 typedef struct {
     void *env,*host,*lm; uint32_t generation,last_generation;
     uint16_t acb; uint8_t role,active,closing,polling,dead,tx_pending,tx_acked;
@@ -65,6 +76,9 @@ typedef struct {
     uint8_t lease,delivery_valid;
     audio_result fault; unsigned head,used;
     ingress rx[SLOTS]; ws63_llcp_callback callback; void *user; long owner;
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+    vendor_context vendor;
+#endif
     audio_radio_reference reference;
     uint8_t reference_invalid;
 #ifdef WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE
@@ -99,6 +113,9 @@ typedef struct {
     ws63_parent_live_failure first_controller_failure;
 } binding;
 static binding links[LINKS];
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+static ws63_vendor_context_report vendor_retired[LINKS];
+#endif
 /* Independent AP1 reader. The single IRQ-excluded writer uses a monotonic
  * publication sequence. Entries survive close until overwritten or reboot. */
 static ws63_map_rx_history parent_map_rx_journal[LINKS];
@@ -234,6 +251,130 @@ static int live(binding *b)
 }
 static void clear_ingress(binding *b)
 { stats.queued=(uint16_t)(stats.queued-b->used);b->used=0;b->head=0; }
+
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+static int vendor_protected(const binding *b)
+{
+    const uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*b->acb;
+    return !(offset&1u) && offset<=g_em_size && g_em_size-offset>=196u &&
+        (((const volatile uint16_t *)(EM_BASE+offset))[2]&0x0f00u)==0x0f00u &&
+        encrypt_is_rx_mic_en((uint8_t)b->acb)==1;
+}
+
+audio_result ws63_native_llcp_vendor_arm(uint16_t acb,uint32_t generation,uint8_t group,uint8_t label,
+    uint32_t interval_us,uint16_t sdu_bytes)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!generation)return AUDIO_E_ARGUMENT;
+    if(group>=32 || label>=240 || interval_us!=10000 || sdu_bytes!=320)return AUDIO_E_UNSUPPORTED;
+    unsigned key=osal_irq_lock();binding *b=find(acb);audio_result r=AUDIO_OK;
+    if(!b || b->closing || b->fault || b->role!=1)r=AUDIO_E_STATE;
+    else if(b->owner!=osal_get_current_tid() || b->polling)r=AUDIO_E_CONTEXT;
+    else if(b->generation!=generation)r=AUDIO_E_STALE;
+    else if(b->vendor.report.generation)r=AUDIO_E_BUSY;
+    else if(!live(b) || !vendor_protected(b))r=AUDIO_E_SECURITY;
+    else {
+        uint64_t now=uapi_tcxo_get_us();
+        if(!now || now>UINT64_MAX-2000000u)r=AUDIO_E_DATA;
+        else {
+            b->vendor.report=(ws63_vendor_context_report){.generation=generation,.acb=acb,.group=group,.label=label};
+            b->vendor.deadline_us=now+2000000u;
+            b->vendor.expected_ticks=(uint16_t)(interval_us/AUDIO_RADIO_TICK_US);
+            b->vendor.expected_sdu=sdu_bytes;
+        }
+    }
+    osal_irq_restore(key);return r;
+}
+
+static void vendor_retire(binding *b)
+{
+    if(!b->vendor.report.generation)return;
+    b->vendor.report.retired=1;
+    vendor_retired[b-links]=b->vendor.report;
+    memset(&b->vendor,0,sizeof(b->vendor));
+}
+
+audio_result ws63_native_llcp_vendor_context(uint16_t acb,uint32_t generation,ws63_vendor_context_report *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out || !generation)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();binding *b=find(acb);audio_result r=AUDIO_E_STALE;
+    if(b && b->generation==generation && b->vendor.report.generation==generation) {
+        if(b->owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+        else {*out=b->vendor.report;r=AUDIO_OK;}
+    } else for(unsigned n=0;n<LINKS;++n) {
+        if(vendor_retired[n].acb==acb && vendor_retired[n].generation==generation) {
+            *out=vendor_retired[n];r=AUDIO_OK;break;
+        }
+    }
+    osal_irq_restore(key);return r;
+}
+
+static void vendor_reject(vendor_context *context,audio_result result)
+{
+    if(context->report.rejected!=UINT16_MAX)++context->report.rejected;
+    context->report.last_error=result;
+}
+
+/* The only linked caller of this LLCP entry is the original frame path
+ * after its RXPD error test. The copied packet must still be wholly in EM. */
+static __attribute__((noinline)) void vendor_enqueue(binding *b,uint16_t op,const uint8_t *p,uint16_t length)
+{
+    const unsigned header=op==VENDOR_PRECURSOR?4u:3u;
+    const unsigned body=op==VENDOR_PRECURSOR?VENDOR_PRECURSOR_BODY:VENDOR_PROPOSAL_BODY;
+    const uintptr_t address=(uintptr_t)p;
+    if(!vendor_protected(b) || address<EM_BASE || address-EM_BASE>g_em_size ||
+       g_em_size-(address-EM_BASE)<length) {vendor_reject(&b->vendor,AUDIO_E_SECURITY);return;}
+    if(length!=header+body || (header==4?u16(p+2):p[2])!=body) {
+        vendor_reject(&b->vendor,AUDIO_E_DATA);return;
+    }
+    if(b->used==SLOTS){vendor_reject(&b->vendor,AUDIO_E_QUEUE_FULL);return;}
+    ingress *q=&b->rx[(b->head+b->used)%SLOTS];
+    q->op=op;q->length=(uint16_t)body;
+    q->delivery=(ws63_llcp_delivery){.token={.generation=b->generation},.opcode=op};
+    memcpy(q->bytes,p+header,body);
+    ++b->used;++stats.queued;
+    if(stats.queued>stats.high_water)stats.high_water=stats.queued;
+}
+
+/* Host task owns admission. Header and layout are the pinned single-member
+ * bmic ABI. Preserve the unconsumed bytes for subsequent radio admission. */
+static void vendor_apply(binding *b,const ingress *q)
+{
+    vendor_context *c=&b->vendor;ws63_vendor_context_report *r=&c->report;
+    const uint8_t *p=q->bytes;
+    uint64_t now=uapi_tcxo_get_us();
+    if(!r->generation || q->delivery.token.generation!=r->generation)return;
+    if(!vendor_protected(b)){vendor_reject(c,AUDIO_E_SECURITY);return;}
+    if(!now || now>=c->deadline_us){vendor_reject(c,AUDIO_E_TIMEOUT);return;}
+    if(p[0]!=r->group || p[1]!=r->label){vendor_reject(c,AUDIO_E_STALE);return;}
+    if(q->op==VENDOR_PRECURSOR) {
+        uint16_t ticks=u16(p+2),g=(uint16_t)(u16(p+46)&0x1fffu);
+        uint16_t t=(uint16_t)(u16(p+47)>>5);
+        if(p[29]!=1 || ticks!=c->expected_ticks || g!=c->expected_sdu || t!=c->expected_sdu) {
+            vendor_reject(c,AUDIO_E_UNSUPPORTED);return;
+        }
+        if(r->precursor) {
+            if(memcmp(c->precursor,p,sizeof(c->precursor)))vendor_reject(c,AUDIO_E_BUSY);
+            else if(r->duplicates!=UINT16_MAX)++r->duplicates;
+            return;
+        }
+        memcpy(c->precursor,p,sizeof(c->precursor));
+        r->group_ticks=ticks;r->sdu_g=g;r->sdu_t=t;r->precursor=1;
+    } else {
+        uint32_t instant=u32(p+3);
+        if(!r->precursor){vendor_reject(c,AUDIO_E_STATE);return;}
+        if(p[2] || instant>AUDIO_RADIO_MASK) {vendor_reject(c,AUDIO_E_UNSUPPORTED);return;}
+        if(r->proposal) {
+            if(memcmp(c->proposal,p,sizeof(c->proposal)))vendor_reject(c,AUDIO_E_BUSY);
+            else if(r->duplicates!=UINT16_MAX)++r->duplicates;
+            return;
+        }
+        memcpy(c->proposal,p,sizeof(c->proposal));
+        r->instant=instant;r->member=p[2];r->proposal=1;
+    }
+}
+#endif
 
 const void *__wrap_evt_task_gle_acb_get_llcp_desc_tbl(uint16_t *count)
 {
@@ -1599,6 +1740,15 @@ void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
         else if(op==0xb0 || op==0xb1 || op==0xb2 || op==0xb4 || op==3 || op==0x0c)
             vendor_open_rx_note(b,env,acb,op,p,length);
 #endif
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+        if((op==VENDOR_PRECURSOR || op==VENDOR_PROPOSAL) && b &&
+           b->vendor.report.generation==b->generation && !b->closing && !b->dead && !b->fault &&
+           b->env==env && evt_task_comm_env_get(acb)==env && lm_comm_get_desc_env(acb)==b->lm &&
+           em_get_sed_type(acb)==7 && ((const uint8_t *)env)[46]==1 &&
+           ((const uint8_t *)b->lm)[52]==1 && !memcmp((const uint8_t *)b->lm+69,b->peer,6)) {
+            vendor_enqueue(b,op,p,length);osal_irq_restore(k);return;
+        }
+#endif
         NOTE_OPEN_RX(0,WS63_OPEN_RX_DELEGATED);
         osal_irq_restore(k);native_evt_task_gle_acb_recv_llcp(env,p,length);return;
     }
@@ -1650,6 +1800,9 @@ static void parent_dead(binding *b)
     if(b->update_map.held){b->update_map.held=0;b->update_map.ended=2;}
 #endif
     b->dead=1;b->fault=AUDIO_E_STATE;b->tx_pending=0;b->tx_acked=0;
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+    vendor_retire(b);
+#endif
     clear_ingress(b);++stats.destroyed;
 }
 int evt_task_gle_acb_destory(uint16_t acb)
@@ -1687,6 +1840,9 @@ audio_result ws63_native_llcp_close(uint16_t acb)
     if(!b) { osal_irq_restore(k);return AUDIO_E_STATE; }
     if(b->owner!=osal_get_current_tid()) { osal_irq_restore(k);return AUDIO_E_CONTEXT; }
     b->closing=1;clear_ingress(b);
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+    vendor_retire(b);
+#endif
     if(b->tx_pending || b->polling || b->open_map.held ||
 #ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
        b->update_map.held ||
@@ -2014,6 +2170,9 @@ audio_result ws63_native_llcp_poll(void)
             if(b->fault) {
                 b->delivery=(ws63_llcp_delivery){.token={.generation=b->generation}};
                 event=WS63_LLCP_FAULT;result=b->fault;b->closing=1;clear_ingress(b);
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+                vendor_retire(b);
+#endif
             }
             else if(b->tx_acked) {
                 event=WS63_LLCP_TX_ACK;op=u16(b->tx);b->tx_acked=0;
@@ -2022,6 +2181,11 @@ audio_result ws63_native_llcp_poll(void)
             }
             else {
                 q=b->rx[b->head];b->head=(b->head+1)%SLOTS;--b->used;--stats.queued;
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+                if(q.op==VENDOR_PRECURSOR || q.op==VENDOR_PROPOSAL) {
+                    vendor_apply(b,&q);osal_irq_restore(k);continue;
+                }
+#endif
                 event=q.op==3?WS63_LLCP_PEER_REJECT:q.op==0x0c?WS63_LLCP_PEER_UNKNOWN:WS63_LLCP_RX;op=q.op;decode=1;
                 b->delivery=q.delivery;
             }

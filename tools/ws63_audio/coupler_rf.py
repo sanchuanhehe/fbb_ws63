@@ -139,6 +139,10 @@ FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR = (
     'ccd853f7565b2fb6c9ed335e92e6f2fde3eead32980c2ba376312b886de310d1',
     '53a7432af205b6af81b3a80e20ebac977e63e8f3f238a532a83c153afce0aeaa',
 )
+FANGGE_VENDOR_CONTEXT_PAIR = (
+    '7ae73ac5afed10f5d8e2e4bf5bd88e044cd4f1fd9d07366b23c3c548b180dd9d',
+    'b3ecf151efb3dbc2f8f8288e703f70bd01f81870619c53e92854a7eea0954670',
+)
 FANGGE_NATIVE_OPEN_REVERSE_PAIR = (
     'b0807f1b47791aa6148932a5fce1e3deb1efcb50399855911b8b6ca2c21eac5e',
     '80eb804e1a13703e2a8dfda5ff536dcc386fef33ffcb8b28c1ec3a29b5fec811',
@@ -168,6 +172,8 @@ def peer_announcer_identity(signed_sha256, package_sha256):
         return 'FangGe protected passive 309 T with bounded vendor OPEN ingress capture'
     if pair == FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR:
         return 'FangGe protected passive 309 T with bounded vendor precursor ingress capture'
+    if pair == FANGGE_VENDOR_CONTEXT_PAIR:
+        return 'FangGe protected 309 T with owned vendor proposal context'
     if pair == FANGGE_NATIVE_OPEN_FEATURE_PAIR:
         return 'FangGe protected native OPEN node2 role G, known peer fresh pair eeef339b8d5c, feature RX trace'
     if pair == FANGGE_NATIVE_OPEN_FRESH_PAIR:

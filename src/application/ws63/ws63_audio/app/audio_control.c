@@ -416,6 +416,14 @@ static void query_open_ingress_report(void)
                 packet->protection,packet->opcode,packet->related,packet->length,bytes);
         }
     }
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+    ws63_vendor_context_report context;
+    if(ws63_native_llcp_vendor_context(native_acb,generation,&context)==AUDIO_OK)
+        osal_printk("[AUDIOCTRL] QUERY_VENDOR_CONTEXT version=1 generation=%u acb=%u group=%u label=%u precursor=%u proposal=%u member=%u instant=%u ticks=%u sdu_g=%u sdu_t=%u rejected=%u duplicates=%u error=%d retired=%u irq=0\r\n",
+            context.generation,context.acb,context.group,context.label,context.precursor,context.proposal,context.member,
+            context.instant,context.group_ticks,context.sdu_g,context.sdu_t,context.rejected,context.duplicates,
+            context.last_error,context.retired);
+#endif
     if(ws63_native_llcp_feature_rx_trace(&features)!=AUDIO_OK)return;
     osal_printk("[AUDIOCTRL] QUERY_FEATURE_RX_SCOPE version=1 generation=%u acb=%u count=%u overflow=%u irq=0\r\n",
         generation,native_acb,features.count,features.overflow);
@@ -1436,7 +1444,7 @@ static __attribute__((noinline)) void query_native_parent(uint16_t conn)
     static uint32_t observed_generation;
     if(observed_generation==generation || !query_source_authorized())return;
     audio_pcm_format format;
-    audio_result r=audio_service_session_configured_pair(lcid,generation,&format);
+    audio_result r=audio_service_session_configured_pair(lcid,generation,&format,NULL);
     if(r!=AUDIO_OK)return;
     ws63_iob_parent parent;
     r=ws63_native_llcp_parent(native_acb,generation,&parent);
@@ -1463,11 +1471,20 @@ static __attribute__((noinline)) audio_result query_native_open_arm(void)
         audio_control_expected_role(WS63_AUDIO_CONTROL_NODE) : 1;
     if(native_role!=expected)return AUDIO_E_STATE;
     audio_pcm_format format;
-    audio_result r=audio_service_session_configured_pair(lcid,generation,&format);
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+    audio_as_sle_qos qos;
+    audio_result r=audio_service_session_configured_pair(lcid,generation,&format,&qos);
+#else
+    audio_result r=audio_service_session_configured_pair(lcid,generation,&format,NULL);
+#endif
     if(r!=AUDIO_OK)return r;
     r=audio_service_session_channel_bind(native_acb,native_role);
     if(r==AUDIO_OK) {
         attempt_acquired|=ACQUIRED_CHANNEL;
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+        r=ws63_native_llcp_vendor_arm(native_acb,generation,qos.set_id,qos.group_id,format.interval_us,format.sdu_bytes);
+        if(r!=AUDIO_OK)return r;
+#endif
         osal_printk("[AUDIOCTRL] QUERY_NATIVE_OPEN_ARMED generation=%u acb=%u role=%u pcm_us=%u pcm_bytes=%u irq=0\r\n",
             generation,native_acb,native_role,format.interval_us,format.sdu_bytes);
     }

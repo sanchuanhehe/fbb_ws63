@@ -22,6 +22,10 @@ static unsigned event_queries,lm_queries,sed_queries;
 static uint8_t sed_kind[2]={7,7};
 static unsigned map_pending,param_pending[2],param_lookups;
 static unsigned locks,lock_entries,irq,allocated,send_count,fail_alloc,fallback,unknown,mic,destroy,deinit,close_in_cb;
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+static int vendor_mic;
+int encrypt_is_rx_mic_en(uint8_t acb) { assert(acb==2 && locks);return vendor_mic; }
+#endif
 void ws63_native_map_txpd_snapshot(const void *e,uint32_t instant,const uint8_t map[10],ws63_map_txpd_snapshot *out)
 {
     (void)instant;
@@ -1717,12 +1721,91 @@ static void vendor_open_trace(void)
            !memcmp(trace.entry[3].packet,unknown_reply,sizeof(unknown_reply)));
     assert(ws63_native_llcp_close(2)==AUDIO_OK);
 }
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+static void vendor_feed(const uint8_t *p,uint16_t n)
+{
+    uint8_t *em=ws63_test_em+800;
+    memcpy(em,p,n);feed(1,em,n);memset(em,0xcc,n);
+}
+
+static void vendor_context(void)
+{
+    /* Real ingress packets from the 2026-12-07 two-board control run. */
+    const uint8_t b0[]={
+        0xb0,0x00,0x38,0x00,0x08,0x00,0x50,0x00,0x24,0x50,0xdd,0xd0,0x50,0xdd,0xd0,
+        0x10,0x27,0x00,0x71,0x02,0x11,0x01,0x01,0xf9,0x4a,0xa3,0x65,0xf9,0x4a,0xa3,
+        0x65,0x00,0x00,0x01,0x00,0x70,0x17,0xf6,0x00,0xf6,0x00,0x01,0x70,0x17,0x00,
+        0x70,0x17,0x00,0x00,0xf0,0x40,0x01,0x28,0x1c,0x85,0xa3,0x80,0x01,0x18,0x00,
+    };
+    const uint8_t b2[]={
+        0xb2,0x00,0x21,0x08,0x00,0x00,0xb4,0x72,0x00,0x00,0x00,0xfe,0xff,0x8f,0xbf,
+        0xff,0xff,0xff,0xbf,0xff,0x3f,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+        0x00,0x00,0x00,0x00,0x00,0x00,
+    };
+    ws63_vendor_context_report status;
+    setup();bind(0,1);bind(1,2);
+    put16(ws63_test_em+196*2+4,0x0f00);
+    assert(ws63_native_llcp_vendor_arm(1,1,8,0,10000,320)==AUDIO_E_STATE);
+    assert(ws63_native_llcp_vendor_arm(2,2,8,0,5000,160)==AUDIO_E_UNSUPPORTED);
+    assert(ws63_native_llcp_vendor_arm(2,1,8,0,10000,320)==AUDIO_E_STALE);
+    assert(ws63_native_llcp_vendor_arm(2,2,8,0,10000,320)==AUDIO_E_SECURITY);
+    vendor_feed(b0,sizeof(b0));assert(fallback==1);
+    vendor_mic=1;clock_us=7;
+    tid=99;assert(ws63_native_llcp_vendor_arm(2,2,8,0,10000,320)==AUDIO_E_CONTEXT);tid=15;
+    assert(ws63_native_llcp_vendor_arm(2,2,8,0,10000,320)==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_arm(2,2,8,0,10000,320)==AUDIO_E_BUSY);
+    feed(1,b0,sizeof(b0)); /* Host memory cannot stand in for an RX packet. */
+    vendor_feed(b0,3);vendor_feed(b2,sizeof(b2));
+    assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_context(2,2,&status)==AUDIO_OK && status.rejected==3 &&
+        status.last_error==AUDIO_E_STATE && !status.precursor && !status.proposal);
+
+    uint8_t other[sizeof(b0)];memcpy(other,b0,sizeof(other));
+    other[4]=9;vendor_feed(other,sizeof(other));other[4]=8;
+    other[50]^=1;vendor_feed(other,sizeof(other));other[50]^=1;
+    vendor_feed(b0,sizeof(b0));vendor_feed(b2,sizeof(b2));
+    vendor_feed(b2,sizeof(b2)); /* Existing parent FIFO bound. */
+    assert(ws63_native_llcp_vendor_context(2,2,&status)==AUDIO_OK && !status.precursor);
+    assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_context(2,2,&status)==AUDIO_OK && status.precursor && status.proposal &&
+        status.group_ticks==80 && status.sdu_g==320 && status.sdu_t==320 && status.instant==0x72b4 &&
+        status.rejected==6 && status.last_error==AUDIO_E_UNSUPPORTED && !status.member && !status.retired);
+
+    vendor_feed(b0,sizeof(b0));vendor_feed(b2,sizeof(b2));
+    other[10]^=1;vendor_feed(other,sizeof(other));
+    assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_context(2,2,&status)==AUDIO_OK && status.duplicates==2 &&
+        status.last_error==AUDIO_E_BUSY && status.rejected==7);
+    vendor_feed(b2,sizeof(b2));vendor_mic=0;
+    assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_context(2,2,&status)==AUDIO_OK && status.rejected==8 && status.last_error==AUDIO_E_SECURITY);
+    vendor_mic=1;clock_us=2000007;
+    vendor_feed(b2,sizeof(b2));assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_context(2,2,&status)==AUDIO_OK && status.rejected==9 && status.last_error==AUDIO_E_TIMEOUT);
+    vendor_feed(b2,sizeof(b2)); /* Retire while a candidate is in the FIFO. */
+    assert(ws63_native_llcp_close(2)==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_context(2,2,&status)==AUDIO_OK && status.retired && status.rejected==9);
+    ws63_llcp_stats s;ws63_native_llcp_get_stats(&s);
+    assert(!s.queued && !s.delivered && !callbacks && !send_count && !allocated && fallback==1);
+    bind(1,3);
+    assert(ws63_native_llcp_vendor_arm(2,3,8,0,10000,320)==AUDIO_OK);
+    vendor_feed(b2,sizeof(b2));assert(ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && !status.proposal && status.last_error==AUDIO_E_STATE);
+    assert(evt_task_gle_acb_destory(2)==17);
+    assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && status.retired && !status.proposal);
+    assert(ws63_native_llcp_vendor_context(2,2,&status)==AUDIO_E_STALE);
+    assert(ws63_native_llcp_close(2)==AUDIO_OK && ws63_native_llcp_close(1)==AUDIO_OK);
+}
+#endif
 #endif
 int main(int argc,char **argv)
 {
 #ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
     if(argc==2 && !strcmp(argv[1],"features")) { feature_exchange_trace();return 0; }
     if(argc==2 && !strcmp(argv[1],"vendor-open")) { vendor_open_trace();return 0; }
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+    if(argc==2 && !strcmp(argv[1],"vendor-context")) { vendor_context();return 0; }
+#endif
 #endif
     if(argc==2) { assert(argv[1][0]>='1' && argv[1][0]<='7' && !argv[1][1]);parent_failure_case((unsigned)(argv[1][0]-'0'));return 0; }
 #ifdef WS63_AUDIO_UPDATE_MAP_TEST

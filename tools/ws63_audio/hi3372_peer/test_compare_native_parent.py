@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
-                                   inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_open_ingress,
+                                   inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_context, inspect_vendor_open_ingress,
                                    labels_before_create, main,
                                    native_command_result,
                                    standard_create_status)
@@ -180,6 +180,24 @@ class TestNativeParent(unittest.TestCase):
         self.assertTrue(labels_before_create(dict(entries=[send,complete,create])))
         for order in ([send,create,complete], [send,create], [complete,create], [send,dict(complete,status=11),create]):
             self.assertFalse(labels_before_create(dict(entries=order)))
+
+    def test_vendor_context_needs_matching_ingress_and_retirement(self):
+        b0=bytearray(bytes.fromhex('b000380008005000') + bytes(52))
+        b0[33]=1
+        b0[50:53]=(320 | (320 << 13)).to_bytes(3,'little')
+        b2=bytes.fromhex('b20021080000b4720000') + bytes(26)
+        summary=dict(complete=True, preceding_b0_identity_matches=[dict(b2_index=1,b0_indexes=[0])],
+                     records=[dict(pdu=b0.hex()),dict(pdu=b2.hex(),generation='7',acb='0')])
+        uart=(b'[AUDIOCTRL] QUERY_VENDOR_CONTEXT version=1 generation=7 acb=0 group=8 label=0 '
+              b'precursor=1 proposal=1 member=0 instant=29364 ticks=80 sdu_g=320 sdu_t=320 '
+              b'rejected=0 duplicates=0 error=0 retired=1 irq=0\n')
+        self.assertTrue(inspect_vendor_context(uart,summary)['confirmed'])
+        for wrong in (uart+uart, uart.replace(b'generation=7',b'generation=8'),uart.replace(b'retired=1',b'retired=0'),
+                      uart.replace(b'instant=29364',b'instant=29365'),uart.replace(b'rejected=0',b'rejected=1')):
+            self.assertFalse(inspect_vendor_context(wrong,summary)['confirmed'])
+        ambiguous=dict(summary,preceding_b0_identity_matches=[dict(b2_index=1,b0_indexes=[0,0])])
+        self.assertFalse(inspect_vendor_context(uart,ambiguous)['confirmed'])
+        self.assertFalse(inspect_vendor_context(uart,dict(summary,complete=False))['confirmed'])
 
     def test_member_hci_trace_keeps_security_metadata_but_rejects_bytes(self):
         def journal(rows, overflow=0):

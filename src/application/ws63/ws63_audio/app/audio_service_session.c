@@ -472,7 +472,8 @@ audio_result audio_service_session_bind_remote_source(uint16_t lcid,uint32_t gen
     if(audio_ws63_pcm_configuration(&owner.ap[0])!=AUDIO_OK)return AUDIO_E_UNSUPPORTED;
     return audio_as_owner_bind_peer_source(&owner,generation,media,configure_remote_pair);
 }
-audio_result audio_service_session_configured_pair(uint16_t lcid,uint32_t generation,audio_pcm_format *format)
+audio_result audio_service_session_configured_pair(uint16_t lcid,uint32_t generation,audio_pcm_format *format,
+    audio_as_sle_qos *qos)
 {
     if(!format)return AUDIO_E_ARGUMENT;
     if(osal_in_interrupt() || session_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
@@ -480,7 +481,10 @@ audio_result audio_service_session_configured_pair(uint16_t lcid,uint32_t genera
     if(!owner.peer_media || owner.ap[0].present!=AUDIO_AS_CONFIGURED || owner.ap[1].present!=AUDIO_AS_CONFIGURED)
         return AUDIO_E_BUSY;
     audio_result r=audio_ws63_pcm_pair(owner.ap);
-    if(r==AUDIO_OK)*format=owner.ap[0].format;
+    if(r==AUDIO_OK) {
+        *format=owner.ap[0].format;
+        if(qos)*qos=owner.ap[0].qos;
+    }
     return r;
 }
 #endif

@@ -8,7 +8,7 @@ from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
-                        FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR)
+                        FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
@@ -576,6 +576,32 @@ def inspect_vendor_open_ingress(uart, station, open_state, *, expected_version=N
                 outcome='vendor_long_proposal_at_entry' if proposals else 'vendor_long_proposal_unobserved')
 
 
+def inspect_vendor_context(uart, ingress):
+    """Check task admission and retirement against the independent ingress bytes."""
+    rows = ws63_events(uart, 'QUERY_VENDOR_CONTEXT')
+    result = dict(confirmed=False, outcome='vendor_context_unverified', records=rows)
+    if len(rows) != 1 or not ingress['complete']:
+        return result
+    links = ingress.get('preceding_b0_identity_matches', [])
+    if len(links) != 1 or len(links[0]['b0_indexes']) != 1:
+        return result
+    b0 = ingress['records'][links[0]['b0_indexes'][0]]
+    b2 = ingress['records'][links[0]['b2_index']]
+    precursor = bytes.fromhex(b0['pdu'])
+    proposal = bytes.fromhex(b2['pdu'])
+    identity = dict(generation=b2['generation'], acb=b2['acb'], group=str(precursor[4]), label=str(precursor[5]))
+    sdu_pair = int.from_bytes(precursor[50:53], 'little')
+    ticks = int.from_bytes(precursor[6:8], 'little')
+    if (ticks, sdu_pair & 0x1fff, sdu_pair >> 13, proposal[5]) != (80, 320, 320, 0):
+        return dict(result, outcome='vendor_context_profile_mismatch')
+    expected = dict(identity, version='1', precursor='1', proposal='1', member=str(proposal[5]),
+        instant=str(int.from_bytes(proposal[6:10], 'little')), ticks=str(ticks),
+        sdu_g=str(sdu_pair & 0x1fff), sdu_t=str(sdu_pair >> 13), rejected='0', duplicates='0', error='0', retired='1', irq='0')
+    if any(rows[0].get(k) != value for k, value in expected.items()):
+        return dict(result, expected=expected, outcome='vendor_context_report_mismatch')
+    return dict(result, confirmed=True, outcome='matching_vendor_context_retired')
+
+
 def inspect_peer_features(uart, station):
     scopes = ws63_events(uart, 'QUERY_FEATURE_RX_SCOPE')
     rows = ws63_events(uart, 'QUERY_FEATURE_RX')
@@ -656,12 +682,15 @@ def review(trial):
         result['open'] = inspect_open(current_uart, link, channel, member, allocation)
         if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_NATIVE_OPEN_INGRESS_PAIR:
             result['open']['controller_ingress'] = inspect_open_ingress(current_uart)
-        capture_version = {FANGGE_VENDOR_OPEN_CAPTURE_PAIR: '1', FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR: '2'}.get(
-            (plan.get('ws63_signed'), plan.get('ws63_package')))
+        pair = (plan.get('ws63_signed'), plan.get('ws63_package'))
+        capture_version = {FANGGE_VENDOR_OPEN_CAPTURE_PAIR: '1', FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR: '2',
+                           FANGGE_VENDOR_CONTEXT_PAIR: '2'}.get(pair)
         if capture_version:
             station = audio['source'].get('services', {}).get('ws63_to_hi3372')
             result['open']['vendor_ingress'] = inspect_vendor_open_ingress(
                 current_uart, station, result['open'], expected_version=capture_version)
+            if pair == FANGGE_VENDOR_CONTEXT_PAIR:
+                result['open']['vendor_context'] = inspect_vendor_context(current_uart, result['open']['vendor_ingress'])
         if signed in NATIVE_MEMBER_TRACE_IMAGES:
             trace = verified_snapshot(fangge, 'native-member-hci', native_member_hci_record)
             result['open']['member_hci'] = trace

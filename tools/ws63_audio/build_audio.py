@@ -300,7 +300,7 @@ def event_map_clock_link(map_body, time_body, locked_body, converter_body, *, qu
             '0e76774a08b571fab7862d51b6a8458a48e9042f21e441b10bff4bd376bb0c27')
 
 
-def audit_llcp_link(disassembly, secure=False,build=None,workspace=False,*,query_server=False):
+def audit_llcp_link(disassembly, secure=False,build=None,workspace=False,*,query_server=False,vendor_context=False):
     def body(name,optional=False):
         match=re.search(r'^([0-9a-f]+) <'+re.escape(name)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
         if not match:
@@ -390,6 +390,26 @@ def audit_llcp_link(disassembly, secure=False,build=None,workspace=False,*,query
         'rx_metadata_reads_actual_sed':'<evt_task_gle_iob_get_base>' in body('receive_descriptor'),
     }
     if workspace:checks['open_map_uses_native_restore']='<fsm_msg_restore_to_head_ext>' in body('ws63_native_llcp_open_map_release')
+    if vendor_context:
+        descriptor_rx=body('evt_task_gle_acb_process_rx_desc_isr')
+        content_rx=body('evt_task_gle_acb_process_rx_content_isr')
+        owner=body('evt_task_gle_acb_recv_llcp')
+        enqueue=body('vendor_enqueue')
+        protection=re.search(r'<(vendor_protected(?:\.isra\.\d+)?)>',enqueue)
+        callers=re.findall(r'(?m)^ +[0-9a-f]+:[^\n]* <evt_task_gle_acb_recv_llcp>$',disassembly)
+        checks.update(
+            vendor_entry_only_from_native_rx=len(callers)==1 and
+                '<evt_task_gle_acb_recv_llcp>' in body('evt_task_gle_acb_recv_llcp_isr'),
+            vendor_native_error_gate=bool(re.search(r'\b3b7f\b[^\n]*\n(?:[^\n]*\n){1,3}[^\n]*\bbnez\b', descriptor_rx)) and
+                '<evt_task_gle_rxpd_rx_error_func>' in descriptor_rx and
+                '<evt_task_gle_acb_process_rx_content_isr>' in descriptor_rx and
+                '<evt_task_gle_acb_recv_llcp_isr>' in content_rx and
+                '<encrypt_is_rx_mic_en>' in body('evt_task_gle_rxpd_rx_error_func') and
+                '<encrypt_is_rx_mic_en>' in body('evt_task_gle_get_rx_length'),
+            vendor_checks_live_mic='<vendor_enqueue>' in owner and (
+                '<encrypt_is_rx_mic_en>' in enqueue or bool(protection and
+                 '<encrypt_is_rx_mic_en>' in body(protection.group(1)))),
+        )
     time_entry='not selected'
     if workspace or secure or query_server or re.search(r'^[0-9a-f]+ <event_time_locked>:',disassembly,re.M):
         if query_server and (not workspace or not body('ws63_device_discovery_begin_server') or body('audio_ws63_host_attach',optional=True)):
@@ -1209,6 +1229,7 @@ def main():
     p.add_argument('--query-native-parent',action='store_true',help='observe the live Controller parent after both PCM APs are configured')
     p.add_argument('--query-native-auth',action='store_true',help='arm the existing native crypto owner before the known peer starts normal pairing')
     p.add_argument('--query-native-open',action='store_true',help='bind the real IOB channel after authenticated duplex CONFIGURE; control-only')
+    p.add_argument('--query-vendor-context',action='store_true',help='accept single-member bmic B0/B2 for the armed known peer as 309 T; control context only')
     p.add_argument('--query-responder',action='store_true',help='serve a single known client without reciprocal service discovery')
     p.add_argument('--device-server-peer',metavar='12HEX',
                    help='known public peer for --device-server, six bytes in SLE SDK array order')
@@ -1320,6 +1341,9 @@ def main():
         p.error('--query-native-auth requires --query-native-parent --pcm-secure; only explicit reverse OPEN may remove its known peer bond')
     if a.query_native_open and not a.query_native_auth:
         p.error('--query-native-open requires --query-native-auth')
+    if a.query_vendor_context and not (a.query_native_open and a.query_responder and a.device_server and
+                                       a.device_server_peer and not a.pcm_client_radio_role):
+        p.error('--query-vendor-context requires the known-peer authenticated --query-native-open target in native T role')
     if a.query_responder and a.pcm_secure and not a.query_native_auth:
         p.error('secure known-peer queries require --query-native-auth')
     if a.query_responder and not (a.device_server and a.device_server_peer):
@@ -2007,6 +2031,7 @@ def main():
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
     env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
     env['WS63_AUDIO_QUERY_NATIVE_OPEN']=str(int(a.query_native_open))
+    env['WS63_AUDIO_QUERY_VENDOR_CONTEXT']=str(int(a.query_vendor_context))
     env['WS63_AUDIO_QUERY_RESPONDER']=str(int(a.query_responder))
     env['WS63_AUDIO_DEVICE_SERVER']=str(int(a.device_server))
     env['WS63_AUDIO_DEVICE_SERVER_PEER']=a.device_server_peer or ''
@@ -2809,7 +2834,8 @@ def main():
             from security_hci_evidence import linked as security_hci_link
             (out/'security-hci-link-audit.json').write_text(json.dumps(security_hci_link(disassembly,nm,version=2),indent=2)+'\n')
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,
-            build=out,workspace=a.service_channel,query_server=a.device_server and not media_session),indent=2)+'\n')
+            build=out,workspace=a.service_channel,query_server=a.device_server and not media_session,
+            vendor_context=a.query_vendor_context),indent=2)+'\n')
         plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
         if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
         required_airtime='audio_iob_psk2_airtime' if a.pcm_psk4m else 'audio_iob_gfsk_airtime'
