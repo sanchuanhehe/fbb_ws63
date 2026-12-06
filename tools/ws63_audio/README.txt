@@ -9556,7 +9556,11 @@ Add --tx-expiry --replay-current to reconcile the two STOP populations with the
 last stream's receipt, selection freshness, native and IRQ records. The JSON
 contains board-local source/parent/ticket results and strictly after-cutoff
 offsets. Mixed failure populations retain separate result/stage totals rather
-than guessing a joint count. Unmeasured residency stays null. The command
+than guessing a joint count. Add --tx-stage-bounds to output, for each STOP,
+the minimum and maximum number of expired SDUs compatible with each stage's
+count, total expiry and the independently known SELECT expirations. Neither
+endpoint of a range assigns any individual ticket or an RF result. Without
+the option the JSON shape is unchanged. Unmeasured residency stays null. The command
 reads files and creates only the requested JSON. It does not open devices,
 flash or reset. Use the same source-distribution tests below.
 Add --rx-expiry --replay-current to reconcile admission, late dispatch and

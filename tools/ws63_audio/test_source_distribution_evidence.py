@@ -1,12 +1,13 @@
 import unittest
 import copy
 import hashlib
+from itertools import product
 import json
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
 from source_distribution_evidence import (observation,policy,critical_path,preclaim_observation,irq_custody,
-                                          body_preparation_observation,tx_expiry_observation,
+                                          body_preparation_observation,tx_expiry_observation,tx_expiry_stage_bounds,
                                           rx_admission_crossing,rx_expiry_observation)
 from pcm_profile import periodic_body_capture_profile
 from test_source_handoff import selected
@@ -124,7 +125,7 @@ class RxExpiryTests(unittest.TestCase):
 class TxExpiryTests(unittest.TestCase):
     def fixture(self):
         stopped=dict(parent=7,generation=2,index=1,attempts=10,assigned=10,accepted=4,rejected=6,
-                     entry_late=2,clock_late=1,select=4,publish=2,expired=6)
+                     entry_late=2,clock_late=1,group=0,clock=0,select=4,publish=2,expired=6)
         scope=dict(stopped,stream=2)
         formal=dict(stopped_tx_reject_archive=dict(observation_pass=True,
                      records=[dict(stopped,index=0,generation=1,expired=5),stopped]))
@@ -157,6 +158,31 @@ class TxExpiryTests(unittest.TestCase):
         self.assertEqual(sample['offsets_us']['selection_done'],0)
         self.assertTrue(sample['residence']['maximum']['covers_cutoff'])
         self.assertFalse(sample['residence']['task']['covers_cutoff'])
+
+    def test_mixed_stage_bounds_do_not_replace_frozen_exact_fields(self):
+        formal,timing=self.fixture()
+        out=tx_expiry_observation(formal,timing,stage_bounds=True)
+        self.assertTrue(out['observation_pass'],out)
+        first,last=out['cycles']
+        self.assertIsNone(first['publish_expired'])
+        self.assertEqual(first['expired_by_stage_bounds']['publish'],dict(min=1,max=2))
+        self.assertEqual(first['expired_by_stage_bounds']['select'],dict(min=3,max=4))
+        self.assertEqual(last['expired_by_stage_bounds']['select'],dict(min=4,max=4))
+        self.assertNotIn('expired_by_stage_bounds',tx_expiry_observation(formal,timing)['cycles'][0])
+
+    def test_bounds_match_all_feasible_small_populations(self):
+        stages=('group','clock','select','publish')
+        for totals in product(range(3),repeat=len(stages)):
+            possible=list(product(*(range(n+1) for n in totals)))
+            for required in range(totals[2]+1):
+                for expired in range(required,sum(totals)+1):
+                    allowed=[counts for counts in possible if sum(counts)==expired and counts[2]>=required]
+                    row=dict(zip(stages,totals),rejected=sum(totals),expired=expired)
+                    expected={stage:dict(min=min(counts[i] for counts in allowed),max=max(counts[i] for counts in allowed))
+                              for i,stage in enumerate(stages)}
+                    self.assertEqual(tx_expiry_stage_bounds(row,required),expected)
+        with self.assertRaises(ValueError):
+            tx_expiry_stage_bounds(dict(group=0,clock=0,select=2,publish=2,rejected=3,expired=2),1)
 
     def test_stale_or_incomplete_evidence_fails_and_unmeasured_is_explicit(self):
         formal,timing=self.fixture()

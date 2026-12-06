@@ -439,7 +439,26 @@ def critical_path(timing):
         full_population=False,CPU_bound=False,physical_bound_verified=False,causation_proven=False,full_acceptance=False)
 
 
-def tx_expiry_observation(formal,timing):
+def tx_expiry_stage_bounds(row, known_selection):
+    """Tight integer bounds from a STOP population, without joining tickets."""
+    from pcm_restart_evidence import TX_REJECT_STAGES
+    stages = {stage: row[stage] for stage in TX_REJECT_STAGES}
+    rejected, expired = row['rejected'], row['expired']
+    if (any(type(n) is not int or n < 0 for n in (*stages.values(), rejected, expired, known_selection))
+            or sum(stages.values()) != rejected or not known_selection <= expired <= rejected
+            or stages['select'] < known_selection):
+        raise ValueError('inconsistent STOP stage/result marginals for expiry bounds')
+    nonexpired = rejected - expired
+    bounds = {}
+    for stage, count in stages.items():
+        known_here = known_selection if stage == 'select' else 0
+        known_elsewhere = known_selection - known_here
+        bounds[stage] = dict(min=max(known_here, count - nonexpired),
+                             max=min(count, expired - known_elsewhere))
+    return bounds
+
+
+def tx_expiry_observation(formal,timing,*,stage_bounds=False):
     """Reconcile local expiry counters and separately locate the saved cutoff crossings."""
     cycles=[];samples=[];errors=[]
     try:
@@ -467,12 +486,15 @@ def tx_expiry_observation(formal,timing):
             # Stage/result counters are marginals. Only a single-result
             # population gives an exact crossing for every stage.
             all_expired=row['expired']==row['rejected']
-            cycles.append(dict(index=row['index'],parent=row['parent'],generation=row['generation'],
+            cycle=dict(index=row['index'],parent=row['parent'],generation=row['generation'],
                 total_rejected=row['rejected'],expired=row['expired'],entry_late=row['entry_late'],
                 clock_late=row['clock_late'],selection_freshness_late=freshness,
                 selection_expired=row['select'] if all_expired else None,
                 selection_remaining=row['select']-known if all_expired else None,
-                publish_expired=row['publish'] if all_expired else None))
+                publish_expired=row['publish'] if all_expired else None)
+            if stage_bounds:
+                cycle['expired_by_stage_bounds']=tx_expiry_stage_bounds(row,known)
+            cycles.append(cycle)
         saved=[q for q in receipt['samples'] if q['record']['kind']==1]
         native=frontier['samples'];cost=costs['records']
         if (len(saved)!=len(native) or len(saved)!=len(cost) or scope['rejected']!=last['rejected'] or
@@ -867,10 +889,13 @@ def main():
     p.add_argument('--preclaim',action='store_true',help='join the retained same-ticket core dispatch and timer witnesses to the original collection cutoff')
     p.add_argument('--body-preparation',action='store_true',help='require and join the same-ticket prepared BODY boundary and TX collector')
     p.add_argument('--tx-expiry',action='store_true',help='join STOP counters and same-ticket local collection cutoff crossings')
+    p.add_argument('--tx-stage-bounds',action='store_true',
+        help='with --tx-expiry, bound each stage from its count and the total expired; no ticket assignment')
     p.add_argument('--rx-expiry',action='store_true',help='join STOP RX losses and saved local admission/dispatch deadline crossings')
     p.add_argument('--replay-current',action='store_true',
         help='verify original replay with the frozen reader, then report joins using the current reader')
     args=p.parse_args()
+    if args.tx_stage_bounds and not args.tx_expiry:p.error('--tx-stage-bounds requires --tx-expiry')
     if args.output.exists():p.error('new output path required')
     folder=args.campaign;manifest=json.loads((folder/'campaign.json').read_bytes())
     tools=manifest['periodic_observer_tools']
@@ -915,7 +940,7 @@ def main():
             build_manifest_sha256=b['build_manifest_sha256'],selection=b['selection'],
             source_actual_spans_us=[s['actual_source_span_us'] for s in formal['streams']] or None,critical_path=q)
         if args.budget_partition:boards[serial]['budget_partition']=budget_partition(b['formal'])
-        if args.tx_expiry:boards[serial]['tx_expiry']=tx_expiry_observation(b['formal'],b['timing'])
+        if args.tx_expiry:boards[serial]['tx_expiry']=tx_expiry_observation(b['formal'],b['timing'],stage_bounds=args.tx_stage_bounds)
         if args.preclaim or args.body_preparation or args.rx_expiry:
             from secure_pcm_evidence import campaign_boot_epoch
             raw,selection=campaign_boot_epoch(folder/(serial+'.uart.bin'),folder/'campaign.json',b['node']-1)
@@ -957,6 +982,8 @@ def main():
         out.update(join_reader='current',current_observer_pass=result['pass'],
             current_reader_board_checks={sn:dict(b.get('checks',{})) if 'observer_error' in boards[sn]
                 else dict(b['checks']) for sn,b in result['boards'].items()})
+    if args.tx_stage_bounds:
+        out['TX_stage_bounds_version']=1
     with args.output.open('x') as f:json.dump(out,f,indent=2);f.write('\n')
     print(json.dumps(dict(output=str(args.output),observation_pass=out['observation_pass'],original_quality_pass=original['pass'],
         joined=sum(len(b['critical_path']['records']) for b in boards.values()))))
