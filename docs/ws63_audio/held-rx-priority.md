@@ -975,3 +975,28 @@ d=artifacts/ws63-audio/llcp-idle-scratch-20261206
 python3 "$d/review-pair.py" | cmp - "$d/independent.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+#### 保留事件图拒绝的首个失败分支
+
+上一轮 T301 的事件 2631 只保留了事件图的最终 `AUDIO_E_STALE`。父时钟引用、时间投影和信道图时间线各有失败出口。`e57b3168b` 在第一次失败时随既有故障快照保存分支、父连接和原生角色、事件号、所用时钟、最后引用及时间线范围。仍在同一 IRQ 排除区使用已经采到的时间值。正常事件不写入拒绝记录；退场后由任务输出 `CHANNEL_MAP_REJECT version=1` 并与 `CHANNEL_MAP_FAULT` 和同一父连接代次的资源退休记录关联。新代次复用槽位时丢弃旧记录。
+
+两份 SDK 均构建和签名通过。290 项媒体及原生配置、Host 的 99 个归档成员、Controller 的 243 个归档成员和加载器均与上一轮一致。两份 ELF 均确认失败记录函数没有附加时钟读取或打印。链接入口栈 `ws63_native_llcp_event_map` 从 144 B 到 160 B，`event_time_locked` 保持 112 B，原生 start callback 保持 208 B。单函数静态栈只描述该入口。主机 1,758 项 ASan／UBSan 和 1,961 项工具测试通过，主机环境关闭 LeakSanitizer。原事件 2631 的历史回放仍为未分类的事件图失鲜。
+
+工具 `64b18f765` 将保留 30 秒源的诊断编译接到既有定点复位采集，要求两端使用带类型的故障回调、关闭自动恢复，并复核两侧同次原生 OPEN READY。冻结 G305／T301 一轮，计划在双方 READY 后约 1 秒由主机请求单次复位 G305，观察窗 80 秒，活动期间无 AP1。该间隔是主机调度和 UART 观察，不能作为无线故障时刻或跨板时钟校准。源的实际运行时间单列。固件及 29 项冻结输入在 `artifacts/ws63-audio/llcp-map-reject-evidence-20261206/plan.json`。
+
+本轮两板各写入并整区独立读回 1,781,760 B，应用范围 `[0x230000,0x3e3000)`。两次正常启动后，双方 READY 的 wire、map 和双向路径相符。主机观察到 READY 后 1.016699 秒请求单次复位 G305，复位命令退出 0。总观察 80.038506 秒，无自动重试。G305 有两次预期控制启动，T301 有一次。两板复位历史均为 `0x1a` 到 `0x18`，退场 CPU 运行且已跟踪资源静止。
+
+T301 在父代次 1、子代次 1 的事件 132 返回 `AUDIO_E_STALE`。首个失败分支为父时钟引用，取样 `7705422 µs`，最后引用 `7604677 µs`，年龄 100745 µs，超过 100000 µs 上限。T 原生有效位仍为 1，记录未置 invalid，已记录和现行父间隔皆为 80 tick。没有进入 remote 投影或 map 选择。这个结论覆盖本次复位诱发的事件。此前自然运行的事件 2631 缺对应分支记录，原因保持未知。
+
+T301 本地源首末生成完成跨度 1.170135 秒，提交 118，正式回调及消费各 88，补零 24。四条留存的 PCM 样本独立复算 CRC 全匹配。内容错误、重复及 ISR 应用回调均为零。底层 75 个 TX 对象中 74 个编程并返回、1 个取消，75 个均安全收集，credit 回到 2，公开池和原生池归零。原双向质量判据保留 FAIL，G305 的被复位流没有同一启动的终态。正常 STOP／再 START／RELEASE、自动恢复、角色交换及校准时延未由本轮验收。
+
+同板 TCXO 从引用拒绝到正式故障任务采样相隔 14.944 ms，到退场报告快照相隔 8.257794 秒。资源样本 1 时媒体池已清空。从该样本到退场控制采样相隔 5.780 秒，之间 UART 留有 34,058 字节和 155 行，原厂断链通知也在此范围。媒体静止检查仍同步输出大段记录；现有证据尚不能拆分原厂断链和 Host 输出分别占用的时间。快照时刻不能作为采样源停止时刻，也不能给出自动恢复完成时间。
+
+独立结果 SHA-256 为 `2baf8c914f10f8f7460f7d218845f1fabae86edcee8a5b36e61a74ece561565d`，索引 282 项通过。原始 UART 在 `artifacts/ws63-audio/control-llcp-map-reject-g305-20261206/`。原始复位、运行终态、SDK 和分析输入均保留。本轮无 IQ。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+d=artifacts/ws63-audio/llcp-map-reject-evidence-20261206
+python3 "$d/review-trial.py" | cmp - "$d/independent.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
