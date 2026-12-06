@@ -431,6 +431,34 @@ FWPKG `b3ecf151efb3dbc2f8f8288e703f70bd01f81870619c53e92854a7eea0954670`。
 受保护上下文的准入、解析、保留与退休，后续仍需用本机资源调度和实际发送完成
 确认原厂应答、双端 READY 和 RELEASE。
 
+#### 309 同事务 B0/B2 准入及退休实测
+
+用 `d933530dc` 的方案执行一轮方格 Hi3372 G／23121309 T，无重试。309 整段 AP1
+回读 1,622,016 B，SHA-256 与上节 `7ae73ac5a…` 签名一致，回读前后 CPU 均在运行。
+方格保留已部署的 ACPU `826e0f2d…` 和原厂签名 BT `79ff4ed4…`，同时核对两者在板的
+代码信息。本轮 UART 观察为 30.022 秒，PCM 源运行 0 秒，正式 PCM 回调和数字消费未
+执行，E310 无 IQ，CRC 解码及逐包关联均为 0。
+
+| 验收项 | 实板证据 |
+|---|---|
+| 原厂 group 与 member | 方格 `0x2811` 原始完成 status 0，组 8，单成员句柄 `0x00a2`。原始 `0x280f` 成功后提交 `0x2812`，原始状态 0，Host 记录一次成员 UP，之后一次 DOWN，原因 16。`0x2804` 原始完成 status 0，Host 组节点和成员记录已清除。 |
+| 309 入站原厂事务 | 同一受保护父链 generation 1／ACB 0 上收到一次 60 B `0x00b0` 和一次 36 B `0x00b2`，入口引用分别为 106、108，保护配置 `0x0f00`。同一组 8、标签 0、成员槽 0、80 tick、双向 320 B，`0x00b2` 原始 instant 29924。记录溢出、拒绝和重复均为 0。独立解析由两条入口报文重算身份和字段，得到 `matching_vendor_context_retired`。 |
+| 退场及原始判据 | 309 没有 READY 或安装记录。父链关闭后 `SERVICE_CHANNEL_FAULT_RETIRED` 的 epoch 为 0、故障 `-8`，TXPD、缓冲、各队列和关联归零。原厂上下文独立报 `retired=1`。认证适配器报 `-9`，总结果保留 `native_auth_retirement_unverified`。方格收到 SSAP RELEASE 应答 `0502010c020c`，正常 RELEASE 未通过。 |
+| 下一验收边界 | 本轮没有执行应答端 `0x2810`，也没有捕获 `0x00b4`。方格本地 UP 和 309 本地上下文准入分别成立。当前候选仍需验证原厂应答进入正确事务、双方安装和 READY，再验证正常 RELEASE 及 320 B／10 ms 双向正式 PCM。标准 `0x0022` 独立验收。 |
+
+归档目录为 `artifacts/ws63-audio/hi3372-vendor-context-20261207/`。309 按直接部署授权
+保留该候选，`309-before/` 是本次写入前同区间的完整备份。`plan.json` 内沿用的
+`restore_309` 与 `flash_backup_sha` 是旧轮字段，本轮 runner 以 `309-before/` 和
+`frozen.sha256` 为准。另有 1972 项 WS63 Python 工具测试通过。离线复盘与证据校验命令如下。
+
+```sh
+trial=artifacts/ws63-audio/hi3372-vendor-context-20261207
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py "$trial"
+python3 tools/ws63_audio/verify_evidence.py index "$trial/evidence-index.json"
+```
+
+复盘以退出码 1 保留总失败，41 个证据文件的 SHA-256 均匹配。
+
 ### 同一固定组的标准成员创建对照
 
 已装的 Hi3372 bmic BT 镜像（`79ff4ed4…`）和同 SDK 标准版 BT 镜像（`c970f914…`）都包含标准 `0x2803` DLI 解包描述项，后者的描述项地址为 `0x747e0`。在两份镜像的已映射加载段中未找到字对齐的 `0x00012803`，同样的枚举能定位各自 `0x12812` 的多条处理项。该检索不覆盖 ROM 或运行时生成项。原厂 Host 的单播创建参数选择 0 时发送 `0x2812`。另一分支选择 1 时发送 `0x2816`，固定镜像里对应另一目的类型 `0x5f`，不能把该开关当作标准 `0x2803`。
