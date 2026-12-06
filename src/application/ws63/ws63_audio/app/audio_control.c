@@ -428,10 +428,12 @@ static void query_open_ingress_report(void)
             char peer_map[21],parent_sed[21];
             log_hex(peer_map,r->peer_map,sizeof(r->peer_map));
             log_hex(parent_sed,r->parent_sed_map,sizeof(r->parent_sed_map));
-            osal_printk("[AUDIOCTRL] QUERY_VENDOR_RADIO version=2 generation=%u acb=%u pid=%06x period_g=%u period_t=%u pdu_g=%u pdu_t=%u slot_g=%u slot_t=%u frame=%u bw=%u pilot=%u stage=%u result=%d irq=0\r\n",
+            osal_printk("[AUDIOCTRL] QUERY_VENDOR_RADIO version=3 generation=%u acb=%u pid=%06x period_g=%u period_t=%u pdu_g=%u pdu_t=%u slot_g=%u slot_t=%u frame=%u bw=%u pilot=%u stage=%u result=%d irq=0\r\n",
                 context.generation,context.acb,r->shared_pid,r->period_us[0],r->period_us[1],
                 r->pdu_bytes[0],r->pdu_bytes[1],r->slot_ticks[0],r->slot_ticks[1],
                 r->frame,r->bandwidth,r->pilot,r->stage,r->result);
+            osal_printk("[AUDIOCTRL] QUERY_VENDOR_RADIO_CRC version=1 generation=%u acb=%u type=%u raw_g=%08x raw_t=%08x initial=%06x irq=0\r\n",
+                context.generation,context.acb,r->crc_type,r->crc_raw[0],r->crc_raw[1],r->crc_initial);
             osal_printk("[AUDIOCTRL] QUERY_VENDOR_RADIO_MAP version=1 generation=%u acb=%u local_begin=%u phase_us=%u ref=%u reservation=%u revision=%u effective=%u peer=%s parent_sed=%s irq=0\r\n",
                 context.generation,context.acb,r->local_begin,r->phase_us,r->reference_sequence,
                 r->reservation_ticks,r->map_revision,r->map_instant,peer_map,parent_sed);

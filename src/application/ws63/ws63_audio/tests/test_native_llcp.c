@@ -1774,6 +1774,8 @@ static void vendor_context(void)
         status.radio.period_us[1]==10000 && status.radio.pdu_bytes[0]==327 &&
         status.radio.pdu_bytes[1]==327 && status.radio.slot_ticks[0]==24 &&
         status.radio.slot_ticks[1]==24 && !memcmp(status.radio.peer_map,b2+11,10));
+    assert(status.radio.crc_type==0 && status.radio.crc_raw[0]==0x65a34af9u &&
+        status.radio.crc_raw[1]==0x65a34af9u && status.radio.crc_initial==0xa34af9u);
     assert(status.radio.stage!=WS63_VENDOR_RADIO_UNCHECKED && status.radio.result!=AUDIO_OK);
 
     vendor_feed(b0,sizeof(b0));vendor_feed(b2,sizeof(b2));
@@ -1796,12 +1798,13 @@ static void vendor_context(void)
     assert(ws63_native_llcp_vendor_arm(2,3,8,0,10000,320)==AUDIO_OK);
     vendor_feed(b2,sizeof(b2));assert(ws63_native_llcp_poll()==AUDIO_OK);
     assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && !status.proposal && status.last_error==AUDIO_E_STATE);
-    const unsigned fields[]={10,15,19,53,55,56,58};
+    const unsigned fields[]={10,15,19,53,55,56,58,23,30,31};
     for(unsigned i=0;i<sizeof(fields)/sizeof(fields[0]);i++) {
         memcpy(other,b0,sizeof(b0));other[fields[i]]^=(i==3?4u:i==5?16u:1u);
         vendor_feed(other,sizeof(other));assert(ws63_native_llcp_poll()==AUDIO_OK);
         assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && !status.precursor &&
-            !status.radio.shared_pid && status.last_error==AUDIO_E_UNSUPPORTED);
+            !status.radio.shared_pid && !status.radio.crc_raw[0] && !status.radio.crc_raw[1] &&
+            status.last_error==AUDIO_E_UNSUPPORTED);
     }
     const uint16_t bad_phy[]={0xf001,0xf010,0xf100,0xf400,0xfa00,0xb000,0xe000};
     for(unsigned i=0;i<sizeof(bad_phy)/sizeof(bad_phy[0]);i++) {
@@ -1819,7 +1822,7 @@ static void vendor_context(void)
     vendor_feed(bad_map,sizeof(bad_map));bad_map[11]=1;vendor_feed(bad_map,sizeof(bad_map));
     assert(ws63_native_llcp_poll()==AUDIO_OK);
     assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && !status.proposal &&
-        status.rejected==18 && status.last_error==AUDIO_E_DATA);
+        status.rejected==21 && status.last_error==AUDIO_E_DATA);
 
     /* A real LLCP copy with a fixture supplying a fresh controller
      * association, a settled map and the SED conversion/readback. */

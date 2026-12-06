@@ -139,6 +139,14 @@ class ControllerOpenAuditTest(unittest.TestCase):
         if not path.is_file() or audit.sha(data := path.read_bytes()) != pin:
             self.skipTest('pinned bmic firmware unavailable')
         image = MappedImage(data)
+        crc = audit.inspect_bmic_vendor_crc(image)
+        self.assertEqual(crc['b0_selectors'], dict(offset=31,bits=[0,1]))
+        self.assertEqual(crc['sed_initializer']['byte4_store_if_selector_nonzero'], 0x3e40c)
+        for address in (0x554f8, 0x532de, 0x3fe80, 0x3e3e6, 0x3ebec):
+            with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'unverified bmic CRC'):
+                altered = bytearray(data)
+                altered[image.file_offset(address,1)] ^= 1
+                audit.inspect_bmic_vendor_crc(MappedImage(altered))
         report = audit.inspect_bmic_vendor_radio(image)
         self.assertEqual(report['b0_slot']['start_bits'], [452, 464])
         self.assertEqual(report['b0_phy']['bandwidth_bits'], [392, 394])

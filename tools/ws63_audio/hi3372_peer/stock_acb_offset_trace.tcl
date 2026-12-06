@@ -78,6 +78,11 @@ proc offset_memory {address length {peer_cache 0}} {
     if {!$cache_slot && !$sram_field} {
         error "address/length outside bounded BCPU SRAM window: $address/$length"
     }
+    return [offset_read_bytes $address $length]
+}
+
+# Callers validate ownership, length and memory domain before this transport.
+proc offset_read_bytes {address length} {
     set x8 [offset_gpr 8]
     set x9 [offset_gpr 9]
     set rc [catch {

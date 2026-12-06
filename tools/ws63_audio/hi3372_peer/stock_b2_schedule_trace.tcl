@@ -113,7 +113,34 @@ proc offset_b2_peer_phase {} {
     offset_b2_parent $group
 }
 
-proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0}} {
+proc offset_b0_crc_init {} {
+    # The stop is the common return of both CRC-width branches, before any
+    # scheduler-driven parent CRC copy. Leave the child initializer unmodified.
+    offset_trigger 0x3e410
+    offset_resume 1
+    offset_require_pc 0x3e410 10000
+    set halted [clock milliseconds]
+    set sed [offset_gpr 8]
+    set group [offset_gpr 9]
+    set env [offset_gpr 18]
+    set dcsr [offset_csr 0x7b0]
+    if {(($dcsr >> 6) & 7) != 2 || [offset_gpr 1] != 0x3e3aa ||
+        ($sed & 1) || $sed < 0x59810000 || $sed > 0x59820000-226 ||
+        ($group & 3) || $group < 0x10000 || $group > 0x20000-116 ||
+        ($env & 3) || $env < 0x10000 || $env > 0x20000-480} {
+        error "unexpected stock CRC initialization context"
+    }
+    set child_id [offset_memory [expr {$env+24}] 6]
+    set record_id [offset_memory $group 4]
+    set group_crc [offset_memory [expr {$group+26}] 6]
+    set seed [offset_read_bytes [expr {$sed+10}] 3]
+    set select [offset_read_bytes [expr {$sed+134}] 2]
+    set high [offset_read_bytes [expr {$sed+203}] 1]
+    echo [format "B0_CRC_INIT version=1 pc=0x3e410 sed=0x%08x child=%s group=%s params=%s seed=%s select=%s high=%s halt_read_ms=%u" \
+        $sed $child_id $record_id $group_crc $seed $select $high [expr {[clock milliseconds]-$halted}]]
+}
+
+proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0} {crc_init 0}} {
     set result [hi3372_chip_reset run]
     if {![dict get $result request_sent]} {error "PMU reset not sent"}
     echo "B2_SCHEDULE reset=confirmed"
@@ -121,7 +148,9 @@ proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0}} {
     # discovery. Defer only visibility, leaving application timing intact.
     sleep 3100
     adapter speed 1000
-    if {$peer_phase} {
+    if {$crc_init} {
+        set rc [catch {offset_with_trigger {offset_b0_crc_init}} detail]
+    } elseif {$peer_phase} {
         set rc [catch {offset_with_trigger {offset_b2_peer_phase}} detail]
     } else {
         set rc [catch {offset_with_trigger {offset_b2_schedule $with_parent}} detail]

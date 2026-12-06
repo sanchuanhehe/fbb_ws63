@@ -141,9 +141,10 @@ typedef enum {
 typedef struct {
     uint32_t shared_pid,period_us[2],local_begin,map_revision,map_instant,phase_us;
     uint32_t reference_sequence;
+    uint32_t crc_raw[2],crc_initial;
     uint16_t pdu_bytes[2],slot_ticks[2],reservation_ticks;
     uint8_t peer_map[10],parent_sed_map[10];
-    uint8_t frame,bandwidth,pilot; /* symmetric stock B0 diagnostic profile */
+    uint8_t frame,bandwidth,pilot,crc_type; /* symmetric stock B0 diagnostic profile */
     ws63_vendor_radio_stage stage;
     audio_result result;
 } ws63_vendor_radio_report;

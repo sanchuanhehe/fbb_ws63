@@ -829,6 +829,41 @@ def inspect_bmic_vendor_radio(image):
                                     combine_with_member_at=0x54e4c))
 
 
+def inspect_bmic_vendor_crc(image):
+    """Pin B0 CRC fields through the stock child SED initializer."""
+    witnesses = {
+        0x529a4: '413ea8d4e8d41145239a040623990406238b',
+        0x59152: '93058400114603a58906013103a5c9069305c4001146d53e08281375c50f08a8',
+        0x554f8: '0345fa0105892389a4060305fa012b651542a389a406',
+        0x55574: '13057a019385840611460d201305ba019385c40611461928',
+        0x53252: '03052407e8b00305340788a4',
+        0x5328e: '2854352068549385740111460d20',
+        0x532de: '03053407e8b00305240788a4',
+        0x5331a: '685445372854938574011146593f',
+        0x539d8: '2b74b64c9385340111468282',
+        0x3fe1e: '03857500a8ac03858500a8bc',
+        0x3fe80: '1385c401130634019145914600996f60d429',
+        0x3e2b8: '082dc165370481590326c6928356c901ef0230779305200e0441',
+        0x3e3e6: '1306f61f8385a401718d2b25b51e2313a4080395c4012aa40385e40148a4a82c09c50385f401a305a40ca099',
+        0x54c6e: '4a85d285ef903ef5',
+        0x3ebec: '8315a500aea40305c500c8a4',
+    }
+    for address, expected in witnesses.items():
+        code = bytes.fromhex(expected)
+        if image.read(address,len(code)) != code:
+            raise ValueError(f'unverified bmic CRC initializer at {address:#x}')
+    return dict(scope='pinned constructor instructions, no live event or RF proof',
+                b0_seed_offsets=[23,27], b0_selectors=dict(offset=31,bits=[0,1]),
+                member_seed_offsets=[104,108], member_selector_offsets=[114,115],
+                packing_order=[[0,1],[1,0]], parameter_seed_offsets=[19,23],
+                parameter_selector_offsets=[7,8], group_tx_seed_offset=28,
+                group_tx_selector_offset=26,
+                sed_initializer=dict(select_offset=134,select_bit=15,low24_offsets=[10,11,12],
+                                     byte4_offset=203,byte4_store_if_selector_nonzero=0x3e40c,
+                                     trace_after=0x3e410),
+                later_parent_seed_copy=dict(caller=0x54c72,writer=0x3ebec,offsets=[10,11,12]))
+
+
 def inspect_bmic_vendor_label_timing(image):
     """Pin how the stock label update obtains its internal B4 time value."""
     witnesses = {
@@ -885,6 +920,7 @@ def audit_profile(root, profile):
         result['vendor_precursor'] = inspect_bmic_vendor_precursor(image, result['vendor_tx_boundaries']['send_rom'])
         result['vendor_response_states'] = inspect_bmic_vendor_response_states(image, symbols, group)
         result['vendor_radio'] = inspect_bmic_vendor_radio(image)
+        result['vendor_crc'] = inspect_bmic_vendor_crc(image)
         result['vendor_label_timing'] = inspect_bmic_vendor_label_timing(image)
     return result
 

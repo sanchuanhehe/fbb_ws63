@@ -574,6 +574,8 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_
 
 对于已登记 309 的固定 `0xfc20/0xfc22` 候选，冻结计划可在 `vendor_schedule: true` 上改用 `vendor_peer_phase: true`。选项与 `vendor_schedule_parent` 互斥。输出 `peer-phase-boot-trace.log` 记录原厂地址表查询、匹配槽位的 20 B 记录、组相位写入操作数及实际父相位。采集入口仍为 `observe_3372.py --trace-vendor-schedule`，沿用上文的依赖和复位范围。读者在 `open.vendor_peer_phase` 比较组及父句柄、登记地址和唯一受保护 B2 的相位投影，并保留原 OPEN 总判据。静态指令来源和离线复现如下，均只读取文件。
 
+固定 2 MHz 方格固件的计划可使用 `vendor_schedule: true` 和 `vendor_crc_init: true`，与其他两种排程取证互斥。沿用同一配对入口和签名、回读证明。此次在 `0x3e410` 停一次，只读所属子链、组参数和三处 SED CRC 字段，恢复触发器与蓝牙核后输出 `observed-3372/crc-init-boot-trace.log`。两板各复位一次，无烧录或 IQ。原始目录的 `run-once.sh` 是固定一轮的现场命令，`frozen.sha256` 记录工具和身份。离线运行 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py artifacts/ws63-audio/hi3372-b0-crc-init-20261207`，从 `open.vendor_crc_init` 查看读回与受保护 B0 的同事务结论。正式 OPEN、后续事件 CRC 和 RF 继续分别判定。
+
 ```sh
 p=tools/ws63_audio/hi3372_peer
 t=artifacts/ws63-audio/hi3372-peer-phase-operands-20261207-r3

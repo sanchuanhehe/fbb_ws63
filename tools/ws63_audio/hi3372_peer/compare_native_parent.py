@@ -9,7 +9,7 @@ from compare_services import sha, ws63_events
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
                         FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR,
-                        FANGGE_VENDOR_RADIO_2M_PAIR)
+                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
@@ -611,7 +611,7 @@ def inspect_vendor_context(uart, ingress):
     return dict(result, confirmed=True, outcome='matching_vendor_context_retired')
 
 
-def inspect_vendor_radio(uart, ingress, context):
+def inspect_vendor_radio(uart, ingress, context, *, require_crc=False):
     """Bind the conditional local result to the independently retained B0/B2."""
     rows = ws63_events(uart, 'QUERY_VENDOR_RADIO')
     maps = ws63_events(uart, 'QUERY_VENDOR_RADIO_MAP')
@@ -619,6 +619,8 @@ def inspect_vendor_radio(uart, ingress, context):
                   installed=False)
     if not context['confirmed'] or len(rows) != 1 or len(maps) != 1:
         return result
+    if require_crc and rows[0].get('version') != '3':
+        return dict(result, outcome='vendor_radio_crc_profile_missing')
     link, = ingress['preceding_b0_identity_matches']
     b0_index, = link['b0_indexes']
     b0 = bytes.fromhex(ingress['records'][b0_index]['pdu'])
@@ -632,11 +634,21 @@ def inspect_vendor_radio(uart, ingress, context):
         return dict(result, outcome='vendor_radio_identity_mismatch')
     expected = dict(identity, pid=f"{int.from_bytes(pid, 'little'):06x}")
     bandwidth = 0
-    if row.get('version') == '2':
+    if row.get('version') in ('2', '3'):
         bandwidth = b0[49] & 3
         if b0[48] != 0 or bandwidth not in (0, 1) or b0[49] != (0xf0 | bandwidth | (bandwidth << 2)):
             return dict(result, outcome='vendor_radio_phy_mismatch')
-        expected.update(version='2', frame='0', bw=str(bandwidth), pilot='3')
+        expected.update(version=row['version'], frame='0', bw=str(bandwidth), pilot='3')
+    if row.get('version') == '3':
+        crc_rows = ws63_events(uart, 'QUERY_VENDOR_RADIO_CRC')
+        g, t = (int.from_bytes(b0[n:n+4], 'little') for n in (23, 27))
+        if b0[31] & 3 or g != t:
+            return dict(result, outcome='vendor_radio_crc_profile_mismatch')
+        crc_expected = dict(identity, type='0', raw_g=f'{g:08x}', raw_t=f'{t:08x}',
+                            initial=f'{g & 0xffffff:06x}')
+        if len(crc_rows) != 1 or any(crc_rows[0].get(k) != v for k, v in crc_expected.items()):
+            return dict(result, outcome='vendor_radio_crc_report_mismatch')
+        result['crc'] = dict(type=0, raw=[g,t], initial=g & 0xffffff, installed=False)
     for field, starts, width, required in (
             ('period', (120, 140), 20, 10000), ('pdu', (426, 439), 13, 327),
             ('slot', (452, 464), 9, None if bandwidth else 24)):
@@ -664,6 +676,50 @@ def inspect_vendor_radio(uart, ingress, context):
             return dict(result, outcome='vendor_radio_peer_slots_not_preserved')
     return dict(result, confirmed=True, outcome='conditional_match' if row['stage'] == '6' else 'conditional_block',
                 stage=int(row['stage']), result=int(row['result']))
+
+
+def inspect_vendor_crc_init(trace, opening):
+    """Attribute one child constructor readback to the protected B0 transaction."""
+    lines = trace.splitlines()
+    samples = [line for line in lines if line.startswith(b'B0_CRC_INIT ')]
+    result = dict(confirmed=False, outcome='vendor_crc_init_unobserved', rf_verified=False)
+    if not samples:
+        return result
+    cleanup = b'OFFSET_TRACE cleanup=running'
+    completed = b'PEER_STAGE_OK=crc-init-boot-trace'
+    if (len(samples) != 1 or lines.count(cleanup) != 1 or lines.count(completed) != 1 or
+            not lines.index(samples[0]) < lines.index(cleanup) < lines.index(completed)):
+        return dict(result, outcome='vendor_crc_init_capture_incomplete')
+    match = re.fullmatch(rb'B0_CRC_INIT version=1 pc=0x3e410 sed=0x([0-9a-f]{8}) child=([0-9a-f]{12}) '
+                         rb'group=([0-9a-f]{8}) params=([0-9a-f]{12}) seed=([0-9a-f]{6}) '
+                         rb'select=([0-9a-f]{4}) high=([0-9a-f]{2}) halt_read_ms=(\d{1,8})',samples[0])
+    if not match:
+        return dict(result, outcome='vendor_crc_init_capture_malformed')
+    address = int(match[1],16)
+    child, group, params, seed, select, high = (bytes.fromhex(item.decode()) for item in match.groups()[1:7])
+    parent = int.from_bytes(child[2:4], 'little')
+    index = int.from_bytes(child[4:6], 'little')
+    raw = int.from_bytes(params[2:], 'little')
+    result.update(sed=address, native_member_index=index, native_parent=parent, group=list(group[:2]),
+                  selectors=list(params[:2]), seed_raw=raw, seed_install=int.from_bytes(seed,'little'),
+                  sed_select=(int.from_bytes(select,'little')>>15)&1, fourth_byte=high[0],
+                  halt_read_ms=int(match[8]))
+    if (address & 1 or not 0x59810000 <= address <= 0x59820000-226 or
+            params[:2] != b'\0\0' or result['sed_select'] or seed != params[2:5]):
+        return dict(result, outcome='vendor_crc_init_readback_mismatch')
+    stock = opening['member']
+    context = opening.get('vendor_context',{})
+    ingress = opening.get('vendor_ingress',{})
+    if not (opening.get('label_before_create') and context.get('confirmed') and stock.get('initialized') and
+            child[0] == group[0] and group[1] == stock['set'] and child[1] == stock['label'] and
+            index+0xa0 == stock['handle'] and parent == stock['connection']):
+        return dict(result, outcome='vendor_crc_init_identity_unverified')
+    link, = ingress['preceding_b0_identity_matches']
+    b0_index, = link['b0_indexes']
+    b0 = bytes.fromhex(ingress['records'][b0_index]['pdu'])
+    if (len(b0) != 60 or b0[31]&3 or b0[23:27] != params[2:] or b0[27:31] != params[2:]):
+        return dict(result, outcome='vendor_crc_init_protected_b0_mismatch')
+    return dict(result, confirmed=True, outcome='crc24_child_initializer_matches_b0')
 
 
 def inspect_vendor_instant(log, opening):
@@ -958,6 +1014,7 @@ def review(trial):
     fangge = trial/'observed-3372'
     vendor_schedule = None
     vendor_peer_phase = None
+    vendor_crc_init = None
     bandwidth = int(signed == STOCK_PEER_GFSK_2M_SIGNED)
     if plan.get('stock_bandwidth', 0) != bandwidth:
         raise ValueError('stock bandwidth does not match the pinned application')
@@ -984,6 +1041,10 @@ def review(trial):
         if ((with_peer_phase and (not with_schedule or with_parent or signed not in STOCK_PEER_SCHEDULE_IMAGES)) or
                 with_peer_phase != (snapshot.get('vendor_peer_phase_observation') is True)):
             raise ValueError('peer-phase trace differs from frozen plan')
+        with_crc = plan.get('vendor_crc_init') is True
+        if ((with_crc and (not with_schedule or with_parent or with_peer_phase or not bandwidth)) or
+                with_crc != (snapshot.get('vendor_crc_init_observation') is True)):
+            raise ValueError('CRC initializer trace differs from frozen plan')
         trace_name = 'offset-boot-trace.log'
         trace_hash = 'offset_boot_trace_sha256'
         if with_schedule:
@@ -991,6 +1052,8 @@ def review(trial):
             trace_hash = 'schedule_boot_trace_sha256'
         if with_peer_phase:
             trace_name = 'peer-phase-boot-trace.log'
+        if with_crc:
+            trace_name = 'crc-init-boot-trace.log'
         trace = (fangge/trace_name).read_bytes()
         for name in ('acpu', 'bt'):
             live = (fangge/f'{name}-live-code-info.bin').read_bytes()
@@ -1001,6 +1064,9 @@ def review(trial):
         if with_peer_phase:
             vendor_peer_phase = decode_peer_phase(trace.decode(errors='replace'),snapshot['boot_exit'])
             execution = dict(verified=vendor_peer_phase.get('configured') == 40, scope='live_readback_at_peer_lookup')
+        elif with_crc:
+            vendor_crc_init = trace
+            execution = dict(verified=False, scope='not_sampled_in_crc_init_window')
         elif with_schedule:
             vendor_schedule = decode_vendor_schedule(trace.decode(errors='replace'), snapshot['boot_exit'],
                                                      with_parent=with_parent)
@@ -1034,7 +1100,7 @@ def review(trial):
         if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_NATIVE_OPEN_INGRESS_PAIR:
             result['open']['controller_ingress'] = inspect_open_ingress(current_uart)
         pair = (plan.get('ws63_signed'), plan.get('ws63_package'))
-        radio_pairs = (FANGGE_VENDOR_RADIO_PAIR, FANGGE_VENDOR_RADIO_2M_PAIR)
+        radio_pairs = (FANGGE_VENDOR_RADIO_PAIR, FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR)
         capture_version = {FANGGE_VENDOR_OPEN_CAPTURE_PAIR: '1', FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR: '2',
                            FANGGE_VENDOR_CONTEXT_PAIR: '2', **dict.fromkeys(radio_pairs, '2')}.get(pair)
         if capture_version:
@@ -1045,7 +1111,8 @@ def review(trial):
                 result['open']['vendor_context'] = inspect_vendor_context(current_uart, result['open']['vendor_ingress'])
             if pair in radio_pairs:
                 result['open']['vendor_radio'] = inspect_vendor_radio(
-                    current_uart, result['open']['vendor_ingress'], result['open']['vendor_context'])
+                    current_uart, result['open']['vendor_ingress'], result['open']['vendor_context'],
+                    require_crc=pair==FANGGE_VENDOR_CRC_PAIR)
         if signed in NATIVE_MEMBER_TRACE_IMAGES:
             trace = verified_snapshot(fangge, 'native-member-hci', native_member_hci_record)
             result['open']['member_hci'] = trace
@@ -1069,6 +1136,8 @@ def review(trial):
             if result['open']['confirmed'] and (not schedule_report['verified'] or
                     with_parent and not schedule_report.get('parent', {}).get('verified')):
                 result['open'].update(confirmed=False, outcome='vendor_schedule_evidence_incomplete')
+        if vendor_crc_init is not None:
+            result['open']['vendor_crc_init'] = inspect_vendor_crc_init(vendor_crc_init,result['open'])
         if signed in STOCK_PEER_SCHEDULE_IMAGES:
             protected = bool(registration.get('initialized') and registration['set']['confirmed'] and
                              member.get('initialized') and

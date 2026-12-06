@@ -5,7 +5,7 @@ from unittest.mock import patch
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_context,
-                                   inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
+                                   inspect_vendor_crc_init, inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
                                    inspect_vendor_phase_store, inspect_vendor_phase_writer,
                                    inspect_vendor_radio, inspect_vendor_search,
                                    labels_before_create, main,
@@ -17,6 +17,30 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_crc_initializer_requires_restored_hart_and_same_protected_b0(self):
+        b0 = bytearray(60)
+        b0[23:31] = bytes.fromhex('ce716339ce716339')
+        def opening(precursor):
+            return dict(label_before_create=True,
+                        member=dict(initialized=True, handle=0xa2, connection=1, set=8, label=0),
+                        vendor_context=dict(confirmed=True),
+                        vendor_ingress=dict(preceding_b0_identity_matches=[dict(b2_index=1,b0_indexes=[0])],
+                                            records=[dict(pdu=precursor.hex())]))
+        trace = (b'B0_CRC_INIT version=1 pc=0x3e410 sed=0x59813940 child=000001000200 '
+                 b'group=00080000 params=0000ce716339 seed=ce7163 select=0001 high=00 halt_read_ms=235\n'
+                 b'OFFSET_TRACE cleanup=running\nPEER_STAGE_OK=crc-init-boot-trace\n')
+        result = inspect_vendor_crc_init(trace,opening(b0))
+        self.assertTrue(result['confirmed'])
+        self.assertFalse(result['rf_verified'])
+        self.assertEqual(result['seed_install'], 0x6371ce)
+        for old,new in ((b'cleanup=running', b'cleanup=halted'), (b'pc=0x3e410', b'pc=0x3e40c'),
+                        (b'01' + b'000200 group=', b'02' + b'000200 group='),
+                        (b'select=0001', b'select=0081'), (b'seed=ce7163',b'seed=ce7162')):
+            self.assertFalse(inspect_vendor_crc_init(trace.replace(old,new),opening(b0))['confirmed'])
+        b0[30] ^= 1
+        self.assertEqual(inspect_vendor_crc_init(trace,opening(b0))['outcome'],
+                         'vendor_crc_init_protected_b0_mismatch')
+
     def test_instant_callback_keeps_halt_evidence_separate_from_open(self):
         opening = dict(confirmed=False, label_before_create=True,
                        member=dict(initialized=True, handle=0xa2, connection=1, set=8, label=0),
@@ -352,13 +376,26 @@ class TestNativeParent(unittest.TestCase):
                 b'[AUDIOCTRL] QUERY_VENDOR_RADIO_MAP version=1 generation=7 acb=0 local_begin=600 '
                 b'phase_us=5000 ref=1 reservation=30 revision=1 effective=4 '
                 b'peer=febe8f010080f3bfff3f parent_sed=01000000000000000000 irq=0\n')
-        def parse(sample, precursor):
+        def parse(sample, precursor, require_crc=False):
             ingress = dict(preceding_b0_identity_matches=[dict(b2_index=1, b0_indexes=[0])],
                            records=[dict(pdu=precursor.hex()), dict(pdu=b2)])
-            return inspect_vendor_radio(sample, ingress, context)
+            return inspect_vendor_radio(sample, ingress, context, require_crc=require_crc)
         self.assertEqual(parse(uart, b0)['outcome'], 'conditional_match')
         self.assertFalse(parse(uart.replace(b'bw=1', b'bw=0'), b0)['confirmed'])
         self.assertFalse(parse(uart.replace(b'reservation=30', b'reservation=29'), b0)['confirmed'])
+        radio_v3 = uart.replace(b'QUERY_VENDOR_RADIO version=2', b'QUERY_VENDOR_RADIO version=3')
+        crc = (b'[AUDIOCTRL] QUERY_VENDOR_RADIO_CRC version=1 generation=7 acb=0 '
+               b'type=0 raw_g=7f8a7e73 raw_t=7f8a7e73 initial=8a7e73 irq=0\n')
+        self.assertEqual(parse(uart, b0, True)['outcome'], 'vendor_radio_crc_profile_missing')
+        self.assertEqual(parse(radio_v3+crc, b0, True)['crc'],
+                         dict(type=0, raw=[0x7f8a7e73,0x7f8a7e73], initial=0x8a7e73, installed=False))
+        for wrong in (b'', crc+crc, crc.replace(b'initial=8a7e73', b'initial=7f8a7e'),
+                      crc.replace(b'type=0', b'type=1'), crc.replace(b'generation=7', b'generation=8')):
+            self.assertEqual(parse(radio_v3+wrong, b0)['outcome'], 'vendor_radio_crc_report_mismatch')
+        for offset, mask in ((31,1), (31,2), (26,1), (30,1)):
+            changed = bytearray(b0)
+            changed[offset] ^= mask
+            self.assertEqual(parse(radio_v3+crc, changed)['outcome'], 'vendor_radio_crc_profile_mismatch')
         short = bytearray(b0)
         short[58] = 12
         self.assertFalse(parse(uart.replace(b'slot_t=13', b'slot_t=12'), short)['confirmed'])
