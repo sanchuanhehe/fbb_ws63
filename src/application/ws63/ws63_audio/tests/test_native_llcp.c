@@ -956,6 +956,8 @@ static void map_records(void)
     assert(ws63_native_llcp_map_revision(1,1,1,&s)==AUDIO_OK && !memcmp(&s,&completed,sizeof(s)));
     assert(ws63_native_llcp_map_revision(1,1,2,&s)==AUDIO_OK && !s.approved && s.instant==1000);
     assert(ws63_native_llcp_map_transition(1,1,2,&entry)==AUDIO_OK && !entry.approved && !entry.settled);
+    ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_REFRESH,1000,next,following,0);
+    ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_REFRESH_EM,1000,next,following,0);
     uint8_t map_pdu[WS63_MAP_IND_BYTES]={WS63_MAP_IND,0,14};
     memcpy(map_pdu+3,following,10);put32(map_pdu+13,999);
     irq=1;
@@ -971,14 +973,16 @@ static void map_records(void)
            !memcmp(&chosen,&guard,sizeof(chosen)) && reject.stage==WS63_MAP_REJECT_TIMELINE &&
            reject.ack_revision==2 && reject.ack_instant==1000 && !reject.ack_approved &&
            reject.ack_path.tx_seen && reject.ack_path.tx_reference && !reject.ack_path.action &&
-           reject.ack_path.unmatched_tx==2);
+           reject.ack_path.unmatched_tx==2 &&
+           reject.ack_path.refresh_paths==(WS63_MAP_REFRESHED_QUEUE|WS63_MAP_REFRESHED_EM));
     ws63_native_llcp_map_ack_action(1,env[0],lm[0],18,WS63_MAP_ACK_AFTER_INSTANT);
     assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1000,0},125,&chosen,&reject)==AUDIO_E_STATE &&
            reject.ack_path.action==WS63_MAP_ACK_AFTER_INSTANT && reject.ack_path.action_reference &&
            !reject.ack_approved); /* Evidence still cannot authorize the map. */
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_REFRESH,1001,next,following,0);
     assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1001,0},125,&chosen,&reject)==AUDIO_E_STATE &&
-           reject.ack_instant==1001 && !reject.ack_path.tx_seen && !reject.ack_path.action);
+           reject.ack_instant==1001 && !reject.ack_path.tx_seen && !reject.ack_path.action &&
+           reject.ack_path.refresh_paths==WS63_MAP_REFRESHED_QUEUE);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_REFRESH,1000,next,following,0);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_ACK,0,next,following,1);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_EFFECTIVE,1000,next,following,1);

@@ -1054,6 +1054,11 @@ void ws63_native_llcp_map_ack_action(uint16_t acb,void *env,void *lm,uintptr_t t
 void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token,
     ws63_map_phase phase,uint32_t instant,const uint8_t *old_map,const uint8_t *new_map,int approved)
 {
+    unsigned refresh_path=0;
+    if(phase==WS63_MAP_REFRESH_EM) {
+        refresh_path=WS63_MAP_REFRESHED_EM;
+        phase=WS63_MAP_REFRESH;
+    } else if(phase==WS63_MAP_REFRESH)refresh_path=WS63_MAP_REFRESHED_QUEUE;
     unsigned k=osal_irq_lock();binding *b=find(acb);
     if(!controller_live(b) || b->env!=env || b->lm!=lm) { osal_irq_restore(k);return; }
 #ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
@@ -1109,6 +1114,7 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
         memcpy(entry.old_map,m->old_map,10);memcpy(entry.new_map,m->new_map,10);
         b->map_record_result=audio_map_record(&b->timeline,&entry);
         if(b->map_record_result==AUDIO_OK) {
+            b->map_ack_path.refresh_paths|=(uint8_t)refresh_path;
             if(!b->recent_count || b->recent[b->recent_count-1u].revision!=m->revision) {
                 if(b->recent_count==AUDIO_MAP_HISTORY) {
                     memmove(b->recent,b->recent+1,(AUDIO_MAP_HISTORY-1u)*sizeof(b->recent[0]));--b->recent_count;

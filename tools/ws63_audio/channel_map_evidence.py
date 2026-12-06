@@ -29,6 +29,7 @@ EVENT_MAP_REJECT=('version parent child role handle installation event step erro
     'latest latest_us timeline_fault irq').split()
 MAP_ACK_PATH=('version parent child role handle installation event revision instant tx_seen tx_ref unmatched '
     'action action_ref approved irq').split()
+MAP_ACK_PATH_2=MAP_ACK_PATH[:-1]+['refresh_paths','irq']
 RETIRED_FAULT='generation epoch fault native_fault owner_fault state native_retired native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive irq'.split()
 TAGS=('FIRST_EVENT_MAP','STARTUP_EVENT_MAP','CURRENT_MAP','BEFORE_TRANSITION_MAP','TRANSITION_MAP')
 MASK=(1<<30)-1
@@ -421,14 +422,19 @@ def map_reject_observation(data, fault, retired):
 
 def map_ack_path(data,rejection):
     rows,exact=_rows(data,'CHANNEL_MAP_ACK_PATH',MAP_ACK_PATH)
+    version=1
+    if not exact:
+        rows,exact=_rows(data,'CHANNEL_MAP_ACK_PATH',MAP_ACK_PATH_2)
+        version=2
     row=rows[0] if len(rows)==1 else None
     report=dict(record=row,valid=False,reason='unverified')
     rejected=rejection.get('record') if rejection.get('valid') else None
-    if not (exact and row and rejected and row['version']==1 and row['role']==row['irq']==0 and
+    if not (exact and row and rejected and row['version']==version and row['role']==row['irq']==0 and
             rejected['_at']<row['_at'] and rejected['remote_valid']==1 and rejected['step']==6 and
             all(row[k]==rejected[k] for k in IDENTITY+['event']) and
             row['revision']==rejected['latest']>0 and 0<=row['instant']<=MASK and
             row['tx_seen'] in (0,1) and row['action'] in (0,1,2) and row['approved'] in (0,1) and
+            (version==1 or 0<=row['refresh_paths']<=3) and
             0<=row['unmatched']<=65535 and 0<=row['tx_ref']<=rejected['sequence'] and
             0<=row['action_ref']<=rejected['sequence'] and (row['tx_seen'] or not row['tx_ref']) and
             (row['action'] or not row['action_ref'])):
@@ -440,6 +446,9 @@ def map_ack_path(data,rejection):
         elif row['tx_seen']:result='controller_confirm_seen_action_unobserved'
         elif row['unmatched']:result='native_confirm_could_not_be_associated'
         else:result='native_confirm_unobserved'
+    if version==2:
+        paths=row['refresh_paths']
+        report.update(queue_refresh_observed=bool(paths&1),txpd_payload_refresh_observed=bool(paths&2))
     return dict(report,valid=True,reason=result)
 
 

@@ -66,6 +66,23 @@ class Evidence(unittest.TestCase):
         self.assertFalse(map_ack_path(raw,dict(rejection,valid=False))['valid'])
         self.assertNotIn('map_ack_path',fault_board(rejected(),BINDING))
 
+    def test_refresh_paths_distinguish_queued_packet_and_txpd_without_proving_confirmation(self):
+        rejection=dict(valid=True,record=dict(_at=-1,parent=1,child=1,role=0,handle=3,
+            installation=9,event=18,remote_valid=1,step=6,latest=2,sequence=88,
+            error=-3,timeline_fault=0,remote=48020))
+        line=(b'[AUDIOCTRL] CHANNEL_MAP_ACK_PATH version=2 parent=1 child=1 role=0 handle=3 installation=9 '
+              b'event=18 revision=2 instant=48000 tx_seen=0 tx_ref=0 unmatched=0 action=0 action_ref=0 '
+              b'approved=0 refresh_paths=%d irq=0\n')
+        for path in range(4):
+            report=map_ack_path(line%path,rejection)
+            self.assertTrue(report['valid'])
+            self.assertEqual(report['reason'],'native_confirm_unobserved')
+            self.assertEqual(report['queue_refresh_observed'],bool(path&1))
+            self.assertEqual(report['txpd_payload_refresh_observed'],bool(path&2))
+        self.assertFalse(map_ack_path(line%4,rejection)['valid'])
+        self.assertFalse(map_ack_path((line%3)+(line%3).replace(b'version=2',b'version=1').replace(
+            b' refresh_paths=3',b''),rejection)['valid'])
+
     def test_current_plan_cannot_replace_initial_open_evidence(self):
         raw=evidence()
         current=(f'[AUDIOCTRL] CURRENT_PLAN_MAP version=1 parent=1 child=1 role=0 handle=3 installation=9 '

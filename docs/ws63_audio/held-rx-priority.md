@@ -1154,3 +1154,29 @@ python3 "$a/audit-builds.py" | cmp - "$a/build-audit.json"
 python3 "$a/review-pair.py" | cmp - "$a/independent.json"
 python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 ```
+
+##### 父信道图刷新区分 RAM 队列与 TXPD 载荷
+
+第 51 版的 `refreshed` 累计由 98 增至 100，`acked` 保持 50。旧记录未保存
+这两次刷新各经过哪一条路径。实板 ELF 的原厂
+`evt_task_gle_acb_tx_refresh_llcp_instant` 先遍历父环境 `+208` 的待编程消息
+并传入节点 `+20`，再遍历 `+232` 的 TX 描述符链。后者从节点 `+4` 取
+TXPD 索引，按 28 B 步长找描述符，并把 TXPD `+4` 中的 16 位 EM 偏移换成
+载荷地址。两条路径经同一 opcode 分发到原厂 map 刷新。
+`build-phy-sample-verified-node1-20261206/linked.asm` 的
+`0x36068e…0x3606e2` 保留这两个分支。
+
+刷新返回后，适配按原 opcode、活动 EM 范围、程序节点所属 FSM、instant 和
+已封存待批准图的 10 字节内容校验。若实际载荷与该图不同，走现有地图故障
+入口，阻止子 IOB 使用该记录。原厂动作调用次数、授权来源及父级 ACK 路径不变。
+仅当已有时间线成功记录刷新时，才在同一父版本及 instant 上设置来源位。发生
+换版或刷新改写 instant 时，清空旧的来源及确认记录。退场前的 IRQ 路径没有新增
+时钟读取或打印。退场的 `CHANNEL_MAP_ACK_PATH` 第 2 版的 `refresh_paths`
+bit0 表示曾检查待编程 RAM 消息，bit1 表示曾检查 TXPD 指向的 EM 载荷；已匹配
+的刷新可以直接返回，所以这两个位不要求字段此次被改写。两者各自保留，均无法
+证明射频发射、对端接收或 ACK。第 1 版日志维持原含义和原失败判据。
+
+实际 C 夹具覆盖 RAM 和 EM 两条路径、同 instant 下图内容不同、EM 边界不够
+17 B、超出活动分配但在 EM 偏移范围内、换 instant 清旧见证和未批准启动被拒。
+ASan／UBSan 1759 项、工具 1963 项通过。实板对照继续使用同一角色映射和既定
+320 B／10 ms、缓存、时限及资源门槛。两端取证和原 PHY 对照分开归档。

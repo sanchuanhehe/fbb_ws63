@@ -336,10 +336,10 @@ audio_result audio_channel_map_fault_report(const ws63_native_channel *c,audio_r
             (unsigned long long)reject->timeline_latest_us,reject->timeline_fault);
         if(reject->ack_revision && reject->stage==WS63_MAP_REJECT_TIMELINE) {
             const ws63_map_ack_path *ack=&reject->ack_path;
-            osal_printk("[AUDIOCTRL] CHANNEL_MAP_ACK_PATH version=1 parent=%u child=%u role=%u handle=%u installation=%u event=%u revision=%u instant=%u tx_seen=%u tx_ref=%u unmatched=%u action=%u action_ref=%u approved=%u irq=0\r\n",
+            osal_printk("[AUDIOCTRL] CHANNEL_MAP_ACK_PATH version=2 parent=%u child=%u role=%u handle=%u installation=%u event=%u revision=%u instant=%u tx_seen=%u tx_ref=%u unmatched=%u action=%u action_ref=%u approved=%u refresh_paths=%u irq=0\r\n",
                 c->generation,c->epoch,c->parent.reference.role,c->handle,c->build.map_installation,
                 f->event,reject->ack_revision,reject->ack_instant,ack->tx_seen,ack->tx_reference,
-                ack->unmatched_tx,ack->action,ack->action_reference,reject->ack_approved);
+                ack->unmatched_tx,ack->action,ack->action_reference,reject->ack_approved,ack->refresh_paths);
         }
     }
     osal_printk("[AUDIOCTRL] FIRST_MAP_REJECT version=1 parent=%u child=%u role=%u handle=%u installation=%u observed=%u revision=%u effective=%u remote=%u remote_fine=%u ref=%u age=%llu selection_only=1 selected=%s irq=0\r\n",

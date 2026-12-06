@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 static uint8_t env[300],lm[128],svc[48],data[24],node[28],params[24],message[40],packet[17];
+uint8_t ws63_test_em[65536];
+uint32_t g_em_size=256;
 static unsigned locks,irq,add_calls,refresh_calls,phase_calls,ack_calls,ind_calls,set_calls,late_ack_calls,records;
 static int present=1,service=1,linked,fail_alloc,ind_mode,refresh_mismatch;
 static unsigned requests,deferred;
@@ -57,8 +59,8 @@ void native_evt_task_gle_acb_add_instant_prog(uint16_t h,const void *p)
 { assert(h==1 && p==params);++add_calls;if(!fail_alloc) { memcpy(node+4,p,24);linked=1; } }
 void native_evt_task_gle_acb_refresh_map_instant(void *e,void *p)
 {
-    assert(e==env && p==packet);++refresh_calls;
-    put32(packet+13,900);
+    assert(e==env && (p==packet || p==ws63_test_em+16));++refresh_calls;
+    put32((uint8_t *)p+13,900);
     if(linked && !refresh_mismatch) put32(node+12,900);
 }
 void native_lm_gle_acb_map_instant_prog_cbk(uint32_t id,uint8_t phase)
@@ -96,8 +98,23 @@ int main(void)
     assert(add_calls==1 && records==1 && last_phase==WS63_MAP_QUEUED && last_instant==800 &&
            last_token==(uintptr_t)svc && !last_approved && !memcmp(last_old,lm+95,10));
     /* Internal envelope byte2 is not assumed to be a payload length. */
-    packet[2]=0x80;irq=1;evt_task_gle_acb_refresh_map_instant(env,packet);irq=0;
+    packet[2]=0x80;memcpy(packet+3,data+12,10);
+    irq=1;evt_task_gle_acb_refresh_map_instant(env,packet);irq=0;
     assert(refresh_calls==1 && last_phase==WS63_MAP_REFRESH && last_instant==900 && get32(data+8)==800);
+    memcpy(ws63_test_em+16,packet,sizeof(packet));
+    irq=1;evt_task_gle_acb_refresh_map_instant(env,ws63_test_em+16);irq=0;
+    assert(refresh_calls==2 && last_phase==WS63_MAP_REFRESH_EM && last_instant==900);
+    ws63_test_em[16+6]^=1u; /* same opcode and instant, different map */
+    evt_task_gle_acb_refresh_map_instant(env,ws63_test_em+16);
+    assert(refresh_calls==3 && last_phase==WS63_MAP_FAILED);
+    ws63_test_em[16+6]^=1u;
+    g_em_size=32; /* only 16 accessible bytes at this otherwise valid pointer */
+    evt_task_gle_acb_refresh_map_instant(env,ws63_test_em+16);
+    assert(refresh_calls==4 && last_phase==WS63_MAP_FAILED);
+    g_em_size=12;
+    evt_task_gle_acb_refresh_map_instant(env,ws63_test_em+16);
+    assert(refresh_calls==5 && last_phase==WS63_MAP_FAILED);
+    g_em_size=256;
     put32(message+12,0x4b0001);
     assert(lm_gle_map_ind_ack_act(message)==7 && ack_calls==1 && last_phase==WS63_MAP_ACK &&
            last_approved && last_instant==0 && observed_actions==1 && observed_action==WS63_MAP_ACK_BEFORE_INSTANT);

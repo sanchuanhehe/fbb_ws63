@@ -9,7 +9,7 @@
  * per bound parent; intermediate history is represented only by counters. */
 typedef enum {
     WS63_MAP_QUEUED, WS63_MAP_REFRESH, WS63_MAP_PRE, WS63_MAP_EFFECTIVE,
-    WS63_MAP_ACK, WS63_MAP_LATE, WS63_MAP_FAILED
+    WS63_MAP_ACK, WS63_MAP_LATE, WS63_MAP_FAILED, WS63_MAP_REFRESH_EM
 } ws63_map_phase;
 typedef struct {
     uint32_t generation,revision,instant;
@@ -27,10 +27,11 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
     const uint8_t *new_map,int approved);
 enum { WS63_MAP_IND=0x13, WS63_MAP_IND_BYTES=17 };
 enum { WS63_MAP_ACK_BEFORE_INSTANT=1, WS63_MAP_ACK_AFTER_INSTANT };
+enum { WS63_MAP_REFRESHED_QUEUE=1, WS63_MAP_REFRESHED_EM=2 };
 typedef struct {
     uint32_t tx_reference,action_reference;
     uint16_t unmatched_tx;
-    uint8_t tx_seen,action;
+    uint8_t tx_seen,action,refresh_paths;
 } ws63_map_ack_path;
 /* Evidence only. The descriptor payload is borrowed within the original TX
  * confirmation callback. The native FSM still owns dispatch and approval. */

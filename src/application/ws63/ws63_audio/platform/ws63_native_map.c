@@ -17,6 +17,7 @@ extern int native_lm_gle_map_ind_ack_instant_past_act(void *);
 extern int native_lm_gle_llcp_chnl_map_ind_act(void *);
 extern void native_lm_gle_acb_set_map(void *,uint16_t);
 extern int native_lm_gle_req_map_upd_act(void *);
+extern uint32_t g_em_size;
 static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
 static uint32_t u32(const uint8_t *p)
 { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
@@ -39,10 +40,13 @@ int ws63_initial_map_compare(const void *current,const void *candidate,size_t le
 }
 #ifdef WS63_AUDIO_NATIVE_TEST
 extern void *ws63_test_map_pointer(uint32_t);
+extern uint8_t ws63_test_em[];
 #define NATIVE_POINTER(v) ws63_test_map_pointer(v)
+#define EM_BASE ((uintptr_t)ws63_test_em)
 #else
 _Static_assert(sizeof(void *)==4,"Pinned RV32 map ABI");
 #define NATIVE_POINTER(v) ((void *)(uintptr_t)(v))
+#define EM_BASE ((uintptr_t)0x49010000u)
 #endif
 static uint8_t *ptr(const uint8_t *p) { return NATIVE_POINTER(u32(p)); }
 /* Bounded traversal, never retain a node: native phase0 frees it immediately
@@ -57,14 +61,15 @@ static uint8_t *map_node(uint8_t *env)
     }
     return node?NULL:found;
 }
-static void record(uint16_t acb,ws63_map_phase phase,int require_node)
+static void record(uint16_t acb,ws63_map_phase phase,int require_node,const uint8_t *wire)
 {
     uint8_t *env=evt_task_comm_env_get(acb),*lm=lm_comm_get_desc_env(acb);
     if(!env || !lm) return;
     uint8_t *svc=lm_gle_acb_fsm_find_srv(lm,0x4b0000u|acb);
     uint8_t *data=svc?ptr(svc+36):NULL;
     uint8_t *node=require_node?map_node(env):NULL;
-    if(!data || (require_node && (!node || u32(node+16)!=(0x4b0000u|acb)))) {
+    if(!data || (require_node && (!node || u32(node+16)!=(0x4b0000u|acb))) ||
+       (wire && (!node || u32(wire+13)!=u32(node+12) || memcmp(wire+3,data+12,10)))) {
         ws63_native_llcp_map_record(acb,env,lm,(uintptr_t)svc,WS63_MAP_FAILED,0,NULL,NULL,0);
         return;
     }
@@ -79,27 +84,34 @@ void evt_task_gle_acb_add_instant_prog(uint16_t acb,const void *parameters)
     native_evt_task_gle_acb_add_instant_prog(acb,parameters);
     const uint8_t *p=parameters;
     if(u16(p)!=0x13) return;
-    unsigned k=osal_irq_lock();record(acb,WS63_MAP_QUEUED,1);osal_irq_restore(k);
+    unsigned k=osal_irq_lock();record(acb,WS63_MAP_QUEUED,1,NULL);osal_irq_restore(k);
 }
 void evt_task_gle_acb_refresh_map_instant(void *env,void *packet)
 {
     native_evt_task_gle_acb_refresh_map_instant(env,packet);
     unsigned k=osal_irq_lock();
     uint16_t acb=u16((uint8_t *)env+44);
-    uint8_t *node=map_node(env),*lm=lm_comm_get_desc_env(acb);
+    void *lm=lm_comm_get_desc_env(acb);
     if(evt_task_comm_env_get(acb)!=env || !lm) { osal_irq_restore(k);return; }
-    /* Verify the actual transmitted envelope agrees with the live program. */
+    /* The original ACB refresh walks the software queue and live TXPD list.
+     * The second walk passes the TXPD's data pointer in EM. Neither walk is
+     * notification of an RF transmission or peer reception. */
     const uint8_t *p=packet;
-    if(u16(p)!=0x13 || !node || u32(p+13)!=u32(node+12)) {
+    uintptr_t address=(uintptr_t)p;
+    uintptr_t offset=address-EM_BASE;
+    /* TXPD+4 is a 16-bit offset. Detect an EM address outside the active
+     * allocation as invalid rather than treating it as a queued RAM packet. */
+    int in_em=address>=EM_BASE && offset<=UINT16_MAX;
+    if(!p || (in_em && (offset>g_em_size || g_em_size-offset<WS63_MAP_IND_BYTES)) || u16(p)!=WS63_MAP_IND) {
         ws63_native_llcp_map_record(acb,env,lm,0,WS63_MAP_FAILED,0,NULL,NULL,0);
-    } else record(acb,WS63_MAP_REFRESH,1);
+    } else record(acb,in_em?WS63_MAP_REFRESH_EM:WS63_MAP_REFRESH,1,p);
     osal_irq_restore(k);
 }
 void lm_gle_acb_map_instant_prog_cbk(uint32_t fsm_id,uint8_t phase)
 {
     unsigned k=osal_irq_lock();
     if((fsm_id&0xffff0000u)==0x4b0000u)
-        record((uint16_t)fsm_id,phase?WS63_MAP_PRE:WS63_MAP_EFFECTIVE,1);
+        record((uint16_t)fsm_id,phase?WS63_MAP_PRE:WS63_MAP_EFFECTIVE,1,NULL);
     osal_irq_restore(k);
     native_lm_gle_acb_map_instant_prog_cbk(fsm_id,phase);
 }
@@ -114,7 +126,7 @@ int lm_gle_map_ind_ack_act(void *message)
         osal_irq_restore(k);
     }
     int result=native_lm_gle_map_ind_ack_act(message);
-    unsigned k=osal_irq_lock();record(acb,WS63_MAP_ACK,0);osal_irq_restore(k);
+    unsigned k=osal_irq_lock();record(acb,WS63_MAP_ACK,0,NULL);osal_irq_restore(k);
     return result;
 }
 /* Only a synchronous set_map inside the native T IND action establishes the
@@ -153,7 +165,7 @@ void lm_gle_acb_set_map(void *lm,uint16_t acb)
     late_context *c=late;
     if(c && !osal_in_interrupt() && osal_get_current_tid()==c->task &&
        c->acb==acb && c->lm==lm && c->env==evt_task_comm_env_get(acb)) {
-        if(c->is_ack && !((uint8_t *)lm)[52]) record(acb,WS63_MAP_ACK,0);
+        if(c->is_ack && !((uint8_t *)lm)[52]) record(acb,WS63_MAP_ACK,0,NULL);
         else if(!c->is_ack && ((uint8_t *)lm)[52]==1 &&
                 !lm_gle_acb_fsm_find_srv(lm,0x4b0000u|acb) &&
                 !memcmp((uint8_t *)lm+95,c->message+23,10)) {
