@@ -1,9 +1,11 @@
 import unittest
 from unittest.mock import patch
 from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 
 import cpup_progress
-from watchdog_progress import PROGRESS, WORDS, capture_plan, elapsed, read_observation, sample_commands
+from watchdog_progress import PROGRESS, WORDS, capture, capture_plan, elapsed, read_observation, sample_commands
 
 
 def row(index, before, after, *, history=0, feed=(0, 0), nmi=0):
@@ -61,6 +63,30 @@ class WatchdogProgressTest(unittest.TestCase):
             self.assertTrue(any('CPUP_POINT' in row for row in reads))
             with self.assertRaisesRegex(ValueError, 'observation budget'):
                 capture_plan(build, 360, 300, cpup=True)
+
+    def test_capture_reports_cpup_after_successful_transport(self):
+        raw = '\n'.join(('CODE_BEGIN=running',row(0,100,110),
+                         'CPUP_POINT 0|110|117|0|1000|1100|12|2|0|0|0x0 0x2 0x0 0x14 0x0 0x4e',
+                         'CODE_END=running')) + '\n'
+
+        def read_adapter(command, *, stdout, **kwargs):
+            stdout.write(raw.encode())
+            return subprocess.CompletedProcess(command, 0)
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            out = root/'artifacts'/'observed'
+            out.parent.mkdir()
+            with patch('watchdog_progress.ROOT',root), \
+                 patch('watchdog_progress.capture_plan',return_value=('fixture',{},[])), \
+                 patch('watchdog_progress.ap1_read_command',return_value=['adapter-fixture']), \
+                 patch('watchdog_progress.subprocess.run',side_effect=read_adapter):
+                result=capture('23121301',Path('fixture'),out,1,250,cpup=True)
+        self.assertTrue(result['complete'])
+        points=result['cpup']['intervals']
+        self.assertEqual(len(points),1)
+        self.assertTrue(points[0]['valid'])
+        self.assertEqual(points[0]['task_cycles'],{2:2,11:20,12:78})
 
 
 if __name__ == '__main__':

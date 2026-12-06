@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
+import cpup_progress
 from runtime_image import ap1_read_command
 from periodic_native_snapshot import AUDIO_PAIR, ROOT
 
@@ -112,7 +113,6 @@ def capture_plan(build, samples, interval_ms, *, cpup=False):
     """Resolve the same ELF, symbols and batch used by a live observation."""
     cpup_reads = ()
     if cpup:
-        import cpup_progress
         digest, symbols = pinned_symbols(build, extra_sizes=cpup_progress.SYMBOL_SIZES)
         if digest not in cpup_progress.AUDITED_ELFS:
             raise ValueError('CPUP layout has not been audited for this ELF')
