@@ -23,6 +23,7 @@ _Static_assert(sizeof(void *)==4, "WS63 native ABI requires 32-bit pointers");
  * records, not foreign SDK structs. This file is excluded from repair probes. */
 extern const void *__real_evt_task_gle_acb_get_llcp_desc_tbl(uint16_t *count);
 extern void native_evt_task_gle_acb_recv_llcp(void *,const uint8_t *,uint16_t);
+extern void native_evt_task_gle_acb_recv_data_isr(void *,uint8_t);
 extern int native_evt_task_gle_acb_destory(uint16_t);
 extern void native_evt_task_gle_acb_env_deinit(void);
 extern void native_evt_task_gle_acb_save_time_info(void *,const void *);
@@ -101,10 +102,14 @@ static binding links[LINKS];
 /* Independent AP1 reader. The single IRQ-excluded writer uses a monotonic
  * publication sequence. Entries survive close until overwritten or reboot. */
 static ws63_map_rx_history parent_map_rx_journal[LINKS];
+static ws63_acb_rx_batches parent_acb_rx_batches[LINKS];
 _Static_assert(sizeof(ws63_map_rx_record)==32 && sizeof(ws63_map_rx_history)==260,"AP1 map RX evidence layout");
+_Static_assert(sizeof(ws63_acb_rx_batches)==60,"AP1 ACB RX batch evidence layout");
 #ifdef WS63_AUDIO_NATIVE_TEST
 const ws63_map_rx_history *ws63_test_map_rx_history(unsigned slot)
 { return slot<LINKS?&parent_map_rx_journal[slot]:NULL; }
+const ws63_acb_rx_batches *ws63_test_acb_rx_batches(unsigned slot)
+{ return slot<LINKS?&parent_acb_rx_batches[slot]:NULL; }
 #endif
 /* Controller action scope owns scalars only; never an on-stack pointer. */
 static struct { uint32_t depth,generation;uint16_t acb;long task;uint8_t compared,forced; } initial_scope;
@@ -1047,6 +1052,64 @@ audio_result WS63_NATIVE_PREP_TEXT ws63_native_llcp_event_time(uint16_t acb,uint
     unsigned k=osal_irq_lock();
     audio_result result=event_time_locked(find(acb),generation,local,out,NULL);
     osal_irq_restore(k);return result;
+}
+
+static binding *acb_rx_parent(void *env,uint16_t acb)
+{
+    binding *b=find(acb);
+    return b && b->env==env && b->role==1 && !b->dead && !b->closing && !b->fault &&
+           evt_task_comm_env_get(acb)==env?b:NULL;
+}
+
+/* Both native batch callers supply the number of RX descriptors to consume.
+ * Read only the existing statistics around the real batch. A discrepancy
+ * (including multiple writers) is reported without reclassifying packets. */
+void evt_task_gle_acb_recv_data_isr(void *env,uint8_t count)
+{
+    const uint8_t *e=env;
+    if(!e || !count || e[46]!=1) {
+        native_evt_task_gle_acb_recv_data_isr(env,count);return;
+    }
+    unsigned k=osal_irq_lock();
+    const uint16_t acb=u16(e+44);
+    const binding *b=acb_rx_parent(env,acb);
+    if(!b) {
+        osal_irq_restore(k);native_evt_task_gle_acb_recv_data_isr(env,count);return;
+    }
+    const uint32_t generation=b->generation;
+    const uint16_t event=u16(e+116);
+    const uint16_t clean=u16(e+136),early=u16(e+138),error=u16(e+142);
+    osal_irq_restore(k);
+    native_evt_task_gle_acb_recv_data_isr(env,count);
+    k=osal_irq_lock();
+    b=acb_rx_parent(env,acb);
+    if(b && b->generation==generation && u16(e+116)==event) {
+        ws63_acb_rx_batches *s=&parent_acb_rx_batches[b-links];
+        uint32_t seq=s->sequence;
+        if(seq!=UINT32_MAX-1u) {
+            uint32_t good=(uint16_t)(u16(e+136)-clean);
+            uint32_t ignored=(uint16_t)(u16(e+138)-early),bad=(uint16_t)(u16(e+142)-error);
+            s->sequence=seq+1u;
+            __atomic_thread_fence(__ATOMIC_RELEASE);
+            if(s->generation!=generation) {
+                s->generation=generation;s->batches=s->descriptors=s->clean=s->early=s->error=s->unclassified=0;
+            }
+            if(s->descriptors>UINT32_MAX-count) {
+                __atomic_thread_fence(__ATOMIC_RELEASE);
+                s->sequence=UINT32_MAX-1u;
+                osal_irq_restore(k);return;
+            }
+            s->acb=acb;s->event=event;s->reference=b->reference.sequence;
+            ++s->batches;s->descriptors+=count;s->last_descriptors=count;
+            s->last_clean=good;s->last_early=ignored;s->last_error=bad;
+            if(good+ignored+bad==count) {
+                s->clean+=good;s->early+=ignored;s->error+=bad;
+            } else s->unclassified+=count;
+            __atomic_thread_fence(__ATOMIC_RELEASE);
+            s->sequence=seq+2u;
+        }
+    }
+    osal_irq_restore(k);
 }
 
 static void map_rx_note(const binding *b,const uint8_t *map,uint32_t instant,uint8_t stage,uint8_t phase)

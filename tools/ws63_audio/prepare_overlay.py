@@ -305,7 +305,8 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
     # Formal V2.2.0 control owns the old opcode0x22 collision. Repair probes
     # retain the legacy IMB table and receive/destruction functions unchanged.
     llcp_aliases = {
-        'evt_task_gle_acb_isr.c.obj': ['evt_task_gle_acb_recv_llcp', 'evt_task_gle_acb_save_time_info'],
+        'evt_task_gle_acb_isr.c.obj': ['evt_task_gle_acb_recv_llcp', 'evt_task_gle_acb_save_time_info',
+                                      'evt_task_gle_acb_recv_data_isr'],
         'evt_task_gle_acb.c.obj': ['evt_task_gle_acb_destory', 'evt_task_gle_acb_env_deinit'],
         'evt_task_gle_iob.c.obj': ['evt_task_gle_iob_connection_established','evt_task_gle_iob_process_rx_desc_isr',
             'evt_task_gle_iob_prog_hci_data','evt_task_gle_iob_tx_node_free'],

@@ -156,6 +156,18 @@ uint8_t em_get_sed_type(uint16_t h) { assert(h==1 || h==2);++sed_queries;return 
 const void *__real_evt_task_gle_acb_get_llcp_desc_tbl(uint16_t *n) { *n=46;return table; }
 void native_evt_task_gle_acb_recv_llcp(void *e,const uint8_t *p,uint16_t n)
 { assert(e && p && n>=3);++fallback; }
+static unsigned rx_batches_called,rx_unclassified;
+void native_evt_task_gle_acb_recv_data_isr(void *p,uint8_t count)
+{
+    uint8_t *e=p;
+    assert(e==env[0] || e==env[1]);
+    assert(locks==0);++rx_batches_called;
+    if(count==3) {
+        /* Clean counter wraps. A fixture disagreement must keep the
+         * entire batch unclassified, including its clean-looking count. */
+        put16(e+136,0);put16(e+138,11);put16(e+142,rx_unclassified?20:21);
+    }
+}
 int evt_task_gle_acb_llcp_allowed_rx(void *e,const void *d)
 { return !((uint8_t *)e)[256] || (d && (((uint8_t *)d)[4]&1)); }
 void evt_task_gle_acb_send_mic_failure_terminate(uint16_t h) { assert(h==1 || h==2);++mic; }
@@ -291,6 +303,28 @@ static void map_rx_journal(void)
         journal->records[1].ordinal==2+WS63_MAP_RX_RECORDS && journal->records[1].map[0]==0xfe);
     assert(ws63_test_map_rx_history(0)->sequence==0);
     fallback=previous;
+}
+static void acb_rx_batches(void)
+{
+    const ws63_acb_rx_batches *observed=ws63_test_acb_rx_batches(1);
+    evt_task_gle_acb_recv_data_isr(env[0],1);
+    evt_task_gle_acb_recv_data_isr(env[1],0);
+    assert(!observed->sequence && rx_batches_called==2);
+    put16(env[1]+116,42);
+    put16(env[1]+136,65535);put16(env[1]+138,10);put16(env[1]+142,20);
+    irq=1;
+    evt_task_gle_acb_recv_data_isr(env[1],3);
+    assert(observed->sequence==2 && observed->generation==2 && observed->event==42 &&
+           observed->acb==2 && observed->batches==1 && observed->descriptors==3 &&
+           observed->clean==1 && observed->early==1 && observed->error==1 && !observed->unclassified);
+    put16(env[1]+136,65535);put16(env[1]+138,10);put16(env[1]+142,20);
+    rx_unclassified=1;
+    evt_task_gle_acb_recv_data_isr(env[1],3);
+    irq=0;
+    assert(observed->sequence==4 && observed->batches==2 && observed->descriptors==6 &&
+           observed->clean==1 && observed->early==1 && observed->error==1 && observed->unclassified==3 &&
+           observed->last_descriptors==3 && observed->last_clean==1 && observed->last_early==1 &&
+           !observed->last_error && rx_batches_called==4);
 }
 static audio_iob_wire value(void)
 {
@@ -1708,7 +1742,7 @@ int main(int argc,char **argv)
     clock_deadline_policy();
 #endif
 #endif
-    event_times();map_records();map_rx_journal();
+    event_times();map_records();map_rx_journal();acb_rx_batches();
     assert(ws63_native_llcp_send(2,0x22,&v)==AUDIO_E_STATE); /* T cannot originate */
     tid=16;assert(ws63_native_llcp_send(1,0x22,&v)==AUDIO_E_CONTEXT);
     assert(ws63_native_llcp_poll()==AUDIO_E_CONTEXT);tid=15;

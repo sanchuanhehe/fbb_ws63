@@ -1,6 +1,7 @@
 import unittest
 
-from parent_map_rx_evidence import RECORD, RECORDS, SLOT_BYTES, decode_slot, observations, read_commands
+from parent_map_rx_evidence import (RECORD, RECORDS, SLOT_BYTES, batch_observations, batch_read_commands,
+                                   decode_slot, observations, read_commands)
 
 
 def snapshot(count, stage=1, phase=0):
@@ -61,6 +62,22 @@ class MapRXTest(unittest.TestCase):
         self.assertNotIn('halt', script)
         with self.assertRaises(ValueError):
             read_commands(0xa01000, 1)
+
+    def test_batch_ledger_crosses_poll_gap_without_inventing_pd_identity(self):
+        def sample(index, seq, batches, total, clean, early, error, skipped):
+            fields = (seq, 1, 0, 125, 4, batches, total, clean, early, error, skipped, 3, 1, 1, 1)
+            return f"ACB_BATCH_POINT {index}|0|{' '.join(map(hex,fields))}\nACB_BATCH_IDLE {index}|1|0x0\n"
+        raw = sample(0, 2, 1, 3, 1, 1, 1, 0) + "ACB_BATCH_GAP 1|0|write in progress\nACB_BATCH_IDLE 1|1|0x0\n"
+        raw += sample(2, 10, 5, 17, 5, 3, 5, 4) + sample(3, 2, 1, 3, 1, 1, 1, 0)
+        output = batch_observations(raw, watchdog(4, resets=(3,)))
+        self.assertEqual([r['descriptors'] for r in output['points']], [3, 17, 3])
+        self.assertEqual(output['points'][2]['boot_epoch'], 1)
+        self.assertEqual(output['points'][1]['unclassified'], 4)
+        self.assertEqual(len(output['gaps']), 1)
+        self.assertEqual(output['missing'], [])
+        with self.assertRaises(ValueError):
+            batch_observations(sample(0, 2, 1, 3, 1, 1, 1, 0) + sample(1, 4, 2, 7, 2, 2, 2, 0), watchdog(2))
+        self.assertIn('read_memory 0xa0103c 32 15', '\n'.join(batch_read_commands(0xa01000, 30)))
 
 
 if __name__ == '__main__':

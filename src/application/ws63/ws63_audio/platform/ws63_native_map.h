@@ -36,11 +36,19 @@ typedef struct {
     volatile uint32_t sequence;
     ws63_map_rx_record records[WS63_MAP_RX_RECORDS];
 } ws63_map_rx_history;
+typedef struct {
+    volatile uint32_t sequence;
+    uint32_t generation,acb,event,reference;
+    uint32_t batches,descriptors,clean,early,error,unclassified;
+    uint32_t last_descriptors,last_clean,last_early,last_error;
+} ws63_acb_rx_batches;
 /* Evidence at the native T action before it masks reserved map bits. Caller
  * holds IRQ exclusion and borrows the original fixed-size map PDU. */
 void ws63_native_llcp_map_rx_action(uint16_t acb,const void *env,const void *lm,const uint8_t *packet);
 #ifdef WS63_AUDIO_NATIVE_TEST
 const ws63_map_rx_history *ws63_test_map_rx_history(unsigned slot);
+const ws63_acb_rx_batches *ws63_test_acb_rx_batches(unsigned slot);
+void evt_task_gle_acb_recv_data_isr(void *env,uint8_t count);
 #endif
 enum { WS63_MAP_ACK_BEFORE_INSTANT=1, WS63_MAP_ACK_AFTER_INSTANT };
 enum { WS63_MAP_REFRESHED_QUEUE=1, WS63_MAP_REFRESHED_EM=2 };

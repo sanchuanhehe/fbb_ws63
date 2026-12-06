@@ -1576,3 +1576,41 @@ python3 "$a/review-pair.py" | cmp - "$a/independent.json"
 python3 "$a/audit-build.py" | cmp - "$a/build-audit.json"
 python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 ```
+
+##### 核对 T301 父连接在 LLCP 之前的原厂 RX 批次
+
+同版 Controller 有两处真实来路。ACB 正常返回把 SED +85 的接收量减去
+env +47 已处理量，余数非零才进入 `evt_task_gle_acb_recv_data_isr`。原生 RX
+通知直接使用 SED +4 的高 4 位，并在返回后增加 env +47。两处均先更新
+env +116 的原始父事件编号。这个字段可能由其他事件路径写入，须与本机
+reference sequence 分开，不能直接与另一板本地事件编号等同。
+
+批次逐个调用 `evt_task_gle_acb_process_rx_desc_isr`。链接指令显示：
+RXPD +2 的 bit 0 命中即增加 env +138 并释放；否则原厂在
+`(status & 0x3b3f) != 0` 时进入错误分支，经原厂错误处理增加 env +142
+并释放；其余增加 env +136，再按实际长度决定交给内容处理还是直接释放。
+内容处理的类型 3 才进入 LLCP。原厂长度取 RXPD +26 的高 11 位，在已启用
+RX MIC 且原值非零时扣 4。计数发生在该长度检查之前。
+
+诊断在 T 端绑定的父连接上读取上述三个 16 位计数在一次原厂接收批次前后的
+差值。只有父连接代次、对象和 env 事件仍匹配才发布。计数按 16 位回绕计算，
+若分类之和与实际批次参数不符，整个批次归入 unclassified。保留批次累计和
+最近一批的原始差值，合计 120 B，不读取载荷、不额外遍历 RXPD、不改长度、
+分支、清退或 ACK。原厂函数在原上下文每次调用一次。零个描述符的事件可能
+没有批次，因此该记录只观测真实批次。错误掩码不能说明具体 CRC、MIC 或同步
+原因。启用 AP1 时，同一进程读取这份累计记录、已有收图见证及 IRQ 驻留。
+
+T301 SDK 签名 SHA-256
+`5cfa9104f2a5a4c373de678cdf351eef051149d421265ac42dfbbf63a9365aff`。
+主机 ASan／UBSan 1759 项、工具 1970 项测试、SDK 清单 1308 项均通过。
+290 项媒体配置与上一轮一致，加载器和 Host 归档保持一致。Controller 归档
+243 个成员中只给原厂 ACB ISR 目标文件加入别名并弱化相应定义，目标文件各
+section 内容一致。最终 ELF 的两条原厂调用均到诊断入口，然后执行原函数；
+诊断入口初始栈帧 80 B。G305 继续装用上轮应用。T301 仍在已核对的应用
+擦除边界 `[0x230000,0x3e4000)` 内。
+
+```sh
+d=artifacts/ws63-audio/acb-rx-batches-20261206
+PYTHONPATH=tools/ws63_audio python3 "$d/audit-build.py" | cmp - "$d/build-audit.json"
+python3 tools/ws63_audio/test_host.py acb-rx-batches-host-replay --sanitize
+```

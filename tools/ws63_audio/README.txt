@@ -9856,6 +9856,16 @@ existing watchdog observation registers. This option never writes, resets,
 halts or grants access to another fixture. The board must already run the
 manifest-matched image and the capture directory must be new.
 
+Pass --parent-rx-batches on a matching ELF to collect the native ACB RX
+descriptor counters for each bound T parent. It reads two sequence words
+and a 60-byte sample only for changed slots. Each report separates the
+pinned firmware's clean, early-release, error-mask and unclassified
+descriptors. A clean descriptor passed the native status check. It may
+have zero content. Cumulative accounting can span short AP1 gaps within
+one verified boot; it does not identify a missing frame or classify RF.
+This option can accompany --parent-map-rx and --irq-totals on the same
+read-only session. Use --check-build before deployment.
+
 Pass --cpup with an audited 30-second RX wake ELF to retain older completed
 LiteOS history entries. Every fourth sample
 reads two consecutive completed entries for Idle and task IDs 11 and 12,

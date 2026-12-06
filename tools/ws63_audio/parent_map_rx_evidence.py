@@ -9,31 +9,44 @@ RECORDS = 8
 RECORD = struct.Struct('<IIIIHH10sBB')
 SLOT_BYTES = 4 + RECORDS * RECORD.size
 SYMBOL = 'parent_map_rx_journal'
+BATCH_SYMBOL = 'parent_acb_rx_batches'
+BATCH_FIELDS = ('sequence', 'generation', 'acb', 'event', 'reference', 'batches', 'descriptors',
+                'clean', 'early', 'error', 'unclassified', 'last_descriptors', 'last_clean', 'last_early', 'last_error')
+BATCH_BYTES = len(BATCH_FIELDS) * 4
 MASK = (1 << 32) - 1
 
 
 def read_commands(address, words):
-    if words * 4 != SLOTS * SLOT_BYTES:
-        raise ValueError('unexpected parent map RX journal size')
+    return _slot_commands(address, words, SLOT_BYTES, 'MAP_RX')
+
+
+def batch_read_commands(address, words):
+    return _slot_commands(address, words, BATCH_BYTES, 'ACB_BATCH')
+
+
+def _slot_commands(address, words, size, prefix):
+    if words * 4 != SLOTS * size:
+        raise ValueError('unexpected parent RX evidence size')
     commands = []
     for slot in range(SLOTS):
-        start = address + slot * SLOT_BYTES
+        start = address + slot * size
+        last = f'{prefix}_last{slot}'
         commands.extend([
             'if {[catch {',
             f'set map_seq [read_memory {start:#x} 32 1]',
-            'if {$map_seq & 1} {error "map RX write in progress"}',
-            f'if {{$map_seq && (![info exists map_last{slot}] || $map_seq != $map_last{slot})}} {{',
-            f'set map_body [read_memory {start:#x} 32 {SLOT_BYTES // 4}]',
+            f'if {{$map_seq & 1}} {{error "{prefix} write in progress"}}',
+            f'if {{$map_seq && (![info exists {last}] || $map_seq != ${last})}} {{',
+            f'set map_body [read_memory {start:#x} 32 {size // 4}]',
             f'set map_end [read_memory {start:#x} 32 1]',
-            'if {$map_seq != $map_end || [lindex $map_body 0] != $map_seq} {error "map RX sequence changed"}',
-            f'set map_last{slot} $map_seq',
-            f'echo "MAP_RX_POINT $i|{slot}|$map_body"',
+            f'if {{$map_seq != $map_end || [lindex $map_body 0] != $map_seq}} {{error "{prefix} sequence changed"}}',
+            f'set {last} $map_seq',
+            f'echo "{prefix}_POINT $i|{slot}|$map_body"',
             '} else {',
-            f'set map_last{slot} $map_seq',
-            f'echo "MAP_RX_IDLE $i|{slot}|$map_seq"',
+            f'set {last} $map_seq',
+            f'echo "{prefix}_IDLE $i|{slot}|$map_seq"',
             '}',
             '} map_error]} {',
-            f'echo "MAP_RX_GAP $i|{slot}|$map_error"',
+            f'echo "{prefix}_GAP $i|{slot}|$map_error"',
             '}',
         ])
     return commands
@@ -109,3 +122,49 @@ def observations(raw, watchdog):
     return dict(records=records, gaps=gaps, recorder_overwrites=lost, missing=missing,
                 saturated_slots=saturated, observed_window_complete=bool(anchors) and not (gaps or lost or missing or saturated),
                 scope='controller ingress, native LM action entry, or accepted settled timeline; not RF or map hardware readback')
+
+
+def batch_observations(raw, watchdog):
+    anchors = {row['index'] for row in watchdog['samples']}
+    resets = sorted(set(watchdog['rtc_backwards']) | set(watchdog['history_wdt_rises']))
+    seen, records, gaps = set(), [], []
+    local = {}
+    for line in raw.splitlines():
+        tag, _, value = line.partition(' ')
+        if tag not in ('ACB_BATCH_POINT', 'ACB_BATCH_IDLE', 'ACB_BATCH_GAP'):
+            continue
+        index, slot, data = value.split('|', maxsplit=2)
+        index, slot = int(index), int(slot)
+        if index not in anchors or not 0 <= slot < SLOTS or (index, slot) in seen:
+            raise ValueError('duplicate or unanchored ACB batch sample')
+        seen.add((index, slot))
+        boot = sum(reset <= index for reset in resets)
+        previous = local.get((boot, slot), {})
+        if tag == 'ACB_BATCH_GAP':
+            gaps.append(dict(index=index, slot=slot, error=data))
+            continue
+        if tag == 'ACB_BATCH_IDLE':
+            if words(data, 1)[0] != previous.get('sequence', 0):
+                gaps.append(dict(index=index, slot=slot, error='publication changed without snapshot'))
+            continue
+        row = dict(zip(BATCH_FIELDS, words(data, len(BATCH_FIELDS)), strict=True))
+        stages = ('clean', 'early', 'error', 'unclassified')
+        if (not row['generation'] or not 0 < row['sequence'] <= MASK - 1 or row['sequence'] & 1 or
+                row['sequence'] <= previous.get('sequence', 0) or row['event'] > 65535 or row['acb'] > 65535 or
+                not 0 < row['batches'] <= row['sequence'] // 2 or
+                not 0 < row['last_descriptors'] <= 255 or row['descriptors'] < row['batches'] or
+                row['descriptors'] != sum(row[k] for k in stages) or
+                any(row[k] > 65535 for k in ('last_clean', 'last_early', 'last_error'))):
+            raise ValueError('invalid ACB descriptor-batch ledger')
+        if previous and previous['generation'] == row['generation']:
+            if (previous['acb'] != row['acb'] or
+                    row['batches'] - previous['batches'] != (row['sequence'] - previous['sequence']) // 2 and
+                    row['sequence'] != MASK - 1 or
+                    any(row[k] < previous[k] for k in ('descriptors', *stages))):
+                raise ValueError('ACB batch ledger went backwards or changed parent')
+        local[(boot, slot)] = row
+        records.append(dict(index=index, slot=slot, boot_epoch=boot, **row))
+    missing = sorted((index, slot) for index in anchors for slot in range(SLOTS) if (index, slot) not in seen)
+    return dict(points=records, gaps=gaps, missing=missing,
+                saturated=any(row['sequence'] == MASK - 1 for row in local.values()),
+                scope='summed native ACB RX descriptor branches; no individual PDU or RF identity')
