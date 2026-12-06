@@ -561,6 +561,15 @@ bmic 的 `vendor_tx_boundaries` 按固定镜像的参数设置指令和 ROM 符�
 
 计划指定 `0x46c26` 时，`open.vendor_search` 从 `0x530f2` 的专用调用点和同请求的返回分支区分主搜索与回退。原始返回 0 为主搜索，原始返回 5 才进入回退。记录保留原始区间长度、选槽结果、探针恢复及 309 同事务长 B2，无设备操作。`audit_controller_open.py --livemic-acb-offset` 另从已固定的 LiveMic 和 Host 库验证原厂 RX 初始化中的 `sle_set_acb_offset`、参数选择和 HCI 封装。此命令只读本机库，不发送 HCI；输出的 40／80 是 Host 标量，单位及实际 Controller 作用须通过正常请求和完成取证。
 
+固定 phase-control 候选的计划可指定 `vendor_schedule: true`。使用 `observe_3372.py --trace-vendor-schedule` 时需要配对的 `--announcer-trial`、签名候选的 `--service-elf` 和已验证安装回执。该观察会 PMU 复位方格，并短暂停住蓝牙核，记录原厂请求、完整列表头、至多四个预约和所选相位到 `observed-3372/schedule-boot-trace.log`。配对的 `observe_309.py` 会另对 309 执行一次 nRESET。两端均沿用现装应用，工具此模式不烧录和不采 IQ。原始双板运行命令保存在该轮 `run-once.sh`，另开新轮前须核对设备空闲、冻结输入及复位权限。
+
+```sh
+trial=artifacts/ws63-audio/hi3372-b2-occupied-schedule-20261207-r2
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py "$trial"
+```
+
+此命令只读取文件，输出 `open.vendor_schedule`，将有界列表与同轮受保护父链上的 B0/B2 关联。列表截断、读回不齐、探针恢复失败或身份不匹配时不能确认。输出中的候选区间是离线复算；固件实际只记录最终相位。排程证据和 OPEN 总判据各自报告。
+
 加 `--include-xts` 时也检查 microphone SDK 附带的固定 XTS 测试镜像。按其已核对的加载基址解析，VMA 保持原值。此选项仅生成离线对比，部署规则无变化。
 
 加 `--feature-snapshot` 可读入已有的 bmic `0x0403` 实板证据目录。工具校验 `result.json`、原始 `local-features.bin` 和 `bt-live-code-info.bin`，再把原始完成中的 10 B 与各加载镜像 VMA `0x550` 的候选数据逐字节比较。输出分别给出原始 HCI 完成、装机 bmic 的标准角色位、各静态镜像的地址与文件偏移。运行态角色位仅适用于已实读的 bmic 镜像。此命令不连接、复位或烧录设备。

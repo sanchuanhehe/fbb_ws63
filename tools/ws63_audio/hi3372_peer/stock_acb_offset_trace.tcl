@@ -70,7 +70,7 @@ proc offset_csr {register args} {
 
 proc offset_memory {address length} {
     # Only fields of an attributed SRAM command or the pinned offset word.
-    if {$length < 1 || $length > 8 || $address < 0x10000 || $address > 0x20000 - $length} {
+    if {$length < 1 || $length > 52 || $address < 0x10000 || $address > 0x20000 - $length} {
         error "address/length outside bounded BCPU SRAM window: $address/$length"
     }
     set x8 [offset_gpr 8]
@@ -123,9 +123,9 @@ proc offset_require_pc {expected budget} {
     if {$pc != $expected} {error "unexpected AP2 stop PC: $pc, wanted $expected"}
 }
 
-proc offset_after_boot {} {
+proc offset_with_trigger {body} {
     hi3372_with_dap_clock {
-        # The command is sent early in startup. Start sampling immediately on DAP reconnect.
+        # Wait for an authenticated running hart at the caller's chosen boot phase.
         set deadline [expr {[clock milliseconds] + 1600}]
         set eligible 0
         while {[clock milliseconds] < $deadline} {
@@ -137,9 +137,10 @@ proc offset_after_boot {} {
         }
         if {!$eligible || [offset_ap2_read 0x40] != 0 ||
             [offset_ap2_read 0x58] != 0x03000001 || [offset_ap2_read 0x60] != 0} {
-            error "AP2 unavailable in the early post-reset window: $state"
+            error "AP2 unavailable in the selected post-reset window: $state"
         }
         set rc [catch {
+            set activation_attempted 1
             offset_ap2_write 0x40 1
             if {[offset_ap2_read 0x40] != 1} {error "AP2 activation not acknowledged"}
             offset_halt
@@ -151,6 +152,41 @@ proc offset_after_boot {} {
             }
             set pointer [offset_csr 0x7a2]
             set trigger_owned 1
+            uplevel 1 $body
+        } detail]
+        set undo [catch {
+            if {[info exists activation_attempted]} {
+                # A gated AP2 can read as zero. It does not prove that the trigger is gone.
+                set deadline [expr {[clock milliseconds]+800}]
+                while {[offset_ap2_read 0x44] == 0 && [clock milliseconds] < $deadline} {sleep 5}
+                set state [offset_ap2_read 0x44]
+                if {($state & 0x8f) != 0x82} {error "AP2 inaccessible during restoration: $state"}
+                if {[info exists trigger_owned]} {
+                    if {[offset_ap2_read 0x40] == 0} {offset_ap2_write 0x40 1}
+                    if {([offset_ap2_read 0x44] & 0x200) == 0} {offset_halt}
+                    offset_csr 0x7a1 0
+                    offset_csr 0x7a2 $pointer
+                    offset_csr 0x7a1 $control
+                    if {[offset_csr 0x7a1] != $control || [offset_csr 0x7a2] != $pointer ||
+                        [offset_csr 0x7a0] != $selection} {error "AP2 trigger restoration failed"}
+                }
+                foreach address {0x80 0x84 0x88 0x10} {
+                    if {[info exists saved($address)]} {offset_ap2_write $address $saved($address)}
+                }
+                if {[offset_ap2_read 0x44] & 0x200} {offset_resume 0}
+                offset_wait_hart 0x800 150
+                offset_ap2_write 0x40 0
+            }
+            if {[offset_ap2_read 0x40] != 0} {error "AP2 DMCONTROL restoration failed"}
+        } reason]
+        if {$undo} {error "trace=$detail; cleanup=$reason"}
+        echo "OFFSET_TRACE cleanup=running"
+        if {$rc} {error $detail}
+    }
+}
+
+proc offset_after_boot {} {
+    offset_with_trigger {
             offset_trigger 0x4d88c
             offset_resume 1
             echo "OFFSET_TRACE armed"
@@ -184,29 +220,6 @@ proc offset_after_boot {} {
             set written [offset_memory 0x100b0 4]
             set body [offset_memory $reply 7]
             echo "OFFSET_TRACE reply request=$request buffer=$reply kind=0x30002 value_bytes=$written body=$body"
-        } detail]
-        set undo [catch {
-            if {[offset_ap2_read 0x40] & 1} {
-                if {[info exists trigger_owned]} {
-                    if {([offset_ap2_read 0x44] & 0x200) == 0} {offset_halt}
-                    offset_csr 0x7a1 0
-                    offset_csr 0x7a2 $pointer
-                    offset_csr 0x7a1 $control
-                    if {[offset_csr 0x7a1] != $control || [offset_csr 0x7a2] != $pointer ||
-                        [offset_csr 0x7a0] != $selection} {error "AP2 trigger restoration failed"}
-                }
-                foreach address {0x80 0x84 0x88 0x10} {
-                    if {[info exists saved($address)]} {offset_ap2_write $address $saved($address)}
-                }
-                if {[offset_ap2_read 0x44] & 0x200} {offset_resume 0}
-                offset_wait_hart 0x800 150
-                offset_ap2_write 0x40 0
-            }
-            if {[offset_ap2_read 0x40] != 0} {error "AP2 DMCONTROL restoration failed"}
-        } reason]
-        if {$undo} {error "trace=$detail; cleanup=$reason"}
-        echo "OFFSET_TRACE cleanup=running"
-        if {$rc} {error $detail}
     }
 }
 

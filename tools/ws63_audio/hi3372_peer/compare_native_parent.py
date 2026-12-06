@@ -20,6 +20,7 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
 from service_channel_evidence import native_channel_rows, release_response_contract
 from service_config_evidence import codec, metadata, qos
+from stock_b2_schedule_evidence import decode as decode_vendor_schedule, join_radio
 from trace_stock_acb_offset import summarize as summarize_offset_trace
 
 
@@ -939,6 +940,7 @@ def review(trial):
     audio = review_configuration(trial, signed if with_auth else DUPLEX_SIGNED)
     result = dict(confirmed=False, **configuration_receipt(audio), source_seconds=0, rf_samples=0)
     fangge = trial/'observed-3372'
+    vendor_schedule = None
     if signed == STOCK_ACB_OFFSET_SIGNED:
         result['acb_offset'] = verified_snapshot(fangge, 'acb-offset', native_acb_offset_record)
         if not result['acb_offset'].get('confirmed'):
@@ -946,19 +948,27 @@ def review(trial):
     if signed in STOCK_ACB_PHASE_IMAGES:
         result['acb_offset'] = verified_snapshot(fangge, 'acb-offset', native_acb_offset_record)
         snapshot = json.loads((fangge/'result.json').read_text())
-        trace = (fangge/'offset-boot-trace.log').read_bytes()
+        with_schedule = plan.get('vendor_schedule') is True
+        if with_schedule != (snapshot.get('vendor_schedule_observation') is True):
+            raise ValueError('phase-control trace mode differs from frozen plan')
+        trace_name, trace_hash = ('schedule-boot-trace.log', 'schedule_boot_trace_sha256') if with_schedule else (
+            'offset-boot-trace.log', 'offset_boot_trace_sha256')
+        trace = (fangge/trace_name).read_bytes()
         for name in ('acpu', 'bt'):
             live = (fangge/f'{name}-live-code-info.bin').read_bytes()
             if len(live) != 72 or sha(live) != snapshot[f'{name}_live_code_info_sha256']:
                 raise ValueError('phase-control image identity differs')
-        if sha(trace) != snapshot['offset_boot_trace_sha256']:
+        if sha(trace) != snapshot[trace_hash]:
             raise ValueError('phase-control trace hash mismatch')
-        execution = summarize_offset_trace(trace.decode(errors='replace'), snapshot['boot_exit'], identity=True)
-        result['acb_offset_phase_control'] = dict(execution=execution,
-                                                timeout_retired=bool(stock_offset_timeout_retired(result['acb_offset'])))
-        if not execution['verified'] or not (result['acb_offset'].get('confirmed') or
-                                             result['acb_offset_phase_control']['timeout_retired']):
-            raise ValueError('phase-control trial lacks verified write and safe command retirement')
+        if with_schedule:
+            vendor_schedule = decode_vendor_schedule(trace.decode(errors='replace'), snapshot['boot_exit'])
+            execution = dict(verified=vendor_schedule.get('configured') == 40, scope='live_readback_at_search')
+        else:
+            execution = summarize_offset_trace(trace.decode(errors='replace'), snapshot['boot_exit'], identity=True)
+        retired = bool(stock_offset_timeout_retired(result['acb_offset']))
+        result['acb_offset_phase_control'] = dict(execution=execution, timeout_retired=retired)
+        if not (result['acb_offset'].get('confirmed') or retired) or (not with_schedule and not execution['verified']):
+            raise ValueError('phase-control trial lacks the required configuration and safe command retirement')
     if with_group:
         group = verified_snapshot(fangge, 'native-group', native_group_record)
         result['group'] = dict(confirmed=False, host_record=group, outcome='duplex_not_confirmed')
@@ -1010,6 +1020,10 @@ def review(trial):
                     result['open']['standard_create'] = status
                     if status['raw_status'] != 0:
                         result['open'].update(confirmed=False, outcome=status['outcome'])
+        if vendor_schedule is not None:
+            result['open']['vendor_schedule'] = join_radio(vendor_schedule, result['open'])
+            if not result['open']['vendor_schedule']['verified'] and result['open']['confirmed']:
+                result['open'].update(confirmed=False, outcome='vendor_schedule_evidence_incomplete')
         if 'debugger_address' in plan:
             snapshot = json.loads((fangge/'result.json').read_text())
             diagnostics = {'0x54dac': (FANGGE_VENDOR_CONTEXT_PAIR, 'vendor_instant', inspect_vendor_instant),
