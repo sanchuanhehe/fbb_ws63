@@ -155,8 +155,8 @@ audio_result ws63_native_work_kick_notified(void);
  * only RX bit16. Other bindings count in that FIFO; a later IRQ publishes a
  * new bit. Never acknowledge a merely exhausted budget or a held callback. */
 audio_result ws63_native_work_receive_drained(void);
-typedef struct { uint32_t checks,cleared,preserved,empty_wakes,rejected,source_mask,saturated; } ws63_receive_drain_stats;
-_Static_assert(sizeof(ws63_receive_drain_stats)==28,"bounded boot notification counters only");
+typedef struct { uint32_t checks,cleared,preserved,empty_wakes,deferred,rejected,source_mask,saturated; } ws63_receive_drain_stats;
+_Static_assert(sizeof(ws63_receive_drain_stats)==32,"bounded boot notification counters only");
 audio_result ws63_native_work_receive_stats(ws63_receive_drain_stats *);
 #endif
 #ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN

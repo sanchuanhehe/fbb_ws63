@@ -131,9 +131,27 @@ class RXWakeDrain(unittest.TestCase):
         for k in ('pcm_idle_timeout_version','pcm_submit_drain_version','pcm_defer_source_arm_version',
                   'pcm_publish_atomic_version','pcm_tx_controller_first_version','pcm_internal_handoff_version','pcm_host_continuation_version'):
             with self.assertRaises(ValueError):policy(dict(a,**{k:1}))
-        for v in (True,2,-1):
+        for v in (True,3,-1):
             with self.assertRaises(ValueError):policy(dict(a,pcm_rx_wake_drain_version=v))
         self.assertNotIn('rx_wake_drain_version',periodic_body_profile(dict(a,pcm_rx_wake_drain_version=0)))
+
+    def test_deferred_RX_writes_require_matching_version_and_boot_total(self):
+        a,b=(dict(build(n),pcm_rx_wake_drain_version=2) for n in (1,2))
+        self.assertEqual(policy(a),2)
+        self.assertEqual(periodic_body_profile(a)['rx_wake_drain_version'],2)
+        periodic_body_capture_profile({'23121301':a,'23121305':b})
+        with self.assertRaises(ValueError):
+            periodic_body_capture_profile({'23121301':a,'23121305':build(2)})
+        row=ROW.replace(b'version=1',b'version=2').replace(b'rejected=',b'deferred=5 rejected=')
+        signals=b'[AUDIOPCM] RX_WAKE signals=10 irq=0\r\n'
+        result=observation(row+signals,9,2)
+        self.assertTrue(result['observation_pass'])
+        self.assertEqual(result['record']['deferred'],5)
+        self.assertFalse(result['full_acceptance'])
+        for invalid in (row,row+signals+signals,row+signals.replace(b'signals=10',b'signals=4'),
+                        row.replace(b'deferred=5 ',b'')+signals,ROW+signals):
+            self.assertFalse(observation(invalid,9,2)['observation_pass'])
+        self.assertFalse(observation(row+signals,9,1)['observation_pass'])
 
     def test_actual_CLI_and_component_guards(self):
         import build_audio

@@ -9976,6 +9976,13 @@ RX FIFO wake consumption (--pcm-rx-wake-drain, default OFF):
   and no borrowed callback under the same IRQ exclusion. It clears no other
   reason. A stale event with no reasons skips enqueue; bootstrap/TIMEOUT keep
   the original full kick. No PCM queue/credit/header/clock/priority change.
+  Version 2 keeps RX notification state during the owning Host callback
+  without immediately waking the relay, unless a due source preparation can
+  use it. The normal Host exit wakes any remaining RX reason. The retired
+  WORK_RX_DRAIN row reports deferred EventWrite attempts as part of the
+  existing RX_WAKE lifetime total. A deferred attempt need not have caused
+  an actual task release in the previous version. The reader accepts both
+  archived version 1 and current version 2 with matching pair manifests.
   Build adds only this option to the exact source-arm baseline argv; normal
   build_audio.py builds but never flashes/resets. Read-only evidence helpers:
   rx_wake_drain_evidence.policy/observation/linked; input manifest/UART/ELF,

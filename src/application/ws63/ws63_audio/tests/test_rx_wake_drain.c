@@ -6,6 +6,7 @@
 
 static unsigned inject,host_feed,other,budget=AUDIO_RX_SLOTS,borrow_checks;
 static unsigned poll_lock_count,feed_on_restore;
+static unsigned offer_prepare,prepared;
 static ws63_receive_drain_stats drain_stats(void)
 {
     ws63_receive_drain_stats s;
@@ -25,10 +26,30 @@ static void produce_for_drain(void *unused)
     (void)unused;assert(ws63_native_work_producer_owned());
     assert(ws63_native_work_receive_drained()==AUDIO_E_CONTEXT);
 }
+static audio_result prepare_in_producer(uint32_t generation,uint64_t due)
+{
+    assert(!in_irq && !nesting && rx_tid==14 && generation==1 && due==100);
+    ++prepared;return AUDIO_OK;
+}
 static void host_for_drain(void *unused)
 {
     (void)unused;assert(rx_tid==15 && !nesting && !in_irq);
-    if(host_feed){host_feed=0;feed();}
+    if(offer_prepare) {
+        offer_prepare=0;
+        in_irq=1;ws63_native_work_observe_deadline(1,8,100,100,1);in_irq=0;
+        unsigned writes=event_writes;
+        feed();
+        assert(event_writes==writes+1); /* source preparation still needs immediate wake */
+        rx_tid=14;
+        assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick_notified()==AUDIO_E_BUSY);
+        assert(prepared==1);
+        rx_tid=15;
+    }
+    if(host_feed) {
+        host_feed=0;unsigned writes=event_writes;
+        feed();
+        assert(event_writes==writes);
+    }
     if(other&1u)ws63_native_work_notify();
     if(other&2u)ws63_native_work_notify_submission();
     if(other&4u)ws63_native_work_notify_deadline();
@@ -51,18 +72,24 @@ int main(void)
     assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK && ws63_native_iob_rx_epoch(3,11,1)==AUDIO_OK);
     rx_tid=14;assert(ws63_native_work_configure(host_for_drain,NULL)==AUDIO_OK);
     assert(ws63_native_work_signal_enable()==AUDIO_OK && ws63_native_work_set_producer(produce_for_drain,NULL)==AUDIO_OK);
+    assert(ws63_native_work_set_source_prepare(prepare_in_producer)==AUDIO_OK);
     turn();
     for(unsigned mask=0;mask<16;mask++) {
         other=mask;host_feed=1;turn();rx_tid=15;
         ws63_receive_drain_stats s=drain_stats();assert(s.source_mask==mask && s.cleared);
         rx_tid=14;other=0;
         if(mask)notified_turn();
-        else {unsigned n=posts;assert(ws63_native_work_wait()==AUDIO_OK);
+        else {unsigned n=posts;assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
             assert(ws63_native_work_kick_notified()==AUDIO_E_BUSY && posts==n);}
     }
+    rx_tid=15;assert(drain_stats().deferred==16);rx_tid=14;
+    offer_prepare=1;turn();rx_tid=15;assert(drain_stats().deferred==16);rx_tid=14;
+    assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
     /* Not an empty proof: zero budget, exhausted one-record budget, and a new
      * record queued behind a still-borrowed callback all preserve RX. */
-    budget=0;host_feed=1;turn();rx_tid=15;assert(drain_stats().source_mask==16);rx_tid=14;
+    unsigned writes=event_writes;
+    budget=0;host_feed=1;turn();rx_tid=15;
+    assert(drain_stats().source_mask==16 && event_writes==writes+1);rx_tid=14;
     budget=1;inject=1;notified_turn();rx_tid=15;assert(drain_stats().source_mask==16);rx_tid=14;
     notified_turn();rx_tid=15;assert(!drain_stats().source_mask);rx_tid=14;
     /* Another binding's queued copy also prevents global acknowledgement. */

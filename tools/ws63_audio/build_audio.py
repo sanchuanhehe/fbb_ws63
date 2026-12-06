@@ -2254,7 +2254,7 @@ def main():
         raise RuntimeError('IRQ entry-clock marker disagrees with queue and period-clock selection')
     if (b'HOST_IDLE_TIMEOUT version=1 ' in raw.read_bytes())!=a.pcm_idle_timeout:
         raise SystemExit('idle timeout image marker mismatch')
-    if (b'WORK_RX_DRAIN version=1 ' in raw.read_bytes())!=a.pcm_rx_wake_drain:
+    if (b'WORK_RX_DRAIN version=2 ' in raw.read_bytes())!=a.pcm_rx_wake_drain:
         raise SystemExit('RX wake drain image marker mismatch')
     if (b'SOURCE_ARM_DEFER version=1 ' in raw.read_bytes())!=a.pcm_defer_source_arm:
         raise RuntimeError('linked deferred source arm selection mismatch')
@@ -2978,7 +2978,7 @@ def main():
         'pcm_source_trace_defer_version':int(a.pcm_source_trace_defer),
         'pcm_parent_entry_timing_version':int(bool(a.pcm_session)),
         'pcm_idle_timeout_version':int(a.pcm_idle_timeout),
-        'pcm_rx_wake_drain_version':int(a.pcm_rx_wake_drain),
+        'pcm_rx_wake_drain_version':2 if a.pcm_rx_wake_drain else 0,
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),
         'pcm_publish_atomic_version':int(a.pcm_publish_atomic),
         'pcm_tx_controller_first_version':int(a.pcm_tx_controller_first),

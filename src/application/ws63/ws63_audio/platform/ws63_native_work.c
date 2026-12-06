@@ -39,6 +39,9 @@ static struct {
     void (*callback)(void *); void *user,*instance;
     long host_tid,producer_tid; unsigned enabled,pending,have_tid;
     unsigned signal_ready,signal_enabled,dirty,waiting;
+#ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
+    unsigned receive_callback_active;
+#endif
     uint32_t publication; /* boot lifetime; reserved before a producer borrow */
 #ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
     unsigned tail_budget,tail_kind,tail_enqueuing;
@@ -1233,7 +1236,21 @@ static void notify(unsigned source)
 #else
         work.dirty=1;
 #endif
-        signal_locked();
+#ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
+        /* The running Host still owns the lease. It will either drain RX or
+         * signal the relay at exit. An armed source preparation can use the
+         * relay even while the Host is running, so keep that wake immediate. */
+        if(source==4 && work.receive_callback_active
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+           && !work.prepare_due
+#endif
+        ) {
+            receive_count(&receive_drain.deferred);
+        } else
+#endif
+        {
+            signal_locked();
+        }
     }
     osal_irq_restore(key);
 }
@@ -1433,6 +1450,9 @@ static void execute(void *instance,uint32_t event,void *argument)
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
     int source_traced=source_host_enter();
 #endif
+#ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
+    work.receive_callback_active=1;
+#endif
     osal_irq_restore(key);
 #ifdef WS63_AUDIO_SYSTEM_NMI
     ws63_audio_nmi_host_enter();
@@ -1442,6 +1462,9 @@ static void execute(void *instance,uint32_t event,void *argument)
     ws63_audio_nmi_host_exit();
 #endif
     key=osal_irq_lock(); ++work.stats.executed; work.pending=0;
+#ifdef WS63_AUDIO_PCM_RX_WAKE_DRAIN
+    work.receive_callback_active=0;
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
     if(source_traced)source_host_leave();
 #endif

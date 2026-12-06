@@ -564,3 +564,17 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/source_distribution_evidenc
   --preclaim --body-preparation --replay-current
 python3 tools/ws63_audio/verify_evidence.py index "$d/hardware-evidence-index.json"
 ```
+
+#### 合并 Host 执行期间的原生 RX 唤醒
+
+上一轮 G305 终态累计 3,769 posted、11,166 coalesced、3,073 rearm，RX 通知 1,320 次。它们是整个观测阶段的累计值，旧记录无法分离其中多少发生于活动期或真正唤醒过桥接任务。现行这条 RX 路径确实会在 Host 执行期间设置 RX reason 并调用 EventWrite。此时桥接任务无法取得现有唯一工作槽。试验前的另一轮诊断已读到 G305 的高 Host 占用，本节点只处理能从源码和夹具重现的冗余写入。
+
+沿用默认关闭的 `--pcm-rx-wake-drain`。在实际 Host 回调期间，IRQ 发布 RX reason。没有到期源准备时，立即的 EventWrite 由回调结束的同一所有者负责。FIFO 已空且没有借用记录，原清空确认仍会先消费该 reason。若有剩余，原 Host 退出在同一 IRQ 排除区重新通知桥接任务。到期源准备、Host 尚未进入或已经退出时的 RX 通知及其它通知仍即时下交。原超时轮询、STOP、回收及错误处理保留。
+
+新增 4 B 回调活动标志和 4 B 有界计数，无任务或池变化。`WORK_RX_DRAIN version=2` 的 `deferred` 记录少做的立即写入次数，属于现有 RX_WAKE 总数。它不能换算成减少的 Host 调用、CPU 时间或帧交付。保持旧 v1 读法，同时拒绝两端版本混用、缺计数或越界计数。地图、无线参数、credit、周期及源生成均沿用上一轮。
+
+实际 C 组合验证使用原生 RX IRQ、FIFO、借用回调、工作槽和通知代码。模拟 RTOS 与硬件边界。覆盖本轮当场排空不写事件、未排空退出后再通知、FIFO 借用期间新 RX、清空后 IRQ 到达、另一绑定有数据、源准备仍能唤醒、保留其他理由及取消。旧两端 v1 观测独立重放通过。两张 30 秒候选复用原指令参数，原始构建命令和结果放在 `artifacts/ws63-audio/rx-host-wake-20261206/`。
+
+ASan／UBSan 主机组合 1753 项、工具 1938 项通过。临时盘首次全量编译受配额中断，将全量构建改到工作区后通过。两份 SDK 签名和既有 RX wake／NMI 链接审计通过，构建索引分别为 1289／1289 和 1273／1273。各端选定的 276 个媒体／生命周期字段只有 RX wake 版本由 1 升至 2，引导下载器逐字节保持。两张签名分别为 `45207d17d01645b1e64f1043ceff84d819fb895bdc50ecea25fc2debceecca52` 和 `760278142c6ee84e5f2283fb2c1fc22eabd2f98232f5e34c1cafadd01b48f5a3`。
+
+实板冻结同物理映射 G305／T301、加密 320 B／10 ms、每端两段名义 30 秒、90 秒观察及零重试。写前确认原应用与静止资源。采集前后只读同一系统复位历史寄存器，原 NMI 源取证继续有效。以正式回调、实际消费、地图身份和清退对账沿用原判据。实验进展及待覆盖场景独立记录。
