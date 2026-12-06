@@ -14,12 +14,13 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
                          NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_PAIR_OWNER_SIGNED,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
-                         STOCK_ACB_OFFSET_SIGNED,
+                         STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_SIGNED, stock_offset_timeout_retired,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
                          native_acb_offset_record, native_controller_record, native_group_record, native_incoming_record,
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
 from service_channel_evidence import native_channel_rows, release_response_contract
 from service_config_evidence import codec, metadata, qos
+from trace_stock_acb_offset import summarize as summarize_offset_trace
 
 
 FIXED_GROUP_OPCODES = {
@@ -29,6 +30,7 @@ FIXED_GROUP_OPCODES = {
     VENDOR_OPEN_CAPTURE_SIGNED: 0x2811,
     NATIVE_CONTROLLER_FIXED_SIGNED: 0x2811,
     STOCK_ACB_OFFSET_SIGNED: 0x2811,
+    STOCK_ACB_PHASE_SIGNED: 0x2811,
 }
 
 
@@ -941,6 +943,22 @@ def review(trial):
         result['acb_offset'] = verified_snapshot(fangge, 'acb-offset', native_acb_offset_record)
         if not result['acb_offset'].get('confirmed'):
             raise ValueError('paired trial lacks a confirmed ACB offset completion')
+    if signed == STOCK_ACB_PHASE_SIGNED:
+        result['acb_offset'] = verified_snapshot(fangge, 'acb-offset', native_acb_offset_record)
+        snapshot = json.loads((fangge/'result.json').read_text())
+        trace = (fangge/'offset-boot-trace.log').read_bytes()
+        for name in ('acpu', 'bt'):
+            live = (fangge/f'{name}-live-code-info.bin').read_bytes()
+            if len(live) != 72 or sha(live) != snapshot[f'{name}_live_code_info_sha256']:
+                raise ValueError('phase-control image identity differs')
+        if sha(trace) != snapshot['offset_boot_trace_sha256']:
+            raise ValueError('phase-control trace hash mismatch')
+        execution = summarize_offset_trace(trace.decode(errors='replace'), snapshot['boot_exit'], identity=True)
+        result['acb_offset_phase_control'] = dict(execution=execution,
+                                                timeout_retired=bool(stock_offset_timeout_retired(result['acb_offset'])))
+        if not execution['verified'] or not (result['acb_offset'].get('confirmed') or
+                                             result['acb_offset_phase_control']['timeout_retired']):
+            raise ValueError('phase-control trial lacks verified write and safe command retirement')
     if with_group:
         group = verified_snapshot(fangge, 'native-group', native_group_record)
         result['group'] = dict(confirmed=False, host_record=group, outcome='duplex_not_confirmed')

@@ -12,7 +12,8 @@ static unsigned host_retires, commands, completions, clocks, transport_calls, in
 #define SET_OPCODE_LOW (SET_GROUP_OPCODE & 0xff)
 #ifdef HI3372_STOCK_ACB_OFFSET
 enum { OFFSET_OK, OFFSET_API_ERROR, OFFSET_STATUS_ONLY, OFFSET_REJECTED, OFFSET_NO_RETIRE,
-       OFFSET_FOREIGN_RETIRE, OFFSET_TRANSPORT_ERROR, OFFSET_PAYLOAD_CONFLICT };
+       OFFSET_FOREIGN_RETIRE, OFFSET_TRANSPORT_ERROR, OFFSET_PAYLOAD_CONFLICT,
+       OFFSET_NATIVE_TIMEOUT, OFFSET_LATE_TIMEOUT, OFFSET_BAD_TIMEOUT, OFFSET_FOREIGN_TIMEOUT };
 static unsigned offset_case, offset_calls;
 static uint8_t offset_command[28]={[4]=0x0b,[5]=0xfc};
 static uint8_t other_offset_command[28]={[4]=0x0b,[5]=0xfc};
@@ -25,6 +26,14 @@ static void fixture_offset_complete(uint8_t *command,uint8_t type,uint8_t status
     if (retire) __wrap_gle_hci_command_remove(command,raw+4,4,0);
 }
 
+static void fixture_offset_timeout(void)
+{
+    uint8_t raw[]={13,0,0x0b,0xfc,0,0};
+    if (offset_case==OFFSET_BAD_TIMEOUT) raw[0]=12;
+    __wrap_gle_hci_command_remove(offset_case==OFFSET_FOREIGN_TIMEOUT?other_offset_command:offset_command,
+                                  raw,sizeof(raw),0x102);
+}
+
 uint32_t sle_set_acb_offset(uint32_t offset)
 {
     assert(offset==40);
@@ -34,6 +43,10 @@ uint32_t sle_set_acb_offset(uint32_t offset)
     if (offset_case==OFFSET_PAYLOAD_CONFLICT)payload[2]=80;
     __wrap_gle_hci_cmd_send_proc(offset_command,payload,sizeof(payload),0);
     if (offset_case==OFFSET_PAYLOAD_CONFLICT)return 0;
+    if (offset_case>=OFFSET_NATIVE_TIMEOUT) {
+        if (offset_case!=OFFSET_LATE_TIMEOUT) fixture_offset_timeout();
+        return 0;
+    }
     if (offset_case==OFFSET_STATUS_ONLY)fixture_offset_complete(offset_command,1,0,true);
     else fixture_offset_complete(offset_case==OFFSET_FOREIGN_RETIRE?other_offset_command:offset_command,
                                  2,offset_case==OFFSET_REJECTED?6:0,offset_case!=OFFSET_NO_RETIRE);
@@ -43,11 +56,17 @@ uint32_t sle_set_acb_offset(uint32_t offset)
 static void exercise_offset(const char *name)
 {
     const char *cases[]={"offset-ok","offset-api-error","offset-status-only","offset-rejected",
-                          "offset-no-retire","offset-foreign-retire","offset-transport-error","offset-payload-conflict"};
+                          "offset-no-retire","offset-foreign-retire","offset-transport-error","offset-payload-conflict",
+                          "offset-native-timeout","offset-late-timeout","offset-bad-timeout","offset-foreign-timeout"};
     while (offset_case<sizeof(cases)/sizeof(cases[0]) && strcmp(cases[offset_case],name)) ++offset_case;
     assert(offset_case<sizeof(cases)/sizeof(cases[0]));
     assert(hi3372_peer_apply_stock_acb_offset()==(offset_case==OFFSET_OK));
     assert(acb_offset.raw==40 && offset_calls==1 && acb_offset.ready==(offset_case==OFFSET_OK));
+#ifdef HI3372_STOCK_ACB_OFFSET_PHASE_CONTROL
+    assert(hi3372_peer_stock_acb_offset_phase_retired()==
+           (offset_case==OFFSET_NATIVE_TIMEOUT || offset_case==OFFSET_LATE_TIMEOUT));
+    assert(acb_offset.ready==(offset_case==OFFSET_OK));
+#endif
     if (offset_case==OFFSET_NO_RETIRE || offset_case==OFFSET_FOREIGN_RETIRE) {
         assert(acb_offset.polls==RESERVE_WAIT_MS/POLL_MS && !acb_offset.retirement.events);
         fixture_offset_complete(offset_command,2,0,true);
@@ -267,7 +286,15 @@ static void exercise_member(const audio_as_sle_qos *qos)
 
 unsigned osal_irq_lock(void) { return 0; }
 void osal_irq_restore(unsigned irq) { assert(!irq); }
-unsigned long osal_msleep(unsigned int ms) { assert(ms == 10); ++clocks; return 0; }
+unsigned long osal_msleep(unsigned int ms)
+{
+    assert(ms == 10);
+    ++clocks;
+#ifdef HI3372_STOCK_ACB_OFFSET_PHASE_CONTROL
+    if (offset_calls && offset_case==OFFSET_LATE_TIMEOUT && clocks==RESERVE_WAIT_MS/POLL_MS+2) fixture_offset_timeout();
+#endif
+    return 0;
+}
 const uint8_t *gle_dm_iso_get_group_info(uint8_t set, uint8_t type)
 {
     return live && set == 8 && type == 0 ? node : NULL;

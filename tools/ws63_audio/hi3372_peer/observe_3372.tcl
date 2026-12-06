@@ -17,7 +17,7 @@ init
 set before [hi3372_mcpu_status]
 echo "BEFORE=$before"
 if {![dict get $before authenticated] || ![dict get $before allrunning]} {error "unexpected prior core state"}
-if {$::env(PEER_STAGE) eq "offset-boot-trace" && $::env(PEER_LAYOUT) eq "stock-acb-offset"} {
+if {$::env(PEER_STAGE) eq "offset-boot-trace" && $::env(PEER_LAYOUT) in {"stock-acb-offset" "stock-acb-offset-phase"}} {
     source [file join [file dirname [info script]] stock_acb_offset_trace.tcl]
     stock_acb_offset_boot_trace
 } elseif {$::env(PEER_STAGE) eq "boot"} {
@@ -194,10 +194,15 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" && $::env(PEER_LAYOUT) eq "stock-a
             dump_image [file join $::env(READOUT) native-controller.bin] 0x600085ac 396
             dump_image [file join $::env(READOUT) native-open.bin] 0x60007ba0 100
             dump_image [file join $::env(READOUT) native-member.bin] 0x60006d54 68
-        } elseif {$::env(PEER_LAYOUT) eq "stock-acb-offset"} {
+        } elseif {$::env(PEER_LAYOUT) in {"stock-acb-offset" "stock-acb-offset-phase"}} {
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100
-            dump_image [file join $::env(READOUT) acb-offset.bin] 0x60006f84 116
+            if {$::env(PEER_LAYOUT) eq "stock-acb-offset-phase"} {
+                lassign {0x60006d4c 0x60006f1c 0x60006dc0} offset sink member
+            } else {
+                lassign {0x60006f84 0x60006ea8 0x60006d4c} offset sink member
+            }
+            dump_image [file join $::env(READOUT) acb-offset.bin] $offset 116
             if {$::env(PEER_STAGE) eq "offset-ipc"} {
                 dump_image [file join $::env(READOUT) tl-functions.bin] 0x60006264 16
                 foreach {direction pointers config ring} {
@@ -219,12 +224,12 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" && $::env(PEER_LAYOUT) eq "stock-a
             dump_image [file join $::env(READOUT) peer-cache.bin] 0x6000fcf8 1732
             dump_image [file join $::env(READOUT) configuration.bin] 0x6000627c 124
             dump_image [file join $::env(READOUT) source-identity.bin] 0x600067e4 92
-            dump_image [file join $::env(READOUT) sink-configuration.bin] 0x60006ea8 84
+            dump_image [file join $::env(READOUT) sink-configuration.bin] $sink 84
             dump_image [file join $::env(READOUT) native-parent.bin] 0x60007c6c 44
             dump_image [file join $::env(READOUT) native-group.bin] 0x60005ec0 68
             dump_image [file join $::env(READOUT) native-controller.bin] 0x60008614 396
             dump_image [file join $::env(READOUT) native-open.bin] 0x60007c08 100
-            dump_image [file join $::env(READOUT) native-member.bin] 0x60006d4c 68
+            dump_image [file join $::env(READOUT) native-member.bin] $member 68
         } elseif {$::env(PEER_LAYOUT) eq "native-member-label"} {
             dump_image [file join $::env(READOUT) native-member-hci.bin] 0x6000aa14 516
             dump_image [file join $::env(READOUT) discovery.bin] 0x6000f118 2252

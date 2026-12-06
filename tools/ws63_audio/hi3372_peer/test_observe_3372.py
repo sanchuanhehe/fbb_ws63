@@ -10,6 +10,16 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def test_stock_phase_timeout_admits_retired_fixture_without_confirming_configuration(self):
+        wire = bytes.fromhex('a10bfc0600050128000000')
+        base = (0x314f4241, 1, 116, 40, 0, 1, 1, 1, 0, 50, 0, 0)
+        for reason, body, expected in ((0x102, '0d000bfc0000', True), (0x102, '0d0007fc0000', False),
+                                       (0, '0d000bfc0000', False)):
+            retired = struct.pack('<IIII12s', 1, reason, 6, 1, bytes.fromhex(body))
+            record = o.native_acb_offset_record(struct.pack('<12I28s28s11sx', *base, bytes(28), retired, wire))
+            self.assertEqual(bool(o.stock_offset_timeout_retired(record)), expected)
+            self.assertFalse(record['confirmed'])
+
     def test_stock_acb_offset_requires_matching_completion_and_native_retirement(self):
         body = bytes.fromhex('0bfc0100')
 

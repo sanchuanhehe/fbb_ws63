@@ -274,6 +274,33 @@ bool hi3372_peer_apply_stock_acb_offset(void)
         osal_msleep(POLL_MS);
     }
 }
+
+#ifdef HI3372_STOCK_ACB_OFFSET_PHASE_CONTROL
+/* The phase-only fixture can observe the radio after native timeout retirement.
+ * The failed HCI result stays intact. The trace must independently prove the
+ * write in this boot before the phase observation can be attributed to it. */
+bool hi3372_peer_stock_acb_offset_phase_retired(void)
+{
+    static const uint8_t timeout_body[]={13,0,0x0b,0xfc,0,0};
+    for (unsigned i=0; i<=RESERVE_WAIT_MS/POLL_MS; ++i) {
+        unsigned irq=osal_irq_lock();
+        const native_command_result *retired=&acb_offset.retirement;
+        const bool request_valid=acb_offset.magic==ACB_OFFSET_MAGIC && !acb_offset.ready && !acb_offset.api_rc &&
+            !acb_offset.conflicts && !acb_offset.ingress.events && acb_offset.queued==1 &&
+            acb_offset.sends==1 && acb_offset.returns==1 && !acb_offset.send_rc;
+        if (!request_valid || retired->events) {
+            const bool timeout_retired=request_valid && !acb_offset_pending && retired->events==1 && retired->present &&
+                retired->reason==0x102 && retired->length==sizeof(timeout_body) &&
+                !memcmp(retired->body,timeout_body,sizeof(timeout_body));
+            osal_irq_restore(irq);
+            return timeout_retired;
+        }
+        osal_irq_restore(irq);
+        if (i<RESERVE_WAIT_MS/POLL_MS) osal_msleep(POLL_MS);
+    }
+    return false;
+}
+#endif
 #endif
 
 uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)

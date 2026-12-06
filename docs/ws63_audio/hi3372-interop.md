@@ -860,6 +860,14 @@ python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 
 目录 `artifacts/ws63-audio/hi3372-acb-offset-early-ap2-20261207{,-r2,-r3}/` 保留三次脚本的结果。成功命中轮的 `offset-boot-trace.log` SHA-256 为 `7f186c62e2612a05bd9b1b913a70de3b9b52a735415922685dcdc6aec95a3b15`。`-r3/ipc-independent.json` 返回 1，预期找不到匹配完成。132 项方格工具测试和 1972 项 WS63 工具测试通过。构建固件未重做。复现时去掉 `--ipc-only` 会复位一次并设置临时执行触发器，需新输出目录。离线用 `hci_mailbox_evidence.py --stock-acb-offset` 比对 `-r3/ipc` 与该目录的 `acb-offset.bin`。证据清单为 `-r3/evidence-index.json`。
 
+#### 参数写入后的隔离 B2 相位对照
+
+在方格 G 对照构建中增加 `--stock-acb-offset-phase-control`。本模式保持原厂 `0xfc0b` 请求、原生完成状态和原来的 G／T 控制协议。Host 只有在本次请求唯一、发送被接受、无匹配入站完成、原节点确实停止引用且退休原因为 `0x0102`、本地错误体为 `0d 00 0b fc 00 00` 时，才进入仅供比较 B2 的扫描。这条路径至多额外等待 500 ms。命令成功位仍为 0，原闭门构建和标准准入语义保留。无退休、外来退休、拒绝和结果冲突继续阻止扫描。
+
+设备沿用方格的原厂签名 BT 和 309 的观察构建。方格签名候选 `14230328a4f1179abb5d08d28d6c36e24b91e01598700be61e5f3f5cdcf9553a`，ELF `f825cebb90b31fcaa43f6e1755f556c6aedfea75a0f2b4f7e54f5b940abbfdab`。P2 部署范围保持 `[0x2d000,0x14b000)`，本次整区预期 `a982dfb39215fad9323666049618dbd70d86db20b794343eb0616522fe32cdde`，恢复包整区 `273d42221f49db11028d02e590414f076b9fa6cbbd27ce9196579557edf0064b`。309 完整读回后只复位，23121301／23121305 和 E310 无操作。方格安装后的启动检查独立保存；两板窗口固定一次 30 s，记录同一启动的蓝牙核实际写入 40、原厂退休及 B0／B2 的父连接身份。两端 PCM 源和 IQ 为 0，失败不重试。
+
+候选 SDK 构建和签名完成。两种 C 构建模式各 22 个 ASan／UBSan 用例通过，133 项方格主机工具通过。原始目录 `artifacts/ws63-audio/hi3372-acb-offset-phase-20261207/` 保存 `build-command.txt`、固件清单、两种部署包、`plan.json`、`run-once.sh` 和冻结 SHA。实板判据仍需分别确认参数写入和合法父窗口。原厂 HCI 完成缺失仍是失败，B2 单项结果不代表双端建立。
+
 ### 同一固定组的标准成员创建对照
 
 已装的 Hi3372 bmic BT 镜像（`79ff4ed4…`）和同 SDK 标准版 BT 镜像（`c970f914…`）都包含标准 `0x2803` DLI 解包描述项，后者的描述项地址为 `0x747e0`。在两份镜像的已映射加载段中未找到字对齐的 `0x00012803`，同样的枚举能定位各自 `0x12812` 的多条处理项。该检索不覆盖 ROM 或运行时生成项。原厂 Host 的单播创建参数选择 0 时发送 `0x2812`。另一分支选择 1 时发送 `0x2816`，固定镜像里对应另一目的类型 `0x5f`，不能把该开关当作标准 `0x2803`。

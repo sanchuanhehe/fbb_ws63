@@ -22,5 +22,8 @@ bool hi3372_peer_iso_incoming_arm(uint32_t generation,uint16_t conn,const audio_
 #ifdef HI3372_STOCK_ACB_OFFSET
 /* One stock setup request after stack enable and before scanning. */
 bool hi3372_peer_apply_stock_acb_offset(void);
+#ifdef HI3372_STOCK_ACB_OFFSET_PHASE_CONTROL
+bool hi3372_peer_stock_acb_offset_phase_retired(void);
+#endif
 #endif
 #endif

@@ -62,8 +62,12 @@ VENDOR_OPEN_CAPTURE_SIGNED = '826e0f2dc2289dc9ee216bff3dad2341e3fccea2a64062e66a
 STOCK_ACB_OFFSET_ELF = 'a2511809f7ff5f610484c06af9939af13577a66ca7efdf31f9a20adac252dc6a'
 STOCK_ACB_OFFSET_SIGNED = '5daa8f32dcb4ef5903d64edd0bf707e2c14d17c8e1275cc1fa1b3ba65f2b0758'
 STOCK_ACB_OFFSET_LAYOUT = 'stock-acb-offset'
+STOCK_ACB_PHASE_ELF = 'f825cebb90b31fcaa43f6e1755f556c6aedfea75a0f2b4f7e54f5b940abbfdab'
+STOCK_ACB_PHASE_SIGNED = '14230328a4f1179abb5d08d28d6c36e24b91e01598700be61e5f3f5cdcf9553a'
+STOCK_ACB_PHASE_LAYOUT = 'stock-acb-offset-phase'
+STOCK_ACB_LAYOUTS = (STOCK_ACB_OFFSET_LAYOUT, STOCK_ACB_PHASE_LAYOUT)
 ISOLATED_ADDRESS_IMAGES = (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLATED_SIGNED,
-                           VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED)
+                           VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_SIGNED)
 NATIVE_OPEN_ELF = 'db7a80a8c99f0dc57162d20fa76865aa622f541c1508c67dedb524151d95ea7e'
 NATIVE_OPEN_SIGNED = '6ea3775c360a6ff93ee5cc596f15506245b2ed60c8075b52cdcc9273fec83e43'
 NATIVE_MEMBER_HCI_ELF = '1b0842e9fc6aafc20abd45d7111ecf9836a2f05fa8a43c361b6c63fc7f3ba056'
@@ -87,7 +91,8 @@ BMIC_CONTROLLER = (ROOT.parent / 'hi3372/headset/interim_binary/socmn2/bt'
 CODE_INFO = slice(0x100, 0x148)
 NATIVE_INCOMING_IMAGES = (NATIVE_INCOMING_SIGNED, NATIVE_INCOMING_PAIR_OWNER_SIGNED)
 NATIVE_MEMBER_LABEL_IMAGES = (NATIVE_MEMBER_LABEL_SIGNED, NATIVE_MEMBER_LABEL_ABI_SIGNED,
-                              NATIVE_MEMBER_STANDARD_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED)
+                              NATIVE_MEMBER_STANDARD_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED,
+                              STOCK_ACB_PHASE_SIGNED)
 NATIVE_MEMBER_TRACE_IMAGES = (NATIVE_MEMBER_HCI_SIGNED, *NATIVE_MEMBER_LABEL_IMAGES)
 NATIVE_OPEN_IMAGES = (NATIVE_OPEN_SIGNED, *NATIVE_MEMBER_TRACE_IMAGES, *NATIVE_INCOMING_IMAGES)
 CONTROLLER_CROSS_IMAGES = (NATIVE_CONTROLLER_CROSS_SIGNED, NATIVE_CONTROLLER_TRANSPORT_SIGNED)
@@ -95,7 +100,7 @@ CONTROLLER_IMAGES = (NATIVE_CONTROLLER_SIGNED, NATIVE_CONTROLLER_WIRE_SIGNED, NA
                      *CONTROLLER_CROSS_IMAGES, NATIVE_CONTROLLER_FIXED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
                      *ISOLATED_ADDRESS_IMAGES, NATIVE_OPEN_SIGNED, *NATIVE_MEMBER_TRACE_IMAGES)
 NATIVE_OPEN_LAYOUTS = ('native-open', 'native-member-hci', 'native-member-label', 'native-member-standard',
-                       STOCK_ACB_OFFSET_LAYOUT)
+                       *STOCK_ACB_LAYOUTS)
 CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result', 'native-controller-transport',
                       'native-controller-fixed', 'standard-controller-fixed', *NATIVE_OPEN_LAYOUTS)
 DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', NATIVE_INCOMING_LAYOUT, *CONTROLLER_LAYOUTS)
@@ -219,6 +224,10 @@ def service_release(elf):
         return ServiceRelease(STOCK_ACB_OFFSET_LAYOUT, STOCK_ACB_OFFSET_SIGNED, 1168656,
             '678e5428e87d4bbbe19c587ab3b4257b5f82f4a563a4375edfd8bc1b1ca8cd50',
             '273d42221f49db11028d02e590414f076b9fa6cbbd27ce9196579557edf0064b', 0x11e000)
+    if identity == STOCK_ACB_PHASE_ELF:
+        return ServiceRelease(STOCK_ACB_PHASE_LAYOUT, STOCK_ACB_PHASE_SIGNED, 1168864,
+            '273d42221f49db11028d02e590414f076b9fa6cbbd27ce9196579557edf0064b',
+            'a982dfb39215fad9323666049618dbd70d86db20b794343eb0616522fe32cdde', 0x11e000)
     raise ValueError('unrecognized services ELF layout')
 
 
@@ -412,6 +421,15 @@ def native_acb_offset_record(data):
     return dict(initialized=True, confirmed=bool(proof and result['ready']), **result)
 
 
+def stock_offset_timeout_retired(record):
+    return (record.get('initialized') and not record['confirmed'] and not record['ready'] and
+            record['api_rc']==record['send_rc']==record['conflicts']==0 and
+            record['queued']==record['sends']==record['returns']==1 and
+            record['wire']=='a10bfc0600050128000000' and not record['ingress']['events'] and
+            record['retirement']==dict(events=1, reason=0x102, length=6,
+                                       prefix='0d000bfc0000', truncated=False))
+
+
 def native_controller_record(data):
     layouts = {108: (1, struct.Struct('<21I23sB')), 136: (2, struct.Struct('<21I23sBI22s2x')),
                192: (3, struct.Struct('<21I23sBI22s2x28s28s')),
@@ -594,7 +612,7 @@ def records_for(layout):
         records.append(('native-incoming',native_incoming_record))
     if layout in NATIVE_OPEN_LAYOUTS[1:]:
         records.append(('native-member-hci', native_member_hci_record))
-    if layout==STOCK_ACB_OFFSET_LAYOUT:
+    if layout in STOCK_ACB_LAYOUTS:
         records.append(('acb-offset', native_acb_offset_record))
     return records
 
@@ -686,10 +704,12 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         check = deployment/'hi3372-boot-records'
         if boot_check:
             check.mkdir(mode=0o700)
-            hashes = (collect_identified_records(check, layout, proof) if layout == STOCK_ACB_OFFSET_LAYOUT
+            hashes = (collect_identified_records(check, layout, proof) if layout in STOCK_ACB_LAYOUTS
                       else collect_records(check, layout))
-            if layout==STOCK_ACB_OFFSET_LAYOUT and not native_acb_offset_record((check/'acb-offset.bin').read_bytes()).get('confirmed'):
-                raise ValueError('stock ACB offset Controller completion and retirement have not been confirmed')
+            if layout in STOCK_ACB_LAYOUTS:
+                offset = native_acb_offset_record((check/'acb-offset.bin').read_bytes())
+                if not offset.get('confirmed') and not (layout == STOCK_ACB_PHASE_LAYOUT and stock_offset_timeout_retired(offset)):
+                    raise ValueError('expected native completion or pinned phase-control timeout retirement')
             if layout in CAPABILITY_LAYOUTS:
                 scan = decode_discovery((check/'discovery.bin').read_bytes())
                 if not all(scan[k] for k in ('completed', 'stack_enabled_callback', 'scan_started_callback',
@@ -733,15 +753,21 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             announced = json.loads(marker.read_text())
             accept_marker(announced, armed, seen)
             state.update(marker=announced, marker_seen_ns=seen, pmu_launch_ns=time.monotonic_ns())
-            with run_debug(out, 'boot', bcpu_status_window=bcpu_status_window) as proc:
+            phase_trial = layout == STOCK_ACB_PHASE_LAYOUT
+            stage = 'offset-boot-trace' if phase_trial else 'boot'
+            with run_debug(out, stage, layout, bcpu_status_window=bcpu_status_window) as proc:
                 end = time.monotonic() + 30
                 while time.monotonic() < end:
                     collect(fd, raw, min(0.2, end - time.monotonic()))
                 state['boot_exit'] = proc.wait(timeout=5)
-            if state['boot_exit'] or 'PEER_STAGE_OK=boot' not in (out/'normal-restart.log').read_text().splitlines():
+            trace_path = out / ('offset-boot-trace.log' if phase_trial else 'normal-restart.log')
+            trace = trace_path.read_bytes()
+            if phase_trial:
+                state['offset_boot_trace_sha256'] = hashlib.sha256(trace).hexdigest()
+            if state['boot_exit'] or f'PEER_STAGE_OK={stage}' not in trace.decode(errors='replace').splitlines():
                 raise RuntimeError('normal PMU boot not confirmed')
         state['record_capture_ns'] = time.monotonic_ns()
-        hashes = (collect_identified_records(out, layout, proof) if layout == STOCK_ACB_OFFSET_LAYOUT
+        hashes = (collect_identified_records(out, layout, proof) if layout in STOCK_ACB_LAYOUTS
                   else collect_records(out, layout))
         state.update(hashes, snapshot_exit=0)
     except Exception as exc:

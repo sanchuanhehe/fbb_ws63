@@ -296,7 +296,11 @@ void hi3372_pcm_peer_init(void)
         hi3372_peer_read_local_features();
 #else
 #ifdef HI3372_STOCK_ACB_OFFSET
-        if (hi3372_peer_apply_stock_acb_offset()) start_seek();
+        bool offset_ready = hi3372_peer_apply_stock_acb_offset();
+#ifdef HI3372_STOCK_ACB_OFFSET_PHASE_CONTROL
+        if (!offset_ready) offset_ready = hi3372_peer_stock_acb_offset_phase_retired();
+#endif
+        if (offset_ready) start_seek();
 #else
         start_seek();
 #endif
