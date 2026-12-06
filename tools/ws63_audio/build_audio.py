@@ -1278,6 +1278,7 @@ def main():
     p.add_argument('--pcm-host-source-claim',action='store_true',help='allow the running Host to consume one prepared current PCM frame after normal receive service')
     p.add_argument('--pcm-host-source-early',action='store_true',help='try the same guarded Host claim immediately after root RX service')
     p.add_argument('--pcm-source-after-llcp',action='store_true',help='retry the same guarded prepared-source claim after LLCP and bounded RX')
+    p.add_argument('--pcm-channel-tail-rx',action='store_true',help='service due held PCM after regular channel work and before public core, preserving the original cutoffs')
     p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: atomic native FIFO-empty RX reason ack and stale notified-wake skip; timeout/bootstrap and all other reasons retained')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
@@ -1372,6 +1373,7 @@ def main():
         allowed.add('pcm_host_source_claim')
         allowed.add('pcm_host_source_early')
         allowed.add('pcm_source_after_llcp')
+        allowed.add('pcm_channel_tail_rx')
         allowed.add('pcm_tx_clock_fallback')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
             p.error('periodic BODY clock experiment requires the paired existing Controller capture+provider')
@@ -1421,6 +1423,8 @@ def main():
         p.error('--pcm-host-source-early requires --pcm-host-source-claim and --pcm-prepared-tx-first')
     if a.pcm_source_after_llcp and not (a.pcm_host_source_early and a.pcm_rx_after_llcp):
         p.error('--pcm-source-after-llcp requires --pcm-host-source-early and --pcm-rx-after-llcp')
+    if a.pcm_channel_tail_rx and not a.pcm_source_after_llcp:
+        p.error('--pcm-channel-tail-rx requires the retained --pcm-source-after-llcp profile')
     if a.pcm_rx_wake_drain and not (a.pcm_body_periodic and a.pcm_relay_source and a.pcm_body_task_service and a.pcm_normal_stop and
             a.native_cancel_source and a.native_event_source and not any((a.pcm_idle_timeout,a.pcm_submit_drain,
             a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
@@ -1870,6 +1874,7 @@ def main():
     env['WS63_AUDIO_PCM_HOST_SOURCE_CLAIM']=str(int(a.pcm_host_source_claim))
     env['WS63_AUDIO_PCM_HOST_SOURCE_EARLY']=str(int(a.pcm_host_source_early))
     env['WS63_AUDIO_PCM_SOURCE_AFTER_LLCP']=str(int(a.pcm_source_after_llcp))
+    env['WS63_AUDIO_PCM_CHANNEL_TAIL_RX']=str(int(a.pcm_channel_tail_rx))
     env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
     env['WS63_AUDIO_PCM_RX_AFTER_LLCP']=str(int(a.pcm_rx_after_llcp))
     env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and a.pcm_idle_timeout))
@@ -2060,6 +2065,8 @@ def main():
         raise RuntimeError('post-LLCP ingress metadata/compiled record mismatch')
     if (b'SOURCE_AFTER_LLCP version=1' in raw.read_bytes())!=a.pcm_source_after_llcp:
         raise RuntimeError('post-LLCP source metadata/compiled record mismatch')
+    if (b'CHANNEL_TAIL_RX version=1' in raw.read_bytes())!=a.pcm_channel_tail_rx:
+        raise RuntimeError('channel tail RX metadata/compiled record mismatch')
     if (b'BODY_CONTROL_SERVICE version=2' in raw.read_bytes())!=a.pcm_body_control_service:
         raise RuntimeError('BODY control-service metadata/compiled record mismatch')
     if (b'PEER_DISCOVERY_BUILD version=1 only=1' in raw.read_bytes())!=(a.peer_discovery and not a.query_responder):
@@ -2560,6 +2567,10 @@ def main():
             from rx_wake_drain_evidence import linked_after_llcp
             (out/'rx-after-llcp-link-audit.json').write_text(json.dumps(
                 linked_after_llcp(disassembly,out,source=a.pcm_source_after_llcp),indent=2)+'\n')
+        if a.pcm_channel_tail_rx:
+            from rx_wake_drain_evidence import linked_channel_tail_rx
+            (out/'channel-tail-rx-link-audit.json').write_text(json.dumps(
+                linked_channel_tail_rx(disassembly,out),indent=2)+'\n')
         if a.pcm_submit_drain:
             from relay_budget_evidence import linked_submit_drain
             (out/'submit-drain-link-audit.json').write_text(json.dumps(linked_submit_drain(disassembly,out),indent=2)+'\n')
@@ -3039,6 +3050,7 @@ def main():
         'pcm_post_flush_held_rx_version':int(a.pcm_source_priority and a.pcm_body_task_service and a.pcm_source_timer),
         'pcm_rx_after_llcp_version':int(a.pcm_rx_after_llcp),
         **({'pcm_source_after_llcp_version':1} if a.pcm_source_after_llcp else {}),
+        **({'pcm_channel_tail_rx_version':1} if a.pcm_channel_tail_rx else {}),
         'pcm_body_control_service_version':2 if a.pcm_body_control_service else 0,
         'pcm_body_task_service_version':1 if a.pcm_body_task_service else 0,
         'pcm_r1_failures_audit':a.pcm_r1_failures,

@@ -116,6 +116,53 @@ def source_after_llcp_observation(data,parent,version):
         exercised=bool(valid and row['runs']),full_acceptance=False)
 
 
+def channel_tail_policy(build):
+    version=build.get('pcm_channel_tail_rx_version',0)
+    if type(version) is not int or version not in (0,1) or version and not source_after_llcp_policy(build):
+        raise ValueError('channel tail RX requires the typed post-LLCP source profile')
+    return version
+
+
+def channel_tail_observation(data,parent,version):
+    tag=b'[AUDIOCTRL] CHANNEL_TAIL_RX '
+    if type(version) is not int or version not in (0,1):
+        raise ValueError('typed channel tail RX revision required')
+    if not version:
+        return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    fields='version parent checks attempts saturated irq'
+    row=_row(data,'CHANNEL_TAIL_RX',fields,'CTRL')
+    valid=bool(data.count(tag)==1 and row and set(row)==set(fields.split())|{'scope'} and
+        all(type(row[k]) is int and 0<=row[k]<2**32 for k in fields.split()) and
+        (row['version'],row['parent'],row['saturated'],row['irq'])==(1,parent,0,0) and
+        row['attempts']<=row['checks'] and row['scope']=='held-receive')
+    return dict(selected=True,record=row,observation_pass=valid,
+                exercised=bool(valid and row['attempts']),full_acceptance=False)
+
+
+def linked_channel_tail_rx(assembly,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    from relay_budget_evidence import _sites
+    control='ws63_audio_control_poll'
+    checkpoint='pcm_channel_tail_rx'
+    endpoint='audio_pcm_endpoint_service_channel_tail'
+    held='audio_service_session_body_held_rx'
+    layout=image_layout(build)
+    selected=selected_functions(layout,assembly,(control,checkpoint,endpoint))
+    calls=lambda fn,target:_sites(selected[fn]['instructions'],target)
+    channel,tail,public=(calls(control,name) for name in
+        ('audio_service_session_channel_poll',checkpoint,'audio_ws63_host_poll'))
+    target,clock,rx=(calls(endpoint,name) for name in ('audio_ws63_host_next_receive','uapi_tcxo_get_us',held))
+    checks=dict(channel_tail_before_public=len(channel)==len(tail)==len(public)==1 and channel[0]<tail[0]<public[0],
+                one_endpoint_pass=len(calls(checkpoint,endpoint))==1,
+                checks_fresh_target_before_held=len(target)==len(clock)==len(rx)==1 and target[0]<clock[0]<rx[0],
+                no_new_ingress_or_public_poll=not any(calls(endpoint,name) for name in
+                    ('audio_ws63_host_poll','audio_service_session_channel_poll_rx_entry',
+                     'audio_service_session_body_task_service','audio_service_session_channel_poll')))
+    if not all(checks.values()):
+        raise ValueError('channel tail RX call witness '+repr(checks))
+    return dict(checks=checks,elf_sha256=layout['elf_sha256'],scope='selected actual call edges',full_acceptance=False)
+
+
 def linked_after_llcp(assembly,build,*,source=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites

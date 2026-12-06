@@ -141,6 +141,33 @@ static void prepared_entry_models(void)
     order=0;source_result=0;expected_host_due=0;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
+static unsigned tail_worker_calls,tail_attempt;
+static audio_result tail_worker_result;
+audio_result audio_pcm_endpoint_service_channel_tail(uint32_t parent,unsigned *attempted)
+{
+    assert(parent==generation && !irq && !depth);
+    ++tail_worker_calls;*attempted=tail_attempt;return tail_worker_result;
+}
+static void channel_tail_models(void)
+{
+    generation=31;stage=8;pcm_attached=1;mailbox.connected=1;mailbox.down=0;stop_requested=0;
+    assert(pcm_channel_tail_rx(AUDIO_E_BUSY)==AUDIO_OK);
+    assert(pcm_channel_tail_rx(AUDIO_E_SECURITY)==AUDIO_OK);
+    stop_requested=1;assert(pcm_channel_tail_rx(AUDIO_OK)==AUDIO_OK);stop_requested=0;
+    mailbox.down=1;assert(pcm_channel_tail_rx(AUDIO_OK)==AUDIO_OK);mailbox.down=0;
+    mailbox.connected=0;assert(pcm_channel_tail_rx(AUDIO_OK)==AUDIO_OK);mailbox.connected=1;
+    stage=99;assert(pcm_channel_tail_rx(AUDIO_OK)==AUDIO_OK);stage=8;
+    pcm_attached=0;assert(pcm_channel_tail_rx(AUDIO_OK)==AUDIO_OK);pcm_attached=1;
+    assert(!tail_worker_calls);
+    assert(pcm_channel_tail_rx(AUDIO_OK)==AUDIO_OK && tail_worker_calls==1);
+    tail_attempt=1;tail_worker_result=AUDIO_E_DATA;
+    assert(pcm_channel_tail_rx(AUDIO_OK)==AUDIO_E_DATA && tail_worker_calls==2);
+    assert(channel_tail_rx.parent==generation && channel_tail_rx.checks==2 && channel_tail_rx.attempts==1);
+    ++generation;tail_attempt=0;tail_worker_result=AUDIO_OK;
+    assert(pcm_channel_tail_rx(AUDIO_OK)==AUDIO_OK && channel_tail_rx.checks==1 && !channel_tail_rx.attempts);
+}
+#endif
 int main(void)
 {
 #ifdef WS63_AUDIO_PCM_PREPARED_TX_FIRST
@@ -151,6 +178,9 @@ int main(void)
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
     post_llcp_source_models();
+#endif
+#ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
+    channel_tail_models();
 #endif
     assert(legacy_control_models()==0);
     unsigned ran=99;order=chosen=0;source_result=flush_result=AUDIO_OK;

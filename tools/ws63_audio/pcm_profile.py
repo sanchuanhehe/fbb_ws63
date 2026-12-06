@@ -29,7 +29,7 @@ TRANSPORT_REVISIONS+=('pcm_core_dispatch_version','native_prepare_sram_version',
 TRANSPORT_REVISIONS+=('pcm_preclaim_trace_version','pcm_preclaim_irq_version')
 TRANSPORT_REVISIONS+=('pcm_source_timer_version','pcm_source_prepare_version','pcm_host_source_claim_version')
 TRANSPORT_REVISIONS+=('pcm_rx_entry_wake_version',)
-TRANSPORT_REVISIONS+=('pcm_rx_after_llcp_version','pcm_source_after_llcp_version')
+TRANSPORT_REVISIONS+=('pcm_rx_after_llcp_version','pcm_source_after_llcp_version','pcm_channel_tail_rx_version')
 TRANSPORT_REVISIONS+=('pcm_post_flush_held_rx_version',)
 TRANSPORT_REVISIONS+=('pcm_body_prepared_view_version',)
 TRANSPORT_REVISIONS+=('pcm_collect_opening_reuse_version',)
@@ -491,10 +491,11 @@ def periodic_body_profile(build):
     if type(channel_fault) is not int or channel_fault not in (0,1) or channel_fault and not core_fault:
         raise ValueError('typed channel-fault diagnostic requires first core-fault owner')
     idle=build.get('pcm_idle_timeout_version',0)
-    from rx_wake_drain_evidence import policy as rx_wake_drain_policy,after_llcp_policy,source_after_llcp_policy
+    from rx_wake_drain_evidence import policy as rx_wake_drain_policy,after_llcp_policy,source_after_llcp_policy,channel_tail_policy
     rx_drain=rx_wake_drain_policy(build)
     after_llcp=after_llcp_policy(build)
     source_after_llcp=source_after_llcp_policy(build)
+    channel_tail=channel_tail_policy(build)
     if type(idle) is not int or idle not in (0,1) or idle and not (radio and relay and prepared and not any((build.get('pcm_defer_source_arm_version',0),publication,tx_copy,internal,build.get('pcm_host_continuation_version',0)))):
         raise ValueError('idle timeout requires isolated prepared PSK4M relay')
     arm_defer=build.get('pcm_defer_source_arm_version',0)
@@ -543,6 +544,7 @@ def periodic_body_profile(build):
         **({'post_flush_held_rx_version':held_rearm} if held_rearm else {}),
         **({'rx_after_llcp_version':after_llcp} if after_llcp else {}),
         **({'source_after_llcp_version':source_after_llcp} if source_after_llcp else {}),
+        **({'channel_tail_rx_version':channel_tail} if channel_tail else {}),
         body_control_service_version=control,**({'rx_wake_drain_version':rx_drain} if rx_drain else {}),
         checked_copy=checked,rx_identity_diag_version=diagnostic,source_duration_ms=duration,
         physical_bound_verified=False,full_acceptance=False)
@@ -800,7 +802,7 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     channel_fault=[b.get('pcm_channel_fault_diag_version',0) for b in expected.values()]
     if len(channel_fault)!=2 or any(type(v) is not int or v not in (0,1) for v in channel_fault) or channel_fault[0]!=channel_fault[1] or channel_fault[0] and not core_fault[0]:
         raise ValueError('paired typed channel-fault diagnostic requires first core-fault owner')
-    from rx_wake_drain_evidence import policy as rx_wake_drain_policy,after_llcp_policy,source_after_llcp_policy
+    from rx_wake_drain_evidence import policy as rx_wake_drain_policy,after_llcp_policy,source_after_llcp_policy,channel_tail_policy
     rx_drain=[rx_wake_drain_policy(b) for b in expected.values()]
     if len(rx_drain)!=2 or rx_drain[0]!=rx_drain[1]:raise ValueError('paired RX wake drain required')
     after_llcp=[after_llcp_policy(b) for b in expected.values()]
@@ -808,6 +810,8 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('paired post-LLCP ingress requires periodic BODY')
     source_after_llcp=[source_after_llcp_policy(b) for b in expected.values()]
     if source_after_llcp[0]!=source_after_llcp[1]:raise ValueError('paired post-LLCP source claim required')
+    channel_tail=[channel_tail_policy(b) for b in expected.values()]
+    if channel_tail[0]!=channel_tail[1]:raise ValueError('paired channel tail RX required')
     idle=[b.get('pcm_idle_timeout_version',0) for b in expected.values()]
     if len(idle)!=2 or any(type(v) is not int or v not in (0,1) for v in idle) or idle[0]!=idle[1] or idle[0] and not periodic_body:
         raise ValueError('idle timeout requires paired explicit periodic owners')

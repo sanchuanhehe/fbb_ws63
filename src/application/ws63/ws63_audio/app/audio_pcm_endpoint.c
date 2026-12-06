@@ -3628,6 +3628,35 @@ __attribute__((noinline)) audio_result audio_pcm_endpoint_rearm_after_flush(uint
     return AUDIO_OK;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
+#ifndef WS63_PCM_HELD_REARM
+#error Channel tail RX requires the existing held RX guard and source timer
+#endif
+audio_result audio_pcm_endpoint_service_channel_tail(uint32_t parent,unsigned *attempted)
+{
+    *attempted=0;
+    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
+    if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
+    if(!parent || parent!=endpoint.parent_generation)return AUDIO_E_STALE;
+    if(endpoint.phase!=STREAM || endpoint.pending || endpoint.fault || endpoint.stop_requested)
+        return AUDIO_OK;
+    uint32_t stream=endpoint.tx.generation;
+    uint64_t due;
+    r=audio_ws63_host_next_receive(stream,&due);
+    if(r==AUDIO_E_BUSY)return AUDIO_OK;
+    if(r!=AUDIO_OK)return r;
+    /* Read after the preemptible query. The real assembler still reads the
+     * current clock at dispatch and applies its original cutoff. */
+    uint64_t now=uapi_tcxo_get_us();
+    if(!now)return AUDIO_E_DATA;
+    if(now<due)return AUDIO_OK;
+    *attempted=1;
+    endpoint.busy=1;
+    r=audio_service_session_body_held_rx(stream);
+    endpoint.busy=0;
+    return r==AUDIO_OK && endpoint.fault?endpoint.fault:r;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
 static __attribute__((noinline)) audio_result endpoint_due_pass(pcm_due_stats *stats)
 {

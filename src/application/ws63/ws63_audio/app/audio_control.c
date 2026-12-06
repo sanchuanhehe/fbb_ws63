@@ -1985,6 +1985,34 @@ static __attribute__((noinline)) int pcm_source_after_llcp(unsigned *ran)
     return result;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
+static struct { uint32_t parent,checks,attempts,saturated; } channel_tail_rx;
+static __attribute__((noinline)) audio_result pcm_channel_tail_rx(audio_result channel_result)
+{
+    if(channel_result!=AUDIO_OK || !pcm_attached || stage!=8)return AUDIO_OK;
+    /* Channel work may have run callbacks. Take a fresh STOP/disconnect
+     * snapshot and have the receive worker revalidate the actual owner. */
+    unsigned key=osal_irq_lock();
+    unsigned live=mailbox.connected && !mailbox.down;
+#ifdef WS63_AUDIO_PCM_RECOVERY
+    live=live && !stop_requested;
+#endif
+    osal_irq_restore(key);
+    if(!live)return AUDIO_OK;
+    if(channel_tail_rx.parent!=generation) {
+        memset(&channel_tail_rx,0,sizeof(channel_tail_rx));channel_tail_rx.parent=generation;
+    }
+    if(channel_tail_rx.checks==UINT32_MAX)channel_tail_rx.saturated=1;
+    else ++channel_tail_rx.checks;
+    unsigned attempted;
+    audio_result r=audio_pcm_endpoint_service_channel_tail(generation,&attempted);
+    if(attempted) {
+        if(channel_tail_rx.attempts==UINT32_MAX)channel_tail_rx.saturated=1;
+        else ++channel_tail_rx.attempts;
+    }
+    return r;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
 #if !defined(WS63_AUDIO_PCM_SOURCE_PRIORITY) || !defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 #error "Source handoff requires the existing source/flush/task-service owner"
@@ -2235,6 +2263,10 @@ void ws63_audio_control_poll(void *unused)
 #endif
 #ifdef WS63_AUDIO_PCM_SESSION
     if(pcm_attached) {
+#ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
+        audio_result held=pcm_channel_tail_rx(channel_poll);
+        if(held!=AUDIO_OK)fail("pcm_channel_tail_rx",(unsigned)held);
+#endif
         WS63_HOST_STAGE(WS63_STAGE_PUBLIC);
         audio_result pcm_poll=audio_ws63_host_poll();
         fault_pool_observation(0);
@@ -2943,6 +2975,10 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
         osal_printk("[AUDIOCTRL] SOURCE_AFTER_LLCP version=1 parent=%u checks=%u runs=%u saturated=%u scope=guarded-host-poll irq=0\r\n",
             generation,source_after_llcp.checks,source_after_llcp.runs,source_after_llcp.saturated);
+#endif
+#ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
+        osal_printk("[AUDIOCTRL] CHANNEL_TAIL_RX version=1 parent=%u checks=%u attempts=%u saturated=%u scope=held-receive irq=0\r\n",
+            channel_tail_rx.parent,channel_tail_rx.checks,channel_tail_rx.attempts,channel_tail_rx.saturated);
 #endif
         ws63_llcp_stats llcp;ws63_native_llcp_get_stats(&llcp);
         osal_printk("[AUDIOCTRL] LLCP_END close=%d destroyed=%u queued=%u submitted=%u received=%u\r\n",close_result,llcp.destroyed,llcp.queued,llcp.submitted,llcp.received);

@@ -456,3 +456,13 @@ G305 有界前缀中，第 76 组在目标前 2015 µs 已入队，前一 Host �
 原始输入在 `artifacts/ws63-audio/control-source-after-llcp-g305-20261206/`。冻结计划、整区读回、`tx-rx-expiry.json`、两角色四轮对比及 `held-tail-opportunity.json` 在 `artifacts/ws63-audio/source-after-llcp-role-swap-20261206/`。使用上一节的回放参数并启用 `--rx-expiry` 生成 `tx-rx-expiry.json`，再分别运行该目录的 `review.py <输出路径>` 与 `review-held-turn.py <输出路径>`。复算只读原试验文件。此次复用既有签名，无新 SDK 构建或 E310 采集，跨端校准和长期验收仍缺。
 
 退场静止资源、CPU 恢复、应用整区及运行 SRAM／TCM、策略和分派读回均通过。G305 应用整区 SHA-256 为 `b77d44d1ba0d8cabcaac59dd86adcf22387c6391299340415c90a9b4f78bfe5f`，T301 为 `d0f1a4b571eb9891025b3b40c5e2f13c8009b1d92e32d7e5a556f838ff27e927`。实测 Host 栈峰值 3656／3960 B，无越界记录。当前保留 G305／T301 候选及写前恢复包。原观察器重放和两份对比复算均逐字节一致。证据索引 251／251 项匹配，SHA-256 `fc30e141c42a1e01aa2232f01b5acd02ec99cab5b0982d959375c205cc4b94b1`。
+
+### 普通通道返回后优先交付已持有的帧
+
+在 `--pcm-source-after-llcp` 的原配置上增加 `--pcm-channel-tail-rx` 作为同角色对照。仅在正常通道工作成功、当前父连接还活跃且无 STOP 请求时进入检查。endpoint 复核所属 Host 任务、父代次及当前流状态，查询同一重组器的最早交付目标，再读本地时钟。目标已到时调用已有 `audio_service_session_body_held_rx()`。原函数重新验证父连接、STOP、原生通道、安全和无线状态，使用原定 `r1` 和本地 2 ms 截止，将有效帧交给既有任务回调。空槽、未来目标或未活跃状态返回常规流程。这个入口不读取新的原生描述符、不进行 TX 提交、不改变绝对源和播放时间轴。
+
+`CHANNEL_TAIL_RX` 只在正常退场后报告该父连接的检查和尝试数。尝试计数包括被原守卫挡住、过期或不完整的工作。是否实际交付仍由正式回调、内容校验与数字消费分别证明。
+
+1753 项 Clang ASan／UBSan 主机用例和 1930 项工具测试通过。endpoint 用例注入目标前 13 µs 和目标后 258 µs 的边界，校验同一目标只消费一次、STOP／旧父代次／ISR 被拒，来源和定时器保持原状态。该用例的时钟和底层 held pass 采用夹具。已有原生 FIFO／重组／正式回调组合用例验证复用的 held pass，包括任务 STOP 和不借取后续原生缓存。主机完整重现使用 `python3 tools/ws63_audio/test_host.py <新目录名> --sanitize`。
+
+两张 SDK 候选从 `build-source-after-llcp-node{1,2}-20261206/driver-command.json` 复用既有参数，修改输出目录名并追加该开关。两张 ELF 的 `channel-tail-rx-link-audit.json` 四项检查均通过。SDK 静态结果、签名和原始构建日志分别保存在 `artifacts/ws63-audio/build-channel-tail-rx-node{1,2}-20261206/`。节点 1 签名 SHA-256 为 `d11516ef6ddf82df368b80a1bf96c3400dc680f86a59f7963ba59f198931e10d`，节点 2 为 `7d3e759dd35316ab58013adbd40296aad80d9412132b976e36d04d08bc1059cb`。候选保持 320 B／10 ms、60 ms 缓存、原收发时隙和 2 个原生 credit。

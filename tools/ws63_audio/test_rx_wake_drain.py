@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from rx_wake_drain_evidence import (after_llcp_observation,after_llcp_policy,observation,policy,
+                                    channel_tail_observation,channel_tail_policy,
                                     source_after_llcp_observation,source_after_llcp_policy)
 from pcm_profile import coordinator_revisions,periodic_body_profile,periodic_body_capture_profile
 
@@ -24,6 +25,27 @@ def build(node=1):
 
 
 class RXWakeDrain(unittest.TestCase):
+    def test_channel_tail_preserves_build_selection_and_counts_attempts(self):
+        selected=dict(build(),pcm_rx_after_llcp_version=1,pcm_source_timer_version=3,
+                      pcm_host_source_early_version=1,pcm_source_after_llcp_version=1,
+                      pcm_channel_tail_rx_version=1)
+        # control_campaign carries this field explicitly before the revisions.
+        projected=coordinator_revisions(selected)|{'pcm_rx_wake_drain_version':1}
+        self.assertEqual(channel_tail_policy(projected),1)
+        self.assertEqual(periodic_body_profile(selected)['channel_tail_rx_version'],1)
+        for key,value in (('pcm_host_source_early_version',0),('pcm_channel_tail_rx_version',True)):
+            with self.assertRaises(ValueError):channel_tail_policy(selected|{key:value})
+        row=(b'[AUDIOCTRL] CHANNEL_TAIL_RX version=1 parent=9 checks=30 attempts=7 saturated=0 '
+             b'scope=held-receive irq=0\n')
+        result=channel_tail_observation(row,9,1)
+        self.assertTrue(result['observation_pass'] and result['exercised'])
+        self.assertFalse(result['full_acceptance'])
+        self.assertFalse(channel_tail_observation(row.replace(b'attempts=7',b'attempts=0'),9,1)['exercised'])
+        for wrong in (b'',row+row,row.replace(b'attempts=7',b'attempts=31'),
+                      row.replace(b'parent=9',b'parent=8'),row.replace(b'irq=0',b'irq=1')):
+            self.assertFalse(channel_tail_observation(wrong,9,1)['observation_pass'])
+        self.assertFalse(channel_tail_observation(row,9,0)['observation_pass'])
+
     def test_after_llcp_source_is_an_explicit_host_checkpoint(self):
         selected=dict(build(),pcm_rx_after_llcp_version=1,pcm_source_timer_version=3,
                       pcm_host_source_early_version=1,pcm_source_after_llcp_version=1)

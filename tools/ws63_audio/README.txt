@@ -175,6 +175,11 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
   priority polls after retirement. The paired observer validates scope and
   counts. Build and analysis do not access the boards. Deployment uses the
   separately frozen application-range preflight, flash and control trial.
+  Add --pcm-channel-tail-rx to that same source profile to check the held
+  receive target after the normal channel poll and before the public core.
+  Only due work enters the existing held-RX guard. The signed image audit
+  checks ordering and the call to that guard. CHANNEL_TAIL_RX records attempts
+  after retirement. Formal callbacks and sink records carry delivery evidence.
   Source/RAM owner and the next exact-parameter hardware gate are documented in
   docs/ws63_audio/source-host-job-budget.md. Prior inactive-module result below
   remains historical; full1667 model success is not SDK/radio acceptance.

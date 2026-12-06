@@ -1253,6 +1253,12 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         source=source_after_llcp_observation(data,parent,source_after_llcp)
         result['source_after_llcp']=source
         result['checks']['selected_post_LLCP_source']=source['observation_pass']
+    channel_tail=profile.get('channel_tail_rx_version',0)
+    if channel_tail or b'[AUDIOCTRL] CHANNEL_TAIL_RX ' in data:
+        from rx_wake_drain_evidence import channel_tail_observation
+        tail=channel_tail_observation(data,parent,channel_tail)
+        result['channel_tail_rx']=tail
+        result['checks']['selected_channel_tail_rx']=tail['observation_pass']
     priority=source_priority_observation(data,parent,generation,profile['source_priority_version'])
     result['source_priority']=priority;result['checks']['selected_source_priority']=priority['observation_pass']
     from parameter_evidence import post_flush_rearm_observation

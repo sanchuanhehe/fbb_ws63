@@ -82,6 +82,26 @@ int main(void)
         assert(audio_pcm_endpoint_rearm_after_flush(attached_parent)==AUDIO_OK);
 #endif
         assert(deadline_due==receive_due && transmissions==6 && endpoint.origin==origin && endpoint.next==6);
+#ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
+        /* The channel traversal saw a future target. By the boundary before
+         * public core it is due. No source or timer changes in this pass. */
+        unsigned attempted=99,held_initial=held_passes,arms_initial=deadline_at_calls;
+        clock_us=receive_due-13u;
+        assert(audio_pcm_endpoint_service_channel_tail(attached_parent,&attempted)==AUDIO_OK && !attempted);
+        clock_us=receive_due+258u;
+        assert(audio_pcm_endpoint_service_channel_tail(attached_parent+1u,&attempted)==AUDIO_E_STALE && !attempted);
+        irq=1;
+        assert(audio_pcm_endpoint_service_channel_tail(attached_parent,&attempted)==AUDIO_E_CONTEXT && !attempted);
+        irq=0;
+        endpoint.stop_requested=1;
+        assert(audio_pcm_endpoint_service_channel_tail(attached_parent,&attempted)==AUDIO_OK && !attempted);
+        endpoint.stop_requested=0;
+        assert(audio_pcm_endpoint_service_channel_tail(attached_parent,&attempted)==AUDIO_OK && attempted==1);
+        assert(audio_pcm_endpoint_service_channel_tail(attached_parent,&attempted)==AUDIO_OK && !attempted);
+        assert(!receive_due && held_passes==held_initial+1 && deadline_at_calls==arms_initial &&
+            transmissions==6 && endpoint.origin==origin && endpoint.next==6);
+        receive_due=clock_us+1000u;
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
         unsigned held_before=held_passes;
         clock_us=receive_due; /* After flush, before the existing wake is selected. */

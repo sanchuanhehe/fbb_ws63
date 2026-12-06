@@ -3983,7 +3983,8 @@ foreach(body_endpoint_mode plain secure)
         WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SOURCE_JOBS=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1
         WS63_AUDIO_PCM_BODY_TASK_SERVICE=1 WS63_AUDIO_PCM_SOURCE_PRIORITY=1)
     if(body_endpoint_mode STREQUAL "secure")
-        target_compile_definitions(${body_endpoint_target} PRIVATE WS63_AUDIO_PCM_SECURE=1 WS63_AUDIO_PCM_SOURCE_TIMER=1)
+        target_compile_definitions(${body_endpoint_target} PRIVATE WS63_AUDIO_PCM_SECURE=1 WS63_AUDIO_PCM_SOURCE_TIMER=1
+            WS63_AUDIO_PCM_CHANNEL_TAIL_RX=1)
     endif()
     target_link_libraries(${body_endpoint_target} PRIVATE ws63_audio_body_periodic_${body_endpoint_mode}_core)
     target_compile_options(${body_endpoint_target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
@@ -4215,7 +4216,8 @@ target_link_libraries(${prepared_target} PRIVATE ws63_audio_core)
 endforeach()
 target_compile_definitions(test_control_early_host_source PRIVATE WS63_AUDIO_PCM_HOST_SOURCE_EARLY=1 WS63_AUDIO_PCM_HOST_SOURCE_CLAIM=1)
 target_compile_definitions(test_control_post_llcp_source PRIVATE WS63_AUDIO_PCM_HOST_SOURCE_EARLY=1
-    WS63_AUDIO_PCM_HOST_SOURCE_CLAIM=1 WS63_AUDIO_PCM_SOURCE_AFTER_LLCP=1 WS63_AUDIO_PCM_RX_AFTER_LLCP=1)
+    WS63_AUDIO_PCM_HOST_SOURCE_CLAIM=1 WS63_AUDIO_PCM_SOURCE_AFTER_LLCP=1 WS63_AUDIO_PCM_RX_AFTER_LLCP=1
+    WS63_AUDIO_PCM_CHANNEL_TAIL_RX=1)
 add_test(NAME prepared_TX_actual_control_entry_order COMMAND test_control_prepared_source)
 add_test(NAME early_Host_claim_actual_control_entry_order COMMAND test_control_early_host_source)
 add_test(NAME post_LLCP_Host_claim_existing_slot COMMAND test_control_post_llcp_source)

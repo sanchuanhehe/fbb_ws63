@@ -73,6 +73,11 @@ int audio_pcm_endpoint_handoff_ready(uint32_t parent_generation);
  * rearming. No new ingress, source generation or axis change. */
 audio_result audio_pcm_endpoint_rearm_after_flush(uint32_t parent_generation);
 #endif
+#ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
+/* At the end of normal channel work on the owning Host, before public-core
+ * work. One existing held-RX pass, with ordinary due and retirement guards. */
+audio_result audio_pcm_endpoint_service_channel_tail(uint32_t parent_generation,unsigned *attempted);
+#endif
 #ifdef WS63_AUDIO_PCM_DUE_SERVICE
 /* One bounded owning-Host due pass. Rechecks normal
  * session/security/lifecycle paths before servicing an already due RX, then
