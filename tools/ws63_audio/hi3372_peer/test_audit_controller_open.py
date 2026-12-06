@@ -75,6 +75,21 @@ class ControllerOpenAuditTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     audit.inspect_bmic_hci_ingress(MappedImage(altered), group)
 
+    def test_pinned_bmic_acb_offset_requires_descriptor_selector_store_and_reply(self):
+        sdk, variant, pin, _ = audit.PROFILES['bmic']
+        path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        if not path.is_file() or audit.sha(data := path.read_bytes()) != pin:
+            self.skipTest('pinned bmic firmware fixture is unavailable')
+        image = MappedImage(data)
+        report = audit.inspect_bmic_acb_offset(image)
+        self.assertEqual((report['opcode'], report['owner'], report['internal_message']), (0xfc0b, 0x21, 0x1fc0b))
+        self.assertEqual((report['selector'], report['value_address'], report['rom_reply']), (1, 0x100b0, 0xde9aa))
+        for address in (0x75080, 0x8ff8, 0x9000, 0x4d8a4, 0x5c874, 0x5c908):
+            with self.subTest(address=hex(address)), self.assertRaises(ValueError):
+                altered = bytearray(data)
+                altered[image.file_offset(address, 1)] ^= 1
+                audit.inspect_bmic_acb_offset(MappedImage(altered))
+
     def test_pinned_bmic_b0_precedes_b2_context_use(self):
         sdk, variant, pin, _ = audit.PROFILES['bmic']
         path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'

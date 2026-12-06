@@ -815,6 +815,31 @@ WS63 工具测试通过，上一阶段两份诊断记录与首轮失败分别可
 | 轮次 | 一次方格启动回执，无重试。门槛通过后最多一次 30 s 控制观察，PCM 源及 IQ 均为 0。 |
 
 原始目录 `artifacts/ws63-audio/hi3372-acb-offset-control-20261207/`。`build-command-r2.txt` 保存 SDK 构建命令，`candidate-r2/manifest.json` 保存参与文件哈希。`verified-pack/manifest.json` 保存离线安装及恢复包的校验值，`plan.json` 与 `run-once.sh` 保存预定试验。主机用例在 `host-c-tests-final.log` 与 `host-python-final.log`。构建和本地测试结果仅覆盖 SDK 链接、固件身份及回执判定逻辑。
+
+#### ACB 参数实板回执与双向 IPC 定位
+
+以 `bec4c2494` 对应的方格候选执行一次单板启动试验。P2 确认写前、写后各 1,171,456 B，写后整区为 `273d42221f49db11028d02e590414f076b9fa6cbbd27ce9196579557edf0064b`，正常复位收到回执。短暂停核取证时，两份 72 B ACPU／BT 代码信息均匹配，读取后主核恢复运行。309 只读回 1,626,112 B，SHA-256 为 `3d1f0c0d1b14440d8af27587fbb1e34fef69e532ffed7b8cf76280e3f1c3d43b`，读取前后均确认运行。
+
+| 层次 | 实测或可复核结果 |
+|---|---|
+| 方格 Host | `sle_set_acb_offset(40)` 返回 0。原厂节点下交和 A1 传输各一次，传输返回 0，完整帧为 `a1 0b fc 06 00 05 01 28 00 00 00`。匹配 Controller 入站事件 0。原厂 `gle_hci_command_rtx` 的 `+0x70..+0xca` 构造本地错误 13、长度 6 并以原因 `0x0102` 清退。本轮清退载荷为 `0d 00 0b fc 00 00`，扫描门保持关闭。 |
+| 同一次启动的就地 IPC 取证 | 两方向的通道 1 环头均前后稳定，读写游标为正向 `102/102`、反向 `205/205`。匹配的 A1 只在正向偏移 87 出现一次，蓝牙核读游标已越过整条记录。蓝牙核后续解包和动作执行未观察。 |
+| 反向有限后缀 | 共 10 条可追溯消息。没有匹配 `0xfc0b` 的 Status 或 Complete。尾部偏移 189 是 A2 event 2、长度 3、正文 `00 d7 01`。正文只有三字节，当前无法归属到 `0xfc0b` 事务或取得该命令的状态。读取邮箱后确认主核重新运行，原 HCI 记录逐字节一致。 |
+| 签名 Controller 静态路径 | 描述项 `0x75080` 的 owner 为 `0x21`，解包入口 `0x4d88c` 先取首字节，再按其给出的长度取后续内容。打包值 `0x0105` 在当前候选对应独立的长度 `0x05` 和选择项 `0x01`。`0x8ff8` 的 `0x1fc0b` 动作条目指向 `0x5c8ce`。选择项 1 的条目 `0x9000` 指向 `0x5c856`，静态指令在 `0x5c874` 写蓝牙核地址 `0x100b0`。动作的 `0x5c908` 调用 ROM `hci_comm_send_evt_msg`，类型参数为 `0x30002`。这些入口的实际命中、写入值及回传封装仍待同事务验证。 |
+| 蓝牙核退场状态 | 另一次无重启、无触发器的只读尝试在 AP2 `DMSTATUS=0` 时退出，未暂停蓝牙核，也未读到参数字。工作镜像留在方格板，启动门仍关闭。 |
+
+本轮方格只执行一次 offset 命令，没有进入配对观察。新 B2、`0x2810`、B4、两板 READY／RELEASE、PCM 正式回调、实际源时长及 IQ 均为 0；未改变 309 父窗口准入。下一次隔离取证应趁 AP2 可用时以同一消息身份跟踪 `0x4d88c` 解包、`0x5c874` 写入及 `0x5c908` 回传，核对反向原始包。有真实配置生效证据后才比较 B2 相位。原厂 `0x2811` 的历史组配置与清退证据继续独立有效。
+
+129 项方格工具测试通过。候选 SDK 构建、18 项 sanitizer C 用例和 1972 项 WS63 工具测试沿用本轮原记录。上一次控制及原厂方式 1 邮箱报告逐字节重放一致。新增判读命令如下。邮箱判读预期退出 1，并保留原始反向 A2 记录。原件及固件身份见 `evidence-index.json`。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+p=tools/ws63_audio/hi3372_peer
+d=artifacts/ws63-audio/hi3372-acb-offset-control-20261207
+python3 "$p/audit_controller_open.py" --bmic-acb-offset-dispatch --livemic-acb-offset
+python3 "$p/hci_mailbox_evidence.py" --stock-acb-offset "$d/retired-ipc" "$d/retired-ipc" "$d/hi3372-boot-records/acb-offset.bin"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
 126 项 Hi3372、1972 项 WS63 工具测试和 128 项证据哈希均通过，三份历史判读逐字节一致。
 
 ### 同一固定组的标准成员创建对照

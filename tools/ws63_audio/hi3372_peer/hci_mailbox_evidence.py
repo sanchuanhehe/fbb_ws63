@@ -6,7 +6,7 @@ import json
 import struct
 from pathlib import Path
 
-from observe_3372 import native_controller_record
+from observe_3372 import native_acb_offset_record, native_controller_record
 
 
 HEADER = struct.Struct('<BBBBHHI')
@@ -19,6 +19,7 @@ VENDOR_MODE_OFFSET = 8
 # btsdk_tl_send_data_test in the pinned standard and vendor ACPU ELFs.
 STANDARD_TRANSPORT = 0x700d5f18
 VENDOR_TRANSPORT = 0x700d5e80
+STOCK_OFFSET_TRANSPORT = 0x700d6a70
 
 
 def sha(data):
@@ -79,19 +80,27 @@ def reply_packet(data):
 
 
 def group_reply(data, opcode):
-    if not reply_packet(data):
-        return None
-    start = reply_offset(data)
-    if len(data) - start < 9 or data[start] != 0xa2:
-        return None
-    event, size, actual, credit, status = struct.unpack_from('<HHHBB', data, start + 1)
-    if size == len(data) - start - 5 and event in (1, 2) and opcode == actual:
-        return dict(event=event, credit=credit, status=status, length=size)
+    envelope = reply_envelope(data)
+    if envelope is not None:
+        event, body = envelope
+        if len(body) >= 4 and event in (1, 2) and opcode == int.from_bytes(body[:2], 'little'):
+            return dict(event=event, credit=body[2], status=body[3], length=len(body))
     return None
 
 
 def reply_offset(data):
     return 4 + int.from_bytes(data[2:4], 'little')
+
+
+def reply_envelope(data):
+    if not reply_packet(data):
+        return None
+    start = reply_offset(data)
+    if len(data) - start < 5 or data[start] != 0xa2:
+        return None
+    event, size = struct.unpack_from('<HH', data, start + 1)
+    body = data[start + 5:]
+    return (event, body) if size == len(body) else None
 
 
 def capture(directory, direction):
@@ -234,12 +243,51 @@ def compare_fixed_mode1(standard, vendor):
                 standard=reference, vendor=control)
 
 
+def inspect_stock_offset(tx_dir, rx_dir, reference):
+    record = native_acb_offset_record(reference)
+    if not record.get('initialized'):
+        raise ValueError('missing stock ACB offset snapshot')
+    expected = attributed_command(dict(calls=record['sends'], returns=record['returns'], status=record['send_rc'],
+                                      truncated=False, length=11, wire=record['wire']))
+    if expected != bytes.fromhex('a10bfc0600050128000000'):
+        raise ValueError('unexpected stock ACB offset request')
+    for name in ('acpu', 'bt'):
+        filename = f'{name}-expected-code-info.bin'
+        if (tx_dir / filename).read_bytes() != (rx_dir / filename).read_bytes():
+            raise ValueError(f'{name} code identity differs between ring captures')
+    for directory in (tx_dir, rx_dir):
+        if (directory / 'acb-offset.bin').read_bytes() != reference:
+            raise ValueError('live ACB offset record differs from the frozen reference')
+        slots = (directory / 'tl-functions.bin').read_bytes()
+        if len(slots) != 16 or struct.unpack_from('<I', slots, 12)[0] != STOCK_OFFSET_TRANSPORT:
+            raise ValueError('unexpected linked ACB offset Host transport')
+    tx, tx_identity = capture(tx_dir, 'tx')
+    rx, rx_identity = capture(rx_dir, 'rx')
+    retired = tx.retired_suffix(send_packet)
+    rx_packets = {offset: rx.packet(offset)[0] for offset in rx.retired_suffix(reply_packet)}
+    result = vendor_exchange(tx, retired, rx_packets, dict(offset_ingress=record['ingress'],
+                             offset_result=record['retirement']), 'offset', 0xfc0b, expected)
+    result['confirmed'] = result['confirmed'] and record['confirmed']
+    envelopes = []
+    for offset, packet in rx_packets.items():
+        envelope = reply_envelope(packet)
+        if envelope is not None:
+            event, body = envelope
+            envelopes.append(dict(offset=offset, event=event, body=body.hex()))
+    return dict(**result, record_sha256=sha(reference), tx=tx_identity, rx=rx_identity,
+                tx_peer_cursor_past_unique_match=len(result['tx_candidates']) == len(result['tx_retired_matches']) == 1,
+                tx_retired_suffix_records=len(retired), rx_retired_suffix_records=len(rx_packets),
+                rx_a2_envelopes=envelopes, rx_complete_transaction_history=False)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('tx_capture', type=Path)
     parser.add_argument('rx_capture', type=Path)
     parser.add_argument('retired_hci', type=Path)
-    parser.add_argument('--vendor-fixed', action='store_true', help='correlate vendor configure and remove')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--vendor-fixed', action='store_true', help='correlate vendor configure and remove')
+    mode.add_argument('--stock-acb-offset', action='store_true', help='correlate the stock offset and raw reply envelopes')
     parser.add_argument('--against-standard', type=Path, nargs=3, metavar=('TX', 'RX', 'HCI'),
                         help='compare the vendor control with a captured standard mode-1 trial')
     args = parser.parse_args()
@@ -249,10 +297,14 @@ if __name__ == '__main__':
         tx, rx, hci = args.against_standard
         evidence = compare_fixed_mode1((tx, rx, hci.read_bytes()),
                                        (args.tx_capture, args.rx_capture, args.retired_hci.read_bytes()))
+    elif args.stock_acb_offset:
+        evidence = inspect_stock_offset(args.tx_capture, args.rx_capture, args.retired_hci.read_bytes())
     else:
         evidence = inspect(args.tx_capture, args.rx_capture, args.retired_hci.read_bytes(),
                            vendor_fixed=args.vendor_fixed)
     print(json.dumps(evidence, indent=2))
     if args.vendor_fixed and not evidence.get('comparison_confirmed' if args.against_standard else
                                               'vendor_transport_confirmed'):
+        raise SystemExit(1)
+    if args.stock_acb_offset and not evidence['confirmed']:
         raise SystemExit(1)

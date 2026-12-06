@@ -358,6 +358,39 @@ def inspect_bmic_hci_ingress(image, group):
                 group_selector=0x52228, unpack_call=0x4e2d2, rom_handoff=0x90010, commands=routes)
 
 
+def inspect_bmic_acb_offset(image):
+    """Audit the stock 0xfc0b descriptor and the possible Controller write/reply."""
+    opcode = 0xfc0b
+    families = struct.iter_unpack('<IHH', image.read(0x75198, 11 * 8))
+    if [row for row in families if row[2] == opcode >> 10] != [(0x75080, 14, 0x3f)]:
+        raise ValueError('unverified bmic vendor command family')
+    rows = struct.iter_unpack('<HHHHIII', image.read(0x75080, 14 * 20))
+    matches = [(i, row) for i, row in enumerate(rows) if row[0] == opcode]
+    if matches != [(0, (opcode, 0x100, 0x21, 0x100, 3, 0x4d88c, 0x4d8d4))]:
+        raise ValueError('unverified bmic ACB offset descriptor')
+    if struct.unpack('<IIII', image.read(0x8ff8, 16)) != (0x1fc0b, 0x5c8ce, 1, 0x5c856):
+        raise ValueError('unverified bmic ACB offset action and selector rows')
+    witnesses = {
+        0x4d8a4: '03c90400ce94a29928004c00054722c22686ce86953e01c5',
+        0x5c874: '2328d60a93053589',
+        0x5c894: '83450500d4a06392850213050500a6855441228582962a86c8a0',
+        0x5c8d0: '03499501aa8413056010ef30e36c05c9',
+        0x5c8e4: '13868401c840a285a30224010e102aa04a85413f',
+        0x5c8f8: '944437052200b705030022867d158905ef20280a',
+    }
+    for address, encoding in witnesses.items():
+        code = bytes.fromhex(encoding)
+        if image.read(address, len(code)) != code:
+            raise ValueError(f'unverified bmic ACB offset instruction at {address:#x}')
+    reply_call = 0x5c908
+    reply = jump_target(reply_call, struct.unpack('<I', image.read(reply_call, 4))[0], link=1)
+    return dict(opcode=opcode, descriptor=0x75080, owner=0x21, unpack=0x4d88c,
+                action_row=0x8ff8, internal_message=0x1fc0b, handler=0x5c8ce,
+                selector_row=0x9000, selector=1, setter=0x5c856,
+                value_store=0x5c874, value_address=0x100b0,
+                reply_call=reply_call, rom_reply=reply, reply_kind=0x30002)
+
+
 def compare_feature_snapshot(snapshot, bmic_image):
     """Decode an archived physical 0x0403 completion with its BT identity witness."""
     receipt = json.loads((snapshot / 'result.json').read_text())
@@ -745,6 +778,8 @@ def main():
                    help='audit the paired SDK Host completion functions with ar and llvm-objdump')
     p.add_argument('--livemic-acb-offset', action='store_true',
                    help='audit the stock RX role ACB offset setup and parameter packing')
+    p.add_argument('--bmic-acb-offset-dispatch', action='store_true',
+                   help='audit the pinned bmic vendor descriptor and ACB offset action')
     args = p.parse_args()
     try:
         names = ('bmic','standard','xts') if args.include_xts else ('bmic','standard')
@@ -754,6 +789,11 @@ def main():
             report['host_group_completion'] = {name: audit_host_profile(args.sdk_root.resolve(), name) for name in names}
         if args.livemic_acb_offset:
             report['livemic_acb_offset'] = audit_livemic_acb_offset(args.sdk_root.resolve())
+        if args.bmic_acb_offset_dispatch:
+            bmic = Path(profiles['bmic']['image']).read_bytes()
+            if sha(bmic) != HI3372_CONTROLLER_PIN:
+                raise ValueError('unexpected bmic image for ACB offset audit')
+            report['bmic_acb_offset_dispatch'] = inspect_bmic_acb_offset(MappedImage(bmic))
         if args.feature_snapshot:
             bmic = Path(profiles['bmic']['image']).read_bytes()
             runtime = compare_feature_snapshot(args.feature_snapshot, bmic)

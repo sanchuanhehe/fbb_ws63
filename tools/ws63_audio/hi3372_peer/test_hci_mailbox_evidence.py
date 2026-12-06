@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from hci_mailbox_evidence import (ELEMENT, HEADER, Mailbox, RING_BYTES, compare_fixed_mode1, group_reply,
-                                  reply_packet, send_packet, vendor_exchange)
+                                  reply_envelope, reply_packet, send_packet, vendor_exchange)
 
 
 CAPACITY = RING_BYTES - HEADER.size
@@ -56,6 +56,13 @@ class HciMailboxTest(unittest.TestCase):
     def test_invalid_empty_cursor(self):
         with self.assertRaisesRegex(ValueError, 'invalid mailbox'):
             fixture(3, 4, 1)
+
+    def test_short_a2_remains_observable_without_counting_as_command_completion(self):
+        message = bytes.fromhex('08000000a20200030000d701')
+        self.assertEqual(reply_envelope(message), (2, bytes.fromhex('00d701')))
+        self.assertIsNone(group_reply(message, 0xfc0b))
+        self.assertIsNone(group_reply(message, 0xd700))
+        self.assertIsNone(reply_envelope(message[:-1]))
 
     def test_vendor_delete_requires_unique_retired_command_and_equal_raw_completion(self):
         command = bytes.fromhex('a10428010008')
