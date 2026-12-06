@@ -9530,6 +9530,13 @@ offsets. Mixed failure populations retain separate result/stage totals rather
 than guessing a joint count. Unmeasured residency stays null. The command
 reads files and creates only the requested JSON. It does not open devices,
 flash or reset. Use the same source-distribution tests below.
+Add --rx-expiry --replay-current to reconcile admission, late dispatch and
+incomplete dispatch across the two STOP populations. For the saved RX prefix,
+the command reports the first recorded admission boundary at or past conditional
+r1, and the stage containing the local dispatch cutoff when marker identity
+and coverage are complete. A previous Host exit does not identify the task
+that handled the publication. Only a timer with the matching stream and target
+supplies an arm offset. The original quality verdict remains intact.
 Dependencies: Python3,the existing BODY evidence modules and their pinned local
 wire-codec read-only dependencies. Inputs are an existing source-distribution1
 campaign,its raw UART/build inputs,frozen observer copies and original result.

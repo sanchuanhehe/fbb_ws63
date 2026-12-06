@@ -6,7 +6,8 @@ from pathlib import Path
 import tempfile
 from unittest.mock import patch
 from source_distribution_evidence import (observation,policy,critical_path,preclaim_observation,irq_custody,
-                                          body_preparation_observation,tx_expiry_observation)
+                                          body_preparation_observation,tx_expiry_observation,
+                                          rx_admission_crossing,rx_expiry_observation)
 from pcm_profile import periodic_body_capture_profile
 from test_source_handoff import selected
 
@@ -60,6 +61,64 @@ class BodyPreparationTests(unittest.TestCase):
         for raw in (good,good+late+late,good+late.replace(b'ticket=6',b'ticket=5'),
                     good+late.replace(b'prepared_us=400',b'prepared_us=601')):
             self.assertFalse(body_preparation_observation(raw,timing)['observation_pass'])
+
+
+class RxExpiryTests(unittest.TestCase):
+    def admission(self):
+        identity=dict(slot=0,parent=7,generation=1,epoch=3,ordinal=2)
+        record=dict(identity,enqueue_before_us=800,enqueue_after_us=806,dequeued_us=1240,
+                    preproject_us=1270,projected_us=1430,time_valid=1)
+        post=dict(previous_exit_us=1100,host_enter_us=1170,post=6)
+        return dict(record=record,host_post_context=post,group=34,target_us=1000,decision_us=1432,
+                    cutoff_us=3000,queue_wait_min_us=434,queue_wait_max_us=440)
+
+    def test_first_saved_boundary_includes_equality_and_publish_bracket(self):
+        row=self.admission()
+        for target,boundary in ((800,'publication_begin'),(805,'publication_end'),
+                                (1000,'previous_host_exit'),(1120,'host_entry'),
+                                (1240,'fifo_dequeue'),(1260,'projection_begin'),(1300,'projection_end'),
+                                (1432,'admission_decision')):
+            result=rx_admission_crossing(dict(row,target_us=target))
+            self.assertEqual(result['first_at_or_past_target'],boundary)
+            self.assertEqual(result['queue_wait_us'],[434,440])
+        # Host entered before the frame was published. The old post cannot
+        # be placed between publication and the actual queue take.
+        row['host_post_context']=dict(previous_exit_us=650,host_enter_us=750,post=6)
+        self.assertEqual(rx_admission_crossing(row)['first_at_or_past_target'],'fifo_dequeue')
+        with self.assertRaises(ValueError):rx_admission_crossing(dict(row,target_us=1500))
+
+    def test_stop_counts_separate_dispatch_from_admission_and_require_same_timer(self):
+        row=self.admission(); owner={k:row['record'][k] for k in ('slot','parent','generation','epoch','ordinal')}
+        admission=dict(owner,kind=1,group=34,due_us=1000,deadline_us=3000,observed_us=1432)
+        dispatch=dict(owner,slot=1,ordinal=3,kind=2,group=36,due_us=2000,deadline_us=4000,
+                      observed_us=4200,complete_us=1800)
+        posts=[dict(post=6),dict(post=8)]
+        timers=[{},dict(result=0,generation=1,due_us=2010,armed_us=3700)]
+        failure=dict(observation_pass=True,record=dict(admission_late=1,dispatch_late=1,incomplete=0,omitted=0),
+                     records=dict(failures=[admission,dispatch],hosts=posts,timers=timers),
+                     samples=[{},dict(exact_due_firing_observed=False)])
+        archives=[dict(parent=7,generation=n) for n in (1,2)]
+        timing=dict(retained_rx_chain=dict(observation_pass=True,record=dict(parent=7,captured=1),
+                    rows=[row],native_archives=archives),host_history=dict(observation_pass=True,samples=[
+                        dict(owner,slot=1,ordinal=3,post=8,markers_complete=True,
+                             intervals=[dict(name='poll',begin_us=3800,end_us=4200)])]))
+        first=dict(push_late=1,dispatch_late=1,dispatch_incomplete=0)
+        formal=dict(observation_pass=True,streams=archives,native=dict(deltas=[first,
+                    dict(first,push_late=0,dispatch_late=0)]))
+        with patch('wake_budget_evidence.r1_failure_observation',return_value=failure):
+            result=rx_expiry_observation(b'',formal,timing)
+            self.assertTrue(result['observation_pass'],result)
+            self.assertFalse(result['full_acceptance'])
+            self.assertEqual(result['samples'][0]['first_at_or_past_target'],'previous_host_exit')
+            self.assertEqual(result['samples'][1]['deadline_stage'],'poll')
+            self.assertIsNone(result['samples'][1]['timer_arm_minus_target_us'])
+            timers[1]['due_us']=2000
+            self.assertEqual(rx_expiry_observation(b'',formal,timing)['samples'][1]['timer_arm_minus_target_us'],1700)
+            row['record']['epoch']=4
+            self.assertFalse(rx_expiry_observation(b'',formal,timing)['observation_pass'])
+            row['record']['epoch']=3
+            first['dispatch_late']=2
+            self.assertFalse(rx_expiry_observation(b'',formal,timing)['observation_pass'])
 
 
 class TxExpiryTests(unittest.TestCase):

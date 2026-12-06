@@ -517,6 +517,84 @@ def tx_expiry_observation(formal,timing):
         per_packet_full_population=False,CPU_bound=False,RF_proven=False,full_acceptance=False)
 
 
+def rx_admission_crossing(row):
+    """Find the first saved boundary at or past the conditional RX target."""
+    p=row['record']; host=row['host_post_context']; target=row['target_us']
+    publication=(p['enqueue_before_us'],p['enqueue_after_us'])
+    take=p['dequeued_us']; previous=host['previous_exit_us']; entry=host['host_enter_us']
+    points=[('publication_begin',publication[0]),('publication_end',publication[1])]
+    if not (p['time_valid'] and 0<publication[0]<=publication[1]<=take<=p['preproject_us']<=
+            p['projected_us']<=row['decision_us'] and 0<entry<=take and row['decision_us']>=target>0):
+        raise ValueError('invalid RX admission timestamps')
+    # Previous Host entry is not available. Its exit is a local boundary,
+    # not proof that this RX triggered, or was runnable during, that post.
+    if publication[1]<=previous<=entry:
+        points.append(('previous_host_exit',previous))
+    if publication[1]<=entry:
+        points.append(('host_entry',entry))
+    points.extend((('fifo_dequeue',take),('projection_begin',p['preproject_us']),
+                   ('projection_end',p['projected_us']),('admission_decision',row['decision_us'])))
+    return dict(first_at_or_past_target=next(k for k,v in points if v>=target),
+                offsets_us={k:v-target for k,v in points},
+                queue_wait_us=[row['queue_wait_min_us'],row['queue_wait_max_us']])
+
+
+def rx_expiry_observation(raw,formal,timing):
+    """Compare STOP loss populations and the bounded saved RX failure prefix."""
+    from wake_budget_evidence import r1_failure_observation
+    cycles=[];samples=[];errors=[]
+    try:
+        chain=timing['retained_rx_chain']; scope=chain['record']
+        streams=formal['streams']; deltas=formal['native']['deltas']; archives=chain['native_archives']
+        if (not chain['observation_pass'] or not formal['observation_pass'] or
+                len(streams)!=len(deltas) or len(streams)!=len(archives) or len(streams)!=2):
+            raise ValueError('verified retained RX chain and both STOP populations required')
+        parent=scope['parent']
+        r=r1_failure_observation(raw,parent,streams[-1]['generation'],owner_revision=2,expected_cycles=2)
+        if not r['observation_pass']:raise ValueError('verified retained R1 failure prefix required')
+        for stream,delta,native in zip(streams,deltas,archives):
+            if (native['parent'],native['generation'])!=(parent,stream['generation']):
+                raise ValueError('STOP/RX stream owner mismatch')
+            cycles.append(dict(generation=stream['generation'],admission_late=delta['push_late'],
+                dispatch_late=delta['dispatch_late'],dispatch_incomplete=delta['dispatch_incomplete']))
+        for key in ('admission_late','dispatch_late','dispatch_incomplete'):
+            counter='incomplete' if key=='dispatch_incomplete' else key
+            if sum(c[key] for c in cycles)!=r['record'][counter]:
+                raise ValueError('STOP and lifetime RX failure counts differ')
+        chain_rows={row['record']['slot']:row for row in chain['rows']}
+        expected=[f['slot'] for f in r['records']['failures'] if f['kind']==1]
+        if list(chain_rows)!=expected or len(chain_rows)!=len(chain['rows']) or len(chain_rows)!=scope['captured']:
+            raise ValueError('saved RX admission slots do not match the owned prefix')
+        history=timing.get('host_history',{})
+        stages={h['slot']:h for h in history['samples']} if history.get('observation_pass') else {}
+        for f,h,t,w in zip(r['records']['failures'],r['records']['hosts'],r['records']['timers'],r['samples']):
+            owner={k:f[k] for k in ('parent','generation','epoch','ordinal','group','slot')}
+            if f['kind']==1:
+                row=chain_rows[f['slot']]
+                if (any(row['record'][k]!=owner[k] for k in ('parent','generation','epoch','ordinal','slot')) or
+                        (row['group'],row['target_us'],row['decision_us'])!=(f['group'],f['due_us'],f['observed_us'])):
+                    raise ValueError('RX admission witness belongs to a different failure')
+                samples.append(dict(owner,kind='admission_late',**rx_admission_crossing(row)))
+            elif f['kind']==2:
+                stage=stages.get(f['slot'])
+                if stage and (not stage['markers_complete'] or stage['post']!=h['post'] or
+                        any(stage[k]!=owner[k] for k in ('parent','generation','epoch','ordinal'))):stage=None
+                cutoff=f['deadline_us']
+                span=next((s['name'] for s in stage['intervals'] if s['begin_us']<=cutoff<s['end_us']),None) if stage else None
+                same_arm=(not t['result'] and t['generation']==f['generation'] and t['due_us']==f['due_us'] and t['armed_us']>0)
+                samples.append(dict(owner,kind='dispatch_late',deadline_stage=span,
+                    complete_minus_target_us=f['complete_us']-f['due_us'] if f.get('complete_us') else None,
+                    timer_arm_minus_target_us=t['armed_us']-f['due_us'] if same_arm else None,
+                    exact_due_firing=w['exact_due_firing_observed'],late_past_deadline_us=f['observed_us']-cutoff))
+            else:
+                samples.append(dict(owner,kind='dispatch_incomplete' if f['kind']==3 else 'other',raw_kind=f['kind']))
+    except (KeyError,IndexError,TypeError,ValueError) as error:errors.append(str(error))
+    return dict(cycles=cycles,samples=samples,errors=errors,observation_pass=not errors,
+        omitted=None if errors else r['record']['omitted'],
+        scope='original conditional RX target and cutoff; bounded local stamps, not CPU, RF or physical r1',
+        full_acceptance=False)
+
+
 def preclaim_observation(path,dispatch,arm,trace=None,scheduler=None):
     """Locate the first sampled crossing of the same ticket's collection cutoff."""
     rows=[];errors=[]
@@ -789,6 +867,7 @@ def main():
     p.add_argument('--preclaim',action='store_true',help='join the retained same-ticket core dispatch and timer witnesses to the original collection cutoff')
     p.add_argument('--body-preparation',action='store_true',help='require and join the same-ticket prepared BODY boundary and TX collector')
     p.add_argument('--tx-expiry',action='store_true',help='join STOP counters and same-ticket local collection cutoff crossings')
+    p.add_argument('--rx-expiry',action='store_true',help='join STOP RX losses and saved local admission/dispatch deadline crossings')
     p.add_argument('--replay-current',action='store_true',
         help='verify original replay with the frozen reader, then report joins using the current reader')
     args=p.parse_args()
@@ -828,10 +907,11 @@ def main():
             source_actual_spans_us=[s['actual_source_span_us'] for s in b['formal']['streams']],critical_path=q)
         if args.budget_partition:boards[serial]['budget_partition']=budget_partition(b['formal'])
         if args.tx_expiry:boards[serial]['tx_expiry']=tx_expiry_observation(b['formal'],b['timing'])
-        if args.preclaim or args.body_preparation:
+        if args.preclaim or args.body_preparation or args.rx_expiry:
             from secure_pcm_evidence import campaign_boot_epoch
             raw,selection=campaign_boot_epoch(folder/(serial+'.uart.bin'),folder/'campaign.json',b['node']-1)
             if selection!=b['selection']:raise ValueError('raw source boot identity changed')
+        if args.rx_expiry:boards[serial]['rx_expiry']=rx_expiry_observation(raw,b['formal'],b['timing'])
         if args.body_preparation:
             boards[serial]['body_preparation']=body_preparation_observation(raw,b['timing'])
         if args.preclaim:
@@ -862,6 +942,7 @@ def main():
     if args.preclaim:out['observation_pass'] &= all(b['preclaim']['observation_pass'] for b in boards.values())
     if args.body_preparation:out['observation_pass'] &= all(b['body_preparation']['observation_pass'] for b in boards.values())
     if args.tx_expiry:out['observation_pass'] &= all(b['tx_expiry']['observation_pass'] for b in boards.values())
+    if args.rx_expiry:out['observation_pass'] &= all(b['rx_expiry']['observation_pass'] for b in boards.values())
     if args.replay_current:
         out.update(join_reader='current',current_observer_pass=result['pass'],
             current_reader_board_checks={sn:dict(b['checks']) for sn,b in result['boards'].items()})

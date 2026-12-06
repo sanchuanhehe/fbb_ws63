@@ -429,3 +429,9 @@ G301／T305 的新入口分别检查 817／747 次，实际走原 priority poll 
 实际 UART 与原结果位于 `artifacts/ws63-audio/control-source-after-llcp-g301-20261206/`。冻结计划、初次拒绝、恢复采集、读回和 `same-role-comparison.json` 位于 `artifacts/ws63-audio/source-after-llcp-hardware-20261206/`。从仓库根目录用 `source_distribution_evidence.py` 的 `--tx-expiry --budget-partition --preclaim --body-preparation --replay-current` 复算 `tx-expiry.json`，然后执行同目录 `review.py <输出路径>`，只读取文件。未采集 IQ，未做跨端校准或候选角色交换。
 
 两端退场静止资源及 CPU 恢复通过，完整应用和运行 SRAM／TCM、策略及分派身份复核通过。应用整区 SHA-256 分别为 G301 `b77d44d1ba0d8cabcaac59dd86adcf22387c6391299340415c90a9b4f78bfe5f`，T305 `d0f1a4b571eb9891025b3b40c5e2f13c8009b1d92e32d7e5a556f838ff27e927`。8 KiB Host 栈实测峰值 3656／3960 B，无越界记录。SDK 编译报告显示新 helper 帧占 32 B，节点 1 控制外层帧仍为 384 B；这些数值各自不包含芯片中所有调用及抢占路径。两板保留候选及独立恢复包。采集工具修复后全量 1927 项测试通过，角色对照结果再次逐字节复算通过，证据索引 274／274 项匹配，SHA-256 `986ab483674142c6315ed8f7e9b0426de6a4a0ea10feb42955a472023152cc96`。
+
+#### 接收截止边界的独立复算
+
+`source_distribution_evidence.py --rx-expiry --replay-current` 复用两次 STOP 的周期计数、保留的 RX 所有者和既有任务阶段标记。准入以本地条件目标的 `>=` 为界，区分入队包络、前一次 Host 退出、当前 Host 进入、FIFO 领取、投影和最终决定。派发沿用原局部截止，只在同一代次、同一目标时报告 timer 装载差。仅标记覆盖该截止点的同一 Host 阶段。离线读者保留原质量判据和结果，执行范围限于文件读取和 JSON 输出。
+
+三轮已保存 PCM 重放的原质量结果仍为 FAIL。G301 新候选第 45 组在前一 Host 退出时已超过条件目标 595 µs，第 81 组到当前 Host 的 FIFO 领取才越过目标。G301 第 20 组的派发期限落在 `control-rest`，实际丢弃决定落在后续 `source-flush`。第 24 组的派发期限落在 `source-flush`。首四个失败记录中只有两个准入样本，其余 33 个准入失败仍无逐条判定。旧 G305／T301 的三条 G 端样本记录了当前 Host 在目标之后才开始，旧 T301 第 618 组也有此现象。这些记录支持分别检查 Host 回调释放、入场等待和接收链本身的耗时。前一次 Host 退出提供了本地时间边界，整段队列等待的原因仍需逐段核实。1929 项工具测试及 16 项文件完整性校验通过，复算结果位于 `artifacts/ws63-audio/rx-expiry-replay-20261206/`。
