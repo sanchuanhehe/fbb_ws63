@@ -500,6 +500,16 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controlle
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
 
+#### BCPU 跟踪寄存器的两路只读探测
+
+本机 SDK `socmn2_bcpu_trace_ctl_rb_reg_offset.h` 将 BCPU 采样配置及状态放在 `0x5900c000`，`hal_cpu_trace.c` 使用另一个 `0x57000400` 窗口读取锁存的 PC／LR。采样配置按编译核心选择，现装 ACPU ELF 的 `hal_cpu_trace_enable` 对应 MCPU 分支。BCPU 的原厂 trace 记录定义为 `time/lr/pc` 三个 32 位字，ABI 参考还包括 `cpu_trace.h` 和 SDK 的 `dumpinfo_parse/cpu_trace.py`。
+
+在 23121301／23121305 静态应用区回读时，使用独立 HSLink 对方格先走 AP0 半字读取，再用已验证的 AP1 主核短暂停核流程复核同一组寄存器。两路对 `0x5900c000` 的 ID、控制、模式、结束地址高低字和 DONE 共六个地址均返回 `0x302a`，其中控制和 DONE 的同值包含 SDK 字段之外的位。`0x570007a0` 的锁存状态与 `0x570007a8..0x570007b4` 的 PC／LR 均读零。AP1 另外读出的 72 B BT 代码信息与已有装机记录逐字节匹配，主核探测后恢复 `allrunning=1`。本轮只验证读路径返回了这些值，无法用它们判断采样是否启用、分辨 `0x2802` 走过的指令或证明 BCPU 停机。
+
+未触发 PC／LR 锁存、未使能采样、未设 DMA 地址，也无 `0x2802` 新请求、无线轮次或 Flash 写入。结论是两条探针读路径均无法从当前寄存器状态取得可判别的运行证据。后续要使用能实证的原厂 BCPU trace／DFX 路由及专用、有界的已验证缓冲，或换用实际支持标准组的发行件。在实板确认组、句柄和清退之前，标准 OPEN 和正式 PCM 仍未执行。
+
+记录在 `artifacts/ws63-audio/hi3372-bcpu-trace-access-20261206/`。`openocd.log` SHA-256 `1f553cfda5c37f646f7059886c68992dd91efe0ae7bbeebbc7b17393b8d4ac4f`，`ap1-openocd.log` SHA-256 `bb0adc54aa24c60365eeca5d6387be4bd4701f9e7c1040aa75d569f3ce783d87`。复用现有 HSLink 的同版 OpenOCD／`hi3372.cfg` 与 `probe.tcl`；AP1 对照用 `probe-ap1.tcl`，设置 `HI3372_MCPU_DEBUG 1` 与绝对 `READOUT` 路径。两个脚本均要求读取前主核在运行，AP1 会短暂停核并恢复。`python3 tools/ws63_audio/verify_evidence.py index artifacts/ws63-audio/hi3372-bcpu-trace-access-20261206/evidence-index.json` 核对 9 项原始证据。
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。
