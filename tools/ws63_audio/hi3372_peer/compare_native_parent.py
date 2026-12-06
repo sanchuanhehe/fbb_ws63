@@ -602,6 +602,45 @@ def inspect_vendor_context(uart, ingress):
     return dict(result, confirmed=True, outcome='matching_vendor_context_retired')
 
 
+def inspect_vendor_instant(log, opening):
+    """Join one halted FangGe callback to its real parent and member receipt."""
+    lines = log.splitlines()
+    observed = [line for line in lines if line.startswith(b'BCPU_VENDOR_INSTANT ')]
+    cleanup = [line for line in lines if line.startswith(b'BCPU_TRACE cleanup=')]
+    completions = [line for line in lines if line.startswith(b'BCPU_TRACE result=')]
+    result = dict(confirmed=False, outcome='vendor_instant_callback_unobserved', scope='halted-initiator-callback')
+    if not observed:
+        return result
+    if (len(observed) != 1 or cleanup != [b'BCPU_TRACE cleanup=running'] or len(completions) != 1 or
+            not completions[0].startswith(b'BCPU_TRACE result=0 ') or
+            not lines.index(observed[0]) < lines.index(cleanup[0]) < lines.index(completions[0])):
+        return dict(result, outcome='vendor_instant_probe_incomplete')
+    sample = re.fullmatch(rb'BCPU_VENDOR_INSTANT version=1 pc=0x54dac member=(\d{1,2}) operand=(\d{1,10}) '
+                          rb'env=(0x[0-9a-f]+) state_word=([0-9a-f]{8}) group_word=([0-9a-f]{8}) '
+                          rb'identity_word=([0-9a-f]{8})', observed[0])
+    if not sample:
+        return dict(result, outcome='vendor_instant_probe_malformed')
+    index, operand, env = int(sample[1]), int(sample[2]), int(sample[3], 16)
+    state_word, group_word, identity = (bytes.fromhex(field.decode()) for field in sample.groups()[3:])
+    state = int.from_bytes(state_word[2:], 'little')
+    parent, member = int.from_bytes(identity[:2], 'little'), int.from_bytes(identity[2:], 'little')
+    result.update(operand=operand, member_state=state, parent=parent, member_index=index,
+                  selected_slot=group_word[0], selected_label=group_word[3])
+    if index > 15 or operand >= (1 << 30) or env & 3 or not 0x10000 <= env <= 0x20000 - 1280:
+        return dict(result, outcome='vendor_instant_probe_out_of_range')
+    stock = opening['member']
+    context = opening.get('vendor_context', {})
+    if not (opening.get('label_before_create') and context.get('confirmed') and stock.get('initialized') and
+            state == 0x151 and 0xa0 + index == stock['handle'] and member == index and
+            parent == stock['connection'] and group_word[3] == stock['label']):
+        return dict(result, outcome='vendor_instant_member_identity_unverified')
+    row = context['records'][0]
+    if (int(row['group']), int(row['label']), int(row['member'])) != (stock['set'], stock['label'], group_word[0]):
+        return dict(result, outcome='vendor_instant_proposal_identity_unverified')
+    return dict(result, confirmed=True, outcome='nonzero_schedule_operand' if operand else 'zero_operand_to_0x152',
+                proposal_instant=int(row['instant']))
+
+
 def inspect_peer_features(uart, station):
     scopes = ws63_events(uart, 'QUERY_FEATURE_RX_SCOPE')
     rows = ws63_events(uart, 'QUERY_FEATURE_RX')
@@ -708,6 +747,15 @@ def review(trial):
                     result['open']['standard_create'] = status
                     if status['raw_status'] != 0:
                         result['open'].update(confirmed=False, outcome=status['outcome'])
+        if 'debugger_address' in plan:
+            snapshot = json.loads((fangge/'result.json').read_text())
+            if (plan['debugger_address'] != '0x54dac' or signed != VENDOR_OPEN_CAPTURE_SIGNED or
+                    pair != FANGGE_VENDOR_CONTEXT_PAIR or snapshot.get('bcpu_status_window') is not True or
+                    snapshot.get('hi3372_signed_sha256') != signed or snapshot.get('boot_exit') != 0 or
+                    snapshot.get('snapshot_exit') != 0):
+                raise ValueError('vendor instant probe requires the pinned running control pair and capture')
+            result['open']['vendor_instant'] = inspect_vendor_instant(
+                (fangge/'normal-restart.log').read_bytes(), result['open'])
     if not audio['confirmed']:
         if with_auth:
             uart = (trial/'observe/23121309.uart.bin').read_bytes()

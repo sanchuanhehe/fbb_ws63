@@ -4,7 +4,8 @@ from unittest.mock import patch
 
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
-                                   inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_context, inspect_vendor_open_ingress,
+                                   inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_context,
+                                   inspect_vendor_instant, inspect_vendor_open_ingress,
                                    labels_before_create, main,
                                    native_command_result,
                                    standard_create_status)
@@ -14,6 +15,25 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_instant_callback_keeps_halt_evidence_separate_from_open(self):
+        opening = dict(confirmed=False, label_before_create=True,
+                       member=dict(initialized=True, handle=0xa2, connection=1, set=8, label=0),
+                       vendor_context=dict(confirmed=True, records=[dict(group='8', label='0', member='0', instant='29924')]))
+        probe = (b'BCPU_VENDOR_INSTANT version=1 pc=0x54dac member=2 operand=29904 env=0x12000 '
+                 b'state_word=00005101 group_word=00000000 identity_word=01000200\n'
+                 b'BCPU_TRACE cleanup=running\nBCPU_TRACE result=0 detail={}\n')
+        self.assertEqual(inspect_vendor_instant(probe, opening)['outcome'], 'nonzero_schedule_operand')
+        self.assertEqual(inspect_vendor_instant(probe.replace(b'29904', b'0'), opening)['outcome'], 'zero_operand_to_0x152')
+        self.assertFalse(opening['confirmed'])
+        malformed = (probe + probe, probe.replace(b'cleanup=running', b'cleanup=failed'),
+                     probe.replace(b'01000200', b'02000200'), probe.replace(b'00005101', b'00005301'),
+                     probe.replace(b'0x12000', b'0x1ff00'), probe.replace(b'29904', b'1073741824'))
+        for data in malformed:
+            with self.subTest(data=data):
+                self.assertFalse(inspect_vendor_instant(data, opening)['confirmed'])
+        changed = dict(opening, vendor_context=dict(confirmed=False))
+        self.assertFalse(inspect_vendor_instant(probe, changed)['confirmed'])
+
     def test_command_line_open_gate_requires_a_confirmed_standard_group(self):
         for opcode, confirmed, standard, expected in (
             ('0x2811', True, False, 1),

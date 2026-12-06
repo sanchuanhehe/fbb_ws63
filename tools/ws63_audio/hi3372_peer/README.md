@@ -543,6 +543,8 @@ bmic 的 `vendor_tx_boundaries` 按固定镜像的参数设置指令和 ROM 符�
 
 `vendor_response_states` 核对长版 B2 的内部 HCI 消息和定时器、类型 `0x39` 的成员状态表，以及 `0x2810` 的组状态表和成员门槛。用来区分成员的 `0x153` 接受和组更新要求的 `0x152`，并提供后续取证地址。`0x30038` 按 ROM 内部消息输出，Host 原始事件码和过渡顺序需要实板取证。命令只读镜像及符号表，无设备操作。
 
+`vendor_response_states.initiator_instant` 另核对 B2 发送方登记的调度回调及零、非零分支。若冻结计划指定了 `0x54dac` 调试点，`compare_native_parent.py` 会在 `open.vendor_instant` 读取这次方格短暂停核的记录，检查触发结果、恢复证据、实际 Host 成员句柄／父连接、标签动作先后及 309 唯一长 B2 上下文。输出是该次回调的原始参数和分支，原 OPEN 判据保持独立。离线判读本身不操作设备。该轮冻结 Tcl 及原始记录见工程互通文档。
+
 `vendor_precursor` 记录方格本版的标签成员动作、`0x00b0` 提交点，以及 `0x00b2` 查父连接上下文的指令。`compare_native_parent.py` 继续读取原 v1 日志，也能解码 309 v2 入口记录。v2 的 `0x00b0/0x00b1` 使用独立 16 位声明长度，单条复制上限 64 B，四条用满后计溢出。读者在一次保护父连接中列出先于 B2 的相同组和标签的单成员 B0 记录，供后续对照。工具读取日志，无设备操作。采集固件保留原厂校验和分派。
 
 309 的 `build_audio.py --query-vendor-context` 复用 `--query-native-open` 的已鉴权双向配置，在原 T 角色中启用单成员 B0/B2 上下文。本选项改变出入栈处理，构建命令本身不接触设备。配合已冻结的 309/方格控制试验，`compare_native_parent.py` 在 `open.vendor_context` 用 v2 原始数据逐字段核验退休时的 `QUERY_VENDOR_CONTEXT`。正常 OPEN、RELEASE 和空口仍用原有判据。部署照旧需要实际烧录、整区读回和两板复位。主机见 `native_llcp_vendor_context_parent_and_retirement`，包含实板原始报文作为夹具。

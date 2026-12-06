@@ -477,6 +477,7 @@ def inspect_bmic_vendor_response_states(image, symbols, group):
         'fsm_register': jump(0x6f0ce, link=1),
         'btc_timer_cancel': jump(0x557e2, link=1),
         'dm_gle_send_status_evt': jump(0x52066, link=1),
+        'evt_task_gle_acb_add_instant_prog': jump(0x54e2c, link=1),
     }
     for name, address in rom_calls.items():
         pattern = rb'^-Wl,--defsym,' + name.encode() + rb'=0x([0-9a-fA-F]+)\r?$'
@@ -499,6 +500,21 @@ def inspect_bmic_vendor_response_states(image, symbols, group):
             struct.unpack('<II', image.read(0x786d4, 8)) != (0x40165, 0x6aa28)):
         raise ValueError('unverified bmic label-update group actions')
 
+    # The service passes the stored operand into the same callback that the
+    # stock B2 producer registers. Only the zero branch can enter 0x152 here.
+    initiator = {
+        0x5516a: '03c5494f2bf5a94c2c5103554506898d4e852be6057ca285ef50913811c9',
+        0x6ad70: '23a03b0123928b0183854a4f2383bb0023227503',
+        0x6aef8: '03a60b0083c609504a85a285ef909eee',
+        0x54e00: '37053900a68523102101418d2ac64e85ef6095452ac237550500854526c4130545d92308b1008a852aca4e85ef601536',
+        0x54d94: 'c099aa8405650345058a24906379a40222852e89353705c53a29130510156311a702371556882686ca86930535160545eff0cabc2285630f09008099f9b3a099',
+        0x54d48: '40992a846137aa84034505500b020522ef10c00293052015130600212685993bef02d0791306',
+    }
+    for addr, encoding in initiator.items():
+        code = bytes.fromhex(encoding)
+        if image.read(addr, len(code)) != code:
+            raise ValueError(f'unverified bmic initiator instant path at {addr:#x}')
+
     return dict(
         b2_long=dict(action=0x6b0cc, internal_event=0x30038, event_bytes=6,
                      event_post=0x55630, next_member_state=0x153, transition=0x55688,
@@ -508,6 +524,9 @@ def inspect_bmic_vendor_response_states(image, symbols, group):
         label_update=dict(group_actions=label_actions, requires_selected_member_state=0x152,
                           state_check=0x51cb2, fallback_action=0x52060, fallback_raw_status=11,
                           b4_message=0x40165, b4_dispatch=0x6aa28),
+        initiator_instant=dict(registered_at=0x54e2c, callback=0x54d94, member_probe=0x54dac,
+                               required_member_state=0x151, zero_operand_state=0x152,
+                               nonzero_operand_schedule=0x54b9e, operand_mask=0x3fffffff),
         rom_calls=rom_calls)
 
 

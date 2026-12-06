@@ -93,7 +93,9 @@ class ControllerOpenAuditTest(unittest.TestCase):
         self.assertEqual(report['member_accept']['actions']['0x12805'], 0x557b8)
         self.assertEqual(report['label_update']['requires_selected_member_state'], 0x152)
         self.assertEqual(report['label_update']['fallback_raw_status'], 11)
-        for address in (0x6b124, 0x5568e, 0x9c44, 0x51cb2, 0x52062, 0x786d4):
+        self.assertEqual(report['initiator_instant']['zero_operand_state'], 0x152)
+        self.assertEqual(report['initiator_instant']['nonzero_operand_schedule'], 0x54b9e)
+        for address in (0x6b124, 0x5568e, 0x9c44, 0x51cb2, 0x52062, 0x786d4, 0x54dca, 0x54e1e):
             with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'unverified bmic'):
                 altered = bytearray(data)
                 altered[image.file_offset(address, 1)] ^= 1
