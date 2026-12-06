@@ -1614,3 +1614,61 @@ d=artifacts/ws63-audio/acb-rx-batches-20261206
 PYTHONPATH=tools/ws63_audio python3 "$d/audit-build.py" | cmp - "$d/build-audit.json"
 python3 tools/ws63_audio/test_host.py acb-rx-batches-host-replay --sanitize
 ```
+
+##### 第 17 版失败前的 T301 描述符分支与 Idle 停滞
+
+源码 `5d01f96e`，固定 G305／T301 一轮，零重试、无注入。G305 保留原
+固件，写前回读 1,781,760 B。仅 T301 重新烧录，旧应用备份和新签名应用
+各完整回读 1,785,856 B，一致。OPEN wire 相同，媒体及图批准门槛沿用。
+
+G305 在 IOB 事件 1551 拒绝第 17 版父图 `0430000000000000803f`，
+effective instant 151840，对应拒绝时的 remote begin 151859。队首 TXPD
+索引 19，SED +22 两次均为 `0x1fbc`、载荷偏移 `0x2364`，
+TXPD +0x0a 从 `0x0000` 到 `0x0808`，两次取证间接受 8 次正常
+ACB 返回，无匹配原厂确认和 ACK 动作。
+
+同轮 T301 已鉴权父代次 1、ACB 0 的日志保存了 16 次 ingress、LM action
+和 settled。按图完整字节和 instant，与 G305 留存的第 14～16 版分别匹配，
+第 17 版三个边界均无匹配。T301 在该启动共取得 28 个一致的批次累计快照，
+33 次读期间序号变化单列。累计守恒，最后一个快照包含 1672 个描述符，
+1605 通过状态检查、67 命中 bit 0 提前释放、错误掩码及 unclassified 均为
+0。最后一次 settled 之后，从样本 63 到 66 增加 68 个通过状态检查的描述符，
+两类丢弃计数不增长。原生批次事件编号从 1610 推进至 1678。
+样本 67～121 的 55 次观测持续见同一批次发布序号，样本 122 复位边界读缺。
+
+这说明 T301 在最后成功更新后仍处理了一段 ACB 接收批次，本轮累计没有证据
+把丢图归到两个原厂状态丢弃分支。尚未逐个区分通过状态检查的描述符中有多少
+为零长度或非 LLCP 类型，也无法指认哪些对应 G305 发送机会。当前要区分
+G 端实际发射／重发和 T 端是否得到可解析的 LLCP 内容。没有 IQ 样本、对端
+反馈或跨板校准，不能把两端本地事件编号直接相减。
+
+T301 的 WDT 样本 65 为 raw/masked 0/0，样本 66 首见 1/1，分别距最后一次
+Idle 喂狗 14.410217 和 14.676270 秒（本板 RTC 标称 32768 Hz）。
+同期 Host 退出计数从 2817 到 2836。置位前的同一 Idle 停滞窗口，13 个
+有效 IRQ 发布样本覆盖 13.139587 秒（标称），记录外层 handler 驻留
+3.282206 秒，占 24.98%，其余时间未按任务或 IRQ 归因。其中 GLE
+2.661050 秒、timer1 0.365876 秒、其他 0.255280 秒，账本错误差为零。
+样本 123 同时见 RTC 回退和 WDT 历史 `0x18→0x19`，与第二次 UART 启动一致。
+此读法分离了 handler 已记账时间，未测 Host 自身 CPU 上界，也未证明
+看门狗与丢图的跨板先后或因果。
+
+115.204614 秒为观察窗。G305 唯一可证的源跨度为 15.369980 秒，生成
+1538 帧，正式收到并消费 1137 帧，另补零 393 次，四条正式回调的 PCM CRC
+复算匹配。G305 安全回收原生接受的 1472 项，1471 项已编程并返回、1 项
+编程前取消，credit 恢复至 2。T301 重启，原代次正式回调及资源账缺失。
+两板最终资源静止且 CPU 运行。原判 FAIL，正常 STOP／再 START／RELEASE
+未验收。309／E310 未参与，RF CRC 解码和唯一关联均为 0。
+
+原始 UART、构建、回读、AP1 及复判在
+`artifacts/ws63-audio/control-acb-rx-batches-g305-20261206/` 和
+`artifacts/ws63-audio/acb-rx-batches-20261206/`。复判 SHA-256
+`cc77d69f1b5038f11ff3dcc01e56c76554e373dc6c9f83db8e2f6990c7bd1cc3`；
+258 项证据通过索引复核，索引 SHA-256
+`0a71c7a5da1e24d35a95117d676b0c7acc08b2fd1b7edfb28c634e1d59acc727`。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+d=artifacts/ws63-audio/acb-rx-batches-20261206
+python3 "$d/review-pair.py" | cmp - "$d/independent.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
