@@ -118,6 +118,24 @@ static void parent_windows(void)
     assert(audio_iob_parent_measure(NULL,&b)==AUDIO_E_ARGUMENT);
     assert(audio_iob_parent_measure(&w,NULL)==AUDIO_E_ARGUMENT);
 }
+static void wire_phase_bounds(void)
+{
+    audio_iob_parent_window w={.group_ticks=80,.parent_ticks=80,.parent_busy_ticks=8,
+        .advance_ticks=4,.occupied_us=6000,.before_us=1000,.after_us=500};
+    audio_iob_parent_phase_range range={0};
+    assert(audio_iob_parent_phase_bounds(&w,&range)==AUDIO_OK && range.first_tick==20 && range.last_tick==28);
+    for(uint32_t tick=0;tick<80;tick++) {
+        audio_iob_parent_budget budget;
+        w.phase_us=tick*125u;
+        assert(audio_iob_parent_measure(&w,&budget)==
+            (tick>=range.first_tick && tick<=range.last_tick?AUDIO_OK:AUDIO_E_RESOURCE));
+    }
+    /* Fine timing could fit at2501us. An integer wire instant cannot. */
+    w.before_us=1001;w.occupied_us=7000;w.after_us=499;w.phase_us=2501;
+    audio_iob_parent_budget budget;
+    assert(audio_iob_parent_measure(&w,&budget)==AUDIO_OK);
+    assert(audio_iob_parent_phase_bounds(&w,&range)==AUDIO_E_RESOURCE && range.first_tick==20 && range.last_tick==28);
+}
 static void source_phase(void)
 {
     audio_iob_source_phase_request r={.opening_latest_us=1000000,.cutoff_us=1004860,.rx_earliest_us=1003860,
@@ -193,6 +211,6 @@ static void source_phase(void)
 }
 int main(void)
 {
-    offsets_and_opportunities();rounding_boundaries();parent_windows();source_phase();
+    offsets_and_opportunities();rounding_boundaries();parent_windows();wire_phase_bounds();source_phase();
     puts("Shared directional/event/parent budget PASS; no service or RF admission");return 0;
 }

@@ -191,7 +191,7 @@ enum {
     AUDIO_WS63_TRANSPORT_MS=20, AUDIO_WS63_BUFFER_MS=AUDIO_RECEIVE_CACHE_MS,
     AUDIO_WS63_SLOT_US=125, AUDIO_WS63_GAP_US=125,
     AUDIO_WS63_GUARD_BEFORE_US=1000, AUDIO_WS63_GUARD_AFTER_US=500,
-    AUDIO_WS63_INSTANT_PHASE_TICKS=20
+    AUDIO_WS63_INSTANT_PHASE_TICKS=20, AUDIO_WS63_T_ADVANCE_TICKS=4
 };
 /* Default only10ms, fixed experiment only20ms. Explicit switch experiment
  * admits those two rows and requires parent alignment before CONFIGURE completes.
@@ -224,6 +224,11 @@ enum { AUDIO_WS63_RADIO_FRAME_MASK=1, AUDIO_WS63_RADIO_BW_MASK=1,
  * Symmetry is required by v1; future asymmetric profiles need their own row. */
 audio_result audio_ws63_pcm_proposal(const audio_as_configuration ap[2],
     uint8_t role,uint32_t logical_id,uint32_t instant,audio_iob_wire *out);
+/* G-owned initial proposal only. Select the closest legal phase to the usual
+ * first-event policy, including T advance. The live peer may still reject its
+ * own resources/map. A received wire instant is always checked as proposed. */
+audio_result audio_ws63_pcm_initial_proposal(const audio_as_configuration ap[2],uint32_t logical_id,
+    const audio_radio_reference *parent,uint16_t busy_ticks,uint16_t lead_events,audio_iob_wire *out);
 /* Supported/accepted transaction subset, not universal standard legality.
  * Normal peer instant/ID are allowed; freshness/resources are checked later. */
 int audio_ws63_pcm_peer_supported(const audio_as_configuration ap[2],

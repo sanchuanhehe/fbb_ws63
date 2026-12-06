@@ -522,7 +522,7 @@ static void follow_failure_test(void)
         }
         assert(audio_ssap_open(&server,generation,251,1,now/1000u)==AUDIO_OK);
         response_reserved=0;parent_alive=1;observed=retired=0;
-        parent=(ws63_iob_parent){.timeout_native=200,
+        parent=(ws63_iob_parent){.timeout_native=200,.duration_88_ticks=8,.duration_92_ticks=8,
             .reference={.generation=generation,.role=0,.interval_ticks=80,.remote_tick=1000,.observed_us=now}};
         assert(audio_service_session_bind(4,generation,9)==AUDIO_OK);
         assert(audio_service_session_channel_bind(0,0)==AUDIO_OK);
@@ -601,7 +601,8 @@ int main(void)
         .method=server_method,.complete=server_complete,.fault=server_fault};
     assert(audio_ssap_init(&server,&server_ops)==AUDIO_OK);
     assert(audio_ssap_open(&server,1,251,1,now/1000u)==AUDIO_OK);
-    parent=(ws63_iob_parent){.reference={.generation=1,.role=0,.interval_ticks=80,.remote_tick=1000}};
+    parent=(ws63_iob_parent){.reference={.generation=1,.role=0,.interval_ticks=80,.remote_tick=1000},
+        .duration_88_ticks=8,.duration_92_ticks=8};
     assert(audio_service_session_bind(4,1,9)==AUDIO_OK);
     initial_map_result=AUDIO_E_RESOURCE;
     assert(audio_service_session_channel_bind(0,0)==AUDIO_E_RESOURCE && !channel.bound);

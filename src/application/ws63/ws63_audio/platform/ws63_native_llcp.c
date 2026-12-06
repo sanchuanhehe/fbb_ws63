@@ -441,7 +441,7 @@ static audio_result vendor_radio_measure(const ws63_vendor_context_report *r,ws6
     audio_radio_instant projected;
     checked=audio_radio_project(&parent.reference,r->generation,uapi_tcxo_get_us(),r->instant,0,&projected);
     if(checked!=AUDIO_OK)return checked;
-    const uint16_t advance=4;
+    const uint16_t advance=AUDIO_WS63_T_ADVANCE_TICKS;
     radio->local_begin=(projected.coarse-advance)&AUDIO_RADIO_MASK;
     uint32_t delta=(r->instant-parent.reference.remote_tick)&AUDIO_RADIO_MASK;
     radio->phase_us=(delta%parent.reference.interval_ticks)*AUDIO_RADIO_TICK_US;

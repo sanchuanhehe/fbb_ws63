@@ -81,6 +81,7 @@ static void proposal_clock_order(void)
     setup(&s,&o,0,40);method(&o,2,0);
     parent.reference.local_tick=parent.reference.remote_tick;
     parent.reference.sequence=1;parent.reference.observed_us=now;
+    parent.duration_92_ticks=11;
     project_parent_time=refresh_parent_time=1;parent_capture_delay=5;
     unsigned before=sends;uint64_t entered=now;
     audio_result r=ws63_service_channel_poll(&s);
@@ -89,7 +90,15 @@ static void proposal_clock_order(void)
         (unsigned long long)entered,(unsigned long long)translated_us,
         (unsigned long long)parent.reference.observed_us,(unsigned long long)now,r,s.fault);
     assert(r==AUDIO_E_BUSY && sends==before+1 && !s.fault && translated_us==now);
+    assert(sent.instant==parent.reference.remote_tick+WS63_AUDIO_IOB_OPEN_LEAD_EVENTS*80u+23u);
     parent_capture_delay=0;parent_alive=0;assert(ws63_service_channel_poll(&s)==AUDIO_E_STATE);
+    assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
+    setup(&s,&o,0,41);method(&o,2,0);before=sends;unsigned opens_before_rejection=opens;
+    parent.duration_92_ticks=80;
+    assert(ws63_service_channel_poll(&s)==AUDIO_E_RESOURCE && s.fault==AUDIO_E_RESOURCE &&
+        sends==before && opens==opens_before_rejection && !s.native.owned);
+    parent_alive=0;
+    assert(ws63_service_channel_poll(&s)==AUDIO_E_RESOURCE);
     assert(ws63_service_channel_unbind(&s)==AUDIO_OK);
     /* The service transaction's earlier two-second deadline is distinct from
      * the native owner's later construction deadline. Capture cannot extend it. */

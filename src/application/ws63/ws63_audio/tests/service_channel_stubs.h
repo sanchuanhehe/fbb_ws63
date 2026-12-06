@@ -468,7 +468,8 @@ static void setup(ws63_service_channel *s,audio_as_owner *o,uint8_t role,uint32_
     memset(guard_delay,0,sizeof(guard_delay));guard_clock_reads=guard_clock_fault=guard_fault_after_control=0;
 #endif
     radio_status=(ws63_iob_sync_status){0};
-    parent=(ws63_iob_parent){.reference={.generation=gen,.role=role,.interval_ticks=(uint16_t)(test_period/125u),.remote_tick=1000}};
+    parent=(ws63_iob_parent){.reference={.generation=gen,.role=role,.interval_ticks=(uint16_t)(test_period/125u),.remote_tick=1000},
+        .duration_88_ticks=8,.duration_92_ticks=8};
     assert(audio_as_owner_open(o,gen,17,test_sdu,7,9)==AUDIO_OK);
     for(unsigned i=0;i<2;i++)o->ap[i]=(audio_as_configuration){.present=7,.format=audio_pcm_16k(test_period),
         .qos={.interval_us=test_period,.maximum_sdu=test_sdu,.transport_ms=20,.buffer_ms=60,.set_id=2,.group_id=3}};

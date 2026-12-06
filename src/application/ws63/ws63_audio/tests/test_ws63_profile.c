@@ -70,6 +70,21 @@ static void row(uint32_t period)
     assert(w.first_max_time==slots && w.second_max_time==slots &&
         w.first_pdu==bytes+7u && w.second_pdu==bytes+7u);
     assert(audio_ws63_pcm_peer_supported(ap,0,&w));
+    const uint16_t ticks=(uint16_t)(period/125u);
+    const audio_radio_reference parent={.remote_tick=AUDIO_RADIO_MASK-16u,.interval_ticks=ticks};
+    audio_iob_wire planned;
+    assert(audio_ws63_pcm_initial_proposal(ap,0x123456,&parent,8,4,&planned)==AUDIO_OK);
+    assert(planned.instant==((parent.remote_tick+4u*ticks+20u)&AUDIO_RADIO_MASK));
+    assert(audio_ws63_pcm_initial_proposal(ap,0x123456,&parent,11,4,&planned)==AUDIO_OK);
+    assert(planned.instant==((parent.remote_tick+4u*ticks+23u)&AUDIO_RADIO_MASK));
+    assert(planned.event_interval==w.event_interval && planned.first_max_time==w.first_max_time &&
+           planned.second_max_time==w.second_max_time && audio_ws63_pcm_peer_supported(ap,1,&planned));
+    const audio_iob_wire original=planned;
+    const uint16_t maximum_busy=(uint16_t)(ticks-2u*slots-16u);
+    assert(audio_ws63_pcm_initial_proposal(ap,0x123456,&parent,(uint16_t)(maximum_busy+1u),4,&planned)==AUDIO_E_RESOURCE);
+    assert(!memcmp(&planned,&original,sizeof(planned)));
+    assert(audio_ws63_pcm_initial_proposal(ap,0x123456,&parent,8,UINT16_MAX,&planned)==AUDIO_E_ARGUMENT);
+    assert(!memcmp(&planned,&original,sizeof(planned)));
     /* Independent full PHY calculation and rounding, not payload/rate scaling. */
     audio_iob_direction d={.frame=0,.bandwidth=0,.pilot=3,.crc_type=0,
         .feedback=26,.pdu_max=(uint16_t)(bytes+7u),.storage_bytes=(uint16_t)(bytes+7u+mic)};uint32_t us=0;

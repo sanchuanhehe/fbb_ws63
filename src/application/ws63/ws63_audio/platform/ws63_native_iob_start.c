@@ -81,7 +81,7 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
      * not merely sum durations over a20ms group containing two10ms parents. */
     uint32_t delta=(v->instant-r->remote_tick)&AUDIO_RADIO_MASK;
     p.phase_us=(uint32_t)(((uint64_t)delta*125u)%((uint64_t)r->interval_ticks*125u));
-    uint32_t advance=r->role?4u:0u;
+    uint32_t advance=r->role?AUDIO_WS63_T_ADVANCE_TICKS:0u;
     /* T's actual reservation begins500us before the negotiated instant.
      * Keep the front guard before that start, not inside the acquisition
      * window. Its longer reservation ends at the same nominal event end. */

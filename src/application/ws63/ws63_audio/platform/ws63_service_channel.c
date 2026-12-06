@@ -1359,14 +1359,15 @@ audio_result ws63_service_channel_collect_tx(ws63_service_channel *s,uint32_t ge
 }
 static audio_result proposal(const ws63_service_channel *s,const ws63_iob_parent *p,audio_iob_wire *w)
 {
-    uint32_t instant=(p->reference.remote_tick+(uint32_t)WS63_AUDIO_IOB_OPEN_LEAD_EVENTS*
-        p->reference.interval_ticks+AUDIO_WS63_INSTANT_PHASE_TICKS)&AUDIO_RADIO_MASK;
+    const uint32_t busy=p->duration_88_ticks>p->duration_92_ticks?p->duration_88_ticks:p->duration_92_ticks;
+    if(busy>UINT16_MAX)return AUDIO_E_DATA;
     uint32_t id=s->logical_id;
 #ifdef WS63_AUDIO_PCM_SECURE
     audio_result r=ws63_parent_crypto_reserve_iob(s->acb,s->generation,s->work.epoch,0,&id);
     if(r!=AUDIO_OK)return r;
 #endif
-    return audio_ws63_pcm_proposal(s->work.ap,s->role,id,instant,w);
+    return audio_ws63_pcm_initial_proposal(s->work.ap,id,&p->reference,(uint16_t)busy,
+        WS63_AUDIO_IOB_OPEN_LEAD_EVENTS,w);
 }
 static void open_timing_begin(ws63_service_channel *s,const audio_as_channel_request *r)
 {
@@ -1710,7 +1711,7 @@ static __attribute__((noinline)) void review_business(ws63_service_channel *s,co
      * already-past instant (the30bit wrap is not a multiple of parent period). */
     in->parent=(audio_iob_parent_window){.group_ticks=(uint16_t)in->accepted.group_interval,
         .parent_ticks=(uint16_t)parent->reference.interval_ticks,.parent_busy_ticks=(uint16_t)busy,
-        .advance_ticks=(uint16_t)(s->role?4u:0u),.phase_us=s->native.plan.phase_us,
+        .advance_ticks=(uint16_t)(s->role?AUDIO_WS63_T_ADVANCE_TICKS:0u),.phase_us=s->native.plan.phase_us,
         .before_us=AUDIO_WS63_GUARD_BEFORE_US,.after_us=AUDIO_WS63_GUARD_AFTER_US};
 #ifdef WS63_AUDIO_PCM_SECURE
     in->security_ready=(uint8_t)(ws63_native_iob_secure(s->native.handle,s->generation)==AUDIO_OK);

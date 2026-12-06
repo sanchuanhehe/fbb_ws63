@@ -241,10 +241,32 @@ audio_result audio_ws63_pcm_pair(const audio_as_configuration ap[2])
         return AUDIO_E_UNSUPPORTED;
     return AUDIO_OK;
 }
-audio_result audio_ws63_pcm_proposal(const audio_as_configuration ap[2],
-    uint8_t role,uint32_t id,uint32_t instant,audio_iob_wire *out)
+static audio_result initial_instant(uint16_t group_ticks,uint32_t occupied_us,
+    const audio_radio_reference *parent,uint16_t busy_ticks,uint16_t lead_events,uint32_t *instant)
 {
-    if(!ap || !out || role>1)return AUDIO_E_ARGUMENT;
+    if(!lead_events)return AUDIO_E_ARGUMENT;
+    if(parent->role!=0 || parent->remote_tick>AUDIO_RADIO_MASK || parent->interval_ticks>UINT16_MAX)
+        return AUDIO_E_DATA;
+    const audio_iob_parent_window window={.group_ticks=group_ticks,
+        .parent_ticks=(uint16_t)parent->interval_ticks,.parent_busy_ticks=busy_ticks,
+        .advance_ticks=AUDIO_WS63_T_ADVANCE_TICKS,.occupied_us=occupied_us,
+        .before_us=AUDIO_WS63_GUARD_BEFORE_US,.after_us=AUDIO_WS63_GUARD_AFTER_US};
+    audio_iob_parent_phase_range range;
+    audio_result r=audio_iob_parent_phase_bounds(&window,&range);
+    if(r!=AUDIO_OK)return r;
+    uint32_t phase=AUDIO_WS63_INSTANT_PHASE_TICKS;
+    if(phase<range.first_tick)phase=range.first_tick;
+    if(phase>range.last_tick)phase=range.last_tick;
+    const uint32_t lead=(uint32_t)lead_events*parent->interval_ticks+phase;
+    if(lead>AUDIO_RADIO_PROJECTION_MAX_TICKS)return AUDIO_E_ARGUMENT;
+    *instant=(parent->remote_tick+lead)&AUDIO_RADIO_MASK;
+    return AUDIO_OK;
+}
+
+static audio_result pcm_proposal(const audio_as_configuration ap[2],uint32_t id,uint32_t instant,
+    const audio_radio_reference *parent,uint16_t busy_ticks,uint16_t lead_events,audio_iob_wire *out)
+{
+    if(!ap || !out)return AUDIO_E_ARGUMENT;
     audio_result r=audio_ws63_pcm_pair(ap);if(r!=AUDIO_OK)return r;
     if(!id || instant>AUDIO_RADIO_MASK || audio_iob_syncword_validate(id,AUDIO_WS63_FRAME)!=AUDIO_OK)return AUDIO_E_DATA;
     const audio_iob_wire *selected=profile(&ap[0].format);
@@ -252,6 +274,10 @@ audio_result audio_ws63_pcm_proposal(const audio_as_configuration ap[2],
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
     audio_iob_service_timing timing;r=profile_timing(selected,&budget,&timing);if(r!=AUDIO_OK)return r;
 #endif
+    if(parent) {
+        r=initial_instant((uint16_t)selected->group_interval,budget.occupied_us,parent,busy_ticks,lead_events,&instant);
+        if(r!=AUDIO_OK)return r;
+    }
     /* Publish only the complete, valid derived proposal. No stack-sized wire
      * copy and no modification of the versioned PHY/traffic template. */
     *out=*selected;out->event_interval=budget.event_ticks;
@@ -261,6 +287,18 @@ audio_result audio_ws63_pcm_proposal(const audio_as_configuration ap[2],
     out->first_max_time=budget.offset_ticks[0];out->second_max_time=budget.offset_ticks[1];
     out->set_id=ap[0].qos.set_id;out->group_id=ap[0].qos.group_id;
     out->instant=instant;out->first_id=out->second_id=id;return AUDIO_OK;
+}
+audio_result audio_ws63_pcm_proposal(const audio_as_configuration ap[2],
+    uint8_t role,uint32_t id,uint32_t instant,audio_iob_wire *out)
+{
+    if(role>1)return AUDIO_E_ARGUMENT;
+    return pcm_proposal(ap,id,instant,NULL,0,0,out);
+}
+audio_result audio_ws63_pcm_initial_proposal(const audio_as_configuration ap[2],uint32_t id,
+    const audio_radio_reference *parent,uint16_t busy_ticks,uint16_t lead_events,audio_iob_wire *out)
+{
+    if(!parent)return AUDIO_E_ARGUMENT;
+    return pcm_proposal(ap,id,0,parent,busy_ticks,lead_events,out);
 }
 int audio_ws63_pcm_peer_supported(const audio_as_configuration ap[2],uint8_t role,const audio_iob_wire *w)
 {

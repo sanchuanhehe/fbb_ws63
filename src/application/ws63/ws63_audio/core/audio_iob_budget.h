@@ -47,6 +47,11 @@ typedef struct {
     uint16_t reservation_ticks;
 } audio_iob_parent_budget;
 audio_result audio_iob_parent_measure(const audio_iob_parent_window *,audio_iob_parent_budget *);
+typedef struct { uint16_t first_tick,last_tick; } audio_iob_parent_phase_range;
+/* Same geometry as measure(). phase_us is ignored here. The returned closed
+ * interval contains only wire-representable125us phases. An empty intersection
+ * is RESOURCE. No resource reservation or clock/map validation. */
+audio_result audio_iob_parent_phase_bounds(const audio_iob_parent_window *,audio_iob_parent_phase_range *);
 
 /* Place one source job inside its real collection cutoff AND before the next
  * receive delivery on the SAME serialized Host. Bounds are caller-declared

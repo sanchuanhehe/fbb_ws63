@@ -32,7 +32,8 @@ static audio_as_peer_selection select_actual_values(uint32_t generation,const au
 static void bind_selected(uint32_t generation)
 {
     parent_alive=1;observed=retired=0;
-    parent=(ws63_iob_parent){.reference={.generation=generation,.role=0,.interval_ticks=80,.remote_tick=1000}};
+    parent=(ws63_iob_parent){.reference={.generation=generation,.role=0,.interval_ticks=80,.remote_tick=1000},
+        .duration_88_ticks=8,.duration_92_ticks=8};
     audio_pcm_format f=audio_pcm_16k(10000);
     audio_as_peer_selection s=select_actual_values(generation,&f);
     assert(audio_service_session_bind_peer(4,generation,9,&s,7,&f)==AUDIO_OK);
@@ -70,7 +71,8 @@ static void inline_complete(const uint8_t *p,uint16_t n)
 }
 static void preflight(void)
 {
-    parent=(ws63_iob_parent){.reference={.generation=100,.role=0,.interval_ticks=80,.remote_tick=1000}};
+    parent=(ws63_iob_parent){.reference={.generation=100,.role=0,.interval_ticks=80,.remote_tick=1000},
+        .duration_88_ticks=8,.duration_92_ticks=8};
     audio_pcm_format f=audio_pcm_16k(10000);
     audio_as_peer_selection s=select_actual_values(100,&f),bad=s;
     assert(audio_service_session_bind_peer(4,100,9,NULL,7,&f)==AUDIO_E_ARGUMENT);

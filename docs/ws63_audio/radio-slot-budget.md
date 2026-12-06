@@ -1,5 +1,57 @@
 # 双向时隙预算与参考控制器证据
 
+## WS63 标准 OPEN 首事件相位初选（2026-12-07）
+
+发起端 G 在发送 OPEN 提案前，从当前父连接读回两个事件占用字段并取较大值。
+`ws63_service_channel.c::send_proposal()` 调用 `audio_ws63_pcm_initial_proposal()`，
+复用对应报价的完整双向占用和 `audio_iob_parent_phase_bounds()`。后者与原生准入的
+`audio_iob_parent_measure()` 共用同一预约边界，按 125 µs 向内取整。前界包含父事件
+占用、T 的 4 tick 提前接收和 1000 µs 保护，后界留足完整双向预约和 500 µs 保护。
+这些数值来自当前 WS63 适配策略。首选历史 20 tick，越界时选择最近的合法 tick。
+结合当前父参考和已有 lead 计算标准 30 位 `instant`，超出投影上限或无合法相位时
+拒绝发送。对端仍用实际父事件、身份、图和资源复核同一个 `instant`。
+
+模型中父周期 80 tick、双向占用 48 tick、父事件占用 8 tick 时，范围为 20–28 tick。
+同配置占用增至 11 tick 时，G 选择 23 tick；父周期内已无合法空间时在发送前返回
+资源不足。主机测试覆盖 30 位回绕、仅连续时间可行但没有可编码粗时刻，以及实际
+服务通道发包、拒绝时原生 OPEN 未调用。PCM、接收缓存、r1、2ms 门槛、credit、PHY
+和槽长保持原配置。本次初选范围是已有支持档的相位。业务 AUTO 选档、运行中切换及
+跨端安装读回继续单独验证。
+
+方格 G／309 T 的原厂 B2 相位仍为已实测的 4 tick。原厂 `0x2810` 命令体只接受组、
+标签和成员列表，B4 的更新时刻由蓝牙核计算。当前 WS63 初选作用于本机标准发起端，
+方格原厂互通继续按 [Hi3372 实板和反汇编证据](hi3372-interop.md) 验收。
+
+主机 Clang ASan／UBSan 通过 1762/1762，泄漏检测关闭。证据目录
+`artifacts/ws63-audio/hi3372-phase-admission-20261207/` 保留 `host-ctest-verified.log`、
+原失败和两次 SDK 构建的完整命令。沿用上次测量的 320B／10ms、60ms 缓存、加密周期
+BODY、4MHz PSK、双代启动配方，双端签名和链接审计通过。初次精简构建的选项及链接
+审计失败仍保留。最终 `sdk-linked-phase-edges.json` 在两个 ELF 的符号声明范围内各
+核对三条实际调用或尾跳转，确认为 `send_proposal → initial_proposal → pcm_proposal
+→ parent_phase_bounds`。两份构建清单核对 1386/1386 和 1286/1286 文件。
+
+| 构建目录（`artifacts/ws63-audio/` 下） | `ws63-audio-sign.bin` SHA-256 |
+|---|---|
+| `build-standard-phase-admission-retained-node1-20261207-r1` | `aa382837e22faa03fe37ba3f6ba8fd6c7fbb059c2947a66f9eacf8d098b2189b` |
+| `build-standard-phase-admission-retained-node2-20261207-r1` | `edfe6e781e18320ff32cc63a7b9e52dbf59d6fe9123f8cfc9f41bd71acd1228b` |
+
+复现主机用例及核对候选文件的命令在仓库根目录执行。SDK 重建复用上述证据目录中的
+`sdk-retained-node{1,2}-command.json` 参数，并使用新的构建目录名。
+
+```sh
+cmake -S src/application/ws63/ws63_audio -B /tmp/ws63-initial-phase-test \
+  -DCMAKE_C_COMPILER=clang -DAUDIO_SANITIZERS=ON
+CCACHE_DISABLE=1 cmake --build /tmp/ws63-initial-phase-test -j 8
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir /tmp/ws63-initial-phase-test -j 8 --output-on-failure
+for n in 1 2; do
+  d=artifacts/ws63-audio/build-standard-phase-admission-retained-node${n}-20261207-r1
+  python3 tools/ws63_audio/verify_evidence.py build "$d/manifest.json"
+done
+```
+
+本次相位改动尚未上板，PCM 源运行 0 秒，RF 捕获 0 包。实板验收须核对发送的
+`instant`、对端实际接收及原生安装并保留清退证据。
+
 2026-11-05 更新准备增量见[iob-parameter-update.md](iob-parameter-update.md)：已补REQ/RSP
 实际计数和接收者方向差异、旧组扩展ordinal及0x26参考点＋偏移，避免直接复制raw字段
 造成预算少算或错anchor。224/225模型及两SDK通过；当前无生产调用、被GC，不宣称

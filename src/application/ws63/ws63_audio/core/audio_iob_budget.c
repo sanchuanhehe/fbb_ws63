@@ -30,24 +30,45 @@ audio_result audio_iob_slots_measure(const audio_iob_slot_request *r,audio_iob_s
     *out=b;return AUDIO_OK;
 }
 
+static audio_result parent_phase_limits(const audio_iob_parent_window *w,uint32_t *first,uint32_t *last)
+{
+    if(!w->group_ticks || !w->parent_ticks || !w->parent_busy_ticks ||
+       w->parent_busy_ticks>w->parent_ticks || !w->occupied_us || w->occupied_us%125u)return AUDIO_E_DATA;
+    if(w->group_ticks%w->parent_ticks)return AUDIO_E_UNSUPPORTED;
+    const uint64_t earliest=((uint64_t)w->parent_busy_ticks+w->advance_ticks)*125u+w->before_us;
+    const uint64_t tail=(uint64_t)w->occupied_us+w->after_us;
+    const uint32_t parent=(uint32_t)w->parent_ticks*125u;
+    if(earliest+tail>parent)return AUDIO_E_RESOURCE;
+    *first=(uint32_t)earliest;*last=parent-(uint32_t)tail;
+    return AUDIO_OK;
+}
+
+audio_result audio_iob_parent_phase_bounds(const audio_iob_parent_window *w,audio_iob_parent_phase_range *out)
+{
+    if(!w || !out)return AUDIO_E_ARGUMENT;
+    uint32_t first,last;
+    audio_result r=parent_phase_limits(w,&first,&last);
+    if(r!=AUDIO_OK)return r;
+    first=(first+124u)/125u;last/=125u;
+    if(first>last)return AUDIO_E_RESOURCE;
+    *out=(audio_iob_parent_phase_range){(uint16_t)first,(uint16_t)last};
+    return AUDIO_OK;
+}
+
 audio_result audio_iob_parent_measure(const audio_iob_parent_window *w,audio_iob_parent_budget *out)
 {
     if(!w || !out)return AUDIO_E_ARGUMENT;
-    if(!w->group_ticks || !w->parent_ticks || !w->parent_busy_ticks ||
-       w->parent_busy_ticks>w->parent_ticks || !w->occupied_us || w->occupied_us%125u ||
-       w->phase_us>=(uint32_t)w->parent_ticks*125u)return AUDIO_E_DATA;
-    if(w->group_ticks%w->parent_ticks)return AUDIO_E_UNSUPPORTED;
-    uint64_t advance=(uint64_t)w->advance_ticks*125u;
-    uint64_t earliest=(uint64_t)w->parent_busy_ticks*125u+advance+w->before_us;
-    uint64_t end=(uint64_t)w->phase_us+w->occupied_us;
-    uint64_t parent=(uint64_t)w->parent_ticks*125u;
-    if(w->phase_us<earliest || end+w->after_us>parent)return AUDIO_E_RESOURCE;
+    if(w->phase_us>=(uint32_t)w->parent_ticks*125u)return AUDIO_E_DATA;
+    uint32_t first,last;
+    audio_result r=parent_phase_limits(w,&first,&last);
+    if(r!=AUDIO_OK)return r;
+    if(w->phase_us<first || w->phase_us>last)return AUDIO_E_RESOURCE;
     uint64_t reservation=w->occupied_us/125u+w->advance_ticks;
     if(reservation>UINT16_MAX)return AUDIO_E_UNSUPPORTED;
     audio_iob_parent_budget b={
-        .start_us=(uint32_t)(w->phase_us-advance),.end_us=(uint32_t)end,
-        .before_slack_us=(uint32_t)(w->phase_us-earliest),
-        .after_slack_us=(uint32_t)(parent-end-w->after_us),
+        .start_us=w->phase_us-(uint32_t)w->advance_ticks*125u,
+        .end_us=w->phase_us+w->occupied_us,
+        .before_slack_us=w->phase_us-first,.after_slack_us=last-w->phase_us,
         .reservation_ticks=(uint16_t)reservation};
     *out=b;return AUDIO_OK;
 }
