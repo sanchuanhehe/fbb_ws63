@@ -1278,6 +1278,8 @@ def main():
     p.add_argument('--pcm-host-source-claim',action='store_true',help='allow the running Host to consume one prepared current PCM frame after normal receive service')
     p.add_argument('--pcm-host-source-early',action='store_true',help='try the same guarded Host claim immediately after root RX service')
     p.add_argument('--pcm-source-after-llcp',action='store_true',help='retry the same guarded prepared-source claim after LLCP and bounded RX')
+    p.add_argument('--pcm-system-nmi',action='store_true',
+        help='30-second retained BODY only: capture raw system NMI, normal Idle feed and Host callback progress')
     p.add_argument('--pcm-channel-tail-rx',action='store_true',help='service due held PCM after regular channel work and before public core, preserving the original cutoffs')
     p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: atomic native FIFO-empty RX reason ack and stale notified-wake skip; timeout/bootstrap and all other reasons retained')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
@@ -1375,6 +1377,7 @@ def main():
         allowed.add('pcm_host_source_claim')
         allowed.add('pcm_host_source_early')
         allowed.add('pcm_source_after_llcp')
+        allowed.add('pcm_system_nmi')
         allowed.add('pcm_channel_tail_rx')
         allowed.add('pcm_tx_clock_fallback')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
@@ -1426,6 +1429,8 @@ def main():
         p.error('--pcm-host-source-early requires --pcm-host-source-claim and --pcm-prepared-tx-first')
     if a.pcm_source_after_llcp and not (a.pcm_host_source_early and a.pcm_rx_after_llcp):
         p.error('--pcm-source-after-llcp requires --pcm-host-source-early and --pcm-rx-after-llcp')
+    if a.pcm_system_nmi and not (a.pcm_body_periodic and a.pcm_secure and a.pcm_normal_stop and a.pcm_duration_ms==30000):
+        p.error('--pcm-system-nmi requires the 30-second secure BODY NORMAL STOP experiment')
     if a.pcm_channel_tail_rx and not a.pcm_source_after_llcp:
         p.error('--pcm-channel-tail-rx requires the retained --pcm-source-after-llcp profile')
     if a.pcm_rx_wake_drain and not (a.pcm_body_periodic and a.pcm_relay_source and a.pcm_body_task_service and a.pcm_normal_stop and
@@ -1882,6 +1887,7 @@ def main():
     env['WS63_AUDIO_PCM_HOST_SOURCE_EARLY']=str(int(a.pcm_host_source_early))
     env['WS63_AUDIO_PCM_SOURCE_AFTER_LLCP']=str(int(a.pcm_source_after_llcp))
     env['WS63_AUDIO_PCM_CHANNEL_TAIL_RX']=str(int(a.pcm_channel_tail_rx))
+    env['WS63_AUDIO_SYSTEM_NMI']=str(int(a.pcm_system_nmi))
     env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
     env['WS63_AUDIO_PCM_RX_AFTER_LLCP']=str(int(a.pcm_rx_after_llcp))
     env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and a.pcm_idle_timeout))
@@ -2074,6 +2080,8 @@ def main():
         raise RuntimeError('post-LLCP source metadata/compiled record mismatch')
     if (b'CHANNEL_TAIL_RX version=1' in raw.read_bytes())!=a.pcm_channel_tail_rx:
         raise RuntimeError('channel tail RX metadata/compiled record mismatch')
+    if (b'AUDIO_NMI_HW version=1' in raw.read_bytes())!=a.pcm_system_nmi:
+        raise RuntimeError('system NMI metadata/compiled record mismatch')
     if (b'BODY_CONTROL_SERVICE version=2' in raw.read_bytes())!=a.pcm_body_control_service:
         raise RuntimeError('BODY control-service metadata/compiled record mismatch')
     if (b'PEER_DISCOVERY_BUILD version=1 only=1' in raw.read_bytes())!=(a.peer_discovery and not a.query_responder):
@@ -2357,6 +2365,16 @@ def main():
     for source in ('application/ws63/ws63_liteos_application/main.c','application/ws63/ws63_liteos_application/CMakeLists.txt','protocol/bt/controller/bgtp/ws63.cmake',
                    'protocol/bt/controller/bgtp/audio_overlay.cmake','protocol/bt/host/gle/bth_gle.cmake'):
         shutil.copy2(sdk/source,out/Path(source).name)
+    if a.pcm_system_nmi:
+        for source in ('middleware/chips/ws63/exception/exception_riscv.c',
+                       'middleware/chips/ws63/exception/CMakeLists.txt',
+                       'drivers/chips/ws63/porting/liteos/riscv31/idle_config.c',
+                       'drivers/chips/ws63/porting/liteos/CMakeLists.txt',
+                       'kernel/liteos/liteos_v208.5.0/Huawei_LiteOS/targets/ws63/board.c',
+                       'kernel/liteos/liteos_v208.5.0/Huawei_LiteOS/targets/CMakeLists.txt'):
+            target=out/'nmi-sdk'/source
+            target.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copy2(sdk/source,target)
     nm=subprocess.check_output([TOOL/'riscv32-linux-musl-nm','-S',out/(prefix+'.elf')],text=True)
     (out/'symbols.txt').write_text(nm)
     if a.control_node and not a.repair_probe:
@@ -2375,6 +2393,9 @@ def main():
             if len(lines)!=1 or ' T ' not in lines[0] or int(lines[0].split()[1],16)<=12:
                 raise RuntimeError('new implementation not linked: '+name)
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
+    if a.pcm_system_nmi:
+        from system_nmi_evidence import linked as linked_system_nmi
+        (out/'system-nmi-link-audit.json').write_text(json.dumps(linked_system_nmi(disassembly,nm),indent=2)+'\n')
     if a.sle_only_boot:
         elf=out/(prefix+'.elf')
         section_text=subprocess.check_output([TOOL/'riscv32-linux-musl-readelf','-SW',elf],text=True)
@@ -3057,6 +3078,7 @@ def main():
         'pcm_post_flush_held_rx_version':int(a.pcm_source_priority and a.pcm_body_task_service and a.pcm_source_timer),
         'pcm_rx_after_llcp_version':int(a.pcm_rx_after_llcp),
         **({'pcm_source_after_llcp_version':1} if a.pcm_source_after_llcp else {}),
+        **({'pcm_system_nmi_version':1} if a.pcm_system_nmi else {}),
         **({'pcm_channel_tail_rx_version':1} if a.pcm_channel_tail_rx else {}),
         'pcm_body_control_service_version':2 if a.pcm_body_control_service else 0,
         'pcm_body_task_service_version':1 if a.pcm_body_task_service else 0,

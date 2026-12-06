@@ -11,6 +11,9 @@
 #include "non_os_reboot.h"
 #include "reboot_porting.h"
 #include "watchdog_porting.h"
+#ifdef WS63_AUDIO_SYSTEM_NMI
+#include "ws63_audio_nmi.h"
+#endif
 #ifdef SUPPORT_CPU_TRACE
 #include "cpu_trace.h"
 #include "memory_config_common.h"
@@ -1008,6 +1011,11 @@ void crashinfo_dump(void)
 void do_hard_fault_handler(exc_context_t *exc_buf_addr)
 {
     if (exc_buf_addr == NULL) { return; }
+#ifdef WS63_AUDIO_SYSTEM_NMI
+    if (exc_buf_addr->mcause == NMI_INTERRUPT) {
+        ws63_audio_nmi_report();
+    }
+#endif
 #ifdef SUPPORT_CPU_TRACE
     cpu_trace_disable();
 #endif

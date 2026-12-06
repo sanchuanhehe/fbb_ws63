@@ -26,6 +26,9 @@
 #include "los_cpup_pri.h"
 #include "los_sem_pri.h"
 #include "board_ws63.h"
+#ifdef WS63_AUDIO_SYSTEM_NMI
+#include "ws63_audio_nmi.h"
+#endif
 
 #ifdef LOSCFG_MEM_TASK_STAT
 #include "los_memstat_pri.h"
@@ -113,6 +116,11 @@ UINT32 LOS_GetSysClosk(VOID)
 
 static LITE_OS_SEC_TEXT VOID LOS_NMIHandler(ExcContext *excBufAddr)
 {
+#ifdef WS63_AUDIO_SYSTEM_NMI
+    if (excBufAddr != NULL && excBufAddr->mcause == NMI_WDT_MCAUSE) {
+        ws63_audio_nmi_capture();
+    }
+#endif
     (void)OsDbgTskInfoGet(OS_ALL_TASK_MASK);
     OsExcStackInfo();
     do_hard_fault_handler(excBufAddr);

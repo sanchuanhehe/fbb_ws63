@@ -74,6 +74,15 @@ endif()
 if("$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1")
     list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_pcm_layout.c)
 endif()
+if("$ENV{WS63_AUDIO_SYSTEM_NMI}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "30000")
+        message(FATAL_ERROR "System NMI observation requires the explicit 30-second BODY experiment")
+    endif()
+    list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_audio_nmi.c)
+    set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_work.c
+        APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_SYSTEM_NMI=1)
+endif()
 
 set_source_files_properties(${WS63_AUDIO_DIR}/platform/ws63_native_iob.c ${WS63_AUDIO_DIR}/platform/ws63_native_iob_config.c
     PROPERTIES COMPILE_DEFINITIONS WS63_AUDIO_LLCP=1)

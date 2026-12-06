@@ -8,6 +8,9 @@
 #include "core.h"
 #include "los_task.h"
 #include "cmsis_os2.h"
+#ifdef WS63_AUDIO_SYSTEM_NMI
+#include "ws63_audio_nmi.h"
+#endif
 #include "watchdog.h"
 
 #if CORE == MASTER_BY_ALL
@@ -47,7 +50,13 @@ static void idle_task_process(void)
     if (g_wdt_kick_callback != NULL) {
         g_wdt_kick_callback();
     } else {
+#ifdef WS63_AUDIO_SYSTEM_NMI
+        if (uapi_watchdog_kick() == ERRCODE_SUCC) {
+            ws63_audio_nmi_idle_kicked();
+        }
+#else
         uapi_watchdog_kick();
+#endif
     }
 #endif
 

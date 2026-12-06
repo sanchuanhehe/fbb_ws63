@@ -524,3 +524,17 @@ G305 异常记录 `mcause=0x8000000c`、`mepc=0xa0e0a0`、`ra=0x2746a0`。匹配
 原读者对两端分别保留多启动代次以及缺少同一首次收发见证的失败。离线分布工具现在会输出各自的原始错误及未知时长，退出 1。短测的 8 条关联仍逐字节复算一致。44 项针对性工具测试及含固定 SDR 依赖的 1932 项全量工具测试通过。早期探针地址预检因引用活动指针失败，改为 ELF 静态符号后完成回读。首次全量测试缺少 SDR 模型路径，原失败日志随复测同时保存。
 
 原始 UART、冻结快照、候选和恢复包、索引在 `artifacts/ws63-audio/{control-sustained-body-g305-20261206,sustained-body-hardware-20261206}/`。从仓库根目录运行 `python3 artifacts/ws63-audio/sustained-body-hardware-20261206/review-nmi.py` 可复算八个 CRC、两段源时长和 TX 对账。结果 `failure-review.json` 的 SHA-256 为 `191e7b2ee842e96001e5b7e16011b279c845a4fbfdb379e0989ada1498034a95`。索引 `evidence-index.json` 的 264 项均匹配。两端保留此候选及上一版应用恢复包。本轮无换角、IQ、校准和正式长测。
+
+#### NMI 源寄存器与 Idle 进度观测
+
+`--pcm-system-nmi` 仅用于 30 秒安全周期 BODY 正常 STOP 对照。WS63 LiteOS 的 `LOS_NMIHandler` 第一处调用放在任务和栈输出之前，冻结 APPS NMI 控制器 raw／masked／enable 三个 16 位值和 32 位 RTC 低字。Fatal handler 用既有异常 UART 输出两行，并标记来自板级入口还是自身补测。采样点不清除寄存器，不调用锁、调度、共享 TCXO latch 或应用回调。异常无法到达或无法打印时，结果仍无原始源证据。
+
+普通 Idle 保留原本一次 watchdog kick，只有原调用返回成功才记录本地 RTC 和记数。Host 保留原由 `execute()` 调用的边界，在控制回调进入和正常返回处取同一时钟。硬件 RTC 与系统休眠、标定及回绕有关，快照以模 2³² 的 tick 差呈现；单次计数和时刻可能处于相邻采样。UART 原因需要 raw、masked、enable 同时支持唯一已知来源，旧的 `0x2008` 继续作为 SDK 报告标签。有源状态也不能单独区分某个任务阻塞、唤醒频率过高或 Idle 调度不及时。
+
+调用验证以签名候选 ELF 的有界函数为输入，检查板级 NMI 取样早于任务打印、Idle 取样位于原喂狗返回成功分支、Host 取样包住真实回调、异常输出早于原 `exception` 行。flashboot 和默认应用入口不启用此诊断。断点、喂狗模式、超时、优先级、媒体参数和资源策略沿用原配置。带诊断持久负载的结果单独归档。
+
+1936 项工具测试通过。实际诊断 C 源在寄存器夹具中验证首份快照固定、后续寄存器变化不覆盖、fatal 备用入口和 RTC tick 对账，ASan／UBSan 通过。用新读者重放上一轮 G305 原始 UART 得到 `raw_evidence_missing`。首次诊断 SDK 构建暴露 flashboot 继承环境开关的问题，随后将 SDK 组件门槛限制在 `ws63-liteos-app`。所有中间候选保持未部署。
+
+诊断构建重用上一轮两个节点的 `driver-command.json`，仅更改输出名并追加 `--pcm-system-nmi`。构建输入、链接审计、失败日志、模拟验证和写前全区回读保存在 `artifacts/ws63-audio/nmi-source-observation-20261206/` 与 `artifacts/ws63-audio/build-system-nmi-frozen-node{1,2}-20261206/`。实板固定一轮 G305／T301，每端两段名义 30 秒，观察窗 90 秒，无自动无线重试。原质量判据继续有效。
+
+两张最终候选的 1273 项构建清单分别通过。两端各 295 项媒体／生命周期清单值和引导下载器逐字节沿用。节点 1 签名 SHA-256 为 `65d20c50ad54ced81dbe788de5b108ecf06c700615378bf093df4aad594afd6f`，节点 2 为 `88cf1ad2202bc0e68e99381bf8787cb03922d97cffa9942a562ba8e9317b4649`。写前整区与上一轮现场签名均匹配，原故障会话的晚到清退已确认，仍保留两份完整应用恢复包。

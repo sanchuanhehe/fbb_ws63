@@ -9767,6 +9767,25 @@ source span stays unknown. Use a separate identity-bound fault capture for
 recoverable counters. Failure output still requires an unchanged observer
 replay and never reports a successful timing join for that board.
 
+Add --pcm-system-nmi to the explicit 30000 ms secure BODY NORMAL STOP
+firmware pair. This adds three bounded progress witnesses and enables the
+existing WS63 application NMI entry to capture raw, masked and enabled
+registers before LiteOS dumps its task table. The fatal handler outputs the
+snapshot through the existing crash UART and labels the fallback entry
+separately. The SDK keepalive call and scheduler policy are unchanged.
+The build records system-nmi-link-audit.json with the actual owner call sites.
+
+  python3 tools/ws63_audio/system_nmi_evidence.py CAPTURE.uart.bin
+  PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p test_system_nmi_evidence.py
+
+Use the recorded UART reset boundary and firmware identity to choose the
+input window. The tool reads that window only and prints JSON. An old crash
+with no raw record exits 1. No NMI in the window is reported as not_observed.
+The RTC fields use the 32-bit native tick domain. Neither a sampled Idle
+kick return nor a reported interrupt source proves why progress stopped.
+Decode and build do not access a board. The separate hardware campaign
+performs the authorized application write, reset and readback.
+
 For the retained secure BODY profile above, add --pcm-source-timer to arm
 the absolute source and the Host RX/sink deadlines independently on two
 leases from the existing timer1 pool. The build needs the same local SDK

@@ -3,6 +3,9 @@
 #include "los_event.h"
 #include "ws63_response_policy.h"
 #include <stddef.h>
+#ifdef WS63_AUDIO_SYSTEM_NMI
+#include "ws63_audio_nmi.h"
+#endif
 #ifdef WS63_AUDIO_PCM_PRECLAIM_IRQ
 #include "ws63_schedule_trace.h"
 #endif
@@ -1431,7 +1434,13 @@ static void execute(void *instance,uint32_t event,void *argument)
     int source_traced=source_host_enter();
 #endif
     osal_irq_restore(key);
+#ifdef WS63_AUDIO_SYSTEM_NMI
+    ws63_audio_nmi_host_enter();
+#endif
     callback(user); /* pending stays set: no concurrent/reentrant slot reuse */
+#ifdef WS63_AUDIO_SYSTEM_NMI
+    ws63_audio_nmi_host_exit();
+#endif
     key=osal_irq_lock(); ++work.stats.executed; work.pending=0;
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS
     if(source_traced)source_host_leave();
