@@ -1981,6 +1981,11 @@ if("$ENV{WS63_AUDIO_PCM_RX_AFTER_LLCP}" STREQUAL "1")
 endif()
 
 # Isolated RX wake acknowledgement; preserve timeout and other reason paths.
+if("$ENV{WS63_AUDIO_PCM_HOST_DEADLINE_DEFER}" STREQUAL "1" AND
+   (NOT "$ENV{WS63_AUDIO_PCM_SOURCE_TIMER}" STREQUAL "1" OR
+    NOT "$ENV{WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER}" STREQUAL "1"))
+    message(FATAL_ERROR "Host deadline deferral requires separate timed lanes and the queued Host owner")
+endif()
 if("$ENV{WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER}" STREQUAL "1" AND
    (NOT "$ENV{WS63_AUDIO_PCM_RX_WAKE_DRAIN}" STREQUAL "1" OR
     NOT "$ENV{WS63_AUDIO_PCM_SOURCE_PREPARE}" STREQUAL "1" OR
@@ -2009,6 +2014,9 @@ if("$ENV{WS63_AUDIO_PCM_RX_WAKE_DRAIN}" STREQUAL "1")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RX_WAKE_DRAIN=1)
             if("$ENV{WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER}" STREQUAL "1")
                 set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1)
+            endif()
+            if("$ENV{WS63_AUDIO_PCM_HOST_DEADLINE_DEFER}" STREQUAL "1")
+                set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_HOST_DEADLINE_DEFER=1)
             endif()
         endif()
     endforeach()

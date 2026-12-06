@@ -1672,3 +1672,40 @@ d=artifacts/ws63-audio/acb-rx-batches-20261206
 python3 "$d/review-pair.py" | cmp - "$d/independent.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+##### 由同一 Host 工作槽承接 Host 专用定时器通知
+
+上一轮 G305 记录 5094 次两类定时器通知及 9282 次已占槽时的工作合并。
+这些累计值不能直接推导其中多少次是 Host 定时器唤醒。实际源码中，独立
+源定时器、Host 专用定时器和共享唤醒均调用相同的即时事件写入；执行入口
+还会把该理由保留为下一次生产者预约的源期限。当前只隔离 Host 专用定时器
+这一支，原 320 B／10 ms、60 ms、图审批、安全及正式交付条件均沿用。
+
+`--pcm-host-deadline-defer` 在分离定时器和既有队列唤醒策略下，使用原
+`carries_source` 读取值选路。独立或共享源期限继续走原入口。Host 专用
+期限使用独立理由位。如果现有工作槽已经排队或正在执行，且没有可做的源准备，
+沿用现有通知延后机制。新 Host 回调在入口接管其前已到期的理由，回调进行中
+留下的理由由原退场路径补发，取消也由原路径补发。未占槽或源准备可执行时
+立即通知。传输、定时器期限、切换条件、资源所有权和一 tick 兜底均保持原契约。
+
+Host 退场汇总和只读 AP1 各保留 Host 专用定时器通知、排队时延后、执行时
+延后三项。它们只表达当次不写入即时唤醒，后续仍可能补发，不能拿计数替代
+Host 占用、掉帧、看门狗或时延证据。对于重启，在线计数按当次启动保留，采样
+前用本机 GDB 从 ELF 定位三个连续 32 位成员，并验证都落在已匹配的静态
+Host 工作对象范围。每四个看门狗样本做两次只读核对。
+
+新增两个 C 组合验证覆盖独立源、共享及 Host 专用的实际定时器路由，另覆盖
+即时通知、排队接管、回调中到期、取消重通知和已到期源准备。首次测试只缺
+夹具所需的编译约束和 IRQ 来源识别，保留原日志。最终主机 ASan／UBSan
+1761 项、Python 1972 项均通过。T301 SDK 清单 1284 项匹配，实际链接确认
+两类定时器分别到预期入口，原厂归档 99／243 个成员、加载器及原来 290 项
+配置保持一致。本轮 T301 签名 SHA-256 为
+`b0b8b002e06c6d11604d43b1839c350276045bd9329af5f3b6375ca2fed1e0df`，
+应用写回仍在已核对范围，G305 保留原固件。
+
+```sh
+d=artifacts/ws63-audio/host-deadline-defer-20261206
+export PYTHONPATH=tools/ws63_audio
+python3 "$d/audit-build.py" | cmp - "$d/build-audit.json"
+python3 tools/ws63_audio/test_host.py host-deadline-defer-host-replay --sanitize
+```

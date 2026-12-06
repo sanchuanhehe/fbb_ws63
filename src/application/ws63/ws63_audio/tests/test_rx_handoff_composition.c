@@ -13,6 +13,9 @@ typedef void (*work_callback)(void *,uint32_t,void *);
 static work_callback pending_execute,pending_cancel,old_cancel;
 static void *pending_instance,*pending_argument,*old_instance,*old_argument;
 static unsigned producer_calls,host_calls,native_callbacks,event_writes,posts;
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+static unsigned timer_irq_injection;
+#endif
 static uint64_t work_clock=100000;
 uint64_t uapi_tcxo_get_us(void) {work_clock+=10;return work_clock;}
 unsigned LOS_EventInit(EVENT_CB_S *e)
@@ -20,7 +23,11 @@ unsigned LOS_EventInit(EVENT_CB_S *e)
 unsigned LOS_EventWrite(EVENT_CB_S *e,unsigned bits)
 {
     assert(nesting && bits==1);
-    if(in_irq) {
+    if(in_irq
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+       && !timer_irq_injection
+#endif
+    ) {
         ws63_native_stats s;ws63_native_iob_stats(&s);
         assert(s.used && s.released==freed); /* PD retired before notification */
     }

@@ -12,6 +12,9 @@ typedef struct {
 static fake_timer timers[2];
 static uint64_t now;
 static unsigned allocated, capacity, depth, wakes, hints, host_fires, source_fires, shared_fires;
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+static unsigned host_only_wakes;
+#endif
 static int irq;
 static long tid;
 
@@ -60,6 +63,9 @@ void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64
     if(lane==&deadline)++host_fires;else ++source_fires;
 }
 void ws63_native_work_notify_deadline(void) { assert(irq && depth);++wakes; }
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+void ws63_native_work_notify_host_deadline(void) { assert(irq && depth);++wakes;++host_only_wakes; }
+#endif
 void ws63_native_work_request_source_due(void) { assert(!irq && depth);++hints; }
 
 static void deliver(timer_callback_t callback,uintptr_t token)
@@ -79,6 +85,9 @@ static void reset(void)
     deadline=(deadline_state){0};source_deadline=(deadline_state){0};
     timers[0]=(fake_timer){0};timers[1]=(fake_timer){0};
     capacity=2;allocated=depth=wakes=hints=host_fires=source_fires=shared_fires=0;
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+    host_only_wakes=0;
+#endif
     irq=0;tid=11;now=1000000;
 }
 
@@ -106,6 +115,9 @@ static void pending_host_does_not_delay_source(void)
     /* Host makes no timer API call between the two real IRQ wakeups. */
     now=1002000;fire(source);
     assert(wakes==2 && host_fires==1 && source_fires==1 && !hints);
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+    assert(host_only_wakes==1);
+#endif
     ws63_native_deadline_stats stats;
     ws63_native_deadline_get_source_stats(&stats);
     assert(stats.allocated==1 && stats.arms==1 && stats.fired==1 && !stats.late_max_us);
@@ -137,6 +149,9 @@ static void change_only_the_obligation_that_moved(void)
     assert(ws63_native_deadline_stream_at(1,now,0,10000)==AUDIO_OK && hints==1 && source->starts==2);
     now=source->target;fire(source);
     assert(wakes==2 && host_fires==1);
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+    assert(shared_fires==1 && !host_only_wakes);
+#endif
 }
 
 static void cover_new_receive_without_moving_source(void)

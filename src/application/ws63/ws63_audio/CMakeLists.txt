@@ -4308,7 +4308,7 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME source_arm_actual_deadline_boundaries COMMAND test_source_arm_deadline)
 
-foreach(lanes_target IN ITEMS test_source_deadline_lanes test_source_wake_once)
+foreach(lanes_target IN ITEMS test_source_deadline_lanes test_source_wake_once test_host_deadline_lane)
     add_executable(${lanes_target} tests/test_source_deadline_lanes.c)
     target_include_directories(${lanes_target} PRIVATE include core platform tests/native_stubs)
     target_compile_definitions(${lanes_target} PRIVATE WS63_AUDIO_PCM_SOURCE_OWNER=1
@@ -4321,8 +4321,13 @@ foreach(lanes_target IN ITEMS test_source_deadline_lanes test_source_wake_once)
     endif()
 endforeach()
 target_compile_definitions(test_source_wake_once PRIVATE WS63_AUDIO_PCM_SOURCE_WAKE_ONCE=1)
+target_compile_definitions(test_host_deadline_lane PRIVATE WS63_AUDIO_PCM_SOURCE_WAKE_ONCE=1
+    WS63_AUDIO_PCM_RELAY_SOURCE=1 WS63_AUDIO_PCM_POST_PHASES=1
+    WS63_AUDIO_PCM_RX_WAKE_DRAIN=1 WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1
+    WS63_AUDIO_PCM_HOST_DEADLINE_DEFER=1)
 add_test(NAME source_deadline_independent_native_lease COMMAND test_source_deadline_lanes)
 add_test(NAME source_deadline_suppresses_fired_target COMMAND test_source_wake_once)
+add_test(NAME split_host_deadline_preserves_shared_and_source_wakes COMMAND test_host_deadline_lane)
 
 # Reuse original mismatch/lifetime and producer-lease models. Scheduling,
 # priorities and native/FSM/IRQ effects remain fixtures,not RTOS timing proof.
@@ -4681,7 +4686,7 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME checked_native_RX_during_source_and_Host_handoff COMMAND test_rx_handoff_composition)
 
-foreach(target IN ITEMS test_rx_wake_drain test_rx_queued_wake_defer)
+foreach(target IN ITEMS test_rx_wake_drain test_rx_queued_wake_defer test_host_deadline_defer)
     add_executable(${target} tests/test_rx_wake_drain.c
         platform/ws63_native_iob.c platform/ws63_native_work.c)
     target_include_directories(${target} PRIVATE include core platform tests/native_stubs)
@@ -4697,8 +4702,10 @@ foreach(target IN ITEMS test_rx_wake_drain test_rx_queued_wake_defer)
     endif()
 endforeach()
 target_compile_definitions(test_rx_queued_wake_defer PRIVATE WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1)
+target_compile_definitions(test_host_deadline_defer PRIVATE WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1 WS63_AUDIO_PCM_HOST_DEADLINE_DEFER=1)
 add_test(NAME RX_wake_ack_actual_native_FIFO_and_work_lease COMMAND test_rx_wake_drain)
 add_test(NAME RX_queued_wake_defers_until_execution_or_cancellation COMMAND test_rx_queued_wake_defer)
+add_test(NAME host_deadline_defers_only_when_owned_and_rearms_on_exit_or_cancel COMMAND test_host_deadline_defer)
 
 add_executable(test_source_distribution tests/test_source_distribution.c)
 target_include_directories(test_source_distribution PRIVATE include platform tests/native_stubs)

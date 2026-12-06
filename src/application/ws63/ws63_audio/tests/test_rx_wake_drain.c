@@ -56,6 +56,9 @@ static void host_for_drain(void *unused)
     if(other&2u)ws63_native_work_notify_submission();
     if(other&4u)ws63_native_work_notify_deadline();
     if(other&8u)ws63_native_work_notify_control();
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+    if(other&64u) { timer_irq_injection=in_irq=1;ws63_native_work_notify_host_deadline();timer_irq_injection=in_irq=0; }
+#endif
     assert(event_writes==writes+!!(other&4u)); /* only the deadline writes during Host ownership */
     borrow_checks=drain_stats().checks;
     unsigned before=fixture_irq_locks;
@@ -67,6 +70,48 @@ static void turn(void)
 { assert(ws63_native_work_kick()==AUDIO_OK);execute_host(); }
 static void notified_turn(void)
 { assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick_notified()==AUDIO_OK);execute_host(); }
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+static void host_deadline(void)
+{ timer_irq_injection=in_irq=1;ws63_native_work_notify_host_deadline();timer_irq_injection=in_irq=0; }
+static void test_host_deadline_deferral(void)
+{
+    unsigned writes=event_writes;
+    /* When the slot is free, wake the relay immediately. */
+    host_deadline();
+    assert(event_writes==++writes);
+    notified_turn();
+    /* An already queued callback owns the Host-lane service. */
+    assert(ws63_native_work_kick()==AUDIO_OK);
+    host_deadline();
+    assert(event_writes==writes && ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+    execute_host();
+    assert(event_writes==writes && ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+    /* A deadline arriving after entry can need another Host turn. */
+    other=64;turn();other=0;
+    assert(event_writes==++writes);
+    rx_tid=15;assert(drain_stats().source_mask==64u);rx_tid=14;
+    notified_turn();
+    /* Native cancellation transfers the still-pending work back to relay. */
+    assert(ws63_native_work_kick()==AUDIO_OK);
+    host_deadline();
+    assert(event_writes==writes);
+    pending_execute=NULL;rx_tid=15;pending_cancel(pending_instance,0,pending_argument);rx_tid=14;
+    assert(event_writes==++writes);
+    notified_turn();
+    /* An actual source preparation lease remains immediately actionable. */
+    assert(ws63_native_work_kick()==AUDIO_OK);
+    in_irq=1;ws63_native_work_observe_deadline(1,9,100,100,1);in_irq=0;
+    unsigned calls=prepared;
+    host_deadline();
+    assert(event_writes==++writes && ws63_native_work_wait()==AUDIO_OK);
+    assert(ws63_native_work_kick_notified()==AUDIO_E_BUSY && prepared==calls+1);
+    execute_host();
+    ws63_native_work_stats stats;
+    ws63_native_work_get_stats(&stats);
+    assert(stats.host_timer_signals==5 && stats.host_timer_queued==2 && stats.host_timer_active==1);
+    assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+}
+#endif
 int main(void)
 {
     rx_tid=15;length=323;env[6]=0x83;env[40]=3;lm[0]=3;lm[2]=0x20;lm[58]=0xa0;lm[59]=0x0f;
@@ -126,6 +171,9 @@ int main(void)
     assert(event_writes==queued_writes+1);
     execute_host();
     assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick_notified()==AUDIO_E_BUSY);
+#endif
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+    test_host_deadline_deferral();
 #endif
     /* Not an empty proof: zero budget, exhausted one-record budget, and a new
      * record queued behind a still-borrowed callback all preserve RX. */

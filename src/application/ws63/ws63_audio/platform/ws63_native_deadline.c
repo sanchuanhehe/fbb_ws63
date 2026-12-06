@@ -96,7 +96,11 @@ static inline __attribute__((always_inline)) void deadline_expired(deadline_stat
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     d->notify_begin_us=uapi_tcxo_get_us();
 #endif
-    ws63_native_work_notify_deadline();
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+    if(d==&deadline && !shared_source)ws63_native_work_notify_host_deadline();
+    else
+#endif
+        ws63_native_work_notify_deadline();
 #ifdef WS63_AUDIO_PCM_RELAY_BUDGET
     d->notify_return_us=uapi_tcxo_get_us();
 #endif

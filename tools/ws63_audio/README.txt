@@ -9866,6 +9866,15 @@ one verified boot; it does not identify a missing frame or classify RF.
 This option can accompany --parent-map-rx and --irq-totals on the same
 read-only session. Use --check-build before deployment.
 
+Pass --host-deadline with a --pcm-host-deadline-defer build to sample the
+three Host-only timer counters every fourth watchdog sample. Local GDB
+resolves the fields from the manifest-matched ELF with auto-loading and
+debuginfod disabled. No device attachment is used for that check. The
+read-only AP1 capture checks two adjacent reads, preserves gaps, and reports
+counts per observed boot. The deferred counts refer to immediate event
+writes, while any required exit/cancel wake uses the existing event. The
+record does not measure CPU time, media latency or dropped frames.
+
 Pass --cpup with an audited 30-second RX wake ELF to retain older completed
 LiteOS history entries. Every fourth sample
 reads two consecutive completed entries for Idle and task IDs 11 and 12,

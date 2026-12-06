@@ -48,6 +48,9 @@ audio_result ws63_native_work_source_tx_timing(uint32_t parent,uint32_t generati
 /* Private work notifications, never protocol fields. External control remains
  * bit3; the candidate separates only the mandatory local follow-up wake. */
 #define WS63_WORK_INTERNAL_CONTROL_REASON 32u
+#if defined(WS63_AUDIO_PCM_HOST_DEADLINE_DEFER) && (!defined(WS63_AUDIO_PCM_SOURCE_TIMER) || !defined(WS63_AUDIO_PCM_RX_WAKE_DRAIN) || !defined(WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING))
+#error "Host deadline deferral requires separate timed lanes and the queued Host owner"
+#endif
 #if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && defined(WS63_AUDIO_PCM_SOURCE_JOBS) && !defined(WS63_AUDIO_PCM_POST_PHASES)
 #error "Relay/source budget observation requires the actual public-submit and Host-flush phases"
 #endif
@@ -92,6 +95,9 @@ typedef struct {
     uint32_t deadline_signals;
     uint32_t control_signals;
     uint32_t receive_signals;
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+    uint32_t host_timer_signals,host_timer_queued,host_timer_active;
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
     uint32_t deadline_preserved,deadline_offers,overdue_source_requests;
 #endif
@@ -206,6 +212,11 @@ void ws63_native_work_notify_control(void); /* task-only copied control event/re
 audio_result ws63_native_work_defer_control(void);
 #endif
 void ws63_native_work_notify_deadline(void); /* bounded timer IRQ wake only */
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+/* Host-only timer (no independent/shared source obligation). Always preserve
+ * its reason; an existing work owner can inherit the wake until exit/cancel. */
+void ws63_native_work_notify_host_deadline(void);
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 /* Owned Host task hint. Retain the deadline reason for publication when the
  * Host item retires. The existing release path owns the EventWrite. */

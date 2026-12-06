@@ -62,6 +62,9 @@ static struct {
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 enum { SOURCE_DEADLINE_WAKE = 1u << 2 };
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+enum { HOST_DEADLINE_SOURCE = 6u }; /* Bit 5 is the internal-control reason. */
+#endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
 static struct {
     uint64_t last_clock;
@@ -1258,10 +1261,16 @@ static void notify(unsigned source)
     if(work.enabled && work.signal_enabled) {
         ++work.stats.signals;if(source==1)++work.stats.submit_signals;
         if(source==2)++work.stats.deadline_signals;
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+        if(source==HOST_DEADLINE_SOURCE) {
+            ++work.stats.deadline_signals;
+            receive_count(&work.stats.host_timer_signals);
+        }
+#endif
         if(source==3)++work.stats.control_signals;
         if(source==4)++work.stats.receive_signals;
 #if defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_RELAY_SOURCE)
-        work.dirty|=1u<<source; /* source0=retirement,1=submit,2=deadline,3=control,4=RX */
+        work.dirty|=1u<<source; /* 0=retirement,1=submit,2=source/shared deadline,3=control,4=RX,6=Host-only */
 #else
         work.dirty=1;
 #endif
@@ -1281,6 +1290,10 @@ static void notify(unsigned source)
            && !work.prepare_due
 #endif
         ) {
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+            if(source==HOST_DEADLINE_SOURCE)
+                receive_count(queued?&work.stats.host_timer_queued:&work.stats.host_timer_active);
+#endif
 #ifdef WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER
             if(queued)receive_count(&receive_drain.queued_deferred);
             else
@@ -1298,6 +1311,9 @@ static void notify(unsigned source)
 void ws63_native_work_notify(void) { notify(0); }
 void ws63_native_work_notify_receive(void) { notify(4); }
 void ws63_native_work_notify_deadline(void) { notify(2); }
+#ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
+void ws63_native_work_notify_host_deadline(void) { notify(HOST_DEADLINE_SOURCE); }
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 void ws63_native_work_request_source_due(void)
 {
