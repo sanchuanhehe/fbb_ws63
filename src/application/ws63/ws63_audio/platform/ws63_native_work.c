@@ -64,14 +64,24 @@ enum { SOURCE_DEADLINE_WAKE = 1u << 2 };
 #endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
 static struct {
-    uint64_t due,last_clock;
-    uint32_t generation,token,post;
+    uint64_t last_clock;
+    uint32_t generation,post;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    ws63_deadline_idle_pair pair;
+#else
+    uint64_t due;
+    uint32_t token;
+#endif
     ws63_work_idle_stats stats;
 } idle;
 static void idle_count(uint32_t *n)
 { if(*n==UINT32_MAX)idle.stats.saturated=1;else ++*n; }
-static inline void idle_revoke(void) { idle.token=0; }
+static inline void idle_revoke(void) { idle.generation=0; }
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+audio_result ws63_native_work_idle_offer(uint32_t generation,uint64_t source_due,uint64_t host_due)
+#else
 audio_result ws63_native_work_idle_offer(uint32_t generation,uint32_t token,uint64_t due)
+#endif
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
@@ -79,6 +89,16 @@ audio_result ws63_native_work_idle_offer(uint32_t generation,uint32_t token,uint
        work.producing || work.instance!=g_gle_fsminst)r=AUDIO_E_CONTEXT;
     else {
         idle_revoke();
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        if(generation || source_due || host_due) {
+            if(!generation || !source_due) {idle_count(&idle.stats.invalid);r=AUDIO_E_ARGUMENT;}
+            else r=ws63_native_deadline_idle_pair(generation,source_due,host_due,&idle.pair);
+            if(r==AUDIO_OK) {
+                idle.generation=generation;idle.post=work.stats.posted;
+                idle_count(&idle.stats.offers);
+            }
+        }
+#else
         if(generation || token || due) {
             if(!generation || !token || token==UINT32_MAX || !due) {
                 idle_count(&idle.stats.invalid);r=AUDIO_E_ARGUMENT;
@@ -87,6 +107,7 @@ audio_result ws63_native_work_idle_offer(uint32_t generation,uint32_t token,uint
                 idle_count(&idle.stats.offers);
             }
         }
+#endif
     }
     osal_irq_restore(key);return r;
 }
@@ -97,7 +118,11 @@ __attribute__((noinline)) audio_result ws63_native_work_kick_timeout(void)
     if(work.producer_tid!=osal_get_current_tid()) {osal_irq_restore(key);return AUDIO_E_CONTEXT;}
     idle_count(&idle.stats.checks);unsigned skip=0;
     if(!work.enabled || !work.signal_enabled || !work.have_tid || work.pending ||
-       !idle.token || idle.post!=work.stats.posted || work.instance!=g_gle_fsminst)
+       !idle.generation || idle.post!=work.stats.posted || work.instance!=g_gle_fsminst
+#ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
+       || work.prepare_due || work.preparing
+#endif
+       )
         idle_count(&idle.stats.state);
     else if(work.dirty)idle_count(&idle.stats.dirty);
     else {
@@ -106,7 +131,11 @@ __attribute__((noinline)) audio_result ws63_native_work_kick_timeout(void)
             idle_count(&idle.stats.clock);idle_revoke();
         } else {
             idle.last_clock=now;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+            if(ws63_native_deadline_future(work.host_tid,&idle.pair,now)!=AUDIO_OK)
+#else
             if(ws63_native_deadline_future(work.host_tid,idle.generation,idle.token,idle.due,now)!=AUDIO_OK)
+#endif
                 idle_count(&idle.stats.lease);
             else if(!audio_ws63_relay_idle_ready(work.host_tid,idle.generation))
                 idle_count(&idle.stats.state);
@@ -122,7 +151,7 @@ audio_result ws63_native_work_idle_read(ws63_work_idle_stats *out)
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     unsigned key=osal_irq_lock();audio_result r=AUDIO_OK;
     if(!work.have_tid || work.host_tid!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
-    else {*out=idle.stats;out->hint=(uint32_t)(idle.token!=0);out->timeouts=work.stats.wait_timeouts;}
+    else {*out=idle.stats;out->hint=(uint32_t)(idle.generation!=0);out->timeouts=work.stats.wait_timeouts;}
     osal_irq_restore(key);return r;
 }
 #endif

@@ -512,6 +512,45 @@ void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out)
     if(out) { unsigned key=osal_irq_lock();*out=deadline.stats;osal_irq_restore(key); }
 }
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+static int idle_pair_installed(uint32_t generation,uint64_t source_due,uint64_t host_due)
+{
+    if(!generation || !source_due || !deadline_healthy() ||
+       !deadline.stats.active || !source_deadline.stats.active ||
+       deadline.stats.generation!=generation || source_deadline.stats.generation!=generation ||
+       !!deadline.stats.armed!=(host_due!=0) || (host_due && deadline.due!=host_due))return 0;
+    if(source_due==host_due)return deadline.carries_source && !source_deadline.stats.armed;
+    return !deadline.carries_source && source_deadline.stats.armed && source_deadline.due==source_due;
+}
+
+audio_result ws63_native_deadline_idle_pair(uint32_t generation,uint64_t source_due,
+    uint64_t host_due,ws63_deadline_idle_pair *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_E_BUSY;
+    if(!deadline.have_owner || deadline.owner!=osal_get_current_tid())r=AUDIO_E_CONTEXT;
+    else if(idle_pair_installed(generation,source_due,host_due)) {
+        *out=(ws63_deadline_idle_pair){.source_due=source_due,.host_due=host_due,
+            .generation=generation,.source_token=source_deadline.token,.host_token=deadline.token};
+        r=AUDIO_OK;
+    }
+    osal_irq_restore(key);return r;
+}
+
+audio_result ws63_native_deadline_future(long owner,const ws63_deadline_idle_pair *lease,uint64_t now)
+{
+    if(!lease)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();audio_result r=AUDIO_E_BUSY;
+    if(deadline.have_owner && deadline.owner==owner && now &&
+       lease->source_token==source_deadline.token && lease->host_token==deadline.token &&
+       lease->source_due>now && lease->source_due-now<=10000u &&
+       (!lease->host_due || lease->host_due>now) &&
+       idle_pair_installed(lease->generation,lease->source_due,lease->host_due))r=AUDIO_OK;
+    osal_irq_restore(key);return r;
+}
+#else
 audio_result ws63_native_deadline_future(long owner,uint32_t generation,uint32_t token,uint64_t due,uint64_t now)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
@@ -523,6 +562,7 @@ audio_result ws63_native_deadline_future(long owner,uint32_t generation,uint32_t
        now && now<due && due-now<=10000u)r=AUDIO_OK;
     osal_irq_restore(key);return r;
 }
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
 audio_result ws63_native_deadline_fire_read(ws63_deadline_fire *out)

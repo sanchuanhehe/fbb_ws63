@@ -77,8 +77,18 @@ void ws63_native_deadline_get_stats(ws63_native_deadline_stats *out);
  * timer ownership, touches hardware or changes its deadline. IRQ-excluded by
  * the caller; task-only, exact owner/generation/token/due, healthy and future.
  * Only <=one10ms PCM period can suppress a fallback poll. */
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+typedef struct {
+    uint64_t source_due,host_due;
+    uint32_t generation,source_token,host_token;
+} ws63_deadline_idle_pair;
+audio_result ws63_native_deadline_idle_pair(uint32_t generation,uint64_t source_due,
+    uint64_t host_due,ws63_deadline_idle_pair *out);
+audio_result ws63_native_deadline_future(long owner,const ws63_deadline_idle_pair *lease,uint64_t now);
+#else
 audio_result ws63_native_deadline_future(long owner,uint32_t generation,uint32_t token,
     uint64_t due,uint64_t now);
+#endif
 #endif
 #if defined(WS63_AUDIO_PCM_R1_FAILURES) || defined(WS63_AUDIO_PCM_START_HOLD)
 /* Small task-owned timer-history projection. Avoids copying kernel/relay trace

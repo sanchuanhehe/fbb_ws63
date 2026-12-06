@@ -8,7 +8,9 @@ def policy(build):
     if v and (any(type(build.get(k)) is not int or build[k]!=1 for k in (
             'pcm_body_periodic_version','pcm_relay_source_version','pcm_body_task_service_version','pcm_normal_stop_version',
             'native_cancel_source_version','native_event_source_version')) or
-        any(build.get(k,0) for k in ('pcm_idle_timeout_version','pcm_submit_drain_version',
+        build.get('pcm_idle_timeout_version',0) not in (0,2) or
+        build.get('pcm_idle_timeout_version',0)==2 and v!=4 or
+        any(build.get(k,0) for k in ('pcm_submit_drain_version',
             'pcm_defer_source_arm_version','pcm_publish_atomic_version','pcm_tx_controller_first_version',
             'pcm_internal_handoff_version','pcm_host_continuation_version'))):
         raise ValueError('isolated retained BODY/normal STOP/event/CANCEL owners required')

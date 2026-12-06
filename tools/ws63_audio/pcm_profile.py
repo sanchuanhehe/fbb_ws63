@@ -498,8 +498,12 @@ def periodic_body_profile(build):
     after_llcp=after_llcp_policy(build)
     source_after_llcp=source_after_llcp_policy(build)
     channel_tail=channel_tail_policy(build)
-    if type(idle) is not int or idle not in (0,1) or idle and not (radio and relay and prepared and not any((build.get('pcm_defer_source_arm_version',0),publication,tx_copy,internal,build.get('pcm_host_continuation_version',0)))):
+    if type(idle) is not int or idle not in (0,1,2) or idle and not (radio and relay and prepared and not any((build.get('pcm_defer_source_arm_version',0),publication,tx_copy,internal,build.get('pcm_host_continuation_version',0)))):
         raise ValueError('idle timeout requires isolated prepared PSK4M relay')
+    if idle==2 and not (rx_drain==4 and source_after_llcp==1 and
+            type(build.get('pcm_source_timer_version')) is int and build['pcm_source_timer_version']==3 and
+            type(build.get('pcm_source_owner_version')) is int and build['pcm_source_owner_version']==1):
+        raise ValueError('paired idle leases require the retained independent cadence and post-LLCP owner')
     arm_defer=build.get('pcm_defer_source_arm_version',0)
     if type(arm_defer) is not int or arm_defer not in (0,1) or arm_defer and not (radio and relay and prepared and not publication and not tx_copy and not internal and not build.get('pcm_host_continuation_version',0)):
         raise ValueError('deferred source arm requires isolated prepared PSK4M relay')
@@ -822,7 +826,7 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     channel_tail=[channel_tail_policy(b) for b in expected.values()]
     if channel_tail[0]!=channel_tail[1]:raise ValueError('paired channel tail RX required')
     idle=[b.get('pcm_idle_timeout_version',0) for b in expected.values()]
-    if len(idle)!=2 or any(type(v) is not int or v not in (0,1) for v in idle) or idle[0]!=idle[1] or idle[0] and not periodic_body:
+    if len(idle)!=2 or any(type(v) is not int or v not in (0,1,2) for v in idle) or idle[0]!=idle[1] or idle[0] and not periodic_body:
         raise ValueError('idle timeout requires paired explicit periodic owners')
     composition=[idle_cancel_observation_policy(b) for b in expected.values()]
     if len(composition)!=2 or composition[0]!=composition[1]:

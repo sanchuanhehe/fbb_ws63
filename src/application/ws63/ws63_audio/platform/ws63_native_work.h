@@ -112,7 +112,11 @@ typedef struct {
 /* Existing Host callback only. NULL lease (all zero) revokes its offer.
  * Endpoint must first prove steady media/control quiet,then supply the actual
  * accepted timer lease. The relay independently repeats its live validation. */
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+audio_result ws63_native_work_idle_offer(uint32_t generation,uint64_t source_due,uint64_t host_due);
+#else
 audio_result ws63_native_work_idle_offer(uint32_t generation,uint32_t token,uint64_t due);
+#endif
 /* Existing configure caller,ONLY after EventRead TIMEOUT. Does not consume
  * signals,clear dirty,produce,enqueue or change timers on a skip. Every failed
  * condition falls back to the original kick; pending remains BUSY. */

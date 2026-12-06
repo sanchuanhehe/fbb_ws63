@@ -101,9 +101,29 @@ class IdleTimeoutEvidence(unittest.TestCase):
         for d in (b'',ROW+ROW,ROW.replace(b'parent=9',b'parent=8'),ROW.replace(b'checks=7',b'checks=6'),ROW.replace(b'timeouts=10',b'timeouts=6'),ROW.replace(b'saturated=0',b'saturated=1'),ROW.replace(b'hint=0',b'hint=1'),ROW.replace(b'offers=2',b'offers=0'),ROW.replace(b'invalid=0',b'invalid=1'),ROW.replace(b'irq=0',b'irq=1')):
             with self.subTest(d=d):self.assertFalse(idle_observation(d,9,1)['observation_pass'])
     def test_typed_metadata_and_legacy_absence(self):
-        for v in (True,'1',2,None):
+        for v in (True,'1',3,None):
             with self.assertRaises(ValueError):idle_observation(ROW,9,v)
         self.assertTrue(idle_observation(b'',9,0)['observation_pass']);self.assertFalse(idle_observation(ROW,9,0)['observation_pass'])
+        paired=ROW.replace(b'version=1',b'version=2')
+        self.assertTrue(idle_observation(paired,9,2)['observation_pass'])
+        self.assertFalse(idle_observation(ROW,9,2)['observation_pass'])
+        self.assertFalse(idle_observation(paired,9,1)['observation_pass'])
+
+    def test_paired_profile_requires_current_source_and_rx_owners(self):
+        from test_rx_wake_drain import build
+        def candidate(node):
+            return dict(build(node),pcm_idle_timeout_version=2,pcm_rx_wake_drain_version=4,
+                        pcm_source_timer_version=3,pcm_source_prepare_version=1,pcm_source_owner_version=1,
+                        pcm_source_slot_version=1,pcm_source_accounting_version=1,
+                        pcm_rx_after_llcp_version=1,pcm_host_source_early_version=1,pcm_source_after_llcp_version=1)
+        first,second=candidate(1),candidate(2)
+        self.assertEqual(periodic_body_profile(first)['idle_timeout_version'],2)
+        periodic_body_capture_profile({'23121301':first,'23121305':second})
+        for key,value in (('pcm_rx_wake_drain_version',3),('pcm_source_timer_version',1),
+                          ('pcm_source_owner_version',0),('pcm_source_after_llcp_version',0)):
+            with self.subTest(key=key),self.assertRaises(ValueError):periodic_body_profile(first|{key:value})
+        with self.assertRaises(ValueError):
+            periodic_body_capture_profile({'23121301':first,'23121305':second|{'pcm_idle_timeout_version':0}})
     def test_profile_requires_explicit_paired_supported_owner(self):
         from test_rx_controller_clock import candidate
         b=dict(candidate(1),pcm_prepared_tx_first_version=1,pcm_idle_timeout_version=1)

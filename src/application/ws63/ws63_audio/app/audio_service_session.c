@@ -1694,7 +1694,13 @@ static __attribute__((noinline)) void source_clock_report(const ws63_service_tim
 static __attribute__((noinline,cold)) void idle_timeout_report(void)
 {
     ws63_work_idle_stats s={0};audio_result r=ws63_native_work_idle_read(&s);
-    osal_printk("[AUDIOPCM] HOST_IDLE_TIMEOUT version=1 parent=%u read=%d checks=%u skipped=%u state=%u dirty=%u lease=%u clock=%u offers=%u invalid=%u saturated=%u hint=%u timeouts=%u scope=boot-fallback-only irq=0\r\n",
+    osal_printk(
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+        "[AUDIOPCM] HOST_IDLE_TIMEOUT version=2 "
+#else
+        "[AUDIOPCM] HOST_IDLE_TIMEOUT version=1 "
+#endif
+        "parent=%u read=%d checks=%u skipped=%u state=%u dirty=%u lease=%u clock=%u offers=%u invalid=%u saturated=%u hint=%u timeouts=%u scope=boot-fallback-only irq=0\r\n",
         channel.generation,r,s.checks,s.skipped,s.state,s.dirty,s.lease,s.clock,s.offers,s.invalid,s.saturated,s.hint,s.timeouts);
 }
 #endif

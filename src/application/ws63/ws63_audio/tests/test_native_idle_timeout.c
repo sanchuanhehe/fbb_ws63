@@ -13,7 +13,12 @@ static unsigned public_ready=1;
 static long task_id=1;
 static uint64_t test_now=1000000,next_due=1005000;
 static uint32_t test_stream=2;
-static int native_fsm,native_timer;
+static int native_fsm,native_timers[2];
+static unsigned timers_created;
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+static unsigned host_absent;
+static uint64_t host_offset;
+#endif
 void *g_gle_fsminst=&native_fsm;
 typedef void (*test_fn)(void *,uint32_t,void *);
 static test_fn queued_run,queued_cancel;
@@ -40,11 +45,11 @@ unsigned LOS_EventRead(EVENT_CB_S *e,unsigned bits,unsigned mode,unsigned ticks)
 }
 uint32_t uapi_timer_get_max_us(void){return 1000000;}
 unsigned uapi_timer_create(timer_index_t i,timer_handle_t *out)
-{assert(lock_depth && !in_irq && i==1);*out=&native_timer;return 0;}
+{assert(lock_depth && !in_irq && i==1 && timers_created<2);*out=&native_timers[timers_created++];return 0;}
 unsigned uapi_timer_start(timer_handle_t t,uint32_t us,timer_callback_t fn,uintptr_t a)
-{assert(lock_depth && !in_irq && t==&native_timer && us>=50);timer_fn=fn;timer_argument=a;++timer_starts;return 0;}
+{assert(lock_depth && !in_irq && (t==&native_timers[0] || t==&native_timers[1]) && us>=50);timer_fn=fn;timer_argument=a;++timer_starts;return 0;}
 unsigned uapi_timer_stop(timer_handle_t t)
-{assert(lock_depth && !in_irq && t==&native_timer);++timer_stops;return fail_stop?1u:0u;}
+{assert(lock_depth && !in_irq && (t==&native_timers[0] || t==&native_timers[1]));++timer_stops;return fail_stop?1u:0u;}
 void fsm_event_func_external(void *i,test_fn run,test_fn cancel,void *a,uint32_t flag)
 {
     assert(!lock_depth && !in_irq && task_id==1 && i==&native_fsm && flag==1 && !queued_run);
@@ -63,8 +68,15 @@ static void host(void *p)
         assert(ws63_native_deadline_cancel()==AUDIO_OK);
         assert(ws63_native_deadline_begin(test_stream)==AUDIO_OK);
     }
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    uint64_t host_due=host_absent?0:next_due+host_offset;
+    assert(ws63_native_deadline_stream_at(test_stream,next_due,host_due,10000)==AUDIO_OK);
+    assert(ws63_native_work_receive_drained()==AUDIO_OK);
+    if(do_offer)assert(ws63_native_work_idle_offer(test_stream,next_due,host_due)==AUDIO_OK);
+#else
     assert(ws63_native_deadline_at(test_stream,next_due)==AUDIO_OK);
     if(do_offer)assert(ws63_native_work_idle_offer(test_stream,deadline.token,deadline.due)==AUDIO_OK);
+#endif
 }
 static void finish(void)
 {test_fn f=queued_run;assert(f);queued_run=NULL;task_id=7;f(&native_fsm,0,queued_argument);task_id=1;}
@@ -123,7 +135,7 @@ int main(void)
     /* An IRQ immediately AFTER the atomic decision survives into next wait. */
     wake.bits=0;notify_on_unlock=1;skipped();assert(work.dirty&16u);
     assert(ws63_native_work_wait()==AUDIO_OK);
-#ifdef WS63_AUDIO_PCM_SUBMIT_DRAIN
+#if defined(WS63_AUDIO_PCM_SUBMIT_DRAIN) || defined(WS63_AUDIO_PCM_RX_WAKE_DRAIN)
     assert(ws63_native_work_kick_notified()==AUDIO_OK);
 #else
     assert(ws63_native_work_kick()==AUDIO_OK);
@@ -131,13 +143,41 @@ int main(void)
     finish();
     /* Missing renewal on a new Host turn revokes the old offer. */
     do_offer=0;assert(ws63_native_work_kick()==AUDIO_OK);finish();fallback();do_offer=1;arm_again();
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    /* Shared, split and deliberately idle Host lane all carry exact proofs. */
+    assert(deadline.carries_source && !source_deadline.stats.armed);
+    host_offset=1200;arm_again();skipped();
+    task_id=7;
+    assert(ws63_native_deadline_stream_at(test_stream,next_due+2,next_due+host_offset,10000)==AUDIO_OK);
+    task_id=1;fallback(); /* changing just the source arm revokes the old pair */
+    task_id=7;
+    assert(ws63_native_deadline_cover_rx(test_stream,next_due+700,WS63_RX_WAKE_ENTRY)==AUDIO_OK);
+    task_id=1;fallback(); /* changing just the Host arm revokes the old pair */
+    host_absent=1;arm_again();skipped();
+    task_id=7;
+    assert(ws63_native_deadline_stream_at(test_stream,next_due,next_due+700,10000)==AUDIO_OK);
+    task_id=1;fallback(); /* an absent lane being installed is also a change */
+    work.prepare_due=next_due;fallback(); /* prepared source is actionable without a new IRQ */
+    uint64_t due=source_deadline.due;
+    test_now=due;next_due=due+5000;fallback(); /* source at deadline with no Host timer */
+    uint32_t prior_token=source_deadline.token;
+    task_id=7;
+    assert(ws63_native_deadline_stream_at(test_stream,next_due,next_due+100,10000)==AUDIO_OK);
+    in_irq=1;source_expired(prior_token-1u);in_irq=0;
+    task_id=1;fallback(); /* old IRQ cannot make a changed Host arm eligible */
+#endif
     /* Read-only lease validation never grants ownership or masks sticky fault. */
     task_id=7;fail_stop=1;assert(ws63_native_deadline_cancel()==AUDIO_E_RESOURCE);task_id=1;
     assert(ws63_native_work_kick_timeout()==AUDIO_OK);test_fn drop=queued_cancel;queued_run=NULL;drop(NULL,221,queued_argument);
     ws63_work_idle_stats s,canary;memset(&canary,0xa5,sizeof(canary));s=canary;
     assert(ws63_native_work_idle_read(&s)==AUDIO_E_CONTEXT && !memcmp(&s,&canary,sizeof(s)));
     task_id=7;assert(ws63_native_work_idle_read(&s)==AUDIO_OK);
-    assert(s.checks==s.skipped+s.state+s.dirty+s.lease+s.clock && s.skipped==3 && s.clock==2 && !s.invalid && !s.saturated);
-    task_id=1;assert(ws63_native_work_stop()==AUDIO_OK && !idle.token && !lock_depth);
+    assert(s.checks==s.skipped+s.state+s.dirty+s.lease+s.clock && s.clock==2 && !s.invalid && !s.saturated);
+#ifdef WS63_AUDIO_PCM_SOURCE_TIMER
+    assert(s.skipped==5);
+#else
+    assert(s.skipped==3);
+#endif
+    task_id=1;assert(ws63_native_work_stop()==AUDIO_OK && !idle.generation && !lock_depth);
     puts("actual idle guard + deadline lease: notifications/due/fault/lifecycle preserve fallback; fixture kernel/native timer, no latency or hardware claim");
 }

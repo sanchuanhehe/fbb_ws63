@@ -8974,6 +8974,11 @@ Normal/relay Host work publication identity:
 
 Future-timer empty-timeout guard (defaultOFF):
   --pcm-idle-timeout is restricted to the existing prepared PSK4M relay.
+  With independent source cadence, queued RX deferral and post-LLCP source,
+  it selects the paired lease revision 2. The one-tick wait and due/dirty
+  fallback remain active. Both exact timer tokens and original deadlines are
+  checked before an empty timeout post may be skipped. The paired ledger
+  produced at retirement reports HOST_IDLE_TIMEOUT version=2.
   configs/pcm-idle-timeout.json fixes BAAB/roles/source duration and zero retries.
   Resolve its base recipe,then build_audio.py NAME --control-node N [base args]
   plus --pcm-idle-timeout for B only. Build does not flash/reset.

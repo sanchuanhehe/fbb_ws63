@@ -947,9 +947,19 @@ static __attribute__((noinline)) audio_result arm_stream_deadline(uint64_t sourc
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
-    if(source_relay.lease && source_relay.generation==endpoint.tx.generation)
-        return ws63_native_deadline_stream_at(endpoint.tx.generation,absolute_source,host_due,
+    if(source_relay.lease && source_relay.generation==endpoint.tx.generation) {
+        r=ws63_native_deadline_stream_at(endpoint.tx.generation,absolute_source,host_due,
             endpoint.format.interval_us);
+#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+        /* Only the post-flush selector knows both exact obligations. A rolled
+         * source target or an already-fired timer cannot certify this offer. */
+        if(r==AUDIO_OK && after_flush && endpoint.phase==STREAM && !endpoint.pending && !endpoint.fault &&
+           !endpoint.stop_requested && !endpoint.source_alignment_pending && !endpoint.source_origin_wait &&
+           audio_service_session_pcm_idle_eligible(endpoint.tx.generation))
+            (void)ws63_native_work_idle_offer(endpoint.tx.generation,absolute_source,host_due);
+#endif
+        return r;
+    }
 #else
     if(source_relay.lease && source_relay.generation==endpoint.tx.generation &&
        (!host_due || host_due>source_due))
@@ -3630,7 +3640,7 @@ __attribute__((noinline)) audio_result audio_pcm_endpoint_rearm_after_flush(uint
         } else post_flush_count(&endpoint.post_flush.omitted);
     } else post_flush_count(&endpoint.post_flush.other);
 #endif
-#ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
+#if defined(WS63_AUDIO_PCM_IDLE_TIMEOUT) && !defined(WS63_AUDIO_PCM_SOURCE_TIMER)
     /* Reuse the already-read actual timer lease AFTER the normal selector.
      * Setup,STOP/drain,unsettled controls and origin alignment keep fallback.
      * This grants no radio/media admission; the relay revalidates the timer. */

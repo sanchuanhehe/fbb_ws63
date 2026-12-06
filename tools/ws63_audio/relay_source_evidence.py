@@ -25,9 +25,9 @@ def owner_policy(build):
         from application_radio_role import normal_stop_policy
         if (normal_stop_policy(build)!=1 or type(build.get('pcm_body_psk4m_version')) is not int or
                 build['pcm_body_psk4m_version']!=1 or (build.get('pcm_relay_ready_priority_version',0) and not prepare) or
-                any(build.get(k,0) for k in
+                build.get('pcm_idle_timeout_version',0) not in (0,2) or any(build.get(k,0) for k in
                 ('pcm_host_continuation_version','pcm_internal_handoff_version',
-                 'pcm_defer_source_arm_version','pcm_publish_atomic_version','pcm_tx_controller_first_version','pcm_idle_timeout_version'))):
+                 'pcm_defer_source_arm_version','pcm_publish_atomic_version','pcm_tx_controller_first_version'))):
             raise ValueError('source owner requires serialized normal-STOP PSK4M; elevated relay requires scratch preparation')
     return version
 
@@ -682,14 +682,14 @@ def partials(data,parent,stream,version,*,accounting_version=0):
 
 def idle_observation(data,parent,version=0):
     """Boot idle-fallback ledger only, not lost IRQ/CPU/media/latency proof."""
-    if type(version) is not int or version not in (0,1):raise ValueError('typed idle timeout revision0/1 required')
+    if type(version) is not int or version not in (0,1,2):raise ValueError('typed idle timeout revision0/1/2 required')
     tag=b'[AUDIOPCM] HOST_IDLE_TIMEOUT '
     if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
     record=None;checks={}
     try:
         record=_row(data,'HOST_IDLE_TIMEOUT','version parent read checks skipped state dirty lease clock offers invalid saturated hint timeouts irq','PCM')
         if not record:raise ValueError('missing idle timeout ledger')
-        checks['one_owned_scope']=data.count(tag)==1 and record['version']==1 and record['parent']==parent and record.get('scope')=='boot-fallback-only' and record['read']==record['irq']==0
+        checks['one_owned_scope']=data.count(tag)==1 and record['version']==version and record['parent']==parent and record.get('scope')=='boot-fallback-only' and record['read']==record['irq']==0
         checks['typed_bounded']=all(type(v) is int and 0<=v<2**32 for k,v in record.items() if k!='scope')
         checks['closed_decisions']=record['checks']==sum(record[k] for k in ('skipped','state','dirty','lease','clock')) and record['checks']<=record['timeouts']
         checks['healthy_retired_scope']=record['invalid']==record['saturated']==record['hint']==0 and (record['skipped']==0 or record['offers']>0)
@@ -699,7 +699,7 @@ def idle_observation(data,parent,version=0):
         exercised=bool(valid and record['skipped']),scope=idle_observation.__doc__,full_acceptance=False)
 
 
-def idle_linked(assembly,build):
+def idle_linked(assembly,build,version=1):
     """Selected actual FUNC edges; not full CFG, timer latency or scheduling proof."""
     import re
     from kernel_context_evidence import image_layout,selected_functions
@@ -707,6 +707,7 @@ def idle_linked(assembly,build):
     names=('audio_task','ws63_native_work_kick_timeout','ws63_native_deadline_future',
            'audio_pcm_endpoint_rearm_after_flush','audio_service_session_pcm_idle_eligible',
            'ws63_native_work_idle_offer','idle_timeout_report','ws63_native_work_idle_read')
+    if version==2:names+=('arm_stream_deadline','ws63_native_deadline_idle_pair')
     layout=image_layout(build);actual=[]
     for name in names:
         matches=[f['name'] for f in layout['functions'] if f['name']==name or f['name'].startswith(name+'.constprop.')]
@@ -715,16 +716,22 @@ def idle_linked(assembly,build):
     selected=selected_functions(layout,assembly,actual)
     code={n:selected[a]['instructions'] for n,a in zip(names,actual)}
     sites=lambda n,callee:_sites(code[n],callee)
+    selector=names[8] if version==2 else names[3]
     checks=dict(timeout_entry=len(sites(names[0],actual[1]))==1,
         exact_timer_lease=len(sites(names[1],actual[2]))==1,
         fresh_public_state=len(sites(names[1],'audio_ws63_relay_idle_ready'))==1,
         original_kick_fallback=len(sites(names[1],'ws63_native_work_kick'))==1,
-        post_flush_control_guard=len(sites(names[3],actual[4]))==1,
-        post_flush_offer=bool(sites(names[3],actual[5])),
-        original_timer_selector=len(sites(names[3],'arm_stream_deadline'))==1,
+        post_flush_control_guard=len(sites(selector,actual[4]))==1,
+        post_flush_offer=bool(sites(selector,actual[5])),
+        original_timer_selector=len(sites(names[3],actual[8] if version==2 else 'arm_stream_deadline'))==1,
         cold_task_report=len(sites(names[6],actual[7]))==1,
         no_direct_queue_print_timer_or_callback=not any(op=='jalr' or re.search(r'<[^>]*(?:printk|alloc|fsm_event|timer_(?:start|stop)|callback)[^>]*>',arg)
             for name in names[1:6] for _,op,arg in code[name]),
         timer_validation_no_clock_or_hardware_call=not any(re.search(r'<[^>]*(?:tcxo|timer_|clock_latch|read_cur_clock)[^>]*>',arg) for _,op,arg in code[names[2]]))
+    if version==2:
+        pair=sites(names[5],actual[9])
+        arm=sites(selector,'ws63_native_deadline_stream_at')
+        offer=sites(selector,actual[5])
+        checks['certify_timer_pair']=len(pair)==len(arm)==len(offer)==1 and arm[0]<offer[0]
     if not all(checks.values()):raise ValueError('idle timeout link witnesses: '+repr(checks))
     return dict(checks=checks,selected={n:selected[a] for n,a in zip(names,actual)},scope=idle_linked.__doc__,full_acceptance=False)

@@ -1301,6 +1301,7 @@ def main():
     p.add_argument('--pcm-rx-last-good',action='store_true',help='default-OFF strict RX: preserve an already-valid same-reference sample after SPAN alone; bounded continuity and all original age/owner checks')
     p.add_argument('--pcm-rx-clock-budget',action='store_true',help='explicit RX-only same pending request continuation within existing1000us sample bracket,4096 status polls plus final read; no TX/source/guard extension or SDU retry')
     a=p.parse_args()
+    idle_timeout_version=(2 if a.pcm_source_timer else 1) if a.pcm_idle_timeout else 0
     if a.query_responder_passive_mtu and not a.query_responder:
         p.error('--query-responder-passive-mtu requires --query-responder')
     if a.query_source_config and not (a.query_responder_passive_mtu and a.service_config and
@@ -1344,7 +1345,7 @@ def main():
             not any((a.pcm_rx_last_good,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_publish_atomic,
                      a.pcm_source_trace_defer,a.pcm_defer_source_arm))):
         p.error('--native-cancel-source requires isolated original source-slack/strict RX/prepared baseline')
-    if a.native_cancel_source and a.pcm_idle_timeout and not (
+    if a.native_cancel_source and idle_timeout_version==1 and not (
             a.pcm_normal_stop and a.native_event_source and a.pcm_tx_irq_cost and a.pcm_relay_source and a.pcm_post_phases):
         p.error('idle/CANCEL observation composition requires normal STOP/event source and exact source dispatch/arm scope')
     if a.pcm_rx_last_good and not (a.pcm_rx_controller_clock and a.pcm_prepared_tx_first and a.pcm_source_slack and
@@ -1435,8 +1436,8 @@ def main():
         p.error('--pcm-preclaim-trace requires retained source dispatch and secure BODY MEDIA')
     if a.pcm_preclaim_irq and not (a.pcm_preclaim_trace and a.pcm_tx_irq_cost):
         p.error('--pcm-preclaim-irq requires serial TX cost and preclaim observations')
-    if a.pcm_source_timer and not (a.pcm_preclaim_irq and a.pcm_service_timing and not a.pcm_idle_timeout):
-        p.error('--pcm-source-timer uses the retained secure source trace and ordinary relay fallback')
+    if a.pcm_source_timer and not (a.pcm_preclaim_irq and a.pcm_service_timing):
+        p.error('--pcm-source-timer uses the retained secure source trace')
     if a.pcm_source_wake_once and not a.pcm_source_timer:
         p.error('--pcm-source-wake-once requires --pcm-source-timer')
     if a.pcm_source_prepare and not (a.pcm_source_wake_once and a.pcm_source_owner):
@@ -1460,11 +1461,14 @@ def main():
     if a.pcm_retired_output_pacing and not (a.pcm_session and a.pcm_body_periodic and not a.pcm_cold_control):
         p.error('--pcm-retired-output-pacing requires the normal periodic BODY report outlet')
     if a.pcm_rx_wake_drain and not (a.pcm_body_periodic and a.pcm_relay_source and a.pcm_body_task_service and a.pcm_normal_stop and
-            a.native_cancel_source and a.native_event_source and not any((a.pcm_idle_timeout,a.pcm_submit_drain,
+            a.native_cancel_source and a.native_event_source and not any((idle_timeout_version==1,a.pcm_submit_drain,
             a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
         p.error('--pcm-rx-wake-drain requires isolated retained BODY/normal STOP/event/CANCEL owners')
     if a.pcm_idle_timeout and not (a.pcm_body_psk4m and a.pcm_prepared_tx_first and a.pcm_relay_source and not any((a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
         p.error('--pcm-idle-timeout requires isolated prepared PSK4M relay')
+    if idle_timeout_version==2 and not (a.pcm_source_wake_once and a.pcm_source_owner and
+            a.pcm_rx_queued_wake_defer and a.pcm_source_after_llcp):
+        p.error('paired idle leases require the retained independent source cadence, queued RX deferral and post-LLCP source')
     if a.pcm_source_slack and not (a.pcm_body_psk4m and a.pcm_prepared_tx_first and a.pcm_relay_source and not any((a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
         p.error('--pcm-source-slack requires isolated prepared PSK4M relay')
     if a.pcm_source_trace_defer and not (a.pcm_source_slack and a.pcm_body_psk4m and a.pcm_prepared_tx_first and a.pcm_relay_source and not any((a.pcm_idle_timeout,a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
@@ -1594,7 +1598,7 @@ def main():
         p.error('--pcm-relay-source requires the exact retained source-handoff/post-TX baseline and v2 source timing')
     if a.pcm_source_owner and not (a.pcm_relay_source and a.pcm_body_psk4m and a.pcm_normal_stop and not any((
             a.pcm_gpio_trace,a.pcm_relay_ready_priority and not a.pcm_source_prepare,a.pcm_host_continuation,a.pcm_internal_handoff,
-            a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_idle_timeout))):
+            a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,idle_timeout_version==1))):
         p.error('--pcm-source-owner requires serialized submission/normal STOP/PSK4M; elevated relay requires --pcm-source-prepare')
     a.pcm_retained_restart=bool(a.pcm_secure and a.pcm_restart and not a.pcm_timed_restart)
     if a.pcm_retained_restart and not a.pcm_body_restart and (not a.parent_fresh_pair or a.pcm_duration_ms!=1000 or
@@ -1920,7 +1924,7 @@ def main():
     env['WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER']=str(int(a.pcm_rx_queued_wake_defer))
     env['WS63_AUDIO_PCM_RETIRED_PACING']=str(int(a.pcm_retired_output_pacing))
     env['WS63_AUDIO_PCM_RX_AFTER_LLCP']=str(int(a.pcm_rx_after_llcp))
-    env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and a.pcm_idle_timeout))
+    env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and idle_timeout_version==1))
     env['WS63_AUDIO_PCM_DEFER_SOURCE_ARM']=str(int(a.pcm_defer_source_arm))
     env['WS63_AUDIO_PCM_PUBLISH_ATOMIC']=str(int(a.pcm_publish_atomic))
     env['WS63_AUDIO_PCM_TX_CONTROLLER_FIRST']=str(int(a.pcm_tx_controller_first))
@@ -2283,7 +2287,7 @@ def main():
     irq_entry_clock=a.pcm_irq_queue and a.native_period_irq_clock
     if (b'SERVICE_IRQ_ENTRY_CLOCK version=1 ' in raw.read_bytes())!=irq_entry_clock:
         raise RuntimeError('IRQ entry-clock marker disagrees with queue and period-clock selection')
-    if (b'HOST_IDLE_TIMEOUT version=1 ' in raw.read_bytes())!=a.pcm_idle_timeout:
+    if any((f'HOST_IDLE_TIMEOUT version={v} '.encode() in raw.read_bytes())!=(v==idle_timeout_version) for v in (1,2)):
         raise SystemExit('idle timeout image marker mismatch')
     rx_wake_version=(4 if a.pcm_rx_queued_wake_defer else 3) if a.pcm_rx_wake_drain else 0
     rx_wake_markers=raw.read_bytes()
@@ -2558,7 +2562,7 @@ def main():
             (out/'rx-wake-drain-link-audit.json').write_text(json.dumps(rx_wake_drain_linked(disassembly,out),indent=2)+'\n')
         if a.pcm_idle_timeout:
             from relay_source_evidence import idle_linked
-            (out/'idle-timeout-link-audit.json').write_text(json.dumps(idle_linked(disassembly,out),indent=2)+'\n')
+            (out/'idle-timeout-link-audit.json').write_text(json.dumps(idle_linked(disassembly,out,idle_timeout_version),indent=2)+'\n')
         if a.pcm_defer_source_arm:
             from source_clock_evidence import arm_linked
             (out/'source-arm-link-audit.json').write_text(json.dumps(arm_linked(disassembly,out),indent=2)+'\n')
@@ -3009,12 +3013,12 @@ def main():
         'pcm_submit_o2_version':int(a.pcm_submit_o2),
         'native_cancel_trace_version':int(bool(a.service_channel)),
         'native_cancel_source_version':int(a.native_cancel_source),
-        'pcm_idle_cancel_observation_version':int(a.native_cancel_source and a.pcm_idle_timeout),
+        'pcm_idle_cancel_observation_version':int(a.native_cancel_source and idle_timeout_version==1),
         'pcm_source_clock_diag_version':int(a.pcm_body_psk4m and a.pcm_relay_source),
         'pcm_source_slack_version':2 if a.pcm_source_slack else 0,
         'pcm_source_trace_defer_version':int(a.pcm_source_trace_defer),
         'pcm_parent_entry_timing_version':int(bool(a.pcm_session)),
-        'pcm_idle_timeout_version':int(a.pcm_idle_timeout),
+        'pcm_idle_timeout_version':idle_timeout_version,
         'pcm_rx_wake_drain_version':rx_wake_version,
         **({'pcm_retired_output_pacing_version':1} if a.pcm_retired_output_pacing else {}),
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),
