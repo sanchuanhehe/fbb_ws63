@@ -3,7 +3,10 @@
 #include <stdio.h>
 #include <string.h>
 static uint8_t env[300],lm[128],svc[48],data[24],node[28],params[24],message[40],packet[17];
-uint8_t ws63_test_em[65536];
+_Alignas(4) uint8_t ws63_test_em[65536];
+static uint8_t tx_nodes[25][16],*tx_head;
+uint8_t g_em_ble_txcntl_desc_cnt=1,g_em_comm_txpd_desc_count_extra=24,g_em_comm_tx_buff_data_s_count=3;
+uint16_t g_em_comm_txpd_desc_offset=64,g_em_comm_tx_buff_data_s_offset=1024,g_em_comm_tx_buff_data_s_size=260;
 uint32_t g_em_size=256;
 static unsigned locks,irq,add_calls,refresh_calls,phase_calls,ack_calls,ind_calls,set_calls,late_ack_calls,records;
 static int present=1,service=1,linked,fail_alloc,ind_mode,refresh_mismatch;
@@ -41,12 +44,14 @@ void osal_irq_restore(unsigned k) { assert(locks==k+1);locks=k; }
 int osal_in_interrupt(void) { return (int)irq; }
 long osal_get_current_tid(void) { return 15; }
 void *ws63_test_map_pointer(uint32_t p)
-{ assert(p<=2);return p==1?data:p==2?node:NULL; }
+{ assert(p<=27);return p>=3?tx_nodes[p-3]:p==1?data:p==2?node:NULL; }
 void *evt_task_comm_env_get(uint16_t h) { assert(h==1);return present?env:NULL; }
 void *lm_comm_get_desc_env(uint16_t h) { assert(h==1);return present?lm:NULL; }
 void *lm_gle_acb_fsm_find_srv(void *p,uint32_t id)
 { assert(p==lm && id==0x4b0001);return service?svc:NULL; }
-void *list_head(const void *p) { assert(p==env+244 && locks);return linked?node:NULL; }
+void *list_head(const void *p)
+{ assert(locks && (p==env+244 || p==env+232));return p==env+232?tx_head:(linked?node:NULL); }
+const void *hw_em_tx_desc_get_txpd_node(void) { assert(locks);return tx_nodes; }
 void ws63_native_llcp_map_record(uint16_t acb,void *e,void *l,uintptr_t token,
     ws63_map_phase phase,uint32_t instant,const uint8_t *old_map,const uint8_t *new_map,int approved)
 {
@@ -80,6 +85,43 @@ int native_lm_gle_map_ind_ack_instant_past_act(void *p)
 {
     assert(p==message);++late_ack_calls;data[0]=1;lm_gle_acb_set_map(lm,1);
     service=0;return 11;
+}
+static void map_txpd(void)
+{
+    const unsigned k=osal_irq_lock();
+    ws63_map_txpd_snapshot s;
+    g_em_size=2048;
+    uint8_t *first=ws63_test_em+g_em_comm_txpd_desc_offset+28;
+    uint8_t *match=first+28;
+    uint8_t *p=ws63_test_em+g_em_comm_tx_buff_data_s_offset;
+    for(unsigned i=0;i<25;i++)put16(tx_nodes[i]+4,(uint16_t)i);
+    put16(first+10,0x80);put16(match+8,0x2000);put16(match+10,0x84);
+    put16(match+4,g_em_comm_tx_buff_data_s_offset);
+    put16(p,WS63_MAP_IND);p[2]=0x80;memcpy(p+3,data+12,10);put32(p+13,950);
+    ws63_native_map_txpd_snapshot(env,950,data+12,&s);
+    assert(s.state==WS63_MAP_TXPD_COMPLETE && !s.walked && !s.matches);
+    tx_head=tx_nodes[1];put32(tx_head,5);
+    ws63_native_map_txpd_snapshot(env,950,data+12,&s);
+    assert(s.state==WS63_MAP_TXPD_COMPLETE && s.walked==2 && s.matches==1 && s.position==1 &&
+        s.index==2 && s.payload==1024 && s.head_index==1 && s.head_status10==0x80 &&
+        s.status8==0x2000 && s.status10==0x84);
+    ws63_native_map_txpd_snapshot(env,951,data+12,&s);
+    assert(s.state==WS63_MAP_TXPD_COMPLETE && s.walked==2 && !s.matches);
+    p[6]^=1;ws63_native_map_txpd_snapshot(env,950,data+12,&s);
+    assert(s.state==WS63_MAP_TXPD_COMPLETE && !s.matches);p[6]^=1;
+    put16(match+4,1026);ws63_native_map_txpd_snapshot(env,950,data+12,&s);
+    assert(s.state==WS63_MAP_TXPD_COMPLETE && !s.matches);put16(match+4,1024);
+    put32(tx_nodes[2],4);ws63_native_map_txpd_snapshot(env,950,data+12,&s);
+    assert(s.state==WS63_MAP_TXPD_INVALID && s.walked==2 && s.matches==1);
+    tx_head=node;ws63_native_map_txpd_snapshot(env,950,data+12,&s);
+    assert(s.state==WS63_MAP_TXPD_INVALID && !s.walked && !s.matches);
+    tx_head=tx_nodes[1];
+    for(unsigned i=1;i<18;i++)put32(tx_nodes[i],i+4);
+    ws63_native_map_txpd_snapshot(env,950,data+12,&s);
+    assert(s.state==WS63_MAP_TXPD_LIMIT && s.walked==WS63_MAP_TXPD_SCAN_MAX && s.matches==1);
+    g_em_size=1500;ws63_native_map_txpd_snapshot(env,950,data+12,&s);
+    assert(s.state==WS63_MAP_TXPD_INVALID && !s.walked);
+    g_em_size=256;osal_irq_restore(k);
 }
 int main(void)
 {
@@ -150,6 +192,7 @@ int main(void)
     assert(ind_calls==3 && set_calls==2);
     before=records;lm_gle_acb_set_map(lm,1);assert(records==before && set_calls==3);
     present=0;evt_task_gle_acb_add_instant_prog(1,params);assert(records==before);
+    map_txpd();
     assert(!locks);
     puts("Native map producers PASS; models only, no child map or RF claim");return 0;
 }

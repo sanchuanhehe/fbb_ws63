@@ -340,6 +340,12 @@ audio_result audio_channel_map_fault_report(const ws63_native_channel *c,audio_r
                 c->generation,c->epoch,c->parent.reference.role,c->handle,c->build.map_installation,
                 f->event,reject->ack_revision,reject->ack_instant,ack->tx_seen,ack->tx_reference,
                 ack->unmatched_tx,ack->action,ack->action_reference,reject->ack_approved,ack->refresh_paths);
+            const ws63_map_txpd_snapshot *txpd=&reject->txpd;
+            if(txpd->state)
+                osal_printk("[AUDIOCTRL] CHANNEL_MAP_TXPD version=1 parent=%u child=%u role=%u handle=%u installation=%u event=%u revision=%u instant=%u state=%u walked=%u matches=%u head=%u head_status10=%u position=%u index=%u payload=%u status8=%u status10=%u irq=0\r\n",
+                    c->generation,c->epoch,c->parent.reference.role,c->handle,c->build.map_installation,
+                    f->event,reject->ack_revision,reject->ack_instant,txpd->state,txpd->walked,txpd->matches,
+                    txpd->head_index,txpd->head_status10,txpd->position,txpd->index,txpd->payload,txpd->status8,txpd->status10);
         }
     }
     osal_printk("[AUDIOCTRL] FIRST_MAP_REJECT version=1 parent=%u child=%u role=%u handle=%u installation=%u observed=%u revision=%u effective=%u remote=%u remote_fine=%u ref=%u age=%llu selection_only=1 selected=%s irq=0\r\n",

@@ -9,6 +9,9 @@ extern void *evt_task_comm_env_get(uint16_t);
 extern void *lm_comm_get_desc_env(uint16_t);
 extern void *lm_gle_acb_fsm_find_srv(void *,uint32_t);
 extern void *list_head(const void *);
+extern const void *hw_em_tx_desc_get_txpd_node(void);
+extern uint8_t g_em_ble_txcntl_desc_cnt,g_em_comm_txpd_desc_count_extra,g_em_comm_tx_buff_data_s_count;
+extern uint16_t g_em_comm_txpd_desc_offset,g_em_comm_tx_buff_data_s_offset,g_em_comm_tx_buff_data_s_size;
 extern void native_evt_task_gle_acb_add_instant_prog(uint16_t,const void *);
 extern void native_evt_task_gle_acb_refresh_map_instant(void *,void *);
 extern void native_lm_gle_acb_map_instant_prog_cbk(uint32_t,uint8_t);
@@ -49,6 +52,50 @@ _Static_assert(sizeof(void *)==4,"Pinned RV32 map ABI");
 #define EM_BASE ((uintptr_t)0x49010000u)
 #endif
 static uint8_t *ptr(const uint8_t *p) { return NATIVE_POINTER(u32(p)); }
+void ws63_native_map_txpd_snapshot(const void *env,uint32_t instant,const uint8_t map[10],ws63_map_txpd_snapshot *out)
+{
+    /* The ROM initializes indexed 16 B nodes and 28 B descriptors. Native
+     * prog_llcp stores a common TX block's unshifted byte offset at TXPD+4. */
+    enum { POOL_NODES=25, NODE_BYTES=16, DESC_BYTES=28, COMMON_BLOCK_BYTES=260 };
+    const unsigned first=g_em_ble_txcntl_desc_cnt,count=g_em_comm_txpd_desc_count_extra;
+    const uint32_t desc_base=g_em_comm_txpd_desc_offset,common_base=g_em_comm_tx_buff_data_s_offset;
+    const uint32_t common_bytes=(uint32_t)g_em_comm_tx_buff_data_s_count*COMMON_BLOCK_BYTES;
+    const uintptr_t pool=(uintptr_t)hw_em_tx_desc_get_txpd_node();
+    *out=(ws63_map_txpd_snapshot){.state=WS63_MAP_TXPD_INVALID};
+    if(!pool || !count || first+count>POOL_NODES || (desc_base&1u) || g_em_size>UINT16_MAX+1u ||
+       desc_base+(first+count)*DESC_BYTES>g_em_size || !common_bytes ||
+       g_em_comm_tx_buff_data_s_size!=COMMON_BLOCK_BYTES || common_base+common_bytes>g_em_size)return;
+    const uint8_t *node=list_head((const uint8_t *)env+232);
+    uint32_t visited=0;
+    while(node && out->walked<WS63_MAP_TXPD_SCAN_MAX) {
+        const uintptr_t offset=(uintptr_t)node-pool;
+        if(offset>=(first+count)*NODE_BYTES || offset%NODE_BYTES)return;
+        const uint16_t index=u16(node+4);
+        if(index<first || index!=offset/NODE_BYTES || (visited&(UINT32_C(1)<<index)))return;
+        visited|=UINT32_C(1)<<index;
+        const volatile uint16_t *pd=(const volatile uint16_t *)(EM_BASE+desc_base+index*DESC_BYTES);
+        const uint16_t status10=pd[5],payload=pd[2];
+        if(!out->walked){out->head_index=index;out->head_status10=status10;}
+        const uint32_t relative=(uint32_t)payload-common_base;
+        if(relative<common_bytes && relative%COMMON_BLOCK_BYTES==0) {
+            const volatile uint8_t *p=(const volatile uint8_t *)(EM_BASE+payload);
+            if(p[0]==WS63_MAP_IND && !p[1] &&
+               (p[13]|((uint32_t)p[14]<<8)|((uint32_t)p[15]<<16)|((uint32_t)p[16]<<24))==instant) {
+                unsigned byte=0;
+                while(byte<10 && p[byte+3]==map[byte])++byte;
+                if(byte==10) {
+                    if(!out->matches) {
+                        out->position=out->walked;out->index=index;out->payload=payload;
+                        out->status8=pd[4];out->status10=status10;
+                    }
+                    ++out->matches;
+                }
+            }
+        }
+        ++out->walked;node=ptr(node);
+    }
+    out->state=node?WS63_MAP_TXPD_LIMIT:WS63_MAP_TXPD_COMPLETE;
+}
 /* Bounded traversal, never retain a node: native phase0 frees it immediately
  * after the callback. Native next pointer at0; list_head handles list layout.
  * A duplicate opcode/loop/excess length is a failed observation, not success. */

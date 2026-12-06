@@ -22,6 +22,12 @@ static unsigned event_queries,lm_queries,sed_queries;
 static uint8_t sed_kind[2]={7,7};
 static unsigned map_pending,param_pending[2],param_lookups;
 static unsigned locks,lock_entries,irq,allocated,send_count,fail_alloc,fallback,unknown,mic,destroy,deinit,close_in_cb;
+void ws63_native_map_txpd_snapshot(const void *e,uint32_t instant,const uint8_t map[10],ws63_map_txpd_snapshot *out)
+{
+    (void)instant;
+    assert(locks && (e==env[0] || e==env[1]) && map && out);
+    *out=(ws63_map_txpd_snapshot){.state=WS63_MAP_TXPD_COMPLETE,.walked=1,.matches=1};
+}
 void *lm_gle_acb_fsm_find_srv(void *p,uint32_t id)
 {
     assert(locks); /* Native list lookup has no internal IRQ exclusion. */
@@ -974,7 +980,8 @@ static void map_records(void)
            reject.ack_revision==2 && reject.ack_instant==1000 && !reject.ack_approved &&
            reject.ack_path.tx_seen && reject.ack_path.tx_reference && !reject.ack_path.action &&
            reject.ack_path.unmatched_tx==2 &&
-           reject.ack_path.refresh_paths==(WS63_MAP_REFRESHED_QUEUE|WS63_MAP_REFRESHED_EM));
+           reject.ack_path.refresh_paths==(WS63_MAP_REFRESHED_QUEUE|WS63_MAP_REFRESHED_EM) &&
+           reject.txpd.state==WS63_MAP_TXPD_COMPLETE && reject.txpd.matches==1);
     ws63_native_llcp_map_ack_action(1,env[0],lm[0],18,WS63_MAP_ACK_AFTER_INSTANT);
     assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1000,0},125,&chosen,&reject)==AUDIO_E_STATE &&
            reject.ack_path.action==WS63_MAP_ACK_AFTER_INSTANT && reject.ack_path.action_reference &&
@@ -990,7 +997,7 @@ static void map_records(void)
     converter_invalid=1;chosen=guard;
     assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1000,0},125,&chosen,&reject)==AUDIO_E_DATA &&
            !memcmp(&chosen,&guard,sizeof(chosen)) && converter_calls==before_conversions+1 &&
-           reject.stage==WS63_MAP_REJECT_CONVERSION && reject.remote_valid && !reject.checked_us);
+           reject.stage==WS63_MAP_REJECT_CONVERSION && reject.remote_valid && !reject.checked_us && !reject.txpd.state);
     converter_invalid=0;
     assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1000,0},125,&chosen,NULL)==AUDIO_OK &&
            chosen.revision==2 && chosen.instant==1000 && chosen.sed_map[8]==(uint8_t)(hardware_map[8]^wire_map[8]^3) &&

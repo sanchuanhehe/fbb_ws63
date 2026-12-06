@@ -1,6 +1,6 @@
 """Synthetic first8/readback counterexamples; never hardware map validation."""
 import unittest
-from channel_map_evidence import board,pair,fault_board,map_ack_path
+from channel_map_evidence import board,pair,fault_board,map_ack_path,map_txpd_snapshot
 from test_service_channel_evidence import trace
 
 MAP='ffffffffffffffffff0f'
@@ -82,6 +82,30 @@ class Evidence(unittest.TestCase):
         self.assertFalse(map_ack_path(line%4,rejection)['valid'])
         self.assertFalse(map_ack_path((line%3)+(line%3).replace(b'version=2',b'version=1').replace(
             b' refresh_paths=3',b''),rejection)['valid'])
+
+    def test_programmed_txpd_snapshot_is_event_bound_and_preserves_raw_status(self):
+        owner=dict(parent=1,child=1,role=0,handle=3,installation=9,event=18,revision=2,instant=48000)
+        ack=dict(valid=True,record=dict(owner,_at=-1,approved=0))
+        raw=(b'[AUDIOCTRL] CHANNEL_MAP_TXPD version=1 parent=1 child=1 role=0 handle=3 installation=9 '
+             b'event=18 revision=2 instant=48000 state=1 walked=2 matches=1 head=4 head_status10=128 '
+             b'position=1 index=5 payload=1024 status8=8192 status10=4 irq=0\n')
+        def observe(data):return map_txpd_snapshot(data,ack)
+        self.assertEqual(observe(raw)['observation'],'match_in_programmed_list_status10_bit7_clear')
+        self.assertEqual(observe(raw.replace(b'status10=4 ',b'status10=132 '))['observation'],
+            'match_in_programmed_list_status10_bit7_set')
+        self.assertEqual(observe(raw.replace(b'state=1',b'state=2'))['observation'],'invalid_snapshot')
+        self.assertEqual(observe(raw.replace(b'state=1 walked=2',b'state=3 walked=16'))['observation'],'scan_limit')
+        self.assertEqual(observe(raw.replace(b'matches=1',b'matches=2'))['observation'],
+            'multiple_matches_in_programmed_list')
+        empty=raw.replace(b'walked=2 matches=1 head=4 head_status10=128 position=1 index=5 payload=1024 status8=8192 status10=4',
+                          b'walked=0 matches=0 head=0 head_status10=0 position=0 index=0 payload=0 status8=0 status10=0')
+        self.assertEqual(observe(empty)['observation'],'no_match_in_programmed_list')
+        for old,new in ((b'event=18',b'event=17'),(b'instant=48000',b'instant=48001'),
+                (b'walked=2',b'walked=17'),(b'state=1',b'state=3'),(b'position=1',b'position=0'),
+                (b'matches=1',b'matches=0'),(b'irq=0',b'irq=1')):
+            self.assertFalse(observe(raw.replace(old,new))['valid'],old)
+        self.assertFalse(observe(raw+raw)['valid'])
+        self.assertFalse(map_txpd_snapshot(raw,dict(valid=True,record=dict(owner,_at=-1,approved=1)))['valid'])
 
     def test_current_plan_cannot_replace_initial_open_evidence(self):
         raw=evidence()

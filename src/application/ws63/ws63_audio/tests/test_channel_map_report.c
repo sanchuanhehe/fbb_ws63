@@ -148,8 +148,11 @@ int main(void)
     p.start_fault.map_reject.ack_revision=26;p.start_fault.map_reject.ack_instant=231000;
     p.start_fault.map_reject.ack_path=(ws63_map_ack_path){.tx_seen=1,.tx_reference=42,.unmatched_tx=1,
         .refresh_paths=WS63_MAP_REFRESHED_EM};
+    p.start_fault.map_reject.txpd=(ws63_map_txpd_snapshot){.state=WS63_MAP_TXPD_COMPLETE,.walked=2,.matches=1,
+        .position=1,.head_index=4,.head_status10=128,.index=5,.payload=1024,.status8=8192,.status10=4};
     assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_OK);
     assert(strstr(output,"CHANNEL_MAP_ACK_PATH version=2 parent=9 child=7 role=0 handle=1 installation=3 event=2631 revision=26 instant=231000 tx_seen=1 tx_ref=42 unmatched=1 action=0 action_ref=0 approved=0 refresh_paths=2 irq=0"));
+    assert(strstr(output,"CHANNEL_MAP_TXPD version=1 parent=9 child=7 role=0 handle=1 installation=3 event=2631 revision=26 instant=231000 state=1 walked=2 matches=1 head=4 head_status10=128 position=1 index=5 payload=1024 status8=8192 status10=4 irq=0"));
     static ws63_service_channel service;audio_as_owner owner={0};
     service.owner=&owner;service.task=15;service.generation=9;service.open_admission.epoch=7;
     service.open_admission.deadline_us=2001000;service.deadline_us=9001000;

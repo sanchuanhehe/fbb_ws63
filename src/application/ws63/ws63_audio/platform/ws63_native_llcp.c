@@ -968,6 +968,8 @@ static __attribute__((noinline,cold)) void event_map_rejected(ws63_event_map_rej
     if(!b->role && b->map.revision) {
         fault->ack_revision=b->map.revision;fault->ack_instant=b->map.instant;
         fault->ack_path=b->map_ack_path;fault->ack_approved=b->map.approved;
+        if(stage==WS63_MAP_REJECT_TIMELINE && !b->map.approved)
+            ws63_native_map_txpd_snapshot(env,b->map.instant,b->map.new_map,&fault->txpd);
     }
     if(time) {fault->remote_begin=time->remote;fault->remote_valid=1;}
     const audio_map_timeline *t=&b->timeline;

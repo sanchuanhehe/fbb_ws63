@@ -30,6 +30,8 @@ EVENT_MAP_REJECT=('version parent child role handle installation event step erro
 MAP_ACK_PATH=('version parent child role handle installation event revision instant tx_seen tx_ref unmatched '
     'action action_ref approved irq').split()
 MAP_ACK_PATH_2=MAP_ACK_PATH[:-1]+['refresh_paths','irq']
+MAP_TXPD=('version parent child role handle installation event revision instant state walked matches '
+          'head head_status10 position index payload status8 status10 irq').split()
 RETIRED_FAULT='generation epoch fault native_fault owner_fault state native_retired native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive irq'.split()
 TAGS=('FIRST_EVENT_MAP','STARTUP_EVENT_MAP','CURRENT_MAP','BEFORE_TRANSITION_MAP','TRANSITION_MAP')
 MASK=(1<<30)-1
@@ -452,6 +454,36 @@ def map_ack_path(data,rejection):
     return dict(report,valid=True,reason=result)
 
 
+def map_txpd_snapshot(data,ack):
+    """Correlate a cold list read; raw status bits have no air verdict."""
+    rows,exact=_rows(data,'CHANNEL_MAP_TXPD',MAP_TXPD)
+    row=rows[0] if len(rows)==1 else None
+    parent=ack.get('record') if ack.get('valid') else None
+    report=dict(record=row,valid=False,observation='unverified')
+    if not (exact and row and parent and not parent['approved'] and row['version']==1 and
+            not row['irq'] and row['_at']>parent['_at'] and
+            all(row[k]==parent[k] for k in IDENTITY+['event','revision','instant']) and
+            row['state'] in (1,2,3) and 0<=row['matches']<=row['walked']<=16 and
+            (row['state']!=3 or row['walked']==16) and
+            all(0<=row[k]<=65535 for k in ('head_status10','payload','status8','status10'))):
+        return report
+    if row['walked']:
+        if not 0<=row['head']<25:return report
+    elif row['head'] or row['head_status10']:return report
+    if row['matches']:
+        if not (0<=row['index']<25 and 0<=row['position']<row['walked'] and
+                (row['position']!=0 or (row['index']==row['head'] and row['status10']==row['head_status10']))):
+            return report
+    elif any(row[k] for k in ('position','index','payload','status8','status10')):return report
+    observation={2:'invalid_snapshot',3:'scan_limit'}.get(row['state'])
+    if observation is None:
+        if not row['matches']:observation='no_match_in_programmed_list'
+        elif row['matches']>1:observation='multiple_matches_in_programmed_list'
+        elif row['status10'] & 0x80:observation='match_in_programmed_list_status10_bit7_set'
+        else:observation='match_in_programmed_list_status10_bit7_clear'
+    return dict(report,valid=True,observation=observation)
+
+
 def fault_board(data,expected):
     """Quiet failure diagnostics only. Never supplies missing first-live proof."""
     fs,fok=_rows(data,'CHANNEL_MAP_FAULT',FAULT)
@@ -475,6 +507,8 @@ def fault_board(data,expected):
         result['event_map_rejection']=map_reject_observation(data,result['fault'],retired[0] if len(retired)==1 else None)
     if b'[AUDIOCTRL] CHANNEL_MAP_ACK_PATH ' in data:
         result['map_ack_path']=map_ack_path(data,result.get('event_map_rejection',{}))
+    if b'[AUDIOCTRL] CHANNEL_MAP_TXPD ' in data:
+        result['map_txpd_snapshot']=map_txpd_snapshot(data,result.get('map_ack_path',{}))
     if b'[AUDIOCTRL] ACQUISITION_FAULT ' in data:
         result['acquisition_failure']=acquisition_failure(data,result['fault'])
     if not checks['exact_shapes']:

@@ -1309,3 +1309,46 @@ python3 "$a/review-deadline.py" | cmp - "$a/deadline-recheck.json"
 python3 "$a/compare-attempts.py" | cmp - "$a/comparison.json"
 python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 ```
+
+##### 在拒绝未获批准的父连接图时读取待确认 TXPD
+
+第 19 版实板记录已证明它的 EM 载荷曾经过刷新。此前零确认计数只能证明在该
+版和 instant 没有看到确认路径入口。前轮两份实际 ELF 的
+`evt_task_gle_acb_event_int_tx_ack_tog` 在父环境 `+232` 取编程链表头，按节点
+`+4` 的索引读取 28 B TXPD。它测试 TXPD `+0x0a` 的 bit 7，再弹出链表头、
+调用确认入口及释放。另一路 `evt_task_gle_acb_free_tx_prog_queue` 在清退时弹出
+节点，软件主动置同一位再释放，未经过确认入口。`evt_task_gle_acb_prog_update_sed`
+可以越过已置此位的旧节点寻找下一个待编程位置。原始位、确认入口和最终释放
+分别描述三个阶段。
+
+新快照只在 G 端因未获批准的图发生时间线拒绝时执行。沿用原有 IRQ 临界区，
+最多读编程链表 16 个节点。节点地址须位于该 ROM 及链接镜像对应的 16 B 节点池，
+索引必须与指针一致，重复节点或无效边界立即停止。通过 TXPD `+4` 指向的合法
+260 B 公共 TX 块比对 opcode、实际图 10 B 和 instant。首节点状态、匹配位置、
+索引、EM 偏移和原始半字 `+0x08／+0x0a` 保存在已有故障记录，随退休日志输出。
+扫描上限、失效布局、无匹配及多个匹配分开报告。无匹配仅说明当前编程链表中没有
+该图的可识别节点。原准入、确认、清退和载荷维持原路径，快照不读取密钥。
+
+ROM SHA-256 `22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db`。
+固定 Controller 库 SHA-256 `017a773c3cb4aad449f2da059de2b1ff3a806c8019e249977760dd3b6e6ddc7f`。
+证据目录 `artifacts/ws63-audio/map-txpd-snapshot-20261206/`。同目录 ROM 片段
+分别核对 `0x13834a..0x138404` 的节点初始化和 `0x138226..0x138250` 的公共 TX
+偏移。`hw_em_tx_desc_get_txpd_node` 对应两份实际链接镜像中的
+`g_em_txpd_env + 12`，剩余 400 B 对应 25 个节点。运行时布局超出该预算时输出
+无效记录。该只读快照和 Python 分类均不授予图批准，也不更改正式验收判据。
+
+主机 C 的 1759 项 ASan／UBSan 测试通过，覆盖队列归属、匹配范围、原始状态、
+空链表、循环、扫描上限及退休输出。底层队列和 EM 由夹具提供。首次构建遇到
+`/tmp` 配额，原失败日志保留，仓库盘重跑通过。Python 工具 1964 项通过。
+两份 SDK 构建复用 290 项相同配置、99 个 Host 与 243 个 Controller 归档成员。
+两份链接镜像的热路径选图函数入口栈帧保持 160 B，冷读取函数入口栈帧为 48 B。
+这两个入口值不代表全调用链上界。两板短测仍用固定 G305／T301，沿用前轮周期、
+缓存、时限、credit 及无线参数。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+a=artifacts/ws63-audio/map-txpd-snapshot-20261206
+sha256sum -c "$a/abi-inputs.sha256"
+python3 "$a/audit-builds.py" | cmp - "$a/build-audit.json"
+python3 tools/ws63_audio/test_host.py map-txpd-snapshot-host-replay --sanitize
+```
