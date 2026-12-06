@@ -9,7 +9,8 @@ from compare_discovery import compare
 from coupler_rf import (FANGGE_ADDRESS_ISOLATED_309, FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR,
                         FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR, FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR,
                         FANGGE_VENDOR_RADIO_PAIR)
-from observe_3372 import ISOLATED_ADDRESS_IMAGES, VENDOR_OPEN_CAPTURE_SIGNED
+from observe_3372 import (ISOLATED_ADDRESS_IMAGES, STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES,
+                          VENDOR_OPEN_CAPTURE_SIGNED)
 from read_connection import decode, decode_services
 
 UNSET = 0xffffffff
@@ -19,6 +20,16 @@ PEER = "026300000002"
 PROBE = "F35E19CFB4F465E2EED7E97A8CEE09F0"
 SERVICE_IMAGE = "4de5f201b56678b218af8531f6695e86d632f067d9382c0952f102452b4d94f9"
 PASSIVE_MTU_IMAGE = "57b1c18827437a81e84883357e2d7ac44426427b5071b5fae2866dbff22db372"
+VENDOR_CAPTURE_PAIRS = (FANGGE_VENDOR_OPEN_CAPTURE_PAIR, FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR,
+                        FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR)
+
+
+def vendor_capture_pair_matches(image, pair):
+    if image == VENDOR_OPEN_CAPTURE_SIGNED:
+        return pair in VENDOR_CAPTURE_PAIRS
+    if image in (STOCK_ACB_OFFSET_SIGNED, *STOCK_ACB_PHASE_IMAGES):
+        return pair == FANGGE_VENDOR_RADIO_PAIR
+    return pair not in VENDOR_CAPTURE_PAIRS
 
 
 def sha(raw):
@@ -265,9 +276,8 @@ def summarize(trial, expected_image=SERVICE_IMAGE):
         raise ValueError("announcement marker does not identify this recorded observation window")
     isolated = expected_image in ISOLATED_ADDRESS_IMAGES
     installed_pair = (identity["image"], identity["package_sha256"])
-    capture = installed_pair in (FANGGE_VENDOR_OPEN_CAPTURE_PAIR, FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR,
-                                 FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR)
-    if capture != (expected_image == VENDOR_OPEN_CAPTURE_SIGNED):
+    capture = installed_pair in VENDOR_CAPTURE_PAIRS
+    if not vendor_capture_pair_matches(expected_image, installed_pair):
         raise ValueError("vendor OPEN capture requires both frozen applications")
     if isolated != (capture or installed_pair in (FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR)):
         raise ValueError("both sides must match the isolated 309 address trial")

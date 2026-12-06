@@ -1,6 +1,8 @@
 """Synthetic branches of the read-only client/server evidence verdict."""
 import unittest
-from compare_services import FANGGE, PEER, UNSET, forward, offline_primary_requests, passive_mtu, primary, responder, reverse
+from compare_services import (FANGGE, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR, PEER, STOCK_ACB_PHASE_IMAGES,
+                              UNSET, VENDOR_OPEN_CAPTURE_SIGNED, forward, offline_primary_requests, passive_mtu,
+                              primary, responder, reverse, vendor_capture_pair_matches)
 
 
 def good():
@@ -16,6 +18,14 @@ def good():
 
 
 class Services(unittest.TestCase):
+    def test_phase_control_only_pairs_with_the_exact_radio_observer(self):
+        for image in STOCK_ACB_PHASE_IMAGES:
+            self.assertTrue(vendor_capture_pair_matches(image, FANGGE_VENDOR_RADIO_PAIR))
+            self.assertFalse(vendor_capture_pair_matches(image, FANGGE_VENDOR_CONTEXT_PAIR))
+            self.assertFalse(vendor_capture_pair_matches(image, ('unexpected', 'image')))
+        self.assertTrue(vendor_capture_pair_matches(VENDOR_OPEN_CAPTURE_SIGNED, FANGGE_VENDOR_CONTEXT_PAIR))
+        self.assertFalse(vendor_capture_pair_matches('unexpected', FANGGE_VENDOR_RADIO_PAIR))
+
     def test_offline_primary_requires_real_bytes_inside_unique_binding(self):
         raw = (b"[AUDIOCTRL] PREBIND_WATCH generation=2\n"
                b"[AUDIOCTRL] CONNECTION id=17 state=1\n"
