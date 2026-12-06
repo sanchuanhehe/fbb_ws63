@@ -10,7 +10,7 @@ audio_result ws63_device_discovery_begin(uint32_t generation,unsigned node,uint1
 /* Standard advertisement with the existing known-peer query server. Same
  * callback/queue owner, one boot attempt, no generic incoming/auth/PCM claim. */
 audio_result ws63_device_discovery_begin_server(uint32_t generation,uint16_t parent_interval,
-    uint16_t parent_timeout,sle_announce_gt_role_t role);
+    uint16_t parent_timeout,sle_announce_gt_role_t role,const sle_addr_t *local_addr);
 /* Callback-safe request-publication fact only; not a parent or radio fence. */
 int ws63_device_discovery_parent_admit(uint32_t generation);
 /* Owning task: actual enable and remove callbacks, no queued/ambiguous event.

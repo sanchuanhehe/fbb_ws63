@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 from compare_discovery import compare
-from coupler_rf import FANGGE_ADDRESS_ISOLATED_309, FANGGE_ADDRESS_ISOLATED_PAIR
+from coupler_rf import FANGGE_ADDRESS_ISOLATED_309, FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR
 from observe_3372 import STANDARD_ADDRESS_ISOLATED_SIGNED
 from read_connection import decode, decode_services
 
@@ -263,7 +263,7 @@ def summarize(trial, expected_image=SERVICE_IMAGE):
         raise ValueError("announcement marker does not identify this recorded observation window")
     isolated = expected_image == STANDARD_ADDRESS_ISOLATED_SIGNED
     installed_pair = (identity["image"], identity["package_sha256"])
-    if isolated != (installed_pair == FANGGE_ADDRESS_ISOLATED_PAIR):
+    if isolated != (installed_pair in (FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR)):
         raise ValueError("both sides must match the isolated 309 address trial")
     address = FANGGE_ADDRESS_ISOLATED_309 if isolated else PEER
     scan = compare(uart, sreceipt, raw["discovery"], expected_address=address)

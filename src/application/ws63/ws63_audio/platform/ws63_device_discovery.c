@@ -12,7 +12,7 @@ typedef struct {
 static struct {
     audio_discovery owner;
     long task;
-    unsigned initialized,busy,reported,fault_reported,late_reported,head,used,node;
+    unsigned initialized,busy,reported,fault_reported,late_reported,head,used;
     uint32_t report_drops,control_drops,invalid,irq_callbacks,connections;
     uint64_t first_callback_us,last_callback_us;
     discovery_message messages[8],work;
@@ -21,6 +21,7 @@ static struct {
     ws63_discovered_peer selected; /* value-only selection scratch, no second candidate pool */
 #endif
     uint8_t announce[28],response[AUDIO_DI_NAME_MAX+2];
+    sle_addr_t local_addr;
     size_t announce_length,response_length;
     uint32_t last_api,configure_api;
 #ifdef WS63_AUDIO_DEVICE_SERVER
@@ -143,11 +144,12 @@ audio_result ws63_device_discovery_validate(const ws63_discovered_peer *peer)
 }
 #endif
 static __attribute__((noinline)) audio_result discovery_begin_owned(uint32_t generation,unsigned node,uint16_t parent_interval,uint16_t parent_timeout,
-    uint32_t run_us,sle_announce_gt_role_t role,unsigned normal_server)
+    uint32_t run_us,sle_announce_gt_role_t role,unsigned normal_server,const sle_addr_t *local_addr)
 {
     if(osal_in_interrupt() || discovery.busy)return AUDIO_E_CONTEXT;
     if(discovery.initialized || (node!=1 && node!=2))return AUDIO_E_STATE;
-    if((unsigned)role>SLE_ANNOUNCE_ROLE_G_NO_NEGO || (normal_server && node!=2))return AUDIO_E_ARGUMENT;
+    if((unsigned)role>SLE_ANNOUNCE_ROLE_G_NO_NEGO || (normal_server && node!=2) ||
+       !local_addr || local_addr->type!=SLE_ADDRESS_TYPE_PUBLIC)return AUDIO_E_ARGUMENT;
     audio_pcm_format format;audio_device_stream_types streams;
     audio_result r=audio_device_pcm_baseline(&format,&streams);if(r!=AUDIO_OK)return r;
     r=audio_device_info_encode(&streams,(const uint8_t *)"WS63AUDIO",9,
@@ -163,15 +165,15 @@ static __attribute__((noinline)) audio_result discovery_begin_owned(uint32_t gen
 #else
     (void)normal_server;
 #endif
-    discovery.task=osal_get_current_tid();discovery.node=node;discovery.initialized=1;osal_irq_restore(publish);
+    discovery.local_addr=*local_addr;
+    discovery.task=osal_get_current_tid();discovery.initialized=1;osal_irq_restore(publish);
     errcode_t native;
     if(node==1) {
         sle_seek_param_t p={0};p.seek_phys=1;p.seek_type[0]=SLE_SEEK_ACTIVE;
         p.seek_interval[0]=800;p.seek_window[0]=800;p.filter_duplicates=0;
         native=sle_set_seek_param(&p);
     } else {
-        sle_announce_param_t p={0};p.own_addr.type=0;
-        const uint8_t address[6]={2,0x63,0,0,0,2};memcpy(p.own_addr.addr,address,6);
+        sle_announce_param_t p={0};p.own_addr=discovery.local_addr;
         p.announce_handle=1;p.announce_mode=SLE_ANNOUNCE_MODE_CONNECTABLE_SCANABLE;
         p.announce_gt_role=(uint8_t)role;p.announce_level=SLE_ANNOUNCE_LEVEL_NORMAL;
         p.announce_channel_map=7;p.announce_interval_min=p.announce_interval_max=800;
@@ -195,11 +197,15 @@ static __attribute__((noinline)) audio_result discovery_begin_owned(uint32_t gen
     return AUDIO_OK; /* failure is asynchronous until cleanup is accounted */
 }
 audio_result ws63_device_discovery_begin(uint32_t generation,unsigned node,uint16_t parent_interval,uint16_t parent_timeout)
-{ return discovery_begin_owned(generation,node,parent_interval,parent_timeout,node==1?3000000u:6000000u,SLE_ANNOUNCE_ROLE_T_CAN_NEGO,0); }
+{
+    const sle_addr_t local_addr={.type=SLE_ADDRESS_TYPE_PUBLIC,.addr={2,0x63,0,0,0,(uint8_t)node}};
+    return discovery_begin_owned(generation,node,parent_interval,parent_timeout,node==1?3000000u:6000000u,
+        SLE_ANNOUNCE_ROLE_T_CAN_NEGO,0,&local_addr);
+}
 #ifdef WS63_AUDIO_DEVICE_SERVER
 audio_result ws63_device_discovery_begin_server(uint32_t generation,uint16_t parent_interval,
-    uint16_t parent_timeout,sle_announce_gt_role_t role)
-{ return discovery_begin_owned(generation,2,parent_interval,parent_timeout,15000000u,role,1); }
+    uint16_t parent_timeout,sle_announce_gt_role_t role,const sle_addr_t *local_addr)
+{ return discovery_begin_owned(generation,2,parent_interval,parent_timeout,15000000u,role,1,local_addr); }
 int ws63_device_discovery_parent_admit(uint32_t generation)
 {
     unsigned key=osal_irq_lock();
@@ -342,7 +348,10 @@ void ws63_device_discovery_report(void)
         (unsigned long long)d->began_us,(unsigned long long)d->active_us,(unsigned long long)d->stop_us,
         (unsigned long long)d->stopped_us,(unsigned long long)d->removed_us,(unsigned long long)d->done_us,
         (unsigned long long)discovery.emitted.first_us,(unsigned long long)discovery.emitted.last_us);
-    osal_printk("[AUDIODISC] LOCAL type=0 address=0263000000%02x announce=",discovery.node);hex(discovery.announce,discovery.announce_length);
+    const sle_addr_t *address=&discovery.local_addr;
+    osal_printk("[AUDIODISC] LOCAL type=%u address=%02x%02x%02x%02x%02x%02x announce=",
+        address->type,address->addr[0],address->addr[1],address->addr[2],address->addr[3],address->addr[4],address->addr[5]);
+    hex(discovery.announce,discovery.announce_length);
     osal_printk(" response=");hex(discovery.response,discovery.response_length);osal_printk(" irq=0\r\n");
     unsigned selected=0;
     for(unsigned i=0;i<AUDIO_DISCOVERY_CAPACITY;i++) {

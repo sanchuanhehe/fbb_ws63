@@ -60,8 +60,7 @@ static unsigned pcm_watch;
 #ifndef WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES
 #define WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES 2,0x63,0,0,0,WS63_AUDIO_CONTROL_NODE
 #endif
-_Static_assert(sizeof((uint8_t[]){WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES})==6,
-    "SLE local address is six bytes");
+_Static_assert(sizeof((uint8_t[]){WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES})==6,"SLE local address is six bytes");
 #ifdef WS63_AUDIO_DEVICE_CONNECT
 static uint8_t pcm_peer[6]; /* published once from a fresh stopped-scan candidate */
 #elif defined(WS63_AUDIO_DEVICE_SERVER_PEER_BYTES)
@@ -145,6 +144,8 @@ static const uint8_t classification_map[10]={0x00,0xff,0xbf,0xff,0xff,0xff,0xff,
 #endif
 #include "sle_device_discovery.h"
 #include "sle_connection_manager.h"
+static const sle_addr_t control_local_address={.type=SLE_ADDRESS_TYPE_PUBLIC,
+    .addr={WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES}};
 #include "audio_control_radio_role.h"
 #include "sle_ssap_client.h"
 #include "sle_ssap_server.h"
@@ -913,7 +914,7 @@ static __attribute__((noinline)) audio_result device_server_begin(void)
         osal_printk("[AUDIOCTRL] PREBIND_WATCH generation=%u irq=0\r\n",generation);
     }
     audio_result r=ws63_device_discovery_begin_server(generation,PARENT_INITIAL_NATIVE,
-        PARENT_TIMEOUT_NATIVE,(sle_announce_gt_role_t)audio_control_announce_role());
+        PARENT_TIMEOUT_NATIVE,(sle_announce_gt_role_t)audio_control_announce_role(),&control_local_address);
     if(r==AUDIO_OK)device_server.phase=1;
     return r;
 }
@@ -2408,7 +2409,7 @@ void ws63_audio_control_poll(void *unused)
         if(!catalog_submitted) {
 #endif
         if(!check(enable_status,"enable_callback") || !syncword_audit()) return;
-        sle_addr_t address={.type=0,.addr={WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES}};
+        sle_addr_t address=control_local_address;
         /* Application identity is local registration, not an advertised service. */
         sle_uuid_t app={.len=16,.uuid={0xb2,0x63,0x4a,0x17,0x62,0xc0,0x4f,0x9e,0x82,0x44,0x71,0xab,0x38,0x63,0,1}};
         ssap_exchange_info_t parameters={.mtu_size=251,.version=0x0101};
@@ -2468,8 +2469,7 @@ void ws63_audio_control_poll(void *unused)
             if(!check(sle_set_seek_param(&seek),"seek_parameters") || !check(sle_start_seek(),"seek_start")) return;
             stage=2;
         } else {
-            sle_addr_t own={.type=0,.addr={WS63_AUDIO_DEVICE_SERVER_ADDRESS_BYTES}};
-            sle_announce_param_t announce={0}; announce.own_addr=own; announce.announce_handle=1;
+            sle_announce_param_t announce={0}; announce.own_addr=control_local_address; announce.announce_handle=1;
             announce.announce_mode=SLE_ANNOUNCE_MODE_CONNECTABLE_SCANABLE; announce.announce_gt_role=audio_control_announce_role();
             announce.announce_level=SLE_ANNOUNCE_LEVEL_NORMAL; announce.announce_channel_map=7;
             announce.announce_interval_min=800; announce.announce_interval_max=800; announce.conn_interval_min=PARENT_INITIAL_NATIVE; announce.conn_interval_max=PARENT_INITIAL_NATIVE; announce.conn_supervision_timeout=PARENT_TIMEOUT_NATIVE;

@@ -41,8 +41,13 @@ audio_result ws63_device_discovery_server_radio_retired(uint32_t gen)
 {assert(gen==generation && !locks);return quiet_result;}
 audio_result ws63_device_discovery_server_quiet(uint32_t gen)
 {assert(gen==generation && locks);return irq?AUDIO_E_CONTEXT:quiet_result;}
-audio_result ws63_device_discovery_begin_server(uint32_t gen,uint16_t interval,uint16_t timeout,sle_announce_gt_role_t role)
-{assert(!irq && !locks && pcm_watch && watch_calls && gen==7 && interval==80 && timeout==500 && role==audio_control_announce_role());++begin_calls;return begin_result;}
+audio_result ws63_device_discovery_begin_server(uint32_t gen,uint16_t interval,uint16_t timeout,
+    sle_announce_gt_role_t role,const sle_addr_t *local_addr)
+{
+    assert(!irq && !locks && pcm_watch && watch_calls && gen==7 && interval==80 && timeout==500);
+    assert(role==audio_control_announce_role() && local_addr==&control_local_address);
+    ++begin_calls;return begin_result;
+}
 audio_result ws63_native_ssap_watch_peer(const uint8_t peer[6],uint32_t gen)
 {assert(!irq && !locks && gen==generation && !memcmp(peer,pcm_peer,6));++watch_calls;return watched_result;}
 audio_result audio_service_properties_post_connection(uint16_t id,int connected,uint32_t gen)

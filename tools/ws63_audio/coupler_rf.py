@@ -118,6 +118,10 @@ FANGGE_ADDRESS_ISOLATED_PAIR = (
     'b3d603436c13f819d9ca6c7275a1b861122f5ae3e2f897ae286d3099581cfba2',
     'a82faf310245c291d20a7bf55a759c02228b23d48126251e90ebe7fa735766ca',
 )
+FANGGE_BROADCAST_ADDRESS_PAIR = (
+    'd2b92bab3130614bf4ef0fca2c5d7cb9018b6027a33160fadbcb62d934130ee8',
+    '6a3f620c068e9e5a38ee17c7b99fa7270623b86ae19716aca2573595c8f10c36',
+)
 FANGGE_ADDRESS_ISOLATED_309 = '026300000309'
 FANGGE_NATIVE_OPEN_PAIR = (
     '1b662d0bca36cc1e18fddbb723c4fead3c493f87a9f9aa4368d4184e7a80c9bb',
@@ -168,7 +172,7 @@ def peer_announcer_identity(signed_sha256, package_sha256):
         return 'FangGe protected passive native OPEN node2 peer eeef339b8d5c'
     if pair == FANGGE_NATIVE_GROUP_PAIR:
         return 'FangGe protected parent and negotiated group IDs node2 peer eeef339b8d5c'
-    if pair == FANGGE_ADDRESS_ISOLATED_PAIR:
+    if pair in (FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR):
         return 'FangGe protected parent node2 with isolated test address ' + FANGGE_ADDRESS_ISOLATED_309
     if pair == FANGGE_NATIVE_AUTH_PAIR:
         return 'FangGe peer-initiated protected Controller parent node2 peer eeef339b8d5c'

@@ -548,6 +548,14 @@ python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 
 两套 SDK 均构建和签名成功。默认与隔离地址的方格连接 C 夹具均通过，另有 107 项方格工具测试、13 项 309 耦合器工具测试通过。方格可复用 `[0x2d000,0x14b000)` 的前任完整窗口和尾部，309 可复用 `[0x230000,0x3b9000)` 应用窗口。烧录以固定映像、范围和完整读回为准。计划固定一轮方格 G／309 T 方式 1 控制观察。原始候选清单与复现入口在 `artifacts/ws63-audio/hi3372-mode1-address-isolated-20261206/`。本小节仅记录构建和冻结，硬件组配置需要另验。
 
+#### 隔离地址必须进入原厂广播参数
+
+上述两块板均装机并完成读回后执行一轮 30.017 s 控制观察。方格 P2 导出的应用窗口 SHA-256 为 `0cdc94e36f6e114409fc419b4656d57a637dfd7ead468ab04e1c69d573b27c7e`。方格扫描回调收到 38 份报告，其中广播仍使用 `026300000002`，目标 `026300000309` 的匹配计数为零。309 原厂 UART 中的广播配置地址仍以 `00:02` 结束，随后父连接阶段 14 超时。没有发出 `0x2802`。该轮独立判读保留 FAIL，源运行 0 秒，正式 PCM 回调和 E310 IQ 均为 0。
+
+隔离选项此前只改了应用配置的本机地址。实际标准广播通过 `ws63_device_discovery_begin_server()` 进入 `discovery_begin_owned()`，该适配器仍将旧地址放进 `sle_set_announce_param().own_addr`，退休日志也使用旧值。现由应用把同一个公有地址交给本机注册和广播，适配器保存值并用它设置原厂广播参数、报告实际地址。扫描、连接、组参数及 PCM 设置沿用原配置。
+
+7 项相关 ASan／UBSan C 测试通过，夹具直接检查传入原厂广播 API 的地址。107 项方格工具测试和 13 项耦合器工具测试通过。WS63 SDK 构建成功，签名 SHA-256 为 `d2b92bab3130614bf4ef0fca2c5d7cb9018b6027a33160fadbcb62d934130ee8`，应用包为 `6a3f620c068e9e5a38ee17c7b99fa7270623b86ae19716aca2573595c8f10c36`，写入范围仍为 `[0x230000,0x3b9000)`。方格沿用已读回版本。失败原件与测试日志分别位于 `artifacts/ws63-audio/hi3372-mode1-address-isolated-20261206/` 和 `artifacts/ws63-audio/hi3372-mode1-broadcast-address-20261206/`，新候选的 SDK 复现命令位于 `artifacts/ws63-audio/build-fangge-broadcast-address-verified-309-20261206/driver-command.json`。本小节的软件和构建结果不作为标准组验收。
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。
