@@ -32,6 +32,10 @@ MAP_ACK_PATH=('version parent child role handle installation event revision inst
 MAP_ACK_PATH_2=MAP_ACK_PATH[:-1]+['refresh_paths','irq']
 MAP_TXPD=('version parent child role handle installation event revision instant state walked matches '
           'head head_status10 position index payload status8 status10 irq').split()
+MAP_TX_CURSOR=('version parent child role handle installation event revision instant descriptor '
+               'now_valid now_ptr now_event now_ref now_return now_selected now_payload now_status10 '
+               'refresh_valid refresh_ptr refresh_event refresh_ref refresh_return refresh_selected '
+               'refresh_cursor_payload refresh_status10 refresh_payload irq').split()
 RETIRED_FAULT='generation epoch fault native_fault owner_fault state native_retired native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive irq'.split()
 TAGS=('FIRST_EVENT_MAP','STARTUP_EVENT_MAP','CURRENT_MAP','BEFORE_TRANSITION_MAP','TRANSITION_MAP')
 MASK=(1<<30)-1
@@ -484,6 +488,47 @@ def map_txpd_snapshot(data,ack):
     return dict(report,valid=True,observation=observation)
 
 
+def map_tx_cursor(data,rejection,txpd):
+    """SED pointers at two instants and same-parent accepted return progress."""
+    rows,exact=_rows(data,'CHANNEL_MAP_TX_CURSOR',MAP_TX_CURSOR)
+    row=rows[0] if len(rows)==1 else None
+    pdu=txpd.get('record') if txpd.get('valid') else None
+    fault=rejection.get('record') if rejection.get('valid') else None
+    report=dict(record=row,valid=False,refresh_same_payload=None,pointer_at_refresh=None,
+                pointer_at_reject=None,accepted_returns_after_refresh=None)
+    if not (exact and row and pdu and fault and row['version']==1 and not row['irq'] and
+            row['_at']>pdu['_at'] and all(row[k]==pdu[k] for k in IDENTITY+['event','revision','instant']) and
+            all(0<=row[k]<=65535 for k in ('descriptor','refresh_payload','now_ptr','now_event','now_return',
+                                          'refresh_ptr','refresh_event','refresh_return','now_payload',
+                                          'now_status10','refresh_cursor_payload','refresh_status10')) and
+            row['descriptor']%2==0 and (pdu['matches'] or not row['descriptor'])):
+        return report
+    for phase in ('now','refresh'):
+        valid,pointer,event,ref,returned=(row[f'{phase}_{field}'] for field in ('valid','ptr','event','ref','return'))
+        selected=row[f'{phase}_selected']
+        payload=row['now_payload' if phase=='now' else 'refresh_cursor_payload']
+        status=row[f'{phase}_status10']
+        if not (valid in (0,1) and 0<=ref<=fault['sequence'] and (ref or not returned) and
+                selected in (0,1) and (valid or not (pointer or event or ref or returned or selected)) and
+                (not selected or (pointer and pointer%2==0)) and (selected or not (payload or status))):return report
+    if ((row['now_ref'] and row['now_ref']!=fault['sequence']) or
+        (not row['refresh_valid'] and row['refresh_payload'])):return report
+    report['valid']=True
+    if pdu['state']==1 and pdu['matches']==1 and row['descriptor']:
+        if row['now_valid']:
+            if row['now_ptr']!=row['descriptor']:report['pointer_at_reject']=False
+            elif row['now_selected'] and row['now_payload']==pdu['payload']:report['pointer_at_reject']=True
+        if row['refresh_valid']:
+            report['refresh_same_payload']=row['refresh_payload']==pdu['payload']
+            if report['refresh_same_payload']:
+                if row['refresh_ptr']!=row['descriptor']:report['pointer_at_refresh']=False
+                elif row['refresh_selected'] and row['refresh_cursor_payload']==pdu['payload']:
+                    report['pointer_at_refresh']=True
+    if row['now_ref'] and row['refresh_ref']:
+        report['accepted_returns_after_refresh']=row['now_ref']-row['refresh_ref']
+    return report
+
+
 def fault_board(data,expected):
     """Quiet failure diagnostics only. Never supplies missing first-live proof."""
     fs,fok=_rows(data,'CHANNEL_MAP_FAULT',FAULT)
@@ -509,6 +554,8 @@ def fault_board(data,expected):
         result['map_ack_path']=map_ack_path(data,result.get('event_map_rejection',{}))
     if b'[AUDIOCTRL] CHANNEL_MAP_TXPD ' in data:
         result['map_txpd_snapshot']=map_txpd_snapshot(data,result.get('map_ack_path',{}))
+    if b'[AUDIOCTRL] CHANNEL_MAP_TX_CURSOR ' in data:
+        result['map_tx_cursor']=map_tx_cursor(data,result.get('event_map_rejection',{}),result.get('map_txpd_snapshot',{}))
     if b'[AUDIOCTRL] ACQUISITION_FAULT ' in data:
         result['acquisition_failure']=acquisition_failure(data,result['fault'])
     if not checks['exact_shapes']:

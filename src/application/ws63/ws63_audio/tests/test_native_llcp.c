@@ -28,6 +28,11 @@ void ws63_native_map_txpd_snapshot(const void *e,uint32_t instant,const uint8_t 
     assert(locks && (e==env[0] || e==env[1]) && map && out);
     *out=(ws63_map_txpd_snapshot){.state=WS63_MAP_TXPD_COMPLETE,.walked=1,.matches=1};
 }
+void ws63_native_map_tx_cursor(const void *e,ws63_map_tx_cursor *out)
+{
+    assert(locks && (e==env[0] || e==env[1]) && out);
+    out->valid=1;out->pointer=120;out->event=99;
+}
 void *lm_gle_acb_fsm_find_srv(void *p,uint32_t id)
 {
     assert(locks); /* Native list lookup has no internal IRQ exclusion. */
@@ -964,6 +969,10 @@ static void map_records(void)
     assert(ws63_native_llcp_map_transition(1,1,2,&entry)==AUDIO_OK && !entry.approved && !entry.settled);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_REFRESH,1000,next,following,0);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_REFRESH_EM,1000,next,following,0);
+    unsigned cursor_key=osal_irq_lock();
+    ws63_native_llcp_map_tx_refreshed(1,env[0],18,1000,1024);
+    ws63_native_llcp_map_tx_refreshed(1,env[0],17,1000,1284);
+    osal_irq_restore(cursor_key);
     uint8_t map_pdu[WS63_MAP_IND_BYTES]={WS63_MAP_IND,0,14};
     memcpy(map_pdu+3,following,10);put32(map_pdu+13,999);
     irq=1;
@@ -981,7 +990,10 @@ static void map_records(void)
            reject.ack_path.tx_seen && reject.ack_path.tx_reference && !reject.ack_path.action &&
            reject.ack_path.unmatched_tx==2 &&
            reject.ack_path.refresh_paths==(WS63_MAP_REFRESHED_QUEUE|WS63_MAP_REFRESHED_EM) &&
-           reject.txpd.state==WS63_MAP_TXPD_COMPLETE && reject.txpd.matches==1);
+           reject.txpd.state==WS63_MAP_TXPD_COMPLETE && reject.txpd.matches==1 &&
+           reject.tx_now.valid && reject.tx_now.pointer==120 && reject.tx_now.event==99 &&
+           reject.tx_refresh.valid && reject.tx_refresh.reference==reject.reference_sequence &&
+           reject.tx_refresh.payload==1024);
     ws63_native_llcp_map_ack_action(1,env[0],lm[0],18,WS63_MAP_ACK_AFTER_INSTANT);
     assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1000,0},125,&chosen,&reject)==AUDIO_E_STATE &&
            reject.ack_path.action==WS63_MAP_ACK_AFTER_INSTANT && reject.ack_path.action_reference &&
@@ -989,7 +1001,7 @@ static void map_records(void)
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_REFRESH,1001,next,following,0);
     assert(ws63_native_llcp_event_map(1,1,(audio_radio_instant){1001,0},125,&chosen,&reject)==AUDIO_E_STATE &&
            reject.ack_instant==1001 && !reject.ack_path.tx_seen && !reject.ack_path.action &&
-           reject.ack_path.refresh_paths==WS63_MAP_REFRESHED_QUEUE);
+           reject.ack_path.refresh_paths==WS63_MAP_REFRESHED_QUEUE && !reject.tx_refresh.valid && !reject.tx_refresh.payload);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_REFRESH,1000,next,following,0);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_ACK,0,next,following,1);
     ws63_native_llcp_map_record(1,env[0],lm[0],18,WS63_MAP_EFFECTIVE,1000,next,following,1);

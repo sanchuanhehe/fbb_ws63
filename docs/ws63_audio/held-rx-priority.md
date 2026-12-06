@@ -1394,3 +1394,36 @@ a=artifacts/ws63-audio/map-txpd-snapshot-20261206
 python3 "$a/review-pair.py" | cmp - "$a/independent.json"
 python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
 ```
+
+##### 关联父连接发送指针与已接受的 ACB 事件返回
+
+上一轮未批准的第 16 版图在队首时 `TXPD+0x0a=0x0808`。原厂
+`evt_task_gle_acb_tx_refresh_llcp_instant` 先检查 LLCP 类型，再对
+`TXPD+0x0a` 做 `& 0x88`。bit 3 或 bit 7 置位均跳过这个节点的 instant 刷新。
+上一轮的原始状态命中 bit 3。该分支能说明当时此描述符已不符合刷新条件，
+bit 3 的硬件名称、实际发射及反馈继续未知。
+
+在同一对链接 ELF，`evt_task_gle_acb_prog_update_sed` 将首个 bit 7 未置位的
+描述符 EM 偏移写进 ACB SED `+22`。具备正常返回的 `evt_task_gle_acb_evt_cbk`
+依次调用既有时钟观察入口、TX 确认处理、TX 编程和 instant 刷新。ACB 的
+原始 `env+116` 同时被开始、正常返回和异常回调写入，故单独保存它的原值；
+只有原时钟观察入口接受的返回会增加同一代次的 reference sequence。
+
+本次在成功的 EM 刷新和原有拒绝点各保留一次读数。SED 指针落在经检查的
+ACB TXPD 区才读取其载荷偏移和原始状态。拒绝点还保留完整匹配描述符的偏移，
+按父代次、图版、instant、事件和载荷关联两点。新的图版或 instant 使旧见证
+失效。reference 差值只统计两点之间通过既有校验的正常 ACB 观测。没有新增
+逐事件钩子、锁、空口修改或调度门槛变化。诊断随故障清退日志输出。
+
+主机 1759 项 ASan／UBSan、Python 工具 1965 项和两份 SDK 链接均通过。新测试
+覆盖 SED 和 TXPD 边界、指针与载荷不匹配、状态原值、instant 失效和 16 位事件
+编号回绕。旧实板 FAIL 由新版工具重放，结果逐字节一致。290 项媒体配置及两份
+原厂有序归档成员与前轮一致；选图函数入口栈帧仍为 160 B，新读取入口为 32 B。
+同一 G305／T301 对照保持 320 B／10 ms、原缓存、期限及无线参数。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+a=artifacts/ws63-audio/map-tx-cursor-20261206
+python3 "$a/audit-builds.py" | cmp - "$a/build-audit.json"
+python3 tools/ws63_audio/test_host.py map-tx-cursor-host-replay --sanitize
+```

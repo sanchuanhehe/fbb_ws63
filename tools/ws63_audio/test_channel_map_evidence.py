@@ -1,6 +1,6 @@
 """Synthetic first8/readback counterexamples; never hardware map validation."""
 import unittest
-from channel_map_evidence import board,pair,fault_board,map_ack_path,map_txpd_snapshot
+from channel_map_evidence import board,pair,fault_board,map_ack_path,map_txpd_snapshot,map_tx_cursor
 from test_service_channel_evidence import trace
 
 MAP='ffffffffffffffffff0f'
@@ -106,6 +106,30 @@ class Evidence(unittest.TestCase):
             self.assertFalse(observe(raw.replace(old,new))['valid'],old)
         self.assertFalse(observe(raw+raw)['valid'])
         self.assertFalse(map_txpd_snapshot(raw,dict(valid=True,record=dict(owner,_at=-1,approved=1)))['valid'])
+
+    def test_cursor_joins_the_selected_payload_and_the_same_parent_return_sequence(self):
+        owner=dict(parent=1,child=1,role=0,handle=3,installation=9,event=18,revision=2,instant=48000)
+        txpd=dict(valid=True,record=dict(owner,_at=-1,state=1,matches=1,payload=1024))
+        fault=dict(valid=True,record=dict(sequence=88))
+        raw=(b'[AUDIOCTRL] CHANNEL_MAP_TX_CURSOR version=1 parent=1 child=1 role=0 handle=3 installation=9 '
+             b'event=18 revision=2 instant=48000 descriptor=204 now_valid=1 now_ptr=204 now_event=3 now_ref=88 '
+             b'now_return=2 now_selected=1 now_payload=1024 now_status10=2056 refresh_valid=1 refresh_ptr=204 '
+             b'refresh_event=65535 refresh_ref=85 refresh_return=65535 refresh_selected=1 refresh_cursor_payload=1024 '
+             b'refresh_status10=2048 refresh_payload=1024 irq=0\n')
+        def observe(data):return map_tx_cursor(data,fault,txpd)
+        row=observe(raw)
+        self.assertTrue(row['valid'] and row['pointer_at_refresh'] and row['pointer_at_reject'])
+        self.assertEqual(row['accepted_returns_after_refresh'],3)
+        self.assertTrue(row['refresh_same_payload'])
+        self.assertIsNone(observe(raw.replace(b'refresh_payload=1024',b'refresh_payload=1284'))['pointer_at_refresh'])
+        self.assertIsNone(observe(raw.replace(b'refresh_cursor_payload=1024',b'refresh_cursor_payload=1284'))['pointer_at_refresh'])
+        self.assertIs(observe(raw.replace(b'now_ptr=204',b'now_ptr=232'))['pointer_at_reject'],False)
+        self.assertIsNone(observe(raw.replace(b'now_payload=1024',b'now_payload=1284'))['pointer_at_reject'])
+        for old,new in ((b'event=18',b'event=19'),(b'refresh_ref=85',b'refresh_ref=89'),
+                        (b'now_ref=88',b'now_ref=87'),(b'now_selected=1',b'now_selected=0'),
+                        (b'now_ptr=204',b'now_ptr=203'),(b'irq=0',b'irq=1')):
+            self.assertFalse(observe(raw.replace(old,new))['valid'],old)
+        self.assertFalse(observe(raw+raw)['valid'])
 
     def test_current_plan_cannot_replace_initial_open_evidence(self):
         raw=evidence()

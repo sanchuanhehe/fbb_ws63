@@ -80,6 +80,7 @@ typedef struct {
     uintptr_t map_token;
     ws63_native_map_snapshot map;
     ws63_map_ack_path map_ack_path;
+    ws63_map_tx_cursor map_tx_refresh;
     audio_map_timeline timeline;
     ws63_native_map_snapshot recent[AUDIO_MAP_HISTORY];
     uint8_t recent_count;
@@ -949,6 +950,25 @@ int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t generation)
     int alive=b && b->generation==generation && controller_live(b);
     osal_irq_restore(k);return alive;
 }
+static void map_tx_cursor(const binding *b,ws63_map_tx_cursor *out)
+{
+    *out=(ws63_map_tx_cursor){0};
+    ws63_native_map_tx_cursor(b->env,out);
+    if(out->valid && !b->reference_invalid) {
+        out->reference=b->reference.sequence;
+        out->returned=b->reference.event_count;
+    }
+}
+
+void ws63_native_llcp_map_tx_refreshed(uint16_t acb,void *env,uintptr_t token,uint32_t instant,uint16_t payload)
+{
+    binding *b=find(acb); /* same IRQ exclusion and validation as map publication */
+    if(!b || b->role || b->env!=env || !controller_live(b) || b->map_token!=token || b->map.instant!=instant ||
+       b->map.fault || b->map_record_result!=AUDIO_OK || !(b->map_ack_path.refresh_paths&WS63_MAP_REFRESHED_EM))return;
+    map_tx_cursor(b,&b->map_tx_refresh);
+    if(b->map_tx_refresh.valid)b->map_tx_refresh.payload=payload;
+}
+
 /* Use only observations and the owned binding at the rejecting boundary.
  * Callers with a missing, stale or retired parent pass no binding. */
 static __attribute__((noinline,cold)) void event_map_rejected(ws63_event_map_reject *fault,
@@ -968,8 +988,11 @@ static __attribute__((noinline,cold)) void event_map_rejected(ws63_event_map_rej
     if(!b->role && b->map.revision) {
         fault->ack_revision=b->map.revision;fault->ack_instant=b->map.instant;
         fault->ack_path=b->map_ack_path;fault->ack_approved=b->map.approved;
-        if(stage==WS63_MAP_REJECT_TIMELINE && !b->map.approved)
+        if(stage==WS63_MAP_REJECT_TIMELINE && !b->map.approved) {
             ws63_native_map_txpd_snapshot(env,b->map.instant,b->map.new_map,&fault->txpd);
+            map_tx_cursor(b,&fault->tx_now);
+            if(b->map_tx_refresh.valid)fault->tx_refresh=b->map_tx_refresh;
+        }
     }
     if(time) {fault->remote_begin=time->remote;fault->remote_valid=1;}
     const audio_map_timeline *t=&b->timeline;
@@ -1089,8 +1112,10 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
         m->seen_pre=m->seen_effective=0;m->fault=AUDIO_OK;
         memcpy(m->old_map,old_map,10);memcpy(m->new_map,new_map,10);
     }
-    if(starts || (phase!=WS63_MAP_ACK && m->instant!=instant))
+    if(starts || (phase!=WS63_MAP_ACK && m->instant!=instant)) {
         memset(&b->map_ack_path,0,sizeof(b->map_ack_path));
+        b->map_tx_refresh.valid=0;
+    }
     if(phase!=WS63_MAP_ACK) m->instant=instant;
     m->approved=(uint8_t)(approved!=0);
     switch(phase) {

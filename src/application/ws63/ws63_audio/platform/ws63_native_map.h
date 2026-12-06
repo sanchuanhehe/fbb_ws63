@@ -37,13 +37,22 @@ enum { WS63_MAP_TXPD_COMPLETE=1, WS63_MAP_TXPD_INVALID, WS63_MAP_TXPD_LIMIT };
 enum { WS63_MAP_TXPD_SCAN_MAX=16 };
 typedef struct {
     uint16_t head_index,head_status10;
-    uint16_t index,payload,status8,status10;
+    uint16_t index,payload,status8,status10,descriptor;
     uint8_t state,walked,matches,position;
 } ws63_map_txpd_snapshot;
+typedef struct {
+    uint32_t reference;
+    uint16_t pointer,event,returned,payload,selected_payload,selected_status10;
+    uint8_t valid,selected_valid;
+} ws63_map_tx_cursor;
 /* Borrow the live parent's queue only under IRQ exclusion. Snapshot the native
  * programmed list, not RF transmission or the interpretation of status bits. */
 void ws63_native_map_txpd_snapshot(const void *env,uint32_t instant,const uint8_t map[10],
     ws63_map_txpd_snapshot *out);
+/* Read the live ACB SED cursor and raw native event field. Both callers own
+ * IRQ exclusion. The accepted normal return comes from the LLCP reference. */
+void ws63_native_map_tx_cursor(const void *env,ws63_map_tx_cursor *out);
+void ws63_native_llcp_map_tx_refreshed(uint16_t acb,void *env,uintptr_t token,uint32_t instant,uint16_t payload);
 /* Evidence only. The descriptor payload is borrowed within the original TX
  * confirmation callback. The native FSM still owns dispatch and approval. */
 void ws63_native_llcp_map_tx_ack(void *env,uint16_t acb,const volatile uint8_t *,size_t available);
@@ -153,6 +162,7 @@ typedef struct {
     uint32_t ack_revision,ack_instant;
     ws63_map_ack_path ack_path;
     ws63_map_txpd_snapshot txpd;
+    ws63_map_tx_cursor tx_now,tx_refresh;
     uint8_t stage,reference_invalid,t_reference_valid,remote_valid,count,truncated;
     uint8_t ack_approved;
 } ws63_event_map_reject;

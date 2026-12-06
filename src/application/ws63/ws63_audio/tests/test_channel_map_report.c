@@ -149,10 +149,15 @@ int main(void)
     p.start_fault.map_reject.ack_path=(ws63_map_ack_path){.tx_seen=1,.tx_reference=42,.unmatched_tx=1,
         .refresh_paths=WS63_MAP_REFRESHED_EM};
     p.start_fault.map_reject.txpd=(ws63_map_txpd_snapshot){.state=WS63_MAP_TXPD_COMPLETE,.walked=2,.matches=1,
-        .position=1,.head_index=4,.head_status10=128,.index=5,.payload=1024,.status8=8192,.status10=4};
+        .position=1,.head_index=4,.head_status10=128,.index=5,.payload=1024,.status8=8192,.status10=4,.descriptor=204};
+    p.start_fault.map_reject.tx_now=(ws63_map_tx_cursor){.valid=1,.pointer=204,.event=83,.reference=42,.returned=82,
+        .selected_valid=1,.selected_payload=1024,.selected_status10=4};
+    p.start_fault.map_reject.tx_refresh=(ws63_map_tx_cursor){.valid=1,.pointer=204,.event=80,.reference=40,.returned=80,
+        .payload=1024,.selected_valid=1,.selected_payload=1024};
     assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_OK);
     assert(strstr(output,"CHANNEL_MAP_ACK_PATH version=2 parent=9 child=7 role=0 handle=1 installation=3 event=2631 revision=26 instant=231000 tx_seen=1 tx_ref=42 unmatched=1 action=0 action_ref=0 approved=0 refresh_paths=2 irq=0"));
     assert(strstr(output,"CHANNEL_MAP_TXPD version=1 parent=9 child=7 role=0 handle=1 installation=3 event=2631 revision=26 instant=231000 state=1 walked=2 matches=1 head=4 head_status10=128 position=1 index=5 payload=1024 status8=8192 status10=4 irq=0"));
+    assert(strstr(output,"CHANNEL_MAP_TX_CURSOR version=1 parent=9 child=7 role=0 handle=1 installation=3 event=2631 revision=26 instant=231000 descriptor=204 now_valid=1 now_ptr=204 now_event=83 now_ref=42 now_return=82 now_selected=1 now_payload=1024 now_status10=4 refresh_valid=1 refresh_ptr=204 refresh_event=80 refresh_ref=40 refresh_return=80 refresh_selected=1 refresh_cursor_payload=1024 refresh_status10=0 refresh_payload=1024 irq=0"));
     static ws63_service_channel service;audio_as_owner owner={0};
     service.owner=&owner;service.task=15;service.generation=9;service.open_admission.epoch=7;
     service.open_admission.deadline_us=2001000;service.deadline_us=9001000;

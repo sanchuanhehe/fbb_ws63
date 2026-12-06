@@ -341,11 +341,19 @@ audio_result audio_channel_map_fault_report(const ws63_native_channel *c,audio_r
                 f->event,reject->ack_revision,reject->ack_instant,ack->tx_seen,ack->tx_reference,
                 ack->unmatched_tx,ack->action,ack->action_reference,reject->ack_approved,ack->refresh_paths);
             const ws63_map_txpd_snapshot *txpd=&reject->txpd;
-            if(txpd->state)
+            if(txpd->state) {
                 osal_printk("[AUDIOCTRL] CHANNEL_MAP_TXPD version=1 parent=%u child=%u role=%u handle=%u installation=%u event=%u revision=%u instant=%u state=%u walked=%u matches=%u head=%u head_status10=%u position=%u index=%u payload=%u status8=%u status10=%u irq=0\r\n",
                     c->generation,c->epoch,c->parent.reference.role,c->handle,c->build.map_installation,
                     f->event,reject->ack_revision,reject->ack_instant,txpd->state,txpd->walked,txpd->matches,
                     txpd->head_index,txpd->head_status10,txpd->position,txpd->index,txpd->payload,txpd->status8,txpd->status10);
+                const ws63_map_tx_cursor *now=&reject->tx_now,*refresh=&reject->tx_refresh;
+                osal_printk("[AUDIOCTRL] CHANNEL_MAP_TX_CURSOR version=1 parent=%u child=%u role=%u handle=%u installation=%u event=%u revision=%u instant=%u descriptor=%u now_valid=%u now_ptr=%u now_event=%u now_ref=%u now_return=%u now_selected=%u now_payload=%u now_status10=%u refresh_valid=%u refresh_ptr=%u refresh_event=%u refresh_ref=%u refresh_return=%u refresh_selected=%u refresh_cursor_payload=%u refresh_status10=%u refresh_payload=%u irq=0\r\n",
+                    c->generation,c->epoch,c->parent.reference.role,c->handle,c->build.map_installation,
+                    f->event,reject->ack_revision,reject->ack_instant,txpd->descriptor,now->valid,now->pointer,
+                    now->event,now->reference,now->returned,now->selected_valid,now->selected_payload,
+                    now->selected_status10,refresh->valid,refresh->pointer,refresh->event,refresh->reference,
+                    refresh->returned,refresh->selected_valid,refresh->selected_payload,refresh->selected_status10,refresh->payload);
+            }
         }
     }
     osal_printk("[AUDIOCTRL] FIRST_MAP_REJECT version=1 parent=%u child=%u role=%u handle=%u installation=%u observed=%u revision=%u effective=%u remote=%u remote_fine=%u ref=%u age=%llu selection_only=1 selected=%s irq=0\r\n",

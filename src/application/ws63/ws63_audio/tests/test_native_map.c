@@ -7,6 +7,9 @@ _Alignas(4) uint8_t ws63_test_em[65536];
 static uint8_t tx_nodes[25][16],*tx_head;
 uint8_t g_em_ble_txcntl_desc_cnt=1,g_em_comm_txpd_desc_count_extra=24,g_em_comm_tx_buff_data_s_count=3;
 uint16_t g_em_comm_txpd_desc_offset=64,g_em_comm_tx_buff_data_s_offset=1024,g_em_comm_tx_buff_data_s_size=260;
+uint8_t g_max_nb_active_link=2;
+uint16_t g_em_comm_sed_offset=2048;
+static uint8_t sed_type=7;
 uint32_t g_em_size=256;
 static unsigned locks,irq,add_calls,refresh_calls,phase_calls,ack_calls,ind_calls,set_calls,late_ack_calls,records;
 static int present=1,service=1,linked,fail_alloc,ind_mode,refresh_mismatch;
@@ -14,6 +17,9 @@ static unsigned requests,deferred;
 static unsigned initial_enters,initial_leaves;
 static unsigned observed_actions;
 static uint8_t observed_action;
+static unsigned tx_refresh_marks;
+void ws63_native_llcp_map_tx_refreshed(uint16_t h,void *e,uintptr_t token,uint32_t instant,uint16_t payload)
+{ assert(h==1 && e==env && token==(uintptr_t)svc && instant==900 && payload==16 && locks);++tx_refresh_marks; }
 void ws63_native_llcp_map_ack_action(uint16_t h,void *e,void *l,uintptr_t token,uint8_t action)
 {
     assert(h==1 && e==env && l==lm && token==(uintptr_t)svc && locks && !data[0]);
@@ -46,6 +52,7 @@ long osal_get_current_tid(void) { return 15; }
 void *ws63_test_map_pointer(uint32_t p)
 { assert(p<=27);return p>=3?tx_nodes[p-3]:p==1?data:p==2?node:NULL; }
 void *evt_task_comm_env_get(uint16_t h) { assert(h==1);return present?env:NULL; }
+uint8_t em_get_sed_type(uint16_t h) { assert(locks && h==1);return sed_type; }
 void *lm_comm_get_desc_env(uint16_t h) { assert(h==1);return present?lm:NULL; }
 void *lm_gle_acb_fsm_find_srv(void *p,uint32_t id)
 { assert(p==lm && id==0x4b0001);return service?svc:NULL; }
@@ -103,7 +110,7 @@ static void map_txpd(void)
     tx_head=tx_nodes[1];put32(tx_head,5);
     ws63_native_map_txpd_snapshot(env,950,data+12,&s);
     assert(s.state==WS63_MAP_TXPD_COMPLETE && s.walked==2 && s.matches==1 && s.position==1 &&
-        s.index==2 && s.payload==1024 && s.head_index==1 && s.head_status10==0x80 &&
+        s.index==2 && s.payload==1024 && s.descriptor==120 && s.head_index==1 && s.head_status10==0x80 &&
         s.status8==0x2000 && s.status10==0x84);
     ws63_native_map_txpd_snapshot(env,951,data+12,&s);
     assert(s.state==WS63_MAP_TXPD_COMPLETE && s.walked==2 && !s.matches);
@@ -121,6 +128,24 @@ static void map_txpd(void)
     assert(s.state==WS63_MAP_TXPD_LIMIT && s.walked==WS63_MAP_TXPD_SCAN_MAX && s.matches==1);
     g_em_size=1500;ws63_native_map_txpd_snapshot(env,950,data+12,&s);
     assert(s.state==WS63_MAP_TXPD_INVALID && !s.walked);
+    g_em_size=256;osal_irq_restore(k);
+}
+static void map_tx_cursor(void)
+{
+    unsigned k=osal_irq_lock();ws63_map_tx_cursor row={0};
+    g_em_size=4096;
+    put16(ws63_test_em+2048+196+22,120);put16(env+116,65535);
+    put16(ws63_test_em+120+4,1024);put16(ws63_test_em+120+10,0x808);
+    ws63_native_map_tx_cursor(env,&row);
+    assert(row.valid && row.pointer==120 && row.event==65535 && !row.reference &&
+        row.selected_valid && row.selected_payload==1024 && row.selected_status10==0x808);
+    row=(ws63_map_tx_cursor){0};
+    put16(ws63_test_em+2048+196+22,122);ws63_native_map_tx_cursor(env,&row);
+    assert(row.valid && row.pointer==122 && !row.selected_valid && !row.selected_payload);
+    row=(ws63_map_tx_cursor){0};
+    put16(env+44,2);ws63_native_map_tx_cursor(env,&row);assert(!row.valid);put16(env+44,1);
+    sed_type=9;ws63_native_map_tx_cursor(env,&row);assert(!row.valid);sed_type=7;
+    g_em_size=2048+196+195;ws63_native_map_tx_cursor(env,&row);assert(!row.valid);
     g_em_size=256;osal_irq_restore(k);
 }
 int main(void)
@@ -145,7 +170,7 @@ int main(void)
     assert(refresh_calls==1 && last_phase==WS63_MAP_REFRESH && last_instant==900 && get32(data+8)==800);
     memcpy(ws63_test_em+16,packet,sizeof(packet));
     irq=1;evt_task_gle_acb_refresh_map_instant(env,ws63_test_em+16);irq=0;
-    assert(refresh_calls==2 && last_phase==WS63_MAP_REFRESH_EM && last_instant==900);
+    assert(refresh_calls==2 && last_phase==WS63_MAP_REFRESH_EM && last_instant==900 && tx_refresh_marks==1);
     ws63_test_em[16+6]^=1u; /* same opcode and instant, different map */
     evt_task_gle_acb_refresh_map_instant(env,ws63_test_em+16);
     assert(refresh_calls==3 && last_phase==WS63_MAP_FAILED);
@@ -155,7 +180,7 @@ int main(void)
     assert(refresh_calls==4 && last_phase==WS63_MAP_FAILED);
     g_em_size=12;
     evt_task_gle_acb_refresh_map_instant(env,ws63_test_em+16);
-    assert(refresh_calls==5 && last_phase==WS63_MAP_FAILED);
+    assert(refresh_calls==5 && last_phase==WS63_MAP_FAILED && tx_refresh_marks==1);
     g_em_size=256;
     put32(message+12,0x4b0001);
     assert(lm_gle_map_ind_ack_act(message)==7 && ack_calls==1 && last_phase==WS63_MAP_ACK &&
@@ -192,7 +217,7 @@ int main(void)
     assert(ind_calls==3 && set_calls==2);
     before=records;lm_gle_acb_set_map(lm,1);assert(records==before && set_calls==3);
     present=0;evt_task_gle_acb_add_instant_prog(1,params);assert(records==before);
-    map_txpd();
+    map_txpd();map_tx_cursor();
     assert(!locks);
     puts("Native map producers PASS; models only, no child map or RF claim");return 0;
 }
