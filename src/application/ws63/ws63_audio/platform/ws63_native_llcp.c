@@ -79,6 +79,7 @@ typedef struct {
 #endif
     uintptr_t map_token;
     ws63_native_map_snapshot map;
+    ws63_map_ack_path map_ack_path;
     audio_map_timeline timeline;
     ws63_native_map_snapshot recent[AUDIO_MAP_HISTORY];
     uint8_t recent_count;
@@ -924,6 +925,10 @@ static __attribute__((noinline,cold)) void event_map_rejected(ws63_event_map_rej
     fault->live_interval=u32(env+84);
     fault->reference_invalid=b->reference_invalid;
     fault->t_reference_valid=(uint8_t)(b->role && env[103]);
+    if(!b->role && b->map.revision) {
+        fault->ack_revision=b->map.revision;fault->ack_instant=b->map.instant;
+        fault->ack_path=b->map_ack_path;fault->ack_approved=b->map.approved;
+    }
     if(time) {fault->remote_begin=time->remote;fault->remote_valid=1;}
     const audio_map_timeline *t=&b->timeline;
     fault->timeline_fault=t->fault;fault->count=t->count;fault->truncated=t->truncated;
@@ -971,6 +976,41 @@ audio_result WS63_NATIVE_PREP_TEXT ws63_native_llcp_event_time(uint16_t acb,uint
     osal_irq_restore(k);return result;
 }
 
+void ws63_native_llcp_map_tx_ack(void *env,uint16_t acb,const volatile uint8_t *p,size_t available)
+{
+    unsigned k=osal_irq_lock();binding *b=find(acb);
+    if(b && !b->role && !b->dead && !b->closing && !b->fault && b->env==env && b->map.revision &&
+       evt_task_comm_env_get(acb)==env && lm_comm_get_desc_env(acb)==b->lm) {
+        /* Native CONFIRM routing uses the TXPD's PDU. Correlate against the
+         * actual refreshed instant, not the service's initial instant. */
+        int match=p && available>=WS63_MAP_IND_BYTES && p[0]==WS63_MAP_IND && !p[1];
+        if(match) {
+            uint32_t instant=p[13]|((uint32_t)p[14]<<8)|((uint32_t)p[15]<<16)|((uint32_t)p[16]<<24);
+            match=instant==b->map.instant;
+            for(unsigned i=0;match && i<sizeof(b->map.new_map);i++)match=p[i+3]==b->map.new_map[i];
+        }
+        if(match) {
+            if(!b->map_ack_path.tx_seen) {
+                b->map_ack_path.tx_reference=b->reference.sequence;
+                b->map_ack_path.tx_seen=1;
+            }
+        } else if(b->map_ack_path.unmatched_tx!=UINT16_MAX)++b->map_ack_path.unmatched_tx;
+    }
+    osal_irq_restore(k);
+}
+
+void ws63_native_llcp_map_ack_action(uint16_t acb,void *env,void *lm,uintptr_t token,uint8_t action)
+{
+    unsigned k=osal_irq_lock();binding *b=find(acb);
+    if(b && !b->role && !b->dead && !b->closing && !b->fault && b->env==env && b->lm==lm &&
+       token && token==b->map_token && !b->map_ack_path.action &&
+       (action==WS63_MAP_ACK_BEFORE_INSTANT || action==WS63_MAP_ACK_AFTER_INSTANT)) {
+        b->map_ack_path.action_reference=b->reference.sequence;
+        b->map_ack_path.action=action;
+    }
+    osal_irq_restore(k);
+}
+
 void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token,
     ws63_map_phase phase,uint32_t instant,const uint8_t *old_map,const uint8_t *new_map,int approved)
 {
@@ -1002,6 +1042,8 @@ void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token
         m->seen_pre=m->seen_effective=0;m->fault=AUDIO_OK;
         memcpy(m->old_map,old_map,10);memcpy(m->new_map,new_map,10);
     }
+    if(starts || (phase!=WS63_MAP_ACK && m->instant!=instant))
+        memset(&b->map_ack_path,0,sizeof(b->map_ack_path));
     if(phase!=WS63_MAP_ACK) m->instant=instant;
     m->approved=(uint8_t)(approved!=0);
     switch(phase) {

@@ -7,6 +7,13 @@ static unsigned locks,irq,add_calls,refresh_calls,phase_calls,ack_calls,ind_call
 static int present=1,service=1,linked,fail_alloc,ind_mode,refresh_mismatch;
 static unsigned requests,deferred;
 static unsigned initial_enters,initial_leaves;
+static unsigned observed_actions;
+static uint8_t observed_action;
+void ws63_native_llcp_map_ack_action(uint16_t h,void *e,void *l,uintptr_t token,uint8_t action)
+{
+    assert(h==1 && e==env && l==lm && token==(uintptr_t)svc && locks && !data[0]);
+    ++observed_actions;observed_action=action;
+}
 uint32_t ws63_native_llcp_initial_map_enter(uint16_t a,void *l,const void *m)
 { assert(a==1 && l==lm && m==message);++initial_enters;return 1; }
 void ws63_native_llcp_initial_map_leave(uint32_t scope,int result)
@@ -91,8 +98,9 @@ int main(void)
     /* Internal envelope byte2 is not assumed to be a payload length. */
     packet[2]=0x80;irq=1;evt_task_gle_acb_refresh_map_instant(env,packet);irq=0;
     assert(refresh_calls==1 && last_phase==WS63_MAP_REFRESH && last_instant==900 && get32(data+8)==800);
+    put32(message+12,0x4b0001);
     assert(lm_gle_map_ind_ack_act(message)==7 && ack_calls==1 && last_phase==WS63_MAP_ACK &&
-           last_approved && last_instant==0); /* ACK must keep stored900, never restore800 */
+           last_approved && last_instant==0 && observed_actions==1 && observed_action==WS63_MAP_ACK_BEFORE_INSTANT);
     irq=1;lm_gle_acb_map_instant_prog_cbk(0x4b0001,1);
     assert(last_phase==WS63_MAP_PRE && last_instant==900 && linked);
     lm_gle_acb_map_instant_prog_cbk(0x4b0001,0);irq=0;
@@ -112,7 +120,8 @@ int main(void)
     /* Real late G ACK is captured inside set_map, before native frees service. */
     lm[52]=0;data[0]=0;
     assert(lm_gle_map_ind_ack_instant_past_act(message)==11 && late_ack_calls==1 &&
-           last_phase==WS63_MAP_ACK && last_approved && !service);
+           last_phase==WS63_MAP_ACK && last_approved && !service &&
+           observed_actions==2 && observed_action==WS63_MAP_ACK_AFTER_INSTANT);
     /* T rejects/deferred messages are not accepted merely because action returned. */
     lm[52]=1;memset(message+23,0x33,10);put32(message+33,950);before=records;
     ind_mode=0;assert(lm_gle_llcp_chnl_map_ind_act(message)==0 && records==before);

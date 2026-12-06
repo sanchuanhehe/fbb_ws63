@@ -105,8 +105,16 @@ void lm_gle_acb_map_instant_prog_cbk(uint32_t fsm_id,uint8_t phase)
 }
 int lm_gle_map_ind_ack_act(void *message)
 {
+    const uint32_t destination=u32((const uint8_t *)message+12);
+    const uint16_t acb=(uint16_t)destination;
+    if((destination&0xffff0000u)==0x4b0000u) {
+        unsigned k=osal_irq_lock();void *lm=lm_comm_get_desc_env(acb);
+        if(lm)ws63_native_llcp_map_ack_action(acb,evt_task_comm_env_get(acb),lm,
+            (uintptr_t)lm_gle_acb_fsm_find_srv(lm,destination),WS63_MAP_ACK_BEFORE_INSTANT);
+        osal_irq_restore(k);
+    }
     int result=native_lm_gle_map_ind_ack_act(message);
-    unsigned k=osal_irq_lock();record(u16((uint8_t *)message+12),WS63_MAP_ACK,0);osal_irq_restore(k);
+    unsigned k=osal_irq_lock();record(acb,WS63_MAP_ACK,0);osal_irq_restore(k);
     return result;
 }
 /* Only a synchronous set_map inside the native T IND action establishes the
@@ -129,6 +137,10 @@ static int scoped_action(void *message,int is_ack)
     context.is_ack=(uint8_t)is_ack;
     context.lm=lm_comm_get_desc_env(context.acb);context.env=evt_task_comm_env_get(context.acb);
     if(context.lm) memcpy(context.old_map,context.lm+95,10);
+    uint32_t destination=u32((const uint8_t *)message+12);
+    if(is_ack && context.lm && (destination&0xffff0000u)==0x4b0000u)
+        ws63_native_llcp_map_ack_action(context.acb,context.env,context.lm,
+            (uintptr_t)lm_gle_acb_fsm_find_srv(context.lm,destination),WS63_MAP_ACK_AFTER_INSTANT);
     late_context *previous=late;late=&context;osal_irq_restore(k);
     int result=action(message);
     k=osal_irq_lock();late=previous;osal_irq_restore(k);return result;

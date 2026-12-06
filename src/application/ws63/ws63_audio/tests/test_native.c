@@ -158,6 +158,13 @@ int ws63_native_llcp_parent_alive(uint16_t h,uint32_t gen)
 int ws63_native_tx_attached(uint16_t h,uint32_t gen) { (void)h;(void)gen;return 0; }
 int ws63_native_llcp_ack(void *e,uint16_t h,const volatile uint8_t *p,uint32_t n)
 { (void)e;(void)h;(void)p;(void)n;return 0; }
+static unsigned map_confirm_observed;
+static size_t map_confirm_available;
+void ws63_native_llcp_map_tx_ack(void *e,uint16_t h,const volatile uint8_t *p,size_t n)
+{
+    assert(e==parent && h==1 && p==ws63_test_em+0x4000);
+    ++map_confirm_observed;map_confirm_available=n;
+}
 void native_evt_task_gle_iob_connection_established(void *e,uint8_t index)
 { assert(e && index==0);((uint8_t *)e)[118]=1;++established; }
 static int acquisition_held;
@@ -210,7 +217,7 @@ void fsm_send_msg(uint32_t src,uint32_t dst,uint32_t ev,void *p)
 void fsm_send_basic_msg(uint32_t src,uint32_t dst,uint32_t ev)
 { assert(src==0x2d0001 && dst==0x200003 && ev==0xb0048); acked++; }
 void evt_task_gle_acb_llcp_ack(uint32_t fsm,uint16_t opcode)
-{ assert(fsm==0x2d0001 && opcode==0x1e); ack_fallback++; }
+{ assert(fsm==0x2d0001 && (opcode==0x1e || opcode==WS63_MAP_IND)); ack_fallback++; }
 int __real_lm_gle_llcp_terminate_act(void *m) { assert(m); rx_fallback++; return 3; }
 void fsm_trans_state_ext(void *p,uint8_t state,uint16_t line)
 { (void)line; assert(p==lm && state==77 && step==0); step++; }
@@ -366,7 +373,7 @@ int main(void)
     ws63_native_rx_custody rejected=custody_check();
     assert(rejected.full==1 && rejected.invalid==2 && rejected.quarantined==1 && !rejected.borrowed);
     step=0;lm_gle_iob_send_terminate_process(lm,3,17);assert(queued==1);
-    uint8_t node[24]={0},pd[28]={0},kind=1; const uint8_t *kind_ptr=&kind;
+    uint8_t node[24]={0},pd[28]={0},kind[4]={1}; const uint8_t *kind_ptr=kind;
     memcpy(node+12,&kind_ptr,sizeof(kind_ptr));pd[5]=0x40;
     memcpy(ws63_test_em+0x4000,payload,7);
     evt_task_gle_acb_tx_ack_tx_node(env,node,pd,0x2d0001); /* wrong parent cannot retire ownership */
@@ -375,6 +382,13 @@ int main(void)
     assert(acked==1 && !ack_fallback);
     ws63_test_em[0x4003]=0x99;
     evt_task_gle_acb_tx_ack_tx_node(parent,node,pd,0x2d0001); assert(ack_fallback==1);
+    ws63_test_em[0x4000]=WS63_MAP_IND;
+    kind[2]=WS63_MAP_IND_BYTES-1;
+    evt_task_gle_acb_tx_ack_tx_node(parent,node,pd,0x2d0001);
+    assert(map_confirm_observed==1 && !map_confirm_available && ack_fallback==2);
+    kind[2]=WS63_MAP_IND_BYTES;
+    evt_task_gle_acb_tx_ack_tx_node(parent,node,pd,0x2d0001);
+    assert(map_confirm_observed==2 && map_confirm_available==g_em_size-0x4000 && ack_fallback==3);
     uint8_t incoming[27]={0};incoming[8]=1;incoming[10]=0x2d;incoming[12]=1;
     memcpy(incoming+20,payload,7);
     assert(__wrap_lm_gle_llcp_terminate_act(incoming)==0 && rx_termination==1 && !rx_fallback);
@@ -408,7 +422,7 @@ int main(void)
     memcpy(ws63_test_em+0x4000,payload,7);
     evt_task_gle_acb_tx_ack_tx_node(parent,node,pd,0x2d0001);
     evt_task_gle_acb_tx_ack_tx_node(parent,node,pd,0x2d0001); /* duplicate cannot kill ACB */
-    assert(acked==1 && ack_fallback==1);
+    assert(acked==1 && ack_fallback==3);
     ws63_native_iob_stats(&s);assert(s.stale_rx==2 && s.late_terminate_ack==3 && s.terminate_acked==2);
     assert(ws63_native_iob_unbind(3)==AUDIO_OK);
 

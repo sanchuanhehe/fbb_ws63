@@ -25,6 +25,17 @@ typedef struct {
 void ws63_native_llcp_map_record(uint16_t acb,void *env,void *lm,uintptr_t token,
     ws63_map_phase phase,uint32_t instant,const uint8_t *old_map,
     const uint8_t *new_map,int approved);
+enum { WS63_MAP_IND=0x13, WS63_MAP_IND_BYTES=17 };
+enum { WS63_MAP_ACK_BEFORE_INSTANT=1, WS63_MAP_ACK_AFTER_INSTANT };
+typedef struct {
+    uint32_t tx_reference,action_reference;
+    uint16_t unmatched_tx;
+    uint8_t tx_seen,action;
+} ws63_map_ack_path;
+/* Evidence only. The descriptor payload is borrowed within the original TX
+ * confirmation callback. The native FSM still owns dispatch and approval. */
+void ws63_native_llcp_map_tx_ack(void *env,uint16_t acb,const volatile uint8_t *,size_t available);
+void ws63_native_llcp_map_ack_action(uint16_t acb,void *env,void *lm,uintptr_t token,uint8_t action);
 audio_result ws63_native_llcp_map_snapshot(uint16_t acb,uint32_t generation,
     ws63_native_map_snapshot *out);
 /* Explicit normal parent MAP request. OK means queued/already requested or
@@ -127,7 +138,10 @@ typedef struct {
     uint32_t reference_sequence,reference_interval,live_interval,oldest_instant,latest_revision;
     audio_radio_instant remote_begin;
     audio_result timeline_fault;
+    uint32_t ack_revision,ack_instant;
+    ws63_map_ack_path ack_path;
     uint8_t stage,reference_invalid,t_reference_valid,remote_valid,count,truncated;
+    uint8_t ack_approved;
 } ws63_event_map_reject;
 /* Controller/IRQ-safe read-only witness for an already selected event map.
  * Copies the exact recent native snapshot and accepted timeline entry under

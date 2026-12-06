@@ -27,6 +27,8 @@ REJECT='version parent child role handle installation observed revision effectiv
 EVENT_MAP_REJECT=('version parent child role handle installation event step error checked_us reference_us sequence '
     'reference_invalid t_valid ref_interval live_interval remote_valid remote remote_fine history truncated oldest '
     'latest latest_us timeline_fault irq').split()
+MAP_ACK_PATH=('version parent child role handle installation event revision instant tx_seen tx_ref unmatched '
+    'action action_ref approved irq').split()
 RETIRED_FAULT='generation epoch fault native_fault owner_fault state native_retired native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive irq'.split()
 TAGS=('FIRST_EVENT_MAP','STARTUP_EVENT_MAP','CURRENT_MAP','BEFORE_TRANSITION_MAP','TRANSITION_MAP')
 MASK=(1<<30)-1
@@ -417,6 +419,30 @@ def map_reject_observation(data, fault, retired):
     return dict(result,valid=True,step=step,reason=reason)
 
 
+def map_ack_path(data,rejection):
+    rows,exact=_rows(data,'CHANNEL_MAP_ACK_PATH',MAP_ACK_PATH)
+    row=rows[0] if len(rows)==1 else None
+    report=dict(record=row,valid=False,reason='unverified')
+    rejected=rejection.get('record') if rejection.get('valid') else None
+    if not (exact and row and rejected and row['version']==1 and row['role']==row['irq']==0 and
+            rejected['_at']<row['_at'] and rejected['remote_valid']==1 and rejected['step']==6 and
+            all(row[k]==rejected[k] for k in IDENTITY+['event']) and
+            row['revision']==rejected['latest']>0 and 0<=row['instant']<=MASK and
+            row['tx_seen'] in (0,1) and row['action'] in (0,1,2) and row['approved'] in (0,1) and
+            0<=row['unmatched']<=65535 and 0<=row['tx_ref']<=rejected['sequence'] and
+            0<=row['action_ref']<=rejected['sequence'] and (row['tx_seen'] or not row['tx_ref']) and
+            (row['action'] or not row['action_ref'])):
+        return report
+    result='recorded'
+    if (rejected['error']==-3 and rejected['timeline_fault']==row['approved']==0 and
+            _delta(rejected['remote'],row['instant'])>=0):
+        if row['action']:result='action_entered_map_unapproved'
+        elif row['tx_seen']:result='controller_confirm_seen_action_unobserved'
+        elif row['unmatched']:result='native_confirm_could_not_be_associated'
+        else:result='native_confirm_unobserved'
+    return dict(report,valid=True,reason=result)
+
+
 def fault_board(data,expected):
     """Quiet failure diagnostics only. Never supplies missing first-live proof."""
     fs,fok=_rows(data,'CHANNEL_MAP_FAULT',FAULT)
@@ -438,6 +464,8 @@ def fault_board(data,expected):
     result.update(fault=fs[0] if len(fs)==1 else None,rejected_selection=rs[0] if len(rs)==1 else None)
     if b'[AUDIOCTRL] CHANNEL_MAP_REJECT ' in data:
         result['event_map_rejection']=map_reject_observation(data,result['fault'],retired[0] if len(retired)==1 else None)
+    if b'[AUDIOCTRL] CHANNEL_MAP_ACK_PATH ' in data:
+        result['map_ack_path']=map_ack_path(data,result.get('event_map_rejection',{}))
     if b'[AUDIOCTRL] ACQUISITION_FAULT ' in data:
         result['acquisition_failure']=acquisition_failure(data,result['fault'])
     if not checks['exact_shapes']:

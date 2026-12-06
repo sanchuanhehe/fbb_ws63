@@ -1018,3 +1018,20 @@ python3 "$d/review-pair.py" | cmp - "$d/independent.json"
 python3 "$d/replay-map.py" | cmp - "$d/replay-map.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+#### 区分 native TX 确认、原厂动作执行和父图批准
+
+固定 WS63 Controller 的 `evt_task_gle_acb_event_int_tx_ack_tog` 将满足原厂确认条件的 TXPD 送往 `evt_task_gle_acb_tx_ack_tx_node`。原始 ACK 表中的 `13 00 4b 00 7d 00 0b 00` 把 `0x0013` 映射到父图服务 `0x004b0000 | acb` 的 `0x000b007d`。原厂等待 instant 和 instant 已过状态各有对应 ACK 动作。两条动作都设置服务数据字节 0，后者随后进 `lm_gle_acb_set_map`。第 46 版自然故障只有 `settled=1, approved=0`，缺少上面两个中间边界。证据包含 `abi-event-time-r1/{evt_task_gle_acb.c.obj.asm,evt_task_gle_acb_isr.c.obj.asm,lm_gle_acb_srv_map.c.obj.asm,evt_task_gle_acb_fsm_tbl.c.obj.data}` 和装机 `build-llcp-map-reject-node1-20261206/linked.asm`。
+
+新观测只为当前 G 父连接保留同一版图的一条匹配确认和一条原厂动作进入记录。发送侧在原厂确认入口检查活动父环境、描述符合法范围、原生 TX 节点的 17 B 加 MIC 前长度、刷新后的 instant 及 10 B map。原厂动作侧按当前父环境及真实 service token 匹配。两处均复用现有参考序号，版本替换或 instant 刷新时清理旧记录。额外记录只在选图拒绝后由任务输出 `CHANNEL_MAP_ACK_PATH version=1`。观察到 native TX 确认只说明已有原厂确认路径被执行。现有 ABI 没有这一动作消息的投递结果，不能区分消息未成功入队与后续未执行。若确认无法关联，`unmatched` 单列。没有观察到确认也不能推出无线未发或未被对端接收。
+
+`channel_map_evidence.py` 把这条记录与同一父／子代次和 native 事件的静止退场及选图拒绝关联，分别报告未观察到 native 确认、确认无法关联、已观察到确认但未见动作、动作已进入但图未批准。旧日志和验收规则仍保留。没有加时钟读取或活动流打印，也没有放宽 map 批准、资源退休或正式 PCM 要求。
+
+ASan／UBSan 主机模型 1,758 项通过（LeakSanitizer 关闭），定向分析器测试 20 项通过。首次主机运行有 11 个共享夹具断言漏计了两个新增的原厂转发调用。修正预期后全量重跑通过，首轮输出保留。两份签名 SDK 的 290 项媒体及原生构建参数、99 个 Host 和 243 个 Controller 归档成员、loader 与上一轮一致。实际 ELF 检查确认观察入口先于原厂确认／动作，后续原厂处理保留。构建基线为 `f11a76fdf`，候选清单逐文件保存该次源码差异。G305 和 T301 签名哈希分别为 `0a656da4db2ea3f801ad886378756767f1dd97874196f58d2b4d2295d072330a`、`93d22ee7e4417f6d752c2ade3c68cd2aaa48d981470a7b8dbe222ee01b206218`。源码和命令见 `artifacts/ws63-audio/llcp-map-ack-path-20261206/{build-audit.json,build-pair.py,node1-command.json,node2-command.json}`。主机及构建结果只覆盖候选和观测逻辑，实际父图确认缺口仍须在自然运行中复现。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+d=artifacts/ws63-audio/llcp-map-ack-path-20261206
+python3 "$d/audit-builds.py" | cmp - "$d/build-audit.json"
+python3 -m unittest tools/ws63_audio/test_channel_map_evidence.py
+```

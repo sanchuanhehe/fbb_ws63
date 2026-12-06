@@ -1,6 +1,6 @@
 """Synthetic first8/readback counterexamples; never hardware map validation."""
 import unittest
-from channel_map_evidence import board,pair,fault_board
+from channel_map_evidence import board,pair,fault_board,map_ack_path
 from test_service_channel_evidence import trace
 
 MAP='ffffffffffffffffff0f'
@@ -45,6 +45,27 @@ def rejected():
 BINDING=dict(service_channel_audit=True,service_channel_live_map_version=1,service_channel_map_binding_version=1)
 
 class Evidence(unittest.TestCase):
+    def test_timeline_ack_path_is_bound_to_the_rejected_event(self):
+        rejection=dict(valid=True,record=dict(_at=-1,parent=1,child=1,role=0,handle=3,
+            installation=9,event=18,remote_valid=1,step=6,latest=2,sequence=88,
+            error=-3,timeline_fault=0,remote=48020))
+        raw=(b'[AUDIOCTRL] CHANNEL_MAP_ACK_PATH version=1 parent=1 child=1 role=0 handle=3 installation=9 '
+             b'event=18 revision=2 instant=48000 tx_seen=1 tx_ref=42 unmatched=1 action=0 action_ref=0 approved=0 irq=0\n')
+        self.assertEqual(map_ack_path(raw,rejection)['reason'],'controller_confirm_seen_action_unobserved')
+        self.assertEqual(map_ack_path(raw.replace(b'action=0 action_ref=0',b'action=1 action_ref=44'),
+            rejection)['reason'],'action_entered_map_unapproved')
+        self.assertEqual(map_ack_path(raw.replace(b'tx_seen=1 tx_ref=42',b'tx_seen=0 tx_ref=0'),
+            rejection)['reason'],'native_confirm_could_not_be_associated')
+        self.assertEqual(map_ack_path(raw.replace(b'instant=48000',b'instant=48030'),
+            rejection)['reason'],'recorded')
+        for old,new in ((b'event=18',b'event=19'),(b'parent=1',b'parent=2'),
+                (b'revision=2',b'revision=3'),(b'approved=0',b'approved=2'),
+                (b'tx_ref=42',b'tx_ref=89'),(b'irq=0',b'irq=1')):
+            self.assertFalse(map_ack_path(raw.replace(old,new),rejection)['valid'],old)
+        self.assertFalse(map_ack_path(raw+raw,rejection)['valid'])
+        self.assertFalse(map_ack_path(raw,dict(rejection,valid=False))['valid'])
+        self.assertNotIn('map_ack_path',fault_board(rejected(),BINDING))
+
     def test_current_plan_cannot_replace_initial_open_evidence(self):
         raw=evidence()
         current=(f'[AUDIOCTRL] CURRENT_PLAN_MAP version=1 parent=1 child=1 role=0 handle=3 installation=9 '

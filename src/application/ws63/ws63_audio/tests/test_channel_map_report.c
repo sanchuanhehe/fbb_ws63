@@ -143,6 +143,12 @@ int main(void)
     assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_OK && live_reads==live_before);
     assert(strstr(output,"CHANNEL_MAP_REJECT version=1 parent=9 child=7 role=0 handle=1 installation=3 event=2631 step=3 error=-7 checked_us=101000 reference_us=999 sequence=42"));
     assert(strstr(output,"remote_valid=0 remote=0 remote_fine=0 history=4 truncated=1 oldest=208400 latest=26 latest_us=920 timeline_fault=0 irq=0"));
+    assert(!strstr(output,"CHANNEL_MAP_ACK_PATH "));
+    used=0;output[0]=0;p.start_fault.map_reject.stage=WS63_MAP_REJECT_TIMELINE;
+    p.start_fault.map_reject.ack_revision=26;p.start_fault.map_reject.ack_instant=231000;
+    p.start_fault.map_reject.ack_path=(ws63_map_ack_path){.tx_seen=1,.tx_reference=42,.unmatched_tx=1};
+    assert(audio_channel_map_fault_report(&c,AUDIO_OK,&p)==AUDIO_OK);
+    assert(strstr(output,"CHANNEL_MAP_ACK_PATH version=1 parent=9 child=7 role=0 handle=1 installation=3 event=2631 revision=26 instant=231000 tx_seen=1 tx_ref=42 unmatched=1 action=0 action_ref=0 approved=0 irq=0"));
     static ws63_service_channel service;audio_as_owner owner={0};
     service.owner=&owner;service.task=15;service.generation=9;service.open_admission.epoch=7;
     service.open_admission.deadline_us=2001000;service.deadline_us=9001000;

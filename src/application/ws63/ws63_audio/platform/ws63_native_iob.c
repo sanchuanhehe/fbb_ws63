@@ -24,6 +24,7 @@ _Static_assert(offsetof(ws63_native_rx,payload)%4u==0,"owned RX payload alignmen
 #ifdef WS63_AUDIO_LLCP
 #include "ws63_native_llcp.h"
 #include "ws63_native_iob_config.h"
+#include "ws63_native_map.h"
 #endif
 
 #ifdef WS63_AUDIO_NATIVE_TEST
@@ -994,6 +995,13 @@ void evt_task_gle_acb_tx_ack_tx_node(void *env,void *node,const void *txpd,uint3
     if(ws63_native_llcp_ack(env,(uint16_t)fsm_id,p,g_em_size-offset)) { return; }
 #endif
     uint16_t opcode=u16(p);
+#ifdef WS63_AUDIO_LLCP
+    if(opcode==WS63_MAP_IND && (fsm_id&0xffff0000u)==0x002d0000u) {
+        /* Native TX metadata +2 is the length before fill_txpd adds the MIC. */
+        size_t available=u16(kind+2)==WS63_MAP_IND_BYTES?g_em_size-offset:0;
+        ws63_native_llcp_map_tx_ack(env,(uint16_t)fsm_id,p,available);
+    }
+#endif
     if (opcode==0x1e) {
         uint32_t id=p[3]|((uint32_t)p[4]<<8)|((uint32_t)p[5]<<16);
         unsigned int k=osal_irq_lock();
