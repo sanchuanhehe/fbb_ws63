@@ -1709,3 +1709,49 @@ export PYTHONPATH=tools/ws63_audio
 python3 "$d/audit-build.py" | cmp - "$d/build-audit.json"
 python3 tools/ws63_audio/test_host.py host-deadline-defer-host-replay --sanitize
 ```
+
+##### Host 专用定时器策略命中，活动期故障仍复现
+
+`f0165b785` 的 T301 候选与原 G305 各运行固定一轮，零重试、无注入。
+G305 写前读回 1,781,760 B，T301 旧应用及新应用分别完整读回
+1,785,856 B，均逐字节一致。两端通过原协商到达 READY，OPEN wire 相同。
+115.043372 秒为观察窗，使用原 PCM、缓存、无线及接收门槛。
+
+T301 重启前累计记录 2438 次 Host 专用定时器通知。已排队时延后 22 次，
+Host 正在执行时延后 2377 次，共 2399 次跳过即时事件写入；原退场可能另行
+补发。第一次 WDT 原始置位之前的样本 76 已记录 2367 次通知、2330 次延后，
+故障发生前该策略已生效。样本 77～78 的 Idle 喂狗年龄为 14.332～14.616 秒
+（本地 RTC 标称）。该停滞窗口内 13 个有效 IRQ 发布点覆盖约 13.047394 秒，
+已记 handler 驻留 3.067186 秒，占 23.51%，其中 GLE 2.585711 秒。
+样本 134 复位边界读缺，135 同时观察到 RTC 回退和 WDT 历史
+`0x18→0x19`，UART 第二次启动相符。单轮 A/B 未证明净节省的 CPU 时间、
+看门狗风险下降或图异常由 Host 传递。G305 第 20 版在事件 1951 因未批准
+被拒绝，T301 对该图在 ingress、LM action、settled 三步仍无匹配。
+
+在线解析原退出 1，原始 OpenOCD 命令保持 CPU 运行并结束。已有 ACB 批次
+读取在第 39 个样本虽两次序号一致，但与前后累计批次不能对账。修正离线
+分析将该样本作为缺口，后续从最后一致快照继续对账；没有更改原始日志、在线
+退出码或质量判据。重放共保存 359 个 watchdog 样本和 1 个读取缺口，
+Host 专用计数 86 个一致样本和 4 个变化缺口，ACB 批次 39 个缺口单列。
+修复后的 Python 1972 项测试通过，之前 Host C 1761 项继续有效。
+
+G305 唯一可证源跨度 19.369964 秒，生成 1938 帧，正式收到并消费
+1229 帧，另补零 700 次。四条正式回调样本 PCM CRC 独立复算一致。
+G305 安全回收 1893 项原生 TX，credit 恢复至 2。T301 原代次缺完整正式
+交付和回收记录，两板最终资源静止。原判 FAIL，双向正常生命周期及交付率
+未验收。未使用 309／E310，RF 解码和唯一关联均为 0。
+
+原始 UART 在 `artifacts/ws63-audio/control-host-deadline-defer-g305-20261206/`。
+完整计划、逐字节回读、AP1 与重放在
+`artifacts/ws63-audio/host-deadline-defer-20261206/`。独立复判 SHA-256
+`5db8918b90da64f5218f13b8bd81dc38d84b8f8f3429b9f71d2fcb21224b8871`，
+索引 268／268 项通过，SHA-256
+`a02fbf80e1fc12829fe565b7297e100ad4ccac435d78a847a42bbd97e4101f17`。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+d=artifacts/ws63-audio/host-deadline-defer-20261206
+python3 "$d/replay-observer.py" | cmp - "$d/observer-offline.json"
+python3 "$d/review-pair.py" | cmp - "$d/independent.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```

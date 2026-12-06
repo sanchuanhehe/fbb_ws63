@@ -157,11 +157,13 @@ def batch_observations(raw, watchdog):
                 any(row[k] > 65535 for k in ('last_clean', 'last_early', 'last_error'))):
             raise ValueError('invalid ACB descriptor-batch ledger')
         if previous and previous['generation'] == row['generation']:
+            publication_delta = (row['sequence'] - previous['sequence']) // 2
+            batch_delta = row['batches'] - previous['batches']
             if (previous['acb'] != row['acb'] or
-                    row['batches'] - previous['batches'] != (row['sequence'] - previous['sequence']) // 2 and
-                    row['sequence'] != MASK - 1 or
+                    (batch_delta != publication_delta and row['sequence'] != MASK - 1) or
                     any(row[k] < previous[k] for k in ('descriptors', *stages))):
-                raise ValueError('ACB batch ledger went backwards or changed parent')
+                gaps.append(dict(index=index, slot=slot, error='inconsistent ACB batch ledger'))
+                continue
         local[(boot, slot)] = row
         records.append(dict(index=index, slot=slot, boot_epoch=boot, **row))
     missing = sorted((index, slot) for index in anchors for slot in range(SLOTS) if (index, slot) not in seen)

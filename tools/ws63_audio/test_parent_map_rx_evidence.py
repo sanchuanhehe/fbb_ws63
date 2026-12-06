@@ -75,6 +75,11 @@ class MapRXTest(unittest.TestCase):
         self.assertEqual(output['points'][1]['unclassified'], 4)
         self.assertEqual(len(output['gaps']), 1)
         self.assertEqual(output['missing'], [])
+        inconsistent = sample(0, 2, 1, 3, 1, 1, 1, 0) + sample(1, 8, 3, 9, 3, 3, 3, 0)
+        inconsistent += sample(2, 10, 5, 15, 5, 5, 5, 0)
+        kept = batch_observations(inconsistent, watchdog(3))
+        self.assertEqual([r['index'] for r in kept['points']], [0, 2])
+        self.assertEqual(kept['gaps'], [dict(index=1, slot=0, error='inconsistent ACB batch ledger')])
         with self.assertRaises(ValueError):
             batch_observations(sample(0, 2, 1, 3, 1, 1, 1, 0) + sample(1, 4, 2, 7, 2, 2, 2, 0), watchdog(2))
         self.assertIn('read_memory 0xa0103c 32 15', '\n'.join(batch_read_commands(0xa01000, 30)))
