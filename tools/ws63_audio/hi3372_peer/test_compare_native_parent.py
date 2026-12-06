@@ -152,10 +152,10 @@ class TestNativeParent(unittest.TestCase):
         confirmation = bytes.fromhex('b10002000801')
         proposal = bytes.fromhex('b20021080100') + bytes(30)
 
-        def review(first, middle, last, scope_line=scope):
+        def review(first, middle, last, scope_line=scope, expected_version='2'):
             uart = start + scope_line + row(0, first) + row(1, middle) + row(2, last)
             return inspect_vendor_open_ingress(uart, dict(generation=7, handoff_address='eeef339b8d5c'),
-                                               dict(ssap_open=True))
+                                               dict(ssap_open=True), expected_version=expected_version)
 
         result = review(precursor, confirmation, proposal)
         self.assertTrue(result['complete'])
@@ -171,6 +171,7 @@ class TestNativeParent(unittest.TestCase):
                         b'\xb0\x00\x3d\x00' + bytes(61)):
             self.assertFalse(review(invalid, confirmation, proposal)['complete'])
         self.assertFalse(review(precursor, confirmation, proposal, scope.replace(b'version=2', b'version=1'))['complete'])
+        self.assertFalse(review(precursor, confirmation, proposal, expected_version='1')['complete'])
 
     def test_label_completion_is_required_before_the_actual_create(self):
         send = dict(stage='send',opcode=0x280f)

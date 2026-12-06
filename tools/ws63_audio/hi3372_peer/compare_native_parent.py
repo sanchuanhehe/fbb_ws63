@@ -512,7 +512,7 @@ def inspect_open_ingress(uart):
     return result
 
 
-def inspect_vendor_open_ingress(uart, station, open_state):
+def inspect_vendor_open_ingress(uart, station, open_state, *, expected_version=None):
     """One protected parent and its received PDUs, before native validation."""
     scopes = ws63_events(uart, 'QUERY_VENDOR_OPEN_RX_SCOPE')
     rows = ws63_events(uart, 'QUERY_VENDOR_OPEN_RX')
@@ -534,7 +534,8 @@ def inspect_vendor_open_ingress(uart, station, open_state):
                     for tag, row in observed) or
             any(row.get('role') != '1' for _, row in (observed[0], observed[2])) or
             any(observed[1][1].get(k) != v for k, v in dict(sealed='1', pair_seen='1', protection=protection).items()) or
-            version not in ('1', '2') or scope.get('scope') != 'protected-parent-controller-entry' or
+            version not in ('1', '2') or (expected_version and version != expected_version) or
+            scope.get('scope') != 'protected-parent-controller-entry' or
             len(rows) > 4 or scope.get('count') != str(len(rows)) or scope.get('ignored') != '0' or
             scope.get('overflow') != '0'):
         return result
@@ -655,10 +656,12 @@ def review(trial):
         result['open'] = inspect_open(current_uart, link, channel, member, allocation)
         if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_NATIVE_OPEN_INGRESS_PAIR:
             result['open']['controller_ingress'] = inspect_open_ingress(current_uart)
-        if (plan.get('ws63_signed'), plan.get('ws63_package')) in (
-                FANGGE_VENDOR_OPEN_CAPTURE_PAIR, FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR):
+        capture_version = {FANGGE_VENDOR_OPEN_CAPTURE_PAIR: '1', FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR: '2'}.get(
+            (plan.get('ws63_signed'), plan.get('ws63_package')))
+        if capture_version:
             station = audio['source'].get('services', {}).get('ws63_to_hi3372')
-            result['open']['vendor_ingress'] = inspect_vendor_open_ingress(current_uart, station, result['open'])
+            result['open']['vendor_ingress'] = inspect_vendor_open_ingress(
+                current_uart, station, result['open'], expected_version=capture_version)
         if signed in NATIVE_MEMBER_TRACE_IMAGES:
             trace = verified_snapshot(fangge, 'native-member-hci', native_member_hci_record)
             result['open']['member_hci'] = trace
