@@ -779,3 +779,26 @@ d=artifacts/ws63-audio/queued-wake-defer-20261206
 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$d/host" --output-on-failure -R 'RX_(wake_ack|queued_wake)'
 PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p test_rx_wake_drain.py
 ```
+
+#### v4 实板交付与退场后的看门狗复位
+
+从 `143d887b` 固定 G305／T301 一轮，UART 观察 90.025683 秒。新旧各端的 255 项媒体及原生配置只差唤醒修订。Host 归档的 99 个对象、Controller 归档的 243 个对象及引导下载器逐字节一致。两端各执行一次计划复位。有效业务为两段 320 B／10 ms 加密双向 PCM，保留原缓存与截止条件。
+
+| 方向 | 两段源实际跨度（秒） | 正式回调并消费，v3 → v4 | 源过期，v3 → v4 | RX 准入迟拒，v3 → v4 | 补零，v3 → v4 |
+| --- | --- | --- | --- | --- | --- |
+| G305 → T301 | 29.989985／29.989970 | 5632／6000 → 5798／5999 | 196 → 127 | 20 → 6 | 366 → 202 |
+| T301 → G305 | 30.010048／30.019931 | 5081／5991 → 5096／5999 | 619 → 518 | 210 → 322 | 916 → 899 |
+
+两端都完成正常 STOP、同一通道再次 START 及最终 RELEASE。首次及末次尾帧分别消费 G305 的 5／4 帧和 T301 的 3／3 帧。正式回调各八条留存样本由独立生成式核对 CRC 一致。两端普通排队延后计数分别为 42／2559。原生 5872／5480 条均安全退休且 credit 归还至 2。两方向本轮交付分别为 96.65% 和 84.95%，均未达 99.9%。原判据保留 FAIL，空口 TX 状态仍未确认。此单轮结果不足以推广 v4。
+
+T301 在媒体完成后的 AP1 样本 301 至 355 仍出现看门狗原始状态置位，356 为读取缺口，357 记录同板 RTC 回退及复位历史从 `0x18` 变为 `0x19`。T301 的 WDT 采样持续超过 UART 观察窗，UART 窗口只含计划启动。G305 未见看门狗原始置位或历史变化。CPUP 的 85／87 条可用样本已由原始 AP1 日志独立解码。两只读观察进程在解码后的报告阶段因 Python 导入不在作用域而退出 1，原命令、原日志及原脚本留档。工具修复见 `7a40d8e7`，用模拟传输复验生成报告路径，无无线重试。
+
+T301 首个 WDT 置位点的 Host 进入／退出序号是 12309／12308，与 UART 退场账本的下交／执行序号吻合。Host 最后阶段为 CONTROL，记录的同板 TCXO 时刻 69322022 µs。退场详情输出区间为 69326716 至 80377676 µs，占 11.050960 秒。后续端点报告和安全资源输出也位于该工作回调中，NORMAL_QUIET 打点已到 83695255 µs。该回调开始后直至复位前，喂狗记录冻结。接近首次置位的 11 个完整 CPUP 区间，Host 记账为 100%，Idle 和桥接为零，记账仍包含当前任务所承受的 IRQ 时间。相比上轮活动流中的故障，本轮可将另一个复位窗口定位到正常 RELEASE 后、Host 同步输出退场证据的工作回调。个别输出调用的耗时与复位前最后执行指令仍未知。
+
+两板退场后资源静止，CPU 均运行，每板 1,773,568 B 应用整区再次匹配。保留现场候选和 v3 对照。下一阶段在任务上下文分批输出退场报告，检查发布代次、保存范围、打印节流和停止时的所有权，并按同配置验证 Idle 进展及正常回收。完整证据在 `artifacts/ws63-audio/queued-wake-defer-20261206/` 和 `artifacts/ws63-audio/control-queued-wake-defer-g305-20261206/`。294 项证据哈希匹配。独立报告 SHA-256 为 `02e7d1701b0445bce797dff8197c6b03e7e193fe53bbdd9b0745aa07030d54aa`。工具修复后主机工具合计 1950 项通过。保持原校准时延、角色交换、安全恢复、普通 SLE、高格式、AUTO 和长测门槛。
+
+```sh
+d=artifacts/ws63-audio/queued-wake-defer-20261206
+PYTHONPATH=tools/ws63_audio python3 "$d/review-candidate.py" | cmp - "$d/round-review.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
