@@ -25,7 +25,7 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/hci_mailbox_evi
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
 
-`audit_controller_open.py --include-xts --host-group-completion` 另在 bmic 的 `hci_ingress` 输出固定签名镜像中的 IPC 77 接收回调、HCI 类型 `0xa1` 分派、ISO 描述项和成功解包后的 ROM 消息号。该项离线读取，不访问设备。要在已冻结的两板控制试验中查看运行期 AP2 状态，可在已使用 `--service-elf` 和 `--announcer-trial` 的 `observe_3372.py` 命令增加 `--bcpu-status-window`。它复用原有的一次正常复位，在主核恢复运行后对 AP2 采样 24 次，结果进 `observed-3372/normal-restart.log`。状态读数本身不表示已执行 HCI 指令。
+`audit_controller_open.py --include-xts --host-group-completion` 另在 bmic 的 `hci_ingress` 输出固定签名镜像中的 IPC 77 接收回调、HCI 类型 `0xa1` 分派、ISO 描述项和成功解包后的 ROM 消息号。该项离线读取，不访问设备。要在已冻结的两板控制试验中查看运行期 AP2 状态，可在已使用 `--service-elf` 和 `--announcer-trial` 的 `observe_3372.py` 命令增加 `--bcpu-status-window`。它复用原有的一次正常复位，在主核恢复运行后对 AP2 采样 24 次。首个已鉴权且运行的样本额外读取 `DMCONTROL`、`HARTINFO`、`ABSTRACTCS` 和 `SBCS`，只恢复探针的 DAP 时钟及地址游标。结果进 `observed-3372/normal-restart.log`。`BCPU_ACCESS` 是调试能力探测，实际执行 HCI 指令需要另外取证。
 
 ## 实板发现入口
 

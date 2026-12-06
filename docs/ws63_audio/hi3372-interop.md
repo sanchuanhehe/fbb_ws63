@@ -556,6 +556,60 @@ python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 
 7 项相关 ASan／UBSan C 测试通过，夹具直接检查传入原厂广播 API 的地址。107 项方格工具测试和 13 项耦合器工具测试通过。WS63 SDK 构建成功，签名 SHA-256 为 `d2b92bab3130614bf4ef0fca2c5d7cb9018b6027a33160fadbcb62d934130ee8`，应用包为 `6a3f620c068e9e5a38ee17c7b99fa7270623b86ae19716aca2573595c8f10c36`，写入范围仍为 `[0x230000,0x3b9000)`。方格沿用已读回版本。失败原件与测试日志分别位于 `artifacts/ws63-audio/hi3372-mode1-address-isolated-20261206/` 和 `artifacts/ws63-audio/hi3372-mode1-broadcast-address-20261206/`，新候选的 SDK 复现命令位于 `artifacts/ws63-audio/build-fangge-broadcast-address-verified-309-20261206/driver-command.json`。本小节的软件和构建结果不作为标准组验收。
 
+#### 方式 1 正常复测与蓝牙核实际执行
+
+使用 `af33ba1e8` 的广播地址修复。309 应用区 1,609,728 B 的 AP1 回读逐字节匹配，含末尾擦除填充，SHA-256 为 `e22f1a7f8f67699e4dba320d663cfc86391b5804c9163a3572d257e1b80e1fcd`。正常对照执行 1 轮，窗口实测 30.028 s。309 广播日志与方格扫描均为 `026300000309`，两端确认 AP1/AP2 的 CONFIGURE 应答 `01 01 01 00`、`01 01 02 00`。整体控制清退仍未通过。
+
+方格正常下交一次资源配置方式 1 的 `A1 02 28 23 00` 帧，命令体 35 B，DLI 全包 40 B。对本轮已退休的双向 IPC 通道 1 各读一次，独立判读在正向环偏移 1194 匹配唯一同包，读方游标已越过该包到 1250。反向 103 条可解析残留含 70 条 SLE 事件，无匹配状态或完成。Host 匹配入站数为 0，以 `0x0102` 超时退休命令，合成结果 `0d 00 02 28 00 00`。Host 的组 8 保持预留，成员句柄未填写，未下交删除请求。完整标准命令本轮读回的 QEMU 解包返回 0，截短一字节返回 1。原厂方式 1 `0x2811` 的独立实板档案重新判读通过，组 8 成员 `0x00a2`，`0x2804` 删除完成且 Host 组条目消失。
+
+再用同一对已读回镜像做 1 轮独立诊断，窗口实测 30.007 s，写 Flash 0 B。正常启动 AP2 可用后仅使用空闲的硬件执行触发器，未改写代码或数据路径。按顺序实际命中以下三处。
+
+| 蓝牙核 PC | 寄存器取证 |
+|---|---|
+| `0x4d496` | 返回地址 `0x4e2d4`，命令体长度 `0x23`。 |
+| `0x4e2d4` | 解包返回值 0。 |
+| `0x4e2e8` | 向 ROM `fsm_send_msg` 尾跳前，消息号已经是 `0x12802`。 |
+
+探针恢复了硬件触发器和调试控制后确认蓝牙核运行。主核退休快照也恢复运行。本轮退场 HCI 记录与正常对照逐字节相同，SHA-256 `ac717478c4977f5d244b3e15cf77b7f0342008c5689986373d44c5df94f3d76d`。硬件暂停可改变运行时序，诊断轮单独记录。正常对照已经复现了超时。该轮将尚未观察的运行边界移至 ROM `0x90010` 内部消息分派。显式组动作表无 `0x12802`，ROM 查表、缺省分派或完成生成还需取证。
+
+正常轮和定点诊断各自的源运行 0 秒、正式 PCM 回调 0、E310 IQ 0。标准组配置、真实 Host 成员和组清退三项仍未满足，OPEN 及双向 PCM 保持待验证。正常轮 `independent.json` SHA-256 为 `3d029c65099f01ae88e636b3f56bfda4cb49518ca7b6ba6546ba6576d2ca557f`，跨核关联 `mailbox-correlation.json` 为 `7027f5a1ac0938450b900038f5de7e2d19ac8a5c3775bb8ffef5a6aa6260f476`，定点日志 `observed-3372/normal-restart.log` 为 `a173023af3d198d1fc9bf3a60c7c8fe1a548950cbc7da51d5d81f7207b5fd66a`。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio/hi3372-mode1-broadcast-address-20261206
+b=artifacts/ws63-audio/hi3372-mode1-bcpu-execution-20261206
+python3 "$p/compare_native_parent.py" "$a"
+python3 "$p/hci_mailbox_evidence.py" "$a/fangge-retired" "$a/fangge-reply" "$a/observed-3372/native-controller.bin"
+python3 "$p/compare_native_parent.py" "$b"
+rg 'BCPU_TRACE' "$b/observed-3372/normal-restart.log"
+```
+
+#### ROM 消费与默认动作查找
+
+继续使用签名 BT `79ff4ed4…`，板子和应用镜像身份与正常轮一致。两次方格单板启动只读提取 ROM 小段，均确认蓝牙核恢复运行及主核仍运行。退场状态下的 AP2 首次返回零，原件保留。ROM 原始指令确认 `0x90054..0x90084` 将消息号和目的地写入对象头，调用 `0x90f94 list_insert_back` 后在 `0x9007c` 恢复中断。消费侧 `0x9056a` 调用预处理。预处理返回 3 才进入状态查表；`0x905c8` 普通动作查找返回空时，`0x905cc` 从组上下文取得默认动作。
+
+| 独立硬件诊断 | 实际结果 |
+|---|---|
+| `hi3372-mode1-rom-handoff-20261206` | 取得解包入口。快速重停早于探针的 running 采样，该轮没有有效的 ROM 分派判读。 |
+| `hi3372-mode1-rom-return-20261206` | 通用 ROM 入口命中另一条消息 `0x0004008a`。保留记录，未归到 `0x12802`。 |
+| `hi3372-mode1-rom-correlated-20261206` | 从匹配的 `0x4e2e8` 尾跳单步实到 ROM `0x90010`，实参消息 `0x12802`、目的地 `0x00790036`。这轮未取得匹配的 `0x9001c` 返回。 |
+| `hi3372-mode1-rom-queued-20261206` | 同一对象 `0x00019ebc` 在 `0x9007c` 已完成入队，在 `0x90572` 预处理得到 3，在 `0x905c8` 普通动作指针为 0，在 `0x905ce` 选中默认动作 `0x00051ac4`。排除了另一条对象的断点。 |
+| `hi3372-mode1-fallback-miss-20261206` | 同一对象 `0x00019dd4` 在 `0x9007c` 入队，随后到达 `0x51aba` 查找失败出口。实读消息号 `0x12802`、剩余动作数 0、游标 `0x9e10`；此游标与 `0x9dec` 开始的四项动作逐一比较耗尽相符。 |
+
+实板将故障定位到了当前 Controller 的组动作分派。已成功解包的标准命令进入队列，主状态动作未匹配，默认动作也遍历结束且无匹配。该出口直接返回；唯一调用动作的指令在匹配分支 `0x51abc..0x51ac0`。控制轮和最新硬件诊断均保存原始 HCI，无匹配的 Controller 完成，Host 以 `0x0102` 超时。已核对的原厂 Host 也只在对应入口消费 `0x2801`／`0x2811`。后续验收需要获得或实现能真正执行 `0x2802` 的匹配 Controller 组动作及对应 Host 登记，再证明原始成功完成、真实成员登记和 `0x2804` 清退。独立 `0x2811` 对照继续有效。
+
+队列和默认动作两轮各观察 30.012 s 和 30.021 s。后者记录 `observed-3372/normal-restart.log` 的 SHA-256 为 `18254b1dc7d897686994f376464b4f701517fc40494e7ecb0580bb26b4225331`，退休 HCI 仍与正常控制轮逐字节一致。每轮保留 `plan.json`、`trace.tcl`、原始 `normal-restart.log`、`native-controller.bin` 和离线判读，均在上述 `artifacts/ws63-audio/` 子目录。诊断期间 PCM 源运行 0 秒、正式回调 0、E310 IQ 0。诊断样本用于控制流取证，正式控制结果以无硬件断点的复测为准。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+p=tools/ws63_audio/hi3372_peer
+d=artifacts/ws63-audio/hi3372-mode1-fallback-miss-20261206
+python3 "$p/compare_native_parent.py" "$d"
+rg 'BCPU_TRACE' "$d/observed-3372/normal-restart.log"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
+
 ## 同一条鉴权连接配置双向 PCM
 
 309 将原生 SSAP 反向读取到的 106f 交给现有音频会话所有者。只有同代次、AP1 已完整配置且尚无原生通道的状态接受一次绑定。AP2 的媒体身份随后由所有者校验。配置使用与正常 channel admission 共用的 PCM 格式、周期及 QoS 组兼容检查。OPEN 保留真实后端门槛。

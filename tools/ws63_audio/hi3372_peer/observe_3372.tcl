@@ -33,11 +33,24 @@ if {$::env(PEER_STAGE) eq "boot"} {
     if {$confirmed != 2} {error "unconfirmed post-reset core state"}
     if {[info exists ::env(PEER_BCPU_STATUS_WINDOW)] && $::env(PEER_BCPU_STATUS_WINDOW) eq "1"} {
         # MCPU is running. The DAP helper restores its clock and the AP2 cursor.
+        set probed 0
         for {set i 0} {$i < 24} {incr i} {
             if {[catch {hi3372_bcpu_status} status]} {
                 echo "BCPU_WINDOW sample=$i error=$status"
             } else {
                 echo "BCPU_WINDOW sample=$i state=$status"
+                if {!$probed && [dict get $status authenticated] && [dict get $status allrunning]} {
+                    set probed 1
+                    if {[catch {
+                        hi3372_with_dap_clock {
+                            foreach {name address} {DMCONTROL 0x40 HARTINFO 0x48 ABSTRACTCS 0x58 SBCS 0xe0} {
+                                echo "BCPU_ACCESS sample=$i register=$name value=[hi3372_read_word 2 $address]"
+                            }
+                        }
+                    } problem]} {
+                        echo "BCPU_ACCESS sample=$i error=$problem"
+                    }
+                }
             }
             sleep 175
         }
