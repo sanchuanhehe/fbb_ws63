@@ -984,7 +984,7 @@ python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 
 工具 `64b18f765` 将保留 30 秒源的诊断编译接到既有定点复位采集，要求两端使用带类型的故障回调、关闭自动恢复，并复核两侧同次原生 OPEN READY。冻结 G305／T301 一轮，计划在双方 READY 后约 1 秒由主机请求单次复位 G305，观察窗 80 秒，活动期间无 AP1。该间隔是主机调度和 UART 观察，不能作为无线故障时刻或跨板时钟校准。源的实际运行时间单列。固件及 29 项冻结输入在 `artifacts/ws63-audio/llcp-map-reject-evidence-20261206/plan.json`。
 
-本轮两板各写入并整区独立读回 1,781,760 B，应用范围 `[0x230000,0x3e3000)`。两次正常启动后，双方 READY 的 wire、map 和双向路径相符。主机观察到 READY 后 1.016699 秒请求单次复位 G305，复位命令退出 0。总观察 80.038506 秒，无自动重试。G305 有两次预期控制启动，T301 有一次。两板复位历史均为 `0x1a` 到 `0x18`，退场 CPU 运行且已跟踪资源静止。
+本轮两板各烧录签名应用，写后在 `[0x230000,0x3e3000)` 各整区独立读回 1,781,760 B，含擦除填充。两次正常启动后，双方 READY 的 wire、map 和双向路径相符。主机观察到 READY 后 1.016699 秒请求单次复位 G305，复位命令退出 0。总观察 80.038506 秒，无自动重试。G305 有两次预期控制启动，T301 有一次。两板复位历史均为 `0x1a` 到 `0x18`，退场 CPU 运行且已跟踪资源静止。
 
 T301 在父代次 1、子代次 1 的事件 132 返回 `AUDIO_E_STALE`。首个失败分支为父时钟引用，取样 `7705422 µs`，最后引用 `7604677 µs`，年龄 100745 µs，超过 100000 µs 上限。T 原生有效位仍为 1，记录未置 invalid，已记录和现行父间隔皆为 80 tick。没有进入 remote 投影或 map 选择。这个结论覆盖本次复位诱发的事件。此前自然运行的事件 2631 缺对应分支记录，原因保持未知。
 
@@ -998,5 +998,23 @@ T301 本地源首末生成完成跨度 1.170135 秒，提交 118，正式回调�
 export PYTHONPATH=tools/ws63_audio
 d=artifacts/ws63-audio/llcp-map-reject-evidence-20261206
 python3 "$d/review-trial.py" | cmp - "$d/independent.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
+
+#### 自然运行中选图返回未批准的已生效版本
+
+复用上轮两份已经整区读回的固件。固定 G305／T301 一轮，115.069190 秒观察，各板正常启动一次，Flash 写入 0 B，无注入复位、在线 AP1 或 IQ。前后各板的 512 B 应用身份切片与上一轮整区读回一致。T301 有两次控制启动，复位历史从 `0x18` 到 `0x19`，G305 一次启动、历史仍为 `0x18`。本轮没有跨板校准或在线 WDT 时点，无法确定两板故障的精确先后，也无法确定 T301 看门狗的占用根因。
+
+G305 的事件 4552 在信道图时间线选择阶段返回 `AUDIO_E_STATE`。父引用年龄仅 693 µs，投影后的 remote begin 为 `391699`，已越过第 46 版的生效点 `391680` 共 2375 µs。该版本已排队、预生效、实际生效并保留为 settled，已记录 ACK 累计仍为 45，`approved=0`。前一个事件安装的是第 45 版。用同一固件的实际 `audio_map_select()`、实测 remote begin 和留存末两版重新执行，复现 `-3`。仅在模型中把第 46 版置为已批准才选中 46。重放中早期条目的单调时间和前一个事件跨度采用夹具；正式固件继续拒绝未经批准的图，不放开 ACK 要求。当前还缺第 46 版 ACK 的接收、动作派发和入账中间证据。
+
+G305 第一段源实际 29.989898 秒、提交 3000，正常 STOP 排空三帧并在同一通道再次 START。第二段源实际 15.249809 秒、提交 1526，最终 RELEASE 未完成。两个阶段共收到并消费 2787 帧，补零 1727，八条留存样本的独立 CRC 全部匹配。4263 个原生 TX 对象中 4262 个正常退休、1 个取消，全部收集，credit 回到 2。T301 复位前缺正式终态，最后的资源静止快照来自新启动。两板最终 CPU 运行、资源静止，原双向质量判据继续 FAIL。
+
+原始 UART 在 `artifacts/ws63-audio/control-llcp-map-reject-natural-g305-20261206/`，只读重放在 `artifacts/ws63-audio/llcp-map-reject-natural-20261206/`。索引 221 项通过。独立结果 SHA-256 为 `a7fd3af7ef57f9a1fa9b67e38d5652951cf88bea032605694f0bc57b19238ff8`，选择器重放为 `31398d641333071da530c79b3fe84d0f9793ff567be12228fa2a8c088cf496a3`。本轮沿用装机候选和已验证的工具。自然看门狗、父图 ACK 路径、双向持续交付和恢复仍分别验收。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+d=artifacts/ws63-audio/llcp-map-reject-natural-20261206
+python3 "$d/review-pair.py" | cmp - "$d/independent.json"
+python3 "$d/replay-map.py" | cmp - "$d/replay-map.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
