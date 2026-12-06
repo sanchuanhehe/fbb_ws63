@@ -859,3 +859,25 @@ d=artifacts/ws63-audio/active-scheduler-20261206
 PYTHONPATH=tools/ws63_audio python3 "$d/review.py" | cmp - "$d/independent.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+#### 单独记录累计 IRQ handler 驻留
+
+复核现有 `audio_ws63_host_flush_submissions()` 的 TX 队列检查。空队列的入口不运行 session poll、专用 TX poll 或接收服务。非空队列仍需当前父连接、peer STOP、安全、TX 和期限复核。历史 T301 的 4576 次 EventRead 超时和 13463 次 deadline 通知是整次会话计数，不能直接等同于活动期冗余轮询。旧空闲超时候选只核验一个未来 timer token。当前 source timer 与 Host RX／sink timer 有各自的租约和补偿条件，当前隔离门保留。
+
+`4868ec9c` 的 `--pcm-runtime-irq-totals` 复用 LiteOS 已链接的 handler 入口／出口。首个有效 Host 工作入口启用一个 32 B 累计记录。已有逐 SDU 计时窗口共用对应 TCXO 读值。其他外层 IRQ 在两端各取一次钟，内层包含在外层区间内，GLE 47、timer1 27 和其他外层区间分别累计。AP1 每四次普通采样读一次序列号括住的累计账，检查完成与错误数、模 2³² 的分类合计和同板 RTC 读取范围。采样间比较使用同一启动内的增量，并保存读范围。此记录覆盖实际已链接的 handler 括号，入口之前、出口之后及绕过这对 hook 的处理仍未知。候选额外时钟读取会改变调度，应与既有零烧录复现独立解读。
+
+两张 SDK 固件都通过签名和链接检查。相对同角色的退场节流候选，执行参数只新增观测标志，已比较的 99 个 Host、243 个 Controller 目标文件逐字节一致。两端保持原 320 B／10 ms、60 ms、credit、时限、PHY、优先级和看门狗策略。节点 1 签名 `337264bdbfd0a8077294318f9a9c90e5d806dcd6f297590a0252334e80553e68`，节点 2 `76722919e3e8b29cee23d93b53d30476e2d7e048d3dd7b068386637538468960`。轮次冻结为 G305／T301，名义两段各 30 秒，观察 115 秒，零重试。相关文件位于 `artifacts/ws63-audio/runtime-irq-totals-20261206/`，`node{1,2}-command.json` 可复现 SDK 构建。主机 ASan／UBSan 1757 项、工具 1955 项通过。
+
+写前两端 `[0x230000,0x3e2000)` 完整应用读回与备份一致，写入沿用该范围。G305 写后整段读回一次通过。T301 首次写后尝试在 AP1 CPU examination 阶段退出，未读取应用字节。保留首次失败，等待另一端读回终止后单独重接 T301，整段校验通过。未额外重烧或重启无线轮次。两端资源静止门和应用身份成立后，才执行一次 115.111 秒的固定媒体控制轮次。
+
+T301 在活动期样本 201 出现 WDT 原始及屏蔽后状态置位，此时距最后一次成功 Idle 喂狗 14.778 秒，同一喂狗记录区间内 Host 已经退出 2806 次回调。原始状态共 54 条，之后一条读取缺失，样本 256 同板 RTC 回退且 WDT 历史变为 0x19，UART 有额外启动。G305 未见 WDT 置位，第二段在事件 5255 的事件图选择阶段以 `-3` 中断。没有跨板时序校准，两个故障间的精确先后及因果保持未知。
+
+T301 的累计 IRQ 账有 27 条有效点，G305 有 24 条，两端各 70 个明确缺口。实时累计值在活动阶段频繁更新，大部分 AP1 序列前后不一致。T301 复位前的一个约 66.07 秒同启动区间，从启动后跨越第二段活动流和 WDT 待复位期，共记录 68,719 次外层 handler，错误差分为零，累计 11.848 秒，其中 GLE 9.791 秒、timer1 1.347 秒、其他 0.709 秒，约占该宽区间 17.93%。缺少同一喂狗停滞窗口内一对有效记录，无法据此推出置位前约 15 秒的 IRQ 比例，也无法给出纯 Host 执行占比。G305 可用的同启动长区间主要落在媒体中断后的尾部，不能与 T301 的宽区间作为稳态角色比较。
+
+G305 两段实际源跨度为 29.989899 和 22.240030 秒。累计 2947 帧经正式回调并消费，补零 2266 次，八条留存回调样本 CRC 独立匹配。T301 重启前的完整 PCM 与资源账缺失。两端最终资源静止，G305 同一启动的信用恢复至 2，T301 静止快照来自新启动。原始质量 FAIL 保留。独立结果 SHA-256 为 `5901dbd535512365cb6020b3f7820c43dd1d779f87924f099978e0f6939bb304`，127 项证据哈希通过，完整 UART 在 `artifacts/ws63-audio/control-runtime-irq-totals-g305-20261206/`。当前代码需将 IRQ 计数发布从实时数据面分离，再以带 RTC 时刻的稳定快照验证真正的置位前窗口。
+
+```sh
+d=artifacts/ws63-audio/runtime-irq-totals-20261206
+PYTHONPATH=tools/ws63_audio python3 "$d/review.py" | cmp - "$d/independent.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```
