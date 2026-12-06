@@ -112,8 +112,17 @@ class ControllerOpenAuditTest(unittest.TestCase):
         self.assertEqual(report['b2_map']['length'], 10)
         self.assertEqual(report['b2_candidate_instant']['tx_instant_stores'], [0x54f64, 0x54fd4])
         self.assertEqual(report['b2_candidate_instant']['tx_basis']['multiply_add'], 0x33d16)
+        phase = report['b2_group_phase']
+        self.assertEqual((phase['group_field_offset'], phase['unassigned']), (46, 255))
+        self.assertEqual((phase['existing_schedule']['add_if_set'], phase['existing_schedule']['add_if_clear']),
+                         (40, 20))
+        self.assertEqual(phase['existing_schedule']['store'], 0x53184)
+        self.assertEqual(phase['new_schedule']['selection_output_offset'], 24)
+        self.assertEqual(phase['new_schedule']['store'], 0x53102)
         for address in (0x59108, 0x5547e, 0x554e4, 0x6b11a, 0x3eb22, 0x5506e, 0x54f64,
-                        0x54fd4, 0x6ae0e, 0x33d16, 0x527d8, 0x5299c):
+                        0x54fd4, 0x6ae0e, 0x33d16, 0x527d8, 0x5299c, 0x5257c, 0x534ca,
+                        0x53116, 0x53140, 0x5316a, 0x53184, 0x530f2, 0x53102, 0x3652c,
+                        0x3673a, 0x46c24, 0x54ab6):
             with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'unverified bmic'):
                 altered = bytearray(data)
                 altered[image.file_offset(address, 1)] ^= 1
