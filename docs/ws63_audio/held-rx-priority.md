@@ -802,3 +802,21 @@ d=artifacts/ws63-audio/queued-wake-defer-20261206
 PYTHONPATH=tools/ws63_audio python3 "$d/review-candidate.py" | cmp - "$d/round-review.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+### 已退休报告的 Host 调度间隔
+
+复核 v4 的 T301 原始 UART，`CONTROL_JOURNAL_END` 到 `RETIRED_DETAIL_SCOPE` 之间有 667 行和 127,320 B（含 CRLF），单行最长 464 B。正常报告仍由同一个已退场的 Host 所有者同步输出。末次工作入口在报告开始前，直到退场打印结束才可能回到厂商队列。此前散布在媒体运行期间的 WDT 现象继续独立跟踪。
+
+候选 `--pcm-retired-output-pacing` 仅在正常周期 BODY 的完全退场报告启用。公开 PCM 已结束、媒体与原生期限已静止、父连接和 SSAP 已退场，原控制日志按旧方式逐条输出完毕之后，才由现有 Host 任务开启本次报告范围。仍使用原 SDK 控制台，格式串完整一行返回后，每至多四行或同板累计 40 ms 时做一次两 tick 的 `LOS_TaskDelay`。40 ms 是发出调度请求的检查阈值；单次控制台调用用时和实际获得 Idle 的时长由实板测量。中断、其他任务、半行以及未开启范围均不睡眠。无需新增任务、缓冲区或协议回调。报告仍保留自己的所有权和固定快照，范围退出后不会影响下一次会话。时钟异常继续使用行数触发，内核延时失败单列计数。
+
+`RETIRED_OUTPUT_PACING` 记录同一父代次的完整行数、成功延时次数、延时错误、时钟错误和最长批次。该记录与原始正式应用回调、内容及生命周期判据分别处理。链接检查同时要求正常静止门、日志退场、开启范围、原报告及关闭范围按顺序出现，并核对实际的内核任务延时调用。BiSheng 的展开型失败返回路径由同一检查确认是栈恢复和直接返回。ASan／UBSan 的周期测试覆盖原路径和带节流的真实端点入口、未退休拒绝、外任务／IRQ、重复开启、行数及时间触发、内核延时错误和再次读取。内核调度由测试夹具提供，设备是否实际有 Idle 喂狗由现场取证。
+
+首次链接审计还发现 `isr_reg_list` 从 `0x183920` 移至 `0x183928`。Controller IRQ 桩仍从同一 20 B TCM BSS 对象的偏移 4 读取 GLE 路由。审计现在要求实际符号和完整读址指令相符，退场 AP1 读取同一实际地址。固定表范围、回调入口核对及原先的对象代码约束仍生效。两次初始链接审计失败和相关 ELF 保留。
+
+复现实板计划沿用 G305／T301、320 B／10 ms 加密 PCM、两段名义 30 秒源及原有质量判据。观察延长到 115 秒以覆盖节流后退场输出和看门狗窗口，固定一轮、零无线重试。写前核对两块现有应用及静止资源，新增扇区双读并纳入可恢复范围。SDK、命令、旧故障、主机结果和后续硬件记录放 `artifacts/ws63-audio/retired-output-pacing-20261206/`。
+
+```sh
+d=artifacts/ws63-audio/retired-output-pacing-20261206
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$d/host" --output-on-failure -R '^actual_body_periodic_endpoint_'
+PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p test_service_timing_evidence.py
+```

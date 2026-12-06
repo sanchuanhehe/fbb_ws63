@@ -1,5 +1,6 @@
 #include "audio_channel_map_report.h"
 #include "soc_osal.h"
+#include "ws63_retired_output.h"
 
 #ifdef WS63_AUDIO_NATIVE_CANCEL_SOURCE
 static __attribute__((noinline)) void cancel_source_report(const ws63_native_channel *c,uint32_t installation)

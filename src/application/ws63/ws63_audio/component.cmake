@@ -71,6 +71,23 @@ list(APPEND SOURCES
 if("$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1")
     list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_control_journal.c)
 endif()
+if("$ENV{WS63_AUDIO_PCM_RETIRED_PACING}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_COLD_CONTROL}" STREQUAL "1")
+        message(FATAL_ERROR "Retired output pacing requires the normal periodic BODY report outlet")
+    endif()
+    list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_retired_output.c)
+    set_property(SOURCE
+        ${WS63_AUDIO_DIR}/platform/ws63_retired_output.c
+        ${WS63_AUDIO_DIR}/platform/ws63_service_channel.c
+        ${WS63_AUDIO_DIR}/platform/ws63_service_update.c
+        ${WS63_AUDIO_DIR}/platform/ws63_pcm_layout.c
+        ${WS63_AUDIO_DIR}/app/audio_channel_map_report.c
+        ${WS63_AUDIO_DIR}/app/audio_service_session.c
+        ${WS63_AUDIO_DIR}/app/audio_pcm_endpoint.c
+        APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_RETIRED_PACING=1)
+endif()
 if("$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1")
     list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_pcm_layout.c)
 endif()

@@ -1,6 +1,7 @@
 #include "ws63_service_channel.h"
 #ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 #include "soc_osal.h"
+#include "ws63_retired_output.h"
 #include "ws63_audio_backend.h"
 #include "tcxo.h"
 #include <string.h>

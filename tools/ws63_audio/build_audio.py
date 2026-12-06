@@ -1287,6 +1287,8 @@ def main():
     p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: acknowledge empty RX FIFO and coalesce wakes during Host ownership; source timer and bootstrap kept')
     p.add_argument('--pcm-rx-queued-wake-defer',action='store_true',
         help='retain ordinary wake reasons when the existing Host item has already been queued')
+    p.add_argument('--pcm-retired-output-pacing', action='store_true',
+        help='delay the Host task between batches of normal retired BODY report lines')
     p.add_argument('--pcm-defer-source-arm',action='store_true',help='default-OFF prepared relay: defer redundant pre-flush next-wake selection to existing post-flush selector; full lifecycle poll preserved')
     p.add_argument('--pcm-publish-atomic',action='store_true',help='default-OFF exact320B PSK4M: one capacity/lease/native-publication IRQ transaction;400us finite measurement gate, not WCET')
     p.add_argument('--pcm-tx-controller-first',action='store_true',help='TX-only current valid Controller copy, ordinary copy miss falls back once to original Host clock; strict RX unchanged')
@@ -1379,6 +1381,7 @@ def main():
         allowed.add('pcm_submit_o2')
         allowed.add('pcm_rx_wake_drain')
         allowed.add('pcm_rx_queued_wake_defer')
+        allowed.add('pcm_retired_output_pacing')
         allowed.add('pcm_rx_after_llcp')
         allowed.add('pcm_core_dispatch')
         allowed.add('pcm_preclaim_trace')
@@ -1450,6 +1453,8 @@ def main():
         p.error('--pcm-channel-tail-rx requires the retained --pcm-source-after-llcp profile')
     if a.pcm_rx_queued_wake_defer and not (a.pcm_rx_wake_drain and a.pcm_source_prepare and not a.pcm_claim_before_root_rx):
         p.error('--pcm-rx-queued-wake-defer requires RX wake drain and source preparation without the earlier claim comparison')
+    if a.pcm_retired_output_pacing and not (a.pcm_session and a.pcm_body_periodic and not a.pcm_cold_control):
+        p.error('--pcm-retired-output-pacing requires the normal periodic BODY report outlet')
     if a.pcm_rx_wake_drain and not (a.pcm_body_periodic and a.pcm_relay_source and a.pcm_body_task_service and a.pcm_normal_stop and
             a.native_cancel_source and a.native_event_source and not any((a.pcm_idle_timeout,a.pcm_submit_drain,
             a.pcm_defer_source_arm,a.pcm_publish_atomic,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_host_continuation))):
@@ -1908,6 +1913,7 @@ def main():
     env['WS63_AUDIO_SYSTEM_NMI']=str(int(a.pcm_system_nmi))
     env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
     env['WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER']=str(int(a.pcm_rx_queued_wake_defer))
+    env['WS63_AUDIO_PCM_RETIRED_PACING']=str(int(a.pcm_retired_output_pacing))
     env['WS63_AUDIO_PCM_RX_AFTER_LLCP']=str(int(a.pcm_rx_after_llcp))
     env['WS63_AUDIO_PCM_IDLE_CANCEL_OBSERVATION']=str(int(a.native_cancel_source and a.pcm_idle_timeout))
     env['WS63_AUDIO_PCM_DEFER_SOURCE_ARM']=str(int(a.pcm_defer_source_arm))
@@ -2567,7 +2573,8 @@ def main():
             from service_timing_evidence import linked_late_complete
             (out/'late-complete-link-audit.json').write_text(json.dumps(linked_late_complete(disassembly,out,
                 a.pcm_late_response_us,a.pcm_late_clock_error_us),indent=2)+'\n')
-        (out/'deferred-report-link-audit.json').write_text(json.dumps(linked_deferred_reporting(disassembly,nm,body_periodic=a.pcm_body_periodic),indent=2)+'\n')
+        (out/'deferred-report-link-audit.json').write_text(json.dumps(linked_deferred_reporting(disassembly,nm,
+            body_periodic=a.pcm_body_periodic,paced=a.pcm_retired_output_pacing),indent=2)+'\n')
         (out/'wake-budget-link-audit.json').write_text(json.dumps(linked_wake_budget(disassembly),indent=2)+'\n')
         if a.pcm_source_jobs:
             from wake_budget_evidence import linked_source_jobs
@@ -3004,6 +3011,7 @@ def main():
         'pcm_parent_entry_timing_version':int(bool(a.pcm_session)),
         'pcm_idle_timeout_version':int(a.pcm_idle_timeout),
         'pcm_rx_wake_drain_version':rx_wake_version,
+        **({'pcm_retired_output_pacing_version':1} if a.pcm_retired_output_pacing else {}),
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),
         'pcm_publish_atomic_version':int(a.pcm_publish_atomic),
         'pcm_tx_controller_first_version':int(a.pcm_tx_controller_first),

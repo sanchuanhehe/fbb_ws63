@@ -1,5 +1,6 @@
 #include "ws63_pcm_layout.h"
 #include "soc_osal.h"
+#include "ws63_retired_output.h"
 #if defined(WS63_AUDIO_PCM_TX_PREFIX_MARKER) || defined(WS63_AUDIO_PCM_TX_BLOCK_START)
 #include "ws63_native_tx.h"
 #endif

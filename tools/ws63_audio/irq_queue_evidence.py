@@ -36,6 +36,18 @@ def entry_clock_policy(m):
         raise ValueError('IRQ entry-clock split requires the existing queue and period clock provenance')
     return revision
 
+def registration_slot(stub,symbols):
+    """Resolve the same indexed TCM BSS load in each exact linked image."""
+    objects=re.findall(r'^([0-9a-f]+)\s+([0-9a-f]+)\s+[bB]\s+isr_reg_list$',symbols,re.M)
+    if len(objects)!=1:raise ValueError('one sized TCM registration list required')
+    base,size=(int(v,16) for v in objects[0])
+    if size!=20 or base%4 or not 0x183000<=base<base+size<=0x184000:
+        raise ValueError('IRQ registration list extent or placement changed')
+    shape=[('push','{ra},-16'),('l.li',f'a5,{base:#x}'),('lw','a5,4(a5)'),
+           ('jalr','a5'),('li','a0,0'),('popret','{ra},16')]
+    if [(op,arg) for _,op,arg in stub]!=shape:raise ValueError('IRQ handler registration ABI changed')
+    return base+4
+
 def linked(build):
     from prepare_overlay import LIB,PIN
     build=Path(build);m=json.loads((build/'manifest.json').read_text());assert policy(m)==1
@@ -73,8 +85,7 @@ def linked(build):
     if not any(edge(f.code(n),t) for n in (s[2] for s in f.symbols if s[2]=='OsIntConsumeTimeEnter') for t in (s[2] for s in f.symbols if s[2].startswith('irq_queue_before'))):raise ValueError('queue entry hook missing')
     if not any(edge(f.code(n),t) for n in (s[2] for s in f.symbols if s[2]=='OsIntConsumeTimeExit') for t in (s[2] for s in f.symbols if s[2].startswith('irq_queue_after'))):raise ValueError('queue exit hook missing')
     gle=f.code('gle_isr')
-    stub=f.code('dts_osal_gle_isr')
-    if [(op,arg) for _,op,arg in stub]!=[('push','{ra},-16'),('l.li','a5,0x183920'),('lw','a5,4(a5)'),('jalr','a5'),('li','a0,0'),('popret','{ra},16')]:raise ValueError('IRQ handler registration ABI changed')
+    slot=registration_slot(f.code('dts_osal_gle_isr'),symbols)
     if not any(op=='andi' and arg=='s2,a2,63' for _,op,arg in gle) or not any(op=='lw' and arg=='a2,0(s0)' for _,op,arg in gle) or not any(op=='jalr' and arg=='a5' for _,op,arg in gle):raise ValueError('pinned native dispatcher contract changed')
     table=address('g_gle_isr_process_tbl')
     if not any(op=='l.li' and arg==f'a5,{hex(table)}' for _,op,arg in gle):raise ValueError('actual dispatcher/table identity mismatch')
@@ -82,7 +93,7 @@ def linked(build):
     if len(objects)!=1 or int(objects[0][0],16)!=table or int(objects[0][1],16)!=100:raise ValueError('actual25-slot table extent required')
     # This ROM-initialized RAM export is NOBITS in this ELF. Never turn ELF
     # section padding into runtime callbacks; require actual100B readback.
-    audit=dict(version=1,ELF_SHA256=m['files']['ws63-audio.elf']['sha256'],Controller_SHA256=PIN,handler=address('dts_osal_gle_isr'),gle_dispatcher=gle[0][0],registration_slot=0x183924,table=table,table_bytes=100,runtime_dispatch_required=True,functions=functions,owned_initialization=initialization,
+    audit=dict(version=1,ELF_SHA256=m['files']['ws63-audio.elf']['sha256'],Controller_SHA256=PIN,handler=address('dts_osal_gle_isr'),gle_dispatcher=gle[0][0],registration_slot=slot,table=table,table_bytes=100,runtime_dispatch_required=True,functions=functions,owned_initialization=initialization,
         scope='actual bounded code/table and no-extra-clock witnesses,not complete CFG/native execution/dispatch count/WCET',full_acceptance=False)
     if entry_clock_policy(m):
         from controller_clock_evidence import NAMES,entry_clock_checks

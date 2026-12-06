@@ -10182,3 +10182,15 @@ Hi3372 对端发现的 WS63 广播固件
 实际广播发布 0605/0606 和用途位图；此固件的接入策略仍限定已知对端，媒体源时长为零。
 
 python3 tools/iso_probe/serial_flash.py 23121309 artifacts/ws63-audio/build-server-retired-output-node2-20261123-r1 NEW_OUTPUT --entry ws63-audio --peer-announcer --baud 230400 --flasher PATH_TO_HISIFLASH
+
+Normal periodic BODY retirement output pacing
+  Add --pcm-retired-output-pacing to an existing normal periodic BODY build.
+  It requires PCM session plus periodic BODY and excludes the older cold
+  control outlet. The usual build inputs and artifacts are unchanged. The
+  manifest records pcm_retired_output_pacing_version and the deferred-report
+  link audit checks the ordered quiet gates and the kernel delay call.
+  During normal retirement AUDIOPCM RETIRED_OUTPUT_PACING reports per-parent
+  line, delay and error counts. This is UART-side scheduler evidence. Review
+  Idle, WDT raw status and reset history with watchdog_progress.py. Building
+  and offline review do not access devices. The existing control campaign and
+  documented serial installer retain their normal reset and flash behavior.

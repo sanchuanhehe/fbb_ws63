@@ -35,6 +35,7 @@
 #define WS63_PCM_HELD_REARM 1
 #endif
 #include "soc_osal.h"
+#include "ws63_retired_output.h"
 #include "tcxo.h"
 #include <string.h>
 #ifdef WS63_AUDIO_PCM_STOP_TEST
@@ -2448,22 +2449,11 @@ static void report(void)
     report_full(&endpoint,&endpoint_stats,&d,state,captured,"AUDIOPCM");
     report_playout_samples();endpoint.report_emitted=1;
 }
-audio_result audio_pcm_endpoint_reports_flush(void)
+static audio_result emit_retired_reports(void)
 {
-    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
-    if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
-    if(endpoint.phase!=DONE || !endpoint.report_captured || endpoint.fault)return AUDIO_E_STATE;
-    r=audio_service_session_media_quiescent(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
-    r=ws63_native_deadline_quiescent();if(r!=AUDIO_OK)return r;
-#if defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
-    /* Preserve the default parent-retired gate. Journal is observation only:
-     * no synchronous hot fallback, no protocol actions or new media queue. */
-    r=audio_service_session_reports_ready(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
-    if(endpoint.journal_result!=AUDIO_OK)return endpoint.journal_result;
-    r=ws63_control_journal_flush(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
-#endif
 #ifndef WS63_AUDIO_PCM_COLD_CONTROL
-    r=audio_service_session_reports_flush(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
+    audio_result service=audio_service_session_reports_flush(endpoint.parent_generation);
+    if(service!=AUDIO_OK)return service;
 #endif
 #ifdef WS63_AUDIO_PCM_TX_PRESSURE
     audio_pcm_endpoint_pressure_report(endpoint.parent_generation,endpoint.tx.generation);
@@ -2474,7 +2464,7 @@ audio_result audio_pcm_endpoint_reports_flush(void)
     static unsigned zero_reported;
     if(!zero_reported) {
         static audio_zero_scope scope;static audio_zero_record row;
-        r=audio_zero_read(endpoint.context,0,NULL,&scope);if(r!=AUDIO_OK)return r;
+        audio_result r=audio_zero_read(endpoint.context,0,NULL,&scope);if(r!=AUDIO_OK)return r;
 #ifdef WS63_AUDIO_PCM_DEFAULT_ZERO_TRACE
         osal_printk("[AUDIOPCM] ZERO_DEFAULT_SCOPE version=1 parent=%u session=%u generation=%u protocol_target=NONE tx_window=UNOBSERVED retired=1 irq=0\r\n",
             endpoint.parent_generation,endpoint.session,endpoint.rx.generation);
@@ -2533,6 +2523,31 @@ audio_result audio_pcm_endpoint_reports_flush(void)
     endpoint.busy=0;
 #endif
     return AUDIO_OK;
+}
+audio_result audio_pcm_endpoint_reports_flush(void)
+{
+    audio_result r=owner_context();if(r!=AUDIO_OK)return r;
+    if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
+    if(endpoint.phase!=DONE || !endpoint.report_captured || endpoint.fault)return AUDIO_E_STATE;
+    r=audio_service_session_media_quiescent(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
+    r=ws63_native_deadline_quiescent();if(r!=AUDIO_OK)return r;
+#if defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+    /* Keep the parent-retired gate. The control journal already emits at most
+     * one record per Host callback. Only the remaining bulk outlet is paced. */
+    r=audio_service_session_reports_ready(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
+    if(endpoint.journal_result!=AUDIO_OK)return endpoint.journal_result;
+    r=ws63_control_journal_flush(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
+#endif
+#ifdef WS63_AUDIO_PCM_RETIRED_PACING
+    /* Keep the original Host context and owners while the board schedules
+     * between records. Begin only after all the normal quiet gates above. */
+    if(!ws63_retired_output_begin(endpoint.parent_generation))return AUDIO_E_CONTEXT;
+    r=emit_retired_reports();
+    ws63_retired_output_end();
+    return r;
+#else
+    return emit_retired_reports();
+#endif
 }
 audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_generation)
 {

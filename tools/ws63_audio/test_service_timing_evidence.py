@@ -413,6 +413,31 @@ class ServiceTiming(unittest.TestCase):
         symbols='00a10000 00000001 b timing_reports_released\n'
         r=linked_deferred_reporting(raw,symbols,body_periodic=True)
         self.assertTrue(all(r['checks'].values()));self.assertEqual(r['terminal'],'audio_service_session_reports_flush')
+        restored=raw.replace(' 430: 00008067 ret',''' 430: 03810293 addi t0,sp,56
+ 434: 8522 mv a0,s0
+ 436: 01a2868b ldmia {ra,s0-s2,s4-s5},(t0)
+ 43a: 6161 addi sp,sp,80
+ 43c: 8082 ret''')
+        self.assertTrue(all(linked_deferred_reporting(restored,symbols,body_periodic=True)['checks'].values()))
+        for old,new in [('ldmia {ra,s0-s2,s4-s5},(t0)','stmia {ra,s0-s2,s4-s5},(t0)'),
+                        ('addi t0,sp,56','addi t0,a5,56'),('mv a0,s0','mv a0,zero')]:
+            with self.subTest(old=old),self.assertRaises(ValueError):
+                linked_deferred_reporting(restored.replace(old,new),symbols,body_periodic=True)
+        pacing=raw.replace(' 600: 000000ef jal ra,400 <audio_service_session_reports_flush>', ''' 600: 000000ef jal ra,1000 <audio_service_session_media_quiescent>
+ 604: 000000ef jal ra,1000 <ws63_native_deadline_quiescent>
+ 608: 000000ef jal ra,700 <audio_service_session_reports_ready>
+ 60c: 000000ef jal ra,1000 <ws63_control_journal_flush>
+ 610: 000000ef jal ra,1000 <ws63_retired_output_begin>
+ 614: 000000ef jal ra,400 <audio_service_session_reports_flush>
+ 618: 000000ef jal ra,1000 <ws63_retired_output_end>''')+'''00000900 <ws63_retired_output_after>:
+ 900: 000000ef jal ra,1000 <LOS_TaskDelay>
+'''
+        self.assertTrue(all(linked_deferred_reporting(pacing,symbols,body_periodic=True,paced=True)['checks'].values()))
+        for old,new in [('60c: 000000ef jal ra,1000 <ws63_control_journal_flush>',
+                         '61c: 000000ef jal ra,1000 <ws63_control_journal_flush>'),
+                        ('<LOS_TaskDelay>','<LOS_TaskYield>'),('<ws63_retired_output_end>','<unrelated>')]:
+            with self.subTest(old=old),self.assertRaises(ValueError):
+                linked_deferred_reporting(pacing.replace(old,new),symbols,body_periodic=True,paced=True)
         with self.assertRaises(ValueError):linked_deferred_reporting(raw,symbols)
         for old,new in [('bnez a0,430','beqz a0,430'),('li a5,1','li a5,0'),
             ('430: 00008067 ret','430: 000000ef jal ra,1000 <output>\n 434: 00008067 ret'),

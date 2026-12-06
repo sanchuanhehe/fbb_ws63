@@ -29,6 +29,7 @@ const char *ws63_service_channel_open_profile(void)
 
 #include "ws63_native_tx.h"
 #include "soc_osal.h"
+#include "ws63_retired_output.h"
 #include "tcxo.h"
 #include <string.h>
 #ifdef WS63_AUDIO_IOB_RETIRED_TRACE

@@ -10,6 +10,7 @@ static audio_result delayed_generate(const audio_pcm_format *,audio_pcm_pattern,
 #define WS63_AUDIO_SERVICE_CHANNEL 1
 #include "../app/audio_pcm_endpoint.c"
 #undef audio_pcm_generate_frame
+#undef osal_printk
 #ifndef TEST_PCM_INTERVAL_US
 #define TEST_PCM_INTERVAL_US 10000u
 #endif

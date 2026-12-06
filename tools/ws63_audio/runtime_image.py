@@ -111,7 +111,8 @@ def runtime_ranges(build,span):
     expected_tcm=expected_tcm[finish['address']-section['address']:finish['address']-section['address']+finish['size']]
     dispatch_audit=linked(build)
     ranges={'sram':(sram['address'],sram['size']),'policy':(0x180348,8),
-        'application':(0x230000,span),'dispatch':(0x180360,100),'registration':(0x183924,4),
+        'application':(0x230000,span),'dispatch':(dispatch_audit['table'],dispatch_audit['table_bytes']),
+        'registration':(dispatch_audit['registration_slot'],4),
         'finish-TCM':(finish['address'],finish['size'])}
     return ranges,expected_tcm,dispatch_audit
 

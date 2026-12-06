@@ -9,6 +9,44 @@ static ws63_service_timing source_timing;
 static audio_iob_wire source_wire;
 static unsigned source_scopes,source_marks,source_overruns;
 static uint64_t receive_due;
+#ifdef WS63_AUDIO_PCM_RETIRED_PACING
+#include "los_task.h"
+static unsigned pace_waits, pacing_probe, delay_failed;
+
+uint32_t LOS_TaskDelay(uint32_t ticks)
+{
+    assert(ticks==2 && !irq && task_id==15);
+    if(!pacing_probe) {
+        assert(endpoint.phase==DONE && audio_get_state(&core)==AUDIO_DISCONNECTED &&
+            endpoint.report_captured && !deadline_active && fault_source_parent_ready==AUDIO_OK);
+    }
+    ++pace_waits;
+    if(delay_failed)return 1;
+    clock_us+=20000;
+    return LOS_OK;
+}
+
+static void test_pacing(void)
+{
+    pacing_probe=1;clock_us=1000000;
+    assert(!ws63_retired_output_begin(0));
+    irq=1;assert(!ws63_retired_output_begin(1));irq=0;
+    assert(ws63_retired_output_begin(1) && !ws63_retired_output_begin(2));
+    task_id=5;ws63_retired_output_after("foreign\n");ws63_retired_output_end();task_id=15;
+    irq=1;ws63_retired_output_after("interrupt\n");irq=0;
+    ws63_retired_output_after("unfinished section");
+    for(unsigned i=0;i<3;i++)ws63_retired_output_after("line\n");
+    assert(!pace_waits);
+    ws63_retired_output_after("line\n");assert(pace_waits==1);
+    clock_us+=40000;ws63_retired_output_after("slow line\n");assert(pace_waits==2);
+    delay_failed=1;
+    for(unsigned i=0;i<4;i++)ws63_retired_output_after("line\n");
+    assert(pace_waits==3);
+    ws63_retired_output_end();
+    clock_us+=50000;ws63_retired_output_after("no owner\n");assert(pace_waits==3);
+    delay_failed=pacing_probe=0;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
 static unsigned held_passes,held_stop;
 void ws63_native_deadline_get_source_stats(ws63_native_deadline_stats *s)
@@ -56,6 +94,9 @@ static audio_result actual_origin(uint32_t generation,uint64_t *origin,uint64_t 
 }
 int main(void)
 {
+#ifdef WS63_AUDIO_PCM_RETIRED_PACING
+    test_pacing();
+#endif
     for(unsigned node=1;node<=2;node++) {
         memset(&source_timing,0,sizeof(source_timing));receive_due=0;source_scopes=source_marks=source_overruns=0;
         audio_as_configuration ap[2];ap[0]=(audio_as_configuration){.present=7,.format=audio_pcm_16k(10000),
@@ -143,11 +184,22 @@ int main(void)
         if(node==1)assert(audio_pcm_endpoint_poll()==0);else assert(audio_request(&core,AUDIO_RELEASE,NULL)==AUDIO_OK);
         assert(audio_poll(&core)==AUDIO_OK && audio_pcm_endpoint_poll()==1 && !deadline_active && !core.stats.tx_used && core.stats.credits==2);
         assert(endpoint.source_run.stop_kind==3 && source_marks==7);
+#ifdef WS63_AUDIO_PCM_RETIRED_PACING
+        unsigned waits_before=pace_waits;
+#endif
         assert(audio_pcm_endpoint_reports_flush()==AUDIO_E_BUSY); /* parent not yet retired */
+#ifdef WS63_AUDIO_PCM_RETIRED_PACING
+        assert(pace_waits==waits_before);
+#endif
         fault_source_parent_ready=AUDIO_OK;
         audio_result flushed=AUDIO_E_BUSY;
         for(unsigned i=0;flushed==AUDIO_E_BUSY && i<WS63_CONTROL_JOURNAL_CAPACITY+2u;i++)flushed=audio_pcm_endpoint_reports_flush();
         assert(flushed==AUDIO_OK);
+#ifdef WS63_AUDIO_PCM_RETIRED_PACING
+        assert(pace_waits>waits_before && !retired_reports.used);
+        waits_before=pace_waits;
+        assert(audio_pcm_endpoint_reports_flush()==AUDIO_OK && pace_waits==waits_before);
+#endif
         generation_delay=0;
         printf("ACTUAL_PERIODIC_ENDPOINT node=%u source=7 skipped=2 observed_late_job=1 absolute_axis=1 retired_report=1; origin planner actual C, timer/transport/sampler fixtures, no RF proof\n",node);
         memset(&source_timing,0,sizeof(source_timing));receive_due=0;

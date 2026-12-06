@@ -669,9 +669,11 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         retirement_join_version=int(retirement_join),tx_sdu_map=tx_sdu_map,full_acceptance=False)
 
 
-def linked_deferred_reporting(assembly,symbols,*,body_periodic=False):
+def linked_deferred_reporting(assembly,symbols,*,body_periodic=False,paced=False):
     """Exact cold-gate/terminal-call witnesses, not a complete CFG proof."""
     if type(body_periodic) is not bool:raise ValueError('explicit periodic BODY selection required')
+    if type(paced) is not bool or (paced and not body_periodic):
+        raise ValueError('pacing audit requires the normal periodic BODY selection')
     matches=re.findall(r'^([0-9a-f]+) 0*1 [bB] timing_reports_released$',symbols,re.M)
     if len(matches)!=1:raise ValueError('one byte BSS report gate required')
     gate=int(matches[0],16)
@@ -776,8 +778,19 @@ def linked_deferred_reporting(assembly,symbols,*,body_periodic=False):
         branches=[x for x in after if x[1]=='bnez' and x[2].startswith('a0,')]
         destination=int(branches[0][2].split(',')[1].split()[0],16) if len(branches)==1 else -1
         tail=[x for x in code if x[0]>=destination]
-        checks['normal_ready_failure_returns_before_release']=bool(setters and len(tail) in (1,2) and
-            tail[-1][1] in ('ret','popret') and all(x[1] in ('mv','ret','popret') for x in tail) and destination>setters[0])
+        short_epilogue=(len(tail) in (1,2) and tail[-1][1] in ('ret','popret') and
+                        all(x[1] in ('mv','ret','popret') for x in tail))
+        # BiSheng also emits an out-of-line stack restore for this five-register
+        # frame. Accept only stack loads, the saved result and a direct return.
+        full_epilogue=False
+        if len(tail)==5 and [x[1] for x in tail]==['addi','mv','ldmia','addi','ret']:
+            offset=re.fullmatch(r'(t[0-6]),sp,(\d+)',tail[0][2])
+            adjust=re.fullmatch(r'sp,sp,(\d+)',tail[3][2])
+            full_epilogue=bool(offset and adjust and 0<=int(offset[2])<int(adjust[1])<=2048 and
+                re.fullmatch(r'a0,s(?:[0-9]|1[01])',tail[1][2]) and
+                re.fullmatch(r'\{ra(?:,s\d+(?:-s\d+)?)+\},\('+offset[1]+r'\)',tail[2][2]))
+        checks['normal_ready_failure_returns_before_release']=bool(
+            setters and (short_epilogue or full_epilogue) and destination>setters[0])
     else:outlets=('raw_report_once','radio_report_if_quiet','ledger_report_once')
     report_calls={n:calls(final,n) for n in outlets}
     checks['terminal_release_after_quiet_before_reports']=(len(setters)==len(quiet)==1 and
@@ -785,7 +798,16 @@ def linked_deferred_reporting(assembly,symbols,*,body_periodic=False):
     caller=body('audio_service_session_channel_poll')
     checks['no_unguarded_channel_dumps']=not calls(caller,'tx_raw_report') and not calls(caller,'tx_ledger_report')
     if body_periodic:
-        checks['endpoint_normal_retirement_terminal_hook']=bool(calls(body('audio_pcm_endpoint_reports_flush'),terminal))
+        endpoint=body('audio_pcm_endpoint_reports_flush')
+        checks['endpoint_normal_retirement_terminal_hook']=bool(calls(endpoint,terminal))
+        if paced:
+            chain=[calls(endpoint,name) for name in (
+                'audio_service_session_media_quiescent','ws63_native_deadline_quiescent',
+                'audio_service_session_reports_ready','ws63_control_journal_flush',
+                'ws63_retired_output_begin',terminal,'ws63_retired_output_end')]
+            checks['pacing_scope_after_endpoint_retirement']=all(len(edge)==1 for edge in chain) and all(
+                first[0]<second[0] for first,second in zip(chain,chain[1:]))
+            checks['pacing_uses_kernel_task_delay']=len(calls(body('ws63_retired_output_after'),'LOS_TaskDelay'))==1
     else:checks['existing_security_retirement_terminal_hook']=bool(calls(body('parent_auth_retired'),'audio_service_session_rx_events_report'))
     if not all(checks.values()):raise ValueError('deferred report link witness failed: '+repr(checks))
     return dict(scope='cold byte gate and ordered actual terminal-call witnesses; no complete CFG, timing or hardware proof',

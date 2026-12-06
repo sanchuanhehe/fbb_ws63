@@ -2,7 +2,7 @@
 import contextlib,copy,io,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
-from irq_queue_evidence import observation,policy,memset28_path,runtime_dispatch
+from irq_queue_evidence import observation,policy,memset28_path,registration_slot,runtime_dispatch
 
 def build():return {k:1 for k in ('pcm_irq_queue_version','pcm_normal_stop_version','pcm_body_psk4m_version','pcm_tx_reject_cost_version','pcm_tx_irq_cost_version','pcm_tx_native_frontier_version')}
 def fixture(kind=0,ready=True,type_=7,after=0):
@@ -23,6 +23,19 @@ def raw(c,m,q,kind=0):
     return line(prefix+'_IRQ',c)+line(prefix+'_IRQ_MAX',m)+line('SERVICE_IRQ_QUEUE',q)
 
 class IRQQueue(unittest.TestCase):
+    def test_relocated_registration_requires_the_actual_bss_and_stub(self):
+        for base in (0x183920,0x183928):
+            symbols=f'{base:08x} 00000014 B isr_reg_list\n'
+            ops=[('push','{ra},-16'),('l.li',f'a5,{base:#x}'),('lw','a5,4(a5)'),
+                 ('jalr','a5'),('li','a0,0'),('popret','{ra},16')]
+            stub=[(0x14d400+i*2,*row) for i,row in enumerate(ops)]
+            self.assertEqual(registration_slot(stub,symbols),base+4)
+            with self.assertRaises(ValueError):registration_slot(stub,symbols.replace('00000014','00000010'))
+            with self.assertRaises(ValueError):registration_slot(stub,symbols.replace(' B ',' D '))
+            with self.assertRaises(ValueError):registration_slot(stub,symbols.replace(f'{base:08x}','00183930'))
+            bad=stub[:2]+[(stub[2][0],'lw','a5,8(a5)')]+stub[3:]
+            with self.assertRaises(ValueError):registration_slot(bad,symbols)
+
     def test_runtime_table_is_not_ELF_padding_or_hardware_provenance(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);(p/'symbols.txt').write_text('00139274 T evt_prog_start_isr\n')

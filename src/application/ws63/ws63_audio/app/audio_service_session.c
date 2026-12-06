@@ -14,6 +14,7 @@
 #include "audio_service_properties.h"
 #include "ws63_native_ssap.h"
 #include "soc_osal.h"
+#include "ws63_retired_output.h"
 #include <string.h>
 /* Single Host task / actual SSAP connection. The configured-channel build
  * installs one native consumer; the retained pre-channel comparison does not.
