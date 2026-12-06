@@ -629,3 +629,21 @@ d=artifacts/ws63-audio/watchdog-live-20261206
 PYTHONPATH=tools/ws63_audio python3 "$d/review-round.py" | cmp - "$d/round-review.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+#### 看门狗前的 LiteOS 任务记账
+
+以 `b59bddba3` 接续。复用两张已写入的 `42d429662` 镜像、G305／T301 配对及相同 PCM 配置，90.027574 秒窗口一轮、两端各一次计划 nRESET、零重试。启动前复核与整区备份匹配的应用切片。新增的只读 CPUP 解析按两个已审计 ELF 核对 28 个 64 B 条目、11 条历史记录、16 B 单核状态及 Idle ID 读取入口。实际读取每四次普通采样的三个任务行。避开当前写入槽，保留两条更早的完整历史。另保留环索引改变导致的缺口和无效样本。最终传输最长 624 RTC tick，约 19.0 ms。空闲对照确认从 4 B 对齐的堆读取并获得合理结果，未部署任何新的固件。
+
+两端 UART 分别确认 `audio_task`／`schedule_loop` 任务 ID 为 11／12，本机 Idle ID 为 2。实板 172 条可用 CPUP 点，其中符合“最后一次喂狗记录年龄至少 3 秒、看门狗原始状态尚未置位”的独立历史区间，G305 有 7 条，T301 有 12 条。两板这组区间的 Idle 记账均为零。T301 桥接任务约占 46%～99%，Host 约占 1%～54%，最后两个完整区间桥接任务占 99% 和 98%。G305 同一分组中一次较早区间桥接任务占 89%，其余六条 Host 均约占 100%。这些数值来自 LiteOS tick timer 的任务记账，已核实的 SDK 构建未启用独立 IRQ 扣账。短时调度无法用零记账排除，采样也不能把 IRQ 或整个暂存区间归因给某个函数。可读样本的 Idle 替代喂狗回调指针均为零。
+
+T301 最后一次成功喂狗记录以后，Host 退出计数继续增加 2965 次。样本 84～138 的 55 次读回均看到看门狗原始和屏蔽后状态置位，进度冻结。最后 Host 阶段为 13（FLUSH），前轮最后阶段为 5。样本 139 读失败，140 RTC 回退且复位历史再次从 `0x18` 到 `0x19`，UART 多出一轮启动。结合两个不同的最后阶段及持续负载，下一处可优化的边界是已持有 Host 工作槽期间不能取得工作槽的桥接唤醒。后续仍需保留有效源准备和定时通知，并通过相同配置下的旧新对照观察 Idle 进展、交付与清退。
+
+G305 第一段源实际 19.360020 秒，1937 提交、1786 正式回调并消费、144 补零，四条冻结回调 CRC 独立匹配。事件 1950 的阶段 1 报 −3。未达到正常 STOP 或第二段。T301 终态缺同一启动代次数据。原质量 FAIL 保留。两端退场快照静止并恢复 CPU，G305 已下交 1897 条原生 TX 均收回，credit 为 2。本轮无 IQ、角色交换或新 SDK 构建。
+
+1945 项主机工具测试通过。原始 UART 与原判据在 `artifacts/ws63-audio/control-cpup-progress-g305-20261206/`。冻结工具、只读对照、ELF 指令片段、异常缺口及独立回放见 `artifacts/ws63-audio/cpup-progress-20261206/`。独立结果 SHA-256 为 `19a65f175260eec02fd4e32dde48a77c3c1a345d8f19fcc44ba7d4b372fb7a6d`，65 项哈希均匹配。
+
+```sh
+d=artifacts/ws63-audio/cpup-progress-20261206
+PYTHONPATH=tools/ws63_audio python3 "$d/review-round.py" | cmp - "$d/round-review.json"
+python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
+```

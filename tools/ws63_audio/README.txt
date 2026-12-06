@@ -9809,6 +9809,16 @@ nonzero exit. The RAM and MMIO reads are sequential and share a local RTC
 bracket. They cannot establish cross-board timing or exclude short stalls
 between samples. The active debugger may affect the power or bus state.
 
+Pass --cpup while using exactly one of the two audited 30-second RX wake
+ELFs to retain older completed LiteOS history entries. Every fourth sample
+reads two consecutive completed entries for Idle and task IDs 11 and 12,
+with the CPUP table pointer and ring cursor checked before and after.
+Verify IDs 11 and 12 from the same boot's relay/Host UART markers before
+attributing CPU time. CPUP gaps appear separately in result.json. The
+interval source is the LiteOS tick timer, and these builds account IRQ time
+under the scheduled task. Treat percentages as accounted time, with the
+base watchdog trace retained independently.
+
 For the retained secure BODY profile above, add --pcm-source-timer to arm
 the absolute source and the Host RX/sink deadlines independently on two
 leases from the existing timer1 pool. The build needs the same local SDK

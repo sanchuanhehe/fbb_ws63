@@ -23,29 +23,30 @@ PREFIX = 'WDT_SAMPLE '
 GAP = 'WDT_GAP '
 
 
-def pinned_symbols(build):
+def pinned_symbols(build, *, extra_sizes=None):
     elf = build / 'ws63-audio.elf'
     digest = hashlib.sha256(elf.read_bytes()).hexdigest()
     expected = json.loads((build / 'manifest.json').read_text())['files'][elf.name]['sha256']
     if digest != expected:
         raise ValueError('frozen ELF hash mismatch')
+    sizes = PROGRESS if extra_sizes is None else {**PROGRESS, **extra_sizes}
     symbols = {}
     for line in subprocess.check_output(['llvm-nm', '-S', elf], text=True).splitlines():
         fields = line.split()
-        if len(fields) != 4 or fields[3] not in PROGRESS:
+        if len(fields) != 4 or fields[3] not in sizes:
             continue
         address, size = (int(item, 16) for item in fields[:2])
         name = fields[3]
-        if (name in symbols or size != PROGRESS[name] or fields[2] != 'b'
-                or address % 4 or not 0xa00000 <= address < address + size <= 0xa85f00):
+        if (name in symbols or size != sizes[name] or fields[2] not in ('b', 'B')
+                or address % min(size, 4) or not 0xa00000 <= address < address + size <= 0xa85f00):
             raise ValueError(f'unverified watchdog diagnostic symbol {name}')
         symbols[name] = (address, size // 4)
-    if symbols.keys() != PROGRESS.keys():
+    if symbols.keys() != sizes.keys():
         raise ValueError('missing watchdog diagnostic symbols')
     return digest, symbols
 
 
-def sample_commands(symbols, samples, interval_ms):
+def sample_commands(symbols, samples, interval_ms, *, cpup_commands=()):
     if not 1 <= samples <= 400 or not 200 <= interval_ms <= 1000 or samples * interval_ms > 100000:
         raise ValueError('sample count, interval or total sleep outside the observation budget')
     names = dict(before=(RTC, 1), **REGISTERS, **{name: symbols[name] for name in PROGRESS}, after=(RTC, 1))
@@ -56,7 +57,7 @@ def sample_commands(symbols, samples, interval_ms):
     commands.extend(('} sample_error]} {',
                      f'echo "{GAP}$i|[clock milliseconds]|$sample_error"',
                      '} else {',
-                     f'echo "{PREFIX}$i|[clock milliseconds]|{values}"',
+                     f'echo "{PREFIX}$i|[clock milliseconds]|{values}"', *cpup_commands,
                      '}', f'sleep {interval_ms}', '}'))
     return commands
 
@@ -107,17 +108,27 @@ def read_observation(raw):
                 readback_failed='READBACK_FAILED=1' in lines, full_acceptance=False)
 
 
-def capture(serial, build, out, samples, interval_ms):
+def capture(serial, build, out, samples, interval_ms, *, cpup=False):
     if serial not in AUDIO_PAIR or not out.is_relative_to(ROOT / 'artifacts'):
         raise ValueError('expected an authorized audio board and artifacts output')
-    digest, symbols = pinned_symbols(build)
-    reads = sample_commands(symbols, samples, interval_ms)
+    cpup_reads = ()
+    if cpup:
+        import cpup_progress
+        digest, symbols = pinned_symbols(build, extra_sizes=cpup_progress.SYMBOL_SIZES)
+        if digest not in cpup_progress.AUDITED_ELFS:
+            raise ValueError('CPUP layout has not been audited for this ELF')
+        cpup_reads = cpup_progress.read_commands(symbols)
+    else:
+        digest, symbols = pinned_symbols(build)
+    reads = sample_commands(symbols, samples, interval_ms, cpup_commands=cpup_reads)
     out.mkdir()
     command = ap1_read_command(serial, {}, out, read_commands=reads)
     with (out / 'openocd.log').open('wb') as log:
         result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=150)
     raw = (out / 'openocd.log').read_bytes()
     report = read_observation(raw.decode(errors='replace'))
+    if cpup:
+        report['cpup'] = cpup_progress.observations(raw.decode(errors='replace'), report['samples'])
     count = len(report['samples']) + len(report['gaps'])
     report.update(serial=serial, elf_sha256=digest, symbols=symbols, command=command, exit=result.returncode,
                   raw_sha256=hashlib.sha256(raw).hexdigest(), scheduled_samples=samples, interval_ms=interval_ms,
@@ -135,8 +146,9 @@ def main():
     parser.add_argument('out', type=Path)
     parser.add_argument('--samples', type=int, default=8)
     parser.add_argument('--interval-ms', type=int, default=250)
+    parser.add_argument('--cpup', action='store_true', help='read completed LiteOS task intervals on either audited long-flow build')
     args = parser.parse_args()
-    report = capture(args.serial, args.build.resolve(), args.out.resolve(), args.samples, args.interval_ms)
+    report = capture(args.serial, args.build.resolve(), args.out.resolve(), args.samples, args.interval_ms, cpup=args.cpup)
     return 0 if report['complete'] and not report['gaps'] else 1
 
 
