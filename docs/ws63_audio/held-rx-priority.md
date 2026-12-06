@@ -1352,3 +1352,45 @@ sha256sum -c "$a/abi-inputs.sha256"
 python3 "$a/audit-builds.py" | cmp - "$a/build-audit.json"
 python3 tools/ws63_audio/test_host.py map-txpd-snapshot-host-replay --sanitize
 ```
+
+##### 实板证实待确认的第 16 版父图仍在编程队首
+
+源码 `944fccc4c`。两份签名 SHA-256 为 G305
+`95f6098a942c0e5fe3292dc150af1b232950f35f3395139cb04833c6d3520321`，T301
+`16d1c51608b5a5cc3f6ef50c2d431565dd0ffd555ead928310c75fafb885081c`。
+两份清单分别验证 1306／1282 项。原应用和新应用在两板均完整回读
+`[0x230000,0x3e3000)` 的 1,781,760 B，逐字节匹配各自预期。固定 G305／T301
+一轮、零重试，参数与前一轮相同，两端 READY 的 OPEN wire 相同。
+
+G305 事件 1553 的时间线拒绝报告同一父代次下的第 16 版图。effective instant 为
+151920，本板投影的事件起点为 151939。父图历史已记录生效动作，`acked=15`、
+`approved=0`。v2 仍只有 `refresh_paths=2`，原确认及 ACK 动作入口均未观察到。
+新快照完整遍历当时唯一节点，匹配的描述符就在队首，TXPD 索引 18、载荷 EM
+偏移 11400（`0x2c88`）、原始 `+0x08=0x0034`、`+0x0a=0x0808`。
+`+0x0a` 的 bit 7 为零。这说明在拒绝边界，所见描述符仍处于原厂编程队列，
+当时未满足原厂确认分支的状态条件。该版图的实际发射、对端接收、重发／反馈及
+未到确认条件的原因仍未知。后续在原门槛下关联实际 ACB SED 发送指针、该 TXPD
+的编程与事件返回，并核对对端监督状态。
+
+115.070611 秒为观察窗。G305 唯一可证的源段跨度 15.369991 秒，生成 1538 帧。
+其正式回调收到对端 923 帧，实际消费 923 帧，另计 607 次补零。四条留存正式
+回调的 CRC 独立复算均匹配。T301 有两次启动，复位历史 `0x1a → 0x19`，新增
+看门狗位，原流缺完整对账。G305 正常只启动一次，历史 `0x1a → 0x18`。无跨板
+时钟校准或本轮实时喂狗记录，故障先后及因果仍未知。两方向完整交付率留空。
+
+G305 的 1482 个已编程 TX 均返回，另有 1 个由原生队列接受后在编程前取消，1483 个均安全收集，
+credit 还原为 2。G305 故障清退收回父链和媒体资源，两板最后均资源静止、CPU
+运行。T301 旧代次完整清退及双端正常 STOP／RELEASE 均未验收。原判 FAIL。
+本轮无故障注入、在线 AP1 或 IQ，RF 解码及唯一关联均为 0。
+
+原始 UART 与判据见 `artifacts/ws63-audio/control-map-txpd-snapshot-g305-20261206/`。
+构建、计划、回读和独立判读见 `artifacts/ws63-audio/map-txpd-snapshot-20261206/`。
+`independent.json` SHA-256 为 `c0d777c5c687671bc0bd515cf19193cc7bb2cc485d60082d2e200ff81008bef3`。
+索引 286／286 项匹配，SHA-256 `dead05021d19f71a901c96dc9abd7e97b10e30952a0514610969bf2019c3a451`。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+a=artifacts/ws63-audio/map-txpd-snapshot-20261206
+python3 "$a/review-pair.py" | cmp - "$a/independent.json"
+python3 tools/ws63_audio/verify_evidence.py index "$a/evidence-index.json"
+```
