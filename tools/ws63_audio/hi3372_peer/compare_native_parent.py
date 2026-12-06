@@ -782,6 +782,57 @@ def inspect_vendor_phase_selector(log, opening):
                 proposal_instant=int(row['instant']))
 
 
+def inspect_vendor_phase_store(log, opening):
+    """Verify the completed stock group-phase store and preserve the raw result."""
+    lines = log.splitlines()
+    observed = [line for line in lines if line.startswith(b'BCPU_VENDOR_PHASE_STORE ')]
+    markers = [[line for line in lines if line.startswith(prefix)] for prefix in (
+        b'BCPU_TRACE cleanup=', b'BCPU_TRACE hit_to_running_host_ms=', b'BCPU_TRACE result=')]
+    result = dict(confirmed=False, outcome='vendor_phase_store_unobserved', scope='halted-scheduler-phase-store')
+    if not observed:
+        return result
+    if len(observed) != 1 or any(len(rows) != 1 for rows in markers):
+        return dict(result, outcome='vendor_phase_store_incomplete')
+    cleanup, elapsed, completion = (rows[0] for rows in markers)
+    timing = re.fullmatch(rb'BCPU_TRACE hit_to_running_host_ms=(\d{1,8})', elapsed)
+    sample = re.fullmatch(rb'BCPU_VENDOR_PHASE_STORE version=2 pc=0x53104 link=0x530f6 chosen=(\d{1,10}) '
+                          rb'saved_link=([0-9a-f]{8}) group=([0-9a-f]{8}) stored=([0-9a-f]{8}) group_period=([0-9a-f]{8}) '
+                          rb'output=([0-9a-f]{8})', observed[0])
+    if (not (sample and timing) or cleanup != b'BCPU_TRACE cleanup=running' or
+            not completion.startswith(b'BCPU_TRACE result=0 ') or
+            not lines.index(observed[0]) < lines.index(cleanup) < lines.index(elapsed) < lines.index(completion)):
+        return dict(result, outcome='vendor_phase_store_incomplete')
+    chosen = int(sample[1])
+    saved_link, group, field, period, output = (bytes.fromhex(row.decode()) for row in sample.groups()[1:])
+    stored = int.from_bytes(field[2:], 'little')
+    period = int.from_bytes(period[:2], 'little')
+    raw = int.from_bytes(output, 'little')
+    if (not period or chosen > 0xffffffff or (chosen & 0xffff) != stored or
+            chosen not in (raw, raw % period)):
+        return dict(result, outcome='vendor_phase_store_value_unverified')
+    result.update(group=group[0], group_period_raw=period, scheduler_output_raw=raw, chosen_raw=chosen,
+                  caller_resume=int.from_bytes(saved_link, 'little'),
+                  stored_group_phase=stored, modulus_changed_result=chosen != raw,
+                  hit_to_running_host_ms=int(timing[1]))
+    stock = opening['member']
+    context = opening.get('vendor_context', {})
+    if not (result['caller_resume'] == 0x53452 and opening.get('label_before_create') and
+            context.get('confirmed') and stock.get('initialized') and
+            group[0] == stock['set']):
+        return dict(result, outcome='vendor_phase_store_identity_unverified')
+    row = context['records'][0]
+    if (int(row['group']), int(row['label']), int(row['member']), int(row['ticks'])) != (
+            stock['set'], stock['label'], 0, period):
+        return dict(result, outcome='vendor_phase_store_proposal_unverified')
+    result.update(confirmed=True, outcome='new_schedule_phase_store_matched_proposal',
+                  parent=stock['connection'], label=stock['label'], proposal_instant=int(row['instant']))
+    radio = opening.get('vendor_radio', {})
+    if radio.get('confirmed') and radio['stage'] >= 4:
+        result['ws63_parent_relative_phase_us'] = int(radio['maps'][0]['phase_us'])
+        result['ws63_conditional_result'] = radio['result']
+    return result
+
+
 def inspect_peer_features(uart, station):
     scopes = ws63_events(uart, 'QUERY_FEATURE_RX_SCOPE')
     rows = ws63_events(uart, 'QUERY_FEATURE_RX')
@@ -895,7 +946,8 @@ def review(trial):
             snapshot = json.loads((fangge/'result.json').read_text())
             diagnostics = {'0x54dac': (FANGGE_VENDOR_CONTEXT_PAIR, 'vendor_instant', inspect_vendor_instant),
                            '0x54f64': (FANGGE_VENDOR_RADIO_PAIR, 'vendor_phase_writer', inspect_vendor_phase_writer),
-                           '0x5312a': (FANGGE_VENDOR_RADIO_PAIR, 'vendor_phase_selector', inspect_vendor_phase_selector)}
+                           '0x5312a': (FANGGE_VENDOR_RADIO_PAIR, 'vendor_phase_selector', inspect_vendor_phase_selector),
+                           '0x53104': (FANGGE_VENDOR_RADIO_PAIR, 'vendor_phase_store', inspect_vendor_phase_store)}
             diagnostic = diagnostics.get(plan['debugger_address'])
             if (not diagnostic or signed != VENDOR_OPEN_CAPTURE_SIGNED or pair != diagnostic[0] or
                     snapshot.get('bcpu_status_window') is not True or

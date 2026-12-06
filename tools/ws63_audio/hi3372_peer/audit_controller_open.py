@@ -566,15 +566,19 @@ def inspect_bmic_vendor_radio(image):
         if image.read(addr, len(code)) != code:
             raise ValueError(f'unverified bmic B2 instant source at {addr:#x}')
     group_phase_witnesses = {
+        0x52116: 'ef12d009ab05f8048c4189c903c74502630aa700ef12500d75d629a0ef123014f5f121a06303a70081452e85',
         0x52578: '1305f00f6ab4',
         0x534b8: '22852536952b89c45285a685c139e9a8228549370345',
-        0x5344c: '4c992a845d39',
+        0x5344c: '4c992a845d3908208120',
         0x53106: 'c09aaa84082165347235aa891305f00f631aa60203d924044a85c13b13055504ef30eebd0dc52a846a258545ef30aed76820d620373abe8b05c593053ae49304800215a03735be8b930535d91da83735be8b930595dd05450d284e85809a91bf9305bae1d14405454a86ef100b82084883d5490426953376b5029305bae72397c902',
         0x530b8: 'c8982a843705000237067a0002d002cc8355240483564404130565092ace09452ac82aca0a85d18d36c436c62300d1020b610105ef302fd50a85ef305fb0e24509e503554404b3f5a5026eb4a898',
         0x36518: '33849900683009c94a246307550119464a85a285713711c593840402e39244ff01442285209b',
         0x366da: '6c31bdc56e25639555074e25639245072a86',
         0x3672a: 'b37578038358a5002390220119464a870cc9',
-        0x46c1e: '2537aa84224508cc',
+        0x46c1e: '2537aa84224508cc8b9204052285353e81443715da8a2686930535460545efd0cbd42285193226852499',
+        0x467ce: 'c848cc4403a4c9002e9539a0c844cc4811463365c50a2e952ac430004e85a685813771dc22453375850223aca900',
+        0x469dc: '83a50a0188542287b2959386f5ffda8521331de1',
+        0x46a34: 'e3697af7154401c5014423ac4a0131372285209e',
         0x54ab0: '13061013312023972403a099',
     }
     for addr, encoding in group_phase_witnesses.items():
@@ -606,7 +610,14 @@ def inspect_bmic_vendor_radio(image):
                                                            flag_offset=6, add_if_set=40, add_if_clear=20,
                                                            modulus_field_offset=68, store=0x53184),
                                     new_schedule=dict(call=0x53164, helper=0x530b8, selection=0x46bf6,
-                                                      selection_output_offset=24, store=0x53102),
+                                                      selection_output_offset=24, store=0x53102,
+                                                      trace_resume=0x53104, link_after_select=0x530f6,
+                                                      create_caller_resume=0x53452, group_id_field_offset=36,
+                                                      primary=dict(call=0x46c1e, interval_check=0x469ec,
+                                                                   request_length_offset=16, output_store=0x46a3e),
+                                                      fallback=dict(primary_raw_result=5, branch=0x46c26,
+                                                                    call=0x46c2c, output_store=0x467f8,
+                                                                    reported_result=0)),
                                     combine_with_member_at=0x54e4c))
 
 

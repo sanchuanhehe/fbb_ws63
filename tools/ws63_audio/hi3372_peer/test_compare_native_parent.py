@@ -6,7 +6,7 @@ from compare_native_parent import (configuration_receipt, controller_ingress, fi
                                    inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_context,
                                    inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
-                                   inspect_vendor_phase_writer,
+                                   inspect_vendor_phase_store, inspect_vendor_phase_writer,
                                    inspect_vendor_radio,
                                    labels_before_create, main,
                                    native_command_result,
@@ -81,6 +81,32 @@ class TestNativeParent(unittest.TestCase):
                         probe.replace(b'ff00', b'0000'), probe.replace(b'0xffac', b'0xffb0'),
                         probe.replace(b'0xffac', b'0x0'), probe.replace(b'0x5312a', b'0x54f64')):
             self.assertFalse(inspect_vendor_phase_selector(changed, opening)['confirmed'])
+
+    def test_vendor_phase_store_preserves_raw_value_and_checks_readback(self):
+        opening = dict(confirmed=False, label_before_create=True,
+                       member=dict(initialized=True, handle=0xa2, connection=1, set=8, label=0),
+                       vendor_context=dict(confirmed=True, records=[
+                           dict(group='8', label='0', member='0', instant='30004', ticks='80')]),
+                       vendor_radio=dict(confirmed=True, stage=4, result=-13, maps=[dict(phase_us='500')]))
+        probe = (b'BCPU_VENDOR_PHASE_STORE version=2 pc=0x53104 link=0x530f6 chosen=4 saved_link=52340500 group=08000000 '
+                 b'stored=00000400 group_period=50000000 output=54000000\n'
+                 b'BCPU_TRACE cleanup=running\nBCPU_TRACE hit_to_running_host_ms=23\n'
+                 b'BCPU_TRACE result=0 detail={}\n')
+        result = inspect_vendor_phase_store(probe, opening)
+        self.assertTrue(result['confirmed'])
+        self.assertEqual(result['scheduler_output_raw'], 84)
+        self.assertEqual(result['stored_group_phase'], 4)
+        self.assertTrue(result['modulus_changed_result'])
+        self.assertEqual(result['ws63_parent_relative_phase_us'], 500)
+        self.assertFalse(inspect_vendor_phase_store(probe.replace(b'output=5400', b'output=0400'),
+                                                   opening)['modulus_changed_result'])
+        self.assertFalse(opening['confirmed'])
+        for changed in (probe+probe, probe.replace(b'cleanup=running', b'cleanup=failed'),
+                        probe.replace(b'group=08', b'group=09'), probe.replace(b'group_period=50', b'group_period=40'),
+                        probe.replace(b'chosen=4', b'chosen=5'), probe.replace(b'output=54', b'output=55'),
+                        probe.replace(b'link=0x530f6', b'link=0x530f2'),
+                        probe.replace(b'saved_link=52340500', b'saved_link=f6300500')):
+            self.assertFalse(inspect_vendor_phase_store(changed, opening)['confirmed'])
 
     def test_command_line_open_gate_requires_a_confirmed_standard_group(self):
         for opcode, confirmed, standard, expected in (
