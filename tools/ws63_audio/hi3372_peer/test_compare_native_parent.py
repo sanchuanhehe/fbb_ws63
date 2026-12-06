@@ -4,7 +4,8 @@ from unittest.mock import patch
 
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
-                                   inspect_open_ingress, inspect_parent, inspect_peer_features, labels_before_create, main,
+                                   inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_open_ingress,
+                                   labels_before_create, main,
                                    native_command_result,
                                    standard_create_status)
 from observe_3372 import (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLATED_SIGNED,
@@ -107,6 +108,32 @@ class TestNativeParent(unittest.TestCase):
         self.assertFalse(foreign['other'][0]['owned'])
         for invalid in (b'',full,full.replace(b'overflow=0', b'overflow=1')+row):
             self.assertFalse(inspect_open_ingress(invalid)['complete'])
+
+    def test_vendor_ingress_keeps_full_packet_distinct_from_open(self):
+        start = (b'[AUDIOCTRL] LLCP_BOUND acb=0 role=1 generation=7 host_tid=15\n'
+                 b'[AUDIOCTRL] QUERY_NATIVE_AUTH_READY generation=7 conn=0 acb=0 pair_seen=1 sealed=1 protection=3840 irq=0\n'
+                 b'[AUDIOCTRL] QUERY_NATIVE_OPEN_ARMED generation=7 acb=0 role=1 irq=0\n')
+        scope = (b'[AUDIOCTRL] QUERY_VENDOR_OPEN_RX_SCOPE version=1 generation=7 acb=0 count=1 '
+                 b'ignored=0 overflow=0 scope=protected-parent-controller-entry irq=0\n')
+        proposal = (b'[AUDIOCTRL] QUERY_VENDOR_OPEN_RX version=1 index=0 generation=7 acb=0 role=1 peer_type=0 '
+                    b'peer=eeef339b8d5c reference=42 protection=3840 opcode=00b2 related=00b2 length=36 pdu='
+                    b'b20021' + bytes(range(33)).hex().encode() + b' irq=0\n')
+        station = dict(generation=7, handoff_address='eeef339b8d5c')
+        valid = start + scope + proposal
+        def review(raw, ssap=True):
+            return inspect_vendor_open_ingress(raw, station, dict(ssap_open=ssap))
+        result = review(valid)
+        self.assertTrue(result['complete'])
+        self.assertEqual((result['long_proposals'], result['b4_received_at_309']), (1, 0))
+        self.assertFalse(result['native_acceptance_proven'] or result['rf_proven'])
+        for old, new in ((b'acb=0 role=1', b'acb=1 role=1'),(b'pair_seen=1',b'pair_seen=0'),
+                         (b'overflow=0',b'overflow=1'), (b'ignored=0',b'ignored=1'),
+                         (b'length=36',b'length=33'), (b'b20021',b'b20020'),
+                         (b'peer=eeef',b'peer=feef'),(b'related=00b2',b'related=00b4')):
+            self.assertFalse(review(valid.replace(old,new,1))['complete'], old)
+        self.assertFalse(review(valid, ssap=False)['complete'])
+        self.assertFalse(review(start+scope)['complete'])
+        self.assertEqual(review(start+scope.replace(b'count=1', b'count=0'))['long_proposals'], 0)
 
     def test_label_completion_is_required_before_the_actual_create(self):
         send = dict(stage='send',opcode=0x280f)

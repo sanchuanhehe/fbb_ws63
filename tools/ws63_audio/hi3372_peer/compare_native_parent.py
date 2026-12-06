@@ -7,13 +7,13 @@ import re
 from compare_duplex_configuration import review as review_configuration
 from compare_services import sha, ws63_events
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
-                        FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR)
+                        FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
                          NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_PAIR_OWNER_SIGNED,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
-                         VENDOR_ADDRESS_ISOLATED_SIGNED,
+                         VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
                          native_controller_record, native_group_record, native_incoming_record,
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
 from service_channel_evidence import native_channel_rows, release_response_contract
@@ -24,6 +24,7 @@ FIXED_GROUP_OPCODES = {
     STANDARD_ADDRESS_ISOLATED_SIGNED: 0x2802,
     STANDARD_CONTROLLER_FIXED_SIGNED: 0x2802,
     VENDOR_ADDRESS_ISOLATED_SIGNED: 0x2811,
+    VENDOR_OPEN_CAPTURE_SIGNED: 0x2811,
     NATIVE_CONTROLLER_FIXED_SIGNED: 0x2811,
 }
 
@@ -510,6 +511,55 @@ def inspect_open_ingress(uart):
     return result
 
 
+def inspect_vendor_open_ingress(uart, station, open_state):
+    """One protected parent and its received PDUs, before native validation."""
+    scopes = ws63_events(uart, 'QUERY_VENDOR_OPEN_RX_SCOPE')
+    rows = ws63_events(uart, 'QUERY_VENDOR_OPEN_RX')
+    result = dict(complete=False, outcome='vendor_capture_unverified', scopes=scopes, records=[],
+                  native_acceptance_proven=False, rf_proven=False)
+    if len(scopes) != 1 or not station or not open_state.get('ssap_open'):
+        return result
+    scope = scopes[0]
+    parent = dict(generation=str(station['generation']), acb=scope.get('acb'), irq='0')
+    protection = str(0x0f00)
+    order = ('LLCP_BOUND', 'QUERY_NATIVE_AUTH_READY', 'QUERY_NATIVE_OPEN_ARMED', 'QUERY_VENDOR_OPEN_RX_SCOPE')
+    observed = [(tag, row) for line in uart.splitlines() for tag in order for row in ws63_events(line, tag)]
+    if (not re.fullmatch(r'[0-9]+', parent['acb'] or '') or
+            [tag for tag, _ in observed] != list(order) or
+            not all(all(row.get(k) == v for k, v in parent.items() if k != 'irq' or tag != 'LLCP_BOUND')
+                    for tag, row in observed) or
+            any(row.get('role') != '1' for _, row in (observed[0], observed[2])) or
+            any(observed[1][1].get(k) != v for k, v in dict(sealed='1', pair_seen='1', protection=protection).items()) or
+            scope.get('version') != '1' or scope.get('scope') != 'protected-parent-controller-entry' or
+            len(rows) > 4 or scope.get('count') != str(len(rows)) or scope.get('ignored') != '0' or
+            scope.get('overflow') != '0'):
+        return result
+    for index, row in enumerate(rows):
+        value = row.get('pdu', '')
+        if not re.fullmatch(r'(?:[0-9a-f]{2}){3,59}', value):
+            return result
+        pdu = bytes.fromhex(value)
+        opcode = int.from_bytes(pdu[:2], 'little')
+        if opcode in (0xb2, 0xb4):
+            related = opcode
+        elif (opcode, len(pdu)) in ((3, 6), (0x0c, 5)):
+            related = int.from_bytes(pdu[3:5], 'little')
+        else:
+            return result
+        expected = dict(parent, version='1', index=str(index), role='1', protection=protection,
+                        peer=station.get('handoff_address'), length=str(len(pdu)), opcode=f'{opcode:04x}',
+                        related=f'{related:04x}')
+        if (not expected['peer'] or any(row.get(k) != v for k, v in expected.items()) or
+                row.get('peer_type') not in ('0', '1') or not re.fullmatch(r'[0-9]+', row.get('reference', '')) or
+                pdu[2] != len(pdu)-3 or related not in (0xb2, 0xb4)):
+            return result
+        result['records'].append(row)
+    proposals = [r for r in result['records'] if r['opcode'] == '00b2' and r['length'] == '36']
+    replies = [r for r in result['records'] if r['opcode'] == '00b4']
+    return dict(result, complete=True, long_proposals=len(proposals), b4_received_at_309=len(replies),
+                outcome='vendor_long_proposal_at_entry' if proposals else 'vendor_long_proposal_unobserved')
+
+
 def inspect_peer_features(uart, station):
     scopes = ws63_events(uart, 'QUERY_FEATURE_RX_SCOPE')
     rows = ws63_events(uart, 'QUERY_FEATURE_RX')
@@ -590,6 +640,9 @@ def review(trial):
         result['open'] = inspect_open(current_uart, link, channel, member, allocation)
         if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_NATIVE_OPEN_INGRESS_PAIR:
             result['open']['controller_ingress'] = inspect_open_ingress(current_uart)
+        if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_VENDOR_OPEN_CAPTURE_PAIR:
+            station = audio['source'].get('services', {}).get('ws63_to_hi3372')
+            result['open']['vendor_ingress'] = inspect_vendor_open_ingress(current_uart, station, result['open'])
         if signed in NATIVE_MEMBER_TRACE_IMAGES:
             trace = verified_snapshot(fangge, 'native-member-hci', native_member_hci_record)
             result['open']['member_hci'] = trace

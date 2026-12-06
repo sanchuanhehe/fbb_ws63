@@ -1589,11 +1589,47 @@ static void feature_exchange_trace(void)
     assert(ws63_native_llcp_open_rx_trace(&open)==AUDIO_OK && !open.count && !open.overflow);
     assert(fallback==8 && ws63_native_llcp_close(1)==AUDIO_OK);
 }
+
+static void vendor_open_trace(void)
+{
+    uint8_t proposal[36]={0xb2,0,33},reply[10]={0xb4,0,7};
+    const uint8_t unknown_reply[]={0x0c,0,2,0xb4,0};
+    ws63_vendor_open_rx_trace trace;
+    for(unsigned i=3;i<sizeof(proposal);++i)proposal[i]=(uint8_t)(0xa0+i);
+    setup();
+    feed(1,proposal,sizeof(proposal)); /* No bound parent. */
+    bind(1,1);
+    feed(1,proposal,sizeof(proposal)); /* No SED protection. */
+    put16(ws63_test_em+196*2+4,0x0f00);
+    feed(1,proposal,sizeof(proposal)-1); /* Declaration exceeds borrowed range. */
+    lm[1][69]++;
+    feed(1,proposal,sizeof(proposal)); /* Different live peer. */
+    lm[1][69]--;
+    feed(1,proposal,sizeof(proposal));
+    feed(1,reply,sizeof(reply));
+    feed(1,unknown_reply,sizeof(unknown_reply));
+    feed(1,reply,sizeof(reply));
+    feed(1,reply,sizeof(reply));
+    assert(fallback==9 && !unknown && !mic && !rx_count);
+    irq=1;assert(ws63_native_llcp_vendor_open_rx_trace(&trace)==AUDIO_E_CONTEXT);irq=0;
+    assert(ws63_native_llcp_vendor_open_rx_trace(NULL)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_llcp_vendor_open_rx_trace(&trace)==AUDIO_OK);
+    assert(trace.count==4 && trace.ignored==4 && trace.overflow==1);
+    const ws63_vendor_open_rx_record *p=&trace.entry[0];
+    assert(p->generation==1 && p->acb==2 && p->role==1 && p->peer_type==lm[1][68] &&
+           !memcmp(p->peer,peer[1],6) && p->protection==0x0f00 && p->length==sizeof(proposal));
+    assert(p->opcode==0xb2 && p->related==0xb2 && !memcmp(p->packet,proposal,p->length));
+    assert(trace.entry[1].opcode==0xb4 && !memcmp(trace.entry[1].packet,reply,sizeof(reply)));
+    assert(trace.entry[2].opcode==0x0c && trace.entry[2].related==0xb4 &&
+           !memcmp(trace.entry[2].packet,unknown_reply,sizeof(unknown_reply)));
+    assert(ws63_native_llcp_close(2)==AUDIO_OK);
+}
 #endif
 int main(int argc,char **argv)
 {
 #ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
     if(argc==2 && !strcmp(argv[1],"features")) { feature_exchange_trace();return 0; }
+    if(argc==2 && !strcmp(argv[1],"vendor-open")) { vendor_open_trace();return 0; }
 #endif
     if(argc==2) { assert(argv[1][0]>='1' && argv[1][0]<='7' && !argv[1][1]);parent_failure_case((unsigned)(argv[1][0]-'0'));return 0; }
 #ifdef WS63_AUDIO_UPDATE_MAP_TEST

@@ -516,6 +516,8 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/test_controller
 
 `--native-label-control` 在同一正式 OPEN 之后加入原厂标签投递及同集合／父连接／成员标签的回调。超时、拒绝、缺失参数及身份冲突均不提交成员创建。此开关包含上面的原始 DLI 追踪。主机夹具再加 `-DHI3372_NATIVE_LABEL_CONTROL`，增加 `member-label-rejected`、`member-label-timeout`、`member-label-foreign` 和 `member-label-missing-parameters`。部署继续使用 286 扇区应用窗口，沿用实际上一版 B4 整段读回。独立判读输出 `open.label_before_create`、`open.hi3372_member_up`、`open.ws63_ready` 和两端清退结果。
 
+固定原厂兼容取证候选额外输出 `open.vendor_ingress`。读取同一轮的两端退休记录和 309 原始 UART，检查 `QUERY_VENDOR_OPEN_RX` 的父代次、同父保护就绪、T 角色、对端地址、完整字节和容量。长版 `0x00b2` 与 `0x00b4` 的观察分别计数，仍检查正常 OPEN、READY 和清退。离线命令只读文件。实验目录另存冻结实板入口，会按计划烧录应用、复位并短暂停方格 BCPU 取样。BCPU 发送入口、309 接收入口与 RF 证据分别验收。
+
 309 的 `--query-native-open` 入口候选还在退休后输出 `QUERY_OPEN_RX_SCOPE` 和 `QUERY_OPEN_RX_HEADER`。解析器在 `open.controller_ingress` 中保留记录，区分正常入口拒绝、入队和记录不足。空记录的结论仅限该入口。复用方格已验证部署时，以其原始 `flash3372` 路径及匹配 ELF 调用 `observe_3372.py`，并在新试验 `plan.json` 填写 `hi3372_trial`。该观察会复位方格，309 仍由 `observe_309.py` 单次复位。对 309 新写入的控制候选仍须先用 `--readback-build` 全区比对。
 
 同一构建在退场时报告 `QUERY_FEATURE_RX_SCOPE` 和最多四条 `QUERY_FEATURE_RX`。沿用诊断候选的 `driver-command.json` 复现构建，沿用 `compare_native_parent.py <试验目录>` 离线判读。对固定特性观测候选，`open.peer_features` 按 ACB、角色、真实地址和代次报告标准同步单播 G/T 位。代次 0 只记录绑定前相符地址，空记录、溢出以及同一代次有冲突不推出支持与否。固件走原厂特性交换，无额外发包。构建、判读和主机用例只访问文件。部署需要 `serial_flash.py --entry ws63-audio --peer-announcer`，随后使用上述整区回读及单轮观察，会烧录 309、复位两板。

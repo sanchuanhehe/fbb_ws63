@@ -110,6 +110,7 @@ static int iso(uint16_t op) { return op>=0x22 && op<=0x26; }
 #ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
 static ws63_open_rx_trace open_rx;
 static ws63_feature_rx_trace feature_rx;
+static ws63_vendor_open_rx_trace vendor_open_rx;
 
 static void feature_rx_note(const binding *b,const void *env,uint16_t acb,
     uint16_t opcode,const uint8_t *packet,uint16_t length)
@@ -135,6 +136,45 @@ audio_result ws63_native_llcp_feature_rx_trace(ws63_feature_rx_trace *out)
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!out)return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();*out=feature_rx;osal_irq_restore(k);
+    return AUDIO_OK;
+}
+
+static void vendor_open_rx_note(const binding *b,const void *env,uint16_t acb,
+    uint16_t opcode,const uint8_t *packet,uint16_t length)
+{
+    uint16_t related=opcode;
+    if((opcode==3 && length==6) || (opcode==0x0c && length==5))related=u16(packet+3);
+    if(related!=0xb2 && related!=0xb4)return;
+    const uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*acb;
+    const uint8_t *lm=b?b->lm:NULL;
+    /* Same bound parent and SED as the protocol owner. This observer leaves
+     * MIC, length policy, and the PDU's disposition to the original path. */
+    if(length>WS63_VENDOR_OPEN_RX_MAX || packet[2]!=length-3 ||
+       !lm || b->env!=env || b->dead || b->closing || b->fault ||
+       acb>=g_max_nb_active_link || evt_task_comm_env_get(acb)!=env ||
+       lm_comm_get_desc_env(acb)!=lm || em_get_sed_type(acb)!=7 ||
+       lm[52]!=b->role || ((const uint8_t *)env)[46]!=b->role || memcmp(lm+69,b->peer,6) ||
+       (offset&1u) || offset>g_em_size || g_em_size-offset<196u ||
+       (((const volatile uint16_t *)(EM_BASE+offset))[2]&0x0f00u)!=0x0f00u) {
+        if(vendor_open_rx.ignored!=UINT32_MAX)++vendor_open_rx.ignored;
+        return;
+    }
+    if(vendor_open_rx.count==WS63_VENDOR_OPEN_RX_RECORDS) {
+        if(vendor_open_rx.overflow!=UINT32_MAX)++vendor_open_rx.overflow;
+        return;
+    }
+    ws63_vendor_open_rx_record *row=&vendor_open_rx.entry[vendor_open_rx.count++];
+    row->generation=b->generation;row->reference=b->reference.sequence;row->acb=acb;
+    row->opcode=opcode;row->related=related;row->length=length;row->protection=0x0f00u;
+    row->role=b->role;row->peer_type=lm[68];memcpy(row->peer,b->peer,sizeof(row->peer));
+    memcpy(row->packet,packet,length);
+}
+
+audio_result ws63_native_llcp_vendor_open_rx_trace(ws63_vendor_open_rx_trace *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();*out=vendor_open_rx;osal_irq_restore(k);
     return AUDIO_OK;
 }
 
@@ -1419,6 +1459,7 @@ void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
     if(!iso(op) && !rejection) {
 #ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
         if(op==0x0a || op==0x0b)feature_rx_note(b,env,acb,op,p,length);
+        else if(op==0xb2 || op==0xb4 || op==3 || op==0x0c)vendor_open_rx_note(b,env,acb,op,p,length);
 #endif
         NOTE_OPEN_RX(0,WS63_OPEN_RX_DELEGATED);
         osal_irq_restore(k);native_evt_task_gle_acb_recv_llcp(env,p,length);return;

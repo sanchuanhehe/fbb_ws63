@@ -111,6 +111,19 @@ typedef struct {
     ws63_open_rx_header entry[WS63_OPEN_RX_HEADERS];
 } ws63_open_rx_trace;
 audio_result ws63_native_llcp_open_rx_trace(ws63_open_rx_trace *out);
+/* Passive capture before the pinned receiver has validated the PDU. Protection
+ * is the live parent SED mode. It does not by itself attest this PDU's MIC. */
+enum { WS63_VENDOR_OPEN_RX_RECORDS=4, WS63_VENDOR_OPEN_RX_MAX=AUDIO_IOB_WIRE_MAX+3 };
+typedef struct {
+    uint32_t generation,reference;
+    uint16_t acb,opcode,related,length,protection;
+    uint8_t role,peer_type,peer[6],packet[WS63_VENDOR_OPEN_RX_MAX];
+} ws63_vendor_open_rx_record;
+typedef struct {
+    uint32_t count,ignored,overflow;
+    ws63_vendor_open_rx_record entry[WS63_VENDOR_OPEN_RX_RECORDS];
+} ws63_vendor_open_rx_trace;
+audio_result ws63_native_llcp_vendor_open_rx_trace(ws63_vendor_open_rx_trace *out);
 /* Standard Feature Exchange Request/Response from the original RX path. A
  * generation of zero means the application had not yet bound that parent. */
 enum { WS63_FEATURE_RX_RECORDS=4, WS63_FEATURE_BYTES=10 };
