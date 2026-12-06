@@ -34,7 +34,7 @@ class ControllerOpenAuditTest(unittest.TestCase):
         self.assertEqual(len(result['sections']), 6)
         first, *others = audit.ACB_OFFSET_SECTIONS
         with patch.object(audit, 'ACB_OFFSET_SECTIONS', ((*first[:3], ((0x86, 'CALL', 'wrong'),)), *others)):
-            with self.assertRaisesRegex(ValueError, 'LiveMic offset section or relocation'):
+            with self.assertRaisesRegex(ValueError, 'bmic section or relocation'):
                 audit.audit_livemic_acb_offset(audit.SDK)
 
     def test_vendor_send_calls_and_historical_later_probe(self):
@@ -156,7 +156,8 @@ class ControllerOpenAuditTest(unittest.TestCase):
         fallback = phase['new_schedule']['fallback']
         self.assertEqual((fallback['primary_raw_result'], fallback['reported_result']), (5, 0))
         self.assertEqual(fallback['output_store'], 0x467f8)
-        for address in (0x59108, 0x5547e, 0x554e4, 0x6b11a, 0x3eb22, 0x5506e, 0x54f64,
+        self.assertEqual(report['b2_candidate_instant']['tx_parent_binding']['record_load'], 0x54e42)
+        for address in (0x59108, 0x5547e, 0x554e4, 0x6b11a, 0x3eb22, 0x5506e, 0x54f64, 0x54cd8,
                         0x54fd4, 0x6ae0e, 0x33d16, 0x527d8, 0x5299c, 0x5257c, 0x534ca,
                         0x53116, 0x53140, 0x5316a, 0x53184, 0x530f2, 0x53102, 0x3652c,
                         0x3673a, 0x46c24, 0x54ab6, 0x52122, 0x53450, 0x46c26, 0x46c2c,
@@ -165,6 +166,38 @@ class ControllerOpenAuditTest(unittest.TestCase):
                 altered = bytearray(data)
                 altered[image.file_offset(address, 1)] ^= 1
                 audit.inspect_bmic_vendor_radio(MappedImage(altered))
+
+    def test_pinned_bmic_acb_event_parameter_has_no_descriptor(self):
+        sdk, variant, pin, _ = audit.PROFILES['bmic']
+        path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        if not path.is_file() or audit.sha(data := path.read_bytes()) != pin:
+            self.skipTest('pinned bmic firmware unavailable')
+        image = MappedImage(data)
+        report = audit.inspect_bmic_acb_event_lookup(image)
+        self.assertEqual((report['opcode'], report['on_lookup_miss']), (0x1811, 0x4e42a))
+        self.assertFalse(report['descriptor_present'])
+        for address in (0x4dbec, 0x4de84, 0x4d09a, 0x4e3d2, 0x4e42a):
+            with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'unverified bmic'):
+                altered = bytearray(data)
+                altered[image.file_offset(address, 1)] ^= 1
+                audit.inspect_bmic_acb_event_lookup(MappedImage(altered))
+
+    def test_live_mic_peer_registration_matches_the_bmic_scheduler_table(self):
+        sdk, variant, pin, _ = audit.PROFILES['bmic']
+        path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        lib = audit.SDK / sdk / 'interim_binary/socmn2/libs/bluetooth/bth' / audit.HOST_PROFILES['bmic'][0]
+        if not path.is_file() or audit.sha(data := path.read_bytes()) != pin or not all(
+                (lib / name).is_file() for name in ('libbth_gle.a', 'liblivemic_service.a')):
+            self.skipTest('pinned bmic SDK unavailable')
+        image = MappedImage(data)
+        report = audit.audit_livemic_peer_schedule(audit.SDK, image)
+        self.assertEqual((report['set_opcode'], report['clear_opcode'], report['group_lookup_call']),
+                         (0xfc20, 0xfc22, 0x53126))
+        for address in (0x8fd8, 0x75148, 0x5c7ac, 0x365d2):
+            with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'unverified bmic'):
+                altered = bytearray(data)
+                altered[image.file_offset(address, 1)] ^= 1
+                audit.audit_livemic_peer_schedule(audit.SDK, MappedImage(altered))
 
     def test_pinned_bmic_label_timing_verifies_the_controller_derived_value(self):
         sdk, variant, pin, _ = audit.PROFILES['bmic']

@@ -24,6 +24,15 @@ def sample(*, phase=4, next_record=0):
     )
 
 
+def parent_sample():
+    capture = sample().replace('\nB2_SCHEDULE list', ' group_address=0x00019340\nB2_SCHEDULE list')
+    return capture.replace(
+        '\nOFFSET_TRACE cleanup=running',
+        '\nB2_PARENT env=0x000194a8 record=0x000133ec member_parent=1 '
+        'group=0x00019340 group_phase=4 link_phase=0000\nOFFSET_TRACE cleanup=running'
+    ).replace('PEER_STAGE_OK=schedule-boot-trace', 'PEER_STAGE_OK=schedule-parent-boot-trace')
+
+
 class StockB2ScheduleTest(unittest.TestCase):
     def test_primary_intervals_include_both_endpoints(self):
         record = decode(sample(), 0)
@@ -59,17 +68,34 @@ class StockB2ScheduleTest(unittest.TestCase):
         self.assertFalse(decode(capture, 1)['verified'])
 
     def test_compare_only_a_protected_bound_member_and_real_projection(self):
-        schedule = decode(sample(), 0)
+        schedule = decode(parent_sample(), 0, with_parent=True)
         event = dict(group='8', label='0', member='0', ticks='80', instant='53204', generation='1')
-        opening = dict(member=dict(initialized=True, set=8, label=0), label_before_create=True,
+        opening = dict(member=dict(initialized=True, set=8, label=0, connection=1), label_before_create=True,
                        vendor_context=dict(confirmed=True, records=[event]),
                        vendor_radio=dict(confirmed=True, stage=4, result=-13, maps=[dict(phase_us='500')]))
         result = join_radio(schedule, opening)
         self.assertTrue(result['verified'])
+        self.assertTrue(result['parent']['verified'])
         self.assertTrue(result['phase_matches_125_us_projection'])
         self.assertEqual((result['proposal_instant'], result['ws63_window_result']), (53204, -13))
         opening['vendor_radio']['stage'] = 3
         self.assertFalse(join_radio(schedule, opening)['verified'])
         opening['vendor_radio']['stage'] = 4
+        opening['member']['connection'] = 2
+        self.assertFalse(join_radio(schedule, opening)['parent']['verified'])
         event['label'] = '1'
         self.assertFalse(join_radio(schedule, opening)['verified'])
+
+    def test_owner_claim_requires_same_pointer_group_phase_and_parent_chart(self):
+        capture = parent_sample()
+        self.assertFalse(decode(capture, 0)['verified'])
+        for marker, replacement, outcome in (
+                ('record=0x000133ec', 'record=0x000133e8', 'parent_interval_outside_search_list'),
+                ('group=0x00019340', 'group=0x00019348', 'parent_binding_unverified'),
+                ('group_phase=4', 'group_phase=5', 'parent_binding_unverified'),
+                ('link_phase=0000', 'link_phase=0100', 'parent_interval_phase_changed')):
+            with self.subTest(marker=marker):
+                report = decode(capture.replace(marker, replacement), 0, with_parent=True)
+                self.assertTrue(report['verified'])
+                self.assertFalse(report['parent']['verified'])
+                self.assertEqual(report['parent']['outcome'], outcome)

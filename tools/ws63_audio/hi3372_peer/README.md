@@ -570,6 +570,18 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_
 
 此命令只读取文件，输出 `open.vendor_schedule`，将有界列表与同轮受保护父链上的 B0/B2 关联。列表截断、读回不齐、探针恢复失败或身份不匹配时不能确认。输出中的候选区间是离线复算；固件实际只记录最终相位。排程证据和 OPEN 总判据各自报告。
 
+冻结计划在 `vendor_schedule: true` 上增加 `vendor_schedule_parent: true` 时，同一采集命令还在 B2 计算中短暂停核一次，读取父 ACB 环境的预约指针、同组相位和成员句柄。原始输出为 `schedule-parent-boot-trace.log`，独立判读增加 `open.vendor_schedule.parent`。要求该指针在同一主搜索列表中、相位读回一致、父句柄匹配 Host 记录。离线检查接收试验目录和当前文件中的固定 SDK 发行件，不连接设备。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+trial=artifacts/ws63-audio/hi3372-b2-parent-reservation-20261207
+PYTHONPATH=tools/ws63_audio python3 "$p/compare_native_parent.py" "$trial"
+PYTHONPATH=tools/ws63_audio python3 "$p/audit_controller_open.py" \
+  --bmic-acb-event-dispatch --livemic-peer-schedule --livemic-acb-offset
+```
+
+镜像审计需要 `ar`、`llvm-objdump` 及固定 headset／microphone SDK。它报告 Host 重传参数命令的匹配描述项，以及 LiveMic 连接前的地址登记、两条 Controller 动作和 B2 地址表查询。输出是静态 ABI 证据，包括库、对象和指令片段身份。地址登记是否在运行期生效及是否改变 B2 查询结果需要独立实板证据。
+
 加 `--include-xts` 时也检查 microphone SDK 附带的固定 XTS 测试镜像。按其已核对的加载基址解析，VMA 保持原值。此选项仅生成离线对比，部署规则无变化。
 
 加 `--feature-snapshot` 可读入已有的 bmic `0x0403` 实板证据目录。工具校验 `result.json`、原始 `local-features.bin` 和 `bt-live-code-info.bin`，再把原始完成中的 10 B 与各加载镜像 VMA `0x550` 的候选数据逐字节比较。输出分别给出原始 HCI 完成、装机 bmic 的标准角色位、各静态镜像的地址与文件偏移。运行态角色位仅适用于已实读的 bmic 镜像。此命令不连接、复位或烧录设备。

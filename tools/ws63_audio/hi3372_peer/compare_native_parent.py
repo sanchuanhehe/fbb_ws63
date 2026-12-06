@@ -951,8 +951,15 @@ def review(trial):
         with_schedule = plan.get('vendor_schedule') is True
         if with_schedule != (snapshot.get('vendor_schedule_observation') is True):
             raise ValueError('phase-control trace mode differs from frozen plan')
-        trace_name, trace_hash = ('schedule-boot-trace.log', 'schedule_boot_trace_sha256') if with_schedule else (
-            'offset-boot-trace.log', 'offset_boot_trace_sha256')
+        with_parent = plan.get('vendor_schedule_parent') is True
+        if (with_parent and not with_schedule or
+                with_parent != (snapshot.get('vendor_schedule_parent_observation') is True)):
+            raise ValueError('phase-control parent trace differs from frozen plan')
+        trace_name = 'offset-boot-trace.log'
+        trace_hash = 'offset_boot_trace_sha256'
+        if with_schedule:
+            trace_name = 'schedule-parent-boot-trace.log' if with_parent else 'schedule-boot-trace.log'
+            trace_hash = 'schedule_boot_trace_sha256'
         trace = (fangge/trace_name).read_bytes()
         for name in ('acpu', 'bt'):
             live = (fangge/f'{name}-live-code-info.bin').read_bytes()
@@ -961,7 +968,8 @@ def review(trial):
         if sha(trace) != snapshot[trace_hash]:
             raise ValueError('phase-control trace hash mismatch')
         if with_schedule:
-            vendor_schedule = decode_vendor_schedule(trace.decode(errors='replace'), snapshot['boot_exit'])
+            vendor_schedule = decode_vendor_schedule(trace.decode(errors='replace'), snapshot['boot_exit'],
+                                                     with_parent=with_parent)
             execution = dict(verified=vendor_schedule.get('configured') == 40, scope='live_readback_at_search')
         else:
             execution = summarize_offset_trace(trace.decode(errors='replace'), snapshot['boot_exit'], identity=True)
@@ -1021,8 +1029,10 @@ def review(trial):
                     if status['raw_status'] != 0:
                         result['open'].update(confirmed=False, outcome=status['outcome'])
         if vendor_schedule is not None:
-            result['open']['vendor_schedule'] = join_radio(vendor_schedule, result['open'])
-            if not result['open']['vendor_schedule']['verified'] and result['open']['confirmed']:
+            schedule_report = join_radio(vendor_schedule, result['open'])
+            result['open']['vendor_schedule'] = schedule_report
+            if result['open']['confirmed'] and (not schedule_report['verified'] or
+                    with_parent and not schedule_report.get('parent', {}).get('verified')):
                 result['open'].update(confirmed=False, outcome='vendor_schedule_evidence_incomplete')
         if 'debugger_address' in plan:
             snapshot = json.loads((fangge/'result.json').read_text())

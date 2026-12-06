@@ -901,6 +901,23 @@ python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 
 原始试验分别在 `artifacts/ws63-audio/hi3372-b2-occupied-schedule-20261207/` 和 `-r2/`。第二轮 `observed-3372/schedule-boot-trace.log` SHA-256 为 `19f20e305be52dc7cdd7c820d5bdff63400d2f1a64b4886154a3af449636400a`，309 UART 为 `a3d282b1d572119fd50ebf835422e6e7748ce31a47573cdf5f8f1ac4ecfeac9a`。同目录 `replay-hi3372-b2-occupied-schedule-20261207-r2.json` 为 `64e83224c25febdbe112e7840d96753d582031bd35520cea3506dd968739db83`。重放整体退出 1，成功关联的排程证据位于 `open.vendor_schedule`。实板复用现装固件，本阶段未重编 SDK。方格主机工具 140 项及 WS63 工具 1972 项通过。
 
+#### 父 ACB 预约归属与原厂连接前登记
+
+以 `b3faabbce` 为基线复用现装方格 ACPU `7886d047…`、签名 BT `79ff4ed4…`、309 T 应用 `2869e778…`。追加一轮，309 控制观察 30.008 秒。每板复位一次，Flash 写入 0 B，实际 PCM 源 0 秒，正式回调 0，RF 解码及关联 0 包。
+
+方格 B2 计算在 `0x54cd8` 调原厂 `evt_task_gle_acb_get_env`。同一成员的 Controller 父句柄 1 与 Host 记录相同。实际 ACB 环境 `0x194a8` 的 `+52` 读到 `0x133ec`，正是首轮主搜索的唯一预约指针。生成本次 B2 前，组相位 4、该预约的基准相位 0，和主搜索返回一致。309 从同一受保护连接收到对应 B0/B2，`instant=55524`、引用 132、投影 500 µs，仍在完整窗口阶段 4 返回 `-13`。本轮证实预约归属和 B2 的取值路径。探针暂停包含在试验内，预约记录的创建入口和真实 RF 占用时间待确认。
+
+方格原厂组 8、成员句柄 `0x00a2`、同组 `0x2804` 和 Host 清退通过。309 父链退休保留故障 `-9`，整体退出 1。未观测匹配 B4、双端 READY 或正常 RELEASE。复位后的探针读回与两核运行均确认，WS63 的准入和媒体参数未变。
+
+| 候选入口 | 固定镜像和对象库给出的判断 |
+|---|---|
+| ACB 重传参数 | 本版 Host 的 `sle_set_acb_evt_param` 编码 5 B，经 `gle_hci_internal_command_send` 的掩码形成 `0x1811`。签名 bmic A1 入口从 `0x4dbec` 取表，查族 6 的 `0x74ce8`，16 项内无 `0x1811`。查找失败进入 `0x4e42a`，错误参数为 1。这是匹配发行件静态判断，本轮未发送该命令。 |
+| 原厂 LiveMic 连接前登记 | 原厂 `bs_rx_main_process` 在函数偏移 `+0x1d8` 取本地 ISO 组号，`+0x1e8` 调 `sle_set_peer_device_addr_with_type(group, 1, peer)`，紧接着调用正常连接。配套 Host 将 6 B 地址、LE16 类型和 LE16 组号装成 `0xFC20` 的 10 B 内容。bmic 确有 `0xFC20`／`0xFC22` 描述项和动作，前者在 `0x365a2` 写有限地址表，后者在 `0x36610` 清除记录。B2 的 `0x53126` 查询同一表。 |
+
+下一轮新增的判别条件是通过原厂 Host 在正常连接前登记现用 309 对端及组 8，要求确认真实命令回执、同地址表项和最终清除。观察 B2 是继续调用主搜索还是改用已有地址记录分支，并同时保留 309 完整窗口判据。该分支静态上会根据记录状态加 20 或 40，结果由地址记录相位和父链共同决定，不能先当成无线相位已经修复。登记只是一条调度输入，父连接的配对、鉴权、资源及信道图检查照常执行。
+
+原始证据位于 `artifacts/ws63-audio/hi3372-b2-parent-reservation-20261207/`。`observed-3372/schedule-parent-boot-trace.log` SHA-256 为 `4e18d2f886361b0768e4fd065919b372aaa31c0cb5e0005504651b9866e76db1`。`independent-r1.json` SHA-256 为 `7dfa419c12326268f82b2ce89e3ea27dc5c085e657ba07ee952946aa7355056a`，关联字段在 `open.vendor_schedule.parent`。`host-schedule-ingress.json` SHA-256 为 `9b9533940a67477251f381c7cfab2615835b08ebd256fc35e4ddee22647ef3c0`。复现实板判读与离线镜像审计见 [Hi3372 工具说明](../../tools/ws63_audio/hi3372_peer/README.md)。
+
 ### 同一固定组的标准成员创建对照
 
 已装的 Hi3372 bmic BT 镜像（`79ff4ed4…`）和同 SDK 标准版 BT 镜像（`c970f914…`）都包含标准 `0x2803` DLI 解包描述项，后者的描述项地址为 `0x747e0`。在两份镜像的已映射加载段中未找到字对齐的 `0x00012803`，同样的枚举能定位各自 `0x12812` 的多条处理项。该检索不覆盖 ROM 或运行时生成项。原厂 Host 的单播创建参数选择 0 时发送 `0x2812`。另一分支选择 1 时发送 `0x2816`，固定镜像里对应另一目的类型 `0x5f`，不能把该开关当作标准 `0x2803`。

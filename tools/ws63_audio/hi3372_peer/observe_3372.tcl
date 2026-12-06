@@ -20,11 +20,12 @@ if {![dict get $before authenticated] || ![dict get $before allrunning]} {error 
 if {$::env(PEER_STAGE) eq "offset-boot-trace" && $::env(PEER_LAYOUT) in {"stock-acb-offset" "stock-acb-offset-phase"}} {
     source [file join [file dirname [info script]] stock_acb_offset_trace.tcl]
     stock_acb_offset_boot_trace
-} elseif {$::env(PEER_STAGE) eq "schedule-boot-trace" && $::env(PEER_LAYOUT) eq "stock-acb-offset-phase"} {
+} elseif {$::env(PEER_STAGE) in {"schedule-boot-trace" "schedule-parent-boot-trace"} &&
+          $::env(PEER_LAYOUT) eq "stock-acb-offset-phase"} {
     set dir [file dirname [info script]]
     source [file join $dir stock_acb_offset_trace.tcl]
     source [file join $dir stock_b2_schedule_trace.tcl]
-    stock_b2_schedule_boot_trace
+    stock_b2_schedule_boot_trace [expr {$::env(PEER_STAGE) eq "schedule-parent-boot-trace"}]
 } elseif {$::env(PEER_STAGE) eq "boot"} {
     set result [hi3372_chip_reset run]
     echo "PMU=$result"

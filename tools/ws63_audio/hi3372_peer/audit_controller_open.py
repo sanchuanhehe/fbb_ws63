@@ -455,18 +455,21 @@ def audit_host_profile(root, profile):
                 object_sha256=sha(obj), **inspect_host_group_completion(code, disassembly))
 
 
-def audit_livemic_acb_offset(root):
-    """Pin the stock RX setup through the vendor parameter packer only."""
+def audit_bmic_host_sections(root, sections):
     variant, host_pin = HOST_PROFILES['bmic']
     base = root / 'headset/interim_binary/socmn2/libs/bluetooth/bth' / variant
     service = base / 'liblivemic_service.a'
     host = base / 'libbth_gle.a'
-    for archive, digest in ((service, LIVEMIC_SERVICE_PIN), (host, host_pin)):
+    use_service = any(name.startswith('bs_') for name, *_ in sections)
+    archives = [(host, host_pin)]
+    if use_service:
+        archives.append((service, LIVEMIC_SERVICE_PIN))
+    for archive, digest in archives:
         if sha(archive.read_bytes()) != digest:
-            raise ValueError(f'expected pinned LiveMic offset archive: {archive}')
+            raise ValueError(f'expected pinned bmic archive: {archive}')
     records = []
     with tempfile.TemporaryDirectory(prefix='hi3372-host-offset-') as path:
-        for name, symbol, digest, expected_relocs in ACB_OFFSET_SECTIONS:
+        for name, symbol, digest, expected_relocs in sections:
             archive = service if name.startswith('bs_') else host
             obj = Path(path) / (name + '.c.obj')
             content = subprocess.check_output(['ar', 'p', archive, obj.name])
@@ -478,14 +481,95 @@ def audit_livemic_acb_offset(root):
             rows = re.findall(r'^\s*([0-9a-f]+):\s+R_RISCV_(\w+)\s+(\S+)\s*$', disassembly, re.M)
             if (sha(code) != digest or any((f'{offset:08x}', kind, target) not in rows
                                           for offset, kind, target in expected_relocs)):
-                raise ValueError(f'unverified LiveMic offset section or relocation: {symbol}')
+                raise ValueError(f'unverified bmic section or relocation: {symbol}')
             records.append(dict(archive=str(archive), object=obj.name, sha256=sha(content),
                                 section=section, section_sha256=digest, relocations=expected_relocs))
+    return records
+
+
+def audit_livemic_acb_offset(root):
+    """Pin the stock RX setup through the vendor parameter packer only."""
     return dict(scope='Pinned Host call chain only; Controller consumption, units and resulting phase unverified',
                 rx_setup='after stock group creation request, before autorate initialisation',
                 raw_offset_by_max_connections={'at_most_2': 40, 'over_2': 80},
                 api='sle_set_acb_offset', scalar_bytes=4, parameter_selector=0x0105,
-                host_command_word=0xfc0b, parameter_bytes=6, sections=records)
+                host_command_word=0xfc0b, parameter_bytes=6, sections=audit_bmic_host_sections(root, ACB_OFFSET_SECTIONS))
+
+
+def audit_bmic_acb_event_control(root, image):
+    """Pair the fixed Host ACB retry command with the bmic descriptor lookup."""
+    sections = (
+        ('sle_srv_cm', 'sle_set_acb_evt_param', '63f6b2d82bf9b92fcda76f9e1f15a4df43995f47a2917c84925e6ad27c403139',
+         ((0x62, 'CALL', 'sapi_gle_set_acb_evt_param'),)),
+        ('gle_aa_connect_ui', 'gle_aa_set_acb_evt_param', '4505401eb3c13ea5f0a003e63c8c4f51d242c6f914eebe66e2c615706d177808',
+         ((0x02, 'CALL', 'OUTLINED_FUNCTION_X5_18'), (0x0e, 'CALL', 'pack_hci_gle_par'))),
+        ('gle_aa_connect_ui', 'OUTLINED_FUNCTION_X5_18', '561b5f1ac0a41a05b5f7092be6784f723ab8f9d565143fe1c7d43c79bea118d8', ()),
+        ('gle_hci_cmd', 'gle_hci_internal_command_send', '06184a42b96e4709550b0a24c046032beaa336aff18082209699cff2b63dc617', ()),
+    )
+    lookup = inspect_bmic_acb_event_lookup(image)
+    return dict(sections=audit_bmic_host_sections(root, sections), host_word=0xff9811,
+                packet_body='conn_id LE16, event_retry_interval LE16, event_retry_count U8', **lookup)
+
+
+def inspect_bmic_acb_event_lookup(image):
+    # The Host exposes the API, but the active bit-mask feeds the A1 dispatcher
+    # a command whose family has no matching row in this signed image.
+    witnesses = {
+        0x4dbec: 'b75507002d469385851910a12e858280',
+        0x4de84: '6ff06fa1',
+        0x4d09a: '89c91307450028236307c500fd152107fdf9014582808325c7ff014599cd122309ce014718912bf5a5141e216387d70005071891e368c5fee9bf8280',
+        0x4e3d2: '29388345f1001356a400a2865d3429c5',
+        0x4e42a: '93852a5d05452286ef507bd511458546814522865932a49b',
+    }
+    for address, encoding in witnesses.items():
+        if image.read(address, len(encoding) // 2) != bytes.fromhex(encoding):
+            raise ValueError(f'unverified bmic ACB event lookup at {address:#x}')
+    opcode = 0x1811
+    families = struct.iter_unpack('<IHH', image.read(0x75198, 11 * 8))
+    family = [row for row in families if row[2] == opcode >> 10]
+    if family != [(0x74ce8, 16, 6)]:
+        raise ValueError('unverified bmic ACB event command family')
+    table, count, _ = family[0]
+    commands = [struct.unpack('<H', image.read(table + i * 20, 2))[0] for i in range(count)]
+    return dict(opcode=opcode, table=table, descriptors=commands, descriptor_present=opcode in commands,
+                on_lookup_miss=0x4e42a, miss_status_argument=1,
+                scope='pinned signed image dispatch; no live ACB event command or reservation change observed')
+
+
+def audit_livemic_peer_schedule(root, image):
+    """Pin the stock registration preceding connect and the matching table branch."""
+    sections = (
+        ('bs_rx_main_process', 'bs_rx_main_process', '8accb052f6c4739c2a863fa5c264550378863db25d2f326b90d21d1dc537c8ec',
+         ((0x1d8, 'CALL', 'local_device_get_iso_group_id'), (0x1e8, 'CALL', 'sle_set_peer_device_addr_with_type'),
+          (0x1f2, 'CALL', 'sle_connect_remote_device'))),
+        ('sle_srv_cm', 'sle_set_peer_device_addr_with_type', '39a17e0d2c73f2e9ecd13cd584229e024536f870d49b9dde61c55d1a51a0a433',
+         ((0x44, 'CALL', 'sapi_sle_set_clear_peer_device_addr_with_type'),)),
+        ('sle_srv_cm', 'OUTLINED_FUNCTION_X5_17', 'dba7fc15371a36de840e0be888ce740eaba8c521e538871e7f5f1d1bb2e800e2', ()),
+        ('sle_srv_cm', 'OUTLINED_FUNCTION_X1_9', '043ce1bf91ed5e33105614121bce8f69b09fc1dd923610a8974165605a4953c7', ()),
+        ('gle_aa_connect_ui', 'gle_aa_set_peer_addr_with_type', '6c7ec65282b40b7c5e48efea9967be70afd64945dfb11a55db6b170dbcef8b9d',
+         ((0x02, 'CALL', 'OUTLINED_FUNCTION_X1_3'), (0x14, 'CALL', 'pack_hci_gle_par'),
+          (0x1c, 'CALL', 'OUTLINED_FUNCTION_X1_12'))),
+        ('gle_aa_connect_ui', 'OUTLINED_FUNCTION_X1_3', 'a6df7c707fb84de168413d10ee9c7f39f9c64ea6e5d71841f6626318c6f64e95',
+         ((0x30, 'CALL', 'memcpy_s'),)),
+        ('gle_aa_connect_ui', 'OUTLINED_FUNCTION_X1_12', '1f6694e99f916e54b04fadcfc26e37e5d4113654f4371d81622591b5783db3f1',
+         ((0x08, 'CALL', 'gle_hci_cmd_send_proc'),)),
+    )
+    if struct.unpack('<4I', image.read(0x8fd8, 16)) != (0x1fc20, 0x5c78c, 0x1fc22, 0x5c802):
+        raise ValueError('unverified bmic peer schedule action rows')
+    for address, opcode in ((0x75148, 0xfc20), (0x7515c, 0xfc22)):
+        if struct.unpack('<HHHHIII', image.read(address, 20)) != (opcode, 12, 0x21, 10, 0, 0x71b3e, 0x72007):
+            raise ValueError('unverified bmic peer schedule descriptors')
+    for address, code in (
+            (0x5c7ac, '085093048401135905019319050193d909012685ce854a86ef90bdd72d460de52685ce854a86ef901ddd'),
+            (0x5c804, '04512a846105ef90bdcf0dc513d90401ef90dddf'),
+            (0x365d2, '231634010b9309010565130505f06aac41652317240123044401'),
+            (0x3b146, '08488b0f05ff6c20b9c55a85efb00fe02a874165832a0401')):
+        if image.read(address, len(code) // 2) != bytes.fromhex(code):
+            raise ValueError(f'unverified bmic peer schedule path at {address:#x}')
+    return dict(sections=audit_bmic_host_sections(root, sections), set_opcode=0xfc20, clear_opcode=0xfc22,
+                payload='peer address 6B, registration type LE16, group ID LE16', stock_registration_type=1,
+                set_record=0x365a2, clear_record=0x36610, group_lookup=0x36504,
+                group_lookup_call=0x53126, scope='signed stock LiveMic path; runtime installation and phase unverified')
 
 
 def inspect_bmic_vendor_tx_boundaries(image, symbols):
@@ -651,6 +735,7 @@ def inspect_bmic_vendor_radio(image):
         0x52828: '5dfc11a081494e85',
         0x5298e: '8345944f239ba4044a85e618353d239ea40423920406',
         0x53502: '5a85ef10903025e11145d531',
+        0x54cd8: '6f50a515',
         0x54e32: '40993284ae84453583c5444f0317e4025059abf5b44c8396c5053305d70019ca5a2a28926379e600ac452e952892e36ee6fe11a00147198d09462890',
         0x54f0e: 'c09aae8489453689328aaa89efe0fdd92a8603c5',
         0x54f4e: 'ab752a4d83d6450603d7c505b2963387e640abe6067cb4d1ab66077c74c5',
@@ -694,6 +779,10 @@ def inspect_bmic_vendor_radio(image):
                                           rx=0x6b0fe, scheduler_call=0x54c36, scheduler_store=0x3eb22,
                                           tx_load=0x6ae0e, tx_construct=0x5500c,
                                           tx_phase_helper=0x54e32, tx_phase_store=0x5506e,
+                                          tx_parent_binding=dict(env_lookup=0x54cd8, rom_get_env=0xa9e32,
+                                                                 record_load=0x54e42, record_offset=52,
+                                                                 group_phase_offset=46, record_phase_offset=20,
+                                                                 member_parent_offset=1276),
                                           tx_phase_offset=100, tx_scheduler_input=0x54f1a,
                                           tx_instant_stores=[0x54f64, 0x54fd4],
                                           tx_basis=dict(helper=0x33cb8, event_word=12, link_word=96,
@@ -790,6 +879,10 @@ def main():
                    help='audit the stock RX role ACB offset setup and parameter packing')
     p.add_argument('--bmic-acb-offset-dispatch', action='store_true',
                    help='audit the pinned bmic vendor descriptor and ACB offset action')
+    p.add_argument('--bmic-acb-event-dispatch', action='store_true',
+                   help='check the pinned Host retry command against the bmic A1 descriptor lookup')
+    p.add_argument('--livemic-peer-schedule', action='store_true',
+                   help='audit the stock pre-connect peer registration and signed cache routes')
     args = p.parse_args()
     try:
         names = ('bmic','standard','xts') if args.include_xts else ('bmic','standard')
@@ -804,6 +897,16 @@ def main():
             if sha(bmic) != HI3372_CONTROLLER_PIN:
                 raise ValueError('unexpected bmic image for ACB offset audit')
             report['bmic_acb_offset_dispatch'] = inspect_bmic_acb_offset(MappedImage(bmic))
+        if args.bmic_acb_event_dispatch:
+            bmic = Path(profiles['bmic']['image']).read_bytes()
+            if sha(bmic) != HI3372_CONTROLLER_PIN:
+                raise ValueError('unexpected bmic image for ACB event audit')
+            report['bmic_acb_event_dispatch'] = audit_bmic_acb_event_control(args.sdk_root.resolve(), MappedImage(bmic))
+        if args.livemic_peer_schedule:
+            bmic = Path(profiles['bmic']['image']).read_bytes()
+            if sha(bmic) != HI3372_CONTROLLER_PIN:
+                raise ValueError('unexpected bmic image for peer schedule audit')
+            report['livemic_peer_schedule'] = audit_livemic_peer_schedule(args.sdk_root.resolve(), MappedImage(bmic))
         if args.feature_snapshot:
             bmic = Path(profiles['bmic']['image']).read_bytes()
             runtime = compare_feature_snapshot(args.feature_snapshot, bmic)

@@ -323,6 +323,7 @@ def collect(fd, raw, wait):
 def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
     log = out / {'boot': 'normal-restart.log', 'offset-boot-trace': 'offset-boot-trace.log',
                  'schedule-boot-trace': 'schedule-boot-trace.log',
+                 'schedule-parent-boot-trace': 'schedule-parent-boot-trace.log',
                  'retired': 'records.log', 'offset-ipc': 'records.log'}[stage]
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
@@ -757,6 +758,10 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     if vendor_schedule:
         state['vendor_schedule_observation'] = True
     prior, raw = bytearray(), bytearray()
+    trace_parent = (vendor_schedule and (json.loads((trial/'plan.json').read_text())
+                                        .get('vendor_schedule_parent') is True))
+    if trace_parent:
+        state['vendor_schedule_parent_observation'] = True
     try:
         with p2_port() as fd:
             armed = time.monotonic_ns()
@@ -770,7 +775,13 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             accept_marker(announced, armed, seen)
             state.update(marker=announced, marker_seen_ns=seen, pmu_launch_ns=time.monotonic_ns())
             phase_trial = layout == STOCK_ACB_PHASE_LAYOUT
-            stage = 'schedule-boot-trace' if vendor_schedule else 'offset-boot-trace' if phase_trial else 'boot'
+            stage = 'boot'
+            if trace_parent:
+                stage = 'schedule-parent-boot-trace'
+            elif vendor_schedule:
+                stage = 'schedule-boot-trace'
+            elif phase_trial:
+                stage = 'offset-boot-trace'
             with run_debug(out, stage, layout, bcpu_status_window=bcpu_status_window) as proc:
                 end = time.monotonic() + 30
                 while time.monotonic() < end:
