@@ -109,23 +109,32 @@ def read_observation(raw):
                 readback_failed='READBACK_FAILED=1' in lines, full_acceptance=False)
 
 
-def capture_plan(build, samples, interval_ms, *, cpup=False):
+def capture_plan(build, samples, interval_ms, *, cpup=False, scheduler=False):
     """Resolve the same ELF, symbols and batch used by a live observation."""
     cpup_reads = ()
+    if scheduler and not cpup:
+        raise ValueError('scheduler sampling requires CPUP and watchdog anchors')
     if cpup:
-        digest, symbols = pinned_symbols(build, extra_sizes=cpup_progress.SYMBOL_SIZES)
+        sizes = cpup_progress.SYMBOL_SIZES
+        if scheduler:
+            sizes = {**sizes, **cpup_progress.SCHEDULER_SYMBOL_SIZES}
+        digest, symbols = pinned_symbols(build, extra_sizes=sizes)
         if digest not in cpup_progress.AUDITED_ELFS:
             raise ValueError('CPUP layout has not been audited for this ELF')
         cpup_reads = cpup_progress.read_commands(symbols)
+        if scheduler:
+            if digest not in cpup_progress.AUDITED_SCHEDULER_ELFS:
+                raise ValueError('scheduler layout has not been audited for this ELF')
+            cpup_reads = cpup_progress.scheduler_commands(symbols) + cpup_reads
     else:
         digest, symbols = pinned_symbols(build)
     return digest, symbols, sample_commands(symbols, samples, interval_ms, cpup_commands=cpup_reads)
 
 
-def capture(serial, build, out, samples, interval_ms, *, cpup=False):
+def capture(serial, build, out, samples, interval_ms, *, cpup=False, scheduler=False):
     if serial not in AUDIO_PAIR or not out.is_relative_to(ROOT / 'artifacts'):
         raise ValueError('expected an authorized audio board and artifacts output')
-    digest, symbols, reads = capture_plan(build, samples, interval_ms, cpup=cpup)
+    digest, symbols, reads = capture_plan(build, samples, interval_ms, cpup=cpup, scheduler=scheduler)
     out.mkdir()
     command = ap1_read_command(serial, {}, out, read_commands=reads)
     with (out / 'openocd.log').open('wb') as log:
@@ -134,6 +143,8 @@ def capture(serial, build, out, samples, interval_ms, *, cpup=False):
     report = read_observation(raw.decode(errors='replace'))
     if cpup:
         report['cpup'] = cpup_progress.observations(raw.decode(errors='replace'), report['samples'])
+    if scheduler:
+        report['scheduler'] = cpup_progress.scheduler_observations(raw.decode(errors='replace'), report['samples'])
     count = len(report['samples']) + len(report['gaps'])
     report.update(serial=serial, elf_sha256=digest, symbols=symbols, command=command, exit=result.returncode,
                   raw_sha256=hashlib.sha256(raw).hexdigest(), scheduled_samples=samples, interval_ms=interval_ms,
@@ -152,16 +163,20 @@ def main():
     parser.add_argument('--samples', type=int, default=8)
     parser.add_argument('--interval-ms', type=int, default=250)
     parser.add_argument('--cpup', action='store_true', help='read completed LiteOS task intervals on an audited long-flow build')
+    parser.add_argument('--scheduler', action='store_true', help='also sample ready priorities and task states with --cpup')
     parser.add_argument('--check-build', action='store_true', help='verify the requested observation offline before hardware deployment')
     args = parser.parse_args()
     if args.check_build:
         try:
-            digest, symbols, _ = capture_plan(args.build.resolve(), args.samples, args.interval_ms, cpup=args.cpup)
+            digest, symbols, _ = capture_plan(args.build.resolve(), args.samples, args.interval_ms,
+                                              cpup=args.cpup, scheduler=args.scheduler)
         except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as error:
             parser.exit(1, f'{error}\n')
-        print(json.dumps(dict(elf_sha256=digest, symbols=symbols, cpup=args.cpup, hardware_access=False)))
+        print(json.dumps(dict(elf_sha256=digest, symbols=symbols, cpup=args.cpup, scheduler=args.scheduler,
+                              hardware_access=False)))
         return 0
-    report = capture(args.serial, args.build.resolve(), args.out.resolve(), args.samples, args.interval_ms, cpup=args.cpup)
+    report = capture(args.serial, args.build.resolve(), args.out.resolve(), args.samples, args.interval_ms,
+                     cpup=args.cpup, scheduler=args.scheduler)
     return 0 if report['complete'] and not report['gaps'] else 1
 
 

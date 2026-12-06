@@ -88,6 +88,42 @@ class WatchdogProgressTest(unittest.TestCase):
         self.assertTrue(points[0]['valid'])
         self.assertEqual(points[0]['task_cycles'],{2:2,11:20,12:78})
 
+    def test_scheduler_requires_audited_task_layout_and_cpup(self):
+        sizes = PROGRESS | cpup_progress.SYMBOL_SIZES | cpup_progress.SCHEDULER_SYMBOL_SIZES
+        symbols = {name: (0xa20000 + i * 4096, size // 4) for i, (name, size) in enumerate(sizes.items())}
+        build = Path('fixture')
+        with self.assertRaisesRegex(ValueError, 'requires CPUP'):
+            capture_plan(build, 8, 250, scheduler=True)
+        cpup_only = next(iter(cpup_progress.AUDITED_ELFS - cpup_progress.AUDITED_SCHEDULER_ELFS))
+        with patch('watchdog_progress.pinned_symbols', return_value=(cpup_only, symbols)):
+            with self.assertRaisesRegex(ValueError, 'scheduler layout'):
+                capture_plan(build, 8, 250, cpup=True, scheduler=True)
+        audited = next(iter(cpup_progress.AUDITED_SCHEDULER_ELFS))
+        with patch('watchdog_progress.pinned_symbols', return_value=(audited, symbols)):
+            reads = '\n'.join(capture_plan(build, 8, 250, cpup=True, scheduler=True)[2])
+        self.assertIn('selected TCB outside live task table', reads)
+        self.assertIn('scheduler state changed', reads)
+        self.assertIn('SCHED_POINT', reads)
+        self.assertIn('CPUP_POINT', reads)
+
+    def test_scheduler_keeps_gaps_and_rejects_incoherent_samples(self):
+        raw = '\n'.join((
+            row(0, 0xffffffe0, 0xfffffff0),
+            'SCHED_POINT 0|0xfffffff8|0x7|0x2|0xb|0x100001|0x1|0x1f0004 0xa0010 0xb0004 0xa0010',
+            row(1, 30, 32), row(2, 33, 34), row(3, 34, 35), row(4, 35, 36),
+            'SCHED_GAP 4|scheduler state changed'))
+        anchors = read_observation(raw)['samples']
+        report = cpup_progress.scheduler_observations(raw, anchors)
+        point, = report['points']
+        self.assertTrue(point['valid'])
+        self.assertEqual((point['read_ticks'], point['highest_ready_priority'], point['irq_nesting']), (15, 11, 1))
+        self.assertEqual(point['states']['relay'], dict(status=16, priority=10, flags=['running']))
+        self.assertEqual(report['gaps'], [dict(index=4, error='scheduler state changed')])
+        torn = raw.replace('0xb0004 0xa0010', '0xb0004 0xa0004')
+        self.assertFalse(cpup_progress.scheduler_observations(torn, anchors)['points'][0]['valid'])
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            cpup_progress.scheduler_observations(raw + '\nSCHED_GAP 0|duplicate', anchors)
+
 
 if __name__ == '__main__':
     unittest.main()

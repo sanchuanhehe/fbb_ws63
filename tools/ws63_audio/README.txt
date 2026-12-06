@@ -9837,6 +9837,16 @@ interval source is the LiteOS tick timer, and these builds account IRQ time
 under the scheduled task. Treat percentages as accounted time, with the
 base watchdog trace retained independently.
 
+On the two audited retired-output-pacing ELFs, add --cpup --scheduler to
+sample the selected kernel task, ready-priority bitmap, IRQ nesting and
+Idle, relay and Host status and priority. Run --check-build with the same
+options first. The tool checks the live task array, task limit and selected
+TCB identity, brackets reads with repeated scheduler state and local RTC,
+and keeps changed or inconsistent snapshots separate. The scheduler output
+is sampled state. It provides neither an IRQ-time total nor a continuous
+record of runnable tasks. The additional reads use the same read-only AP1
+capture and perform no reset or application write.
+
 For the retained secure BODY profile above, add --pcm-source-timer to arm
 the absolute source and the Host RX/sink deadlines independently on two
 leases from the existing timer1 pool. The build needs the same local SDK

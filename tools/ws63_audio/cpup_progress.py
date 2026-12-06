@@ -12,14 +12,104 @@ AUDITED_ELFS = frozenset((
     '0afd5deb6643871139b7bccd573e5fb853a523db368edd8b3eb788e71f24877a',
     '047d3add7bc5597548e188d5e311458f755d181525ec60b6b94b01b015c162c1',
     '97b34c42b3db07e44fd28f167a4e944ff167d1fbaac54636086fd76b7208afc5',
+    '6e472efa06becd1ec4a4579d2204e2af917bd46a02bb3079541ad6b8bed7d97c',
+    '97684037639876c272b0fa4bea2c3d126fc3bbaf10705ced505116746eb5eee5',
+))
+AUDITED_SCHEDULER_ELFS = frozenset((
+    '6e472efa06becd1ec4a4579d2204e2af917bd46a02bb3079541ad6b8bed7d97c',
+    '97684037639876c272b0fa4bea2c3d126fc3bbaf10705ced505116746eb5eee5',
 ))
 SYMBOL_SIZES = dict(g_cpup=4, g_hisPos=2, g_cpuHistoryTime=88, g_coreCpup=16,
                     g_percpu=48, g_intCount=4, g_wdt_kick_callback=4)
+SCHEDULER_SYMBOL_SIZES = dict(g_taskCBArray=29 * 108, g_osTaskCBArray=4,
+                              g_priQueueBitmap=4, g_newTask=4, g_taskMaxNum=4)
 TASKS = 28
 RING = 11
 # Recheck these task IDs against the same run's UART before attributing them.
 RELAY_TASK = 11
 HOST_TASK = 12
+TASK_FLAGS = {1: 'unused', 2: 'suspended', 4: 'ready', 8: 'pending',
+              16: 'running', 32: 'delayed', 64: 'timeout', 128: 'timed_pending'}
+
+
+def scheduler_commands(symbols):
+    """Observe selected TCB and ready priorities, with no target-side code."""
+    def read(name, offset=0):
+        return f'[read_memory {symbols[name][0]+offset:#x} 32 1]'
+
+    array, selected, irq = read('g_osTaskCBArray'), read('g_newTask'), read('g_intCount')
+    ready, idle = read('g_priQueueBitmap'), read('g_percpu', 28)
+    return [
+        'if {$i % 4 == 0} {',
+        'if {[catch {',
+        'set begin [read_memory 0x4000501c 32 1]',
+        f'set array {array}',
+        f'set max_tasks {read("g_taskMaxNum")}',
+        f'set selected {selected}',
+        f'set ready {ready}',
+        f'set irq {irq}',
+        f'set idle {idle}',
+        f'if {{$array != {symbols["g_taskCBArray"][0]:#x} || $max_tasks != {TASKS}}} {{error "task table not initialized"}}',
+        'set displacement [expr {$selected - $array}]',
+        'if {$displacement < 0 || $displacement % 108 || $displacement / 108 >= $max_tasks} {error "selected TCB outside live task table"}',
+        f'if {{$idle >= $max_tasks || $idle == {RELAY_TASK} || $idle == {HOST_TASK}}} {{error "invalid Idle task ID"}}',
+        'set selected_id [expr {$displacement / 108}]',
+        'if {[read_memory [expr {$selected + 20}] 32 1] != $selected_id} {error "selected task ID mismatch"}',
+        'set states {}',
+        f'foreach task [list $idle {RELAY_TASK} {HOST_TASK} $selected_id] {{',
+        'lappend states [read_memory [expr {$array + 108*$task + 4}] 32 1]',
+        '}',
+        f'if {{{selected} != $selected || {ready} != $ready || {irq} != $irq || {idle} != $idle || {array} != $array}} {{error "scheduler state changed"}}',
+        'set end [read_memory 0x4000501c 32 1]',
+        '} scheduler_error]} {',
+        'echo "SCHED_GAP $i|$scheduler_error"',
+        '} else {',
+        'echo "SCHED_POINT $i|$begin|$end|$idle|$selected_id|$ready|$irq|$states"',
+        '}',
+        '}',
+    ]
+
+
+def scheduler_observations(raw, watchdog_samples):
+    """Keep selection, ready bitmap and IRQ nesting as bounded observations."""
+    watchdog = {sample['index']: sample for sample in watchdog_samples}
+    points, gaps, seen = [], [], set()
+    for line in raw.splitlines():
+        if not line.startswith(('SCHED_POINT ', 'SCHED_GAP ')):
+            continue
+        tag, fields = line.split(' ', maxsplit=1)
+        index, fields = fields.split('|', maxsplit=1)
+        index = int(index)
+        if index not in watchdog or index in seen or index % 4:
+            raise ValueError('scheduler sample missing, duplicate or out of scope')
+        seen.add(index)
+        if tag == 'SCHED_GAP':
+            gaps.append(dict(index=index, error=fields))
+            continue
+        begin, end, idle, selected, ready, irq, states = fields.split('|')
+        begin, end, idle, selected, ready, irq = (
+            int(field, 0) for field in (begin, end, idle, selected, ready, irq))
+        states = states.split()
+        if (len(states) != 4 or any(not re.fullmatch(r'0x[0-9a-fA-F]{1,8}', word) for word in states)
+                or not 0 <= selected < TASKS or not 0 <= idle < TASKS or idle in (RELAY_TASK, HOST_TASK)
+                or any(not 0 <= value < 2**32 for value in (begin, end, ready, irq))):
+            raise ValueError('invalid scheduler sample structure')
+        words = [int(word, 16) for word in states]
+        read_ticks = (end - begin) & 0xffffffff
+        offset = (begin - watchdog[index]['after']) & 0xffffffff
+        same_task_rows = [word for task, word in zip((idle, RELAY_TASK, HOST_TASK), words[:3], strict=True)
+                          if task == selected]
+        valid = (read_ticks < 8192 and offset + read_ticks < 8192
+                 and all(word >> 16 < 32 for word in words)
+                 and all(word == words[-1] for word in same_task_rows))
+        decoded = [dict(status=word & 0xffff, priority=word >> 16,
+                        flags=[name for bit, name in TASK_FLAGS.items() if word & bit]) for word in words]
+        points.append(dict(index=index, read_ticks=read_ticks, watchdog_offset_ticks=offset,
+                           selected_task=selected, idle_task=idle, irq_nesting=irq, ready_bitmap=ready,
+                           highest_ready_priority=32-ready.bit_length() if ready else None,
+                           states=dict(zip(('idle', 'relay', 'host', 'selected'), decoded, strict=True)), valid=valid))
+    return dict(points=points, gaps=gaps,
+                scope='sequential and bracketed task selection, ready priorities and nesting; no independent IRQ time')
 
 
 def read_commands(symbols):
