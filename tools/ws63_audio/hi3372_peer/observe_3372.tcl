@@ -35,6 +35,11 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
     set crc_init [expr {$::env(PEER_STAGE) eq "crc-init-boot-trace"}]
     set first_event [expr {$::env(PEER_STAGE) eq "first-iob-event-boot-trace"}]
     stock_b2_schedule_boot_trace 1 [expr {!$crc_init && !$first_event}] $crc_init $first_event
+} elseif {$::env(PEER_STAGE) eq "vendor-b0-t-boot-trace" && $::env(PEER_LAYOUT) eq "native-incoming-open"} {
+    set dir [file dirname [info script]]
+    source [file join $dir stock_acb_offset_trace.tcl]
+    source [file join $dir stock_b0_response_trace.tcl]
+    stock_b0_t_boot_trace
 } elseif {$::env(PEER_STAGE) eq "boot"} {
     set result [hi3372_chip_reset run]
     echo "PMU=$result"
@@ -182,6 +187,10 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
             dump_image [file join $::env(READOUT) native-group.bin] 0x600060f0 68
             dump_image [file join $::env(READOUT) native-controller.bin] 0x60007b70 192
         } elseif {$::env(PEER_LAYOUT) eq "native-incoming-open"} {
+            if {[file exists [file join $::env(READOUT) bt-expected-code-info.bin]]} {
+                verify_code_info acpu 0x7002d100
+                verify_code_info bt 0x7020d100
+            }
             dump_image [file join $::env(READOUT) discovery.bin] 0x6000ef58 2252
             dump_image [file join $::env(READOUT) connection.bin] 0x60006f7c 96
             dump_image [file join $::env(READOUT) services.bin] 0x600066bc 144

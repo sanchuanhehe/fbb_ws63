@@ -722,3 +722,5 @@ python3 "$p/observe_3372.py" <试验目录> <试验目录>/flash3372 \
 部署使用 `serial_flash.py --peer-announcer` 和 `observe_309.py --readback-build` 校验 309。方格沿用 `loader_download.py --from-controller-group` 和精确同窗口前任证据，`observe_3372.py` 通过原有启动和退休记录复核。部署写两块指定板的应用区并复位，观察会再次复位两板。原始步骤和冻结输入见[互通记录](../../../docs/ws63_audio/hi3372-interop.md)。B0 发布序号、ACK 和租约退休在终态任务日志输出，B1 使用同一受保护父链的原生入口记录。无媒体源和 E310 IQ。
 
 `python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py <试验目录>` 读取此次冻结控制轮的两端记录。分别报告实际原厂 ACK、租约释放、B1 原生入口收包及父连接退休；按受保护父代次、角色、对端地址及组／标签匹配 B1。它不操作设备，未匹配结果保留原始入口行。
+
+`observe_3372.py <新试验目录> <安装回执>/flash3372 --service-elf <已核验ELF> --announcer-trial <309安装回执目录> --trace-vendor-b0-t` 在固定一轮、零媒体的反向对照里，透过 AP2 观察方格原厂 B0 入口、缓存及实际后续队列提交点。它需要独占方格 P2/HSLink、已验证的镜像和 `plan.json`，会复位并短暂停核。输出包括每次断点命中或超时、清理及两种 live code info 的指纹。伴随的 309 观察照原流程复位，两个观察器均不写 Flash。判读使用上面的 `compare_native_parent.py`。

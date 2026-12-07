@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
+                                   inspect_fangge_b0_trace,
                                    inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0, inspect_vendor_context,
                                    inspect_vendor_crc_init, inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
@@ -17,6 +18,30 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_fangge_b0_trace_requires_same_packet_parent_and_cleanup(self):
+        pdu=bytearray(60)
+        pdu[:6]=bytes.fromhex('b00038000801')
+        pdu[9:15]=bytes.fromhex('452301')*2
+        pdu[23:31]=bytes.fromhex('21436587')*2
+        pdu[33]=1
+        b0=dict(publication=[dict(group='8',label='1',pid='012345',crc_seed='87654321')],native_ack=True)
+        cleanup=b'OFFSET_TRACE cleanup=running\nPEER_STAGE_OK=vendor-b0-t-boot-trace\n'
+        arm=b'B0_T_TRACE armed=entry\n'
+        stops=(f'B0_T_ENTRY pc=0x58f68 object=0x00010004 parent_le=0200 pdu={pdu.hex()} halt_ms=94\n'
+               f'B0_T_TRACE armed=cache\nB0_T_CACHE pc=0x58ff6 env=0x00014000 buffer=0x00016000 '
+               f'pdu={pdu.hex()} halt_ms=83\nB0_T_TRACE armed=followup\nB0_T_FOLLOWUP pc=0x58d54 '
+               f'destination=0x007e0002 event=0x00030061 body_length=40 body_prefix=00000200ff0008010000 halt_ms=38\n').encode()
+        proven=inspect_fangge_b0_trace(arm+stops+cleanup,b0)
+        self.assertTrue(proven['dispatch'] and proven['cache'] and proven['followup'])
+        self.assertFalse(proven['rf_proven'])
+        for field in (b'0x007e0002',b'cleanup=running',b'armed=cache'):
+            with self.subTest(field=field):
+                self.assertFalse(inspect_fangge_b0_trace((arm+stops+cleanup).replace(field,b'changed'),b0)['followup'])
+        timed=arm+b'B0_T_TRACE timed_out=entry\n'+cleanup
+        self.assertEqual(inspect_fangge_b0_trace(timed,b0)['outcome'],'b0_dispatch_unobserved_after_native_ack')
+        self.assertEqual(inspect_fangge_b0_trace(timed,dict(b0,native_ack=False))['outcome'],
+                         'b0_trace_not_exercised_no_native_ack')
+
     def test_reverse_vendor_b0_separates_native_ack_from_protected_b1(self):
         peer='eeef339b8d5c'
         pdu=(bytes((0xb1,0,70,0,8,1))+bytes(68)).hex()

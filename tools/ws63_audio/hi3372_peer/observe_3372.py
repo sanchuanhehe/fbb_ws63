@@ -12,6 +12,7 @@ import time
 
 from observe_309 import ROOT, verified_announcer
 from audit_radio_reference import HI3372_CONTROLLER_PIN
+from coupler_rf import FANGGE_VENDOR_B0_REVERSE_PAIR
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
 from read_record import decode as decode_discovery
@@ -347,6 +348,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
                  'peer-phase-boot-trace': 'peer-phase-boot-trace.log',
                  'crc-init-boot-trace': 'crc-init-boot-trace.log',
                  'first-iob-event-boot-trace': 'first-iob-event-boot-trace.log',
+                 'vendor-b0-t-boot-trace': 'vendor-b0-t-boot-trace.log',
                  'retired': 'records.log', 'offset-ipc': 'records.log'}[stage]
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
@@ -761,7 +763,7 @@ def observe_local_features(trial, proof, elf, output=None):
 
 
 def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=None, *, bcpu_status_window=False,
-            vendor_schedule=False):
+            vendor_schedule=False, vendor_b0_t=False):
     if not trial.is_relative_to(ARTIFACTS):
         raise ValueError('expected existing trial under artifacts/ws63-audio')
     marker = trial / 'observe/announce-request.json'
@@ -771,6 +773,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         raise ValueError('BCPU status window requires a frozen two-board control run')
     if vendor_schedule and (boot_check or not service_elf or bcpu_status_window):
         raise ValueError('vendor schedule trace requires the paired stock offset control')
+    if vendor_b0_t and (boot_check or not service_elf or not announcer_trial or bcpu_status_window or vendor_schedule):
+        raise ValueError('B0 T trace requires an isolated paired reverse control run')
     if Path('/sys/bus/usb/devices/1-2.1.3.1/serial').read_text().strip() != PROBE:
         raise ValueError('incorrect or missing FangGe HSLink')
     trace_parent = trace_peer_phase = trace_crc_init = trace_first_event = False
@@ -825,6 +829,12 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                             json.loads((trial/'plan.json').read_text()).get('ws63_trial') != announcer_trial.name):
         raise ValueError('309 deployment must match this frozen trial')
     identity = verified_announcer(announcer_trial or trial)
+    if vendor_b0_t:
+        plan = json.loads((trial/'plan.json').read_text())
+        if (plan.get('vendor_b0_t') is not True or signed != NATIVE_INCOMING_PAIR_OWNER_SIGNED or
+                (identity['image'], identity['package_sha256']) != FANGGE_VENDOR_B0_REVERSE_PAIR or
+                (plan.get('rounds'), plan.get('retry'), plan.get('source_seconds'), plan.get('rf_samples')) != (1, 0, 0, 0)):
+            raise ValueError('B0 T trace requires the pinned one-round zero-media pair')
     out = trial / 'observed-3372'
     out.mkdir(mode=0o700)
     state = dict(serial=PROBE, paired_ws63=identity, ws63_deployment=str(announcer_trial or trial),
@@ -844,6 +854,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         state['vendor_crc_init_observation'] = True
     if trace_first_event:
         state['vendor_first_iob_event_observation'] = True
+    if vendor_b0_t:
+        state['vendor_b0_t_observation'] = True
     try:
         with p2_port() as fd:
             armed = time.monotonic_ns()
@@ -858,7 +870,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             state.update(marker=announced, marker_seen_ns=seen, pmu_launch_ns=time.monotonic_ns())
             phase_trial = layout in STOCK_PHASE_LAYOUTS
             stage = 'boot'
-            if trace_first_event:
+            if vendor_b0_t:
+                stage = 'vendor-b0-t-boot-trace'
+            elif trace_first_event:
                 stage = 'first-iob-event-boot-trace'
             elif trace_crc_init:
                 stage = 'crc-init-boot-trace'
@@ -875,15 +889,17 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                 while time.monotonic() < end:
                     collect(fd, raw, min(0.2, end - time.monotonic()))
                 state['boot_exit'] = proc.wait(timeout=5)
-            trace_path = out / (f'{stage}.log' if phase_trial else 'normal-restart.log')
+            trace_path = out / (f'{stage}.log' if phase_trial or vendor_b0_t else 'normal-restart.log')
             trace = trace_path.read_bytes()
             if phase_trial:
                 trace_key = 'schedule_boot_trace_sha256' if vendor_schedule else 'offset_boot_trace_sha256'
                 state[trace_key] = hashlib.sha256(trace).hexdigest()
+            if vendor_b0_t:
+                state['vendor_b0_t_trace_sha256'] = hashlib.sha256(trace).hexdigest()
             if state['boot_exit'] or f'PEER_STAGE_OK={stage}' not in trace.decode(errors='replace').splitlines():
                 raise RuntimeError('normal PMU boot not confirmed')
         state['record_capture_ns'] = time.monotonic_ns()
-        hashes = (collect_identified_records(out, layout, proof) if layout in STOCK_ACB_LAYOUTS
+        hashes = (collect_identified_records(out, layout, proof) if layout in STOCK_ACB_LAYOUTS or vendor_b0_t
                   else collect_records(out, layout))
         state.update(hashes, snapshot_exit=0)
     except Exception as exc:
@@ -906,6 +922,8 @@ if __name__ == '__main__':
                         help='sample AP2 status after normal boot during a frozen two-board control run')
     parser.add_argument('--trace-vendor-schedule', action='store_true',
                         help='observe one stock B2 primary search in the pinned paired phase control')
+    parser.add_argument('--trace-vendor-b0-t', action='store_true',
+                        help='observe B0 dispatch, cache and follow-up on the pinned FangGe T using AP2')
     parser.add_argument('--local-features', action='store_true', help='read the installed standalone 0x0403 snapshot')
     parser.add_argument('--snapshot-out', type=Path, help='new directory for --local-features repeat read')
     args = parser.parse_args()
@@ -916,11 +934,12 @@ if __name__ == '__main__':
         parser.error('--trace-vendor-schedule requires the paired release and its ELF with no other boot trace')
     if args.local_features:
         if (args.service_elf is None or args.boot_check or args.announcer_trial or
-                args.bcpu_status_window or args.trace_vendor_schedule):
+                args.bcpu_status_window or args.trace_vendor_schedule or args.trace_vendor_b0_t):
             parser.error('--local-features requires only the matching --service-elf')
         output = args.snapshot_out.resolve() if args.snapshot_out else None
         raise SystemExit(0 if observe_local_features(args.trial.resolve(), args.proof.resolve(),
                                                      args.service_elf, output) else 1)
     observe(args.trial.resolve(), args.proof.resolve(), args.service_elf, args.boot_check,
             args.announcer_trial.resolve() if args.announcer_trial else None,
-            bcpu_status_window=args.bcpu_status_window, vendor_schedule=args.trace_vendor_schedule)
+            bcpu_status_window=args.bcpu_status_window, vendor_schedule=args.trace_vendor_schedule,
+            vendor_b0_t=args.trace_vendor_b0_t)

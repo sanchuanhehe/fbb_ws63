@@ -440,6 +440,61 @@ def inspect_reverse_vendor_b0(uart, parent, peer, configuration):
     return result
 
 
+def inspect_fangge_b0_trace(trace, b0):
+    """Attribute debug witnesses without treating a stop window as RF evidence."""
+    lines = trace.decode(errors='replace').splitlines()
+    stages = ('entry', 'cache', 'followup')
+    armed = [line.removeprefix('B0_T_TRACE armed=') for line in lines if line.startswith('B0_T_TRACE armed=')]
+    timed_out = [line.removeprefix('B0_T_TRACE timed_out=') for line in lines
+                 if line.startswith('B0_T_TRACE timed_out=')]
+    result = dict(outcome='b0_trace_unverified', dispatch=False, cache=False, followup=False,
+                  armed=armed, timed_out=timed_out, rf_proven=False)
+    if (lines.count('PEER_STAGE_OK=vendor-b0-t-boot-trace') != 1 or
+            lines.count('OFFSET_TRACE cleanup=running') != 1 or armed != list(stages[:len(armed)]) or
+            not armed or timed_out not in ([], armed[-1:])):
+        return result
+    if len(b0['publication']) != 1 or not b0['native_ack']:
+        return dict(result, outcome='b0_trace_not_exercised_no_native_ack')
+    report = b0['publication'][0]
+
+    def rows(pattern):
+        return [m for line in lines if (m := re.fullmatch(pattern, line))]
+
+    entries = rows(r'B0_T_ENTRY pc=0x58f68 object=0x[0-9a-f]{8} parent_le=([0-9a-f]{4}) pdu=([0-9a-f]{120}) halt_ms=(\d+)')
+    caches = rows(r'B0_T_CACHE pc=0x58ff6 env=0x[0-9a-f]{8} buffer=0x[0-9a-f]{8} pdu=([0-9a-f]{120}) halt_ms=(\d+)')
+    followups = rows(r'B0_T_FOLLOWUP pc=0x58d54 destination=(0x[0-9a-f]{8}) event=0x00030061 body_length=(\d+) body_prefix=([0-9a-f]{20}) halt_ms=(\d+)')
+    expected = len(armed) - len(timed_out)
+    if [len(found) for found in (entries, caches, followups)] != [int(i < expected) for i in range(3)]:
+        return result
+    if not entries:
+        return dict(result, outcome='b0_dispatch_unobserved_after_native_ack')
+    parent, packet, halt = entries[0].groups()
+    pdu = bytes.fromhex(packet)
+    group = bytes((int(report['group']), int(report['label'])))
+    pid = int(report['pid'], 16).to_bytes(3, 'little')
+    crc = int(report['crc_seed'], 16).to_bytes(4, 'little')
+    if (pdu[:6] != b'\xb0\0\x38\0'+group or pdu[9:15] != pid*2 or
+            pdu[23:31] != crc*2 or pdu[33] != 1):
+        return dict(result, outcome='b0_dispatch_identity_mismatch')
+    result.update(dispatch=True, parent_le=parent, pdu=packet, halt_ms=dict(entry=int(halt)),
+                  outcome='b0_cache_unobserved')
+    if not caches:
+        return result
+    if caches[0][1] != packet:
+        return dict(result, outcome='b0_cache_bytes_mismatch')
+    result['halt_ms']['cache'] = int(caches[0][2])
+    result.update(cache=True, outcome='b0_followup_unobserved')
+    if not followups:
+        return result
+    destination, length, body, elapsed = followups[0].groups()
+    prefix = bytes.fromhex(body)
+    if (int(destination,16) != (0x7e0000 | int.from_bytes(bytes.fromhex(parent),'little')) or
+            not 10 <= int(length) <= 52 or prefix[0] or prefix[2:4].hex() != parent or prefix[6:8] != group):
+        return dict(result, outcome='b0_followup_identity_mismatch')
+    result['halt_ms']['followup'] = int(elapsed)
+    return dict(result, followup=True, outcome='b0_cache_and_followup_confirmed')
+
+
 def review_incoming(trial, plan):
     fangge = trial/'observed-3372'
     ws63 = trial/'observe'
@@ -489,6 +544,15 @@ def review_incoming(trial, plan):
                          snapshot.get('role') == 0 and snapshot.get('protection') == 0xf00 and
                          fangge_parent.get('role_rc') == 0 and fangge_parent.get('role') == 1 and
                          b0.get('confirmed') and auth.get('confirmed') and audio['confirmed'])
+        if plan.get('vendor_b0_t') is True:
+            observation = json.loads((fangge/'result.json').read_text())
+            trace = (fangge/'vendor-b0-t-boot-trace.log').read_bytes()
+            if (observation.get('vendor_b0_t_observation') is not True or
+                    observation.get('vendor_b0_t_trace_sha256') != sha(trace) or observation.get('boot_exit') != 0 or
+                    observation.get('snapshot_exit') != 0 or
+                    not all(observation.get(key + '_live_code_info_sha256') for key in ('acpu','bt'))):
+                raise ValueError('unverified B0 T trace or live code fingerprint')
+            b0['t_trace'] = inspect_fangge_b0_trace(trace,b0)
         return dict(confirmed=protected, outcome=b0['outcome'] if not b0['confirmed'] or protected else
                     'b0_b1_parent_lifetime_unverified', **configuration, parent=parent, auth=auth, security=security,
                     vendor_b0=b0, fangge_parent=fangge_parent, channel=channel, member=member, incoming=incoming,
