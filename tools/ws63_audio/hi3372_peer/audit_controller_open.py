@@ -1031,6 +1031,30 @@ def inspect_bmic_vendor_envelope(image, descriptors, pre_descriptors):
                         normalized_length_byte=7, normalization_store=0x34b98))
 
 
+def inspect_bmic_long_b2_compose(image, symbols):
+    """Verify construction of the map-bearing long B2, before native enqueue."""
+    witnesses = {
+        0x6aea0: 'efe0dfd819cd13054002ef50e20f25cd9305400293064002b5284e85a6851d3f19a8',
+        0x6af34: '0146aa846fc0a120',
+        0x6adf4: ('c098ef02406693071002ef020064bca1a21198a1ae87ab76d54cb45213d406015b83d740a0a313d486'
+                  '01a182a0b394b303064602a38ec7fe0306754f238fc7fe0306454fa38fc7fe2300e55003463550d4231d'
+                  '8a93f6860fd18ed4a311c2a0981384b50013060576a945a94622851934228580986fb0ec90'),
+        0x6aed6: 'b705450056852686c18defc00620',
+    }
+    for address, expected in witnesses.items():
+        encoding = bytes.fromhex(expected)
+        if image.read(address, len(encoding)) != encoding:
+            raise ValueError(f'unverified bmic B2 constructor at {address:#x}')
+    if not re.search(rb'^-Wl,--defsym,memset_s=0x00087142$', symbols, re.M):
+        raise ValueError('unexpected bmic B2 zeroing symbol')
+    return dict(opcode=0xb2, encoded_bytes=36, length_offset=2, declared_bytes=33,
+                allocate=0x6aeaa, zero=0x6af34, zero_rom=0x87142, constructor=0x6adf4,
+                group_offset=3, label_offset=4, slot_offset=5, instant=dict(offset=6, bytes=4),
+                channel_selector=dict(offset=10, mask=7, explicit_map_value=0),
+                explicit_map=dict(offset=11, bytes=10, normalize=0x35f76),
+                zero_tail=dict(offset=21, bytes=15), submit=0x6aee0, tx_rom=0xd70e0)
+
+
 def inspect_ws63_vendor_baseline(elf):
     """Check the fixed native ACB composer in the deployed 309 comparison."""
     pin = '8ed4d0d05a70645124d66b18515129d8388acaeab79c21058c1aed301f0d2760'
@@ -1101,6 +1125,8 @@ def main():
                    help='check the pinned Host retry command against the bmic A1 descriptor lookup')
     p.add_argument('--bmic-b0-host-report', action='store_true',
                    help='join the stock B0 Controller event to its Host ISO label-report callback')
+    p.add_argument('--bmic-long-b2-compose', action='store_true',
+                   help='verify the stock 36-byte B2 constructor, zeroed tail and native handoff')
     p.add_argument('--livemic-peer-schedule', action='store_true',
                    help='audit the stock pre-connect peer registration and signed cache routes')
     p.add_argument('--ws63-vendor-tx-elf', type=Path,
@@ -1130,6 +1156,12 @@ def main():
             if sha(bmic) != HI3372_CONTROLLER_PIN or sha(symbols) != PROFILES['bmic'][3]:
                 raise ValueError('unexpected bmic image or ROM symbols for B0 Host audit')
             report['bmic_b0_host_report'] = audit_bmic_b0_host_report(args.sdk_root.resolve(), MappedImage(bmic), symbols)
+        if args.bmic_long_b2_compose:
+            bmic = Path(profiles['bmic']['image']).read_bytes()
+            symbols = Path(profiles['bmic']['rom_symbols']).read_bytes()
+            if sha(bmic) != HI3372_CONTROLLER_PIN or sha(symbols) != PROFILES['bmic'][3]:
+                raise ValueError('unexpected bmic image or ROM symbols for long B2 constructor')
+            report['bmic_long_b2_compose'] = inspect_bmic_long_b2_compose(MappedImage(bmic), symbols)
         if args.livemic_peer_schedule:
             bmic = Path(profiles['bmic']['image']).read_bytes()
             if sha(bmic) != HI3372_CONTROLLER_PIN:

@@ -163,6 +163,34 @@ class ControllerOpenAuditTest(unittest.TestCase):
                 altered[image.file_offset(address, 1)] ^= 1
                 audit.inspect_bmic_vendor_envelope(MappedImage(altered), descriptor, pre_descriptor)
 
+    def test_stock_long_b2_witness_matches_captured_2mhz_packet(self):
+        sdk, variant, pin, symbols_pin = audit.PROFILES['bmic']
+        path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        symbols = audit.SDK / sdk / audit.ROM_SYMBOLS
+        if not path.is_file() or not symbols.is_file():
+            self.skipTest('pinned bmic firmware unavailable')
+        data, rom = path.read_bytes(), symbols.read_bytes()
+        if (audit.sha(data), audit.sha(rom)) != (pin, symbols_pin):
+            self.skipTest('pinned bmic firmware unavailable')
+        image = MappedImage(data)
+        layout = audit.inspect_bmic_long_b2_compose(image, rom)
+        # 309 protected ingress from the recorded 2 MHz stock-G trial.
+        packet = bytes.fromhex('b2002108000088d1000000feffbfbfffffffbfff3f000000000000000000000000000000')
+        self.assertEqual(len(packet), layout['encoded_bytes'])
+        self.assertEqual(packet[layout['length_offset']], layout['declared_bytes'])
+        self.assertEqual(tuple(packet[layout[field]] for field in ('group_offset','label_offset','slot_offset')),
+                         (8, 0, 0))
+        when, tail = layout['instant'], layout['zero_tail']
+        self.assertEqual(int.from_bytes(packet[when['offset']:when['offset']+when['bytes']], 'little'), 53640)
+        self.assertEqual(packet[tail['offset']:], bytes(tail['bytes']))
+        for address in (0x6aeb8, 0x6af38, 0x6ae3c, 0x6ae62, 0x6aee0):
+            with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'B2 constructor'):
+                altered = bytearray(data)
+                altered[image.file_offset(address, 1)] ^= 1
+                audit.inspect_bmic_long_b2_compose(MappedImage(altered), rom)
+        with self.assertRaisesRegex(ValueError, 'zeroing symbol'):
+            audit.inspect_bmic_long_b2_compose(image, b'')
+
     def test_pinned_bmic_radio_layout_requires_exact_instruction_witnesses(self):
         sdk, variant, pin, _ = audit.PROFILES['bmic']
         path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'

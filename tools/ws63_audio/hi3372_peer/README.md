@@ -737,3 +737,5 @@ PYTHONPATH=tools/ws63_audio python3 "$p/compare_native_parent.py" <试验目录>
 ```
 
 方格部署使用 `--from-controller-group`、已通过完整 B4 回读的 `native-incoming-b0-isolated-309` 前任及候选 ELF。正常观察沿用 `observe_3372.py … --service-elf … --announcer-trial …` 和 309 的已部署回执。30 秒控制窗口期间不设 AP2 断点，窗口结束后短暂停核核对 ACPU／BT 代码信息，再读取 `native-incoming-label.bin` 并恢复运行。观察会复位两块板；只有部署阶段写方格 ACPU 应用。离线结果的 `vendor_b0.host_label` 报告 Host 入站类型 0x0061 的次数、有界前缀和实际标签回调参数。应用回调、B1 原生入站和正式 PCM 维持各自判据。C 夹具在入站成员测试编译命令上增加 `-DHI3372_INCOMING_LABEL_OBSERVE`，同样运行六个 `incoming-*` 用例。
+
+`audit_controller_open.py --sdk-root ../hi3372 --bmic-long-b2-compose` 使用同一固定签名 BT 镜像和 ROM 符号表，输出 `bmic_long_b2_compose` 的 36 B 长包字段位置、清零范围和原厂发送边界。此模式读取本机文件，无设备操作。它只覆盖携带显式图的已核实分支。
