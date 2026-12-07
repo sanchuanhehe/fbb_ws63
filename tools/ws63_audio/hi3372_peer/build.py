@@ -31,7 +31,9 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           trace_member_hci=False, native_label_control=False, native_standard_create=False, native_incoming_control=False,
           local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
           stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
-          observe_incoming_label=False):
+          observe_incoming_label=False, incoming_member_readiness=False):
+    if incoming_member_readiness and not observe_incoming_label:
+        raise ValueError("member readiness requires the pinned incoming label observation")
     if observe_incoming_label and (not native_incoming_control or target_309_address != "026300000309"):
         raise ValueError("incoming label observation requires the isolated 309 incoming control trial")
     if native_incoming_control and (native_label_control or native_standard_create or trace_member_hci):
@@ -213,6 +215,9 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
             for source, header in (("peer_capabilities.c", "peer_capabilities.h"), ("peer_iso_group.c", "peer_iso_group.h")):
                 include = f'#include "{header}"'
                 add_at(main / source, include, '#define HI3372_INCOMING_LABEL_OBSERVE 1\n' + include)
+        if incoming_member_readiness:
+            add_at(main / "peer_configure.c", '#include "peer_configure.h"',
+                   '#define HI3372_INCOMING_MEMBER_READINESS 1\n#include "peer_configure.h"')
         libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
         original = {f.name: sha(f) for f in (libs / "libsle_service.a", libs / "libbth_gle.a", libs / "libbt_all.a", libs / "libbg_common.a")}
         if native_controller_group or local_feature_control:
@@ -258,7 +263,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  native_fixed_group, native_open_control, trace_member_hci, native_label_control, native_standard_create,
                  native_incoming_control, local_feature_control, standard_fixed_group, target_309_address,
                  stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
-                 observe_incoming_label)
+                 observe_incoming_label, incoming_member_readiness)
 
 
 def compile_in(main):
@@ -293,7 +298,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              native_open_control, trace_member_hci, native_label_control, native_standard_create, native_incoming_control,
              local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
              stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
-             observe_incoming_label=False):
+             observe_incoming_label=False, incoming_member_readiness=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -431,6 +436,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         manifest["parent_pairing_initiator"] = "native-G-309"
     if observe_incoming_label:
         manifest["native_incoming_label_observation"] = {"event": "0x0061", "arm": "before_duplex_configure"}
+    if incoming_member_readiness:
+        manifest["native_incoming_member_readiness"] = {"acceptance": "stock_0x2805", "ssap_open": False,
+                                                         "label_update": False}
     if connect_309:
         manifest["native_connection_header"] = sha(copied / "sle_connection_manager.h")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -470,6 +478,8 @@ if __name__ == "__main__":
                    help="act as radio T and confirm a real matching incoming IOB request after duplex configuration")
     p.add_argument("--observe-incoming-label", action="store_true",
                    help="observe the stock 0x0061 receive and callback before configuring the isolated 309 peer")
+    p.add_argument("--incoming-member-readiness", action="store_true",
+                   help="check stock T member acceptance after duplex CONFIGURE in the isolated B2 trial")
     p.add_argument("--local-feature-control", action="store_true",
                    help="read the Controller's local standard features after SLE enable, without scanning")
     p.add_argument("--stock-acb-offset", action="store_true",
@@ -487,4 +497,4 @@ if __name__ == "__main__":
           a.native_fixed_controller_group, a.native_open_control, a.trace_member_hci, a.native_label_control,
           a.native_standard_create_control, a.native_incoming_open_control, a.local_feature_control,
           a.standard_fixed_controller_group, a.target_309_address, a.stock_acb_offset, a.stock_acb_offset_phase_control,
-          a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label)
+          a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness)

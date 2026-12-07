@@ -2011,3 +2011,11 @@ T/XS 10002-2025 V2.2.0 §7.2.19.1 图 90 与 §7.3.2.37 规定 G 发起标准同
 | B4、正常 OPEN 和 PCM | 未执行。尚无方格同成员的 `0x152` 验证状态或 `0x2810` 命令。旧方格 T 候选在收到请求后仍走本轮故意不启用的 OPEN 路径，并完成控制 RELEASE 后断开。 |
 
 本轮 309 观察时间 30.029085 秒，1 次，零重试，零媒体源、零 IQ。原始 `independent-r1.json` 保留结果 `b2_ownership_retirement_unverified`，其 SHA-256 为 `9e8bb21d15f3ec1ed0aaa962e1038f9828b87390b1de2d578db3bf187a00956a`。用同一批原始数据补核父链销毁，`independent-r2.json` 的 SHA-256 为 `77c09c57d8dc835a58a7ecdbae6791845ace0d3c2f91898f7c940c0e08ce0132`。新结果单列 `map_cancelled_by_parent=true` 与 `map_released=false`。原始 UART、方格成员请求字节、写前后镜像、最终链接路径及冻结脚本均在该轮目录。B1 仍为 0，旧记录未改动。
+
+### 方格 T 原厂接纳前置核对
+
+匹配装机 bmic Host 的原始分派表将 `0x0038` 送入 IOB 请求逻辑，将 `0x003a` 送入 IMB 请求逻辑。当前接纳门槛据此使用 `0x0038`、唯一真实应用请求回调和同父链等待中的 Host 行。重复请求、外来成员、提前状态变更或 IMB 都拒绝接纳。原始 SWD 记录 ABI 保持，历史报告中的 `standard` 和 `native` 两字段继续分别对应 `0x0038`、`0x003a`。
+
+`--incoming-member-readiness` 是本阶段的隔离构建。双向 CONFIGURE 成功后等待原厂请求，调用现有接纳 API，最后发送 RELEASE。现场计划固定 309 G／方格 T，复用原 B2 签名应用，观察一次 30 秒，零重试、零 PCM 源、零 IQ。首轮不增加 AP2 调试停点，不发送 `0x2810`。原厂接纳返回和 Host UP 回调均不能证明该成员的蓝牙核状态为 `0x152`。
+
+冻结计划、完整 P2 安装和观察命令在 `artifacts/ws63-audio/hi3372-vendor-b4-member-readiness-20261208/`。SDK 构建及签名输出位于 `artifacts/ws63-audio/hi3372-peer-sdk-20261208/native-incoming-member-readiness-309/`。签名镜像 SHA-256 为 `5f77b5e1f53039d79dfd5644beac4816059eaff980cc0fa18a11460e9a8f2263`，ELF 为 `9dcdb9aca0d7fdca860231f53311453b2bac7b2b6b12f9575450a310a2c3d862`。ACPU 写入窗口 `[0x2d000,0x14b000)`，写前必须与前任整区匹配，写后预期 SHA-256 为 `5bdf35bcf73fef3cc988453d8fb2b764dbd657c896b7d195cff3aec0c21fba7c`。同一 FWPKG 清单备妥前任恢复包。Controller 保持原厂 bmic 签名镜像。

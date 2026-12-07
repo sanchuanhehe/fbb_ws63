@@ -233,12 +233,18 @@ static void exercise_incoming(const audio_as_sle_qos *qos,const char *name)
     node[18]=0xa2;
     node[20]=1;
     uint8_t request[]={1,0,1};
-    fixture_incoming_event(STANDARD_MEMBER_REQUEST,1);
-    if(strcmp(name,"incoming-only-standard")) {
-        fixture_incoming_event(NATIVE_IOB_REQUEST,!strcmp(name,"incoming-foreign")?2:1);
+    if(!strcmp(name,"incoming-imb")) {
+        fixture_incoming_event(IMB_MEMBER_REQUEST,1);
+        callbacks->connect_request(1,1,request);
+    } else {
+        fixture_incoming_event(IOB_MEMBER_REQUEST,!strcmp(name,"incoming-foreign")?2:1);
+    }
+    if(strcmp(name,"incoming-no-callback") && strcmp(name,"incoming-imb")) {
         callbacks->connect_request(1,0,request);
     }
     if(!strcmp(name,"incoming-duplicate"))callbacks->connect_request(1,0,request);
+    if(!strcmp(name,"incoming-early-state"))callbacks->state_changed(1,0,request,MEMBER_FAILED,1);
+    if(!strcmp(name,"incoming-conflicting-imb"))fixture_incoming_event(IMB_MEMBER_REQUEST,1);
     if(!strcmp(name,"incoming-unowned"))node[2]=0;
     bool accepted=!strcmp(name,"incoming-ok");
     assert(hi3372_peer_iso_member_open(7,1)==accepted);

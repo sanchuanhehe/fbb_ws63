@@ -186,18 +186,23 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
             dump_image [file join $::env(READOUT) native-parent.bin] 0x60007b44 44
             dump_image [file join $::env(READOUT) native-group.bin] 0x600060f0 68
             dump_image [file join $::env(READOUT) native-controller.bin] 0x60007b70 192
-        } elseif {$::env(PEER_LAYOUT) in {"native-incoming-open" "native-incoming-label"}} {
+        } elseif {$::env(PEER_LAYOUT) in {"native-incoming-open" "native-incoming-label" "native-incoming-readiness"}} {
             if {[file exists [file join $::env(READOUT) bt-expected-code-info.bin]]} {
                 verify_code_info acpu 0x7002d100
                 verify_code_info bt 0x7020d100
             }
-            if {$::env(PEER_LAYOUT) eq "native-incoming-label"} {
+            if {$::env(PEER_LAYOUT) in {"native-incoming-label" "native-incoming-readiness"}} {
                 dump_image [file join $::env(READOUT) discovery.bin] 0x6000ef98 2252
                 dump_image [file join $::env(READOUT) peer-cache.bin] 0x6000faf8 1732
-                dump_image [file join $::env(READOUT) native-parent.bin] 0x60007c8c 44
-                dump_image [file join $::env(READOUT) native-open.bin] 0x60007c28 100
                 dump_image [file join $::env(READOUT) native-member.bin] 0x60007440 68
                 dump_image [file join $::env(READOUT) native-incoming-label.bin] 0x60007268 84
+                if {$::env(PEER_LAYOUT) eq "native-incoming-readiness"} {
+                    dump_image [file join $::env(READOUT) native-parent.bin] 0x60007c28 44
+                    dump_image [file join $::env(READOUT) native-open.bin] 0x60008340 100
+                } else {
+                    dump_image [file join $::env(READOUT) native-parent.bin] 0x60007c8c 44
+                    dump_image [file join $::env(READOUT) native-open.bin] 0x60007c28 100
+                }
             } else {
                 dump_image [file join $::env(READOUT) discovery.bin] 0x6000ef58 2252
                 dump_image [file join $::env(READOUT) peer-cache.bin] 0x6000fab8 1732
@@ -208,7 +213,8 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
             dump_image [file join $::env(READOUT) connection.bin] 0x60006f7c 96
             dump_image [file join $::env(READOUT) services.bin] 0x600066bc 144
             dump_image [file join $::env(READOUT) capabilities.bin] 0x60006ce4 96
-            dump_image [file join $::env(READOUT) configuration.bin] 0x600060f0 124
+            set configuration [expr {$::env(PEER_LAYOUT) eq "native-incoming-readiness" ? 0x60006224 : 0x600060f0}]
+            dump_image [file join $::env(READOUT) configuration.bin] $configuration 124
             dump_image [file join $::env(READOUT) source-identity.bin] 0x6000678c 92
             dump_image [file join $::env(READOUT) sink-configuration.bin] 0x60006ea0 84
             dump_image [file join $::env(READOUT) native-incoming.bin] 0x60006920 84

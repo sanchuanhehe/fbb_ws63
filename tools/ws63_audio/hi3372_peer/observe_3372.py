@@ -12,7 +12,7 @@ import time
 
 from observe_309 import ROOT, verified_announcer
 from audit_radio_reference import HI3372_CONTROLLER_PIN
-from coupler_rf import FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR
+from coupler_rf import FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
 from read_record import decode as decode_discovery
@@ -98,18 +98,22 @@ NATIVE_INCOMING_B0_ISOLATED_SIGNED = '6808655ddbbae616013285c0aac9b6d2432a7f6d4e
 NATIVE_INCOMING_LABEL_ELF = '8b32cfcd6e2112f6eb038d3a22eef437939ed53ac12249e739e80128b0009f32'
 NATIVE_INCOMING_LABEL_SIGNED = '8d48e325cb2dfdc14d29577c618923b18a3786137abbe2d07b2abb4c2d52e1f4'
 NATIVE_INCOMING_LABEL_LAYOUT = 'native-incoming-label'
+NATIVE_INCOMING_READINESS_ELF = '9dcdb9aca0d7fdca860231f53311453b2bac7b2b6b12f9575450a310a2c3d862'
+NATIVE_INCOMING_READINESS_SIGNED = '5f77b5e1f53039d79dfd5644beac4816059eaff980cc0fa18a11460e9a8f2263'
+NATIVE_INCOMING_READINESS_LAYOUT = 'native-incoming-readiness'
 NATIVE_INCOMING_ISOLATED_IMAGES = (NATIVE_INCOMING_B0_ISOLATED_SIGNED, NATIVE_INCOMING_LABEL_SIGNED)
 VENDOR_B0_TRACE_PAIRS = {NATIVE_INCOMING_PAIR_OWNER_SIGNED: FANGGE_VENDOR_B0_REVERSE_PAIR,
                          **dict.fromkeys(NATIVE_INCOMING_ISOLATED_IMAGES, FANGGE_VENDOR_B0_ISOLATED_PAIR)}
 NATIVE_INCOMING_LAYOUT = 'native-incoming-open'
-NATIVE_INCOMING_LAYOUTS = (NATIVE_INCOMING_LAYOUT, NATIVE_INCOMING_LABEL_LAYOUT)
+NATIVE_INCOMING_LABEL_LAYOUTS = (NATIVE_INCOMING_LABEL_LAYOUT, NATIVE_INCOMING_READINESS_LAYOUT)
+NATIVE_INCOMING_LAYOUTS = (NATIVE_INCOMING_LAYOUT, *NATIVE_INCOMING_LABEL_LAYOUTS)
 LOCAL_FEATURES_LAYOUT = 'local-features'
 LOCAL_FEATURES_ELF = '70268ac42dbccf4a46fcecf166e7f5bfef99d7c59677d2f54b6f5e7f77080efe'
 LOCAL_FEATURES_SIGNED = '109f70d4b14c9c3e9bf3c367d153b59e60f664533b9cb8f1868e13add437fe33'
 BMIC_CONTROLLER = (ROOT.parent / 'hi3372/headset/interim_binary/socmn2/bt'
                    / 'standard-socmn2-bt-bmic/bt_signed.bin')
 CODE_INFO = slice(0x100, 0x148)
-NATIVE_INCOMING_IMAGES = (NATIVE_INCOMING_SIGNED, *VENDOR_B0_TRACE_PAIRS)
+NATIVE_INCOMING_IMAGES = (NATIVE_INCOMING_SIGNED, *VENDOR_B0_TRACE_PAIRS, NATIVE_INCOMING_READINESS_SIGNED)
 NATIVE_MEMBER_LABEL_IMAGES = (NATIVE_MEMBER_LABEL_SIGNED, NATIVE_MEMBER_LABEL_ABI_SIGNED,
                               NATIVE_MEMBER_STANDARD_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED,
                               *STOCK_ACB_PHASE_IMAGES)
@@ -228,6 +232,10 @@ def service_release(elf):
         return ServiceRelease(NATIVE_INCOMING_LABEL_LAYOUT, NATIVE_INCOMING_LABEL_SIGNED, 1166496,
             'a244e47ab9548d373a6be30024e29f51c102186e9b00859d7aaf691f805ec966',
             'e99a764bf4c9f824a3fb78aece20a3299232953772a27744fdfa33885b67e336', 0x11e000)
+    if identity == NATIVE_INCOMING_READINESS_ELF:
+        return ServiceRelease(NATIVE_INCOMING_READINESS_LAYOUT, NATIVE_INCOMING_READINESS_SIGNED, 1166464,
+            'e99a764bf4c9f824a3fb78aece20a3299232953772a27744fdfa33885b67e336',
+            '5bdf35bcf73fef3cc988453d8fb2b764dbd657c896b7d195cff3aec0c21fba7c', 0x11e000)
     if identity == LOCAL_FEATURES_ELF:
         return ServiceRelease(LOCAL_FEATURES_LAYOUT, LOCAL_FEATURES_SIGNED, 1141584,
             '5b100d6dc6a31c4db70197844348cb1b3fe99d4f768e837b06a1a631da959912',
@@ -721,7 +729,7 @@ def records_for(layout):
         records.extend((('native-open', native_open_record), ('native-member', native_member_record)))
     if layout in NATIVE_INCOMING_LAYOUTS:
         records.append(('native-incoming',native_incoming_record))
-    if layout == NATIVE_INCOMING_LABEL_LAYOUT:
+    if layout in NATIVE_INCOMING_LABEL_LAYOUTS:
         records.append(('native-incoming-label', native_incoming_label_record))
     if layout in NATIVE_OPEN_LAYOUTS[1:]:
         records.append(('native-member-hci', native_member_hci_record))
@@ -838,7 +846,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         if boot_check:
             check.mkdir(mode=0o700)
             hashes = (collect_identified_records(check, layout, proof) if layout in STOCK_ACB_LAYOUTS or
-                      signed in NATIVE_INCOMING_ISOLATED_IMAGES
+                      signed in NATIVE_INCOMING_ISOLATED_IMAGES or layout == NATIVE_INCOMING_READINESS_LAYOUT
                       else collect_records(check, layout))
             if layout in STOCK_ACB_LAYOUTS:
                 offset = native_acb_offset_record((check/'acb-offset.bin').read_bytes())
@@ -866,6 +874,12 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                             json.loads((trial/'plan.json').read_text()).get('ws63_trial') != announcer_trial.name):
         raise ValueError('309 deployment must match this frozen trial')
     identity = verified_announcer(announcer_trial or trial)
+    if layout == NATIVE_INCOMING_READINESS_LAYOUT:
+        plan = json.loads((trial/'plan.json').read_text())
+        if (plan.get('incoming_member_readiness') is not True or
+                (identity['image'], identity['package_sha256']) != FANGGE_VENDOR_B2_ISOLATED_PAIR or
+                (plan.get('rounds'),plan.get('retry'),plan.get('source_seconds'),plan.get('rf_samples')) != (1,0,0,0)):
+            raise ValueError('member readiness requires the pinned one-round long B2 control pair')
     if vendor_b0_t:
         plan = json.loads((trial/'plan.json').read_text())
         if (plan.get('vendor_b0_t') is not True or
@@ -937,7 +951,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                 raise RuntimeError('normal PMU boot not confirmed')
         state['record_capture_ns'] = time.monotonic_ns()
         hashes = (collect_identified_records(out, layout, proof) if layout in STOCK_ACB_LAYOUTS or vendor_b0_t or
-                  layout == NATIVE_INCOMING_LABEL_LAYOUT
+                  layout in NATIVE_INCOMING_LABEL_LAYOUTS
                   else collect_records(out, layout))
         state.update(hashes, snapshot_exit=0)
     except Exception as exc:

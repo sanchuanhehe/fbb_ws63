@@ -13,7 +13,8 @@ from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRES
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
-                         NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_LABEL_SIGNED, VENDOR_B0_TRACE_PAIRS,
+                         NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_LABEL_SIGNED,
+                         NATIVE_INCOMING_READINESS_SIGNED, VENDOR_B0_TRACE_PAIRS,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
                          STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
                          STOCK_PEER_SCHEDULE_IMAGES,
@@ -587,15 +588,32 @@ def inspect_fangge_b0_trace(trace, b0):
     return dict(result, followup=True, outcome='b0_cache_and_followup_confirmed')
 
 
+def inspect_member_readiness(b2, incoming, member):
+    handle = b2.get('peer_member_handle')
+    same_request = (handle is not None and incoming.get('standard_handle') == handle)
+    response_issued = same_request and incoming.get('response_issued') == 1
+    response_accepted = response_issued and incoming.get('response_rc') == 0
+    member_matches = (same_request and member.get('initialized') and (member['handle'], member['generation'],
+                      member['connection'], member['set'], member['label']) ==
+                      (handle, incoming['generation'], incoming['conn'], incoming['set'], incoming['label']))
+    return dict(handle=handle, response_issued=response_issued, response_accepted=response_accepted,
+                matching_host_member=bool(member_matches),
+                host_linked=bool(member_matches and incoming.get('linked') == member.get('up') == 1),
+                controller_state_0x152_observed=False, update_label_issued=False)
+
+
 def review_incoming(trial, plan):
     fangge = trial/'observed-3372'
     ws63 = trial/'observe'
     receipt = json.loads((ws63/'result.json').read_text())
     raw = (ws63/'23121309.uart.bin').read_bytes()
-    initiator = plan['signed'] in VENDOR_B0_TRACE_PAIRS
+    readiness = plan['signed'] == NATIVE_INCOMING_READINESS_SIGNED
+    initiator = readiness or plan['signed'] in VENDOR_B0_TRACE_PAIRS
     ws63_pair = (plan['ws63_signed'], plan['ws63_package'])
     b2_probe = ws63_pair == FANGGE_VENDOR_B2_ISOLATED_PAIR
-    if b2_probe and (plan['signed'] != NATIVE_INCOMING_LABEL_SIGNED or
+    if readiness != (plan.get('incoming_member_readiness') is True) or (readiness and not b2_probe):
+        raise ValueError('member readiness requires both frozen applications')
+    if b2_probe and (plan['signed'] not in (NATIVE_INCOMING_LABEL_SIGNED, NATIVE_INCOMING_READINESS_SIGNED) or
             plan.get('vendor_b2_probe') is not True or
             (plan.get('rounds'),plan.get('retry'),plan.get('source_seconds'),plan.get('rf_samples')) != (1,0,0,0)):
         raise ValueError('long B2 requires its pinned one-round zero-media reverse pair')
@@ -609,7 +627,7 @@ def review_incoming(trial, plan):
     b0_probe = b2_probe or ws63_pair in VENDOR_B0_TRACE_PAIRS.values()
     if b0_probe and not b2_probe and ws63_pair != VENDOR_B0_TRACE_PAIRS.get(plan['signed']):
         raise ValueError('B0 probe pair does not use the same address fixture')
-    audio = (review_configuration(trial, plan['signed'], b0_probe=True) if b0_probe else
+    audio = (review_configuration(trial, plan['signed'], b0_probe=True, release_only=readiness) if b0_probe else
              review_configuration(trial, plan['signed']))
     evidence = audio['source']['services']
     link = evidence.get('hi3372_to_ws63')
@@ -654,7 +672,7 @@ def review_incoming(trial, plan):
                     not all(observation.get(key + '_live_code_info_sha256') for key in ('acpu','bt'))):
                 raise ValueError('unverified B0 T trace or live code fingerprint')
             b0['t_trace'] = inspect_fangge_b0_trace(trace,b0)
-        if plan['signed'] == NATIVE_INCOMING_LABEL_SIGNED:
+        if plan['signed'] in (NATIVE_INCOMING_LABEL_SIGNED, NATIVE_INCOMING_READINESS_SIGNED):
             observation = json.loads((fangge/'result.json').read_text())
             if not all(observation.get(key + '_live_code_info_sha256') for key in ('acpu','bt')):
                 raise ValueError('incoming label observation requires live ACPU and Bluetooth identities')
@@ -667,6 +685,10 @@ def review_incoming(trial, plan):
         if b2_probe:
             b2 = inspect_reverse_vendor_b2(uart,b0,incoming)
             result.update(vendor_b2=b2,confirmed=b2['confirmed'],outcome=b2['outcome'])
+            if readiness:
+                result.update(confirmed=False, member_readiness=inspect_member_readiness(b2, incoming, member))
+                if b2['confirmed']:
+                    result['outcome'] = 'controller_member_0x152_unverified'
         return result
     opening = inspect_incoming_open(uart, link, channel, member, incoming)
     if ws63_pair == FANGGE_NATIVE_OPEN_FEATURE_PAIR:

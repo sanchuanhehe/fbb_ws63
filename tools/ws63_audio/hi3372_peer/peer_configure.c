@@ -400,9 +400,15 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
     channel_record.open.call_rc=channel_record.release.call_rc=UINT32_MAX;
     osal_irq_restore(key);
 
+#ifdef HI3372_INCOMING_MEMBER_READINESS
+    /* The bound 309 control probe owns the genuine B2. Only test native
+     * member acceptance after valid duplex CONFIGURE. OPEN stays unissued. */
+    channel_record.member_up=hi3372_peer_iso_member_open(gen,conn);
+#else
     channel_record.opened=channel_method(AUDIO_AS_OPEN,&channel_record.open);
     if (channel_record.opened)
         channel_record.member_up=hi3372_peer_iso_member_open(gen,conn);
+#endif
     /* RELEASE the remote configuration even if OPEN was rejected or the
      * member never became ready. A missing reply cannot retire native state. */
     channel_record.released=channel_method(AUDIO_AS_RELEASE,&channel_record.release);

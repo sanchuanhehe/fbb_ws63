@@ -4,7 +4,8 @@ from unittest.mock import patch
 
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fangge_b0_trace, inspect_incoming_label,
-                                   inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
+                                   inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open,
+                                   inspect_member_readiness, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0,
                                    inspect_reverse_vendor_b2, inspect_vendor_context,
                                    inspect_vendor_crc_init, inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
@@ -19,6 +20,18 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_member_readiness_keeps_host_and_controller_evidence_separate(self):
+        b2 = dict(peer_member_handle=0xa2)
+        incoming = dict(standard_handle=0xa2, generation=1, conn=3, set=1, label=2,
+                        response_issued=1, response_rc=0, linked=1)
+        member = dict(initialized=True, handle=0xa2, generation=1, connection=3, set=1, label=2, up=1)
+        report = inspect_member_readiness(b2, incoming, member)
+        self.assertTrue(report['response_accepted'] and report['host_linked'])
+        self.assertFalse(report['controller_state_0x152_observed'] or report['update_label_issued'])
+        self.assertFalse(inspect_member_readiness(b2, incoming, dict(member, generation=2))['host_linked'])
+        self.assertFalse(inspect_member_readiness(b2, dict(incoming, response_rc=1), member)['response_accepted'])
+        self.assertFalse(inspect_member_readiness({}, incoming, member)['response_issued'])
+
     def test_reverse_b2_requires_its_own_ack_and_real_stock_request(self):
         pdu='b2002108000088d1000000feffbfbfffffffbfff3f000000000000000000000000000000'
         tx=(f'[AUDIOCTRL] QUERY_VENDOR_B2_TX version=1 generation=1 acb=0 precursor=1 serial=2 reference=103 '

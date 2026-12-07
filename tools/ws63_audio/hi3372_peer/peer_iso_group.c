@@ -135,10 +135,14 @@ _Static_assert(sizeof(controller)==336 && offsetof(typeof(controller),sent_len)=
 static uint16_t read16(const uint8_t *data) { return (uint16_t)(data[0] | (uint16_t)(data[1] << 8)); }
 
 #ifdef HI3372_NATIVE_INCOMING_CONTROL
-enum { STANDARD_MEMBER_REQUEST=0x38, NATIVE_IOB_REQUEST=0x3a, INCOMING_WAITING=3 };
+/* Pinned libbth_gle .rodata.g_gle_iso_cbk dispatches 0x38 to
+ * gle_aa_iso_iob_create_request_cbk and 0x3a to the IMB callback. */
+enum { IOB_MEMBER_REQUEST=0x38, IMB_MEMBER_REQUEST=0x3a, INCOMING_WAITING=3 };
 static struct {
     uint32_t magic,version,size,generation,conn,set,label,role_rc,role,register_rc;
-    uint32_t standard,native,standard_handle,native_handle,foreign,requests,early_state;
+    /* Keep the existing SWD receipt offsets. The offline fields historically
+     * named standard/native correspond to IOB/IMB in this order. */
+    uint32_t iob,imb,iob_handle,imb_handle,foreign,requests,early_state;
     uint32_t response_issued,response_rc,linked,cleared;
 } incoming __asm__("hi3372_pcm_iso_incoming_record") __attribute__((used));
 _Static_assert(sizeof(incoming)==84,"incoming ISO receipt ABI");
@@ -188,16 +192,16 @@ static void incoming_label_report(uint8_t set,uint8_t type,const uint8_t *info,c
 
 static void incoming_event(uint16_t type,const uint8_t *body,uint16_t length)
 {
-    if(!incoming.generation || (type!=STANDARD_MEMBER_REQUEST && type!=NATIVE_IOB_REQUEST))return;
+    if(!incoming.generation || (type!=IOB_MEMBER_REQUEST && type!=IMB_MEMBER_REQUEST))return;
     if(length!=6 || read16(body)!=incoming.conn || body[4]!=incoming.set ||
        body[5]!=incoming.label || read16(body+2)>0xfff) {
         ++incoming.foreign;
-    } else if(type==STANDARD_MEMBER_REQUEST) {
-        ++incoming.standard;
-        incoming.standard_handle=read16(body+2);
+    } else if(type==IOB_MEMBER_REQUEST) {
+        ++incoming.iob;
+        incoming.iob_handle=read16(body+2);
     } else {
-        ++incoming.native;
-        incoming.native_handle=read16(body+2);
+        ++incoming.imb;
+        incoming.imb_handle=read16(body+2);
     }
 }
 #endif
@@ -1154,15 +1158,14 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
         osal_irq_restore(irq);
         return false;
     }
-    for(unsigned elapsed=0;!(incoming.requests && incoming.native) && !incoming.foreign &&
+    for(unsigned elapsed=0;!(incoming.requests && incoming.iob) && !incoming.foreign && !incoming.imb &&
         elapsed<MEMBER_WAIT_MS;elapsed+=POLL_MS) {
         osal_irq_restore(irq);
         osal_msleep(POLL_MS);
         irq=osal_irq_lock();
     }
-    const uint8_t *pending=incoming_row(incoming_group(),(uint16_t)incoming.native_handle);
-    if(incoming.requests!=1 || incoming.native!=1 || incoming.foreign || incoming.early_state ||
-       (incoming.standard && (incoming.standard!=1 || incoming.standard_handle!=incoming.native_handle)) ||
+    const uint8_t *pending=incoming_row(incoming_group(),(uint16_t)incoming.iob_handle);
+    if(incoming.requests!=1 || incoming.iob!=1 || incoming.imb || incoming.foreign || incoming.early_state ||
        !pending || pending[1]!=INCOMING_WAITING || read16(pending+4)!=conn) {
         osal_irq_restore(irq);
         return false;
@@ -1195,7 +1198,7 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
     member_receipt.set=set;
     member_receipt.id=member.id;
 #ifdef HI3372_NATIVE_INCOMING_CONTROL
-    member_receipt.handle=incoming.native_handle;
+    member_receipt.handle=incoming.iob_handle;
     incoming.response_issued=1;
 #else
     member_receipt.handle=controller.member_handle;

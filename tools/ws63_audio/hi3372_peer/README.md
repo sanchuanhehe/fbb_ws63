@@ -524,7 +524,7 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/test_controller
 
 `build.py --native-standard-create-control` 在同一方格原厂固定组配置和异步标签报告后提交单次标准 `0x2803`。对照委托原厂 Host 队列，状态、Host 超时与真实成员／对端 READY 分开报告。`compare_native_parent.py` 在 `open.standard_create` 输出实际发送体、原始状态及退休记录。只构建或离线判读无需设备。实板复用同一 309 部署，制包用 `--from-controller-group` 和上一版完整 B4 读回，再按前述 P2 下载、全区比对及两板控制观察。此模式不发 START。C 夹具在标签及追踪定义之外加 `-DHI3372_NATIVE_STANDARD_CREATE`，另跑 `member-standard-rejected`、`member-standard-missing` 和 `member-standard-unretired`。
 
-`build.py --native-incoming-open-control` 构建方格 T 接收候选，搭配 309 现有 `--query-native-open --pcm-client-radio-role T`（广播端为 G）。前者收到两条标准 CONFIGURE 成功后武装真实入站请求，使用原厂成员接受和 RELEASE。构建及 `compare_native_parent.py` 为离线操作，输入分别为 SDK／构建目录和本轮固件身份、原始 UART 及 SWD 快照。制包通过 `--from-controller-group` 及上版 B4 完整回读复用已验证的 286 扇区窗口，实际部署及观察会烧录和复位两板。本轮仅提供 OPEN／清退判别。主机 C 命令加 `-DHI3372_NATIVE_FIXED_GROUP -DHI3372_NATIVE_OPEN_CONTROL -DHI3372_NATIVE_INCOMING_CONTROL`，用例为 `incoming-ok`、`incoming-wrong-role`、`incoming-only-standard`、`incoming-foreign`、`incoming-duplicate`、`incoming-unowned`。
+`build.py --native-incoming-open-control` 构建方格 T 接收候选，搭配 309 现有 `--query-native-open --pcm-client-radio-role T`（广播端为 G）。前者收到两条标准 CONFIGURE 成功后武装真实入站请求，使用原厂成员接受和 RELEASE。构建及 `compare_native_parent.py` 为离线操作，输入分别为 SDK／构建目录和本轮固件身份、原始 UART 及 SWD 快照。制包通过 `--from-controller-group` 及上版 B4 完整回读复用已验证的 286 扇区窗口，实际部署及观察会烧录和复位两板。本轮仅提供 OPEN／清退判别。主机 C 命令加 `-DHI3372_NATIVE_FIXED_GROUP -DHI3372_NATIVE_OPEN_CONTROL -DHI3372_NATIVE_INCOMING_CONTROL`，运行 `incoming-ok`、`incoming-wrong-role`、`incoming-no-callback`、`incoming-foreign`、`incoming-duplicate`、`incoming-unowned`、`incoming-imb`、`incoming-early-state` 和 `incoming-conflicting-imb`。
 
 当前反向构建由实际 G 在 MTU 确认后、音频会话绑定前发起配对，方格 T 处理本轮原厂配对回调。`compare_native_parent.py` 的 `security.pair_owner_verified` 核对 309 发起及方格未另发请求。方格 `test_peer_services.c` 的构建命令沿用服务发现夹具并加 `-DHI3372_NATIVE_INCOMING_CONTROL`，运行 `b`、`c`、`o` 验证对端发起、已绑定及等待超时。第二版签名更短，制包仍必须提供上一版完整 B4 以保留尾部字节。
 
@@ -736,6 +736,12 @@ python3 "$p/build.py" ../hi3372/headset <新构建目录> \
 PYTHONPATH=tools/ws63_audio python3 "$p/compare_native_parent.py" <试验目录>
 ```
 
-方格部署使用 `--from-controller-group`、已通过完整 B4 回读的 `native-incoming-b0-isolated-309` 前任及候选 ELF。正常观察沿用 `observe_3372.py … --service-elf … --announcer-trial …` 和 309 的已部署回执。30 秒控制窗口期间不设 AP2 断点，窗口结束后短暂停核核对 ACPU／BT 代码信息，再读取 `native-incoming-label.bin` 并恢复运行。观察会复位两块板；只有部署阶段写方格 ACPU 应用。离线结果的 `vendor_b0.host_label` 报告 Host 入站类型 0x0061 的次数、有界前缀和实际标签回调参数。应用回调、B1 原生入站和正式 PCM 维持各自判据。C 夹具在入站成员测试编译命令上增加 `-DHI3372_INCOMING_LABEL_OBSERVE`，同样运行六个 `incoming-*` 用例。
+方格部署使用 `--from-controller-group`、已通过完整 B4 回读的 `native-incoming-b0-isolated-309` 前任及候选 ELF。正常观察沿用 `observe_3372.py … --service-elf … --announcer-trial …` 和 309 的已部署回执。30 秒控制窗口期间不设 AP2 断点，窗口结束后短暂停核核对 ACPU／BT 代码信息，再读取 `native-incoming-label.bin` 并恢复运行。观察会复位两块板，只有部署阶段写方格 ACPU 应用。离线结果的 `vendor_b0.host_label` 报告 Host 入站类型 0x0061 的次数、有界前缀和实际标签回调参数。应用回调、B1 原生入站和正式 PCM 维持各自判据。C 夹具在入站成员测试编译命令上增加 `-DHI3372_INCOMING_LABEL_OBSERVE`，运行同一组 `incoming-*` 用例。
 
 `audit_controller_open.py --sdk-root ../hi3372 --bmic-long-b2-compose` 使用同一固定签名 BT 镜像和 ROM 符号表，输出 `bmic_long_b2_compose` 的 36 B 长包字段位置、清零范围和原厂发送边界。此模式读取本机文件，无设备操作。它只覆盖携带显式图的已核实分支。
+
+### 长 B2 后的方格 T 成员接纳
+
+在上面的方格构建命令中增加 `--incoming-member-readiness`。此候选保留双向 CONFIGURE 和 RELEASE，在同一父链等待真实 IOB `0x0038`、原厂请求回调及匹配的待接纳 Host 行，再调用原厂 `sle_iso_connect_response()`。活动观察期间没有 OPEN、START、标签更新或蓝牙核停点。构建、制包及离线判读只操作本机文件。P2 部署写方格 ACPU 应用区并逐字节回读，观察复位两板，309 复用长 B2 候选。
+
+按冻结记录中的候选、前任回读和脚本复现。离线结果的 `member_readiness` 分开列出接纳调用、同步返回和 Host 成员状态。本轮采集没有蓝牙核 `0x152` 状态，因此不能作为 `0x2810` 的准入依据。原始记录、固定次数和设备影响见[互通记录](../../../docs/ws63_audio/hi3372-interop.md)。
