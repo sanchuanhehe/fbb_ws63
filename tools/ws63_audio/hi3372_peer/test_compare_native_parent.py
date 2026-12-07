@@ -27,17 +27,28 @@ class TestNativeParent(unittest.TestCase):
         b0=dict(lease_released=True, publication=[dict(generation='1',acb='0',irq='0',serial='1',group='8',label='0')],
                 host_label=dict(host_delivery=True,generation=1,conn=1))
         incoming=dict(initialized=True,generation=1,conn=1,set=8,label=0,role_rc=0,role=1,
-                      register_rc=0,native=1,requests=1,native_handle=162,foreign=0,standard=0)
+                      register_rc=0,native=0,requests=1,standard_handle=162,foreign=0,standard=1)
         report=inspect_reverse_vendor_b2(tx+ack,b0,incoming)
         self.assertTrue(report['confirmed'])
         self.assertTrue(report['peer_member_request'])
         self.assertFalse(inspect_reverse_vendor_b2(tx,b0,incoming)['native_ack'])
         self.assertFalse(inspect_reverse_vendor_b2(tx+ack,b0,dict(incoming,conn=2))['peer_member_request'])
         self.assertFalse(inspect_reverse_vendor_b2(tx+ack,b0,dict(incoming,requests=0))['peer_member_request'])
+        self.assertFalse(inspect_reverse_vendor_b2(tx+ack,b0,dict(incoming,standard=0,native=1))['peer_member_request'])
         self.assertEqual(inspect_reverse_vendor_b2(tx.replace(b'precursor=1',b'precursor=3')+ack,b0,incoming)
                          ['outcome'],'b2_publication_identity_unverified')
         self.assertEqual(inspect_reverse_vendor_b2(tx.replace(b'end_tick=53668',b'end_tick=53669')+ack,b0,incoming)
                          ['outcome'],'b2_packet_unverified')
+        cancelled=tx.replace(b'map_released=1 result=0',b'map_released=0 result=-4')
+        retirement=(b'[AUDIOCTRL] LLCP_END close=0 destroyed=1 queued=0 submitted=2 received=0\n'
+                    b'[AUDIOCTRL] QUERY_RESPONDER_END generation=1 down=1 state=98\n'
+                    b'[AUDIOCTRL] END bound=1 native_disconnect=1 detach_failed=0\n')
+        self.assertFalse(inspect_reverse_vendor_b2(cancelled+ack,b0,incoming)['confirmed'])
+        report=inspect_reverse_vendor_b2(cancelled+ack+retirement,b0,incoming)
+        self.assertTrue(report['confirmed'] and report['map_cancelled_by_parent'])
+        self.assertFalse(report['map_released'])
+        self.assertFalse(inspect_reverse_vendor_b2(cancelled+ack+retirement.replace(b'destroyed=1',b'destroyed=0'),
+                                                  b0,incoming)['confirmed'])
 
     def test_incoming_label_is_independent_of_b1(self):
         head = (0x4c494f50, 1, 84, 4, 1, 0, 1, 0)

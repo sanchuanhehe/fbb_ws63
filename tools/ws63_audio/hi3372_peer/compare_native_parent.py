@@ -465,7 +465,8 @@ def inspect_incoming_label(label, fangge_parent, b0, authenticated):
 def inspect_reverse_vendor_b2(uart, b0, incoming):
     publications = ws63_events(uart, 'QUERY_VENDOR_B2_TX')
     result = dict(confirmed=False, outcome='b2_publication_unobserved', publication=publications,
-                  native_ack=False, lease_released=False, map_released=False, peer_member_request=False)
+                  native_ack=False, lease_released=False, map_released=False, map_cancelled_by_parent=False,
+                  peer_member_request=False)
     if len(publications) != 1 or publications[0].get('serial') == '0':
         return result
     p, = publications
@@ -493,17 +494,35 @@ def inspect_reverse_vendor_b2(uart, b0, incoming):
                                                                        opcode='178', result='0', irq='0')])
     result['lease_released'] = result['native_ack'] and p.get('lease_released') == '1'
     result['map_released'] = result['lease_released'] and p.get('map_released') == '1' and p.get('result') == '0'
+    # R3's linked destructor clears the same binding's MAP hold before
+    # native free. Successful close cannot clear a still-held map. The
+    # one-binding bench can therefore distinguish cancellation on actual
+    # parent destruction from successful in-window MAP release.
+    if result['lease_released'] and p.get('map_released') == '0' and p.get('result') == '-4':
+        terminal = ws63_events(uart, 'LLCP_END')
+        down = ws63_events(uart, 'QUERY_RESPONDER_END')
+        end = ws63_events(uart, 'END')
+        result['map_cancelled_by_parent'] = (terminal == [
+            dict(close='0',destroyed='1',queued='0',submitted='2',received='0')] and len(down)==len(end)==1 and
+            down[0].get('generation')==p['generation'] and down[0].get('down')=='1' and
+            down[0].get('state')=='98' and end[0].get('bound')=='1' and
+            end[0].get('native_disconnect')=='1' and end[0].get('detach_failed')=='0')
     label = b0['host_label']
+    # The pinned Host table dispatches 0x0038 to the IOB request callback.
+    # The immutable receipt calls its 0x0038 counter "standard" and 0x003a
+    # "native". Those field names are historical, not dispatch evidence.
     result['peer_member_request'] = (incoming['initialized'] and all((
         incoming['generation'] == label['generation'], incoming['conn'] == label['conn'],
         str(incoming['set']) == sent['group'], str(incoming['label']) == sent['label'],
         incoming['role_rc'] == 0, incoming['role'] == 1, incoming['register_rc'] == 0,
-        incoming['native'] == incoming['requests'] == 1, 0 < incoming['native_handle'] <= 0xfff,
-        incoming['foreign'] == 0, incoming['standard'] in (0,1),
-        not incoming['standard'] or incoming['standard_handle'] == incoming['native_handle'])))
-    result['confirmed'] = result['map_released'] and result['peer_member_request']
+        incoming['standard'] == incoming['requests'] == 1, 0 < incoming['standard_handle'] <= 0xfff,
+        incoming['foreign'] == 0, incoming['native'] == 0)))
+    if result['peer_member_request']:
+        result['peer_member_handle']=incoming['standard_handle']
+    result['confirmed'] = result['peer_member_request'] and (result['map_released'] or result['map_cancelled_by_parent'])
     if result['confirmed']:
-        result['outcome'] = 'protected_b2_ack_and_fangge_member_request_confirmed'
+        result['outcome'] = ('protected_b2_ack_and_fangge_member_request_confirmed' if result['map_released'] else
+                             'protected_b2_ack_and_member_request_with_parent_teardown')
     elif not result['native_ack']:
         result['outcome'] = 'b2_native_ack_unverified'
     elif not result['peer_member_request']:
