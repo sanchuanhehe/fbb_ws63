@@ -113,6 +113,13 @@
     "signed_bytes": 1166144,
     "signed_sha256": "bbc339f782e30d35debff0ef577f423c441398045591cc701130bd06a833f708"
   },
+  "native-incoming-open-309-r2-from-stock-2m": {
+    "predecessor": "stock-peer-gfsk-2m-309-r1",
+    "predecessor_window_sha256": "2636dce76a86948164dd39e176d84782dcb0350b9fc03d61cf841af7e4f56cc1",
+    "preserve_predecessor_window": true,
+    "signed_bytes": 1166144,
+    "signed_sha256": "bbc339f782e30d35debff0ef577f423c441398045591cc701130bd06a833f708"
+  },
   "local-features-r1": {
     "predecessor": "native-incoming-open-309-r2",
     "predecessor_window_sha256": "5b100d6dc6a31c4db70197844348cb1b3fe99d4f768e837b06a1a631da959912",

@@ -128,6 +128,15 @@ static unsigned catalog_submitted;
 #endif
 #include "ws63_native_ssap.h"
 #include "ws63_native_llcp.h"
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+#include "trng.h"
+static struct {
+    ws63_llcp_tx_token token;
+    uint64_t deadline;
+    uint32_t pid,crc_seed;
+    uint8_t group,label,acked,released;
+} vendor_b0_probe;
+#endif
 #include "ws63_native_map.h"
 #ifdef WS63_AUDIO_NATIVE_ACB_TIMEOUT
 #include "ws63_native_acb_timeout.h"
@@ -397,6 +406,11 @@ static void query_open_ingress_report(void)
     static ws63_feature_rx_trace features;
     static ws63_vendor_open_rx_trace vendor;
     if(ws63_native_llcp_open_rx_trace(&trace)!=AUDIO_OK)return;
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+    osal_printk("[AUDIOCTRL] QUERY_VENDOR_B0_TX version=1 generation=%u acb=%u serial=%u group=%u label=%u pid=%06x crc_seed=%08x native_ack=%u lease_released=%u irq=0\r\n",
+        vendor_b0_probe.token.generation,native_acb,vendor_b0_probe.token.serial,vendor_b0_probe.group,
+        vendor_b0_probe.label,vendor_b0_probe.pid,vendor_b0_probe.crc_seed,vendor_b0_probe.acked,vendor_b0_probe.released);
+#endif
     osal_printk("[AUDIOCTRL] QUERY_OPEN_RX_SCOPE version=1 generation=%u acb=%u count=%u overflow=%u scope=controller-llcp-entry irq=0\r\n",
         generation,native_acb,trace.count,trace.overflow);
     for(unsigned i=0;i<trace.count;++i) {
@@ -1479,6 +1493,41 @@ static __attribute__((noinline)) void query_native_parent(uint16_t conn)
 }
 #endif
 #ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+static __attribute__((noinline)) audio_result query_vendor_b0(uint8_t group,uint8_t label)
+{
+    uint64_t t=uapi_tcxo_get_us();
+    if(vendor_b0_probe.token.serial) {
+        if(vendor_b0_probe.released)return AUDIO_OK;
+        if(vendor_b0_probe.acked) {
+            audio_result r=ws63_native_llcp_release_owned(native_acb,&vendor_b0_probe.token);
+            if(r==AUDIO_OK)vendor_b0_probe.released=1;
+            return r;
+        }
+        return t>=vendor_b0_probe.deadline?AUDIO_E_TIMEOUT:AUDIO_E_BUSY;
+    }
+    if(!vendor_b0_probe.deadline) {
+        if(!t || t>UINT64_MAX-2000000u)return AUDIO_E_DATA;
+        vendor_b0_probe.deadline=t+2000000u;
+        vendor_b0_probe.group=group;vendor_b0_probe.label=label;
+        uint32_t random_word=0;
+        for(unsigned attempt=0;attempt<16;++attempt) {
+            if(uapi_drv_cipher_trng_get_random(&random_word))return AUDIO_E_RESOURCE;
+            uint32_t pid=random_word&0xffffffu;
+            if(pid && audio_iob_syncword_validate(pid,0)==AUDIO_OK) {
+                vendor_b0_probe.pid=pid;
+                break;
+            }
+        }
+        if(!vendor_b0_probe.pid || uapi_drv_cipher_trng_get_random(&vendor_b0_probe.crc_seed))
+            return AUDIO_E_RESOURCE;
+    }
+    if(group!=vendor_b0_probe.group || label!=vendor_b0_probe.label)return AUDIO_E_STALE;
+    audio_result r=ws63_native_llcp_vendor_b0_send(native_acb,generation,group,label,vendor_b0_probe.pid,
+        vendor_b0_probe.crc_seed,vendor_b0_probe.deadline,&vendor_b0_probe.token);
+    return r==AUDIO_E_NO_CREDIT?AUDIO_E_BUSY:r;
+}
+#endif
 static __attribute__((noinline)) audio_result query_native_open_arm(void)
 {
     if(attempt_acquired&ACQUIRED_CHANNEL)return AUDIO_OK;
@@ -1487,13 +1536,19 @@ static __attribute__((noinline)) audio_result query_native_open_arm(void)
         audio_control_expected_role(WS63_AUDIO_CONTROL_NODE) : 1;
     if(native_role!=expected)return AUDIO_E_STATE;
     audio_pcm_format format;
-#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+#if defined(WS63_AUDIO_QUERY_VENDOR_CONTEXT) || defined(WS63_AUDIO_VENDOR_B0_PROBE)
     audio_as_sle_qos qos;
     audio_result r=audio_service_session_configured_pair(lcid,generation,&format,&qos);
 #else
     audio_result r=audio_service_session_configured_pair(lcid,generation,&format,NULL);
 #endif
     if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+    if(format.interval_us!=10000 || format.sdu_bytes!=320)return AUDIO_E_UNSUPPORTED;
+    /* A separate radio control probe. The SSAP owner is still responsible
+     * for configuration, but no standard OPEN producer or media is armed. */
+    return query_vendor_b0(qos.set_id,qos.group_id);
+#else
     r=audio_service_session_channel_bind(native_acb,native_role);
     if(r==AUDIO_OK) {
         attempt_acquired|=ACQUIRED_CHANNEL;
@@ -1505,6 +1560,7 @@ static __attribute__((noinline)) audio_result query_native_open_arm(void)
             generation,native_acb,native_role,format.interval_us,format.sdu_bytes);
     }
     return r;
+#endif
 }
 #endif
 #endif
@@ -1744,6 +1800,17 @@ static void llcp_event(void *user,uint32_t gen,ws63_llcp_event event,uint16_t op
            !delivery.token.serial || delivery.association!=WS63_LLCP_ASSOC_NATIVE_ACK) {
             fail("llcp_ack_identity",(unsigned)(identity==AUDIO_OK?AUDIO_E_DATA:identity));return;
         }
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+        if(opcode==0xb0) {
+            const ws63_llcp_tx_token *token=&vendor_b0_probe.token;
+            if(!delivery.owned || delivery.token.generation!=token->generation ||
+               delivery.token.scope!=token->scope || delivery.token.procedure!=token->procedure ||
+               delivery.token.serial!=token->serial || vendor_b0_probe.acked) {
+                fail("vendor_b0_ack_identity",delivery.token.serial);return;
+            }
+            vendor_b0_probe.acked=1;return;
+        }
+#endif
     }
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
     audio_result r=audio_service_session_channel_event(gen,event,opcode,value,result);

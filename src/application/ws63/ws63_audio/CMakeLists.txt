@@ -862,7 +862,7 @@ foreach(clock_target test_native_llcp test_native_llcp_rx_clock_trace test_nativ
     target_compile_definitions(${clock_target} PRIVATE WS63_AUDIO_NATIVE_TEST=1)
     if(clock_target STREQUAL "test_native_llcp")
         target_compile_definitions(${clock_target} PRIVATE WS63_AUDIO_QUERY_NATIVE_OPEN=1 WS63_AUDIO_QUERY_VENDOR_CONTEXT=1
-            WS63_AUDIO_VENDOR_B0_TX_LENGTH=1)
+            WS63_AUDIO_VENDOR_B0_TX_LENGTH=1 WS63_AUDIO_VENDOR_B0_PROBE=1)
     endif()
     if(clock_target STREQUAL "test_native_llcp_rx_clock_trace" OR clock_target STREQUAL "test_native_llcp_rx_clock_budget")
         target_compile_definitions(${clock_target} PRIVATE WS63_AUDIO_PCM_RX_CLOCK_TRACE=1)
@@ -905,6 +905,7 @@ add_test(NAME native_llcp_abi_model COMMAND test_native_llcp)
 add_test(NAME native_llcp_passive_peer_feature_exchange COMMAND test_native_llcp features)
 add_test(NAME native_llcp_passive_vendor_open_payload COMMAND test_native_llcp vendor-open)
 add_test(NAME native_llcp_vendor_b0_send_length COMMAND test_native_llcp vendor-b0-tx-length)
+add_test(NAME native_llcp_vendor_b0_publication COMMAND test_native_llcp vendor-b0-probe)
 add_test(NAME native_llcp_vendor_context_parent_and_retirement COMMAND test_native_llcp vendor-context)
 foreach(parent_failure_reason RANGE 1 7)
     add_test(NAME native_parent_first_failure_${parent_failure_reason}

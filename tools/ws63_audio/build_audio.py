@@ -1237,6 +1237,8 @@ def main():
     p.add_argument('--query-vendor-context',action='store_true',help='accept single-member bmic B0/B2 for the armed known peer as 309 T; control context only')
     p.add_argument('--vendor-b0-tx-length', action='store_true',
                    help='isolated authenticated reverse query: correct the B0 length at the existing EM copy, without enabling B0 publication')
+    p.add_argument('--vendor-b0-probe', action='store_true',
+                   help='send a single protected stock B0 in the reverse FangGe query, with standard OPEN and media disarmed')
     p.add_argument('--query-responder',action='store_true',help='serve a single known client without reciprocal service discovery')
     p.add_argument('--device-server-peer',metavar='12HEX',
                    help='known public peer for --device-server, six bytes in SLE SDK array order')
@@ -1354,6 +1356,8 @@ def main():
     if a.vendor_b0_tx_length and not (a.query_native_open and a.query_responder and a.device_server and
                                       a.device_server_peer and a.pcm_client_radio_role == 'T'):
         p.error('--vendor-b0-tx-length requires the known authenticated reverse query with WS63 as G')
+    if a.vendor_b0_probe and not (a.vendor_b0_tx_length and a.device_server_peer.lower() == 'eeef339b8d5c'):
+        p.error('--vendor-b0-probe requires --vendor-b0-tx-length and the pinned FangGe peer')
     if a.query_responder and a.pcm_secure and not a.query_native_auth:
         p.error('secure known-peer queries require --query-native-auth')
     if a.query_responder and not (a.device_server and a.device_server_peer):
@@ -2044,6 +2048,7 @@ def main():
     env['WS63_AUDIO_QUERY_NATIVE_OPEN']=str(int(a.query_native_open))
     env['WS63_AUDIO_QUERY_VENDOR_CONTEXT']=str(int(a.query_vendor_context))
     env['WS63_AUDIO_VENDOR_B0_TX_LENGTH']=str(int(a.vendor_b0_tx_length))
+    env['WS63_AUDIO_VENDOR_B0_PROBE']=str(int(a.vendor_b0_probe))
     env['WS63_AUDIO_QUERY_RESPONDER']=str(int(a.query_responder))
     env['WS63_AUDIO_DEVICE_SERVER']=str(int(a.device_server))
     env['WS63_AUDIO_DEVICE_SERVER_PEER']=a.device_server_peer or ''
@@ -2728,10 +2733,16 @@ def main():
                         ('ws63_audio_control_poll','ws63_parent_unpair_poll'),
                         ('ws63_parent_unpair_begin','sle_remove_paired_remote_device')))
         if a.query_native_open:
+            after_config = 'query_vendor_b0' if a.vendor_b0_probe else 'audio_service_session_channel_bind'
             checks['native_open_after_configuration']=all(cold_control_call_witness(disassembly,caller,callee)
                 for caller,callee in (('ws63_audio_control_poll','query_native_open_arm'),
                     ('query_native_open_arm','audio_service_session_configured_pair'),
-                    ('query_native_open_arm','audio_service_session_channel_bind')))
+                    ('query_native_open_arm',after_config)))
+            if a.vendor_b0_probe:
+                checks['isolated_vendor_b0_publisher']=(
+                    cold_control_call_witness(disassembly,'query_vendor_b0','ws63_native_llcp_vendor_b0_send') and
+                    cold_control_call_witness(disassembly,'query_vendor_b0','ws63_native_llcp_release_owned') and
+                    not cold_control_call_witness(disassembly,'query_native_open_arm','audio_service_session_channel_bind'))
         if not all(checks.values()):raise RuntimeError('Passive query role mismatch: '+repr(checks))
         (out/'query-responder-link-audit.json').write_text(json.dumps(checks,indent=2)+'\n')
     if dynamic_peer and not a.query_responder:
@@ -3035,6 +3046,7 @@ def main():
         'query_native_parent':a.query_native_parent,
         'query_native_auth':a.query_native_auth,
         'query_native_open':a.query_native_open,
+        'vendor_b0_probe':a.vendor_b0_probe,
         'query_responder_version':1 if a.query_responder else 0,
         'query_responder_primary_observation_version':2 if a.query_responder else 0,
         'device_server_version':2 if a.device_server else 0,

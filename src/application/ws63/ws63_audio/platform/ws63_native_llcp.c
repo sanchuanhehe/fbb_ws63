@@ -69,6 +69,14 @@ void ws63_vendor_b0_copy_to_em(uint8_t *source,unsigned length,unsigned offset,u
 #define LINKS 2u
 #define SLOTS 4u
 #define TOTAL (AUDIO_IOB_WIRE_MAX+3u)
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+#include "audio_iob_syncword.h"
+#define TX_CAPACITY WS63_VENDOR_B0_BYTES
+#define DESCRIPTOR_COUNT 51u
+#else
+#define TX_CAPACITY TOTAL
+#define DESCRIPTOR_COUNT 50u
+#endif
 typedef struct {
     uint16_t op,length; uint8_t bytes[AUDIO_IOB_WIRE_MAX];
     ws63_llcp_delivery delivery;
@@ -78,7 +86,6 @@ typedef struct {
 #include "audio_iob_budget.h"
 #include "audio_iob_syncword.h"
 #include "audio_ws63_profile.h"
-extern int encrypt_is_rx_mic_en(uint8_t acb);
 enum { VENDOR_PRECURSOR=0xb0, VENDOR_PROPOSAL=0xb2, VENDOR_PRECURSOR_BODY=56, VENDOR_PROPOSAL_BODY=33 };
 _Static_assert((unsigned)AUDIO_IOB_WIRE_MAX>=VENDOR_PRECURSOR_BODY,"single-member vendor ingress fits the owned queue");
 typedef struct {
@@ -91,7 +98,7 @@ typedef struct {
 typedef struct {
     void *env,*host,*lm; uint32_t generation,last_generation;
     uint16_t acb; uint8_t role,active,closing,polling,dead,tx_pending,tx_acked;
-    uint8_t peer[6],tx[TOTAL]; uint16_t tx_length;
+    uint8_t peer[6],tx[TX_CAPACITY]; uint16_t tx_length;
     ws63_llcp_tx_token tx_token;
     ws63_llcp_delivery delivery;
     uint32_t serial,last_scope,last_procedure;
@@ -153,7 +160,7 @@ const ws63_acb_rx_batches *ws63_test_acb_rx_batches(unsigned slot)
 /* Controller action scope owns scalars only; never an on-stack pointer. */
 static struct { uint32_t depth,generation;uint16_t acb;long task;uint8_t compared,forced; } initial_scope;
 static ws63_llcp_stats stats;
-static uint8_t descriptors[50][6];
+static uint8_t descriptors[DESCRIPTOR_COUNT][6];
 static unsigned tables_ready,polling;
 static uint32_t highest_generation;
 static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
@@ -205,6 +212,10 @@ static void vendor_open_rx_note(const binding *b,const void *env,uint16_t acb,
     /* Same bound parent and SED as the protocol owner. This observer leaves
      * MIC, length policy, and the PDU's disposition to the original path. */
     if(length>WS63_VENDOR_OPEN_RX_MAX || !declared ||
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+       (opcode==0xb1 && length>64 && ((uintptr_t)packet<EM_BASE || (uintptr_t)packet-EM_BASE>g_em_size ||
+        g_em_size-((uintptr_t)packet-EM_BASE)<length)) ||
+#endif
        !lm || b->env!=env || b->dead || b->closing || b->fault ||
        acb>=g_max_nb_active_link || evt_task_comm_env_get(acb)!=env ||
        lm_comm_get_desc_env(acb)!=lm || em_get_sed_type(acb)!=7 ||
@@ -274,7 +285,8 @@ static int live(binding *b)
 static void clear_ingress(binding *b)
 { stats.queued=(uint16_t)(stats.queued-b->used);b->used=0;b->head=0; }
 
-#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+#if defined(WS63_AUDIO_QUERY_VENDOR_CONTEXT) || defined(WS63_AUDIO_VENDOR_B0_PROBE)
+extern int encrypt_is_rx_mic_en(uint8_t acb);
 static int vendor_protected(const binding *b)
 {
     const uint32_t offset=(uint32_t)g_em_comm_sed_offset+196u*b->acb;
@@ -282,7 +294,9 @@ static int vendor_protected(const binding *b)
         (((const volatile uint16_t *)(EM_BASE+offset))[2]&0x0f00u)==0x0f00u &&
         encrypt_is_rx_mic_en((uint8_t)b->acb)==1;
 }
+#endif
 
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
 audio_result ws63_native_llcp_vendor_arm(uint16_t acb,uint32_t generation,uint8_t group,uint8_t label,
     uint32_t interval_us,uint16_t sdu_bytes)
 {
@@ -545,9 +559,13 @@ const void *__wrap_evt_task_gle_acb_get_llcp_desc_tbl(uint16_t *count)
             descriptors[n][2]=(uint8_t)(audio_iob_wire_size(op)+3);
             descriptors[n][3]=0x1f;descriptors[n][4]=0;descriptors[n][5]=0;
         }
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+        const uint8_t precursor_desc[6]={0xb0,0,WS63_VENDOR_B0_BYTES,0x1f,0,0};
+        memcpy(descriptors[50],precursor_desc,sizeof(precursor_desc));
+#endif
         tables_ready=1;
     }
-    *count=50;osal_irq_restore(k);return descriptors;
+    *count=DESCRIPTOR_COUNT;osal_irq_restore(k);return descriptors;
 }
 
 audio_result ws63_native_llcp_bind_peer(const uint8_t peer[6],uint32_t generation,
@@ -595,6 +613,7 @@ static audio_result submit(uint16_t acb,const uint8_t *packet,uint16_t length,
     ws63_llcp_publication_guard guard,void *guard_user)
 {
     if(osal_in_interrupt()) return AUDIO_E_CONTEXT;
+    if(length<3 || length>TX_CAPACITY)return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();binding *b=find(acb);audio_result result=AUDIO_OK;
     if(!b) result=AUDIO_E_STATE;
     else if(b->owner!=osal_get_current_tid()) result=AUDIO_E_CONTEXT;
@@ -679,6 +698,43 @@ static audio_result submit(uint16_t acb,const uint8_t *packet,uint16_t length,
     if(out)*out=b->tx_token;
     ++stats.submitted;osal_irq_restore(k);return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+extern unsigned gle_sm_link_is_authenticated(uint16_t);
+extern unsigned gle_sm_link_is_encrypted(uint16_t);
+
+static audio_result vendor_b0_guard(void *arg)
+{
+    const binding *b=arg;
+    return vendor_protected(b) && gle_sm_link_is_authenticated(b->acb)==1 &&
+        gle_sm_link_is_encrypted(b->acb)==1?AUDIO_OK:AUDIO_E_SECURITY;
+}
+
+audio_result ws63_native_llcp_vendor_b0_send(uint16_t acb,uint32_t gen,uint8_t group,
+    uint8_t label,uint32_t pid,uint32_t crc_seed,uint64_t deadline,ws63_llcp_tx_token *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!gen || !deadline || !out)return AUDIO_E_ARGUMENT;
+    if(group>=32 || label>=240 || !pid || audio_iob_syncword_validate(pid,0)!=AUDIO_OK)
+        return AUDIO_E_UNSUPPORTED;
+    /* One member, stock FangGe 2 MHz GFSK, 320 B / 10 ms, 13 ticks per
+     * direction. Only previously observed immutable profile bytes appear
+     * here. Group, label and both copies of PID/seed are this transaction's. */
+    uint8_t packet[WS63_VENDOR_B0_BYTES]={
+        0xb0,0,56,0, 0,0,0x50,0,0x24, 0,0,0,0,0,0, 0x10,0x27,0,0x71,0x02,
+        0x11,1,1, 0,0,0,0,0,0,0,0, 0,0,1,0,0xb2,0x0c,0xf8,0,0xf8,
+        0,1,0xb2,0x0c,0,0xb2,0x0c,0,0,0xf5,0x40,1,0x28,0x1c,0x85,0xa3,0xd0,0,0x0d,0
+    };
+    packet[4]=group;packet[5]=label;
+    for(unsigned byte=0;byte<3;++byte)packet[9+byte]=packet[12+byte]=(uint8_t)(pid>>(8u*byte));
+    for(unsigned byte=0;byte<4;++byte)packet[23+byte]=packet[27+byte]=(uint8_t)(crc_seed>>(8u*byte));
+    const uint8_t fangge_peer[6]={0xee,0xef,0x33,0x9b,0x8d,0x5c};
+    unsigned key=osal_irq_lock();binding *b=find(acb);audio_result r=AUDIO_E_STATE;
+    if(b && b->owner==osal_get_current_tid() && !polling && !b->polling && b->role==0 &&
+       !memcmp(b->peer,fangge_peer,sizeof(fangge_peer)))
+        r=submit(acb,packet,sizeof(packet),gen,1,1,deadline,out,vendor_b0_guard,b);
+    osal_irq_restore(key);return r;
+}
+#endif
 audio_result ws63_native_llcp_send(uint16_t acb,uint16_t op,const audio_iob_wire *v)
 {
     if(!iso(op)) return AUDIO_E_UNSUPPORTED;

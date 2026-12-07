@@ -187,6 +187,15 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
                         endif()
                         set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_llcp.c
                             APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_B0_TX_LENGTH=1)
+                        if("$ENV{WS63_AUDIO_VENDOR_B0_PROBE}" STREQUAL "1")
+                            if(NOT "$ENV{WS63_AUDIO_DEVICE_SERVER_PEER}" STREQUAL "eeef339b8d5c")
+                                message(FATAL_ERROR "B0 probe requires the pinned FangGe peer")
+                            endif()
+                            list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_VENDOR_B0_PROBE=1)
+                            set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_llcp.c
+                                ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
+                                APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_B0_PROBE=1)
+                        endif()
                     endif()
                     if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
                         list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_QUERY_VENDOR_CONTEXT=1)

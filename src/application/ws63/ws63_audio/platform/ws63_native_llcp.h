@@ -28,6 +28,11 @@ audio_result ws63_native_llcp_reject(uint16_t acb,uint16_t request_opcode,uint8_
  * scope/procedure must advance lexicographically on this parent; failed sends
  * do not consume them. scope is the caller's real ISO incarnation, not a tag. */
 typedef struct { uint32_t generation,scope,procedure,serial; } ws63_llcp_tx_token;
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+enum { WS63_VENDOR_B0_BYTES=60, WS63_VENDOR_B1_BYTES=74 };
+audio_result ws63_native_llcp_vendor_b0_send(uint16_t acb,uint32_t generation,uint8_t group,
+    uint8_t label,uint32_t pid,uint32_t crc_seed,uint64_t deadline_us,ws63_llcp_tx_token *);
+#endif
 enum { WS63_LLCP_ASSOC_NONE,WS63_LLCP_ASSOC_NATIVE_ACK,WS63_LLCP_ASSOC_REJECT_CANDIDATE };
 typedef struct {
     ws63_llcp_tx_token token;
@@ -115,7 +120,12 @@ audio_result ws63_native_llcp_open_rx_trace(ws63_open_rx_trace *out);
  * is the live parent SED mode. It does not by itself attest this PDU's MIC. */
 /* Covers the 60-byte single-member vendor precursor as well as the OPEN PDUs.
  * Oversize packets remain with the original receiver and count as unobserved. */
-enum { WS63_VENDOR_OPEN_RX_RECORDS=4, WS63_VENDOR_OPEN_RX_MAX=64 };
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+enum { WS63_VENDOR_OPEN_RX_MAX=WS63_VENDOR_B1_BYTES };
+#else
+enum { WS63_VENDOR_OPEN_RX_MAX=64 };
+#endif
+enum { WS63_VENDOR_OPEN_RX_RECORDS=4 };
 typedef struct {
     uint32_t generation,reference;
     uint16_t acb,opcode,related,length,protection;

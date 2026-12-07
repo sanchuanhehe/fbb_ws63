@@ -992,7 +992,17 @@ void evt_task_gle_acb_tx_ack_tx_node(void *env,void *node,const void *txpd,uint3
     if (offset>g_em_size || g_em_size-offset<7) { return; }
     const volatile uint8_t *p=(const volatile uint8_t *)(EM_BASE+offset);
 #ifdef WS63_AUDIO_LLCP
-    if(ws63_native_llcp_ack(env,(uint16_t)fsm_id,p,g_em_size-offset)) { return; }
+    size_t ack_available=g_em_size-offset;
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+    if(u16(p)==0xb0) {
+        /* B0 is eligible only on the actual ACB node with the full plaintext
+         * packet. The global EM boundary alone is not that packet's length. */
+        if((fsm_id&0xffff0000u)!=0x002d0000u || u16(kind+2)!=WS63_VENDOR_B0_BYTES)
+            ack_available=0;
+        else if(ack_available>WS63_VENDOR_B0_BYTES)ack_available=WS63_VENDOR_B0_BYTES;
+    }
+#endif
+    if(ws63_native_llcp_ack(env,(uint16_t)fsm_id,p,ack_available)) { return; }
 #endif
     uint16_t opcode=u16(p);
 #ifdef WS63_AUDIO_LLCP

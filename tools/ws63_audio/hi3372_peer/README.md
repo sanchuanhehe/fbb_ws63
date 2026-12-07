@@ -714,3 +714,9 @@ python3 "$p/observe_3372.py" <试验目录> <试验目录>/flash3372 \
 `trace_stock_acb_offset.py <已验证部署目录> <同版 ELF> <新输出目录>` 先用独立 SWD 会话核对装机 ACPU／BT 和恢复主核，再打开新会话复位方格一次。启动早期最多等待 7.5 秒命中匹配的 `0xFC0B` 解包器，并核对同一对象的参数写入及 ROM 发回执入口。工具保存执行触发器、调试寄存器和两个核的运行状态。`--ipc-only` 在同一次启动中读取两条 IPC 环并恢复主核，且不复位。参数写入的执行证据和 Host 完成事件单独判定。两种模式都需要已固定的 FangGe HSLink 及 OpenOCD；不烧录、不操作 309 或 E310。
 
 隔离 B2 相位对照另加 `--stock-acb-offset-phase-control`。只允许在绑定的原厂命令正常完成，或确切本地超时且原节点已清退后扫描。成功位仅由原厂匹配完成置位。C 夹具在上一命令另加 `-DHI3372_STOCK_ACB_OFFSET_PHASE_CONTROL`，测试 `offset-native-timeout`、`offset-late-timeout`、`offset-bad-timeout`、`offset-foreign-timeout`。实板沿用同窗口 P2 安装及原有 309 应用全区校验。`observe_3372.py` 在同一次启动定位蓝牙核写入，`compare_native_parent.py` 在核对跟踪及控制证据后分别报告参数回执和 B2。固定输入与输出范围见[互通记录](../../../docs/ws63_audio/hi3372-interop.md)。
+
+### 309 G／方格 T 的原厂 B0 对照
+
+复用历史反向鉴权构建参数，另加 `--vendor-b0-tx-length --vendor-b0-probe`。版本锁定为方格同一 public 地址、单成员 320 B／10 ms 的受保护控制对照。SDK 构建只访问文件，输出签名镜像、FWPKG、ELF 和发布链路检查。Clang 主机测试目标是 `test_native_llcp`，CTest 用例为 `native_llcp_vendor_b0_publication`。
+
+部署使用 `serial_flash.py --peer-announcer` 和 `observe_309.py --readback-build` 校验 309。方格沿用 `loader_download.py --from-controller-group` 和精确同窗口前任证据，`observe_3372.py` 通过原有启动和退休记录复核。部署写两块指定板的应用区并复位，观察会再次复位两板。原始步骤和冻结输入见[互通记录](../../../docs/ws63_audio/hi3372-interop.md)。B0 发布序号、ACK 和租约退休在终态任务日志输出，B1 使用同一受保护父链的原生入口记录。无媒体源和 E310 IQ。

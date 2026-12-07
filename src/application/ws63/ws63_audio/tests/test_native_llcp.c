@@ -13,7 +13,13 @@ static audio_result bridge_event_result[2];
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-static uint8_t env[2][300],host[2][32],lm[2][160],peer[2][6]={{1},{2}},table[46][6],packet[59];
+static uint8_t env[2][300],host[2][32],lm[2][160],peer[2][6]={{1},{2}},table[46][6];
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+static uint8_t packet[WS63_VENDOR_B0_BYTES];
+static unsigned b0_authenticated,b0_encrypted,lose_b0_protection_on_alloc;
+#else
+static uint8_t packet[59];
+#endif
 _Alignas(4) uint8_t ws63_test_em[1024];
 uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_sed_offset=0;
@@ -64,7 +70,11 @@ static unsigned map_pending,param_pending[2],param_lookups;
 static unsigned locks,lock_entries,irq,allocated,send_count,fail_alloc,fallback,unknown,mic,destroy,deinit,close_in_cb;
 #ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
 static int vendor_mic;
-int encrypt_is_rx_mic_en(uint8_t acb) { assert(acb==2 && locks);return vendor_mic; }
+int encrypt_is_rx_mic_en(uint8_t acb) { assert((acb==1 || acb==2) && locks);return vendor_mic; }
+#endif
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+unsigned gle_sm_link_is_authenticated(uint16_t acb) { assert(acb==1 && locks);return b0_authenticated; }
+unsigned gle_sm_link_is_encrypted(uint16_t acb) { assert(acb==1 && locks);return b0_encrypted; }
 #endif
 void ws63_native_map_txpd_snapshot(const void *e,uint32_t instant,const uint8_t map[10],ws63_map_txpd_snapshot *out)
 {
@@ -219,9 +229,12 @@ void evt_task_gle_acb_send_unknown_rsp(uint32_t a,uint32_t b,uint16_t op)
 { assert(a==b && op>=0x22 && op<=0x26);++unknown; }
 void *fsm_msg_alloc(uint16_t n)
 {
-    assert(!irq && n<=59 && !allocated);if(fail_alloc)return NULL;
+    assert(!irq && n<=sizeof(packet) && !allocated);if(fail_alloc)return NULL;
     if(allocation_move<0)clock_us-=(uint32_t)(-allocation_move);else clock_us+=(uint32_t)allocation_move;
     if(change_parent_on_alloc)host[0][1]=1;
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+    if(lose_b0_protection_on_alloc)b0_authenticated=0;
+#endif
 #ifdef WS63_AUDIO_UPDATE_CONTROL_TEST
     if(stop_child_on_alloc)bridge_channel[0].stop_requested=1;
 #endif
@@ -305,7 +318,13 @@ static void setup(void)
     for(unsigned n=2;n<46;n++) { table[n][0]=(uint8_t)(0x80+n);table[n][2]=7;table[n][3]=0x1f; }
     table[2][0]=0x0c;table[2][2]=5;
     uint16_t count=0;const uint8_t *t=__wrap_evt_task_gle_acb_get_llcp_desc_tbl(&count);
-    assert(count==50 && t[2]==59 && table[0][2]==60);
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+    const uint8_t b0[]={0xb0,0,60,0x1f,0,0};
+    assert(count==51 && !memcmp(t+50*6,b0,sizeof(b0)));
+#else
+    assert(count==50);
+#endif
+    assert(t[2]==59 && table[0][2]==60);
     assert(!memcmp(t+6,table[1],45*6));
     const uint8_t tail[]={0x23,0,55,0x1f,0,0,0x24,0,55,0x1f,0,0,
                           0x25,0,6,0x1f,0,0,0x26,0,12,0x1f,0,0};
@@ -321,6 +340,63 @@ static void bind(unsigned n,uint32_t gen)
 }
 static void feed(unsigned n,const uint8_t *p,uint16_t length)
 { irq=1;evt_task_gle_acb_recv_llcp(env[n],p,length);irq=0; }
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+static audio_iob_wire value(void);
+static void vendor_b0_probe(void)
+{
+    const uint8_t fangge[6]={0xee,0xef,0x33,0x9b,0x8d,0x5c};
+    const uint8_t expected[60]={0xb0,0,0x38,0,8,0,0x50,0,0x24,0xc5,0x2a,0xea,0xc5,0x2a,0xea,0x10,
+        0x27,0,0x71,2,0x11,1,1,0x3c,0x59,0x22,0x2d,0x3c,0x59,0x22,0x2d,0,0,1,0,
+        0xb2,0x0c,0xf8,0,0xf8,0,1,0xb2,0x0c,0,0xb2,0x0c,0,0,0xf5,0x40,1,0x28,0x1c,0x85,0xa3,0xd0,0,0x0d,0};
+    const uint32_t pid=0xea2ac5u,seed=0x2d22593cu;
+    ws63_llcp_tx_token token={0};
+    setup();bind(1,1);
+    assert(ws63_native_llcp_vendor_b0_send(2,1,8,0,pid,seed,9000,&token)==AUDIO_E_STATE);
+    assert(ws63_native_llcp_close(2)==AUDIO_OK);
+    bind(0,2);
+    assert(ws63_native_llcp_vendor_b0_send(1,2,8,0,pid,seed,9000,&token)==AUDIO_E_STATE);
+    assert(ws63_native_llcp_close(1)==AUDIO_OK);
+    memcpy(peer[0],fangge,sizeof(fangge));memcpy(host[0]+12,fangge,sizeof(fangge));memcpy(lm[0]+69,fangge,sizeof(fangge));
+    bind(0,3);
+    assert(ws63_native_llcp_vendor_b0_send(1,3,8,0,pid,seed,9000,&token)==AUDIO_E_SECURITY);
+    ws63_test_em[201]=0x0f;vendor_mic=1;b0_authenticated=1;b0_encrypted=1;
+    lose_b0_protection_on_alloc=1;
+    assert(ws63_native_llcp_vendor_b0_send(1,3,8,0,pid,seed,9000,&token)==AUDIO_E_SECURITY);
+    assert(freed==1 && !allocated && !send_count && !token.serial);
+    lose_b0_protection_on_alloc=0;b0_authenticated=1;
+    assert(ws63_native_llcp_vendor_b0_send(1,3,32,0,pid,seed,9000,&token)==AUDIO_E_UNSUPPORTED);
+    assert(ws63_native_llcp_vendor_b0_send(1,3,8,0,pid,seed,1000,&token)==AUDIO_E_TIMEOUT);
+    assert(!send_count && !token.serial);
+    assert(ws63_native_llcp_vendor_b0_send(1,3,8,0,pid,seed,9000,&token)==AUDIO_OK);
+    assert(send_count==1 && last_length==60 && !memcmp(packet,expected,60));
+    assert(token.generation==3 && token.scope==1 && token.procedure==1 && token.serial==1);
+    assert(ws63_native_llcp_release_owned(1,&token)==AUDIO_E_BUSY);
+    uint8_t air[60];memcpy(air,packet,sizeof(air));air[2]=57;
+    ws63_vendor_b0_copy_to_em(air,sizeof(air),600,64);
+    assert(air[2]==57 && !memcmp(llcp_copy_observed,expected,60));
+    assert(!ws63_native_llcp_ack(env[1],1,llcp_copy_observed,60));
+    assert(!ws63_native_llcp_ack(env[0],1,llcp_copy_observed,59));
+    llcp_copy_observed[59]^=1;
+    assert(!ws63_native_llcp_ack(env[0],1,llcp_copy_observed,60));
+    llcp_copy_observed[59]^=1;
+    assert(ws63_native_llcp_ack(env[0],1,llcp_copy_observed,60));
+    assert(!ws63_native_llcp_ack(env[0],1,llcp_copy_observed,60));
+    assert(ws63_native_llcp_release_owned(1,&token)==AUDIO_E_BUSY);
+    token_next=value();token_mode=1;
+    assert(ws63_native_llcp_poll()==AUDIO_OK && acks==1 && token_events==1);
+    assert(deliveries[0].opcode==0xb0 && deliveries[0].token.serial==token.serial);
+    assert(ws63_native_llcp_release_owned(1,&token)==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_b0_send(1,3,8,0,pid,seed,9000,&token)==AUDIO_E_STALE);
+    uint8_t *b1=ws63_test_em+600;
+    memset(b1,0,WS63_VENDOR_B1_BYTES);b1[0]=0xb1;b1[2]=WS63_VENDOR_B1_BYTES-4;
+    feed(0,b1,WS63_VENDOR_B1_BYTES);
+    ws63_vendor_open_rx_trace trace;
+    assert(fallback==1 && ws63_native_llcp_vendor_open_rx_trace(&trace)==AUDIO_OK && trace.count==1 &&
+           trace.entry[0].generation==3 && trace.entry[0].opcode==0xb1 &&
+           !memcmp(trace.entry[0].packet,b1,WS63_VENDOR_B1_BYTES));
+    assert(ws63_native_llcp_close(1)==AUDIO_OK);
+}
+#endif
 static void map_rx_journal(void)
 {
     const ws63_map_rx_history *journal=ws63_test_map_rx_history(1);
@@ -1927,6 +2003,9 @@ static void vendor_context(void)
 #endif
 int main(int argc,char **argv)
 {
+#ifdef WS63_AUDIO_VENDOR_B0_PROBE
+    if(argc==2 && !strcmp(argv[1],"vendor-b0-probe")) { vendor_b0_probe();return 0; }
+#endif
 #ifdef WS63_AUDIO_VENDOR_B0_TX_LENGTH
     if(argc==2 && !strcmp(argv[1],"vendor-b0-tx-length")) { vendor_b0_tx_length();return 0; }
 #endif

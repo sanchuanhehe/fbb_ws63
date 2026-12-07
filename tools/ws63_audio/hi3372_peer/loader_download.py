@@ -55,8 +55,13 @@ RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-30
 RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
 
 
-def controller_followup(profiles, candidate):
+def controller_followup(profiles, candidate, predecessor=None):
     digest = sha(candidate)
+    reverse = 'native-incoming-open-309-r2-from-stock-2m'
+    target = profiles.get(reverse)
+    if target and predecessor is not None and digest == target['signed_sha256'] and (
+            sha(predecessor) == profiles[target['predecessor']]['signed_sha256']):
+        return reverse
     for name in ("native-controller-group-309-r2", "native-controller-group-309-r3", "native-controller-group-309-r4",
                  "native-controller-group-309-r5", "native-controller-group-309-r6", "native-open-309-r1",
                  "native-member-hci-309-r1", "native-member-label-309-r1", "native-member-label-309-r2",
@@ -105,7 +110,7 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
         required(predecessor is not None and not any((from_discover, from_caps, from_configure, from_source,
                                                       from_duplex, from_native_parent, from_native_group)),
                  "full signed Controller group predecessor required")
-        name = controller_followup(profiles, candidate)
+        name = controller_followup(profiles, candidate, predecessor)
     target = profiles[name]
     required(len(candidate) == target["signed_bytes"], "wrong signed release length")
     original, installed = images(backup, candidate, target["signed_sha256"])
@@ -119,7 +124,8 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "native-open-309-r1": CONTROLLER_SPAN, "native-member-hci-309-r1": MEMBER_TRACE_SPAN,
                         "native-member-label-309-r1": MEMBER_TRACE_SPAN, "native-member-label-309-r2": MEMBER_TRACE_SPAN,
                         "native-member-standard-309-r1": MEMBER_TRACE_SPAN, "native-incoming-open-309-r1": MEMBER_TRACE_SPAN,
-                        "native-incoming-open-309-r2": MEMBER_TRACE_SPAN, "local-features-r1": MEMBER_TRACE_SPAN,
+                        "native-incoming-open-309-r2": MEMBER_TRACE_SPAN,
+                        "native-incoming-open-309-r2-from-stock-2m": MEMBER_TRACE_SPAN, "local-features-r1": MEMBER_TRACE_SPAN,
                         "standard-fixed-309-r1": MEMBER_TRACE_SPAN,
                         "standard-fixed-address-isolated-309": MEMBER_TRACE_SPAN,
                         "vendor-fixed-address-isolated-309": MEMBER_TRACE_SPAN,
@@ -417,7 +423,7 @@ def main():
                                'native-publish-source-309-r2' if args.from_source else None)
     if args.from_controller_group:
         profiles = json.loads(RELEASES.read_text())
-        profile = profiles[controller_followup(profiles, candidate)]
+        profile = profiles[controller_followup(profiles, candidate, predecessor)]
         if not profile.get("extra_sector"):
             same_window_predecessor = profile["predecessor"]
     parent_window = window if same_window_predecessor else PARENT_WINDOWS.get(window, SPAN)
