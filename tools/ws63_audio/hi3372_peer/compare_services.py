@@ -10,7 +10,7 @@ from coupler_rf import (FANGGE_ADDRESS_ISOLATED_309, FANGGE_ADDRESS_ISOLATED_PAI
                         FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR, FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR,
                         FANGGE_VENDOR_RADIO_PAIR, FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR,
                         FANGGE_VENDOR_B0_ISOLATED_PAIR)
-from observe_3372 import (ISOLATED_ADDRESS_IMAGES, NATIVE_INCOMING_B0_ISOLATED_SIGNED, STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
+from observe_3372 import (ISOLATED_ADDRESS_IMAGES, NATIVE_INCOMING_ISOLATED_IMAGES, STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
                           VENDOR_OPEN_CAPTURE_SIGNED)
 from read_connection import decode, decode_services
 
@@ -280,7 +280,7 @@ def summarize(trial, expected_image=SERVICE_IMAGE):
         raise ValueError("announcement marker does not identify this recorded observation window")
     isolated = expected_image in ISOLATED_ADDRESS_IMAGES
     installed_pair = (identity["image"], identity["package_sha256"])
-    b0_isolated = expected_image == NATIVE_INCOMING_B0_ISOLATED_SIGNED
+    b0_isolated = expected_image in NATIVE_INCOMING_ISOLATED_IMAGES
     if b0_isolated != (installed_pair == FANGGE_VENDOR_B0_ISOLATED_PAIR):
         raise ValueError("both sides must match the isolated B0 reverse pair")
     capture = installed_pair in VENDOR_CAPTURE_PAIRS

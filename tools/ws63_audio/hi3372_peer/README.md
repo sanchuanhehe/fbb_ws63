@@ -724,3 +724,16 @@ python3 "$p/observe_3372.py" <试验目录> <试验目录>/flash3372 \
 `python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py <试验目录>` 读取此次冻结控制轮的两端记录。分别报告实际原厂 ACK、租约释放、B1 原生入口收包及父连接退休；按受保护父代次、角色、对端地址及组／标签匹配 B1。它不操作设备，未匹配结果保留原始入口行。
 
 `observe_3372.py <新试验目录> <安装回执>/flash3372 --service-elf <已核验ELF> --announcer-trial <309安装回执目录> --trace-vendor-b0-t` 在固定一轮、零媒体的反向对照里，透过 AP2 观察方格原厂 B0 入口、缓存及实际后续队列提交点。它需要独占方格 P2/HSLink、已验证的镜像和 `plan.json`，会复位并短暂停核。输出包括每次断点命中或超时、清理及两种 live code info 的指纹。伴随的 309 观察照原流程复位，两个观察器均不写 Flash。判读使用上面的 `compare_native_parent.py`。
+
+### 方格 T 的原厂 Host 标签报告
+
+在隔离地址上构建早于 CONFIGURE 注册的标签观测版。仍由一张原厂 ISO 回调表拥有请求和状态；观测不发标签更新命令。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+python3 "$p/build.py" ../hi3372/headset <新构建目录> \
+  --native-incoming-open-control --target-309-address 026300000309 --observe-incoming-label -j 12
+PYTHONPATH=tools/ws63_audio python3 "$p/compare_native_parent.py" <试验目录>
+```
+
+方格部署使用 `--from-controller-group`、已通过完整 B4 回读的 `native-incoming-b0-isolated-309` 前任及候选 ELF。正常观察沿用 `observe_3372.py … --service-elf … --announcer-trial …` 和 309 的已部署回执。30 秒控制窗口期间不设 AP2 断点，窗口结束后短暂停核核对 ACPU／BT 代码信息，再读取 `native-incoming-label.bin` 并恢复运行。观察会复位两块板；只有部署阶段写方格 ACPU 应用。离线结果的 `vendor_b0.host_label` 报告 Host 入站类型 0x0061 的次数、有界前缀和实际标签回调参数。应用回调、B1 原生入站和正式 PCM 维持各自判据。C 夹具在入站成员测试编译命令上增加 `-DHI3372_INCOMING_LABEL_OBSERVE`，同样运行六个 `incoming-*` 用例。

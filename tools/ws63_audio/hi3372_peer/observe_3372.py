@@ -95,9 +95,14 @@ NATIVE_INCOMING_PAIR_OWNER_ELF = '8318febc73a80158a228406c8365799220a9f1ca5e119c
 NATIVE_INCOMING_PAIR_OWNER_SIGNED = 'bbc339f782e30d35debff0ef577f423c441398045591cc701130bd06a833f708'
 NATIVE_INCOMING_B0_ISOLATED_ELF = '0258322fc08ee3b524d9e84f273ecee486959b7c354a76a3acdfb9e32e64b75e'
 NATIVE_INCOMING_B0_ISOLATED_SIGNED = '6808655ddbbae616013285c0aac9b6d2432a7f6d4e69c6092961cc8c1e7954c1'
+NATIVE_INCOMING_LABEL_ELF = '8b32cfcd6e2112f6eb038d3a22eef437939ed53ac12249e739e80128b0009f32'
+NATIVE_INCOMING_LABEL_SIGNED = '8d48e325cb2dfdc14d29577c618923b18a3786137abbe2d07b2abb4c2d52e1f4'
+NATIVE_INCOMING_LABEL_LAYOUT = 'native-incoming-label'
+NATIVE_INCOMING_ISOLATED_IMAGES = (NATIVE_INCOMING_B0_ISOLATED_SIGNED, NATIVE_INCOMING_LABEL_SIGNED)
 VENDOR_B0_TRACE_PAIRS = {NATIVE_INCOMING_PAIR_OWNER_SIGNED: FANGGE_VENDOR_B0_REVERSE_PAIR,
-                         NATIVE_INCOMING_B0_ISOLATED_SIGNED: FANGGE_VENDOR_B0_ISOLATED_PAIR}
+                         **dict.fromkeys(NATIVE_INCOMING_ISOLATED_IMAGES, FANGGE_VENDOR_B0_ISOLATED_PAIR)}
 NATIVE_INCOMING_LAYOUT = 'native-incoming-open'
+NATIVE_INCOMING_LAYOUTS = (NATIVE_INCOMING_LAYOUT, NATIVE_INCOMING_LABEL_LAYOUT)
 LOCAL_FEATURES_LAYOUT = 'local-features'
 LOCAL_FEATURES_ELF = '70268ac42dbccf4a46fcecf166e7f5bfef99d7c59677d2f54b6f5e7f77080efe'
 LOCAL_FEATURES_SIGNED = '109f70d4b14c9c3e9bf3c367d153b59e60f664533b9cb8f1868e13add437fe33'
@@ -118,7 +123,7 @@ NATIVE_OPEN_LAYOUTS = ('native-open', 'native-member-hci', 'native-member-label'
                        *STOCK_ACB_LAYOUTS)
 CONTROLLER_LAYOUTS = ('native-controller', 'native-controller-wire', 'native-controller-result', 'native-controller-transport',
                       'native-controller-fixed', 'standard-controller-fixed', *NATIVE_OPEN_LAYOUTS)
-DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', NATIVE_INCOMING_LAYOUT, *CONTROLLER_LAYOUTS)
+DUPLEX_LAYOUTS = ('duplex-configuration', 'native-parent', 'native-group', *NATIVE_INCOMING_LAYOUTS, *CONTROLLER_LAYOUTS)
 SOURCE_LAYOUTS = ('source-identity', *DUPLEX_LAYOUTS)
 CONFIGURATION_LAYOUTS = ('configuration', *SOURCE_LAYOUTS)
 CAPABILITY_LAYOUTS = ('capabilities', *CONFIGURATION_LAYOUTS)
@@ -219,6 +224,10 @@ def service_release(elf):
         return ServiceRelease(NATIVE_INCOMING_LAYOUT, NATIVE_INCOMING_B0_ISOLATED_SIGNED, 1166144,
             'd603ad1c0711bfa928b72b8a572ed5a88dd775df3ee2a79b104ef8a4a5d616fb',
             'a244e47ab9548d373a6be30024e29f51c102186e9b00859d7aaf691f805ec966', 0x11e000)
+    if identity == NATIVE_INCOMING_LABEL_ELF:
+        return ServiceRelease(NATIVE_INCOMING_LABEL_LAYOUT, NATIVE_INCOMING_LABEL_SIGNED, 1166496,
+            'a244e47ab9548d373a6be30024e29f51c102186e9b00859d7aaf691f805ec966',
+            'e99a764bf4c9f824a3fb78aece20a3299232953772a27744fdfa33885b67e336', 0x11e000)
     if identity == LOCAL_FEATURES_ELF:
         return ServiceRelease(LOCAL_FEATURES_LAYOUT, LOCAL_FEATURES_SIGNED, 1141584,
             '5b100d6dc6a31c4db70197844348cb1b3fe99d4f768e837b06a1a631da959912',
@@ -671,6 +680,23 @@ def local_features_record(data):
                 synchronous_unicast_g=bool(bitmap[8] & 0x40), synchronous_unicast_t=bool(bitmap[8] & 0x80))
 
 
+def native_incoming_label_record(raw):
+    if len(raw) != 84:
+        raise ValueError('unexpected incoming label record size')
+    if raw == bytes(84):
+        return dict(armed=False, ingress=0, reports=0)
+    fields = ('magic version size generation conn role_rc role register_rc ingress ingress_length reports '
+              'set type info_present report_conn label parameters_present status').split()
+    r = dict(zip(fields, struct.unpack_from('<18I', raw)))
+    if (r['magic'], r['version'], r['size']) != (0x4c494f50, 1, 84) or not r['generation']:
+        raise ValueError('unexpected incoming label record ABI')
+    if bool(r['ingress']) != (r['ingress_length'] >= 2) or r['ingress_length'] > 65535:
+        raise ValueError('unexpected incoming label ingress length')
+    r['ingress_prefix'] = raw[72:72+min(10, r['ingress_length'])].hex()
+    r['armed'] = r['role_rc'] == 0 and r['role'] == 1 and r['register_rc'] == 0
+    return r
+
+
 def records_for(layout):
     if layout == LOCAL_FEATURES_LAYOUT:
         return [('local-features', local_features_record)]
@@ -685,16 +711,18 @@ def records_for(layout):
         records.append(('source-identity', source_record))
     if layout in DUPLEX_LAYOUTS:
         records.append(('sink-configuration', sink_configuration_record))
-    if layout in ('native-parent', 'native-group', NATIVE_INCOMING_LAYOUT, *CONTROLLER_LAYOUTS):
+    if layout in ('native-parent', 'native-group', *NATIVE_INCOMING_LAYOUTS, *CONTROLLER_LAYOUTS):
         records.append(('native-parent', native_parent_record))
     if layout in ('native-group', *CONTROLLER_LAYOUTS):
         records.append(('native-group', native_group_record))
     if layout in CONTROLLER_LAYOUTS:
         records.append(('native-controller', native_controller_record))
-    if layout in (*NATIVE_OPEN_LAYOUTS,NATIVE_INCOMING_LAYOUT):
+    if layout in (*NATIVE_OPEN_LAYOUTS, *NATIVE_INCOMING_LAYOUTS):
         records.extend((('native-open', native_open_record), ('native-member', native_member_record)))
-    if layout==NATIVE_INCOMING_LAYOUT:
+    if layout in NATIVE_INCOMING_LAYOUTS:
         records.append(('native-incoming',native_incoming_record))
+    if layout == NATIVE_INCOMING_LABEL_LAYOUT:
+        records.append(('native-incoming-label', native_incoming_label_record))
     if layout in NATIVE_OPEN_LAYOUTS[1:]:
         records.append(('native-member-hci', native_member_hci_record))
     if layout in STOCK_ACB_LAYOUTS:
@@ -810,7 +838,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         if boot_check:
             check.mkdir(mode=0o700)
             hashes = (collect_identified_records(check, layout, proof) if layout in STOCK_ACB_LAYOUTS or
-                      signed == NATIVE_INCOMING_B0_ISOLATED_SIGNED
+                      signed in NATIVE_INCOMING_ISOLATED_IMAGES
                       else collect_records(check, layout))
             if layout in STOCK_ACB_LAYOUTS:
                 offset = native_acb_offset_record((check/'acb-offset.bin').read_bytes())
@@ -908,7 +936,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             if state['boot_exit'] or f'PEER_STAGE_OK={stage}' not in trace.decode(errors='replace').splitlines():
                 raise RuntimeError('normal PMU boot not confirmed')
         state['record_capture_ns'] = time.monotonic_ns()
-        hashes = (collect_identified_records(out, layout, proof) if layout in STOCK_ACB_LAYOUTS or vendor_b0_t
+        hashes = (collect_identified_records(out, layout, proof) if layout in STOCK_ACB_LAYOUTS or vendor_b0_t or
+                  layout == NATIVE_INCOMING_LABEL_LAYOUT
                   else collect_records(out, layout))
         state.update(hashes, snapshot_exit=0)
     except Exception as exc:

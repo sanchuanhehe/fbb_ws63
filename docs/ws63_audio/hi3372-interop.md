@@ -1945,3 +1945,11 @@ PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 
 原始日志与独立判读在 `artifacts/ws63-audio/hi3372-vendor-b0-isolated-control-20261208/`。 `independent-r1.json` SHA-256 `7640b0e44d72e4f8feca3302f2509f4e85077f36a5c1fc5552bbf0821bf0c9b7`。
 
 补查固定 ROM 镜像中的 B1 可达路线。`0x2813` 描述项位于 `0x75008`，有四处 `0x12813 → 0x58a46` 的动作表登记。该动作在 `0x58a96–0x58ad0` 对成员对象投递 `0x40158`。两处成员动作项将 `0x40158` 分派到 B1 构造入口 `0x56b68`。原厂 Host `gle_aa_iso_set_label` 根据类型实参选择 `0xa80f` 或 `0xa813`。此处先保留两条类型路径和具体前置条件，不能用另一类型或直接下交原始 `0x2813` 代替本轮单播证据。`static-b0-host-boundary-with-b1-route.json` 可由上一节命令复现。下一步把同父连接的 `0x0061` 实际入站与应用标签回调分开记录，在发送 B0 可能发生的窗口之前注册回调。B1 是否适用、能否由该报告触发及原厂组状态仍独立验证。
+
+### 方格 T 的 Host 入站与应用标签回调
+
+`--observe-incoming-label` 仅用于隔离 309 地址的反向原厂对照。方格任务在验证父连接和双向 PCM 能力后、首个 CONFIGURE 前注册同一张原厂 ISO 回调表。后续入站成员武装复用这次注册，仍要求当次真实请求及成员身份。84 B 固定记录独立保留 Host 类型 `0x0061` 入站次数、首次长度和前 10 B，以及标签回调的父连接、组、标签、参数是否存在和原始状态。原厂事件继续照常分派。回调和入站均只复制有界信息，无标签更新命令和逐帧日志。
+
+构建命令和依赖见 [Hi3372 工具说明](../../tools/ws63_audio/hi3372_peer/README.md)。签名 ACPU 为 `8d48e325cb2dfdc14d29577c618923b18a3786137abbe2d07b2abb4c2d52e1f4`，ELF 为 `8b32cfcd6e2112f6eb038d3a22eef437939ed53ac12249e739e80128b0009f32`。原厂 BT 保持使用签名 `79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36`。方格 P2 安装范围为 `[0x2d000,0x14b000)`，写前后分别核对 1,171,456 B。309 复用上一轮已整区回读的部署。冻结计划及命令位于 `artifacts/ws63-audio/hi3372-vendor-b0-host-label-control-20261208/`，仅做一轮 30 秒接收观测，零媒体源、零 IQ；退休读回前核对两核代码身份。
+
+方格 SDK 编译和签名通过。Clang ASan／UBSan 的入站控制用例在原版和观测版各通过 6 项，覆盖早期入站转发、截断、重复、角色拒绝及真实入站请求的夹具。Python 154 项通过，其中标签回调和 B1 判据独立覆盖。这些结果是主机与构建证据。

@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
-                                   inspect_fangge_b0_trace,
+                                   inspect_fangge_b0_trace, inspect_incoming_label,
                                    inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0, inspect_vendor_context,
                                    inspect_vendor_crc_init, inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
@@ -13,11 +13,30 @@ from compare_native_parent import (configuration_receipt, controller_ingress, fi
                                    native_command_result,
                                    standard_create_status)
 from observe_3372 import (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLATED_SIGNED,
-                         native_member_hci_record, native_member_record, native_open_record)
+                         native_incoming_label_record, native_member_hci_record, native_member_record, native_open_record)
 from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_incoming_label_is_independent_of_b1(self):
+        head = (0x4c494f50, 1, 84, 4, 1, 0, 1, 0)
+        callback = (1, 40, 1, 1, 0, 1, 1, 1, 1, 0)
+        prefix = bytes.fromhex('00000100ff0001012800')
+        record = native_incoming_label_record(struct.pack('<18I10s2x', *head, *callback, prefix))
+        b0 = dict(lease_released=True, confirmed=False, publication=[dict(group='1', label='1')])
+        parent = dict(generation=4, connection=1)
+        self.assertEqual(record['ingress_prefix'], prefix.hex())
+        self.assertTrue(inspect_incoming_label(record, parent, b0, True)['matching_callback'])
+        for change in (dict(reports=2), dict(status=1), dict(report_conn=2), dict(generation=3)):
+            self.assertFalse(inspect_incoming_label(dict(record, **change), parent, b0, True)['matching_callback'])
+        self.assertFalse(inspect_incoming_label(record, parent, b0, False)['matching_callback'])
+        self.assertFalse(inspect_incoming_label(record, parent, dict(b0, lease_released=False),
+                                                True)['matching_callback'])
+        self.assertFalse(inspect_incoming_label(native_incoming_label_record(bytes(84)), parent, b0,
+                                                True)['matching_callback'])
+        with self.assertRaises(ValueError):
+            native_incoming_label_record(struct.pack('<18I10s2x', *head, 1, 0, *callback[2:], prefix))
+
     def test_fangge_b0_trace_requires_same_packet_parent_and_cleanup(self):
         pdu=bytearray(60)
         pdu[:6]=bytes.fromhex('b00038000801')

@@ -195,12 +195,17 @@ void hi3372_caps_query(uint16_t as_first, uint16_t as_last, uint16_t cap_first, 
         report.phase=(r==AUDIO_OK) ? CAPS_COMPLETE : CAPS_FAILED;
     }
     osal_irq_restore(key);
-#if defined(HI3372_NATIVE_ISO_GROUP) && !defined(HI3372_NATIVE_INCOMING_CONTROL)
+#if (defined(HI3372_NATIVE_ISO_GROUP) && !defined(HI3372_NATIVE_INCOMING_CONTROL)) || \
+    defined(HI3372_INCOMING_LABEL_OBSERVE)
     if (r!=AUDIO_OK || tx_result!=AUDIO_OK || rx_result!=AUDIO_OK) return;
     key=osal_irq_lock();
     bool live=hi3372_configure_link_locked(report.generation,report.client,report.conn);
     osal_irq_restore(key);
+#ifdef HI3372_INCOMING_LABEL_OBSERVE
+    if (!live || !hi3372_peer_iso_arm_label_observation(report.generation,report.conn)) return;
+#else
     if (!live || !hi3372_peer_iso_group_reserve(report.generation,report.conn)) return;
+#endif
 #endif
 #ifdef HI3372_CONFIGURE_SOURCE
     if (r==AUDIO_OK && rx_result==AUDIO_OK)

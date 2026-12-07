@@ -30,7 +30,10 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           native_group=False, native_controller_group=False, native_fixed_group=False, native_open_control=False,
           trace_member_hci=False, native_label_control=False, native_standard_create=False, native_incoming_control=False,
           local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
-          stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False):
+          stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
+          observe_incoming_label=False):
+    if observe_incoming_label and (not native_incoming_control or target_309_address != "026300000309"):
+        raise ValueError("incoming label observation requires the isolated 309 incoming control trial")
     if native_incoming_control and (native_label_control or native_standard_create or trace_member_hci):
         raise ValueError("incoming OPEN cannot run the outgoing member or label test")
     native_label_control = native_label_control or native_standard_create
@@ -206,6 +209,10 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                                    ("peer_services.c", "peer_services.h")):
                 include = f'#include "{header}"'
                 add_at(main / source, include, '#define HI3372_NATIVE_INCOMING_CONTROL 1\n' + include)
+        if observe_incoming_label:
+            for source, header in (("peer_capabilities.c", "peer_capabilities.h"), ("peer_iso_group.c", "peer_iso_group.h")):
+                include = f'#include "{header}"'
+                add_at(main / source, include, '#define HI3372_INCOMING_LABEL_OBSERVE 1\n' + include)
         libs = stage / "interim_binary/socmn2/libs/bluetooth/bth/demo_bmic_rx"
         original = {f.name: sha(f) for f in (libs / "libsle_service.a", libs / "libbth_gle.a", libs / "libbt_all.a", libs / "libbg_common.a")}
         if native_controller_group or local_feature_control:
@@ -250,7 +257,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  publish_source, configure_sink, native_parent, native_group, native_controller_group,
                  native_fixed_group, native_open_control, trace_member_hci, native_label_control, native_standard_create,
                  native_incoming_control, local_feature_control, standard_fixed_group, target_309_address,
-                 stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m)
+                 stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
+                 observe_incoming_label)
 
 
 def compile_in(main):
@@ -284,7 +292,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              publish_source, configure_sink, native_parent, native_group, native_controller_group, native_fixed_group,
              native_open_control, trace_member_hci, native_label_control, native_standard_create, native_incoming_control,
              local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
-             stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False):
+             stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
+             observe_incoming_label=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -329,6 +338,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
             symbols.extend(("hi3372_peer_run_open", "hi3372_pcm_iso_open_record", "hi3372_pcm_iso_member_record",
                             "hi3372_peer_iso_incoming_arm", "hi3372_pcm_iso_incoming_record",
                             "sle_iso_connect_response", "__wrap_hci_tl_gle_recv_event_proc"))
+        if observe_incoming_label:
+            symbols.extend(("hi3372_peer_iso_arm_label_observation", "hi3372_pcm_iso_incoming_label_record"))
         if stock_acb_offset:
             symbols.extend(("hi3372_peer_apply_stock_acb_offset", "hi3372_pcm_acb_offset_record", "sle_set_acb_offset"))
         if stock_acb_offset_phase_control:
@@ -418,6 +429,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
     if native_incoming_control:
         manifest["native_incoming_open_control_309"] = True
         manifest["parent_pairing_initiator"] = "native-G-309"
+    if observe_incoming_label:
+        manifest["native_incoming_label_observation"] = {"event": "0x0061", "arm": "before_duplex_configure"}
     if connect_309:
         manifest["native_connection_header"] = sha(copied / "sle_connection_manager.h")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -455,6 +468,8 @@ if __name__ == "__main__":
                    help="exercise one standard 0x2803 after the same fixed group and asynchronous label report")
     p.add_argument("--native-incoming-open-control", action="store_true",
                    help="act as radio T and confirm a real matching incoming IOB request after duplex configuration")
+    p.add_argument("--observe-incoming-label", action="store_true",
+                   help="observe the stock 0x0061 receive and callback before configuring the isolated 309 peer")
     p.add_argument("--local-feature-control", action="store_true",
                    help="read the Controller's local standard features after SLE enable, without scanning")
     p.add_argument("--stock-acb-offset", action="store_true",
@@ -472,4 +487,4 @@ if __name__ == "__main__":
           a.native_fixed_controller_group, a.native_open_control, a.trace_member_hci, a.native_label_control,
           a.native_standard_create_control, a.native_incoming_open_control, a.local_feature_control,
           a.standard_fixed_controller_group, a.target_309_address, a.stock_acb_offset, a.stock_acb_offset_phase_control,
-          a.stock_peer_schedule_control, a.stock_peer_gfsk_2m)
+          a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label)

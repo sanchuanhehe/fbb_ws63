@@ -194,6 +194,32 @@ static void fixture_incoming_event(uint8_t type,uint8_t set)
 static void exercise_incoming(const audio_as_sle_qos *qos,const char *name)
 {
     incoming_role=strcmp(name,"incoming-wrong-role")!=0;
+#ifdef HI3372_INCOMING_LABEL_OBSERVE
+    uint8_t wire[]={INCOMING_LABEL_REPORT,0,12,0,0,0,1,0,0xff,0,1,1,0x28,0,0xab,0xcd};
+    native_event_message event={.begin=wire,.end=wire+sizeof(wire)};
+    __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+    assert(!label_observation.ingress && ingress_calls==1);
+    assert(hi3372_peer_iso_arm_label_observation(7,1)==incoming_role);
+    assert(!hi3372_peer_iso_arm_label_observation(7,1));
+    if(incoming_role) {
+        --wire[2];
+        __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+        assert(!label_observation.ingress && ingress_calls==2);
+        ++wire[2];
+        __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+        assert(label_observation.ingress==1 && label_observation.ingress_length==12);
+        assert(!memcmp(label_observation.ingress_prefix,wire+4,10) && ingress_calls==3);
+        uint8_t info[]={1,0,1};
+        callbacks->label_report(1,0,info,wire+4,0);
+        callbacks->label_report(2,0,NULL,NULL,7);
+        assert(label_observation.reports==2 && label_observation.set==1 && label_observation.type==0 &&
+               label_observation.info_present && label_observation.report_conn==1 && label_observation.label==1 &&
+               label_observation.parameters_present && !label_observation.status);
+        assert(!incoming.generation && !incoming_responses && !commands);
+    } else {
+        assert(!callbacks && label_observation.register_rc==UINT32_MAX);
+    }
+#endif
     assert(hi3372_peer_iso_incoming_arm(7,1,qos)==incoming_role);
     if(!incoming_role) {
         assert(incoming.role==SLE_LINK_ROLE_G && incoming.register_rc==UINT32_MAX);

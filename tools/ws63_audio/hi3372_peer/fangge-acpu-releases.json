@@ -127,6 +127,13 @@
     "signed_bytes": 1166144,
     "signed_sha256": "6808655ddbbae616013285c0aac9b6d2432a7f6d4e69c6092961cc8c1e7954c1"
   },
+  "native-incoming-label-observe-309": {
+    "predecessor": "native-incoming-b0-isolated-309",
+    "predecessor_window_sha256": "a244e47ab9548d373a6be30024e29f51c102186e9b00859d7aaf691f805ec966",
+    "preserve_predecessor_window": true,
+    "signed_bytes": 1166496,
+    "signed_sha256": "8d48e325cb2dfdc14d29577c618923b18a3786137abbe2d07b2abb4c2d52e1f4"
+  },
   "local-features-r1": {
     "predecessor": "native-incoming-open-309-r2",
     "predecessor_window_sha256": "5b100d6dc6a31c4db70197844348cb1b3fe99d4f768e837b06a1a631da959912",

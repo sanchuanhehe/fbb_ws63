@@ -143,6 +143,49 @@ static struct {
 } incoming __asm__("hi3372_pcm_iso_incoming_record") __attribute__((used));
 _Static_assert(sizeof(incoming)==84,"incoming ISO receipt ABI");
 
+#ifdef HI3372_INCOMING_LABEL_OBSERVE
+enum { INCOMING_LABEL_REPORT=0x61 };
+static struct {
+    uint32_t magic,version,size,generation,conn,role_rc,role,register_rc;
+    uint32_t ingress,ingress_length,reports;
+    uint32_t set,type,info_present,report_conn,label,parameters_present,status;
+    uint8_t ingress_prefix[10];
+} label_observation __asm__("hi3372_pcm_iso_incoming_label_record") __attribute__((used));
+_Static_assert(sizeof(label_observation)==84 && offsetof(typeof(label_observation),ingress_prefix)==72,
+               "incoming label observation ABI");
+
+/* Caller holds the Host receive IRQ guard. Capture only the identity/length
+ * prefix of the stock event, then allow the unmodified native dispatch. */
+static void incoming_label_event(uint16_t type,const uint8_t *body,uint16_t length)
+{
+    if(!label_observation.generation || type!=INCOMING_LABEL_REPORT)return;
+    if(!label_observation.ingress) {
+        size_t copy=length<sizeof(label_observation.ingress_prefix)?length:sizeof(label_observation.ingress_prefix);
+        label_observation.ingress_length=length;
+        memcpy(label_observation.ingress_prefix,body,copy);
+    }
+    if(label_observation.ingress!=UINT32_MAX)++label_observation.ingress;
+}
+
+static void incoming_label_report(uint8_t set,uint8_t type,const uint8_t *info,const void *parameters,uint8_t status)
+{
+    unsigned irq=osal_irq_lock();
+    if(label_observation.generation) {
+        if(!label_observation.reports) {
+            label_observation.set=set;
+            label_observation.type=type;
+            label_observation.info_present=info!=NULL;
+            label_observation.report_conn=info?read16(info):UINT32_MAX;
+            label_observation.label=info?info[2]:UINT32_MAX;
+            label_observation.parameters_present=parameters!=NULL;
+            label_observation.status=status;
+        }
+        if(label_observation.reports!=UINT32_MAX)++label_observation.reports;
+    }
+    osal_irq_restore(irq);
+}
+#endif
+
 static void incoming_event(uint16_t type,const uint8_t *body,uint16_t length)
 {
     if(!incoming.generation || (type!=STANDARD_MEMBER_REQUEST && type!=NATIVE_IOB_REQUEST))return;
@@ -533,6 +576,9 @@ void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_even
                 command_sample(&controller.remove_ingress,wire+4,length,read16(wire));
 #ifdef HI3372_NATIVE_INCOMING_CONTROL
             incoming_event(read16(wire),wire+4,length);
+#ifdef HI3372_INCOMING_LABEL_OBSERVE
+            incoming_label_event(read16(wire),wire+4,length);
+#endif
 #endif
 #ifdef HI3372_TRACE_MEMBER_HCI
             uint16_t event_type=read16(wire);
@@ -914,6 +960,8 @@ static const native_iso_callbacks iso_callbacks = {
 #endif
 #ifdef HI3372_NATIVE_LABEL_CONTROL
     .label_report=member_label_report,
+#elif defined(HI3372_INCOMING_LABEL_OBSERVE)
+    .label_report=incoming_label_report,
 #endif
 #endif
 };
@@ -1040,6 +1088,31 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
 
 #ifdef HI3372_NATIVE_OPEN_CONTROL
 #ifdef HI3372_NATIVE_INCOMING_CONTROL
+#ifdef HI3372_INCOMING_LABEL_OBSERVE
+bool hi3372_peer_iso_arm_label_observation(uint32_t generation,uint16_t conn)
+{
+    if(!generation || label_observation.generation)return false;
+    uint8_t role=UINT8_MAX;
+    uint32_t role_rc=sle_get_connect_role(conn,&role);
+    unsigned irq=osal_irq_lock();
+    label_observation.magic=0x4c494f50;
+    label_observation.version=1;
+    label_observation.size=sizeof(label_observation);
+    label_observation.generation=generation;
+    label_observation.conn=conn;
+    label_observation.role_rc=role_rc;
+    label_observation.role=role;
+    label_observation.register_rc=UINT32_MAX;
+    osal_irq_restore(irq);
+    if(role_rc || role!=SLE_LINK_ROLE_T)return false;
+    uint32_t rc=sle_iso_register_callbacks(&iso_callbacks);
+    irq=osal_irq_lock();
+    label_observation.register_rc=rc;
+    osal_irq_restore(irq);
+    return rc==0;
+}
+#endif
+
 bool hi3372_peer_iso_incoming_arm(uint32_t generation,uint16_t conn,const audio_as_sle_qos *qos)
 {
     if(incoming.generation || !generation || !audio_as_sle_qos_valid(qos) || qos->adaptation)
@@ -1059,7 +1132,12 @@ bool hi3372_peer_iso_incoming_arm(uint32_t generation,uint16_t conn,const audio_
     incoming.register_rc=incoming.response_rc=UINT32_MAX;
     osal_irq_restore(irq);
     if(role_rc || role!=SLE_LINK_ROLE_T)return false;
+#ifdef HI3372_INCOMING_LABEL_OBSERVE
+    if(label_observation.generation!=generation || label_observation.conn!=conn)return false;
+    uint32_t rc=label_observation.register_rc;
+#else
     uint32_t rc=sle_iso_register_callbacks(&iso_callbacks);
+#endif
     irq=osal_irq_lock();
     incoming.register_rc=rc;
     osal_irq_restore(irq);

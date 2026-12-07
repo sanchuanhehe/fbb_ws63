@@ -13,13 +13,14 @@ from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRES
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
-                         NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, VENDOR_B0_TRACE_PAIRS,
+                         NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_LABEL_SIGNED, VENDOR_B0_TRACE_PAIRS,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
                          STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
                          STOCK_PEER_SCHEDULE_IMAGES,
                          stock_offset_timeout_retired, native_peer_schedule_record,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
                          native_acb_offset_record, native_controller_record, native_group_record, native_incoming_record,
+                         native_incoming_label_record,
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
 from service_channel_evidence import native_channel_rows, release_response_contract
 from service_config_evidence import codec, metadata, qos
@@ -440,6 +441,19 @@ def inspect_reverse_vendor_b0(uart, parent, peer, configuration):
     return result
 
 
+def inspect_incoming_label(label, fangge_parent, b0, authenticated):
+    same_parent = bool(authenticated and label['armed'] and
+                       fangge_parent['generation'] == label['generation'] and
+                       fangge_parent['connection'] == label['conn'])
+    matching = False
+    if same_parent and b0['lease_released'] and label['reports'] == 1 and len(b0['publication']) == 1:
+        sent = b0['publication'][0]
+        matching = ((label['type'], label['info_present'], label['report_conn'], str(label['set']), str(label['label']),
+                     label['parameters_present'], label['status']) ==
+                    (0, 1, label['conn'], sent.get('group'), sent.get('label'), 1, 0))
+    return dict(label, same_authenticated_parent=same_parent, matching_callback=matching)
+
+
 def inspect_fangge_b0_trace(trace, b0):
     """Attribute debug witnesses without treating a stop window as RF evidence."""
     lines = trace.decode(errors='replace').splitlines()
@@ -542,10 +556,11 @@ def review_incoming(trial, plan):
         fangge_parent = verified_snapshot(fangge, 'native-parent', native_parent_record)
         b0 = inspect_reverse_vendor_b0(uart, snapshot, station.get('handoff_address') if station else None,
                                        configuration['duplex_configure_replies_verified'])
-        protected = bool(security['pair_owner_verified'] and parent.get('ten_ms_parent_match') and
-                         snapshot.get('role') == 0 and snapshot.get('protection') == 0xf00 and
-                         fangge_parent.get('role_rc') == 0 and fangge_parent.get('role') == 1 and
-                         b0.get('confirmed') and auth.get('confirmed') and audio['confirmed'])
+        authenticated = bool(security['pair_owner_verified'] and parent.get('ten_ms_parent_match') and
+                             snapshot.get('role') == 0 and snapshot.get('protection') == 0xf00 and
+                             fangge_parent.get('role_rc') == 0 and fangge_parent.get('role') == 1 and
+                             auth.get('confirmed') and audio['confirmed'])
+        protected = authenticated and b0['confirmed']
         if plan.get('vendor_b0_t') is True:
             observation = json.loads((fangge/'result.json').read_text())
             trace = (fangge/'vendor-b0-t-boot-trace.log').read_bytes()
@@ -555,6 +570,12 @@ def review_incoming(trial, plan):
                     not all(observation.get(key + '_live_code_info_sha256') for key in ('acpu','bt'))):
                 raise ValueError('unverified B0 T trace or live code fingerprint')
             b0['t_trace'] = inspect_fangge_b0_trace(trace,b0)
+        if plan['signed'] == NATIVE_INCOMING_LABEL_SIGNED:
+            observation = json.loads((fangge/'result.json').read_text())
+            if not all(observation.get(key + '_live_code_info_sha256') for key in ('acpu','bt')):
+                raise ValueError('incoming label observation requires live ACPU and Bluetooth identities')
+            label = verified_snapshot(fangge, 'native-incoming-label', native_incoming_label_record)
+            b0['host_label'] = inspect_incoming_label(label, fangge_parent, b0, authenticated)
         return dict(confirmed=protected, outcome=b0['outcome'] if not b0['confirmed'] or protected else
                     'b0_b1_parent_lifetime_unverified', **configuration, parent=parent, auth=auth, security=security,
                     vendor_b0=b0, fangge_parent=fangge_parent, channel=channel, member=member, incoming=incoming,
