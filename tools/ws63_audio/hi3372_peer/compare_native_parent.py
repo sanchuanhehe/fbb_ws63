@@ -602,6 +602,42 @@ def inspect_member_readiness(b2, incoming, member):
                 controller_state_0x152_observed=False, update_label_issued=False)
 
 
+def inspect_member_ready_trace(trace, b2, incoming, readiness):
+    lines = trace.decode(errors='replace').splitlines()
+    end = [line for line in lines if line.startswith('MEMBER_READY_TRACE mcpu_after=')]
+    if (lines.count('B0_T_TRACE armed=member_ready') != 1 or
+            lines.count('PEER_STAGE_OK=member-ready-boot-trace') != 1 or
+            lines.count('OFFSET_TRACE cleanup=running') != 1 or len(end) != 1 or
+            'authenticated 1' not in end[0] or 'allrunning 1' not in end[0]):
+        raise ValueError('unverified member-state stop or debugger release')
+    raw = [line for line in lines if line.startswith('MEMBER_READY ')]
+    if not raw and lines.count('B0_T_TRACE timed_out=member_ready') == 1:
+        return dict(outcome='post_state_set_stop_unobserved', matched=False)
+    if len(raw) != 1 or any(line.startswith('B0_T_TRACE timed_out=') for line in lines):
+        raise ValueError('ambiguous member-state trace')
+    frame = re.fullmatch(r'MEMBER_READY pc=0x54d68 state=([a-f0-9]{4}) identity=([a-f0-9]{32}) '
+                         r'group=([a-f0-9]{10}) slot_label=([a-f0-9]{2}) slot_flags=([a-f0-9]{2}) '
+                         r'halt_ms=(\d+)', raw[0])
+    if not frame:
+        raise ValueError('invalid member-state trace record')
+    state, identity, group, label, flags = (bytes.fromhex(field) for field in frame.groups()[:5])
+    parent = int.from_bytes(identity[8:10], 'little')
+    handle = int.from_bytes(identity[10:12], 'little') + 0xa0
+    actual_state = int.from_bytes(state, 'little')
+    b2_slot = bytes.fromhex(b2['publication'][0]['pdu'])[5] if b2['confirmed'] else None
+    # The signed Controller reports the member ID from +1271 in the host
+    # 0x0038 event. The separate +52 slot record has the selected short ID.
+    matched = (b2['confirmed'] and readiness['response_accepted'] and readiness['matching_host_member'] and
+               (parent, handle, group[0], identity[3], identity[12], label[0]) ==
+               (incoming['conn'], readiness['handle'], incoming['set'], incoming['label'], 0xb2, b2_slot))
+    ready = matched and actual_state == 0x152 and group[2] in (1,3) and group[4] == identity[1] == 1 and (
+        flags[0]&1 and identity[14] == 0)
+    return dict(outcome='stock_member_0x152_confirmed' if ready else 'stock_member_0x152_unverified',
+                matched=matched, ready=bool(ready), parent=parent, handle=handle, state=actual_state,
+                group=group.hex(), identity=identity.hex(), slot_id=label[0], slot_flags=flags.hex(),
+                halt_ms=int(frame[6]))
+
+
 def review_incoming(trial, plan):
     fangge = trial/'observed-3372'
     ws63 = trial/'observe'
@@ -689,6 +725,15 @@ def review_incoming(trial, plan):
                 result.update(confirmed=False, member_readiness=inspect_member_readiness(b2, incoming, member))
                 if b2['confirmed']:
                     result['outcome'] = 'controller_member_0x152_unverified'
+                if plan.get('member_ready_trace') is True:
+                    trace = (fangge/'member-ready-boot-trace.log').read_bytes()
+                    if observation.get('member_ready_trace_sha256') != sha(trace):
+                        raise ValueError('member-state trace differs from its capture receipt')
+                    live = result['member_state_trace'] = inspect_member_ready_trace(
+                        trace, b2, incoming, result['member_readiness'])
+                    result['member_readiness']['controller_state_0x152_observed'] = live.get('ready',False)
+                    if b2['confirmed']:
+                        result['outcome'], result['confirmed'] = live['outcome'], live.get('ready',False)
         return result
     opening = inspect_incoming_open(uart, link, channel, member, incoming)
     if ws63_pair == FANGGE_NATIVE_OPEN_FEATURE_PAIR:

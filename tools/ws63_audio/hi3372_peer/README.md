@@ -745,3 +745,5 @@ PYTHONPATH=tools/ws63_audio python3 "$p/compare_native_parent.py" <试验目录>
 在上面的方格构建命令中增加 `--incoming-member-readiness`。此候选保留双向 CONFIGURE 和 RELEASE，在同一父链等待真实 IOB `0x0038`、原厂请求回调及匹配的待接纳 Host 行，再调用原厂 `sle_iso_connect_response()`。活动观察期间没有 OPEN、START、标签更新或蓝牙核停点。构建、制包及离线判读只操作本机文件。P2 部署写方格 ACPU 应用区并逐字节回读，观察复位两板，309 复用长 B2 候选。
 
 按冻结记录中的候选、前任回读和脚本复现。离线结果的 `member_readiness` 分开列出接纳调用、同步返回和 Host 成员状态。本轮采集没有蓝牙核 `0x152` 状态，因此不能作为 `0x2810` 的准入依据。原始记录、固定次数和设备影响见[互通记录](../../../docs/ws63_audio/hi3372-interop.md)。
+
+仅对匹配的已回读方格就绪候选，可在冻结计划声明 `member_ready_trace`，并给观察器增加 `--trace-member-ready`。该模式复位两板一次，复用 AP2 暂停／恢复，在原厂成员状态写入后读取组、父连接、内部成员和槽。只点验 `0x54d68` 这一分支，停点超时留作未观测。离线 `member_state_trace` 核对状态及与本轮长 B2、Host 回执的身份。它不发送 `0x2810`、不烧录，停点会扰动无线时序。

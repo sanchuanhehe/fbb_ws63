@@ -5,7 +5,7 @@ from unittest.mock import patch
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fangge_b0_trace, inspect_incoming_label,
                                    inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open,
-                                   inspect_member_readiness, inspect_open,
+                                   inspect_member_readiness, inspect_member_ready_trace, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0,
                                    inspect_reverse_vendor_b2, inspect_vendor_context,
                                    inspect_vendor_crc_init, inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
@@ -20,6 +20,23 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_member_ready_trace_requires_the_same_live_native_member(self):
+        terminal = (b'OFFSET_TRACE cleanup=running\nMEMBER_READY_TRACE mcpu_after=authenticated 1 allrunning 1\n'
+                    b'PEER_STAGE_OK=member-ready-boot-trace\n')
+        armed = b'B0_T_TRACE armed=member_ready\n'
+        row = (b'MEMBER_READY pc=0x54d68 state=5201 identity=000100010000000001000200b2000000 '
+               b'group=0100010001 slot_label=00 slot_flags=01 halt_ms=60\n')
+        b2 = dict(confirmed=True, publication=[dict(pdu='b20021010100'+'00'*30)])
+        incoming = dict(conn=1, set=1, label=1)
+        readiness = dict(response_accepted=True, matching_host_member=True, handle=0xa2)
+        self.assertTrue(inspect_member_ready_trace(armed+row+terminal,b2,incoming,readiness)['ready'])
+        for old, new in ((b'5201', b'5101'), (b'group=0100010001', b'group=0100000001'),
+                         (b'slot_flags=01', b'slot_flags=00'), (b'slot_label=00', b'slot_label=01')):
+            self.assertFalse(inspect_member_ready_trace(armed+row.replace(old,new)+terminal,b2,incoming,readiness)['ready'])
+        self.assertFalse(inspect_member_ready_trace(armed+row+terminal,b2,dict(incoming,conn=2),readiness)['matched'])
+        timeout = inspect_member_ready_trace(armed+b'B0_T_TRACE timed_out=member_ready\n'+terminal,b2,incoming,readiness)
+        self.assertEqual(timeout['outcome'],'post_state_set_stop_unobserved')
+
     def test_member_readiness_keeps_host_and_controller_evidence_separate(self):
         b2 = dict(peer_member_handle=0xa2)
         incoming = dict(standard_handle=0xa2, generation=1, conn=3, set=1, label=2,

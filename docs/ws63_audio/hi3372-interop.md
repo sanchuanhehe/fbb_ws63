@@ -2019,3 +2019,21 @@ T/XS 10002-2025 V2.2.0 §7.2.19.1 图 90 与 §7.3.2.37 规定 G 发起标准同
 `--incoming-member-readiness` 是本阶段的隔离构建。双向 CONFIGURE 成功后等待原厂请求，调用现有接纳 API，最后发送 RELEASE。现场计划固定 309 G／方格 T，复用原 B2 签名应用，观察一次 30 秒，零重试、零 PCM 源、零 IQ。首轮不增加 AP2 调试停点，不发送 `0x2810`。原厂接纳返回和 Host UP 回调均不能证明该成员的蓝牙核状态为 `0x152`。
 
 冻结计划、完整 P2 安装和观察命令在 `artifacts/ws63-audio/hi3372-vendor-b4-member-readiness-20261208/`。SDK 构建及签名输出位于 `artifacts/ws63-audio/hi3372-peer-sdk-20261208/native-incoming-member-readiness-309/`。签名镜像 SHA-256 为 `5f77b5e1f53039d79dfd5644beac4816059eaff980cc0fa18a11460e9a8f2263`，ELF 为 `9dcdb9aca0d7fdca860231f53311453b2bac7b2b6b12f9575450a310a2c3d862`。ACPU 写入窗口 `[0x2d000,0x14b000)`，写前必须与前任整区匹配，写后预期 SHA-256 为 `5bdf35bcf73fef3cc988453d8fb2b764dbd657c896b7d195cff3aec0c21fba7c`。同一 FWPKG 清单备妥前任恢复包。Controller 保持原厂 bmic 签名镜像。
+
+安装使用 P2 串口和签名 RAM loader。写前 1,171,456 B SHA-256 为 `e99a764bf4c9f824a3fb78aece20a3299232953772a27744fdfa33885b67e336`，与上一版逐字节一致。写后同区与本版签名及既定尾部逐字节一致，SHA-256 如上。正常启动后和控制窗口结束后分别以 ACPU／BT 的原始 72 B 代码信息核对身份。冻结输入和源码身份单列 `frozen.sha256`、`source-identity.json`。候选提交 `abe3c2621`。18 个 C ASan／UBSan 条件和 157 项 Python 工具测试通过，上一阶段板测结论逐字节重放一致。
+
+固定一次观察实际为 30.000765521 秒。309 原生 ACK、投递租约与 MAP 仲裁均正常归还。组 1、标签 1、槽 0，父代次 1，ACB 0。首个预约区间 `[50035,50067)`，B2 生效 tick 50040，正常释放阈值 50068，图修订 1，图字节 `000000000018ffffdf00`。方格本地父连接 1、代次 1，原厂 `0x0038` 与应用请求各一次，真实句柄 `0x00a2`，无早期状态、外来请求或 `0x003a`。原厂接纳 API 返回 0，同一成员的 Host 行处于已连，收到一次 UP、一次 DOWN。两端无 OPEN 和 START。控制 RELEASE 成功，方格应用的短等待未观察到成员退休，原结果 `member_retired=0` 保留。
+
+退场后未复位，复用原生只读入口短暂停主核。与本轮保存的两处代码信息、连接、父链、成员及 OPEN 记录逐项哈希一致。固定 ELF 的 `gle_dm_iso_get_group_info_by_conn_id` 从 `0x600050bc` 开始遍历原厂组表。补读原始 12 B 记录得到组数、链表头、尾均为 0，证实退场后的 Host 表为空。该补读未测 Controller 内存和资源配额，不替代正常 RELEASE 下的双端清退。
+
+`independent-r1.json` 的 SHA-256 为 `92d0d02e7bcda325a0c857ac2ebb542796547535a56969637f1135a05ae276fe`。离线结论 `controller_member_0x152_unverified`。Host 返回和状态均已获得，第一处缺证为同成员在方格蓝牙核的实际状态及活动时刻。只读补充结果位于 `host-retired-followup/result.json`。本轮 `0x2810`、B4、换向 OPEN 和双向 PCM 均未执行，实际媒体源时长和 IQ 样本均为零。
+
+#### 方格 T 同成员的原厂 `0x152` 状态
+
+上述无停点实板已取得 Host UP，唯一待补是原厂蓝牙核状态。复用同一对安装镜像，在 `artifacts/ws63-audio/hi3372-vendor-b4-member-state-20261208/` 增加一次定点观察。AP2 的唯一执行停点为 `0x54d68`，前一条 `0x54d66` 调用原厂 FSM 状态写入，目标值为 `0x152`。停点读取实际内存字段，不修改成员。运行恢复和探针状态已核验。该轮两板仅复位，无烧录、无 PCM、无 IQ，实际观察窗 30.023606377 秒。停点读数耗时 212 ms，不能据本轮评价链路时序或媒体表现。
+
+同一已鉴权父链中，309 的原生 ACK、B2 发送租约及 MAP 预约均正常归还。B2 组 1、Host 成员标签 1、槽 0，父代次 1，生效 tick 66840，图修订 1、图字节 `000000feffff3f000000`。方格原始状态为 `52 01`，父连接 1，内部成员索引 2，组原始字节 `0100010001`，槽原始标识 0，槽有效位 1，B2 类型字段 `0xb2`，更新标志尚为 0。原厂 `0x55642–0x55656` 将内部索引加 160 写入 DLI 句柄，并从成员 +1271 读取 Host 标签。槽短标识从成员第一槽 +52 独立读取，原厂 `0x51cce–0x51cda` 读取此字段及有效位校验标签更新。该次 Host 成员 `0x00a2` 同时有一次匹配的 `0x0038`、原厂接纳和 UP，父链、组、标签和 B2 槽均可对账。
+
+首份 `independent-r1.json` 将槽标识与 Host 标签当成同一字段，保留其未通过结果。按固定指令区分两字段后同一原始记录重放通过，`independent-r2.json` 的 SHA-256 为 `d1b415bc17a2e920d2be5bc6041adb87fa275f35b80b0c37d4f9efeb45d1f1b2`。追踪原始日志 SHA-256 为 `affc325c4ca4fc2e842761b4ee0395cc62951f8067d0dfd1c95260db3eb99c3b`。
+
+下一处接口阻塞定位在方格 Host。固定 ELF 中公开 `sle_iso_update_member_label` 在 `0x7012dea4–0x7012dea6` 要求 Host 组 origin 为 0。其工作任务 `gle_iso_update_label_handle` 还调用 `gle_dm_iso_get_group_info`，后者在 `0x701123e2–0x701123e4` 同样仅返回 origin 0。当前接纳的 T 组已通过 `incoming_row` 原厂布局核对 origin 为 1。可接续的最小适配是保留原厂 Host 任务、HCI 队列及 Controller 检查，补按父连接查找并复核现存入站组／槽的 Host 任务入口。不得借用任意本地组或只构造 B4 帧替代原厂发送。

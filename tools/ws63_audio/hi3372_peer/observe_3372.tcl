@@ -40,6 +40,12 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
     source [file join $dir stock_acb_offset_trace.tcl]
     source [file join $dir stock_b0_response_trace.tcl]
     stock_b0_t_boot_trace
+} elseif {$::env(PEER_STAGE) eq "member-ready-boot-trace" && $::env(PEER_LAYOUT) eq "native-incoming-readiness"} {
+    set dir [file dirname [info script]]
+    source [file join $dir stock_acb_offset_trace.tcl]
+    source [file join $dir stock_b0_response_trace.tcl]
+    source [file join $dir stock_member_ready_trace.tcl]
+    stock_member_ready_boot_trace
 } elseif {$::env(PEER_STAGE) eq "boot"} {
     set result [hi3372_chip_reset run]
     echo "PMU=$result"
@@ -199,6 +205,8 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
                 if {$::env(PEER_LAYOUT) eq "native-incoming-readiness"} {
                     dump_image [file join $::env(READOUT) native-parent.bin] 0x60007c28 44
                     dump_image [file join $::env(READOUT) native-open.bin] 0x60008340 100
+                    # The pinned ELF links the stock group count and list here.
+                    dump_image [file join $::env(READOUT) host-iso-group-list.bin] 0x600050b8 12
                 } else {
                     dump_image [file join $::env(READOUT) native-parent.bin] 0x60007c8c 44
                     dump_image [file join $::env(READOUT) native-open.bin] 0x60007c28 100
