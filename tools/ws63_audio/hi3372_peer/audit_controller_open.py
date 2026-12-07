@@ -510,9 +510,19 @@ def audit_bmic_b0_host_report(root, image, symbols):
     if (len(data) != 88 or struct.unpack_from('<II',data,0x40) != (0x61,0) or
             not re.search(r'^00000044\s+\S+\s+R_RISCV_32\s+\S+\s+gle_aa_iso_iob_report_label_cbk \+ 0$',table,re.M)):
         raise ValueError('unexpected B0 follow-up Host event table row')
+    command_sites = (0x78a44,0x78a8c,0x78ad4,0x78b0c)
+    action_sites = (0x75360,0x75388)
+    if (struct.unpack('<HHHHIII',image.read(0x75008,20)) != (0x2813,0x22,0x5e,6,0,0x71c6e,0) or
+            any(struct.unpack('<II',image.read(site,8)) != (0x12813,0x58a46) for site in command_sites) or
+            any(struct.unpack('<II',image.read(site,8)) != (0x40158,0x56b68) for site in action_sites) or
+            image.read(0x58a96,24).hex() != '03c4990121c0370504009384a901854a1309851515282891' or
+            image.read(0x58ab8,28).hex() != 'aa86039504014a868aa23128aaa203a5c90083250a00ed3aa3085a09'):
+        raise ValueError('unexpected stock B1 action and scheduling witnesses')
     return dict(controller_event=0x30061, host_event=0x61, host_handler='gle_aa_iso_iob_report_label_cbk',
                 rom_send=0xdeaaa, archive_sha256=expected, object=name, object_sha256=sha(obj),
-                table_section=section, row_offset=0x40, callback_relocation=0x44)
+                table_section=section, row_offset=0x40, callback_relocation=0x44,
+                b1_candidate_route=dict(command=0x2813,command_descriptor=0x75008,command_sites=command_sites,
+                                        member_message=0x40158,action_sites=action_sites,action=0x56b68))
 
 
 def audit_livemic_acb_offset(root):

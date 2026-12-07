@@ -1932,3 +1932,16 @@ PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 
 冻结输入、可恢复应用全区、读回要求和回归观察在 `artifacts/ws63-audio/hi3372-vendor-b0-isolated-control-20261208/`。沿用 `[0x230000,0x3bc000)` 与 `[0x2d000,0x14b000)` 的应用窗口。309 复核旧首扇区和既有完整备份后写入，方格由 P2 读取现场全区并逐字节校验才写入。只有两端写后全区校验成功才开唯一一轮控制观察，无源、无 IQ、无 B2。第一次 309 读回在 DPIDR 成功之后报告 AP0 初始化失败，未读出应用。保留失败日志，第二次全区 1,622,016 B 读回通过，SHA-256 `8aded838bf1f00ab40930ddbfd2a5a3a62b388066073e34ce20ec8db2d7d4e5e`，中途无重刷或复位。
 
 `audit_controller_open.py --sdk-root ../hi3372 --bmic-b0-host-report` 复核 `0x58d54 → 0x510f8 → hci_gle_send_evt_msg(0x000deaaa)`，以及 bmic Host 库 `gle_aa_iso_con_ui.c.obj` 的 `.rodata.g_gle_iso_cbk` 的 `0x0061 → gle_aa_iso_iob_report_label_cbk`。新的 `static-b0-host-boundary.json` 固定核对两端映射。原厂 Host 入口还把报告发给 SLE 服务；两份诊断应用的 ISO 回调表 `0x700589c0 + 24` 均为空，证据见 `static-host-application-iso-callbacks.json`。这将应用是否接到报告列为可测试缺口，B0 的实板接收、B1 是否应由后续动作触发、及该动作的具体参数仍各自取证。
+
+#### 独立地址实板结果
+
+`88c4dfc47` 的冻结配对完成一轮控制测试，309 观察 30.010696 秒，实际源时长 0 秒，IQ 0。P2 读回方格完整 1,171,456 B，逐字节匹配 SHA-256 `a244e47ab9548d373a6be30024e29f51c102186e9b00859d7aaf691f805ec966`。两端观察退出 0，原厂 Controller 身份不变。
+
+1. 方格扫描并连接独立地址，实测角色 FangGe T／309 G。新配对、鉴权及双 AP CONFIGURE 均通过。
+2. 309 的组 1／标签 1 单次 B0 发布获真实 60 B 原生 ACK，租约释放。方格 AP2 在 `0x58f68` 命中同一 B0，PID `a5e185`、CRC 初始字 `c7eb0209`、组、标签和成员数都与 309 发布一致。父索引 1。
+3. 方格 `0x58ff6` 命中，父环境 `0x193c0` 的缓存指针为 `0x19774`，缓存 60 B 与入口逐字节相同。`0x58d54` 命中同一父索引下的 `0x30061`，目的地 `0x007e0001`，40 B。对象状态为 0，组／标签均为 1。这证明执行到原厂交付边界，应用回调仍需独立实测。
+4. AP2 三次命中读取时间 195／166／60 ms，观察结束恢复触发器及两核运行。309 的 B1 原生入口计数为 0，继续保留整体失败 `b1_unobserved_or_unmatched`。两端安全和控制清退正常，无 B2、B4、ISO READY 或正式 PCM。
+
+原始日志与独立判读在 `artifacts/ws63-audio/hi3372-vendor-b0-isolated-control-20261208/`。 `independent-r1.json` SHA-256 `7640b0e44d72e4f8feca3302f2509f4e85077f36a5c1fc5552bbf0821bf0c9b7`。
+
+补查固定 ROM 镜像中的 B1 可达路线。`0x2813` 描述项位于 `0x75008`，有四处 `0x12813 → 0x58a46` 的动作表登记。该动作在 `0x58a96–0x58ad0` 对成员对象投递 `0x40158`。两处成员动作项将 `0x40158` 分派到 B1 构造入口 `0x56b68`。原厂 Host `gle_aa_iso_set_label` 根据类型实参选择 `0xa80f` 或 `0xa813`。此处先保留两条类型路径和具体前置条件，不能用另一类型或直接下交原始 `0x2813` 代替本轮单播证据。`static-b0-host-boundary-with-b1-route.json` 可由上一节命令复现。下一步把同父连接的 `0x0061` 实际入站与应用标签回调分开记录，在发送 B0 可能发生的窗口之前注册回调。B1 是否适用、能否由该报告触发及原厂组状态仍独立验证。
