@@ -1919,3 +1919,16 @@ PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 
 复用已回读的两板反向候选，仅调整方格 BCPU 取证。按实际执行顺序观察 `0x58f68` 的 B0 调度入口、`0x58ff6` 的同父连接缓存、以及向原厂队列提交 `0x30061` 前的 `0x58d54`。原厂 T 的完整 60 B 输入用组、标签、两份 PID、两份 CRC 初始值和成员数与 309 出口关联；缓存要求与入口逐字节相同。成功捕捉后也只能证明原厂事件将下交，B1 要由独立接收确认。AP2 调试暂时改变 BCPU 的时序，记录每个命中的暂停时间、触发器清理和恢复运行。保留命中前、后各阶段超时，未运行的阶段不判失败或通过。
 
 `artifacts/ws63-audio/hi3372-vendor-b0-t-trace-20261207/` 保存固定一轮实测、源与 IQ 均为零。309 观察 30.026312 秒，已广播但没有本轮父连接回调，最终 `device_server_parent_timeout`。方格扫描命中公共测试地址 `026300000002`，记录连接、MTU 251 及本地 G 角色，未收到配对邀请。预期方格应是这对设备的 T，这组记录不能组成同一父连接。AP2 只观察到入口等待超时，触发器已复原，两核恢复运行，方格的 ACPU 和 BT 72 B 代码信息与固定镜像匹配。离线结果 `b0_trace_not_exercised_no_native_ack`。该轮未烧录、未发布 B0，无法据此判断原厂接收分支。活动现象支持共享地址歧义的风险；不能仅凭本轮记录认定方格实际连到了哪一块其他板。独立地址对照使用 `026300000309`，只变更两端匹配地址及相应固件身份。
+
+#### 独立地址反向候选与原厂 Host 报告
+
+新候选保持 309 为 G、方格为 T，测试地址从 `026300000002` 变为 `026300000309`。WS63 启用 `--device-server-address 026300000309`，方格使用 `--native-incoming-open-control --target-309-address 026300000309`。审计工具拒绝把使用公共地址与独立地址的镜像混配。同一方格 SDK、Controller 及 Host 回读布局继续使用，12 个只读记录的位置和字节数均以两份 ELF 比对通过。
+
+| 冻结候选 | 签名 SHA-256 | ELF SHA-256 |
+|---|---|---|
+| 23121309 | `57bb883f10954bacd68a47bd47c693868f83fff5783800b78075a9dbddd10e61` | `57347d7ef72bd0997112357fae710a5c70540594946eb694794ab398a79458ac` |
+| 方格 T | `6808655ddbbae616013285c0aac9b6d2432a7f6d4e69c6092961cc8c1e7954c1` | `0258322fc08ee3b524d9e84f273ecee486959b7c354a76a3acdfb9e32e64b75e` |
+
+冻结输入、可恢复应用全区、读回要求和回归观察在 `artifacts/ws63-audio/hi3372-vendor-b0-isolated-control-20261208/`。沿用 `[0x230000,0x3bc000)` 与 `[0x2d000,0x14b000)` 的应用窗口。309 复核旧首扇区和既有完整备份后写入，方格由 P2 读取现场全区并逐字节校验才写入。只有两端写后全区校验成功才开唯一一轮控制观察，无源、无 IQ、无 B2。第一次 309 读回在 DPIDR 成功之后报告 AP0 初始化失败，未读出应用。保留失败日志，第二次全区 1,622,016 B 读回通过，SHA-256 `8aded838bf1f00ab40930ddbfd2a5a3a62b388066073e34ce20ec8db2d7d4e5e`，中途无重刷或复位。
+
+`audit_controller_open.py --sdk-root ../hi3372 --bmic-b0-host-report` 复核 `0x58d54 → 0x510f8 → hci_gle_send_evt_msg(0x000deaaa)`，以及 bmic Host 库 `gle_aa_iso_con_ui.c.obj` 的 `.rodata.g_gle_iso_cbk` 的 `0x0061 → gle_aa_iso_iob_report_label_cbk`。新的 `static-b0-host-boundary.json` 固定核对两端映射。原厂 Host 入口还把报告发给 SLE 服务；两份诊断应用的 ISO 回调表 `0x700589c0 + 24` 均为空，证据见 `static-host-application-iso-callbacks.json`。这将应用是否接到报告列为可测试缺口，B0 的实板接收、B1 是否应由后续动作触发、及该动作的具体参数仍各自取证。

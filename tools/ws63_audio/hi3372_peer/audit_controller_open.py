@@ -488,6 +488,33 @@ def audit_bmic_host_sections(root, sections):
     return records
 
 
+def audit_bmic_b0_host_report(root, image, symbols):
+    """Join the Controller event's ROM send target to its pinned Host table row."""
+    if (not re.search(rb'^-Wl,--defsym,hci_gle_send_evt_msg=0x000deaaa$', symbols, re.M) or
+            jump_target(0x58d54, struct.unpack('<I',image.read(0x58d54,4))[0]) != 0x510f8 or
+            jump_target(0x510f8, struct.unpack('<I',image.read(0x510f8,4))[0]) != 0xdeaaa):
+        raise ValueError('unexpected B0 follow-up ROM send symbol')
+    variant, expected = HOST_PROFILES['bmic']
+    archive = root / 'headset/interim_binary/socmn2/libs/bluetooth/bth' / variant / 'libbth_gle.a'
+    if sha(archive.read_bytes()) != expected:
+        raise ValueError('unexpected B0 follow-up Host archive')
+    name = 'gle_aa_iso_con_ui.c.obj'
+    obj = subprocess.check_output(['ar','p',archive,name])
+    section = '.rodata.g_gle_iso_cbk'
+    with tempfile.TemporaryDirectory(prefix='hi3372-b0-report-') as directory:
+        path = Path(directory)/name
+        path.write_bytes(obj)
+        data = section_bytes(subprocess.check_output(['llvm-objdump','-s','-j',section,path],text=True),section)
+        relocs = subprocess.check_output(['readelf','-rW',path],text=True)
+    table = relocs.split("Relocation section '.rela.rodata.g_gle_iso_cbk'",1)[-1].split('\n\n',1)[0]
+    if (len(data) != 88 or struct.unpack_from('<II',data,0x40) != (0x61,0) or
+            not re.search(r'^00000044\s+\S+\s+R_RISCV_32\s+\S+\s+gle_aa_iso_iob_report_label_cbk \+ 0$',table,re.M)):
+        raise ValueError('unexpected B0 follow-up Host event table row')
+    return dict(controller_event=0x30061, host_event=0x61, host_handler='gle_aa_iso_iob_report_label_cbk',
+                rom_send=0xdeaaa, archive_sha256=expected, object=name, object_sha256=sha(obj),
+                table_section=section, row_offset=0x40, callback_relocation=0x44)
+
+
 def audit_livemic_acb_offset(root):
     """Pin the stock RX setup through the vendor parameter packer only."""
     return dict(scope='Pinned Host call chain only; Controller consumption, units and resulting phase unverified',
@@ -1062,6 +1089,8 @@ def main():
                    help='audit the pinned bmic vendor descriptor and ACB offset action')
     p.add_argument('--bmic-acb-event-dispatch', action='store_true',
                    help='check the pinned Host retry command against the bmic A1 descriptor lookup')
+    p.add_argument('--bmic-b0-host-report', action='store_true',
+                   help='join the stock B0 Controller event to its Host ISO label-report callback')
     p.add_argument('--livemic-peer-schedule', action='store_true',
                    help='audit the stock pre-connect peer registration and signed cache routes')
     p.add_argument('--ws63-vendor-tx-elf', type=Path,
@@ -1085,6 +1114,12 @@ def main():
             if sha(bmic) != HI3372_CONTROLLER_PIN:
                 raise ValueError('unexpected bmic image for ACB event audit')
             report['bmic_acb_event_dispatch'] = audit_bmic_acb_event_control(args.sdk_root.resolve(), MappedImage(bmic))
+        if args.bmic_b0_host_report:
+            bmic = Path(profiles['bmic']['image']).read_bytes()
+            symbols = Path(profiles['bmic']['rom_symbols']).read_bytes()
+            if sha(bmic) != HI3372_CONTROLLER_PIN or sha(symbols) != PROFILES['bmic'][3]:
+                raise ValueError('unexpected bmic image or ROM symbols for B0 Host audit')
+            report['bmic_b0_host_report'] = audit_bmic_b0_host_report(args.sdk_root.resolve(), MappedImage(bmic), symbols)
         if args.livemic_peer_schedule:
             bmic = Path(profiles['bmic']['image']).read_bytes()
             if sha(bmic) != HI3372_CONTROLLER_PIN:

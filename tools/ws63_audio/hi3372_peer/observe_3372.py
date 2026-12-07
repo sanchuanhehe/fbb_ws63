@@ -12,7 +12,7 @@ import time
 
 from observe_309 import ROOT, verified_announcer
 from audit_radio_reference import HI3372_CONTROLLER_PIN
-from coupler_rf import FANGGE_VENDOR_B0_REVERSE_PAIR
+from coupler_rf import FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
 from read_record import decode as decode_discovery
@@ -93,6 +93,10 @@ NATIVE_INCOMING_ELF = 'bdcb96a36409e79beda07efdf9ccccfd37494ecc743e7e4d0fc49987a
 NATIVE_INCOMING_SIGNED = '2349b43b3286bec911ab9d8496e6b18a9a31d4bf4e4c8b088d2083b0d2229a41'
 NATIVE_INCOMING_PAIR_OWNER_ELF = '8318febc73a80158a228406c8365799220a9f1ca5e119c3956bfcf1cea0ae467'
 NATIVE_INCOMING_PAIR_OWNER_SIGNED = 'bbc339f782e30d35debff0ef577f423c441398045591cc701130bd06a833f708'
+NATIVE_INCOMING_B0_ISOLATED_ELF = '0258322fc08ee3b524d9e84f273ecee486959b7c354a76a3acdfb9e32e64b75e'
+NATIVE_INCOMING_B0_ISOLATED_SIGNED = '6808655ddbbae616013285c0aac9b6d2432a7f6d4e69c6092961cc8c1e7954c1'
+VENDOR_B0_TRACE_PAIRS = {NATIVE_INCOMING_PAIR_OWNER_SIGNED: FANGGE_VENDOR_B0_REVERSE_PAIR,
+                         NATIVE_INCOMING_B0_ISOLATED_SIGNED: FANGGE_VENDOR_B0_ISOLATED_PAIR}
 NATIVE_INCOMING_LAYOUT = 'native-incoming-open'
 LOCAL_FEATURES_LAYOUT = 'local-features'
 LOCAL_FEATURES_ELF = '70268ac42dbccf4a46fcecf166e7f5bfef99d7c59677d2f54b6f5e7f77080efe'
@@ -100,7 +104,7 @@ LOCAL_FEATURES_SIGNED = '109f70d4b14c9c3e9bf3c367d153b59e60f664533b9cb8f1868e13a
 BMIC_CONTROLLER = (ROOT.parent / 'hi3372/headset/interim_binary/socmn2/bt'
                    / 'standard-socmn2-bt-bmic/bt_signed.bin')
 CODE_INFO = slice(0x100, 0x148)
-NATIVE_INCOMING_IMAGES = (NATIVE_INCOMING_SIGNED, NATIVE_INCOMING_PAIR_OWNER_SIGNED)
+NATIVE_INCOMING_IMAGES = (NATIVE_INCOMING_SIGNED, *VENDOR_B0_TRACE_PAIRS)
 NATIVE_MEMBER_LABEL_IMAGES = (NATIVE_MEMBER_LABEL_SIGNED, NATIVE_MEMBER_LABEL_ABI_SIGNED,
                               NATIVE_MEMBER_STANDARD_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED,
                               *STOCK_ACB_PHASE_IMAGES)
@@ -211,6 +215,10 @@ def service_release(elf):
         return ServiceRelease(NATIVE_INCOMING_LAYOUT, NATIVE_INCOMING_PAIR_OWNER_SIGNED, 1166144,
             '660438e3d3f3ea1de86a53dea55b06f02196b2b787a3e035f285fdd902936dae',
             '5b100d6dc6a31c4db70197844348cb1b3fe99d4f768e837b06a1a631da959912', 0x11e000)
+    if identity == NATIVE_INCOMING_B0_ISOLATED_ELF:
+        return ServiceRelease(NATIVE_INCOMING_LAYOUT, NATIVE_INCOMING_B0_ISOLATED_SIGNED, 1166144,
+            'd603ad1c0711bfa928b72b8a572ed5a88dd775df3ee2a79b104ef8a4a5d616fb',
+            'a244e47ab9548d373a6be30024e29f51c102186e9b00859d7aaf691f805ec966', 0x11e000)
     if identity == LOCAL_FEATURES_ELF:
         return ServiceRelease(LOCAL_FEATURES_LAYOUT, LOCAL_FEATURES_SIGNED, 1141584,
             '5b100d6dc6a31c4db70197844348cb1b3fe99d4f768e837b06a1a631da959912',
@@ -801,7 +809,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         check = deployment/'hi3372-boot-records'
         if boot_check:
             check.mkdir(mode=0o700)
-            hashes = (collect_identified_records(check, layout, proof) if layout in STOCK_ACB_LAYOUTS
+            hashes = (collect_identified_records(check, layout, proof) if layout in STOCK_ACB_LAYOUTS or
+                      signed == NATIVE_INCOMING_B0_ISOLATED_SIGNED
                       else collect_records(check, layout))
             if layout in STOCK_ACB_LAYOUTS:
                 offset = native_acb_offset_record((check/'acb-offset.bin').read_bytes())
@@ -831,8 +840,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     identity = verified_announcer(announcer_trial or trial)
     if vendor_b0_t:
         plan = json.loads((trial/'plan.json').read_text())
-        if (plan.get('vendor_b0_t') is not True or signed != NATIVE_INCOMING_PAIR_OWNER_SIGNED or
-                (identity['image'], identity['package_sha256']) != FANGGE_VENDOR_B0_REVERSE_PAIR or
+        if (plan.get('vendor_b0_t') is not True or
+                (identity['image'], identity['package_sha256']) != VENDOR_B0_TRACE_PAIRS.get(signed) or
                 (plan.get('rounds'), plan.get('retry'), plan.get('source_seconds'), plan.get('rf_samples')) != (1, 0, 0, 0)):
             raise ValueError('B0 T trace requires the pinned one-round zero-media pair')
     out = trial / 'observed-3372'

@@ -9,11 +9,11 @@ from compare_services import sha, ws63_events
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
                         FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR,
-                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR)
+                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
-                         NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_PAIR_OWNER_SIGNED,
+                         NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, VENDOR_B0_TRACE_PAIRS,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
                          STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
                          STOCK_PEER_SCHEDULE_IMAGES,
@@ -500,15 +500,17 @@ def review_incoming(trial, plan):
     ws63 = trial/'observe'
     receipt = json.loads((ws63/'result.json').read_text())
     raw = (ws63/'23121309.uart.bin').read_bytes()
-    initiator = plan['signed'] == NATIVE_INCOMING_PAIR_OWNER_SIGNED
+    initiator = plan['signed'] in VENDOR_B0_TRACE_PAIRS
     ws63_pair = (plan['ws63_signed'], plan['ws63_package'])
-    fresh_pairs = (FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR)
+    fresh_pairs = (FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_FEATURE_PAIR, *VENDOR_B0_TRACE_PAIRS.values())
     pairs = ((FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR, FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, *fresh_pairs)
              if initiator else (FANGGE_NATIVE_OPEN_REVERSE_PAIR,))
     if ws63_pair not in pairs or sha(raw) != receipt['uart_sha256']:
         raise ValueError('reverse OPEN trial or UART hash mismatch')
     uart = raw[receipt['reset_boundary']['offset']:]
-    b0_probe = ws63_pair == FANGGE_VENDOR_B0_REVERSE_PAIR
+    b0_probe = ws63_pair in VENDOR_B0_TRACE_PAIRS.values()
+    if b0_probe and ws63_pair != VENDOR_B0_TRACE_PAIRS.get(plan['signed']):
+        raise ValueError('B0 probe pair does not use the same address fixture')
     audio = (review_configuration(trial, plan['signed'], b0_probe=True) if b0_probe else
              review_configuration(trial, plan['signed']))
     evidence = audio['source']['services']

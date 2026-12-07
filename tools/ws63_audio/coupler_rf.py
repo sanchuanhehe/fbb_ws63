@@ -159,6 +159,10 @@ FANGGE_VENDOR_B0_REVERSE_PAIR = (
     '3d8322ac8097a523f859959ffef01474420c51c5b276a830fd0976972ca456e4',
     '6d51d72ab71850a8bd2ede58973ee7309f0f11c37ae93e698e961ad2c57b25b9',
 )
+FANGGE_VENDOR_B0_ISOLATED_PAIR = (
+    '57bb883f10954bacd68a47bd47c693868f83fff5783800b78075a9dbddd10e61',
+    '01bdd86fbdd168d3c5e9a352a8143e01287bdf97d18bd2b8e03169a7ae2cac3b',
+)
 FANGGE_NATIVE_OPEN_REVERSE_PAIR = (
     'b0807f1b47791aa6148932a5fce1e3deb1efcb50399855911b8b6ca2c21eac5e',
     '80eb804e1a13703e2a8dfda5ff536dcc386fef33ffcb8b28c1ec3a29b5fec811',
@@ -198,6 +202,8 @@ def peer_announcer_identity(signed_sha256, package_sha256):
         return 'FangGe protected 309 T with conditional B0/B2 CRC readout'
     if pair == FANGGE_VENDOR_B0_REVERSE_PAIR:
         return 'FangGe protected 309 G with one owned vendor B0 and no media'
+    if pair == FANGGE_VENDOR_B0_ISOLATED_PAIR:
+        return 'FangGe protected 309 G with one vendor B0 on isolated address 026300000309'
     if pair == FANGGE_NATIVE_OPEN_FEATURE_PAIR:
         return 'FangGe protected native OPEN node2 role G, known peer fresh pair eeef339b8d5c, feature RX trace'
     if pair == FANGGE_NATIVE_OPEN_FRESH_PAIR:
