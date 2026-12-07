@@ -720,3 +720,5 @@ python3 "$p/observe_3372.py" <试验目录> <试验目录>/flash3372 \
 复用历史反向鉴权构建参数，另加 `--vendor-b0-tx-length --vendor-b0-probe`。版本锁定为方格同一 public 地址、单成员 320 B／10 ms 的受保护控制对照。SDK 构建只访问文件，输出签名镜像、FWPKG、ELF 和发布链路检查。Clang 主机测试目标是 `test_native_llcp`，CTest 用例为 `native_llcp_vendor_b0_publication`。
 
 部署使用 `serial_flash.py --peer-announcer` 和 `observe_309.py --readback-build` 校验 309。方格沿用 `loader_download.py --from-controller-group` 和精确同窗口前任证据，`observe_3372.py` 通过原有启动和退休记录复核。部署写两块指定板的应用区并复位，观察会再次复位两板。原始步骤和冻结输入见[互通记录](../../../docs/ws63_audio/hi3372-interop.md)。B0 发布序号、ACK 和租约退休在终态任务日志输出，B1 使用同一受保护父链的原生入口记录。无媒体源和 E310 IQ。
+
+`python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py <试验目录>` 读取此次冻结控制轮的两端记录。分别报告实际原厂 ACK、租约释放、B1 原生入口收包及父连接退休；按受保护父代次、角色、对端地址及组／标签匹配 B1。它不操作设备，未匹配结果保留原始入口行。

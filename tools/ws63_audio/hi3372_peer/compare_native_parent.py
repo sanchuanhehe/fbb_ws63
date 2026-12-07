@@ -4,12 +4,12 @@ import json
 from pathlib import Path
 import re
 
-from compare_duplex_configuration import review as review_configuration
+from compare_duplex_configuration import review as review_configuration, vendor_b0_control_tail
 from compare_services import sha, ws63_events
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
                         FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR,
-                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR)
+                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
@@ -38,7 +38,7 @@ FIXED_GROUP_OPCODES = {
 }
 
 
-def inspect_parent(uart, station, *, open_trial=False):
+def inspect_parent(uart, station, *, open_trial=False, b0_probe=False):
     generation, conn = str(station['generation']), str(station['local_conn'])
     prefix = f'[AUDIOCTRL] CONNECTION id={conn} state='.encode()
     lines = uart.splitlines()
@@ -50,7 +50,9 @@ def inspect_parent(uart, station, *, open_trial=False):
     for line in lines[bounds[0][0]:bounds[1][0]]:
         for tag in tags:
             for row in ws63_events(line, tag):
-                if open_trial and tag == 'PCM_CONFIG_SERVE' and row.get('request', '').startswith('02'):
+                if tag == 'PCM_CONFIG_SERVE' and (
+                        (b0_probe and vendor_b0_control_tail(row)) or
+                        (not b0_probe and open_trial and row.get('request', '').startswith('02'))):
                     continue
                 events.append((tag, row))
     expected = ['LLCP_BOUND', 'PCM_CONFIG_SERVE', 'PCM_CONFIG_SERVE']
@@ -396,6 +398,48 @@ def configuration_receipt(audio):
                 duplex_lifetime_outcome=audio['outcome'])
 
 
+def inspect_reverse_vendor_b0(uart, parent, peer, configuration):
+    """Report native TX acknowledgement, peer B1 ingress, and their distinct gates."""
+    tx_rows = ws63_events(uart, 'QUERY_VENDOR_B0_TX')
+    scopes = ws63_events(uart, 'QUERY_VENDOR_OPEN_RX_SCOPE')
+    rows = ws63_events(uart, 'QUERY_VENDOR_OPEN_RX')
+    result = dict(confirmed=False, outcome='b0_publication_unobserved', publication=tx_rows,
+                  native_ack=False, lease_released=False, b1=[], receive_records=rows,
+                  scope=scopes, rf_proven=False, iso_ready_proven=False)
+    if len(tx_rows) != 1 or not parent:
+        return result
+    tx = tx_rows[0]
+    identity = dict(generation=str(parent['generation']), acb=str(parent['acb']), irq='0')
+    if (not all(tx.get(k) == v for k, v in identity.items()) or tx.get('version') != '1' or
+            not re.fullmatch('[1-9][0-9]*', tx.get('serial', '')) or
+            not re.fullmatch('[0-9a-f]{6}', tx.get('pid', '')) or tx['pid'] == '000000' or
+            not re.fullmatch('[0-9a-f]{8}', tx.get('crc_seed', ''))):
+        return dict(result, outcome='b0_publication_identity_unverified')
+    ack = [r for r in ws63_events(uart, 'LLCP_EVENT') if r.get('opcode') == '176' and r.get('event') == '1']
+    result['native_ack'] = (tx.get('native_ack') == '1' and ack == [dict(
+        generation=identity['generation'], event='1', opcode='176', result='0', irq='0')])
+    result['lease_released'] = tx.get('lease_released') == '1' and result['native_ack']
+    if (len(scopes) != 1 or not all(scopes[0].get(k) == v for k, v in identity.items()) or
+            scopes[0].get('count') != str(len(rows)) or scopes[0].get('overflow') != '0' or
+            scopes[0].get('ignored') != '0'):
+        return dict(result, outcome='b1_ingress_scope_unverified')
+    if (not configuration or not peer or not re.fullmatch(r'\d{1,2}', tx.get('group', '')) or
+            not re.fullmatch(r'\d{1,3}', tx.get('label', '')) or int(tx['group']) >= 32 or int(tx['label']) >= 240):
+        return dict(result, outcome='b0_configuration_identity_unverified')
+    for row in rows:
+        expected = dict(identity, opcode='00b1', related='00b1', length='74', version='2',
+                        role='0', protection=str(0xf00), peer=peer)
+        if any(row.get(k) != v for k, v in expected.items()) or not re.fullmatch('[0-9a-f]{148}', row.get('pdu', '')):
+            continue
+        pdu = bytes.fromhex(row['pdu'])
+        if pdu[:4] == bytes((0xb1, 0, 70, 0)) and pdu[4:6] == bytes((int(tx['group']), int(tx['label']))):
+            result['b1'].append(row)
+    result['confirmed'] = result['lease_released'] and len(result['b1']) == 1
+    result['outcome'] = ('b0_ack_and_b1_ingress_confirmed' if result['confirmed'] else
+                         'b1_unobserved_or_unmatched' if result['native_ack'] else 'b0_native_ack_unverified')
+    return result
+
+
 def review_incoming(trial, plan):
     fangge = trial/'observed-3372'
     ws63 = trial/'observe'
@@ -403,13 +447,15 @@ def review_incoming(trial, plan):
     raw = (ws63/'23121309.uart.bin').read_bytes()
     initiator = plan['signed'] == NATIVE_INCOMING_PAIR_OWNER_SIGNED
     ws63_pair = (plan['ws63_signed'], plan['ws63_package'])
-    fresh_pairs = (FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_FEATURE_PAIR)
+    fresh_pairs = (FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR)
     pairs = ((FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR, FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, *fresh_pairs)
              if initiator else (FANGGE_NATIVE_OPEN_REVERSE_PAIR,))
     if ws63_pair not in pairs or sha(raw) != receipt['uart_sha256']:
         raise ValueError('reverse OPEN trial or UART hash mismatch')
     uart = raw[receipt['reset_boundary']['offset']:]
-    audio = review_configuration(trial, plan['signed'])
+    b0_probe = ws63_pair == FANGGE_VENDOR_B0_REVERSE_PAIR
+    audio = (review_configuration(trial, plan['signed'], b0_probe=True) if b0_probe else
+             review_configuration(trial, plan['signed']))
     evidence = audio['source']['services']
     link = evidence.get('hi3372_to_ws63')
     station = evidence.get('ws63_to_hi3372')
@@ -427,12 +473,26 @@ def review_incoming(trial, plan):
     if ws63_pair in fresh_pairs:
         security['fresh_pair'] = inspect_fresh_pair(uart)
         security['pair_owner_verified'] &= security['fresh_pair']['confirmed']
-    parent = inspect_parent(uart, station, open_trial=True) if station and station.get('generation') is not None else {}
+    parent = (inspect_parent(uart, station, open_trial=True, b0_probe=b0_probe)
+              if station and station.get('generation') is not None else {})
     snapshot = parent.get('parent', {})
     auth = inspect_auth(uart, snapshot) if snapshot else {}
     channel = verified_snapshot(fangge, 'native-open', native_open_record)
     member = verified_snapshot(fangge, 'native-member', native_member_record)
     incoming = verified_snapshot(fangge, 'native-incoming', native_incoming_record)
+    if b0_probe:
+        configuration = configuration_receipt(audio)
+        fangge_parent = verified_snapshot(fangge, 'native-parent', native_parent_record)
+        b0 = inspect_reverse_vendor_b0(uart, snapshot, station.get('handoff_address') if station else None,
+                                       configuration['duplex_configure_replies_verified'])
+        protected = bool(security['pair_owner_verified'] and parent.get('ten_ms_parent_match') and
+                         snapshot.get('role') == 0 and snapshot.get('protection') == 0xf00 and
+                         fangge_parent.get('role_rc') == 0 and fangge_parent.get('role') == 1 and
+                         b0.get('confirmed') and auth.get('confirmed') and audio['confirmed'])
+        return dict(confirmed=protected, outcome=b0['outcome'] if not b0['confirmed'] or protected else
+                    'b0_b1_parent_lifetime_unverified', **configuration, parent=parent, auth=auth, security=security,
+                    vendor_b0=b0, fangge_parent=fangge_parent, channel=channel, member=member, incoming=incoming,
+                    source_seconds=0, rf_samples=0)
     opening = inspect_incoming_open(uart, link, channel, member, incoming)
     if ws63_pair == FANGGE_NATIVE_OPEN_FEATURE_PAIR:
         opening['peer_features'] = inspect_peer_features(uart, station)

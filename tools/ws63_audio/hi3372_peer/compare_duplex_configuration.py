@@ -9,20 +9,32 @@ from compare_source_identity import review as review_source
 from observe_3372 import DUPLEX_SIGNED, NATIVE_OPEN_IMAGES, sink_configuration_record
 
 
-def compare_sink_reply(uart, station, record, media, *, open_trial=False):
+def vendor_b0_control_tail(row):
+    """Expected OPEN rejection and RELEASE for the single no-channel probe."""
+    return (row.get('error') == '0' and row.get('irq') == '0' and
+            (row.get('request'), row.get('response'), row.get('ap1'), row.get('ap2')) in (
+                ('02020102', '0202010c020c', '7', '7'), ('050201010201', '050201000200', '0', '0')))
+
+
+def compare_sink_reply(uart, station, record, media, *, open_trial=False, b0_probe=False):
     prefix = f"[AUDIOCTRL] CONNECTION id={station['local_conn']} state=".encode()
     lines = uart.splitlines()
     link = [(i, line[len(prefix):].split()[:1]) for i, line in enumerate(lines) if line.startswith(prefix)]
     if [state for _, state in link] != [[b'1'], [b'2']]:
         return 'unknown_connection_lifetime'
     events = []
+    tail = []
     for line in lines[link[0][0]:link[1][0]]:
         for tag in ('PCM_CONFIG_SERVE', 'PEER_SOURCE_VERIFIED'):
             for row in ws63_events(line, tag):
+                if b0_probe and tag == 'PCM_CONFIG_SERVE' and vendor_b0_control_tail(row):
+                    tail.append((len(events), row['request'][:2]))
+                    continue
                 if open_trial and tag == 'PCM_CONFIG_SERVE' and row.get('request', '').startswith('02'):
                     continue
                 events.append((tag, row))
-    if [tag for tag, _ in events] != ['PCM_CONFIG_SERVE', 'PEER_SOURCE_VERIFIED', 'PCM_CONFIG_SERVE']:
+    if [tag for tag, _ in events] != ['PCM_CONFIG_SERVE', 'PEER_SOURCE_VERIFIED', 'PCM_CONFIG_SERVE'] or (
+            b0_probe and tail != [(3, '02'), (3, '05')]):
         return 'missing_or_reordered_control_transactions'
     ap1, _, ap2 = (row for _, row in events)
     if (ap2.get('handle'), ap2.get('irq'), ap2.get('error'), ap2.get('ap1'), ap2.get('ap2')) != (
@@ -56,7 +68,7 @@ def retire_control(uart, station, remote):
     return dict(confirmed=remote['client_unregistered'] and remote['disconnect_reason'] is not None, records=evidence)
 
 
-def review(trial, expected_image=DUPLEX_SIGNED):
+def review(trial, expected_image=DUPLEX_SIGNED, *, b0_probe=False):
     source = review_source(trial, expected_image)
     result = dict(confirmed=False, source_seconds=0, rf_samples=0, source=source)
     directory = trial/'observed-3372'
@@ -85,7 +97,7 @@ def review(trial, expected_image=DUPLEX_SIGNED):
         raise ValueError('WS63 UART changed during verification')
     raw_uart, station = uart[window:], source['services']['ws63_to_hi3372']
     outcome = compare_sink_reply(raw_uart, station, sink, source['publisher']['media'],
-                                 open_trial=expected_image in NATIVE_OPEN_IMAGES)
+                                 open_trial=expected_image in NATIVE_OPEN_IMAGES, b0_probe=b0_probe)
     retirement = retire_control(raw_uart, station, link)
     return dict(result, outcome=outcome, retirement=retirement,
                 confirmed=outcome=='duplex_configuration_confirmed' and retirement['confirmed'])

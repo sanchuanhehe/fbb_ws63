@@ -612,6 +612,9 @@ def inspect_bmic_vendor_precursor(image, send_rom):
         0x3418c: 'a821838535002b25b5101105a890638a8400',  # B0 checks le16 + 4
         0x56972: '1307100b7116a21198a113578600b0a1b8b1',  # B1 constructs le16 + 4
         0x58f9a: '0325890b19e51305201cefa0ca98232ca90a83459403130620022b74b61a9305201c4e86a286efd0b216',
+        0x58ff6: '2685ef00b563854501462308b51a4e85a6854931bdbf',  # cache-success route
+        0x58d42: '370503002686ce864a87930515065285009b6f804fba',  # queued event 0x30061
+        0x56b9c: '1305100b13062a0293856400aaa01305001092a0caa02285753b',  # B1 length/constructor call
         0x6b150: '0325850b1dc5a285ef80cee9',  # B2 stops when the parent pointer is absent
         0x6b44e: '2a8aa83ccc2cd03ca28685b6',  # member action gets PDU offsets 3..5
         0x6afce: '8bd014208b5f0af083454502639b950203455502d285ef908efb21cdab75354d83c5c507a1cd',
@@ -627,6 +630,10 @@ def inspect_bmic_vendor_precursor(image, send_rom):
                 b0_send=send, b0_packet_register='a2', b0_length_base=34, b0_member_stride=26,
                 b0_group_offset=4, b0_label_offset=5,
                 b0_rx_action=0x58f68, parent_context_offset=184,
+                b0_cache_success=0x58ff6, b0_followup_entry=0x58c8a,
+                b0_followup_event=0x30061, b0_followup_destination=0x7e0000,
+                b1_constructor=0x56970, b1_constructor_call=0x56bb4,
+                b1_size_base=34, b1_member_stride=40,
                 b2_rx_requires_context=0x6b150, b2_parent_group_member_check=0x6afb8,
                 b2_group_offset=3, b2_label_offset=4, b2_member_slot_offset=5)
 

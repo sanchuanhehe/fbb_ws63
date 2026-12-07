@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
-                                   inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_vendor_context,
+                                   inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0, inspect_vendor_context,
                                    inspect_vendor_crc_init, inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
                                    inspect_vendor_phase_store, inspect_vendor_phase_writer,
                                    inspect_vendor_radio, inspect_vendor_search,
@@ -17,6 +17,29 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_reverse_vendor_b0_separates_native_ack_from_protected_b1(self):
+        peer='eeef339b8d5c'
+        pdu=(bytes((0xb1,0,70,0,8,1))+bytes(68)).hex()
+        raw=(f'[AUDIOCTRL] LLCP_EVENT generation=1 event=1 opcode=176 result=0 irq=0\n'
+             f'[AUDIOCTRL] QUERY_VENDOR_B0_TX version=1 generation=1 acb=0 serial=1 group=8 label=1 '
+             f'pid=012345 crc_seed=87654321 native_ack=1 lease_released=1 irq=0\n'
+             f'[AUDIOCTRL] QUERY_VENDOR_OPEN_RX_SCOPE generation=1 acb=0 count=1 ignored=0 overflow=0 irq=0\n'
+             f'[AUDIOCTRL] QUERY_VENDOR_OPEN_RX version=2 generation=1 acb=0 opcode=00b1 related=00b1 length=74 '
+             f'role=0 protection=3840 peer={peer} pdu={pdu} irq=0\n').encode()
+        parent=dict(generation=1,acb=0)
+        result=inspect_reverse_vendor_b0(raw,parent,peer,True)
+        self.assertTrue(result['confirmed'])
+        self.assertFalse(result['rf_proven'] or result['iso_ready_proven'])
+        for before, after in ((b'protection=3840',b'protection=0'), (b'group=8',b'group=7'),
+                              (b'overflow=0',b'overflow=1'), (b'length=74',b'length=73')):
+            with self.subTest(field=before):
+                result=inspect_reverse_vendor_b0(raw.replace(before,after),parent,peer,True)
+                self.assertFalse(result['confirmed'])
+                self.assertTrue(result['native_ack'])
+        result=inspect_reverse_vendor_b0(raw.replace(b'event=1',b'event=2'),parent,peer,True)
+        self.assertFalse(result['confirmed'] or result['native_ack'])
+        self.assertEqual(len(result['b1']),1)
+
     def test_first_iob_event_requires_protected_identity_and_distinguishes_seed_sources(self):
         b0, b2 = bytearray(60), bytearray(36)
         b0[4:6] = b2[3:5] = b'\x08\0'
