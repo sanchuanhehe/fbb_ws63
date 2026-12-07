@@ -5,7 +5,8 @@ from unittest.mock import patch
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fangge_b0_trace, inspect_incoming_label,
                                    inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open, inspect_open,
-                                   inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0, inspect_vendor_context,
+                                   inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0,
+                                   inspect_reverse_vendor_b2, inspect_vendor_context,
                                    inspect_vendor_crc_init, inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
                                    inspect_vendor_phase_store, inspect_vendor_phase_writer,
                                    inspect_vendor_radio, inspect_vendor_search,
@@ -18,6 +19,26 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_reverse_b2_requires_its_own_ack_and_real_stock_request(self):
+        pdu='b2002108000088d1000000feffbfbfffffffbfff3f000000000000000000000000000000'
+        tx=(f'[AUDIOCTRL] QUERY_VENDOR_B2_TX version=1 generation=1 acb=0 precursor=1 serial=2 reference=103 '
+            f'map_revision=1 end_tick=53668 native_ack=1 lease_released=1 map_released=1 result=0 pdu={pdu} irq=0\n').encode()
+        ack=b'[AUDIOCTRL] LLCP_EVENT generation=1 event=1 opcode=178 result=0 irq=0\n'
+        b0=dict(lease_released=True, publication=[dict(generation='1',acb='0',irq='0',serial='1',group='8',label='0')],
+                host_label=dict(host_delivery=True,generation=1,conn=1))
+        incoming=dict(initialized=True,generation=1,conn=1,set=8,label=0,role_rc=0,role=1,
+                      register_rc=0,native=1,requests=1,native_handle=162,foreign=0,standard=0)
+        report=inspect_reverse_vendor_b2(tx+ack,b0,incoming)
+        self.assertTrue(report['confirmed'])
+        self.assertTrue(report['peer_member_request'])
+        self.assertFalse(inspect_reverse_vendor_b2(tx,b0,incoming)['native_ack'])
+        self.assertFalse(inspect_reverse_vendor_b2(tx+ack,b0,dict(incoming,conn=2))['peer_member_request'])
+        self.assertFalse(inspect_reverse_vendor_b2(tx+ack,b0,dict(incoming,requests=0))['peer_member_request'])
+        self.assertEqual(inspect_reverse_vendor_b2(tx.replace(b'precursor=1',b'precursor=3')+ack,b0,incoming)
+                         ['outcome'],'b2_publication_identity_unverified')
+        self.assertEqual(inspect_reverse_vendor_b2(tx.replace(b'end_tick=53668',b'end_tick=53669')+ack,b0,incoming)
+                         ['outcome'],'b2_packet_unverified')
+
     def test_incoming_label_is_independent_of_b1(self):
         head = (0x4c494f50, 1, 84, 4, 1, 0, 1, 0)
         callback = (1, 36, 1, 1, 0, 1, 1, 1, 1, 0)

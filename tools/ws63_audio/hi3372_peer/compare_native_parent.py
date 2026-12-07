@@ -9,7 +9,7 @@ from compare_services import sha, ws63_events
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
                         FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR,
-                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR)
+                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
@@ -462,6 +462,57 @@ def inspect_incoming_label(label, fangge_parent, b0, authenticated):
                 matching_callback=callback_matches, host_delivery=ingress_matches and callback_matches)
 
 
+def inspect_reverse_vendor_b2(uart, b0, incoming):
+    publications = ws63_events(uart, 'QUERY_VENDOR_B2_TX')
+    result = dict(confirmed=False, outcome='b2_publication_unobserved', publication=publications,
+                  native_ack=False, lease_released=False, map_released=False, peer_member_request=False)
+    if len(publications) != 1 or publications[0].get('serial') == '0':
+        return result
+    p, = publications
+    if not b0['lease_released'] or len(b0['publication']) != 1 or not b0['host_label']['host_delivery']:
+        return dict(result, outcome='b2_authenticated_precursor_unverified')
+    sent, = b0['publication']
+    if (any(p.get(k) != sent.get(k) for k in ('generation','acb','irq')) or p.get('version') != '1' or
+            p.get('precursor') != sent['serial'] or
+            not all(re.fullmatch(r'[1-9]\d*', p.get(k,'')) for k in ('serial','reference','map_revision')) or
+            int(p['serial']) != int(sent['serial'])+1 or
+            not re.fullmatch(r'[0-9a-f]{72}', p.get('pdu','')) or
+            not re.fullmatch(r'\d+', p.get('end_tick',''))):
+        return dict(result, outcome='b2_publication_identity_unverified')
+    wire = bytes.fromhex(p['pdu'])
+    instant = int.from_bytes(wire[6:10], 'little')
+    mask = 0x3fffffff
+    channel = wire[11:21]
+    if (wire[:6] != bytes((0xb2,0,33,int(sent['group']),int(sent['label']),0)) or
+            instant > mask or int(p['end_tick']) != ((instant+28)&mask) or wire[10] or any(wire[21:]) or
+            channel[0]&1 or channel[2]&0x40 or channel[9]&0xc0 or sum(n.bit_count() for n in channel)<2):
+        return dict(result, outcome='b2_packet_unverified')
+    result.update(instant=instant, channel_map=channel.hex())
+    ack = [row for row in ws63_events(uart, 'LLCP_EVENT') if row.get('opcode') == '178' and row.get('event') == '1']
+    result['native_ack'] = (p.get('native_ack') == '1' and ack == [dict(generation=p['generation'], event='1',
+                                                                       opcode='178', result='0', irq='0')])
+    result['lease_released'] = result['native_ack'] and p.get('lease_released') == '1'
+    result['map_released'] = result['lease_released'] and p.get('map_released') == '1' and p.get('result') == '0'
+    label = b0['host_label']
+    result['peer_member_request'] = (incoming['initialized'] and all((
+        incoming['generation'] == label['generation'], incoming['conn'] == label['conn'],
+        str(incoming['set']) == sent['group'], str(incoming['label']) == sent['label'],
+        incoming['role_rc'] == 0, incoming['role'] == 1, incoming['register_rc'] == 0,
+        incoming['native'] == incoming['requests'] == 1, 0 < incoming['native_handle'] <= 0xfff,
+        incoming['foreign'] == 0, incoming['standard'] in (0,1),
+        not incoming['standard'] or incoming['standard_handle'] == incoming['native_handle'])))
+    result['confirmed'] = result['map_released'] and result['peer_member_request']
+    if result['confirmed']:
+        result['outcome'] = 'protected_b2_ack_and_fangge_member_request_confirmed'
+    elif not result['native_ack']:
+        result['outcome'] = 'b2_native_ack_unverified'
+    elif not result['peer_member_request']:
+        result['outcome'] = 'fangge_native_member_request_unobserved_or_unmatched'
+    else:
+        result['outcome'] = 'b2_ownership_retirement_unverified'
+    return result
+
+
 def inspect_fangge_b0_trace(trace, b0):
     """Attribute debug witnesses without treating a stop window as RF evidence."""
     lines = trace.decode(errors='replace').splitlines()
@@ -524,14 +575,20 @@ def review_incoming(trial, plan):
     raw = (ws63/'23121309.uart.bin').read_bytes()
     initiator = plan['signed'] in VENDOR_B0_TRACE_PAIRS
     ws63_pair = (plan['ws63_signed'], plan['ws63_package'])
-    fresh_pairs = (FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_FEATURE_PAIR, *VENDOR_B0_TRACE_PAIRS.values())
+    b2_probe = ws63_pair == FANGGE_VENDOR_B2_ISOLATED_PAIR
+    if b2_probe and (plan['signed'] != NATIVE_INCOMING_LABEL_SIGNED or
+            plan.get('vendor_b2_probe') is not True or
+            (plan.get('rounds'),plan.get('retry'),plan.get('source_seconds'),plan.get('rf_samples')) != (1,0,0,0)):
+        raise ValueError('long B2 requires its pinned one-round zero-media reverse pair')
+    fresh_pairs = (FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_FEATURE_PAIR,
+                   *VENDOR_B0_TRACE_PAIRS.values(), FANGGE_VENDOR_B2_ISOLATED_PAIR)
     pairs = ((FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR, FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, *fresh_pairs)
              if initiator else (FANGGE_NATIVE_OPEN_REVERSE_PAIR,))
     if ws63_pair not in pairs or sha(raw) != receipt['uart_sha256']:
         raise ValueError('reverse OPEN trial or UART hash mismatch')
     uart = raw[receipt['reset_boundary']['offset']:]
-    b0_probe = ws63_pair in VENDOR_B0_TRACE_PAIRS.values()
-    if b0_probe and ws63_pair != VENDOR_B0_TRACE_PAIRS.get(plan['signed']):
+    b0_probe = b2_probe or ws63_pair in VENDOR_B0_TRACE_PAIRS.values()
+    if b0_probe and not b2_probe and ws63_pair != VENDOR_B0_TRACE_PAIRS.get(plan['signed']):
         raise ValueError('B0 probe pair does not use the same address fixture')
     audio = (review_configuration(trial, plan['signed'], b0_probe=True) if b0_probe else
              review_configuration(trial, plan['signed']))
@@ -584,10 +641,14 @@ def review_incoming(trial, plan):
                 raise ValueError('incoming label observation requires live ACPU and Bluetooth identities')
             label = verified_snapshot(fangge, 'native-incoming-label', native_incoming_label_record)
             b0['host_label'] = inspect_incoming_label(label, fangge_parent, b0, authenticated)
-        return dict(confirmed=protected, outcome=b0['outcome'] if not b0['confirmed'] or protected else
-                    'b0_b1_parent_lifetime_unverified', **configuration, parent=parent, auth=auth, security=security,
+        result = dict(confirmed=protected, outcome=b0['outcome'] if not b0['confirmed'] or protected else
+                      'b0_b1_parent_lifetime_unverified', **configuration, parent=parent, auth=auth, security=security,
                     vendor_b0=b0, fangge_parent=fangge_parent, channel=channel, member=member, incoming=incoming,
                     source_seconds=0, rf_samples=0)
+        if b2_probe:
+            b2 = inspect_reverse_vendor_b2(uart,b0,incoming)
+            result.update(vendor_b2=b2,confirmed=b2['confirmed'],outcome=b2['outcome'])
+        return result
     opening = inspect_incoming_open(uart, link, channel, member, incoming)
     if ws63_pair == FANGGE_NATIVE_OPEN_FEATURE_PAIR:
         opening['peer_features'] = inspect_peer_features(uart, station)

@@ -72,7 +72,14 @@ void ws63_vendor_b0_copy_to_em(uint8_t *source,unsigned length,unsigned offset,u
 #ifdef WS63_AUDIO_VENDOR_B0_PROBE
 #include "audio_iob_syncword.h"
 #define TX_CAPACITY WS63_VENDOR_B0_BYTES
+#ifdef WS63_AUDIO_VENDOR_B2_PROBE
+#include "audio_iob_airtime.h"
+#include "audio_iob_budget.h"
+#include "audio_ws63_profile.h"
+#define DESCRIPTOR_COUNT 52u
+#else
 #define DESCRIPTOR_COUNT 51u
+#endif
 #else
 #define TX_CAPACITY TOTAL
 #define DESCRIPTOR_COUNT 50u
@@ -103,6 +110,10 @@ typedef struct {
     ws63_llcp_delivery delivery;
     uint32_t serial,last_scope,last_procedure;
     uint8_t lease,delivery_valid;
+#ifdef WS63_AUDIO_VENDOR_B2_PROBE
+    uint8_t vendor_b0_acked;
+    uint32_t vendor_b2_reference,vendor_b2_end_tick;
+#endif
     audio_result fault; unsigned head,used;
     ingress rx[SLOTS]; ws63_llcp_callback callback; void *user; long owner;
 #ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
@@ -562,6 +573,10 @@ const void *__wrap_evt_task_gle_acb_get_llcp_desc_tbl(uint16_t *count)
 #ifdef WS63_AUDIO_VENDOR_B0_PROBE
         const uint8_t precursor_desc[6]={0xb0,0,WS63_VENDOR_B0_BYTES,0x1f,0,0};
         memcpy(descriptors[50],precursor_desc,sizeof(precursor_desc));
+#ifdef WS63_AUDIO_VENDOR_B2_PROBE
+        const uint8_t proposal_desc[6]={0xb2,0,WS63_VENDOR_B2_BYTES,0x1f,0,0};
+        memcpy(descriptors[51],proposal_desc,sizeof(proposal_desc));
+#endif
 #endif
         tables_ready=1;
     }
@@ -601,6 +616,13 @@ audio_result ws63_native_llcp_bind_peer(const uint8_t peer[6],uint32_t generatio
 }
 
 static audio_result first_map_ready(binding *b); /* Caller holds IRQ exclusion. */
+static int occupies_initial_map(uint16_t opcode)
+{
+#ifdef WS63_AUDIO_VENDOR_B2_PROBE
+    if(opcode==0xb2)return 1;
+#endif
+    return opcode==AUDIO_IOB_ESTABLISH;
+}
 #ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
 static ws63_open_map_status *map_arbiter(binding *b)
 {
@@ -646,10 +668,10 @@ static audio_result submit(uint16_t acb,const uint8_t *packet,uint16_t length,
      * This does not choose the first reservation's map; start_into still
      * selects and revalidates that complete window before native allocation. */
 #ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
-    if(generation && !b->role && (u16(packet)==AUDIO_IOB_ESTABLISH ||
+    if(generation && !b->role && (occupies_initial_map(u16(packet)) ||
        (guard && u16(packet)==AUDIO_IOB_UPDATE_IND))) {
 #else
-    if(generation && u16(packet)==AUDIO_IOB_ESTABLISH && !b->role) {
+    if(generation && occupies_initial_map(u16(packet)) && !b->role) {
 #endif
         result=first_map_ready(b);
         if(result!=AUDIO_OK){osal_irq_restore(k);return result;}
@@ -680,7 +702,7 @@ static audio_result submit(uint16_t acb,const uint8_t *packet,uint16_t length,
     b->tx_token=(ws63_llcp_tx_token){b->generation,scope,procedure,++b->serial};
     if(generation){
         b->lease=1;b->last_scope=scope;b->last_procedure=procedure;
-        if(u16(packet)==AUDIO_IOB_ESTABLISH && !b->role)
+        if(occupies_initial_map(u16(packet)) && !b->role)
             b->open_map=(ws63_open_map_status){.generation=generation,.scope=scope,.procedure=procedure,
                 .serial=b->tx_token.serial,.started_us=before,.deadline_us=deadline,.held=1};
     }
@@ -1994,6 +2016,9 @@ int ws63_native_llcp_ack(void *env,uint16_t acb,const volatile uint8_t *p,size_t
         osal_irq_restore(k);return 0;
     }
     for(unsigned n=0;n<b->tx_length;n++) if(p[n]!=b->tx[n]) { osal_irq_restore(k);return 0; }
+#ifdef WS63_AUDIO_VENDOR_B2_PROBE
+    if(u16(b->tx)==0xb0 && b->tx_length==WS63_VENDOR_B0_BYTES)b->vendor_b0_acked=1;
+#endif
     b->tx_pending=0;b->tx_acked=1;++stats.acked;osal_irq_restore(k);return 1;
 }
 
@@ -2109,6 +2134,131 @@ static int same_token(const ws63_llcp_tx_token *a,const ws63_llcp_tx_token *b)
     return a->generation==b->generation && a->scope==b->scope &&
         a->procedure==b->procedure && a->serial==b->serial;
 }
+#ifdef WS63_AUDIO_VENDOR_B2_PROBE
+typedef struct {
+    binding *link;
+    uint32_t reference, map_revision, instant, busy_88, busy_92;
+} vendor_b2_guard;
+
+static audio_result b2_guard(void *arg)
+{
+    const vendor_b2_guard *guard=arg;
+    binding *b=guard->link;
+    audio_result r=vendor_b0_guard(b);
+    if(r==AUDIO_OK)r=first_map_ready(b);
+    if(r!=AUDIO_OK)return r;
+    const uint8_t *env=b->env,*lm=b->lm;
+    if(b->reference_invalid || b->reference.sequence!=guard->reference || b->map.revision!=guard->map_revision ||
+       u32(env+84)!=80 || u16(lm+56)!=80 || u32(env+88)!=guard->busy_88 || u32(env+92)!=guard->busy_92 ||
+       lm_gle_acb_fsm_find_srv(b->lm,0x490000u|b->acb))return AUDIO_E_STALE;
+    uint64_t now=uapi_tcxo_get_us();
+    if(!now || now<b->reference.observed_us)return AUDIO_E_DATA;
+    uint64_t age=now-b->reference.observed_us;
+    uint32_t lead=(guard->instant-b->reference.remote_tick)&AUDIO_RADIO_MASK;
+    if(age>AUDIO_RADIO_REFERENCE_MAX_AGE_US)return AUDIO_E_STALE;
+    return (uint64_t)lead*AUDIO_RADIO_TICK_US>age+20000u?AUDIO_OK:AUDIO_E_TIMEOUT;
+}
+
+static audio_result b2_occupied_us(uint32_t *out)
+{
+    /* The B0 publisher and B2 sender use the same 80-tick, 2 MHz, 13+13
+     * profile. Recompute the PHY budget rather than assuming it fits. */
+    audio_iob_slot_request slots={.group_ticks=80,.events=1};
+    for(unsigned i=0;i<2;++i) {
+        const audio_iob_direction d={.frame=0,.bandwidth=1,.pilot=3,.feedback=i?7:26,
+            .pdu_max=327,.storage_bytes=331};
+        audio_iob_slot_direction *slot=&slots.direction[i];
+        audio_result r=audio_iob_gfsk_airtime(NULL,&d,&slot->frame_us);
+        if(r!=AUDIO_OK)return r;
+        slot->gap_us=AUDIO_WS63_GAP_US;slot->offset_ticks=13;slot->new_cap=slot->required_new=1;
+    }
+    audio_iob_slot_budget budget;
+    audio_result r=audio_iob_slots_measure(&slots,&budget);
+    if(r==AUDIO_OK)*out=budget.occupied_us;
+    return r;
+}
+
+static audio_result b2_plan(binding *b,uint16_t events,uint32_t occupied,ws63_vendor_b2_tx *p)
+{
+    ws63_iob_parent parent;
+    audio_result r=snapshot_locked(b,&parent);
+    if(r!=AUDIO_OK)return r;
+    if(parent.reference.interval_ticks!=80)return AUDIO_E_UNSUPPORTED;
+    const uint32_t busy=parent.duration_88_ticks>parent.duration_92_ticks?
+        parent.duration_88_ticks:parent.duration_92_ticks;
+    audio_iob_parent_window window={.group_ticks=80,.parent_ticks=80,.parent_busy_ticks=(uint16_t)busy,
+        .advance_ticks=AUDIO_WS63_T_ADVANCE_TICKS,.occupied_us=occupied,
+        .before_us=AUDIO_WS63_GUARD_BEFORE_US,.after_us=AUDIO_WS63_GUARD_AFTER_US};
+    audio_iob_parent_phase_range range;
+    r=audio_iob_parent_phase_bounds(&window,&range);
+    if(r!=AUDIO_OK)return r;
+    /* Match the observed stock G phase when it fits the actual parent.
+     * Otherwise stay inside the measured admission range. */
+    uint32_t phase=40;
+    if(phase<range.first_tick)phase=range.first_tick;
+    if(phase>range.last_tick)phase=range.last_tick;
+    window.phase_us=phase*AUDIO_RADIO_TICK_US;
+    audio_iob_parent_budget budget;
+    r=audio_iob_parent_measure(&window,&budget);
+    if(r!=AUDIO_OK)return r;
+    const uint32_t instant=(parent.reference.remote_tick+(uint32_t)events*80u+phase)&AUDIO_RADIO_MASK;
+    audio_radio_instant projected;
+    const uint64_t now=uapi_tcxo_get_us();
+    r=audio_radio_project(&parent.reference,b->generation,now,instant,0,&projected);
+    if(r!=AUDIO_OK)return r;
+    /* G's association is identity. Include T's early RX and the same extra
+     * tick at both ends used when the stock proposal is admitted in T. */
+    const audio_radio_instant begin={(projected.coarse-AUDIO_WS63_T_ADVANCE_TICKS-1u)&AUDIO_RADIO_MASK,
+        projected.fine_us};
+    const uint32_t span_ticks=(uint32_t)budget.reservation_ticks+2u;
+    ws63_first_map first;
+    r=ws63_native_llcp_first_map(b->acb,b->generation,begin,span_ticks*AUDIO_RADIO_TICK_US,&first);
+    if(r!=AUDIO_OK)return r;
+    const audio_map_transition *head=&b->timeline.entries[b->timeline.count-1u];
+    if(first.reference_sequence!=parent.reference.sequence || first.revision!=head->revision ||
+       memcmp(head->new_map,parent.llcp_map,sizeof(parent.llcp_map)))return AUDIO_E_STALE;
+    *p=(ws63_vendor_b2_tx){.reference=first.reference_sequence,.map_revision=first.revision,
+        .end_tick=(instant+occupied/AUDIO_RADIO_TICK_US+2u)&AUDIO_RADIO_MASK,
+        .packet={0xb2,0,WS63_VENDOR_B2_BYTES-3,b->tx[4],b->tx[5],0}};
+    for(unsigned n=0;n<4;++n)p->packet[6+n]=(uint8_t)(instant>>(8u*n));
+    memcpy(p->packet+11,head->new_map,sizeof(head->new_map));
+    return AUDIO_OK;
+}
+
+audio_result ws63_native_llcp_vendor_b2_send(uint16_t acb,const ws63_llcp_tx_token *b0,
+    uint16_t events,uint64_t deadline,ws63_vendor_b2_tx *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!b0 || !out || !deadline || !b0->generation || (events!=20 && events!=40))
+        return AUDIO_E_ARGUMENT;
+    uint32_t occupied=0;
+    audio_result r=b2_occupied_us(&occupied);
+    if(r!=AUDIO_OK)return r;
+    unsigned key=osal_irq_lock();binding *b=NULL;
+    r=parent_binding(acb,b0->generation,&b);
+    if(r==AUDIO_OK && (polling || b->polling))r=AUDIO_E_CONTEXT;
+    if(r==AUDIO_OK && (b->role || !same_token(b0,&b->tx_token) || b->tx_length!=WS63_VENDOR_B0_BYTES ||
+       u16(b->tx)!=0xb0 || !b->vendor_b0_acked))r=AUDIO_E_STALE;
+    if(r==AUDIO_OK && (b->lease || b->tx_pending || b->tx_acked))r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK)r=vendor_b0_guard(b);
+    if(r==AUDIO_OK)r=first_map_ready(b);
+    ws63_vendor_b2_tx proposal;
+    if(r==AUDIO_OK)r=b2_plan(b,events,occupied,&proposal);
+    if(r==AUDIO_OK) {
+        const uint8_t *env=b->env;
+        vendor_b2_guard guard={b,proposal.reference,proposal.map_revision,u32(proposal.packet+6),
+            u32(env+88),u32(env+92)};
+        r=submit(acb,proposal.packet,sizeof(proposal.packet),b->generation,b0->scope,b0->procedure+1u,
+            deadline,&proposal.token,b2_guard,&guard);
+        if(r==AUDIO_OK) {
+            b->vendor_b2_reference=proposal.reference;
+            b->vendor_b2_end_tick=proposal.end_tick;
+            *out=proposal;
+        }
+    }
+    osal_irq_restore(key);return r;
+}
+#endif
 audio_result ws63_native_llcp_release_owned(uint16_t acb,const ws63_llcp_tx_token *token)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
@@ -2201,7 +2351,15 @@ audio_result ws63_native_llcp_open_map_release(uint16_t acb,const ws63_llcp_tx_t
         else if(b->lease || b->tx_pending || b->tx_acked || b->used)r=AUDIO_E_BUSY;
         else if(!now || now<o->started_us)r=AUDIO_E_DATA;
         else if(now>=o->deadline_us)r=AUDIO_E_TIMEOUT;
-        else {
+#ifdef WS63_AUDIO_VENDOR_B2_PROBE
+        else if(u16(b->tx)==0xb2) {
+            audio_radio_reference ref;
+            r=reference_locked_at(b,now,&ref);
+            if(r==AUDIO_OK && (ref.sequence<=b->vendor_b2_reference ||
+                ((ref.remote_tick-b->vendor_b2_end_tick)&AUDIO_RADIO_MASK)>=(1u<<29)))r=AUDIO_E_BUSY;
+        }
+#endif
+        if(r==AUDIO_OK && o->held) {
             o->held=0;o->ended=1;o->released_us=now;
             if(o->deferred) {
                 /* Native completion restores this queue with trace-state134;

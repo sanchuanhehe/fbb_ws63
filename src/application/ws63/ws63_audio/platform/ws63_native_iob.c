@@ -994,12 +994,16 @@ void evt_task_gle_acb_tx_ack_tx_node(void *env,void *node,const void *txpd,uint3
 #ifdef WS63_AUDIO_LLCP
     size_t ack_available=g_em_size-offset;
 #ifdef WS63_AUDIO_VENDOR_B0_PROBE
-    if(u16(p)==0xb0) {
-        /* B0 is eligible only on the actual ACB node with the full plaintext
-         * packet. The global EM boundary alone is not that packet's length. */
-        if((fsm_id&0xffff0000u)!=0x002d0000u || u16(kind+2)!=WS63_VENDOR_B0_BYTES)
+    uint16_t vendor_length=0;
+    if(u16(p)==0xb0)vendor_length=WS63_VENDOR_B0_BYTES;
+#ifdef WS63_AUDIO_VENDOR_B2_PROBE
+    if(u16(p)==0xb2)vendor_length=WS63_VENDOR_B2_BYTES;
+#endif
+    if(vendor_length) {
+        /* This must be an actual ACB node carrying the full plaintext PDU. */
+        if((fsm_id&0xffff0000u)!=0x002d0000u || u16(kind+2)!=vendor_length)
             ack_available=0;
-        else if(ack_available>WS63_VENDOR_B0_BYTES)ack_available=WS63_VENDOR_B0_BYTES;
+        else if(ack_available>vendor_length)ack_available=vendor_length;
     }
 #endif
     if(ws63_native_llcp_ack(env,(uint16_t)fsm_id,p,ack_available)) { return; }

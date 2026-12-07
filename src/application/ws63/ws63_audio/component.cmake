@@ -195,6 +195,12 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
                             set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_llcp.c
                                 ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
                                 APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_B0_PROBE=1)
+                            if("$ENV{WS63_AUDIO_VENDOR_B2_PROBE}" STREQUAL "1")
+                                list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_VENDOR_B2_PROBE=1)
+                                set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_llcp.c
+                                    ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
+                                    APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_B2_PROBE=1)
+                            endif()
                         endif()
                     endif()
                     if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
@@ -279,6 +285,12 @@ if("$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$")
                             message(FATAL_ERROR "Unsupported IOB OPEN lead experiment")
                         endif()
                         set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_service_channel.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_IOB_OPEN_LEAD_EVENTS=$ENV{WS63_AUDIO_IOB_OPEN_LEAD_EVENTS})
+                    endif()
+                    if("$ENV{WS63_AUDIO_VENDOR_B2_PROBE}" STREQUAL "1")
+                        if(NOT "$ENV{WS63_AUDIO_IOB_OPEN_LEAD_EVENTS}" MATCHES "^(20|40)$")
+                            message(FATAL_ERROR "Long B2 requires an explicit 20 or 40 parent-event lead")
+                        endif()
+                        list(APPEND AUDIO_CONTROL_DEFINITIONS WS63_AUDIO_IOB_OPEN_LEAD_EVENTS=$ENV{WS63_AUDIO_IOB_OPEN_LEAD_EVENTS})
                     endif()
 
                     if("$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1")

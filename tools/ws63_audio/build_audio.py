@@ -311,6 +311,9 @@ def audit_llcp_link(disassembly, secure=False,build=None,workspace=False,*,query
     from relay_budget_evidence import linked_channel_owned_start
     selected_start=linked_channel_owned_start(disassembly,build,workspace=workspace) if secure or workspace else None
     start_body='ws63_native_iob_start_into' if re.search(r'^[0-9a-f]+ <ws63_native_iob_start_into>:',disassembly,re.M) else 'ws63_native_iob_start_owned'
+    parent_snapshot = body('ws63_native_llcp_parent')
+    if '<snapshot_locked>' in parent_snapshot:
+        parent_snapshot += body('snapshot_locked')
     checks={
         'receive_isr_uses_owner':'<evt_task_gle_acb_recv_llcp>' in body('evt_task_gle_acb_recv_llcp_isr'),
         'owner_keeps_original_rx_fallback':'<native_evt_task_gle_acb_recv_llcp>' in body('evt_task_gle_acb_recv_llcp'),
@@ -327,9 +330,9 @@ def audit_llcp_link(disassembly, secure=False,build=None,workspace=False,*,query
         'event_completion_observes_sync':'<evt_task_gle_acb_save_time_info>' in body('evt_task_gle_acb_evt_cbk'),
         'sync_observer_keeps_native_update':'<native_evt_task_gle_acb_save_time_info>' in body('evt_task_gle_acb_save_time_info'),
         'sync_observer_avoids_radio_clock_latch':'<dts_gle_read_cur_clock>' not in body('evt_task_gle_acb_save_time_info'),
-        'parent_snapshot_uses_native_map_converter':'<lm_gle_acb_llcp_map_to_sed_map>' in body('ws63_native_llcp_parent'),
+        'parent_snapshot_uses_native_map_converter':'<lm_gle_acb_llcp_map_to_sed_map>' in parent_snapshot,
         'parent_validation_reads_live_snapshot':'<ws63_native_llcp_parent>' in body('ws63_native_llcp_parent_validate'),
-        'parent_snapshot_avoids_radio_clock_latch':'<dts_gle_read_cur_clock>' not in body('ws63_native_llcp_parent'),
+        'parent_snapshot_avoids_radio_clock_latch':'<dts_gle_read_cur_clock>' not in parent_snapshot,
         'raw_rx_readiness_interposed':'<evt_task_gle_iob_connection_established>' in body('native_evt_task_gle_iob_process_rx_desc_isr'),
         'all_rx_descriptors_observed':'<evt_task_gle_iob_process_rx_desc_isr>' in body('evt_task_gle_iob_recv_data_isr'),
         'rx_observer_keeps_native_parser':'<native_evt_task_gle_iob_process_rx_desc_isr>' in body('evt_task_gle_iob_process_rx_desc_isr'),
@@ -340,7 +343,7 @@ def audit_llcp_link(disassembly, secure=False,build=None,workspace=False,*,query
         'readiness_no_alias_recursion':'<evt_task_gle_iob_connection_established>' not in body('native_evt_task_gle_iob_connection_established'),
         'parent_destroy_retires_child':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_destory'),
         'parent_reset_retires_children':'<ws63_native_iob_parent_retire>' in body('evt_task_gle_acb_env_deinit'),
-        'parent_snapshot_checks_pending_map':'<lm_gle_acb_fsm_find_srv>' in body('ws63_native_llcp_parent'),
+        'parent_snapshot_checks_pending_map':'<lm_gle_acb_fsm_find_srv>' in parent_snapshot,
         'selected_start_uses_owned':selected_start['pass_'] if secure or workspace else '<ws63_native_iob_start_owned>' in body('ws63_native_iob_start_negotiated'),
         'owned_start_uses_translation':'<ws63_native_iob_translate_owned>' in body(start_body),
         'owned_start_uses_installer':'<ws63_native_iob_start_configured>' in body(start_body),
@@ -1239,6 +1242,8 @@ def main():
                    help='isolated authenticated reverse query: correct the B0 length at the existing EM copy, without enabling B0 publication')
     p.add_argument('--vendor-b0-probe', action='store_true',
                    help='send a single protected stock B0 in the reverse FangGe query, with standard OPEN and media disarmed')
+    p.add_argument('--vendor-b2-probe', action='store_true',
+                   help='after the native B0 ACK and lease retirement, observe one long B2 using the live parent map')
     p.add_argument('--query-responder',action='store_true',help='serve a single known client without reciprocal service discovery')
     p.add_argument('--device-server-peer',metavar='12HEX',
                    help='known public peer for --device-server, six bytes in SLE SDK array order')
@@ -1358,6 +1363,9 @@ def main():
         p.error('--vendor-b0-tx-length requires the known authenticated reverse query with WS63 as G')
     if a.vendor_b0_probe and not (a.vendor_b0_tx_length and a.device_server_peer.lower() == 'eeef339b8d5c'):
         p.error('--vendor-b0-probe requires --vendor-b0-tx-length and the pinned FangGe peer')
+    if a.vendor_b2_probe and not (a.vendor_b0_probe and a.device_server_address == '026300000309' and
+                                  a.iob_open_lead_events is not None):
+        p.error('--vendor-b2-probe requires the isolated reverse B0 pair and an explicit parent-event lead')
     if a.query_responder and a.pcm_secure and not a.query_native_auth:
         p.error('secure known-peer queries require --query-native-auth')
     if a.query_responder and not (a.device_server and a.device_server_peer):
@@ -2049,6 +2057,7 @@ def main():
     env['WS63_AUDIO_QUERY_VENDOR_CONTEXT']=str(int(a.query_vendor_context))
     env['WS63_AUDIO_VENDOR_B0_TX_LENGTH']=str(int(a.vendor_b0_tx_length))
     env['WS63_AUDIO_VENDOR_B0_PROBE']=str(int(a.vendor_b0_probe))
+    env['WS63_AUDIO_VENDOR_B2_PROBE']=str(int(a.vendor_b2_probe))
     env['WS63_AUDIO_QUERY_RESPONDER']=str(int(a.query_responder))
     env['WS63_AUDIO_DEVICE_SERVER']=str(int(a.device_server))
     env['WS63_AUDIO_DEVICE_SERVER_PEER']=a.device_server_peer or ''
@@ -2743,6 +2752,13 @@ def main():
                     cold_control_call_witness(disassembly,'query_vendor_b0','ws63_native_llcp_vendor_b0_send') and
                     cold_control_call_witness(disassembly,'query_vendor_b0','ws63_native_llcp_release_owned') and
                     not cold_control_call_witness(disassembly,'query_native_open_arm','audio_service_session_channel_bind'))
+            if a.vendor_b2_probe:
+                checks['isolated_vendor_b2_publisher']=all(cold_control_call_witness(disassembly,caller,callee)
+                    for caller,callee in (
+                        ('query_native_open_arm','query_vendor_b2'),
+                        ('query_vendor_b2','ws63_native_llcp_initial_map_request'),
+                        ('query_vendor_b2','ws63_native_llcp_vendor_b2_send'),
+                        ('query_vendor_b2','ws63_native_llcp_open_map_release')))
         if not all(checks.values()):raise RuntimeError('Passive query role mismatch: '+repr(checks))
         (out/'query-responder-link-audit.json').write_text(json.dumps(checks,indent=2)+'\n')
     if dynamic_peer and not a.query_responder:
@@ -3047,6 +3063,7 @@ def main():
         'query_native_auth':a.query_native_auth,
         'query_native_open':a.query_native_open,
         'vendor_b0_probe':a.vendor_b0_probe,
+        'vendor_b2_probe':a.vendor_b2_probe,
         'query_responder_version':1 if a.query_responder else 0,
         'query_responder_primary_observation_version':2 if a.query_responder else 0,
         'device_server_version':2 if a.device_server else 0,

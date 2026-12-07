@@ -33,6 +33,18 @@ enum { WS63_VENDOR_B0_BYTES=60, WS63_VENDOR_B1_BYTES=74 };
 audio_result ws63_native_llcp_vendor_b0_send(uint16_t acb,uint32_t generation,uint8_t group,
     uint8_t label,uint32_t pid,uint32_t crc_seed,uint64_t deadline_us,ws63_llcp_tx_token *);
 #endif
+#ifdef WS63_AUDIO_VENDOR_B2_PROBE
+enum { WS63_VENDOR_B2_BYTES=36 };
+typedef struct {
+    ws63_llcp_tx_token token;
+    uint32_t reference, map_revision, end_tick;
+    uint8_t packet[WS63_VENDOR_B2_BYTES];
+} ws63_vendor_b2_tx;
+/* Authenticated test peer, same parent and retired native B0 ACK. Keeps the
+ * parent map producer serialized through the first proposed RF reservation. */
+audio_result ws63_native_llcp_vendor_b2_send(uint16_t acb,const ws63_llcp_tx_token *precursor,
+    uint16_t lead_events,uint64_t deadline_us,ws63_vendor_b2_tx *);
+#endif
 enum { WS63_LLCP_ASSOC_NONE,WS63_LLCP_ASSOC_NATIVE_ACK,WS63_LLCP_ASSOC_REJECT_CANDIDATE };
 typedef struct {
     ws63_llcp_tx_token token;
