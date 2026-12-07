@@ -445,13 +445,21 @@ def inspect_incoming_label(label, fangge_parent, b0, authenticated):
     same_parent = bool(authenticated and label['armed'] and
                        fangge_parent['generation'] == label['generation'] and
                        fangge_parent['connection'] == label['conn'])
-    matching = False
-    if same_parent and b0['lease_released'] and label['reports'] == 1 and len(b0['publication']) == 1:
+    ingress_matches = callback_matches = False
+    if same_parent and b0['lease_released'] and len(b0['publication']) == 1:
         sent = b0['publication'][0]
-        matching = ((label['type'], label['info_present'], label['report_conn'], str(label['set']), str(label['label']),
-                     label['parameters_present'], label['status']) ==
-                    (0, 1, label['conn'], sent.get('group'), sent.get('label'), 1, 0))
-    return dict(label, same_authenticated_parent=same_parent, matching_callback=matching)
+        group, member = sent.get('group'), sent.get('label')
+        body = bytes.fromhex(label['ingress_prefix'])
+        # The pinned stock parser reads status/connection/group/label at
+        # 0/1/5/6 before repacking them into the application callback.
+        ingress_matches = (label['ingress'] == 1 and len(body) >= 7 and
+                           (body[0], int.from_bytes(body[1:3], 'little'), str(body[5]), str(body[6])) ==
+                           (0, label['conn'], group, member))
+        callback_matches = (label['reports'] == 1 and
+                (label['type'], label['info_present'], label['report_conn'], str(label['set']), str(label['label']),
+                 label['parameters_present'], label['status']) == (0, 1, label['conn'], group, member, 1, 0))
+    return dict(label, same_authenticated_parent=same_parent, matching_ingress=ingress_matches,
+                matching_callback=callback_matches, host_delivery=ingress_matches and callback_matches)
 
 
 def inspect_fangge_b0_trace(trace, b0):

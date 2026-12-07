@@ -1953,3 +1953,23 @@ PYTHONPATH=tools/ws63_audio python3 -m unittest discover -s tools/ws63_audio -p 
 构建命令和依赖见 [Hi3372 工具说明](../../tools/ws63_audio/hi3372_peer/README.md)。签名 ACPU 为 `8d48e325cb2dfdc14d29577c618923b18a3786137abbe2d07b2abb4c2d52e1f4`，ELF 为 `8b32cfcd6e2112f6eb038d3a22eef437939ed53ac12249e739e80128b0009f32`。原厂 BT 保持使用签名 `79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36`。方格 P2 安装范围为 `[0x2d000,0x14b000)`，写前后分别核对 1,171,456 B。309 复用上一轮已整区回读的部署。冻结计划及命令位于 `artifacts/ws63-audio/hi3372-vendor-b0-host-label-control-20261208/`，仅做一轮 30 秒接收观测，零媒体源、零 IQ；退休读回前核对两核代码身份。
 
 方格 SDK 编译和签名通过。Clang ASan／UBSan 的入站控制用例在原版和观测版各通过 6 项，覆盖早期入站转发、截断、重复、角色拒绝及真实入站请求的夹具。Python 154 项通过，其中标签回调和 B1 判据独立覆盖。这些结果是主机与构建证据。
+
+候选 ELF 补齐了标签协议类型的证据。`sle_iso_start_member_label_delivery` 在 `0x7012dd00` 把 API 的首参写入消息 `+3`。`gle_iso_set_label_handle` 用该字节与组号查找本地组，并在 `0x70123a7c` 把同一字节传给 `gle_aa_iso_set_label`。后者在 `0x70115ee2–0x70115efa` 对 0 选 `0xa80f`、对 1 选 `0xa813`。同一 Host 各自的 `gle_iso_set_iob_label_cfm` 和 `gle_iso_set_imb_label_cfm` 向共同处理器传 0 和 1。对照上一轮验证过的 `0x2813 → 0x12813 → 0x40158 → 0x56b68`，目前找到的 B1 构造路线由 IMB 标签动作触发。现有 IOB 的 `0x30061` 报告及原生 ACK 没有经过这条分支的证据。此次静态核查只覆盖固定原厂镜像和已定位的 B1 路径。
+
+可用该 SDK 的 RV32 `objdump -d` 复核上述 ELF 地址，输出 `label-group-dispatch.asm` 的 SHA-256 为 `f78d390bd91609c6ef76aef480ddc67f75938f5c1e1d704f8900dd50411bb5fc`。原厂 BT 描述项复用 `audit_controller_open.py --sdk-root ../hi3372 --bmic-b0-host-report`，本轮 `controller-host-boundary.json` 的 SHA-256 为 `9fd88026a0e64a558a31b26fefd83aecb8f94eaeb8127c52b6a4101bf0768c09`。
+
+#### 2026-12-08 无活动 AP2 断点的实板结果
+
+源码候选 `35b13f31f`。方格 P2 写前整区回读为 `a244e47ab9548d373a6be30024e29f51c102186e9b00859d7aaf691f805ec966`，写后整区回读为 `e99a764bf4c9f824a3fb78aece20a3299232953772a27744fdfa33885b67e336`，各 1,171,456 B，均与冻结窗口逐字节一致。309 未重刷，复用上一轮 1,622,016 B 的全区应用读回。方格正常启动和通信窗口后的 ACPU、BT 代码信息各 72 B 均与候选匹配，SWD 采集后恢复运行。
+
+| 边界 | 实际结果 |
+|---|---|
+| 父链与配置 | 309 G、方格 T。新配对和鉴权成功。双向 CONFIGURE 通过。309 ACB 0 与方格连接 1 对应这次已鉴权父连接。 |
+| B0 与真实 ACK | 组 1、标签 1、父代次 1 唯一发布，309 收到原生 ACK 并释放控制租约。 |
+| 方格 Host 入站与应用交付 | 唯一 `0x0061`，Host 缓冲 36 B，前缀 `000100ff000101280050`。返回状态 0、连接 1、组 1、标签 1、类型 0 的唯一应用标签回调，参数存在。 |
+| B1、OPEN 和退场 | 309 保护入口的 count／ignored／overflow 均为 0，B1 未见。候选拒绝 OPEN，原配置 RELEASE 和控制退休通过，没有活动 ISO 成员。 |
+| 实验时长 | 固定 1 轮，309 观察窗 30.007075 秒，零重试，源为 0 秒。未执行长 B2、`0x2810`、B4、PCM、数字消费或 E310 IQ。 |
+
+`gle_iso_set_label_report_evt` 在 `0x701228f6`、`0x70122924–0x7012293c` 把原始状态、连接、组和标签从偏移 0、1、5、6 提取进入服务，供应给 `0x7012e662–0x7012e678` 的应用回调。对应反汇编 `label-ingress-identity.asm` SHA-256 为 `637a39542fca58429d847d148020080ce1db58e3ee025ff7a790826df700a159`。独立分析先保留 `independent-r1.json`，再使用同一批数据逐字段确认原始 Host 入站与回调，`independent-r2.json` 的 SHA-256 为 `4f172bf039d72722a2f76d2306c57f531104cedd09f3531108e5447c92a9ac58`。其 `vendor_b0.host_label.host_delivery=true`，B1 原判据仍为 `b1_unobserved_or_unmatched` 并返回 1。上次带 AP2 的 B0 记录和方格 G 发长 B2 的 2 MHz 对照均按新版读者重放，两个原分析文件逐字节一致。
+
+此前 `hi3372-b0-phy-control-20261207/independent-r1.json` 已记录同版方格 G 的原厂 IOB 标签动作在成员创建前完成，309 收到匹配的 60 B B0 和 36 B B2，B1 入口计数为 0。结合这次方格 T 的类型 0 成功回调和本节固定镜像的分派，只能把已找到的 B1 构造归到 IMB 标签路线。后续原厂 IOB 路线应取证长 B2 的创建条件和实际收发。反向 309 G 目前只有 B0 发布器，以及同代次的 B1 入口观测。它缺少能根据新鲜的父链同步、首事件图和预约生成 36 B 长 B2 的发起路径。方格 T 的 `0x2810` 还须等待长 B2 触发的真实原厂成员，并核对其状态。未取得这些证据前，仍保留 B2、B4、双方真实 OPEN、清退和双向 PCM 为待验收。

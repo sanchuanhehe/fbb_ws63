@@ -20,13 +20,17 @@ from service_config_evidence import codec, metadata, qos
 class TestNativeParent(unittest.TestCase):
     def test_incoming_label_is_independent_of_b1(self):
         head = (0x4c494f50, 1, 84, 4, 1, 0, 1, 0)
-        callback = (1, 40, 1, 1, 0, 1, 1, 1, 1, 0)
-        prefix = bytes.fromhex('00000100ff0001012800')
+        callback = (1, 36, 1, 1, 0, 1, 1, 1, 1, 0)
+        prefix = bytes.fromhex('000100ff000101280050')
         record = native_incoming_label_record(struct.pack('<18I10s2x', *head, *callback, prefix))
         b0 = dict(lease_released=True, confirmed=False, publication=[dict(group='1', label='1')])
         parent = dict(generation=4, connection=1)
         self.assertEqual(record['ingress_prefix'], prefix.hex())
-        self.assertTrue(inspect_incoming_label(record, parent, b0, True)['matching_callback'])
+        proof = inspect_incoming_label(record, parent, b0, True)
+        self.assertTrue(proof['matching_ingress'] and proof['matching_callback'] and proof['host_delivery'])
+        foreign = inspect_incoming_label(dict(record, ingress_prefix='000200ff000101280050'), parent, b0, True)
+        self.assertTrue(foreign['matching_callback'])
+        self.assertFalse(foreign['host_delivery'])
         for change in (dict(reports=2), dict(status=1), dict(report_conn=2), dict(generation=3)):
             self.assertFalse(inspect_incoming_label(dict(record, **change), parent, b0, True)['matching_callback'])
         self.assertFalse(inspect_incoming_label(record, parent, b0, False)['matching_callback'])
