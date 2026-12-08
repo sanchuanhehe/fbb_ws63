@@ -14,14 +14,14 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
                          NATIVE_MEMBER_STANDARD_SIGNED, NATIVE_INCOMING_IMAGES, NATIVE_INCOMING_LABEL_SIGNED,
-                         NATIVE_INCOMING_READINESS_SIGNED, VENDOR_B0_TRACE_PAIRS,
+                         NATIVE_INCOMING_B2_IMAGES, NATIVE_INCOMING_RESPONSE_SIGNED, VENDOR_B0_TRACE_PAIRS,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
                          STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
                          STOCK_PEER_SCHEDULE_IMAGES,
                          stock_offset_timeout_retired, native_peer_schedule_record,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
                          native_acb_offset_record, native_controller_record, native_group_record, native_incoming_record,
-                         native_incoming_label_record,
+                         native_incoming_label_record, native_label_response_record,
                          native_member_hci_record, native_member_record, native_open_record, native_parent_record)
 from service_channel_evidence import native_channel_rows, release_response_contract
 from service_config_evidence import codec, metadata, qos
@@ -638,18 +638,58 @@ def inspect_member_ready_trace(trace, b2, incoming, readiness):
                 halt_ms=int(frame[6]))
 
 
+def inspect_label_response(uart, station, b2, incoming, command, journal):
+    result = dict(outcome='responder_label_work_unverified', command=command, journal=journal,
+                  command_submitted=False, controller_accepted=False, matching_b4=False, confirmed=False)
+    expected_identity = (incoming.get('generation'), incoming.get('conn'), b2.get('peer_member_handle'))
+    if (not b2['confirmed'] or not command.get('initialized') or
+            (command['generation'],command['conn'],command['handle']) != expected_identity or
+            (command['submitted'],command['worker'],command['resolved'],command['queue_rc']) != (1,1,1,0) or
+            not journal.get('complete') or
+            (journal['generation'],journal['conn'],journal['handle'],journal['set']) != (*expected_identity,incoming['set'])):
+        return result
+    update = [row for row in journal['entries'] if row['opcode'] in (0xa810,0x2810)]
+    outgoing = [row for row in update if row['stage'] in ('queue','send','send_return')]
+    whole_b2 = bytes.fromhex(b2['publication'][0]['pdu'])
+    group, label, slot = whole_b2[3:6]
+    body = (bytes((group,slot,1)) + command['handle'].to_bytes(2,'little')).hex()
+    if ([(row['stage'],row['opcode']) for row in outgoing] !=
+            [('queue',0xa810),('send',0x2810),('send_return',0x2810)] or
+            outgoing[0]['prefix'] != body or outgoing[1]['prefix'] != body or outgoing[2]['detail'] != 0):
+        return dict(result,outcome='responder_0x2810_transport_unverified')
+    result['command_submitted'] = True
+    controller = [row for row in update if row['stage']=='ingress']
+    result['controller_events'] = controller
+    result['controller_accepted'] = bool(controller) and all(
+        row['event_type'] in (1,2) and row['length']>=4 and row['status']==0 for row in controller)
+    ingress = result['receiver'] = inspect_vendor_open_ingress(
+        uart,station,b2,expected_version='2',receiver_role=0,reverse_b2=True)
+    replies = ingress.get('b4_entry_fields',[])
+    result['matching_b4'] = (ingress['complete'] and len(replies)==1 and
+                             (replies[0]['group'],replies[0]['label'],replies[0]['slot'])==(group,label,slot))
+    if not result['controller_accepted']:
+        result['outcome'] = 'responder_controller_status_missing_or_rejected'
+    elif not result['matching_b4']:
+        result['outcome'] = 'matching_b4_unobserved_at_309'
+    else:
+        result.update(outcome='stock_label_update_and_b4_at_309_confirmed',confirmed=True)
+    return result
+
+
 def review_incoming(trial, plan):
     fangge = trial/'observed-3372'
     ws63 = trial/'observe'
     receipt = json.loads((ws63/'result.json').read_text())
     raw = (ws63/'23121309.uart.bin').read_bytes()
-    readiness = plan['signed'] == NATIVE_INCOMING_READINESS_SIGNED
+    readiness = plan['signed'] in NATIVE_INCOMING_B2_IMAGES
+    responder = plan['signed'] == NATIVE_INCOMING_RESPONSE_SIGNED
     initiator = readiness or plan['signed'] in VENDOR_B0_TRACE_PAIRS
     ws63_pair = (plan['ws63_signed'], plan['ws63_package'])
     b2_probe = ws63_pair == FANGGE_VENDOR_B2_ISOLATED_PAIR
-    if readiness != (plan.get('incoming_member_readiness') is True) or (readiness and not b2_probe):
+    if (readiness != (plan.get('incoming_member_readiness') is True) or (readiness and not b2_probe) or
+            responder != (plan.get('incoming_label_response') is True)):
         raise ValueError('member readiness requires both frozen applications')
-    if b2_probe and (plan['signed'] not in (NATIVE_INCOMING_LABEL_SIGNED, NATIVE_INCOMING_READINESS_SIGNED) or
+    if b2_probe and (plan['signed'] not in (NATIVE_INCOMING_LABEL_SIGNED, *NATIVE_INCOMING_B2_IMAGES) or
             plan.get('vendor_b2_probe') is not True or
             (plan.get('rounds'),plan.get('retry'),plan.get('source_seconds'),plan.get('rf_samples')) != (1,0,0,0)):
         raise ValueError('long B2 requires its pinned one-round zero-media reverse pair')
@@ -708,7 +748,7 @@ def review_incoming(trial, plan):
                     not all(observation.get(key + '_live_code_info_sha256') for key in ('acpu','bt'))):
                 raise ValueError('unverified B0 T trace or live code fingerprint')
             b0['t_trace'] = inspect_fangge_b0_trace(trace,b0)
-        if plan['signed'] in (NATIVE_INCOMING_LABEL_SIGNED, NATIVE_INCOMING_READINESS_SIGNED):
+        if plan['signed'] in (NATIVE_INCOMING_LABEL_SIGNED, *NATIVE_INCOMING_B2_IMAGES):
             observation = json.loads((fangge/'result.json').read_text())
             if not all(observation.get(key + '_live_code_info_sha256') for key in ('acpu','bt')):
                 raise ValueError('incoming label observation requires live ACPU and Bluetooth identities')
@@ -734,6 +774,21 @@ def review_incoming(trial, plan):
                     result['member_readiness']['controller_state_0x152_observed'] = live.get('ready',False)
                     if b2['confirmed']:
                         result['outcome'], result['confirmed'] = live['outcome'], live.get('ready',False)
+                if responder:
+                    precedent = plan['member_state_trial']
+                    if precedent != 'hi3372-vendor-b4-member-state-20261208':
+                        raise ValueError('label response requires the observed stock member state precedent')
+                    previous = (trial.parent/precedent/'independent-r2.json').read_bytes()
+                    if (sha(previous) != plan['member_state_sha256'] or
+                            not json.loads(previous)['member_readiness']['controller_state_0x152_observed']):
+                        raise ValueError('label response has no verified stock member state precedent')
+                    command = verified_snapshot(fangge,'native-label-response',native_label_response_record)
+                    journal = verified_snapshot(fangge,'native-member-hci',native_member_hci_record)
+                    response = result['label_response'] = inspect_label_response(
+                        uart,station,b2,incoming,command,journal)
+                    result['member_readiness']['update_label_issued'] = response['command_submitted']
+                    if b2['confirmed']:
+                        result['outcome'],result['confirmed'] = response['outcome'],response['confirmed']
         return result
     opening = inspect_incoming_open(uart, link, channel, member, incoming)
     if ws63_pair == FANGGE_NATIVE_OPEN_FEATURE_PAIR:
@@ -823,13 +878,14 @@ def inspect_open_ingress(uart):
     return result
 
 
-def inspect_vendor_open_ingress(uart, station, open_state, *, expected_version=None, receiver_role=1):
+def inspect_vendor_open_ingress(uart, station, open_state, *, expected_version=None, receiver_role=1, reverse_b2=False):
     """One protected parent and its received PDUs, before native validation."""
     scopes = ws63_events(uart, 'QUERY_VENDOR_OPEN_RX_SCOPE')
     rows = ws63_events(uart, 'QUERY_VENDOR_OPEN_RX')
     result = dict(complete=False, outcome='vendor_capture_unverified', scopes=scopes, records=[],
                   native_acceptance_proven=False, rf_proven=False)
-    if len(scopes) != 1 or not station or not open_state.get('ssap_open') or receiver_role not in (0, 1):
+    gate = 'confirmed' if reverse_b2 else 'ssap_open'
+    if len(scopes) != 1 or not station or not open_state.get(gate) or receiver_role not in (0,1):
         return result
     scope = scopes[0]
     version = scope.get('version')
@@ -838,13 +894,15 @@ def inspect_vendor_open_ingress(uart, station, open_state, *, expected_version=N
     parent = dict(generation=str(station['generation']), acb=scope.get('acb'), irq='0')
     protection = str(0x0f00)
     role = str(receiver_role)
-    order = ('LLCP_BOUND', 'QUERY_NATIVE_AUTH_READY', 'QUERY_NATIVE_OPEN_ARMED', 'QUERY_VENDOR_OPEN_RX_SCOPE')
+    marker = 'QUERY_VENDOR_B2_TX' if reverse_b2 else 'QUERY_NATIVE_OPEN_ARMED'
+    order = ('LLCP_BOUND', 'QUERY_NATIVE_AUTH_READY', marker, 'QUERY_VENDOR_OPEN_RX_SCOPE')
     observed = [(tag, row) for line in uart.splitlines() for tag in order for row in ws63_events(line, tag)]
     if (not re.fullmatch(r'[0-9]+', parent['acb'] or '') or
             [tag for tag, _ in observed] != list(order) or
             not all(all(row.get(k) == v for k, v in parent.items() if k != 'irq' or tag != 'LLCP_BOUND')
                     for tag, row in observed) or
-            any(row.get('role') != role for _, row in (observed[0], observed[2])) or
+            observed[0][1].get('role') != role or
+            (not reverse_b2 and observed[2][1].get('role') != role) or
             any(observed[1][1].get(k) != v for k, v in dict(sealed='1', pair_seen='1', protection=protection).items()) or
             version not in ('1', '2') or (expected_version and version != expected_version) or
             scope.get('scope') != 'protected-parent-controller-entry' or

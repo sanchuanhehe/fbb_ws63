@@ -1,6 +1,7 @@
 #define HI3372_NATIVE_CONTROLLER_GROUP 1
 #include "peer_iso_group.c"
 #include <assert.h>
+#include <stdlib.h>
 
 enum scenario { SUCCESS, WRONG_ROLE, REQUEST_REFUSED, SET_TIMEOUT, FOREIGN_COMPLETION,
                 SET_REJECTED, WRONG_MEMBER, REMOVE_REJECTED, NO_RETIREMENT, WRONG_PROFILE_COUNT };
@@ -191,6 +192,31 @@ static void fixture_incoming_event(uint8_t type,uint8_t set)
     __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
 }
 
+#ifdef HI3372_INCOMING_LABEL_RESPONSE
+static bool delayed_stale_work;
+static unsigned label_calls, label_allocated, label_freed;
+
+void *btos_new(size_t size) { ++label_allocated; return malloc(size); }
+void btos_free(void *payload) { ++label_freed; free(payload); }
+
+void gle_aa_iso_update_label(const uint8_t *params,const uint16_t *handle,uint8_t type)
+{
+    const uint8_t expected[]={1,1,0,0};
+    assert(type==0 && *handle==0xa2 && !memcmp(params,expected,sizeof(expected)));
+    ++label_calls;
+}
+
+uint32_t gle_send_fsm_msg_proc(const native_label_work *work)
+{
+    assert(work->target==0x02040000 && work->event==6 && work->priority==3 &&
+           work->length==sizeof(incoming_label_request));
+    if(delayed_stale_work)live=false;
+    work->handler(NULL,6,work->payload);
+    if(delayed_stale_work)live=true;
+    return 0;
+}
+#endif
+
 static void exercise_incoming(const audio_as_sle_qos *qos,const char *name)
 {
     incoming_role=strcmp(name,"incoming-wrong-role")!=0;
@@ -247,8 +273,17 @@ static void exercise_incoming(const audio_as_sle_qos *qos,const char *name)
     if(!strcmp(name,"incoming-conflicting-imb"))fixture_incoming_event(IMB_MEMBER_REQUEST,1);
     if(!strcmp(name,"incoming-unowned"))node[2]=0;
     bool accepted=!strcmp(name,"incoming-ok");
+#ifdef HI3372_INCOMING_LABEL_RESPONSE
+    delayed_stale_work=!strcmp(name,"incoming-label-stale");
+    accepted|=delayed_stale_work;
+#endif
     assert(hi3372_peer_iso_member_open(7,1)==accepted);
     assert(incoming_responses==(unsigned)accepted && incoming.linked==(unsigned)accepted);
+#ifdef HI3372_INCOMING_LABEL_RESPONSE
+    assert(label_allocated==(unsigned)accepted && label_freed==label_allocated);
+    assert(label_calls==(unsigned)(accepted && !delayed_stale_work));
+    if(accepted)assert(label_response.worker==1 && label_response.resolved==label_calls);
+#endif
     assert(!hi3372_peer_iso_member_retire(7,1));
     if(accepted) {
         callbacks->state_changed(1,0,request,MEMBER_DOWN,0x16);

@@ -2037,3 +2037,9 @@ T/XS 10002-2025 V2.2.0 §7.2.19.1 图 90 与 §7.3.2.37 规定 G 发起标准同
 首份 `independent-r1.json` 将槽标识与 Host 标签当成同一字段，保留其未通过结果。按固定指令区分两字段后同一原始记录重放通过，`independent-r2.json` 的 SHA-256 为 `d1b415bc17a2e920d2be5bc6041adb87fa275f35b80b0c37d4f9efeb45d1f1b2`。追踪原始日志 SHA-256 为 `affc325c4ca4fc2e842761b4ee0395cc62951f8067d0dfd1c95260db3eb99c3b`。
 
 下一处接口阻塞定位在方格 Host。固定 ELF 中公开 `sle_iso_update_member_label` 在 `0x7012dea4–0x7012dea6` 要求 Host 组 origin 为 0。其工作任务 `gle_iso_update_label_handle` 还调用 `gle_dm_iso_get_group_info`，后者在 `0x701123e2–0x701123e4` 同样仅返回 origin 0。当前接纳的 T 组已通过 `incoming_row` 原厂布局核对 origin 为 1。可接续的最小适配是保留原厂 Host 任务、HCI 队列及 Controller 检查，补按父连接查找并复核现存入站组／槽的 Host 任务入口。不得借用任意本地组或只构造 B4 帧替代原厂发送。
+
+#### 方格入站组的标签更新候选
+
+`--incoming-label-response` 复用唯一的入站成员回调所有者。只对已接纳并收到 UP 的固定组 1、Host 标签 1、槽 0 排入一次工作。方格原厂 `sapi_gle_iso_update_label` 在固定 ELF `0x70125788–0x701257c4` 使用 GLE 工作消息提交，`0x70112f0a–0x70112f22` 将其下交同一 Host 任务。适配在任务内按父连接和原厂句柄重新查找入站组，成员失效即释放工作载荷。匹配时调用同一 `gle_aa_iso_update_label` 组包／下交，保留原厂命令、蓝牙核状态、组与槽校验。没有写入 Controller 状态、手造 B4 或修改正常 SSAP OPEN。
+
+复现实板计划和输入在 `artifacts/ws63-audio/hi3372-vendor-b4-response-20261208/`，记录唯一一轮 309 G／方格 T，30 秒控制窗。该轮使用正常长 B2 触发成员，零独立 B0／B2 对照、重试、活动停点、PCM 和 IQ。方格的 P2 预期写后整区 SHA-256 为 `198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0`，范围沿用 `[0x2d000,0x14b000)`。SDK 签名为 `792fd8c15ac9decc49be71ceb549a6966918ac131933cd97cdca575bc119ca7b`，ELF 为 `e886f461e98e273615541296dce92d614f815db5a73812e4790d594868214122`，FWPKG 为 `bbd41ee2a4e011f4e7b1514ef762a304d427b3da6dd03d66b9767f664a6cde20`。完整前任回读和恢复包随本轮保留。

@@ -101,11 +101,16 @@ NATIVE_INCOMING_LABEL_LAYOUT = 'native-incoming-label'
 NATIVE_INCOMING_READINESS_ELF = '9dcdb9aca0d7fdca860231f53311453b2bac7b2b6b12f9575450a310a2c3d862'
 NATIVE_INCOMING_READINESS_SIGNED = '5f77b5e1f53039d79dfd5644beac4816059eaff980cc0fa18a11460e9a8f2263'
 NATIVE_INCOMING_READINESS_LAYOUT = 'native-incoming-readiness'
+NATIVE_INCOMING_RESPONSE_ELF = 'e886f461e98e273615541296dce92d614f815db5a73812e4790d594868214122'
+NATIVE_INCOMING_RESPONSE_SIGNED = '792fd8c15ac9decc49be71ceb549a6966918ac131933cd97cdca575bc119ca7b'
+NATIVE_INCOMING_RESPONSE_LAYOUT = 'native-incoming-response'
+NATIVE_INCOMING_B2_IMAGES = (NATIVE_INCOMING_READINESS_SIGNED, NATIVE_INCOMING_RESPONSE_SIGNED)
 NATIVE_INCOMING_ISOLATED_IMAGES = (NATIVE_INCOMING_B0_ISOLATED_SIGNED, NATIVE_INCOMING_LABEL_SIGNED)
 VENDOR_B0_TRACE_PAIRS = {NATIVE_INCOMING_PAIR_OWNER_SIGNED: FANGGE_VENDOR_B0_REVERSE_PAIR,
                          **dict.fromkeys(NATIVE_INCOMING_ISOLATED_IMAGES, FANGGE_VENDOR_B0_ISOLATED_PAIR)}
 NATIVE_INCOMING_LAYOUT = 'native-incoming-open'
-NATIVE_INCOMING_LABEL_LAYOUTS = (NATIVE_INCOMING_LABEL_LAYOUT, NATIVE_INCOMING_READINESS_LAYOUT)
+NATIVE_INCOMING_LABEL_LAYOUTS = (NATIVE_INCOMING_LABEL_LAYOUT, NATIVE_INCOMING_READINESS_LAYOUT,
+                                 NATIVE_INCOMING_RESPONSE_LAYOUT)
 NATIVE_INCOMING_LAYOUTS = (NATIVE_INCOMING_LAYOUT, *NATIVE_INCOMING_LABEL_LAYOUTS)
 LOCAL_FEATURES_LAYOUT = 'local-features'
 LOCAL_FEATURES_ELF = '70268ac42dbccf4a46fcecf166e7f5bfef99d7c59677d2f54b6f5e7f77080efe'
@@ -113,7 +118,7 @@ LOCAL_FEATURES_SIGNED = '109f70d4b14c9c3e9bf3c367d153b59e60f664533b9cb8f1868e13a
 BMIC_CONTROLLER = (ROOT.parent / 'hi3372/headset/interim_binary/socmn2/bt'
                    / 'standard-socmn2-bt-bmic/bt_signed.bin')
 CODE_INFO = slice(0x100, 0x148)
-NATIVE_INCOMING_IMAGES = (NATIVE_INCOMING_SIGNED, *VENDOR_B0_TRACE_PAIRS, NATIVE_INCOMING_READINESS_SIGNED)
+NATIVE_INCOMING_IMAGES = (NATIVE_INCOMING_SIGNED, *VENDOR_B0_TRACE_PAIRS, *NATIVE_INCOMING_B2_IMAGES)
 NATIVE_MEMBER_LABEL_IMAGES = (NATIVE_MEMBER_LABEL_SIGNED, NATIVE_MEMBER_LABEL_ABI_SIGNED,
                               NATIVE_MEMBER_STANDARD_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED,
                               *STOCK_ACB_PHASE_IMAGES)
@@ -236,6 +241,10 @@ def service_release(elf):
         return ServiceRelease(NATIVE_INCOMING_READINESS_LAYOUT, NATIVE_INCOMING_READINESS_SIGNED, 1166464,
             'e99a764bf4c9f824a3fb78aece20a3299232953772a27744fdfa33885b67e336',
             '5bdf35bcf73fef3cc988453d8fb2b764dbd657c896b7d195cff3aec0c21fba7c', 0x11e000)
+    if identity == NATIVE_INCOMING_RESPONSE_ELF:
+        return ServiceRelease(NATIVE_INCOMING_RESPONSE_LAYOUT, NATIVE_INCOMING_RESPONSE_SIGNED, 1167296,
+            '5bdf35bcf73fef3cc988453d8fb2b764dbd657c896b7d195cff3aec0c21fba7c',
+            '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0', 0x11e000)
     if identity == LOCAL_FEATURES_ELF:
         return ServiceRelease(LOCAL_FEATURES_LAYOUT, LOCAL_FEATURES_SIGNED, 1141584,
             '5b100d6dc6a31c4db70197844348cb1b3fe99d4f768e837b06a1a631da959912',
@@ -619,6 +628,16 @@ def native_incoming_record(data):
     return dict(initialized=True, **dict(zip(names.split(),values,strict=True)))
 
 
+def native_label_response_record(data):
+    magic, version, size, *values = struct.unpack('<10I',data)
+    if not any(data):
+        return dict(initialized=False)
+    if (magic,version,size)!=(0x34424f50,1,len(data)):
+        raise ValueError('invalid responder label update record')
+    return dict(initialized=True, **dict(zip(
+        'generation conn handle submitted worker resolved queue_rc'.split(),values,strict=True)))
+
+
 def native_member_hci_record(data):
     header, row = struct.Struct('<9I'), struct.Struct('<IHHBB8s2x')
     if len(data) != header.size + 24*row.size:
@@ -635,7 +654,7 @@ def native_member_hci_record(data):
         detail, opcode, length, stage, captured, prefix = row.unpack_from(data, header.size + i*row.size)
         is_security = opcode in (0x9c28, 0x1c28)
         if (not 1 <= stage <= len(stages) or (stage>=6) != (opcode==0) or
-            opcode not in (0,0x9c28,0x1c28,0xa812,0x2812,0xa80f,0xa803,0x2803,0x280f) or
+            opcode not in (0,0x9c28,0x1c28,0xa812,0x2812,0xa80f,0xa803,0x2803,0x280f,0xa810,0x2810) or
             captured > min(length, len(prefix)) or (is_security and captured) or any(prefix[captured:])):
             raise ValueError('invalid member HCI journal entry')
         item = dict(stage=stages[stage-1], opcode=opcode, length=length, detail=detail,
@@ -732,6 +751,9 @@ def records_for(layout):
         records.append(('native-incoming',native_incoming_record))
     if layout in NATIVE_INCOMING_LABEL_LAYOUTS:
         records.append(('native-incoming-label', native_incoming_label_record))
+    if layout == NATIVE_INCOMING_RESPONSE_LAYOUT:
+        records.extend((('native-label-response',native_label_response_record),
+                        ('native-member-hci',native_member_hci_record)))
     if layout in NATIVE_OPEN_LAYOUTS[1:]:
         records.append(('native-member-hci', native_member_hci_record))
     if layout in STOCK_ACB_LAYOUTS:
@@ -850,7 +872,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         if boot_check:
             check.mkdir(mode=0o700)
             hashes = (collect_identified_records(check, layout, proof) if layout in STOCK_ACB_LAYOUTS or
-                      signed in NATIVE_INCOMING_ISOLATED_IMAGES or layout == NATIVE_INCOMING_READINESS_LAYOUT
+                      signed in NATIVE_INCOMING_ISOLATED_IMAGES or signed in NATIVE_INCOMING_B2_IMAGES
                       else collect_records(check, layout))
             if layout in STOCK_ACB_LAYOUTS:
                 offset = native_acb_offset_record((check/'acb-offset.bin').read_bytes())
@@ -878,9 +900,11 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                             json.loads((trial/'plan.json').read_text()).get('ws63_trial') != announcer_trial.name):
         raise ValueError('309 deployment must match this frozen trial')
     identity = verified_announcer(announcer_trial or trial)
-    if member_ready_trace or layout == NATIVE_INCOMING_READINESS_LAYOUT:
+    if member_ready_trace or signed in NATIVE_INCOMING_B2_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
-        if (layout != NATIVE_INCOMING_READINESS_LAYOUT or plan.get('incoming_member_readiness') is not True or
+        if (signed not in NATIVE_INCOMING_B2_IMAGES or plan.get('incoming_member_readiness') is not True or
+                (layout == NATIVE_INCOMING_RESPONSE_LAYOUT) != (plan.get('incoming_label_response') is True) or
+                (member_ready_trace and layout != NATIVE_INCOMING_READINESS_LAYOUT) or
                 member_ready_trace != (plan.get('member_ready_trace') is True) or
                 (identity['image'], identity['package_sha256']) != FANGGE_VENDOR_B2_ISOLATED_PAIR or
                 (plan.get('rounds'),plan.get('retry'),plan.get('source_seconds'),plan.get('rf_samples')) != (1,0,0,0)):

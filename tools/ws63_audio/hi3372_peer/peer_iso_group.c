@@ -211,6 +211,7 @@ enum {
     MEMBER_TRACE_LIMIT=24, MEMBER_SECURITY_HOST=0x9c28, MEMBER_SECURITY_DLI=0x1c28,
     MEMBER_CREATE_HOST=0xa812, MEMBER_CREATE_DLI=0x2812,
     MEMBER_LABEL_HOST=0xa80f, MEMBER_LABEL_DLI=0x280f,
+    MEMBER_UPDATE_HOST=0xa810, MEMBER_UPDATE_DLI=0x2810,
     MEMBER_STANDARD_CREATE=0x2803, MEMBER_STANDARD_HOST=0xa803,
     MEMBER_TRACE_QUEUE=1, MEMBER_TRACE_SEND, MEMBER_TRACE_SENT, MEMBER_TRACE_INGRESS, MEMBER_TRACE_RETIRE,
     MEMBER_TRACE_CALLBACK, MEMBER_TRACE_LABEL_REPORT
@@ -235,7 +236,8 @@ static bool member_trace_opcode(uint16_t opcode)
 {
     return member_trace.generation && (opcode==MEMBER_SECURITY_HOST || opcode==MEMBER_SECURITY_DLI ||
            opcode==MEMBER_CREATE_HOST || opcode==MEMBER_CREATE_DLI || opcode==MEMBER_LABEL_HOST ||
-           opcode==MEMBER_STANDARD_CREATE || opcode==MEMBER_STANDARD_HOST || opcode==MEMBER_LABEL_DLI);
+           opcode==MEMBER_STANDARD_CREATE || opcode==MEMBER_STANDARD_HOST || opcode==MEMBER_LABEL_DLI ||
+           opcode==MEMBER_UPDATE_HOST || opcode==MEMBER_UPDATE_DLI);
 }
 
 static void member_trace_locked(uint8_t stage,uint16_t opcode,const uint8_t *bytes,uint16_t length,uint32_t detail)
@@ -909,6 +911,107 @@ static void incoming_request(uint8_t set,uint8_t type,const uint8_t *info)
     }
     osal_irq_restore(irq);
 }
+
+#ifdef HI3372_INCOMING_LABEL_RESPONSE
+/* Pinned sapi_gle_iso_update_label uses this message on the original GLE
+ * worker. Its allocation is owned by that worker after submission.
+ * The public APIs select only locally originated groups. Resolve the
+ * admitted inbound member here and keep the original command packer. */
+typedef struct {
+    uint32_t target;
+    uint16_t event, length;
+    void *payload;
+    void (*handler)(void *,uint32_t,void *);
+    uint8_t priority;
+} native_label_work;
+#if UINTPTR_MAX == UINT32_MAX
+_Static_assert(offsetof(native_label_work,payload)==8 &&
+               offsetof(native_label_work,handler)==12 &&
+               offsetof(native_label_work,priority)==16,"RV32 GLE work message layout");
+#endif
+extern void *btos_new(size_t);
+extern void btos_free(void *);
+extern uint32_t gle_send_fsm_msg_proc(const native_label_work *);
+extern void gle_aa_iso_update_label(const uint8_t *,const uint16_t *,uint8_t);
+
+typedef struct {
+    uint32_t generation;
+    uint16_t conn, handle;
+} incoming_label_request;
+static struct {
+    uint32_t magic, version, size;
+    uint32_t generation, conn, handle, submitted, worker, resolved, queue_rc;
+} label_response __asm__("hi3372_pcm_iso_label_response_record") __attribute__((used));
+_Static_assert(sizeof(label_response)==40,"incoming label response receipt ABI");
+
+static bool incoming_label_member_active(const incoming_label_request *request)
+{
+    const uint8_t *row=incoming_row(incoming_group(),request->handle);
+    return incoming.linked && !incoming.foreign && incoming.set==1 && incoming.label==1 &&
+           incoming.generation==request->generation && incoming.conn==request->conn &&
+           member_receipt.handle==request->handle && member_receipt.up==1 && !member_receipt.down &&
+           !member_receipt.failed && !member_receipt.foreign && row &&
+           row[1]==MEMBER_HOST_LINKED && read16(row+4)==request->conn;
+}
+
+static void incoming_label_worker(void *fsm,uint32_t action,void *payload)
+{
+    (void)fsm;
+    (void)action;
+    const incoming_label_request *request=payload;
+    unsigned irq=osal_irq_lock();
+    ++label_response.worker;
+    bool current=label_response.worker==1 && incoming_label_member_active(request);
+    label_response.resolved=current;
+    osal_irq_restore(irq);
+    if(current) {
+        /* Stock Host input for one remote group and its proven short slot 0.
+         * Member label 1 is used only to resolve the row for the handle. */
+        const uint8_t params[]={1,1,GROUP_UNICAST,0};
+        gle_aa_iso_update_label(params,&request->handle,GROUP_UNICAST);
+    }
+    btos_free(payload);
+}
+
+static void incoming_label_respond(const incoming_label_request *expected)
+{
+    unsigned irq=osal_irq_lock();
+    bool current=!label_response.generation && incoming_label_member_active(expected);
+    if(current) {
+        label_response.magic=0x34424f50;
+        label_response.version=1;
+        label_response.size=sizeof(label_response);
+        label_response.generation=expected->generation;
+        label_response.conn=expected->conn;
+        label_response.handle=expected->handle;
+        label_response.queue_rc=UINT32_MAX;
+    }
+    osal_irq_restore(irq);
+    if(!current)return;
+    incoming_label_request *payload=btos_new(sizeof(*payload));
+    if(!payload)return;
+    *payload=*expected;
+    const native_label_work request={.target=0x02040000,.event=6,.length=sizeof(*payload),
+        .payload=payload,.handler=incoming_label_worker,.priority=3};
+    irq=osal_irq_lock();
+    label_response.submitted=1;
+    osal_irq_restore(irq);
+    uint32_t rc=gle_send_fsm_msg_proc(&request);
+    irq=osal_irq_lock();
+    label_response.queue_rc=rc;
+    osal_irq_restore(irq);
+
+    /* Preserve the authenticated parent during the bounded observation.
+     * A result or timeout does not turn the Host call into a B4 witness. */
+    for(unsigned elapsed=0;!rc && elapsed<1000;elapsed+=POLL_MS) {
+        irq=osal_irq_lock();
+        current=incoming_label_member_active(expected);
+        osal_irq_restore(irq);
+        if(!current)break;
+        osal_msleep(POLL_MS);
+    }
+}
+#endif
 #endif
 
 #ifdef HI3372_NATIVE_LABEL_CONTROL
@@ -1211,7 +1314,7 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
     member_trace.generation=generation;
     member_trace.conn=conn;
     member_trace.set=set;
-    member_trace.handle=controller.member_handle;
+    member_trace.handle=member_receipt.handle;
 #endif
     osal_irq_restore(irq);
 
@@ -1250,6 +1353,12 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
     incoming.linked=established;
 #endif
     osal_irq_restore(irq);
+#ifdef HI3372_INCOMING_LABEL_RESPONSE
+    if(established) {
+        const incoming_label_request request={generation,conn,(uint16_t)member_receipt.handle};
+        incoming_label_respond(&request);
+    }
+#endif
     return established;
 }
 

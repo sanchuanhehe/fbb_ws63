@@ -141,6 +141,13 @@
     "signed_bytes": 1166464,
     "signed_sha256": "5f77b5e1f53039d79dfd5644beac4816059eaff980cc0fa18a11460e9a8f2263"
   },
+  "native-incoming-label-response-309": {
+    "predecessor": "native-incoming-member-readiness-309",
+    "predecessor_window_sha256": "5bdf35bcf73fef3cc988453d8fb2b764dbd657c896b7d195cff3aec0c21fba7c",
+    "preserve_predecessor_window": true,
+    "signed_bytes": 1167296,
+    "signed_sha256": "792fd8c15ac9decc49be71ceb549a6966918ac131933cd97cdca575bc119ca7b"
+  },
   "local-features-r1": {
     "predecessor": "native-incoming-open-309-r2",
     "predecessor_window_sha256": "5b100d6dc6a31c4db70197844348cb1b3fe99d4f768e837b06a1a631da959912",

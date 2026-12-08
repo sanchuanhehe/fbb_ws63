@@ -5,7 +5,7 @@ from unittest.mock import patch
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fangge_b0_trace, inspect_incoming_label,
                                    inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open,
-                                   inspect_member_readiness, inspect_member_ready_trace, inspect_open,
+                                   inspect_label_response, inspect_member_readiness, inspect_member_ready_trace, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0,
                                    inspect_reverse_vendor_b2, inspect_vendor_context,
                                    inspect_vendor_crc_init, inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
@@ -20,6 +20,29 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_label_response_requires_native_status_and_the_matching_b4(self):
+        b2 = dict(confirmed=True, peer_member_handle=0xa2,
+                  publication=[dict(pdu='b20021010100'+'00'*30)])
+        incoming = dict(generation=2, conn=1, set=1)
+        work = dict(initialized=True, generation=2, conn=1, handle=0xa2,
+                    submitted=1, worker=1, resolved=1, queue_rc=0)
+        journal = dict(complete=True, generation=2, conn=1, set=1, handle=0xa2, entries=[
+            dict(stage='queue',opcode=0xa810,prefix='010001a200'),
+            dict(stage='send',opcode=0x2810,prefix='010001a200'),
+            dict(stage='send_return',opcode=0x2810,detail=0),
+            dict(stage='ingress',opcode=0x2810,event_type=1,length=4,status=0),
+        ])
+        b4 = dict(complete=True,b4_entry_fields=[dict(group=1,label=1,slot=0)])
+        with patch('compare_native_parent.inspect_vendor_open_ingress',return_value=b4):
+            self.assertTrue(inspect_label_response(b'',{},b2,incoming,work,journal)['confirmed'])
+            journal['entries'][-1]['status']=11
+            result=inspect_label_response(b'',{},b2,incoming,work,journal)
+            self.assertTrue(result['command_submitted'] and result['matching_b4'])
+            self.assertFalse(result['controller_accepted'] or result['confirmed'])
+            journal['entries'][-1]['status']=0
+            b4['b4_entry_fields'][0]['slot']=1
+            self.assertFalse(inspect_label_response(b'',{},b2,incoming,work,journal)['confirmed'])
+
     def test_member_ready_trace_requires_the_same_live_native_member(self):
         terminal = (b'OFFSET_TRACE cleanup=running\nMEMBER_READY_TRACE mcpu_after=authenticated 1 allrunning 1\n'
                     b'PEER_STAGE_OK=member-ready-boot-trace\n')
