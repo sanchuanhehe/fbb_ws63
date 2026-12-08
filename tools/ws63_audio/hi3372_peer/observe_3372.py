@@ -384,6 +384,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
                  'first-iob-event-boot-trace': 'first-iob-event-boot-trace.log',
                  'vendor-b0-t-boot-trace': 'vendor-b0-t-boot-trace.log',
                  'member-ready-boot-trace': 'member-ready-boot-trace.log',
+                 'label-gate-boot-trace': 'label-gate-boot-trace.log',
                  'retired': 'records.log', 'offset-ipc': 'records.log'}[stage]
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
@@ -830,7 +831,7 @@ def observe_local_features(trial, proof, elf, output=None):
 
 
 def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=None, *, bcpu_status_window=False,
-            vendor_schedule=False, vendor_b0_t=False, member_ready_trace=False):
+            vendor_schedule=False, vendor_b0_t=False, member_ready_trace=False, label_gate_trace=False):
     if not trial.is_relative_to(ARTIFACTS):
         raise ValueError('expected existing trial under artifacts/ws63-audio')
     marker = trial / 'observe/announce-request.json'
@@ -845,6 +846,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     if member_ready_trace and (boot_check or not service_elf or not announcer_trial or
                                bcpu_status_window or vendor_schedule or vendor_b0_t):
         raise ValueError('member ready trace requires the exact reverse readiness pair and no other trace')
+    if label_gate_trace and (boot_check or not service_elf or not announcer_trial or
+                             bcpu_status_window or vendor_schedule or vendor_b0_t or member_ready_trace):
+        raise ValueError('label gate trace requires the exact responder pair and no other trace')
     if Path('/sys/bus/usb/devices/1-2.1.3.1/serial').read_text().strip() != PROBE:
         raise ValueError('incorrect or missing FangGe HSLink')
     trace_parent = trace_peer_phase = trace_crc_init = trace_first_event = False
@@ -900,11 +904,13 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                             json.loads((trial/'plan.json').read_text()).get('ws63_trial') != announcer_trial.name):
         raise ValueError('309 deployment must match this frozen trial')
     identity = verified_announcer(announcer_trial or trial)
-    if member_ready_trace or signed in NATIVE_INCOMING_B2_IMAGES:
+    if member_ready_trace or label_gate_trace or signed in NATIVE_INCOMING_B2_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
         if (signed not in NATIVE_INCOMING_B2_IMAGES or plan.get('incoming_member_readiness') is not True or
                 (layout == NATIVE_INCOMING_RESPONSE_LAYOUT) != (plan.get('incoming_label_response') is True) or
                 (member_ready_trace and layout != NATIVE_INCOMING_READINESS_LAYOUT) or
+                (label_gate_trace and layout != NATIVE_INCOMING_RESPONSE_LAYOUT) or
+                label_gate_trace != (plan.get('label_gate_trace') is True) or
                 member_ready_trace != (plan.get('member_ready_trace') is True) or
                 (identity['image'], identity['package_sha256']) != FANGGE_VENDOR_B2_ISOLATED_PAIR or
                 (plan.get('rounds'),plan.get('retry'),plan.get('source_seconds'),plan.get('rf_samples')) != (1,0,0,0)):
@@ -954,6 +960,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                 stage = 'vendor-b0-t-boot-trace'
             elif member_ready_trace:
                 stage = 'member-ready-boot-trace'
+            elif label_gate_trace:
+                stage = 'label-gate-boot-trace'
             elif trace_first_event:
                 stage = 'first-iob-event-boot-trace'
             elif trace_crc_init:
@@ -971,7 +979,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                 while time.monotonic() < end:
                     collect(fd, raw, min(0.2, end - time.monotonic()))
                 state['boot_exit'] = proc.wait(timeout=5)
-            trace_path = out / (f'{stage}.log' if phase_trial or vendor_b0_t or member_ready_trace
+            trace_path = out / (f'{stage}.log' if phase_trial or vendor_b0_t or member_ready_trace or label_gate_trace
                                  else 'normal-restart.log')
             trace = trace_path.read_bytes()
             if phase_trial:
@@ -981,6 +989,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                 state['vendor_b0_t_trace_sha256'] = hashlib.sha256(trace).hexdigest()
             if member_ready_trace:
                 state['member_ready_trace_sha256'] = hashlib.sha256(trace).hexdigest()
+            if label_gate_trace:
+                state['label_gate_trace_sha256'] = hashlib.sha256(trace).hexdigest()
             if state['boot_exit'] or f'PEER_STAGE_OK={stage}' not in trace.decode(errors='replace').splitlines():
                 raise RuntimeError('normal PMU boot not confirmed')
         state['record_capture_ns'] = time.monotonic_ns()
@@ -1012,6 +1022,8 @@ if __name__ == '__main__':
                         help='observe B0 dispatch, cache and follow-up on the pinned FangGe T using AP2')
     parser.add_argument('--trace-member-ready', action='store_true',
                         help='observe the committed stock member state on one pinned FangGe T readiness run')
+    parser.add_argument('--trace-label-gate', action='store_true',
+                        help='read the stock 0x2810 second identity operand on the pinned responder')
     parser.add_argument('--local-features', action='store_true', help='read the installed standalone 0x0403 snapshot')
     parser.add_argument('--snapshot-out', type=Path, help='new directory for --local-features repeat read')
     args = parser.parse_args()
@@ -1022,7 +1034,8 @@ if __name__ == '__main__':
         parser.error('--trace-vendor-schedule requires the paired release and its ELF with no other boot trace')
     if args.local_features:
         if (args.service_elf is None or args.boot_check or args.announcer_trial or
-                args.bcpu_status_window or args.trace_vendor_schedule or args.trace_vendor_b0_t or args.trace_member_ready):
+                args.bcpu_status_window or args.trace_vendor_schedule or args.trace_vendor_b0_t or
+                args.trace_member_ready or args.trace_label_gate):
             parser.error('--local-features requires only the matching --service-elf')
         output = args.snapshot_out.resolve() if args.snapshot_out else None
         raise SystemExit(0 if observe_local_features(args.trial.resolve(), args.proof.resolve(),
@@ -1030,4 +1043,5 @@ if __name__ == '__main__':
     observe(args.trial.resolve(), args.proof.resolve(), args.service_elf, args.boot_check,
             args.announcer_trial.resolve() if args.announcer_trial else None,
             bcpu_status_window=args.bcpu_status_window, vendor_schedule=args.trace_vendor_schedule,
-            vendor_b0_t=args.trace_vendor_b0_t, member_ready_trace=args.trace_member_ready)
+            vendor_b0_t=args.trace_vendor_b0_t, member_ready_trace=args.trace_member_ready,
+            label_gate_trace=args.trace_label_gate)

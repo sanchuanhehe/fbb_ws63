@@ -30,3 +30,31 @@ proc stock_member_ready_boot_trace {} {
     if {![dict get $after authenticated] || ![dict get $after allrunning]} {error "MCPU not running after member trace"}
     if {$rc} {error $detail}
 }
+
+proc stock_label_gate {} {
+    # Reached only after the pinned validator checked group origin and
+    # count, the selected member's update flag and its actual 0x152 state.
+    if {![b0_wait 0x51cba 10000 label_identity]} {return}
+    set halted [clock milliseconds]
+    set request [offset_gpr 9]
+    set member [offset_gpr 19]
+    b0_pointer $request 6
+    b0_pointer $member 1280
+    set body [offset_memory $request 6]
+    set state [offset_memory [expr {$member + 18}] 2]
+    set ids [offset_memory [expr {$member + 1276}] 4]
+    echo [format "LABEL_GATE pc=0x51cba raw_request=%s state=%s member_ids=%s halt_ms=%u" \
+        $body $state $ids [expr {[clock milliseconds] - $halted}]]
+}
+
+proc stock_label_gate_boot_trace {} {
+    set result [hi3372_chip_reset run]
+    if {![dict get $result request_sent]} {error "PMU reset not sent"}
+    adapter speed 1000
+    set rc [catch {offset_with_trigger {stock_label_gate}} detail]
+    adapter speed 100
+    set after [hi3372_mcpu_status]
+    echo "LABEL_GATE_TRACE mcpu_after=$after"
+    if {![dict get $after authenticated] || ![dict get $after allrunning]} {error "MCPU not running after label gate trace"}
+    if {$rc} {error $detail}
+}
