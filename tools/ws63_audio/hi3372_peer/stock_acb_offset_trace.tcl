@@ -133,7 +133,7 @@ proc offset_require_pc {expected budget} {
     if {$pc != $expected} {error "unexpected AP2 stop PC: $pc, wanted $expected"}
 }
 
-proc offset_with_trigger {body} {
+proc offset_with_trigger {body {alternate ""}} {
     hi3372_with_dap_clock {
         # Wait for an authenticated running hart at the caller's chosen boot phase.
         set deadline [expr {[clock milliseconds] + 1600}]
@@ -162,6 +162,21 @@ proc offset_with_trigger {body} {
             }
             set pointer [offset_csr 0x7a2]
             set trigger_owned 1
+            if {$alternate ne ""} {
+                set second [expr {$selection == 0 ? 1 : 0}]
+                offset_csr 0x7a0 $second
+                if {[offset_csr 0x7a0] == $second} {
+                    set other_control [offset_csr 0x7a1]
+                    if {($other_control & 0xf0000007) == 0x20000000} {
+                        set other_pointer [offset_csr 0x7a2]
+                        set second_owned 1
+                        offset_trigger $alternate
+                        echo [format "OFFSET_TRACE alternate=0x%x index=%u" $alternate $second]
+                    }
+                }
+                offset_csr 0x7a0 $selection
+                if {![info exists second_owned]} {echo "OFFSET_TRACE alternate=unavailable"}
+            }
             uplevel 1 $body
         } detail]
         set undo [catch {
@@ -174,6 +189,16 @@ proc offset_with_trigger {body} {
                 if {[info exists trigger_owned]} {
                     if {[offset_ap2_read 0x40] == 0} {offset_ap2_write 0x40 1}
                     if {([offset_ap2_read 0x44] & 0x200) == 0} {offset_halt}
+                    if {[info exists second_owned]} {
+                        offset_csr 0x7a0 $second
+                        offset_csr 0x7a1 0
+                        offset_csr 0x7a2 $other_pointer
+                        offset_csr 0x7a1 $other_control
+                        if {[offset_csr 0x7a1] != $other_control || [offset_csr 0x7a2] != $other_pointer} {
+                            error "alternate AP2 trigger restoration failed"
+                        }
+                    }
+                    offset_csr 0x7a0 $selection
                     offset_csr 0x7a1 0
                     offset_csr 0x7a2 $pointer
                     offset_csr 0x7a1 $control

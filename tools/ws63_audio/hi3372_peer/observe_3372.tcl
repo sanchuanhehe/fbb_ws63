@@ -46,12 +46,14 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
     source [file join $dir stock_b0_response_trace.tcl]
     source [file join $dir stock_member_ready_trace.tcl]
     stock_member_ready_boot_trace
-} elseif {$::env(PEER_STAGE) eq "label-gate-boot-trace" && $::env(PEER_LAYOUT) eq "native-incoming-response"} {
+} elseif {$::env(PEER_STAGE) in {"label-gate-boot-trace" "label-status-boot-trace" "label-status-window-boot-trace"} &&
+          $::env(PEER_LAYOUT) eq "native-incoming-response"} {
     set dir [file dirname [info script]]
     source [file join $dir stock_acb_offset_trace.tcl]
     source [file join $dir stock_b0_response_trace.tcl]
     source [file join $dir stock_member_ready_trace.tcl]
-    stock_label_gate_boot_trace
+    set modes {label-gate-boot-trace label-status-boot-trace label-status-window-boot-trace}
+    stock_label_gate_boot_trace [lsearch -exact $modes $::env(PEER_STAGE)]
 } elseif {$::env(PEER_STAGE) eq "boot"} {
     set result [hi3372_chip_reset run]
     echo "PMU=$result"

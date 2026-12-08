@@ -47,11 +47,54 @@ proc stock_label_gate {} {
         $body $state $ids [expr {[clock milliseconds] - $halted}]]
 }
 
-proc stock_label_gate_boot_trace {} {
+proc stock_label_status {parent_window} {
+    offset_trigger 0x51f86
+    offset_resume 1
+    if {$parent_window} {
+        set armed [clock milliseconds]
+        echo "LABEL_STATUS armed=0x51f86 host_unix_ms=$armed"
+        set retire [file join [file dirname $::env(READOUT)] observe label-status-parent-retired.json]
+        while {1} {
+            set state [offset_ap2_read 0x44]
+            if {($state & 0x8f) != 0x82} {error "AP2 DMSTATUS inaccessible: $state"}
+            if {$state & 0x200} {break}
+            set now [clock milliseconds]
+            if {[file exists $retire] || $now >= $armed+12000} {
+                echo "LABEL_STATUS ended host_unix_ms=$now retire=[file exists $retire]"
+                return
+            }
+            sleep 2
+        }
+    } else {
+        echo "LABEL_STATUS armed=0x51f86"
+        if {[catch {offset_wait_hart 0x200 4200} detail]} {
+            if {$detail ne "AP2 hart state timeout, expected 0x200"} {error $detail}
+            echo "LABEL_STATUS timed_out=1"
+            return
+        }
+    }
+    set halted [clock milliseconds]
+    set pc [offset_csr 0x7b1]
+    if {$pc != 0x51f86 && $pc != 0x52066} {
+        error "unexpected label status stop: $pc"
+    }
+    set msg [offset_gpr 10]
+    set status [offset_gpr 11]
+    b0_pointer $msg 30
+    set body [offset_memory [expr {$msg + 24}] 6]
+    echo [format "LABEL_STATUS pc=0x%x status=%u raw_request=%s read_ms=%u" \
+        $pc $status $body [expr {[clock milliseconds] - $halted}]]
+}
+
+proc stock_label_gate_boot_trace {{status_probe 0}} {
     set result [hi3372_chip_reset run]
     if {![dict get $result request_sent]} {error "PMU reset not sent"}
     adapter speed 1000
-    set rc [catch {offset_with_trigger {stock_label_gate}} detail]
+    if {$status_probe} {
+        set rc [catch {offset_with_trigger {stock_label_status [expr {$status_probe==2}]} 0x52066} detail]
+    } else {
+        set rc [catch {offset_with_trigger {stock_label_gate}} detail]
+    }
     adapter speed 100
     set after [hi3372_mcpu_status]
     echo "LABEL_GATE_TRACE mcpu_after=$after"

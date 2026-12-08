@@ -5,7 +5,8 @@ from unittest.mock import patch
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fangge_b0_trace, inspect_incoming_label,
                                    inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open,
-                                   inspect_label_response, inspect_member_readiness, inspect_member_ready_trace, inspect_open,
+                                   inspect_label_response, inspect_label_status_trace, inspect_member_readiness,
+                                   inspect_member_ready_trace, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0,
                                    inspect_reverse_vendor_b2, inspect_vendor_context,
                                    inspect_vendor_crc_init, inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
@@ -16,10 +17,45 @@ from compare_native_parent import (configuration_receipt, controller_ingress, fi
                                    standard_create_status)
 from observe_3372 import (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLATED_SIGNED,
                          native_incoming_label_record, native_member_hci_record, native_member_record, native_open_record)
+from observe_309 import label_status_boundaries
 from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_label_status_uses_same_request_and_real_armed_window(self):
+        response = dict(command_submitted=True,controller_events=[dict(event_type=1,status=11)],
+                        journal=dict(entries=[dict(stage='send',opcode=0x2810,prefix='010001a200')]))
+        status = (b'OFFSET_TRACE alternate=0x52066 index=1\nLABEL_STATUS armed=0x51f86\n'
+                  b'LABEL_STATUS pc=0x52066 status=11 raw_request=01000100a200 read_ms=12\n'
+                  b'OFFSET_TRACE cleanup=running\nPEER_STAGE_OK=label-status-boot-trace\n')
+        proof = inspect_label_status_trace(status,response)
+        self.assertTrue(proof['confirmed'])
+        self.assertEqual(proof['outcome'],'fallback')
+        self.assertFalse(inspect_label_status_trace(status.replace(b'00a200',b'00a300'),response)['confirmed'])
+        with self.assertRaises(ValueError):
+            inspect_label_status_trace(status.replace(b'alternate=0x52066 index=1',b'alternate=unavailable'),response)
+        self.assertFalse(inspect_label_status_trace(
+            status.replace(b'cleanup=running',b'cleanup=unknown'),response)['confirmed'])
+        window = (b'OFFSET_TRACE alternate=0x52066 index=1\nLABEL_STATUS armed=0x51f86 host_unix_ms=1000\n'
+                  b'LABEL_STATUS ended host_unix_ms=5010 retire=1\n'
+                  b'OFFSET_TRACE cleanup=running\nPEER_STAGE_OK=label-status-window-boot-trace\n')
+        stamps = {'configured':dict(host_unix_ns=1100*10**6),'disconnected':dict(host_unix_ns=5009*10**6)}
+        outcome = inspect_label_status_trace(window,response,stamps)
+        self.assertTrue(outcome['covered_configure_to_retired_host_markers'])
+        self.assertFalse(outcome['confirmed'])
+
+    def test_label_status_stream_boundaries_bind_one_parent(self):
+        link = b'[AUDIOCTRL] CONNECTION id=0 state=1 reason=0\r\n'
+        configure = b'[AUDIOCTRL] PCM_CONFIG_SERVE handle=17 error=0 ap1=7 ap2=7 request=00\r\n'
+        other = b'[AUDIOCTRL] CONNECTION id=1 state=2 reason=0\r\n'
+        retired = link.replace(b'state=1',b'state=2')
+        prefix = b'prior-data\n'
+        uart = prefix+link+configure+other+retired
+        self.assertEqual(label_status_boundaries(uart,len(prefix)),
+                         dict(connected=len(prefix),configured=len(prefix+link),
+                              disconnected=len(prefix+link+configure+other)))
+        self.assertNotIn('disconnected',label_status_boundaries(uart[:-1],len(prefix)))
+
     def test_label_response_requires_native_status_and_the_matching_b4(self):
         b2 = dict(confirmed=True, peer_member_handle=0xa2,
                   publication=[dict(pdu='b20021010100'+'00'*30)])

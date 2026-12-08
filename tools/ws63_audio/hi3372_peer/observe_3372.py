@@ -385,6 +385,8 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
                  'vendor-b0-t-boot-trace': 'vendor-b0-t-boot-trace.log',
                  'member-ready-boot-trace': 'member-ready-boot-trace.log',
                  'label-gate-boot-trace': 'label-gate-boot-trace.log',
+                 'label-status-boot-trace': 'label-status-boot-trace.log',
+                 'label-status-window-boot-trace': 'label-status-window-boot-trace.log',
                  'retired': 'records.log', 'offset-ipc': 'records.log'}[stage]
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
@@ -904,6 +906,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                             json.loads((trial/'plan.json').read_text()).get('ws63_trial') != announcer_trial.name):
         raise ValueError('309 deployment must match this frozen trial')
     identity = verified_announcer(announcer_trial or trial)
+    label_probe = 'identity'
     if member_ready_trace or label_gate_trace or signed in NATIVE_INCOMING_B2_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
         if (signed not in NATIVE_INCOMING_B2_IMAGES or plan.get('incoming_member_readiness') is not True or
@@ -915,6 +918,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                 (identity['image'], identity['package_sha256']) != FANGGE_VENDOR_B2_ISOLATED_PAIR or
                 (plan.get('rounds'),plan.get('retry'),plan.get('source_seconds'),plan.get('rf_samples')) != (1,0,0,0)):
             raise ValueError('member readiness requires the pinned one-round long B2 control pair')
+        label_probe = plan.get('label_gate_probe', 'identity')
+        if label_probe not in ('identity', 'status', 'status-window') or (label_probe!='identity' and not label_gate_trace):
+            raise ValueError('label gate probe must match the frozen trace')
     if vendor_b0_t:
         plan = json.loads((trial/'plan.json').read_text())
         if (plan.get('vendor_b0_t') is not True or
@@ -961,7 +967,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             elif member_ready_trace:
                 stage = 'member-ready-boot-trace'
             elif label_gate_trace:
-                stage = 'label-gate-boot-trace'
+                stage = f'label-{("gate" if label_probe=="identity" else label_probe)}-boot-trace'
             elif trace_first_event:
                 stage = 'first-iob-event-boot-trace'
             elif trace_crc_init:

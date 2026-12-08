@@ -6,6 +6,7 @@ import re
 
 from compare_duplex_configuration import review as review_configuration, vendor_b0_control_tail
 from compare_services import sha, ws63_events
+from observe_309 import label_status_boundaries
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
                         FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR,
@@ -676,6 +677,47 @@ def inspect_label_response(uart, station, b2, incoming, command, journal):
     return result
 
 
+def inspect_label_status_trace(trace, response, boundaries=None):
+    lines = trace.decode(errors='replace').splitlines()
+    matches = [line for line in lines if line.startswith('LABEL_STATUS pc=')]
+    armed = [line for line in lines if line.startswith('OFFSET_TRACE alternate=')]
+    stage = 'label-status-window' if boundaries is not None else 'label-status'
+    arm = [line for line in lines if re.fullmatch(r'LABEL_STATUS armed=0x51f86(?: host_unix_ms=\d+)?',line)]
+    if (lines.count(f'PEER_STAGE_OK={stage}-boot-trace') != 1 or
+            lines.count('OFFSET_TRACE cleanup=running') != 1 or
+            len(arm) != 1 or len(armed) != 1):
+        return dict(confirmed=False,outcome='debug_observation_unverified')
+    alternate = re.fullmatch(r'OFFSET_TRACE alternate=0x52066 index=\d+',armed[0]) is not None
+    result = dict(alternate_armed=alternate)
+    if boundaries is not None:
+        result['parent_uart_boundaries'] = boundaries
+        end = [item for line in lines if (item := re.fullmatch(r'LABEL_STATUS ended host_unix_ms=(\d+) retire=([01])',line))]
+        start = re.fullmatch(r'LABEL_STATUS armed=0x51f86 host_unix_ms=(\d+)',arm[0])
+        result['covered_configure_to_retired_host_markers'] = bool(
+            start and len(end)==1 and end[0][2]=='1' and 'configured' in boundaries and 'disconnected' in boundaries and
+            int(start[1])*10**6<=boundaries['configured']['host_unix_ns']<=boundaries['disconnected']['host_unix_ns']<
+            (int(end[0][1])+1)*10**6)
+    if not matches:
+        return dict(result,confirmed=False,outcome='status_call_unobserved')
+    if len(matches) != 1:
+        raise ValueError('multiple stock label status witnesses')
+    witness = re.fullmatch(r'LABEL_STATUS pc=0x(51f86|52066) status=(\d+) '
+                           r'raw_request=([0-9a-f]{12}) read_ms=(\d+)',matches[0])
+    if not witness or (witness[1]=='52066' and not alternate):
+        raise ValueError('invalid stock label status witness')
+    raw = bytes.fromhex(witness[3])
+    dli = (raw[:3]+raw[4:]).hex()
+    journal = response.get('journal',{}).get('entries',[])
+    sends = [row for row in journal if row['stage']=='send' and row['opcode']==0x2810]
+    confirmed = (response['command_submitted'] and len(sends)==1 and sends[0]['prefix']==dli and
+                 any(row['event_type']==1 and row['status']==int(witness[2])
+                     for row in response.get('controller_events',[])))
+    source = 'validator' if witness[1]=='51f86' else 'fallback'
+    return dict(result,confirmed=confirmed,outcome=source if confirmed else 'status_identity_mismatch',
+                pc='0x'+witness[1],status=int(witness[2]),raw_request=raw.hex(),
+                read_ms=int(witness[4]))
+
+
 def review_incoming(trial, plan):
     fangge = trial/'observed-3372'
     ws63 = trial/'observe'
@@ -786,6 +828,18 @@ def review_incoming(trial, plan):
                     journal = verified_snapshot(fangge,'native-member-hci',native_member_hci_record)
                     response = result['label_response'] = inspect_label_response(
                         uart,station,b2,incoming,command,journal)
+                    probe = plan.get('label_gate_probe')
+                    if probe in ('status','status-window'):
+                        trace = (fangge/f'label-{probe}-boot-trace.log').read_bytes()
+                        if observation.get('label_gate_trace_sha256') != sha(trace):
+                            raise ValueError('label status trace differs from its capture receipt')
+                        boundaries = None
+                        if probe == 'status-window':
+                            boundaries = json.loads((ws63/'label-status-boundaries.json').read_text())
+                            offsets = label_status_boundaries(raw,receipt['reset_boundary']['offset'])
+                            if offsets != {key: value['uart_offset'] for key,value in boundaries.items()}:
+                                raise ValueError('label status boundaries do not match original UART bytes')
+                        response['controller_status_call'] = inspect_label_status_trace(trace,response,boundaries)
                     result['member_readiness']['update_label_issued'] = response['command_submitted']
                     if b2['confirmed']:
                         result['outcome'],result['confirmed'] = response['outcome'],response['confirmed']

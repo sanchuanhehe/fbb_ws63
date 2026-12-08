@@ -82,7 +82,30 @@ def readback_announcer(trial, build, output):
     return verified_announcer(trial)
 
 
-def capture(trial, output):
+def label_status_boundaries(data, offset):
+    """Matched complete lines in the current acquisition, with byte offsets."""
+    marks = {}
+    connected = None
+    cursor = offset
+    for line in data[offset:].splitlines(keepends=True):
+        if not line.endswith(b'\n'):
+            break
+        if line.startswith(b'[AUDIOCTRL] CONNECTION id='):
+            address, _, rest = line.partition(b' state=')
+            if connected is None and rest.startswith(b'1 '):
+                connected = address
+                marks['connected'] = cursor
+            elif address == connected and rest.startswith(b'2 '):
+                marks['disconnected'] = cursor
+                break
+        elif (connected is not None and 'configured' not in marks and
+              line.startswith(b'[AUDIOCTRL] PCM_CONFIG_SERVE ') and b'error=0 ap1=7 ap2=7 ' in line):
+            marks['configured'] = cursor
+        cursor += len(line)
+    return marks
+
+
+def capture(trial, output, label_status_parent_window=False):
     verified = verified_announcer(trial)
     if not output.is_relative_to(ROOT / "artifacts/ws63-audio"):
         raise ValueError("capture must be under artifacts/ws63-audio")
@@ -92,6 +115,7 @@ def capture(trial, output):
     (output / "devices.json").write_text(json.dumps(session.mapping, indent=2) + "\n")
     state = dict(serial=SERIAL, **verified, source_seconds=0,
                  window_seconds=30, start_seen=False)
+    status_marks = {}
     try:
         with session, (output / "reset.log").open("xb") as log:
             args = reset_command(HS, SERIAL, capture_boundary=True, coupler_rf=True)
@@ -105,6 +129,13 @@ def capture(trial, output):
             while time.monotonic() - begin < state["window_seconds"]:
                 session.collect(0.025)
                 data = session.data[SERIAL]
+                if label_status_parent_window and state["start_seen"] and 'disconnected' not in status_marks:
+                    for key, position in label_status_boundaries(data, offset).items():
+                        if key not in status_marks:
+                            status_marks[key] = dict(uart_offset=position,host_unix_ns=time.time_ns())
+                            receipt(output/'label-status-boundaries.json',status_marks)
+                            if key=='disconnected':
+                                receipt(output/'label-status-parent-retired.json',status_marks[key])
                 boot = data.find(BOOT, offset)
                 if not state["start_seen"] and boot >= 0:
                     started = data.find(ANNOUNCE, boot)
@@ -128,9 +159,13 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, help="fresh directory for this observation")
     parser.add_argument("--readback-build", type=Path,
                         help="read and compare a just-flashed 309 build with AP1; output must be TRIAL/readback309")
+    parser.add_argument("--label-status-parent-window", action="store_true",
+                        help="record the live UART control and retirement boundaries for a pinned trace")
     options = parser.parse_args()
     if options.readback_build is not None:
+        if options.label_status_parent_window:
+            parser.error("label status boundaries require a live control observation")
         print(json.dumps(readback_announcer(options.trial.resolve(), options.readback_build.resolve(),
                                             options.output.resolve()), indent=2))
         sys.exit(0)
-    sys.exit(0 if capture(options.trial.resolve(), options.output.resolve()) else 1)
+    sys.exit(0 if capture(options.trial.resolve(),options.output.resolve(),options.label_status_parent_window) else 1)

@@ -751,3 +751,5 @@ PYTHONPATH=tools/ws63_audio python3 "$p/compare_native_parent.py" <试验目录>
 使用 `build.py` 的上述三项入站选项和 `--incoming-label-response` 构建固定回应版。确认可信 `0x152` 证据后按 `plan.json` 及 `deploy-once.sh` 安装，P2 写前后比对方格 ACPU 应用，既有 309 固件继续使用。该候选在原厂 GLE 工作任务中复核入站组后提交一次标签更新，日志保存从 Host 队列、运输、原厂状态到 309 原生入站的独立记录。没有附加的活动蓝牙核断点。用 `compare_native_parent.py` 离线复核，`label_response` 分别报告命令实际下交、原厂状态及 B4 匹配。Host 测试沿用入站编译命令并增加 `-DHI3372_INCOMING_LABEL_OBSERVE -DHI3372_TRACE_MEMBER_HCI -DHI3372_INCOMING_LABEL_RESPONSE`，另跑 `incoming-label-stale`。
 
 如需明辨原厂标签拒绝分支，已读回的回应版接受冻结计划 `label_gate_trace` 和观察器 `--trace-label-gate`。它复位两板一次，在 `0x51cba` 单点读取同一原厂命令及已选成员，不修改 Flash 和报文。若 AP2 不可访问，保留原始失败并确认设备恢复，单侧记录不可当作无命中证明。
+
+冻结计划可设置 `label_gate_probe=status-window`，在已知正常校验和备用动作的两处状态回传点取证。第二个触发器需可选且未占用。配套 309 观察器增加 `--label-status-parent-window`，记录同父链的 UART 配置和断开位置，定点最迟在 12 秒退场。构建和离线复核只操作本机文件，实板观察复位两板并可能短暂停方格蓝牙核。日志保留触发器恢复和状态原始字节。
