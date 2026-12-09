@@ -140,6 +140,24 @@ class ControllerOpenAuditTest(unittest.TestCase):
                 altered[image.file_offset(address, 1)] ^= 1
                 audit.inspect_bmic_vendor_response_states(MappedImage(altered), symbols, group)
 
+    def test_pinned_bmic_label_routes_emit_distinct_opcodes(self):
+        sdk,variant,pin,_ = audit.PROFILES['bmic']
+        path = audit.SDK/sdk/'interim_binary/socmn2/bt'/variant/'bt_signed.bin'
+        if not path.is_file() or audit.sha(path.read_bytes())!=pin:
+            self.skipTest('pinned bmic firmware unavailable')
+        data = path.read_bytes()
+        image = MappedImage(data)
+        proof = audit.inspect_bmic_label_producers(image)
+        for command,owner,opcode in (('0x2810',0x79,0xb4),('0x2814',0x5e,0xb5)):
+            self.assertEqual(proof['routes'][command]['owner'],owner)
+            self.assertEqual(proof['by_owner'][hex(owner)]['opcode'],opcode)
+        self.assertNotIn(proof['b4_schedule_call'],proof['direct_jal_candidates']['0x5209c'])
+        for address in (0x74f68,0x75030,0x78a5c,0x563ba,0x6aa74,0x520d2,0x5645e,0x6b1cc):
+            with self.subTest(address=hex(address)), self.assertRaises(ValueError):
+                altered = bytearray(data)
+                altered[image.file_offset(address,1)] ^= 1
+                audit.inspect_bmic_label_producers(MappedImage(altered))
+
     def test_pinned_bmic_normalizes_b4_but_preserves_wide_b0_length(self):
         sdk, variant, pin, _ = audit.PROFILES['bmic']
         path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'

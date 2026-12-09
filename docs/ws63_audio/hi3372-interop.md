@@ -2073,3 +2073,18 @@ T/XS 10002-2025 V2.2.0 §7.2.19.1 图 90 与 §7.3.2.37 规定 G 发起标准同
 两次定点均复用已读回的方格 T 与 309 G 候选。成员选择轮观察 30.026953389 秒；组来源轮观察 30.018068049 秒，停点读取 136 ms。原厂状态、长 B2 ACK 与退出资源记录各自保留。组来源轮两核及两个触发器恢复，309 原生 B4 为零。两个试验分别见 `artifacts/ws63-audio/hi3372-vendor-b4-label-validator-window-20261209/` 与 `artifacts/ws63-audio/hi3372-vendor-b4-label-origin-window-20261209/`。后者独立结果 SHA-256 为 `8e5af625614539633d38840273e1d0cebedef6cdf37d840c73402dfac7586f20`。
 
 已匹配的普通与 XTS 签名镜像在 `0x52c22` 含相同组来源比较和顺序返回，bmic 对应 `0x51c86`。使用 `audit_controller_open.py --include-xts --host-group-completion` 复核三个签名镜像和 ROM 身份，输出 `pinned-controller-audit.json`，SHA-256 为 `04ad2669b57cd604e556d20b27f9a75674a089d1264e6fce3458985e219a8110`。普通与 XTS 此次只做静态核对。162 项工具测试通过，四个有原始命令的试验逐项重放，证据清单共 227 项。当前最小解除条件是找到允许入站组产生真实应答的原厂入口或匹配的 Controller 固件。本地组仍有后续校验，当前条件不能据此推出角色换向后的 B4 成功。换向 OPEN、双端清退、320 B／10 ms 双向 PCM 及 RF 尚待验收。
+
+#### 原厂 B4 发送入口与另一标签命令
+
+复核装机 bmic 签名镜像的两条直接下交、实际发送选择与 B4 接收表。方格最终链接 ELF 的 `gle_aa_iso_update_label` 对类型 0 选择内部命令 `0xa810`，类型 1 选择 `0xa814`。Controller 在同一内部事件服务按 HCI 组动作保留的所有者分派。
+
+| DLI | 签名镜像指令证据 | 实际进入的构造分支 |
+|---|---|---|
+| `0x2810` | 描述项 `0x74f68`，所有者 `0x79`。组动作 `0x51f60` 的 `0x52010` 在通过校验后投递 `0x40165`。 | `0x6aa7a → 0x5209c` 构造 `0x00b4`。 |
+| `0x2814` | 描述项 `0x75030`，所有者 `0x5e`。四条 `0x12814 → 0x56308` 表项，`0x563c6` 投递同一个 `0x40165`。 | `0x6aa82 → 0x5642a` 构造 `0x00b5`。 |
+
+经原厂签名加载段的半字对齐直接 JAL 检索，两个构造器各命中一处调用，公共下交函数命中表中的两处。另一个看似生成 B4 的 `0x6b186` 路径在 `0x6b19e` 将 B4 写入调度参数，`0x6b1cc` 调用调度登记。实际 B4 接收事件 `0x800b4` 则分派到 `0x6b30e`。这份审计覆盖固定签名加载段的显式表项及直接调用，ROM 和间接运行时路径尚缺独立证据。两条构造结果的区分将 `0x2814` 排除出当前单播 B4 应答候选。
+
+本机 Hi3372 headset、microphone 和 opensparklink-dongle 的四份签名镜像按哈希归为三个版本。dongle 与实板 bmic 相同。海思公开产品页列出产品资料及开发支持入口，本次检索未找到能为这块方格板放行入站 B4 的签名包。版本确认仍需对应板型、配套 Host 和入站组行为。公开资料入口见[海思 Hi3372V100](https://www.hisilicon.com/cn/products/connectivity/smartphone-wearable/nearlink-audio/hi3372v100)。
+
+证据在 `artifacts/ws63-audio/hi3372-b4-native-producers-20261209/`，包含三镜像审计、原厂 Host 最终链接指令和本机版本清单。使用 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controller_open.py --include-xts --host-group-completion` 复现，结果字段为 `profiles.bmic.label_producers`。审计输出 SHA-256 为 `20ef8f205671da90919f6e37765797bacfd4723823f12db6ab8e2852e5e585ac`。163 项工具测试通过，含两条构造路径及指令改动的拒绝用例。本次为离线取证，新增实板轮次为零。

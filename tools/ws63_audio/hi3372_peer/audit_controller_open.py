@@ -692,6 +692,61 @@ def inspect_label_group_origin(image, group):
                 group_member_count_offset=40,rejected_group_types=[1,3],raw_status=11)
 
 
+def inspect_bmic_label_producers(image):
+    """Distinguish alternate stock label commands at the actual TX selector."""
+    command_routes = {
+        0x2810: (0x74f68,0x42,0x79,2,0x4d834,0x51f60,0x52010),
+        0x2814: (0x75030,0x14,0x5e,0,0x71c81,0x56308,0x563c6),
+    }
+    routes = {}
+    for opcode,(entry,storage,owner,flags,unpack,handler,call) in command_routes.items():
+        if struct.unpack('<HHHHIII',image.read(entry,20))!=(opcode,storage,owner,5,flags,unpack,0):
+            raise ValueError(f'unverified bmic label command {opcode:#x}')
+        if jump_target(call,struct.unpack('<I',image.read(call,4))[0],link=1)!=0x6a956:
+            raise ValueError(f'unverified bmic label enqueue at {call:#x}')
+        routes[f'0x{opcode:04x}'] = dict(descriptor=entry,owner=owner,group_action=handler,enqueue=call)
+    for entry in (0x78a5c,0x78aa4,0x78af4,0x78b1c):
+        if struct.unpack('<II',image.read(entry,8))!=(0x12814,0x56308):
+            raise ValueError(f'unverified bmic alternate label action at {entry:#x}')
+    witnesses = {
+        0x56382: '930c55165bd52d80',  # copy the same internal event 0x40165
+        0x563ba: '23269dff5e85d2855a86363cef400159',
+        0x6a9b0: '8355ea0037b60600130606a08ea08325ca002394340123a22401aea044d150cd',
+        0x6aa6c: '03560b000b04065e0b1716799d20ef702ee221a0b928efb09e9a',
+        0x520d2: '1305400b2210a28513d6890108a003850400',  # writes opcode B4
+        0x5645e: '1305500b2210a28513d6890108a00385',  # writes opcode B5
+        0x6b19a: '370539009305400b458d2310b100a2852ac62685',  # B4 tag in a schedule operand
+        0x6b1cc: 'efb03cd0',  # calls scheduler, not LLCP TX
+    }
+    for address,encoding in witnesses.items():
+        code = bytes.fromhex(encoding)
+        if image.read(address,len(code))!=code:
+            raise ValueError(f'unverified bmic label producer at {address:#x}')
+    if struct.unpack('<II',image.read(0x786d4,8))!=(0x40165,0x6aa28):
+        raise ValueError('unverified bmic common label send action')
+    if struct.unpack('<II',image.read(0x7832c,8))!=(0x800b4,0x6b30e):
+        raise ValueError('unverified bmic B4 receive action')
+    targets = {0x6a956:[0x52010,0x563c6],0x5209c:[0x6aa7a],0x5642a:[0x6aa82]}
+    direct = {address:[] for address in targets}
+    start,end = 0x24000,0x7da10
+    text = image.read(start,end-start)
+    for offset in range(0,len(text)-3,2):
+        word, = struct.unpack_from('<I',text,offset)
+        if word & 0xfff != 0x0ef:  # JAL ra
+            continue
+        target = jump_target(start+offset,word,link=1)
+        if target in direct:
+            direct[target].append(start+offset)
+    if direct!=targets:
+        raise ValueError('unverified bmic direct label call sites')
+    return dict(routes=routes,shared_queue=0x6a956,shared_event=0x40165,send_action=0x6aa28,
+                by_owner={'0x79':dict(opcode=0xb4,constructor=0x5209c),
+                          '0x5e':dict(opcode=0xb5,constructor=0x5642a)},
+                b4_receive_action=0x6b30e,b4_schedule_operand=0x6b19e,b4_schedule_call=0x6b1cc,
+                direct_jal_candidates={f'{address:#x}': sites for address,sites in direct.items()},
+                scope='Pinned controller instructions and explicit dispatch entries')
+
+
 def inspect_bmic_vendor_response_states(image, symbols, group):
     """Separate the long B2 accept state from the group label-update gate."""
     witnesses = {
@@ -1120,6 +1175,7 @@ def audit_profile(root, profile):
     if profile == 'bmic':
         result['hci_ingress'] = inspect_bmic_hci_ingress(image, group)
         result['vendor_tx_boundaries'] = inspect_bmic_vendor_tx_boundaries(image, symbols)
+        result['label_producers'] = inspect_bmic_label_producers(image)
         result['vendor_precursor'] = inspect_bmic_vendor_precursor(image, result['vendor_tx_boundaries']['send_rom'])
         result['vendor_response_states'] = inspect_bmic_vendor_response_states(image, symbols, group)
         result['vendor_radio'] = inspect_bmic_vendor_radio(image)
