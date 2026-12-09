@@ -692,6 +692,41 @@ def inspect_label_group_origin(image, group):
                 group_member_count_offset=40,rejected_group_types=[1,3],raw_status=11)
 
 
+def inspect_bmic_label_origin_paths(image, origin):
+    """Trace the group origin read by the stock label-update validator."""
+    witnesses = {
+        # Both the validator and fixed local setup use the lookup by group ID.
+        0x52116: 'ef12d009ab05f8048c4189c903c74502630aa700',
+        0x52af0: '4e859934',
+        0x5253c: '0821e13e0e192a848d4503c9f4001219',
+        # The incoming context lookup compares the parent and the group ID.
+        0x6b150: '0325850b1dc5a285ef80cee9',
+        0x537f4: 'c09a2a894821',
+        0x536c6: 'ab06c504944285c603d7c6046311b70203c74602631d9700',
+        0x53800: '653d2a8419c12285a09a',
+        0x53844: '4a85ce852686ed35',
+        # A nonempty group skips initialization. Otherwise packet bit 5
+        # selects 1 or 3 before the origin is stored at group+38.
+        0x53734: '40992e8483c5850291c120992316c40432880d460c2593f5050291c10546ef024031',
+        0x53a66: '2303c4021218aa83b744be8b8282',
+        # The same group field also selects between distinct slot setup paths.
+        0x533c6: '03c56502136525000b170502',
+    }
+    for address, encoding in witnesses.items():
+        code = bytes.fromhex(encoding)
+        if image.read(address, len(code)) != code:
+            raise ValueError(f'unverified bmic group origin path at {address:#x}')
+    initialized = {'bit5_clear': 3, 'bit5_set': 1}
+    rejected = set(origin['rejected_group_types'])
+    return dict(local_fixed=dict(lookup=0x52116, store=0x52540, origin=0),
+                incoming=dict(lookup=0x536b8, parent_offset=76, group_id_offset=36,
+                              parent_cached_parameters_offset=184,
+                              initialization=0x53734, skip_if_member_count_nonzero=True,
+                              cached_input_byte=8, input_bit=5, initialized_origin=initialized,
+                              store=0x53a66, all_initialized_origins_rejected=rejected.issuperset(initialized.values())),
+                slot_setup_origin_branch=0x533ce)
+
+
 def inspect_bmic_label_producers(image):
     """Distinguish alternate stock label commands at the actual TX selector."""
     command_routes = {
@@ -1176,6 +1211,7 @@ def audit_profile(root, profile):
         result['hci_ingress'] = inspect_bmic_hci_ingress(image, group)
         result['vendor_tx_boundaries'] = inspect_bmic_vendor_tx_boundaries(image, symbols)
         result['label_producers'] = inspect_bmic_label_producers(image)
+        result['label_origin_paths'] = inspect_bmic_label_origin_paths(image, result['label_group_origin'])
         result['vendor_precursor'] = inspect_bmic_vendor_precursor(image, result['vendor_tx_boundaries']['send_rom'])
         result['vendor_response_states'] = inspect_bmic_vendor_response_states(image, symbols, group)
         result['vendor_radio'] = inspect_bmic_vendor_radio(image)

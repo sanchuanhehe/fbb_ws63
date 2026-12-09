@@ -21,6 +21,24 @@ class ImageFixture:
 
 
 class ControllerOpenAuditTest(unittest.TestCase):
+    def test_bmic_incoming_initialization_only_produces_rejected_origins(self):
+        sdk, variant, pin, _ = audit.PROFILES['bmic']
+        path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        if not path.is_file() or audit.sha(data := path.read_bytes()) != pin:
+            self.skipTest('pinned bmic firmware unavailable')
+        image = MappedImage(data)
+        group = inspect_group(image, *audit.GROUP_SITES['bmic'])
+        gate = audit.inspect_label_group_origin(image, group)
+        report = audit.inspect_bmic_label_origin_paths(image, gate)
+        self.assertEqual(report['local_fixed']['origin'], 0)
+        self.assertEqual(report['incoming']['initialized_origin'], {'bit5_clear': 3, 'bit5_set': 1})
+        self.assertTrue(report['incoming']['all_initialized_origins_rejected'])
+        for address in (0x52540,0x536ce,0x5374a,0x53a66,0x533ce):
+            with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'group origin path'):
+                altered = bytearray(data)
+                altered[image.file_offset(address,1)] ^= 1
+                audit.inspect_bmic_label_origin_paths(MappedImage(altered), gate)
+
     def test_pinned_livemic_uses_normal_acb_offset_api_with_stock_rx_values(self):
         variant, _ = audit.HOST_PROFILES['bmic']
         service = audit.SDK / 'headset/interim_binary/socmn2/libs/bluetooth/bth' / variant / 'liblivemic_service.a'

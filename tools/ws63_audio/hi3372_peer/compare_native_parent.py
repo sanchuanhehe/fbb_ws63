@@ -641,7 +641,8 @@ def inspect_member_ready_trace(trace, b2, incoming, readiness):
 
 def inspect_label_response(uart, station, b2, incoming, command, journal):
     result = dict(outcome='responder_label_work_unverified', command=command, journal=journal,
-                  command_submitted=False, controller_accepted=False, matching_b4=False, confirmed=False)
+                  command_submitted=False, controller_accepted=False, matching_b4=False,
+                  controller_report='not_observed', fangge_b4_tx='not_sampled', confirmed=False)
     expected_identity = (incoming.get('generation'), incoming.get('conn'), b2.get('peer_member_handle'))
     if (not b2['confirmed'] or not command.get('initialized') or
             (command['generation'],command['conn'],command['handle']) != expected_identity or
@@ -661,15 +662,25 @@ def inspect_label_response(uart, station, b2, incoming, command, journal):
     result['command_submitted'] = True
     controller = [row for row in update if row['stage']=='ingress']
     result['controller_events'] = controller
-    result['controller_accepted'] = bool(controller) and all(
-        row['event_type'] in (1,2) and row['length']>=4 and row['status']==0 for row in controller)
+    if controller and all(row['event_type'] in (1,2) and row['length']>=4 for row in controller):
+        statuses = {row['status'] for row in controller}
+        if len(statuses) == 1:
+            status, = statuses
+            result.update(controller_status=status, controller_accepted=status==0,
+                          controller_report='accepted' if status==0 else 'rejected')
+        else:
+            result['controller_report'] = 'conflicting'
+    elif controller:
+        result['controller_report'] = 'invalid'
     ingress = result['receiver'] = inspect_vendor_open_ingress(
         uart,station,b2,expected_version='2',receiver_role=0,reverse_b2=True)
     replies = ingress.get('b4_entry_fields',[])
     result['matching_b4'] = (ingress['complete'] and len(replies)==1 and
                              (replies[0]['group'],replies[0]['label'],replies[0]['slot'])==(group,label,slot))
-    if not result['controller_accepted']:
-        result['outcome'] = 'responder_controller_status_missing_or_rejected'
+    if result['controller_report'] == 'rejected':
+        result['outcome'] = 'responder_controller_rejected'
+    elif not result['controller_accepted']:
+        result['outcome'] = 'responder_controller_status_unverified'
     elif not result['matching_b4']:
         result['outcome'] = 'matching_b4_unobserved_at_309'
     else:

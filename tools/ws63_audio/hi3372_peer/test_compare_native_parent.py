@@ -81,11 +81,23 @@ class TestNativeParent(unittest.TestCase):
         ])
         b4 = dict(complete=True,b4_entry_fields=[dict(group=1,label=1,slot=0)])
         with patch('compare_native_parent.inspect_vendor_open_ingress',return_value=b4):
-            self.assertTrue(inspect_label_response(b'',{},b2,incoming,work,journal)['confirmed'])
+            result=inspect_label_response(b'',{},b2,incoming,work,journal)
+            self.assertTrue(result['confirmed'])
+            self.assertEqual(result['fangge_b4_tx'],'not_sampled')
             journal['entries'][-1]['status']=11
             result=inspect_label_response(b'',{},b2,incoming,work,journal)
             self.assertTrue(result['command_submitted'] and result['matching_b4'])
             self.assertFalse(result['controller_accepted'] or result['confirmed'])
+            self.assertEqual((result['outcome'],result['controller_status']),
+                             ('responder_controller_rejected',11))
+            no_completion = dict(journal,entries=journal['entries'][:-1])
+            result=inspect_label_response(b'',{},b2,incoming,work,no_completion)
+            self.assertEqual(result['outcome'],'responder_controller_status_unverified')
+            self.assertEqual(result['controller_report'],'not_observed')
+            conflicting = dict(journal,entries=[*journal['entries'],dict(journal['entries'][-1],status=0)])
+            result=inspect_label_response(b'',{},b2,incoming,work,conflicting)
+            self.assertEqual(result['controller_report'],'conflicting')
+            self.assertFalse(result['confirmed'])
             journal['entries'][-1]['status']=0
             b4['b4_entry_fields'][0]['slot']=1
             self.assertFalse(inspect_label_response(b'',{},b2,incoming,work,journal)['confirmed'])

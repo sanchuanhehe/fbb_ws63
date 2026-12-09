@@ -755,3 +755,5 @@ PYTHONPATH=tools/ws63_audio python3 "$p/compare_native_parent.py" <试验目录>
 冻结计划可设置 `label_gate_probe=status-window`，在已知正常校验和备用动作的两处状态回传点取证。第二个触发器需可选且未占用。配套 309 观察器增加 `--label-status-parent-window`，记录同父链的 UART 配置和断开位置，定点最迟在 12 秒退场。构建和离线复核只操作本机文件，实板观察复位两板并可能短暂停方格蓝牙核。日志保留触发器恢复和状态原始字节。
 
 同一观察入口的 `validator-window` 和 `origin-window` 分别观察已选成员与组来源条件，继续使用已安装回应版和 309 UART 边界选项。原厂镜像审计使用 `audit_controller_open.py --include-xts`，输出各固定镜像 `label_group_origin` 中的组字段偏移、分支地址、拒绝来源和原始状态。
+
+bmic 的 `label_origin_paths` 同时核对入站组查找、正常初始化、本地组写入和槽配置分支。它将签名镜像中入站初始化的两个来源值与校验器的拒绝值对照。用 `compare_native_parent.py <试验目录>` 重放既有记录时，`label_response.controller_report` 区分拒绝、接受、未观测及记录质量问题，`controller_status` 保留可判读的原始数值。`matching_b4` 只对应 309 入站证据，`fangge_b4_tx=not_sampled` 表示缺独立的发送取证。换向前需要同一事务的发送和接收证据。两命令均只读本地文件。
