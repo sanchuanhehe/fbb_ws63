@@ -39,6 +39,29 @@ class ControllerOpenAuditTest(unittest.TestCase):
                 altered[image.file_offset(address,1)] ^= 1
                 audit.inspect_bmic_label_origin_paths(MappedImage(altered), gate)
 
+    def test_bmic_fixed_group_setup_does_not_prepare_the_bound_incoming_group(self):
+        sdk, variant, pin, _ = audit.PROFILES['bmic']
+        path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        if not path.is_file() or audit.sha(data := path.read_bytes()) != pin:
+            self.skipTest('pinned bmic firmware unavailable')
+        image = MappedImage(data)
+        group = inspect_group(image, *audit.GROUP_SITES['bmic'])
+        report = audit.inspect_bmic_fixed_group_reuse(image, group)
+        self.assertEqual(report['group_table'], 0x12004)
+        self.assertEqual(report['incoming_lookup']['parent_key_offset'], 76)
+        self.assertEqual(report['fresh_group']['parent_key'], 0)
+        self.assertFalse(report['fixed_setup']['writes_parent_key_in_setup_bodies'])
+        self.assertEqual(report['fixed_setup']['initial_state'], 0x149)
+        self.assertEqual(report['later_group_fallback']['raw_status'], 11)
+        for address in (0x51b8e, 0x536ce, 0x5256c, 0x52b9e, 0x52bc8):
+            with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'fixed-group'):
+                altered = bytearray(data)
+                altered[image.file_offset(address, 1)] ^= 1
+                audit.inspect_bmic_fixed_group_reuse(MappedImage(altered), group)
+        group['group_callback']['actions']['0x12811'] = 0x52be0
+        with self.assertRaisesRegex(ValueError, 'fixed-group dispatch'):
+            audit.inspect_bmic_fixed_group_reuse(image, group)
+
     def test_pinned_livemic_uses_normal_acb_offset_api_with_stock_rx_values(self):
         variant, _ = audit.HOST_PROFILES['bmic']
         service = audit.SDK / 'headset/interim_binary/socmn2/libs/bluetooth/bth' / variant / 'liblivemic_service.a'

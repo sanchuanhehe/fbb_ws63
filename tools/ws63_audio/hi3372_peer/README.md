@@ -539,6 +539,8 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/test_controller
 
 `audit_controller_open.py` 使用 Python 3 和本仓 `audit_radio_reference.py`。输入为 Hi3372 的 `headset` 与 `microphone` SDK 中固定版本的签名 BT 镜像和 ROM 符号表，默认为 `../hi3372`，可以用 `--sdk-root` 指定。JSON 保存普通和前置 LLCP 描述符、条件未知指令表、基础 ACB 动作和拒绝路由。`iso_group` 保存组 HCI 解包描述项、实际取表及注册调用、四张组动作表和组上下文 `+20` 回调的动作表。`visible_group_actions` 汇总这些静态表中的组消息匹配结果。运行中的 ROM 内部分派和空口结果需要实板验证。命令只读本地文件。
 
+`profiles.bmic.fixed_group_reuse` 检查固定组创建、入站查找的父链键及组号、活动组 `0x2811` 的原始拒绝回执构造。与同次 `0x2810` 实板判读结合时，分别核对本地组、同父链入站组和实际成员身份。
+
 bmic 的 `vendor_tx_boundaries` 按固定镜像的参数设置指令和 ROM 符号定位 `0x00b2`／`0x00b4` 的提交调用，输出提交时包指针所在寄存器以及旧 `0x6af04` 探针与实际调用的关系。此结果用于选择取证入口。实际发送完成、对端接收和空口仍分别取证。
 
 `vendor_response_states` 核对长版 B2 的内部 HCI 消息和定时器、类型 `0x39` 的成员状态表，以及 `0x2810` 的组状态表和成员门槛。用来区分成员的 `0x153` 接受和组更新要求的 `0x152`，并提供后续取证地址。`0x30038` 按 ROM 内部消息输出，Host 原始事件码和过渡顺序需要实板取证。命令只读镜像及符号表，无设备操作。

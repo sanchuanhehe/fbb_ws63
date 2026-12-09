@@ -727,6 +727,44 @@ def inspect_bmic_label_origin_paths(image, origin):
                 slot_setup_origin_branch=0x533ce)
 
 
+def inspect_bmic_fixed_group_reuse(image, group):
+    """Check whether stock fixed-group setup can prepare the same incoming group."""
+    witnesses = {
+        0x539b2: 'c96581478546138845008282',  # local lookup table base 0x12004
+        0x536b8: 'c099aa8449653289014613054500ab06c504944285c603d7c6046311b70203c74602631d9700',
+        0x51a2c: '6f506371',  # memset_s in the pinned ROM symbol listing
+        0x51b74: '13058005ef108bdb29c5aa84d13f930580059306800526850146793d0315a100c96523822403a38234032391a404138545002b05350504c1',
+        0x52538: '409caa840821e13e0e192a848d4503c9f4001219a3032503',
+        0x52c12: '9385640022850146c935aa89a3813401',
+        0x51ac4: '40986c21c166139605018d456314d600c13781452e852098',
+        0x52bb8: 'c0982a84082d0d6683457402930616812d46092811c50c4413068402854661380145a098bdb0',
+        0x52458: '113109c9854506a1a301350140a1a30225012ca1209a',
+    }
+    for address, encoding in witnesses.items():
+        code = bytes.fromhex(encoding)
+        if image.read(address, len(code)) != code:
+            raise ValueError(f'unverified bmic fixed-group reuse at {address:#x}')
+    for address, end, digest in (
+            (0x52538, 0x525f2, '700f6d39058fb8f5c612e1950338a889351ea92979fce2dfa02b1279f34a8583'),
+            (0x52adc, 0x52bb4, 'd4255bc9fa8e3fe4c0fa800808313bd35fab5556b5763c2ce72e7e7ce28d931d')):
+        if sha(image.read(address, end - address)) != digest:
+            raise ValueError(f'unverified bmic fixed-group setup body at {address:#x}')
+
+    command = '0x12811'
+    initial_actions = {row['state']: row['actions'][command] for row in group['states']
+                       if command in row['actions']}
+    fallback = group['group_callback']['actions'].get(command)
+    if initial_actions != {0x149: 0x52be0} or fallback != 0x52bb8:
+        raise ValueError('unverified bmic fixed-group dispatch')
+    return dict(group_table=0x12004,
+                incoming_lookup=dict(entry=0x536b8, parent_key_offset=76, group_id_offset=36),
+                fresh_group=dict(zero_init=0x51b8e, parent_key=0),
+                fixed_setup=dict(entry=0x52adc, parameters=0x52538, writes_parent_key_in_setup_bodies=False,
+                                 origin=0, member_count_reset=0, initial_state=0x149),
+                later_group_fallback=dict(entry=fallback, hci_result=0x2811, raw_status=11),
+                scope='Pinned bmic initial setup, incoming lookup and visible group callback')
+
+
 def inspect_bmic_label_producers(image):
     """Distinguish alternate stock label commands at the actual TX selector."""
     command_routes = {
@@ -1212,6 +1250,7 @@ def audit_profile(root, profile):
         result['vendor_tx_boundaries'] = inspect_bmic_vendor_tx_boundaries(image, symbols)
         result['label_producers'] = inspect_bmic_label_producers(image)
         result['label_origin_paths'] = inspect_bmic_label_origin_paths(image, result['label_group_origin'])
+        result['fixed_group_reuse'] = inspect_bmic_fixed_group_reuse(image, group)
         result['vendor_precursor'] = inspect_bmic_vendor_precursor(image, result['vendor_tx_boundaries']['send_rom'])
         result['vendor_response_states'] = inspect_bmic_vendor_response_states(image, symbols, group)
         result['vendor_radio'] = inspect_bmic_vendor_radio(image)
