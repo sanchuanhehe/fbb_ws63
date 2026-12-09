@@ -570,6 +570,7 @@ audio_result ws63_native_iob_observed(uint16_t iob,uint32_t generation,ws63_nati
     if(!b) r=AUDIO_E_STATE;
     else if(b->generation!=generation) r=AUDIO_E_STALE;
     else if(!child_live(b) || !parent_live(b)) r=AUDIO_E_STATE;
+    else if(b->fault) r=b->fault;
     else if(!b->observed) r=AUDIO_E_BUSY;
     else *out=b->observation;
     osal_irq_restore(k);return r;
@@ -677,7 +678,9 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
     if(b->rx_paused) {
         ++stats.rx_paused_descriptors;custody_count(&custody.blocked);release_rx_descriptor(index);return;
     }
-    if(b->stop_requested || !child_live(b) || !parent_live(b)) {
+    /* A start/counter fault can precede the Host's cascade. The descriptor
+     * is still ours to release, but there is no longer an RX consumer. */
+    if(b->fault || b->stop_requested || !child_live(b) || !parent_live(b)) {
         ++stats.stale_rx;custody_count(&custody.stale);release_rx_descriptor(index);return;
     }
     uint16_t length=evt_task_gle_get_rx_length(b->iob,index);

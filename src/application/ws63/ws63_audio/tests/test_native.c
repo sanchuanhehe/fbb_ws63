@@ -505,8 +505,21 @@ int main(void)
     old_stops=stop_requests;old_callbacks=callbacks;
     in_irq=1;ws63_native_iob_fail(3,10,AUDIO_E_STALE);in_irq=0;
     assert(ws63_native_iob_poll()==AUDIO_OK && stop_requests==old_stops);
+    fill();in_irq=1;evt_task_gle_iob_connection_established(env,0);in_irq=0;
+    assert(ws63_native_iob_observed(3,11,&observation)==AUDIO_OK);
+    interrupt_feed(); /* one copy admitted before the runtime fault */
+    ws63_native_rx_custody before_fault=custody_check();
     in_irq=1;ws63_native_iob_fail(3,11,AUDIO_E_STALE);in_irq=0;
-    interrupt_feed();allocation_failure=1;
+    ws63_native_iob_observation saved_observation=observation;
+    audio_result observed_after_fault=ws63_native_iob_observed(3,11,&observation);
+    interrupt_feed();
+    fill();assert(__wrap_hci_gle_rx_icb_data(msg,324)==0);
+    ws63_native_rx_custody after_fault=custody_check();
+    assert(after_fault.offered==before_fault.offered+2 &&
+           after_fault.freed==before_fault.freed+2 && after_fault.stale==before_fault.stale+2 &&
+           after_fault.copied==before_fault.copied && after_fault.used==1 && !after_fault.borrowed);
+    assert(observed_after_fault==AUDIO_E_STALE && !memcmp(&observation,&saved_observation,sizeof(observation)));
+    allocation_failure=1;
     assert(ws63_native_iob_poll()==AUDIO_OK && stop_requests==old_stops && callbacks==old_callbacks);
     allocation_failure=0;
     assert(ws63_native_iob_poll()==AUDIO_OK && stop_requests==old_stops+1 && stop_event==0xb004a);

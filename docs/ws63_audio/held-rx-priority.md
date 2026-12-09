@@ -1755,3 +1755,49 @@ python3 "$d/replay-observer.py" | cmp - "$d/observer-offline.json"
 python3 "$d/review-pair.py" | cmp - "$d/independent.json"
 python3 tools/ws63_audio/verify_evidence.py index "$d/evidence-index.json"
 ```
+
+##### 运行期 IOB 故障后关闭两条 RX 准入入口
+
+复核旧 G305／T301 的 `host-deadline-defer-20261206` 原始 UART、在线快照和独立判据。
+G305 事件 1951 拒绝第 20 版父图，原生确认和 ACK 动作均未观察到；清退报告中
+子链、两条数据路径、RX 队列、TXPD 和缓冲均已退出，1893 个原生 TX 对象已收集，
+credit 回到 2。T301 的看门狗复位仍使旧代次的清退账缺失。旧媒体结果保留 FAIL。
+
+在正常建链轮询中，`ws63_native_iob_observed()` 可能在 Host 读取 terminal 之后遇到
+一次原生 IRQ 故障。旧接口仍会把缓存的取得同步观测返回给调用方。另一个窗口在原生
+故障已锁存、Host 尚未安排 `cascade_parent_loss()` 时，两条 RX 入口仍会复制有效描述符。
+任务派发原本会取消这样的副本，因而队列填充、缓冲复制及唤醒均无接收方。
+
+现在建链观测在同一 IRQ 保护区内检查故障并返回原始原因，输出只在成功时写入。
+RX 内容 ISR 和原厂 HCI/FSM 入口共用原有描述符验证和释放路径。已故障绑定的有效
+描述符计入 stale 并原位释放，跳过长度查询、复制与发布。暂停和无效描述符的优先级
+按原分支执行。故障前进入 FIFO 的副本仍由 Host 取消，已借用的缓冲仍须等回调退出。
+没有更改父图批准、看门狗、TX 信用、调度或媒体门槛。
+
+在既有原生 C 测试中先取得原厂同步观测并发布一条 RX 副本，再注入有效代次故障。
+验证两个入口各释放一次描述符、故障后零新增副本、旧副本零回调、原始错误和输出
+保持，以及一次清退分配失败后的正常重试。旧实现在两种 RX 夹具中均触发断言，
+修订后通过。C 夹具模拟原厂环境及描述符，实际发送／接收、原始父图失败原因和
+看门狗故障仍待实板。证据见 `artifacts/ws63-audio/iob-fault-rx-fence-20261209/`。
+
+全量 ASan／UBSan 1766 项、父图及退场解析 32 项通过。旧实板判读逐字节复现，
+268 项原证据哈希匹配。首次主机全量构建遇到 `/tmp` 配额，改用工作区磁盘完成。
+保留失败日志、源码、JUnit 和最终结果，清理本轮可重建的主机对象。
+
+同配置 node 2 加密周期 BODY 候选已完成 SDK 签名和链接，1394 项构建清单匹配。
+最终 ELF 的两条 RX 入口均进入 `receive_descriptor()`；其 `0x28fd74` 读取
+故障，非零走释放，早于 `0x28fdaa` 的长度读取。READY 查询的 `0x290b1a`
+读取同一故障字段，退出发生在复制缓存观测之前。执行命令见证据目录的
+`sdk-driver-command.json`，候选见 `build-iob-fault-rx-fence-node2-20261209/`，
+签名 SHA-256 为 `f57411429326d58322a336df276050c3d8c33692da6d855a5b4f173728fc1b9f`。
+本轮无新烧录或板端运行。301／305 上一次应用身份读回为独立中继任务镜像，
+而 309／方格仍保留真实 B4 的换向门槛。
+
+```sh
+python3 tools/ws63_audio/test_host.py iob-fault-rx-fence-host-replay --sanitize
+PYTHONPATH=tools/ws63_audio python3 \
+  artifacts/ws63-audio/host-deadline-defer-20261206/review-pair.py | \
+  cmp - artifacts/ws63-audio/host-deadline-defer-20261206/independent.json
+python3 tools/ws63_audio/verify_evidence.py build \
+  artifacts/ws63-audio/build-iob-fault-rx-fence-node2-20261209/manifest.json
+```
