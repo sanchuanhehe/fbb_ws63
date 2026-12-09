@@ -206,10 +206,49 @@ static struct {
 #ifdef WS63_AUDIO_PCM_TX_REJECT_COST
     ws63_kernel_task away_task; /* same switch-in interval, no TaskCB borrow */
 #endif
+#ifdef WS63_AUDIO_PCM_IRQ_IOB_SPAN
+    ws63_irq_iob_span outer_iob;
+#endif
 #ifdef WS63_AUDIO_PCM_IRQ_QUEUE
     ws63_irq_queue outer_queue;
 #endif
 } irq_window;
+#ifdef WS63_AUDIO_PCM_IRQ_IOB_SPAN
+static int observing_gle(void)
+{
+    return irq_window.active && irq_window.depth==1 && irq_window.ids[0]==47u &&
+        irq_window.handlers[0]==(uint32_t)(uintptr_t)dts_osal_gle_isr;
+}
+
+/* The caller already holds the native START lock. Entries nested in other
+ * interrupts and foreign parent generations cannot consume this record. */
+int ws63_irq_iob_begin(uint32_t parent,uint16_t handle,uint16_t event)
+{
+    if(!observing_gle() || irq_window.cost.parent!=parent)return 0;
+    ws63_irq_iob_span *s=&irq_window.outer_iob;
+    if(s->calls<UINT8_MAX)++s->calls;
+    if(s->calls!=1)return 0;
+    s->handle=handle;s->event=event;s->begin_us=uapi_tcxo_get_us();
+    return 1;
+}
+
+void ws63_irq_iob_delegate(void)
+{
+    unsigned key=osal_irq_lock();
+    if(observing_gle())irq_window.outer_iob.delegate_us=uapi_tcxo_get_us();
+    osal_irq_restore(key);
+}
+
+void ws63_irq_iob_end(int result)
+{
+    unsigned key=osal_irq_lock();
+    if(observing_gle()) {
+        irq_window.outer_iob.result=result;
+        irq_window.outer_iob.end_us=uapi_tcxo_get_us();
+    }
+    osal_irq_restore(key);
+}
+#endif
 #ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
 #include "ws63_audio_nmi.h"
 /* Publish the live counters at most every 100 ms during normal RTC/TCXO
@@ -346,6 +385,9 @@ void OsIntConsumeTimeEnter(uint32_t id,uint32_t handler)
             if(id==47u && handler==(uint32_t)(uintptr_t)dts_osal_gle_isr)
                 irq_queue_before(&irq_window.outer_queue);
 #endif
+#ifdef WS63_AUDIO_PCM_IRQ_IOB_SPAN
+            irq_window.outer_iob=(ws63_irq_iob_span){0};
+#endif
         }
         else irq_count(&c->nested);
         if(irq_window.depth<4u) {
@@ -394,6 +436,9 @@ void OsIntConsumeTimeExit(uint32_t id,uint32_t handler)
                          * but remains inside full source-job wall time. */
                         irq_queue_after(&irq_window.outer_queue);
                         c->maximum_queue=irq_window.outer_queue;
+#ifdef WS63_AUDIO_PCM_IRQ_IOB_SPAN
+                        c->maximum_iob_span=irq_window.outer_iob;
+#endif
 #ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
                         irq_entry_span(&c->maximum_entry_span,begin,now,
                             id==47u && handler==(uint32_t)(uintptr_t)dts_osal_gle_isr && !c->nested);

@@ -9,6 +9,7 @@ QUEUE='head offset em_bytes capacity index_before index_after word0_before word1
 MAXIMUM='version slot parent generation ticket calls completed nested depth errors overflow number handler begin_us end_us irq'.split()
 COST='version slot parent generation ticket result valid begin_us end_us total_us irq'.split()
 ENTRY_CLOCK='version kind slot parent generation ticket sequence before_us after_us irq'.split()
+IOB_SPAN='version kind slot parent generation ticket calls handle event begin_us delegate_us end_us result irq'.split()
 OWNER=('kind','slot','parent','generation','ticket')
 
 def memset28_path(insns,base):
@@ -34,6 +35,12 @@ def entry_clock_policy(m):
     if revision and (policy(m)!=1 or any(type(m.get(k)) is not int or m[k]!=1
         for k in ('native_event_source_version','native_period_irq_clock_version'))):
         raise ValueError('IRQ entry-clock split requires the existing queue and period clock provenance')
+    return revision
+
+def iob_span_policy(m):
+    revision=m.get('pcm_irq_iob_span_version',0)
+    if type(revision) is not int or revision not in (0,1) or revision and not policy(m):
+        raise ValueError('IOB span revision requires the existing IRQ queue observer')
     return revision
 
 def registration_slot(stub,symbols):
@@ -116,6 +123,14 @@ def linked(build):
         checks['task_output_present']=b'SERVICE_IRQ_ENTRY_CLOCK version=1 ' in (build/'ws63-audio.bin').read_bytes()
         if not all(checks.values()):raise ValueError('IRQ entry-clock linked ABI mismatch: '+repr(checks))
         audit['entry_clock']=dict(version=1,return_pc=return_pc,selected_copy=span,checks=checks,extra_clocks=0)
+    if iob_span_policy(m):
+        wrapper=f.code('evt_task_gle_iob_start_cbk')
+        stages=('ws63_irq_iob_begin','ws63_irq_iob_delegate','ws63_irq_iob_end')
+        checks={stage:edge(wrapper,stage) and edge(f.code(stage),'uapi_tcxo_get_us') for stage in stages}
+        checks['native_delegate']=edge(wrapper,'native_evt_task_gle_iob_start_cbk')
+        checks['cold_report']=b'SERVICE_IRQ_IOB_SPAN version=1 ' in (build/'ws63-audio.bin').read_bytes()
+        if not all(checks.values()):raise ValueError('IOB START span linked ABI mismatch: '+repr(checks))
+        audit['iob_span']=dict(version=1,checks=checks,clock_reads_per_sample=3)
     return audit
 
 def runtime_dispatch(build,data):
@@ -134,11 +149,50 @@ def _executable_entries(build):
     from kernel_context_evidence import image_layout
     return {f['address'] for f in image_layout(Path(build))['functions']}
 
+def iob_spans(data,m,audit,outer):
+    """Join one START bracket to the same observed outer IRQ and Host ticket."""
+    records=rows(data,'SERVICE_IRQ_IOB_SPAN',IOB_SPAN,subsystem='PCM')
+    if not iob_span_policy(m):
+        if records:raise ValueError('undeclared IOB START span')
+        return {}
+    if audit.get('iob_span',{}).get('version')!=1:
+        raise ValueError('linked IOB START observer required')
+    expected={row['identity']:row for row in outer}
+    result={}
+    for r in records:
+        key=tuple(r[k] for k in OWNER)
+        host=expected.pop(key,None)
+        if host is None or r['version']!=1 or r['irq']:
+            raise ValueError('IOB START span owner mismatch')
+        calls,handle,event=(r[k] for k in ('calls','handle','event'))
+        begin,delegate,end=(r[k] for k in ('begin_us','delegate_us','end_us'))
+        span=None
+        if not calls:
+            if any((handle,event,begin,delegate,end,r['result'])):
+                raise ValueError('empty IOB START span contains values')
+            status='NOT_OBSERVED'
+        else:
+            irq=host['record']
+            if (not host['measured'] or not (0<calls<=255 and 0<=handle<65536 and 0<=event<65536) or
+                    not irq['begin_us']<=begin<=irq['end_us'] or
+                    delegate and not begin<=delegate<=irq['end_us'] or
+                    end and not (delegate and delegate<=end<=irq['end_us']) or
+                    not end and r['result']):
+                raise ValueError('IOB START span outside its original maximum IRQ')
+            status='MULTIPLE' if calls>1 else 'COMPLETE' if end else 'PARTIAL'
+            if end:
+                span=dict(pre_delegate_us=delegate-begin,delegate_and_post_us=end-delegate,
+                          wrapper_us=end-begin)
+        result[key]=dict(status=status,record=r,wall_us=span)
+    if expected:raise ValueError('missing IOB START span rows')
+    return result
+
 def observation(data,m,audit):
     selected=policy(m)
     clock_selected=entry_clock_policy(m)
     marker=b'[AUDIOPCM] SERVICE_IRQ_ENTRY_CLOCK '
-    if not selected:return dict(selected=False,observation_pass=b'[AUDIOPCM] SERVICE_IRQ_QUEUE ' not in data and marker not in data,full_acceptance=False)
+    if not selected:return dict(selected=False,observation_pass=b'[AUDIOPCM] SERVICE_IRQ_QUEUE ' not in data and
+        b'[AUDIOPCM] SERVICE_IRQ_IOB_SPAN ' not in data and marker not in data,full_acceptance=False)
     errors=[];out=[]
     try:
         if audit['version']!=1 or len(audit['dispatch'])!=25:raise ValueError('matching linked queue contract required')
@@ -194,6 +248,9 @@ def observation(data,m,audit):
             category='READY_HEAD_ADVANCED_MODULO' if ready and delta and stable else 'NO_READY_HEAD_AT_ENTRY' if not ready else 'HEAD_OR_INDEX_AMBIGUOUS'
             out.append(dict(identity=key,measured=True,native_type=typ if ready else None,index_advance_modulo=delta,head_content_stable=stable,classification=category,record=v,sole_dispatch_proven=False,full_ring_wrap_excluded=False,whole_IRQ_wall_us=v['end_us']-v['begin_us'],**clock))
         if expected:raise ValueError('missing queue observations')
+        spans=iob_spans(data,m,audit,out)
+        if spans:
+            for row in out:row['iob_start']=spans[row['identity']]
     except (ValueError,KeyError,TypeError) as e:errors.append(str(e))
     return dict(version=1,selected=True,records=out,errors=errors,observation_pass=not errors,extra_clocks=0,
         scope='first bounded accepted/rejected maximum outer-IRQ head snapshots;not each callback cost or unique dispatch count',full_acceptance=False)

@@ -23,6 +23,31 @@ def raw(c,m,q,kind=0):
     return line(prefix+'_IRQ',c)+line(prefix+'_IRQ_MAX',m)+line('SERVICE_IRQ_QUEUE',q)
 
 class IRQQueue(unittest.TestCase):
+    def test_iob_span_joins_actual_outer_irq_and_preserves_missing_or_multi(self):
+        audit,c,m,q=fixture(ready=False)
+        audit['iob_span']={'version':1}
+        chosen=dict(build(),pcm_irq_iob_span_version=1)
+        span={k:q[k] for k in ('version','kind','slot','parent','generation','ticket','irq')}
+        span.update(calls=1,handle=1,event=360,begin_us=200,delegate_us=300,end_us=550,result=0)
+        original=raw(c,m,q)
+        def read(**change):
+            return observation(original+line('SERVICE_IRQ_IOB_SPAN',dict(span,**change)),chosen,audit)
+        result=read()
+        self.assertTrue(result['observation_pass'],result)
+        self.assertEqual(result['records'][0]['classification'],'NO_READY_HEAD_AT_ENTRY')
+        self.assertEqual(result['records'][0]['iob_start']['wall_us'],dict(pre_delegate_us=100,
+            delegate_and_post_us=250,wrapper_us=350))
+        self.assertEqual(read(calls=2)['records'][0]['iob_start']['status'],'MULTIPLE')
+        self.assertEqual(read(delegate_us=0,end_us=0)['records'][0]['iob_start']['status'],'PARTIAL')
+        self.assertEqual(read(calls=0,handle=0,event=0,begin_us=0,delegate_us=0,end_us=0)
+            ['records'][0]['iob_start']['status'],'NOT_OBSERVED')
+        for bad in (dict(ticket=302),dict(parent=2),dict(delegate_us=149),dict(end_us=651),dict(calls=0),
+                    dict(delegate_us=0),dict(event=65536)):
+            self.assertFalse(read(**bad)['observation_pass'])
+        self.assertFalse(observation(original,chosen,audit)['observation_pass'])
+        self.assertFalse(observation(original+line('SERVICE_IRQ_IOB_SPAN',span)*2,chosen,audit)['observation_pass'])
+        self.assertFalse(observation(original+line('SERVICE_IRQ_IOB_SPAN',span),build(),audit)['observation_pass'])
+
     def test_relocated_registration_requires_the_actual_bss_and_stub(self):
         for base in (0x183920,0x183928):
             symbols=f'{base:08x} 00000014 B isr_reg_list\n'

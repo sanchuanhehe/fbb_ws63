@@ -1343,6 +1343,13 @@ static __attribute__((noinline,cold)) void service_irq_queue_report(unsigned kin
         (unsigned long long)c->maximum_begin_us,(unsigned long long)c->maximum_end_us,
         q->state,q->head,q->offset,q->em_bytes,q->capacity,q->before_index,q->after_index,
         q->before0,q->before1,q->after0,q->after1,q->callback_before,q->callback_after);
+#ifdef WS63_AUDIO_PCM_IRQ_IOB_SPAN
+    const ws63_irq_iob_span *iob=&c->maximum_iob_span;
+    osal_printk("[AUDIOPCM] SERVICE_IRQ_IOB_SPAN version=1 kind=%u slot=%u parent=%u generation=%u ticket=%u calls=%u handle=%u event=%u begin_us=%llu delegate_us=%llu end_us=%llu result=%d irq=0\r\n",
+        kind,slot,channel.generation,generation,ticket,iob->calls,iob->handle,iob->event,
+        (unsigned long long)iob->begin_us,(unsigned long long)iob->delegate_us,
+        (unsigned long long)iob->end_us,iob->result);
+#endif
 #ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
     const ws63_irq_entry_span *span=&c->maximum_entry_span;
     osal_printk("[AUDIOPCM] SERVICE_IRQ_ENTRY_CLOCK version=1 kind=%u slot=%u parent=%u generation=%u ticket=%u sequence=%u before_us=%llu after_us=%llu irq=0\r\n",

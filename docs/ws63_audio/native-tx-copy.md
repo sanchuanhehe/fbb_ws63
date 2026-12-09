@@ -37,6 +37,14 @@ T301 第二段有三个通过软件选窗后、复制前被拒的有界发布样
 
 实板退场后仅恢复 T301 一次，未再跑无线。恢复后的 1,785,856 B 与写前整区逐字节相同，SHA-256 `53686c215a086115b160363d0918800326018828a7bb80dab3e09052913bf9d9`。恢复前后分别确认两个 Controller 的资源静止，CPU 恢复运行。独立回执在同目录 `restore-baseline/result.json`。
 
+### IRQ47 内同票据的子链 START 观测
+
+原始 ROM `22d92fbba1a7…` 中，类型 5 的 `evt_prog_start_isr` 分别经过两条 EEQ 检查，最后跳到 `0x14cbd8`。实际链接镜像将 `0x14cb90` 转至 `evt_prog_program_eeq`，由它在单 EEQ 分支间接调用事件所有者的 START，随后按原结果决定是否推入 EEQ。`0x14cbd8` 是 `evt_sched_trigger` 的原跳板。入口的 ready/type/head 快照只表明 ISR 开始时的一个队列位置，无法识别实际子链 START，也无法覆盖随后变为 ready 的队项。
+
+隔离项 `--pcm-irq-iob-span` 复用原 TX 票据的最大外层 IRQ 样本和现有子链 START 包装。只在已观测 IRQ47、外层深度 1、父代次相同且有有效 START 参数时，记录实际子链句柄、事件号、首个 START 的进入、进入原生回调前和整个包装返回前时刻。一条外层 IRQ 仍最多保留一个跨度，多次进入明确标记。提前返回可以只有入口记录，较短 IRQ 的记录不会替代原最大 IRQ。三个有界 TCXO 读取仅在采到该路径时发生。未开启时仍使用原调用和输出。现场判读区分完整、部分、多次及未观测，且保留所有跨度的墙钟含义。
+
+忽略目录 `artifacts/ws63-audio/irq47-deadline-dispatch-20261209/` 保存 ROM 切片和构建命令。1766 项 Clang ASan／UBSan、1974 项工具测试及 T301 SDK 构建通过。`build-irq-iob-span-t301-20261209` 的实际链接检查确认三个读取入口、原生委派及冷报告入口，签名应用 SHA-256 `27b5f8dc79619ae3182ac4f76b0e828583b26092d2b58be5dc7d294877f8808e`，1395 项构建文件校验通过。保留原目标和实板通过判据。只读复核使用 `python3 tools/ws63_audio/irq_queue_evidence.py <构建目录> --uart <UART> --dispatch-file <同轮退场读回>`。
+
 2026-11-04，基线 c9034cb42468；纳入 ACTIVE 的 WS63 PCM P0/P1。
 这是完整时隙预算中“数据何时准备好”的执行前置，不是新的无线能力或 AUTO 完成。
 3322／3372 排表参考见 [radio-slot-budget.md](radio-slot-budget.md)，

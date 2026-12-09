@@ -1305,6 +1305,7 @@ def main():
     p.add_argument('--native-period-irq-clock',action='store_true',help='copy existing native ISR clock at target install/push marks; no new radio/TCXO sample, not exact callback entry')
     p.add_argument('--native-acb-timeout',action='store_true',help='default-OFF first-attempt reason28 pre-cleanup register/env prefix; original native decision and cleanup retained, no halt or extra clock')
     p.add_argument('--pcm-irq-queue',action='store_true',help='default-OFF: bounded GLE head metadata paired with existing maximum outer IRQ stamps; no extra clock or dequeue,not per-callback time')
+    p.add_argument('--pcm-irq-iob-span',action='store_true',help='observe one owned IOB START wrapper inside the existing maximum IRQ record')
     p.add_argument('--pcm-tx-reject-cost',action='store_true',help='isolated BODY MEDIA: same IRQ collector, bounded first16-attempt rejection coverage and switch-in task identity; no policy change')
     p.add_argument('--pcm-rx-clock-trace',action='store_true',help='RX-only failure-stage metadata on explicit PSK4M BODY; same256-poll clock, no retry or policy change')
     p.add_argument('--pcm-source-slack',action='store_true',help='default-OFF local source objective: maximize residual budget within the unchanged accepted collection/RX windows')
@@ -1431,6 +1432,7 @@ def main():
         allowed.add('native_period_irq_clock')
         allowed.add('native_acb_timeout')
         allowed.add('pcm_irq_queue')
+        allowed.add('pcm_irq_iob_span')
         allowed.add('pcm_relay_ready_priority')
         allowed.add('native_prepare_sram')
         allowed.add('pcm_submit_sram')
@@ -1726,6 +1728,8 @@ def main():
     if a.pcm_irq_queue and not (a.pcm_normal_stop and a.pcm_body_psk4m and a.pcm_tx_irq_cost and
         a.pcm_tx_reject_cost and a.pcm_tx_native_frontier):
         p.error('--pcm-irq-queue requires current normal STOP PSK4M with original TX/IRQ/rejection frontier')
+    if a.pcm_irq_iob_span and not a.pcm_irq_queue:
+        p.error('--pcm-irq-iob-span requires --pcm-irq-queue')
     if a.pcm_relay_ready_priority and not (a.pcm_normal_stop and a.pcm_body_psk4m and a.pcm_relay_source and
             a.pcm_irq_queue and not a.pcm_response_priority):
         p.error('--pcm-relay-ready-priority requires normal STOP PSK4M relay/IRQ baseline and unchanged Host11')
@@ -1944,6 +1948,7 @@ def main():
     env['WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK']=str(int(a.native_period_irq_clock))
     env['WS63_AUDIO_NATIVE_ACB_TIMEOUT']=str(int(a.native_acb_timeout))
     env['WS63_AUDIO_PCM_IRQ_QUEUE']=str(int(a.pcm_irq_queue))
+    env['WS63_AUDIO_PCM_IRQ_IOB_SPAN']=str(int(a.pcm_irq_iob_span))
     env['WS63_AUDIO_PCM_RELAY_READY_PRIORITY']=str(int(a.pcm_relay_ready_priority))
     env['WS63_AUDIO_PCM_TX_NATIVE_FRONTIER']=str(int(a.pcm_tx_native_frontier))
     env['WS63_AUDIO_PCM_READY_PROJECT']=str(int(a.pcm_ready_project))
@@ -2348,6 +2353,8 @@ def main():
         raise RuntimeError('Native ACB timeout trace marker disagrees with explicit selection')
     if (b'SERVICE_IRQ_QUEUE version=1 ' in raw.read_bytes())!=a.pcm_irq_queue:
         raise RuntimeError('IRQ queue trace marker disagrees with explicit selection')
+    if (b'SERVICE_IRQ_IOB_SPAN version=1 ' in raw.read_bytes())!=a.pcm_irq_iob_span:
+        raise RuntimeError('IRQ IOB span marker disagrees with explicit selection')
     irq_entry_clock=a.pcm_irq_queue and a.native_period_irq_clock
     if (b'SERVICE_IRQ_ENTRY_CLOCK version=1 ' in raw.read_bytes())!=irq_entry_clock:
         raise RuntimeError('IRQ entry-clock marker disagrees with queue and period-clock selection')
@@ -3091,6 +3098,7 @@ def main():
         'native_period_irq_clock_version':int(a.native_period_irq_clock),
         'native_acb_timeout_version':int(a.native_acb_timeout),
         'pcm_irq_queue_version':int(a.pcm_irq_queue),
+        'pcm_irq_iob_span_version':int(a.pcm_irq_iob_span),
         **({'pcm_irq_entry_clock_version':1} if irq_entry_clock else {}),
         'pcm_relay_ready_priority_version':int(a.pcm_relay_ready_priority),
         'native_prepare_sram_version':int(a.native_prepare_sram),

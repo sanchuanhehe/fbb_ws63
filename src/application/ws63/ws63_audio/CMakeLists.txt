@@ -54,7 +54,7 @@ add_executable(test_irq_queue tests/test_irq_queue.c platform/ws63_schedule_trac
 target_include_directories(test_irq_queue PRIVATE include core platform tests/native_stubs)
 target_compile_definitions(test_irq_queue PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_PCM_TX_IRQ_COST=1
     WS63_AUDIO_PCM_TX_REJECT_COST=1 WS63_AUDIO_PCM_IRQ_QUEUE=1 WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK=1
-    WS63_AUDIO_NATIVE_EVENT_SOURCE=1 WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE=1)
+    WS63_AUDIO_NATIVE_EVENT_SOURCE=1 WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE=1 WS63_AUDIO_PCM_IRQ_IOB_SPAN=1)
 target_compile_options(test_irq_queue PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
 if(AUDIO_SANITIZERS)
     target_compile_options(test_irq_queue PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)

@@ -19,6 +19,9 @@
 #include "ws63_native_map.h"
 #include "ws63_native_iob.h"
 #endif
+#ifdef WS63_AUDIO_PCM_IRQ_IOB_SPAN
+#include "ws63_schedule_trace.h"
+#endif
 
 #ifdef WS63_AUDIO_NATIVE_TEST
 extern uint8_t ws63_test_em[];
@@ -1211,6 +1214,10 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
     unsigned k=osal_irq_lock();
     uint8_t *env=task?evt_task_comm_env_get(get16(task)):NULL;
     binding *b=owned(env);
+#ifdef WS63_AUDIO_PCM_IRQ_IOB_SPAN
+    const int observe=b && b->config.follow_parent && event_info &&
+        ws63_irq_iob_begin(b->config.generation,b->handle,get16((const uint8_t *)event_info+8));
+#endif
     if(b && b->config.phy_profile && (b->failed || !observe_phy(b))) {
         b->failed=1;b->map_status.fault=AUDIO_E_DATA;
         ws63_native_iob_fail(b->handle,b->config.generation,AUDIO_E_DATA);
@@ -1395,6 +1402,9 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
         k=osal_irq_lock();period_cost_mark(b,2,0);osal_irq_restore(k);
     }
 #endif
+#ifdef WS63_AUDIO_PCM_IRQ_IOB_SPAN
+    if(observe)ws63_irq_iob_delegate();
+#endif
     int result=native_evt_task_gle_iob_start_cbk(task,event_info);
 #ifdef WS63_AUDIO_NATIVE_PERIOD_COST
     if(period_applied) {
@@ -1467,6 +1477,9 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
         }
         osal_irq_restore(k);
     }
+#endif
+#ifdef WS63_AUDIO_PCM_IRQ_IOB_SPAN
+    if(observe)ws63_irq_iob_end(result);
 #endif
     return result;
 }

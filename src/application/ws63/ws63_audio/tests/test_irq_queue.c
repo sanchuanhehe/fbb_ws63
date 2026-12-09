@@ -90,5 +90,33 @@ int main(void)
     assert(out.valid && out.maximum_queue.state==1 && !out.maximum_queue.callback_before);
     setup(7);enter(3,clock_us+1);gle_enter();gle_leave();leave(3,clock_us+1);++clock_us;out=end();
     assert(out.valid && out.maximum_irq==3 && !out.maximum_queue.state); /* no nested-as-outer claim */
+#ifdef WS63_AUDIO_PCM_IRQ_IOB_SPAN
+    setup(5);gle_enter();
+    const uint64_t origin=clock_us;unsigned saved_reads=reads;
+    enter(3,origin+1);
+    unsigned key=osal_irq_lock();assert(!ws63_irq_iob_begin(7,1,41));osal_irq_restore(key);
+    leave(3,origin+2);
+    clock_us=origin+4;
+    key=osal_irq_lock();
+    assert(!ws63_irq_iob_begin(8,1,41));
+    assert(ws63_irq_iob_begin(7,1,0)); /* valid wrapped event number */
+    assert(!ws63_irq_iob_begin(7,1,1)); /* retain first; disclose multiple */
+    osal_irq_restore(key);
+    clock_us=origin+17;ws63_irq_iob_delegate();
+    clock_us=origin+56;ws63_irq_iob_end(-1);
+    assert(reads==saved_reads+5); /* two nested hook reads and three span reads */
+    gle_leave();++clock_us;out=end();
+    assert(out.valid && out.maximum_iob_span.calls==2 && out.maximum_iob_span.handle==1 &&
+        out.maximum_iob_span.event==0 && out.maximum_iob_span.result==-1 &&
+        out.maximum_iob_span.begin_us==origin+4 && out.maximum_iob_span.delegate_us==origin+17 &&
+        out.maximum_iob_span.end_us==origin+56);
+    setup(5);gle_enter();++clock_us;
+    key=osal_irq_lock();assert(ws63_irq_iob_begin(7,1,44));osal_irq_restore(key);
+    gle_leave();++clock_us;out=end();
+    assert(out.valid && out.maximum_iob_span.calls==1 && out.maximum_iob_span.begin_us &&
+        !out.maximum_iob_span.delegate_us && !out.maximum_iob_span.end_us);
+    setup(5);gle_enter();gle_leave();++clock_us;out=end();
+    assert(out.valid && !out.maximum_iob_span.calls && !out.maximum_iob_span.begin_us);
+#endif
     assert(!depth);puts("actual bounded IRQ queue peek C PASS; no native callback count,CPU/WCET or RF proof");return 0;
 }

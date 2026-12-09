@@ -8,6 +8,9 @@
 #if defined(WS63_AUDIO_PCM_IRQ_QUEUE) && !defined(WS63_AUDIO_PCM_TX_REJECT_COST)
 #error IRQ queue observation requires the existing accepted/rejected collector
 #endif
+#if defined(WS63_AUDIO_PCM_IRQ_IOB_SPAN) && !defined(WS63_AUDIO_PCM_IRQ_QUEUE)
+#error IRQ IOB span requires the existing observed outer IRQ
+#endif
 #define WS63_SCHEDULE_EVENTS 16u
 #define WS63_SCHEDULE_FAILURES 4u
 typedef struct {
@@ -58,6 +61,19 @@ typedef struct {
     uint32_t sequence;
 } ws63_irq_entry_span;
 #endif
+#ifdef WS63_AUDIO_PCM_IRQ_IOB_SPAN
+typedef struct {
+    uint64_t begin_us,delegate_us,end_us;
+    uint16_t handle,event;
+    uint8_t calls;
+    int result;
+} ws63_irq_iob_span;
+
+/* The existing observed outer IRQ owns at most one complete START span. */
+int ws63_irq_iob_begin(uint32_t parent,uint16_t handle,uint16_t event);
+void ws63_irq_iob_delegate(void);
+void ws63_irq_iob_end(int result);
+#endif
 #endif
 typedef struct {
     uint64_t begin_us,end_us,total_us,maximum_begin_us,maximum_end_us;
@@ -72,6 +88,9 @@ typedef struct {
     ws63_irq_queue maximum_queue;
 #ifdef WS63_AUDIO_NATIVE_PERIOD_IRQ_CLOCK
     ws63_irq_entry_span maximum_entry_span;
+#endif
+#ifdef WS63_AUDIO_PCM_IRQ_IOB_SPAN
+    ws63_irq_iob_span maximum_iob_span;
 #endif
 #endif
 } ws63_irq_cost;
