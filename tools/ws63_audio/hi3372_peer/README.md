@@ -759,3 +759,5 @@ PYTHONPATH=tools/ws63_audio python3 "$p/compare_native_parent.py" <试验目录>
 同一观察入口的 `validator-window` 和 `origin-window` 分别观察已选成员与组来源条件，继续使用已安装回应版和 309 UART 边界选项。原厂镜像审计使用 `audit_controller_open.py --include-xts`，输出各固定镜像 `label_group_origin` 中的组字段偏移、分支地址、拒绝来源和原始状态。
 
 bmic 的 `label_origin_paths` 同时核对入站组查找、正常初始化、本地组写入和槽配置分支。它将签名镜像中入站初始化的两个来源值与校验器的拒绝值对照。用 `compare_native_parent.py <试验目录>` 重放既有记录时，`label_response.controller_report` 区分拒绝、接受、未观测及记录质量问题，`controller_status` 保留可判读的原始数值。`matching_b4` 只对应 309 入站证据，`fangge_b4_tx=not_sampled` 表示缺独立的发送取证。换向前需要同一事务的发送和接收证据。两命令均只读本地文件。
+
+`audit_controller_open.py --livemic-label-use` 读取配套 SDK `demo_bmic_rx` 的 `liblivemic_service.a` 和 `libsle_service.a`。使用 `ar`、`llvm-objdump` 和固定哈希核对入站接纳、已连接组的 PHY 标签更新及零成员退出，输出 JSON 的 `livemic_label_use`。该选项只读取 SDK 文件，不连接或修改设备。实板原始命令、回执和 309 观测另用 `compare_native_parent.py` 重放。

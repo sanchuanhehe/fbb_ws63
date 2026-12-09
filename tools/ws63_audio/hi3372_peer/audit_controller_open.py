@@ -54,6 +54,7 @@ HOST_GROUP_RELOCATIONS = {
     0x84: ('RVC_JUMP', '.LBB4_10'),
 }
 LIVEMIC_SERVICE_PIN = '6e894cc8a4e9a2e2fbb5e81bce9880eef094f4a1effdca8eb2c50b14b411a49c'
+SLE_SERVICE_PIN = 'cb8a73d394ad5ac1887560516f8ca447db61ebcc5a8e4fbe4b14f8d4afd01e7d'
 ACB_OFFSET_SECTIONS = (
     ('bs_main_process', 'bs_local_sle_state_callback',
      '25d5e9a6f5e6e5c3f97155dea02f45b6018d8b86a3e04d3cbe42c834ad7a3561',
@@ -456,22 +457,20 @@ def audit_host_profile(root, profile):
                 object_sha256=sha(obj), **inspect_host_group_completion(code, disassembly))
 
 
-def audit_bmic_host_sections(root, sections):
+def audit_bmic_host_sections(root, sections, default_archive='libbth_gle.a'):
     variant, host_pin = HOST_PROFILES['bmic']
     base = root / 'headset/interim_binary/socmn2/libs/bluetooth/bth' / variant
-    service = base / 'liblivemic_service.a'
-    host = base / 'libbth_gle.a'
-    use_service = any(name.startswith('bs_') for name, *_ in sections)
-    archives = [(host, host_pin)]
-    if use_service:
-        archives.append((service, LIVEMIC_SERVICE_PIN))
-    for archive, digest in archives:
-        if sha(archive.read_bytes()) != digest:
+    archive_pins = {'libbth_gle.a': host_pin, 'liblivemic_service.a': LIVEMIC_SERVICE_PIN,
+                    'libsle_service.a': SLE_SERVICE_PIN}
+    archives = {name: base / ('liblivemic_service.a' if name.startswith('bs_') else default_archive)
+                for name, *_ in sections}
+    for archive in set(archives.values()):
+        if sha(archive.read_bytes()) != archive_pins[archive.name]:
             raise ValueError(f'expected pinned bmic archive: {archive}')
     records = []
     with tempfile.TemporaryDirectory(prefix='hi3372-host-offset-') as path:
         for name, symbol, digest, expected_relocs in sections:
-            archive = service if name.startswith('bs_') else host
+            archive = archives[name]
             obj = Path(path) / (name + '.c.obj')
             content = subprocess.check_output(['ar', 'p', archive, obj.name])
             obj.write_bytes(content)
@@ -532,6 +531,33 @@ def audit_livemic_acb_offset(root):
                 raw_offset_by_max_connections={'at_most_2': 40, 'over_2': 80},
                 api='sle_set_acb_offset', scalar_bytes=4, parameter_selector=0x0105,
                 host_command_word=0xfc0b, parameter_bytes=6, sections=audit_bmic_host_sections(root, ACB_OFFSET_SECTIONS))
+
+
+def audit_livemic_label_use(root):
+    """Trace how this stock service uses acceptance and label update separately."""
+    sections = (
+        ('bs_rx_main_process', 'bs_rx_main_process', '8accb052f6c4739c2a863fa5c264550378863db25d2f326b90d21d1dc537c8ec',
+         ((0xcc, 'CALL', 'bs_try_autorate_change_phy'),)),
+        ('bs_rx_main_process', 'bs_try_autorate_change_phy',
+         '90042951aa48a53f49677683fb4d9a4255232f4378ed36e342f2721e143541b3',
+         ((0x4a, 'CALL', 'bs_autorate_phy_can_carry'), (0x56, 'CALL', 'bs_autorate_update_phy'))),
+        ('bs_autorate', 'bs_autorate_update_phy', '91ae46863115ac1b831256e71696a0d88a02b107f4f74e183a587fdb9b15c465',
+         ((0x10, 'CALL', 'subprocess_iso_get_manager_group_id'), (0x1a, 'CALL', 'remote_get_iso_connect_dev_num'),
+          (0x22, 'RVC_BRANCH', '.LBB20_12'), (0x62, 'CALL', 'subprocess_iso_get_manager_member_info_by_conn_id'),
+          (0xc4, 'CALL', 'subprocess_iso_phy_update_process'), (0xf2, 'CALL', 'bs_autorate_interrupt_finish'))),
+        ('subprocess_iso', 'subprocess_iso_phy_update_process',
+         'e5c1c0378167492f886f8ab2d071cd46ad123854a6b61d292d7171e2e2048c45',
+         ((0x12, 'CALL', 'sle_iso_update_member_label'),)),
+        ('subprocess_iso', 'sle_iso_connect_req_cbk', 'aec1498f4a0aaf71bb980ee2673961f82a0b541538ae80ca24ad3748eaf4140c',
+         ((0x28, 'CALL', 'sle_iso_connect_response'),)),
+    )
+    records = audit_bmic_host_sections(root, sections, default_archive='libsle_service.a')
+    return dict(scope='Static, pinned demo_bmic_rx service call sites',
+                update_caller='bs_autorate_update_phy', update_api='sle_iso_update_member_label',
+                zero_connected_branch=0x22, zero_connected_exit=0xf2,
+                accept_caller='sle_iso_connect_req_cbk', accept_api='sle_iso_connect_response',
+                archives={'liblivemic_service.a': LIVEMIC_SERVICE_PIN, 'libsle_service.a': SLE_SERVICE_PIN},
+                sections=records)
 
 
 def audit_bmic_acb_event_control(root, image):
@@ -1270,6 +1296,8 @@ def main():
                    help='audit the paired SDK Host completion functions with ar and llvm-objdump')
     p.add_argument('--livemic-acb-offset', action='store_true',
                    help='audit the stock RX role ACB offset setup and parameter packing')
+    p.add_argument('--livemic-label-use', action='store_true',
+                   help='verify the stock service call sites for member acceptance and PHY label update')
     p.add_argument('--bmic-acb-offset-dispatch', action='store_true',
                    help='audit the pinned bmic vendor descriptor and ACB offset action')
     p.add_argument('--bmic-acb-event-dispatch', action='store_true',
@@ -1291,6 +1319,8 @@ def main():
             report['host_group_completion'] = {name: audit_host_profile(args.sdk_root.resolve(), name) for name in names}
         if args.livemic_acb_offset:
             report['livemic_acb_offset'] = audit_livemic_acb_offset(args.sdk_root.resolve())
+        if args.livemic_label_use:
+            report['livemic_label_use'] = audit_livemic_label_use(args.sdk_root.resolve())
         if args.bmic_acb_offset_dispatch:
             bmic = Path(profiles['bmic']['image']).read_bytes()
             if sha(bmic) != HI3372_CONTROLLER_PIN:

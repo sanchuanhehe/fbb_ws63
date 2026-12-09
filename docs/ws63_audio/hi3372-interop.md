@@ -2121,3 +2121,23 @@ T/XS 10002-2025 V2.2.0 §7.2.19.1 图 90 与 §7.3.2.37 规定 G 发起标准同
 T/XS 10002 V2.2.0 §7.2.19.1／§7.3.2.37 规定标准建链和 `0x0022` 信令。T/XS 10003 V1.1.0 §8.10.3／§9.1.48–49 定义创建指令、请求与完成事件。T/XS 30003 V1.1.0 §8.2.4–7 分别描述数据通道关联、传输、停止与释放。随 SDK 的《Hi3372V100R001 星闪API 使用指南》§2.5.2.3 提供上层音频操作结果回复，未给出此私有入站组的 `0x2810` 状态转换。配套 TWS 1.1.10.152 发行说明也未给出相应入口。
 
 复用 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controller_open.py --include-xts --host-group-completion`，查看 `profiles.bmic.fixed_group_reuse`。审计 SHA-256 `428c14ea4721b500a3db3113c44cd19a5930eac7761d30e6adaac6a8e0098cad`。165 项 Python 用例通过，首轮夹具十六进制录入错误已修正，失败日志留档。组来源轮离线结果与已保存的原判读逐字节一致，退出 1。此次新增 SDK 构建、烧录、上板和 RF 均为零。恢复实板的条件是同一已鉴权入站成员具有原厂允许的应答路径，先核对原始状态、方格实际发送和 309 原生接收，再换向验证正常 OPEN、清退及正式双向 PCM。
+
+#### LiveMic 标签更新的实际调用条件
+
+以下静态证据来自方格所用 SDK 的 `demo_bmic_rx` 配套服务库。审计同时核对两个归档的 SHA-256、目标对象、函数节字节和调用重定位。
+
+| 原厂业务 | 核对结果 |
+|---|---|
+| 入站成员接纳 | `libsle_service.a` 的 `subprocess_iso.c.obj` 中，`sle_iso_connect_req_cbk+0x28` 调用 `sle_iso_connect_response()`。本轮方格原厂成员接纳、UP 与独立 `0x152` 读数仍按各自实板证据验收。 |
+| 已连接组的 PHY 更新 | `liblivemic_service.a` 的 `bs_rx_main_process+0xcc` 调用 `bs_try_autorate_change_phy()`，该函数 `+0x56` 进入 `bs_autorate_update_phy()`。后者先取组号及已连接成员数，`+0x22` 在成员数为零时转至 `+0xf2` 结束调整。有成员时按连接找组成员，`+0xc4` 调用 `subprocess_iso_phy_update_process()`，其 `+0x12` 尾调用 `sle_iso_update_member_label()`。装机 bmic Host 的 IOB 分支将这项调用下交为 `0x2810`。 |
+
+这条原厂应用路径解释了 `0x2810` 在已连接组里的用途。结合组来源的实板拒绝和签名 Controller 对来源 1、3 的校验，当前没有证据表明该入口能对方格 T 的这条入站成员事务发出 B4。若要保持 309 G／方格 T 及 B4 优先的验收顺序，需要支持该入站路径的配套签名 Controller／Host，或原厂确认可用于同一入站组和成员的合法入口。已连接组上的 PHY 更新仍有独立的命令状态和实际收发门槛。
+
+| 阶段 | 本次复核结论 |
+|---|---|
+| 方格 Host 下交、安装与整区读回 | 通过，沿用候选 `19c38e8b`。方格 `[0x2d000,0x14b000)` 为 1,171,456 B，读回 SHA-256 `198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0`。309 `[0x230000,0x3bc000)` 为 1,622,016 B，读回 SHA-256 `fb8e480bf541672c271ef0c3da91a0194053615d0834f0a6594bb9971925bfc3`。 |
+| 同一已鉴权事务的命令状态 | 失败。两份原试验重放均读到命令正文 `01 00 01 a2 00`、Controller 回执 `10 28 01 0b`。组来源轮的原始停点在 `0x51c86`，读到来源 1、比较值 3。拒绝先于该次命令的成员状态读取。 |
+| B4 发送与接收 | 309 实板的匹配 B4 为零，记录无溢出。方格实际发送点未独立采样，证据不足。 |
+| 换向 OPEN、清退及 320 B／10 ms 双向正式 PCM | 未执行，等待真实 B4 的前置条件成立。 |
+
+复现使用 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controller_open.py --include-xts --host-group-completion --livemic-label-use`，查看 `livemic_label_use`。输出 SHA-256 为 `ec03ea4bf55a5cdd6afb8f5f3a07624e0ed73e0c2ee4cb866ac3ea34cd1c566b`。`compare_native_parent.py` 重放 `hi3372-vendor-b4-response-20261208` 与 `hi3372-vendor-b4-label-origin-window-20261209`，两次退出均为 1，判定 `responder_controller_rejected`。保存目录 `artifacts/ws63-audio/hi3372-b4-stock-label-use-20261209/` 包含原试验三份清单的 192 项哈希校验、JSON 和 166 项主机测试结果。新增 SDK 构建、烧录、复位、实板轮次、媒体源时长和 IQ 均为零。

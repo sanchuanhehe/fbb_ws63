@@ -21,6 +21,24 @@ class ImageFixture:
 
 
 class ControllerOpenAuditTest(unittest.TestCase):
+    def test_pinned_livemic_label_update_uses_connected_group_and_separate_accept_api(self):
+        variant, _ = audit.HOST_PROFILES['bmic']
+        base = audit.SDK / 'headset/interim_binary/socmn2/libs/bluetooth/bth' / variant
+        for name, digest in (('libsle_service.a', audit.SLE_SERVICE_PIN),
+                             ('liblivemic_service.a', audit.LIVEMIC_SERVICE_PIN)):
+            path = base / name
+            if not path.is_file() or audit.sha(path.read_bytes()) != digest:
+                self.skipTest('pinned bmic service archive unavailable')
+        report = audit.audit_livemic_label_use(audit.SDK)
+        self.assertEqual((report['zero_connected_branch'], report['zero_connected_exit']), (0x22, 0xf2))
+        update, accept = report['sections'][-2:]
+        self.assertEqual(update['relocations'], ((0x12, 'CALL', 'sle_iso_update_member_label'),))
+        self.assertEqual(accept['relocations'], ((0x28, 'CALL', 'sle_iso_connect_response'),))
+        self.assertEqual(update['archive'], str(base / 'libsle_service.a'))
+        with patch.object(audit, 'SLE_SERVICE_PIN', '0' * 64):
+            with self.assertRaisesRegex(ValueError, 'expected pinned bmic archive'):
+                audit.audit_livemic_label_use(audit.SDK)
+
     def test_bmic_incoming_initialization_only_produces_rejected_origins(self):
         sdk, variant, pin, _ = audit.PROFILES['bmic']
         path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
