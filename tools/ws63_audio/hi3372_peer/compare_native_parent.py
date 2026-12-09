@@ -677,22 +677,22 @@ def inspect_label_response(uart, station, b2, incoming, command, journal):
     return result
 
 
-def inspect_label_status_trace(trace, response, boundaries=None):
+def inspect_label_status_trace(trace,response,boundaries=None,*,primary='51f86',stage=None,alternate_pc='52066'):
     lines = trace.decode(errors='replace').splitlines()
     matches = [line for line in lines if line.startswith('LABEL_STATUS pc=')]
     armed = [line for line in lines if line.startswith('OFFSET_TRACE alternate=')]
-    stage = 'label-status-window' if boundaries is not None else 'label-status'
-    arm = [line for line in lines if re.fullmatch(r'LABEL_STATUS armed=0x51f86(?: host_unix_ms=\d+)?',line)]
+    stage = stage or ('label-status-window' if boundaries is not None else 'label-status')
+    arm = [line for line in lines if re.fullmatch(rf'LABEL_STATUS armed=0x{primary}(?: host_unix_ms=\d+)?',line)]
     if (lines.count(f'PEER_STAGE_OK={stage}-boot-trace') != 1 or
             lines.count('OFFSET_TRACE cleanup=running') != 1 or
             len(arm) != 1 or len(armed) != 1):
         return dict(confirmed=False,outcome='debug_observation_unverified')
-    alternate = re.fullmatch(r'OFFSET_TRACE alternate=0x52066 index=\d+',armed[0]) is not None
+    alternate = re.fullmatch(rf'OFFSET_TRACE alternate=0x{alternate_pc} index=\d+',armed[0]) is not None
     result = dict(alternate_armed=alternate)
     if boundaries is not None:
         result['parent_uart_boundaries'] = boundaries
         end = [item for line in lines if (item := re.fullmatch(r'LABEL_STATUS ended host_unix_ms=(\d+) retire=([01])',line))]
-        start = re.fullmatch(r'LABEL_STATUS armed=0x51f86 host_unix_ms=(\d+)',arm[0])
+        start = re.fullmatch(rf'LABEL_STATUS armed=0x{primary} host_unix_ms=(\d+)',arm[0])
         result['covered_configure_to_retired_host_markers'] = bool(
             start and len(end)==1 and end[0][2]=='1' and 'configured' in boundaries and 'disconnected' in boundaries and
             int(start[1])*10**6<=boundaries['configured']['host_unix_ns']<=boundaries['disconnected']['host_unix_ns']<
@@ -703,7 +703,7 @@ def inspect_label_status_trace(trace, response, boundaries=None):
         raise ValueError('multiple stock label status witnesses')
     witness = re.fullmatch(r'LABEL_STATUS pc=0x(51f86|52066) status=(\d+) '
                            r'raw_request=([0-9a-f]{12}) read_ms=(\d+)',matches[0])
-    if not witness or (witness[1]=='52066' and not alternate):
+    if not witness or (witness[1]!=primary and not (witness[1]==alternate_pc and alternate)):
         raise ValueError('invalid stock label status witness')
     raw = bytes.fromhex(witness[3])
     dli = (raw[:3]+raw[4:]).hex()
@@ -716,6 +716,71 @@ def inspect_label_status_trace(trace, response, boundaries=None):
     return dict(result,confirmed=confirmed,outcome=source if confirmed else 'status_identity_mismatch',
                 pc='0x'+witness[1],status=int(witness[2]),raw_request=raw.hex(),
                 read_ms=int(witness[4]))
+
+
+def inspect_label_validator_trace(trace, response, incoming):
+    lines = trace.decode(errors='replace').splitlines()
+    if (lines.count('PEER_STAGE_OK=label-validator-window-boot-trace') != 1 or
+            lines.count('OFFSET_TRACE cleanup=running') != 1):
+        return dict(confirmed=False,outcome='validator_probe_incomplete')
+    result = dict(confirmed=False,outcome='selected_member_unobserved')
+    rows = [row for row in lines if row.startswith('LABEL_VALIDATOR pc=0x51cac ')]
+    if len(rows)!=1:
+        if not rows:
+            returned = inspect_label_status_trace(trace,response,primary='51cac',
+                                                  stage='label-validator-window',alternate_pc='51f86')
+            if returned['confirmed'] and returned['status']==11:
+                return dict(returned,outcome='rejected_before_selected_member')
+        return result
+    row = re.fullmatch(r'LABEL_VALIDATOR pc=0x51cac raw_request=([0-9a-f]{12}) state=([0-9a-f]{4}) '
+                       r'parent_member=([0-9a-f]{8}) updated=([0-9a-f]{2}) read_ms=(\d+)',rows[0])
+    if not row:
+        raise ValueError('invalid selected member record')
+    raw, state, ids, updated = map(bytes.fromhex,row.groups()[:4])
+    parent = int.from_bytes(ids[:2],'little')
+    handle = int.from_bytes(ids[2:],'little')+0xa0
+    state = int.from_bytes(state,'little')
+    sent = [item['prefix'] for item in response['journal'].get('entries',[])
+            if item['stage']=='send' and item['opcode']==0x2810]
+    matched = (response['command_submitted'] and (parent,handle)==(incoming['conn'],incoming['standard_handle']) and
+               int.from_bytes(raw[4:],'little')==handle and sent==[(raw[:3]+raw[4:]).hex()])
+    rejected = any(item['event_type']==1 and item['status']==11 for item in response.get('controller_events',[]))
+    result.update(raw_request=raw.hex(),state=state,parent=parent,handle=handle,updated=updated[0],
+                  matched=matched,read_ms=int(row[5]),validator_rejected=rejected)
+    if not matched or not rejected:
+        return dict(result,outcome='validator_identity_or_status_unverified')
+    if updated[0] or state!=0x152:
+        return dict(result,confirmed=True,outcome='member_already_updated' if updated[0] else 'member_state_not_ready')
+    values = [entry[1] for item in lines if (entry := re.fullmatch(r'LABEL_VALIDATOR pc=0x51cc2 second_lookup=([01])',item))]
+    result['second_lookup'] = int(values[0]) if len(values)==1 else None
+    if values==['0']:
+        return dict(result,confirmed=True,outcome='second_identity_lookup_rejected')
+    return dict(result,outcome='later_validator_condition_unverified')
+
+
+def inspect_label_origin_trace(trace,response):
+    lines = trace.decode(errors='replace').splitlines()
+    if (lines.count('PEER_STAGE_OK=label-origin-window-boot-trace')!=1 or
+            lines.count('OFFSET_TRACE cleanup=running')!=1):
+        return dict(confirmed=False,outcome='origin_probe_incomplete')
+    rows = [line for line in lines if line.startswith('LABEL_ORIGIN pc=')]
+    if len(rows)!=1:
+        return dict(confirmed=False,outcome='origin_operand_unobserved')
+    witness = re.fullmatch(r'LABEL_ORIGIN pc=0x51c86 raw_request=([0-9a-f]{12}) '
+                           r'entry=([0-9a-f]{10}) compare=(\d+) read_ms=(\d+)',rows[0])
+    if not witness:
+        raise ValueError('invalid group origin witness')
+    raw, group = map(bytes.fromhex,witness.groups()[:2])
+    compare = int(witness[3])
+    sent = [entry['prefix'] for entry in response['journal'].get('entries',[])
+            if entry['stage']=='send' and entry['opcode']==0x2810]
+    status_11 = any(item['event_type']==1 and item['status']==11 for item in response.get('controller_events',[]))
+    matches = (response['command_submitted'] and sent==[(raw[:3]+raw[4:]).hex()] and
+               (raw[0],raw[2])==(group[0],group[4]) and compare==(group[2]|2))
+    rejected = matches and status_11 and compare==3
+    return dict(confirmed=rejected,outcome='remote_group_origin_rejected' if rejected else 'origin_rejection_unverified',
+                raw_request=raw.hex(),group_entry=group.hex(),origin=group[2],member_count=group[4],
+                compare=compare,read_ms=int(witness[4]))
 
 
 def review_incoming(trial, plan):
@@ -829,17 +894,22 @@ def review_incoming(trial, plan):
                     response = result['label_response'] = inspect_label_response(
                         uart,station,b2,incoming,command,journal)
                     probe = plan.get('label_gate_probe')
-                    if probe in ('status','status-window'):
+                    if probe in ('status','status-window','validator-window','origin-window'):
                         trace = (fangge/f'label-{probe}-boot-trace.log').read_bytes()
                         if observation.get('label_gate_trace_sha256') != sha(trace):
                             raise ValueError('label status trace differs from its capture receipt')
                         boundaries = None
-                        if probe == 'status-window':
+                        if probe != 'status':
                             boundaries = json.loads((ws63/'label-status-boundaries.json').read_text())
                             offsets = label_status_boundaries(raw,receipt['reset_boundary']['offset'])
                             if offsets != {key: value['uart_offset'] for key,value in boundaries.items()}:
                                 raise ValueError('label status boundaries do not match original UART bytes')
-                        response['controller_status_call'] = inspect_label_status_trace(trace,response,boundaries)
+                        if probe=='validator-window':
+                            response['validator_trace'] = inspect_label_validator_trace(trace,response,incoming)
+                        elif probe=='origin-window':
+                            response['origin_trace'] = inspect_label_origin_trace(trace,response)
+                        else:
+                            response['controller_status_call'] = inspect_label_status_trace(trace,response,boundaries)
                     result['member_readiness']['update_label_issued'] = response['command_submitted']
                     if b2['confirmed']:
                         result['outcome'],result['confirmed'] = response['outcome'],response['confirmed']

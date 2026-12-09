@@ -128,8 +128,8 @@ class ControllerOpenAuditTest(unittest.TestCase):
         self.assertEqual(report['label_update']['requires_selected_member_state'], 0x152)
         self.assertEqual(report['label_update']['fallback_raw_status'], 11)
         gate = report['label_update']['gate']
-        self.assertEqual(gate['eligible_group_types'], [1, 3])
-        self.assertNotIn(gate['local_fixed_group_type'], gate['eligible_group_types'])
+        self.assertEqual(gate['rejected_group_types'], [1, 3])
+        self.assertNotIn(gate['local_fixed_group_type'], gate['rejected_group_types'])
         self.assertEqual(gate['requires_active_parent_state'], 0x4b)
         self.assertEqual(report['initiator_instant']['zero_operand_state'], 0x152)
         self.assertEqual(report['initiator_instant']['nonzero_operand_schedule'], 0x54b9e)

@@ -675,6 +675,23 @@ def inspect_bmic_vendor_precursor(image, send_rom):
                 b2_group_offset=3, b2_label_offset=4, b2_member_slot_offset=5)
 
 
+def inspect_label_group_origin(image, group):
+    actions = {row['actions']['0x12810'] for row in group['states'] if '0x12810' in row['actions']}
+    if len(actions)!=1:
+        raise ValueError('unverified stock label update action')
+    action, = actions
+    # The compressed call at action+0x1e reaches action-0x2f8 in all
+    # three pinned profiles. Check the whole group portion of that callee.
+    validator = action-0x2f8
+    if (image.read(action+0x1e,8)!=bytes.fromhex('ed312a844e85a285') or
+            image.read(validator+4,4) not in (bytes.fromhex('08216521'),bytes.fromhex('0821dd21')) or
+            image.read(validator+8,34)!=bytes.fromhex(
+                '19cd8345850291c930206398c50003456502136525000b1305032d45209b3d45209b')):
+        raise ValueError('unverified stock label origin gate')
+    return dict(action=action,validator=validator,branch=validator+0x1e,group_type_offset=38,
+                group_member_count_offset=40,rejected_group_types=[1,3],raw_status=11)
+
+
 def inspect_bmic_vendor_response_states(image, symbols, group):
     """Separate the long B2 accept state from the group label-update gate."""
     witnesses = {
@@ -773,8 +790,10 @@ def inspect_bmic_vendor_response_states(image, symbols, group):
         label_update=dict(group_actions=label_actions, requires_selected_member_state=0x152,
                           state_check=0x51cb2, fallback_action=0x52060, fallback_raw_status=11,
                           b4_message=0x40165, b4_dispatch=0x6aa28,
+                          # 0x51c86 makes the non-equal branch to 0x51c92.
+                          # Equality falls through to the return of status 11.
                           gate=dict(group_type_offset=38, local_fixed_group_type=0,
-                                    eligible_group_types=[1, 3], group_member_count_offset=40,
+                                    rejected_group_types=[1, 3], group_member_count_offset=40,
                                     remote_group_type_store=0x53a66,
                                     requires_active_parent_state=0x4b, update_flag_offset=1282,
                                     member_slot_count_offset=1269, member_slot_identity_offset=52,
@@ -1096,7 +1115,8 @@ def audit_profile(root, profile):
     group = inspect_group(image, *GROUP_SITES[profile])
     result = dict(image=str(firmware), image_sha256=image_hash, rom_symbols=str(rom_symbols),
                   rom_symbols_sha256=symbols_hash, feature_data_candidate=feature_data, unknown_opcode_filter=unknown,
-                  iso_group=group, **inspect_tables(image, tables))
+                  iso_group=group,label_group_origin=inspect_label_group_origin(image,group),
+                  **inspect_tables(image,tables))
     if profile == 'bmic':
         result['hci_ingress'] = inspect_bmic_hci_ingress(image, group)
         result['vendor_tx_boundaries'] = inspect_bmic_vendor_tx_boundaries(image, symbols)

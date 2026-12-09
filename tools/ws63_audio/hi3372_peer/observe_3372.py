@@ -387,6 +387,8 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
                  'label-gate-boot-trace': 'label-gate-boot-trace.log',
                  'label-status-boot-trace': 'label-status-boot-trace.log',
                  'label-status-window-boot-trace': 'label-status-window-boot-trace.log',
+                 'label-validator-window-boot-trace': 'label-validator-window-boot-trace.log',
+                 'label-origin-window-boot-trace': 'label-origin-window-boot-trace.log',
                  'retired': 'records.log', 'offset-ipc': 'records.log'}[stage]
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
@@ -919,7 +921,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                 (plan.get('rounds'),plan.get('retry'),plan.get('source_seconds'),plan.get('rf_samples')) != (1,0,0,0)):
             raise ValueError('member readiness requires the pinned one-round long B2 control pair')
         label_probe = plan.get('label_gate_probe', 'identity')
-        if label_probe not in ('identity', 'status', 'status-window') or (label_probe!='identity' and not label_gate_trace):
+        if (label_probe not in ('identity','status','status-window','validator-window','origin-window') or
+                (label_probe!='identity' and not label_gate_trace)):
             raise ValueError('label gate probe must match the frozen trace')
     if vendor_b0_t:
         plan = json.loads((trial/'plan.json').read_text())

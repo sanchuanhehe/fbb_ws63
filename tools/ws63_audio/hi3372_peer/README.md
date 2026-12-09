@@ -753,3 +753,5 @@ PYTHONPATH=tools/ws63_audio python3 "$p/compare_native_parent.py" <试验目录>
 如需明辨原厂标签拒绝分支，已读回的回应版接受冻结计划 `label_gate_trace` 和观察器 `--trace-label-gate`。它复位两板一次，在 `0x51cba` 单点读取同一原厂命令及已选成员，不修改 Flash 和报文。若 AP2 不可访问，保留原始失败并确认设备恢复，单侧记录不可当作无命中证明。
 
 冻结计划可设置 `label_gate_probe=status-window`，在已知正常校验和备用动作的两处状态回传点取证。第二个触发器需可选且未占用。配套 309 观察器增加 `--label-status-parent-window`，记录同父链的 UART 配置和断开位置，定点最迟在 12 秒退场。构建和离线复核只操作本机文件，实板观察复位两板并可能短暂停方格蓝牙核。日志保留触发器恢复和状态原始字节。
+
+同一观察入口的 `validator-window` 和 `origin-window` 分别观察已选成员与组来源条件，继续使用已安装回应版和 309 UART 边界选项。原厂镜像审计使用 `audit_controller_open.py --include-xts`，输出各固定镜像 `label_group_origin` 中的组字段偏移、分支地址、拒绝来源和原始状态。

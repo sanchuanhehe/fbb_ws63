@@ -47,12 +47,13 @@ proc stock_label_gate {} {
         $body $state $ids [expr {[clock milliseconds] - $halted}]]
 }
 
-proc stock_label_status {parent_window} {
-    offset_trigger 0x51f86
+proc stock_label_status {parent_window {validator_probe 0}} {
+    set primary [lindex {0x51f86 0x51cac 0x51c86} $validator_probe]
+    offset_trigger $primary
     offset_resume 1
     if {$parent_window} {
         set armed [clock milliseconds]
-        echo "LABEL_STATUS armed=0x51f86 host_unix_ms=$armed"
+        echo [format "LABEL_STATUS armed=0x%x host_unix_ms=%s" $primary $armed]
         set retire [file join [file dirname $::env(READOUT)] observe label-status-parent-retired.json]
         while {1} {
             set state [offset_ap2_read 0x44]
@@ -75,6 +76,45 @@ proc stock_label_status {parent_window} {
     }
     set halted [clock milliseconds]
     set pc [offset_csr 0x7b1]
+    if {$validator_probe==2 && $pc==0x51c86} {
+        set compare [offset_gpr 10]
+        set request [offset_gpr 8]
+        b0_pointer $request 6
+        set body [offset_memory $request 6]
+        set groups [offset_memory 0x12004 8]
+        foreach {start end} {0 7 8 15} {
+            set group [b0_parent_word [string range $groups $start $end]]
+            if {$group==0} {continue}
+            b0_pointer $group 41
+            set entry [offset_memory [expr {$group+36}] 5]
+            if {[string range $entry 0 1] ne [string range $body 0 1]} {continue}
+            echo [format "LABEL_ORIGIN pc=0x51c86 raw_request=%s entry=%s compare=%u read_ms=%u" \
+                $body $entry $compare [expr {[clock milliseconds]-$halted}]]
+            return
+        }
+        error "selected label group missing from stock table"
+    }
+    if {$validator_probe==1 && $pc == 0x51cac} {
+        set request [offset_gpr 9]
+        set member [offset_gpr 19]
+        b0_pointer $request 6
+        b0_pointer $member 1284
+        set body [offset_memory $request 6]
+        set state [offset_memory [expr {$member+18}] 2]
+        set parent [offset_memory [expr {$member+1276}] 4]
+        set flag [offset_memory [expr {$member+1282}] 1]
+        echo [format "LABEL_VALIDATOR pc=0x51cac raw_request=%s state=%s parent_member=%s updated=%s read_ms=%u" \
+            $body $state $parent $flag [expr {[clock milliseconds]-$halted}]]
+        if {$state ne "5201" || $flag ne "00"} {return}
+        offset_trigger 0x51cc2
+        offset_resume 1
+        offset_wait_hart 0x200 500
+        set pc [offset_csr 0x7b1]
+        if {$pc == 0x51cc2} {
+            echo [format "LABEL_VALIDATOR pc=0x51cc2 second_lookup=%u" [offset_gpr 10]]
+            return
+        }
+    }
     if {$pc != 0x51f86 && $pc != 0x52066} {
         error "unexpected label status stop: $pc"
     }
@@ -90,7 +130,9 @@ proc stock_label_gate_boot_trace {{status_probe 0}} {
     set result [hi3372_chip_reset run]
     if {![dict get $result request_sent]} {error "PMU reset not sent"}
     adapter speed 1000
-    if {$status_probe} {
+    if {$status_probe>=3} {
+        set rc [catch {offset_with_trigger {stock_label_status 1 [expr {$status_probe-2}]} 0x51f86} detail]
+    } elseif {$status_probe} {
         set rc [catch {offset_with_trigger {stock_label_status [expr {$status_probe==2}]} 0x52066} detail]
     } else {
         set rc [catch {offset_with_trigger {stock_label_gate}} detail]

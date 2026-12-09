@@ -5,7 +5,8 @@ from unittest.mock import patch
 from compare_native_parent import (configuration_receipt, controller_ingress, fixed_group_opcode, inspect_auth, inspect_controller,
                                    inspect_fangge_b0_trace, inspect_incoming_label,
                                    inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open,
-                                   inspect_label_response, inspect_label_status_trace, inspect_member_readiness,
+                                   inspect_label_origin_trace, inspect_label_response, inspect_label_status_trace,
+                                   inspect_member_readiness,
                                    inspect_member_ready_trace, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0,
                                    inspect_reverse_vendor_b2, inspect_vendor_context,
@@ -22,6 +23,16 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestNativeParent(unittest.TestCase):
+    def test_label_origin_requires_group_and_acknowledged_request(self):
+        response = dict(command_submitted=True,controller_events=[dict(event_type=1,status=11)],
+                        journal=dict(entries=[dict(stage='send',opcode=0x2810,prefix='010001a200')]))
+        trace = (b'LABEL_ORIGIN pc=0x51c86 raw_request=01000100a200 entry=0100010001 compare=3 read_ms=136\n'
+                 b'OFFSET_TRACE cleanup=running\nPEER_STAGE_OK=label-origin-window-boot-trace\n')
+        self.assertTrue(inspect_label_origin_trace(trace,response)['confirmed'])
+        for old,new in ((b'0100010001',b'0200010001'),(b'compare=3',b'compare=2'),
+                        (b'01000100a200',b'01000100a300'),(b'cleanup=running',b'cleanup=unknown')):
+            self.assertFalse(inspect_label_origin_trace(trace.replace(old,new),response)['confirmed'])
+
     def test_label_status_uses_same_request_and_real_armed_window(self):
         response = dict(command_submitted=True,controller_events=[dict(event_type=1,status=11)],
                         journal=dict(entries=[dict(stage='send',opcode=0x2810,prefix='010001a200')]))
