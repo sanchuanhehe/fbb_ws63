@@ -49,14 +49,15 @@ def entry_clock_checks(selected):
     return checks,expected
 
 
-def audit_selected(selected,provider=False,*,rx_only=False):
+def audit_selected(selected,provider=False,*,rx_only=False,split=False):
     if type(rx_only) is not bool or rx_only and provider:raise ValueError("explicit separate RX-only source required")
     if type(provider) is not bool:raise ValueError('explicit provider selection required')
     checks,expected=entry_clock_checks(selected)
     def body(n):return selected[n]['instructions']
     def sites(n,target):return _sites(body(n),target)
+    getter='ws63_native_llcp_rx_controller_clock' if split else 'ws63_native_llcp_controller_clock'
     if rx_only:
-        checks.update(rx_uses_copy=bool(sites('project_rx_owned','ws63_native_llcp_controller_clock')),
+        checks.update(rx_uses_copy=bool(sites('project_rx_owned',getter)),
             tx_retains_Host_clock=bool(sites('ws63_service_timing_submit','ws63_native_llcp_task_clock')),
             origin_still_uses_old_clock=bool(sites('ws63_service_timing_origin','ws63_native_llcp_task_clock')),
             RX_no_direct_host_latch_or_fallback=not any(o=='jalr' or re.search(r'<[^>]*(?:task_clock|clock_latch|clock_continue|dts_gle_read)[^>]*>',v) for _,o,v in body('project_rx_owned')))
@@ -73,7 +74,7 @@ def audit_selected(selected,provider=False,*,rx_only=False):
         for n in ('ws63_service_timing_submit','ws63_service_timing_project','controller_observe'):
             checks[n+'_no_direct_host_latch_or_fallback']=not any(o=='jalr' or re.search(
                 r'<[^>]*(?:task_clock|clock_latch|clock_continue|dts_gle_read)[^>]*>',v) for _,o,v in body(n))
-    for name in ('ws63_native_llcp_clock_observed','ws63_native_llcp_controller_clock'):
+    for name in ('ws63_native_llcp_clock_observed',getter):
         checks[name+'_no_direct_radio_alloc_callback_log']=not any(o=='jalr' or re.search(
             r'<[^>]*(?:dts_gle_read|clock_latch|printk|alloc|notify|callback)[^>]*>',v) for _,o,v in body(name))
     if not all(checks.values()):raise ValueError('native clock copy ABI witness failed: '+repr(checks))
@@ -81,19 +82,29 @@ def audit_selected(selected,provider=False,*,rx_only=False):
         expected_return_pc=expected,rom_clock=ROM_CLOCK,checks=checks,execute=provider or rx_only,full_acceptance=False)
 
 
-def linked_controller_clock(build,provider=False,*,rx_only=False):
+def linked_controller_clock(build,provider=False,*,rx_only=False,split=False):
     layout=image_layout(build)
     names=(NAMES[:4]+('project_rx_owned','ws63_service_timing_submit','ws63_service_timing_origin')) if rx_only else NAMES
+    if split:
+        if not rx_only:raise ValueError('split clock entry is RX-only')
+        names=tuple('ws63_native_llcp_rx_controller_clock' if n==NAMES[3] else n for n in names)
     selected=selected_functions(layout,(build/'linked.asm').read_text(),names)
-    result=audit_selected(selected,provider,rx_only=rx_only)
+    result=audit_selected(selected,provider,rx_only=rx_only,split=split)
     return dict(**result,elf_sha256=layout['elf_sha256'],selected=selected)
 
 
-def linked_last_good(build):
+def linked_last_good(build,*,split=False,strict_tx=False):
     """Sized actual ELF functions, not a claim of runtime eligibility/WCET."""
     layout=image_layout(build)
-    names=('retained_pair_consistent','ws63_native_llcp_controller_clock',
+    strict='ws63_native_llcp_controller_clock'
+    rx='ws63_native_llcp_rx_controller_clock' if split else strict
+    getter='controller_clock_read' if split else strict
+    names=('retained_pair_consistent',getter,
         'ws63_native_llcp_clock_observed','project_rx_owned','rx_retention_report','service_timing_report')
+    if split:names+=(rx,)
+    if strict_tx:
+        if not split:raise ValueError('strict TX audit requires separate clock entries')
+        names+=(strict,'tx_timeout_clock')
     actual={}
     for name in names:
         found=[f['name'] for f in layout['functions'] if re.fullmatch(re.escape(name)+r'(?:\.constprop\.\d+)?',f['name'])]
@@ -107,14 +118,27 @@ def linked_last_good(build):
             for m in [re.search(r'<([^>]+)>$',args)] if m}
     helper=edges('retained_pair_consistent')
     forbidden=re.compile(r'(?i)(?:clock|tcxo|osal|print|alloc|free|native|radio|hci|submit)')
-    checks=dict(task_getter_calls_continuity='retained_pair_consistent' in edges('ws63_native_llcp_controller_clock'),
+    checks=dict(task_getter_calls_continuity='retained_pair_consistent' in edges(getter),
         producer_never_calls_continuity='retained_pair_consistent' not in edges('ws63_native_llcp_clock_observed'),
         helper_has_no_external_work=not any(forbidden.search(n) for n in helper) and
             not any(op=='jalr' for _,op,_ in selected['retained_pair_consistent']['instructions']),
         cold_report_uses_print='osal_printk' in edges('rx_retention_report') and
             'rx_retention_report' in edges('service_timing_report'),
         hot_paths_never_print=all(not any('print' in n for n in edges(name)) for name in
-            ('ws63_native_llcp_controller_clock','ws63_native_llcp_clock_observed','project_rx_owned')))
+            (getter,'ws63_native_llcp_clock_observed','project_rx_owned')))
+    if split:
+        def mode(name,value):
+            code=selected[name]['instructions']
+            sites=_sites(code,actual[getter])
+            values={('li',f'a4,{value}'),('l.li',f'a4,{value}'),
+                    ('addi',f'a4,zero,{value}'),('li',f'a4,{value:#x}'),('l.li',f'a4,{value:#x}')}
+            if not value:values.add(('mv','a4,zero'))
+            return len(sites)==1 and len(code)>=2 and code[1][0]==sites[0] and code[0][1:] in values
+        checks.update(rx_uses_retention_entry=rx in edges('project_rx_owned') and strict not in edges('project_rx_owned'),
+                      rx_entry_selects_retained=mode(rx,1))
+        if strict_tx:
+            checks.update(tx_uses_strict_entry=strict in edges('tx_timeout_clock') and rx not in edges('tx_timeout_clock'),
+                          tx_entry_disallows_retained=mode(strict,0))
     if not all(checks.values()):raise ValueError('last-good actual instruction routes: '+repr(checks))
     return dict(checks=checks,selected=selected,elf_sha256=layout['elf_sha256'],
         scope='Actual instruction routes only. No calibrated error, eligibility, PCM, ISR WCET or RF proof.',full_acceptance=False)

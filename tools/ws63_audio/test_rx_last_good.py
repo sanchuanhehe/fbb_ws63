@@ -66,6 +66,24 @@ class LastGood(unittest.TestCase):
             with self.subTest(k=k),self.assertRaises(ValueError):periodic_body_profile(dict(a,**{k:v}))
         with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':dict(b,pcm_rx_last_good_version=0)})
 
+    def test_v2_can_be_local_to_one_receiver_with_strict_transmit(self):
+        from test_rx_wake_drain import build as drain_build
+        def manifest(node, version):
+            return dict(drain_build(node),pcm_idle_timeout_version=2,pcm_rx_wake_drain_version=4,
+                        pcm_source_timer_version=3,pcm_source_prepare_version=1,pcm_source_owner_version=1,
+                        pcm_source_slot_version=1,pcm_source_accounting_version=1,pcm_rx_pair_diag_version=1,
+                        pcm_rx_after_llcp_version=1,pcm_host_source_early_version=1,pcm_source_after_llcp_version=1,
+                        pcm_tx_clock_fallback_version=1,pcm_host_deadline_defer_version=1,
+                        pcm_rx_last_good_version=version)
+        old,new=manifest(1,0),manifest(2,2)
+        self.assertEqual(periodic_body_profile(new)['rx_last_good_version'],2)
+        periodic_body_capture_profile({'23121305':old,'23121301':new})
+        for k in ('pcm_host_deadline_defer_version','pcm_idle_timeout_version',
+                  'native_cancel_source_version','pcm_tx_clock_fallback_version'):
+            with self.subTest(k=k),self.assertRaises(ValueError):
+                periodic_body_profile(dict(new,**{k:0}))
+        self.assertTrue(observation(fixture(),7,version=3,pair_version=1,last_good_version=2)['retention']['exercised'])
+
     def test_explicit_cli_stops_before_any_build_or_device_io(self):
         import build_audio
         flags=json.loads((Path(__file__).parent/'configs/pcm-rx-pair-diag.json').read_text())['arguments']

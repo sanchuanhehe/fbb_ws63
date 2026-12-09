@@ -777,7 +777,7 @@ def ssap_handoff_link(assembly, *, pcm_session):
     return dict(version=2,fsm_post=post,scope='linked original TM/SSAP consumers and configured deferred repost',checks=checks)
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False,relay_source=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,source_owner=False,source_slot=False,source_timer=False,prepared_view=False,prepared_plan=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False,relay_source=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,source_owner=False,source_slot=False,source_timer=False,prepared_view=False,prepared_plan=False,rx_retention_entry=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     if type(source_slot) is not bool or source_slot and not source_owner:
         raise ValueError("typed source-slot requires the actual source owner")
@@ -1050,8 +1050,11 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
             ordinary_clock_uses_same_owner=('ws63_native_llcp_task_clock_observed','task_clock_owned'),
             RX_same_request_continuation=('task_clock_owned','ws63_native_clock_continue'))
     if type(rx_controller) is not bool or rx_controller and (not rx_clock_trace or rx_clock_budget):raise ValueError('typed RX Controller source requires its trace')
+    if type(rx_retention_entry) is not bool or rx_retention_entry and not rx_controller:
+        raise ValueError('separate RX retention entry requires RX-only clock source')
     if rx_controller:
-        edges['rx_captures_actual_task_bracket']=('project_rx_owned','ws63_native_llcp_controller_clock')
+        getter='ws63_native_llcp_rx_controller_clock' if rx_retention_entry else 'ws63_native_llcp_controller_clock'
+        edges['rx_captures_actual_task_bracket']=('project_rx_owned',getter)
     tx_sdu_map=service_tx_submit_link(disassembly,edges['channel_preserves_source_origin'][1],body_transport=body_transport,body_periodic=body_periodic,symbols=symbols,media_update=media_update and body_periodic,direct_shape=direct_shape,prepared_view=prepared_view,prepared_plan=prepared_plan)
     if source_timer:
         edges['deadline_cancels_native_timer']=('deadline_stop_locked','uapi_timer_stop')
@@ -1339,6 +1342,9 @@ def main():
     p.add_argument('--pcm-rx-clock-budget',action='store_true',help='explicit RX-only same pending request continuation within existing1000us sample bracket,4096 status polls plus final read; no TX/source/guard extension or SDU retry')
     a=p.parse_args()
     idle_timeout_version=(2 if a.pcm_source_timer else 1) if a.pcm_idle_timeout else 0
+    retention_composed=(a.pcm_rx_last_good and a.native_cancel_source and idle_timeout_version==2 and
+                        a.pcm_tx_clock_fallback and a.pcm_host_deadline_defer)
+    retention_version=2 if retention_composed else int(a.pcm_rx_last_good)
     if a.query_responder_passive_mtu and not a.query_responder:
         p.error('--query-responder-passive-mtu requires --query-responder')
     if a.query_source_config and not (a.query_responder_passive_mtu and a.service_config and
@@ -1383,21 +1389,21 @@ def main():
         if a.device_server_peer in ('000000000000','ffffffffffff',a.device_server_address or '026300000002'):
             p.error('--device-server-peer must identify a remote public device')
     if a.pcm_tx_clock_fallback and not (a.pcm_body_periodic and a.pcm_source_owner and a.pcm_rx_controller_clock and
-            not a.pcm_rx_last_good and not a.pcm_tx_controller_first):
-        p.error('--pcm-tx-clock-fallback requires the retained source owner and strict RX Controller copy')
+            (not a.pcm_rx_last_good or retention_composed) and not a.pcm_tx_controller_first):
+        p.error('--pcm-tx-clock-fallback requires the retained source owner and a strict TX Controller copy')
     if a.pcm_rx_controller_clock:
         if not (a.pcm_rx_clock_trace and a.pcm_body_psk4m) or a.pcm_rx_clock_budget or a.pcm_controller_clock_use:
             p.error('--pcm-rx-controller-clock requires traced PSK4M BODY and excludes other clock execution policies')
         a.pcm_controller_clock_capture=True
     if a.native_cancel_source and not (a.pcm_rx_controller_clock and a.pcm_prepared_tx_first and a.pcm_source_slack and
-            not any((a.pcm_rx_last_good,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_publish_atomic,
+            not any((a.pcm_rx_last_good and not retention_composed,a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_publish_atomic,
                      a.pcm_source_trace_defer,a.pcm_defer_source_arm))):
         p.error('--native-cancel-source requires isolated original source-slack/strict RX/prepared baseline')
     if a.native_cancel_source and idle_timeout_version==1 and not (
             a.pcm_normal_stop and a.native_event_source and a.pcm_tx_irq_cost and a.pcm_relay_source and a.pcm_post_phases):
         p.error('idle/CANCEL observation composition requires normal STOP/event source and exact source dispatch/arm scope')
     if a.pcm_rx_last_good and not (a.pcm_rx_controller_clock and a.pcm_prepared_tx_first and a.pcm_source_slack and
-            not any((a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_publish_atomic,a.pcm_idle_timeout,
+            not any((a.pcm_tx_controller_first,a.pcm_internal_handoff,a.pcm_publish_atomic,a.pcm_idle_timeout and not retention_composed,
                      a.pcm_source_trace_defer,a.pcm_defer_source_arm))):
         p.error('--pcm-rx-last-good requires isolated original source-slack/strict RX/prepared baseline')
     if a.pcm_rx_clock_budget and not a.pcm_rx_clock_trace:
@@ -1947,6 +1953,7 @@ def main():
     env['WS63_AUDIO_PCM_BODY_PERIODIC']=str(int(a.pcm_body_periodic))
     env['WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK']=str(int(a.pcm_rx_controller_clock))
     env['WS63_AUDIO_PCM_RX_LAST_GOOD']=str(int(a.pcm_rx_last_good))
+    env['WS63_AUDIO_PCM_RX_LAST_GOOD_COMPOSED']=str(int(retention_composed))
     env['WS63_AUDIO_NATIVE_CANCEL_SOURCE']=str(int(a.native_cancel_source))
     env['WS63_AUDIO_PCM_RX_CLOCK_BUDGET']=str(int(a.pcm_rx_clock_budget))
     env['WS63_AUDIO_PCM_RX_CLOCK_TRACE']=str(int(a.pcm_rx_clock_trace))
@@ -2549,7 +2556,8 @@ def main():
         (out/'cancel-source-link-audit.json').write_text(json.dumps(cancel_source_linked(disassembly,out),indent=2)+'\n')
     if a.pcm_rx_last_good:
         from controller_clock_evidence import linked_last_good
-        (out/'rx-last-good-link-audit.json').write_text(json.dumps(linked_last_good(out),indent=2)+'\n')
+        (out/'rx-last-good-link-audit.json').write_text(json.dumps(
+            linked_last_good(out,split=True,strict_tx=retention_composed),indent=2)+'\n')
     if a.iob_update_empty or a.iob_media_update:
         from update_install_evidence import linked as linked_update_install
         (out/'update-install-link-audit.json').write_text(json.dumps(linked_update_install(disassembly,
@@ -2604,7 +2612,9 @@ def main():
     if a.pcm_service_timing:
         if a.pcm_controller_clock_capture:
             from controller_clock_evidence import linked_controller_clock
-            (out/'controller-clock-link-audit.json').write_text(json.dumps(linked_controller_clock(out,a.pcm_controller_clock_use,rx_only=a.pcm_rx_controller_clock),indent=2)+'\n')
+            (out/'controller-clock-link-audit.json').write_text(json.dumps(
+                linked_controller_clock(out,a.pcm_controller_clock_use,rx_only=a.pcm_rx_controller_clock,
+                                        split=a.pcm_rx_last_good),indent=2)+'\n')
         from service_timing_evidence import linked_service_timing,linked_deferred_reporting
         from wake_budget_evidence import linked_wake_budget
         from audit_radio_math import linked_math,linked_periodic_math
@@ -2633,8 +2643,8 @@ def main():
             (out/'tx-clock-link-audit.json').write_text(json.dumps(linked(disassembly,out),indent=2)+'\n')
         if a.pcm_tx_clock_fallback:
             from tx_clock_evidence import linked_timeout
-            (out/'tx-timeout-clock-link-audit.json').write_text(json.dumps(linked_timeout(disassembly,out),indent=2)+'\n')
-        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update,retirement_join=True,receipt=True,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget,rx_controller=a.pcm_rx_controller_clock,direct_shape=True,prepared_view=a.pcm_body_periodic,prepared_plan=a.pcm_body_periodic,opening_reuse=True),indent=2)+'\n')
+            (out/'tx-timeout-clock-link-audit.json').write_text(json.dumps(linked_timeout(disassembly,out,split=retention_composed),indent=2)+'\n')
+        (out/'service-timing-link-audit.json').write_text(json.dumps(linked_service_timing(disassembly,a.pcm_source_budget,True,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,radio_anchor=True,media_update=a.iob_media_update,retirement_join=True,receipt=True,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget,rx_controller=a.pcm_rx_controller_clock,rx_retention_entry=a.pcm_rx_last_good,direct_shape=True,prepared_view=a.pcm_body_periodic,prepared_plan=a.pcm_body_periodic,opening_reuse=True),indent=2)+'\n')
         from service_timing_evidence import linked_tx_flush
         (out/'tx-flush-link-audit.json').write_text(json.dumps(linked_tx_flush(disassembly,out,a.pcm_tx_only_flush),indent=2)+'\n')
         if a.pcm_late_complete:
@@ -2830,7 +2840,7 @@ def main():
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         if not a.device_discovery and not a.peer_discovery:
-            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,relay_source=a.pcm_relay_source,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget,rx_controller=a.pcm_rx_controller_clock,direct_shape=True,source_owner=a.pcm_source_owner,source_slot=a.pcm_source_owner,source_timer=a.pcm_source_timer,prepared_view=a.pcm_body_periodic,prepared_plan=a.pcm_body_periodic),indent=2)+'\n')
+            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,relay_source=a.pcm_relay_source,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget,rx_controller=a.pcm_rx_controller_clock,rx_retention_entry=a.pcm_rx_last_good,direct_shape=True,source_owner=a.pcm_source_owner,source_slot=a.pcm_source_owner,source_timer=a.pcm_source_timer,prepared_view=a.pcm_body_periodic,prepared_plan=a.pcm_body_periodic),indent=2)+'\n')
         if a.pcm_baseline_journal or a.pcm_body_periodic:
             journal_audit='body-periodic-control-journal-link-audit.json' if a.pcm_body_periodic else 'baseline-journal-link-audit.json'
             (out/journal_audit).write_text(json.dumps(baseline_journal_link(disassembly,body_periodic=a.pcm_body_periodic),indent=2)+'\n')
@@ -3106,7 +3116,7 @@ def main():
         'pcm_rx_controller_clock_version':int(a.pcm_rx_controller_clock),
         'pcm_rx_controller_capture_version':int(a.pcm_rx_controller_clock),
         'pcm_rx_pair_diag_version':int(a.pcm_rx_controller_clock),
-        'pcm_rx_last_good_version':int(a.pcm_rx_last_good),
+        'pcm_rx_last_good_version':retention_version,
         'pcm_rx_clock_trace_version':(3 if a.pcm_rx_controller_clock else 2 if a.pcm_rx_clock_budget else 1) if a.pcm_rx_clock_trace else 0,
         'pcm_rx_clock_budget_version':int(a.pcm_rx_clock_budget),
         'pcm_body_psk4m_version':int(a.pcm_body_psk4m),

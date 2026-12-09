@@ -41,7 +41,7 @@ typedef struct {
 } ws63_tx_clock_route;
 #endif
 #ifdef WS63_AUDIO_PCM_TX_CLOCK_FALLBACK
-#if !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK) || !defined(WS63_AUDIO_PCM_BODY_PSK4M) || defined(WS63_AUDIO_PCM_TX_CONTROLLER_FIRST) || defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE) || defined(WS63_AUDIO_PCM_RX_LAST_GOOD)
+#if !defined(WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK) || !defined(WS63_AUDIO_PCM_BODY_PSK4M) || defined(WS63_AUDIO_PCM_TX_CONTROLLER_FIRST) || defined(WS63_AUDIO_PCM_CLOCK_CAPTURE) || defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE)
 #error TX timeout fallback requires the strict current Controller copy and the original task clock as first provider
 #endif
 typedef struct {

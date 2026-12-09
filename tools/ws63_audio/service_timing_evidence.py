@@ -503,7 +503,7 @@ def runtime_time_observation(data,parent,generation):
         exercised=exercised,observation_pass=bool(exercised and s['clock_errors']==c['invalid']==0),full_acceptance=False)
 
 
-def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,prepared_view=False,opening_reuse=False,prepared_plan=False):
+def linked_service_timing(assembly,source_budget=False,projected_context=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,radio_anchor=False,*,media_update=False,retirement_join=False,receipt=False,body_periodic=False,symbols=None,ready_project=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,prepared_view=False,opening_reuse=False,prepared_plan=False,rx_retention_entry=False):
     if type(direct_shape) is not bool:raise ValueError("typed direct shape selection required")
     if type(prepared_view) is not bool or prepared_view and not body_periodic:
         raise ValueError('prepared view requires timed periodic BODY selection')
@@ -536,6 +536,8 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
         'query_owned_pool':'ws63_service_channel_next_delivery audio_periodic_next_delivery'}
     if any(type(v) is not bool for v in (source_budget,projected_context,receive_budget,clock_capture,clock_deadline,clock_provider,late_complete,radio_anchor,media_update,retirement_join,receipt,body_periodic,ready_project,rx_clock_trace,rx_clock_budget,rx_controller)):
         raise ValueError('explicit source budget/projection selections required')
+    if type(rx_retention_entry) is not bool or rx_retention_entry and not rx_controller:
+        raise ValueError('separate RX retention entry requires RX-only clock source')
     if rx_controller and (not rx_clock_trace or rx_clock_budget or clock_provider):raise ValueError('RX-only source requires its trace, excludes other clock owners')
     if media_update:
         required['owned_submit']='ws63_service_channel_submit_origin ws63_service_update_submit'
@@ -632,7 +634,8 @@ def linked_service_timing(assembly,source_budget=False,projected_context=False,r
             ordinary_latch_wrapper='ws63_native_clock_latch ws63_native_clock_latch_observed')
         if rx_controller:
             if rx_clock_budget:raise ValueError('RX Controller cannot continue a Host request')
-            required['rx_actual_clock']='project_rx_owned ws63_native_llcp_controller_clock'
+            required['rx_actual_clock']='project_rx_owned '+('ws63_native_llcp_rx_controller_clock' if rx_retention_entry
+                                                            else 'ws63_native_llcp_controller_clock')
             required.pop('bounded_observed_clock')
             required['quiet_RX_point']='rx_clock_report rx_clock_point'
         if rx_clock_budget:

@@ -5,7 +5,7 @@ from secure_pcm_evidence import _row
 def observation(data,parent,*,version=1,pair_version=0,last_good_version=0):
     if type(version) is not int or version not in (1,2,3):raise ValueError("typed RX clock trace revision1/2/3 required")
     if type(pair_version) is not int or pair_version not in (0,1) or pair_version and version!=3:raise ValueError('typed raw pair diagnostic requires RX trace3')
-    if type(last_good_version) is not int or last_good_version not in (0,1) or last_good_version and (version!=3 or pair_version!=1):raise ValueError('last-good requires explicit RX3/pair1')
+    if type(last_good_version) is not int or last_good_version not in (0,1,2) or last_good_version and (version!=3 or pair_version!=1):raise ValueError('last-good requires explicit RX3/pair1')
     from wake_budget_evidence import rows
     checks={};records=[];native=[];providers=[];samples=[];causes=[];phases=[];all_native=[];all_samples=[]
     scope=_row(data,'RX_CLOCK_SCOPE','version parent attempts succeeded task_failed project_failed samples capacity overflow saturated initial_polls continuation irq','PCM')

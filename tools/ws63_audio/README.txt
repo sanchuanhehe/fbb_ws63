@@ -9124,6 +9124,13 @@ SDK追加rx-last-good-link-audit.json，以真实有尺寸ELF函数核对task-on
 A复用已冻结CANCEL原版，B仅新开关和元数据。首个原安全门禁失败就停止，不盲目补跑。
 离线工具测试：python3 -m unittest discover -s tools/ws63_audio -p test_rx_last_good.py -v。
 
+上述配方为独立 v1。保留源 timer、成对空闲、TX 严格回退、Host 截止和原
+CANCEL 观察的组合以同一 --pcm-rx-last-good 生成 manifest v2。v2 只有 RX
+入口可以使用合格的保留样本，TX 回退只读取当前有效样本。允许单侧应用 v2，
+在本端所选启动记录上使用 rx_custody_evidence.py --rx-last-good 2。
+原启动记录保持原命令。build_audio.py 生成固件和链接审计，离线证据工具读取
+UART；两者均不写设备或复位。
+
 RAM CANCEL来源隔离诊断：build_audio.py --native-cancel-source，依赖现有strict RX/
 prepared/source-slack2 MEDIA基线，默认OFF；构建本身不烧录或复位。只在Controller副本
 重绑三个RAM对象五处原生入队引用，保留ROM原调用及旧CANCEL回调，ROM内部路径不

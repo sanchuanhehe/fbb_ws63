@@ -563,3 +563,23 @@ summary、原冻结observer的完整FAIL JSON及两selected UART四输出独立�
 当前安装A T301 node1/G305 node2，今后用本轮回执/原CANCEL ELF预检，不用先前round02
 或未烧录B的布局。RF309/IQ0、校准E2E/高格式低时延/AUTO/安全恢复/SLE/长测及完整
 M0～M5保持未完成，goal ACTIVE。
+
+## 2026-12-09 当前加密 PCM 的收发取钟隔离
+
+G305／T301 的上一轮 320 B／10 ms 正式链路保留原质量 FAIL。T301 的
+`RX_PROVIDER_SCOPE` 为 5760 次查询，5100 次可用，623 次采样对拒绝和 37 次
+父参考拒绝。首四个失败采样对跨度为 2816、3408、2836、2832 µs，均超过
+1000 µs。其余拒绝仍按汇总类别报告。原始 UART 在
+`artifacts/ws63-audio/control-iob-rx-owner-unbind-g305-20261209/23121301.uart.bin`。
+
+当前主线的 T 端 TX 超时回退也读取 Controller 采样。启用旧样本直接共用原
+getter 会把 RX 对照扩散到 TX。现保留原接口为严格读，只有正式 RX 投影
+可从独立入口读取 SPAN 后保留的有效采样。非法输入、父代次、同参考、
+前后两对的连续性、15 ms 副本龄及原投影检查保持。TX 仍只接收有效的当前
+采样，超限新采样也仍不参与 RX 投影。ISR 没有新增时钟、日志或应用回调。
+
+`--pcm-rx-last-good` 仍默认关闭。当前带独立源 timer、成对空闲租约、
+原 CANCEL 观察、TX 严格回退和 Host 截止入口的组合声明 manifest
+`pcm_rx_last_good_version=2`。允许单侧接收候选，旧 v1 对照仍需双侧声明。
+复用 v1 退休记录格式。可用旧样本次数、成功投影、正式交付和消费分别计账。
+无射频、校准时延或长期交付推论。

@@ -442,7 +442,11 @@ def service_timing_paths(rows,source_budget=False,clock_provider=False,*,body_pe
         paths['rx_timed_continuation']=['resolve_receive','ws63_service_timing_project_rx','project_rx_owned',
             'ws63_native_llcp_task_clock_rx_budgeted','task_clock_owned','ws63_native_clock_continue']
     if rx_only:
-        paths['rx_timed_capture']=['resolve_receive','ws63_service_timing_project_rx','project_rx_owned','ws63_native_llcp_controller_clock','audio_radio_unproject']
+        retained=any(r['name']=='ws63_native_llcp_rx_controller_clock' for r in rows)
+        capture=['ws63_native_llcp_rx_controller_clock','controller_clock_read'] if retained else ['ws63_native_llcp_controller_clock']
+        paths['rx_timed_capture']=['resolve_receive','ws63_service_timing_project_rx','project_rx_owned',*capture,'audio_radio_unproject']
+        if retained:
+            paths['rx_retained_continuity']=paths['rx_timed_capture'][:-1]+['retained_pair_consistent']
     return {name:path_evidence(rows,clock_path(rows,radio_anchor_path(rows,path))) for name,path in paths.items()}
 
 

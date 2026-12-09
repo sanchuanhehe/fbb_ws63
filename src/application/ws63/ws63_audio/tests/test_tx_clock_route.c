@@ -19,7 +19,7 @@ static unsigned retained_mode;
 uint64_t uapi_tcxo_get_us(void){return now;}
 audio_result ws63_native_llcp_task_clock(uint16_t acb,uint32_t gen,ws63_radio_task_sample *out)
 { assert(acb==2 && gen==7);++host_reads;now+=host_delay;if(host_result==AUDIO_OK)*out=sample;return host_result; }
-audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t gen,audio_radio_task_sample *out,ws63_controller_clock_trace *t)
+static audio_result controller_clock_fixture(uint16_t acb,uint32_t gen,audio_radio_task_sample *out,ws63_controller_clock_trace *t)
 {
     assert(acb==2 && gen==7);++queries;
     *t=(ws63_controller_clock_trace){.now_us=now,.reason=(uint8_t)reason};
@@ -37,6 +37,19 @@ audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t gen,audio_r
 #endif
     return copy_result;
 }
+#if !defined(WS63_AUDIO_PCM_RX_LAST_GOOD) || defined(WS63_AUDIO_PCM_TX_CLOCK_FALLBACK)
+audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t gen,audio_radio_task_sample *out,ws63_controller_clock_trace *t)
+{
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+    assert(!retained_mode);
+#endif
+    return controller_clock_fixture(acb,gen,out,t);
+}
+#endif
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+audio_result ws63_native_llcp_rx_controller_clock(uint16_t acb,uint32_t gen,audio_radio_task_sample *out,ws63_controller_clock_trace *t)
+{ return controller_clock_fixture(acb,gen,out,t); }
+#endif
 audio_result ws63_native_tx_current_group(uint16_t h,uint32_t g,ws63_native_tx_group_reference *out)
 {assert(h==3 && g);if(group_result!=AUDIO_OK)return group_result;*out=(ws63_native_tx_group_reference){5,now-5000,80};return AUDIO_OK;}
 audio_result ws63_native_tx_submit_window(uint16_t h,uint32_t g,uint32_t ticket,const uint8_t *data,uint16_t n,uint32_t stream,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *w)
@@ -92,6 +105,12 @@ int main(void)
     assert(submit(&s,0,19)==AUDIO_E_CLOCK_SAMPLE && host_reads==offered+1 && queries==5 && publications==3);
     assert(s.tx_clock_fallback.attempted==5 && s.tx_clock_fallback.usable==3 &&
         s.tx_clock_fallback.published==1 && !s.tx_clock_fallback.saturated);
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+    ws63_rx_clock_identity id={.stream=19,.counter=5};
+    retained_mode=1;
+    assert(ws63_service_timing_project_rx(&s,2,7,(audio_radio_instant){1400,0},&id)==AUDIO_OK);
+    assert(s.rx_retention.considered==1 && s.rx_retention.usable==1 && s.tx_clock_fallback.attempted==5);
+#endif
     puts("Actual C T-side timeout fallback retains receipt, window and one publication. Clock and native owners are fixtures.");
 }
 #elif !defined(WS63_AUDIO_PCM_RX_LAST_GOOD)

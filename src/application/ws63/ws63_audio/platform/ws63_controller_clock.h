@@ -68,6 +68,12 @@ audio_result ws63_native_llcp_irq_clock_read(ws63_gle_irq_clock *);
  * Host latch. The diagnostic caller must NOT use this as a physical error bound. */
 audio_result ws63_native_llcp_controller_clock(uint16_t,uint32_t,
     audio_radio_task_sample *,ws63_controller_clock_trace *);
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+/* RX-only variant may return an already valid same-reference copy after SPAN.
+ * TX and diagnostic callers keep the strict entry above. */
+audio_result ws63_native_llcp_rx_controller_clock(uint16_t,uint32_t,
+    audio_radio_task_sample *,ws63_controller_clock_trace *);
+#endif
 uint32_t __wrap_dts_gle_read_cur_clock(void);
 #endif
 #if defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_USE) && !defined(WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE)

@@ -175,7 +175,11 @@ audio_result ws63_service_timing_project(ws63_service_timing *s,uint16_t acb,uin
     }
 #ifdef WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK
     t->current.provider=(ws63_controller_clock_trace){.reason=WS63_CC_ADMISSION};
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+    audio_result r=ws63_native_llcp_rx_controller_clock(acb,generation,&s->clock,&t->current.provider);
+#else
     audio_result r=ws63_native_llcp_controller_clock(acb,generation,&s->clock,&t->current.provider);
+#endif
     if(t->current.provider.reason<WS63_CC_REASONS)rx_clock_count(t,&t->provider_reason[t->current.provider.reason]);
     if(t->current.provider.valid) {
         uint64_t age=t->current.provider.now_us-t->current.provider.after_us;

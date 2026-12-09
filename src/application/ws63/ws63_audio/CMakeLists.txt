@@ -4540,7 +4540,7 @@ add_executable(test_tx_clock_fallback tests/test_tx_clock_route.c platform/ws63_
 target_include_directories(test_tx_clock_fallback PRIVATE core platform tests/native_stubs)
 target_compile_definitions(test_tx_clock_fallback PRIVATE WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE=1
     WS63_AUDIO_PCM_RX_CLOCK_TRACE=1 WS63_AUDIO_PCM_RX_CONTROLLER_CLOCK=1 WS63_AUDIO_PCM_BODY_PSK4M=1
-    WS63_AUDIO_PCM_TX_CLOCK_FALLBACK=1)
+    WS63_AUDIO_PCM_TX_CLOCK_FALLBACK=1 WS63_AUDIO_PCM_RX_LAST_GOOD=1)
 target_link_libraries(test_tx_clock_fallback PRIVATE ws63_audio_core)
 target_compile_options(test_tx_clock_fallback PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
 if(AUDIO_SANITIZERS)

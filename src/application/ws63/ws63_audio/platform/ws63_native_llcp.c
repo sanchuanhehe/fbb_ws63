@@ -990,8 +990,16 @@ void ws63_native_llcp_clock_observed(uint32_t coarse,uint64_t before,uint64_t af
     }
     osal_irq_restore(key);
 }
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noclone))
+#endif
+static __attribute__((noinline)) audio_result controller_clock_read(uint16_t acb,uint32_t generation,
+    audio_radio_task_sample *out,ws63_controller_clock_trace *trace,unsigned allow_retained)
+#else
 audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t generation,
     audio_radio_task_sample *out,ws63_controller_clock_trace *trace)
+#endif
 {
     if(!out || !trace || !generation)return AUDIO_E_ARGUMENT;
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
@@ -1008,8 +1016,8 @@ audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t generation,
 #endif
         r=AUDIO_E_BUSY;
 #ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
-        trace->retained_after_span=b->clock_retained;
-        if(b->clock_retained)trace->retained_consistent=(uint8_t)retained_pair_consistent(
+        trace->retained_after_span=(uint8_t)(allow_retained && b->clock_retained);
+        if(trace->retained_after_span)trace->retained_consistent=(uint8_t)retained_pair_consistent(
             &b->controller_clock,&b->clock_rejected,now);
         if(b->clock_valid && (!b->clock_retained || trace->retained_consistent)) {
 #else
@@ -1039,6 +1047,15 @@ audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t generation,
     }
     osal_irq_restore(key);return r;
 }
+#ifdef WS63_AUDIO_PCM_RX_LAST_GOOD
+audio_result ws63_native_llcp_controller_clock(uint16_t acb,uint32_t generation,
+    audio_radio_task_sample *out,ws63_controller_clock_trace *trace)
+{ return controller_clock_read(acb,generation,out,trace,0); }
+
+audio_result ws63_native_llcp_rx_controller_clock(uint16_t acb,uint32_t generation,
+    audio_radio_task_sample *out,ws63_controller_clock_trace *trace)
+{ return controller_clock_read(acb,generation,out,trace,1); }
+#endif
 #endif
 #if defined(WS63_AUDIO_PCM_CLOCK_DEADLINE) || defined(WS63_AUDIO_PCM_RX_CLOCK_BUDGET)
 static WS63_CLOCK_CAPTURE_ENTRY audio_result task_clock_owned(uint16_t acb,uint32_t generation,

@@ -66,7 +66,8 @@ def cancel_source_policy(build):
     if value and (any(type(build.get(k)) is not int or build[k]!=v for k,v in
         (('native_cancel_trace_version',1),('pcm_rx_controller_clock_version',1),
          ('pcm_prepared_tx_first_version',1),('pcm_source_slack_version',2))) or
-        any(build.get(k,0) for k in ('pcm_rx_last_good_version','pcm_source_trace_defer_version',
+        build.get('pcm_rx_last_good_version',0) not in (0,2) or
+        any(build.get(k,0) for k in ('pcm_source_trace_defer_version',
             'pcm_tx_controller_first_version','pcm_internal_handoff_version',
             'pcm_publish_atomic_version','pcm_defer_source_arm_version'))):
         raise ValueError('RAM CANCEL source requires isolated retained strict RX/prepared/source-slack2')
@@ -295,11 +296,17 @@ def periodic_body_profile(build):
     if type(pair_diag) is not int or pair_diag not in (0,1) or pair_diag and not rx_provider:
         raise ValueError('raw pair diagnostic requires typed RX-only Controller owner')
     retention=build.get('pcm_rx_last_good_version',0)
-    if type(retention) is not int or retention not in (0,1) or retention and not (pair_diag and radio and
+    if type(retention) is not int or retention not in (0,1,2) or retention and not (pair_diag and radio and
         build.get('pcm_prepared_tx_first_version')==1 and build.get('pcm_source_slack_version')==2 and
         not any(build.get(k,0) for k in ('pcm_tx_controller_first_version','pcm_internal_handoff_version',
-            'pcm_publish_atomic_version','pcm_idle_timeout_version','pcm_source_trace_defer_version','pcm_defer_source_arm_version'))):
+            'pcm_publish_atomic_version','pcm_source_trace_defer_version','pcm_defer_source_arm_version'))):
         raise ValueError('last-good policy requires isolated original strict RX/source-slack2 baseline')
+    if retention==1 and build.get('pcm_idle_timeout_version',0):
+        raise ValueError('RX last-good v1 excludes the idle policy')
+    if retention==2 and any(type(build.get(k)) is not int or build[k]!=v for k,v in (
+            ('pcm_idle_timeout_version',2),('pcm_host_deadline_defer_version',1),
+            ('native_cancel_source_version',1),('pcm_tx_clock_fallback_version',1))):
+        raise ValueError('RX last-good v2 requires paired idle, strict TX fallback and original CANCEL/Host deadline scopes')
     prepared=build.get('pcm_prepared_tx_first_version',0)
     if type(prepared) is not int or prepared not in (0,1) or prepared and (not rx_provider or not build.get('pcm_relay_source_version') or not build.get('pcm_source_priority_version') or
             any(build.get(k,0) for k in ('pcm_body_due_first_version','pcm_host_continuation_version','pcm_body_control_service_version'))):
@@ -859,8 +866,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if len(pairs)!=2 or any(type(v) is not int or v not in (0,1) for v in pairs) or pairs[0]!=pairs[1] or pairs[0] and not periodic_body:
         raise ValueError('raw pair diagnostic requires paired explicit periodic owners')
     retention=[b.get('pcm_rx_last_good_version',0) for b in expected.values()]
-    if len(retention)!=2 or any(type(v) is not int or v not in (0,1) for v in retention) or retention[0]!=retention[1] or retention[0] and not periodic_body:
-        raise ValueError('RX last-good requires paired explicit periodic owners')
+    if (len(retention)!=2 or any(type(v) is not int or v not in (0,1,2) for v in retention) or
+        (1 in retention and retention[0]!=retention[1]) or (any(retention) and not periodic_body)):
+        raise ValueError('RX last-good requires explicit periodic owners; v1 remains a paired comparison')
     traces=[b.get('pcm_rx_clock_trace_version',0) for b in expected.values()]
     if len(traces)!=2 or any(type(v) is not int or v not in (0,1,2,3) for v in traces) or traces[0]!=traces[1] or traces[0] and not periodic_body:
         raise ValueError('typed RX clock trace requires its explicit paired periodic owner')
@@ -1120,7 +1128,7 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('prepared BODY view requires periodic capture')
     if any(b.get('pcm_tx_clock_fallback_version',0) and (not periodic_body or
            b.get('pcm_source_owner_version')!=1 or b.get('pcm_rx_controller_clock_version')!=1 or
-           b.get('pcm_tx_controller_first_version',0) or b.get('pcm_rx_last_good_version',0))
+           b.get('pcm_tx_controller_first_version',0) or b.get('pcm_rx_last_good_version',0) not in (0,2))
            for b in expected.values()):
         raise ValueError('TX timeout fallback requires the retained BODY source owner and strict RX Controller copy')
     if any(b.get('pcm_fault_live_version',0) and (not periodic_body or

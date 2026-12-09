@@ -179,7 +179,7 @@ def linked(assembly,build):
     return dict(checks=checks,selected=chosen,scope='Sized final ELF calls; fallback predicate exercised by actual C tests, not whole CFG/IRQ/ROM timing proof',full_acceptance=False)
 
 
-def linked_timeout(assembly,build):
+def linked_timeout(assembly,build,*,split=False):
     from kernel_context_evidence import selected_functions,image_layout
     from relay_budget_evidence import _sites
     names=('ws63_service_timing_submit','tx_timeout_clock','project_rx_owned','ws63_service_timing_origin')
@@ -202,6 +202,11 @@ def linked_timeout(assembly,build):
         strict_RX=calls(rx,controller)==1 and not calls(rx,host),
         original_origin=calls(origin,host)==1 and not calls(origin,rescue),
         no_active_log=all(not calls(name,'osal_printk') for name in (tx,rescue)))
+    if split:
+        rx_controller='ws63_native_llcp_rx_controller_clock'
+        del checks['strict_RX']
+        checks['separate_RX']=calls(rx,rx_controller)==1 and not any((calls(rx,controller),calls(rx,host),
+            calls(rescue,rx_controller),calls(tx,rx_controller)))
     if not all(checks.values()):raise ValueError('TX timeout clock link witnesses: '+repr(checks))
     return dict(checks=checks,functions={n:{k:v[k] for k in ('address','size')} for n,v in selected.items()},
         scope='Selected final ELF calls only; C tests exercise fallback predicates; no RF or WCET evidence',

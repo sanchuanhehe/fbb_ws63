@@ -167,10 +167,11 @@ def main():
     parser.add_argument('peer_selected',type=Path)
     parser.add_argument('--parent',type=int,required=True)
     parser.add_argument('--peer-parent',type=int,required=True)
-    parser.add_argument('--rx-last-good',action='store_true',help='explicit paired candidate1; original observation is still not quality acceptance')
+    parser.add_argument('--rx-last-good',nargs='?',const=1,default=0,type=int,choices=(1,2),
+        help='local manifest revision; bare switch selects legacy revision 1')
     args=parser.parse_args()
     result=periodic_pipeline(args.local_selected.read_bytes(),args.peer_selected.read_bytes(),
-        parent=args.parent,peer_parent=args.peer_parent,last_good_version=int(args.rx_last_good))
+        parent=args.parent,peer_parent=args.peer_parent,last_good_version=args.rx_last_good)
     print(json.dumps(result,indent=2,sort_keys=True))
     return 0 if result['observation_pass'] else 1
 
