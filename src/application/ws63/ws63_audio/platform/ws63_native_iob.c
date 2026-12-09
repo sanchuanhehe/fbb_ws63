@@ -287,7 +287,7 @@ static audio_result rx_quiet(const binding *b)
     if(stats.used>AUDIO_RX_SLOTS)return AUDIO_E_DATA;
     for(unsigned n=0;n<stats.used;n++) {
         const ws63_native_rx *p=&queue[(tail+n)%AUDIO_RX_SLOTS];
-        if(p->handle==b->iob && p->generation==b->generation)return AUDIO_E_BUSY;
+        if(p->handle==b->iob)return p->generation==b->generation?AUDIO_E_BUSY:AUDIO_E_DATA;
     }
     return AUDIO_OK;
 }
@@ -534,11 +534,14 @@ audio_result ws63_native_iob_unbind(uint16_t handle)
     if(ws63_native_tx_attached(handle,b->generation)) { osal_irq_restore(k);return AUDIO_E_BUSY; }
 #endif
     /* End-event acknowledgment and descriptor destruction must precede unbind.
-     * Do not detach during a callback, or while owned queued records remain. */
-    if (evt_task_comm_env_get(handle) || lm_comm_get_desc_env(handle) || polling || stats.used || b->terminating || b->rx_held) {
+     * Do not detach during a callback. Only copies for this handle can keep
+     * it reserved once the shared poll and its native owners have retired. */
+    if (evt_task_comm_env_get(handle) || lm_comm_get_desc_env(handle) || polling || b->terminating || b->rx_held) {
         osal_irq_restore(k); return AUDIO_E_BUSY;
     }
-    b->active=0;custody_count(&custody.unbinds);osal_irq_restore(k);return AUDIO_OK;
+    audio_result r=rx_quiet(b);
+    if(r==AUDIO_OK) { b->active=0;custody_count(&custody.unbinds); }
+    osal_irq_restore(k);return r;
 }
 
 audio_result ws63_native_iob_stop(uint16_t iob,uint32_t generation,uint8_t reason,int signal_peer)

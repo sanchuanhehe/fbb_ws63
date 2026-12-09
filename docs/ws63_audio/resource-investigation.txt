@@ -212,3 +212,35 @@ independent-saved-capture.json and independent-image-attribution.json.
 frozen model at coupler-iob-rf-20261121-r1/offline-sync/model in PYTHONPATH.
 No target SDK rebuild was needed for this host tool. This turn kept the
 relay applications installed. No flash, new controlled PCM or IQ capture.
+
+2026-12-09 scope native IOB RX detach to its owner
+-------------------------------------------------
+Two native IOB bindings can share the bounded RX FIFO. The old detach path
+refused to release a retired handle whenever the FIFO contained any copy.
+In the native C test, handle 3 was fully retired while handle 4 on the same
+parent generation had valid RX records. The old implementation returned BUSY
+for handle 3. The wait can block local construction rollback or normal close
+while the other handle continues to receive.
+
+Detach now uses the existing bounded RX ownership check. Native env and LM
+destruction, TX owner retirement, pending terminate, the shared poll and held
+drain are all checked before releasing the slot. A copy for the same handle
+and generation remains BUSY. A copy for the same handle with another
+generation is an ownership error. Records for other handles remain in the
+same FIFO, with their byte content and accounting unaffected.
+
+The test rebinds handle 3, delivers one preserved record for handle 4 through
+the actual task callback and proves that handle 4 remains BUSY until its own
+second record is retired. The two focused ASan/UBSan tests reproduce the old
+failure and pass after the fix. The full 1766-test ASan/UBSan suite passed.
+See artifacts/ws63-audio/iob-rx-owner-unbind-20261209/focused-before-ready.log
+and artifacts/ws63-audio/iob-rx-owner-unbind-host-20261209/result.json.
+
+The encrypted 320 B / 10 ms T301 SDK build verifies all 1293 manifest entries.
+The signed image SHA-256 is
+d1c8ac6487fb951d8785060a2aa04785bb601163cebf41cf9829e1ae6bb0f097.
+The command is in artifacts/ws63-audio/iob-rx-owner-unbind-20261209/sdk-driver-command.json.
+Build outputs are in artifacts/ws63-audio/build-iob-rx-owner-unbind-t301-20261209/.
+This test covers local ownership. Cross-handle live traffic, the independent
+channel-map ACK and WDT failures, and normal M5 acceptance still require
+hardware evidence.

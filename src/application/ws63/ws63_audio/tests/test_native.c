@@ -13,6 +13,7 @@ static uint8_t env[368],parent[368],lm[128],payload[7],expected[WS63_NATIVE_RX_B
 static unsigned nesting,in_irq,freed,callbacks,msg_freed,fallback,step,queued,allocation_failure;
 static uint8_t second_env[368],second_lm[128];
 static int second_present;
+static unsigned second_callbacks;
 static unsigned receive_notifications;
 static long rx_tid=15;
 static unsigned drain_in_callback;
@@ -47,7 +48,7 @@ void ws63_native_work_notify_receive(void)
 }
 #endif
 uint64_t evt_task_gle_iob_get_base(uint16_t h,unsigned rx) {
-    assert(h==3 && rx==1 && nesting);
+    assert((h==3 || (h==4 && second_present)) && rx==1 && nesting);
 #ifdef WS63_RX_PREFIX_TEST
     return prefix_base;
 #else
@@ -233,6 +234,12 @@ static void callback(const ws63_native_rx *r,void *u)
 #ifdef WS63_RX_PREFIX_TEST
     if(prefix_callback) { prefix_callback(r);return; }
 #endif
+    if(r->handle==4) {
+        assert(second_present && !in_irq && !nesting && r->generation==11 &&
+            r->metadata_valid && r->native_event==7 && r->length==length &&
+            !memcmp(r->payload,expected,length));
+        ++second_callbacks;return;
+    }
     (void)u; assert(!in_irq && !nesting && r->generation==11 && r->handle==3);
     assert(r->length==length && !memcmp(r->payload,expected,length));
 #ifdef WS63_AUDIO_PCM_RX_ADMISSION_TRACE
@@ -734,4 +741,28 @@ static void rx_drain_tests(void)
     parent_closing=1;assert(ws63_native_iob_rx_resume(3,11)==AUDIO_E_BUSY); /* lease first */
     assert(ws63_native_iob_rx_drain_end(&t,0)==AUDIO_OK && ws63_native_iob_rx_resume(3,11)==AUDIO_E_STATE);
     parent_closing=0;ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
+
+    /* A different binding's queued payload remains in custody while the
+     * native handle being replaced has already lost its Controller owners. */
+    present=second_present=1;
+    assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    assert(ws63_native_iob_bind(4,1,0x123457,11)==AUDIO_OK);
+    for(unsigned n=0;n<2;n++) {
+        fill();in_irq=1;evt_task_gle_iob_process_rx_content_isr(second_env,0,7);in_irq=0;
+    }
+    ws63_native_rx_custody foreign_only=custody_check();
+    assert(foreign_only.used==2 && foreign_only.active_bindings==2);
+    ws63_native_iob_retire(3);present=0;
+    assert(ws63_native_iob_unbind(3)==AUDIO_OK);
+    ws63_native_rx_custody detached=custody_check();
+    assert(detached.used==foreign_only.used && detached.copy_cancelled==foreign_only.copy_cancelled &&
+        detached.copy_retired==foreign_only.copy_retired && detached.active_bindings==1);
+    present=1;assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    assert(ws63_native_iob_rx_fault_read(4,11,&frozen)==AUDIO_OK && frozen.points==2 &&
+        frozen.point[0].handle==4 && frozen.point[0].generation==11);
+    assert(ws63_native_iob_poll_budget(1)==AUDIO_OK && second_callbacks==1 && custody_check().used==1);
+    ws63_native_iob_retire(4);second_present=0;assert(ws63_native_iob_unbind(4)==AUDIO_E_BUSY);
+    assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==before+2 && second_callbacks==1);
+    assert(ws63_native_iob_unbind(4)==AUDIO_OK);
+    ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
 }
