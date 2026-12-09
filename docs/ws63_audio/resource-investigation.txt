@@ -244,3 +244,66 @@ Build outputs are in artifacts/ws63-audio/build-iob-rx-owner-unbind-t301-2026120
 This test covers local ownership. Cross-handle live traffic, the independent
 channel-map ACK and WDT failures, and normal M5 acceptance still require
 hardware evidence.
+
+2026-12-09 one encrypted 320 B / 10 ms hardware round
+-----------------------------------------------------
+The last delayed relay readback was historical. Both fresh AP1 header reads
+matched known PCM candidates, and both complete pre-write application reads
+matched their archived bytes. G305 kept its existing application. Only T301
+was written using the candidate from the preceding ownership change
+`d6785ce81`. Its application range `[0x230000,0x3e4000)` read back exactly,
+1,785,856 B, SHA-256
+`0f3099a3ca52ec1c2f9fee31d8dcdad08eb940d8cdb7a86d09e1e11954726b5b`.
+The backup and verified restoration package are retained.
+
+The first runner stopped after a successful write because the legacy receipt
+lacked the two range keys. The continuation checked the frozen FWPKG address,
+length, payload, Flash receipt and complete independent readback. It issued
+no second write. Both CPUs resumed from quiet snapshots before and after
+the trial. No online AP1 or IQ ran during the 115.043901 second observation.
+The source spans below are local time from first to last generation, not
+the observation interval.
+
+| Direction | Source spans (s) | Generated | Valid formal callbacks | Consumed | Zero-fill |
+| --- | --- | ---: | ---: | ---: | ---: |
+| G305 to T301 | 29.989932 / 29.990019 | 6000 | 4184 (69.73%) | 4107 | 1771 |
+| T301 to G305 | 30.020054 / 30.039992 | 5004 | 2101 (41.99%) | 2101 | 3892 |
+
+Both sides reached READY with matching OPEN bytes and the first live map. The
+logs show two START and STOP exchanges and matching native termination.
+T301 queued the termination and received its ACK; G305 recorded the matching
+request. Each side returned to zero owned buffers, FIFO copies and native
+bindings, with TX credit at 2. G305 and T301 safely collected 5813 and 2305
+native TX objects. Both reported unconfirmed air TX status for those objects.
+All 16 captured formal callback CRC samples matched; aggregate bad and
+duplicate counts were zero. Each board logged one boot with no new watchdog
+bit in this round. The test used one child per board and did not exercise
+concurrent-handle traffic in hardware.
+
+The original quality verdict remains FAIL. Each node logged 60 map switches
+and retained eight change records, leaving 52 changes outside retained
+coverage on each node. The complete live-map and per-frame timing gates
+remain unverified. No calibrated end-to-end latency or standards RF evidence
+is inferred.
+
+The layer review closed the local count partitions. T301 had 2679 local TX
+expirations, including 1562 and 1117 in the two source segments. G305 had 187.
+At T301, 660 receptions failed the task clock step, 905 missed Host admission
+and 11 missed Host dispatch. At G305 the corresponding counts were 0, 162,
+and 1. Counts before the RX offered boundary remained UNKNOWN (53 to T301
+and 35 to G305); no air loss is assigned. At T301 77 already delivered frames
+expired before consumption. These observations direct the next timing work
+to T301 source scheduling, the failing receive clock step and Host admission.
+
+Raw UART and original quality are in
+`artifacts/ws63-audio/control-iob-rx-owner-unbind-g305-20261209/`.
+Preparation, Flash, readback, retirement, and independent replays are in
+`artifacts/ws63-audio/iob-rx-owner-unbind-20261209/`. 108 evidence-file
+hashes matched. Reproduce the fixed result without device operations:
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+d=artifacts/ws63-audio/iob-rx-owner-unbind-20261209
+python3 "$d/review-one.py" | cmp - "$d/independent.json"
+sha256sum -c "$d/evidence.sha256"
+```
