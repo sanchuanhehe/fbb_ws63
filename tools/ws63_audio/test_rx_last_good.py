@@ -11,6 +11,15 @@ def build(node=1):
     return dict(candidate(node),pcm_rx_pair_diag_version=1,pcm_prepared_tx_first_version=1,
         pcm_source_slack_version=2,pcm_rx_last_good_version=1)
 
+def composed_manifest(node, version):
+    from test_rx_wake_drain import build as drain_build
+    return dict(drain_build(node),pcm_idle_timeout_version=2,pcm_rx_wake_drain_version=4,
+                pcm_source_timer_version=3,pcm_source_prepare_version=1,pcm_source_owner_version=1,
+                pcm_source_slot_version=1,pcm_source_accounting_version=1,pcm_rx_pair_diag_version=1,
+                pcm_rx_after_llcp_version=1,pcm_host_source_early_version=1,pcm_source_after_llcp_version=1,
+                pcm_tx_clock_fallback_version=1,pcm_host_deadline_defer_version=1,
+                pcm_rx_last_good_version=version)
+
 
 def fixture(usable=3):
     def row(tag,**values):return ('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={v}' for k,v in values.items())+'\n').encode()
@@ -67,15 +76,7 @@ class LastGood(unittest.TestCase):
         with self.assertRaises(ValueError):periodic_body_capture_profile({'23121301':a,'23121305':dict(b,pcm_rx_last_good_version=0)})
 
     def test_v2_can_be_local_to_one_receiver_with_strict_transmit(self):
-        from test_rx_wake_drain import build as drain_build
-        def manifest(node, version):
-            return dict(drain_build(node),pcm_idle_timeout_version=2,pcm_rx_wake_drain_version=4,
-                        pcm_source_timer_version=3,pcm_source_prepare_version=1,pcm_source_owner_version=1,
-                        pcm_source_slot_version=1,pcm_source_accounting_version=1,pcm_rx_pair_diag_version=1,
-                        pcm_rx_after_llcp_version=1,pcm_host_source_early_version=1,pcm_source_after_llcp_version=1,
-                        pcm_tx_clock_fallback_version=1,pcm_host_deadline_defer_version=1,
-                        pcm_rx_last_good_version=version)
-        old,new=manifest(1,0),manifest(2,2)
+        old,new=composed_manifest(1,0),composed_manifest(2,2)
         self.assertEqual(periodic_body_profile(new)['rx_last_good_version'],2)
         periodic_body_capture_profile({'23121305':old,'23121301':new})
         for k in ('pcm_host_deadline_defer_version','pcm_idle_timeout_version',
@@ -122,12 +123,14 @@ class LastGood(unittest.TestCase):
     def test_actual_capture_copies_policy_before_device_io(self):
         import control_campaign as c
         from test_periodic_body_capture import frozen
-        for version in (0,1):
+        for versions in ((0,0),(1,1),(0,2)):
             with tempfile.TemporaryDirectory() as directory:
                 root=Path(directory);paths,_=frozen(root)
                 for node,path in enumerate(paths,1):
                     p=Path(path)/'manifest.json';m=json.loads(p.read_text())
-                    m.update(build(node),control_node=node,pcm_rx_last_good_version=version)
+                    version=versions[node-1]
+                    spec=composed_manifest(node,version) if 2 in versions else build(node)
+                    m.update(spec,control_node=node,pcm_rx_last_good_version=version)
                     p.write_text(json.dumps(m))
                 argv=['campaign','model-only','--node1-build',paths[0],'--node2-build',paths[1],
                     '--periodic-body-capture','--seconds','40']
@@ -137,7 +140,11 @@ class LastGood(unittest.TestCase):
                     self.assertEqual(c.main(),1)
                 session.assert_called_once()
                 m=json.loads((root/'artifacts/ws63-audio/model-only/campaign.json').read_text())
-                self.assertEqual([b['pcm_rx_last_good_version'] for b in m['expected_boards'].values()],[version,version])
+                self.assertEqual(tuple(b['pcm_rx_last_good_version'] for b in m['expected_boards'].values()),versions)
+                if 2 in versions:
+                    new=next(b for b in m['expected_boards'].values() if b['pcm_rx_last_good_version']==2)
+                    self.assertEqual([new[k] for k in ('native_cancel_source_version','native_cancel_trace_version',
+                        'pcm_tx_clock_fallback_version','pcm_host_deadline_defer_version')],[1,1,1,1])
 
 
 if __name__=='__main__':unittest.main()

@@ -449,6 +449,10 @@ def main():
                 'pcm_idle_cancel_observation_version','pcm_source_release_version','pcm_source_arm_version')})
         if m.get('pcm_rx_wake_drain_version',0):
             expected[sn]['pcm_rx_wake_drain_version']=m['pcm_rx_wake_drain_version']
+        if m.get('pcm_rx_last_good_version',0)==2:
+            expected[sn].update({k:m.get(k) for k in (
+                'native_cancel_source_version','native_cancel_trace_version',
+                'pcm_tx_clock_fallback_version','pcm_host_deadline_defer_version')})
     if a.periodic_body_capture:
         for sn,record in expected.items():
             build=builds[sn];raw=(build/'manifest.json').read_bytes();meta=json.loads(raw)
