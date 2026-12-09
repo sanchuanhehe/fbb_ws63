@@ -642,7 +642,8 @@ def inspect_member_ready_trace(trace, b2, incoming, readiness):
 def inspect_label_response(uart, station, b2, incoming, command, journal):
     result = dict(outcome='responder_label_work_unverified', command=command, journal=journal,
                   command_submitted=False, controller_accepted=False, matching_b4=False,
-                  controller_report='not_observed', fangge_b4_tx='not_sampled', confirmed=False)
+                  controller_report='not_observed', fangge_b4_tx='not_sampled',
+                  controller_and_ingress_confirmed=False, confirmed=False)
     expected_identity = (incoming.get('generation'), incoming.get('conn'), b2.get('peer_member_handle'))
     if (not b2['confirmed'] or not command.get('initialized') or
             (command['generation'],command['conn'],command['handle']) != expected_identity or
@@ -684,7 +685,9 @@ def inspect_label_response(uart, station, b2, incoming, command, journal):
     elif not result['matching_b4']:
         result['outcome'] = 'matching_b4_unobserved_at_309'
     else:
-        result.update(outcome='stock_label_update_and_b4_at_309_confirmed',confirmed=True)
+        # This capture mode has no FangGe TX trace. Report its positive
+        # Controller and 309 ingress evidence without completing the B4 gate.
+        result.update(outcome='fangge_b4_transmit_unverified', controller_and_ingress_confirmed=True)
     return result
 
 

@@ -67,7 +67,7 @@ class TestNativeParent(unittest.TestCase):
                               disconnected=len(prefix+link+configure+other)))
         self.assertNotIn('disconnected',label_status_boundaries(uart[:-1],len(prefix)))
 
-    def test_label_response_requires_native_status_and_the_matching_b4(self):
+    def test_label_response_keeps_309_ingress_separate_from_fangge_transmit(self):
         b2 = dict(confirmed=True, peer_member_handle=0xa2,
                   publication=[dict(pdu='b20021010100'+'00'*30)])
         incoming = dict(generation=2, conn=1, set=1)
@@ -82,12 +82,15 @@ class TestNativeParent(unittest.TestCase):
         b4 = dict(complete=True,b4_entry_fields=[dict(group=1,label=1,slot=0)])
         with patch('compare_native_parent.inspect_vendor_open_ingress',return_value=b4):
             result=inspect_label_response(b'',{},b2,incoming,work,journal)
-            self.assertTrue(result['confirmed'])
+            self.assertTrue(result['controller_and_ingress_confirmed'])
+            self.assertFalse(result['confirmed'])
+            self.assertEqual(result['outcome'],'fangge_b4_transmit_unverified')
             self.assertEqual(result['fangge_b4_tx'],'not_sampled')
             journal['entries'][-1]['status']=11
             result=inspect_label_response(b'',{},b2,incoming,work,journal)
             self.assertTrue(result['command_submitted'] and result['matching_b4'])
-            self.assertFalse(result['controller_accepted'] or result['confirmed'])
+            self.assertFalse(result['controller_accepted'] or result['controller_and_ingress_confirmed'] or
+                             result['confirmed'])
             self.assertEqual((result['outcome'],result['controller_status']),
                              ('responder_controller_rejected',11))
             no_completion = dict(journal,entries=journal['entries'][:-1])
@@ -100,7 +103,9 @@ class TestNativeParent(unittest.TestCase):
             self.assertFalse(result['confirmed'])
             journal['entries'][-1]['status']=0
             b4['b4_entry_fields'][0]['slot']=1
-            self.assertFalse(inspect_label_response(b'',{},b2,incoming,work,journal)['confirmed'])
+            result=inspect_label_response(b'',{},b2,incoming,work,journal)
+            self.assertFalse(result['controller_and_ingress_confirmed'] or result['confirmed'])
+            self.assertEqual(result['outcome'],'matching_b4_unobserved_at_309')
 
     def test_member_ready_trace_requires_the_same_live_native_member(self):
         terminal = (b'OFFSET_TRACE cleanup=running\nMEMBER_READY_TRACE mcpu_after=authenticated 1 allrunning 1\n'

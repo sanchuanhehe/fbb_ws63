@@ -2141,3 +2141,5 @@ T/XS 10002 V2.2.0 §7.2.19.1／§7.3.2.37 规定标准建链和 `0x0022` 信令�
 | 换向 OPEN、清退及 320 B／10 ms 双向正式 PCM | 未执行，等待真实 B4 的前置条件成立。 |
 
 复现使用 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controller_open.py --include-xts --host-group-completion --livemic-label-use`，查看 `livemic_label_use`。输出 SHA-256 为 `ec03ea4bf55a5cdd6afb8f5f3a07624e0ed73e0c2ee4cb866ac3ea34cd1c566b`。`compare_native_parent.py` 重放 `hi3372-vendor-b4-response-20261208` 与 `hi3372-vendor-b4-label-origin-window-20261209`，两次退出均为 1，判定 `responder_controller_rejected`。保存目录 `artifacts/ws63-audio/hi3372-b4-stock-label-use-20261209/` 包含原试验三份清单的 192 项哈希校验、JSON 和 166 项主机测试结果。新增 SDK 构建、烧录、复位、实板轮次、媒体源时长和 IQ 均为零。
+
+收发验收器随后补上发端证据门槛。现有观察器提供原厂命令和 309 的 B4 捕获，但 `fangge_b4_tx` 固定为 `not_sampled`。原厂成功且 309 捕获匹配时，报告 `controller_and_ingress_confirmed=true`、`fangge_b4_transmit_unverified`，整轮退出 1。方格实际发送的证据仍须来自同一事务上的原生发送记录，按父链、组、槽和实际 PDU 与 309 接收对账。该判据修改未触及设备。原始 JSON 留存，两份拒绝轮的新增重放位于 `artifacts/ws63-audio/hi3372-b4-stock-label-use-20261209/strict-gate/`。
