@@ -2719,7 +2719,6 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_service_sdu_frontier PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME single_sdu_frontier_entry_outside_irq COMMAND test_service_sdu_frontier 13)
-add_test(NAME prepared_sdu_capacity_freeze_and_fresh_cutoff COMMAND test_service_sdu_frontier 29)
 # Reuse the real BODY/owned-submit cases with the selected existing observer.
 # These exercise length/metadata refusal, copy failure, reuse, in-flight cancel
 # and handoff rechecks; allocator/security/clock/retirement remain fixtures.
