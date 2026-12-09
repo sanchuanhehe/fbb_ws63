@@ -236,6 +236,9 @@ typedef struct {
     uint16_t length; /* TOTAL opaque input, prefix included; no Controller MIC */
     uint8_t prefix_length;
     uint8_t prefix[3]; /* optional bounded bytes, no inferred wire head/mode */
+    /* Private prepared, timed single-PDU submit only. Check the configured
+     * native capacity in the metadata freeze when a maximum is requested. */
+    uint16_t required_maximum;
 } ws63_native_tx_input;
 /* prefix_length0 preserves the flat input contract. Otherwise data points to
  * length-prefix_length bytes (NULL allowed only when that count is0). Prefix

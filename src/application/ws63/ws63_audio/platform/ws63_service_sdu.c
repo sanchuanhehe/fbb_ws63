@@ -59,14 +59,16 @@ static __attribute__((noinline)) audio_result submit_plan(ws63_service_tx *s,con
     if(!(key&8u))mask_invalid=1; /* entry must be enabled for this full-bracket comparison */
 #endif
 #endif
-    result=ws63_native_tx_capacity_get(r->handle,r->parent,&cap);
-    if(result!=AUDIO_OK)goto done;
+    if(!input->required_maximum) {
+        result=ws63_native_tx_capacity_get(r->handle,r->parent,&cap);
+        if(result!=AUDIO_OK)goto done;
 #ifdef WS63_AUDIO_PCM_PUBLISH_ATOMIC
-    measured=1; /* actual native owner/context verified before diagnostic writes */
+        measured=1; /* actual native owner/context verified before diagnostic writes */
 #endif
-    if(cap.paused){result=AUDIO_E_STATE;goto done;}
-    if(cap.free<fragments){result=AUDIO_E_NO_CREDIT;goto done;}
-    for(unsigned n=0;n<fragments;n++)if(maximum[n]>cap.maximum_sdu){result=AUDIO_E_UNSUPPORTED;goto done;}
+        if(cap.paused){result=AUDIO_E_STATE;goto done;}
+        if(cap.free<fragments){result=AUDIO_E_NO_CREDIT;goto done;}
+        for(unsigned n=0;n<fragments;n++)if(maximum[n]>cap.maximum_sdu){result=AUDIO_E_UNSUPPORTED;goto done;}
+    }
     result=ws63_service_tx_prepare(s,plan,&lease);if(result!=AUDIO_OK)goto done;
     if(window)result=fragments==1?ws63_native_tx_submit_input_window(r->handle,r->parent,input,r->generation,
         r->generated_us,r->deadline_us,window):ws63_native_tx_submit_pair_window(r->handle,r->parent,input,r->generation,
@@ -133,7 +135,15 @@ audio_result ws63_service_tx_prepare_periodic_view(const ws63_service_tx_sdu *r,
 {
     if(view->fragments!=1 || view->length!=r->length || view->data!=(r->length?r->data:NULL))return AUDIO_E_ARGUMENT;
     out->plan=(ws63_service_tx_plan){.parent=r->parent,.generation=r->generation,.ticket=r->ticket,.count=1};
-    return prepare_part(view,r->part_ticket[0],&out->input,&out->plan.part[0],&out->maximum);
+    audio_result result=prepare_part(view,r->part_ticket[0],&out->input,&out->plan.part[0],&out->maximum);
+#if !defined(WS63_AUDIO_PCM_PUBLISH_ATOMIC) && !defined(WS63_AUDIO_PCM_INPUT_SINGLE_LOCK)
+    /* The verified 320 B timed configuration needs one complete native PDU.
+     * Move only its capacity check to the existing metadata freeze, before
+     * the final native acceptance lock and without enclosing the Host lease. */
+    if(result==AUDIO_OK && r->length==320 && view->data_capacity==320)
+        out->input.required_maximum=out->maximum;
+#endif
+    return result;
 }
 audio_result ws63_service_tx_submit_periodic_prepared(ws63_service_tx *s,const ws63_service_tx_sdu *r,
     const ws63_native_tx_pair_window *window,const ws63_service_tx_prepared_sdu *prepared)

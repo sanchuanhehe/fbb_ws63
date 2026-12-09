@@ -1,5 +1,15 @@
 # 原生 TX 复制与供给预算
 
+## 2026-12-09：在标准周期准备路径合并容量检查
+
+实板 `control-rx-retention-t301-20261209` 上，T301 两段源共有 829 次 TX 本地过期。第一段选窗／发布分别为 60／122，第二段为 221／426。第二段保留的发布样本 ticket 3010、3095、3096 在选窗完成后尚有 1104、368、244 µs，原生提交入口却分别晚于原截止 741、579、626 µs。该三次均未复制或发布。日志测的是本地墙钟，缺少对应 IRQ 区间，无法定位该段全部等待的来源。既有接收窗口、交付质量和时延结论沿用原报告。
+
+`ws63_service_tx_prepare_periodic_view()` 仅对准备好的 320 B 单 PDU 标准周期帧声明 323 B 原生容量要求。它在现有 `ws63_tx_input_freeze()` 元数据锁下检查两个原生槽、暂停、credit 和配置容量，省去此前同一提交的独立容量锁和 owner 查询。服务层仍先建立私有租约，原生拒绝则撤销。撤销释放租约槽，租约序号保持单调。最终拥有者的 live、安全、槽和复制／发布截止复核继续在原锁内。普通非准备入口、FIFO、双片、原 `input-single-lock` 和全发布外层 IRQ 对照继续使用原先容量入口。协议和 PCM 长度、目标窗口、r1、2 ms 门槛、缓存、PHY 和 credit 数未修改。
+
+可用 `tools/ws63_audio/source_distribution_evidence.py` 对原版及候选重复核对选窗／发布次数、实际有效回调、补零、取消和安全退休。原版复核在 `artifacts/ws63-audio/tx-collection-recovery-20261209/retention-tx-baseline.json`。实际 C 回归 `prepared_sdu_capacity_freeze_and_fresh_cutoff` 按容量不足、元数据锁退出后恰逢选窗过期、正常复制和真实 owner 退休对账。夹具提供时钟、配对安全和 Controller 资源；硬件调度收益需要独立实测。
+
+项目磁盘复现通过 1767 项 ASan／UBSan 主机测试、1973 项工具测试和 T301 SDK 构建，首轮 `/tmp` 配额失败日志留存。复现入口为 `python3 tools/ws63_audio/test_host.py host-prepared-capacity-disk-20261209 --sanitize` 和证据目录的 `sdk-driver-disk-command.json`。候选 `build-prepared-capacity-t301-20261209-disk` 的签名应用 SHA-256 为 `701a806d397abca54ae3bab1a01614bc262b3323bb571ca8a6f99be7077f5944`。1293 项构建文件哈希、最终 ELF 的容量函数调用边界及两板采集配置的离线准入均通过。本节为软件和构建证据，实板结果单列。
+
 2026-11-04，基线 c9034cb42468；纳入 ACTIVE 的 WS63 PCM P0/P1。
 这是完整时隙预算中“数据何时准备好”的执行前置，不是新的无线能力或 AUTO 完成。
 3322／3372 排表参考见 [radio-slot-budget.md](radio-slot-budget.md)，

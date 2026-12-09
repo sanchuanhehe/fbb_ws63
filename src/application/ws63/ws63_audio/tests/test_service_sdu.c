@@ -250,12 +250,45 @@ static void body_second_copy_failure(void)
     for(unsigned i=0;i<2;i++)assert(u16(buffers[i]+4)==allocated_original[i]);
 }
 #endif
+#if !defined(WS63_AUDIO_PCM_INPUT_SINGLE_LOCK) && !defined(WS63_AUDIO_PCM_PUBLISH_ATOMIC)
+static void prepared_capacity(void)
+{
+    single_start();
+    audio_iob_periodic_view view;
+    ws63_service_tx_prepared_sdu prepared;
+    assert(audio_iob_periodic_sdu_view(&request.geometry,0,0,request.data,request.length,&view)==AUDIO_OK);
+    assert(ws63_service_tx_prepare_periodic_view(&request,&view,&prepared)==AUDIO_OK);
+    assert(prepared.input.required_maximum==323 && prepared.maximum==323);
+
+    retired_close();live=present=1;
+    assert(ws63_native_tx_open(1,11,322)==AUDIO_OK);
+    memcpy(em_before,ws63_test_em,sizeof(em_before));
+    assert(ws63_service_tx_submit_periodic_prepared(&sdus,&request,&window,&prepared)==AUDIO_E_UNSUPPORTED);
+    assert(!memcmp(em_before,ws63_test_em,sizeof(em_before)));no_accept();retired_close();
+
+    single_start();
+    /* Expire just after the metadata lock. The final owner must still refuse
+     * the same window before touching EM and release the prepared lease. */
+    handoff_mutation=3;handoff_unlocks=1;
+    memcpy(em_before,ws63_test_em,sizeof(em_before));
+    assert(ws63_service_tx_submit_periodic_prepared(&sdus,&request,&window,&prepared)==AUDIO_E_TIMEOUT);
+    assert(!handoff_unlocks && !memcmp(em_before,ws63_test_em,sizeof(em_before)));no_accept();
+
+    clock_us=1000;
+    assert(ws63_service_tx_submit_periodic_prepared(&sdus,&request,&window,&prepared)==AUDIO_OK);
+    memset(first,0xc3,sizeof(first));single_body();single_programmed();retired_close();
+    for(unsigned i=0;i<2;i++)assert(u16(buffers[i]+4)==allocated_original[i]);
+}
+#endif
 #ifndef WS63_SDU_TEST_MAIN
 #define WS63_SDU_TEST_MAIN main
 #endif
 int WS63_SDU_TEST_MAIN(int argc,char **argv)
 {
-    assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);assert(mode<29);
+    assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);assert(mode<30);
+#if !defined(WS63_AUDIO_PCM_INPUT_SINGLE_LOCK) && !defined(WS63_AUDIO_PCM_PUBLISH_ATOMIC)
+    if(mode==29){prepared_capacity();assert(!irq && !depth);return 0;}
+#endif
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
     if(mode==28){body_second_copy_failure();assert(!irq && !depth);return 0;}
 #endif

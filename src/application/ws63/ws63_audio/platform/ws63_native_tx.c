@@ -695,6 +695,22 @@ typedef struct {
     uint64_t input_enter_us,input_exit_us;
 #endif
 } ws63_tx_composition;
+/* Caller has verified the owner and holds its native metadata lock. */
+static audio_result capacity_snapshot_locked(ws63_native_tx_capacity *out)
+{
+    ws63_native_tx_capacity value={.generation=path.generation,.maximum_sdu=path.maximum,
+        .buffer_bytes=UINT16_MAX,.paused=path.paused};
+    for(unsigned i=0;i<WS63_TX_CREDITS;i++) {
+        const slot *s=&path.slots[i];
+        if(!s->node || !s->buffer || !s->capacity || s->state>DONE)return AUDIO_E_DATA;
+        if(s->capacity<value.buffer_bytes)value.buffer_bytes=s->capacity;
+        switch(s->state) {
+        case FREE:++value.free;break;case QUEUED:++value.queued;break;
+        case INFLIGHT:++value.inflight;break;case DONE:++value.done;break;
+        }
+    }
+    *out=value;return AUDIO_OK;
+}
 /* One validation implementation for the original two-lock path and the
  * selected same-owner transaction. Caller holds the native metadata lock. */
 static __attribute__((noinline)) audio_result ws63_tx_input_freeze(ws63_tx_composition *c,
@@ -709,6 +725,15 @@ static __attribute__((noinline)) audio_result ws63_tx_input_freeze(ws63_tx_compo
     if(f->prefix_length>sizeof(f->prefix) || f->prefix_length>f->length ||
        (payload && (!f->data || payload>UINTPTR_MAX-(uintptr_t)f->data ||
         !drain_output(f->data,payload) || overlaps(f->data,payload,(const void *)EM_BASE,g_em_size))))return AUDIO_E_ARGUMENT;
+    if(f->required_maximum) {
+        if(!window || f->required_maximum<f->length)return AUDIO_E_ARGUMENT;
+        ws63_native_tx_capacity cap;
+        audio_result r=capacity_snapshot_locked(&cap);
+        if(r!=AUDIO_OK)return r;
+        if(cap.paused)return AUDIO_E_STATE;
+        if(!cap.free)return AUDIO_E_NO_CREDIT;
+        if(f->required_maximum>cap.maximum_sdu)return AUDIO_E_UNSUPPORTED;
+    }
     if(!window)return AUDIO_OK;
     /* All borrowed metadata stays under this lock. The start of the receipt
      * is needed only here; the publisher needs its end and the exact target. */
@@ -1468,18 +1493,7 @@ audio_result ws63_native_tx_capacity_get(uint16_t h,uint32_t gen,ws63_native_tx_
 {
     if(!out)return AUDIO_E_ARGUMENT;
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);
-    ws63_native_tx_capacity value={.generation=path.generation,.maximum_sdu=path.maximum,
-        .buffer_bytes=UINT16_MAX,.paused=path.paused};
-    for(unsigned i=0;r==AUDIO_OK && i<WS63_TX_CREDITS;i++) {
-        const slot *s=&path.slots[i];
-        if(!s->node || !s->buffer || !s->capacity || s->state>DONE){r=AUDIO_E_DATA;break;}
-        if(s->capacity<value.buffer_bytes)value.buffer_bytes=s->capacity;
-        switch(s->state) {
-        case FREE:++value.free;break;case QUEUED:++value.queued;break;
-        case INFLIGHT:++value.inflight;break;case DONE:++value.done;break;
-        }
-    }
-    if(r==AUDIO_OK)*out=value;
+    if(r==AUDIO_OK)r=capacity_snapshot_locked(out);
     osal_irq_restore(k);return r;
 }
 audio_result ws63_native_tx_pressure_get(uint16_t h,uint32_t gen,uint32_t source,ws63_native_tx_pressure *out)
