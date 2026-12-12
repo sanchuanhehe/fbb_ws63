@@ -1,0 +1,222 @@
+"""Decode retained application records for the single guarded FangGe media image.
+
+Read-only. Local source intervals, control, callbacks, sink and credit are
+independent observations. Never infer a packet ACK, RF header or clock offset.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import struct
+
+from observe_3372 import (HOST_MEDIA_LAYOUT, HOST_MEDIA_SIGNED, FANGGE_VENDOR_MEDIA_PAIR,
+                          check_install_pair, read_objects, native_open_record, host_path_record)
+from observe_309 import verified_announcer
+
+
+def fields(raw, off, names, code='I'):
+    keys = names.split()
+    return dict(zip(keys, struct.unpack_from('<' + str(len(keys)) + code, raw, off)))
+
+
+def checked(raw, size, magic, offset=0):
+    if len(raw) != size:
+        raise ValueError('short snapshot')
+    if not any(raw):
+        return False
+    if struct.unpack_from('<3I', raw, offset) != (magic, 1, size):
+        raise ValueError('record identity or version')
+    return True
+
+
+def indices(raw, off):
+    bits = int.from_bytes(raw[off:off+40], 'little')
+    if bits >> 300:
+        raise ValueError('out of window ramp')
+    return [i for i in range(300) if (bits >> i) & 1]
+
+
+def media(raw):
+    if not checked(raw, 960, 0x4d414350):
+        return None
+    v = fields(raw, 12, 'generation conn member')
+    v.update(fields(raw, 24, 'source_begin first_generated last_generated source_end first_callback last_consume', 'Q'))
+    v.update(fields(raw, 72, 'linked bound reply streaming generated accepted expired no_credit sdk_reject last_sdk '
+                    'callbacks valid invalid repeat full late consumed zeros cancelled peak_late_us '
+                    'initial_credit stop_credit final_credit stopped retired fault'))
+    v['source_elapsed_us'] = (v['source_end'] - v['source_begin']
+                              if 0 < v['source_begin'] <= v['source_end'] else None)
+    v['generation_span_us'] = (v['last_generated'] - v['first_generated']
+                                if 0 < v['first_generated'] <= v['last_generated'] else None)
+    v['tx_indices'], v['rx_indices'], v['sink_indices'] = [indices(raw, off) for off in (176,216,256)]
+    psn = struct.unpack_from('<300H', raw, 296)
+    v['rx_dli_by_ramp'] = [[i, psn[i]] for i in v['rx_indices']]
+    v['icb'] = fields(raw, 896, 'delivered refused short_header unsupported_fragment timestamped '
+                                'invalid_length status0 status1 status2 status3 duplicate stale stopping wrong_context busy')
+    v['balanced'] = (len(v['tx_indices']) == v['accepted'] and len(v['rx_indices']) == v['valid'] and
+                     len(v['sink_indices']) == v['consumed'] and
+                     set(v['sink_indices']) <= set(v['rx_indices']) and
+                     v['callbacks'] == v['valid'] + v['invalid'] + v['repeat'] and
+                     v['callbacks'] == v['icb']['delivered'] + v['icb']['refused'])
+    return v
+
+
+def methods(raw):
+    if not checked(raw, 84, 0x534d4350):
+        return None
+    v = fields(raw,12,'generation conn armed started ran stopped closed remote_stop')
+    for k,offset in (('start',44),('stop',64)):
+        rc,count,n,value = struct.unpack_from('<3I6s',raw,offset)
+        if n > 6:
+            raise ValueError('AS response extent')
+        v[k] = dict(rc=rc, responses=count, value=value[:n].hex())
+    return v
+
+
+def request(raw):
+    if not checked(raw, 128, 0x434d4350, 16):
+        return None
+    v = fields(raw,28,'phase generation conn timeout_ms offered taken actions action_ok posted posted_ok expired '
+                      'cancelled duplicate occupied stale ambiguous failed reply_rc')
+    v.update(fields(raw,0,'armed_us received_us','Q'))
+    v.update(fields(raw,100,'seen last_id','H'))
+    v.update(fields(raw,104,'request_generation token'))
+    v.update(fields(raw,112,'request_conn method request_id','H'))
+    if raw[118] > 4:
+        raise ValueError('reverse request extent')
+    v['request'] = raw[119:119+raw[118]].hex()
+    return v
+
+
+def icb(raw):
+    if len(raw)!=24:
+        raise ValueError('first ICB extent')
+    if not any(raw):
+        return None
+    gen,n = struct.unpack_from('<II',raw)
+    v = dict(generation=gen, bytes=n, prefix=raw[8:8+min(n,16)].hex())
+    if n >= 4:
+        flags,length = struct.unpack_from('<HH',raw,8)
+        v.update(handle=flags&4095,pb=(flags>>12)&3,ts=(flags>>14)&1,dli_length=length&16383)
+        if not v['ts'] and not v['pb'] and n>=8:
+            seq,status = struct.unpack_from('<HH',raw,12)
+            v.update(sequence=seq,length=status&16383,status=status>>14)
+    return v
+
+
+def ws63(raw):
+    # Missing or multiple terminal summaries cannot establish one generation.
+    records = {}
+    for line in raw.splitlines(keepends=True):
+        if not line.endswith(b'\n'):
+            continue
+        m = re.fullmatch(rb'\[AUDIOPCM\] (END|STATS|RX_PUBLIC|SOURCE_RUN|CONSUMPTION|TX_OUTCOME|RX_DELIVERY_REJECTED) (.*)',line.strip())
+        if not m:
+            continue
+        row = {k.decode():int(v) for k,v in re.findall(rb'(\w+)=(-?\d+)(?= |$)',m[2])}
+        records.setdefault(m[1].decode(),[]).append(row)
+    run = records.get('SOURCE_RUN',[])
+    if len(run)==1:
+        r = run[0]
+        if (r.get('clock_errors')==0 and 0<r.get('first_us',0)<=r.get('last_us',0)<=r.get('stop_observed_us',0)):
+            records['generation_span_us'] = r['last_us']-r['first_us']
+            records['first_to_stop_us'] = r['stop_observed_us']-r['first_us']
+    return records
+
+
+def follower_checks(rows):
+    """One unambiguous terminal generation, no credit-as-RF inference."""
+    def one(tag):
+        group = rows.get(tag, [])
+        return group[0] if len(group)==1 else {}
+    def match(tag, **values):
+        row = one(tag)
+        return all(row.get(k)==v for k,v in values.items())
+    return dict(
+        generated=match('SOURCE_RUN', generated=300, first_index=0, last_index=299, clock_errors=0)
+                  and rows.get('generation_span_us',0)>0,
+        accepted=match('END', node=2, submitted=300, skipped=0, rejected=0, irq=0),
+        callbacks=match('END', node=2, received=300, bad=0, duplicate=0, irq=0)
+                  and match('RX_PUBLIC', delivered=300, accepted=300, cancel_before=0, cancel_after=0,
+                            expire_before=0, expire_after=0),
+        consumption=match('END', consumed=300, zero=0) and
+                    match('CONSUMPTION', consumed=300, zero=0, skipped=0, expired=0),
+        pools=match('STATS', tx_used=0, rx_used=0, credits=2),
+        error_free=match('END', fault=0, irq=0))
+
+
+def review(trial):
+    root = Path(trial).resolve()
+    plan = json.loads((root/'plan.json').read_text())
+    check_install_pair(HOST_MEDIA_SIGNED,FANGGE_VENDOR_MEDIA_PAIR,plan)
+    d = root/'observed-3372'
+    g = json.loads((d/'result.json').read_text())
+    t = json.loads((root/'observe/result.json').read_text())
+    uart = (root/'observe/23121309.uart.bin').read_bytes()
+    meta = verified_announcer(root)
+    if (g['hi3372_signed_sha256'] != HOST_MEDIA_SIGNED or meta!=g['paired_ws63'] or
+        any(t.get(k)!=v for k,v in meta.items()) or t['serial']!='23121309' or
+        g.get('snapshot_exit')!=0 or t.get('query_media') is not True or
+        t.get('nominal_source_ms')!=3000 or t.get('window_seconds')!=30 or
+        not (0 <= t['reset_boundary']['offset'] < len(uart)) or
+        meta['image']!=plan['ws63_signed'] or meta['package_sha256']!=plan['ws63_package'] or
+        t['uart_sha256']!=hashlib.sha256(uart).hexdigest() or t['boot_count']!=1 or
+        any(g.get(k)!=v for k,v in read_objects(d,HOST_MEDIA_LAYOUT).items())):
+        raise ValueError('crossed image, window or record hash')
+    def read(name):
+        return (d/(name+'.bin')).read_bytes()
+    fg = media(read('media'))
+    cmd = methods(read('media-methods'))
+    rev = request(read('media-control'))
+    opening = native_open_record(read('native-open'))
+    paths = host_path_record(read('host-paths'),guarded=True)
+    ws = ws63(uart[t['reset_boundary']['offset']:])
+    local = read('local-audio')
+    ap = {}
+    if checked(local,52,0x4c414350):
+        ap = fields(local,12,'generation conn accepted published associated retired failed')
+        ap.update(fields(local,40,'method source sink member','H'))
+        ap.update(fields(local,48,'local_media peer_media set slot','B'))
+    checks = dict(open_member=bool(opening.get('opened') and opening.get('member_up') and
+                                  not opening.get('invalid') and not opening.get('pending')),
+                  dual_path=bool(paths.get('ready') and not paths.get('conflicts')),
+                  start_reply=bool(cmd and cmd['started'] and cmd['start']==dict(rc=0,responses=1,value='03010200')),
+                  reverse_start=bool(rev and rev['request']=='030102' and rev['posted_ok']==1 and
+                                     rev['actions']==1 and not rev['failed'] and not rev['expired']),
+                  same_member=bool(fg and rev and cmd and fg['member']==paths.get('handle') and
+                      fg['conn']==cmd['conn']==rev['conn']==rev['request_conn']==paths.get('connection')==
+                      opening.get('connection')==ap.get('conn') and
+                      fg['generation']==cmd['generation']==rev['generation']==rev['request_generation']==paths.get('generation')==
+                      opening.get('generation')==ap.get('generation') and fg['generation']>0 and
+                      (ap.get('set'),ap.get('slot'),ap.get('member'),ap.get('method'))==
+                      (paths.get('set'),paths.get('label'),fg['member'],rev['method']) and
+                      ap.get('associated')==3 and not ap.get('failed') and rev['token'] and
+                      rev['last_id']==rev['request_id']),
+                  source=bool(cmd and cmd['ran'] and fg and fg['streaming']==3 and fg['generated']==fg['accepted']==300
+                              and fg['balanced'] and fg['source_elapsed_us'] and fg['source_elapsed_us']>=3000000
+                              and not (fg['no_credit'] or fg['sdk_reject'] or fg['expired'])),
+                  callbacks=bool(fg and fg['balanced'] and fg['icb']['delivered']==fg['valid']==300 and
+                                 not any(fg[k] for k in ('invalid','repeat','full','late','cancelled'))),
+                  consumption=bool(fg and fg['balanced'] and fg['consumed']==300 and not fg['zeros']),
+                  stop=bool(cmd and cmd['stopped'] and cmd['remote_stop'] and cmd['closed'] and
+                            cmd['stop']==dict(rc=0,responses=1,value='040201000200')),
+                  retired=bool(fg and fg['retired'] and ap.get('retired') and paths.get('confirmed')
+                               and paths.get('retired') and opening.get('released') and
+                               opening.get('member_retired') and not fg['fault']),
+                  credit_snapshot=bool(fg and fg['initial_credit']==fg['stop_credit']==fg['final_credit']>0))
+    peer = follower_checks(ws)
+    return dict(scope='independent local clocks and endpoint checks, also require separate control and retirement replay',
+                fangge_checks=checks, ws63_checks=peer,
+                first_unproven=next((k for k,v in checks.items() if not v),None),
+                local_ap=ap,methods=cmd,reverse=rev,icb=icb(read('first-icb')),fangge=fg,ws63=ws,
+                observation_seconds=t['elapsed_seconds'],rf_samples=0)
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('trial',type=Path)
+    result=review(p.parse_args().trial)
+    print(json.dumps(result,indent=2))
+    # Independent control and peer callback/retirement evidence still required.
+    raise SystemExit(int(result['first_unproven'] is not None or not all(result['ws63_checks'].values())))
