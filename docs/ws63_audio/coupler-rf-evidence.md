@@ -597,3 +597,95 @@ iio_info 重放见 historical-readback.json。主机单路、双路与耦合器�
 包围时刻、首次观察到输出的时刻与 ADC 启动时刻分别处理。未验证目标 BusyBox 的
 小数 sleep 和满速传输。主机模拟文件系统和读取进程成功、失败均验证 wait/退出码。
 本次相关测试共 36/36，见 uptime-checked.log。实板与实机 IQ 均无新增轮次。
+
+### 重新上电后的 E310 双通道预检，2026-12-13
+
+仅仪器预检，固定一次，无重试。接线延续 RX1 天线、RX2 接 23121309 定向耦合器
+Cu。未控制两块板。使用 b7ed18930 的 passive_rx2.py 双路读取和
+configs/hi3372-dual-iq.json。冻结记录、原始证据和执行副本在
+`artifacts/ws63-audio/hi3372-dual-iq-powered-20261213/`，下文均相对此目录。
+`preflight.json` 记录前提和判据。59 项 evidence.sha256 的 SHA-256 为
+`30930ca7f89f9d6785e03769d7ffdbfeadbdf6e76228dcf00f3a866cf22c0b7b`。
+断电期间的两次连接失败仍在前一目录，18 项原始校验均通过。
+
+**管理连接已恢复。** 原 pin 检查失败见 inventory.stderr。用物理 Digilent
+210279851331 的 if01 核对本次启动公钥，与 192.168.5.210 一致，单存
+known_hosts-current，保留旧记录及严格检查。旧登录方式失败见 strict-inventory.log。
+console-identity.uart.bin、current.boot 与采后串口对应同一次启动
+`f3263f9b-f1ef-4a10-9380-fee1724fdb1a`，设备 db6454314f3a2e2e、MAC
+00:0a:35:00:01:22，ant 内核 5.15.0-175882-ge14e351533f9-dirty，与历史
+原厂环境一致。换钥本身不能判定换镜像，未验证启动介质、PL 和镜像哈希。没有重装系统。
+
+**实机共享扫描通过，RX1 动态范围有风险。** 空闲检查见 host-owners.log 和
+receiver-idle.uart.bin。iio-physical.uart.bin、standalone/iio-armed_dual.txt
+与 standalone/receiver.json 记录 AD9361 双收双发、PHY device1、DDS device3、
+cf-ad9361-lpc device4。两路均 B_BALANCED，调谐 2441 MHz，模拟带宽 10 MHz，
+PHY 两路和 ADC 四路均 16 MS/s。RX1 slow_attack 配置后、读前、读后瞬时增益
+69、63、69 dB，RX2 manual 0 dB。TX LO 采集时断电，DDS 幅度均为零。
+按已核对的映射，扫描索引 0/1/2/3 为 RX1 I/Q、RX2 I/Q，均 le:S12/16>>0。
+未引入已知射频源独立验证方向。
+
+单进程读取 33,554,432 个共享扫描，每扫描 8 字节，采集中 buffer 和四个使能均为 1。
+接收机 uptime 509.68 至 511.87 s，509.79 s 首见非空输出，110 ms 包含准备、
+缓冲及轮询时间。主机调用 2.226753 s，每路样本标称 2.097152 s。首次看到文件
+写入不能定位 ADC 启动时刻。采完再下载，原始 256 MiB 文件与远端 SHA-256 一致。
+缺少硬件逐样序号或丢样计数，连续性仍未知。两路各 128 MiB，逐字节复核一致。
+RX1 共 1,366,519 / 67,108,864 个 I/Q 存储字触及 −2048 或 2047（2.0363%），
+每 65,536 扫描分块，189/512 块触顶，最重一块 16.26%，八个等长区间均出现。
+RX2 范围 −16 至 15，触顶 0。不能据幅度或通道认定发射者。下次窗口先评估 RX1 增益，
+保持接线，预置采集覆盖 START 前空帧到首次带载；采样范围和源时钟重叠需另证。
+本轮无正式 PCM、未解码协议包，CRC 包和同包关联均为 0，未判 MIC 或交付。
+
+**恢复已复核。** 见 postflight.log、physical-restored.uart.bin、physical-after.json。
+两个 DMA 关闭、四个扫描使能清零、缓冲长度 4096，恢复 2400 MHz、30.72 MS/s、
+18 MHz、双 slow_attack、FDD、TX LO 原状态及 DDS 零幅度。AGC 瞬时增益可变。
+仅本轮远端临时 IQ 已下载核验后移除，控制连接退出。主机 test_passive_rx2、
+test_coupler_rf 共 36/36 通过，见 host-tests.log。
+
+以下仅离线重放。依赖 Python 3.11+ 和 NumPy，从仓库根目录执行，结果与
+independent.json 比较。全程不接设备。
+
+```sh
+G=artifacts/ws63-audio/hi3372-dual-iq-powered-20261213
+(cd "$G" && sha256sum --quiet -c evidence.sha256)
+python3 - "$G" <<'PY' | diff - "$G/independent.json"
+import hashlib, json, sys
+from pathlib import Path
+import numpy as np
+
+base = Path(sys.argv[1])
+p = base / "standalone"
+meta = json.loads((p / "receiver.json").read_text())
+assert meta["boot_id"] == json.loads((base / "preflight.json").read_text())["boot"]
+assert meta["restored"] and meta["before"] == meta["after"]
+c, = meta["captures"]
+assert c["live_buffer_enabled"] and c["live_mask"] == [1]*4
+assert c["capture_exit"] == c["download_exit"] == 0 and not c["capture_stderr"]
+def sha(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+row, = [r for r in map(json.loads, (p/"ssh.jsonl").read_text().splitlines())
+        if r["command"] == "sha256sum " + c["remote_path"]]
+raw = p/"transition.iq16"
+assert row["status"] == 0 and row["stdout"].split()[0] == sha(raw) == c["summary"]["sha256"]
+assert c["samples_requested"] == 33554432 and c["columns"] == [0,1,2,3]
+x = np.memmap(raw, dtype="<i2", mode="r", shape=None).reshape(512,65536,4)
+result = dict(raw_sha256=sha(raw), columns=c["columns"], scans=33554432,
+              sample_loss="unknown", samples_per_block=65536, channels=[])
+for k in range(2):
+    path = p/f"transition.rx{k+1}.iq16"
+    y = np.memmap(path, dtype="<i2", mode="r").reshape(512,65536,2)
+    assert all(np.array_equal(s[:,2*k:2*k+2], t) for s,t in zip(x,y))
+    assert -2048 <= y.min() and y.max() <= 2047
+    counts = np.array([[(s == r).sum(axis=0) for r in (-2048,2047)] for s in y])
+    blocks = counts.sum(axis=(1,2))
+    spec = c["summary"]["channels"][k]
+    assert spec["sha256"] == sha(path) and spec["clipped_words"] == blocks.sum()
+    result["channels"].append(dict(file=path.name, sha256=spec["sha256"], exact=True,
+        min=int(y.min()), max=int(y.max()), rails_neg_pos_iq=counts.sum(axis=0).tolist(),
+        rail_words=int(blocks.sum()), rail_fraction=float(blocks.sum()/y.size),
+        rail_blocks=int((blocks>0).sum()), max_block_fraction=float(blocks.max()/131072),
+        rail_words_by_eighth=blocks.reshape(8,64).sum(axis=1).tolist()))
+print(json.dumps(result, indent=2))
+PY
+```
