@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from loader_upload import (ACK, START, SPAN, CAP_SPAN, HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN,
+from loader_upload import (ACK, START, SPAN, CAP_SPAN, HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN, HOST_START_SPAN,
                            command, upload, verify_export)
 
 
@@ -59,8 +59,16 @@ class ExportTest(unittest.TestCase):
         self.assertEqual((START + MEDIA_SPAN, START + HOST_TAIL_SPAN), (0x151000, 0x152000))
         self.check_export(0x151000, 4096)
         self.check_export(START, HOST_TAIL_SPAN)
-        for offset, size in ((0x150000,4096), (0x151000,8192), (0x152000,4096),
-                             (START, HOST_TAIL_SPAN + 4096), (START, HOST_TAIL_SPAN - 1)):
+        for offset, size in ((0x150000,4096), (0x151000,8192), (START, HOST_TAIL_SPAN - 1)):
+            with self.assertRaises(ValueError):
+                command(offset, size)
+
+    def test_host_start_reads_only_its_exact_sector_or_full_expanded_span(self):
+        self.assertEqual((START + HOST_TAIL_SPAN, START + HOST_START_SPAN), (0x152000, 0x153000))
+        self.check_export(0x152000, 4096)
+        self.check_export(START, HOST_START_SPAN)
+        for offset, size in ((0x152000,4095), (0x152000,8192), (0x153000,4096),
+                             (START, HOST_START_SPAN + 4096), (START, HOST_START_SPAN - 1)):
             with self.assertRaises(ValueError):
                 command(offset, size)
 

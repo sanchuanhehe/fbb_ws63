@@ -1300,3 +1300,24 @@ v2 的 start 和 stop 位置不变，偏移 84 为 fresh。104、108 为原成�
 标志。112、120、128、136 为两次调用前和任务取结果时的本地微秒时间。
 只有匹配的一次明确拒绝允许一次新请求，原期限内需要新的成功响应。旧记录继续
 按原判据读取。用于验证方法的夹具没有无线或第三方验收效力。
+
+### 方格 START 安装包与恢复包（离线）
+
+在仓库根目录运行。依赖 Python 3 和相邻 Hi3372 SDK 中锁定的打包器。输出目录
+必须不存在。prepare 只在主机生成两个 FWPKG、逐扇区清单及预期前像，无设备访问。
+
+```sh
+a=artifacts/ws63-audio
+g="$a/hi3372-start-result-fangge-20261213"
+python3 -B tools/ws63_audio/hi3372_peer/loader_download.py \
+  "$a/hi3372-peer-profile-20261205/original-acpu/acpu-partition.bin" "$g/sdk/application_signed.bin" \
+  --from-controller-group "$a/hi3372-fault-group-20261213/sdk/application_signed.bin" \
+  prepare ../hi3372/headset "$g/verified-pack" \
+  --predecessor-readback "$a/hi3372-retire-window-20261213/flash3372/after.bin"
+```
+
+前 293 个扇区取自 FAULT 的旧读回，末扇区使用原备份预测。pending_extension
+记录 [0x152000,0x153000)，写入前须在同一次 P2 会话独立读回该扇区并再读
+[0x2d000,0x153000) 全部 294 扇区。两次均须符合预期。恢复目标是原 FAULT
+加这个扇区。保留上次失败与原始下载回执。309 的签名件和包由 coupler_rf
+成对检查，新增配对不启用 RF 采样。

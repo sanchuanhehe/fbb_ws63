@@ -11,7 +11,7 @@ from unittest.mock import patch
 from loader_download import (
     START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, XIP, FOTA, SAMPLE, ERASED,
     HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN, HOST_TAIL_RELEASE, HOST_TAIL_PARENT, HOST_FAULT_RELEASE,
-    LOADER, apply, d2_ready, download_command,
+    HOST_START_RELEASE, HOST_START_SPAN, LOADER, apply, d2_ready, download_command,
     prepare, release_spans, scratch_test, transmit, verify_package_manifest,
 )
 from loader_upload import command as export_command
@@ -280,32 +280,39 @@ class Downloads(unittest.TestCase):
         self.check_pinned_media_pair('stock-native-media-flow-309', 'stock-native-media-clock-309', 256, 32)
 
     def test_tail_pins_clock_full_previous_and_extension_for_both_transfers(self):
+        self.assertEqual((MEDIA_SPAN, HOST_TAIL_SPAN), (1196032, 1200128))
+        self.check_pinned_expansion(HOST_TAIL_PARENT, HOST_TAIL_RELEASE, MEDIA_SPAN, HOST_TAIL_SPAN, 32, 3280)
+
+    def test_start_pins_fault_full_previous_and_extension_for_both_transfers(self):
+        self.assertEqual((HOST_TAIL_SPAN, HOST_START_SPAN), (1200128, 1204224))
+        self.check_pinned_expansion(HOST_FAULT_RELEASE, HOST_START_RELEASE, HOST_TAIL_SPAN, HOST_START_SPAN, 304, 2896)
+
+    def check_pinned_expansion(self, source, target, previous, window, prior_tail, tail):
         sha = lambda data: hashlib.sha256(data).hexdigest()
-        parent = b'C' * (MEDIA_SPAN - 32)
-        prior = parent + b'X' * 32
+        parent = b'C' * (previous - prior_tail)
+        prior = parent + b'X' * prior_tail
         extension = b'E' * 4096
         before = prior + extension
-        candidate = b'N' * (HOST_TAIL_SPAN - 3280)
-        after = candidate + extension[-3280:]
-        self.assertEqual((MEDIA_SPAN, HOST_TAIL_SPAN), (1196032, 1200128))
+        candidate = b'N' * (window - tail)
+        after = candidate + extension[-tail:]
         profiles = {
-            HOST_TAIL_PARENT: dict(signed_bytes=len(parent), signed_sha256=sha(parent),
+            source: dict(signed_bytes=len(parent), signed_sha256=sha(parent),
                                    installed_window_sha256=sha(prior)),
-            HOST_TAIL_RELEASE: dict(predecessor=HOST_TAIL_PARENT, extra_sector=True, signed_bytes=len(candidate),
+            target: dict(predecessor=source, extra_sector=True, signed_bytes=len(candidate),
                                     signed_sha256=sha(candidate), extension_sha256=sha(extension),
                                     predecessor_window_sha256=sha(prior), restore_window_sha256=sha(before),
                                     installed_window_sha256=sha(after)),
         }
-        ext = dict(offset=0x151000, size=4096, expected_sha256=sha(extension))
-        manifest = dict(offline_only=False, start=START, end=0x152000, xip=XIP+START, loader_sha256=LOADER,
-                        tail=3280, restore_target=HOST_TAIL_PARENT, signed_candidate_sha256=sha(candidate),
-                        signed_predecessor_sha256=sha(parent), readback_bytes=MEDIA_SPAN,
+        ext = dict(offset=START+previous, size=4096, expected_sha256=sha(extension))
+        manifest = dict(offline_only=False, start=START, end=START+window, xip=XIP+START, loader_sha256=LOADER,
+                        tail=tail, restore_target=source, signed_candidate_sha256=sha(candidate),
+                        signed_predecessor_sha256=sha(parent), readback_bytes=previous,
                         predecessor_readback_sha256=sha(prior), pending_extension=ext,
                         items={a:dict(fwpkg=sha(a.encode()), transferred=sha(data))
                                for a,data in (('install',after),('restore',before))})
         with patch('loader_download.RELEASES') as fixture, patch('loader_download.images') as images:
             fixture.read_text.return_value = json.dumps(profiles)
-            images.return_value = (bytes(MEDIA_SPAN) + extension, after)
+            images.return_value = (bytes(previous) + extension, after)
             def spans(p=prior, app=parent):
                 return release_spans(b'',candidate,app,from_controller_group=True,predecessor_window=p)
             self.assertEqual(spans(), (before,after))
@@ -317,11 +324,17 @@ class Downloads(unittest.TestCase):
             for change in (dict(predecessor='stock-native-media-flow-309'), dict(extra_sector=False),
                            dict(preserve_predecessor_window=True), dict(restore_window_sha256=sha(prior)),
                            dict(extension_sha256=sha(prior[-4096:])), dict(installed_window_sha256=sha(before))):
-                fixture.read_text.return_value = json.dumps({**profiles, HOST_TAIL_RELEASE:
-                                                              dict(profiles[HOST_TAIL_RELEASE],**change)})
+                fixture.read_text.return_value = json.dumps({**profiles, target:
+                                                              dict(profiles[target],**change)})
                 with self.assertRaises(ValueError):
                     spans()
             fixture.read_text.return_value = json.dumps(profiles)
+            if target == HOST_START_RELEASE:
+                for bad in (None, parent, before, prior[:-1]+b'!'):
+                    with self.assertRaises(ValueError):
+                        prepare(None,None,before,after,candidate,parent,bad,offline=True)
+                with self.assertRaises(ValueError):
+                    prepare(None,None,before,after[:-1]+b'!',candidate,parent,prior)
             for wrong in (extension[:-1]+b'!', extension[:-1]):
                 with self.assertRaises(ValueError):
                     prepare(None,None,before,after,candidate,parent,prior,wrong)
@@ -329,11 +342,11 @@ class Downloads(unittest.TestCase):
                 def verify(m, old=before):
                     verify_package_manifest(m,old,action,action.encode(),payload)
                 verify(manifest)
-                for old in (prior,before[:-1]+b'!'):
+                for old in (prior,prior[:-4096],before[:-1]+b'!'):
                     with self.assertRaises(ValueError):
                         verify(manifest,old)
-                for change in (dict(restore_target='stock-native-media-flow-309'), dict(tail=32), dict(end=0x151000),
-                               dict(readback_bytes=HOST_TAIL_SPAN), dict(offline_only=True),
+                for change in (dict(restore_target='stock-native-media-flow-309'), dict(tail=prior_tail), dict(end=START+previous),
+                               dict(readback_bytes=window), dict(offline_only=True),
                                dict(pending_extension=dict(ext,offset=0x150000)),
                                dict(pending_extension=dict(ext,expected_sha256=sha(prior))),
                                dict(signed_candidate_sha256=sha(parent)), dict(signed_predecessor_sha256=sha(candidate))):
@@ -471,6 +484,9 @@ class Downloads(unittest.TestCase):
 
     def test_host_tail_extension_and_full_clock_readback_precede_install(self):
         self.check_extension_transfer(HOST_TAIL_SPAN, MEDIA_SPAN)
+
+    def test_host_start_extension_and_full_fault_readback_precede_install(self):
+        self.check_extension_transfer(HOST_START_SPAN, HOST_TAIL_SPAN)
 
     def check_extension_transfer(self, window, parent):
         before = self.image.ljust(window,b'X')

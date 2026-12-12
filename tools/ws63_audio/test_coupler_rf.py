@@ -23,6 +23,14 @@ class CouplerScope(unittest.TestCase):
         # RX_LENGTH fills more of the last sector but does not grow the write scope.
         self.assertEqual(c.peer_announcer_interval(1644736), (0x230000, 0x3c2000))
 
+    def test_early_start_keeps_parked_scope_but_requires_its_own_receipt(self):
+        parked, start = c.FANGGE_VENDOR_MEDIA_PARKED_PAIR, c.FANGGE_VENDOR_MEDIA_START_PAIR
+        for pair, length in ((parked, 1646208), (start, 1646272)):
+            self.assertIn(pair, c.FANGGE_VENDOR_MEDIA_PAIRS)
+            self.assertEqual(c.peer_announcer_interval(length), (0x230000, 0x3c2000))
+        self.assertIn('parked ingress evidence', c.peer_announcer_identity(*parked))
+        self.assertIn('early START AS refusal', c.peer_announcer_identity(*start))
+
     def test_peer_observer_checks_actual_xip_content_and_flash_scope(self):
         image, package = b'PCM discovery fixture', b'test package'
         pair = tuple(hashlib.sha256(value).hexdigest() for value in (image, package))
@@ -141,7 +149,7 @@ class CouplerScope(unittest.TestCase):
         self.assertEqual(c.peer_announcer_interval(1645568), (0x230000, 0x3c2000))
         with self.assertRaises(ValueError):
             c.peer_announcer_identity(flow[0],media_icb[1])
-        for image, package in (install, guard, media, media_icb, flow):
+        for image, package in (install, guard, *c.FANGGE_VENDOR_MEDIA_PAIRS):
             self.assertNotIn(image, c.CANDIDATE_PACKAGES)
             self.assertNotIn(image, c.REPAIRED_PACKAGES)
         with self.assertRaises(ValueError):
@@ -159,7 +167,7 @@ class CouplerScope(unittest.TestCase):
         feature = c.FANGGE_NATIVE_OPEN_FEATURE_PAIR
         self.assertIn('feature RX trace', c.peer_announcer_identity(*feature))
         pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group, native_open, open_ingress, vendor_ingress, precursor, context, radio, reverse,
-                 pair_owner, pre_bind, fresh, feature, install, guard, media, media_icb, radio_2m, radio_crc)
+                 pair_owner, pre_bind, fresh, feature, install, guard, *c.FANGGE_VENDOR_MEDIA_PAIRS, radio_2m, radio_crc)
         for image, expected in pairs:
             for _, package in pairs:
                 if expected != package:

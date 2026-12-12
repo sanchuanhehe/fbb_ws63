@@ -179,9 +179,13 @@ FANGGE_VENDOR_MEDIA_PARKED_PAIR = (
     'bc2d1fde454e15244700425ed9fe1538d0e5ef7f2d0ff2d01f17e60f7a5659bd',
     'aa0890947033c4305ab0c461534f59c63c461e5ac24ed9be45877a427746598b',
 )
+FANGGE_VENDOR_MEDIA_START_PAIR = (
+    '20af294093b3dd49a847c5d0eeff63384297a188731b6a7b2a6352929452394f',
+    'fd1a8391ec4a38d2b421f9946a5cf8e3567bdf0a42f6b4db16512fa364d10a00',
+)
 FANGGE_VENDOR_MEDIA_PAIRS = (FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR,
                              FANGGE_VENDOR_MEDIA_FLOW_PAIR, FANGGE_VENDOR_MEDIA_REFRESH_PAIR,
-                             FANGGE_VENDOR_MEDIA_PARKED_PAIR)
+                             FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR)
 FANGGE_VENDOR_CRC_PAIR = (
     '296ab6ec8b5031817fe410c4dfc8aff6efe99f2f8af051399ba900ddad495fbd',
     '6ff2a70a0fa2bf8a433f62a0cfee12920491de3d6008b62a31e15274f81bbe31',
@@ -243,6 +247,8 @@ def peer_announcer_identity(signed_sha256, package_sha256):
         return 'FangGe protected 309 T bmic 320B/10ms PCM follower with RX_BOUNDARY and RX_LENGTH'
     if pair == FANGGE_VENDOR_MEDIA_PARKED_PAIR:
         return 'FangGe protected 309 T 320B/10ms follower with parked ingress evidence'
+    if pair == FANGGE_VENDOR_MEDIA_START_PAIR:
+        return 'FangGe protected 309 T 320B/10ms follower with parked ingress and early START AS refusal'
     if pair == FANGGE_VENDOR_MEDIA_REFRESH_PAIR:
         return 'FangGe protected 309 T 320B/10ms follower with bounded OPEN reprojection'
     if pair == FANGGE_VENDOR_MEDIA_FLOW_PAIR:
