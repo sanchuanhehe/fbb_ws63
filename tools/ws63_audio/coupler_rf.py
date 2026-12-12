@@ -167,7 +167,11 @@ FANGGE_VENDOR_MEDIA_ICB_PAIR = (
     '27312022e33808f403fb6a3228d6a61d524e364739805877d8094e78112b96e3',
     'eb65a37a9870e37b961bf441b25a6b6c6bdf146655b14ae850d0109785e2b749',
 )
-FANGGE_VENDOR_MEDIA_PAIRS = (FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR)
+FANGGE_VENDOR_MEDIA_FLOW_PAIR = (
+    '6ca28ee61066312aea0ff06b04301bd48831846a1c66248edfea2ca7781d52b7',
+    'e35baba63f3671d79a01f87677c75660524693921f88f422f18ac82e66d27604',
+)
+FANGGE_VENDOR_MEDIA_PAIRS = (FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR, FANGGE_VENDOR_MEDIA_FLOW_PAIR)
 FANGGE_VENDOR_CRC_PAIR = (
     '296ab6ec8b5031817fe410c4dfc8aff6efe99f2f8af051399ba900ddad495fbd',
     '6ff2a70a0fa2bf8a433f62a0cfee12920491de3d6008b62a31e15274f81bbe31',
@@ -227,6 +231,8 @@ def peer_announcer_identity(signed_sha256, package_sha256):
         return 'FangGe protected 309 T bmic B0/B2 reciprocal control and 320B/10ms PCM follower'
     if pair == FANGGE_VENDOR_MEDIA_ICB_PAIR:
         return 'FangGe protected 309 T bmic 320B/10ms PCM follower with RX_BOUNDARY and RX_LENGTH'
+    if pair == FANGGE_VENDOR_MEDIA_FLOW_PAIR:
+        return 'FangGe protected 309 T bmic 320B/10ms PCM follower with bounded raw RXPD observations'
     if pair == FANGGE_VENDOR_CRC_PAIR:
         return 'FangGe protected 309 T with conditional B0/B2 CRC readout'
     if pair == FANGGE_VENDOR_B0_REVERSE_PAIR:

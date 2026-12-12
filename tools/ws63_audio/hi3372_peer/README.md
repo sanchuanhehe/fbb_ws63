@@ -1085,3 +1085,28 @@ v2 在同一个停点读取池表、队列 PSN 和原始 SDU 字段。只对 H=0
 两脚本使用本地 SDK 头文件、clang、ASan/UBSan 和 Python，参数各为一个
 新建输出目录，写入主机可执行文件及回执，不复位、不烧录。故障时的
 methods.closed 只记录取消控制请求的返回值，不代表路径退休。
+
+### 无 AP2 停点的原厂媒体观测
+
+`stock-native-media-flow-309` 只接受原厂媒体 DOWN 前驱及带 RXPD 观测的 309 配对。
+方格应用区仍为 [0x2d000,0x151000)，保留末尾 256 字节。先用原 SDK 的
+`loader_download.py ... prepare` 离线生成恢复和安装包，再由已授权流程做整区前后比对。
+prepare 不复位，apply 会写入目标。真实观测的 observe_3372.py 和 observe_309.py
+会重启目标，本次只在普通启动和观察期结束时读记录，不设 AP2 停点。
+同一轮只允许一次 30 秒窗口，源名义 3000 ms，真实时长取两端各自的源记录。
+
+从仓库根目录离线复核，Python 3、Tcl、binutils，仅读既有回执、UART、启动后与退场快照。
+缺实际 ELF 的布局用例以测试输出为准。以下命令不操作板子。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+p=tools/ws63_audio/hi3372_peer
+t=artifacts/ws63-audio/hi3372-media-flow-20261213
+python3 -B -m unittest discover -s "$p"
+python3 -B "$p/compare_native_parent.py" "$t"
+python3 -B "$p/media_evidence.py" "$t"
+```
+
+27 项快照含 160 B media-completions.bin。解码器按同成员的完成事件、处理前后
+pending 与 credit 差值独立核验，并核对 309 的 RXPD_SCOPE 和异常分组。
+缺任一组都不能确认本轮，异常槽的长度可能为旧值。原厂事件 9 不证明对端收到帧。

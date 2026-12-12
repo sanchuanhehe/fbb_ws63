@@ -270,12 +270,16 @@ class Downloads(unittest.TestCase):
                 verify_package_manifest(dict(manifest,**bad),before,'install',b'pkg',after,same_window_predecessor=name)
 
     def test_media_down_pins_same_span_and_both_transfer_directions(self):
-        name = 'stock-native-media-icb-309'
-        child = 'stock-native-media-down-309'
-        parent = b'I' * (MEDIA_SPAN - 1952)
+        self.check_pinned_media_pair('stock-native-media-icb-309', 'stock-native-media-down-309', 1952, 1648)
+
+    def test_media_flow_pins_down_readback_and_both_transfer_directions(self):
+        self.check_pinned_media_pair('stock-native-media-down-309', 'stock-native-media-flow-309', 1648, 256)
+
+    def check_pinned_media_pair(self, name, child, prior_tail, tail):
+        parent = b'I' * (MEDIA_SPAN - prior_tail)
         before = parent.ljust(MEDIA_SPAN, b'T')
-        candidate = b'D' * (MEDIA_SPAN - 1648)
-        after = candidate + before[-1648:]
+        candidate = b'D' * (MEDIA_SPAN - tail)
+        after = candidate + before[-tail:]
         sha = lambda b: hashlib.sha256(b).hexdigest()
         profiles = {
             name: dict(signed_bytes=len(parent), signed_sha256=sha(parent)),
@@ -283,8 +287,10 @@ class Downloads(unittest.TestCase):
                         signed_bytes=len(candidate), signed_sha256=sha(candidate),
                         installed_window_sha256=sha(after)),
         }
+        if name == 'stock-native-media-down-309':
+            profiles[name]['installed_window_sha256'] = sha(before)
         manifest = dict(offline_only=False, start=START, end=START+MEDIA_SPAN, xip=XIP+START,
-                        loader_sha256=LOADER, tail=1648, restore_target=name,
+                        loader_sha256=LOADER, tail=tail, restore_target=name,
                         readback_bytes=MEDIA_SPAN, predecessor_readback_sha256=sha(before),
                         signed_predecessor_sha256=sha(parent), signed_candidate_sha256=sha(candidate),
                         items={a: dict(fwpkg=sha(a.encode()), transferred=sha(b))
@@ -305,6 +311,12 @@ class Downloads(unittest.TestCase):
                 fixture.read_text.return_value = json.dumps({name:profiles[name],child:dict(profiles[child],**change)})
                 with self.assertRaises(ValueError):
                     spans()
+            if name == 'stock-native-media-down-309':
+                for bad in (None, sha(after)):
+                    fixture.read_text.return_value = json.dumps({
+                        name:dict(profiles[name],installed_window_sha256=bad),child:profiles[child]})
+                    with self.assertRaises(ValueError):
+                        spans()
             fixture.read_text.return_value = json.dumps(profiles)
             for bad, opts in ((after,dict(offline=True)), (after,dict(extension_readback=b'')),
                               (after[:-1]+b'!',{})):
@@ -314,12 +326,16 @@ class Downloads(unittest.TestCase):
                 def verify(m):
                     verify_package_manifest(m,before,action,action.encode(),data,same_window_predecessor=name)
                 verify(manifest)
-                for change in (dict(restore_target='stock-native-media-309'),dict(offline_only=True),
+                for change in (dict(restore_target='stock-native-media-309'),dict(restore_target=child),
+                               dict(offline_only=True),dict(start=START+4096),dict(end=START+HOST_PATH_SPAN),
                                dict(readback_bytes=HOST_PATH_SPAN),dict(pending_extension={}),
                                dict(signed_candidate_sha256=sha(parent)),dict(signed_predecessor_sha256=sha(candidate)),
-                               dict(predecessor_readback_sha256=sha(after)),dict(tail=1952)):
+                               dict(predecessor_readback_sha256=sha(after)),dict(tail=prior_tail)):
                     with self.assertRaises(ValueError):
                         verify(dict(manifest,**change))
+                with self.assertRaises(ValueError):
+                    verify_package_manifest(manifest,before,action,action.encode(),data[:-1]+b'!',
+                                            same_window_predecessor=name)
                 for side in ('install','restore'):
                     items = dict(manifest['items'])
                     items[side] = dict(items[side],transferred=sha(parent))

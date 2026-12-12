@@ -15,11 +15,15 @@ OLD = 'stock-native-media'
 ICB = 'stock-native-media-icb'
 DOWN = 'stock-native-media-down'
 DOWN_SIGNED = '1fb8bc9a46ca55ec7f94e1ae9d6d3a561388ff0d8067c46a37f487d8472c5b33'
+FLOW = 'stock-native-media-flow'
+FLOW_SIGNED = '018f6e9ebab3b963e3b0e462510f90a81c07c61c0511956fc4e7b5d766c41c14'
+SIGNED = {DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED}
 TXPD_STAGE = 'media-txpd-boot-trace'
 IMAGES = {
     OLD: ('hi3372-native-media-20261213/fangge', '5de888cdcbbcb09fb98d609871dbfb540c4cb05872d2f5c2faa57b9605894b43'),
     ICB: ('hi3372-media-tx-icb-20261213/publish', '6dc746f71a6e528ed50cf4b4021dc7174af38d21ba224c6d3bea477e092759c4'),
     DOWN: ('hi3372-media-down-20261213/sdk', '9e8c6815ee111cd1c012e8058ff10b0fd9439c649ebd9a231bc7b12edc8361ec'),
+    FLOW: ('hi3372-media-completions-20261213/sdk', 'b3b78eb0722749f7422e20547f4328ff0cf8eb48eeaac08ac9b6e6c188caf533'),
 }
 SYMBOLS = {
     'acb-offset': 'pcm_acb_offset_record', 'peer-schedule': 'pcm_peer_schedule_record',
@@ -35,6 +39,8 @@ SYMBOLS = {
     'local-audio': 'local_audio_record', 'media': 'media_record', 'first-icb': 'first_icb',
 }
 EXTRA = {'first-tx-icb': 'first_tx_icb', 'media-boundary': 'media_boundary'}
+RECORDS = {OLD: SYMBOLS, ICB: SYMBOLS | EXTRA, DOWN: SYMBOLS | EXTRA,
+           FLOW: SYMBOLS | EXTRA | {'media-completions': 'media_completions'}}
 
 
 # Replace only the debug transport after the real trace procedures load.
@@ -205,7 +211,7 @@ class TxpdTrace(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('tclsh'), 'requires tclsh')
 class MediaLayout(unittest.TestCase):
-    def run_stage(self, layout, stage='retired', bad='', ap2=False, ok=True, digest=DOWN_SIGNED):
+    def run_stage(self, layout, stage='retired', bad='', ap2=False, ok=True, digest=None):
         stub = """
             proc init {} {puts init}
             proc hi3372_mcpu_status {} {return {authenticated 1 allrunning 1}}
@@ -229,7 +235,7 @@ class MediaLayout(unittest.TestCase):
         """
         proc = subprocess.run(['tclsh'], cwd=HERE, env=dict(os.environ, PEER_STAGE=stage,
                               PEER_LAYOUT=layout, BAD=bad, READOUT='.', PEER_BCPU_STATUS_WINDOW=str(int(ap2)),
-                              PEER_SIGNED_SHA256=digest),
+                              PEER_SIGNED_SHA256=SIGNED.get(layout, '') if digest is None else digest),
                               input=stub, capture_output=True, text=True, timeout=5)
         self.assertEqual(proc.returncode, 0 if ok else 1, proc.stderr)
         self.assertEqual('PEER_STAGE_OK='+stage in proc.stdout.splitlines(), ok)
@@ -251,11 +257,27 @@ class MediaLayout(unittest.TestCase):
         for layout in (OLD, ICB, 'stock-peer-schedule', 'stock-local-update'):
             self.assertEqual(self.run_stage(layout, TXPD_STAGE, ok=False), [])
 
+    def test_flow_only_allows_normal_boot_and_retired(self):
+        boot = self.run_stage(FLOW, 'boot')
+        self.assertEqual(boot.count('reset run'), 1)
+        self.assertNotIn('halt', boot)
+        for stage in ('boot', 'retired'):
+            for digest in ('', DOWN_SIGNED, '0'*64):
+                self.assertEqual(self.run_stage(FLOW, stage, digest=digest, ok=False), [])
+            self.assertEqual(self.run_stage(FLOW, stage, ap2=True, ok=False), [])
+            self.assertEqual(self.run_stage(DOWN, stage, digest=FLOW_SIGNED, ok=False), [])
+        for stage in (TXPD_STAGE, 'offset-ipc', 'offset-boot-trace', 'schedule-boot-trace',
+                      'peer-phase-boot-trace', 'crc-init-boot-trace', 'first-iob-event-boot-trace',
+                      'b4-tx-boot-trace', 'vendor-b0-t-boot-trace', 'member-ready-boot-trace',
+                      'label-validator-window-boot-trace', 'reset', 'start'):
+            self.assertEqual(self.run_stage(FLOW, stage, ok=False), [])
+
     def test_identity_failure_releases_before_layout_reads(self):
-        for name, count in [('acpu', 1), ('bt', 2)]:
-            lines = self.run_stage(ICB, bad=name, ok=False)
-            self.assertEqual(lines.count('release'), 1)
-            self.assertEqual(len([line for line in lines if line.startswith('read ')]), count)
+        for layout in (ICB, FLOW):
+            for name, count in [('acpu', 1), ('bt', 2)]:
+                lines = self.run_stage(layout, bad=name, ok=False)
+                self.assertEqual(lines.count('release'), 1)
+                self.assertEqual(len([line for line in lines if line.startswith('read ')]), count)
 
     def test_retired_layouts(self):
         for layout in IMAGES:
@@ -265,7 +287,7 @@ class MediaLayout(unittest.TestCase):
             reads = [line.split()[1:] for line in lines if line.startswith('read ')]
             self.assertEqual(reads[:2], [['acpu-live-code-info.bin','0x7002d100','72'],
                                         ['bt-live-code-info.bin','0x7020d100','72']])
-            records = SYMBOLS | EXTRA if layout in (ICB, DOWN) else SYMBOLS
+            records = RECORDS[layout]
             self.assertCountEqual([row[0] for row in reads[2:]], [key+'.bin' for key in records])
             ranges = sorted((int(a,0),int(a,0)+int(n)) for _,a,n in reads[2:])
             self.assertTrue(all(a < b <= c for (a,b),(c,_) in zip(ranges,ranges[1:])))
@@ -277,10 +299,10 @@ class MediaLayout(unittest.TestCase):
             if not image.exists() or not image.with_suffix('.map').exists():
                 self.skipTest('local evidence not available')
             self.assertEqual(hashlib.sha256(image.read_bytes()).hexdigest(), digest)
-            if layout == DOWN:
+            if layout in SIGNED:
                 signed = image.parent / 'application_signed.bin'
-                self.assertEqual(hashlib.sha256(signed.read_bytes()).hexdigest(), DOWN_SIGNED)
-            records = SYMBOLS | EXTRA if layout in (ICB, DOWN) else SYMBOLS
+                self.assertEqual(hashlib.sha256(signed.read_bytes()).hexdigest(), SIGNED[layout])
+            records = RECORDS[layout]
             expected = {}
             for line in self.run_stage(layout):
                 if line.startswith('read ') and 'code-info' not in line:

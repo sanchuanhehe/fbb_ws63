@@ -5,6 +5,78 @@ import media_evidence as m
 
 
 class NativeMedia(unittest.TestCase):
+    def completions_fixture(self):
+        # Same two batched events as exercise_completions in the C fixture.
+        paths = dict(initialized=True,generation=7,connection=1,set=8,label=0,handle=0x105,group_handle=0x99)
+        fg = dict(generation=7,conn=1,member=0x105,accepted=3,linked=1,retired=1,
+                  initial_credit=8,final_credit=8,callbacks=0)
+        raw = bytearray(160)
+        struct.pack_into('<9I',raw,0,0x39434350,1,160,7,1,8,0,0x105,0x99)
+        struct.pack_into('<I',raw,36,2)
+        struct.pack_into('<4I',raw,64,2,3,2,3)
+        struct.pack_into('<3HB',raw,96,9,3,0x105,2)
+        struct.pack_into('<6I',raw,104,7,3,5,1,7,2)
+        struct.pack_into('<8I',raw,128,7,1,7,0,8,1,1,2)
+        return raw,paths,fg
+
+    def test_completions_batch_count_is_not_delivery(self):
+        raw,paths,fg = self.completions_fixture()
+        v = m.media_completions(raw,paths,fg)
+        self.assertTrue(v['balanced'])
+        self.assertEqual(v['first_wire'],'09000300050102')
+        self.assertEqual((v['returns'],v['raw_total'],v['applied'],fg['callbacks']),(2,3,3,0))
+        self.assertEqual(v['accepted_minus_applied'],0)
+        # An unrelated event and a group-only event do not earn credits.
+        struct.pack_into('<3I',raw,36,4,1,1)
+        v = m.media_completions(raw,paths,dict(fg,accepted=5))
+        self.assertTrue(v['checks']['counts'])
+        self.assertTrue(v['global_credit_restored'])
+        self.assertFalse(v['balanced'])
+        self.assertEqual((v['applied'],v['accepted_minus_applied']),(3,2))
+        self.assertIsNone(m.media_completions(raw,paths,dict(fg,retired=0))['global_credit_restored'])
+
+    def test_completions_reject_crossed_paths_and_inconsistent_counts(self):
+        raw,paths,fg = self.completions_fixture()
+        for k in paths:
+            v = m.media_completions(raw,dict(paths,**{k:0 if paths[k] else 1}),fg)
+            self.assertFalse(v['balanced'], k)
+            self.assertIsNone(v['accepted_minus_applied'])
+        for k in ('generation','conn','member','linked'):
+            self.assertFalse(m.media_completions(raw,paths,dict(fg,**{k:0}))['balanced'], k)
+        for off in (*range(36,96,4),96,98,101,102,103,*range(104,160,4)):
+            bad = raw.copy()
+            bad[off] ^= 1
+            self.assertFalse(m.media_completions(bad,paths,fg)['balanced'], off)
+        # Never mask a group event or a non-member handle into a match.
+        for handle in (0x99,0x1105):
+            struct.pack_into('<H',raw,100,handle)
+            self.assertFalse(m.media_completions(raw,paths,fg)['checks']['first_event'])
+        self.assertIsNone(m.media_completions(bytes(160),paths,fg))
+        for bad in (raw[:-1], raw+b'0', b'X'+raw[1:]):
+            with self.assertRaises(ValueError):
+                m.media_completions(bad,paths,fg)
+
+    def test_completions_empty_single_and_clamped(self):
+        raw,paths,fg = self.completions_fixture()
+        raw[36:] = bytes(124)
+        v = m.media_completions(raw,paths,fg)
+        self.assertIsNone(v['first_wire'])
+        self.assertFalse(v['balanced'])
+        self.assertEqual(v['accepted_minus_applied'],3)
+        struct.pack_into('<I',raw,36,1)
+        struct.pack_into('<4I',raw,64,1,3,1,3)
+        struct.pack_into('<3HB',raw,96,9,3,0x105,3)
+        for off in (104,128):
+            struct.pack_into('<6I',raw,off,7,3,5,0,8,3)
+        struct.pack_into('<2I',raw,152,3,1)
+        self.assertTrue(m.media_completions(raw,paths,fg)['balanced'])
+        raw[102]=raw[152]=raw[68]=4
+        raw[104]=raw[128]=15
+        raw[80]=1
+        v = m.media_completions(raw,paths,fg)
+        self.assertEqual((v['applied'],v['clamped'],v['raw_total']),(3,1,4))
+        self.assertFalse(v['balanced'])
+
     def tx_fixture(self):
         raw=bytearray(400)
         path=dict(initialized=True,generation=7,connection=1,set=8,label=0,handle=0xa2)
@@ -332,6 +404,9 @@ class NativeMedia(unittest.TestCase):
         lines = self.rxpd_fixture().splitlines(keepends=True)
         before = b''.join(line for line in lines if b'RXPD_' not in line)
         self.assertNotIn('rxpd_accounted', m.ws63(before))
+        self.assertNotIn('rxpd',m.follower_checks(m.ws63(before)))
+        self.assertFalse(m.follower_checks(m.ws63(before),require_rxpd=True)['rxpd'])
+        self.assertTrue(m.follower_checks(m.ws63(self.rxpd_fixture()),require_rxpd=True)['rxpd'])
         for i in (2,3,18,19,20,21):
             with self.subTest(i=i):
                 self.assertFalse(m.ws63(b''.join(lines[:i]+lines[i+1:]))['rxpd_accounted'])

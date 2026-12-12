@@ -14,7 +14,8 @@ from observe_309 import ROOT, verified_announcer
 from audit_radio_reference import HI3372_CONTROLLER_PIN
 from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR,
                         FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR,
-                        FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR, FANGGE_VENDOR_MEDIA_PAIRS)
+                        FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR, FANGGE_VENDOR_MEDIA_FLOW_PAIR,
+                        FANGGE_VENDOR_MEDIA_PAIRS)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -93,8 +94,11 @@ HOST_ICB_SIGNED = '26642d3316a2b9d0d412ba46d716b467f5b6f1ad8c2ed71349558f79ee16b
 HOST_DOWN_LAYOUT = 'stock-native-media-down'
 HOST_DOWN_ELF = '9e8c6815ee111cd1c012e8058ff10b0fd9439c649ebd9a231bc7b12edc8361ec'
 HOST_DOWN_SIGNED = '1fb8bc9a46ca55ec7f94e1ae9d6d3a561388ff0d8067c46a37f487d8472c5b33'
-HOST_MEDIA_IMAGES = (HOST_MEDIA_SIGNED, HOST_ICB_SIGNED, HOST_DOWN_SIGNED)
-HOST_PATH_LAYOUTS = (HOST_PATH_LAYOUT, HOST_GUARD_LAYOUT, HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT)
+HOST_FLOW_LAYOUT = 'stock-native-media-flow'
+HOST_FLOW_ELF = 'b3b78eb0722749f7422e20547f4328ff0cf8eb48eeaac08ac9b6e6c188caf533'
+HOST_FLOW_SIGNED = '018f6e9ebab3b963e3b0e462510f90a81c07c61c0511956fc4e7b5d766c41c14'
+HOST_MEDIA_IMAGES = (HOST_MEDIA_SIGNED, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_SIGNED)
+HOST_PATH_LAYOUTS = (HOST_PATH_LAYOUT, HOST_GUARD_LAYOUT, HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT, HOST_FLOW_LAYOUT)
 HOST_PATH_IMAGES = (HOST_PATH_SIGNED, HOST_GUARD_SIGNED, *HOST_MEDIA_IMAGES)
 INSTALL_PAIRS = (FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR, *FANGGE_VENDOR_MEDIA_PAIRS)
 LOCAL_UPDATE_LAYOUT = 'stock-local-update'
@@ -189,7 +193,12 @@ HOST_ICB_RELEASE = ServiceRelease(HOST_ICB_LAYOUT, HOST_ICB_SIGNED, 1194080, HOS
 HOST_DOWN_RELEASE = ServiceRelease(HOST_DOWN_LAYOUT, HOST_DOWN_SIGNED, 1194384, HOST_ICB_RELEASE.full,
     'd29a168fca7eafc24b86560d1465f32d6eb40b8aa87347e7d9262d8d001e272e', HOST_ICB_RELEASE.span)
 
+HOST_FLOW_RELEASE = ServiceRelease(HOST_FLOW_LAYOUT, HOST_FLOW_SIGNED, 1195776, HOST_DOWN_RELEASE.full,
+    'e7099ae521e4f6a215dc14350f489bf1f8fc8c067327be54489c55a36d7762ef', HOST_DOWN_RELEASE.span)
+
 MEDIA_PROFILES = {
+    HOST_FLOW_SIGNED: (HOST_FLOW_RELEASE, HOST_FLOW_ELF, FANGGE_VENDOR_MEDIA_FLOW_PAIR,
+                       'c09c7d78bd537b2003594ed39c0fb8c63bbffd5d74db77706def4cc39d096b71'),
     HOST_DOWN_SIGNED: (HOST_DOWN_RELEASE, HOST_DOWN_ELF, FANGGE_VENDOR_MEDIA_ICB_PAIR,
         '316c038a4ba830a0daa911503be9c2f8377ab6a3717bc2c65228ce414c816827'),
     HOST_ICB_SIGNED: (HOST_ICB_RELEASE, HOST_ICB_ELF, FANGGE_VENDOR_MEDIA_ICB_PAIR,
@@ -220,6 +229,12 @@ def check_install_pair(signed, pair, plan):
                 readback_309_expected='6102ccf3eee0758f66347520fe63cb696548367334c34d7b09ef4b89e61829aa')
         elif plan.get('media_txpd_trace', False) is not False:
             raise ValueError('TXPD stop is isolated to the FangGe loss guard candidate')
+        if signed == HOST_FLOW_SIGNED:
+            required.update(media_boundary=True, first_tx_icb=True, role_order='FangGe G / WS63 23121309 T',
+                vendor_peer_phase=False, vendor_schedule_parent=False, completion_observation=True,
+                rxpd_words=True, media_txpd_trace=False, ws63_reused=False,
+                restore_309='6102ccf3eee0758f66347520fe63cb696548367334c34d7b09ef4b89e61829aa',
+                readback_309_expected='ee9cbac2ba12b5fcf9b7feee842ef4ee6212c7a46904e10d4d106cbfae6c7d54')
         if signed == HOST_ICB_SIGNED:
             required.update(restore_309='7ae4d9013f38f36faa0e5f24d9dbc41cacb7e4c943bc53f3ccc194916ed55432',
                 readback_309_expected='6102ccf3eee0758f66347520fe63cb696548367334c34d7b09ef4b89e61829aa',
@@ -395,6 +410,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == HOST_FLOW_ELF:
+        return HOST_FLOW_RELEASE
     if identity == HOST_DOWN_ELF:
         return HOST_DOWN_RELEASE
     if identity == HOST_ICB_ELF:
@@ -530,7 +547,8 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
             '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled; reset_config none', '-f', str(TCL)]
     return subprocess.Popen(args, env={**os.environ, 'READOUT': str(out), 'PEER_STAGE': stage,
                                        'PEER_LAYOUT': layout,
-                                       'PEER_SIGNED_SHA256': HOST_DOWN_SIGNED if layout == HOST_DOWN_LAYOUT else '',
+                                       'PEER_SIGNED_SHA256': {HOST_DOWN_LAYOUT: HOST_DOWN_SIGNED,
+                                                              HOST_FLOW_LAYOUT: HOST_FLOW_SIGNED}.get(layout, ''),
                                        'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))},
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -903,10 +921,12 @@ def records_for(layout):
         records.append(('peer-schedule', native_peer_schedule_record))
     if layout in HOST_PATH_LAYOUTS:
         records.append(('host-paths', lambda raw: host_path_record(raw, guarded=layout != HOST_PATH_LAYOUT)))
-    if layout in (HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT):
+    if layout == HOST_FLOW_LAYOUT:
+        records.append(('media-completions',lambda raw: media_snapshot(raw,160)))
+    if layout in (HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT, HOST_FLOW_LAYOUT):
         records.extend((('media-boundary',lambda raw: media_snapshot(raw,544)),
                         ('first-tx-icb',lambda raw: media_snapshot(raw,400))))
-    if layout in (HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT):
+    if layout in (HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT, HOST_FLOW_LAYOUT):
         for name, size in (('control',100), ('ap-read',340), ('media-control',128), ('media-methods',84),
                            ('local-audio',52), ('media',960), ('first-icb',24)):
             records.append((name, lambda raw, n=size: media_snapshot(raw, n)))
@@ -1070,6 +1090,10 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     if install or signed in HOST_PATH_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
         check_install_pair(signed, pair, plan)
+        if signed == HOST_FLOW_SIGNED and (proof != trial/'flash3372' or announcer_trial not in (None,trial)
+                or plan.get('ws63_trial') != trial.name or plan.get('hi3372_trial') != trial.name
+                or identity['readback_sha256'] != plan['readback_309_expected']):
+            raise ValueError('flow evidence requires the current trial and live 309 readback')
         if media_txpd:
             if (proof != trial / 'flash3372' or plan.get('ws63_trial') != trial.name or
                     plan.get('hi3372_trial') != trial.name or

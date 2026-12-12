@@ -22,7 +22,16 @@ if {$::env(PEER_LAYOUT) eq "stock-native-media-icb" &&
 }
 # The launcher verifies the installed signed image before handing off its
 # digest. Never arm a media trigger on one of the earlier control layouts.
-if {$::env(PEER_LAYOUT) eq "stock-native-media-down"} {
+set flow_signed "018f6e9ebab3b963e3b0e462510f90a81c07c61c0511956fc4e7b5d766c41c14"
+if {$::env(PEER_LAYOUT) eq "stock-native-media-flow" ||
+    ([info exists ::env(PEER_SIGNED_SHA256)] && $::env(PEER_SIGNED_SHA256) eq $flow_signed)} {
+    if {$::env(PEER_LAYOUT) ne "stock-native-media-flow" ||
+        ![info exists ::env(PEER_SIGNED_SHA256)] || $::env(PEER_SIGNED_SHA256) ne $flow_signed ||
+        $::env(PEER_STAGE) ni {"boot" "retired"} ||
+        ([info exists ::env(PEER_BCPU_STATUS_WINDOW)] && $::env(PEER_BCPU_STATUS_WINDOW) ne "0")} {
+        error "media-flow requires the pinned image, normal boot and post-window readout only"
+    }
+} elseif {$::env(PEER_LAYOUT) eq "stock-native-media-down"} {
     if {![info exists ::env(PEER_SIGNED_SHA256)] ||
         $::env(PEER_SIGNED_SHA256) ne "1fb8bc9a46ca55ec7f94e1ae9d6d3a561388ff0d8067c46a37f487d8472c5b33" ||
         $::env(PEER_STAGE) ni {"boot" "retired" "media-txpd-boot-trace"} ||
@@ -294,42 +303,47 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
             dump_image [file join $::env(READOUT) native-controller.bin] 0x600085ac 396
             dump_image [file join $::env(READOUT) native-open.bin] 0x60007ba0 100
             dump_image [file join $::env(READOUT) native-member.bin] 0x60006d54 68
-        } elseif {$::env(PEER_LAYOUT) in {"stock-native-media" "stock-native-media-icb" "stock-native-media-down"}} {
+        } elseif {$::env(PEER_LAYOUT) in {"stock-native-media" "stock-native-media-icb" "stock-native-media-down" "stock-native-media-flow"}} {
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100
-            # Addresses from the three pinned ELFs 5de888cd, 6dc746f7 and 9e8c6815.
+            # Addresses from ELFs 5de888cd, 6dc746f7, 9e8c6815 and b3b78eb0.
+            set flow [expr {$::env(PEER_LAYOUT) eq "stock-native-media-flow"}]
             set down [expr {$::env(PEER_LAYOUT) eq "stock-native-media-down"}]
             set icb [expr {$::env(PEER_LAYOUT) eq "stock-native-media-icb"}]
-            foreach {file original_address icb_address down_address length} {
-                acb-offset         0x60006f3c 0x60006f54 0x60006f54 116
-                peer-schedule      0x60008444 0x6000845c 0x6000845c 256
-                native-member-hci  0x6000b8b8 0x6000ba60 0x6000ba60 516
-                discovery          0x6000ff98 0x60010378 0x60010378 2252
-                connection         0x600071dc 0x600071f4 0x600071f4 96
-                services           0x6000668c 0x60006678 0x6000667c 144
-                capabilities       0x60006ec4 0x60006edc 0x60006edc 96
-                peer-cache         0x60010af8 0x60010ed8 0x60010ed8 1732
-                configuration      0x6000612c 0x6000612c 0x6000612c 124
-                source-identity    0x60005dd0 0x60005dd0 0x60005dd0 92
-                sink-configuration 0x60007100 0x60007118 0x60007118 84
-                native-parent      0x60007f58 0x60007f70 0x60007f70 44
-                native-group       0x60005c6c 0x60005c6c 0x60005aa0 68
-                native-controller  0x6000866c 0x60008684 0x600085e0 396
-                native-open        0x60007ef4 0x60007f0c 0x60007f0c 100
-                native-member      0x60006900 0x60006620 0x60006398 68
-                host-paths         0x60007b18 0x600078fc 0x60007860 260
-                control            0x60006800 0x600067ec 0x600067f0 100
-                ap-read            0x6000a468 0x6000a480 0x6000a480 340
-                media-control      0x60006c48 0x60006bf0 0x60006bf0 128
-                media-methods      0x60008574 0x6000858c 0x6000858c 84
-                local-audio        0x60005c38 0x60005a6c 0x600059c8 52
-                media              0x6000b3d8 0x6000ad38 0x6000ad38 960
-                first-icb          0x60006f24 0x60006f3c 0x60006f3c 24
+            foreach {file original_address icb_address down_address flow_address length} {
+                acb-offset         0x60006f3c 0x60006f54 0x60006f54 0x60006f8c 116
+                peer-schedule      0x60008444 0x6000845c 0x6000845c 0x600085e8 256
+                native-member-hci  0x6000b8b8 0x6000ba60 0x6000ba60 0x6000bb00 516
+                discovery          0x6000ff98 0x60010378 0x60010378 0x60010438 2252
+                connection         0x600071dc 0x600071f4 0x600071f4 0x600071f4 96
+                services           0x6000668c 0x60006678 0x6000667c 0x6000667c 144
+                capabilities       0x60006ec4 0x60006edc 0x60006edc 0x60006f14 96
+                peer-cache         0x60010af8 0x60010ed8 0x60010ed8 0x60010f98 1732
+                configuration      0x6000612c 0x6000612c 0x6000612c 0x6000612c 124
+                source-identity    0x60005dd0 0x60005dd0 0x60005dd0 0x60005dd0 92
+                sink-configuration 0x60007100 0x60007118 0x60007118 0x60007118 84
+                native-parent      0x60007f58 0x60007f70 0x60007f70 0x60007f70 44
+                native-group       0x60005c6c 0x60005c6c 0x60005aa0 0x60005a18 68
+                native-controller  0x6000866c 0x60008684 0x600085e0 0x6000817c 396
+                native-open        0x60007ef4 0x60007f0c 0x60007f0c 0x60007f0c 100
+                native-member      0x60006900 0x60006620 0x60006398 0x60006264 68
+                host-paths         0x60007b18 0x600078fc 0x60007860 0x6000758c 260
+                control            0x60006800 0x600067ec 0x600067f0 0x600067f0 100
+                ap-read            0x6000a468 0x6000a480 0x6000a480 0x6000a520 340
+                media-control      0x60006c48 0x60006bf0 0x60006bf0 0x60006c28 128
+                media-methods      0x60008574 0x6000858c 0x6000858c 0x60008718 84
+                local-audio        0x60005c38 0x60005a6c 0x600059c8 0x600059c8 52
+                media              0x6000b3d8 0x6000ad38 0x6000ad38 0x6000add8 960
+                first-icb          0x60006f24 0x60006f3c 0x60006f3c 0x60006f74 24
             } {
-                set address [expr {$down ? $down_address : ($icb ? $icb_address : $original_address)}]
+                set address [expr {$flow ? $flow_address : ($down ? $down_address : ($icb ? $icb_address : $original_address))}]
                 dump_image [file join $::env(READOUT) "$file.bin"] $address $length
             }
-            if {$icb || $down} {
+            if {$flow} {
+                dump_image [file join $::env(READOUT) media-boundary.bin] 0x6000e980 544
+                dump_image [file join $::env(READOUT) first-tx-icb.bin] 0x6000b850 400
+                dump_image [file join $::env(READOUT) media-completions.bin] 0x60008d60 160
+            } elseif {$icb || $down} {
                 dump_image [file join $::env(READOUT) media-boundary.bin] 0x6000e8c0 544
                 dump_image [file join $::env(READOUT) first-tx-icb.bin] 0x6000b7b0 400
             }

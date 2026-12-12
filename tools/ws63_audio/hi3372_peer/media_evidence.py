@@ -12,7 +12,7 @@ import re
 import struct
 
 from media_txpd import read_trace, relate
-from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED,
+from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_SIGNED,
                           check_install_pair, read_objects, native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -261,6 +261,64 @@ def tx_handoff(tx, identity, fg):
             and not tx['irq'] and 0 < fg['source_begin'] <= tx['observed_us'] and tx['transport_return']==0)
 
 
+def media_completions(raw, paths, fg):
+    """Host event 9 for one member. Each event can return several credits.
+    The global credit snapshot can also recover through a different path.
+    Neither observation supplies an ACK, a particular SDU or a callback.
+    """
+    if not checked(raw,160,0x39434350):
+        return None
+    v = fields(raw,12,'generation conn set slot member_handle group_handle '
+                      'seen foreign group_only malformed missing conflict saturated '
+                      'member_events raw_total paired applied clamped delta_error irq zero')
+    sample = 'flags before_pending before_credit after_pending after_credit applied'
+    v['first'], v['last'] = fields(raw,104,sample), fields(raw,128,sample)
+    v.update(fields(raw,152,'last_count returns'))
+    event, extent, handle, first_count = struct.unpack_from('<3HB',raw,96)
+    n, first, last = v['member_events'], v['first'], v['last']
+    v['first_wire'] = raw[96:103].hex() if n else None
+    v['first_count'] = first_count if n else None
+    same = bool(paths.get('initialized') and fg and v['generation'] and
+                v['member_handle'] != v['group_handle'] and
+                (v['generation'],v['conn'],v['member_handle']) ==
+                (fg['generation'],fg['conn'],fg['member']) and
+                all(v[k] == paths.get(p) for k,p in
+                    (('generation','generation'),('conn','connection'),('set','set'),
+                     ('slot','label'),('member_handle','handle'),('group_handle','group_handle'))))
+    counts = (not v['saturated'] and
+              v['seen'] == n+v['foreign']+v['group_only']+v['malformed'] and
+              n == v['returns'] == v['paired']+v['missing']+v['conflict']+v['delta_error'])
+
+    # CREDIT_BEFORE | CREDIT_AFTER | CREDIT_BALANCED. Clamps, IRQ reads
+    # and absent snapshots must not satisfy the normal receipt contract.
+    def delta(row, count):
+        return (row['flags'] == 7 and 0 < count == row['applied'] <= row['before_pending'] <= 255
+                and row['before_pending']-count == row['after_pending']
+                and row['before_credit']+count == row['after_credit'] <= 255)
+
+    if n == 1:
+        extent_ok = first == last and first_count == v['last_count'] == v['raw_total']
+    else:
+        middle = v['raw_total']-first_count-v['last_count']
+        extent_ok = n >= 2 and n-2 <= middle <= 255*(n-2)
+    accepted = fg['accepted'] if same and fg['linked'] else None
+    v['checks'] = dict(
+        same_member=same,
+        counts=counts,
+        first_event=bool(n and (event,extent,handle,raw[103]) == (9,3,v['member_handle'],0)),
+        clean=not any(v[k] for k in ('malformed','missing','conflict','saturated','clamped','delta_error','irq','zero')),
+        deltas=extent_ok and delta(first,first_count) and delta(last,v['last_count']),
+        member_returns=bool(n and v['paired'] == n and v['raw_total'] == v['applied'] == accepted),
+        pending_drained=bool(n and last['flags'] & 2 and last['after_pending'] == 0))
+    v['balanced'] = all(v['checks'].values())
+    v['accepted'] = accepted
+    v['accepted_minus_applied'] = accepted-v['applied'] if accepted is not None and counts else None
+    v['global_credit_restored'] = (fg['initial_credit'] == fg['final_credit'] > 0
+                                   if same and fg['linked'] and fg['retired'] else None)
+    v['scope'] = 'Host member event 9 only, global credit recovery unattributed, no per-SDU ACK or delivery'
+    return v
+
+
 RXPD_FIELDS = {
     'RXPD_SCOPE': 'version result generation handle cookie descriptors missing head omitted bins overflow irq',
     'RXPD_HEAD': 'n event index status word',
@@ -496,7 +554,7 @@ def descriptor_suffix(rows):
                 scope='descriptors only, no attribution to individual payloads')
 
 
-def follower_checks(rows):
+def follower_checks(rows, *, require_rxpd=False):
     """One unambiguous terminal generation, no credit-as-RF inference."""
     def one(tag):
         group = rows.get(tag, [])
@@ -504,7 +562,7 @@ def follower_checks(rows):
     def match(tag, **values):
         row = one(tag)
         return all(row.get(k)==v for k,v in values.items())
-    return dict(
+    checks = dict(
         generated=match('SOURCE_RUN', generated=300, first_index=0, last_index=299, clock_errors=0)
                   and rows.get('generation_span_us',0)>0,
         accepted=match('END', node=2, submitted=300, skipped=0, rejected=0, irq=0),
@@ -515,6 +573,9 @@ def follower_checks(rows):
                     match('CONSUMPTION', consumed=300, zero=0, skipped=0, expired=0),
         pools=match('STATS', tx_used=0, rx_used=0, credits=2),
         error_free=match('END', fault=0, irq=0))
+    if require_rxpd or 'rxpd_accounted' in rows:
+        checks['rxpd'] = rows.get('rxpd_accounted') is True
+    return checks
 
 
 def review(trial):
@@ -577,11 +638,9 @@ def review(trial):
                   credit_snapshot=bool(fg and all(fg['available'][k] for k in
                                        ('initial_credit','stop_credit','final_credit')) and
                                        fg['initial_credit']==fg['stop_credit']==fg['final_credit']>0))
-    peer = follower_checks(ws)
-    if 'rxpd_accounted' in ws:
-        peer['rxpd'] = ws['rxpd_accounted']
+    peer = follower_checks(ws,require_rxpd=signed == HOST_FLOW_SIGNED)
     extra = {}
-    if signed in (HOST_ICB_SIGNED,HOST_DOWN_SIGNED):
+    if signed in (HOST_ICB_SIGNED,HOST_DOWN_SIGNED,HOST_FLOW_SIGNED):
         trace = boundary(read('media-boundary'),ap,fg) if fg and any(read('media-boundary')) else None
         tx = first_tx_icb(read('first-tx-icb'),paths)
         checks['exit_samples'] = bool(trace and trace['complete'])
@@ -592,6 +651,10 @@ def review(trial):
         checks['icb_evidence'] = ledger['consistent']
         extra = dict(boundary=trace,first_tx_icb=tx,icb_accounting=ledger,
                      ws63_first_unproven=next((k for k,v in peer.items() if not v),None))
+    if signed == HOST_FLOW_SIGNED:
+        credits = media_completions(read('media-completions'),paths,fg)
+        checks['member_credit'] = bool(credits and credits['balanced'])
+        extra['media_completions'] = credits
     if signed == HOST_DOWN_SIGNED:
         descriptor = read_trace(d, g)
         observations = relate(descriptor, tx, read('first-tx-icb')[77:85],

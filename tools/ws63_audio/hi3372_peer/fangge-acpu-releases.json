@@ -258,6 +258,13 @@
     "signed_sha256": "1fb8bc9a46ca55ec7f94e1ae9d6d3a561388ff0d8067c46a37f487d8472c5b33",
     "installed_window_sha256": "d29a168fca7eafc24b86560d1465f32d6eb40b8aa87347e7d9262d8d001e272e"
   },
+  "stock-native-media-flow-309": {
+    "predecessor": "stock-native-media-down-309",
+    "predecessor_window_sha256": "d29a168fca7eafc24b86560d1465f32d6eb40b8aa87347e7d9262d8d001e272e",
+    "signed_bytes": 1195776,
+    "signed_sha256": "018f6e9ebab3b963e3b0e462510f90a81c07c61c0511956fc4e7b5d766c41c14",
+    "installed_window_sha256": "e7099ae521e4f6a215dc14350f489bf1f8fc8c067327be54489c55a36d7762ef"
+  },
   "stock-local-update-309": {
     "predecessor": "native-incoming-label-response-309",
     "predecessor_window_sha256": "198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0",

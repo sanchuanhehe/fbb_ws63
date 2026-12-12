@@ -14,7 +14,7 @@ import periodic_native_snapshot as snapshots
 
 class CouplerScope(unittest.TestCase):
     def test_media_window_does_not_measure_the_pcm_source(self):
-        for pair in (c.FANGGE_VENDOR_MEDIA_PAIR, c.FANGGE_VENDOR_MEDIA_ICB_PAIR):
+        for pair in c.FANGGE_VENDOR_MEDIA_PAIRS:
             self.assertEqual(capture_policy(pair),
                              dict(source_seconds=None, window_seconds=30, query_media=True, nominal_source_ms=3000))
         self.assertEqual(capture_policy(c.FANGGE_VENDOR_GUARD_PAIR), dict(source_seconds=0, window_seconds=30))
@@ -136,7 +136,12 @@ class CouplerScope(unittest.TestCase):
         media_icb = c.FANGGE_VENDOR_MEDIA_ICB_PAIR
         self.assertIn('RX_LENGTH', c.peer_announcer_identity(*media_icb))
         self.assertNotEqual(c.peer_announcer_identity(*media_icb), c.peer_announcer_identity(*media))
-        for image, package in (install, guard, media, media_icb):
+        flow = c.FANGGE_VENDOR_MEDIA_FLOW_PAIR
+        self.assertIn('RXPD', c.peer_announcer_identity(*flow))
+        self.assertEqual(c.peer_announcer_interval(1645568), (0x230000, 0x3c2000))
+        with self.assertRaises(ValueError):
+            c.peer_announcer_identity(flow[0],media_icb[1])
+        for image, package in (install, guard, media, media_icb, flow):
             self.assertNotIn(image, c.CANDIDATE_PACKAGES)
             self.assertNotIn(image, c.REPAIRED_PACKAGES)
         with self.assertRaises(ValueError):

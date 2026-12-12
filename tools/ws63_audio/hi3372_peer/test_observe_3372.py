@@ -31,6 +31,26 @@ class NativeConnectionWindow(unittest.TestCase):
                      vendor_schedule_parent=False)
         del probe['restore_309']
         o.check_install_pair(txpd.signed, pair, probe)
+        flow, fg_elf, follower, ws_elf = o.MEDIA_PROFILES[o.HOST_FLOW_SIGNED]
+        run = dict(plan, signed=flow.signed, elf=fg_elf, ws63_elf=ws_elf, ws63_signed=follower[0],
+                   ws63_package=follower[1], flash_backup_sha=txpd.full, fangge_after=flow.full,
+                   media_txpd_trace=False, ws63_reused=False, vendor_peer_phase=False,
+                   vendor_schedule_parent=False, completion_observation=True, rxpd_words=True,
+                   restore_309=plan['readback_309_expected'],
+                   readback_309_expected='ee9cbac2ba12b5fcf9b7feee842ef4ee6212c7a46904e10d4d106cbfae6c7d54')
+        o.check_install_pair(flow.signed, follower, run)
+        self.assertTrue(vendor_capture_pair_matches(flow.signed, follower))
+        for key in run:
+            with self.subTest(flow=key), self.assertRaises(ValueError):
+                o.check_install_pair(flow.signed, follower, {k:v for k,v in run.items() if k!=key})
+        for image,wrong in ((flow.signed,pair),(txpd.signed,follower)):
+            self.assertFalse(vendor_capture_pair_matches(image,wrong))
+            with self.assertRaises(ValueError):
+                o.check_install_pair(image,wrong,run)
+        decoder = dict(o.records_for(flow.layout))['media-completions']
+        self.assertFalse(decoder(bytes(160))['initialized'])
+        with self.assertRaises(ValueError):
+            decoder(bytes(159))
         for key in probe:
             with self.subTest(trace=key), self.assertRaises(ValueError):
                 o.check_install_pair(txpd.signed, pair, {k:v for k,v in probe.items() if k!=key})
@@ -98,7 +118,7 @@ class NativeConnectionWindow(unittest.TestCase):
         for layout in o.HOST_PATH_LAYOUTS:
             version = 1 if layout == o.HOST_PATH_LAYOUT else 2
             records = dict(o.records_for(layout))
-            self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26,o.HOST_DOWN_LAYOUT:26}.get(layout,17))
+            self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26,o.HOST_DOWN_LAYOUT:26,o.HOST_FLOW_LAYOUT:27}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)
