@@ -1,3 +1,10 @@
+2026-12-13 1b86138d 之后。实板 B0 原值 0xa8a25096，低 24 位 0xa25096。
+同轮 309 计划与留存的最新子 SED 均为实时父值 0x002bf1。14 次 PHY 检查零不匹配
+不覆盖历次 CRC，也不证明 RF。签名 bmic 0x2811 参数验证后的一个路径写 H=0，
+运行期 H 未采样。旧方格 ELF d91aafd3 的 ICB 入口仅 6 B，首建应用未装 Host 双向路径。
+本轮 RADIO_REVIEW execute=0、reasons=280、stage=6 单列为 AUTO 影子评审。
+ws63_radio_planner.c 枚举与查询只生成 bw=0/2，后续补 bw=1 评估，未宣称 AUTO。
+
 2026-12-13 首建实板更新。e3fd9c9ad / cb27d4119 方格 G、309 T 单轮，受保护 B0/B2
 已进入原生 OPEN，G 成员 0x00a2 UP、T 子链 1 有效 RX、双方正常 RELEASE 和同组清退。
 原 UART 退场明细缺失，联合核验以同轮未复位的两份 AP1 留存读数补足，见 hi3372-interop.md

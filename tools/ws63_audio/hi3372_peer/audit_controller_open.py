@@ -1133,6 +1133,36 @@ def inspect_bmic_vendor_radio(image):
                                     combine_with_member_at=0x54e4c))
 
 
+def inspect_bmic_header_length(image):
+    """Bind the bmic 2811 setup write to the code using that global byte."""
+    witnesses = {
+        0x9d6c: '11280100e02b0500',
+        0x52be0: '409a2a842a890d665b4584019306168101466c34e53715c9aa842285eff02febbd4911cd2285eff06ffb11c90145ef60ff91',
+        0x4952c: '409ac5692a84370988880545094683c419c09305b92ca2862687efb05de2a38089c0',
+        0x494ee: '83451bc0903480a40d057199',
+        0x52a60: '834417c0a697febd83978610834417c0a697',
+        0x3bc0c: '03471dc050c814c80316ab0183462b02158eb306e60013f6d70f56a070a0b492504133e5b501a285198d2a9656853d3d',
+        0x3ba78: 'c09bc5692e8b3689b28483c519c00b8d05050b943502',
+        0x3bb5a: 'a09b',
+        0x3c414: '83c717c0',
+        0x3c448: '1d8d09814aa0',
+        0x3f72a: '83c51ac08b89',
+        0x3f772: '03c51ac03385a940',
+        0x3f7e4: '83cb15c083a5841503c644172b752549338c7a41',
+        0x3c950: '835765087abdd83ae58f7d8b2ba7e7102313e508',
+    }
+    for address, expected in witnesses.items():
+        if image.read(address, len(expected)//2) != bytes.fromhex(expected):
+            raise ValueError(f'unverified bmic header length witness at {address:#x}')
+    return dict(scope='static 2811 validated branch only, no media-time value or RF ownership proof',
+                action=dict(message=0x12811,entry=0x52be0,call=0x52c0e,argument=0),
+                setter=0x4952c,store=0x4954a,byte_address=(17<<12)-1023,
+                allocator=0x494ee,pdu_budget=[0x52a60,0x52a6c],
+                prepare=0x3bc0c,fill_call=0x3bc3a,fill=0x3ba78,fill_cases=[2,5],other_return=0x3bb5a,
+                txpd_address=[0x3c414,0x3c448,0x3c44a,0x3c44c],rx=[0x3f72a,0x3f772,0x3f7e4,0x3f7f4],
+                file_offsets={hex(a):image.file_offset(a,len(v)//2) for a,v in witnesses.items()})
+
+
 def inspect_bmic_vendor_crc(image):
     """Pin B0 CRC fields through the stock child SED initializer."""
     witnesses = {
@@ -1339,6 +1369,7 @@ def audit_profile(root, profile):
         result['vendor_response_states'] = inspect_bmic_vendor_response_states(image, symbols, group)
         result['vendor_radio'] = inspect_bmic_vendor_radio(image)
         result['vendor_crc'] = inspect_bmic_vendor_crc(image)
+        result['vendor_header_length'] = inspect_bmic_header_length(image)
         result['vendor_label_timing'] = inspect_bmic_vendor_label_timing(image)
         result['vendor_event_contract'] = inspect_bmic_vendor_event_contract(image)
         result['vendor_envelope'] = inspect_bmic_vendor_envelope(image, result['descriptor'], result['pre_descriptor'])

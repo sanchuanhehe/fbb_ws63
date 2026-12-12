@@ -2250,3 +2250,23 @@ python3 "$p/retained_install.py" "$n" "$a/build-fangge-open-309-20261213-r3/ws63
 方格证据清单 92 项 SHA-256 `8426d46df161fd1f4b9164676be397964643e535e42068a78f2f2a90bf214bf9`，
 309 及联合核验 110 项 `175c583a20dc1800077722fad8fea8975fdd98fe4668ffcf222218a0e9d6e0d1`。
 以前的反向入站组 0x2810 失败、首轮 B4 更新生效缺证、标准 0x0022、双向媒体及长期验收分别保留。
+
+### bmic 头长与 309 CRC 的下一步证据边界
+
+对固定 bmic `79ff4ed4…` 以原有分段映射重读，
+`python3 tools/ws63_audio/hi3372_peer/audit_controller_open.py` 输出
+`profiles.bmic.vendor_header_length`，见 `hi3372-host-path-309-20261213/static-audit.json`。
+静态直证为表 0x9d6c 的 0x12811 → 0x52be0，参数检查后 0x52c0c 传 0，
+0x52c0e 调 0x4952c，0x49530 保存入参，0x4954a 存入 0x11000−1023 即 0x10c01。
+分配 0x494ee、额度 0x52a60/6c、准备 0x3bc0c/1e/34/3a、描述符 0x3c414/448/44a/44c、
+RX 0x3f72a/772 与 0x3f7e4/7f4 都需考虑 H。若 H 仍为 0，0x3ba82 后越过 2 和 5
+两支至 0x3bb5a 返回。运行期值、其他层补头及硬件行为仍待测。首批媒体只按真实字节
+判定，320+4=324 和 323+4=327 均为待判别的长度假设，327 也是本次协商上限。
+保留对齐及原地址恢复，不去写 P₀−2 或在接收端跳两字节。
+
+CRC 路径先在 0x3e3ea～0x3e410 初始化，后从 0x54c72 调 0x3ebc4，
+0x3ebec～0x3ebf6 复制父 SED+10..12。0x3c950～0x3c960 保留选择位。
+旧 0x6371ce 属于独立初始化轮。保持实时父 CRC 策略，不固化任意一次 CRC。
+旧 r3 的 observe_phy 只留最后 CRC，PHY mismatches 没有独立汇总逐次 CRC。
+下一媒体候选需在正常退场也输出首次调用两侧和末次采样，明确缺失及饱和。
+MIC、计数器、方向、同步字与实际空口头分别核验。

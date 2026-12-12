@@ -305,6 +305,13 @@ class ControllerOpenAuditTest(unittest.TestCase):
                 altered = bytearray(data)
                 altered[image.file_offset(address,1)] ^= 1
                 audit.inspect_bmic_vendor_crc(MappedImage(altered))
+        header = audit.inspect_bmic_header_length(image)
+        self.assertEqual((header['byte_address'],header['action']['argument']), (0x10c01,0))
+        for address in (0x9d6c,0x52c0c,0x4954a,0x3ba86,0x3c44a,0x3f7f4):
+            with self.subTest(header=hex(address)),self.assertRaisesRegex(ValueError, 'unverified bmic'):
+                altered = bytearray(data)
+                altered[image.file_offset(address,1)] ^= 1
+                audit.inspect_bmic_header_length(MappedImage(altered))
         contract = audit.inspect_bmic_vendor_event_contract(image)
         self.assertEqual(contract['b4_tx']['local_schedule_tail'], 0x6ab1a)
         self.assertEqual(contract['b4_rx']['schedule_call'], 0x6b3f4)

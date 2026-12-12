@@ -819,3 +819,7 @@ python3 tools/ws63_audio/build_audio.py build-fangge-open-309-20261213-r3 \
 `retained-first/`、`retained-second/`。命令不访问板子。工具检查固件、读回地址及长度、两次运行状态、
 完全相同的字节，并把留存结构与 B0、B2、READY、首事件、清退逐项核对。
 输出独立 JSON，不改原始 UART 结果。该 DWARF 布局只对固定 r3 使用，不能用于其他 ELF。
+
+`audit_controller_open.py` 的 `profiles.bmic.vendor_header_length` 输出签名镜像中的 0x2811
+动作入口、传给头长设置例程的值、存储地址及关联收发指令的文件偏移。依赖同版 SDK，
+离线运行，不访问硬件。该输出不能代替媒体活动期读数。
