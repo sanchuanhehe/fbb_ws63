@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline G/T map hypotheses for one FangGe G, 309 T, GFSK 2 MHz installation.
 
-Only the T event readbacks and sparse RXPD rows are observations. Predicting
+The T event readbacks, sparse RXPD rows and optional class track are observations. Predicting
 the same centre frequency does not establish reception, nor identify bit 0.
 No board verdict is modified. Takes window directories, emits JSON to stdout.
 """
@@ -27,6 +27,8 @@ RF = tuple(i for i in range(1, 78) if i != 22)
 TWO_MHZ = sum(1 << i for i, rf in enumerate(RF) if rf % 2 == 0)
 REVERSE = tuple(int(f'{i:08b}'[::-1], 2) for i in range(256))
 UART = Path('observe/23121309.uart.bin')
+TRACK_CAPACITY = 384
+BLOCK_EVENTS = 64
 
 
 def require(condition, reason):
@@ -158,10 +160,83 @@ def sampled_events(rows, phase, errors):
     return observed
 
 
-def compare(anchor, seed, total, edges, samples, bit0):
+def track_codes(raw, scope, required):
+    """One complete contiguous task dump. Bind its header to the checked RXPD scope."""
+    if b'RX_EVENT_TRACK' not in raw and b'RX_EVENT_BLOCK' not in raw:
+        require(not required, 'missing RX event track')
+        return None
+    n = scope['descriptors']
+    require(0 < n <= TRACK_CAPACITY, 'RX event track capacity')
+    lines = [line.removesuffix(b'\r') for line in raw.split(b'\n')]
+    indices = [i for i, line in enumerate(lines) if b'RX_EVENT_TRACK' in line or b'RX_EVENT_BLOCK' in line]
+    first, last = indices[0], indices[-1]
+    require(first > 0 and last+1 < len(lines) and
+            lines[first-1].startswith((b'[AUDIOPCM] RXPD_HEAD ', b'[AUDIOPCM] RXPD_ERROR ')) and
+            lines[last+1].startswith(b'[AUDIOPCM] RX_NATIVE ') and
+            last-first == len(indices)-1 == (n+BLOCK_EVENTS-1)//BLOCK_EVENTS,
+            'missing, repeated or misplaced RX event block')
+    identity = ' '.join(f'{k}={scope[k]}' for k in ('generation', 'handle', 'cookie'))
+    expected = (f'[AUDIOPCM] RX_EVENT_TRACK version=1 {identity} first=0 descriptors={n} kept={n} '
+                f'capacity={TRACK_CAPACITY} discontinuities=0 overflow=0 irq=0')
+    require(lines[first] == expected.encode(), 'incomplete, stale or discontinuous RX event track')
+    codes = ''
+    for line in lines[first+1:last+1]:
+        prefix = f'[AUDIOPCM] RX_EVENT_BLOCK offset={len(codes)} codes='.encode()
+        require(line.startswith(prefix) and len(line)-len(prefix) == min(n-len(codes), BLOCK_EVENTS),
+                'RX event block offset or extent')
+        codes += line[len(prefix):].decode('ascii')
+    return codes
+
+
+def event_track(codes, rows, samples):
+    """Class only. The error length field may be stale and is never a payload witness."""
+    boundary, phase, length = (rows[k][0] for k in ('RX_BOUNDARY', 'RX_PHASE', 'RX_LENGTH'))
+    legend = {'1': dict(kind='clean_zero'), '2': dict(kind='clean_nonzero')}
+    expected = {'1': boundary['zero'], '2': boundary['valid']-boundary['zero']}
+    for i, row in enumerate(rows.get('RXPD_ERROR', [])):
+        code = format(i+3, 'x')
+        legend[code] = dict(kind='error', signature=row['signature'], raw11=row['raw11'])
+        expected[code] = row['count']
+        require(codes.find(code) == row['event'], 'RX event first error bin')
+    require(Counter(codes) == Counter(expected), 'RX event code or histogram')
+    rejected = [i for i, code in enumerate(codes) if code not in '12']
+    if rejected:
+        require((phase['first'], phase['first_event'], phase['last'], phase['last_event']) ==
+                (rejected[0]+1, rejected[0], rejected[-1]+1, rejected[-1]), 'RX event error range')
+    require([row['event'] for row in rows.get('RX_ERROR_ROW', [])] == rejected[:4],
+            'RX event first errors')
+    for e, sample in samples.items():
+        code = codes[e]
+        item = legend[code]
+        require((sample['status'] & (RXPD_DONE | RXPD_MASK)) == item.get('signature', RXPD_DONE),
+                'RX event signature conflict')
+        if 'raw11' in sample:
+            value = sample['raw11']
+            require((code == ('2' if value else '1')) if code in '12' else item['raw11'] == value,
+                    'RX event length conflict')
+    if boundary['gt4']:
+        require(boundary['event'] < len(codes) and codes[boundary['event']] == '2',
+                'RX event first long frame')
+    if length['queried']:
+        e = length['event']
+        require(e < len(codes) and codes[e] == ('2' if length['first_raw'] else '1') and
+                (length['queried'] != boundary['valid'] or not any(c in '12' for c in codes[:e])),
+                'RX event first length query')
+    if length['nonzero']:
+        e = length['nonzero_event']
+        require(e < len(codes) and codes[e] in '12', 'RX event nonzero length query')
+    return dict(version=1, first=0, cookie=boundary['cookie'], codes=codes, legend=legend,
+                scope='T descriptor classes indexed by event, no inferred raw words or peer packets')
+
+
+def compare(anchor, seed, total, edges, samples, bit0, track=None):
     """The T input is its actual SED; extra hardware filtering is unknown."""
     reports = {p+'_'+k: dict(same_total=0, same_bit0=[], same_clear=[], different_bit0=[], different_clear=[])
                for p in ('follow', 'hold') for k in ('and', 'merge')}
+    if track:
+        for summary in reports.values():
+            summary['by_event_class'] = {k: dict(counts={}, bit0=0, signature_8010=0)
+                                         for k in ('same', 'different')}
     direct = []
     for e in range(total):
         edge = next(b for b in reversed(edges) if b['event'] <= e)
@@ -177,6 +252,13 @@ def compare(anchor, seed, total, edges, samples, bit0):
             g_rf[name] = RF[g_phy]
             same = g_phy == t_phy
             summary['same_total'] += int(same)
+            if track:
+                code = track['codes'][e]
+                sig = track['legend'][code].get('signature', RXPD_DONE)
+                row = summary['by_event_class']['same' if same else 'different']
+                row['counts'][code] = row['counts'].get(code, 0) + 1
+                row['bit0'] += sig & 1
+                row['signature_8010'] += int(sig == 0x8010)
             if e in samples:
                 key = ('same' if same else 'different') + ('_bit0' if samples[e]['status'] & 1 else '_clear')
                 summary[key].append(e)
@@ -192,7 +274,7 @@ def compare(anchor, seed, total, edges, samples, bit0):
     return reports, direct
 
 
-def replay(raw):
+def replay(raw, *, require_event_track=False):
     require(raw.count(b'[AUDIOCTRL] FIRST_PARENT_MAP ') == 1, 'first parent witness count')
     m = board(raw, dict(service_channel_map_binding_version=1))
     edges = schedule(m)
@@ -219,15 +301,18 @@ def replay(raw):
     bins = {x['signature']:x['count'] for x in rows.get('RX_STATUS_BIN', [])}
     require(r['bit0'] == sum(v for k,v in bins.items() if k & 1), 'bit 0 histogram')
     sampled = sampled_events(rows, phase['rows'], errors['rows'])
+    codes = track_codes(raw, s, require_event_track)
+    track = event_track(codes, rows, sampled) if codes else None
     seed = p['sync0'] ^ p['sync1']
-    models, direct = compare(plan['anchor'], seed, n, edges, sampled, r['bit0'])
+    models, direct = compare(plan['anchor'], seed, n, edges, sampled, r['bit0'], track)
     return dict(identity={k:h[k] for k in IDENTITY}, map_fault=h['fault'], anchor=plan['anchor'],
                 group_ticks=plan['group'], sync_word=encode(pid, 0), seed=seed, events=n,
                 timeline=edges, masked_status_counts={hex(k):v for k,v in bins.items()}, bit0=r['bit0'],
-                sampled=len(direct), unsampled=n-len(direct), models=models, event_samples=direct)
+                sampled=len(direct), unsampled=n-len(direct), models=models, event_samples=direct,
+                **({'event_track': track} if track else {}))
 
 
-def window(directory):
+def window(directory, *, require_event_track=False):
     result = dict(window=str(directory), replayable=False)
     try:
         raw = (directory / UART).read_bytes()
@@ -238,7 +323,7 @@ def window(directory):
                        if len(v := line.split(maxsplit=1)) == 2 and v[1] in (str(UART), './'+str(UART))]
             require(matches == [result['sha256']], 'missing, duplicated or mismatched UART SHA256SUMS')
         result['checked_manifest'] = manifest.is_file()
-        result.update(replay(raw), replayable=True)
+        result.update(replay(raw, require_event_track=require_event_track), replayable=True)
     except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
         result['insufficient'] = str(exc)
     return result
@@ -246,8 +331,11 @@ def window(directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--require-event-track', action='store_true',
+                        help='reject even complete absence of the per-event T descriptor classes')
     parser.add_argument('windows', nargs='+', type=Path, help='window with observe/23121309.uart.bin')
-    windows = [window(d) for d in parser.parse_args().windows]
+    args = parser.parse_args()
+    windows = [window(d, require_event_track=args.require_event_track) for d in args.windows]
     print(json.dumps(dict(version=1, scope='Model only. G tick = OPEN instant + counter * 80; '
                           'T uses reported live SED, G uses four hypotheses. RF number + 2402 = MHz. '
                           'same_total covers all starts. Event lists cover literal samples only. '

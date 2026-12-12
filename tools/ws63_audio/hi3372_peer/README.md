@@ -1339,3 +1339,23 @@ python3 -B "$p/media_evidence.py" artifacts/ws63-audio/hi3372-retire-window-2026
 连接、成员、路径清退和 RELEASE 都能核对，且未初始化的 960 B 快照仅偏移
 160 为非零字节时，单列 prestart_global_credit。该值不能证明成员额度平衡，
 不会将未启动的媒体计入通过。方法时间是任务采样时刻，非空口或中断到达时刻。
+
+### 309 逐事件接收分类
+
+沿用 map_replay.py，Python 3，仅离线读取窗口目录中的 observe/23121309.uart.bin
+和已有 SHA256SUMS。标准输出 JSON。任一窗口缺证退出 1。不烧录、不复位、不操作 E310。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+python3 -B "$p/test_map_replay.py"
+python3 -B "$p/map_replay.py" --require-event-track artifacts/ws63-audio/hi3372-event-window-20261213
+```
+
+新候选必须带 --require-event-track。历史固件不带该选项，仅保留旧抽样输出。
+新记录只在 WS63_AUDIO_QUERY_MEDIA 开启，每次绑定保留前 384 个描述符的分类。
+RX_EVENT_TRACK/每段最多 64 个字符的 RX_EVENT_BLOCK 在退休任务输出。字符依观察
+次序排列，1/2 表示 DONE 且无状态错误时原长零/非零，3～a 索引当次 RXPD_ERROR
+的第 0～7 个桶，0 缺证。任一缺口、重复、跨绑定、溢出或已知样本冲突都拒绝。
+仅在从 0 起每个事件恰有一个连续描述符时，event_track.codes[e] 才能按事件索引。
+legend 给出掩码签名和错误长度字段，by_event_class 分列四个假设的同频和异频计数。
+错误长度可能残留。没有实测 G 频点，不能反推空口交付。event_samples 仍仅含直接保留的样本。

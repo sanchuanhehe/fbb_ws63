@@ -3964,3 +3964,31 @@ python3 -B "$p/map_replay.py" "$w"
 ```
 
 map_replay 首次在封存前运行，重放时 checked_manifest 应从 false 变为 true。
+
+### 2026-12-13 309 事件轨迹候选
+
+START 的 115 个未逐项定位的状态不做反填。新候选保持原时隙、播放轴、协议、
+地址和安全配置。ws63_native_iob.c 在原描述符锁内复用首见分桶，一次取数，
+不保存指针。每绑定增加 200 B（含 192 B 半字节分类），两个绑定和退休工作区
+在链接符号 calls、boundary 合计多 600 B。描述符 ISR 静态帧 80 B，单独的
+rx_event_report 为 144 B，均非完整调用链上界。满后继续原计数，不循环覆盖。
+只在任务退场时输出，见 hi3372_peer/README.md 的逐事件接收分类。
+
+主机和 SDK。依据 232355f07 加本节同提交源码，证据位于
+artifacts/ws63-audio/hi3372-event-track-309-20261213/，固件位于
+build-fangge-media-309-event-track-20261213/。首次使用默认缓存遇到只读文件系统，
+保留 build-host.log。CCACHE_DISABLE=1 后 Clang ASan/UBSan 12/12 通过，含
+第 385 个描述符、事件回绕、复用、缺 DONE 和桶满。工具 300/300，旧 FLOW、
+CLOCK、REFRESH、START 四轮回算 51981 B 与原工具一致。强制新轨迹均正确拒绝。
+SDK 构建通过。签名 SHA-256 `39d3a3aef92c9e51f84638ec1b56bd4cd9755b899ede4b26e5f9d5948e21f8ab`。
+签名长 1647040，较旧回读右界多 448 B，需另核 [0x3c2000,0x3c3000)。
+本节结论仅为构建与主机结果。原始命令、ELF、包身份见 build.sh、candidate.sha256。
+
+```sh
+d=$(mktemp -d)
+export CCACHE_DISABLE=1
+cmake -S src/application/ws63/ws63_audio -B "$d" -G Ninja -DCMAKE_C_COMPILER=clang -DAUDIO_SANITIZERS=ON
+cmake --build "$d" --target test_native test_query_rx_boundary test_query_media -j 6
+ctest --test-dir "$d" -R '^(query_media_|native_iob_abi_model)' --output-on-failure
+python3 -B -m unittest discover -s tools/ws63_audio/hi3372_peer -p 'test_*.py'
+```

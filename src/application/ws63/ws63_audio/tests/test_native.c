@@ -611,6 +611,12 @@ int main(void)
     assert(boundary.head[15].event==9 && boundary.used==8 && boundary.overflow==6);
     assert(boundary.errors[2].count==2 && boundary.errors[2].ordinal==7 &&
            boundary.errors[2].first.word==boundary.head[6].word && !boundary.ambiguous);
+    /* Five repeated 7s then 65535,0,1,... Detached bucket and missing
+     * DONE both stay unknown. A later hit reuses the original bin ID. */
+    assert(boundary.track.first==7 && boundary.track.last==12 && boundary.track.discontinuities==5);
+    assert(boundary.track.packed[1]==0x43 && !(boundary.track.packed[2]>>4));
+    assert(boundary.track.packed[3]==0x65 && boundary.track.packed[5]==0xa9);
+    assert(!boundary.track.packed[6] && boundary.track.packed[9]==5);
     assert(freed==old_released+18 && length_calls==queries_before);
     uint32_t old_cookie=boundary.cookie;
     ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
@@ -618,6 +624,7 @@ int main(void)
     present=1;assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
     assert(ws63_native_iob_rx_boundary_read(3,11,&boundary)==AUDIO_OK);
     assert(boundary.cookie!=old_cookie && !boundary.valid && !boundary.descriptors && !boundary.used);
+    assert(!boundary.track.discontinuities && !boundary.track.packed[1]);
     length=320;
     static const uint16_t sizes[]={0,3,4,324,327};
     /* No query for one descriptor. Model 0 -> 0, 4 -> 0,
@@ -638,6 +645,8 @@ int main(void)
     assert(boundary.valid==5 && boundary.zero==1 && boundary.shorter==1 && boundary.four==1 &&
            boundary.larger==2 && boundary.first_length==324 && boundary.first_event==7 &&
            boundary.forwarded==1 && boundary.unowned==1 && boundary.no_content==3 && !boundary.ambiguous);
+    assert(boundary.track.packed[0]==0x21 && boundary.track.packed[1]==0x22 &&
+           boundary.track.packed[2]==2 && boundary.track.discontinuities==4);
     assert(boundary.queried==4 && boundary.returned_zero==2 && boundary.unchanged==1 &&
            boundary.minus_four==3 && !boundary.other && !boundary.first_raw && !boundary.first_returned &&
            boundary.first_query_event==7 && boundary.first_nonzero==320 && boundary.first_nonzero_event==7);
@@ -759,6 +768,27 @@ int main(void)
         assert(freed==before_free && callbacks==before_cb);
         ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
     }
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    /* Same physical slot, overwritten by the fixture on every native free.
+     * Even after the prefix fills, no extra reads, queries or callbacks. */
+    present=parent_present=1;parent_closing=0;
+    assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    nfreed=freed;queries_before=length_calls;ncallbacks=callbacks;
+    for(unsigned i=0;i<=WS63_QUERY_RXPD_EVENTS;i++) {
+        unsigned loaded=i%2u==0 && i<WS63_QUERY_RXPD_EVENTS;
+        bad_pd[3]=0x80;bad_pd[2]=loaded?0xd0:0x81;
+        bad_pd[26]=loaded?0x90:0x10;bad_pd[27]=loaded?0x28:0;
+        in_irq=1;evt_task_gle_iob_process_rx_desc_isr(env,1,(uint16_t)i);in_irq=0;
+    }
+    assert(ws63_native_iob_rx_boundary_read(3,11,&boundary)==AUDIO_OK);
+    assert(boundary.descriptors==WS63_QUERY_RXPD_EVENTS+1u && !boundary.track.discontinuities &&
+           !boundary.track.first && boundary.track.last==WS63_QUERY_RXPD_EVENTS);
+    assert(boundary.used==2 && !boundary.overflow && boundary.errors[0].count==192 &&
+           boundary.errors[1].count==193 && (boundary.errors[0].first.word>>5)==324);
+    for(unsigned i=0;i<sizeof(boundary.track.packed);i++)assert(boundary.track.packed[i]==0x43);
+    assert(freed==nfreed+boundary.descriptors && length_calls==queries_before && callbacks==ncallbacks);
+    ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
+#endif
     rx_drain_tests();
     ws63_native_rx_custody final=custody_check();
     assert(!final.used && !final.borrowed && !final.active_bindings && final.copy_cancelled &&

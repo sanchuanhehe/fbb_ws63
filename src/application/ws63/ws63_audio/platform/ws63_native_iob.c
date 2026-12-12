@@ -80,6 +80,25 @@ typedef struct {
 } rx_call;
 static rx_call calls[sizeof(links)/sizeof(links[0])];
 
+/* 0 unavailable, 1/2 clean zero/nonzero raw length, 3..10 index the
+ * existing masked-status / raw-length bins in first-seen order. */
+static uint8_t rxpd_classify(ws63_rx_boundary *s,const ws63_rxpd_word *sample)
+{
+    if(!(sample->status&0x8000u)) { ++s->missing_done;return 0; }
+    if(!(sample->status&0x3b3fu))return (sample->word>>5)?2:1;
+    for(unsigned i=0;i<s->used;i++) {
+        ws63_rxpd_bin *bin=&s->errors[i];
+        if(!((bin->first.status^sample->status)&0x3b3fu) && (bin->first.word>>5)==(sample->word>>5)) {
+            ++bin->count;
+            return (uint8_t)(3u+i);
+        }
+    }
+    if(s->used==WS63_QUERY_RXPD_BINS) { ++s->overflow;return 0; }
+    unsigned i=s->used++;
+    s->errors[i]=(ws63_rxpd_bin){*sample,s->descriptors,1};
+    return (uint8_t)(3u+i);
+}
+
 /* The original length query only covers accepted descriptors. Save raw
  * error metadata separately under the existing binding lock. No payload,
  * no extra Controller query and no access to an RXPD after dispatch. */
@@ -88,20 +107,18 @@ static void rxpd_observe(const binding *b,uint16_t event,uint8_t index,
 {
     ws63_rx_boundary *s=&calls[b-links].counts;
     if(s->cookie!=b->cookie || s->descriptors==UINT32_MAX) { s->ambiguous=1;return; }
-    uint32_t n=++s->descriptors;
+    uint32_t pos=s->descriptors++;
     ws63_rxpd_word sample={event,status,word,index};
-    if(n<=WS63_QUERY_RXPD_HEAD)s->head[n-1]=sample;
-    if(!(status&0x8000u)) { ++s->missing_done;return; }
-    if(!(status&0x3b3fu))return;
-    for(unsigned i=0;i<s->used;i++) {
-        ws63_rxpd_bin *bin=&s->errors[i];
-        if(!((bin->first.status^status)&0x3b3fu) && (bin->first.word>>5)==(word>>5)) {
-            ++bin->count;
-            return;
-        }
-    }
-    if(s->used==WS63_QUERY_RXPD_BINS) { ++s->overflow;return; }
-    s->errors[s->used++]=(ws63_rxpd_bin){sample,n,1};
+    if(pos<WS63_QUERY_RXPD_HEAD)s->head[pos]=sample;
+    uint8_t code=rxpd_classify(s,&sample);
+    ws63_rxpd_track *t=&s->track;
+    if(!pos)t->first=event;
+    else if(event!=(uint16_t)(t->last+1u))++t->discontinuities;
+    t->last=event;
+    /* A full prefix never wraps. Keep the histogram and count all later
+     * descriptors, including any gap or duplicate after the prefix. */
+    if(pos<WS63_QUERY_RXPD_EVENTS)
+        t->packed[pos/2u]|=(uint8_t)(code<<((pos&1u)*4u));
 }
 
 static rx_call *rx_begin(const binding *b,uint16_t event,uint8_t index,uint16_t raw)

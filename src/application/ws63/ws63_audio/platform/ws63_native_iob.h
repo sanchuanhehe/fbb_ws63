@@ -77,7 +77,15 @@ audio_result ws63_native_iob_rx_custody_read(ws63_native_rx_custody *out);
 #ifdef WS63_AUDIO_QUERY_MEDIA
 /* Read only RXPD metadata before native release. A nonzero +26 on a
  * rejected descriptor can be residue from an earlier use of the slot. */
-enum { WS63_QUERY_RXPD_HEAD=16, WS63_QUERY_RXPD_BINS=8 };
+enum { WS63_QUERY_RXPD_HEAD=16, WS63_QUERY_RXPD_BINS=8, WS63_QUERY_RXPD_EVENTS=384 };
+/* One nibble per observed descriptor, low nibble first. This is a sequence
+ * of bucket IDs, not reconstructed words or an implicit event counter.
+ * Only a continuous one-descriptor-per-event run may be joined to a map. */
+typedef struct {
+    uint32_t discontinuities;
+    uint16_t first,last;
+    uint8_t packed[WS63_QUERY_RXPD_EVENTS/2];
+} ws63_rxpd_track;
 typedef struct { uint16_t event,status,word,index; } ws63_rxpd_word;
 typedef struct {
     ws63_rxpd_word first;
@@ -94,6 +102,7 @@ typedef struct {
     uint8_t ambiguous,used;
     ws63_rxpd_word head[WS63_QUERY_RXPD_HEAD];
     ws63_rxpd_bin errors[WS63_QUERY_RXPD_BINS];
+    ws63_rxpd_track track;
 } ws63_rx_boundary;
 uint16_t ws63_query_iob_rx_length(uint16_t handle,uint8_t index);
 audio_result ws63_native_iob_rx_boundary_read(uint16_t handle,uint32_t generation,

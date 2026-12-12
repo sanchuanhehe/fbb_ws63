@@ -55,6 +55,19 @@ def example_edges():
     return edges
 
 
+def dump(codes):
+    n = len(codes)
+    head = (f'[AUDIOPCM] RX_EVENT_TRACK version=1 generation=1 handle=3 cookie=5 first=0 '
+            f'descriptors={n} kept={n} capacity=384 discontinuities=0 overflow=0 irq=0\r\n')
+    return (head + ''.join(f'[AUDIOPCM] RX_EVENT_BLOCK offset={i} codes={codes[i:i+64]}\r\n'
+                           for i in range(0, n, 64))).encode()
+
+
+def with_dump(raw, block):
+    suffix = b'[AUDIOPCM] RX_NATIVE '
+    return raw.replace(suffix, block + suffix)
+
+
 class MapReplay(unittest.TestCase):
     def test_table45_and_sed(self):
         self.assertEqual((m.RF[0], m.RF[20], m.RF[21], m.RF[75]), (1,21,23,77))
@@ -102,6 +115,90 @@ class MapReplay(unittest.TestCase):
         self.assertEqual((out['events'], out['sampled'], out['unsampled'], out['bit0']), (9,9,0,1))
         self.assertEqual(len(out['event_samples'][2]['sources']), 4)
         self.assertEqual(out['event_samples'][2]['raw11'], 0)
+
+    def test_track_is_optional_only_for_historical_images(self):
+        raw = synthetic()
+        old = m.replay(raw)
+        self.assertNotIn('event_track', old)
+        with self.assertRaisesRegex(ValueError, 'missing RX event track'):
+            m.replay(raw, require_event_track=True)
+        checked = m.replay(with_dump(raw, dump('113111111')), require_event_track=True)
+        self.assertEqual(checked.pop('event_track')['codes'], '113111111')
+        for model in checked['models'].values():
+            bins = model.pop('by_event_class')
+            self.assertEqual(sum(bins['same']['counts'].values()), model['same_total'])
+            self.assertEqual(sum(r['bit0'] for r in bins.values()), 1)
+            self.assertEqual(sum(r['signature_8010'] for r in bins.values()), 0)
+        self.assertEqual(checked, old)
+
+    def test_header_identity_and_block_integrity_do_not_fall_back_to_old_format(self):
+        raw = synthetic()
+        block = dump('113111111')
+        head, row = block.splitlines(keepends=True)
+        for bad in (row, head, row+head, block+row, head+block, head+b'other\n'+row,
+                    block[:-3]+b'\n', block[:-2]+b'1\n'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                m.replay(with_dump(raw, bad))
+        for old, new in ((b'version=1', b'version=2'), (b'generation=1', b'generation=2'),
+                         (b'handle=3', b'handle=4'), (b'cookie=5', b'cookie=0'), (b'first=0', b'first=1'),
+                         (b'descriptors=9', b'descriptors=8'), (b'kept=9', b'kept=8'),
+                         (b'capacity=384', b'capacity=128'), (b'discontinuities=0', b'discontinuities=1'),
+                         (b'overflow=0', b'overflow=1'), (b'irq=0', b'irq=1'), (b'irq=0', b'irq=0 irq=0'),
+                         (b'offset=0', b'offset=1'), (b'codes=113', b'codes=131'),
+                         (b'codes=113', b'codes=013'), (b'codes=113', b'codes=213'),
+                         (b'codes=113', b'codes=A13'), (b'codes=113', b'codes=413')):
+            self.assertIn(old, block)
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                m.replay(with_dump(raw, block.replace(old, new, 1)))
+
+    def test_block_boundaries(self):
+        raw = synthetic()
+        for n in (64, 65, 128, 135, 384, 385):
+            scope = dict(generation=1, handle=3, cookie=5, descriptors=n)
+            data = dump('1'*n)
+            if n <= 384:
+                self.assertEqual(m.track_codes(with_dump(raw, data), scope, True), '1'*n)
+            else:
+                with self.assertRaises(ValueError):
+                    m.track_codes(with_dump(raw, data), scope, True)
+        scope['descriptors'] = 135
+        a, b, c, d = dump('1'*135).splitlines(keepends=True)
+        for bad in (a+b+d, a+c+b+d, a+b+b+d, a+b+c+d+d, a+b+c+d.replace(b'128', b'127')):
+            with self.assertRaises(ValueError):
+                m.track_codes(with_dump(raw, bad), scope, False)
+
+    def test_classes_and_histogram_agree_without_manufacturing_raw_words(self):
+        # Directly exercise the join after sparse validation. Events 6 and
+        # 8 are known phase/error samples with no retained length word.
+        codes = '12345153454'
+        rows = dict(RX_BOUNDARY=[dict(cookie=5, zero=2, valid=3, gt4=1, event=1)],
+                    RX_PHASE=[dict(first=3, first_event=2, last=11, last_event=10)],
+                    RX_LENGTH=[dict(queried=3, event=0, first_raw=0, nonzero=320, nonzero_event=1)],
+                    RXPD_ERROR=[dict(event=2, signature=0x8001, raw11=0, count=2),
+                                dict(event=3, signature=0x8010, raw11=324, count=3),
+                                dict(event=4, signature=0x8010, raw11=0, count=3)],
+                    RX_ERROR_ROW=[dict(event=e) for e in (2,3,4,6)])
+        samples = {0:dict(status=0x8080, raw11=0), 1:dict(status=0x8080, raw11=324),
+                   6:dict(status=0x80d0), 8:dict(status=0x80d0)}
+        track = m.event_track(codes, rows, samples)
+        self.assertEqual(track['legend']['4']['raw11'], 324)
+        self.assertEqual(track['legend']['5']['raw11'], 0)
+        models, direct = m.compare(51560, 36828, len(codes), example_edges(), samples, 2, track)
+        self.assertEqual(len(direct), 4)
+        self.assertNotIn('raw11', direct[-1])
+        for report in models.values():
+            bins = report['by_event_class']
+            self.assertEqual(sum(r['bit0'] for r in bins.values()), 2)
+            self.assertEqual(sum(r['signature_8010'] for r in bins.values()), 6)
+            self.assertEqual(sum(bins['different']['counts'].values()), len(codes)-report['same_total'])
+        for i, j in ((0,1), (5,6), (5,10), (6,7), (3,4)):
+            swapped = list(codes)
+            swapped[i], swapped[j] = swapped[j], swapped[i]
+            with self.subTest(swap=(i,j)), self.assertRaises(ValueError):
+                m.event_track(''.join(swapped), rows, samples)
+        for event, raw11 in ((1,0), (6,324)):
+            with self.assertRaises(ValueError):
+                m.event_track(codes, rows, {**samples, event:dict(samples[event],raw11=raw11)})
 
     def test_rejects_truncated_conflicting_or_stale_trace(self):
         raw = synthetic()

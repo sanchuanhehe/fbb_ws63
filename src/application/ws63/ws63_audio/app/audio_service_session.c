@@ -2125,6 +2125,28 @@ static __attribute__((noinline)) void rx_status_report(void)
             i,bin.signature,bin.count,osal_in_interrupt());
     }
 }
+#ifdef WS63_AUDIO_QUERY_MEDIA
+/* Only called on the serialized, post-close task outlet. Keep the live
+ * observer numeric and emit at most six blocks regardless of run length. */
+static __attribute__((noinline)) void rx_event_report(const ws63_rx_boundary *b)
+{
+    const ws63_rxpd_track *t=&b->track;
+    unsigned kept=b->descriptors<WS63_QUERY_RXPD_EVENTS?b->descriptors:WS63_QUERY_RXPD_EVENTS;
+    osal_printk("[AUDIOPCM] RX_EVENT_TRACK version=1 generation=%u handle=%u cookie=%u first=%u descriptors=%u kept=%u capacity=%u discontinuities=%u overflow=%u irq=%d\r\n",
+        channel.generation,channel.native.handle,b->cookie,t->first,b->descriptors,kept,
+        (unsigned)WS63_QUERY_RXPD_EVENTS,t->discontinuities,b->descriptors-kept,osal_in_interrupt());
+    for(unsigned start=0;start<kept;start+=64u) {
+        char codes[65];
+        unsigned n=kept-start<64u?kept-start:64u;
+        for(unsigned i=0;i<n;i++) {
+            unsigned pos=start+i;
+            codes[i]="0123456789abcdef"[(t->packed[pos/2u]>>((pos&1u)*4u))&15u];
+        }
+        codes[n]=0;
+        osal_printk("[AUDIOPCM] RX_EVENT_BLOCK offset=%u codes=%s\r\n",start,codes);
+    }
+}
+#endif
 static __attribute__((noinline)) void rx_custody_report(void)
 {
     /* Serialized retirement outlet only. Fixed task workspace, never a media
@@ -2274,6 +2296,7 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         osal_printk("[AUDIOPCM] RXPD_ERROR n=%u event=%u index=%u status=%u word=%u count=%u\r\n",
             e->ordinal,e->first.event,e->first.index,e->first.status,e->first.word,e->count);
     }
+    if(boundary_result==AUDIO_OK)rx_event_report(&boundary);
 #endif
     osal_printk("[AUDIOPCM] RX_NATIVE descriptors=%u errors=%u valid=%u queued=%u delivered=%u released=%u overflow=%u invalid=%u stale=%u used=%u high=%u missing_done=%u masked=%u error_or=%u first_error=%u last_status=%u irq=%d\r\n",
         rx.rx_descriptors,rx.rx_error_frames,rx.valid_frames,rx.queued,rx.delivered,rx.released,
