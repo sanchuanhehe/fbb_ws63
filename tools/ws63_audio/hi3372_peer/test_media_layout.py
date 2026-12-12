@@ -21,9 +21,12 @@ CLOCK = 'stock-native-media-clock'
 CLOCK_SIGNED = '97afd6a03d70d4e7a01dd453d0003bd1c9e61360909d9b724532cd6f267e9d92'
 TAIL = 'stock-native-media-tail'
 TAIL_SIGNED = '320ce49eb8f652aebfea274c4987ac170380a20bfa31061f5fd9535534cd894f'
-SIGNED = {DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED, CLOCK: CLOCK_SIGNED, TAIL: TAIL_SIGNED}
+FAULT = 'stock-native-media-fault'
+FAULT_SIGNED = '9f6dcf5ae07e9ad65e53f39b5e40094c1e54e872f9d9ee12ead86a87116607b3'
+SIGNED = {FAULT: FAULT_SIGNED, DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED, CLOCK: CLOCK_SIGNED, TAIL: TAIL_SIGNED}
 TXPD_STAGE = 'media-txpd-boot-trace'
 IMAGES = {
+    FAULT: ('hi3372-fault-group-20261213/sdk', 'e97f47699a399cca29007fb2ab8525a93eb81ee800b2ad67dd5867a421b51a23'),
     OLD: ('hi3372-native-media-20261213/fangge', '5de888cdcbbcb09fb98d609871dbfb540c4cb05872d2f5c2faa57b9605894b43'),
     ICB: ('hi3372-media-tx-icb-20261213/publish', '6dc746f71a6e528ed50cf4b4021dc7174af38d21ba224c6d3bea477e092759c4'),
     DOWN: ('hi3372-media-down-20261213/sdk', '9e8c6815ee111cd1c012e8058ff10b0fd9439c649ebd9a231bc7b12edc8361ec'),
@@ -49,6 +52,12 @@ RECORDS = {OLD: SYMBOLS, ICB: SYMBOLS | EXTRA, DOWN: SYMBOLS | EXTRA,
            FLOW: SYMBOLS | EXTRA | {'media-completions': 'media_completions'}}
 RECORDS[CLOCK] = RECORDS[FLOW] | {'media-clock': 'media_clock'}
 RECORDS[TAIL] = RECORDS[CLOCK] | {'media-credit-tail': 'media_credit_tail'}
+OWNER_SYMBOLS = {
+    'owner-paths': 'host_path', 'owner-stop': 'fault_stop_finished', 'owner-cancel': 'lost_paths_cancelled',
+    'owner-invalid': 'media_credit_invalidated', 'owner-groups': 'g_gle_iso_group_cnt',
+    'owner-list': 'g_gle_iso_group_list',
+}
+RECORDS[FAULT] = RECORDS[TAIL] | OWNER_SYMBOLS
 
 
 # Replace only the debug transport after the real trace procedures load.
@@ -295,8 +304,14 @@ class MediaLayout(unittest.TestCase):
         self.assertIn('read media-completions.bin 0x60008850 160', lines)
         self.assertIn('read peer-cache.bin 0x60011058 1732', lines)
 
+    def test_fault_only_allows_normal_boot_and_retired(self):
+        self.check_normal_media(FAULT)
+        lines = self.run_stage(FAULT)
+        self.assertIn('read native-controller.bin 0x60007e70 396', lines)
+        self.assertIn('read native-group.bin 0x600059c0 68', lines)
+
     def test_identity_failure_releases_before_layout_reads(self):
-        for layout in (ICB, FLOW, CLOCK, TAIL):
+        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT):
             for name, count in [('acpu', 1), ('bt', 2)]:
                 lines = self.run_stage(layout, bad=name, ok=False)
                 self.assertEqual(lines.count('release'), 1)
@@ -330,7 +345,8 @@ class MediaLayout(unittest.TestCase):
             for line in self.run_stage(layout):
                 if line.startswith('read ') and 'code-info' not in line:
                     _, filename, address, length = line.split()
-                    expected['hi3372_'+records[Path(filename).stem]] = (int(address,0), int(length))
+                    label = Path(filename).stem
+                    expected[OWNER_SYMBOLS.get(label, 'hi3372_'+records[label])] = (int(address,0), int(length))
             symbols = subprocess.check_output(['readelf','-Ws',image], text=True)
             self.assertEqual(expected, {p[7]:(int(p[1],16),int(p[2])) for line in symbols.splitlines()
                                        if len(p:=line.split())>=8 and p[3]=='OBJECT' and p[7] in expected})

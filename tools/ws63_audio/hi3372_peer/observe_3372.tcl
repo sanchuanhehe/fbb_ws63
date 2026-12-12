@@ -25,6 +25,7 @@ if {$::env(PEER_LAYOUT) eq "stock-native-media-icb" &&
 foreach {layout digest} {
     stock-native-media-flow  018f6e9ebab3b963e3b0e462510f90a81c07c61c0511956fc4e7b5d766c41c14
     stock-native-media-clock 97afd6a03d70d4e7a01dd453d0003bd1c9e61360909d9b724532cd6f267e9d92
+    stock-native-media-fault 9f6dcf5ae07e9ad65e53f39b5e40094c1e54e872f9d9ee12ead86a87116607b3
     stock-native-media-tail  320ce49eb8f652aebfea274c4987ac170380a20bfa31061f5fd9535534cd894f
 } {
     if {$::env(PEER_LAYOUT) ne $layout &&
@@ -143,7 +144,7 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
         hi3372.mcpu arp_waitstate halted 1000
         adapter speed 4000
         set media_layouts {stock-native-media stock-native-media-icb stock-native-media-down
-                           stock-native-media-flow stock-native-media-clock stock-native-media-tail}
+                           stock-native-media-flow stock-native-media-clock stock-native-media-tail stock-native-media-fault}
         if {$::env(PEER_LAYOUT) eq "local-features"} {
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100
@@ -314,38 +315,44 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100
             # Columns follow media_layouts, ELF 5de888cd, 6dc746f7, 9e8c6815,
-            # b3b78eb0, 91987203 and 3c57f156. A dash means that image has no such record.
+            # b3b78eb0, 91987203, 3c57f156 and e97f4769. A dash means that image has no such record.
             set column [lsearch -exact $media_layouts $::env(PEER_LAYOUT)]
             foreach {file addresses length} {
-                acb-offset         {0x60006f3c 0x60006f54 0x60006f54 0x60006f8c 0x60006fbc 0x60006fc4} 116
-                peer-schedule      {0x60008444 0x6000845c 0x6000845c 0x600085e8 0x60008618 0x600086cc} 256
-                native-member-hci  {0x6000b8b8 0x6000ba60 0x6000ba60 0x6000bb00 0x6000bb30 0x6000bbe8} 516
-                discovery          {0x6000ff98 0x60010378 0x60010378 0x60010438 0x60010438 0x600104f8} 2252
-                connection         {0x600071dc 0x600071f4 0x600071f4 0x600071f4 0x60007224 0x6000722c} 96
-                services           {0x6000668c 0x60006678 0x6000667c 0x6000667c 0x6000667c 0x600066bc} 144
-                capabilities       {0x60006ec4 0x60006edc 0x60006edc 0x60006f14 0x60006f44 0x60006f4c} 96
-                peer-cache         {0x60010af8 0x60010ed8 0x60010ed8 0x60010f98 0x60010f98 0x60011058} 1732
-                configuration      {0x6000612c 0x6000612c 0x6000612c 0x6000612c 0x6000612c 0x600061b0} 124
-                source-identity    {0x60005dd0 0x60005dd0 0x60005dd0 0x60005dd0 0x60005dd0 0x60005e10} 92
-                sink-configuration {0x60007100 0x60007118 0x60007118 0x60007118 0x60007148 0x60007150} 84
-                native-parent      {0x60007f58 0x60007f70 0x60007f70 0x60007f70 0x60007fa0 0x600081e0} 44
-                native-group       {0x60005c6c 0x60005c6c 0x60005aa0 0x60005a18 0x60005a18 0x6000598c} 68
-                native-controller  {0x6000866c 0x60008684 0x600085e0 0x6000817c 0x600081ac 0x60008054} 396
-                native-open        {0x60007ef4 0x60007f0c 0x60007f0c 0x60007f0c 0x60007f3c 0x60007ff0} 100
-                native-member      {0x60006900 0x60006620 0x60006398 0x60006264 0x60006264 0x60006034} 68
-                host-paths         {0x60007b18 0x600078fc 0x60007860 0x6000758c 0x600075bc 0x600074f4} 260
-                control            {0x60006800 0x600067ec 0x600067f0 0x600067f0 0x600067f0 0x60006830} 100
-                ap-read            {0x6000a468 0x6000a480 0x6000a480 0x6000a520 0x6000a550 0x6000a608} 340
-                media-control      {0x60006c48 0x60006bf0 0x60006bf0 0x60006c28 0x60006b78 0x60006b80} 128
-                media-methods      {0x60008574 0x6000858c 0x6000858c 0x60008718 0x60008748 0x600087fc} 84
-                local-audio        {0x60005c38 0x60005a6c 0x600059c8 0x600059c8 0x600059c8 0x600059f4} 52
-                media              {0x6000b3d8 0x6000ad38 0x6000ad38 0x6000add8 0x6000ae08 0x6000aec0} 960
-                first-icb          {0x60006f24 0x60006f3c 0x60006f3c 0x60006f74 0x60006fa4 0x60006fac} 24
-                media-boundary     {-          0x6000e8c0 0x6000e8c0 0x6000e980 0x6000e980 0x6000ea40} 544
-                first-tx-icb       {-          0x6000b7b0 0x6000b7b0 0x6000b850 0x6000b880 0x6000b938} 400
-                media-completions  {-          -          -          0x60008d60 0x60008d90 0x60008850} 160
-                media-clock        {-          -          -          -          0x60006ac8 0x60006ad0} 40
-                media-credit-tail  {-          -          -          -          -          0x60007c6c} 172
+                acb-offset         {0x60006f3c 0x60006f54 0x60006f54 0x60006f8c 0x60006fbc 0x60006fc4 0x60007018} 116
+                peer-schedule      {0x60008444 0x6000845c 0x6000845c 0x600085e8 0x60008618 0x600086cc 0x600087c0} 256
+                native-member-hci  {0x6000b8b8 0x6000ba60 0x6000ba60 0x6000bb00 0x6000bb30 0x6000bbe8 0x6000bbf0} 516
+                discovery          {0x6000ff98 0x60010378 0x60010378 0x60010438 0x60010438 0x600104f8 0x600104f8} 2252
+                connection         {0x600071dc 0x600071f4 0x600071f4 0x600071f4 0x60007224 0x6000722c 0x6000722c} 96
+                services           {0x6000668c 0x60006678 0x6000667c 0x6000667c 0x6000667c 0x600066bc 0x60006720} 144
+                capabilities       {0x60006ec4 0x60006edc 0x60006edc 0x60006f14 0x60006f44 0x60006f4c 0x60006fa0} 96
+                peer-cache         {0x60010af8 0x60010ed8 0x60010ed8 0x60010f98 0x60010f98 0x60011058 0x60011058} 1732
+                configuration      {0x6000612c 0x6000612c 0x6000612c 0x6000612c 0x6000612c 0x600061b0 0x6000612c} 124
+                source-identity    {0x60005dd0 0x60005dd0 0x60005dd0 0x60005dd0 0x60005dd0 0x60005e10 0x60005e88} 92
+                sink-configuration {0x60007100 0x60007118 0x60007118 0x60007118 0x60007148 0x60007150 0x60006f4c} 84
+                native-parent      {0x60007f58 0x60007f70 0x60007f70 0x60007f70 0x60007fa0 0x600081e0 0x600082d4} 44
+                native-group       {0x60005c6c 0x60005c6c 0x60005aa0 0x60005a18 0x60005a18 0x6000598c 0x600059c0} 68
+                native-controller  {0x6000866c 0x60008684 0x600085e0 0x6000817c 0x600081ac 0x60008054 0x60007e70} 396
+                native-open        {0x60007ef4 0x60007f0c 0x60007f0c 0x60007f0c 0x60007f3c 0x60007ff0 0x60007ae8} 100
+                native-member      {0x60006900 0x60006620 0x60006398 0x60006264 0x60006264 0x60006034 0x60005fcc} 68
+                host-paths         {0x60007b18 0x600078fc 0x60007860 0x6000758c 0x600075bc 0x600074f4 0x600074f4} 260
+                control            {0x60006800 0x600067ec 0x600067f0 0x600067f0 0x600067f0 0x60006830 0x600066a8} 100
+                ap-read            {0x6000a468 0x6000a480 0x6000a480 0x6000a520 0x6000a550 0x6000a608 0x600098e4} 340
+                media-control      {0x60006c48 0x60006bf0 0x60006bf0 0x60006c28 0x60006b78 0x60006b80 0x600069a8} 128
+                media-methods      {0x60008574 0x6000858c 0x6000858c 0x60008718 0x60008748 0x600087fc 0x60007bac} 84
+                local-audio        {0x60005c38 0x60005a6c 0x600059c8 0x600059c8 0x600059c8 0x600059f4 0x60005930} 52
+                media              {0x6000b3d8 0x6000ad38 0x6000ad38 0x6000add8 0x6000ae08 0x6000aec0 0x6000a860} 960
+                first-icb          {0x60006f24 0x60006f3c 0x60006f3c 0x60006f74 0x60006fa4 0x60006fac 0x60007000} 24
+                media-boundary     {-          0x6000e8c0 0x6000e8c0 0x6000e980 0x6000e980 0x6000ea40 0x6000ea40} 544
+                first-tx-icb       {-          0x6000b7b0 0x6000b7b0 0x6000b850 0x6000b880 0x6000b938 0x6000b940} 400
+                media-completions  {-          -          -          0x60008d60 0x60008d90 0x60008850 0x6000761c} 160
+                media-clock        {-          -          -          -          0x60006ac8 0x60006ad0 0x60006b58} 40
+                media-credit-tail  {-          -          -          -          -          0x60007c6c 0x60007904} 172
+                owner-paths        {-          -          -          -          -          -          0x60005a60} 56
+                owner-stop         {-          -          -          -          -          -          0x60004f8c} 1
+                owner-cancel       {-          -          -          -          -          -          0x60004f8d} 1
+                owner-invalid      {-          -          -          -          -          -          0x60005a44} 1
+                owner-groups       {-          -          -          -          -          -          0x600050c0} 4
+                owner-list         {-          -          -          -          -          -          0x600050c4} 8
             } {
                 set address [lindex $addresses $column]
                 if {$address ne "-"} {

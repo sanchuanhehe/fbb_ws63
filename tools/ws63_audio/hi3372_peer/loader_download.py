@@ -50,6 +50,7 @@ def package_image(package, image, window=SPAN):
 
 HOST_TAIL_RELEASE = "stock-native-media-tail-309"
 HOST_TAIL_PARENT = "stock-native-media-clock-309"
+HOST_FAULT_RELEASE = "stock-native-media-fault-309"
 PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN,
                   MEMBER_TRACE_SPAN: CONTROLLER_SPAN, HOST_PATH_SPAN: MEMBER_TRACE_SPAN, MEDIA_SPAN: HOST_PATH_SPAN,
                   HOST_TAIL_SPAN: MEDIA_SPAN}
@@ -64,9 +65,14 @@ RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-30
 RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
 PINNED_MEDIA_SUCCESSORS = {"stock-native-media-icb-309": "stock-native-media-down-309",
                            "stock-native-media-down-309": "stock-native-media-flow-309",
-                           "stock-native-media-flow-309": "stock-native-media-clock-309"}
+                           "stock-native-media-flow-309": "stock-native-media-clock-309",
+                           HOST_TAIL_RELEASE: HOST_FAULT_RELEASE}
 MEDIA_SAME_WINDOW = {"stock-native-media-icb-309": "stock-native-media-309",
                      **{child: parent for parent, child in PINNED_MEDIA_SUCCESSORS.items()}}
+# CLOCK -> TAIL expanded by a sector. TAIL -> FAULT must prove and restore
+# that whole larger TAIL readback without treating any of it as an extension.
+MEDIA_RESTORE_SPANS = {parent: HOST_TAIL_SPAN if parent == HOST_TAIL_RELEASE else MEDIA_SPAN
+                       for parent in MEDIA_SAME_WINDOW.values()}
 
 
 def controller_followup(profiles, candidate, predecessor=None):
@@ -161,7 +167,7 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "stock-local-update-309": MEMBER_TRACE_SPAN, "stock-host-path-309": HOST_PATH_SPAN,
                         "stock-host-path-guard-309": HOST_PATH_SPAN, "stock-native-media-309": MEDIA_SPAN,
                         HOST_TAIL_RELEASE: HOST_TAIL_SPAN,
-                        **dict.fromkeys(MEDIA_SAME_WINDOW, MEDIA_SPAN)}
+                        **{child: MEDIA_RESTORE_SPANS[parent] for child, parent in MEDIA_SAME_WINDOW.items()}}
     window = expected_windows.get(name, SPAN)
     if name in MEDIA_SAME_WINDOW:
         required(same_window and target["predecessor"] == MEDIA_SAME_WINDOW[name] and
@@ -225,9 +231,9 @@ def check_media_window(restore_target, before_sha, after_sha, candidate_sha, pre
     required(restore_target == target["predecessor"] and
              candidate_sha == target["signed_sha256"] and
              predecessor_sha == parent["signed_sha256"] and
-             tail == MEDIA_SPAN - target["signed_bytes"] and
+             type(tail) is int and 0 <= tail == MEDIA_RESTORE_SPANS[restore_target] - target["signed_bytes"] < SECTOR and
              before_sha == target["predecessor_window_sha256"] and
-             (restore_target not in PINNED_MEDIA_SUCCESSORS.values() or
+             (restore_target == "stock-native-media-icb-309" or
               before_sha == parent.get("installed_window_sha256")) and
              after_sha and after_sha == target.get("installed_window_sha256"),
              "wrong media install or restore identity")
@@ -240,7 +246,7 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
     parent_window = window if same_window_predecessor else PARENT_WINDOWS.get(window, SPAN)
     required(not same_window_predecessor or
              ((window in (SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, HOST_PATH_SPAN) or
-               (window == MEDIA_SPAN and same_window_predecessor in MEDIA_SAME_WINDOW.values())) and
+               window == MEDIA_RESTORE_SPANS.get(same_window_predecessor)) and
               extension_readback is None and not offline),
              "predecessor must match the same whole application window")
     required(expanded or (not offline and extension_readback is None), "extra evidence applies only to an expanded candidate")
@@ -263,11 +269,12 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
         required(predecessor_readback is not None, "complete loader readback of installed predecessor required")
         check_readback(predecessor_readback, original, "predecessor readback")
     if same_window_predecessor in PINNED_MEDIA_SUCCESSORS:
-        required(window == MEDIA_SPAN and predecessor is not None and original.startswith(predecessor) and
+        required(window == MEDIA_RESTORE_SPANS[same_window_predecessor] and
+                 predecessor is not None and original.startswith(predecessor) and
                  installed == candidate + original[len(candidate):], "wrong full media predecessor or preserved tail")
         check_media_window(same_window_predecessor, sha(original), sha(installed),
                            sha(candidate), sha(predecessor), window - len(candidate))
-    if window == HOST_TAIL_SPAN:
+    elif window == HOST_TAIL_SPAN:
         required(predecessor and original.startswith(predecessor) and installed == candidate + original[len(candidate):],
                  "wrong CLOCK signed predecessor or preserved extension")
         check_tail_window(original, sha(installed), sha(candidate), sha(predecessor), window - len(candidate))
@@ -423,17 +430,20 @@ def verify_package_manifest(result, original, action, packed, after, *, same_win
     observed = original
     if result.get("restore_target") == HOST_TAIL_PARENT:
         required(window == HOST_TAIL_SPAN, "CLOCK restore requires the full additional sector")
-    if same_window_predecessor in MEDIA_SAME_WINDOW.values():
-        required(window == MEDIA_SPAN, "media predecessor requires the full media window")
+    if result.get("restore_target") == HOST_TAIL_RELEASE:
+        required(same_window_predecessor == HOST_TAIL_RELEASE, "FAULT requires the exact TAIL restore target")
+    if same_window_predecessor in MEDIA_RESTORE_SPANS:
+        required(window == MEDIA_RESTORE_SPANS[same_window_predecessor],
+                 "media predecessor requires the full media window")
     if window in (MEDIA_SPAN, HOST_TAIL_SPAN):
-        required((same_window_predecessor is None or same_window_predecessor in MEDIA_SAME_WINDOW.values()) and
+        required((same_window_predecessor is None or same_window_predecessor in MEDIA_RESTORE_SPANS) and
                  result.get("restore_target") == (same_window_predecessor or RESTORE_RELEASES[window])
                  and result.get("start") == START and result.get("end") == START + window
                  and result.get("xip") == XIP + START and result.get("loader_sha256") == LOADER,
                  "native media requires the fixed install range and exact restore target")
-        if window == HOST_TAIL_SPAN:
+        if window == HOST_TAIL_SPAN and same_window_predecessor is None:
             items = result.get("items", {})
-            required(same_window_predecessor is None and items.get("restore", {}).get("transferred") == sha(original),
+            required(items.get("restore", {}).get("transferred") == sha(original),
                      "wrong expanded CLOCK restore target")
             check_tail_window(original, items.get("install", {}).get("transferred"),
                               result.get("signed_candidate_sha256"), result.get("signed_predecessor_sha256"),

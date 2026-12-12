@@ -13,7 +13,7 @@ import struct
 
 from credit_tail import decode_tail
 from media_txpd import read_trace, relate
-from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_SIGNED, native_member_record,
+from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_FAULT_SIGNED, native_member_record,
                           check_install_pair, check_refresh_receipt, read_objects, native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -638,6 +638,31 @@ def member_tail(raw, completed, member):
     return result
 
 
+def fault_owners(read, paths, member):
+    """Local post-window objects only. No Controller release or reusable-credit claim."""
+    fmt = struct.Struct('<IHBxBBHH2xIIB3x')
+    raw = read('owner-paths')
+    if len(raw) != 2 * fmt.size:
+        raise ValueError('incomplete local path pair')
+    fields = 'generation connection label type set group_handle handle direction state cancelled'.split()
+    owners = [dict(zip(fields, row, strict=True)) for row in fmt.iter_unpack(raw)]
+    flags = {}
+    for label in ('stop', 'cancel', 'invalid'):
+        value, = struct.unpack('<B', read('owner-' + label))
+        if value > 1:
+            raise ValueError('invalid owner flag')
+        flags[label] = bool(value)
+    counts = struct.unpack('<HH', read('owner-groups'))
+    endpoints = struct.unpack('<II', read('owner-list'))
+    identity = ('generation', 'connection', 'label', 'set', 'handle')
+    same = bool(paths.get('initialized') and member.get('initialized') and
+                all(p['type'] == 0 and p['direction'] == i and p['group_handle'] == paths['group_handle']
+                    and all(p[k] == paths[k] == member[k] for k in identity) for i, p in enumerate(owners)))
+    return dict(paths=owners, group_counts=counts, list_empty=not any(endpoints), flags=flags, same_member=same,
+                both_cancelled=bool(same and flags['cancel'] and
+                                    all(p['cancelled'] == 1 and p['state'] == 2 for p in owners)))
+
+
 def review(trial):
     root = Path(trial).resolve()
     plan = json.loads((root/'plan.json').read_text())
@@ -717,10 +742,12 @@ def review(trial):
         credits = media_completions(read('media-completions'),paths,fg)
         checks['member_credit'] = bool(credits and credits['balanced'])
         extra['media_completions'] = credits
-        if signed == HOST_TAIL_SIGNED:
+        if signed in HOST_TAIL_IMAGES:
             # Supplemental evidence only. The original live credit verdict stands.
             extra['credit_tail'] = member_tail(read('media-credit-tail'), credits,
                                                native_member_record(read('native-member')))
+    if signed == HOST_FAULT_SIGNED:
+        extra['fault_owners'] = fault_owners(read, paths, native_member_record(read('native-member')))
     if signed in HOST_FIXED_IMAGES:
         clock = media_clock(read('media-clock'),rev,trace)
         checks['media_clock'] = bool(clock and clock['consistent'])

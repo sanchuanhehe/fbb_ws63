@@ -15,7 +15,8 @@ from audit_radio_reference import HI3372_CONTROLLER_PIN
 from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR,
                         FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR,
                         FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR, FANGGE_VENDOR_MEDIA_FLOW_PAIR,
-                        FANGGE_VENDOR_MEDIA_PAIRS, FANGGE_VENDOR_MEDIA_REFRESH_PAIR)
+                        FANGGE_VENDOR_MEDIA_PAIRS, FANGGE_VENDOR_MEDIA_REFRESH_PAIR,
+                        FANGGE_VENDOR_MEDIA_PARKED_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -103,10 +104,15 @@ HOST_CLOCK_SIGNED = '97afd6a03d70d4e7a01dd453d0003bd1c9e61360909d9b724532cd6f267
 HOST_TAIL_LAYOUT = 'stock-native-media-tail'
 HOST_TAIL_ELF = '3c57f1560ac1936668d46c34a838954bc05cf64b1df8f12d5f0089b6e66bc153'
 HOST_TAIL_SIGNED = '320ce49eb8f652aebfea274c4987ac170380a20bfa31061f5fd9535534cd894f'
-HOST_FIXED_IMAGES = (HOST_CLOCK_SIGNED, HOST_TAIL_SIGNED)
+HOST_FAULT_LAYOUT = 'stock-native-media-fault'
+HOST_FAULT_ELF = 'e97f47699a399cca29007fb2ab8525a93eb81ee800b2ad67dd5867a421b51a23'
+HOST_FAULT_SIGNED = '9f6dcf5ae07e9ad65e53f39b5e40094c1e54e872f9d9ee12ead86a87116607b3'
+HOST_TAIL_IMAGES = (HOST_TAIL_SIGNED, HOST_FAULT_SIGNED)
+HOST_FIXED_IMAGES = (HOST_CLOCK_SIGNED, *HOST_TAIL_IMAGES)
 HOST_FLOW_IMAGES = (HOST_FLOW_SIGNED, *HOST_FIXED_IMAGES)
 HOST_MEDIA_IMAGES = (HOST_MEDIA_SIGNED, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, *HOST_FLOW_IMAGES)
-HOST_FIXED_LAYOUTS = (HOST_CLOCK_LAYOUT, HOST_TAIL_LAYOUT)
+HOST_TAIL_LAYOUTS = (HOST_TAIL_LAYOUT, HOST_FAULT_LAYOUT)
+HOST_FIXED_LAYOUTS = (HOST_CLOCK_LAYOUT, *HOST_TAIL_LAYOUTS)
 HOST_FLOW_LAYOUTS = (HOST_FLOW_LAYOUT, *HOST_FIXED_LAYOUTS)
 HOST_MEDIA_LAYOUTS = (HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT, *HOST_FLOW_LAYOUTS)
 HOST_PATH_LAYOUTS = (HOST_PATH_LAYOUT, HOST_GUARD_LAYOUT, *HOST_MEDIA_LAYOUTS)
@@ -215,7 +221,12 @@ HOST_TAIL_RELEASE = ServiceRelease(HOST_TAIL_LAYOUT, HOST_TAIL_SIGNED, 1196848,
     '143ce38e3012b8b0e868c061ec3107323327ca7bb8171aba54cd70f60db3c8cb',
     '263b8fcfde2f3e71833a5e11069594277d747180f82c36fc2b03a6ce3a02f0c4', 0x125000)
 
+HOST_FAULT_RELEASE = ServiceRelease(HOST_FAULT_LAYOUT, HOST_FAULT_SIGNED, 1199824, HOST_TAIL_RELEASE.full,
+    '008d0c50945b1327f78d2b5d1b18901c49aecb7cde1652adaa857e9f6acc5ba9', HOST_TAIL_RELEASE.span)
+PARKED_READBACK = '84a9070f3da90d59f83546ab8604fefe70f8bc5f0fc9b941d0b19155be77987a'
 MEDIA_PROFILES = {
+    HOST_FAULT_SIGNED: (HOST_FAULT_RELEASE, HOST_FAULT_ELF, FANGGE_VENDOR_MEDIA_PARKED_PAIR,
+                        'd6b66e81def449dbb4ce4e95ee0f1a13ea1a61765ba2209dd8a4b768c2254b81'),
     HOST_TAIL_SIGNED: (HOST_TAIL_RELEASE, HOST_TAIL_ELF, FANGGE_VENDOR_MEDIA_FLOW_PAIR,
                        'c09c7d78bd537b2003594ed39c0fb8c63bbffd5d74db77706def4cc39d096b71'),
     HOST_CLOCK_SIGNED: (HOST_CLOCK_RELEASE, HOST_CLOCK_ELF, FANGGE_VENDOR_MEDIA_FLOW_PAIR,
@@ -260,7 +271,18 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
 
 def check_refresh_receipt(trial, receipt):
     identity = receipt['paired_ws63']
-    if (identity.get('image'),identity.get('package_sha256')) != FANGGE_VENDOR_MEDIA_REFRESH_PAIR:
+    pair = (identity.get('image'), identity.get('package_sha256'))
+    if pair == FANGGE_VENDOR_MEDIA_PARKED_PAIR:
+        plan = json.loads((trial/'plan.json').read_text())
+        check_install_pair(receipt.get('hi3372_signed_sha256'), pair, plan)
+        root = trial.resolve()
+        if (root.parent != ARTIFACTS or root.name != plan['ws63_trial'] or
+                identity.get('readback_sha256') != PARKED_READBACK or
+                Path(receipt.get('hi3372_install_proof', '')) != root/'flash3372' or
+                Path(receipt.get('ws63_deployment', '')) != root):
+            raise ValueError('fault retirement requires both readbacks in this window')
+        return
+    if pair != FANGGE_VENDOR_MEDIA_REFRESH_PAIR:
         return
     plan = json.loads((trial/'plan.json').read_text())
     check_install_pair(receipt.get('hi3372_signed_sha256'), FANGGE_VENDOR_MEDIA_REFRESH_PAIR, plan)
@@ -307,9 +329,18 @@ def check_install_pair(signed, pair, plan):
             required.update(ws63_reused=False, hi3372_trial=TAIL_DEPLOYMENT, ws63_deployment=plan['ws63_trial'],
                             restore_309=FLOW_READBACK, readback_309_expected=REFRESH_READBACK,
                             projection_refresh=True, ws63_source_revision='cc0c497260df65042ac883eefe79f68b5b2b5a80')
+        elif signed == HOST_FAULT_SIGNED:
+            window = plan.get('ws63_trial')
+            if not window or not isinstance(window, str) or Path(window).name != window or window in ('.', '..', TAIL_DEPLOYMENT):
+                raise ValueError('new retirement deployment required')
+            required.update(ws63_reused=False, hi3372_trial=window, ws63_deployment=window,
+                            restore_309=REFRESH_READBACK, readback_309_expected=PARKED_READBACK,
+                            projection_refresh=True, parked_ingress=True, fault_group=True,
+                            fangge_source_revision='f4cd7051b72c3814ed70e0239b88452531f7c942',
+                            ws63_source_revision='3321eb9782c18ceaf8e6b7a1827272e2438fb582')
         elif plan.get('projection_refresh',False) is not False:
             raise ValueError('reprojection requires the pinned refresh follower')
-        if signed == HOST_TAIL_SIGNED:
+        if signed in HOST_TAIL_IMAGES:
             required.update(credit_tail=True)
         elif plan.get('credit_tail', False) is not False:
             raise ValueError('credit tail requires the pinned extended media image')
@@ -488,6 +519,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == HOST_FAULT_ELF:
+        return HOST_FAULT_RELEASE
     if identity == HOST_TAIL_ELF:
         return HOST_TAIL_RELEASE
     if identity == HOST_CLOCK_ELF:
@@ -531,13 +564,13 @@ def service_install(proof, elf):
             or hashlib.sha256(after[:r.signed_size]).hexdigest() != r.signed
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
-    if r.signed == HOST_TAIL_SIGNED:
+    if r.signed in HOST_TAIL_IMAGES:
         extra = r.span - HOST_CLOCK_RELEASE.span
     else:
         extra = r.span - HOST_GUARD_RELEASE.span if r.signed in HOST_MEDIA_IMAGES else 4096
     if r.layout in HOST_PATH_LAYOUTS and (proof/'before-extension.bin').read_bytes()!=before[-extra:]:
         raise ValueError('Host path extension must match the verified full preimage')
-    if r.signed == HOST_TAIL_SIGNED:
+    if r.signed in HOST_TAIL_IMAGES:
         with (proof/'events.jsonl').open() as events:
             first = json.loads(events.readline())
         if first != dict(stage='preimage-confirmed', sha256=r.predecessor,
@@ -642,7 +675,8 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
                                        'PEER_SIGNED_SHA256': {HOST_DOWN_LAYOUT: HOST_DOWN_SIGNED,
                                                               HOST_FLOW_LAYOUT: HOST_FLOW_SIGNED,
                                                               HOST_CLOCK_LAYOUT: HOST_CLOCK_SIGNED,
-                                                              HOST_TAIL_LAYOUT: HOST_TAIL_SIGNED}.get(layout, ''),
+                                                              HOST_TAIL_LAYOUT: HOST_TAIL_SIGNED,
+                                                              HOST_FAULT_LAYOUT: HOST_FAULT_SIGNED}.get(layout, ''),
                                        'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))},
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -1015,7 +1049,11 @@ def records_for(layout):
         records.append(('peer-schedule', native_peer_schedule_record))
     if layout in HOST_PATH_LAYOUTS:
         records.append(('host-paths', lambda raw: host_path_record(raw, guarded=layout != HOST_PATH_LAYOUT)))
-    if layout == HOST_TAIL_LAYOUT:
+    if layout == HOST_FAULT_LAYOUT:
+        for name, size in (('owner-paths',56), ('owner-stop',1), ('owner-cancel',1),
+                           ('owner-invalid',1), ('owner-groups',4), ('owner-list',8)):
+            records.append((name, lambda raw, n=size: media_snapshot(raw, n)))
+    if layout in HOST_TAIL_LAYOUTS:
         records.append(('media-credit-tail',lambda raw: media_snapshot(raw,172)))
     if layout in HOST_FIXED_LAYOUTS:
         records.append(('media-clock',lambda raw: media_snapshot(raw,40)))

@@ -3600,3 +3600,23 @@ link-fault.json 和 group.asm 显示 0x7005d258、0x7005d270 复核控制和端�
 分别验证状态所有者、原始命令及异常退出，未在同一实板任务完成联调。与 STOP 候选
 重叠的 14 份 control 和 42 份 paths 二进制夹具相同，两份 REFRESH 历史重放仍为
 退出 1 且内容不变。此候选未烧录，未新增硬件、RF、第三方或长测通过项。
+
+### 2026-12-13 FAULT / PARKED 部署及取证边界
+
+方格 G 使用 f4cd7051b，309 T 使用 3321eb978，两项改动分别在断链清退和
+故障退休后的记录出口，均不调整媒体运行参数。固定一次鉴权连接，名义双向源
+3 s，16 kHz、单声道、LE16、320 B/10 ms，观察 30 s，首故障退场，无重试。
+不得用本轮比较两项改动的时延收益。保留原 REFRESH 的控制和媒体 FAIL。
+计划及安装、恢复包在 artifacts/ws63-audio/hi3372-retire-window-20261213/。
+方格整窗 [0x2d000,0x152000)，TAIL 前像 263b8fcf…，FAULT 后像 008d0c50…，
+两个包的哈希见 verified-pack/manifest.json。309 [0x230000,0x3c2000)，
+REFRESH 前像 db881de8…，PARKED 后像 84a9070f…。仅预期哈希，是否实装另记。
+
+新 ELF 的 35 份快照范围逐项核对符号和 map。增加原 AS 双向路径、取消及本地
+STOP、额度失效和两类 Host 组计数/列表端点，仅读取固定对象，不解引用旧链表。
+同代同成员 READY 加取消位仅说明本地停止借用。核对退组时仍需同代
+0x2804 传输、Controller 和 Host 回执、匹配原厂行移除及无迟到污染。不能用
+phase 8 补认正常 RELEASE 或允许新会话。双向内容、消费与 TX 实际结果另验。
+离线 275 项通过，CLOCK、TAIL、REFRESH 六个原报告逐字节一致，仍返回 1。
+见 host.log、replay.sh、replay.log。早期 mock 只替换单一 TAIL 全局名，改用
+同窗签名集合后通过，首失败保留在 tests-first.log。尚未据此判硬件通过。

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from loader_download import (
     START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, XIP, FOTA, SAMPLE, ERASED,
-    HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN, HOST_TAIL_RELEASE, HOST_TAIL_PARENT,
+    HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN, HOST_TAIL_RELEASE, HOST_TAIL_PARENT, HOST_FAULT_RELEASE,
     LOADER, apply, d2_ready, download_command,
     prepare, release_spans, scratch_test, transmit, verify_package_manifest,
 )
@@ -345,10 +345,13 @@ class Downloads(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         verify(dict(manifest,items=items))
 
-    def check_pinned_media_pair(self, name, child, prior_tail, tail):
-        parent = b'I' * (MEDIA_SPAN - prior_tail)
-        before = parent.ljust(MEDIA_SPAN, b'T')
-        candidate = b'D' * (MEDIA_SPAN - tail)
+    def test_fault_requires_same_full_tail_window_for_both_transfers(self):
+        self.check_pinned_media_pair(HOST_TAIL_RELEASE, HOST_FAULT_RELEASE, 3280, 304, HOST_TAIL_SPAN)
+
+    def check_pinned_media_pair(self, name, child, prior_tail, tail, window=MEDIA_SPAN):
+        parent = b'I' * (window - prior_tail)
+        before = parent.ljust(window, b'T')
+        candidate = b'D' * (window - tail)
         after = candidate + before[-tail:]
         sha = lambda b: hashlib.sha256(b).hexdigest()
         profiles = {
@@ -359,19 +362,19 @@ class Downloads(unittest.TestCase):
         }
         if name != 'stock-native-media-icb-309':
             profiles[name]['installed_window_sha256'] = sha(before)
-        manifest = dict(offline_only=False, start=START, end=START+MEDIA_SPAN, xip=XIP+START,
+        manifest = dict(offline_only=False, start=START, end=START+window, xip=XIP+START,
                         loader_sha256=LOADER, tail=tail, restore_target=name,
-                        readback_bytes=MEDIA_SPAN, predecessor_readback_sha256=sha(before),
+                        readback_bytes=window, predecessor_readback_sha256=sha(before),
                         signed_predecessor_sha256=sha(parent), signed_candidate_sha256=sha(candidate),
                         items={a: dict(fwpkg=sha(a.encode()), transferred=sha(b))
                                for a,b in (('install',after),('restore',before))})
         with patch('loader_download.RELEASES') as fixture, patch('loader_download.images') as images:
             fixture.read_text.return_value = json.dumps(profiles)
-            images.return_value = (bytes(MEDIA_SPAN), candidate.ljust(MEDIA_SPAN,b'S'))
+            images.return_value = (bytes(window), candidate.ljust(window,b'S'))
             def spans(prior=before, signed=parent):
                 return release_spans(b'',candidate,signed,from_controller_group=True,predecessor_window=prior)
             self.assertEqual(spans(), (before,after))
-            for invalid in (None, parent, before[:HOST_PATH_SPAN], before[:-1]+b'!'):
+            for invalid in (None, parent, before[:HOST_PATH_SPAN], before[:-4096], before[:-1]+b'!'):
                 with self.assertRaises(ValueError):
                     spans(invalid)
             with self.assertRaises(ValueError):
@@ -396,6 +399,13 @@ class Downloads(unittest.TestCase):
                 def verify(m):
                     verify_package_manifest(m,before,action,action.encode(),data,same_window_predecessor=name)
                 verify(manifest)
+                if name == HOST_TAIL_RELEASE:
+                    for prior in (before, before[:MEDIA_SPAN], before[:-1]):
+                        with self.assertRaises(ValueError):
+                            verify_package_manifest(manifest,prior,action,action.encode(),data)
+                    with self.assertRaises(ValueError):
+                        verify_package_manifest(manifest,before[:MEDIA_SPAN],action,action.encode(),data,
+                                                same_window_predecessor=name)
                 for change in (dict(restore_target='stock-native-media-309'),dict(restore_target=child),
                                dict(offline_only=True),dict(start=START+4096),dict(end=START+HOST_PATH_SPAN),
                                dict(readback_bytes=HOST_PATH_SPAN),dict(pending_extension={}),

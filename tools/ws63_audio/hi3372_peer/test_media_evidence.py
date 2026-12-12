@@ -5,6 +5,25 @@ import media_evidence as m
 
 
 class NativeMedia(unittest.TestCase):
+    def test_fault_owner_cancellation_is_not_released(self):
+        def pair(direction, generation=1, state=2, cancelled=1):
+            return struct.pack('<IHBxBBHH2xIIB3x', generation, 1, 0, 0, 8, 0, 162, direction, state, cancelled)
+        data = {'owner-paths':pair(0)+pair(1), 'owner-groups':bytes(4), 'owner-list':bytes(8),
+                'owner-stop':bytes([1]), 'owner-cancel':bytes([1]), 'owner-invalid':bytes(1)}
+        member = dict(initialized=True, generation=1, connection=1, label=0, set=8, handle=162)
+        def parse():
+            return m.fault_owners(data.__getitem__, dict(member,group_handle=0), member)
+        self.assertTrue(parse()['both_cancelled'])
+        self.assertTrue(parse()['list_empty'])
+        data['owner-list'] = struct.pack('<II',1,1)
+        self.assertFalse(parse()['list_empty'])
+        for wrong in [pair(0), pair(1,2), pair(1,state=4), pair(1,cancelled=0)]:
+            data['owner-paths'] = pair(0)+wrong
+            self.assertFalse(parse()['both_cancelled'])
+        data['owner-paths'] = pair(0)
+        with self.assertRaises(ValueError):
+            parse()
+
     def test_native_down_is_independently_required(self):
         from test_credit_tail import fixture
         raw, done = fixture('before')

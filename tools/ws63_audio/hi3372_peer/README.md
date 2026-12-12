@@ -1244,3 +1244,21 @@ bash "$p/check_peer_control.sh" "$d/control"
 PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest discover -s "$p"
 python3 -B "$p/sdu/check_link.py" "$ELF" "$BIN" --native-media --first-tx --fault-group
 ```
+
+### FAULT / PARKED 单轮清退观察
+
+`stock-native-media-fault-309` 仅从整区已核验的 TAIL 更新，起止地址与 TAIL
+相同，保留末尾 304 B。准备阶段需要旧签名、旧安装整区回读及其 loader 回执，
+实装仍需再次读取末扇区及全部前像。使用与该签名匹配的 309 PARKED 和本轮
+独立读回。签名、包、两个 ELF、观察地址及证据目录不能混用历史轮次。
+
+`observe_3372.py` 的新列只接受正常启动和窗后读取，不允许 AP2 停点。
+`media_evidence.py TRIAL` 在原始文件哈希核对后，额外解码两条本地 path、
+故障 STOP、取消结果、额度失效、两类组数和链表端点。cancelled 可以与 READY
+并存。phase 8 只核对断链后隔离退组，正常 STOP 和 RELEASE 仍独立要求。
+读取和重放命令、写入边界及证据目录见 docs/ws63_audio/hi3372-interop.md。
+在仓库根目录执行以下离线测试，无复位或写入。
+
+```sh
+PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest discover -s tools/ws63_audio/hi3372_peer
+```

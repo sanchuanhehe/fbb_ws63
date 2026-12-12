@@ -57,6 +57,32 @@ class NativeConnectionWindow(unittest.TestCase):
                  projection_refresh=True,ws63_source_revision='cc0c497260df65042ac883eefe79f68b5b2b5a80')
         o.check_install_pair(tail.signed, refresh, new)
         self.assertTrue(vendor_capture_pair_matches(tail.signed, refresh))
+        fault, elf, parked, parked_elf = o.MEDIA_PROFILES[o.HOST_FAULT_SIGNED]
+        paired = dict(new, signed=fault.signed, elf=elf, flash_backup_sha=tail.full, fangge_after=fault.full,
+                      ws63_signed=parked[0], ws63_package=parked[1], ws63_elf=parked_elf, hi3372_trial='fresh',
+                      restore_309=o.REFRESH_READBACK, readback_309_expected=o.PARKED_READBACK,
+                      parked_ingress=True, fault_group=True,
+                      fangge_source_revision='f4cd7051b72c3814ed70e0239b88452531f7c942',
+                      ws63_source_revision='3321eb9782c18ceaf8e6b7a1827272e2438fb582')
+        o.check_install_pair(fault.signed, parked, paired)
+        self.assertTrue(vendor_capture_pair_matches(fault.signed, parked))
+        self.assertFalse(vendor_capture_pair_matches(fault.signed, refresh))
+        self.assertFalse(vendor_capture_pair_matches(tail.signed, parked))
+        for wrong in (dict(hi3372_trial='old'), dict(restore_309=o.FLOW_READBACK),
+                      dict(fault_group=1), dict(parked_ingress=False), dict(credit_tail=False),
+                      dict(ws63_reused=True), dict(readback_309_expected=o.REFRESH_READBACK)):
+            with self.subTest(fault=wrong), self.assertRaises(ValueError):
+                o.check_install_pair(fault.signed, parked, paired | wrong)
+        with tempfile.TemporaryDirectory() as name, patch.object(o, 'ARTIFACTS', Path(name).resolve()):
+            trial = o.ARTIFACTS/'fresh'
+            trial.mkdir()
+            (trial/'plan.json').write_text(json.dumps(paired))
+            ident = dict(image=parked[0], package_sha256=parked[1], readback_sha256=o.PARKED_READBACK)
+            receipt = dict(paired_ws63=ident, hi3372_signed_sha256=fault.signed, ws63_deployment=str(trial),
+                           hi3372_install_proof=str(trial/'flash3372'))
+            o.check_refresh_receipt(trial, receipt)
+            with self.assertRaises(ValueError):
+                o.check_refresh_receipt(trial, receipt | dict(hi3372_install_proof=str(trial/'old')))
         self.assertFalse(vendor_capture_pair_matches(clock.signed, refresh))
         for wrong in (final,dict(ws63_trial=o.TAIL_DEPLOYMENT),dict(hi3372_trial='fresh'),
                       dict(ws63_deployment='old'),dict(readback_309_expected=o.FLOW_READBACK),
@@ -179,7 +205,8 @@ class NativeConnectionWindow(unittest.TestCase):
             version = 1 if layout == o.HOST_PATH_LAYOUT else 2
             records = dict(o.records_for(layout))
             self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26,o.HOST_DOWN_LAYOUT:26,
-                                            o.HOST_FLOW_LAYOUT:27,o.HOST_CLOCK_LAYOUT:28,o.HOST_TAIL_LAYOUT:29}.get(layout,17))
+                                            o.HOST_FLOW_LAYOUT:27,o.HOST_CLOCK_LAYOUT:28,o.HOST_TAIL_LAYOUT:29,
+                                            o.HOST_FAULT_LAYOUT:35}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)
@@ -351,7 +378,7 @@ class NativeConnectionWindow(unittest.TestCase):
             (path/'before.bin').write_bytes(before)
             (path/'after.bin').write_bytes(after)
             with patch.object(o, 'service_release', return_value=mock_release), \
-                    patch.object(o, 'HOST_TAIL_SIGNED', mock_release.signed), \
+                    patch.object(o, 'HOST_TAIL_IMAGES', (*o.HOST_TAIL_IMAGES, mock_release.signed)), \
                     patch.object(o, 'HOST_MEDIA_IMAGES', (*o.HOST_MEDIA_IMAGES, mock_release.signed)), \
                     patch.object(o, 'verify_loader_receipt') as verify:
                 for wrong in (before[-20480:], before[-4095:], bytes(4096)):
