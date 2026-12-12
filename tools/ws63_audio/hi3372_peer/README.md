@@ -1359,3 +1359,10 @@ RX_EVENT_TRACK/每段最多 64 个字符的 RX_EVENT_BLOCK 在退休任务输出
 仅在从 0 起每个事件恰有一个连续描述符时，event_track.codes[e] 才能按事件索引。
 legend 给出掩码签名和错误长度字段，by_event_class 分列四个假设的同频和异频计数。
 错误长度可能残留。没有实测 G 频点，不能反推空口交付。event_samples 仍仅含直接保留的样本。
+
+事件轨迹版仅允许方格原 START 签名、原始安装目录和新 309 应用/包/ELF。
+沿用 observe_3372.py 的 --service-elf 路径，原首启证据留在原目录。脚本会重启
+方格并在观察结束后读取对象。observe_309.py 的 --readback-build 模式只回读，
+观察模式会复位 309。新窗口的 preimage309/application.bin 须覆盖
+[0x230000,0x3c3000)，extension.bin 须为所增扇区的独立读回。不得把旧范围的
+最后一个填充字节当作整区边界。精确安装顺序和单轮条件见 hi3372-interop.md。

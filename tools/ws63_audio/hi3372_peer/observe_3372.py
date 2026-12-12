@@ -16,7 +16,8 @@ from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_P
                         FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR,
                         FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR, FANGGE_VENDOR_MEDIA_FLOW_PAIR,
                         FANGGE_VENDOR_MEDIA_PAIRS, FANGGE_VENDOR_MEDIA_REFRESH_PAIR,
-                        FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR)
+                        FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR,
+                        FANGGE_VENDOR_MEDIA_TRACK_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -253,31 +254,51 @@ MEDIA_PROFILES = {
 }
 
 
-# TAIL is the only installed peer for the 309-only projection change.
-# Keep the original TAIL/FLOW trial replayable with its own receipts.
+# Each 309-only change reuses one particular FangGe deployment. Original
+# windows must remain replayable with their own image pairs and receipts.
 TAIL_DEPLOYMENT = 'hi3372-tail-window-20261213'
 REFRESH_ELF = '15adbe1f4f5bc154eb60f672d4a194a4761325b07cdd75c3a458ff6145feaca4'
 REFRESH_READBACK = 'db881de8ac64cee4d581d8afd7f3b70ac040196a5153c72c1bb757c817645cde'
 FLOW_READBACK = 'ee9cbac2ba12b5fcf9b7feee842ef4ee6212c7a46904e10d4d106cbfae6c7d54'
+START_DEPLOYMENT = 'hi3372-start-window-20261213'
+TRACK_ELF = '9df18aba3d67afcddf4625ae542ce574ce51cf0bbc71efc0b71ffcbf66fcf297'
+TRACK_PREIMAGE = '4d55a6a1b9fe0913696d85b07940c0da95fccc35d437cd63977c6145e9bbab7e'
+TRACK_READBACK = 'e277d9e1b91ca57e235ece55c38147e9bd7ff4a6cc189ed18ba4be8698875af9'
+TRACK_REVISION = 'edac6bcbfe009ed807d0036c091a75a86ea66006'
+REUSED_PEERS = {
+    FANGGE_VENDOR_MEDIA_REFRESH_PAIR: (HOST_TAIL_SIGNED, TAIL_DEPLOYMENT, REFRESH_READBACK),
+    FANGGE_VENDOR_MEDIA_TRACK_PAIR: (HOST_START_SIGNED, START_DEPLOYMENT, TRACK_READBACK),
+}
 
 
 def media_pair_matches(signed, pair):
-    if pair == FANGGE_VENDOR_MEDIA_REFRESH_PAIR:
-        return signed == HOST_TAIL_SIGNED
+    if pair in REUSED_PEERS:
+        return signed == REUSED_PEERS[pair][0]
     return signed in MEDIA_PROFILES and MEDIA_PROFILES[signed][2] == pair
 
 
 def check_refresh_deployment(trial, plan, identity, proof, deployment):
     # Capture and both offline readers must pin the same *new* 309 image,
     # and the original FangGe application. A copied first boot cannot prove this.
+    pair = (identity.get('image'),identity.get('package_sha256'))
+    if pair not in REUSED_PEERS:
+        raise ValueError('unregistered follower update')
+    _, peer, expected = REUSED_PEERS[pair]
     root = trial.resolve()
-    if (root.parent != ARTIFACTS or root.name == TAIL_DEPLOYMENT or
+    if (root.parent != ARTIFACTS or root.name == peer or
             plan.get('ws63_trial') != root.name or plan.get('ws63_deployment') != root.name or
-            plan.get('hi3372_trial') != TAIL_DEPLOYMENT or deployment != root or
-            proof != ARTIFACTS / TAIL_DEPLOYMENT / 'flash3372' or
-            identity.get('readback_sha256') != REFRESH_READBACK or
-            (identity.get('image'),identity.get('package_sha256')) != FANGGE_VENDOR_MEDIA_REFRESH_PAIR):
-        raise ValueError('refresh must use installed TAIL and the current 309 trial')
+            plan.get('hi3372_trial') != peer or deployment != root or
+            proof != ARTIFACTS / peer / 'flash3372' or
+            identity.get('readback_sha256') != expected):
+        raise ValueError('expected original FangGe installation and current 309 readback')
+    if pair == FANGGE_VENDOR_MEDIA_TRACK_PAIR:
+        # Crosses the previous sector limit. Pin the full current preimage
+        # and independently read last sector, not only the old signed prefix.
+        pre = (root/'preimage309/application.bin').read_bytes()
+        if (identity.get('verified_scope') != [0x230000,0x3c3000] or
+                len(pre) != 0x193000 or hashlib.sha256(pre).hexdigest() != TRACK_PREIMAGE or
+                pre[-4096:] != (root/'preimage309/extension.bin').read_bytes()):
+            raise ValueError('unverified 309 event-track sector')
 
 
 def check_refresh_receipt(trial, receipt):
@@ -293,10 +314,10 @@ def check_refresh_receipt(trial, receipt):
                 Path(receipt.get('ws63_deployment', '')) != root):
             raise ValueError('fault retirement requires both readbacks in this window')
         return
-    if pair != FANGGE_VENDOR_MEDIA_REFRESH_PAIR:
+    if pair not in REUSED_PEERS:
         return
     plan = json.loads((trial/'plan.json').read_text())
-    check_install_pair(receipt.get('hi3372_signed_sha256'), FANGGE_VENDOR_MEDIA_REFRESH_PAIR, plan)
+    check_install_pair(receipt.get('hi3372_signed_sha256'), pair, plan)
     check_refresh_deployment(trial, plan, identity, Path(receipt.get('hi3372_install_proof','')),
                              Path(receipt.get('ws63_deployment','')))
 
@@ -357,6 +378,13 @@ def check_install_pair(signed, pair, plan):
                                 ws63_source_revision='3321eb9782c18ceaf8e6b7a1827272e2438fb582')
         elif plan.get('projection_refresh',False) is not False:
             raise ValueError('reprojection requires the pinned refresh follower')
+        if pair == FANGGE_VENDOR_MEDIA_TRACK_PAIR:
+            required.update(hi3372_trial=START_DEPLOYMENT, ws63_elf=TRACK_ELF,
+                            ws63_source_revision=TRACK_REVISION, rx_event_track_version=1,
+                            ws63_flash_range=[0x230000,0x3c3000], restore_309=TRACK_PREIMAGE,
+                            readback_309_expected=TRACK_READBACK)
+        elif 'rx_event_track_version' in plan:
+            raise ValueError('unexpected event track on historical follower')
         if signed != HOST_START_SIGNED and 'start_methods_version' in plan:
             raise ValueError('unexpected START transaction version for a historical layout')
         if signed in HOST_TAIL_IMAGES:
@@ -1252,7 +1280,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     if install or signed in HOST_PATH_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
         check_install_pair(signed, pair, plan)
-        if pair == FANGGE_VENDOR_MEDIA_REFRESH_PAIR:
+        if pair in REUSED_PEERS:
             check_refresh_deployment(trial, plan, identity, proof, announcer_trial or trial)
         elif signed in HOST_FLOW_IMAGES and (proof != trial/'flash3372' or announcer_trial not in (None,trial)
                 or plan.get('ws63_trial') != trial.name or plan.get('hi3372_trial') != trial.name

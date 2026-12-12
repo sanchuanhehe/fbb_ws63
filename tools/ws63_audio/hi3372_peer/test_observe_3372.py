@@ -96,6 +96,46 @@ class NativeConnectionWindow(unittest.TestCase):
             ident['readback_sha256'] = o.PARKED_READBACK
             with self.assertRaises(ValueError):
                 o.check_refresh_receipt(trial, receipt)
+            track = o.FANGGE_VENDOR_MEDIA_TRACK_PAIR
+            self.assertTrue(vendor_capture_pair_matches(start.signed, track))
+            self.assertFalse(vendor_capture_pair_matches(tail.signed, track))
+            self.assertFalse(vendor_capture_pair_matches(fault.signed, track))
+            current = dict(both, hi3372_trial=o.START_DEPLOYMENT, ws63_elf=o.TRACK_ELF,
+                ws63_source_revision=o.TRACK_REVISION, ws63_signed=track[0], ws63_package=track[1],
+                ws63_flash_range=[0x230000,0x3c3000], rx_event_track_version=1,
+                restore_309=o.TRACK_PREIMAGE, readback_309_expected=o.TRACK_READBACK)
+            o.check_install_pair(start.signed, track, current)
+            for k in ('hi3372_trial','ws63_flash_range','restore_309','readback_309_expected',
+                      'ws63_elf','ws63_source_revision','rx_event_track_version','ws63_package'):
+                with self.assertRaises(ValueError, msg=k):
+                    o.check_install_pair(start.signed, track, current | {k:both.get(k)})
+            with self.assertRaises(ValueError):
+                o.check_install_pair(start.signed, follower_start, dict(both,rx_event_track_version=1))
+            (trial/'plan.json').write_text(json.dumps(current))
+            pre = trial/'preimage309'
+            pre.mkdir()
+            data = bytes(0x192000) + b'X'*4096
+            (pre/'application.bin').write_bytes(data)
+            (pre/'extension.bin').write_bytes(data[-4096:])
+            ident = dict(image=track[0],package_sha256=track[1],readback_sha256=o.TRACK_READBACK,
+                         verified_scope=current['ws63_flash_range'])
+            pinned = dict(receipt,paired_ws63=ident,
+                hi3372_install_proof=str(o.ARTIFACTS/o.START_DEPLOYMENT/'flash3372'))
+            with self.assertRaises(ValueError):
+                o.check_refresh_receipt(trial, pinned)
+            with patch.object(o,'TRACK_PREIMAGE',hashlib.sha256(data).hexdigest()):
+                current['restore_309'] = o.TRACK_PREIMAGE
+                (trial/'plan.json').write_text(json.dumps(current))
+                o.check_refresh_receipt(trial, pinned)
+                for wrong in (dict(hi3372_install_proof=str(trial/'flash3372')),
+                              dict(ws63_deployment=str(o.ARTIFACTS/o.START_DEPLOYMENT)),
+                              dict(paired_ws63=dict(ident,verified_scope=both['ws63_flash_range'])),
+                              dict(paired_ws63=dict(ident,readback_sha256=o.START_READBACK))):
+                    with self.assertRaises(ValueError):
+                        o.check_refresh_receipt(trial, pinned | wrong)
+                (pre/'extension.bin').write_bytes(bytes(4096))
+                with self.assertRaises(ValueError):
+                    o.check_refresh_receipt(trial, pinned)
         decoder = dict(o.records_for(start.layout))['media-methods']
         self.assertEqual(decoder(bytes(144))['bytes'], 144)
         with self.assertRaises(ValueError):

@@ -3992,3 +3992,28 @@ cmake --build "$d" --target test_native test_query_rx_boundary test_query_media 
 ctest --test-dir "$d" -R '^(query_media_|native_iob_abi_model)' --output-on-failure
 python3 -B -m unittest discover -s tools/ws63_audio/hi3372_peer -p 'test_*.py'
 ```
+
+### 2026-12-13 EVENT 单次判别窗口，安装前约束
+
+沿用方格 START 程序与原安装凭证，309 仅改接收观测，源码 edac6bcbf。
+artifacts/ws63-audio/hi3372-event-window-20261213/plan.json SHA-256
+`6d5abd79ff68ea7f29670df30e9893d1accea34523d0399fad58f905c97298f7`。
+预检 verify-3372.sh 经独立 AP 核对方格 35 项均和 START 末态一致，已断链、
+phase 8、无 pending、ACPU 和 BT 身份匹配，返回 allrunning。复用方格固件，
+仅由原 PMU 整芯片复位隔离旧代次，无活动期停点，不复用隔离组。
+
+309 的 verify-309.sh 已从 AP1 在线读回 1650688 B。前 1646592 B 与 START
+完全一致，末扇区双读与 hi3372-peer-309-readback-20261205-r2/application.bin
+相同位置、build-fault-stream-node1-20261121-r1/ws63-audio-sign.bin 同位置
+均一致。保存可恢复的原始全区 preimage309/application.bin，SHA-256
+`4d55a6a1b9fe0913696d85b07940c0da95fccc35d437cd63977c6145e9bbab7e`。
+新范围在原已备份应用区内。要求写后整区逐字节一致，核对 3648 B 填充。
+工具测试 300+15 项通过，START、RETIRE、REFRESH 的六份旧输出逐字节一致。
+
+计划仅本次新证据窗口 1 轮，方格 G / 309 T。正常鉴权、OPEN、START，
+320 B/10 ms，不改缓存、r1、2 ms、credit、时隙。名义源 3 s，观察 30 s。
+无重试、无 RF。只要新轨迹缺失、溢出、非连续或不能和原始样本及汇总对账，
+逐事件判别即缺证。对照 4 种模型，分别检查首带载前后和图变化前后，
+优先看 0x8010/324 是否也落在预测异频事件，及 bit0 是否仍出现在预测同频事件。
+不得据模型判真实同频或修改生产配置。正式交付、数字消费、正常清退与故障移组
+按原门槛分别判定。失败即保留，设备不自动复跑。
