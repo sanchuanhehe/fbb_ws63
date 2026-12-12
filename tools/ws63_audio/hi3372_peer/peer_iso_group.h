@@ -10,6 +10,10 @@ bool hi3372_peer_iso_group_ids(uint32_t generation, uint16_t conn, uint8_t *set,
 #ifdef HI3372_NATIVE_MEDIA
 #include "pcm_path.h"
 bool hi3372_peer_media_live_locked(uint32_t gen,uint16_t conn,uint8_t set,uint8_t slot,uint16_t member);
+/* Serialized STOP owner under the existing IRQ lock, with new TX barred.
+ * A matching credit count alone cannot authorize path teardown. */
+bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member,
+    uint32_t accepted,uint32_t initial_credit,uint32_t *observed_credit);
 /* Serialized AS owner only. parent_down comes from the matching CM callback.
  * Cancels local offers without removing paths or claiming retirement. */
 bool hi3372_peer_media_cancel_lost_locked(uint32_t gen,uint16_t conn,bool parent_down);

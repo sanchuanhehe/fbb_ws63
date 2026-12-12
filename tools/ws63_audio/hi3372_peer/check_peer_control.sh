@@ -33,10 +33,10 @@ echo '14 CM scenarios passed'
 echo '10 configured AP and path scenarios passed'
 "${CC:-clang}" "${flags[@]}" -DHI3372_CONFIGURE_SINK -DHI3372_NATIVE_ISO_GROUP \
     -DHI3372_NATIVE_CONTROLLER_GROUP -DHI3372_NATIVE_OPEN_CONTROL -DHI3372_NATIVE_HOST_SDU \
-    -DHI3372_NATIVE_MEDIA -I"$p/sdu" "$p/test_peer_configure.c" "$w/core/audio_service_owner.c" \
+    -DHI3372_NATIVE_MEDIA -pthread -I"$p/sdu" "$p/test_peer_configure.c" "$w/core/audio_service_owner.c" \
     "$p/sdu/pcm_sdu.c" "$p/sdu/pcm_media.c" -o "$out/native-media"
 export PYTHONPATH="tools/ws63_audio:$p${PYTHONPATH:+:$PYTHONPATH}"
-for scenario in {a..n}; do
+for scenario in {a..r}; do
     d="$out/boundary-$scenario"
     mkdir "$d"
     "$out/native-media" "$scenario" > "$d/fixture.bin"

@@ -549,6 +549,9 @@ static struct {
 } media_completions __asm__("hi3372_media_completions") __attribute__((used));
 _Static_assert(sizeof(media_completions)==160 && offsetof(typeof(media_completions),first)==104,
                "media completion ABI");
+/* A second publication or premature remove invalidates the one installation
+ * per boot, even if the SDK immediately recycles all numeric handles. */
+static bool media_credit_invalidated;
 /* The event-9 ledger above requires a live, authorized path. Independently
  * observe the last event and first DOWN, including the retained local row
  * after its link fields have been cleared. No pointer survives a sample. */
@@ -910,7 +913,10 @@ bool __wrap_gle_dm_iso_update_group_info(uint8_t *node, uint16_t handle, uint8_t
         }
 #ifdef HI3372_NATIVE_MEDIA
         /* A repeated publication can reuse even the same numeric handles. */
-        if(credit_tail.generation && node[0]==credit_tail.set)credit_tail.conflict=1;
+        if(media_completions.generation && node[0]==media_completions.set) {
+            media_credit_invalidated=true;
+            credit_tail.conflict=1;
+        }
 #endif
         osal_irq_restore(irq);
     }
@@ -1328,6 +1334,31 @@ static enum credit_identity credit_read_locked(uint32_t *pending,uint32_t *credi
     *pending=g[6];
     *credit=gle_tx_icb_data_num_get();
     return CREDIT_MATCH;
+}
+
+bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member,
+    uint32_t accepted,uint32_t initial_credit,uint32_t *observed_credit)
+{
+    if(!observed_credit || osal_in_interrupt())return false;
+    const typeof(media_completions) *r=&media_completions;
+    uint32_t pending=0;
+    if(!gen || r->generation!=gen || r->conn!=conn || r->member_handle!=member ||
+       r->member_handle==r->group_handle || media_credit_invalidated ||
+       credit_read_locked(&pending,observed_credit)!=CREDIT_MATCH) {
+        *observed_credit=gle_tx_icb_data_num_get();
+        return false;
+    }
+    /* Only member event 9 supplies completed quantities. Foreign and group
+     * events never pay down this member. No event is required for zero TX. */
+    const uint32_t n=r->member_events;
+    if(pending || !initial_credit || *observed_credit!=initial_credit ||
+       r->malformed || r->missing || r->conflict || r->saturated || r->clamped ||
+       r->delta_error || r->irq || r->zero || r->returns!=n || r->paired!=n ||
+       r->seen!=(uint64_t)n+r->foreign+r->group_only ||
+       r->raw_total!=accepted || r->applied!=accepted)return false;
+    if(!n)return !accepted;
+    return n<=accepted && r->last.flags==(CREDIT_BEFORE|CREDIT_AFTER|CREDIT_BALANCED) &&
+        r->last_count && r->last.applied==r->last_count && !r->last.after_pending;
 }
 
 /* The observed local 0x2811 group keeps its member handle on DOWN. The
@@ -2121,8 +2152,11 @@ void __wrap_gle_dm_iso_rmv_group_info(uint8_t set, uint8_t type)
 {
     unsigned irq = osal_irq_lock();
 #ifdef HI3372_NATIVE_MEDIA
-    if(credit_tail.generation && type==GROUP_UNICAST && set==credit_tail.set &&
-       record.phase!=GROUP_RETIRING)credit_tail.conflict=1;
+    if(media_completions.generation && type==GROUP_UNICAST && set==media_completions.set &&
+       record.phase!=GROUP_RETIRING) {
+        media_credit_invalidated=true;
+        credit_tail.conflict=1;
+    }
 #endif
     bool selected = (record.phase == GROUP_RETIRING || record.phase == GROUP_PROGRAMMING) &&
                     type == GROUP_UNICAST && set == record.set;

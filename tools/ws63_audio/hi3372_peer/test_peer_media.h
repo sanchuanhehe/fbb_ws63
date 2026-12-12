@@ -2,6 +2,7 @@
  * Simulated time, SSAP transport, SDK handle lookups, ICB delivery and credit.
  * The owner, PCM generator, path admission, HCI wrapper and sink run real C. */
 #include <stdio.h>
+#include <pthread.h>
 static uint64_t tick=10000;
 static unsigned posted,freed,taken;
 static bool member_down, local_gate;
@@ -16,9 +17,47 @@ bool hi3372_peer_media_live_locked(uint32_t gen,uint16_t conn,uint8_t set,uint8_
     assert(gen==9 && conn==12 && set==8 && !slot && member==0xa2);
     return !member_down && !path_closed;
 }
+/* Model an unrelated global refund while the last member event is pending. */
+bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member,
+    uint32_t accepted,uint32_t initial,uint32_t *observed)
+{
+    assert(gen==9 && conn==12 && member==0xa2 && initial==2 && observed);
+    assert(accepted==stats.accepted && !member_down && !path_closed);
+    *observed=gle_tx_icb_data_num_get();
+    if(mode==36 || (mode==37 && tick-stats.source_end<120000))return false;
+    return *observed==initial;
+}
 void __wrap_hci_tl_gle_recv_icb_data_proc(void *,uint8_t,void *);
 uint64_t hi3372_media_now_us(void) { return tick; }
-unsigned long osal_msleep(unsigned ms) { tick+=1000*ms;return ms; }
+/* Stop the real wrapper in fsm_free after the application publishes slot 0.
+ * The simulated AS task advances only while that borrowed buffer is pinned. */
+static pthread_t worker;
+static pthread_barrier_t gate;
+static uint8_t held[332];
+static void rendezvous(void)
+{
+    int rc=pthread_barrier_wait(&gate);
+    assert(!rc || rc==PTHREAD_BARRIER_SERIAL_THREAD);
+}
+static void *deliver(void *unused)
+{
+    __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,held);
+    return unused;
+}
+static void finish_free(void)
+{
+    assert(!freed && endpoint.slot[0].state==2 && !stats.cancelled);
+    rendezvous();
+    assert(!pthread_join(worker,NULL) && !pthread_barrier_destroy(&gate));
+    assert(freed==1 && hi3372_pcm_sdu_idle(9));
+}
+unsigned long osal_msleep(unsigned ms)
+{
+    tick+=1000*ms;
+    if(mode==34 && stats.fault && !freed)finish_free();
+    if(mode==35 && stats.source_end && tick-stats.source_end>=1750000)member_down=true;
+    return ms;
+}
 bool hi3372_control_media_arm(uint32_t gen,uint16_t conn,uint32_t ms)
 { return gen==9 && conn==12 && ms==2000; }
 bool hi3372_control_media_take(uint32_t gen,uint16_t conn,hi3372_media_request *r)
@@ -54,7 +93,12 @@ bool hi3372_pcm_path_current(const struct hi3372_pcm_path *p,uint32_t g,enum hi3
 uint16_t gle_tx_icb_data_len_get(void) { return 320; }
 uint8_t gle_tx_icb_data_num_get(void)
 { return mode==28 && stats.accepted ? 0:2; }
-void fsm_free(void *i,uint8_t e,void *b) { assert(!i && e==0xa4 && b);++freed; }
+void fsm_free(void *i,uint8_t e,void *b)
+{
+    assert(!i && e==0xa4 && b);
+    if(b==held) { rendezvous();rendezvous(); }
+    ++freed;
+}
 void __real_hci_tl_gle_recv_icb_data_proc(void *i,uint8_t e,void *b)
 { assert(!i && e==0xa4 && b && mode==32); }
 uint32_t sle_iso_send_data(uint8_t type,uint8_t group,const struct hi3372_pcm_member *id,
@@ -64,7 +108,7 @@ uint32_t sle_iso_send_data(uint8_t type,uint8_t group,const struct hi3372_pcm_me
     assert(!type && group==8 && id->connection==12 && !id->member && s->size==320 && posted);
     assert(audio_pcm_ramp_identify(&session.owner.ap[0].format,0x1001,s->pcm,s->size,&index)==AUDIO_OK);
     assert(index==s->sequence && index<300);
-    if(mode==27)return 42;
+    if(mode==27 || (mode==35 && index))return 42;
     if(mode==31) {
         auth_ok=false;
         hi3372_configure_down_locked();
@@ -81,7 +125,14 @@ uint32_t sle_iso_send_data(uint8_t type,uint8_t group,const struct hi3372_pcm_me
         0x8002+index*160,raw+12,320)==AUDIO_OK);
     if(mode==24 && index==10)raw[331]^=1;
     if(mode==25 && index==12)raw[5]|=0x40;
-    __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
+    if(mode==34 || mode==35) {
+        assert(!index);
+        memcpy(held,raw,sizeof(raw));
+        assert(!pthread_barrier_init(&gate,NULL,2) && !pthread_create(&worker,NULL,deliver,NULL));
+        rendezvous();
+        assert(!freed && stats.valid==1 && endpoint.slot[0].state==2);
+        member_down=mode==34;
+    } else __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
     if(mode==26 && index==15)__wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
     if(mode==33) {
         assert(!index && stats.valid==1 && !stats.consumed);
@@ -101,6 +152,9 @@ static errcode_t method_media(uint8_t client,uint16_t conn,native_method *p)
         memcpy(response,(uint8_t[]){3,1,2,0},4);
     } else {
         assert(p->length==4 && !memcmp(p->value,(uint8_t[]){4,2,3,2},4));
+        /* Also release on the unpatched path, where local STOP skipped the
+         * pending buffer and never waited. Peer STOP cannot cancel for it. */
+        if(mode==34 && !freed)finish_free();
         if(mode==30)return 0;
         if(mode==32) {
             uint8_t late[]={2,0,0,0,0xa2,0};
@@ -125,11 +179,37 @@ static int verify_media(void)
         assert(s->global_credit==((i && mode==28)?0:2));
     }
     const struct hi3372_icb_sample *last=&boundary.sample[3].icb;
-    assert(!boundary.sample[0].icb.generation && !last->in_flight);
+    if(mode==34 || mode==35) {
+        assert(!methods.stopped && !methods.ran && stats.fault && local_gate);
+        assert(!proof.retired && !members_retired && !path_closed && !channel_record.released);
+        assert(!stats.retired && !stats.consumed && !stats.zeros && last->stopping);
+        assert(boundary.sample[1].icb.in_flight==1 && last->counts.delivered==1);
+        uint64_t elapsed=boundary.sample[2].observed_us-boundary.sample[1].observed_us;
+        if(mode==34) {
+            assert(freed==1 && !last->in_flight && hi3372_pcm_sdu_idle(9));
+            assert(stats.cancelled==1 && !endpoint.slot[0].state);
+            assert(elapsed==1000);
+        } else {
+            assert(elapsed==2000000 && last->in_flight==1 && !stats.cancelled);
+            finish_free(); /* still isolated after the deadline */
+        }
+    }
+    assert(!boundary.sample[0].icb.generation && last->in_flight==(mode==35));
     assert(last->generation==(stats.bound?9u:0u) && last->member==(stats.bound?0xa2u:0u));
     assert(fwrite(&boundary,1,sizeof(boundary),stdout)==sizeof(boundary));
     assert(fwrite(&proof,1,sizeof(proof),stdout)==sizeof(proof));
     assert(fwrite(&stats,1,sizeof(stats),stdout)==sizeof(stats));
+    if(mode==34 || mode==35)return 0;
+    if(mode==36 || mode==37) {
+        assert(stats.stop_credit==2 && stats.consumed==300 && !stats.cancelled && !stats.zeros);
+        uint64_t elapsed=boundary.sample[2].observed_us-boundary.sample[1].observed_us;
+        if(mode==36) {
+            assert(elapsed==2000000 && !methods.stopped && stats.fault && !local_gate);
+            assert(!proof.retired && !stats.retired && !members_retired && !path_closed && !channel_record.released);
+            return 0;
+        }
+        assert(elapsed==120000);
+    }
     if(mode==28 || mode==30 || mode==31 || mode==33) {
         assert(local_gate==(mode==31 || mode==33) && methods.closed==auth_ok);
         assert(methods.stop.call_rc==(mode==31?UINT32_MAX:0));

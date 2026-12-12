@@ -3400,3 +3400,33 @@ linked.asm 中 0x279760 和 0x2798c4 经 0x2798dc 调用同一 0x2791ba，
 签名 0a20699bd9c37b7815d24049d300d4984e8158e6bef761f180f3486849986ce6，
 FWPKG 274debcbffeb2621b213e758e5b2052f2d52c10a05fd683a51c4fc0c8fa1b327。
 未烧录，未证明建链恢复或双端媒体可达。
+
+### 方格 STOP 的两处本地修复，未实装
+
+**故障退场。** 原 peer_local_audio.c 在关闭接收后只查一次 idle。以实际
+0xa4 包装器和线程屏障将已发布、尚未走完 fsm_free 的一笔借用保持住。
+旧版在 DOWN 后不再核查，最后借用归还仍漏掉取消。原失败在
+hi3372-stop-retirement-20261213/baseline.log。新版本在原 STOP 开始的
+2 秒保护期内复查同代借用，结束后只取消已发布槽，超时保持隔离。夹具 o
+在 1 ms 归还后取消 1 帧，p 在 1750 ms 时失联，仅再等待剩余 250 ms，
+不回收仍在借用的槽。旧 TIMEOUT、零回调或 TAIL 首次建链失败不能由此解释。
+
+**正常 STOP。** peer_iso_group.c 在原短锁下复核授权、代次、组和成员行。
+全局额度恢复还要满足本成员 pending=0、Event 9 返回数与配对数一致、原始
+完成数和实际扣减均等于受理数。重复发布、提前移除、未返回、错代或不完整
+记录均不能授权成功。无提交且无成员事件时可静止，不算媒体通过。
+不借用 DOWN 后的观测值，不手动补额度，不在断链后重发已失效的撤路请求。
+夹具 q 全局额度已满但成员未完成时 2 秒后保持故障。r 在成员账恢复后
+120 ms 时完成，两例已在原时间轴消费 300 帧。未解决原厂异常 DOWN 后的
+路径和组清退，仍须实证。
+
+**命令和证据。** 见 tools/ws63_audio/hi3372_peer/README.md 的 STOP 回归。
+artifacts/ws63-audio/hi3372-stop-retirement-20261213/ 保存 cc0c4972 基线、
+firmware.patch、source.sha256 和 build.sh。主机 14 个 CM、10 个 AP、
+18 个媒体、58 个成员及路径场景、272 项 Python 测试通过。regression-check.json
+与 TAIL 的 42 份路径记录、14 份媒体记录逐字节一致。
+SDK demo_bmic_rx 构建通过，ELF 5404b91e788de7bd1358f18eadb6c903b2f9ce11b4902b710187dcbef7ebd362，
+签名 4deb950bf18bfb92bf2221ed5d39d80d3b27afae9ef46e6ffea0e53f504ddf15。
+link.json 由 sdu/check_link.py ELF LLVM_BIN --native-media --first-tx 生成。
+stop.asm 确认 0x7005e64a 调同成员检查，0x7005bbc8 读取 Host 行。
+未用于已结束的 TAIL 窗口，不修改其失败结论。

@@ -494,6 +494,16 @@ static void clear_then_down(void)
     callbacks->state_changed(8,0,(uint8_t[]){1,0,0},MEMBER_DOWN,0x10);
 }
 
+static bool drained(uint16_t handle,uint32_t accepted,uint32_t initial)
+{
+    uint32_t observed=UINT32_MAX;
+    unsigned k=osal_irq_lock();
+    bool ok=hi3372_peer_media_drained_locked(7,1,handle,accepted,initial,&observed);
+    osal_irq_restore(k);
+    assert(observed==icb_credit);
+    return ok;
+}
+
 static void fixture_completed(native_event_message *message)
 {
     uint8_t count=message->end-message->begin==7?message->begin[6]:0;
@@ -508,6 +518,10 @@ static void fixture_completed(native_event_message *message)
     } else if(completion_action==CREDIT_ONLY)++icb_credit;
     else if(completion_action==LOSE_ROW)live=false;
     else if(completion_action==REPLACE_GENERATION)++member_receipt.generation;
+    if(completion_case==VALID_COMPLETIONS && !node[6]) {
+        /* The original FSM has restored global credit but not yet returned. */
+        assert(icb_credit==8 && !drained(0x105,3,8));
+    }
     completion_action=NO_EVENT;
 }
 
@@ -564,6 +578,8 @@ static void exercise_credit_tail(uint16_t handle)
     }
     completed_event(handle,1,7,action);
     media_irq=false;
+    /* Observation saturation cannot block valid live receipts. */
+    assert(drained(handle,3,16)==(tail_case==NORMAL_TAIL || tail_case==SATURATED_TAIL));
     assert(t->ordinal==2 && t->raw_total==3 && t->last_count==1);
     assert(t->before.member_events==2 && t->after.member_events==2 &&
            t->before.returns==1 && t->after.returns==2 &&
@@ -571,6 +587,7 @@ static void exercise_credit_tail(uint16_t handle)
     const credit_point *b=&t->before,*a=&t->after,*d=&t->down;
     if(tail_case==NORMAL_TAIL) {
         clear_then_down();
+        assert(!drained(handle,3,16));
         assert(media_completions.applied==3 && !media_completions.conflict);
         assert(b->order==3 && a->order==4 && d->order==5 && d->returns==2);
         assert(!d->pending && d->credit==16 && !t->conflict && d->flags&TAIL_CLEARED);
@@ -610,6 +627,36 @@ static void exercise_credit_tail(uint16_t handle)
            !member_receipt.host_clear && !host_retires);
 }
 
+static void exercise_drain_gate(uint16_t handle)
+{
+    typeof(media_completions) *r=&media_completions;
+    uint32_t observed;
+    assert(!node[6] && icb_credit==8 && drained(handle,3,8));
+    assert(!hi3372_peer_media_drained_locked(6,1,handle,3,8,&observed));
+    assert(!hi3372_peer_media_drained_locked(7,2,handle,3,8,&observed));
+    assert(!hi3372_peer_media_drained_locked(7,1,handle,3,8,NULL));
+    assert(!drained(handle+1,3,8) && !drained(handle,4,8) && !drained(handle,2,8));
+    assert(!drained(handle,3,7));
+    authorized=false;
+    assert(!drained(handle,3,8));
+    authorized=true;
+    live=false;
+    assert(!drained(handle,3,8));
+    live=true;
+    node[6]=1;
+    assert(!drained(handle,3,8));
+    node[6]=0;
+    uint32_t *fields[]={&r->missing,&r->conflict,&r->clamped,&r->malformed,&r->saturated,
+        &r->delta_error,&r->irq,&r->zero,&r->member_events,&r->returns,&r->paired,
+        &r->raw_total,&r->applied,&r->last.after_pending,&r->last.flags,&r->last.applied};
+    for(unsigned i=0;i<sizeof(fields)/sizeof(*fields);++i) {
+        *fields[i]^=1;
+        assert(!drained(handle,3,8));
+        *fields[i]^=1;
+    }
+    assert(drained(handle,3,8));
+}
+
 static void exercise_completions(uint16_t handle)
 {
     typeof(media_completions) *r=&media_completions;
@@ -617,6 +664,8 @@ static void exercise_completions(uint16_t handle)
     assert(r->magic==0x39434350 && r->version==1 && r->size==160 && !r->seen);
     assert(r->generation==7 && r->conn==1 && r->set==8 && !r->slot &&
            r->member_handle==handle && r->group_handle==0x99);
+    icb_credit=8;
+    assert(drained(handle,0,8) && !drained(handle,1,8));
     node[6]=3;
     icb_credit=5;
     if(completion_case==VALID_COMPLETIONS) {
@@ -629,6 +678,7 @@ static void exercise_completions(uint16_t handle)
                !r->last.after_pending && r->last.after_credit==8 && r->last.applied==1 && r->last_count==1);
         assert(r->seen==2 && r->member_events==2 && r->raw_total==3 && r->returns==2 &&
                r->paired==2 && r->applied==3 && !r->delta_error && !r->conflict && !r->missing);
+        exercise_drain_gate(handle);
         return;
     }
     completed_event(handle,1,2,NO_CHANGE);

@@ -1187,3 +1187,21 @@ python3 -B "$p/compare_native_parent.py" "$t"
 
 `credit_tail` 另列末笔 Event 9 与首次 DOWN 的顺序和剩余额度。缺失、跨成员、
 未初始化和不一致记录均不能证实归还。原有 live 判据及旧布局保持独立。
+
+### 方格 STOP 与末笔完成回归
+
+同级 Hi3372 SDK 提供头文件。主机需 Bash、Clang、pthread、ASan/UBSan 和 Python 3。
+项目根运行以下离线命令。输出为模拟记录、解码结果及 PASS 日志，不访问设备。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+d=$(mktemp -d artifacts/ws63-audio/stop-check-XXXXXXXX)
+bash "$p/check_peer_control.sh" "$d/control"
+bash "$p/check_host_paths.sh" "$d/paths"
+PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest discover -s "$p"
+```
+
+媒体夹具 o/p 在真实接收包装器的 fsm_free 处暂停模拟归还，验证取消与超时隔离。
+q/r 在全局额度充足时分别模拟永远未完成及延后完成的成员账。
+check_host_paths.sh 在真实组所有者上模拟 Event 9、行替换和 DOWN。
+主机时间由夹具推进，以上均不测硬件时延。

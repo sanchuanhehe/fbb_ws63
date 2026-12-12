@@ -474,19 +474,28 @@ bool hi3372_local_stop(uint32_t gen,uint16_t conn)
     /* This gate only closes the local offer. It must also run after DOWN.
      * No Host row, member, path or credit is released on this failure. */
     if(stats.bound && !hi3372_pcm_sdu_stop(gen))return false;
+    uint64_t begin=hi3372_media_now_us();
+    unsigned wait=0;
     if(!current(gen,conn))goto fault;
     uint8_t mask=session.owner.streaming;
     uint8_t stop[]={AUDIO_AS_STOP,mask==BOTH?2:1,LOCAL_SOURCE,LOCAL_SINK};
     if(mask && (!local_method(stop,mask==BOTH?4:3) ||
         audio_as_owner_channel_take(&session.owner,gen,&session.work)!=AUDIO_OK ||
         session.work.mask!=mask))goto fault;
-    uint64_t begin=hi3372_media_now_us();
-    for(unsigned wait=0;begin && wait<2000 && current(gen,conn);++wait) {
+    for(;begin && wait<2000 && current(gen,conn);++wait) {
         uint64_t now=hi3372_media_now_us();
         if(now<begin || now-begin>=2000000)break;
-        stats.stop_credit=gle_tx_icb_data_num_get();
-        if((!stats.bound || hi3372_pcm_sdu_idle(gen)) && !consume(now,true) &&
-           stats.stop_credit==stats.initial_credit) {
+        /* Keep draining on the absolute sink axis while completions arrive.
+         * A refill of the global pool alone cannot identify this member. */
+        if((!stats.bound || hi3372_pcm_sdu_idle(gen)) && !consume(now,true)) {
+            unsigned key=osal_irq_lock();
+            bool drained=media_live_locked(gen,conn) && hi3372_peer_media_drained_locked(
+                gen,conn,stats.member,stats.accepted,stats.initial_credit,&stats.stop_credit);
+            osal_irq_restore(key);
+            if(!drained) {
+                osal_msleep(1);
+                continue;
+            }
             if(mask && audio_as_owner_channel_finish(&session.owner,gen,session.work.epoch,AUDIO_OK)!=AUDIO_OK)
                 goto fault;
             if(audio_as_owner_media_backend(&session.owner,gen,0)!=AUDIO_OK)goto fault;
@@ -497,9 +506,16 @@ bool hi3372_local_stop(uint32_t gen,uint16_t conn)
     }
 fault:
     stats.fault=1;
-    /* STOP has barred new offers. A concurrent copy remains owned by the
-     * receiver. The AS task is the only consumer of published slots. */
-    if(stats.bound && hi3372_pcm_sdu_idle(gen)) {
+    /* After DOWN the current() gate is closed, but an accepted offer can
+     * still be returning through fsm_free. Share the original STOP budget.
+     * Only the AS task can cancel published slots after the last borrow. */
+    if(stats.bound) {
+        while(!hi3372_pcm_sdu_idle(gen)) {
+            uint64_t now=hi3372_media_now_us();
+            if(!begin || now<begin || now-begin>=2000000 || wait>=2000)return false;
+            ++wait;
+            osal_msleep(1);
+        }
         for(unsigned i=0;i<AUDIO_RX_SLOTS;++i) {
             if(endpoint.slot[i].state!=2)continue;
             endpoint.slot[i].state=0;
