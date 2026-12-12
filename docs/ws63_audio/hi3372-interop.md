@@ -3248,3 +3248,48 @@ python3 -B "$p/media_evidence.py" "$t"                         # exit 1
 python3 -B "$p/media_evidence.py" --first-tx "$t/observed-3372" # exit 0
 dd if="$t/observed-3372/first-tx-icb.bin" bs=1 skip=68 count=329 status=none | sha256sum
 ```
+
+### CLOCK 后独立核查，方格原厂 IOB 安装与 309 的差异
+
+2026-12-13，基于 7ecf64cad。原 CLOCK 的最后状态显示方格 disconnected，
+309 停在 parked 且已停止广播。设备空闲检查后，只对方格做了一次单板 PMU 启动，
+读取 5 段合计 272 B 的蓝牙核 ROM 指令。未写 Flash，未取运行中密钥、
+向量或安全数据，不控制 309 和 E310。AP2 恢复运行，主核前后均 allrunning=1，
+探针及串口退出后无持有者。原板测的尾笔和资源结论保留。没有新增媒体轮次。
+
+证据目录 `artifacts/ws63-audio/hi3372-iob-setter-20261213/`。
+plan.txt 和 frozen.sha256 在操作前固定范围。session.log SHA-256
+`35ebca9118f817a212d2a6691619f5b76900e67e97a6092361cc4f263cef7c64`。
+30 项 SHA256SUMS 的 SHA-256 为
+`3c8700101560cba767c8814076e3e2adf09d2d7b51f7ea3ed56ec91f078df5c6`。
+run-once.sh 和 read-rom.tcl 为已执行的一次性回执，离线复核用 hi3372_peer/README.md
+的 audit_iob_install.py 命令，输出对照 installation.json。单测 3/3，含旧探针、
+错误固件、片段替换和缺少运行状态的拒绝。无需操作硬件。
+
+| 层次 | 结果与适用范围 |
+|---|---|
+| 本机标准 | T/XS 10002-2025 V2.2.0 §9.3.1.3，印刷页 380–381。同步单播要分别核对有效载荷计数、方向、初始化向量和长度。无线帧型 1/2 的初始化基础值按同步序列低 32 位调整，3/4 按 24 位逻辑链路标识调整。不能混用适配格式和 PHY 帧型。PDF SHA-256 2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7。 |
+| 签名镜像静态核对 | 固定 bmic 79ff4ed4…，bt_rom.sym 68053cbb…。0x54c68–0x54c72 先调用 0x54ac4，再以相同父子参数调用已核实的 0x3ebc4。0x54ac4 的 218 B 对应文件偏移 0x38004。0x54aea–0x54b78 将父 SED 的四个半字按原顺序放入本地临时区。0x54b90–0x54b98 以子句柄交给原厂初始化向量入口。 |
+| 实板取回的 ROM 代码及静态解码 | 0x9709e 经 0x3270 转到签名代码 0x5111a，选取 0x8a60 表内 24 B 行的 +4 函数。两个算法入口 0x96fda 和 0x96f32 都跳到 0x9712e。后者将 8 字节按顺序写到子 SED 的 +54/+56/+58/+60，未再次按子同步字调整。另读的 0xd962c 父链函数自身有按帧型分支的异或处理，最后转入同一初始化向量入口。证据为同目录五个 .asm，读取的是代码，未命中执行停点。 |
+| 309 实际 ELF | CLOCK 的 c09c7d78…，ws63_parent_crypto.c 的 reserve_iob 排除与父身份重叠的子标识。install_iob 对计划的子同步字做独立核对。0x28e666–0x28e6a2 先复制基础值，再对前四字节按子同步字调整，送入 WS63 自己的原厂入口。 |
+| 第一处可证差异 | 原厂 bmic 的上述子链写入沿用父链已装字段。309 的软件输入按子链身份形成。不能依靠改回父参数、重置计数或取消安全检查来追求接收。尚缺同一带载事件实际走过该分支的证明、此后是否再配置、硬件采用的帧型/方向/计数及最终空口结果。未判定 MIC 失败或必然不互通。 |
+
+**按原厂错误类别重读 CLOCK。** 309 的 linked.asm 在 0x3463f8–0x34642c
+将环境 +172/+174/+176 依次传给统计函数，0x9c071fc1 根据 log_oam_logger.h
+的 para_press 解为 file 127、行 412。WS63 的 build_hso_cfg 下
+closed_comp/evt_task_gle_iob.c.xml 第 3 行给出 noerr、syncerr、othererr。
+0x346cec–0x346d06 优先检查 bit0，0x346d2a–0x346d42 和 0x346e02–0x346e12
+再分其余错误与通过。因此按本地分类为 6 noerr、95 syncerr、33 othererr。
+这 33 个在原始记录中均带长度字段 324，其中 31 个掩码 0x8010、2 个 0x8008。
+同一原厂库只在 ACB 的 0x340430 有直接的 MIC 错误日志命名。
+
+**旧实板对照。** status-controls.json 保存复核路径及统计。历史
+security-{fault,hci-peer}-hardware-20261115-r1/index.json 中对应 12 个原始
+UART SHA-256 均匹配。错误子密钥实验 8 端合计 0x8010 为 399，0x8001 为 405。
+正常对照 4 端合计 0x8010 为 0，0x8001 为 3。可从匹配索引内的
+control-security-*/2312130*.uart.bin 按 RX_STATUS_BIN 的 signature 分别
+累加 count。不同板对、不同固件，不能把该相关性代替本次原生 IOB 错误细分。
+
+下一实板判别要把末笔事件与 DOWN 独立对账，另按同一事件观察非敏感
+收发配置和双端状态。只要缺少真实对应包，保留方向归属与线上封装未证。
+双向回调、正常 STOP、清退、B4、标准 0x0022 及高格式等门槛不变。

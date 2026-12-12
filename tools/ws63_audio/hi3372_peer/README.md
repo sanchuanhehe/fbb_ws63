@@ -1131,3 +1131,21 @@ HSLink、P2 和两端采集进程已释放。依赖原 hs-openocd-hi3372 和同�
 在上述离线命令中将 t 替换为 `artifacts/ws63-audio/hi3372-clock-window-20261213`。
 仅在该签名要求第 28 份记录 media-clock.bin，校验计时频率、请求与准备时刻、
 同代次与实际入队。TCXO 仅用于对照。不得把旧 FLOW 的额外借用补读工具用于新布局。
+
+### 方格和 309 安装指令核对
+
+audit_iob_install.py 只读已有的 5 段固定 ROM 指令日志、本机 SDK 签名 bmic、
+ROM 符号及 309 候选 ELF。依赖 Python 3，默认 SDK 在工程同级 hi3372/。
+不连接设备、不复位、不读取会话材料。结果为 JSON，非配套镜像、缺段、重复、
+探针不符或调试状态未恢复会失败。--export 只向新目录写 5 个指令 ELF，
+可用同版 BiSheng llvm-objdump 结合 JSON 的 objdump_mattr 复看。
+输出仅证明指令流，不判定运行时 MIC、空口或交付。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/audit_iob_install.py" "$a/hi3372-iob-setter-20261213/session.log" \
+  "$a/build-fangge-media-309-rxpd-20261213/ws63-audio.elf"
+python3 -B -m unittest test_audit_iob_install
+```
