@@ -3111,8 +3111,9 @@ FLOW 控制接纳失败前后两次本地读数已经逆序。原 SDK 的
   TCXO、首请求的本地微秒、seen、backward。TCXO 仅用来对照。首次请求可能
   早于 source_linked。不能延后 arm 规避，也不接受超时或过期代次。
 - 复现目录 `artifacts/ws63-audio/hi3372-media-clock-20261213/`。
-  运行本目录 build.sh、check_peer_control.sh、check_host_paths.sh 和前述
-  sdu/check_link.py 验证组合。主机以 32768 Hz 模拟计数越过 32 位边界，
+  build.sh 留存当次 SDK 命令。复现时在 f34c81ff5 使用上文新输出目录命令，
+  包括 tools/ws63_audio/hi3372_peer/ 下的 check_peer_control.sh、
+  check_host_paths.sh 和 sdu/check_link.py。主机以 32768 Hz 模拟计数越过 32 位边界，
   TCXO 33848→8487、运行中校准变化、655/656 tick 的 20 ms 测试期限两侧、
   计数倒退和零均按预期。14 个媒体场景、45 个路径场景通过。
   ELF 91987203ddf7aa3e9773e6513e9e0a998e5c0628ce39321b04557da7220e8b79，
@@ -3129,3 +3130,121 @@ SHA-256 45ecb37964f9a485ca84a42987cc9d94bd09223decf83270279c14a1a88eecb7。
 若 TCXO 未回退，只能证明本次新时基路径行为，不能声称已实板覆盖倒退恢复。
 未达到两侧实际回调、消费或清退的部分继续 FAIL。见本次目录的 manifest、
 控制和媒体原始记录。核验实际结果前不计入验收。
+
+### CLOCK 实板核验（2026-12-13，媒体 FAIL）
+
+方格 G、23121309 T，固定 320 B/10 ms。冻结提交 f84eea858，首次故障停止，
+执行 1/1，无重试、无活动期 AP2、无 RF。两侧观察进程退出 0。观察
+30.019613189 s，名义源 3 s，实际两端均提前终止。FLOW 的反向拒绝和旧判据保留。
+以下路径相对 `artifacts/ws63-audio/hi3372-clock-window-20261213/`。
+
+**身份与安装。** plan.json、clock-inputs.json 和 deploy-fg.sha256 记录方格
+f34c81ff5 的 26 项输入与 Git 一致，较 FLOW 仅改 peer_source_identity.c/.h、
+peer_iso_group.c 和 peer_local_audio.c。host.log 记录 255 项主机测试通过。
+原厂签名 bmic SHA-256
+`79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36`。
+时基使用前节签名 97afd6a0… 的应用。观察布局 28 项与 ELF/map 核对。
+
+- 方格 `[0x2d000,0x151000)` 写前 1196032 B 与 FLOW 回读一致。签名应用
+  1196000 B，保留原尾部 32 B，写后逐字节一致，SHA-256
+  `542b0354d9882383c2d23e3d9c6db7aebce8ce82c4179f0ac6ce9ee00d58f866`。
+  见 flash3372/{before.bin,after.bin,events.jsonl}、verified-pack/manifest.json。
+  保留 ram-loader/pmu.log 的调试释放 rc=1。后续 P2 加载和握手、整区回读、
+  first-boot 的应用及蓝牙核身份另行核实，未把非零返回改写成成功。
+- 309 沿用 31ab79fa0，签名 6ca28ee6…，本轮仅重新读回
+  `[0x230000,0x3c2000)` 的 1646592 B，与原整区逐字节一致，SHA-256
+  `ee9cbac2ba12b5fcf9b7feee842ef4ee6212c7a46904e10d4d106cbfae6c7d54`。
+  见 flash309/provenance.txt、readback309/。原始 UART 为 observe/23121309.uart.bin，
+  SHA-256 `8931f4352653b2b6fb5684c4f7a02e5b0da81f48a0279be3223f2c8b57a3ddce`。
+  下文行号均指此文件，方格二进制快照均在 observed-3372/。
+
+**控制与时钟通过，媒体未通过。** 方格 generation=1、连接 1、组 8、槽 0、
+成员 0xa2。309 本地 generation=1、child handle=1。按父链和同次 OPEN 关联，
+本地句柄各自解释。129、219–220 行双向关联 3，安装、排程均为 1。
+309 首次原生调用前后和末次 CRC 配置均为 00f716，275 次本地比对差异 0。
+未测空口 CRC。133–137 行方法句柄 17 和 22 都返回 `03 01 02 00`，
+与方格 control.bin +0x5e 及 media-control.bin 的反向请求一致。
+offered、taken、action_ok、posted_ok 各 1，expired、failed 均 0。
+
+方格 media-clock.bin、media-control.bin 与 media-boundary.bin 实测
+固定 32000 Hz，下列时间均为本机微秒。arm 6850281，source_linked 7036750，
+首请求 7045531，距 arm 195250。TCXO 对照 26155→151298 同样正序。
+本轮验证了新时基下的反向接纳，未实板复现旧时钟倒退，不能据此确认倒退的物理原因。
+未对两板时钟作差，未验证端到端时延。
+
+| 环节 | 方格 G | 309 T |
+|---|---|---|
+| 源实际时间 | 源起止 7050406→8408375，1.357969 s。首末生成相隔 1.356563 s | 364 行首帧至观察到停止 8565884→9582303，1.016419 s。首末生成相隔 0.969176 s |
+| 提交 | 135 生成，134 受理，1 过期，无额度拒绝或 SDK 拒绝 | 98 生成、提交和装载。172 行首个 320 B 在事件 13 |
+| 接收 | 已绑定。四次边界快照的累计 ICB 入口均为 0，未进入解析 | 208–213 行原生队列入队 0、所有权交接 0、服务和周期接收均 0 |
+| 正式交付与消费 | 回调 0，消费 0，补零 0 | 回调 0，消费 0，补零 0 |
+
+双方没有可逐帧比较的有效接收样本。不能把发送受理差额归为空口丢失，或以零内容
+错误计数判通过。原 media-availability.json 保留方格 source=false、309 generated=false
+等完整目标判据，实际产生数量由 media.bin 和 FAULT_SOURCE_RUN 单列。
+
+**首个已证发送边界。** 方格 first-tx-icb.bin 为 400 B 记录，偏移 0x44
+起为同成员 329 B 的 Host 下交字节，首九字节
+`a4 a2 00 44 01 00 00 40 01`，PB=TS=0，DLI extent 324，PSN=0，SDU 320 B。
+160 个小端样本逐项为 0x1001 至 0x10a0。整份传输字节 SHA-256
+`4c58340570cdde634876d2aa8102dfd426eca8e25cfcb9de2dbed3b1bd6e0c4b`。
+transport_return=0。此处 324 包括 PSN 和 SDU 字段。没有本轮同包 TXPD 或
+RF 身份，不能用另一轮 AP2 的 H=0、320+4 构造或数值相同的 RXPD 拼接同一包。
+
+**接收首次缺证位置。** 309 第 186–213 行有 134 个 DONE，首 16 个逐项记录，
+余 118 个未逐项保留。异常分桶无溢出。状态合格 6 个，原始及原厂返回长度
+全部为 0。128 个在状态检查处拒绝，未读取异常载荷。以下签名取
+`status & (0x8000 | 0x3b3f)`，长度字段取 `LE16(RXPD+26) >> 5`。
+
+| 掩码签名 | 长度字段 | 个数 | 首见事件 |
+|---|---:|---:|---:|
+| 0x8001 | 0 | 95 | 3 |
+| 0x8010 | 324 | 31 | 10 |
+| 0x8008 | 324 | 2 | 64 |
+
+同一槽 0 在事件 7 原状态 0x8080、原字 16，事件 10 为 0x8090、10384。
+事件 14、15 原状态均为 0x80d0。首个异常非零长度早于 309 自身首次媒体装载，
+缩小了排查范围。错误槽可能残留旧值，不能证明有效载荷、对端发送时刻或连续丢帧。
+
+静态复核 `../build-fangge-media-309-rxpd-20261213/linked.asm` 中
+0x342b9c 起先读 +26 再按 RX MIC 配置处理非零长度。ACB 的 0x34014c–0x34015a
+取状态 bit4，0x33ffe0–0x33ffea 同时检查 RX MIC 使能再置标志。
+IMB 的 0x344084–0x344098 也检查这两项。IOB 的 0x346e02–0x346e12 进入
+错误记录及释放。仅据跨路径线索可优先核查 0x8010 与 MIC 配置的关系，
+尚未确认该签名是 MIC 失败，也未确认 0x8008 是 CRC 失败。保留校验及原长度规则。
+
+**故障与资源分账。**
+
+- 309 第 361 行首个故障是 RX 看门狗 -8，9542447−8542309=1000138 µs。
+  见 audio_core.c 的 AUDIO_FAULT_RX_WATCHDOG。342 行本地父链安全检查 -9
+  在 9778710 µs，比第一故障晚 236263 µs。227 行是事件 134 的 stage 10。
+  该后续故障不能解释此前零接收。161 行提交、装载、归还、收集均 98，
+  260、339 行确认故障退休，TXPD、缓冲、公开池归零，credit 恢复 2。
+  保留 147–148 行中途快照 sent=0、tx_error=97、tx_used=1、credit=1
+  和原 pools=false。audio_pcm_endpoint.c 将所有非 OK 完成计入 tx_error，
+  包括 TX UNCONFIRMED，不能从 97 推断空口失败次数。
+- 方格 media-completions.bin 记录事件 9 共 131 条，其中其他句柄 2，
+  本成员 129，完成数量合计 134。首条 `09 00 03 00 a2 00 01` 的
+  pending 1→0、全局 credit 15→16。128 条有配对证据，合计证明 133 个额度变化。
+  末条 count=1、flags=0，conflict=1，缺成员前后配对。四次全局值 16
+  无法补齐该项。末笔尚未证明回收，也未证明泄漏。
+- 方格成员 UP、DOWN 各 1，本地退出后 stopping=1，host_clear=0。未见正常
+  STOP、移除双路径、RELEASE 和组清退。FLOW 的额外借用快照不跨轮使用。
+  进程已退出，见 owners-after.log、observed-3372/records.log。两板保留本轮应用。
+  RF 采样、CRC 解码、唯一关联包均 0，未执行。既有 E310 独立预检不能替代本轮采样。
+
+**离线核验。** cross-check.json 记录独立字节复核。SHA256SUMS 覆盖 223 项，
+清单 SHA-256 `90b1f7f8dfa26271852a2c655b44fd3b54c853b792f31e37160873340639016a`。
+prepare.sh、install-3372.sh、verify-309.sh、freeze.sh、observe-once.sh 仅保留当次命令。
+以下命令仅重放，原控制和媒体综合结果仍失败，首个 ICB 下交单项通过。
+
+```sh
+t=artifacts/ws63-audio/hi3372-clock-window-20261213
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+(cd "$t" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$p/compare_native_parent.py" "$t"                  # exit 1
+python3 -B "$p/media_evidence.py" "$t"                         # exit 1
+python3 -B "$p/media_evidence.py" --first-tx "$t/observed-3372" # exit 0
+dd if="$t/observed-3372/first-tx-icb.bin" bs=1 skip=68 count=329 status=none | sha256sum
+```
