@@ -3333,3 +3333,43 @@ link.json 验证最终 ELF 仍为一个 ICB 回调所有者。未以主机结果
 309 必须新读回匹配旧部署。方格原 ACPU 范围内 [0x2d000,0x152000)
 先独立读最后 4096 B，再读全区核对 CLOCK 与扩展原像，写后读回整区，
 保留尾部 3280 B。离线通过阶段尚无 TAIL 实板结论。
+
+### 2026-12-13 TAIL 实板 1/1，309 首次发布前拒绝
+
+**失败，未追加轮次。** 源 0 s，正式回调与消费均无样本，无 RF、CRC 解码或唯一关联包。
+证据在 artifacts/ws63-audio/hi3372-tail-window-20261213/。冻结 daaf426bd，
+方格 96e8c2c75，309 复用 31ab79fa0。221 项 SHA256SUMS 的 SHA-256 为
+b336d2e3ca1c573c970a7615af0dc416d83c69897cb1feef011fbfa842bc2fd1。
+在证据目录执行 `sha256sum --quiet -c SHA256SUMS` 可复核。离线工具见上节，
+原始 UART 的 SHA-256 为 8f578f11c32d13cadcb3416480c41e5d118fc5fa1c8cf7f9e316d00978e0e244。
+
+* **实板安装通过。** verify-309.log、readback309/result.json 核对 309
+  [0x230000,0x3c2000)，ee9cbac2…，读前读后运行。方格 PMU 请求已发出，
+  ram-loader/pmu.log 的调试释放报错，退出码 1。独立 P2 握手和 loader
+  完成，flash3372/events.jsonl 证实写前分读扩展和整区相符，写后全区
+  263b8fcfde2f3e71833a5e11069594277d747180f82c36fc2b03a6ce3a02f0c4，
+  签名应用逐字节一致，尾部未变。first-boot 和 hi3372-boot-records 通过。
+  两端观测进程退出 0，设备占用检查通过，仅表示采集结束。
+* **控制事务部分通过。** observed-3372/native-open.bin、native-member.bin、
+  host-paths.bin 中同代 1、连接 1、组 8、槽 0、成员 0x00a2，SSAP OPEN
+  响应 020201000200，成员 UP，双路径 ready。309 UART 第 79–115 行有
+  AUTH_READY、OPEN_ARMED。没有双端 READY。未补录完整 B0/B2 或推断真实首事件。
+* **首个明确失败。** UART 第 169–172 行和 review-unstarted.json，
+  第一次预检通过。发布前第 1 次 guard，stage=2、reason=4、-7，
+  参考 166→167，已构造，未发布、未调度、未保留、未消耗子安全身份。
+  ws63_native_iob_start.c 的 reference_check 仅在重投影成功且粗或细时刻
+  变化时给出此原因。无法从该固件恢复具体偏差。检查尚未进入 CLOCK、
+  LEAD 和最终信道图复核。首末共 4 次预检，板内相隔 29443 µs，
+  父参考 51520→51760，相对约定 51720 从提前 200 tick 到已过 40 tick。
+  这是参考时域差值。未记录中间两次原因，不能推断每次等待相同。
+  最后 -1 不能代替首个 -7，末次 PUBLICATION_GUARD 空记录不能推翻第一次。
+* **媒体未执行，故障清退不完整。** 方格 media、media-boundary、
+  first-tx-icb 原始区全零。first-handoff.err 明确缺失媒体边界，保留三个
+  离线退出码 1。cross-check.py 单独复读二进制，按设计无末笔关联。
+  同成员 DOWN 原因 16，顺序 1，行 pending=0、全局 16，成员 Event 9 为 0。
+  不能验证末笔归还。未提交撤路，host_clear=0，未正常 STOP/RELEASE 或组清退。
+  309 REARM_RETIRED 已停驻，未提交也未接收，池占用 0，credit 2。未测内容、
+  重复、缺帧、补零、消费率或时延。FLOW/CLOCK 的零回调问题仍独立。
+
+下次实现仅针对该次映射变化后已完全回滚的事务，重取整个参考并复核，
+不改已协商 instant、投影相等条件、lead、相位、保护或原截止点。
