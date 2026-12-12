@@ -2560,3 +2560,66 @@ b635c137c28bb82008c76d266a2cd5bf9b605e98c0a714da8a8e022cb246d9ec。
 AP1 核验 [0x230000,0x3c2000) 1,646,592 B，签名应用 1,643,392 B 与 FF 填充
 3,200 B 一致。写后 SHA-256 7ae4d9013f38f36faa0e5f24d9dbc41cacb7e4c943bc53f3ccc194916ed55432。
 `readback309/result.json` 与 openocd.log 记录读取前后主核运行。部署通过尚未证明建链。
+
+### 方格 G 与 23121309 T 首次双向媒体窗口，2026-12-13
+
+实板证据根目录 `artifacts/ws63-audio/hi3372-native-media-20261213/`。
+源码为方格 2313639a、309 58a7601d，部署计划 8217c742，观察器 5d177c90。
+`plan.json` 固定双方镜像、原厂 Controller、地址与整区读回哈希。两端已安装，
+开始前检查见 `frozen-check-control.log`。仅一次，标称每向 300 帧、320 B/10 ms，
+主机观察 30.012196 s，均未跑满 3 s。未采 RF，未触发额外试验。B4 无首建门槛。
+
+| 检查点 | 判定 | 同轮直接证据 |
+|---|---|---|
+| 鉴权、两个 AP 的配置 | 通过 | `independent.json` 的 protected、duplex_configure_replies_verified；309 延后回答 AP2，确认 01010200 |
+| OPEN 和实际路径建立 | 通过 | `observed-3372/native-open.bin` 的 020201000200、成员 UP。方格连接与代次 1，组 8、标签 0、成员 0x00a2，`host-paths.bin` 两方向 SET 完成。309 UART 的 SERVICE_CHANNEL_READY 关联 3、收发均 1，子句柄 1 |
+| 两方向 START | 通过 | `observe/23121309.uart.bin` 的方法 17 和 22 分别出现 030102、03010200，配合 `media-methods.bin`、`media-control.bin`、`local-audio.bin` 的请求、执行与回复；同一成员已绑定且 streaming=3 |
+| 正式 RX 与数字消费 | 失败 | 两端正式应用回调、消费、补零均 0。无首帧预缓冲，无法评价内容差错率、重复率、按时率或跨端时延 |
+| 正常 STOP 与 RELEASE | 失败 | 方格 STOP 无回复，本地停止未完成，未走正常 RELEASE。`native-member.json` DOWN reason=16、host_clear=0，`native-group.json` removes=0。两方向 REMOVE 与同组 0x2804 未证实完成 |
+| 309 故障退休 | 通过 | TX_LEDGER 提交、装载、归还、收取各 99，取消与过期均 0，free=2。SERVICE_CHANNEL_FAULT_RETIRED 原生、TXPD、缓冲与队列归零，REARM_RETIRED 公开池均 0，credit=2 |
+| 方格最终额度、ICB 统计 | 证据不足 | 初始 16。未完成 local_stop 及 local_quiet，终态字段无有效采样。停止请求在父链失效时可以在写返回槽前退出，rc=0 不能证明下交 |
+| 正式空口头、MIC、逐包身份、互通认证 | 未执行 | E310 采样、独立 CRC 解码、同包关联均 0。没有可确认的媒体期 H 或首个匹配 ICB |
+
+**源时段**。仅在各板自己的微秒域计算。方格 `media.bin` 的循环 211004～1512567，
+实际生成 211578～1512438。TX 位图 0～128 全部受理，生成 130、expired=1，
+末次生成距基准 1301434 µs，超过索引 129 的 1300000 µs 截点，未提交。
+309 的 FAULT_SOURCE_RUN 索引 0～98，8762572～9741451，首末相距 978879 µs，
+停止观察 9790963。两端均未完成目标源。不能把未生成、过期、未见回调合并为空口丢包。
+309 的 tx_error=99，启动样本 result=-14 仍按 UNCONFIRMED 处理。
+
+**第一处可见断点**。309 共 136 个正常调度事件。QUERY_VENDOR_CRC 在首前、首后
+与末次均为实时父值 0x002747，278 次检查 diff=0。RX_NATIVE 有 136 个描述符，
+130 个掩码异常。0x8001、0x8010、0x8008 分别为 75、49、6 次。RX_CUSTODY
+offered=0、RX_SERVICE seen=0、RX_PERIODIC accepted=0。CORE_FAULT 的 origin=1，
+9750752−8743524=1007228 µs，末次接收基准仍为进流时刻，触发无接收看门狗 -8。
+无法据此认定 Host 迟到、CRC 错、MIC 错或特定方向的空口原因。方格
+`first-icb.bin` 全零仅表示无绑定后匹配句柄的首包记录，不能排除其他句柄或更早的包。
+
+**指令与条件推断**。309 最终 ELF 的 `native-descriptor.asm` 在 0x34654a 调
+`native-length.asm` 的 0x3422e8，取 RXPD+26 半字右移 5 位，非零且接收 MIC
+启用时减 4。0x34654e 遇零走释放，否则 0x34655a 进入内容处理。入口再次查绑定，
+不再拥有也可直接释放。状态有效的 6 个描述符未记录原始长度，无法追认成媒体。
+按同代次、子 SED 持续可读及首四次错误采样有效的前提，错误序位 2、4、6、10，
+第 10～136 个描述符均为异常。第 10 个对应事件 9，早于本板首次装载 320 B 的
+事件 13。该推断不能确定方格首个实际发送事件或丢失 127 帧。下一取证点为状态
+通过时的原始长度、内容分派及绑定，方格故障时的 ICB/额度与同成员实际发送配置。
+
+**复核**。以下命令只读，两个验收器均预期退出 1。最初的 `independent.json`
+保留 native_auth_retirement_unverified，OPEN 总判据含清退，仍为
+host_path_or_member_evidence_missing。`media-result.json` 保留原 FAIL。
+`frozen-replay.log` 复核 55 项，仅历史分析器使用从 5d177c90 取出的
+`frozen-media_evidence.py`，两份原输出逐字节相同。`media-availability.json`
+为新增故障归因和采样有效性，主机 `peer-after-fault.log` 208 项通过。
+证据清单 343 项，清单 SHA-256 为
+`0ac06062617a97b59a8366c25e8799c5445a5168d2ad064d02daf7b98bec3238`。
+退出后 `owners-after-window.log` 未见调试器与串口占用，不等于 Controller 资源清退。
+
+```sh
+E=artifacts/ws63-audio/hi3372-native-media-20261213
+P=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$P
+(cd "$E" && sha256sum -c --quiet evidence.sha256)
+python3 "$P/compare_native_parent.py" "$E"
+python3 "$P/media_evidence.py" "$E"
+python3 -m unittest discover -s "$P" -p 'test_*.py'
+```

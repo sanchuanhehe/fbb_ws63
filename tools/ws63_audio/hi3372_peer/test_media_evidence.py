@@ -45,6 +45,7 @@ class NativeMedia(unittest.TestCase):
         struct.pack_into('<6I6Q',raw,0,0x4d414350,1,960,3,1,0xa2,100,101,102,3000100,808,821)
         # Index 299, independent native PSN zero. Bitmaps are separate.
         raw[176+37]=raw[216+37]=raw[256+37]=8
+        raw[72]=raw[76]=raw[164]=raw[168]=1  # linked, bound, stopped, retired
         for off in (92,112,116,136,896):
             raw[off]=1
         r=m.media(raw)
@@ -57,6 +58,47 @@ class NativeMedia(unittest.TestCase):
         raw[216+37]=16
         with self.assertRaises(ValueError):
             m.media(raw)
+
+    def test_fault_does_not_validate_unobserved_credit_icb_or_stop(self):
+        raw=bytearray(960)
+        struct.pack_into('<6I',raw,0,0x4d414350,1,960,3,1,0xa2)
+        raw[72]=raw[76]=1
+        r=m.media(raw)
+        self.assertEqual(r['available'],dict(initial_credit=True,stop_credit=False,final_credit=False,icb=False))
+        self.assertFalse(r['balanced'])
+        raw[164]=1
+        self.assertTrue(m.media(raw)['available']['stop_credit'])
+        self.assertFalse(m.media(raw)['available']['icb'])
+        methods=bytearray(84)
+        struct.pack_into('<3I',methods,0,0x534d4350,1,84)
+        self.assertFalse(m.methods(methods)['stop_submit_confirmed'])
+        methods[68]=1
+        self.assertTrue(m.methods(methods)['stop_submit_confirmed'])
+
+    def test_fault_has_its_own_source_and_watchdog_clock(self):
+        sample=(b'[AUDIOPCM] FAULT_SOURCE_RUN first_us=100 last_us=300 stop_observed_us=401 clock_errors=0\n'
+                b'[AUDIOPCM] CORE_FAULT seen=1 origin=1 result=-8 clock_valid=1 last_rx_us=10 observed_us=1000020\n')
+        rows=m.ws63(sample)
+        self.assertEqual(rows['generation_span_us'],200)
+        self.assertEqual(rows['rx_watchdog_us'],1000010)
+        self.assertFalse(m.follower_checks(rows)['generated'])
+        self.assertNotIn('generation_span_us',m.ws63(sample+sample.replace(b'FAULT_SOURCE_RUN',b'SOURCE_RUN')))
+
+    def test_suffix_requires_all_clean_descriptors_and_no_overflow(self):
+        summary=dict(result=0,generation=1,descriptors=136,errors=130,missing_done=0,saturated=0)
+        rows=dict(RX_PHASE=[dict(summary,event_step=1,first=2,last=136,last_event=135)],
+                  RX_NATIVE=[dict(summary,valid=6,masked=130)],RX_STATUS=[dict(summary,bins=1,overflow=0)],
+                  RX_ERROR=[dict(result=0,generation=1,samples=4,seen=130,omitted=126)],
+                  RX_STATUS_BIN=[dict(count=130)],RX_ERROR_ROW=[
+                      dict(i=i,n=n,event=n-1,scheduled=n-1,status=0x8081) for i,n in enumerate([2,4,6,10])])
+        self.assertEqual(m.descriptor_suffix(rows)['consecutive_descriptors'],127)
+        for key,field,value in [('RX_PHASE','saturated',1),('RX_STATUS','overflow',1),('RX_NATIVE','valid',5),
+                                ('RX_ERROR','generation',2),('RX_STATUS_BIN','count',120)]:
+            bad=dict(rows)
+            bad[key]=[dict(rows[key][0],**{field:value})]
+            self.assertIsNone(m.descriptor_suffix(bad))
+        rows['RX_ERROR_ROW'][-1].update(n=9,event=8,scheduled=8)
+        self.assertIsNone(m.descriptor_suffix(rows))
 
     def test_credit_cannot_supply_a_missing_callback(self):
         rows=m.ws63(b'[AUDIOPCM] STATS tx_used=0 rx_used=0 credits=2\n')

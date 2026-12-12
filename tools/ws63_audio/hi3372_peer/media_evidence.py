@@ -54,7 +54,12 @@ def media(raw):
     v['rx_dli_by_ramp'] = [[i, psn[i]] for i in v['rx_indices']]
     v['icb'] = fields(raw, 896, 'delivered refused short_header unsupported_fragment timestamped '
                                 'invalid_length status0 status1 status2 status3 duplicate stale stopping wrong_context busy')
-    v['balanced'] = (len(v['tx_indices']) == v['accepted'] and len(v['rx_indices']) == v['valid'] and
+    # v1 snapshots retain the zero-initialised slots on early exit. Only
+    # successful local_stop/local_quiet prove the corresponding reads.
+    v['available'] = dict(initial_credit=bool(v['linked']), stop_credit=bool(v['stopped']),
+                          final_credit=bool(v['retired']), icb=bool(v['bound'] and v['retired']))
+    v['balanced'] = (v['available']['icb'] and
+                     len(v['tx_indices']) == v['accepted'] and len(v['rx_indices']) == v['valid'] and
                      len(v['sink_indices']) == v['consumed'] and
                      set(v['sink_indices']) <= set(v['rx_indices']) and
                      v['callbacks'] == v['valid'] + v['invalid'] + v['repeat'] and
@@ -71,6 +76,9 @@ def methods(raw):
         if n > 6:
             raise ValueError('AS response extent')
         v[k] = dict(rc=rc, responses=count, value=value[:n].hex())
+    # channel_method can return before setting rc. In the pinned image
+    # the BSS default of zero alone cannot establish a submitted request.
+    v['stop_submit_confirmed'] = bool(v['stop']['responses'] and v['stop']['rc']==0)
     return v
 
 
@@ -111,18 +119,65 @@ def ws63(raw):
     for line in raw.splitlines(keepends=True):
         if not line.endswith(b'\n'):
             continue
-        m = re.fullmatch(rb'\[AUDIOPCM\] (END|STATS|RX_PUBLIC|SOURCE_RUN|CONSUMPTION|TX_OUTCOME|RX_DELIVERY_REJECTED) (.*)',line.strip())
+        m = re.fullmatch(rb'\[AUDIOPCM\] (END|STATS|RX_PUBLIC|SOURCE_RUN|CONSUMPTION|TX_OUTCOME|'
+                         rb'RX_DELIVERY_REJECTED|FAULT_SOURCE_RUN|CORE_FAULT|CORE_FAULT_RX|TX_LEDGER|'
+                         rb'TX_STARTUP|RX_NATIVE|RX_PHASE|RX_ERROR|RX_ERROR_ROW|RX_STATUS|RX_STATUS_BIN|'
+                         rb'RX_CUSTODY|RX_PERIODIC|RX_SERVICE|REARM_RETIRED) (.*)',line.strip())
         if not m:
             continue
         row = {k.decode():int(v) for k,v in re.findall(rb'(\w+)=(-?\d+)(?= |$)',m[2])}
         records.setdefault(m[1].decode(),[]).append(row)
-    run = records.get('SOURCE_RUN',[])
+    run = records.get('SOURCE_RUN',[]) + records.get('FAULT_SOURCE_RUN',[])
     if len(run)==1:
         r = run[0]
         if (r.get('clock_errors')==0 and 0<r.get('first_us',0)<=r.get('last_us',0)<=r.get('stop_observed_us',0)):
             records['generation_span_us'] = r['last_us']-r['first_us']
             records['first_to_stop_us'] = r['stop_observed_us']-r['first_us']
+    if len(records.get('CORE_FAULT',[]))==1:
+        fault = records['CORE_FAULT'][0]
+        if (fault.get('seen')==fault.get('clock_valid')==fault.get('origin')==1 and
+            fault.get('result')==-8 and 0<fault.get('last_rx_us',0)<=fault.get('observed_us',0)):
+            records['rx_watchdog_us'] = fault['observed_us']-fault['last_rx_us']
+    records['descriptor_suffix_inference'] = descriptor_suffix(records)
     return records
+
+
+def descriptor_suffix(rows):
+    """The pinned ISR keeps the first four errors while the child SED is
+    readable. If all clean descriptors are accounted for before error four,
+    the rest must be errors. No reconstruction of their individual signatures."""
+    tags = ('RX_NATIVE','RX_PHASE','RX_ERROR','RX_STATUS')
+    if any(len(rows.get(k,[]))!=1 for k in tags):
+        return None
+    native,phase,errors,status = (rows[k][0] for k in tags)
+    total=phase.get('descriptors')
+    count=phase.get('errors')
+    samples=rows.get('RX_ERROR_ROW',[])
+    bins=rows.get('RX_STATUS_BIN',[])
+    if not (total and count and total>=count>=4 and len(samples)==errors.get('samples')==4 and
+            status.get('result')==phase.get('result')==errors.get('result')==0 and
+            phase.get('generation')==errors.get('generation')==status.get('generation') and
+            phase.get('generation') and phase.get('event_step')==1 and
+            phase.get('saturated')==status.get('overflow')==status.get('saturated')==0 and
+            phase.get('missing_done')==status.get('missing_done')==native.get('missing_done')==0 and
+            total==status.get('descriptors')==native.get('descriptors') and
+            native.get('valid')==total-count and len(bins)==status.get('bins') and
+            count==status.get('errors')==errors.get('seen')==native.get('errors')==native.get('masked') and
+            sum(b.get('count',0) for b in bins)==count and errors.get('omitted')==count-4):
+        return None
+    last=0
+    for i,r in enumerate(samples):
+        if not (r.get('i')==i and last<r.get('n',0)<=total and r.get('event')==r.get('scheduled')==r['n']-1
+                and r.get('status',0)&0x8000 and r.get('status',0)&0x3b3f):
+            return None
+        last=r['n']
+    if (last-4!=total-count or phase.get('first')!=samples[0]['n'] or phase.get('last')!=total or
+        phase.get('last_event')!=total-1):
+        return None
+    return dict(from_ordinal=last, first_observed_event=samples[-1]['event'],
+                consecutive_descriptors=total-last+1, clean_before=total-count,
+                condition='first four error rows, valid child SED throughout, one generation',
+                scope='descriptors only, no attribution to individual payloads')
 
 
 def follower_checks(rows):
@@ -204,7 +259,9 @@ def review(trial):
                   retired=bool(fg and fg['retired'] and ap.get('retired') and paths.get('confirmed')
                                and paths.get('retired') and opening.get('released') and
                                opening.get('member_retired') and not fg['fault']),
-                  credit_snapshot=bool(fg and fg['initial_credit']==fg['stop_credit']==fg['final_credit']>0))
+                  credit_snapshot=bool(fg and all(fg['available'][k] for k in
+                                       ('initial_credit','stop_credit','final_credit')) and
+                                       fg['initial_credit']==fg['stop_credit']==fg['final_credit']>0))
     peer = follower_checks(ws)
     return dict(scope='independent local clocks and endpoint checks, also require separate control and retirement replay',
                 fangge_checks=checks, ws63_checks=peer,
