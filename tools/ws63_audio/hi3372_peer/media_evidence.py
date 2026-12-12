@@ -118,6 +118,52 @@ def boundary(raw, ap, fg):
                 scope='local snapshots, boot-wide ingress and global credit only, no retirement verdict')
 
 
+def icb_accounting(trace, fg, first):
+    """Single binding from the new image. Terminal counters exist only after quiet."""
+    if not trace or not trace['complete'] or not fg:
+        return dict(consistent=False, issue='missing_phase')
+    samples = trace['samples']
+    bound = bool(fg['bound'])
+    def settled(c):
+        # status0 includes both deliveries and rejections. Other statuses
+        # terminate the packet without a second disposition.
+        return sum(n for key,n in c.items() if key != 'status0')
+
+    previous = None
+    for name, row in samples.items():
+        expected = bound and name != 'source_linked'
+        c = row['counts']
+        if expected != (c is not None) or (not expected and (row['matched'] or row['stopping'])):
+            return dict(consistent=False, issue='binding', phase=name)
+        if c is None:
+            continue
+        n = row['matched']
+        if (not 0 <= n-settled(c) <= row['in_flight'] or
+                not c['delivered']+c['refused'] <= c['status0'] <= n or
+                (previous and any(c[k]<previous[k] for k in previous))):
+            return dict(consistent=False, issue='counts', phase=name)
+        previous = c
+
+    last = samples['peer_stop_exit']['matched']
+    final = None
+    if fg['available']['icb']:
+        c = fg['icb']
+        final = settled(c)
+        if (not bound or final < last or any(c[k]<previous[k] for k in previous) or
+                not c['delivered']+c['refused'] <= c['status0'] <= final):
+            return dict(consistent=False, issue='terminal_counts')
+    # A late first match after peer_stop_exit can still precede path removal.
+    if first is not None:
+        handle = int.from_bytes(bytes.fromhex(first['prefix'])[:2],'little') & 4095
+        if (not bound or not 2 <= first['bytes'] <= 65535 or final == 0 or
+                first['generation'] != fg['generation'] or handle != fg['member']):
+            return dict(consistent=False, issue='first_identity')
+    elif last or final:
+        return dict(consistent=False, issue='missing_first')
+    return dict(consistent=True, bound=bound, last_matched=last, terminal_settled=final,
+                first_match=first is not None)
+
+
 def methods(raw):
     if not checked(raw, 84, 0x534d4350):
         return None
@@ -416,7 +462,10 @@ def review(trial):
         checks['first_tx_handoff'] = bool(trace and tx_handoff(tx,trace['identity'],fg))
         peer['rx_boundary'] = ws.get('boundary_accounted') is True
         peer['rx_length'] = ws.get('length_accounted') is True
-        extra = dict(boundary=trace,first_tx_icb=tx)
+        ledger = icb_accounting(trace,fg,icb(read('first-icb')))
+        checks['icb_evidence'] = ledger['consistent']
+        extra = dict(boundary=trace,first_tx_icb=tx,icb_accounting=ledger,
+                     ws63_first_unproven=next((k for k,v in peer.items() if not v),None))
     return dict(**extra,scope='independent local clocks and endpoint checks, also require separate control and retirement replay',
                 fangge_checks=checks, ws63_checks=peer,
                 first_unproven=next((k for k,v in checks.items() if not v),None),

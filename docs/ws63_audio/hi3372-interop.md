@@ -2771,3 +2771,69 @@ credit 和内容校验。按 CONFIGURE、OPEN、真实双路径、双向 START�
   分别举证，全局额度不等同于成员清退。不停蓝牙核。E310 先前已做双路预检，
   这次非交互 inventory 失败（rf-inventory.log 和 rf-inventory/ssh.jsonl），
   未开始正式 RF 采样。保留严格身份校验，仪器状态不阻塞双板记录。
+
+### 2026-12-13 首个 ICB 与 RX 长度实测，1/1 轮 FAIL
+
+证据根目录 `artifacts/ws63-audio/hi3372-media-icb-pair-20261213/`，部署与观察
+工具 43cb472e。方格 G / 309 T，原厂兼容，受保护的 320 B/10 ms。控制器未改。
+未追加重试，未停 AP2。两端采集进程退出均为 0，不能作为协议结果。
+
+**部署通过，调试释放异常保留。** 预检、部署脚本和清单在证据根目录。
+`ram-loader/pmu.log` 记录 request_sent 1 后 MCPU restore 异常 0x8e420a30，
+退出 1。独立 P2 完成 30720 B 签名 loader，返回 5a a5。方格前像和末五
+扇区均匹配，loader 回读 1196032 B 与预期逐字节相同，保留 1952 B 尾部。
+首次启动与末次快照均确认运行。309 先 AP1 导出 1646592 B 匹配上轮，
+仅写应用，回读 1644736 B 签名和 1856 B FF 匹配，读取前后 CPU 运行。
+完整身份见 plan.json、flash3372/events.jsonl、readback309/result.json、
+frozen.sha256。原始控制、媒体、双端快照及 UART 均保留，未改期望。
+
+**实板直接证据。** 观察 30.009 s。双方配置、SSAP OPEN、成员 UP、Host
+双路径就绪和双向 START 有证据。方格本地 generation 1、连接 1、组 8、
+标签 0、成员 0x00a2。309 本地 handle 1、安装代次 1，不把两端编号直接等同。
+QUERY_VENDOR_CHILD 显示 installed=scheduled=1，CRC 0x00a78c，首次前后
+及末次相同，276 次比较差异 0。缺少本轮 QUERY_VENDOR_RADIO 和 MAP
+完整行，保留 conditional_radio_unverified。此处没有逐包 RF 结论。
+
+| 方向 | 本地源窗口与实际生成跨度 | 生成 / 受理 | 对端正式有效 / 数字消费 |
+| --- | --- | --- | --- |
+| 方格 → 309 | begin 到 end 1.291992 s，首末生成 1.270012 s | 128 / 128 | 0 / 0 |
+| 309 → 方格 | 首帧至观察停止 1.019279 s，首末生成 0.969765 s | 98 / 98 | 0 / 0 |
+
+两侧消费、补零、重复和已记录的内容错误均为 0，未建立有效接收时间轴。
+方格 cancelled=0，309 故障快照 rx_cancelled=0，未走正常 STOP。
+不能将未交付数记为空口丢包。未校准跨板时钟，不能判定端到端时延。
+
+- 方格首个本地传输实际为 `a4 a2 00 44 01 00 00 40 01` 加完整斜坡 0。
+  PB/TS 均 0，PSN 0，320 B 内容逐字节匹配。329 B 本地传输、324 B DLI
+  与 320 B 业务有不同含义。任务上下文返回 0。尚无首个带载 TXPD、H、
+  实际发射事件或同包空口证据。此处不能推出空口头长、MIC 或控制器完成。
+- 309 原生 135 个描述符，130 个状态错误，掩码签名 0x8001 / 0x8010 /
+  0x8008 分别 84 / 44 / 2。仅有的 5 个状态有效项，RXPD 原长与原厂唯一
+  长度查询返回均为零。5 次 no_content，forwarded / unowned / ambiguous 均 0，
+  RX_CUSTODY 绑定和解绑各 1，队列准入 0。未发现这 5 项有非零正文被
+  分派、拆头或应用层丢掉的证据。错误项的正文未知。前四个错误位于事件
+  1、4、5、6，不能从四行和总数推出本轮连续异常起点，不能沿用上轮事件 9。
+  309 首个 320 B 装载仍在事件 13。无有效接收 1002116 µs 后超时 -8。
+- 方格四次样本全局额度均 16，ICB entries 全 0。首次尚未绑定，后三次为
+  同一成员、同一代次，父授权已失效，in_flight=0、stopping=0。
+  没有匹配首个 ICB；未取得最终 quiet 计数。不能外推到末次快照之后。
+  成员 UP/DOWN 各 1，host_clear=0，未观察 RX 路径移除，无 STOP 响应，
+  RELEASE 与组清退未证。旧镜像在 peer_local_audio.c 中先判断 current，
+  父失效时在 sdu_stop 前返回；peer_configure.c 失败出口未进入正常撤路。
+- 309 的 END 是故障中间快照，TX 尚占 1、credit 1。后续 TX_LEDGER 下交、
+  装载、返回、收集均 98，free 2；REARM_RETIRED 恢复 2 credit，TX/RX 池均 0，
+  SERVICE_CHANNEL_FAULT_RETIRED 显示 native_retired=1、TXPD 与 buffer 均 0。
+  属于本地故障回收。TX_STARTUP 和最后驻留样本 -14 仍为 UNCONFIRMED。
+  正常双端 STOP/RELEASE 与所有资源回收未通过。采集后两端探针和串口无占用。
+
+**离线复核。** 首份 independent.json 退出 2，因为控制工具按媒体布尔量选择了
+旧 ACPU 版本信息。verify-code-info.py 对三组签名原件 [0x100,0x148)、
+整区回读、首启和末次实读独立比对（code-info.log）。新 ACPU 摘要 322b7035…，
+旧 2f04beb3…，bmic 仍为 6b4fec7c…。按镜像逐一固定，禁止交叉。新重放
+control-replay.json 退出 1，media-replay.json 退出 1，first-handoff.json
+仅本地下交退出 0。旧轮两份失败结果逐字节不变。复核命令见工具 README，
+原始 review.sh 对应 43cb472e 的冻结工具。RF 未执行，CRC 解码与同包关联
+均 0，标准 0x0022、B4、自动选参和 M0～M5 验收仍开放。
+
+原始目录 247 项核验通过。evidence.sha256 摘要为
+`d2d5b8de357bb3603b102db028848750404cf210ffdecfce9ec88e8190a7d5af`。

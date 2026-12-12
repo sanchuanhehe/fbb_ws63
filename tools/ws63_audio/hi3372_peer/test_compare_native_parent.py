@@ -23,6 +23,21 @@ from service_config_evidence import codec, metadata, qos
 
 
 class TestInstall(unittest.TestCase):
+    def test_media_witness_is_specific_to_application_and_core(self):
+        from compare_native_parent import guarded_code_info_matches as matches
+        from observe_3372 import HOST_ICB_SIGNED, HOST_MEDIA_SIGNED, HOST_GUARD_SIGNED
+        current = '322b7035eefce1c9fae12ca54b911df77702acc2cbf7ab9ad8f64f4a0b3ec7a8'
+        bt = '6b4fec7cecd0a5ff132414ea29d521d9792956614b0bd6ef520afd0dce17bc5e'
+        self.assertTrue(matches(HOST_ICB_SIGNED, 'acpu', current))
+        for image in (HOST_GUARD_SIGNED, HOST_MEDIA_SIGNED):
+            self.assertFalse(matches(image, 'acpu', current))
+        for image in (HOST_GUARD_SIGNED, HOST_MEDIA_SIGNED, HOST_ICB_SIGNED):
+            self.assertTrue(matches(image, 'bt', bt))
+            self.assertFalse(matches(image, 'bt', current))
+            self.assertFalse(matches(image, 'acpu', bt))
+        self.assertFalse(matches('unknown', 'bt', bt))
+
+
     def test_normal_boot_does_not_claim_peer_phase(self):
         sample = b'BOOT_SAMPLE_%d=DMSTATUS 0x000c0c82 authenticated 1 allrunning 1 allhalted 0 M_CLKEN2 0x7\n'
         stage = b'PEER_STAGE_OK=boot\n'

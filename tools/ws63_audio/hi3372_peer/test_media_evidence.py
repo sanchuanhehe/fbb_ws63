@@ -95,6 +95,49 @@ class NativeMedia(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.boundary(raw,ap,ap)
 
+    def test_icb_ledger_separates_zero_entry_from_quiet(self):
+        raw,ap=self.exit_fixture()
+        fg=dict(ap,bound=1,available={'icb':False})
+        for i in (1,2,3):
+            struct.pack_into('<II',raw,32+128*i+52,ap['generation'],ap['member'])
+        trace=m.boundary(raw,ap,fg)
+        summary=m.icb_accounting(trace,fg,None)
+        self.assertTrue(summary['consistent'])
+        self.assertIsNone(summary['terminal_settled'])
+        self.assertEqual(summary['last_matched'],0)
+        self.assertFalse(summary['first_match'])
+        # When first match occurs after the last sample, it is still
+        # correlated with this binding, not a counted application delivery.
+        first=m.icb(struct.pack('<IIH14x',9,2,162))
+        fg.update(available={'icb':True},icb=dict.fromkeys(m.ICB_FIELDS.split(),0))
+        self.assertFalse(m.icb_accounting(trace,fg,first)['consistent'])
+        fg['icb']['stopping']=1
+        self.assertTrue(m.icb_accounting(trace,fg,first)['consistent'])
+        self.assertFalse(m.icb_accounting(trace,fg,None)['consistent'])
+        for change in ({'generation':8},{'prefix':'a100'},{'bytes':1}):
+            self.assertFalse(m.icb_accounting(trace,fg,dict(first,**change))['consistent'])
+
+    def test_icb_ledger_rejects_disappearing_binding_and_counts(self):
+        raw,ap=self.exit_fixture()
+        fg=dict(ap,bound=1,available={'icb':False})
+        for i in (1,2):
+            struct.pack_into('<II',raw,32+128*i+52,9,162)
+        self.assertFalse(m.icb_accounting(m.boundary(raw,ap,fg),fg,None)['consistent'])
+        struct.pack_into('<II',raw,32+128*3+52,9,162)
+        trace=m.boundary(raw,ap,fg)
+        row=trace['samples']['peer_stop_exit']
+        row.update(entries=1,matched=1)
+        first=m.icb(struct.pack('<IIH14x',9,2,162))
+        self.assertFalse(m.icb_accounting(trace,fg,first)['consistent'])
+        row['in_flight']=1
+        self.assertTrue(m.icb_accounting(trace,fg,first)['consistent'])
+        row['in_flight']=0
+        row['counts']['short_header']=1
+        self.assertTrue(m.icb_accounting(trace,fg,first)['consistent'])
+        self.assertFalse(m.icb_accounting(trace,fg,None)['consistent'])
+        row['counts']['delivered']=1
+        self.assertFalse(m.icb_accounting(trace,fg,first)['consistent'])
+
     def test_absent_is_not_zero(self):
         for decode,n in ((m.methods,84),(m.request,128),(m.media,960),(m.icb,24)):
             self.assertIsNone(decode(bytes(n)))
