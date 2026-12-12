@@ -600,9 +600,18 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
     if(n && p) {
         if(p[0]==AUDIO_AS_CONFIGURE && channel.bound)return 12;
         if(p[0]==AUDIO_AS_OPEN && (!channel.media_enabled || channel.role!=1))return 12;
-        if(p[0]==AUDIO_AS_START && (!channel.media_enabled || !channel.ready ||
-           owner.associated!=3 || owner.streaming || peer.pending ||
-           n!=3 || p[1]!=1 || p[2]!=2))return 12;
+        if(p[0]==AUDIO_AS_START) {
+            if(command || !channel.media_enabled || !channel.bound || channel.role!=1 ||
+               channel.generation!=owner.generation || owner.streaming || peer.pending ||
+               peer.failed || deferred.active || follow.epoch || n!=3 || p[1]!=1 || p[2]!=2)return 12;
+            /* T/XS 30003 §8.2.5, method 1. The configured sink can be
+             * addressed while OPEN is still in flight. The owner encodes
+             * AS cannot-execute for an unassociated AP, without queueing
+             * START or borrowing a deferred response across OPEN. */
+            if(!(owner.associated&2u) && owner.ap[1].present==AUDIO_AS_CONFIGURED)
+                return audio_as_owner_method(&owner,owner.generation,handle,command,p,n,reply,length);
+            if(!channel.ready || owner.associated!=3)return 12;
+        }
         if(p[0]==AUDIO_AS_STOP && (owner.streaming!=3 || peer.pending ||
            n!=4 || p[1]!=2 || !((p[2]==1 && p[3]==2) || (p[2]==2 && p[3]==1))))return 12;
         if(p[0]==AUDIO_AS_RELEASE && (owner.streaming || peer.pending))return 12;

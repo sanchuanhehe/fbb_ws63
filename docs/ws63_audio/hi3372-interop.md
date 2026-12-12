@@ -3745,3 +3745,41 @@ readback.cfg、openocd.log、command.json、0x*.txt 与 independent.json 分别�
   的差异。入口已到而未进入正常 START，优先修复早到的响应层次。
 * **验证边界。** 复现见 tools/ws63_audio/hi3372_peer/README.md 的 retained_start.py，
   7 项测试通过。证据一致性与协议成功分开计，原版实板仍为 1/1 FAIL。
+
+### 309 早到传输请求的响应层级
+
+**标准。** 本机 T/XS 30003 V1.1.0 §8.2.4、§8.2.5 方式一和 7.1.3 结果码表。
+文本 service-wire-milestone/standard-30003.txt SHA-256
+2ea583928eb50ab961a02dcbd3ce025e348efc750104f974bcf9ccdd51810c58。
+未关联访问点应在音频流控制响应中返回不可执行。表中有明确的 0x0C 行，随后
+RFU 起点也写 0x0C，沿用当前协议栈按单独列出的结果码编码。OPEN 受理后仍需
+原厂成员建立与通道关联。方格收到 OPEN 回复才会创建成员。
+
+**修复与主机复现。** 在 WS63_AUDIO_QUERY_MEDIA 受保护的单对单入口，用同一条
+13 03 11 00 03 01 02 运行真实 SSAP 与 AS owner。旧入口把 12 作为方法错误
+返回，编码 01 00 13 11 00 0c。现在同代次已配置、未关联的 AP2 走现有 owner
+产生 14 03 03 01 02 0c。仅返回该次拒绝，未排队、未预留异步令牌、未启动。
+关联完成后须另有真实 START，成功路径保留原异步确认。输入错误、并行请求、
+安全、期限、失联及生命周期门槛保持。未观测到旧板实际发出的响应字节。
+
+**验证。** 证据目录 hi3372-start-result-309-20261213。before-wire.log 保留旧码。
+after.log 为沙箱 ptrace 下的 LeakSanitizer 环境失败，主机同一构建启用 ASan、
+UBSan 和泄漏检查，host.log 10 项、other.log 12 项通过。主机复现命令如下。
+
+```sh
+src=src/application/ws63/ws63_audio
+w=$(mktemp -d)
+CC=/usr/bin/clang cmake -S "$src" -B "$w" -G Ninja -DAUDIO_SANITIZERS=ON
+cmake --build "$w" -j 5 --target test_query_media test_query_rx_boundary test_ssap test_ssap_events test_native_ssap test_service_owner test_service_session test_service_channel_owner test_service_channel test_service_channel_lead20 test_session_channel
+ctest --test-dir "$w" -R '^(query_media_.*|ssap_.*|native_ssap_.*|audio_service_owner_transactions|audio_service_session_completion_isolation|audio_service_channel_request_ownership|native_service_channel_consumer|native_service_channel_lead20|configured_session_native_consumer)$' --output-on-failure
+```
+
+**SDK。** 基于 6633ed1e0 和 source.patch，见 build.sh，在新输出名下重建。
+build-fangge-media-309-start-result-20261213 的 29 项 query-responder 链接检查通过。
+linked-method.asm 保留早到响应与正常异步入口。未烧录，未新增板测。
+
+| 文件 | SHA-256 |
+|---|---|
+| ELF | 32e479fb1477c1f544050170099a67c577075d09a8d2efbca3f6e9f3732a7ff9 |
+| 签名应用 | 20af294093b3dd49a847c5d0eeff63384297a188731b6a7b2a6352929452394f |
+| FWPKG | fd1a8391ec4a38d2b421f9946a5cf8e3567bdf0a42f6b4db16512fa364d10a00 |

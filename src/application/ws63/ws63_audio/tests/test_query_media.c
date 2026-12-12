@@ -2,6 +2,7 @@
  * Catalog, reverse transport, security and native radio are the boundaries of
  * this model. The synthetic indication below exercises the channel owner only.
  * It does not test vendor OPEN translation, encryption or either board. */
+#include <stdio.h>
 #include "audio_service_catalog.h"
 #include "audio_service_properties.h"
 #include "audio_internal.h"
@@ -90,6 +91,30 @@ static void pump(void)
     assert(r==AUDIO_OK || r==AUDIO_E_BUSY);
 }
 
+/* PARKED retained ingress, complete SSAP method. A refusal must finish this
+ * transaction without reserving the token needed by a later real START. */
+static void start_before_association(void)
+{
+    const uint8_t request[]={0x13,3,17,0,3,1,2};
+    const uint8_t refused[]={0x14,3,3,1,2,0x0c};
+    const unsigned before=wire_responses;
+    const uint32_t epoch=owner.operation_epoch,serial=server.response_serial;
+    const int queued=owner.queued,inflight=owner.inflight;
+    assert(!owner.associated && !channel.ready && !deferred.active);
+    assert(audio_ssap_receive(&server,owner.generation,request,sizeof(request))==AUDIO_OK);
+    assert(audio_ssap_poll(&server,now/1000u)==AUDIO_OK);
+    assert(wire_responses==before+1 && wire_length==sizeof(refused));
+    if(memcmp(wire_response,refused,sizeof(refused))) {
+        for(unsigned i=0;i<wire_length;i++)fprintf(stderr,"%02x",wire_response[i]);
+        fputc('\n',stderr);
+        assert(0 && "expected SSAP method response with AS result 0x0c");
+    }
+    assert(!server.peer_pending && !server.tx_count && server.response_serial==serial);
+    assert(!deferred.active && owner.operation_epoch==epoch);
+    assert(owner.queued==queued && owner.inflight==inflight && !owner.streaming);
+    assert(!peer.pending && !transport_calls && !channel.receiving && !started);
+}
+
 static void configure_pair(int fail_reservation)
 {
     audio_ssap_ops ops={.in_task=server_task,.send=server_send,.access=server_access,
@@ -143,6 +168,7 @@ static void configure_pair(int fail_reservation)
     assert(response_sent==1 && !deferred.active && final_length==4);
     assert(!memcmp(final_response,(const uint8_t[]){AUDIO_AS_CONFIGURE,1,2,0},4));
     server_flush();
+    start_before_association();
     n=sizeof(reply);
     assert(!audio_service_session_method(17,0,open,sizeof(open),reply,&n));
     assert(n==6 && owner.queued && !reply[3] && !reply[5] && !owner.associated);
@@ -152,8 +178,16 @@ static void configure_pair(int fail_reservation)
     assert(audio_service_session_channel_event(1,WS63_LLCP_RX,AUDIO_IOB_ESTABLISH,&proposal,AUDIO_OK)==AUDIO_OK);
     pump();
     assert(!channel.ready && !owner.associated && !transport_calls);
+    start_before_association();
+    const uint8_t start[]={3,1,2};
     n=sizeof(reply);
-    assert(audio_service_session_method(17,0,(const uint8_t[]){3,1,2},3,reply,&n)==12);
+    assert(audio_service_session_method(17,1,start,sizeof(start),reply,&n)==12);
+    assert(audio_service_session_method(17,0,start,2,reply,&n)==12);
+    assert(audio_service_session_method(17,0,(const uint8_t[]){3,1,1},3,reply,&n)==12);
+    assert(audio_service_session_method(18,0,start,sizeof(start),reply,&n)!=0);
+    n=3;
+    assert(audio_service_session_method(17,0,start,sizeof(start),reply,&n)!=0);
+    assert(!deferred.active && !owner.streaming && !transport_calls);
     observed=1;pump();
     assert(audio_get_state(core)==AUDIO_READY && channel.ready && owner.associated==3 && !transport_calls);
 }
