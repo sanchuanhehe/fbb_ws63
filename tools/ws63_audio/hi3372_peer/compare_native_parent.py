@@ -18,7 +18,7 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          NATIVE_INCOMING_B2_IMAGES, NATIVE_INCOMING_RESPONSE_SIGNED, VENDOR_B0_TRACE_PAIRS,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
                          STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
-                         STOCK_PEER_SCHEDULE_IMAGES, LOCAL_UPDATE_SIGNED, HOST_GUARD_SIGNED, HOST_MEDIA_SIGNED, HOST_PATH_IMAGES,
+                         STOCK_PEER_SCHEDULE_IMAGES, LOCAL_UPDATE_SIGNED, HOST_GUARD_SIGNED, HOST_MEDIA_IMAGES, HOST_PATH_IMAGES,
                          INSTALL_PAIRS, check_install_pair, host_path_record,
                          stock_offset_timeout_retired, native_peer_schedule_record,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
@@ -1772,7 +1772,7 @@ def review(trial):
     pair = (plan.get('ws63_signed'),plan.get('ws63_package'))
     check_install_pair(signed, pair, plan)
     with_install = pair in INSTALL_PAIRS
-    query_media = signed == HOST_MEDIA_SIGNED
+    query_media = signed in HOST_MEDIA_IMAGES
     guarded = signed == HOST_GUARD_SIGNED or query_media
     open_trial = signed in NATIVE_OPEN_IMAGES
     with_controller = signed in CONTROLLER_IMAGES

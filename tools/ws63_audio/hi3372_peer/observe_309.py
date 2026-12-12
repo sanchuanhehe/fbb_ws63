@@ -9,7 +9,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control_campaign import held_reset_boundary, reset_command
-from coupler_rf import (FANGGE_VENDOR_MEDIA_PAIR, peer_announcer_identity,
+from coupler_rf import (FANGGE_VENDOR_MEDIA_PAIRS, peer_announcer_identity,
                         peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
 from runtime_image import ap1_read_command
@@ -28,7 +28,7 @@ def receipt(path, record):
 
 def capture_policy(pair):
     """Only retired endpoint evidence can quantify the follower's actual source activity."""
-    if pair == FANGGE_VENDOR_MEDIA_PAIR:
+    if pair in FANGGE_VENDOR_MEDIA_PAIRS:
         return dict(source_seconds=None, window_seconds=30, query_media=True, nominal_source_ms=3000)
     return dict(source_seconds=0, window_seconds=30)
 
@@ -38,7 +38,7 @@ def verified_announcer(trial):
     flash = json.loads((trial / "flash309/metadata.json").read_text())
     pair = (flash['image_sha256'], flash['package_sha256'])
     identity = peer_announcer_identity(*pair)
-    if pair == FANGGE_VENDOR_MEDIA_PAIR and flash.get('candidate_and_package_contract') != identity:
+    if pair in FANGGE_VENDOR_MEDIA_PAIRS and flash.get('candidate_and_package_contract') != identity:
         raise ValueError("media follower receipt does not match its frozen image and package")
     length = before["signed_image_length"]
     begin, end = peer_announcer_interval(length)

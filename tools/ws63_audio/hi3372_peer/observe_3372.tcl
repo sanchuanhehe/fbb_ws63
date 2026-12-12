@@ -13,6 +13,13 @@ proc verify_code_info {name address} {
     if {$actual ne $reference} {error "live $name code information differs"}
 }
 
+# The ICB media candidate uses only a normal boot and a bounded, post-window
+# readout. Reject an accidental trace request before issuing any reset.
+if {$::env(PEER_LAYOUT) eq "stock-native-media-icb" &&
+    (($::env(PEER_STAGE) ne "boot" && $::env(PEER_STAGE) ne "retired") ||
+     ([info exists ::env(PEER_BCPU_STATUS_WINDOW)] && $::env(PEER_BCPU_STATUS_WINDOW) ne "0"))} {
+    error "ICB media requires normal boot and post-window readout only"
+}
 init
 set before [hi3372_mcpu_status]
 echo "BEFORE=$before"
@@ -270,37 +277,43 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
             dump_image [file join $::env(READOUT) native-controller.bin] 0x600085ac 396
             dump_image [file join $::env(READOUT) native-open.bin] 0x60007ba0 100
             dump_image [file join $::env(READOUT) native-member.bin] 0x60006d54 68
-        } elseif {$::env(PEER_LAYOUT) eq "stock-native-media"} {
+        } elseif {$::env(PEER_LAYOUT) in {"stock-native-media" "stock-native-media-icb"}} {
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100
-            # Matched against 5de888cd bmic. Read only after the bounded window.
-            foreach {file address length} {
-                acb-offset         0x60006f3c 116
-                peer-schedule      0x60008444 256
-                native-member-hci  0x6000b8b8 516
-                discovery          0x6000ff98 2252
-                connection         0x600071dc 96
-                services           0x6000668c 144
-                capabilities       0x60006ec4 96
-                peer-cache         0x60010af8 1732
-                configuration      0x6000612c 124
-                source-identity    0x60005dd0 92
-                sink-configuration 0x60007100 84
-                native-parent      0x60007f58 44
-                native-group       0x60005c6c 68
-                native-controller  0x6000866c 396
-                native-open        0x60007ef4 100
-                native-member      0x60006900 68
-                host-paths         0x60007b18 260
-                control            0x60006800 100
-                ap-read            0x6000a468 340
-                media-control      0x60006c48 128
-                media-methods      0x60008574 84
-                local-audio        0x60005c38 52
-                media              0x6000b3d8 960
-                first-icb          0x60006f24 24
+            # ELF 5de888cd and 6dc746f7 respectively. Neither layout uses live breakpoints.
+            set icb [expr {$::env(PEER_LAYOUT) eq "stock-native-media-icb"}]
+            foreach {file original_address icb_address length} {
+                acb-offset         0x60006f3c 0x60006f54 116
+                peer-schedule      0x60008444 0x6000845c 256
+                native-member-hci  0x6000b8b8 0x6000ba60 516
+                discovery          0x6000ff98 0x60010378 2252
+                connection         0x600071dc 0x600071f4 96
+                services           0x6000668c 0x60006678 144
+                capabilities       0x60006ec4 0x60006edc 96
+                peer-cache         0x60010af8 0x60010ed8 1732
+                configuration      0x6000612c 0x6000612c 124
+                source-identity    0x60005dd0 0x60005dd0 92
+                sink-configuration 0x60007100 0x60007118 84
+                native-parent      0x60007f58 0x60007f70 44
+                native-group       0x60005c6c 0x60005c6c 68
+                native-controller  0x6000866c 0x60008684 396
+                native-open        0x60007ef4 0x60007f0c 100
+                native-member      0x60006900 0x60006620 68
+                host-paths         0x60007b18 0x600078fc 260
+                control            0x60006800 0x600067ec 100
+                ap-read            0x6000a468 0x6000a480 340
+                media-control      0x60006c48 0x60006bf0 128
+                media-methods      0x60008574 0x6000858c 84
+                local-audio        0x60005c38 0x60005a6c 52
+                media              0x6000b3d8 0x6000ad38 960
+                first-icb          0x60006f24 0x60006f3c 24
             } {
+                set address [expr {$icb ? $icb_address : $original_address}]
                 dump_image [file join $::env(READOUT) "$file.bin"] $address $length
+            }
+            if {$icb} {
+                dump_image [file join $::env(READOUT) media-boundary.bin] 0x6000e8c0 544
+                dump_image [file join $::env(READOUT) first-tx-icb.bin] 0x6000b7b0 400
             }
         } elseif {$::env(PEER_LAYOUT) in {"stock-host-paths" "stock-host-guard"}} {
             verify_code_info acpu 0x7002d100

@@ -10,6 +10,34 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def test_icb_pair_requires_each_record_and_pinned_readback(self):
+        from compare_services import vendor_capture_pair_matches
+        release, elf, pair, ws_elf = o.MEDIA_PROFILES[o.HOST_ICB_SIGNED]
+        plan = dict(signed=release.signed, elf=elf, controller=o.HI3372_CONTROLLER_PIN,
+            ws63_elf=ws_elf, ws63_signed=pair[0], ws63_package=pair[1], rounds=1, retry=0,
+            source_seconds=None, nominal_source_ms=3000, rf_samples=0, capture_seconds=30,
+            bcpu_status_window=False, host_paths=True, host_path_version=2, vendor_install=True,
+            stock_bandwidth=1, query_media=True, flash_backup_sha=o.HOST_MEDIA_RELEASE.full,
+            fangge_after=release.full, vendor_schedule=False, flash_range=[0x2d000,0x151000],
+            ws63_flash_range=[0x230000,0x3c2000], ws63_address='026300000309', opcode='0x2811',
+            allocation=1, media_boundary=True, first_tx_icb=True, role_order='FangGe G / WS63 23121309 T',
+            restore_309='7ae4d9013f38f36faa0e5f24d9dbc41cacb7e4c943bc53f3ccc194916ed55432',
+            readback_309_expected='6102ccf3eee0758f66347520fe63cb696548367334c34d7b09ef4b89e61829aa')
+        o.check_install_pair(release.signed,pair,plan)
+        for key in plan:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                o.check_install_pair(release.signed,pair,dict(plan,**{key:1 if type(plan[key]) is bool else 'wrong'}))
+        for signed, wrong in ((o.HOST_MEDIA_SIGNED,pair), (release.signed,o.FANGGE_VENDOR_MEDIA_PAIR)):
+            self.assertFalse(vendor_capture_pair_matches(signed,wrong))
+            with self.assertRaises(ValueError):
+                o.check_install_pair(signed,wrong,plan)
+        self.assertTrue(vendor_capture_pair_matches(release.signed,pair))
+        for name,size in (('media-boundary',544),('first-tx-icb',400)):
+            decoder = dict(o.records_for(release.layout))[name]
+            self.assertFalse(decoder(bytes(size))['initialized'])
+            with self.assertRaises(ValueError):
+                decoder(bytes(size-1))
+
     def test_media_pair_requires_reciprocal_profile_and_bounded_records(self):
         item = o.HOST_MEDIA_RELEASE
         pair = o.FANGGE_VENDOR_MEDIA_PAIR
@@ -58,7 +86,7 @@ class NativeConnectionWindow(unittest.TestCase):
         for layout in o.HOST_PATH_LAYOUTS:
             version = 1 if layout == o.HOST_PATH_LAYOUT else 2
             records = dict(o.records_for(layout))
-            self.assertEqual(len(records), 24 if layout == o.HOST_MEDIA_LAYOUT else 17)
+            self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)

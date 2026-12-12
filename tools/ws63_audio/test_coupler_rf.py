@@ -14,11 +14,14 @@ import periodic_native_snapshot as snapshots
 
 class CouplerScope(unittest.TestCase):
     def test_media_window_does_not_measure_the_pcm_source(self):
-        self.assertEqual(capture_policy(c.FANGGE_VENDOR_MEDIA_PAIR),
-                         dict(source_seconds=None, window_seconds=30, query_media=True, nominal_source_ms=3000))
+        for pair in (c.FANGGE_VENDOR_MEDIA_PAIR, c.FANGGE_VENDOR_MEDIA_ICB_PAIR):
+            self.assertEqual(capture_policy(pair),
+                             dict(source_seconds=None, window_seconds=30, query_media=True, nominal_source_ms=3000))
         self.assertEqual(capture_policy(c.FANGGE_VENDOR_GUARD_PAIR), dict(source_seconds=0, window_seconds=30))
         # The media candidate grows across the last four previously untouched sectors.
         self.assertEqual(c.peer_announcer_interval(1643392), (0x230000, 0x3c2000))
+        # RX_LENGTH fills more of the last sector but does not grow the write scope.
+        self.assertEqual(c.peer_announcer_interval(1644736), (0x230000, 0x3c2000))
 
     def test_peer_observer_checks_actual_xip_content_and_flash_scope(self):
         image, package = b'PCM discovery fixture', b'test package'
@@ -40,6 +43,12 @@ class CouplerScope(unittest.TestCase):
                 (trial / 'readback309/application.bin').write_bytes(data)
                 return verified_announcer(trial)
             self.assertEqual(verify(flash, before, full)['readback_sha256'], before['sha256_read'])
+            # Equal erase spans do not make media contracts interchangeable.
+            with patch('hi3372_peer.observe_309.FANGGE_VENDOR_MEDIA_PAIRS', (pair,)):
+                self.assertEqual(verify(flash, before, full)['verified_scope'], before['scope'])
+                for other in (None, *(c.peer_announcer_identity(*p) for p in c.FANGGE_VENDOR_MEDIA_PAIRS)):
+                    with self.assertRaises(ValueError):
+                        verify(dict(flash, candidate_and_package_contract=other), before, full)
             for change in (dict(serial='23121305'), dict(peer_announcer=False), dict(coupler_rf=True),
                            dict(application_end=c.BEGIN+8192), dict(terminal=False), dict(reset_exit=1),
                            dict(package_sha256='bad')):
@@ -124,7 +133,10 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('first-map guard', c.peer_announcer_identity(*install))
         self.assertIn('first failure trace', c.peer_announcer_identity(*guard))
         self.assertIn('320B/10ms PCM follower', c.peer_announcer_identity(*media))
-        for image, package in (install, guard, media):
+        media_icb = c.FANGGE_VENDOR_MEDIA_ICB_PAIR
+        self.assertIn('RX_LENGTH', c.peer_announcer_identity(*media_icb))
+        self.assertNotEqual(c.peer_announcer_identity(*media_icb), c.peer_announcer_identity(*media))
+        for image, package in (install, guard, media, media_icb):
             self.assertNotIn(image, c.CANDIDATE_PACKAGES)
             self.assertNotIn(image, c.REPAIRED_PACKAGES)
         with self.assertRaises(ValueError):
@@ -142,7 +154,7 @@ class CouplerScope(unittest.TestCase):
         feature = c.FANGGE_NATIVE_OPEN_FEATURE_PAIR
         self.assertIn('feature RX trace', c.peer_announcer_identity(*feature))
         pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group, native_open, open_ingress, vendor_ingress, precursor, context, radio, reverse,
-                 pair_owner, pre_bind, fresh, feature, install, guard, media, radio_2m, radio_crc)
+                 pair_owner, pre_bind, fresh, feature, install, guard, media, media_icb, radio_2m, radio_crc)
         for image, expected in pairs:
             for _, package in pairs:
                 if expected != package:

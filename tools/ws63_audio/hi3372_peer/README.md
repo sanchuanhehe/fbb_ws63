@@ -1006,3 +1006,24 @@ python3 "$p/media_evidence.py" --first-tx "$SNAPSHOT"
 真实成员关联、非中断有效时刻、长度、逐字节斜坡、序号、受理位图和传输返回零。
 保留其他返回码和不完整首包，不选择后续成功包。仅 `--boundary-only` 仍可复核
 旧版四槽记录。两个入口均不代替固件身份、Controller、空口或退场验收。
+
+### 方格 G / 309 T 首个 ICB 与 RX 长度取证
+
+`stock-native-media-icb` 与旧 `stock-native-media` 保留独立 ELF、整区前像、
+配对固件及快照布局。新布局为 26 项，在启动和退场各采一次，不能混用地址。
+部署仍走上述签名 loader 和 309 工具，会复位和写入应用区。新方格窗口与上
+一版相同，必须提供上一版完整回读，另行复核末五扇区，保留签名后尾部。
+`plan.json` 及两板原始回执、UART、快照必须来自同一目录。
+
+以下为离线命令，使用 Python 3 和本工具原有依赖，在仓库根运行，不接触设备。
+`--first-tx` 只验证本地首个 0xa4 下交与退出记录，不能证明真实发射或远端回调。
+整轮需同时查看控制、两端媒体明细及资源状态，任意缺证保留未通过。
+
+```sh
+P=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$P
+T=artifacts/ws63-audio/hi3372-media-icb-pair-20261213
+python3 "$P/compare_native_parent.py" "$T"
+python3 "$P/media_evidence.py" "$T"
+python3 "$P/media_evidence.py" --first-tx "$T/observed-3372"
+```

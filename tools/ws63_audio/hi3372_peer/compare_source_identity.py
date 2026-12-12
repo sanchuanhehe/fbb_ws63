@@ -6,7 +6,7 @@ import struct
 
 from compare_configuration import review as review_configuration
 from compare_services import sha, summarize, ws63_events
-from observe_3372 import HOST_MEDIA_SIGNED, SOURCE_SIGNED, source_record
+from observe_3372 import HOST_MEDIA_IMAGES, SOURCE_SIGNED, source_record
 
 
 def control_identity(control, ap_read, publisher):
@@ -114,7 +114,7 @@ def reciprocal_read(uart, link, remote, publisher, *, control=None):
 
 def review(trial, expected_image=SOURCE_SIGNED):
     plan = json.loads((trial/'plan.json').read_text())
-    media = expected_image == HOST_MEDIA_SIGNED
+    media = expected_image in HOST_MEDIA_IMAGES
     source_seconds = None if media else 0
     if ((plan['rounds'], plan['source_seconds'], plan['rf_samples'], plan['signed']) != (1, source_seconds, 0, expected_image)
             or media and plan.get('nominal_source_ms') != 3000):

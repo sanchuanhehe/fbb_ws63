@@ -6,7 +6,7 @@ from pathlib import Path
 from compare_capabilities import review as review_capabilities
 from compare_services import sha, ws63_events
 from compare_source_identity import review as review_source
-from observe_3372 import DUPLEX_SIGNED, HOST_MEDIA_SIGNED, NATIVE_OPEN_IMAGES, sink_configuration_record
+from observe_3372 import DUPLEX_SIGNED, HOST_MEDIA_IMAGES, NATIVE_OPEN_IMAGES, sink_configuration_record
 
 
 def vendor_b0_control_tail(row):
@@ -110,7 +110,7 @@ def review(trial, expected_image=DUPLEX_SIGNED, *, b0_probe=False, release_only=
     outcome = compare_sink_reply(raw_uart, station, sink, source['publisher']['media'],
                                  open_trial=expected_image in NATIVE_OPEN_IMAGES,
                                  b0_probe=b0_probe, release_only=release_only,
-                                 query_media=expected_image == HOST_MEDIA_SIGNED)
+                                 query_media=expected_image in HOST_MEDIA_IMAGES)
     retirement = retire_control(raw_uart, station, link)
     return dict(result, outcome=outcome, retirement=retirement,
                 confirmed=outcome=='duplex_configuration_confirmed' and retirement['confirmed'])

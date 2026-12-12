@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import struct
 
-from observe_3372 import (HOST_MEDIA_LAYOUT, HOST_MEDIA_SIGNED, FANGGE_VENDOR_MEDIA_PAIR,
+from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED,
                           check_install_pair, read_objects, native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -350,20 +350,24 @@ def follower_checks(rows):
 def review(trial):
     root = Path(trial).resolve()
     plan = json.loads((root/'plan.json').read_text())
-    check_install_pair(HOST_MEDIA_SIGNED,FANGGE_VENDOR_MEDIA_PAIR,plan)
+    signed = plan['signed']
+    if signed not in MEDIA_PROFILES:
+        raise ValueError('unknown media image')
+    release, _, pair, _ = MEDIA_PROFILES[signed]
+    check_install_pair(signed,pair,plan)
     d = root/'observed-3372'
     g = json.loads((d/'result.json').read_text())
     t = json.loads((root/'observe/result.json').read_text())
     uart = (root/'observe/23121309.uart.bin').read_bytes()
     meta = verified_announcer(root)
-    if (g['hi3372_signed_sha256'] != HOST_MEDIA_SIGNED or meta!=g['paired_ws63'] or
+    if (g['hi3372_signed_sha256'] != signed or meta!=g['paired_ws63'] or
         any(t.get(k)!=v for k,v in meta.items()) or t['serial']!='23121309' or
         g.get('snapshot_exit')!=0 or t.get('query_media') is not True or
         t.get('nominal_source_ms')!=3000 or t.get('window_seconds')!=30 or
         not (0 <= t['reset_boundary']['offset'] < len(uart)) or
         meta['image']!=plan['ws63_signed'] or meta['package_sha256']!=plan['ws63_package'] or
         t['uart_sha256']!=hashlib.sha256(uart).hexdigest() or t['boot_count']!=1 or
-        any(g.get(k)!=v for k,v in read_objects(d,HOST_MEDIA_LAYOUT).items())):
+        any(g.get(k)!=v for k,v in read_objects(d,release.layout).items())):
         raise ValueError('crossed image, window or record hash')
     def read(name):
         return (d/(name+'.bin')).read_bytes()
@@ -404,7 +408,16 @@ def review(trial):
                                        ('initial_credit','stop_credit','final_credit')) and
                                        fg['initial_credit']==fg['stop_credit']==fg['final_credit']>0))
     peer = follower_checks(ws)
-    return dict(scope='independent local clocks and endpoint checks, also require separate control and retirement replay',
+    extra = {}
+    if signed == HOST_ICB_SIGNED:
+        trace = boundary(read('media-boundary'),ap,fg) if fg and any(read('media-boundary')) else None
+        tx = first_tx_icb(read('first-tx-icb'),paths)
+        checks['exit_samples'] = bool(trace and trace['complete'])
+        checks['first_tx_handoff'] = bool(trace and tx_handoff(tx,trace['identity'],fg))
+        peer['rx_boundary'] = ws.get('boundary_accounted') is True
+        peer['rx_length'] = ws.get('length_accounted') is True
+        extra = dict(boundary=trace,first_tx_icb=tx)
+    return dict(**extra,scope='independent local clocks and endpoint checks, also require separate control and retirement replay',
                 fangge_checks=checks, ws63_checks=peer,
                 first_unproven=next((k for k,v in checks.items() if not v),None),
                 local_ap=ap,methods=cmd,reverse=rev,icb=icb(read('first-icb')),fangge=fg,ws63=ws,

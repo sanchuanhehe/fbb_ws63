@@ -163,6 +163,11 @@ FANGGE_VENDOR_MEDIA_PAIR = (
     'e971340c7878de342e0dc6d72b93014685f4044cdc8def66b97568905ca8b264',
     '82173c8f1b78aff52e1b18e1eee840a644fded7b52a9507b3a9a5d51a8a6f2b4',
 )
+FANGGE_VENDOR_MEDIA_ICB_PAIR = (
+    '27312022e33808f403fb6a3228d6a61d524e364739805877d8094e78112b96e3',
+    'eb65a37a9870e37b961bf441b25a6b6c6bdf146655b14ae850d0109785e2b749',
+)
+FANGGE_VENDOR_MEDIA_PAIRS = (FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR)
 FANGGE_VENDOR_CRC_PAIR = (
     '296ab6ec8b5031817fe410c4dfc8aff6efe99f2f8af051399ba900ddad495fbd',
     '6ff2a70a0fa2bf8a433f62a0cfee12920491de3d6008b62a31e15274f81bbe31',
@@ -220,6 +225,8 @@ def peer_announcer_identity(signed_sha256, package_sha256):
         return 'FangGe protected 309 T bmic B0/B2 empty ISO installation with first-map guard and first failure trace'
     if pair == FANGGE_VENDOR_MEDIA_PAIR:
         return 'FangGe protected 309 T bmic B0/B2 reciprocal control and 320B/10ms PCM follower'
+    if pair == FANGGE_VENDOR_MEDIA_ICB_PAIR:
+        return 'FangGe protected 309 T bmic 320B/10ms PCM follower with RX_BOUNDARY and RX_LENGTH'
     if pair == FANGGE_VENDOR_CRC_PAIR:
         return 'FangGe protected 309 T with conditional B0/B2 CRC readout'
     if pair == FANGGE_VENDOR_B0_REVERSE_PAIR:

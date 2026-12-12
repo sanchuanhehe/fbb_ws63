@@ -78,7 +78,7 @@ def controller_followup(profiles, candidate, predecessor=None):
                  "vendor-fixed-address-isolated-309", "vendor-open-capture-309", "stock-acb-offset-309-r2",
                  "stock-acb-offset-phase-309", "stock-acb-offset-phase-309-r2", "stock-peer-schedule-309-r1",
                  "stock-peer-gfsk-2m-309-r1", "stock-local-update-309", "stock-host-path-309",
-                 "stock-host-path-guard-309", "stock-native-media-309"):
+                 "stock-host-path-guard-309", "stock-native-media-309", "stock-native-media-icb-309"):
         if profiles.get(name, {}).get("signed_sha256") == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
@@ -150,9 +150,14 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "stock-peer-gfsk-2m-309-r1": MEMBER_TRACE_SPAN,
                         "stock-peer-gfsk-2m-from-local-update": MEMBER_TRACE_SPAN,
                         "stock-local-update-309": MEMBER_TRACE_SPAN, "stock-host-path-309": HOST_PATH_SPAN,
-                        "stock-host-path-guard-309": HOST_PATH_SPAN, "stock-native-media-309": MEDIA_SPAN}
+                        "stock-host-path-guard-309": HOST_PATH_SPAN, "stock-native-media-309": MEDIA_SPAN,
+                        "stock-native-media-icb-309": MEDIA_SPAN}
     window = expected_windows.get(name, SPAN)
-    if window == MEDIA_SPAN:
+    if name == "stock-native-media-icb-309":
+        required(same_window and target["predecessor"] == "stock-native-media-309" and
+                 target.get("predecessor_window_sha256") and not target.get("preserve_predecessor_window"),
+                 "media ICB requires the full preceding native media window")
+    elif window == MEDIA_SPAN:
         required(target["predecessor"] == RESTORE_RELEASES[window] and target.get("extra_sector") is True
                  and target.get("predecessor_window_sha256") and not target.get("preserve_predecessor_window"),
                  "native media requires the pinned full Host guard predecessor and stock extension")
@@ -187,7 +192,8 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
     expanded = window > SPAN
     parent_window = window if same_window_predecessor else PARENT_WINDOWS.get(window, SPAN)
     required(not same_window_predecessor or
-             (window in (SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, HOST_PATH_SPAN) and
+             ((window in (SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, HOST_PATH_SPAN) or
+               (window == MEDIA_SPAN and same_window_predecessor == "stock-native-media-309")) and
               extension_readback is None and not offline),
              "predecessor must match the same whole application window")
     required(expanded or (not offline and extension_readback is None), "extra evidence applies only to an expanded candidate")
@@ -360,10 +366,11 @@ def verify_package_manifest(result, original, action, packed, after, *, same_win
     window = len(original)
     observed = original
     if window == MEDIA_SPAN:
-        required(not same_window_predecessor and result.get("restore_target") == RESTORE_RELEASES[window]
+        required(same_window_predecessor in (None, "stock-native-media-309") and
+                 result.get("restore_target") == (same_window_predecessor or RESTORE_RELEASES[window])
                  and result.get("start") == START and result.get("end") == START + window
                  and result.get("xip") == XIP + START and result.get("loader_sha256") == LOADER,
-                 "native media requires the fixed install range and Host guard restore target")
+                 "native media requires the fixed install range and exact restore target")
     if same_window_predecessor:
         required("pending_extension" not in result and result.get("restore_target") == same_window_predecessor,
                  "same-window release requires exact predecessor and no extension")

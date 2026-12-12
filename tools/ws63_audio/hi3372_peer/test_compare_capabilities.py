@@ -3,7 +3,7 @@ import struct
 import unittest
 from compare_capabilities import ARENA, CACHE_BASE, CACHE_BYTES, PROPERTY, capability_verdict, property_reply_evidence
 from compare_capabilities import cache_address, cache_view
-from observe_3372 import HOST_PATH_SIGNED, HOST_GUARD_SIGNED, HOST_MEDIA_SIGNED, STOCK_PEER_GFSK_2M_SIGNED
+from observe_3372 import HOST_PATH_SIGNED, HOST_GUARD_SIGNED, HOST_MEDIA_SIGNED, HOST_ICB_SIGNED, STOCK_PEER_GFSK_2M_SIGNED
 from test_peer_discovery_evidence import ATTRS
 
 
@@ -34,6 +34,7 @@ class Capabilities(unittest.TestCase):
         for image, base, other in ((HOST_PATH_SIGNED, 0x6000ff78, 0x6000fdf8),
                                    (HOST_GUARD_SIGNED, 0x6000ff78, 0x6000fdf8),
                                    (HOST_MEDIA_SIGNED, 0x60010af8, 0x6000ff78),
+                                   (HOST_ICB_SIGNED, 0x60010ed8, 0x60010af8),
                                    (STOCK_PEER_GFSK_2M_SIGNED, 0x6000fdf8, 0x6000ff78)):
             self.assertEqual(cache_address(image), base)
             report, data, service = fixture(base)

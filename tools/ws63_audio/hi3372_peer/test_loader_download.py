@@ -243,6 +243,32 @@ class Downloads(unittest.TestCase):
                 verify_package_manifest(dict(manifest,**bad),before,'restore',b'pkg',before,
                                         same_window_predecessor='prior')
 
+    def test_media_icb_same_span_keeps_tail_and_rejects_other_predecessors(self):
+        parent=b'P'*(MEDIA_SPAN-2720)
+        prior=parent.ljust(MEDIA_SPAN,b'T')
+        child=b'M'*(MEDIA_SPAN-1952)
+        sha=lambda b: hashlib.sha256(b).hexdigest()
+        name='stock-native-media-309'
+        profiles={name:dict(signed_bytes=len(parent),signed_sha256=sha(parent)),
+            'stock-native-media-icb-309':dict(predecessor=name,predecessor_window_sha256=sha(prior),
+                signed_bytes=len(child),signed_sha256=sha(child))}
+        with patch('loader_download.RELEASES') as fixture, patch('loader_download.images') as images:
+            fixture.read_text.return_value=json.dumps(profiles)
+            images.return_value=(bytes(MEDIA_SPAN),child.ljust(MEDIA_SPAN,b'S'))
+            for bad in (None,prior[:-1],prior[:-1]+b'X'):
+                with self.assertRaises(ValueError):
+                    release_spans(b'',child,parent,from_controller_group=True,predecessor_window=bad)
+            before,after=release_spans(b'',child,parent,from_controller_group=True,predecessor_window=prior)
+        self.assertEqual((before,after),(prior,child+prior[-1952:]))
+        manifest=dict(offline_only=False,start=START,end=START+MEDIA_SPAN,xip=XIP+START,loader_sha256=LOADER,
+            restore_target=name,readback_bytes=MEDIA_SPAN,predecessor_readback_sha256=sha(prior),
+            items=dict(install=dict(fwpkg=sha(b'pkg'),transferred=sha(after))))
+        verify_package_manifest(manifest,before,'install',b'pkg',after,same_window_predecessor=name)
+        for bad in (dict(pending_extension={}),dict(restore_target='stock-host-path-guard-309'),
+                    dict(readback_bytes=HOST_PATH_SPAN),dict(predecessor_readback_sha256=sha(parent))):
+            with self.assertRaises(ValueError):
+                verify_package_manifest(dict(manifest,**bad),before,'install',b'pkg',after,same_window_predecessor=name)
+
     def test_media_uses_verified_guard_and_pinned_extension_only(self):
         parent = b'P' * (HOST_PATH_SPAN - 2192)
         prior = parent.ljust(HOST_PATH_SPAN, b'T')
