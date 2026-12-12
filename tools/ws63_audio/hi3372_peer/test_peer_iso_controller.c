@@ -2,6 +2,7 @@
 #include "peer_iso_group.c"
 #include <assert.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 enum scenario { SUCCESS, WRONG_ROLE, REQUEST_REFUSED, SET_TIMEOUT, FOREIGN_COMPLETION,
                 SET_REJECTED, WRONG_MEMBER, REMOVE_REJECTED, NO_RETIREMENT, WRONG_PROFILE_COUNT };
@@ -393,7 +394,10 @@ uint32_t sle_iso_create_member_connection(uint8_t type,uint8_t set,uint8_t count
 
 #ifdef HI3372_NATIVE_HOST_SDU
 enum { PATH_OK, PATH_API_REJECT, PATH_STATUS_REJECT, PATH_WRONG_HANDLE, PATH_MISSING,
-       PATH_ANONYMOUS, PATH_DUPLICATE, PATH_LATE, PATH_BAD_WIRE, PATH_DROP_REMOVE, PATH_WRONG_DIR };
+       PATH_ANONYMOUS, PATH_DUPLICATE, PATH_LATE, PATH_BAD_WIRE, PATH_DROP_REMOVE, PATH_WRONG_DIR,
+       PATH_DOWN_BEFORE, PATH_DOWN_AFTER_RX, PATH_DOWN_AFTER_TX, PATH_DOWN_BAD_STATUS,
+       PATH_DOWN_OLD_ID, PATH_DOWN_BAD_COMPLETION, PATH_DOWN_STALE, PATH_DOWN_REUSED,
+       PATH_DOWN_DELAYED, PATH_DOWN_LIVE_ROW, PATH_DOWN_ON_SETUP };
 static unsigned path_mode, path_requests;
 
 uint32_t sle_iso_get_link_hdl(uint8_t type,uint8_t set,const struct hi3372_pcm_member *id,
@@ -403,6 +407,16 @@ uint32_t sle_iso_get_link_hdl(uint8_t type,uint8_t set,const struct hi3372_pcm_m
     *group=read16(node+4);
     *member=read16(node+18)+(path_mode==PATH_WRONG_HANDLE);
     return 0;
+}
+
+static void path_down(void)
+{
+    callbacks->state_changed(8,0,(uint8_t[]){1,0,0},MEMBER_DOWN,0x10);
+    if(path_mode==PATH_DOWN_LIVE_ROW)return;
+    node[17]=0;
+    node[20]=node[21]=0xff;
+    if(path_mode==PATH_DOWN_REUSED)node[18]=6;
+    if(path_mode==PATH_DOWN_STALE)++member_receipt.generation;
 }
 
 static uint32_t fixture_path(bool remove,uint8_t type,uint8_t set,const struct hi3372_pcm_member *id,uint8_t dir)
@@ -417,15 +431,24 @@ static uint32_t fixture_path(bool remove,uint8_t type,uint8_t set,const struct h
     assert(!__wrap_hci_data_send(wire,5+wire[3]));
     if((remove && path_mode==PATH_DROP_REMOVE) || (!remove && path_mode==PATH_MISSING))return 0;
     uint8_t status=!remove && (path_mode==PATH_ANONYMOUS || (path_mode==PATH_STATUS_REJECT && dir==1)) ? 0x0b : 0;
+    if(remove && path_mode==PATH_DOWN_BAD_STATUS)status=0x0c;
     uint8_t raw[]={2,0,6,0,opcode,0x28,1,status,5,1};
+    if(remove && path_mode==PATH_DOWN_BAD_COMPLETION)raw[8]=6;
     native_event_message event={.begin=raw,.end=raw+sizeof(raw)};
     __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
     uint8_t identity[]={1,0,0};
-    if(remove)callbacks->path_removed(set,type,identity,dir,status);
-    else {
+    if(remove) {
+        if(path_mode==PATH_DOWN_OLD_ID)identity[0]=2;
+        if(path_mode==PATH_DOWN_DELAYED)return 0;
+        if(path_mode==PATH_DOWN_BEFORE)path_down();
+        callbacks->path_removed(set,type,identity,dir,status);
+        if((path_mode>=PATH_DOWN_AFTER_RX && path_mode<PATH_DOWN_ON_SETUP) &&
+           ((path_mode==PATH_DOWN_AFTER_TX)==(dir==HI3372_PCM_TX)))path_down();
+    } else {
         if(path_mode==PATH_LATE)return 0;
         callbacks->path_set(set,type,path_mode==PATH_ANONYMOUS?NULL:identity,
                             path_mode==PATH_WRONG_DIR?1-dir:dir,status);
+        if(path_mode==PATH_DOWN_ON_SETUP)path_down();
         if(path_mode==PATH_DUPLICATE)callbacks->path_set(set,type,identity,dir,status);
     }
     return 0;
@@ -447,16 +470,38 @@ static bool exercise_paths(void)
 {
     assert(!hi3372_peer_iso_paths_open(6,1) && !hi3372_peer_iso_paths_open(7,2));
     assert(!path_requests);
-    bool both=path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE;
+    bool both=path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE ||
+              (path_mode>=PATH_DOWN_BEFORE && path_mode<PATH_DOWN_ON_SETUP);
     assert(hi3372_peer_iso_paths_open(7,1)==both);
     assert(!hi3372_peer_iso_paths_open(7,1));
     assert(!hi3372_peer_iso_paths_close(7,2) && !hi3372_peer_iso_paths_close(6,1));
     assert(!hi3372_peer_iso_member_retire(7,1) && !hi3372_peer_iso_group_retire(7,1));
     if(path_mode==PATH_LATE)callbacks->path_set(8,0,(uint8_t[]){1,0,0},0,0);
     bool quiet=path_mode==PATH_OK || path_mode==PATH_API_REJECT || path_mode==PATH_STATUS_REJECT ||
-               path_mode==PATH_WRONG_HANDLE || path_mode==PATH_BAD_WIRE;
+               path_mode==PATH_WRONG_HANDLE || path_mode==PATH_BAD_WIRE || path_mode==PATH_DOWN_AFTER_TX;
     assert(hi3372_peer_iso_paths_close(7,1)==quiet);
     assert(paths.ready==both && paths.retired==quiet);
+    if(path_mode==PATH_DOWN_DELAYED) {
+        path_down();
+        callbacks->path_removed(8,0,(uint8_t[]){1,0,0},1,0);
+        assert(paths.operations[3].timed_out);
+    }
+    if(path_mode>=PATH_DOWN_BEFORE && path_mode<PATH_DOWN_ON_SETUP) {
+        const path_operation *rx=&paths.operations[3];
+        assert(member_receipt.down==1 && !member_receipt.foreign);
+        bool rx_settled=path_mode==PATH_DOWN_AFTER_RX || path_mode==PATH_DOWN_AFTER_TX;
+        assert((rx->result==HI3372_PATH_CONFIRMED)==rx_settled);
+        assert((host_path[1].state==HI3372_PATH_REMOVED)==rx_settled);
+        assert((paths.pending==0)==rx_settled);
+        if(path_mode==PATH_DOWN_AFTER_TX) {
+            assert(path_requests==4 && paths.operations[2].removal_phase==PATH_REMOVE_SETTLED_AFTER_DOWN);
+        } else {
+            assert(path_requests==3 && !paths.operations[2].submitted && !paths.retired);
+        }
+        if(path_mode==PATH_DOWN_BEFORE)assert(rx->removal_phase==PATH_REMOVE_NOT_LIVE);
+        if(path_mode==PATH_DOWN_AFTER_RX)assert(rx->removal_phase==PATH_REMOVE_SETTLED_AFTER_DOWN);
+    }
+    if(path_mode==PATH_DOWN_ON_SETUP)assert(paths.pending==1 && path_requests==1 && !paths.ready);
     if(path_mode==PATH_OK) {
         assert(path_requests==4);
         for(unsigned i=0;i<4;++i)assert(paths.operations[i].result==HI3372_PATH_CONFIRMED);
@@ -522,7 +567,7 @@ static void exercise_member(const audio_as_sle_qos *qos)
     bool path_quiet=!linked || exercise_paths();
 #endif
     uint8_t info[]={1,0,0};
-    callbacks->state_changed(8,0,info,MEMBER_DOWN,0x16);
+    if(!member_receipt.down)callbacks->state_changed(8,0,info,MEMBER_DOWN,0x16);
     if (member_case!=MEMBER_FIXTURE_KEEP_ROW) {
         node[17]=0;
         node[20]=node[21]=0xff;
@@ -845,11 +890,15 @@ int main(int argc,char **argv)
 #ifdef HI3372_NATIVE_HOST_SDU
     if(!strncmp(argv[1],"path-",5)) {
         const char *cases[]={"path-ok","path-api-reject","path-status-reject","path-wrong-handle",
-            "path-missing","path-anonymous","path-duplicate","path-late","path-bad-wire","path-drop-remove","path-wrong-dir"};
+            "path-missing","path-anonymous","path-duplicate","path-late","path-bad-wire","path-drop-remove","path-wrong-dir",
+            "path-down-before","path-down-after-rx","path-down-after-tx","path-down-bad-status","path-down-old-id",
+            "path-down-bad-completion","path-down-stale","path-down-reused","path-down-delayed","path-down-live-row",
+            "path-down-on-setup"};
         while(path_mode<sizeof(cases)/sizeof(cases[0]) && strcmp(cases[path_mode],argv[1]))++path_mode;
         assert(path_mode<sizeof(cases)/sizeof(cases[0]));
         assert(hi3372_peer_iso_group_reserve(7,1));
         exercise_member(&qos);
+        assert(fwrite(&paths,sizeof(paths),1,stdout)==1);
         return 0;
     }
 #endif

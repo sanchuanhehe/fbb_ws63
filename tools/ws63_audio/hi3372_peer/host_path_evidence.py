@@ -1,4 +1,4 @@
-"""Offline check of hi3372_pcm_iso_paths_record v1 on demo_bmic_rx.
+"""Offline check of hi3372_pcm_iso_paths_record v1/v2 on demo_bmic_rx.
 
 The Host records one operation per direction and opcode. This checks the DLI
 body, original Command Complete and ISO slot 8/9 callback independently. It
@@ -10,14 +10,14 @@ from pathlib import Path
 from struct import Struct
 
 _HEADER = Struct("<13I")
-_OP = Struct("<4I2H13s8s6BxH2B")
+_OP = Struct("<4I2H13s8s7BH2B")
 SIZE = _HEADER.size + 4 * _OP.size
 _NAMES = ("set_tx", "set_rx", "remove_tx", "remove_rx")
 
 
-def _operation(raw, index, owner):
+def _operation(raw, index, owner, version):
     (submitted, result, timeout, callbacks, size, length, command, completion,
-     group, kind, direction, status, has_id, label, conn, matched, rejected) = _OP.unpack(raw)
+     group, kind, direction, status, has_id, label, phase, conn, matched, rejected) = _OP.unpack(raw)
     removing = index >= 2
     opcode = 0x280E if removing else 0x280D
     command = command[:size]
@@ -35,6 +35,11 @@ def _operation(raw, index, owner):
     controller_status = completion[3] if event_matches else None
     complete = (submitted == 1 and wire_matches and event_matches and callback_matches and
                 status == controller_status and not timeout)
+    if version == 2:
+        # Only removal callbacks sample a live member. A confirmed DOWN
+        # between callback and consumption cannot precede a new request.
+        valid_phase = phase in (1, 3) if removing and callbacks else phase == 0
+        complete = complete and valid_phase
     if not any(raw):
         outcome = 'not_observed'
     elif submitted != 1:
@@ -49,6 +54,8 @@ def _operation(raw, index, owner):
         outcome = 'callback_identity_unverified'
     elif status != controller_status:
         outcome = 'callback_status_mismatch'
+    elif version == 2 and not valid_phase:
+        outcome = 'removal_owner_unverified'
     elif controller_status:
         outcome = 'controller_rejected'
     elif result != 3 or matched != 1 or rejected:
@@ -57,6 +64,8 @@ def _operation(raw, index, owner):
         outcome = 'confirmed'
     callback = dict(set=group, type=kind, direction=direction, status=status, has_id=has_id,
                     label=label if has_id else None, connection=conn if has_id else None)
+    if version == 2:
+        callback['removal_phase'] = phase
     return dict(name=_NAMES[index], opcode=opcode, direction=index % 2, submitted=submitted,
                 result=result, timed_out=timeout, callbacks=callbacks,
                 callback=callback if callbacks else None, command_bytes=size, command=command.hex(),
@@ -73,7 +82,7 @@ def decode(raw):
                     ready=False, retired=False, operations=[])
     (magic, version, size, generation, connection, group, label, handle, group_handle,
      pending, ready, retired, conflicts) = _HEADER.unpack_from(raw)
-    if (magic, version, size) != (0x50444350, 1, SIZE):
+    if (magic, size) != (0x50444350, SIZE) or version not in (1, 2):
         raise ValueError('unexpected Host path record ABI')
     if (not generation or connection >= 65535 or group > 255 or label > 255 or handle > 4095 or
             group_handle >= 65535 or pending > 4 or ready > 1 or retired > 1):
@@ -84,10 +93,15 @@ def decode(raw):
     operations = []
     for index in range(4):
         pos = _HEADER.size + _OP.size * index
-        operations.append(_operation(raw[pos:pos+_OP.size], index, owner))
+        operations.append(_operation(raw[pos:pos+_OP.size], index, owner, version))
     complete = not pending and not conflicts and all(op['complete'] for op in operations)
     # Execution order differs from the layout: the owner uninstalls RX before TX.
     failed = next((operations[i] for i in (0, 1, 3, 2) if not operations[i]['confirmed']), None)
+    if version == 2:
+        owner['version'] = 2
+        if (operations[3]['callback'] or {}).get('removal_phase') == 3 and (operations[2]['submitted'] or retired):
+            return dict(owner, operations=operations, complete=False, confirmed=False,
+                        outcome='invalid_retirement_after_rx_down')
     if conflicts:
         outcome = 'path_observation_conflict'
     elif failed:

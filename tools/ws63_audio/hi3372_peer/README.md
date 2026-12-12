@@ -866,3 +866,12 @@ export PYTHONPATH=tools/ws63_audio
 python3 "$p/compare_capabilities.py" TRIAL
 python3 "$p/compare_native_parent.py" TRIAL
 ```
+
+**Host 撤销交错回归。** 在仓库根目录执行
+`bash tools/ws63_audio/hi3372_peer/check_host_paths.sh /tmp/fg-paths-$(date +%s)`。
+依赖 clang、ASan/UBSan、Python 3、相邻 headset 与 microphone 头文件。
+仅编译本机夹具，创建新目录保存可执行文件、260 B 记录和解码 JSON，不连接或复位设备。
+命令、完成与断开来自模拟。v1 原始记录保持原判。v2 只改变回调记录的保留字节，
+操作内偏移 47 的 0 表示未观测，1 表示撤销回调时成员仍匹配，2 为不能确认匹配，
+3 为回调时匹配、处理时同一成员 DOWN 且行已清，按命令、原始完成和回调仅结算本方向。
+若撤 RX 后已 DOWN，撤 TX 未提交时整轮不得判清退成功。任何版本的路径确认均不证明 PCM 交付。

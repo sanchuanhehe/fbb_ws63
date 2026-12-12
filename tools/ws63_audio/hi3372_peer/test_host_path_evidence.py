@@ -24,6 +24,29 @@ class TestHostPathEvidence(unittest.TestCase):
         self.assertEqual([op['name'] for op in out['operations']], ['set_tx','set_rx','remove_tx','remove_rx'])
         self.assertEqual(out['operations'][1]['completion'], '0d2801000501')
 
+    def test_phase_requires_live_owner_and_preserves_unsubmitted_tx(self):
+        raw = fixture()
+        raw[4] = 2
+        self.assertFalse(decode(raw)['confirmed'])
+        raw[156+47] = raw[208+47] = 1
+        self.assertTrue(decode(raw)['confirmed'])
+        raw[156+47] = 3
+        self.assertTrue(decode(raw)['confirmed'])
+        raw[156+47] = 2
+        self.assertEqual(decode(raw)['outcome'], 'remove_tx_removal_owner_unverified')
+        raw[208+47] = 3
+        self.assertEqual(decode(raw)['outcome'], 'invalid_retirement_after_rx_down')
+        raw[156:208] = bytes(52)
+        raw[44] = 0
+        out = decode(raw)
+        self.assertTrue(out['operations'][3]['confirmed'])
+        self.assertEqual(out['outcome'], 'remove_tx_not_observed')
+        self.assertFalse(out['confirmed'])
+        self.assertEqual(out['operations'][3]['callback']['removal_phase'], 3)
+        raw[208+47] = 1
+        raw[52+47] = 1
+        self.assertFalse(decode(raw)['operations'][0]['confirmed'])
+
     def test_uninitialized_or_wrong_layout(self):
         self.assertFalse(decode(bytes(260))['initialized'])
         for raw in (fixture()[:-1], fixture()+b'\0', b'x'+fixture()[1:]):

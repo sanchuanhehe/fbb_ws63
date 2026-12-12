@@ -480,7 +480,8 @@ typedef struct {
     uint32_t submitted, result, timed_out, callbacks;
     uint16_t command_bytes, completion_bytes;
     uint8_t command[13], completion[8];
-    uint8_t set, type, direction, status, has_id, member;
+    /* Byte 47 used to be padding. Keep the v1 offsets and total size. */
+    uint8_t set, type, direction, status, has_id, member, removal_phase;
     uint16_t conn;
     uint8_t matched, rejected;
 } path_operation;
@@ -489,7 +490,8 @@ static struct {
     uint32_t pending, ready, retired, conflicts;
     path_operation operations[4]; /* set TX, set RX, remove TX, remove RX */
 } paths __asm__("hi3372_pcm_iso_paths_record") __attribute__((used));
-_Static_assert(sizeof(path_operation)==52 && sizeof(paths)==260, "path record ABI");
+_Static_assert(sizeof(path_operation)==52 && offsetof(path_operation,removal_phase)==47 &&
+               sizeof(paths)==260, "path record ABI");
 static struct hi3372_pcm_path host_path[2];
 
 static void path_conflict_locked(void)
@@ -1149,20 +1151,27 @@ static bool member_deliver_label(uint8_t set,const native_group_member *member)
 #endif
 
 #ifdef HI3372_NATIVE_HOST_SDU
-static bool path_member_locked(uint32_t generation,uint16_t conn)
+enum { PATH_REMOVE_LIVE=1, PATH_REMOVE_NOT_LIVE, PATH_REMOVE_SETTLED_AFTER_DOWN };
+
+static bool path_member_locked(uint32_t generation,uint16_t conn,bool after_down)
 {
     if(!generation || record.phase!=GROUP_PROGRAMMED || record.generation!=generation ||
        record.conn!=conn || controller.conflict || member_receipt.generation!=generation ||
        member_receipt.conn!=conn || member_receipt.set!=record.set || member_receipt.id!=record.group ||
-       !member_receipt.host_linked || member_receipt.up!=1 || member_receipt.down ||
+       !member_receipt.host_linked || member_receipt.up!=1 || member_receipt.down!=(uint32_t)after_down ||
        member_receipt.failed || member_receipt.foreign || member_receipt.handle!=controller.member_handle)
         return false;
+    if(paths.generation && (paths.generation!=generation || paths.conn!=conn ||
+       paths.set!=record.set || paths.member!=record.group || paths.group_handle!=controller.group_handle ||
+       paths.handle!=member_receipt.handle))return false;
     const uint8_t *row=member_row(record.set,record.group,member_receipt.handle);
-    return row && row[1]==MEMBER_HOST_LINKED && read16(row+4)==conn;
+    if(!row)return false;
+    if(after_down)return member_receipt.last_state==MEMBER_DOWN && !row[1] && read16(row+4)==UINT16_MAX;
+    return row[1]==MEMBER_HOST_LINKED && read16(row+4)==conn;
 }
 
-/* Only take a copy in the SDK task. Resolve live handles on the AS owner
- * after the request has returned and the borrowed callback has gone. */
+/* Capture the same member's state with the borrowed removal callback.
+ * A DOWN may clear the Host row before the AS task next gets the CPU. */
 static void path_report(bool removal,uint8_t set,uint8_t type,const uint8_t *info,uint8_t direction,uint8_t status)
 {
     unsigned irq=osal_irq_lock();
@@ -1181,6 +1190,8 @@ static void path_report(bool removal,uint8_t set,uint8_t type,const uint8_t *inf
                 op->conn=read16(info);
                 op->member=info[2];
             }
+            if(removal)op->removal_phase=path_member_locked(paths.generation,paths.conn,false) ?
+                PATH_REMOVE_LIVE : PATH_REMOVE_NOT_LIVE;
             op->callbacks=1;
         }
     }
@@ -1210,7 +1221,7 @@ static bool path_request(enum hi3372_pcm_direction direction,bool removal)
     if(sle_iso_get_link_hdl(link.type,link.group,&link.id,&group,&handle) ||
        group!=paths.group_handle || handle!=paths.handle)return false;
     unsigned irq=osal_irq_lock();
-    if(paths.pending || paths.conflicts || op->submitted || !path_member_locked(paths.generation,paths.conn)) {
+    if(paths.pending || paths.conflicts || op->submitted || !path_member_locked(paths.generation,paths.conn,false)) {
         osal_irq_restore(irq);
         return false;
     }
@@ -1232,20 +1243,41 @@ static bool path_request(enum hi3372_pcm_direction direction,bool removal)
         irq=osal_irq_lock();
     }
     if(!op->callbacks)op->timed_out=1;
-    if(op->callbacks!=1 || paths.conflicts || !path_member_locked(paths.generation,paths.conn)) {
+    if(op->callbacks!=1 || paths.conflicts || (removal && op->removal_phase!=PATH_REMOVE_LIVE)) {
         osal_irq_restore(irq);
         return false;
+    }
+    const uint8_t expected[13]={(uint8_t)handle,(uint8_t)(handle>>8),(uint8_t)direction};
+    bool matched=op->command_bytes==(removal?3:13) && !memcmp(op->command,expected,op->command_bytes) &&
+        op->completion_bytes==6 && read16(op->completion)==(removal?PATH_REMOVE:PATH_SET) &&
+        op->completion[3]==op->status && read16(op->completion+4)==handle &&
+        path->group_handle==group && path->member_handle==handle;
+    if(!path_member_locked(paths.generation,paths.conn,false)) {
+        /* Only settle the exact, already-acknowledged removal when the same
+         * member was live at callback time and is now demonstrably cleared.
+         * DOWN alone cannot retire any path or authorize another command. */
+        bool settled=removal && matched && !op->status && op->has_id && op->conn==paths.conn &&
+            op->member==paths.member && op->set==paths.set && op->type==GROUP_UNICAST &&
+            op->direction==direction && path->direction==direction && path->cancelled &&
+            path->state==HI3372_PATH_REMOVING && path->generation==paths.generation &&
+            path->link.id.connection==paths.conn && path->link.id.member==paths.member &&
+            path->link.group==paths.set && path->link.type==GROUP_UNICAST &&
+            path_member_locked(paths.generation,paths.conn,true);
+        if(settled) {
+            op->matched=1;
+            op->removal_phase=PATH_REMOVE_SETTLED_AFTER_DOWN;
+            op->result=HI3372_PATH_CONFIRMED;
+            path->state=HI3372_PATH_REMOVED;
+            paths.pending=0;
+        }
+        osal_irq_restore(irq);
+        return settled;
     }
     paths.pending=0;
     osal_irq_restore(irq);
     const struct hi3372_pcm_member id={op->conn,op->member};
     op->result=hi3372_pcm_path_result(path,paths.generation,removal,op->set,op->type,
         op->has_id ? &id : NULL,op->direction,op->status);
-    const uint8_t expected[13]={(uint8_t)handle,(uint8_t)(handle>>8),(uint8_t)direction};
-    bool matched=op->command_bytes==(removal?3:13) && !memcmp(op->command,expected,op->command_bytes) &&
-        op->completion_bytes==6 && read16(op->completion)==(removal?PATH_REMOVE:PATH_SET) &&
-        op->completion[3]==op->status && read16(op->completion+4)==handle &&
-        path->group_handle==group && path->member_handle==handle;
     op->matched=matched;
     op->rejected=matched && !removal && op->result==HI3372_PATH_FAILED && op->status;
     return matched && op->result==HI3372_PATH_CONFIRMED;
@@ -1254,12 +1286,12 @@ static bool path_request(enum hi3372_pcm_direction direction,bool removal)
 bool hi3372_peer_iso_paths_open(uint32_t generation,uint16_t conn)
 {
     unsigned irq=osal_irq_lock();
-    if(paths.generation || paths.conflicts || !path_member_locked(generation,conn)) {
+    if(paths.generation || paths.conflicts || !path_member_locked(generation,conn,false)) {
         osal_irq_restore(irq);
         return false;
     }
     paths.magic=0x50444350;
-    paths.version=1;
+    paths.version=2;
     paths.size=sizeof(paths);
     paths.generation=generation;
     paths.conn=conn;
@@ -1270,7 +1302,7 @@ bool hi3372_peer_iso_paths_open(uint32_t generation,uint16_t conn)
     osal_irq_restore(irq);
     bool both=path_request(HI3372_PCM_TX,false) && path_request(HI3372_PCM_RX,false);
     irq=osal_irq_lock();
-    paths.ready=both && !paths.conflicts && path_member_locked(generation,conn);
+    paths.ready=both && !paths.conflicts && path_member_locked(generation,conn,false);
     osal_irq_restore(irq);
     return paths.ready;
 }
