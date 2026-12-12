@@ -1408,7 +1408,32 @@ bool hi3372_peer_media_live_locked(uint32_t gen,uint16_t conn,uint8_t set,uint8_
 {
     return paths.generation==gen && paths.conn==conn && paths.set==set && paths.member==slot &&
         paths.handle==member && paths.ready && !paths.retired && !paths.conflicts && !paths.pending &&
+        !host_path[HI3372_PCM_TX].cancelled && !host_path[HI3372_PCM_RX].cancelled &&
         path_identity_locked(gen,conn,false);
+}
+
+/* The SDK may already have cleared its Host row before reporting DOWN.
+ * Check only our retained installation receipts here. Never submit removal
+ * against a stale handle or free anything that the SDK could still own. */
+bool hi3372_peer_media_cancel_lost_locked(uint32_t gen,uint16_t conn,bool parent_down)
+{
+    bool down=member_receipt.down==1 && member_receipt.last_state==MEMBER_DOWN;
+    if(osal_in_interrupt() || !gen || paths.generation!=gen || paths.conn!=conn ||
+       !paths.ready || paths.retired || paths.pending || paths.conflicts || record.wrong ||
+       !path_identity_locked(gen,conn,down) ||
+       (!down && (!parent_down || hi3372_control_authorized_locked(gen,conn))))return false;
+    for(unsigned i=0;i<2;++i) {
+        const struct hi3372_pcm_path *path=&host_path[i];
+        if(path->state!=HI3372_PATH_READY || path->generation!=gen || path->direction!=i ||
+           path->link.type!=GROUP_UNICAST || path->link.group!=paths.set ||
+           path->link.id.connection!=conn || path->link.id.member!=paths.member ||
+           path->group_handle!=paths.group_handle || path->member_handle!=paths.handle ||
+           paths.operations[2+i].submitted)return false;
+    }
+    /* Validate both before closing either. ready retains its setup meaning. */
+    hi3372_pcm_path_cancel(&host_path[HI3372_PCM_TX],gen);
+    hi3372_pcm_path_cancel(&host_path[HI3372_PCM_RX],gen);
+    return true;
 }
 
 /* Only the serialized application task owns setup/remove. Never return a

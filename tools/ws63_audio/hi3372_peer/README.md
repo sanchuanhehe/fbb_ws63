@@ -1078,3 +1078,10 @@ v2 在同一个停点读取池表、队列 PSN 和原始 SDU 字段。只对 H=0
 `constructed_pcm` 仅代表描述符形状符合当前业务配置。另查 `dli_matches_item`、
 `first_host_psn_equal` 和 `first_host_prefix_equal`，这些都无法代替完整载荷比对。
 未按 v2 复测，现有 v1 窗口不得重启。
+
+`check_host_paths.sh` 包括 path-lost-parent 与 path-lost-member。两例模拟真实
+安装回执后的本地借用关闭，断言冲突、错误代次、未决请求、过时回调和 IRQ
+不能触发跨代操作。`check_peer_control.sh` 检查 STOP 未下交的哨兵值。
+两脚本使用本地 SDK 头文件、clang、ASan/UBSan 和 Python，参数各为一个
+新建输出目录，写入主机可执行文件及回执，不复位、不烧录。故障时的
+methods.closed 只记录取消控制请求的返回值，不代表路径退休。

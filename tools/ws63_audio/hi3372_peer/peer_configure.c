@@ -457,6 +457,7 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
 #ifdef HI3372_NATIVE_MEDIA
     methods.magic=0x534d4350;
     methods.version=1;methods.size=sizeof(methods);methods.generation=gen;methods.conn=conn;
+    methods.start.call_rc=methods.stop.call_rc=UINT32_MAX;
     methods.armed=hi3372_control_media_arm(gen,conn,2000);
     if(methods.armed)channel_record.opened=channel_method(AUDIO_AS_OPEN,&channel_record.open);
 #else
@@ -488,7 +489,14 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
             methods.remote_stop=channel_method(AUDIO_AS_STOP,&methods.stop);
             hi3372_local_sample(gen,conn,MEDIA_PEER_STOP_EXIT);
             if(!methods.stopped || !methods.remote_stop) {
-                (void)hi3372_control_media_cancel(gen,conn);
+                /* Only the matching CM disconnect clears active after CONFIGURE.
+                 * A missing STOP reply alone says nothing about link loss. */
+                key=osal_irq_lock();
+                if(record.generation==gen && record.conn==conn && record.client==client &&
+                   record.phase==CONFIGURED && !channel_record.invalid)
+                    (void)hi3372_peer_media_cancel_lost_locked(gen,conn,!record.active);
+                osal_irq_restore(key);
+                methods.closed=hi3372_control_media_cancel(gen,conn);
                 return;
             }
         }

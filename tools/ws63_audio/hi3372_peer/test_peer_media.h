@@ -4,7 +4,13 @@
 #include <stdio.h>
 static uint64_t tick=10000;
 static unsigned posted,freed,taken;
-static bool member_down;
+static bool member_down, local_gate;
+bool hi3372_peer_media_cancel_lost_locked(uint32_t gen,uint16_t conn,bool parent_down)
+{
+    assert(gen==9 && conn==12 && parent_down==(mode==31) && !path_closed);
+    local_gate=member_down || parent_down;
+    return local_gate;
+}
 bool hi3372_peer_media_live_locked(uint32_t gen,uint16_t conn,uint8_t set,uint8_t slot,uint16_t member)
 {
     assert(gen==9 && conn==12 && set==8 && !slot && member==0xa2);
@@ -33,7 +39,7 @@ bool hi3372_control_media_finish(const hi3372_media_request *r,bool ok)
     return mode!=23;
 }
 bool hi3372_control_media_cancel(uint32_t gen,uint16_t conn)
-{ return gen==9 && conn==12; }
+{ return auth_ok && gen==9 && conn==12; }
 const struct hi3372_pcm_path *hi3372_peer_iso_borrow(uint32_t g,uint16_t c,
     uint8_t group,uint8_t slot,uint16_t h,enum hi3372_pcm_direction d)
 {
@@ -125,6 +131,8 @@ static int verify_media(void)
     assert(fwrite(&proof,1,sizeof(proof),stdout)==sizeof(proof));
     assert(fwrite(&stats,1,sizeof(stats),stdout)==sizeof(stats));
     if(mode==28 || mode==30 || mode==31 || mode==33) {
+        assert(local_gate==(mode==31 || mode==33) && methods.closed==auth_ok);
+        assert(methods.stop.call_rc==(mode==31?UINT32_MAX:0));
         assert(!proof.retired && !members_retired && !path_closed && !channel_record.released);
         assert(!stats.retired && !stats.final_credit && !stats.counts.delivered);
         if(mode==28)assert(stats.fault && !methods.stopped && stats.no_credit==299);
@@ -142,7 +150,7 @@ static int verify_media(void)
         }
         return 0;
     }
-    assert(methods.closed && methods.stopped && methods.remote_stop && proof.retired &&
+    assert(!local_gate && methods.closed && methods.stopped && methods.remote_stop && proof.retired &&
         stats.retired && !session.owner.streaming && channel_record.released && members_retired);
     if(mode==21 || mode==22 || mode==23 || mode==29) {
         assert(!methods.ran && !stats.reply && !stats.generated && !freed);

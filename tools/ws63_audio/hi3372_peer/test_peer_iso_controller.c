@@ -397,7 +397,8 @@ enum { PATH_OK, PATH_API_REJECT, PATH_STATUS_REJECT, PATH_WRONG_HANDLE, PATH_MIS
        PATH_ANONYMOUS, PATH_DUPLICATE, PATH_LATE, PATH_BAD_WIRE, PATH_DROP_REMOVE, PATH_WRONG_DIR,
        PATH_DOWN_BEFORE, PATH_DOWN_AFTER_RX, PATH_DOWN_AFTER_TX, PATH_DOWN_BAD_STATUS,
        PATH_DOWN_OLD_ID, PATH_DOWN_BAD_COMPLETION, PATH_DOWN_STALE, PATH_DOWN_REUSED,
-       PATH_DOWN_DELAYED, PATH_DOWN_LIVE_ROW, PATH_DOWN_ON_SETUP };
+       PATH_DOWN_DELAYED, PATH_DOWN_LIVE_ROW, PATH_DOWN_ON_SETUP,
+       PATH_LOST_PARENT, PATH_LOST_MEMBER };
 static unsigned path_mode, path_requests;
 
 uint32_t sle_iso_get_link_hdl(uint8_t type,uint8_t set,const struct hi3372_pcm_member *id,
@@ -467,11 +468,59 @@ uint32_t sle_iso_remove_data_path(uint8_t type,uint8_t set,const struct hi3372_p
 }
 
 #ifdef HI3372_NATIVE_MEDIA
-static bool authorized;
+static bool authorized,media_irq;
 bool hi3372_control_authorized_locked(uint32_t gen,uint16_t conn)
 { return authorized && gen==7 && conn==1; }
 uint64_t uapi_tcxo_get_us(void) { return 100001; }
-int osal_in_interrupt(void) { return 0; }
+int osal_in_interrupt(void) { return media_irq; }
+
+static void exercise_lost_gate(uint16_t handle)
+{
+    authorized=true;
+    const struct hi3372_pcm_path *tx=hi3372_peer_iso_borrow(7,1,8,0,handle,HI3372_PCM_TX);
+    const struct hi3372_pcm_path *rx=hi3372_peer_iso_borrow(7,1,8,0,handle,HI3372_PCM_RX);
+    assert(tx && rx && !hi3372_peer_media_cancel_lost_locked(7,1,false));
+    assert(!hi3372_peer_media_cancel_lost_locked(7,1,true)); /* authenticated parent still current */
+    bool parent_down=path_mode==PATH_LOST_PARENT;
+    if(parent_down) {
+        authorized=false;
+        assert(!hi3372_peer_media_cancel_lost_locked(7,1,false)); /* auth loss alone */
+    } else path_down();
+    assert(!hi3372_peer_media_cancel_lost_locked(6,1,parent_down));
+    assert(!hi3372_peer_media_cancel_lost_locked(7,2,parent_down));
+    media_irq=true;
+    assert(!hi3372_peer_media_cancel_lost_locked(7,1,parent_down));
+    media_irq=false;
+    paths.pending=3;
+    assert(!hi3372_peer_media_cancel_lost_locked(7,1,parent_down));
+    paths.pending=0;
+    paths.conflicts=1;
+    assert(!hi3372_peer_media_cancel_lost_locked(7,1,parent_down));
+    paths.conflicts=0;
+    ++member_receipt.generation;
+    assert(!hi3372_peer_media_cancel_lost_locked(7,1,parent_down));
+    --member_receipt.generation;
+    ++member_receipt.id;
+    assert(!hi3372_peer_media_cancel_lost_locked(7,1,parent_down));
+    --member_receipt.id;
+    ++host_path[1].link.group;
+    assert(!hi3372_peer_media_cancel_lost_locked(7,1,parent_down));
+    --host_path[1].link.group;
+    ++host_path[1].member_handle;
+    assert(!hi3372_peer_media_cancel_lost_locked(7,1,parent_down));
+    --host_path[1].member_handle;
+    assert(!tx->cancelled && !rx->cancelled);
+    assert(hi3372_peer_media_cancel_lost_locked(7,1,parent_down));
+    assert(tx->cancelled && rx->cancelled && tx->state==HI3372_PATH_READY && rx->state==HI3372_PATH_READY);
+    assert(!hi3372_peer_media_live_locked(7,1,8,0,handle));
+    assert(!hi3372_pcm_path_current(tx,7,HI3372_PCM_TX) && !hi3372_pcm_path_current(rx,7,HI3372_PCM_RX));
+    assert(!hi3372_peer_iso_borrow(7,1,8,0,handle,HI3372_PCM_TX));
+    assert(!hi3372_peer_iso_borrow(7,1,8,0,handle,HI3372_PCM_RX));
+    assert(path_requests==2 && paths.ready && !paths.retired && !paths.pending && !member_receipt.host_clear);
+    callbacks->path_removed(8,0,(uint8_t[]){1,0,0},1,0); /* unsolicited late callback */
+    assert(paths.conflicts==1 && !paths.retired && !paths.operations[3].matched);
+    assert(!hi3372_peer_iso_member_retire(7,1) && !hi3372_peer_iso_group_retire(7,1));
+}
 
 static void exercise_first_tx(uint16_t handle)
 {
@@ -504,6 +553,7 @@ static bool exercise_paths(void)
     assert(!hi3372_peer_iso_paths_open(6,1) && !hi3372_peer_iso_paths_open(7,2));
     assert(!path_requests);
     bool both=path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE ||
+              path_mode==PATH_LOST_PARENT || path_mode==PATH_LOST_MEMBER ||
               (path_mode>=PATH_DOWN_BEFORE && path_mode<PATH_DOWN_ON_SETUP);
     assert(hi3372_peer_iso_paths_open(7,1)==both);
 #ifdef HI3372_PEER_CONTROL
@@ -523,6 +573,10 @@ static bool exercise_paths(void)
         assert(!hi3372_peer_media_live_locked(7,1,8,1,bound));
         assert(!hi3372_peer_media_live_locked(7,1,8,0,bound+1));
         if(path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE)exercise_first_tx(bound);
+        if(path_mode==PATH_LOST_PARENT || path_mode==PATH_LOST_MEMBER) {
+            exercise_lost_gate(bound);
+            return false;
+        }
     }
 #endif
 #endif
@@ -959,7 +1013,11 @@ int main(int argc,char **argv)
             "path-missing","path-anonymous","path-duplicate","path-late","path-bad-wire","path-drop-remove","path-wrong-dir",
             "path-down-before","path-down-after-rx","path-down-after-tx","path-down-bad-status","path-down-old-id",
             "path-down-bad-completion","path-down-stale","path-down-reused","path-down-delayed","path-down-live-row",
-            "path-down-on-setup"};
+            "path-down-on-setup",
+#ifdef HI3372_NATIVE_MEDIA
+            "path-lost-parent","path-lost-member",
+#endif
+        };
         while(path_mode<sizeof(cases)/sizeof(cases[0]) && strcmp(cases[path_mode],argv[1]))++path_mode;
         assert(path_mode<sizeof(cases)/sizeof(cases[0]));
         assert(hi3372_peer_iso_group_reserve(7,1));

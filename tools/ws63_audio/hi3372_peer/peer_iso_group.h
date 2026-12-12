@@ -10,6 +10,9 @@ bool hi3372_peer_iso_group_ids(uint32_t generation, uint16_t conn, uint8_t *set,
 #ifdef HI3372_NATIVE_MEDIA
 #include "pcm_path.h"
 bool hi3372_peer_media_live_locked(uint32_t gen,uint16_t conn,uint8_t set,uint8_t slot,uint16_t member);
+/* Serialized AS owner only. parent_down comes from the matching CM callback.
+ * Cancels local offers without removing paths or claiming retirement. */
+bool hi3372_peer_media_cancel_lost_locked(uint32_t gen,uint16_t conn,bool parent_down);
 const struct hi3372_pcm_path *hi3372_peer_iso_borrow(uint32_t gen,uint16_t conn,
     uint8_t set,uint8_t slot,uint16_t member,enum hi3372_pcm_direction direction);
 #endif

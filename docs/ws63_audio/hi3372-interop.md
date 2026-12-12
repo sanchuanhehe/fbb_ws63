@@ -2976,3 +2976,40 @@ txpd.raw 原文，回放结果除诊断字段外相同。主机 235 项通过。
 * 纠正读者后，构造形状和池内地址可核实，线上及同包判定仍缺证。
   v2 的表值、PSN、SDU 原值及 12 B 有界读取已做主机 Tcl 测试，未在新窗口使用。
   v1 缺失数据保持 null。没有依靠本地组索引、事件数或相邻时间匹配第 0 包。
+
+### 方格 STOP 失败后的本地借用保护 · 主机与 SDK，未实装
+
+上面的实板轮次运行 3b18be23b。故障 STOP 提前返回，未进入正常路径移除。
+实装 ELF 的反汇编见 `hi3372-fault-gate-20261213/installed-down.asm`
+中 gle_iso_acb_state_changed_evt 的本地组分支 0x7012984e/52 可先清行状态、
+置连接号 ffff；gle_iso_remove_data_path_handle 0x7012a658/65a 又要求状态为 6。
+这是指令证据，本轮没有直接读取该分支后的实时行。host_clear=0 表示缺少清行证明。
+不得在收到 DOWN 后向同编号的新成员发 remove，也不能凭 DOWN 归还资源。
+
+本次修改在 peer_configure.c 的串行 AS 任务 STOP 失败出口检查父代次和 CONFIGURED。
+peer_iso_group.c 的 hi3372_peer_media_cancel_lost_locked 要求匹配的父链确已断开
+且鉴权失效，或同成员唯一 DOWN。先核实两个方向、组/槽/句柄、安装完成、无冲突
+和 pending，再同时取消本地借用。未收到 STOP 应答本身不足以触发。记录控制取消
+返回值，未下交的 START/STOP 使用 UINT32_MAX。保留 READY 的历史安装含义，不改
+移除应答、清行、绑定、组和 credit 的判据。原持有者仍可能在用的资源保持隔离。
+
+仅在 `artifacts/ws63-audio/hi3372-fault-gate-20261213/` 构建。320 项清单
+SHA-256 为 `5776af376247700a4fee8043540d7889657904ca7d652027312e80015694e87f`。
+源码来源见 build-parent.txt、candidate.patch 与 sdk/manifest.json。43 项路径/成员/
+发送、14 项媒体、14 项 CM 和 10 项 AP 场景通过。最终 ELF
+`7f9790b29cb5f83252522072a85c5df1676610f166acf46323dabd6bf2a92941`，
+签名 1194768 B `b9e2102e6a2d5a4c1ebe57c0a472aa532352e0b10bb0a0847f660c03affee157`。
+exit.asm 的 0x7005a26e 进入故障处理，0x7005bf22/2a 分别调用本地取消。
+link.json 保留唯一 ICB 接收所有者。无新增实板窗口、无 RF，不覆盖已冻结候选。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+out=$(mktemp -d artifacts/ws63-audio/fg-gate-XXXXXXXX)
+bash "$p/check_host_paths.sh" "$out/host_paths"
+bash "$p/check_peer_control.sh" "$out/peer_control"
+python3 "$p/build.py" ../hi3372/headset "$out/sdk" --native-label-control \
+  --target-309-address 026300000309 --stock-acb-offset --stock-acb-offset-phase-control \
+  --stock-peer-schedule-control --stock-peer-gfsk-2m --host-sdu --peer-control --native-media -j8
+tools=$(dirname "$(find ../hi3372/headset -name llvm-objdump -type f | head -1)")
+python3 "$p/sdu/check_link.py" --paths --native-media --first-tx "$out/sdk/application.elf" "$tools"
+```

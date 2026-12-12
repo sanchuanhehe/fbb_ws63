@@ -27,6 +27,10 @@ done
 export PYTHONPATH="tools/ws63_audio:$p${PYTHONPATH:+:$PYTHONPATH}"
 "$out/first-tx" path-down-before > "$out/media-down.bin"
 echo "path-media-down PASS"
+for scenario in lost-parent lost-member; do
+    "$out/first-tx" "path-$scenario" > "$out/$scenario.bin"
+    echo "path-$scenario PASS"
+done
 for scenario in ok drop-remove; do
     "$out/first-tx" "path-$scenario" > "$out/tx-$scenario.bin"
     python3 - "$out/tx-$scenario.bin" "$scenario" <<'PY' > "$out/tx-$scenario.json"
