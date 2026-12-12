@@ -1029,6 +1029,11 @@ static __attribute__((noinline)) void first_start_report(void)
         c->generation,c->epoch,a->attempt,a->checks,a->stage,a->reason,a->published,a->current_reference,
         a->anchor,a->clock,a->lead,a->native_status,a->admission,a->handle,a->installed,a->scheduled,
         a->retained,a->crypto_consumed,osal_in_interrupt());
+    if(c->refresh.entered_us)
+        osal_printk("[AUDIOCTRL] QUERY_VENDOR_REPROJECT version=1 generation=%u epoch=%u entered_us=%llu expected_coarse=%u expected_fine=%u projected_coarse=%u projected_fine=%u new_ref=%u poll=%d irq=%d\r\n",
+            c->generation,c->epoch,(unsigned long long)c->refresh.entered_us,c->refresh.expected_coarse,
+            c->refresh.expected_fine,c->refresh.projected_coarse,c->refresh.projected_fine,
+            c->refresh.reference,c->refresh.result,osal_in_interrupt());
 }
 #endif
 #if defined(WS63_AUDIO_PCM_PSK4M) || defined(WS63_AUDIO_VENDOR_INSTALL)

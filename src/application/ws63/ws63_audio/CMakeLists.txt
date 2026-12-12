@@ -1142,7 +1142,7 @@ foreach(channel_target IN ITEMS test_native_channel test_native_channel_vendor)
         target_link_options(${channel_target} PRIVATE -fsanitize=address,undefined)
     endif()
 endforeach()
-target_compile_definitions(test_native_channel_vendor PRIVATE WS63_AUDIO_VENDOR_INSTALL=1)
+target_compile_definitions(test_native_channel_vendor PRIVATE WS63_AUDIO_VENDOR_INSTALL=1 WS63_AUDIO_PCM_SECURE=1)
 add_test(NAME native_channel_lifecycle_owner COMMAND test_native_channel)
 add_test(NAME native_channel_vendor_first_start COMMAND test_native_channel_vendor)
 

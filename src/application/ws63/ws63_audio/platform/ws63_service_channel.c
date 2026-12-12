@@ -1826,6 +1826,10 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
 #else
         r=ws63_native_channel_open(&s->native,s->work.epoch,&s->wire,&p);
 #endif
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+        if(vendor && r==AUDIO_OK && s->native.deadline_us>s->deadline_us)
+            s->native.deadline_us=s->deadline_us;
+#endif
         open_progress(s,WS63_OPEN_CONSTRUCT,r);
         if(r==AUDIO_E_BUSY)return r;
         if(r!=AUDIO_OK)return fail(s,r);

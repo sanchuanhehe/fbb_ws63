@@ -3373,3 +3373,30 @@ b336d2e3ca1c573c970a7615af0dc416d83c69897cb1feef011fbfa842bc2fd1。
 
 下次实现仅针对该次映射变化后已完全回滚的事务，重取整个参考并复核，
 不改已协商 instant、投影相等条件、lead、相位、保护或原截止点。
+
+### 309 首次投影变化的有界重检，主机与 SDK
+
+TAIL 只证明第一次发布的参考变化和最后一次已过期，未量到中间每次唤醒。
+ws63_native_channel_poll 对已批准的 T 侧加密 GFSK 2 MHz 首次 OPEN，
+仅当第一次发布前因更新参考产生实际投影差异、原生已回滚、未调度、
+未保留且未消耗安全身份时，在原任务同轮完整重取一次父连接。按第一次进入时
+的预检计数限定，二次捕获 BUSY 也不续发。要求新参考不回退，保留原 wire、
+代次、安全身份、资源复核、首图、相位、时钟和 lead 判据，取内外原期限较早者。
+不重入构造栈。新 QUERY_VENDOR_REPROJECT 由原退场入口输出首次预期和重投影的
+粗细时间、重取参考及 poll 结果。BUSY 可能仍在等待真实原生观察。
+
+复现路径以 artifacts/ws63-audio/ 为根。hi3372-publication-refresh-20261213/
+记录父提交 201578df、源码补丁与 sources.sha256。按 build.sh 换新输出名构建。
+主机沿用 Clang / Ninja / AUDIO_SANITIZERS=ON，关闭不可写的 ccache 后，
+`cmake --build "$H" -j8`、`ctest --test-dir "$H" -j8 --output-on-failure`
+全部 1805 项通过。H 为由 src/application/ws63/ws63_audio 配置的主机构建目录。
+test_native_channel_vendor 运行真实通道所有者和投影，父采样、原生构造及安全身份为
+夹具。17 个分支含二次变化、旧参考、父忙、超期、取消、保留、已消耗和已发布。
+模型使用的 1 µs 变化不代表 TAIL 实测。
+
+build-fangge-media-309-refresh-20261213/ 的 SDK 构建和链接检查通过。
+linked.asm 中 0x279760 和 0x2798c4 经 0x2798dc 调用同一 0x2791ba，
+0x2792e0 进入原 start_into。ELF 15adbe1f4f5bc154eb60f672d4a194a4761325b07cdd75c3a458ff6145feaca4，
+签名 0a20699bd9c37b7815d24049d300d4984e8158e6bef761f180f3486849986ce6，
+FWPKG 274debcbffeb2621b213e758e5b2052f2d52c10a05fd683a51c4fc0c8fa1b327。
+未烧录，未证明建链恢复或双端媒体可达。

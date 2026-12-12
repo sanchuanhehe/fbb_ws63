@@ -96,6 +96,12 @@ static audio_result ws63_native_channel_work(ws63_native_channel *c,uint64_t now
             c->preflight.result=AUDIO_E_STALE;
             return failed(c,AUDIO_E_STALE);
         }
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+        /* A new capture may return BUSY. Never rebuild from a reference
+         * older than the one which invalidated the first projection. */
+        if(c->refresh.entered_us && current.reference.sequence<c->first_failed_start.current_reference)
+            return failed(c,AUDIO_E_STALE);
+#endif
         c->parent=current;
         r=ws63_native_iob_start_into(&c->wire,&current,c->crypto_epoch,&c->plan,&c->build);
         c->preflight.result=r;
@@ -230,10 +236,59 @@ static audio_result ws63_native_channel_work(ws63_native_channel *c,uint64_t now
     if(c->fault!=AUDIO_OK)return c->fault;
     return c->state==WS63_CHANNEL_LINK_READY?AUDIO_OK:AUDIO_E_BUSY;
 }
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+/* Only the first FangGe T construction can use this fast path. The original
+ * constructor has unwound before any scheduler publication or child identity
+ * consumption. A change of sequence alone is insufficient. */
+static int refreshable_projection(const ws63_native_channel *c)
+{
+    const ws63_native_iob_build *b=&c->build;
+    const ws63_iob_publication_observation *o=&b->publication;
+    const ws63_native_iob_config *cfg=&c->plan.config;
+    return c->state==WS63_CHANNEL_OPENING && c->fault==AUDIO_OK && !c->owned &&
+        !c->stop_requested && !c->needs_parent_close && c->preflight.checks==1 &&
+        c->preflight.result==AUDIO_E_STALE && c->parent.reference.role==1 &&
+        cfg->phy_profile==WS63_IOB_PHY_GFSK2M && cfg->role==1 &&
+        c->crypto_epoch && c->crypto_epoch==c->epoch && cfg->crypto_epoch==c->epoch &&
+        b->generation==c->generation && b->native_status!=0 && b->admission==AUDIO_E_STALE &&
+        b->installed && !b->scheduler_called && !b->retained && !b->crypto_consumed &&
+        b->handle!=UINT16_MAX && b->handle!=c->acb && b->precheck.result==AUDIO_OK &&
+        o->checks==1 && !o->published && o->stage==WS63_PUBLISH_REFERENCE &&
+        o->reason==WS63_REFERENCE_MAPPING && o->expected_reference==c->preflight.reference &&
+        o->current_reference>o->expected_reference &&
+        (o->expected_coarse!=o->projected_coarse || o->expected_fine!=o->projected_fine);
+}
+#endif
 audio_result ws63_native_channel_poll(ws63_native_channel *c)
 {
     if(!context(c) || c->polling)return AUDIO_E_CONTEXT;
-    c->polling=1;audio_result r=ws63_native_channel_work(c,uapi_tcxo_get_us(),0);c->polling=0;return r;
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    const int first=c->state==WS63_CHANNEL_OPENING && !c->preflight.checks;
+#endif
+    c->polling=1;
+    audio_result r=ws63_native_channel_work(c,uapi_tcxo_get_us(),0);
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    if(first && r==AUDIO_E_BUSY && refreshable_projection(c)) {
+        /* Do not wait a Host tick to reacquire the complete parent. The same
+         * owner, wire instant, deadlines and all publication checks apply.
+         * Never recurse, spin on BUSY, or nest two constructor frames. */
+        uint64_t now=uapi_tcxo_get_us();
+        if(!now || now<c->preflight.sampled_us)r=failed(c,AUDIO_E_DATA);
+        else if(now>=c->deadline_us)r=failed(c,AUDIO_E_TIMEOUT);
+        else {
+            const ws63_iob_publication_observation *o=&c->build.publication;
+            c->refresh.entered_us=now;
+            c->refresh.expected_coarse=o->expected_coarse;
+            c->refresh.projected_coarse=o->projected_coarse;
+            c->refresh.expected_fine=o->expected_fine;
+            c->refresh.projected_fine=o->projected_fine;
+            r=ws63_native_channel_work(c,now,0);
+            c->refresh.result=r;
+            if(c->preflight.checks==2)c->refresh.reference=c->preflight.reference;
+        }
+    }
+#endif
+    c->polling=0;return r;
 }
 #if defined(WS63_AUDIO_PCM_DUE_PRIORITY) || defined(WS63_AUDIO_PCM_BODY_TASK_SERVICE)
 audio_result ws63_native_channel_poll_control(ws63_native_channel *c)

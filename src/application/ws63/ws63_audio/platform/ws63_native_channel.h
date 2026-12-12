@@ -80,6 +80,13 @@ typedef struct {
     ws63_iob_reference_precheck first_reference_retry;
 #ifdef WS63_AUDIO_VENDOR_INSTALL
     ws63_open_first_attempt first_failed_start;
+    /* One observation per OPEN, independent of the replaceable build. */
+    struct {
+        uint64_t entered_us;
+        uint32_t expected_coarse,projected_coarse,reference;
+        uint16_t expected_fine,projected_fine;
+        audio_result result;
+    } refresh;
 #endif
 } ws63_native_channel;
 

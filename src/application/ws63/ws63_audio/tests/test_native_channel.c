@@ -48,6 +48,10 @@ audio_result ws63_native_iob_terminal(uint16_t h,uint32_t g,uint8_t *flags)
     osal_irq_restore(key);return terminal_result;
 }
 static ws63_iob_parent parent;
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+static unsigned recaptures;
+static int refresh_case;
+#endif
 static ws63_native_channel *current;
 int osal_in_interrupt(void) { return irq; }
 long osal_get_current_tid(void) { return tid; }
@@ -59,6 +63,13 @@ int ws63_native_llcp_parent_alive(uint16_t acb,uint32_t gen)
 audio_result ws63_native_llcp_parent(uint16_t acb,uint32_t gen,ws63_iob_parent *out)
 {
     assert(acb==1 && gen==11);if(parent_result)return parent_result;
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    if(refresh_case && starts) {
+        ++recaptures;
+        if(refresh_case==2)return AUDIO_E_BUSY;
+        if(refresh_case==3)parent.peer[0]++;
+    }
+#endif
     now+=parent_delay;
     if(refresh_stamp)parent.reference.observed_us=now+reference_future;
     *out=parent;return AUDIO_OK;
@@ -75,9 +86,19 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
     if(translate_result)return translate_result;
     memset(out,0,sizeof(*out));out->config.generation=11;return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_PCM_SECURE
+audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_iob_parent *p,
+    uint64_t t,uint32_t crypto,ws63_native_iob_start_plan *out)
+{
+    audio_result r=ws63_native_iob_translate(w,p,t,out);
+    if(r==AUDIO_OK)out->config.crypto_epoch=crypto;
+    return r;
+}
+#endif
 audio_result ws63_native_iob_start_into(const audio_iob_wire *w,const ws63_iob_parent *p,uint32_t crypto,ws63_native_iob_start_plan *plan,ws63_native_iob_build *out)
 {
-    assert(!crypto);audio_result translated=ws63_native_iob_translate(w,p,now,plan);
+    assert(crypto==current->crypto_epoch);
+    audio_result translated=ws63_native_iob_translate(w,p,now,plan);
     if(translated!=AUDIO_OK){*out=(ws63_native_iob_build){.handle=UINT16_MAX};return translated;}
     assert(w->first_sdu==320 && p->acb==1);++starts;
     *out=(ws63_native_iob_build){.handle=3,.generation=11,.admission=start_result,.retained=(uint8_t)retain,.crypto_consumed=(uint8_t)crypto_consumed,
@@ -87,6 +108,25 @@ audio_result ws63_native_iob_start_into(const audio_iob_wire *w,const ws63_iob_p
     if(precheck_mapping_change)out->precheck=(ws63_iob_reference_precheck){.result=AUDIO_E_STALE,
         .reason=precheck_mapping_change==2?WS63_REFERENCE_FIRST_MAP:WS63_REFERENCE_MAPPING,
         .expected_reference=127,.current_reference=128,.expected_fine=102,.projected_fine=101};
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    if(refresh_case) {
+        assert(crypto==1 && w->instant==51720 && current->polling);
+        plan->config.crypto_epoch=crypto;
+        plan->config.phy_profile=WS63_IOB_PHY_GFSK2M;
+        plan->config.role=p->reference.role;
+        if(starts==1) {
+            if(refresh_case!=4)++parent.reference.sequence;
+            parent.reference.remote_tick+=80;
+            parent.reference.local_tick+=80;
+            parent.reference.local_fine_us=1;
+            if(refresh_case==5)current->stop_requested=1;
+            if(refresh_case!=6)start_result=AUDIO_OK;
+            live=retain;
+            return AUDIO_E_STALE;
+        }
+        assert(p->reference.sequence==167 && p->reference.remote_tick==51600 && p->reference.local_fine_us==1);
+    }
+#endif
     live=start_result==AUDIO_OK || retain;return start_result;
 }
 audio_result ws63_native_iob_poll(void)
@@ -108,6 +148,9 @@ static audio_iob_wire wire={.first_sdu=320};
 static void reset(ws63_native_channel *c)
 {
     memset(c,0,sizeof(*c));current=c;now=100;tid=15;irq=live=tx_attached=valid_frame=retain=close_in_poll=0;
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    recaptures=0;refresh_case=0;
+#endif
     starts=stops=unbinds=0;crypto_consumed=precheck_mapping_change=0;parent_alive=1;parent_result=start_result=translate_result=stop_result=AUDIO_OK;
     terminal_flags=3;terminal_result=AUDIO_OK;
     assert(!irq_depth);terminal_transition=transition_pending=transitions=0;transition_flags=0;
@@ -246,6 +289,57 @@ static void initial_plan_history(void)
 }
 #endif
 #ifdef WS63_AUDIO_VENDOR_INSTALL
+/* TAIL first reference, remote and instant. The sub-tick change and
+ * subsequent parent capture are model inputs, not measured drift. */
+static void vendor_mapping_refresh(void)
+{
+    for(int scenario=1;scenario<=17;++scenario) {
+        ws63_native_channel c;reset(&c);
+        audio_iob_wire request=wire;request.instant=51720;
+        parent.reference=(audio_radio_reference){.generation=11,.sequence=166,.remote_tick=51520,
+            .local_tick=71035,.interval_ticks=80,.observed_us=99,.role=1};
+        check_projection=1;
+        assert(ws63_native_channel_open_secure(&c,1,&request,&parent)==AUDIO_OK);
+        uint64_t deadline=c.deadline_us;
+        refresh_case=scenario;start_result=AUDIO_E_STALE;native_status=-1;installed=1;
+        publication=(ws63_iob_publication_observation){.checks=1,.stage=WS63_PUBLISH_REFERENCE,
+            .reason=WS63_REFERENCE_MAPPING,.expected_reference=166,.current_reference=167,
+            .expected_coarse=71235,.projected_coarse=71235,.projected_fine=1};
+        switch(scenario) {
+            case 7: publication.published=1;break;
+            case 8: scheduled=1;break;
+            case 9: retain=1;break;
+            case 10: crypto_consumed=1;break;
+            case 11: publication.projected_fine=0;break;
+            case 12: publication.current_reference=166;break;
+            case 13: publication.reason=WS63_REFERENCE_FIRST_MAP;break;
+            case 14: construction_time=1500000;break;
+            case 15: construction_time=-1;break;
+            case 16: publication.checks=2;break;
+            case 17: construction_precheck=AUDIO_E_STALE;break;
+        }
+        audio_result rc=ws63_native_channel_poll(&c);
+        assert(!c.polling && c.first_failed_start.attempt==1 && c.first_failed_start.result==AUDIO_E_STALE);
+        assert(c.deadline_us==deadline && c.wire.instant==51720 && c.crypto_epoch==1 && c.epoch==1);
+        if(scenario<=4 || scenario==6)assert(recaptures==1 && c.refresh.entered_us==100);
+        else assert(!recaptures && !c.refresh.entered_us && starts==1);
+        switch(scenario) {
+            case 1:
+                assert(rc==AUDIO_E_BUSY && starts==2 && c.owned && c.state==WS63_CHANNEL_ACQUIRING);
+                assert(c.refresh.expected_fine==0 && c.refresh.projected_fine==1 && c.refresh.reference==167);
+                break;
+            case 2:
+                assert(rc==AUDIO_E_BUSY && starts==1 && !c.refresh.reference);
+                assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && recaptures==2 && starts==1);
+                break;
+            case 3: case 4: case 10: assert(rc==AUDIO_E_STALE && !c.owned && c.needs_parent_close);break;
+            case 6: assert(rc==AUDIO_E_BUSY && !c.owned && starts==2);break;
+            case 9: assert(c.owned && c.fault==AUDIO_E_STALE);break;
+            case 14: assert(rc==AUDIO_E_TIMEOUT);break;
+            case 15: assert(rc==AUDIO_E_DATA);break;
+        }
+    }
+}
 static void vendor_first_start(void)
 {
     ws63_native_channel c;reset(&c);
@@ -298,6 +392,7 @@ static void vendor_first_start(void)
 int main(void)
 {
 #ifdef WS63_AUDIO_VENDOR_INSTALL
+    vendor_mapping_refresh();
     vendor_first_start();
 #endif
 #ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
