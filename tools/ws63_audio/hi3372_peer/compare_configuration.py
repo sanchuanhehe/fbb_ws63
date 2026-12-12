@@ -21,7 +21,8 @@ def review(trial):
         raise ValueError("Hi3372 configuration record hash mismatch")
     config = decode_configuration(raw)
     caps = review_capabilities(trial)
-    result = dict(confirmed=False, client=config, capability_outcome=caps["outcome"], source_seconds=0)
+    result = dict(confirmed=False, client=config, capability_outcome=caps["outcome"],
+                  source_seconds=caps["services"]["source_seconds"])
     selected = caps.get("directions",{}).get("local_rx_remote_source",{})
     if not (config["initialized"] and selected.get("compatible")):
         return dict(result, outcome="client_source_not_ready")

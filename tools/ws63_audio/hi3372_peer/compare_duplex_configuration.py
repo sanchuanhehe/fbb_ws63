@@ -6,7 +6,7 @@ from pathlib import Path
 from compare_capabilities import review as review_capabilities
 from compare_services import sha, ws63_events
 from compare_source_identity import review as review_source
-from observe_3372 import DUPLEX_SIGNED, NATIVE_OPEN_IMAGES, sink_configuration_record
+from observe_3372 import DUPLEX_SIGNED, HOST_MEDIA_SIGNED, NATIVE_OPEN_IMAGES, sink_configuration_record
 
 
 def vendor_b0_control_tail(row):
@@ -16,7 +16,8 @@ def vendor_b0_control_tail(row):
                 ('02020102', '0202010c020c', '7', '7'), ('050201010201', '050201000200', '0', '0')))
 
 
-def compare_sink_reply(uart, station, record, media, *, open_trial=False, b0_probe=False, release_only=False):
+def compare_sink_reply(uart, station, record, media, *, open_trial=False, b0_probe=False, release_only=False,
+                       query_media=False):
     prefix = f"[AUDIOCTRL] CONNECTION id={station['local_conn']} state=".encode()
     lines = uart.splitlines()
     link = [(i, line[len(prefix):].split()[:1]) for i, line in enumerate(lines) if line.startswith(prefix)]
@@ -43,6 +44,15 @@ def compare_sink_reply(uart, station, record, media, *, open_trial=False, b0_pro
         return 'sink_state_unverified'
     if ap2.get('response') != record['response']:
         return 'endpoints_disagree_on_sink_response'
+    if query_media:
+        # AP2 CONFIGURE is held until the public follower is attached. The
+        # earlier PCM_CONFIG_SERVE records the decision, not its submission.
+        lifetime = b'\n'.join(lines[link[0][0]:link[1][0]])
+        deferred = [row for row in ws63_events(lifetime, 'SERVICE_MEDIA_REPLY')
+                    if row.get('epoch') == '0' or row.get('value', '').startswith('01')]
+        if (len(deferred) != 1 or tuple(deferred[0].get(k) for k in ('epoch', 'value', 'error', 'irq')) !=
+                ('0', record['response'], '0', '0')):
+            return 'deferred_ap2_response_unverified'
     source_request = bytes.fromhex(ap1['request'])
     sink_request = bytes.fromhex(ap2['request'])
     # The already verified 320B/10ms profile is shared by both directions.
@@ -71,7 +81,7 @@ def retire_control(uart, station, remote):
 
 def review(trial, expected_image=DUPLEX_SIGNED, *, b0_probe=False, release_only=False):
     source = review_source(trial, expected_image)
-    result = dict(confirmed=False, source_seconds=0, rf_samples=0, source=source)
+    result = dict(confirmed=False, source_seconds=source['source_seconds'], rf_samples=0, source=source)
     directory = trial/'observed-3372'
     receipt = json.loads((directory/'result.json').read_text())
     raw = (directory/'sink-configuration.bin').read_bytes()
@@ -99,7 +109,8 @@ def review(trial, expected_image=DUPLEX_SIGNED, *, b0_probe=False, release_only=
     raw_uart, station = uart[window:], source['services']['ws63_to_hi3372']
     outcome = compare_sink_reply(raw_uart, station, sink, source['publisher']['media'],
                                  open_trial=expected_image in NATIVE_OPEN_IMAGES,
-                                 b0_probe=b0_probe, release_only=release_only)
+                                 b0_probe=b0_probe, release_only=release_only,
+                                 query_media=expected_image == HOST_MEDIA_SIGNED)
     retirement = retire_control(raw_uart, station, link)
     return dict(result, outcome=outcome, retirement=retirement,
                 confirmed=outcome=='duplex_configuration_confirmed' and retirement['confirmed'])

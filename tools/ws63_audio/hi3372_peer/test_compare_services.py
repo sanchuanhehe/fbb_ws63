@@ -1,11 +1,12 @@
 """Synthetic branches of the read-only client/server evidence verdict."""
 import unittest
-from coupler_rf import FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR
+from unittest.mock import patch
+from coupler_rf import FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR, FANGGE_VENDOR_MEDIA_PAIR
 from observe_3372 import HOST_GUARD_SIGNED, HOST_PATH_IMAGES
 from compare_services import (FANGGE, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR, FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR,
                               PEER, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED, HOST_PATH_SIGNED, UNSET, VENDOR_OPEN_CAPTURE_SIGNED,
                               forward, offline_primary_requests, passive_mtu, primary, responder, reverse,
-                              vendor_capture_pair_matches)
+                              check_media_receipts, vendor_capture_pair_matches)
 
 
 def good():
@@ -21,6 +22,35 @@ def good():
 
 
 class Services(unittest.TestCase):
+    def test_media_receipts_reject_a_crossed_deployment_or_an_inferred_duration(self):
+        image, package = FANGGE_VENDOR_MEDIA_PAIR
+        verified = dict(image=image, package_sha256=package, verified_scope=[0x230000, 0x3c2000],
+                        readback_sha256='verified', candidate_and_package_contract='follower')
+        server = dict(verified, query_media=True, nominal_source_ms=3000, source_seconds=None, window_seconds=30)
+        with patch('compare_services.verified_announcer', return_value=verified):
+            check_media_receipts('same deployment', verified, server)
+            for key in server:
+                with self.subTest(missing=key), self.assertRaises(ValueError):
+                    check_media_receipts('same deployment', verified, {k:v for k,v in server.items() if k != key})
+            for bad in (dict(query_media=1), dict(source_seconds=3), dict(source_seconds=0),
+                        dict(source_seconds=30), dict(nominal_source_ms=1000), dict(window_seconds=3)):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    check_media_receipts('same deployment', verified, dict(server, **bad))
+            with self.assertRaises(ValueError):
+                check_media_receipts('same deployment', dict(verified, readback_sha256='different'), server)
+        old = dict(verified, image=FANGGE_VENDOR_GUARD_PAIR[0], package_sha256=FANGGE_VENDOR_GUARD_PAIR[1])
+        with patch('compare_services.verified_announcer', return_value=old), self.assertRaises(ValueError):
+            check_media_receipts('previous deployment', old, dict(server, **old))
+
+    def test_query_media_only_matches_the_frozen_media_endpoints(self):
+        from observe_3372 import HOST_MEDIA_SIGNED
+        self.assertTrue(vendor_capture_pair_matches(HOST_MEDIA_SIGNED, FANGGE_VENDOR_MEDIA_PAIR))
+        for image in (HOST_GUARD_SIGNED, HOST_PATH_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED, 'unexpected'):
+            self.assertFalse(vendor_capture_pair_matches(image, FANGGE_VENDOR_MEDIA_PAIR))
+        for pair in (FANGGE_VENDOR_GUARD_PAIR, FANGGE_VENDOR_INSTALL_PAIR,
+                     (FANGGE_VENDOR_MEDIA_PAIR[0], FANGGE_VENDOR_GUARD_PAIR[1])):
+            self.assertFalse(vendor_capture_pair_matches(HOST_MEDIA_SIGNED, pair))
+
     def test_phase_control_only_pairs_with_the_exact_radio_observer(self):
         for image in STOCK_ACB_PHASE_IMAGES:
             two_mhz = image in (STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED)

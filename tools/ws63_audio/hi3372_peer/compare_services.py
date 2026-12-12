@@ -9,11 +9,13 @@ from compare_discovery import compare
 from coupler_rf import (FANGGE_ADDRESS_ISOLATED_309, FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR,
                         FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR, FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR,
                         FANGGE_VENDOR_RADIO_PAIR, FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_INSTALL_PAIR,
-                        FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_GUARD_PAIR)
+                        FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_GUARD_PAIR,
+                        FANGGE_VENDOR_MEDIA_PAIR)
+from observe_309 import capture_policy, verified_announcer
 from observe_3372 import (ISOLATED_ADDRESS_IMAGES, NATIVE_INCOMING_ISOLATED_IMAGES, NATIVE_INCOMING_LABEL_SIGNED,
                          NATIVE_INCOMING_B2_IMAGES,
                           STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED, HOST_PATH_SIGNED,
-                          HOST_GUARD_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED)
+                          HOST_GUARD_SIGNED, HOST_MEDIA_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED)
 from read_connection import decode, decode_services
 
 UNSET = 0xffffffff
@@ -25,10 +27,13 @@ SERVICE_IMAGE = "4de5f201b56678b218af8531f6695e86d632f067d9382c0952f102452b4d94f
 PASSIVE_MTU_IMAGE = "57b1c18827437a81e84883357e2d7ac44426427b5071b5fae2866dbff22db372"
 GFSK_2M_CAPTURE_PAIRS = (FANGGE_VENDOR_RADIO_2M_PAIR,FANGGE_VENDOR_CRC_PAIR,FANGGE_VENDOR_INSTALL_PAIR)
 VENDOR_CAPTURE_PAIRS = (FANGGE_VENDOR_OPEN_CAPTURE_PAIR, FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR,
-                        FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR, *GFSK_2M_CAPTURE_PAIRS, FANGGE_VENDOR_GUARD_PAIR)
+                        FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR, *GFSK_2M_CAPTURE_PAIRS,
+                        FANGGE_VENDOR_GUARD_PAIR, FANGGE_VENDOR_MEDIA_PAIR)
 
 
 def vendor_capture_pair_matches(image, pair):
+    if image == HOST_MEDIA_SIGNED or pair == FANGGE_VENDOR_MEDIA_PAIR:
+        return image == HOST_MEDIA_SIGNED and pair == FANGGE_VENDOR_MEDIA_PAIR
     if image == HOST_GUARD_SIGNED or pair == FANGGE_VENDOR_GUARD_PAIR:
         return image == HOST_GUARD_SIGNED and pair == FANGGE_VENDOR_GUARD_PAIR
     if image == HOST_PATH_SIGNED:
@@ -262,6 +267,18 @@ def passive_mtu(raw, station, client_exchange, expected):
     return result
 
 
+def check_media_receipts(trial, identity, server):
+    """Pin the 309 XIP receipt independently of the two UART observation records."""
+    verified = verified_announcer(trial)
+    if (verified['image'], verified['package_sha256']) != FANGGE_VENDOR_MEDIA_PAIR:
+        raise ValueError('media trial requires its own 309 XIP image and package')
+    if any(identity.get(k) != v or server.get(k) != v for k,v in verified.items()):
+        raise ValueError('media pair differs from the verified 309 application')
+    policy = capture_policy(FANGGE_VENDOR_MEDIA_PAIR)
+    if any(k not in server or type(server[k]) is not type(v) or server[k] != v for k,v in policy.items()):
+        raise ValueError('media observation must distinguish the 30s capture from actual source activity')
+
+
 def summarize(trial, expected_image=SERVICE_IMAGE):
     client, server = trial/"observed-3372", trial/"observe"
     creceipt = json.loads((client/"result.json").read_text())
@@ -297,6 +314,8 @@ def summarize(trial, expected_image=SERVICE_IMAGE):
     capture = installed_pair in VENDOR_CAPTURE_PAIRS
     if not vendor_capture_pair_matches(expected_image, installed_pair):
         raise ValueError("vendor OPEN capture requires both frozen applications")
+    if installed_pair == FANGGE_VENDOR_MEDIA_PAIR:
+        check_media_receipts(trial, identity, sreceipt)
     if isolated != (capture or installed_pair in (FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR)):
         raise ValueError("both sides must match the isolated 309 address trial")
     address = FANGGE_ADDRESS_ISOLATED_309 if isolated or b0_isolated else PEER

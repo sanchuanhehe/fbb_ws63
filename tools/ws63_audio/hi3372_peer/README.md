@@ -939,3 +939,9 @@ Host 事件表和单个 0xa4 消费者。3 秒内按绝对 10 ms 相位最多尝
 首个有效本地回调确定 60 ms 数字预缓冲起点。后续不随到达重置。错过一整周期
 的帧不补播。STOP 停产、拒绝新交付、排空已接收尾帧并检查额度，再撤路径和
 RELEASE。响应超时或仍有借用保留现场。首次匹配的 DLI 前缀只代表 Host 边界。
+
+媒体候选使用同一轮的 flash3372、flash309、readback309、observe 和 observed-3372。
+在仓库根目录设置 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer`。
+`python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py TRIAL`
+离线核对映像、鉴权、反向属性、配置、建链和清退，保留未抵达的首个阶段。
+该工具不复位、烧录或触及板子。控制通过仍需另验两个方向的真实媒体。

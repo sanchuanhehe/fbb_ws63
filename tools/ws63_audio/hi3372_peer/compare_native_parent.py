@@ -18,7 +18,7 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          NATIVE_INCOMING_B2_IMAGES, NATIVE_INCOMING_RESPONSE_SIGNED, VENDOR_B0_TRACE_PAIRS,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
                          STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
-                         STOCK_PEER_SCHEDULE_IMAGES, LOCAL_UPDATE_SIGNED, HOST_GUARD_SIGNED, HOST_PATH_IMAGES,
+                         STOCK_PEER_SCHEDULE_IMAGES, LOCAL_UPDATE_SIGNED, HOST_GUARD_SIGNED, HOST_MEDIA_SIGNED, HOST_PATH_IMAGES,
                          INSTALL_PAIRS, check_install_pair, host_path_record,
                          stock_offset_timeout_retired, native_peer_schedule_record,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
@@ -302,7 +302,7 @@ def verified_snapshot(directory, name, decode):
     return decode(raw)
 
 
-def inspect_open(uart, link, channel, member, allocation, *, ws63_role=1):
+def inspect_open(uart, link, channel, member, allocation, *, ws63_role=1, query_media=False):
     """Report method acceptance, native link and physical retirement separately."""
     result = dict(confirmed=False, record=channel, member=member)
     if not channel['initialized'] or not link:
@@ -330,6 +330,11 @@ def inspect_open(uart, link, channel, member, allocation, *, ws63_role=1):
         bind[0].start() < ready[0].start() and 0 <= int(ready[0][2]) < 256 and
         int(ready[0][3]) < 65536 and int(ready[0][3]) & 0xbb3f == 0x8000)
     transmit, reply = result['ws63_rows']['SERVICE_MEDIA_REQUEST'], result['ws63_rows']['SERVICE_MEDIA_REPLY']
+    if query_media:
+        # The additional deferred CONFIGURE/START/STOP transactions cannot
+        # substitute for RELEASE. Preserve all rows for separate media review.
+        transmit = [row for row in transmit if not row.get('value','').startswith(('03','04'))]
+        reply = [row for row in reply if not row.get('value','').startswith(('01','03','04'))]
     result['ssap_release'] = (channel['released'] == 1 and channel['release'] ==
         dict(call_rc=0, responses=1, value='050201000200') and deferred and contract_ok and len(transmit) == len(reply) == 1 and
         (transmit[0].get('value'), transmit[0].get('handle'), transmit[0].get('irq'), transmit[0].get('error')) ==
@@ -1767,14 +1772,22 @@ def review(trial):
     pair = (plan.get('ws63_signed'),plan.get('ws63_package'))
     check_install_pair(signed, pair, plan)
     with_install = pair in INSTALL_PAIRS
-    guarded = signed == HOST_GUARD_SIGNED
+    query_media = signed == HOST_MEDIA_SIGNED
+    guarded = signed == HOST_GUARD_SIGNED or query_media
     open_trial = signed in NATIVE_OPEN_IMAGES
     with_controller = signed in CONTROLLER_IMAGES
     with_group = with_controller or signed == NATIVE_GROUP_SIGNED
     with_auth = with_group or signed == NATIVE_PARENT_SIGNED
     fixed_opcode = None
     audio = review_configuration(trial, signed if with_auth else DUPLEX_SIGNED)
-    result = dict(confirmed=False, **configuration_receipt(audio), source_seconds=0, rf_samples=0)
+    result = dict(confirmed=False, **configuration_receipt(audio), source_seconds=audio['source_seconds'], rf_samples=0)
+    if query_media:
+        result.update(scope='native control, OPEN, host paths and retirement only',
+                      nominal_source_ms=plan['nominal_source_ms'], media_delivery_confirmed=False,
+                      full_acceptance=False, media_verdict='not_evaluated_by_control_replay',
+                      ap1_outcome=audio['source']['ap1_outcome'],
+                      reciprocal_outcome=audio['source']['outcome'],
+                      control_identity=audio['source']['control_identity'])
     fangge = trial/'observed-3372'
     vendor_schedule = None
     vendor_peer_phase = None
@@ -1845,7 +1858,8 @@ def review(trial):
             if len(live) != 72 or sha(live) != snapshot[f'{name}_live_code_info_sha256']:
                 raise ValueError('phase-control image identity differs')
             if guarded and sha(live) != {
-                    'acpu': '56e086a1849e13e066985aa7917ab1ccbfcb9ceb18adf94eca8c2348282748f9',
+                    'acpu': ('2f04beb32021a521df3420427326d91a1b1043552a1382d4259cf18a7e794e0f' if query_media else
+                             '56e086a1849e13e066985aa7917ab1ccbfcb9ceb18adf94eca8c2348282748f9'),
                     'bt': '6b4fec7cecd0a5ff132414ea29d521d9792956614b0bd6ef520afd0dce17bc5e'}[name]:
                 raise ValueError('guarded Host path live code-info differs from the pinned image')
         if sha(trace) != snapshot[trace_hash]:
@@ -1893,7 +1907,7 @@ def review(trial):
         link = audio['source'].get('services', {}).get('hi3372_to_ws63')
         current_uart = raw[receipt['reset_boundary']['offset']:]
         allocation = (group['set'], group['group'], controller.get('member_handle')) if group['initialized'] else None
-        result['open'] = inspect_open(current_uart, link, channel, member, allocation)
+        result['open'] = inspect_open(current_uart, link, channel, member, allocation, query_media=query_media)
         if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_NATIVE_OPEN_INGRESS_PAIR:
             result['open']['controller_ingress'] = inspect_open_ingress(current_uart)
         radio_pairs = (FANGGE_VENDOR_RADIO_PAIR, FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, *INSTALL_PAIRS)

@@ -824,6 +824,21 @@ class TestNativeParent(unittest.TestCase):
             b'[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=2 error=0 value=050201000200 irq=0\n'
             b'[AUDIOCTRL] PCM_CONFIG_CLOSE generation=1 active=0 ap1=0 ap2=0 irq=0\n')
         self.assertTrue(inspect_open(transcript, link, channel, member, allocation)['confirmed'])
+        media = transcript.replace(b'[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=42 epoch=2',
+            b'[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=0 error=0 value=01010200 irq=0\n'
+            b'[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=42 epoch=10 error=0 value=030102 irq=0\n'
+            b'[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=10 error=0 value=03010200 irq=0\n'
+            b'[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=42 epoch=11 error=0 value=04020102 irq=0\n'
+            b'[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=11 error=0 value=040201000200 irq=0\n'
+            b'[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=42 epoch=2')
+        self.assertFalse(inspect_open(media, link, channel, member, allocation)['confirmed'])
+        checked = inspect_open(media, link, channel, member, allocation, query_media=True)
+        self.assertTrue(checked['confirmed'])
+        self.assertEqual(len(checked['ws63_rows']['SERVICE_MEDIA_REPLY']),4)
+        for bad in (media.replace(b'050201000200', b'040201000200'),
+                    media.replace(b'REPLY epoch=2', b'REPLY epoch=11'),
+                    media+b'[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=2 error=0 value=050201000200 irq=0\n'):
+            self.assertFalse(inspect_open(bad, link, channel, member, allocation, query_media=True)['confirmed'])
         for changed in (dict(member, handle=0xa3), dict(member, up=0), dict(member, host_clear=0)):
             verdict = inspect_open(transcript, link, channel, changed, allocation)
             self.assertFalse(verdict['confirmed'])

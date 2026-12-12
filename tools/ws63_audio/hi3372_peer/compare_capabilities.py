@@ -15,7 +15,7 @@ from observe_3372 import (CONFIG_SIGNED, CONTROLLER_IMAGES, DUPLEX_SIGNED, HOST_
                          NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_SIGNED,
                          NATIVE_PARENT_SIGNED, SOURCE_SIGNED,
                          STANDARD_CONTROLLER_FIXED_SIGNED, STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES,
-                         STOCK_PEER_SCHEDULE_IMAGES)
+                         STOCK_PEER_SCHEDULE_IMAGES, HOST_MEDIA_SIGNED)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from peer_discovery_evidence import endpoints
@@ -162,6 +162,7 @@ def cache_address(image):
             **dict.fromkeys((STOCK_ACB_OFFSET_SIGNED, *STOCK_ACB_PHASE_IMAGES), 0x6000fcf8),
             **dict.fromkeys(STOCK_PEER_SCHEDULE_IMAGES, 0x6000fdf8),
             **dict.fromkeys(HOST_PATH_IMAGES, 0x6000ff78),
+            HOST_MEDIA_SIGNED: 0x60010af8,
             NATIVE_CONTROLLER_CROSS_SIGNED: 0x6000f8f8, NATIVE_CONTROLLER_RESULT_SIGNED: 0x6000f8f8,
             NATIVE_CONTROLLER_WIRE_SIGNED: 0x6000f8b8,
             NATIVE_CONTROLLER_SIGNED: 0x6000f878, NATIVE_GROUP_SIGNED: 0x6000f838,

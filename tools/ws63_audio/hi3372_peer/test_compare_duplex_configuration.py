@@ -28,6 +28,20 @@ class TestDuplexConfiguration(unittest.TestCase):
         self.lines[3] = self.lines[3].replace(b'ap2=7', b'ap2=0')
         self.assertEqual(self.verdict(), 'sink_state_unverified')
 
+    def test_media_requires_the_deferred_ap2_reply_on_the_live_parent(self):
+        row = b'[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=0 error=0 value=01010200 irq=0'
+        def check(lines):
+            return compare_sink_reply(b'\n'.join(lines), dict(local_conn=0),
+                                      dict(method=17, ap=2, response='01010200'), 29,
+                                      open_trial=True, query_media=True)
+        self.assertEqual(check(self.lines), 'deferred_ap2_response_unverified')
+        self.lines.insert(-1, row)
+        self.assertEqual(check(self.lines), 'duplex_configuration_confirmed')
+        for bad in (row.replace(b'epoch=0',b'epoch=3'), row.replace(b'01010200',b'03010200'),
+                    row.replace(b'error=0',b'error=12'), row+b'\n'+row):
+            self.lines[-2]=bad
+            self.assertEqual(check(self.lines), 'deferred_ap2_response_unverified')
+
     def test_retire_is_bound_to_its_generation(self):
         log = (b'[AUDIOCTRL] TM_RETIRED generation=2 queued=4 delivered=4 discarded=0 cancelled=0 rejected=0 irq=0\n'
                b'[AUDIOCTRL] HCI_QUEUE_RETIRED generation=2 queued=4 executed=4 discarded=0 cancelled=0 rejected=0 '
