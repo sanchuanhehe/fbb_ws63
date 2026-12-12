@@ -812,3 +812,10 @@ python3 tools/ws63_audio/build_audio.py build-fangge-open-309-20261213-r3 \
 `open.vendor_install` 独立核对父代次、首事件复核、发布、子句柄、SED 与时隙读回。
 本地计划的 wire 不代表接收过标准 0x0022，子链 CRC 读回也不证明空口种子。
 有效 RX、两端 READY、正常 RELEASE、成员与父链退休仍须逐项通过。
+
+首轮成功退场没有输出 PHY 行时，仅 r3 的 ELF 支持离线联合核验。
+运行 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/retained_install.py TRIAL ELF`。
+依赖 Python 3.10+、原试验回执、原始 UART、方格记录和 309 原位两次 AP1 读取的
+`retained-first/`、`retained-second/`。命令不访问板子。工具检查固件、读回地址及长度、两次运行状态、
+完全相同的字节，并把留存结构与 B0、B2、READY、首事件、清退逐项核对。
+输出独立 JSON，不改原始 UART 结果。该 DWARF 布局只对固定 r3 使用，不能用于其他 ELF。

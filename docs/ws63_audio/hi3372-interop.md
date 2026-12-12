@@ -2195,3 +2195,58 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_
 候选假设采用本端父 SED 的实时 CRC24。方格原厂构造初始化记录见 `hi3372-b0-crc-init-20261207/observed-3372/crc-init-boot-trace.log`，另轮首事件见 `hi3372-first-iob-event-sed-stride-20261207/observed-3372/first-iob-event-boot-trace.log`。前者匹配 B0 初始低 24 位，后者父子均为 0x009f03，同轮 B0 为 0x22593c。原厂 0x54c72 调用链在 0x3ebec～0x3ebf6 复制父字段。初值与父实时读回分开保留，不声称最终 RF 种子已证。
 
 构建复现见互通工具 README。初次 SDK 在 `ws63_native_llcp.c` 条件拷贝触发 maybe-uninitialized，改为失败提前返回后初始化有界快照。r2 已链接，r3 增加退场读回。证据在 `artifacts/ws63-audio/hi3372-vendor-open-20261213/` 的 sdk-r1～r3 日志和 `build-fangge-open-309-20261213-r3/`。主机 1766 项 ASan／UBSan 通过，未开启泄漏检测。工具补入存档 nearlink_sdr 目录后 1975 项通过。r3 两条调用边已核对。此处没有安装或 READY 通过结论。
+
+### 2026-12-13 受保护的方格 G／309 T 首次安装与退场
+
+**实板范围**　单轮原厂控制，观察 30.0036 s，源 0 s，零 IQ。两端控制面 OPEN 和空 ISO 生命周期通过。
+方格 G 的 READY 依据是同组原厂成员 UP 与 Host 行，309 T 的 READY 有效原生 RX 和双向关联均成立。
+没有据此认定方格 Host 的双向 ICB 数据路径已装好。未重跑 B4，未开启 START。
+
+**可复核身份**　目录均相对于 `artifacts/ws63-audio/`。方格用 `hi3372-vendor-open-20261213`，
+309 用 `hi3372-native-install-309-20261213`。实装前方格、309 依次核对 HSLink 与 J-Link 独立序列号，
+记录分别在 `owners-3372.log` 和 `owners-309.log`。方格安装脚本见前者 `install-3372.sh`，
+309 见后者 `install-309.sh`。冻结观察脚本为 `observe-once.sh`，会复位两板，不作为离线复核命令。
+本轮没有在无线窗口设置调度断点，方格普通启动两次实读 running，G 本次实际相位查表未采样。
+
+|对象|身份及验证|
+|---|---|
+|方格 bmic|原厂签名 BT `79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36`，ACPU 应用 `6924dffa199a17107d741f0a247193a493de0d77e117a3832742a1e21ded6171`，ELF `d91aafd3fcf70ac240bda9b428c35d1b46cc2e415d209ac7303a37dfd1535a73`，登记提交 bf025954b。|
+|方格整区|[0x2d000,0x14b000) 共 1171456 B，P2 从 `41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078` 更换并逐字节核对至 `a3bfb1056171eddee3a6949ef1f7bb7a8ba11a376066f1458fbce6d65beb7a7a`，尾部 1488 B 保留。|
+|309 r3|源 e3fd9c9ad，观察器 cb27d4119。签名 `a06a434966a3ae59c2c95bacaa7a572caabdb0637f0e04b8f7a1781a1d5e8d1c`，包 `9983540d203f52e44f2b631e480d3daf69929f419ba0bdcc970a5337aaf1907d`，ELF `450f123c462bef34844cab867bce54b5092c43954c90dfea61b290e8bc383ff7`。|
+|309 整区|[0x230000,0x3be000) 共 1630208 B。前一轮整区回读与新增末扇区两次一致的读数合并成 `predecessor309/full-app.bin`，哈希 `3d96f62dfc63ce019cca6a573b4b88a4736738aac784bae1acd4e34d708a1a93`。写后逐字节核对签名和擦除填充，哈希 `db9fca48a5b9527cd8bc2440aef424451582b720b7b0ba62aaab54f754042a59`，读前读后 CPU 运行。|
+
+**直接观察**　`observed-3372/native-{controller,member,member-hci,open}.bin` 和
+`observe/23121309.uart.bin`。方格连接 1，代次 1，组 8 标签 0 槽 0，0x2811 返回 0x00a2，
+0x280f 后 0x2812，原厂 UP 一次。309 同次受保护父链代次 1、ACB 0、保护 0x0f00，
+仅 B0 60 B 和 B2 36 B，忽略和溢出均零。B2 instant 48440，PID 0x5badf5。三次首图复核，
+首次绑定 revision 1、effective 44880、remote begin 48435、span 4000 µs，
+首事件与末事件读回 `ffffffefcf7f0000e00f`。共 6 个事件，首 8 事件专项样本不足。
+309 子句柄 1，RX 状态 0x8080。B0 低 24 位 0xa25096，父 SED 与子 SED 留存结果 0x002bf1。
+PHY 2 MHz GFSK，14 次检查零不匹配，双向各 13 tick、预留 30 tick。未由此推定 RF 最终种子。
+OPEN 响应 020201000200，RELEASE 响应 050201000200。309 终止投递和 ACK 各 1，
+子保护退休、队列、TXPD、缓冲和关联归零，父链退休无故障。方格 down 1，Host 清行，
+同组 0x2804 成功，资源和排程登记已退场。空 ISO 没有可验的业务 credit 周转。
+
+**交叉核验**　原 `independent.json` 退出 1，保留 `install_record_missing_duplicate_or_irq`。
+成功空通道不进入媒体和故障出口，缺少 PHY 等五行。未重复建链。仅在已退场的同次运行中，
+按冻结 ELF 的 `retained-dwarf.txt`，用 `read-retained.sh` 两次读取每次 428 B 的五个软件留存区，
+无复位、无停核，两份相同。它们是运行时采样的留存值，非退场后读取活动 SED。
+首次离线解码漏算第二个 radio instant 末尾 2 B 对齐，保留 `retained-first-decoder-fail.json`。
+按 DWARF 中 acb +48、valid +50 修正后，`retained-result.json` 九项均通过。联合结果单列，
+未改原 UART 或验收器。主机互通工具 176 项通过。
+
+```sh
+a=artifacts/ws63-audio
+n=$a/hi3372-native-install-309-20261213
+r=$a/hi3372-vendor-open-20261213
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio
+(cd "$r" && sha256sum -c evidence.sha256)
+(cd "$n" && sha256sum -c evidence.sha256)
+python3 "$p/compare_native_parent.py" "$n"   # 原始判据退出 1
+python3 "$p/retained_install.py" "$n" "$a/build-fangge-open-309-20261213-r3/ws63-audio.elf"
+```
+
+方格证据清单 92 项 SHA-256 `8426d46df161fd1f4b9164676be397964643e535e42068a78f2f2a90bf214bf9`，
+309 及联合核验 110 项 `175c583a20dc1800077722fad8fea8975fdd98fe4668ffcf222218a0e9d6e0d1`。
+以前的反向入站组 0x2810 失败、首轮 B4 更新生效缺证、标准 0x0022、双向媒体及长期验收分别保留。

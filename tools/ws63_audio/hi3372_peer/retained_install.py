@@ -1,0 +1,142 @@
+"""Offline AP1 supplement for the initial 309 r3 OPEN. Never writes devices or UART."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+from struct import unpack_from
+
+from compare_native_parent import review
+from compare_services import ws63_events
+from coupler_rf import FANGGE_VENDOR_INSTALL_PAIR
+from observe_309 import verified_announcer
+
+# Addresses/offsets from this ELF's DWARF only. These are retired software copies.
+ELF = '450f123c462bef34844cab867bce54b5092c43954c90dfea61b290e8bc383ff7'
+RANGES = dict(owner=(0xa189c0,32),config=(0xa18b50,120),build=(0xa18d30,92),
+              preflight=(0xa18d98,40),phy=(0xa25910,144))
+
+
+def retained(directory):
+    commands = (directory/'readback.cfg').read_text().splitlines()
+    log = (directory/'openocd.log').read_text().splitlines()
+    if ('adapter serial 23121309' not in commands or 'set WS63_FLASH 0' not in commands or
+            'READBACK_FAILED=1' in log or any(log.count('CODE_'+mark+'=running')!=1 for mark in ('BEGIN','END'))):
+        raise ValueError('not a running 309 AP1 read')
+    out = {}
+    for name,(address,size) in RANGES.items():
+        pattern = rf'ws63_ap1_dump \{{[^}}]*/{directory.name}/{name}\.bin\}} {address:#x} {size:#x}'
+        data = (directory/(name+'.bin')).read_bytes()
+        if sum(bool(re.fullmatch(pattern,c)) for c in commands)!=1 or len(data)!=size:
+            raise ValueError('unexpected AP1 geometry: '+name)
+        out[name] = data
+    return out
+
+
+def fields(raw,offset,fmt,names):
+    return dict(zip(names.split(), unpack_from('<'+fmt,raw,offset),strict=True))
+
+
+def decode(raw):
+    owner = fields(raw['owner'],8,'IIIHHBBBB','generation epoch crypto_epoch acb handle owned retired stop submitted')
+    owner['state'] = raw['owner'][0]
+    c = raw['config']
+    config = fields(c,0,'IIIIHHHHBBB','generation pid crc crypto_epoch group event first reserve count role valid')
+    config.update(sed=c[27:37].hex(),follow=c[37],profile=c[38])
+    first = fields(c,56,'IIIIIIQIH2xIH2xHB','generation head revision effective span ref age begin fine remote remote_fine acb valid')
+    first['sed'] = c[107:117].hex()
+    b = raw['build']
+    build = fields(b,0,'IIIibxHBBBB','generation sync installation status admission handle installed scheduled retained crypto')
+    guard = fields(b,24,'9IHHBB','checks stage expected current anchor clock lead coarse projected fine projected_fine published reason')
+    pre = fields(raw['preflight'],0,'QQQIIb','entered observed sampled checks reference result')
+    slots = [raw['phy'][i:i+72] for i in (0,72)]
+    used = [s for s in slots if any(s)]
+    if len(used)!=1:
+        raise ValueError('missing or ambiguous child PHY')
+    phy = fields(used[0],0,'III5HI4x5Bx4I7HBBB',
+        'generation checks mismatches handle sed92 sed126 sed154 sed168 sync profile tx rx bw_tx bw_rx crc '
+        'group env104 env108 event first count sed100 sed156 sed98 sed62 role sed91 valid')
+    return dict(owner=owner,config=config,first=first,build=build,publication=guard,preflight=pre,phy=phy)
+
+
+def matches(row,**values):
+    return all(row.get(key)==str(value) for key,value in values.items())
+
+
+def verify(trial,elf):
+    plan = json.loads((trial/'plan.json').read_text())
+    ident = verified_announcer(trial)
+    if (hashlib.sha256(elf.read_bytes()).hexdigest()!=ELF or plan['ws63_elf']!=ELF or
+            (ident['image'],ident['package_sha256'])!=FANGGE_VENDOR_INSTALL_PAIR):
+        raise ValueError('not the r3 installation image')
+    raw = retained(trial/'retained-first')
+    if raw!=retained(trial/'retained-second'):
+        raise ValueError('retained operands changed')
+    state = decode(raw)
+    a,c,f,b,g,p,h = state.values()
+    base = review(trial)
+    opened = base['open']
+    uart = (trial/'observe/23121309.uart.bin').read_bytes()
+    meta = json.loads((trial/'observe/result.json').read_text())
+    uart = uart[meta['reset_boundary']['offset']:]
+    def single(tag):
+        row, = ws63_events(uart,tag)
+        if row.get('irq')!='0':
+            raise ValueError('unexpected output context: '+tag)
+        return row
+    ready,ctx,proposal,bind,event,scope,crypto = map(single,('SERVICE_CHANNEL_READY','QUERY_VENDOR_CONTEXT',
+        'QUERY_VENDOR_PLAN','FIRST_MAP_BIND','FIRST_EVENT_MAP','CHANNEL_MAP_SCOPE','CHILD_CRYPTO_RETIRED'))
+    radio = opened['vendor_radio']
+    profile, = radio['profile']
+    radio_map, = radio['maps']
+    common = dict(parent=a['generation'],child=a['epoch'],role=1,handle=a['handle'],installation=b['installation'])
+    checks = dict(
+        original_control=base['outcome']=='install_record_missing_duplicate_or_irq' and
+            base['protected'] and all(base[k]['confirmed'] for k in ('auth','controller','group')) and
+            base['peer_registration']['clear']['confirmed'] and base['peer_registration']['member_matched'] and
+            not base['peer_registration']['cleanup_blocked'] and opened['label_before_create'] and
+            opened['member_hci']['complete'] and not opened['record']['invalid'] and not opened['record']['pending'] and
+            all(opened[k] for k in ('ssap_open','hi3372_member_up','ws63_ready','ssap_release',
+                                    'hi3372_member_retired','ws63_retired')),
+        proposal=opened['vendor_ingress']['complete'] and opened['vendor_context']['confirmed'] and
+            radio['confirmed'] and radio['stage']==6 and profile['pid']==proposal['pid'] and
+            (profile['slot_g'],profile['slot_t'])==('13','13') and
+            matches(proposal,version=1,generation=a['generation'],epoch=a['epoch'],acb=a['acb'],
+                    pid=f"{c['pid']:06x}",instant=ctx['instant'],parent_crc=f"{c['crc']:06x}",last_check=0) and
+            int(proposal['first_checks'])>=2 and int.from_bytes(bytes.fromhex(ready['wire'])[2:6],'little')==int(ctx['instant']),
+        binding=matches(ready,generation=a['generation'],epoch=a['epoch'],handle=a['handle'],map=c['sed']) and
+            a['generation']==b['generation']==c['generation']==f['generation']==h['generation'] and
+            a['crypto_epoch']==c['crypto_epoch']==a['epoch'] and a['handle']==b['handle']==h['handle'] and
+            a['acb']==f['acb'] and c['role']==h['role']==1 and c['profile']==h['profile']==2,
+        preflight=p['checks']>0 and p['result']==0 and p['reference']==g['expected'] and
+            b['status']==b['admission']==b['retained']==0 and b['installed']==b['scheduled']==b['crypto']==1,
+        publication=g['checks']>=2 and g['published']==1 and g['reason']==0 and g['stage']==6 and
+            g['lead']==(g['anchor']-g['clock'])&0x3fffffff and g['lead']>=9 and
+            (g['coarse'],g['fine'])==(g['projected'],g['projected_fine']),
+        first_map=matches(bind,**common,valid=1,acb=f['acb'],revision=f['revision'],effective=f['effective'],
+            begin=f['begin'],begin_fine=f['fine'],remote=f['remote'],remote_fine=f['remote_fine'],ref=f['ref'],
+            age=f['age'],span=4000,map=f['sed']) and matches(event,**common,ordinal=1,local=g['anchor'],
+            before=1,after=1,lm_after=1,native=0,span=f['span'],revision=f['revision'],effective=f['effective'],
+            selected=f['sed'],live=f['sed']) and f['valid']==c['valid']==c['follow']==1 and
+            f['sed']==c['sed']==radio_map['parent_sed'] and matches(scope,**common,result=0,fault=0,overflow=0,invalid=0),
+        phy=h['checks']>0 and h['mismatches']==h['tx']==h['rx']==0 and h['bw_tx']==h['bw_rx']==h['valid']==1 and
+            h['sync']==b['sync'] and h['crc']==c['crc'] and h['sed92']&0x6707==0x101 and
+            not h['sed168']&0xc00 and not h['sed154']&0xe000,
+        timing=h['group']==c['group']==80 and h['event']==c['event']==h['sed100']==26 and
+            h['first']==c['first']==h['sed156']&511==13 and h['env104']==h['env108']==c['reserve']==30 and
+            c['count']==h['count']==1,
+        retirement=a['state']==5 and a['owned']==0 and a['retired']==a['stop']==a['submitted']==1 and
+            matches(crypto,generation=a['generation'],epoch=a['epoch'],acb=a['acb'],iob=a['handle'],result=0,
+                    installed=1,retired=1,parent_protection=3840,child_protection=3840,live_failures=0))
+    return dict(confirmed=all(checks.values()), checks=checks, retained=state, events=int(scope['events']),
+                original_uart_verdict=base['outcome'], scope='r3 empty ISO OPEN and retirement only, no RF or PCM')
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('trial',type=Path)
+    parser.add_argument('elf',type=Path)
+    args=parser.parse_args()
+    result=verify(args.trial,args.elf)
+    print(json.dumps(result,indent=2))
+    raise SystemExit(0 if result['confirmed'] else 1)
