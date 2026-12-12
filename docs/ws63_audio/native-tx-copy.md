@@ -45,6 +45,28 @@ T301 第二段有三个通过软件选窗后、复制前被拒的有界发布样
 
 忽略目录 `artifacts/ws63-audio/irq47-deadline-dispatch-20261209/` 保存 ROM 切片和构建命令。1766 项 Clang ASan／UBSan、1974 项工具测试及 T301 SDK 构建通过。`build-irq-iob-span-t301-20261209` 的实际链接检查确认三个读取入口、原生委派及冷报告入口，签名应用 SHA-256 `27b5f8dc79619ae3182ac4f76b0e828583b26092d2b58be5dc7d294877f8808e`，1395 项构建文件校验通过。保留原目标和实板通过判据。只读复核使用 `python3 tools/ws63_audio/irq_queue_evidence.py <构建目录> --uart <UART> --dispatch-file <同轮退场读回>`。
 
+#### 单轮实板失败，IRQ47 同票据归因缺证
+
+`32b86f9d4` 固定一轮 G305／T301，无重试、在流 AP1 或 RF。仅烧录 T301，写后整区 `[0x230000,0x3e4000)` 1,785,856 B 与签名应用加擦除填充逐字节相同，SHA-256 `aae5feb8614fbc941a3febf0a99ee51ac30d0675e7d09a8362ef7d69876962ec`。两端 READY 的 wire 相同。115.013 秒观察窗内，计划的两段 30 秒源未跑完。
+
+- G305 第一段实际首末生成相隔 19.380003 秒，公开提交 1939。反方向正式回调与消费各 1129，补零 800，坏帧／重复均 0，4 个回调样本 CRC 独立重算匹配。事件 1953 在父图 revision 21 的 instant 183920 后进入时间线检查，remote 183939，`tx_seen=0 action=0 approved=0`，step 6 拒绝 −3。故障退场时原生提交 1895，编程并归还 1894，取消 1，收取 1895，credit 恢复 2。公开提交和原生收取相差 44，缺逐帧结果，不能归为空口丢失。
+- T301 在同轮出现两次 BOOT，复位前后 `0x400000a0` 从 `0x1a` 变为 `0x19`，按 SDK `reboot_port_get_rst_reason()` 新增系统看门狗复位历史位。未收到 `SERVICE_IRQ_IOB_SPAN` 冷报告，无法核对 T301 源时长、正式回调、复位前退休和 START 跨截止情况。退场读回的 IRQ 分发表、注册指针和双端静止快照只覆盖重启后。两端时钟未校准，缺少复位前 NMI 和同票据现场，无法确认 T301 重启与 G305 图故障的先后或原因。正常双端 RELEASE 未证实，保留原 FAIL。
+
+离线核对命令如下。原观察器 137 个文件复核及重放一致，源分布工具因缺唯一启动代次返回 1。原关联脚本随后访问缺失的 `build_manifest_sha256` 退出，错误保存在 `join-start-cutoff.stderr`。独立复核保留未观测状态，不从两个启动中挑选一段。
+
+```sh
+D=artifacts/ws63-audio/irq47-deadline-dispatch-20261209
+C=artifacts/ws63-audio/control-irq-iob-span-t301-20261209
+export PYTHONPATH=tools/ws63_audio:/home/sanchuanhehe/Documents/opensparklink/sparklink-sim/src
+python3 "$D/review-one.py" | cmp - "$D/independent.json"
+replay=$(mktemp -d)
+python3 tools/ws63_audio/source_distribution_evidence.py "$C" --output "$replay/source.json" \
+  --tx-expiry --tx-stage-bounds --budget-partition --preclaim --body-preparation --replay-current || test "$?" -eq 1
+cmp "$replay/source.json" "$D/source-tx-evidence.json"
+python3 "$D/replay-reset-gate.py" | cmp - "$D/irq-start-cutoffs.json"
+sha256sum --quiet --check "$D/evidence.sha256"
+```
+
 2026-11-04，基线 c9034cb42468；纳入 ACTIVE 的 WS63 PCM P0/P1。
 这是完整时隙预算中“数据何时准备好”的执行前置，不是新的无线能力或 AUTO 完成。
 3322／3372 排表参考见 [radio-slot-budget.md](radio-slot-budget.md)，
