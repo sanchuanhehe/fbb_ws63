@@ -153,3 +153,29 @@ build.sh、start-link.json 核对 SDK ELF a2dcd1a7… 及签名 b5fdadc1…。
 本次只在离线 SSF/Host SDU 构建保留入口，未烧录。当前 309 配组对照不发 START。
 实板需将实际 0605 服务和方法接入现有注册所有者，取代测试中的音源就绪决定，
 补两端音宿发现与真实传输和数字消费。不得仅凭上述 SDK 调用关系判双向通过。
+
+### 2026-12-13 方格媒体首次部署，固定 ACPU 版本的指令证据
+
+仅适用于 2313639a 方格 G，ELF 5de888cdcbbcb09fb98d609871dbfb540c4cb05872d2f5c2faa57b9605894b43，
+签名应用 40540d94…，bmic 79ff4ed4…。证据目录
+`artifacts/ws63-audio/hi3372-native-media-20261213/`。
+在目录下使用 SDK 自带 llvm-objdump 与 readelf 检查。
+
+```sh
+readelf -sW fangge/application.elf
+llvm-objdump -d --disassemble-symbols=hci_tl_recv_data_buff_gle_icb,hci_tl_recv_data_buff fangge/application.elf
+llvm-objdump -d --start-address=0x700f14c6 --stop-address=0x700f14dc fangge/application.elf
+llvm-objdump -d --disassemble-symbols=hi3372_peer_run_open,hi3372_local_duplex,hi3372_pcm_media_sink_start,hi3372_pcm_media_submit,hi3372_local_stop,__wrap_hci_tl_gle_recv_icb_data_proc fangge/application.elf
+```
+
+- `icb-dispatch.asm` 的 0x700f05bc 比较 164，0x700f05f0 调用 0x700f13cc。
+  此处先检查原厂可投递条件。0x700f13d8 与 0x700f13e0 的 LUI/ADDI
+  在 a1 构造 (458840 << 12) + 1504 = 0x700585e0，实际对应 ICB wrapper。
+  `icb-outlined.asm` 的 0x700f14c6 不改写 a1。a2 则为 (458971 << 12) − 1640 =
+  0x700da998，对应 fsm_free。0x700f13e8 调 FSM。仅在签名二进制里搜索
+  小端函数指针找不到这项分派。原 6 B 空入口继续保留在 0x7006e550。
+- `linked-media.asm` 的 0x7005a146 调用同一应用任务的 duplex，0x7005d2a6 调
+  音宿校验，0x70057f84 调用 bind，0x7005d46c 调用 media_submit，
+  0x70058186 调用原厂 sle_iso_send_data。见 linked-media-check.log。
+- 仅为最终链接结果。能否走到调度、成员合法性、PB、TS、状态和长度门槛，
+  需另读实板记录。首次匹配的 16 B 前缀来自 DLI，不能作为 RF 报文。

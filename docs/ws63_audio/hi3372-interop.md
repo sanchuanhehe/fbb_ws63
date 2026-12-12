@@ -2533,3 +2533,30 @@ guards.log 的 11 个组合场景使用真实 C owner、ICB wrapper、逐字节�
 再独立核验 [0x2d000,0x151000) 整区。核对失败禁止下交写入，保留末尾 2720 B。
 309 先读回 [0x230000,0x3c2000) 与上轮及原始尾部比对，写后校验签名和 FF。
 已生成恢复包，见 verified-pack/manifest.json 和 predecessor309/result.json。
+
+#### 方格应用部署实板结果
+
+`8217c742` 的身份及区间检查实际执行。P2 原厂 loader 30,720 B，握手完成
+5a a5，新增 20,480 B 的独立 B4 导出与整区前像一致，先核验再发 D2。
+`flash3372/events.jsonl` 中前像 SHA-256
+186de9e71651bd4d2fc4257e1e4bb4417849f08b691a37ee56e2a4214751e025。
+写后 1,196,032 B 逐字节相等，SHA-256
+35385d69628f8d917504bbd9ab07ab5b2d72af4aa893e8d7b78fc61b84001dae，
+签名应用之后 2,720 B 完整保留。前驱恢复包在 verified-pack/restore.fwpkg。
+这里的 loader B4 是读 Flash，与无线运行期 B4 无关。
+
+`ram-loader/pmu.log` 中复位已发出，调试释放 MCPU restore 失败，退出 1。
+单独保留此项失败。未因此追加复位。另据本次 P2 成功握手、整区读回、
+`first-boot/result.json` 和 `hi3372-boot-records/records.log`，已确认正常启动、
+实际 ACPU/BT code info 与固定签名匹配、首次扫描完成。采样退出 allrunning=1。
+部署后成员、双向路径、媒体及首次 ICB 未启动。以上均早于互联观察窗口。
+
+#### 309 媒体应用部署实板结果
+
+J-Link 23121309，026300000309，`predecessor309/full-app.bin` 整区
+b635c137c28bb82008c76d266a2cd5bf9b605e98c0a714da8a8e022cb246d9ec。
+原有 0x18e000 B 与上轮整区相等。余下 0x4000 B 与 11 月 25 日历史应用备份逐字节一致。
+使用 `install-309.sh`，复位、串口烧录退出均为 0，见 flash309/metadata.json。
+AP1 核验 [0x230000,0x3c2000) 1,646,592 B，签名应用 1,643,392 B 与 FF 填充
+3,200 B 一致。写后 SHA-256 7ae4d9013f38f36faa0e5f24d9dbc41cacb7e4c943bc53f3ccc194916ed55432。
+`readback309/result.json` 与 openocd.log 记录读取前后主核运行。部署通过尚未证明建链。
