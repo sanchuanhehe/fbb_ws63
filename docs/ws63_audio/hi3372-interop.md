@@ -3019,3 +3019,11 @@ python3 "$p/sdu/check_link.py" --paths --native-media --first-tx "$out/sdk/appli
 在 hi3372-media-icb-pair-20261213 中，原长度统计的五项都是状态合格且原始长度为零的描述符，其余 130 个异常项没有对应的长度。保留原失败。仅在 QUERY_MEDIA 里，按当前绑定先复制前 16 条 RXPD 的事件、槽、原状态和 +26 原字。DONE 成立才读取该字，另按状态掩码 0x3b3f 与原字高 11 位保留最多 8 组异常，组满累计未归类条数。任务退场时输出。无额外 MIC 查询，异常载荷不读。ROM 0x137b88 至 0x137b96 与 0x137f82 的读取和清理不能保证错误槽的长度为本次接收写入。即使原字非零也不能直接证明有业务数据。观察缺失、冲突、缺 DONE 和溢出独立记录。
 
 主机 CTest 1805/1805，离线媒体及布局 38/38。三个历史窗口原始记录重放保持原判定。构建日志及命令见 artifacts/ws63-audio/hi3372-media-rxpd-20261213/{host.log,build.sh,sdk.log}。SDK 输出 build-fangge-media-309-rxpd-20261213，签名应用 6ca28ee61066312aea0ff06b04301bd48831846a1c66248edfea2ca7781d52b7。此处仅核验主机和构建，未判实板。
+
+### 方格成员完成与额度归还的独立证据
+
+固定 bmic 79ff4ed4… 的 0x36016 分配 4 字节本地对象，0x36026、0x3602a 写入 LE16 句柄和一字节数量，0x36032 至 0x3603a 发送事件 9、正文长 3。0x3caf0、0x3cbb0 等路径均可报告，清退也可能产生事件。见 artifacts/ws63-audio/hi3372-llcp-rx-dispatch-20261206-r1/controller-mapped.asm。前版 9e8c6815… ELF 的 0x7011d514 至 0x7011d550 更新组在途和全局额度。
+
+在既有 HCI 分派器中保留首个匹配成员的 7 字节事件及首末处理前后标量。不跨原厂调用保留消息或组记录指针。仅在父代次、组、槽和成员均有效，且组在途减少与额度增加同时等于 min(完成数, 此前在途) 时记入 applied。过量、零值、组句柄、身份变化、缺记录、IRQ、饱和分开。归还不证明空口成功。固定 160 B，ISR 不打印。故障清退不能靠全局额度恢复单独判定。
+
+主机 ASan/UBSan 45 项通过。命令与 SDK 构建见 artifacts/ws63-audio/hi3372-media-completions-20261213/{host-agent/run01.log,build.sh,link.json}。ELF b3b78eb0… 的 hi3372_media_completions 位于 0x60008d60，大小 0xa0。签名应用 018f6e9ebab3b963e3b0e462510f90a81c07c61c0511956fc4e7b5d766c41c14，尚待实板。

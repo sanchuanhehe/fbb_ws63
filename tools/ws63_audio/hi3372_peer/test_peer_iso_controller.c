@@ -469,10 +469,105 @@ uint32_t sle_iso_remove_data_path(uint8_t type,uint8_t set,const struct hi3372_p
 
 #ifdef HI3372_NATIVE_MEDIA
 static bool authorized,media_irq;
+static uint8_t icb_credit;
+uint8_t gle_tx_icb_data_num_get(void) { return icb_credit; }
 bool hi3372_control_authorized_locked(uint32_t gen,uint16_t conn)
 { return authorized && gen==7 && conn==1; }
 uint64_t uapi_tcxo_get_us(void) { return 100001; }
 int osal_in_interrupt(void) { return media_irq; }
+
+enum completion_case { NO_COMPLETIONS, VALID_COMPLETIONS, INVALID_COMPLETIONS };
+static enum completion_case completion_case;
+enum completion_action { NO_EVENT, NO_CHANGE, APPLY_COUNT, CREDIT_ONLY, LOSE_ROW, REPLACE_GENERATION };
+static enum completion_action completion_action;
+
+static void fixture_completed(native_event_message *message)
+{
+    uint8_t count=message->end-message->begin==7?message->begin[6]:0;
+    /* The original receiver frees both objects before dispatch. */
+    free((void *)message->begin);
+    free(message);
+    if(completion_action==APPLY_COUNT) {
+        if(count>node[6])count=node[6];
+        node[6]-=count;
+        icb_credit+=count;
+    } else if(completion_action==CREDIT_ONLY)++icb_credit;
+    else if(completion_action==LOSE_ROW)live=false;
+    else if(completion_action==REPLACE_GENERATION)++member_receipt.generation;
+    completion_action=NO_EVENT;
+}
+
+static void completed_event(uint16_t handle,uint8_t count,unsigned bytes,enum completion_action action)
+{
+    uint8_t raw[]={9,0,3,0,(uint8_t)handle,(uint8_t)(handle>>8),count,0};
+    assert(bytes<=sizeof(raw));
+    uint8_t *data=malloc(bytes);
+    native_event_message *event=malloc(sizeof(*event));
+    assert(data && event);
+    memcpy(data,raw,bytes);
+    *event=(native_event_message){.begin=data,.end=data+bytes};
+    unsigned before=ingress_calls;
+    completion_action=action;
+    __wrap_hci_tl_gle_recv_event_proc(1,2,event);
+    assert(ingress_calls==before+1 && completion_action==NO_EVENT);
+}
+
+static void exercise_completions(uint16_t handle)
+{
+    typeof(media_completions) *r=&media_completions;
+    authorized=true;
+    assert(r->magic==0x39434350 && r->version==1 && r->size==160 && !r->seen);
+    assert(r->generation==7 && r->conn==1 && r->set==8 && !r->slot &&
+           r->member_handle==handle && r->group_handle==0x99);
+    node[6]=3;
+    icb_credit=5;
+    if(completion_case==VALID_COMPLETIONS) {
+        completed_event(handle,2,7,APPLY_COUNT);
+        completed_event(handle,1,7,APPLY_COUNT);
+        assert(!memcmp(r->first_wire,(uint8_t[]){9,0,3,0,5,1,2,0},8));
+        assert(r->first.flags==7 && r->first.before_pending==3 && r->first.before_credit==5 &&
+               r->first.after_pending==1 && r->first.after_credit==7 && r->first.applied==2);
+        assert(r->last.flags==7 && r->last.before_pending==1 && r->last.before_credit==7 &&
+               !r->last.after_pending && r->last.after_credit==8 && r->last.applied==1 && r->last_count==1);
+        assert(r->seen==2 && r->member_events==2 && r->raw_total==3 && r->returns==2 &&
+               r->paired==2 && r->applied==3 && !r->delta_error && !r->conflict && !r->missing);
+        return;
+    }
+    completed_event(handle,1,2,NO_CHANGE);
+    completed_event(handle,1,6,NO_CHANGE);
+    completed_event(handle,1,8,NO_CHANGE);
+    completed_event(handle|0x1000,1,7,NO_CHANGE); /* no A4 masking */
+    completed_event(r->group_handle,1,7,NO_CHANGE);
+    assert(r->seen==5 && r->foreign==1 && r->group_only==1 && r->malformed==3 && !r->member_events);
+    completed_event(handle,4,7,APPLY_COUNT);
+    assert(r->first.flags==15 && r->clamped==1 && r->raw_total==4 && r->applied==3);
+    completed_event(handle,0,7,NO_CHANGE);
+    assert(r->zero==1 && r->paired==2 && !r->last.applied);
+    node[6]=1;
+    completed_event(handle,1,7,CREDIT_ONLY);
+    assert(r->delta_error==1 && r->last.flags==3 && !r->last.applied);
+    completed_event(handle,1,7,LOSE_ROW);
+    assert(r->missing==1 && r->last.flags==1);
+    live=true;
+    completed_event(handle,1,7,REPLACE_GENERATION);
+    assert(r->conflict==1 && r->last.flags==1);
+    completed_event(handle,1,7,NO_CHANGE);
+    assert(r->conflict==2 && !r->last.flags);
+    --member_receipt.generation;
+    ++node[4];
+    completed_event(handle,1,7,NO_CHANGE);
+    assert(r->conflict==3 && !r->last.flags);
+    --node[4];
+    media_irq=true;
+    completed_event(handle,1,7,NO_CHANGE);
+    media_irq=false;
+    assert(r->irq==1 && r->missing==2 && r->last.flags==16);
+    assert(r->member_events==8 && r->returns==8 && r->paired==2 && r->applied==3);
+    r->raw_total=UINT32_MAX-1;
+    completed_event(handle,2,7,NO_CHANGE);
+    assert(r->saturated && r->raw_total==UINT32_MAX && r->first.applied==3);
+    node[6]=0;
+}
 
 static void exercise_lost_gate(uint16_t handle)
 {
@@ -573,6 +668,7 @@ static bool exercise_paths(void)
         assert(!hi3372_peer_media_live_locked(7,1,8,1,bound));
         assert(!hi3372_peer_media_live_locked(7,1,8,0,bound+1));
         if(path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE)exercise_first_tx(bound);
+        if(completion_case)exercise_completions(bound);
         if(path_mode==PATH_LOST_PARENT || path_mode==PATH_LOST_MEMBER) {
             exercise_lost_gate(bound);
             return false;
@@ -855,6 +951,9 @@ void __real_hci_tl_gle_recv_event_proc(uint32_t fsm,uint32_t event,native_event_
 {
     assert(fsm==1 && event==2 && message);
     ++ingress_calls;
+#ifdef HI3372_NATIVE_MEDIA
+    if(completion_action!=NO_EVENT)fixture_completed(message);
+#endif
 }
 bool __real_gle_dm_iso_update_group_info(uint8_t *group,uint16_t handle,uint8_t count,const uint16_t *members)
 {
@@ -1008,6 +1107,20 @@ int main(int argc,char **argv)
     }
 #endif
 #ifdef HI3372_NATIVE_HOST_SDU
+#ifdef HI3372_NATIVE_MEDIA
+    if(!strcmp(argv[1],"completed") || !strcmp(argv[1],"completed-invalid")) {
+        completion_case=!strcmp(argv[1],"completed")?VALID_COMPLETIONS:INVALID_COMPLETIONS;
+        assert(hi3372_peer_iso_group_reserve(7,1));
+        exercise_member(&qos);
+        assert(!live && paths.retired);
+        if(completion_case==INVALID_COMPLETIONS) {
+            completed_event(member_receipt.handle,1,7,NO_CHANGE);
+            assert(media_completions.conflict==4 && media_completions.returns==10);
+        }
+        assert(fwrite(&media_completions,sizeof(media_completions),1,stdout)==1);
+        return 0;
+    }
+#endif
     if(!strncmp(argv[1],"path-",5)) {
         const char *cases[]={"path-ok","path-api-reject","path-status-reject","path-wrong-handle",
             "path-missing","path-anonymous","path-duplicate","path-late","path-bad-wire","path-drop-remove","path-wrong-dir",

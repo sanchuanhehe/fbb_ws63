@@ -11,6 +11,7 @@
 #ifdef HI3372_NATIVE_MEDIA
 #include "driver/tcxo.h"
 #include "peer_source_identity.h"
+#include "pcm_media_native.h"
 #endif
 #endif
 #include <string.h>
@@ -531,6 +532,25 @@ static struct {
 } first_tx __asm__("hi3372_first_tx_icb") __attribute__((used));
 _Static_assert(sizeof(first_tx)==400, "native first TX ABI");
 static bool first_tx_claim(const uint8_t *wire,uint16_t length);
+
+/* Event 9 is shared with ACB. It reports a count for a handle, never a
+ * per-SDU ACK. Snapshot only the installed unicast member, not group-wide
+ * returns or the independent credit refunds made by Host teardown. */
+enum { CREDIT_BEFORE=1, CREDIT_AFTER=2, CREDIT_BALANCED=4, CREDIT_CLAMPED=8, CREDIT_IRQ=16 };
+typedef struct {
+    uint32_t flags,before_pending,before_credit,after_pending,after_credit,applied;
+} credit_sample;
+static struct {
+    uint32_t magic,version,size,generation,conn,set,slot,member_handle,group_handle;
+    uint32_t seen,foreign,group_only,malformed,missing,conflict,saturated;
+    uint32_t member_events,raw_total,paired,applied,clamped,delta_error,irq,zero;
+    uint8_t first_wire[8];
+    credit_sample first,last;
+    uint32_t last_count,returns;
+} media_completions __asm__("hi3372_media_completions") __attribute__((used));
+_Static_assert(sizeof(media_completions)==160 && offsetof(typeof(media_completions),first)==104,
+               "media completion ABI");
+static void observe_completed_packets(uint32_t fsm,uint32_t event,native_event_message *message);
 #endif
 
 uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
@@ -645,6 +665,13 @@ uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
 
 void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_event_message *message)
 {
+#ifdef HI3372_NATIVE_MEDIA
+    if(fsm && message && message->begin && (uintptr_t)message->end>=(uintptr_t)message->begin &&
+       (uintptr_t)message->end-(uintptr_t)message->begin>=2 && read16(message->begin)==9) {
+        observe_completed_packets(fsm,event,message);
+        return;
+    }
+#endif
     if (fsm && message && message->begin && (uintptr_t)message->end>=(uintptr_t)message->begin &&
         (uintptr_t)message->end-(uintptr_t)message->begin>=6u) {
         const uint8_t *wire=message->begin;
@@ -1245,6 +1272,109 @@ static bool path_member_locked(uint32_t generation,uint16_t conn,bool after_down
     return row[1]==MEMBER_HOST_LINKED && read16(row+4)==conn;
 }
 
+#ifdef HI3372_NATIVE_MEDIA
+static void credit_add(uint32_t *total,uint32_t value)
+{
+    if(value>UINT32_MAX-*total) {
+        media_completions.saturated=1;
+        *total=UINT32_MAX;
+    } else *total+=value;
+}
+
+/* Host lookup + getters in the same short critical section as the scalar
+ * identity check. Never keep a row across the original FSM call. */
+enum credit_identity { CREDIT_MATCH, CREDIT_MISSING, CREDIT_CONFLICT };
+static enum credit_identity credit_read_locked(uint32_t *pending,uint32_t *credit)
+{
+    const typeof(media_completions) *r=&media_completions;
+    if(!hi3372_peer_media_live_locked(r->generation,r->conn,r->set,r->slot,r->member_handle) ||
+       !hi3372_control_authorized_locked(r->generation,r->conn) ||
+       paths.group_handle!=r->group_handle || controller.generation!=r->generation ||
+       controller.conn!=r->conn)return CREDIT_CONFLICT;
+    const uint8_t *g=gle_dm_iso_get_group_info(r->set,GROUP_UNICAST);
+    if(!g)return CREDIT_MISSING;
+    if(g[0]!=r->set || g[1]!=GROUP_UNICAST || g[2] || g[3]!=1 ||
+       read16(g+4)!=r->group_handle || g[16]!=r->slot || g[17]!=MEMBER_HOST_LINKED ||
+       read16(g+18)!=r->member_handle || read16(g+20)!=r->conn)return CREDIT_CONFLICT;
+    *pending=g[6];
+    *credit=gle_tx_icb_data_num_get();
+    return CREDIT_MATCH;
+}
+
+static void observe_completed_packets(uint32_t fsm,uint32_t event,native_event_message *message)
+{
+    typeof(media_completions) *r=&media_completions;
+    const uint8_t *wire=message->begin;
+    uintptr_t bytes=(uintptr_t)message->end-(uintptr_t)wire;
+    unsigned key=osal_irq_lock();
+    if(!r->generation)goto pass;
+    credit_add(&r->seen,1);
+    if(bytes!=7 || read16(wire+2)!=3) {
+        credit_add(&r->malformed,1);
+        goto pass;
+    }
+    uint16_t handle=read16(wire+4);
+    if(handle==r->group_handle || handle!=r->member_handle) {
+        /* A group-handle match alone can also be a parent ACB completion. */
+        credit_add(handle==r->group_handle?&r->group_only:&r->foreign,1);
+        goto pass;
+    }
+    const uint8_t count=wire[6];
+    credit_sample sample={0};
+    credit_add(&r->member_events,1);
+    const uint32_t ordinal=r->member_events;
+    credit_add(&r->raw_total,count);
+    if(!count)credit_add(&r->zero,1);
+    bool irq=osal_in_interrupt()!=0;
+    enum credit_identity before=irq?CREDIT_MISSING:
+        credit_read_locked(&sample.before_pending,&sample.before_credit);
+    if(irq) {
+        sample.flags=CREDIT_IRQ;
+        credit_add(&r->irq,1);
+    } else if(before==CREDIT_MATCH) {
+        sample.flags=CREDIT_BEFORE;
+        if(count>sample.before_pending) {
+            sample.flags|=CREDIT_CLAMPED;
+            credit_add(&r->clamped,1);
+        }
+    }
+    if(ordinal==1) {
+        memcpy(r->first_wire,wire,7);
+        r->first=sample;
+    }
+    r->last=sample;
+    r->last_count=count;
+    osal_irq_restore(key);
+    __real_hci_tl_gle_recv_event_proc(fsm,event,message);
+    /* The FSM has consumed the message. Only local scalars survive. */
+    key=osal_irq_lock();
+    credit_add(&r->returns,1);
+    enum credit_identity after=irq?CREDIT_MISSING:
+        credit_read_locked(&sample.after_pending,&sample.after_credit);
+    if(after==CREDIT_MATCH)sample.flags|=CREDIT_AFTER;
+    if(before==CREDIT_CONFLICT || after==CREDIT_CONFLICT || ordinal!=r->member_events)
+        credit_add(&r->conflict,1);
+    else if(before!=CREDIT_MATCH || after!=CREDIT_MATCH)credit_add(&r->missing,1);
+    else {
+        uint32_t expected=count<sample.before_pending?count:sample.before_pending;
+        if(sample.before_pending-expected==sample.after_pending &&
+           sample.before_credit+expected==sample.after_credit) {
+            sample.flags|=CREDIT_BALANCED;
+            sample.applied=expected;
+            credit_add(&r->paired,1);
+            credit_add(&r->applied,expected);
+        } else credit_add(&r->delta_error,1);
+    }
+    if(ordinal==1)r->first=sample;
+    if(ordinal==r->member_events)r->last=sample;
+    osal_irq_restore(key);
+    return;
+pass:
+    osal_irq_restore(key);
+    __real_hci_tl_gle_recv_event_proc(fsm,event,message);
+}
+#endif
+
 /* Capture the same member's state with the borrowed removal callback.
  * A DOWN may clear the Host row before the AS task next gets the CPU. */
 static void path_report(bool removal,uint8_t set,uint8_t type,const uint8_t *info,uint8_t direction,uint8_t status)
@@ -1374,6 +1504,17 @@ bool hi3372_peer_iso_paths_open(uint32_t generation,uint16_t conn)
     paths.member=record.group;
     paths.handle=member_receipt.handle;
     paths.group_handle=controller.group_handle;
+#ifdef HI3372_NATIVE_MEDIA
+    media_completions.magic=0x39434350;
+    media_completions.version=1;
+    media_completions.size=sizeof(media_completions);
+    media_completions.generation=generation;
+    media_completions.conn=conn;
+    media_completions.set=paths.set;
+    media_completions.slot=paths.member;
+    media_completions.member_handle=paths.handle;
+    media_completions.group_handle=paths.group_handle;
+#endif
     osal_irq_restore(irq);
     bool both=path_request(HI3372_PCM_TX,false) && path_request(HI3372_PCM_RX,false);
     irq=osal_irq_lock();
