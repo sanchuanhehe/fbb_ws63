@@ -534,7 +534,7 @@ def audit_livemic_acb_offset(root):
 
 
 def audit_livemic_label_use(root):
-    """Trace how this stock service uses acceptance and label update separately."""
+    """Separate the stock PHY update selector from IOB member acceptance."""
     sections = (
         ('bs_rx_main_process', 'bs_rx_main_process', '8accb052f6c4739c2a863fa5c264550378863db25d2f326b90d21d1dc537c8ec',
          ((0xcc, 'CALL', 'bs_try_autorate_change_phy'),)),
@@ -545,6 +545,9 @@ def audit_livemic_label_use(root):
          ((0x10, 'CALL', 'subprocess_iso_get_manager_group_id'), (0x1a, 'CALL', 'remote_get_iso_connect_dev_num'),
           (0x22, 'RVC_BRANCH', '.LBB20_12'), (0x62, 'CALL', 'subprocess_iso_get_manager_member_info_by_conn_id'),
           (0xc4, 'CALL', 'subprocess_iso_phy_update_process'), (0xf2, 'CALL', 'bs_autorate_interrupt_finish'))),
+        ('ssf_as_server', 'sle_server_audio_stream_dispatch',
+         '3886708eabb12333ce6fbf3c1a2c054a070726234153114aba5e42e5a3920779',
+         ((0x6ee, 'CALL', 'sle_iso_connect_response'),)),
         ('subprocess_iso', 'subprocess_iso_phy_update_process',
          'e5c1c0378167492f886f8ab2d071cd46ad123854a6b61d292d7171e2e2048c45',
          ((0x12, 'CALL', 'sle_iso_update_member_label'),)),
@@ -552,12 +555,67 @@ def audit_livemic_label_use(root):
          ((0x28, 'CALL', 'sle_iso_connect_response'),)),
     )
     records = audit_bmic_host_sections(root, sections, default_archive='libsle_service.a')
-    return dict(scope='Static, pinned demo_bmic_rx service call sites',
+    host = (
+        ('sle_srv_isom', 'sle_iso_update_member_label',
+         'e1ac1dbaecbc193a76d89bb01bcdc91af28c44d1d7f02d08f05a2fb020e9dbcd',
+         ((0x20, 'CALL', 'get_group_node_by_group_id'), (0x32, 'RVC_BRANCH', '.LBB13_6'),
+          (0xa6, 'CALL', 'sapi_gle_iso_update_label'))),
+        ('sapi_gle_iso_con', 'sapi_gle_iso_update_label',
+         '80f68168def02bf9b571ba1cb62f9d9de26c7a74727737857fc61dec89ed710c',
+         ((0x28, 'CALL', 'OUTLINED_FUNCTION_X1_2'), (0x42, 'HI20', 'gle_iso_update_label_handle'),
+          (0x46, 'LO12_I', 'gle_iso_update_label_handle'))),
+        ('gle_isom_core', 'gle_iso_update_label_handle',
+         '228430ef1b49d21b5b37a771429ad16cb134be6ef32d18a6a67a4265e47744b3',
+         ((0xa, 'CALL', 'gle_dm_iso_get_group_info'), (0x68, 'CALL', 'gle_aa_iso_update_label'))),
+        ('gle_aa_iso_con_ui', 'gle_aa_iso_update_label',
+         '65cc9f6f086ae56dacae852d9b9c9443addf5a384b4e2e45816f3003d1932fb3',
+         ((0x4c, 'BRANCH', '.LBB6_8'), (0x5c, 'RVC_JUMP', '.LBB6_9'),
+          (0x68, 'CALL', 'OUTLINED_FUNCTION_X1_13'), (0x70, 'CALL', 'OUTLINED_FUNCTION_X1_9'))),
+        ('sle_srv_isom', 'sle_iso_connect_response',
+         '64929820c93e5512d3703f5d6bba1002ab1a97ce7498f5be165351c13671c2bf',
+         ((0x2c, 'CALL', 'get_group_node_by_conn_id'), (0xee, 'CALL', 'sapi_gle_iso_send_connect_response'))),
+        ('sapi_gle_iso_con', 'sapi_gle_iso_send_connect_response',
+         '2e4e97e9180ed7394e1ad95946974c37c8e2a3d449b8a19beb871131d545cc79',
+         ((0x2e, 'HI20', 'gle_iso_send_connect_response_handle'),
+          (0x36, 'LO12_I', 'gle_iso_send_connect_response_handle'))),
+        ('gle_isom_core', 'gle_iso_send_connect_response_handle',
+         'cac6bb9824fc2d83f940cca2650fac8eb7ffc501ccadc90fcc7392405ec26a18',
+         ((0xc, 'CALL', 'gle_dm_iso_get_group_info_by_conn_id'), (0x26, 'CALL', 'gle_iso_send_connect_response_proc'))),
+        ('gle_isom_core', 'gle_iso_send_connect_response_proc',
+         '10c20a28fcacb3eb9b95a080a337010bfd9da0d657c539224887d98d8154b43f',
+         ((8, 'CALL', 'gle_dm_iso_get_member_info_from_group_by_member_id'),
+          (0x58, 'CALL', 'gle_aa_iso_send_member_response'))),
+        ('gle_aa_iso_con_ui', 'gle_aa_iso_send_member_response',
+         '70d243e20889851803642a9f89662281c3094338cb37e1276333cbe75938781f',
+         ((0x14, 'RVC_BRANCH', '.LBB8_4'), (0x34, 'RVC_BRANCH', '.LBB8_9'),
+          (0x6e, 'CALL', 'pack_hci_gle_par'), (0x7e, 'CALL', 'gle_hci_cmd_send_proc'))),
+        ('gle_hci_cmd', 'gle_hci_internal_command_send',
+         '06184a42b96e4709550b0a24c046032beaa336aff18082209699cff2b63dc617',
+         ((0x16, 'BRANCH', '.LBB13_3'), (0x76, 'CALL', 'gle_hci_command_check_send'))),
+        ('gle_hci_send_data', 'gle_hci_command_encode_send_tl',
+         '3295473f9e05fd528a632b4b4142edc545e151f1f1b92aee08fb8f2f52e8f44c',
+         ((0x84, 'CALL', 'hci_data_send'),)),
+    )
+    # bs_autorate_update_phy stores 1 at fp-54 in the fp-56 object. The
+    # wrapper forwards byte 2 as a0, then the work item carries it to a2.
+    # For these non-0xfc00 commands the Host extracts bits 14:0 at +0x1a.
+    label_words = (0x63a810, 0x73a814)
+    live_type = 1
+    accept_word = 0x62a805
+    return dict(scope='Static, pinned demo_bmic_rx service and Host branches only. No execution or radio evidence.',
                 update_caller='bs_autorate_update_phy', update_api='sle_iso_update_member_label',
                 zero_connected_branch=0x22, zero_connected_exit=0xf2,
                 accept_caller='sle_iso_connect_req_cbk', accept_api='sle_iso_connect_response',
-                archives={'liblivemic_service.a': LIVEMIC_SERVICE_PIN, 'libsle_service.a': SLE_SERVICE_PIN},
-                sections=records)
+                phy_update=dict(type=live_type, type_init=0xa6, type_store=0xbc, argument_base=0xc0,
+                                type_load=4, work_store=0x82, work_load=0x60, selector=0x4c,
+                                host_word=label_words[live_type], opcode=label_words[live_type] & 0x7fff,
+                                iob_type=0, iob_opcode=label_words[0] & 0x7fff),
+                server_iob_accept=dict(caller='sle_server_audio_stream_dispatch', result_zero=0x6ec,
+                                       call=0x6ee, type=0, member_state=3, host_word=accept_word,
+                                       opcode=accept_word & 0x7fff, body='member handle LE16'),
+                archives={'liblivemic_service.a': LIVEMIC_SERVICE_PIN, 'libsle_service.a': SLE_SERVICE_PIN,
+                          'libbth_gle.a': HOST_PROFILES['bmic'][1]},
+                sections=records, host_sections=audit_bmic_host_sections(root, host))
 
 
 def audit_bmic_acb_event_control(root, image):

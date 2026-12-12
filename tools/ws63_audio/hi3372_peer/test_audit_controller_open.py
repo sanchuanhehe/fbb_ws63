@@ -22,9 +22,9 @@ class ImageFixture:
 
 class ControllerOpenAuditTest(unittest.TestCase):
     def test_pinned_livemic_label_update_uses_connected_group_and_separate_accept_api(self):
-        variant, _ = audit.HOST_PROFILES['bmic']
+        variant, host = audit.HOST_PROFILES['bmic']
         base = audit.SDK / 'headset/interim_binary/socmn2/libs/bluetooth/bth' / variant
-        for name, digest in (('libsle_service.a', audit.SLE_SERVICE_PIN),
+        for name, digest in (('libbth_gle.a', host), ('libsle_service.a', audit.SLE_SERVICE_PIN),
                              ('liblivemic_service.a', audit.LIVEMIC_SERVICE_PIN)):
             path = base / name
             if not path.is_file() or audit.sha(path.read_bytes()) != digest:
@@ -35,9 +35,32 @@ class ControllerOpenAuditTest(unittest.TestCase):
         self.assertEqual(update['relocations'], ((0x12, 'CALL', 'sle_iso_update_member_label'),))
         self.assertEqual(accept['relocations'], ((0x28, 'CALL', 'sle_iso_connect_response'),))
         self.assertEqual(update['archive'], str(base / 'libsle_service.a'))
+        phy = report['phy_update']
+        self.assertEqual((phy['type'], phy['host_word'], phy['opcode']), (1, 0x73a814, 0x2814))
+        self.assertEqual((phy['iob_type'], phy['iob_opcode']), (0, 0x2810))
+        iob = report['server_iob_accept']
+        self.assertEqual((iob['call'], iob['type'], iob['host_word'], iob['opcode']), (0x6ee, 0, 0x62a805, 0x2805))
+        self.assertEqual(report['archives']['libbth_gle.a'], host)
         with patch.object(audit, 'SLE_SERVICE_PIN', '0' * 64):
             with self.assertRaisesRegex(ValueError, 'expected pinned bmic archive'):
                 audit.audit_livemic_label_use(audit.SDK)
+
+    def test_livemic_selector_and_iob_response_require_original_instructions(self):
+        variant, _ = audit.HOST_PROFILES['bmic']
+        base = audit.SDK / 'headset/interim_binary/socmn2/libs/bluetooth/bth' / variant
+        if not all((base / lib).is_file() for lib in ('liblivemic_service.a', 'libsle_service.a', 'libbth_gle.a')):
+            self.skipTest('pinned bmic SDK unavailable')
+        original = audit.section_bytes
+        for symbol, offset in (('bs_autorate_update_phy', 0xa6), ('sle_server_audio_stream_dispatch', 0x6ec),
+                               ('gle_aa_iso_update_label', 0x58), ('gle_aa_iso_send_member_response', 0x6a)):
+            def changed(text, section):
+                code = bytearray(original(text, section))
+                if section == '.text.' + symbol:
+                    code[offset] ^= 1
+                return bytes(code)
+            with self.subTest(symbol=symbol), patch.object(audit, 'section_bytes', changed):
+                with self.assertRaisesRegex(ValueError, 'unverified bmic section or relocation: ' + symbol):
+                    audit.audit_livemic_label_use(audit.SDK)
 
     def test_bmic_incoming_initialization_only_produces_rejected_origins(self):
         sdk, variant, pin, _ = audit.PROFILES['bmic']

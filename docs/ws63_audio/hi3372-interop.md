@@ -2129,9 +2129,9 @@ T/XS 10002 V2.2.0 §7.2.19.1／§7.3.2.37 规定标准建链和 `0x0022` 信令�
 | 原厂业务 | 核对结果 |
 |---|---|
 | 入站成员接纳 | `libsle_service.a` 的 `subprocess_iso.c.obj` 中，`sle_iso_connect_req_cbk+0x28` 调用 `sle_iso_connect_response()`。本轮方格原厂成员接纳、UP 与独立 `0x152` 读数仍按各自实板证据验收。 |
-| 已连接组的 PHY 更新 | `liblivemic_service.a` 的 `bs_rx_main_process+0xcc` 调用 `bs_try_autorate_change_phy()`，该函数 `+0x56` 进入 `bs_autorate_update_phy()`。后者先取组号及已连接成员数，`+0x22` 在成员数为零时转至 `+0xf2` 结束调整。有成员时按连接找组成员，`+0xc4` 调用 `subprocess_iso_phy_update_process()`，其 `+0x12` 尾调用 `sle_iso_update_member_label()`。装机 bmic Host 的 IOB 分支将这项调用下交为 `0x2810`。 |
+| 已连接组的 PHY 更新 | `liblivemic_service.a` 的 `bs_rx_main_process+0xcc` 调用 `bs_try_autorate_change_phy()`，该函数 `+0x56` 进入 `bs_autorate_update_phy()`。后者先取组号及已连接成员数，`+0x22` 在成员数为零时转至 `+0xf2` 结束调整。有成员时按连接找组成员，`+0xc4` 调用 `subprocess_iso_phy_update_process()`，其 `+0x12` 尾调用 `sle_iso_update_member_label()`。该调用的实际类型为 1，见下文修订。 |
 
-这条原厂应用路径解释了 `0x2810` 在已连接组里的用途。结合组来源的实板拒绝和签名 Controller 对来源 1、3 的校验，当前没有证据表明该入口能对方格 T 的这条入站成员事务发出 B4。若要保持 309 G／方格 T 及 B4 优先的验收顺序，需要支持该入站路径的配套签名 Controller／Host，或原厂确认可用于同一入站组和成员的合法入口。已连接组上的 PHY 更新仍有独立的命令状态和实际收发门槛。
+这条原厂应用路径证明已连接组使用标签更新接口。结合组来源的实板拒绝和签名 Controller 对来源 1、3 的校验，当前没有证据表明该入口能对方格 T 的这条入站成员事务发出 B4。若要保持 309 G／方格 T 及 B4 优先的验收顺序，需要支持该入站路径的配套签名 Controller／Host，或原厂确认可用于同一入站组和成员的合法入口。已连接组上的 PHY 更新仍有独立的命令状态和实际收发门槛。
 
 | 阶段 | 本次复核结论 |
 |---|---|
@@ -2143,3 +2143,11 @@ T/XS 10002 V2.2.0 §7.2.19.1／§7.3.2.37 规定标准建链和 `0x0022` 信令�
 复现使用 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controller_open.py --include-xts --host-group-completion --livemic-label-use`，查看 `livemic_label_use`。输出 SHA-256 为 `ec03ea4bf55a5cdd6afb8f5f3a07624e0ed73e0c2ee4cb866ac3ea34cd1c566b`。`compare_native_parent.py` 重放 `hi3372-vendor-b4-response-20261208` 与 `hi3372-vendor-b4-label-origin-window-20261209`，两次退出均为 1，判定 `responder_controller_rejected`。保存目录 `artifacts/ws63-audio/hi3372-b4-stock-label-use-20261209/` 包含原试验三份清单的 192 项哈希校验、JSON 和 166 项主机测试结果。新增 SDK 构建、烧录、复位、实板轮次、媒体源时长和 IQ 均为零。
 
 收发验收器随后补上发端证据门槛。现有观察器提供原厂命令和 309 的 B4 捕获，但 `fangge_b4_tx` 固定为 `not_sampled`。原厂成功且 309 捕获匹配时，报告 `controller_and_ingress_confirmed=true`、`fangge_b4_transmit_unverified`，整轮退出 1。方格实际发送的证据仍须来自同一事务上的原生发送记录，按父链、组、槽和实际 PDU 与 309 接收对账。该判据修改未触及设备。原始 JSON 留存，两份拒绝轮的新增重放位于 `artifacts/ws63-audio/hi3372-b4-stock-label-use-20261209/strict-gate/`。
+
+#### 2026-12-13 复核原厂调用实参，修订 LiveMic 归因
+
+静态复核三份原库的函数正文和调用重定位。此前把通用更新 API 的 IOB 分支当作 LiveMic 实际选择的分支，遗漏了调用者传入的类型。原有实板失败保留。
+
+* `bs_autorate_update_phy+0xa6/+0xbc` 写入 1 的位置是 fp−54，对象起点为 fp−56。`subprocess_iso_phy_update_process+4/+0x10` 将对象字节 2 传入 a0。工作消息保留此类型，最终选择 `0x73a814 → 0x2814`，对应 B5。单播类型 0 才选择 `0x63a810 → 0x2810`，对应 B4。两者有不同的 Controller 所有者。
+* 原厂音频服务端 `sle_server_audio_stream_dispatch+0x6ee` 调用 `sle_iso_connect_response`。接纳 IOB 时，Host 检查等待态，生成 `0x62a805 → 0x2805`，正文为 LE16 成员句柄。与已建立成员的标签更新分开验收。旧轮日志未收集该命令原文，不追加实板成功结论。
+* `artifacts/ws63-audio/hi3372-stock-service-type-20261213/` 内有 17 份原始指令、重定位和工具身份。沿用上节命令，查看 `livemic_label_use.phy_update` 和 `server_iob_accept`。报告 SHA-256 为 `b0d4914915791f369260075a59f556016cae2ce3a47e759e4b926a06d9e6c87b`，167 项主机工具测试通过。此项零实板轮次。
