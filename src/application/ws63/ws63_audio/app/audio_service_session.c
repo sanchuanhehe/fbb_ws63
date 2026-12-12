@@ -938,7 +938,7 @@ static __attribute__((noinline)) void radio_report_if_quiet(void)
         channel.generation,channel.rx_sync_dropped,channel.rx_resyncs,channel.radio_lost,osal_in_interrupt());
     rx_identity_report(); /* only this actual media-quiet boundary */
 }
-#ifdef WS63_AUDIO_PCM_PSK4M
+#if defined(WS63_AUDIO_PCM_PSK4M) || defined(WS63_AUDIO_VENDOR_INSTALL)
 static __attribute__((noinline)) void phy_report_once(void)
 {
     static uint32_t generation,epoch;
@@ -955,7 +955,12 @@ static __attribute__((noinline)) void phy_report_once(void)
         phr,phy.generation,phy.profile,phy.checks,phy.mismatches,phy.format_tx,phy.format_rx,
         phy.bandwidth_tx,phy.bandwidth_rx,phy.sed92,phy.sed126,phy.sed154,phy.sed168,
         phy.sync[0],phy.sync[1],phy.sync[2],phy.sync[3],phy.handle,osal_in_interrupt());
-#ifdef WS63_AUDIO_PCM_1440_SESSION
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    osal_printk("[AUDIOCTRL] QUERY_VENDOR_CHILD version=1 generation=%u epoch=%u handle=%u phy_result=%d pid=%06x expected_crc=%06x sed_crc=%06x installed=%u scheduled=%u irq=0\r\n",
+        generation,epoch,b->handle,phr,channel.native.plan.config.shared_pid,
+        channel.native.plan.config.shared_crc24,phy.vendor_crc,b->installed,b->scheduler_called);
+#endif
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL)
     osal_printk("[AUDIOPCM] RADIO_BUDGET result=%d generation=%u handle=%u checks=%u role=%u valid=%u env_group=%u env_event=%u env_first=%u env104=%u env108=%u env_events=%u sed100=%u sed156=%u sed98=%u sed62=%u sed91=%u irq=%d\r\n",
         phr,phy.generation,phy.handle,phy.checks,phy.role,phy.timing_valid,phy.env_group,
         phy.env_event,phy.env_first,phy.env104,phy.env108,phy.env_events,
@@ -2168,7 +2173,7 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         (unsigned long long)total->expired,(unsigned long long)total->overflow,
         (unsigned long long)total->cancelled,total->high_water,channel.rx.stats.used,osal_in_interrupt());
     static ws63_iob_rx_phase row;
-#ifdef WS63_AUDIO_PCM_PSK4M
+#if defined(WS63_AUDIO_PCM_PSK4M) || defined(WS63_AUDIO_VENDOR_INSTALL)
     phy_report_once();
 #endif
     memset(&phase,0,sizeof(phase));
@@ -2855,7 +2860,7 @@ audio_result audio_service_session_media_quiescent(uint32_t generation)
             if(mr!=AUDIO_OK)osal_printk("[AUDIOCTRL] CHANNEL_MAP_FAULT_UNAVAILABLE version=1 parent=%u child=%u result=%d irq=0\r\n",
                 generation,channel.native.epoch,mr);
         }
-#ifdef WS63_AUDIO_PCM_PSK4M
+#if defined(WS63_AUDIO_PCM_PSK4M) || defined(WS63_AUDIO_VENDOR_INSTALL)
         phy_report_once();
 #endif
     }

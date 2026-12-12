@@ -363,7 +363,10 @@ typedef struct {
     uint32_t generation,checks,mismatches;
     uint16_t handle,sed92,sed126,sed154,sed168,sync[4];
     uint8_t profile,format_tx,format_rx,bandwidth_tx,bandwidth_rx;
-#ifdef WS63_AUDIO_PCM_1440_SESSION
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    uint32_t vendor_crc;
+#endif
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL)
     /* Raw last existing PHY-check boundary, retained after retirement. No
      * extra timer/read transaction and no timing-policy admission from this.
      * sed156 is raw: compare low9 only. sed91 is the raw event-count byte. */

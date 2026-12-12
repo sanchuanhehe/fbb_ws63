@@ -664,6 +664,37 @@ endif()
 
 # Private native PHY for the protected Hi3372 control fixture. The standard
 # service proposal and supported PCM configurations keep their existing rows.
+if("$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1")
+    # CLI and direct SDK builds must both select the single authenticated
+    # CONFIGURE/OPEN pair. PCM_SESSION supplies the APs, not a media exercise.
+    foreach(required QUERY_VENDOR_CONTEXT QUERY_NATIVE_OPEN QUERY_NATIVE_AUTH QUERY_NATIVE_PARENT
+                     QUERY_PEER_SOURCE QUERY_SOURCE_CONFIG QUERY_RESPONDER_PASSIVE_MTU QUERY_RESPONDER
+                     DEVICE_SERVER PEER_DISCOVERY DEVICE_DISCOVERY SERVICE_PROPERTIES SERVICE_DB
+                     SERVICE_CONFIG SERVICE_CHANNEL PCM_SESSION PCM_SECURE PARENT_AUTH)
+        if(NOT "$ENV{WS63_AUDIO_${required}}" STREQUAL "1")
+            message(FATAL_ERROR "Vendor install requires WS63_AUDIO_${required}")
+        endif()
+    endforeach()
+    if(NOT "$ENV{WS63_AUDIO_CONTROL_NODE}" STREQUAL "2" OR
+       NOT "$ENV{WS63_AUDIO_DEVICE_SERVER_ADDRESS}" STREQUAL "026300000309" OR
+       NOT "$ENV{WS63_AUDIO_DEVICE_SERVER_PEER}" STREQUAL "eeef339b8d5c" OR
+       NOT "$ENV{WS63_AUDIO_PCM_CLIENT_RADIO_ROLE}" STREQUAL "0" OR
+       NOT "$ENV{WS63_AUDIO_STARTUP_POLICY}" STREQUAL "ready-gate" OR
+       NOT "$ENV{WS63_AUDIO_IOB_OPEN_LEAD_EVENTS}" STREQUAL "20" OR
+       NOT "$ENV{WS63_AUDIO_INITIAL_PARENT_US}" STREQUAL "10000" OR
+       NOT "$ENV{WS63_AUDIO_PARENT_TIMEOUT_MS}" STREQUAL "5000")
+        message(FATAL_ERROR "Vendor install requires the frozen 309 T / FangGe G query")
+    endif()
+    foreach(excluded PEER_SESSION DEVICE_CONNECT PARENT_FRESH_PAIR VENDOR_B0_TX_LENGTH VENDOR_B0_PROBE
+                     VENDOR_B2_PROBE IOB_ESTABLISH IOB_PARAMETERS IOB_UPDATE_EMPTY IOB_MEDIA_UPDATE
+                     PCM_20MS_EXPERIMENT PCM_1440_SESSION PCM_1440_POOL PCM_PSK4M PCM_BODY_PERIODIC
+                     PCM_PDU PCM_DURATION_MS PCM_RESTART PCM_RECONFIGURE PCM_PERIOD_SWITCH PCM_RECOVERY
+                     PCM_RECEIVE_CACHE_MS)
+        if(NOT "$ENV{WS63_AUDIO_${excluded}}" MATCHES "^0?$")
+            message(FATAL_ERROR "Vendor empty ISO install excludes WS63_AUDIO_${excluded}")
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_QUERY_NATIVE_OPEN}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")
@@ -672,6 +703,9 @@ if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_GFSK2M=1)
+            if("$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1")
+                set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_INSTALL=1)
+            endif()
         endif()
     endforeach()
 endif()

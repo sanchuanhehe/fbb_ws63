@@ -2075,6 +2075,12 @@ static void vendor_context(void)
         other[56]=(uint8_t)((other[56]&15u)|((slot_ticks[i]&15u)<<4));
         other[57]=(uint8_t)((other[57]&0xe0u)|(slot_ticks[i]>>4));
         other[58]=slot_ticks[i];
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+        /* bmic 2 MHz AP timing bytes in the Dec 7 first-event capture.
+         * PID, seed, instant and parent map still come from this fixture. */
+        const uint8_t timing[]={0xb2,0x0c,0xf8,0,0xf8,0,1,0xb2,0x0c,0,0xb2,0x0c,0};
+        memcpy(other+35,timing,sizeof(timing));
+#endif
         vendor_feed(other,sizeof(other));vendor_feed(bad_map,sizeof(bad_map));
         assert(ws63_native_llcp_poll()==AUDIO_OK);
         assert(ws63_native_llcp_vendor_context(2,generation,&status)==AUDIO_OK && status.proposal &&
@@ -2082,6 +2088,39 @@ static void vendor_context(void)
                status.radio.stage==stages[i] && status.radio.result==results[i] &&
                status.radio.slot_ticks[0]==slot_ticks[i] && status.radio.slot_ticks[1]==slot_ticks[i]);
         if(i==2)assert(status.radio.phase_us==5000 && status.radio.reservation_ticks==30);
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+        audio_as_configuration ap[2];
+        ap[0]=(audio_as_configuration){.present=7,.format=audio_pcm_16k(10000),
+            .qos={.interval_us=10000,.maximum_sdu=320,.transport_ms=20,.buffer_ms=60,.set_id=8}};
+        ap[1]=ap[0];
+        audio_iob_wire w={.instant=42};
+        uint8_t *sed=ws63_test_em+196*2;
+        put16(sed+10,0x9f03);put16(sed+12,0x1b00);
+        if(i<2) {
+            assert(ws63_vendor_open_plan(2,generation,7,clock_us,ap,&w)==results[i] && w.instant==42);
+            continue;
+        }
+        assert(ws63_vendor_open_plan(2,generation,7,clock_us+1,ap,&w)==AUDIO_E_STALE);
+        ap[1].qos.set_id=9;
+        assert(ws63_vendor_open_plan(2,generation,7,clock_us,ap,&w)==AUDIO_E_UNSUPPORTED && w.instant==42);
+        ap[1]=ap[0];
+        assert(ws63_vendor_open_plan(2,generation,7,clock_us,ap,&w)==AUDIO_OK);
+        assert(w.first_id==status.radio.shared_pid && w.first_crc==0x9f03 && w.second_crc==w.first_crc &&
+               w.first_bw==1 && w.second_bw==1 && w.event_interval==26 && w.instant==status.instant);
+        assert(ws63_vendor_open_plan(2,generation,8,clock_us,ap,&w)==AUDIO_E_STALE);
+        ws63_first_map first={.generation=generation,.acb=2,.valid=1,.span_us=4000,
+            .revision=status.radio.map_revision,.instant=status.radio.map_instant};
+        memcpy(first.sed_map,status.radio.parent_sed_map,10);
+        assert(ws63_vendor_first_guard(2,generation,7,&w,&first)==AUDIO_OK);
+        assert(ws63_vendor_first_guard(2,generation,8,&w,&first)==AUDIO_E_STALE);
+        first.sed_map[3]^=1;
+        assert(ws63_vendor_first_guard(2,generation,7,&w,&first)==AUDIO_E_STALE);
+        first.sed_map[3]^=1;sed[10]^=1;
+        assert(ws63_vendor_first_guard(2,generation,7,&w,&first)==AUDIO_E_STALE);
+        sed[10]^=1;vendor_mic=0;
+        assert(ws63_vendor_first_guard(2,generation,7,&w,&first)==AUDIO_E_SECURITY);
+        vendor_mic=1;
+#endif
     }
     assert(!callbacks && !send_count && !allocated);
     assert(ws63_native_llcp_close(2)==AUDIO_OK && ws63_native_llcp_close(1)==AUDIO_OK);

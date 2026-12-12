@@ -128,8 +128,14 @@ static __attribute__((noinline)) audio_result first_map_capture(const startup *s
 {
     const ws63_native_iob_start_plan *p=s->plan;
     audio_radio_instant begin={(p->legacy[17]-1u)&AUDIO_RADIO_MASK,p->plan.anchor.fine_us};
-    return ws63_native_llcp_first_map(s->parent->acb,p->config.generation,begin,
+    audio_result result=ws63_native_llcp_first_map(s->parent->acb,p->config.generation,begin,
         (uint32_t)p->config.reservation_ticks*125u+250u,out);
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    if(result==AUDIO_OK && p->config.phy_profile==WS63_IOB_PHY_GFSK2M)
+        result=ws63_vendor_first_guard(s->parent->acb,p->config.generation,p->config.crypto_epoch,
+            &p->plan.negotiated,out);
+#endif
+    return result;
 }
 static __attribute__((noinline)) audio_result first_map_validate(const startup *s)
 {

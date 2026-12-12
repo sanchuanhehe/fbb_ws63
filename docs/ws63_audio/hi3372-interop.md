@@ -2187,3 +2187,11 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_
 * 命令与跨端 B4 收发通过。方格本地连接 1、代次 1 的 0x2811 实返 8／0x00a2，0x280f、0x2812 成功，UP 后有唯一 `080001a200` 排队和下交，API 返回 0。原始 Command Status `10280100`，Host 退休 `000100a200080000`。见 `observed-3372/native-member-hci.bin`。同目录 `b4-tx-boot-trace.log` 的 0x6aa92 只有一次命中，父 1、成员索引 2，发前 `b40000080000c8c30000`。停读 107 ms 有扰动，不能据此测时延。
 * `observe/23121309.uart.bin` 显示本地代次 1、连接 0、ACB 0 的保护 0x0f00，入口顺序 B0、长 B2、B4，无忽略或溢出。B2 instant 47640。收到 `b40007080000c8c30000`，组 8、标签 0、槽 0、更新 instant 50120，除下游写入的长度外均与发前一致。不以两端连接号相等或本地计时推断。无独立 RF、ACK 或生效读回。309 记录 delegated，不能证明更新被采纳。
 * 整轮失败。方格已 DOWN、Host 行清空，0x2804 原始同组完成。309 的 B0/B2 只有条件比较，stage 6、result 0、PID 0x14d55d、5 ms 相位、13+13 tick。OPEN 等待阶段 5，未安装、未排程、无子链，首错 −8。RELEASE 方法结果 `0502010c020c`，父鉴权退场 −9。309 退出时 TXPD、缓冲、队列均空，没有活动媒体 credit 周转证据。未执行正常双端清退或双向 PCM，原方向入站组拒绝 0x0b 保留。
+
+#### 方格 G／309 T 首建安装候选
+
+实板 B4 轮的受保护长 B2 时刻 47640，B0 双 PID 0x14d55d，预约相位 5000 µs。旧 309 只保留比较结果，`work_open` 等标准 0x22。新增显式 `--query-vendor-install` 接回同一安全所有者及原生安装，不改变默认构建。未解释的 B0 固定字段以该 bmic 的单成员 2 MHz 样本为限，其他组合明确拒绝。每个父连接仅消费一次，首个 B0 不早于实际 OPEN 排队，不借用已退休上下文。首图复查包含 30 tick 预留及前后 1 tick，保持 81／9 tick 发布门槛。
+
+候选假设采用本端父 SED 的实时 CRC24。方格原厂构造初始化记录见 `hi3372-b0-crc-init-20261207/observed-3372/crc-init-boot-trace.log`，另轮首事件见 `hi3372-first-iob-event-sed-stride-20261207/observed-3372/first-iob-event-boot-trace.log`。前者匹配 B0 初始低 24 位，后者父子均为 0x009f03，同轮 B0 为 0x22593c。原厂 0x54c72 调用链在 0x3ebec～0x3ebf6 复制父字段。初值与父实时读回分开保留，不声称最终 RF 种子已证。
+
+构建复现见互通工具 README。初次 SDK 在 `ws63_native_llcp.c` 条件拷贝触发 maybe-uninitialized，改为失败提前返回后初始化有界快照。r2 已链接，r3 增加退场读回。证据在 `artifacts/ws63-audio/hi3372-vendor-open-20261213/` 的 sdk-r1～r3 日志和 `build-fangge-open-309-20261213-r3/`。主机 1766 项 ASan／UBSan 通过，未开启泄漏检测。工具补入存档 nearlink_sdr 目录后 1975 项通过。r3 两条调用边已核对。此处没有安装或 READY 通过结论。

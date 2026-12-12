@@ -1133,6 +1133,25 @@ def rx_status_image_contract(image, *, pcm_session, service_channel):
     return dict(report_linked=linked,pcm_observation_version=int(pcm_session))
 
 
+def validate_vendor_install(parser, args):
+    """Only the frozen secure, non-media query may consume the private plan."""
+    # Check before inferred flags and defaults can turn a different campaign into
+    # the same apparent profile. New experimental switches opt out by default.
+    profile = dict(control_node=2, service_db=True, service_properties=True,
+        service_config=True, service_channel=True, pcm_session=True, startup_policy='ready-gate',
+        iob_open_lead_events=20, parent_timeout_ms=5000, device_discovery=True,
+        peer_discovery=True, device_server=True, device_server_peer='eeef339b8d5c',
+        device_server_address='026300000309', query_responder=True, query_responder_passive_mtu=True,
+        query_source_config=True, query_peer_source=True, query_native_parent=True,
+        query_native_auth=True, query_native_open=True, pcm_secure=True,
+        query_vendor_context=True, query_vendor_install=True)
+    mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
+                  if key not in ('name', 'artifact_root') and value != profile.get(key, parser.get_default(key))]
+    if mismatches:
+        parser.error('--query-vendor-install requires the frozen 309 T / FangGe G authenticated '
+                     '320B/10ms empty ISO query. Check ' + ', '.join(mismatches))
+
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('name')
     p.add_argument('--artifact-root',type=Path,help='new build directories under repository artifacts/ws63-audio or a /tmp child; source/ABI owner stays this repository; persist temporary outputs before ending the experiment')
@@ -1241,6 +1260,7 @@ def main():
     p.add_argument('--query-native-auth',action='store_true',help='arm the existing native crypto owner before the known peer starts normal pairing')
     p.add_argument('--query-native-open',action='store_true',help='bind the real IOB channel after authenticated duplex CONFIGURE; control-only')
     p.add_argument('--query-vendor-context',action='store_true',help='accept single-member bmic B0/B2 for the armed known peer as 309 T; control context only')
+    p.add_argument('--query-vendor-install',action='store_true',help='opt in to native empty ISO installation for the frozen protected 309 T / FangGe G --query-vendor-context only')
     p.add_argument('--vendor-b0-tx-length', action='store_true',
                    help='isolated authenticated reverse query: correct the B0 length at the existing EM copy, without enabling B0 publication')
     p.add_argument('--vendor-b0-probe', action='store_true',
@@ -1389,6 +1409,8 @@ def main():
         a.device_server_peer=a.device_server_peer.lower()
         if a.device_server_peer in ('000000000000','ffffffffffff',a.device_server_address or '026300000002'):
             p.error('--device-server-peer must identify a remote public device')
+    if a.query_vendor_install:
+        validate_vendor_install(p, a)
     if a.pcm_tx_clock_fallback and not (a.pcm_body_periodic and a.pcm_source_owner and a.pcm_rx_controller_clock and
             (not a.pcm_rx_last_good or retention_composed) and not a.pcm_tx_controller_first):
         p.error('--pcm-tx-clock-fallback requires the retained source owner and a strict TX Controller copy')
@@ -2067,6 +2089,7 @@ def main():
     env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
     env['WS63_AUDIO_QUERY_NATIVE_OPEN']=str(int(a.query_native_open))
     env['WS63_AUDIO_QUERY_VENDOR_CONTEXT']=str(int(a.query_vendor_context))
+    env['WS63_AUDIO_VENDOR_INSTALL']=str(int(a.query_vendor_install))
     env['WS63_AUDIO_VENDOR_B0_TX_LENGTH']=str(int(a.vendor_b0_tx_length))
     env['WS63_AUDIO_VENDOR_B0_PROBE']=str(int(a.vendor_b0_probe))
     env['WS63_AUDIO_VENDOR_B2_PROBE']=str(int(a.vendor_b2_probe))
@@ -2764,6 +2787,11 @@ def main():
                 for caller,callee in (('ws63_audio_control_poll','query_native_open_arm'),
                     ('query_native_open_arm','audio_service_session_configured_pair'),
                     ('query_native_open_arm',after_config)))
+            if a.query_vendor_install:
+                checks['vendor_plan_from_active_open']=cold_control_call_witness(
+                    disassembly,'work_open','ws63_vendor_open_plan')
+                checks['vendor_guard_on_first_map']=cold_control_call_witness(
+                    disassembly,'first_map_capture','ws63_vendor_first_guard')
             if a.vendor_b0_probe:
                 checks['isolated_vendor_b0_publisher']=(
                     cold_control_call_witness(disassembly,'query_vendor_b0','ws63_native_llcp_vendor_b0_send') and
@@ -3079,6 +3107,8 @@ def main():
         'query_native_parent':a.query_native_parent,
         'query_native_auth':a.query_native_auth,
         'query_native_open':a.query_native_open,
+        'query_vendor_context':a.query_vendor_context,
+        'query_vendor_install':a.query_vendor_install,
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,
         'query_responder_version':1 if a.query_responder else 0,

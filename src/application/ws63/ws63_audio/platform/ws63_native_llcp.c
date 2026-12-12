@@ -98,6 +98,9 @@ _Static_assert((unsigned)AUDIO_IOB_WIRE_MAX>=VENDOR_PRECURSOR_BODY,"single-membe
 typedef struct {
     ws63_vendor_context_report report;
     uint64_t deadline_us;
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    uint64_t first_rx_us;
+#endif
     uint16_t expected_ticks,expected_sdu;
     uint8_t precursor[VENDOR_PRECURSOR_BODY],proposal[VENDOR_PROPOSAL_BODY];
 } vendor_context;
@@ -376,6 +379,12 @@ static __attribute__((noinline)) void vendor_enqueue(binding *b,uint16_t op,cons
         vendor_reject(&b->vendor,AUDIO_E_DATA);return;
     }
     if(b->used==SLOTS){vendor_reject(&b->vendor,AUDIO_E_QUEUE_FULL);return;}
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    if(op==VENDOR_PRECURSOR && !b->vendor.first_rx_us) {
+        b->vendor.first_rx_us=uapi_tcxo_get_us();
+        if(!b->vendor.first_rx_us){vendor_reject(&b->vendor,AUDIO_E_DATA);return;}
+    }
+#endif
     ingress *q=&b->rx[(b->head+b->used)%SLOTS];
     q->op=op;q->length=(uint16_t)body;
     q->delivery=(ws63_llcp_delivery){.token={.generation=b->generation},.opcode=op};
@@ -549,6 +558,109 @@ static __attribute__((noinline)) void vendor_radio_compare(uint16_t acb,uint32_t
         b->vendor.report.radio=snapshot.radio;
     osal_irq_restore(k);
 }
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+/* Only the single-member 2 MHz bmic layout observed on this pair. Check
+ * unmodelled bytes too. Two variable PIDs and two seeds have already been
+ * decoded and checked for equality by vendor_precursor_radio(). */
+static int vendor_layout(const vendor_context *c)
+{
+    const uint8_t *p=c->precursor;
+    static const uint8_t head[]={8,0,80,0,0x24};
+    static const uint8_t timing[]={0x10,0x27,0,0x71,2,0x11,1,1};
+    static const uint8_t tail[]={0,0,1,0,0xb2,0x0c,0xf8,0,0xf8,0,1,0xb2,0x0c,0,0xb2,0x0c,0,
+        0,0xf5,0x40,1,0x28,0x1c,0x85,0xa3,0xd0,0,0x0d,0};
+    static const uint8_t padding[15]={0};
+    _Static_assert(27+sizeof(tail)==VENDOR_PRECURSOR_BODY,"pinned bmic tail");
+    return !memcmp(p,head,sizeof(head)) && !memcmp(p+11,timing,sizeof(timing)) &&
+        !memcmp(p+27,tail,sizeof(tail)) && !c->proposal[7] &&
+        !memcmp(c->proposal+18,padding,sizeof(padding));
+}
+
+/* Called under the binding lock. The stock first-event snapshot followed
+ * the live parent seed after group initialization. This experimental policy
+ * keeps the original B0 seeds intact and does not apply to standard OPEN. */
+static audio_result vendor_active(binding *b,uint32_t generation,uint32_t epoch,uint32_t *crc)
+{
+    if(!b || b->generation!=generation || b->vendor.report.generation!=generation ||
+       (b->vendor.report.epoch && b->vendor.report.epoch!=epoch))return AUDIO_E_STALE;
+    if(b->owner!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(b->closing || b->dead || b->fault || b->role!=1 || !live(b))return AUDIO_E_STATE;
+    if(!vendor_protected(b))return AUDIO_E_SECURITY;
+    const vendor_context *c=&b->vendor;
+    uint64_t now=uapi_tcxo_get_us();
+    if(!now || now>=c->deadline_us)return AUDIO_E_TIMEOUT;
+    if(c->report.rejected || c->report.duplicates)return AUDIO_E_DATA;
+    if(!c->report.proposal || b->used)return AUDIO_E_BUSY;
+    const ws63_vendor_radio_report *r=&c->report.radio;
+    if(r->result!=AUDIO_OK)return r->result;
+    if(r->stage!=WS63_VENDOR_RADIO_MATCH || r->phase_us!=5000 || r->reservation_ticks!=30 ||
+       !vendor_layout(c))return AUDIO_E_UNSUPPORTED;
+    const volatile uint16_t *sed=(const volatile uint16_t *)(EM_BASE+g_em_comm_sed_offset+196u*b->acb);
+    if(sed[77]&0x8000u)return AUDIO_E_UNSUPPORTED;
+    *crc=sed[5]|((uint32_t)(sed[6]&255u)<<16);
+    return AUDIO_OK;
+}
+
+audio_result ws63_vendor_open_plan(uint16_t acb,uint32_t generation,uint32_t epoch,uint64_t queued,
+    const audio_as_configuration ap[2],audio_iob_wire *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!ap || !out || !queued || !generation || !epoch)return AUDIO_E_ARGUMENT;
+    uint32_t crc=0;
+    unsigned key=osal_irq_lock();binding *b=find(acb);
+    audio_result rc=vendor_active(b,generation,epoch,&crc);
+    if(rc==AUDIO_OK && (b->vendor.report.epoch || b->vendor.first_rx_us<queued))rc=AUDIO_E_STALE;
+    if(rc!=AUDIO_OK){osal_irq_restore(key);return rc;}
+    const ws63_vendor_context_report report=b->vendor.report;
+    osal_irq_restore(key);
+    const ws63_vendor_radio_report *r=&report.radio;
+    audio_iob_wire w;
+    rc=audio_ws63_pcm_proposal(ap,1,r->shared_pid,report.instant,&w);
+    if(rc!=AUDIO_OK)return rc;
+    if(w.set_id!=report.group || w.group_id!=report.label || w.first_frame || w.second_frame ||
+       w.first_sdu!=report.sdu_g || w.second_sdu!=report.sdu_t || w.group_interval!=report.group_ticks ||
+       w.first_pdu!=r->pdu_bytes[0] || w.second_pdu!=r->pdu_bytes[1] ||
+       w.first_pilot!=r->pilot || w.second_pilot!=r->pilot)return AUDIO_E_UNSUPPORTED;
+    w.first_bw=w.second_bw=r->bandwidth;
+    w.first_crc=w.second_crc=crc;
+    w.first_max_time=r->slot_ticks[0];w.second_max_time=r->slot_ticks[1];
+    w.event_interval=w.first_max_time+w.second_max_time;
+    uint32_t fresh=0;
+    key=osal_irq_lock();b=find(acb);
+    rc=vendor_active(b,generation,epoch,&fresh);
+    if(rc==AUDIO_OK && (b->vendor.report.epoch || crc!=fresh))rc=AUDIO_E_STALE;
+    if(rc==AUDIO_OK) { b->vendor.report.epoch=epoch;b->vendor.report.live_crc=crc;*out=w; }
+    osal_irq_restore(key);return rc;
+}
+
+audio_result ws63_vendor_first_guard(uint16_t acb,uint32_t generation,uint32_t epoch,
+    const audio_iob_wire *wire,const ws63_first_map *first)
+{
+    if(!wire || !first || !epoch)return AUDIO_E_ARGUMENT;
+    unsigned key=osal_irq_lock();binding *b=find(acb);uint32_t crc=0;
+    audio_result rc=vendor_active(b,generation,epoch,&crc);
+    if(rc==AUDIO_OK) {
+        const ws63_vendor_context_report *r=&b->vendor.report;
+        const ws63_vendor_radio_report *v=&r->radio;
+        if(r->epoch!=epoch || r->live_crc!=crc || wire->instant!=r->instant ||
+           wire->first_id!=v->shared_pid || wire->second_id!=v->shared_pid || wire->set_id!=r->group ||
+           wire->group_id!=r->label || wire->first_crc!=crc || wire->second_crc!=crc ||
+           wire->first_bw!=1 || wire->second_bw!=1 || wire->first_max_time!=13 || wire->second_max_time!=13 ||
+           wire->event_interval!=26 || wire->group_interval!=r->group_ticks || wire->events!=1 ||
+           wire->first_sdu!=r->sdu_g || wire->second_sdu!=r->sdu_t ||
+           wire->first_pdu!=v->pdu_bytes[0] || wire->second_pdu!=v->pdu_bytes[1] ||
+           !first->valid || first->generation!=generation || first->acb!=acb ||
+           first->span_us!=(v->reservation_ticks+2u)*AUDIO_RADIO_TICK_US ||
+           first->revision!=v->map_revision || first->instant!=v->map_instant ||
+           memcmp(first->sed_map,v->parent_sed_map,10))rc=AUDIO_E_STALE;
+    }
+    if(b && b->generation==generation && b->vendor.report.epoch==epoch && b->owner==osal_get_current_tid()) {
+        if(b->vendor.report.first_checks!=UINT32_MAX)++b->vendor.report.first_checks;
+        b->vendor.report.last_check=rc;
+    }
+    osal_irq_restore(key);return rc;
+}
+#endif
 #endif
 
 const void *__wrap_evt_task_gle_acb_get_llcp_desc_tbl(uint16_t *count)

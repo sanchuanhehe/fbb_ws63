@@ -274,7 +274,10 @@ static int observe_phy(binding *b)
     int valid=phy_matches(b,s,o);o->handle=b->handle;
     if(o->checks==UINT32_MAX || o->mismatches==UINT32_MAX)valid=0;
     else { ++o->checks;if(!valid)++o->mismatches; }
-#ifdef WS63_AUDIO_PCM_1440_SESSION
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    if(s)o->vendor_crc=s[5]|((uint32_t)(s[6]&255u)<<16);
+#endif
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL)
     o->role=b->env[42];o->env_group=get32(b->env+100);
     o->env104=get32(b->env+104);o->env108=get32(b->env+108);
     o->env_first=get16(b->env+74);o->env_event=get16(b->env+76);o->env_events=get16(b->env+346);

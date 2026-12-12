@@ -4,6 +4,15 @@
 #include "audio_iob_wire.h"
 #include "audio_radio_time.h"
 #include "ws63_native_map.h"
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+#include "audio_service_config.h"
+/* Private, single OPEN on the armed FangGe parent. Never represents a
+ * received 0x22. The caller must still complete native admission. */
+audio_result ws63_vendor_open_plan(uint16_t acb,uint32_t generation,uint32_t epoch,uint64_t queued,
+    const audio_as_configuration ap[2],audio_iob_wire *out);
+audio_result ws63_vendor_first_guard(uint16_t acb,uint32_t generation,uint32_t epoch,
+    const audio_iob_wire *wire,const ws63_first_map *first);
+#endif
 /* V2.2.0 control transport, NOT ISO establishment. Bind on the Host task after
  * normal ACB connection. Upper lifecycle owns admission/instant/procedure rules.
  * Generation must strictly increase across this module's successful binds.
@@ -177,6 +186,10 @@ typedef struct {
     uint16_t rejected,duplicates;
     audio_result last_error;
     ws63_vendor_radio_report radio;
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    uint32_t epoch,live_crc,first_checks;
+    audio_result last_check;
+#endif
 } ws63_vendor_context_report;
 audio_result ws63_native_llcp_vendor_arm(uint16_t acb,uint32_t generation,uint8_t group,uint8_t label,
     uint32_t interval_us,uint16_t sdu_bytes);

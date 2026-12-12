@@ -320,6 +320,9 @@ typedef struct ws63_service_channel {
     } receive_admission;
     audio_as_channel_request work;
     audio_iob_wire wire;
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    uint32_t vendor_open_epoch;
+#endif
 #ifdef WS63_AUDIO_IOB_UPDATE_ENABLED
     ws63_service_update update;
 #endif

@@ -861,7 +861,7 @@ foreach(clock_target test_native_llcp test_native_llcp_rx_clock_trace test_nativ
     endif()
     target_compile_definitions(${clock_target} PRIVATE WS63_AUDIO_NATIVE_TEST=1)
     if(clock_target STREQUAL "test_native_llcp")
-        target_compile_definitions(${clock_target} PRIVATE WS63_AUDIO_QUERY_NATIVE_OPEN=1 WS63_AUDIO_QUERY_VENDOR_CONTEXT=1
+        target_compile_definitions(${clock_target} PRIVATE WS63_AUDIO_QUERY_NATIVE_OPEN=1 WS63_AUDIO_QUERY_VENDOR_CONTEXT=1 WS63_AUDIO_VENDOR_INSTALL=1
             WS63_AUDIO_VENDOR_B0_TX_LENGTH=1 WS63_AUDIO_VENDOR_B0_PROBE=1 WS63_AUDIO_VENDOR_B2_PROBE=1)
     endif()
     if(clock_target STREQUAL "test_native_llcp_rx_clock_trace" OR clock_target STREQUAL "test_native_llcp_rx_clock_budget")

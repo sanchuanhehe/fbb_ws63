@@ -34,6 +34,41 @@ def deferred_fixture():
 
 
 class DeviceServerEvidence(unittest.TestCase):
+    def test_vendor_install_requires_the_frozen_secure_non_media_query(self):
+        query = ('--control-node 2 --service-db --service-properties --service-config --service-channel '
+                 '--pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 '
+                 '--device-discovery --peer-discovery --device-server --device-server-peer eeef339b8d5c '
+                 '--query-responder --query-responder-passive-mtu --query-source-config --query-peer-source '
+                 '--query-native-parent --query-native-auth --query-native-open --pcm-secure '
+                 '--device-server-address 026300000309 --query-vendor-context').split()
+        install = query + ['--query-vendor-install']
+        # Stop at the first output operation, before creating files or calling the SDK.
+        with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
+            for args in (query, install):
+                with patch.object(sys,'argv',['build_audio.py','candidate']+args):
+                    with self.assertRaisesRegex(RuntimeError, '^validated$'):
+                        build_audio.main()
+            self.assertEqual(mkdir.call_count, 2)
+            mkdir.reset_mock()
+            for option in ('--query-vendor-context', '--query-native-auth', '--pcm-secure', '--query-peer-source',
+                           '--query-native-open', '--query-source-config', '--peer-discovery'):
+                with self.subTest(missing=option), patch.object(sys,'argv',['build_audio.py','candidate']+
+                        [arg for arg in install if arg != option]), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as stop:
+                        build_audio.main()
+                    self.assertEqual(stop.exception.code, 2)
+            for wrong in ('--control-node 1', '--device-server-address 026300000305',
+                          '--device-server-peer eeef339b8d5d', '--pcm-client-radio-role T', '--vendor-b2-probe',
+                          '--pcm-body-periodic', '--pcm-duration-ms 3000', '--peer-session', '--pcm-restart',
+                          '--pcm-20ms-experiment', '--pcm-1440-session', '--pcm-psk4m', '--pcm-receive-cache-ms 20',
+                          '--iob-open-lead-events 40', '--parent-timeout-ms 2000', '--map-update'):
+                with self.subTest(wrong=wrong), patch.object(sys,'argv',['build_audio.py','candidate']+
+                        install+wrong.split()), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as stop:
+                        build_audio.main()
+                    self.assertEqual(stop.exception.code, 2)
+            mkdir.assert_not_called()
+
     def test_explicit_server_peer_requires_exact_public_parent(self):
         peer='1175a496ea17'
         data=deferred_fixture().replace(b'address=026300000001 callback',b'address='+peer.encode()+b' callback')

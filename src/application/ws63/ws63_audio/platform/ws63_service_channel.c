@@ -1464,6 +1464,9 @@ audio_result ws63_service_channel_event(ws63_service_channel *s,uint32_t gen,ws6
     }
     if(event==WS63_LLCP_RX && s->role && w && opcode==AUDIO_IOB_ESTABLISH && !s->received &&
        ((s->working && s->work.opcode==AUDIO_AS_OPEN) || (s->owner->queued && s->owner->request.opcode==AUDIO_AS_OPEN))) {
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+        if(s->vendor_open_epoch)return fail(s,AUDIO_E_DATA);
+#endif
         s->wire=*w;s->received=1;
         open_timing_begin(s,s->working?&s->work:&s->owner->request);
         if(!(s->open_timing.seen&4u)) {
@@ -1782,13 +1785,31 @@ static __attribute__((noinline)) audio_result work_open(ws63_service_channel *s)
     if(!s->role && !s->sent) {
         r=send_proposal(s,&p,now);if(r!=AUDIO_OK)return r;
     }
-    if(s->role?!s->received:!s->acked){open_progress(s,WS63_OPEN_PEER,AUDIO_E_BUSY);return AUDIO_E_BUSY;}
+    int vendor=0;
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    if(s->role && !s->received) {
+        /* The SSAP method owns the lifetime. Do not synthesize a received
+         * 0x22, a control ACK, or a new deadline for a delayed stock pair. */
+        if(!s->vendor_open_epoch) {
+            r=ws63_vendor_open_plan(s->acb,s->generation,s->work.epoch,s->work.queued_us,s->work.ap,&s->wire);
+            open_progress(s,WS63_OPEN_PEER,r);
+            if(r==AUDIO_E_BUSY)return r;
+            if(r!=AUDIO_OK)return fail(s,r);
+            s->vendor_open_epoch=s->work.epoch;
+            s->open_timing.accepted=uapi_tcxo_get_us();s->open_timing.instant=s->wire.instant;
+            s->open_timing.seen|=4u;
+        }
+        if(s->vendor_open_epoch!=s->work.epoch)return fail(s,AUDIO_E_STALE);
+        vendor=1;
+    }
+#endif
+    if(s->role?(!s->received && !vendor):!s->acked){open_progress(s,WS63_OPEN_PEER,AUDIO_E_BUSY);return AUDIO_E_BUSY;}
     r=open_control_release(s);
     open_progress(s,WS63_OPEN_RELEASE_CONTROL,r);
     if(r==AUDIO_E_BUSY)return r;
     if(r!=AUDIO_OK)return fail(s,r);
     if(s->native.state==WS63_CHANNEL_EMPTY || s->native.state==WS63_CHANNEL_CLOSED) {
-        if(!audio_ws63_pcm_peer_supported(s->work.ap,s->role,&s->wire)) {
+        if(!vendor && !audio_ws63_pcm_peer_supported(s->work.ap,s->role,&s->wire)) {
             if(!s->role)return fail(s,AUDIO_E_UNSUPPORTED);
             s->fault=AUDIO_E_UNSUPPORTED;s->closing=1;s->reject_pending=1;
             (void)audio_as_owner_channel_fault(s->owner,s->generation,s->work.epoch,s->fault);

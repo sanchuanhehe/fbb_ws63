@@ -782,3 +782,19 @@ python3 "$p/build.py" ../hi3372/headset <新输出目录> --local-label-update -
 离线判别使用 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py <trial>`，只读取冻结计划、带哈希的 UART、启动观察和快照。查看 `open.local_label_update`。仅此子项在已鉴权接收入口、同一组和成员的原厂下交、原始状态、发送前对象、完整 B4、退休全部匹配时通过。发前长度保留为实读值，接收端长度必须为 7，B4 生效时刻独立于 B2。该子项不证明 RF、空口 ACK 或对端安装。工具退出值仍按原有整轮检查，0 通过，1 轮次未通过，2 输入不完整或不匹配。原厂运行期更新和原厂初始 OPEN 分别验收。
 
 原厂首建独立使用 `stock-peer-gfsk-2m-309-r1`，不下交本地组 B4 更新。若前任为 `stock-local-update-309`，同一 `--from-controller-group` 命令按两份签名哈希选择 `stock-peer-gfsk-2m-from-local-update`。必须提供该前任的真实 `--predecessor-readback`，保留 1488 B 尾部。离线 prepare 的恢复包须还原完整前任，apply 写入及首启后仍核对整区和代码信息，不能套用旧轮窗口哈希。
+
+### 309 T 原厂首建安装候选
+
+从仓库根用 WS63 SDK 的构建环境执行，仅生成固件和链接审计，不烧录或复位。输出目录须为新名称。
+
+```sh
+python3 tools/ws63_audio/build_audio.py build-fangge-open-309-20261213-r3 \
+  --control-node 2 --service-db --service-properties --service-config --service-channel \
+  --pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 \
+  --device-discovery --peer-discovery --device-server --device-server-peer eeef339b8d5c \
+  --query-responder --query-responder-passive-mtu --query-source-config --query-peer-source \
+  --query-native-parent --query-native-auth --query-native-open --pcm-secure \
+  --device-server-address 026300000309 --query-vendor-context --query-vendor-install
+```
+
+仅 `--query-vendor-context` 仍为原对照。新增开关限定一个受保护连接、一次 OPEN、无媒体。B0、长 B2 在原生入口入队，Host 按组、槽、代次、原始到达和现有双 AP 配置取得内部计划。没有向对端发送伪造的标准 0x22。首图、父 CRC、安全代次、真实资源和时限仍须通过安装屏障。`QUERY_VENDOR_PLAN` 为计划约束，`QUERY_VENDOR_CHILD` 配合 `PHY_OBSERVE`、`RADIO_BUDGET`、`PUBLICATION_GUARD` 核对实际构造与末次本机读回。缺失记录不能判通过。单端原生 READY 不证明对端媒体路径就绪。
