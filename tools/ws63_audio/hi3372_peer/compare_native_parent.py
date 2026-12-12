@@ -10,7 +10,7 @@ from observe_309 import label_status_boundaries
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
                         FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR,
-                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR)
+                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
@@ -1672,11 +1672,81 @@ def inspect_peer_features(uart, station):
     return result
 
 
+def install_boot_evidence(trace, boot_exit):
+    """No BCPU stop in the initial OPEN window. Offset execution is not sampled."""
+    lines = trace.decode(errors='replace').splitlines()
+    samples = [line for line in lines if line.startswith('BOOT_SAMPLE_')]
+    if (boot_exit != 0 or lines.count('PEER_STAGE_OK=boot') != 1 or len(samples) != 2 or
+            not all(re.fullmatch(r'BOOT_SAMPLE_[0-9]=.* authenticated 1 allrunning 1 allhalted 0 .*', line)
+                    for line in samples) or samples[0].split('=')[0] >= samples[1].split('=')[0]):
+        raise ValueError('normal boot and two distinct running observations required')
+    return dict(verified=False, scope='not_sampled_in_normal_install_boot', normal_boot=True)
+
+
+def inspect_vendor_install(uart, opened):
+    """Check first-map revalidation and child SED independently of valid RX and release."""
+    rows = {tag:ws63_events(uart,tag) for tag in ('QUERY_VENDOR_PLAN','QUERY_VENDOR_CHILD')}
+    pcm = b'\n'.join(b'[AUDIOCTRL] '+line[11:] for line in uart.splitlines()
+                     if line.startswith(b'[AUDIOPCM] '))
+    for tag in ('OPEN_PREFLIGHT','PUBLICATION_GUARD','PHY_OBSERVE','RADIO_BUDGET'):
+        rows[tag] = ws63_events(pcm,tag)
+    result = dict(confirmed=False, rows=rows, crc_scope='parent_SED_candidate_only',
+                  wire_scope='normalized_local_plan_not_standard_0x22')
+    radio = opened['vendor_radio']
+    if not radio.get('confirmed') or radio.get('stage') != 6:
+        return dict(result, outcome='conditional_radio_unverified')
+    if any(len(v)!=1 or v[0].get('irq')!='0' for v in rows.values()):
+        return dict(result, outcome='install_record_missing_duplicate_or_irq')
+    plan, child, pre, guard, phy, budget = (v[0] for v in rows.values())
+    parent, = opened['vendor_context']['records']
+    profile, = radio['profile']
+    pid = profile['pid']
+    epoch = plan.get('epoch','')
+    crc = plan.get('parent_crc','')
+    handle = child.get('handle','')
+    def count(row,key,minimum=1):
+        return bool(re.fullmatch('[0-9]+',row.get(key,'')) and int(row[key]) >= minimum)
+    if (plan.get('version')!='1' or any(plan.get(k)!=parent[k] for k in ('generation','acb','instant')) or
+            plan.get('pid')!=pid or not count(plan,'epoch') or not re.fullmatch('[0-9a-f]{6}',crc)):
+        return dict(result,outcome='no_matching_initial_plan')
+    if (not count(plan,'first_checks',2) or plan.get('last_check')!='0' or
+            not count(pre,'checks') or pre.get('result')!='0' or not count(guard,'checks') or
+            guard.get('result')!='0' or guard.get('published')!='1'):
+        return dict(result,outcome='first_map_or_publication_unverified')
+    if (any(row.get('epoch')!=epoch for row in (child,pre,guard)) or
+            any(row.get('generation')!=parent['generation'] for row in (child,pre,guard,phy,budget)) or
+            not re.fullmatch('[0-9]{1,3}',handle) or int(handle)>=256 or
+            any(row.get('handle')!=handle or row.get('result')!='0' or not count(row,'checks')
+                for row in (phy,budget)) or
+            any(child.get(k)!=v for k,v in dict(version='1',pid=pid,expected_crc=crc,sed_crc=crc,
+                phy_result='0',installed='1',scheduled='1').items())):
+        return dict(result,outcome='child_install_identity_or_crc_unverified')
+    if (any(phy.get(k)!=v for k,v in dict(profile='2',mismatches='0',format_tx='0',format_rx='0',
+                bw_tx='1',bw_rx='1').items()) or budget.get('valid')!='1' or budget.get('role')!='1' or
+            (profile.get('slot_g'),profile.get('slot_t'))!=('13','13')):
+        return dict(result,outcome='child_radio_readback_unverified')
+    timing = dict(env_group='80',env_event='26',env_first='13',env104='30',env108='30',
+                  env_events='1',sed100='26',checks=phy['checks'])
+    if (any(budget.get(k)!=v for k,v in timing.items()) or not count(budget,'sed156') or
+            int(budget['sed156'])>=65536 or int(budget['sed156']) & 511 != 13):
+        return dict(result,outcome='child_timing_readback_unverified')
+    ready = ws63_events(uart, 'SERVICE_CHANNEL_READY')
+    if ready and (len(ready)!=1 or any(ready[0].get(k)!=v for k,v in
+            dict(generation=child['generation'],epoch=epoch,handle=handle,role='1').items())):
+        return dict(result,outcome='child_ready_identity_mismatch')
+    return dict(result, confirmed=True, outcome='local_publication_and_child_readback')
+
+
 def review(trial):
     plan = json.loads((trial/'plan.json').read_text())
     signed = plan['signed']
     if signed in NATIVE_INCOMING_IMAGES:
         return review_incoming(trial, plan)
+    with_install = (plan.get('ws63_signed'),plan.get('ws63_package')) == FANGGE_VENDOR_INSTALL_PAIR
+    if (with_install != (plan.get('vendor_install') is True) or
+            with_install and (signed!=STOCK_PEER_GFSK_2M_SIGNED or plan.get('vendor_schedule') or
+                tuple(plan.get(k) for k in ('rounds','retry','source_seconds','rf_samples'))!=(1,0,0,0))):
+        raise ValueError('initial installation differs from the pinned zero-media pair')
     open_trial = signed in NATIVE_OPEN_IMAGES
     with_controller = signed in CONTROLLER_IMAGES
     with_group = with_controller or signed == NATIVE_GROUP_SIGNED
@@ -1745,6 +1815,9 @@ def review(trial):
             trace_name = 'first-iob-event-boot-trace.log'
         if with_b4:
             trace_name = 'b4-tx-boot-trace.log'
+        if with_install:
+            trace_name = 'normal-restart.log'
+            trace_hash = 'vendor_install_boot_sha256'
         trace = (fangge/trace_name).read_bytes()
         for name in ('acpu', 'bt'):
             live = (fangge/f'{name}-live-code-info.bin').read_bytes()
@@ -1768,11 +1841,13 @@ def review(trial):
             vendor_schedule = decode_vendor_schedule(trace.decode(errors='replace'), snapshot['boot_exit'],
                                                      with_parent=with_parent)
             execution = dict(verified=vendor_schedule.get('configured') == 40, scope='live_readback_at_search')
+        elif with_install:
+            execution = install_boot_evidence(trace,snapshot['boot_exit'])
         else:
             execution = summarize_offset_trace(trace.decode(errors='replace'), snapshot['boot_exit'], identity=True)
         retired = bool(stock_offset_timeout_retired(result['acb_offset']))
         result['acb_offset_phase_control'] = dict(execution=execution, timeout_retired=retired)
-        if not (result['acb_offset'].get('confirmed') or retired) or (not with_schedule and not execution['verified']):
+        if not (result['acb_offset'].get('confirmed') or retired) or (not with_schedule and not with_install and not execution['verified']):
             raise ValueError('phase-control trial lacks the required configuration and safe command retirement')
     if with_group:
         group = verified_snapshot(fangge, 'native-group', native_group_record)
@@ -1797,7 +1872,7 @@ def review(trial):
         if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_NATIVE_OPEN_INGRESS_PAIR:
             result['open']['controller_ingress'] = inspect_open_ingress(current_uart)
         pair = (plan.get('ws63_signed'), plan.get('ws63_package'))
-        radio_pairs = (FANGGE_VENDOR_RADIO_PAIR, FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR)
+        radio_pairs = (FANGGE_VENDOR_RADIO_PAIR, FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_INSTALL_PAIR)
         capture_version = {FANGGE_VENDOR_OPEN_CAPTURE_PAIR: '1', FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR: '2',
                            FANGGE_VENDOR_CONTEXT_PAIR: '2', **dict.fromkeys(radio_pairs, '2')}.get(pair)
         if capture_version:
@@ -1809,7 +1884,12 @@ def review(trial):
             if pair in radio_pairs:
                 result['open']['vendor_radio'] = inspect_vendor_radio(
                     current_uart, result['open']['vendor_ingress'], result['open']['vendor_context'],
-                    require_crc=pair==FANGGE_VENDOR_CRC_PAIR)
+                    require_crc=pair in (FANGGE_VENDOR_CRC_PAIR,FANGGE_VENDOR_INSTALL_PAIR))
+                if with_install:
+                    evidence = inspect_vendor_install(current_uart,result['open'])
+                    result['open']['vendor_install'] = evidence
+                    if result['open']['confirmed'] and not evidence['confirmed']:
+                        result['open'].update(confirmed=False,outcome=evidence['outcome'])
         if signed in NATIVE_MEMBER_TRACE_IMAGES:
             trace = verified_snapshot(fangge, 'native-member-hci', native_member_hci_record)
             result['open']['member_hci'] = trace

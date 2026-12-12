@@ -12,7 +12,7 @@ import time
 
 from observe_309 import ROOT, verified_announcer
 from audit_radio_reference import HI3372_CONTROLLER_PIN
-from coupler_rf import FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR
+from coupler_rf import FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_INSTALL_PAIR
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
 from read_record import decode as decode_discovery
@@ -921,6 +921,15 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                             json.loads((trial/'plan.json').read_text()).get('ws63_trial') != announcer_trial.name):
         raise ValueError('309 deployment must match this frozen trial')
     identity = verified_announcer(announcer_trial or trial)
+    install = (identity['image'],identity['package_sha256']) == FANGGE_VENDOR_INSTALL_PAIR
+    if install:
+        plan = json.loads((trial/'plan.json').read_text())
+        if (signed != STOCK_PEER_GFSK_2M_SIGNED or vendor_schedule or bcpu_status_window or
+                any((vendor_b0_t, member_ready_trace, label_gate_trace)) or
+                plan.get('vendor_install') is not True or plan.get('stock_bandwidth')!=1 or
+                (plan.get('ws63_signed'),plan.get('ws63_package'))!=FANGGE_VENDOR_INSTALL_PAIR or
+                (plan.get('rounds'),plan.get('retry'),plan.get('source_seconds'),plan.get('rf_samples'))!=(1,0,0,0)):
+            raise ValueError('initial OPEN requires the pinned non-updating group and normal boot without AP2 stops')
     if signed == LOCAL_UPDATE_SIGNED:
         plan = json.loads((trial/'plan.json').read_text())
         if (not trace_b4_tx or (identity['image'],identity['package_sha256']) != FANGGE_VENDOR_RADIO_2M_PAIR or
@@ -983,7 +992,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             announced = json.loads(marker.read_text())
             accept_marker(announced, armed, seen)
             state.update(marker=announced, marker_seen_ns=seen, pmu_launch_ns=time.monotonic_ns())
-            phase_trial = layout in STOCK_PHASE_LAYOUTS
+            # A schedule/offset breakpoint can hold the G past its first instant.
+            # Use the ordinary two-running-sample boot for this install only.
+            phase_trial = layout in STOCK_PHASE_LAYOUTS and not install
             stage = 'boot'
             if vendor_b0_t:
                 stage = 'vendor-b0-t-boot-trace'
@@ -1013,6 +1024,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             trace_path = out / (f'{stage}.log' if phase_trial or vendor_b0_t or member_ready_trace or label_gate_trace
                                  else 'normal-restart.log')
             trace = trace_path.read_bytes()
+            if install:
+                state['vendor_install_boot_sha256'] = hashlib.sha256(trace).hexdigest()
             if phase_trial:
                 trace_key = 'schedule_boot_trace_sha256' if vendor_schedule else 'offset_boot_trace_sha256'
                 state[trace_key] = hashlib.sha256(trace).hexdigest()

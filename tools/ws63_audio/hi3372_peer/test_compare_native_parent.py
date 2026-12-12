@@ -6,7 +6,7 @@ from compare_native_parent import (configuration_receipt, controller_ingress, fi
                                    inspect_fangge_b0_trace, inspect_incoming_label,
                                    inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open,
                                    inspect_label_origin_trace, inspect_label_response, inspect_label_status_trace,
-                                   inspect_member_readiness, inspect_local_label_update,
+                                   inspect_member_readiness, inspect_local_label_update, inspect_vendor_install, install_boot_evidence,
                                    inspect_member_ready_trace, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0,
                                    inspect_reverse_vendor_b2, inspect_vendor_context,
@@ -20,6 +20,33 @@ from observe_3372 import (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLA
                          native_incoming_label_record, native_member_hci_record, native_member_record, native_open_record)
 from observe_309 import label_status_boundaries
 from service_config_evidence import codec, metadata, qos
+
+
+class TestInstall(unittest.TestCase):
+    def test_normal_boot_does_not_claim_peer_phase(self):
+        sample = b'BOOT_SAMPLE_%d=DMSTATUS 0x000c0c82 authenticated 1 allrunning 1 allhalted 0 M_CLKEN2 0x7\n'
+        stage = b'PEER_STAGE_OK=boot\n'
+        trace = sample%2 + sample%4 + stage
+        self.assertFalse(install_boot_evidence(trace,0)['verified'])
+        for bad in (sample%2+stage, sample%2+sample%2+stage, trace.replace(b'boot',b'offset-boot-trace'),
+                    trace.replace(b'allrunning 1',b'allrunning 0')):
+            with self.assertRaises(ValueError):
+                install_boot_evidence(bad,0)
+
+    def test_conditional_match_needs_bound_child_and_live_readback(self):
+        opened = dict(vendor_context=dict(records=[dict(generation='3',acb='0',instant='127')]),
+                      vendor_radio=dict(confirmed=True,stage=6,profile=[dict(pid='030201',slot_g='13',slot_t='13')]))
+        raw = (b'[AUDIOCTRL] QUERY_VENDOR_PLAN version=1 generation=3 acb=0 epoch=7 pid=030201 instant=127 parent_crc=001122 first_checks=2 last_check=0 irq=0\n'
+               b'[AUDIOCTRL] QUERY_VENDOR_CHILD version=1 generation=3 epoch=7 handle=1 phy_result=0 pid=030201 expected_crc=001122 sed_crc=001122 installed=1 scheduled=1 irq=0\n'
+               b'[AUDIOPCM] OPEN_PREFLIGHT generation=3 epoch=7 checks=1 result=0 irq=0\n'
+               b'[AUDIOPCM] PUBLICATION_GUARD generation=3 epoch=7 result=0 checks=1 published=1 irq=0\n'
+               b'[AUDIOPCM] PHY_OBSERVE result=0 generation=3 profile=2 checks=2 mismatches=0 format_tx=0 format_rx=0 bw_tx=1 bw_rx=1 handle=1 irq=0\n'
+               b'[AUDIOPCM] RADIO_BUDGET result=0 generation=3 handle=1 checks=2 role=1 valid=1 env_group=80 env_event=26 env_first=13 env104=30 env108=30 env_events=1 sed100=26 sed156=32781 irq=0\n')
+        self.assertTrue(inspect_vendor_install(raw,opened)['confirmed'])
+        for field in (b'instant=127',b'epoch=7',b'first_checks=2',b'published=1',b'sed_crc=001122',
+                      b'scheduled=1',b'mismatches=0',b'valid=1',b'irq=0',b'sed156=32781'):
+            self.assertFalse(inspect_vendor_install(raw.replace(field,b'missing',1),opened)['confirmed'],field)
+        self.assertFalse(inspect_vendor_install(raw+raw,opened)['confirmed'])
 
 
 class TestLocalUpdate(unittest.TestCase):

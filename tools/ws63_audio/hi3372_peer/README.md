@@ -798,3 +798,17 @@ python3 tools/ws63_audio/build_audio.py build-fangge-open-309-20261213-r3 \
 ```
 
 仅 `--query-vendor-context` 仍为原对照。新增开关限定一个受保护连接、一次 OPEN、无媒体。B0、长 B2 在原生入口入队，Host 按组、槽、代次、原始到达和现有双 AP 配置取得内部计划。没有向对端发送伪造的标准 0x22。首图、父 CRC、安全代次、真实资源和时限仍须通过安装屏障。`QUERY_VENDOR_PLAN` 为计划约束，`QUERY_VENDOR_CHILD` 配合 `PHY_OBSERVE`、`RADIO_BUDGET`、`PUBLICATION_GUARD` 核对实际构造与末次本机读回。缺失记录不能判通过。单端原生 READY 不证明对端媒体路径就绪。
+
+### 方格 G 与 309 T 的 B0/B2 首次安装
+
+仅适用于固定的 2 MHz、无主动标签更新的签名 G 和登记过的 T 签名件及 FWPKG。
+同一份 `plan.json` 绑定两端部署、一次 30 秒窗口、零重试、零媒体、零 IQ。
+按已冻结的 `observe-once.sh` 协调已有两个观察器。两块板均会复位，观察器不写 Flash。
+方格普通启动后须有两个独立的运行样本，业务期间不设 AP2 排程停点，窗口结束后才读记录。
+普通启动不验证 G 的相位查表执行。不要为首建传入 `--trace-vendor-schedule`。
+
+离线运行 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py TRIAL`。
+保留原始 JSON 与进程退出码。`open.vendor_radio` 检查 B0/B2 条件值，
+`open.vendor_install` 独立核对父代次、首事件复核、发布、子句柄、SED 与时隙读回。
+本地计划的 wire 不代表接收过标准 0x0022，子链 CRC 读回也不证明空口种子。
+有效 RX、两端 READY、正常 RELEASE、成员与父链退休仍须逐项通过。
