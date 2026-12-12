@@ -80,6 +80,30 @@ typedef struct {
 } rx_call;
 static rx_call calls[sizeof(links)/sizeof(links[0])];
 
+/* The original length query only covers accepted descriptors. Save raw
+ * error metadata separately under the existing binding lock. No payload,
+ * no extra Controller query and no access to an RXPD after dispatch. */
+static void rxpd_observe(const binding *b,uint16_t event,uint8_t index,
+                         uint16_t status,uint16_t word)
+{
+    ws63_rx_boundary *s=&calls[b-links].counts;
+    if(s->cookie!=b->cookie || s->descriptors==UINT32_MAX) { s->ambiguous=1;return; }
+    uint32_t n=++s->descriptors;
+    ws63_rxpd_word sample={event,status,word,index};
+    if(n<=WS63_QUERY_RXPD_HEAD)s->head[n-1]=sample;
+    if(!(status&0x8000u)) { ++s->missing_done;return; }
+    if(!(status&0x3b3fu))return;
+    for(unsigned i=0;i<s->used;i++) {
+        ws63_rxpd_bin *bin=&s->errors[i];
+        if(!((bin->first.status^status)&0x3b3fu) && (bin->first.word>>5)==(word>>5)) {
+            ++bin->count;
+            return;
+        }
+    }
+    if(s->used==WS63_QUERY_RXPD_BINS) { ++s->overflow;return; }
+    s->errors[s->used++]=(ws63_rxpd_bin){sample,n,1};
+}
+
 static rx_call *rx_begin(const binding *b,uint16_t event,uint8_t index,uint16_t raw)
 {
     rx_call *call=&calls[b-links];
@@ -594,7 +618,8 @@ audio_result ws63_native_iob_bind(uint16_t iob,uint16_t acb,uint32_t id,uint32_t
             links[i]=(binding){.env=env,.lm=lm_comm_get_desc_env(iob),.parent_env=evt_task_comm_env_get(acb),
                 .generation=gen,.logical_id=id,.cookie=++next_cookie,.rx_task=osal_get_current_tid(),.iob=iob,.acb=acb,.active=1};
 #ifdef WS63_AUDIO_QUERY_MEDIA
-            calls[i]=(rx_call){.counts.cookie=links[i].cookie};
+            memset(&calls[i],0,sizeof(calls[i]));
+            calls[i].counts.cookie=links[i].cookie;
 #endif
             custody_count(&custody.binds);
             osal_irq_restore(k); return AUDIO_OK;
@@ -616,7 +641,8 @@ audio_result ws63_native_iob_bind_rx(uint16_t iob,uint32_t gen)
             links[i]=(binding){.env=env,.lm=lm_comm_get_desc_env(iob),.generation=gen,
                 .cookie=++next_cookie,.rx_task=osal_get_current_tid(),.iob=iob,.acb=UINT16_MAX,.active=1};
 #ifdef WS63_AUDIO_QUERY_MEDIA
-            calls[i]=(rx_call){.counts.cookie=links[i].cookie};
+            memset(&calls[i],0,sizeof(calls[i]));
+            calls[i].counts.cookie=links[i].cookie;
 #endif
             custody_count(&custody.binds);osal_irq_restore(k);return AUDIO_OK;
         }
@@ -705,6 +731,10 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
 #endif
         ws63_native_iob_rx_phase_record(env,event_count,status,
             u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fffu)<<16),(uint16_t)(u16(pd+16)&0x3ffu));
+#ifdef WS63_AUDIO_QUERY_MEDIA
+        uint16_t word=(status&0x8000u)?u16(pd+26):0;
+        rxpd_observe(b,event_count,index,status,word);
+#endif
         ++stats.rx_descriptors;stats.last_rx_status=status;
         if(!(status&0x8000u))++stats.rx_missing_done;
         if(status&0x3b3fu)++stats.rx_masked;
@@ -716,7 +746,7 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
            !(status&0x3b3fu) && !((const uint8_t *)env)[265]) {
             ++stats.valid_frames;
 #ifdef WS63_AUDIO_QUERY_MEDIA
-            call=rx_begin(b,event_count,index,(uint16_t)(u16(pd+26)>>5));
+            call=rx_begin(b,event_count,index,(uint16_t)(word>>5));
 #endif
 #if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_ENABLED)
             if(!b->stop_requested) {

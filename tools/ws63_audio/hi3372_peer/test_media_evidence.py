@@ -263,6 +263,111 @@ class NativeMedia(unittest.TestCase):
         rows['STATS']*=2
         self.assertFalse(m.follower_checks(rows)['pools'])
 
+    def rxpd_fixture(self):
+        # One accepted empty descriptor. The 0x8010 rejection repeats with
+        # different ignored status and low word bits. No valid 324-byte RX.
+        rows = [
+            'RX_BOUNDARY version=1 result=0 generation=2 handle=1 cookie=9 valid=1 zero=1 '
+            'lt4=0 four=0 gt4=0 first_gt4=0 event=0 forwarded=0 unowned=0 no_content=1 ambiguous=0 irq=0',
+            'RX_LENGTH version=1 result=0 generation=2 handle=1 cookie=9 queried=1 returned_zero=1 '
+            'unchanged=1 minus_four=0 other=0 first_raw=0 first_returned=0 event=65535 nonzero=0 nonzero_event=0 irq=0',
+            'RXPD_SCOPE version=1 result=0 generation=2 handle=1 cookie=9 descriptors=19 missing=0 '
+            'head=16 omitted=3 bins=3 overflow=0 irq=0',
+            'RXPD_HEAD n=1 event=65535 index=0 status=32896 word=2',
+            'RXPD_HEAD n=2 event=0 index=1 status=32976 word=10397',
+            *(f'RXPD_HEAD n={i} event={i-2} index={i-1} status=32784 word=10368' for i in range(3,17)),
+            'RXPD_ERROR n=2 event=0 index=1 status=32976 word=10397 count=15',
+            'RXPD_ERROR n=17 event=15 index=0 status=32897 word=0 count=2',
+            'RXPD_ERROR n=19 event=17 index=2 status=32976 word=10464 count=1',
+            'RX_NATIVE descriptors=19 errors=18 valid=1 missing_done=0 masked=18 irq=0',
+            'RX_CUSTODY binds=1 offered=0 saturated=0',
+            'RX_PHASE result=0 generation=2 descriptors=19 errors=18 missing_done=0 saturated=0 irq=0',
+            'RX_ERROR result=0 generation=2 seen=18',
+            'RX_STATUS version=1 result=0 handle=1 generation=2 descriptors=19 errors=18 '
+            'missing_done=0 bins=2 overflow=0 saturated=0 mask=15167 done=32768 irq=0',
+            'RX_STATUS_BIN i=0 signature=32784 count=16 irq=0',
+            'RX_STATUS_BIN i=1 signature=32769 count=2 irq=0']
+        return ''.join('[AUDIOPCM] '+row+'\r\n' for row in rows).encode()
+
+    def test_rxpd_metadata_and_native_validity_are_separate(self):
+        rows = m.ws63(self.rxpd_fixture())
+        self.assertTrue(rows['rxpd_accounted'])
+        error = rows['RXPD_ERROR'][0]
+        self.assertEqual((error['status'], error['signature'], error['word'], error['low5'], error['raw11']),
+                         (0x80d0, 0x8010, 10397, 29, 324))
+        self.assertTrue(error['done'] and error['rejected'])
+        self.assertFalse(rows['RXPD_HEAD'][0]['rejected'])
+        self.assertEqual((rows['RX_BOUNDARY'][0]['gt4'], rows['RX_LENGTH'][0]['queried']), (0,1))
+        self.assertFalse(m.follower_checks(rows)['callbacks'])
+
+    def test_rxpd_missing_done_is_not_a_length(self):
+        for word in (0,10368):
+            rows = m.ws63(self.rxpd_fixture().replace(b'status=32896 word=2', f'status=128 word={word}'.encode()))
+            r = rows['RXPD_HEAD'][0]
+            self.assertFalse(r['done'])
+            self.assertTrue(r['rejected'])
+            self.assertIsNone(r['raw11'])
+            self.assertFalse(rows['rxpd_accounted'])
+
+    def test_rxpd_scope_and_bucket_integrity(self):
+        base = self.rxpd_fixture()
+        for key, value in (
+                (b'cookie=9 descriptors',b'cookie=8 descriptors'), (b'generation=2 handle=1 cookie=9 descriptors',
+                  b'generation=3 handle=1 cookie=9 descriptors'), (b'handle=1 cookie=9 descriptors',b'handle=2 cookie=9 descriptors'),
+                (b'cookie=9 descriptors',b'cookie=9 cookie=9 descriptors'),
+                (b'missing=0',b'missing=1'), (b'overflow=0',b'overflow=1'),
+                (b'omitted=3',b'omitted=2'), (b'head=16',b'head=15'), (b'bins=3',b'bins=9'),
+                (b'HEAD n=5',b'HEAD n=4'), (b'event=65535 index',b'event=65536 index'),
+                (b'index=1 ',b'index=256 '), (b'word=2\r',b'word=10368\r'),
+                (b'word=10397 count',b'word=10398 count'), (b'word=10464',b'word=10368'),
+                (b'word=10397 count',b'word=65536 count'), (b'count=15',b'count=14'),
+                (b'ERROR n=17',b'ERROR n=16'), (b'ERROR n=17',b'ERROR n=18'),
+                (b'count=16',b'count=17'), (b'signature=32769',b'signature=32776'),
+                (b'status=32897',b'status=32896'), (b'errors=18',b'errors=17')):
+            with self.subTest(key=key, value=value):
+                self.assertIn(key,base)
+                self.assertFalse(m.ws63(base.replace(key,value,1))['rxpd_accounted'])
+
+    def test_rxpd_order_and_legacy_absence(self):
+        lines = self.rxpd_fixture().splitlines(keepends=True)
+        before = b''.join(line for line in lines if b'RXPD_' not in line)
+        self.assertNotIn('rxpd_accounted', m.ws63(before))
+        for i in (2,3,18,19,20,21):
+            with self.subTest(i=i):
+                self.assertFalse(m.ws63(b''.join(lines[:i]+lines[i+1:]))['rxpd_accounted'])
+                self.assertFalse(m.ws63(b''.join(lines[:i+1]+lines[i:]))['rxpd_accounted'])
+                self.assertFalse(m.ws63(b''.join(lines[:i]+[lines[i+1],lines[i]]+lines[i+2:]))['rxpd_accounted'])
+        self.assertFalse(m.ws63(before+lines[2].rstrip())['rxpd_accounted'])
+
+    def test_rxpd_short_window_empty_and_full_dictionaries(self):
+        for size in (0,8,9):
+            # One clean empty record, then one rejection per distinct word
+            # length. Each rejected status has the same native signature.
+            total = size+1
+            rows = self.rxpd_fixture().splitlines(keepends=True)[:2]
+            def emit(tag):
+                rows.append(('[AUDIOPCM] '+tag+'\n').encode())
+            emit(f'RXPD_SCOPE version=1 result=0 generation=2 handle=1 cookie=9 descriptors={total} '
+                 f'missing=0 head={total} omitted=0 bins={size} overflow=0 irq=0')
+            emit('RXPD_HEAD n=1 event=65535 index=0 status=32896 word=0')
+            errors = [f'n={i+2} event={i} index={i} status=32897 word={i*32}' for i in range(size)]
+            for e in errors:
+                emit('RXPD_HEAD '+e)
+            for e in errors:
+                emit('RXPD_ERROR '+e+' count=1')
+            counts = f'descriptors={total} errors={size} missing_done=0'
+            emit(f'RX_NATIVE {counts} valid=1 masked={size} irq=0')
+            emit('RX_CUSTODY binds=1 offered=0 saturated=0')
+            emit(f'RX_PHASE result=0 generation=2 {counts} saturated=0 irq=0')
+            emit(f'RX_ERROR result=0 generation=2 seen={size}')
+            emit(f'RX_STATUS version=1 result=0 handle=1 generation=2 {counts} bins={int(bool(size))} '
+                 'overflow=0 saturated=0 mask=15167 done=32768 irq=0')
+            if size:
+                emit(f'RX_STATUS_BIN i=0 signature=32769 count={size} irq=0')
+            sample = b''.join(rows)
+            self.assertEqual(m.ws63(sample)['rxpd_accounted'], size <= 8)
+            self.assertFalse(m.ws63(sample.replace(b'first_raw=0', b'first_raw=324'))['rxpd_accounted'])
+
     def test_source_is_measured_and_missing_log_is_not_inferred(self):
         packet=b'[AUDIOPCM] SOURCE_RUN first_us=128 last_us=130 stop_observed_us=180 clock_errors=0\r\n'
         self.assertEqual(m.ws63(packet)['generation_span_us'],2)

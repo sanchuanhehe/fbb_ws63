@@ -2246,6 +2246,20 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         boundary.queried,boundary.returned_zero,boundary.unchanged,boundary.minus_four,
         boundary.other,boundary.first_raw,boundary.first_returned,boundary.first_query_event,
         boundary.first_nonzero,boundary.first_nonzero_event,osal_in_interrupt());
+    unsigned head=boundary.descriptors<WS63_QUERY_RXPD_HEAD?boundary.descriptors:WS63_QUERY_RXPD_HEAD;
+    osal_printk("[AUDIOPCM] RXPD_SCOPE version=1 result=%d generation=%u handle=%u cookie=%u descriptors=%u missing=%u head=%u omitted=%u bins=%u overflow=%u irq=%d\r\n",
+        boundary_result,channel.generation,channel.native.handle,boundary.cookie,boundary.descriptors,
+        boundary.missing_done,head,boundary.descriptors-head,boundary.used,boundary.overflow,osal_in_interrupt());
+    for(unsigned i=0;i<head;i++) {
+        const ws63_rxpd_word *r=&boundary.head[i];
+        osal_printk("[AUDIOPCM] RXPD_HEAD n=%u event=%u index=%u status=%u word=%u\r\n",
+            i+1,r->event,r->index,r->status,r->word);
+    }
+    for(unsigned i=0;i<boundary.used;i++) {
+        const ws63_rxpd_bin *e=&boundary.errors[i];
+        osal_printk("[AUDIOPCM] RXPD_ERROR n=%u event=%u index=%u status=%u word=%u count=%u\r\n",
+            e->ordinal,e->first.event,e->first.index,e->first.status,e->first.word,e->count);
+    }
 #endif
     osal_printk("[AUDIOPCM] RX_NATIVE descriptors=%u errors=%u valid=%u queued=%u delivered=%u released=%u overflow=%u invalid=%u stale=%u used=%u high=%u missing_done=%u masked=%u error_or=%u first_error=%u last_status=%u irq=%d\r\n",
         rx.rx_descriptors,rx.rx_error_frames,rx.valid_frames,rx.queued,rx.delivered,rx.released,

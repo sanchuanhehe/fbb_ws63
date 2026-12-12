@@ -4,6 +4,7 @@ Read-only. Local source intervals, control, callbacks, sink and credit are
 independent observations. Never infer a packet ACK, RF header or clock offset.
 """
 import argparse
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -260,10 +261,55 @@ def tx_handoff(tx, identity, fg):
             and not tx['irq'] and 0 < fg['source_begin'] <= tx['observed_us'] and tx['transport_return']==0)
 
 
+RXPD_FIELDS = {
+    'RXPD_SCOPE': 'version result generation handle cookie descriptors missing head omitted bins overflow irq',
+    'RXPD_HEAD': 'n event index status word',
+    'RXPD_ERROR': 'n event index status word count',
+}
+RXPD_DONE, RXPD_MASK = 0x8000, 0x3b3f
+RXPD_PREFIX = b'[AUDIOPCM] '
+
+
+def rxpd_row(tag, data):
+    """Decode the literal +26 word only. A rejected slot may contain stale metadata."""
+    names = RXPD_FIELDS[tag].split()
+    parts = data.split()
+    if len(parts) != len(names):
+        return None
+    row = {}
+    for name, part in zip(names, parts):
+        key, _, value = part.partition(b'=')
+        if key != name.encode() or not re.fullmatch(rb'-?[0-9]{1,10}', value):
+            return None
+        row[name] = int(value)
+        if not (-0x80000000 if name == 'result' else 0) <= row[name] <= 0xffffffff:
+            return None
+    if tag != 'RXPD_SCOPE':
+        if row['index'] > 255 or max(row['event'], row['status'], row['word']) > 65535:
+            return None
+        done = bool(row['status'] & RXPD_DONE)
+        row.update(done=done, rejected=not done or bool(row['status'] & RXPD_MASK),
+                   signature=row['status'] & (RXPD_DONE | RXPD_MASK),
+                   raw11=row['word'] >> 5 if done else None,
+                   low5=row['word'] & 31 if done else None)
+    return row
+
+
 def ws63(raw):
     # Missing or multiple terminal summaries cannot establish one generation.
     records = {}
+    rxpd_order = []
     for line in raw.splitlines(keepends=True):
+        if line.startswith(RXPD_PREFIX + b'RXPD_'):
+            tag, _, data = line[len(RXPD_PREFIX):].partition(b' ')
+            name = tag.decode(errors='replace')
+            row = rxpd_row(name, data) if name in RXPD_FIELDS and line.endswith(b'\n') else None
+            # The owner emits one complete block between these two summaries.
+            bracketed = 'RX_LENGTH' in records and 'RX_NATIVE' not in records
+            rxpd_order.append(name if row and bracketed else None)
+            if row:
+                records.setdefault(name, []).append(row)
+            continue
         if not line.endswith(b'\n'):
             continue
         m = re.fullmatch(rb'\[AUDIOPCM\] (END|STATS|RX_PUBLIC|SOURCE_RUN|CONSUMPTION|TX_OUTCOME|'
@@ -290,6 +336,8 @@ def ws63(raw):
         records['boundary_accounted'] = boundary_accounted(records)
     if 'RX_LENGTH' in records:
         records['length_accounted'] = length_accounted(records)
+    if rxpd_order:
+        records['rxpd_accounted'] = rxpd_accounted(records, rxpd_order)
     return records
 
 
@@ -333,6 +381,81 @@ def length_accounted(rows):
             (queried>0 or not (r['first_raw'] or r['first_returned'] or r['event'])) and
             (not r['first_returned'] or
              (r['first_returned'],r['event'])==(r['nonzero'],r['nonzero_event'])))
+
+
+def rxpd_accounted(rows, order):
+    """Validate the bounded head and error histogram of one retired binding.
+    Only clean rows can corroborate RX_BOUNDARY. No RXPD proves a peer SDU.
+    """
+    tags = ('RXPD_SCOPE', 'RX_STATUS', 'RX_ERROR')
+    if not rows.get('length_accounted') or any(len(rows.get(t, [])) != 1 for t in tags):
+        return False
+    s, status, errors = (rows[t][0] for t in tags)
+    b, p, native = (rows[t][0] for t in ('RX_BOUNDARY','RX_PHASE','RX_NATIVE'))
+    head, bins = rows.get('RXPD_HEAD', []), rows.get('RXPD_ERROR', [])
+    total = s['descriptors']
+    if (not total or s['overflow'] or s['missing'] or s['handle'] > 65535 or
+            any(s[k] != b[k] for k in ('version','result','generation','cookie','handle','irq')) or
+            len(head) != min(16,total) or s['head'] != len(head) or s['omitted'] != total-len(head) or
+            s['bins'] != len(bins) or len(bins) > 8 or
+            order != ['RXPD_SCOPE']+['RXPD_HEAD']*len(head)+['RXPD_ERROR']*len(bins)):
+        return False
+    count = total-b['valid']
+    if not (0 <= count == native.get('masked') == errors.get('seen') and
+            status.get('version') == 1 and status.get('handle') == s['handle'] and
+            status.get('generation') == errors.get('generation') == s['generation'] and
+            status.get('result') == status.get('overflow') == status.get('saturated') == errors.get('result') == 0 and
+            status.get('mask') == RXPD_MASK and status.get('done') == RXPD_DONE and
+            all(r.get('descriptors') == total and r.get('errors') == count and
+                r.get('missing_done') == r.get('irq') == 0 for r in (native,p,status))):
+        return False
+
+    # Each bin retains the first literal sample. Later hits compare the
+    # rejection mask and upper 11 bits only, as in rxpd_observe().
+    def key(r):
+        return r['signature'], r['raw11']
+    by_key, by_status = {}, Counter()
+    last = 0
+    for r in bins:
+        if (not r['done'] or not r['rejected'] or not last < r['n'] <= total or
+                not r['count'] or key(r) in by_key):
+            return False
+        last = r['n']
+        by_key[key(r)] = r
+        by_status[r['signature']] += r['count']
+    expected = [dict(i=i, signature=k, count=v, irq=0) for i,(k,v) in enumerate(by_status.items())]
+    if (sum(by_status.values()) != count or status.get('bins') != len(expected) or
+            rows.get('RX_STATUS_BIN',[]) != expected):
+        return False
+    # Bins first seen beyond the head must fit the remaining ordinals.
+    suffix = 0
+    for r in reversed(bins):
+        suffix += r['count']
+        if r['n']+suffix-1 > total:
+            return False
+
+    length = rows['RX_LENGTH'][0]
+    seen, clean = Counter(), Counter()
+    for i,r in enumerate(head,1):
+        if not r['done'] or r['n'] != i:
+            return False
+        if r['rejected']:
+            first = by_key.get(key(r))
+            if not first or (not seen[key(r)] and any(first[k] != v for k,v in r.items())):
+                return False
+            seen[key(r)] += 1
+            continue
+        raw = r['raw11']
+        if (not clean and length['queried'] == b['valid'] and
+                (raw,r['event']) != (length['first_raw'],length['event'])):
+            return False
+        if raw > 4 and not clean['gt4'] and (raw,r['event']) != (b['first_gt4'],b['event']):
+            return False
+        kind = 'zero' if not raw else 'lt4' if raw < 4 else 'four' if raw == 4 else 'gt4'
+        clean[kind] += 1
+    return (all(n <= b[k] for k,n in clean.items()) and
+            all(seen[k] <= r['count'] and bool(seen[k]) == (r['n'] <= len(head))
+                for k,r in by_key.items()))
 
 
 def descriptor_suffix(rows):
@@ -455,6 +578,8 @@ def review(trial):
                                        ('initial_credit','stop_credit','final_credit')) and
                                        fg['initial_credit']==fg['stop_credit']==fg['final_credit']>0))
     peer = follower_checks(ws)
+    if 'rxpd_accounted' in ws:
+        peer['rxpd'] = ws['rxpd_accounted']
     extra = {}
     if signed in (HOST_ICB_SIGNED,HOST_DOWN_SIGNED):
         trace = boundary(read('media-boundary'),ap,fg) if fg and any(read('media-boundary')) else None

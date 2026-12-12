@@ -75,6 +75,14 @@ typedef struct {
 } ws63_native_rx_custody;
 audio_result ws63_native_iob_rx_custody_read(ws63_native_rx_custody *out);
 #ifdef WS63_AUDIO_QUERY_MEDIA
+/* Read only RXPD metadata before native release. A nonzero +26 on a
+ * rejected descriptor can be residue from an earlier use of the slot. */
+enum { WS63_QUERY_RXPD_HEAD=16, WS63_QUERY_RXPD_BINS=8 };
+typedef struct { uint16_t event,status,word,index; } ws63_rxpd_word;
+typedef struct {
+    ws63_rxpd_word first;
+    uint32_t ordinal,count;
+} ws63_rxpd_bin;
 /* One native binding, including time before START. Length is RXPD+26 >> 5
  * before the vendor MIC decision. No inference about SDU size or airtime. */
 typedef struct {
@@ -82,7 +90,10 @@ typedef struct {
     uint32_t queried,returned_zero,unchanged,minus_four,other;
     uint16_t first_raw,first_returned,first_query_event,first_nonzero,first_nonzero_event;
     uint16_t first_length,first_event;
-    uint8_t ambiguous;
+    uint32_t descriptors,missing_done,overflow;
+    uint8_t ambiguous,used;
+    ws63_rxpd_word head[WS63_QUERY_RXPD_HEAD];
+    ws63_rxpd_bin errors[WS63_QUERY_RXPD_BINS];
 } ws63_rx_boundary;
 uint16_t ws63_query_iob_rx_length(uint16_t handle,uint8_t index);
 audio_result ws63_native_iob_rx_boundary_read(uint16_t handle,uint32_t generation,

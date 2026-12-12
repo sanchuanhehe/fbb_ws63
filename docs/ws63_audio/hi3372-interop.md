@@ -3013,3 +3013,9 @@ python3 "$p/build.py" ../hi3372/headset "$out/sdk" --native-label-control \
 tools=$(dirname "$(find ../hi3372/headset -name llvm-objdump -type f | head -1)")
 python3 "$p/sdu/check_link.py" --paths --native-media --first-tx "$out/sdk/application.elf" "$tools"
 ```
+
+### 309 媒体接收边界的补证（原判据不变）
+
+在 hi3372-media-icb-pair-20261213 中，原长度统计的五项都是状态合格且原始长度为零的描述符，其余 130 个异常项没有对应的长度。保留原失败。仅在 QUERY_MEDIA 里，按当前绑定先复制前 16 条 RXPD 的事件、槽、原状态和 +26 原字。DONE 成立才读取该字，另按状态掩码 0x3b3f 与原字高 11 位保留最多 8 组异常，组满累计未归类条数。任务退场时输出。无额外 MIC 查询，异常载荷不读。ROM 0x137b88 至 0x137b96 与 0x137f82 的读取和清理不能保证错误槽的长度为本次接收写入。即使原字非零也不能直接证明有业务数据。观察缺失、冲突、缺 DONE 和溢出独立记录。
+
+主机 CTest 1805/1805，离线媒体及布局 38/38。三个历史窗口原始记录重放保持原判定。构建日志及命令见 artifacts/ws63-audio/hi3372-media-rxpd-20261213/{host.log,build.sh,sdk.log}。SDK 输出 build-fangge-media-309-rxpd-20261213，签名应用 6ca28ee61066312aea0ff06b04301bd48831846a1c66248edfea2ca7781d52b7。此处仅核验主机和构建，未判实板。
