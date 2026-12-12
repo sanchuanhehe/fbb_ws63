@@ -1,3 +1,32 @@
+2026-12-13 方格 G／23121309 T 原厂首建优先。复核 2026-12-07 原始记录与固定镜像，
+本条只更新验收顺序和证据边界。空 ISO 的双端 READY、正常 RELEASE 和清退仍待实证，
+通过后再验 320 B／10 ms 双向正式 PCM。0x2810／B4 独立验运行期更新，不作为首建
+前置。标准 0x0022 单独验收。以 execution-plan.txt 首段为准，原失败判据和结果保留。
+
+静态核对。bmic bt_signed.bin SHA-256
+79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36，
+与存档板端 BT 代码信息匹配。0x3cd08 首事件回调在 0x3cd18 读取子链 +196 的尝试
+计数，再加一写回。0x2810 的标签更新检查所选成员 0x152，另有组来源约束。其
+0x79 分支由 0x6aa7a 调 0x5209c 构造 B4，0x6aa92 为 ROM 下交点。0x6b186 路径
+在 0x6b19e 使用 B4 调度参数，0x6b1cc 调调度登记，不能据此认定长 B2 必回 B4。
+可用 tools/ws63_audio/hi3372_peer/audit_controller_open.py 核对 profiles.bmic 的
+vendor_event_contract、vendor_response_states 和 label_producers。
+
+既有实板。artifacts/ws63-audio/hi3372-first-iob-event-sed-stride-20261207/ 中，
+frozen.sha256 的 8 个归档文件和 6d22df163 版的 5 个工具文件均核对一致。
+observed-3372/native-controller.bin 的 11 28 01 00 08 01 a2 00 与 04 28 01 00 08
+对应组 8、句柄 0x00a2 与同组删除。native-member-hci.bin 有 0x280f、0x2812
+成功状态及 UP／DOWN。first-iob-event-boot-trace.log 在 0x3cd18 读得内部成员 2、
+尝试计数 0，父子 SED 相隔 228 B，CRC24 均为 0x009f03。停读耗时 289 ms，
+不能作为空口时序或最终 CRC 的证明。
+
+同轮 observe/23121309.uart.bin 在代次 1、ACB 0、保护位 0x0f00 的入口只见 60 B B0
+和 36 B B2，未见 B4。组 8／标签 0，B2 instant 48920，双向 13＋13 tick，阶段 6
+比较返回 0，但 installed=0、scheduled=0。native-open.bin 的 OPEN 回复 020201000200，
+RELEASE 回复 0502010c020c。309 通道故障 −8、父鉴权退休 −9，原总判失败。
+这组记录支持先处理 309 从条件比较到实际安装的缺口，不能证明空口从未出现 B4，
+也不能把方格单端清退算作双端通过。该轮 PCM 源 0 秒，RF 采样 0。详 hi3372-interop.md。
+
 2026-12-09 G305／T301 正式加密 PCM，仅更新 T301 的 RX 保留读入口。
 1766 项主机 ASan／UBSan、1973 项工具用例、SDK、两板写前与 T301 写后
 整区读回通过。一轮观察 115.065 秒，实际源段分别约 29.990／30.030 秒。
