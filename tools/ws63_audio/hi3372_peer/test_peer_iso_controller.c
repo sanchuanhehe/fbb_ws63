@@ -301,6 +301,19 @@ enum { MEMBER_FIXTURE_OK, MEMBER_FIXTURE_NO_INGRESS, MEMBER_FIXTURE_FOREIGN, MEM
        MEMBER_FIXTURE_STANDARD_REJECTED, MEMBER_FIXTURE_STANDARD_MISSING, MEMBER_FIXTURE_STANDARD_UNRETIRED };
 static unsigned member_case, member_requests;
 #ifdef HI3372_NATIVE_LABEL_CONTROL
+#ifdef HI3372_LOCAL_LABEL_UPDATE
+static unsigned updates, update_mode;
+uint32_t sle_iso_update_member_label(uint8_t type,uint8_t set,uint8_t count,
+                                     const native_group_member *member,uint8_t slot)
+{
+    assert(type==0 && set==8 && count==1 && member->parent==1 && member->id==0 && slot==0);
+    assert(member_receipt.up==1 && member_receipt.host_linked && !member_receipt.foreign);
+    assert(member_requests==1 && ++updates==1);
+    if(update_mode==1)return 3;
+    if(!update_mode)member_trace_locked(MEMBER_TRACE_RETIRE,MEMBER_UPDATE_HOST,NULL,0,0);
+    return 0;
+}
+#endif
 static unsigned label_requests;
 uint32_t sle_iso_start_member_label_delivery(uint8_t type,uint8_t set,uint8_t count,const native_group_member *member)
 {
@@ -392,7 +405,18 @@ static void exercise_member(const audio_as_sle_qos *qos)
     node[20]=node[21]=0xff;
     assert(!hi3372_peer_iso_member_open(8,1) && !member_requests);
     bool linked=member_case==MEMBER_FIXTURE_OK || member_case==MEMBER_FIXTURE_KEEP_ROW;
+#ifdef HI3372_LOCAL_LABEL_UPDATE
+    unsigned before=clocks;
+#endif
     assert(hi3372_peer_iso_member_open(7,1)==linked);
+#ifdef HI3372_LOCAL_LABEL_UPDATE
+    assert(updates==(unsigned)linked);
+    if(linked) {
+        const member_trace_row *last=&member_trace.entries[member_trace.used-1];
+        assert(last->stage==MEMBER_TRACE_UPDATE_RETURN && last->detail==(update_mode==1?3u:0u));
+        assert(clocks-before==(update_mode==2 ? LABEL_WAIT_MS/POLL_MS : 0));
+    }
+#endif
     if (member_case==MEMBER_FIXTURE_NO_INGRESS) {
         assert(!member_requests && !member_receipt.generation);
         return;
@@ -726,6 +750,14 @@ int main(int argc,char **argv)
     }
 #endif
 #ifdef HI3372_NATIVE_OPEN_CONTROL
+#ifdef HI3372_LOCAL_LABEL_UPDATE
+    if (!strcmp(argv[1],"update-refused") || !strcmp(argv[1],"update-timeout")) {
+        update_mode=!strcmp(argv[1],"update-refused")?1:2;
+        assert(hi3372_peer_iso_group_reserve(7,1));
+        exercise_member(&qos);
+        return 0;
+    }
+#endif
     if (!strncmp(argv[1],"member-",7)) {
         const char *member_cases[]={"member-ok","member-missing-ingress","member-foreign","member-keep-row",
 #ifdef HI3372_NATIVE_LABEL_CONTROL

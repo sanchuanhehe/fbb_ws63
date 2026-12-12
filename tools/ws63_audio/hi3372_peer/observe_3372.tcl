@@ -27,14 +27,16 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
     source [file join $dir stock_acb_offset_trace.tcl]
     source [file join $dir stock_b2_schedule_trace.tcl]
     stock_b2_schedule_boot_trace [expr {$::env(PEER_STAGE) eq "schedule-parent-boot-trace"}]
-} elseif {$::env(PEER_STAGE) in {"peer-phase-boot-trace" "crc-init-boot-trace" "first-iob-event-boot-trace"} &&
-          $::env(PEER_LAYOUT) eq "stock-peer-schedule"} {
+} elseif {($::env(PEER_STAGE) in {"peer-phase-boot-trace" "crc-init-boot-trace" "first-iob-event-boot-trace"} &&
+           $::env(PEER_LAYOUT) eq "stock-peer-schedule") ||
+          ($::env(PEER_STAGE) eq "b4-tx-boot-trace" && $::env(PEER_LAYOUT) eq "stock-local-update")} {
     set dir [file dirname [info script]]
     source [file join $dir stock_acb_offset_trace.tcl]
     source [file join $dir stock_b2_schedule_trace.tcl]
     set crc_init [expr {$::env(PEER_STAGE) eq "crc-init-boot-trace"}]
     set first_event [expr {$::env(PEER_STAGE) eq "first-iob-event-boot-trace"}]
-    stock_b2_schedule_boot_trace 1 [expr {!$crc_init && !$first_event}] $crc_init $first_event
+    set b4_tx [expr {$::env(PEER_STAGE) eq "b4-tx-boot-trace"}]
+    stock_b2_schedule_boot_trace 1 [expr {!$crc_init && !$first_event && !$b4_tx}] $crc_init $first_event $b4_tx
 } elseif {$::env(PEER_STAGE) eq "vendor-b0-t-boot-trace" && $::env(PEER_LAYOUT) eq "native-incoming-open"} {
     set dir [file dirname [info script]]
     source [file join $dir stock_acb_offset_trace.tcl]
@@ -268,27 +270,29 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
             dump_image [file join $::env(READOUT) native-controller.bin] 0x600085ac 396
             dump_image [file join $::env(READOUT) native-open.bin] 0x60007ba0 100
             dump_image [file join $::env(READOUT) native-member.bin] 0x60006d54 68
-        } elseif {$::env(PEER_LAYOUT) eq "stock-peer-schedule"} {
+        } elseif {$::env(PEER_LAYOUT) in {"stock-peer-schedule" "stock-local-update"}} {
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100
-            foreach {file address length} {
-                acb-offset 0x60006d54 116
-                peer-schedule 0x60008160 256
-                native-member-hci 0x6000ab8c 516
-                discovery 0x6000f298 2252
-                connection 0x60007000 96
-                services 0x6000671c 144
-                capabilities 0x60006cf4 96
-                peer-cache 0x6000fdf8 1732
-                configuration 0x60006284 124
-                source-identity 0x600067ec 92
-                sink-configuration 0x60006f24 84
-                native-parent 0x60007c74 44
-                native-group 0x60005d20 68
-                native-controller 0x6000871c 396
-                native-open 0x60007c10 100
-                native-member 0x60006dc8 68
+            # Pinned ELF symbols differ for only a subset of these objects.
+            foreach {file schedule_address update_address length} {
+                acb-offset         0x60006d54 0x60006d4c 116
+                peer-schedule      0x60008160 0x60008158 256
+                native-member-hci  0x6000ab8c 0x6000ab84 516
+                discovery          0x6000f298 0x6000f298 2252
+                connection         0x60007000 0x60006ff8 96
+                services           0x6000671c 0x60006714 144
+                capabilities       0x60006cf4 0x60006cec 96
+                peer-cache         0x6000fdf8 0x6000fdf8 1732
+                configuration      0x60006284 0x6000627c 124
+                source-identity    0x600067ec 0x600067e4 92
+                sink-configuration 0x60006f24 0x60006f1c 84
+                native-parent      0x60007c74 0x60007c6c 44
+                native-group       0x60005d20 0x60005d18 68
+                native-controller  0x6000871c 0x60008714 396
+                native-open        0x60007c10 0x60007c08 100
+                native-member      0x60006dc8 0x60006dc0 68
             } {
+                set address [expr {$::env(PEER_LAYOUT) eq "stock-local-update" ? $update_address : $schedule_address}]
                 dump_image [file join $::env(READOUT) "$file.bin"] $address $length
             }
         } elseif {$::env(PEER_LAYOUT) in {"stock-acb-offset" "stock-acb-offset-phase"}} {

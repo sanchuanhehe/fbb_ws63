@@ -190,7 +190,59 @@ proc offset_first_iob_event {} {
         $child_select [expr {[clock milliseconds]-$halted}]]
 }
 
-proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0} {crc_init 0} {first_event 0}} {
+proc offset_b4_tx_handoff {} {
+    # One hit immediately BEFORE lm_gle_acb_send_llcp_msg. B5 uses the
+    # same call site but returns from a different constructor (0x6aa86).
+    set retire [file join [file dirname $::env(READOUT)] observe label-status-parent-retired.json]
+    if {[file exists $retire]} {
+        echo "B4_TX_TRACE skipped=parent_retired"
+        return
+    }
+    offset_trigger 0x6aa92
+    offset_resume 1
+    set armed [clock milliseconds]
+    echo "B4_TX_TRACE armed=0x6aa92"
+    # Restore while the radio is still awake when the 309 UART has
+    # reported disconnection. Neither no-hit outcome proves non-emission.
+    while {1} {
+        set state [offset_ap2_read 0x44]
+        if {($state & 0x8f) != 0x82} {error "AP2 DMSTATUS inaccessible: $state"}
+        if {$state & 0x200} {break}
+        set retired [file exists $retire]
+        set wait_ms [expr {[clock milliseconds]-$armed}]
+        if {$retired || $wait_ms >= 10000} {
+            echo "B4_TX_TRACE ended parent_retired=$retired wait_ms=$wait_ms"
+            if {!$retired} {echo "B4_TX_TRACE timed_out=1"}
+            return
+        }
+        sleep 2
+    }
+    set halted [clock milliseconds]
+    if {[offset_csr 0x7b1] != 0x6aa92} {error "unexpected AP2 stop during B4 trace"}
+    set parent [offset_gpr 9]
+    set sender [offset_gpr 10]
+    set receiver [offset_gpr 11]
+    set packet [offset_gpr 12]
+    # s5 = service+8, populated from the Host handle minus 0xa0 at
+    # 0x51ea2/0x51fda/0x52008/0x6a9c2. s1 is the separate ACB index.
+    set member [offset_gpr 21]
+    if {(([offset_csr 0x7b0] >> 6) & 7) != 2 || [offset_gpr 1] != 0x6aa7e ||
+        $parent > 0xffff || $member > 0xffff ||
+        $sender != (0x7f0000 | $parent) || $receiver != (0x450000 | $parent)} {
+        error "unexpected bmic B4 constructor or parent at LLCP handoff"
+    }
+    # Only the constructor's 10 B are in scope. The length byte is
+    # finalized later at 0x34b98. Preserve it exactly as read here.
+    set raw [offset_memory $packet 10]
+    if {[string range $raw 0 3] ne "b400" ||
+        [offset_le_word [string range $raw 12 19]] != [offset_gpr 23]} {
+        error "stock B4 opcode or service instant differs at LLCP handoff"
+    }
+    echo [format "B4_TX_HANDOFF version=1 pc=0x6aa92 parent=%u member=%u sender=0x%08x receiver=0x%08x packet=0x%08x pdu=%s halt_read_ms=%u" \
+        $parent $member $sender $receiver $packet $raw [expr {[clock milliseconds]-$halted}]]
+}
+
+proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0} {crc_init 0} {first_event 0} {b4_tx 0}} {
     set result [hi3372_chip_reset run]
     if {![dict get $result request_sent]} {error "PMU reset not sent"}
     echo "B2_SCHEDULE reset=confirmed"
@@ -198,7 +250,9 @@ proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0} {crc_init 0} {firs
     # discovery. Defer only visibility, leaving application timing intact.
     sleep 3100
     adapter speed 1000
-    if {$first_event} {
+    if {$b4_tx} {
+        set rc [catch {offset_with_trigger {offset_b4_tx_handoff}} detail]
+    } elseif {$first_event} {
         set rc [catch {offset_with_trigger {offset_first_iob_event}} detail]
     } elseif {$crc_init} {
         set rc [catch {offset_with_trigger {offset_b0_crc_init}} detail]

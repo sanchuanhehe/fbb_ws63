@@ -214,7 +214,7 @@ enum {
     MEMBER_UPDATE_HOST=0xa810, MEMBER_UPDATE_DLI=0x2810,
     MEMBER_STANDARD_CREATE=0x2803, MEMBER_STANDARD_HOST=0xa803,
     MEMBER_TRACE_QUEUE=1, MEMBER_TRACE_SEND, MEMBER_TRACE_SENT, MEMBER_TRACE_INGRESS, MEMBER_TRACE_RETIRE,
-    MEMBER_TRACE_CALLBACK, MEMBER_TRACE_LABEL_REPORT
+    MEMBER_TRACE_CALLBACK, MEMBER_TRACE_LABEL_REPORT, MEMBER_TRACE_UPDATE_RETURN
 };
 typedef struct {
     uint32_t detail;
@@ -1038,6 +1038,37 @@ static void member_label_report(uint8_t set,uint8_t type,const uint8_t *info,con
     osal_irq_restore(irq);
 }
 
+#ifdef HI3372_LOCAL_LABEL_UPDATE
+/* The public Host entry resolves the local group, validates the member and
+ * copies the request. Its fifth argument indexes the configured slot. */
+extern uint32_t sle_iso_update_member_label(uint8_t,uint8_t,uint8_t,const native_group_member *,uint8_t);
+
+static void local_label_update(uint8_t set,const native_group_member *member)
+{
+    const uint32_t rc=sle_iso_update_member_label(GROUP_UNICAST,set,1,member,0);
+    unsigned irq=osal_irq_lock();
+    member_trace_locked(MEMBER_TRACE_UPDATE_RETURN,0,NULL,0,rc);
+    /* Do not start RELEASE while the stock task is still delivering the
+     * update. A missing retirement is evidence loss, never a synthetic ACK. */
+    for(unsigned elapsed=0; !rc && elapsed<LABEL_WAIT_MS && !member_receipt.down &&
+            !member_receipt.failed && !member_receipt.foreign; elapsed+=POLL_MS) {
+        bool retired=false;
+        for(unsigned i=0;i<member_trace.used;++i) {
+            const member_trace_row *row=&member_trace.entries[i];
+            if(row->stage==MEMBER_TRACE_RETIRE && row->opcode==MEMBER_UPDATE_HOST) {
+                retired=true;
+                break;
+            }
+        }
+        if(retired)break;
+        osal_irq_restore(irq);
+        osal_msleep(POLL_MS);
+        irq=osal_irq_lock();
+    }
+    osal_irq_restore(irq);
+}
+#endif
+
 static bool member_deliver_label(uint8_t set,const native_group_member *member)
 {
     unsigned irq=osal_irq_lock();
@@ -1358,6 +1389,9 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
         const incoming_label_request request={generation,conn,(uint16_t)member_receipt.handle};
         incoming_label_respond(&request);
     }
+#endif
+#ifdef HI3372_LOCAL_LABEL_UPDATE
+    if(established)local_label_update(set,&member);
 #endif
     return established;
 }

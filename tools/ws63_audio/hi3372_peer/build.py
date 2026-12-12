@@ -31,7 +31,10 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           trace_member_hci=False, native_label_control=False, native_standard_create=False, native_incoming_control=False,
           local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
           stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
-          observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False):
+          observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
+          local_label_update=False):
+    if local_label_update and not stock_peer_gfsk_2m:
+        raise ValueError("local label update requires the isolated 309 GFSK member profile")
     if incoming_label_response and not incoming_member_readiness:
         raise ValueError("label response requires the pinned incoming member readiness trial")
     if incoming_member_readiness and not observe_incoming_label:
@@ -193,6 +196,9 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         if native_label_control:
             add_at(main / "peer_iso_group.c", '#include "peer_iso_group.h"',
                    '#define HI3372_NATIVE_LABEL_CONTROL 1\n#include "peer_iso_group.h"')
+        if local_label_update:
+            add_at(main / "peer_iso_group.c", '#include "peer_iso_group.h"',
+                   '#define HI3372_LOCAL_LABEL_UPDATE 1\n#include "peer_iso_group.h"')
         if native_standard_create:
             add_at(main / "peer_iso_group.c", '#include "peer_iso_group.h"',
                    '#define HI3372_NATIVE_STANDARD_CREATE 1\n#include "peer_iso_group.h"')
@@ -268,7 +274,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  native_fixed_group, native_open_control, trace_member_hci, native_label_control, native_standard_create,
                  native_incoming_control, local_feature_control, standard_fixed_group, target_309_address,
                  stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
-                 observe_incoming_label, incoming_member_readiness, incoming_label_response)
+                 observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update)
 
 
 def compile_in(main):
@@ -303,7 +309,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              native_open_control, trace_member_hci, native_label_control, native_standard_create, native_incoming_control,
              local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
              stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
-             observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False):
+             observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
+          local_label_update=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -350,6 +357,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                             "sle_iso_connect_response", "__wrap_hci_tl_gle_recv_event_proc"))
         if observe_incoming_label:
             symbols.extend(("hi3372_peer_iso_arm_label_observation", "hi3372_pcm_iso_incoming_label_record"))
+        if local_label_update:
+            symbols.extend(("sle_iso_update_member_label", "gle_iso_update_label_handle", "gle_aa_iso_update_label"))
         if incoming_label_response:
             symbols.extend(("gle_aa_iso_update_label", "gle_send_fsm_msg_proc", "hi3372_pcm_member_hci_record",
                             "hi3372_pcm_iso_label_response_record", "__wrap_gle_hci_cmd_send_proc",
@@ -445,6 +454,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         manifest["parent_pairing_initiator"] = "native-G-309"
     if observe_incoming_label:
         manifest["native_incoming_label_observation"] = {"event": "0x0061", "arm": "before_duplex_configure"}
+    if local_label_update:
+        manifest["local_label_update"] = {"api": "sle_iso_update_member_label", "type": 0,
+                                           "slot": 0, "attempts": 1, "trigger": "linked_local_member"}
     if incoming_member_readiness:
         manifest["native_incoming_member_readiness"] = {"acceptance": "stock_0x2805", "ssap_open": False,
                                                          "label_update": incoming_label_response}
@@ -501,6 +513,8 @@ if __name__ == "__main__":
                    help="use the verified stock LiveMic address registration and retirement around protected OPEN")
     p.add_argument("--stock-peer-gfsk-2m", action="store_true",
                    help="request symmetric 2 MHz GFSK in the registered stock peer group control")
+    p.add_argument("--local-label-update", action="store_true",
+                   help="issue one public IOB label update after the local group member is linked")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
@@ -509,4 +523,4 @@ if __name__ == "__main__":
           a.native_standard_create_control, a.native_incoming_open_control, a.local_feature_control,
           a.standard_fixed_controller_group, a.target_309_address, a.stock_acb_offset, a.stock_acb_offset_phase_control,
           a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness,
-          a.incoming_label_response)
+          a.incoming_label_response, a.local_label_update)

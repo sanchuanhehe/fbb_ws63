@@ -763,3 +763,18 @@ bmic 的 `label_origin_paths` 同时核对入站组查找、正常初始化、�
 `audit_controller_open.py --livemic-label-use` 读取配套 SDK `demo_bmic_rx` 的 `liblivemic_service.a` 、`libsle_service.a` 和 `libbth_gle.a`。使用 `ar`、`llvm-objdump` 和固定哈希核对入站接纳、已连接组的 PHY 标签更新及零成员退出，输出 JSON 的 `livemic_label_use`，其中 `phy_update` 区分 LiveMic 的类型 1 与 IOB 的类型 0，`server_iob_accept` 核对接纳分支。该选项只读取 SDK 文件，不连接或修改设备。实板原始命令、回执和 309 观测另用 `compare_native_parent.py` 重放。
 
 `label_response.controller_and_ingress_confirmed=true` 仅表示原厂返回成功且 309 观察到同一组、标签和槽的 B4。现有观察入口没有方格发端原始记录，遇到上述组合时报告 `fangge_b4_transmit_unverified`，该轮保留失败退出码 1。待取得发端证据后，仍需核对同一已鉴权事务的身份和实际 PDU 才能开放换向里程碑。
+
+### 本地组 B4 方向判别
+
+在仓库根目录使用上述 SDK、Clang、OpenOCD 和 P2 工具。构建和检查不操作设备。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+python3 "$p/build.py" ../hi3372/headset <新输出目录> --local-label-update --native-label-control \
+  --target-309-address 026300000309 --stock-acb-offset --stock-acb-offset-phase-control \
+  --stock-peer-schedule-control --stock-peer-gfsk-2m -j8
+```
+
+只允许这一已登记对端的 2 MHz 原厂控制候选。G 方格本地组成员 UP 且 Host 行一致后，应用任务调用一次公开 `sle_iso_update_member_label(0, set, 1, member, 0)`。第 5 个实参为已配置槽。新增 journal 阶段 `update_return` 记录同步返回。最多等待 800 ms 观察异步命令退休，断链或异常提前结束等待。命令退休与成员清退独立，按原控制流程处理 RELEASE。没有 PCM 源或媒体 START。
+
+在固定 SHA、前任整区、P2 恢复包和双方部署回执核对后，使用现有 `--from-controller-group` 的 prepare/apply 与 `--boot-check`。apply 会写方格应用区并复位。309 的 `serial_flash.py --peer-announcer` 会复位并写其应用区。冻结计划设置 `vendor_schedule`、`vendor_b4_tx`、`stock_bandwidth=1`，用 `observe_3372.py --trace-vendor-schedule` 配合 `observe_309.py --label-status-parent-window` 各复位一次。方格观察器使用匹配 ELF 的 16 个快照地址，并在原厂 ROM 发送调用前尝试短暂停核读取 10 B。仅见调用前对象不能证明发出，需核对同一受保护父链上 309 的实际接收。不得把更新结果记作入站组应答或双端 READY。

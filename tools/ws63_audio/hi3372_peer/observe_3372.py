@@ -12,7 +12,7 @@ import time
 
 from observe_309 import ROOT, verified_announcer
 from audit_radio_reference import HI3372_CONTROLLER_PIN
-from coupler_rf import FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR
+from coupler_rf import FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
 from read_record import decode as decode_discovery
@@ -73,9 +73,12 @@ STOCK_PEER_GFSK_2M_ELF = 'd91aafd3fcf70ac240bda9b428c35d1b46cc2e415d209ac7303a37
 STOCK_PEER_GFSK_2M_SIGNED = '6924dffa199a17107d741f0a247193a493de0d77e117a3832742a1e21ded6171'
 STOCK_ACB_PHASE_LAYOUT = 'stock-acb-offset-phase'
 STOCK_PEER_SCHEDULE_LAYOUT = 'stock-peer-schedule'
-STOCK_PHASE_LAYOUTS = (STOCK_ACB_PHASE_LAYOUT, STOCK_PEER_SCHEDULE_LAYOUT)
+LOCAL_UPDATE_ELF = 'a29a9fe299ab9d821c94cc3ad968a21dc2cb8019bf46cee77261e6c6104ca316'
+LOCAL_UPDATE_SIGNED = 'ec1308a5f85acf46460ae7807d100de1fca9b3ddf704feaa1e727b269fcb82be'
+LOCAL_UPDATE_LAYOUT = 'stock-local-update'
+STOCK_PHASE_LAYOUTS = (STOCK_ACB_PHASE_LAYOUT, STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT)
 STOCK_ACB_LAYOUTS = (STOCK_ACB_OFFSET_LAYOUT, *STOCK_PHASE_LAYOUTS)
-STOCK_PEER_SCHEDULE_IMAGES = (STOCK_PEER_SCHEDULE_SIGNED, STOCK_PEER_GFSK_2M_SIGNED)
+STOCK_PEER_SCHEDULE_IMAGES = (STOCK_PEER_SCHEDULE_SIGNED, STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED)
 STOCK_ACB_PHASE_IMAGES = (STOCK_ACB_PHASE_SIGNED, STOCK_ACB_PHASE_R2_SIGNED, *STOCK_PEER_SCHEDULE_IMAGES)
 ISOLATED_ADDRESS_IMAGES = (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLATED_SIGNED,
                            VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED, *STOCK_ACB_PHASE_IMAGES)
@@ -281,6 +284,10 @@ def service_release(elf):
         return ServiceRelease(STOCK_PEER_SCHEDULE_LAYOUT, STOCK_PEER_SCHEDULE_SIGNED, 1169968,
             '964a54383ffc86f672544e20cca8357cc3678184d44975885a81727da10992a1',
             'a8bf3a1a946c2e66785c500772327b68f2f386099ee73193830a105b12d1dbdd', 0x11e000)
+    if identity == LOCAL_UPDATE_ELF:
+        return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
+            '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
+            '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
     if identity == STOCK_PEER_GFSK_2M_ELF:
         return ServiceRelease(STOCK_PEER_SCHEDULE_LAYOUT, STOCK_PEER_GFSK_2M_SIGNED, 1169968,
             'a8bf3a1a946c2e66785c500772327b68f2f386099ee73193830a105b12d1dbdd',
@@ -389,6 +396,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
                  'label-status-window-boot-trace': 'label-status-window-boot-trace.log',
                  'label-validator-window-boot-trace': 'label-validator-window-boot-trace.log',
                  'label-origin-window-boot-trace': 'label-origin-window-boot-trace.log',
+                 'b4-tx-boot-trace': 'b4-tx-boot-trace.log',
                  'retired': 'records.log', 'offset-ipc': 'records.log'}[stage]
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
@@ -653,14 +661,14 @@ def native_member_hci_record(data):
     if ((magic, version, size) != (0x484d4350, 1, len(data)) or not generation or not 0 <= used <= 24
             or (overflow and used != 24) or any(data[header.size + used*row.size:])):
         raise ValueError('invalid member HCI journal header or unused records')
-    stages = ('queue', 'send', 'send_return', 'ingress', 'retire', 'member_callback', 'label_report')
+    stages = ('queue', 'send', 'send_return', 'ingress', 'retire', 'member_callback', 'label_report', 'update_return')
     entries = []
     for i in range(used):
         detail, opcode, length, stage, captured, prefix = row.unpack_from(data, header.size + i*row.size)
         is_security = opcode in (0x9c28, 0x1c28)
         if (not 1 <= stage <= len(stages) or (stage>=6) != (opcode==0) or
             opcode not in (0,0x9c28,0x1c28,0xa812,0x2812,0xa80f,0xa803,0x2803,0x280f,0xa810,0x2810) or
-            captured > min(length, len(prefix)) or (is_security and captured) or any(prefix[captured:])):
+            captured > min(length, len(prefix)) or (stage==8 and length) or (is_security and captured) or any(prefix[captured:])):
             raise ValueError('invalid member HCI journal entry')
         item = dict(stage=stages[stage-1], opcode=opcode, length=length, detail=detail,
                     prefix=prefix[:captured].hex())
@@ -763,7 +771,7 @@ def records_for(layout):
         records.append(('native-member-hci', native_member_hci_record))
     if layout in STOCK_ACB_LAYOUTS:
         records.append(('acb-offset', native_acb_offset_record))
-    if layout == STOCK_PEER_SCHEDULE_LAYOUT:
+    if layout in (STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT):
         records.append(('peer-schedule', native_peer_schedule_record))
     return records
 
@@ -855,7 +863,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         raise ValueError('label gate trace requires the exact responder pair and no other trace')
     if Path('/sys/bus/usb/devices/1-2.1.3.1/serial').read_text().strip() != PROBE:
         raise ValueError('incorrect or missing FangGe HSLink')
-    trace_parent = trace_peer_phase = trace_crc_init = trace_first_event = False
+    trace_parent = trace_peer_phase = trace_crc_init = trace_first_event = trace_b4_tx = False
     layout, signed = 'connect', SIGNED
     if service_elf:
         release = service_install(proof, service_elf)
@@ -866,11 +874,12 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             trace_peer_phase = plan.get('vendor_peer_phase') is True
             trace_crc_init = plan.get('vendor_crc_init') is True
             trace_first_event = plan.get('vendor_first_iob_event') is True
-            expected = (STOCK_PEER_SCHEDULE_LAYOUT if trace_peer_phase or trace_crc_init or trace_first_event
+            trace_b4_tx = plan.get('vendor_b4_tx') is True
+            expected = (LOCAL_UPDATE_LAYOUT if trace_b4_tx else STOCK_PEER_SCHEDULE_LAYOUT if trace_peer_phase or trace_crc_init or trace_first_event
                         else STOCK_ACB_PHASE_LAYOUT)
             if (layout != expected or plan.get('vendor_schedule') is not True or
-                    sum((trace_parent, trace_peer_phase, trace_crc_init, trace_first_event)) > 1 or
-                    (trace_crc_init or trace_first_event) and plan.get('stock_bandwidth') != 1):
+                    sum((trace_parent, trace_peer_phase, trace_crc_init, trace_first_event, trace_b4_tx)) > 1 or
+                    (trace_crc_init or trace_first_event or trace_b4_tx) and plan.get('stock_bandwidth') != 1):
                 raise ValueError('vendor schedule trace requires the matching pinned phase-control layout')
         deployment = service_deployment(trial, proof, boot_check, signed)
         if layout in CAPABILITY_LAYOUTS and json.loads((trial/'plan.json').read_text()).get('signed') != signed:
@@ -908,6 +917,11 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                             json.loads((trial/'plan.json').read_text()).get('ws63_trial') != announcer_trial.name):
         raise ValueError('309 deployment must match this frozen trial')
     identity = verified_announcer(announcer_trial or trial)
+    if signed == LOCAL_UPDATE_SIGNED:
+        plan = json.loads((trial/'plan.json').read_text())
+        if (not trace_b4_tx or (identity['image'],identity['package_sha256']) != FANGGE_VENDOR_RADIO_2M_PAIR or
+                (plan.get('rounds'), plan.get('retry'), plan.get('source_seconds'), plan.get('rf_samples')) != (1,0,0,0)):
+            raise ValueError('local update requires the one-round 2 MHz B4 trace without PCM')
     label_probe = 'identity'
     if member_ready_trace or label_gate_trace or signed in NATIVE_INCOMING_B2_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
@@ -949,6 +963,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         state['vendor_crc_init_observation'] = True
     if trace_first_event:
         state['vendor_first_iob_event_observation'] = True
+    if trace_b4_tx:
+        state['vendor_b4_tx_observation'] = True
     if vendor_b0_t:
         state['vendor_b0_t_observation'] = True
     try:
@@ -971,6 +987,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                 stage = 'member-ready-boot-trace'
             elif label_gate_trace:
                 stage = f'label-{("gate" if label_probe=="identity" else label_probe)}-boot-trace'
+            elif trace_b4_tx:
+                stage = 'b4-tx-boot-trace'
             elif trace_first_event:
                 stage = 'first-iob-event-boot-trace'
             elif trace_crc_init:
