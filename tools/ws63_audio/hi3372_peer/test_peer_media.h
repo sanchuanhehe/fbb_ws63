@@ -17,7 +17,7 @@ bool hi3372_peer_media_live_locked(uint32_t gen,uint16_t conn,uint8_t set,uint8_
     return !member_down && !path_closed;
 }
 void __wrap_hci_tl_gle_recv_icb_data_proc(void *,uint8_t,void *);
-uint64_t uapi_tcxo_get_us(void) { return tick; }
+uint64_t hi3372_media_now_us(void) { return tick; }
 unsigned long osal_msleep(unsigned ms) { tick+=1000*ms;return ms; }
 bool hi3372_control_media_arm(uint32_t gen,uint16_t conn,uint32_t ms)
 { return gen==9 && conn==12 && ms==2000; }

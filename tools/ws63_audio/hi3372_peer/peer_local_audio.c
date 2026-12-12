@@ -203,7 +203,6 @@ bool hi3372_local_release(uint32_t gen,uint16_t conn)
 #include "pcm_media_native.h"
 #include "audio_pcm_pattern.h"
 #include "audio_receive_cache_profile.h"
-#include "driver/tcxo.h"
 
 /* One-shot, encrypted interoperability window. Local times only. DLI PSNs
  * and ramp indices are stored separately. The bitmap does not drive playout. */
@@ -248,7 +247,7 @@ void hi3372_local_sample(uint32_t gen,uint16_t conn,enum hi3372_media_phase phas
         boundary.set=proof.set;
         boundary.slot=proof.slot;
     }
-    s->observed_us=uapi_tcxo_get_us();
+    s->observed_us=hi3372_media_now_us();
     unsigned k=osal_irq_lock();
     s->authorized=parent_locked(gen,conn);
     /* Pinned getter reads the global ICB byte. No path lookup after DOWN. */
@@ -301,7 +300,7 @@ static bool mark(uint32_t *map,uint32_t i)
 static bool receive_pcm(uint32_t gen,uint16_t psn,const uint8_t *pcm,uint16_t n)
 {
     if(osal_in_interrupt() || gen!=stats.generation || !current(gen,(uint16_t)stats.conn))return false;
-    uint64_t now=uapi_tcxo_get_us();
+    uint64_t now=hi3372_media_now_us();
     uint32_t i;
     ++stats.callbacks;
     if(!now || n!=PCM_SIZE ||
@@ -361,7 +360,7 @@ static bool consume(uint64_t now,bool draining)
         memset(endpoint.output,0,PCM_SIZE);
         ++stats.zeros;
     }
-    stats.last_consume=uapi_tcxo_get_us();
+    stats.last_consume=hi3372_media_now_us();
     if(present) {
         k=osal_irq_lock();
         if(lag>=PERIOD_US)++stats.late;
@@ -388,9 +387,10 @@ bool hi3372_local_source_started(uint32_t gen,uint16_t conn)
 static bool accept_sink(uint32_t gen,uint16_t conn)
 {
     hi3372_media_request req;
-    uint64_t begin=uapi_tcxo_get_us();
+    uint64_t begin=hi3372_media_now_us();
     for(unsigned wait=0;wait<2000 && current(gen,conn);++wait) {
-        if(!begin || uapi_tcxo_get_us()-begin>=2000000)break;
+        uint64_t now=hi3372_media_now_us();
+        if(!begin || now<begin || now-begin>=2000000)break;
         if(!hi3372_control_media_take(gen,conn,&req)) { osal_msleep(1);continue; }
         const struct hi3372_pcm_path *rx=hi3372_peer_iso_borrow(gen,conn,proof.set,proof.slot,
             proof.member,HI3372_PCM_RX);
@@ -424,12 +424,12 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
     const struct hi3372_pcm_path *tx=hi3372_peer_iso_borrow(gen,conn,proof.set,proof.slot,
         proof.member,HI3372_PCM_TX);
     hi3372_pcm_config_route r=route(LOCAL_SOURCE);
-    uint64_t base=uapi_tcxo_get_us();
+    uint64_t base=hi3372_media_now_us();
     if(!tx || !base)return false;
     stats.source_begin=base;
     unsigned i=0;
     for(unsigned poll=0;poll<6000 && current(gen,conn);++poll) {
-        uint64_t now=uapi_tcxo_get_us();
+        uint64_t now=hi3372_media_now_us();
         if(now<base)break;
         (void)consume(now,false);
         if(now-base>=FRAMES*PERIOD_US) {
@@ -443,7 +443,8 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
             i=index+1;
             if(audio_pcm_generate_frame(&session.owner.ap[0].format,AUDIO_PCM_RAMP,0,
                 0x1001u+index*160u,endpoint.tx,PCM_SIZE)!=AUDIO_OK)break;
-            uint64_t generated=uapi_tcxo_get_us();
+            uint64_t generated=hi3372_media_now_us();
+            if(generated<now)break;
             if(!stats.generated++)stats.first_generated=generated;
             stats.last_generated=generated;
             if(generated-base>=i*PERIOD_US) { ++stats.expired;continue; }
@@ -461,7 +462,7 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
         }
         osal_msleep(1);
     }
-    stats.source_end=uapi_tcxo_get_us();
+    stats.source_end=hi3372_media_now_us();
     return false;
 }
 
@@ -479,10 +480,10 @@ bool hi3372_local_stop(uint32_t gen,uint16_t conn)
     if(mask && (!local_method(stop,mask==BOTH?4:3) ||
         audio_as_owner_channel_take(&session.owner,gen,&session.work)!=AUDIO_OK ||
         session.work.mask!=mask))goto fault;
-    uint64_t begin=uapi_tcxo_get_us();
+    uint64_t begin=hi3372_media_now_us();
     for(unsigned wait=0;begin && wait<2000 && current(gen,conn);++wait) {
-        uint64_t now=uapi_tcxo_get_us();
-        if(now-begin>=2000000)break;
+        uint64_t now=hi3372_media_now_us();
+        if(now<begin || now-begin>=2000000)break;
         stats.stop_credit=gle_tx_icb_data_num_get();
         if((!stats.bound || hi3372_pcm_sdu_idle(gen)) && !consume(now,true) &&
            stats.stop_credit==stats.initial_credit) {

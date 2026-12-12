@@ -9,7 +9,6 @@
 #endif
 #include "pcm_path_native.h"
 #ifdef HI3372_NATIVE_MEDIA
-#include "driver/tcxo.h"
 #include "peer_source_identity.h"
 #include "pcm_media_native.h"
 #endif
@@ -559,7 +558,7 @@ uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
     bool sampled=wire && length && wire[0]==0xa4 && first_tx_claim(wire,length);
     if(sampled) {
         first_tx.irq=osal_in_interrupt()!=0;
-        if(!first_tx.irq)first_tx.observed_us=uapi_tcxo_get_us();
+        if(!first_tx.irq)first_tx.observed_us=hi3372_media_now_us();
         memcpy(first_tx.dli,wire,length>sizeof(first_tx.dli)?sizeof(first_tx.dli):length);
     }
 #endif

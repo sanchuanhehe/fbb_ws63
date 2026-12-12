@@ -473,7 +473,7 @@ static uint8_t icb_credit;
 uint8_t gle_tx_icb_data_num_get(void) { return icb_credit; }
 bool hi3372_control_authorized_locked(uint32_t gen,uint16_t conn)
 { return authorized && gen==7 && conn==1; }
-uint64_t uapi_tcxo_get_us(void) { return 100001; }
+uint64_t hi3372_media_now_us(void) { return 100001; }
 int osal_in_interrupt(void) { return media_irq; }
 
 enum completion_case { NO_COMPLETIONS, VALID_COMPLETIONS, INVALID_COMPLETIONS };

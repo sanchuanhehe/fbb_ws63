@@ -3093,3 +3093,29 @@ python3 -B "$p/compare_native_parent.py" "$t"    # exit 1
 python3 -B "$p/media_evidence.py" "$t"            # exit 1
 python3 -B "$p/read_flow_borrows.py" "$t"         # exit 0
 ```
+
+### 方格本地媒体时钟修复候选
+
+FLOW 控制接纳失败前后两次本地读数已经逆序。原 SDK 的
+`middleware/chips/socmn2/pm/pm_porting/pm_porting.c` 46–65 行以 SYSTICK
+差值补偿睡眠时间，固定 ELF 的 uapi_tcxo_get_count 未见同等补偿。
+具体导致原读数回退的硬件状态未直接采到。未改变睡眠策略，也未取消时间有效性检查。
+
+- 原有认证父连接的唯一 arm 取 `clk_32k_calibration_get_freq()` 一次，
+  本会话所有本地媒体时间均按同一整数频率将 `uapi_systick_get_count()`
+  的 64 位计数换算为微秒。拒绝频率为零、计数换算溢出、零起点和请求倒退。
+  take/finish 的超时仍从每次收到请求开始。源和 sink 保留原有绝对时间轴，
+  接纳等待和 STOP 先核对单调性再做差。观察时刻的量化分辨率是 1/hz 秒，
+  不能作为两板时钟校准或 100 ms 上界。
+- 40 B 本地记录 hi3372_media_clock 保留 generation、hz、准备和首请求时的
+  TCXO、首请求的本地微秒、seen、backward。TCXO 仅用来对照。首次请求可能
+  早于 source_linked。不能延后 arm 规避，也不接受超时或过期代次。
+- 复现目录 `artifacts/ws63-audio/hi3372-media-clock-20261213/`。
+  运行本目录 build.sh、check_peer_control.sh、check_host_paths.sh 和前述
+  sdu/check_link.py 验证组合。主机以 32768 Hz 模拟计数越过 32 位边界，
+  TCXO 33848→8487、运行中校准变化、655/656 tick 的 20 ms 测试期限两侧、
+  计数倒退和零均按预期。14 个媒体场景、45 个路径场景通过。
+  ELF 91987203ddf7aa3e9773e6513e9e0a998e5c0628ce39321b04557da7220e8b79，
+  签名 97afd6a03d70d4e7a01dd453d0003bd1c9e61360909d9b724532cd6f267e9d92，
+  1196000 B，原窗口尾余 32 B。timer.asm 和 link.json 为静态/构建证据。
+  本段无新实板结果，不更改 FLOW 的拒绝、零源或清退结论。

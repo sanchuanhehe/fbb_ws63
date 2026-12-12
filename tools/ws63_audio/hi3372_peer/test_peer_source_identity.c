@@ -27,9 +27,14 @@ static uint16_t last_length,last_request;
 _Static_assert(sizeof(control)==100,"native control record");
 _Static_assert(sizeof(ap_read)==340,"AP read snapshot");
 #ifdef HI3372_NATIVE_MEDIA
-static uint64_t now_us;
+/* Existing exact-us cases use a 1 MHz fixture. Calibrated cases below
+ * supply actual counter ticks independent of the reverting TCXO. */
+static uint64_t now_us,tcxo_us;
+static uint32_t tick_hz=1000000;
+uint32_t clk_32k_calibration_get_freq(void) { assert(!locks && !interrupt);return tick_hz; }
+uint64_t uapi_systick_get_count(void) { assert(!locks && !interrupt);return now_us; }
 static bool down_on_post;
-uint64_t uapi_tcxo_get_us(void) { assert(!locks && !interrupt);return now_us; }
+uint64_t uapi_tcxo_get_us(void) { assert(!locks && !interrupt);return tcxo_us; }
 #endif
 int osal_in_interrupt(void) { return interrupt; }
 bool hi3372_control_authorized_locked(uint32_t generation,uint16_t conn)
@@ -376,7 +381,7 @@ static void offer(uint16_t id,const uint8_t *body,uint16_t length)
     uuid_setu2(&request.uuid,0x1017);
     dispatch->method(SERVER,CONN,&request);
 }
-static void fresh_session(void)
+static void fresh_hz(uint32_t hz)
 {
     /* Isolate one-boot fixtures. Production has no request-slot reset API. */
     assert(!locks);
@@ -384,12 +389,20 @@ static void fresh_session(void)
     memset(&control,0,sizeof(control));
     memset(&ap_read,0,sizeof(ap_read));
     memset(&media,0,sizeof(media));
+    memset(&media_clock,0,sizeof(media_clock));
     identity=management=NULL;dispatch=NULL;
     servers=started=removed=waiting=sent=enqueue=checks=revoke_at=0;
     nested=interrupt=down_on_post=false;
     assert(hi3372_source_identity_start());
     hi3372_source_identity_up_locked(GEN,CONN);
     authorized_generation=GEN;
+    tcxo_us=33848;
+    tick_hz=0;
+    now_us=1;
+    assert(!hi3372_control_media_arm(GEN,CONN,20));
+    tick_hz=hz;
+    now_us=UINT64_MAX;
+    assert(!hi3372_control_media_arm(GEN,CONN,20));
     now_us=0;
     assert(!hi3372_control_media_arm(GEN,CONN,20));
     now_us=UINT32_MAX-1000u;
@@ -398,8 +411,48 @@ static void fresh_session(void)
     assert(hi3372_control_media_arm(GEN,CONN,20));
     assert(!hi3372_control_media_arm(GEN,CONN,20));
 }
+static void fresh_session(void) { fresh_hz(1000000); }
+
+static void test_media_clock(void)
+{
+    hi3372_media_request item;
+    fresh_hz(32768);
+    assert(media_clock.hz==32768 && media_clock.arm_tcxo_us==33848);
+    /* Counter advances across 32 bits. Even recalibration and a TCXO
+     * regression like FLOW must not shift request admission/deadline. */
+    tick_hz=32900;
+    now_us+=3277;
+    tcxo_us=8487;
+    offer(1,start_sink,sizeof(start_sink));
+    assert(media.offered==1 && media.received_us>=media.armed_us+100000);
+    assert(media_clock.seen && media_clock.request_us==media.received_us &&
+           media_clock.request_tcxo_us==8487 && !media_clock.backward);
+    now_us+=655;
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    assert(hi3372_control_media_finish(&item,true) && sent==1 && !last[3]);
+
+    fresh_hz(32768);
+    offer(1,start_sink,sizeof(start_sink));
+    now_us+=656;
+    assert(!hi3372_control_media_take(GEN,CONN,&item));
+    assert(media.expired==1 && last[3]==12);
+
+    fresh_hz(32000);
+    now_us--;
+    offer(1,start_sink,sizeof(start_sink));
+    assert(media.failed && !media.offered && media_clock.backward && last[3]==12);
+    assert(!hi3372_control_media_take(GEN,CONN,&item));
+
+    fresh_hz(32000);
+    now_us=0;
+    offer(1,start_sink,sizeof(start_sink));
+    assert(media.failed && media_clock.seen && media_clock.backward &&
+           !media_clock.request_us && !media.offered && last[3]==12);
+}
+
 static void test_media(void)
 {
+    test_media_clock();
     hi3372_media_request item={0},old;
     fresh_session();
     uint8_t borrowed[]={3,1,2};

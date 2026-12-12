@@ -7,7 +7,11 @@
 #include "peer_local_audio.h"
 #include <string.h>
 #ifdef HI3372_NATIVE_MEDIA
+#include "driver/systick.h"
 #include "driver/tcxo.h"
+/* SDK socmn2/include/shared/clock_calibration.h, also used for tickless PM.
+ * The platform header itself pulls in target-only HAL definitions. */
+extern uint32_t clk_32k_calibration_get_freq(void);
 #endif
 #endif
 
@@ -306,10 +310,34 @@ static struct {
     hi3372_media_request slot;
 } media __asm__("hi3372_media_control_record") __attribute__((used));
 
+/* The observed TCXO timeline went backwards between arm and START.
+ * The low-power timer counts through tickless idle. Pin its scale once,
+ * so a later oscillator recalibration cannot rebase an in-flight session.
+ * This owner cannot be rearmed in the same boot. TCXO is evidence only. */
+static struct {
+    uint32_t generation,hz;
+    uint64_t arm_tcxo_us,request_tcxo_us,request_us;
+    uint32_t seen,backward;
+} media_clock __asm__("hi3372_media_clock") __attribute__((used));
+_Static_assert(sizeof(media_clock)==40,"local clock evidence ABI");
+
+static uint64_t systick_us(uint32_t hz)
+{
+    if(!hz)return 0;
+    uint64_t count=uapi_systick_get_count();
+    if(count>UINT64_MAX/1000000u)return 0;
+    return count*1000000u/hz;
+}
+
+uint64_t hi3372_media_now_us(void)
+{
+    return systick_us(media_clock.hz);
+}
+
 /* demo_bmic_rx ssaps_method_handle+0x6a..78 allocates incrementing 16-bit
  * request IDs (zero included). ssaps_send_user_method_response searches by
  * ID. A late callback must never answer a still-held request by accident. */
-static bool media_intercept_locked(uint16_t conn,const native_control_request *request,uint64_t now)
+static bool media_intercept_locked(uint16_t conn,const native_control_request *request,uint64_t now,uint64_t tcxo)
 {
     uint16_t delta=(uint16_t)(request->request-media.last_id);
     if (media.seen && (!delta || delta>=0x8000u)) {
@@ -330,6 +358,12 @@ static bool media_intercept_locked(uint16_t conn,const native_control_request *r
         if (media.phase==MEDIA_QUEUED || media.phase==MEDIA_OWNED)++media.occupied;
         return false; /* A distinct operation gets the ordinary refusal. */
     }
+    if (!media_clock.seen) {
+        media_clock.seen=1;
+        media_clock.request_us=now;
+        media_clock.request_tcxo_us=tcxo;
+    }
+    if (now<media.armed_us)media_clock.backward=1;
     if (media.generation!=state.generation || media.connection!=conn ||
         now<media.armed_us || media.offered==UINT32_MAX) {
         ++media.failed;
@@ -348,11 +382,16 @@ static bool media_intercept_locked(uint16_t conn,const native_control_request *r
 bool hi3372_control_media_arm(uint32_t generation,uint16_t conn,uint32_t timeout_ms)
 {
     if (osal_in_interrupt() || !timeout_ms)return false;
-    uint64_t now=uapi_tcxo_get_us();
+    uint32_t hz=clk_32k_calibration_get_freq();
+    uint64_t now=systick_us(hz);
+    uint64_t tcxo=uapi_tcxo_get_us();
     unsigned key=osal_irq_lock();
     bool ok=now && media.phase==MEDIA_OFF && !control.busy && generation==state.generation &&
         control_bound_locked(control.server,conn);
     if (ok) {
+        media_clock.generation=generation;
+        media_clock.hz=hz;
+        media_clock.arm_tcxo_us=tcxo;
         media.armed_us=now;
         media.generation=generation;
         media.connection=conn;
@@ -414,7 +453,7 @@ static bool media_post_and_unlock(unsigned key,bool executed,bool close)
 bool hi3372_control_media_take(uint32_t gen,uint16_t conn,hi3372_media_request *out)
 {
     if (!out || osal_in_interrupt())return false;
-    uint64_t now=uapi_tcxo_get_us();
+    uint64_t now=hi3372_media_now_us();
     unsigned key=osal_irq_lock();
     if (media.phase!=MEDIA_QUEUED || control.busy || !media_current_locked(gen,conn)) {
         osal_irq_restore(key);
@@ -434,7 +473,7 @@ bool hi3372_control_media_take(uint32_t gen,uint16_t conn,hi3372_media_request *
 bool hi3372_control_media_finish(const hi3372_media_request *r,bool action_ok)
 {
     if (!r || osal_in_interrupt())return false;
-    uint64_t now=uapi_tcxo_get_us();
+    uint64_t now=hi3372_media_now_us();
     unsigned key=osal_irq_lock();
     if (media.phase!=MEDIA_OWNED || r->token!=media.slot.token ||
         r->method!=media.slot.method || r->request_id!=media.slot.request_id ||
@@ -472,7 +511,9 @@ bool hi3372_control_media_cancel(uint32_t gen,uint16_t conn)
 static void control_method(uint8_t server,uint16_t conn,const native_control_request *request)
 {
 #ifdef HI3372_NATIVE_MEDIA
-    uint64_t now=osal_in_interrupt()?0:uapi_tcxo_get_us();
+    bool irq=osal_in_interrupt();
+    uint64_t now=irq?0:hi3372_media_now_us();
+    uint64_t tcxo=irq?0:uapi_tcxo_get_us();
 #endif
     unsigned key=osal_irq_lock();
     ++control.requests;
@@ -488,7 +529,7 @@ static void control_method(uint8_t server,uint16_t conn,const native_control_req
         return;
     }
 #ifdef HI3372_NATIVE_MEDIA
-    if (media_intercept_locked(conn,request,now)) {
+    if (media_intercept_locked(conn,request,now,tcxo)) {
         osal_irq_restore(key);
         return;
     }
