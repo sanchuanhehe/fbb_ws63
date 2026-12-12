@@ -17,6 +17,8 @@ flags+=(-DHI3372_PEER_CONTROL "$w/core/audio_service_wire.c" "$w/core/audio_pcm.
     "$w/core/audio_service_peer.c" "$w/core/audio_service_config.c")
 "${CC:-clang}" "${flags[@]}" "$p/test_peer_source_identity.c" -o "$out/control"
 "$out/control"
+"${CC:-clang}" "${flags[@]}" -DHI3372_NATIVE_MEDIA "$p/test_peer_source_identity.c" -o "$out/control-media"
+"$out/control-media"
 "${CC:-clang}" "${flags[@]}" -DHI3372_DISCOVER_SERVICES "$p/test_peer_services.c" \
     "$p/peer_connect.c" "$w/core/audio_device_info.c" -o "$out/services"
 for scenario in {a..n}; do
@@ -29,3 +31,11 @@ echo '14 CM scenarios passed'
     "$p/test_peer_configure.c" "$w/core/audio_service_owner.c" -o "$out/ap"
 "$out/ap"
 echo '10 configured AP and path scenarios passed'
+"${CC:-clang}" "${flags[@]}" -DHI3372_CONFIGURE_SINK -DHI3372_NATIVE_ISO_GROUP \
+    -DHI3372_NATIVE_CONTROLLER_GROUP -DHI3372_NATIVE_OPEN_CONTROL -DHI3372_NATIVE_HOST_SDU \
+    -DHI3372_NATIVE_MEDIA -I"$p/sdu" "$p/test_peer_configure.c" "$w/core/audio_service_owner.c" \
+    "$p/sdu/pcm_sdu.c" "$p/sdu/pcm_media.c" -o "$out/native-media"
+for scenario in {a..k}; do
+    "$out/native-media" "$scenario"
+    echo "native media $scenario PASS"
+done

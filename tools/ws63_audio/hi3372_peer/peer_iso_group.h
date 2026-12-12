@@ -7,6 +7,11 @@
  * The returned pair is used for both directions of the next AS transaction. */
 bool hi3372_peer_iso_group_reserve(uint32_t generation, uint16_t conn);
 bool hi3372_peer_iso_group_ids(uint32_t generation, uint16_t conn, uint8_t *set, uint8_t *group);
+#ifdef HI3372_NATIVE_MEDIA
+#include "pcm_path.h"
+const struct hi3372_pcm_path *hi3372_peer_iso_borrow(uint32_t gen,uint16_t conn,
+    uint8_t set,uint8_t slot,uint16_t member,enum hi3372_pcm_direction direction);
+#endif
 #ifdef HI3372_PEER_CONTROL
 bool hi3372_peer_iso_paths_current(uint32_t generation,uint16_t conn,uint8_t set,uint8_t slot,uint16_t *handle);
 #endif

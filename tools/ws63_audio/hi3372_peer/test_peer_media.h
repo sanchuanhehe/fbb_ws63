@@ -1,0 +1,102 @@
+/* Fixtures for test_peer_configure.c only. One fresh process per case.
+ * Simulated time, SSAP transport, SDK handle lookups, ICB delivery and credit.
+ * The owner, PCM generator, path admission, HCI wrapper and sink run real C. */
+static uint64_t tick=10000;
+static unsigned posted,freed,taken;
+uint64_t uapi_tcxo_get_us(void) { return tick; }
+unsigned long osal_msleep(unsigned ms) { tick+=1000*ms;return ms; }
+bool hi3372_control_media_arm(uint32_t gen,uint16_t conn,uint32_t ms)
+{ return gen==9 && conn==12 && ms==2000; }
+bool hi3372_control_media_take(uint32_t gen,uint16_t conn,hi3372_media_request *r)
+{
+    if(taken || mode==21)return false;
+    *r=(hi3372_media_request){gen,1,conn,mode==22?99:27,6,3,{3,1,2}};
+    ++taken;return true;
+}
+bool hi3372_control_media_finish(const hi3372_media_request *r,bool ok)
+{
+    assert(r->request_id==6 && r->token==1);
+    assert(ok==(mode!=22 && mode!=29));
+    posted=ok;
+    return mode!=23;
+}
+bool hi3372_control_media_cancel(uint32_t gen,uint16_t conn)
+{ return gen==9 && conn==12; }
+const struct hi3372_pcm_path *hi3372_peer_iso_borrow(uint32_t g,uint16_t c,
+    uint8_t group,uint8_t slot,uint16_t h,enum hi3372_pcm_direction d)
+{
+    static struct hi3372_pcm_path path[2];
+    assert(g==9 && c==12 && group==8 && slot==0 && h==0xa2 && !path_closed);
+    path[d]=(struct hi3372_pcm_path){g,{{c,slot},0,group},0x80,h,d,HI3372_PATH_READY,false};
+    if(mode==29 && d==HI3372_PCM_RX)path[d].member_handle=0xa3;
+    return &path[d];
+}
+bool hi3372_pcm_path_current(const struct hi3372_pcm_path *p,uint32_t g,enum hi3372_pcm_direction d)
+{ return p && p->generation==g && p->direction==d && !path_closed; }
+uint16_t gle_tx_icb_data_len_get(void) { return 320; }
+uint8_t gle_tx_icb_data_num_get(void)
+{ return mode==28 && stats.accepted ? 0:2; }
+void fsm_free(void *i,uint8_t e,void *b) { assert(!i && e==0xa4 && b);++freed; }
+void __real_hci_tl_gle_recv_icb_data_proc(void *i,uint8_t e,void *b)
+{ (void)i;(void)e;(void)b;assert(0); }
+void __wrap_hci_tl_gle_recv_icb_data_proc(void *,uint8_t,void *);
+uint32_t sle_iso_send_data(uint8_t type,uint8_t group,const struct hi3372_pcm_member *id,
+                         const struct native_pcm_sdu *s)
+{
+    uint32_t index;
+    assert(!type && group==8 && id->connection==12 && !id->member && s->size==320 && posted);
+    assert(audio_pcm_ramp_identify(&session.owner.ap[0].format,0x1001,s->pcm,s->size,&index)==AUDIO_OK);
+    assert(index==s->sequence && index<300);
+    if(mode==27)return 42;
+    uint16_t psn=(uint16_t)(65534+index);
+    uint8_t raw[332]={72,1,0,0,0xa2,0,68,1,(uint8_t)psn,(uint8_t)(psn>>8),64,1};
+    assert(audio_pcm_generate_frame(&session.owner.ap[1].format,AUDIO_PCM_RAMP,0,
+        0x8002+index*160,raw+12,320)==AUDIO_OK);
+    if(mode==24 && index==10)raw[331]^=1;
+    if(mode==25 && index==12)raw[5]|=0x40;
+    __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
+    if(mode==26 && index==15)__wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
+    memset(raw,0,sizeof(raw));
+    return 0;
+}
+static errcode_t method_media(uint8_t client,uint16_t conn,native_method *p)
+{
+    bool start=p->value[0]==AUDIO_AS_START;
+    uint8_t response[]={AUDIO_AS_STOP,2,3,0,2,0};
+    if(start) {
+        assert(p->length==3 && !memcmp(p->value,(uint8_t[]){3,1,2},3));
+        memcpy(response,(uint8_t[]){3,1,2,0},4);
+    } else {
+        assert(p->length==4 && !memcmp(p->value,(uint8_t[]){4,2,3,2},4));
+        if(mode==30)return 0;
+    }
+    native_method reply={p->handle,start?4:6,response};
+    hi3372_configure_response(client,conn,&reply);
+    return 0;
+}
+static int verify_media(void)
+{
+    assert(methods.started && !channel_record.invalid);
+    if(mode==28 || mode==30) {
+        assert(!proof.retired && !members_retired && !path_closed && !channel_record.released);
+        if(mode==28)assert(stats.fault && !methods.stopped && stats.no_credit==299);
+        else assert(methods.stopped && !methods.remote_stop);
+        return 0;
+    }
+    assert(methods.closed && methods.stopped && methods.remote_stop && proof.retired &&
+        stats.retired && !session.owner.streaming && channel_record.released && members_retired);
+    if(mode==21 || mode==22 || mode==23 || mode==29) {
+        assert(!methods.ran && !stats.reply && !stats.generated && !freed);
+    } else if(mode==27) {
+        assert(!methods.ran && stats.last_sdk==42 && stats.sdk_reject==1 && !stats.accepted);
+    } else {
+        assert(methods.ran && stats.generated==300 && stats.accepted==300 && freed==300+(mode==26));
+        assert(stats.source_end-stats.source_begin==3000000);
+        assert(stats.invalid==(mode==24) && stats.counts.timestamped==(mode==25));
+        assert(stats.counts.duplicate==(mode==26));
+        assert(stats.zeros==(mode==24 || mode==25) && stats.consumed==300-stats.zeros);
+        assert(!stats.cancelled && !stats.late && stats.counts.delivered==stats.consumed);
+        assert(stats.dli[2]==0 && stats.dli[1]==65535);
+    }
+    return 0;
+}

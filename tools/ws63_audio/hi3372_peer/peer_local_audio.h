@@ -15,4 +15,11 @@ bool hi3372_local_prepare(uint32_t generation,uint16_t conn,uint8_t local_media,
 bool hi3372_local_associate(uint32_t generation,uint16_t conn);
 bool hi3372_local_release(uint32_t generation,uint16_t conn);
 
+#ifdef HI3372_NATIVE_MEDIA
+/* The same AS task owns the methods, production, sink drain and removal. */
+bool hi3372_local_source_started(uint32_t gen,uint16_t conn);
+bool hi3372_local_duplex(uint32_t gen,uint16_t conn);
+bool hi3372_local_stop(uint32_t gen,uint16_t conn);
+bool hi3372_local_quiet(uint32_t gen,uint16_t conn);
+#endif
 #endif

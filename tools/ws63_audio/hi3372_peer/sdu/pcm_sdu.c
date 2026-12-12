@@ -51,6 +51,14 @@ bool hi3372_pcm_sdu_stop(uint32_t generation)
     return ok;
 }
 
+bool hi3372_pcm_sdu_idle(uint32_t generation)
+{
+    unsigned int irq = osal_irq_lock();
+    bool idle = generation && rx.binding.generation == generation && rx.stopping && !rx.in_flight;
+    osal_irq_restore(irq);
+    return idle;
+}
+
 bool hi3372_pcm_sdu_retired(uint32_t generation)
 {
     unsigned int irq = osal_irq_lock();
@@ -77,6 +85,15 @@ bool hi3372_pcm_sdu_counts(uint32_t generation, struct hi3372_pcm_sdu_counts *ou
 extern void __real_hci_tl_gle_recv_icb_data_proc(void *, uint8_t, void *);
 extern void fsm_free(void *, uint8_t, void *);
 
+#ifdef HI3372_NATIVE_MEDIA
+/* No pointer retention, no logging. Keep the first actual matched native
+ * header even for refused TS/PB/length. It is not an RF packet. */
+static struct {
+    uint32_t generation,bytes;
+    uint8_t prefix[16];
+} first_icb __asm__("hi3372_first_icb") __attribute__((used));
+#endif
+
 static bool offer_member(const uint8_t *dli, uint16_t size)
 {
     if (size < 2)
@@ -89,6 +106,13 @@ static bool offer_member(const uint8_t *dli, uint16_t size)
         return false;
     }
     ++rx.in_flight;
+#ifdef HI3372_NATIVE_MEDIA
+    if (!first_icb.generation) {
+        first_icb.generation=bound.generation;
+        first_icb.bytes=size;
+        for (unsigned i=0; i<size && i<sizeof(first_icb.prefix); ++i)first_icb.prefix[i]=dli[i];
+    }
+#endif
     uint16_t sequence = 0;
     bool offer = false;
     if (rx.stopping) {

@@ -43,11 +43,18 @@ bool hi3372_peer_iso_paths_open(uint32_t gen,uint16_t conn)
 }
 bool hi3372_peer_iso_paths_close(uint32_t gen,uint16_t conn)
 {
-    assert(gen==9 && conn==12 && path_opened==1 && !path_closed && calls==1);
+    assert(gen==9 && conn==12 && path_opened==1 && !path_closed);
+#ifndef HI3372_NATIVE_MEDIA
+    assert(calls==1);
+#endif
 #ifdef HI3372_PEER_CONTROL
     if(mode==17 || mode==19)assert(!proof.associated && !session.owner.associated);
     else assert(proof.associated==3 && session.owner.associated==3 && proof.member==0xa2);
+#ifdef HI3372_NATIVE_MEDIA
+    assert(!session.owner.streaming);
+#else
     assert(!session.owner.streaming && !session.owner.media_enabled);
+#endif
 #endif
     ++path_closed;
     return mode!=18;
@@ -73,7 +80,11 @@ uint8_t hi3372_source_identity_observed(uint32_t gen,uint16_t conn)
 #endif
 unsigned osal_irq_lock(void) { return 0; }
 void osal_irq_restore(unsigned key) { assert(!key); }
+#ifdef HI3372_NATIVE_MEDIA
+#include "test_peer_media.h"
+#else
 unsigned long osal_msleep(unsigned ms) { return ms; }
+#endif
 void uuid_setu2(sle_uuid_t *u,uint16_t n)
 {
     memset(u,0,sizeof(*u));u->len=2;u->uuid[14]=(uint8_t)n;u->uuid[15]=(uint8_t)(n>>8);
@@ -117,7 +128,13 @@ errcode_t ssapc_call_method_req(uint8_t client,uint16_t conn,native_method *p)
     assert(p->handle==42 && audio_as_decode_request(p->value,p->length,&wire)==AUDIO_OK);
 #ifdef HI3372_NATIVE_OPEN_CONTROL
     if (mode>=10) {
+#ifdef HI3372_NATIVE_MEDIA
+        if(wire.opcode==AUDIO_AS_START || wire.opcode==AUDIO_AS_STOP)
+            return method_media(client,conn,p);
+        bool release=wire.opcode==AUDIO_AS_RELEASE;
+#else
         bool release=calls==2;
+#endif
         assert(wire.opcode==(release?AUDIO_AS_RELEASE:AUDIO_AS_OPEN) && wire.count==2);
         assert(p->length==(release?6:4));
         const uint8_t request[]={wire.opcode,2,3,release?1:2,2,1};
@@ -159,11 +176,21 @@ errcode_t ssapc_call_method_req(uint8_t client,uint16_t conn,native_method *p)
     memset(response,0,sizeof(response));
     return 0;
 }
+#ifdef HI3372_NATIVE_MEDIA
+int main(int argc,char **argv)
+#else
 int main(void)
+#endif
 {
 #ifdef HI3372_PEER_CONTROL
     const audio_as_peer_endpoint remote_source={.ap=3,.ap_handle=43},remote_sink={.ap=2,.ap_handle=44};
+#ifdef HI3372_NATIVE_MEDIA
+    assert(argc==2 && argv[1][0]>='a' && argv[1][0]<='k');
+    unsigned scenario=20+argv[1][0]-'a';
+    {
+#else
     for(unsigned scenario=10;scenario<=19;++scenario) {
+#endif
         /* Fresh boot per case. Source instance 4 and sink AP 2 are distinct
          * from the local media instance 29 and local 0605 method 27. */
         memset(&record,0,sizeof(record));memset(&sink_record,0,sizeof(sink_record));
@@ -195,6 +222,9 @@ int main(void)
         auth_ok=true;
         mode=scenario;calls=0;
         hi3372_peer_run_open(9,2,12);
+#ifdef HI3372_NATIVE_MEDIA
+        return verify_media();
+#endif
         bool retained=mode==15 || mode==16 || mode==18;
         assert(proof.retired==!retained && session.owner.active==retained);
         assert(proof.published==(retained?3:0));

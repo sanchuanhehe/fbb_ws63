@@ -11,19 +11,31 @@ static audio_result media_route(const hi3372_pcm_config_route *route, uint32_t g
         return AUDIO_E_CONTEXT;
     if (!authorized)
         return AUDIO_E_SECURITY;
-    if (!route || !route->owner || !route->handles || !path || route->direction != ap)
+    if (!route || !route->owner || !path || route->direction != ap)
         return AUDIO_E_ARGUMENT;
     const audio_as_owner *owner = route->owner;
     if (!generation || generation != owner->generation || generation != route->generation ||
         generation != path->generation)
         return AUDIO_E_STALE;
     if (!owner->active || owner->dispatching || !owner->media_enabled || owner->channel_fault ||
-        !(owner->associated & ap) || !owner->method || route->handles->method != owner->method)
+        !(owner->associated & ap) || !owner->method)
+        return AUDIO_E_STATE;
+#ifdef HI3372_NATIVE_MEDIA
+    if (route->method != owner->method || route->conn != path->link.id.connection ||
+        route->member != path->member_handle || path->link.type ||
+        owner->ap[ap-1].qos.set_id != path->link.group ||
+        owner->ap[ap-1].qos.group_id != path->link.id.member)
+        return AUDIO_E_STALE;
+#else
+    if (!route->handles)
+        return AUDIO_E_ARGUMENT;
+    if (route->handles->method != owner->method)
         return AUDIO_E_STATE;
     if (route->device == UINT16_MAX ||
         sle_get_device_id_by_conn_id(path->link.id.connection) != route->device)
         return AUDIO_E_STALE;
 
+#endif
     const audio_as_configuration *cfg = &owner->ap[ap - 1];
     const audio_pcm_format *f = &cfg->format;
     if (cfg->present != AUDIO_AS_CONFIGURED || f->sdu_bytes != BASE_BYTES ||
@@ -57,6 +69,7 @@ audio_result hi3372_pcm_media_sink_start(const hi3372_pcm_config_route *route,
     return hi3372_pcm_sdu_bind(&binding, &owner->ap[1].format, path) ? AUDIO_OK : AUDIO_E_STATE;
 }
 
+#ifndef HI3372_NATIVE_MEDIA
 audio_result hi3372_pcm_media_start_respond(const hi3372_pcm_config_route *route,
     uint32_t generation, uint16_t device, uint8_t server, bool authorized,
     const bs_sle_ssaps_req_call_method_cb_t *request, const struct hi3372_pcm_path *path,
@@ -129,6 +142,7 @@ audio_result hi3372_pcm_media_start_respond(const hi3372_pcm_config_route *route
     return result;
 }
 
+#endif
 struct hi3372_pcm_tx_receipt hi3372_pcm_media_submit(const hi3372_pcm_config_route *route,
     uint32_t generation, bool authorized, const struct hi3372_pcm_path *path,
     uint16_t sequence, const uint8_t *pcm, uint16_t length)

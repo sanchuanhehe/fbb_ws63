@@ -15,5 +15,23 @@ bool hi3372_control_authorized_locked(uint32_t generation,uint16_t conn);
 /* Read the real server-assigned handles for this authenticated parent.
  * Caller holds the connection lock. On failure both outputs are unchanged. */
 bool hi3372_control_handles_locked(uint32_t generation,uint16_t conn,uint16_t *method,uint16_t ap[2]);
+#ifdef HI3372_NATIVE_MEDIA
+typedef struct {
+    uint32_t generation,token;
+    uint16_t conn,method,request_id;
+    uint8_t length,body[4];
+} hi3372_media_request;
+
+/* One authenticated parent per boot. Arm before OPEN. The timeout starts
+ * at each individual request and is enforced by the application task at
+ * take/finish. The task must poll within the budget, then cancel on exit. */
+bool hi3372_control_media_arm(uint32_t generation,uint16_t conn,uint32_t timeout_ms);
+bool hi3372_control_media_take(uint32_t generation,uint16_t conn,hi3372_media_request *out);
+/* The task checks actual path/stream state and performs the action first.
+ * True means the SDK accepted the corresponding reply (including a refusal
+ * for action_ok=false). Never infer execution, reception or safe teardown. */
+bool hi3372_control_media_finish(const hi3372_media_request *request,bool action_ok);
+bool hi3372_control_media_cancel(uint32_t generation,uint16_t conn);
+#endif
 #endif
 #endif

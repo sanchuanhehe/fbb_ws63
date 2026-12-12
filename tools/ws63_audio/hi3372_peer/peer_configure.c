@@ -68,18 +68,34 @@ static struct {
 } channel_record __asm__("hi3372_pcm_iso_open_record") __attribute__((used));
 _Static_assert(sizeof(channel_record)==100, "AS OPEN/RELEASE receipt ABI");
 
+#ifdef HI3372_NATIVE_MEDIA
+static struct {
+    uint32_t magic,version,size,generation,conn,armed,started,ran,stopped,closed,remote_stop;
+    channel_method_result start,stop;
+} methods __asm__("hi3372_media_methods") __attribute__((used));
+#endif
+
 static void channel_response_locked(uint8_t client,uint16_t conn,const native_method *p)
 {
     if (!record.active || client!=channel_record.client || conn!=channel_record.conn ||
-        !p || p->handle!=channel_record.method || !p->value || p->length!=6 ||
+        !p || p->handle!=channel_record.method || !p->value ||
+#ifdef HI3372_NATIVE_MEDIA
+        p->length!=(channel_record.pending==AUDIO_AS_START?4:6) ||
+#else
+        p->length!=6 ||
+#endif
         p->value[0]!=channel_record.pending) {
         ++channel_record.invalid;
         return;
     }
     channel_method_result *result=channel_record.pending==AUDIO_AS_OPEN?&channel_record.open:&channel_record.release;
+#ifdef HI3372_NATIVE_MEDIA
+    if (channel_record.pending==AUDIO_AS_START)result=&methods.start;
+    if (channel_record.pending==AUDIO_AS_STOP)result=&methods.stop;
+#endif
     if (result->responses++) { ++channel_record.invalid; return; }
     result->length=p->length;
-    memcpy(result->value,p->value,sizeof(result->value));
+    memcpy(result->value,p->value,p->length);
 }
 #endif
 
@@ -365,6 +381,18 @@ static bool channel_method(uint8_t opcode,channel_method_result *result)
     uint8_t source=(uint8_t)channel_record.source,sink=(uint8_t)channel_record.sink;
     uint8_t request[6]={opcode,2,source,sink};
     uint16_t size=4;
+    uint8_t success[]={opcode,2,source,0,sink,0};
+    uint16_t expected=sizeof(success);
+    unsigned limit=250;
+#ifdef HI3372_NATIVE_MEDIA
+    if(opcode==AUDIO_AS_START) {
+        request[1]=success[1]=1;
+        request[2]=success[2]=sink;
+        size=3;
+        expected=4;
+    }
+    if(opcode==AUDIO_AS_START || opcode==AUDIO_AS_STOP)limit=200;
+#endif
     if (opcode==AUDIO_AS_RELEASE) {
         request[3]=1;
         request[4]=sink;
@@ -384,14 +412,16 @@ static bool channel_method(uint8_t opcode,channel_method_result *result)
     errcode_t rc=ssapc_call_method_req(client,conn,&method);
     key=osal_irq_lock();
     result->call_rc=rc;
-    for (unsigned elapsed=0; !rc && !result->responses && record.active && elapsed<250; ++elapsed) {
+    for (unsigned elapsed=0; !rc && !result->responses && record.active && elapsed<limit; ++elapsed) {
         osal_irq_restore(key);
         osal_msleep(10);
         key=osal_irq_lock();
     }
-    const uint8_t success[]={opcode,2,source,0,sink,0};
-    bool accepted=!rc && result->responses==1 && result->length==sizeof(success) &&
-                  !memcmp(result->value,success,sizeof(success));
+    bool accepted=!rc && result->responses==1 && result->length==expected &&
+                  !memcmp(result->value,success,expected);
+#ifdef HI3372_NATIVE_MEDIA
+    accepted=accepted && hi3372_configure_link_locked(channel_record.generation,client,conn);
+#endif
     channel_record.pending=0;
     osal_irq_restore(key);
     return accepted;
@@ -424,13 +454,20 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
      * member acceptance after valid duplex CONFIGURE. OPEN stays unissued. */
     channel_record.member_up=hi3372_peer_iso_member_open(gen,conn);
 #else
+#ifdef HI3372_NATIVE_MEDIA
+    methods.magic=0x534d4350;
+    methods.version=1;methods.size=sizeof(methods);methods.generation=gen;methods.conn=conn;
+    methods.armed=hi3372_control_media_arm(gen,conn,2000);
+    if(methods.armed)channel_record.opened=channel_method(AUDIO_AS_OPEN,&channel_record.open);
+#else
     channel_record.opened=channel_method(AUDIO_AS_OPEN,&channel_record.open);
+#endif
     if (channel_record.opened)
         channel_record.member_up=hi3372_peer_iso_member_open(gen,conn);
 #endif
 #ifdef HI3372_NATIVE_HOST_SDU
     if(channel_record.member_up) {
-        /* No START in the path-only candidate. A rejected second setup may
+        /* A rejected second setup may
          * still leave the first direction installed. Close both before
          * asking the peer to release the association. */
 #ifdef HI3372_PEER_CONTROL
@@ -439,6 +476,20 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
             ++channel_record.invalid;
             osal_irq_restore(key);
         }
+#ifdef HI3372_NATIVE_MEDIA
+        else if(!channel_record.invalid && channel_method(AUDIO_AS_START,&methods.start)) {
+            methods.started=hi3372_local_source_started(gen,conn);
+            if(methods.started)methods.ran=hi3372_local_duplex(gen,conn);
+            /* No new TX after the absolute window. Drain the local tail
+             * before waiting on the peer. A STOP timeout keeps ownership. */
+            methods.stopped=methods.started && hi3372_local_stop(gen,conn);
+            methods.remote_stop=channel_method(AUDIO_AS_STOP,&methods.stop);
+            if(!methods.stopped || !methods.remote_stop) {
+                (void)hi3372_control_media_cancel(gen,conn);
+                return;
+            }
+        }
+#endif
 #else
         (void)hi3372_peer_iso_paths_open(gen,conn);
 #endif
@@ -449,6 +500,9 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
             return;
         }
     }
+#endif
+#ifdef HI3372_NATIVE_MEDIA
+    if(methods.armed)methods.closed=hi3372_control_media_cancel(gen,conn);
 #endif
     /* RELEASE the remote configuration even if OPEN was rejected or the
      * member never became ready. A missing reply cannot retire native state. */

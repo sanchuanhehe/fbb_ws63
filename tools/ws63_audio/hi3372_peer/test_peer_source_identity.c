@@ -26,6 +26,11 @@ static uint8_t last[6];
 static uint16_t last_length,last_request;
 _Static_assert(sizeof(control)==100,"native control record");
 _Static_assert(sizeof(ap_read)==340,"AP read snapshot");
+#ifdef HI3372_NATIVE_MEDIA
+static uint64_t now_us;
+static bool down_on_post;
+uint64_t uapi_tcxo_get_us(void) { assert(!locks && !interrupt);return now_us; }
+#endif
 int osal_in_interrupt(void) { return interrupt; }
 bool hi3372_control_authorized_locked(uint32_t generation,uint16_t conn)
 {
@@ -184,6 +189,13 @@ errcode_t ssaps_send_method_response(uint8_t server,uint16_t conn,const native_c
     last_request=rsp->request;
     last_length=rsp->length;
     memcpy(last,rsp->value,last_length);
+#ifdef HI3372_NATIVE_MEDIA
+    if (down_on_post) {
+        unsigned key=osal_irq_lock();
+        hi3372_source_identity_down_locked();
+        osal_irq_restore(key);
+    }
+#endif
     return enqueue;
 }
 
@@ -297,7 +309,7 @@ static void test_reads(void)
 static void test_calls(void)
 {
     uint8_t start[]={3,1,2},open[]={2,2,2,1},duplicate[]={3,2,2,2};
-    native_control_request req={.request=0xf312,.handle=METHOD,.response=1,.length=3,.value=start};
+    native_control_request req={.request=0xf30d,.handle=METHOD,.response=1,.length=3,.value=start};
     uuid_setu2(&req.uuid,0x1017);
     assert(dispatch && control.start_events==1 && control.phase==SOURCE_STARTED);
     dispatch->method(SERVER,CONN,&req);
@@ -322,16 +334,16 @@ static void test_calls(void)
     uuid_setu2(&req.uuid,0x1017);
     req.response=0;
     dispatch->method(SERVER,CONN,&req);
-    req.response=1;req.value=NULL;
+    req.response=1;req.value=NULL;++req.request;
     dispatch->method(SERVER,CONN,&req);
-    req.value=start;req.length=2;
+    req.value=start;req.length=2;++req.request;
     dispatch->method(SERVER,CONN,&req);
-    req.length=UINT16_MAX;
+    req.length=UINT16_MAX;++req.request;
     dispatch->method(SERVER,CONN,&req);
-    req.length=sizeof(duplicate);req.value=duplicate;
+    req.length=sizeof(duplicate);req.value=duplicate;++req.request;
     dispatch->method(SERVER,CONN,&req);
     assert(!sent && control.malformed==8 && !control.busy);
-    req.length=sizeof(start);req.value=start;
+    req.length=sizeof(start);req.value=start;++req.request;
     nested=true;
     dispatch->method(SERVER,CONN,&req);
     nested=false;
@@ -344,7 +356,7 @@ static void test_calls(void)
     dispatch->method(SERVER,CONN,&req);
     assert(sent==2 && control.replies==1 && control.reply_rc==27 && last_request==0x33 && !control.busy);
     assert(last_length==6 && !memcmp(last,(uint8_t[]){2,2,2,12,1,12},6));
-    enqueue=0;open[3]=8;
+    enqueue=0;open[3]=8;++req.request;
     dispatch->method(SERVER,CONN,&req);
     assert(last_length==6 && !memcmp(last,(uint8_t[]){2,2,2,12,8,4},6));
     hi3372_source_identity_down_locked();
@@ -355,6 +367,144 @@ static void test_calls(void)
     management->read(SERVER,CONN,&stale,0);
     assert(read_calls==6 && ap_read.denied==7);
 }
+
+#ifdef HI3372_NATIVE_MEDIA
+static const uint8_t start_sink[]={3,1,2},stop_sink[]={4,1,2},stop_pair[]={4,2,1,2};
+static void offer(uint16_t id,const uint8_t *body,uint16_t length)
+{
+    native_control_request request={.request=id,.handle=METHOD,.response=1,.length=length,.value=body};
+    uuid_setu2(&request.uuid,0x1017);
+    dispatch->method(SERVER,CONN,&request);
+}
+static void fresh_session(void)
+{
+    /* Isolate one-boot fixtures. Production has no request-slot reset API. */
+    assert(!locks);
+    memset(&state,0,sizeof(state));
+    memset(&control,0,sizeof(control));
+    memset(&ap_read,0,sizeof(ap_read));
+    memset(&media,0,sizeof(media));
+    identity=management=NULL;dispatch=NULL;
+    servers=started=removed=waiting=sent=enqueue=checks=revoke_at=0;
+    nested=interrupt=down_on_post=false;
+    assert(hi3372_source_identity_start());
+    hi3372_source_identity_up_locked(GEN,CONN);
+    authorized_generation=GEN;
+    now_us=0;
+    assert(!hi3372_control_media_arm(GEN,CONN,20));
+    now_us=UINT32_MAX-1000u;
+    assert(!hi3372_control_media_arm(GEN,CONN,0));
+    assert(!hi3372_control_media_arm(GEN+1,CONN,20));
+    assert(hi3372_control_media_arm(GEN,CONN,20));
+    assert(!hi3372_control_media_arm(GEN,CONN,20));
+}
+static void test_media(void)
+{
+    hi3372_media_request item={0},old;
+    fresh_session();
+    uint8_t borrowed[]={3,1,2};
+    offer(0xfffe,borrowed,sizeof(borrowed));
+    borrowed[0]=4;
+    assert(media.offered==1 && !sent);
+    assert(!hi3372_control_media_take(GEN-1,CONN,&item));
+    assert(!hi3372_control_media_take(GEN,CONN+1,&item));
+    interrupt=true;
+    assert(!hi3372_control_media_take(GEN,CONN,&item));
+    interrupt=false;
+    now_us+=19999;
+    assert(hi3372_control_media_take(GEN,CONN,&item) && item.token==1 && item.method==METHOD);
+    assert(item.length==3 && !memcmp(item.body,start_sink,3));
+    old=item;
+    assert(!hi3372_control_media_take(GEN,CONN,&item));
+    ++item.request_id;
+    assert(!hi3372_control_media_finish(&item,true));
+    item=old;item.body[0]=4;
+    assert(!hi3372_control_media_finish(&item,true));
+    item=old;++item.generation;
+    assert(!hi3372_control_media_finish(&item,true));
+    assert(!sent && hi3372_control_media_finish(&old,true));
+    assert(sent==1 && last_request==0xfffe && last_length==4 && !memcmp(last,(uint8_t[]){3,1,2,0},4));
+    assert(!hi3372_control_media_finish(&old,true));
+    offer(0xfffe,start_sink,sizeof(start_sink));
+    assert(sent==1 && media.duplicate==1 && media.offered==1);
+
+    offer(0xffff,stop_pair,sizeof(stop_pair));
+    offer(0,start_sink,sizeof(start_sink)); /* distinct pending request gets a refusal */
+    assert(sent==2 && last_request==0 && last[3]==12 && media.occupied==1);
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    assert(!hi3372_control_media_finish(&old,true) && item.length==4);
+    assert(hi3372_control_media_finish(&item,true));
+    assert(sent==3 && last_length==6 && !memcmp(last,(uint8_t[]){4,2,1,0,2,0},6));
+    offer(1,stop_sink,sizeof(stop_sink));
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    assert(hi3372_control_media_finish(&item,false));
+    assert(sent==4 && last[3]==12 && media.action_ok==2 && media.posted_ok==2 && media.posted==3);
+    offer(2,(uint8_t[]){3,1,1},3);
+    offer(3,(uint8_t[]){4,2,1,9},4);
+    assert(sent==6 && media.offered==3 && last[3]==12 && last[5]==4);
+    assert(hi3372_control_media_cancel(GEN,CONN));
+    offer(4,start_sink,sizeof(start_sink));
+    assert(sent==7 && last[3]==12 && !hi3372_control_media_take(GEN,CONN,&item));
+
+    fresh_session();
+    offer(0,start_sink,sizeof(start_sink));
+    offer(0,(uint8_t[]){3,1,9},3); /* same ID cannot steal the pending reply */
+    assert(!sent && media.ambiguous);
+    assert(!hi3372_control_media_take(GEN,CONN,&item) && sent==1 && last[3]==12);
+    offer(1,start_sink,sizeof(start_sink));
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    offer(1,start_sink,sizeof(start_sink));
+    assert(sent==1 && !hi3372_control_media_finish(&item,true));
+    assert(sent==2 && last[3]==12 && !media.posted_ok && media.action_ok==1);
+    offer(1,start_sink,sizeof(start_sink));
+    assert(sent==2 && !hi3372_control_media_finish(&item,true));
+
+    fresh_session();
+    offer(10,start_sink,sizeof(start_sink));
+    now_us+=20000;
+    assert(!hi3372_control_media_take(GEN,CONN,&item));
+    assert(sent==1 && last[3]==12 && media.expired==1);
+    offer(11,start_sink,sizeof(start_sink));
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    now_us+=20000;
+    assert(!hi3372_control_media_finish(&item,true));
+    assert(sent==2 && last[3]==12 && media.expired==2 && !media.posted_ok);
+
+    fresh_session();
+    offer(1,start_sink,sizeof(start_sink));
+    assert(!hi3372_control_media_cancel(GEN-1,CONN) && !sent);
+    assert(hi3372_control_media_cancel(GEN,CONN) && sent==1 && last[3]==12);
+    assert(!hi3372_control_media_cancel(GEN,CONN) && sent==1);
+    fresh_session();
+    offer(1,start_sink,sizeof(start_sink));
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    assert(hi3372_control_media_cancel(GEN,CONN));
+    assert(!hi3372_control_media_finish(&item,true) && sent==1 && last[3]==12);
+
+    fresh_session();
+    offer(1,start_sink,sizeof(start_sink));
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    authorized_generation=GEN+1;
+    assert(!hi3372_control_media_finish(&item,true) && !sent && media.stale==1);
+    fresh_session();
+    offer(1,start_sink,sizeof(start_sink));
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    hi3372_source_identity_down_locked();
+    assert(!hi3372_control_media_finish(&item,true) && !sent && media.cancelled==1);
+    fresh_session();
+    offer(1,start_sink,sizeof(start_sink));
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    enqueue=17;
+    assert(!hi3372_control_media_finish(&item,true) && media.reply_rc==17 && media.action_ok==1);
+    assert(!media.posted_ok && !hi3372_control_media_finish(&item,true) && sent==1);
+    fresh_session();
+    offer(1,start_sink,sizeof(start_sink));
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    down_on_post=true;
+    assert(!hi3372_control_media_finish(&item,true) && media.posted_ok==1 && !state.active);
+    assert(media.failed && media.phase==MEDIA_CLOSED && sent==1);
+}
+#endif
 #endif
 
 int main(void)
@@ -390,5 +540,8 @@ int main(void)
     hi3372_source_identity_down_locked();
 #endif
     assert(!state.invalid && !state.active && state.reads==1 && state.instance_reads==1 && !locks);
+#ifdef HI3372_NATIVE_MEDIA
+    test_media();
+#endif
     puts("source identity owner PASS");
 }

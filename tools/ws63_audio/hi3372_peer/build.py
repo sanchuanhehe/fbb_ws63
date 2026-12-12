@@ -32,7 +32,9 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
           stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
           observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
-          local_label_update=False, peer_control=False):
+          local_label_update=False, peer_control=False, native_media=False):
+    if native_media and not peer_control:
+        raise ValueError("native media requires the authenticated peer-control owner")
     if peer_control and (not host_sdu or not stock_peer_gfsk_2m or local_label_update or ssap_db):
         raise ValueError("peer control requires the single-owner guarded 309 Host path profile")
     if local_label_update and not stock_peer_gfsk_2m:
@@ -275,15 +277,21 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
             for symbol in ("pcm_path_setup", "pcm_path_remove", "pcm_path_result", "pcm_path_cancel",
                            "pcm_sdu_bind", "pcm_sdu_stop", "pcm_sdu_retired"):
                 flags.append("-Wl,-u,hi3372_" + symbol)
-        if ssap_db and host_sdu:
+        if (ssap_db or native_media) and host_sdu:
             if original["libsle_service.a"] != "cb8a73d394ad5ac1887560516f8ca447db61ebcc5a8e4fbe4b14f8d4afd01e7d":
                 raise ValueError("unsupported SSF parent-connection to device mapping")
             for name in ("pcm_media.c", "pcm_media.h", "pcm_media_native.h"):
                 shutil.copyfile(HERE / "sdu" / name, main / name)
             add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_sdu.c",
                    "    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_sdu.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_media.c")
-            flags.extend(("-Wl,-u,hi3372_pcm_media_sink_start", "-Wl,-u,hi3372_pcm_media_start_respond",
-                          "-Wl,-u,hi3372_pcm_media_submit"))
+            if native_media:
+                for name in ("peer_local_audio", "peer_source_identity", "peer_configure", "peer_iso_group",
+                             "pcm_sdu", "pcm_media"):
+                    src = main / (name + ".c")
+                    src.write_text("#define HI3372_NATIVE_MEDIA 1\n" + src.read_text())
+            else:
+                flags.extend(("-Wl,-u,hi3372_pcm_media_sink_start", "-Wl,-u,hi3372_pcm_media_start_respond",
+                              "-Wl,-u,hi3372_pcm_media_submit"))
         if flags:
             add_at(stage / "build/cmake/build_linker.cmake", "    ${LINKFLAGS}\n",
                    "    ${LINKFLAGS}\n" + "\n".join("    " + flag for flag in flags) + "\n")
@@ -293,7 +301,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  native_incoming_control, local_feature_control, standard_fixed_group, target_309_address,
                  stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
                  observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
-                 peer_control)
+                 peer_control, native_media)
 
 
 def compile_in(main):
@@ -329,7 +337,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
              stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
              observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
-             local_label_update=False, peer_control=False):
+             local_label_update=False, peer_control=False, native_media=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -356,6 +364,10 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                             "hi3372_peer_iso_paths_current", "hi3372_local_associate", "hi3372_local_release",
                             "ssaps_add_method_event_sync", "ssaps_register_service_callbacks",
                             "ssaps_send_method_response"))
+        if native_media:
+            symbols.extend(("hi3372_media_record", "hi3372_media_methods", "hi3372_pcm_media_sink_start",
+                            "hi3372_pcm_media_submit", "hi3372_control_media_finish", "sle_iso_send_data",
+                            "__wrap_hci_tl_gle_recv_icb_data_proc"))
         if configure_sink:
             symbols.extend(("hi3372_configure_sink", "hi3372_pcm_sink_config_record"))
         if native_parent:
@@ -431,7 +443,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         sources += [HERE / "ssap" / n for n in ("overlay.py", "service_db.c", "service_db.h")]
     if host_sdu:
         sources += [HERE / "sdu" / n for n in ("pcm_sdu.c", "pcm_sdu.h", "pcm_path.c", "pcm_path.h", "pcm_path_native.h")]
-    if ssap_db and host_sdu:
+    if (ssap_db or native_media) and host_sdu:
         sources += [HERE / "sdu" / n for n in ("pcm_media.c", "pcm_media.h", "pcm_media_native.h")]
     copied = stage / "application/melody/demo_bmic_rx/main"
     manifest = {"target": "demo_bmic_rx", "command": cmd, "sdk": {
@@ -468,7 +480,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         if peer_control:
             manifest["peer_control"] = {"server_owner": "source_identity", "service": 0x0605,
                                         "method": 0x1017, "event": 0x1018, "ap": [0x1015, 0x1016],
-                                        "media_enabled": False}
+                                        "media_enabled": native_media}
         manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
             "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:
@@ -556,6 +568,8 @@ if __name__ == "__main__":
                    help="issue one public IOB label update after the local group member is linked")
     p.add_argument("--peer-control", action="store_true",
                    help="publish management method/event on the same guarded 0614 server, no media START")
+    p.add_argument("--native-media", action="store_true",
+                   help="one authenticated dual START, 300 x 320B at 10ms, STOP and RELEASE")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
@@ -564,4 +578,4 @@ if __name__ == "__main__":
           a.native_standard_create_control, a.native_incoming_open_control, a.local_feature_control,
           a.standard_fixed_controller_group, a.target_309_address, a.stock_acb_offset, a.stock_acb_offset_phase_control,
           a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness,
-          a.incoming_label_response, a.local_label_update, a.peer_control)
+          a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media)

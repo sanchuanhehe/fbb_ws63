@@ -6,6 +6,9 @@
 #include "audio_service_peer.h"
 #include "peer_local_audio.h"
 #include <string.h>
+#ifdef HI3372_NATIVE_MEDIA
+#include "driver/tcxo.h"
+#endif
 #endif
 
 /* Pinned demo_bmic_rx libbth_gle. The normal SSAPS database owns both
@@ -248,13 +251,12 @@ static void control_read(uint8_t server,uint16_t conn,native_read_request *reque
     osal_irq_restore(key);
 }
 
-/* No server-side stream transition backend yet. T/XS 30003 Tables 17/18
- * distinguish an unavailable operation from an unknown access point. */
-static bool control_reply(const native_control_request *request,uint8_t body[6],size_t *length)
+/* T/XS 30003 Tables 17/18 distinguish an unavailable operation from an
+ * unknown AP. Only the application task may confirm an executed operation. */
+static bool control_reply(const uint8_t *value,uint16_t bytes,bool executed,uint8_t body[6],size_t *length)
 {
     audio_as_request parsed;
-    if (!request->value || request->length>251 ||
-        audio_as_decode_request(request->value,request->length,&parsed)!=AUDIO_OK ||
+    if (!value || bytes>251 || audio_as_decode_request(value,bytes,&parsed)!=AUDIO_OK ||
         parsed.count>2)return false;
     audio_as_iterator it;
     audio_as_iterate(&parsed,&it);
@@ -262,13 +264,216 @@ static bool control_reply(const native_control_request *request,uint8_t body[6],
     for (unsigned i=0;i<parsed.count;++i) {
         audio_as_entry entry;
         if (audio_as_next(&it,&entry)!=AUDIO_OK)return false;
-        result[i].code=entry.id==1 || entry.id==2 ? 12 : 4;
+        result[i].code=entry.id==1 || entry.id==2 ? (executed?0:12) : 4;
     }
     return audio_as_encode_response(&parsed,result,parsed.count,body,6,length)==AUDIO_OK;
 }
 
+static void prepare_reply_locked(uint16_t conn,uint16_t request,const uint8_t body[6],size_t length)
+{
+    control.busy=1;
+    control.generation=state.generation;
+    control.connection=conn;
+    control.request=request;
+    control.reply_length=(uint8_t)length;
+    memcpy(control.reply,body,sizeof(control.reply));
+    control.reply_rc=UINT32_MAX;
+}
+
+/* control.busy reserves the response storage across the unlocked SDK call.
+ * The pinned native interface copies the bytes (+0xaa) before SAPI (+0xf8). */
+static errcode_t post_reply(void)
+{
+    const native_control_response response={control.request,control.reply_length,control.reply};
+    return ssaps_send_method_response(control.server,(uint16_t)control.connection,&response);
+}
+
+static void posted_locked(errcode_t rc)
+{
+    control.reply_rc=rc;
+    if (!rc)++control.replies;
+    control.busy=0;
+}
+
+#ifdef HI3372_NATIVE_MEDIA
+enum media_phase { MEDIA_OFF, MEDIA_ARMED, MEDIA_QUEUED, MEDIA_OWNED, MEDIA_POSTING, MEDIA_CLOSED };
+static struct {
+    uint64_t armed_us,received_us;
+    uint32_t magic,version,size,phase,generation,connection,timeout_ms;
+    uint32_t offered,taken,actions,action_ok,posted,posted_ok,expired,cancelled;
+    uint32_t duplicate,occupied,stale,ambiguous,failed,reply_rc;
+    uint16_t seen,last_id;
+    hi3372_media_request slot;
+} media __asm__("hi3372_media_control_record") __attribute__((used));
+
+/* demo_bmic_rx ssaps_method_handle+0x6a..78 allocates incrementing 16-bit
+ * request IDs (zero included). ssaps_send_user_method_response searches by
+ * ID. A late callback must never answer a still-held request by accident. */
+static bool media_intercept_locked(uint16_t conn,const native_control_request *request,uint64_t now)
+{
+    uint16_t delta=(uint16_t)(request->request-media.last_id);
+    if (media.seen && (!delta || delta>=0x8000u)) {
+        if ((media.phase==MEDIA_QUEUED || media.phase==MEDIA_OWNED) &&
+            request->request==media.slot.request_id)media.ambiguous=1;
+        ++media.duplicate;
+        ++control.denied;
+        return true;
+    }
+    media.seen=1;
+    media.last_id=request->request;
+    const uint8_t *p=request->value;
+    if (!p || !((request->length==3 && (p[0]==AUDIO_AS_START || p[0]==AUDIO_AS_STOP) &&
+                  p[1]==1 && p[2]==2) ||
+                 (request->length==4 && p[0]==AUDIO_AS_STOP && p[1]==2 && p[2]==1 && p[3]==2)))
+        return false;
+    if (media.phase!=MEDIA_ARMED) {
+        if (media.phase==MEDIA_QUEUED || media.phase==MEDIA_OWNED)++media.occupied;
+        return false; /* A distinct operation gets the ordinary refusal. */
+    }
+    if (media.generation!=state.generation || media.connection!=conn ||
+        now<media.armed_us || media.offered==UINT32_MAX) {
+        ++media.failed;
+        media.phase=MEDIA_CLOSED;
+        return false;
+    }
+    media.slot=(hi3372_media_request){.generation=state.generation,.token=++media.offered,
+        .conn=conn,.method=control.method,.request_id=request->request,.length=(uint8_t)request->length};
+    memcpy(media.slot.body,p,request->length);
+    media.received_us=now;
+    media.ambiguous=0;
+    media.phase=MEDIA_QUEUED;
+    return true;
+}
+
+bool hi3372_control_media_arm(uint32_t generation,uint16_t conn,uint32_t timeout_ms)
+{
+    if (osal_in_interrupt() || !timeout_ms)return false;
+    uint64_t now=uapi_tcxo_get_us();
+    unsigned key=osal_irq_lock();
+    bool ok=now && media.phase==MEDIA_OFF && !control.busy && generation==state.generation &&
+        control_bound_locked(control.server,conn);
+    if (ok) {
+        media.armed_us=now;
+        media.generation=generation;
+        media.connection=conn;
+        media.timeout_ms=timeout_ms;
+        media.phase=MEDIA_ARMED;
+    }
+    osal_irq_restore(key);
+    return ok;
+}
+
+static bool media_current_locked(uint32_t gen,uint16_t conn)
+{
+    if (media.generation!=gen || media.connection!=conn)return false;
+    if (gen==state.generation && control_bound_locked(control.server,conn))return true;
+    ++media.stale;
+    media.phase=MEDIA_CLOSED;
+    return false;
+}
+
+static bool media_timely_locked(uint64_t now)
+{
+    if (now>=media.received_us && now-media.received_us<(uint64_t)media.timeout_ms*1000u)
+        return !media.ambiguous;
+    ++media.expired;
+    return false;
+}
+
+/* Claims the only response before dropping the lock. After an SDK error or
+ * loss of the parent, the application owns cleanup; never retry this ID. */
+static bool media_post_and_unlock(unsigned key,bool executed,bool close)
+{
+    const hi3372_media_request *r=&media.slot;
+    uint8_t body[6]={0};
+    size_t length;
+    if (control.busy || !control_reply(r->body,r->length,executed,body,&length)) {
+        ++media.failed;
+        media.phase=MEDIA_CLOSED;
+        osal_irq_restore(key);
+        return false;
+    }
+    media.phase=MEDIA_POSTING;
+    prepare_reply_locked(r->conn,r->request_id,body,length);
+    osal_irq_restore(key);
+    errcode_t rc=post_reply();
+    key=osal_irq_lock();
+    posted_locked(rc);
+    media.reply_rc=rc;
+    if (!rc) {
+        ++media.posted;
+        if (executed)++media.posted_ok;
+    }
+    bool ok=!rc && media.phase==MEDIA_POSTING && media_current_locked(r->generation,r->conn);
+    if (!ok)++media.failed;
+    media.phase=ok && !close?MEDIA_ARMED:MEDIA_CLOSED;
+    osal_irq_restore(key);
+    return ok;
+}
+
+bool hi3372_control_media_take(uint32_t gen,uint16_t conn,hi3372_media_request *out)
+{
+    if (!out || osal_in_interrupt())return false;
+    uint64_t now=uapi_tcxo_get_us();
+    unsigned key=osal_irq_lock();
+    if (media.phase!=MEDIA_QUEUED || control.busy || !media_current_locked(gen,conn)) {
+        osal_irq_restore(key);
+        return false;
+    }
+    if (!media_timely_locked(now)) {
+        (void)media_post_and_unlock(key,false,false);
+        return false;
+    }
+    *out=media.slot;
+    ++media.taken;
+    media.phase=MEDIA_OWNED;
+    osal_irq_restore(key);
+    return true;
+}
+
+bool hi3372_control_media_finish(const hi3372_media_request *r,bool action_ok)
+{
+    if (!r || osal_in_interrupt())return false;
+    uint64_t now=uapi_tcxo_get_us();
+    unsigned key=osal_irq_lock();
+    if (media.phase!=MEDIA_OWNED || r->token!=media.slot.token ||
+        r->method!=media.slot.method || r->request_id!=media.slot.request_id ||
+        r->length!=media.slot.length || memcmp(r->body,media.slot.body,r->length) ||
+        !media_current_locked(r->generation,r->conn)) {
+        osal_irq_restore(key);
+        return false;
+    }
+    ++media.actions;
+    if (action_ok)++media.action_ok;
+    bool timely=media_timely_locked(now);
+    bool posted=media_post_and_unlock(key,action_ok && timely,!timely);
+    return timely && posted;
+}
+
+bool hi3372_control_media_cancel(uint32_t gen,uint16_t conn)
+{
+    if (osal_in_interrupt())return false;
+    unsigned key=osal_irq_lock();
+    if (media.phase==MEDIA_OFF || media.phase==MEDIA_CLOSED || !media_current_locked(gen,conn)) {
+        osal_irq_restore(key);
+        return false;
+    }
+    if (media.phase==MEDIA_QUEUED || media.phase==MEDIA_OWNED) {
+        ++media.cancelled;
+        return media_post_and_unlock(key,false,true);
+    }
+    bool idle=media.phase==MEDIA_ARMED && !control.busy;
+    media.phase=MEDIA_CLOSED;
+    osal_irq_restore(key);
+    return idle;
+}
+#endif
+
 static void control_method(uint8_t server,uint16_t conn,const native_control_request *request)
 {
+#ifdef HI3372_NATIVE_MEDIA
+    uint64_t now=osal_in_interrupt()?0:uapi_tcxo_get_us();
+#endif
     unsigned key=osal_irq_lock();
     ++control.requests;
     if (osal_in_interrupt() || control.busy || !control_bound_locked(server,conn)) {
@@ -282,13 +487,19 @@ static void control_method(uint8_t server,uint16_t conn,const native_control_req
         osal_irq_restore(key);
         return;
     }
+#ifdef HI3372_NATIVE_MEDIA
+    if (media_intercept_locked(conn,request,now)) {
+        osal_irq_restore(key);
+        return;
+    }
+#endif
     control.busy=1;
     uint32_t generation=state.generation;
     osal_irq_restore(key);
 
     uint8_t body[6]={0};
     size_t length;
-    bool valid=control_reply(request,body,&length);
+    bool valid=control_reply(request->value,request->length,false,body,&length);
     key=osal_irq_lock();
     if (!valid || state.generation!=generation || !control_bound_locked(server,conn)) {
         if (valid)++control.denied;
@@ -297,22 +508,12 @@ static void control_method(uint8_t server,uint16_t conn,const native_control_req
         osal_irq_restore(key);
         return;
     }
-    control.generation=generation;
-    control.connection=conn;
-    control.request=request->request;
-    control.reply_length=(uint8_t)length;
-    memcpy(control.reply,body,sizeof(body));
-    control.reply_rc=UINT32_MAX;
+    prepare_reply_locked(conn,request->request,body,length);
     osal_irq_restore(key);
 
-    /* Same BTS task. Native ssaps_send_method_response copies the body
-     * (+0xaa) before posting to SAPI (+0xf8). Never use an SSF device ID. */
-    const native_control_response response={request->request,(uint16_t)length,body};
-    errcode_t rc=ssaps_send_method_response(server,conn,&response);
+    errcode_t rc=post_reply();
     key=osal_irq_lock();
-    control.reply_rc=rc;
-    if (!rc)++control.replies;
-    control.busy=0;
+    posted_locked(rc);
     osal_irq_restore(key);
 }
 
@@ -332,6 +533,12 @@ static bool control_start(void)
     ap_read.size=sizeof(ap_read);
     ap_read.connection=ap_read.add_rc[0]=ap_read.add_rc[1]=
         ap_read.reply_rc[0]=ap_read.reply_rc[1]=UINT32_MAX;
+#ifdef HI3372_NATIVE_MEDIA
+    media.magic=0x434d4350;
+    media.version=1;
+    media.size=sizeof(media);
+    media.reply_rc=UINT32_MAX;
+#endif
     sle_uuid_t service;
     uuid_setu2(&service,0x0605);
     control.callbacks_rc=ssaps_register_multi_callbacks(state.server,&service,&lifecycle);
@@ -387,12 +594,12 @@ bool hi3372_source_identity_start(void)
     state.register_rc=state.callbacks_rc=state.add_rc=state.name_rc=state.instance_rc=
         state.start_rc=state.start_status=state.remove_rc=UINT32_MAX;
     sle_uuid_t owner={.len=16,.uuid={0x33,0x72,0x50,0x43,0x4d,0x2d,0x53,0x53,0x41,0x50,1,0,0,0,0,2}};
-    sle_uuid_t media;
-    uuid_setu2(&media,0x0614);
+    sle_uuid_t identity_uuid;
+    uuid_setu2(&identity_uuid,0x0614);
     state.register_rc=ssaps_register_server(&owner,&state.server);
     if (!state.register_rc) {
-        state.callbacks_rc=ssaps_register_multi_callbacks(state.server,&media,&callbacks);
-        if (!state.callbacks_rc) state.add_rc=ssaps_add_service_sync(state.server,&media,true,&state.service);
+        state.callbacks_rc=ssaps_register_multi_callbacks(state.server,&identity_uuid,&callbacks);
+        if (!state.callbacks_rc) state.add_rc=ssaps_add_service_sync(state.server,&identity_uuid,true,&state.service);
         if (!state.add_rc && state.service) {
             state.name_rc=add_property(0x1063,source_name,sizeof(source_name)-1,&state.name);
             if (!state.name_rc) state.instance_rc=add_property(0x106f,&source_instance,1,&state.instance);
@@ -431,15 +638,21 @@ void hi3372_source_identity_up_locked(uint32_t generation,uint16_t conn)
 }
 
 void hi3372_source_identity_down_locked(void)
-{ state.active=0; }
+{
+    state.active=0;
+#ifdef HI3372_NATIVE_MEDIA
+    if (media.phase==MEDIA_QUEUED || media.phase==MEDIA_OWNED)++media.cancelled;
+    media.phase=MEDIA_CLOSED;
+#endif
+}
 
 uint8_t hi3372_source_identity_observed(uint32_t generation,uint16_t conn)
 {
     unsigned key=osal_irq_lock();
-    uint8_t media=state.active && state.generation==generation && state.connection==conn &&
+    uint8_t instance=state.active && state.generation==generation && state.connection==conn &&
         state.instance_reads==1 && state.last_read==state.instance && !state.invalid ? state.media : 0;
     osal_irq_restore(key);
-    return media;
+    return instance;
 }
 
 void hi3372_source_identity_wait(void)

@@ -1326,6 +1326,19 @@ bool hi3372_peer_iso_paths_current(uint32_t generation,uint16_t conn,uint8_t set
 }
 #endif
 
+#ifdef HI3372_NATIVE_MEDIA
+/* Only the serialized application task owns setup/remove. Never return a
+ * copy that could outlive the actual member and both completed paths. */
+const struct hi3372_pcm_path *hi3372_peer_iso_borrow(uint32_t gen,uint16_t conn,
+    uint8_t set,uint8_t slot,uint16_t member,enum hi3372_pcm_direction direction)
+{
+    uint16_t current;
+    if ((direction!=HI3372_PCM_TX && direction!=HI3372_PCM_RX) ||
+        !hi3372_peer_iso_paths_current(gen,conn,set,slot,&current) || current!=member)return NULL;
+    return &host_path[direction];
+}
+#endif
+
 bool hi3372_peer_iso_paths_close(uint32_t generation,uint16_t conn)
 {
     if(!generation || paths.generation!=generation || paths.conn!=conn || paths.retired)return false;

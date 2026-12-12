@@ -29,6 +29,8 @@ bool hi3372_pcm_sdu_bind(const struct hi3372_pcm_sdu_binding *binding,
  * Retire only after the Controller/Host have quiesced the old member and its
  * queued events. Retire refuses while an offer still borrows the buffer. */
 bool hi3372_pcm_sdu_stop(uint32_t generation);
+/* Local callback quiescence only. This does not prove path retirement. */
+bool hi3372_pcm_sdu_idle(uint32_t generation);
 bool hi3372_pcm_sdu_retired(uint32_t generation);
 bool hi3372_pcm_sdu_counts(uint32_t generation, struct hi3372_pcm_sdu_counts *out);
 

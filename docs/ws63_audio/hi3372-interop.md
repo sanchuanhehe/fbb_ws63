@@ -2505,3 +2505,18 @@ SDK 构建通过，尚无这两个新增读取阶段的板端结果。
   返回 0x0c，未知 AP 返回 0x04。不能把 `hi3372_peer_run_open` 中的路径
   建立直接当作 START。接下来须将原生方法请求在有效期内复制给同一应用任务，
   实际绑定 0xa4 接收路径后才回复，音源还需对端真实 START 响应。
+
+### 2026-12-13 双向媒体候选，尚待独立实板结果
+
+基于 0fe76dbe4 的同一原厂成员和已鉴权方法，新增 `--native-media`。
+保持 0x2811、成员创建、实时父 CRC 和 0x280d/0x280e 所有者。实链标识复查到
+组、槽和成员句柄，不能用 SSF 设备编号替换原厂连接号。首个反向 START 的
+原始方法和请求号只保存在一个有界槽。ICB 立即拒绝错误成员、分片、时间戳、
+状态和长度。接收视图只借用至回调返回。STOP 等待回调、尾帧和本地额度，
+实际撤销、成员 DOWN 及最终 RELEASE 仍单独验收。未确认逐包 ACK。
+
+证据根目录为 artifacts/ws63-audio/hi3372-native-media-20261213。
+build-fangge.sh、fangge/manifest.json 对应 ELF 5de888cd…，签名
+40540d94e2350bdb0084404d8cc3ae05135926c02905dbfb4a4c64aefc303c6b。
+guards.log 的 11 个组合场景使用真实 C owner、ICB wrapper、逐字节校验和消费，
+对端、时钟、传输、成员查询和 credit 使用夹具，另见 paths.log。无线上封装结论。

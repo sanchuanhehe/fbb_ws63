@@ -88,6 +88,11 @@ bool hi3372_local_accept(uint32_t gen,uint16_t conn,uint8_t local_ap,uint8_t rem
 static audio_result admit(void *user,const audio_as_channel_request *work)
 {
     (void)user;
+#ifdef HI3372_NATIVE_MEDIA
+    if (work->generation==proof.generation && proof.associated==BOTH &&
+        ((work->opcode==AUDIO_AS_START && work->mask==LOCAL_SINK) ||
+         (work->opcode==AUDIO_AS_STOP && work->mask && work->mask<=BOTH)))return AUDIO_OK;
+#endif
     if (work->generation!=proof.generation || work->mask!=BOTH ||
         (work->opcode!=AUDIO_AS_OPEN && work->opcode!=AUDIO_AS_RELEASE))return AUDIO_E_STATE;
     return AUDIO_OK;
@@ -168,6 +173,9 @@ bool hi3372_local_associate(uint32_t gen,uint16_t conn)
     const uint8_t open[]={AUDIO_AS_OPEN,2,LOCAL_SOURCE,LOCAL_SINK};
     if (!local_channel(open,sizeof(open)))return false;
     proof.associated=session.owner.associated;
+#ifdef HI3372_NATIVE_MEDIA
+    if (audio_as_owner_media_backend(&session.owner,gen,1)!=AUDIO_OK)return false;
+#endif
     return proof.associated==BOTH;
 }
 
@@ -179,6 +187,9 @@ bool hi3372_local_release(uint32_t gen,uint16_t conn)
         proof.published!=BOTH || proof.retired || session.owner.streaming)return false;
     const uint8_t release[]={AUDIO_AS_RELEASE,2,LOCAL_SOURCE,1,LOCAL_SINK,1};
     if (proof.associated && !local_channel(release,sizeof(release)))return false;
+#ifdef HI3372_NATIVE_MEDIA
+    if (!hi3372_local_quiet(gen,conn))return false;
+#endif
     if (audio_as_owner_close(&session.owner)!=AUDIO_OK)return false;
     unsigned key=osal_irq_lock();
     proof.published=0;
@@ -186,3 +197,258 @@ bool hi3372_local_release(uint32_t gen,uint16_t conn)
     osal_irq_restore(key);
     return true;
 }
+
+#ifdef HI3372_NATIVE_MEDIA
+#include "pcm_media.h"
+#include "pcm_media_native.h"
+#include "audio_pcm_pattern.h"
+#include "audio_receive_cache_profile.h"
+#include "driver/tcxo.h"
+
+/* One-shot, encrypted interoperability window. Local times only. DLI PSNs
+ * and ramp indices are stored separately. The bitmap does not drive playout. */
+enum { PERIOD_US=10000, FRAMES=300, PCM_SIZE=320, WORDS=(FRAMES+31)/32 };
+static struct {
+    uint32_t magic,version,size,generation,conn,member;
+    uint64_t source_begin,first_generated,last_generated,source_end,first_callback,last_consume;
+    uint32_t linked,bound,reply,streaming,generated,accepted,expired,no_credit,sdk_reject,last_sdk;
+    uint32_t callbacks,valid,invalid,repeat,full,late,consumed,zeros,cancelled,peak_late_us;
+    uint32_t initial_credit,stop_credit,final_credit,stopped,retired,fault;
+    uint32_t tx[WORDS],rx[WORDS],sink[WORDS];
+    uint16_t dli[FRAMES];
+    struct hi3372_pcm_sdu_counts counts;
+} stats __asm__("hi3372_media_record") __attribute__((used));
+typedef struct { uint32_t state,index; uint8_t pcm[PCM_SIZE]; } sink_slot;
+static struct {
+    sink_slot slot[AUDIO_RX_SLOTS];
+    uint32_t next,high;
+    uint64_t due;
+    uint8_t tx[PCM_SIZE],output[PCM_SIZE];
+} endpoint;
+
+static bool current(uint32_t gen,uint16_t conn)
+{
+    unsigned k=osal_irq_lock();
+    bool ok=parent_locked(gen,conn) && proof.associated==BOTH && !proof.failed;
+    osal_irq_restore(k);
+    return ok;
+}
+
+static hi3372_pcm_config_route route(uint8_t ap)
+{
+    return (hi3372_pcm_config_route){&session.owner,proof.generation,(uint16_t)proof.conn,
+        proof.method,proof.member,ap};
+}
+
+static bool mark(uint32_t *map,uint32_t i)
+{
+    uint32_t bit=1u<<(i%32u);
+    if(map[i/32u]&bit)return false;
+    map[i/32u]|=bit;
+    return true;
+}
+
+/* The SDK's serialized HCI task lends the view. Reserve/publish under IRQ
+ * lock, copy and verify outside it. A late publication cannot move the axis. */
+static bool receive_pcm(uint32_t gen,uint16_t psn,const uint8_t *pcm,uint16_t n)
+{
+    if(osal_in_interrupt() || gen!=stats.generation || !current(gen,(uint16_t)stats.conn))return false;
+    uint64_t now=uapi_tcxo_get_us();
+    uint32_t i;
+    ++stats.callbacks;
+    if(!now || n!=PCM_SIZE ||
+       audio_pcm_ramp_identify(&session.owner.ap[1].format,0x8002u,pcm,n,&i)!=AUDIO_OK ||
+       i>=FRAMES) { ++stats.invalid;return false; }
+    unsigned k=osal_irq_lock();
+    if(!mark(stats.rx,i)) { ++stats.repeat;osal_irq_restore(k);return false; }
+    ++stats.valid;
+    stats.dli[i]=psn;
+    if(!stats.first_callback) {
+        stats.first_callback=now;
+        endpoint.next=endpoint.high=i;
+        endpoint.due=now+AUDIO_RECEIVE_CACHE_US;
+    }
+    if(i>endpoint.high)endpoint.high=i;
+    sink_slot *slot=&endpoint.slot[i%AUDIO_RX_SLOTS];
+    if(i<endpoint.next) { ++stats.late;osal_irq_restore(k);return false; }
+    if(slot->state || i-endpoint.next>=AUDIO_RX_SLOTS) {
+        ++stats.full;osal_irq_restore(k);return false;
+    }
+    slot->state=1;
+    osal_irq_restore(k);
+    memcpy(slot->pcm,pcm,PCM_SIZE);
+    k=osal_irq_lock();
+    bool valid=i>=endpoint.next && parent_locked(gen,(uint16_t)stats.conn);
+    slot->index=i;
+    slot->state=valid?2:0;
+    if(!valid)++stats.cancelled;
+    osal_irq_restore(k);
+    return valid;
+}
+
+/* One absolute interval per decision. Never play expired data to catch up.
+ * Drain stops at the highest real callback, without manufacturing tail loss. */
+static bool consume(uint64_t now,bool draining)
+{
+    unsigned k=osal_irq_lock();
+    uint32_t i=endpoint.next;
+    if(!endpoint.due || i>=FRAMES || (draining && i>endpoint.high)) {
+        osal_irq_restore(k);return false;
+    }
+    if(now<endpoint.due) { osal_irq_restore(k);return true; }
+    uint64_t lag=now-endpoint.due;
+    endpoint.next++;
+    endpoint.due+=PERIOD_US;
+    sink_slot *s=&endpoint.slot[i%AUDIO_RX_SLOTS];
+    bool present=s->state==2 && s->index==i;
+    osal_irq_restore(k);
+    if(lag>stats.peak_late_us)stats.peak_late_us=(uint32_t)lag;
+    if(present && lag<PERIOD_US) {
+        memcpy(endpoint.output,s->pcm,PCM_SIZE);
+        uint32_t frame;
+        if(audio_pcm_ramp_identify(&session.owner.ap[1].format,0x8002u,endpoint.output,
+            PCM_SIZE,&frame)==AUDIO_OK && i==frame && mark(stats.sink,i))++stats.consumed;
+        else ++stats.invalid;
+    } else {
+        memset(endpoint.output,0,PCM_SIZE);
+        ++stats.zeros;
+    }
+    stats.last_consume=uapi_tcxo_get_us();
+    if(present) {
+        k=osal_irq_lock();
+        if(lag>=PERIOD_US)++stats.late;
+        s->state=0;
+        osal_irq_restore(k);
+    }
+    return true;
+}
+
+bool hi3372_local_source_started(uint32_t gen,uint16_t conn)
+{
+    if(osal_in_interrupt() || !current(gen,conn) || stats.generation ||
+       !hi3372_peer_iso_borrow(gen,conn,proof.set,proof.slot,proof.member,HI3372_PCM_TX) ||
+       audio_as_owner_source_started(&session.owner,gen)!=AUDIO_OK)return false;
+    stats.magic=0x4d414350;
+    stats.version=1;stats.size=sizeof(stats);
+    stats.generation=gen;stats.conn=conn;stats.member=proof.member;
+    stats.linked=1;
+    stats.initial_credit=gle_tx_icb_data_num_get();
+    return true;
+}
+
+static bool accept_sink(uint32_t gen,uint16_t conn)
+{
+    hi3372_media_request req;
+    uint64_t begin=uapi_tcxo_get_us();
+    for(unsigned wait=0;wait<2000 && current(gen,conn);++wait) {
+        if(!begin || uapi_tcxo_get_us()-begin>=2000000)break;
+        if(!hi3372_control_media_take(gen,conn,&req)) { osal_msleep(1);continue; }
+        const struct hi3372_pcm_path *rx=hi3372_peer_iso_borrow(gen,conn,proof.set,proof.slot,
+            proof.member,HI3372_PCM_RX);
+        const uint8_t start[]={AUDIO_AS_START,1,LOCAL_SINK};
+        if(!rx || req.method!=proof.method || req.length!=sizeof(start) ||
+           memcmp(req.body,start,sizeof(start)) || !local_method(req.body,req.length) ||
+           audio_as_owner_channel_take(&session.owner,gen,&session.work)!=AUDIO_OK) {
+            (void)hi3372_control_media_finish(&req,false);
+            return false;
+        }
+        hi3372_pcm_config_route r=route(LOCAL_SINK);
+        audio_result rc=hi3372_pcm_media_sink_start(&r,gen,session.work.epoch,
+            current(gen,conn),rx,receive_pcm);
+        stats.bound=rc==AUDIO_OK;
+        bool sent=hi3372_control_media_finish(&req,stats.bound!=0);
+        stats.reply=sent && stats.bound;
+        if(!sent && stats.bound) {
+            (void)hi3372_pcm_sdu_stop(gen);
+            rc=AUDIO_E_RESOURCE;
+        }
+        return audio_as_owner_channel_finish(&session.owner,gen,session.work.epoch,rc)==AUDIO_OK &&
+            stats.reply && session.owner.streaming==BOTH;
+    }
+    return false;
+}
+
+bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
+{
+    if(osal_in_interrupt() || !stats.linked || !accept_sink(gen,conn))return false;
+    stats.streaming=session.owner.streaming;
+    const struct hi3372_pcm_path *tx=hi3372_peer_iso_borrow(gen,conn,proof.set,proof.slot,
+        proof.member,HI3372_PCM_TX);
+    hi3372_pcm_config_route r=route(LOCAL_SOURCE);
+    uint64_t base=uapi_tcxo_get_us();
+    if(!tx || !base)return false;
+    stats.source_begin=base;
+    unsigned i=0;
+    for(unsigned poll=0;poll<6000 && current(gen,conn);++poll) {
+        uint64_t now=uapi_tcxo_get_us();
+        if(now<base)break;
+        (void)consume(now,false);
+        if(now-base>=FRAMES*PERIOD_US) {
+            stats.expired+=FRAMES-i;
+            stats.source_end=now;
+            return true;
+        }
+        uint32_t index=(uint32_t)((now-base)/PERIOD_US);
+        if(index>=i) {
+            stats.expired+=index-i;
+            i=index+1;
+            if(audio_pcm_generate_frame(&session.owner.ap[0].format,AUDIO_PCM_RAMP,0,
+                0x1001u+index*160u,endpoint.tx,PCM_SIZE)!=AUDIO_OK)break;
+            uint64_t generated=uapi_tcxo_get_us();
+            if(!stats.generated++)stats.first_generated=generated;
+            stats.last_generated=generated;
+            if(generated-base>=i*PERIOD_US) { ++stats.expired;continue; }
+            struct hi3372_pcm_tx_receipt ack=hi3372_pcm_media_submit(&r,gen,current(gen,conn),
+                tx,(uint16_t)index,endpoint.tx,PCM_SIZE);
+            if(ack.accepted) {
+                ++stats.accepted;
+                (void)mark(stats.tx,index);
+            } else if(ack.admission==AUDIO_E_NO_CREDIT)++stats.no_credit;
+            else {
+                ++stats.sdk_reject;
+                stats.last_sdk=ack.admission==AUDIO_OK?ack.sdk_status:(uint32_t)ack.admission;
+                break;
+            }
+        }
+        osal_msleep(1);
+    }
+    stats.source_end=uapi_tcxo_get_us();
+    return false;
+}
+
+bool hi3372_local_stop(uint32_t gen,uint16_t conn)
+{
+    if(osal_in_interrupt() || !current(gen,conn))return false;
+    if(stats.bound && !hi3372_pcm_sdu_stop(gen))return false;
+    uint8_t mask=session.owner.streaming;
+    uint8_t stop[]={AUDIO_AS_STOP,mask==BOTH?2:1,LOCAL_SOURCE,LOCAL_SINK};
+    if(mask && (!local_method(stop,mask==BOTH?4:3) ||
+        audio_as_owner_channel_take(&session.owner,gen,&session.work)!=AUDIO_OK ||
+        session.work.mask!=mask))return false;
+    uint64_t begin=uapi_tcxo_get_us();
+    for(unsigned wait=0;begin && wait<2000 && current(gen,conn);++wait) {
+        uint64_t now=uapi_tcxo_get_us();
+        if(now-begin>=2000000)break;
+        stats.stop_credit=gle_tx_icb_data_num_get();
+        if((!stats.bound || hi3372_pcm_sdu_idle(gen)) && !consume(now,true) &&
+           stats.stop_credit==stats.initial_credit) {
+            if(mask && audio_as_owner_channel_finish(&session.owner,gen,session.work.epoch,AUDIO_OK)!=AUDIO_OK)
+                return false;
+            stats.stopped=1;
+            return audio_as_owner_media_backend(&session.owner,gen,0)==AUDIO_OK;
+        }
+        osal_msleep(1);
+    }
+    stats.fault=1;
+    return false;
+}
+
+bool hi3372_local_quiet(uint32_t gen,uint16_t conn)
+{
+    if(stats.linked && (gen!=stats.generation || conn!=stats.conn || !stats.stopped))return false;
+    if(stats.bound && (!hi3372_pcm_sdu_counts(gen,&stats.counts) || !hi3372_pcm_sdu_retired(gen)))return false;
+    stats.final_credit=gle_tx_icb_data_num_get();
+    stats.retired=stats.linked;
+    return true;
+}
+#endif
