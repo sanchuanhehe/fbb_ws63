@@ -180,6 +180,8 @@ void em_free_gle_rx_desc(uint8_t);
 static unsigned parsed;
 #ifdef WS63_AUDIO_QUERY_MEDIA
 static int content_mode;
+static unsigned length_calls;
+static int model_query;
 #endif
 void native_evt_task_gle_iob_process_rx_desc_isr(void *e,uint8_t index,uint16_t count)
 {
@@ -187,6 +189,10 @@ void native_evt_task_gle_iob_process_rx_desc_isr(void *e,uint8_t index,uint16_t 
 #ifdef WS63_AUDIO_QUERY_MEDIA
     /* The native parser is a fixture. Exercise the real two ISR boundaries
      * including a child that disappears between them. */
+    if(model_query) {
+        unsigned before=length_calls;
+        assert(ws63_query_iob_rx_length(3,index)==length && length_calls==before+1);
+    }
     if(content_mode) {
         present=content_mode==1;
         evt_task_gle_iob_process_rx_content_isr(e,index,content_mode==3?8:count);
@@ -197,7 +203,14 @@ void native_evt_task_gle_iob_process_rx_desc_isr(void *e,uint8_t index,uint16_t 
     em_free_gle_rx_desc(index);
 }
 uint16_t em_get_rx_buff_offset(uint8_t i) { assert(i<6); return rx_offset; }
-uint16_t evt_task_gle_get_rx_length(uint16_t h,uint8_t i) { assert((h==3 || h==4) && i<6); return length; }
+uint16_t evt_task_gle_get_rx_length(uint16_t h,uint8_t i)
+{
+    assert((h==3 || h==4) && i<6);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    ++length_calls;
+#endif
+    return length;
+}
 void em_free_gle_rx_desc(uint8_t i)
 {
     ws63_native_stats s;ws63_native_iob_stats(&s);freed_queue=s.queued;freed_released=s.released;
@@ -573,19 +586,27 @@ int main(void)
     assert(boundary.cookie!=old_cookie && !boundary.valid);
     length=320;
     static const uint16_t sizes[]={0,3,4,324,327};
+    /* No query for one descriptor. Model 0 -> 0, 4 -> 0,
+     * 324 -> 320 and 327 -> 323. No cryptography runs in this test. */
+    static const uint16_t returned[]={0,0,0,320,323};
     unsigned ncallbacks=callbacks,nfreed=freed;
     for(unsigned i=0;i<5;i++) {
         fill();
         frame_pd[26]=(uint8_t)((sizes[i]<<5)|31u);
         frame_pd[27]=(uint8_t)(sizes[i]>>3);
         content_mode=i==3?1:i==4?2:0;
+        model_query=i!=1;length=returned[i];
         in_irq=1;evt_task_gle_iob_process_rx_desc_isr(env,0,7);in_irq=0;
     }
+    length=320;model_query=0;
     assert(freed==nfreed+5 && callbacks==ncallbacks);
     assert(ws63_native_iob_rx_boundary_read(3,11,&boundary)==AUDIO_OK);
     assert(boundary.valid==5 && boundary.zero==1 && boundary.shorter==1 && boundary.four==1 &&
            boundary.larger==2 && boundary.first_length==324 && boundary.first_event==7 &&
            boundary.forwarded==1 && boundary.unowned==1 && boundary.no_content==3 && !boundary.ambiguous);
+    assert(boundary.queried==4 && boundary.returned_zero==2 && boundary.unchanged==1 &&
+           boundary.minus_four==3 && !boundary.other && !boundary.first_raw && !boundary.first_returned &&
+           boundary.first_query_event==7 && boundary.first_nonzero==320 && boundary.first_nonzero_event==7);
     assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==ncallbacks+1);
     fill();content_mode=3;
     in_irq=1;evt_task_gle_iob_process_rx_desc_isr(env,0,7);in_irq=0;content_mode=0;

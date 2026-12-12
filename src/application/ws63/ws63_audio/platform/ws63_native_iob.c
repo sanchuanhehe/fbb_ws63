@@ -75,8 +75,8 @@ static binding links[2];
  * inside that invocation. Never retain a descriptor or read EM on return. */
 typedef struct {
     ws63_rx_boundary counts;
-    uint16_t event;
-    uint8_t index,active,seen;
+    uint16_t event,raw;
+    uint8_t index,active,seen,queried;
 } rx_call;
 static rx_call calls[sizeof(links)/sizeof(links[0])];
 
@@ -96,7 +96,37 @@ static rx_call *rx_begin(const binding *b,uint16_t event,uint8_t index,uint16_t 
         ++s->larger;
     }
     call->event=event;call->index=index;call->seen=0;call->active=1;
+    call->raw=raw;call->queried=0;
     return call;
+}
+
+/* Only the pinned IOB parser relocation calls here. Its own zero test
+ * receives the unmodified return. Never make an extra MIC or length query. */
+uint16_t ws63_query_iob_rx_length(uint16_t handle,uint8_t index)
+{
+    uint16_t value=evt_task_gle_get_rx_length(handle,index);
+    unsigned k=osal_irq_lock();
+    for(unsigned i=0;i<sizeof(calls)/sizeof(calls[0]);++i) {
+        rx_call *call=&calls[i];
+        if(!call->active || links[i].iob!=handle)continue;
+        ws63_rx_boundary *s=&call->counts;
+        if(call->queried || call->index!=index || links[i].cookie!=s->cookie) {
+            s->ambiguous=1;
+            continue;
+        }
+        call->queried=1;
+        if(!s->queried) {
+            s->first_query_event=call->event;s->first_raw=call->raw;s->first_returned=value;
+        }
+        ++s->queried;
+        if(!value)++s->returned_zero;
+        else if(!s->first_nonzero) { s->first_nonzero=value;s->first_nonzero_event=call->event; }
+        if(value==call->raw)++s->unchanged;
+        else if((uint32_t)value+4u==call->raw)++s->minus_four;
+        else ++s->other;
+    }
+    osal_irq_restore(k);
+    return value;
 }
 
 static void rx_dispatch(void *env,uint16_t event,uint8_t index,int routed)

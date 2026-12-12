@@ -114,6 +114,14 @@ class NativeMedia(unittest.TestCase):
                                                  else b'ambiguous=1'))['boundary_accounted'])
         self.assertFalse(m.ws63(sample+sample)['boundary_accounted'])
         self.assertNotIn('boundary_accounted',m.ws63(sample[:-1]))
+        value=(b'[AUDIOPCM] RX_LENGTH version=1 result=0 generation=1 handle=1 cookie=2 queried=4 '
+               b'returned_zero=3 unchanged=1 minus_four=3 other=0 first_raw=4 first_returned=0 '
+               b'event=65535 nonzero=320 nonzero_event=0 irq=0\n')
+        self.assertTrue(m.ws63(sample+value)['length_accounted'])
+        self.assertNotIn('length_accounted',rows)
+        for old,new in ((b'cookie=2',b'cookie=3'),(b'nonzero=320',b'nonzero=0'),
+                        (b'returned_zero=3',b'returned_zero=2'),(b'minus_four=3',b'minus_four=4')):
+            self.assertFalse(m.ws63(sample+value.replace(old,new))['length_accounted'])
 
     def test_credit_cannot_supply_a_missing_callback(self):
         rows=m.ws63(b'[AUDIOPCM] STATS tx_used=0 rx_used=0 credits=2\n')

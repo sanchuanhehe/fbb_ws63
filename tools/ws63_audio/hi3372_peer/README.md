@@ -962,3 +962,6 @@ RELEASE。响应超时或仍有借用保留现场。首次匹配的 DLI 前缀�
 309 的 RX_BOUNDARY 只在媒体诊断构建退休后出现。boundary_accounted 校验单绑定
 的原始长度分桶、同步原厂解析调用与内容交接。历史无此行时不补算。事件号是 309
 本地值，长度为 RXPD 原值，forwarded 只表示进入现有接收函数。
+RX_LENGTH 与 RX_BOUNDARY 配对时，length_accounted 另核对实际查询结果、
+同一调用的分派数与 cookie。valid−queried 为未见长度查询，不能当作返回零。
+少四字节仅为数值差，不能推断 MIC 验证通过。该工具不下载 IQ 或操作 E310。

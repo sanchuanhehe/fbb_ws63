@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import build_audio
+import prepare_overlay
 from discovery_evidence import server_board,board,query_campaign,handoff_retirement
 from test_device_connect_evidence import captured_fixture
 from test_discovery_evidence import fixture as radio_fixture
@@ -34,6 +35,35 @@ def deferred_fixture():
 
 
 class DeviceServerEvidence(unittest.TestCase):
+    def test_length_call_is_scoped_to_one_native_iob_relocation(self):
+        data=('RELOCATION RECORDS FOR [.text.evt_task_gle_iob_process_rx_desc_isr]:\n'
+              '00000128 R_RISCV_CALL evt_task_gle_get_rx_length\n')
+        self.assertEqual(prepare_overlay.iob_length_relocation(data)['offset'],0x128)
+        for bad in (data+data,data.replace('iob','acb'),data.replace('128','124'),
+                    data.replace('CALL','RELAX'),data.replace('evt_task_gle_get_rx_length','ws63_query_iob_rx_length')):
+            with self.assertRaises(ValueError):
+                prepare_overlay.iob_length_relocation(bad)
+
+    def test_length_link_requires_real_call_zero_test_and_content_tail(self):
+        asm='''00001000 <native_evt_task_gle_iob_process_rx_desc_isr>:
+ 1114: cad360ef jal ra,2000 <ws63_query_iob_rx_length>
+ 1118: f00509e3 beqz a0,102a <native_evt_task_gle_iob_process_rx_desc_isr+0x2a>
+ 111c: 866e mv a2,s11
+ 111e: 85ea mv a1,s10
+ 1120: 855e mv a0,s7
+ 1122: 80d0 pop {ra,s0-s11},64
+ 1124: 9933706f j 3000 <evt_task_gle_iob_process_rx_content_isr>
+00002000 <ws63_query_iob_rx_length>:
+ 2000: 000000ef jal ra,4000 <evt_task_gle_get_rx_length>
+00003000 <evt_task_gle_iob_process_rx_content_isr>:
+00004000 <evt_task_gle_get_rx_length>:
+'''
+        nm='00002000 00000004 T ws63_query_iob_rx_length\n'
+        self.assertTrue(build_audio.query_rx_length_link(asm,nm))
+        for bad in (asm.replace('beqz','bnez'),asm.replace('ra,2000','ra,12000'),
+                    asm.replace('j 3000','j 3004'),asm.replace('2000:','2004:')):
+            self.assertFalse(build_audio.query_rx_length_link(bad,nm))
+
     def test_vendor_install_requires_the_frozen_secure_query(self):
         query = ('--control-node 2 --service-db --service-properties --service-config --service-channel '
                  '--pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 '

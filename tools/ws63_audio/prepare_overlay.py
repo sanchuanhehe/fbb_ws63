@@ -209,9 +209,18 @@ def initial_map_relocation_contract(text,target='memcmp'):
 
 def vendor_b0_copy_relocation(text, target='em_wr'):
     """Rebind the ACB programmer's single EM copy in the isolated fixture."""
-    allowed = ('em_wr', 'ws63_vendor_b0_copy_to_em')
+    return _single_call(text, target, ('em_wr', 'ws63_vendor_b0_copy_to_em'),
+                        'evt_task_gle_acb_prog_llcp', 0xcc)
+
+
+def iob_length_relocation(text, target='evt_task_gle_get_rx_length'):
+    return _single_call(text, target, ('evt_task_gle_get_rx_length', 'ws63_query_iob_rx_length'),
+                        'evt_task_gle_iob_process_rx_desc_isr', 0x128)
+
+
+def _single_call(text, target, allowed, caller, offset):
     if target not in allowed:
-        raise ValueError('invalid B0 send copy target')
+        raise ValueError('invalid call target in ' + caller)
     section = None
     found = []
     for line in text.splitlines():
@@ -221,9 +230,9 @@ def vendor_b0_copy_relocation(text, target='em_wr'):
         fields = line.split()
         if len(fields) == 3 and fields[2] in allowed:
             found.append((section, fields[0], fields[1], fields[2]))
-    if found != [('.text.evt_task_gle_acb_prog_llcp', '000000cc', 'R_RISCV_CALL', target)]:
-        raise ValueError('B0 send copy relocation changed: ' + repr(found))
-    return dict(section=found[0][0], offset=0xcc, relocation=found[0][2], target=target)
+    if found != [('.text.'+caller, f'{offset:08x}', 'R_RISCV_CALL', target)]:
+        raise ValueError(caller + ' relocation changed: ' + repr(found))
+    return dict(section=found[0][0], offset=offset, relocation=found[0][2], target=target)
 
 
 CANCEL_SOURCE_RELOCATIONS = {
@@ -298,7 +307,9 @@ def prepare_eeq_push(archive,out):
     subprocess.run([TOOL/'riscv32-linux-musl-ar','r',archive,obj],check=True)
     return dict(version=1,RAM_only=True,sites=sites,ROM_delegate='0x139104; unchanged three arguments,one original call')
 
-def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False,cancel_source=False,tx_mcs=False,period_cost=False,acb_timeout=False,*,vendor_b0_tx_length=False):
+def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,rx_event_observation=False,cancel_source=False,tx_mcs=False,period_cost=False,acb_timeout=False,*,vendor_b0_tx_length=False,query_media=False):
+    if type(query_media) is not bool or query_media and not (standard_llcp and native_config and parent_crypto):
+        raise ValueError('Query media length observation requires protected native LLCP')
     if vendor_b0_tx_length and not (standard_llcp and native_config):
         raise ValueError('B0 send length copy requires the native LLCP programmer')
     if type(acb_timeout) is not bool or acb_timeout and not (standard_llcp and native_config):
@@ -390,6 +401,17 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
             selected = vendor_b0_copy_relocation(after, 'ws63_vendor_b0_copy_to_em')
             (out/'vendor-b0-send-copy.json').write_text(json.dumps(dict(original=original, selected=selected),
                                                                  indent=2) + '\n')
+        if query_media and name=='evt_task_gle_iob.c.obj':
+            # Only this member's parser call. The adapter's own length check
+            # and all other protocols still resolve the original symbol.
+            before=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-r',obj],text=True)
+            original=iob_length_relocation(before)
+            subprocess.run([TOOL/'riscv32-linux-musl-objcopy',
+                '--redefine-sym=evt_task_gle_get_rx_length=ws63_query_iob_rx_length',obj],check=True)
+            after=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-r',obj],text=True)
+            selected=iob_length_relocation(after,'ws63_query_iob_rx_length')
+            (out/'query-rx-length.json').write_text(json.dumps(dict(original=original,selected=selected),
+                                                              indent=2)+'\n')
         if standard_llcp and name=='lm_gle_acb_srv_map.c.obj':
             # Rebind only this archive member's single request comparison.
             # No global memcmp replacement, code-byte patch or changed filter.
@@ -427,6 +449,7 @@ def prepare(out, standard_llcp=False, native_config=False, parent_crypto=False,r
             if name!='evt_task_fsm.c.obj' or standard_llcp} if native_config else {},
         'parent_crypto_iv_alias': parent_crypto,
         'rx_event_observation':rx_event_observation,'rx_event_aliases':event_aliases,
+        'query_rx_length':query_media,
         'tx_mcs_version':int(tx_mcs),
         'acb_timeout_version':int(acb_timeout),
         'cancel_source':source_observation,

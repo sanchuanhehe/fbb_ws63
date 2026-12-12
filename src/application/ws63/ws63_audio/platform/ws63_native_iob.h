@@ -79,9 +79,12 @@ audio_result ws63_native_iob_rx_custody_read(ws63_native_rx_custody *out);
  * before the vendor MIC decision. No inference about SDU size or airtime. */
 typedef struct {
     uint32_t cookie,valid,zero,shorter,four,larger,forwarded,unowned,no_content;
+    uint32_t queried,returned_zero,unchanged,minus_four,other;
+    uint16_t first_raw,first_returned,first_query_event,first_nonzero,first_nonzero_event;
     uint16_t first_length,first_event;
     uint8_t ambiguous;
 } ws63_rx_boundary;
+uint16_t ws63_query_iob_rx_length(uint16_t handle,uint8_t index);
 audio_result ws63_native_iob_rx_boundary_read(uint16_t handle,uint32_t generation,
                                              ws63_rx_boundary *out);
 #endif

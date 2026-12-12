@@ -2646,3 +2646,30 @@ ws63_native_iob.c，服务夹具显式返回不支持。最初冲突测试向原
 `build-fangge-media-309-rx-boundary-20261213-linked`，签名 SHA-256
 `92f09c83dd049f84cdc2b535239be1be9d9002e4f223ad42a899d46383b16f70`。
 仅构建，未烧录、未开新窗口，原始媒体 FAIL 不变。
+
+#### 原厂长度函数实际返回值，软件候选
+
+在 ecd4b78f 上，仅受保护的 `--query-media` 构建对已固定哈希的 Controller
+副本中 `evt_task_gle_iob.c.obj` 的单一未定义引用做链接重定向。仅接受
+`.text.evt_task_gle_iob_process_rx_desc_isr+0x128` 的一个 R_RISCV_CALL。
+原厂归档不变，ACB、IMB 和接收层后续长度复核仍直连原函数。
+最终 ELF 中 0x346aaa 调 0x27d756，0x27d75c 调真实 0x342848 一次，
+原值返回至 0x346aae 判零，非零经 0x346aba 到内容入口。详
+`controller-overlay/query-rx-length.json`、`query-responder-link-audit.json` 和
+`linked.asm`。不额外查询 MIC，不改接收判定或释放。观测函数编译静态帧 16 B，
+两个接收包装为 48/32 B，未测整链栈峰值和时序扰动。
+
+任务退场后输出 RX_LENGTH。仅对同 cookie、代次、句柄的有效描述符，区分未查询、
+实际返回零及非零。分别记录不变、少四字节、其他差值和首个查询、非零返回的本地事件。
+差值仅表示函数结果。身份或计数不闭合时不可判为已证实。原版缺这两行，不能补推。
+当前无逐事件实际 RF 信道读回；不从 map 推算实际发射。方格仍需同一成员的 H、
+带载 TXPD/事件、完成、0xa4 入口及故障时 credit 有效快照。
+
+SDK 构建目录 `artifacts/ws63-audio/build-fangge-media-309-rx-length-20261213/`。
+ELF SHA-256 `316c038a4ba830a0daa911503be9c2f8377ab6a3717bc2c65228ce414c816827`，
+签名应用 `27312022e33808f403fb6a3228d6a61d524e364739805877d8094e78112b96e3`，
+FWPKG `eb65a37a9870e37b961bf441b25a6b6c6bdf146655b14ae850d0109785e2b749`。
+复现沿用 `hi3372-media-rx-boundary-20261213/build-length.sh` 参数和新输出名。
+同目录 host-length.log 1805/1805、peer-length.log 209/209、control-length.log 15/15。
+原生长度和分派在主机为夹具，含无查询、0→0、4→0、324→320、327→323；
+仅 SDK 验证所链接指令，未烧录。原窗口 343 项清单仍匹配，失败重放不变。

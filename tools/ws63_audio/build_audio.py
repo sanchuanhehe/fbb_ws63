@@ -657,6 +657,30 @@ def sized_function_assembly(assembly,nm):
     return '\n'.join(lines)+'\n'
 
 
+def query_rx_length_link(assembly, nm):
+    """Pinned native alias has no ELF size. Use only the call/zero-test/tail
+    sequence inside the known parser prefix, not any following data."""
+    from stack_audit import instructions
+    native='native_evt_task_gle_iob_process_rx_desc_isr'
+    gate='ws63_query_iob_rx_length'
+    content='evt_task_gle_iob_process_rx_content_isr'
+    m=re.search(r'^([0-9a-f]+) <'+native+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.M|re.S)
+    targets={name:int(a,16) for a,name in re.findall(r'^([0-9a-f]+) <(\w+)>:',assembly,re.M)
+             if name in (gate,content)}
+    if not m or len(targets)!=2:return False
+    start=int(m[1],16)
+    code=[i for i in instructions(m[2]) if start<=i[0]<=start+0x13c]
+    calls=[i for i,(_,op,arg) in enumerate(code) if op in ('jal','jal16') and
+           arg.endswith(f'{targets[gate]:x} <{gate}>') and arg.split(',')[-1]==f'{targets[gate]:x} <{gate}>']
+    if len(calls)!=1:return False
+    seq=code[calls[0]:calls[0]+7]
+    return (len(seq)==7 and seq[0][0]<=start+0x128 and
+            [op for _,op,_ in seq[1:]]==['beqz','mv','mv','mv','pop','j'] and
+            seq[1][2]==f'a0,{start+0x2a:x} <{native}+0x2a>' and
+            seq[-1][2]==f'{targets[content]:x} <{content}>' and
+            cold_control_call_witness(sized_function_assembly(assembly,nm),gate,'evt_task_gle_get_rx_length'))
+
+
 def query_peer_control_link(assembly, nm, *, media=False):
     """Only accept calls made by the authenticated query and its binding owner."""
     bounded = sized_function_assembly(assembly, nm)
@@ -1948,7 +1972,7 @@ def main():
     native_config=not a.repair_probe or a.native_config_audit
     overlay=prepare(out/'controller-overlay',standard_llcp=not a.repair_probe,native_config=native_config,
                     parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source,tx_mcs=a.pcm_tx_mcs,period_cost=a.native_period_cost,acb_timeout=a.native_acb_timeout,
-                    vendor_b0_tx_length=a.vendor_b0_tx_length)
+                    vendor_b0_tx_length=a.vendor_b0_tx_length,query_media=a.query_media)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
     component=ROOT/'src/application/ws63/ws63_audio'
     shutil.copytree(component,out/'source')
@@ -2832,6 +2856,8 @@ def main():
                     disassembly,'first_map_capture','ws63_vendor_first_guard')
                 if a.query_peer_control:
                     checks.update(query_peer_control_link(disassembly, nm, media=a.query_media))
+                    if a.query_media:
+                        checks['native_rx_length_zero_and_content']=query_rx_length_link(disassembly,nm)
             if a.vendor_b0_probe:
                 checks['isolated_vendor_b0_publisher']=(
                     cold_control_call_witness(disassembly,'query_vendor_b0','ws63_native_llcp_vendor_b0_send') and

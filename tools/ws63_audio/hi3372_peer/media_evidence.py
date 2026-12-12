@@ -121,7 +121,7 @@ def ws63(raw):
             continue
         m = re.fullmatch(rb'\[AUDIOPCM\] (END|STATS|RX_PUBLIC|SOURCE_RUN|CONSUMPTION|TX_OUTCOME|'
                          rb'RX_DELIVERY_REJECTED|FAULT_SOURCE_RUN|CORE_FAULT|CORE_FAULT_RX|TX_LEDGER|'
-                         rb'TX_STARTUP|RX_NATIVE|RX_BOUNDARY|RX_PHASE|RX_ERROR|RX_ERROR_ROW|RX_STATUS|RX_STATUS_BIN|'
+                         rb'TX_STARTUP|RX_NATIVE|RX_BOUNDARY|RX_LENGTH|RX_PHASE|RX_ERROR|RX_ERROR_ROW|RX_STATUS|RX_STATUS_BIN|'
                          rb'RX_CUSTODY|RX_PERIODIC|RX_SERVICE|REARM_RETIRED) (.*)',line.strip())
         if not m:
             continue
@@ -141,6 +141,8 @@ def ws63(raw):
     records['descriptor_suffix_inference'] = descriptor_suffix(records)
     if 'RX_BOUNDARY' in records:
         records['boundary_accounted'] = boundary_accounted(records)
+    if 'RX_LENGTH' in records:
+        records['length_accounted'] = length_accounted(records)
     return records
 
 
@@ -162,6 +164,28 @@ def boundary_accounted(rows):
                 b['forwarded']+b['unowned']+b['no_content'] and b['forwarded'] == c.get('offered') and
                 ((b['gt4'] and 4 < b['first_gt4'] <= 2047 and b['event']<=65535) or
                  (not b['gt4'] and not b['first_gt4'] and not b['event'])))
+
+
+def length_accounted(rows):
+    """The pinned native parser exits on zero, dispatches on nonzero.
+    Unqueried descriptors remain separate, even when their raw size was 0."""
+    if not boundary_accounted(rows) or len(rows.get('RX_LENGTH',[])) != 1:
+        return False
+    b,r = rows['RX_BOUNDARY'][0],rows['RX_LENGTH'][0]
+    if any(r.get(k)!=b[k] for k in ('version','result','generation','handle','cookie','irq')):
+        return False
+    if any(not 0<=r.get(k,-1)<=0xffffffff for k in
+           ('queried','returned_zero','unchanged','minus_four','other','first_returned','nonzero')):
+        return False
+    if not (0<=r.get('first_raw',-1)<=2047 and 0<=r.get('event',-1)<=65535 and
+            0<=r.get('nonzero_event',-1)<=65535 and max(r['first_returned'],r['nonzero'])<=65535):
+        return False
+    queried,zero = r['queried'],r['returned_zero']
+    return (zero<=queried<=b['valid'] and r['unchanged']+r['minus_four']+r['other']==queried and
+            queried-zero==b['forwarded']+b['unowned'] and bool(r['nonzero'])==(queried>zero) and
+            (queried>0 or not (r['first_raw'] or r['first_returned'] or r['event'])) and
+            (not r['first_returned'] or
+             (r['first_returned'],r['event'])==(r['nonzero'],r['nonzero_event'])))
 
 
 def descriptor_suffix(rows):
