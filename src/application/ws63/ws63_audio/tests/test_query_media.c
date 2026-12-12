@@ -1,0 +1,259 @@
+/* Actual incoming SSAP, AP owner, channel, secure follower and public core.
+ * Catalog, reverse transport, security and native radio are the boundaries of
+ * this model. The synthetic indication below exercises the channel owner only.
+ * It does not test vendor OPEN translation, encryption or either board. */
+#include "audio_service_catalog.h"
+#include "audio_service_properties.h"
+#include "audio_internal.h"
+#include "ws63_platform.h"
+#define main retained_session_channel_models
+#include "test_session_channel.c"
+#undef main
+
+static audio_context *core;
+static audio_result security=AUDIO_OK;
+static unsigned started,stopped,released,formal,consumed,tx_retired;
+static uint8_t remote_sink=2,expected[320];
+static uint16_t sequence;
+
+audio_result audio_service_catalog_local_method(uint16_t l,uint32_t g,uint16_t *out)
+{
+    assert(l==4 && g==1);
+    *out=17;return AUDIO_OK;
+}
+audio_result audio_service_properties_peer_sink(uint16_t l,uint32_t g,uint8_t media,
+    audio_service_sink_identity *out)
+{
+    assert(l==4 && g==1 && media==29);
+    *out=(audio_service_sink_identity){.handle=26,.group=2,.ap=remote_sink};return AUDIO_OK;
+}
+audio_result ws63_parent_crypto_ready(uint16_t acb,uint32_t generation)
+{
+    assert(!irq && !acb && generation==1);
+    return security;
+}
+audio_result ws63_parent_crypto_reserve_iob(uint16_t acb,uint32_t generation,
+    uint32_t transaction,uint32_t proposed,uint32_t *id)
+{
+    assert(!irq && !acb && generation==1 && transaction && proposed==0x123456);
+    *id=proposed;return security;
+}
+audio_result ws63_native_channel_open_secure(ws63_native_channel *c,uint32_t epoch,
+    const audio_iob_wire *wire,const ws63_iob_parent *p)
+{
+    assert(security==AUDIO_OK && p->reference.role==1);
+    audio_result r=ws63_native_channel_open(c,epoch,wire,p);
+    if(r==AUDIO_OK)c->crypto_epoch=1;
+    return r;
+}
+audio_result ws63_native_iob_translate_owned(const audio_iob_wire *wire,const ws63_iob_parent *p,
+    uint64_t at,uint32_t epoch,ws63_native_iob_start_plan *plan)
+{
+    (void)wire;(void)p;(void)at;(void)epoch;(void)plan;
+    assert(0 && "T cannot originate an OPEN proposal");return AUDIO_E_STATE;
+}
+void ws63_native_work_notify_submission(void) { assert(!irq && !parent_locks); }
+static void event(void *u,const audio_event *e)
+{
+    (void)u;assert(!irq && !parent_locks);
+    if(e->type!=AUDIO_EVENT_COMPLETE || e->result!=AUDIO_OK)return;
+    if(e->operation==AUDIO_START)++started;
+    if(e->operation==AUDIO_STOP)++stopped;
+    if(e->operation==AUDIO_RELEASE)++released;
+}
+static void received(void *u,audio_stream_handle h,const uint8_t *p,const audio_rx_info *info)
+{
+    (void)u;assert(!irq && !parent_locks && h.generation==core->generation && h.id==2);
+    assert(info->status==AUDIO_RX_VALID && info->length==sizeof(expected));
+    assert(!memcmp(p,expected,sizeof(expected)));sequence=info->sequence;++formal;
+}
+static void sink(void *u,const uint8_t *p,uint16_t n,uint16_t seq,uint64_t due,int missing)
+{
+    (void)u;assert(!irq && !parent_locks && !missing && due==now && n==sizeof(expected));
+    assert(formal==1 && seq==sequence && !memcmp(p,expected,n));++consumed;
+}
+static void completed(void *u,audio_stream_handle h,uint32_t ticket,audio_result result)
+{
+    (void)u;assert(!irq && !parent_locks && h.id==1 && ticket);
+    /* Fixture reports a failed send. Quiescence must still restore credit. */
+    assert(result==AUDIO_E_TIMEOUT);++tx_retired;
+}
+static void pump(void)
+{
+    now+=1000;
+    audio_result r=audio_service_session_channel_poll();
+    assert(r==AUDIO_OK || r==AUDIO_E_BUSY);
+    r=audio_ws63_host_poll();
+    assert(r==AUDIO_OK || r==AUDIO_E_BUSY);
+}
+
+static void configure_pair(int fail_reservation)
+{
+    audio_ssap_ops ops={.in_task=server_task,.send=server_send,.access=server_access,
+        .method=server_method,.complete=server_complete,.fault=server_fault};
+    assert(audio_ssap_init(&server,&ops)==AUDIO_OK);
+    assert(audio_ssap_open(&server,1,251,1,now/1000u)==AUDIO_OK);
+    parent=(ws63_iob_parent){.reference={.generation=1,.role=1,.interval_ticks=80,
+        .remote_tick=1000,.observed_us=now,.sequence=1},.duration_88_ticks=8,
+        .duration_92_ticks=8,.protection=0xf00,.timeout_native=200};
+    assert(audio_service_session_bind_local_source(4,1)==AUDIO_OK);
+    audio_as_sle_qos qos={.interval_us=10000,.maximum_sdu=320,.transport_ms=20,
+        .buffer_ms=60,.set_id=0,.group_id=8};
+    audio_pcm_format fmt=audio_pcm_16k(10000);
+    for(uint8_t ap=1;ap<=2;++ap) {
+        uint8_t packet[96]={AUDIO_SSAP_REQ,3,17,0,AUDIO_AS_CONFIGURE,1,ap,0,0};
+        size_t used=0;
+        assert(audio_as_encode_pcm_configuration(&fmt,&qos,ap==1?1:29,packet+9,
+            sizeof(packet)-9,&used)==AUDIO_OK);
+        packet[7]=(uint8_t)used;
+        if(ap==2 && fail_reservation)reserve_result=AUDIO_E_RESOURCE;
+        assert(audio_ssap_receive(&server,1,packet,(uint16_t)(used+9u))==AUDIO_OK);
+        assert(audio_ssap_poll(&server,now/1000u)==AUDIO_OK);
+        if(ap==1) {
+            assert(wire_responses==1 && wire_length==6 && !wire_response[5]);
+            assert(audio_service_session_bind_remote_source(4,1,29)==AUDIO_OK);
+        }
+    }
+    if(fail_reservation) {
+        assert(!response_reserved && !deferred.active && !channel.bound && peer.failed);
+        assert(wire_responses==2 && wire_length==6 && wire_response[0]==1 && wire_response[5]==12);
+        assert(audio_service_session_configured_pair(4,1,&fmt,&qos)==AUDIO_E_DATA);
+        return;
+    }
+    assert(wire_responses==1 && response_reserved==1 && deferred.active);
+    assert(audio_service_session_configured_pair(4,1,&fmt,&qos)==AUDIO_OK);
+    assert(audio_service_session_channel_bind(0,1)==AUDIO_OK);
+    assert(audio_service_session_parent_prepare(7,10000)==AUDIO_OK);
+    assert(audio_ws63_host_attach(1,0)==AUDIO_OK);
+    assert(audio_ws63_host_ready(1)==AUDIO_OK);
+    assert(audio_request(core,AUDIO_DISCOVER,NULL)==AUDIO_OK);
+    pump();pump();
+    assert(!response_sent && deferred.active && !channel.media_enabled);
+    uint8_t open[]={AUDIO_AS_OPEN,2,1,2},reply[12];uint16_t n=sizeof(reply);
+    assert(audio_service_session_method(17,0,open,sizeof(open),reply,&n)==12 && !owner.queued);
+    assert(audio_request(core,AUDIO_CONFIGURE,&fmt)==AUDIO_OK);
+    pump();pump();
+    assert(channel.media_enabled && !response_sent && deferred.active);
+    assert(audio_get_state(core)==AUDIO_CONFIGURED && !transport_calls);
+    assert(audio_request(core,AUDIO_ENABLE,NULL)==AUDIO_OK);
+    pump();
+    assert(response_sent==1 && !deferred.active && final_length==4);
+    assert(!memcmp(final_response,(const uint8_t[]){AUDIO_AS_CONFIGURE,1,2,0},4));
+    server_flush();
+    n=sizeof(reply);
+    assert(!audio_service_session_method(17,0,open,sizeof(open),reply,&n));
+    assert(n==6 && owner.queued && !reply[3] && !reply[5] && !owner.associated);
+    assert(audio_service_session_remote(AUDIO_AS_START)==AUDIO_E_STATE);
+    audio_iob_wire proposal;
+    assert(audio_ws63_pcm_proposal(owner.ap,0,0x123456,2620,&proposal)==AUDIO_OK);
+    assert(audio_service_session_channel_event(1,WS63_LLCP_RX,AUDIO_IOB_ESTABLISH,&proposal,AUDIO_OK)==AUDIO_OK);
+    pump();
+    assert(!channel.ready && !owner.associated && !transport_calls);
+    n=sizeof(reply);
+    assert(audio_service_session_method(17,0,(const uint8_t[]){3,1,2},3,reply,&n)==12);
+    observed=1;pump();
+    assert(audio_get_state(core)==AUDIO_READY && channel.ready && owner.associated==3 && !transport_calls);
+}
+
+static void start_pair(const char *mode)
+{
+    const uint8_t start[]={AUDIO_AS_START,1,2},accepted[]={AUDIO_AS_START,1,2,0};
+    if(!strcmp(mode,"first")) {
+        server_request(start,sizeof(start));pump();
+        assert(owner.streaming==2 && response_sent==2 && !transport_calls && !started);
+    }
+    assert(audio_request(core,AUDIO_START,NULL)==AUDIO_OK);
+    pump();
+    assert(!transport_calls && !channel.transmitting && !started);
+    if(!strcmp(mode,"missing")) {
+        now=core->operation_deadline;(void)audio_ws63_host_poll();
+        assert(!started && !transport_calls && audio_get_state(core)==AUDIO_FAULTED);
+        return;
+    }
+    if(strcmp(mode,"first")) {
+        pump();assert(!transport_calls);
+        server_request(start,sizeof(start));
+        assert(deferred.active && !channel.receiving && !transport_calls);
+    }
+    pump();
+    assert(!deferred.active && owner.streaming==2 && channel.receiving && !channel.transmitting);
+    assert(final_length==4 && !memcmp(final_response,accepted,4));server_flush();
+    assert(transport_calls==1 && transport_length==3 && !memcmp(transport,start,2) && transport[2]==remote_sink);
+    assert(peer.pending && !started && audio_get_state(core)==AUDIO_READY);
+    if(!strcmp(mode,"stale")) {
+        audio_service_session_complete(99,33,AUDIO_OK,0,accepted,sizeof(accepted));
+        pump();assert(!peer.done && peer.pending && !started && !channel.transmitting);
+    }
+    uint8_t response[]={AUDIO_AS_START,1,remote_sink,0};
+    if(!strcmp(mode,"reject"))response[3]=12;
+    if(!strcmp(mode,"security"))security=AUDIO_E_SECURITY;
+    if(!strcmp(mode,"late"))now=core->operation_deadline;
+    if(!strcmp(mode,"cancel"))audio_service_session_abort(AUDIO_E_CANCELLED);
+    audio_service_session_complete(1,33,AUDIO_OK,0,response,sizeof(response));
+    assert(!channel.transmitting && !started);
+    if(!strcmp(mode,"reject") || !strcmp(mode,"security") || !strcmp(mode,"late") || !strcmp(mode,"cancel")) {
+        (void)audio_ws63_host_poll();
+        assert(!channel.transmitting && !started && audio_get_state(core)==AUDIO_FAULTED);
+        assert(transport_calls==1);return;
+    }
+    assert(!strcmp(mode,"normal") || !strcmp(mode,"stale") || !strcmp(mode,"first") || !strcmp(mode,"alternate"));
+    pump();
+    assert(started==1 && owner.streaming==3 && channel.transmitting && channel.receiving);
+    assert(audio_get_state(core)==AUDIO_STREAMING && !peer.pending && transport_calls==1);
+}
+
+static void one_frame(void)
+{
+    audio_stream_handle tx,rx;
+    assert(audio_get_streams(core,&tx,&rx)==AUDIO_OK);
+    ws63_native_rx frame={.generation=1,.handle=3,.length=320,.metadata_valid=1,
+        .status=0x8000,.native_base=100,.stream_epoch=rx_epoch};
+    assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,0x1001,expected,sizeof(expected))==AUDIO_OK);
+    memcpy(frame.payload,expected,sizeof(expected));
+    native_rx(&frame,native_user);memset(frame.payload,0,sizeof(expected));
+    pump();assert(formal==1 && !consumed);
+    uint64_t due;
+    assert(audio_backend_next_playout(core,rx.generation,&due)==AUDIO_OK && due>now+1000);
+    now=due-1000;pump();assert(consumed==1);
+    uint32_t ticket;
+    assert(audio_pcm_generate(AUDIO_PCM_RAMP,0,0x8002,frame.payload,sizeof(expected))==AUDIO_OK);
+    assert(audio_submit(core,tx,frame.payload,sizeof(expected),now,&ticket)==AUDIO_OK);
+    assert(audio_ws63_host_flush_submissions()==AUDIO_OK);
+    assert(tx_inflight && !tx_retired && core->stats.tx_used==1 && core->stats.credits==1);
+}
+static void stop_pair(void)
+{
+    const uint8_t stop[]={AUDIO_AS_STOP,2,1,2},release[]={AUDIO_AS_RELEASE,2,1,1,2,1};
+    const uint8_t stopped_reply[]={AUDIO_AS_STOP,2,1,0,2,0};
+    const uint8_t released_reply[]={AUDIO_AS_RELEASE,2,1,0,2,0};
+    uint8_t reply[12];uint16_t n=sizeof(reply);
+    assert(audio_service_session_method(17,0,release,sizeof(release),reply,&n)==12);
+    server_request(stop,sizeof(stop));pump();
+    assert(deferred.active && !stopped && tx_inflight && !tx_retired);
+    tx_done=1;pump();
+    assert(final_length==6 && !memcmp(final_response,stopped_reply,6));server_flush();
+    pump();pump();
+    assert(stopped==1 && audio_get_state(core)==AUDIO_READY && !owner.streaming);
+    assert(owner.associated==3 && tx_live && !closes && transport_calls==1 && tx_retired==1);
+    assert(core->stats.credits==2 && !core->stats.tx_used && !core->stats.rx_used);
+    server_request(release,sizeof(release));pump();
+    assert(!released && deferred.active && owner.associated==3);
+    retired=1;pump();
+    assert(final_length==6 && !memcmp(final_response,released_reply,6));server_flush();
+    pump();pump();
+    assert(released==1 && audio_get_state(core)==AUDIO_DISCONNECTED && transport_calls==1);
+    assert(audio_service_session_channel_released() && !tx_live && !peer.pending && !deferred.active);
+}
+int main(int argc,char **argv)
+{
+    assert(argc==2);
+    if(!strcmp(argv[1],"alternate"))remote_sink=42;
+    audio_callbacks cb={.event=event,.receive=received,.consume=sink,.sent=completed};
+    assert(audio_ws63_init(&cb,&core)==AUDIO_OK);
+    int no_slot=!strcmp(argv[1],"reservation");
+    configure_pair(no_slot);
+    if(no_slot)return 0;
+    start_pair(argv[1]);
+    if(started){one_frame();stop_pair();}
+    return 0;
+}
