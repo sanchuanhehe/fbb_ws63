@@ -101,6 +101,13 @@ static struct {
     uint8_t phase,parent_seen,parent_reported,parent_down,requesting;
 } device_connect;
 #endif
+#ifdef WS63_AUDIO_QUERY_MEDIA
+#if !defined(WS63_AUDIO_VENDOR_INSTALL) || !defined(WS63_AUDIO_QUERY_NATIVE_OPEN) || \
+    !defined(WS63_AUDIO_QUERY_NATIVE_AUTH) || !defined(WS63_AUDIO_QUERY_RESPONDER) || \
+    !defined(WS63_AUDIO_PCM_SECURE) || WS63_AUDIO_CONTROL_NODE != 2 || WS63_AUDIO_PCM_CLIENT_RADIO_ROLE
+#error Query media requires the protected 309 T vendor install profile
+#endif
+#endif
 #ifdef WS63_AUDIO_DEVICE_SERVER
 #if !defined(WS63_AUDIO_DEVICE_DISCOVERY) || !defined(WS63_AUDIO_PEER_DISCOVERY) || defined(WS63_AUDIO_DEVICE_CONNECT) || defined(WS63_AUDIO_PEER_SESSION) || WS63_AUDIO_CONTROL_NODE != 2
 #error Standard known-peer query server requires node2 discovery/peer query, without PCM configuration
@@ -1083,7 +1090,10 @@ static __attribute__((noinline)) void device_server_report(void)
 {
     /* Same owned discovery/attempt values, only after the existing real parent
      * fences. This journal is NOT an online connection/source activity signal. */
-    if(osal_in_interrupt() || pcm_watch || pcm_attached ||
+    if(osal_in_interrupt() || pcm_watch ||
+#ifndef WS63_AUDIO_QUERY_MEDIA
+       pcm_attached ||
+#endif
         (stage!=98 && !(stage==99 && fault_control_retired)))return;
     unsigned parent_key=osal_irq_lock();unsigned connected=mailbox.connected;osal_irq_restore(parent_key);
     if(connected)return;
@@ -1439,7 +1449,13 @@ static int query_source_authorized(void)
 {
     if(osal_in_interrupt())return 0;
     unsigned key=osal_irq_lock();
-    int authorized=stage==16 && device_server.seen && !device_server.down &&
+    int serving=stage==16;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    /* After attaching, the same authenticated binding owns START through
+     * RELEASE. Terminal, failed and disconnected attempts never reopen it. */
+    serving|=stage==8 && pcm_attached && (attempt_acquired&ACQUIRED_CHANNEL);
+#endif
+    int authorized=serving && device_server.seen && !device_server.down &&
         mailbox.connected && !mailbox.down && device_server.parent==mailbox.conn_id &&
         ws63_native_llcp_parent_alive(native_acb,generation) &&
         gle_sm_link_is_authenticated(native_acb)==1 && gle_sm_link_is_encrypted(native_acb)==1;
@@ -1590,6 +1606,9 @@ static __attribute__((noinline)) audio_result query_native_open_arm(void)
     audio_result r=audio_service_session_configured_pair(lcid,generation,&format,NULL);
 #endif
     if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    if(format.interval_us!=10000 || format.sdu_bytes!=320)return AUDIO_E_UNSUPPORTED;
+#endif
 #ifdef WS63_AUDIO_VENDOR_B0_PROBE
     if(format.interval_us!=10000 || format.sdu_bytes!=320)return AUDIO_E_UNSUPPORTED;
     /* A separate radio control probe. The SSAP owner is still responsible
@@ -1605,6 +1624,11 @@ static __attribute__((noinline)) audio_result query_native_open_arm(void)
         attempt_acquired|=ACQUIRED_CHANNEL;
 #ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
         r=ws63_native_llcp_vendor_arm(native_acb,generation,qos.set_id,qos.group_id,format.interval_us,format.sdu_bytes);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+        /* The channel bit records ownership for rollback even on failure.
+         * Never treat a partial arm as a successful retry on the next poll. */
+        if(r==AUDIO_E_BUSY || r==AUDIO_E_STALE)return AUDIO_E_STATE;
+#endif
         if(r!=AUDIO_OK)return r;
 #endif
         osal_printk("[AUDIOCTRL] QUERY_NATIVE_OPEN_ARMED generation=%u acb=%u role=%u pcm_us=%u pcm_bytes=%u irq=0\r\n",
@@ -1730,14 +1754,44 @@ static int clock_observation(unsigned sample)
  * media. Native OPEN/START still revalidate time, parent and resource ownership. */
 static audio_result pcm_commission_begin(uint64_t t)
 {
-    if(stage!=6 || !bound || !pcm_attached || native_acb==UINT16_MAX) return AUDIO_E_STATE;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    if(stage!=16 || !query_source_authorized())return AUDIO_E_SECURITY;
+#else
+    if(stage!=6)return AUDIO_E_STATE;
+#endif
+    if(!bound || !pcm_attached || native_acb==UINT16_MAX)return AUDIO_E_STATE;
     clock_observe_at=t;clock_observe_deadline=t+2000;clock_observe_failed=0;
     clock_reported=0;clock_observe_error=AUDIO_OK;memset(clock_records,0,sizeof(clock_records));
     CONTROL_TIME(COMMISSION);
-    stage=8;deadline=t+35000+audio_pcm_endpoint_duration_ms();
+    stage=8;
+#ifndef WS63_AUDIO_QUERY_MEDIA
+    deadline=t+35000+audio_pcm_endpoint_duration_ms();
+#endif
     osal_printk("[AUDIOCTRL] PCM_COMMISSION generation=%u scope=protocol-pending-not-started irq=0\r\n",generation);
     return AUDIO_OK;
 }
+#ifdef WS63_AUDIO_QUERY_MEDIA
+/* Both APs already have their peer-supplied configuration. Bind the normal
+ * follower once, before OPEN. Keep the original absolute responder deadline. */
+static __attribute__((noinline)) audio_result query_media_attach(uint16_t conn,uint64_t t)
+{
+    const unsigned required=ACQUIRED_SSAP|ACQUIRED_CATALOG|ACQUIRED_PROPERTIES|
+        ACQUIRED_LLCP|ACQUIRED_SESSION|ACQUIRED_CHANNEL;
+    if(stage!=16 || !bound || pcm_attached || native_acb==UINT16_MAX || native_role!=1 ||
+       (attempt_acquired&required)!=required)return AUDIO_E_STATE;
+    if(!t || t>=deadline)return AUDIO_E_TIMEOUT;
+    if(!query_source_authorized())return AUDIO_E_SECURITY;
+    audio_result r=audio_service_session_parent_prepare(conn,AUDIO_WS63_PCM_DEFAULT_PERIOD_US);
+    if(r!=AUDIO_OK)return r;
+    if(!query_source_authorized())return AUDIO_E_SECURITY;
+    r=audio_ws63_host_attach(native_role,0);
+    if(r!=AUDIO_OK)return r==AUDIO_E_BUSY?AUDIO_E_STATE:r;
+    pcm_attached=1; /* subsequent failures go through the real Host retirement */
+    r=audio_pcm_endpoint_attach(generation);
+    if(r!=AUDIO_OK)return r==AUDIO_E_BUSY?AUDIO_E_STATE:r;
+    return pcm_commission_begin(t);
+}
+#endif
 /* Bounded, task-only observer. Missing evidence is reported, never substituted
  * for a successful sample and never allowed to stop/retry a business session. */
 static void pcm_clock_observe(uint64_t t)
@@ -2564,12 +2618,23 @@ void ws63_audio_control_poll(void *unused)
             if(open!=AUDIO_OK && open!=AUDIO_E_BUSY && open!=AUDIO_E_STALE) {
                 fail("query_native_open_arm",(unsigned)open);return;
             }
+#ifdef WS63_AUDIO_QUERY_MEDIA
+            if(open==AUDIO_OK) {
+                audio_result media=query_media_attach(conn,t);
+                if(media==AUDIO_OK)return;
+                if(media!=AUDIO_E_BUSY) { fail("query_media_attach",(unsigned)media);return; }
+            }
+#endif
         }
 #endif
         audio_result waiting=query_responder_wait(down,connected,t);
         if(waiting==AUDIO_E_BUSY)return;
         if(waiting!=AUDIO_OK){fail("query_responder_timeout",(unsigned)waiting);return;}
+#ifdef WS63_AUDIO_QUERY_MEDIA
+        fail("query_media_parent_down",(unsigned)AUDIO_E_CANCELLED);return;
+#else
         stage=10;deadline=t+10000;
+#endif
     }
 #endif
     if(t>deadline) { fail("deadline",stage); return; }
@@ -3115,7 +3180,7 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_PCM_SESSION
         /* Diagnostic snapshots must not extend failure-to-retry latency. Their
          * storage owns values only; flush after this real normal media teardown. */
-#if defined(WS63_AUDIO_PEER_DISCOVERY) && !defined(WS63_AUDIO_PEER_SESSION)
+#if defined(WS63_AUDIO_PEER_DISCOVERY) && !defined(WS63_AUDIO_PEER_SESSION) && !defined(WS63_AUDIO_QUERY_MEDIA)
         if(0) /* this entry never attached an endpoint; keep no fake PCM report */
 #endif
         {
@@ -3187,7 +3252,7 @@ void ws63_audio_control_poll(void *unused)
 #endif
         ws63_native_ssap_stats stats; ws63_native_ssap_get_stats(&stats);
 #ifdef WS63_AUDIO_PCM_SESSION
-#if defined(WS63_AUDIO_PEER_DISCOVERY) && !defined(WS63_AUDIO_PEER_SESSION)
+#if defined(WS63_AUDIO_PEER_DISCOVERY) && !defined(WS63_AUDIO_PEER_SESSION) && !defined(WS63_AUDIO_QUERY_MEDIA)
         osal_printk("[AUDIOCTRL] END bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=peer-discovery-not-PCM\r\n",bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);
 #else
         osal_printk("[AUDIOCTRL] END bound=%u native_disconnect=%u detach_failed=%u rx=%u tx=%u scope=pcm-control\r\n",bound,stats.native_disconnect,stats.detach_failed,stats.received,stats.send_accepted);

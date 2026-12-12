@@ -1,3 +1,11 @@
+2026-12-13 媒体构建。2313639a 方格 G 在同一成员启用方法及双向 Host SDU。
+309 T 用 --query-media 延后 AP2 CONFIGURE 正响应到实际端点与回调附着，使用远端
+真实音宿方法反向 START。构建 build-fangge-media-309-20261213-r1，
+签名 e971340c7878de342e0dc6d72b93014685f4044cdc8def66b97568905ca8b264，
+FWPKG 82173c8f1b78aff52e1b18e1eee840a644fded7b52a9507b3a9a5d51a8a6f2b4。
+复现见 artifacts/ws63-audio/hi3372-native-media-20261213/build-309-r1.sh。
+host-full.log 1794/1794、cli.log 32/32、两端 SDK 成功。该条只覆盖软件与构建。
+
 2026-12-13 96bfef35／6b1a28e4／1a0c006d，方格 G／309 T 固定一轮，正常 OPEN、
 309 原生安装、方格同一 0x00a2 成员的 TX/RX 配置与撤销、RELEASE 和清退通过。
 观察 30.013295 s，媒体 0 s。前一轮失败保留。10 个原生事件，首 8 和末次图一致，

@@ -423,6 +423,24 @@ static audio_result start(audio_session_backend *b,const audio_session_observati
     if(!o->first_poll_us)o->first_poll_us=now;
     o->last_poll_us=now;start_count(o,&o->polls[step]);start_seen(b,s,now);
     audio_result r=bind_media(b,s);if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    /* G starts our sink first. Do not issue the reverse method until the
+     * channel has committed that real request and its deferred reply. Keep
+     * the public START token/deadline while waiting; a STOP or RELEASE must
+     * not reactivate the source via a late method result. */
+    if(s->generation!=b->parent_generation || s->stream_generation!=b->generation)
+        return AUDIO_E_STALE;
+    if(b->initiator || b->role!=1 || !s->ready || s->associated!=3 ||
+       s->follow_epoch || (s->pending_opcode && s->pending_opcode!=AUDIO_AS_START))
+        return AUDIO_E_STATE;
+    audio_start_snapshot pending;
+    r=audio_backend_start_snapshot(b->context,b->generation,b->token,&pending);
+    if(r!=AUDIO_OK)return r;
+    if(!now || now>=pending.deadline_us)return AUDIO_E_TIMEOUT;
+    if(!b->step && (s->pending_opcode || !s->streaming))return AUDIO_E_BUSY;
+    if(b->step<=1 && (s->pending_opcode || s->streaming!=2 || s->completed_result!=AUDIO_OK))
+        return AUDIO_E_STATE;
+#endif
     if(!b->step) {
         r=audio_service_session_remote(AUDIO_AS_START);if(r!=AUDIO_OK)return r;
         now=start_clock(o);if(!o->request_first_us)o->request_first_us=now;
@@ -434,7 +452,12 @@ static audio_result start(audio_session_backend *b,const audio_session_observati
         r=audio_service_session_remote_result();
         if(r==AUDIO_E_STATE) {
             o->reject_last_us=start_clock(o);start_count(o,&o->rejections);
-            ++b->start_rejections;b->step=0;return AUDIO_E_BUSY;
+            ++b->start_rejections;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+            return r; /* one reciprocal START per authenticated attempt */
+#else
+            b->step=0;return AUDIO_E_BUSY;
+#endif
         }
         if(r!=AUDIO_OK)return r;
         o->response_us=start_clock(o);b->step=2;

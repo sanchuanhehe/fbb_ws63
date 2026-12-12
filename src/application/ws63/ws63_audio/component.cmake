@@ -672,9 +672,26 @@ if("$ENV{WS63_AUDIO_QUERY_PEER_CONTROL}" STREQUAL "1")
                         ${WS63_AUDIO_DIR}/app/audio_service_session.c
                  APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_PEER_CONTROL=1)
 endif()
+if("$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_QUERY_PEER_CONTROL}" STREQUAL "1")
+        message(FATAL_ERROR "Query media requires reciprocal control on the protected vendor install")
+    endif()
+    foreach(excluded PCM_BODY_TRANSPORT PCM_BODY_PSK4M PCM_BODY_RESTART PCM_SERVICE_TIMING
+                     PCM_SOURCE_5MS_LEAD PCM_TX_UNALIGNED_PROBE PCM_TX_BLOCK_START
+                     PCM_RECEIVE_BUDGET PCM_PLAYOUT_TRACKING PCM_RETAINED_RESTART)
+        if(NOT "$ENV{WS63_AUDIO_${excluded}}" MATCHES "^0?$")
+            message(FATAL_ERROR "Query media excludes WS63_AUDIO_${excluded}")
+        endif()
+    endforeach()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/app/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_MEDIA=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1")
     # CLI and direct SDK builds must both select the single authenticated
-    # CONFIGURE/OPEN pair. PCM_SESSION supplies the APs, not a media exercise.
+    # CONFIGURE/OPEN pair. PCM_SESSION alone only supplies the APs.
     foreach(required QUERY_VENDOR_CONTEXT QUERY_NATIVE_OPEN QUERY_NATIVE_AUTH QUERY_NATIVE_PARENT
                      QUERY_PEER_SOURCE QUERY_SOURCE_CONFIG QUERY_RESPONDER_PASSIVE_MTU QUERY_RESPONDER
                      DEVICE_SERVER PEER_DISCOVERY DEVICE_DISCOVERY SERVICE_PROPERTIES SERVICE_DB
@@ -699,7 +716,7 @@ if("$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1")
                      PCM_PDU PCM_DURATION_MS PCM_RESTART PCM_RECONFIGURE PCM_PERIOD_SWITCH PCM_RECOVERY
                      PCM_RECEIVE_CACHE_MS)
         if(NOT "$ENV{WS63_AUDIO_${excluded}}" MATCHES "^0?$")
-            message(FATAL_ERROR "Vendor empty ISO install excludes WS63_AUDIO_${excluded}")
+            message(FATAL_ERROR "Vendor install excludes WS63_AUDIO_${excluded}")
         endif()
     endforeach()
 endif()

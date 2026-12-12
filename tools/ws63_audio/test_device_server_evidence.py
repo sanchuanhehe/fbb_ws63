@@ -34,7 +34,7 @@ def deferred_fixture():
 
 
 class DeviceServerEvidence(unittest.TestCase):
-    def test_vendor_install_requires_the_frozen_secure_non_media_query(self):
+    def test_vendor_install_requires_the_frozen_secure_query(self):
         query = ('--control-node 2 --service-db --service-properties --service-config --service-channel '
                  '--pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 '
                  '--device-discovery --peer-discovery --device-server --device-server-peer eeef339b8d5c '
@@ -43,13 +43,14 @@ class DeviceServerEvidence(unittest.TestCase):
                  '--device-server-address 026300000309 --query-vendor-context').split()
         install = query + ['--query-vendor-install']
         control = install + ['--query-peer-control']
+        media = control + ['--query-media']
         # Stop at the first output operation, before creating files or calling the SDK.
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
-            for args in (query, install, control):
+            for args in (query, install, control, media):
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
                         build_audio.main()
-            self.assertEqual(mkdir.call_count, 3)
+            self.assertEqual(mkdir.call_count, 4)
             mkdir.reset_mock()
             def reject(args):
                 with self.subTest(args=args), patch.object(sys,'argv',['build_audio.py','candidate']+args), \
@@ -59,13 +60,17 @@ class DeviceServerEvidence(unittest.TestCase):
                     self.assertEqual(stop.exception.code, 2)
             reject(['--query-peer-control'])
             reject(query + ['--query-peer-control'])
-            for profile in (install, control):
+            reject(['--query-media'])
+            reject(install + ['--query-media'])
+            reject(query + ['--query-peer-control','--query-media'])
+            for profile in (install, control, media):
                 for option in ('--query-vendor-context', '--query-native-auth', '--pcm-secure', '--query-peer-source',
                                '--query-native-open', '--query-source-config', '--peer-discovery'):
                     reject([arg for arg in profile if arg != option])
                 for wrong in ('--control-node 1', '--device-server-address 026300000305',
                               '--device-server-peer eeef339b8d5d', '--pcm-client-radio-role T', '--vendor-b2-probe',
-                              '--pcm-body-periodic', '--pcm-duration-ms 3000', '--peer-session', '--pcm-restart',
+                              '--pcm-body-periodic', '--pcm-body-transport', '--pcm-duration-ms 3000',
+                              '--peer-session', '--pcm-restart', '--pcm-recovery', '--parent-fresh-pair',
                               '--pcm-20ms-experiment', '--pcm-1440-session', '--pcm-psk4m', '--pcm-receive-cache-ms 20',
                               '--iob-open-lead-events 40', '--parent-timeout-ms 2000', '--map-update'):
                     reject(profile+wrong.split())
@@ -81,9 +86,37 @@ class DeviceServerEvidence(unittest.TestCase):
         good = build_audio.query_peer_control_link(asm, nm)
         self.assertEqual(len(good), 3)
         self.assertTrue(all(good.values()))
+        self.assertFalse(all(build_audio.query_peer_control_link(asm, nm, media=True).values()))
         for bad in (asm.replace('100:','104:'),asm.replace('108:','10c:'),asm.replace('10c:','110:'),
                     asm.replace('ra,104','ra,108'),asm.replace('jal ra','lw ra')):
             self.assertFalse(all(build_audio.query_peer_control_link(bad, nm).values()))
+
+    def test_query_media_requires_follower_attach_and_task_service(self):
+        calls = {
+            'audio_service_properties_query_peer_source':('audio_service_catalog_peer_control',),
+            'audio_service_session_bind_remote_source':('ws63_native_ssap_events','audio_service_properties_peer_sink'),
+            'ws63_audio_control_poll':('audio_service_session_bind_remote_source','query_media_attach',
+                                       'audio_pcm_endpoint_poll','audio_ws63_host_flush_submissions'),
+            'query_media_attach':('audio_service_session_parent_prepare','audio_ws63_host_attach',
+                                  'audio_pcm_endpoint_attach'),
+            'audio_ws63_host_attach':('audio_session_backend_attach',),
+        }
+        names = list(dict.fromkeys([*calls, *(target for group in calls.values() for target in group)]))
+        addresses = {name:0x100+i*16 for i,name in enumerate(names)}
+        nm = ''.join(f'{start:08x} 00000010 T {name}\n' for name,start in addresses.items())
+        lines = []
+        for name,start in addresses.items():
+            lines.append(f'{start:08x} <{name}>:\n')
+            for i,callee in enumerate(calls.get(name,())):
+                lines.append(f' {start+i*4:x}: 000000ef jal ra,{addresses[callee]:x} <{callee}>\n')
+        asm = ''.join(lines)
+        checks = build_audio.query_peer_control_link(asm, nm, media=True)
+        self.assertTrue(all(checks.values()), checks)
+        for line in lines:
+            if 'jal ra' in line:
+                with self.subTest(line=line):
+                    bad = asm.replace(line, line.replace('jal ra','lw ra'))
+                    self.assertFalse(all(build_audio.query_peer_control_link(bad, nm, media=True).values()))
 
     def test_explicit_server_peer_requires_exact_public_parent(self):
         peer='1175a496ea17'

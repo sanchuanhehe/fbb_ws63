@@ -657,12 +657,23 @@ def sized_function_assembly(assembly,nm):
     return '\n'.join(lines)+'\n'
 
 
-def query_peer_control_link(assembly, nm):
+def query_peer_control_link(assembly, nm, *, media=False):
     """Only accept calls made by the authenticated query and its binding owner."""
     bounded = sized_function_assembly(assembly, nm)
     edges = (('audio_service_properties_query_peer_source', 'audio_service_catalog_peer_control'),
              ('ws63_audio_control_poll', 'audio_service_session_bind_remote_source'),
              ('audio_service_session_bind_remote_source', 'ws63_native_ssap_events'))
+    if media:
+        # The follower prepares the already authenticated parent. The shared
+        # secure PCM link audit checks the backend and native ownership below.
+        edges += (('audio_service_session_bind_remote_source', 'audio_service_properties_peer_sink'),
+                  ('ws63_audio_control_poll', 'query_media_attach'),
+                  ('query_media_attach', 'audio_service_session_parent_prepare'),
+                  ('query_media_attach', 'audio_ws63_host_attach'),
+                  ('query_media_attach', 'audio_pcm_endpoint_attach'),
+                  ('audio_ws63_host_attach', 'audio_session_backend_attach'),
+                  ('ws63_audio_control_poll', 'audio_pcm_endpoint_poll'),
+                  ('ws63_audio_control_poll', 'audio_ws63_host_flush_submissions'))
     return {f'{caller}->{callee}': cold_control_call_witness(bounded, caller, callee)
             for caller, callee in edges}
 
@@ -1144,7 +1155,7 @@ def rx_status_image_contract(image, *, pcm_session, service_channel):
 
 
 def validate_vendor_install(parser, args):
-    """Only the frozen secure, non-media query may consume the private plan."""
+    """Only the frozen authenticated pair may consume the private plan."""
     # Check before inferred flags and defaults can turn a different campaign into
     # the same apparent profile. New experimental switches opt out by default.
     profile = dict(control_node=2, service_db=True, service_properties=True,
@@ -1157,11 +1168,13 @@ def validate_vendor_install(parser, args):
         query_vendor_context=True, query_vendor_install=True)
     if args.query_peer_control:
         profile['query_peer_control'] = True
+        if args.query_media:
+            profile['query_media'] = True
     mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
                   if key not in ('name', 'artifact_root') and value != profile.get(key, parser.get_default(key))]
     if mismatches:
         parser.error('--query-vendor-install requires the frozen 309 T / FangGe G authenticated '
-                     '320B/10ms empty ISO query. Check ' + ', '.join(mismatches))
+                     '320B/10ms query. Check ' + ', '.join(mismatches))
 
 
 def main():
@@ -1274,7 +1287,9 @@ def main():
     p.add_argument('--query-vendor-context',action='store_true',help='accept single-member bmic B0/B2 for the armed known peer as 309 T; control context only')
     p.add_argument('--query-vendor-install',action='store_true',help='opt in to native empty ISO installation for the frozen protected 309 T / FangGe G --query-vendor-context only')
     p.add_argument('--query-peer-control',action='store_true',
-                   help='discover and bind reciprocal control on --query-vendor-install only, without START or PCM')
+                   help='discover and bind reciprocal control on --query-vendor-install only, no PCM by default')
+    p.add_argument('--query-media',action='store_true',
+                   help='attach the secure 309 T PCM follower only on --query-peer-control (320B/10ms, nominal 3s)')
     p.add_argument('--vendor-b0-tx-length', action='store_true',
                    help='isolated authenticated reverse query: correct the B0 length at the existing EM copy, without enabling B0 publication')
     p.add_argument('--vendor-b0-probe', action='store_true',
@@ -1423,6 +1438,8 @@ def main():
         a.device_server_peer=a.device_server_peer.lower()
         if a.device_server_peer in ('000000000000','ffffffffffff',a.device_server_address or '026300000002'):
             p.error('--device-server-peer must identify a remote public device')
+    if a.query_media and not a.query_peer_control:
+        p.error('--query-media requires --query-peer-control')
     if a.query_peer_control and not a.query_vendor_install:
         p.error('--query-peer-control requires --query-vendor-install')
     if a.query_vendor_install:
@@ -1641,6 +1658,9 @@ def main():
         a.iob_parameters=a.iob_retired_trace=True
     dynamic_peer=a.peer_discovery or a.peer_session
     media_session=a.pcm_session and not a.peer_discovery
+    # The vendor follower has its own control owner, not the ordinary pair's
+    # coordinator. Require the same endpoint policies without claiming its audits.
+    media_endpoint=media_session or a.query_media
     if a.peer_session and not (a.pcm_session and a.service_channel and a.service_properties and
         a.service_config and a.service_db and a.startup_policy=='ready-gate' and not any((
         a.peer_discovery,a.device_discovery,a.pcm_secure,a.pcm_psk4m,a.pcm_1440_session,
@@ -2102,6 +2122,7 @@ def main():
     env['WS63_AUDIO_QUERY_SOURCE_CONFIG']=str(int(a.query_source_config))
     env['WS63_AUDIO_QUERY_PEER_SOURCE']=str(int(a.query_peer_source))
     env['WS63_AUDIO_QUERY_PEER_CONTROL']=str(int(a.query_peer_control))
+    env['WS63_AUDIO_QUERY_MEDIA']=str(int(a.query_media))
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
     env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
     env['WS63_AUDIO_QUERY_NATIVE_OPEN']=str(int(a.query_native_open))
@@ -2287,7 +2308,7 @@ def main():
         raise RuntimeError('linked PCM TX envelope capture policy mismatch')
     if (b'TX_PRESSURE_SCOPE version=1' in raw.read_bytes())!=a.pcm_tx_pressure:
         raise RuntimeError('linked TX pressure selection mismatch')
-    if (b'PLAYOUT_WAKE version=1' in raw.read_bytes())!=media_session:
+    if (b'PLAYOUT_WAKE version=1' in raw.read_bytes())!=media_endpoint:
         raise RuntimeError('linked ordinary source/playout wake selection mismatch')
     if (b'BODY_RESTART version=1' in raw.read_bytes())!=a.pcm_body_restart:
         raise RuntimeError('periodic BODY restart marker mismatch')
@@ -2483,7 +2504,7 @@ def main():
     if (b'CYCLE_PENDING_RX version=2' in raw.read_bytes())!=a.pcm_pending_start_rx:raise RuntimeError('Pending START RX build marker mismatch')
     if (b'CONTROL_JOURNAL version=2' in raw.read_bytes())!=(a.pcm_cold_control or a.pcm_baseline_journal or a.pcm_body_periodic) or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
         raise RuntimeError('PCM cold control journal/handler marker mismatch')
-    if a.pcm_session and not a.peer_discovery:
+    if media_endpoint:
         if b'RX_STATE_REJECT total=' not in raw.read_bytes():raise RuntimeError('missing linked public RX state partition')
         expected_duration=a.pcm_duration_ms or (1000 if (a.pcm_restart or a.pcm_reconfigure) else 3000)
         markers=re.findall(rb'pcm_duration_ms=([0-9]+)\x00',raw.read_bytes())
@@ -2594,7 +2615,7 @@ def main():
         checks={f'{caller}->{callee}':cold_control_call_witness(disassembly,caller,callee) for caller,callee in edges}
         if not all(checks.values()):raise RuntimeError('RX entry native admission edge missing: '+str(checks))
         (out/'rx-entry-link-audit.json').write_text(json.dumps(dict(scope='actual edges plus retained source call-site order; runtime/physical budget not proven',checks=checks),indent=2)+'\n')
-    if a.pcm_session and not a.peer_discovery:
+    if media_endpoint:
         from pcm_session_evidence import linked_rx_status
         (out/'rx-status-link-audit.json').write_text(json.dumps(linked_rx_status(disassembly,out),indent=2)+'\n')
     (out/'linked.asm').write_text(disassembly)
@@ -2613,7 +2634,7 @@ def main():
     if a.pcm_session and a.service_channel:
         from rx_custody_evidence import linked as linked_rx_custody
         (out/'rx-custody-link-audit.json').write_text(json.dumps(linked_rx_custody(disassembly),indent=2)+'\n')
-    if a.pcm_session and not a.peer_discovery:
+    if media_endpoint:
         pool=1440 if a.pcm_1440_pool else 640
         marker=f'pcm_pool_max_sdu={pool}'.encode()
         other=f'pcm_pool_max_sdu={640 if a.pcm_1440_pool else 1440}'.encode()
@@ -2810,7 +2831,7 @@ def main():
                 checks['vendor_guard_on_first_map']=cold_control_call_witness(
                     disassembly,'first_map_capture','ws63_vendor_first_guard')
                 if a.query_peer_control:
-                    checks.update(query_peer_control_link(disassembly, nm))
+                    checks.update(query_peer_control_link(disassembly, nm, media=a.query_media))
             if a.vendor_b0_probe:
                 checks['isolated_vendor_b0_publisher']=(
                     cold_control_call_witness(disassembly,'query_vendor_b0','ws63_native_llcp_vendor_b0_send') and
@@ -2937,7 +2958,7 @@ def main():
             from security_hci_evidence import linked as security_hci_link
             (out/'security-hci-link-audit.json').write_text(json.dumps(security_hci_link(disassembly,nm,version=2),indent=2)+'\n')
         (out/'llcp-link-audit.json').write_text(json.dumps(audit_llcp_link(disassembly,secure=a.pcm_secure,
-            build=out,workspace=a.service_channel,query_server=a.device_server and not media_session,
+            build=out,workspace=a.service_channel,query_server=a.device_server and not media_endpoint,
             vendor_context=a.query_vendor_context,vendor_b0_tx_length=a.vendor_b0_tx_length),indent=2)+'\n')
         plan=next((line for line in nm.splitlines() if line.endswith(' audio_iob_plan_build')),None)
         if not plan or ' T ' not in plan: raise RuntimeError('IOB plan compiler not linked')
@@ -2991,7 +3012,7 @@ def main():
             (out/'syncword-validation-link-audit.json').write_text(json.dumps(linked_validation(disassembly,nm),indent=2)+'\n')
             from parent_auth_evidence import linked_identity_encoding
             (out/'crypto-identity-encoding-link-audit.json').write_text(json.dumps(linked_identity_encoding(disassembly,out),indent=2)+'\n')
-        if a.pcm_secure and not a.query_native_auth:
+        if a.pcm_secure and (not a.query_native_auth or a.query_media):
             (out/'secure-pcm-link-audit.json').write_text(json.dumps(linked_secure_pcm(disassembly,out,media_rebind=True),indent=2)+'\n')
     # Produce the same loader/app package shape used by the authorized flasher,
     # while the candidate retains a distinct name and never rewrites backups.
@@ -3129,6 +3150,7 @@ def main():
         'query_vendor_context':a.query_vendor_context,
         'query_vendor_install':a.query_vendor_install,
         **({'query_peer_control':True} if a.query_peer_control else {}),
+        **({'query_media':True,'query_media_link_audit':True} if a.query_media else {}),
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,
         'query_responder_version':1 if a.query_responder else 0,
@@ -3186,9 +3208,9 @@ def main():
         'pcm_body_periodic_journal_version':int(a.pcm_body_periodic),
         'pcm_body_observation_version':int(a.pcm_body_transport and a.pcm_layout_capture and a.pcm_tx_envelope and a.pcm_rx_envelope),
         'pcm_tx_pressure_version':int(a.pcm_tx_pressure),
-        'pcm_playout_wake_version':int(media_session),
+        'pcm_playout_wake_version':int(media_endpoint),
         'peer_discovery_version':1 if a.peer_discovery else 0,
-        'peer_discovery_only':a.peer_discovery,
+        'peer_discovery_only':a.peer_discovery and not a.query_media,
         'peer_session_version':1 if a.peer_session else 0,
         'peer_prepare_version':1 if a.peer_session else 0,
         'pcm_rx_entry_version':(2 if a.pcm_body_periodic else 1) if a.pcm_rx_entry else 0,
@@ -3357,7 +3379,7 @@ def main():
         'pcm_time_observation_version':1 if a.pcm_session else 0,
         'pcm_startup':a.startup_policy if not a.repair_probe else None,
         **({'sle_only_boot_version':2} if a.sle_only_boot else {}),
-        'pcm_commissioning':'protocol-only' if a.pcm_session and not a.peer_discovery else None,
+        'pcm_commissioning':'protocol-only' if media_endpoint else None,
         'iob_open_lead_events':(a.iob_open_lead_events or 40) if a.service_channel else None,
         'initial_parent_interval_us':(a.initial_parent_interval_us or 10000) if a.control_node else None,
         'parent_timeout_ms':(a.parent_timeout_ms or 5000) if a.control_node else None,
@@ -3374,7 +3396,7 @@ def main():
         'pcm_duration_explicit':a.pcm_duration_ms is not None,
         'pcm_reconfigure_experiment':a.pcm_reconfigure,
         'pcm_period_switch_experiment':a.pcm_period_switch,
-        'pcm_rx_state_audit':media_session,
+        'pcm_rx_state_audit':media_endpoint,
         'pcm_rx_status_version':rx_status_image['pcm_observation_version'],
         'native_rx_status_report_linked':int(rx_status_image['report_linked']),
         'pcm_restart_experiment':a.pcm_restart,'pcm_recovery_experiment':a.pcm_recovery,

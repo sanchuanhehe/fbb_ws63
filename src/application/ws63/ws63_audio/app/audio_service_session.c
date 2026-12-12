@@ -319,6 +319,9 @@ static struct {
  * A table26 attribute-group ID is NOT an ISO QoS set/group identifier. */
 static uint8_t peer_ap(unsigned index)
 {
+#if defined(WS63_AUDIO_QUERY_MEDIA) && !defined(WS63_AUDIO_QUERY_PEER_CONTROL)
+#error Query media requires discovered peer method, event and sink handles
+#endif
 #ifdef WS63_AUDIO_QUERY_PEER_CONTROL
     if(index==1 && !peer.selection_revision)return peer.sink.ap;
 #endif
@@ -509,6 +512,9 @@ audio_result audio_service_session_configured_pair(uint16_t lcid,uint32_t genera
     if(!format)return AUDIO_E_ARGUMENT;
     if(osal_in_interrupt() || session_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
     if(!owner.active || lcid!=peer.lcid || generation!=owner.generation)return AUDIO_E_STALE;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    if(peer.failed)return AUDIO_E_DATA;
+#endif
     if(!owner.peer_media || owner.ap[0].present!=AUDIO_AS_CONFIGURED || owner.ap[1].present!=AUDIO_AS_CONFIGURED)
         return AUDIO_E_BUSY;
     audio_result r=audio_ws63_pcm_pair(owner.ap);
@@ -587,6 +593,21 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
 {
     if(osal_in_interrupt())return 12;
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    /* This single-attempt follower permits exactly one pair. An early
+     * method cannot bypass callback installation or turn a partial
+     * START/STOP into a successful bidirectional operation. */
+    if(n && p) {
+        if(p[0]==AUDIO_AS_CONFIGURE && channel.bound)return 12;
+        if(p[0]==AUDIO_AS_OPEN && (!channel.media_enabled || channel.role!=1))return 12;
+        if(p[0]==AUDIO_AS_START && (!channel.media_enabled || !channel.ready ||
+           owner.associated!=3 || owner.streaming || peer.pending ||
+           n!=3 || p[1]!=1 || p[2]!=2))return 12;
+        if(p[0]==AUDIO_AS_STOP && (owner.streaming!=3 || peer.pending ||
+           n!=4 || p[1]!=2 || !((p[2]==1 && p[3]==2) || (p[2]==2 && p[3]==1))))return 12;
+        if(p[0]==AUDIO_AS_RELEASE && (owner.streaming || peer.pending))return 12;
+    }
+#endif
     if(follow.epoch && deferred.active)return 12; /* no parallel method during public retirement */
     /* Reserve transport ownership BEFORE committing asynchronous work.
      * RELEASE must also wait for actual native retirement: an early response
@@ -623,6 +644,22 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
 #endif
     uint8_t result=audio_as_owner_method(&owner,owner.generation,handle,command,p,n,reply,length);
     if(!result && n && (p[0]==AUDIO_AS_CONFIGURE || p[0]==AUDIO_AS_RELEASE))peer.local_reads=0;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    /* A successful AP2 response lets G issue OPEN immediately. Hold only
+     * that actual result on this SSAP owner until the public follower has
+     * bound its callbacks. Rejections and staged results remain immediate. */
+    if(!result && !command && n && p[0]==AUDIO_AS_CONFIGURE &&
+       *length==4 && !memcmp(reply,(const uint8_t[]){AUDIO_AS_CONFIGURE,1,2,0},4) &&
+       owner.ap[0].present==AUDIO_AS_CONFIGURED && owner.ap[1].present==AUDIO_AS_CONFIGURED) {
+        audio_ssap_response_token token;
+        if(deferred.active || ws63_native_ssap_defer(peer.lcid,&token)!=AUDIO_OK) {
+            peer.failed=1;return 12;
+        }
+        memset(&deferred,0,sizeof(deferred));
+        deferred.token=token;deferred.active=1;deferred.opcode=AUDIO_AS_CONFIGURE;
+        deferred.length=*length;memcpy(deferred.value,reply,*length);
+    }
+#endif
 #if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     if(p && n && (p[0]==AUDIO_AS_START || p[0]==AUDIO_AS_STOP)) {
         (void)ws63_control_journal_immediate(owner.generation,channel.stream_generation,handle,p[0],result,
@@ -809,6 +846,10 @@ static void premature_pcm(void *u,audio_stream_handle h,const uint8_t *p,const a
 audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
 {
     if(channel.bound)return channel.acb==acb && channel.role==role && channel.generation==owner.generation?AUDIO_OK:AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    if(!deferred.active || deferred.opcode!=AUDIO_AS_CONFIGURE ||
+       deferred.token.generation!=owner.generation)return AUDIO_E_STALE;
+#endif
     audio_result prepared=ws63_native_llcp_initial_map_request(acb,owner.generation);
     if(prepared!=AUDIO_OK)return prepared;
     audio_callbacks cb={.receive=premature_pcm};
@@ -828,7 +869,9 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
         report_channel_epoch=0;
         recovery_lcid=peer.lcid;
         osal_printk("[AUDIOCTRL] RELEASE_RESPONSE_CONTRACT generation=%u deferred=1 irq=0\r\n",owner.generation);
+#ifndef WS63_AUDIO_QUERY_MEDIA
         memset(&deferred,0,sizeof(deferred));
+#endif
         memset(&follow,0,sizeof(follow));
         osal_printk("[AUDIOCTRL] SERVICE_CHANNEL_BIND generation=%u role=%u irq=%d\r\n",owner.generation,role,osal_in_interrupt());
     }
@@ -2445,6 +2488,13 @@ audio_result audio_service_session_channel_poll(void)
     if(follow.epoch && deferred.active && !follow.fault && uapi_tcxo_get_us()>=follow.deadline) {
         follow.fault=AUDIO_E_TIMEOUT;peer.failed=1;
     }
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    if(deferred.active && deferred.opcode==AUDIO_AS_CONFIGURE) {
+        if(channel.fault || peer.failed || !owner.active) {
+            deferred.error=12;deferred.length=0;
+        } else if(!channel.media_enabled)return r;
+    }
+#endif
     if(deferred.active && (!deferred.epoch || owner.completed_epoch==deferred.epoch || channel.fault || peer.failed) &&
        (!follow.waiting || channel.fault || peer.failed || owner.completed_result!=AUDIO_OK)) {
         if(deferred.epoch && (channel.fault || peer.failed || owner.completed_result!=AUDIO_OK))
@@ -2656,6 +2706,13 @@ static audio_result channel_remote(uint8_t op,const audio_pcm_format *f)
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
     if(!channel.bound || !owner.active || peer.failed)return AUDIO_E_STATE;
     if(peer.pending || peer.issuing || follow.epoch)return AUDIO_E_BUSY;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    /* The peer owns CONFIGURE/OPEN/STOP/RELEASE. Only the reciprocal
+     * START goes through the discovered remote sink and real method. */
+    if(op!=AUDIO_AS_START || !peer.peer_method || !peer.peer_event || !peer.sink.ap ||
+       !channel.ready || owner.associated!=3 || owner.streaming!=2)return AUDIO_E_STATE;
+    if(deferred.active)return AUDIO_E_BUSY;
+#endif
     if(op<AUDIO_AS_CONFIGURE || op>AUDIO_AS_RELEASE)return AUDIO_E_UNSUPPORTED;
     if((op==AUDIO_AS_START || op==AUDIO_AS_STOP) && !channel.media_enabled)return AUDIO_E_STATE;
     uint8_t p[160];size_t n=0;

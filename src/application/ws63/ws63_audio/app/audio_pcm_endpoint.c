@@ -3370,6 +3370,16 @@ static __attribute__((noinline)) int pcm_endpoint_poll_owned(void)
         if(elapsed>=SOURCE_DURATION_US && endpoint.node==1) { op=AUDIO_STOP;break; }
         /* Bound peer STOP failure independently of the configured run duration. */
         if(elapsed>=SOURCE_DURATION_US+UINT64_C(7000000)) { endpoint_fault_set(AUDIO_E_TIMEOUT,__LINE__);(void)ws63_native_deadline_cancel();return endpoint.fault; }
+#ifdef WS63_AUDIO_QUERY_MEDIA
+        /* Bound the follower's source too. The peer still owns STOP and
+         * RELEASE; continue RX, playout and credit collection on this task. */
+        if(elapsed>=SOURCE_DURATION_US) {
+            source_run_closed(1); /* local end of production only */
+            audio_result arm=arm_stream_deadline(endpoint.origin+SOURCE_DURATION_US+UINT64_C(7000000),0);
+            if(arm!=AUDIO_OK)endpoint_fault_set(arm,__LINE__);
+            return endpoint.fault;
+        }
+#endif
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
 #ifdef WS63_AUDIO_PCM_DEFER_SOURCE_ARM
         audio_result arm=source_arm_before_flush(endpoint.origin+(uint64_t)endpoint.next*endpoint.format.interval_us);

@@ -10303,3 +10303,16 @@ Normal periodic BODY retirement output pacing
   的阶段顺序为 1、2、5、6、3，新增 5 是 0605 属性发现，6 是音宿 AP 读。
   PEER_SINK_VERIFIED 必须与 PEER_CONTROL_BOUND 及 PEER_SOURCE_VERIFIED
   同代。仅本次方格对照接受未配置的组 2、AP2。不能将该记录当作 START 完成。
+
+  需要验证媒体时，在上面的原命令末尾追加 --query-media 并使用新的构建目录名。
+  仅允许方格 G 和 23121309 T 这一对。保留父链鉴权及加密安装检查，沿用
+  320 B/10 ms、原生对齐发送、既有播放和供给策略。不开启 BODY、改参、
+  重启或恢复实验，不另传 --pcm-duration-ms。端点编译默认时长为 3000 ms，
+  T 端由 G 请求 STOP，原有额外 7000 ms 为等待保护。两端实际运行时长及帧数
+  需分别从运行记录核对。此命令仍只构建，不操作设备。
+
+  manifest.json 中 query_media 和 query_media_link_audit 标记本次专用构建。
+  query-responder-link-audit.json 增查音宿核验、父链准备、Host 和端点绑定、
+  任务轮询及提交路径。secure-pcm-link-audit.json 核对共享后端安全检查及原生
+  安装。普通双 WS63 协调器的 pcm_session_audit 保持
+  关闭。静态调用检查不能证明 START、加密收发、正式交付、数字消费或清退。
