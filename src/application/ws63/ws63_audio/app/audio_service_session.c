@@ -959,6 +959,9 @@ static __attribute__((noinline)) void phy_report_once(void)
     osal_printk("[AUDIOCTRL] QUERY_VENDOR_CHILD version=1 generation=%u epoch=%u handle=%u phy_result=%d pid=%06x expected_crc=%06x sed_crc=%06x installed=%u scheduled=%u irq=0\r\n",
         generation,epoch,b->handle,phr,channel.native.plan.config.shared_pid,
         channel.native.plan.config.shared_crc24,phy.vendor_crc,b->installed,b->scheduler_called);
+    osal_printk("[AUDIOCTRL] QUERY_VENDOR_CRC version=1 generation=%u epoch=%u handle=%u result=%d valid=%u before_event=%u after_event=%u before=%06x after=%06x latest=%06x checks=%u diff=%u saturated=%u irq=%d\r\n",
+        generation,epoch,b->handle,phr,phy.crc_valid,phy.crc_pre_event,phy.crc_post_event,phy.crc_pre,phy.crc_post,
+        phy.vendor_crc,phy.crc_checks,phy.crc_diff,phy.crc_saturated,osal_in_interrupt());
 #endif
 #if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL)
     osal_printk("[AUDIOPCM] RADIO_BUDGET result=%d generation=%u handle=%u checks=%u role=%u valid=%u env_group=%u env_event=%u env_first=%u env104=%u env108=%u env_events=%u sed100=%u sed156=%u sed98=%u sed62=%u sed91=%u irq=%d\r\n",
@@ -980,6 +983,15 @@ static __attribute__((noinline)) void phy_report_once(void)
         generation,epoch,channel.native.reference_retries,retry->result,retry->reason,
         retry->expected_reference,retry->current_reference,retry->expected_coarse,retry->expected_fine,
         retry->projected_coarse,retry->projected_fine);
+}
+#endif
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+void audio_service_session_vendor_retired_report(uint32_t generation,uint32_t epoch)
+{
+    if(!osal_in_interrupt() && generation && epoch && channel.generation==generation &&
+       channel.native.epoch==epoch && !channel.native.owned && channel.native.native_retired &&
+       channel.native.state==WS63_CHANNEL_CLOSED && !channel.tx_open && !channel.rx.initialized)
+        phy_report_once();
 }
 #endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING

@@ -1263,6 +1263,23 @@ static void profile_installation(void)
 static void gfsk2_installation_readback(void)
 {
     for(unsigned role=0;role<2;role++) {
+        /* Change only CRC across the delegated event. A later good read must
+         * not hide the first pair or contaminate the PHY mismatch count. */
+        reset();requested.role=(uint8_t)role;requested.phy_profile=WS63_IOB_PHY_GFSK2M;
+        ws63_native_iob_build changed;
+        assert(ws63_native_iob_start_configured(input,&requested,&changed)==AUDIO_OK);
+        uint8_t point[12]={0};wr16(point+8,65535);
+        in_irq=1;event_corrupt_word=5;event_corrupt_mask=1;
+        assert(evt_task_gle_iob_start_cbk(&changed.handle,point)==0);
+        event_corrupt_mask=0;sed(changed.handle)[5]^=1u;wr16(point+8,0);
+        assert(evt_task_gle_iob_start_cbk(&changed.handle,point)==0);
+        in_irq=0;stop(changed.handle);
+        ws63_iob_phy_observation saved;
+        assert(ws63_native_iob_phy_read(changed.handle,9,&saved)==AUDIO_OK &&
+               saved.crc_valid==3 && saved.crc_pre_event==65535 && saved.crc_post_event==65535 &&
+               saved.crc_pre==requested.shared_crc24 && saved.crc_post==(requested.shared_crc24^1u) &&
+               saved.vendor_crc==requested.shared_crc24 && saved.crc_diff==2 && !saved.mismatches);
+
         for(unsigned stage=0;stage<3;stage++) {
             reset();requested.role=(uint8_t)role;requested.phy_profile=WS63_IOB_PHY_GFSK2M;
             if(!stage)corrupt=10; /* RX BW flips during construction */
@@ -1284,6 +1301,11 @@ static void gfsk2_installation_readback(void)
             ws63_iob_phy_observation observed;
             assert(ws63_native_iob_phy_read(build.handle,9,&observed)==AUDIO_OK &&
                 observed.profile==WS63_IOB_PHY_GFSK2M && observed.mismatches==1);
+            if(stage) {
+                assert(observed.crc_valid==3 && observed.crc_pre==requested.shared_crc24 &&
+                    observed.crc_post==requested.shared_crc24 && observed.crc_checks>=4 &&
+                    !observed.crc_diff && !observed.crc_saturated);
+            } else assert(!observed.crc_valid);
             assert(!irq && !task_lock);
         }
     }

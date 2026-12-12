@@ -363,8 +363,13 @@ typedef struct {
     uint32_t generation,checks,mismatches;
     uint16_t handle,sed92,sed126,sed154,sed168,sync[4];
     uint8_t profile,format_tx,format_rx,bandwidth_tx,bandwidth_rx;
-#ifdef WS63_AUDIO_VENDOR_INSTALL
+#if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST)
     uint32_t vendor_crc;
+    /* Existing SED samples and the native event-call pair are separate.
+     * No data in this diagnostic participates in admission or key selection. */
+    uint32_t crc_pre,crc_post,crc_checks,crc_diff;
+    uint16_t crc_pre_event,crc_post_event;
+    uint8_t crc_valid,crc_saturated;
 #endif
 #if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL)
     /* Raw last existing PHY-check boundary, retained after retirement. No

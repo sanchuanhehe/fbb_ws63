@@ -2603,7 +2603,7 @@ add_executable(test_vendor_gfsk2m_install tests/test_native_config.c platform/ws
     platform/ws63_native_iob_update.c platform/ws63_native_iob_start.c platform/ws63_native_clock.c core/audio_ws63_profile.c)
 target_include_directories(test_vendor_gfsk2m_install PRIVATE include core platform tests/native_stubs)
 target_compile_definitions(test_vendor_gfsk2m_install PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
-    WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_VENDOR_GFSK2M=1 WS63_AUDIO_PROFILE_INSTALL_TEST=1)
+    WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_VENDOR_GFSK2M=1 WS63_AUDIO_PROFILE_INSTALL_TEST=1 WS63_AUDIO_VENDOR_CRC_TEST=1)
 target_link_libraries(test_vendor_gfsk2m_install PRIVATE ws63_audio_core)
 foreach(target IN ITEMS test_psk4m_profile test_psk4m_config test_psk4m_profile_install test_vendor_gfsk2m_install)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)

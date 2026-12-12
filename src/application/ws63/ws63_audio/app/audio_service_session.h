@@ -4,6 +4,9 @@
 #include "audio_service_peer.h"
 /* Explicit partial configuration campaign. Identity attributes describe the
  * real deterministic PCM source below; full MCP controls are still pending. */
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+void audio_service_session_vendor_retired_report(uint32_t generation,uint32_t epoch);
+#endif
 uint8_t audio_service_session_media(void);
 const char *audio_service_session_name(void);
 audio_result audio_service_session_render(uint64_t sample,uint8_t *,size_t);

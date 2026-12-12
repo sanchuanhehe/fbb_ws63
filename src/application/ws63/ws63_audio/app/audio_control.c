@@ -459,6 +459,7 @@ static void query_open_ingress_report(void)
             osal_printk("[AUDIOCTRL] QUERY_VENDOR_PLAN version=1 generation=%u acb=%u epoch=%u pid=%06x instant=%u parent_crc=%06x first_checks=%u last_check=%d irq=0\r\n",
                 context.generation,context.acb,context.epoch,r->shared_pid,context.instant,
                 context.live_crc,context.first_checks,context.last_check);
+            audio_service_session_vendor_retired_report(context.generation,context.epoch);
 #endif
             char peer_map[21],parent_sed[21];
             log_hex(peer_map,r->peer_map,sizeof(r->peer_map));
