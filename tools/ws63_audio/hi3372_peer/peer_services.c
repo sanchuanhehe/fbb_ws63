@@ -77,6 +77,17 @@ static bool client_owned(uint8_t client, uint16_t conn, enum service_phase expec
 bool hi3372_configure_link_locked(uint32_t gen,uint8_t client,uint16_t conn)
 { return client_owned(client,conn,FOUND) && data.generation==gen; }
 #endif
+#ifdef HI3372_PEER_CONTROL
+/* Called under the same IRQ lock as services_up/down and CM callbacks.
+ * The reverse service uses the existing authenticated peer, never a second
+ * CM registration or the server ID as a connection or device ID. */
+bool hi3372_control_authorized_locked(uint32_t generation,uint16_t conn)
+{
+    return generation && data.active && generation==data.generation && data.conn==conn &&
+        data.phase==FOUND && data.authenticated && !data.auth_status && data.auth_info_present &&
+        (data.paired ? !data.pair_status : data.initial_pair_state==SLE_PAIR_PAIRED);
+}
+#endif
 
 static void pair_offer(uint16_t conn, const sle_addr_t *peer)
 {

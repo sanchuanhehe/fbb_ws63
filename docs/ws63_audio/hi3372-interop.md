@@ -2428,3 +2428,27 @@ SSAP binding 发现 1017 方法和 1018 事件。两次发现共用原查询的 
 FWPKG `76fee339e24bf1ebb7d4e77b57e62478b9d8f968d1cec647db5ddc02f6c7dc89`。
 签名长度 1631040 B，超过上一轮读回区 832 B，不可沿用上一轮区间。
 本候选尚未烧录。实板仍以此前受保护路径的结果为准。
+
+### 方格 G 的单一服务端与方法路由
+
+309 的反向控制发现提交为 `40b5073b`。方格 G 对应构建使用
+`hi3372-reverse-control-20261213/build-control.sh`，路径均相对
+`artifacts/ws63-audio/`。首次失败保留在同目录 `fangge/build.log` 第 498 行，
+宏晚于受保护头文件，缺少鉴权函数声明。按各源文件对应头文件之前注入宏后，
+`fangge-control/build.log` 和 `sign.log` 通过。目标 demo_bmic_rx，原厂
+libbth_gle 为 b770a1dc…，bmic 为 79ff4ed4…，完整身份见同目录 manifest.json。
+
+* 静态依据为原厂 ssf_ssaps.c.obj 的 service_instance_init 和原生
+  btsrv_handle_ssaps_msg 分派。生命周期回调与方法路由分开，方法回调表的
+  第四个函数指针接收原生 server、conn 及借用请求。按实际句柄注册范围，
+  在提交方法响应前复核同一已鉴权连接。没有注册第二个 SSAP server。
+* 该次最终 ELF 的 `final-methods.asm` 中，7005b3e6 和 7005b424 分别添加
+  方法和事件，7005b52e 注册句柄范围，7005b53c 启动服务。7005b936 调用
+  原厂响应函数。静态调用存在不能代表运行时启动或远端接收。
+* 主机 `control-tests.log` 覆盖原路径、新发布路径和 14 个连接场景，
+  SDK 与协议对端用夹具。此构建尚未发布本地 AP，保持真实无 AP 拒绝，
+  不执行媒体启动。不能直接使用隔离 SSF 版 START 回复。
+* ELF SHA-256 `4b497e6d1d0ee4b3f32b2516f90f17011eb6144855da672f43d326081618d062`，
+  签名 `3d09125871b937fcfccc4e556a81ebcb53901513037db9f4de226dc06f88fe3b`，
+  1177056 B。比实板上次整区长 1504 B。本版不烧录，不重演空 ISO。
+  后续可部署版本必须以最终镜像重算两板区间和保留尾部，核对设备前像。

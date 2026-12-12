@@ -890,3 +890,30 @@ install-309.sh 只对 23121309 执行复位、应用下载和整区回读。禁�
 freeze.sh 核对部署并冻结一次观察。observe-once.sh 复位两板，只做一轮控制观察。
 两板的读回、启动身份、原始文件与 plan.json 供 compare_native_parent.py 离线核对。
 仅诊断恢复使用芯片复位。前次断链、未释放资源和未发送命令仍按失败记录。
+
+#### 复用方格 0614 服务端做反向控制发现
+
+在仓库根目录使用本机 headset SDK、配套 microphone 头文件、原厂工具链和
+rsync。以下命令仅在临时 SDK 副本构建，输出须选用新目录，不访问串口、
+复位或写 Flash。离线夹具依赖 clang、ASan 和 UBSan。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+d=artifacts/ws63-audio
+bash "$p/check_peer_control.sh" "$d/peer-control-host"
+python3 "$p/build.py" ../hi3372/headset "$d/peer-control-fangge" \
+  --native-label-control --target-309-address 026300000309 --stock-acb-offset \
+  --stock-acb-offset-phase-control --stock-peer-schedule-control --stock-peer-gfsk-2m \
+  --host-sdu --peer-control -j8
+```
+
+`--peer-control` 仅搭配原厂双向路径配置，不启用 `--ssap-db` 或标签更新。
+在原生 0614 同一 server 上增加 0605，使用 SDK 返回的服务到最后事件的
+句柄范围注册方法回调。请求按 server、conn、当前已鉴权父代次和方法
+句柄核对。不能将这个接口的连接号或句柄传给使用 device/instance/item
+的 SSF 接口。启动及请求计数保存在 `hi3372_control_record`，版本 1，
+100 B，离线可用本轮 ELF 核对符号。原 0614 记录仍为 92 B。
+此版本仅发布 1017 和 1018，尚无本机 AP。合法的单项和双项请求按
+T/XS 30003 表 18 逐 AP 回复 04，拒绝报告成功。此选项用于发现对接，
+不能证明可启流或具备完整音频服务。主机夹具分别核对发布、回调和连接
+生命周期。固件签名和链路图核对见 hi3372-interop.md。

@@ -32,7 +32,9 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
           stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
           observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
-          local_label_update=False):
+          local_label_update=False, peer_control=False):
+    if peer_control and (not host_sdu or not stock_peer_gfsk_2m or local_label_update or ssap_db):
+        raise ValueError("peer control requires the single-owner guarded 309 Host path profile")
     if local_label_update and not stock_peer_gfsk_2m:
         raise ValueError("local label update requires the isolated 309 GFSK member profile")
     if incoming_label_response and not incoming_member_readiness:
@@ -144,6 +146,10 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         if publish_source:
             for name in ("peer_source_identity.c","peer_source_identity.h"):
                 shutil.copyfile(HERE / name,main / name)
+            if peer_control:
+                for name in ("peer_source_identity.c", "peer_services.c"):
+                    include = f'#include "{Path(name).stem}.h"'
+                    add_at(main / name, include, '#define HI3372_PEER_CONTROL 1\n' + include)
             add_at(main / "peer_services.c", '#include "peer_services.h"',
                    '#define HI3372_PUBLISH_SOURCE 1\n#include "peer_services.h"')
             add_at(main / "CMakeLists.txt","    ${CMAKE_CURRENT_SOURCE_DIR}/peer_configure.c",
@@ -279,7 +285,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  native_fixed_group, native_open_control, trace_member_hci, native_label_control, native_standard_create,
                  native_incoming_control, local_feature_control, standard_fixed_group, target_309_address,
                  stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
-                 observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update)
+                 observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
+                 peer_control)
 
 
 def compile_in(main):
@@ -315,7 +322,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
              stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
              observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
-          local_label_update=False):
+             local_label_update=False, peer_control=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -335,6 +342,10 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
     if publish_source:
         mapping = (built / "application.map").read_text()
         symbols = ["hi3372_source_identity_start", "hi3372_source_identity_record", "hi3372_source_identity_wait"]
+        if peer_control:
+            symbols.extend(("hi3372_control_record", "hi3372_control_authorized_locked",
+                            "ssaps_add_method_event_sync", "ssaps_register_service_callbacks",
+                            "ssaps_send_method_response"))
         if configure_sink:
             symbols.extend(("hi3372_configure_sink", "hi3372_pcm_sink_config_record"))
         if native_parent:
@@ -442,6 +453,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         if host_sdu:
             manifest["native_host_paths"] = {"owner": "member", "path_id": 0, "directions": [0, 1],
                                              "format_candidate": 0, "completion_slots": [8, 9]}
+        if peer_control:
+            manifest["peer_control"] = {"server_owner": "source_identity", "service": 0x0605,
+                                        "method": 0x1017, "event": 0x1018, "media_enabled": False}
         manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
             "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:
@@ -527,6 +541,8 @@ if __name__ == "__main__":
                    help="request symmetric 2 MHz GFSK in the registered stock peer group control")
     p.add_argument("--local-label-update", action="store_true",
                    help="issue one public IOB label update after the local group member is linked")
+    p.add_argument("--peer-control", action="store_true",
+                   help="publish management method/event on the same guarded 0614 server, no media START")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
@@ -535,4 +551,4 @@ if __name__ == "__main__":
           a.native_standard_create_control, a.native_incoming_open_control, a.local_feature_control,
           a.standard_fixed_controller_group, a.target_309_address, a.stock_acb_offset, a.stock_acb_offset_phase_control,
           a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness,
-          a.incoming_label_response, a.local_label_update)
+          a.incoming_label_response, a.local_label_update, a.peer_control)

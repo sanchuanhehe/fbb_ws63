@@ -9,4 +9,8 @@ void hi3372_source_identity_down_locked(void);
 /* Keeps the verified one-shot parent available for the reverse SSAP read. */
 void hi3372_source_identity_wait(void);
 uint8_t hi3372_source_identity_observed(uint32_t generation,uint16_t conn);
+#ifdef HI3372_PEER_CONTROL
+/* Implemented by the connection owner. Caller holds its IRQ lock. */
+bool hi3372_control_authorized_locked(uint32_t generation,uint16_t conn);
+#endif
 #endif

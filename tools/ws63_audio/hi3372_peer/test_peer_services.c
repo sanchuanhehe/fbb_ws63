@@ -92,6 +92,9 @@ errcode_t ssapc_exchange_info_req(uint8_t id, uint16_t conn, ssap_exchange_info_
 errcode_t ssapc_find_structure(uint8_t id, uint16_t conn, native_find *p)
 {
     assert(ready && data.authenticated && data.auth_info_present && id == client_id && conn == connection);
+#ifdef HI3372_PEER_CONTROL
+    assert(!hi3372_control_authorized_locked(data.generation,conn));
+#endif
     assert(p->type == SSAP_FIND_TYPE_PRIMARY_SERVICE && p->start == 1 && p->end == UINT16_MAX && !p->uuid.len);
     native_service svc = {.start = 1, .end = 11};
     uuid_setu2(&svc.uuid, 0x0605);
@@ -107,6 +110,16 @@ errcode_t ssapc_find_structure(uint8_t id, uint16_t conn, native_find *p)
     if (mode == WRONG_UUID) svc.uuid.uuid[0] ^= 1;
     if (mode != MISSING) ssap->found(id, conn, &svc, 0);
     ssap->complete(id, conn, &done, mode == BAD_END ? 5 : SSAP_ERRCODE_ATTRIBUTE_NOT_FOUND);
+#ifdef HI3372_PEER_CONTROL
+    assert(hi3372_control_authorized_locked(data.generation,conn)==(data.phase==FOUND));
+    assert(!hi3372_control_authorized_locked(data.generation+1,conn));
+    assert(!hi3372_control_authorized_locked(data.generation,conn+1));
+    if (data.phase==FOUND) {
+        data.auth_info_present=0;
+        assert(!hi3372_control_authorized_locked(data.generation,conn));
+        data.auth_info_present=1;
+    }
+#endif
     return 0;
 }
 errcode_t sle_disconnect_remote_device(const sle_addr_t *peer)
@@ -132,6 +145,9 @@ int main(int argc, char **argv)
     assert(unregistrations == (mode != NO_DISCONNECT));
     assert(disconnects == (mode != DOWN && mode != CALLBACK_REJECT));
     assert((data.active != 0) == (mode == NO_DISCONNECT));
+#ifdef HI3372_PEER_CONTROL
+    assert(hi3372_control_authorized_locked(data.generation,connection)==(mode==NO_DISCONNECT));
+#endif
     assert(offers_accepted == (mode == REMOTE_PAIR));
 #ifdef HI3372_NATIVE_INCOMING_CONTROL
     assert(!pairs_sent && data.pair_rc == UINT32_MAX);

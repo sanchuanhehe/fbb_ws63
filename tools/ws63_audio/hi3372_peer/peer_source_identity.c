@@ -1,7 +1,11 @@
-#include "peer_source_identity.h"
 #include "peer_services.h"
+#include "peer_source_identity.h"
 #include "soc_osal.h"
 #include <stddef.h>
+#ifdef HI3372_PEER_CONTROL
+#include "audio_service_wire.h"
+#include <string.h>
+#endif
 
 /* Pinned demo_bmic_rx libbth_gle. The normal SSAPS database owns both
  * property values. The callbacks observe its real start/read, and never send
@@ -96,6 +100,171 @@ static errcode_t add_property(uint16_t id,const uint8_t *value,uint16_t length,u
     return ssaps_add_property_sync(state.server,state.service,&info,handle);
 }
 
+#ifdef HI3372_PEER_CONTROL
+/* demo_bmic_rx btsrv_handle_ssaps_msg+0x242..0x2b4. This native method
+ * callback is indexed by handle range, separate from the 40-byte lifecycle
+ * callbacks above. It borrows value only until the callback returns. */
+typedef struct {
+    uint16_t request,handle;
+    sle_uuid_t uuid;
+    uint8_t response;
+    uint16_t length;
+    const uint8_t *value;
+} native_control_request;
+typedef struct {
+    void (*other[3])(void);
+    void (*method)(uint8_t,uint16_t,const native_control_request *);
+} native_range_callbacks;
+typedef struct { uint16_t request,length; const uint8_t *value; } native_control_response;
+#if UINTPTR_MAX == UINT32_MAX
+_Static_assert(sizeof(native_control_request)==28 && offsetof(native_control_request,response)==21 &&
+               offsetof(native_control_request,length)==22 && offsetof(native_control_request,value)==24,
+               "pinned native method request ABI");
+_Static_assert(sizeof(native_range_callbacks)==16 && offsetof(native_range_callbacks,method)==12 &&
+               sizeof(native_control_response)==8 && offsetof(native_control_response,value)==4,
+               "pinned native method route and response ABI");
+#endif
+extern errcode_t ssaps_add_method_event_sync(uint8_t,uint16_t,native_property_info *,uint8_t,uint16_t *);
+extern errcode_t ssaps_register_service_callbacks(const native_range_callbacks *,uint16_t,uint16_t);
+extern errcode_t ssaps_send_method_response(uint8_t,uint16_t,const native_control_response *);
+
+/* Separate from the established 0614 snapshot. Counts and the last reply
+ * survive parent retirement. An SDK enqueue is not a peer receipt. */
+static struct {
+    uint32_t magic,version,size,phase,callbacks_rc,add_rc,method_rc,event_rc,route_rc;
+    uint32_t start_rc,start_status,start_events,invalid,generation,connection,requests;
+    uint32_t denied,malformed,reply_rc,replies,busy;
+    uint16_t service,method,event,request;
+    uint8_t server,reply_length,reply[6];
+} control __asm__("hi3372_control_record") __attribute__((used));
+static sle_uuid_t method_uuid;
+
+static void control_started(uint8_t server,uint16_t service,errcode_t status)
+{
+    unsigned key=osal_irq_lock();
+    if (server==control.server && service==control.service &&
+        control.phase==SOURCE_STARTING && !control.start_events) {
+        ++control.start_events;
+        control.start_status=status;
+        control.phase=status?SOURCE_FAILED:SOURCE_STARTED;
+    } else ++control.invalid;
+    osal_irq_restore(key);
+}
+
+static bool control_bound_locked(uint8_t server,uint16_t conn)
+{
+    return control.phase==SOURCE_STARTED && state.phase==SOURCE_STARTED &&
+        !control.invalid && !state.invalid && state.active && state.generation &&
+        server==state.server && conn==state.connection &&
+        hi3372_control_authorized_locked(state.generation,conn);
+}
+
+/* Diagnostic discovery only. No local AP has been published. Do not mirror
+ * the connected peer's APs or manufacture a successful stream transition.
+ * T/XS 30003 Tables 17/18: result 04 for each unknown access point. */
+static bool control_reply(const native_control_request *request,uint8_t body[6],size_t *length)
+{
+    audio_as_request parsed;
+    if (!request->value || request->length>251 ||
+        audio_as_decode_request(request->value,request->length,&parsed)!=AUDIO_OK ||
+        parsed.count>2)return false;
+    const audio_as_result unknown[2]={{.code=4},{.code=4}};
+    return audio_as_encode_response(&parsed,unknown,parsed.count,body,6,length)==AUDIO_OK;
+}
+
+static void control_method(uint8_t server,uint16_t conn,const native_control_request *request)
+{
+    unsigned key=osal_irq_lock();
+    ++control.requests;
+    if (osal_in_interrupt() || control.busy || !control_bound_locked(server,conn)) {
+        ++control.denied;
+        osal_irq_restore(key);
+        return;
+    }
+    if (!request || request->handle!=control.method || request->response!=1 ||
+        memcmp(&request->uuid,&method_uuid,sizeof(method_uuid))) {
+        ++control.malformed;
+        osal_irq_restore(key);
+        return;
+    }
+    control.busy=1;
+    uint32_t generation=state.generation;
+    osal_irq_restore(key);
+
+    uint8_t body[6]={0};
+    size_t length;
+    bool valid=control_reply(request,body,&length);
+    key=osal_irq_lock();
+    if (!valid || state.generation!=generation || !control_bound_locked(server,conn)) {
+        if (valid)++control.denied;
+        else ++control.malformed;
+        control.busy=0;
+        osal_irq_restore(key);
+        return;
+    }
+    control.generation=generation;
+    control.connection=conn;
+    control.request=request->request;
+    control.reply_length=(uint8_t)length;
+    memcpy(control.reply,body,sizeof(body));
+    control.reply_rc=UINT32_MAX;
+    osal_irq_restore(key);
+
+    /* Same BTS task. Native ssaps_send_method_response copies the body
+     * (+0xaa) before posting to SAPI (+0xf8). Never use an SSF device ID. */
+    const native_control_response response={request->request,(uint16_t)length,body};
+    errcode_t rc=ssaps_send_method_response(server,conn,&response);
+    key=osal_irq_lock();
+    control.reply_rc=rc;
+    if (!rc)++control.replies;
+    control.busy=0;
+    osal_irq_restore(key);
+}
+
+static bool control_start(void)
+{
+    static const native_server_callbacks lifecycle={.start=control_started};
+    static const native_range_callbacks route={.method=control_method};
+    control.magic=0x54434350;
+    control.version=1;
+    control.size=sizeof(control);
+    control.phase=SOURCE_STARTING;
+    control.server=state.server;
+    control.connection=control.add_rc=control.method_rc=control.event_rc=control.route_rc=
+        control.start_rc=control.start_status=control.reply_rc=UINT32_MAX;
+    sle_uuid_t service;
+    uuid_setu2(&service,0x0605);
+    control.callbacks_rc=ssaps_register_multi_callbacks(state.server,&service,&lifecycle);
+    if (control.callbacks_rc)return false;
+    control.add_rc=ssaps_add_service_sync(state.server,&service,true,&control.service);
+    if (control.add_rc || control.service<=state.instance)return false;
+    native_property_info method={.permissions=SSAP_PERMISSION_AUTHENTICATION_NEED|
+        SSAP_PERMISSION_ENCRYPTION_NEED|SSAP_PERMISSION_AUTHORIZATION_NEED};
+    uuid_setu2(&method_uuid,0x1017);
+    method.uuid=method_uuid;
+    control.method_rc=ssaps_add_method_event_sync(state.server,control.service,&method,0,&control.method);
+    if (control.method_rc || control.method<=control.service)return false;
+    native_property_info event={0};
+    uuid_setu2(&event.uuid,0x1018);
+    control.event_rc=ssaps_add_method_event_sync(state.server,control.service,&event,1,&control.event);
+    if (control.event_rc || control.event<=control.method || control.event==UINT16_MAX)return false;
+    /* bs_sle_ssaps_service_instance_init+0x318..0x356 uses the actual service
+     * and final item as inclusive limits, then registers before starting. */
+    control.route_rc=ssaps_register_service_callbacks(&route,control.service,control.event);
+    if (control.route_rc)return false;
+    control.start_rc=ssaps_start_service(state.server,control.service);
+    unsigned key=osal_irq_lock();
+    for (unsigned n=0;!control.start_rc && control.phase==SOURCE_STARTING && n<100;++n) {
+        osal_irq_restore(key);
+        osal_msleep(10);
+        key=osal_irq_lock();
+    }
+    bool ready=!control.start_rc && control.phase==SOURCE_STARTED && !control.invalid && !state.invalid;
+    osal_irq_restore(key);
+    return ready;
+}
+#endif
+
 bool hi3372_source_identity_start(void)
 {
     static const native_server_callbacks callbacks={.start=native_started,.remove=native_removed,.read=native_read};
@@ -132,6 +301,14 @@ bool hi3372_source_identity_start(void)
     bool succeeded=!state.start_rc && state.phase==SOURCE_STARTED && !state.invalid;
     if (!succeeded)state.phase=SOURCE_FAILED;
     osal_irq_restore(key);
+#ifdef HI3372_PEER_CONTROL
+    if (succeeded && !control_start()) {
+        key=osal_irq_lock();
+        control.phase=state.phase=SOURCE_FAILED;
+        osal_irq_restore(key);
+        succeeded=false;
+    }
+#endif
     if (!succeeded && !state.register_rc)state.remove_rc=ssaps_unregister_server(state.server);
     return succeeded;
 }
