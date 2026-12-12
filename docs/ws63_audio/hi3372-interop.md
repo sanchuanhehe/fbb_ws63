@@ -3813,3 +3813,57 @@ START 场景。原 18 份二进制与 FAULT 逐字节一致。start-results.json
 通过方法判据。该主机夹具模拟 SDK、时间和 ICB，在 C 端运行 300 帧校验、消费和
 清退。290 项 Python 测试通过，RETIRE、REFRESH、TAIL 原媒体报告逐字节不变。
 两端新候选实板、RF、标准互通、正常清退和业务交付均未据此验收。
+
+### 2026-12-13 START 候选核验及退场边界
+
+**定位修订。** RETIRE 仍为 1/1 FAIL。d9da51ac4 的双读已确认 309 曾收到请求。
+同一端的毫秒轮询区间支持早到推断，未直接取得本次回复。旧代码重放产生
+SSAP 错误。309 ddcca71ed 在音频层返回明确拒绝，方格 333e87ada 仅据对应
+结果和同一成员的重新核对决定能否提交一次新请求。分别保留方法第一次和第二次
+调用、响应次数、载荷与任务采样时刻。只看到首拒绝和 rechecked=0，无法区分成员
+变化、反向请求冲突、路径失效与复核到期。方法回调不提供独立线上尝试序号。
+没有 SERVICE_MEDIA_REQUEST 日志也不能排除早拒绝。不得由两端各自时钟直接推算延迟。
+
+**实板退场的剩余阻塞。** 原 RETIRE 的 observed-3372/native-open.json 为
+invalid=1、released=member_retired=0。media-availability.json 的 credit_tail
+记录 DOWN order=1、reason=16、pending=0、credit=16，成员完成事件 0、外部事件 1。
+方格在 START 前未建立媒体额度基线。Host 仍有一组，未见移除提交。
+peer_configure.c 的启动前关闭与活动失链分支不同。peer_iso_group.c 在 DOWN 后
+不能用旧句柄补提交正常撤路。lost_group_quiet_locked 依赖已运行的双向媒体、
+已结束的反向控制及可对账的完成，不能让零发送伪造这些前提。保持旧组隔离。
+后续单独验证未启动失链时双路径无持有、反向方法与 ICB 静止、同组正常移除回执
+及 Host 列表清空，或按既有恢复约束隔离该失败轮。复位不能补记正常 RELEASE。
+
+**离线核验。** 202abd735 配对与包工具，0e2dc3d6a 观测与重放。未重新开机或
+新增实板轮次。证据根 artifacts/ws63-audio/hi3372-start-result-fangge-20261213/。
+292 项清单摘要 120739c76d2526527b94506881bc9b71c5c4477aabea32ed6aaf01eeda62eb8c。
+生成命令和独立逐扇区比对在 verified-pack/reproduce.sh，需新输出目录。296 项
+Python 检查见 observer-suite.log，实际 ELF/map 的 35 项与 Tcl 模拟读出逐项一致。
+checked-start.log 覆盖完整 C 控制夹具，16 组结果与原 validated 样本相同。
+连续两次收到拒绝并完成退场的主机夹具还复现了未启动的媒体区仅偏移 160 非零，只有同时
+核对代次、连接、成员、撤路及 RELEASE 时才独立列出这个全局读数。交付与额度
+判据继续失败。历史 RETIRE、REFRESH、TAIL 的控制和媒体各三份报告原样重现。
+
+| 区域或包 | SHA-256 | 证据 |
+|---|---|---|
+| 方格 [0x152000,0x153000) | f47a8ec3e9aff2318d896942282ad4fe37d6391c82914f54a5da8a37de1300c6 | 原备份预测，待同会话首次独立读回 |
+| 方格 [0x2d000,0x153000) 前像 | a960423c12ca43a5dc73a947ffb174a00259bc288381d54b44cca8674824b42b | 旧实读 293 扇区和预计新增扇区，写前须再整区比对 |
+| 方格同范围后像 | ad7b3ffd025860e5465b11527b2a6082c2131742504288d0cee4de21845084ff | 保留尾部 2896 B，未实装 |
+| 方格安装包 | 0cbc70e5e1ffeccd76967cd441497fce41f66ac69e67fd9c5f7d18c9f2faa254 | 294 扇区离线复核 |
+| 方格恢复包 | 73ddaccd6410924a699cdd75e796fedc27f76219f31fd2cd31b5cd91227c215b | FAULT 加预计新增扇区，未在板恢复 |
+| 309 [0x230000,0x3c2000) 后像 | a4785422a09ba8d7085eddfb458010a6036f96f2a68123c01dc1e8e7b20ace74 | 签名应用及末尾 320 B FF，未实装 |
+
+```sh
+g=artifacts/ws63-audio/hi3372-start-result-fangge-20261213
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH="tools/ws63_audio:$p"
+(cd "$g" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$g/verify-pair.py" | cmp - "$g/verify-pair.json"
+python3 -B -m unittest discover -s "$p" -p 'test_*.py'
+```
+
+**独立验收。** 下一次新窗口须核对本轮两端实际身份、同一成员、两次方法结果、
+反向 START、首个带载 TX/RX、实际 SDU 和正式应用回调。未发起源不能计算交付率，
+全局 credit、TX 退休和有效消费分别验收。当前 passive_transition 仍锁定早先
+PARKED，E310 的本次登录及动态范围须另核实。采集失败、未知 MIC 和未验证的
+封装责任不替代端点结论。B4、标准建链与长期目标维持原边界。
