@@ -30,6 +30,11 @@ for scenario in completed completed-invalid; do
     test "$(wc -c < "$out/$scenario.bin")" -eq 160
     echo "ICB $scenario PASS"
 done
+for scenario in normal down inside parent reused rebound republished missing irq duplicate no-delta stale saturated; do
+    "$out/first-tx" "tail-$scenario" > "$out/tail-$scenario.bin"
+    test "$(wc -c < "$out/tail-$scenario.bin")" -eq 332
+    echo "ICB tail-$scenario PASS"
+done
 "$out/first-tx" path-down-before > "$out/media-down.bin"
 echo "path-media-down PASS"
 for scenario in lost-parent lost-member; do

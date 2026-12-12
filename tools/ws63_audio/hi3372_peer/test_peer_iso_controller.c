@@ -478,8 +478,21 @@ int osal_in_interrupt(void) { return media_irq; }
 
 enum completion_case { NO_COMPLETIONS, VALID_COMPLETIONS, INVALID_COMPLETIONS };
 static enum completion_case completion_case;
-enum completion_action { NO_EVENT, NO_CHANGE, APPLY_COUNT, CREDIT_ONLY, LOSE_ROW, REPLACE_GENERATION };
+enum completion_action { NO_EVENT, NO_CHANGE, APPLY_COUNT, CREDIT_ONLY, LOSE_ROW, REPLACE_GENERATION,
+                         DOWN_THEN_APPLY };
 static enum completion_action completion_action;
+enum tail_case { NO_TAIL, NORMAL_TAIL, DOWN_BEFORE_TAIL, DOWN_INSIDE_TAIL, PARENT_LOST_TAIL,
+                 REUSED_TAIL, REBOUND_TAIL, REPUBLISHED_TAIL, MISSING_TAIL, IRQ_TAIL, DUPLICATE_TAIL,
+                 NO_DELTA_TAIL, STALE_TAIL, SATURATED_TAIL };
+static enum tail_case tail_case;
+
+/* Local 0x2811 row is cleared before the ISO notification in CLOCK's ELF. */
+static void clear_then_down(void)
+{
+    node[17]=0;
+    node[20]=node[21]=0xff;
+    callbacks->state_changed(8,0,(uint8_t[]){1,0,0},MEMBER_DOWN,0x10);
+}
 
 static void fixture_completed(native_event_message *message)
 {
@@ -487,7 +500,8 @@ static void fixture_completed(native_event_message *message)
     /* The original receiver frees both objects before dispatch. */
     free((void *)message->begin);
     free(message);
-    if(completion_action==APPLY_COUNT) {
+    if(completion_action==DOWN_THEN_APPLY)clear_then_down();
+    if(completion_action==APPLY_COUNT || completion_action==DOWN_THEN_APPLY) {
         if(count>node[6])count=node[6];
         node[6]-=count;
         icb_credit+=count;
@@ -510,6 +524,90 @@ static void completed_event(uint16_t handle,uint8_t count,unsigned bytes,enum co
     completion_action=action;
     __wrap_hci_tl_gle_recv_event_proc(1,2,event);
     assert(ingress_calls==before+1 && completion_action==NO_EVENT);
+}
+
+static void exercise_credit_tail(uint16_t handle)
+{
+    const typeof(credit_tail) *t=&credit_tail;
+    assert(t->magic==0x54434350 && t->version==1 && t->size==172 && t->generation==7 &&
+           t->conn==1 && t->set==8 && !t->slot && t->member_handle==handle && t->group_handle==0x99);
+    authorized=true;
+    node[6]=3;
+    icb_credit=13;
+    completed_event(handle,2,7,APPLY_COUNT);
+    assert(t->before.order==1 && t->after.order==2 && !t->down.order && !t->conflict);
+    assert(t->before.flags==(TAIL_OWNER|TAIL_AUTH|TAIL_LIVE|TAIL_ROW|TAIL_LINKED));
+    assert(t->before.pending==3 && t->before.credit==13 &&
+           t->after.pending==1 && t->after.credit==15);
+    enum completion_action action=APPLY_COUNT;
+    switch(tail_case) {
+        case NORMAL_TAIL:break;
+        case DOWN_INSIDE_TAIL:action=DOWN_THEN_APPLY;break;
+        case PARENT_LOST_TAIL:authorized=false;break;
+        case IRQ_TAIL:media_irq=true;break;
+        case MISSING_TAIL:action=LOSE_ROW;break;
+        case STALE_TAIL:action=REPLACE_GENERATION;break;
+        case SATURATED_TAIL:tail_order=UINT32_MAX-1;break;
+        case REPUBLISHED_TAIL:
+            assert(__wrap_gle_dm_iso_update_group_info(node,0x99,1,&handle));
+            break;
+        default:
+            clear_then_down();
+            assert(!hi3372_peer_media_live_locked(7,1,8,0,handle));
+            if(tail_case==REUSED_TAIL)node[18]++;
+            if(tail_case==REBOUND_TAIL) { node[17]=6;node[20]=1;node[21]=0; }
+            if(tail_case==DUPLICATE_TAIL)clear_then_down();
+            if(tail_case==NO_DELTA_TAIL)action=NO_CHANGE;
+            if(tail_case==DOWN_BEFORE_TAIL)
+                assert(hi3372_peer_media_cancel_lost_locked(7,1,false));
+            break;
+    }
+    completed_event(handle,1,7,action);
+    media_irq=false;
+    assert(t->ordinal==2 && t->raw_total==3 && t->last_count==1);
+    assert(t->before.member_events==2 && t->after.member_events==2 &&
+           t->before.returns==1 && t->after.returns==2 &&
+           t->before.raw_total==3 && t->after.raw_total==3);
+    const credit_point *b=&t->before,*a=&t->after,*d=&t->down;
+    if(tail_case==NORMAL_TAIL) {
+        clear_then_down();
+        assert(media_completions.applied==3 && !media_completions.conflict);
+        assert(b->order==3 && a->order==4 && d->order==5 && d->returns==2);
+        assert(!d->pending && d->credit==16 && !t->conflict && d->flags&TAIL_CLEARED);
+    } else if(tail_case==DOWN_BEFORE_TAIL || tail_case==DOWN_INSIDE_TAIL ||
+              tail_case==NO_DELTA_TAIL) {
+        bool inside=tail_case==DOWN_INSIDE_TAIL;
+        assert(!t->conflict && t->down_count==1 && t->down_reason==0x10);
+        assert(b->order==(inside?3u:4u) && d->order==(inside?4u:3u) && a->order==5);
+        assert(d->member_events==(inside?2u:1u) && d->returns==1 && d->raw_total==(inside?3u:2u));
+        assert(d->pending==1 && d->credit==15 && d->row_conn==UINT16_MAX && !d->row_state);
+        assert(d->flags==(TAIL_DOWN|TAIL_OWNER|TAIL_AUTH|TAIL_ROW|TAIL_CLEARED));
+        assert(b->flags&(inside?TAIL_LIVE:TAIL_CLEARED));
+        assert(b->pending==1 && b->credit==15 && (a->flags&TAIL_CLEARED));
+        assert(((a->flags&TAIL_CANCELLED)!=0)==(tail_case==DOWN_BEFORE_TAIL));
+        assert(a->pending==(action==NO_CHANGE) && a->credit==(action==NO_CHANGE?15u:16u));
+        assert(media_completions.conflict==1 && media_completions.applied==2 &&
+               media_completions.last.flags==(inside?1u:0u));
+    } else if(tail_case==PARENT_LOST_TAIL) {
+        assert(!d->order && !t->conflict && media_completions.conflict==1);
+        assert(b->flags==(TAIL_OWNER|TAIL_ROW|TAIL_LINKED) && a->flags==b->flags);
+        assert(b->pending==1 && !a->pending && b->credit==15 && a->credit==16);
+    } else if(tail_case==IRQ_TAIL) {
+        assert(b->flags==TAIL_IRQ && a->flags==TAIL_IRQ && !a->credit && !b->pending);
+    } else if(tail_case==MISSING_TAIL) {
+        assert(b->flags&TAIL_LIVE && (a->flags&TAIL_MISSING) && !a->credit);
+        live=true;
+        completed_event(handle,1,7,NO_CHANGE);
+        assert(t->conflict && (a->flags&TAIL_CONFLICT) && !a->credit);
+    } else if(tail_case==SATURATED_TAIL) {
+        assert(t->saturated && a->order==UINT32_MAX && b->order==UINT32_MAX);
+    } else {
+        assert(t->conflict && (a->flags&TAIL_CONFLICT) && !a->credit && !a->pending);
+        if(tail_case==DUPLICATE_TAIL)assert(t->down_count==2 && d->order==3);
+        if(tail_case==STALE_TAIL)assert(b->flags&TAIL_LIVE);
+    }
+    assert(!paths.retired && !paths.operations[2].submitted && !paths.operations[3].submitted &&
+           !member_receipt.host_clear && !host_retires);
 }
 
 static void exercise_completions(uint16_t handle)
@@ -668,6 +766,7 @@ static bool exercise_paths(void)
         assert(!hi3372_peer_media_live_locked(7,1,8,1,bound));
         assert(!hi3372_peer_media_live_locked(7,1,8,0,bound+1));
         if(path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE)exercise_first_tx(bound);
+        if(tail_case) { exercise_credit_tail(bound);return false; }
         if(completion_case)exercise_completions(bound);
         if(path_mode==PATH_LOST_PARENT || path_mode==PATH_LOST_MEMBER) {
             exercise_lost_gate(bound);
@@ -774,6 +873,9 @@ static void exercise_member(const audio_as_sle_qos *qos)
 #endif
 #ifdef HI3372_NATIVE_HOST_SDU
     bool path_quiet=!linked || exercise_paths();
+#ifdef HI3372_NATIVE_MEDIA
+    if(tail_case)return;
+#endif
 #endif
     uint8_t info[]={1,0,0};
     if(!member_receipt.down)callbacks->state_changed(8,0,info,MEMBER_DOWN,0x16);
@@ -1108,6 +1210,17 @@ int main(int argc,char **argv)
 #endif
 #ifdef HI3372_NATIVE_HOST_SDU
 #ifdef HI3372_NATIVE_MEDIA
+    if(!strncmp(argv[1],"tail-",5)) {
+        const char *cases[]={"","normal","down","inside","parent","reused","rebound","republished",
+                             "missing","irq","duplicate","no-delta","stale","saturated"};
+        tail_case=1;
+        while(tail_case<=SATURATED_TAIL && strcmp(argv[1]+5,cases[tail_case]))++tail_case;
+        assert(tail_case<=SATURATED_TAIL && hi3372_peer_iso_group_reserve(7,1));
+        exercise_member(&qos);
+        assert(fwrite(&media_completions,sizeof(media_completions),1,stdout)==1);
+        assert(fwrite(&credit_tail,sizeof(credit_tail),1,stdout)==1);
+        return 0;
+    }
     if(!strcmp(argv[1],"completed") || !strcmp(argv[1],"completed-invalid")) {
         completion_case=!strcmp(argv[1],"completed")?VALID_COMPLETIONS:INVALID_COMPLETIONS;
         assert(hi3372_peer_iso_group_reserve(7,1));

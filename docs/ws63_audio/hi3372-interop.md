@@ -3293,3 +3293,24 @@ control-security-*/2312130*.uart.bin 按 RX_STATUS_BIN 的 signature 分别
 下一实板判别要把末笔事件与 DOWN 独立对账，另按同一事件观察非敏感
 收发配置和双端状态。只要缺少真实对应包，保留方向归属与线上封装未证。
 双向回调、正常 STOP、清退、B4、标准 0x0022 及高格式等门槛不变。
+
+### 方格末笔事件的独立观测
+
+CLOCK 的 media-completions.bin 末次 count=1、flags=0，原有 live 条件在
+回调前后都未成立。既有方格应用 ELF 91987203… 中，0x70129e96–0x70129ed6
+的 gle_iso_acb_state_changed_evt 在本地组清理连接状态和连接号。0x70118c42
+查成员句柄，0x7011db68–0x7011dba4 的完成处理另行扣 pending 并归还额度。
+可能出现连接状态失效在前、同句柄末笔额度归还在后。CLOCK 未保留此顺序，仍未证。
+
+在相同所有者、相同受保护父链下，peer_iso_group.c 新增末次事件前、事件后、
+首次 DOWN 三个标量快照，独立存证成员句柄、槽、连接、授权、取消、pending 和
+全局额度。禁止跨原厂 FSM 调用保留 Host 行指针。已清连接字段的行不能授权新提交。
+原 live 账本与清退门槛不变。顺序与额度变化不证明空口 ACK、应用交付或正常释放。
+
+主机与构建证据在 artifacts/ws63-audio/hi3372-media-credit-tail-20261213/。
+签名应用 320ce49eb8f652aebfea274c4987ac170380a20bfa31061f5fd9535534cd894f，
+ELF 3c57f1560ac1936668d46c34a838954bc05cf64b1df8f12d5f0089b6e66bc153。
+build.sh 留存参数，复现时换用新目录。paths.log 的 58 个场景通过，其中
+13 个新夹具经独立读者复核。DOWN 先于、处于、晚于末次事件的三个夹具均能
+看到额度变化，原 live 判据仅在第三个通过。缺证及重用等场景不推断。
+link.json 验证最终 ELF 仍为一个 ICB 回调所有者。未以主机结果替代实板。

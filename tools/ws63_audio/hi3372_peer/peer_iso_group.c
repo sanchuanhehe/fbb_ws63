@@ -549,6 +549,27 @@ static struct {
 } media_completions __asm__("hi3372_media_completions") __attribute__((used));
 _Static_assert(sizeof(media_completions)==160 && offsetof(typeof(media_completions),first)==104,
                "media completion ABI");
+/* The event-9 ledger above requires a live, authorized path. Independently
+ * observe the last event and first DOWN, including the retained local row
+ * after its link fields have been cleared. No pointer survives a sample. */
+enum {
+    TAIL_OWNER=1, TAIL_AUTH=2, TAIL_LIVE=4, TAIL_DOWN=8, TAIL_CANCELLED=16,
+    TAIL_ROW=32, TAIL_LINKED=64, TAIL_CLEARED=128, TAIL_IRQ=256,
+    TAIL_MISSING=512, TAIL_CONFLICT=1024
+};
+typedef struct {
+    uint32_t order,flags,member_events,returns,raw_total,row_state,row_conn,pending,credit;
+} credit_point;
+static struct {
+    uint32_t magic,version,size,generation,conn,set,slot,member_handle,group_handle;
+    uint32_t ordinal,raw_total,last_count,down_count,down_reason,conflict,saturated;
+    credit_point before,after,down;
+} credit_tail __asm__("hi3372_media_credit_tail") __attribute__((used));
+_Static_assert(sizeof(credit_tail)==172 && offsetof(typeof(credit_tail),before)==64 &&
+               offsetof(typeof(credit_tail),down)==136,"media credit tail ABI");
+static uint32_t tail_order;
+static bool tail_cleared,tail_missing;
+static void credit_down_locked(uint8_t reason);
 static void observe_completed_packets(uint32_t fsm,uint32_t event,native_event_message *message);
 #endif
 
@@ -887,6 +908,10 @@ bool __wrap_gle_dm_iso_update_group_info(uint8_t *node, uint16_t handle, uint8_t
                 controller.member_handle = read16(node+18);
             else controller.conflict = 1;
         }
+#ifdef HI3372_NATIVE_MEDIA
+        /* A repeated publication can reuse even the same numeric handles. */
+        if(credit_tail.generation && node[0]==credit_tail.set)credit_tail.conflict=1;
+#endif
         osal_irq_restore(irq);
     }
     return applied;
@@ -1031,7 +1056,12 @@ static void member_state(uint8_t set, uint8_t type, const uint8_t *info, uint8_t
             member_trace_locked(MEMBER_TRACE_CALLBACK,0,NULL,0,(uint32_t)state | ((uint32_t)reason<<8));
 #endif
             if (state==MEMBER_UP && !reason) ++member_receipt.up;
-            else if (state==MEMBER_DOWN) ++member_receipt.down;
+            else if (state==MEMBER_DOWN) {
+                ++member_receipt.down;
+#ifdef HI3372_NATIVE_MEDIA
+                credit_down_locked(reason);
+#endif
+            }
             else if (state==MEMBER_FAILED) ++member_receipt.failed;
             else ++member_receipt.foreign;
         }
@@ -1300,6 +1330,73 @@ static enum credit_identity credit_read_locked(uint32_t *pending,uint32_t *credi
     return CREDIT_MATCH;
 }
 
+/* The observed local 0x2811 group keeps its member handle on DOWN. The
+ * original Host can still select it by handle for event 9. Do not turn
+ * this observation into a new borrow, completion, or teardown condition. */
+static void credit_point_locked(credit_point *p,bool irq,bool live,uint32_t pending,uint32_t credit)
+{
+    const typeof(credit_tail) *t=&credit_tail;
+    const typeof(media_completions) *r=&media_completions;
+    if(tail_order==UINT32_MAX || r->saturated)credit_tail.saturated=1;
+    else ++tail_order;
+    *p=(credit_point){.order=tail_order,.member_events=r->member_events,
+        .returns=r->returns,.raw_total=r->raw_total};
+    if(member_receipt.down)p->flags|=TAIL_DOWN;
+    if(host_path[0].cancelled || host_path[1].cancelled)p->flags|=TAIL_CANCELLED;
+    if(irq) { p->flags|=TAIL_IRQ;return; }
+    if(live || hi3372_control_authorized_locked(t->generation,t->conn))p->flags|=TAIL_AUTH;
+    if(t->conflict || tail_missing || !t->generation || record.wrong || record.removes ||
+       !record.host_new || paths.conflicts || !paths.ready ||
+       controller.generation!=t->generation || controller.conn!=t->conn ||
+       paths.generation!=t->generation || paths.set!=t->set || paths.member!=t->slot ||
+       paths.handle!=t->member_handle || paths.group_handle!=t->group_handle ||
+       !path_identity_locked(t->generation,t->conn,member_receipt.down!=0))goto conflict;
+    p->flags|=TAIL_OWNER;
+    if(live) {
+        /* Reuse the original guarded lookup on the normal hot path. */
+        p->flags|=TAIL_LIVE|TAIL_ROW;
+        p->row_state=MEMBER_HOST_LINKED;
+        p->row_conn=t->conn;
+    } else {
+        const uint8_t *g=gle_dm_iso_get_group_info(t->set,GROUP_UNICAST);
+        if(!g) {
+            p->flags|=TAIL_MISSING;
+            tail_missing=true;
+            return;
+        }
+        if(g[0]!=t->set || g[1]!=GROUP_UNICAST || g[2] || g[3]!=1 ||
+           read16(g+4)!=t->group_handle || g[16]!=t->slot || read16(g+18)!=t->member_handle)
+            goto conflict;
+        p->flags|=TAIL_ROW;
+        p->row_state=g[17];
+        p->row_conn=read16(g+20);
+        pending=g[6];
+        credit=gle_tx_icb_data_num_get();
+    }
+    if(!p->row_state && p->row_conn==UINT16_MAX) {
+        tail_cleared=true;
+        p->flags|=TAIL_CLEARED;
+    } else if(!tail_cleared && !member_receipt.down &&
+              p->row_state==MEMBER_HOST_LINKED && p->row_conn==t->conn) {
+        p->flags|=TAIL_LINKED;
+    } else goto conflict;
+    p->pending=pending;
+    p->credit=credit;
+    return;
+conflict:
+    p->flags|=TAIL_CONFLICT;
+    credit_tail.conflict=1;
+}
+
+static void credit_down_locked(uint8_t reason)
+{
+    if(!credit_tail.generation)return;
+    credit_tail.down_count=member_receipt.down;
+    if(credit_tail.down.order) { credit_tail.conflict=1;return; }
+    credit_tail.down_reason=reason;
+    credit_point_locked(&credit_tail.down,osal_in_interrupt()!=0,false,0,0);
+}
+
 static void observe_completed_packets(uint32_t fsm,uint32_t event,native_event_message *message)
 {
     typeof(media_completions) *r=&media_completions;
@@ -1343,6 +1440,13 @@ static void observe_completed_packets(uint32_t fsm,uint32_t event,native_event_m
     }
     r->last=sample;
     r->last_count=count;
+    if(ordinal!=r->returns+1u)credit_tail.conflict=1;
+    credit_tail.ordinal=ordinal;
+    credit_tail.raw_total=r->raw_total;
+    credit_tail.last_count=count;
+    credit_tail.after=(credit_point){0};
+    credit_point_locked(&credit_tail.before,irq,before==CREDIT_MATCH,
+                        sample.before_pending,sample.before_credit);
     osal_irq_restore(key);
     __real_hci_tl_gle_recv_event_proc(fsm,event,message);
     /* The FSM has consumed the message. Only local scalars survive. */
@@ -1365,7 +1469,11 @@ static void observe_completed_packets(uint32_t fsm,uint32_t event,native_event_m
         } else credit_add(&r->delta_error,1);
     }
     if(ordinal==1)r->first=sample;
-    if(ordinal==r->member_events)r->last=sample;
+    if(ordinal==r->member_events) {
+        r->last=sample;
+        credit_point_locked(&credit_tail.after,irq,after==CREDIT_MATCH,
+                            sample.after_pending,sample.after_credit);
+    } else credit_tail.conflict=1;
     osal_irq_restore(key);
     return;
 pass:
@@ -1513,6 +1621,15 @@ bool hi3372_peer_iso_paths_open(uint32_t generation,uint16_t conn)
     media_completions.slot=paths.member;
     media_completions.member_handle=paths.handle;
     media_completions.group_handle=paths.group_handle;
+    credit_tail.magic=0x54434350;
+    credit_tail.version=1;
+    credit_tail.size=sizeof(credit_tail);
+    credit_tail.generation=generation;
+    credit_tail.conn=conn;
+    credit_tail.set=paths.set;
+    credit_tail.slot=paths.member;
+    credit_tail.member_handle=paths.handle;
+    credit_tail.group_handle=paths.group_handle;
 #endif
     osal_irq_restore(irq);
     bool both=path_request(HI3372_PCM_TX,false) && path_request(HI3372_PCM_RX,false);
@@ -2003,6 +2120,10 @@ uint8_t *__wrap_gle_dm_iso_create_group_info(uint8_t set, uint8_t count, uint8_t
 void __wrap_gle_dm_iso_rmv_group_info(uint8_t set, uint8_t type)
 {
     unsigned irq = osal_irq_lock();
+#ifdef HI3372_NATIVE_MEDIA
+    if(credit_tail.generation && type==GROUP_UNICAST && set==credit_tail.set &&
+       record.phase!=GROUP_RETIRING)credit_tail.conflict=1;
+#endif
     bool selected = (record.phase == GROUP_RETIRING || record.phase == GROUP_PROGRAMMING) &&
                     type == GROUP_UNICAST && set == record.set;
     osal_irq_restore(irq);

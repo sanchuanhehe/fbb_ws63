@@ -1149,3 +1149,22 @@ python3 -B "$p/audit_iob_install.py" "$a/hi3372-iob-setter-20261213/session.log"
   "$a/build-fangge-media-309-rxpd-20261213/ws63-audio.elf"
 python3 -B -m unittest test_audit_iob_install
 ```
+
+### 末笔完成事件与成员 DOWN
+
+仅方格原生媒体构建在既有回调处旁录 172 B 的 hi3372_media_credit_tail。
+同一个成员的末次事件 9 入、出和首次 DOWN 各占一个固定槽。顺序为本地锁内
+序数。原 160 B 的 live 完成账本仍单独判定。字段未齐、代次或成员冲突、
+行丢失后重现、计数饱和及 IRQ 中无法取值的情况均不推定回收。
+本地组的句柄仍在且状态为 0、连接为 0xffff 时，仅供只读核查。
+credit_tail.py 对照旧账本解码，不修改授权、清退或媒体状态。
+
+在项目根运行，需同级 Hi3372 SDK、Clang、ASan/UBSan 和 Python 3。
+只生成离线夹具，不连接设备。每个 tail-*.bin 包含原记录 160 B 和尾笔 172 B。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+d=$(mktemp -d artifacts/ws63-audio/tail-check-XXXXXXXX)
+bash "$p/check_host_paths.sh" "$d/paths"
+PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_credit_tail
+```
