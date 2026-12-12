@@ -10356,3 +10356,17 @@ DUAL_HOST_LAUNCH 为主机请求。无样本序号时丢样和实际源重叠均
 接收机首次观察到临时文件非空后读取 DMA 与四个扫描使能，全部为 1 才认可该记录。
 first_output_delay_s 包含进程启动、缓冲填充和轮询等待，未校准成采样时延。
 即使没有有效记录也等待原读取进程退出，禁止追加窗口或据此推断对端没有发射。
+
+方格 FAULT G／309 PARKED T 上电后的单次过渡采样
+  python3 -B tools/ws63_audio/passive_transition.py "$TRIAL" --identity "$IDENTITY"
+  PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_passive_transition test_passive_rx2 test_coupler_rf
+
+复用上一节工具与依赖。TRIAL 是 artifacts/ws63-audio 下已冻结 plan.json 的新目录。
+要求与 powered 预检相同的启动、公钥、设备、ADC 和初始配置，已有合法 SSH 身份。
+独立进程先准备接收机，见 passive-transition/armed.json 后启动两板观察器，
+observe_309.py 增加 --label-status-parent-window。接收机准备失败不重试、不阻止板测。
+触发仅依据本轮已落盘的广播与父连接上线标记，连接后 450 ms 发起采集请求，
+超过 150 ms 迟差、连接已断或超过 45 s 则放弃。不得用退休日志触发。
+工具改动并恢复接收机配置，不发射、不操作两板。等待原进程完成和恢复再检查
+receiver.json、trigger.json、result.json 及分路文件。若 SSH 未接通，检查 ssh.jsonl，
+此时未修改接收机。该进程与端点验收分开，采集成功也不证明源时段覆盖、无丢样或同包。

@@ -689,3 +689,14 @@ for k in range(2):
 print(json.dumps(result, indent=2))
 PY
 ```
+
+### 2026-12-13 FAULT / PARKED 在线父连接触发
+
+使用同一接收机配置和只读参考代码。原 powered 单次预检保留。新窗口先准备用
+RX1 天线及 RX2 耦合口，设备占用或身份校验失败则不改仪器、不阻塞两板。
+上线回执只用于调度。按历史连接至配置约 1.25 s、采集请求后前置检查约
+0.54 s、首个非空记录另约 0.11 s，选择连接后 450 ms 请求一次 2.097152 s
+有界采样。以上非时间校准，不保证覆盖首次发射。RX1 曾削顶，通道号不能识别
+发射方。端点回放 rf_samples=0 表示其不接纳 IQ 作为交付判据，独立采样按
+plan.json 的 passive_iq_auxiliary、passive-transition/ 实际状态和文件数报告。
+详见 tools/ws63_audio/README.txt。44 项主机检查通过，仪器结果另列。
