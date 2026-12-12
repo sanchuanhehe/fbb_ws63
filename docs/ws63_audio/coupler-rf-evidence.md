@@ -565,3 +565,27 @@ SSH 在建立连接前退出 255，见 `artifacts/ws63-audio/hi3372-dual-iq-pref
 外部 RF、四条扫描分量、两路端口与增益。先保留原始交织样本及明确的布局，按同一
 IIO 缓冲拆路。下次独立窗口优先覆盖 START 之前至两端首次带载；无可靠 IQ 条件时
 双端排障照常，RF 单列未执行。原 6e9e67844 媒体窗口保持 FAIL，不重跑。
+
+### 双路软件就绪检查，2026-12-13
+
+基于 40c777b1。历史 RX1 分量先例在只读参考工程 sparklink-hw 的
+`build/antsdr_e310/tx-rf-compare-20261108/rf-v3-lan/e310_iio_rf_baseline.executed.py`
+第 44～45、188 行，voltage0/1 对应 I、Q。既有 RX2 采集器使用 voltage2/3。
+仍须用当次 OEM 的 iio_info 核对板型、两路端口、增益、四路索引和实际 ADC 速率。
+原厂输出可单独降采样至 2 MS/s，仅核对 PHY 速率不足。
+
+接收候选见 tools/ws63_audio/passive_rx2.py 和 configs/hi3372-dual-iq.json。
+一次共享扫描，4×16 位存储字，33554432 个扫描位置，标称 2.097152 s。
+此处选择的长度用于兼顾旧 tmpfs 容量和空帧到首个带载的过渡，未实测可持续吞吐，
+也无法覆盖整个 3 s 标称媒体窗口。提前准备，采完再下载。当前物理方向须用真实信道、
+同步字、同代次事件与帧身份另证。保持 2 MHz GFSK 媒体参数与控制角色不变。
+
+只读检查和软件输出在 `artifacts/ws63-audio/hi3372-dual-iq-preflight-20261213/`。
+重新核对管理连接仍返回 255，见 read-dual.stderr。未执行实机采集。历史实际
+iio_info 重放见 historical-readback.json。主机单路、双路与耦合器边界测试
+34/34，见 scope.log。最初模拟设备的接收时间字段遮蔽 80 MHz 参考时钟夹具，
+已分开字段，保留 combined-initial.log。full-offline-replay.json 使用
+`rf-repaired-readiness-20261121-r1/round-01/receiver/prearm-00…07.iq16`，
+核对各自历史哈希，再将偶数段和奇数段按扫描位置交织成 256 MiB，拆分后两路哈希
+分别与原有 4 段顺序拼接的哈希一致。八段均来自旧 RX2 且不同时，不能证明实机
+同时采集、两路物理映射、时钟误差、无丢样或本轮媒体。原窗口不重跑。

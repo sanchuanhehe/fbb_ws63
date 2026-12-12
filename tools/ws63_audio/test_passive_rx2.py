@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import shlex
+import struct
 import subprocess
 import tempfile
 from types import SimpleNamespace
@@ -224,6 +225,162 @@ class ReceiverTest(unittest.TestCase):
         self.r.prepare(IQ);before = len(self.device.writes);self.r.restore()
         self.assertTrue(self.r.state['restored'])
         self.assertFalse(any(k == 'in_voltage1_hardwaregain' for k,v in self.device.writes[before:]))
+
+
+class DualDevice(Device):
+    def __init__(self):
+        super().__init__()
+        self.columns = (2,0,3,1)
+        self.mask = ['0','0','1','1']
+        self.port = 'B_BALANCED'
+        self.rx1_mode = 'slow_attack'
+        self.space = 500000
+        self.raw = struct.pack('<4h',-2048,2047,37,-25)*65537
+        self.digest = hashlib.sha256(self.raw).hexdigest()
+        self.times = b'begin=1.11\nend=1.24\n'
+        self.length = '1024'
+        self.adc_rate = 16000000
+        self.drift = False
+        self.warning = b''
+
+    def info(self):
+        data = ['\thw_model: Analog Devices ANTSDR Rev.C (Z7020-AD9361)',
+                '\tiio:device1: ad9361-phy']
+        for i in range(2):
+            data.append(f'\t\t\tvoltage{i}:  (input)')
+            values = dict(rf_port_select=self.port, gain_control_mode=self.rx1_mode if not i else
+                          self.attrs['in_voltage1_gain_control_mode'],
+                          hardwaregain='21.000000 dB' if not i else self.attrs['in_voltage1_hardwaregain']+' dB',
+                          sampling_frequency=self.attrs['in_voltage_sampling_frequency'],
+                          rf_bandwidth=self.attrs['in_voltage_rf_bandwidth'])
+            data.extend(f'\t\t\t\tattr  {j}: {k} value: {v}' for j,(k,v) in enumerate(values.items()))
+        data += ['\tiio:device4: cf-ad9361-lpc (buffer capable)','\t\t4 channels found:']
+        for i,n in enumerate(self.columns):
+            data.append(f'\t\t\tvoltage{i}:  (input, index: {n}, format: le:S12/16>>0)')
+            data.append(f'\t\t\t\tattr  5: sampling_frequency value: {self.adc_rate}')
+        data.append('\t\t\t\tattr  0: sync_start_enable value: disarm')
+        data.append('\t\t\t\tattr  1: length_align_bytes value: 8')
+        return '\n'.join(data)
+
+    def text(self, cmd):
+        if cmd=='iio_info':return self.info()
+        if cmd.endswith('/buffer/length'):return self.length
+        if cmd.endswith('in_voltage[0-3]_en'):return '\n'.join(self.mask)
+        if cmd.startswith('df -Pk '):
+            return f'tmpfs 514048 0 {self.space} 0% /tmp\nMemAvailable: 950000 kB\ntmpfs /tmp tmpfs rw 0 0'
+        if cmd.startswith('sha256sum '):return self.digest+'  file'
+        return super().text(cmd)
+
+    def run(self, cmd, *, check=True, stdout=None):
+        if 'iio_readdev ' in cmd:
+            self.calls.append(cmd)
+            self.mask = ['1']*4
+            self.length = '65536'
+            if self.drift:self.adc_rate=2000000
+            return subprocess.CompletedProcess([],self.capture_exit,self.times,self.warning)
+        if ' && printf %s ' in cmd and cmd.endswith('/buffer/length'):
+            self.calls.append(cmd)
+            self.length=cmd.rsplit('printf %s ',1)[1].split()[0]
+            return subprocess.CompletedProcess([],0,b'',b'')
+        if ' && printf %s ' in cmd and cmd.endswith('_en'):
+            self.calls.append(cmd)
+            self.mask[int(cmd[-4])]=cmd.rsplit('printf %s ',1)[1][0]
+        elif cmd.startswith('cat /tmp/'):
+            self.calls.append(cmd)
+            stdout.write(self.raw)
+            return subprocess.CompletedProcess([],self.download_exit,b'',b'')
+        else:
+            return super().run(cmd,check=check,stdout=stdout)
+        return subprocess.CompletedProcess([],0,b'',b'')
+
+
+class DualTest(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out=Path(tmp.name)
+        self.device=DualDevice()
+        self.r=p.Receiver(self.device,None,self.out,BOOT,dual=True)
+
+    def test_profile_and_inventory_are_receiver_only(self):
+        plan=json.loads((Path(p.__file__).parent/'configs/hi3372-dual-iq.json').read_text())
+        self.assertEqual(plan['dual_iq'],p.DUAL_PROFILE)
+        self.assertEqual(plan['iq'],IQ)
+        self.r.inspect(IQ)
+        self.r.restore()
+        self.assertFalse(self.device.writes)
+        self.assertFalse(self.r.state['mutated'])
+        self.assertEqual(self.r.state['inventory_dual']['columns'],[2,0,3,1])
+        with self.assertRaises(ValueError):
+            p.Receiver(self.device,None,self.out,BOOT,dual=True,prearmed_train=True)
+        with self.assertRaises(ValueError):
+            self.r.capture('pre',1048576)
+
+    def test_unsupported_map_port_clock_gain_and_capacity_rejected_before_write(self):
+        for key,value in [('columns',(0,0,2,3)),('columns',(0,1,2,4)),('port','A_BALANCED'),
+                          ('rx1_mode','manual'),('clock',40000000),('space',10000)]:
+            d=DualDevice()
+            setattr(d,key,value)
+            with self.assertRaises((RuntimeError,ValueError)):
+                p.Receiver(d,None,self.out,BOOT,dual=True).prepare(IQ)
+            self.assertFalse(d.writes)
+        info=self.device.info()
+        for bad in (info.replace('S12','U12',1),info.replace('bytes value: 8','bytes value: 16'),
+                    info.replace('voltage1:  (input)','voltage0:  (input)'),info.replace('Rev.C','Rev.X')):
+            with self.assertRaises(ValueError):p.dual_inventory(bad,PHY,ADC)
+
+    @patch.object(p,'DUAL_SAMPLES',65537)
+    def test_joint_dma_reorders_native_words_and_restores_scan(self):
+        original=dict(self.device.attrs)
+        self.r.prepare(IQ)
+        raw=self.r.capture('transition',65537)
+        with self.assertRaises(ValueError):self.r.capture('transition',65537)
+        self.r.restore()
+        self.assertEqual(original,self.device.attrs)
+        self.assertEqual(self.device.mask,['0','0','1','1'])
+        self.assertEqual(self.device.length,'1024')
+        self.assertTrue(self.r.state['restored'])
+        self.assertEqual(raw.read_bytes(),self.device.raw)
+        calls=[s for s in self.device.calls if 'iio_readdev ' in s]
+        self.assertEqual(len(calls),1)
+        self.assertIn('cf-ad9361-lpc voltage0 voltage1 voltage2 voltage3',calls[0])
+        subprocess.run(['sh','-n','-c',calls[0]],check=True)
+        row=self.r.state['captures'][0]
+        self.assertTrue(row['complete'] and row['remote_deleted'])
+        self.assertFalse(row['source_active_proven'] or row['continuous_capture'])
+        self.assertEqual(row['sample_loss'],'unknown')
+        for ch,pair in zip(row['summary']['channels'],[(37,-2048),(-25,2047)]):
+            buf=(self.out/ch['path']).read_bytes()
+            self.assertEqual(buf,struct.pack('<2h',*pair)*65537)
+            self.assertEqual(ch['clipped_words'],65537)
+            self.assertEqual(ch['sha256'],hashlib.sha256(buf).hexdigest())
+
+    def test_refuse_layout_drift_or_late_claim(self):
+        self.r.prepare(IQ)
+        self.device.columns=(0,1,2,3)
+        with self.assertRaises(RuntimeError):self.r.capture('transition',p.DUAL_SAMPLES)
+        self.device.columns=(2,0,3,1)
+        self.device.mask[0]='1'
+        with self.assertRaises(RuntimeError):self.r.capture('transition',p.DUAL_SAMPLES)
+        self.assertFalse(any('iio_readdev ' in c for c in self.device.calls))
+        self.r.restore()
+        self.assertEqual(self.device.mask[0],'1')
+
+    @patch.object(p,'DUAL_SAMPLES',65537)
+    def test_partial_bad_adc_no_receipt_drop_or_digest_failure_keep_raw(self):
+        for key,val in [('raw',b'\0'*4),('raw',b'\xff\x7f'*4*65537),('times',b''),('drift',True),
+                        ('warning',b'overflow'),('capture_exit',1),('digest','0'*64)]:
+            with self.subTest(key=key),tempfile.TemporaryDirectory() as tmp:
+                d=DualDevice()
+                setattr(d,key,val)
+                r=p.Receiver(d,None,tmp,BOOT,dual=True)
+                r.prepare(IQ)
+                with self.assertRaises((ValueError,RuntimeError)):r.capture('transition',65537)
+                r.restore()
+                self.assertEqual((Path(tmp)/'transition.iq16').read_bytes(),d.raw)
+                self.assertFalse(any(c.startswith('rm --') for c in d.calls))
+                self.assertFalse(r.state['captures'][0]['complete'])
+                self.assertTrue(r.state['restored'])
 
 
 class RemoteTest(unittest.TestCase):

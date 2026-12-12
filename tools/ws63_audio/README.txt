@@ -10316,3 +10316,39 @@ Normal periodic BODY retirement output pacing
   任务轮询及提交路径。secure-pcm-link-audit.json 核对共享后端安全检查及原生
   安装。普通双 WS63 协调器的 pcm_session_audit 保持
   关闭。静态调用检查不能证明 START、加密收发、正式交付、数字消费或清退。
+
+方格 G／23121309 T 的 E310 同缓冲双路入口（passive_rx2.py）
+-------------------------------------------------------------
+
+单路和旧 --prearmed-train 沿用原配置。新 profiles 互斥，不能把旧 301/309
+轮次当成方格窗口。依赖 Python 3、NumPy、SSH、已确认独占的 OEM 2R2T 接收机、
+iio_info、iio_readdev、sha256sum。只读参考工具须匹配 REFERENCE_SHA256。
+调用者提供此次实际 BOOT_ID、已核实的连接参数和全新 OUT，不在项目内保存私钥。
+从仓库根运行。首先只读检查，失败时不得切镜像、改增益或用旧 inventory 补证。
+
+  python3 tools/ws63_audio/passive_rx2.py --dual-inventory \
+    --plan tools/ws63_audio/configs/hi3372-dual-iq.json --reference-tool "$REF" \
+    --host "$HOST" --identity "$IDENTITY" --known-hosts "$KNOWN_HOSTS" \
+    --boot-id "$BOOT_ID" --output "$OUT"
+
+下一轮另行冻结后才用 --dual-window 替换 --dual-inventory，并换空输出路径。
+每次只申请一个共享缓冲的有界采集，不能同时使用 --samples、--label 或列车。
+也可在正常控制观察器中使用 Receiver(...,dual=True).prepare(plan['iq'])、
+capture('transition',DUAL_SAMPLES)，最终必须在 finally 中 restore()。
+工具不操作音频板或射频接线，不烧录、不切镜像、不发 AT，不控制 OPEN/START。
+窗口模式修改并回读接收参数、停发 TX LO、按同一启动和空闲状态恢复原配置及
+扫描使能与缓冲长度。RX1 保留 slow_attack，保存的增益仅代表读取时刻。
+RX2 保留手动 0 dB 和原 2441 MHz、16 MS/s、10 MHz 接收方案。两路要求
+B_BALANCED，验证四个扫描序位、符号扩展和实际 ADC 速率，拒绝未知布局或降采样。
+
+一次 iio_readdev 采集四个扫描分量共 33554432 组，标称 2.097152 s。
+需要接收机 /tmp 为 tmpfs、可用至少 320 MiB、MemAvailable 至少 384 MiB，
+本机输出卷可用至少 576 MiB。一次采完再下载，输出 transition.iq16（256 MiB）
+和按实际索引拆分的 transition.rx1.iq16、transition.rx2.iq16（各 128 MiB）。
+每路 I,Q 小端 int16、原始 12 位有符号，未缩放。receiver.json 保存读回、哈希、
+削顶字数、单调时钟和接收机 uptime 调用边界。保留 SSH 日志与缺证说明。
+DUAL_HOST_LAUNCH 为主机请求。无样本序号时丢样和实际源重叠均未证实。
+独立离线复核可调用 split_dual(新路径下的原始交织文件, 记录的 columns,
+33554432, 16000000)。输出文件必须不存在。不得将两路的时间或相似信号当作包身份。
+仅运行主机测试，无设备操作：
+  PYTHONPATH=tools/ws63_audio python3 -m unittest test_passive_rx2 test_coupler_rf

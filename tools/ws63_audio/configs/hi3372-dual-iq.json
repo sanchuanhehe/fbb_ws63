@@ -1,0 +1,19 @@
+{
+  "scope": "One passive shared ADC window for FangGe G / 23121309 T. No control, reset, retries or hardware authorization.",
+  "iq": {
+    "center_hz": 2441000000,
+    "sample_hz": 16000000,
+    "analog_bandwidth_hz": 10000000,
+    "manual_gain_db": 0
+  },
+  "dual_iq": {
+    "version": 1,
+    "mode": "dual-transition",
+    "samples": 33554432,
+    "antenna": "RX1",
+    "coupler": "RX2",
+    "rx1_gain_mode": "slow_attack",
+    "rx2_gain_mode": "manual",
+    "port": "B_BALANCED"
+  }
+}
