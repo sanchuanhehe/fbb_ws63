@@ -237,7 +237,7 @@ class DualDevice(Device):
         self.space = 500000
         self.raw = struct.pack('<4h',-2048,2047,37,-25)*65537
         self.digest = hashlib.sha256(self.raw).hexdigest()
-        self.times = b'begin=1.11\nend=1.24\n'
+        self.times = b'begin=1.11 seen=1.13\n1\n1\n1\n1\n1\nend=1.24\n'
         self.length = '1024'
         self.adc_rate = 16000000
         self.drift = False
@@ -315,6 +315,29 @@ class DualTest(unittest.TestCase):
             p.Receiver(self.device,None,self.out,BOOT,dual=True,prearmed_train=True)
         with self.assertRaises(ValueError):
             self.r.capture('pre',1048576)
+
+    def test_active_mask_and_incomplete_duration_are_not_timing_proof(self):
+        receipt=self.device.times
+        self.assertAlmostEqual(p.dual_timing(receipt,0.1)['first_output_delay_s'],0.02)
+        self.assertIsNone(p.dual_timing(receipt,2.097152))
+        for bad in (receipt.replace(b'\n1\n',b'\n0\n',1),receipt.replace(b'1.13',b'1.09'),
+                    receipt.replace(b'1.13',b'1.29'),receipt+b'1\n',b''):
+            self.assertIsNone(p.dual_timing(bad,0.1))
+
+    def test_local_shell_waits_for_one_reader_and_propagates_failure(self):
+        (self.out/'buffer').mkdir()
+        (self.out/'scan_elements').mkdir()
+        (self.out/'buffer/enable').write_text('1\n')
+        for n in range(4):
+            (self.out/f'scan_elements/in_voltage{n}_en').write_text('1\n')
+        for status in (0,7):
+            raw=self.out/f'fake{status}'
+            read=f"(printf a; sleep 0.08; printf b; exit {status}) > {shlex.quote(str(raw))}"
+            command=p.timed_dual_read(read,raw,self.out)
+            reply=subprocess.run(['sh','-c','true && '+command],capture_output=True)
+            self.assertEqual(reply.returncode,status,reply.stderr)
+            self.assertEqual(raw.read_bytes(),b'ab')
+            self.assertTrue(p.dual_timing(reply.stdout,0.06),reply.stdout)
 
     def test_unsupported_map_port_clock_gain_and_capacity_rejected_before_write(self):
         for key,value in [('columns',(0,0,2,3)),('columns',(0,1,2,4)),('port','A_BALANCED'),

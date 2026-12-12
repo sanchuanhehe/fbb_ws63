@@ -10352,3 +10352,7 @@ DUAL_HOST_LAUNCH 为主机请求。无样本序号时丢样和实际源重叠均
 33554432, 16000000)。输出文件必须不存在。不得将两路的时间或相似信号当作包身份。
 仅运行主机测试，无设备操作：
   PYTHONPATH=tools/ws63_audio python3 -m unittest test_passive_rx2 test_coupler_rf
+双路模式还要求远端 sh、支持 0.02 秒参数的 sleep 和可读的 /proc/uptime。
+接收机首次观察到临时文件非空后读取 DMA 与四个扫描使能，全部为 1 才认可该记录。
+first_output_delay_s 包含进程启动、缓冲填充和轮询等待，未校准成采样时延。
+即使没有有效记录也等待原读取进程退出，禁止追加窗口或据此推断对端没有发射。

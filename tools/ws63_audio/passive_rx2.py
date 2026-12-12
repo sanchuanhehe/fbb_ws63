@@ -119,6 +119,47 @@ def split_dual(path, columns, samples, rate):
                           for i,f in enumerate(paths)])
 
 
+def timed_dual_read(read, path, adc):
+    """One capture, no second SSH transfer in the active window. Keep the
+    foreground shell until the original reader exits, even on missing evidence."""
+    path = str(path)
+    adc = shlex.quote(str(adc))
+    return f'''{{
+        read begin idle </proc/uptime &&
+        {{
+            {read} &
+            reader=$!
+            tries=0
+            while test "$tries" -lt 50 && ! test -s {shlex.quote(path)}; do
+                sleep 0.02 || break
+                tries=$((tries+1))
+            done
+            if test -s {shlex.quote(path)} && read seen idle </proc/uptime; then
+                printf 'begin=%s seen=%s\\n' "$begin" "$seen"
+                cat {adc}/buffer/enable {adc}/scan_elements/in_voltage[0-3]_en
+            fi
+            wait "$reader"
+            rc=$?
+            read end idle </proc/uptime && printf 'end=%s\\n' "$end"
+            exit "$rc"
+        }}
+    }}'''
+
+
+def dual_timing(receipt, duration):
+    # A positive file size gives an upper observation time for first output,
+    # not an ADC timestamp. Require live DMA and exactly four enabled scans.
+    m = re.fullmatch(rb'begin=(\d+\.\d+) seen=(\d+\.\d+)\n(?:1\n){5}end=(\d+\.\d+)\n',receipt)
+    if not m:
+        return None
+    begin,seen,end = map(float,m.groups())
+    if not begin<=seen<=end or end-begin+0.02 < duration:
+        return None
+    return dict(receiver_begin_s=begin, first_output_seen_s=seen, receiver_end_s=end,
+                first_output_delay_s=seen-begin, command_elapsed_s=end-begin,
+                live_buffer_enabled=True, live_mask=[1,1,1,1])
+
+
 def capture_parameters(label, samples):
     if not re.fullmatch(r'[a-z][a-z0-9-]{0,40}', label):
         raise ValueError('one bounded capture label required')
@@ -388,20 +429,17 @@ class Receiver:
             # One remote invocation. Record coarse receiver uptime around
             # iio_readdev, before any download or hashing. These are command
             # bounds, not DMA timestamps or the WS63 media clock.
-            read = ('{ read t idle </proc/uptime && printf "begin=%s\n" "$t" && ' + read +
-                    ' && read t idle </proc/uptime && printf "end=%s\n" "$t"; }')
+            read = timed_dual_read(read,path,self.adc)
             print(f'DUAL_HOST_LAUNCH host_monotonic_ns={record["launch_host_monotonic_ns"]}',flush=True)
         result = self.remote.run(self.idle_guard() + f'test ! -e {shlex.quote(path)} && '+read, check=False)
         record['return_host_monotonic_ns']=time.monotonic_ns()
         record['capture_exit'] = result.returncode
         if self.dual:
-            timing = re.fullmatch(rb'begin=(\d+\.\d+)\nend=(\d+\.\d+)\n',result.stdout or b'')
+            timing = dual_timing(result.stdout or b'',samples/self.state['configuration']['sample_hz'])
             record['capture_stderr'] = result.stderr.decode(errors='replace')
+            record['host_elapsed_s']=(record['return_host_monotonic_ns']-record['launch_host_monotonic_ns'])/1e9
             if timing:
-                begin,end = (float(t) for t in timing.groups())
-                record.update(receiver_begin_s=begin, receiver_end_s=end,
-                              command_elapsed_s=end-begin,
-                              host_elapsed_s=(record['return_host_monotonic_ns']-record['launch_host_monotonic_ns'])/1e9)
+                record.update(timing)
         self.save()
         if self.dual:
             self.quiet()
@@ -425,7 +463,7 @@ class Receiver:
         if self.dual:
             record['summary'] = split_dual(local, layout['columns'], samples, rate)
             self.save()
-            if (not timing or end-begin+0.02 < samples/rate or result.stderr or
+            if (not timing or result.stderr or
                     self.remote.text('sha256sum '+shlex.quote(path)).split()[:1]!=[record['summary']['sha256']]):
                 raise RuntimeError('dual timing, diagnostic or transfer failure; retain both originals')
         else:
