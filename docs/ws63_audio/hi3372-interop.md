@@ -3445,3 +3445,21 @@ compare_native_parent.py 遇到 QUERY_VENDOR_REPROJECT 时，额外核对代次�
 hi3372-publication-refresh-20261213/review-tests.log 为 272 个工具测试。
 同目录三组 independent.json 和 media.json 重放输出与各原目录 independent.json
 和 media-availability.json 均逐字节相同，六个退出码都是 1。
+
+### 2026-12-13 REFRESH 只换 309，实装前冻结
+
+309 采用 cc0c49726 的签名 0a20699b…、包 274debcb… 和 ELF 15adbe1f…。
+方格沿用 TAIL 96e8c2c75，不混入 STOP 修复。仅一次，复位后正常建链，首故障停。
+加密 2 MHz GFSK、320 B / 10 ms、名义 3 s 源，观察 30 s，不开 AP2 停点或 RF。
+先判定首次映射变化是否发生、重检是否执行，再按原判据验证安装、双向 START、
+正式回调、内容、消费与资源。无投影变化时不能证明现场触发了新分支。
+不重放 TAIL，不以启动恢复替代其正常清退。
+
+证据相对 artifacts/ws63-audio/hi3372-refresh-window-20261213/。
+preimage309 的本次整区备份 [0x230000,0x3c2000) 比对 FLOW 一致，恢复包取
+build-fangge-media-309-rxpd-20261213/ws63-audio-app.fwpkg。预期候选整区
+db881de8ac64cee4d581d8afd7f3b70ac040196a5153c72c1bb757c817645cde，
+1646208 B 加 384 B 擦除填充。preflight3372/result.json 和 records.log
+核对应用与 BT 代码身份、断链、零待办及前轮记录保持，读后恢复运行。
+此前 host_clear=0 的事实保持。plan.json 及 deploy.sha256 固定条件和工具。
+主机 272 项方格、36 项耦合器工具测试通过，三组历史各两份原 FAIL 一致。

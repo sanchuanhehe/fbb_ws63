@@ -15,7 +15,7 @@ from audit_radio_reference import HI3372_CONTROLLER_PIN
 from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR,
                         FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR,
                         FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR, FANGGE_VENDOR_MEDIA_FLOW_PAIR,
-                        FANGGE_VENDOR_MEDIA_PAIRS)
+                        FANGGE_VENDOR_MEDIA_PAIRS, FANGGE_VENDOR_MEDIA_REFRESH_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -231,12 +231,52 @@ MEDIA_PROFILES = {
 }
 
 
+# TAIL is the only installed peer for the 309-only projection change.
+# Keep the original TAIL/FLOW trial replayable with its own receipts.
+TAIL_DEPLOYMENT = 'hi3372-tail-window-20261213'
+REFRESH_ELF = '15adbe1f4f5bc154eb60f672d4a194a4761325b07cdd75c3a458ff6145feaca4'
+REFRESH_READBACK = 'db881de8ac64cee4d581d8afd7f3b70ac040196a5153c72c1bb757c817645cde'
+FLOW_READBACK = 'ee9cbac2ba12b5fcf9b7feee842ef4ee6212c7a46904e10d4d106cbfae6c7d54'
+
+
+def media_pair_matches(signed, pair):
+    if pair == FANGGE_VENDOR_MEDIA_REFRESH_PAIR:
+        return signed == HOST_TAIL_SIGNED
+    return signed in MEDIA_PROFILES and MEDIA_PROFILES[signed][2] == pair
+
+
+def check_refresh_deployment(trial, plan, identity, proof, deployment):
+    # Capture and both offline readers must pin the same *new* 309 image,
+    # and the original FangGe application. A copied first boot cannot prove this.
+    root = trial.resolve()
+    if (root.parent != ARTIFACTS or root.name == TAIL_DEPLOYMENT or
+            plan.get('ws63_trial') != root.name or plan.get('ws63_deployment') != root.name or
+            plan.get('hi3372_trial') != TAIL_DEPLOYMENT or deployment != root or
+            proof != ARTIFACTS / TAIL_DEPLOYMENT / 'flash3372' or
+            identity.get('readback_sha256') != REFRESH_READBACK or
+            (identity.get('image'),identity.get('package_sha256')) != FANGGE_VENDOR_MEDIA_REFRESH_PAIR):
+        raise ValueError('refresh must use installed TAIL and the current 309 trial')
+
+
+def check_refresh_receipt(trial, receipt):
+    identity = receipt['paired_ws63']
+    if (identity.get('image'),identity.get('package_sha256')) != FANGGE_VENDOR_MEDIA_REFRESH_PAIR:
+        return
+    plan = json.loads((trial/'plan.json').read_text())
+    check_install_pair(receipt.get('hi3372_signed_sha256'), FANGGE_VENDOR_MEDIA_REFRESH_PAIR, plan)
+    check_refresh_deployment(trial, plan, identity, Path(receipt.get('hi3372_install_proof','')),
+                             Path(receipt.get('ws63_deployment','')))
+
+
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
     if signed in MEDIA_PROFILES or pair in FANGGE_VENDOR_MEDIA_PAIRS:
-        if signed not in MEDIA_PROFILES or pair != MEDIA_PROFILES[signed][2]:
+        if not media_pair_matches(signed, pair):
             raise ValueError('native media requires the exact FangGe and 309 pair')
         release, elf, _, ws_elf = MEDIA_PROFILES[signed]
+        refresh = pair == FANGGE_VENDOR_MEDIA_REFRESH_PAIR
+        if refresh:
+            ws_elf = REFRESH_ELF
         required = dict(signed=signed, elf=elf, controller=HI3372_CONTROLLER_PIN,
             ws63_elf=ws_elf, ws63_signed=pair[0], ws63_package=pair[1],
             rounds=1, retry=0, source_seconds=None, nominal_source_ms=3000, rf_samples=0,
@@ -257,10 +297,18 @@ def check_install_pair(signed, pair, plan):
                 vendor_peer_phase=False, vendor_schedule_parent=False, completion_observation=True,
                 rxpd_words=True, media_txpd_trace=False, ws63_reused=signed in HOST_FIXED_IMAGES,
                 restore_309='6102ccf3eee0758f66347520fe63cb696548367334c34d7b09ef4b89e61829aa',
-                readback_309_expected='ee9cbac2ba12b5fcf9b7feee842ef4ee6212c7a46904e10d4d106cbfae6c7d54')
+                readback_309_expected=FLOW_READBACK)
         if signed in HOST_FIXED_IMAGES:
             required.update(clock_observation=True, media_clock='systick_fixed_hz',
                             ws63_deployment='hi3372-media-flow-20261213')
+        if refresh:
+            if not plan.get('ws63_trial') or plan['ws63_trial'] == TAIL_DEPLOYMENT:
+                raise ValueError('a separate refresh window is required')
+            required.update(ws63_reused=False, hi3372_trial=TAIL_DEPLOYMENT, ws63_deployment=plan['ws63_trial'],
+                            restore_309=FLOW_READBACK, readback_309_expected=REFRESH_READBACK,
+                            projection_refresh=True, ws63_source_revision='cc0c497260df65042ac883eefe79f68b5b2b5a80')
+        elif plan.get('projection_refresh',False) is not False:
+            raise ValueError('reprojection requires the pinned refresh follower')
         if signed == HOST_TAIL_SIGNED:
             required.update(credit_tail=True)
         elif plan.get('credit_tail', False) is not False:
@@ -1140,7 +1188,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     if install or signed in HOST_PATH_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
         check_install_pair(signed, pair, plan)
-        if signed in HOST_FLOW_IMAGES and (proof != trial/'flash3372' or announcer_trial not in (None,trial)
+        if pair == FANGGE_VENDOR_MEDIA_REFRESH_PAIR:
+            check_refresh_deployment(trial, plan, identity, proof, announcer_trial or trial)
+        elif signed in HOST_FLOW_IMAGES and (proof != trial/'flash3372' or announcer_trial not in (None,trial)
                 or plan.get('ws63_trial') != trial.name or plan.get('hi3372_trial') != trial.name
                 or identity['readback_sha256'] != plan['readback_309_expected']):
             raise ValueError('flow evidence requires the current trial and live 309 readback')

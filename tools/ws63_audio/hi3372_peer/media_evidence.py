@@ -14,7 +14,7 @@ import struct
 from credit_tail import decode_tail
 from media_txpd import read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_SIGNED, native_member_record,
-                          check_install_pair, read_objects, native_open_record, host_path_record)
+                          check_install_pair, check_refresh_receipt, read_objects, native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
 
@@ -644,13 +644,14 @@ def review(trial):
     signed = plan['signed']
     if signed not in MEDIA_PROFILES:
         raise ValueError('unknown media image')
-    release, _, pair, _ = MEDIA_PROFILES[signed]
-    check_install_pair(signed,pair,plan)
+    release = MEDIA_PROFILES[signed][0]
+    check_install_pair(signed,(plan.get('ws63_signed'),plan.get('ws63_package')),plan)
     d = root/'observed-3372'
     g = json.loads((d/'result.json').read_text())
     t = json.loads((root/'observe/result.json').read_text())
     uart = (root/'observe/23121309.uart.bin').read_bytes()
     meta = verified_announcer(root)
+    check_refresh_receipt(root,g)
     if (g['hi3372_signed_sha256'] != signed or meta!=g['paired_ws63'] or
         any(t.get(k)!=v for k,v in meta.items()) or t['serial']!='23121309' or
         g.get('snapshot_exit')!=0 or t.get('query_media') is not True or

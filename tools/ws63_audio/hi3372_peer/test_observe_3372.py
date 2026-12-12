@@ -50,6 +50,35 @@ class NativeConnectionWindow(unittest.TestCase):
                      fangge_after=tail.full, flash_range=[0x2d000,0x152000], credit_tail=True)
         o.check_install_pair(tail.signed, follower, final)
         self.assertTrue(vendor_capture_pair_matches(tail.signed, follower))
+        refresh=o.FANGGE_VENDOR_MEDIA_REFRESH_PAIR
+        new=dict(final, ws63_signed=refresh[0],ws63_package=refresh[1],ws63_elf=o.REFRESH_ELF,
+                 ws63_reused=False,ws63_trial='fresh',ws63_deployment='fresh',hi3372_trial=o.TAIL_DEPLOYMENT,
+                 restore_309=o.FLOW_READBACK,readback_309_expected=o.REFRESH_READBACK,
+                 projection_refresh=True,ws63_source_revision='cc0c497260df65042ac883eefe79f68b5b2b5a80')
+        o.check_install_pair(tail.signed, refresh, new)
+        self.assertTrue(vendor_capture_pair_matches(tail.signed, refresh))
+        self.assertFalse(vendor_capture_pair_matches(clock.signed, refresh))
+        for wrong in (final,dict(ws63_trial=o.TAIL_DEPLOYMENT),dict(hi3372_trial='fresh'),
+                      dict(ws63_deployment='old'),dict(readback_309_expected=o.FLOW_READBACK),
+                      dict(restore_309=o.REFRESH_READBACK),dict(projection_refresh=1),dict(ws63_elf=ws_elf)):
+            with self.subTest(refresh=wrong), self.assertRaises(ValueError):
+                o.check_install_pair(tail.signed, refresh, new | wrong)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(clock.signed,refresh,new)
+        with tempfile.TemporaryDirectory() as name, patch.object(o,'ARTIFACTS',Path(name).resolve()):
+            trial=o.ARTIFACTS/'fresh'
+            trial.mkdir()
+            (trial/'plan.json').write_text(json.dumps(new))
+            proof=o.ARTIFACTS/o.TAIL_DEPLOYMENT/'flash3372'
+            ident=dict(image=refresh[0],package_sha256=refresh[1],readback_sha256=o.REFRESH_READBACK)
+            receipt=dict(paired_ws63=ident,hi3372_signed_sha256=tail.signed,
+                         hi3372_install_proof=str(proof),ws63_deployment=str(trial))
+            o.check_refresh_receipt(trial,receipt)
+            for swap in (dict(hi3372_install_proof=str(trial/'flash3372')),dict(ws63_deployment=str(proof.parent)),
+                         dict(paired_ws63=dict(ident,readback_sha256=o.FLOW_READBACK))):
+                with self.assertRaises(ValueError):
+                    o.check_refresh_receipt(trial,receipt | swap)
+
         for key in final:
             with self.subTest(tail=key), self.assertRaises(ValueError):
                 o.check_install_pair(tail.signed, follower, {k:v for k,v in final.items() if k!=key})

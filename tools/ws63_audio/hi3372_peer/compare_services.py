@@ -15,7 +15,8 @@ from observe_309 import capture_policy, verified_announcer
 from observe_3372 import (ISOLATED_ADDRESS_IMAGES, NATIVE_INCOMING_ISOLATED_IMAGES, NATIVE_INCOMING_LABEL_SIGNED,
                          NATIVE_INCOMING_B2_IMAGES,
                           STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED, HOST_PATH_SIGNED,
-                          HOST_GUARD_SIGNED, MEDIA_PROFILES, VENDOR_OPEN_CAPTURE_SIGNED)
+                          HOST_GUARD_SIGNED, MEDIA_PROFILES, VENDOR_OPEN_CAPTURE_SIGNED,
+                          media_pair_matches, check_refresh_receipt)
 from read_connection import decode, decode_services
 
 UNSET = 0xffffffff
@@ -33,7 +34,7 @@ VENDOR_CAPTURE_PAIRS = (FANGGE_VENDOR_OPEN_CAPTURE_PAIR, FANGGE_VENDOR_PRECURSOR
 
 def vendor_capture_pair_matches(image, pair):
     if image in MEDIA_PROFILES or pair in FANGGE_VENDOR_MEDIA_PAIRS:
-        return image in MEDIA_PROFILES and pair == MEDIA_PROFILES[image][2]
+        return media_pair_matches(image, pair)
     if image == HOST_GUARD_SIGNED or pair == FANGGE_VENDOR_GUARD_PAIR:
         return image == HOST_GUARD_SIGNED and pair == FANGGE_VENDOR_GUARD_PAIR
     if image == HOST_PATH_SIGNED:
@@ -317,6 +318,7 @@ def summarize(trial, expected_image=SERVICE_IMAGE):
         raise ValueError("vendor OPEN capture requires both frozen applications")
     if installed_pair in FANGGE_VENDOR_MEDIA_PAIRS:
         check_media_receipts(trial, identity, sreceipt)
+        check_refresh_receipt(trial, creceipt)
     if isolated != (capture or installed_pair in (FANGGE_ADDRESS_ISOLATED_PAIR, FANGGE_BROADCAST_ADDRESS_PAIR)):
         raise ValueError("both sides must match the isolated 309 address trial")
     address = FANGGE_ADDRESS_ISOLATED_309 if isolated or b0_isolated else PEER

@@ -1210,3 +1210,9 @@ check_host_paths.sh 在真实组所有者上模拟 Event 9、行替换和 DOWN�
 会把它与首次拒绝、同一 OPEN 的父参考、预检及最终安装记录交叉核对。
 new_ref=0 仅表示该次立即复查没有取得新参考，poll=-4 表示仍忙。
 历史固件不输出该字段，不能从缺失值推断重检成功。原始失败按原判据重放。
+
+309 单变量 OPEN 重检的候选名为 REFRESH。只接受原 TAIL 安装目录的方格签名与
+蓝牙核见证。309 的新计划、部署、整区回读及采集都在本轮目录，不能借用 FLOW 的回读。
+启动观察时向 observe_3372.py 传本轮目录、原 TAIL/flash3372 和原 TAIL 的
+--service-elf，不重复 --boot-check。该入口会在收到 309 新公告标记后执行芯片复位。
+回放仍用上面的 media_evidence.py 和 compare_native_parent.py，将 t 换成本轮目录。
