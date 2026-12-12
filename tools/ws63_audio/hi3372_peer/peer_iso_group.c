@@ -1222,7 +1222,7 @@ static bool member_deliver_label(uint8_t set,const native_group_member *member)
 #ifdef HI3372_NATIVE_HOST_SDU
 enum { PATH_REMOVE_LIVE=1, PATH_REMOVE_NOT_LIVE, PATH_REMOVE_SETTLED_AFTER_DOWN };
 
-static bool path_member_locked(uint32_t generation,uint16_t conn,bool after_down)
+static bool path_identity_locked(uint32_t generation,uint16_t conn,bool after_down)
 {
     if(!generation || record.phase!=GROUP_PROGRAMMED || record.generation!=generation ||
        record.conn!=conn || controller.conflict || member_receipt.generation!=generation ||
@@ -1233,6 +1233,12 @@ static bool path_member_locked(uint32_t generation,uint16_t conn,bool after_down
     if(paths.generation && (paths.generation!=generation || paths.conn!=conn ||
        paths.set!=record.set || paths.member!=record.group || paths.group_handle!=controller.group_handle ||
        paths.handle!=member_receipt.handle))return false;
+    return true;
+}
+
+static bool path_member_locked(uint32_t generation,uint16_t conn,bool after_down)
+{
+    if(!path_identity_locked(generation,conn,after_down))return false;
     const uint8_t *row=member_row(record.set,record.group,member_receipt.handle);
     if(!row)return false;
     if(after_down)return member_receipt.last_state==MEMBER_DOWN && !row[1] && read16(row+4)==UINT16_MAX;
@@ -1396,6 +1402,15 @@ bool hi3372_peer_iso_paths_current(uint32_t generation,uint16_t conn,uint8_t set
 #endif
 
 #ifdef HI3372_NATIVE_MEDIA
+/* Hot path under the existing IRQ lock. Reject a latched DOWN even when
+ * the parent is still authorized. Setup and TX retain their SDK checks. */
+bool hi3372_peer_media_live_locked(uint32_t gen,uint16_t conn,uint8_t set,uint8_t slot,uint16_t member)
+{
+    return paths.generation==gen && paths.conn==conn && paths.set==set && paths.member==slot &&
+        paths.handle==member && paths.ready && !paths.retired && !paths.conflicts && !paths.pending &&
+        path_identity_locked(gen,conn,false);
+}
+
 /* Only the serialized application task owns setup/remove. Never return a
  * copy that could outlive the actual member and both completed paths. */
 const struct hi3372_pcm_path *hi3372_peer_iso_borrow(uint32_t gen,uint16_t conn,

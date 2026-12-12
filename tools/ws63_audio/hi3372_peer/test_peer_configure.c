@@ -190,7 +190,7 @@ int main(void)
 #ifdef HI3372_PEER_CONTROL
     const audio_as_peer_endpoint remote_source={.ap=3,.ap_handle=43},remote_sink={.ap=2,.ap_handle=44};
 #ifdef HI3372_NATIVE_MEDIA
-    assert(argc==2 && argv[1][0]>='a' && argv[1][0]<='m');
+    assert(argc==2 && argv[1][0]>='a' && argv[1][0]<='n');
     unsigned scenario=20+argv[1][0]-'a';
     {
 #else

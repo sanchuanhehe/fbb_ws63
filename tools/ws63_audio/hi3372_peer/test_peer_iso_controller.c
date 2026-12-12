@@ -517,7 +517,13 @@ static bool exercise_paths(void)
     if(both)assert(bound==member_receipt.handle);
     else assert(bound==UINT16_MAX);
 #ifdef HI3372_NATIVE_MEDIA
-    if(path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE)exercise_first_tx(bound);
+    if(both) {
+        assert(hi3372_peer_media_live_locked(7,1,8,0,bound));
+        assert(!hi3372_peer_media_live_locked(6,1,8,0,bound));
+        assert(!hi3372_peer_media_live_locked(7,1,8,1,bound));
+        assert(!hi3372_peer_media_live_locked(7,1,8,0,bound+1));
+        if(path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE)exercise_first_tx(bound);
+    }
 #endif
 #endif
     assert(!hi3372_peer_iso_paths_open(7,1));
@@ -529,6 +535,9 @@ static bool exercise_paths(void)
     assert(hi3372_peer_iso_paths_close(7,1)==quiet);
 #ifdef HI3372_PEER_CONTROL
     assert(!hi3372_peer_iso_paths_current(7,1,8,0,&bound));
+#endif
+#ifdef HI3372_NATIVE_MEDIA
+    assert(!hi3372_peer_media_live_locked(7,1,8,0,bound));
 #endif
     assert(paths.ready==both && paths.retired==quiet);
     if(path_mode==PATH_DOWN_DELAYED) {

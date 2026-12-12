@@ -36,7 +36,7 @@ echo '10 configured AP and path scenarios passed'
     -DHI3372_NATIVE_MEDIA -I"$p/sdu" "$p/test_peer_configure.c" "$w/core/audio_service_owner.c" \
     "$p/sdu/pcm_sdu.c" "$p/sdu/pcm_media.c" -o "$out/native-media"
 export PYTHONPATH="tools/ws63_audio:$p${PYTHONPATH:+:$PYTHONPATH}"
-for scenario in {a..m}; do
+for scenario in {a..n}; do
     d="$out/boundary-$scenario"
     mkdir "$d"
     "$out/native-media" "$scenario" > "$d/fixture.bin"

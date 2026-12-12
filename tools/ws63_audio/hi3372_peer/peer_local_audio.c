@@ -268,10 +268,16 @@ static struct {
     uint8_t tx[PCM_SIZE],output[PCM_SIZE];
 } endpoint;
 
+static bool media_live_locked(uint32_t gen,uint16_t conn)
+{
+    return parent_locked(gen,conn) && proof.associated==BOTH && !proof.failed &&
+        hi3372_peer_media_live_locked(gen,conn,proof.set,proof.slot,proof.member);
+}
+
 static bool current(uint32_t gen,uint16_t conn)
 {
     unsigned k=osal_irq_lock();
-    bool ok=parent_locked(gen,conn) && proof.associated==BOTH && !proof.failed;
+    bool ok=media_live_locked(gen,conn);
     osal_irq_restore(k);
     return ok;
 }
@@ -320,7 +326,7 @@ static bool receive_pcm(uint32_t gen,uint16_t psn,const uint8_t *pcm,uint16_t n)
     osal_irq_restore(k);
     memcpy(slot->pcm,pcm,PCM_SIZE);
     k=osal_irq_lock();
-    bool valid=i>=endpoint.next && parent_locked(gen,(uint16_t)stats.conn);
+    bool valid=i>=endpoint.next && media_live_locked(gen,(uint16_t)stats.conn);
     slot->index=i;
     slot->state=valid?2:0;
     if(!valid)++stats.cancelled;
@@ -461,13 +467,18 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
 
 bool hi3372_local_stop(uint32_t gen,uint16_t conn)
 {
-    if(osal_in_interrupt() || !current(gen,conn))return false;
+    if(osal_in_interrupt() || !gen || !stats.linked || stats.retired ||
+       gen!=stats.generation || conn!=stats.conn || gen!=proof.generation ||
+       conn!=proof.conn || proof.retired || stats.member!=proof.member)return false;
+    /* This gate only closes the local offer. It must also run after DOWN.
+     * No Host row, member, path or credit is released on this failure. */
     if(stats.bound && !hi3372_pcm_sdu_stop(gen))return false;
+    if(!current(gen,conn))goto fault;
     uint8_t mask=session.owner.streaming;
     uint8_t stop[]={AUDIO_AS_STOP,mask==BOTH?2:1,LOCAL_SOURCE,LOCAL_SINK};
     if(mask && (!local_method(stop,mask==BOTH?4:3) ||
         audio_as_owner_channel_take(&session.owner,gen,&session.work)!=AUDIO_OK ||
-        session.work.mask!=mask))return false;
+        session.work.mask!=mask))goto fault;
     uint64_t begin=uapi_tcxo_get_us();
     for(unsigned wait=0;begin && wait<2000 && current(gen,conn);++wait) {
         uint64_t now=uapi_tcxo_get_us();
@@ -476,13 +487,24 @@ bool hi3372_local_stop(uint32_t gen,uint16_t conn)
         if((!stats.bound || hi3372_pcm_sdu_idle(gen)) && !consume(now,true) &&
            stats.stop_credit==stats.initial_credit) {
             if(mask && audio_as_owner_channel_finish(&session.owner,gen,session.work.epoch,AUDIO_OK)!=AUDIO_OK)
-                return false;
+                goto fault;
+            if(audio_as_owner_media_backend(&session.owner,gen,0)!=AUDIO_OK)goto fault;
             stats.stopped=1;
-            return audio_as_owner_media_backend(&session.owner,gen,0)==AUDIO_OK;
+            return true;
         }
         osal_msleep(1);
     }
+fault:
     stats.fault=1;
+    /* STOP has barred new offers. A concurrent copy remains owned by the
+     * receiver. The AS task is the only consumer of published slots. */
+    if(stats.bound && hi3372_pcm_sdu_idle(gen)) {
+        for(unsigned i=0;i<AUDIO_RX_SLOTS;++i) {
+            if(endpoint.slot[i].state!=2)continue;
+            endpoint.slot[i].state=0;
+            ++stats.cancelled;
+        }
+    }
     return false;
 }
 

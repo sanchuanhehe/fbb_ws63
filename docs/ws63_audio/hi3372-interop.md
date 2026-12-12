@@ -2837,3 +2837,34 @@ control-replay.json 退出 1，media-replay.json 退出 1，first-handoff.json
 
 原始目录 247 项核验通过。evidence.sha256 摘要为
 `d2d5b8de357bb3603b102db028848750404cf210ffdecfce9ec88e8190a7d5af`。
+
+### 2026-12-13 方格父链或成员先断的本地退出修复（尚未实装）
+
+针对 4aacf13a 记录的同一绑定在父链失效后仍 stopping=0，方格 AS 任务先核对
+本次 generation、父句柄、成员与所有者未退休，再对实际 RX 绑定关闭新 offer。
+热路径在已有 IRQ 锁内检查成员 UP/DOWN 和配对身份，不在锁内调用 SDK。对端
+DOWN 后即使父链仍获授权，也拒绝后续业务提交和迟到的接收发布。已送 SDK 的
+包继续遵循原有所有权。发生故障时，只有确认没有借用中的回调才取消本地已发布
+而未消费的尾帧；未静止时保留。正常 STOP 仍按原绝对时间轴排空。
+
+未将停止入口等同路径清退。未补造对端 STOP、原厂路径移除完成、Host 行清空或
+额度归还。父失效、成员先断或者 STOP 超时后，缺证时仍拒绝安全复用。故障后
+自动完成双端资源回收、重新建链及 PCM 恢复仍未通过。
+
+证据目录 `artifacts/ws63-audio/hi3372-media-down-20261213/`。基线 4aacf13a，
+源码差异 candidate.patch，复现见 test-commands.sh（提供新目录）、build.sh
+（换新输出目录）与 review.sh。164 个文件的 evidence.sha256 摘要为
+`7d87247f3861aa397d3db6c1db311f080d9cd632bdec3dd391c2f6681beb061c`。
+
+- **主机 C**。14 个媒体场景和 41 个路径/发送场景通过，SDK 事件与时钟为夹具。
+  父断 l 与成员断 n 均保留绑定、stopping=1、fault=1、retired=0；n 取消 1，
+  消费和补零均为 0，拒绝旧代次 STOP 及停止后到达的包。k 验证本地已停止而
+  对端无响应时不报已退休。a 正常消费 300 帧。223 项 Python 工具测试通过。
+- **SDK 与链接**。demo_bmic_rx 已签名。ELF
+  `9e8c6815ee111cd1c012e8058ff10b0fd9439c649ebd9a231bc7b12edc8361ec`；
+  应用 1194384 B，SHA-256
+  `1fb8bc9a46ca55ec7f94e1ae9d6d3a561388ff0d8067c46a37f487d8472c5b33`。
+  link.json 验证 HCI 注册与路径，local-stop.asm 的 0x7005daea 调用
+  hi3372_pcm_sdu_stop，0x7005dbe4 在故障分支调用 hi3372_pcm_sdu_idle。
+- **实板未执行**。未替换已测固件，未申请新轮次。此修改不解释 130 项
+  原生错误，未改变接收窗口、协议参数、PCM 或空口格式。

@@ -4,6 +4,12 @@
 #include <stdio.h>
 static uint64_t tick=10000;
 static unsigned posted,freed,taken;
+static bool member_down;
+bool hi3372_peer_media_live_locked(uint32_t gen,uint16_t conn,uint8_t set,uint8_t slot,uint16_t member)
+{
+    assert(gen==9 && conn==12 && set==8 && !slot && member==0xa2);
+    return !member_down && !path_closed;
+}
 void __wrap_hci_tl_gle_recv_icb_data_proc(void *,uint8_t,void *);
 uint64_t uapi_tcxo_get_us(void) { return tick; }
 unsigned long osal_msleep(unsigned ms) { tick+=1000*ms;return ms; }
@@ -71,6 +77,12 @@ uint32_t sle_iso_send_data(uint8_t type,uint8_t group,const struct hi3372_pcm_me
     if(mode==25 && index==12)raw[5]|=0x40;
     __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
     if(mode==26 && index==15)__wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
+    if(mode==33) {
+        assert(!index && stats.valid==1 && !stats.consumed);
+        member_down=true; /* same parent, previously published sink tail */
+        assert(!hi3372_local_stop(8,12) && !hi3372_local_stop(9,13));
+        assert(!hi3372_pcm_sdu_idle(9));
+    }
     memset(raw,0,sizeof(raw));
     return 0;
 }
@@ -112,13 +124,22 @@ static int verify_media(void)
     assert(fwrite(&boundary,1,sizeof(boundary),stdout)==sizeof(boundary));
     assert(fwrite(&proof,1,sizeof(proof),stdout)==sizeof(proof));
     assert(fwrite(&stats,1,sizeof(stats),stdout)==sizeof(stats));
-    if(mode==28 || mode==30 || mode==31) {
+    if(mode==28 || mode==30 || mode==31 || mode==33) {
         assert(!proof.retired && !members_retired && !path_closed && !channel_record.released);
         assert(!stats.retired && !stats.final_credit && !stats.counts.delivered);
         if(mode==28)assert(stats.fault && !methods.stopped && stats.no_credit==299);
         if(mode==30)assert(methods.stopped && !methods.remote_stop && last->counts.delivered==300);
         if(mode==31)assert(!methods.ran && !methods.stopped && !methods.remote_stop &&
-                          stats.accepted==1 && !last->entries && !last->stopping);
+                          stats.accepted==1 && !last->entries && last->stopping && stats.fault);
+        if(mode==33) {
+            assert(!methods.ran && !methods.stopped && stats.fault && stats.accepted==1 &&
+                stats.cancelled==1 && !stats.consumed && !stats.zeros && last->stopping &&
+                last->counts.delivered==1 && !endpoint.slot[0].state && hi3372_pcm_sdu_idle(9));
+            uint8_t late[]={2,0,0,0,0xa2,0};
+            __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,late);
+            struct hi3372_pcm_sdu_counts retained;
+            assert(hi3372_pcm_sdu_counts(9,&retained) && retained.stopping==1 && stats.callbacks==1);
+        }
         return 0;
     }
     assert(methods.closed && methods.stopped && methods.remote_stop && proof.retired &&

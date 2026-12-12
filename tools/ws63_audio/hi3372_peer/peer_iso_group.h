@@ -9,6 +9,7 @@ bool hi3372_peer_iso_group_reserve(uint32_t generation, uint16_t conn);
 bool hi3372_peer_iso_group_ids(uint32_t generation, uint16_t conn, uint8_t *set, uint8_t *group);
 #ifdef HI3372_NATIVE_MEDIA
 #include "pcm_path.h"
+bool hi3372_peer_media_live_locked(uint32_t gen,uint16_t conn,uint8_t set,uint8_t slot,uint16_t member);
 const struct hi3372_pcm_path *hi3372_peer_iso_borrow(uint32_t gen,uint16_t conn,
     uint8_t set,uint8_t slot,uint16_t member,enum hi3372_pcm_direction direction);
 #endif

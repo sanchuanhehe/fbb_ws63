@@ -1032,3 +1032,9 @@ python3 "$P/media_evidence.py" --first-tx "$T/observed-3372"
 `media_evidence.py` 另输出 `icb_accounting` 与 `ws63_first_unproven`。
 `last_matched=0` 仅覆盖末次快照以前，`terminal_settled=null` 表示未取得最终
 退休计数。检查通过只表示观测自洽，仍须核对实际接收、消费和双方清退。
+
+故障退出测试仍由 `check_peer_control.sh <新目录>` 和 `check_host_paths.sh <另一新目录>`
+执行。场景 l 模拟父连接失效，n 模拟同一父链内成员先 DOWN 且有一帧已交付未播放，
+k 保留对端 STOP 无响应。读取各自的 `boundary-*/decoded.json` 时分别核对
+authorized、stopping、in_flight 和成员身份。stopping=1 只封闭当前接收入口，
+不能据此断言路径或组已释放。两条命令只跑本机夹具，不触发复位、写入或通信。

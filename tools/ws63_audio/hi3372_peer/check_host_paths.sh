@@ -25,6 +25,8 @@ done
 "${CC:-clang}" "${common[@]}" -DHI3372_NATIVE_HOST_SDU -DHI3372_PEER_CONTROL -DHI3372_NATIVE_MEDIA \
     "$p/sdu/pcm_path.c" -o "$out/first-tx"
 export PYTHONPATH="tools/ws63_audio:$p${PYTHONPATH:+:$PYTHONPATH}"
+"$out/first-tx" path-down-before > "$out/media-down.bin"
+echo "path-media-down PASS"
 for scenario in ok drop-remove; do
     "$out/first-tx" "path-$scenario" > "$out/tx-$scenario.bin"
     python3 - "$out/tx-$scenario.bin" "$scenario" <<'PY' > "$out/tx-$scenario.json"
