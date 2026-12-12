@@ -300,6 +300,10 @@ def service_install(proof, elf):
     before = (proof/'before.bin').read_bytes()
     after = (proof/'after.bin').read_bytes()
     predecessor = hashlib.sha256(before).hexdigest()
+    if r.signed == STOCK_PEER_GFSK_2M_SIGNED and predecessor == (
+            '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078'):
+        r = ServiceRelease(r.layout, r.signed, r.signed_size, predecessor,
+                           'a3bfb1056171eddee3a6949ef1f7bb7a8ba11a376066f1458fbce6d65beb7a7a', r.span)
     if r.signed == NATIVE_INCOMING_PAIR_OWNER_SIGNED and predecessor == (
             '2636dce76a86948164dd39e176d84782dcb0350b9fc03d61cf841af7e4f56cc1'):
         r = ServiceRelease(r.layout, r.signed, r.signed_size, predecessor,

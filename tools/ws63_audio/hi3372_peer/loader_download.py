@@ -57,11 +57,11 @@ RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
 
 def controller_followup(profiles, candidate, predecessor=None):
     digest = sha(candidate)
-    reverse = 'native-incoming-open-309-r2-from-stock-2m'
-    target = profiles.get(reverse)
-    if target and predecessor is not None and digest == target['signed_sha256'] and (
-            sha(predecessor) == profiles[target['predecessor']]['signed_sha256']):
-        return reverse
+    for reverse in ('native-incoming-open-309-r2-from-stock-2m','stock-peer-gfsk-2m-from-local-update'):
+        target = profiles.get(reverse)
+        if target and predecessor is not None and digest == target['signed_sha256'] and (
+                sha(predecessor) == profiles[target['predecessor']]['signed_sha256']):
+            return reverse
     for name in ("native-controller-group-309-r2", "native-controller-group-309-r3", "native-controller-group-309-r4",
                  "native-controller-group-309-r5", "native-controller-group-309-r6", "native-open-309-r1",
                  "native-member-hci-309-r1", "native-member-label-309-r1", "native-member-label-309-r2",
@@ -142,6 +142,7 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "stock-acb-offset-phase-309-r2": MEMBER_TRACE_SPAN,
                         "stock-peer-schedule-309-r1": MEMBER_TRACE_SPAN,
                         "stock-peer-gfsk-2m-309-r1": MEMBER_TRACE_SPAN,
+                        "stock-peer-gfsk-2m-from-local-update": MEMBER_TRACE_SPAN,
                         "stock-local-update-309": MEMBER_TRACE_SPAN}
     window = expected_windows.get(name, SPAN)
     if target.get("preserve_predecessor_window"):

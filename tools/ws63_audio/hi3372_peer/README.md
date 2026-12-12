@@ -780,3 +780,5 @@ python3 "$p/build.py" ../hi3372/headset <新输出目录> --local-label-update -
 在固定 SHA、前任整区、P2 恢复包和双方部署回执核对后，使用现有 `--from-controller-group` 的 prepare/apply 与 `--boot-check`。apply 会写方格应用区并复位。309 的 `serial_flash.py --peer-announcer` 会复位并写其应用区。冻结计划设置 `vendor_schedule`、`vendor_b4_tx`、`stock_bandwidth=1`，用 `observe_3372.py --trace-vendor-schedule` 配合 `observe_309.py --label-status-parent-window` 各复位一次。方格观察器使用匹配 ELF 的 16 个快照地址，并在原厂 ROM 发送调用前尝试短暂停核读取 10 B。仅见调用前对象不能证明发出，需核对同一受保护父链上 309 的实际接收。不得把更新结果记作入站组应答或双端 READY。
 
 离线判别使用 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py <trial>`，只读取冻结计划、带哈希的 UART、启动观察和快照。查看 `open.local_label_update`。仅此子项在已鉴权接收入口、同一组和成员的原厂下交、原始状态、发送前对象、完整 B4、退休全部匹配时通过。发前长度保留为实读值，接收端长度必须为 7，B4 生效时刻独立于 B2。该子项不证明 RF、空口 ACK 或对端安装。工具退出值仍按原有整轮检查，0 通过，1 轮次未通过，2 输入不完整或不匹配。原厂运行期更新和原厂初始 OPEN 分别验收。
+
+原厂首建独立使用 `stock-peer-gfsk-2m-309-r1`，不下交本地组 B4 更新。若前任为 `stock-local-update-309`，同一 `--from-controller-group` 命令按两份签名哈希选择 `stock-peer-gfsk-2m-from-local-update`。必须提供该前任的真实 `--predecessor-readback`，保留 1488 B 尾部。离线 prepare 的恢复包须还原完整前任，apply 写入及首启后仍核对整区和代码信息，不能套用旧轮窗口哈希。
