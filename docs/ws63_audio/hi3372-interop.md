@@ -3889,3 +3889,78 @@ bff19936b03e5fd39dc4b73f6f94f7c8a1f947c4122a058ef75d348c49b7229f，
   验收，尤其检查首次及可选新请求的原始回执与同成员身份。仅正常 STOP、
   RELEASE、真实撤路与移组、池及额度归还可以满足正常清退。E310 没有当前镜像
   的已认证采集入口，独立 RF 本轮未安排。未改接线。
+
+### 2026-12-13 START 实装和双端核对
+
+**实板 1/1，媒体 FAIL。** 方格 G，23121309 T。冻结 ac3832040，承接上节的
+plan.json。没有重试，没有调参，观察窗口 30 s，名义源 3 s。证据目录
+`artifacts/ws63-audio/hi3372-start-window-20261213/`。frozen.sha256 共 242 项，
+摘要 `2595816eca783c296d75aa72c482913d7ce5b07ad8fa69a0e80cc1842c769e9d`。
+SHA256SUMS 共 338 项，摘要 `742d5366feeb040cfa4796f8124936327ca2c5db4390978c31bb7d48fc985f4f`。
+
+**安装通过。** 以下为实读范围，右端不含。方格下发一次 PMU 请求后调试释放
+报错，见 ram-loader/pmu.log，退出 1。未重复请求。随后原厂 P2 实际接收 30720 B
+RAM 加载器并回应 5a a5，扩展扇区独立核对，旧整区与前像一致。恢复启动后
+ACPU 和 BT 身份、35 项对象核对通过，其中 31 项为零。复位隔离不补记 RETIRE 清退。
+
+| 对象 | 源码和签名 SHA-256 | 整区回读 SHA-256 |
+|---|---|---|
+| 方格 [0x2d000,0x153000) 1204224 B，保留尾部 2896 B | 333e87ada `9353a9708672d9a5879e27f4b7c8b7b41ba742464fbb25a595886e3abceceacd` | `ad7b3ffd025860e5465b11527b2a6082c2131742504288d0cee4de21845084ff` |
+| 309 [0x230000,0x3c2000) 1646592 B，含 320 B FF | ddcca71ed `20af294093b3dd49a847c5d0eeff63384297a188731b6a7b2a6352929452394f` | `a4785422a09ba8d7085eddfb458010a6036f96f2a68123c01dc1e8e7b20ace74` |
+
+**同窗控制取证。** 保护父链已就绪。方格 conn 1、组 8、标签 0、成员 0x00a2
+UP 一次，0x280d 两方向均收到 0d 28 01 00 a2 00。309 conn 0，child handle 1。
+见 independent.json 的 auth.reports、open 与方格 observed-3372 原始记录。
+309 UART 第 129 行 READY，341～345 行保留 B0/B2 与 instant 50840，组周期
+80 tick，13+13 tick，双向各 320 B/10 ms。219 行首事件前后和最后的 SED CRC
+均为 0x00595c，276 次检查无差异。此处是寄存器值，未测空口 CRC。
+
+* 方格 media-methods.bin 首请求 7146250～7199000 µs，收到一次 03 01 02 00，
+  rechecked=0。没有触发首请求被明确拒绝的分支。309 第 133～134 行 handle 17、
+  epoch 2 对应 03 01 02 及 03 01 02 00。
+* 309 第 135～137 行 handle 22，反向 03 01 02 收到 03 01 02 00，STREAMING。
+  方格 media-control.bin 同成员所属连接与代次、令牌 1，执行和响应分别一次。
+  两板本地编号各自绑定。未把时间差当跨端时延。
+
+| 本地证据 | 方格 | 309 |
+|---|---|---|
+| 源、载荷与回调 | 运行 1.356563 s，生成跨度 1.332813 s，产生/受理 134/134，首个 A4 下交 329 B，PSN 0，320 B 为小端 0x1001～0x10a0，四次边界 ICB 匹配数均 0 | 产生跨度 0.969155 s，首帧至观察到停止 1.018671 s，生成/提交 98/98，首个 320 B 在本地事件 13 装载，结果 -14 UNCONFIRMED |
+| 有效交付 | 回调、有效、内容错、重复、消费、补零、尾帧取消各 0 | 原生入队、周期交付、回调、内容错、重复、消费、补零、取消各 0 |
+| 故障退出 | UP/DOWN 各一，reason 16，phase 8 隔离 | CORE_FAULT -8 时无有效接收，实体池归零，98 次装载、返回及收取，credit 2，parked |
+
+**首处阻塞。** 309 的 135 个 DONE 中，3 个状态合格，均查询长度 0，分派
+no_content=3。按 ws63_native_iob.c 的 rxpd_observe 同时按错误掩码与长度分桶，
+110 个签名 0x8001 长度字段 0，22 个签名 0x8010 长度字段 324。前 16 个原始
+描述符的事件 13 为 0x80d0、word=10384。只有该板 TX 装载与 RXPD 同事件，
+未匹配到方格的同包发射。另一方向方格 ICB 入口未见相应数据。不能给错误帧
+补做拆头、计作有效 PCM 或断言 MIC 错误。309 看门狗在 9665890 µs 首报 -8，
+后续事件 135 的 -9 记录在 9909842 µs，不能解释先前的全部缺失。
+
+**模型和缺证。** 309 在事件 39 切换父图。map-replay.json 可定位 20/135 个状态。
+事件 13 在首图，四个方格模型都预测与 T 同频 RF72。63、95 模型同频 RF20。
+未取得方格同次子 SED、实际 RF 信道、逐包 MIC 与身份。没有采 IQ，CRC 解码和
+唯一关联均 0。两方向源均提前停，不能由两端计数推导逐帧空口丢失或时延。
+
+**故障移组单项通过，正常清退失败。** native-controller.bin 留有 a1 04 28 01
+00 08 一次，DLI 和 Host 各一次 04 28 01 00 08。组表双计数 0，链表清空。
+media-completions.bin 的 live 账为 133/134，冲突 1。media-credit-tail.bin
+序号 257/258/259 对应 DOWN、最后事件前和后，pending 1→0，credit 15→16。
+保留这份独立差量和原 live 失败。STOP/final credit 快照缺失，不能把空字段
+当成零额度。两条 local path 均 cancelled，撤路命令未提交，host_clear=0。
+正常 STOP、RELEASE、成员复用和安全回连均未通过。两端观察器退出 0 仅表示
+记录已取回。independent.json 和 media-availability.json 保持退出 1。
+
+离线复核用本轮工具版本，无设备操作。首次下交、图模型各退出 0。原回放脚本
+会防止覆盖已有输出，以下命令仅比较现有文件。
+
+```sh
+w=artifacts/ws63-audio/hi3372-start-window-20261213
+p=tools/ws63_audio/hi3372_peer
+(cd "$w" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$w/raw-boundaries.py" | cmp - "$w/raw-boundaries.json"
+python3 -B "$p/compare_native_parent.py" "$w" | cmp - "$w/independent.json"
+python3 -B "$p/media_evidence.py" "$w" | cmp - "$w/media-availability.json"
+python3 -B "$p/map_replay.py" "$w"
+```
+
+map_replay 首次在封存前运行，重放时 checked_manifest 应从 false 变为 true。
