@@ -2,7 +2,7 @@
 import unittest
 from coupler_rf import FANGGE_VENDOR_INSTALL_PAIR
 from compare_services import (FANGGE, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR, FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR,
-                              PEER, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED, UNSET, VENDOR_OPEN_CAPTURE_SIGNED,
+                              PEER, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED, HOST_PATH_SIGNED, UNSET, VENDOR_OPEN_CAPTURE_SIGNED,
                               forward, offline_primary_requests, passive_mtu, primary, responder, reverse,
                               vendor_capture_pair_matches)
 
@@ -23,10 +23,10 @@ class Services(unittest.TestCase):
     def test_phase_control_only_pairs_with_the_exact_radio_observer(self):
         for image in STOCK_ACB_PHASE_IMAGES:
             two_mhz = image in (STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED)
-            self.assertEqual(vendor_capture_pair_matches(image, FANGGE_VENDOR_RADIO_PAIR), not two_mhz)
+            self.assertEqual(vendor_capture_pair_matches(image, FANGGE_VENDOR_RADIO_PAIR), not two_mhz and image!=HOST_PATH_SIGNED)
             self.assertEqual(vendor_capture_pair_matches(image, FANGGE_VENDOR_RADIO_2M_PAIR), two_mhz)
             self.assertEqual(vendor_capture_pair_matches(image, FANGGE_VENDOR_CRC_PAIR), image == STOCK_PEER_GFSK_2M_SIGNED)
-            self.assertEqual(vendor_capture_pair_matches(image, FANGGE_VENDOR_INSTALL_PAIR), image == STOCK_PEER_GFSK_2M_SIGNED)
+            self.assertEqual(vendor_capture_pair_matches(image, FANGGE_VENDOR_INSTALL_PAIR), image in (STOCK_PEER_GFSK_2M_SIGNED,HOST_PATH_SIGNED))
             self.assertFalse(vendor_capture_pair_matches(image, FANGGE_VENDOR_CONTEXT_PAIR))
             self.assertFalse(vendor_capture_pair_matches(image, ('unexpected', 'image')))
         self.assertTrue(vendor_capture_pair_matches(VENDOR_OPEN_CAPTURE_SIGNED, FANGGE_VENDOR_CONTEXT_PAIR))

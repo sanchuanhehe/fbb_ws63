@@ -10,9 +10,10 @@ from unittest.mock import patch
 
 from loader_download import (
     START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, XIP, FOTA, SAMPLE, ERASED,
-    d2_ready, download_command,
-    prepare, release_spans, scratch_test, transmit,
+    HOST_PATH_SPAN, apply, d2_ready, download_command,
+    prepare, release_spans, scratch_test, transmit, verify_package_manifest,
 )
+from loader_upload import command as export_command
 
 
 class Loader:
@@ -157,9 +158,85 @@ class Downloads(unittest.TestCase):
         self.assertEqual(m.offset, CAP_SPAN)
         command = download_command(False, CAP_SPAN + 4096)
         self.assertEqual(struct.unpack_from("<II",command,12),(CAP_SPAN+4096,)*2)
-        for window, scratch in ((MEMBER_TRACE_SPAN + 4096, False), (SPAN + 4096, False), (CAP_SPAN, True)):
+        for window, scratch in ((HOST_PATH_SPAN + 4096, False), (SPAN + 4096, False), (CAP_SPAN, True)):
             with self.assertRaisesRegex(ValueError, "unknown download window"):
                 download_command(scratch, window)
+
+    def test_host_path_release_preserves_real_previous_tail_and_stock_extension(self):
+        parent = b'P' * (MEMBER_TRACE_SPAN - 1488)
+        prior = parent.ljust(MEMBER_TRACE_SPAN, b'I')
+        child = b'H' * (HOST_PATH_SPAN - 2544)
+        stock = b'S' * HOST_PATH_SPAN
+        profiles = {
+            'prior': dict(signed_bytes=len(parent), signed_sha256=hashlib.sha256(parent).hexdigest()),
+            'stock-host-path-309': dict(predecessor='prior', extra_sector=True, signed_bytes=len(child),
+                signed_sha256=hashlib.sha256(child).hexdigest(),
+                predecessor_window_sha256=hashlib.sha256(prior).hexdigest()),
+        }
+        with patch('loader_download.RELEASES') as releases, patch('loader_download.images') as images:
+            releases.read_text.return_value = json.dumps(profiles)
+            images.return_value = (stock, child + stock[len(child):])
+            for bad in (None, parent, prior[:-1]+b'X', prior+stock[-4096:]):
+                with self.assertRaisesRegex(ValueError,'full pinned predecessor'):
+                    release_spans(stock,child,parent,from_controller_group=True,predecessor_window=bad)
+            before,after = release_spans(stock,child,parent,from_controller_group=True,predecessor_window=prior)
+        self.assertEqual(before, prior+stock[-4096:])
+        self.assertEqual(after, child+stock[-2544:])
+        self.assertEqual(struct.unpack_from('<II',export_command(0x14b000,4096),8),(4096,0x7014b000))
+        self.assertEqual(struct.unpack_from('<II',export_command(START,HOST_PATH_SPAN),8),
+                         (HOST_PATH_SPAN,0x7002d000))
+        with self.assertRaises(ValueError):
+            export_command(0x14c000,4096)
+
+    def test_host_path_deferred_extension_evidence_is_exact_and_release_specific(self):
+        previous = self.image.ljust(MEMBER_TRACE_SPAN,b'p')
+        before = previous + b't'*4096
+        sha = lambda data: hashlib.sha256(data).hexdigest()
+        ext = dict(offset=0x14b000, size=4096, expected_sha256=sha(before[-4096:]))
+        manifest = dict(offline_only=False, readback_bytes=MEMBER_TRACE_SPAN, pending_extension=ext,
+                        predecessor_readback_sha256=sha(previous),
+                        items=dict(install=dict(fwpkg=sha(b'pkg'), transferred=sha(b'payload'))))
+        verify_package_manifest(manifest,before,'install',b'pkg',b'payload')
+        for bad in (dict(offline_only=True),dict(readback_bytes=HOST_PATH_SPAN),
+                    dict(pending_extension=dict(ext,offset=0x14a000)),dict(pending_extension=None),
+                    dict(pending_extension=dict(ext,expected_sha256=sha(bytes(4096))))):
+            with self.assertRaises(ValueError):
+                verify_package_manifest(dict(manifest,**bad),before,'install',b'pkg',b'payload')
+        with self.assertRaises(ValueError):
+            verify_package_manifest(manifest,previous,'install',b'pkg',b'payload')
+
+    def test_host_path_both_exports_precede_write_and_restore_is_reversible(self):
+        before = self.image.ljust(HOST_PATH_SPAN,b'X')
+        after = b'Y' * (HOST_PATH_SPAN-2544) + before[-2544:]
+        for action,broken in (('install','extra'),('install','before'),('install',None),('restore',None)):
+            old,new = (before,after) if action=='install' else (after,before)
+            reads = []
+            def upload(line,addr,size):
+                reads.append((addr,size))
+                if size==4096:
+                    self.assertFalse(line.seq)
+                    return bytes(size) if broken=='extra' else old[-size:]
+                if line.completed:
+                    return new
+                return old[:-1]+b'!' if broken=='before' else old
+            with self.subTest(action=action,broken=broken), tempfile.TemporaryDirectory() as tmp, \
+                    patch('loader_download.package_image'):
+                out = Path(tmp)/'flash'
+                m = Loader(new)
+                if broken:
+                    with self.assertRaisesRegex(ValueError,'differing NOR offset'):
+                        apply(m,upload,action,before,after,b'pkg',out,window=HOST_PATH_SPAN)
+                    self.assertFalse(m.seq or m.completed)
+                    self.assertEqual(len(reads),1 if broken=='extra' else 2)
+                else:
+                    self.assertEqual(apply(m,upload,action,before,after,b'pkg',out,window=HOST_PATH_SPAN),new)
+                    self.assertEqual((out/'before.bin').read_bytes(),old)
+                    self.assertTrue(m.completed)
+                    self.assertEqual(reads,([(0x14b000,4096)] if action=='install' else [])+
+                                     [(START,HOST_PATH_SPAN)]*2)
+                if action=='install':
+                    self.assertEqual((out/'before-extension.bin').read_bytes(),
+                                     bytes(4096) if broken=='extra' else old[-4096:])
 
     def test_source_release_requires_its_exact_additional_sector(self):
         previous = self.image.ljust(CONFIG_SPAN, b'x')

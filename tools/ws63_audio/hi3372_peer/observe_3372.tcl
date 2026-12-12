@@ -270,6 +270,31 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
             dump_image [file join $::env(READOUT) native-controller.bin] 0x600085ac 396
             dump_image [file join $::env(READOUT) native-open.bin] 0x60007ba0 100
             dump_image [file join $::env(READOUT) native-member.bin] 0x60006d54 68
+        } elseif {$::env(PEER_LAYOUT) eq "stock-host-paths"} {
+            verify_code_info acpu 0x7002d100
+            verify_code_info bt 0x7020d100
+            # c901013b… bmic, matched against each local ELF object.
+            foreach {file address length} {
+                acb-offset         0x60006d9c 116
+                peer-schedule      0x600081f8 256
+                native-member-hci  0x6000ad24 516
+                discovery          0x6000f418 2252
+                connection         0x6000705c 96
+                services           0x6000671c 144
+                capabilities       0x60006d3c 96
+                peer-cache         0x6000ff78 1732
+                configuration      0x60006284 124
+                source-identity    0x60006830 92
+                sink-configuration 0x60006f80 84
+                native-parent      0x60007d0c 44
+                native-group       0x60005c30 68
+                native-controller  0x600084d0 396
+                native-open        0x60007ca8 100
+                native-member      0x600067ac 68
+                host-paths         0x60008328 260
+            } {
+                dump_image [file join $::env(READOUT) "$file.bin"] $address $length
+            }
         } elseif {$::env(PEER_LAYOUT) in {"stock-peer-schedule" "stock-local-update"}} {
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100

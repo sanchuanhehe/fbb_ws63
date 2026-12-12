@@ -845,3 +845,12 @@ python3 "$p/host_path_evidence.py" TRIAL/observed-3372/host-paths.bin
 260 B 的 `hi3372_pcm_iso_paths_record` 保留组号、成员、连接和句柄。仅 API 返回 0
 不证明路径已建立。代码中的 0xa4 适配能链接不证明实际收到媒体。
 主机夹具编译与运行见 `hi3372-host-path-309-20261213/{test-iso-paths.sh,test-method.sh}`。
+
+该方格路径候选的前任须为已实装的 6924dffa…，整区原值 a3bfb105…。
+`loader_download.py` 的 prepare 沿用前任签名与完整回读，离线准备安装及反向恢复包。
+apply install 在 P2 同一会话先读取 [0x14b000,0x14c000) 末扇区，核对原始 ACPU 备份，
+再核对 [0x2d000,0x14c000) 全 287 扇区。两读不符均禁止写入。烧写后逐字节核对，
+保留 2544 B 尾部。路径试验目录中的 `prepare.sh` 不操作设备，`install-3372.sh`
+会复位方格并写入，`observe-once.sh` 会复位方格与 309，后者沿用已核实的 309 r3 部署。
+`observe_3372.py` 固定 ELF 与 17 个对象，`host-paths.bin` 和 `native-member.bin`
+须匹配同一连接、组、成员和句柄。正常启动不打开 AP2 排程断点。

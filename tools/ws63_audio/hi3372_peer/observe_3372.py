@@ -13,6 +13,7 @@ import time
 from observe_309 import ROOT, verified_announcer
 from audit_radio_reference import HI3372_CONTROLLER_PIN
 from coupler_rf import FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_INSTALL_PAIR
+from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
 from read_record import decode as decode_discovery
@@ -75,10 +76,13 @@ STOCK_ACB_PHASE_LAYOUT = 'stock-acb-offset-phase'
 STOCK_PEER_SCHEDULE_LAYOUT = 'stock-peer-schedule'
 LOCAL_UPDATE_ELF = 'a29a9fe299ab9d821c94cc3ad968a21dc2cb8019bf46cee77261e6c6104ca316'
 LOCAL_UPDATE_SIGNED = 'ec1308a5f85acf46460ae7807d100de1fca9b3ddf704feaa1e727b269fcb82be'
+HOST_PATH_ELF = 'c901013bb5bcdedb94e4f378e3968ef65a2dc37bcd5f1a8787d9b516bfdeb793'
+HOST_PATH_SIGNED = '98a0ec5440ce8f5b01e10d94309669a0cd749849ac94d54483f01d3ef522f9dd'
+HOST_PATH_LAYOUT = 'stock-host-paths'
 LOCAL_UPDATE_LAYOUT = 'stock-local-update'
-STOCK_PHASE_LAYOUTS = (STOCK_ACB_PHASE_LAYOUT, STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT)
+STOCK_PHASE_LAYOUTS = (STOCK_ACB_PHASE_LAYOUT, STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT, HOST_PATH_LAYOUT)
 STOCK_ACB_LAYOUTS = (STOCK_ACB_OFFSET_LAYOUT, *STOCK_PHASE_LAYOUTS)
-STOCK_PEER_SCHEDULE_IMAGES = (STOCK_PEER_SCHEDULE_SIGNED, STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED)
+STOCK_PEER_SCHEDULE_IMAGES = (STOCK_PEER_SCHEDULE_SIGNED, STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED, HOST_PATH_SIGNED)
 STOCK_ACB_PHASE_IMAGES = (STOCK_ACB_PHASE_SIGNED, STOCK_ACB_PHASE_R2_SIGNED, *STOCK_PEER_SCHEDULE_IMAGES)
 ISOLATED_ADDRESS_IMAGES = (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLATED_SIGNED,
                            VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED, *STOCK_ACB_PHASE_IMAGES)
@@ -288,6 +292,10 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == HOST_PATH_ELF:
+        return ServiceRelease(HOST_PATH_LAYOUT, HOST_PATH_SIGNED, 1173008,
+            'd67711501be0ab215b6d483ef63e1d95621e9764994918d687b676393ad1f4eb',
+            'c3ae314b7349903f3c7611cd878342ce6a382c18c808ab3fd1fcf46f4270247e', 0x11f000)
     if identity == STOCK_PEER_GFSK_2M_ELF:
         return ServiceRelease(STOCK_PEER_SCHEDULE_LAYOUT, STOCK_PEER_GFSK_2M_SIGNED, 1169968,
             'a8bf3a1a946c2e66785c500772327b68f2f386099ee73193830a105b12d1dbdd',
@@ -313,6 +321,8 @@ def service_install(proof, elf):
             or hashlib.sha256(after[:r.signed_size]).hexdigest() != r.signed
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
+    if r.layout == HOST_PATH_LAYOUT and (proof/'before-extension.bin').read_bytes()!=before[-4096:]:
+        raise ValueError('Host path extension must match the verified full preimage')
     if r.layout in CAPABILITY_LAYOUTS or r.layout == LOCAL_FEATURES_LAYOUT:
         verify_loader_receipt(proof, before, after, r.span)
         return r
@@ -775,8 +785,10 @@ def records_for(layout):
         records.append(('native-member-hci', native_member_hci_record))
     if layout in STOCK_ACB_LAYOUTS:
         records.append(('acb-offset', native_acb_offset_record))
-    if layout in (STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT):
+    if layout in (STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT, HOST_PATH_LAYOUT):
         records.append(('peer-schedule', native_peer_schedule_record))
+    if layout == HOST_PATH_LAYOUT:
+        records.append(('host-paths', decode_host_paths))
     return records
 
 
@@ -922,9 +934,12 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         raise ValueError('309 deployment must match this frozen trial')
     identity = verified_announcer(announcer_trial or trial)
     install = (identity['image'],identity['package_sha256']) == FANGGE_VENDOR_INSTALL_PAIR
+    if signed == HOST_PATH_SIGNED and not install:
+        raise ValueError('Host paths require the reviewed initial-installation 309 T')
     if install:
         plan = json.loads((trial/'plan.json').read_text())
-        if (signed != STOCK_PEER_GFSK_2M_SIGNED or vendor_schedule or bcpu_status_window or
+        if (signed not in (STOCK_PEER_GFSK_2M_SIGNED,HOST_PATH_SIGNED) or vendor_schedule or bcpu_status_window or
+                (signed == HOST_PATH_SIGNED) != (plan.get('host_paths') is True) or
                 any((vendor_b0_t, member_ready_trace, label_gate_trace)) or
                 plan.get('vendor_install') is not True or plan.get('stock_bandwidth')!=1 or
                 (plan.get('ws63_signed'),plan.get('ws63_package'))!=FANGGE_VENDOR_INSTALL_PAIR or

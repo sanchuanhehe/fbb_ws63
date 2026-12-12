@@ -6,6 +6,7 @@ import re
 
 from compare_duplex_configuration import review as review_configuration, vendor_b0_control_tail
 from compare_services import sha, ws63_events
+from host_path_evidence import decode as decode_host_paths
 from observe_309 import label_status_boundaries
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
@@ -18,7 +19,7 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          NATIVE_INCOMING_B2_IMAGES, NATIVE_INCOMING_RESPONSE_SIGNED, VENDOR_B0_TRACE_PAIRS,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
                          STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
-                         STOCK_PEER_SCHEDULE_IMAGES, LOCAL_UPDATE_SIGNED,
+                         STOCK_PEER_SCHEDULE_IMAGES, LOCAL_UPDATE_SIGNED, HOST_PATH_SIGNED,
                          stock_offset_timeout_retired, native_peer_schedule_record,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
                          native_acb_offset_record, native_controller_record, native_group_record, native_incoming_record,
@@ -1743,8 +1744,10 @@ def review(trial):
     if signed in NATIVE_INCOMING_IMAGES:
         return review_incoming(trial, plan)
     with_install = (plan.get('ws63_signed'),plan.get('ws63_package')) == FANGGE_VENDOR_INSTALL_PAIR
-    if (with_install != (plan.get('vendor_install') is True) or
-            with_install and (signed!=STOCK_PEER_GFSK_2M_SIGNED or plan.get('vendor_schedule') or
+    if ((signed==HOST_PATH_SIGNED) != (plan.get('host_paths') is True) or
+            (signed==HOST_PATH_SIGNED and not with_install) or
+            with_install != (plan.get('vendor_install') is True) or
+            with_install and (signed not in (STOCK_PEER_GFSK_2M_SIGNED,HOST_PATH_SIGNED) or plan.get('vendor_schedule') or
                 tuple(plan.get(k) for k in ('rounds','retry','source_seconds','rf_samples'))!=(1,0,0,0))):
         raise ValueError('initial installation differs from the pinned zero-media pair')
     open_trial = signed in NATIVE_OPEN_IMAGES
@@ -1760,7 +1763,7 @@ def review(trial):
     vendor_crc_init = None
     vendor_first_event = None
     vendor_b4_trace = None
-    bandwidth = int(signed in (STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED))
+    bandwidth = int(signed in (STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED, HOST_PATH_SIGNED))
     if plan.get('stock_bandwidth', 0) != bandwidth:
         raise ValueError('stock bandwidth does not match the pinned application')
     if signed in STOCK_PEER_SCHEDULE_IMAGES:
@@ -1890,6 +1893,14 @@ def review(trial):
                     result['open']['vendor_install'] = evidence
                     if result['open']['confirmed'] and not evidence['confirmed']:
                         result['open'].update(confirmed=False,outcome=evidence['outcome'])
+        if signed == HOST_PATH_SIGNED:
+            paths = verified_snapshot(fangge,'host-paths',decode_host_paths)
+            paths['same_member'] = bool(member.get('initialized') and paths.get('initialized') and
+                all(paths[k]==member[k] for k in ('generation','connection','set','label','handle')) and
+                paths['group_handle']==controller.get('group_handle') and paths['handle']==controller.get('member_handle'))
+            result['open']['host_paths'] = paths
+            if not (paths['confirmed'] and paths['same_member']):
+                result['open'].update(confirmed=False,outcome='host_path_or_member_evidence_missing')
         if signed in NATIVE_MEMBER_TRACE_IMAGES:
             trace = verified_snapshot(fangge, 'native-member-hci', native_member_hci_record)
             result['open']['member_hci'] = trace

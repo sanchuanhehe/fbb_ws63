@@ -10,7 +10,8 @@ import time
 from pathlib import Path
 
 from flash_span import SECTOR, START, check_readback, images, sha
-from loader_upload import APPLICATION_WINDOWS, CAP_SPAN, CONFIG_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, SOURCE_SPAN, SPAN
+from loader_upload import (APPLICATION_WINDOWS, CAP_SPAN, CONFIG_SPAN, CONTROLLER_SPAN, HOST_PATH_SPAN,
+                           MEMBER_TRACE_SPAN, SOURCE_SPAN, SPAN)
 
 XIP = 0x70000000
 LOADER = "17bdfb240dc2e5b8ff5dbaa0c98b60adb1355c2ca467c6dfe03608a1775c8d03"
@@ -48,10 +49,11 @@ def package_image(package, image, window=SPAN):
 
 
 PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN,
-                  MEMBER_TRACE_SPAN: CONTROLLER_SPAN}
+                  MEMBER_TRACE_SPAN: CONTROLLER_SPAN, HOST_PATH_SPAN: MEMBER_TRACE_SPAN}
 RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-309-r1",
                     CONFIG_SPAN: "native-caps-309-r1", SOURCE_SPAN: "native-configure-source-309-r2",
-                    CONTROLLER_SPAN: "native-iso-group-309-r2", MEMBER_TRACE_SPAN: "native-open-309-r1"}
+                    CONTROLLER_SPAN: "native-iso-group-309-r2", MEMBER_TRACE_SPAN: "native-open-309-r1",
+                    HOST_PATH_SPAN: "stock-peer-gfsk-2m-from-local-update"}
 RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
 
 
@@ -72,7 +74,7 @@ def controller_followup(profiles, candidate, predecessor=None):
                  "local-features-r1", "standard-fixed-309-r1", "standard-fixed-address-isolated-309",
                  "vendor-fixed-address-isolated-309", "vendor-open-capture-309", "stock-acb-offset-309-r2",
                  "stock-acb-offset-phase-309", "stock-acb-offset-phase-309-r2", "stock-peer-schedule-309-r1",
-                 "stock-peer-gfsk-2m-309-r1", "stock-local-update-309"):
+                 "stock-peer-gfsk-2m-309-r1", "stock-local-update-309", "stock-host-path-309"):
         if profiles.get(name, {}).get("signed_sha256") == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
@@ -143,7 +145,7 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "stock-peer-schedule-309-r1": MEMBER_TRACE_SPAN,
                         "stock-peer-gfsk-2m-309-r1": MEMBER_TRACE_SPAN,
                         "stock-peer-gfsk-2m-from-local-update": MEMBER_TRACE_SPAN,
-                        "stock-local-update-309": MEMBER_TRACE_SPAN}
+                        "stock-local-update-309": MEMBER_TRACE_SPAN, "stock-host-path-309": HOST_PATH_SPAN}
     window = expected_windows.get(name, SPAN)
     if target.get("preserve_predecessor_window"):
         required(same_window and predecessor is not None and target.get("predecessor_window_sha256") and
@@ -188,7 +190,12 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
         if predecessor_readback is not None:
             required(len(predecessor_readback) in (parent_window, window), "incomplete predecessor evidence")
             check_readback(predecessor_readback, original[:len(predecessor_readback)], "discovery predecessor")
-        required(offline or (predecessor_readback is not None and len(predecessor_readback) == window),
+        # This specific successor inherits the verified 286-sector readback
+        # plus one sector from the stock backup. Never report the latter as
+        # observed here. apply() must read it separately before the full B4.
+        pending = (window == HOST_PATH_SPAN and predecessor_readback is not None and
+                   len(predecessor_readback) == MEMBER_TRACE_SPAN)
+        required(offline or pending or (predecessor_readback is not None and len(predecessor_readback) == window),
                  "current B4 export covering the additional sectors is required")
     elif predecessor is not None:
         required(predecessor_readback is not None, "complete loader readback of installed predecessor required")
@@ -208,6 +215,9 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
         if expanded:
             result["offline_only"] = offline
             result["readback_bytes"] = len(predecessor_readback) if predecessor_readback is not None else 0
+            if pending:
+                result["pending_extension"] = dict(offset=START + parent_window, size=window-parent_window,
+                                                    expected_sha256=sha(original[parent_window:]))
             (out / "expected-predecessor.bin").write_bytes(original)
             (out / "expected-extension.bin").write_bytes(original[parent_window:])
         sectors = [{"offset": START + i, "before_sha256": sha(original[i:i + SECTOR]),
@@ -337,6 +347,20 @@ def transmit(line, image, note, scratch=False, window=SPAN):
     note("loader-completed", result=result[0], detail=result[1])
 
 
+def verify_package_manifest(result, original, action, packed, after):
+    window = len(original)
+    observed = original
+    if "pending_extension" in result:
+        required(window == HOST_PATH_SPAN and result["pending_extension"] == dict(
+            offset=START + MEMBER_TRACE_SPAN, size=SECTOR, expected_sha256=sha(original[MEMBER_TRACE_SPAN:])),
+            "unexpected pending extension")
+        observed = original[:MEMBER_TRACE_SPAN]
+    required(result.get("offline_only") is False and result.get("readback_bytes") == len(observed) and
+             result.get("predecessor_readback_sha256") == sha(observed) and
+             result["items"][action]["fwpkg"] == sha(packed) and
+             result["items"][action]["transferred"] == sha(after), "unverified capability release package")
+
+
 def apply(line, upload, action, original, installed, pkg, out, partial=None, window=SPAN):
     before, after = (original, installed) if action == "install" else (installed, original)
     required(len(before) == len(after) == window, "incorrect installation/restore span")
@@ -349,10 +373,19 @@ def apply(line, upload, action, original, installed, pkg, out, partial=None, win
         def note(stage, **data):
             print(json.dumps({"stage": stage, **data}), file=events, flush=True)
         try:
+            extra = {}
+            if window == HOST_PATH_SPAN and action == "install":
+                # A separate P2 export and a subsequent whole-span read must
+                # both agree with the stock extension before any D2 command.
+                address = START + MEMBER_TRACE_SPAN
+                sector = upload(line, address, SECTOR)
+                (out / "before-extension.bin").write_bytes(sector)
+                check_readback(sector, before[MEMBER_TRACE_SPAN:], "before extension", address)
+                extra = dict(extension_offset=address, extension_bytes=len(sector), extension_sha256=sha(sector))
             initial = upload(line, START, window)
             (out / "before.bin").write_bytes(initial)
             check_readback(initial, before, "before")
-            note("preimage-confirmed", sha256=sha(initial))
+            note("preimage-confirmed", sha256=sha(initial), **extra)
             transmit(line, after, note, window=window)
             actual = upload(line, START, window)
             (out / "after.bin").write_bytes(actual)
@@ -476,10 +509,7 @@ def main():
         packed = args.package.read_bytes()
         if expanded:
             result = json.loads(args.package.with_name("manifest.json").read_text())
-            required(result.get("offline_only") is False and result.get("readback_bytes") == window and
-                     result.get("predecessor_readback_sha256") == sha(original) and
-                     result["items"][args.action]["fwpkg"] == sha(packed) and
-                     result["items"][args.action]["transferred"] == sha(after), "unverified capability release package")
+            verify_package_manifest(result, original, args.action, packed, after)
         with p2_port() as fd:
             line = Line(fd)
             verified = apply(line, upload, args.action, original, installed, packed, args.out, partial, window)
