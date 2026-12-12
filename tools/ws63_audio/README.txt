@@ -10280,3 +10280,22 @@ Normal periodic BODY retirement output pacing
   Idle, WDT raw status and reset history with watchdog_progress.py. Building
   and offline review do not access devices. The existing control campaign and
   documented serial installer retain their normal reset and flash behavior.
+
+方格 Hi3372 G 与 23121309 T 的对端音频控制发现
+  --query-peer-control 默认关闭，仅可叠加到下列已鉴权的空 ISO 安装查询。
+  使用本机 WS63 SDK、RISC-V 工具链及 ~/.hs-fbb/venv。在仓库根目录执行，
+  NEW_BUILD 需为 artifacts/ws63-audio/ 下尚未使用的子目录名。仅构建和
+  离线检查，不访问设备、不烧录、不复位。该配置不发 START，不运行 PCM 源。
+
+  python3 tools/ws63_audio/build_audio.py NEW_BUILD \
+    --control-node 2 --service-db --service-properties --service-config --service-channel \
+    --pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 \
+    --device-discovery --peer-discovery --device-server --device-server-peer eeef339b8d5c \
+    --device-server-address 026300000309 --query-responder --query-responder-passive-mtu \
+    --query-source-config --query-peer-source --query-native-parent --query-native-auth \
+    --query-native-open --pcm-secure --query-vendor-context --query-vendor-install --query-peer-control
+
+  manifest.json 的 query_peer_control 字段标记选用此路径。query-responder-link-audit.json
+  核对最终 ELF 中从对端音源查询到控制目录解析、从控制任务到远端音源绑定、
+  从该绑定到 SSAP 事件注册的调用。链路关联、对端响应和 PCM 交付仍需实板核实。
+  本地主机测试可运行 PYTHONPATH=tools/ws63_audio python3 -m unittest test_device_server_evidence。

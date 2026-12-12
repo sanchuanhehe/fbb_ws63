@@ -195,10 +195,26 @@ static int never_connected(int race)
     assert(audio_service_properties_connection(4,1,1)==AUDIO_E_STALE);
     assert(!depth);return 0;
 }
+static void start_catalog(void)
+{
+    assert(audio_service_catalog_start(1)==AUDIO_OK);
+    audio_result result=AUDIO_E_BUSY;
+    for(unsigned i=0;i<6 && result==AUDIO_E_BUSY;++i) {
+        if(started_handle) { uint16_t h=started_handle;started_handle=0;audio_service_catalog_started(1,h,0); }
+        result=audio_service_catalog_ready();
+    }
+    assert(result==AUDIO_OK && registrations==3 && starts==3);
+}
 #ifdef WS63_AUDIO_QUERY_PEER_SOURCE
 static int peer_source_query(const char *variant)
 {
     uint8_t media=0x55;
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+    start_catalog();
+    assert(audio_service_catalog_bind(7,epoch)==AUDIO_OK);
+    assert(audio_service_catalog_peer_control(8,epoch,28,30)==AUDIO_E_STALE);
+    assert(audio_service_catalog_peer_control(7,epoch+1,28,30)==AUDIO_E_STALE);
+#endif
     assert(audio_service_properties_connection(4,1,epoch)==AUDIO_OK);
     assert(audio_service_properties_query_peer_source(1,4,epoch,100,&media)==AUDIO_E_STALE);
     assert(audio_service_properties_bind(4,7,epoch)==AUDIO_OK);
@@ -207,9 +223,20 @@ static int peer_source_query(const char *variant)
     assert(audio_service_properties_query_peer_source(1,4,epoch,100,&media)==AUDIO_E_BUSY);
     assert(discovery_count==1 && query.type==SSAP_FIND_TYPE_PRIMARY_SERVICE &&
            query.start_hdl==1 && query.end_hdl==UINT16_MAX);
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+    if(strcmp(variant,"peer-source-missing")) {
+        ssapc_find_service_result_t ctrl={.start_hdl=base,.end_hdl=(uint16_t)(base+99)};
+        uuid_setu2(&ctrl.uuid,0x0605);
+        if(!strcmp(variant,"peer-source-overlap"))ctrl.start_hdl=30;
+        audio_service_catalog_service(&ctrl,0);
+        if(!strcmp(variant,"peer-source-duplicate"))audio_service_catalog_service(&ctrl,0);
+    }
+    {
+#else
     if(!strcmp(variant,"peer-source-timeout")) {
         assert(audio_service_properties_query_peer_source(1,4,epoch,2100,&media)==AUDIO_E_TIMEOUT);
     } else {
+#endif
         ssapc_find_service_result_t service={.start_hdl=16,.end_hdl=20};
         uuid_setu2(&service.uuid,0x0606);audio_service_properties_service(&service,0);
         service.start_hdl=28;service.end_hdl=30;uuid_setu2(&service.uuid,0x0614);
@@ -225,7 +252,45 @@ static int peer_source_query(const char *variant)
         uuid_setu2(&property.uuid,0x1063);audio_service_properties_found(0,4,&property,0);
         property.handle=30;uuid_setu2(&property.uuid,0x106f);audio_service_properties_found(0,4,&property,0);
         done.type=SSAP_FIND_TYPE_PROPERTY;audio_service_properties_discovered(0,4,&done,0);
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+        audio_result result=audio_service_properties_query_peer_source(1,4,epoch,103,&media);
+        assert(!read_count && media==0x55 && discovery_count==2);
+        if(!strcmp(variant,"peer-source-missing") || !strcmp(variant,"peer-source-overlap") ||
+           !strcmp(variant,"peer-source-duplicate")) {
+            assert(result==AUDIO_E_DATA && !query_type);return 0;
+        }
+        assert(result==AUDIO_E_BUSY && query_type==4);
+        audio_ssap_member method={134,0x1017,3},event={151,0x1018,4};
+        found_callback(NULL,epoch+1,4,AUDIO_OK,0,&method,1);
+        assert(audio_service_properties_query_peer_source(1,4,epoch,104,&media)==AUDIO_E_BUSY);
+        assert(query_type==4 && !read_count);
+        if(!strcmp(variant,"peer-source-timeout")) {
+            assert(audio_service_properties_query_peer_source(1,4,epoch,2100,&media)==AUDIO_E_TIMEOUT);
+            found_callback(NULL,epoch,4,AUDIO_OK,0,&method,1);
+            assert(audio_service_properties_query_peer_source(1,4,epoch,2101,&media)==AUDIO_E_TIMEOUT);
+            assert(!read_count && media==0x55);return 0;
+        }
+        if(!strcmp(variant,"peer-source-bad-method"))method.uuid=0x1018;
+        found_callback(NULL,epoch,4,AUDIO_OK,0,&method,1);
+        result=audio_service_properties_query_peer_source(1,4,epoch,104,&media);
+        if(method.uuid!=0x1017) { assert(result==AUDIO_E_DATA && !read_count);return 0; }
+        assert(result==AUDIO_E_BUSY && query_type==5 && !read_count);
+        if(!strcmp(variant,"peer-source-aliased"))event.handle=method.handle;
+        found_callback(NULL,epoch,5,AUDIO_OK,0,&event,1);
+        result=audio_service_properties_query_peer_source(1,4,epoch,104,&media);
+        if(event.handle==method.handle) { assert(result==AUDIO_E_DATA && !read_count);return 0; }
+        assert(result==AUDIO_E_BUSY && read_count==1 && discovery_count==2);
+        uint16_t l,r;
+        if(!strcmp(variant,"peer-source-late")) {
+            found_callback(NULL,epoch,5,AUDIO_OK,0,&event,1);
+            assert(audio_service_catalog_methods(&l,&r)==AUDIO_E_DATA);
+            assert(audio_service_catalog_events(&l,&r)==AUDIO_E_DATA);return 0;
+        }
+        assert(audio_service_catalog_methods(&l,&r)==AUDIO_OK && l==17 && r==134);
+        assert(audio_service_catalog_events(&l,&r)==AUDIO_OK && l==18 && r==151);
+#else
         assert(audio_service_properties_query_peer_source(1,4,epoch,103,&media)==AUDIO_E_BUSY);
+#endif
         assert(read_count==1 && read_handle==30);
         uint8_t value=29;
         ssapc_handle_value_t response={.data_len=1,.data=&value};
@@ -243,6 +308,10 @@ static int peer_source_query(const char *variant)
     assert(audio_service_properties_query_peer_source(1,4,epoch,106,&media)==AUDIO_E_STALE);
     assert(audio_service_properties_retire(4,7,epoch)==AUDIO_E_BUSY);
     quiet=AUDIO_OK;assert(audio_service_properties_retire(4,7,epoch)==AUDIO_OK);
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+    assert(audio_service_catalog_retire(7,epoch)==AUDIO_OK);
+    assert(audio_service_catalog_peer_control(7,epoch,28,30)==AUDIO_E_STALE);
+#endif
     ++epoch;query.start_hdl=0;
     assert(audio_service_properties_connection(4,1,epoch)==AUDIO_OK);
     assert(audio_service_properties_bind(4,7,epoch)==AUDIO_OK);
@@ -266,13 +335,7 @@ int main(int argc,char **argv)
         else if(!strcmp(argv[1],"no-pcm"))capability_variant=4;
         else assert(0);
     } else assert(argc==1);
-    assert(audio_service_catalog_start(1)==AUDIO_OK);
-    audio_result result=AUDIO_E_BUSY;
-    for(unsigned i=0;i<6 && result==AUDIO_E_BUSY;++i) {
-        if(started_handle) { uint16_t h=started_handle;started_handle=0;audio_service_catalog_started(1,h,0); }
-        result=audio_service_catalog_ready();
-    }
-    assert(result==AUDIO_OK && registrations==3 && starts==3);
+    start_catalog();
     tid=42;irq=1;
     assert(audio_service_properties_post_connection(4,1,epoch)==AUDIO_OK);
     assert(audio_service_properties_connections_poll()==AUDIO_E_CONTEXT);

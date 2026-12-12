@@ -2404,3 +2404,27 @@ python3 "$d/check-result.py" | cmp - "$d/independent-map.json"
 整轮核验结果 `native_open_and_release_verified`，SHA-256
 db37e6952c3e8af6fb13a0906edd62684a740733ad1fe6e71411466480dc0a7c。
 清单 236 项，SHA-256 9e32698054ab5f5caa5072addcb537887e405cf0360bbbf9dfa5a704c7ec118b。
+
+### 同一父代次的反向控制发现，309 T 端
+
+在已通过的路径版基础上新增显式选项 `--query-peer-control`。原候选只需
+0614/106f 对端音源身份，不能把实例 29 当作音宿 AP 或方法句柄。新入口在
+已有 AP1 配置、父鉴权和加密检查后，复用本次主服务查询返回的 0605 和
+0614 两个区间。在触发方格下一步的 106f 读请求前，依次通过同一个原生
+SSAP binding 发现 1017 方法和 1018 事件。两次发现共用原查询的 2 秒期限。
+禁止重叠区间、重复服务、方法与事件共用句柄、错误类别和陈旧代次。
+注册对端事件失败时不保留新媒体身份。未发 START，也未推定音宿 AP 编号。
+
+主机与构建证据保存在 `artifacts/ws63-audio/hi3372-reverse-control-20261213/`。
+`host-full.log` 的 1775 项 ASan/UBSan 测试通过，其中新增 8 个反向控制分支，
+`host-cli.log` 12 项通过。测试使用真实目录和属性代码，SDK 的发现与回调是夹具。
+按 `build-309.sh` 的参数更换输出名可复现。实际 SDK 产物位于
+`artifacts/ws63-audio/build-fangge-control-309-20261213-r1/`。
+`query-responder-link-audit.json` 记录最终指令中查询到目录、控制到绑定、
+绑定到事件注册三条调用。其旧条目 `audio_ws63_host_attach=true` 表示验证
+**没有**直接挂接媒体，不能解释为已经挂接。ELF SHA-256
+`139b6b5e1ae268c7754c4cbc4b55d63bf5b8af05e57eb0e66444f3fc20ca7ca9`，
+签名 `33038017fa95b6bf3893c2fb9f1c997e6e4f0911185dedc05fbe918c612ad381`，
+FWPKG `76fee339e24bf1ebb7d4e77b57e62478b9d8f968d1cec647db5ddc02f6c7dc89`。
+签名长度 1631040 B，超过上一轮读回区 832 B，不可沿用上一轮区间。
+本候选尚未烧录。实板仍以此前受保护路径的结果为准。

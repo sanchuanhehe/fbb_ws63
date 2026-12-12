@@ -470,7 +470,28 @@ audio_result audio_service_session_bind_remote_source(uint16_t lcid,uint32_t gen
     if(lcid!=peer.lcid || generation!=owner.generation)return AUDIO_E_STALE;
     if(channel.bound)return AUDIO_E_STATE;
     if(audio_ws63_pcm_configuration(&owner.ap[0])!=AUDIO_OK)return AUDIO_E_UNSUPPORTED;
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+    uint16_t local,remote,local_event,remote_event;
+    audio_result r=audio_service_catalog_methods(&local,&remote);
+    if(r==AUDIO_OK)r=audio_service_catalog_events(&local_event,&remote_event);
+    if(r!=AUDIO_OK)return r;
+    if(local!=owner.method || !remote || !remote_event || remote==remote_event)return AUDIO_E_DATA;
+    /* PREPARE on the existing owner. An event binding failure must not
+     * publish a media ID that would allow the following AP2 CONFIGURE. */
+    r=audio_as_owner_bind_peer_source(&owner,generation,media,configure_remote_pair);
+    if(r!=AUDIO_OK)return r;
+    r=ws63_native_ssap_events(lcid,&remote_event,1,event_received,NULL);
+    if(r!=AUDIO_OK) {
+        owner.peer_media=0;owner.configure=NULL;
+        return r;
+    }
+    peer.peer_method=remote;peer.local_event=local_event;peer.peer_event=remote_event;
+    osal_printk("[AUDIOCTRL] PEER_CONTROL_BOUND generation=%u lcid=%u method=%u event=%u irq=0\r\n",
+        generation,lcid,remote,remote_event);
+    return AUDIO_OK;
+#else
     return audio_as_owner_bind_peer_source(&owner,generation,media,configure_remote_pair);
+#endif
 }
 audio_result audio_service_session_configured_pair(uint16_t lcid,uint32_t generation,audio_pcm_format *format,
     audio_as_sle_qos *qos)

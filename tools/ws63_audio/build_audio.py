@@ -657,6 +657,16 @@ def sized_function_assembly(assembly,nm):
     return '\n'.join(lines)+'\n'
 
 
+def query_peer_control_link(assembly, nm):
+    """Only accept calls made by the authenticated query and its binding owner."""
+    bounded = sized_function_assembly(assembly, nm)
+    edges = (('audio_service_properties_query_peer_source', 'audio_service_catalog_peer_control'),
+             ('ws63_audio_control_poll', 'audio_service_session_bind_remote_source'),
+             ('audio_service_session_bind_remote_source', 'ws63_native_ssap_events'))
+    return {f'{caller}->{callee}': cold_control_call_witness(bounded, caller, callee)
+            for caller, callee in edges}
+
+
 def audit_tx_pressure_link(assembly,nm):
     """Defined direct/tail instruction edges only; not a timing/RF proof."""
     assembly=sized_function_assembly(assembly,nm)
@@ -1145,6 +1155,8 @@ def validate_vendor_install(parser, args):
         query_source_config=True, query_peer_source=True, query_native_parent=True,
         query_native_auth=True, query_native_open=True, pcm_secure=True,
         query_vendor_context=True, query_vendor_install=True)
+    if args.query_peer_control:
+        profile['query_peer_control'] = True
     mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
                   if key not in ('name', 'artifact_root') and value != profile.get(key, parser.get_default(key))]
     if mismatches:
@@ -1261,6 +1273,8 @@ def main():
     p.add_argument('--query-native-open',action='store_true',help='bind the real IOB channel after authenticated duplex CONFIGURE; control-only')
     p.add_argument('--query-vendor-context',action='store_true',help='accept single-member bmic B0/B2 for the armed known peer as 309 T; control context only')
     p.add_argument('--query-vendor-install',action='store_true',help='opt in to native empty ISO installation for the frozen protected 309 T / FangGe G --query-vendor-context only')
+    p.add_argument('--query-peer-control',action='store_true',
+                   help='discover and bind reciprocal control on --query-vendor-install only, without START or PCM')
     p.add_argument('--vendor-b0-tx-length', action='store_true',
                    help='isolated authenticated reverse query: correct the B0 length at the existing EM copy, without enabling B0 publication')
     p.add_argument('--vendor-b0-probe', action='store_true',
@@ -1409,6 +1423,8 @@ def main():
         a.device_server_peer=a.device_server_peer.lower()
         if a.device_server_peer in ('000000000000','ffffffffffff',a.device_server_address or '026300000002'):
             p.error('--device-server-peer must identify a remote public device')
+    if a.query_peer_control and not a.query_vendor_install:
+        p.error('--query-peer-control requires --query-vendor-install')
     if a.query_vendor_install:
         validate_vendor_install(p, a)
     if a.pcm_tx_clock_fallback and not (a.pcm_body_periodic and a.pcm_source_owner and a.pcm_rx_controller_clock and
@@ -2085,6 +2101,7 @@ def main():
     env['WS63_AUDIO_QUERY_RESPONDER_PASSIVE_MTU']=str(int(a.query_responder_passive_mtu))
     env['WS63_AUDIO_QUERY_SOURCE_CONFIG']=str(int(a.query_source_config))
     env['WS63_AUDIO_QUERY_PEER_SOURCE']=str(int(a.query_peer_source))
+    env['WS63_AUDIO_QUERY_PEER_CONTROL']=str(int(a.query_peer_control))
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
     env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
     env['WS63_AUDIO_QUERY_NATIVE_OPEN']=str(int(a.query_native_open))
@@ -2792,6 +2809,8 @@ def main():
                     disassembly,'work_open','ws63_vendor_open_plan')
                 checks['vendor_guard_on_first_map']=cold_control_call_witness(
                     disassembly,'first_map_capture','ws63_vendor_first_guard')
+                if a.query_peer_control:
+                    checks.update(query_peer_control_link(disassembly, nm))
             if a.vendor_b0_probe:
                 checks['isolated_vendor_b0_publisher']=(
                     cold_control_call_witness(disassembly,'query_vendor_b0','ws63_native_llcp_vendor_b0_send') and
@@ -3109,6 +3128,7 @@ def main():
         'query_native_open':a.query_native_open,
         'query_vendor_context':a.query_vendor_context,
         'query_vendor_install':a.query_vendor_install,
+        **({'query_peer_control':True} if a.query_peer_control else {}),
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,
         'query_responder_version':1 if a.query_responder else 0,

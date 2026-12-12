@@ -77,6 +77,8 @@ void audio_service_catalog_service(const ssapc_find_service_result_t *p,errcode_
 {
     if(!catalog.active || !p || status)return;
     if(number(&p->uuid)!=0x0605)return;
+    sle_uuid_t canonical=uuid(0x0605);
+    if(memcmp(p->uuid.uuid,canonical.uuid,sizeof(canonical.uuid)))return;
     /* One bounded log call avoids other task logs splitting this evidence
      * record between individual UUID bytes. Never suppress unrelated logs. */
     static const char hex[]="0123456789abcdef";char value[33];
@@ -87,7 +89,8 @@ void audio_service_catalog_service(const ssapc_find_service_result_t *p,errcode_
     osal_printk("[AUDIOCTRL] SERVICE_DB_FOUND first=%u last=%u len=%u uuid=%s irq=%d\r\n",
         p->start_hdl,p->end_hdl,p->uuid.len,value,osal_in_interrupt());
     unsigned k=osal_irq_lock();
-    if(number(&p->uuid)==0x0605) { ++catalog.services;catalog.first=p->start_hdl;catalog.last=p->end_hdl; }
+    if(catalog.services || catalog.query || catalog.phase)catalog.wrong=1;
+    else { ++catalog.services;catalog.first=p->start_hdl;catalog.last=p->end_hdl; }
     osal_irq_restore(k);
 }
 static void found(void *user,uint32_t generation,uint8_t type,audio_result result,uint8_t error,const audio_ssap_member *members,uint8_t count)
@@ -99,7 +102,8 @@ static void found(void *user,uint32_t generation,uint8_t type,audio_result resul
     else {
         const audio_ssap_member *m=members;
         uint16_t expected=type==4?0x1017:0x1018;
-        if(m->uuid!=expected || m->category!=type-1u || m->handle<=catalog.first || m->handle>catalog.last)catalog.wrong=1;
+        if(m->uuid!=expected || m->category!=type-1u || m->handle<=catalog.first || m->handle>catalog.last ||
+           (type==5 && m->handle==catalog.method))catalog.wrong=1;
         if(type==4)catalog.method=m->handle;else catalog.event=m->handle;
     }
     catalog.members=count;catalog.done=1;catalog.discovery_status=error;
@@ -159,6 +163,17 @@ audio_result audio_service_catalog_peer(uint16_t lcid)
     catalog.phase=(uint8_t)(phase+1u);return AUDIO_E_BUSY;
 }
 
+audio_result __attribute__((noinline)) audio_service_catalog_peer_control(uint16_t lcid,uint32_t generation,
+    uint16_t media_first,uint16_t media_last)
+{
+    if(osal_in_interrupt() || catalog.task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(!catalog.active || catalog.lcid!=lcid || catalog.generation!=generation)return AUDIO_E_STALE;
+    if(!media_first || media_last<=media_first || catalog.services!=1 || !catalog.first ||
+       catalog.last<=catalog.first || (media_first<=catalog.last && media_last>=catalog.first))
+        return AUDIO_E_DATA;
+    return audio_service_catalog_peer(lcid);
+}
+
 void ws63_native_ssap_observe(uint16_t lcid,const uint8_t *p,uint16_t n)
 {
     static unsigned captured;
@@ -182,6 +197,7 @@ void ws63_native_ssap_event_trace(int sent,uint16_t lcid,const uint8_t *p,uint16
 audio_result audio_service_catalog_methods(uint16_t *local,uint16_t *peer)
 {
     if(!local || !peer)return AUDIO_E_ARGUMENT;
+    if(catalog.wrong)return AUDIO_E_DATA;
     if(!catalog.active || !catalog.reported || catalog.phase!=3)return AUDIO_E_BUSY;
     *local=catalog.local_method;*peer=catalog.method;return AUDIO_OK;
 }
@@ -197,6 +213,7 @@ audio_result audio_service_catalog_local_method(uint16_t lcid,uint32_t generatio
 audio_result audio_service_catalog_events(uint16_t *local,uint16_t *peer)
 {
     if(!local || !peer)return AUDIO_E_ARGUMENT;
+    if(catalog.wrong)return AUDIO_E_DATA;
     if(!catalog.active || !catalog.reported || catalog.phase!=3)return AUDIO_E_BUSY;
     *local=catalog.local_event;*peer=catalog.event;return AUDIO_OK;
 }

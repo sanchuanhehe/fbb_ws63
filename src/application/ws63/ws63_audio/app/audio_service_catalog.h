@@ -12,6 +12,10 @@ audio_result audio_service_catalog_bind(uint16_t lcid,uint32_t generation);
  * discovery, keeps local DB/faults and strictly increasing generation history. */
 audio_result audio_service_catalog_retire(uint16_t lcid,uint32_t generation);
 audio_result audio_service_catalog_peer(uint16_t lcid);
+/* Reverse control shares the source query's primary enumeration and deadline.
+ * Only the current owner's non-overlapping 0605 range may supply handles. */
+audio_result audio_service_catalog_peer_control(uint16_t lcid,uint32_t generation,
+    uint16_t media_first,uint16_t media_last);
 audio_result audio_service_catalog_methods(uint16_t *local,uint16_t *peer);
 audio_result audio_service_catalog_local_method(uint16_t lcid,uint32_t generation,uint16_t *method);
 audio_result audio_service_catalog_events(uint16_t *local,uint16_t *peer);

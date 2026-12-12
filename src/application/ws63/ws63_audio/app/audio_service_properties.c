@@ -1,5 +1,8 @@
 #include "audio_ws63_profile.h"
 #include "audio_service_properties.h"
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+#include "audio_service_catalog.h"
+#endif
 #include "audio_service_wire.h"
 #include "ws63_native_service.h"
 #include "ws63_native_ssap.h"
@@ -280,6 +283,27 @@ audio_result __attribute__((noinline)) audio_service_properties_query_peer_sourc
     audio_result result=AUDIO_E_BUSY;
     uint8_t issue=SOURCE_NONE;
     uint16_t first=0,last=0;
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+    /* The peer observes the 106f read as its signal to configure our sink.
+     * Resolve 0605 on the same binding BEFORE issuing that read. No second
+     * primary query, no parallel native request, no new deadline. */
+    if(current(conn) && properties.generation==generation && properties.bound && !peer_source.fault &&
+       peer_source.phase==SOURCE_PROPERTY && peer_source.finished && peer_source.handle &&
+       now_ms<peer_source.deadline) {
+        uint16_t lcid=properties.lcid;
+        first=peer_source.first;last=peer_source.last;
+        osal_irq_restore(key);
+        result=audio_service_catalog_peer_control(lcid,generation,first,last);
+        key=osal_irq_lock();
+        if(!current(conn) || properties.generation!=generation || properties.lcid!=lcid || !properties.bound) {
+            osal_irq_restore(key);return AUDIO_E_STALE;
+        }
+        if(result!=AUDIO_OK) {
+            if(result!=AUDIO_E_BUSY)peer_source.fault=result;
+            osal_irq_restore(key);return result;
+        }
+    }
+#endif
     if(!current(conn) || properties.generation!=generation || !properties.bound)result=AUDIO_E_STALE;
     else if(peer_source.fault)result=peer_source.fault;
     else if(peer_source.phase==SOURCE_DONE) {

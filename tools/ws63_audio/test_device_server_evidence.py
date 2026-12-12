@@ -42,32 +42,48 @@ class DeviceServerEvidence(unittest.TestCase):
                  '--query-native-parent --query-native-auth --query-native-open --pcm-secure '
                  '--device-server-address 026300000309 --query-vendor-context').split()
         install = query + ['--query-vendor-install']
+        control = install + ['--query-peer-control']
         # Stop at the first output operation, before creating files or calling the SDK.
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
-            for args in (query, install):
+            for args in (query, install, control):
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
                         build_audio.main()
-            self.assertEqual(mkdir.call_count, 2)
+            self.assertEqual(mkdir.call_count, 3)
             mkdir.reset_mock()
-            for option in ('--query-vendor-context', '--query-native-auth', '--pcm-secure', '--query-peer-source',
-                           '--query-native-open', '--query-source-config', '--peer-discovery'):
-                with self.subTest(missing=option), patch.object(sys,'argv',['build_audio.py','candidate']+
-                        [arg for arg in install if arg != option]), contextlib.redirect_stderr(io.StringIO()):
+            def reject(args):
+                with self.subTest(args=args), patch.object(sys,'argv',['build_audio.py','candidate']+args), \
+                        contextlib.redirect_stderr(io.StringIO()):
                     with self.assertRaises(SystemExit) as stop:
                         build_audio.main()
                     self.assertEqual(stop.exception.code, 2)
-            for wrong in ('--control-node 1', '--device-server-address 026300000305',
-                          '--device-server-peer eeef339b8d5d', '--pcm-client-radio-role T', '--vendor-b2-probe',
-                          '--pcm-body-periodic', '--pcm-duration-ms 3000', '--peer-session', '--pcm-restart',
-                          '--pcm-20ms-experiment', '--pcm-1440-session', '--pcm-psk4m', '--pcm-receive-cache-ms 20',
-                          '--iob-open-lead-events 40', '--parent-timeout-ms 2000', '--map-update'):
-                with self.subTest(wrong=wrong), patch.object(sys,'argv',['build_audio.py','candidate']+
-                        install+wrong.split()), contextlib.redirect_stderr(io.StringIO()):
-                    with self.assertRaises(SystemExit) as stop:
-                        build_audio.main()
-                    self.assertEqual(stop.exception.code, 2)
+            reject(['--query-peer-control'])
+            reject(query + ['--query-peer-control'])
+            for profile in (install, control):
+                for option in ('--query-vendor-context', '--query-native-auth', '--pcm-secure', '--query-peer-source',
+                               '--query-native-open', '--query-source-config', '--peer-discovery'):
+                    reject([arg for arg in profile if arg != option])
+                for wrong in ('--control-node 1', '--device-server-address 026300000305',
+                              '--device-server-peer eeef339b8d5d', '--pcm-client-radio-role T', '--vendor-b2-probe',
+                              '--pcm-body-periodic', '--pcm-duration-ms 3000', '--peer-session', '--pcm-restart',
+                              '--pcm-20ms-experiment', '--pcm-1440-session', '--pcm-psk4m', '--pcm-receive-cache-ms 20',
+                              '--iob-open-lead-events 40', '--parent-timeout-ms 2000', '--map-update'):
+                    reject(profile+wrong.split())
             mkdir.assert_not_called()
+
+    def test_peer_control_link_requires_the_correct_callers_and_sized_instructions(self):
+        targets = ('audio_service_properties_query_peer_source', 'audio_service_catalog_peer_control',
+                   'ws63_audio_control_poll', 'audio_service_session_bind_remote_source', 'ws63_native_ssap_events')
+        nm = ''.join(f'{0x100+i*4:08x} 00000004 T {name}\n' for i,name in enumerate(targets))
+        asm = ''.join(f'{0x100+i*4:08x} <{name}>:\n' +
+                      (f' {0x100+i*4:x}: 000000ef jal ra,{0x104+i*4:x} <{targets[i+1]}>\n'
+                       if i in (0,2,3) else '') for i,name in enumerate(targets))
+        good = build_audio.query_peer_control_link(asm, nm)
+        self.assertEqual(len(good), 3)
+        self.assertTrue(all(good.values()))
+        for bad in (asm.replace('100:','104:'),asm.replace('108:','10c:'),asm.replace('10c:','110:'),
+                    asm.replace('ra,104','ra,108'),asm.replace('jal ra','lw ra')):
+            self.assertFalse(all(build_audio.query_peer_control_link(bad, nm).values()))
 
     def test_explicit_server_peer_requires_exact_public_parent(self):
         peer='1175a496ea17'

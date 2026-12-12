@@ -664,6 +664,14 @@ endif()
 
 # Private native PHY for the protected Hi3372 control fixture. The standard
 # service proposal and supported PCM configurations keep their existing rows.
+if("$ENV{WS63_AUDIO_QUERY_PEER_CONTROL}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1")
+        message(FATAL_ERROR "Peer control requires the protected vendor install query")
+    endif()
+    set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_service_properties.c
+                        ${WS63_AUDIO_DIR}/app/audio_service_session.c
+                 APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_PEER_CONTROL=1)
+endif()
 if("$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1")
     # CLI and direct SDK builds must both select the single authenticated
     # CONFIGURE/OPEN pair. PCM_SESSION supplies the APs, not a media exercise.
