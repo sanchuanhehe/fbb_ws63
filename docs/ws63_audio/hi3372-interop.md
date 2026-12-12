@@ -3027,3 +3027,69 @@ python3 "$p/sdu/check_link.py" --paths --native-media --first-tx "$out/sdk/appli
 在既有 HCI 分派器中保留首个匹配成员的 7 字节事件及首末处理前后标量。不跨原厂调用保留消息或组记录指针。仅在父代次、组、槽和成员均有效，且组在途减少与额度增加同时等于 min(完成数, 此前在途) 时记入 applied。过量、零值、组句柄、身份变化、缺记录、IRQ、饱和分开。归还不证明空口成功。固定 160 B，ISR 不打印。故障清退不能靠全局额度恢复单独判定。
 
 主机 ASan/UBSan 45 项通过。命令与 SDK 构建见 artifacts/ws63-audio/hi3372-media-completions-20261213/{host-agent/run01.log,build.sh,link.json}。ELF b3b78eb0… 的 hi3372_media_completions 位于 0x60008d60，大小 0xa0。签名应用 018f6e9ebab3b963e3b0e462510f90a81c07c61c0511956fc4e7b5d766c41c14，尚待实板。
+
+### 2026-12-13 原厂 G 媒体完成事件与 T 异常槽联合取证
+
+本轮目录为 `artifacts/ws63-audio/hi3372-media-flow-20261213/`，以下均相对此处。
+保留既有三轮及各自的 FAIL。本轮固定方格 G、23121309 T，原厂 0x2811、2 MHz、
+320 B/10 ms，保留原有加密、时隙、r1、准入门槛、缓存和 credit。名义源 3 s，
+观察 30 s，仅一次。无蓝牙核停点、无 B4、无 E310。依据双端启动后及退场时
+的原始记录分别判定各层，不用本地完成推断远端收包。
+
+**构建与装机证据**
+
+- `plan.json`、`deploy-fg.sha256` 固定 309 源 31ab79fa0、方格源 5dd0794f8、
+  镜像与工具 86ad075e3。309 构建快照的基线为 07b8aa98c。对 496 个 C 及头文件
+  逐个对 Git，495 个一致，仅主机 tests/test_native.c 比新增用例早，不在链接图。
+  方格 overlay 26/26 一致。见 source-review.json、test-only.diff 和两份 SDK manifest。
+- 方格 `[0x2d000,0x151000)` 写前 d29a168f…，写后 e7099ae5…，1196032 B 全匹配。
+  前 1195776 B 为签名应用，末 256 B 保留。初次 PMU 请求已发出但 OpenOCD
+  调试释放返回 1，原样保留 ram-loader/pmu.log。P2 真实接收 30720 B，5a a5 成功，
+  flash3372/events.jsonl、before.bin、after.bin、first-boot 与 27 项启动后记录复核。
+  signed-boot-reference.json 比较 ACPU/BT 各 72 B 代码身份和固定签名蓝牙镜像
+  79ff4ed4…，主核恢复运行。该证据不等同于读取整块蓝牙 Flash。
+- 完成事件证据见 member-event.asm。新 ELF 的 0x7014a158 将 9 分派至
+  0x7011da36，0x7011da48/4c 读取句柄、数量，0x7011daa4 起限幅、扣组在途、
+  归还额度。后续通知仍可保留原计数。该候选观测原厂处理前后，应用发送完成槽
+  未注册。额度变化、正式 RX 回调、无线确认分别验收。
+- 309 `[0x230000,0x3c2000)` 写前 6102ccf3…，写后 ee9cbac2…，1646592 B 全匹配。
+  签名应用 1645568 B 加 1024 B FF，AP1 读前后均运行。见 preimage309/readback309、
+  flash309/metadata.json、readback309/result.json。原固件和恢复包保留。
+
+**本轮实板 FAIL，第一处失败发生在反向 START。** 原始 309 日志
+`observe/23121309.uart.bin` SHA-256 ebed09eadb1df1c3009205194a73e9ea41d3ff1562caa23c08e6ad73224d083e。
+方格原始快照在 observed-3372。两个采集进程退出 0，三个独立检验均退出 1。
+
+| 检查 | 判定和直接证据 |
+|---|---|
+| OPEN、成员、双路径 | 通过。组 8 标签 0，方格成员 0xa2。309 日志 129 行 READY，双向关联 3，190–191 行 installed=scheduled=1，CRC 006b96 比较 38 次无差异。各端使用本地句柄。 |
+| START | 失败。133–136 行句柄 17 的 030102 收到 03010200，反向句柄 22 的 030102 收到 0301020c。方格 control.bin +0x5e 的四字节一致。media-control.bin 的 seen=1、last_id=1、offered=0、failed=1、expired=0，尚未把请求交给本地媒体任务。 |
+| 源与正式交付 | 两端均 0 帧、实际源 0 s。30.023128161 s 是观察时间。无有效交付、消费、补零或有载 TX，未取得可评估的内容差错率或丢帧率。方格未绑定 RX。 |
+| 309 RXPD | 通过观测对账。事件 0–15 的槽 4/0/2 循环，7 条 0x8080 经原厂长度查询均为零，9 条 0x8081 的原字高 11 位均为零，未缺 DONE、无溢出。异常槽可能残留旧值，不解释为 9 个丢失 SDU。本轮没有覆盖历史 0x8010 异常。 |
+| 309 故障清退 | 局部通过。333 行 FIRST_FAILURE 的 -3 在 8627974 µs，312 行 CHILD_CRYPTO_FAILURE 的 -9 在 8664715 µs，按同板时间晚 36741 µs。198 行第 16 事件 stage 10 是 WS63_START_SECURITY，先于选图。225 行原生资源退休、TXPD 及缓冲归零，公开池为零、credit 2。并非正常 STOP。 |
+| 方格完成及清退 | 正常 STOP、撤路、RELEASE、成员和组清退未通过。成员 UP/DOWN 各 1，host_clear=0。事件 9 共 3 个均为其他句柄，本成员没有媒体下交。四次全局额度 16 不证明本成员已回收。 |
+| 方格本地取消 | 局部通过。582bf8cba 在观察退出后一次只读补证，先复核原事务 6 份字节记录。0x60006930 两个 28 B 路径结构的 +24 均为 1，状态均为 2，仍未提交移除。见 borrow-cancel.asm、post-loss/、borrow-result.json。读后 allrunning=1，owners-after.log 无占用。只证明后读时已禁止借用。 |
+| 空口、互通及性能 | RF 样本、CRC 解码、唯一对应均 0，未执行。无线交付、安全恢复、校准时延和长测均未通过本轮验证。 |
+
+**因果核对。** 按 peer_configure.c 先 arm 后 source_linked。media-control.bin +0
+的 LE64 为 33848 µs，media-boundary.bin +32 为 8487 µs，已直接证明本次本地读数
+倒退 25361 µs。参见 local-clock-comparison.json。peer_source_identity.c 在同一
+受保护父连接上才接纳请求，代次只绑定一次。同代、同连接、offered=0 排除了
+计数饱和。按本版 0x7005fb8a 至 0x7005fc28 的失败分支，强支持 now 小于
+armed_us。没有拒绝当刻的原始 now，休眠或硬件归零仍为推断。309 以
+AUDIO_E_STATE 接受真实拒绝，未重试。不能归因为 2 s 超时、MIC 错误或父信道图异常。
+
+**复核。** 保留原失败和冻结脚本，SHA256SUMS 核验 256 个文件，
+清单 SHA-256 为 408e26304377f6a6898935a0f423fbb1211bb0bcdb55362876a09697583da330。
+安装顺序和命令见 prepare.sh、install-3372.sh、install-309.sh、freeze.sh、
+observe-once.sh 及 post-loss.sh。硬件窗口已用完，以下仅离线。
+
+```sh
+t=artifacts/ws63-audio/hi3372-media-flow-20261213
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+(cd "$t" && sha256sum -c --quiet SHA256SUMS)
+python3 -B "$p/compare_native_parent.py" "$t"    # exit 1
+python3 -B "$p/media_evidence.py" "$t"            # exit 1
+python3 -B "$p/read_flow_borrows.py" "$t"         # exit 0
+```
