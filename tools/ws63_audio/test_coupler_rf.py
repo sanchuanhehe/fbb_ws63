@@ -8,11 +8,18 @@ from unittest.mock import patch
 
 import coupler_rf as c
 from control_campaign import reset_command
-from hi3372_peer.observe_309 import verified_announcer
+from hi3372_peer.observe_309 import capture_policy, verified_announcer
 import periodic_native_snapshot as snapshots
 
 
 class CouplerScope(unittest.TestCase):
+    def test_media_window_does_not_measure_the_pcm_source(self):
+        self.assertEqual(capture_policy(c.FANGGE_VENDOR_MEDIA_PAIR),
+                         dict(source_seconds=None, window_seconds=30, query_media=True, nominal_source_ms=3000))
+        self.assertEqual(capture_policy(c.FANGGE_VENDOR_GUARD_PAIR), dict(source_seconds=0, window_seconds=30))
+        # The media candidate grows across the last four previously untouched sectors.
+        self.assertEqual(c.peer_announcer_interval(1643392), (0x230000, 0x3c2000))
+
     def test_peer_observer_checks_actual_xip_content_and_flash_scope(self):
         image, package = b'PCM discovery fixture', b'test package'
         pair = tuple(hashlib.sha256(value).hexdigest() for value in (image, package))
@@ -113,10 +120,11 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('conditional 2 MHz B0/B2 radio comparison', c.peer_announcer_identity(*radio_2m))
         radio_crc = c.FANGGE_VENDOR_CRC_PAIR
         self.assertIn('conditional B0/B2 CRC readout', c.peer_announcer_identity(*radio_crc))
-        install, guard = c.FANGGE_VENDOR_INSTALL_PAIR, c.FANGGE_VENDOR_GUARD_PAIR
+        install, guard, media = c.FANGGE_VENDOR_INSTALL_PAIR, c.FANGGE_VENDOR_GUARD_PAIR, c.FANGGE_VENDOR_MEDIA_PAIR
         self.assertIn('first-map guard', c.peer_announcer_identity(*install))
         self.assertIn('first failure trace', c.peer_announcer_identity(*guard))
-        for image, package in (install, guard):
+        self.assertIn('320B/10ms PCM follower', c.peer_announcer_identity(*media))
+        for image, package in (install, guard, media):
             self.assertNotIn(image, c.CANDIDATE_PACKAGES)
             self.assertNotIn(image, c.REPAIRED_PACKAGES)
         with self.assertRaises(ValueError):
@@ -134,7 +142,7 @@ class CouplerScope(unittest.TestCase):
         feature = c.FANGGE_NATIVE_OPEN_FEATURE_PAIR
         self.assertIn('feature RX trace', c.peer_announcer_identity(*feature))
         pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group, native_open, open_ingress, vendor_ingress, precursor, context, radio, reverse,
-                 pair_owner, pre_bind, fresh, feature, install, guard, radio_2m, radio_crc)
+                 pair_owner, pre_bind, fresh, feature, install, guard, media, radio_2m, radio_crc)
         for image, expected in pairs:
             for _, package in pairs:
                 if expected != package:

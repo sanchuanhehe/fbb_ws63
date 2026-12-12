@@ -10,6 +10,31 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def test_media_pair_requires_reciprocal_profile_and_bounded_records(self):
+        item = o.HOST_MEDIA_RELEASE
+        pair = o.FANGGE_VENDOR_MEDIA_PAIR
+        plan = dict(signed=item.signed, elf=o.HOST_MEDIA_ELF, controller=o.HI3372_CONTROLLER_PIN,
+            ws63_elf='5b54cb0ed214df77fcf0c78b05f2cd02765c49f3e3402af09fd89de1be2a44e4',
+            ws63_signed=pair[0], ws63_package=pair[1], rounds=1, retry=0, source_seconds=None,
+            nominal_source_ms=3000, rf_samples=0, capture_seconds=30, bcpu_status_window=False,
+            host_paths=True, host_path_version=2, vendor_install=True, stock_bandwidth=1, query_media=True,
+            flash_backup_sha=item.predecessor, fangge_after=item.full, vendor_schedule=False,
+            flash_range=[0x2d000,0x151000], ws63_flash_range=[0x230000,0x3c2000],
+            ws63_address='026300000309', opcode='0x2811', allocation=1)
+        o.check_install_pair(item.signed, pair, plan)
+        for key in plan:
+            missing = plan.copy()
+            del missing[key]
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                o.check_install_pair(item.signed, pair, missing)
+        for wrong in (o.FANGGE_VENDOR_GUARD_PAIR, o.FANGGE_VENDOR_INSTALL_PAIR):
+            with self.assertRaises(ValueError):
+                o.check_install_pair(item.signed, wrong, plan)
+        records = dict(o.records_for(item.layout))
+        self.assertFalse(records['media'](bytes(960))['initialized'])
+        with self.assertRaises(ValueError):
+            records['first-icb'](bytes(23))
+
     def test_guarded_host_pair_and_record_version(self):
         guard = o.HOST_GUARD_RELEASE
         pair = o.FANGGE_VENDOR_GUARD_PAIR
@@ -30,9 +55,10 @@ class NativeConnectionWindow(unittest.TestCase):
             o.check_install_pair(guard.signed, o.FANGGE_VENDOR_INSTALL_PAIR, plan)
         with self.assertRaises(ValueError):
             o.check_install_pair(o.STOCK_PEER_GFSK_2M_SIGNED, pair, plan)
-        for version, layout in enumerate(o.HOST_PATH_LAYOUTS, 1):
+        for layout in o.HOST_PATH_LAYOUTS:
+            version = 1 if layout == o.HOST_PATH_LAYOUT else 2
             records = dict(o.records_for(layout))
-            self.assertEqual(len(records), 17)
+            self.assertEqual(len(records), 24 if layout == o.HOST_MEDIA_LAYOUT else 17)
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)

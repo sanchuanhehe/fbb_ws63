@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from loader_download import (
     START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, XIP, FOTA, SAMPLE, ERASED,
-    HOST_PATH_SPAN, apply, d2_ready, download_command,
+    HOST_PATH_SPAN, MEDIA_SPAN, LOADER, apply, d2_ready, download_command,
     prepare, release_spans, scratch_test, transmit, verify_package_manifest,
 )
 from loader_upload import command as export_command
@@ -243,19 +243,69 @@ class Downloads(unittest.TestCase):
                 verify_package_manifest(dict(manifest,**bad),before,'restore',b'pkg',before,
                                         same_window_predecessor='prior')
 
+    def test_media_uses_verified_guard_and_pinned_extension_only(self):
+        parent = b'P' * (HOST_PATH_SPAN - 2192)
+        prior = parent.ljust(HOST_PATH_SPAN, b'T')
+        child = b'M' * (MEDIA_SPAN - 2768)
+        extension = b''.join(bytes([n])*4096 for n in range(5))
+        stock = b'S' * HOST_PATH_SPAN + extension
+        sha = lambda data: hashlib.sha256(data).hexdigest()
+        profiles = {
+            'stock-host-path-guard-309': dict(signed_bytes=len(parent), signed_sha256=sha(parent)),
+            'stock-native-media-309': dict(predecessor='stock-host-path-guard-309', extra_sector=True,
+                signed_bytes=len(child), signed_sha256=sha(child), predecessor_window_sha256=sha(prior)),
+        }
+        with patch('loader_download.RELEASES') as fixtures, patch('loader_download.images') as images:
+            fixtures.read_text.return_value = json.dumps(profiles)
+            images.return_value = (stock, child + stock[len(child):])
+            for bad in (None, parent, prior[:-1]+b'!', prior + extension):
+                with self.assertRaisesRegex(ValueError, 'full pinned predecessor'):
+                    release_spans(stock, child, parent, from_controller_group=True, predecessor_window=bad)
+            before, after = release_spans(stock, child, parent, from_controller_group=True, predecessor_window=prior)
+            profiles['stock-native-media-309']['extra_sector'] = False
+            fixtures.read_text.return_value = json.dumps(profiles)
+            with self.assertRaisesRegex(ValueError, 'Host guard predecessor'):
+                release_spans(stock, child, parent, from_controller_group=True, predecessor_window=prior)
+        self.assertEqual(before, prior + extension)
+        self.assertEqual(after, child + extension[-2768:])
+        for bad in (extension[:4096], extension[:-1]+b'X'):
+            with self.assertRaisesRegex(ValueError, 'extension'):
+                prepare(None, None, before, after, child, parent, prior, bad)
+        ext = dict(offset=0x14c000, size=len(extension), expected_sha256=sha(extension))
+        manifest = dict(offline_only=False, start=START, end=0x151000, xip=XIP + START, loader_sha256=LOADER,
+                        restore_target='stock-host-path-guard-309', readback_bytes=HOST_PATH_SPAN,
+                        pending_extension=ext, predecessor_readback_sha256=sha(prior),
+                        items=dict(install=dict(fwpkg=sha(b'pkg'), transferred=sha(after))))
+        verify_package_manifest(manifest, before, 'install', b'pkg', after)
+        for bad in (dict(end=0x14c000), dict(readback_bytes=MEDIA_SPAN), dict(restore_target='other'),
+                    dict(offline_only=True), dict(pending_extension=dict(ext, offset=0x14b000)),
+                    dict(pending_extension=dict(ext, size=4096)),
+                    dict(pending_extension=dict(ext, expected_sha256=sha(extension[-4096:])))):
+            with self.assertRaises(ValueError):
+                verify_package_manifest(dict(manifest, **bad), before, 'install', b'pkg', after)
+
     def test_host_path_both_exports_precede_write_and_restore_is_reversible(self):
-        before = self.image.ljust(HOST_PATH_SPAN,b'X')
-        after = b'Y' * (HOST_PATH_SPAN-2544) + before[-2544:]
-        for action,broken in (('install','extra'),('install','before'),('install',None),('restore',None)):
+        self.check_extension_transfer(HOST_PATH_SPAN, MEMBER_TRACE_SPAN)
+
+    def test_media_both_exports_precede_write_and_restore_is_reversible(self):
+        self.check_extension_transfer(MEDIA_SPAN, HOST_PATH_SPAN)
+
+    def check_extension_transfer(self, window, parent):
+        before = self.image.ljust(window,b'X')
+        after = b'Y' * (window-2544) + before[-2544:]
+        extension = before[parent:]
+        for action,broken in (('install','extra'),('install','before'),('install','after'),
+                              ('install',None),('restore',None)):
             old,new = (before,after) if action=='install' else (after,before)
             reads = []
             def upload(line,addr,size):
                 reads.append((addr,size))
-                if size==4096:
+                if addr != START:
+                    self.assertEqual((addr, size), (START + parent, len(extension)))
                     self.assertFalse(line.seq)
-                    return bytes(size) if broken=='extra' else old[-size:]
+                    return extension[:-1]+b'!' if broken=='extra' else extension
                 if line.completed:
-                    return new
+                    return new[:-1]+b'!' if broken=='after' else new
                 return old[:-1]+b'!' if broken=='before' else old
             with self.subTest(action=action,broken=broken), tempfile.TemporaryDirectory() as tmp, \
                     patch('loader_download.package_image'):
@@ -263,18 +313,23 @@ class Downloads(unittest.TestCase):
                 m = Loader(new)
                 if broken:
                     with self.assertRaisesRegex(ValueError,'differing NOR offset'):
-                        apply(m,upload,action,before,after,b'pkg',out,window=HOST_PATH_SPAN)
-                    self.assertFalse(m.seq or m.completed)
-                    self.assertEqual(len(reads),1 if broken=='extra' else 2)
+                        apply(m,upload,action,before,after,b'pkg',out,window=window)
+                    self.assertEqual(len(reads),{'extra':1, 'before':2, 'after':3}[broken])
+                    if broken == 'after':
+                        self.assertTrue(m.completed)
+                        self.assertEqual((out/'after.bin').read_bytes(), new[:-1]+b'!')
+                        self.assertNotIn('readback-confirmed', (out/'events.jsonl').read_text())
+                    else:
+                        self.assertFalse(m.seq or m.completed)
                 else:
-                    self.assertEqual(apply(m,upload,action,before,after,b'pkg',out,window=HOST_PATH_SPAN),new)
+                    self.assertEqual(apply(m,upload,action,before,after,b'pkg',out,window=window),new)
                     self.assertEqual((out/'before.bin').read_bytes(),old)
                     self.assertTrue(m.completed)
-                    self.assertEqual(reads,([(0x14b000,4096)] if action=='install' else [])+
-                                     [(START,HOST_PATH_SPAN)]*2)
+                    self.assertEqual(reads,([(START+parent,len(extension))] if action=='install' else [])+
+                                     [(START,window)]*2)
                 if action=='install':
                     self.assertEqual((out/'before-extension.bin').read_bytes(),
-                                     bytes(4096) if broken=='extra' else old[-4096:])
+                                     extension[:-1]+b'!' if broken=='extra' else extension)
 
     def test_source_release_requires_its_exact_additional_sector(self):
         previous = self.image.ljust(CONFIG_SPAN, b'x')

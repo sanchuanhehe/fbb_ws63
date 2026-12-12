@@ -11,7 +11,7 @@ from pathlib import Path
 
 from flash_span import SECTOR, START, check_readback, images, sha
 from loader_upload import (APPLICATION_WINDOWS, CAP_SPAN, CONFIG_SPAN, CONTROLLER_SPAN, HOST_PATH_SPAN,
-                           MEMBER_TRACE_SPAN, SOURCE_SPAN, SPAN)
+                           MEDIA_SPAN, MEMBER_TRACE_SPAN, SOURCE_SPAN, SPAN)
 
 XIP = 0x70000000
 LOADER = "17bdfb240dc2e5b8ff5dbaa0c98b60adb1355c2ca467c6dfe03608a1775c8d03"
@@ -49,11 +49,14 @@ def package_image(package, image, window=SPAN):
 
 
 PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN,
-                  MEMBER_TRACE_SPAN: CONTROLLER_SPAN, HOST_PATH_SPAN: MEMBER_TRACE_SPAN}
+                  MEMBER_TRACE_SPAN: CONTROLLER_SPAN, HOST_PATH_SPAN: MEMBER_TRACE_SPAN, MEDIA_SPAN: HOST_PATH_SPAN}
+# Only these installations export the additional sectors independently in
+# the same P2 session before reading and comparing the entire preimage.
+LIVE_EXTENSION_WINDOWS = (HOST_PATH_SPAN, MEDIA_SPAN)
 RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-309-r1",
                     CONFIG_SPAN: "native-caps-309-r1", SOURCE_SPAN: "native-configure-source-309-r2",
                     CONTROLLER_SPAN: "native-iso-group-309-r2", MEMBER_TRACE_SPAN: "native-open-309-r1",
-                    HOST_PATH_SPAN: "stock-peer-gfsk-2m-from-local-update"}
+                    HOST_PATH_SPAN: "stock-peer-gfsk-2m-from-local-update", MEDIA_SPAN: "stock-host-path-guard-309"}
 RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
 
 
@@ -75,7 +78,7 @@ def controller_followup(profiles, candidate, predecessor=None):
                  "vendor-fixed-address-isolated-309", "vendor-open-capture-309", "stock-acb-offset-309-r2",
                  "stock-acb-offset-phase-309", "stock-acb-offset-phase-309-r2", "stock-peer-schedule-309-r1",
                  "stock-peer-gfsk-2m-309-r1", "stock-local-update-309", "stock-host-path-309",
-                 "stock-host-path-guard-309"):
+                 "stock-host-path-guard-309", "stock-native-media-309"):
         if profiles.get(name, {}).get("signed_sha256") == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
@@ -147,8 +150,12 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "stock-peer-gfsk-2m-309-r1": MEMBER_TRACE_SPAN,
                         "stock-peer-gfsk-2m-from-local-update": MEMBER_TRACE_SPAN,
                         "stock-local-update-309": MEMBER_TRACE_SPAN, "stock-host-path-309": HOST_PATH_SPAN,
-                        "stock-host-path-guard-309": HOST_PATH_SPAN}
+                        "stock-host-path-guard-309": HOST_PATH_SPAN, "stock-native-media-309": MEDIA_SPAN}
     window = expected_windows.get(name, SPAN)
+    if window == MEDIA_SPAN:
+        required(target["predecessor"] == RESTORE_RELEASES[window] and target.get("extra_sector") is True
+                 and target.get("predecessor_window_sha256") and not target.get("preserve_predecessor_window"),
+                 "native media requires the pinned full Host guard predecessor and stock extension")
     if target.get("preserve_predecessor_window"):
         required(same_window and predecessor is not None and target.get("predecessor_window_sha256") and
                  len(original) <= window, "shorter release requires its verified full predecessor window")
@@ -193,11 +200,10 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
         if predecessor_readback is not None:
             required(len(predecessor_readback) in (parent_window, window), "incomplete predecessor evidence")
             check_readback(predecessor_readback, original[:len(predecessor_readback)], "discovery predecessor")
-        # This specific successor inherits the verified 286-sector readback
-        # plus one sector from the stock backup. Never report the latter as
-        # observed here. apply() must read it separately before the full B4.
-        pending = (window == HOST_PATH_SPAN and not same_window_predecessor and predecessor_readback is not None and
-                   len(predecessor_readback) == MEMBER_TRACE_SPAN)
+        # The backup predicts the extension but cannot confirm it on the
+        # live board. apply() must read it separately before the full B4.
+        pending = (window in LIVE_EXTENSION_WINDOWS and not same_window_predecessor and
+                   predecessor_readback is not None and len(predecessor_readback) == parent_window)
         required(offline or pending or (predecessor_readback is not None and len(predecessor_readback) == window),
                  "current B4 export covering the additional sectors is required")
     elif predecessor is not None:
@@ -353,14 +359,21 @@ def transmit(line, image, note, scratch=False, window=SPAN):
 def verify_package_manifest(result, original, action, packed, after, *, same_window_predecessor=None):
     window = len(original)
     observed = original
+    if window == MEDIA_SPAN:
+        required(not same_window_predecessor and result.get("restore_target") == RESTORE_RELEASES[window]
+                 and result.get("start") == START and result.get("end") == START + window
+                 and result.get("xip") == XIP + START and result.get("loader_sha256") == LOADER,
+                 "native media requires the fixed install range and Host guard restore target")
     if same_window_predecessor:
         required("pending_extension" not in result and result.get("restore_target") == same_window_predecessor,
                  "same-window release requires exact predecessor and no extension")
     if "pending_extension" in result:
-        required(window == HOST_PATH_SPAN and result["pending_extension"] == dict(
-            offset=START + MEMBER_TRACE_SPAN, size=SECTOR, expected_sha256=sha(original[MEMBER_TRACE_SPAN:])),
+        parent_window = PARENT_WINDOWS.get(window)
+        required(window in LIVE_EXTENSION_WINDOWS and result["pending_extension"] == dict(
+            offset=START + parent_window, size=window - parent_window,
+            expected_sha256=sha(original[parent_window:])),
             "unexpected pending extension")
-        observed = original[:MEMBER_TRACE_SPAN]
+        observed = original[:parent_window]
     required(result.get("offline_only") is False and result.get("readback_bytes") == len(observed) and
              result.get("predecessor_readback_sha256") == sha(observed) and
              result["items"][action]["fwpkg"] == sha(packed) and
@@ -380,14 +393,15 @@ def apply(line, upload, action, original, installed, pkg, out, partial=None, win
             print(json.dumps({"stage": stage, **data}), file=events, flush=True)
         try:
             extra = {}
-            if window == HOST_PATH_SPAN and action == "install":
+            if window in LIVE_EXTENSION_WINDOWS and action == "install":
                 # A separate P2 export and a subsequent whole-span read must
-                # both agree with the pinned last sector before any D2 command.
-                address = START + MEMBER_TRACE_SPAN
-                sector = upload(line, address, SECTOR)
-                (out / "before-extension.bin").write_bytes(sector)
-                check_readback(sector, before[MEMBER_TRACE_SPAN:], "before extension", address)
-                extra = dict(extension_offset=address, extension_bytes=len(sector), extension_sha256=sha(sector))
+                # both agree with the pinned extension before any D2 command.
+                parent_window = PARENT_WINDOWS[window]
+                address = START + parent_window
+                extension = upload(line, address, window - parent_window)
+                (out / "before-extension.bin").write_bytes(extension)
+                check_readback(extension, before[parent_window:], "before extension", address)
+                extra = dict(extension_offset=address, extension_bytes=len(extension), extension_sha256=sha(extension))
             initial = upload(line, START, window)
             (out / "before.bin").write_bytes(initial)
             check_readback(initial, before, "before")

@@ -270,6 +270,38 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
             dump_image [file join $::env(READOUT) native-controller.bin] 0x600085ac 396
             dump_image [file join $::env(READOUT) native-open.bin] 0x60007ba0 100
             dump_image [file join $::env(READOUT) native-member.bin] 0x60006d54 68
+        } elseif {$::env(PEER_LAYOUT) eq "stock-native-media"} {
+            verify_code_info acpu 0x7002d100
+            verify_code_info bt 0x7020d100
+            # Matched against 5de888cd bmic. Read only after the bounded window.
+            foreach {file address length} {
+                acb-offset         0x60006f3c 116
+                peer-schedule      0x60008444 256
+                native-member-hci  0x6000b8b8 516
+                discovery          0x6000ff98 2252
+                connection         0x600071dc 96
+                services           0x6000668c 144
+                capabilities       0x60006ec4 96
+                peer-cache         0x60010af8 1732
+                configuration      0x6000612c 124
+                source-identity    0x60005dd0 92
+                sink-configuration 0x60007100 84
+                native-parent      0x60007f58 44
+                native-group       0x60005c6c 68
+                native-controller  0x6000866c 396
+                native-open        0x60007ef4 100
+                native-member      0x60006900 68
+                host-paths         0x60007b18 260
+                control            0x60006800 100
+                ap-read            0x6000a468 340
+                media-control      0x60006c48 128
+                media-methods      0x60008574 84
+                local-audio        0x60005c38 52
+                media              0x6000b3d8 960
+                first-icb          0x60006f24 24
+            } {
+                dump_image [file join $::env(READOUT) "$file.bin"] $address $length
+            }
         } elseif {$::env(PEER_LAYOUT) in {"stock-host-paths" "stock-host-guard"}} {
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100

@@ -2520,3 +2520,16 @@ build-fangge.sh、fangge/manifest.json 对应 ELF 5de888cd…，签名
 40540d94e2350bdb0084404d8cc3ae05135926c02905dbfb4a4c64aefc303c6b。
 guards.log 的 11 个组合场景使用真实 C owner、ICB wrapper、逐字节校验和消费，
 对端、时钟、传输、成员查询和 credit 使用夹具，另见 paths.log。无线上封装结论。
+
+### 2026-12-13 媒体 r1 固定一次，部署前判据
+
+同目录 hi3372-native-media-20261213/plan.json 固定 2313639a 方格 G、58a7601d
+309 T。只允许一次 30 秒观察，不追加重试，不启用 IQ 或活动期停点。名义 300 帧每方向，
+同一已鉴权父链、双 AP 配置、双端 OPEN 和实际双路径后做双向 START。按内容索引、DLI
+身份和真实回调对账，清洁窗口要求各 300 帧、无错、漏、补零、重复或取消。消费与
+时延另判。验收 STOP、RELEASE、清退与额度，保留首个失败和所有缺证。
+不把 3 秒写入实测时长。24 项留存对象见 layout-check.log。24 包含控制与媒体，
+旧控制固件仍只查原 17 项。原厂 Loader 使用 P2，核对 0x14c000 起新增五扇区，
+再独立核验 [0x2d000,0x151000) 整区。核对失败禁止下交写入，保留末尾 2720 B。
+309 先读回 [0x230000,0x3c2000) 与上轮及原始尾部比对，写后校验签名和 FF。
+已生成恢复包，见 verified-pack/manifest.json 和 predecessor309/result.json。

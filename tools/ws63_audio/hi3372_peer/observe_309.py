@@ -9,7 +9,8 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control_campaign import held_reset_boundary, reset_command
-from coupler_rf import peer_announcer_identity, peer_announcer_interval, peer_announcer_metadata
+from coupler_rf import (FANGGE_VENDOR_MEDIA_PAIR, peer_announcer_identity,
+                        peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
 from runtime_image import ap1_read_command
 
@@ -25,10 +26,20 @@ def receipt(path, record):
     temporary.replace(path)
 
 
+def capture_policy(pair):
+    """Only retired endpoint evidence can quantify the follower's actual source activity."""
+    if pair == FANGGE_VENDOR_MEDIA_PAIR:
+        return dict(source_seconds=None, window_seconds=30, query_media=True, nominal_source_ms=3000)
+    return dict(source_seconds=0, window_seconds=30)
+
+
 def verified_announcer(trial):
     before = json.loads((trial / "readback309/result.json").read_text())
     flash = json.loads((trial / "flash309/metadata.json").read_text())
-    identity = peer_announcer_identity(flash['image_sha256'], flash['package_sha256'])
+    pair = (flash['image_sha256'], flash['package_sha256'])
+    identity = peer_announcer_identity(*pair)
+    if pair == FANGGE_VENDOR_MEDIA_PAIR and flash.get('candidate_and_package_contract') != identity:
+        raise ValueError("media follower receipt does not match its frozen image and package")
     length = before["signed_image_length"]
     begin, end = peer_announcer_interval(length)
     if (flash["serial"] != SERIAL or flash.get("entry") != "ws63-audio"
@@ -113,8 +124,8 @@ def capture(trial, output, label_status_parent_window=False):
     session = Session(output, coupler_rf=True)
     session.mapping = {SERIAL: session.mapping[SERIAL]}
     (output / "devices.json").write_text(json.dumps(session.mapping, indent=2) + "\n")
-    state = dict(serial=SERIAL, **verified, source_seconds=0,
-                 window_seconds=30, start_seen=False)
+    policy = capture_policy((verified["image"], verified["package_sha256"]))
+    state = dict(serial=SERIAL, **verified, **policy, start_seen=False)
     status_marks = {}
     try:
         with session, (output / "reset.log").open("xb") as log:

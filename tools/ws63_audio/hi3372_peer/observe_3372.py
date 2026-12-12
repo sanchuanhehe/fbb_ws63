@@ -13,7 +13,8 @@ import time
 from observe_309 import ROOT, verified_announcer
 from audit_radio_reference import HI3372_CONTROLLER_PIN
 from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR,
-                        FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR)
+                        FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR,
+                        FANGGE_VENDOR_MEDIA_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -83,9 +84,12 @@ HOST_PATH_LAYOUT = 'stock-host-paths'
 HOST_GUARD_ELF = 'dacae4037b1d1feb2bd61b67497b502efadc4516ccb355444e9a185af59e10c4'
 HOST_GUARD_SIGNED = 'bdc600c3d07027a5ec96c977b229341e5493a4e776ffdcc364f6cd70f0c6b3e8'
 HOST_GUARD_LAYOUT = 'stock-host-guard'
-HOST_PATH_LAYOUTS = (HOST_PATH_LAYOUT, HOST_GUARD_LAYOUT)
-HOST_PATH_IMAGES = (HOST_PATH_SIGNED, HOST_GUARD_SIGNED)
-INSTALL_PAIRS = (FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR)
+HOST_MEDIA_LAYOUT = 'stock-native-media'
+HOST_MEDIA_ELF = '5de888cdcbbcb09fb98d609871dbfb540c4cb05872d2f5c2faa57b9605894b43'
+HOST_MEDIA_SIGNED = '40540d94e2350bdb0084404d8cc3ae05135926c02905dbfb4a4c64aefc303c6b'
+HOST_PATH_LAYOUTS = (HOST_PATH_LAYOUT, HOST_GUARD_LAYOUT, HOST_MEDIA_LAYOUT)
+HOST_PATH_IMAGES = (HOST_PATH_SIGNED, HOST_GUARD_SIGNED, HOST_MEDIA_SIGNED)
+INSTALL_PAIRS = (FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR, FANGGE_VENDOR_MEDIA_PAIR)
 LOCAL_UPDATE_LAYOUT = 'stock-local-update'
 STOCK_PHASE_LAYOUTS = (STOCK_ACB_PHASE_LAYOUT, STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT, *HOST_PATH_LAYOUTS)
 STOCK_ACB_LAYOUTS = (STOCK_ACB_OFFSET_LAYOUT, *STOCK_PHASE_LAYOUTS)
@@ -167,8 +171,29 @@ HOST_GUARD_RELEASE = ServiceRelease(HOST_GUARD_LAYOUT, HOST_GUARD_SIGNED, 117336
     '75d524f047f89b25140e422f9a5528b014d3172d6003c1cced21fed6ed5c93a6', 0x11f000)
 
 
+HOST_MEDIA_RELEASE = ServiceRelease(HOST_MEDIA_LAYOUT, HOST_MEDIA_SIGNED, 1193312,
+    '186de9e71651bd4d2fc4257e1e4bb4417849f08b691a37ee56e2a4214751e025',
+    '35385d69628f8d917504bbd9ab07ab5b2d72af4aa893e8d7b78fc61b84001dae', 0x124000)
+
+
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
+    if signed == HOST_MEDIA_SIGNED or pair == FANGGE_VENDOR_MEDIA_PAIR:
+        required = dict(signed=HOST_MEDIA_SIGNED, elf=HOST_MEDIA_ELF, controller=HI3372_CONTROLLER_PIN,
+            ws63_elf='5b54cb0ed214df77fcf0c78b05f2cd02765c49f3e3402af09fd89de1be2a44e4',
+            ws63_signed=FANGGE_VENDOR_MEDIA_PAIR[0], ws63_package=FANGGE_VENDOR_MEDIA_PAIR[1],
+            rounds=1, retry=0, source_seconds=None, nominal_source_ms=3000, rf_samples=0,
+            capture_seconds=30, bcpu_status_window=False, vendor_schedule=False, vendor_install=True,
+            host_paths=True, host_path_version=2, stock_bandwidth=1, query_media=True,
+            flash_backup_sha=HOST_MEDIA_RELEASE.predecessor, fangge_after=HOST_MEDIA_RELEASE.full,
+            flash_range=[0x2d000, 0x151000], ws63_flash_range=[0x230000, 0x3c2000],
+            ws63_address='026300000309', opcode='0x2811', allocation=1)
+        if signed != HOST_MEDIA_SIGNED or pair != FANGGE_VENDOR_MEDIA_PAIR:
+            raise ValueError('native media requires the exact FangGe and 309 pair')
+        for key, value in required.items():
+            if key not in plan or type(plan[key]) != type(value) or plan[key] != value:
+                raise ValueError(f'native media plan differs at {key}')
+        return
     if (signed == HOST_GUARD_SIGNED) != (pair == FANGGE_VENDOR_GUARD_PAIR):
         raise ValueError('Host guard requires the exact guarded 309 T')
     if ((signed in HOST_PATH_IMAGES) != (plan.get('host_paths') is True) or
@@ -336,6 +361,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == HOST_MEDIA_ELF:
+        return HOST_MEDIA_RELEASE
     if identity == HOST_GUARD_ELF:
         return HOST_GUARD_RELEASE
     if identity == HOST_PATH_ELF:
@@ -367,7 +394,8 @@ def service_install(proof, elf):
             or hashlib.sha256(after[:r.signed_size]).hexdigest() != r.signed
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
-    if r.layout in HOST_PATH_LAYOUTS and (proof/'before-extension.bin').read_bytes()!=before[-4096:]:
+    extra = r.span - HOST_GUARD_RELEASE.span if r == HOST_MEDIA_RELEASE else 4096
+    if r.layout in HOST_PATH_LAYOUTS and (proof/'before-extension.bin').read_bytes()!=before[-extra:]:
         raise ValueError('Host path extension must match the verified full preimage')
     if r.layout in CAPABILITY_LAYOUTS or r.layout == LOCAL_FEATURES_LAYOUT:
         verify_loader_receipt(proof, before, after, r.span)
@@ -834,8 +862,18 @@ def records_for(layout):
     if layout in (STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT, *HOST_PATH_LAYOUTS):
         records.append(('peer-schedule', native_peer_schedule_record))
     if layout in HOST_PATH_LAYOUTS:
-        records.append(('host-paths', lambda raw: host_path_record(raw, guarded=layout == HOST_GUARD_LAYOUT)))
+        records.append(('host-paths', lambda raw: host_path_record(raw, guarded=layout != HOST_PATH_LAYOUT)))
+    if layout == HOST_MEDIA_LAYOUT:
+        for name, size in (('control',100), ('ap-read',340), ('media-control',128), ('media-methods',84),
+                           ('local-audio',52), ('media',960), ('first-icb',24)):
+            records.append((name, lambda raw, n=size: media_snapshot(raw, n)))
     return records
+
+
+def media_snapshot(raw, size):
+    if len(raw) != size:
+        raise ValueError('truncated media snapshot')
+    return dict(initialized=any(raw), bytes=size, sha256=hashlib.sha256(raw).hexdigest())
 
 
 def read_objects(out, layout, save=False):
@@ -1018,7 +1056,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     state = dict(serial=PROBE, paired_ws63=identity, ws63_deployment=str(announcer_trial or trial),
                  hi3372_signed_sha256=signed,
                  hi3372_install_proof=str(proof),
-                 pcm_seconds=0)
+                 pcm_seconds=None if signed == HOST_MEDIA_SIGNED else 0)
+    if signed == HOST_MEDIA_SIGNED:
+        state.update(query_media=True, nominal_source_ms=3000)
     if bcpu_status_window:
         state['bcpu_status_window'] = True
     if vendor_schedule:

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from loader_upload import ACK, START, SPAN, CAP_SPAN, command, upload, verify_export
+from loader_upload import ACK, START, SPAN, CAP_SPAN, HOST_PATH_SPAN, MEDIA_SPAN, command, upload, verify_export
 
 
 def packet(seq, data, prefix=2):
@@ -43,9 +43,19 @@ class FakeLine:
 
 class ExportTest(unittest.TestCase):
     def test_extra_sector_evidence_is_the_actual_b4_exchange(self):
-        source = bytes(range(256)) * 32
-        addr = START + SPAN
-        size = CAP_SPAN - SPAN
+        self.check_export(START + SPAN, CAP_SPAN - SPAN)
+
+    def test_media_reads_all_five_added_sectors_or_exact_whole_span(self):
+        self.assertEqual((START + HOST_PATH_SPAN, START + MEDIA_SPAN), (0x14c000, 0x151000))
+        self.check_export(0x14c000, 5 * 4096)
+        self.check_export(START, MEDIA_SPAN)
+        for offset, size in ((0x14c000, 4096), (0x14c000, 4 * 4096), (0x14d000, 5 * 4096),
+                             (START, MEDIA_SPAN - 4096), (START, MEDIA_SPAN + 4096)):
+            with self.assertRaises(ValueError):
+                command(offset, size)
+
+    def check_export(self, addr, size):
+        source = bytes(range(256)) * (size // 256)
         line = FakeLine(source)
         body = bytes(line.stream)
         self.assertEqual(upload(line, addr, size), source)
@@ -61,7 +71,7 @@ class ExportTest(unittest.TestCase):
             (root / "result.json").write_text(json.dumps(report))
             self.assertEqual(verify_export(path, addr, size), source)
             with self.assertRaisesRegex(ValueError, "wrong-region"):
-                verify_export(path, START, size)
+                verify_export(path, START if addr != START else START + HOST_PATH_SPAN, size)
             (root / "rx.uart").write_bytes(ack + body[:135] + ack)
             with self.assertRaises(ValueError):
                 verify_export(path, addr, size)
