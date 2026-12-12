@@ -3650,3 +3650,70 @@ hi3372-retire-window-20261213/previous-maps.json，三份旧 UART 哈希均匹�
 bit0，未逐项定位的状态不能反向分配。REFRESH 事件 12 已切第二图，17 的
 0x80d0 长度字段 324 在四种模型都预测 RF 8，需单独排查。以上是判别线索，
 不能据此命名错误、冻结产品图、替代双端 live 图或认定无线实测信道。
+
+### 2026-12-13 RETIRE，首次 START 前断流
+
+**实板 FAIL，1/1，无重试。** 证据根为 artifacts/ws63-audio/hi3372-retire-window-20261213/。
+方格 G、23121309 T 保持 320 B/10 ms 与既定条件。名义 3 s，观察 30 s，
+未进入源运行。没有可报告的首末帧时间或交付率。设备保留本轮应用。
+观察器 002a2fd3c，plan.json SHA-256 为
+8296cab2e1eec05f9c9255f0ac76b290cc5c28101dc9b60f357b39143e6d39ef。
+frozen.sha256 覆盖 191 项，SDK 文件、命令和原始读回按 plan、deploy.sha256、
+flash3372、flash309、readback309、readback3372.json 核对。
+
+| 项目 | 方格 FAULT f4cd7051b | 309 PARKED 3321eb978 |
+|---|---|---|
+| ELF | e97f47699a399cca29007fb2ab8525a93eb81ee800b2ad67dd5867a421b51a23 | d6b66e81def449dbb4ce4e95ee0f1a13ea1a61765ba2209dd8a4b768c2254b81 |
+| 签名应用 | 9f6dcf5ae07e9ad65e53f39b5e40094c1e54e872f9d9ee12ead86a87116607b3 | bc2d1fde454e15244700425ed9fe1538d0e5ef7f2d0ff2d01f17e60f7a5659bd |
+| FWPKG | 9a43cee6868a182662c157baac7994b7110f10698290cb42ea9cc8f26e3549df | aa0890947033c4305ab0c461534f59c63c461e5ac24ed9be45877a427746598b |
+| 实读区间 | [0x2d000,0x152000)，末尾保留 304 B | [0x230000,0x3c2000)，末尾 384 B 为 FF |
+| 整区 SHA-256 | 008d0c50945b1327f78d2b5d1b18901c49aecb7cde1652adaa857e9f6acc5ba9 | 84a9070f3da90d59f83546ab8604fefe70f8bc5f0fc9b941d0b19155be77987a |
+
+**安装证据。** 方格原厂 BT 79ff4ed4… 未改。保留 PMU 请求后 OpenOCD
+debug release failed 和 install-3372.exit=1。P2 收到实际加载握手与写入回执，
+旧脚本末尾把空扩展和原区最后 4096 B 比较造成失败。离线逐字节核实前像、
+末扇区、整段后像、ACPU/BT 运行身份及 35 份记录后才开始试验。
+两端观察进程均退出 0，只表明采集完成。
+
+**直接记录及判定。** 两端本地连接号分别为 1、0，各自代次 1。按已鉴权父链、
+同次 OPEN、组 8、槽 0 及方格成员 0x00a2 关联，不比较两端本地句柄数值。
+
+* observed-3372/native-open.bin 记录 020201000200，native-member.bin 记录 UP 一次，
+  host-paths.bin 两方向 0x280d 完成均为 0d280100a200。309 UART 第 127～133 行
+  见 associated=3、tx=1、rx=1、op=2 成功，随后 op=3 返回 -8。
+* 方格 media-methods.bin 的 START 返回值由 UINT32_MAX 变 0，响应次数 0，
+  started=ran=0。反向请求未见。未观测到该 START 的实际发射，309 没有
+  SERVICE_MEDIA_REQUEST 或 SERVICE_REMOTE_CALL。尚不能判是未到达、准入早拒还是
+  响应路径故障。OPEN 全周期判据还包含退场，原始 independent.json 继续失败。
+* CORE_FAULT origin=2、state=3、pending=1、dispatched=1、completed=0，
+  CHANNEL_FIRST_FAILURE backend_at_first=586。结合 audio_session_backend.c 的
+  start() 可定位后端通知，需区分取时失败和后端等待期限。核心快照距其操作期限
+  尚差 3049 μs，不能用不同采样点否定后端超时。REFRESH 曾进入流中才出现接收
+  监视超时，两次 -8 分开。
+* 309 共 115 个 DONE，80 个原始状态 0x8081，掩码签名 0x8001。其余 35 个
+  读取长度均为 0，入队 0。map-replay.json 只定位 19 个事件，四种模型在
+  115 个事件预测同频 37/35/35/33 次（随父交集、随父合并、保持交集、保持合并）。
+  无法由这轮空载状态推算 PCM 丢包。原生事件 115 的 -9 另记。无 IQ，见
+  coupler-rf-evidence.md。
+* 309 发、收、消费、补零均为 0，TX_LEDGER free=2，故障退休后 TXPD、缓冲、
+  队列和公开池归零。方格 media、boundary 和首次 ICB 对象未初始化，
+  无正式交付和消费证据，无法核对媒体 credit。方格成员 DOWN 一次、reason=16，
+  两个路径对象均 state=2/cancelled=1，独立 cancel/stop 标记均为 0。
+  0x280e 两向和 0x2804 提交均为 0。phase=7，Host 计数 [1,0]，列表非空。
+  不能认定 STOP、RELEASE 或复用安全。现有失链退组前置条件包括已启动、本地停止
+  和真实发送完成，本轮没有进入该分支。保留隔离，禁止强制清表。
+
+**只读重现。** 首次 first-handoff 因缺媒体边界退出 1，raw-boundaries.py 对已
+启动源的断言也未满足。原输出保留。另用 no-start.py 直接解码快照，核对组计数
+从第 8 个零基字开始及 309 本次 UART。退出 0 表示失败证据内部一致。
+SHA256SUMS 的 SHA-256 为 069cc86aee6092ecbef033acce3b62d4c8228ad81b44c246bc3e66f8d7419d55。
+
+```sh
+r=artifacts/ws63-audio/hi3372-retire-window-20261213
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$r/no-start.py" | cmp - "$r/no-start.json"
+python3 -B tools/ws63_audio/hi3372_peer/map_replay.py "$r"
+```
+
+生成汇总清单后 map 重放会多出清单核对结果。继续分别追踪首次 START、未启动
+失链退场和已带载零回调。无新 OPEN 对照、实际 PCM 长测或标准 0x0022 互通结论。

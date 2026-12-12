@@ -700,3 +700,13 @@ RX1 天线及 RX2 耦合口，设备占用或身份校验失败则不改仪器�
 发射方。端点回放 rf_samples=0 表示其不接纳 IQ 作为交付判据，独立采样按
 plan.json 的 passive_iq_auxiliary、passive-transition/ 实际状态和文件数报告。
 详见 tools/ws63_audio/README.txt。44 项主机检查通过，仪器结果另列。
+
+### RETIRE 实际窗口
+
+2026-12-13 仅尝试一次。见 hi3372-retire-window-20261213/passive-transition/
+的 ssh.jsonl、receiver.json、result.json 和上层 rf.log。读取 boot_id 的 SSH
+命令在身份认证阶段退出 255，Permission denied (publickey,password)。
+本次未确认启动身份，未改接收机，未取得 IQ，CRC 解码 0 包，唯一关联 0 包。
+未取得采样覆盖或方向证据。此前 powered 预检与本次分开。
+下一窗口需先在已核对的本次启动上恢复合法的采集账号公钥访问，保持严格主机身份
+校验，复核双路实际配置和空闲状态。无需为本轮重采、重载系统或改线。
