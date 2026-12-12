@@ -1262,3 +1262,17 @@ python3 -B "$p/sdu/check_link.py" "$ELF" "$BIN" --native-media --first-tx --faul
 ```sh
 PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest discover -s tools/ws63_audio/hi3372_peer
 ```
+
+### 2 MHz 事件回算
+
+在仓库根目录使用 Python 3。只读取窗口目录内的 309 原始 UART 和可用的 SHA256SUMS。
+不连接设备，不写原窗口。标准输出为 JSON，任一输入缺证即返回非零并保留其他窗口结果。
+
+```sh
+python3 -B tools/ws63_audio/hi3372_peer/test_map_replay.py
+python3 -B tools/ws63_audio/hi3372_peer/map_replay.py artifacts/ws63-audio/hi3372-{media-flow,clock-window,refresh-window}-20261213
+```
+
+使用审批后的单成员每组一次 GFSK 模式。对每个开始事件用 T 的 live 图和 G 的
+四种候选图算信道。same_total 是预测数。event_samples 仅含直接记录的状态，
+unsampled 不补齐，bit0 不赋予无线根因。报告中的 RF 信道号与物理序号需分开。
