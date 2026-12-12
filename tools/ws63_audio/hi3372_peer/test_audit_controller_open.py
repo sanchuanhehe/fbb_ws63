@@ -305,6 +305,13 @@ class ControllerOpenAuditTest(unittest.TestCase):
                 altered = bytearray(data)
                 altered[image.file_offset(address,1)] ^= 1
                 audit.inspect_bmic_vendor_crc(MappedImage(altered))
+        pool = audit.inspect_bmic_tx_pool(image)
+        self.assertEqual((pool['table_offset'],pool['base'],pool['end']), (0x32b0,0x19a68,0x1c908))
+        for address in [0x8368,0x836c]+[start for start,_ in pool['regions']]:
+            with self.subTest(pool=hex(address)), self.assertRaisesRegex(ValueError, 'unverified bmic TX'):
+                altered = bytearray(data)
+                altered[image.file_offset(address,1)] ^= 1
+                audit.inspect_bmic_tx_pool(MappedImage(altered))
         header = audit.inspect_bmic_header_length(image)
         self.assertEqual((header['byte_address'],header['action']['argument']), (0x10c01,0))
         for address in (0x9d6c,0x52c0c,0x4954a,0x3ba86,0x3c44a,0x3f7f4):

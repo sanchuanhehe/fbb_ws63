@@ -5,6 +5,10 @@ import re
 
 TRACE = 'media-txpd-boot-trace'
 EM = 0x59810000
+# Fixed signed image only, verified by inspect_bmic_tx_pool. The low table
+# boundary is retained for SED / TXPD; it does not bound the data pool.
+POOL, COUNT, STRIDE, NODE = 0x19a68, 8, 1492, 0x11120
+V2 = dict(item_psn=2, item_sdu=2, pool=5, dli=4)
 REGISTERS = 'ra child sed pd reg_len node aux item gle'.split()
 WIDTHS = dict(ids=6, count=2, phase=4, event=4, sed_base=4, sed_crc=3, pd_base=4,
               pd_raw=28, node_idx=2, aux_len=2, aux_offset=2, item_len=2, item_offset=1,
@@ -33,9 +37,11 @@ def decode(data, boot_exit):
         raise ValueError('missing, repeated or unrestored TXPD stop')
     fields = selected[1].split()[1:]
     row = dict(piece.split('=', 1) for piece in fields)
-    if (len(fields) != len(row) or set(row) != set(REGISTERS) | set(WIDTHS) |
+    v2 = row.get('version') == '2'
+    widths = {**WIDTHS, **V2} if v2 else WIDTHS
+    if (len(fields) != len(row) or set(row) != set(REGISTERS) | set(widths) |
             {'version', 'pc', 'state', 'halt_read_ms'} or row['state'] not in ('partial','complete')
-            or (row['version'],row['pc'],row['ra']) != ('1','0x3c4fa','0x0003c4f2')
+            or row['version'] not in ('1','2') or (row['pc'],row['ra']) != ('0x3c4fa','0x0003c4f2')
             or not re.fullmatch('[0-9]+', row['halt_read_ms'])):
         raise ValueError('unexpected bmic TXPD context')
     v = {}
@@ -45,7 +51,7 @@ def decode(data, boot_exit):
         if not re.fullmatch('0x[0-9a-f]{8}',row[key]):
             raise ValueError('invalid TXPD register '+key)
         v[key] = int(row[key],16)
-    for key,size in WIDTHS.items():
+    for key,size in widths.items():
         if row[key] == 'na':
             continue
         if not re.fullmatch('[0-9a-f]{%d}' % (size*2),row[key]):
@@ -55,10 +61,13 @@ def decode(data, boot_exit):
                   raw=row, halt_read_ms=int(row['halt_read_ms']), header_bytes=v.get('h'),
                   constructed_pcm=False, on_air_confirmed=False, unique_packet_match=False)
     if row['state']=='partial':
-        if row['pcm_prefix']!='na':
+        if 'pcm_prefix' in v or 'dli' in v:
             raise ValueError('payload without descriptor chain')
         return result
-    if set(v) | {'pcm_prefix'} != set(REGISTERS) | set(WIDTHS):
+    required = set(REGISTERS) | (set(WIDTHS) - {'pcm_prefix'})
+    if v2:
+        required.update(('item_psn', 'item_sdu'))
+    if not required.issubset(v):
         raise ValueError('incomplete TXPD chain')
     ids = bytes.fromhex(row['ids'])
     pd = bytes.fromhex(row['pd_raw'])
@@ -69,7 +78,10 @@ def decode(data, boot_exit):
     expected = v['gle_data']+v['aux_offset']-v['h']
     length = int.from_bytes(pd[24:26],'little') & 0x1fff
     extra = length-v['aux_len']
-    regions = ((parent_sed,228),(sed,228),(addr,28),(EM+f,length))
+    regions = ((parent_sed,228),(sed,228),(addr,28))
+    slot, remainder = divmod(v['gle']-NODE,16)
+    block = POOL + STRIDE*slot
+    pool_live = (row['pool']=='689a010008') if v2 else None
     psizes = dict(child=480, node=16, aux=28, item=64, gle=8)
     checks = dict(
         sram=all(v[k]%4==0 and 0x10000<=v[k]<=0x20000-size for k,size in psizes.items()),
@@ -77,17 +89,32 @@ def decode(data, boot_exit):
         pd=v['pd']==addr and addr%4==0,
         em=all(a+n<=EM+65536 and all(not n or not m or a+n<=b or b+m<=a
                for b,m in regions[i+1:]) for i,(a,n) in enumerate(regions)),
+        pool_node=0<=slot<COUNT and remainder==0 and v['gle_data']==block+v['h'],
+        block_bounds=block<=f and max(f+length, v['gle_data']+v['item_len'])<=block+STRIDE,
         offset=v['item_offset']==v['aux_offset']<=v['item_len']<=32767,
         body=v['item_len']-v['aux_offset']+v['h']==v['aux_len'],
         address=f==expected,
         length=v['reg_len']==length and (extra in (0,4) if v['aux_len'] else length==0),
         flags=pd[:2]==bytes(2) and not pd[10]&128 and not int.from_bytes(pd[26:],'little')&32767)
+    # The queue extent is DLI, before removal of the local PSN/length.
+    # MIC accounting occurs later. Never infer a peer ACK from either length.
+    shape = (v['item_len'],v['aux_offset'],v['aux_len'],v['h']) == (324,4,320,0)
+    if v2:
+        checks['live_pool'] = pool_live
+        if ('dli' in v) != ('pcm_prefix' in v) or ('dli' in v and not (shape and all(checks.values()))):
+            raise ValueError('unattributed TXPD bytes')
     result.update(checks=checks, local_group=ids[0], label=ids[1], parent=parent,
                   member_index=child, handle=child+0xa0, sed_crc=v['sed_crc'], event_raw=v['event'],
                   count_raw=v['count'], item_bytes=v['item_len'], offset=v['aux_offset'],
                   aux_bytes=v['aux_len'], txpd_bytes=length, descriptor_extra=extra,
                   data_offset=v['gle_data'], descriptor_offset=f, requested_offset=expected,
-                  constructed_pcm=all(checks.values()) and v['item_len']==320 and v['aux_offset']==0,
+                  constructed_pcm=all(checks.values()) and shape,
+                  business_bytes=v['item_len']-v['item_offset'] if checks['offset'] else None,
+                  pool_live=pool_live, pool_slot=slot if checks['pool_node'] else None,
+                  item_psn=v.get('item_psn'), item_sdu_raw=v.get('item_sdu'),
+                  dli_matches_item=(v['dli'] & 65535 == v['item_psn'] and
+                                    v['dli'] >> 16 == 320 and v['item_sdu'] & 4095 == 320
+                                    if 'dli' in v else None),
                   prefix=row['pcm_prefix'] if 'pcm_prefix' in v else None)
     return result
 
@@ -101,6 +128,8 @@ def relate(descriptor, tx, pcm, uart):
                     (tx['conn'],tx['slot'],tx['member']) ==
                     (descriptor.get('parent'),descriptor.get('label'),descriptor.get('handle')))
     return dict(member_matches_host=identity,
+                first_host_psn_equal=(descriptor['item_psn']==tx['psn']
+                    if identity and descriptor.get('item_psn') is not None else None),
                 first_host_prefix_equal=(descriptor['prefix']==pcm[:8].hex()
                     if identity and descriptor.get('prefix') and descriptor['constructed_pcm'] else None),
                 follower_crc_equal=(int(crc[0][0],16)==int(crc[0][1],16)==descriptor['sed_crc']

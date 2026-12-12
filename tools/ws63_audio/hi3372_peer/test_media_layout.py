@@ -79,19 +79,22 @@ if {$rc} {puts stderr $problem; exit 1}
 
 @unittest.skipUnless(shutil.which('tclsh'), 'requires tclsh')
 class TxpdTrace(unittest.TestCase):
-    def trace(self, *, h=0, pcm=320, regs=None, memory=None, ok=True, engine='tclsh'):
+    def trace(self, *, h=0, pcm=320, slot=0, regs=None, memory=None, ok=True, engine='tclsh'):
+        base = 0x19a68+1492*slot
+        gle = 0x11120+16*slot
         reg = {1:0x3c4f2, 8:0x59812038, 9:pcm+h+(4 if pcm else 0), 18:0x12000,
                19:0x13000, 20:0x59813940, 21:0x14000, 22:0x15000}
         reg.update(regs or {})
         pd = bytearray(28)
-        pd[4:6] = (0x8000//4).to_bytes(2,'little')
+        pd[4:6] = ((base+4)//4).to_bytes(2,'little')
         pd[24:26] = (reg[9] | 0xe000).to_bytes(2,'little')
         mem = {'10c01-1':h, '92c-4':0x3778, '93c-4':0x2000,
                '13018-6':'000001000200', '130c4-2':16, '13038-4':0, '1305c-4':15,
                '5981394a-3':'039f00', '12004-2':2, '59812038-28':pd.hex(),
-               '1200c-4':0x14000, '14004-2':pcm+h, '14008-2':0, '14018-4':0x11120,
-               '1503c-4':0x11120, '1501a-2':pcm, '15022-1':0, '11124-4':0x8000+h,
-               '836c-1':2, '8368-4':0x7ffe, f'{0x59818000+h:x}-8':'0110021003100410'}
+               '1200c-4':0x14000, '14004-2':pcm+h, '14008-2':4, '14018-4':gle,
+               '1503c-4':gle, '1501a-14':(pcm+4).to_bytes(2,'little').hex()+'000000000000040000004001',
+               f'{gle+4:x}-4':base+h, '8368-5':'689a010008',
+               f'{0x59810000+base:x}-12':'000040010110021003100410'}
         mem.update(memory or {})
         m = ' '.join(f"{k} {v if isinstance(v,str) else v.to_bytes(int(k.split('-')[1]),'little').hex()}"
                      for k,v in mem.items())
@@ -114,18 +117,40 @@ class TxpdTrace(unittest.TestCase):
         return dict(p.split('=') for p in line.split()[1:]), out.stdout
 
     def test_replay_descriptor_independent_of_host_and_delivery(self):
-        for h in (0,2,5):
-            _, log = self.trace(h=h)
+        for slot in (0,7):
+            _, log = self.trace(slot=slot)
             pd = decode(log.encode(), 0)
             self.assertTrue(pd['constructed_pcm'])
+            self.assertTrue(pd['dli_matches_item'])
             self.assertEqual((pd['header_bytes'],pd['descriptor_offset'],pd['txpd_bytes']),
-                             (h,0x8000,324+h))
+                             (0,0x19a6c+slot*1492,324))
             self.assertFalse(pd['unique_packet_match'])
-            tx = dict(complete_vector=True,conn=1,slot=0,member=162)
+            tx = dict(complete_vector=True,conn=1,slot=0,member=162,psn=0)
             data = bytes.fromhex('0110021003100410')
             self.assertTrue(relate(pd,tx,data,b'')['first_host_prefix_equal'])
+            tx['psn'] += 1
+            self.assertFalse(relate(pd,tx,data,b'')['first_host_psn_equal'])
             tx['member'] += 1
             self.assertIsNone(relate(pd,tx,data,b'')['first_host_prefix_equal'])
+
+    def test_first_window_has_no_live_dli_or_pool(self):
+        _,log = self.trace()
+        legacy = log.replace('version=2','version=1').replace(
+            'pcm_prefix=0110021003100410 item_psn=0000 item_sdu=4001 pool=689a010008 dli=00004001',
+            'pcm_prefix=na')
+        pd = decode(legacy.encode(),0)
+        self.assertTrue(pd['constructed_pcm'])
+        for k in ('pool_live','item_psn','prefix','dli_matches_item'):
+            self.assertIsNone(pd[k])
+
+    def test_changed_dli_and_extra_bytes_do_not_prove_delivery(self):
+        _,log = self.trace()
+        bad = log.replace('dli=00004001','dli=01004001')
+        self.assertFalse(decode(bad.encode(),0)['dli_matches_item'])
+        with self.assertRaises(ValueError):
+            decode(log.replace('pool=689a010008','pool=689a010009').encode(),0)
+        with self.assertRaises(ValueError):
+            decode(log.replace('dli=00004001','dli=na').encode(),0)
 
     def test_stop_is_unique_and_requires_restoration(self):
         _, log = self.trace()
@@ -138,7 +163,7 @@ class TxpdTrace(unittest.TestCase):
             decode(log.encode(),1)
 
     def test_empty_foreign_and_misaligned_are_not_pcm(self):
-        for opts in (dict(pcm=0),dict(memory={'11124-4':0x8002}),
+        for opts in (dict(pcm=0),dict(memory={'11124-4':0x19a6a}),
                      dict(memory={'1503c-4':0x11130}),dict(regs={9:325})):
             _, log = self.trace(**opts)
             self.assertFalse(decode(log.encode(),0)['constructed_pcm'])
@@ -147,7 +172,7 @@ class TxpdTrace(unittest.TestCase):
         for h in (0,2,5):
             row, _ = self.trace(h=h)
             self.assertEqual((row['state'], row['h'], row['pcm_prefix']),
-                             ('complete',f'{h:02x}','0110021003100410'))
+                             ('complete',f'{h:02x}','na' if h else '0110021003100410'))
             self.assertEqual((row['ids'], row['event'], row['count']), ('000001000200','0f000000','1000'))
             self.assertEqual((len(row['pd_raw']), row['node_idx'], row['sed_crc']), (56,'0200','039f00'))
 
@@ -157,11 +182,12 @@ class TxpdTrace(unittest.TestCase):
         self.assertEqual(row['pcm_prefix'], '0110021003100410')
 
     def test_empty_or_foreign_pool_never_reads_payload(self):
-        for case in (dict(pcm=0), dict(memory={'836c-1':0}), dict(memory={'11124-4':0x8004}),
-                     dict(memory={'8368-4':0x7000}), dict(memory={'15022-1':1})):
+        for case in (dict(pcm=0), dict(slot=8), dict(memory={'8368-5':'689a010000'}),
+                     dict(memory={'11124-4':0x19a6c}), dict(memory={'8368-5':'009a010008'}),
+                     dict(memory={'14008-2':1}), dict(regs={9:325}), dict(h=5)):
             row, log = self.trace(**case)
             self.assertEqual((row['state'],row['pcm_prefix']), ('complete','na'))
-            self.assertNotIn('read 59818000-8', log)
+            self.assertNotRegex(log, r'read 598[0-9a-f]{5}-12')
 
     def test_bad_pointer_retains_independent_observations(self):
         for case, forbidden in ((dict(regs={19:0x1fff0}), '13018-6'),

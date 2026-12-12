@@ -1133,6 +1133,31 @@ def inspect_bmic_vendor_radio(image):
                                     combine_with_member_at=0x54e4c))
 
 
+def inspect_bmic_tx_pool(image):
+    """Pin the data area separately from the low EM control and SED tables."""
+    regions = {
+        (0x36b90, 0x36bc4): '66b02a0e7746f402026b90338985827cbe80bf292fca9e09fad9c3a0cee48cea',
+        (0x494c6, 0x49522): 'eb562491a2d0fa37d075688b7dcbc24e4e172664b2b1be52504f12c60be24c9a',
+        (0x4e488, 0x4e4c0): 'e56e803a05dbeb4557197b4c7a54353d8565eed6c0f4a4e803c720627bc6b14f',
+        (0x4e512, 0x4e568): 'e1528d5aadfc04533e1f304687f5454913527f0d1fe331bd700d5e51c118925e',
+        (0x4e5ea, 0x4e6c6): '0a7a15317b4ba4cf1a5e1bd911c69371d8d417bfaf2bd48e27f469f414fa128c',
+        (0x4e772, 0x4e796): '5c8a83508939c2568f80014d2c9e485f21561b2b4292a7f7982a20849c35af17',
+        (0x3bbdc, 0x3bc42): '689f936c86e17a2003fb74216ddd4d27f045ff3622aedb9430a5175112d38d3c',
+        (0x3c3f8, 0x3c4fc): 'f0e9ba40a67125489e0664fee1be98950edb21b449a5b8f87e88cc4170113497',
+    }
+    for (start,end), digest in regions.items():
+        if sha(image.read(start,end-start)) != digest:
+            raise ValueError(f'unverified bmic TX pool code at {start:#x}')
+    base, count = struct.unpack('<IB',image.read(0x8368,5))
+    if (base,count)!=(0x19a68,8):
+        raise ValueError('unverified bmic TX pool initializer')
+    return dict(scope='signed initializer and code, not a live pool read',
+                table_offset=image.file_offset(0x8368,5),base=base,count=count,
+                end=base+1492*count,stride=1492,node=0x11120,node_stride=16,
+                dli_extent=26,psn=32,offset=34,sdu_field=38,gle=60,
+                txpd_word_bytes=4,regions=[(a,b) for a,b in regions])
+
+
 def inspect_bmic_header_length(image):
     """Bind the bmic 2811 setup write to the code using that global byte."""
     witnesses = {
@@ -1370,6 +1395,7 @@ def audit_profile(root, profile):
         result['vendor_radio'] = inspect_bmic_vendor_radio(image)
         result['vendor_crc'] = inspect_bmic_vendor_crc(image)
         result['vendor_header_length'] = inspect_bmic_header_length(image)
+        result['vendor_tx_pool'] = inspect_bmic_tx_pool(image)
         result['vendor_label_timing'] = inspect_bmic_vendor_label_timing(image)
         result['vendor_event_contract'] = inspect_bmic_vendor_event_contract(image)
         result['vendor_envelope'] = inspect_bmic_vendor_envelope(image, result['descriptor'], result['pre_descriptor'])

@@ -2946,3 +2946,33 @@ python3 -B "$p/compare_native_parent.py" "$t"
 python3 -B "$p/media_evidence.py" "$t"
 python3 -B "$p/media_evidence.py" --first-tx "$t/observed-3372"
 ```
+
+#### 同次取证离线纠偏 · 固定 bmic 的两个 324 B
+
+原始 67087a7f 输出不变。增量证据位于
+`artifacts/ws63-audio/hi3372-media-txpd-replay-20261213/`，文件清单
+`b03f7e9005ea5060e3fe2017f09a111277dac90209fc68a88e2a6178ef83eceb`。
+以新目录为参数执行其中的 `bash replay.sh <新输出目录>`，只读旧窗口，不触板。
+`verified/controller.json` 核对 bmic 79ff4ed4… 的段映射、八段代码摘要和池表；
+`verified/media_evidence.json` 和 `verified/compare_native_parent.json` 保留
+txpd.raw 原文，回放结果除诊断字段外相同。主机 235 项通过。
+最初 Tcl 格式串缺少新字段实参的失败见 layout.log，补齐后 15 项通过。
+
+* 固定镜像证据。0x8368 对应文件 0x32b0，原文 68 9a 01 00 08。0x494c6
+  分配节点从 0x11120 起，步长 16。0x36b90 交叉印证 8 个 1492 B 块、
+  CPU 基址 0x59810000。推导数据池 EM 为 [0x19a68,0x1c908)，与低地址
+  SED/TXPD 表分开验界。首块 [0x19a68,0x1a03c)，本次 F=0x19a6c，
+  F+324=0x19bb0，CPU 首址 0x59829a6c。v1 未直接读取运行期池表。
+* 0x4e5ea 解析 Host 本地数据。0x4e604 存 DLI 总长，0x4e61c 按 TS 选
+  4 或 8 B，0x4e67c 存偏移，0x4e688 存 GLE 指针。0x4e554 以 R−24
+  排入队列，故 item+26/+32/+34/+60 分别为总长、PSN、偏移、GLE。
+  此处 PSN 是本地 DLI 字段。未将它当作标准空口 SDU 编号。
+* 实板字段与 0x3bc0c、0x3c448、0x3c45e 的构造公式吻合。第一项 324 B
+  包括 TS=0 的 4 B 本地前缀，扣除后加 H=0 得 320 B。TXPD+4 为字地址
+  0x669b。ROM 符号 encrypt_is_tx_mic_en=0x97222，0x3c464 的独立 +4
+  得第二项 324 B。0x3bcbe 才入发送队列，0x3bd38 才写 SED+22。
+  此次 H=0 与该分支未额外回退填 2/5 B 相符。没有推断硬件空口身份、
+  加密正确性、成功完成或参考芯片间通用 ABI。未改 PCM、认证或无线参数。
+* 纠正读者后，构造形状和池内地址可核实，线上及同包判定仍缺证。
+  v2 的表值、PSN、SDU 原值及 12 B 有界读取已做主机 Tcl 测试，未在新窗口使用。
+  v1 缺失数据保持 null。没有依靠本地组索引、事件数或相邻时间匹配第 0 包。

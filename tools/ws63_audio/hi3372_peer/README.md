@@ -1069,3 +1069,12 @@ python3 -B "$p/media_evidence.py" "$t"
 `txpd_comparison` 及 `first_unproven`。reg_len 是寄存器整数，其余内存原文按
 小端解码。halt_read_ms 覆盖命中后的读取段，不代表整个调试停顿。构造结束早于入队，
 八字节前缀相符不能唯一识别空口包。未读得前缀时保留 null。
+
+`audit_controller_open.py` 的 `profiles.bmic.vendor_tx_pool` 核验固定签名 bmic 的
+池初始化字节和八段指令。v1 日志只有构造时的地址、偏移和长度。新读者对
+v1 保留 `pool_live`、`item_psn`、`prefix` 为 null（原始缺失时）。
+v2 在同一个停点读取池表、队列 PSN 和原始 SDU 字段。只对 H=0、324/4、
+实际表项精确匹配且发送块在界的情况尝试读取 DLI 4 B 与随后 8 B。
+`constructed_pcm` 仅代表描述符形状符合当前业务配置。另查 `dli_matches_item`、
+`first_host_psn_equal` 和 `first_host_prefix_equal`，这些都无法代替完整载荷比对。
+未按 v2 复测，现有 v1 窗口不得重启。
