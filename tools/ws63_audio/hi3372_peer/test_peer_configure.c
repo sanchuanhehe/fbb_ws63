@@ -82,6 +82,38 @@ unsigned osal_irq_lock(void) { return 0; }
 void osal_irq_restore(unsigned key) { assert(!key); }
 #ifdef HI3372_NATIVE_MEDIA
 #include "test_peer_media.h"
+/* Reverse request lifecycle is tested separately against the real server. */
+static bool reverse_busy;
+bool hi3372_control_media_fault_closed_locked(uint32_t gen,uint16_t conn)
+{ return gen==9 && conn==12 && !auth_ok && posted && !reverse_busy; }
+static void check_fault_control(void)
+{
+    unsigned key=osal_irq_lock();
+    assert(lost_paths_cancelled==local_gate);
+    assert(!hi3372_configure_fault_closed_locked(8,12));
+    assert(!hi3372_configure_fault_closed_locked(9,13));
+    assert(hi3372_configure_fault_closed_locked(9,12)==(mode==31));
+    if(mode==31) {
+        assert(!methods.closed && !methods.ran && !record.active);
+        reverse_busy=true;
+        assert(!hi3372_configure_fault_closed_locked(9,12));
+        reverse_busy=false;
+        lost_paths_cancelled=false;
+        assert(!hi3372_configure_fault_closed_locked(9,12));
+        lost_paths_cancelled=true;
+        channel_record.pending=AUDIO_AS_RELEASE;
+        assert(!hi3372_configure_fault_closed_locked(9,12));
+        channel_record.pending=0;
+        channel_record.release.call_rc=0;
+        assert(!hi3372_configure_fault_closed_locked(9,12));
+        channel_record.release.call_rc=UINT32_MAX;
+        methods.stopped=methods.remote_stop=1;
+        assert(!hi3372_configure_fault_closed_locked(9,12));
+        methods.stopped=methods.remote_stop=0;
+        assert(hi3372_configure_fault_closed_locked(9,12));
+    }
+    osal_irq_restore(key);
+}
 #else
 unsigned long osal_msleep(unsigned ms) { return ms; }
 #endif
@@ -228,6 +260,7 @@ int main(void)
         mode=scenario;calls=0;
         hi3372_peer_run_open(9,2,12);
 #ifdef HI3372_NATIVE_MEDIA
+        check_fault_control();
         return verify_media();
 #endif
         bool retained=mode==15 || mode==16 || mode==18;

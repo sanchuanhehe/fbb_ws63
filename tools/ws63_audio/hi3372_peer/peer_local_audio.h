@@ -21,6 +21,10 @@ bool hi3372_local_source_started(uint32_t gen,uint16_t conn);
 bool hi3372_local_duplex(uint32_t gen,uint16_t conn);
 bool hi3372_local_stop(uint32_t gen,uint16_t conn);
 bool hi3372_local_quiet(uint32_t gen,uint16_t conn);
+/* AS task, IRQ lock held. Caller separately verifies the same CM disconnect,
+ * member DOWN and both cancelled path borrows. This read does not retire them. */
+bool hi3372_local_fault_quiet_locked(uint32_t gen,uint16_t conn,uint16_t member,
+    uint32_t *accepted,uint32_t *initial_credit);
 enum hi3372_media_phase {
     MEDIA_SOURCE_LINKED=1, MEDIA_DUPLEX_EXIT, MEDIA_LOCAL_STOP_EXIT, MEDIA_PEER_STOP_EXIT
 };

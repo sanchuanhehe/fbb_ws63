@@ -73,6 +73,26 @@ static struct {
     uint32_t magic,version,size,generation,conn,armed,started,ran,stopped,closed,remote_stop;
     channel_method_result start,stop;
 } methods __asm__("hi3372_media_methods") __attribute__((used));
+/* One OPEN per boot. Keep the actual local cancellation result outside
+ * the pinned method receipts. A member DOWN alone is not CM disconnect. */
+static bool lost_paths_cancelled;
+
+bool hi3372_configure_fault_closed_locked(uint32_t gen,uint16_t conn)
+{
+    /* Only hi3372_configure_down_locked clears active after CONFIGURE.
+     * The same CM transition also closes the reverse request owner. Its
+     * later cancel() can return false because it was already closed. */
+    return !osal_in_interrupt() && gen && lost_paths_cancelled &&
+        record.generation==gen && record.conn==conn && record.phase==CONFIGURED && !record.active &&
+        sink_record.generation==gen && sink_record.connection==conn &&
+        sink_record.phase==SINK_CONFIGURED && !sink_record.invalid &&
+        channel_record.generation==gen && channel_record.conn==conn && channel_record.client==record.client &&
+        channel_record.opened && channel_record.member_up && !channel_record.invalid && !channel_record.pending &&
+        !channel_record.released && !channel_record.member_retired &&
+        channel_record.release.call_rc==UINT32_MAX && !channel_record.release.responses &&
+        methods.generation==gen && methods.conn==conn && methods.armed && methods.started &&
+        (!methods.stopped || !methods.remote_stop) && hi3372_control_media_fault_closed_locked(gen,conn);
+}
 #endif
 
 static void channel_response_locked(uint8_t client,uint16_t conn,const native_method *p)
@@ -494,7 +514,7 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
                 key=osal_irq_lock();
                 if(record.generation==gen && record.conn==conn && record.client==client &&
                    record.phase==CONFIGURED && !channel_record.invalid)
-                    (void)hi3372_peer_media_cancel_lost_locked(gen,conn,!record.active);
+                    lost_paths_cancelled=hi3372_peer_media_cancel_lost_locked(gen,conn,!record.active);
                 osal_irq_restore(key);
                 methods.closed=hi3372_control_media_cancel(gen,conn);
                 return;

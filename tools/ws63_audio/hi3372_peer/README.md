@@ -1222,3 +1222,25 @@ new_ref=0 仅表示该次立即复查没有取得新参考，poll=-4 表示仍�
 读回时保留证据不足。用 `PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_device_server_evidence`
 检查链接判据，输入为模拟指令，输出为测试结果，不操作设备。正式 SDK 审计读取
 实际 ELF 对应的 linked.asm 和 symbols.txt。
+
+### 方格 G 断链后的本地退组
+
+仅 `--native-media`，同一启动、同一已接入双向媒体的本地 0x2811 组。应用任务在
+原退组入口复查 CM 断开、控制应答结束、两个本地路径均已取消、RX 停止且无人借用、
+Host 成员行和完成账。缺失、超时或仍在借用时不强制清零。原厂命令只允许提交一次。
+正常退休仍为 phase 4。phase 8 只标记故障后 0x2804 的请求、完成和 Host 行消失，
+`fault_remove_receipts` 不等于两条 0x280e、正常 RELEASE 或允许重用。诊断入口
+`compare_native_parent.py` 仍返回未通过。旧构建不用新增的链接检查选项。
+
+以下均为离线命令。依赖同级 Hi3372 SDK、Clang、ASan、UBSan、Python 3，
+`ELF` 为新方格应用，`BIN` 为 SDK 配套 LLVM bin 目录。输出夹具、检查结果及调用边，
+不写设备、不复位。实板仍需另行冻结应用、原像、回读和窗口。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+d=$(mktemp -d)
+bash "$p/check_host_paths.sh" "$d/paths"
+bash "$p/check_peer_control.sh" "$d/control"
+PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest discover -s "$p"
+python3 -B "$p/sdu/check_link.py" "$ELF" "$BIN" --native-media --first-tx --fault-group
+```

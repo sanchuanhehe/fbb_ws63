@@ -469,6 +469,19 @@ uint32_t sle_iso_remove_data_path(uint8_t type,uint8_t set,const struct hi3372_p
 
 #ifdef HI3372_NATIVE_MEDIA
 static bool authorized,media_irq;
+static bool fault_closed,fault_quiet;
+static unsigned loss_removes;
+static const char *loss_mode;
+bool hi3372_configure_fault_closed_locked(uint32_t gen,uint16_t conn)
+{ return fault_closed && gen==7 && conn==1; }
+bool hi3372_local_fault_quiet_locked(uint32_t gen,uint16_t conn,uint16_t member,
+    uint32_t *accepted,uint32_t *initial_credit)
+{
+    if(!fault_quiet || gen!=7 || conn!=1 || member!=0x105)return false;
+    *accepted=3;
+    *initial_credit=16;
+    return true;
+}
 static uint8_t icb_credit;
 uint8_t gle_tx_icb_data_num_get(void) { return icb_credit; }
 bool hi3372_control_authorized_locked(uint32_t gen,uint16_t conn)
@@ -655,6 +668,65 @@ static void exercise_drain_gate(uint16_t handle)
         *fields[i]^=1;
     }
     assert(drained(handle,3,8));
+}
+
+/* Real group owner and wrapped Host completions, simulated AS/CM gates.
+ * Every rejected snapshot must leave the group untouched. */
+static void exercise_loss(void)
+{
+    assert(live && !host_retires && !record.removes && !loss_removes);
+    if(!host_path[0].cancelled)assert(hi3372_peer_media_cancel_lost_locked(7,1,false));
+    authorized=false;
+    assert(!hi3372_peer_iso_group_retire(7,1) && live);
+    fault_closed=true;
+    assert(!hi3372_peer_iso_group_retire(7,1) && live);
+    fault_quiet=true;
+    assert(!hi3372_peer_iso_group_retire(8,1) && !hi3372_peer_iso_group_retire(7,2));
+    authorized=true;
+    assert(!hi3372_peer_iso_group_retire(7,1) && live);
+    authorized=false;
+    media_irq=true;
+    assert(!hi3372_peer_iso_group_retire(7,1) && live);
+    media_irq=false;
+    assert(lost_group_quiet_locked(7,1));
+    uint32_t *required[]={&paths.pending,&paths.operations[2].submitted,&paths.operations[3].submitted,
+        &paths.conflicts,&controller.remove_len,&controller.remove_done,&member_receipt.down,
+        &member_receipt.host_clear,&credit_tail.down.order,&credit_tail.conflict,&credit_tail.saturated,
+        &media_completions.conflict,&media_completions.returns,&media_completions.raw_total,
+        &media_completions.applied,&media_completions.paired,&media_completions.malformed,
+        &media_completions.saturated,&media_completions.irq,&media_completions.last_count};
+    for(unsigned i=0;i<sizeof(required)/sizeof(*required);++i) {
+        *required[i]^=1;
+        assert(!hi3372_peer_iso_group_retire(7,1) && live && !loss_removes);
+        *required[i]^=1;
+    }
+    node[6]=1;
+    assert(!hi3372_peer_iso_group_retire(7,1) && live);
+    node[6]=0;
+    --icb_credit;
+    assert(!hi3372_peer_iso_group_retire(7,1) && live);
+    ++icb_credit;
+    node[18]^=1;
+    assert(!hi3372_peer_iso_group_retire(7,1) && live);
+    node[18]^=1;
+    if(tail_case==DOWN_BEFORE_TAIL) {
+        credit_tail.before.credit=16;
+        assert(!hi3372_peer_iso_group_retire(7,1) && live);
+        credit_tail.before.credit=15;
+    }
+    assert(lost_group_quiet_locked(7,1) && !loss_removes);
+    assert(!hi3372_peer_iso_group_retire(7,1));
+    bool removed=!strcmp(loss_mode,"late") || !strcmp(loss_mode,"drained");
+    assert(record.phase==(removed?GROUP_REMOVED_AFTER_LOSS:GROUP_FAULT));
+    assert(loss_removes==1 && !host_retires && !paths.retired && !member_receipt.host_clear);
+    assert(!paths.operations[2].submitted && !paths.operations[3].submitted && icb_credit==16);
+    assert(!hi3372_peer_iso_group_retire(7,1) && loss_removes==1);
+    if(!strcmp(loss_mode,"timeout")) {
+        callbacks->removed(8,0,0);
+        assert(record.phase==GROUP_FAULT && !controller.remove_done && live);
+        assert(!hi3372_peer_iso_group_retire(7,1) && loss_removes==1);
+    }
+    assert(!hi3372_peer_iso_group_reserve(8,2));
 }
 
 static void exercise_completions(uint16_t handle)
@@ -1209,6 +1281,23 @@ uint32_t sle_iso_remove_group(uint8_t type,uint8_t set)
 {
     uint8_t command[]={0,0,0,0,4,0x28};
     __wrap_gle_hci_cmd_send_proc(command,&set,1,8);
+#ifdef HI3372_NATIVE_MEDIA
+    if(loss_mode) {
+        assert(!loss_removes++ && !type && set==8 && live && !node[6]);
+        if(!strcmp(loss_mode,"timeout"))return 0;
+        uint8_t raw[]={2,0,5,0,4,0x28,1,0,set};
+        uint8_t native[28]={[4]=4,[5]=0x28,[24]=set};
+        if(!strcmp(loss_mode,"reject"))raw[7]=0xf;
+        native_event_message event={.begin=raw,.end=raw+sizeof(raw)};
+        if(strcmp(loss_mode,"no-ingress"))__wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+        if(!strcmp(loss_mode,"duplicate"))__wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+        if(!strcmp(loss_mode,"wrong-set"))++raw[8];
+        __wrap_gle_hci_command_remove(native,raw+4,5,0);
+        if(strcmp(loss_mode,"row-present"))__wrap_gle_dm_iso_rmv_group_info(set,type);
+        callbacks->removed(set,type,raw[7]);
+        return 0;
+    }
+#endif
     if (mode==SUCCESS) {
         uint8_t native[28]={[4]=4,[5]=0x28,[24]=8};
         __wrap_gle_hci_command_remove(native,NULL,1,6);
@@ -1260,6 +1349,14 @@ int main(int argc,char **argv)
 #endif
 #ifdef HI3372_NATIVE_HOST_SDU
 #ifdef HI3372_NATIVE_MEDIA
+    if(!strncmp(argv[1],"loss-",5)) {
+        loss_mode=argv[1]+5;
+        tail_case=!strcmp(loss_mode,"drained")?NORMAL_TAIL:DOWN_BEFORE_TAIL;
+        assert(hi3372_peer_iso_group_reserve(7,1));
+        exercise_member(&qos);
+        exercise_loss();
+        return 0;
+    }
     if(!strncmp(argv[1],"tail-",5)) {
         const char *cases[]={"","normal","down","inside","parent","reused","rebound","republished",
                              "missing","irq","duplicate","no-delta","stale","saturated"};

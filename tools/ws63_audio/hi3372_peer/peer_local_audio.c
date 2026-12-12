@@ -266,6 +266,9 @@ static struct {
     uint64_t due;
     uint8_t tx[PCM_SIZE],output[PCM_SIZE];
 } endpoint;
+/* One AS owner per boot. A timeout while fsm_free still holds the buffer
+ * must stay failed even when the callback subsequently returns. */
+static bool fault_stop_finished;
 
 static bool media_live_locked(uint32_t gen,uint16_t conn)
 {
@@ -521,8 +524,36 @@ fault:
             endpoint.slot[i].state=0;
             ++stats.cancelled;
         }
+        fault_stop_finished=true;
     }
     return false;
+}
+
+bool hi3372_local_fault_quiet_locked(uint32_t gen,uint16_t conn,uint16_t member,
+    uint32_t *accepted,uint32_t *initial_credit)
+{
+    if(!accepted || !initial_credit || accepted==initial_credit || osal_in_interrupt() ||
+       !gen || gen!=proof.generation || conn!=proof.conn || member!=proof.member ||
+       proof.associated!=BOTH || proof.failed || proof.retired ||
+       gen!=stats.generation || conn!=stats.conn || member!=stats.member ||
+       !stats.linked || !stats.bound || !stats.reply || stats.streaming!=BOTH ||
+       !stats.fault || !fault_stop_finished || stats.stopped || stats.retired ||
+       !stats.source_begin || stats.source_end<stats.source_begin ||
+       stats.accepted>stats.generated || stats.generated>FRAMES || !stats.initial_credit ||
+       session.owner.generation!=gen || session.owner.dispatching ||
+       session.owner.queued || session.owner.inflight ||
+       hi3372_control_authorized_locked(gen,conn) ||
+       hi3372_peer_media_live_locked(gen,conn,proof.set,proof.slot,member))return false;
+    /* source_end is published by this task only after the last synchronous
+     * SDK submit returned. Pending Controller use requires its own checks. */
+    struct hi3372_icb_sample icb;
+    hi3372_pcm_sdu_sample_locked(&icb);
+    if(icb.generation!=gen || icb.member!=member || !icb.stopping || icb.in_flight)return false;
+    for(unsigned i=0;i<AUDIO_RX_SLOTS;++i)
+        if(endpoint.slot[i].state)return false;
+    *accepted=stats.accepted;
+    *initial_credit=stats.initial_credit;
+    return true;
 }
 
 bool hi3372_local_quiet(uint32_t gen,uint16_t conn)

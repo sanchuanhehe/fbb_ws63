@@ -34,6 +34,9 @@ bool hi3372_control_media_take(uint32_t generation,uint16_t conn,hi3372_media_re
  * for action_ok=false). Never infer execution, reception or safe teardown. */
 bool hi3372_control_media_finish(const hi3372_media_request *request,bool action_ok);
 bool hi3372_control_media_cancel(uint32_t generation,uint16_t conn);
+/* Read-only under the connection IRQ lock. The one-shot reverse START
+ * completed locally and no request or SDK response is still borrowed. */
+bool hi3372_control_media_fault_closed_locked(uint32_t gen,uint16_t conn);
 #endif
 #endif
 #endif

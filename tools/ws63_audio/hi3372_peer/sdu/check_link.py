@@ -7,7 +7,10 @@ import re
 import subprocess
 
 
-def check(elf, tools, paths=False, media=False, start_response=False, native_media=False, first_tx=False):
+def check(elf, tools, paths=False, media=False, start_response=False, native_media=False, first_tx=False,
+          fault_group=False):
+    if fault_group and not native_media:
+        raise ValueError("fault group audit requires --native-media")
     if first_tx and not native_media:
         raise ValueError("the first TX capture requires --native-media")
     if native_media and (media or start_response):
@@ -83,6 +86,15 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                         "__RISCV_TRANSFERThunk_gle_tx_icb_data_num_get"),
                     "__wrap_hci_tl_gle_recv_icb_data_proc": ("fsm_free",),
                 })
+                if fault_group:
+                    edges["hi3372_peer_run_open"] += ("hi3372_peer_media_cancel_lost_locked",)
+                    edges.update({
+                        "hi3372_caps_query": ("hi3372_peer_iso_group_retire",),
+                        "hi3372_peer_iso_group_retire": ("hi3372_configure_fault_closed_locked",
+                            "hi3372_local_fault_quiet_locked", "gle_tx_icb_data_num_get", "sle_iso_remove_group"),
+                        "hi3372_configure_fault_closed_locked": ("hi3372_control_media_fault_closed_locked",),
+                        "hi3372_local_fault_quiet_locked": ("hi3372_pcm_sdu_sample_locked",),
+                    })
                 layout = {}
                 objects = read("llvm-nm", "--defined-only", "--print-size").splitlines()
                 expected_records = [("hi3372_media_boundary",544), ("hi3372_media_record",960),
@@ -115,7 +127,8 @@ if __name__ == "__main__":
     parser.add_argument("--media", action="store_true", help="verify the combined SSAP and SDU media adapters")
     parser.add_argument("--native-media", action="store_true", help="verify the FangGe G owner and exit records")
     parser.add_argument("--first-tx", action="store_true", help="require the first native ICB TX record and owner guard")
+    parser.add_argument("--fault-group", action="store_true", help="require the fault retirement owner and guard calls")
     parser.add_argument("--start-response", action="store_true", help="also require the SSF START response path")
     args = parser.parse_args()
     print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response,
-                           args.native_media, args.first_tx), indent=2))
+                           args.native_media, args.first_tx, args.fault_group), indent=2))

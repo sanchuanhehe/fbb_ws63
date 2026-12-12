@@ -35,6 +35,10 @@ for scenario in normal down inside parent reused rebound republished missing irq
     test "$(wc -c < "$out/tail-$scenario.bin")" -eq 332
     echo "ICB tail-$scenario PASS"
 done
+for scenario in late drained timeout reject no-ingress duplicate wrong-set row-present; do
+    "$out/first-tx" "loss-$scenario"
+    echo "ICB loss-$scenario PASS"
+done
 "$out/first-tx" path-down-before > "$out/media-down.bin"
 echo "path-media-down PASS"
 for scenario in lost-parent lost-member; do

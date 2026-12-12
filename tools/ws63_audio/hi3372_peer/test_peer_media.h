@@ -165,6 +165,65 @@ static errcode_t method_media(uint8_t client,uint16_t conn,native_method *p)
     hi3372_configure_response(client,conn,&reply);
     return 0;
 }
+
+static void check_fault_quiet(bool expected)
+{
+    uint32_t tx=UINT32_MAX,credit=UINT32_MAX;
+    unsigned k=osal_irq_lock();
+    bool ok=hi3372_local_fault_quiet_locked(9,12,0xa2,&tx,&credit);
+    osal_irq_restore(k);
+    assert(ok==expected);
+    assert(tx==(ok?stats.accepted:UINT32_MAX) && credit==(ok?stats.initial_credit:UINT32_MAX));
+}
+
+static void exercise_fault_quiet(void)
+{
+    /* Simulate the other half of a loss only after the original fixture
+     * has completed. The Host still has to prove cancellation and credits. */
+    bool saved_auth=auth_ok,saved_down=member_down;
+    member_down=true;
+    auth_ok=false;
+    if(mode==35) {
+        assert(!fault_stop_finished && hi3372_pcm_sdu_idle(9));
+        check_fault_quiet(false);
+    } else {
+        uint32_t tx=0,credit=0;
+        unsigned k=osal_irq_lock();
+        assert(!hi3372_local_fault_quiet_locked(8,12,0xa2,&tx,&credit));
+        assert(!hi3372_local_fault_quiet_locked(9,13,0xa2,&tx,&credit));
+        assert(!hi3372_local_fault_quiet_locked(9,12,0xa3,&tx,&credit));
+        assert(!hi3372_local_fault_quiet_locked(9,12,0xa2,&tx,&tx));
+        assert(!hi3372_local_fault_quiet_locked(9,12,0xa2,NULL,&credit));
+        assert(!tx && !credit);
+        osal_irq_restore(k);
+        assert(stats.accepted==1 && stats.initial_credit==2);
+        check_fault_quiet(true);
+        if(mode==31) {
+            /* A refused late ICB still pins its buffer until fsm_free returns. */
+            memcpy(held,(uint8_t[]){2,0,0,0,0xa2,0},6);
+            assert(!pthread_barrier_init(&gate,NULL,2) && !pthread_create(&worker,NULL,deliver,NULL));
+            rendezvous();
+            check_fault_quiet(false);
+            rendezvous();
+            assert(!pthread_join(worker,NULL) && !pthread_barrier_destroy(&gate));
+            assert(freed==1 && !stats.callbacks);
+        }
+        for(unsigned state=1;state<=2;++state) {
+            endpoint.slot[AUDIO_RX_SLOTS-1].state=state;
+            check_fault_quiet(false);
+        }
+        endpoint.slot[AUDIO_RX_SLOTS-1].state=0;
+        uint64_t end=stats.source_end;
+        stats.source_end=0;
+        check_fault_quiet(false);
+        stats.source_end=end;
+        check_fault_quiet(true);
+        assert(hi3372_pcm_sdu_idle(9) && !stats.stopped && !stats.retired && !proof.retired);
+    }
+    auth_ok=saved_auth;
+    member_down=saved_down;
+}
+
 static int verify_media(void)
 {
     assert(methods.started && !channel_record.invalid);
@@ -199,6 +258,8 @@ static int verify_media(void)
     assert(fwrite(&boundary,1,sizeof(boundary),stdout)==sizeof(boundary));
     assert(fwrite(&proof,1,sizeof(proof),stdout)==sizeof(proof));
     assert(fwrite(&stats,1,sizeof(stats),stdout)==sizeof(stats));
+    check_fault_quiet(false);
+    if(mode==31 || mode==33 || mode==34 || mode==35)exercise_fault_quiet();
     if(mode==34 || mode==35)return 0;
     if(mode==36 || mode==37) {
         assert(stats.stop_credit==2 && stats.consumed==300 && !stats.cancelled && !stats.zeros);

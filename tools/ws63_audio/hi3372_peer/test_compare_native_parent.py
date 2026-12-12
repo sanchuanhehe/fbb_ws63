@@ -1049,6 +1049,17 @@ class TestNativeParent(unittest.TestCase):
         record.update(set_ingress=dict(record['set_result'], reason=2),
                       remove_ingress=dict(record['remove_result'], reason=2))
         self.assertTrue(inspect_controller(link, group, record)['confirmed'])
+        fault = dict(group, phase=8, generation=1, connection=7, wrong=0, creates=1,
+                     host_new=1, host_set=8, host_member=0)
+        observed = inspect_controller(link, fault, record)
+        self.assertTrue(observed['fault_remove_receipts'])
+        self.assertFalse(observed['confirmed'] or observed['retired'])
+        for key, change in (('remove_transport', {'returns':0}), ('remove_result', {'events':0}),
+                            ('remove_ingress', {'reason':1}), ('remove_result', {'prefix':'0428000008'})):
+            bad = dict(record, **{key:dict(record[key], **change)})
+            self.assertFalse(inspect_controller(link, fault, bad).get('fault_remove_receipts'))
+        for key in ('generation','connection','host_set','host_new','host_gone','phase'):
+            self.assertFalse(inspect_controller(link, dict(fault, **{key:0}), record).get('fault_remove_receipts'))
         bad = dict(record, set_result=dict(record['set_result'], prefix='0128010008010101'))
         self.assertFalse(inspect_controller(link, group, bad)['confirmed'])
         bad = dict(record, set_transport=dict(record['set_transport'], status=1))

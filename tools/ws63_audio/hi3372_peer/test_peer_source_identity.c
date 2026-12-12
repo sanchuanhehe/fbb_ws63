@@ -198,6 +198,7 @@ errcode_t ssaps_send_method_response(uint8_t server,uint16_t conn,const native_c
     if (down_on_post) {
         unsigned key=osal_irq_lock();
         hi3372_source_identity_down_locked();
+        assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
         osal_irq_restore(key);
     }
 #endif
@@ -455,6 +456,36 @@ static void test_media(void)
     test_media_clock();
     hi3372_media_request item={0},old;
     fresh_session();
+    offer(0,start_sink,sizeof(start_sink));
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    assert(hi3372_control_media_finish(&item,true));
+    unsigned key=osal_irq_lock();
+    assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
+    hi3372_source_identity_down_locked();
+    assert(hi3372_control_media_fault_closed_locked(GEN,CONN));
+    assert(!hi3372_control_media_fault_closed_locked(GEN-1,CONN));
+    assert(!hi3372_control_media_fault_closed_locked(GEN,CONN+1));
+    ap_read.busy=1;
+    assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
+    ap_read.busy=0;
+    control.busy=1;
+    assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
+    control.busy=0;
+    interrupt=true;
+    assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
+    interrupt=false;
+    assert(hi3372_control_media_fault_closed_locked(GEN,CONN));
+    osal_irq_restore(key);
+    fresh_session();
+    offer(1,start_sink,sizeof(start_sink));
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    assert(hi3372_control_media_finish(&item,true));
+    offer(2,stop_pair,sizeof(stop_pair));
+    key=osal_irq_lock();
+    hi3372_source_identity_down_locked();
+    assert(media.cancelled==1 && !hi3372_control_media_fault_closed_locked(GEN,CONN));
+    osal_irq_restore(key);
+    fresh_session();
     uint8_t borrowed[]={3,1,2};
     offer(0xfffe,borrowed,sizeof(borrowed));
     borrowed[0]=4;
@@ -556,6 +587,9 @@ static void test_media(void)
     down_on_post=true;
     assert(!hi3372_control_media_finish(&item,true) && media.posted_ok==1 && !state.active);
     assert(media.failed && media.phase==MEDIA_CLOSED && sent==1);
+    key=osal_irq_lock();
+    assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
+    osal_irq_restore(key);
 }
 #endif
 #endif

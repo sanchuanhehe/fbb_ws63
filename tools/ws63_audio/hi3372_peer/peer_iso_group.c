@@ -10,6 +10,8 @@
 #include "pcm_path_native.h"
 #ifdef HI3372_NATIVE_MEDIA
 #include "peer_source_identity.h"
+#include "peer_configure.h"
+#include "peer_local_audio.h"
 #include "pcm_media_native.h"
 #endif
 #endif
@@ -25,7 +27,7 @@ extern uint8_t *__real_gle_dm_iso_create_group_info(uint8_t, uint8_t, uint8_t, u
 extern void __real_gle_dm_iso_rmv_group_info(uint8_t, uint8_t);
 
 enum { GROUP_NEW, GROUP_RESERVING, GROUP_READY, GROUP_RETIRING, GROUP_RETIRED, GROUP_FAULT,
-       GROUP_PROGRAMMING, GROUP_PROGRAMMED };
+       GROUP_PROGRAMMING, GROUP_PROGRAMMED, GROUP_REMOVED_AFTER_LOSS };
 enum { GROUP_UNICAST = 0, RESERVE_WAIT_MS = 500, POLL_MS = 10 };
 static struct {
     uint32_t magic, version, size, generation, conn, phase;
@@ -1362,8 +1364,8 @@ bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member
 }
 
 /* The observed local 0x2811 group keeps its member handle on DOWN. The
- * original Host can still select it by handle for event 9. Do not turn
- * this observation into a new borrow, completion, or teardown condition. */
+ * original Host can still select it by handle for event 9. Never change
+ * the live ledger or authorize another borrow from these snapshots. */
 static void credit_point_locked(credit_point *p,bool irq,bool live,uint32_t pending,uint32_t credit)
 {
     const typeof(credit_tail) *t=&credit_tail;
@@ -2233,20 +2235,105 @@ bool hi3372_peer_iso_group_ids(uint32_t generation, uint16_t conn, uint8_t *set,
     return ready;
 }
 
+#ifdef HI3372_NATIVE_MEDIA
+/* A single late event 9 was seen on the retained, already cleared row.
+ * Only the full DOWN -> enter -> return sequence can explain one conflict.
+ * Never manufacture credit or let this exception satisfy normal STOP. */
+static bool lost_credit_settled_locked(uint32_t accepted,uint32_t initial)
+{
+    const typeof(media_completions) *r=&media_completions;
+    const typeof(credit_tail) *t=&credit_tail;
+    const credit_point *d=&t->down,*b=&t->before,*a=&t->after;
+    uint32_t n=r->member_events, k=r->last_count;
+    if(!accepted || !initial || !n || !k || k>initial || n>accepted || n>(UINT32_MAX-1)/2 ||
+       r->generation!=record.generation || r->conn!=record.conn || r->set!=record.set ||
+       r->slot!=record.group || r->member_handle!=paths.handle || r->group_handle!=paths.group_handle ||
+       r->member_handle==r->group_handle || media_credit_invalidated ||
+       t->generation!=r->generation || t->conn!=r->conn || t->set!=r->set || t->slot!=r->slot ||
+       t->group_handle!=r->group_handle || t->member_handle!=r->member_handle ||
+       t->conflict || t->saturated || t->down_count!=1 || t->down_reason!=member_receipt.last_reason ||
+       t->ordinal!=n || t->raw_total!=accepted || t->last_count!=k ||
+       r->malformed || r->missing || r->saturated || r->clamped || r->delta_error || r->irq || r->zero ||
+       r->seen!=(uint64_t)n+r->foreign+r->group_only || r->returns!=n || r->raw_total!=accepted ||
+       gle_tx_icb_data_num_get()!=initial)return false;
+    /* Never hold a Host node across the SDK call. A nonzero pending count
+     * could be refunded by node removal itself and would mask a missing event. */
+    const uint8_t *g=gle_dm_iso_get_group_info(r->set,GROUP_UNICAST);
+    if(!group_matches(g,r->set,r->slot) || read16(g+4)!=r->group_handle || g[6] ||
+       g[17] || read16(g+18)!=r->member_handle || read16(g+20)!=UINT16_MAX)return false;
+    const unsigned required=TAIL_OWNER|TAIL_DOWN|TAIL_ROW|TAIL_CLEARED;
+    const uint32_t optional=TAIL_AUTH|TAIL_CANCELLED;
+    if((d->flags&~optional)!=required)return false;
+    if(!r->conflict)
+        return r->paired==n && r->applied==accepted && !r->last.after_pending &&
+               r->last.flags==(CREDIT_BEFORE|CREDIT_AFTER|CREDIT_BALANCED) &&
+               d->order==2*n+1 && d->returns==n && !d->pending && d->credit==initial;
+    return r->conflict==1 && r->paired==n-1 && !r->last.flags && k<=accepted &&
+           r->applied==accepted-k && d->order==2*n-1 && b->order==2*n && a->order==2*n+1 &&
+           d->member_events==n-1 && d->returns==n-1 && d->raw_total==accepted-k &&
+           b->member_events==n && b->returns==n-1 && b->raw_total==accepted &&
+           a->member_events==n && a->returns==n && a->raw_total==accepted &&
+           (b->flags&~optional)==required && (a->flags&~optional)==required &&
+           d->pending==k && b->pending==k && !a->pending &&
+           d->credit==initial-k && b->credit==initial-k && a->credit==initial;
+}
+
+/* This attempt belongs only to the original AS task, after both callbacks
+ * for the loss. Missing evidence leaves every remaining owner quarantined. */
+static bool lost_group_quiet_locked(uint32_t generation,uint16_t conn)
+{
+    uint32_t accepted,initial;
+    if(osal_in_interrupt() || !paths.ready || paths.pending || paths.retired || paths.conflicts ||
+       paths.generation!=generation || paths.conn!=conn ||
+       !host_path[0].cancelled || !host_path[1].cancelled || paths.operations[2].submitted ||
+       paths.operations[3].submitted || !path_identity_locked(generation,conn,true) ||
+       member_receipt.last_state!=MEMBER_DOWN || member_receipt.host_clear ||
+       controller.generation!=generation || controller.conn!=conn || controller.count!=1 ||
+       !controller.set_done || controller.set_status || controller.group_handle!=paths.group_handle ||
+       record.wrong || record.creates!=1 || !record.host_new || record.removes ||
+       controller.remove_len || controller.remove_done || controller.remove_transport.calls ||
+       controller.remove_ingress.events || controller.remove_result.events ||
+       hi3372_control_authorized_locked(generation,conn) ||
+       !hi3372_configure_fault_closed_locked(generation,conn) ||
+       !hi3372_local_fault_quiet_locked(generation,conn,paths.handle,&accepted,&initial))return false;
+    return lost_credit_settled_locked(accepted,initial);
+}
+
+static bool lost_group_receipts(uint8_t set)
+{
+    const uint8_t request[]={0xa1,4,0x28,1,0,set}, reply[]={4,0x28,1,0,set};
+    const native_transport_tx *tx=&controller.remove_transport;
+    const native_command_result *in=&controller.remove_ingress,*out=&controller.remove_result;
+    return record.removes==1 && tx->calls==1 && tx->returns==1 && !tx->first_rc &&
+           tx->length==sizeof(request) && !memcmp(tx->wire,request,sizeof(request)) &&
+           in->events==1 && in->present && in->reason==2 && in->length==sizeof(reply) &&
+           out->events==1 && out->present && !out->reason && out->length==sizeof(reply) &&
+           !memcmp(in->body,reply,sizeof(reply)) && !memcmp(out->body,reply,sizeof(reply));
+}
+#endif
+
 bool hi3372_peer_iso_group_retire(uint32_t generation, uint16_t conn)
 {
     unsigned irq = osal_irq_lock();
     bool programmed = record.phase == GROUP_PROGRAMMED;
-#ifdef HI3372_NATIVE_HOST_SDU
-    if(paths.generation && !paths.retired) { osal_irq_restore(irq);return false; }
-#endif
-#ifdef HI3372_NATIVE_OPEN_CONTROL
-    if (member_receipt.generation && !member_receipt.host_clear) { osal_irq_restore(irq); return false; }
-#endif
     if ((record.phase != GROUP_READY && !programmed) || record.generation != generation || record.conn != conn) {
         osal_irq_restore(irq);
         return false;
     }
+    bool outstanding=false;
+#ifdef HI3372_NATIVE_HOST_SDU
+    outstanding=paths.generation && !paths.retired;
+#endif
+#ifdef HI3372_NATIVE_OPEN_CONTROL
+    outstanding=outstanding || (member_receipt.generation && !member_receipt.host_clear);
+#endif
+#ifdef HI3372_NATIVE_MEDIA
+    const bool loss=outstanding && programmed && lost_group_quiet_locked(generation,conn);
+    const uint32_t events=media_completions.member_events;
+    if(outstanding && !loss) { osal_irq_restore(irq);return false; }
+#else
+    if(outstanding) { osal_irq_restore(irq);return false; }
+#endif
     uint8_t set = (uint8_t)record.set;
     record.phase = GROUP_RETIRING;
     osal_irq_restore(irq);
@@ -2264,6 +2351,18 @@ bool hi3372_peer_iso_group_retire(uint32_t generation, uint16_t conn)
         }
         bool retired=!rc && controller.remove_done && !controller.remove_status && record.host_gone && !record.wrong &&
                      !controller.conflict && controller.remove_len==1 && controller.remove_set==set;
+#ifdef HI3372_NATIVE_MEDIA
+        if(loss) {
+            /* A completed 0x2804 does not prove both data paths retired.
+             * Keep the old binding stopped. Neither outcome permits reuse. */
+            bool unchanged=events==media_completions.member_events && !media_credit_invalidated &&
+                           !credit_tail.conflict && !paths.conflicts && !member_receipt.foreign &&
+                           member_receipt.up==1 && member_receipt.down==1;
+            record.phase=retired && unchanged && lost_group_receipts(set)?GROUP_REMOVED_AFTER_LOSS:GROUP_FAULT;
+            osal_irq_restore(irq);
+            return false;
+        }
+#endif
         record.phase=retired?GROUP_RETIRED:GROUP_FAULT;
         osal_irq_restore(irq);
         return retired;

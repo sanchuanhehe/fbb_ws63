@@ -277,9 +277,19 @@ def inspect_controller(link, group, controller, allocation=0, bandwidth=0):
     if controller.get('version', 1) >= 4 and not summary['set_dli_ingress'].get('matches_host_retirement'):
         return dict(summary, outcome='controller_group_dli_completion_unverified')
     summary['configured'] = True
+    # Phase 8 is terminal quarantine. Check the same raw command at all
+    # boundaries but never promote it to normal RELEASE or member retirement.
+    loss = group['phase'] == 8
+    if loss and (controller.get('version') != 5 or group.get('generation') != link['generation']
+                 or group.get('connection') != link['local_conn'] or group.get('wrong') != 0
+                 or group.get('host_new') != 1 or group.get('creates') != 1
+                 or group.get('host_set') != group['set'] or group.get('host_member') != group['group']
+                 or controller['remove_result'].get('prefix') != f"04280100{group['set']:02x}"):
+        return dict(summary, outcome='fault_group_removal_unverified')
     if ((controller['remove_rc'], controller['remove_done'], controller['remove_status'], controller['remove_len'],
          controller['remove_set']) != (0, 1, 0, 1, group['set']) or
-            (group['phase'], group['deinit_rc'], group['removes'], group['host_gone']) != (4, 0xffffffff, 1, 1)):
+            group['phase'] not in (4, 8) or
+            (group['deinit_rc'], group['removes'], group['host_gone']) != (0xffffffff, 1, 1)):
         return dict(summary, outcome='controller_group_removal_unverified')
     if 'raw_remove' in summary:
         raw = summary['raw_remove']
@@ -293,6 +303,8 @@ def inspect_controller(link, group, controller, allocation=0, bandwidth=0):
         framed = bytes((0xa1, 0x04, 0x28, 1, 0, group['set']))
         if (tx['calls'], tx['length'], tx['returns'], tx['status'], tx['wire']) != (1, 6, 1, 0, framed.hex()):
             return dict(summary, outcome='controller_group_removal_transport_send_unverified')
+    if loss:
+        return dict(summary, fault_remove_receipts=True, outcome='fault_group_command_and_host_removal_only')
     return dict(summary, confirmed=True, retired=True, outcome='native_controller_group_programmed_and_retired')
 
 

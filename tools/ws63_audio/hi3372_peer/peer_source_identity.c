@@ -506,6 +506,24 @@ bool hi3372_control_media_cancel(uint32_t gen,uint16_t conn)
     osal_irq_restore(key);
     return idle;
 }
+
+bool hi3372_control_media_fault_closed_locked(uint32_t gen,uint16_t conn)
+{
+    /* CM can set CLOSED while a response is posting outside the lock.
+     * Require the one reverse START to have returned through the SDK and
+     * the task. Neither CLOSED alone nor a cancelled request proves this. */
+    const hi3372_media_request *r=&media.slot;
+    return !osal_in_interrupt() && gen && state.generation==gen && state.connection==conn &&
+        !state.active && !state.invalid && !control.busy && !ap_read.busy &&
+        control.generation==gen && control.connection==conn && !control.invalid &&
+        media.phase==MEDIA_CLOSED && media.generation==gen && media.connection==conn &&
+        media.offered==1 && media.taken==1 && media.actions==1 && media.action_ok==1 &&
+        media.posted==1 && media.posted_ok==1 && !media.reply_rc && !media.failed &&
+        !media.ambiguous && !media.cancelled && !media.stale &&
+        r->generation==gen && r->conn==conn && r->token==media.offered &&
+        r->method==control.method && r->length==3 &&
+        r->body[0]==AUDIO_AS_START && r->body[1]==1 && r->body[2]==2;
+}
 #endif
 
 static void control_method(uint8_t server,uint16_t conn,const native_control_request *request)

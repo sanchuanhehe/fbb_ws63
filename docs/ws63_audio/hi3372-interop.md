@@ -3551,3 +3551,52 @@ build.sh、link.py、link.json、parked.asm、candidate.sha256。15 项工具测
 签名 bc2d1fde454e15244700425ed9fe1538d0e5ef7f2d0ff2d01f17e60f7a5659bd，
 FWPKG aa0890947033c4305ab0c461534f59c63c461e5ac24ed9be45877a427746598b。
 未烧录。静态调用关系未证明实板 UART 完整性、链路交付或正常释放。
+
+### 方格 G 故障后退组候选，尚未上板
+
+**输入证据。** 以 3321eb978 为父提交，沿用方格签名 bmic
+79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36。
+REFRESH 的末笔完成在 DOWN 后，原程序忽略了两条本地路径取消函数的返回值。
+原始记录没有这些取消位，不能倒推出新条件当时成立。原正常 OPEN 和路径
+保留同一回调所有者。业务长度、时隙、鉴权、窗口、播放和 credit 均未调整。
+
+**静态核验。** 该镜像 0x78be4 为状态到分派表的索引。间接表中 0x12804
+在状态 0x149、0x14a、0x14c 指向 0x53666，0x14b 指向 0x536a2。
+0x53688、0x53692 调用 0x535ac 后，组仍存在时 0x5369c 进入
+0x53230 → 0x51adc。状态值 15 的分支也能到达这里。0x51b30–0x51b4e
+有成员遍历、释放及清槽。完成不能证明此后代码已经执行完；拒绝也不能证明
+旧组仍在。verify.py 将三个指令区间共 378 B 与同一签名文件重映射比对。
+未以静态路径推断本次实际 Controller 状态。
+
+**处理。** peer_configure.c 保存本地取消结果并复核匹配 CM 已断开、无待办；
+peer_source_identity.c 核对反向请求 CLOSED、应答已返回。peer_local_audio.c
+要求同代 AS 源退出、两向已启动、故障 STOP 在原预算内完成本地收尾、无占用槽、
+ICB stopping 且 in_flight=0。借用超时后才返回也不补认成功。
+
+peer_iso_group.c 在原应用任务和短锁内核对同组、同成员、双向路径均已取消、
+DOWN、已清连接的原厂成员行、pending=0 和实际初始 credit。活动账已全额
+回收时，或仅最后一次冲突且独立快照严格证明 DOWN → 末笔进入 → 末笔返回
+及精确差额时，才在锁外沿用一次原厂本地退组。不会在失效成员上重发 0x280e。
+组命令的受理、实际发送、原始完成、Host 退休和行消失分开核验。固定组 8
+应读到 a10428010008、0428010008（类型 2）和同正文的 Host 完成（reason 0）。
+原有 500 ms 有界等待不重试。无足够证据则保留所有权。
+
+phase 8 只表示故障后的原厂组命令和 Host 行移除证据一致。保持旧 RX 绑定停止、
+阻止重入和重新分配，退组入口仍返回 false。正常清退必须是 phase 4 且满足原
+OPEN、成员、撤路、STOP、RELEASE 和资源要求。既不回填 live 账，也不解除旧资源
+隔离。真实 Controller 引用何时结束、如何安全重用，仍需另证。
+
+**验证。** 见 artifacts/ws63-audio/hi3372-fault-group-20261213/。build.sh 为
+SDK 命令，source.sha256 和 checked.patch 记录候选。283 项 SHA256SUMS 的 SHA-256
+为 d5e7577b021203fead0fa7ab28d4c43064664349564150ce1c34be230f17cac9。
+SDK demo_bmic_rx 通过，ELF e97f47699a399cca29007fb2ab8525a93eb81ee800b2ad67dd5867a421b51a23，
+签名 9f6dcf5ae07e9ad65e53f39b5e40094c1e54e872f9d9ee12ead86a87116607b3。
+link-fault.json 和 group.asm 显示 0x7005d258、0x7005d270 复核控制和端点，
+0x7005d410、0x7005d426 读取额度与组，0x7005d608 调用原厂退组。
+旧 STOP 候选缺失新增调用边，负对照见 stop-only.err。
+
+按 tools/ws63_audio/hi3372_peer/README.md 重现。66 个成员与路径场景、14 个 CM、
+10 个 AP／路径、18 个媒体场景、272 项 Python 测试通过。C 测试使用模拟 SDK，
+分别验证状态所有者、原始命令及异常退出，未在同一实板任务完成联调。与 STOP 候选
+重叠的 14 份 control 和 42 份 paths 二进制夹具相同，两份 REFRESH 历史重放仍为
+退出 1 且内容不变。此候选未烧录，未新增硬件、RF、第三方或长测通过项。
