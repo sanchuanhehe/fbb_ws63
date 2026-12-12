@@ -402,6 +402,13 @@ bool hi3372_control_media_arm(uint32_t generation,uint16_t conn,uint32_t timeout
     return ok;
 }
 
+bool hi3372_control_media_pristine_locked(uint32_t gen,uint16_t conn)
+{
+    return gen && state.generation==gen && media.generation==gen && media.connection==conn &&
+        control_bound_locked(control.server,conn) && !control.busy && media.phase==MEDIA_ARMED &&
+        !media.seen && !media.offered && !media.expired && !media.stale && !media.failed;
+}
+
 static bool media_current_locked(uint32_t gen,uint16_t conn)
 {
     if (media.generation!=gen || media.connection!=conn)return false;

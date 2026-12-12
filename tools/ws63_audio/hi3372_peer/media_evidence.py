@@ -23,12 +23,12 @@ def fields(raw, off, names, code='I'):
     return dict(zip(keys, struct.unpack_from('<' + str(len(keys)) + code, raw, off)))
 
 
-def checked(raw, size, magic, offset=0):
+def checked(raw, size, magic, offset=0, *, version=1):
     if len(raw) != size:
         raise ValueError('short snapshot')
     if not any(raw):
         return False
-    if struct.unpack_from('<3I', raw, offset) != (magic, 1, size):
+    if struct.unpack_from('<3I', raw, offset) != (magic, version, size):
         raise ValueError('record identity or version')
     return True
 
@@ -168,10 +168,16 @@ def icb_accounting(trace, fg, first):
 
 
 def methods(raw):
-    if not checked(raw, 84, 0x534d4350):
+    extended = len(raw) == 144
+    if not checked(raw, 144 if extended else 84, 0x534d4350, version=2 if extended else 1):
         return None
     v = fields(raw,12,'generation conn armed started ran stopped closed remote_stop')
-    for k,offset in (('start',44),('stop',64)):
+    operations = [('start',44),('stop',64)]
+    if extended:
+        operations.append(('fresh',84))
+        v.update(fields(raw,104,'member rechecked'))
+        v.update(fields(raw,112,'begin_us first_end_us fresh_us end_us','Q'))
+    for k,offset in operations:
         rc,count,n,value = struct.unpack_from('<3I6s',raw,offset)
         if n > 6:
             raise ValueError('AS response extent')
@@ -180,6 +186,24 @@ def methods(raw):
     # the BSS default of zero alone cannot establish a submitted request.
     v['stop_submit_confirmed'] = bool(v['stop']['responses'] and v['stop']['rc']==0)
     return v
+
+
+def start_reply(cmd, paths):
+    """Retain the first refusal. Neither a shared handle nor an SDK return proves acceptance."""
+    if not cmd or cmd['started'] != 1:
+        return False
+    success = dict(rc=0, responses=1, value='03010200')
+    if 'fresh' not in cmd:
+        return cmd['start'] == success
+    if (cmd['armed'] != 1 or cmd['member'] != paths.get('handle') or
+            cmd['generation'] != paths.get('generation') or cmd['conn'] != paths.get('connection') or
+            not 0 < cmd['begin_us'] <= cmd['first_end_us'] <= cmd['end_us'] < cmd['begin_us']+2000000):
+        return False
+    if cmd['rechecked'] == 0:
+        return (cmd['start'] == success and cmd['first_end_us'] == cmd['end_us'] and
+                cmd['fresh_us'] == 0 and cmd['fresh'] == dict(rc=0xffffffff, responses=0, value=''))
+    return (cmd['rechecked'] == 1 and cmd['first_end_us'] <= cmd['fresh_us'] <= cmd['end_us'] and
+            cmd['start'] == dict(rc=0, responses=1, value='0301020c') and cmd['fresh'] == success)
 
 
 def request(raw):
@@ -698,7 +722,7 @@ def review(trial):
     checks = dict(open_member=bool(opening.get('opened') and opening.get('member_up') and
                                   not opening.get('invalid') and not opening.get('pending')),
                   dual_path=bool(paths.get('ready') and not paths.get('conflicts')),
-                  start_reply=bool(cmd and cmd['started'] and cmd['start']==dict(rc=0,responses=1,value='03010200')),
+                  start_reply=start_reply(cmd,paths),
                   reverse_start=bool(rev and rev['request']=='030102' and rev['posted_ok']==1 and
                                      rev['actions']==1 and not rev['failed'] and not rev['expired']),
                   same_member=bool(fg and rev and cmd and fg['member']==paths.get('handle') and

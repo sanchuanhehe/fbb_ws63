@@ -5,6 +5,34 @@ import media_evidence as m
 
 
 class NativeMedia(unittest.TestCase):
+    def test_two_start_transactions_keep_distinct_receipts_and_one_deadline(self):
+        raw = bytearray(144)
+        paths = dict(generation=1, connection=4, handle=162)
+        struct.pack_into('<7I', raw, 0, 0x534d4350, 2, 144, 1, 4, 1, 1)
+        struct.pack_into('<3I4B', raw, 44, 0, 1, 4, 3, 1, 2, 12)
+        struct.pack_into('<3I4B', raw, 84, 0, 1, 4, 3, 1, 2, 0)
+        struct.pack_into('<2I4Q', raw, 104, 162, 1, 100, 110, 112, 2000099)
+        def passes(data):
+            return m.start_reply(m.methods(data), paths)
+        self.assertTrue(passes(raw))
+        for off, v in ((12, 2), (16, 3), (44, 1), (48, 2), (84, 1), (88, 0),
+                       (104, 163), (108, 0), (108, 2), (120, 99), (128, 109), (136, 2000100)):
+            bad = raw.copy()
+            struct.pack_into('<I', bad, off, v)
+            self.assertFalse(passes(bad), (off, v))
+        for off, v in ((58, 1), (59, 0), (59, 4), (98, 3), (99, 12)):
+            bad = raw.copy()
+            bad[off] = v
+            self.assertFalse(passes(bad), (off, v))
+        raw[59] = 0
+        struct.pack_into('<5I2I4Q', raw, 84, 0xffffffff, 0, 0, 0, 0, 162, 0, 100, 110, 0, 110)
+        self.assertTrue(passes(raw))
+        with self.assertRaises(ValueError):
+            m.methods(raw[:84])
+        raw[4] = 1
+        with self.assertRaises(ValueError):
+            m.methods(raw)
+
     def test_fault_owner_cancellation_is_not_released(self):
         def pair(direction, generation=1, state=2, cancelled=1):
             return struct.pack('<IHBxBBHH2xIIB3x', generation, 1, 0, 0, 8, 0, 162, direction, state, cancelled)

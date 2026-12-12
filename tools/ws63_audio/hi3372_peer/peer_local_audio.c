@@ -284,6 +284,25 @@ static bool current(uint32_t gen,uint16_t conn)
     return ok;
 }
 
+bool hi3372_local_start_member_locked(uint32_t gen,uint16_t conn,uint32_t *member)
+{
+    const audio_as_owner *o=&session.owner;
+    if(!member || stats.generation || !media_live_locked(gen,conn) || proof.published!=BOTH ||
+       !o->active || o->generation!=gen || o->associated!=BOTH || o->streaming ||
+       !o->media_enabled || o->channel_fault || o->queued || o->inflight || o->dispatching)return false;
+    *member=proof.member;
+    return true;
+}
+
+bool hi3372_local_recheck_paths(uint32_t gen,uint16_t conn,uint32_t member)
+{
+    uint16_t live;
+    /* SDK lookups run outside the IRQ lock. Revalidate the original member
+     * and both local owners under the lock before submitting the request. */
+    return !osal_in_interrupt() && current(gen,conn) && member==proof.member &&
+        hi3372_peer_iso_paths_current(gen,conn,proof.set,proof.slot,&live) && live==member;
+}
+
 static hi3372_pcm_config_route route(uint8_t ap)
 {
     return (hi3372_pcm_config_route){&session.owner,proof.generation,(uint16_t)proof.conn,

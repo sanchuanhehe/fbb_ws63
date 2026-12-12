@@ -18,6 +18,8 @@ bool hi3372_control_handles_locked(uint32_t generation,uint16_t conn,uint16_t *m
 #ifdef HI3372_NATIVE_MEDIA
 /* One fixed SYSTICK scale for this one-shot authenticated media owner. */
 uint64_t hi3372_media_now_us(void);
+/* Caller holds the CM lock. A reverse operation excludes another START. */
+bool hi3372_control_media_pristine_locked(uint32_t gen,uint16_t conn);
 typedef struct {
     uint32_t generation,token;
     uint16_t conn,method,request_id;

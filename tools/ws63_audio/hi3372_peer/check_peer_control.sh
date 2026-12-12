@@ -47,3 +47,12 @@ for scenario in {a..r}; do
     python3 "$p/media_evidence.py" --boundary-only "$d" > "$d/decoded.json"
     echo "native media $scenario PASS"
 done
+for scenario in fresh refused silent wrong-ap duplicate unauthorized expired \
+                changed-member late reverse no-path second-silent other-reason \
+                local-failure old-reply recheck-expired; do
+    d="$out/start-$scenario"
+    mkdir "$d"
+    "$out/native-media" "$scenario" > "$d/media-methods.bin"
+    test "$(wc -c < "$d/media-methods.bin")" -eq 144
+    echo "native START $scenario PASS"
+done

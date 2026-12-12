@@ -14,6 +14,33 @@ bool hi3372_control_handles_locked(uint32_t generation,uint16_t conn,uint16_t *m
 #endif
 
 static unsigned mode, calls;
+#ifdef HI3372_NATIVE_MEDIA
+/* Keep a..r and their binary snapshots stable. These cases each use a
+ * separate process, including a new SDK dispatch and a fresh clock. */
+enum {
+    START_FRESH=38, START_REFUSED, START_SILENT, START_WRONG_AP, START_DUPLICATE,
+    START_UNAUTHORIZED, START_EXPIRED, START_CHANGED_MEMBER, START_LATE,
+    START_REVERSE, START_NO_PATH, START_SECOND_SILENT, START_OTHER_REASON,
+    START_LOCAL_FAILURE, START_OLD_REPLY, START_RECHECK_EXPIRED
+};
+static unsigned media_scenario(const char *name)
+{
+    static const char *const names[]={
+        "fresh","refused","silent","wrong-ap","duplicate","unauthorized","expired",
+        "changed-member","late","reverse","no-path","second-silent","other-reason",
+        "local-failure","old-reply","recheck-expired"
+    };
+    _Static_assert(sizeof(names)/sizeof(*names)==START_RECHECK_EXPIRED-START_FRESH+1,
+                   "START case table");
+    if(name[0]>='a' && name[0]<='r' && !name[1])return 20+name[0]-'a';
+    for(unsigned i=0;i<sizeof(names)/sizeof(*names);++i)
+        if(!strcmp(names[i],name))return START_FRESH+i;
+    assert(0 && "unknown media scenario");
+    return 0;
+}
+static uint64_t tick=10000;
+static unsigned starts, path_rechecks;
+#endif
 #ifdef HI3372_NATIVE_ISO_GROUP
 bool hi3372_peer_iso_group_ids(uint32_t gen,uint16_t conn,uint8_t *set,uint8_t *group)
 {
@@ -32,6 +59,16 @@ bool hi3372_peer_iso_paths_current(uint32_t gen,uint16_t conn,uint8_t set,uint8_
 {
     assert(gen==9 && conn==12 && set==8 && !slot && path_opened && !path_closed);
     *member=0xa2;
+#ifdef HI3372_NATIVE_MEDIA
+    if(mode>=START_FRESH && starts) {
+        ++path_rechecks;
+        /* The native lookup can cease to match between AS transactions.
+         * Do not overwrite the original member in the local proof. */
+        if(mode==START_CHANGED_MEMBER)*member=0xa3;
+        if(mode==START_RECHECK_EXPIRED)tick+=2000000;
+        if(mode==START_NO_PATH)return false;
+    }
+#endif
     return mode!=19;
 }
 #endif
@@ -124,7 +161,9 @@ void uuid_setu2(sle_uuid_t *u,uint16_t n)
 bool hi3372_configure_link_locked(uint32_t gen,uint8_t client,uint16_t conn)
 {
 #ifdef HI3372_NATIVE_MEDIA
-    if(!auth_ok)return false;
+    /* The original service discovery can still be current after a separate
+     * authorization check has failed. */
+    if(!auth_ok && mode!=START_UNAUTHORIZED)return false;
 #endif
     return gen==9 && client==2 && conn==12;
 }
@@ -222,8 +261,8 @@ int main(void)
 #ifdef HI3372_PEER_CONTROL
     const audio_as_peer_endpoint remote_source={.ap=3,.ap_handle=43},remote_sink={.ap=2,.ap_handle=44};
 #ifdef HI3372_NATIVE_MEDIA
-    assert(argc==2 && argv[1][0]>='a' && argv[1][0]<='r');
-    unsigned scenario=20+argv[1][0]-'a';
+    assert(argc==2);
+    unsigned scenario=media_scenario(argv[1]);
     {
 #else
     for(unsigned scenario=10;scenario<=19;++scenario) {
@@ -261,6 +300,7 @@ int main(void)
         hi3372_peer_run_open(9,2,12);
 #ifdef HI3372_NATIVE_MEDIA
         check_fault_control();
+        if(mode>=START_FRESH)return verify_start();
         return verify_media();
 #endif
         bool retained=mode==15 || mode==16 || mode==18;

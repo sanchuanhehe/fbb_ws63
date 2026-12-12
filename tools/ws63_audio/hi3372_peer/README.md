@@ -1289,3 +1289,14 @@ python3 -B tools/ws63_audio/hi3372_peer/retained_start.py artifacts/ws63-audio/h
 仅作该版本的离线复核。输出 JSON，核对 19 个范围双读、实际 ELF、旧整区回执、
 原始 UART、方法接收槽、轮询区间及期限。退出 0 代表失败证据自洽，原 START 仍为
 FAIL。不会执行采集脚本、连接设备、复位、烧录或写入证据。
+
+### 方格 START 的两份方法回执
+
+`bash tools/ws63_audio/hi3372_peer/check_peer_control.sh <新目录>` 在主机运行 C 夹具，
+依赖 Clang、Python 3 和相邻 Hi3372 SDK 头文件。无复位、串口、烧录或网络操作。
+原 a～r 媒体样本外，start-* 各保留本地方法记录。用 media_evidence.methods
+按版本解析，start_reply 必须另外输入实际路径身份。v1 为 84 B，v2 为 144 B。
+v2 的 start 和 stop 位置不变，偏移 84 为 fresh。104、108 为原成员和再次核对
+标志。112、120、128、136 为两次调用前和任务取结果时的本地微秒时间。
+只有匹配的一次明确拒绝允许一次新请求，原期限内需要新的成功响应。旧记录继续
+按原判据读取。用于验证方法的夹具没有无线或第三方验收效力。

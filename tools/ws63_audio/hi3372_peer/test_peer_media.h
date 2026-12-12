@@ -3,9 +3,36 @@
  * The owner, PCM generator, path admission, HCI wrapper and sink run real C. */
 #include <stdio.h>
 #include <pthread.h>
-static uint64_t tick=10000;
 static unsigned posted,freed,taken;
 static bool member_down, local_gate;
+static bool reverse_received, dispatching;
+static uint64_t submitted[2], response_due;
+bool hi3372_control_media_pristine_locked(uint32_t gen,uint16_t conn)
+{
+    return gen==9 && conn==12 && !posted && !taken && !reverse_received;
+}
+static void start_callback(void)
+{
+    assert(!dispatching && starts>=1 && starts<=2 && channel_record.pending==AUDIO_AS_START);
+    dispatching=true;
+    bool first=starts==1;
+    uint8_t body[]={AUDIO_AS_START,1,mode==START_WRONG_AP?3:2,
+        mode==START_OTHER_REASON?4:first || mode==START_REFUSED?12:0};
+    native_method response={42,sizeof(body),body};
+    if(!first && mode==START_OLD_REPLY) {
+        /* A stale duplicate cannot be distinguished by a local request ID.
+         * Even a subsequent successful reply must not enable this stream. */
+        body[3]=12;
+        hi3372_configure_response(2,12,&response);
+        body[3]=0;
+    }
+    hi3372_configure_response(2,12,&response);
+    if(mode==START_DUPLICATE)hi3372_configure_response(2,12,&response);
+    memset(body,0xaa,sizeof(body)); /* callback borrow ends here */
+    if(mode==START_UNAUTHORIZED)auth_ok=false;
+    if(mode==START_REVERSE)reverse_received=true;
+    dispatching=false;
+}
 bool hi3372_peer_media_cancel_lost_locked(uint32_t gen,uint16_t conn,bool parent_down)
 {
     assert(gen==9 && conn==12 && parent_down==(mode==31) && !path_closed);
@@ -54,6 +81,10 @@ static void finish_free(void)
 unsigned long osal_msleep(unsigned ms)
 {
     tick+=1000*ms;
+    if(response_due && tick>=response_due) {
+        response_due=0;
+        start_callback();
+    }
     if(mode==34 && stats.fault && !freed)finish_free();
     if(mode==35 && stats.source_end && tick-stats.source_end>=1750000)member_down=true;
     return ms;
@@ -149,6 +180,27 @@ static errcode_t method_media(uint8_t client,uint16_t conn,native_method *p)
     uint8_t response[]={AUDIO_AS_STOP,2,3,0,2,0};
     if(start) {
         assert(p->length==3 && !memcmp(p->value,(uint8_t[]){3,1,2},3));
+        if(mode>=START_FRESH) {
+            assert(client==2 && conn==12 && p->handle==42 && !dispatching && starts<2);
+            assert(!response_due && !methods.started && !stats.linked && !posted && !taken);
+            submitted[starts++]=tick;
+            if(starts==2) {
+                assert(path_rechecks && auth_ok && !reverse_received && tick-submitted[0]<2000000);
+                assert(methods.start.responses==1 && !methods.start.call_rc &&
+                       !memcmp(methods.start.value,(uint8_t[]){3,1,2,12},4));
+            }
+            if(mode==START_SILENT || (starts==2 && mode==START_SECOND_SILENT))return 0;
+            if(mode==START_FRESH) {
+                response_due=tick+10000; /* actual dispatch after SDK return */
+                return 0;
+            }
+            /* The second reply is fast relative to its own submission, but
+             * reaches the original deadline. No per-call deadline reset. */
+            if(mode==START_EXPIRED)tick+=2000000;
+            if(mode==START_LATE || mode==START_SECOND_SILENT)tick+=starts==1?1850000:150000;
+            start_callback();
+            return mode==START_LOCAL_FAILURE?42:0;
+        }
         memcpy(response,(uint8_t[]){3,1,2,0},4);
     } else {
         assert(p->length==4 && !memcmp(p->value,(uint8_t[]){4,2,3,2},4));
@@ -255,9 +307,11 @@ static int verify_media(void)
     }
     assert(!boundary.sample[0].icb.generation && last->in_flight==(mode==35));
     assert(last->generation==(stats.bound?9u:0u) && last->member==(stats.bound?0xa2u:0u));
-    assert(fwrite(&boundary,1,sizeof(boundary),stdout)==sizeof(boundary));
-    assert(fwrite(&proof,1,sizeof(proof),stdout)==sizeof(proof));
-    assert(fwrite(&stats,1,sizeof(stats),stdout)==sizeof(stats));
+    if(mode<START_FRESH) {
+        assert(fwrite(&boundary,1,sizeof(boundary),stdout)==sizeof(boundary));
+        assert(fwrite(&proof,1,sizeof(proof),stdout)==sizeof(proof));
+        assert(fwrite(&stats,1,sizeof(stats),stdout)==sizeof(stats));
+    }
     check_fault_quiet(false);
     if(mode==31 || mode==33 || mode==34 || mode==35)exercise_fault_quiet();
     if(mode==34 || mode==35)return 0;
@@ -310,5 +364,61 @@ static int verify_media(void)
         assert(!stats.cancelled && !stats.late && stats.counts.delivered==stats.consumed);
         assert(stats.dli[2]==0 && stats.dli[1]==65535);
     }
+    return 0;
+}
+
+static int verify_start(void)
+{
+    _Static_assert(sizeof(methods)==144 && offsetof(__typeof__(methods),fresh)==84 &&
+                   offsetof(__typeof__(methods),begin_us)==112,"media-methods v2 offsets");
+    assert(methods.version==2 && methods.size==sizeof(methods));
+    assert(methods.generation==9 && methods.conn==12 && methods.armed && !channel_record.pending);
+    assert(!response_due && !dispatching && channel_record.opened && channel_record.member_up);
+    assert(members_started==1 && path_opened==1 && proof.member==0xa2);
+    bool second=mode==START_FRESH || mode==START_REFUSED || mode==START_LATE ||
+                mode==START_SECOND_SILENT || mode==START_OLD_REPLY;
+    assert(starts==(second?2u:1u) && methods.begin_us==submitted[0]);
+    assert(methods.start.call_rc==(mode==START_LOCAL_FAILURE?42u:0u));
+    if(mode==START_SILENT)assert(!methods.start.responses && !methods.start.length);
+    else {
+        const uint8_t expected[]={3,1,mode==START_WRONG_AP?3:2,mode==START_OTHER_REASON?4:12};
+        assert(methods.start.responses==(mode==START_DUPLICATE?2u:1u));
+        assert(methods.start.length==4 && !memcmp(methods.start.value,expected,4));
+    }
+    if(mode==START_NO_PATH || mode==START_CHANGED_MEMBER || mode==START_RECHECK_EXPIRED)
+        assert(path_rechecks);
+    if(second) {
+        assert(methods.rechecked && methods.member==0xa2 && !methods.fresh.call_rc);
+        assert(methods.first_end_us>=methods.begin_us && methods.first_end_us<=methods.fresh_us &&
+               methods.fresh_us==submitted[1] && methods.end_us>=methods.fresh_us);
+        if(mode==START_SECOND_SILENT)assert(!methods.fresh.responses && !methods.fresh.length);
+        else {
+            const uint8_t expected[]={3,1,2,mode==START_REFUSED || mode==START_OLD_REPLY?12:0};
+            assert(methods.fresh.responses==(mode==START_OLD_REPLY?2u:1u));
+            assert(methods.fresh.length==4 && !memcmp(methods.fresh.value,expected,4));
+        }
+    } else assert(!methods.fresh.responses && methods.fresh.call_rc==UINT32_MAX);
+    if(mode==START_SILENT || mode==START_LATE || mode==START_SECOND_SILENT)
+        assert(methods.end_us-methods.begin_us==2000000);
+    if(mode==START_FRESH) {
+        assert(methods.first_end_us>methods.begin_us && methods.end_us>methods.fresh_us &&
+               methods.end_us-methods.begin_us<2000000);
+        assert(path_closed==1 && members_retired==1 && channel_record.member_retired);
+        assert(verify_media()==0); /* full 300-frame callback, sink, STOP and retirement */
+    } else {
+        assert(!methods.started && !methods.ran && !methods.stopped && !methods.remote_stop);
+        assert(!stats.linked && !stats.generated && !stats.callbacks && !stats.consumed &&
+               !stats.accepted && !stats.bound && !taken && !posted && !freed);
+        if(mode==START_DUPLICATE || mode==START_OLD_REPLY)assert(channel_record.invalid);
+        /* A delayed notification after the transaction has closed cannot
+         * publish success or overwrite the original method receipts. */
+        unsigned invalid=channel_record.invalid;
+        __typeof__(methods) before=methods;
+        uint8_t ok[]={3,1,2,0};
+        native_method late={42,sizeof(ok),ok};
+        hi3372_configure_response(2,12,&late);
+        assert(channel_record.invalid==invalid+1 && !memcmp(&before,&methods,sizeof(methods)));
+    }
+    assert(fwrite(&methods,1,sizeof(methods),stdout)==sizeof(methods));
     return 0;
 }
