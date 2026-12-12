@@ -3717,3 +3717,31 @@ python3 -B tools/ws63_audio/hi3372_peer/map_replay.py "$r"
 
 生成汇总清单后 map 重放会多出清单核对结果。继续分别追踪首次 START、未启动
 失链退场和已带载零回调。无新 OPEN 对照、实际 PCM 长测或标准 0x0022 互通结论。
+
+### RETIRE 后续只读证据，AP2 START 已到 309
+
+**补充前一节的首个缺口。** 23121309 仍在停车状态。单次 AP1 连接，前后
+CPU 都为 running，未复位、未暂停或再运行媒体。原始目录
+artifacts/ws63-audio/hi3372-retire-start-309-20261213/，50 项清单 SHA-256
+61d23900e8669e1e95843470602dec6bc5ff7a8951d97e2e36df13dc78a3b042。
+readback.cfg、openocd.log、command.json、0x*.txt 与 independent.json 分别保留
+读取范围、状态、命令、DWARF 和独立复核。每轮读取 19 段、580 B，两次一致。
+本次仅复读镜像前 64 B，整区身份取自前一节。镜像、启动、连接和会话按留存数据
+关联，双读不能保证原子快照。
+
+* **直接观测。** PARKED 的 bindings[0] 代次 1，收 12 次，四槽 head=count=0。
+  末两槽有效字节为 13 03 11 00 02 02 01 02 和 13 03 11 00 03 01 02，
+  方法句柄 17。原先缺失的 START 已到达 309 入站队列。response_serial=1，
+  deferred_serial=0，仅 AP2 CONFIGURE 有已知延后记录。没有第二次延后证据。
+* **同板推导。** ws63_native_ssap.c 的毫秒时钟按 TCXO 微秒向下取整。
+  audio_ssap.c 在请求分派或错误响应时记录 peer_deadline_ms。按最后完整请求、
+  38480 ms 和 AUDIO_SSAP_REQUEST_MS=30000 回算，轮询起点为
+  [8480000,8480999] μs。OPEN_TIMING.ready=8490916 在路径安装前。
+  OPEN_ADMISSION_SCOPE 阶段 10 为 8492119，在关联提交后。轮询起点分别早
+  9917～10916 和 11120～12119 μs。精确分派、出站字节及 RF 时刻未测。
+* **后端超时。** token 4 的本地 START 在 8542050 μs 请求，三步轮询数为
+  100/0/0，反向调用 0 次，时钟错误 0。最后取时 9541819 比原期限 9534991 晚
+  6828 μs，核心先前采样 9531942。两次取时解释了核心尚未到期、后端却报告 -8
+  的差异。入口已到而未进入正常 START，优先修复早到的响应层次。
+* **验证边界。** 复现见 tools/ws63_audio/hi3372_peer/README.md 的 retained_start.py，
+  7 项测试通过。证据一致性与协议成功分开计，原版实板仍为 1/1 FAIL。

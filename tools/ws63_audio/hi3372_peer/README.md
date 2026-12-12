@@ -1276,3 +1276,16 @@ python3 -B tools/ws63_audio/hi3372_peer/map_replay.py artifacts/ws63-audio/hi337
 使用审批后的单成员每组一次 GFSK 模式。对每个开始事件用 T 的 live 图和 G 的
 四种候选图算信道。same_total 是预测数。event_samples 仅含直接记录的状态，
 unsampled 不补齐，bit0 不赋予无线根因。报告中的 RF 信道号与物理序号需分开。
+
+### RETIRE 停车后的 START 证据
+
+从仓库根运行，依赖 Python 3、同级 PARKED 构建、RETIRE 原始归档和只读 AP1 取证目录。
+
+```sh
+python3 -B tools/ws63_audio/hi3372_peer/test_retained_start.py
+python3 -B tools/ws63_audio/hi3372_peer/retained_start.py artifacts/ws63-audio/hi3372-retire-start-309-20261213
+```
+
+仅作该版本的离线复核。输出 JSON，核对 19 个范围双读、实际 ELF、旧整区回执、
+原始 UART、方法接收槽、轮询区间及期限。退出 0 代表失败证据自洽，原 START 仍为
+FAIL。不会执行采集脚本、连接设备、复位、烧录或写入证据。
