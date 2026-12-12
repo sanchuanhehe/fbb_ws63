@@ -3,10 +3,18 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from retained_install import decode, retained, RANGES
+from retained_install import decode, retained, RANGES, projection
 
 
 class RetainedTest(unittest.TestCase):
+    def test_projection_boundaries(self):
+        self.assertEqual(projection(50760,50800)['signed_ticks'],-40)
+        self.assertEqual(projection(1,0x3fffffff)['forward_ticks'],2)
+        for d in (0, -1, 1, 8000, 8001):
+            self.assertEqual(projection(100+d,100)['within_project_range'],d in (1,8000))
+        with self.assertRaises(ValueError):
+            projection(0x40000000,0)
+
     def test_dwarf_layout(self):
         data = {k:bytearray(size) for k,(_,size) in RANGES.items()}
         data['phy'][72+30]=2

@@ -99,12 +99,29 @@ static audio_result ws63_native_channel_work(ws63_native_channel *c,uint64_t now
         c->parent=current;
         r=ws63_native_iob_start_into(&c->wire,&current,c->crypto_epoch,&c->plan,&c->build);
         c->preflight.result=r;
+        const ws63_native_iob_build *b=&c->build;
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+        /* A publication guard can reject and unwind before any child key is
+         * consumed. Preserve the original result even if a later translation
+         * sees an already-past instant. Parent acquisition BUSY is not a start. */
+        if(r!=AUDIO_OK && !c->first_failed_start.attempt) {
+            const ws63_iob_publication_observation *o=&b->publication;
+            c->first_failed_start=(ws63_open_first_attempt){
+                .sampled_us=now,.attempt=c->preflight.checks,.reference=current.reference.sequence,
+                .remote_tick=current.reference.remote_tick,.current_reference=o->current_reference,
+                .checks=o->checks,.anchor=o->anchor,.clock=o->clock,.lead=o->lead,
+                .native_status=b->native_status,.result=r,.admission=b->admission,.handle=b->handle,
+                .prechecked=(uint8_t)(b->precheck.expected_reference!=0),.precheck_reason=b->precheck.reason,
+                .stage=(uint8_t)o->stage,.reason=o->reason,.published=o->published,
+                .installed=b->installed,.scheduled=b->scheduler_called,
+                .retained=b->retained,.crypto_consumed=b->crypto_consumed};
+        }
+#endif
         /* The pinned constructor has unwound its native env/LM before it
          * reports retained0. A256-read CLOCK exhaustion before scheduling is
          * retryable ONLY after that retirement, without a consumed key/IV.
          * Never continue/reissue an MMIO request here or move the agreed wire
          * instant. The next task poll rebuilds and rechecks the whole plan. */
-        const ws63_native_iob_build *b=&c->build;
         if(r==AUDIO_E_TIMEOUT && !c->crypto_epoch && b->generation==c->generation && b->native_status!=0 &&
            b->admission==AUDIO_E_TIMEOUT && b->installed && !b->scheduler_called &&
            !b->retained && !b->crypto_consumed && b->handle!=UINT16_MAX && b->handle!=c->acb &&

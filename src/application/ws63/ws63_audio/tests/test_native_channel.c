@@ -69,7 +69,7 @@ audio_result ws63_native_iob_translate(const audio_iob_wire *w,const ws63_iob_pa
     last_translate_time=t;
     if(check_projection) {
         audio_radio_instant projected;
-        audio_result r=audio_radio_project(&p->reference,11,t,1100,0,&projected);
+        audio_result r=audio_radio_project(&p->reference,11,t,w->instant?w->instant:1100,0,&projected);
         if(r!=AUDIO_OK)return r;
     }
     if(translate_result)return translate_result;
@@ -82,7 +82,7 @@ audio_result ws63_native_iob_start_into(const audio_iob_wire *w,const ws63_iob_p
     assert(w->first_sdu==320 && p->acb==1);++starts;
     *out=(ws63_native_iob_build){.handle=3,.generation=11,.admission=start_result,.retained=(uint8_t)retain,.crypto_consumed=(uint8_t)crypto_consumed,
         .map_installation=4,.publication=publication,.installed=(uint8_t)installed,.scheduler_called=(uint8_t)scheduled,.native_status=native_status,
-        .precheck={.result=construction_precheck}};
+        .precheck={.result=construction_precheck,.expected_reference=p->reference.sequence}};
     if(construction_time<0)now-=(uint64_t)-construction_time;else now+=(uint64_t)construction_time;
     if(precheck_mapping_change)out->precheck=(ws63_iob_reference_precheck){.result=AUDIO_E_STALE,
         .reason=precheck_mapping_change==2?WS63_REFERENCE_FIRST_MAP:WS63_REFERENCE_MAPPING,
@@ -245,8 +245,61 @@ static void initial_plan_history(void)
     wire.instant=0; /* restore the deliberately minimal native-boundary fixture */
 }
 #endif
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+static void vendor_first_start(void)
+{
+    ws63_native_channel c;reset(&c);
+    /* Only the final remote tick and instant come from the failed trial.
+     * Earlier LEAD rejection is a model; the old firmware did not save it. */
+    audio_iob_wire request=wire;request.instant=50760;
+    parent.reference=(audio_radio_reference){.generation=11,.sequence=137,.remote_tick=50640,
+        .local_tick=70332,.interval_ticks=80,.observed_us=99,.role=1};
+    check_projection=1;
+    assert(ws63_native_channel_open(&c,1,&request,&parent)==AUDIO_OK);
+    const uint64_t deadline=c.deadline_us;
+    parent_result=AUDIO_E_BUSY;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && !c.preflight.checks && !c.first_failed_start.attempt);
+    parent_result=AUDIO_OK;
+    start_result=AUDIO_E_STALE;native_status=31;installed=1;
+    publication=(ws63_iob_publication_observation){.checks=1,.stage=WS63_PUBLISH_LEAD,
+        .current_reference=137,.anchor=70448,.clock=70368,.lead=80};
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && !c.owned && !c.fault);
+    const ws63_open_first_attempt first=c.first_failed_start;
+    assert(first.attempt==1 && first.reference==137 && first.remote_tick==50640 && first.sampled_us==100 &&
+        first.current_reference==137 && first.prechecked && !first.precheck_reason && first.checks==1 &&
+        first.stage==WS63_PUBLISH_LEAD && first.anchor==70448 && first.clock==70368 && first.lead==80 &&
+        first.native_status==31 && first.result==AUDIO_E_STALE && first.admission==AUDIO_E_STALE &&
+        first.installed && !first.scheduled && !first.published && !first.retained && !first.crypto_consumed);
+    parent.reference.sequence++;parent.reference.remote_tick+=80;parent.reference.local_tick+=80;
+    publication.clock+=70;publication.lead=10;publication.current_reference++;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && c.build.publication.lead==10);
+    parent.reference.sequence++;parent.reference.remote_tick+=80;parent.reference.local_tick+=80;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_ARGUMENT && starts==2 && !c.owned && c.needs_parent_close);
+    assert(c.preflight.checks==3 && c.preflight.result==AUDIO_E_ARGUMENT && c.preflight.reference==139 &&
+        c.parent.reference.remote_tick==50800 && c.wire.instant==50760 && c.deadline_us==deadline &&
+        !c.build.publication.checks && !c.build.generation && !c.reference_retries && !c.clock_retry.count);
+    assert(c.first_failed_start.attempt==1 && c.first_failed_start.lead==80 && c.first_failed_start.reference==137);
+
+    /* A retried first-map failure must survive successful admission and
+     * retirement but not the next OPEN, even on the same parent. */
+    reset(&c);assert(ws63_native_channel_open(&c,1,&wire,&parent)==AUDIO_OK);
+    start_result=AUDIO_E_STALE;precheck_mapping_change=2;
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && !c.first_failed_start.checks &&
+        c.first_failed_start.prechecked && c.first_failed_start.precheck_reason==WS63_REFERENCE_FIRST_MAP);
+    start_result=AUDIO_OK;precheck_mapping_change=0;valid_frame=1;
+    assert(ws63_native_channel_poll(&c)==AUDIO_OK && c.owned && c.first_failed_start.attempt==1);
+    assert(ws63_native_channel_close(&c,1,0x16,1)==AUDIO_OK);
+    assert(ws63_native_channel_poll(&c)==AUDIO_E_BUSY && stops==1);
+    live=0;
+    assert(ws63_native_channel_poll(&c)==AUDIO_OK && c.first_failed_start.attempt==1 && !c.owned);
+    assert(ws63_native_channel_open(&c,2,&wire,&parent)==AUDIO_OK && !c.first_failed_start.attempt);
+}
+#endif
 int main(void)
 {
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    vendor_first_start();
+#endif
 #ifdef WS63_AUDIO_IOB_UPDATE_EMPTY
     initial_plan_history();
 #endif

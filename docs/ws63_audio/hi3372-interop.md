@@ -2335,3 +2335,23 @@ ELF dacae403…，签名 bdc600c3…，SDK 构建成功。工具 README 的 chec
 用实际 owner 与模拟原厂调用跑 22 个路径、两种配置各 8 个成员场景，见
 `path-tests.log`、`path-tests/*.json`。7 项解码测试通过，v1 旧记录结论不变。
 这些测试未触及实板。特别是 down-after-rx 场景，RX 单项结算，整轮仍拒绝退休。
+
+**309 最后一次预检。** 同一 Host 建撤轮次的 `retained-dwarf.txt` 核对 r3 ELF
+450f123c… 中的通道地址及各对象偏移。初次入口错找本轮的烧录记录，尚未访问设备。
+`read-retained-source.sh` 改按原部署核对身份。未复位或停核，连续两次 AP1 各读
+448 B，逐字节相同。原生 B2 的偏移 6..9 为 48 c6 00 00，instant=50760。
+`retained-failure.json` 的四项关联成立，最后一次预检序号 139，父 remote_tick=50800。
+30 位向前差为 0x3fffffd8，超过 8000，audio_radio_project 返回 AUDIO_E_ARGUMENT。
+这表示父采样已经晚 40 tick（5 ms），不能据此推算实际 Host 等待或上一次发布余量。
+计划仍保留前一次序号 138，而 build 已被新一轮构造初始化，当前无安装、排程或密钥消费。
+三次预检和四次图复核不足以分辨首次为何退回。失败证据目录 `evidence.sha256`
+共 204 项，清单 SHA-256 为 497ff981a29714640a9948ee74ad6aecab3ef12059acb8c70cf27018d8e1e439。
+
+**309 首次返回观测。** 仅 vendor 安装构建，每通道至多 64 B，新代次清除。
+只在 start_into 首次非成功时留存，既有任务退出位置输出 QUERY_VENDOR_FIRST_START
+和 QUERY_VENDOR_FIRST_GUARD。父采样差与发布锁存的 lead 分开。保留原有时钟、
+父图、81/9 tick 门槛、资源与安全检查。无新增活动流输出。见
+`hi3372-host-path-guard-20261213/{build-309.sh,host-tests.log,retained-tests.log}`。
+主机 clang ASan/UBSan（detect_leaks=0）1767 项及 3 项留存解码测试通过，
+r3 空 ISO 联合结果重放逐字节不变。r5 ELF 8e2996f1…，签名 33dfb610…，
+FWPKG 20044a7b…。SDK 构建通过，不将模型中注入的前两次 LEAD 拒绝当作实板结论。

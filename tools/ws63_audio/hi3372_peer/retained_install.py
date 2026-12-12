@@ -1,4 +1,4 @@
-"""Offline AP1 supplement for the initial 309 r3 OPEN. Never writes devices or UART."""
+"""Offline AP1 supplement for the 309 r3 OPEN and subsequent failed preflight. Never writes devices or UART."""
 import argparse
 import hashlib
 import json
@@ -17,14 +17,18 @@ RANGES = dict(owner=(0xa189c0,32),config=(0xa18b50,120),build=(0xa18d30,92),
               preflight=(0xa18d98,40),phy=(0xa25910,144))
 
 
-def retained(directory):
+FAILED_RANGES = dict((name, span) for name, span in RANGES.items() if name != 'phy')
+FAILED_RANGES.update(reference=(0xa18aa8,40),plan_time=(0xa18bc8,48),retry=(0xa18dc0,76))
+
+
+def retained(directory,ranges=RANGES):
     commands = (directory/'readback.cfg').read_text().splitlines()
     log = (directory/'openocd.log').read_text().splitlines()
     if ('adapter serial 23121309' not in commands or 'set WS63_FLASH 0' not in commands or
             'READBACK_FAILED=1' in log or any(log.count('CODE_'+mark+'=running')!=1 for mark in ('BEGIN','END'))):
         raise ValueError('not a running 309 AP1 read')
     out = {}
-    for name,(address,size) in RANGES.items():
+    for name,(address,size) in ranges.items():
         pattern = rf'ws63_ap1_dump \{{[^}}]*/{directory.name}/{name}\.bin\}} {address:#x} {size:#x}'
         data = (directory/(name+'.bin')).read_bytes()
         if sum(bool(re.fullmatch(pattern,c)) for c in commands)!=1 or len(data)!=size:
@@ -132,11 +136,68 @@ def verify(trial,elf):
                 original_uart_verdict=base['outcome'], scope='r3 empty ISO OPEN and retirement only, no RF or PCM')
 
 
+def projection(instant, remote):
+    if not (0 <= instant < (1 << 30) and 0 <= remote < (1 << 30)):
+        raise ValueError("invalid coarse time")
+    ahead = (instant - remote) & 0x3fffffff
+    delta = ahead if ahead < (1 << 29) else ahead - (1 << 30)
+    return dict(instant=instant, remote=remote, forward_ticks=ahead, signed_ticks=delta,
+                within_project_range=0 < ahead <= 8000)
+
+
+def failed_preflight(trial,elf):
+    # The second trial retained the r3 image, so the actual readback is in its predecessor.
+    plan = json.loads((trial/'plan.json').read_text())
+    if (plan.get('ws63_trial') != 'hi3372-native-install-309-20261213' or
+            not plan.get('host_paths') or plan['ws63_elf'] != ELF or
+            hashlib.sha256(elf.read_bytes()).hexdigest() != ELF):
+        raise ValueError('not the r3 Host paths trial')
+    ident = verified_announcer(trial.parent/plan['ws63_trial'])
+    meta = json.loads((trial/'observe/result.json').read_text())
+    if (not ident.items() <= meta.items() or
+            (ident['image'],ident['package_sha256']) != FANGGE_VENDOR_INSTALL_PAIR):
+        raise ValueError('r3 readback mismatch')
+    raw = retained(trial/'retained-first', FAILED_RANGES)
+    if raw != retained(trial/'retained-second', FAILED_RANGES):
+        raise ValueError('failed OPEN operands changed')
+    base = review(trial)
+    opened = base['open']
+    ingress = opened['vendor_ingress']
+    b2, = [bytes.fromhex(row['pdu']) for row in ingress['records'] if row['opcode']=='00b2']
+    if len(b2)!=36 or b2[:3]!=bytes.fromhex('b20021'):
+        raise ValueError('missing long B2')
+    ref = fields(raw['reference'],0,'5I2HB7xQ','generation sequence remote local interval fine event role observed')
+    pre = fields(raw['preflight'],0,'QQQIIb','entered observed sampled checks reference result')
+    old = fields(raw['plan_time'],0,'II','generation reference')
+    owner = fields(raw['owner'],8,'IIIHH','generation epoch crypto acb handle')
+    times = projection(int.from_bytes(b2[6:10],'little'),ref['remote'])
+    uart = (trial/'observe/23121309.uart.bin').read_bytes()[meta['reset_boundary']['offset']:]
+    line, = (line for line in uart.splitlines() if line.startswith(b'[AUDIOPCM] OPEN_PREFLIGHT '))
+    row = {k.decode():v.decode() for k,v in re.findall(rb'(\w+)=([^\s]+)',line)}
+    proposal, = ws63_events(uart,'QUERY_VENDOR_PLAN')
+    checks = dict(
+        same_parent=base['protected'] and ingress['complete'] and opened['host_paths']['same_member'] and
+            ref['generation']==owner['generation']==old['generation'] and owner['crypto']==owner['epoch'] and
+            matches(proposal,generation=owner['generation'],epoch=owner['epoch'],acb=owner['acb'],
+                    instant=times['instant'],pid=f"{int.from_bytes(raw['config'][4:8],'little'):06x}",irq=0),
+        last_preflight=matches(row,generation=owner['generation'],epoch=owner['epoch'],entered_us=pre['entered'],
+            observed_us=ref['observed'],sampled_us=pre['sampled'],checks=pre['checks'],reference=ref['sequence'],
+            result=-1,irq=0) and ref['role']==1 and ref['sequence']==pre['reference'] and
+            ref['observed']==pre['observed'] and pre['result']==-1 and pre['checks']>1,
+        past_instant=times['signed_ticks']<0 and not times['within_project_range'],
+        no_publication=raw['build']==bytes(12)+bytes.fromhex('ffffffff0000ffff')+bytes(72) and
+            not any(raw['retry']) and not opened['ws63_ready'])
+    return dict(scope='last preflight only, no first rejection or retirement inferred', confirmed=False,
+                original_outcome=base['outcome'], verified_last_failure=all(checks.values()), checks=checks,
+                reference=ref, previous_plan=old, last_preflight=pre, projection=times)
+
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trial',type=Path)
     parser.add_argument('elf',type=Path)
+    parser.add_argument('--failed-preflight',action='store_true')
     args=parser.parse_args()
-    result=verify(args.trial,args.elf)
+    result=(failed_preflight if args.failed_preflight else verify)(args.trial,args.elf)
     print(json.dumps(result,indent=2))
     raise SystemExit(0 if result['confirmed'] else 1)

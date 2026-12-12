@@ -19,6 +19,22 @@ typedef struct {
     uint32_t checks,reference;
     audio_result result;
 } ws63_channel_preflight;
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+/* First unsuccessful start_into return, before a later poll can replace build.
+ * The channel owns the immutable wire and parent/operation identity. No timer
+ * read or observation of hardware is performed by this snapshot. */
+typedef struct {
+    uint64_t sampled_us;
+    uint32_t attempt,reference,remote_tick,current_reference;
+    uint32_t checks,anchor,clock,lead;
+    int native_status;
+    audio_result result,admission;
+    uint16_t handle;
+    uint8_t prechecked,precheck_reason,stage,reason,published;
+    uint8_t installed,scheduled,retained,crypto_consumed;
+} ws63_open_first_attempt;
+_Static_assert(sizeof(ws63_open_first_attempt)<=64,"bounded initial OPEN evidence");
+#endif
 /* First safely retired pre-publication CLOCK timeout, plus bounded aggregate.
  * No raw hardware result/physical clock failure is inferred from this record. */
 typedef struct {
@@ -62,6 +78,9 @@ typedef struct {
     ws63_channel_clock_retry clock_retry;
     uint32_t reference_retries;
     ws63_iob_reference_precheck first_reference_retry;
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+    ws63_open_first_attempt first_failed_start;
+#endif
 } ws63_native_channel;
 
 /* Copy negotiated inputs and reserve this owner; no native construction yet.

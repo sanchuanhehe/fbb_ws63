@@ -875,3 +875,8 @@ python3 "$p/compare_native_parent.py" TRIAL
 操作内偏移 47 的 0 表示未观测，1 表示撤销回调时成员仍匹配，2 为不能确认匹配，
 3 为回调时匹配、处理时同一成员 DOWN 且行已清，按命令、原始完成和回调仅结算本方向。
 若撤 RX 后已 DOWN，撤 TX 未提交时整轮不得判清退成功。任何版本的路径确认均不证明 PCM 交付。
+
+针对 r3 留存的最后一次失败，在本地执行
+`PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/retained_install.py TRIAL R3_ELF --failed-preflight`。
+只读原始 UART、r3 原回执、两次 AP1 状态及方格快照。仅当 verified_last_failure 为 true
+才可采信最后的参考与过期判定。整轮未通过，始终退出 1，不能用最后结果推定首次返回值。

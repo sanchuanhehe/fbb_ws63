@@ -938,6 +938,25 @@ static __attribute__((noinline)) void radio_report_if_quiet(void)
         channel.generation,channel.rx_sync_dropped,channel.rx_resyncs,channel.radio_lost,osal_in_interrupt());
     rx_identity_report(); /* only this actual media-quiet boundary */
 }
+#ifdef WS63_AUDIO_VENDOR_INSTALL
+static __attribute__((noinline)) void first_start_report(void)
+{
+    const ws63_native_channel *c=&channel.native;
+    const ws63_open_first_attempt *a=&c->first_failed_start;
+    if(!a->attempt)return;
+    /* Coarse deltas below use parent samples, not the live radio clock.
+     * Only a publication LEAD check carries the actual latch and margin. */
+    osal_printk("[AUDIOCTRL] QUERY_VENDOR_FIRST_START version=1 generation=%u epoch=%u attempt=%u sampled_us=%llu instant=%u ref=%u remote=%u delta=%u result=%d prechecked=%u pre_reason=%u last_ref=%u last_remote=%u last_delta=%u irq=%d\r\n",
+        c->generation,c->epoch,a->attempt,(unsigned long long)a->sampled_us,c->wire.instant,a->reference,
+        a->remote_tick,(c->wire.instant-a->remote_tick)&AUDIO_RADIO_MASK,a->result,a->prechecked,
+        a->precheck_reason,c->parent.reference.sequence,c->parent.reference.remote_tick,
+        (c->wire.instant-c->parent.reference.remote_tick)&AUDIO_RADIO_MASK,osal_in_interrupt());
+    osal_printk("[AUDIOCTRL] QUERY_VENDOR_FIRST_GUARD version=1 generation=%u epoch=%u attempt=%u checks=%u stage=%u reason=%u published=%u current_ref=%u anchor=%u clock=%u lead=%u native_status=%d admission=%d handle=%u installed=%u scheduled=%u retained=%u crypto_consumed=%u irq=%d\r\n",
+        c->generation,c->epoch,a->attempt,a->checks,a->stage,a->reason,a->published,a->current_reference,
+        a->anchor,a->clock,a->lead,a->native_status,a->admission,a->handle,a->installed,a->scheduled,
+        a->retained,a->crypto_consumed,osal_in_interrupt());
+}
+#endif
 #if defined(WS63_AUDIO_PCM_PSK4M) || defined(WS63_AUDIO_VENDOR_INSTALL)
 static __attribute__((noinline)) void phy_report_once(void)
 {
@@ -956,6 +975,7 @@ static __attribute__((noinline)) void phy_report_once(void)
         phy.bandwidth_tx,phy.bandwidth_rx,phy.sed92,phy.sed126,phy.sed154,phy.sed168,
         phy.sync[0],phy.sync[1],phy.sync[2],phy.sync[3],phy.handle,osal_in_interrupt());
 #ifdef WS63_AUDIO_VENDOR_INSTALL
+    first_start_report();
     osal_printk("[AUDIOCTRL] QUERY_VENDOR_CHILD version=1 generation=%u epoch=%u handle=%u phy_result=%d pid=%06x expected_crc=%06x sed_crc=%06x installed=%u scheduled=%u irq=0\r\n",
         generation,epoch,b->handle,phr,channel.native.plan.config.shared_pid,
         channel.native.plan.config.shared_crc24,phy.vendor_crc,b->installed,b->scheduler_called);
