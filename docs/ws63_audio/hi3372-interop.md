@@ -3867,3 +3867,25 @@ python3 -B -m unittest discover -s "$p" -p 'test_*.py'
 全局 credit、TX 退休和有效消费分别验收。当前 passive_transition 仍锁定早先
 PARKED，E310 的本次登录及动态范围须另核实。采集失败、未知 MIC 和未验证的
 封装责任不替代端点结论。B4、标准建链与长期目标维持原边界。
+
+### 2026-12-13 START 一次独立双端窗口，部署前冻结
+
+源身份 333e87ada / ddcca71ed，准备与观测以 35d4e6cd8 为基准。目录
+artifacts/ws63-audio/hi3372-start-window-20261213/。plan.json 的 SHA-256 为
+bff19936b03e5fd39dc4b73f6f94f7c8a1f947c4122a058ef75d348c49b7229f，
+部署前 140 项 deploy.sha256 的摘要为
+88f5b61562450f431a5b17827ded5c0428174a17e2a2a22654e3d3f44f3a3e3c。
+
+* 实板已核对。方格原应用与 BT 的 code info 一致，preflight3372 中 35 个
+  对象和 RETIRE 末态逐字节相同。断链，成员 UP/DOWN 各一次，路径无 pending，
+  未起流，仍有一组。采后 allrunning=1。309 在线 AP1 读 1646592 B 与 RETIRE
+  一致，前后运行。只允许原厂整芯片复位隔离旧代次，不复用组或回填正常清退。
+* 方格先验扩展及完整前像，安装后整区比较，再核对 ACPU/BT 及无连接首启的
+  31 个零态对象。309 在此后才允许安装，整区及填充均须核对。见
+  verify-3372.sh、verify-309.sh、install-3372.sh、verify-start-install.sh、
+  install-309.sh。安装脚本含复位与烧录，不可作为离线重放入口。
+* 方格 G、309 T，320 B/10 ms，名义源 3 s，观察 30 s。唯一新变量是配对的
+  START 响应及处置。1 轮，不追加重试或活动期停点，失败保留。按前一节逐项
+  验收，尤其检查首次及可选新请求的原始回执与同成员身份。仅正常 STOP、
+  RELEASE、真实撤路与移组、池及额度归还可以满足正常清退。E310 没有当前镜像
+  的已认证采集入口，独立 RF 本轮未安排。未改接线。
