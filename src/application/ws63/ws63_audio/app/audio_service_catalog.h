@@ -16,6 +16,11 @@ audio_result audio_service_catalog_peer(uint16_t lcid);
  * Only the current owner's non-overlapping 0605 range may supply handles. */
 audio_result audio_service_catalog_peer_control(uint16_t lcid,uint32_t generation,
     uint16_t media_first,uint16_t media_last);
+/* A typed control range is available only after both member discoveries.
+ * No second primary query, no inference from the order of peer handles. */
+typedef struct { uint16_t first,last,method,event; } audio_service_control_handles;
+audio_result audio_service_catalog_peer_handles(uint16_t lcid,uint32_t generation,
+    audio_service_control_handles *out);
 audio_result audio_service_catalog_methods(uint16_t *local,uint16_t *peer);
 audio_result audio_service_catalog_local_method(uint16_t lcid,uint32_t generation,uint16_t *method);
 audio_result audio_service_catalog_events(uint16_t *local,uint16_t *peer);

@@ -596,7 +596,10 @@ endif()
 endforeach()
 target_compile_definitions(test_service_peer_source PRIVATE WS63_AUDIO_QUERY_PEER_SOURCE=1)
 target_compile_definitions(test_service_peer_control PRIVATE WS63_AUDIO_QUERY_PEER_SOURCE=1 WS63_AUDIO_QUERY_PEER_CONTROL=1)
-foreach(control_case verified missing duplicate overlap bad-method aliased timeout late)
+foreach(control_case verified invalid missing duplicate overlap bad-method aliased timeout late
+        sink-alias-method sink-alias-event sink-alias-source sink-range sink-unreadable sink-missing sink-duplicate
+        sink-complete-twice sink-group sink-source sink-media sink-configured sink-short sink-long
+        sink-timeout sink-error sink-read-twice sink-late)
     add_test(NAME service_peer_control_${control_case} COMMAND test_service_peer_control peer-source-${control_case})
 endforeach()
 foreach(source_case verified invalid timeout)

@@ -174,6 +174,21 @@ audio_result __attribute__((noinline)) audio_service_catalog_peer_control(uint16
     return audio_service_catalog_peer(lcid);
 }
 
+audio_result audio_service_catalog_peer_handles(uint16_t lcid,uint32_t generation,
+    audio_service_control_handles *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt() || catalog.task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();
+    audio_result result=AUDIO_OK;
+    if(!catalog.active || catalog.lcid!=lcid || catalog.generation!=generation)result=AUDIO_E_STALE;
+    else if(catalog.wrong)result=AUDIO_E_DATA;
+    else if(catalog.phase!=3)result=AUDIO_E_STATE;
+    else *out=(audio_service_control_handles){catalog.first,catalog.last,catalog.method,catalog.event};
+    osal_irq_restore(key);
+    return result;
+}
+
 void ws63_native_ssap_observe(uint16_t lcid,const uint8_t *p,uint16_t n)
 {
     static unsigned captured;

@@ -66,6 +66,13 @@ uint8_t audio_service_properties_peer_media(void);
 audio_result audio_service_properties_query_peer_source(uint8_t client,uint16_t conn,
     uint32_t generation,uint64_t now_ms,uint8_t *media);
 #endif
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+/* Only the verified sink identity. Does not imply full 0606 capabilities,
+ * successful configuration or a media path. Media is a distinct 106f value. */
+typedef struct { uint16_t handle;uint8_t group,ap; } audio_service_sink_identity;
+audio_result audio_service_properties_peer_sink(uint16_t lcid,uint32_t generation,uint8_t media,
+    audio_service_sink_identity *out);
+#endif
 audio_result audio_service_properties_check_ap(uint8_t client,uint16_t conn,uint8_t ap,
     const uint8_t *expected,size_t length,unsigned step);
 #endif

@@ -2,6 +2,7 @@
 #include "audio_service_properties.h"
 #ifdef WS63_AUDIO_QUERY_PEER_CONTROL
 #include "audio_service_catalog.h"
+#include "audio_service_peer.h"
 #endif
 #include "audio_service_wire.h"
 #include "ws63_native_service.h"
@@ -66,12 +67,19 @@ static sle_uuid_t uuid(uint16_t value) { sle_uuid_t u;uuid_setu2(&u,value);retur
 static uint16_t number(const sle_uuid_t *u)
 { return u->len==2?(uint16_t)(u->uuid[14]|((uint16_t)u->uuid[15]<<8)):0; }
 #ifdef WS63_AUDIO_QUERY_PEER_SOURCE
-enum { SOURCE_NONE,SOURCE_PRIMARY,SOURCE_PROPERTY,SOURCE_READ,SOURCE_DONE };
+enum { SOURCE_NONE,SOURCE_PRIMARY,SOURCE_PROPERTY,SOURCE_READ,SOURCE_DONE,
+       SINK_PROPERTY,SINK_READ };
 static struct {
     uint64_t deadline;
     uint16_t first,last,handle;
     uint8_t phase,finished,media;
     audio_result fault;
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+    audio_service_control_handles control;
+    audio_service_sink_identity sink;
+    uint16_t source_ap_handle;
+    uint8_t sink_value[4];
+#endif
 } peer_source;
 static int source_uuid(const sle_uuid_t *u,uint16_t want)
 {
@@ -273,6 +281,24 @@ audio_result audio_service_properties_bind(uint16_t conn,uint16_t lcid,uint32_t 
 static int current(uint16_t conn)
 { return properties.active && properties.connected && conn==properties.conn; }
 #ifdef WS63_AUDIO_QUERY_PEER_SOURCE
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+audio_result audio_service_properties_peer_sink(uint16_t lcid,uint32_t generation,uint8_t media,
+    audio_service_sink_identity *out)
+{
+    if(!out || !media)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt() || osal_get_current_tid()!=properties.task)return AUDIO_E_CONTEXT;
+    unsigned key=osal_irq_lock();
+    audio_result r=AUDIO_OK;
+    if(!properties.active || !properties.connected || !properties.bound || properties.lcid!=lcid ||
+       properties.generation!=generation)r=AUDIO_E_STALE;
+    else if(peer_source.fault)r=peer_source.fault;
+    else if(peer_source.phase!=SOURCE_DONE || !peer_source.sink.ap)r=AUDIO_E_STATE;
+    else if(media!=peer_source.media)r=AUDIO_E_DATA;
+    else *out=peer_source.sink;
+    osal_irq_restore(key);
+    return r;
+}
+#endif
 audio_result __attribute__((noinline)) audio_service_properties_query_peer_source(uint8_t client,uint16_t conn,
     uint32_t generation,uint64_t now_ms,uint8_t *media)
 {
@@ -284,16 +310,20 @@ audio_result __attribute__((noinline)) audio_service_properties_query_peer_sourc
     uint8_t issue=SOURCE_NONE;
     uint16_t first=0,last=0;
 #ifdef WS63_AUDIO_QUERY_PEER_CONTROL
-    /* The peer observes the 106f read as its signal to configure our sink.
-     * Resolve 0605 on the same binding BEFORE issuing that read. No second
-     * primary query, no parallel native request, no new deadline. */
+    /* The peer observes 106f as its signal to configure our sink. Resolve
+     * 0605 method/event, then its readable 1016 before sending that read.
+     * One primary query, one outstanding request and one absolute deadline. */
     if(current(conn) && properties.generation==generation && properties.bound && !peer_source.fault &&
-       peer_source.phase==SOURCE_PROPERTY && peer_source.finished && peer_source.handle &&
-       now_ms<peer_source.deadline) {
+       peer_source.finished && peer_source.handle && now_ms<peer_source.deadline &&
+       (peer_source.phase==SOURCE_PROPERTY || peer_source.phase==SINK_PROPERTY ||
+        peer_source.phase==SINK_READ || peer_source.phase==SOURCE_READ)) {
         uint16_t lcid=properties.lcid;
+        uint8_t phase=peer_source.phase;
+        audio_service_control_handles control;
         first=peer_source.first;last=peer_source.last;
         osal_irq_restore(key);
-        result=audio_service_catalog_peer_control(lcid,generation,first,last);
+        result=phase==SOURCE_PROPERTY?audio_service_catalog_peer_control(lcid,generation,first,last):AUDIO_OK;
+        if(result==AUDIO_OK)result=audio_service_catalog_peer_handles(lcid,generation,&control);
         key=osal_irq_lock();
         if(!current(conn) || properties.generation!=generation || properties.lcid!=lcid || !properties.bound) {
             osal_irq_restore(key);return AUDIO_E_STALE;
@@ -302,6 +332,7 @@ audio_result __attribute__((noinline)) audio_service_properties_query_peer_sourc
             if(result!=AUDIO_E_BUSY)peer_source.fault=result;
             osal_irq_restore(key);return result;
         }
+        peer_source.control=control;
     }
 #endif
     if(!current(conn) || properties.generation!=generation || !properties.bound)result=AUDIO_E_STALE;
@@ -317,6 +348,23 @@ audio_result __attribute__((noinline)) audio_service_properties_query_peer_sourc
         if(peer_source.phase==SOURCE_PRIMARY && peer_source.first) {
             issue=SOURCE_PROPERTY;first=peer_source.first;last=peer_source.last;
         } else if(peer_source.phase==SOURCE_PROPERTY && peer_source.handle) {
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+            issue=SINK_PROPERTY;first=peer_source.control.first;last=peer_source.control.last;
+        } else if(peer_source.phase==SINK_PROPERTY && peer_source.sink.handle) {
+            issue=SINK_READ;first=peer_source.sink.handle;last=0;
+        } else if(peer_source.phase==SINK_READ) {
+            /* FangGe's unconfigured AP2 uses table-2 group 2, AP 2. This
+             * profile is narrower than generic AP discovery. Neither ID
+             * denotes the 106f media instance or an IOB group. */
+            audio_as_peer_ap ap;
+            if(audio_as_peer_decode_ap(peer_source.sink_value,sizeof(peer_source.sink_value),&ap)!=AUDIO_OK ||
+               ap.group!=2 || ap.id!=2 || ap.content_length) {
+                peer_source.fault=AUDIO_E_DATA;
+                osal_irq_restore(key);return AUDIO_E_DATA;
+            }
+            peer_source.sink.group=ap.group;peer_source.sink.ap=ap.id;
+            last=0;
+#endif
             issue=SOURCE_READ;first=peer_source.handle;
         } else if(peer_source.phase==SOURCE_READ && peer_source.media) {
             peer_source.phase=SOURCE_DONE;
@@ -331,7 +379,11 @@ audio_result __attribute__((noinline)) audio_service_properties_query_peer_sourc
     osal_irq_restore(key);
     if(!issue)return result;
     errcode_t rc;
-    if(issue==SOURCE_READ)rc=ssapc_read_req(client,conn,first,SSAP_PROPERTY_TYPE_VALUE);
+    int read_value=issue==SOURCE_READ;
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+    read_value=read_value || issue==SINK_READ;
+#endif
+    if(read_value)rc=ssapc_read_req(client,conn,first,SSAP_PROPERTY_TYPE_VALUE);
     else {
         ssapc_find_structure_param_t find={
             .type=issue==SOURCE_PRIMARY?SSAP_FIND_TYPE_PRIMARY_SERVICE:SSAP_FIND_TYPE_PROPERTY,
@@ -379,6 +431,21 @@ void audio_service_properties_found(uint8_t client,uint16_t conn,ssapc_find_prop
             peer_source.fault=AUDIO_E_DATA;
         else peer_source.handle=p->handle;
     }
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+    if(client==0 && current(conn) && !peer_source.fault && p &&
+       (source_uuid(&p->uuid,0x1016) || source_uuid(&p->uuid,0x1015))) {
+        const audio_service_control_handles *control=&peer_source.control;
+        int sink=number(&p->uuid)==0x1016;
+        if(peer_source.phase!=SINK_PROPERTY || peer_source.finished || status ||
+           p->handle<=control->first || p->handle>control->last ||
+           p->handle==control->method || p->handle==control->event ||
+           p->handle==peer_source.source_ap_handle || p->handle==peer_source.sink.handle ||
+           (sink && (peer_source.sink.handle || !(p->operate_indication&SSAP_OPERATE_INDICATION_BIT_READ))) ||
+           (!sink && peer_source.source_ap_handle))peer_source.fault=AUDIO_E_DATA;
+        else if(sink)peer_source.sink.handle=p->handle;
+        else peer_source.source_ap_handle=p->handle;
+    }
+#endif
     osal_irq_restore(key);
     return;
 #endif
@@ -400,9 +467,13 @@ void audio_service_properties_discovered(uint8_t client,uint16_t conn,ssapc_find
 {
 #ifdef WS63_AUDIO_QUERY_PEER_SOURCE
     unsigned key=osal_irq_lock();
+    int property=peer_source.phase==SOURCE_PROPERTY;
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+    property=property || peer_source.phase==SINK_PROPERTY;
+#endif
     if(client==0 && current(conn) && p &&
        ((peer_source.phase==SOURCE_PRIMARY && p->type==SSAP_FIND_TYPE_PRIMARY_SERVICE) ||
-        (peer_source.phase==SOURCE_PROPERTY && p->type==SSAP_FIND_TYPE_PROPERTY))) {
+        (property && p->type==SSAP_FIND_TYPE_PROPERTY))) {
         if(peer_source.finished || !source_end(status))peer_source.fault=AUDIO_E_DATA;
         peer_source.finished=1;
     }
@@ -425,6 +496,16 @@ void audio_service_properties_read(uint8_t client,uint16_t conn,ssapc_handle_val
 {
 #ifdef WS63_AUDIO_QUERY_PEER_SOURCE
     unsigned key=osal_irq_lock();
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+    /* The SDK reserves read_data.handle/type. Serial requests, connection
+     * retirement and the active phase own this bounded callback copy. */
+    if(client==0 && current(conn) && !peer_source.fault && peer_source.phase==SINK_READ) {
+        if(peer_source.finished || status || !p || !p->data || p->data_len!=sizeof(peer_source.sink_value))
+            peer_source.fault=AUDIO_E_DATA;
+        else memcpy(peer_source.sink_value,p->data,sizeof(peer_source.sink_value));
+        peer_source.finished=1;
+    }
+#endif
     if(client==0 && current(conn) && peer_source.phase==SOURCE_READ) {
         if(peer_source.finished || status || !p || p->data_len!=1 || !p->data || !p->data[0])
             peer_source.fault=AUDIO_E_DATA;

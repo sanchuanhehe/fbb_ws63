@@ -10299,3 +10299,7 @@ Normal periodic BODY retirement output pacing
   核对最终 ELF 中从对端音源查询到控制目录解析、从控制任务到远端音源绑定、
   从该绑定到 SSAP 事件注册的调用。链路关联、对端响应和 PCM 交付仍需实板核实。
   本地主机测试可运行 PYTHONPATH=tools/ws63_audio python3 -m unittest test_device_server_evidence。
+  启用反向控制还要求同一 0605 范围中可读的 1016。PEER_SOURCE_REQUEST
+  的阶段顺序为 1、2、5、6、3，新增 5 是 0605 属性发现，6 是音宿 AP 读。
+  PEER_SINK_VERIFIED 必须与 PEER_CONTROL_BOUND 及 PEER_SOURCE_VERIFIED
+  同代。仅本次方格对照接受未配置的组 2、AP2。不能将该记录当作 START 完成。

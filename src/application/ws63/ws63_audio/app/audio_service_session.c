@@ -310,12 +310,18 @@ static struct {
     uint32_t selection_revision;
     audio_as_peer_selection selection;
     audio_pcm_format selected_format;
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+    audio_service_sink_identity sink;
+#endif
 } peer;
 /* Logical index0 is the remote source (our RX), index1 the remote sink (TX).
  * Local registered AP1/AP2 remain independent of these discovered identifiers.
  * A table26 attribute-group ID is NOT an ISO QoS set/group identifier. */
 static uint8_t peer_ap(unsigned index)
 {
+#ifdef WS63_AUDIO_QUERY_PEER_CONTROL
+    if(index==1 && !peer.selection_revision)return peer.sink.ap;
+#endif
     if(!peer.selection_revision)return (uint8_t)(index+1u);
     return index?peer.selection.transmit.ap:peer.selection.receive.ap;
 }
@@ -472,7 +478,9 @@ audio_result audio_service_session_bind_remote_source(uint16_t lcid,uint32_t gen
     if(audio_ws63_pcm_configuration(&owner.ap[0])!=AUDIO_OK)return AUDIO_E_UNSUPPORTED;
 #ifdef WS63_AUDIO_QUERY_PEER_CONTROL
     uint16_t local,remote,local_event,remote_event;
-    audio_result r=audio_service_catalog_methods(&local,&remote);
+    audio_service_sink_identity sink;
+    audio_result r=audio_service_properties_peer_sink(lcid,generation,media,&sink);
+    if(r==AUDIO_OK)r=audio_service_catalog_methods(&local,&remote);
     if(r==AUDIO_OK)r=audio_service_catalog_events(&local_event,&remote_event);
     if(r!=AUDIO_OK)return r;
     if(local!=owner.method || !remote || !remote_event || remote==remote_event)return AUDIO_E_DATA;
@@ -485,7 +493,9 @@ audio_result audio_service_session_bind_remote_source(uint16_t lcid,uint32_t gen
         owner.peer_media=0;owner.configure=NULL;
         return r;
     }
-    peer.peer_method=remote;peer.local_event=local_event;peer.peer_event=remote_event;
+    peer.sink=sink;peer.peer_method=remote;peer.local_event=local_event;peer.peer_event=remote_event;
+    osal_printk("[AUDIOCTRL] PEER_SINK_VERIFIED generation=%u lcid=%u handle=%u group=%u ap=%u irq=0\r\n",
+        generation,lcid,sink.handle,sink.group,sink.ap);
     osal_printk("[AUDIOCTRL] PEER_CONTROL_BOUND generation=%u lcid=%u method=%u event=%u irq=0\r\n",
         generation,lcid,remote,remote_event);
     return AUDIO_OK;
