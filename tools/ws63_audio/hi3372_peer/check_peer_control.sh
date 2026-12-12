@@ -13,7 +13,8 @@ flags=(-std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined
 export ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}
 "${CC:-clang}" "${flags[@]}" "$p/test_peer_source_identity.c" -o "$out/source"
 "$out/source"
-flags+=(-DHI3372_PEER_CONTROL "$w/core/audio_service_wire.c" "$w/core/audio_pcm.c")
+flags+=(-DHI3372_PEER_CONTROL "$w/core/audio_service_wire.c" "$w/core/audio_pcm.c"
+    "$w/core/audio_service_peer.c" "$w/core/audio_service_config.c")
 "${CC:-clang}" "${flags[@]}" "$p/test_peer_source_identity.c" -o "$out/control"
 "$out/control"
 "${CC:-clang}" "${flags[@]}" -DHI3372_DISCOVER_SERVICES "$p/test_peer_services.c" \
@@ -23,3 +24,8 @@ for scenario in {a..n}; do
     test "$(wc -c < "$out/$scenario.bin")" -eq 144
 done
 echo '14 CM scenarios passed'
+"${CC:-clang}" "${flags[@]}" -DHI3372_CONFIGURE_SINK -DHI3372_NATIVE_ISO_GROUP \
+    -DHI3372_NATIVE_CONTROLLER_GROUP -DHI3372_NATIVE_OPEN_CONTROL -DHI3372_NATIVE_HOST_SDU \
+    "$p/test_peer_configure.c" "$w/core/audio_service_owner.c" -o "$out/ap"
+"$out/ap"
+echo '10 configured AP and path scenarios passed'

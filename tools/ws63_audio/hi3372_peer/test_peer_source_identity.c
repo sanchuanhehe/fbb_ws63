@@ -5,13 +5,15 @@
 #include <string.h>
 #include "peer_source_identity.c"
 
-enum { SERVER=5, MEDIA=8, NAME=10, INSTANCE=15, SERVICE=24, METHOD=29, EVENT=33, CONN=0, GEN=9 };
+enum { SERVER=5, MEDIA=8, NAME=10, INSTANCE=15, SERVICE=24, AP1=26, AP2=28,
+       METHOD=29, EVENT=33, CONN=0, GEN=9 };
 static const native_server_callbacks *identity;
 static unsigned locks,servers,started,removed;
 static uint16_t waiting;
 _Static_assert(sizeof(state)==92,"preserve 0614 snapshot");
 #ifdef HI3372_PEER_CONTROL
-enum scenario { OK, REJECT_MEDIA, REGISTER, ADD, METHOD_ADD, METHOD_ALIAS, EVENT_ADD,
+#include "audio_service_config.h"
+enum scenario { OK, REJECT_MEDIA, REGISTER, ADD, AP_FAILED, AP_ALIAS, METHOD_ADD, METHOD_ALIAS, EVENT_ADD,
     BAD_RANGE, ROUTE, START, TIMEOUT, WRONG_START, FAILED_START, DUPLICATE, LAST };
 static enum scenario scenario;
 static const native_server_callbacks *management;
@@ -23,6 +25,7 @@ static errcode_t enqueue;
 static uint8_t last[6];
 static uint16_t last_length,last_request;
 _Static_assert(sizeof(control)==100,"native control record");
+_Static_assert(sizeof(ap_read)==340,"AP read snapshot");
 int osal_in_interrupt(void) { return interrupt; }
 bool hi3372_control_authorized_locked(uint32_t generation,uint16_t conn)
 {
@@ -77,7 +80,7 @@ errcode_t ssaps_register_multi_callbacks(uint8_t server,sle_uuid_t *uuid,const n
         return 0;
     }
 #ifdef HI3372_PEER_CONTROL
-    assert(identity && uuid_is(uuid,0x0605) && !management && state.phase==SOURCE_STARTED);
+    assert(identity && uuid_is(uuid,0x0605) && !management && callbacks->read && state.phase==SOURCE_STARTED);
     management=callbacks;
     return scenario==REGISTER?1:0;
 #else
@@ -102,7 +105,22 @@ errcode_t ssaps_add_service_sync(uint8_t server,sle_uuid_t *uuid,bool primary,ui
 }
 errcode_t ssaps_add_property_sync(uint8_t server,uint16_t service,native_property_info *info,uint16_t *handle)
 {
-    assert(!locks && server==SERVER && service==MEDIA && info->operations==SSAP_OPERATE_INDICATION_BIT_READ);
+    assert(!locks && server==SERVER && info->operations==SSAP_OPERATE_INDICATION_BIT_READ);
+#ifdef HI3372_PEER_CONTROL
+    if (service==SERVICE) {
+        assert(!info->value && !info->length);
+        assert(info->permissions==(SSAP_PERMISSION_READ|SSAP_PERMISSION_AUTHENTICATION_NEED|
+            SSAP_PERMISSION_ENCRYPTION_NEED|SSAP_PERMISSION_AUTHORIZATION_NEED));
+        if (uuid_is(&info->uuid,0x1015)) {
+            *handle=AP1;
+            return 0;
+        }
+        assert(uuid_is(&info->uuid,0x1016) && ap_read.handle[0]==AP1);
+        *handle=scenario==AP_ALIAS?AP1:AP2;
+        return scenario==AP_FAILED?9:0;
+    }
+#endif
+    assert(service==MEDIA);
     assert(info->permissions==(SSAP_PERMISSION_READ|SSAP_PERMISSION_AUTHENTICATION_NEED|SSAP_PERMISSION_ENCRYPTION_NEED));
     if (uuid_is(&info->uuid,0x1063)) {
         assert(info->length==17 && !memcmp(info->value,"Hi3372 PCM source",17));
@@ -143,7 +161,7 @@ errcode_t ssaps_add_method_event_sync(uint8_t server,uint16_t service,native_pro
         assert(uuid_is(&info->uuid,0x1017));
         assert(info->permissions==(SSAP_PERMISSION_AUTHENTICATION_NEED|
             SSAP_PERMISSION_ENCRYPTION_NEED|SSAP_PERMISSION_AUTHORIZATION_NEED));
-        *handle=scenario==METHOD_ALIAS?SERVICE:METHOD;
+        *handle=scenario==METHOD_ALIAS?AP2:METHOD;
         return scenario==METHOD_ADD?3:0;
     }
     assert(kind==1 && uuid_is(&info->uuid,0x1018) && !info->permissions);
@@ -167,6 +185,114 @@ errcode_t ssaps_send_method_response(uint8_t server,uint16_t conn,const native_c
     last_length=rsp->length;
     memcpy(last,rsp->value,last_length);
     return enqueue;
+}
+
+static unsigned fetches,read_calls;
+static uint8_t snapshot[AUDIO_AS_PEER_VALUE_MAX],copied[AUDIO_AS_PEER_VALUE_MAX],read_status;
+static uint16_t snapshot_size,copied_size,read_id;
+static bool available;
+bool hi3372_local_ap_read_locked(uint32_t gen,uint16_t conn,uint8_t ap,uint8_t *out,uint16_t *size)
+{
+    assert(locks==1 && gen==GEN && conn==CONN && *size==sizeof(snapshot));
+    assert(ap==1 || ap==2);
+    ++fetches;
+    if (!available)return false;
+    if (snapshot_size<=*size)memcpy(out,snapshot,snapshot_size);
+    *size=snapshot_size;
+    return true;
+}
+errcode_t ssaps_send_response(uint8_t server,uint16_t conn,native_ap_response *rsp)
+{
+    assert(!locks && !interrupt && server==SERVER && conn==CONN && ap_read.busy);
+    if (nested)management->read(SERVER,CONN,NULL,0);
+    ++read_calls;
+    read_id=rsp->request;
+    read_status=rsp->status;
+    copied_size=rsp->length;
+    if (read_status)assert(!copied_size && !rsp->value);
+    else {
+        assert(copied_size && copied_size<=sizeof(copied));
+        memcpy(copied,rsp->value,copied_size);
+    }
+    return enqueue;
+}
+static void test_reads(void)
+{
+    uint16_t method=0,ap[2]={0};
+    native_read_request r={.request=0x8321,.type=SSAP_PROPERTY_TYPE_VALUE,.handle=AP1,
+                           .response=true,.authorize=true};
+    unsigned key=osal_irq_lock();
+    assert(!hi3372_control_handles_locked(GEN,CONN,&method,ap));
+    osal_irq_restore(key);
+    management->read(SERVER,CONN,&r,0);
+    authorized_generation=GEN;
+    key=osal_irq_lock();
+    assert(!hi3372_control_handles_locked(GEN-1,CONN,&method,ap));
+    assert(!hi3372_control_handles_locked(GEN,CONN+1,&method,ap));
+    assert(!method && !ap[0] && !ap[1]);
+    assert(hi3372_control_handles_locked(GEN,CONN,&method,ap));
+    assert(method==METHOD && ap[0]==AP1 && ap[1]==AP2);
+    osal_irq_restore(key);
+    management->read(SERVER+1,CONN,&r,0);
+    management->read(SERVER,CONN+1,&r,0);
+    interrupt=true;
+    management->read(SERVER,CONN,&r,0);
+    interrupt=false;
+    management->read(SERVER,CONN,NULL,0);
+    management->read(SERVER,CONN,&r,1);
+    r.authorize=false;
+    management->read(SERVER,CONN,&r,0); /* Auto reply, must not reply again. */
+    r.authorize=true;r.response=false;
+    management->read(SERVER,CONN,&r,0);
+    r.response=true;r.handle=INSTANCE;
+    management->read(SERVER,CONN,&r,0);
+    r.handle=AP1;r.type=1;
+    management->read(SERVER,CONN,&r,0);
+    r.type=SSAP_PROPERTY_TYPE_VALUE;
+    assert(!fetches && !read_calls && ap_read.denied==4 && ap_read.malformed==6);
+    management->read(SERVER,CONN,&r,0);
+    assert(read_calls==1 && read_status==SSAP_ERRCODE_READ_NOT_PERMITTED && ap_read.unavailable==1);
+
+    available=true;
+    size_t n;
+    assert(!audio_as_encode_unconfigured_ap(1,1,snapshot,sizeof(snapshot),&n));
+    snapshot_size=(uint16_t)n;
+    nested=true;
+    management->read(SERVER,CONN,&r,0);
+    nested=false;
+    assert(read_id==r.request && !read_status && copied_size==4 && !memcmp(copied,snapshot,4));
+    assert(ap_read.denied==5 && !ap_read.busy && ap_read.replies[0]==2 && ap_read.length[0]==4);
+
+    uint8_t config[80];
+    audio_pcm_format format=audio_pcm_16k(10000);
+    audio_as_sle_qos qos={.interval_us=10000,.maximum_sdu=320,.transport_ms=20,.buffer_ms=60,
+                          .set_id=1,.group_id=1};
+    audio_as_configuration before={0},after;
+    audio_as_outcome outcome;
+    assert(!audio_as_encode_pcm_configuration(&format,&qos,29,config,sizeof(config),&n));
+    assert(!audio_as_plan_configure(&before,320,config,n,&after,&outcome) && !outcome.code);
+    assert(!audio_as_encode_configured_ap(2,2,&after,snapshot,sizeof(snapshot),&n));
+    snapshot_size=(uint16_t)n;
+    r.handle=AP2;++r.request;
+    management->read(SERVER,CONN,&r,0);
+    assert(read_id==r.request && !read_status && copied_size==74 && !memcmp(copied,snapshot,n));
+    assert(ap_read.length[1]==n && ap_read.replies[1]==1 && !memcmp(ap_read.value[1],snapshot,n));
+    revoke_at=checks+2;
+    ++r.request;
+    management->read(SERVER,CONN,&r,0);
+    assert(read_calls==3 && ap_read.denied==6 && !ap_read.busy && ap_read.request[1]==read_id);
+    authorized_generation=GEN;
+    r.handle=AP1;
+    management->read(SERVER,CONN,&r,0); /* AP2 data must not satisfy AP1. */
+    assert(read_status==SSAP_ERRCODE_READ_NOT_PERMITTED && !copied_size);
+    snapshot_size=3;
+    management->read(SERVER,CONN,&r,0);
+    snapshot_size=UINT16_MAX;
+    enqueue=11;
+    management->read(SERVER,CONN,&r,0);
+    assert(ap_read.invalid==3 && read_calls==6 && ap_read.reply_rc[0]==11 && ap_read.replies[0]==4);
+    assert(!ap_read.length[0] && !ap_read.busy && !ap_read.value[0][0] && !ap_read.value[0][1]);
+    enqueue=0;authorized_generation=0;
 }
 static void test_calls(void)
 {
@@ -210,18 +336,24 @@ static void test_calls(void)
     dispatch->method(SERVER,CONN,&req);
     nested=false;
     assert(sent==1 && control.replies==1 && control.denied==7 && !control.busy && last_request==0xf312);
-    assert(last_length==4 && !memcmp(last,(uint8_t[]){3,1,2,4},4));
+    assert(last_length==4 && !memcmp(last,(uint8_t[]){3,1,2,12},4));
     memset(start,0,sizeof(start));
     assert(control.reply_length==last_length && !memcmp(last,control.reply,last_length));
     req.length=sizeof(open);req.value=open;req.request=0x33;
     enqueue=27;
     dispatch->method(SERVER,CONN,&req);
     assert(sent==2 && control.replies==1 && control.reply_rc==27 && last_request==0x33 && !control.busy);
-    assert(last_length==6 && !memcmp(last,(uint8_t[]){2,2,2,4,1,4},6));
+    assert(last_length==6 && !memcmp(last,(uint8_t[]){2,2,2,12,1,12},6));
+    enqueue=0;open[3]=8;
+    dispatch->method(SERVER,CONN,&req);
+    assert(last_length==6 && !memcmp(last,(uint8_t[]){2,2,2,12,8,4},6));
     hi3372_source_identity_down_locked();
     hi3372_source_identity_up_locked(GEN+1,CONN);
     dispatch->method(SERVER,CONN,&req);
-    assert(!state.active && sent==2 && control.denied==8);
+    assert(!state.active && sent==3 && control.denied==8);
+    native_read_request stale={.handle=AP2,.response=true,.authorize=true};
+    management->read(SERVER,CONN,&stale,0);
+    assert(read_calls==6 && ap_read.denied==7);
 }
 #endif
 
@@ -238,6 +370,7 @@ int main(void)
         }
         memset(&state,0,sizeof(state));
         memset(&control,0,sizeof(control));
+        memset(&ap_read,0,sizeof(ap_read));
         identity=management=NULL;dispatch=NULL;
         servers=started=removed=waiting=0;
     }
@@ -251,6 +384,7 @@ int main(void)
     assert(hi3372_source_identity_observed(GEN,CONN)==29);
     assert(!hi3372_source_identity_observed(GEN+1,CONN));
 #ifdef HI3372_PEER_CONTROL
+    test_reads();
     test_calls();
 #else
     hi3372_source_identity_down_locked();

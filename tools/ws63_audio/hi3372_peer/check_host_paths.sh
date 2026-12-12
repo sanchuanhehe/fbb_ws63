@@ -13,7 +13,7 @@ common=(-std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined
   -DHI3372_STOCK_PEER_SCHEDULE -DHI3372_STOCK_PEER_GFSK_2M -DHI3372_NATIVE_LABEL_CONTROL
   -DHI3372_NATIVE_FIXED_GROUP -DHI3372_NATIVE_OPEN_CONTROL -DHI3372_TRACE_MEMBER_HCI
   -I"$h" -I"$h/osal" -I"$m" -I"$c/core" -I"$c/include" -I"$p/sdu" "$p/test_peer_iso_controller.c")
-"${CC:-clang}" "${common[@]}" -DHI3372_NATIVE_HOST_SDU "$p/sdu/pcm_path.c" -o "$out/paths"
+"${CC:-clang}" "${common[@]}" -DHI3372_NATIVE_HOST_SDU -DHI3372_PEER_CONTROL "$p/sdu/pcm_path.c" -o "$out/paths"
 "${CC:-clang}" "${common[@]}" -o "$out/member"
 export ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}
 for variant in paths member; do

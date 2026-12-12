@@ -1,4 +1,8 @@
 #include "peer_configure.h"
+#ifdef HI3372_PEER_CONTROL
+#include "peer_local_audio.h"
+static bool local_source_accepted,local_sink_accepted;
+#endif
 #include "audio_service_config.h"
 #include "audio_receive_cache_profile.h"
 #include "sle_errcode.h"
@@ -273,8 +277,11 @@ void hi3372_configure_source(uint32_t gen,uint8_t client,uint16_t conn,
     native_method method={record.handle,length,request};
     if(!next(CALL) || !wait_step(ssapc_call_method_req(client,conn,&method),&record.call_rc,&budget))return;
     const uint8_t accepted[]={AUDIO_AS_CONFIGURE,1,source->ap,0};
-    (void)next(record.response_length==sizeof(accepted) && !memcmp(record.response,accepted,sizeof(accepted))
-               ? CONFIGURED : REJECTED);
+    bool confirmed=record.response_length==sizeof(accepted) && !memcmp(record.response,accepted,sizeof(accepted));
+    if(!next(confirmed?CONFIGURED:REJECTED))return;
+#ifdef HI3372_PEER_CONTROL
+    if(confirmed)local_sink_accepted=hi3372_local_accept(gen,conn,2,source->ap,record.media,request,length);
+#endif
 }
 
 #ifdef HI3372_CONFIGURE_SINK
@@ -322,7 +329,13 @@ void hi3372_configure_sink(uint32_t gen,uint8_t client,uint16_t conn,const audio
         key=osal_irq_lock();
     }
     if(rc || sink_record.phase==SINK_CALL)sink_record.phase=SINK_FAILED;
+#ifdef HI3372_PEER_CONTROL
+    bool accepted=sink_record.phase==SINK_CONFIGURED && !sink_record.invalid;
+#endif
     osal_irq_restore(key);
+#ifdef HI3372_PEER_CONTROL
+    if(accepted)local_source_accepted=hi3372_local_accept(gen,conn,1,sink->ap,media,request,length);
+#endif
 }
 #endif
 
@@ -336,7 +349,13 @@ bool hi3372_configured_duplex_qos(uint32_t gen,uint8_t client,uint16_t conn,audi
         hi3372_configure_link_locked(gen,client,conn);
     osal_irq_restore(key);
     audio_pcm_format format=audio_pcm_16k(10000);
-    return accepted && configuration_qos(&format,qos);
+    if(!accepted || !configuration_qos(&format,qos))return false;
+#ifdef HI3372_PEER_CONTROL
+    return local_source_accepted && local_sink_accepted &&
+        hi3372_local_prepare(gen,conn,sink_record.media,record.media);
+#else
+    return true;
+#endif
 }
 #endif
 
@@ -414,7 +433,15 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
         /* No START in the path-only candidate. A rejected second setup may
          * still leave the first direction installed. Close both before
          * asking the peer to release the association. */
+#ifdef HI3372_PEER_CONTROL
+        if(!hi3372_peer_iso_paths_open(gen,conn) || !hi3372_local_associate(gen,conn)) {
+            key=osal_irq_lock();
+            ++channel_record.invalid;
+            osal_irq_restore(key);
+        }
+#else
         (void)hi3372_peer_iso_paths_open(gen,conn);
+#endif
         if(!hi3372_peer_iso_paths_close(gen,conn)) {
             key=osal_irq_lock();
             ++channel_record.invalid;
@@ -427,5 +454,12 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
      * member never became ready. A missing reply cannot retire native state. */
     channel_record.released=channel_method(AUDIO_AS_RELEASE,&channel_record.release);
     channel_record.member_retired=hi3372_peer_iso_member_retire(gen,conn);
+#ifdef HI3372_PEER_CONTROL
+    if(channel_record.released && channel_record.member_retired && !hi3372_local_release(gen,conn)) {
+        key=osal_irq_lock();
+        ++channel_record.invalid;
+        osal_irq_restore(key);
+    }
+#endif
 }
 #endif

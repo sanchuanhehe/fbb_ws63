@@ -913,7 +913,11 @@ python3 "$p/build.py" ../hi3372/headset "$d/peer-control-fangge" \
 句柄核对。不能将这个接口的连接号或句柄传给使用 device/instance/item
 的 SSF 接口。启动及请求计数保存在 `hi3372_control_record`，版本 1，
 100 B，离线可用本轮 ELF 核对符号。原 0614 记录仍为 92 B。
-此版本仅发布 1017 和 1018，尚无本机 AP。合法的单项和双项请求按
-T/XS 30003 表 18 逐 AP 回复 04，拒绝报告成功。此选项用于发现对接，
-不能证明可启流或具备完整音频服务。主机夹具分别核对发布、回调和连接
-生命周期。固件签名和链路图核对见 hi3372-interop.md。
+最初的 87dc775e 只发布方法与事件。后续同一开关还发布可读的
+1015/1016，原厂授权读需 need_rsp 和 need_authorize 均为真才回复。
+旧 0614 自动读不另回。新增 hi3372_ap_read_record（340 B）与
+hi3372_local_audio_record（52 B），地址以当轮 ELF 为准。两个方向真实
+CONFIGURE 应答核对之后按本地源、宿方向挂接已确认的配置。只在双向
+路径均为本轮活动成员时建立本机关联。先运行上述测试，再用
+`bash "$p/check_host_paths.sh" "$d/peer-path-check"` 回放路径及成员场景。
+这些夹具均不访问设备。本构建不执行媒体启动，尚无完整 0606 服务。

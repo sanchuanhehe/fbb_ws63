@@ -146,10 +146,6 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         if publish_source:
             for name in ("peer_source_identity.c","peer_source_identity.h"):
                 shutil.copyfile(HERE / name,main / name)
-            if peer_control:
-                for name in ("peer_source_identity.c", "peer_services.c"):
-                    include = f'#include "{Path(name).stem}.h"'
-                    add_at(main / name, include, '#define HI3372_PEER_CONTROL 1\n' + include)
             add_at(main / "peer_services.c", '#include "peer_services.h"',
                    '#define HI3372_PUBLISH_SOURCE 1\n#include "peer_services.h"')
             add_at(main / "CMakeLists.txt","    ${CMAKE_CURRENT_SOURCE_DIR}/peer_configure.c",
@@ -251,6 +247,17 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
             for source, header in (("peer_configure.c", "peer_configure.h"), ("peer_iso_group.c", "peer_iso_group.h")):
                 include = f'#include "{header}"'
                 add_at(main / source, include, '#define HI3372_NATIVE_HOST_SDU 1\n' + include)
+        if peer_control:
+            for name in ("peer_local_audio.c", "peer_local_audio.h"):
+                shutil.copyfile(HERE / name, main / name)
+            for name in ("audio_service_owner.c", "audio_service_owner.h"):
+                shutil.copyfile(AUDIO / "core" / name, main / name)
+            for name in ("peer_local_audio", "peer_source_identity", "peer_services", "peer_configure", "peer_iso_group"):
+                include = f'#include "{name}.h"'
+                add_at(main / (name + ".c"), include, '#define HI3372_PEER_CONTROL 1\n' + include)
+            add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_source_identity.c",
+                   "    ${CMAKE_CURRENT_SOURCE_DIR}/peer_source_identity.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/peer_local_audio.c\n"
+                   "    ${CMAKE_CURRENT_SOURCE_DIR}/audio_service_owner.c")
         if host_sdu:
             if original["libbg_common.a"] != "c74300be9ddb4f8be81076703cca6d6965931b9907f4e24b74db1357681da6c2":
                 raise ValueError("unsupported Hi3372 Host work completion ownership")
@@ -344,6 +351,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         symbols = ["hi3372_source_identity_start", "hi3372_source_identity_record", "hi3372_source_identity_wait"]
         if peer_control:
             symbols.extend(("hi3372_control_record", "hi3372_control_authorized_locked",
+                            "hi3372_ap_read_record", "hi3372_local_audio_record", "ssaps_send_response",
+                            "hi3372_local_ap_read_locked", "hi3372_local_accept", "hi3372_local_prepare",
+                            "hi3372_peer_iso_paths_current", "hi3372_local_associate", "hi3372_local_release",
                             "ssaps_add_method_event_sync", "ssaps_register_service_callbacks",
                             "ssaps_send_method_response"))
         if configure_sink:
@@ -415,6 +425,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         sources += [HERE / n for n in ("peer_local_features.c", "peer_local_features.h")]
     if publish_source:
         sources += [HERE / n for n in ("peer_source_identity.c","peer_source_identity.h")]
+    if peer_control:
+        sources += [HERE / n for n in ("peer_local_audio.c", "peer_local_audio.h")]
     if ssap_db:
         sources += [HERE / "ssap" / n for n in ("overlay.py", "service_db.c", "service_db.h")]
     if host_sdu:
@@ -455,7 +467,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                                              "format_candidate": 0, "completion_slots": [8, 9]}
         if peer_control:
             manifest["peer_control"] = {"server_owner": "source_identity", "service": 0x0605,
-                                        "method": 0x1017, "event": 0x1018, "media_enabled": False}
+                                        "method": 0x1017, "event": 0x1018, "ap": [0x1015, 0x1016],
+                                        "media_enabled": False}
         manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
             "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:

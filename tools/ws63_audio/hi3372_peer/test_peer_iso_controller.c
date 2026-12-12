@@ -473,6 +473,17 @@ static bool exercise_paths(void)
     bool both=path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE ||
               (path_mode>=PATH_DOWN_BEFORE && path_mode<PATH_DOWN_ON_SETUP);
     assert(hi3372_peer_iso_paths_open(7,1)==both);
+#ifdef HI3372_PEER_CONTROL
+    uint16_t bound=UINT16_MAX;
+    assert(!hi3372_peer_iso_paths_current(6,1,8,0,&bound));
+    assert(!hi3372_peer_iso_paths_current(7,2,8,0,&bound));
+    assert(!hi3372_peer_iso_paths_current(7,1,8,1,&bound));
+    assert(!hi3372_peer_iso_paths_current(7,1,7,0,&bound));
+    assert(bound==UINT16_MAX);
+    assert(hi3372_peer_iso_paths_current(7,1,8,0,&bound)==both);
+    if(both)assert(bound==member_receipt.handle);
+    else assert(bound==UINT16_MAX);
+#endif
     assert(!hi3372_peer_iso_paths_open(7,1));
     assert(!hi3372_peer_iso_paths_close(7,2) && !hi3372_peer_iso_paths_close(6,1));
     assert(!hi3372_peer_iso_member_retire(7,1) && !hi3372_peer_iso_group_retire(7,1));
@@ -480,6 +491,9 @@ static bool exercise_paths(void)
     bool quiet=path_mode==PATH_OK || path_mode==PATH_API_REJECT || path_mode==PATH_STATUS_REJECT ||
                path_mode==PATH_WRONG_HANDLE || path_mode==PATH_BAD_WIRE || path_mode==PATH_DOWN_AFTER_TX;
     assert(hi3372_peer_iso_paths_close(7,1)==quiet);
+#ifdef HI3372_PEER_CONTROL
+    assert(!hi3372_peer_iso_paths_current(7,1,8,0,&bound));
+#endif
     assert(paths.ready==both && paths.retired==quiet);
     if(path_mode==PATH_DOWN_DELAYED) {
         path_down();

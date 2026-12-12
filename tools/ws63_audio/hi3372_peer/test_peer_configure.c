@@ -1,5 +1,17 @@
 #include <assert.h>
 #include "peer_configure.c"
+#ifdef HI3372_PEER_CONTROL
+#include "peer_local_audio.c"
+static bool auth_ok=true;
+int osal_in_interrupt(void) { return 0; }
+bool hi3372_control_authorized_locked(uint32_t generation,uint16_t conn)
+{ return auth_ok && generation==9 && conn==12; }
+bool hi3372_control_handles_locked(uint32_t generation,uint16_t conn,uint16_t *method,uint16_t ap[2])
+{
+    assert(hi3372_control_authorized_locked(generation,conn));
+    *method=27;ap[0]=24;ap[1]=26;return true;
+}
+#endif
 
 static unsigned mode, calls;
 #ifdef HI3372_NATIVE_ISO_GROUP
@@ -15,6 +27,14 @@ bool hi3372_peer_iso_group_ids(uint32_t gen,uint16_t conn,uint8_t *set,uint8_t *
 static unsigned members_started, members_retired;
 #ifdef HI3372_NATIVE_HOST_SDU
 static unsigned path_opened, path_closed;
+#ifdef HI3372_PEER_CONTROL
+bool hi3372_peer_iso_paths_current(uint32_t gen,uint16_t conn,uint8_t set,uint8_t slot,uint16_t *member)
+{
+    assert(gen==9 && conn==12 && set==8 && !slot && path_opened && !path_closed);
+    *member=0xa2;
+    return mode!=19;
+}
+#endif
 bool hi3372_peer_iso_paths_open(uint32_t gen,uint16_t conn)
 {
     assert(gen==9 && conn==12 && channel_record.member_up && !path_opened && calls==1);
@@ -24,6 +44,11 @@ bool hi3372_peer_iso_paths_open(uint32_t gen,uint16_t conn)
 bool hi3372_peer_iso_paths_close(uint32_t gen,uint16_t conn)
 {
     assert(gen==9 && conn==12 && path_opened==1 && !path_closed && calls==1);
+#ifdef HI3372_PEER_CONTROL
+    if(mode==17 || mode==19)assert(!proof.associated && !session.owner.associated);
+    else assert(proof.associated==3 && session.owner.associated==3 && proof.member==0xa2);
+    assert(!session.owner.streaming && !session.owner.media_enabled);
+#endif
     ++path_closed;
     return mode!=18;
 }
@@ -116,7 +141,9 @@ errcode_t ssapc_call_method_req(uint8_t client,uint16_t conn,native_method *p)
         assert(item.configuration[item.length-1]==29);
         uint8_t response[]={AUDIO_AS_CONFIGURE,1,2,mode==5?7:0};
         native_method reply={.handle=42,.length=sizeof(response),.value=response};
+#ifndef HI3372_PEER_CONTROL
         hi3372_configure_response(client,conn+1,&reply);
+#endif
         assert(sink_record.phase==SINK_CALL);
         if(mode==6)hi3372_configure_down_locked();
         else hi3372_configure_response(client,conn,&reply);
@@ -134,6 +161,50 @@ errcode_t ssapc_call_method_req(uint8_t client,uint16_t conn,native_method *p)
 }
 int main(void)
 {
+#ifdef HI3372_PEER_CONTROL
+    const audio_as_peer_endpoint remote_source={.ap=3,.ap_handle=43},remote_sink={.ap=2,.ap_handle=44};
+    for(unsigned scenario=10;scenario<=19;++scenario) {
+        /* Fresh boot per case. Source instance 4 and sink AP 2 are distinct
+         * from the local media instance 29 and local 0605 method 27. */
+        memset(&record,0,sizeof(record));memset(&sink_record,0,sizeof(sink_record));
+        memset(&channel_record,0,sizeof(channel_record));memset(&proof,0,sizeof(proof));
+        memset(&session,0,sizeof(session));
+        calls=mode=path_opened=path_closed=members_started=members_retired=0;
+        done=local_sink_accepted=local_source_accepted=false;
+        uint8_t ap[128];uint16_t n=sizeof(ap);
+        hi3372_configure_source(9,2,12,40,44,&remote_source);
+        assert(record.phase==CONFIGURED && local_sink_accepted && !proof.published);
+        assert(hi3372_local_ap_read_locked(9,12,2,ap,&n) && n==4 && ap[0]==2 && ap[1]==2);
+        assert(!hi3372_local_ap_read_locked(8,12,2,ap,&n));
+        seen_media=29;
+        hi3372_configure_sink(9,2,12,&remote_sink);
+        assert(local_source_accepted && sink_record.phase==SINK_CONFIGURED);
+        audio_as_sle_qos qos;
+        assert(!hi3372_local_prepare(9,12,4,29) && !proof.published);
+        assert(hi3372_configured_duplex_qos(9,2,12,&qos) && proof.published==3);
+        assert(!proof.associated && proof.method==27 && proof.ap[1]==26);
+        assert(!hi3372_local_ap_read_locked(9,12,1,ap,&n) && n==4);
+        for(unsigned i=1;i<=2;++i) {
+            n=sizeof(ap);
+            assert(hi3372_local_ap_read_locked(9,12,i,ap,&n));
+            assert(n>4 && ap[0]==i && ap[1]==i && ap[n-1]==(i==1?29:4));
+        }
+        auth_ok=false;
+        assert(!hi3372_local_ap_read_locked(9,12,1,ap,&n));
+        assert(!hi3372_local_associate(9,12));
+        auth_ok=true;
+        mode=scenario;calls=0;
+        hi3372_peer_run_open(9,2,12);
+        bool retained=mode==15 || mode==16 || mode==18;
+        assert(proof.retired==!retained && session.owner.active==retained);
+        assert(proof.published==(retained?3:0));
+        if(!retained)assert(hi3372_local_ap_read_locked(9,12,2,ap,&n) && n==4);
+        if(mode==17 || mode==19)assert(channel_record.invalid && !proof.associated);
+        if(mode==10)assert(!channel_record.invalid && channel_record.opened &&
+            channel_record.member_up && channel_record.released && channel_record.member_retired);
+    }
+    return 0;
+#else
     for(mode=0;mode<5;++mode) {
         record.generation=record.active=calls=0;
         done=false;
@@ -199,5 +270,6 @@ int main(void)
         hi3372_peer_run_open(9,2,12);
         assert(calls==2);
     }
+#endif
 #endif
 }

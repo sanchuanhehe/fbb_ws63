@@ -7,6 +7,9 @@
  * The returned pair is used for both directions of the next AS transaction. */
 bool hi3372_peer_iso_group_reserve(uint32_t generation, uint16_t conn);
 bool hi3372_peer_iso_group_ids(uint32_t generation, uint16_t conn, uint8_t *set, uint8_t *group);
+#ifdef HI3372_PEER_CONTROL
+bool hi3372_peer_iso_paths_current(uint32_t generation,uint16_t conn,uint8_t set,uint8_t slot,uint16_t *handle);
+#endif
 bool hi3372_peer_iso_group_retire(uint32_t generation, uint16_t conn);
 #ifdef HI3372_NATIVE_CONTROLLER_GROUP
 #include "audio_service_wire.h"

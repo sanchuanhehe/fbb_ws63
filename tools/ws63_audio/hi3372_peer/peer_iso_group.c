@@ -1307,6 +1307,25 @@ bool hi3372_peer_iso_paths_open(uint32_t generation,uint16_t conn)
     return paths.ready;
 }
 
+#ifdef HI3372_PEER_CONTROL
+bool hi3372_peer_iso_paths_current(uint32_t generation,uint16_t conn,uint8_t set,uint8_t slot,uint16_t *handle)
+{
+    if(!handle || !generation || generation!=paths.generation || conn!=paths.conn ||
+       set!=paths.set || slot!=paths.member || !paths.ready || paths.retired ||
+       !hi3372_pcm_path_current(&host_path[0],generation,HI3372_PCM_TX) ||
+       !hi3372_pcm_path_current(&host_path[1],generation,HI3372_PCM_RX))return false;
+    /* The SDK lookups above must not run inside the IRQ lock. Recheck the
+     * current parent, Host row and the member after both lookups. */
+    unsigned key=osal_irq_lock();
+    bool live=paths.ready && !paths.retired && !paths.conflicts && !paths.pending &&
+        set==paths.set && slot==paths.member && paths.handle==host_path[0].member_handle &&
+        paths.handle==host_path[1].member_handle && path_member_locked(generation,conn,false);
+    if(live)*handle=(uint16_t)paths.handle;
+    osal_irq_restore(key);
+    return live;
+}
+#endif
+
 bool hi3372_peer_iso_paths_close(uint32_t generation,uint16_t conn)
 {
     if(!generation || paths.generation!=generation || paths.conn!=conn || paths.retired)return false;

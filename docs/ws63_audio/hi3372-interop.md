@@ -2470,3 +2470,38 @@ libbth_gle 为 b770a1dc…，bmic 为 79ff4ed4…，完整身份见同目录 man
 0x26951a 解码 AP，0x26c132 绑定前获取音宿。签名 1631808 B，
 SHA-256 `79a27114038e1d00677887901787b334faa80b7023327e587afe9a227897d63c`。
 SDK 构建通过，尚无这两个新增读取阶段的板端结果。
+
+### 方格 G 动态 AP 与活动成员绑定
+
+承接 309 `3c2e3af3`。下列结论为 SDK 调用链和主机夹具结果。上次实板
+`0e6ba892` 的 Host 建撤结论不外推到新 AP 或媒体逻辑。
+
+* 原厂接口依据为 demo_bmic_rx 的 libbth_gle b770a1dc…。
+  `gle_ssap_server.c.obj:ssaps_read_rsp_data+0x7e` 检查授权位，原生读回调
+  只携带请求及句柄。授权读由应用核对父代次、鉴权事件、服务、连接、
+  返回句柄及两个回复标志，调用 `ssaps_send_response`。其参数 RV32 为
+  12 B，request/status/length/value 在 0/2/4/8，+0x92 复制数据。
+  原先 0614 不走此路径，避免重复响应。正常读时 309 先见 1016 的
+  未配置属性 02 02 00 00，之后才读 106f。此顺序是新软件期望，实板待核。
+* `peer_configure.c` 在对端两次成功应答后分别保留已提交的 CONFIGURE。
+  对端源映射本地宿，对端宿映射本地源，改本地 AP 寻址，保留协商参数和
+  真实媒体实例。复用 `audio_as_owner` 进行本地准入，不能当作空口应答。
+  `peer_local_audio.c` 仅在两项配置、媒体、组槽及权限都核准后一起发布，
+  读回调只复制固定快照。AP 已配置与通道已关联分别记录。
+* `hi3372_peer_iso_paths_current` 分别从 SDK 复核 TX、RX 句柄，再在锁内复核
+  连接、组、成员行、方向和未决操作。正常清除以撤销两条路径、对端 RELEASE
+  成功和成员清退为前提。52 B 记录中的 associated 保留曾成功关联的掩码，
+  published 与 retired 分别表示当前公开和本地退场。组清退独立核对。
+* `artifacts/ws63-audio/hi3372-local-ap-20261213/` 的 `guards.log` 覆盖发布、
+  14 个连接场景与 10 个配置和通道场景。配置调用、AP 编解码和所有者是真实
+  C 代码，SDK 和对端是夹具。`paths.log` 另核 22 个路径与 16 个成员场景，
+  `peer-tests.log` 190 项通过。`build-guard.sh` 按脚本替换输出名可重现。
+  `fangge-guard/manifest.json` 的 23 项适配源码和 4 项构建输出逐项复核。
+  `final-association.asm` 中 7005909a/700594d8 接两方向，70059722 配置
+  路径，7005972a 本机关联，70059740 拆路，70059754 成员清退，70059766
+  本地释放。ELF SHA-256 `ac1fec4e06132f5b4da4e8f8c0ec3573eb2f08b9fb89c1736e2304c742fb9fd8`。
+  签名 1185904 B，SHA-256 `d520c968714b94efefd69148460d586468b3347adb6921299537abbd19c7234c`。
+* 未部署。新入口仍在验证双向 START 前保持媒体禁用。当前已知 AP 的方法
+  返回 0x0c，未知 AP 返回 0x04。不能把 `hi3372_peer_run_open` 中的路径
+  建立直接当作 START。接下来须将原生方法请求在有效期内复制给同一应用任务，
+  实际绑定 0xa4 接收路径后才回复，音源还需对端真实 START 响应。
