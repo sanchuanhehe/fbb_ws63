@@ -1168,3 +1168,22 @@ d=$(mktemp -d artifacts/ws63-audio/tail-check-XXXXXXXX)
 bash "$p/check_host_paths.sh" "$d/paths"
 PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_credit_tail
 ```
+
+TAIL 仅配对 FLOW 的 309 镜像，保留 CLOCK 计时和单一 ISO 回调。用
+`loader_download.py … --from-controller-group … prepare` 从 CLOCK 签名文件、
+旧窗口整区回读和原 ACPU 备份离线生成安装与恢复包。具体命令见
+`artifacts/ws63-audio/hi3372-media-credit-tail-20261213/package-audit/prepare.sh`。
+仅在获准实板窗口使用 P2 apply，它先读扩展扇区和全区，校验后才写入并读回。
+`observe_3372.py` 会访问实板并在观测模式复位，禁止并发运行。
+以下命令只读已保存的双端记录，输出 JSON，不复位或改写设备。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+t=artifacts/ws63-audio/hi3372-tail-window-20261213
+python3 -B "$p/media_evidence.py" "$t"
+python3 -B "$p/compare_native_parent.py" "$t"
+```
+
+`credit_tail` 另列末笔 Event 9 与首次 DOWN 的顺序和剩余额度。缺失、跨成员、
+未初始化和不一致记录均不能证实归还。原有 live 判据及旧布局保持独立。

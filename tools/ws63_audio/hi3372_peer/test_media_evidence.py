@@ -5,6 +5,20 @@ import media_evidence as m
 
 
 class NativeMedia(unittest.TestCase):
+    def test_native_down_is_independently_required(self):
+        from test_credit_tail import fixture
+        raw, done = fixture('before')
+        receipt = dict(initialized=True, last_state=2, generation=7, connection=1,
+                       set=8, label=0, handle=0xa2, last_reason=0x13, up=1, down=1,
+                       host_linked=1, foreign=0, failed=0, create_rc=0)
+        self.assertTrue(m.member_tail(raw, done, receipt)['delta_observed'])
+        for field in receipt:
+            bad = m.member_tail(raw, done, dict(receipt, **{field: 0 if receipt[field] else 1}))
+            self.assertFalse(bad['consistent'], field)
+            self.assertEqual(bad['order'], 'unknown')
+            self.assertIsNone(bad['delta_observed'])
+        self.assertFalse(done['balanced'])
+
     def clock_fixture(self):
         # SysTick wraps past bit 31; TCXO independently regresses as on FLOW.
         t = (1<<32)*1000000//32768

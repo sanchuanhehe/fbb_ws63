@@ -19,7 +19,9 @@ FLOW = 'stock-native-media-flow'
 FLOW_SIGNED = '018f6e9ebab3b963e3b0e462510f90a81c07c61c0511956fc4e7b5d766c41c14'
 CLOCK = 'stock-native-media-clock'
 CLOCK_SIGNED = '97afd6a03d70d4e7a01dd453d0003bd1c9e61360909d9b724532cd6f267e9d92'
-SIGNED = {DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED, CLOCK: CLOCK_SIGNED}
+TAIL = 'stock-native-media-tail'
+TAIL_SIGNED = '320ce49eb8f652aebfea274c4987ac170380a20bfa31061f5fd9535534cd894f'
+SIGNED = {DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED, CLOCK: CLOCK_SIGNED, TAIL: TAIL_SIGNED}
 TXPD_STAGE = 'media-txpd-boot-trace'
 IMAGES = {
     OLD: ('hi3372-native-media-20261213/fangge', '5de888cdcbbcb09fb98d609871dbfb540c4cb05872d2f5c2faa57b9605894b43'),
@@ -27,6 +29,7 @@ IMAGES = {
     DOWN: ('hi3372-media-down-20261213/sdk', '9e8c6815ee111cd1c012e8058ff10b0fd9439c649ebd9a231bc7b12edc8361ec'),
     FLOW: ('hi3372-media-completions-20261213/sdk', 'b3b78eb0722749f7422e20547f4328ff0cf8eb48eeaac08ac9b6e6c188caf533'),
     CLOCK: ('hi3372-media-clock-20261213/sdk', '91987203ddf7aa3e9773e6513e9e0a998e5c0628ce39321b04557da7220e8b79'),
+    TAIL: ('hi3372-media-credit-tail-20261213/sdk', '3c57f1560ac1936668d46c34a838954bc05cf64b1df8f12d5f0089b6e66bc153'),
 }
 SYMBOLS = {
     'acb-offset': 'pcm_acb_offset_record', 'peer-schedule': 'pcm_peer_schedule_record',
@@ -45,6 +48,7 @@ EXTRA = {'first-tx-icb': 'first_tx_icb', 'media-boundary': 'media_boundary'}
 RECORDS = {OLD: SYMBOLS, ICB: SYMBOLS | EXTRA, DOWN: SYMBOLS | EXTRA,
            FLOW: SYMBOLS | EXTRA | {'media-completions': 'media_completions'}}
 RECORDS[CLOCK] = RECORDS[FLOW] | {'media-clock': 'media_clock'}
+RECORDS[TAIL] = RECORDS[CLOCK] | {'media-credit-tail': 'media_credit_tail'}
 
 
 # Replace only the debug transport after the real trace procedures load.
@@ -283,8 +287,16 @@ class MediaLayout(unittest.TestCase):
         self.check_normal_media(CLOCK)
         self.assertIn('read media-clock.bin 0x60006ac8 40', self.run_stage(CLOCK))
 
+    def test_tail_only_allows_normal_boot_and_retired(self):
+        self.check_normal_media(TAIL)
+        lines = self.run_stage(TAIL)
+        self.assertIn('read media-credit-tail.bin 0x60007c6c 172', lines)
+        self.assertIn('read media-clock.bin 0x60006ad0 40', lines)
+        self.assertIn('read media-completions.bin 0x60008850 160', lines)
+        self.assertIn('read peer-cache.bin 0x60011058 1732', lines)
+
     def test_identity_failure_releases_before_layout_reads(self):
-        for layout in (ICB, FLOW, CLOCK):
+        for layout in (ICB, FLOW, CLOCK, TAIL):
             for name, count in [('acpu', 1), ('bt', 2)]:
                 lines = self.run_stage(layout, bad=name, ok=False)
                 self.assertEqual(lines.count('release'), 1)

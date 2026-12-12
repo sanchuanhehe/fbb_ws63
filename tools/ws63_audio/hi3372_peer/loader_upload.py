@@ -22,8 +22,9 @@ CONTROLLER_SPAN = SOURCE_SPAN + 4096
 MEMBER_TRACE_SPAN = CONTROLLER_SPAN + 4096
 HOST_PATH_SPAN = MEMBER_TRACE_SPAN + 4096
 MEDIA_SPAN = 292 * 4096
+HOST_TAIL_SPAN = MEDIA_SPAN + 4096
 APPLICATION_WINDOWS = (SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN,
-                       HOST_PATH_SPAN, MEDIA_SPAN)
+                       HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN)
 REGIONS = {"header": (START, 4096), "fota-sector": (0x670000, 4096), "app-span": (START, SPAN),
            "capability-extra": (START + SPAN, CAP_SPAN - SPAN), "capability-span": (START, CAP_SPAN),
            "configure-extra": (START + CAP_SPAN, CONFIG_SPAN - CAP_SPAN), "configure-span": (START, CONFIG_SPAN),
@@ -35,7 +36,9 @@ REGIONS = {"header": (START, 4096), "fota-sector": (0x670000, 4096), "app-span":
            "host-path-extra": (START + MEMBER_TRACE_SPAN, 4096),
            "host-path-span": (START, HOST_PATH_SPAN),
            "media-extra": (START + HOST_PATH_SPAN, MEDIA_SPAN - HOST_PATH_SPAN),
-           "media-span": (START, MEDIA_SPAN)}
+           "media-span": (START, MEDIA_SPAN),
+           "host-tail-extra": (START + MEDIA_SPAN, HOST_TAIL_SPAN - MEDIA_SPAN),
+           "host-tail-span": (START, HOST_TAIL_SPAN)}
 WIRE_BASE = 0x70000000
 SOH = 1
 BLOCKS = {1: 128, 2: 1024, 0xa: 2048, 0xb: 4096, 0xc: 8192}

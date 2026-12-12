@@ -11,7 +11,7 @@ from pathlib import Path
 
 from flash_span import SECTOR, START, check_readback, images, sha
 from loader_upload import (APPLICATION_WINDOWS, CAP_SPAN, CONFIG_SPAN, CONTROLLER_SPAN, HOST_PATH_SPAN,
-                           MEDIA_SPAN, MEMBER_TRACE_SPAN, SOURCE_SPAN, SPAN)
+                           HOST_TAIL_SPAN, MEDIA_SPAN, MEMBER_TRACE_SPAN, SOURCE_SPAN, SPAN)
 
 XIP = 0x70000000
 LOADER = "17bdfb240dc2e5b8ff5dbaa0c98b60adb1355c2ca467c6dfe03608a1775c8d03"
@@ -48,15 +48,19 @@ def package_image(package, image, window=SPAN):
     return image
 
 
+HOST_TAIL_RELEASE = "stock-native-media-tail-309"
+HOST_TAIL_PARENT = "stock-native-media-clock-309"
 PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN,
-                  MEMBER_TRACE_SPAN: CONTROLLER_SPAN, HOST_PATH_SPAN: MEMBER_TRACE_SPAN, MEDIA_SPAN: HOST_PATH_SPAN}
+                  MEMBER_TRACE_SPAN: CONTROLLER_SPAN, HOST_PATH_SPAN: MEMBER_TRACE_SPAN, MEDIA_SPAN: HOST_PATH_SPAN,
+                  HOST_TAIL_SPAN: MEDIA_SPAN}
 # Only these installations export the additional sectors independently in
 # the same P2 session before reading and comparing the entire preimage.
-LIVE_EXTENSION_WINDOWS = (HOST_PATH_SPAN, MEDIA_SPAN)
+LIVE_EXTENSION_WINDOWS = (HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN)
 RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-309-r1",
                     CONFIG_SPAN: "native-caps-309-r1", SOURCE_SPAN: "native-configure-source-309-r2",
                     CONTROLLER_SPAN: "native-iso-group-309-r2", MEMBER_TRACE_SPAN: "native-open-309-r1",
-                    HOST_PATH_SPAN: "stock-peer-gfsk-2m-from-local-update", MEDIA_SPAN: "stock-host-path-guard-309"}
+                    HOST_PATH_SPAN: "stock-peer-gfsk-2m-from-local-update", MEDIA_SPAN: "stock-host-path-guard-309",
+                    HOST_TAIL_SPAN: HOST_TAIL_PARENT}
 RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
 PINNED_MEDIA_SUCCESSORS = {"stock-native-media-icb-309": "stock-native-media-down-309",
                            "stock-native-media-down-309": "stock-native-media-flow-309",
@@ -83,7 +87,7 @@ def controller_followup(profiles, candidate, predecessor=None):
                  "vendor-fixed-address-isolated-309", "vendor-open-capture-309", "stock-acb-offset-309-r2",
                  "stock-acb-offset-phase-309", "stock-acb-offset-phase-309-r2", "stock-peer-schedule-309-r1",
                  "stock-peer-gfsk-2m-309-r1", "stock-local-update-309", "stock-host-path-309",
-                 "stock-host-path-guard-309", "stock-native-media-309", *MEDIA_SAME_WINDOW):
+                 "stock-host-path-guard-309", "stock-native-media-309", *MEDIA_SAME_WINDOW, HOST_TAIL_RELEASE):
         if profiles.get(name, {}).get("signed_sha256") == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
@@ -156,16 +160,18 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "stock-peer-gfsk-2m-from-local-update": MEMBER_TRACE_SPAN,
                         "stock-local-update-309": MEMBER_TRACE_SPAN, "stock-host-path-309": HOST_PATH_SPAN,
                         "stock-host-path-guard-309": HOST_PATH_SPAN, "stock-native-media-309": MEDIA_SPAN,
+                        HOST_TAIL_RELEASE: HOST_TAIL_SPAN,
                         **dict.fromkeys(MEDIA_SAME_WINDOW, MEDIA_SPAN)}
     window = expected_windows.get(name, SPAN)
     if name in MEDIA_SAME_WINDOW:
         required(same_window and target["predecessor"] == MEDIA_SAME_WINDOW[name] and
                  target.get("predecessor_window_sha256") and not target.get("preserve_predecessor_window"),
                  "native media requires its exact same-window predecessor")
-    elif window == MEDIA_SPAN:
+    elif window in (MEDIA_SPAN, HOST_TAIL_SPAN):
+        prior = "Host guard" if window == MEDIA_SPAN else "CLOCK"
         required(target["predecessor"] == RESTORE_RELEASES[window] and target.get("extra_sector") is True
                  and target.get("predecessor_window_sha256") and not target.get("preserve_predecessor_window"),
-                 "native media requires the pinned full Host guard predecessor and stock extension")
+                 f"native media requires the pinned full {prior} predecessor and stock extension")
     if target.get("preserve_predecessor_window"):
         required(same_window and predecessor is not None and target.get("predecessor_window_sha256") and
                  len(original) <= window, "shorter release requires its verified full predecessor window")
@@ -192,7 +198,23 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
     if name in PINNED_MEDIA_SUCCESSORS.values():
         check_media_window(target["predecessor"], sha(before), sha(after), sha(candidate),
                            sha(predecessor), window - len(candidate), profiles)
+    if name == HOST_TAIL_RELEASE:
+        check_tail_window(before, sha(after), sha(candidate), sha(predecessor), window - len(candidate))
     return before, after
+
+
+def check_tail_window(original, installed_sha, candidate_sha, predecessor_sha, tail):
+    """CLOCK's full readback plus one stock sector form the exact restoration image."""
+    profiles = json.loads(RELEASES.read_text())
+    target, parent = profiles[HOST_TAIL_RELEASE], profiles[HOST_TAIL_PARENT]
+    required(len(original) == HOST_TAIL_SPAN and target["predecessor"] == HOST_TAIL_PARENT and
+             target.get("extra_sector") is True and not target.get("preserve_predecessor_window") and
+             sha(original[:MEDIA_SPAN]) == target["predecessor_window_sha256"] == parent["installed_window_sha256"] and
+             sha(original[MEDIA_SPAN:]) == target["extension_sha256"] and
+             sha(original) == target["restore_window_sha256"] and installed_sha == target["installed_window_sha256"] and
+             candidate_sha == target["signed_sha256"] and predecessor_sha == parent["signed_sha256"] and
+             type(tail) is int and 0 <= tail == HOST_TAIL_SPAN - target["signed_bytes"] < SECTOR,
+             "wrong CLOCK readback, extension or tail release")
 
 
 def check_media_window(restore_target, before_sha, after_sha, candidate_sha, predecessor_sha, tail, profiles=None):
@@ -245,6 +267,10 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
                  installed == candidate + original[len(candidate):], "wrong full media predecessor or preserved tail")
         check_media_window(same_window_predecessor, sha(original), sha(installed),
                            sha(candidate), sha(predecessor), window - len(candidate))
+    if window == HOST_TAIL_SPAN:
+        required(predecessor and original.startswith(predecessor) and installed == candidate + original[len(candidate):],
+                 "wrong CLOCK signed predecessor or preserved extension")
+        check_tail_window(original, sha(installed), sha(candidate), sha(predecessor), window - len(candidate))
     loader = sdk / "interim_binary/socmn2/boot/loaderboot_signed.bin"
     required(sha(loader.read_bytes()) == LOADER, "wrong SDK loader")
     packer = sdk.resolve() / "tools/pkg/packet_create.py"
@@ -395,15 +421,24 @@ def transmit(line, image, note, scratch=False, window=SPAN):
 def verify_package_manifest(result, original, action, packed, after, *, same_window_predecessor=None):
     window = len(original)
     observed = original
+    if result.get("restore_target") == HOST_TAIL_PARENT:
+        required(window == HOST_TAIL_SPAN, "CLOCK restore requires the full additional sector")
     if same_window_predecessor in MEDIA_SAME_WINDOW.values():
         required(window == MEDIA_SPAN, "media predecessor requires the full media window")
-    if window == MEDIA_SPAN:
+    if window in (MEDIA_SPAN, HOST_TAIL_SPAN):
         required((same_window_predecessor is None or same_window_predecessor in MEDIA_SAME_WINDOW.values()) and
                  result.get("restore_target") == (same_window_predecessor or RESTORE_RELEASES[window])
                  and result.get("start") == START and result.get("end") == START + window
                  and result.get("xip") == XIP + START and result.get("loader_sha256") == LOADER,
                  "native media requires the fixed install range and exact restore target")
-        if same_window_predecessor in PINNED_MEDIA_SUCCESSORS:
+        if window == HOST_TAIL_SPAN:
+            items = result.get("items", {})
+            required(same_window_predecessor is None and items.get("restore", {}).get("transferred") == sha(original),
+                     "wrong expanded CLOCK restore target")
+            check_tail_window(original, items.get("install", {}).get("transferred"),
+                              result.get("signed_candidate_sha256"), result.get("signed_predecessor_sha256"),
+                              result.get("tail"))
+        elif same_window_predecessor in PINNED_MEDIA_SUCCESSORS:
             items = result.get("items", {})
             required(items.get("restore", {}).get("transferred") == sha(original), "wrong media preimage")
             check_media_window(same_window_predecessor, sha(original), items.get("install", {}).get("transferred"),

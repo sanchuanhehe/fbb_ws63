@@ -3314,3 +3314,22 @@ build.sh 留存参数，复现时换用新目录。paths.log 的 58 个场景通
 13 个新夹具经独立读者复核。DOWN 先于、处于、晚于末次事件的三个夹具均能
 看到额度变化，原 live 判据仅在第三个通过。缺证及重用等场景不推断。
 link.json 验证最终 ELF 仍为一个 ICB 回调所有者。未以主机结果替代实板。
+
+### 2026-12-13 TAIL 单次窗口冻结条件
+
+对应 96e8c2c75 的方格 G 对原 FLOW 23121309 T。保留 CLOCK 的 320 B / 10 ms、
+加密、时钟、无线配置、队列和所有门槛。只增加同一成员最后一次 Event 9
+处理前后及首次 DOWN 的只读账目。名义源 3000 ms，观察 30 s，首故障停，
+不重复、不设 AP2 停点、不采 RF。正式回调、数字消费、正常 STOP/RELEASE、
+双方资源清退分别核对。晚到完成只补充解释，不能修补 live 账或证明空口送达。
+
+以下路径相对 artifacts/ws63-audio/。hi3372-media-credit-tail-20261213/
+的 host-final.log 记录 272 项工具测试，package-audit/audit.json 逐扇区复核
+293 个安装和恢复扇区。原 FLOW、CLOCK 各两份离线结论逐字节保持。复核命令
+见 tools/ws63_audio/hi3372_peer/README.md。hi3372-tail-window-20261213/
+的 plan.json 固定两端版本与判据，verified-pack/manifest.json 绑定安装包
+3f86bd7913c24a3950ccb4e4a2d0e85b22c86eac33fb45428afb9c7282d8000d
+与恢复包 b1273c21dc47052b1225492ccd9c0d7fc3ae839853283a23253e61619476927e。
+309 必须新读回匹配旧部署。方格原 ACPU 范围内 [0x2d000,0x152000)
+先独立读最后 4096 B，再读全区核对 CLOCK 与扩展原像，写后读回整区，
+保留尾部 3280 B。离线通过阶段尚无 TAIL 实板结论。

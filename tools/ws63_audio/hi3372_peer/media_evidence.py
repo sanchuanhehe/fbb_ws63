@@ -11,8 +11,9 @@ from pathlib import Path
 import re
 import struct
 
+from credit_tail import decode_tail
 from media_txpd import read_trace, relate
-from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_SIGNED, HOST_CLOCK_SIGNED,
+from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_SIGNED, native_member_record,
                           check_install_pair, read_objects, native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -620,6 +621,23 @@ def follower_checks(rows, *, require_rxpd=False):
     return checks
 
 
+def member_tail(raw, completed, member):
+    """Check the independent DOWN receipt before assigning the last event."""
+    result = decode_tail(raw, completed)
+    if not result['initialized']:
+        return result
+    match = (member.get('initialized') and member.get('last_state') == 2
+             and member.get('up') == member.get('down') == member.get('host_linked') == 1
+             and member.get('foreign') == member.get('failed') == member.get('create_rc') == 0
+             and all(result[k] == member.get(field) for k, field in (
+                 ('generation','generation'), ('conn','connection'), ('set','set'),
+                 ('slot','label'), ('member_handle','handle'), ('down_reason','last_reason'))))
+    result['checks']['native_down'] = bool(match)
+    if not match:
+        result.update(consistent=False, order='unknown', delta_observed=None)
+    return result
+
+
 def review(trial):
     root = Path(trial).resolve()
     plan = json.loads((root/'plan.json').read_text())
@@ -680,7 +698,7 @@ def review(trial):
                   credit_snapshot=bool(fg and all(fg['available'][k] for k in
                                        ('initial_credit','stop_credit','final_credit')) and
                                        fg['initial_credit']==fg['stop_credit']==fg['final_credit']>0))
-    requires_completions = signed in (HOST_FLOW_SIGNED,HOST_CLOCK_SIGNED)
+    requires_completions = signed in HOST_FLOW_IMAGES
     peer = follower_checks(ws,require_rxpd=requires_completions)
     extra = {}
     if requires_completions or signed in (HOST_ICB_SIGNED,HOST_DOWN_SIGNED):
@@ -698,7 +716,11 @@ def review(trial):
         credits = media_completions(read('media-completions'),paths,fg)
         checks['member_credit'] = bool(credits and credits['balanced'])
         extra['media_completions'] = credits
-    if signed == HOST_CLOCK_SIGNED:
+        if signed == HOST_TAIL_SIGNED:
+            # Supplemental evidence only. The original live credit verdict stands.
+            extra['credit_tail'] = member_tail(read('media-credit-tail'), credits,
+                                               native_member_record(read('native-member')))
+    if signed in HOST_FIXED_IMAGES:
         clock = media_clock(read('media-clock'),rev,trace)
         checks['media_clock'] = bool(clock and clock['consistent'])
         extra['media_clock'] = clock

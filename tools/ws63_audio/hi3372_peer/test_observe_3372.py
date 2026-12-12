@@ -45,6 +45,27 @@ class NativeConnectionWindow(unittest.TestCase):
                      fangge_after=clock.full, ws63_reused=True, media_clock='systick_fixed_hz',
                      clock_observation=True, ws63_deployment='hi3372-media-flow-20261213')
         o.check_install_pair(clock.signed, follower, fixed)
+        tail = o.HOST_TAIL_RELEASE
+        final = dict(fixed, signed=tail.signed, elf=o.HOST_TAIL_ELF, flash_backup_sha=tail.predecessor,
+                     fangge_after=tail.full, flash_range=[0x2d000,0x152000], credit_tail=True)
+        o.check_install_pair(tail.signed, follower, final)
+        self.assertTrue(vendor_capture_pair_matches(tail.signed, follower))
+        for key in final:
+            with self.subTest(tail=key), self.assertRaises(ValueError):
+                o.check_install_pair(tail.signed, follower, {k:v for k,v in final.items() if k!=key})
+        for wrong in (dict(credit_tail=1), dict(credit_tail=False), dict(flash_backup_sha=clock.full),
+                      dict(flash_range=fixed['flash_range']), dict(media_txpd_trace=True),
+                      dict(bcpu_status_window=True), dict(ws63_reused=False), dict(retry=1)):
+            with self.subTest(tail=wrong), self.assertRaises(ValueError):
+                o.check_install_pair(tail.signed, follower, final | wrong)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(clock.signed, follower, dict(fixed, credit_tail=True))
+        self.assertNotIn('media-credit-tail', dict(o.records_for(clock.layout)))
+        decode_tail = dict(o.records_for(tail.layout))['media-credit-tail']
+        self.assertFalse(decode_tail(bytes(172))['initialized'])
+        for size in (171, 173):
+            with self.assertRaises(ValueError):
+                decode_tail(bytes(size))
         for key in fixed:
             with self.subTest(clock=key), self.assertRaises(ValueError):
                 o.check_install_pair(clock.signed, follower, {k:v for k,v in fixed.items() if k!=key})
@@ -128,7 +149,8 @@ class NativeConnectionWindow(unittest.TestCase):
         for layout in o.HOST_PATH_LAYOUTS:
             version = 1 if layout == o.HOST_PATH_LAYOUT else 2
             records = dict(o.records_for(layout))
-            self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26,o.HOST_DOWN_LAYOUT:26,o.HOST_FLOW_LAYOUT:27,o.HOST_CLOCK_LAYOUT:28}.get(layout,17))
+            self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26,o.HOST_DOWN_LAYOUT:26,
+                                            o.HOST_FLOW_LAYOUT:27,o.HOST_CLOCK_LAYOUT:28,o.HOST_TAIL_LAYOUT:29}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)
@@ -283,6 +305,43 @@ class NativeConnectionWindow(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     o.service_install(path, elf)
                 verify.assert_not_called()
+
+    def test_tail_release_requires_exact_new_sector_and_full_span(self):
+        from compare_capabilities import cache_address
+        tail = o.HOST_TAIL_RELEASE
+        self.assertEqual(cache_address(tail.signed), 0x60011058)
+        self.assertEqual(tail.span - o.HOST_CLOCK_RELEASE.span, 4096)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            before = bytes(tail.span-4096) + b'\xff'*4096
+            after = b'x'*tail.signed_size + before[tail.signed_size:]
+            self.assertEqual(len(after) - tail.signed_size, 3280)
+            mock_release = o.ServiceRelease(tail.layout, hashlib.sha256(after[:tail.signed_size]).hexdigest(),
+                                            tail.signed_size, hashlib.sha256(before).hexdigest(),
+                                            hashlib.sha256(after).hexdigest(), tail.span)
+            (path/'before.bin').write_bytes(before)
+            (path/'after.bin').write_bytes(after)
+            with patch.object(o, 'service_release', return_value=mock_release), \
+                    patch.object(o, 'HOST_TAIL_SIGNED', mock_release.signed), \
+                    patch.object(o, 'HOST_MEDIA_IMAGES', (*o.HOST_MEDIA_IMAGES, mock_release.signed)), \
+                    patch.object(o, 'verify_loader_receipt') as verify:
+                for wrong in (before[-20480:], before[-4095:], bytes(4096)):
+                    (path/'before-extension.bin').write_bytes(wrong)
+                    with self.assertRaisesRegex(ValueError, 'extension'):
+                        o.service_install(path, path/'test.elf')
+                verify.assert_not_called()
+                (path/'before-extension.bin').write_bytes(before[-4096:])
+                receipt = dict(stage='preimage-confirmed', sha256=mock_release.predecessor,
+                               extension_offset=0x151000, extension_bytes=4096,
+                               extension_sha256=hashlib.sha256(before[-4096:]).hexdigest())
+                for field in receipt:
+                    (path/'events.jsonl').write_text(json.dumps(receipt | {field:None})+'\n')
+                    with self.assertRaisesRegex(ValueError, 'extension receipt'):
+                        o.service_install(path, path/'test.elf')
+                verify.assert_not_called()
+                (path/'events.jsonl').write_text(json.dumps(receipt)+'\n')
+                self.assertEqual(o.service_install(path, path/'test.elf'), mock_release)
+                verify.assert_called_once_with(path, before, after, tail.span)
 
     def test_capability_objects_include_cache_and_preserve_unstarted_phase(self):
         self.assertEqual([name for name, _ in o.records_for('capabilities')],

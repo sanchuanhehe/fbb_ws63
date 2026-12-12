@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from loader_upload import ACK, START, SPAN, CAP_SPAN, HOST_PATH_SPAN, MEDIA_SPAN, command, upload, verify_export
+from loader_upload import (ACK, START, SPAN, CAP_SPAN, HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN,
+                           command, upload, verify_export)
 
 
 def packet(seq, data, prefix=2):
@@ -50,7 +51,16 @@ class ExportTest(unittest.TestCase):
         self.check_export(0x14c000, 5 * 4096)
         self.check_export(START, MEDIA_SPAN)
         for offset, size in ((0x14c000, 4096), (0x14c000, 4 * 4096), (0x14d000, 5 * 4096),
-                             (START, MEDIA_SPAN - 4096), (START, MEDIA_SPAN + 4096)):
+                             (START, MEDIA_SPAN - 4096), (START, MEDIA_SPAN + 1)):
+            with self.assertRaises(ValueError):
+                command(offset, size)
+
+    def test_host_tail_reads_only_its_exact_sector_or_full_expanded_span(self):
+        self.assertEqual((START + MEDIA_SPAN, START + HOST_TAIL_SPAN), (0x151000, 0x152000))
+        self.check_export(0x151000, 4096)
+        self.check_export(START, HOST_TAIL_SPAN)
+        for offset, size in ((0x150000,4096), (0x151000,8192), (0x152000,4096),
+                             (START, HOST_TAIL_SPAN + 4096), (START, HOST_TAIL_SPAN - 1)):
             with self.assertRaises(ValueError):
                 command(offset, size)
 
