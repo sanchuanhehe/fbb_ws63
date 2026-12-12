@@ -59,7 +59,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         raise ValueError("the standard fixed group trial is separate from stock group or OPEN")
     native_fixed_group = native_fixed_group or native_open_control or standard_fixed_group
     native_controller_group = native_controller_group or native_fixed_group
-    if native_controller_group and (ssap_db or host_sdu):
+    if native_controller_group and (ssap_db or (host_sdu and (not stock_peer_gfsk_2m or local_label_update))):
         raise ValueError("the Controller group trial needs exclusive ISO callback ownership")
     native_group = native_group or native_controller_group
     native_parent = native_parent or native_group
@@ -241,6 +241,10 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
         if ssap_db:
             from ssap.overlay import enable
             flags.extend(enable(stage, main, AUDIO, add_at))
+        if native_controller_group and host_sdu:
+            for source, header in (("peer_configure.c", "peer_configure.h"), ("peer_iso_group.c", "peer_iso_group.h")):
+                include = f'#include "{header}"'
+                add_at(main / source, include, '#define HI3372_NATIVE_HOST_SDU 1\n' + include)
         if host_sdu:
             if original["libbg_common.a"] != "c74300be9ddb4f8be81076703cca6d6965931b9907f4e24b74db1357681da6c2":
                 raise ValueError("unsupported Hi3372 Host work completion ownership")
@@ -342,6 +346,10 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                             "__wrap_gle_dm_iso_update_group_info", "__wrap_gle_hci_cmd_send_proc",
                             "__wrap_gle_hci_command_remove", "__wrap_hci_data_send",
                             "__wrap_hci_tl_gle_recv_event_proc"))
+            if host_sdu:
+                symbols.extend(("hi3372_pcm_iso_paths_record", "hi3372_peer_iso_paths_open",
+                                "hi3372_peer_iso_paths_close", "__wrap_hci_tl_gle_recv_icb_data_proc",
+                                "sle_iso_set_data_path", "sle_iso_remove_data_path", "sle_iso_get_link_hdl"))
             if native_fixed_group:
                 symbols.append("pack_hci_gle_par" if standard_fixed_group else "sle_iso_set_group_param_v1")
             if native_open_control:
@@ -430,6 +438,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         manifest["native_iso_group_309"] = True
     if native_controller_group and not native_incoming_control:
         manifest["native_controller_group_309"] = True
+        if host_sdu:
+            manifest["native_host_paths"] = {"owner": "member", "path_id": 0, "directions": [0, 1],
+                                             "format_candidate": 0, "completion_slots": [8, 9]}
         manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
             "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:

@@ -3,6 +3,12 @@
 #include <stddef.h>
 #ifdef HI3372_NATIVE_CONTROLLER_GROUP
 #include "sle_connection_manager.h"
+#ifdef HI3372_NATIVE_HOST_SDU
+#if !defined(HI3372_STOCK_PEER_GFSK_2M) || defined(HI3372_LOCAL_LABEL_UPDATE) || defined(HI3372_NATIVE_INCOMING_CONTROL)
+#error "DLI paths require the single-owner 2 MHz outbound member"
+#endif
+#include "pcm_path_native.h"
+#endif
 #include <string.h>
 #endif
 
@@ -64,13 +70,17 @@ typedef struct {
     void (*connect_request)(uint8_t,uint8_t,const uint8_t *);
     void (*before_label[2])(void);
     void (*label_report)(uint8_t, uint8_t, const uint8_t *, const void *, uint8_t);
-    void (*other[4])(void);
+    void (*slot7)(void);
+    void (*path_set)(uint8_t, uint8_t, const uint8_t *, uint8_t, uint8_t);
+    void (*path_removed)(uint8_t, uint8_t, const uint8_t *, uint8_t, uint8_t);
+    void (*slot10)(void);
 } native_iso_callbacks;
 _Static_assert(sizeof(native_group_member)==4, "native group member fields");
 #if UINTPTR_MAX == UINT32_MAX
 _Static_assert(sizeof(native_member_profile)==8 && offsetof(native_member_profile,qos)==4 &&
                sizeof(native_iso_callbacks)==44 && offsetof(native_iso_callbacks,connect_request)==12 &&
-               offsetof(native_iso_callbacks,label_report)==24,
+               offsetof(native_iso_callbacks,label_report)==24 &&
+               offsetof(native_iso_callbacks,path_set)==32 && offsetof(native_iso_callbacks,path_removed)==36,
                "RV32 ISO callbacks/profile layout");
 #endif
 extern uint32_t sle_iso_register_callbacks(const native_iso_callbacks *);
@@ -461,6 +471,49 @@ void hi3372_peer_schedule_finish(uint32_t generation, bool parent_quiet)
 }
 #endif
 
+#ifdef HI3372_NATIVE_HOST_SDU
+/* Serialized requests. Preserve the actual DLI command and raw controller
+ * completion independently of the SSF callback. The one pending operation
+ * is armed before the SDK call so synchronous dispatch cannot outrun it. */
+enum { PATH_SET=0x280d, PATH_REMOVE=0x280e, PATH_WAIT_MS=500 };
+typedef struct {
+    uint32_t submitted, result, timed_out, callbacks;
+    uint16_t command_bytes, completion_bytes;
+    uint8_t command[13], completion[8];
+    uint8_t set, type, direction, status, has_id, member;
+    uint16_t conn;
+    uint8_t matched, rejected;
+} path_operation;
+static struct {
+    uint32_t magic, version, size, generation, conn, set, member, handle, group_handle;
+    uint32_t pending, ready, retired, conflicts;
+    path_operation operations[4]; /* set TX, set RX, remove TX, remove RX */
+} paths __asm__("hi3372_pcm_iso_paths_record") __attribute__((used));
+_Static_assert(sizeof(path_operation)==52 && sizeof(paths)==260, "path record ABI");
+static struct hi3372_pcm_path host_path[2];
+
+static void path_conflict_locked(void)
+{
+    if(paths.conflicts!=UINT32_MAX)++paths.conflicts;
+}
+
+static void path_raw_locked(uint16_t opcode,const uint8_t *body,uint16_t size,bool completion)
+{
+    if(!paths.generation || (opcode!=PATH_SET && opcode!=PATH_REMOVE))return;
+    if(!paths.pending || ((paths.pending>2)!=(opcode==PATH_REMOVE))) {
+        path_conflict_locked();
+        return;
+    }
+    path_operation *op=&paths.operations[paths.pending-1];
+    uint16_t *length=completion?&op->completion_bytes:&op->command_bytes;
+    size_t bound=completion?sizeof(op->completion):sizeof(op->command);
+    if(*length) { path_conflict_locked();return; }
+    *length=size;
+    if(size>bound)path_conflict_locked();
+    memcpy(completion?op->completion:op->command,body,size>bound?bound:size);
+}
+#endif
+
 uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
 {
     native_transport_tx *sample=NULL;
@@ -476,6 +529,9 @@ uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
     if (wire && length>=6 && wire[0]==0xa1 && read16(wire+3)==length-5) {
         uint16_t opcode=read16(wire+1);
         unsigned irq=osal_irq_lock();
+#ifdef HI3372_NATIVE_HOST_SDU
+        path_raw_locked(opcode,wire+5,length-5,false);
+#endif
 #ifdef HI3372_STOCK_ACB_OFFSET
         if (acb_offset.magic && opcode==ACB_OFFSET_COMMAND) {
             if (!acb_offset_pending || length!=sizeof(acb_offset.wire) ||
@@ -560,6 +616,9 @@ void __wrap_hci_tl_gle_recv_event_proc(uint32_t fsm, uint32_t event, native_even
         if (length>=2 && length==(uintptr_t)message->end-(uintptr_t)wire-4u) {
             uint16_t opcode=read16(wire+4);
             unsigned irq=osal_irq_lock();
+#ifdef HI3372_NATIVE_HOST_SDU
+            if(read16(wire)==2)path_raw_locked(opcode,wire+4,length,true);
+#endif
 #ifdef HI3372_STOCK_PEER_SCHEDULE
             peer_schedule_command *request=match_schedule_command(opcode);
             if (request && peer_schedule_pending && request->sends && !request->retired) {
@@ -1089,7 +1148,154 @@ static bool member_deliver_label(uint8_t set,const native_group_member *member)
 #endif
 #endif
 
+#ifdef HI3372_NATIVE_HOST_SDU
+static bool path_member_locked(uint32_t generation,uint16_t conn)
+{
+    if(!generation || record.phase!=GROUP_PROGRAMMED || record.generation!=generation ||
+       record.conn!=conn || controller.conflict || member_receipt.generation!=generation ||
+       member_receipt.conn!=conn || member_receipt.set!=record.set || member_receipt.id!=record.group ||
+       !member_receipt.host_linked || member_receipt.up!=1 || member_receipt.down ||
+       member_receipt.failed || member_receipt.foreign || member_receipt.handle!=controller.member_handle)
+        return false;
+    const uint8_t *row=member_row(record.set,record.group,member_receipt.handle);
+    return row && row[1]==MEMBER_HOST_LINKED && read16(row+4)==conn;
+}
+
+/* Only take a copy in the SDK task. Resolve live handles on the AS owner
+ * after the request has returned and the borrowed callback has gone. */
+static void path_report(bool removal,uint8_t set,uint8_t type,const uint8_t *info,uint8_t direction,uint8_t status)
+{
+    unsigned irq=osal_irq_lock();
+    if(!paths.pending || direction>1 || paths.pending!=1u+direction+2u*removal) {
+        path_conflict_locked();
+    } else {
+        path_operation *op=&paths.operations[paths.pending-1];
+        if(op->callbacks)path_conflict_locked();
+        else {
+            op->set=set;
+            op->type=type;
+            op->direction=direction;
+            op->status=status;
+            if(info) {
+                op->has_id=1;
+                op->conn=read16(info);
+                op->member=info[2];
+            }
+            op->callbacks=1;
+        }
+    }
+    osal_irq_restore(irq);
+}
+
+static void path_set(uint8_t set,uint8_t type,const uint8_t *info,uint8_t direction,uint8_t status)
+{
+    path_report(false,set,type,info,direction,status);
+}
+static void path_removed(uint8_t set,uint8_t type,const uint8_t *info,uint8_t direction,uint8_t status)
+{
+    path_report(true,set,type,info,direction,status);
+}
+
+static bool path_request(enum hi3372_pcm_direction direction,bool removal)
+{
+    const unsigned slot=direction+2u*removal;
+    path_operation *op=&paths.operations[slot];
+    struct hi3372_pcm_path *path=&host_path[direction];
+    const struct hi3372_pcm_link link={.id={paths.conn,paths.member},.type=GROUP_UNICAST,.group=paths.set};
+    /* 10003 8.10.13 DLI ID 0. The reference ACTM→QOSM→CM route passes
+     * the stream format through. No vendor codec tail or delay. Candidate
+     * only: actual acceptance requires the raw Controller result. */
+    const struct hi3372_pcm_dli_codec codec={.format=0};
+    uint16_t group,handle;
+    if(sle_iso_get_link_hdl(link.type,link.group,&link.id,&group,&handle) ||
+       group!=paths.group_handle || handle!=paths.handle)return false;
+    unsigned irq=osal_irq_lock();
+    if(paths.pending || paths.conflicts || op->submitted || !path_member_locked(paths.generation,paths.conn)) {
+        osal_irq_restore(irq);
+        return false;
+    }
+    paths.pending=slot+1;
+    osal_irq_restore(irq);
+    bool accepted=removal ? hi3372_pcm_path_remove(path,paths.generation) :
+        hi3372_pcm_path_setup(path,paths.generation,&link,direction,&codec);
+    irq=osal_irq_lock();
+    op->submitted=accepted;
+    if(!accepted) {
+        if(op->callbacks || op->command_bytes || op->completion_bytes)path_conflict_locked();
+        else paths.pending=0;
+        osal_irq_restore(irq);
+        return false;
+    }
+    for(unsigned ms=0; !op->callbacks && !paths.conflicts && ms<PATH_WAIT_MS; ms+=POLL_MS) {
+        osal_irq_restore(irq);
+        osal_msleep(POLL_MS);
+        irq=osal_irq_lock();
+    }
+    if(!op->callbacks)op->timed_out=1;
+    if(op->callbacks!=1 || paths.conflicts || !path_member_locked(paths.generation,paths.conn)) {
+        osal_irq_restore(irq);
+        return false;
+    }
+    paths.pending=0;
+    osal_irq_restore(irq);
+    const struct hi3372_pcm_member id={op->conn,op->member};
+    op->result=hi3372_pcm_path_result(path,paths.generation,removal,op->set,op->type,
+        op->has_id ? &id : NULL,op->direction,op->status);
+    const uint8_t expected[13]={(uint8_t)handle,(uint8_t)(handle>>8),(uint8_t)direction};
+    bool matched=op->command_bytes==(removal?3:13) && !memcmp(op->command,expected,op->command_bytes) &&
+        op->completion_bytes==6 && read16(op->completion)==(removal?PATH_REMOVE:PATH_SET) &&
+        op->completion[3]==op->status && read16(op->completion+4)==handle &&
+        path->group_handle==group && path->member_handle==handle;
+    op->matched=matched;
+    op->rejected=matched && !removal && op->result==HI3372_PATH_FAILED && op->status;
+    return matched && op->result==HI3372_PATH_CONFIRMED;
+}
+
+bool hi3372_peer_iso_paths_open(uint32_t generation,uint16_t conn)
+{
+    unsigned irq=osal_irq_lock();
+    if(paths.generation || paths.conflicts || !path_member_locked(generation,conn)) {
+        osal_irq_restore(irq);
+        return false;
+    }
+    paths.magic=0x50444350;
+    paths.version=1;
+    paths.size=sizeof(paths);
+    paths.generation=generation;
+    paths.conn=conn;
+    paths.set=record.set;
+    paths.member=record.group;
+    paths.handle=member_receipt.handle;
+    paths.group_handle=controller.group_handle;
+    osal_irq_restore(irq);
+    bool both=path_request(HI3372_PCM_TX,false) && path_request(HI3372_PCM_RX,false);
+    irq=osal_irq_lock();
+    paths.ready=both && !paths.conflicts && path_member_locked(generation,conn);
+    osal_irq_restore(irq);
+    return paths.ready;
+}
+
+bool hi3372_peer_iso_paths_close(uint32_t generation,uint16_t conn)
+{
+    if(!generation || paths.generation!=generation || paths.conn!=conn || paths.retired)return false;
+    bool quiet=true;
+    for(unsigned i=2;i>0;--i) {
+        struct hi3372_pcm_path *path=&host_path[i-1];
+        if(path->state==HI3372_PATH_EMPTY || paths.operations[i-1].rejected)continue;
+        hi3372_pcm_path_cancel(path,generation);
+        if(path->state!=HI3372_PATH_READY || !path_request(i-1,true))quiet=false;
+    }
+    unsigned irq=osal_irq_lock();
+    paths.retired=quiet && !paths.pending && !paths.conflicts;
+    osal_irq_restore(irq);
+    return paths.retired;
+}
+#endif
+
 static const native_iso_callbacks iso_callbacks = {
+#ifdef HI3372_NATIVE_HOST_SDU
+    .path_set=path_set,.path_removed=path_removed,
+#endif
     .configured=controller_configured,.removed=controller_removed,
 #ifdef HI3372_NATIVE_OPEN_CONTROL
     .state_changed=member_state,
@@ -1399,6 +1605,9 @@ bool hi3372_peer_iso_member_open(uint32_t generation,uint16_t conn)
 bool hi3372_peer_iso_member_retire(uint32_t generation,uint16_t conn)
 {
     unsigned irq=osal_irq_lock();
+#ifdef HI3372_NATIVE_HOST_SDU
+    if(paths.generation && !paths.retired) { osal_irq_restore(irq);return false; }
+#endif
     if (!member_receipt.generation) {
         osal_irq_restore(irq);
 #ifdef HI3372_NATIVE_INCOMING_CONTROL
@@ -1560,6 +1769,9 @@ bool hi3372_peer_iso_group_retire(uint32_t generation, uint16_t conn)
 {
     unsigned irq = osal_irq_lock();
     bool programmed = record.phase == GROUP_PROGRAMMED;
+#ifdef HI3372_NATIVE_HOST_SDU
+    if(paths.generation && !paths.retired) { osal_irq_restore(irq);return false; }
+#endif
 #ifdef HI3372_NATIVE_OPEN_CONTROL
     if (member_receipt.generation && !member_receipt.host_clear) { osal_irq_restore(irq); return false; }
 #endif

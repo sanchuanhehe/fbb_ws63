@@ -823,3 +823,25 @@ python3 tools/ws63_audio/build_audio.py build-fangge-open-309-20261213-r3 \
 `audit_controller_open.py` 的 `profiles.bmic.vendor_header_length` 输出签名镜像中的 0x2811
 动作入口、传给头长设置例程的值、存储地址及关联收发指令的文件偏移。依赖同版 SDK，
 离线运行，不访问硬件。该输出不能代替媒体活动期读数。
+
+### 原厂 G 单成员 Host 数据路径候选
+
+同机 SDK、原厂 bmic 与上文 2 MHz 配组条件不变。只对固定 309 对端的 2 MHz 原厂 G
+组合开放 `--host-sdu`，不与本地标签更新或其他回调表组合。使用同一成员的原厂 ISO
+回调槽 8/9，DLI ID 0，候选格式 0，无附加 codec 配置，分别发 0x280d TX、RX，
+反向撤销 RX、TX 用 0x280e。后一个方向拒绝也须撤销已建方向。超时仍有待决引用时
+阻断释放和删组。只证明路径生命周期的候选不下发 START。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+python3 "$p/build.py" ../hi3372/headset artifacts/ws63-audio/path-build \
+  --native-label-control --target-309-address 026300000309 --stock-acb-offset \
+  --stock-acb-offset-phase-control --stock-peer-schedule-control --stock-peer-gfsk-2m --host-sdu -j8
+python3 "$p/host_path_evidence.py" TRIAL/observed-3372/host-paths.bin
+```
+
+以上构建及离线分析不访问设备。输入为同一 SDK、原厂库和每个方向的原始下交、完成、
+回调记录，输出是 ACPU 签名件、ELF、map 及独立 JSON。
+260 B 的 `hi3372_pcm_iso_paths_record` 保留组号、成员、连接和句柄。仅 API 返回 0
+不证明路径已建立。代码中的 0xa4 适配能链接不证明实际收到媒体。
+主机夹具编译与运行见 `hi3372-host-path-309-20261213/{test-iso-paths.sh,test-method.sh}`。

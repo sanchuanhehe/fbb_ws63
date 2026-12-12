@@ -13,6 +13,12 @@ bool hi3372_peer_iso_group_retire(uint32_t generation, uint16_t conn);
 bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const audio_as_sle_qos *qos);
 #endif
 #ifdef HI3372_NATIVE_OPEN_CONTROL
+#ifdef HI3372_NATIVE_HOST_SDU
+/* One application task controls the linked member. Close before AS RELEASE,
+ * including after partial setup. A timeout does not release ownership. */
+bool hi3372_peer_iso_paths_open(uint32_t generation, uint16_t conn);
+bool hi3372_peer_iso_paths_close(uint32_t generation, uint16_t conn);
+#endif
 bool hi3372_peer_iso_member_open(uint32_t generation, uint16_t conn);
 bool hi3372_peer_iso_member_retire(uint32_t generation, uint16_t conn);
 #ifdef HI3372_NATIVE_INCOMING_CONTROL

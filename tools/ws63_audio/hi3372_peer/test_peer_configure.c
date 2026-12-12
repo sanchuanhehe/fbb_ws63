@@ -13,6 +13,21 @@ bool hi3372_peer_iso_group_ids(uint32_t gen,uint16_t conn,uint8_t *set,uint8_t *
 #endif
 #ifdef HI3372_NATIVE_OPEN_CONTROL
 static unsigned members_started, members_retired;
+#ifdef HI3372_NATIVE_HOST_SDU
+static unsigned path_opened, path_closed;
+bool hi3372_peer_iso_paths_open(uint32_t gen,uint16_t conn)
+{
+    assert(gen==9 && conn==12 && channel_record.member_up && !path_opened && calls==1);
+    ++path_opened;
+    return mode!=17;
+}
+bool hi3372_peer_iso_paths_close(uint32_t gen,uint16_t conn)
+{
+    assert(gen==9 && conn==12 && path_opened==1 && !path_closed && calls==1);
+    ++path_closed;
+    return mode!=18;
+}
+#endif
 bool hi3372_peer_iso_member_open(uint32_t gen,uint16_t conn)
 {
     assert(gen==9 && conn==12 && channel_record.opened);
@@ -145,7 +160,14 @@ int main(void)
     }
 #endif
 #ifdef HI3372_NATIVE_OPEN_CONTROL
-    for (mode=10;mode<=16;++mode) {
+    unsigned last=16;
+#ifdef HI3372_NATIVE_HOST_SDU
+    last=18;
+#endif
+    for (mode=10;mode<=last;++mode) {
+#ifdef HI3372_NATIVE_HOST_SDU
+        path_opened=path_closed=0;
+#endif
         memset(&channel_record,0,sizeof(channel_record));
         calls=members_started=members_retired=0;
         record.phase=CONFIGURED;
@@ -162,10 +184,17 @@ int main(void)
         hi3372_peer_run_open(8,2,12);
         assert(!calls && !channel_record.generation);
         hi3372_peer_run_open(9,2,12);
+#ifdef HI3372_NATIVE_HOST_SDU
+        assert(path_opened==channel_record.member_up && path_closed==path_opened);
+        if(mode==18) {
+            assert(calls==1 && !members_retired && !channel_record.released && channel_record.invalid);
+            continue;
+        }
+#endif
         bool accepted=mode==10 || mode>=15;
         assert(calls==2 && channel_record.opened==accepted && members_started==(unsigned)accepted);
         assert(channel_record.member_up==(accepted && mode!=16));
-        assert(channel_record.released==(mode!=15) && channel_record.member_retired==(mode<15));
+        assert(channel_record.released==(mode!=15) && channel_record.member_retired==(mode!=15 && mode!=16));
         assert(members_retired==1 && !channel_record.pending);
         hi3372_peer_run_open(9,2,12);
         assert(calls==2);

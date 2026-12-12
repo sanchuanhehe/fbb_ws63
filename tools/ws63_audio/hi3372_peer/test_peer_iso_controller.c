@@ -391,6 +391,84 @@ uint32_t sle_iso_create_member_connection(uint8_t type,uint8_t set,uint8_t count
 }
 #endif
 
+#ifdef HI3372_NATIVE_HOST_SDU
+enum { PATH_OK, PATH_API_REJECT, PATH_STATUS_REJECT, PATH_WRONG_HANDLE, PATH_MISSING,
+       PATH_ANONYMOUS, PATH_DUPLICATE, PATH_LATE, PATH_BAD_WIRE, PATH_DROP_REMOVE, PATH_WRONG_DIR };
+static unsigned path_mode, path_requests;
+
+uint32_t sle_iso_get_link_hdl(uint8_t type,uint8_t set,const struct hi3372_pcm_member *id,
+                              uint16_t *group,uint16_t *member)
+{
+    assert(!type && set==8 && !id->member && id->connection==1);
+    *group=read16(node+4);
+    *member=read16(node+18)+(path_mode==PATH_WRONG_HANDLE);
+    return 0;
+}
+
+static uint32_t fixture_path(bool remove,uint8_t type,uint8_t set,const struct hi3372_pcm_member *id,uint8_t dir)
+{
+    assert(dir<2 && type==0 && set==8 && id && !id->member && id->connection==1);
+    assert(callbacks->path_set && callbacks->path_removed);
+    ++path_requests;
+    if(!remove && dir==1 && path_mode==PATH_API_REJECT)return 3;
+    const uint8_t opcode=remove?14:13;
+    uint8_t wire[18]={0xa1,opcode,0x28,remove?3:13,0,5,1,dir};
+    if(path_mode==PATH_BAD_WIRE && !remove)wire[8]=1;
+    assert(!__wrap_hci_data_send(wire,5+wire[3]));
+    if((remove && path_mode==PATH_DROP_REMOVE) || (!remove && path_mode==PATH_MISSING))return 0;
+    uint8_t status=!remove && (path_mode==PATH_ANONYMOUS || (path_mode==PATH_STATUS_REJECT && dir==1)) ? 0x0b : 0;
+    uint8_t raw[]={2,0,6,0,opcode,0x28,1,status,5,1};
+    native_event_message event={.begin=raw,.end=raw+sizeof(raw)};
+    __wrap_hci_tl_gle_recv_event_proc(1,2,&event);
+    uint8_t identity[]={1,0,0};
+    if(remove)callbacks->path_removed(set,type,identity,dir,status);
+    else {
+        if(path_mode==PATH_LATE)return 0;
+        callbacks->path_set(set,type,path_mode==PATH_ANONYMOUS?NULL:identity,
+                            path_mode==PATH_WRONG_DIR?1-dir:dir,status);
+        if(path_mode==PATH_DUPLICATE)callbacks->path_set(set,type,identity,dir,status);
+    }
+    return 0;
+}
+
+uint32_t sle_iso_set_data_path(uint8_t type,uint8_t set,const struct hi3372_pcm_member *id,
+                               const struct native_path_config *cfg)
+{
+    assert(!cfg->path_id && !cfg->format && !cfg->company && !cfg->vendor &&
+           !cfg->delay_us && !cfg->config_bytes && !cfg->config);
+    return fixture_path(false,type,set,id,cfg->direction);
+}
+uint32_t sle_iso_remove_data_path(uint8_t type,uint8_t set,const struct hi3372_pcm_member *id,uint8_t direction)
+{
+    return fixture_path(true,type,set,id,direction);
+}
+
+static bool exercise_paths(void)
+{
+    assert(!hi3372_peer_iso_paths_open(6,1) && !hi3372_peer_iso_paths_open(7,2));
+    assert(!path_requests);
+    bool both=path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE;
+    assert(hi3372_peer_iso_paths_open(7,1)==both);
+    assert(!hi3372_peer_iso_paths_open(7,1));
+    assert(!hi3372_peer_iso_paths_close(7,2) && !hi3372_peer_iso_paths_close(6,1));
+    assert(!hi3372_peer_iso_member_retire(7,1) && !hi3372_peer_iso_group_retire(7,1));
+    if(path_mode==PATH_LATE)callbacks->path_set(8,0,(uint8_t[]){1,0,0},0,0);
+    bool quiet=path_mode==PATH_OK || path_mode==PATH_API_REJECT || path_mode==PATH_STATUS_REJECT ||
+               path_mode==PATH_WRONG_HANDLE || path_mode==PATH_BAD_WIRE;
+    assert(hi3372_peer_iso_paths_close(7,1)==quiet);
+    assert(paths.ready==both && paths.retired==quiet);
+    if(path_mode==PATH_OK) {
+        assert(path_requests==4);
+        for(unsigned i=0;i<4;++i)assert(paths.operations[i].result==HI3372_PATH_CONFIRMED);
+    }
+    if(path_mode==PATH_API_REJECT || path_mode==PATH_STATUS_REJECT)
+        assert(path_requests==3 && host_path[0].state==HI3372_PATH_REMOVED);
+    if(path_mode==PATH_LATE || path_mode==PATH_MISSING)assert(paths.operations[0].timed_out);
+    if(path_mode==PATH_WRONG_HANDLE)assert(!path_requests);
+    return quiet;
+}
+#endif
+
 static void exercise_member(const audio_as_sle_qos *qos)
 {
     assert(hi3372_peer_iso_group_program(7,1,qos));
@@ -440,6 +518,9 @@ static void exercise_member(const audio_as_sle_qos *qos)
         return;
     }
 #endif
+#ifdef HI3372_NATIVE_HOST_SDU
+    bool path_quiet=!linked || exercise_paths();
+#endif
     uint8_t info[]={1,0,0};
     callbacks->state_changed(8,0,info,MEMBER_DOWN,0x16);
     if (member_case!=MEMBER_FIXTURE_KEEP_ROW) {
@@ -448,6 +529,9 @@ static void exercise_member(const audio_as_sle_qos *qos)
     }
     assert(!hi3372_peer_iso_member_retire(7,2));
     bool retired=member_case==MEMBER_FIXTURE_OK;
+#ifdef HI3372_NATIVE_HOST_SDU
+    retired=retired && path_quiet;
+#endif
     assert(hi3372_peer_iso_member_retire(7,1)==retired);
     assert(hi3372_peer_iso_group_retire(7,1)==retired && live!=retired);
 #ifdef HI3372_TRACE_MEMBER_HCI
@@ -753,6 +837,17 @@ int main(int argc,char **argv)
 #ifdef HI3372_LOCAL_LABEL_UPDATE
     if (!strcmp(argv[1],"update-refused") || !strcmp(argv[1],"update-timeout")) {
         update_mode=!strcmp(argv[1],"update-refused")?1:2;
+        assert(hi3372_peer_iso_group_reserve(7,1));
+        exercise_member(&qos);
+        return 0;
+    }
+#endif
+#ifdef HI3372_NATIVE_HOST_SDU
+    if(!strncmp(argv[1],"path-",5)) {
+        const char *cases[]={"path-ok","path-api-reject","path-status-reject","path-wrong-handle",
+            "path-missing","path-anonymous","path-duplicate","path-late","path-bad-wire","path-drop-remove","path-wrong-dir"};
+        while(path_mode<sizeof(cases)/sizeof(cases[0]) && strcmp(cases[path_mode],argv[1]))++path_mode;
+        assert(path_mode<sizeof(cases)/sizeof(cases[0]));
         assert(hi3372_peer_iso_group_reserve(7,1));
         exercise_member(&qos);
         return 0;

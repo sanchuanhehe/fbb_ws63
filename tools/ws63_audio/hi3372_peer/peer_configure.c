@@ -409,6 +409,20 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
     if (channel_record.opened)
         channel_record.member_up=hi3372_peer_iso_member_open(gen,conn);
 #endif
+#ifdef HI3372_NATIVE_HOST_SDU
+    if(channel_record.member_up) {
+        /* No START in the path-only candidate. A rejected second setup may
+         * still leave the first direction installed. Close both before
+         * asking the peer to release the association. */
+        (void)hi3372_peer_iso_paths_open(gen,conn);
+        if(!hi3372_peer_iso_paths_close(gen,conn)) {
+            key=osal_irq_lock();
+            ++channel_record.invalid;
+            osal_irq_restore(key);
+            return;
+        }
+    }
+#endif
     /* RELEASE the remote configuration even if OPEN was rejected or the
      * member never became ready. A missing reply cannot retire native state. */
     channel_record.released=channel_method(AUDIO_AS_RELEASE,&channel_record.release);
