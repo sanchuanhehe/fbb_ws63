@@ -2371,3 +2371,36 @@ FWPKG 20044a7b…。SDK 构建通过，不将模型中注入的前两次 LEAD �
 安装包逐字节相同，末 2192 B 保留。309 仅 [0x230000,0x3be000)，
 `predecessor309/full-app.bin` 已在线只读并逐字节匹配 r3。新旧各 17 项方格记录均按
 各自 ELF 核对。190 项 peer 工具测试与 13 项 coupler_rf 测试通过。此处只记部署前检查。
+
+### 2026-12-13 实板结果，双向 Host 路径建立、撤销和清退通过
+
+固定方格 G 和 23121309 T。仅执行 `hi3372-host-path-guard-20261213/` 的
+`plan.json` 一轮，控制观察 30.013295 s，媒体源 0 s，IQ 采样、RF CRC 解码和同包
+关联均为 0。两端退出码 0，清退后检查调试器和串口无占用。设备保留本轮控制固件。
+本轮没有复测 B4、标准 0x0022 或单独的 B0/B2。未触发上一轮的首次拒绝与撤销后
+成员 DOWN 交错，不据此关闭旧失败、归因为固定时序或认定修复了偶发故障。
+
+| 边界 | 同轮证据和结论 |
+|---|---|
+| 部署 | 1a0c006d 固定镜像和工具。方格 `ram-loader/pmu.exit` 仍为 1，调试释放异常保留。P2 独立确认 30720 B 加载器及 5a a5。末扇区和整区前任核对通过。写后 [0x2d000,0x14c000) 共 1175552 B，与签名及保留尾部逐字节一致，SHA-256 75d524f047f89b25140e422f9a5528b014d3172d6003c1cced21fed6ed5c93a6。首启三个记录未初始化、MCPU running。309 写前 db9fca48…，写后 [0x230000,0x3be000) 共 1630208 B，1629888 B 正文及 320 B FF 匹配，SHA-256 f23beab8497bda39118c6e36cf05e26a764f36efcf1b89c0ebca60e272cd2e87。 |
+| 正常 OPEN | `observed-3372/native-open.bin` 方法 17 应答 020201000200。方格连接 1、集合 8、标签 0、成员 0x00a2 UP，309 ACB 0、子句柄 1、关联掩码 3、TX/RX 均 1，状态 0x8080。同一鉴权父链受保护入口记录 B0 与 36 B B2，PID 0x73d833、instant 47800。不能把两端句柄当同一编号。 |
+| 首事件 | `observe/23121309.uart.bin` 中首次预检成功，参考 133。发布后锁存 lead 148 tick，未出现首次拒绝。309 首次预约远端从 47795 开始，跨度 4000 µs。共 10 个原生事件，首 8 和末次的选图与读回均为 ffffffefffffffefff0f，revision 1、effective 45040、无切换或溢出。独立核对见 `independent-map.json`。 |
+| CRC | B0 低 24 位 e61b1e，309 采用父值 0019c7。事件 0 的原生调用前后和最新子 SED 读回均为 0019c7，24 次检查、差异 0、未饱和。仅本机观察，不能证明 RF 或 MIC。 |
+| Host | `observed-3372/host-paths.bin` v2 同代同成员，TX→RX 建路各有 0d280100a200，撤 RX→TX 各有 0e280100a200。四个方向/操作与原厂回调逐项对应，两个撤销回调的 removal_phase 均为 1。pending=0、conflicts=0、retired=1。 |
+| 正常退场 | RELEASE 原始响应 050201000200，成员 DOWN、host_clear=1，组 8 的 0x2804 原始完成 0428010008。309 term_ack=1，关联、队列、在途项、TXPD、缓冲归零，子安全上下文已退休，父鉴权 fault=0。没有媒体提交，不判媒体 credit 周转、0xa4 交付、端到端时延或持续稳定性。 |
+
+复现为仓库根目录下的只读命令。SDK 构建脚本和实板操作脚本只供核对本次条件。
+4a21edbc 的隔离 START 适配没有装入两端，不能按观察时的 Git HEAD 归入本轮固件。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+d=artifacts/ws63-audio/hi3372-host-path-guard-20261213
+export PYTHONPATH=tools/ws63_audio:$p
+(cd "$d" && sha256sum -c --quiet evidence.sha256)
+python3 "$p/compare_native_parent.py" "$d" | cmp - "$d/independent.json"
+python3 "$d/check-result.py" | cmp - "$d/independent-map.json"
+```
+
+整轮核验结果 `native_open_and_release_verified`，SHA-256
+db37e6952c3e8af6fb13a0906edd62684a740733ad1fe6e71411466480dc0a7c。
+清单 236 项，SHA-256 9e32698054ab5f5caa5072addcb537887e405cf0360bbbf9dfa5a704c7ec118b。
