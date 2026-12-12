@@ -1110,3 +1110,16 @@ python3 -B "$p/media_evidence.py" "$t"
 27 项快照含 160 B media-completions.bin。解码器按同成员的完成事件、处理前后
 pending 与 credit 差值独立核验，并核对 309 的 RXPD_SCOPE 和异常分组。
 缺任一组都不能确认本轮，异常槽的长度可能为旧值。原厂事件 9 不证明对端收到帧。
+
+### 方格故障后的本地借用
+
+仅适用于上述 FLOW 签名和固定目录。窗口已结束、同一成员 UP 后 DOWN、两方向
+原先均 READY、尚未提交移除时，才允许补充读本地 TX/RX 路径。须先检查
+HSLink、P2 和两端采集进程已释放。依赖原 hs-openocd-hi3372 和同一套 SDK。
+在前述 PYTHONPATH、p、t 下，`python3 -B "$p/read_flow_borrows.py" "$t" --collect`
+会用指定 HSLink 短暂停住应用核，再恢复运行。不复位、不改 Flash、不访问蓝牙核。
+一次性输出到 post-loss，先逐字节复核 ACPU/BT 身份、成员、路径、媒体及完成记录，
+再只读 56 字节。不得把后读值外推为 DOWN 瞬间的值。
+
+省略 `--collect` 只离线复核。两个本地 cancelled 标志均有效才返回 0，
+不替代两方向 0x280e、成员和组的实际清退。任一身份、状态、读数不确定均保留缺证。
