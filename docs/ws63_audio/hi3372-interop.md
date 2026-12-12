@@ -2289,3 +2289,36 @@ FWPKG `0e79e1218ef588fc60b55509c3193c77e27143b9880654bbda700076b74b06d7`。
 ASan／UBSan 1766 项通过，泄漏检查关闭。双角色夹具仅在原生调用内改一位 CRC，
 下一事件恢复并跨 65535→0，首对和中间差异仍保留且不混入 PHY 失配。
 本轮方格路径实测仍固定使用此前 r3，未用 r4 补写历史证据。
+
+### 2026-12-13 方格 G 的 Host 双向路径首轮，整轮失败
+
+以下路径相对 `artifacts/ws63-audio/hi3372-host-path-309-20261213/`。冻结条件见
+`plan.json`、`frozen.sha256`、`build-fangge-command.txt` 和 `observe-once.sh`。
+方格源码 1d853efb1，观察工具 b09eecbdd，原厂 bmic 79ff4ed4…。
+309 T 保持 e3fd9c9ad 对应 r3，沿用 `hi3372-native-install-309-20261213/readback309/`
+原始回读。c2d01c953 的 309 CRC 观察候选仅构建，未装机。按计划 1 轮，观察
+30.009791 s，媒体源 0 s，IQ、RF 解码与唯一关联各 0。未发 START。
+
+**部署。** 方格 ELF c901013b…，签名 98a0ec54…。
+`ram-loader/pmu.exit` 为 1，复位请求已发但调试释放返回 DMSTATUS 0x8e400a00。
+保留该错误。另由 P2 的 `ram-loader/result.json`、`flash3372/{before-extension,before,after}.bin`
+核对实际加载与逐字节写入。应用范围 [0x2d000,0x14c000)，1175552 B，
+新增扇区与原备份一致，写前 d6771150…，写后 c3ae314b…，末 2544 B 保留。
+`observed-3372/` 内两组 live code info 与冻结身份逐字节一致。
+
+**核验器。** 初判 `independent.json` 报缓存指针错误。ELF 的
+`hi3372_pcm_peer_cache` 为 0x6000ff78，长度 1732，原始 `peer-cache.bin`
+偏移 12 为 0x6000ff8c，正好指向该对象 +20。原核验器沿用了 0x6000fdf8。
+按镜像单独固定基址，保留表指针、顺序缓冲、计数和哈希校验。
+见工具 README 命令及 `cache-replay.json`、`independent-cache-replay.json`。
+8 项能力读取与双向交集成立，另有 0614 范围的 handle 30 读取，
+原独立回复全集检查仍为 reply_evidence_incomplete。旧空 ISO 记录重放逐字节不变。
+
+**实板分项。** 受保护父链上方格代次 1、连接 1、组 8、标签 0、成员 0x00a2。
+`observed-3372/native-open.bin` 给出 OPEN 应答 020201000200、UP 1、released 0。
+`host-paths.bin` 同一成员 TX 和 RX 的 0x280d 各收到 0d280100a200，
+回调槽 8 分别匹配方向 0、1。撤 RX 命令 a20001，0x280e 原始完成 0e280100a200，
+槽 9 身份及状态匹配，但 matched=0、pending=4、retired=0。撤 TX 没有提交。
+成员 DOWN 的原始原因 0x10。原记录分不出撤销回调与成员失效的精确顺序。
+309 未 READY。未确认正常 RELEASE、0x2804、父链退休与完整资源回收，
+整轮保留 native_auth_retirement_unverified。已确认的两项建路不能代替双端通道或 PCM 验收。

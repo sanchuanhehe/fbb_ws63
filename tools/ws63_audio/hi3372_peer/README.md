@@ -854,3 +854,15 @@ apply install 在 P2 同一会话先读取 [0x14b000,0x14c000) 末扇区，核�
 会复位方格并写入，`observe-once.sh` 会复位方格与 309，后者沿用已核实的 309 r3 部署。
 `observe_3372.py` 固定 ELF 与 17 个对象，`host-paths.bin` 和 `native-member.bin`
 须匹配同一连接、组、成员和句柄。正常启动不打开 AP2 排程断点。
+
+离线重放先按方格签名应用 SHA-256 选择 ELF 中的 `hi3372_pcm_peer_cache` 地址。
+早期 2 MHz 调度镜像为 `0x6000fdf8`，Host 路径镜像 `98a0ec54…` 为 `0x6000ff78`。
+新增镜像需以 `readelf -sW TRIAL/fangge/application.elf` 核对对象地址、大小及采集清单。
+不得用 RAM 中的 table 指针反推基址。下列命令只读本地记录，分别输出能力和整轮结论。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio
+python3 "$p/compare_capabilities.py" TRIAL
+python3 "$p/compare_native_parent.py" TRIAL
+```

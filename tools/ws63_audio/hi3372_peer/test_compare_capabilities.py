@@ -2,19 +2,21 @@
 import struct
 import unittest
 from compare_capabilities import ARENA, CACHE_BASE, CACHE_BYTES, PROPERTY, capability_verdict, property_reply_evidence
+from compare_capabilities import cache_address, cache_view
+from observe_3372 import HOST_PATH_SIGNED, STOCK_PEER_GFSK_2M_SIGNED
 from test_peer_discovery_evidence import ATTRS
 
 
-def fixture():
+def fixture(base=CACHE_BASE):
     gen, client, conn = 1, 7, 11
     services = dict(client_authenticated_services_found=True, hi3372_to_ws63=dict(generation=gen, client_id=client,
                     local_conn=conn, primary=dict(ranges={"0605":[0x100,0x180], "0606":[0x200,0x280]})))
     data = bytearray(CACHE_BYTES)
     rows = sorted(ATTRS, key=lambda row: row[2])
     reads = used = 0
-    struct.pack_into("<I4HII", data, 0, gen,0x100,0x180,0x200,0x280,CACHE_BASE+20,len(rows))
+    struct.pack_into("<I4HII", data, 0, gen,0x100,0x180,0x200,0x280,base+20,len(rows))
     for idx, (service, uuid, handle, value) in enumerate(rows):
-        ptr = CACHE_BASE+ARENA+used if value else 0
+        ptr = base+ARENA+used if value else 0
         PROPERTY.pack_into(data,20+idx*PROPERTY.size,service,uuid,handle,ptr,len(value))
         struct.pack_into("<I",data,532+4*idx,29)
         data[ARENA+used:ARENA+used+len(value)] = value
@@ -28,6 +30,18 @@ def fixture():
 
 
 class Capabilities(unittest.TestCase):
+    def test_host_paths_relocate_cache_without_trusting_wire_pointers(self):
+        for image, base, other in ((HOST_PATH_SIGNED, 0x6000ff78, 0x6000fdf8),
+                                   (STOCK_PEER_GFSK_2M_SIGNED, 0x6000fdf8, 0x6000ff78)):
+            self.assertEqual(cache_address(image), base)
+            report, data, service = fixture(base)
+            self.assertTrue(capability_verdict(report, data, service, base)['duplex_capability_confirmed'])
+            with self.assertRaisesRegex(ValueError, 'property table'):
+                cache_view(data, other)
+            struct.pack_into('<I', data, 28, other+ARENA)
+            with self.assertRaises(ValueError):
+                cache_view(data, base)
+
     def test_server_property_replies_belong_to_verified_lifetime(self):
         station = dict(local_conn=0, generation=1)
         services = dict(two_endpoint_connection_observed=True, ws63_to_hi3372=station)
