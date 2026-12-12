@@ -24,6 +24,18 @@ class NativeConnectionWindow(unittest.TestCase):
             restore_309='7ae4d9013f38f36faa0e5f24d9dbc41cacb7e4c943bc53f3ccc194916ed55432',
             readback_309_expected='6102ccf3eee0758f66347520fe63cb696548367334c34d7b09ef4b89e61829aa')
         o.check_install_pair(release.signed,pair,plan)
+        txpd = o.HOST_DOWN_RELEASE
+        probe = dict(plan, signed=txpd.signed, elf=o.HOST_DOWN_ELF, flash_backup_sha=release.full,
+                     fangge_after=txpd.full, ws63_reused=True, media_txpd_trace=True, hits=1,
+                     diagnostic_only=True, txpd_pc=0x3c4fa, vendor_peer_phase=False,
+                     vendor_schedule_parent=False)
+        del probe['restore_309']
+        o.check_install_pair(txpd.signed, pair, probe)
+        for key in probe:
+            with self.subTest(trace=key), self.assertRaises(ValueError):
+                o.check_install_pair(txpd.signed, pair, {k:v for k,v in probe.items() if k!=key})
+        with self.assertRaises(ValueError):
+            o.check_install_pair(release.signed,pair,dict(plan,media_txpd_trace=True))
         for key in plan:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 o.check_install_pair(release.signed,pair,dict(plan,**{key:1 if type(plan[key]) is bool else 'wrong'}))
@@ -86,7 +98,7 @@ class NativeConnectionWindow(unittest.TestCase):
         for layout in o.HOST_PATH_LAYOUTS:
             version = 1 if layout == o.HOST_PATH_LAYOUT else 2
             records = dict(o.records_for(layout))
-            self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26}.get(layout,17))
+            self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26,o.HOST_DOWN_LAYOUT:26}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)

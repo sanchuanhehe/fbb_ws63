@@ -11,6 +11,7 @@ from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRES
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
                         FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR,
                         FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR)
+from media_txpd import read_trace
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
@@ -19,7 +20,7 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
                          STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
                          STOCK_PEER_SCHEDULE_IMAGES, LOCAL_UPDATE_SIGNED, HOST_GUARD_SIGNED, HOST_MEDIA_IMAGES, HOST_PATH_IMAGES,
-                         HOST_ICB_SIGNED, HOST_MEDIA_SIGNED,
+                         HOST_ICB_SIGNED, HOST_MEDIA_SIGNED, HOST_DOWN_SIGNED,
                          INSTALL_PAIRS, check_install_pair, host_path_record,
                          stock_offset_timeout_retired, native_peer_schedule_record,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
@@ -1768,6 +1769,7 @@ def inspect_vendor_install(uart, opened, *, guarded=False):
 # SHA-256 over signed image [0x100,0x148). Distinct media images share
 # the same signed bmic, but have different application code information.
 _GUARDED_ACPU = {
+    HOST_DOWN_SIGNED: '0b9106d099cd969cab53bb671877152870c046bff519b113dc4b3674ec309d3d',
     HOST_GUARD_SIGNED: '56e086a1849e13e066985aa7917ab1ccbfcb9ceb18adf94eca8c2348282748f9',
     HOST_MEDIA_SIGNED: '2f04beb32021a521df3420427326d91a1b1043552a1382d4259cf18a7e794e0f',
     HOST_ICB_SIGNED: '322b7035eefce1c9fae12ca54b911df77702acc2cbf7ab9ad8f64f4a0b3ec7a8',
@@ -1867,18 +1869,22 @@ def review(trial):
             trace_name = 'first-iob-event-boot-trace.log'
         if with_b4:
             trace_name = 'b4-tx-boot-trace.log'
-        if with_install:
+        if signed == HOST_DOWN_SIGNED:
+            result.update(diagnostic_only=True, performance_eligible=False,
+                          txpd=read_trace(fangge, snapshot))
+        elif with_install:
             trace_name = 'normal-restart.log'
             trace_hash = 'vendor_install_boot_sha256'
-        trace = (fangge/trace_name).read_bytes()
         for name in ('acpu', 'bt'):
             live = (fangge/f'{name}-live-code-info.bin').read_bytes()
             if len(live) != 72 or sha(live) != snapshot[f'{name}_live_code_info_sha256']:
                 raise ValueError('phase-control image identity differs')
             if guarded and not guarded_code_info_matches(signed, name, sha(live)):
                 raise ValueError('guarded Host path live code-info differs from the pinned image')
-        if sha(trace) != snapshot[trace_hash]:
-            raise ValueError('phase-control trace hash mismatch')
+        if signed != HOST_DOWN_SIGNED:
+            trace = (fangge/trace_name).read_bytes()
+            if sha(trace) != snapshot[trace_hash]:
+                raise ValueError('phase-control trace hash mismatch')
         if with_peer_phase:
             vendor_peer_phase = decode_peer_phase(trace.decode(errors='replace'),snapshot['boot_exit'])
             execution = dict(verified=vendor_peer_phase.get('configured') == 40, scope='live_readback_at_peer_lookup')
@@ -1895,6 +1901,8 @@ def review(trial):
             vendor_schedule = decode_vendor_schedule(trace.decode(errors='replace'), snapshot['boot_exit'],
                                                      with_parent=with_parent)
             execution = dict(verified=vendor_schedule.get('configured') == 40, scope='live_readback_at_search')
+        elif signed == HOST_DOWN_SIGNED:
+            execution = dict(verified=False, scope='halted_txpd_not_normal_install_boot')
         elif with_install:
             execution = install_boot_evidence(trace,snapshot['boot_exit'])
         else:
@@ -2065,6 +2073,8 @@ def review(trial):
     if open_trial and result['confirmed']:
         result['confirmed'] = result['open']['confirmed']
         result['outcome'] = result['open']['outcome']
+    if signed == HOST_DOWN_SIGNED and result['confirmed']:
+        result.update(confirmed=False, outcome='intrusive_txpd_diagnostic_only')
     if fixed_opcode == 0x2802:
         result['standard_fixed_group_confirmed'] = result['confirmed']
     return result

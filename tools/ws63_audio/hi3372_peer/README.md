@@ -1044,3 +1044,28 @@ authorized、stopping、in_flight 和成员身份。stopping=1 只封闭当前�
 <SDK> <新目录> --predecessor-readback <前版整区回读>` 生成安装及恢复包。prepare
 不接触设备。apply 会写应用区，使用前必须核实目标、前像和授权。309 继续用
 RX_LENGTH 镜像，复用原烧录回执时须标明出处，并另行核实当前回读。
+
+### 方格首次发送描述符单次诊断
+
+仅适用于已装机的 `stock-native-media-down-309` 与 309 RX_LENGTH 原配对。
+输入为冻结目录、整区安装证明、首启记录、309 新鲜整区读回和原厂 bmic。
+`observe_3372.py "$t" "$t/flash3372" --service-elf "$t/fangge/application.elf" --trace-media-txpd`
+需先于既有 309 观测端启动，会复位方格、短暂停核并恢复 AP2，不写 Flash。
+首次命中即结束，空包或读取不全也不追加停点。不得在计时或可靠性测试启用。
+
+离线复核使用 Python 3，在仓库根目录执行下面的命令。Tcl 测试使用 tclsh
+及可选 jimsh，无设备操作。输入目录示例为已冻结的独立试验，勿再次启动实板。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+t=artifacts/ws63-audio/hi3372-media-txpd-20261213
+python3 -B -m unittest discover -s "$p" -p test_media_layout.py
+python3 -B "$p/compare_native_parent.py" "$t"
+python3 -B "$p/media_evidence.py" "$t"
+```
+
+两个回放器输出 JSON，本诊断不返回正常验收成功。先核对 `txpd.checks`、
+`txpd_comparison` 及 `first_unproven`。reg_len 是寄存器整数，其余内存原文按
+小端解码。halt_read_ms 覆盖命中后的读取段，不代表整个调试停顿。构造结束早于入队，
+八字节前缀相符不能唯一识别空口包。未读得前缀时保留 null。

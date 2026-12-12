@@ -242,7 +242,106 @@ proc offset_b4_tx_handoff {} {
         $parent $member $sender $receiver $packet $raw [expr {[clock milliseconds]-$halted}]]
 }
 
-proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0} {crc_init 0} {first_event 0} {b4_tx 0}} {
+proc offset_txpd_sram {address size} {
+    expr {($address & 3) == 0 && $address >= 0x10000 && $address <= 0x20000-$size}
+}
+
+# Only the first eight business bytes of the pinned, unfragmented PCM
+# candidate are eligible. Require the independent allocator identity from
+# bmic 0x494c6..0x4951c as well as the node chain and final TXPD. An unknown
+# pool or a different frame still leaves the descriptor observation intact.
+proc offset_txpd_prefix {gle data h item_length shift length pd raw sed} {
+    if {$item_length != 320 || $shift != 0 || $h ni {0 2 5} ||
+        $length != 320+$h || $gle < 0x11120 || ($gle-0x11120)%16} {return na}
+    set n [expr {($gle-0x11120)/16}]
+    set count [offset_le_word [offset_read_bytes 0x836c 1]]
+    if {$n >= $count} {return na}
+    set start [offset_le_word [offset_read_bytes 0x8368 4]]
+    set block [expr {(($start+3) & ~3)+1492*$n}]
+    set f [expr {4*[offset_le_word [string range $raw 8 11]]}]
+    set bytes [expr {[offset_le_word [string range $raw 48 51]] & 0x1fff}]
+    set addr [expr {0x59810000+$block}]
+    if {$start > 0xffff || $block > 0x10000-1492 || $data != $block+$h ||
+        $f != $block || ($bytes != $length && $bytes != $length+4) ||
+        ($addr < $pd+28 && $pd < $addr+1492) ||
+        ($addr < $sed+228 && $sed < $addr+1492)} {return na}
+    return [offset_read_bytes [expr {$addr+$h}] 8]
+}
+
+proc offset_media_txpd {} {
+    # bmic 0x3cd68 -> 0x3bcd0 -> 0x3bb70 -> 0x3bc88 -> 0x3c3f8.
+    # The final +10 store has executed, the epilogue and queue append have
+    # not. Do not continue looking for a second hit even for an empty PD.
+    offset_trigger 0x3c4fa
+    offset_resume 1
+    offset_require_pc 0x3c4fa 10000
+    set halted [clock milliseconds]
+    set ra [offset_gpr 1]
+    if {(([offset_csr 0x7b0] >> 6) & 7) != 2 || $ra != 0x3c4f2} {
+        error "unexpected bmic IOB TXPD return context"
+    }
+    foreach {name reg} {pd 8 reg_len 9 node 18 child 19 sed 20 aux 21 item 22} {
+        set $name [offset_gpr $reg]
+    }
+    foreach field {ids count phase event sed_crc pd_raw node_idx aux_len aux_offset
+                   item_len item_offset gle gle_data pcm_prefix} {set $field na}
+    set state partial
+    set h [offset_memory 0x10c01 1]
+    set sed_base [offset_read_bytes 0x92c 4]
+    set pd_base [offset_read_bytes 0x93c 4]
+    if {[offset_txpd_sram $child 480]} {
+        set ids [offset_memory [expr {$child+24}] 6]
+        set count [offset_memory [expr {$child+196}] 2]
+        set phase [offset_memory [expr {$child+56}] 4]
+        set event [offset_memory [expr {$child+92}] 4]
+        set parent [offset_le_word [string range $ids 4 7]]
+        set index [offset_le_word [string range $ids 8 11]]
+        set base [offset_le_word $sed_base]
+        if {$parent != $index && !($base & 3) && $base+228*$parent <= 0x10000-228 &&
+            $sed == 0x59810000+$base+228*$index && $sed <= 0x59820000-228} {
+            set sed_crc [offset_read_bytes [expr {$sed+10}] 3]
+        }
+    }
+    if {[offset_txpd_sram $node 16]} {
+        set node_idx [offset_memory [expr {$node+4}] 2]
+        set base [offset_le_word $pd_base]
+        if {!($base & 3) && $pd == 0x59810000+$base+28*[offset_le_word $node_idx] &&
+            $pd <= 0x59820000-28} {
+            set pd_raw [offset_read_bytes $pd 28]
+        }
+        if {[offset_txpd_sram $aux 28] &&
+            [offset_le_word [offset_memory [expr {$node+12}] 4]] == $aux} {
+            set aux_len [offset_memory [expr {$aux+4}] 2]
+            set aux_offset [offset_memory [expr {$aux+8}] 2]
+            set gle [format 0x%08x [offset_le_word [offset_memory [expr {$aux+24}] 4]]]
+        }
+    }
+    # s6 is inherited from the queue walker at 0x3bb7c. It must agree with
+    # the GLE pointer copied by 0x3bbdc..0x3bbe0 before following it.
+    if {$gle ne "na" && [offset_txpd_sram $gle 8] && [offset_txpd_sram $item 64] &&
+        [offset_le_word [offset_memory [expr {$item+60}] 4]] == $gle} {
+        set item_len [offset_memory [expr {$item+26}] 2]
+        set item_offset [offset_memory [expr {$item+34}] 1]
+        set gle_data [offset_memory [expr {$gle+4}] 4]
+        if {$pd_raw ne "na" && $sed_crc ne "na"} {
+            set state complete
+            if {[offset_le_word $aux_offset] == [offset_le_word $item_offset]} {
+                set pcm_prefix [offset_txpd_prefix $gle [offset_le_word $gle_data] [offset_le_word $h] \
+                    [offset_le_word $item_len] [offset_le_word $aux_offset] [offset_le_word $aux_len] \
+                    $pd $pd_raw $sed]
+            }
+        }
+    }
+    echo [format "IOB_TXPD_ENTRY version=1 pc=0x3c4fa ra=0x%08x child=0x%08x ids=%s count=%s phase=%s event=%s sed=0x%08x sed_base=%s sed_crc=%s pd=0x%08x pd_base=%s pd_raw=%s reg_len=0x%08x node=0x%08x node_idx=%s aux=0x%08x aux_len=%s aux_offset=%s item=0x%08x item_len=%s item_offset=%s gle=%s gle_data=%s h=%s pcm_prefix=%s halt_read_ms=%u state=%s" \
+        $ra $child $ids $count $phase $event $sed $sed_base $sed_crc $pd $pd_base $pd_raw $reg_len \
+        $node $node_idx $aux $aux_len $aux_offset $item $item_len $item_offset $gle $gle_data $h \
+        $pcm_prefix [expr {[clock milliseconds]-$halted}] $state]
+}
+
+proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0} {crc_init 0} {first_event 0} {b4_tx 0} {media_txpd 0}} {
+    if {$media_txpd && ($with_parent || $peer_phase || $crc_init || $first_event || $b4_tx)} {
+        error "IOB TXPD is a single-stop observation"
+    }
     set result [hi3372_chip_reset run]
     if {![dict get $result request_sent]} {error "PMU reset not sent"}
     echo "B2_SCHEDULE reset=confirmed"
@@ -250,7 +349,9 @@ proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0} {crc_init 0} {firs
     # discovery. Defer only visibility, leaving application timing intact.
     sleep 3100
     adapter speed 1000
-    if {$b4_tx} {
+    if {$media_txpd} {
+        set rc [catch {offset_with_trigger {offset_media_txpd}} detail]
+    } elseif {$b4_tx} {
         set rc [catch {offset_with_trigger {offset_b4_tx_handoff}} detail]
     } elseif {$first_event} {
         set rc [catch {offset_with_trigger {offset_first_iob_event}} detail]

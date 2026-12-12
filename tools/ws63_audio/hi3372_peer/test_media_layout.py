@@ -6,14 +6,20 @@ import shutil
 import subprocess
 import unittest
 
+from media_txpd import decode, relate
+
 
 HERE = Path(__file__).resolve().parent
 ARTIFACTS = HERE.parents[2] / 'artifacts/ws63-audio'
 OLD = 'stock-native-media'
 ICB = 'stock-native-media-icb'
+DOWN = 'stock-native-media-down'
+DOWN_SIGNED = '1fb8bc9a46ca55ec7f94e1ae9d6d3a561388ff0d8067c46a37f487d8472c5b33'
+TXPD_STAGE = 'media-txpd-boot-trace'
 IMAGES = {
     OLD: ('hi3372-native-media-20261213/fangge', '5de888cdcbbcb09fb98d609871dbfb540c4cb05872d2f5c2faa57b9605894b43'),
     ICB: ('hi3372-media-tx-icb-20261213/publish', '6dc746f71a6e528ed50cf4b4021dc7174af38d21ba224c6d3bea477e092759c4'),
+    DOWN: ('hi3372-media-down-20261213/sdk', '9e8c6815ee111cd1c012e8058ff10b0fd9439c649ebd9a231bc7b12edc8361ec'),
 }
 SYMBOLS = {
     'acb-offset': 'pcm_acb_offset_record', 'peer-schedule': 'pcm_peer_schedule_record',
@@ -31,9 +37,149 @@ SYMBOLS = {
 EXTRA = {'first-tx-icb': 'first_tx_icb', 'media-boundary': 'media_boundary'}
 
 
+# Replace only the debug transport after the real trace procedures load.
+# The actual trigger, AP2 save/restore, address checks and decoder still run.
+TRACE = r"""
+proc init {} {}
+proc echo {line} {puts $line}
+proc shutdown {} {}
+proc hi3372_mcpu_status {} {return {authenticated 1 allrunning 1}}
+proc hi3372_chip_reset {mode} {puts "reset $mode"; return {request_sent 1}}
+proc hi3372_with_dap_clock {script} {uplevel 1 $script}
+proc sleep {ms} {}
+set ap {0x44 0x882 0x40 0 0x58 0x03000001 0x60 0 0x10 7 0x80 8 0x84 9 0x88 10}
+set csr {0x7a0 0 0x7a1 0x20000000 0x7a2 0x1234 0x7b0 0x80 0x7b1 0x3c4fa}
+set saved_ap $ap
+set saved_csr $csr
+proc adapter {cmd speed} {
+    if {$speed != 1000} {return}
+    proc offset_ap2_read {addr} {dict get $::ap $addr}
+    proc offset_ap2_write {addr word} {dict set ::ap $addr $word}
+    proc offset_halt {} {dict set ::ap 0x44 0xa82}
+    proc offset_resume {hit} {
+        puts "resume $hit [dict get $::csr 0x7a2]"
+        if {!$hit} {dict set ::ap 0x44 0x882}
+    }
+    proc offset_csr {addr args} {
+        if {[llength $args]} {dict set ::csr $addr [lindex $args 0]}
+        dict get $::csr $addr
+    }
+    proc offset_gpr {n} {dict get $::env(REGS) $n}
+    proc offset_read_bytes {addr n} {
+        set key [format "%x-%d" $addr $n]
+        puts "read $key"
+        return [dict get $::env(MEM) $key]
+    }
+}
+set rc [catch {source observe_3372.tcl} problem]
+if {$ap ne $saved_ap || $csr ne $saved_csr} {puts "restore failed"; exit 2}
+if {$rc} {puts stderr $problem; exit 1}
+"""
+
+
+@unittest.skipUnless(shutil.which('tclsh'), 'requires tclsh')
+class TxpdTrace(unittest.TestCase):
+    def trace(self, *, h=0, pcm=320, regs=None, memory=None, ok=True, engine='tclsh'):
+        reg = {1:0x3c4f2, 8:0x59812038, 9:pcm+h+(4 if pcm else 0), 18:0x12000,
+               19:0x13000, 20:0x59813940, 21:0x14000, 22:0x15000}
+        reg.update(regs or {})
+        pd = bytearray(28)
+        pd[4:6] = (0x8000//4).to_bytes(2,'little')
+        pd[24:26] = (reg[9] | 0xe000).to_bytes(2,'little')
+        mem = {'10c01-1':h, '92c-4':0x3778, '93c-4':0x2000,
+               '13018-6':'000001000200', '130c4-2':16, '13038-4':0, '1305c-4':15,
+               '5981394a-3':'039f00', '12004-2':2, '59812038-28':pd.hex(),
+               '1200c-4':0x14000, '14004-2':pcm+h, '14008-2':0, '14018-4':0x11120,
+               '1503c-4':0x11120, '1501a-2':pcm, '15022-1':0, '11124-4':0x8000+h,
+               '836c-1':2, '8368-4':0x7ffe, f'{0x59818000+h:x}-8':'0110021003100410'}
+        mem.update(memory or {})
+        m = ' '.join(f"{k} {v if isinstance(v,str) else v.to_bytes(int(k.split('-')[1]),'little').hex()}"
+                     for k,v in mem.items())
+        r = ' '.join(f'{n} {v:#x}' for n,v in reg.items())
+        args = [engine,'-e',TRACE] if engine=='jimsh' else [engine]
+        out = subprocess.run(args, cwd=HERE, env=dict(os.environ, PEER_STAGE=TXPD_STAGE, PEER_LAYOUT=DOWN,
+                             PEER_BCPU_STATUS_WINDOW='0', PEER_SIGNED_SHA256=DOWN_SIGNED, REGS=r, MEM=m),
+                             input=TRACE if engine=='tclsh' else '', text=True, capture_output=True, timeout=4)
+        self.assertEqual(out.returncode, 0 if ok else 1, out.stderr+out.stdout)
+        self.assertEqual(out.stdout.count('reset run'), 1)
+        self.assertEqual(out.stdout.count('resume 1 0x3c4fa'), 1)
+        self.assertEqual(out.stdout.count('resume 0 0x1234'), 1)
+        self.assertIn('OFFSET_TRACE cleanup=running', out.stdout)
+        self.assertIn('B2_SCHEDULE mcpu_after=authenticated 1 allrunning 1', out.stdout)
+        self.assertEqual('PEER_STAGE_OK='+TXPD_STAGE in out.stdout, ok)
+        if not ok:
+            self.assertNotIn('IOB_TXPD_ENTRY', out.stdout)
+            return
+        line, = [x for x in out.stdout.splitlines() if x.startswith('IOB_TXPD_ENTRY ')]
+        return dict(p.split('=') for p in line.split()[1:]), out.stdout
+
+    def test_replay_descriptor_independent_of_host_and_delivery(self):
+        for h in (0,2,5):
+            _, log = self.trace(h=h)
+            pd = decode(log.encode(), 0)
+            self.assertTrue(pd['constructed_pcm'])
+            self.assertEqual((pd['header_bytes'],pd['descriptor_offset'],pd['txpd_bytes']),
+                             (h,0x8000,324+h))
+            self.assertFalse(pd['unique_packet_match'])
+            tx = dict(complete_vector=True,conn=1,slot=0,member=162)
+            data = bytes.fromhex('0110021003100410')
+            self.assertTrue(relate(pd,tx,data,b'')['first_host_prefix_equal'])
+            tx['member'] += 1
+            self.assertIsNone(relate(pd,tx,data,b'')['first_host_prefix_equal'])
+
+    def test_stop_is_unique_and_requires_restoration(self):
+        _, log = self.trace()
+        for item in (log+log,log.replace('cleanup=running','cleanup=unknown'),
+                     log.replace(' h=00 ', ' h=00 h=00 '),
+                     log.replace('pc=0x3c4fa','pc=0x3c4f8')):
+            with self.assertRaises(ValueError):
+                decode(item.encode(),0)
+        with self.assertRaises(ValueError):
+            decode(log.encode(),1)
+
+    def test_empty_foreign_and_misaligned_are_not_pcm(self):
+        for opts in (dict(pcm=0),dict(memory={'11124-4':0x8002}),
+                     dict(memory={'1503c-4':0x11130}),dict(regs={9:325})):
+            _, log = self.trace(**opts)
+            self.assertFalse(decode(log.encode(),0)['constructed_pcm'])
+
+    def test_pinned_chain(self):
+        for h in (0,2,5):
+            row, _ = self.trace(h=h)
+            self.assertEqual((row['state'], row['h'], row['pcm_prefix']),
+                             ('complete',f'{h:02x}','0110021003100410'))
+            self.assertEqual((row['ids'], row['event'], row['count']), ('000001000200','0f000000','1000'))
+            self.assertEqual((len(row['pd_raw']), row['node_idx'], row['sed_crc']), (56,'0200','039f00'))
+
+    @unittest.skipUnless(shutil.which('jimsh'), 'requires Jim Tcl')
+    def test_jim_commands(self):
+        row, _ = self.trace(engine='jimsh')
+        self.assertEqual(row['pcm_prefix'], '0110021003100410')
+
+    def test_empty_or_foreign_pool_never_reads_payload(self):
+        for case in (dict(pcm=0), dict(memory={'836c-1':0}), dict(memory={'11124-4':0x8004}),
+                     dict(memory={'8368-4':0x7000}), dict(memory={'15022-1':1})):
+            row, log = self.trace(**case)
+            self.assertEqual((row['state'],row['pcm_prefix']), ('complete','na'))
+            self.assertNotIn('read 59818000-8', log)
+
+    def test_bad_pointer_retains_independent_observations(self):
+        for case, forbidden in ((dict(regs={19:0x1fff0}), '13018-6'),
+                                (dict(memory={'1200c-4':0x14004}), '14004-2'),
+                                (dict(memory={'1503c-4':0x11130}), '11124-4'),
+                                (dict(memory={'12004-2':1}), '59812038-28'),
+                                (dict(memory={'92c-4':0x377c}), '5981394a-3')):
+            row, log = self.trace(**case)
+            self.assertEqual((row['h'],row['state'],row['pcm_prefix']), ('00','partial','na'))
+            self.assertNotIn('read '+forbidden, log)
+
+    def test_bad_return_context_restores_probe(self):
+        self.trace(regs={1:0}, ok=False)
+
+
 @unittest.skipUnless(shutil.which('tclsh'), 'requires tclsh')
 class MediaLayout(unittest.TestCase):
-    def run_stage(self, layout, stage='retired', bad='', ap2=False, ok=True):
+    def run_stage(self, layout, stage='retired', bad='', ap2=False, ok=True, digest=DOWN_SIGNED):
         stub = """
             proc init {} {puts init}
             proc hi3372_mcpu_status {} {return {authenticated 1 allrunning 1}}
@@ -56,7 +202,8 @@ class MediaLayout(unittest.TestCase):
             if {[catch {source observe_3372.tcl} err]} {puts stderr $err; exit 1}
         """
         proc = subprocess.run(['tclsh'], cwd=HERE, env=dict(os.environ, PEER_STAGE=stage,
-                              PEER_LAYOUT=layout, BAD=bad, READOUT='.', PEER_BCPU_STATUS_WINDOW=str(int(ap2))),
+                              PEER_LAYOUT=layout, BAD=bad, READOUT='.', PEER_BCPU_STATUS_WINDOW=str(int(ap2)),
+                              PEER_SIGNED_SHA256=digest),
                               input=stub, capture_output=True, text=True, timeout=5)
         self.assertEqual(proc.returncode, 0 if ok else 1, proc.stderr)
         self.assertEqual('PEER_STAGE_OK='+stage in proc.stdout.splitlines(), ok)
@@ -68,6 +215,15 @@ class MediaLayout(unittest.TestCase):
         self.assertNotIn('halt', lines)
         for stage, probe in [('offset-boot-trace', False), ('boot', True)]:
             self.assertEqual(self.run_stage(ICB, stage, ap2=probe, ok=False), [])
+
+    def test_single_stop_guard_before_reset(self):
+        self.assertEqual(self.run_stage(DOWN, 'boot').count('reset run'), 1)
+        for stage in ('boot', 'retired', TXPD_STAGE):
+            self.assertEqual(self.run_stage(DOWN, stage, digest='0'*64, ok=False), [])
+            self.assertEqual(self.run_stage(DOWN, stage, ap2=True, ok=False), [])
+        self.assertEqual(self.run_stage(DOWN, 'first-iob-event-boot-trace', ok=False), [])
+        for layout in (OLD, ICB, 'stock-peer-schedule', 'stock-local-update'):
+            self.assertEqual(self.run_stage(layout, TXPD_STAGE, ok=False), [])
 
     def test_identity_failure_releases_before_layout_reads(self):
         for name, count in [('acpu', 1), ('bt', 2)]:
@@ -83,7 +239,7 @@ class MediaLayout(unittest.TestCase):
             reads = [line.split()[1:] for line in lines if line.startswith('read ')]
             self.assertEqual(reads[:2], [['acpu-live-code-info.bin','0x7002d100','72'],
                                         ['bt-live-code-info.bin','0x7020d100','72']])
-            records = SYMBOLS | EXTRA if layout == ICB else SYMBOLS
+            records = SYMBOLS | EXTRA if layout in (ICB, DOWN) else SYMBOLS
             self.assertCountEqual([row[0] for row in reads[2:]], [key+'.bin' for key in records])
             ranges = sorted((int(a,0),int(a,0)+int(n)) for _,a,n in reads[2:])
             self.assertTrue(all(a < b <= c for (a,b),(c,_) in zip(ranges,ranges[1:])))
@@ -95,7 +251,10 @@ class MediaLayout(unittest.TestCase):
             if not image.exists() or not image.with_suffix('.map').exists():
                 self.skipTest('local evidence not available')
             self.assertEqual(hashlib.sha256(image.read_bytes()).hexdigest(), digest)
-            records = SYMBOLS | EXTRA if layout == ICB else SYMBOLS
+            if layout == DOWN:
+                signed = image.parent / 'application_signed.bin'
+                self.assertEqual(hashlib.sha256(signed.read_bytes()).hexdigest(), DOWN_SIGNED)
+            records = SYMBOLS | EXTRA if layout in (ICB, DOWN) else SYMBOLS
             expected = {}
             for line in self.run_stage(layout):
                 if line.startswith('read ') and 'code-info' not in line:

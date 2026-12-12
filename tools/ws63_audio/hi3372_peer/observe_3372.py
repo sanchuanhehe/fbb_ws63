@@ -90,8 +90,11 @@ HOST_MEDIA_SIGNED = '40540d94e2350bdb0084404d8cc3ae05135926c02905dbfb4a4c64aefc3
 HOST_ICB_LAYOUT = 'stock-native-media-icb'
 HOST_ICB_ELF = '6dc746f71a6e528ed50cf4b4021dc7174af38d21ba224c6d3bea477e092759c4'
 HOST_ICB_SIGNED = '26642d3316a2b9d0d412ba46d716b467f5b6f1ad8c2ed71349558f79ee16ba26'
-HOST_MEDIA_IMAGES = (HOST_MEDIA_SIGNED, HOST_ICB_SIGNED)
-HOST_PATH_LAYOUTS = (HOST_PATH_LAYOUT, HOST_GUARD_LAYOUT, HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT)
+HOST_DOWN_LAYOUT = 'stock-native-media-down'
+HOST_DOWN_ELF = '9e8c6815ee111cd1c012e8058ff10b0fd9439c649ebd9a231bc7b12edc8361ec'
+HOST_DOWN_SIGNED = '1fb8bc9a46ca55ec7f94e1ae9d6d3a561388ff0d8067c46a37f487d8472c5b33'
+HOST_MEDIA_IMAGES = (HOST_MEDIA_SIGNED, HOST_ICB_SIGNED, HOST_DOWN_SIGNED)
+HOST_PATH_LAYOUTS = (HOST_PATH_LAYOUT, HOST_GUARD_LAYOUT, HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT)
 HOST_PATH_IMAGES = (HOST_PATH_SIGNED, HOST_GUARD_SIGNED, *HOST_MEDIA_IMAGES)
 INSTALL_PAIRS = (FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR, *FANGGE_VENDOR_MEDIA_PAIRS)
 LOCAL_UPDATE_LAYOUT = 'stock-local-update'
@@ -183,7 +186,12 @@ HOST_MEDIA_RELEASE = ServiceRelease(HOST_MEDIA_LAYOUT, HOST_MEDIA_SIGNED, 119331
 HOST_ICB_RELEASE = ServiceRelease(HOST_ICB_LAYOUT, HOST_ICB_SIGNED, 1194080, HOST_MEDIA_RELEASE.full,
     '774357366b84b14a26542027d736bb3a8a08fc685eb14d8d461aed4f09f10605', HOST_MEDIA_RELEASE.span)
 
+HOST_DOWN_RELEASE = ServiceRelease(HOST_DOWN_LAYOUT, HOST_DOWN_SIGNED, 1194384, HOST_ICB_RELEASE.full,
+    'd29a168fca7eafc24b86560d1465f32d6eb40b8aa87347e7d9262d8d001e272e', HOST_ICB_RELEASE.span)
+
 MEDIA_PROFILES = {
+    HOST_DOWN_SIGNED: (HOST_DOWN_RELEASE, HOST_DOWN_ELF, FANGGE_VENDOR_MEDIA_ICB_PAIR,
+        '316c038a4ba830a0daa911503be9c2f8377ab6a3717bc2c65228ce414c816827'),
     HOST_ICB_SIGNED: (HOST_ICB_RELEASE, HOST_ICB_ELF, FANGGE_VENDOR_MEDIA_ICB_PAIR,
         '316c038a4ba830a0daa911503be9c2f8377ab6a3717bc2c65228ce414c816827'),
     HOST_MEDIA_SIGNED: (HOST_MEDIA_RELEASE, HOST_MEDIA_ELF, FANGGE_VENDOR_MEDIA_PAIR,
@@ -205,6 +213,13 @@ def check_install_pair(signed, pair, plan):
             flash_backup_sha=release.predecessor, fangge_after=release.full,
             flash_range=[0x2d000, 0x151000], ws63_flash_range=[0x230000, 0x3c2000],
             ws63_address='026300000309', opcode='0x2811', allocation=1)
+        if signed == HOST_DOWN_SIGNED:
+            required.update(media_boundary=True, first_tx_icb=True, role_order='FangGe G / WS63 23121309 T',
+                ws63_reused=True, media_txpd_trace=True, txpd_pc=0x3c4fa, hits=1,
+                diagnostic_only=True, vendor_peer_phase=False, vendor_schedule_parent=False,
+                readback_309_expected='6102ccf3eee0758f66347520fe63cb696548367334c34d7b09ef4b89e61829aa')
+        elif plan.get('media_txpd_trace', False) is not False:
+            raise ValueError('TXPD stop is isolated to the FangGe loss guard candidate')
         if signed == HOST_ICB_SIGNED:
             required.update(restore_309='7ae4d9013f38f36faa0e5f24d9dbc41cacb7e4c943bc53f3ccc194916ed55432',
                 readback_309_expected='6102ccf3eee0758f66347520fe63cb696548367334c34d7b09ef4b89e61829aa',
@@ -380,6 +395,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == HOST_DOWN_ELF:
+        return HOST_DOWN_RELEASE
     if identity == HOST_ICB_ELF:
         return HOST_ICB_RELEASE
     if identity == HOST_MEDIA_ELF:
@@ -497,6 +514,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
                  'schedule-parent-boot-trace': 'schedule-parent-boot-trace.log',
                  'peer-phase-boot-trace': 'peer-phase-boot-trace.log',
                  'crc-init-boot-trace': 'crc-init-boot-trace.log',
+                 'media-txpd-boot-trace': 'media-txpd-boot-trace.log',
                  'first-iob-event-boot-trace': 'first-iob-event-boot-trace.log',
                  'vendor-b0-t-boot-trace': 'vendor-b0-t-boot-trace.log',
                  'member-ready-boot-trace': 'member-ready-boot-trace.log',
@@ -512,6 +530,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
             '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled; reset_config none', '-f', str(TCL)]
     return subprocess.Popen(args, env={**os.environ, 'READOUT': str(out), 'PEER_STAGE': stage,
                                        'PEER_LAYOUT': layout,
+                                       'PEER_SIGNED_SHA256': HOST_DOWN_SIGNED if layout == HOST_DOWN_LAYOUT else '',
                                        'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))},
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -884,10 +903,10 @@ def records_for(layout):
         records.append(('peer-schedule', native_peer_schedule_record))
     if layout in HOST_PATH_LAYOUTS:
         records.append(('host-paths', lambda raw: host_path_record(raw, guarded=layout != HOST_PATH_LAYOUT)))
-    if layout == HOST_ICB_LAYOUT:
+    if layout in (HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT):
         records.extend((('media-boundary',lambda raw: media_snapshot(raw,544)),
                         ('first-tx-icb',lambda raw: media_snapshot(raw,400))))
-    if layout in (HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT):
+    if layout in (HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT):
         for name, size in (('control',100), ('ap-read',340), ('media-control',128), ('media-methods',84),
                            ('local-audio',52), ('media',960), ('first-icb',24)):
             records.append((name, lambda raw, n=size: media_snapshot(raw, n)))
@@ -967,9 +986,12 @@ def observe_local_features(trial, proof, elf, output=None):
 
 
 def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=None, *, bcpu_status_window=False,
-            vendor_schedule=False, vendor_b0_t=False, member_ready_trace=False, label_gate_trace=False):
+            vendor_schedule=False, vendor_b0_t=False, member_ready_trace=False, label_gate_trace=False, media_txpd=False):
     if not trial.is_relative_to(ARTIFACTS):
         raise ValueError('expected existing trial under artifacts/ws63-audio')
+    if media_txpd and (boot_check or not service_elf or announcer_trial or vendor_b0_t or
+                       member_ready_trace or label_gate_trace or bcpu_status_window or vendor_schedule):
+        raise ValueError('TXPD trace requires a fresh paired trial with no other observation')
     marker = trial / 'observe/announce-request.json'
     if marker.exists():
         raise ValueError('announcement request already exists')
@@ -1040,12 +1062,23 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     if announcer_trial and (announcer_trial.parent != ARTIFACTS or
                             json.loads((trial/'plan.json').read_text()).get('ws63_trial') != announcer_trial.name):
         raise ValueError('309 deployment must match this frozen trial')
+    if media_txpd != (signed == HOST_DOWN_SIGNED):
+        raise ValueError('explicit one-shot TXPD observation and matching signed candidate required')
     identity = verified_announcer(announcer_trial or trial)
     pair = (identity['image'], identity['package_sha256'])
     install = pair in INSTALL_PAIRS
     if install or signed in HOST_PATH_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
         check_install_pair(signed, pair, plan)
+        if media_txpd:
+            if (proof != trial / 'flash3372' or plan.get('ws63_trial') != trial.name or
+                    plan.get('hi3372_trial') != trial.name or
+                    identity['readback_sha256'] != plan['readback_309_expected']):
+                raise ValueError('TXPD diagnostic requires the same trial and live 309 image')
+            witnesses = local_feature_image_witnesses((proof/'after.bin').read_bytes(),BMIC_CONTROLLER.read_bytes())
+            for core,expected in witnesses.items():
+                if (check/f'{core}-live-code-info.bin').read_bytes()!=expected:
+                    raise ValueError('changed first-boot code information')
         if any((vendor_schedule, bcpu_status_window, vendor_b0_t, member_ready_trace, label_gate_trace)):
             raise ValueError('initial OPEN requires the pinned non-updating group and normal boot without AP2 stops')
     if signed == LOCAL_UPDATE_SIGNED:
@@ -1081,6 +1114,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                  hi3372_signed_sha256=signed,
                  hi3372_install_proof=str(proof),
                  pcm_seconds=None if signed in HOST_MEDIA_IMAGES else 0)
+    if media_txpd:
+        state.update(media_txpd_trace=True,diagnostic_only=True)
     if signed in HOST_MEDIA_IMAGES:
         state.update(query_media=True, nominal_source_ms=3000)
     if bcpu_status_window:
@@ -1116,7 +1151,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             # Use the ordinary two-running-sample boot for this install only.
             phase_trial = layout in STOCK_PHASE_LAYOUTS and not install
             stage = 'boot'
-            if vendor_b0_t:
+            if media_txpd:
+                stage = 'media-txpd-boot-trace'
+            elif vendor_b0_t:
                 stage = 'vendor-b0-t-boot-trace'
             elif member_ready_trace:
                 stage = 'member-ready-boot-trace'
@@ -1141,10 +1178,12 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                 while time.monotonic() < end:
                     collect(fd, raw, min(0.2, end - time.monotonic()))
                 state['boot_exit'] = proc.wait(timeout=5)
-            trace_path = out / (f'{stage}.log' if phase_trial or vendor_b0_t or member_ready_trace or label_gate_trace
+            trace_path = out / (f'{stage}.log' if phase_trial or vendor_b0_t or member_ready_trace or label_gate_trace or media_txpd
                                  else 'normal-restart.log')
             trace = trace_path.read_bytes()
-            if install:
+            if media_txpd:
+                state['media_txpd_trace_sha256'] = hashlib.sha256(trace).hexdigest()
+            elif install:
                 state['vendor_install_boot_sha256'] = hashlib.sha256(trace).hexdigest()
             if phase_trial:
                 trace_key = 'schedule_boot_trace_sha256' if vendor_schedule else 'offset_boot_trace_sha256'
@@ -1180,6 +1219,8 @@ if __name__ == '__main__':
     parser.add_argument('--announcer-trial', type=Path, help='existing 309 flash/readback directory named by this plan')
     parser.add_argument('--bcpu-status-window', action='store_true',
                         help='sample AP2 status after normal boot during a frozen two-board control run')
+    parser.add_argument('--trace-media-txpd',action='store_true',
+                        help='one timing-intrusive AP2 stop at the pinned IOB descriptor return, diagnostic only')
     parser.add_argument('--trace-vendor-schedule', action='store_true',
                         help='observe one stock B2 primary search in the pinned paired phase control')
     parser.add_argument('--trace-vendor-b0-t', action='store_true',
@@ -1196,6 +1237,8 @@ if __name__ == '__main__':
     if args.trace_vendor_schedule and (args.service_elf is None or args.announcer_trial is None or
                                        args.boot_check or args.bcpu_status_window):
         parser.error('--trace-vendor-schedule requires the paired release and its ELF with no other boot trace')
+    if args.local_features and args.trace_media_txpd:
+        parser.error("cannot combine local features and TXPD observation")
     if args.local_features:
         if (args.service_elf is None or args.boot_check or args.announcer_trial or
                 args.bcpu_status_window or args.trace_vendor_schedule or args.trace_vendor_b0_t or
@@ -1208,4 +1251,4 @@ if __name__ == '__main__':
             args.announcer_trial.resolve() if args.announcer_trial else None,
             bcpu_status_window=args.bcpu_status_window, vendor_schedule=args.trace_vendor_schedule,
             vendor_b0_t=args.trace_vendor_b0_t, member_ready_trace=args.trace_member_ready,
-            label_gate_trace=args.trace_label_gate)
+            label_gate_trace=args.trace_label_gate, media_txpd=args.trace_media_txpd)

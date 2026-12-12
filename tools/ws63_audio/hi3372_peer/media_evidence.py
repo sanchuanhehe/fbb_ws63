@@ -10,7 +10,8 @@ from pathlib import Path
 import re
 import struct
 
-from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED,
+from media_txpd import read_trace, relate
+from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED,
                           check_install_pair, read_objects, native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -455,7 +456,7 @@ def review(trial):
                                        fg['initial_credit']==fg['stop_credit']==fg['final_credit']>0))
     peer = follower_checks(ws)
     extra = {}
-    if signed == HOST_ICB_SIGNED:
+    if signed in (HOST_ICB_SIGNED,HOST_DOWN_SIGNED):
         trace = boundary(read('media-boundary'),ap,fg) if fg and any(read('media-boundary')) else None
         tx = first_tx_icb(read('first-tx-icb'),paths)
         checks['exit_samples'] = bool(trace and trace['complete'])
@@ -466,6 +467,12 @@ def review(trial):
         checks['icb_evidence'] = ledger['consistent']
         extra = dict(boundary=trace,first_tx_icb=tx,icb_accounting=ledger,
                      ws63_first_unproven=next((k for k,v in peer.items() if not v),None))
+    if signed == HOST_DOWN_SIGNED:
+        descriptor = read_trace(d, g)
+        observations = relate(descriptor, tx, read('first-tx-icb')[77:85],
+                              uart[t['reset_boundary']['offset']:])
+        extra.update(diagnostic_only=True, performance_eligible=False, txpd=descriptor,
+                     txpd_comparison=observations)
     return dict(**extra,scope='independent local clocks and endpoint checks, also require separate control and retirement replay',
                 fangge_checks=checks, ws63_checks=peer,
                 first_unproven=next((k for k,v in checks.items() if not v),None),
@@ -494,4 +501,5 @@ if __name__=='__main__':
     result=review(args.trial)
     print(json.dumps(result,indent=2))
     # Independent control and peer callback/retirement evidence still required.
-    raise SystemExit(int(result['first_unproven'] is not None or not all(result['ws63_checks'].values())))
+    raise SystemExit(int(result.get('diagnostic_only', False) or
+                         result['first_unproven'] is not None or not all(result['ws63_checks'].values())))
