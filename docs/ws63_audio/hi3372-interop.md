@@ -2885,3 +2885,64 @@ d46e210c…，恢复包 f9b4e281… 与上轮安装包逐字节一致。22 项 l
 节点、TXPD、SED 和可核实的时间/成员字段，并检查探针恢复和两核运行。
 先核对是否确实带载，再比较 Host 输入与长度。不能将构造视作实际发射或 ACK。
 停核有时序扰动，采样后的异常不外推到正常通信；不纳入可靠性、延迟或 RF 判据。
+
+### 2026-12-13 首次 TXPD 构造单停点 · 已结束，媒体 FAIL
+
+方格 G / 23121309 T。唯一窗口 1/1，重试 0。证据根目录
+`artifacts/ws63-audio/hi3372-media-txpd-20261213/`，下述相对路径均以此为根。
+`plan.json`、`frozen.sha256`（107 项）和 `observer-commit.txt` 固定观测版本
+67087a7f026acdc66239249abfbac697cb387a68。保留原始 213 项
+`evidence.sha256`，清单 SHA-256 为
+`8f300d0003fe540fd229acc83221ad27d3565cb5eb5927c91b978a1d27ee39e7`。
+未改变链路、320 B / 10 ms、缓存、r1、2 ms、credit 或承载参数。无额外 B0/B2
+或空 ISO 对照。AP2 有扰动，不能将本次停流与历史无停点的两次失败混为同一原因。
+
+#### 实装和取证通过
+
+- 方格源码 3b18be23b，部署规则 832936a1e，ELF 9e8c6815…，签名 1fb8bc9a…，
+  安装包 d46e210c…，原厂 bmic 79ff4ed4…。完整身份和命令见 `plan.json`、
+  `fangge/manifest.json`、`prepare.sh`、`install-3372.sh`、`deploy-fg.sha256`。
+  PMU 请求发出后报告 debug release failed（`ram-loader/pmu.log`，退出 1）。
+  同次 P2 握手接收 30720 B、返回 5a a5，见 `ram-loader/result.json`。
+  `flash3372/before.bin` 哈希 77435736… 与原前像逐字节一致，尾 20480 B 再核。
+  [0x2d000,0x151000) 整区 1196032 B 回读 `after.bin` 为 d29a168f…，
+  等于 1194384 B 签名镜像加原末尾 1648 B。首启两核 code-info 一致。
+- 309 复用 a301f9e76，ELF 316c038a…、签名 27312022…。前一轮烧录回执只作来源。
+  本轮 AP1 实读 [0x230000,0x3c2000) 1646592 B，哈希 6102ccf3…，前后均运行，
+  见 `readback309/result.json`。未重写 309。
+- `observe-once.sh` 只执行一次。`observed-3372/media-txpd-boot-trace.log`
+  有一次 PC 0x3c4fa，RA 0x3c4f2。halt_read_ms=650 只覆盖读取段。
+  触发器恢复，AP2 返回运行，MCPU allrunning=1，快照后也在运行。
+  `observe-exits.json` 双零只表示采集完成。探针和串口已释放。
+
+#### 逐边界判定
+
+| 边界 | 结果 | 可复核事实 |
+|---|---|---|
+| OPEN / 双路径 / START | 本地观测通过，完整控制证据不足 | `native-open.bin`、`native-member.bin`、`host-paths.bin` 等在 observed-3372/。方格代次 1、父 1、集合 8、标签 0、成员 0xa2 UP，TX/RX 均一次完成。START 回复 03010200，对向请求已执行。309 UART 有鉴权、READY、子 1、关联 3、安装和调度。没有完整原始控制捕获，不能补判 vendor_ingress 或本轮独立 OPEN 验收。 |
+| 方格 Host | 通过 | first-tx-icb.bin 的 a4 a2 00 44 01 00 00 40 01，329 B、DLI 324 B、PSN 0，320 B 斜坡逐字节正确，返回 0。 |
+| 方格原厂构造 | 取到字段，内容关联不足 | 原始行 IOB_TXPD_ENTRY，ids=000001000200，父 1、成员索引 2 对应 0xa2，标签 0。count/event 原值 11/10。H=0，item 324、offset 4、aux 320、TXPD 长 324。节点 0x11120，数据偏移 0x19a68，TXPD+4 的 0x669b 乘 4 得 0x19a6c。停点在入队和 SED 指针提交前。不能证明实际发射。原观测器要求 320/0，未读业务前缀。原回放还将数据区限制在 64 KiB，em=false，保留首判。 |
+| CRC 配置 | 本轮读数相同 | 方格子 SED 原文 cffe00，309 QUERY_VENDOR_CHILD 与 QUERY_VENDOR_CRC 的 before/after/latest 均 00fecf，45 次检查差异 0。不能证明实际同包 CRC/MIC 成功。 |
+| 309 接收 | 失败 | `observe/23121309.uart.bin` 的 RX_LENGTH、RX_BOUNDARY、RX_STATUS。20 个描述符，7 个有效但原长和返回值均为 0，13 个异常均为掩码 0x8001，原始首错 0x8081 在事件 2。异常长度未知。未将任一包与方格构造记录唯一关联。 |
+| 方格源 | 失败 | `media-availability.json` 源起止 6478358～7376086 µs，0.897728 s，首末生成跨度 0.861855 s。生成/受理 12/12，索引 0～10、86，另 75 次源过期。 |
+| 309 源 | 失败 | FAULT_SOURCE_RUN 首末生成 8618843～8688019 µs，跨度 0.069176 s，生成/提交 8/8。首帧到故障停止记录 6.487501 s 包含清退等待。30.007112 s 是观察窗口。 |
+| 正式回调及消费 | 失败 | 方格四阶段 ICB entries 均 0，309 RX 未入队。两个方向正式接收、消费、补零均 0。零样本无法评估内容正确率、重复率或时延。未获正常停止的尾帧统计。 |
+| 直接停流条件 | 已定位 | UART 251–252 行，事件 20、阶段 1、step 3、−7。ws63_native_llcp.c 的 reference_locked_at 核对父参考 164，8691707−8588603=103104 µs 超过 100000 µs，interval 均 80，t_valid=1、invalid=0。在投影与选图前返回 STALE。无法据此推断自然运行时失步来源。 |
+| 309 故障退休 | 局部通过 | TX_LEDGER 为提交 8、装载并归还 7、取消 1、取回 8，free=2。首四项 −14 保持 UNCONFIRMED。SERVICE_CHANNEL_FAULT_RETIRED 与 REARM_RETIRED 显示关联、队列、公开池、TXPD 和缓冲清空，credit=2，parked。父鉴权退休 fault=−9，不算正常结束。 |
+| 方格故障关门及资源 | 关门通过，清退失败 | DUPLEX_EXIT 已无授权，LOCAL_STOP_EXIT 和 PEER_STOP_EXIT 的 stopping=1、in_flight=0，绑定保留。DOWN 一次，host_clear=0，两个 remove 均未提交，无 STOP 应答、RELEASE 及同组清退证明。全局额度 16 不证明本成员已退休。 |
+| 空口及互通 | 未执行 | 本轮不采 E310，CRC 解码包数和唯一关联数均为 0。已有双路仪器预检见 coupler-rf-evidence.md。B4、标准 0x0022、AUTO、高格式与长测独立保留。 |
+
+离线复现使用观测提交 67087a7f 的读者。控制及媒体回放退出 1，首个本地下交退出 0。
+原始回放见 `independent.json`、`media-availability.json`、`first-handoff.json`。
+`unit.log` 离线 233 项通过，前版控制及媒体 FAIL 回放均与原输出相同。
+新读者若增补字段，另存结果，禁止覆盖本目录或重放实板脚本。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+t=artifacts/ws63-audio/hi3372-media-txpd-20261213
+(cd "$t" && sha256sum --quiet -c evidence.sha256)
+python3 -B "$p/compare_native_parent.py" "$t"
+python3 -B "$p/media_evidence.py" "$t"
+python3 -B "$p/media_evidence.py" --first-tx "$t/observed-3372"
+```
