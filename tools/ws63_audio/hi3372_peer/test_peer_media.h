@@ -409,6 +409,14 @@ static int verify_start(void)
         assert(!methods.started && !methods.ran && !methods.stopped && !methods.remote_stop);
         assert(!stats.linked && !stats.generated && !stats.callbacks && !stats.consumed &&
                !stats.accepted && !stats.bound && !taken && !posted && !freed);
+        if(mode==START_REFUSED) {
+            /* Releasing an unstarted endpoint retains a global credit sample
+             * even though there was no PCM owner, initial credit or magic. */
+            uint8_t expected_stats[sizeof(stats)]={0};
+            expected_stats[160]=2;
+            assert(channel_record.released && channel_record.member_retired && proof.retired &&
+                   !memcmp(&stats,expected_stats,sizeof(stats)));
+        }
         if(mode==START_DUPLICATE || mode==START_OLD_REPLY)assert(channel_record.invalid);
         /* A delayed notification after the transaction has closed cannot
          * publish success or overwrite the original method receipts. */

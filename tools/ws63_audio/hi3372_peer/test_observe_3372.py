@@ -66,6 +66,40 @@ class NativeConnectionWindow(unittest.TestCase):
                       ws63_source_revision='3321eb9782c18ceaf8e6b7a1827272e2438fb582')
         o.check_install_pair(fault.signed, parked, paired)
         self.assertTrue(vendor_capture_pair_matches(fault.signed, parked))
+        start, start_elf, follower_start, t_elf = o.MEDIA_PROFILES[o.HOST_START_SIGNED]
+        both = dict(paired, signed=start.signed, elf=start_elf, flash_backup_sha=start.predecessor,
+                    fangge_after=start.full, flash_range=[0x2d000,0x153000],
+                    ws63_signed=follower_start[0], ws63_package=follower_start[1], ws63_elf=t_elf,
+                    restore_309=o.PARKED_READBACK, readback_309_expected=o.START_READBACK,
+                    start_methods_version=2, fangge_source_revision='333e87ada6ac101864feff8c78566758b915f912',
+                    ws63_source_revision='ddcca71ede7382f557d607967f34ebe795579529')
+        o.check_install_pair(start.signed, follower_start, both)
+        self.assertTrue(vendor_capture_pair_matches(start.signed, follower_start))
+        self.assertFalse(vendor_capture_pair_matches(start.signed, parked))
+        self.assertFalse(vendor_capture_pair_matches(fault.signed, follower_start))
+        for wrong in (dict(start_methods_version=1), dict(start_methods_version=2.0),
+                      dict(flash_range=paired['flash_range']), dict(restore_309=o.REFRESH_READBACK),
+                      dict(ws63_source_revision=paired['ws63_source_revision']), dict(ws63_reused=True),
+                      dict(hi3372_trial='other'), dict(rounds=2), dict(retry=1)):
+            with self.subTest(start=wrong), self.assertRaises(ValueError):
+                o.check_install_pair(start.signed, follower_start, both | wrong)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(fault.signed, parked, dict(paired, start_methods_version=2))
+        with tempfile.TemporaryDirectory() as name, patch.object(o, 'ARTIFACTS', Path(name).resolve()):
+            trial = o.ARTIFACTS/'fresh'
+            trial.mkdir()
+            (trial/'plan.json').write_text(json.dumps(both))
+            ident = dict(image=follower_start[0], package_sha256=follower_start[1], readback_sha256=o.START_READBACK)
+            receipt = dict(paired_ws63=ident, hi3372_signed_sha256=start.signed, ws63_deployment=str(trial),
+                           hi3372_install_proof=str(trial/'flash3372'))
+            o.check_refresh_receipt(trial, receipt)
+            ident['readback_sha256'] = o.PARKED_READBACK
+            with self.assertRaises(ValueError):
+                o.check_refresh_receipt(trial, receipt)
+        decoder = dict(o.records_for(start.layout))['media-methods']
+        self.assertEqual(decoder(bytes(144))['bytes'], 144)
+        with self.assertRaises(ValueError):
+            decoder(bytes(84))
         self.assertFalse(vendor_capture_pair_matches(fault.signed, refresh))
         self.assertFalse(vendor_capture_pair_matches(tail.signed, parked))
         for wrong in (dict(hi3372_trial='old'), dict(restore_309=o.FLOW_READBACK),
@@ -206,7 +240,7 @@ class NativeConnectionWindow(unittest.TestCase):
             records = dict(o.records_for(layout))
             self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26,o.HOST_DOWN_LAYOUT:26,
                                             o.HOST_FLOW_LAYOUT:27,o.HOST_CLOCK_LAYOUT:28,o.HOST_TAIL_LAYOUT:29,
-                                            o.HOST_FAULT_LAYOUT:35}.get(layout,17))
+                                            o.HOST_FAULT_LAYOUT:35,o.HOST_START_LAYOUT:35}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)
@@ -363,15 +397,20 @@ class NativeConnectionWindow(unittest.TestCase):
                 verify.assert_not_called()
 
     def test_tail_release_requires_exact_new_sector_and_full_span(self):
+        self.check_extension(o.HOST_TAIL_RELEASE, 0x60011058, 0x151000, 3280)
+
+    def test_start_release_requires_exact_new_sector_and_full_span(self):
+        self.check_extension(o.HOST_START_RELEASE, 0x60011098, 0x152000, 2896)
+
+    def check_extension(self, tail, cache, offset, preserved):
         from compare_capabilities import cache_address
-        tail = o.HOST_TAIL_RELEASE
-        self.assertEqual(cache_address(tail.signed), 0x60011058)
-        self.assertEqual(tail.span - o.HOST_CLOCK_RELEASE.span, 4096)
+        self.assertEqual(cache_address(tail.signed), cache)
+        self.assertEqual(tail.span + 0x2d000 - offset, 4096)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             before = bytes(tail.span-4096) + b'\xff'*4096
             after = b'x'*tail.signed_size + before[tail.signed_size:]
-            self.assertEqual(len(after) - tail.signed_size, 3280)
+            self.assertEqual(len(after) - tail.signed_size, preserved)
             mock_release = o.ServiceRelease(tail.layout, hashlib.sha256(after[:tail.signed_size]).hexdigest(),
                                             tail.signed_size, hashlib.sha256(before).hexdigest(),
                                             hashlib.sha256(after).hexdigest(), tail.span)
@@ -388,7 +427,7 @@ class NativeConnectionWindow(unittest.TestCase):
                 verify.assert_not_called()
                 (path/'before-extension.bin').write_bytes(before[-4096:])
                 receipt = dict(stage='preimage-confirmed', sha256=mock_release.predecessor,
-                               extension_offset=0x151000, extension_bytes=4096,
+                               extension_offset=offset, extension_bytes=4096,
                                extension_sha256=hashlib.sha256(before[-4096:]).hexdigest())
                 for field in receipt:
                     (path/'events.jsonl').write_text(json.dumps(receipt | {field:None})+'\n')

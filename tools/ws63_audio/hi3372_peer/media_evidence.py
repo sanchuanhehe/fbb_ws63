@@ -13,7 +13,7 @@ import struct
 
 from credit_tail import decode_tail
 from media_txpd import read_trace, relate
-from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_FAULT_SIGNED, native_member_record,
+from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
                           check_install_pair, check_refresh_receipt, read_objects, native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -71,6 +71,21 @@ def media(raw):
                      v['callbacks'] == v['valid'] + v['invalid'] + v['repeat'] and
                      v['callbacks'] == v['icb']['delivered'] + v['icb']['refused'])
     return v
+
+
+def endpoint_result(raw, cmd, ap, opening, paths):
+    """An unstarted endpoint has no media header. local_quiet can still sample one global u8."""
+    if (len(raw) == 960 and raw[160] and not any(raw[:160]) and not any(raw[161:]) and
+            cmd and 'fresh' in cmd and not any(cmd[k] for k in ('started','ran','stopped','remote_stop')) and
+            cmd['armed'] == 1 and cmd['generation'] > 0 and
+            cmd['generation'] == ap.get('generation') == opening.get('generation') == paths.get('generation') and
+            cmd['conn'] == ap.get('conn') == opening.get('connection') == paths.get('connection') and
+            cmd['member'] == ap.get('member') == paths.get('handle') and
+            ap.get('retired') == opening.get('released') == opening.get('member_retired') == 1 and
+            paths.get('retired') and not paths.get('conflicts')):
+        # No initial value, no media generation, and no member credit verdict.
+        return None, {'prestart_global_credit': raw[160]}
+    return media(raw), {}
 
 
 def local_audio(raw):
@@ -712,13 +727,13 @@ def review(trial):
         raise ValueError('crossed image, window or record hash')
     def read(name):
         return (d/(name+'.bin')).read_bytes()
-    fg = media(read('media'))
     cmd = methods(read('media-methods'))
     rev = request(read('media-control'))
     opening = native_open_record(read('native-open'))
     paths = host_path_record(read('host-paths'),guarded=True)
     ws = ws63(uart[t['reset_boundary']['offset']:])
     ap = local_audio(read('local-audio'))
+    fg, supplemental = endpoint_result(read('media'), cmd, ap, opening, paths)
     checks = dict(open_member=bool(opening.get('opened') and opening.get('member_up') and
                                   not opening.get('invalid') and not opening.get('pending')),
                   dual_path=bool(paths.get('ready') and not paths.get('conflicts')),
@@ -770,7 +785,7 @@ def review(trial):
             # Supplemental evidence only. The original live credit verdict stands.
             extra['credit_tail'] = member_tail(read('media-credit-tail'), credits,
                                                native_member_record(read('native-member')))
-    if signed == HOST_FAULT_SIGNED:
+    if signed in HOST_OWNER_IMAGES:
         extra['fault_owners'] = fault_owners(read, paths, native_member_record(read('native-member')))
     if signed in HOST_FIXED_IMAGES:
         clock = media_clock(read('media-clock'),rev,trace)
@@ -782,7 +797,7 @@ def review(trial):
                               uart[t['reset_boundary']['offset']:])
         extra.update(diagnostic_only=True, performance_eligible=False, txpd=descriptor,
                      txpd_comparison=observations)
-    return dict(**extra,scope='independent local clocks and endpoint checks, also require separate control and retirement replay',
+    return dict(**extra,**supplemental,scope='independent local clocks and endpoint checks, also require separate control and retirement replay',
                 fangge_checks=checks, ws63_checks=peer,
                 first_unproven=next((k for k,v in checks.items() if not v),None),
                 local_ap=ap,methods=cmd,reverse=rev,icb=icb(read('first-icb')),fangge=fg,ws63=ws,

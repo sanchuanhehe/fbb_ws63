@@ -33,6 +33,32 @@ class NativeMedia(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.methods(raw)
 
+    def test_prestart_credit_only_is_not_a_media_record(self):
+        raw = bytearray(960)
+        raw[160] = 2
+        cmd = dict(generation=1, conn=4, armed=1, member=162, started=0, ran=0, stopped=0,
+                   remote_stop=0, fresh=dict(rc=0, responses=1, value='0301020c'))
+        ap = dict(generation=1, conn=4, member=162, retired=1)
+        opening = dict(generation=1, connection=4, released=1, member_retired=1)
+        paths = dict(generation=1, connection=4, handle=162, retired=True, conflicts=0)
+        self.assertEqual(m.endpoint_result(raw,cmd,ap,opening,paths), (None, {'prestart_global_credit':2}))
+        self.assertFalse(m.start_reply(cmd,paths))
+        self.assertEqual(m.endpoint_result(bytes(960),cmd,ap,opening,paths), (None, {}))
+        for obj, key in ((cmd,'started'), (cmd,'ran'), (cmd,'generation'), (ap,'retired'), (ap,'member'),
+                         (opening,'released'), (opening,'member_retired'), (paths,'retired'), (paths,'conflicts')):
+            obj[key] ^= 1
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                m.endpoint_result(raw,cmd,ap,opening,paths)
+            obj[key] ^= 1
+        for offset in (0,159,161,959):
+            raw[offset] = 1
+            with self.assertRaises(ValueError):
+                m.endpoint_result(raw,cmd,ap,opening,paths)
+            raw[offset] = 0
+        del cmd['fresh']
+        with self.assertRaises(ValueError):
+            m.endpoint_result(raw,cmd,ap,opening,paths)
+
     def test_fault_owner_cancellation_is_not_released(self):
         def pair(direction, generation=1, state=2, cancelled=1):
             return struct.pack('<IHBxBBHH2xIIB3x', generation, 1, 0, 0, 8, 0, 162, direction, state, cancelled)

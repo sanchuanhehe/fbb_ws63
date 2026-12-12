@@ -1321,3 +1321,21 @@ python3 -B tools/ws63_audio/hi3372_peer/loader_download.py \
 [0x2d000,0x153000) 全部 294 扇区。两次均须符合预期。恢复目标是原 FAULT
 加这个扇区。保留上次失败与原始下载回执。309 的签名件和包由 coupler_rf
 成对检查，新增配对不启用 RF 采样。
+
+### START 双端观测版本
+
+使用方格 stock-native-media-start 与 309 的 START 签名及包配对。该布局要求新
+窗口的两端整区证明，start_methods_version=2，正常启动、结束后读 35 项。
+不允许活动期 AP2 断点。observe_3372.py 的实板流程会复位并短暂停核，
+以下离线命令只使用 Python 3、tclsh、readelf 和本机已保存的 ELF、map 与测试夹具。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+PYTHONPATH="tools/ws63_audio:$p" python3 -B -m unittest discover -s "$p" -p 'test_*.py'
+python3 -B "$p/media_evidence.py" artifacts/ws63-audio/hi3372-retire-window-20261213
+```
+
+第二条命令重放历史失败，预期退出 1。新镜像若在 START 前已结束，只有同代次、
+连接、成员、路径清退和 RELEASE 都能核对，且未初始化的 960 B 快照仅偏移
+160 为非零字节时，单列 prestart_global_credit。该值不能证明成员额度平衡，
+不会将未启动的媒体计入通过。方法时间是任务采样时刻，非空口或中断到达时刻。

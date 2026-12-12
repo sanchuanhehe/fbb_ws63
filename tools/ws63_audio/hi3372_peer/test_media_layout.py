@@ -23,9 +23,12 @@ TAIL = 'stock-native-media-tail'
 TAIL_SIGNED = '320ce49eb8f652aebfea274c4987ac170380a20bfa31061f5fd9535534cd894f'
 FAULT = 'stock-native-media-fault'
 FAULT_SIGNED = '9f6dcf5ae07e9ad65e53f39b5e40094c1e54e872f9d9ee12ead86a87116607b3'
-SIGNED = {FAULT: FAULT_SIGNED, DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED, CLOCK: CLOCK_SIGNED, TAIL: TAIL_SIGNED}
+START = 'stock-native-media-start'
+START_SIGNED = '9353a9708672d9a5879e27f4b7c8b7b41ba742464fbb25a595886e3abceceacd'
+SIGNED = {START: START_SIGNED, FAULT: FAULT_SIGNED, DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED, CLOCK: CLOCK_SIGNED, TAIL: TAIL_SIGNED}
 TXPD_STAGE = 'media-txpd-boot-trace'
 IMAGES = {
+    START: ('hi3372-start-result-fangge-20261213/sdk', 'cbe59559c5bad605725679c58036707efb503e188ae38da62e5eb6c60005b4e0'),
     FAULT: ('hi3372-fault-group-20261213/sdk', 'e97f47699a399cca29007fb2ab8525a93eb81ee800b2ad67dd5867a421b51a23'),
     OLD: ('hi3372-native-media-20261213/fangge', '5de888cdcbbcb09fb98d609871dbfb540c4cb05872d2f5c2faa57b9605894b43'),
     ICB: ('hi3372-media-tx-icb-20261213/publish', '6dc746f71a6e528ed50cf4b4021dc7174af38d21ba224c6d3bea477e092759c4'),
@@ -58,6 +61,7 @@ OWNER_SYMBOLS = {
     'owner-list': 'g_gle_iso_group_list',
 }
 RECORDS[FAULT] = RECORDS[TAIL] | OWNER_SYMBOLS
+RECORDS[START] = RECORDS[FAULT]
 
 
 # Replace only the debug transport after the real trace procedures load.
@@ -310,8 +314,16 @@ class MediaLayout(unittest.TestCase):
         self.assertIn('read native-controller.bin 0x60007e70 396', lines)
         self.assertIn('read native-group.bin 0x600059c0 68', lines)
 
+    def test_start_keeps_both_results_and_fault_ownership(self):
+        self.check_normal_media(START)
+        lines = self.run_stage(START)
+        self.assertIn('read media-methods.bin 0x60007620 144', lines)
+        self.assertIn('read peer-cache.bin 0x60011098 1732', lines)
+        self.assertIn('read media-methods.bin 0x60007bac 84', self.run_stage(FAULT))
+        self.assertEqual(self.run_stage(START, digest=FAULT_SIGNED, ok=False), [])
+
     def test_identity_failure_releases_before_layout_reads(self):
-        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT):
+        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT, START):
             for name, count in [('acpu', 1), ('bt', 2)]:
                 lines = self.run_stage(layout, bad=name, ok=False)
                 self.assertEqual(lines.count('release'), 1)
