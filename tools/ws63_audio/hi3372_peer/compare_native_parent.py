@@ -1691,6 +1691,47 @@ def install_boot_evidence(trace, boot_exit):
     return dict(verified=False, scope='not_sampled_in_normal_install_boot', normal_boot=True)
 
 
+def _refresh_matches(rows, start, guard, pre):
+    """An extra poll is diagnostic only. Require the original rejection and final preflight."""
+    if len(rows)!=1 or len(start)!=1 or len(guard)!=1:
+        return False
+    a,b,r=start[0],guard[0],rows[0]
+    fields = ('version generation epoch entered_us expected_coarse expected_fine '
+              'projected_coarse projected_fine new_ref poll irq').split()
+    if (set(r)!=set(fields) or r['version']!='1' or r['irq']!='0' or
+            any(r[k]!=a.get(k) for k in ('generation','epoch')) or
+            r['poll'] not in ('0','-4') or
+            any(a.get(k)!=v for k,v in dict(attempt='1',result='-7',prechecked='1',pre_reason='0').items()) or
+            any(b.get(k)!=v for k,v in dict(checks='1',stage='2',reason='4',published='0',admission='-7',
+                installed='1',scheduled='0',retained='0',crypto_consumed='0').items())):
+        return False
+    def number(row,key,limit=0xffffffff):
+        x=row.get(key,'')
+        if not re.fullmatch('[0-9]{1,20}',x) or int(x)>limit:
+            raise ValueError(key)
+        return int(x)
+    try:
+        tmax=(1<<64)-1
+        begin=number(a,'sampled_us',tmax)
+        retry=number(r,'entered_us',tmax)
+        last=number(pre,'sampled_us',tmax)
+        old=number(a,'ref')
+        cur=number(b,'current_ref')
+        new=number(r,'new_ref')
+        final=number(pre,'reference')
+        checks=number(pre,'checks')
+        def instant(which):
+            return number(r,which+'_coarse',0x3fffffff),number(r,which+'_fine',124)
+        # new_ref=0 means the immediate parent read was busy. A subsequent
+        # poll can succeed without proving that the fast path constructed.
+        return (0<begin<=retry<=last and 0<old<cur<=final and checks>=2 and
+                instant('expected')!=instant('projected') and
+                ((not new and r['poll']=='-4') or
+                 (cur<=new<=final and (checks>2 or new==final))))
+    except ValueError:
+        return False
+
+
 def inspect_vendor_install(uart, opened, *, guarded=False):
     """Check first-map revalidation and child SED independently of valid RX and release."""
     rows = {tag:ws63_events(uart,tag) for tag in ('QUERY_VENDOR_PLAN','QUERY_VENDOR_CHILD')}
@@ -1706,6 +1747,9 @@ def inspect_vendor_install(uart, opened, *, guarded=False):
         # these even when the final OPEN has no valid child or readback.
         result['first_start'] = ws63_events(uart, 'QUERY_VENDOR_FIRST_START')
         result['first_guard'] = ws63_events(uart, 'QUERY_VENDOR_FIRST_GUARD')
+        refresh=ws63_events(uart,'QUERY_VENDOR_REPROJECT')
+        if refresh:
+            result['reprojection']=refresh
     radio = opened['vendor_radio']
     if not radio.get('confirmed') or radio.get('stage') != 6:
         return dict(result, outcome='conditional_radio_unverified')
@@ -1756,6 +1800,8 @@ def inspect_vendor_install(uart, opened, *, guarded=False):
                 not count(start[0], 'attempt') or start[0]['attempt'] != guard_attempt[0].get('attempt') or
                 start[0].get('instant') != plan['instant']):
             return dict(result, outcome='first_attempt_identity_unverified')
+        if refresh and not _refresh_matches(refresh,start,guard_attempt,pre):
+            return dict(result,outcome='reprojection_identity_unverified')
         samples = result['crc_samples']
         required = dict(version='1', generation=child['generation'], epoch=epoch, handle=handle,
                         result='0', valid='3', before=crc, after=crc, latest=crc, diff='0', saturated='0', irq='0')

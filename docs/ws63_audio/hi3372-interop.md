@@ -3430,3 +3430,18 @@ SDK demo_bmic_rx 构建通过，ELF 5404b91e788de7bd1358f18eadb6c903b2f9ce11b490
 link.json 由 sdu/check_link.py ELF LLVM_BIN --native-media --first-tx 生成。
 stop.asm 确认 0x7005e64a 调同成员检查，0x7005bbc8 读取 Host 行。
 未用于已结束的 TAIL 窗口，不修改其失败结论。
+
+### 双端候选的验证界线
+
+截至 cc0c49726 与 6aa376d09，309 和方格修复只完成各自 SDK 构建。
+板上仍是 FLOW 309 与 TAIL 方格。下一个独立判别应只换 309，保持方格 TAIL，
+在核对现有资源、候选身份、实读原像和新配对收据后再冻结。当前观察器白名单的
+TAIL 对应 FLOW，旧收据不能授权新镜像，也没有追加相同 TAIL 实验。
+未获得原厂 DOWN 后的实际撤路、组清退证据。
+
+compare_native_parent.py 遇到 QUERY_VENDOR_REPROJECT 时，额外核对代次、epoch、
+首次拒绝与未发布状态、粗细时间范围和实际差异、重采顺序及最后预检。
+判据保留原父图、安装、校验和调度读回。新记录本身不证明发布成功。
+hi3372-publication-refresh-20261213/review-tests.log 为 272 个工具测试。
+同目录三组 independent.json 和 media.json 重放输出与各原目录 independent.json
+和 media-availability.json 均逐字节相同，六个退出码都是 1。

@@ -1205,3 +1205,8 @@ PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest discover -s "$p"
 q/r 在全局额度充足时分别模拟永远未完成及延后完成的成员账。
 check_host_paths.sh 在真实组所有者上模拟 Event 9、行替换和 DOWN。
 主机时间由夹具推进，以上均不测硬件时延。
+
+`compare_native_parent.py` 的 guarded 记录若包含 QUERY_VENDOR_REPROJECT，
+会把它与首次拒绝、同一 OPEN 的父参考、预检及最终安装记录交叉核对。
+new_ref=0 仅表示该次立即复查没有取得新参考，poll=-4 表示仍忙。
+历史固件不输出该字段，不能从缺失值推断重检成功。原始失败按原判据重放。

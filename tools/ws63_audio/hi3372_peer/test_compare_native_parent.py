@@ -73,6 +73,25 @@ class TestInstall(unittest.TestCase):
         start = b'[AUDIOCTRL] QUERY_VENDOR_FIRST_START version=1 generation=3 epoch=7 attempt=1 instant=127 irq=0\n'
         attempt = b'[AUDIOCTRL] QUERY_VENDOR_FIRST_GUARD version=1 generation=3 epoch=7 attempt=1 irq=0\n'
         self.assertTrue(guard(crc+start+attempt)['confirmed'])
+        newer=raw.replace(b'checks=1 result=0',b'checks=2 reference=167 sampled_us=110 result=0')
+        first=start.replace(b'instant=127',b'instant=127 sampled_us=100 ref=166 result=-7 prechecked=1 pre_reason=0')
+        first+=attempt.replace(b'irq=0',b'checks=1 stage=2 reason=4 current_ref=167 published=0 admission=-7 '
+                               b'installed=1 scheduled=0 retained=0 crypto_consumed=0 irq=0')
+        rr=(b'[AUDIOCTRL] QUERY_VENDOR_REPROJECT version=1 generation=3 epoch=7 entered_us=102 '
+            b'expected_coarse=1073741823 expected_fine=124 projected_coarse=0 projected_fine=0 '
+            b'new_ref=167 poll=-4 irq=0\n')
+        def check(data):
+            return inspect_vendor_install(newer+crc+data,opened,guarded=True)
+        self.assertTrue(check(first+rr)['confirmed'])
+        self.assertTrue(check(first+rr.replace(b'new_ref=167',b'new_ref=0'))['confirmed'])
+        for bad in (rr,first+rr+rr,first+rr.replace(b'epoch=7',b'epoch=8'),
+                    first+rr.replace(b'new_ref=167',b'new_ref=166'),
+                    first+rr.replace(b'entered_us=102',b'entered_us=99'),
+                    first+rr.replace(b'projected_fine=0',b'projected_fine=125'),
+                    first+rr.replace(b'expected_coarse=1073741823 expected_fine=124',
+                                     b'expected_coarse=0 expected_fine=0'),
+                    first.replace(b'crypto_consumed=0',b'crypto_consumed=1')+rr):
+            self.assertFalse(check(bad)['confirmed'])
         for bad in (start, attempt, start+attempt+attempt, start+attempt.replace(b'attempt=1',b'attempt=2')):
             self.assertEqual(guard(crc+bad)['outcome'], 'first_attempt_identity_unverified')
 
