@@ -47,6 +47,19 @@ class TestInstall(unittest.TestCase):
                       b'scheduled=1',b'mismatches=0',b'valid=1',b'irq=0',b'sed156=32781'):
             self.assertFalse(inspect_vendor_install(raw.replace(field,b'missing',1),opened)['confirmed'],field)
         self.assertFalse(inspect_vendor_install(raw+raw,opened)['confirmed'])
+        crc = (b'[AUDIOCTRL] QUERY_VENDOR_CRC version=1 generation=3 epoch=7 handle=1 result=0 valid=3 '
+               b'before_event=0 after_event=0 before=001122 after=001122 latest=001122 checks=4 diff=0 saturated=0 irq=0\n')
+        guard = lambda lines: inspect_vendor_install(raw+lines, opened, guarded=True)
+        self.assertTrue(guard(crc)['confirmed'])
+        for bad in (b'', crc+crc, crc.replace(b'valid=3',b'valid=1'), crc.replace(b'diff=0',b'diff=1'),
+                    crc.replace(b'epoch=7',b'epoch=8'), crc.replace(b'after_event=0',b'after_event=1'),
+                    crc.replace(b'before=001122',b'before=ffffff'), crc.replace(b'saturated=0',b'saturated=1')):
+            self.assertEqual(guard(bad)['outcome'], 'first_native_callback_crc_unverified')
+        start = b'[AUDIOCTRL] QUERY_VENDOR_FIRST_START version=1 generation=3 epoch=7 attempt=1 instant=127 irq=0\n'
+        attempt = b'[AUDIOCTRL] QUERY_VENDOR_FIRST_GUARD version=1 generation=3 epoch=7 attempt=1 irq=0\n'
+        self.assertTrue(guard(crc+start+attempt)['confirmed'])
+        for bad in (start, attempt, start+attempt+attempt, start+attempt.replace(b'attempt=1',b'attempt=2')):
+            self.assertEqual(guard(crc+bad)['outcome'], 'first_attempt_identity_unverified')
 
 
 class TestLocalUpdate(unittest.TestCase):

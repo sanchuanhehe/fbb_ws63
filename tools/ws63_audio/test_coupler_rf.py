@@ -113,6 +113,12 @@ class CouplerScope(unittest.TestCase):
         self.assertIn('conditional 2 MHz B0/B2 radio comparison', c.peer_announcer_identity(*radio_2m))
         radio_crc = c.FANGGE_VENDOR_CRC_PAIR
         self.assertIn('conditional B0/B2 CRC readout', c.peer_announcer_identity(*radio_crc))
+        install, guard = c.FANGGE_VENDOR_INSTALL_PAIR, c.FANGGE_VENDOR_GUARD_PAIR
+        self.assertIn('first-map guard', c.peer_announcer_identity(*install))
+        self.assertIn('first failure trace', c.peer_announcer_identity(*guard))
+        for image, package in (install, guard):
+            self.assertNotIn(image, c.CANDIDATE_PACKAGES)
+            self.assertNotIn(image, c.REPAIRED_PACKAGES)
         with self.assertRaises(ValueError):
             c.peer_announcer_identity(radio_2m[0], radio[1])
         with self.assertRaises(ValueError):
@@ -128,7 +134,7 @@ class CouplerScope(unittest.TestCase):
         feature = c.FANGGE_NATIVE_OPEN_FEATURE_PAIR
         self.assertIn('feature RX trace', c.peer_announcer_identity(*feature))
         pairs = (old, new, responder, passive, source, identity, sink, parent, auth, group, native_open, open_ingress, vendor_ingress, precursor, context, radio, reverse,
-                 pair_owner, pre_bind, fresh, feature)
+                 pair_owner, pre_bind, fresh, feature, install, guard, radio_2m, radio_crc)
         for image, expected in pairs:
             for _, package in pairs:
                 if expected != package:

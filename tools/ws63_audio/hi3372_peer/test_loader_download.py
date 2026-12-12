@@ -205,6 +205,44 @@ class Downloads(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_package_manifest(manifest,previous,'install',b'pkg',b'payload')
 
+    def test_path_guard_needs_all_287_sectors_and_preserves_tail(self):
+        parent = b'P' * (HOST_PATH_SPAN - 2544)
+        prior = parent.ljust(HOST_PATH_SPAN, b'T')
+        child = b'C' * (HOST_PATH_SPAN - 2192)
+        sha = lambda data: hashlib.sha256(data).hexdigest()
+        profiles = {
+            'prior': dict(signed_bytes=len(parent), signed_sha256=sha(parent)),
+            'stock-host-path-guard-309': dict(predecessor='prior', signed_bytes=len(child),
+                signed_sha256=sha(child), predecessor_window_sha256=sha(prior))
+        }
+        stock = b'S' * HOST_PATH_SPAN
+        with patch('loader_download.RELEASES') as fixtures, patch('loader_download.images') as images:
+            fixtures.read_text.return_value = json.dumps(profiles)
+            images.return_value = (stock,child+stock[len(child):])
+            for bad in (None,prior[:MEMBER_TRACE_SPAN],parent,prior[:-1]+b'!'):
+                with self.assertRaisesRegex(ValueError,'full pinned predecessor'):
+                    release_spans(stock,child,parent,from_controller_group=True,predecessor_window=bad)
+            before,after = release_spans(stock,child,parent,from_controller_group=True,predecessor_window=prior)
+        self.assertEqual(before,prior)
+        self.assertEqual(after,child+b'T'*2192)
+        for extension in (prior[-4096:],b''):
+            with self.assertRaisesRegex(ValueError,'same whole application window'):
+                prepare(None,None,before,after,child,parent,prior,extension,same_window_predecessor='prior')
+        with self.assertRaisesRegex(ValueError,'incomplete predecessor'):
+            prepare(None,None,before,after,child,parent,prior[:MEMBER_TRACE_SPAN],same_window_predecessor='prior')
+        manifest = dict(offline_only=False,readback_bytes=HOST_PATH_SPAN,restore_target='prior',
+                        predecessor_readback_sha256=sha(prior),
+                        items=dict(restore=dict(fwpkg=sha(b'pkg'), transferred=sha(before))))
+        verify_package_manifest(manifest,before,'restore',b'pkg',before,same_window_predecessor='prior')
+        pending = dict(offset=0x14b000,size=4096,expected_sha256=sha(prior[-4096:]))
+        for bad in (dict(restore_target='other'),dict(readback_bytes=MEMBER_TRACE_SPAN),
+                    dict(predecessor_readback_sha256=sha(parent)),
+                    dict(readback_bytes=MEMBER_TRACE_SPAN,pending_extension=pending,
+                         predecessor_readback_sha256=sha(prior[:MEMBER_TRACE_SPAN]))):
+            with self.assertRaises(ValueError):
+                verify_package_manifest(dict(manifest,**bad),before,'restore',b'pkg',before,
+                                        same_window_predecessor='prior')
+
     def test_host_path_both_exports_precede_write_and_restore_is_reversible(self):
         before = self.image.ljust(HOST_PATH_SPAN,b'X')
         after = b'Y' * (HOST_PATH_SPAN-2544) + before[-2544:]

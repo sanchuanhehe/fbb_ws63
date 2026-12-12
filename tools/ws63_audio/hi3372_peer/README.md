@@ -880,3 +880,13 @@ python3 "$p/compare_native_parent.py" TRIAL
 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/retained_install.py TRIAL R3_ELF --failed-preflight`。
 只读原始 UART、r3 原回执、两次 AP1 状态及方格快照。仅当 verified_last_failure 为 true
 才可采信最后的参考与过期判定。整轮未通过，始终退出 1，不能用最后结果推定首次返回值。
+
+**双端故障判别候选。** 固定方格 `stock-host-path-guard-309` 和 309 r5，禁止跨版本配对。
+沿用相邻 SDK、离线 prepare、P2 下载、AP1 和两个原有观察入口。运行目录
+`artifacts/ws63-audio/hi3372-host-path-guard-20261213/` 的 prepare.sh 仅离线打包，
+以首个 Host 镜像 287 扇区整区回读为前任。新旧范围相同，写前仍要独立读取末扇区。
+install-3372.sh 会复位方格、核对原像、写应用、完整回读并核验首启。
+install-309.sh 只对 23121309 执行复位、应用下载和整区回读。禁止对有其他任务的板运行。
+freeze.sh 核对部署并冻结一次观察。observe-once.sh 复位两板，只做一轮控制观察。
+两板的读回、启动身份、原始文件与 plan.json 供 compare_native_parent.py 离线核对。
+仅诊断恢复使用芯片复位。前次断链、未释放资源和未发送命令仍按失败记录。

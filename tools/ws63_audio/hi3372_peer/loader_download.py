@@ -74,7 +74,8 @@ def controller_followup(profiles, candidate, predecessor=None):
                  "local-features-r1", "standard-fixed-309-r1", "standard-fixed-address-isolated-309",
                  "vendor-fixed-address-isolated-309", "vendor-open-capture-309", "stock-acb-offset-309-r2",
                  "stock-acb-offset-phase-309", "stock-acb-offset-phase-309-r2", "stock-peer-schedule-309-r1",
-                 "stock-peer-gfsk-2m-309-r1", "stock-local-update-309", "stock-host-path-309"):
+                 "stock-peer-gfsk-2m-309-r1", "stock-local-update-309", "stock-host-path-309",
+                 "stock-host-path-guard-309"):
         if profiles.get(name, {}).get("signed_sha256") == digest:
             return name
     raise ValueError("unrecognized signed Controller group follow-up")
@@ -145,7 +146,8 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
                         "stock-peer-schedule-309-r1": MEMBER_TRACE_SPAN,
                         "stock-peer-gfsk-2m-309-r1": MEMBER_TRACE_SPAN,
                         "stock-peer-gfsk-2m-from-local-update": MEMBER_TRACE_SPAN,
-                        "stock-local-update-309": MEMBER_TRACE_SPAN, "stock-host-path-309": HOST_PATH_SPAN}
+                        "stock-local-update-309": MEMBER_TRACE_SPAN, "stock-host-path-309": HOST_PATH_SPAN,
+                        "stock-host-path-guard-309": HOST_PATH_SPAN}
     window = expected_windows.get(name, SPAN)
     if target.get("preserve_predecessor_window"):
         required(same_window and predecessor is not None and target.get("predecessor_window_sha256") and
@@ -178,7 +180,8 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
     expanded = window > SPAN
     parent_window = window if same_window_predecessor else PARENT_WINDOWS.get(window, SPAN)
     required(not same_window_predecessor or
-             (window in (SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN) and extension_readback is None and not offline),
+             (window in (SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, HOST_PATH_SPAN) and
+              extension_readback is None and not offline),
              "predecessor must match the same whole application window")
     required(expanded or (not offline and extension_readback is None), "extra evidence applies only to an expanded candidate")
     if expanded:
@@ -193,7 +196,7 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
         # This specific successor inherits the verified 286-sector readback
         # plus one sector from the stock backup. Never report the latter as
         # observed here. apply() must read it separately before the full B4.
-        pending = (window == HOST_PATH_SPAN and predecessor_readback is not None and
+        pending = (window == HOST_PATH_SPAN and not same_window_predecessor and predecessor_readback is not None and
                    len(predecessor_readback) == MEMBER_TRACE_SPAN)
         required(offline or pending or (predecessor_readback is not None and len(predecessor_readback) == window),
                  "current B4 export covering the additional sectors is required")
@@ -347,9 +350,12 @@ def transmit(line, image, note, scratch=False, window=SPAN):
     note("loader-completed", result=result[0], detail=result[1])
 
 
-def verify_package_manifest(result, original, action, packed, after):
+def verify_package_manifest(result, original, action, packed, after, *, same_window_predecessor=None):
     window = len(original)
     observed = original
+    if same_window_predecessor:
+        required("pending_extension" not in result and result.get("restore_target") == same_window_predecessor,
+                 "same-window release requires exact predecessor and no extension")
     if "pending_extension" in result:
         required(window == HOST_PATH_SPAN and result["pending_extension"] == dict(
             offset=START + MEMBER_TRACE_SPAN, size=SECTOR, expected_sha256=sha(original[MEMBER_TRACE_SPAN:])),
@@ -376,7 +382,7 @@ def apply(line, upload, action, original, installed, pkg, out, partial=None, win
             extra = {}
             if window == HOST_PATH_SPAN and action == "install":
                 # A separate P2 export and a subsequent whole-span read must
-                # both agree with the stock extension before any D2 command.
+                # both agree with the pinned last sector before any D2 command.
                 address = START + MEMBER_TRACE_SPAN
                 sector = upload(line, address, SECTOR)
                 (out / "before-extension.bin").write_bytes(sector)
@@ -509,7 +515,8 @@ def main():
         packed = args.package.read_bytes()
         if expanded:
             result = json.loads(args.package.with_name("manifest.json").read_text())
-            verify_package_manifest(result, original, args.action, packed, after)
+            verify_package_manifest(result, original, args.action, packed, after,
+                                    same_window_predecessor=same_window_predecessor)
         with p2_port() as fd:
             line = Line(fd)
             verified = apply(line, upload, args.action, original, installed, packed, args.out, partial, window)

@@ -6,12 +6,11 @@ import re
 
 from compare_duplex_configuration import review as review_configuration, vendor_b0_control_tail
 from compare_services import sha, ws63_events
-from host_path_evidence import decode as decode_host_paths
 from observe_309 import label_status_boundaries
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
                         FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR,
-                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR)
+                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR)
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
                          NATIVE_MEMBER_LABEL_IMAGES, NATIVE_MEMBER_TRACE_IMAGES, NATIVE_OPEN_IMAGES,
@@ -19,7 +18,8 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          NATIVE_INCOMING_B2_IMAGES, NATIVE_INCOMING_RESPONSE_SIGNED, VENDOR_B0_TRACE_PAIRS,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
                          STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
-                         STOCK_PEER_SCHEDULE_IMAGES, LOCAL_UPDATE_SIGNED, HOST_PATH_SIGNED,
+                         STOCK_PEER_SCHEDULE_IMAGES, LOCAL_UPDATE_SIGNED, HOST_GUARD_SIGNED, HOST_PATH_IMAGES,
+                         INSTALL_PAIRS, check_install_pair, host_path_record,
                          stock_offset_timeout_retired, native_peer_schedule_record,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
                          native_acb_offset_record, native_controller_record, native_group_record, native_incoming_record,
@@ -1684,7 +1684,7 @@ def install_boot_evidence(trace, boot_exit):
     return dict(verified=False, scope='not_sampled_in_normal_install_boot', normal_boot=True)
 
 
-def inspect_vendor_install(uart, opened):
+def inspect_vendor_install(uart, opened, *, guarded=False):
     """Check first-map revalidation and child SED independently of valid RX and release."""
     rows = {tag:ws63_events(uart,tag) for tag in ('QUERY_VENDOR_PLAN','QUERY_VENDOR_CHILD')}
     pcm = b'\n'.join(b'[AUDIOCTRL] '+line[11:] for line in uart.splitlines()
@@ -1693,6 +1693,12 @@ def inspect_vendor_install(uart, opened):
         rows[tag] = ws63_events(pcm,tag)
     result = dict(confirmed=False, rows=rows, crc_scope='parent_SED_candidate_only',
                   wire_scope='normalized_local_plan_not_standard_0x22')
+    if guarded:
+        result['crc_samples'] = ws63_events(uart, 'QUERY_VENDOR_CRC')
+        # Optional, emitted together only after a rejected attempt. Retain
+        # these even when the final OPEN has no valid child or readback.
+        result['first_start'] = ws63_events(uart, 'QUERY_VENDOR_FIRST_START')
+        result['first_guard'] = ws63_events(uart, 'QUERY_VENDOR_FIRST_GUARD')
     radio = opened['vendor_radio']
     if not radio.get('confirmed') or radio.get('stage') != 6:
         return dict(result, outcome='conditional_radio_unverified')
@@ -1735,6 +1741,21 @@ def inspect_vendor_install(uart, opened):
     if ready and (len(ready)!=1 or any(ready[0].get(k)!=v for k,v in
             dict(generation=child['generation'],epoch=epoch,handle=handle,role='1').items())):
         return dict(result,outcome='child_ready_identity_mismatch')
+    if guarded:
+        start, guard_attempt = result['first_start'], result['first_guard']
+        if (start or guard_attempt) and (len(start) != 1 or len(guard_attempt) != 1 or
+                any((row.get('version'), row.get('generation'), row.get('epoch'), row.get('irq')) !=
+                    ('1', child['generation'], epoch, '0') for row in (start[0], guard_attempt[0])) or
+                not count(start[0], 'attempt') or start[0]['attempt'] != guard_attempt[0].get('attempt') or
+                start[0].get('instant') != plan['instant']):
+            return dict(result, outcome='first_attempt_identity_unverified')
+        samples = result['crc_samples']
+        required = dict(version='1', generation=child['generation'], epoch=epoch, handle=handle,
+                        result='0', valid='3', before=crc, after=crc, latest=crc, diff='0', saturated='0', irq='0')
+        if (len(samples) != 1 or any(samples[0].get(k) != v for k, v in required.items()) or
+                not count(samples[0], 'checks', 2) or not count(samples[0], 'before_event', 0) or
+                int(samples[0]['before_event']) > 65535 or samples[0]['before_event'] != samples[0].get('after_event')):
+            return dict(result, outcome='first_native_callback_crc_unverified')
     return dict(result, confirmed=True, outcome='local_publication_and_child_readback')
 
 
@@ -1743,13 +1764,10 @@ def review(trial):
     signed = plan['signed']
     if signed in NATIVE_INCOMING_IMAGES:
         return review_incoming(trial, plan)
-    with_install = (plan.get('ws63_signed'),plan.get('ws63_package')) == FANGGE_VENDOR_INSTALL_PAIR
-    if ((signed==HOST_PATH_SIGNED) != (plan.get('host_paths') is True) or
-            (signed==HOST_PATH_SIGNED and not with_install) or
-            with_install != (plan.get('vendor_install') is True) or
-            with_install and (signed not in (STOCK_PEER_GFSK_2M_SIGNED,HOST_PATH_SIGNED) or plan.get('vendor_schedule') or
-                tuple(plan.get(k) for k in ('rounds','retry','source_seconds','rf_samples'))!=(1,0,0,0))):
-        raise ValueError('initial installation differs from the pinned zero-media pair')
+    pair = (plan.get('ws63_signed'),plan.get('ws63_package'))
+    check_install_pair(signed, pair, plan)
+    with_install = pair in INSTALL_PAIRS
+    guarded = signed == HOST_GUARD_SIGNED
     open_trial = signed in NATIVE_OPEN_IMAGES
     with_controller = signed in CONTROLLER_IMAGES
     with_group = with_controller or signed == NATIVE_GROUP_SIGNED
@@ -1763,7 +1781,7 @@ def review(trial):
     vendor_crc_init = None
     vendor_first_event = None
     vendor_b4_trace = None
-    bandwidth = int(signed in (STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED, HOST_PATH_SIGNED))
+    bandwidth = int(signed in (STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED, *HOST_PATH_IMAGES))
     if plan.get('stock_bandwidth', 0) != bandwidth:
         raise ValueError('stock bandwidth does not match the pinned application')
     if signed in STOCK_PEER_SCHEDULE_IMAGES:
@@ -1826,6 +1844,10 @@ def review(trial):
             live = (fangge/f'{name}-live-code-info.bin').read_bytes()
             if len(live) != 72 or sha(live) != snapshot[f'{name}_live_code_info_sha256']:
                 raise ValueError('phase-control image identity differs')
+            if guarded and sha(live) != {
+                    'acpu': '56e086a1849e13e066985aa7917ab1ccbfcb9ceb18adf94eca8c2348282748f9',
+                    'bt': '6b4fec7cecd0a5ff132414ea29d521d9792956614b0bd6ef520afd0dce17bc5e'}[name]:
+                raise ValueError('guarded Host path live code-info differs from the pinned image')
         if sha(trace) != snapshot[trace_hash]:
             raise ValueError('phase-control trace hash mismatch')
         if with_peer_phase:
@@ -1874,8 +1896,7 @@ def review(trial):
         result['open'] = inspect_open(current_uart, link, channel, member, allocation)
         if (plan.get('ws63_signed'), plan.get('ws63_package')) == FANGGE_NATIVE_OPEN_INGRESS_PAIR:
             result['open']['controller_ingress'] = inspect_open_ingress(current_uart)
-        pair = (plan.get('ws63_signed'), plan.get('ws63_package'))
-        radio_pairs = (FANGGE_VENDOR_RADIO_PAIR, FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_INSTALL_PAIR)
+        radio_pairs = (FANGGE_VENDOR_RADIO_PAIR, FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, *INSTALL_PAIRS)
         capture_version = {FANGGE_VENDOR_OPEN_CAPTURE_PAIR: '1', FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR: '2',
                            FANGGE_VENDOR_CONTEXT_PAIR: '2', **dict.fromkeys(radio_pairs, '2')}.get(pair)
         if capture_version:
@@ -1887,14 +1908,14 @@ def review(trial):
             if pair in radio_pairs:
                 result['open']['vendor_radio'] = inspect_vendor_radio(
                     current_uart, result['open']['vendor_ingress'], result['open']['vendor_context'],
-                    require_crc=pair in (FANGGE_VENDOR_CRC_PAIR,FANGGE_VENDOR_INSTALL_PAIR))
+                    require_crc=pair in (FANGGE_VENDOR_CRC_PAIR,*INSTALL_PAIRS))
                 if with_install:
-                    evidence = inspect_vendor_install(current_uart,result['open'])
+                    evidence = inspect_vendor_install(current_uart,result['open'],guarded=guarded)
                     result['open']['vendor_install'] = evidence
                     if result['open']['confirmed'] and not evidence['confirmed']:
                         result['open'].update(confirmed=False,outcome=evidence['outcome'])
-        if signed == HOST_PATH_SIGNED:
-            paths = verified_snapshot(fangge,'host-paths',decode_host_paths)
+        if signed in HOST_PATH_IMAGES:
+            paths = verified_snapshot(fangge,'host-paths',lambda raw: host_path_record(raw, guarded=guarded))
             paths['same_member'] = bool(member.get('initialized') and paths.get('initialized') and
                 all(paths[k]==member[k] for k in ('generation','connection','set','label','handle')) and
                 paths['group_handle']==controller.get('group_handle') and paths['handle']==controller.get('member_handle'))

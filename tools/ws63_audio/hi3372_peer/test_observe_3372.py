@@ -10,6 +10,38 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def test_guarded_host_pair_and_record_version(self):
+        guard = o.HOST_GUARD_RELEASE
+        pair = o.FANGGE_VENDOR_GUARD_PAIR
+        plan = dict(signed=guard.signed, elf=o.HOST_GUARD_ELF, host_paths=True, host_path_version=2,
+                    controller=o.HI3372_CONTROLLER_PIN, ws63_signed=pair[0], ws63_package=pair[1],
+                    ws63_elf='8e2996f1d1b5616f41904ff4959c52f92d79478af4668ed86b06caef6da1cd8f',
+                    capture_seconds=30, rounds=1, retry=0, rf_samples=0, source_seconds=0,
+                    bcpu_status_window=False, vendor_schedule=False, vendor_install=True, stock_bandwidth=1,
+                    flash_backup_sha=guard.predecessor, fangge_after=guard.full, flash_range=[0x2d000, 0x14c000],
+                    ws63_address='026300000309', opcode='0x2811', allocation=1)
+        o.check_install_pair(guard.signed, pair, plan)
+        for key in plan:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                o.check_install_pair(guard.signed, pair, dict(plan, **{key:None}))
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.HOST_PATH_SIGNED, pair, plan)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(guard.signed, o.FANGGE_VENDOR_INSTALL_PAIR, plan)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.STOCK_PEER_GFSK_2M_SIGNED, pair, plan)
+        for version, layout in enumerate(o.HOST_PATH_LAYOUTS, 1):
+            records = dict(o.records_for(layout))
+            self.assertEqual(len(records), 17)
+            decoder = records['host-paths']
+            self.assertFalse(decoder(bytes(260))['initialized'])
+            raw = bytearray(260)
+            struct.pack_into('<13I',raw,0,0x50444350,version,260,1,3,8,0,0x105,0,0,0,0,0)
+            self.assertTrue(decoder(raw)['initialized'])
+            raw[4] = 3-version
+            with self.assertRaisesRegex(ValueError, 'record version'):
+                decoder(raw)
+
     def test_stock_phase_timeout_admits_retired_fixture_without_confirming_configuration(self):
         wire = bytes.fromhex('a10bfc0600050128000000')
         base = (0x314f4241, 1, 116, 40, 0, 1, 1, 1, 0, 50, 0, 0)

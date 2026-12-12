@@ -12,7 +12,8 @@ import time
 
 from observe_309 import ROOT, verified_announcer
 from audit_radio_reference import HI3372_CONTROLLER_PIN
-from coupler_rf import FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_INSTALL_PAIR
+from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR,
+                        FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -79,10 +80,16 @@ LOCAL_UPDATE_SIGNED = 'ec1308a5f85acf46460ae7807d100de1fca9b3ddf704feaa1e727b269
 HOST_PATH_ELF = 'c901013bb5bcdedb94e4f378e3968ef65a2dc37bcd5f1a8787d9b516bfdeb793'
 HOST_PATH_SIGNED = '98a0ec5440ce8f5b01e10d94309669a0cd749849ac94d54483f01d3ef522f9dd'
 HOST_PATH_LAYOUT = 'stock-host-paths'
+HOST_GUARD_ELF = 'dacae4037b1d1feb2bd61b67497b502efadc4516ccb355444e9a185af59e10c4'
+HOST_GUARD_SIGNED = 'bdc600c3d07027a5ec96c977b229341e5493a4e776ffdcc364f6cd70f0c6b3e8'
+HOST_GUARD_LAYOUT = 'stock-host-guard'
+HOST_PATH_LAYOUTS = (HOST_PATH_LAYOUT, HOST_GUARD_LAYOUT)
+HOST_PATH_IMAGES = (HOST_PATH_SIGNED, HOST_GUARD_SIGNED)
+INSTALL_PAIRS = (FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR)
 LOCAL_UPDATE_LAYOUT = 'stock-local-update'
-STOCK_PHASE_LAYOUTS = (STOCK_ACB_PHASE_LAYOUT, STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT, HOST_PATH_LAYOUT)
+STOCK_PHASE_LAYOUTS = (STOCK_ACB_PHASE_LAYOUT, STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT, *HOST_PATH_LAYOUTS)
 STOCK_ACB_LAYOUTS = (STOCK_ACB_OFFSET_LAYOUT, *STOCK_PHASE_LAYOUTS)
-STOCK_PEER_SCHEDULE_IMAGES = (STOCK_PEER_SCHEDULE_SIGNED, STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED, HOST_PATH_SIGNED)
+STOCK_PEER_SCHEDULE_IMAGES = (STOCK_PEER_SCHEDULE_SIGNED, STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED, *HOST_PATH_IMAGES)
 STOCK_ACB_PHASE_IMAGES = (STOCK_ACB_PHASE_SIGNED, STOCK_ACB_PHASE_R2_SIGNED, *STOCK_PEER_SCHEDULE_IMAGES)
 ISOLATED_ADDRESS_IMAGES = (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLATED_SIGNED,
                            VENDOR_OPEN_CAPTURE_SIGNED, STOCK_ACB_OFFSET_SIGNED, *STOCK_ACB_PHASE_IMAGES)
@@ -153,6 +160,43 @@ class ServiceRelease:
     predecessor: str
     full: str
     span: int
+
+
+HOST_GUARD_RELEASE = ServiceRelease(HOST_GUARD_LAYOUT, HOST_GUARD_SIGNED, 1173360,
+    'c3ae314b7349903f3c7611cd878342ce6a382c18c808ab3fd1fcf46f4270247e',
+    '75d524f047f89b25140e422f9a5528b014d3172d6003c1cced21fed6ed5c93a6', 0x11f000)
+
+
+def check_install_pair(signed, pair, plan):
+    """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
+    if (signed == HOST_GUARD_SIGNED) != (pair == FANGGE_VENDOR_GUARD_PAIR):
+        raise ValueError('Host guard requires the exact guarded 309 T')
+    if ((signed in HOST_PATH_IMAGES) != (plan.get('host_paths') is True) or
+            (signed in HOST_PATH_IMAGES and pair not in INSTALL_PAIRS) or
+            (pair in INSTALL_PAIRS) != (plan.get('vendor_install') is True) or
+            pair in INSTALL_PAIRS and (signed not in (STOCK_PEER_GFSK_2M_SIGNED,*HOST_PATH_IMAGES) or
+                (plan.get('ws63_signed'), plan.get('ws63_package')) != pair or plan.get('vendor_schedule') or
+                plan.get('stock_bandwidth') != 1 or
+                tuple(plan.get(k) for k in ('rounds','retry','source_seconds','rf_samples')) != (1,0,0,0))):
+        raise ValueError('initial installation differs from the pinned zero-media pair')
+    if signed == HOST_GUARD_SIGNED:
+        frozen = dict(signed=signed, elf=HOST_GUARD_ELF, host_path_version=2, controller=HI3372_CONTROLLER_PIN,
+                      ws63_elf='8e2996f1d1b5616f41904ff4959c52f92d79478af4668ed86b06caef6da1cd8f',
+                      capture_seconds=30, bcpu_status_window=False, vendor_schedule=False,
+                      flash_backup_sha=HOST_GUARD_RELEASE.predecessor, fangge_after=HOST_GUARD_RELEASE.full,
+                      flash_range=[0x2d000, 0x14c000], ws63_address='026300000309', opcode='0x2811', allocation=1)
+        for key, value in frozen.items():
+            if plan.get(key) != value:
+                raise ValueError(f'guarded Host path plan differs at {key}')
+    elif signed == HOST_PATH_SIGNED and plan.get('host_path_version', 1) != 1:
+        raise ValueError('original Host path requires a v1 record')
+
+
+def host_path_record(raw, *, guarded):
+    record = decode_host_paths(raw)
+    if record['initialized'] and record.get('version', 1) != (2 if guarded else 1):
+        raise ValueError('Host path record version differs from the signed application')
+    return record
 
 
 def service_release(elf):
@@ -292,6 +336,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == HOST_GUARD_ELF:
+        return HOST_GUARD_RELEASE
     if identity == HOST_PATH_ELF:
         return ServiceRelease(HOST_PATH_LAYOUT, HOST_PATH_SIGNED, 1173008,
             'd67711501be0ab215b6d483ef63e1d95621e9764994918d687b676393ad1f4eb',
@@ -321,7 +367,7 @@ def service_install(proof, elf):
             or hashlib.sha256(after[:r.signed_size]).hexdigest() != r.signed
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
-    if r.layout == HOST_PATH_LAYOUT and (proof/'before-extension.bin').read_bytes()!=before[-4096:]:
+    if r.layout in HOST_PATH_LAYOUTS and (proof/'before-extension.bin').read_bytes()!=before[-4096:]:
         raise ValueError('Host path extension must match the verified full preimage')
     if r.layout in CAPABILITY_LAYOUTS or r.layout == LOCAL_FEATURES_LAYOUT:
         verify_loader_receipt(proof, before, after, r.span)
@@ -785,10 +831,10 @@ def records_for(layout):
         records.append(('native-member-hci', native_member_hci_record))
     if layout in STOCK_ACB_LAYOUTS:
         records.append(('acb-offset', native_acb_offset_record))
-    if layout in (STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT, HOST_PATH_LAYOUT):
+    if layout in (STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT, *HOST_PATH_LAYOUTS):
         records.append(('peer-schedule', native_peer_schedule_record))
-    if layout == HOST_PATH_LAYOUT:
-        records.append(('host-paths', decode_host_paths))
+    if layout in HOST_PATH_LAYOUTS:
+        records.append(('host-paths', lambda raw: host_path_record(raw, guarded=layout == HOST_GUARD_LAYOUT)))
     return records
 
 
@@ -933,17 +979,12 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                             json.loads((trial/'plan.json').read_text()).get('ws63_trial') != announcer_trial.name):
         raise ValueError('309 deployment must match this frozen trial')
     identity = verified_announcer(announcer_trial or trial)
-    install = (identity['image'],identity['package_sha256']) == FANGGE_VENDOR_INSTALL_PAIR
-    if signed == HOST_PATH_SIGNED and not install:
-        raise ValueError('Host paths require the reviewed initial-installation 309 T')
-    if install:
+    pair = (identity['image'], identity['package_sha256'])
+    install = pair in INSTALL_PAIRS
+    if install or signed in HOST_PATH_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
-        if (signed not in (STOCK_PEER_GFSK_2M_SIGNED,HOST_PATH_SIGNED) or vendor_schedule or bcpu_status_window or
-                (signed == HOST_PATH_SIGNED) != (plan.get('host_paths') is True) or
-                any((vendor_b0_t, member_ready_trace, label_gate_trace)) or
-                plan.get('vendor_install') is not True or plan.get('stock_bandwidth')!=1 or
-                (plan.get('ws63_signed'),plan.get('ws63_package'))!=FANGGE_VENDOR_INSTALL_PAIR or
-                (plan.get('rounds'),plan.get('retry'),plan.get('source_seconds'),plan.get('rf_samples'))!=(1,0,0,0)):
+        check_install_pair(signed, pair, plan)
+        if any((vendor_schedule, bcpu_status_window, vendor_b0_t, member_ready_trace, label_gate_trace)):
             raise ValueError('initial OPEN requires the pinned non-updating group and normal boot without AP2 stops')
     if signed == LOCAL_UPDATE_SIGNED:
         plan = json.loads((trial/'plan.json').read_text())
