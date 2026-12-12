@@ -3463,3 +3463,73 @@ db881de8ac64cee4d581d8afd7f3b70ac040196a5153c72c1bb757c817645cde，
 核对应用与 BT 代码身份、断链、零待办及前轮记录保持，读后恢复运行。
 此前 host_clear=0 的事实保持。plan.json 及 deploy.sha256 固定条件和工具。
 主机 272 项方格、36 项耦合器工具测试通过，三组历史各两份原 FAIL 一致。
+
+### 2026-12-13 REFRESH 实板 1/1，数字媒体失败
+
+冻结提交 940e6f603，部署和观测脚本为本次留档，禁止按旧命令重复上板。
+相对目录 `artifacts/ws63-audio/hi3372-refresh-window-20261213/`。
+171 项 frozen.sha256 的 SHA-256 为 1ccf1c260286059d86a6f163032a8655a0c16049db9da685521a54d08cecdb3e，
+218 项 SHA256SUMS 的 SHA-256 为 77145dfcc24b9c576993a8c192c46ecaacab31d74b4539a11212250d6f782aa5。
+plan.json 固定源代码、ELF、签名、FWPKG 和 bmic。方格 G 正常软件复位，未改 TAIL。
+309 T 写应用后 AP1 实读 1646592 B，SHA 与上节预期一致，签名段和填充均逐字节匹配。
+见 flash309/metadata.json、readback309/result.json、owners-after.exit。双方采集退出 0，
+独立控制与媒体判定均退出 1，首个方格 Host 下交单项退出 0。未重试或恢复旧镜像。
+
+**实板边界。** 方格记录在 observed-3372/，309 行号对应 observe/23121309.uart.bin。
+同一鉴权事务 OPEN 响应 020201000200，方格组 8、标签 0、成员 0xa2 UP，
+两次 0x280d 都有 0d280100a200 及方向回调。309 第 129 行本地 handle 1、
+associated=3、tx=rx=1。216–221 行一次预检，发布前后参考均 180，
+投影 71067+14 µs 未变。无 FIRST_START 或 REPROJECT，未触发 cc0c49726 的重取分支。
+PHY 283 次检查差异 0，实读 env_group=80、sed100=26、sed156=13、bw_tx=bw_rx=1。
+子 SED CRC 首次前、后及末次均 0x00159a，285 次检查无差异。属于本地读回。
+有 READY 但缺 QUERY_VENDOR_OPEN_RX_SCOPE、上下文及 RADIO 行，
+independent.json 保持 conditional_radio_unverified，不补认完整安装判据。
+audio_control.c 的 retire_failed_control 在 pcm_attached 时跳过了另两条退场路径
+使用的 query_open_ingress_report。此处只影响观测，不解释零回调。
+
+| 实测 | 方格 G | 309 T |
+|---|---|---|
+| 正反向 START 后本地源 | 1.367750 s，首末生成跨度 1.342250 s，生成及受理 135 | 首帧至观察到停止 1.026916 s，首末生成跨度 0.979810 s，生成及受理 99 |
+| 首个已证 TX | first-tx-icb.bin 偏移 68 起 329 B，a4a200440100004001，PSN 0，320 B 为 0x1001–0x10a0 的小端序列，返回 0 | 172 行 320 B 在本地事件 17 装载，result=-14 保留 UNCONFIRMED |
+| 最早已证 RX 界线 | 已绑定，四份边界累计 ICB 入口均 0 | 139 个 DONE，104 个 0x8001，29 个 0x8010，状态通过的 6 个原长和返回长度均为零。无内容入队 |
+| 有效回调、数字消费、补零 | 0、0、0 | 0、0、0 |
+
+无有效接收样本可核对内容。没有逐帧无线丢失率或跨端时延结论。两端源均未达到名义
+3 s，30 s 是观测窗口。RF 未执行，CRC 解码与唯一同包均 0。E310 独立预检不并入。
+
+**309 首故障。** 186–210、224、241–243 行，首 16 项的事件 3、4、5、8、10、11
+已占全部 6 个合格项，按同一代容量与总数可推出序位 13 至 139 均异常。不能给每个
+异常补造事件号。首个非零错误桶序位 18、事件 17、槽 1，原始 0x80d0、10384，
+掩码 0x8010，长度字段 324。其余 28 项属同桶，未读错误载荷。按本机原厂分支
+这些 othererr 不进入长度查询。与本地首个 TX 装载同事件，未证因果或对端包身份。
+359–362 行无 RX 看门狗 -8，距最后 RX 基准 1005247 µs。147–148 行是未静止快照，
+tx_error=98 不能计作空口失败。161、258、337–338 行提交、装载、退还、收集均 99，
+两池、TXPD、缓冲及在途归零，credit=2，故障停车。未完成正常 STOP、RELEASE。
+
+**方格末笔。** 按 96e8c2c75 的 peer_iso_group.c，media-completions.bin 的 live 账
+要求活动成员。事件 9 共 131 次，另有 2 次其他句柄。同成员 129 次返回、计数和 135，
+其中 128 次证实活动期变化 134，conflict=1。独立 media-credit-tail.bin 中同一
+行身份保留，连接字段已清（state=0、conn=0xffff），三点 flags 均为 0xab。
+
+| 本地锁序 | 阶段 | 成员事件/返回 | 数量和 | pending / credit |
+|---|---|---|---|---|
+| 257 | 首个 DOWN，原因 16 | 128 / 128 | 134 | 1 / 15 |
+| 258 | 末笔进入 | 129 / 128 | 135 | 1 / 15 |
+| 259 | 末笔返回 | 129 / 129 | 135 | 0 / 16 |
+
+末笔在 DOWN 后归还 1 个 Host 额度。保持 live 账冲突和原 cross-check.json 的
+no_conflict=false，不能用独立行变化回填。没有两次撤路提交，host_clear=0，
+没有正常 STOP、RELEASE 或组清退。方格 6aa376d09 未安装。
+verify-boundaries.py 按原始布局独立核对两本账、首向量、状态分组和时长。
+
+仅离线复核，保留前两项重放的失败退出码。
+
+```sh
+t=artifacts/ws63-audio/hi3372-refresh-window-20261213
+p=tools/ws63_audio/hi3372_peer
+(cd "$t" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$t/verify-boundaries.py" | cmp - "$t/verify-boundaries.json"
+python3 -B "$p/compare_native_parent.py" "$t"
+python3 -B "$p/media_evidence.py" "$t"
+python3 -B "$p/media_evidence.py" --first-tx "$t/observed-3372"
+```
