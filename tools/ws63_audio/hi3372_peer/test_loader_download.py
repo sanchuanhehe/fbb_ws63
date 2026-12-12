@@ -275,6 +275,9 @@ class Downloads(unittest.TestCase):
     def test_media_flow_pins_down_readback_and_both_transfer_directions(self):
         self.check_pinned_media_pair('stock-native-media-down-309', 'stock-native-media-flow-309', 1648, 256)
 
+    def test_media_clock_pins_flow_readback_and_both_transfer_directions(self):
+        self.check_pinned_media_pair('stock-native-media-flow-309', 'stock-native-media-clock-309', 256, 32)
+
     def check_pinned_media_pair(self, name, child, prior_tail, tail):
         parent = b'I' * (MEDIA_SPAN - prior_tail)
         before = parent.ljust(MEDIA_SPAN, b'T')
@@ -287,7 +290,7 @@ class Downloads(unittest.TestCase):
                         signed_bytes=len(candidate), signed_sha256=sha(candidate),
                         installed_window_sha256=sha(after)),
         }
-        if name == 'stock-native-media-down-309':
+        if name != 'stock-native-media-icb-309':
             profiles[name]['installed_window_sha256'] = sha(before)
         manifest = dict(offline_only=False, start=START, end=START+MEDIA_SPAN, xip=XIP+START,
                         loader_sha256=LOADER, tail=tail, restore_target=name,
@@ -311,7 +314,7 @@ class Downloads(unittest.TestCase):
                 fixture.read_text.return_value = json.dumps({name:profiles[name],child:dict(profiles[child],**change)})
                 with self.assertRaises(ValueError):
                     spans()
-            if name == 'stock-native-media-down-309':
+            if 'installed_window_sha256' in profiles[name]:
                 for bad in (None, sha(after)):
                     fixture.read_text.return_value = json.dumps({
                         name:dict(profiles[name],installed_window_sha256=bad),child:profiles[child]})

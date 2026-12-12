@@ -1123,3 +1123,11 @@ HSLink、P2 和两端采集进程已释放。依赖原 hs-openocd-hi3372 和同�
 
 省略 `--collect` 只离线复核。两个本地 cancelled 标志均有效才返回 0，
 不替代两方向 0x280e、成员和组的实际清退。任一身份、状态、读数不确定均保留缺证。
+
+### SYSTICK 单变量验证
+
+`stock-native-media-clock-309` 仅从 FLOW 的整区读回安装，保留 32 字节尾部。
+309 沿用 FLOW 固件，旧烧录回执标明来源，必须另做本轮 AP1 整区回读。
+在上述离线命令中将 t 替换为 `artifacts/ws63-audio/hi3372-clock-window-20261213`。
+仅在该签名要求第 28 份记录 media-clock.bin，校验计时频率、请求与准备时刻、
+同代次与实际入队。TCXO 仅用于对照。不得把旧 FLOW 的额外借用补读工具用于新布局。

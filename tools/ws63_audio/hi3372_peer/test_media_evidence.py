@@ -5,6 +5,47 @@ import media_evidence as m
 
 
 class NativeMedia(unittest.TestCase):
+    def clock_fixture(self):
+        # SysTick wraps past bit 31; TCXO independently regresses as on FLOW.
+        t = (1<<32)*1000000//32768
+        raw = bytearray(struct.pack('<IIQQQII',9,32768,33848,8487,t+100006,1,0))
+        rev = dict(generation=9,conn=12,seen=1,armed_us=t,received_us=t+100006,
+                   request_generation=9,request_conn=12,offered=1,token=1,timeout_ms=2000)
+        trace = dict(identity=dict(generation=9,conn=12),samples=dict(source_linked=dict(observed_us=t+125000)))
+        return raw,rev,trace
+
+    def test_clock_request_either_side_of_link_and_stop_overwrites_slot(self):
+        raw,rev,trace = self.clock_fixture()
+        v = m.media_clock(raw,rev,trace)
+        self.assertTrue(v['consistent'] and v['tcxo_backward'])
+        trace['samples']['source_linked']['observed_us'] = rev['armed_us']+62500
+        self.assertTrue(m.media_clock(raw,rev,trace)['consistent'])
+        rev['received_us'] += 3000000
+        self.assertFalse(m.media_clock(raw,rev,trace)['consistent'])
+        rev.update(offered=2,token=2,request='04020102')
+        v = m.media_clock(raw,rev,trace)
+        self.assertTrue(v['consistent'])
+        self.assertEqual(v['latest_received_us']-v['request_us'],3000000)
+        rev['received_us'] = rev['armed_us']
+        self.assertFalse(m.media_clock(raw,rev,trace)['consistent'])
+
+    def test_clock_requires_bound_ordered_and_representable_systick(self):
+        raw,rev,trace = self.clock_fixture()
+        for pos,value in ((0,8),(4,0),(4,32000),(32,0),(36,1)):
+            bad = raw.copy()
+            struct.pack_into('<I',bad,pos,value)
+            self.assertFalse(m.media_clock(bad,rev,trace)['consistent'],pos)
+        for change in (dict(armed_us=0),dict(armed_us=rev['received_us']+125000),
+                       dict(conn=13),dict(timeout_ms=0),dict(offered=0),dict(request_generation=8)):
+            self.assertFalse(m.media_clock(raw,dict(rev,**change),trace)['consistent'],change)
+        trace['samples']['source_linked']['observed_us'] = rev['armed_us']-125000
+        self.assertFalse(m.media_clock(raw,rev,trace)['checks']['source_linked'])
+        self.assertFalse(m.media_clock(raw,None,None)['consistent'])
+        self.assertIsNone(m.media_clock(bytes(40),rev,trace))
+        for bad in (raw[:-1],raw+b'0'):
+            with self.assertRaises(ValueError):
+                m.media_clock(bad,rev,trace)
+
     def completions_fixture(self):
         # Same two batched events as exercise_completions in the C fixture.
         paths = dict(initialized=True,generation=7,connection=1,set=8,label=0,handle=0x105,group_handle=0x99)

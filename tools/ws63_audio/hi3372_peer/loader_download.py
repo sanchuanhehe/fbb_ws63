@@ -59,7 +59,8 @@ RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-30
                     HOST_PATH_SPAN: "stock-peer-gfsk-2m-from-local-update", MEDIA_SPAN: "stock-host-path-guard-309"}
 RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
 PINNED_MEDIA_SUCCESSORS = {"stock-native-media-icb-309": "stock-native-media-down-309",
-                           "stock-native-media-down-309": "stock-native-media-flow-309"}
+                           "stock-native-media-down-309": "stock-native-media-flow-309",
+                           "stock-native-media-flow-309": "stock-native-media-clock-309"}
 MEDIA_SAME_WINDOW = {"stock-native-media-icb-309": "stock-native-media-309",
                      **{child: parent for parent, child in PINNED_MEDIA_SUCCESSORS.items()}}
 

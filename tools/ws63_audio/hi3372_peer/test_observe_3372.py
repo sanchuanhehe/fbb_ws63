@@ -40,6 +40,16 @@ class NativeConnectionWindow(unittest.TestCase):
                    readback_309_expected='ee9cbac2ba12b5fcf9b7feee842ef4ee6212c7a46904e10d4d106cbfae6c7d54')
         o.check_install_pair(flow.signed, follower, run)
         self.assertTrue(vendor_capture_pair_matches(flow.signed, follower))
+        clock = o.HOST_CLOCK_RELEASE
+        fixed = dict(run, signed=clock.signed, elf=o.HOST_CLOCK_ELF, flash_backup_sha=flow.full,
+                     fangge_after=clock.full, ws63_reused=True, media_clock='systick_fixed_hz',
+                     clock_observation=True, ws63_deployment='hi3372-media-flow-20261213')
+        o.check_install_pair(clock.signed, follower, fixed)
+        for key in fixed:
+            with self.subTest(clock=key), self.assertRaises(ValueError):
+                o.check_install_pair(clock.signed, follower, {k:v for k,v in fixed.items() if k!=key})
+        with self.assertRaises(ValueError):
+            dict(o.records_for(clock.layout))['media-clock'](bytes(39))
         for key in run:
             with self.subTest(flow=key), self.assertRaises(ValueError):
                 o.check_install_pair(flow.signed, follower, {k:v for k,v in run.items() if k!=key})
@@ -118,7 +128,7 @@ class NativeConnectionWindow(unittest.TestCase):
         for layout in o.HOST_PATH_LAYOUTS:
             version = 1 if layout == o.HOST_PATH_LAYOUT else 2
             records = dict(o.records_for(layout))
-            self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26,o.HOST_DOWN_LAYOUT:26,o.HOST_FLOW_LAYOUT:27}.get(layout,17))
+            self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26,o.HOST_DOWN_LAYOUT:26,o.HOST_FLOW_LAYOUT:27,o.HOST_CLOCK_LAYOUT:28}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)

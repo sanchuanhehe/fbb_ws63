@@ -12,7 +12,7 @@ import re
 import struct
 
 from media_txpd import read_trace, relate
-from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_SIGNED,
+from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_SIGNED, HOST_CLOCK_SIGNED,
                           check_install_pair, read_objects, native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -193,6 +193,48 @@ def request(raw):
     if raw[118] > 4:
         raise ValueError('reverse request extent')
     v['request'] = raw[119:119+raw[118]].hex()
+    return v
+
+
+def media_clock(raw, rev, trace):
+    """The first armed request is latched separately from the reusable control slot."""
+    if len(raw) != 40:
+        raise ValueError('media clock extent')
+    if not any(raw):
+        return None
+    v = fields(raw,0,'generation hz')
+    v.update(fields(raw,8,'arm_tcxo_us request_tcxo_us request_us','Q'))
+    v.update(fields(raw,32,'seen backward'))
+    hz = v['hz']
+    first = v['request_us']
+    armed = rev['armed_us'] if rev else None
+    latest = rev['received_us'] if rev else None
+    source = trace['samples']['source_linked'] if trace else None
+    linked = source['observed_us'] if source else None
+
+    def representable(us):
+        # Invert floor(ticks * 1000000 / hz) without assuming a nominal 32768 Hz.
+        if not us or not hz:
+            return False
+        ticks = (us*hz+999999)//1000000
+        return ticks*1000000 < 1<<64 and ticks*1000000//hz == us
+
+    # A later request (e.g. STOP) overwrites received_us and the slot. Neither
+    # is a substitute for the first timestamp. The START reply has its own gate.
+    v['checks'] = dict(
+        binding=bool(rev and trace and v['generation'] == rev['generation'] ==
+                     trace['identity']['generation'] > 0 and rev['conn'] == trace['identity']['conn']),
+        fixed_scale=all(representable(t) for t in (armed,first,latest,linked)),
+        source_linked=bool(armed and linked and armed <= linked),
+        request_after_arm=bool(armed and v['seen'] == 1 and not v['backward'] and first >= armed),
+        admitted=bool(rev and rev['seen'] == 1 and rev['timeout_ms'] == 2000 and
+                      rev['request_generation'] == v['generation'] and rev['request_conn'] == rev['conn'] and
+                      rev['token'] == rev['offered'] > 0 and
+                      (latest == first if rev['offered'] == 1 else latest >= first)))
+    v['consistent'] = all(v['checks'].values())
+    v['tcxo_backward'] = v['request_tcxo_us'] < v['arm_tcxo_us'] if v['seen'] == 1 else None
+    v.update(armed_us=armed, source_linked_us=linked, latest_received_us=latest,
+             scope='local SysTick admission only, TCXO for comparison, no reply or delivery inference')
     return v
 
 
@@ -638,9 +680,10 @@ def review(trial):
                   credit_snapshot=bool(fg and all(fg['available'][k] for k in
                                        ('initial_credit','stop_credit','final_credit')) and
                                        fg['initial_credit']==fg['stop_credit']==fg['final_credit']>0))
-    peer = follower_checks(ws,require_rxpd=signed == HOST_FLOW_SIGNED)
+    requires_completions = signed in (HOST_FLOW_SIGNED,HOST_CLOCK_SIGNED)
+    peer = follower_checks(ws,require_rxpd=requires_completions)
     extra = {}
-    if signed in (HOST_ICB_SIGNED,HOST_DOWN_SIGNED,HOST_FLOW_SIGNED):
+    if requires_completions or signed in (HOST_ICB_SIGNED,HOST_DOWN_SIGNED):
         trace = boundary(read('media-boundary'),ap,fg) if fg and any(read('media-boundary')) else None
         tx = first_tx_icb(read('first-tx-icb'),paths)
         checks['exit_samples'] = bool(trace and trace['complete'])
@@ -651,10 +694,14 @@ def review(trial):
         checks['icb_evidence'] = ledger['consistent']
         extra = dict(boundary=trace,first_tx_icb=tx,icb_accounting=ledger,
                      ws63_first_unproven=next((k for k,v in peer.items() if not v),None))
-    if signed == HOST_FLOW_SIGNED:
+    if requires_completions:
         credits = media_completions(read('media-completions'),paths,fg)
         checks['member_credit'] = bool(credits and credits['balanced'])
         extra['media_completions'] = credits
+    if signed == HOST_CLOCK_SIGNED:
+        clock = media_clock(read('media-clock'),rev,trace)
+        checks['media_clock'] = bool(clock and clock['consistent'])
+        extra['media_clock'] = clock
     if signed == HOST_DOWN_SIGNED:
         descriptor = read_trace(d, g)
         observations = relate(descriptor, tx, read('first-tx-icb')[77:85],

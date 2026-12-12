@@ -17,13 +17,16 @@ DOWN = 'stock-native-media-down'
 DOWN_SIGNED = '1fb8bc9a46ca55ec7f94e1ae9d6d3a561388ff0d8067c46a37f487d8472c5b33'
 FLOW = 'stock-native-media-flow'
 FLOW_SIGNED = '018f6e9ebab3b963e3b0e462510f90a81c07c61c0511956fc4e7b5d766c41c14'
-SIGNED = {DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED}
+CLOCK = 'stock-native-media-clock'
+CLOCK_SIGNED = '97afd6a03d70d4e7a01dd453d0003bd1c9e61360909d9b724532cd6f267e9d92'
+SIGNED = {DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED, CLOCK: CLOCK_SIGNED}
 TXPD_STAGE = 'media-txpd-boot-trace'
 IMAGES = {
     OLD: ('hi3372-native-media-20261213/fangge', '5de888cdcbbcb09fb98d609871dbfb540c4cb05872d2f5c2faa57b9605894b43'),
     ICB: ('hi3372-media-tx-icb-20261213/publish', '6dc746f71a6e528ed50cf4b4021dc7174af38d21ba224c6d3bea477e092759c4'),
     DOWN: ('hi3372-media-down-20261213/sdk', '9e8c6815ee111cd1c012e8058ff10b0fd9439c649ebd9a231bc7b12edc8361ec'),
     FLOW: ('hi3372-media-completions-20261213/sdk', 'b3b78eb0722749f7422e20547f4328ff0cf8eb48eeaac08ac9b6e6c188caf533'),
+    CLOCK: ('hi3372-media-clock-20261213/sdk', '91987203ddf7aa3e9773e6513e9e0a998e5c0628ce39321b04557da7220e8b79'),
 }
 SYMBOLS = {
     'acb-offset': 'pcm_acb_offset_record', 'peer-schedule': 'pcm_peer_schedule_record',
@@ -41,6 +44,7 @@ SYMBOLS = {
 EXTRA = {'first-tx-icb': 'first_tx_icb', 'media-boundary': 'media_boundary'}
 RECORDS = {OLD: SYMBOLS, ICB: SYMBOLS | EXTRA, DOWN: SYMBOLS | EXTRA,
            FLOW: SYMBOLS | EXTRA | {'media-completions': 'media_completions'}}
+RECORDS[CLOCK] = RECORDS[FLOW] | {'media-clock': 'media_clock'}
 
 
 # Replace only the debug transport after the real trace procedures load.
@@ -257,23 +261,30 @@ class MediaLayout(unittest.TestCase):
         for layout in (OLD, ICB, 'stock-peer-schedule', 'stock-local-update'):
             self.assertEqual(self.run_stage(layout, TXPD_STAGE, ok=False), [])
 
-    def test_flow_only_allows_normal_boot_and_retired(self):
-        boot = self.run_stage(FLOW, 'boot')
+    def check_normal_media(self, layout):
+        boot = self.run_stage(layout, 'boot')
         self.assertEqual(boot.count('reset run'), 1)
         self.assertNotIn('halt', boot)
         for stage in ('boot', 'retired'):
-            for digest in ('', DOWN_SIGNED, '0'*64):
-                self.assertEqual(self.run_stage(FLOW, stage, digest=digest, ok=False), [])
-            self.assertEqual(self.run_stage(FLOW, stage, ap2=True, ok=False), [])
-            self.assertEqual(self.run_stage(DOWN, stage, digest=FLOW_SIGNED, ok=False), [])
+            for digest in ('', '0'*64, *(v for k, v in SIGNED.items() if k != layout)):
+                self.assertEqual(self.run_stage(layout, stage, digest=digest, ok=False), [])
+            self.assertEqual(self.run_stage(layout, stage, ap2=True, ok=False), [])
+            self.assertEqual(self.run_stage(DOWN, stage, digest=SIGNED[layout], ok=False), [])
         for stage in (TXPD_STAGE, 'offset-ipc', 'offset-boot-trace', 'schedule-boot-trace',
                       'peer-phase-boot-trace', 'crc-init-boot-trace', 'first-iob-event-boot-trace',
                       'b4-tx-boot-trace', 'vendor-b0-t-boot-trace', 'member-ready-boot-trace',
                       'label-validator-window-boot-trace', 'reset', 'start'):
-            self.assertEqual(self.run_stage(FLOW, stage, ok=False), [])
+            self.assertEqual(self.run_stage(layout, stage, ok=False), [])
+
+    def test_flow_only_allows_normal_boot_and_retired(self):
+        self.check_normal_media(FLOW)
+
+    def test_clock_only_allows_normal_boot_and_retired(self):
+        self.check_normal_media(CLOCK)
+        self.assertIn('read media-clock.bin 0x60006ac8 40', self.run_stage(CLOCK))
 
     def test_identity_failure_releases_before_layout_reads(self):
-        for layout in (ICB, FLOW):
+        for layout in (ICB, FLOW, CLOCK):
             for name, count in [('acpu', 1), ('bt', 2)]:
                 lines = self.run_stage(layout, bad=name, ok=False)
                 self.assertEqual(lines.count('release'), 1)
