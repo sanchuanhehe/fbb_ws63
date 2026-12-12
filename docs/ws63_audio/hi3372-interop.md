@@ -2168,3 +2168,22 @@ T/XS 10002 V2.2.0 §7.2.19.1／§7.3.2.37 规定标准建链和 `0x0022` 信令�
 
 * 原厂首建固定方格 G、309 T。承接同一次已鉴权的双 AP 配置与 SSAP OPEN，原厂组创建、标签、成员和受保护的 B0／长 B2 应绑定当前 OPEN 代次。保留方法受理与实际 READY 的先后顺序。现有方格应用在方法应答后才创建成员，等待物理 READY 才回复方法会造成互等。309 旧固件只做条件比较，未把提案送入原生安装。须复核预约完整区间与父图、PID、CRC、时钟、安全代次和资源。空 ISO 两端安装、路径就绪、正常 RELEASE 和同组清退通过后再跑双向正式 PCM。
 * 原厂 B4 单独核验已有本地成员的运行期更新。方格 T 入站组历史拒绝仍为失败。原厂更新包收发与更新生效、初次排程、媒体传输分开记录。标准建链 0x0022 与标准更新 0x0025／26 保留各自的证据。原厂私有操作码不作标准映射。
+
+#### 2026-12-13 23121309 原生收到本地组 B4，首建与更新生效未通过
+
+实板仅执行冻结的一轮方格 G、309 T。观察 30.020 s，源 0 s，无 START、PCM 或 IQ。控制候选 `41f65ab61`、核验器 `9b2bac22`，原始目录 `artifacts/ws63-audio/hi3372-b4-local-group-20261213/`。核验命令从仓库根执行，均不操作设备。
+
+```sh
+trial=artifacts/ws63-audio/hi3372-b4-local-group-20261213
+(cd "$trial" && sha256sum -c evidence.sha256)
+sha256sum -c "$trial/frozen.sha256"
+PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py "$trial"
+```
+
+清单 217 项，清单本身 SHA-256 为 `c9bfc64fd033ca5a7bbeee9a223116627536dfaf369c40c3f2add6e193be4715`。核验器整轮预期退出 1，`independent.json` 的 `open.local_label_update.confirmed` 为真。
+
+* 烧录和整区核对通过。方格 ACPU [0x2d000,0x14b000) 1,171,456 B，写前 `198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0`，写后 `41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078`，保留尾部 1328 B。启动后 ACPU 和原厂 BT 代码信息均与冻结值一致。309 [0x230000,0x3bd000) 1,626,112 B，写前 `fb8eadc2fe73ef0f91429ac3fd3ccc6f0375523439a21c457dca4871ff57c81d`，写后 `07fbb310c451459a9b730175c920c88dbb8a9265bd9d14964007e60afe5ef52e`。沿用 12 月 7 日 2 MHz 比较固件，应用 `81cdbb4b3572c8227c00af5dc098ca590c82ceb518bb34b720accc95b2a1a804`。精确命令和身份见 `plan.json`、`install-3372.sh`、`install-309.sh`、`observe-once.sh`，不可原地重跑。
+* 保留 HSLink 权限不足及 DAP INFO 应答异常两次未写入记录。加载器启动时 PMU 调试释放报错，P2 独立确认全部 30720 B 加载器、原区比对、写入、回读和首启。309 紧接复位时首次读回 0 B，见 `precheck-309-examine/`。等待启动后只重做 AP1 读取，首尾 running，签名区和填充全部匹配。两观察器退出 0，退场后端口未占用。以上没有增加无线轮次。
+* 命令与跨端 B4 收发通过。方格本地连接 1、代次 1 的 0x2811 实返 8／0x00a2，0x280f、0x2812 成功，UP 后有唯一 `080001a200` 排队和下交，API 返回 0。原始 Command Status `10280100`，Host 退休 `000100a200080000`。见 `observed-3372/native-member-hci.bin`。同目录 `b4-tx-boot-trace.log` 的 0x6aa92 只有一次命中，父 1、成员索引 2，发前 `b40000080000c8c30000`。停读 107 ms 有扰动，不能据此测时延。
+* `observe/23121309.uart.bin` 显示本地代次 1、连接 0、ACB 0 的保护 0x0f00，入口顺序 B0、长 B2、B4，无忽略或溢出。B2 instant 47640。收到 `b40007080000c8c30000`，组 8、标签 0、槽 0、更新 instant 50120，除下游写入的长度外均与发前一致。不以两端连接号相等或本地计时推断。无独立 RF、ACK 或生效读回。309 记录 delegated，不能证明更新被采纳。
+* 整轮失败。方格已 DOWN、Host 行清空，0x2804 原始同组完成。309 的 B0/B2 只有条件比较，stage 6、result 0、PID 0x14d55d、5 ms 相位、13+13 tick。OPEN 等待阶段 5，未安装、未排程、无子链，首错 −8。RELEASE 方法结果 `0502010c020c`，父鉴权退场 −9。309 退出时 TXPD、缓冲、队列均空，没有活动媒体 credit 周转证据。未执行正常双端清退或双向 PCM，原方向入站组拒绝 0x0b 保留。
