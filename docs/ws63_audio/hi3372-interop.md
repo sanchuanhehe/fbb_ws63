@@ -2708,3 +2708,43 @@ peer_configure.c 调用 STOP 后任一端失败即返回，路径撤销和 local
   仍读同一全局字节。以上仅为静态证据。
 * 未烧录、未新增 PCM 或 RF 窗口。旧布局不适用，须绑定最终 ELF、双端镜像及
   新读回范围后再冻结实板窗口。首个实际带载发送、H、事件身份和异常清退尚未证实。
+
+#### 方格首个同成员 0xa4 下交，2026-12-13
+
+在 e4245db3 上沿用 peer_iso_group.c 现有 hci_data_send 包装，按当前授权、
+代次、父连接、集合、标签、真实成员及已就绪路径选择首个匹配 0xa4。单槽
+保留最多 329 B，超长标截断。记录此前缺句柄、无有效归属或其他成员的次数。
+先认领，再在锁外复制，调用原厂函数一次，返回后只访问自有记录。没有追加发送、
+改头、调整接收或改变 credit。只记录首个匹配包，包括长度错误或下交失败的包。
+
+证据目录 `artifacts/ws63-audio/hi3372-media-tx-icb-20261213/`。使用
+build-publish.sh 参数和全新输出目录复现。321 项 evidence.sha256 的 SHA-256 为
+`fa867e999de6e840c5122413d5b7baceef8097a1b8b1656b9bb8d5fd663f5e48`。
+保留初版 host-tx.asm 中先写 returned 后写 rc 的顺序；中间 ordered/build.log
+第 577 行，BiSheng 报告目标没有可用的 4 字节无锁原子存储，按 -Werror 中止。
+最终版 publish/ 用发布屏障，未关闭诊断。签名主体与原始应用完全相同，
+26 项源输入和 5 项 SDK 依赖见 identity.json 及 publish/manifest.json。
+
+| 最终软件候选 | SHA-256 |
+|---|---|
+| 方格 ELF | `6dc746f71a6e528ed50cf4b4021dc7174af38d21ba224c6d3bea477e092759c4` |
+| 方格签名应用 1,194,080 B | `26642d3316a2b9d0d412ba46d716b467f5b6f1ad8c2ed71349558f79ee16ba26` |
+| 309 RX_LENGTH ELF，未重建 | `316c038a4ba830a0daa911503be9c2f8377ab6a3717bc2c65228ce414c816827` |
+
+**指令核对。** publish-host-tx.asm 的 0x7011e01e 装入 164，0x7011e068
+经 0x7011d9dc 到包装。0x7005afc6 调实际 hci_data_send，0x7005afda、
+0x7005afde、0x7005afe2 依次写返回码、fence rw,w、写有效标记。
+0x7011e06c 调 gle_tx_icb_num_sub，不以其作为发送完成。publish-link.json
+给出 TX 槽 0x6000b7b0 和四阶段记录 0x6000e8c0。保留旧布局校验，
+要求新 TX 槽时明确拒绝前一版 ELF。新旧地址不可混用。
+
+**主机结果。** 40 项路径/发送场景、13 项媒体场景、214 项 Python 测试通过。
+paths-publish/tx-ok.json 和 tx-drop-remove.json 的 C 夹具记录传输返回 0 和 19，
+成员 0x105 为夹具值。分别核对类型、句柄、PB、TS、长度、序号、320 字节斜坡
+与首次记录不可覆盖。329 是本地 1+4+4+320 序列，DLI 的 324 是 4+320，
+不能据此认定 MIC、TXPD 长度或真实 PHY 长度。未见首包时 --first-tx 拒绝，
+原媒体 FAIL 重放结果仍逐字节一致。
+
+**实板未执行。** 本地传输返回不证明蓝牙核收到、首个带载事件、资源退休或对端
+交付。下一窗口须按新 ELF 配对采集地址，结合双方实际 IOB 事件、H、TXPD、
+309 长度和绑定核对。缺失的证据保留为未知，不用时间最近的 IQ 或事件补齐。

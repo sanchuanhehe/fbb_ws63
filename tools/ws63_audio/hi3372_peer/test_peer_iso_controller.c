@@ -466,6 +466,39 @@ uint32_t sle_iso_remove_data_path(uint8_t type,uint8_t set,const struct hi3372_p
     return fixture_path(true,type,set,id,direction);
 }
 
+#ifdef HI3372_NATIVE_MEDIA
+static bool authorized;
+bool hi3372_control_authorized_locked(uint32_t gen,uint16_t conn)
+{ return authorized && gen==7 && conn==1; }
+uint64_t uapi_tcxo_get_us(void) { return 100001; }
+int osal_in_interrupt(void) { return 0; }
+
+static void exercise_first_tx(uint16_t handle)
+{
+    uint8_t p[329]={0xa4,(uint8_t)handle,(uint8_t)(handle>>8),68,1,2,0,64,1};
+    for(unsigned i=0;i<160;++i) {
+        unsigned value=0x1001+320+i;
+        p[9+2*i]=(uint8_t)value;
+        p[10+2*i]=(uint8_t)(value>>8);
+    }
+    unsigned before=transport_calls;
+    assert(!__wrap_hci_data_send(p,2));
+    assert(!__wrap_hci_data_send(p,sizeof(p)));
+    authorized=true;
+    p[1]^=1;
+    assert(!__wrap_hci_data_send(p,sizeof(p)));
+    p[1]^=1;
+    assert(!first_tx.length && first_tx.foreign==1 && first_tx.unowned==1 && first_tx.short_id==1);
+    uint32_t expected=path_mode==PATH_DROP_REMOVE?19:0;
+    assert(__wrap_hci_data_send(p,sizeof(p))==expected);
+    assert(first_tx.length==sizeof(p) && first_tx.returned && first_tx.rc==expected &&
+           first_tx.generation==7 && first_tx.member==handle && !memcmp(first_tx.dli,p,sizeof(p)));
+    p[5]=4;
+    assert(__wrap_hci_data_send(p,sizeof(p))==expected);
+    assert(first_tx.dli[5]==2 && transport_calls==before+5);
+}
+#endif
+
 static bool exercise_paths(void)
 {
     assert(!hi3372_peer_iso_paths_open(6,1) && !hi3372_peer_iso_paths_open(7,2));
@@ -483,6 +516,9 @@ static bool exercise_paths(void)
     assert(hi3372_peer_iso_paths_current(7,1,8,0,&bound)==both);
     if(both)assert(bound==member_receipt.handle);
     else assert(bound==UINT16_MAX);
+#ifdef HI3372_NATIVE_MEDIA
+    if(path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE)exercise_first_tx(bound);
+#endif
 #endif
     assert(!hi3372_peer_iso_paths_open(7,1));
     assert(!hi3372_peer_iso_paths_close(7,2) && !hi3372_peer_iso_paths_close(6,1));
@@ -738,6 +774,13 @@ void __real_gle_hci_command_remove(void *command,uint8_t *body,uint16_t length,u
 }
 uint32_t __real_hci_data_send(const uint8_t *wire,uint16_t length)
 {
+#ifdef HI3372_NATIVE_MEDIA
+    if(wire && length && wire[0]==0xa4) {
+        ++transport_calls;
+        return path_mode==PATH_DROP_REMOVE && length==329 && authorized &&
+               read16(wire+1)==member_receipt.handle?19:0;
+    }
+#endif
     assert(wire && length>=6);
     ++transport_calls;
 #ifdef HI3372_STOCK_ACB_OFFSET
@@ -913,6 +956,9 @@ int main(int argc,char **argv)
         assert(hi3372_peer_iso_group_reserve(7,1));
         exercise_member(&qos);
         assert(fwrite(&paths,sizeof(paths),1,stdout)==1);
+#ifdef HI3372_NATIVE_MEDIA
+        assert(fwrite(&first_tx,sizeof(first_tx),1,stdout)==1);
+#endif
         return 0;
     }
 #endif

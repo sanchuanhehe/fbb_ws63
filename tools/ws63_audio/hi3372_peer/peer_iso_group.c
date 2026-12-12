@@ -8,6 +8,10 @@
 #error "DLI paths require the single-owner 2 MHz outbound member"
 #endif
 #include "pcm_path_native.h"
+#ifdef HI3372_NATIVE_MEDIA
+#include "driver/tcxo.h"
+#include "peer_source_identity.h"
+#endif
 #endif
 #include <string.h>
 #endif
@@ -516,8 +520,29 @@ static void path_raw_locked(uint16_t opcode,const uint8_t *body,uint16_t size,bo
 }
 #endif
 
+#ifdef HI3372_NATIVE_MEDIA
+/* One sample per boot at the existing transport boundary. No vendor pointer
+ * survives the call. A descriptor or over-air transmission needs separate proof. */
+static struct {
+    uint32_t magic,version,size,generation,conn,set,slot,member;
+    uint64_t observed_us;
+    uint32_t length,returned,rc,short_id,foreign,unowned,irq;
+    uint8_t dli[9+320];
+} first_tx __asm__("hi3372_first_tx_icb") __attribute__((used));
+_Static_assert(sizeof(first_tx)==400, "native first TX ABI");
+static bool first_tx_claim(const uint8_t *wire,uint16_t length);
+#endif
+
 uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
 {
+#ifdef HI3372_NATIVE_MEDIA
+    bool sampled=wire && length && wire[0]==0xa4 && first_tx_claim(wire,length);
+    if(sampled) {
+        first_tx.irq=osal_in_interrupt()!=0;
+        if(!first_tx.irq)first_tx.observed_us=uapi_tcxo_get_us();
+        memcpy(first_tx.dli,wire,length>sizeof(first_tx.dli)?sizeof(first_tx.dli):length);
+    }
+#endif
     native_transport_tx *sample=NULL;
 #ifdef HI3372_STOCK_ACB_OFFSET
     bool offset_send=false;
@@ -577,6 +602,15 @@ uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
         osal_irq_restore(irq);
     }
     uint32_t rc=__real_hci_data_send(wire,length);
+#ifdef HI3372_NATIVE_MEDIA
+    if(sampled) {
+        first_tx.rc=rc;
+        /* A halted read between the stores must not see an unwritten zero
+         * as the transport return code. */
+        __atomic_thread_fence(__ATOMIC_RELEASE);
+        first_tx.returned=1;
+    }
+#endif
 #ifdef HI3372_STOCK_PEER_SCHEDULE
     if (schedule_send) {
         unsigned irq=osal_irq_lock();
@@ -865,6 +899,41 @@ static struct {
     uint32_t create_rc, last_state, up, down, failed, last_reason, foreign, host_linked, host_clear;
 } member_receipt __asm__("hi3372_pcm_iso_member_record") __attribute__((used));
 _Static_assert(sizeof(member_receipt)==68, "ISO member receipt ABI");
+
+#ifdef HI3372_NATIVE_MEDIA
+static bool first_tx_claim(const uint8_t *wire,uint16_t length)
+{
+    unsigned key=osal_irq_lock();
+    if(first_tx.length) {
+        osal_irq_restore(key);
+        return false;
+    }
+    first_tx.magic=0x54494350;
+    first_tx.version=1;
+    first_tx.size=sizeof(first_tx);
+    uint32_t *skip=NULL;
+    if(length<3)skip=&first_tx.short_id;
+    else if(!paths.generation || !paths.ready || paths.retired || paths.conflicts || paths.pending ||
+            paths.generation!=member_receipt.generation || paths.conn!=member_receipt.conn ||
+            paths.set!=member_receipt.set || paths.member!=member_receipt.id ||
+            paths.handle!=member_receipt.handle || !member_receipt.host_linked ||
+            member_receipt.up!=1 || member_receipt.down || member_receipt.failed || member_receipt.foreign ||
+            !hi3372_control_authorized_locked(paths.generation,(uint16_t)paths.conn))skip=&first_tx.unowned;
+    else if((read16(wire+1)&0xfffu)!=paths.handle)skip=&first_tx.foreign;
+    if(skip) {
+        if(*skip!=UINT32_MAX)++*skip;
+    } else {
+        first_tx.generation=paths.generation;
+        first_tx.conn=paths.conn;
+        first_tx.set=paths.set;
+        first_tx.slot=paths.member;
+        first_tx.member=paths.handle;
+        first_tx.length=length;
+    }
+    osal_irq_restore(key);
+    return !skip;
+}
+#endif
 
 #ifndef HI3372_NATIVE_INCOMING_CONTROL
 static const uint8_t *member_row(uint8_t set,uint8_t label,uint16_t handle)

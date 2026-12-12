@@ -988,3 +988,21 @@ python3 "$p/media_evidence.py" --boundary-only "$OUT/boundary-k"
 
 原 `--media` 检查 SSF 设备 ID 路径；`--native-media` 检查已鉴权父连接、已安装
 成员和原厂发送包装。新 ELF 地址必须独立核对，禁止复用旧实板镜像的固定读数布局。
+
+#### 首个同成员 Host TX
+
+本版 `--native-media` 还保留一份 400 B 的 `hi3372_first_tx_icb`。复用本节的
+`p`、`BIN`、`PYTHONPATH`。以下命令仅访问本地文件，既不烧录也不复位。
+
+```sh
+python3 "$p/sdu/check_link.py" "$ELF" "$BIN" --native-media --first-tx
+bash "$p/check_host_paths.sh" "$NEW_OUT"
+python3 "$p/media_evidence.py" --first-tx "$SNAPSHOT"
+```
+
+第二条使用 clang 与 SDK 头文件生成独立的 C 夹具、二进制记录和 JSON。
+最后一条除上节的三个文件外，还需要同轮 first-tx-icb.bin 和 host-paths.bin。
+四个故障观察槽完整且首个匹配的 0xa4 下交满足本地检查才退出 0。检查包括
+真实成员关联、非中断有效时刻、长度、逐字节斜坡、序号、受理位图和传输返回零。
+保留其他返回码和不完整首包，不选择后续成功包。仅 `--boundary-only` 仍可复核
+旧版四槽记录。两个入口均不代替固件身份、Controller、空口或退场验收。

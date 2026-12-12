@@ -5,6 +5,60 @@ import media_evidence as m
 
 
 class NativeMedia(unittest.TestCase):
+    def tx_fixture(self):
+        raw=bytearray(400)
+        path=dict(initialized=True,generation=7,connection=1,set=8,label=0,handle=0xa2)
+        struct.pack_into('<8IQ7I',raw,0,0x54494350,1,400,7,1,8,0,0xa2,12000,329,1,19,0,0,0,0)
+        struct.pack_into('<B4H160H',raw,68,0xa4,0xa2,324,299,320,*range(0x1001,0x10a1))
+        return raw,path
+
+    def test_tx_separate_psn_ramp_transport_and_extent(self):
+        raw,path=self.tx_fixture()
+        v=m.first_tx_icb(raw,path)
+        self.assertTrue(v['complete_vector'])
+        self.assertEqual((v['ramp_index'],v['psn'],v['transport_return']),(0,299,19))
+        self.assertFalse(v['psn_matches_ramp'])
+        raw[44]=0
+        self.assertIsNone(m.first_tx_icb(raw,path)['transport_return'])
+        for pos in (70,71,75,396):
+            bad=raw.copy()
+            bad[pos]^=0x40
+            self.assertFalse(m.first_tx_icb(bad,path)['complete_vector'])
+        for size in (3,8,328,330):
+            struct.pack_into('<I',raw,40,size)
+            v=m.first_tx_icb(raw,path)
+            self.assertFalse(v['complete_vector'])
+            self.assertEqual(v['truncated'],size>329)
+
+    def test_tx_unknown_or_wrong_member(self):
+        raw,path=self.tx_fixture()
+        self.assertIsNone(m.first_tx_icb(bytes(400),path))
+        for key in path:
+            with self.assertRaises(ValueError):
+                m.first_tx_icb(raw,dict(path,**{key:0 if path[key] else 1}))
+        for pos in (68,69):
+            bad=raw.copy()
+            bad[pos]^=1
+            with self.assertRaises(ValueError):
+                m.first_tx_icb(bad,path)
+
+    def test_handoff_requires_acceptance_matching_vector_and_transport_return(self):
+        raw,path=self.tx_fixture()
+        struct.pack_into('<H',raw,73,0)
+        tx=m.first_tx_icb(raw,path)
+        ident=dict(generation=7,conn=1,set=8,slot=0,member=162)
+        fg=dict(source_begin=11000,tx_indices=[0])
+        self.assertFalse(m.tx_handoff(tx,ident,fg))
+        self.assertFalse(m.tx_handoff(None,ident,fg))
+        tx['transport_return']=0
+        self.assertTrue(m.tx_handoff(tx,ident,fg))
+        for change in (dict(transport_return=None),dict(irq=1),dict(observed_us=10000),
+                       dict(psn_matches_ramp=False),dict(complete_vector=False)):
+            self.assertFalse(m.tx_handoff(dict(tx,**change),ident,fg))
+        self.assertFalse(m.tx_handoff(tx,ident,dict(fg,tx_indices=[])))
+        with self.assertRaises(ValueError):
+            m.tx_handoff(tx,dict(ident,slot=1),fg)
+
     def exit_fixture(self):
         raw=bytearray(544)
         ap=dict(generation=9,conn=12,member=162,set=8,slot=0)

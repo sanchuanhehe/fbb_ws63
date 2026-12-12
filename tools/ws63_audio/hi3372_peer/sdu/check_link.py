@@ -7,7 +7,9 @@ import re
 import subprocess
 
 
-def check(elf, tools, paths=False, media=False, start_response=False, native_media=False):
+def check(elf, tools, paths=False, media=False, start_response=False, native_media=False, first_tx=False):
+    if first_tx and not native_media:
+        raise ValueError("the first TX capture requires --native-media")
     if native_media and (media or start_response):
         raise ValueError("select the native member owner or the SSF owner")
     media = media or start_response or native_media
@@ -83,8 +85,12 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                 })
                 layout = {}
                 objects = read("llvm-nm", "--defined-only", "--print-size").splitlines()
-                for name, size in (("hi3372_media_boundary",544), ("hi3372_media_record",960),
-                                   ("hi3372_local_audio_record",52), ("hi3372_first_icb",24)):
+                expected_records = [("hi3372_media_boundary",544), ("hi3372_media_record",960),
+                                    ("hi3372_local_audio_record",52), ("hi3372_first_icb",24)]
+                if first_tx:
+                    expected_records.append(("hi3372_first_tx_icb",400))
+                    edges[send] += ("hi3372_control_authorized_locked",)
+                for name, size in expected_records:
                     hits = [row.split() for row in objects if row.split()[-1:] == [name]]
                     if len(hits)!=1 or int(hits[0][1],16)!=size or hits[0][2] not in ("B","b"):
                         raise ValueError("unexpected native media record: "+name)
@@ -108,7 +114,8 @@ if __name__ == "__main__":
     parser.add_argument("--paths", action="store_true", help="also verify native path requests and START gate")
     parser.add_argument("--media", action="store_true", help="verify the combined SSAP and SDU media adapters")
     parser.add_argument("--native-media", action="store_true", help="verify the FangGe G owner and exit records")
+    parser.add_argument("--first-tx", action="store_true", help="require the first native ICB TX record and owner guard")
     parser.add_argument("--start-response", action="store_true", help="also require the SSF START response path")
     args = parser.parse_args()
     print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response,
-                           args.native_media), indent=2))
+                           args.native_media, args.first_tx), indent=2))

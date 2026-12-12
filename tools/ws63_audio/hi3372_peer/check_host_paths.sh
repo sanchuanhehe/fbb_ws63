@@ -22,6 +22,23 @@ for variant in paths member; do
         echo "$variant member-$scenario PASS"
     done
 done
+"${CC:-clang}" "${common[@]}" -DHI3372_NATIVE_HOST_SDU -DHI3372_PEER_CONTROL -DHI3372_NATIVE_MEDIA \
+    "$p/sdu/pcm_path.c" -o "$out/first-tx"
+export PYTHONPATH="tools/ws63_audio:$p${PYTHONPATH:+:$PYTHONPATH}"
+for scenario in ok drop-remove; do
+    "$out/first-tx" "path-$scenario" > "$out/tx-$scenario.bin"
+    python3 - "$out/tx-$scenario.bin" "$scenario" <<'PY' > "$out/tx-$scenario.json"
+import json, sys
+from pathlib import Path
+from media_evidence import first_tx_icb, host_path_record
+raw=Path(sys.argv[1]).read_bytes()
+v=first_tx_icb(raw[260:],host_path_record(raw[:260],guarded=True))
+assert v['complete_vector'] and v['ramp_index']==2 and v['psn_matches_ramp']
+assert v['transport_return']==(0 if sys.argv[2]=='ok' else 19)
+print(json.dumps(v,indent=2))
+PY
+    echo "first TX $scenario PASS"
+done
 for s in ok api-reject status-reject wrong-handle missing anonymous duplicate late bad-wire drop-remove wrong-dir \
     down-before down-after-rx down-after-tx down-bad-status down-old-id down-bad-completion \
     down-stale down-reused down-delayed down-live-row down-on-setup; do

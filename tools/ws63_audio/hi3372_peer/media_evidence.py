@@ -164,6 +164,55 @@ def icb(raw):
     return v
 
 
+def first_tx_icb(raw, paths):
+    """Decode the first matching Host call, including the vendor return on failure."""
+    if not checked(raw,400,0x54494350):
+        return None
+    v=fields(raw,12,'generation conn set slot member')
+    v.update(fields(raw,32,'observed_us','Q'))
+    v.update(fields(raw,40,'length returned rc short_id foreign unowned irq'))
+    n=v['length']
+    if v['returned']>1 or v['irq']>1 or any(v[k]==0xffffffff for k in ('short_id','foreign','unowned')):
+        raise ValueError('invalid first TX receipt')
+    rc=v.pop('rc')
+    v['transport_return']=rc if v['returned'] else None
+    v['complete_vector']=False
+    if not n:
+        if v['returned'] or v['generation'] or any(raw[68:]):
+            raise ValueError('partial TX identity')
+        return v
+    if not paths.get('initialized') or any(v[k]!=paths[p] for k,p in
+            (('generation','generation'),('conn','connection'),('set','set'),('slot','label'),('member','handle'))):
+        raise ValueError('TX observation from different Host path')
+    data=raw[68:68+min(n,329)]
+    flags=int.from_bytes(data[1:3],'little')
+    if not 3<=n<=65535 or data[0]!=0xa4 or (flags&4095)!=v['member']:
+        raise ValueError('invalid TX type or member')
+    v.update(pb=(flags>>12)&3, ts=(flags>>14)&1, truncated=n>len(data),
+             captured_sha256=hashlib.sha256(data).hexdigest(), prefix=data[:9].hex())
+    if n>=5:
+        v['dli_extent']=int.from_bytes(data[3:5],'little')
+    if n<9 or flags>>12:
+        return v
+    v['psn'],v['sdu_field']=struct.unpack_from('<HH',data,5)
+    if (n,v['dli_extent'],v['sdu_field'])!=(329,324,320):
+        return v
+    # Independent from the DLI PSN. This bounded source never wraps its ramp.
+    index=(int.from_bytes(data[9:11],'little')-0x1001)//160
+    if 0<=index<300 and data[9:]==struct.pack('<160H',*range(0x1001+index*160,0x1001+(index+1)*160)):
+        v.update(ramp_index=index, complete_vector=True, psn_matches_ramp=v['psn']==index)
+    return v
+
+
+def tx_handoff(tx, identity, fg):
+    if not tx or not tx['length']:
+        return False
+    if any(tx[k]!=v for k,v in identity.items()):
+        raise ValueError('crossed media/first TX identity')
+    return (tx['complete_vector'] and tx['psn_matches_ramp'] and tx['ramp_index'] in fg['tx_indices']
+            and not tx['irq'] and 0 < fg['source_begin'] <= tx['observed_us'] and tx['transport_return']==0)
+
+
 def ws63(raw):
     # Missing or multiple terminal summaries cannot establish one generation.
     records = {}
@@ -365,14 +414,21 @@ def review(trial):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('trial',type=Path)
-    p.add_argument('--boundary-only',action='store_true',help='decode three local records, without a trial verdict')
+    p.add_argument('--boundary-only',action='store_true',help='decode local records without a trial verdict')
+    p.add_argument('--first-tx',action='store_true',help='require first matching Host handoff in the local snapshot')
     args=p.parse_args()
-    if args.boundary_only:
+    if args.boundary_only or args.first_tx:
         d=args.trial
-        result=boundary((d/'media-boundary.bin').read_bytes(),
-                        local_audio((d/'local-audio.bin').read_bytes()),media((d/'media.bin').read_bytes()))
+        fg=media((d/'media.bin').read_bytes())
+        result=boundary((d/'media-boundary.bin').read_bytes(),local_audio((d/'local-audio.bin').read_bytes()),fg)
+        result['first_tx_icb']=None
+        if (d/'first-tx-icb.bin').exists():
+            paths=host_path_record((d/'host-paths.bin').read_bytes(),guarded=True)
+            tx=first_tx_icb((d/'first-tx-icb.bin').read_bytes(),paths)
+            result['first_tx_icb']=tx
+        result['local_handoff']=tx_handoff(result['first_tx_icb'],result['identity'],fg)
         print(json.dumps(result,indent=2))
-        raise SystemExit(int(not result['complete']))
+        raise SystemExit(int(not result['complete'] or (args.first_tx and not result['local_handoff'])))
     result=review(args.trial)
     print(json.dumps(result,indent=2))
     # Independent control and peer callback/retirement evidence still required.
