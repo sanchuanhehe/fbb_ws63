@@ -5,6 +5,42 @@ import media_evidence as m
 
 
 class NativeMedia(unittest.TestCase):
+    def exit_fixture(self):
+        raw=bytearray(544)
+        ap=dict(generation=9,conn=12,member=162,set=8,slot=0)
+        struct.pack_into('<8I',raw,0,0x424d4350,1,len(raw),9,12,162,8,0)
+        for phase in range(1,5):
+            struct.pack_into('<Q5I',raw,32+128*(phase-1),100*phase,phase,phase<3,0,1,0)
+        return raw,ap
+
+    def test_boundary_observed_zero_is_not_omitted_or_retired(self):
+        raw,ap=self.exit_fixture()
+        result=m.boundary(raw,ap,ap)
+        self.assertTrue(result['complete'])
+        self.assertEqual(result['samples']['local_stop_exit']['global_credit'],0)
+        self.assertIsNone(result['samples']['duplex_exit']['counts'])
+        raw[-128:]=bytes(128)
+        result=m.boundary(raw,ap,ap)
+        self.assertFalse(result['complete'])
+        self.assertIsNone(result['samples']['peer_stop_exit'])
+
+    def test_boundary_rejects_partial_inconsistent_and_stale(self):
+        raw,ap=self.exit_fixture()
+        for key in ap:
+            with self.assertRaises(ValueError):
+                m.boundary(raw,dict(ap,**{key:99}),ap)
+        for data in (raw[:-1],bytes(544)):
+            with self.assertRaises(ValueError):
+                m.boundary(data,ap,ap)
+        for offset,value in ((8,2),(12,2),(16,256),(28,1),(48,1),(52,8),(60,1),(68,1)):
+            bad=raw.copy()
+            struct.pack_into('<I',bad,32+offset,value)
+            with self.assertRaises(ValueError):
+                m.boundary(bad,ap,ap)
+        struct.pack_into('<Q',raw,160,99)
+        with self.assertRaises(ValueError):
+            m.boundary(raw,ap,ap)
+
     def test_absent_is_not_zero(self):
         for decode,n in ((m.methods,84),(m.request,128),(m.media,960),(m.icb,24)):
             self.assertIsNone(decode(bytes(n)))

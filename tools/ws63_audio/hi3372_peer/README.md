@@ -965,3 +965,26 @@ RELEASE。响应超时或仍有借用保留现场。首次匹配的 DLI 前缀�
 RX_LENGTH 与 RX_BOUNDARY 配对时，length_accounted 另核对实际查询结果、
 同一调用的分派数与 cookie。valid−queried 为未见长度查询，不能当作返回零。
 少四字节仅为数值差，不能推断 MIC 验证通过。该工具不下载 IQ 或操作 E310。
+
+#### 方格媒体故障快照
+
+`--native-media` 新增 544 B 的 `hi3372_media_boundary`，保留原 960 B 媒体记录。
+四个槽分别对应本地源关联、双向循环返回、本地 STOP 返回、对端 STOP 调用返回。
+调用返回包含提前退出。仅比较同一次启动、同一绑定；入口按整个启动累计，credit
+为 Host 全局瞬时值。没有该槽时不推定 0，没有真实退休时不填最终值。
+
+以下均为离线命令。构建沿用本节 SDK 副本参数，`BIN` 为 SDK 的 LLVM 工具目录。
+主机脚本沿用 clang、ASan、UBSan、Python 3 和工程依赖，传入未创建的输出目录。
+最后一条读取同一快照目录下的 media-boundary.bin、local-audio.bin、media.bin，
+仅对三份本地记录交叉核对，不验证固件部署、远端成功或退场。不会复位或烧录。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+python3 "$p/sdu/check_link.py" "$ELF" "$BIN" --native-media
+bash "$p/check_peer_control.sh" "$OUT"
+python3 "$p/media_evidence.py" --boundary-only "$OUT/boundary-k"
+```
+
+原 `--media` 检查 SSF 设备 ID 路径；`--native-media` 检查已鉴权父连接、已安装
+成员和原厂发送包装。新 ELF 地址必须独立核对，禁止复用旧实板镜像的固定读数布局。

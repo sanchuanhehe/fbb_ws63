@@ -90,7 +90,12 @@ void uuid_setu2(sle_uuid_t *u,uint16_t n)
     memset(u,0,sizeof(*u));u->len=2;u->uuid[14]=(uint8_t)n;u->uuid[15]=(uint8_t)(n>>8);
 }
 bool hi3372_configure_link_locked(uint32_t gen,uint8_t client,uint16_t conn)
-{ return gen==9 && client==2 && conn==12; }
+{
+#ifdef HI3372_NATIVE_MEDIA
+    if(!auth_ok)return false;
+#endif
+    return gen==9 && client==2 && conn==12;
+}
 errcode_t ssapc_find_structure_all(uint8_t client,uint16_t conn,
     void (*cb)(uint8_t,uint16_t,uint8_t,native_summary *,errcode_t),bool fresh)
 {
@@ -185,7 +190,7 @@ int main(void)
 #ifdef HI3372_PEER_CONTROL
     const audio_as_peer_endpoint remote_source={.ap=3,.ap_handle=43},remote_sink={.ap=2,.ap_handle=44};
 #ifdef HI3372_NATIVE_MEDIA
-    assert(argc==2 && argv[1][0]>='a' && argv[1][0]<='k');
+    assert(argc==2 && argv[1][0]>='a' && argv[1][0]<='m');
     unsigned scenario=20+argv[1][0]-'a';
     {
 #else

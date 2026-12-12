@@ -7,8 +7,10 @@ import re
 import subprocess
 
 
-def check(elf, tools, paths=False, media=False, start_response=False):
-    media = media or start_response
+def check(elf, tools, paths=False, media=False, start_response=False, native_media=False):
+    if native_media and (media or start_response):
+        raise ValueError("select the native member owner or the SSF owner")
+    media = media or start_response or native_media
     def read(tool, *args):
         return subprocess.check_output([tools / tool, *args, elf], text=True)
 
@@ -50,17 +52,46 @@ def check(elf, tools, paths=False, media=False, start_response=False):
         if media:
             edges.update({
                 "hi3372_pcm_media_sink_start": ("media_route", "hi3372_pcm_sdu_bind"),
-                "media_route": ("sle_get_device_id_by_conn_id",),
                 "hi3372_pcm_media_submit": ("media_route", "gle_tx_icb_data_len_get",
                     "hi3372_pcm_path_current", "gle_tx_icb_data_num_get", "sle_iso_send_data"),
                 "sle_iso_send_data": ("sapi_gle_iso_send_data",),
                 "gle_iso_send_data_handle": ("gle_aa_iso_send_data",),
                 "gle_aa_iso_send_data": ("gle_hci_imb_data_send",),
                 "gle_hci_internal_imb_data_send": ("gle_hci_iso_data_send2tl",),
-                "gle_hci_iso_data_send2tl": ("gle_tx_icb_data_len_get",
-                    "__RISCV_TRANSFERThunk_hci_data_send", "gle_tx_icb_num_sub"),
-                "__RISCV_TRANSFERThunk_hci_data_send": ("hci_data_send",),
             })
+            send = "__wrap_hci_data_send" if native_media else "hci_data_send"
+            thunk = "__RISCV_TRANSFERThunk_" + send
+            edges["gle_hci_iso_data_send2tl"] = ("gle_tx_icb_data_len_get", thunk, "gle_tx_icb_num_sub")
+            edges[thunk] = (send,)
+            if native_media:
+                # This owner checks the authenticated parent and the installed
+                # set/slot/member instead of looking up an SSF device ID.
+                edges.update({
+                    send: ("hci_data_send",),
+                    "parent_locked": ("__RISCV_TRANSFERThunk_hi3372_control_authorized_locked",),
+                    "__RISCV_TRANSFERThunk_hi3372_control_authorized_locked": ("hi3372_control_authorized_locked",),
+                    "hi3372_local_associate": ("hi3372_peer_iso_paths_current",),
+                    "hi3372_peer_iso_borrow": ("hi3372_peer_iso_paths_current",),
+                    "__RISCV_TRANSFERThunk_hi3372_peer_iso_borrow": ("hi3372_peer_iso_borrow",),
+                    "hi3372_local_duplex": ("__RISCV_TRANSFERThunk_hi3372_peer_iso_borrow",
+                        "hi3372_pcm_media_sink_start", "hi3372_control_media_finish", "hi3372_pcm_media_submit"),
+                    "hi3372_peer_run_open": ("hi3372_local_duplex", "hi3372_local_stop", "hi3372_local_sample"),
+                    "hi3372_local_source_started": ("hi3372_local_sample",),
+                    "hi3372_local_sample": ("hi3372_pcm_sdu_sample_locked",
+                        "__RISCV_TRANSFERThunk_gle_tx_icb_data_num_get"),
+                    "__wrap_hci_tl_gle_recv_icb_data_proc": ("fsm_free",),
+                })
+                layout = {}
+                objects = read("llvm-nm", "--defined-only", "--print-size").splitlines()
+                for name, size in (("hi3372_media_boundary",544), ("hi3372_media_record",960),
+                                   ("hi3372_local_audio_record",52), ("hi3372_first_icb",24)):
+                    hits = [row.split() for row in objects if row.split()[-1:] == [name]]
+                    if len(hits)!=1 or int(hits[0][1],16)!=size or hits[0][2] not in ("B","b"):
+                        raise ValueError("unexpected native media record: "+name)
+                    layout[name] = dict(address=hex(int(hits[0][0],16)), size=size)
+                result["native_layout"] = layout
+            else:
+                edges["media_route"] = ("sle_get_device_id_by_conn_id",)
         for caller, targets in edges.items():
             asm = read("llvm-objdump", "-d", "--disassemble-symbols=" + caller)
             for target in targets:
@@ -76,6 +107,8 @@ if __name__ == "__main__":
     parser.add_argument("llvm_tools", type=Path)
     parser.add_argument("--paths", action="store_true", help="also verify native path requests and START gate")
     parser.add_argument("--media", action="store_true", help="verify the combined SSAP and SDU media adapters")
+    parser.add_argument("--native-media", action="store_true", help="verify the FangGe G owner and exit records")
     parser.add_argument("--start-response", action="store_true", help="also require the SSF START response path")
     args = parser.parse_args()
-    print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response), indent=2))
+    print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response,
+                           args.native_media), indent=2))

@@ -480,10 +480,13 @@ void hi3372_peer_run_open(uint32_t gen,uint8_t client,uint16_t conn)
         else if(!channel_record.invalid && channel_method(AUDIO_AS_START,&methods.start)) {
             methods.started=hi3372_local_source_started(gen,conn);
             if(methods.started)methods.ran=hi3372_local_duplex(gen,conn);
+            hi3372_local_sample(gen,conn,MEDIA_DUPLEX_EXIT);
             /* No new TX after the absolute window. Drain the local tail
              * before waiting on the peer. A STOP timeout keeps ownership. */
             methods.stopped=methods.started && hi3372_local_stop(gen,conn);
+            hi3372_local_sample(gen,conn,MEDIA_LOCAL_STOP_EXIT);
             methods.remote_stop=channel_method(AUDIO_AS_STOP,&methods.stop);
+            hi3372_local_sample(gen,conn,MEDIA_PEER_STOP_EXIT);
             if(!methods.stopped || !methods.remote_stop) {
                 (void)hi3372_control_media_cancel(gen,conn);
                 return;

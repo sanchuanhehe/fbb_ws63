@@ -21,5 +21,9 @@ bool hi3372_local_source_started(uint32_t gen,uint16_t conn);
 bool hi3372_local_duplex(uint32_t gen,uint16_t conn);
 bool hi3372_local_stop(uint32_t gen,uint16_t conn);
 bool hi3372_local_quiet(uint32_t gen,uint16_t conn);
+enum hi3372_media_phase {
+    MEDIA_SOURCE_LINKED=1, MEDIA_DUPLEX_EXIT, MEDIA_LOCAL_STOP_EXIT, MEDIA_PEER_STOP_EXIT
+};
+void hi3372_local_sample(uint32_t gen,uint16_t conn,enum hi3372_media_phase phase);
 #endif
 #endif

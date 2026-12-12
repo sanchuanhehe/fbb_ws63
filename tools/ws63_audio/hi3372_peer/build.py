@@ -367,7 +367,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         if native_media:
             symbols.extend(("hi3372_media_record", "hi3372_media_methods", "hi3372_pcm_media_sink_start",
                             "hi3372_pcm_media_submit", "hi3372_control_media_finish", "sle_iso_send_data",
-                            "__wrap_hci_tl_gle_recv_icb_data_proc"))
+                            "__wrap_hci_tl_gle_recv_icb_data_proc", "hi3372_first_icb",
+                            "hi3372_media_boundary", "hi3372_pcm_sdu_sample_locked"))
         if configure_sink:
             symbols.extend(("hi3372_configure_sink", "hi3372_pcm_sink_config_record"))
         if native_parent:

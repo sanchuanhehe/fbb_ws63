@@ -34,4 +34,15 @@ bool hi3372_pcm_sdu_idle(uint32_t generation);
 bool hi3372_pcm_sdu_retired(uint32_t generation);
 bool hi3372_pcm_sdu_counts(uint32_t generation, struct hi3372_pcm_sdu_counts *out);
 
+#ifdef HI3372_NATIVE_MEDIA
+/* Wrapper totals cover this boot. Only the active binding owns counts.
+ * The caller holds the same IRQ lock as dispatch and never retains a pointer. */
+struct hi3372_icb_sample {
+    uint32_t entries, malformed, unbound, foreign, matched, overflow;
+    uint32_t generation, member, in_flight, stopping;
+    struct hi3372_pcm_sdu_counts counts;
+};
+void hi3372_pcm_sdu_sample_locked(struct hi3372_icb_sample *out);
+#endif
+
 #endif

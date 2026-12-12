@@ -92,15 +92,47 @@ static struct {
     uint32_t generation,bytes;
     uint8_t prefix[16];
 } first_icb __asm__("hi3372_first_icb") __attribute__((used));
+
+static struct {
+    uint32_t entries, malformed, unbound, foreign, matched, overflow;
+} ingress;
+
+static void classify_locked(uint32_t *bucket)
+{
+    if (ingress.entries == UINT32_MAX) {
+        ingress.overflow = 1;
+        return;
+    }
+    ++ingress.entries;
+    ++*bucket;
+}
+
+void hi3372_pcm_sdu_sample_locked(struct hi3372_icb_sample *out)
+{
+    out->entries = ingress.entries;
+    out->malformed = ingress.malformed;
+    out->unbound = ingress.unbound;
+    out->foreign = ingress.foreign;
+    out->matched = ingress.matched;
+    out->overflow = ingress.overflow;
+    out->generation = rx.binding.generation;
+    out->member = rx.binding.member_handle;
+    out->in_flight = rx.in_flight;
+    out->stopping = rx.stopping;
+    out->counts = rx.binding.generation ? rx.counts : (struct hi3372_pcm_sdu_counts){0};
+}
 #endif
 
 static bool offer_member(const uint8_t *dli, uint16_t size)
 {
-    if (size < 2)
-        return false; /* no member identity */
+    /* The wrapper has checked the extent of the member identity. */
     uint16_t flags = le16(dli);
     unsigned int irq = osal_irq_lock();
     struct hi3372_pcm_sdu_binding bound = rx.binding;
+#ifdef HI3372_NATIVE_MEDIA
+    classify_locked(!bound.generation ? &ingress.unbound :
+                    (flags & 0xfff) != bound.member_handle ? &ingress.foreign : &ingress.matched);
+#endif
     if (!bound.generation || (flags & 0xfff) != bound.member_handle) {
         osal_irq_restore(irq);
         return false;
@@ -167,14 +199,20 @@ void __wrap_hci_tl_gle_recv_icb_data_proc(void *instance, uint8_t event, void *b
 {
     const uint8_t *raw = buffer;
     bool member = false;
-    if (raw) {
-        uint16_t total = le16(raw);
-        uint16_t offset = le16(raw + 2);
-        /* Upstream SDK allocation extent is its responsibility. Its buffer
-         * starts at +4, independent of the data cursor described by offset. */
-        if (offset <= total)
-            member = offer_member(raw + 4u + offset, (uint16_t)(total - offset));
+    uint16_t total = raw ? le16(raw) : 0;
+    uint16_t offset = raw ? le16(raw + 2) : 0;
+    /* Upstream SDK allocation extent is its responsibility. Its buffer
+     * starts at +4, independent of the data cursor described by offset. */
+    if (offset <= total && total - offset >= 2) {
+        member = offer_member(raw + 4u + offset, (uint16_t)(total - offset));
     }
+#ifdef HI3372_NATIVE_MEDIA
+    else {
+        unsigned int irq = osal_irq_lock();
+        classify_locked(&ingress.malformed);
+        osal_irq_restore(irq);
+    }
+#endif
     if (!member)
         __real_hci_tl_gle_recv_icb_data_proc(instance, event, buffer);
     if (buffer)

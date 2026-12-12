@@ -218,6 +218,48 @@ static struct {
     uint16_t dli[FRAMES];
     struct hi3372_pcm_sdu_counts counts;
 } stats __asm__("hi3372_media_record") __attribute__((used));
+
+/* Separate from the v1 final counters. A STOP error or a lost parent must
+ * not turn an unread field into a measured zero or imply safe retirement. */
+typedef struct {
+    uint64_t observed_us;
+    uint32_t phase,authorized,global_credit,linked,stopped;
+    struct hi3372_icb_sample icb;
+} media_sample;
+static struct {
+    uint32_t magic,version,size,generation,conn,member,set,slot;
+    media_sample sample[MEDIA_PEER_STOP_EXIT];
+} boundary __asm__("hi3372_media_boundary") __attribute__((used));
+_Static_assert(sizeof(media_sample)==128 && sizeof(boundary)==544, "media boundary ABI");
+
+void hi3372_local_sample(uint32_t gen,uint16_t conn,enum hi3372_media_phase phase)
+{
+    if (osal_in_interrupt() || phase<MEDIA_SOURCE_LINKED || phase>MEDIA_PEER_STOP_EXIT ||
+        !stats.linked || gen!=stats.generation || conn!=stats.conn || stats.retired)return;
+    media_sample *s=&boundary.sample[phase-1];
+    if (s->phase)return; /* single AS task, one observation per exit */
+    if (phase==MEDIA_SOURCE_LINKED) {
+        boundary.magic=0x424d4350;
+        boundary.version=1;
+        boundary.size=sizeof(boundary);
+        boundary.generation=gen;
+        boundary.conn=conn;
+        boundary.member=stats.member;
+        boundary.set=proof.set;
+        boundary.slot=proof.slot;
+    }
+    s->observed_us=uapi_tcxo_get_us();
+    unsigned k=osal_irq_lock();
+    s->authorized=parent_locked(gen,conn);
+    /* Pinned getter reads the global ICB byte. No path lookup after DOWN. */
+    s->global_credit=gle_tx_icb_data_num_get();
+    s->linked=stats.linked;
+    s->stopped=stats.stopped;
+    hi3372_pcm_sdu_sample_locked(&s->icb);
+    s->phase=phase;
+    osal_irq_restore(k);
+}
+
 typedef struct { uint32_t state,index; uint8_t pcm[PCM_SIZE]; } sink_slot;
 static struct {
     sink_slot slot[AUDIO_RX_SLOTS];
@@ -333,6 +375,7 @@ bool hi3372_local_source_started(uint32_t gen,uint16_t conn)
     stats.generation=gen;stats.conn=conn;stats.member=proof.member;
     stats.linked=1;
     stats.initial_credit=gle_tx_icb_data_num_get();
+    hi3372_local_sample(gen,conn,MEDIA_SOURCE_LINKED);
     return true;
 }
 

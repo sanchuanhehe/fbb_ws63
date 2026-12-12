@@ -35,7 +35,15 @@ echo '10 configured AP and path scenarios passed'
     -DHI3372_NATIVE_CONTROLLER_GROUP -DHI3372_NATIVE_OPEN_CONTROL -DHI3372_NATIVE_HOST_SDU \
     -DHI3372_NATIVE_MEDIA -I"$p/sdu" "$p/test_peer_configure.c" "$w/core/audio_service_owner.c" \
     "$p/sdu/pcm_sdu.c" "$p/sdu/pcm_media.c" -o "$out/native-media"
-for scenario in {a..k}; do
-    "$out/native-media" "$scenario"
+export PYTHONPATH="tools/ws63_audio:$p${PYTHONPATH:+:$PYTHONPATH}"
+for scenario in {a..m}; do
+    d="$out/boundary-$scenario"
+    mkdir "$d"
+    "$out/native-media" "$scenario" > "$d/fixture.bin"
+    test "$(wc -c < "$d/fixture.bin")" -eq 1556
+    head -c 544 "$d/fixture.bin" > "$d/media-boundary.bin"
+    dd if="$d/fixture.bin" of="$d/local-audio.bin" bs=1 skip=544 count=52 status=none
+    tail -c 960 "$d/fixture.bin" > "$d/media.bin"
+    python3 "$p/media_evidence.py" --boundary-only "$d" > "$d/decoded.json"
     echo "native media $scenario PASS"
 done

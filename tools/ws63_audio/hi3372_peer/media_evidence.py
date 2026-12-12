@@ -37,6 +37,10 @@ def indices(raw, off):
     return [i for i in range(300) if (bits >> i) & 1]
 
 
+ICB_FIELDS = ('delivered refused short_header unsupported_fragment timestamped '
+              'invalid_length status0 status1 status2 status3 duplicate stale stopping wrong_context busy')
+
+
 def media(raw):
     if not checked(raw, 960, 0x4d414350):
         return None
@@ -52,8 +56,7 @@ def media(raw):
     v['tx_indices'], v['rx_indices'], v['sink_indices'] = [indices(raw, off) for off in (176,216,256)]
     psn = struct.unpack_from('<300H', raw, 296)
     v['rx_dli_by_ramp'] = [[i, psn[i]] for i in v['rx_indices']]
-    v['icb'] = fields(raw, 896, 'delivered refused short_header unsupported_fragment timestamped '
-                                'invalid_length status0 status1 status2 status3 duplicate stale stopping wrong_context busy')
+    v['icb'] = fields(raw, 896, ICB_FIELDS)
     # v1 snapshots retain the zero-initialised slots on early exit. Only
     # successful local_stop/local_quiet prove the corresponding reads.
     v['available'] = dict(initial_credit=bool(v['linked']), stop_credit=bool(v['stopped']),
@@ -65,6 +68,54 @@ def media(raw):
                      v['callbacks'] == v['valid'] + v['invalid'] + v['repeat'] and
                      v['callbacks'] == v['icb']['delivered'] + v['icb']['refused'])
     return v
+
+
+def local_audio(raw):
+    if not checked(raw,52,0x4c414350):
+        return {}
+    ap = fields(raw,12,'generation conn accepted published associated retired failed')
+    ap.update(fields(raw,40,'method source sink member','H'))
+    ap.update(fields(raw,48,'local_media peer_media set slot','B'))
+    return ap
+
+
+def boundary(raw, ap, fg):
+    """One-boot diagnostics only. Never substitute these reads for final retirement."""
+    if not checked(raw,544,0x424d4350):
+        raise ValueError('missing media boundary')
+    identity = fields(raw,12,'generation conn member set slot')
+    if (not identity['generation'] or identity['member'] > 4095 or not fg or
+            any(ap.get(k) != v for k,v in identity.items()) or
+            any(identity[k] != fg[k] for k in ('generation','conn','member'))):
+        raise ValueError('crossed boundary identity')
+    samples = {}
+    previous = None
+    buckets = ('malformed','unbound','foreign','matched')
+    for i, name in enumerate(('source_linked','duplex_exit','local_stop_exit','peer_stop_exit')):
+        off = 32 + 128*i
+        if not any(raw[off:off+128]):
+            samples[name] = None
+            continue
+        v = fields(raw,off,'observed_us','Q')
+        v.update(fields(raw,off+8,'phase authorized global_credit linked stopped entries malformed '
+                                 'unbound foreign matched overflow generation member in_flight stopping'))
+        if (v['phase'] != i+1 or v['linked'] != 1 or not v['observed_us'] or
+                any(v[k] > 1 for k in ('authorized','stopped','stopping')) or
+                v['global_credit'] > 255 or v['overflow'] or
+                v['entries'] != sum(v[k] for k in buckets) or v['in_flight'] > v['matched'] or
+                (previous and any(v[k] < previous[k] for k in ('observed_us', *buckets)))):
+            raise ValueError('invalid media observation at '+name)
+        v['counts'] = fields(raw,off+68,ICB_FIELDS)
+        if v['generation']:
+            if (v['generation'],v['member']) != (identity['generation'],identity['member']):
+                raise ValueError('foreign active ICB binding')
+        elif v['member'] or v['in_flight'] or any(v['counts'].values()):
+            raise ValueError('ICB counters without binding')
+        else:
+            v['counts'] = None
+        samples[name] = previous = v
+    return dict(identity=identity, samples=samples, complete=all(samples.values()),
+                scope='local snapshots, boot-wide ingress and global credit only, no retirement verdict')
 
 
 def methods(raw):
@@ -273,12 +324,7 @@ def review(trial):
     opening = native_open_record(read('native-open'))
     paths = host_path_record(read('host-paths'),guarded=True)
     ws = ws63(uart[t['reset_boundary']['offset']:])
-    local = read('local-audio')
-    ap = {}
-    if checked(local,52,0x4c414350):
-        ap = fields(local,12,'generation conn accepted published associated retired failed')
-        ap.update(fields(local,40,'method source sink member','H'))
-        ap.update(fields(local,48,'local_media peer_media set slot','B'))
+    ap = local_audio(read('local-audio'))
     checks = dict(open_member=bool(opening.get('opened') and opening.get('member_up') and
                                   not opening.get('invalid') and not opening.get('pending')),
                   dual_path=bool(paths.get('ready') and not paths.get('conflicts')),
@@ -319,7 +365,15 @@ def review(trial):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('trial',type=Path)
-    result=review(p.parse_args().trial)
+    p.add_argument('--boundary-only',action='store_true',help='decode three local records, without a trial verdict')
+    args=p.parse_args()
+    if args.boundary_only:
+        d=args.trial
+        result=boundary((d/'media-boundary.bin').read_bytes(),
+                        local_audio((d/'local-audio.bin').read_bytes()),media((d/'media.bin').read_bytes()))
+        print(json.dumps(result,indent=2))
+        raise SystemExit(int(not result['complete']))
+    result=review(args.trial)
     print(json.dumps(result,indent=2))
     # Independent control and peer callback/retirement evidence still required.
     raise SystemExit(int(result['first_unproven'] is not None or not all(result['ws63_checks'].values())))

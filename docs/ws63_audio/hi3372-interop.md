@@ -2673,3 +2673,38 @@ FWPKG `eb65a37a9870e37b961bf441b25a6b6c6bdf146655b14ae850d0109785e2b749`。
 同目录 host-length.log 1805/1805、peer-length.log 209/209、control-length.log 15/15。
 原生长度和分派在主机为夹具，含无查询、0→0、4→0、324→320、327→323；
 仅 SDK 验证所链接指令，未烧录。原窗口 343 项清单仍匹配，失败重放不变。
+
+#### 方格 G 故障时的 ICB 入口和额度，2026-12-13
+
+原轮 ELF `5de888cd…` 的 gle_tx_icb_data_num_get 在 0x7011d418，
+0x7011d420 的 lbu 读取 0x60004fb5，等于 g_gle_tx_data_config+5。
+peer_configure.c 调用 STOP 后任一端失败即返回，路径撤销和 local_quiet 未执行。
+旧 media v1 的 counts 和 final_credit 只有在 quiet 时才写。首个匹配头为空不能
+排除其他成员、未绑定或容器过短。旧 FAIL 不补值，不据此认定未下交或资源泄漏。
+
+本次只补取证。peer_local_audio.c 在源关联、双向循环退出、本地 STOP 返回及
+对端 STOP 调用返回四处读取同一代次和成员。调用返回可能是失去父链后的提前退出。
+本地时钟读取在加锁前；锁内保存当时的授权状态、全局额度、实际绑定、借用数、
+停止标记和计数。未在 DOWN 后重新借用路径。pcm_sdu.c 按本次启动累计入口，
+区分容器无成员字段、无绑定、其他成员和匹配。匹配仍需核验 PB、TS、状态、长度
+和正式回调。只在已有绑定时解释成员计数。已有消费和 fsm_free 顺序不变。
+溢出、身份冲突、计数不闭合或槽缺失均不得判为完整；四个槽齐全也不能替代退休。
+
+基于 06e80809，证据在 `artifacts/ws63-audio/hi3372-media-exit-20261213/`。
+复现使用 build.sh 中的参数、更换输出目录，离线命令见 hi3372_peer/README.md。
+清单 196 项，SHA-256 `4eb9949a66766e004eeb04e6033f3b1791637b006de3e21a53d277de06f329f3`。
+
+* 主机 checked.log 的 13 个媒体场景运行实际 C 及解码器，时钟、链路、额度和
+  SDK 为夹具。i 为额度耗尽且 STOP 未完成，k 为 300 个模拟交接后无远端 STOP
+  应答，l 为首帧后 DOWN，m 含未绑定、错成员、非法容器和停止后匹配。另有
+  38 个路径场景、独立 SDU 所有权测试及 211 项 Python 测试通过。
+  replay.exit 仍为 1，replay.json 与原 media-availability.json 逐字节相同。
+* SDK demo_bmic_rx 构建成功。26 项源输入、5 份 SDK 库和镜像及签名主体已复核。
+  ELF `d5435937981cb7e77e301ad3794ec3a6174ef76af3fa5b7433935c3991a9f29c`，
+  签名应用 `a1eff3cc9440b23816c2fec2f0f591b8a7e4c903130334b97e2ea99c1058d16e`。
+  media-fsm.log 保留 SSF 检查要求设备 ID 查询的失败。该配置按连接、组、槽和
+  成员检查，沿用已鉴权的原生路径。link-native.json 核对 0xa4 包装 0x70058642、
+  原厂 0xa5、发送和释放调用及记录布局，旧 ELF 被拒绝。boundary.asm 中 0x7011d5b0
+  仍读同一全局字节。以上仅为静态证据。
+* 未烧录、未新增 PCM 或 RF 窗口。旧布局不适用，须绑定最终 ELF、双端镜像及
+  新读回范围后再冻结实板窗口。首个实际带载发送、H、事件身份和异常清退尚未证实。
