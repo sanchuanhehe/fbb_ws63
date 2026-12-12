@@ -269,6 +269,63 @@ class Downloads(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_package_manifest(dict(manifest,**bad),before,'install',b'pkg',after,same_window_predecessor=name)
 
+    def test_media_down_pins_same_span_and_both_transfer_directions(self):
+        name = 'stock-native-media-icb-309'
+        child = 'stock-native-media-down-309'
+        parent = b'I' * (MEDIA_SPAN - 1952)
+        before = parent.ljust(MEDIA_SPAN, b'T')
+        candidate = b'D' * (MEDIA_SPAN - 1648)
+        after = candidate + before[-1648:]
+        sha = lambda b: hashlib.sha256(b).hexdigest()
+        profiles = {
+            name: dict(signed_bytes=len(parent), signed_sha256=sha(parent)),
+            child: dict(predecessor=name, predecessor_window_sha256=sha(before),
+                        signed_bytes=len(candidate), signed_sha256=sha(candidate),
+                        installed_window_sha256=sha(after)),
+        }
+        manifest = dict(offline_only=False, start=START, end=START+MEDIA_SPAN, xip=XIP+START,
+                        loader_sha256=LOADER, tail=1648, restore_target=name,
+                        readback_bytes=MEDIA_SPAN, predecessor_readback_sha256=sha(before),
+                        signed_predecessor_sha256=sha(parent), signed_candidate_sha256=sha(candidate),
+                        items={a: dict(fwpkg=sha(a.encode()), transferred=sha(b))
+                               for a,b in (('install',after),('restore',before))})
+        with patch('loader_download.RELEASES') as fixture, patch('loader_download.images') as images:
+            fixture.read_text.return_value = json.dumps(profiles)
+            images.return_value = (bytes(MEDIA_SPAN), candidate.ljust(MEDIA_SPAN,b'S'))
+            def spans(prior=before, signed=parent):
+                return release_spans(b'',candidate,signed,from_controller_group=True,predecessor_window=prior)
+            self.assertEqual(spans(), (before,after))
+            for invalid in (None, parent, before[:HOST_PATH_SPAN], before[:-1]+b'!'):
+                with self.assertRaises(ValueError):
+                    spans(invalid)
+            with self.assertRaises(ValueError):
+                spans(signed=parent[:-1]+b'!')
+            for change in (dict(predecessor='stock-native-media-309'),dict(extra_sector=True),
+                           dict(preserve_predecessor_window=True),dict(installed_window_sha256=sha(before))):
+                fixture.read_text.return_value = json.dumps({name:profiles[name],child:dict(profiles[child],**change)})
+                with self.assertRaises(ValueError):
+                    spans()
+            fixture.read_text.return_value = json.dumps(profiles)
+            for bad, opts in ((after,dict(offline=True)), (after,dict(extension_readback=b'')),
+                              (after[:-1]+b'!',{})):
+                with self.assertRaises(ValueError):
+                    prepare(None,None,before,bad,candidate,parent,before,same_window_predecessor=name,**opts)
+            for action, data in (('install',after),('restore',before)):
+                def verify(m):
+                    verify_package_manifest(m,before,action,action.encode(),data,same_window_predecessor=name)
+                verify(manifest)
+                for change in (dict(restore_target='stock-native-media-309'),dict(offline_only=True),
+                               dict(readback_bytes=HOST_PATH_SPAN),dict(pending_extension={}),
+                               dict(signed_candidate_sha256=sha(parent)),dict(signed_predecessor_sha256=sha(candidate)),
+                               dict(predecessor_readback_sha256=sha(after)),dict(tail=1952)):
+                    with self.assertRaises(ValueError):
+                        verify(dict(manifest,**change))
+                for side in ('install','restore'):
+                    items = dict(manifest['items'])
+                    items[side] = dict(items[side],transferred=sha(parent))
+                    with self.assertRaises(ValueError):
+                        verify(dict(manifest,items=items))
+
     def test_media_uses_verified_guard_and_pinned_extension_only(self):
         parent = b'P' * (HOST_PATH_SPAN - 2192)
         prior = parent.ljust(HOST_PATH_SPAN, b'T')

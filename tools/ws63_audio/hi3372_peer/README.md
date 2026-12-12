@@ -1038,3 +1038,9 @@ python3 "$P/media_evidence.py" --first-tx "$T/observed-3372"
 k 保留对端 STOP 无响应。读取各自的 `boundary-*/decoded.json` 时分别核对
 authorized、stopping、in_flight 和成员身份。stopping=1 只封闭当前接收入口，
 不能据此断言路径或组已释放。两条命令只跑本机夹具，不触发复位、写入或通信。
+
+方格 `stock-native-media-down-309` 沿用同一应用区，仅接受 `stock-native-media-icb-309`
+的完整实读前像。用 `loader_download.py ... --from-controller-group <前版签名> prepare
+<SDK> <新目录> --predecessor-readback <前版整区回读>` 生成安装及恢复包。prepare
+不接触设备。apply 会写应用区，使用前必须核实目标、前像和授权。309 继续用
+RX_LENGTH 镜像，复用原烧录回执时须标明出处，并另行核实当前回读。
