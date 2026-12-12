@@ -545,6 +545,17 @@ static void retire_prehost_control(uint16_t conn)
     }
 #endif
 }
+#ifndef WS63_AUDIO_PCM_RECOVERY
+static __attribute__((noinline)) void fault_endpoint_parked_report(void)
+{
+    osal_printk("[AUDIOCTRL] FAULT_ENDPOINT_PARKED generation=%u reconnect=not_started irq=0\r\n",generation);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    /* Attached faults bypass both the pre-host and normal LLCP reports.
+     * Drain the retained trace once, after the guarded rearm, never on BUSY. */
+    query_open_ingress_report();
+#endif
+}
+#endif
 static void retire_failed_control(uint16_t conn)
 {
     if(!pcm_attached) { retire_prehost_control(conn);return; }
@@ -586,7 +597,7 @@ static void retire_failed_control(uint16_t conn)
         osal_printk("[AUDIOCTRL] RECOVERY_RETIRED generation=%u result=%d attempt=%u due_ms=%llu irq=0\r\n",
             generation,scheduled,reconnect.attempts,(unsigned long long)reconnect.deadline_ms);
 #else
-        osal_printk("[AUDIOCTRL] FAULT_ENDPOINT_PARKED generation=%u reconnect=not_started irq=0\r\n",generation);
+        fault_endpoint_parked_report();
 #endif
     }
 }

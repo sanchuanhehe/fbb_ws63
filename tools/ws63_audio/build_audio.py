@@ -697,7 +697,9 @@ def query_peer_control_link(assembly, nm, *, media=False):
                   ('query_media_attach', 'audio_pcm_endpoint_attach'),
                   ('audio_ws63_host_attach', 'audio_session_backend_attach'),
                   ('ws63_audio_control_poll', 'audio_pcm_endpoint_poll'),
-                  ('ws63_audio_control_poll', 'audio_ws63_host_flush_submissions'))
+                  ('ws63_audio_control_poll', 'audio_ws63_host_flush_submissions'),
+                  ('ws63_audio_control_poll', 'fault_endpoint_parked_report'),
+                  ('fault_endpoint_parked_report', 'query_open_ingress_report'))
     return {f'{caller}->{callee}': cold_control_call_witness(bounded, caller, callee)
             for caller, callee in edges}
 

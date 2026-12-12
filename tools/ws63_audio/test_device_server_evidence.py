@@ -126,14 +126,16 @@ class DeviceServerEvidence(unittest.TestCase):
             'audio_service_properties_query_peer_source':('audio_service_catalog_peer_control',),
             'audio_service_session_bind_remote_source':('ws63_native_ssap_events','audio_service_properties_peer_sink'),
             'ws63_audio_control_poll':('audio_service_session_bind_remote_source','query_media_attach',
-                                       'audio_pcm_endpoint_poll','audio_ws63_host_flush_submissions'),
+                                       'audio_pcm_endpoint_poll','audio_ws63_host_flush_submissions',
+                                       'fault_endpoint_parked_report'),
+            'fault_endpoint_parked_report':('query_open_ingress_report',),
             'query_media_attach':('audio_service_session_parent_prepare','audio_ws63_host_attach',
                                   'audio_pcm_endpoint_attach'),
             'audio_ws63_host_attach':('audio_session_backend_attach',),
         }
         names = list(dict.fromkeys([*calls, *(target for group in calls.values() for target in group)]))
-        addresses = {name:0x100+i*16 for i,name in enumerate(names)}
-        nm = ''.join(f'{start:08x} 00000010 T {name}\n' for name,start in addresses.items())
+        addresses = {name:0x100+i*32 for i,name in enumerate(names)}
+        nm = ''.join(f'{start:08x} 00000020 T {name}\n' for name,start in addresses.items())
         lines = []
         for name,start in addresses.items():
             lines.append(f'{start:08x} <{name}>:\n')
@@ -142,6 +144,10 @@ class DeviceServerEvidence(unittest.TestCase):
         asm = ''.join(lines)
         checks = build_audio.query_peer_control_link(asm, nm, media=True)
         self.assertTrue(all(checks.values()), checks)
+        # The pre-host retire site cannot stand in for the attached fault.
+        old = asm.replace('<fault_endpoint_parked_report>:', '<retire_prehost_control>:')
+        self.assertFalse(build_audio.query_peer_control_link(old, nm, media=True)[
+            'fault_endpoint_parked_report->query_open_ingress_report'])
         for line in lines:
             if 'jal ra' in line:
                 with self.subTest(line=line):

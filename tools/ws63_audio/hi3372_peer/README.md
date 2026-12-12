@@ -1216,3 +1216,9 @@ new_ref=0 仅表示该次立即复查没有取得新参考，poll=-4 表示仍�
 启动观察时向 observe_3372.py 传本轮目录、原 TAIL/flash3372 和原 TAIL 的
 --service-elf，不重复 --boot-check。该入口会在收到 309 新公告标记后执行芯片复位。
 回放仍用上面的 media_evidence.py 和 compare_native_parent.py，将 t 换成本轮目录。
+
+309 `--query-media` 构建还检查故障停车后的 LLCP 取证调用。只有已挂接端点完成
+受保护的 rearm 后才走该分支，早期失败和普通退出仍保留原入口。缺少上下文或
+读回时保留证据不足。用 `PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_device_server_evidence`
+检查链接判据，输入为模拟指令，输出为测试结果，不操作设备。正式 SDK 审计读取
+实际 ELF 对应的 linked.asm 和 symbols.txt。

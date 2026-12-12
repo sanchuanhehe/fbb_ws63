@@ -3533,3 +3533,21 @@ python3 -B "$p/compare_native_parent.py" "$t"
 python3 -B "$p/media_evidence.py" "$t"
 python3 -B "$p/media_evidence.py" --first-tx "$t/observed-3372"
 ```
+
+### 309 故障停车后的 OPEN 证据补全
+
+REFRESH 的 335、337、338 行可见控制静止、资源复位和故障停车，但没有原生
+OPEN 记录。旧 ELF 在 0x25490a 调 rearm。只有 retire_prehost_control 以及正常
+退出调用 query_open_ingress_report，导致已接入媒体的故障录不到 B0/B2、地图与计划。
+新实现沿用 ws63_native_llcp.c 的 vendor_retired 同 ACB 与代次快照，在
+audio_control.c 的已挂接、非自动重连 QUERY_MEDIA 退出中成功停车后报告一次。
+不在活动流、BUSY、ISR 或接收回调中输出，不放宽静止条件。
+未能停车仍缺证据，原始历史不会补记通过。
+
+在 3f47b1552 上构建。见 artifacts/ws63-audio/hi3372-parked-ingress-20261213/ 下
+build.sh、link.py、link.json、parked.asm、candidate.sha256。15 项工具测试及 SDK
+通过。新 ELF d6b66e81… 中 0x254920 调 rearm，0x254926 非零跳出，
+0x254932 调停车报告，0x25335a 跳入原报告。两条新增边在旧 ELF 均不存在。
+签名 bc2d1fde454e15244700425ed9fe1538d0e5ef7f2d0ff2d01f17e60f7a5659bd，
+FWPKG aa0890947033c4305ab0c461534f59c63c461e5ac24ed9be45877a427746598b。
+未烧录。静态调用关系未证明实板 UART 完整性、链路交付或正常释放。
