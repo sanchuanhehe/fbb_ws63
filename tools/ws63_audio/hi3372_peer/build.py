@@ -269,7 +269,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                 shutil.copyfile(HERE / "sdu" / name, main / name)
             add_at(main / "CMakeLists.txt", "    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_sdu.c",
                    "    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_sdu.c\n    ${CMAKE_CURRENT_SOURCE_DIR}/pcm_media.c")
-            flags.extend(("-Wl,-u,hi3372_pcm_media_sink_start", "-Wl,-u,hi3372_pcm_media_submit"))
+            flags.extend(("-Wl,-u,hi3372_pcm_media_sink_start", "-Wl,-u,hi3372_pcm_media_start_respond",
+                          "-Wl,-u,hi3372_pcm_media_submit"))
         if flags:
             add_at(stage / "build/cmake/build_linker.cmake", "    ${LINKFLAGS}\n",
                    "    ${LINKFLAGS}\n" + "\n".join("    " + flag for flag in flags) + "\n")

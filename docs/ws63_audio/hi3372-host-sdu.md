@@ -137,3 +137,19 @@ sha256sum "$a/application_signed.bin" "$a/application.elf"
 "$od" -d --no-show-raw-insn --start-address=0x70110f68 --stop-address=0x7011100c "$a/application.elf"
 od -An -tx1 -j $((0x117876)) -N 42 "$a/application_signed.bin"
 ```
+
+### 2026-12-13 单音宿 START 的 SSF 应答边界
+
+`sdu/pcm_media.c::hi3372_pcm_media_start_respond` 将原厂 SSF request_id、实例和
+设备标识与本地 AP2、同代路径和实际成员绑定。先让 AS 方法所有者做准入，成功时
+只取这次排队的 START，RX 确认且绑定成功后调用原厂响应函数。响应未入队则锁定
+故障并停止接受新 SDU，保留待清退的引用。对重复请求或路径不可用发送拒绝。
+本地成功入队不作为对端已收到应答或完成 START 的证据。
+
+`artifacts/ws63-audio/hi3372-sink-start-owner-20261213/` 内的 host.sh、host-test.log
+覆盖原生命周期、正常 START、无 RX 和响应失败。实际运行共享 AS、路径、0xa4
+分发和测试回调，原厂传输、鉴权决策、远端音宿已就绪和底层静止均由夹具提供。
+build.sh、start-link.json 核对 SDK ELF a2dcd1a7… 及签名 b5fdadc1…。
+本次只在离线 SSF/Host SDU 构建保留入口，未烧录。当前 309 配组对照不发 START。
+实板需将实际 0605 服务和方法接入现有注册所有者，取代测试中的音源就绪决定，
+补两端音宿发现与真实传输和数字消费。不得仅凭上述 SDK 调用关系判双向通过。

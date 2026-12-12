@@ -68,3 +68,26 @@ ASAN_OPTIONS=detect_leaks=0 /tmp/hi3372-test-pcm-media
 ~~~
 
 2026-12-05，`artifacts/ws63-audio/hi3372-host-sdu-20261205-r1/as-media/` 中签名应用 SHA-256 为 `9b625db55476366ffefcf4b3912f2c72536e4a51deb0eb94dfc6f3e77826948b`，ELF 为 `eb7b1f0a9cb8c30215459ad6a71c235d4621c45e0f8ca79e80b57db8a6ffc97b`。应用集成入口分别位于 0x700569dc 和 0x70056810。`check-link.json` 核查 16 个调用者及两种 DLI RX 分流，`media-calls.asm` 保存实际指令。`host-media.log` 是主机运行结果，执行真实 AS 报文处理、配置、状态机、发送准入、ICB 检查及 PCM 回调。SDK 函数、路径/成员状态、无线传输和源启动确认均为夹具。当前该节点的实板轮次、正式交付、IQ 解码以及跨芯片内容关联均为零。
+
+## 单音宿 START 事务
+
+仅在原有 SSF、Host SDU 组合构建内，使用同一个已鉴权 AS 所有者和 RX 路径。
+`hi3372_pcm_media_start_respond` 接收原厂 SSF 方法回调结构，检查实际 server、控制实例、
+item、设备和连接代次。仅处理单个本地 AP2 的 START，其他请求仍由调用方处理。
+调用方必须在串行的 BTS 任务中执行，并已经准备好可接收数据的 offer。
+owner 拒绝与方法响应入队是两个结果，分别看 `ap_result` 与 `sdk_enqueue`。
+若绑定后响应发送失败，阻止后续提交，保留路径和绑定直至正式静止。
+不注册另一个 ISO 表，不从方法回调调用应用，不在 ISR 发送响应。
+
+沿用上节 clang 编译行和 SDK 构建命令。追加以下离线命令，输出为通过断言或非零退出，
+ELF 检查输出原厂分流和调用关系 JSON，不访问设备。
+
+~~~sh
+for case_name in start missing-rx enqueue-fail; do
+  ASAN_OPTIONS=detect_leaks=0 /tmp/hi3372-test-pcm-media "$case_name" || exit 1
+done
+python3 "$p/sdu/check_link.py" "$out/application.elf" "$bin" --start-response
+~~~
+
+该链接检查只证明入口与被调函数存在。对外发布 0605、实际注册方法、用对端 START 应答
+授权音源和双端正常清退仍需实板证据。当前建撤固件不含该独立组合入口。

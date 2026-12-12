@@ -57,6 +57,78 @@ audio_result hi3372_pcm_media_sink_start(const hi3372_pcm_config_route *route,
     return hi3372_pcm_sdu_bind(&binding, &owner->ap[1].format, path) ? AUDIO_OK : AUDIO_E_STATE;
 }
 
+audio_result hi3372_pcm_media_start_respond(const hi3372_pcm_config_route *route,
+    uint32_t generation, uint16_t device, uint8_t server, bool authorized,
+    const bs_sle_ssaps_req_call_method_cb_t *request, const struct hi3372_pcm_path *path,
+    hi3372_pcm_offer offer, hi3372_pcm_config_receipt *receipt)
+{
+    if (osal_in_interrupt())
+        return AUDIO_E_CONTEXT;
+    if (!authorized)
+        return AUDIO_E_SECURITY;
+    if (!route || !route->owner || !route->handles || !request || !request->value ||
+        !receipt || !path || !offer || route->direction != AS_SINK)
+        return AUDIO_E_ARGUMENT;
+    const hi3372_pcm_handles *h = route->handles;
+    audio_as_owner *owner = route->owner;
+    if (!generation || generation != owner->generation || generation != route->generation ||
+        generation != path->generation || device == UINT16_MAX || device != route->device ||
+        server != h->server || request->inst_id != h->control || request->item_id != 2 ||
+        !h->ap[1] || !h->method || h->method != owner->method ||
+        sle_get_device_id_by_conn_id(path->link.id.connection) != device)
+        return AUDIO_E_STALE;
+    if (!request->need_rsp || request->length != 3 || request->value[0] != AUDIO_AS_START ||
+        request->value[1] != 1 || request->value[2] != AS_SINK)
+        return AUDIO_E_UNSUPPORTED;
+    if (!owner->active || owner->dispatching || owner->queued || owner->inflight)
+        return AUDIO_E_BUSY;
+
+    uint8_t body[4];
+    uint16_t length = sizeof(body);
+    if (audio_as_owner_method(owner, generation, h->method, 0, request->value,
+                              request->length, body, &length) || length != sizeof(body))
+        return AUDIO_E_DATA;
+
+    /* Only this single AP is allowed. A rejection from the owner has not
+     * reserved an operation and must never consume another request. */
+    bool admitted = body[3] == 0;
+    uint32_t epoch = owner->operation_epoch;
+    bool bound = false;
+    if (admitted) {
+        audio_as_channel_request work;
+        if (audio_as_owner_channel_take(owner, generation, &work) != AUDIO_OK ||
+            work.opcode != AUDIO_AS_START || work.mask != AS_SINK || work.epoch != epoch ||
+            work.generation != generation)
+            return AUDIO_E_STATE;
+        audio_result result = hi3372_pcm_media_sink_start(route, generation, epoch, authorized, path, offer);
+        bound = result == AUDIO_OK;
+        if (!bound) {
+            (void)audio_as_owner_channel_finish(owner, generation, epoch, result);
+            body[3] = 12; /* Same per-AP refusal as the owner for unavailable media. */
+        }
+    }
+
+    /* RX and this handler share the serialized BTS task. No application code
+     * runs in this call. The SDK copies the response before it returns. */
+    bs_sle_ssaps_send_rsp_t response = {
+        .request_id=request->request_id, .value_len=length, .value=body
+    };
+    owner->dispatching = 1;
+    errcode_t sent = bs_sle_ssaps_send_method_response(device, server, &response);
+    owner->dispatching = 0;
+    *receipt = (hi3372_pcm_config_receipt){.sdk_enqueue=sent, .request_id=request->request_id,
+                                         .ap_result=body[3]};
+    audio_result result = sent == ERRCODE_SUCC ? AUDIO_OK : AUDIO_E_RESOURCE;
+    if (bound) {
+        if (result != AUDIO_OK)
+            (void)audio_as_owner_channel_fault(owner, generation, epoch, result);
+        result = audio_as_owner_channel_finish(owner, generation, epoch, result);
+        if (result != AUDIO_OK)
+            (void)hi3372_pcm_sdu_stop(generation); /* retain until verified quiescence */
+    }
+    return result;
+}
+
 struct hi3372_pcm_tx_receipt hi3372_pcm_media_submit(const hi3372_pcm_config_route *route,
     uint32_t generation, bool authorized, const struct hi3372_pcm_path *path,
     uint16_t sequence, const uint8_t *pcm, uint16_t length)

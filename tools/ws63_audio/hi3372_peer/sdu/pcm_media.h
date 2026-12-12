@@ -11,6 +11,14 @@ audio_result hi3372_pcm_media_sink_start(const hi3372_pcm_config_route *route,
     uint32_t generation, uint32_t operation_epoch, bool authorized,
     const struct hi3372_pcm_path *path, hi3372_pcm_offer offer);
 
+/* Serialized SSF method owner only. No deferred packet pointers. A response
+ * enqueue failure after binding closes admission but does not retire the path.
+ * Inspect receipt->ap_result even on AUDIO_OK (a rejection can be enqueued). */
+audio_result hi3372_pcm_media_start_respond(const hi3372_pcm_config_route *route,
+    uint32_t generation, uint16_t device, uint8_t server, bool authorized,
+    const bs_sle_ssaps_req_call_method_cb_t *request, const struct hi3372_pcm_path *path,
+    hi3372_pcm_offer offer, hi3372_pcm_config_receipt *receipt);
+
 struct hi3372_pcm_tx_receipt {
     audio_result admission;
     uint32_t sdk_status; /* meaningful only after admission == AUDIO_OK */

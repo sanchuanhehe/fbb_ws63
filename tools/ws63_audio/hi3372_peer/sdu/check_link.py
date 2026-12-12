@@ -7,7 +7,8 @@ import re
 import subprocess
 
 
-def check(elf, tools, paths=False, media=False):
+def check(elf, tools, paths=False, media=False, start_response=False):
+    media = media or start_response
     def read(tool, *args):
         return subprocess.check_output([tools / tool, *args, elf], text=True)
 
@@ -41,6 +42,11 @@ def check(elf, tools, paths=False, media=False):
             "gle_iso_set_data_path_handle": ("gle_aa_iso_set_data_path",),
             "gle_iso_remove_data_path_handle": ("gle_aa_iso_remove_data_path",),
         }
+        if start_response:
+            edges["hi3372_pcm_media_start_respond"] = (
+                "audio_as_owner_method", "audio_as_owner_channel_take", "hi3372_pcm_media_sink_start",
+                "bs_sle_ssaps_send_method_response", "audio_as_owner_channel_finish",
+                "audio_as_owner_channel_fault", "hi3372_pcm_sdu_stop")
         if media:
             edges.update({
                 "hi3372_pcm_media_sink_start": ("media_route", "hi3372_pcm_sdu_bind"),
@@ -70,5 +76,6 @@ if __name__ == "__main__":
     parser.add_argument("llvm_tools", type=Path)
     parser.add_argument("--paths", action="store_true", help="also verify native path requests and START gate")
     parser.add_argument("--media", action="store_true", help="verify the combined SSAP and SDU media adapters")
+    parser.add_argument("--start-response", action="store_true", help="also require the SSF START response path")
     args = parser.parse_args()
-    print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media), indent=2))
+    print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response), indent=2))

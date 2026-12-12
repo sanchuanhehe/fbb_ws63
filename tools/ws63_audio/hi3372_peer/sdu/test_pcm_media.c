@@ -84,9 +84,26 @@ static bool offer(uint32_t gen, uint16_t seq, const uint8_t *pcm, uint16_t size)
     ++deliveries; return true;
 }
 
-int main(void)
+static unsigned replies;
+static bool reply_error;
+static uint8_t reply_status;
+errcode_t bs_sle_ssaps_send_method_response(uint16_t dev, uint8_t srv, bs_sle_ssaps_send_rsp_t *r)
 {
-    const hi3372_pcm_handles handles = {.method = METHOD};
+    assert(owner.dispatching && dev==DEVICE && srv==3 && r->request_id==0x123);
+    assert(r->value_len==4 && !memcmp(r->value, (uint8_t[]){AUDIO_AS_START,1,2},3));
+    reply_status=r->value[3];
+    if (!reply_status) {
+        struct hi3372_pcm_sdu_counts stats;
+        assert(owner.inflight && !(owner.streaming & 2) && hi3372_pcm_sdu_counts(GEN,&stats));
+        assert(audio_as_owner_source_started(&owner,GEN)==AUDIO_E_STATE);
+    }
+    ++replies;
+    return reply_error ? 1 : 0;
+}
+
+int main(int argc, char **argv)
+{
+    const hi3372_pcm_handles handles = {.method=METHOD,.server=3,.control=9,.ap={14,15}};
     hi3372_pcm_config_route source = {.owner=&owner,.handles=&handles,.generation=GEN,
                                       .device=DEVICE,.direction=1};
     hi3372_pcm_config_route sink = source;
@@ -111,13 +128,55 @@ int main(void)
     assert(!hi3372_pcm_media_submit(&source, GEN, true, &paths[0], 0x1234, src, 320).accepted);
     /* A fixture supplies the peer source-ready decision, independent of AP2's local START. */
     assert(!audio_as_owner_source_started(&owner,GEN));
-    method(start,sizeof(start));
-    assert(hi3372_pcm_media_sink_start(&sink,GEN,owner.operation_epoch,true,&paths[1],offer) == AUDIO_E_STATE);
-    assert(!audio_as_owner_channel_take(&owner,GEN,&work));
-    assert(hi3372_pcm_media_sink_start(&sink,GEN,work.epoch-1,true,&paths[1],offer) == AUDIO_E_STALE);
-    assert(hi3372_pcm_media_sink_start(&sink,GEN,work.epoch,true,&paths[0],offer) == AUDIO_E_STATE);
-    assert(!hi3372_pcm_media_sink_start(&sink,GEN,work.epoch,true,&paths[1],offer));
-    assert(!audio_as_owner_channel_finish(&owner,GEN,work.epoch,AUDIO_OK));
+    if (argc==1) {
+        method(start,sizeof(start));
+        assert(hi3372_pcm_media_sink_start(&sink,GEN,owner.operation_epoch,true,&paths[1],offer) == AUDIO_E_STATE);
+        assert(!audio_as_owner_channel_take(&owner,GEN,&work));
+        assert(hi3372_pcm_media_sink_start(&sink,GEN,work.epoch-1,true,&paths[1],offer) == AUDIO_E_STALE);
+        assert(hi3372_pcm_media_sink_start(&sink,GEN,work.epoch,true,&paths[0],offer) == AUDIO_E_STATE);
+        assert(!hi3372_pcm_media_sink_start(&sink,GEN,work.epoch,true,&paths[1],offer));
+        assert(!audio_as_owner_channel_finish(&owner,GEN,work.epoch,AUDIO_OK));
+    } else {
+        uint8_t body[]={AUDIO_AS_START,1,2};
+        bs_sle_ssaps_req_call_method_cb_t call={.inst_id=9,.item_id=2,.request_id=0x123,
+            .need_rsp=true,.length=3,.value=body};
+        hi3372_pcm_config_receipt receipt={.request_id=0x456};
+        #define START_REQ(g,a) hi3372_pcm_media_start_respond(&sink,g,DEVICE,3,a,&call,&paths[1],offer,&receipt)
+        irq=true;
+        assert(START_REQ(GEN,true)==AUDIO_E_CONTEXT);
+        irq=false;
+        assert(START_REQ(GEN,false)==AUDIO_E_SECURITY);
+        assert(START_REQ(GEN-1,true)==AUDIO_E_STALE);
+        call.inst_id=7;
+        assert(START_REQ(GEN,true)==AUDIO_E_STALE);
+        call.inst_id=9;
+        body[2]=1;
+        assert(START_REQ(GEN,true)==AUDIO_E_UNSUPPORTED);
+        body[2]=2;
+        --call.length;
+        assert(START_REQ(GEN,true)==AUDIO_E_UNSUPPORTED);
+        ++call.length;
+        assert(!replies && !owner.queued && !owner.inflight && receipt.request_id==0x456);
+        if (!strcmp(argv[1],"missing-rx")) {
+            hi3372_pcm_path_cancel(&paths[1],GEN);
+            assert(!START_REQ(GEN,true) && replies==1 && reply_status==12 && receipt.ap_result==12);
+            assert(owner.streaming==1 && !owner.inflight && !hi3372_pcm_sdu_stop(GEN));
+            return 0;
+        }
+        if (!strcmp(argv[1],"enqueue-fail")) {
+            reply_error=true;
+            assert(START_REQ(GEN,true)==AUDIO_E_RESOURCE && replies==1 && receipt.sdk_enqueue);
+            assert(owner.streaming==1 && owner.channel_fault==AUDIO_E_RESOURCE && !owner.inflight);
+            assert(hi3372_pcm_sdu_stop(GEN)); /* fenced, still owned */
+            return 0;
+        }
+        assert(!strcmp(argv[1],"start"));
+        assert(!START_REQ(GEN,true) && receipt.request_id==0x123 && !receipt.ap_result && replies==1);
+        uint32_t epoch=owner.operation_epoch;
+        assert(!START_REQ(GEN,true) && receipt.ap_result==12 && replies==2);
+        assert(owner.operation_epoch==epoch && owner.streaming==3);
+        #undef START_REQ
+    }
 
     for (unsigned i=0;i<sizeof(src);++i) src[i]=(uint8_t)(i*3+11);
     irq = true;
