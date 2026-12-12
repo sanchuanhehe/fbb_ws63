@@ -778,3 +778,5 @@ python3 "$p/build.py" ../hi3372/headset <新输出目录> --local-label-update -
 只允许这一已登记对端的 2 MHz 原厂控制候选。G 方格本地组成员 UP 且 Host 行一致后，应用任务调用一次公开 `sle_iso_update_member_label(0, set, 1, member, 0)`。第 5 个实参为已配置槽。新增 journal 阶段 `update_return` 记录同步返回。最多等待 800 ms 观察异步命令退休，断链或异常提前结束等待。命令退休与成员清退独立，按原控制流程处理 RELEASE。没有 PCM 源或媒体 START。
 
 在固定 SHA、前任整区、P2 恢复包和双方部署回执核对后，使用现有 `--from-controller-group` 的 prepare/apply 与 `--boot-check`。apply 会写方格应用区并复位。309 的 `serial_flash.py --peer-announcer` 会复位并写其应用区。冻结计划设置 `vendor_schedule`、`vendor_b4_tx`、`stock_bandwidth=1`，用 `observe_3372.py --trace-vendor-schedule` 配合 `observe_309.py --label-status-parent-window` 各复位一次。方格观察器使用匹配 ELF 的 16 个快照地址，并在原厂 ROM 发送调用前尝试短暂停核读取 10 B。仅见调用前对象不能证明发出，需核对同一受保护父链上 309 的实际接收。不得把更新结果记作入站组应答或双端 READY。
+
+离线判别使用 `PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/compare_native_parent.py <trial>`，只读取冻结计划、带哈希的 UART、启动观察和快照。查看 `open.local_label_update`。仅此子项在已鉴权接收入口、同一组和成员的原厂下交、原始状态、发送前对象、完整 B4、退休全部匹配时通过。发前长度保留为实读值，接收端长度必须为 7，B4 生效时刻独立于 B2。该子项不证明 RF、空口 ACK 或对端安装。工具退出值仍按原有整轮检查，0 通过，1 轮次未通过，2 输入不完整或不匹配。原厂运行期更新和原厂初始 OPEN 分别验收。

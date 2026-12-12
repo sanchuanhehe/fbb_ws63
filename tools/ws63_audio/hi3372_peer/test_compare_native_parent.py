@@ -6,7 +6,7 @@ from compare_native_parent import (configuration_receipt, controller_ingress, fi
                                    inspect_fangge_b0_trace, inspect_incoming_label,
                                    inspect_first_iob_event, inspect_fresh_pair, inspect_group, inspect_incoming_open,
                                    inspect_label_origin_trace, inspect_label_response, inspect_label_status_trace,
-                                   inspect_member_readiness,
+                                   inspect_member_readiness, inspect_local_label_update,
                                    inspect_member_ready_trace, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0,
                                    inspect_reverse_vendor_b2, inspect_vendor_context,
@@ -20,6 +20,76 @@ from observe_3372 import (STANDARD_ADDRESS_ISOLATED_SIGNED, VENDOR_ADDRESS_ISOLA
                          native_incoming_label_record, native_member_hci_record, native_member_record, native_open_record)
 from observe_309 import label_status_boundaries
 from service_config_evidence import codec, metadata, qos
+
+
+class TestLocalUpdate(unittest.TestCase):
+    def setUp(self):
+        self.trace = (b'B4_TX_TRACE armed=0x6aa92\n'
+                      b'B4_TX_HANDOFF version=1 pc=0x6aa92 parent=1 member=2 sender=0x007f0001 receiver=0x00450001 '
+                      b'packet=0x00012340 pdu=b4000008000078563412 halt_read_ms=7\n'
+                      b'OFFSET_TRACE cleanup=running\nB2_SCHEDULE mcpu_after=authenticated 1 allrunning 1\n'
+                      b'PEER_STAGE_OK=b4-tx-boot-trace\n')
+        self.ctrl = dict(configured=True,set_opcode=0x2811,
+                         set_dli_ingress=dict(returned_set=8,returned_member_handle=162,matches_host_retirement=True))
+        self.rows = []
+        for op,body in ((0x280f,'0801a2000100'),(0x2812,'080001a2000100'),(0x2810,'080001a200')):
+            for stage,code in (('queue',op|0x8000),('send',op),('send_return',op)):
+                self.rows.append(dict(stage=stage,opcode=code,length=len(body)//2,prefix=body,detail=0))
+            if op==0x280f:
+                self.rows.append(dict(stage='label_report',opcode=0,parameters_present=True,status=0))
+            if op==0x2812:
+                self.rows.append(dict(stage='member_callback',opcode=0,detail=1))
+        self.rows.extend([dict(stage='ingress',opcode=0x2810,prefix='10280100',event_type=1,status=0,length=4),
+                          dict(stage='update_return',opcode=0,detail=0),
+                          dict(stage='retire',opcode=0xa810,detail=0)])
+        self.peer = dict(opcode='00b4',index='2',pdu='b4000708000078563412')
+        ingress = dict(complete=True,preceding_b0_identity_matches=[dict(b0_indexes=[0],b2_index=1)],
+                       records=[dict(opcode='00b0'),dict(opcode='00b2',index='1',pdu='b20021080000'+'01'*30),self.peer])
+        self.opening = dict(member=dict(generation=4,connection=1,handle=162,set=8,label=0,foreign=0),
+                            ssap_open=True,hi3372_member_up=True,label_before_create=True,vendor_ingress=ingress,
+                            member_hci=dict(generation=4,conn=1,handle=162,set=8,entries=self.rows,complete=True))
+
+    def review(self, trace=None):
+        return inspect_local_label_update(self.trace if trace is None else trace,self.opening,self.ctrl)
+
+    def test_join_separate_instants_and_late_api_return(self):
+        for length in (b'00',b'07'):
+            result = self.review(self.trace.replace(b'b40000',b'b400'+length))
+            self.assertTrue(result['confirmed'])
+            self.assertNotEqual(result['b2_instant'],result['b4_instant'])
+            self.assertFalse(result['rf_proven'] or result['ack_proven'])
+
+    def test_handoff_and_scope_required(self):
+        for source,target in ((b'member=2',b'member=1'),(b'parent=1',b'parent=0'),
+                              (b'0x00012340',b'0x0001ffff'),(b'78563412',b'79563412'),
+                              (b'b40000',b'b40006'),(b'cleanup=running',b'cleanup=unknown'),
+                              (b'B4_TX_HANDOFF',b'NO_HIT')):
+            self.assertFalse(self.review(self.trace.replace(source,target))['confirmed'])
+        self.assertFalse(self.review(self.trace+self.trace)['confirmed'])
+        self.opening['vendor_ingress']['complete'] = False
+        self.assertFalse(self.review()['confirmed'])
+
+    def test_peer_identity_and_order(self):
+        for raw in ('b4000709000078563412','b4000708000178563412','b4000708000078563413','b4000008000078563412'):
+            self.peer['pdu'] = raw
+            self.assertFalse(self.review()['confirmed'])
+        self.peer.update(index='0',pdu='b4000708000078563412')
+        self.assertFalse(self.review()['confirmed'])
+
+    def test_controller_and_retirement_are_distinct(self):
+        self.rows.pop()
+        self.assertEqual(self.review()['outcome'],'host_retirement_unverified')
+        self.rows[-2].update(prefix='1028010b',status=11)
+        self.assertEqual(self.review()['outcome'],'controller_rejected')
+        self.rows[-2].update(status=0)
+        self.assertEqual(self.review()['outcome'],'controller_status_unverified')
+
+    def test_stale_or_different_host_command(self):
+        self.opening['member_hci']['generation'] = 3
+        self.assertFalse(self.review()['confirmed'])
+        self.opening['member_hci']['generation'] = 4
+        self.rows[-5]['prefix'] = '080001a300'
+        self.assertFalse(self.review()['confirmed'])
 
 
 class TestNativeParent(unittest.TestCase):

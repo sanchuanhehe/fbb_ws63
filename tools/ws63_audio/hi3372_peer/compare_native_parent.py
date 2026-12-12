@@ -18,7 +18,7 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          NATIVE_INCOMING_B2_IMAGES, NATIVE_INCOMING_RESPONSE_SIGNED, VENDOR_B0_TRACE_PAIRS,
                          NATIVE_PARENT_SIGNED, STANDARD_ADDRESS_ISOLATED_SIGNED, STANDARD_CONTROLLER_FIXED_SIGNED,
                          STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
-                         STOCK_PEER_SCHEDULE_IMAGES,
+                         STOCK_PEER_SCHEDULE_IMAGES, LOCAL_UPDATE_SIGNED,
                          stock_offset_timeout_retired, native_peer_schedule_record,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
                          native_acb_offset_record, native_controller_record, native_group_record, native_incoming_record,
@@ -1094,6 +1094,108 @@ def inspect_vendor_open_ingress(uart, station, open_state, *, expected_version=N
                 outcome='vendor_long_proposal_at_entry' if proposals else 'vendor_long_proposal_unobserved')
 
 
+def inspect_local_label_update(trace, opening, controller):
+    """Join a local-group Host command, stock pre-ROM handoff and protected peer ingress.
+
+    Neither a controller status nor the pre-ROM call alone proves delivery.
+    The two devices have separate parent handle and generation namespaces.
+    """
+    log = trace.decode(errors='replace').splitlines()
+    armed = 'B4_TX_TRACE armed=0x6aa92'
+    resumed = ('OFFSET_TRACE cleanup=running' in log and
+               any(line.startswith('B2_SCHEDULE mcpu_after=') and 'allrunning 1' in line for line in log) and
+               'PEER_STAGE_OK=b4-tx-boot-trace' in log)
+    hits = [line for line in log if line.startswith('B4_TX_HANDOFF')]
+    report = dict(confirmed=False, command_submitted=False, controller_status=None, host_retired=False,
+                  trace_armed=log.count(armed)==1, trace_restored=resumed, handoff_hits=len(hits),
+                  tx_handoff=False, peer_entry=False, matching_b4=False, rf_proven=False, ack_proven=False)
+    member = opening['member']
+    journal = opening['member_hci']
+    returned = controller.get('set_dli_ingress', {})
+    if not (opening.get('ssap_open') and opening.get('hi3372_member_up') and opening.get('label_before_create')
+            and controller.get('configured') and controller['set_opcode']==0x2811
+            and returned.get('matches_host_retirement') and journal.get('complete')
+            and (returned.get('returned_set'),returned.get('returned_member_handle'))==(8,member['handle'])
+            and (journal['generation'],journal['conn'],journal['set'],journal['handle'])==
+                (member['generation'],member['connection'],8,member['handle'])
+            and (member['set'],member['label'],member['foreign'])==(8,0,0)):
+        return dict(report,outcome='local_member_identity_unverified')
+    rows = journal['entries']
+    parent, handle = member['connection'], member['handle']
+    identity = bytes((8,0,0))
+    update = bytes((8,0,1)) + handle.to_bytes(2,'little')
+    commands = ((0x280f, bytes((8,1))+handle.to_bytes(2,'little')+parent.to_bytes(2,'little')),
+                (0x2812, update+parent.to_bytes(2,'little')), (0x2810, update))
+    up = [i for i,r in enumerate(rows) if r['stage']=='member_callback' and r['detail']==1]
+    api = [r['detail'] for r in rows if r['stage']=='update_return']
+    report.update(api_returns=api, expected_request=update.hex())
+    positions = []
+    for opcode, body in commands:
+        indexes = [i for i,r in enumerate(rows) if r['opcode'] in (opcode,opcode|0x8000)
+                   and r['stage'] in ('queue','send','send_return')]
+        if len(indexes)!=3:
+            return dict(report,outcome=f'local_{opcode:#x}_transport_unverified')
+        q,s,done = (rows[i] for i in indexes)
+        if ([(r['stage'],r['opcode']) for r in (q,s,done)]!=
+                [('queue',opcode|0x8000),('send',opcode),('send_return',opcode)] or
+                any((r['length'],r['prefix'])!=(len(body),body.hex()) for r in (q,s)) or done['detail']):
+            return dict(report,outcome=f'local_{opcode:#x}_transport_mismatch')
+        positions.append(indexes)
+    if (api!=[0] or len(up)!=1 or not positions[0][1]<positions[1][0]<positions[1][1]<up[0]<positions[2][0]
+            or any(r['stage']=='member_callback' for r in rows[up[0]+1:positions[2][0]])):
+        return dict(report,outcome='local_update_after_link_unverified')
+    report['command_submitted'] = True
+    events = [(i,r) for i,r in enumerate(rows) if r['opcode']==0x2810 and r['stage']=='ingress']
+    retired = [(i,r) for i,r in enumerate(rows) if r['opcode']==0xa810 and r['stage']=='retire']
+    report.update(controller_events=[r for _,r in events],host_events=[r for _,r in retired])
+    if len(events)==1:
+        index,event = events[0]
+        raw = bytes.fromhex(event['prefix'])
+        if (positions[2][1]<index and event['event_type']==1 and event['length']==len(raw)==4 and
+                raw[:2]==b'\x10\x28' and raw[3]==event['status']):
+            report['controller_status'] = raw[3]
+            report['host_retired'] = len(retired)==1 and index<retired[0][0] and retired[0][1]['detail']==raw[3]
+
+    handoff = None
+    if len(hits)==1 and report['trace_armed'] and resumed and log.index(armed)<log.index(hits[0])<log.index('OFFSET_TRACE cleanup=running'):
+        match = re.fullmatch(r'B4_TX_HANDOFF version=1 pc=0x6aa92 parent=(\d+) member=(\d+) '
+                             r'sender=0x([0-9a-f]{8}) receiver=0x([0-9a-f]{8}) packet=0x([0-9a-f]{8}) '
+                             r'pdu=([0-9a-f]{20}) halt_read_ms=(\d+)',hits[0])
+        if match:
+            wire = bytes.fromhex(match[6])
+            report.update(pre_rom=wire.hex(),halt_read_ms=int(match[7]),packet_address=match[5])
+            if ((int(match[1]),int(match[2])+0xa0,int(match[3],16),int(match[4],16))==
+                    (parent,handle,0x7f0000|parent,0x450000|parent) and 0x10000<=int(match[5],16)<=0x20000-10 and
+                    wire[:2]==b'\xb4\0' and wire[2] in (0,7) and wire[3:6]==identity and
+                    int.from_bytes(wire[6:],'little')<1<<30):
+                handoff = wire
+                report['tx_handoff'] = True
+
+    ingress = opening['vendor_ingress']
+    proposals = [r for r in ingress['records'] if r['opcode']=='00b2']
+    replies = [r for r in ingress['records'] if r['opcode']=='00b4']
+    links = ingress.get('preceding_b0_identity_matches',[])
+    if (ingress['complete'] and len(proposals)==len(replies)==len(links)==1 and len(links[0]['b0_indexes'])==1
+            and int(proposals[0]['index'])<int(replies[0]['index'])):
+        b2, b4 = (bytes.fromhex(r['pdu']) for r in (proposals[0],replies[0]))
+        report.update(peer_pdu=b4.hex(), b2_instant=int.from_bytes(b2[6:10],'little'),
+                      b4_instant=int.from_bytes(b4[6:],'little'))
+        report['peer_entry'] = (len(b2)==36 and b2[3:6]==b4[3:6]==identity and
+                                len(b4)==10 and b4[:3]==b'\xb4\0\x07' and report['b4_instant']<1<<30)
+        # The LLCP length is finalized downstream of the captured call site.
+        report['matching_b4'] = bool(report['peer_entry'] and handoff and handoff[3:]==b4[3:])
+    checks = ((report['controller_status'] is not None,'controller_status_unverified'),
+              (report['controller_status']==0,'controller_rejected'),
+              (report['tx_handoff'],'stock_handoff_unverified'),
+              (report['peer_entry'],'peer_b4_unverified'),
+              (report['matching_b4'],'b4_handoff_entry_mismatch'),
+              (report['host_retired'],'host_retirement_unverified'))
+    for passed, reason in checks:
+        if not passed:
+            return dict(report,outcome=reason)
+    return dict(report,confirmed=True,outcome='local_label_b4_handoff_and_peer_entry_verified')
+
+
 def inspect_vendor_context(uart, ingress):
     """Check task admission and retirement against the independent ingress bytes."""
     rows = ws63_events(uart, 'QUERY_VENDOR_CONTEXT')
@@ -1587,7 +1689,8 @@ def review(trial):
     vendor_peer_phase = None
     vendor_crc_init = None
     vendor_first_event = None
-    bandwidth = int(signed == STOCK_PEER_GFSK_2M_SIGNED)
+    vendor_b4_trace = None
+    bandwidth = int(signed in (STOCK_PEER_GFSK_2M_SIGNED, LOCAL_UPDATE_SIGNED))
     if plan.get('stock_bandwidth', 0) != bandwidth:
         raise ValueError('stock bandwidth does not match the pinned application')
     if signed in STOCK_PEER_SCHEDULE_IMAGES:
@@ -1621,6 +1724,14 @@ def review(trial):
         if ((with_first_event and (not with_schedule or with_parent or with_peer_phase or with_crc or not bandwidth)) or
                 with_first_event != (snapshot.get('vendor_first_iob_event_observation') is True)):
             raise ValueError('first IOB event trace differs from frozen plan')
+        with_b4 = signed == LOCAL_UPDATE_SIGNED
+        if (with_b4 != (plan.get('vendor_b4_tx') is True) or
+                with_b4 != (snapshot.get('vendor_b4_tx_observation') is True) or
+                with_b4 and (not with_schedule or with_parent or with_peer_phase or with_crc or with_first_event or
+                    not plan.get('stock_local_update') or snapshot.get('boot_exit')!=0 or
+                    (plan.get('ws63_signed'),plan.get('ws63_package'))!=FANGGE_VENDOR_RADIO_2M_PAIR or
+                    tuple(plan.get(k) for k in ('rounds','retry','source_seconds','rf_samples'))!=(1,0,0,0))):
+            raise ValueError('local B4 control trial differs from frozen plan')
         trace_name = 'offset-boot-trace.log'
         trace_hash = 'offset_boot_trace_sha256'
         if with_schedule:
@@ -1632,6 +1743,8 @@ def review(trial):
             trace_name = 'crc-init-boot-trace.log'
         if with_first_event:
             trace_name = 'first-iob-event-boot-trace.log'
+        if with_b4:
+            trace_name = 'b4-tx-boot-trace.log'
         trace = (fangge/trace_name).read_bytes()
         for name in ('acpu', 'bt'):
             live = (fangge/f'{name}-live-code-info.bin').read_bytes()
@@ -1648,6 +1761,9 @@ def review(trial):
         elif with_first_event:
             vendor_first_event = trace
             execution = dict(verified=False, scope='not_sampled_in_first_iob_event_window')
+        elif with_b4:
+            vendor_b4_trace = trace
+            execution = dict(verified=False, scope='not_sampled_in_b4_tx_window')
         elif with_schedule:
             vendor_schedule = decode_vendor_schedule(trace.decode(errors='replace'), snapshot['boot_exit'],
                                                      with_parent=with_parent)
@@ -1721,6 +1837,13 @@ def review(trial):
             result['open']['vendor_crc_init'] = inspect_vendor_crc_init(vendor_crc_init,result['open'])
         if vendor_first_event is not None:
             result['open']['vendor_first_iob_event'] = inspect_first_iob_event(vendor_first_event, result['open'])
+        if vendor_b4_trace is not None:
+            configured = (inspect_controller(link, group, controller, int(signed in CONTROLLER_CROSS_IMAGES), bandwidth)
+                          if link and group['initialized'] and group['set']==8 and group['group']==0 else {})
+            label = inspect_local_label_update(vendor_b4_trace, result['open'], configured)
+            result['open']['local_label_update'] = label
+            if result['open']['confirmed'] and not label['confirmed']:
+                result['open'].update(confirmed=False, outcome=label['outcome'])
         if signed in STOCK_PEER_SCHEDULE_IMAGES:
             protected = bool(registration.get('initialized') and registration['set']['confirmed'] and
                              member.get('initialized') and
