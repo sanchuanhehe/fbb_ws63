@@ -2623,3 +2623,26 @@ python3 "$P/compare_native_parent.py" "$E"
 python3 "$P/media_evidence.py" "$E"
 python3 -m unittest discover -s "$P" -p 'test_*.py'
 ```
+
+#### 309 接收描述符边界，软件候选
+
+基于 6e9e6784，仅 `--query-media`。两槽各保留一份绑定 cookie 和有界计数。
+现有 valid 判定内读一次 RXPD+26 的高 11 位，分为 0、1～3、4、>4 和首个 >4 的
+原值与本地事件号。仅在原生解析器调用期间，按同一环境、cookie、索引、事件匹配
+内容入口。forwarded 表示已向原有接收函数传递，unowned 表示入口失去所有权，
+no_content 表示未见对应调用。重入、计数饱和或事件冲突使观察不可信。描述符
+仍由原路径释放，返回后不读 EM。退休后的任务一次输出 RX_BOUNDARY。
+只读工具要求相同代次、单次绑定、两项求和均等于 valid 且交接数等于 offered；
+该检查独立于交付。此版不能由长度 4 推断 MIC 或由长度 324 推断 320 B 音频。
+
+证据在 `artifacts/ws63-audio/hi3372-media-rx-boundary-20261213/`。首次 SDK
+链接缺 ws63_native_iob_rx_boundary_read，媒体定义只传到 app。针对性补到
+ws63_native_iob.c，服务夹具显式返回不支持。最初冲突测试向原本只收事件 7
+的正常回调送入事件 8 触发断言，改在失去所有权的夹具验证冲突，保留正常回调校验。
+主机 CTest 1805/1805（ASan/UBSan，关闭泄漏检测），工具 209/209，
+旧媒体故障重放逐字节一致。C 夹具运行两个真实 ISR 包装和任务交付，原厂分派与
+长度返回由夹具给定。复现命令为在仓库根执行 `bash artifacts/ws63-audio/hi3372-media-rx-boundary-20261213/build-linked.sh`
+（使用新输出名避免覆盖历史结果）。构建目录
+`build-fangge-media-309-rx-boundary-20261213-linked`，签名 SHA-256
+`92f09c83dd049f84cdc2b535239be1be9d9002e4f223ad42a899d46383b16f70`。
+仅构建，未烧录、未开新窗口，原始媒体 FAIL 不变。

@@ -958,3 +958,7 @@ RELEASE。响应超时或仍有借用保留现场。首次匹配的 DLI 前缀�
 错误时子 SED 均可读。该区间不用于估算丢帧。方格 v1 的 `fangge.available` 区分
 初始化、STOP 和退休时实际采集的字段。不可用时保留原始数值，不据此判断回收。
 未观察到回复且调用返回槽为零时，`stop_submit_confirmed=false`，实际下交未知。
+
+309 的 RX_BOUNDARY 只在媒体诊断构建退休后出现。boundary_accounted 校验单绑定
+的原始长度分桶、同步原厂解析调用与内容交接。历史无此行时不补算。事件号是 309
+本地值，长度为 RXPD 原值，forwarded 只表示进入现有接收函数。

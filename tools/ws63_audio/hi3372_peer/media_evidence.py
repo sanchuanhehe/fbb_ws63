@@ -121,7 +121,7 @@ def ws63(raw):
             continue
         m = re.fullmatch(rb'\[AUDIOPCM\] (END|STATS|RX_PUBLIC|SOURCE_RUN|CONSUMPTION|TX_OUTCOME|'
                          rb'RX_DELIVERY_REJECTED|FAULT_SOURCE_RUN|CORE_FAULT|CORE_FAULT_RX|TX_LEDGER|'
-                         rb'TX_STARTUP|RX_NATIVE|RX_PHASE|RX_ERROR|RX_ERROR_ROW|RX_STATUS|RX_STATUS_BIN|'
+                         rb'TX_STARTUP|RX_NATIVE|RX_BOUNDARY|RX_PHASE|RX_ERROR|RX_ERROR_ROW|RX_STATUS|RX_STATUS_BIN|'
                          rb'RX_CUSTODY|RX_PERIODIC|RX_SERVICE|REARM_RETIRED) (.*)',line.strip())
         if not m:
             continue
@@ -139,7 +139,29 @@ def ws63(raw):
             fault.get('result')==-8 and 0<fault.get('last_rx_us',0)<=fault.get('observed_us',0)):
             records['rx_watchdog_us'] = fault['observed_us']-fault['last_rx_us']
     records['descriptor_suffix_inference'] = descriptor_suffix(records)
+    if 'RX_BOUNDARY' in records:
+        records['boundary_accounted'] = boundary_accounted(records)
     return records
+
+
+def boundary_accounted(rows):
+    """Single binding only. A clean accounting of parser calls can coexist
+    with zero usable SDUs and must not change the media acceptance gates."""
+    tags = ('RX_BOUNDARY','RX_PHASE','RX_NATIVE','RX_CUSTODY')
+    if any(len(rows.get(k, [])) != 1 for k in tags):
+        return False
+    b,p,n,c = (rows[k][0] for k in tags)
+    fields = 'valid zero lt4 four gt4 first_gt4 event forwarded unowned no_content'.split()
+    if any(not 0 <= b.get(k,-1) <= 0xffffffff for k in fields):
+        return False
+    return bool(b.get('version') == 1 and b.get('cookie',0)>0 and b.get('handle',-1)>=0 and
+                b.get('generation') == p.get('generation') and b.get('generation',0)>0 and
+                b.get('result') == b.get('ambiguous') == b.get('irq') == p.get('result') ==
+                p.get('saturated') == c.get('saturated') == 0 and c.get('binds') == 1 and
+                b['valid'] == n.get('valid') == b['zero']+b['lt4']+b['four']+b['gt4'] ==
+                b['forwarded']+b['unowned']+b['no_content'] and b['forwarded'] == c.get('offered') and
+                ((b['gt4'] and 4 < b['first_gt4'] <= 2047 and b['event']<=65535) or
+                 (not b['gt4'] and not b['first_gt4'] and not b['event'])))
 
 
 def descriptor_suffix(rows):

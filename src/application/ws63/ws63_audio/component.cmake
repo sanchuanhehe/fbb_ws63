@@ -676,6 +676,8 @@ if("$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_QUERY_PEER_CONTROL}" STREQUAL "1")
         message(FATAL_ERROR "Query media requires reciprocal control on the protected vendor install")
     endif()
+    set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
+                 APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_MEDIA=1)
     foreach(excluded PCM_BODY_TRANSPORT PCM_BODY_PSK4M PCM_BODY_RESTART PCM_SERVICE_TIMING
                      PCM_SOURCE_5MS_LEAD PCM_TX_UNALIGNED_PROBE PCM_TX_BLOCK_START
                      PCM_RECEIVE_BUDGET PCM_PLAYOUT_TRACKING PCM_RETAINED_RESTART)

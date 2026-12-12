@@ -100,6 +100,21 @@ class NativeMedia(unittest.TestCase):
         rows['RX_ERROR_ROW'][-1].update(n=9,event=8,scheduled=8)
         self.assertIsNone(m.descriptor_suffix(rows))
 
+    def test_parser_accounting_requires_both_conservation_equations(self):
+        sample=(b'[AUDIOPCM] RX_PHASE result=0 generation=1 saturated=0\n'
+                b'[AUDIOPCM] RX_NATIVE valid=6\n'
+                b'[AUDIOPCM] RX_CUSTODY binds=1 offered=0 saturated=0\n'
+                b'[AUDIOPCM] RX_BOUNDARY version=1 result=0 generation=1 handle=1 cookie=2 valid=6 '
+                b'zero=3 lt4=0 four=2 gt4=1 first_gt4=324 event=0 forwarded=0 unowned=1 no_content=5 ambiguous=0 irq=0\n')
+        rows=m.ws63(sample)
+        self.assertTrue(rows['boundary_accounted'])
+        self.assertFalse(m.follower_checks(rows)['callbacks'])
+        for k in (b'cookie=2',b'four=2',b'no_content=5',b'unowned=1',b'first_gt4=324',b'ambiguous=0'):
+            self.assertFalse(m.ws63(sample.replace(k,k.split(b'=')[0]+b'=0' if k!=b'ambiguous=0'
+                                                 else b'ambiguous=1'))['boundary_accounted'])
+        self.assertFalse(m.ws63(sample+sample)['boundary_accounted'])
+        self.assertNotIn('boundary_accounted',m.ws63(sample[:-1]))
+
     def test_credit_cannot_supply_a_missing_callback(self):
         rows=m.ws63(b'[AUDIOPCM] STATS tx_used=0 rx_used=0 credits=2\n')
         self.assertTrue(m.follower_checks(rows)['pools'])

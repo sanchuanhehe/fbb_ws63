@@ -70,6 +70,69 @@ typedef struct {
     audio_result fault;
 } binding;
 static binding links[2];
+#ifdef WS63_AUDIO_QUERY_MEDIA
+/* The linked parser tail-calls the content ISR synchronously. Pair only
+ * inside that invocation. Never retain a descriptor or read EM on return. */
+typedef struct {
+    ws63_rx_boundary counts;
+    uint16_t event;
+    uint8_t index,active,seen;
+} rx_call;
+static rx_call calls[sizeof(links)/sizeof(links[0])];
+
+static rx_call *rx_begin(const binding *b,uint16_t event,uint8_t index,uint16_t raw)
+{
+    rx_call *call=&calls[b-links];
+    ws63_rx_boundary *s=&call->counts;
+    if(call->active) { s->ambiguous=1;return NULL; }
+    if(s->cookie!=b->cookie) { s->ambiguous=1;return NULL; }
+    if(s->valid==UINT32_MAX) { s->ambiguous=1;return NULL; }
+    ++s->valid;
+    if(!raw)++s->zero;
+    else if(raw<4)++s->shorter;
+    else if(raw==4)++s->four;
+    else {
+        if(!s->larger) { s->first_length=raw;s->first_event=event; }
+        ++s->larger;
+    }
+    call->event=event;call->index=index;call->seen=0;call->active=1;
+    return call;
+}
+
+static void rx_dispatch(void *env,uint16_t event,uint8_t index,int routed)
+{
+    for(unsigned i=0;i<sizeof(calls)/sizeof(calls[0]);++i) {
+        rx_call *call=&calls[i];
+        if(!call->active || links[i].env!=env)continue;
+        if(call->counts.cookie!=links[i].cookie || call->seen ||
+           call->index!=index || call->event!=event) {
+            call->counts.ambiguous=1;
+            continue;
+        }
+        call->seen=1;
+        if(routed)++call->counts.forwarded;
+        else ++call->counts.unowned;
+    }
+}
+
+audio_result ws63_native_iob_rx_boundary_read(uint16_t handle,uint32_t generation,
+                                             ws63_rx_boundary *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out || !generation)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();
+    const rx_call *found=NULL;
+    audio_result result=AUDIO_E_STALE;
+    for(unsigned i=0;i<sizeof(calls)/sizeof(calls[0]);++i) {
+        if(links[i].iob!=handle || links[i].generation!=generation)continue;
+        if(found || calls[i].active) { result=AUDIO_E_BUSY;break; }
+        found=&calls[i];
+        if(found->counts.cookie==links[i].cookie && links[i].cookie)result=AUDIO_OK;
+    }
+    if(result==AUDIO_OK)*out=found->counts;
+    osal_irq_restore(k);return result;
+}
+#endif
 static ws63_native_rx queue[AUDIO_RX_SLOTS];
 static ws63_native_stats stats;
 static ws63_native_rx_custody custody;
@@ -500,6 +563,9 @@ audio_result ws63_native_iob_bind(uint16_t iob,uint16_t acb,uint32_t id,uint32_t
         if (!links[i].active) {
             links[i]=(binding){.env=env,.lm=lm_comm_get_desc_env(iob),.parent_env=evt_task_comm_env_get(acb),
                 .generation=gen,.logical_id=id,.cookie=++next_cookie,.rx_task=osal_get_current_tid(),.iob=iob,.acb=acb,.active=1};
+#ifdef WS63_AUDIO_QUERY_MEDIA
+            calls[i]=(rx_call){.counts.cookie=links[i].cookie};
+#endif
             custody_count(&custody.binds);
             osal_irq_restore(k); return AUDIO_OK;
         }
@@ -519,6 +585,9 @@ audio_result ws63_native_iob_bind_rx(uint16_t iob,uint32_t gen)
         if (!links[i].active) {
             links[i]=(binding){.env=env,.lm=lm_comm_get_desc_env(iob),.generation=gen,
                 .cookie=++next_cookie,.rx_task=osal_get_current_tid(),.iob=iob,.acb=UINT16_MAX,.active=1};
+#ifdef WS63_AUDIO_QUERY_MEDIA
+            calls[i]=(rx_call){.counts.cookie=links[i].cookie};
+#endif
             custody_count(&custody.binds);osal_irq_restore(k);return AUDIO_OK;
         }
     }
@@ -588,6 +657,9 @@ extern void ws63_native_iob_rx_phase_record(void *,uint16_t,uint16_t,uint32_t,ui
 extern void native_evt_task_gle_iob_process_rx_desc_isr(void *,uint8_t,uint16_t);
 void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event_count)
 {
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    rx_call *call=NULL;
+#endif
     unsigned k=osal_irq_lock();binding *b=env?find(u16((const uint8_t *)env+40)):NULL;
     if(b && b->env==env) {
         uint32_t offset=(uint32_t)g_em_gle_rx_desc_offset+72u*index;
@@ -613,6 +685,9 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
         if(!b->fault && child_live(b) && parent_live(b) && (status&0x8000u) &&
            !(status&0x3b3fu) && !((const uint8_t *)env)[265]) {
             ++stats.valid_frames;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+            call=rx_begin(b,event_count,index,(uint16_t)(u16(pd+26)>>5));
+#endif
 #if defined(WS63_AUDIO_PCM_SESSION) || defined(WS63_AUDIO_IOB_UPDATE_ENABLED)
             if(!b->stop_requested) {
                 audio_result tr=ws63_native_iob_sync_track(env,event_count,
@@ -625,6 +700,14 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
     osal_irq_restore(k);
     /* Native full parser still owns descriptor release and content dispatch. */
     native_evt_task_gle_iob_process_rx_desc_isr(env,index,event_count);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    if(call) {
+        k=osal_irq_lock();
+        if(!call->seen)++call->counts.no_content;
+        call->active=0;
+        osal_irq_restore(k);
+    }
+#endif
 }
 /* The original descriptor ISR calls this BEFORE its full error mask check.
  * Do not narrow the acquisition window or publish readiness on CRC/MIC errors.
@@ -775,7 +858,11 @@ void evt_task_gle_iob_process_rx_content_isr(void *env,uint8_t index,uint16_t ev
 {
     unsigned int k=osal_irq_lock();
     binding *b=env ? find(u16((const uint8_t *)env+40)) : NULL;
-    if (b && b->env==env && child_live(b) && parent_live(b)) { receive_descriptor(b,index,0,0,event_count,1); }
+    int routed=b && b->env==env && child_live(b) && parent_live(b);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    rx_dispatch(env,event_count,index,routed);
+#endif
+    if (routed) { receive_descriptor(b,index,0,0,event_count,1); }
     else {
         /* Preserve original disposal for unowned IOB links. Other protocols do
          * not acquire a second consumer. This function is only called for the

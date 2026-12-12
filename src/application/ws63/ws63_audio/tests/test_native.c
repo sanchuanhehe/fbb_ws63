@@ -178,8 +178,24 @@ void ws63_native_iob_rx_phase_record(void *e,uint16_t event,uint16_t status,uint
 { assert(e==env && nesting);(void)event;(void)status;(void)coarse;(void)fine; }
 void em_free_gle_rx_desc(uint8_t);
 static unsigned parsed;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+static int content_mode;
+#endif
 void native_evt_task_gle_iob_process_rx_desc_isr(void *e,uint8_t index,uint16_t count)
-{ assert(e==env && index==0 && count==7);++parsed;em_free_gle_rx_desc(index); }
+{
+    assert(e==env && index==0 && count==7);++parsed;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    /* The native parser is a fixture. Exercise the real two ISR boundaries
+     * including a child that disappears between them. */
+    if(content_mode) {
+        present=content_mode==1;
+        evt_task_gle_iob_process_rx_content_isr(e,index,content_mode==3?8:count);
+        present=1;
+        return;
+    }
+#endif
+    em_free_gle_rx_desc(index);
+}
 uint16_t em_get_rx_buff_offset(uint8_t i) { assert(i<6); return rx_offset; }
 uint16_t evt_task_gle_get_rx_length(uint16_t h,uint8_t i) { assert((h==3 || h==4) && i<6); return length; }
 void em_free_gle_rx_desc(uint8_t i)
@@ -542,6 +558,40 @@ int main(void)
     ws63_native_iob_stats(&s);assert(s.valid_frames==frames+3 && parsed==old_parsed+5 && freed==old_released+5);
     assert(s.rx_descriptors==5 && s.rx_error_frames==2 && s.rx_masked==2 && !s.rx_missing_done);
     assert(s.rx_error_or==0x8003 && s.rx_first_error==0x8001 && s.last_rx_status==0x8000);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    ws63_rx_boundary boundary;
+    assert(ws63_native_iob_rx_boundary_read(3,11,NULL)==AUDIO_E_ARGUMENT);
+    assert(ws63_native_iob_rx_boundary_read(3,10,&boundary)==AUDIO_E_STALE);
+    in_irq=1;assert(ws63_native_iob_rx_boundary_read(3,11,&boundary)==AUDIO_E_CONTEXT);in_irq=0;
+    assert(ws63_native_iob_rx_boundary_read(3,11,&boundary)==AUDIO_OK);
+    assert(boundary.cookie && boundary.valid==3 && boundary.no_content==3 && !boundary.ambiguous);
+    uint32_t old_cookie=boundary.cookie;
+    ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
+    assert(ws63_native_iob_rx_boundary_read(3,11,&boundary)==AUDIO_OK && boundary.valid==3);
+    present=1;assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    assert(ws63_native_iob_rx_boundary_read(3,11,&boundary)==AUDIO_OK);
+    assert(boundary.cookie!=old_cookie && !boundary.valid);
+    length=320;
+    static const uint16_t sizes[]={0,3,4,324,327};
+    unsigned ncallbacks=callbacks,nfreed=freed;
+    for(unsigned i=0;i<5;i++) {
+        fill();
+        frame_pd[26]=(uint8_t)((sizes[i]<<5)|31u);
+        frame_pd[27]=(uint8_t)(sizes[i]>>3);
+        content_mode=i==3?1:i==4?2:0;
+        in_irq=1;evt_task_gle_iob_process_rx_desc_isr(env,0,7);in_irq=0;
+    }
+    assert(freed==nfreed+5 && callbacks==ncallbacks);
+    assert(ws63_native_iob_rx_boundary_read(3,11,&boundary)==AUDIO_OK);
+    assert(boundary.valid==5 && boundary.zero==1 && boundary.shorter==1 && boundary.four==1 &&
+           boundary.larger==2 && boundary.first_length==324 && boundary.first_event==7 &&
+           boundary.forwarded==1 && boundary.unowned==1 && boundary.no_content==3 && !boundary.ambiguous);
+    assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==ncallbacks+1);
+    fill();content_mode=3;
+    in_irq=1;evt_task_gle_iob_process_rx_desc_isr(env,0,7);in_irq=0;content_mode=0;
+    assert(ws63_native_iob_rx_boundary_read(3,11,&boundary)==AUDIO_OK && boundary.ambiguous);
+    assert(ws63_native_iob_poll()==AUDIO_OK && callbacks==ncallbacks+1 && freed==nfreed+6);
+#endif
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     assert(ws63_native_iob_rx_flow_read(&flow)==AUDIO_OK);
     assert(flow.descriptors==5 && flow.last_descriptor_event==7 && !flow.saturated);

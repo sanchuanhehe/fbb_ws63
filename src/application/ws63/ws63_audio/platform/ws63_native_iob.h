@@ -74,6 +74,17 @@ typedef struct {
     uint32_t queued,delivered,used,borrowed,active_bindings;
 } ws63_native_rx_custody;
 audio_result ws63_native_iob_rx_custody_read(ws63_native_rx_custody *out);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+/* One native binding, including time before START. Length is RXPD+26 >> 5
+ * before the vendor MIC decision. No inference about SDU size or airtime. */
+typedef struct {
+    uint32_t cookie,valid,zero,shorter,four,larger,forwarded,unowned,no_content;
+    uint16_t first_length,first_event;
+    uint8_t ambiguous;
+} ws63_rx_boundary;
+audio_result ws63_native_iob_rx_boundary_read(uint16_t handle,uint32_t generation,
+                                             ws63_rx_boundary *out);
+#endif
 /* Fault-event task snapshot of the owned SRAM ring, not a radio observation.
  * Three metadata positions: tail, second (if present), last (if distinct).
  * No payload/pointers/EM access, queue progress or lifetime authority. */
