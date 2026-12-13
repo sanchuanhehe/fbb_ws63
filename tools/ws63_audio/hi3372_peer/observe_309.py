@@ -103,7 +103,9 @@ def _stamp_install(trial, pair):
     raw = (trial / "plan.json").read_bytes()
     plan = json.loads(raw)
     check_stamp_plan(plan)
-    directory = trial / "preimage309"
+    # AP1 writes an absolute dump command even when the offline caller
+    # supplied a relative trial. Keep matching the full original path.
+    directory = trial.resolve() / "preimage309"
     _verify_ap1_log(directory)
     pre = (directory / "application.bin").read_bytes()
     result = json.loads((directory / "result.json").read_text())

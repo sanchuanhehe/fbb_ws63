@@ -1537,3 +1537,5 @@ python3 -B -m unittest test_map_replay test_observe_309 test_observe_3372 test_c
 ```
 
 --rx-stamps 也可审阅历史稀疏样本。--require-rx-stamps 要求按完整事件轨迹重算的选样序和计数、同事件的预留与时间记录一致，无缺失及溢出。对错误行只报告条件时间差，不能作为有效同步、RF 归属、载荷正确或任务回调的判据。
+
+RX_STAMP 的前像校验与后像统一以计划所在目录的绝对路径核对 AP1 命令。仓库根目录相对路径和绝对路径回放应逐字节相同。原始 independent.json 的路径错误留存，复核用 relative-replay.json 与 absolute-replay.json。错误的 preimage309 目标、另一窗口的命令、计划改变及内容差异仍应拒绝。此处只修复离线路径解析，未修改媒体要求。

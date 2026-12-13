@@ -1,6 +1,7 @@
 """Synthetic AP1 receipts. No probe, UART or OpenOCD access."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -106,6 +107,14 @@ class SedReadback(unittest.TestCase):
             self.proc.assert_not_called()
             self.assertEqual(self.readback(), self.original)
             self.assertIn("echo RX_STAMP_AP1=", (self.output/"readback.cfg").read_text())
+            relative = Path(os.path.relpath(self.trial))
+            self.assertEqual(observer.verified_announcer(relative), self.original)
+            command = (pre / "readback.cfg").read_text()
+            self.assertIn(str(pre / "application.bin"), command)
+            (pre / "readback.cfg").write_text(command.replace(str(pre), str(self.output)))
+            with self.assertRaisesRegex(ValueError, "AP1 observation"):
+                observer.verified_announcer(relative)
+            (pre / "readback.cfg").write_text(command)
             self.plan.write_text(json.dumps(plan, indent=2))
             with self.assertRaises(ValueError):
                 observer.verified_announcer(self.trial)
