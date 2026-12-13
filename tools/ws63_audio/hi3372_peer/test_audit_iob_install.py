@@ -8,6 +8,31 @@ from audit_radio_reference import ROOT
 
 
 class ControllerInstall(unittest.TestCase):
+    def test_link_check_keeps_reviewed_group_but_does_not_accept_older_t(self):
+        root = ROOT/'artifacts/ws63-audio'
+        paths = [root/'hi3372-iob-setter-20261213/session.log',
+                 root/'hi3372-group-install-20261213/checked/application.elf',
+                 root/'build-fangge-media-309-link-check-20261213/ws63-audio.elf',
+                 root/'rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin',
+                 root/'build-fangge-media-309-install-check-20261213/ws63-audio.elf']
+        if not all(p.is_file() for p in paths) or any(
+                not (SDK/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin').is_file()
+                for sub,variant,_,_ in PROFILES.values()):
+            self.skipTest('requires actual applications, signed images and ROM')
+        log=paths[0].read_text()
+        g,t,rom,old=(p.read_bytes() for p in paths[1:])
+        r=audit(log,t,sender=g,follower_rom=rom,group_install=True,link_check=True)
+        self.assertEqual(r['ws63_install']['guarded_child_call'],0x290b2a)
+        self.assertEqual(r['ws63_install']['init_call'],0x3497d4)
+        self.assertFalse(r['ws63_install']['setter_adjusts_again'])
+        result=r['link_controls']
+        self.assertEqual((result['g_upper'],result['t_upper'],result['protection_mask']),(0x2000,0x1000,0xf00))
+        for k in ('engine_input','selected_algorithm','upper_nibble_meaning','per_packet_result'):
+            self.assertIsNone(result[k])
+        for img,group,new in ((old,True,True),(t,False,True),(t,True,False),(t[:-1],True,True)):
+            with self.assertRaises(ValueError):
+                audit(log,img,sender=g,follower_rom=rom,group_install=group,link_check=new)
+
     def test_group_install_with_its_actual_follower_and_all_profiles(self):
         root = ROOT/'artifacts/ws63-audio'
         paths = [root/'hi3372-iob-setter-20261213/session.log',

@@ -2022,6 +2022,18 @@ python3 -B -m unittest test_audit_iob_install
 描述符分属不同的表，0x11c28 的动作也要单独解释。工具不推断直接分派、
 实际硬件引擎输入或第三方板卡兼容性。运行时证据仍走 media_evidence.py。
 
+复核 LINK_CHECK 时，沿用上方环境、方格 GROUP_INSTALL 和两块板各自的
+ROM 证据。必须同时换用 309 新 ELF 和 `--link-check`。该离线选项继续
+校验创建、排程和初始分派表，并在 `link_controls` 单列父链选择、安装检查、
+任务检查及 SED+4 初始化的调用点。不会连接设备或修改固件。
+
+```sh
+python3 -B "$p/audit_iob_install.py" "$a/hi3372-iob-setter-20261213/session.log" \
+  "$a/build-fangge-media-309-link-check-20261213/ws63-audio.elf" \
+  --link-check --group-install-elf "$a/hi3372-group-install-20261213/checked/application.elf" \
+  --ws63-rom "$a/rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin"
+```
+
 RX_LEAD 复用 audit_iob_install.py。使用已封存的方格指令记录、两个实际 ELF
 及 309 原 ROM，增加成组选项 `--rx-lead-elf <方格 ELF> --ws63-rom <309 ROM>`，
 与旧 `--handoff-elf` 互斥。须有本机 SDK、Python 3 及上述工具依赖。

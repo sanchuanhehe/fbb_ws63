@@ -13,7 +13,7 @@ import struct
 from audit_controller_open import (MappedImage, PROFILES, ROM_SYMBOLS, SDK, GROUP_SITES, allocated_bytes,
                                    inspect_bmic_header_length, jump_target, sha, signed)
 from audit_radio_reference import ISA, text_elf
-from observe_309 import GROUP_INSTALL_ELF, HOST_DISPATCH_ELF, INSTALL_CHECK_ELF
+from observe_309 import GROUP_INSTALL_ELF, HOST_DISPATCH_ELF, INSTALL_CHECK_ELF, LINK_CHECK_ELF
 from observe_3372 import PROBE
 
 
@@ -165,9 +165,10 @@ def unicast_schedule(sender, im, *, lead=False, dispatch=False, group_install=Fa
                 actual_execution=None, later_reconfiguration=None, effective_air_inputs=None)
 
 
-def ws63_lead_install(elf, rom, *, group_install=False):
+def ws63_lead_install(elf, rom, *, group_install=False, link_check=False):
     """Check the initial table and code, not the live table, SED, or packet inputs."""
-    if sha(elf) != (INSTALL_CHECK_ELF if group_install else B2_MAP) or sha(rom) != T_ROM:
+    expected = LINK_CHECK_ELF if link_check else INSTALL_CHECK_ELF if group_install else B2_MAP
+    if (link_check and not group_install) or sha(elf) != expected or sha(rom) != T_ROM:
         raise ValueError('unexpected follower or ROM')
     def code(pc, n):
         return rom[pc-0x100000:pc-0x100000+n]
@@ -175,7 +176,10 @@ def ws63_lead_install(elf, rom, *, group_install=False):
         return allocated_bytes(elf, pc, n)
     # Actual objdump of the two vendor jal16 words has the same 0x138e8a
     # target. Pin those exact words, do not apply the RV32 JAL decoder to them.
-    if group_install:
+    if link_check:
+        init, adjust, child, init_word, child_word = 0x3497d4, 0x290b0a, 0x290b2a, '7bfe6eeb', '7b8f0a36'
+        vendor, overlay, install = 0x4c8, 0x270, 0x29098e
+    elif group_install:
         init, adjust, child, init_word, child_word = 0x3494ec, 0x29083e, 0x29085e, '7bfefe99', '7b8fca62'
         vendor, overlay, install = 0x1e0, 0x110, 0x2906cc
     else:
@@ -207,6 +211,56 @@ def ws63_lead_install(elf, rom, *, group_install=False):
                 adjustment=adjust, dispatch=0x138e8a, elf_setters=setters,
                 common_store=0x138f1e, halfword_offsets=offsets, setter_adjusts_again=False,
                 live_table=None, later_reconfiguration=None, engine_inputs=None)
+
+
+def link_control_sites(elf, rom, bmic):
+    """Check the public selector, setup and +4 writes in the actual LINK_CHECK pair."""
+    def read(pc, size):
+        if pc < 0x100000:
+            return bmic.read(pc, size)
+        if pc < 0x180000:
+            return rom[pc-0x100000:pc-0x100000+size]
+        return allocated_bytes(elf, pc, size)
+
+    # Keep the disjoint reviewed functions separate. Do not scan literals
+    # for apparent calls or treat the TM/IMB setter as an IOB call site.
+    sites = (
+        (0x3e33c, 64, 'e791cb110fb00831feccc9ff5fdddc6f0032817ab36eae4efede0a898cf38286'),
+        (0x3e3c0, 38, '3ed110f0fac302bcb4bbc8cac4a72abc4396e164a15594c6da969eaeb800a9af'),
+        (0x349914, 26, 'c4120e1af2801133350bb9e7696eb9ce37802c768e13474c1500960c0d89abfe'),
+        (0x349694, 112, '77c46523ac8e3884e9092904f16448bd69a7ef74a2f78778f85ab3cfc5cd7789'),
+        (0x349798, 66, '0dd58508e20b8b2ca3699a4c989302b49a26ed7e393592230f8e8ce314af7966'),
+        (0x3521e4, 140, '6d143525c2734b4da036125a4ff07325d22a3326301c15fe2d0c0424e4add849'),
+        (0x2906ac, 134, 'a2b403261f7d45d928e76e7067294bc9f8ceff191a2bfe114d0cab25c70aaad7'),
+        (0x290318, 88, '3c690d57ea49cbe9b7e8607d89e8cb52b32e2a13526e29ac92d90fd97ee3c31c'),
+        (0x290370, 354, '603426f985e288368d2106be31cc505ff671d93cfce362d5be26b5d7b1d7937d'),
+        (0x290bfe, 432, '604c4165670289736cc6905b88dcf9e03e87672e4ea05e2569d5ecc1ba2e0044'),
+        (0x138ec2, 32, 'a7e7fd16a5ba9aab069b91207d075849e7095040f8e939dcd69c3f5b91e9e814'),
+        (0x1385be, 120, '8f17f4dafa2e95463805e4727ccd8d56fe87c3ea822aa4d7786286ec544d6d39'),
+        (0x1386ac, 120, '13fd67c9946ee781960bb5bf66603dd5a83ce9f4e8ae901acf9debb758198b3d'),
+        (0x138fbe, 42, '9a2ca8739ac21565b4cfa98797bd3ea5cc8f7e3fe95e162573e00618f5482b40'),
+    )
+    for pc, size, digest in sites:
+        if sha(read(pc,size)) != digest:
+            raise ValueError(f'changed LINK_CHECK code at {pc:#x}')
+    for pc, target in ((0x3528a2,0x2906ac), (0x352d28,0x2906ac), (0x2906be,0x3521e4),
+                       (0x290b94,0x290318), (0x290cf2,0x290318),
+                       (0x290ba0,0x290370), (0x290cfe,0x290370),
+                       (0x1385d6,0x138fbe), (0x1386c4,0x138fbe)):
+        if jump_target(pc, int.from_bytes(read(pc,4),'little'), link=1) != target:
+            raise ValueError(f'changed LINK_CHECK call at {pc:#x}')
+    enables = [int.from_bytes(read(0x1802b8+24*i+12,4),'little') for i in range(2)]
+    if (enables != [0x1386ac,0x1385be] or read(0x290b38,4).hex() != '7b8faa38'
+            or compressed_jump(0x3e9e8,read(0x3e9e8,2),True) != 0x3e2b2):
+        raise ValueError('unexpected link control initialization or enable table')
+    # G keeps bits 11:7 and sets bit 13. T masks to 12 bits and sets
+    # bit 12 in both init and update. These are not the protection bits.
+    return dict(g_init=[0x3e37a,0x3e3e4], g_upper=0x2000,
+                t_init=0x34992c, t_update=0x349702, t_upper=0x1000,
+                t_parent_selector=0x3521e4, t_primary_offset=6, t_alternate_offset=182,
+                t_setup_check=0x290ba0, t_task_check=0x290cfe, t_enable_table=enables,
+                protection_mask=0xf00, selected_algorithm=None, upper_nibble_meaning=None,
+                engine_input=None, per_packet_result=None)
 
 
 def reviewed_install_profile(name, image, bmic):
@@ -294,15 +348,19 @@ def compare_profiles(root, bmic, sender):
     return dict(type_one_builder=0x7011ed88, send_length=27, images=result)
 
 
-def audit(log, elf, root=SDK, export=None, sender=None, follower_rom=None, *, dispatch=False, group_install=False):
+def audit(log, elf, root=SDK, export=None, sender=None, follower_rom=None, *, dispatch=False,
+          group_install=False, link_check=False):
     rom = code_windows(log)
     sub, variant, expected, symbols_pin = PROFILES['bmic']
     raw = (root/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin').read_bytes()
     symbols = (root/sub/ROM_SYMBOLS).read_bytes()
     lead = follower_rom is not None
-    if (lead and sender is None) or ((dispatch or group_install) and not lead) or (dispatch and group_install):
+    if ((lead and sender is None) or ((dispatch or group_install) and not lead)
+            or (dispatch and group_install) or (link_check and not group_install)):
         raise ValueError('expected a pinned Host ELF and the paired 309 ROM')
     follower = INSTALL_CHECK_ELF if group_install else B2_MAP if lead else FOLLOWER if sender is None else TX_PD
+    if link_check:
+        follower = LINK_CHECK_ELF
     if (sha(raw), sha(symbols), sha(elf)) != (expected, symbols_pin, follower):
         raise ValueError('bmic image, ROM symbols or 309 ELF differs')
     im = MappedImage(raw)
@@ -344,12 +402,15 @@ def audit(log, elf, root=SDK, export=None, sender=None, follower_rom=None, *, di
     if group_install:
         route['signed_profiles'] = compare_profiles(root, im, sender)
     if lead:
-        route['ws63_install'] = ws63_lead_install(elf, follower_rom, group_install=group_install)
+        route['ws63_install'] = ws63_lead_install(elf, follower_rom, group_install=group_install, link_check=link_check)
+    if link_check:
+        route['link_controls'] = link_control_sites(elf, follower_rom, im)
     pc, size, digest = {
         FOLLOWER: (0x28e508, 0x1ac, 'ffea7434b3f46e1016c1bbe7cf37778b80d06b7c76fdf6ba3e16f0cde68335f2'),
         TX_PD: (0x2902a2, 0x21e, '94debb92590b273c8877ccd8ded9c2a2264ccd80707f3841401377f0b857b4a3'),
         B2_MAP: (0x29057e, 0x21e, '17f23b50378b8d7582a66eaf668594b75075dd907a0184f4864d51583c682002'),
-        INSTALL_CHECK_ELF: (0x2906cc, 0x258, '5d1dc81183d5006e07068643a1282fc547b2bc01e0b79d480ba8cc463fd4d979')
+        INSTALL_CHECK_ELF: (0x2906cc, 0x258, '5d1dc81183d5006e07068643a1282fc547b2bc01e0b79d480ba8cc463fd4d979'),
+        LINK_CHECK_ELF: (0x29098e, 0x270, '186ab72324599b8c00d8b78d575c7e92a7f102e2d6752432133413bae53b4012')
     }[follower]
     if sha(allocated_bytes(elf, pc, size)) != digest:
         raise ValueError('unexpected 309 install code')
@@ -377,13 +438,16 @@ if __name__ == '__main__':
     host.add_argument('--rx-lead-elf', type=Path, help='audit RX_LEAD Host with B2_MAP and --ws63-rom')
     host.add_argument('--tx-dispatch-elf', type=Path, help='audit TX_DISPATCH Host and bmic H setup with B2_MAP')
     host.add_argument('--group-install-elf', type=Path, help='GROUP_INSTALL with INSTALL_CHECK and all three SDK profiles')
+    cli.add_argument('--link-check', action='store_true', help='require the new 309 LINK_CHECK ELF with the same GROUP_INSTALL G')
     cli.add_argument('--ws63-rom',type=Path, help='309 ROM for RX_LEAD, TX_DISPATCH or GROUP_INSTALL')
     cli.add_argument('--export', type=Path, help='new folder for disassembly of the five checked excerpts')
     args = cli.parse_args()
+    if args.link_check and not args.group_install_elf:
+        cli.error('--link-check requires --group-install-elf')
     if bool(args.rx_lead_elf or args.tx_dispatch_elf or args.group_install_elf) != bool(args.ws63_rom):
         cli.error('pair --ws63-rom with --rx-lead-elf, --tx-dispatch-elf or --group-install-elf')
     sender = args.handoff_elf or args.rx_lead_elf or args.tx_dispatch_elf or args.group_install_elf
     print(json.dumps(audit(args.log.read_text(), args.follower_elf.read_bytes(), export=args.export,
                            sender=sender.read_bytes() if sender else None, dispatch=bool(args.tx_dispatch_elf),
                            follower_rom=args.ws63_rom.read_bytes() if args.ws63_rom else None,
-                           group_install=bool(args.group_install_elf)), indent=2))
+                           group_install=bool(args.group_install_elf), link_check=args.link_check), indent=2))
