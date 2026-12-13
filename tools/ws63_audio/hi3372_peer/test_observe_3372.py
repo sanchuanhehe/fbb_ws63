@@ -47,6 +47,7 @@ class MemberClockIsolation(unittest.TestCase):
         with patch.object(o, 'run_debug', side_effect=AssertionError('offline only')):
             result = o.member_clock_exit_evidence(self.trial)
         self.assertEqual(result['failed_checks'], ['local_stop_exit.authorized'])
+        self.assertEqual(result, json.loads(json.dumps(result)))
         for key in ('rx_base_retirement','normal_release','same_boot_reuse','snapshot_verified'):
             self.assertIs(result[key], False)
         cm, member, credits, ws63 = (result[k] for k in ('connection','member','credits','ws63'))
@@ -113,6 +114,7 @@ class MemberClockIsolation(unittest.TestCase):
                 log.write_text(fresh)
                 result = o.check_member_clock_isolation(folder)
                 self.assertEqual((result['snapshot_verified'], result['snapshot_objects']), (True,42))
+                self.assertEqual(result, json.loads(json.dumps(result)))
                 self.assertFalse(result['same_boot_reuse'] or result['normal_release'] or result['rx_base_retirement'])
                 for name in ('bt-expected-code-info.bin','acpu-live-code-info.bin','member-rate.bin','owner-stop.bin'):
                     target = folder/name
