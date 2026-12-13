@@ -819,3 +819,27 @@ d=artifacts/ws63-audio/periodic-rx-wake-result-20261214
 sha256sum --quiet -c "$d/paired.sha256"
 python3 -B "$d/review.py" | cmp - "$d/review.json"
 ```
+
+#### 2026-12-14 T301 看门狗前进度，独立窗口冻结
+
+上次 RX_WAKE 的无在线 AP1 窗口已经结束。原 T 代次缺失的最后进度
+无法从新启动还原。此次唯一新增变量是 T 侧在线只读 AP1，目标是区分
+Idle、Host、IRQ、父图入口和 ACB 批次各自是否仍在推进。保留原失败及
+计时，调试总线的扰动另计。原 G305／T301 固件及应用范围不变，须先实读
+全区、核对归还和恢复运行。无刷写、无注入、无 E310 或方格操作。
+
+一轮观察，原 control_campaign 的两个起始复位，各端名义两段 30 s，
+观察 115 s。加密周期 BODY 320 B/10 ms，60 ms 缓存、2 ms 本地门槛不变。
+两次复位均完成后，T301 最多 104 个观察位置、原 250 ms 休眠，开启四种
+已有辅助计数。任一看门狗状态非零即保存该次不完整读数并停读。第二次启动、
+CPU 或所有权异常、读错和超时也停止后续读取。观察进程退出不打断媒体；
+无自动重试。只在进程均退出、两板空闲后核对退场。不能撤回在途总线操作。
+两端交付、码流、补零、STOP、RELEASE 和资源验收不变，不跨板相减。
+
+`tools/ws63_audio/watchdog_window/README.md` 有离线命令和输入要求。
+16 项拒绝边界、14 项 Jim Tcl 夹具、3 组进程联演通过。单次 fuser 合并查
+四节点保留 PID 与端口对应，歧义拒绝。实装 OpenOCD 的 noinit 本地脚本
+验证命令支持，未连接目标。执行配方和离线结果在
+`artifacts/ws63-audio/t301-watch-before-20261214/`，17 项 SHA256SUMS
+摘要 `073cd39c6bf3b3704ee4d764a18c3e9afa98433ebe1ee428c570bcc6df080162b`。
+预定原始目录为 t301-watch-20261214 和 control-t301-watch-20261214。
