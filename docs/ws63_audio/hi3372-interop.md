@@ -8576,3 +8576,32 @@ paired.exit 为 1，另五个回放入口退出 0。重放比较原 JSON 和原�
 主机 601+76 项及 Tcl 通过。下一步复核故障隔离、原厂算法与协议选择的
 非敏感标识。两端保护均已使能不能证明实际逐包输入相同。保留空口责任、
 标准互通、后续运行期更新、正常重启和 M0～M5 未通过状态。
+
+#### 2026-12-14　MEMBER_QUEUE 故障后复读
+
+复读器 67a8e4d98，固件和唯一媒体窗口仍为 144e68cdb 对应的 W。
+先校验 W、应用区部署、T 的 AP1 最终账本和方格原始记录。两次 STOP
+采样相隔 179 µs，授权均为 0。这次也通过原有 RX_BASE 故障退场检查。
+保留此前三个档案要求的 1→0 差异。成员 0xa2 在 DOWN 时仍欠一笔，
+最后一次 A4 返回后，已接受和已返回均为 88，及时归属仅 87。方格
+额度 16，组 8 移除完成，两个方向已取消。309 交给原生的 99 笔均退休，
+两额度归还，结果均为 UNCONFIRMED。没有正常 STOP 响应或 RELEASE。
+
+**实板。** 确认 HSLink、P2 和 309 空闲后，使用同一 HSLink 的
+--retired-member 入口只读一次，短暂停核后恢复。44 个记录和 ACPU、BT
+两个身份块与 W 一致，前后均为 allrunning=1。没有复位、写 Flash、启动
+新会话或采样 RF。可以在保留隔离的条件下安排下一版本冷启动，不能在
+同次启动重用这条故障会话。新媒体轮次及新 RF 包均为零。
+
+证据目录均相对 artifacts/ws63-audio。主机 602+76 项、Tcl 通过。
+下列复核仅用文件，要求原目录和证据版本。两份清单摘要依次为
+e9bf5a5361ef8af7e9243f1f77ce672584d0b108276f8d090b39ae70e05d8440 和
+2bba5bd78784f1de009fa19946791d43ef169c03d11a72c437363345edd7aefc。
+
+    a=artifacts/ws63-audio
+    i=$a/hi3372-member-queue-isolation-20261214
+    c=$a/hi3372-member-queue-isolation-checks-20261214
+    (cd "$i" && sha256sum --quiet -c SHA256SUMS)
+    (cd "$c" && sha256sum --quiet -c SHA256SUMS)
+    export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+    python3 -B -c 'import json,observe_3372 as o; i=o.MEMBER_QUEUE_ISOLATION; assert o.check_member_clock_isolation(i)==json.loads((i/"isolation.json").read_bytes())'
