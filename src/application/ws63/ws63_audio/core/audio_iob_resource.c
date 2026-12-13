@@ -80,6 +80,17 @@ audio_result audio_iob_tx_lease_measure(const audio_iob_service_request *r,
     }
     scratch->capacity=p->public_capacity;scratch->unavailable=p->public_unavailable;
     result=audio_iob_resource_measure(scratch,&value.public_tx);if(result!=AUDIO_OK)return result;
+    /* The public copy and its submit credit share the same acquire/release
+     * interval through tx_complete. Each SDU costs one, even if fragmented.
+     * Subtract unrelated slot occupancy. Current-generation copies are
+     * already modeled, so compare to the configured ceiling, not free credit. */
+    value.submit_result=AUDIO_E_BUSY;
+    if(p->submit.generation) {
+        if(p->submit.capacity>p->public_capacity || p->submit.owned>p->submit.capacity ||
+           p->submit.owned>p->public_capacity-p->public_unavailable)return AUDIO_E_DATA;
+        uint64_t need=value.public_tx.peak_units-value.public_tx.unavailable;
+        value.submit_result=need>p->submit.capacity?AUDIO_E_RESOURCE:AUDIO_OK;
+    }
     *out=value;return AUDIO_OK;
 }
 

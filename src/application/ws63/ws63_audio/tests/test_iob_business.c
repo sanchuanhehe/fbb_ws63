@@ -240,7 +240,8 @@ static void stereo_tx_bounds(const audio_iob_business_workspace *w,const audio_i
     /* WS63 also charges a public submit credit on each owned PCM copy.
      * test_source_credit checks the actual platform limit before dispatch. */
     const uint16_t submit_credits=2;
-    audio_iob_tx_lease_policy tx={.native_capacity=2,.public_capacity=AUDIO_TX_SLOTS};
+    audio_iob_tx_lease_policy tx={.native_capacity=2,.public_capacity=AUDIO_TX_SLOTS,
+        .submit={.generation=1,.capacity=submit_credits}};
     audio_iob_resource_request scratch;audio_iob_tx_lease_budget peak;
     assert(audio_iob_tx_lease_measure(&w->service,&out->service,1,&tx,&scratch,&peak)==AUDIO_E_BUSY);
     tx.known=AUDIO_TX_LEASE_ALL; /* Hypothetical zero retirement delays. */
@@ -248,6 +249,7 @@ static void stereo_tx_bounds(const audio_iob_business_workspace *w,const audio_i
         assert(audio_iob_tx_lease_measure(&w->service,&out->service,d,&tx,&scratch,&peak)==AUDIO_OK);
         assert(peak.native.peak_units==4 && !peak.native.fits);
         assert(peak.public_tx.capacity==8 && peak.public_tx.peak_units==4 && peak.public_tx.fits);
+        assert(peak.submit_result==AUDIO_E_RESOURCE);
         /* The last pass holds one public slot per SDU. Check a separate
          * submit-credit pool, even granting each SDU its latest ready time. */
         assert(scratch.capacity==AUDIO_TX_SLOTS && scratch.count==2);

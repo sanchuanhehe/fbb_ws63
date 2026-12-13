@@ -92,7 +92,7 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
     }
     audio_admit_reason decision=rejected(r,error.stage);
     audio_result lease_result=AUDIO_E_STATE;
-    audio_iob_tx_lease_budget lease={0};
+    audio_iob_tx_lease_budget lease={.submit_result=AUDIO_E_STATE};
     audio_result rx_lease_result=AUDIO_E_STATE;
     audio_iob_rx_lease_budget *rx_lease=&p->rx_lease_work;
     memset(rx_lease,0,sizeof(*rx_lease));
@@ -100,6 +100,7 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
         const audio_iob_business_budget *b=&p->budget;
         lease_result=audio_iob_tx_lease_measure(&p->workspace.service,&b->service,
             in->first_direction,&in->tx_lease,&p->lease_workspace,&lease);
+        if(lease_result!=AUDIO_OK)lease.submit_result=lease_result;
         rx_lease_result=audio_iob_rx_lease_measure(&p->workspace.service,&b->service,
             1u-in->first_direction,&in->rx_lease,&p->lease_workspace,rx_lease);
         *quote=(audio_radio_quote){.planner_version=1,.evidence_id=AUDIO_WS63_RADIO_CATALOG_VERSION,
@@ -122,7 +123,8 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
          * native execution mode as a temporary resource problem. Keep both
          * findings in their separate records, with native rejection primary. */
         if(decision==AUDIO_ADMIT_UNKNOWN) {
-            if(lease_result==AUDIO_OK && (!lease.native.fits || !lease.public_tx.fits))decision=AUDIO_ADMIT_RESOURCE;
+            if(lease_result==AUDIO_OK && (!lease.native.fits || !lease.public_tx.fits ||
+               lease.submit_result==AUDIO_E_RESOURCE))decision=AUDIO_ADMIT_RESOURCE;
             else if(lease_result!=AUDIO_OK && lease_result!=AUDIO_E_BUSY)decision=AUDIO_ADMIT_MALFORMED;
             else if(rx_lease_result==AUDIO_OK && (!rx_lease->native.fits ||
                 !rx_lease->periodic.fits || !rx_lease->public_rx.fits))decision=AUDIO_ADMIT_RESOURCE;
@@ -193,6 +195,7 @@ audio_result ws63_radio_planner_review(ws63_radio_planner *p,const ws63_radio_re
     for(unsigned i=0;i<WS63_RADIO_ROWS;i++) {
         record->rows[i].model_result=AUDIO_E_BUSY;record->rows[i].decision=AUDIO_ADMIT_UNKNOWN;
         record->rows[i].lease_result=AUDIO_E_STATE;
+        record->rows[i].lease.submit_result=AUDIO_E_STATE;
         record->rows[i].rx_lease_result=AUDIO_E_STATE;
     }
     record->business=*business;record->input=*in;record->snapshot=in->snapshot;record->reference_sequence=in->reference_sequence;

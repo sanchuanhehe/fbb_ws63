@@ -47,6 +47,32 @@ static void run(void)
     assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_OK && state.busy);
     assert(ws63_radio_planner_finish(&state,7,input.snapshot.configuration_epoch,10500,1)==AUDIO_OK && !state.busy);
 }
+static void public_submit_gate(unsigned role)
+{
+    setup(role);input.tx_lease.known=AUDIO_TX_LEASE_ALL;
+    input.tx_lease.callback_us=15000;
+    run();unsigned row=state.records[0].count-1u;
+    const ws63_radio_review_row *q=&state.records[0].rows[row];
+    assert(q->lease_result==AUDIO_OK && q->lease.submit_result==AUDIO_E_BUSY &&
+        q->decision==AUDIO_ADMIT_UNKNOWN && !state.records[0].execution_authorized);
+    input.tx_lease.submit=(audio_submit_credit){17,2,0};
+    ++input.snapshot.configuration_epoch;run();q=&state.records[1].rows[row];
+    assert(q->lease_result==AUDIO_OK && q->lease.native.fits && q->lease.public_tx.fits &&
+        q->lease.public_tx.peak_units==3 && q->lease.submit_result==AUDIO_E_RESOURCE &&
+        q->decision==AUDIO_ADMIT_RESOURCE && !state.records[1].selected && !state.records[1].execution_authorized);
+    /* Two current copies, one backend stream. Do not charge them again
+     * against this same periodic stream's peak. No execution authority. */
+    input.tx_lease.callback_us=5000;input.tx_lease.submit.owned=2;
+    ++input.snapshot.configuration_epoch;run();q=&state.records[2].rows[row];
+    assert(q->lease.public_tx.peak_units==2 && q->lease.submit_result==AUDIO_OK &&
+        q->decision==AUDIO_ADMIT_UNKNOWN && !q->quote.proofs && !state.records[2].execution_authorized);
+    assert(!state.records[1].input.tx_lease.submit.owned && state.records[1].input.tx_lease.submit.generation==17 &&
+        state.records[1].rows[row].lease.submit_result==AUDIO_E_RESOURCE);
+    input.tx_lease.known=0;
+    ++input.snapshot.configuration_epoch;run();q=&state.records[3].rows[row];
+    assert(q->lease_result==AUDIO_E_BUSY && q->lease.submit_result==AUDIO_E_BUSY &&
+        q->decision==AUDIO_ADMIT_UNKNOWN && !state.records[3].execution_authorized);
+}
 #ifdef WS63_AUDIO_PCM_PSK4M
 static void stereo_request(unsigned role)
 {
@@ -291,6 +317,7 @@ int main(int argc,char **argv)
         for(unsigned epoch=2;epoch<=7;epoch++) {input.snapshot.configuration_epoch=epoch;business.revision=epoch;run();}
         assert(state.reviews==7 && state.used==4 && state.omitted==3 && !memcmp(&first,&state.records[0],sizeof(first)));
     }
+    for(unsigned role=0;role<2;role++)public_submit_gate(role);
     setup(0);input.available_pdus[0]=0;run();
     for(unsigned row=0;row<WS63_RADIO_ROWS;row++)if(state.records[0].rows[row].calls)
         assert(!state.records[0].rows[row].feasible && state.records[0].rows[row].model_result!=AUDIO_OK);
@@ -364,10 +391,12 @@ int main(int argc,char **argv)
     /* Same final business, fresh epoch, explicit ideal declared lease bounds.
      * Geometry/service fit but this conservative reservation peaks at4, not the
      * snapshot's two new-PDU slots. This still grants no execution authority. */
+    input.tx_lease.submit=(audio_submit_credit){17,2,0};
     input.snapshot.configuration_epoch++;input.tx_lease.known=AUDIO_TX_LEASE_ALL;run();
     r=&state.records[1].rows[1];
     assert(r->model_result==AUDIO_OK && r->lease_result==AUDIO_OK && r->lease.native.peak_units==4 &&
         !r->lease.native.fits && r->lease.public_tx.peak_units==4 && r->lease.public_tx.fits &&
+        r->lease.submit_result==AUDIO_E_RESOURCE &&
         r->decision==AUDIO_ADMIT_NATIVE && !state.records[1].selected && !state.records[1].execution_authorized);
     for(unsigned role=0;role<2;role++)stereo_receive_budget(role);
     setup(1);business.required_bandwidth_mhz=4;

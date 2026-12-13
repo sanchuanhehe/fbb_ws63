@@ -88,9 +88,20 @@ static void tx(void)
     audio_iob_tx_lease_policy p={.native_capacity=2,.public_capacity=8,.known=AUDIO_TX_LEASE_ALL};
     audio_iob_resource_request scratch;audio_iob_tx_lease_budget out,saved;
     assert(audio_iob_tx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_OK &&
-        out.native.peak_units==2 && out.native.fits && out.public_tx.peak_units==1);
+        out.native.peak_units==2 && out.native.fits && out.public_tx.peak_units==1 &&
+        out.submit_result==AUDIO_E_BUSY);
+    /* One public copy for two fragments. One other slot has a different
+     * owner. Neither that slot nor this stream's live copy costs a new credit. */
+    p.submit=(audio_submit_credit){11,1,1};p.public_unavailable=1;
+    assert(audio_iob_tx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_OK &&
+        out.public_tx.peak_units==2 && out.submit_result==AUDIO_OK);
+    saved=out;p.submit.owned=2;
+    assert(audio_iob_tx_lease_measure(&r,&service,0,&p,&scratch,&out)==AUDIO_E_DATA &&
+        !memcmp(&out,&saved,sizeof(out)));
+    p.submit.owned=1;p.public_unavailable=0;
     assert(audio_iob_tx_lease_measure(&r,&service,1,&p,&scratch,&out)==AUDIO_OK &&
-        out.native.peak_units==4 && !out.native.fits && out.public_tx.peak_units==2);
+        out.native.peak_units==4 && !out.native.fits && out.public_tx.peak_units==2 &&
+        out.submit_result==AUDIO_E_RESOURCE);
     /* A delayed Host take alone can exhaust native credit; delayed public
      * completion alone exhausts a different pool without withholding credit. */
     p.take_us=5000;

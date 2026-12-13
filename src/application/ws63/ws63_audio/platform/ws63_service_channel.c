@@ -1703,6 +1703,10 @@ static __attribute__((noinline)) void review_business(ws63_service_channel *s,co
     in->tx_lease.native_unavailable=(uint16_t)(before.queued+before.inflight+before.done);
     in->tx_lease.public_capacity=AUDIO_TX_SLOTS;
     in->tx_lease.known=0;
+    /* The formal core has its own generation and credit ceiling. No formal
+     * owner or no consistent snapshot leaves the submit gate unknown. */
+    if(s->media_enabled && s->media_context)
+        (void)audio_backend_submit_credit(s->media_context,s->stream_generation,&in->tx_lease.submit);
     /* Three copies have three owners/release points. Public occupancy is not
      * exposed by this channel, and neither arrival nor processing/retirement
      * bounds are established. Keep SNAPSHOT and every timing bit unknown;
@@ -1780,6 +1784,13 @@ static __attribute__((noinline)) void review_business(ws63_service_channel *s,co
     if(fresh)fresh=before.generation==after.generation && before.maximum_sdu==after.maximum_sdu &&
         before.buffer_bytes==after.buffer_bytes && before.free==after.free && before.queued==after.queued &&
         before.inflight==after.inflight && before.done==after.done;
+    const audio_submit_credit *submit=&in->tx_lease.submit;
+    if(submit->generation) {
+        audio_submit_credit checked;
+        fresh &= s->media_enabled && s->media_context && s->stream_generation==submit->generation &&
+            audio_backend_submit_credit(s->media_context,s->stream_generation,&checked)==AUDIO_OK &&
+            checked.capacity==submit->capacity && checked.owned==submit->owned;
+    }
     ws63_native_iob_stats(&rx_after);fresh &= rx_before.used==rx_after.used && rx_before.queued==rx_after.queued;
     (void)ws63_radio_planner_finish(planner,s->generation,s->work.epoch,uapi_tcxo_get_us(),fresh);
     return; /* Shadow results NEVER choose/install or complete the service operation. */

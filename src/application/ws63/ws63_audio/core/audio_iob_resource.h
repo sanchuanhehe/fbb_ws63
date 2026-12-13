@@ -1,6 +1,7 @@
 #ifndef AUDIO_IOB_RESOURCE_H
 #define AUDIO_IOB_RESOURCE_H
 #include "audio_iob_service.h"
+#include "audio_submit_credit.h"
 
 #define AUDIO_IOB_LEASES AUDIO_IOB_SERVICE_PDUS
 /* Repeated reservations on ONE pool and ONE group clock. Capacity is the
@@ -37,15 +38,22 @@ typedef struct {
      * Timeout/STOP protection limits are NOT bounds on safe retirement. */
     uint32_t retire_us, take_us, callback_us;
     uint16_t native_capacity, native_unavailable, public_capacity, public_unavailable;
-    uint8_t known; /* explicit bits; known zero is different from UNKNOWN */
+    uint8_t known; /* timing bits only; known zero is different from UNKNOWN */
+    audio_submit_credit submit; /* same stream as these leases; frozen by the owner */
 } audio_iob_tx_lease_policy;
-typedef struct { audio_iob_resource_budget native, public_tx; } audio_iob_tx_lease_budget;
+typedef struct {
+    audio_iob_resource_budget native, public_tx;
+    /* Independent public submit gate, valid on a successful measurement.
+     * BUSY if the snapshot is missing, RESOURCE for a known shortage. */
+    audio_result submit_result;
+} audio_iob_tx_lease_budget;
 /* Conservative per-SDU reservations: all fragments may be held from earliest
  * ready through the last reserved event in FT, not just the first new event.
  * Native credits and public TX buffers are DIFFERENT pools. Uses the matching
  * immutable output of service_measure (not unrelated cached service records).
- * Unknown bounds return BUSY without publishing. OK publishes BOTH complete
- * pool summaries, including fits=0; the planner must reject that shortage.
+ * Unknown timing bounds return BUSY without publishing. On OK both pool
+ * summaries and the submit gate are available. The planner rejects a known
+ * shortage even if a different pool fits. No timing or capacity is implied.
  * Caller owns scratch; no shared/global work area or deep large stack copy. */
 audio_result audio_iob_tx_lease_measure(const audio_iob_service_request *,
     const audio_iob_service_budget *,unsigned direction,const audio_iob_tx_lease_policy *,

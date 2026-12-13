@@ -1,4 +1,5 @@
 #include "audio_internal.h"
+#include "audio_submit_credit.h"
 #include "audio_pcm_source.h"
 #include "audio_receive_cache_profile.h"
 #include <limits.h>
@@ -212,25 +213,54 @@ audio_result audio_backend_stop_snapshot(audio_context *c,audio_stop_observation
         .clock_valid=(uint8_t)(c->last_stop.before_us>0 && c->last_stop.after_us>=c->last_stop.before_us)};
     unlock(c,k);return AUDIO_OK;
 }
+/* One backend owns every live TX copy. The copy stays charged through
+ * completion until tx_complete accounts for its public credit. Caller holds
+ * the core lock. The pressure report has room for only two ticket details. */
+static audio_result tx_snapshot_locked(const audio_context *c,uint32_t generation,int pressure)
+{
+    if(c->polling)return AUDIO_E_CONTEXT;
+    if(c->generation!=generation)return AUDIO_E_STALE;
+    if(c->backend_fault)return AUDIO_E_STATE;
+    const uint16_t capacity=c->backend.tx_credits;
+    if(pressure) {
+        if(c->state!=AUDIO_STREAMING || c->pending)return AUDIO_E_STATE;
+        if(capacity>2 || c->stats.tx_used>2)return AUDIO_E_UNSUPPORTED;
+    } else if((c->state!=AUDIO_CONFIGURED && c->state!=AUDIO_READY && c->state!=AUDIO_STREAMING) ||
+              (c->pending && c->operation!=AUDIO_ENABLE))return AUDIO_E_STATE;
+    if(capacity>AUDIO_TX_SLOTS || c->stats.credits>capacity)return AUDIO_E_DATA;
+    unsigned used=0;
+    for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)if(c->tx[i].state) {
+        if(c->tx[i].state>3 || c->tx[i].generation!=generation || !c->tx[i].ticket)return AUDIO_E_DATA;
+        ++used;
+    }
+    if(used!=c->stats.tx_used || used+c->stats.credits!=capacity)return AUDIO_E_DATA;
+    return AUDIO_OK;
+}
+
+static int tx_snapshot_arguments(const audio_context *c,uint32_t generation,const void *out,size_t bytes)
+{
+    if(!c || !out || !generation)return 0;
+    uintptr_t a=(uintptr_t)c,b=(uintptr_t)out;
+    return sizeof(*c)<=UINTPTR_MAX-a && bytes<=UINTPTR_MAX-b &&
+           (a<=b?b-a>=sizeof(*c):a-b>=bytes);
+}
+
+/* OPEN can precede STREAMING. No clock, callback, PCM copy or state change. */
+audio_result audio_backend_submit_credit(audio_context *c,uint32_t generation,audio_submit_credit *out)
+{
+    if(!tx_snapshot_arguments(c,generation,out,sizeof(*out)))return AUDIO_E_ARGUMENT;
+    if(isr(c))return AUDIO_E_CONTEXT;
+    uintptr_t key=lock(c);audio_result r=tx_snapshot_locked(c,generation,0);
+    if(r==AUDIO_OK)*out=(audio_submit_credit){generation,c->backend.tx_credits,(uint16_t)c->stats.tx_used};
+    unlock(c,key);return r;
+}
 audio_result audio_backend_tx_pressure(audio_context *c,uint32_t generation,audio_tx_pressure *out)
 {
-    if(!c || !out || !generation)return AUDIO_E_ARGUMENT;
-    uintptr_t a=(uintptr_t)c,b=(uintptr_t)out;
-    if(sizeof(*c)>UINTPTR_MAX-a || sizeof(*out)>UINTPTR_MAX-b ||
-       (a<=b?b-a<sizeof(*c):a-b<sizeof(*out)))return AUDIO_E_ARGUMENT;
+    if(!tx_snapshot_arguments(c,generation,out,sizeof(*out)))return AUDIO_E_ARGUMENT;
     if(isr(c))return AUDIO_E_CONTEXT;
-    uintptr_t key=lock(c);audio_result r=AUDIO_OK;unsigned used=0;
-    if(c->polling)r=AUDIO_E_CONTEXT;
-    else if(c->generation!=generation)r=AUDIO_E_STALE;
-    else if(c->state!=AUDIO_STREAMING || c->pending || c->backend_fault)r=AUDIO_E_STATE;
-    else if(c->backend.tx_credits>2 || c->stats.tx_used>2)r=AUDIO_E_UNSUPPORTED;
-    for(unsigned i=0;r==AUDIO_OK && i<AUDIO_TX_SLOTS;i++)if(c->tx[i].state) {
-        if(c->tx[i].state>3 || c->tx[i].generation!=generation || !c->tx[i].ticket || ++used>2)r=AUDIO_E_DATA;
-    }
-    if(r==AUDIO_OK && (used!=c->stats.tx_used || c->stats.credits>c->backend.tx_credits ||
-       used+c->stats.credits!=c->backend.tx_credits))r=AUDIO_E_DATA;
+    uintptr_t key=lock(c);audio_result r=tx_snapshot_locked(c,generation,1);
     if(r==AUDIO_OK) {
-        memset(out,0,sizeof(*out));out->generation=generation;out->credits=c->stats.credits;out->used=used;
+        memset(out,0,sizeof(*out));out->generation=generation;out->credits=c->stats.credits;out->used=c->stats.tx_used;
         unsigned at=0;
         for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)if(c->tx[i].state) {
             const audio_tx_slot *s=&c->tx[i];audio_tx_pressure_slot *v=&out->slot[at++];
