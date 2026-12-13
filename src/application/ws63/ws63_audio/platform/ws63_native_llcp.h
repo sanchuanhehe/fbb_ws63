@@ -158,6 +158,17 @@ typedef struct {
 } ws63_vendor_open_rx_trace;
 audio_result ws63_native_llcp_vendor_open_rx_trace(ws63_vendor_open_rx_trace *out);
 #ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+/* Per T binding, from bind to first retirement. Only protected entries
+ * contribute to delegation and opcode counters. No borrowed packet data. */
+typedef struct {
+    uint32_t generation,ref13,ref209;
+    uint16_t acb,entries,stale,short_rx,outside,unprotected,protected_rx;
+    uint16_t delegated,armed,after_b2,op13,bad13,op209,len209,not35;
+    uint16_t r03_13,r0c_13,r03_209,r0c_209,r03_203,r0c_203,bad_reply;
+    uint16_t not32;
+    uint8_t decl209,retired,overflow;
+} ws63_vendor_map_rx;
+audio_result ws63_native_llcp_vendor_map_rx(uint16_t acb,uint32_t generation,ws63_vendor_map_rx *out);
 /* Owns only the remote proposal for the armed authenticated parent. No native
  * group, scheduled event, acknowledgement or OPEN completion is implied. */
 typedef enum {

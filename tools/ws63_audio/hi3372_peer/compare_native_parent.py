@@ -1242,6 +1242,59 @@ def inspect_vendor_context(uart, ingress):
     return dict(result, confirmed=True, outcome='matching_vendor_context_retired')
 
 
+def inspect_vendor_map_coverage(uart, context):
+    """Audit the protected T entry only. A delegation is not a native outcome."""
+    scope = ('version generation acb group label entries stale short outside unprotected protected '
+             'delegated armed after_b2 overflow irq')
+    counts = ('version generation acb op13 ref13 bad13 op209 ref209 len209 not35 decl209 not32 '
+              'r03_13 r0c_13 r03_209 r0c_209 r03_203 r0c_203 bad_reply irq')
+    report = dict(complete=False, scope='T LLCP ingress until retirement only, no TX or acceptance claim')
+    if not context.get('confirmed') or len(context['records']) != 1:
+        return dict(report, outcome='unbound_context')
+    parent = context['records'][0]
+    records = []
+    for tag, fields in (('QUERY_VENDOR_MAP_SCOPE', scope.split()), ('QUERY_VENDOR_MAP_RX', counts.split())):
+        rows = ws63_events(uart, tag)
+        if len(rows) != 1:
+            return dict(report, outcome='missing_or_repeated_' + tag)
+        row, = rows
+        prefix = b'[AUDIOCTRL] ' + tag.encode() + b' '
+        if (list(row) != fields or any(not re.fullmatch(r'0|[1-9][0-9]{0,9}', v) for v in row.values())
+                or prefix+' '.join(f'{k}={v}' for k,v in row.items()).encode() not in uart.splitlines()):
+            return dict(report, outcome='invalid_record')
+        if (row['version'] != '1' or row['irq'] != '0' or
+                any(row[k] != parent[k] for k in ('generation','acb','group','label') if k in row)):
+            return dict(report, outcome='identity_mismatch')
+        values = {k:int(v) for k,v in row.items()}
+        if any(v > (0xffffffff if k in ('generation','ref13','ref209') else
+                    255 if k == 'decl209' else 65535) for k,v in values.items()):
+            return dict(report, outcome='out_of_range')
+        records.append(values)
+    s, c = records
+    report.update(ledger=s, observations=c)
+    if s['overflow']:
+        return dict(report, outcome='overflow')
+    related = sum(v for k,v in c.items() if k.startswith(('r03_', 'r0c_')))
+
+    def matches_first(bad, mismatch):
+        # One of the observations is the retained first record.
+        return 0 <= bad-int(mismatch) <= c['op209']-1
+
+    if (s['entries'] != sum(s[k] for k in ('stale','short','outside','unprotected','protected'))
+            or not s['after_b2'] <= s['armed'] <= s['protected'] <= s['entries']
+            or not c['op13'] + c['op209'] + related + c['bad_reply'] <= s['delegated'] <= s['protected']-2
+            or s['armed'] < 2 or c['bad13'] > c['op13'] or max(c['not32'],c['not35']) > c['op209']
+            or (not c['op13'] and c['ref13'])
+            or (not c['op209'] and any(c[k] for k in ('ref209','len209','decl209')))
+            or (c['op209'] and (c['len209'] < 3 or
+                not matches_first(c['not35'], c['len209'] != 35) or
+                not matches_first(c['not32'], c['decl209'] != 32)))):
+        return dict(report, outcome='inconsistent_counters')
+    if s['entries'] != s['protected'] or c['bad_reply']:
+        return dict(report, outcome='partial_coverage')
+    return dict(report, complete=True, outcome='observed_0209' if c['op209'] else 'no_0209_in_covered_entries')
+
+
 def inspect_b2_queue(uart, ingress, context):
     """Measure only the 309 accepted B2 FIFO interval on its own TCXO."""
     rows = ws63_events(uart, 'QUERY_VENDOR_INGRESS')
@@ -2040,6 +2093,9 @@ def review(trial):
                 current_uart, station, result['open'], expected_version=capture_version)
             if pair in (FANGGE_VENDOR_CONTEXT_PAIR, *radio_pairs):
                 result['open']['vendor_context'] = inspect_vendor_context(current_uart, result['open']['vendor_ingress'])
+                if b'[AUDIOCTRL] QUERY_VENDOR_MAP_' in current_uart or plan.get('vendor_map_ingress_version'):
+                    result['open']['vendor_map_coverage'] = inspect_vendor_map_coverage(
+                        current_uart, result['open']['vendor_context'])
             if pair in B2_QUEUE_PAIRS:
                 result['b2_queue'] = inspect_b2_queue(
                     current_uart, result['open']['vendor_ingress'], result['open']['vendor_context'])

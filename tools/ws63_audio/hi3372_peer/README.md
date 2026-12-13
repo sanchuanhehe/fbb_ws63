@@ -1688,3 +1688,18 @@ python3 -B "$p/live_map.py" "$t" --explain-unstable
 python3 -B "$p/media_evidence.py" "$t" --explain-source-slots \
   "$a/hi3372-tx-handoff-20261213/sdk/application.elf"
 ```
+
+### 同父链地图控制入口
+
+在方格 T 适配的 309 查询构建中，`QUERY_VENDOR_MAP_SCOPE` 与
+`QUERY_VENDOR_MAP_RX` 仅在退休后输出。用现有 `compare_native_parent.py TRIAL`
+读取身份已登记候选的成对原始回执。工具只读，不复位、不烧录。新增候选必须
+独立登记其安装范围、固件身份和回读，计划以 `vendor_map_ingress_version=1`
+要求证据。旧窗口没有这两行时不推断收到或未收到更新。
+
+`open.vendor_map_coverage` 给出同父代次、ACB、组和标签的入口计数。
+`complete` 只说明记录闭合，`delegated` 只表示原生分派方向。
+`no_0209_in_covered_entries` 只针对当前绑定有效期间已到达的受保护控制包。
+`not35/not32` 是相对固定 bmic 的差异计数。长度不同不改变控制器分派。
+0x0203、0x0209 的相关回复分开，缺行、陈旧、长度错误和饱和均须复核。
+无设备测试命令为 `PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_compare_native_parent`。

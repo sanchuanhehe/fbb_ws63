@@ -318,6 +318,82 @@ static int vendor_protected(const binding *b)
 #endif
 
 #ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+static int vendor_rx_parent(const binding *b,const void *env,uint16_t acb)
+{
+    return !b->closing && !b->dead && !b->fault && b->env==env &&
+        evt_task_comm_env_get(acb)==env && lm_comm_get_desc_env(acb)==b->lm &&
+        em_get_sed_type(acb)==7 && ((const uint8_t *)env)[46]==1 &&
+        ((const uint8_t *)b->lm)[52]==1 && !memcmp((const uint8_t *)b->lm+69,b->peer,6);
+}
+
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+/* One scalar ledger per binding slot. All writes occur under the existing
+ * IRQ exclusion. Freeze on retirement and invalidate on slot reuse. */
+static ws63_vendor_map_rx vendor_maps[LINKS];
+
+static ws63_vendor_map_rx *vendor_map_entry(const binding *b,const void *env,
+    const uint8_t *p,uint16_t length,uint16_t op)
+{
+    if(!b || b->role!=1)return NULL;
+    ws63_vendor_map_rx *m=&vendor_maps[b-links];
+    if(m->retired)return NULL;
+    /* Each subcounter advances at most once per entry. Stop the whole
+     * ledger together on overflow so the recorded prefix still balances. */
+    if(m->entries==UINT16_MAX){m->overflow=1;return NULL;}
+    ++m->entries;
+    if(!p || length<3){++m->short_rx;return NULL;}
+    if(m->generation!=b->generation || m->acb!=b->acb || b->acb>=g_max_nb_active_link ||
+       !vendor_rx_parent(b,env,b->acb)) {++m->stale;return NULL;}
+    uintptr_t a=(uintptr_t)p;
+    if(a<EM_BASE || a-EM_BASE>g_em_size || g_em_size-(a-EM_BASE)<length) {
+        ++m->outside;return NULL;
+    }
+    if(!vendor_protected(b)){++m->unprotected;return NULL;}
+    ++m->protected_rx;
+    if(b->vendor.report.generation==m->generation)++m->armed;
+    if(b->vendor.report.proposal)++m->after_b2;
+    if(op==WS63_MAP_IND) {
+        if(!m->op13++)m->ref13=b->reference.sequence;
+        if(length!=WS63_MAP_IND_BYTES || p[2]!=WS63_MAP_IND_BYTES-3)++m->bad13;
+    } else if(op==0x0209) {
+        if(!m->op209++){m->ref209=b->reference.sequence;m->len209=length;m->decl209=p[2];}
+        /* Pinned bmic 0x81b8/0x54280 and 0x34b98. Compare both independently,
+         * without deciding acceptance or interpreting member or payload fields. */
+        if(length!=35)++m->not35;
+        if(p[2]!=32)++m->not32;
+    } else if(op==3 || op==0x0c) {
+        if(length!=(op==3?6:5) || p[2]!=length-3)++m->bad_reply;
+        else {
+            uint16_t related=u16(p+3);
+            if(related==WS63_MAP_IND) {
+                if(op==3)++m->r03_13;else ++m->r0c_13;
+            } else if(related==0x0209) {
+                if(op==3)++m->r03_209;else ++m->r0c_209;
+            } else if(related==0x0203) {
+                if(op==3)++m->r03_203;else ++m->r0c_203;
+            }
+        }
+    }
+    return m;
+}
+
+audio_result ws63_native_llcp_vendor_map_rx(uint16_t acb,uint32_t generation,ws63_vendor_map_rx *out)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out || !generation)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=AUDIO_E_STALE;
+    for(unsigned i=0;i<LINKS;i++) {
+        const ws63_vendor_map_rx *m=&vendor_maps[i];
+        if(m->acb==acb && m->generation==generation) {
+            if(!m->retired)r=AUDIO_E_BUSY;
+            else {*out=*m;r=AUDIO_OK;}
+            break;
+        }
+    }
+    osal_irq_restore(k);return r;
+}
+#endif
+
 audio_result ws63_native_llcp_vendor_arm(uint16_t acb,uint32_t generation,uint8_t group,uint8_t label,
     uint32_t interval_us,uint16_t sdu_bytes)
 {
@@ -345,6 +421,9 @@ audio_result ws63_native_llcp_vendor_arm(uint16_t acb,uint32_t generation,uint8_
 
 static void vendor_retire(binding *b)
 {
+#ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
+    vendor_maps[b-links].retired=1;
+#endif
     if(!b->vendor.report.generation)return;
     b->vendor.report.retired=1;
     vendor_retired[b-links]=b->vendor.report;
@@ -747,6 +826,9 @@ audio_result ws63_native_llcp_bind_peer(const uint8_t peer[6],uint32_t generatio
     memset(b,0,sizeof(*b));b->active=1;b->generation=generation;b->last_generation=generation;highest_generation=generation;
     b->env=(void *)env;b->host=(void *)host;b->lm=lm;b->acb=handle;b->role=env[46];b->callback=cb;b->user=user;
     b->owner=osal_get_current_tid();memcpy(b->peer,peer,6);*acb=handle;*role=b->role;
+#if defined(WS63_AUDIO_QUERY_VENDOR_CONTEXT) && defined(WS63_AUDIO_QUERY_NATIVE_OPEN)
+    vendor_maps[b-links]=(ws63_vendor_map_rx){.generation=b->role==1?generation:0,.acb=handle};
+#endif
     memcpy(b->initial_map,(uint8_t *)lm+95,10);
     osal_irq_restore(k);return AUDIO_OK;
 }
@@ -2107,9 +2189,18 @@ void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
     /* Borrowed EM buffer: original RX owner frees its descriptor. Never free
      * or retain this pointer; no allocation or application call in this path. */
     unsigned k=osal_irq_lock();
-    if(!env || !p || length<3) { ++stats.invalid;osal_irq_restore(k);return; }
+    if(!env || !p || length<3) {
+#if defined(WS63_AUDIO_QUERY_VENDOR_CONTEXT) && defined(WS63_AUDIO_QUERY_NATIVE_OPEN)
+        if(env)for(unsigned n=0;n<LINKS;n++)if(links[n].active && links[n].env==env)
+            (void)vendor_map_entry(&links[n],env,p,length,0);
+#endif
+        ++stats.invalid;osal_irq_restore(k);return;
+    }
     uint16_t op=u16(p);
     uint16_t acb=u16((uint8_t *)env+44);binding *b=find(acb);
+#if defined(WS63_AUDIO_QUERY_VENDOR_CONTEXT) && defined(WS63_AUDIO_QUERY_NATIVE_OPEN)
+    ws63_vendor_map_rx *map_entry=vendor_map_entry(b,env,p,length,op);
+#endif
     int rejection=((op==3 && length==6) || (op==0x0c && length==5)) && iso(u16(p+3)) && b;
     if(!iso(op) && !rejection) {
         if(op==WS63_MAP_IND && length==WS63_MAP_IND_BYTES && p[2]==WS63_MAP_IND_BYTES-3 &&
@@ -2123,10 +2214,7 @@ void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
 #endif
 #ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
         if((op==VENDOR_PRECURSOR || op==VENDOR_PROPOSAL) && b &&
-           b->vendor.report.generation==b->generation && !b->closing && !b->dead && !b->fault &&
-           b->env==env && evt_task_comm_env_get(acb)==env && lm_comm_get_desc_env(acb)==b->lm &&
-           em_get_sed_type(acb)==7 && ((const uint8_t *)env)[46]==1 &&
-           ((const uint8_t *)b->lm)[52]==1 && !memcmp((const uint8_t *)b->lm+69,b->peer,6)) {
+           b->vendor.report.generation==b->generation && vendor_rx_parent(b,env,acb)) {
             int wake=vendor_enqueue(b,op,p,length);
             osal_irq_restore(k);
 #ifdef WS63_AUDIO_VENDOR_B2_WAKE
@@ -2136,6 +2224,9 @@ void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
 #endif
             return;
         }
+#endif
+#if defined(WS63_AUDIO_QUERY_VENDOR_CONTEXT) && defined(WS63_AUDIO_QUERY_NATIVE_OPEN)
+        if(map_entry)++map_entry->delegated; /* dispatch direction only */
 #endif
         NOTE_OPEN_RX(0,WS63_OPEN_RX_DELEGATED);
         osal_irq_restore(k);native_evt_task_gle_acb_recv_llcp(env,p,length);return;

@@ -1939,6 +1939,53 @@ static void vendor_feed(const uint8_t *p,uint16_t n)
     memcpy(em,p,n);feed(1,em,n);memset(em,0xcc,n);
 }
 
+/* Generation 7 already owns the two protected B0/B2 admissions. Probe
+ * observer coverage without substituting any handler for native fallback. */
+static void vendor_map_coverage(void)
+{
+    ws63_vendor_map_rx m={0};
+    uint8_t update[35]={9,2,32},parent[17]={0x13,0,14};
+    unsigned before=fallback;
+    assert(ws63_native_llcp_vendor_map_rx(2,7,&m)==AUDIO_E_BUSY);
+    assert(ws63_native_llcp_vendor_map_rx(2,6,&m)==AUDIO_E_STALE);
+    assert(ws63_native_llcp_vendor_map_rx(1,1,&m)==AUDIO_E_STALE);
+    assert(ws63_native_llcp_vendor_map_rx(2,0,&m)==AUDIO_E_ARGUMENT);
+    irq=1;assert(ws63_native_llcp_vendor_map_rx(2,7,&m)==AUDIO_E_CONTEXT);irq=0;
+    vendor_feed(update,2); /* no opcode dereference or native call */
+    lm_replaced=1;vendor_feed(update,sizeof(update));lm_replaced=0;
+    feed(1,update,sizeof(update)); /* outside EM */
+    vendor_mic=0;vendor_feed(update,sizeof(update));vendor_mic=1;
+    vendor_feed(parent,sizeof(parent));parent[2]=0;vendor_feed(parent,sizeof(parent));
+    vendor_feed(update,sizeof(update));vendor_feed(update,3);
+    update[2]=31;vendor_feed(update,sizeof(update));
+    const uint16_t related[]={0x13,0x209,0x203};
+    uint8_t reply[6]={0};
+    for(unsigned i=0;i<3;i++) {
+        put16(reply+3,related[i]);
+        reply[0]=3;reply[2]=3;vendor_feed(reply,6);
+        reply[0]=0x0c;reply[2]=2;vendor_feed(reply,5);
+    }
+    vendor_feed(reply,3);
+    assert(fallback==before+15 && !locks && !callbacks && !send_count && !allocated);
+    assert(ws63_native_llcp_close(2)==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_map_rx(2,7,&m)==AUDIO_OK);
+    assert(m.generation==7 && m.acb==2 && m.retired && !m.overflow &&
+           m.entries==18 && m.stale==1 && m.short_rx==1 && m.outside==1 && m.unprotected==1 &&
+           m.protected_rx==14 && m.delegated==12 && m.armed==14 && m.after_b2==12);
+    assert(m.op13==2 && m.bad13==1 && m.ref13 && m.op209==3 && m.ref209==m.ref13 &&
+           m.len209==35 && m.decl209==32 && m.not35==1 && m.not32==1);
+    assert(m.r03_13==1 && m.r0c_13==1 && m.r03_209==1 && m.r0c_209==1 &&
+           m.r03_203==1 && m.r0c_203==1 && m.bad_reply==1);
+    bind(1,8);
+    assert(ws63_native_llcp_vendor_map_rx(2,7,&m)==AUDIO_E_STALE);
+    for(unsigned i=0;i<=UINT16_MAX;i++)vendor_feed(update,sizeof(update));
+    assert(ws63_native_llcp_close(2)==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_map_rx(2,8,&m)==AUDIO_OK);
+    assert(m.overflow && m.entries==UINT16_MAX && m.op209==UINT16_MAX &&
+           m.protected_rx==UINT16_MAX && m.delegated==UINT16_MAX && !m.armed && !m.after_b2 &&
+           !m.op13 && !m.r03_13 && m.decl209==31 && m.not32==UINT16_MAX);
+}
+
 static void vendor_context(void)
 {
     /* Real ingress packets from the 2026-12-07 two-board control run. */
@@ -2172,7 +2219,8 @@ static void vendor_context(void)
 #endif
     }
     assert(!callbacks && !send_count && !allocated);
-    assert(ws63_native_llcp_close(2)==AUDIO_OK && ws63_native_llcp_close(1)==AUDIO_OK);
+    vendor_map_coverage();
+    assert(ws63_native_llcp_close(1)==AUDIO_OK);
 }
 #endif
 #endif

@@ -5279,5 +5279,62 @@ pending 1/1/0、credit 15/15/16。故障后的局部恢复无法替代正常 STO
 ```sh
 t=artifacts/ws63-audio/hi3372-live-map-window-20261213
 (cd "$t" && sha256sum --quiet -c SHA256SUMS)
-python3 -B "$t/audit.py" | cmp - "$t/audit.log"
+k=artifacts/ws63-audio/hi3372-map-ingress-309-20261213
+python3 -B "$k/audit-sealed.py" | cmp - "$k/after-seal.log"
 ```
+
+`audit.py` 是生成 SHA256SUMS 之前执行的原版。封存后直接运行会在 map-replay
+处遇到 checked_manifest 从 false 变为 true。上述封存后重放先校验原清单摘要和
+所有原件，只允许 map-replay 和 revisions 中这一个字段变为 true。其余字节、
+其余六份结果和各退出码全部保持，原窗口未改。
+
+### MAP_INGRESS，309 候选，2026-12-13，未部署
+
+**第一处可验证分歧。** 方格兼容入口在建立时有父图及交集依据。
+`ws63_native_iob_config.c` 运行期逐事件取父图再计算子图，更新 config、
+LM 和 SED。尚缺方格按同一规则跟随父图的证据。现有原厂 LLCP 入口
+`evt_task_gle_acb_recv_llcp` 的旧 B0/B2 取证范围不含 0x0209。
+旧轮次的 ignored=0 无法说明有无该类控制包。
+
+**静态核对。** `hi3372-map-ingress-309-20261213/check-linked.py` 用已固定的
+bmic 79ff4ed4… 和段映射逐字节比对指令。0x33c78 指向 65 项表，0x81b8
+为 09 02 23 00 38 00。0x54280 起准备 35 B 对象，0x34b8e～0x34b98 显示
+相应长度处理。将总长 35 和声明 32 作为独立观察值。0x54608 分支可见
+0x0203，因此相关 03/0c 分开保留。均未证明现场发过这些操作码。
+两版 T ELF 的原厂描述符表均 46×6 B，含 0x0013，无 0x0209，字节相同。
+该证据不能说明入口一定看得到所有实际无线包。
+
+**实现。** 仅在 QUERY_NATIVE_OPEN 和 QUERY_VENDOR_CONTEXT 同时启用时，
+两个绑定槽各 64 B，不保留 PDU。按绑定代次累计，首次退休冻结，重绑失效。
+记录保护与 EM 范围、0013/0209 和相关拒绝、异常长度、原生委派，超过
+65535 次报告溢出。原生 void 调用没有成功返回值。无合成应答，未调整
+信道图、密钥、缓存、时隙、credit 或 r1。新 ELF 从 0x34176c 进入
+0x288040，正常包 0x2880be 经共享尾跳转至 0x285232，原生分派仍在
+0x2881fa。仅任务退休报告 0x253152 打印两行。入口栈帧 96→112 B，
+计数函数 32 B，退休报告 128 B。未测新固件栈水位，未证明无时序扰动。
+
+**验证。** 首次沙箱内 1814 项全部因 LeakSanitizer 的 ptrace 环境报错，
+保留 host-tests.log。原二进制不禁用检查，在沙箱外执行 host-full.log，
+Clang ASan/UBSan 1814/1814。互通工具 374/374，含计数和错配拒绝。
+SDK 构建及链接核对通过。没有新增实板和 IQ 轮次，未取得 0209 实收或
+原厂执行证据。仍保持原故障及实装版本。
+
+**候选及部署边界。** 同级 `build-fangge-media-309-map-ingress-20261213/`
+保留 ELF、map、签名应用、FWPKG 和编译记录，摘要在 candidate.sha256。
+ELF 2b010fdb…，签名 be028bba…，包 a1eb9769…。签名镜像 1651904 B，
+比现有已核验区长 1216 B。后续若部署，必须先为 [0x230000,0x3c4000)
+核对原像、末扇区、恢复范围和候选身份。当前整区回执止于 0x3c3000。
+新填充预期摘要 cefbc82f… 仅为离线计算，无新板端回读。勿复用旧计划或
+直接改写原 READBACK 白名单。下次只在独立冻结且具备新判别条件时执行。
+
+```sh
+a=artifacts/ws63-audio
+k="$a/hi3372-map-ingress-309-20261213"
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+sha256sum --quiet -c "$k/source.sha256" "$k/candidate.sha256"
+python3 -B "$k/check-linked.py" | cmp - "$k/check-linked.json"
+python3 -B -m unittest discover -s tools/ws63_audio/hi3372_peer -p 'test_*.py'
+```
+
+在新输出目录复现构建时，沿用 host.sh 的 Clang/CMake 参数和 build.sh 的
+完整选项，替换两个归档目录名，保留原始结果。SDK 构建不操作设备。

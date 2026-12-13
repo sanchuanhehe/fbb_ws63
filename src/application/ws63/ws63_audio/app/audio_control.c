@@ -414,6 +414,20 @@ static audio_result retire_pcm_watch(void)
 #if defined(WS63_AUDIO_PCM_SESSION) && defined(WS63_AUDIO_SERVICE_CHANNEL)
 #ifdef WS63_AUDIO_QUERY_NATIVE_OPEN
 static void log_hex(char *out,const uint8_t *bytes,unsigned length);
+#ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+static __attribute__((noinline)) void query_vendor_map_report(const ws63_vendor_context_report *c)
+{
+    ws63_vendor_map_rx m;
+    if(!c->retired || ws63_native_llcp_vendor_map_rx(c->acb,c->generation,&m)!=AUDIO_OK)return;
+    osal_printk("[AUDIOCTRL] QUERY_VENDOR_MAP_SCOPE version=1 generation=%u acb=%u group=%u label=%u entries=%u stale=%u short=%u outside=%u unprotected=%u protected=%u delegated=%u armed=%u after_b2=%u overflow=%u irq=0\r\n",
+        m.generation,m.acb,c->group,c->label,m.entries,m.stale,m.short_rx,m.outside,m.unprotected,
+        m.protected_rx,m.delegated,m.armed,m.after_b2,m.overflow);
+    osal_printk("[AUDIOCTRL] QUERY_VENDOR_MAP_RX version=1 generation=%u acb=%u op13=%u ref13=%u bad13=%u op209=%u ref209=%u len209=%u not35=%u decl209=%u not32=%u r03_13=%u r0c_13=%u r03_209=%u r0c_209=%u r03_203=%u r0c_203=%u bad_reply=%u irq=0\r\n",
+        m.generation,m.acb,m.op13,m.ref13,m.bad13,m.op209,m.ref209,m.len209,m.not35,m.decl209,m.not32,
+        m.r03_13,m.r0c_13,m.r03_209,m.r0c_209,m.r03_203,m.r0c_203,m.bad_reply);
+}
+#endif
+
 static void query_open_ingress_report(void)
 {
     static ws63_open_rx_trace trace;
@@ -460,6 +474,7 @@ static void query_open_ingress_report(void)
             context.generation,context.acb,context.group,context.label,context.precursor,context.proposal,context.member,
             context.instant,context.group_ticks,context.sdu_g,context.sdu_t,context.rejected,context.duplicates,
             context.last_error,context.retired);
+        query_vendor_map_report(&context);
         if(context.proposal && context.retired) {
             const ws63_vendor_radio_report *r=&context.radio;
 #ifdef WS63_AUDIO_VENDOR_B2_WAKE

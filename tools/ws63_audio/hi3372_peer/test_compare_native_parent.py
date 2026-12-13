@@ -1106,3 +1106,41 @@ class TestNativeParent(unittest.TestCase):
         self.assertTrue(verdict['transport_verified'])
         self.assertEqual(verdict['raw_set']['outcome'], 'host_command_timeout')
         self.assertEqual(verdict['set_dli_ingress']['outcome'], 'unobserved')
+
+
+class TestVendorMapCoverage(unittest.TestCase):
+    context = dict(confirmed=True, records=[dict(generation='7', acb='0', group='8', label='0')])
+    raw = (b'[AUDIOCTRL] QUERY_VENDOR_MAP_SCOPE version=1 generation=7 acb=0 group=8 label=0 entries=5 '
+           b'stale=0 short=0 outside=0 unprotected=0 protected=5 delegated=3 armed=5 after_b2=3 overflow=0 irq=0\r\n'
+           b'[AUDIOCTRL] QUERY_VENDOR_MAP_RX version=1 generation=7 acb=0 op13=1 ref13=3 bad13=0 '
+           b'op209=1 ref209=4 len209=35 not35=0 decl209=32 not32=0 r03_13=0 r0c_13=0 r03_209=0 '
+           b'r0c_209=0 r03_203=1 r0c_203=0 bad_reply=0 irq=0\r\n')
+
+    def inspect(self, data):
+        from compare_native_parent import inspect_vendor_map_coverage
+        return inspect_vendor_map_coverage(data, self.context)
+
+    def test_delegation_does_not_imply_acceptance(self):
+        r = self.inspect(self.raw)
+        self.assertTrue(r['complete'])
+        self.assertEqual(r['outcome'], 'observed_0209')
+        self.assertEqual(r['observations']['r03_209'], 0)
+        self.assertEqual(r['observations']['r03_203'], 1)
+        odd = self.raw.replace(b'len209=35 not35=0', b'len209=34 not35=1')
+        self.assertTrue(self.inspect(odd)['complete'])
+        empty = self.raw.replace(b'op209=1 ref209=4 len209=35', b'op209=0 ref209=0 len209=0')
+        empty = empty.replace(b'decl209=32', b'decl209=0')
+        self.assertEqual(self.inspect(empty)['outcome'], 'no_0209_in_covered_entries')
+
+    def test_no_verdict_on_truncation_inconsistent_or_old_evidence(self):
+        self.assertFalse(self.inspect(self.raw * 2)['complete'])
+        self.assertFalse(self.inspect(self.raw[:-3])['complete'])
+        for old,new in [(b'irq=0', b'irq=1'), (b'acb=0', b'acb=1'), (b'group=8', b'group=2'),
+                        (b'generation=7', b'generation=8'), (b'overflow=0', b'overflow=1'),
+                        (b'op209=1', b'op209=0'), (b'not32=0', b'not32=1'),
+                        (b'not35=0', b'not35=2'), (b'delegated=3', b'delegated=4'),
+                        (b'entries=5', b'entries=6 stale=0'), (b'entries=5', b'entries=6'),
+                        (b'entries=5 stale=0', b'entries=6 stale=1'),
+                        (b'ref13=3', b'ref13=4294967296'), (b'bad_reply=0', b'bad_reply=1')]:
+            with self.subTest(new=new):
+                self.assertFalse(self.inspect(self.raw.replace(old,new))['complete'])
