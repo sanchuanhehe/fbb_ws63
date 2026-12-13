@@ -1845,6 +1845,16 @@ Host checks use Clang with CMake `-DAUDIO_SANITIZERS=ON` and
 The exact argument vector used for this candidate is in
 `artifacts/ws63-audio/hi3372-b2-map-candidate-20261213/build.sh`.
 
+For the isolated T installation check, append `--vendor-install-check` to the
+B2_MAP build with a fresh output name. It requires the same SDK, secure
+follower profile and toolchain. The build writes an ELF, images, manifest
+(`vendor_install_check_version=1`) and link receipts without device access.
+The candidate compares the owned child's configuration at setup and during
+authenticated task checks. Only the counts and local time span are reported
+at retirement in `CHILD_SETUP_RETIRED`. A mismatch fails closed. It does not
+identify radio engine inputs or an integrity result. Test locally with
+`ctest --test-dir "$HOST_BUILD" -R owned_child_setup_readback`.
+
 Replay a future single-member trace from the repository root with
 `python3 tools/ws63_audio/hi3372_peer/map_replay.py TRIAL --require-event-track --require-rx-stamps --by-revision`.
 The input folder holds plan.json, observe/23121309.uart.bin and its SHA256SUMS.

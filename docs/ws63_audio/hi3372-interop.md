@@ -6741,3 +6741,37 @@ PYTHONPATH=tools/ws63_audio python3 -B tools/ws63_audio/hi3372_peer/audit_iob_in
   --tx-dispatch-elf "$a/hi3372-icb-lifecycle-20261213/sdk/application.elf" \
   --ws63-rom "$a/rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin" | cmp - "$x/check.json"
 ```
+
+### 2026-12-13 309 安装核对
+
+**原因**　RX_HISTORY 中 309 的首次非空拒绝早于保护失效通知。原监测
+核对了保护使能和同步字，却无法排除安装写入不完整或随后被覆盖。以
+d44e12b72 核对的 309 ROM 0x138f1e 和 196 B SED 步长为依据，仅在独立
+`--vendor-install-check` 构建中检查本机原有安装值。沿用原密钥、子链
+标识和链路变换。没有对现场寄存器做外部读取或复写，没有修改载荷计数。
+
+**边界**　ws63_parent_crypto.c 先核实父连接鉴权、子链身份、代次、所有权、
+保护和同步字。安装后、正式发布前及其后合条件的任务复核时，用固定四次
+半字比较合成一个布尔结果。中断、过期身份、失效上下文不做这项检查。
+不读密钥寄存器，不向上返回差异位置或原值。首次不一致按原因 40 撤销
+本地凭据有效性，保留原生所有权，两个底层环境清退前拒绝释放。日志只在
+原退休出口汇总，样本数和本板首末时间不能证明逐包状态或两端输入相等。
+缺少样本、溢出或无法绑定同一成员时不判一致。两端空口、MIC、正式交付、
+数字消费和正常清退继续单列。
+
+**主机**　实际 C 安装、校验及退休代码配合合成 EM、鉴权与 ROM 写入夹具。
+覆盖正常、四次逐项遗漏写入、八个字节各一次变化、旧代次、外来句柄、
+中断排除、故障防重装和分阶段退休。Clang ASan/UBSan 默认池 1819 项、
+另加 `-DAUDIO_POOL_1440=ON` 的 1820 项及构建配置测试 15 项通过。
+原配置夹具硬编码八组，新增第九组后第一次
+计数断言失败，改按明确列出的配置数校验，保留全部拒绝项。原始输出在
+`artifacts/ws63-audio/hi3372-309-install-check-20261213/`，含 server.log 和
+second-server.log。此阶段没有新增实板或 RF 结果。
+
+```sh
+b=$(mktemp -d)
+cmake -S src/application/ws63/ws63_audio -B "$b" -G Ninja -DCMAKE_C_COMPILER=clang -DAUDIO_SANITIZERS=ON
+cmake --build "$b" -j 10
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$b" -j 6 --output-on-failure
+PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_device_server_evidence
+```

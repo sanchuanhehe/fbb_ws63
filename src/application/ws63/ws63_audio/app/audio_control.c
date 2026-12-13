@@ -1217,6 +1217,13 @@ static __attribute__((noinline)) void child_crypto_report(void)
     osal_printk("[AUDIOCTRL] CHILD_CRYPTO_FAILURE version=1 result=%d generation=%u epoch=%u failures=%u first=%d reason=%u origin_at_first=%u final_origin=%u first_us=%llu first_irq=%u scope=first-local-rejection-not-MIC-or-air irq=0\r\n",
         cr,co.generation,co.epoch,co.live_failures,co.first_live_failure,co.first_live_reason,
         co.first_live_origin,co.first_invalidation_reason,(unsigned long long)co.first_live_us,co.first_live_irq);
+#ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
+    if(cr==AUDIO_OK) {
+        osal_printk("[AUDIOCTRL] CHILD_SETUP_RETIRED version=1 generation=%u epoch=%u iob=%u checked=%u matched=%u samples=%u mismatch=%u first_us=%llu last_us=%llu saturated=%u scope=local-task-only irq=0\r\n",
+            co.generation,co.epoch,co.iob,co.setup_checked,co.setup_matched,co.task_sampled,co.task_mismatch,
+            (unsigned long long)co.first_sample_us,(unsigned long long)co.last_sample_us,co.saturated);
+    }
+#endif
 #ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
     osal_printk("[AUDIOCTRL] CRYPTO_IDENTITY_CACHE version=1 result=%d generation=%u epoch=%u installed=%u hits=%u misses=%u rejected=%u clears=%u scope=owner-lifetime-identity-not-security-or-air-result irq=0\r\n",
         cr,co.generation,co.epoch,co.cache_installs,co.cache_hits,co.cache_misses,co.cache_rejected,co.cache_clears);

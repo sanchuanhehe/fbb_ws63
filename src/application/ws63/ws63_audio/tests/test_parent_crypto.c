@@ -25,8 +25,18 @@ void *lm_comm_get_desc_env(uint16_t h) { assert(h<8);return h==1 && child_lm_liv
 uint8_t em_get_sed_type(uint16_t h) { return h==1?9:7; }
 unsigned gle_sm_link_is_authenticated(uint16_t h) { assert(locks && !irq && h==3);++auth_queries;return authenticated; }
 unsigned gle_sm_link_is_encrypted(uint16_t h) { assert(locks && !irq && h==3);++encryption_queries;return encrypted; }
+#ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
+static unsigned omitted_word;
+#endif
 void encrypt_set_ccmctr_initial_vector(unsigned alg,uint16_t h,const uint8_t *iv)
-{ assert(locks && alg==1 && h==1);memcpy(hw_iv,iv,8);++hw_writes; }
+{
+    assert(locks && alg==1 && h==1);memcpy(hw_iv,iv,8);++hw_writes;
+#ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
+    /* Fixture for the four stores in the pinned 309 ROM. */
+    for(unsigned i=0;i<4;i++)if(i+1!=omitted_word)
+        reg(h)[27+i]=(uint16_t)(iv[2*i]|((uint16_t)iv[2*i+1]<<8));
+#endif
+}
 void encrypt_enable_ccmctr_enc(unsigned alg,unsigned protection,uint16_t h,unsigned tx,unsigned rx)
 { assert(locks && alg==1 && !protection && h==1 && tx==1 && rx==1);if(!hw_failure)reg(h)[2]|=0xf00u;++hw_writes; }
 unsigned osal_irq_lock(void) { return locks++; }

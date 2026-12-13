@@ -284,6 +284,26 @@ audio_result ws63_parent_crypto_reserve_iob(uint16_t acb,uint32_t gen,uint32_t e
     }
     osal_irq_restore(k);return r;
 }
+#ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
+#if !defined(WS63_AUDIO_NATIVE_TEST) && (!defined(WS63_AUDIO_VENDOR_B2_MAP) || !defined(WS63_AUDIO_PCM_SECURE))
+#error "Install readback is limited to the protected B2_MAP follower"
+#endif
+/* The paired 309 ROM setter at 0x138f1e stores four little-endian halfwords
+ * starting at SED+54. Only the validated owner may check them, under the
+ * existing lock. Fixed access count, no key reads, register copies or writes.
+ * The result says nothing about inputs used inside the radio engine. */
+static __attribute__((noinline)) int ws63_child_install_matches(const ws63_parent_crypto *p,
+    const volatile uint16_t *s,uint32_t mask)
+{
+    uint32_t different=0;
+    for(unsigned i=0;i<4;i++) {
+        uint32_t basis=(uint32_t)p->iv_basis[2*i] | ((uint32_t)p->iv_basis[2*i+1]<<8);
+        different|=(uint32_t)s[27+i]^basis^(mask&0xffffu);
+        mask>>=16;
+    }
+    return different==0;
+}
+#endif
 audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t epoch,
     uint32_t id,uint16_t iob,uint8_t role)
 {
@@ -333,7 +353,14 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
         volatile uint8_t *v=iv;for(unsigned i=0;i<8;i++)v[i]=0;
         o->child_protection=s[2]&0xf00u;
         if(o->child_protection!=0xf00u)r=invalidate(p,AUDIO_E_SECURITY);
-        else count(o,&o->installed);
+#ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
+        else {
+            count(o,&o->setup_checked);
+            if(ws63_child_install_matches(p,s,mask))count(o,&o->setup_matched);
+            else r=invalidate_reason(p,AUDIO_E_SECURITY,WS63_CRYPTO_CHILD_READBACK);
+        }
+#endif
+        if(r==AUDIO_OK)count(o,&o->installed);
     }
     if(o)o->install_result=r;
     osal_irq_restore(k);return r;
@@ -372,6 +399,20 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
         else if(em_get_sed_type(iob)!=9)reason=WS63_CRYPTO_CHILD_TYPE;
         else if((s[2]&0xf00u)!=0xf00u)reason=WS63_CRYPTO_CHILD_PROTECTION;
         else if(s[3]!=(uint16_t)mask || s[4]!=(uint16_t)(mask>>16))reason=WS63_CRYPTO_CHILD_SYNCWORD;
+#ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
+        else if(!osal_in_interrupt()) {
+            ws63_parent_crypto_observation *o=&p->observation;
+            int matched=ws63_child_install_matches(p,s,mask);
+            o->last_sample_us=uapi_tcxo_get_us();
+            if(!o->task_sampled)o->first_sample_us=o->last_sample_us;
+            count(o,&o->task_sampled);
+            if(!matched) {
+                count(o,&o->task_mismatch);
+                reason=WS63_CRYPTO_CHILD_READBACK;
+                (void)invalidate_reason(p,AUDIO_E_SECURITY,reason);
+            }
+        }
+#endif
         if(reason)r=AUDIO_E_SECURITY;
     }
     if(p && p->acb==acb && p->generation==gen) {
