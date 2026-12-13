@@ -1824,3 +1824,23 @@ fetched by the radio. Without the option the original verdicts replay unchanged.
 通过只证明启动前的脚本检查。活动窗口只接受 tx-wire-gated 的精确名称及模式 4。
 T 在复位前匹配本次 armed、Tcl 与计划摘要、固件及模式，过期或缺失即拒绝。
 旧 tx-wire 失败目录只供复核。真实采样和复位的命令及副作用见上级 README.txt。
+
+### FangGe G / 309 T single-OPEN B2 centres
+
+Append `--vendor-b2-map` to the complete `--vendor-tx-pd` build above, using a
+fresh output name. This isolated 320 B, 10 ms protected follower build uses
+the same Python, SDK and compiler as TX_PD. It only builds the SDK image and
+link receipts. It never flashes, resets, opens a probe or runs RF.
+The default child policy remains 1. The new manifest has
+`vendor_b2_map_version=1`, and only that build emits `VENDOR_CHILD_MAP policy=2`
+and a retired `VENDOR_B2_FENCE`. The latter counts successful checks before
+native programming. Updates bits 0..3 record 0209, B4, replacement B0 and
+replacement B2 respectively. An update stops this candidate before the next
+normal event. This does not implement a group update. Existing deployment
+receipts for the prior TX_PD image remain specific to that image.
+
+Host checks use Clang with CMake `-DAUDIO_SANITIZERS=ON` and
+`ctest -R 'native_llcp_vendor|vendor_gfsk2m'`. Also run
+`PYTHONPATH=tools/ws63_audio python3 -m unittest test_device_server_evidence`.
+The exact argument vector used for this candidate is in
+`artifacts/ws63-audio/hi3372-b2-map-candidate-20261213/build.sh`.

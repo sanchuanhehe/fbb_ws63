@@ -207,6 +207,12 @@ typedef struct {
     uint16_t acb;
     uint8_t valid,sed_map[10];
 } ws63_first_map;
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+/* Under the existing event IRQ lock. Valid only for the authenticated
+ * single-member FangGe experiment after its original first-map fence. */
+audio_result ws63_vendor_b2_map_check(uint16_t acb,uint32_t generation,
+    uint32_t epoch,const ws63_first_map *first);
+#endif
 /* Host-only, atomic read-only selection; requires a complete settled timeline,
  * no current native map procedure, and the full reservation under one map.
  * No output on failure. Does not allocate or authorize resource publication. */

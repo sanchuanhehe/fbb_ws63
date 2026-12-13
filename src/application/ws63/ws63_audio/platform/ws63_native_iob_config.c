@@ -1366,6 +1366,16 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
             uint8_t centres[10];
             if(r==AUDIO_OK && ws63_iob_uses_child_centres(&b->config)) {
                 r=ws63_iob_child_map(&b->config,map.sed_map,centres);
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+                /* Check even the new parent's projection for usability. The
+                 * child's centres come from the separately authenticated B2
+                 * map, matched to first_map at OPEN. A group update fences
+                 * this candidate instead of silently keeping an old map. */
+                const ws63_first_map *bound=&b->config.first_map;
+                if(r==AUDIO_OK)r=ws63_vendor_b2_map_check(b->config.parent_acb,
+                    b->config.generation,b->config.crypto_epoch,bound);
+                if(r==AUDIO_OK)r=ws63_iob_child_map(&b->config,bound->sed_map,centres);
+#endif
                 if(r!=AUDIO_OK)start_fault_record(b,info,WS63_START_MAP_INSTALL,r,0);
                 else child_map=centres;
             }

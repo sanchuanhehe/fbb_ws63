@@ -425,6 +425,10 @@ static __attribute__((noinline)) void query_vendor_map_report(const ws63_vendor_
     osal_printk("[AUDIOCTRL] QUERY_VENDOR_MAP_RX version=1 generation=%u acb=%u op13=%u ref13=%u bad13=%u op209=%u ref209=%u len209=%u not35=%u decl209=%u not32=%u r03_13=%u r0c_13=%u r03_209=%u r0c_209=%u r03_203=%u r0c_203=%u bad_reply=%u irq=0\r\n",
         m.generation,m.acb,m.op13,m.ref13,m.bad13,m.op209,m.ref209,m.len209,m.not35,m.decl209,m.not32,
         m.r03_13,m.r0c_13,m.r03_209,m.r0c_209,m.r03_203,m.r0c_203,m.bad_reply);
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+    osal_printk("[AUDIOCTRL] VENDOR_B2_FENCE version=1 generation=%u acb=%u child=%u group=%u label=%u checks=%u updates=%u overflow=%u irq=0\r\n",
+        m.generation,m.acb,c->epoch,c->group,c->label,m.group_checks,m.group_updates,m.overflow);
+#endif
 }
 #endif
 

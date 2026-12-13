@@ -349,6 +349,14 @@ static ws63_vendor_map_rx *vendor_map_entry(const binding *b,const void *env,
         ++m->outside;return NULL;
     }
     if(!vendor_protected(b)){++m->unprotected;return NULL;}
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+    /* Close the one-OPEN experiment at ingress, even before the Host has
+     * drained a replacement. Never acknowledge or consume an update here. */
+    if(op==0x0209)m->group_updates|=1u;
+    if(op==0xb4)m->group_updates|=2u;
+    if(b->vendor.report.proposal && op==VENDOR_PRECURSOR)m->group_updates|=4u;
+    if(b->vendor.report.proposal && op==VENDOR_PROPOSAL)m->group_updates|=8u;
+#endif
     ++m->protected_rx;
     if(b->vendor.report.generation==m->generation)++m->armed;
     if(b->vendor.report.proposal)++m->after_b2;
@@ -679,6 +687,41 @@ static int vendor_layout(const vendor_context *c)
         !memcmp(c->proposal+18,padding,sizeof(padding));
 }
 
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+static audio_result vendor_group_unchanged(const binding *b)
+{
+    const ws63_vendor_map_rx *m=&vendor_maps[b-links];
+    if(m->generation!=b->generation || m->acb!=b->acb || m->retired)return AUDIO_E_STALE;
+    if(m->overflow || m->short_rx || m->outside || m->stale || m->bad13)return AUDIO_E_DATA;
+    return (m->op209 || m->group_updates)?AUDIO_E_UNSUPPORTED:AUDIO_OK;
+}
+
+/* Called with the event owner's IRQ exclusion, after crypto_live and the
+ * full live parent reservation check. No Host-only OPEN clock or task calls. */
+audio_result WS63_NATIVE_PREP_TEXT ws63_vendor_b2_map_check(uint16_t acb,uint32_t generation,
+    uint32_t epoch,const ws63_first_map *first)
+{
+    binding *b=find(acb);
+    if(!b || !generation || !epoch || b->generation!=generation || b->role!=1 ||
+       !first || !first->valid || first->acb!=acb || first->generation!=generation)return AUDIO_E_STALE;
+    const ws63_vendor_context_report *r=&b->vendor.report;
+    const ws63_vendor_radio_report *v=&r->radio;
+    if(!vendor_rx_parent(b,b->env,acb) || r->generation!=generation || r->acb!=acb ||
+       r->retired || r->epoch!=epoch || !r->first_checks || r->last_check!=AUDIO_OK ||
+       !r->proposal || r->rejected || r->duplicates || v->result!=AUDIO_OK ||
+       v->stage!=WS63_VENDOR_RADIO_MATCH || !first->revision || first->revision!=v->map_revision ||
+       first->instant!=v->map_instant || first->span_us!=(v->reservation_ticks+2u)*AUDIO_RADIO_TICK_US ||
+       memcmp(first->sed_map,v->parent_sed_map,10))return AUDIO_E_STALE;
+    if(!vendor_protected(b))return AUDIO_E_SECURITY;
+    audio_result unchanged=vendor_group_unchanged(b);
+    if(unchanged!=AUDIO_OK)return unchanged;
+    ws63_vendor_map_rx *m=&vendor_maps[b-links];
+    if(m->group_checks==UINT32_MAX){m->overflow=1;return AUDIO_E_RESOURCE;}
+    ++m->group_checks;
+    return AUDIO_OK;
+}
+#endif
+
 /* Called under the binding lock. The stock first-event snapshot followed
  * the live parent seed after group initialization. This experimental policy
  * keeps the original B0 seeds intact and does not apply to standard OPEN. */
@@ -689,6 +732,10 @@ static audio_result vendor_active(binding *b,uint32_t generation,uint32_t epoch,
     if(b->owner!=osal_get_current_tid())return AUDIO_E_CONTEXT;
     if(b->closing || b->dead || b->fault || b->role!=1 || !live(b))return AUDIO_E_STATE;
     if(!vendor_protected(b))return AUDIO_E_SECURITY;
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+    audio_result unchanged=vendor_group_unchanged(b);
+    if(unchanged!=AUDIO_OK)return unchanged;
+#endif
     const vendor_context *c=&b->vendor;
     uint64_t now=uapi_tcxo_get_us();
     if(!now || now>=c->deadline_us)return AUDIO_E_TIMEOUT;

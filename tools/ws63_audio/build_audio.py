@@ -1202,6 +1202,8 @@ def validate_vendor_install(parser, args):
                     profile['vendor_rx_base'] = True
                     if getattr(args,'vendor_tx_pd',False):
                         profile['vendor_tx_pd'] = True
+                        if getattr(args,'vendor_b2_map',False):
+                            profile['vendor_b2_map'] = True
     mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
                   if key not in ('name', 'artifact_root') and value != profile.get(key, parser.get_default(key))]
     if mismatches:
@@ -1324,6 +1326,8 @@ def main():
                    help='isolated FangGe G / 309 T media candidate using the 2 MHz centre intersection')
     p.add_argument('--vendor-tx-pd',action='store_true',
                    help='capture first four owned TXPD selections on the isolated --vendor-rx-base follower')
+    p.add_argument('--vendor-b2-map',action='store_true',
+                   help='isolate the B2 child centre policy on the protected FangGe --vendor-tx-pd follower')
     p.add_argument('--vendor-rx-base',action='store_true',
                    help='sample the RX base twice at existing stamps on the isolated --vendor-child-map follower')
     p.add_argument('--query-media',action='store_true',
@@ -1478,6 +1482,8 @@ def main():
             p.error('--device-server-peer must identify a remote public device')
     if a.vendor_child_map and not a.query_media:
         p.error('--vendor-child-map requires the protected --query-media follower')
+    if a.vendor_b2_map and not a.vendor_tx_pd:
+        p.error('--vendor-b2-map requires --vendor-tx-pd')
     if a.vendor_tx_pd and not a.vendor_rx_base:
         p.error('--vendor-tx-pd requires --vendor-rx-base')
     if a.vendor_rx_base and not a.vendor_child_map:
@@ -2169,6 +2175,7 @@ def main():
     env['WS63_AUDIO_QUERY_MEDIA']=str(int(a.query_media))
     env['WS63_AUDIO_VENDOR_CHILD_MAP']=str(int(a.vendor_child_map))
     env['WS63_AUDIO_VENDOR_TX_PD']=str(int(a.vendor_tx_pd))
+    env['WS63_AUDIO_VENDOR_B2_MAP']=str(int(a.vendor_b2_map))
     env['WS63_AUDIO_VENDOR_RX_BASE']=str(int(a.vendor_rx_base))
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
     env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
@@ -2877,6 +2884,9 @@ def main():
                     disassembly,'work_open','ws63_vendor_open_plan')
                 checks['vendor_guard_on_first_map']=cold_control_call_witness(
                     disassembly,'first_map_capture','ws63_vendor_first_guard')
+                if a.vendor_b2_map:
+                    checks['vendor_b2_event_guard']=cold_control_call_witness(
+                        disassembly,'evt_task_gle_iob_start_cbk','ws63_vendor_b2_map_check')
                 if a.query_peer_control:
                     checks.update(query_peer_control_link(disassembly, nm, media=a.query_media))
                     if a.query_media:
@@ -3202,6 +3212,7 @@ def main():
         **({'query_media':True,'query_media_link_audit':True} if a.query_media else {}),
         **({'vendor_child_map_version':1} if a.vendor_child_map else {}),
         **({'vendor_tx_pd_version':1} if a.vendor_tx_pd else {}),
+        **({'vendor_b2_map_version':1} if a.vendor_b2_map else {}),
         **({'vendor_rx_base_version':1} if a.vendor_rx_base else {}),
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,

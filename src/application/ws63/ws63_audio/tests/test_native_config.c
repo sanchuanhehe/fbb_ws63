@@ -1212,6 +1212,18 @@ static void counter_carry(void)
  * whose neighbours remain usable. An adjacent-channel union would be wrong. */
 static const uint8_t stamp_parent[10]={0xff,0xff,0xff,0xef,0xff,0xff,0xff,0xef,0xff,0x0f};
 static const uint8_t stamp_child[10]={0xaa,0xaa,0x4a,0x45,0x55,0x55,0x55,0x45,0x55,0x05};
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+/* This installer fixture has no crypto owner. The real B2 admission and
+ * nonzero epoch fence are exercised separately in test_native_llcp. */
+static audio_result group_check;
+audio_result ws63_vendor_b2_map_check(uint16_t acb,uint32_t generation,uint32_t epoch,
+                                      const ws63_first_map *first)
+{
+    assert(irq && !acb && generation==9 && !epoch && first && first->valid);
+    assert(!memcmp(first->sed_map,stamp_parent,10) && first->instant==80 && first->revision==1);
+    return selected.revision==4?group_check:AUDIO_OK;
+}
+#endif
 static void check_child_sed(uint16_t handle,const uint8_t map[10])
 {
     const uint16_t *s=sed(handle);
@@ -1287,8 +1299,14 @@ static void vendor_child_events(const audio_iob_wire *wire)
             /* One centre disappears, then a non-centre only. */
             selected.sed_map[0]=(uint8_t)(n==1?0xfdu:0xfcu);
             expected[0]=follower?0xa8u:selected.sed_map[0];
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+            if(follower)expected[0]=stamp_child[0];
+#endif
         } else if(n==3) {
             memset(selected.sed_map,0,10);selected.sed_map[0]=5;
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+            if(group_check)memcpy(selected.sed_map,stamp_parent,10);
+#endif
         }
         ws63_event_map parent=selected;
         in_irq=1;int rc=evt_task_gle_iob_start_cbk(&task,info);in_irq=0;
@@ -1296,11 +1314,19 @@ static void vendor_child_events(const audio_iob_wire *wire)
         assert(!memcmp(&selected,&parent,sizeof(parent)) && first_checks==1 && map_queries==n+1);
         assert(ws63_native_iob_map_status(task,9,&status)==AUDIO_OK);
         if(n==3) {
-            assert(rc==-1 && map_faults==1 && status.fault==AUDIO_E_DATA && status.events==3 &&
+            audio_result reason=AUDIO_E_DATA;
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+            if(group_check)reason=group_check;
+#endif
+            assert(rc==-1 && map_faults==1 && status.fault==reason && status.events==3 &&
                    status.revision==3 && event_starts==3 && active[task]);
         } else {
+            unsigned switches=follower && n==2?1u:n;
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+            if(follower)switches=0;
+#endif
             assert(!rc && !status.fault && !map_faults && status.events==n+1 && event_starts==n+1 &&
-                   status.revision==n+1 && status.switches==(follower && n==2?1u:n));
+                   status.revision==n+1 && status.switches==switches);
             const ws63_iob_event_observation *row=&status.startup[n];
             assert(row->map_before_native && row->map_after_native && row->lm_after_native &&
                    !memcmp(row->sed_map,expected,10) && !memcmp(row->live_map,expected,10));
@@ -1399,6 +1425,13 @@ static void profile_installation(void)
             if(!damage) {
                 if(role)child_map_boundaries(&plan.config);
                 vendor_child_events(&received);
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+                if(role) {
+                    group_check=AUDIO_E_UNSUPPORTED;
+                    vendor_child_events(&received);
+                    group_check=AUDIO_OK;
+                }
+#endif
             }
 #else
             assert(!memcmp(plan.config.sed_map,profile_parent.sed_map,10));

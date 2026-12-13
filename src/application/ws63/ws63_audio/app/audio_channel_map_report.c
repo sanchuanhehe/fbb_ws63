@@ -244,7 +244,11 @@ static audio_result map_report(const ws63_native_channel *c,int historical,const
         arb.first_held_tid,arb.last_reason,arb.first_held_reason,arb.saturated);
 #ifdef WS63_AUDIO_VENDOR_CHILD_MAP
     if(ws63_iob_uses_child_centres(&c->plan.config)) {
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+        osal_printk("[AUDIOCTRL] VENDOR_CHILD_MAP version=1 parent=%u child=%u role=%u handle=%u installation=%u policy=2 irq=0\r\n",
+#else
         osal_printk("[AUDIOCTRL] VENDOR_CHILD_MAP version=1 parent=%u child=%u role=%u handle=%u installation=%u policy=1 irq=0\r\n",
+#endif
             c->generation,c->epoch,c->parent.reference.role,c->handle,h.installation);
     }
 #endif

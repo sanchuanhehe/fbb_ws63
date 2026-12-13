@@ -1939,18 +1939,18 @@ static void vendor_feed(const uint8_t *p,uint16_t n)
     memcpy(em,p,n);feed(1,em,n);memset(em,0xcc,n);
 }
 
-/* Generation 7 already owns the two protected B0/B2 admissions. Probe
+/* The last generation already owns the two protected B0/B2 admissions. Probe
  * observer coverage without substituting any handler for native fallback. */
-static void vendor_map_coverage(void)
+static void vendor_map_coverage(uint32_t generation)
 {
     ws63_vendor_map_rx m={0};
     uint8_t update[35]={9,2,32},parent[17]={0x13,0,14};
     unsigned before=fallback;
-    assert(ws63_native_llcp_vendor_map_rx(2,7,&m)==AUDIO_E_BUSY);
-    assert(ws63_native_llcp_vendor_map_rx(2,6,&m)==AUDIO_E_STALE);
+    assert(ws63_native_llcp_vendor_map_rx(2,generation,&m)==AUDIO_E_BUSY);
+    assert(ws63_native_llcp_vendor_map_rx(2,generation-1u,&m)==AUDIO_E_STALE);
     assert(ws63_native_llcp_vendor_map_rx(1,1,&m)==AUDIO_E_STALE);
     assert(ws63_native_llcp_vendor_map_rx(2,0,&m)==AUDIO_E_ARGUMENT);
-    irq=1;assert(ws63_native_llcp_vendor_map_rx(2,7,&m)==AUDIO_E_CONTEXT);irq=0;
+    irq=1;assert(ws63_native_llcp_vendor_map_rx(2,generation,&m)==AUDIO_E_CONTEXT);irq=0;
     vendor_feed(update,2); /* no opcode dereference or native call */
     lm_replaced=1;vendor_feed(update,sizeof(update));lm_replaced=0;
     feed(1,update,sizeof(update)); /* outside EM */
@@ -1968,19 +1968,19 @@ static void vendor_map_coverage(void)
     vendor_feed(reply,3);
     assert(fallback==before+15 && !locks && !callbacks && !send_count && !allocated);
     assert(ws63_native_llcp_close(2)==AUDIO_OK);
-    assert(ws63_native_llcp_vendor_map_rx(2,7,&m)==AUDIO_OK);
-    assert(m.generation==7 && m.acb==2 && m.retired && !m.overflow &&
+    assert(ws63_native_llcp_vendor_map_rx(2,generation,&m)==AUDIO_OK);
+    assert(m.generation==generation && m.acb==2 && m.retired && !m.overflow &&
            m.entries==18 && m.stale==1 && m.short_rx==1 && m.outside==1 && m.unprotected==1 &&
            m.protected_rx==14 && m.delegated==12 && m.armed==14 && m.after_b2==12);
     assert(m.op13==2 && m.bad13==1 && m.ref13 && m.op209==3 && m.ref209==m.ref13 &&
            m.len209==35 && m.decl209==32 && m.not35==1 && m.not32==1);
     assert(m.r03_13==1 && m.r0c_13==1 && m.r03_209==1 && m.r0c_209==1 &&
            m.r03_203==1 && m.r0c_203==1 && m.bad_reply==1);
-    bind(1,8);
-    assert(ws63_native_llcp_vendor_map_rx(2,7,&m)==AUDIO_E_STALE);
+    bind(1,generation+1u);
+    assert(ws63_native_llcp_vendor_map_rx(2,generation,&m)==AUDIO_E_STALE);
     for(unsigned i=0;i<=UINT16_MAX;i++)vendor_feed(update,sizeof(update));
     assert(ws63_native_llcp_close(2)==AUDIO_OK);
-    assert(ws63_native_llcp_vendor_map_rx(2,8,&m)==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_map_rx(2,generation+1u,&m)==AUDIO_OK);
     assert(m.overflow && m.entries==UINT16_MAX && m.op209==UINT16_MAX &&
            m.protected_rx==UINT16_MAX && m.delegated==UINT16_MAX && !m.armed && !m.after_b2 &&
            !m.op13 && !m.r03_13 && m.decl209==31 && m.not32==UINT16_MAX);
@@ -2159,13 +2159,23 @@ static void vendor_context(void)
     const audio_result results[]={AUDIO_E_UNSUPPORTED,AUDIO_E_RESOURCE,AUDIO_OK};
     sync_remote=0x72b4-40;
     present[1]=1;
-    for(unsigned i=0;i<sizeof(slot_ticks)/sizeof(slot_ticks[0]);i++) {
-        const uint32_t generation=5u+i;
-        assert(ws63_native_llcp_close(2)==AUDIO_OK);bind(1,generation);
+    const unsigned profiles=sizeof(slot_ticks)/sizeof(slot_ticks[0]);
+    unsigned runs=profiles;
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+    /* Repeat the admitted fixture for four independent update barriers. */
+    runs+=4;
+#endif
+    for(unsigned run=0;run<runs;run++) {
+        const unsigned i=run<profiles?run:profiles-1u;
+        const uint32_t generation=5u+run;
+        if(run<profiles)assert(ws63_native_llcp_close(2)==AUDIO_OK);
+        bind(1,generation);
         assert(ws63_native_llcp_vendor_arm(2,generation,8,0,10000,320)==AUDIO_OK);
-        put16(event+8,(uint16_t)(12u+i));
+        /* Same profile, fresh ACB observation. A duplicate event is not
+         * allowed to supply a new generation with a time reference. */
+        put16(event+8,(uint16_t)(12u+run));
         sync_update=1;irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
-        ws63_native_llcp_map_record(2,env[1],lm[1],(uint16_t)(21u+i),WS63_MAP_LATE,sync_remote-1,
+        ws63_native_llcp_map_record(2,env[1],lm[1],(uint16_t)(21u+run),WS63_MAP_LATE,sync_remote-1,
                                     clean_map,clean_map,1);
         memcpy(other,b0,sizeof(b0));other[49]=0xf5;
         other[56]=(uint8_t)((other[56]&15u)|((slot_ticks[i]&15u)<<4));
@@ -2208,6 +2218,51 @@ static void vendor_context(void)
             .revision=status.radio.map_revision,.instant=status.radio.map_instant};
         memcpy(first.sed_map,status.radio.parent_sed_map,10);
         assert(ws63_vendor_first_guard(2,generation,7,&w,&first)==AUDIO_OK);
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+        /* An event can occur beyond the original OPEN timeout, on another
+         * task, but never with a different group owner, parent or lease. */
+        uint64_t at_open=clock_us;
+        clock_us+=3000000;irq=1;tid=99;
+        unsigned key=osal_irq_lock();
+        assert(ws63_vendor_b2_map_check(2,generation,7,&first)==AUDIO_OK);
+        assert(ws63_vendor_b2_map_check(2,generation-1u,7,&first)==AUDIO_E_STALE);
+        assert(ws63_vendor_b2_map_check(2,generation,8,&first)==AUDIO_E_STALE);
+        assert(ws63_vendor_b2_map_check(2,generation,0,&first)==AUDIO_E_STALE);
+        first.instant++;
+        assert(ws63_vendor_b2_map_check(2,generation,7,&first)==AUDIO_E_STALE);
+        first.instant--;first.sed_map[4]^=1;
+        assert(ws63_vendor_b2_map_check(2,generation,7,&first)==AUDIO_E_STALE);
+        first.sed_map[4]^=1;vendor_mic=0;
+        assert(ws63_vendor_b2_map_check(2,generation,7,&first)==AUDIO_E_SECURITY);
+        vendor_mic=1;
+        osal_irq_restore(key);tid=15;irq=0;clock_us=at_open;
+        if(run+1u<runs) {
+            const uint8_t parent[17]={0x13,0,14},update[35]={9,2,32},b4[3]={0xb4,0,0};
+            vendor_feed(parent,sizeof(parent));
+            key=osal_irq_lock();
+            assert(ws63_vendor_b2_map_check(2,generation,7,&first)==AUDIO_OK);
+            osal_irq_restore(key);
+            switch(run-(profiles-1u)) {
+                case 0:vendor_feed(update,sizeof(update));break;
+                case 1:vendor_feed(b4,sizeof(b4));break;
+                case 2:vendor_feed(other,sizeof(other));break;
+                default:vendor_feed(bad_map,sizeof(bad_map));break;
+            }
+            key=osal_irq_lock();
+            assert(ws63_vendor_b2_map_check(2,generation,7,&first)==AUDIO_E_UNSUPPORTED);
+            osal_irq_restore(key);
+            assert(ws63_vendor_first_guard(2,generation,7,&w,&first)==AUDIO_E_UNSUPPORTED);
+            assert(ws63_native_llcp_close(2)==AUDIO_OK);
+            ws63_vendor_map_rx history;
+            assert(ws63_native_llcp_vendor_map_rx(2,generation,&history)==AUDIO_OK &&
+                   history.retired && history.group_checks==2 && !history.overflow &&
+                   history.group_updates==(1u<<(run-(profiles-1u))));
+            key=osal_irq_lock();
+            assert(ws63_vendor_b2_map_check(2,generation,7,&first)==AUDIO_E_STALE);
+            osal_irq_restore(key);
+            continue;
+        }
+#endif
         assert(ws63_vendor_first_guard(2,generation,8,&w,&first)==AUDIO_E_STALE);
         first.sed_map[3]^=1;
         assert(ws63_vendor_first_guard(2,generation,7,&w,&first)==AUDIO_E_STALE);
@@ -2219,7 +2274,7 @@ static void vendor_context(void)
 #endif
     }
     assert(!callbacks && !send_count && !allocated);
-    vendor_map_coverage();
+    vendor_map_coverage(4u+runs);
     assert(ws63_native_llcp_close(1)==AUDIO_OK);
 }
 #endif

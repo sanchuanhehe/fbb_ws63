@@ -167,6 +167,10 @@ typedef struct {
     uint16_t r03_13,r0c_13,r03_209,r0c_209,r03_203,r0c_203,bad_reply;
     uint16_t not32;
     uint8_t decl209,retired,overflow;
+#ifdef WS63_AUDIO_VENDOR_B2_MAP
+    uint8_t group_updates; /* 0209, B4, replacement B0, replacement B2 */
+    uint32_t group_checks; /* accepted event guards, not TX/RX completions */
+#endif
 } ws63_vendor_map_rx;
 audio_result ws63_native_llcp_vendor_map_rx(uint16_t acb,uint32_t generation,ws63_vendor_map_rx *out);
 /* Owns only the remote proposal for the armed authenticated parent. No native
