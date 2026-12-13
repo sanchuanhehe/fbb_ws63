@@ -61,8 +61,8 @@ class LiveMapTrigger(unittest.TestCase):
                 self.assertEqual(gate['signed'], o.HOST_HANDOFF_SIGNED)
                 self.assertEqual(gate['stage'], 'before-init')
                 self.assertFalse(list(out.iterdir()))
-                if window == o.TX_WIRE_TRIAL:
-                    self.assertEqual(gate['flags'], '4 1 1 1')
+                if window in (o.TX_WIRE_TRIAL, o.B2_MAP_TRIAL):
+                    self.assertEqual(gate['flags'], f'{mode} 1 1 1')
                     (out.parent/'plan.json').write_bytes(b'{}')
                     armed = o.time.monotonic_ns()
                     (out/'armed').write_text(str(armed))
@@ -81,6 +81,17 @@ class LiveMapTrigger(unittest.TestCase):
                         require_peer_gate(out.parent)
                     with self.assertRaises(ValueError):
                         o.check_live_tcl(out)
+
+    def test_b2_map_rejects_wrong_generation_and_live_owner(self):
+        src = o.ARTIFACTS/o.IDLE_HANDOFF
+        trial = o.ARTIFACTS/o.B2_MAP_TRIAL
+        old = o.ARTIFACTS/o.TX_WIRE_TRIAL/'observed-3372'
+        for folder in (src/'after', trial/'preflight3372', old):
+            folder.mkdir(parents=True)
+        for f in (old/'result.json', src/'after/result.json', src/'session.log'):
+            f.write_bytes(b'{}')
+        with self.assertRaisesRegex(ValueError, 'unverified G retirement'):
+            o.check_disconnected_handoff(trial, src)
 
     def test_real_tcl_rejects_crossed_mode_digest_and_original_name(self):
         out = o.ARTIFACTS/o.TX_WIRE_TRIAL/'observed-3372'
@@ -546,6 +557,23 @@ class NativeConnectionWindow(unittest.TestCase):
                     readback_309_expected=o.TX_PD_READBACK, vendor_tx_pd_version=1, live_map_delay_ms=400)
         del plan['original_309_deployment']
         o.check_install_pair(o.HOST_HANDOFF_SIGNED, pair, plan)
+        b2_pair = o.FANGGE_VENDOR_MEDIA_B2_MAP_PAIR
+        self.assertTrue(vendor_capture_pair_matches(o.HOST_HANDOFF_SIGNED, b2_pair))
+        b2 = dict(plan, ws63_trial=o.B2_MAP_TRIAL, ws63_deployment=o.B2_MAP_TRIAL,
+                  prior_window=o.TX_WIRE_TRIAL, prior_fangge_phase=0, prior_connection_phase=3, restore_309=o.TX_PD_READBACK,
+                  ws63_signed=b2_pair[0], ws63_package=b2_pair[1], ws63_elf=o.B2_MAP_ELF,
+                  ws63_source_revision=o.B2_MAP_REVISION, readback_309_expected=o.B2_MAP_READBACK,
+                  idle_handoff=o.IDLE_HANDOFF, idle_receipt=o.IDLE_HANDOFF_RECEIPT,
+                  **o.live_map_features(o.B2_MAP_TRIAL))
+        o.check_install_pair(o.HOST_HANDOFF_SIGNED, b2_pair, b2)
+        for bad in (dict(ws63_reused=True), dict(prior_fangge_phase=8), dict(ws63_signed=pair[0]),
+                    dict(vendor_b2_map_version=True), dict(vendor_tx_pd_version=0), dict(idle_receipt=''),
+                    dict(rx_bracket_version=0), dict(live_map_delay_ms=400), dict(tx_wire_version=1),
+                    dict(passive_iq_auxiliary=dict(enabled_if_ready=True)), dict(prior_window=o.TX_PD_TRIAL)):
+            with self.subTest(b2=bad), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_HANDOFF_SIGNED, b2_pair, b2 | bad)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.HOST_HANDOFF_SIGNED, pair, plan | dict(vendor_b2_map_version=1))
         from passive_transition import BOOT, DEVICE, DELAY_NS, check_window
         aux = dict(enabled_if_ready=True, required_before_boot=True, boot=BOOT, serial=DEVICE,
                    scans=33554432, attempts=1, repeat=0, channels=['RX1 antenna','RX2 309 coupler'],

@@ -47,7 +47,7 @@ def control():
 
 class LiveMap(unittest.TestCase):
     @staticmethod
-    def pd_trace():
+    def pd_trace(bracket=False):
         # Real mode-4 Tcl with the existing in-memory AP0 fixture. Upper/lower
         # lane canaries catch accidental 32-bit or misaligned field decoding.
         fixture = """
@@ -78,11 +78,51 @@ class LiveMap(unittest.TestCase):
             verify {[catch {live_map_probe $retired 1 0 1}]}
             check_restored $n
         """
+        if bracket:
+            fixture = (fixture.replace('$retired 1 1 1]', '$retired 1 1 1 1]')
+                       .replace('== 98', '== 114').replace('18 66', '18 74'))
+            fixture += """
+                foreach base {31 87} {
+                    foreach a {0x59813944 0xa601a918 0xa601a920 0xa601a8dc
+                               0xa601a8fc 0xa601a908 0xa601aa2c 0xa601a8dc} {
+                        verify {[lindex $addresses $base] == $a}
+                        incr base
+                    }
+                }
+                verify {[catch {live_map_probe $retired 1 1 0 1}]}
+                check_restored $n
+            """
         proc = subprocess.run(['tclsh'], cwd=Path(__file__).parent,
                               input=fixture.encode(), capture_output=True, check=True)
         if proc.stderr:
             raise AssertionError(proc.stderr)
         return proc.stdout.split(b'LIVE_MAP_FIXTURE_OK\n')[-1]
+
+    def test_short_brackets(self):
+        raw = self.pd_trace(bracket=True)
+        def parse(data):
+            return lm.ap0_fields(data, member_rx=True, tx_pd=True, bracket=True)
+        scope = parse(raw)
+        expected = dict(events=[64]*3, control=0xbbbb, nonempty=1, bit0=2, clean=5,
+                        control_single_counter=True, schedule_single_counter=True,
+                        schedule124=0x1234, last_clean136=0x122e, last_length=320)
+        self.assertEqual(scope['rx_brackets'], [expected, expected])
+        self.assertTrue(scope['whole_read_equal'])
+        with self.assertRaises(ValueError):
+            lm.ap0_fields(raw, member_rx=True, tx_pd=True)
+        with self.assertRaises(ValueError):
+            parse(raw.replace(b' rx_bracket=bb', b' rx_bracket=', 1))
+        with self.assertRaises(ValueError):
+            parse(raw.replace(b'400000003412', b'3f0000003412', 1))
+        moving = raw.replace(b'400000003412', b'410000003412').replace(b'400140000000', b'400141000000')
+        # The second read must not begin before the prior bracket ends.
+        with self.assertRaises(ValueError):
+            parse(moving)
+        changed = raw.rsplit(b'400140000000', 1)
+        late = parse(b'400141000000'.join(changed))
+        self.assertFalse(late['whole_read_equal'])
+        self.assertTrue(late['rx_brackets'][1]['control_single_counter'])
+        self.assertFalse(late['rx_brackets'][1]['schedule_single_counter'])
 
     def test_tx_pd_roundtrip_and_scope(self):
         data = self.pd_trace()

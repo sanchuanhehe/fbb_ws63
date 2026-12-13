@@ -1873,3 +1873,27 @@ PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_iob_control_evidence
 顺序、两次所有者复查、同一建链及原始观测，验证本版 ROM 的 MIC 使能
 取位。退出 0 表示复核可执行。查看 observed 各行和 errors，不能将其当作
 某事件的开窗、包校验或 PCM 通过。复核不连接仪器，不读取密钥。
+
+### B2_MAP 的单次双端判别窗口
+
+使用原有 observe_3372 / observe_309 路径。输入和布置见
+docs/ws63_audio/hi3372-interop.md 的 B2_MAP 窗口。309 必须先有新鲜
+AP1 前镜像、上轮退出记录和专属签名包，方格沿用 HANDOFF。Tcl 模式 5
+仅接受冻结目录，在两次原 AP0 观测内各增加八次对齐读取。分两段读
+成员 +92 的事件计数，跨事件则相应的 single_counter 为 false。短段
+相同也不能把外层快照、真实开窗或对端报文认定为同一事件。
+
+离线入口如下。需要 Python 3、tclsh、已归档的两端安装文件和快照。
+live_map.py 与 map_replay.py 只读，不连接设备。live_map.py 仍可能因
+跨事件返回 1，保留其 ap0.rx_brackets 与原始错误。
+
+~~~sh
+p=tools/ws63_audio/hi3372_peer
+t=artifacts/ws63-audio/hi3372-b2-map-window-20261213
+python3 -B "$p/map_replay.py" --explain-events --require-event-track --require-rx-stamps --by-revision "$t"
+python3 -B "$p/live_map.py" "$t"
+~~~
+
+硬件入口与回放分开。serial_flash 会改写并复位 309，observe_309 的采集
+模式会用 nRESET，observe_3372 的正常启动会复位方格。一次性窗口不可重用，
+不访问 E310。两种旧模式 TX_PD 和 TX_WIRE 仍各自执行原有前置检查。

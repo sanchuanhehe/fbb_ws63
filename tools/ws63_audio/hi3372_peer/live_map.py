@@ -5,11 +5,13 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import struct
 
 from map_replay import UART, board, require, schedule
 from observe_309 import (LIVE_MAP_TRIAL, check_live_map_plan, MAP_INGRESS_TRIAL,
                          check_map_ingress_plan, MEMBER_RX_TRIAL, check_member_rx_plan,
-                         TX_PD_TRIAL, check_tx_pd_plan, TX_WIRE_TRIAL, check_tx_wire_plan)
+                         TX_PD_TRIAL, check_tx_pd_plan, TX_WIRE_TRIAL, check_tx_wire_plan,
+                         TX_PD_WINDOWS, B2_MAP_TRIAL, check_b2_map_plan)
 from sed_channels import snapshot
 from syncword_reference import encode
 
@@ -161,13 +163,29 @@ def _member_scope(rows):
     return dict(result, reason='no processed descriptor evidence')
 
 
-def ap0_fields(trace, *, member_rx=False, tx_pd=False):
+def rx_brackets(payload, start):
+    """Short running reads. A matching counter is not evidence of RF gate timing."""
+    control, nonempty, bit0, clean, mid, schedule, last_clean, length, end = struct.unpack(
+        '<4H3IHI', bytes.fromhex(payload))
+    require(start <= mid <= end, 'G event bracket moved backwards or wrapped')
+    return dict(events=[start, mid, end], control=control, nonempty=nonempty, bit0=bit0, clean=clean,
+                control_single_counter=start == mid, schedule_single_counter=mid == end,
+                schedule124=schedule, last_clean136=last_clean, last_length=length)
+
+
+def ap0_fields(trace, *, member_rx=False, tx_pd=False, bracket=False):
     """Keep both reads. Map stability cannot substitute for counter stability."""
     rows = _records(trace)
     require(not tx_pd or member_rx, 'TX timing requires member RX')
-    suffixes, pd = [], []
+    require(not bracket or tx_pd, 'RX bracket requires TX timing')
+    suffixes, pd, compact = [], [], []
     if member_rx:
         for i in (2, 3):
+            if bracket:
+                match = re.search(r' rx_bracket=([0-9a-f]{52})$', rows[i]) if i < len(rows) else None
+                require(match, 'missing G short RX brackets')
+                compact.append(match[1])
+                rows[i] = rows[i][:match.start()]
             if tx_pd:
                 match = TX_PD.search(rows[i]) if i < len(rows) else None
                 require(match, 'missing G TX timing fields')
@@ -193,17 +211,26 @@ def ap0_fields(trace, *, member_rx=False, tx_pd=False):
         if tx_pd:
             result['tx_pd'] = _pd_scope(pd, blocks)
             result['whole_read_equal'] &= pd[0] == pd[1]
+            if bracket:
+                short = [rx_brackets(raw, m['event_end']) for raw, m in zip(compact, blocks)]
+                require(short[0]['events'][-1] <= b['event'], 'overlapping G reads or changed epoch')
+                result['rx_brackets'] = short
+                result['whole_read_equal'] &= short[0] == short[1] and a['event'] == short[1]['events'][-1]
     return result
 
 
-def follower(raw):
+def follower(raw, *, b2=False):
     """Validate the T edge history separately from the RXPD ledger and STOP result."""
     require(raw.count(b'[AUDIOCTRL] FIRST_PARENT_MAP ') == 1, 'first parent witness count')
-    m = board(raw, dict(service_channel_map_binding_version=1, vendor_child_map_version=1,
-                        service_channel_first_parent_version=1))
+    expected = dict(service_channel_map_binding_version=1, vendor_child_map_version=1,
+                    service_channel_first_parent_version=1)
+    if b2:
+        expected['vendor_b2_map_version'] = 1
+    m = board(raw, expected)
     require(m['checks']['vendor_child_map'], 'unbound T centre projection')
     edges = schedule(m)
-    require(all('and' in e['t_consistent_with'] for e in edges), 'unexpected T projection')
+    model = 'b2_centres' if b2 else 'and'
+    require(all(model in e['t_consistent_with'] for e in edges), 'unexpected T projection')
     plan = m['plan']
     return dict(parent=plan['parent'], epoch=plan['child'], handle=plan['handle'],
                 installation=plan['installation'], instant=plan['anchor'],
@@ -370,9 +397,11 @@ def review(trial):
     try:
         plan = (trial/'plan.json').read_bytes()
         ingress = trial.name != LIVE_MAP_TRIAL
-        tx_pd = trial.name in (TX_PD_TRIAL, TX_WIRE_TRIAL)
+        tx_pd = trial.name in TX_PD_WINDOWS
         member_rx = trial.name == MEMBER_RX_TRIAL or tx_pd
-        if trial.name == TX_WIRE_TRIAL:
+        if trial.name == B2_MAP_TRIAL:
+            check_b2_map_plan(json.loads(plan))
+        elif trial.name == TX_WIRE_TRIAL:
             check_tx_wire_plan(json.loads(plan))
         elif tx_pd:
             check_tx_pd_plan(json.loads(plan))
@@ -394,13 +423,18 @@ def review(trial):
         if ingress:
             if tx_pd:
                 require(type(receipt.get('vendor_tx_pd_version')) is int and receipt['vendor_tx_pd_version'] == 1
-                        and receipt.get('live_map_delay_ms') == 400, 'missing G TX timing scope')
+                        and receipt.get('live_map_delay_ms') == json.loads(plan)['live_map_delay_ms'],
+                        'missing G TX timing scope')
             else:
                 require('vendor_tx_pd_version' not in receipt, 'unexpected G TX timing scope')
             if member_rx:
                 require(receipt.get('member_rx_version') == 1 and receipt.get('live_map_ap0_only') is True,
                         'missing member RX scope')
-            report['ap0'] = ap0_fields(trace, member_rx=member_rx, tx_pd=tx_pd)
+            bracket = trial.name == B2_MAP_TRIAL
+            if bracket:
+                require(all(type(receipt.get(k)) is int and receipt[k] == 1
+                            for k in ('vendor_b2_map_version', 'rx_bracket_version')), 'unbound RX brackets')
+            report['ap0'] = ap0_fields(trace, member_rx=member_rx, tx_pd=tx_pd, bracket=bracket)
             require(report['ap0']['map_bytes_equal'], 'maps changed during AP0 reads')
             report['g'] = report['ap0']['reads'][0]
         else:
@@ -414,7 +448,7 @@ def review(trial):
         report['uart_sha256'] = hashlib.sha256(data).hexdigest()
         require(t['uart_sha256'] == report['uart_sha256'] and t['boot_count'] == 1 and
                 0 <= start < len(data), 'T UART identity')
-        report['t'] = follower(data[start:])
+        report['t'] = follower(data[start:], b2=trial.name == B2_MAP_TRIAL)
     except ERRORS as exc:
         report['errors']['t'] = str(exc)
     if not report['errors']:

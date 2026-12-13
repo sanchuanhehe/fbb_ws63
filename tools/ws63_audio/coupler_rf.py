@@ -215,13 +215,18 @@ FANGGE_VENDOR_MEDIA_TX_PD_PAIR = (
     'ea0c0a841a2745cadb607dad72140542d6906db279396bfdc4823e695eacc939',
     '7e800d98fa7f2b2ca38d161cbd60887e1853b16b74fc5a4ea40a17a4f2835d41',
 )
+FANGGE_VENDOR_MEDIA_B2_MAP_PAIR = (
+    '8c1895113fe1d26136a4cd3674705f8c3bbc24e9403a34eb4cc33bb80760edfe',
+    '25caa54123f143f7d452f01226cd2199bc0d9871fdea489e3bc792f7b29b5c68',
+)
 FANGGE_VENDOR_MEDIA_PAIRS = (FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR,
                              FANGGE_VENDOR_MEDIA_FLOW_PAIR, FANGGE_VENDOR_MEDIA_REFRESH_PAIR,
                              FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR,
                              FANGGE_VENDOR_MEDIA_TRACK_PAIR, FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,
                              FANGGE_VENDOR_MEDIA_QUERY_START_PAIR, FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR,
                              FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, FANGGE_VENDOR_MEDIA_RX_BASE_PAIR,
-                             FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, FANGGE_VENDOR_MEDIA_TX_PD_PAIR)
+                             FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, FANGGE_VENDOR_MEDIA_TX_PD_PAIR,
+                             FANGGE_VENDOR_MEDIA_B2_MAP_PAIR)
 FANGGE_VENDOR_CRC_PAIR = (
     '296ab6ec8b5031817fe410c4dfc8aff6efe99f2f8af051399ba900ddad495fbd',
     '6ff2a70a0fa2bf8a433f62a0cfee12920491de3d6008b62a31e15274f81bbe31',
@@ -299,6 +304,8 @@ def peer_announcer_identity(signed_sha256, package_sha256):
         return 'FangGe protected 309 T 320B/10ms follower with GFSK 2 MHz child centre intersection and RX_BASE'
     if pair == FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR:
         return 'FangGe protected 309 T 320B/10ms follower with GFSK 2 MHz RX_BASE and MAP_INGRESS'
+    if pair == FANGGE_VENDOR_MEDIA_B2_MAP_PAIR:
+        return 'FangGe protected 309 T 320B/10ms follower with GFSK 2 MHz B2_MAP and TX_PD'
     if pair == FANGGE_VENDOR_MEDIA_TX_PD_PAIR:
         return 'FangGe protected 309 T 320B/10ms follower with GFSK 2 MHz MAP_INGRESS and TX_PD'
     if pair == FANGGE_VENDOR_MEDIA_REFRESH_PAIR:

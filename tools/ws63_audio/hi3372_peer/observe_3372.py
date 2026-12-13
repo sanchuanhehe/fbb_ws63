@@ -22,7 +22,8 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          MEMBER_RX_TRIAL, check_member_rx_plan,
                          TX_WIRE_TRIAL, check_tx_wire_plan, HOST_HANDOFF_SIGNED,
                          TX_PD_TRIAL, TX_PD_READBACK, TX_PD_PREIMAGE, TX_PD_ELF, TX_PD_REVISION, TX_PD_END,
-                         check_tx_pd_plan)
+                         check_tx_pd_plan, TX_PD_WINDOWS, B2_MAP_TRIAL, check_b2_map_plan,
+                         B2_MAP_ELF, B2_MAP_REVISION, B2_MAP_READBACK, IDLE_HANDOFF, IDLE_HANDOFF_RECEIPT)
 from media_txpd import SED_TRACE
 from audit_radio_reference import HI3372_CONTROLLER_PIN
 from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR,
@@ -33,7 +34,7 @@ from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_P
                         FANGGE_VENDOR_MEDIA_TRACK_PAIR, FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,
                         FANGGE_VENDOR_MEDIA_QUERY_START_PAIR, FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR,
                         FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR,
-                        FANGGE_VENDOR_MEDIA_TX_PD_PAIR)
+                        FANGGE_VENDOR_MEDIA_TX_PD_PAIR, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -149,6 +150,7 @@ LIVE_MAP_WINDOWS = {
     MEMBER_RX_TRIAL: (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, check_member_rx_plan, '3'),
     TX_PD_TRIAL: (FANGGE_VENDOR_MEDIA_TX_PD_PAIR, check_tx_pd_plan, '4'),
     TX_WIRE_TRIAL: (FANGGE_VENDOR_MEDIA_TX_PD_PAIR, check_tx_wire_plan, '4'),
+    B2_MAP_TRIAL: (FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, check_b2_map_plan, '5'),
 }
 LIVE_MAP_PAIRS = {window: rule[0] for window, rule in LIVE_MAP_WINDOWS.items()}
 CENTRE_MAP_PAIRS = (FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, *dict.fromkeys(LIVE_MAP_PAIRS.values()))
@@ -316,6 +318,7 @@ RX_STAMP_ELF = '8094785bf935e17fd52db78360b2ca9d7ad797cc4ea7f60fda79509bdca32c4e
 RX_STAMP_REVISION = 'ca23ee38b61d3e9e4e6de9cbfcbbcd5d211f6b5e'
 REUSED_PEERS = {
     FANGGE_VENDOR_MEDIA_TX_PD_PAIR: (HOST_HANDOFF_SIGNED, HANDOFF_TRIAL, TX_PD_READBACK),
+    FANGGE_VENDOR_MEDIA_B2_MAP_PAIR: (HOST_HANDOFF_SIGNED, HANDOFF_TRIAL, B2_MAP_READBACK),
     FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR: (HOST_HANDOFF_SIGNED, HANDOFF_TRIAL, MAP_INGRESS_READBACK),
     FANGGE_VENDOR_MEDIA_RX_BASE_PAIR: (HOST_HANDOFF_SIGNED, HANDOFF_TRIAL, RX_BASE_READBACK),
     FANGGE_VENDOR_MEDIA_REFRESH_PAIR: (HOST_TAIL_SIGNED, TAIL_DEPLOYMENT, REFRESH_READBACK),
@@ -403,9 +406,34 @@ def check_rx_base_retirement(folder):
         raise ValueError('unconfirmed RX_BASE fault removal or outstanding member resources')
 
 
+def _idle_after_control_read(fresh, proof):
+    """The sole isolated G restart ended in no-match. Never reuse the earlier phase-8 image."""
+    isolated = ARTIFACTS / IDLE_HANDOFF
+    original = ARTIFACTS / TX_WIRE_TRIAL / 'observed-3372'
+    saved = (original/'result.json').read_bytes()
+    idle = (isolated/'after/result.json').read_bytes()
+    if (hashlib.sha256(saved).hexdigest() != '6d1c4be3194055e9cc6ed32ef5c927a54a2e97d6293411673593b91fe5e8527a'
+            or hashlib.sha256(idle).hexdigest() != IDLE_HANDOFF_RECEIPT
+            or hashlib.sha256((isolated/'session.log').read_bytes()).hexdigest() !=
+            '8ba9b312d363bdcf9836ffbf77ac13db21c38a40b039453c045d160d5c1bf21d'):
+        raise ValueError('unverified G retirement or isolated restart')
+    old, new = json.loads(saved), json.loads(idle)['hashes']
+    for folder, record in ((original, old), (isolated/'before', old), (isolated/'after', new), (fresh, new)):
+        _handoff_witnesses(folder, proof, record)
+    check_rx_base_retirement(original)
+    connection = decode_connection((fresh/'connection.bin').read_bytes())
+    if (connection['phase_name'] != 'no_match' or connection['generation'] or connection['connected']
+            or any(any((fresh/(name+'.bin')).read_bytes()) for name in
+                   ('native-group', 'native-member', 'native-open', 'host-paths', 'media',
+                    'media-completions', 'first-icb'))):
+        raise ValueError('G not idle after isolated restart')
+
+
 def check_disconnected_handoff(root, proof):
     """Pin the last fault state and code witnesses before the next normal boot."""
     fresh = root/'preflight3372'
+    if root.name == B2_MAP_TRIAL:
+        return _idle_after_control_read(fresh, proof)
     if root.name == TX_WIRE_TRIAL:
         prior = ARTIFACTS / TX_PD_TRIAL
         digest = TX_PD_RETIRED
@@ -443,17 +471,21 @@ def check_disconnected_handoff(root, proof):
         raise ValueError('unrecognized prior HANDOFF fault state')
     records = json.loads(saved)
     for folder in folders:
-        hashes = read_objects(folder, HOST_HANDOFF_LAYOUT)
-        if (folder.is_symlink() or len(hashes) != 36 or
-                any(records.get(k) != v for k,v in hashes.items()) or
-                (folder/'records.log').read_text().splitlines().count('PEER_STAGE_OK=retired') != 1):
-            raise ValueError('changed fault state before PMU isolation')
-        for core, expected in local_feature_image_witnesses(
-                (proof/'after.bin').read_bytes(), BMIC_CONTROLLER.read_bytes()).items():
-            if (folder/f'{core}-live-code-info.bin').read_bytes() != expected:
-                raise ValueError('changed HANDOFF image before PMU isolation')
+        _handoff_witnesses(folder, proof, records)
     if root.name in LIVE_MAP_PAIRS:
         check_rx_base_retirement(fresh)
+
+
+def _handoff_witnesses(folder, proof, records):
+    hashes = read_objects(folder, HOST_HANDOFF_LAYOUT)
+    if (folder.is_symlink() or len(hashes) != 36 or
+            any(records.get(k) != v for k,v in hashes.items()) or
+            (folder/'records.log').read_text().splitlines().count('PEER_STAGE_OK=retired') != 1):
+        raise ValueError('changed fault state before PMU isolation')
+    for core, expected in local_feature_image_witnesses(
+            (proof/'after.bin').read_bytes(), BMIC_CONTROLLER.read_bytes()).items():
+        if (folder/f'{core}-live-code-info.bin').read_bytes() != expected:
+            raise ValueError('changed HANDOFF image before PMU isolation')
 
 
 def check_refresh_deployment(trial, plan, identity, proof, deployment):
@@ -540,7 +572,7 @@ def check_refresh_receipt(trial, receipt):
         check_live_map_receipt(trial, receipt)
     elif any(k in receipt for k in ('live_map_version', 'live_map_delay_ms', 'live_map_trigger',
                                     'live_map_window_unix_ns', 'live_map_ap0_only', 'vendor_map_ingress_version',
-                                    'member_rx_version', 'vendor_tx_pd_version')):
+                                    'member_rx_version', 'vendor_tx_pd_version', 'vendor_b2_map_version', 'rx_bracket_version')):
         raise ValueError('crossed live map observation')
     if pair in (FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR):
         plan = json.loads((trial/'plan.json').read_text())
@@ -607,9 +639,10 @@ def check_install_pair(signed, pair, plan):
             raise ValueError('live map requires HANDOFF and the frozen follower for this window')
         _, verify_plan, _ = LIVE_MAP_WINDOWS[window]
         verify_plan(plan)
-    elif pair in (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, FANGGE_VENDOR_MEDIA_TX_PD_PAIR) or any(
+    elif pair in (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, FANGGE_VENDOR_MEDIA_TX_PD_PAIR,
+                   FANGGE_VENDOR_MEDIA_B2_MAP_PAIR) or any(
             k in plan for k in ('live_map_version', 'live_map_delay_ms', 'vendor_map_ingress_version',
-                                'live_map_ap0_only', 'member_rx_version', 'vendor_tx_pd_version')):
+                                'live_map_ap0_only', 'member_rx_version', 'vendor_tx_pd_version', 'vendor_b2_map_version', 'rx_bracket_version')):
         raise ValueError('live map requires the isolated HANDOFF window')
     if pair not in LIVE_MAP_PAIRS.values() and (
             'vendor_rx_base_version' in plan or plan.get('ws63_trial') == RX_BASE_TRIAL):
@@ -703,6 +736,12 @@ def check_install_pair(signed, pair, plan):
                             ws63_source_revision=TRACK_REVISION, rx_event_track_version=1,
                             ws63_flash_range=[0x230000,0x3c3000], restore_309=TRACK_PREIMAGE,
                             readback_309_expected=TRACK_READBACK)
+        elif pair == FANGGE_VENDOR_MEDIA_B2_MAP_PAIR:
+            required.update(hi3372_trial=HANDOFF_TRIAL, ws63_elf=B2_MAP_ELF,
+                            ws63_source_revision=B2_MAP_REVISION, rx_event_track_version=1,
+                            ws63_flash_range=[0x230000, TX_PD_END], restore_309=TX_PD_READBACK,
+                            readback_309_expected=B2_MAP_READBACK, b2_ingress_version=1,
+                            **live_map_features(window))
         elif pair == FANGGE_VENDOR_MEDIA_TX_PD_PAIR:
             required.update(hi3372_trial=HANDOFF_TRIAL, ws63_elf=TX_PD_ELF,
                             ws63_source_revision=TX_PD_REVISION, rx_event_track_version=1,
@@ -1147,9 +1186,11 @@ def poll_live_map(out, state, proc):
 
 
 def live_map_features(window):
-    """Use the identical AP0 observation on both TX_PD boots."""
-    tx_pd = window in (TX_PD_TRIAL, TX_WIRE_TRIAL)
-    fields = dict(live_map_delay_ms=400 if tx_pd else 850)
+    """The two earlier TX_PD boots sample early. B2_MAP uses the late AP0 trigger."""
+    tx_pd = window in TX_PD_WINDOWS
+    fields = dict(live_map_delay_ms=400 if window in (TX_PD_TRIAL, TX_WIRE_TRIAL) else 850)
+    if window == B2_MAP_TRIAL:
+        fields.update(vendor_b2_map_version=1, rx_bracket_version=1)
     if window in (MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL) or tx_pd:
         fields.update(vendor_map_ingress_version=1, live_map_ap0_only=True)
     if window == MEMBER_RX_TRIAL or tx_pd:
@@ -1168,7 +1209,8 @@ def check_live_map_receipt(trial, receipt):
                     readback309_sha256=sed_readback_id(trial),
                     vendor_install_boot_sha256=hashlib.sha256((out/'normal-restart.log').read_bytes()).hexdigest())
     if any(k in receipt and k not in expected for k in
-           ('member_rx_version', 'vendor_map_ingress_version', 'live_map_ap0_only', 'vendor_tx_pd_version')):
+           ('member_rx_version', 'vendor_map_ingress_version', 'live_map_ap0_only', 'vendor_tx_pd_version',
+            'vendor_b2_map_version', 'rx_bracket_version')):
         raise ValueError('crossed live map observation')
     event = receipt.get('live_map_trigger')
     if (any(type(receipt.get(k)) is not type(v) or receipt[k] != v for k, v in expected.items())
@@ -1913,9 +1955,10 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     try:
         with p2_port() as fd:
             armed = time.monotonic_ns()
-            if trial.name == TX_WIRE_TRIAL:
+            if trial.name in (TX_WIRE_TRIAL, B2_MAP_TRIAL):
                 gate = check_live_tcl(out)
-                require_armed(trial)
+                if trial.name == TX_WIRE_TRIAL:
+                    require_armed(trial)
                 gate.update(armed_ns=armed, plan_sha256=hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest())
                 (out/'tcl-preflight.json').write_text(json.dumps(gate, indent=2)+'\n')
             (out / 'armed').write_text(str(armed) + '\n')
