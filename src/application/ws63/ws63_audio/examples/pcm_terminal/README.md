@@ -1,6 +1,6 @@
 # PCM terminal
 
-This C11 example sends and meters signed 16-bit little-endian mono PCM at
+This C11 example sends and receives signed 16-bit little-endian mono PCM at
 16 kHz. Each 10 ms frame contains 320 bytes. Its only SDK header is
 `ws63_audio.h`. The existing firmware keeps its own endpoint.
 
@@ -27,9 +27,31 @@ This C11 example sends and meters signed 16-bit little-endian mono PCM at
    Accepting START or a new DISCOVER clears the example's STOP result.
    Finish with `AUDIO_DISCONNECTED` to stop and release. Let the Host handle
    faults. Keep the terminal alive through all outstanding callbacks.
+6. After a successful RELEASE, request `AUDIO_STREAMING` to run DISCOVER
+   through START again on the same context. This also works after a rejected
+   START if the Host permits an orderly RELEASE. Its completion clears the
+   setup error. The Host still checks the parent session, resources and
+   security. It owns any new radio connection.
+   If DISCOVER completes with `AUDIO_E_BUSY` while disconnected, the previous
+   channel may still be retiring. Return to the worker. The next explicit
+   step toward READY or STREAMING requests DISCOVER again. The callback never
+   retries on its own. Bound setup time according to application policy.
 
-The receive and consume callbacks compute peak magnitudes while the PCM bytes
-are borrowed. The sink counts valid silence and synthesized gap fill separately.
+## Supply and play PCM
+
+Pass all 320 bytes from your source, including any zeros. Keep timing and
+sequence metadata outside the PCM. No test pattern or in-band header is
+required. The Host must supply a compatible monotonic clock for `generated_us`.
+
+Set `terminal.play` and `terminal.play_user` before initialization. The
+existing consume callback forwards the current RX handle, borrowed bytes,
+length, sequence, local due time and `missing`. Process the bytes immediately
+or copy them into application storage before returning. Never block the
+worker. See `copy_pcm` in the [host test](../../tests/test_public_pcm_terminal.c).
+
+A valid silent frame has `missing == 0`. A synthesized gap has `missing == 1`.
+The callback can still run during STOP for a queued frame. Track the stream
+generation as well as the sequence, which can wrap or repeat after restart.
 
 ## Track individual sends
 
@@ -51,11 +73,33 @@ The counters accumulate across restarts.
 
 Run from the repository root. The `pcm_terminal` object target compiles
 independently. The test links it to the real core and an existing simulated
-backend and clock. This check has no radio or device coverage.
+backend and clock. Two fixtures exchange actual TX copies and compare every
+playout byte on first START, restart after STOP and reopen after RELEASE.
+This check has no radio or device coverage.
 
 ```sh
 build=$(mktemp -d)
 cmake -S src/application/ws63/ws63_audio -B "$build"
 cmake --build "$build" --target test_public_pcm_terminal
-ctest --test-dir "$build" -R '^public_pcm_terminal_lifecycle$' --output-on-failure
+ctest --test-dir "$build" -R '^public_pcm_terminal_' --output-on-failure
+```
+
+## Link from a separate C11 host project
+
+Link the executable directly to the existing CMake object target
+`pcm_terminal`. It supplies `pcm_terminal.h`, `ws63_audio.h`, the matching pool
+definition and the host core at link time. Let CMake propagate these settings.
+The target exports only these two headers. The Host still owns the opaque
+context, initialization and worker.
+
+Run this link check from the repository root. It checks the callback table,
+format and compiled pool without opening a session. The lifecycle test above
+exercises both PCM directions, including stale completions and RX after RELEASE.
+
+```sh
+client=$(mktemp -d)
+sdk="$PWD/src/application/ws63/ws63_audio"
+cmake -S "$sdk/tests/pcm_consumer" -B "$client" -DAUDIO_DIR="$sdk"
+cmake --build "$client" --target client
+"$client/client"
 ```

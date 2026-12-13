@@ -21,6 +21,10 @@ typedef struct {
     /* Optional per-ticket notification on the same Host task. */
     void (*retired)(void *user, audio_stream_handle stream, uint32_t ticket, audio_result result);
     void *retired_user;
+    /* Optional sink on the same task. Borrowed PCM expires on return. */
+    void (*play)(void *user, audio_stream_handle stream, const uint8_t *pcm, uint16_t length,
+                 uint16_t sequence, uint64_t due_us, int missing);
+    void *play_user;
 } pcm_terminal;
 
 audio_callbacks pcm_terminal_callbacks(pcm_terminal *terminal);

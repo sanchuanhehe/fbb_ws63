@@ -6,6 +6,10 @@ static void on_event(void *user, const audio_event *event)
     if (event->type == AUDIO_EVENT_SYNC) return;
 
     terminal->waiting = false;
+    /* A busy reuse check leaves no request pending. Only the next explicit
+     * step may retry DISCOVER, through the same Host admission checks. */
+    if (event->type == AUDIO_EVENT_FAILED && event->operation == AUDIO_DISCOVER &&
+        event->state == AUDIO_DISCONNECTED && event->result == AUDIO_E_BUSY) return;
     if (event->type != AUDIO_EVENT_COMPLETE) {
         terminal->failure = event->result;
         return;
@@ -23,6 +27,9 @@ static void on_event(void *user, const audio_event *event)
         terminal->stopped_generation = result == AUDIO_OK ? status.generation : 0;
         terminal->tail_result = result == AUDIO_OK ? status.tail_result : result;
         terminal->tx = terminal->rx = (audio_stream_handle){0};
+    } else if (event->operation == AUDIO_RELEASE) {
+        /* Only successful RELEASE closes a failed setup. Reopen is explicit. */
+        terminal->failure = AUDIO_OK;
     }
 }
 
@@ -52,11 +59,11 @@ static void on_consume(void *user, const uint8_t *pcm, uint16_t length,
                        uint16_t sequence, uint64_t due_us, int missing)
 {
     pcm_terminal *terminal = user;
-    (void)sequence;
-    (void)due_us;
     terminal->play_peak = peak(pcm, length);
     if (missing) ++terminal->missing;
     else ++terminal->consumed;
+    if (terminal->play)
+        terminal->play(terminal->play_user, terminal->rx, pcm, length, sequence, due_us, missing);
 }
 
 static void on_sent(void *user, audio_stream_handle stream, uint32_t ticket, audio_result result)

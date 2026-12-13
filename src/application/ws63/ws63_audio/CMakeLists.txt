@@ -93,19 +93,39 @@ enable_testing()
 
 # The example sees only the public SDK header. The test owns the core fixture.
 configure_file(include/ws63_audio.h public_pcm_include/ws63_audio.h COPYONLY)
+configure_file(examples/pcm_terminal/pcm_terminal.h public_pcm_include/pcm_terminal.h COPYONLY)
 add_library(pcm_terminal OBJECT examples/pcm_terminal/pcm_terminal.c)
-target_include_directories(pcm_terminal PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/public_pcm_include")
+target_include_directories(pcm_terminal PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/public_pcm_include")
+target_compile_features(pcm_terminal PUBLIC c_std_11)
+if(AUDIO_POOL_1440)
+    target_compile_definitions(pcm_terminal INTERFACE WS63_AUDIO_PCM_1440_POOL=1)
+endif()
+# Consumers need the implementation without backend include directories.
+target_link_libraries(pcm_terminal INTERFACE "$<LINK_ONLY:ws63_audio_core>")
 target_compile_options(pcm_terminal PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow)
 add_executable(test_public_pcm_terminal tests/test_public_pcm_terminal.c)
-target_include_directories(test_public_pcm_terminal PRIVATE core examples/pcm_terminal)
-target_link_libraries(test_public_pcm_terminal PRIVATE pcm_terminal ws63_audio_core)
+target_include_directories(test_public_pcm_terminal PRIVATE core include)
+target_link_libraries(test_public_pcm_terminal PRIVATE pcm_terminal)
 target_compile_options(test_public_pcm_terminal PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 if(AUDIO_SANITIZERS)
     target_compile_options(pcm_terminal PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_compile_options(test_public_pcm_terminal PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(test_public_pcm_terminal PRIVATE -fsanitize=address,undefined)
+    target_link_options(pcm_terminal INTERFACE -fsanitize=address,undefined)
 endif()
 add_test(NAME public_pcm_terminal_lifecycle COMMAND test_public_pcm_terminal)
+# Only an external parent tests the exported usage requirements. A target in
+# this directory would inherit the local pool definition and mask a mismatch.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    add_test(NAME public_pcm_terminal_consumer COMMAND "${CMAKE_CTEST_COMMAND}"
+        --build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/tests/pcm_consumer"
+                         "${CMAKE_CURRENT_BINARY_DIR}/pcm_consumer"
+        --build-generator "${CMAKE_GENERATOR}" --build-target client
+        --build-options "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
+                        "-DAUDIO_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+                        "-DAUDIO_POOL_1440=${AUDIO_POOL_1440}"
+                        "-DAUDIO_SANITIZERS=${AUDIO_SANITIZERS}"
+        --test-command client)
+endif()
 
 add_executable(test_pcm_source tests/test_pcm_source.c)
 target_include_directories(test_pcm_source PRIVATE core)

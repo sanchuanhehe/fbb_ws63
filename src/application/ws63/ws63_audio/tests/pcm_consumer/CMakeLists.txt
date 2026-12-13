@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(pcm_client C)
+add_subdirectory("${AUDIO_DIR}" audio EXCLUDE_FROM_ALL)
+add_executable(client client.c)
+target_link_libraries(client PRIVATE pcm_terminal)
