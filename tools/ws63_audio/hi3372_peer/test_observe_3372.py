@@ -2,12 +2,35 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import shutil
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 import observe_3372 as o
+
+
+class DispatchPredecessor(unittest.TestCase):
+    @unittest.skipUnless((o.ARTIFACTS/o.RX_LEAD_TRIAL/'observed-3372/result.json').is_file(),
+                         'local RX_LEAD recording unavailable')
+    def test_sealed_fault_replay_rejects_changed_owners_and_code(self):
+        # Only copied evidence in a temporary directory. No probe or live preflight.
+        previous = o.ARTIFACTS / o.RX_LEAD_TRIAL
+        with tempfile.TemporaryDirectory() as temp, patch.object(o, 'ARTIFACTS', Path(temp)):
+            (o.ARTIFACTS/o.RX_LEAD_TRIAL).symlink_to(previous, target_is_directory=True)
+            trial = o.ARTIFACTS/o.TX_DISPATCH_TRIAL
+            folder = trial/'preflight3372'
+            shutil.copytree(previous/'observed-3372', folder)
+            o.check_dispatch_predecessor(trial)
+            for name in ('owner-stop','owner-cancel','owner-invalid','acpu-live-code-info',
+                         'bt-live-code-info','media-clock','native-group','native-member'):
+                path = folder/(name+'.bin')
+                raw = path.read_bytes()
+                path.write_bytes(bytes([raw[0]^1])+raw[1:])
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    o.check_dispatch_predecessor(trial)
+                path.write_bytes(raw)
 
 
 class LiveMapTrigger(unittest.TestCase):
@@ -58,7 +81,8 @@ class LiveMapTrigger(unittest.TestCase):
                 out.mkdir(exist_ok=True, parents=True)
                 gate = o.check_live_tcl(out)
                 self.assertEqual(gate['flags'].split()[0], mode)
-                self.assertEqual(gate['signed'], o.HOST_LEAD_SIGNED if window == o.RX_LEAD_TRIAL else o.HOST_HANDOFF_SIGNED)
+                self.assertEqual(gate['signed'], {o.TX_DISPATCH_TRIAL: o.HOST_DISPATCH_SIGNED,
+                                                  o.RX_LEAD_TRIAL: o.HOST_LEAD_SIGNED}.get(window, o.HOST_HANDOFF_SIGNED))
                 self.assertEqual(gate['stage'], 'before-init')
                 self.assertFalse(list(out.iterdir()))
                 if window in (o.TX_WIRE_TRIAL, *o.B2_MAP_WINDOWS):
@@ -575,6 +599,23 @@ class NativeConnectionWindow(unittest.TestCase):
         for key in ('idle_handoff','idle_receipt','prior_connection_phase'):
             del lead[key]
         o.check_install_pair(o.HOST_LEAD_SIGNED, b2_pair, lead)
+        trial = o.TX_DISPATCH_TRIAL
+        dispatch = lead | dict(signed=o.HOST_DISPATCH_SIGNED, elf=o.HOST_DISPATCH_ELF,
+                              flash_backup_sha=o.HOST_LEAD_RELEASE.full, fangge_after=o.HOST_DISPATCH_RELEASE.full,
+                              hi3372_trial=trial, ws63_trial=trial, ws63_deployment=trial,
+                              prior_fangge_phase=7, prior_window=o.RX_LEAD_TRIAL,
+                              fangge_source_revision='3442e098391d7117e00bff3ae38e352a1309f402',
+                              source_seconds=None, **o.live_map_features(trial))
+        o.check_install_pair(o.HOST_DISPATCH_SIGNED, b2_pair, dispatch)
+        for change in (dict(tx_dispatch_version=True), dict(tx_dispatch_version=0), dict(rx_lead_us=0),
+                       dict(signed=o.HOST_LEAD_SIGNED), dict(ws63_reused=False), dict(prior_fangge_phase=8),
+                       dict(elf=o.HOST_LEAD_ELF), dict(prior_window=o.B2_MAP_TRIAL), dict(retry=1),
+                       dict(source_seconds=3), dict(rf_samples=1), dict(passive_iq_auxiliary=dict(enabled_if_ready=True)),
+                       dict(flash_backup_sha=o.HOST_HANDOFF_RELEASE.full),dict(fangge_after=o.HOST_LEAD_RELEASE.full)):
+            with self.subTest(dispatch=change), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_DISPATCH_SIGNED, b2_pair, dispatch | change)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.HOST_LEAD_SIGNED, b2_pair, lead | dict(tx_dispatch_version=1))
         for bad in (dict(ws63_reused=False), dict(prior_fangge_phase=0), dict(rx_lead_us=0),
                     dict(rx_lead_version=True), dict(loss_tail_version=None), dict(live_map_delay_ms=850),
                     dict(idle_receipt=o.IDLE_HANDOFF_RECEIPT), dict(elf=o.HOST_HANDOFF_ELF),
@@ -1023,7 +1064,8 @@ exit 2
             self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26,o.HOST_DOWN_LAYOUT:26,
                                             o.HOST_FLOW_LAYOUT:27,o.HOST_CLOCK_LAYOUT:28,o.HOST_TAIL_LAYOUT:29,
                                             o.HOST_FAULT_LAYOUT:35,o.HOST_START_LAYOUT:35,
-                                            o.HOST_HANDOFF_LAYOUT:36,o.HOST_LEAD_LAYOUT:38}.get(layout,17))
+                                            o.HOST_HANDOFF_LAYOUT:36,o.HOST_LEAD_LAYOUT:38,
+                                            o.HOST_DISPATCH_LAYOUT:39}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)

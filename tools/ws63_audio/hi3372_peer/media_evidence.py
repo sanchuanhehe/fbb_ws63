@@ -16,7 +16,7 @@ from secure_pcm_evidence import _row, fault_source_observation
 from tx_handoff import decode_dispatch, decode_handoff, source_tail
 from media_txpd import bind_map, read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
-                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_LEAD_SIGNED, check_install_pair, check_refresh_receipt, read_objects,
+                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, check_install_pair, check_refresh_receipt, read_objects,
                           native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -1117,7 +1117,7 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
         credits = media_completions(read('media-completions'),paths,fg)
         checks['member_credit'] = bool(credits and credits['balanced'])
         extra['media_completions'] = credits
-        if signed in (HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED):
+        if signed in (HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED):
             handoff = decode_handoff(read('tx-handoff'), paths, fg, credits)
             extra['tx_handoff'] = handoff
             checks['tx_handoff'] = bool(handoff and handoff['complete'])
@@ -1125,7 +1125,13 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
             # Supplemental evidence only. The original live credit verdict stands.
             extra['credit_tail'] = member_tail(read('media-credit-tail'), credits,
                                                native_member_record(read('native-member')))
-        if signed == HOST_LEAD_SIGNED:
+        if signed == HOST_DISPATCH_SIGNED:
+            dispatch = decode_dispatch(read('tx-dispatch'), handoff)
+            extra['tx_dispatch'] = dispatch
+            checks['dispatch_observed'] = bool(dispatch and dispatch['comparable'] and not any(
+                dispatch[key] for key in ('sdk_before_host', 'host_before_hci', 'hci_without_return',
+                                           'returned_without_a4')))
+        if signed in (HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED):
             extra['rx_lead'] = rx_lead(read('rx-lead'), fg)
             checks['source_order'] = bool(checks['same_member'] and checks['start_reply'] and
                                           checks['reverse_start'] and extra['rx_lead']['complete'])

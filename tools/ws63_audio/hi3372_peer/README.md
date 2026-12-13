@@ -2008,3 +2008,26 @@ python3 -B tools/ws63_audio/hi3372_peer/loader_download.py \
 
 核对 manifest.json、sectors.json、install.fwpkg 和 restore.fwpkg。实装仍需
 独立的设备身份、旧状态和实时逐字节前像核对。apply 才会经 P2 改写设备。
+
+#### TX_DISPATCH 现场与离线复核
+
+`hi3372-tx-dispatch-window-20261213` 只接受 2f44f471… 对应的签名、
+原 309 B2_MAP 全区应用和 7 号 Tcl 观察模式。单轮入口仍为 observe_3372.py
+和 observe_309.py。后者只读 AP1，配对观察时复位 309。前者可使方格重启，
+结束后短暂停核读取 39 项和两个代码身份。实装工具与两端入口不用于重放。
+本窗口禁用 RF，禁止把 RX_LEAD 的地址照搬过来。
+
+只读分析依赖 Python 3、既有原始记录、上轮的读回和清退证据，见下方命令。
+局部解释选项以非零状态保留诊断边界。完整验收另查双方回调和资源。
+```sh
+p=tools/ws63_audio/hi3372_peer
+t=artifacts/ws63-audio/hi3372-tx-dispatch-window-20261213
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/media_evidence.py" "$t/observed-3372" --boundary-only --explain-dispatch
+python3 -B "$p/media_evidence.py" "$t" --explain-tx-selection
+python3 -B "$p/compare_native_parent.py" "$t"
+```
+
+`tx_dispatch` 的四类 PSN 缺口依次为 SDK 受理后未见 Host、Host 后未见 HCI、
+已进入 HCI 未见返回、已返回未见 A4。分别按位图取差集。原厂 event 9
+只有成员与数量信息，不能用于逐笔分配。观察不参与额度或完成判断。

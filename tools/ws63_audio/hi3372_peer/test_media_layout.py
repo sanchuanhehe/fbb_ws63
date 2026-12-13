@@ -33,10 +33,13 @@ HANDOFF = 'stock-native-media-handoff'
 HANDOFF_SIGNED = '5e19da96ac69204001fdd73972d2347d1c8ad20ee4487b8ef42b2c0f3fcc381b'
 LEAD = 'stock-native-media-rx-lead'
 LEAD_SIGNED = 'a02604b4a903f2b878c58e72eba33d0faf2550dc2505fd13b74f1bdaa8b5898f'
-SIGNED = {START: START_SIGNED, FAULT: FAULT_SIGNED, DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED,
+DISPATCH = 'stock-native-media-tx-dispatch'
+DISPATCH_SIGNED = '87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980'
+SIGNED = {DISPATCH: DISPATCH_SIGNED, START: START_SIGNED, FAULT: FAULT_SIGNED, DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED,
           CLOCK: CLOCK_SIGNED, TAIL: TAIL_SIGNED, HANDOFF: HANDOFF_SIGNED, LEAD: LEAD_SIGNED}
 TXPD_STAGE = 'media-txpd-boot-trace'
 IMAGES = {
+    DISPATCH: ('hi3372-icb-lifecycle-20261213/sdk', '2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b34bd70'),
     LEAD: ('hi3372-rx-lead-20261213/sdk', 'bfbc3440974dfb0fa4c2f44136093b946a7a29b85a941a090b254da17792d46e'),
     HANDOFF: ('hi3372-tx-handoff-20261213/sdk', '919e3b2fe57c033999386a9f6928389daf95c24b86730b032be85e53fc178095'),
     START: ('hi3372-start-result-fangge-20261213/sdk', 'cbe59559c5bad605725679c58036707efb503e188ae38da62e5eb6c60005b4e0'),
@@ -75,6 +78,7 @@ RECORDS[FAULT] = RECORDS[TAIL] | OWNER_SYMBOLS
 RECORDS[START] = RECORDS[FAULT]
 RECORDS[HANDOFF] = RECORDS[START] | {'tx-handoff': 'tx_handoff'}
 RECORDS[LEAD] = RECORDS[HANDOFF] | {'rx-lead': 'rx_lead', 'media-loss-tail': 'media_loss_tail'}
+RECORDS[DISPATCH] = RECORDS[LEAD] | {'tx-dispatch': 'tx_dispatch'}
 
 
 # Replace only the debug transport after the real trace procedures load.
@@ -471,7 +475,7 @@ class MediaLayout(unittest.TestCase):
             self.assertEqual(self.run_stage(ICB, stage, ap2=probe, ok=False), [])
 
     def test_single_stop_guard_before_reset(self):
-        for layout in (START, DOWN, FAULT, HANDOFF, LEAD):
+        for layout in (START, DOWN, FAULT, HANDOFF, LEAD, DISPATCH):
             self.assertEqual(self.run_stage(layout, SED_TRACE, ok=False), [])
         self.assertEqual(self.run_stage(DOWN, 'boot').count('reset run'), 1)
         for stage in ('boot', 'retired', TXPD_STAGE):
@@ -542,8 +546,19 @@ class MediaLayout(unittest.TestCase):
         self.assertIn('read media-loss-tail.bin 0x6000552c 12', lines)
         self.assertFalse(any('rx-lead.bin' in x for x in self.run_stage(HANDOFF)))
 
+    def test_dispatch_is_pinned_and_only_read_after_retirement(self):
+        self.check_normal_media(DISPATCH)
+        lines = self.run_stage(DISPATCH)
+        self.assertEqual(lines.count('read tx-dispatch.bin 0x600090b8 216'), 1)
+        self.assertIn('read peer-cache.bin 0x60011298 1732', lines)
+        self.assertIn('read tx-handoff.bin 0x60008a14 240', lines)
+        self.assertIn('read rx-lead.bin 0x60007d90 64', lines)
+        self.assertFalse(any('tx-dispatch.bin' in x for x in self.run_stage(LEAD)))
+        self.assertEqual(self.run_stage(DISPATCH, digest=LEAD_SIGNED, ok=False), [])
+        self.assertEqual(self.run_stage(LEAD, digest=DISPATCH_SIGNED, ok=False), [])
+
     def test_identity_failure_releases_before_layout_reads(self):
-        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT, START, HANDOFF, LEAD):
+        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT, START, HANDOFF, LEAD, DISPATCH):
             for name, count in [('acpu', 1), ('bt', 2)]:
                 lines = self.run_stage(layout, bad=name, ok=False)
                 self.assertEqual(lines.count('release'), 1)
