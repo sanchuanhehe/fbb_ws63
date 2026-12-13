@@ -68,7 +68,117 @@ def with_dump(raw, block):
     return raw.replace(suffix, block + suffix)
 
 
+def stamp_fixture():
+    raw = with_dump(synthetic(), dump('113111111'))
+    lines = ['RX_STAMP_SCOPE version=1 result=0 generation=1 handle=3 descriptors=9 clean=8 '
+             'sync=1 other=0 missing=0 sampled=5 overflow=0 irq=0']
+    for e in range(5):
+        tick = 48820 + e*80
+        clocks = (f'local={tick+1} fine=20 remote={tick} remote_fine=20 window=80 '
+                  f'ref={e+2} age_us=100 rx={tick+1} rx_fine=65')
+        old = f'local=1 fine=0 remote={tick} remote_fine=20 window=80 ref=1 age_us=80 rx=0 rx_fine=0'
+        raw = raw.replace(old.encode(), clocks.encode())
+        lines.append(f'RX_STAMP_ROW i={e} n={e+1} event={e} scheduled={e} status={32896+(e==2)} '
+                     f'{clocks} irq=0')
+    block = ''.join('[AUDIOPCM] '+line+'\r\n' for line in lines).encode()
+    return raw, block
+
+
+def with_stamps(raw, block):
+    tag = b'[AUDIOPCM] RX_STATUS '
+    return raw.replace(tag, block+tag)
+
+
 class MapReplay(unittest.TestCase):
+    def test_opt_in_stamps_and_separate_sparse_phase(self):
+        raw, block = stamp_fixture()
+        old = m.replay(raw)
+        self.assertNotIn('rx_stamps', old)
+        self.assertEqual(m.replay(with_stamps(raw, block)), old)
+        sparse = m.replay(raw, rx_stamps=True)
+        ref = sparse.pop('rx_stamps')
+        self.assertEqual(sparse, old)
+        self.assertEqual((ref['mode'], len(ref['rows']), ref['complete_selection']), ('sparse_phase', 4, False))
+        with self.assertRaisesRegex(ValueError, 'missing RX stamp'):
+            m.replay(raw, require_rx_stamps=True)
+        with self.assertRaisesRegex(ValueError, 'missing RX event track'):
+            m.replay(synthetic(), rx_stamps=True)
+        report = m.replay(with_stamps(raw, block), require_rx_stamps=True)
+        stamps = report.pop('rx_stamps')
+        self.assertEqual(report, old)
+        self.assertEqual((stamps['mode'], stamps['complete_selection']), ('class_sampled', True))
+        self.assertEqual(stamps['by_class']['clean']['usable'], 4)
+        self.assertEqual(stamps['by_class']['sync']['usable'], 0)
+        self.assertIsNone(stamps['rows'][2]['offset_us'])
+        self.assertEqual(stamps['rows'][0]['offset_us'], 40)
+
+    def test_stamp_scope_and_same_event_clocks_fail_closed(self):
+        raw, block = stamp_fixture()
+        lines = block.splitlines(keepends=True)
+        for bad in (block+block, block[:-1], block.replace(b'\r\n', b'\n'), b''.join(lines[1:]),
+                    b''.join(lines[:-1]), lines[0]+b'other\r\n'+b''.join(lines[1:])):
+            with self.assertRaises(ValueError):
+                m.replay(with_stamps(raw, bad), rx_stamps=True)
+        for old,new in ((b'handle=3',b'handle=4'), (b'generation=1', b'generation=2'),
+                        (b'clean=8',b'clean=7'), (b'overflow=0',b'overflow=1'), (b'missing=0',b'missing=1'),
+                        (b'i=1 n=2',b'i=1 n=3'), (b'event=1 scheduled=1',b'event=1 scheduled=2'),
+                        (b'status=32896',b'status=32768'), (b'rx_fine=65',b'rx_fine=64'),
+                        (b'local=49141',b'local=49142'), (b'ref=6',b'ref=0'), (b'irq=0',b'irq=1')):
+            self.assertIn(old,block)
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                m.replay(with_stamps(raw,block.replace(old,new,1)), rx_stamps=True)
+
+    def test_stamp_class_cadence_priority_and_nonwrapping_overflow(self):
+        track = dict(codes='1'*5+'3'*3+'4'*160, legend={'1':{}, '3':dict(signature=0x8011),
+                                                     '4':dict(signature=0x8010, raw11=324)})
+        classes, counts, selected, overflow = m.stamp_selection(track)
+        self.assertEqual(counts, dict(clean=5, sync=3, other=160))
+        self.assertEqual((len(classes), len(selected), overflow), (168,24,6))
+        self.assertEqual(selected, [0,1,2,3,5,6,8,9,10,11]+list(range(15,120,8)))
+
+    def test_other_stamp_rows_with_proven_overflow_keep_only_prefix(self):
+        track = dict(codes='4'*168, legend={'4':dict(signature=0x8010, raw11=324)})
+        events = [0,1,2,3]+list(range(7,160,8))
+        fields = ['RX_ERROR_ROW i=3', 'RX_STAMP_SCOPE version=1 result=0 generation=1 handle=3 descriptors=168 '
+                  'clean=0 sync=0 other=168 missing=0 sampled=24 overflow=1 irq=0']
+        for i,e in enumerate(events):
+            tick = 50000+80*e
+            fields.append(f'RX_STAMP_ROW i={i} n={e+1} event={e} scheduled={e} status=32976 '
+                          f'local={tick} fine=91 remote={tick-2} remote_fine=105 window=80 '
+                          f'ref={e+2} age_us=100 rx={tick} rx_fine=16 irq=0')
+        raw = ''.join('[AUDIOPCM] '+s+'\r\n' for s in fields+['RX_STATUS version=1']).encode()
+        maps = dict(plan=dict(anchor=50000, reservation=3750), startup=[], before_changes=[],
+                    changes=[], current=dict(counter=167))
+        def read(data, required=False):
+            return m.rx_stamp_report(data,track,dict(generation=1,handle=3),maps,[],[dict(event=167)],{},required)
+        out = read(raw)
+        self.assertFalse(out['complete_selection'])
+        self.assertEqual(out['overflow'], 1)
+        self.assertEqual([r['event'] for r in out['rows']], events)
+        other = out['by_class']['other']
+        self.assertEqual(other['timing_use'], {'conditional':24})
+        self.assertEqual((other['rx_timestamp_valid'],other['residual_min_us'],other['offset_span_us']), (0,-2,0))
+        self.assertTrue(all(r['bin_raw11']==324 for r in out['rows']))
+        with self.assertRaisesRegex(ValueError, 'overflow'):
+            read(raw, True)
+        with self.assertRaisesRegex(ValueError, 'class conflict'):
+            read(raw.replace(b'status=32976',b'status=32897',1))
+
+    def test_error_clock_is_conditional_only_and_fine_rolls_over(self):
+        row = dict(event=95, local=77180, fine=91, remote=57558, remote_fine=105, rx=77180, rx_fine=16)
+        result = m.stamp_time(row, 'other', 49960, 3750)
+        self.assertEqual((result['offset_us'], result['expected_us'], result['residual_us']), (18,20,-2))
+        self.assertEqual(result['timing_use'], 'conditional')
+        self.assertFalse(result['rx_timestamp_valid'])
+        for change in (dict(rx=0,rx_fine=0),dict(rx_fine=126),dict(rx=77179),dict(rx=77250)):
+            bad = m.stamp_time(dict(row,**change), 'other', 49960, 3750)
+            self.assertEqual(bad['timing_use'], 'unusable')
+            self.assertIsNone(bad['residual_us'])
+        wrap = dict(event=1, local=m.MASK, fine=85, remote=m.MASK-1, remote_fine=85,
+                    rx=m.MASK, rx_fine=0)
+        result = m.stamp_time(wrap, 'clean', m.MASK-79, 3750)
+        self.assertEqual((result['offset_us'], result['expected_us'], result['residual_us']), (40,40,0))
+
     def test_table45_and_sed(self):
         self.assertEqual((m.RF[0], m.RF[20], m.RF[21], m.RF[75]), (1,21,23,77))
         self.assertEqual(m.as_hex(m.TWO_MHZ), 'aaaa4a55555555555505')

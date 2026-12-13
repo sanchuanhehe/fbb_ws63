@@ -10,8 +10,7 @@ from observe_309 import label_status_boundaries
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
                         FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR,
-                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR,
-                        FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QUERY_START_PAIR)
+                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR)
 from media_txpd import read_trace
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
@@ -22,7 +21,7 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
                          STOCK_PEER_SCHEDULE_IMAGES, LOCAL_UPDATE_SIGNED, HOST_GUARD_SIGNED, HOST_MEDIA_IMAGES, HOST_PATH_IMAGES,
                          HOST_ICB_SIGNED, HOST_MEDIA_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_SIGNED, HOST_CLOCK_SIGNED, HOST_TAIL_SIGNED, HOST_FAULT_SIGNED, HOST_START_SIGNED,
-                         HOST_HANDOFF_SIGNED, INSTALL_PAIRS, check_install_pair, host_path_record,
+                         HOST_HANDOFF_SIGNED, INSTALL_PAIRS, B2_QUEUE_PAIRS, check_install_pair, host_path_record,
                          stock_offset_timeout_retired, native_peer_schedule_record,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
                          native_acb_offset_record, native_controller_record, native_group_record, native_incoming_record,
@@ -2038,7 +2037,7 @@ def review(trial):
                 current_uart, station, result['open'], expected_version=capture_version)
             if pair in (FANGGE_VENDOR_CONTEXT_PAIR, *radio_pairs):
                 result['open']['vendor_context'] = inspect_vendor_context(current_uart, result['open']['vendor_ingress'])
-            if pair in (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,FANGGE_VENDOR_MEDIA_QUERY_START_PAIR):
+            if pair in B2_QUEUE_PAIRS:
                 result['b2_queue'] = inspect_b2_queue(
                     current_uart, result['open']['vendor_ingress'], result['open']['vendor_context'])
             if pair in radio_pairs:
@@ -2172,7 +2171,7 @@ def review(trial):
     if open_trial and result['confirmed']:
         result['confirmed'] = result['open']['confirmed']
         result['outcome'] = result['open']['outcome']
-    if (pair in (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,FANGGE_VENDOR_MEDIA_QUERY_START_PAIR)
+    if (pair in B2_QUEUE_PAIRS
             and result['confirmed'] and not result.get('b2_queue', {}).get('confirmed')):
         result.update(confirmed=False, outcome='b2_queue_unverified')
     if txpd_trial and result['confirmed']:

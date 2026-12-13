@@ -1519,3 +1519,21 @@ python3 -B -c 'import sys,json,media_evidence as m; print(json.dumps(m.fault_tx_
 归还均相符，才可报告 cancelled_before_dispatch。歧义或无记录返回 null。
 旧版整轮报告不补录新字段。新项只解释本地差额，不决定正常媒体、空口或
 RELEASE 验收。新镜像未经下一次独立计划和实装核对，不能用于已有冻结窗口。
+
+#### 309 RX_STAMP 单窗口
+
+只匹配 ca23ee38b 的 309 QUERY_MEDIA 与 dbdb78b60 的方格 HANDOFF。保留原方格部署目录和此前故障，不复制安装回执。observe_309.py 的实板回读仍使用原 AP1 入口并核对原应用区、签名和 FWPKG。回读绑定本次计划摘要和随机标记。observe_3372.py 及 observe_309.py 的在线观测入口会操作串口、调试器及复位，不可当离线命令重跑。
+
+以下用 Python 3 在仓库根目录只读回放，无设备操作。输入为完整窗口及其绑定的部署证据，输出 JSON。前两项退出 1 代表相应验收未通过。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+t=artifacts/ws63-audio/hi3372-rx-stamp-window-20261213
+python3 -B "$p/compare_native_parent.py" "$t"
+python3 -B "$p/media_evidence.py" "$t"
+python3 -B "$p/map_replay.py" --require-event-track --require-rx-stamps --explain-events "$t"
+python3 -B -m unittest test_map_replay test_observe_309 test_observe_3372 test_compare_native_parent test_coupler_rf
+```
+
+--rx-stamps 也可审阅历史稀疏样本。--require-rx-stamps 要求按完整事件轨迹重算的选样序和计数、同事件的预留与时间记录一致，无缺失及溢出。对错误行只报告条件时间差，不能作为有效同步、RF 归属、载荷正确或任务回调的判据。

@@ -59,13 +59,61 @@ class SedReadback(unittest.TestCase):
         stdout.write(b"CODE_BEGIN=running\n")
         (cfg.parent / "application.bin").write_bytes(self.xip)
         for line in script:
-            if line.startswith(("echo SED_AP1=", "echo HANDOFF_AP1=")):
+            if line.startswith(("echo SED_AP1=", "echo HANDOFF_AP1=", "echo RX_STAMP_AP1=")):
                 stdout.write((line[5:] + "\n").encode())
         stdout.write(b"CODE_END=running\n")
         return observer.subprocess.CompletedProcess(command, 0)
 
     def readback(self):
         return observer.readback_announcer(self.trial, observer.ROOT, self.output)
+
+    def test_rx_stamp_requires_new_write_preimage_and_bound_ap1(self):
+        self.trial = self.trial.with_name(observer.RX_STAMP_TRIAL)
+        self.output = self.trial / "readback309"
+        pre = self.trial / "preimage309"
+        pre.mkdir(parents=True)
+        (self.trial / "flash309").mkdir()
+        (self.trial / "flash309/metadata.json").write_bytes(self.metadata.read_bytes())
+        old = b"Q" * 0x193000
+        digest = hashlib.sha256(old).hexdigest()
+        original = dict(serial=observer.SERIAL, original_match=True, scope=[0x230000,0x3c3000],
+                        cpu_running_before_and_after=True, sha256_read=digest)
+        (pre / "application.bin").write_bytes(old)
+        observer.ap1_read_command(observer.SERIAL, {"application": (0x230000, len(old))}, pre)
+        (pre / "openocd.log").write_text("CODE_BEGIN=running\nCODE_END=running\n")
+        self.plan = self.trial / "plan.json"
+        plan = dict(ws63_trial=self.trial.name, ws63_deployment=self.trial.name, ws63_reused=False,
+                    hi3372_trial=observer.HANDOFF_TRIAL, prior_window=observer.HANDOFF_TRIAL,
+                    prior_fangge_phase=8, query_start_version=1, tx_handoff_version=1,
+                    rx_stamp_version=1, ws63_flash_range=original["scope"], restore_309=digest,
+                    ws63_signed=self.meta["image_sha256"], ws63_package=self.meta["package_sha256"],
+                    readback_309_expected=observer.WAKE_XIP, rounds=1, retry=0, bcpu_status_window=False,
+                    role_order="FangGe G / WS63 23121309 T", capture_seconds=30, rf_samples=0,
+                    passive_iq_auxiliary={"enabled_if_ready":False}, media_txpd_trace=False)
+        self.plan.write_text(json.dumps(plan))
+        with patch.multiple(observer, QUERY_START_READBACK=digest, RX_STAMP_READBACK=observer.WAKE_XIP,
+                            FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR=observer.FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR):
+            for change in (dict(original_match=1), dict(scope=[0x230000,0x3c2000]),
+                           dict(cpu_running_before_and_after=False), dict(serial="23121305")):
+                (pre / "result.json").write_text(json.dumps(original | change))
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    self.readback()
+            (pre / "result.json").write_text(json.dumps(original))
+            (pre / "openocd.log").write_text("CODE_BEGIN=running\nREADBACK_FAILED=1\nCODE_END=running\n")
+            with self.assertRaises(ValueError):
+                self.readback()
+            (pre / "openocd.log").write_text("CODE_BEGIN=running\nCODE_END=running\n")
+            self.proc.assert_not_called()
+            self.assertEqual(self.readback(), self.original)
+            self.assertIn("echo RX_STAMP_AP1=", (self.output/"readback.cfg").read_text())
+            self.plan.write_text(json.dumps(plan, indent=2))
+            with self.assertRaises(ValueError):
+                observer.verified_announcer(self.trial)
+            self.plan.write_text(json.dumps(plan))
+            (pre / "application.bin").write_bytes(old[:-1] + b"!")
+            with self.assertRaises(ValueError):
+                observer.verified_announcer(self.trial)
+            self.proc.assert_called_once()
 
     def test_handoff_reuses_exact_query_image_with_own_ap1_marker(self):
         self.trial=self.trial.with_name(observer.HANDOFF_TRIAL)

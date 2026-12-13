@@ -11,6 +11,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control_campaign import held_reset_boundary, reset_command
 from coupler_rf import (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QUERY_START_PAIR,
+                        FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR,
                         FANGGE_VENDOR_MEDIA_PAIRS, peer_announcer_identity,
                         peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
@@ -25,6 +26,8 @@ QUERY_START_TRIAL = "hi3372-query-start-window-20261213"
 QUERY_START_FLASH = "b508780d6373d1545c8235ac504404c7ae683c48dff6449029f5ee681e439b00"
 QUERY_START_READBACK = "9ec18d61b23c7910f9e91a04fd006e099c68a7cecacfb4ab43ef0ab0c62e60d7"
 HANDOFF_TRIAL = "hi3372-tx-handoff-window-20261213"
+RX_STAMP_TRIAL = "hi3372-rx-stamp-window-20261213"
+RX_STAMP_READBACK = "f02f1d7dfd3fb491e2d0d54d46f6cc67e6c63e2f51cda7760ce5c395f425cd91"
 ANNOUNCE = b"[ACore] sle start announce in, adv_id:1"
 BOOT = b"[AUDIOCTRL] BOOT ws63-audio-control-node-2 "
 HS = ROOT.parent / "hs-openocd/output/openocd-linux-x64"
@@ -52,11 +55,75 @@ def _reuse(trial):
     return None
 
 
+def _readback_binding(trial):
+    if trial.name == RX_STAMP_TRIAL:
+        return trial.name, RX_STAMP_READBACK, "RX_STAMP_AP1"
+    origin, _, _, digest, tag = _reuse(trial)
+    return origin, digest, tag
+
+
+def check_stamp_plan(plan):
+    pair = FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR
+    expected = dict(ws63_trial=RX_STAMP_TRIAL, ws63_deployment=RX_STAMP_TRIAL, ws63_reused=False,
+                    hi3372_trial=HANDOFF_TRIAL, prior_window=HANDOFF_TRIAL, prior_fangge_phase=8,
+                    rx_stamp_version=1, query_start_version=1, tx_handoff_version=1,
+                    ws63_signed=pair[0], ws63_package=pair[1], restore_309=QUERY_START_READBACK,
+                    readback_309_expected=RX_STAMP_READBACK, ws63_flash_range=[0x230000, 0x3c3000],
+                    role_order="FangGe G / WS63 23121309 T", capture_seconds=30, rf_samples=0,
+                    rounds=1, retry=0, bcpu_status_window=False, media_txpd_trace=False)
+    aux = plan.get("passive_iq_auxiliary")
+    if ("original_309_deployment" in plan or "sed_map_trace_version" in plan
+            or not isinstance(aux, dict) or aux.get("enabled_if_ready") is not False
+            or any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items())):
+        raise ValueError("invalid RX stamp deployment plan")
+
+
+def _verify_ap1_log(directory, marker=None, log_digest=None):
+    """Match the command and running-state boundaries to this full 309 XIP dump."""
+    command = (directory / "readback.cfg").read_text().splitlines()
+    log = (directory / "openocd.log").read_bytes()
+    events = [line for line in log.decode(errors="replace").splitlines()
+              if line.startswith(("CODE_BEGIN=", "CODE_END=", "SED_AP1=", "HANDOFF_AP1=", "RX_STAMP_AP1=",
+                                  "READBACK_FAILED="))]
+    expected = ["CODE_BEGIN=running", "CODE_END=running"]
+    if marker is not None:
+        if log_digest != hashlib.sha256(log).hexdigest() or f"echo {marker}" not in command:
+            raise ValueError("unbound AP1 marker")
+        expected.insert(1, marker)
+    if (events != expected or f"adapter serial {SERIAL}" not in command or "set WS63_FLASH 0" not in command
+            or f"ws63_ap1_dump {{{directory/'application.bin'}}} 0x230000 0x193000" not in command):
+        raise ValueError("AP1 observation does not belong to this read-only window")
+
+
+def _stamp_install(trial, pair):
+    """A new follower write must start from the complete QUERY_START image."""
+    if (trial.resolve() != ROOT / "artifacts/ws63-audio" / RX_STAMP_TRIAL
+            or trial.name != RX_STAMP_TRIAL or pair != FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR):
+        raise ValueError("wrong RX stamp trial or deployment")
+    raw = (trial / "plan.json").read_bytes()
+    plan = json.loads(raw)
+    check_stamp_plan(plan)
+    directory = trial / "preimage309"
+    _verify_ap1_log(directory)
+    pre = (directory / "application.bin").read_bytes()
+    result = json.loads((directory / "result.json").read_text())
+    if (len(pre) != 0x193000 or hashlib.sha256(pre).hexdigest() != QUERY_START_READBACK
+            or result.get("serial") != SERIAL or result.get("scope") != plan["ws63_flash_range"]
+            or result.get("original_match") is not True or result.get("sha256_read") != QUERY_START_READBACK
+            or result.get("cpu_running_before_and_after") is not True):
+        raise ValueError("unverified QUERY_START preimage")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def _deployment(trial):
-    """A reused announcer still requires a new AP1 read bound to this plan."""
+    """Verify the installed image, binding any fresh AP1 read to its own plan."""
     reuse = _reuse(trial)
     if reuse is None:
-        return json.loads((trial / "flash309/metadata.json").read_text()), None
+        flash = json.loads((trial / "flash309/metadata.json").read_text())
+        pair = (flash.get('image_sha256'), flash.get('package_sha256'))
+        if trial.name == RX_STAMP_TRIAL or pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
+            return flash, _stamp_install(trial, pair)
+        return flash, None
     origin, flash_digest, pair, image_digest, _ = reuse
     root = ROOT / "artifacts/ws63-audio"
     if trial.resolve() != root / trial.name or (trial / "flash309").exists():
@@ -74,7 +141,7 @@ def _deployment(trial):
     else:
         expected.update(sed_map_trace_version=3, media_txpd_trace=True,
                         diagnostic_only=True, performance_eligible=False)
-    if any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items()):
+    if "rx_stamp_version" in plan or any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items()):
         raise ValueError("unbound read-only plan")
     original = root / origin
     metadata = (original / "flash309/metadata.json").read_bytes()
@@ -120,7 +187,7 @@ def verified_announcer(trial):
     flash, plan_sha = _deployment(trial)
     identity = _verified_image(trial, flash)
     if plan_sha is not None:
-        origin, _, _, image_digest, tag = _reuse(trial)
+        origin, image_digest, tag = _readback_binding(trial)
         output = trial.resolve() / "readback309"
         result = json.loads((output / "result.json").read_text())
         nonce = result.get("nonce", "")
@@ -129,16 +196,7 @@ def verified_announcer(trial):
                 or result.get("plan_sha256") != plan_sha or identity["readback_sha256"] != image_digest):
             raise ValueError("missing fresh 309 readback")
         marker = f"{tag}={plan_sha}-{nonce}"
-        command = (output / "readback.cfg").read_text().splitlines()
-        log = (output / "openocd.log").read_bytes()
-        events = [line for line in log.decode(errors="replace").splitlines()
-                  if line.startswith(("CODE_BEGIN=", "CODE_END=", "SED_AP1=", "HANDOFF_AP1=", "READBACK_FAILED="))]
-        if (result.get("log_sha256") != hashlib.sha256(log).hexdigest()
-                or events != ["CODE_BEGIN=running", marker, "CODE_END=running"]
-                or f"adapter serial {SERIAL}" not in command or "set WS63_FLASH 0" not in command
-                or f"ws63_ap1_dump {{{output/'application.bin'}}} 0x230000 0x193000" not in command
-                or f"echo {marker}" not in command):
-            raise ValueError("AP1 observation does not belong to this read-only window")
+        _verify_ap1_log(output, marker, result.get("log_sha256"))
     return identity
 
 
@@ -158,7 +216,7 @@ def readback_announcer(trial, build, output):
     begin, end = peer_announcer_interval(len(image))
     output.mkdir(mode=0o700, exist_ok=False)
     nonce = secrets.token_hex(16) if plan_sha is not None else None
-    commands = (f"echo {_reuse(trial)[4]}={plan_sha}-{nonce}",) if nonce else ()
+    commands = (f"echo {_readback_binding(trial)[2]}={plan_sha}-{nonce}",) if nonce else ()
     command = ap1_read_command(SERIAL, {"application": (begin, end - begin)}, output, read_commands=commands)
     with (output / "openocd.log").open("xb") as log:
         process = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=210)
@@ -172,7 +230,7 @@ def readback_announcer(trial, build, output):
                   cpu_running_before_and_after=(process.returncode == 0 and "READBACK_FAILED=1" not in log_lines
                                                 and "CODE_BEGIN=running" in log_lines and "CODE_END=running" in log_lines))
     if nonce:
-        result.update(original_309_deployment=_reuse(trial)[0], plan_sha256=plan_sha, nonce=nonce,
+        result.update(original_309_deployment=_readback_binding(trial)[0], plan_sha256=plan_sha, nonce=nonce,
                       log_sha256=hashlib.sha256((output / "openocd.log").read_bytes()).hexdigest())
     receipt(output / "result.json", result)
     return verified_announcer(trial)

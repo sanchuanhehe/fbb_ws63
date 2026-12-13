@@ -4716,3 +4716,7 @@ ctest --test-dir "$HOST_BUILD" --parallel 6 --output-on-failure
 在 0987c8404 的故障退休观测基础上，限 QUERY_MEDIA 在原有 phase_snapshot 处按绑定代次采样。未 DONE 单列，DONE 后 bit0 优先留前 2 条，状态掩码为零留前 4 条，其余留前 4 条和其后每第 8 条。每槽最多 24 条，缺 SED 或超额计 overflow。保留描述符序、原始状态和时标、事件与实际预留时间。仅退休后由任务输出 RX_STAMP_SCOPE/ROW。异常行的时间可能陈旧，即使与同事件排程相符也只报告条件残差。无内容交付、同步成功或 MIC 判据变更。
 
 证据位于 artifacts/ws63-audio/hi3372-rx-stamp-309-20261213。targeted.log 中 21 项主机测试通过。link-failure/sdk.log 保留首次链接失败，component.cmake 为 ws63_native_iob_config.c 补上相同的构建开关。按 build.sh 构建目录名未使用时的命令重建。build-fangge-media-309-rx-stamp-20261213 的 ELF 8094785b…、签名 b0ac7280… 和包 78bc4432… 已生成。两个槽的 rx_phase 由 0x9a0 增至 0x1160，共增 1984 B 静态 RAM。编译器记录 phase_record 和 stamp_read 栈帧 64 和 32 B，未测任务峰值。此处未作实板判定。
+
+### RX_STAMP 实板前冻结
+
+单次计划 hi3372-rx-stamp-window-20261213/plan.json，SHA-256 为 5acad6e57758be24f760b2d45635cd8909a826f7834b7c10e62485a37426bf86。方格 G 原 HANDOFF 镜像不写，309 T 用 ca23ee38b，应用区 [0x230000,0x3c3000)，整区预期 SHA-256 为 f02f1d7dfd3fb491e2d0d54d46f6cc67e6c63e2f51cda7760ce5c395f425cd91。要求核对前像和组退场后的实时记录。既有加密 320 B/10 ms，名义源 3000 ms，观察 30 s，1 轮无重试。本窗口不操作 AP2 或 E310。原生收发与两端正式回调、消费、正常清退分别判定，时间记录只用于区分状态分布，不提升媒体结论。工具用法见 tools/ws63_audio/hi3372_peer/README.md，离线 335+15 项测试通过。旧三窗口未启用新选项时与原事件回放逐字节相同。

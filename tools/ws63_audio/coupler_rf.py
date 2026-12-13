@@ -195,11 +195,15 @@ FANGGE_VENDOR_MEDIA_QUERY_START_PAIR = (
     '2d6294d1d3d930ba20985fa4332938851de885010818cc21341a2cb43ada2348',
     'add549d355cd527e9a2558617c527c783949edc2ca7f81cb69fecf2bd1f9a948',
 )
+FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR = (
+    'b0ac72809d5c836c210dc99c8b9b43463f046c590711ebdc3bc1b6c2b47c0964',
+    '78bc443212a6d15f23e4b9b2519dbc9bf56c39665fcbbb685855b5d505668899',
+)
 FANGGE_VENDOR_MEDIA_PAIRS = (FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR,
                              FANGGE_VENDOR_MEDIA_FLOW_PAIR, FANGGE_VENDOR_MEDIA_REFRESH_PAIR,
                              FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR,
                              FANGGE_VENDOR_MEDIA_TRACK_PAIR, FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,
-                             FANGGE_VENDOR_MEDIA_QUERY_START_PAIR)
+                             FANGGE_VENDOR_MEDIA_QUERY_START_PAIR, FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR)
 FANGGE_VENDOR_CRC_PAIR = (
     '296ab6ec8b5031817fe410c4dfc8aff6efe99f2f8af051399ba900ddad495fbd',
     '6ff2a70a0fa2bf8a433f62a0cfee12920491de3d6008b62a31e15274f81bbe31',
@@ -269,6 +273,8 @@ def peer_announcer_identity(signed_sha256, package_sha256):
         return 'FangGe protected 309 T 320B/10ms follower with B2 control wake and FIFO timestamps'
     if pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR:
         return 'FangGe protected 309 T 320B/10ms follower with passive START cancellation and association timing'
+    if pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
+        return 'FangGe protected 309 T 320B/10ms follower with native RX timestamp evidence'
     if pair == FANGGE_VENDOR_MEDIA_REFRESH_PAIR:
         return 'FangGe protected 309 T 320B/10ms follower with bounded OPEN reprojection'
     if pair == FANGGE_VENDOR_MEDIA_FLOW_PAIR:

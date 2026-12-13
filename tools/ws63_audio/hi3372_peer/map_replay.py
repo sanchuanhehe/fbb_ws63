@@ -10,6 +10,7 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -27,6 +28,10 @@ REVERSE = tuple(int(f'{i:08b}'[::-1], 2) for i in range(256))
 UART = Path('observe/23121309.uart.bin')
 TRACK_CAPACITY = 384
 BLOCK_EVENTS = 64
+STAMP_CAPACITY = 24
+STAMP_FIELDS = 'i n event scheduled status local fine remote remote_fine window ref age_us rx rx_fine'.split()
+STAMP_ROW = re.compile(rb'\[AUDIOPCM\] RX_STAMP_ROW ' +
+                       b' '.join(k.encode()+rb'=(0|[1-9][0-9]{0,9})' for k in STAMP_FIELDS) + rb' irq=0\r\n')
 
 
 def require(condition, reason):
@@ -214,6 +219,119 @@ def event_track(codes, rows, samples):
                 scope='T descriptor classes indexed by event, no inferred raw words or peer packets')
 
 
+def stamp_selection(track):
+    """Recompute the bounded, non-wrapping sample order from all DONE classes."""
+    counts = Counter(clean=0, sync=0, other=0)
+    selected = []
+    classes = []
+    for e, code in enumerate(track['codes']):
+        sig = track['legend'][code].get('signature', RXPD_DONE)
+        kind = 'sync' if sig & 1 else 'other' if sig & RXPD_MASK else 'clean'
+        classes.append(kind)
+        counts[kind] += 1
+        n = counts[kind]
+        if n <= (2 if kind == 'sync' else 4) or (kind == 'other' and not n % 8):
+            selected.append(e)
+    return classes, counts, selected[:STAMP_CAPACITY], max(0, len(selected)-STAMP_CAPACITY)
+
+
+def stamp_time(row, kind, anchor, reservation):
+    """Local RXPD vs scheduler. The parent projection starts one guard tick earlier."""
+    nominal = (anchor + 80*row['event']) & MASK
+    expected = 125 * (_delta(nominal, row['remote']) - 1) - row['remote_fine']
+    out = dict(expected_us=expected, offset_us=None, residual_us=None, timing_use='unusable',
+               rx_timestamp_valid=False)
+    if kind == 'sync':
+        return dict(out, reason='bit0')
+    if row['rx_fine'] > 125:
+        return dict(out, reason='fine_out_of_range')
+    if (row['rx'], row['rx_fine']) == (0, 0) and kind == 'other':
+        return dict(out, reason='ambiguous_zero')
+    # Raw zero carries into the next coarse tick. Keep 30-bit wrap arithmetic
+    # identical to sync_in_reservation(), including its one-tick guard.
+    fine = 125 - row['rx_fine']
+    dt = _delta((row['rx'] + fine//125) & MASK, row['local']) * 125 + fine%125 - row['fine']
+    if not 0 <= dt <= reservation + 125:
+        return dict(out, reason='outside_reservation', offset_us=dt)
+    return dict(out, timing_use='clean' if kind == 'clean' else 'conditional',
+                rx_timestamp_valid=kind == 'clean', offset_us=dt, residual_us=dt-expected)
+
+
+def rx_stamp_report(raw, track, scope, maps, phase, errors, samples, required):
+    plan = maps['plan']
+    classes, counts, selected, overflow = stamp_selection(track)
+    lines = raw.splitlines(keepends=True)
+    positions = [i for i, line in enumerate(lines) if b'RX_STAMP' in line]
+    if positions:
+        start = positions[0]
+        expected = ('[AUDIOPCM] RX_STAMP_SCOPE version=1 result=0 '
+                    f'generation={scope["generation"]} handle={scope["handle"]} descriptors={len(classes)} '
+                    f'clean={counts["clean"]} sync={counts["sync"]} other={counts["other"]} '
+                    f'missing=0 sampled={len(selected)} overflow={overflow} irq=0\r\n')
+        previous = b'RX_ERROR_ROW' if errors else b'RX_ERROR'
+        end = positions[-1] + 1
+        require(start > 0 and lines[start-1].startswith(b'[AUDIOPCM] '+previous+b' ') and
+                end < len(lines) and lines[end].startswith(b'[AUDIOPCM] RX_STATUS ') and
+                lines[start] == expected.encode() and
+                positions == list(range(start, start+1+len(selected))), 'RX stamp scope or extent')
+        require(not required or not overflow, 'RX stamp overflow')
+        source = []
+        for i,e in enumerate(selected):
+            match = STAMP_ROW.fullmatch(lines[start+1+i])
+            require(match, 'RX stamp row shape')
+            row = dict(zip(STAMP_FIELDS, map(int, match.groups())))
+            require(row['i'] == i and row['n'] == e+1 and row['event'] == row['scheduled'] == e and
+                    row['status'] <= 65535 and row['window'] <= 65535 and row['rx_fine'] <= 1023 and
+                    all(row[k] <= MASK for k in ('rx','local','remote')) and
+                    row['fine'] < 125 and row['remote_fine'] < 125 and 0 < row['ref'] <= 0xffffffff and
+                    row['age_us'] <= 100000, 'RX stamp order or metadata')
+            require(e not in samples or samples[e]['status'] == row['status'], 'RX stamp raw status conflict')
+            for other in phase + errors:
+                if other['event'] == e:
+                    require(all(row[k] == other[k] for k in STAMP_FIELDS[1:]), 'RX stamp clock conflict')
+            source.append(row)
+    else:
+        require(not required, 'missing RX stamp scope')
+        source, overflow = phase, None
+
+    rows = []
+    readbacks = {a['counter']:a for a in maps['startup'] + maps['before_changes'] +
+                 maps['changes'] + [maps['current']]}
+    for row in source:
+        e = row['event']
+        code = track['codes'][e]
+        item = track['legend'][code]
+        require(row['status'] & (RXPD_DONE | RXPD_MASK) == item.get('signature', RXPD_DONE),
+                'RX stamp event class conflict')
+        if e in readbacks:
+            a = readbacks[e]
+            require((row['local'], row['fine'], row['remote'], row['remote_fine'], row['ref'], row['age_us']) ==
+                    (a['local'], a['local_fine'], a['remote'], a['remote_fine'], a['ref'], a['age']),
+                    'RX stamp event map conflict')
+        r = {k:row[k] for k in STAMP_FIELDS}
+        r.update({'class':classes[e], 'track_code':code, 'bin_raw11':item.get('raw11')})
+        r.update(stamp_time(row, classes[e], plan['anchor'], plan['reservation']))
+        rows.append(r)
+    by_class = {}
+    for kind,total in counts.items():
+        subset = [r for r in rows if r['class'] == kind]
+        usable = [r for r in subset if r['residual_us'] is not None]
+        group = dict(total=total, sampled=len(subset), usable=len(usable),
+                     rx_timestamp_valid=sum(r['rx_timestamp_valid'] for r in subset),
+                     timing_use=dict(Counter(r['timing_use'] for r in subset)))
+        for key in ('offset', 'residual'):
+            values = [r[key+'_us'] for r in usable]
+            group[key+'_min_us'] = min(values, default=None)
+            group[key+'_max_us'] = max(values, default=None)
+            group[key+'_span_us'] = max(values)-min(values) if values else None
+        by_class[kind] = group
+    return dict(version=1, mode='class_sampled' if positions else 'sparse_phase', overflow=overflow,
+                complete_selection=bool(positions) and not overflow, by_class=by_class, rows=rows,
+                scope='Offset from local schedule, residual vs parent projection of OPEN + event*80 ticks. '
+                      'Other errors are conditional arithmetic only, sync denotes status bit 0. '
+                      'No timestamp freshness, measured channel, authentication, matching packet or PCM proof.')
+
+
 def predict(anchor, seed, total, edges):
     """Use one PRN for all projections. Only the T map itself is a readback."""
     for e in range(total):
@@ -300,7 +418,7 @@ def explain(predictions, legend):
                 t_2mhz_models=projected, predictions=predictions)
 
 
-def replay(raw, *, require_event_track=False, explain_events=False):
+def replay(raw, *, require_event_track=False, explain_events=False, rx_stamps=False, require_rx_stamps=False):
     require(raw.count(b'[AUDIOCTRL] FIRST_PARENT_MAP ') == 1, 'first parent witness count')
     m = board(raw, dict(service_channel_map_binding_version=1))
     edges = schedule(m)
@@ -327,7 +445,8 @@ def replay(raw, *, require_event_track=False, explain_events=False):
     bins = {x['signature']:x['count'] for x in rows.get('RX_STATUS_BIN', [])}
     require(r['bit0'] == sum(v for k,v in bins.items() if k & 1), 'bit 0 histogram')
     sampled = sampled_events(rows, phase['rows'], errors['rows'])
-    codes = track_codes(raw, s, require_event_track or explain_events)
+    rx_stamps = rx_stamps or require_rx_stamps
+    codes = track_codes(raw, s, require_event_track or explain_events or rx_stamps)
     track = event_track(codes, rows, sampled) if codes else None
     seed = p['sync0'] ^ p['sync1']
     predictions = [] if explain_events else None
@@ -338,10 +457,12 @@ def replay(raw, *, require_event_track=False, explain_events=False):
                 timeline=edges, masked_status_counts={hex(k):v for k,v in bins.items()}, bit0=r['bit0'],
                 sampled=len(direct), unsampled=n-len(direct), models=models, event_samples=direct,
                 **({'event_track': track} if track else {}),
+                **({'rx_stamps': rx_stamp_report(raw, track, s, m, phase['rows'], errors['rows'],
+                                                sampled, require_rx_stamps)} if rx_stamps else {}),
                 **({'channel_diagnostics': explain(predictions, track['legend'])} if explain_events else {}))
 
 
-def window(directory, *, require_event_track=False, explain_events=False):
+def window(directory, *, require_event_track=False, explain_events=False, rx_stamps=False, require_rx_stamps=False):
     result = dict(window=str(directory), replayable=False)
     try:
         raw = (directory / UART).read_bytes()
@@ -352,7 +473,8 @@ def window(directory, *, require_event_track=False, explain_events=False):
                        if len(v := line.split(maxsplit=1)) == 2 and v[1] in (str(UART), './'+str(UART))]
             require(matches == [result['sha256']], 'missing, duplicated or mismatched UART SHA256SUMS')
         result['checked_manifest'] = manifest.is_file()
-        result.update(replay(raw, require_event_track=require_event_track, explain_events=explain_events),
+        result.update(replay(raw, require_event_track=require_event_track, explain_events=explain_events,
+                             rx_stamps=rx_stamps, require_rx_stamps=require_rx_stamps),
                       replayable=True)
     except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
         result['insufficient'] = str(exc)
@@ -365,9 +487,14 @@ def main():
                         help='reject even complete absence of the per-event T descriptor classes')
     parser.add_argument('--explain-events', action='store_true',
                         help='require the full track and compare SED-only vs 2 MHz eligible-set predictions')
+    parser.add_argument('--rx-stamps', action='store_true',
+                        help='join RX stamp samples or legacy sparse phase rows to the complete event track')
+    parser.add_argument('--require-rx-stamps', action='store_true',
+                        help='require a complete class-selected RX stamp block with no overflow')
     parser.add_argument('windows', nargs='+', type=Path, help='window with observe/23121309.uart.bin')
     args = parser.parse_args()
-    windows = [window(d, require_event_track=args.require_event_track, explain_events=args.explain_events)
+    windows = [window(d, require_event_track=args.require_event_track, explain_events=args.explain_events,
+                      rx_stamps=args.rx_stamps, require_rx_stamps=args.require_rx_stamps)
                for d in args.windows]
     coverage = ('Event samples cover literal rows. Channel diagnostics use all tracked classes. '
                 if args.explain_events else 'Event lists cover literal samples only. ')

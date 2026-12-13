@@ -10,6 +10,51 @@ import observe_3372 as o
 
 
 class NativeConnectionWindow(unittest.TestCase):
+    def check_rx_stamp(self, handoff):
+        from compare_services import vendor_capture_pair_matches
+        stamp = o.FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR
+        self.assertIn(stamp, o.B2_QUEUE_PAIRS)
+        self.assertTrue(vendor_capture_pair_matches(o.HOST_HANDOFF_SIGNED, stamp))
+        self.assertFalse(vendor_capture_pair_matches(o.HOST_START_SIGNED, stamp))
+        plan = dict(handoff, ws63_trial=o.RX_STAMP_TRIAL, ws63_deployment=o.RX_STAMP_TRIAL,
+                    prior_window=o.HANDOFF_TRIAL, prior_fangge_phase=8, ws63_reused=False,
+                    ws63_signed=stamp[0], ws63_package=stamp[1], rx_stamp_version=1,
+                    ws63_elf=o.RX_STAMP_ELF, ws63_source_revision=o.RX_STAMP_REVISION,
+                    readback_309_expected=o.RX_STAMP_READBACK, passive_iq_auxiliary={"enabled_if_ready":False})
+        del plan['original_309_deployment']
+        o.check_install_pair(o.HOST_HANDOFF_SIGNED, stamp, plan)
+        for key in ('rx_stamp_version', 'tx_handoff_version', 'ws63_trial', 'ws63_deployment',
+                    'ws63_reused', 'prior_window', 'prior_fangge_phase', 'hi3372_trial', 'restore_309',
+                    'ws63_elf', 'ws63_source_revision', 'ws63_package', 'ws63_signed',
+                    'readback_309_expected', 'query_start_version', 'rx_event_track_version',
+                    'b2_ingress_version', 'passive_iq_auxiliary'):
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_HANDOFF_SIGNED, stamp, plan | {key:None})
+        for wrong in (dict(rx_stamp_version=True), dict(original_309_deployment=o.QUERY_START_TRIAL),
+                      dict(bcpu_status_window=True), dict(media_txpd_trace=True),
+                      dict(passive_iq_auxiliary={'enabled_if_ready': True})):
+            with self.subTest(change=wrong), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_HANDOFF_SIGNED, stamp, plan | wrong)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.HOST_HANDOFF_SIGNED, o.FANGGE_VENDOR_MEDIA_QUERY_START_PAIR,
+                                 dict(handoff, rx_stamp_version=1))
+        root = o.ARTIFACTS / o.RX_STAMP_TRIAL
+        root.mkdir()
+        (root/'plan.json').write_text(json.dumps(plan))
+        ident = dict(image=stamp[0],package_sha256=stamp[1],readback_sha256=o.RX_STAMP_READBACK,
+                     verified_scope=plan['ws63_flash_range'])
+        receipt = dict(paired_ws63=ident, hi3372_signed_sha256=o.HOST_HANDOFF_SIGNED,
+                       rx_stamp_version=1, plan_sha256=hashlib.sha256((root/'plan.json').read_bytes()).hexdigest(),
+                       hi3372_install_proof=str(o.ARTIFACTS/o.HANDOFF_TRIAL/'flash3372'),
+                       ws63_deployment=str(root), vendor_install_boot_sha256='fixture')
+        with patch.object(o, 'verified_announcer', return_value=ident):
+            o.check_refresh_receipt(root, receipt)
+            for wrong in (dict(hi3372_install_proof=str(root/'flash3372')), dict(plan_sha256='bad'),
+                          dict(rx_stamp_version=True), dict(ws63_deployment=str(o.ARTIFACTS/o.HANDOFF_TRIAL)),
+                          dict(media_txpd_trace=True), dict(bcpu_status_window=True)):
+                with self.subTest(receipt=wrong), self.assertRaises(ValueError):
+                    o.check_refresh_receipt(root, receipt | wrong)
+
     def test_icb_pair_requires_each_record_and_pinned_readback(self):
         from compare_services import vendor_capture_pair_matches
         release, elf, pair, ws_elf = o.MEDIA_PROFILES[o.HOST_ICB_SIGNED]
@@ -133,6 +178,7 @@ class NativeConnectionWindow(unittest.TestCase):
             handoff=candidate | fields | fresh
             self.assertTrue(vendor_capture_pair_matches(handoff_release.signed,query))
             o.check_install_pair(handoff_release.signed,query,handoff)
+            self.check_rx_stamp(handoff)
             for key in fresh:
                 with self.subTest(wrong_handoff=key), self.assertRaises(ValueError):
                     o.check_install_pair(handoff_release.signed,query,handoff | {key:None})

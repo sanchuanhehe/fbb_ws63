@@ -11,7 +11,8 @@ import subprocess
 import time
 
 from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_announcer,
-                         HANDOFF_TRIAL, QUERY_START_TRIAL, QUERY_START_READBACK)
+                         HANDOFF_TRIAL, QUERY_START_TRIAL, QUERY_START_READBACK,
+                         RX_STAMP_TRIAL, RX_STAMP_READBACK, check_stamp_plan)
 from media_txpd import SED_TRACE
 from audit_radio_reference import HI3372_CONTROLLER_PIN
 from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR,
@@ -20,7 +21,7 @@ from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_P
                         FANGGE_VENDOR_MEDIA_PAIRS, FANGGE_VENDOR_MEDIA_REFRESH_PAIR,
                         FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR,
                         FANGGE_VENDOR_MEDIA_TRACK_PAIR, FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,
-                        FANGGE_VENDOR_MEDIA_QUERY_START_PAIR)
+                        FANGGE_VENDOR_MEDIA_QUERY_START_PAIR, FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -130,6 +131,8 @@ HOST_MEDIA_LAYOUTS = (HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT, *HOS
 HOST_PATH_LAYOUTS = (HOST_PATH_LAYOUT, HOST_GUARD_LAYOUT, *HOST_MEDIA_LAYOUTS)
 HOST_PATH_IMAGES = (HOST_PATH_SIGNED, HOST_GUARD_SIGNED, *HOST_MEDIA_IMAGES)
 INSTALL_PAIRS = (FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR, *FANGGE_VENDOR_MEDIA_PAIRS)
+B2_QUEUE_PAIRS = (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QUERY_START_PAIR,
+                  FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR)
 LOCAL_UPDATE_LAYOUT = 'stock-local-update'
 STOCK_PHASE_LAYOUTS = (STOCK_ACB_PHASE_LAYOUT, STOCK_PEER_SCHEDULE_LAYOUT, LOCAL_UPDATE_LAYOUT, *HOST_PATH_LAYOUTS)
 STOCK_ACB_LAYOUTS = (STOCK_ACB_OFFSET_LAYOUT, *STOCK_PHASE_LAYOUTS)
@@ -283,17 +286,20 @@ WAKE_REVISION = '2bb016133762574c5ebc0fed05d18734b46ffd58'
 # Expected signed bytes and erased padding only. Require both actual AP1 images.
 WAKE_READBACK = WAKE_XIP
 QUERY_START_REVISION = '0893ced92cd414e4a717ba0f248f7bab27730642'
+RX_STAMP_ELF = '8094785bf935e17fd52db78360b2ca9d7ad797cc4ea7f60fda79509bdca32c4e'
+RX_STAMP_REVISION = 'ca23ee38b61d3e9e4e6de9cbfcbbcd5d211f6b5e'
 REUSED_PEERS = {
     FANGGE_VENDOR_MEDIA_REFRESH_PAIR: (HOST_TAIL_SIGNED, TAIL_DEPLOYMENT, REFRESH_READBACK),
     FANGGE_VENDOR_MEDIA_TRACK_PAIR: (HOST_START_SIGNED, START_DEPLOYMENT, TRACK_READBACK),
     FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR: (HOST_START_SIGNED, START_DEPLOYMENT, WAKE_READBACK),
     FANGGE_VENDOR_MEDIA_QUERY_START_PAIR: (HOST_START_SIGNED, START_DEPLOYMENT, QUERY_START_READBACK),
+    FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR: (HOST_HANDOFF_SIGNED, HANDOFF_TRIAL, RX_STAMP_READBACK),
 }
 
 
 def media_pair_matches(signed, pair):
-    if signed == HOST_HANDOFF_SIGNED:
-        return pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR
+    if signed == HOST_HANDOFF_SIGNED and pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR:
+        return True
     if pair in REUSED_PEERS:
         return signed == REUSED_PEERS[pair][0]
     return signed in MEDIA_PROFILES and MEDIA_PROFILES[signed][2] == pair
@@ -330,7 +336,7 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
         raise ValueError('unregistered follower update')
     _, peer, expected = REUSED_PEERS[pair]
     root = trial.resolve()
-    if plan.get('signed') == HOST_HANDOFF_SIGNED:
+    if plan.get('signed') == HOST_HANDOFF_SIGNED and pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR:
         # Unlike QUERY_START, only the G application changes here. Its proof
         # and a fresh, plan-bound 309 AP1 read must belong to the same trial.
         check_install_pair(HOST_HANDOFF_SIGNED, pair, plan)
@@ -344,7 +350,13 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
             proof != ARTIFACTS / peer / 'flash3372' or
             identity.get('readback_sha256') != expected):
         raise ValueError('expected original FangGe installation and current 309 readback')
-    if pair == FANGGE_VENDOR_MEDIA_TRACK_PAIR:
+    if pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
+        check_install_pair(HOST_HANDOFF_SIGNED, pair, plan)
+        if (root.name != RX_STAMP_TRIAL or (root/'flash3372').exists()
+                or identity.get('verified_scope') != [0x230000,0x3c3000]
+                or verified_announcer(root) != identity):
+            raise ValueError('need original HANDOFF proof and fresh RX stamp installation')
+    elif pair == FANGGE_VENDOR_MEDIA_TRACK_PAIR:
         # Crosses the previous sector limit. Pin the full current preimage
         # and independently read last sector, not only the old signed prefix.
         pre = (root/'preimage309/application.bin').read_bytes()
@@ -391,7 +403,14 @@ def check_refresh_receipt(trial, receipt):
         return
     plan = json.loads((trial/'plan.json').read_text())
     check_install_pair(receipt.get('hi3372_signed_sha256'), pair, plan)
-    if pair in (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,FANGGE_VENDOR_MEDIA_QUERY_START_PAIR):
+    if pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
+        if (type(receipt.get('rx_stamp_version')) is not int or receipt['rx_stamp_version'] != 1 or
+                receipt.get('plan_sha256') != hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest()
+                or receipt.get('bcpu_status_window') or receipt.get('vendor_schedule_observation')):
+            raise ValueError('wrong RX stamp observation')
+    elif 'rx_stamp_version' in receipt:
+        raise ValueError('RX stamp evidence on a historical pair')
+    if pair in B2_QUEUE_PAIRS:
         isolated = plan.get('sed_map_trace_version') == 3
         if (isolated != (receipt.get('media_txpd_trace') is True) or
                 isolated != (receipt.get('diagnostic_only') is True) or
@@ -418,6 +437,12 @@ def check_refresh_receipt(trial, receipt):
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
     isolated = 'sed_map_trace_version' in plan
+    if pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
+        check_stamp_plan(plan)
+        if signed != HOST_HANDOFF_SIGNED:
+            raise ValueError('RX stamp requires HANDOFF and the frozen follower build')
+    elif 'rx_stamp_version' in plan or plan.get('ws63_trial') == RX_STAMP_TRIAL:
+        raise ValueError('RX stamp requires its own follower')
     if signed == HOST_HANDOFF_SIGNED:
         if isolated or 'txpd_pc' in plan or 'diagnostic_only' in plan or 'performance_eligible' in plan:
             raise ValueError('handoff uses normal traffic only')
@@ -487,6 +512,11 @@ def check_install_pair(signed, pair, plan):
                             ws63_source_revision=TRACK_REVISION, rx_event_track_version=1,
                             ws63_flash_range=[0x230000,0x3c3000], restore_309=TRACK_PREIMAGE,
                             readback_309_expected=TRACK_READBACK)
+        elif pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
+            required.update(hi3372_trial=HANDOFF_TRIAL, ws63_elf=RX_STAMP_ELF,
+                            ws63_source_revision=RX_STAMP_REVISION, rx_event_track_version=1,
+                            ws63_flash_range=[0x230000,0x3c3000], restore_309=QUERY_START_READBACK,
+                            readback_309_expected=RX_STAMP_READBACK, b2_ingress_version=1)
         elif pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR:
             required.update(ws63_elf=QUERY_START_ELF,
                             ws63_source_revision=QUERY_START_REVISION, rx_event_track_version=1,
@@ -516,9 +546,9 @@ def check_install_pair(signed, pair, plan):
                                 ws63_trial=SED_TRIAL, ws63_deployment=SED_TRIAL, restore_309=WAKE_READBACK)
         elif 'rx_event_track_version' in plan:
             raise ValueError('unexpected event track on historical follower')
-        if pair != FANGGE_VENDOR_MEDIA_QUERY_START_PAIR and 'query_start_version' in plan:
+        if pair not in (FANGGE_VENDOR_MEDIA_QUERY_START_PAIR, FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR) and 'query_start_version' in plan:
             raise ValueError('unexpected START decision record on historical follower')
-        if pair not in (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,FANGGE_VENDOR_MEDIA_QUERY_START_PAIR) and 'b2_ingress_version' in plan:
+        if pair not in B2_QUEUE_PAIRS and 'b2_ingress_version' in plan:
             raise ValueError('unexpected B2 ingress timing on historical follower')
         if signed not in (HOST_START_SIGNED, HOST_HANDOFF_SIGNED) and 'start_methods_version' in plan:
             raise ValueError('unexpected START transaction version for a historical layout')
@@ -1476,6 +1506,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                  hi3372_signed_sha256=signed,
                  hi3372_install_proof=str(proof),
                  pcm_seconds=None if signed in HOST_MEDIA_IMAGES else 0)
+    if pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
+        state.update(rx_stamp_version=1, plan_sha256=hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest())
     if media_txpd:
         state.update(media_txpd_trace=True,diagnostic_only=True)
         if isolated:
