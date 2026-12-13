@@ -16,11 +16,19 @@ class MemberHistoryInputs(unittest.TestCase):
     @unittest.skipUnless((o.ARTIFACTS/o.MEMBER_HISTORY_TRIAL/'SHA256SUMS').is_file(),
                          'sealed MEMBER_HISTORY required')
     def test_specific_failed_exit_is_not_a_reuse_permit(self):
-        trial = o.ARTIFACTS/o.MEMBER_HISTORY_TRIAL
+        self._check_snapshot('MEMBER_HISTORY', 68, 1, ['local_stop_exit.authorized'])
+
+    @unittest.skipUnless((o.ARTIFACTS/o.MEMBER_QUEUE_TRIAL/'SHA256SUMS').is_file(),
+                         'sealed MEMBER_QUEUE required')
+    def test_two_closed_stop_samples_still_do_not_permit_reuse(self):
+        self._check_snapshot('MEMBER_QUEUE', 88, 0, [])
+
+    def _check_snapshot(self, kind, accepted, cancelled, failed):
+        trial = o.ARTIFACTS/getattr(o,kind+'_TRIAL')
         proof = trial/'flash3372'
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp).resolve()/'isolation'
-            with patch.object(o,'MEMBER_HISTORY_ISOLATION',out), patch.object(
+            with patch.object(o,kind+'_ISOLATION',out), patch.object(
                     o,'require_free_retired_probe',side_effect=RuntimeError('busy')) as owner:
                 with self.assertRaisesRegex(ValueError,'unused isolation'):
                     o.capture_member_clock_isolation(trial,o.ARTIFACTS/o.MEMBER_CLOCK_TRIAL/'flash3372',out)
@@ -30,7 +38,7 @@ class MemberHistoryInputs(unittest.TestCase):
                 self.assertFalse(out.exists())
                 previous = trial/'observed-3372'
                 out.mkdir()
-                for key,_ in o.records_for(o.MEMBER_HISTORY_LAYOUT):
+                for key,_ in o.records_for(getattr(o,kind+'_LAYOUT')):
                     shutil.copyfile(previous/(key+'.bin'),out/(key+'.bin'))
                 for witness in previous.glob('*-code-info.bin'):
                     shutil.copyfile(witness,out/witness.name)
@@ -39,9 +47,10 @@ class MemberHistoryInputs(unittest.TestCase):
                 duration=next(r.split()[4] for r in text.splitlines() if r.startswith('dumped 72 '))
                 (out/'records.log').write_text(text.replace(duration,'0.040000s',1))
                 state=o.check_member_clock_isolation(out)
-                self.assertEqual((state['snapshot_objects'], state['credits']['accepted']),(44,68))
-                self.assertEqual(state['ws63']['fault_tx']['cancelled'],1)
-                self.assertEqual(state['failed_checks'],['local_stop_exit.authorized'])
+                self.assertEqual((state['snapshot_objects'], state['credits']['accepted']),(44,accepted))
+                self.assertEqual(state['ws63']['fault_tx']['cancelled'],cancelled)
+                self.assertEqual(state['failed_checks'],failed)
+                self.assertEqual(state['rx_base_retirement'],not failed)
                 self.assertFalse(state['normal_release'] or state['same_boot_reuse'])
                 for key in ('member-history','member-remote-features'):
                     path=out/(key+'.bin')

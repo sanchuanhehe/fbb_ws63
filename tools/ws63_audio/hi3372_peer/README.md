@@ -2546,11 +2546,18 @@ observe_309 和 observe_3372 的硬件模式会读板、复位或开始通信。
 退出 0 仅表示样本满足证据约束，比较不符也会保留，不能用作应用交付判据。
 历史 13 轮仍由 tx_retire_relation.py 复核。这两个入口均不连接、烧写或复位设备。
 
-`observe_3372.py --retired-member` 用于指定的 MEMBER_CLOCK、TX_RETIRE 或 MEMBER_HISTORY
-退场档。复核本次 309 读回、故障最终账本和 G 原部署，要求目的目录未使用且
-HSLink 和 P2 空闲。该操作会短暂停住再恢复 MCPU，只读 42 个已知记录和
+`observe_3372.py --retired-member` 仅接受已绑定部署的 MEMBER_CLOCK、TX_RETIRE、
+MEMBER_HISTORY 和 MEMBER_QUEUE 退场档。复核本次 309 读回、故障最终账本和 G 原部署，要求目的目录未使用且
+HSLink 和 P2 空闲。该操作会短暂停住再恢复 MCPU，只读各版本指定的 42 或 44 个记录和
 镜像身份，不复位、不刷写、不启动新成员。可用 check_member_clock_isolation
 离线重放。即使一致也只能进入隔离处置，禁止解释为成功停止或原会话可用。
+MEMBER_QUEUE 另验原始 RX_BASE 故障退场，要求两个 STOP 边界均已取消授权。
+旧三窗仍要求本地采样在撤销授权之前，不能混用镜像、窗口或退出状态。
+
+只读重放示例（在仓库根执行，不操作设备）：
+
+    export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+    python3 -B -c 'import observe_3372 as g; print(g.check_member_clock_isolation(g.MEMBER_QUEUE_ISOLATION))'
 
 ### 单父连接的对端能力记录
 

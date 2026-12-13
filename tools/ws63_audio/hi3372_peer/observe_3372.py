@@ -695,6 +695,8 @@ TX_RETIRE_ISOLATION = ARTIFACTS/'hi3372-tx-retire-isolation-20261214'
 TX_RETIRE_DEPLOYMENT = 'd4d75fc9093bb783ae856b5e978597883b810164'
 
 
+MEMBER_QUEUE_ISOLATION = ARTIFACTS/'hi3372-member-queue-isolation-20261214'
+MEMBER_QUEUE_DEPLOYMENT = '144e68cdbf647895fc9ca7486b9f9d2cf1d0fa13'
 MEMBER_HISTORY_ISOLATION = ARTIFACTS/'hi3372-member-history-isolation-20261214'
 MEMBER_HISTORY_DEPLOYMENT = 'a5410f376e673f00732b93273eda108ab6e88c12'
 
@@ -720,16 +722,23 @@ def _member_archives():
         release = MEMBER_HISTORY_RELEASE if history else MEMBER_CLOCK_RELEASE
         yield MemberIsolation(ARTIFACTS/window, folder, proof, release, ARTIFACTS/build/'checked/application.elf',
                               44 if history else 42)
+    queue = ARTIFACTS/MEMBER_QUEUE_TRIAL
+    yield MemberIsolation(queue, MEMBER_QUEUE_ISOLATION, queue/'flash3372', MEMBER_QUEUE_RELEASE,
+                          ARTIFACTS/'hi3372-member-queue-20261214/checked/application.elf', 44)
 
 
 def member_clock_exit_evidence(trial):
     """Replay the sealed fault exit only. Never invoke this from the media review itself."""
-    from media_evidence import MEMBER_CLOCK_SEAL, TX_RETIRE_SEAL, MEMBER_HISTORY_SEAL, review
+    from media_evidence import MEMBER_CLOCK_SEAL, TX_RETIRE_SEAL, MEMBER_HISTORY_SEAL, MEMBER_QUEUE_SEAL, review
     from observe_309 import _check_fault_exit
 
     trial = Path(trial).absolute()
     accepted, cancelled = 88, 0
-    if trial == ARTIFACTS/MEMBER_HISTORY_TRIAL:
+    queue = trial == ARTIFACTS/MEMBER_QUEUE_TRIAL
+    if queue:
+        seal, deployment, image = MEMBER_QUEUE_SEAL, MEMBER_QUEUE_DEPLOYMENT, RX_EDGE_READBACK
+        receipts, sent = ('deploy-commit.txt', 'observer-commit.txt'), 99
+    elif trial == ARTIFACTS/MEMBER_HISTORY_TRIAL:
         seal, deployment, image = MEMBER_HISTORY_SEAL, MEMBER_HISTORY_DEPLOYMENT, TX_RETIRE_READBACK
         receipts, sent = ('deploy-commit.txt', 'observer-commit.txt'), 98
         accepted, cancelled = 68, 1
@@ -750,6 +759,14 @@ def member_clock_exit_evidence(trial):
     t = trial/'observe'
     _check_fault_exit(t, (t/'result.json').read_bytes(), image)
     d = trial/'observed-3372'
+    if queue:
+        # Both STOP samples are already closed in this capture. Require the
+        # original raw retirement predicate as well as the common A4 ledger.
+        check_rx_base_retirement(d)
+        edge, head = report['rx_edge'], report['member_queue']
+        if not (edge['generation'] == head['generation'] == edge['handle'] == 1
+                and head['host_prefix'] and not edge['ambiguous'] and not edge['irq']):
+            raise ValueError('unverified MEMBER_QUEUE generation or owner')
     def read(name):
         return (d/(name+'.bin')).read_bytes()
 
@@ -765,7 +782,7 @@ def member_clock_exit_evidence(trial):
     if not (report['window'] == trial.name and report['manifest'] == seal
             and trace['complete'] and trace['identity'] == dict(generation=1,conn=1,member=0xa2,set=8,slot=0)
             and local and peer and local['observed_us'] < peer['observed_us']
-            and local['authorized'] == 1 and peer['authorized'] == 0
+            and local['authorized'] == (0 if queue else 1) and peer['authorized'] == 0
             and all(s['generation'] == s['stopping'] == s['linked'] == 1 and s['member'] == 0xa2
                     and s['global_credit'] == 16
                     and not s['in_flight'] and not s['stopped'] for s in (local,peer))
@@ -821,7 +838,7 @@ def member_clock_exit_evidence(trial):
                               txpd=0,buffers=0,queued=0,inflight=0,completed=0,irq=0)):
         raise ValueError('unverified MEMBER_CLOCK follower retirement')
     return dict(window=trial.name, manifest=seal, deployment=deployment,
-                rx_base_retirement=False, failed_checks=['local_stop_exit.authorized'],
+                rx_base_retirement=queue, failed_checks=[] if queue else ['local_stop_exit.authorized'],
                 normal_release=False, same_boot_reuse=False, snapshot_verified=False,
                 connection=dict(generation=cm['generation'], conn=cm['conn_id'], disconnected=True,
                                 reason=cm['disconnect_reason'], local_stop_exit=local, peer_stop_exit=peer,
@@ -900,7 +917,7 @@ def _sealed_isolation(folder, digest):
     state = check_member_clock_isolation(folder)
     if (state != json.loads((folder/'isolation.json').read_bytes())
             or state['snapshot_verified'] is not True
-            or state['snapshot_objects'] != (44 if folder == MEMBER_HISTORY_ISOLATION else 42)
+            or state['snapshot_objects'] != next(a.count for a in _member_archives() if a.folder == folder)
             or state['same_boot_reuse'] is not False or state['normal_release'] is not False):
         raise ValueError('unexpected MEMBER_CLOCK isolation state')
     return state
