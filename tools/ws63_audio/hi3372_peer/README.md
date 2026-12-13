@@ -2222,3 +2222,19 @@ HOST_CANCEL 使用 `observe_309.host_cancel_plan()` 的精确角色、映像、�
 真实 `observe_3372.py` 在 --boot-check 时只读方格留存，正常采集模式则会
 复位方格一次。配对的 `observe_309.py --label-status-parent-window` 会复位 309
 一次。仅在本轮新目录和新整区回执下使用，不能重跑历史目录。
+
+HOST_CANCEL 可用以下命令离线复算。依赖 Python、sha256sum、原始两次板端
+记录及两端 SDK 应用快照。仅读文件，不接探针或串口。media_evidence.py
+会打印 JSON，本轮因实际失败及诊断范围返回 1。校验目录内 SHA256SUMS，
+启动标记、双端身份、实际应用读回、安装、路径及 START 后再判定。
+terminal_loss 分别给出本地取消、A4 对账、故障删组和残留隔离。
+not_exercised 表示此次没有末帧取消样本，不能验收该逻辑。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/media_evidence.py" "$a/hi3372-terminal-host-window-20261213"
+python3 -B "$p/rx_reject.py" --review | cmp - "$a/hi3372-rx-reject-evidence-20261213/frozen-result.json"
+python3 -B -m unittest test_media_evidence.TerminalLoss
+```

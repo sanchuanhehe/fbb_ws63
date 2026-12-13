@@ -10,13 +10,14 @@ import json
 from pathlib import Path
 import re
 import struct
+import subprocess
 
 from credit_tail import decode_tail
 from secure_pcm_evidence import _row, fault_source_observation
 from tx_handoff import decode_dispatch, decode_handoff, source_tail
 from media_txpd import bind_map, read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
-                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF,
+                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF, HOST_CANCEL_SIGNED,
                           check_install_pair, check_refresh_receipt, read_objects,
                           native_open_record, host_path_record)
 from observe_309 import verified_announcer
@@ -936,22 +937,80 @@ def loss_tail(raw, completed, tail, fg):
     if (not completed or not fg or not tail['consistent'] or
             tail['order'] != 'down_before_event' or not tail['delta_observed']):
         return v
+    v['reconciled'] = bool(completed['raw_total'] == fg['accepted'] == completed['accepted']
+                           and _late_credit_counts(v, completed, tail, fg['initial_credit']))
+    return v
+
+
+def _late_credit_counts(v, completed, tail, initial):
+    # This only checks event counts and the credit transition. Each caller
+    # binds the expected raw total to its own independent evidence.
     c, n, k = completed, completed['member_events'], completed['last_count']
     rows = tail['samples']
     down, before, after = (rows[key] for key in ('down','before','after'))
     prefix, late = n - v['checked'], v['returned']
-    initial = fg['initial_credit']
-    v['reconciled'] = bool(
+    return bool(
         not v['first_bad'] and all(c['checks'][s] for s in ('same_member','counts','first_event'))
         and not any(c[s] for s in ('malformed','missing','saturated','clamped','delta_error','irq','zero'))
         and 0 < v['checked'] == c['conflict'] <= n and not c['last']['flags']
         and n == c['returns'] and c['paired'] == prefix == down['member_events'] == down['returns']
-        and c['raw_total'] == fg['accepted'] == c['accepted'] and c['applied'] == down['raw_total'] == c['raw_total']-late
+        and c['applied'] == down['raw_total'] == c['raw_total']-late
         and all(r['flags'] & 128 for r in rows.values())
         and k <= late <= initial and down['pending'] == late and down['credit'] == initial-late
         and before['pending'] == k and before['credit'] == initial-k
         and not after['pending'] and after['credit'] == initial)
-    return v
+
+
+def terminal_loss(fangge, controller):
+    """Correlate local cancellation and real event 9 without crediting a missing A4."""
+    fg, dispatch, a4 = (fangge[k] for k in ('endpoint','dispatch','handoff'))
+    c, tail, late = (fangge[k] for k in ('completed','tail','loss'))
+    owners, member, group = (fangge[k] for k in ('owners','member','group'))
+    scope = 'One local Host return only. Event 9 is a member total. No RF, per-packet ACK or reuse verdict.'
+    result = dict(scope=scope, disposition='unknown', local_psn=None, a4_reconciled=False,
+                  fault_remove=False, quarantine=False)
+    if not (fg and a4 and dispatch and dispatch['comparable']):
+        return result
+    sdk, entered = fg['tx_indices'], a4['entered']
+    complete = (sdk == dispatch['host'] == dispatch['hci'] == dispatch['returned'] and
+                len(sdk) == fg['accepted'] == dispatch['host_calls'] == dispatch['hci_calls'] and
+                a4['checks']['all_returned_ok'] and not a4['first_error_rc'] and
+                entered == a4['returned_ok'] and not a4['late'] and
+                a4['seen'] == a4['entered_count'] == a4['returned_count'] == len(entered))
+    if not complete:
+        return result
+    raw = bool(controller.get('configured') and controller.get('fault_remove_receipts') and
+               group['phase'] == 8 and group['host_gone'] == group['removes'] == 1 and
+               owners['same_member'] and owners['both_cancelled'] and
+               owners['flags'] == dict(stop=True,cancel=True,invalid=False) and
+               not any(owners['group_counts']) and owners['list_empty'])
+    result.update(fault_remove=raw, quarantine=bool(raw and not member['host_clear'] and
+                  not fangge['paths']['retired']))
+    if sdk == entered and not dispatch['missed']:
+        result['disposition'] = 'not_exercised'
+    elif (len(sdk) >= 2 and entered == sdk[:-1] and dispatch['returned_without_a4'] == [sdk[-1]]
+          and dispatch['first_psn'] == sdk[-1] and dispatch['first_flags'] == 11
+          and dispatch['down_at_return'] == dispatch['missed'] == 1
+          and dispatch['first_state'] == dispatch['first_pending'] == 0
+          and dispatch['first_credit'] == fg['initial_credit'] > 0):
+        result.update(disposition='post_down_local_cancel', local_psn=sdk[-1])
+    else:
+        return result
+    if not (c and tail['consistent'] and c['accepted'] == len(sdk)
+            and c['raw_total'] == len(entered) and c['member_events'] == c['returns'] > 0
+            and all(c['checks'][k] for k in ('same_member','counts','first_event'))):
+        return result
+    down = tail['samples']['down']
+    if tail['order'] == 'down_before_event' and tail['delta_observed']:
+        settled = _late_credit_counts(late, c, tail, fg['initial_credit'])
+    elif tail['order'] == 'down_after_event':
+        settled = (c['checks']['clean'] and c['checks']['deltas'] and c['checks']['pending_drained']
+                   and c['applied'] == len(entered) and c['paired'] == c['returns']
+                   and down['flags'] & 128 and not down['pending'] and down['credit'] == fg['initial_credit'])
+    else:
+        settled = False
+    result['a4_reconciled'] = bool(settled)
+    return result
 
 
 def fault_owners(read, paths, member):
@@ -1044,6 +1103,139 @@ def source_slots(fg, handoff, trace, clock, checks, *, image=HOST_HANDOFF_ELF, d
                       'No CPU-time, preemption, credit, packet delivery or RF attribution.')
 
 
+
+def paired_media(read, uart):
+    """Replay the bound OPEN, first parent map and START. Caller checks raw image and UART identities."""
+    import observe_3372 as g
+    from iob_control_evidence import require
+    import compare_native_parent as cp
+    import compare_services as services
+    import compare_source_identity as source
+    import live_map
+    from map_replay import native_sed_map
+
+    link = services.forward(services.decode_services(read('services')), services.decode(read('connection')),
+                            expected_address=services.FANGGE_ADDRESS_ISOLATED_309)
+    station = services.reverse(uart)
+    identity = source.control_identity(read('control'), read('ap-read'), g.source_record(read('source-identity')))
+    group = g.native_group_record(read('native-group'))
+    controller = g.native_controller_record(read('native-controller'))
+    member = g.native_member_record(read('native-member'))
+    paths = g.host_path_record(read('host-paths'), guarded=True)
+    channel = g.native_open_record(read('native-open'))
+    allocation = (group['set'],group['group'],controller['member_handle'])
+    opening = cp.inspect_open(uart, link, channel, member, allocation, query_media=True)
+    ingress = cp.inspect_vendor_open_ingress(uart, station, opening, expected_version='2')
+    context = cp.inspect_vendor_context(uart, ingress)
+    radio = cp.inspect_vendor_radio(uart, ingress, context, require_crc=True)
+    hci = g.native_member_hci_record(read('native-member-hci'))
+    same = all(paths[k] == member[k] for k in ('generation','connection','set','label','handle'))
+    opening.update(vendor_ingress=ingress, vendor_context=context, vendor_radio=radio,
+                   host_paths=dict(paths,same_member=same and allocation == (
+                       paths['set'],paths['group_handle'],paths['handle'])),
+                   member_hci=hci, label_before_create=cp.labels_before_create(hci))
+    install = cp.inspect_vendor_install(uart, opening, guarded=True)
+    opening['vendor_install'] = install
+    # Protected at OPEN. Do not substitute this for a clean parent teardown.
+    auth, = cp.ws63_events(uart,'QUERY_NATIVE_AUTH_READY')
+    protected = (link['linked'] and station['link_connected'] == 1 and ingress['complete'] and
+                 auth['auth_seen'] == auth['sealed'] == '1' and auth['protection'] == '3840')
+    control = dict(open=opening, control_identity=identity, protected=protected,
+                   controller=cp.inspect_controller(link,group,controller,bandwidth=1),
+                   b2_queue=cp.inspect_b2_queue(uart,ingress,context))
+    # Use the first binding only. Full retirement replay retains its stricter fault scope.
+    maps = live_map.board(uart, dict(service_channel_map_binding_version=1,vendor_child_map_version=1,
+                                     service_channel_first_parent_version=1,vendor_b2_map_version=1))
+    require(all(maps['checks'][k] for k in ('same_installation','native_readback','first_map_binding',
+                'first_parent_witness','vendor_child_map','vendor_b2_map','reservation_identity')),
+            'unverified T first map')
+    plan = maps['plan']
+    parent, = maps['first_parent_witnesses']
+    binding = live_map.transaction(control, dict(
+        parent=plan['parent'],epoch=plan['child'],handle=plan['handle'],instant=plan['anchor'],
+        pid=bytes.fromhex(plan['wire'])[22:25][::-1].hex(),
+        edges=[dict(parent_sed=native_sed_map(bytes.fromhex(parent['new'])).hex())]))
+    phy, = install['rows']['PHY_OBSERVE']
+    sync = live_map.encode(int(binding['pid'],16), 0)
+    require([int(phy['sync'+str(i)]) for i in range(4)] == [sync & 65535,sync >> 16,0,0] and
+            plan['group'] == 80, 'T readback differs from child ID or interval')
+    tx = tx_pd_startup(uart)
+    require((tx['epoch'],tx['handle'],tx['samples'][0]['native']['parent']) ==
+            (plan['child'],plan['handle'],plan['parent']), 'T ownership differs from the installed plan')
+    cmd = methods(read('media-methods'))
+    require(start_reply(cmd,paths) and start_decisions(uart,cmd,paths)['complete'],
+            'no complete START')
+    fg,_ = endpoint_result(read('media'),cmd,local_audio(read('local-audio')),channel,paths)
+    completed = media_completions(read('media-completions'),paths,fg)
+    tail = member_tail(read('media-credit-tail'),completed,member)
+    handoff = decode_handoff(read('tx-handoff'),paths,fg,completed)
+    dispatch = decode_dispatch(read('tx-dispatch'),handoff)
+    t_rows = ws63(uart)
+    report = dict(binding=binding, start=True,
+                fangge=dict(endpoint=fg,member=member,group=group,paths=paths,completed=completed,tail=tail,
+                            loss=loss_tail(read('media-loss-tail'),completed,tail,fg),
+                            owners=fault_owners(read,paths,member),handoff=handoff,dispatch=dispatch),
+                ws63=t_rows, normal_release=opening['confirmed'], rf_samples=0,
+                ws63_retained={tag:cp.ws63_events(uart,tag) for tag in
+                    ('CHILD_SETUP_RETIRED','SERVICE_CHANNEL_FAULT_RETIRED','PARENT_AUTH_RETIRED')},
+                ws63_pools=_row(uart,'REARM_POOLS','parent tx_used rx_used credits native_rx txpd '
+                                      'buffers queued inflight completed irq','PCM'),
+                performance_eligible=False, business_pass=False)
+    return report, control, tx, plan, sync
+
+
+HOST_CANCEL_SEAL = '904b6ae07e95d693983b5612f782a29b10ca8872324a9083e7b9abc7ae30a58d'
+
+
+def cancel_inputs(root, g, t, uart, read):
+    """Bind both independent reset boundaries and all fixed post-run objects."""
+    import observe_3372 as peer
+    from observe_309 import HOST_CANCEL_TRIAL
+    from iob_control_evidence import require, sha
+    require(root == peer.ARTIFACTS/HOST_CANCEL_TRIAL and
+            sha((root/'SHA256SUMS').read_bytes()) == HOST_CANCEL_SEAL, 'unsealed cancellation trial')
+    subprocess.run(['sha256sum','--quiet','-c','SHA256SUMS'], cwd=root, check=True)
+    out = root/'observed-3372'
+    plan = (root/'plan.json').read_bytes()
+    boot = (out/'normal-restart.log').read_bytes()
+    gates = json.loads((out/'tcl-preflight.json').read_bytes())
+    armed = int((out/'armed').read_text())
+    marker = json.loads((root/'observe/announce-request.json').read_bytes())
+    peer.accept_marker(marker,armed,g['marker_seen_ns'])
+    require(not (root/'passive-transition').exists()
+            and not (root/'flash309').exists() and not (out/'live-map-go').exists()
+            and json.loads((root/'observe-exits.json').read_bytes()) == dict(ws63=0,fangge=0)
+            and gates['window']==root.name and gates['stage']=='before-init'
+            and gates['signed']==HOST_CANCEL_SIGNED and gates['flags']=='host-cancel-1'
+            and gates['plan_sha256']==sha(plan) and gates['armed_ns']==armed
+            and g['serial']==peer.PROBE and g['marker']==marker and marker['serial']==t['serial']=='23121309'
+            and g['boot_exit']==g['snapshot_exit']==0 and g['vendor_install_boot_sha256']==sha(boot)
+            and boot.splitlines().count(b'PEER_STAGE_OK=boot')==1
+            and boot.count(('serial='+peer.PROBE).encode())==1
+            and t['reset_boundary']['offset'] <= marker['uart_offset']
+            and uart.startswith(marker['text'].encode(),marker['uart_offset'])
+            and g['marker_seen_ns'] <= g['pmu_launch_ns'] < g['record_capture_ns'],
+            'unbound ordinary Host cancellation boot or UART')
+    proof = root/'flash3372'
+    release = peer.service_install(proof,peer.ARTIFACTS/'hi3372-terminal-host-cancel-20261213/shared/application.elf')
+    start = root/'hi3372-boot-records'
+    receipt = json.loads((start/'result.json').read_bytes())
+    require(release == peer.HOST_CANCEL_RELEASE and
+            peer.normal_boot(root/'first-boot',proof,release)==receipt['boot_rx'] and
+            receipt['signed']==HOST_CANCEL_SIGNED, 'missing cold installation or boot')
+    for folder, result in ((start,receipt),(out,g)):
+        peer._handoff_witnesses(folder,proof,result,release.layout,39)
+    require(not any(any((start/(key+'.bin')).read_bytes()) for key,_ in peer.records_for(release.layout)
+                    if key not in ('connection','services','acb-offset','discovery')),
+            'unretired prior media or group records on first boot')
+    report, control, tx, _, _ = paired_media(read, uart[t['reset_boundary']['offset']:])
+    return dict(window=root.name,manifest=HOST_CANCEL_SEAL,controller=control['controller'],
+                binding=report['binding'],start=report['start'],
+                terminal_loss=terminal_loss(report['fangge'],control['controller']),
+                normal_release=report['normal_release'], ws63_retained=report['ws63_retained'],
+                ws63_pools=report['ws63_pools'], tx_selection=tx, diagnostic_only=True, performance_eligible=False)
+
+
 def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_selection=False):
     root = Path(trial).resolve()
     plan = json.loads((root/'plan.json').read_text())
@@ -1132,7 +1324,7 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
         credits = media_completions(read('media-completions'),paths,fg)
         checks['member_credit'] = bool(credits and credits['balanced'])
         extra['media_completions'] = credits
-        if signed in (HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED):
+        if signed in (HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED):
             handoff = decode_handoff(read('tx-handoff'), paths, fg, credits)
             extra['tx_handoff'] = handoff
             checks['tx_handoff'] = bool(handoff and handoff['complete'])
@@ -1140,17 +1332,19 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
             # Supplemental evidence only. The original live credit verdict stands.
             extra['credit_tail'] = member_tail(read('media-credit-tail'), credits,
                                                native_member_record(read('native-member')))
-        if signed == HOST_DISPATCH_SIGNED:
+        if signed in (HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED):
             dispatch = decode_dispatch(read('tx-dispatch'), handoff)
             extra['tx_dispatch'] = dispatch
             checks['dispatch_observed'] = bool(dispatch and dispatch['comparable'] and not any(
                 dispatch[key] for key in ('sdk_before_host', 'host_before_hci', 'hci_without_return',
                                            'returned_without_a4')))
-        if signed in (HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED):
+        if signed in (HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED):
             extra['rx_lead'] = rx_lead(read('rx-lead'), fg)
             checks['source_order'] = bool(checks['same_member'] and checks['start_reply'] and
                                           checks['reverse_start'] and extra['rx_lead']['complete'])
             extra['loss_tail'] = loss_tail(read('media-loss-tail'), credits, extra['credit_tail'], fg)
+    if signed == HOST_CANCEL_SIGNED:
+        extra.update(cancel_inputs(root,g,t,uart,read))
     if signed in HOST_OWNER_IMAGES:
         extra['fault_owners'] = fault_owners(read, paths, native_member_record(read('native-member')))
     if plan.get('query_start_version')==1:

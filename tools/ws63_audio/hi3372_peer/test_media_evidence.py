@@ -1,7 +1,57 @@
+import copy
 import struct
 import unittest
 
 import media_evidence as m
+from observe_3372 import ARTIFACTS, HOST_CANCEL_TRIAL
+
+
+@unittest.skipUnless((ARTIFACTS/'hi3372-rx-reject-window-20261213/SHA256SUMS').is_file(),
+                     'requires the original rejection receipts')
+class TerminalLoss(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from rx_reject import review
+        cls.reject = review()['fangge']
+
+    def test_single_local_return_cannot_repair_the_prior_failure(self):
+        fg = copy.deepcopy(self.reject)
+        result = m.terminal_loss(fg, {})
+        self.assertEqual(result['disposition'], 'post_down_local_cancel')
+        self.assertEqual(result['local_psn'], 30)
+        self.assertTrue(result['a4_reconciled'])
+        self.assertFalse(result['fault_remove'])
+        self.assertFalse(fg['loss']['reconciled'])
+        self.assertFalse(fg['completed']['balanced'])
+        self.assertEqual(fg,self.reject)
+
+    def test_reject_incomplete_cancel_and_wrong_credit(self):
+        for section,key,value in [('dispatch','first_flags',3),('dispatch','down_at_return',0),
+                                  ('dispatch','first_psn',29),('dispatch','first_pending',1),
+                                  ('dispatch','host_calls',11),('handoff','late',[0])]:
+            fg = copy.deepcopy(self.reject)
+            fg[section][key] = value
+            with self.subTest(key=key):
+                self.assertEqual(m.terminal_loss(fg,{})['disposition'],'unknown')
+        for section,key,value in [('completed','raw_total',12),('loss','returned',8),('loss','first_bad',1)]:
+            fg = copy.deepcopy(self.reject)
+            fg[section][key] = value
+            with self.subTest(key=key):
+                self.assertFalse(m.terminal_loss(fg,{})['a4_reconciled'])
+
+    @unittest.skipUnless((ARTIFACTS/HOST_CANCEL_TRIAL/'SHA256SUMS').is_file(), 'needs paired ordinary boot')
+    def test_complete_a4_fault_does_not_exercise_terminal_drop(self):
+        v = m.review(ARTIFACTS/HOST_CANCEL_TRIAL)
+        q = v['terminal_loss']
+        self.assertEqual(q['disposition'],'not_exercised')
+        self.assertIsNone(q['local_psn'])
+        self.assertTrue(q['fault_remove'] and q['a4_reconciled'] and q['quarantine'])
+        self.assertTrue(v['controller']['fault_remove_receipts'])
+        self.assertFalse(v['normal_release'] or v['fangge_checks']['callbacks'] or v['ws63_checks']['callbacks'])
+        self.assertEqual(v['media_completions']['raw_total'],94)
+        self.assertEqual(v['ws63']['TX_LEDGER'][0]['returned'],99)
+        self.assertFalse(v['ws63_checks']['pools'])
+        self.assertEqual(v['ws63_pools']['credits'],2)
 
 
 class TxPdSelection(unittest.TestCase):

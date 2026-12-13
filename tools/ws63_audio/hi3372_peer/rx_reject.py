@@ -167,12 +167,7 @@ def correlate(edge, tx, instant, period, sync):
 
 def review():
     """Reopen the immutable failure. This decoder never admits another trial."""
-    import compare_native_parent as cp
-    import compare_services as services
-    import compare_source_identity as source
-    import live_map
     import media_evidence as media
-    from map_replay import native_sed_map
 
     require(sha((TRIAL/'SHA256SUMS').read_bytes()) == SEALED, 'wrong rejection window')
     subprocess.run(['sha256sum','--quiet','-c','SHA256SUMS'], cwd=TRIAL, check=True)
@@ -195,74 +190,10 @@ def review():
     g._handoff_witnesses(out, PROOF, obs, g.HOST_DISPATCH_LAYOUT, 39)
     edge = decode_branch((out/'rejection.log').read_text())
     uart = data[offset:]
-    link = services.forward(services.decode_services(read('services')), services.decode(read('connection')),
-                            expected_address=services.FANGGE_ADDRESS_ISOLATED_309)
-    station = services.reverse(uart)
-    identity = source.control_identity(read('control'), read('ap-read'), g.source_record(read('source-identity')))
-    group = g.native_group_record(read('native-group'))
-    controller = g.native_controller_record(read('native-controller'))
-    member = g.native_member_record(read('native-member'))
-    paths = g.host_path_record(read('host-paths'), guarded=True)
-    channel = g.native_open_record(read('native-open'))
-    allocation = (group['set'],group['group'],controller['member_handle'])
-    opening = cp.inspect_open(uart, link, channel, member, allocation, query_media=True)
-    ingress = cp.inspect_vendor_open_ingress(uart, station, opening, expected_version='2')
-    context = cp.inspect_vendor_context(uart, ingress)
-    radio = cp.inspect_vendor_radio(uart, ingress, context, require_crc=True)
-    hci = g.native_member_hci_record(read('native-member-hci'))
-    same = all(paths[k] == member[k] for k in ('generation','connection','set','label','handle'))
-    opening.update(vendor_ingress=ingress, vendor_context=context, vendor_radio=radio,
-                   host_paths=dict(paths,same_member=same and allocation == (
-                       paths['set'],paths['group_handle'],paths['handle'])),
-                   member_hci=hci, label_before_create=cp.labels_before_create(hci))
-    install = cp.inspect_vendor_install(uart, opening, guarded=True)
-    opening['vendor_install'] = install
-    # Protected at OPEN. Do not substitute this for a clean parent teardown.
-    auth, = cp.ws63_events(uart,'QUERY_NATIVE_AUTH_READY')
-    protected = (link['linked'] and station['link_connected'] == 1 and ingress['complete'] and
-                 auth['auth_seen'] == auth['sealed'] == '1' and auth['protection'] == '3840')
-    control = dict(open=opening, control_identity=identity, protected=protected,
-                   controller=cp.inspect_controller(link,group,controller,bandwidth=1),
-                   b2_queue=cp.inspect_b2_queue(uart,ingress,context))
-    # Use the first binding only. Full retirement replay retains its stricter fault scope.
-    maps = live_map.board(uart, dict(service_channel_map_binding_version=1,vendor_child_map_version=1,
-                                     service_channel_first_parent_version=1,vendor_b2_map_version=1))
-    require(all(maps['checks'][k] for k in ('same_installation','native_readback','first_map_binding',
-                'first_parent_witness','vendor_child_map','vendor_b2_map','reservation_identity')),
-            'unverified T first map')
-    plan = maps['plan']
-    parent, = maps['first_parent_witnesses']
-    binding = live_map.transaction(control, dict(
-        parent=plan['parent'],epoch=plan['child'],handle=plan['handle'],instant=plan['anchor'],
-        pid=bytes.fromhex(plan['wire'])[22:25][::-1].hex(),
-        edges=[dict(parent_sed=native_sed_map(bytes.fromhex(parent['new'])).hex())]))
-    phy, = install['rows']['PHY_OBSERVE']
-    sync = live_map.encode(int(binding['pid'],16), 0)
-    require([int(phy['sync'+str(i)]) for i in range(4)] == [sync & 65535,sync >> 16,0,0] and
-            plan['group'] == 80, 'T readback differs from child ID or interval')
-    tx = media.tx_pd_startup(uart)
-    require((tx['epoch'],tx['handle'],tx['samples'][0]['native']['parent']) ==
-            (plan['child'],plan['handle'],plan['parent']), 'T ownership differs from the installed plan')
+    report, _, tx, plan, sync = media.paired_media(read, uart)
     match = correlate(edge,tx,plan['anchor'],plan['group'],sync)
-    cmd = media.methods(read('media-methods'))
-    require(media.start_reply(cmd,paths) and media.start_decisions(uart,cmd,paths)['complete'],
-            'no complete START')
-    fg,_ = media.endpoint_result(read('media'),cmd,media.local_audio(read('local-audio')),channel,paths)
-    completed = media.media_completions(read('media-completions'),paths,fg)
-    tail = media.member_tail(read('media-credit-tail'),completed,member)
-    handoff = media.decode_handoff(read('tx-handoff'),paths,fg,completed)
-    dispatch = media.decode_dispatch(read('tx-dispatch'),handoff)
-    t_rows = media.ws63(uart)
-    return dict(window=TRIAL.name, manifest=SEALED, binding=binding, start=True, event=match,
-                fangge=dict(endpoint=fg,member=member,group=group,paths=paths,completed=completed,tail=tail,
-                            loss=media.loss_tail(read('media-loss-tail'),completed,tail,fg),
-                            owners=media.fault_owners(read,paths,member),handoff=handoff,dispatch=dispatch),
-                ws63=t_rows, normal_release=opening['confirmed'], rf_samples=0,
-                ws63_retained={tag:cp.ws63_events(uart,tag) for tag in
-                    ('CHILD_SETUP_RETIRED','SERVICE_CHANNEL_FAULT_RETIRED','PARENT_AUTH_RETIRED')},
-                ws63_pools=media._row(uart,'REARM_POOLS','parent tx_used rx_used credits native_rx txpd '
-                                      'buffers queued inflight completed irq','PCM'),
-                performance_eligible=False, business_pass=False)
+    return dict(window=TRIAL.name, manifest=SEALED, binding=report.pop("binding"),
+                start=report.pop("start"), event=match, **report)
 
 
 if __name__=='__main__':
