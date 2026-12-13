@@ -623,6 +623,12 @@ bool hi3372_local_fault_quiet_locked(uint32_t gen,uint16_t conn,uint16_t member,
     return true;
 }
 
+bool hi3372_local_fault_tx_matches_locked(const hi3372_local_tx_mask *bits)
+{
+    _Static_assert(sizeof(stats.tx)==sizeof(*bits),"source/dispatch PSN width");
+    return bits && !memcmp(bits,stats.tx,sizeof(*bits));
+}
+
 bool hi3372_local_quiet(uint32_t gen,uint16_t conn)
 {
     if(stats.linked && (gen!=stats.generation || conn!=stats.conn || !stats.stopped))return false;

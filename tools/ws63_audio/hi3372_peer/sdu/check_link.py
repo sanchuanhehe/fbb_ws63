@@ -94,8 +94,32 @@ def dispatch_registration(asm, wrapper, real, symbols, handler):
                 original=hex(symbols[real]))
 
 
+def checked_owner_route(read, symbols):
+    """Follow the particular parent_locked tail call. Thunk names are not unique."""
+    owner = 'hi3372_control_authorized_locked'
+    asm = read('llvm-objdump','-d','--disassemble-symbols=parent_locked')
+    sites = re.findall(r'^([a-f0-9]+):.*\bjal\s+zero, 0x([a-f0-9]+) <((?:'+THUNK+')?'+owner+')>$',asm,re.M)
+    if len(sites)!=1:
+        raise ValueError('unbound parent authorization')
+    site,dest,name = sites[0]
+    address = int(dest,16)
+    route = dict(site=site,call=name,target=symbols[owner])
+    if name == owner:
+        if address != symbols[owner]:
+            raise ValueError('wrong direct authorization address')
+    else:
+        stub = read('llvm-objdump','-d',f'--start-address={address}',f'--stop-address={address+4}')
+        if not re.search(r'^'+dest+r':.*\bjal\s+zero, '+hex(symbols[owner])+r' <'+owner+'>$',
+                         stub,re.M):
+            raise ValueError('wrong parent authorization thunk')
+        route['thunk'] = address
+    return route
+
+
 def check(elf, tools, paths=False, media=False, start_response=False, native_media=False, first_tx=False,
-          fault_group=False, tx_handoff=False, tx_dispatch=False):
+          fault_group=False, tx_handoff=False, tx_dispatch=False, retire_host_drop=False):
+    if retire_host_drop and not (fault_group and tx_dispatch):
+        raise ValueError('Host cancellation requires both dispatch and fault ownership checks')
     if tx_dispatch and not tx_handoff:
         raise ValueError("TX dispatch requires the A4 handoff ledger")
     if tx_handoff and not first_tx:
@@ -195,9 +219,8 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                     edges[send] += ("hi3372_control_authorized_locked",)
                 if tx_handoff:
                     expected_records.append(("hi3372_tx_handoff",240))
-                    # This link reaches the same authorization gate directly from
-                    # parent_locked. The transport observer still uses its thunk.
-                    edges["parent_locked"] = ("hi3372_control_authorized_locked",)
+                    result['parent_route'] = checked_owner_route(read,symbols)
+                    edges["parent_locked"] = (result['parent_route']['call'],)
                     edges[send] += ("handoff_owner_locked",)
                     edges["handoff_owner_locked"] = ("hi3372_peer_media_live_locked",
                         "__RISCV_TRANSFERThunk_hi3372_control_authorized_locked")
@@ -208,6 +231,22 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                 if tx_dispatch:
                     expected_records.append(("hi3372_tx_dispatch",216))
                     result['host_return'] = return_path(read,symbols)
+                    if retire_host_drop:
+                        # In this link both branches call the shared credit checker.
+                        retire = 'hi3372_peer_iso_group_retire'
+                        terminal = 'terminal_host_cancel_locked'
+                        settled = 'lost_credit_settled_locked'
+                        edges[retire] = tuple(settled if k=='gle_tx_icb_data_num_get' else k
+                                              for k in edges[retire]) + (terminal,)
+                        edges[settled] = ('gle_tx_icb_data_num_get',)
+                        edges[terminal] = ('hi3372_local_fault_tx_matches_locked',)
+                        asm = read('llvm-objdump','-d','--disassemble-symbols='+retire)
+                        order = re.findall(r'\bjal\s+ra, 0x([a-f0-9]+) <('+terminal+'|'+settled+
+                                           r'|sle_iso_remove_group)>',asm)
+                        if ([name for _,name in order] != [terminal,settled,'sle_iso_remove_group',terminal]
+                                or any(int(pc,16)!=symbols[name] for pc,name in order)):
+                            raise ValueError('unbound pre/post cancellation or Controller retirement')
+                        result['fault_retirement'] = order
                     result["tx_registrations"] = []
                     for producer,real in (("sapi_gle_iso_send_data","gle_iso_send_data_handle"),
                                           ("gle_hci_imb_data_send","gle_hci_internal_imb_data_send")):
@@ -244,9 +283,10 @@ if __name__ == "__main__":
     parser.add_argument("--first-tx", action="store_true", help="require the first native ICB TX record and owner guard")
     parser.add_argument("--tx-handoff", action="store_true", help="check the single A4 transport and PSN ledger")
     parser.add_argument("--tx-dispatch", action="store_true", help="verify both pre-A4 FSM callbacks")
+    parser.add_argument("--retire-host-drop", action="store_true", help="check local cancellation owner and credit fence")
     parser.add_argument("--fault-group", action="store_true", help="require the fault retirement owner and guard calls")
     parser.add_argument("--start-response", action="store_true", help="also require the SSF START response path")
     args = parser.parse_args()
     print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response,
                            args.native_media, args.first_tx, args.fault_group, args.tx_handoff,
-                           args.tx_dispatch), indent=2))
+                           args.tx_dispatch, args.retire_host_drop), indent=2))

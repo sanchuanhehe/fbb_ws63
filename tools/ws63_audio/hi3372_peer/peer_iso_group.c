@@ -2540,6 +2540,42 @@ static bool lost_credit_settled_locked(uint32_t accepted,uint32_t initial)
            d->credit==initial-late && b->credit==initial-k && a->credit==initial;
 }
 
+#ifdef HI3372_RETIRE_HOST_DROP
+#ifndef HI3372_TRACE_TX_DISPATCH
+#error "Local cancellation requires the two pinned Host dispatch callbacks"
+#endif
+/* demo_bmic_rx only. The pre-sign check pins the unconditional local free
+ * on return from the OEM HCI consumer. The SDK return alone does not
+ * release an A4 loan. Require the exact source set and one terminal PSN
+ * still outside A4 after DOWN, with no other missing or ambiguous owners. */
+static bool terminal_host_cancel_locked(uint32_t accepted,uint32_t initial)
+{
+    const typeof(dispatch) *d=&dispatch;
+    const typeof(handoff) *a=&handoff;
+    if(accepted<2 || accepted>TX_PROBE_FRAMES || !initial || !dispatch_current() ||
+       d->missed!=1 || d->first_psn>=TX_PROBE_FRAMES || d->down_at_return!=1 ||
+       d->first_flags!=(ROUTE_GROUP|ROUTE_HANDLE|ROUTE_DOWN) ||
+       d->first_state || d->first_pending || d->first_credit!=initial ||
+       d->host_calls!=accepted || d->hci_calls!=accepted || d->irq || d->overflow ||
+       d->malformed || d->foreign || d->duplicates || d->conflict ||
+       a->generation!=d->generation || a->conn!=d->conn || a->set!=d->set || a->slot!=d->slot ||
+       a->member!=d->member || a->group_handle!=d->group_handle ||
+       a->seen!=accepted-1 || a->entered_count!=a->seen || a->returned_count!=a->seen ||
+       a->first_error_rc || a->late_count || a->foreign || a->malformed || a->duplicates ||
+       a->irq || a->overflow || a->conflict || !hi3372_local_fault_tx_matches_locked(&d->host))
+        return false;
+    uint32_t last=d->first_psn/32, bit=1u<<(d->first_psn%32), count=0;
+    for(unsigned i=0;i<TX_PROBE_WORDS;++i) {
+        uint32_t host=d->host[i], sent=a->entered[i], missing=i==last?bit:0;
+        if(host!=d->hci[i] || host!=d->returned[i] || (host^sent)!=missing ||
+           (sent&missing) || sent!=a->ok[i] || a->error[i] || a->late[i] ||
+           (i>last && host) || (i==last && (host&~(bit|(bit-1u)))))return false;
+        for(uint32_t word=host;word;word&=word-1)++count;
+    }
+    return count==accepted;
+}
+#endif
+
 /* This attempt belongs only to the original AS task, after both callbacks
  * for the loss. Missing evidence leaves every remaining owner quarantined. */
 static bool lost_group_quiet_locked(uint32_t generation,uint16_t conn)
@@ -2558,6 +2594,13 @@ static bool lost_group_quiet_locked(uint32_t generation,uint16_t conn)
        hi3372_control_authorized_locked(generation,conn) ||
        !hi3372_configure_fault_closed_locked(generation,conn) ||
        !hi3372_local_fault_quiet_locked(generation,conn,paths.handle,&accepted,&initial))return false;
+#ifdef HI3372_RETIRE_HOST_DROP
+    if(dispatch.missed) {
+        if(!terminal_host_cancel_locked(accepted,initial))return false;
+        /* Count actual A4 calls. Never manufacture an event or return credit here. */
+        return lost_credit_settled_locked(handoff.entered_count,initial);
+    }
+#endif
     return lost_credit_settled_locked(accepted,initial);
 }
 
@@ -2592,6 +2635,9 @@ bool hi3372_peer_iso_group_retire(uint32_t generation, uint16_t conn)
 #ifdef HI3372_NATIVE_MEDIA
     const bool loss=outstanding && programmed && lost_group_quiet_locked(generation,conn);
     const uint32_t events=media_completions.member_events;
+#ifdef HI3372_RETIRE_HOST_DROP
+    const uint32_t misses=dispatch.missed,host_calls=dispatch.host_calls,first_credit=dispatch.first_credit;
+#endif
     if(outstanding && !loss) { osal_irq_restore(irq);return false; }
 #else
     if(outstanding) { osal_irq_restore(irq);return false; }
@@ -2620,6 +2666,10 @@ bool hi3372_peer_iso_group_retire(uint32_t generation, uint16_t conn)
             bool unchanged=events==media_completions.member_events && !media_credit_invalidated &&
                            !credit_tail.conflict && !paths.conflicts && !member_receipt.foreign &&
                            member_receipt.up==1 && member_receipt.down==1;
+#ifdef HI3372_RETIRE_HOST_DROP
+            unchanged=unchanged && misses==dispatch.missed && host_calls==dispatch.host_calls &&
+                      (!misses || terminal_host_cancel_locked(host_calls,first_credit));
+#endif
             record.phase=retired && unchanged && lost_group_receipts(set)?GROUP_REMOVED_AFTER_LOSS:GROUP_FAULT;
             osal_irq_restore(irq);
             return false;

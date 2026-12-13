@@ -475,6 +475,14 @@ static bool fault_closed,fault_quiet;
 static unsigned loss_removes;
 static const char *loss_mode;
 static const char *series_case;
+#ifdef HI3372_TRACE_TX_DISPATCH
+static uint32_t terminal_source[TX_PROBE_WORDS];
+static bool terminal_case;
+bool hi3372_local_fault_tx_matches_locked(const hi3372_local_tx_mask *bits)
+{
+    return terminal_case && bits && !memcmp(terminal_source,bits,sizeof(terminal_source));
+}
+#endif
 bool hi3372_configure_fault_closed_locked(uint32_t gen,uint16_t conn)
 { return fault_closed && gen==7 && conn==1; }
 bool hi3372_local_fault_quiet_locked(uint32_t gen,uint16_t conn,uint16_t member,
@@ -482,6 +490,9 @@ bool hi3372_local_fault_quiet_locked(uint32_t gen,uint16_t conn,uint16_t member,
 {
     if(!fault_quiet || gen!=7 || conn!=1 || member!=0x105)return false;
     *accepted=series_case?13:3;
+#ifdef HI3372_TRACE_TX_DISPATCH
+    if(terminal_case)*accepted=12;
+#endif
     *initial_credit=16;
     return true;
 }
@@ -950,8 +961,66 @@ static void visit_tx(uint16_t psn,unsigned fault)
     __wrap_gle_iso_send_data_handle(node,expected_event,d);
 }
 
+/* Recreate the RX_REJECT ordering using real AS owner checks and HCI
+ * wrappers. Controller completions and the SDK's message free are fixtures. */
+static void exercise_terminal(void)
+{
+    const uint16_t handle=paths.handle;
+    terminal_case=true;
+    loss_mode="terminal";
+    terminal_source[0]=0x3ffu|(3u<<29);
+    authorized=dispatch_send=true;
+    icb_credit=16;
+    for(unsigned i=0;i<10;++i)visit_tx(i,0);
+    visit_tx(29,0);
+    node[6]=11;
+    icb_credit=5;
+    completed_event(handle,4,7,APPLY_COUNT);
+    clear_then_down();
+    authorized=dispatch_send=false;
+    for(unsigned i=0;i<7;++i)completed_event(handle,1,7,APPLY_COUNT);
+    assert(icb_credit==16 && !node[6] && lost_tail.checked==7 && lost_tail.returned==7);
+    assert(hi3372_peer_media_cancel_lost_locked(7,1,true));
+    fault_closed=fault_quiet=true;
+    assert(!lost_group_quiet_locked(7,1) && !loss_removes);
+    visit_tx(30,0);
+    assert(dispatch.missed==1 && dispatch.first_psn==30 && handoff.seen==11);
+    assert(!lost_credit_settled_locked(12,16) && lost_credit_settled_locked(11,16));
+#ifdef HI3372_RETIRE_HOST_DROP
+    assert(lost_group_quiet_locked(7,1));
+    uint32_t *required[]={&terminal_source[0],&dispatch.host[0],&dispatch.hci[0],&dispatch.returned[0],
+        &dispatch.missed,&dispatch.first_psn,&dispatch.first_flags,&dispatch.down_at_return,
+        &dispatch.first_pending,&dispatch.first_credit,&dispatch.first_state,&dispatch.overflow,
+        &dispatch.duplicates,&dispatch.irq,&dispatch.foreign,&dispatch.conflict,&dispatch.malformed,
+        &dispatch.generation,&dispatch.host_calls,&dispatch.hci_calls,&handoff.entered[0],
+        &handoff.ok[0],&handoff.error[0],&handoff.late[0],&handoff.first_error_rc,
+        &handoff.returned_count,&handoff.overflow,&handoff.member,&media_completions.raw_total,
+        &credit_tail.after.credit,&credit_tail.down.pending,&lost_tail.checked,&lost_tail.first_bad};
+    for(unsigned i=0;i<sizeof(required)/sizeof(*required);++i) {
+        *required[i]^=1;
+        assert(!hi3372_peer_iso_group_retire(7,1) && !loss_removes && live);
+        *required[i]^=1;
+    }
+    /* Same totals, but the missing frame is not the final PSN. */
+    dispatch.first_psn=29;
+    handoff.entered[0]=handoff.ok[0]=terminal_source[0]^(1u<<29);
+    assert(!lost_group_quiet_locked(7,1));
+    dispatch.first_psn=30;
+    handoff.entered[0]=handoff.ok[0]=terminal_source[0]^(1u<<30);
+    assert(lost_group_quiet_locked(7,1));
+    assert(!hi3372_peer_iso_group_retire(7,1) && loss_removes==1 && !live);
+    assert(record.phase==GROUP_REMOVED_AFTER_LOSS && !host_retires && !paths.retired);
+    assert(!hi3372_peer_iso_group_retire(7,1) && loss_removes==1);
+#else
+    assert(!hi3372_peer_iso_group_retire(7,1) && !loss_removes && live && record.phase==GROUP_PROGRAMMED);
+#endif
+    assert(media_completions.raw_total==11 && media_completions.applied==4 &&
+           media_completions.conflict==7 && icb_credit==16 && !member_receipt.host_clear);
+}
+
 static void exercise_dispatch(void)
 {
+    if(!strcmp(dispatch_case,"terminal")) { exercise_terminal();return; }
     assert(dispatch.generation==7 && dispatch.member==paths.handle);
     authorized=true;
     icb_credit=16;

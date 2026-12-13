@@ -304,6 +304,14 @@ static void exercise_fault_quiet(void)
         check_fault_quiet(false);
         stats.source_end=end;
         check_fault_quiet(true);
+        uint32_t copy[WORDS];
+        memcpy(copy,stats.tx,sizeof(copy));
+        unsigned lock=osal_irq_lock();
+        assert(hi3372_local_fault_tx_matches_locked(&copy));
+        assert(!hi3372_local_fault_tx_matches_locked(NULL));
+        copy[WORDS-1]^=1;
+        assert(!hi3372_local_fault_tx_matches_locked(&copy));
+        osal_irq_restore(lock);
         assert(hi3372_pcm_sdu_idle(9) && !stats.stopped && !stats.retired && !proof.retired);
     }
     auth_ok=saved_auth;

@@ -7004,3 +7004,41 @@ TX_DISPATCH 的 ELF `2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b3
 目标均被拒绝。451 项、75 项及 Tcl 通过。没有重新构建、操作板或采样。
 `artifacts/ws63-audio/hi3372-host-return-20261213/` 的 SHA256SUMS 摘要为
 `365a8cfd5fdbdcc8bcc21beb1e1f0eec1d35bff3338c930998e43d237bec1013`。
+
+### 2026-12-13 单笔本地取消的故障清退候选
+
+**实现与约束。** 以 db3ea55bd 的 Host 消费者复核为基础。新增显式构建参数
+`--retire-host-drop`，不改变历史版本。peer_local_audio.c 在 AS 任务停止产生
+且借用归还后核对原 SDK 受理位图。peer_iso_group.c 在同一 IRQ 锁、同一个父连接、
+组及成员上比较两级分派、HCI 返回、A4 调用及 A4 返回。仅容许最高 PSN 一笔
+发生在 DOWN 后、状态 0、连接已撤、pending 0、额度完整的本地返回。之前下交
+必须非空且全部命令返回成功，不允许跨代、重复、位图冲突、迟交 A4、缺完成
+或额度不足。只有真实 A4 数量进入原有完成、DOWN 后逐次归还及余额复核。
+没有改动 SDK、对外完成值、credit 或回调。删除请求前后都复核，故障路径
+仍返回失败。完整 0x2804 和 Host 移除见证才允许标记故障删组，禁止复用原路径。
+
+**主机验证。** Clang ASan/UBSan 运行真实 C 包装器和清退代码，SDK 分派、释放、
+完成和移除用夹具。按 RX_REJECT 的 PSN 0…9、29、30 和 4+7 归还次序重放。
+对照维持 phase 7，候选仅发一次删除，原分派及 A4 两份导出内容逐字节不变。
+缺任一关键证据拒绝移除。paths.log、control.log、regression.log 已保存，
+452 项 Python、配套 75 项及 Tcl 通过。
+
+**SDK。** 首次 build.stdout 记录签名前核验失败。inspect/link-rejected/
+保存同因重现的未签名 ELF，parent_locked 经具体跳板调用鉴权，共用额度复核
+未内联。新版检查追到真实目的地址并验证移除前后的调用，错目的及重复样本均
+拒绝。candidate 和 compact 的签名映像超出原窗口 80 B 和 96 B，均未部署。
+复用同一受锁的 owner 静止复核后，shared 的签名应用长 1204208 B，
+[0x2d000,0x153000) 内最后 16 B 与原备份一致，无需扩区。SHA-256 如下。
+
+| 对象 | 摘要 |
+|---|---|
+| shared/application.elf | `57b6eba65f86a6313983c77bf7d274702d05a69c167899e070bc3a64a1e901c7` |
+| shared/application_signed.bin | `75a094b20e90df48d1933c166d14ba192cb5aaccb4962943eff7264508e4c9a3` |
+| 预期应用区 | `b2730bf47636878380b5696c2eccd8399d8b1a5d717be7c1715e1656739c9278` |
+| shared/dispatch-link.json | `130e4bd783fbde963738601e76dd001dce0b6d178f04e8b8e2ab0e840f85a7ca` |
+
+证据包 `artifacts/ws63-audio/hi3372-terminal-host-cancel-20261213/`，
+SHA256SUMS 摘要 `193bfaede4b4481eacad9e2b4ebceeb2b426601e5f08f9a303739cc3690e4926`。
+复现见工具 README，执行 shared.sh 时需使用新输出目录。此节点没有烧录、
+设备复位、媒体轮次或 IQ。RX_REJECT 原 FAIL 仍在。未验证实际故障删除，
+也没有处理非空原生错误。

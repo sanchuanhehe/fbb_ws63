@@ -25,6 +25,12 @@ done
 "${CC:-clang}" "${common[@]}" -DHI3372_NATIVE_HOST_SDU -DHI3372_PEER_CONTROL -DHI3372_NATIVE_MEDIA \
     -DHI3372_TRACE_TX_DISPATCH "$p/sdu/pcm_path.c" -o "$out/first-tx"
 export PYTHONPATH="tools/ws63_audio:$p${PYTHONPATH:+:$PYTHONPATH}"
+"$out/first-tx" dispatch-terminal >"$out/terminal-quarantine.bin"
+"${CC:-clang}" "${common[@]}" -DHI3372_NATIVE_HOST_SDU -DHI3372_PEER_CONTROL -DHI3372_NATIVE_MEDIA \
+    -DHI3372_TRACE_TX_DISPATCH -DHI3372_RETIRE_HOST_DROP "$p/sdu/pcm_path.c" -o "$out/host-drop"
+"$out/host-drop" dispatch-terminal >"$out/terminal-accounted.bin"
+cmp "$out/terminal-quarantine.bin" "$out/terminal-accounted.bin"
+echo "Verified single Host cancellation, unchanged dispatch and A4 receipts"
 for scenario in full unobserved no-hci no-credit down linked invalid; do
     "$out/first-tx" "dispatch-$scenario" > "$out/dispatch-$scenario.bin"
     python3 -B - "$out/dispatch-$scenario.bin" "$scenario" <<'PY' > "$out/dispatch-$scenario.json"

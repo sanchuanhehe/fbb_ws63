@@ -8,10 +8,33 @@ from observe_309 import HOST_DISPATCH_ELF
 from observe_3372 import ARTIFACTS
 from media_evidence import media_completions
 from tx_handoff import decode_dispatch, decode_handoff, source_tail
-from sdu.check_link import dispatch_registration, return_path
+from sdu.check_link import checked_owner_route, dispatch_registration, return_path
 
 
 BASELINE = ARTIFACTS/'hi3372-icb-lifecycle-20261213/sdk/application.elf'
+
+
+class AuthorizationRoute(unittest.TestCase):
+    def test_direct_or_exact_tail_only(self):
+        owner = 'hi3372_control_authorized_locked'
+        symbols = {owner:0x70060394}
+        direct = f'7005ed70: aa bb jal zero, 0x70060394 <{owner}>'
+        entry = f'7005ed70: 55 bd jal zero, 0x7005ec24 <__RISCV_TRANSFERThunk_{owner}>'
+        stub = f'7005ec24: 6f 10 00 77 jal zero, 0x70060394 <{owner}>'
+        def check(text,code):
+            def read(*args):
+                if args[-1]=='--disassemble-symbols=parent_locked':
+                    return text
+                self.assertEqual(args[-2:],('--start-address=1879436324','--stop-address=1879436328'))
+                return code
+            return checked_owner_route(read,symbols)
+        self.assertNotIn('thunk',check(direct,''))
+        self.assertEqual(check(entry,stub)['thunk'],0x7005ec24)
+        for call,body in ((direct.replace('394','392'),''),(entry+chr(10)+direct,stub),
+                          (entry,stub.replace('ec24','e050')),(entry,stub.replace('394','392')),
+                          (entry,stub.replace('zero','ra')),(entry,'')):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                check(call,body)
 
 
 @unittest.skipUnless(BASELINE.is_file() and (HI3372_TOOLS/'llvm-objdump').is_file(),

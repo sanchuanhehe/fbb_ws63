@@ -32,7 +32,10 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
           stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
           observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
-          local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False):
+          local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
+          retire_host_drop=False):
+    if retire_host_drop and not tx_dispatch:
+        raise ValueError("terminal Host cancellation requires both TX dispatch observers")
     if tx_dispatch and not rx_lead:
         raise ValueError("TX dispatch observation is scoped to the authenticated RX_LEAD profile")
     if rx_lead and not native_media:
@@ -296,7 +299,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                     src.write_text("#define HI3372_NATIVE_MEDIA 1\n" + lead + src.read_text())
                 if tx_dispatch:
                     add_at(main / "peer_iso_group.c", "#define HI3372_NATIVE_MEDIA 1",
-                           "#define HI3372_NATIVE_MEDIA 1\n#define HI3372_TRACE_TX_DISPATCH 1")
+                           "#define HI3372_NATIVE_MEDIA 1\n#define HI3372_TRACE_TX_DISPATCH 1" +
+                           ("\n#define HI3372_RETIRE_HOST_DROP 1" if retire_host_drop else ""))
                     flags.extend(("-Wl,--wrap=gle_iso_send_data_handle",
                                   "-Wl,--wrap=gle_hci_internal_imb_data_send"))
             else:
@@ -311,7 +315,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  native_incoming_control, local_feature_control, standard_fixed_group, target_309_address,
                  stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
                  observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
-                 peer_control, native_media, rx_lead, tx_dispatch)
+                 peer_control, native_media, rx_lead, tx_dispatch, retire_host_drop)
 
 
 def compile_in(main):
@@ -347,7 +351,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
              stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
              observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
-             local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False):
+             local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
+             retire_host_drop=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -357,10 +362,20 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         # The local ownership boundary depends on the linked OEM consumer,
         # not on a symbol name or a pending-credit sample alone.
         llvm = stage / "tools/bin/compiler/bisheng_25_09_1/BiSheng-llvm-15.0.4-riscv-x86-linux-25.09.1/bin"
-        with (output / "dispatch-link.json").open("w") as link:
-            subprocess.run([sys.executable, str(HERE / "sdu/check_link.py"), str(built / "application.elf"),
-                            str(llvm), "--native-media", "--first-tx", "--fault-group",
-                            "--tx-handoff", "--tx-dispatch"],stdout=link,check=True)
+        try:
+            with (output / "dispatch-link.json").open("w") as link:
+                subprocess.run([sys.executable, str(HERE / "sdu/check_link.py"), str(built / "application.elf"),
+                                str(llvm), "--native-media", "--first-tx", "--fault-group",
+                                "--tx-handoff", "--tx-dispatch"] + (["--retire-host-drop"] if retire_host_drop else []),
+                               stdout=link,check=True)
+        except subprocess.CalledProcessError:
+            # The temporary SDK disappears on exit. Preserve the rejected
+            # linked input without publishing a flashable release.
+            rejected = output / "link-rejected"
+            rejected.mkdir()
+            for name in ("application.elf","application.map"):
+                shutil.copyfile(built / name,rejected / name)
+            raise
     cfg = stage / "build/config/target_config/socmn2/sign_cfg"
     with (output / "sign.log").open("w") as log:
         subprocess.run([sys.executable, str(cfg / "change_sign_cfg.py"), "-base",
@@ -512,6 +527,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
             if tx_dispatch:
                 manifest["tx_dispatch"] = {"version": 1, "bytes": 216, "diagnostic_only": True,
                                            "link_sha256": sha(output / "dispatch-link.json")}
+                if retire_host_drop:
+                    manifest["terminal_host_cancel"] = {"version": 1, "maximum": 1,
+                                                        "fault_removal_only": True}
         manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
             "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:
@@ -605,6 +623,8 @@ if __name__ == "__main__":
                    help="diagnostic only: after dual START serve RX for 400 ms before local generation")
     p.add_argument("--tx-dispatch", action="store_true",
                    help="RX_LEAD only: track Host and HCI FSM execution before the A4 handoff")
+    p.add_argument("--retire-host-drop", action="store_true",
+                   help="TX_DISPATCH only: account for one proven terminal local cancellation after DOWN")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
@@ -613,4 +633,5 @@ if __name__ == "__main__":
           a.native_standard_create_control, a.native_incoming_open_control, a.local_feature_control,
           a.standard_fixed_controller_group, a.target_309_address, a.stock_acb_offset, a.stock_acb_offset_phase_control,
           a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness,
-          a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media, a.rx_lead, a.tx_dispatch)
+          a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media, a.rx_lead,
+          a.tx_dispatch, a.retire_host_drop)

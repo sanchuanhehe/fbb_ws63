@@ -2167,3 +2167,26 @@ observe_309.py 复位 309 后的在线广播标记，复位方格并临时使用
 不写 Flash，不采 IQ。只记录首个非 bit0 错误或超时，读取期间蓝牙核暂停。
 rejection.log 保存成员、描述符、事件和读耗时，另存 30 秒 UART、恢复标记及
 退场数据。恢复不明时不自动再次操作。不得用于性能、延迟或正常释放判定。
+
+### 单笔 DOWN 后的本地取消
+
+`--retire-host-drop` 只用于具备 `--tx-dispatch` 的固定 300 帧方格 G 诊断构建。
+在前述 SDK、BiSheng、Python、Clang 环境下，以下构建和测试只写本地文件。
+输出含 ELF、签名应用、清单、dispatch-link.json、测试日志和回执。不会烧录或复位。
+
+```sh
+set -eu
+p=tools/ws63_audio/hi3372_peer
+out=$(mktemp -d artifacts/ws63-audio/terminal-cancel-XXXXXXXX)
+bash "$p/check_host_paths.sh" "$out/paths" > "$out/paths.log"
+bash "$p/check_peer_control.sh" "$out/control" > "$out/control.log"
+python3 -B "$p/build.py" ../hi3372/headset "$out/sdk" -j8 \
+  --native-label-control --target-309-address 026300000309 --stock-acb-offset \
+  --stock-acb-offset-phase-control --stock-peer-schedule-control --stock-peer-gfsk-2m \
+  --host-sdu --peer-control --native-media --rx-lead --tx-dispatch --retire-host-drop
+```
+
+仅当 SDK、两级分派和 A4 全量位图精确闭合，唯一末帧在 DOWN 后本地返回，
+所有 A4 已真实退休且其余所有者静止时，允许发起一次故障删组。原有二进制
+回执布局、完成计数和错误保持。观察到删组回执也不能恢复旧会话或判正常 STOP。
+ELF 的独立检查在 sdu/README.md 的检查命令末尾增加 `--retire-host-drop`。
