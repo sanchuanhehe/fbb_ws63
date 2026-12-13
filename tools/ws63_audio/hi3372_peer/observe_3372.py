@@ -25,7 +25,7 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          check_tx_pd_plan, TX_PD_WINDOWS, B2_MAP_TRIAL, check_b2_map_plan, B2_MAP_WINDOWS,
                          RX_LEAD_TRIAL, check_rx_lead_plan, HOST_LEAD_SIGNED, HOST_LEAD_ELF, HOST_LEAD_REVISION,
                          TX_DISPATCH_TRIAL, check_tx_dispatch_plan, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF,
-                         HOST_CANCEL_SIGNED, HOST_CANCEL_ELF, HOST_CANCEL_TRIAL,
+                         HOST_CANCEL_SIGNED, HOST_CANCEL_ELF, HOST_CANCEL_TRIAL, check_host_cancel_plan,
                          RX_HISTORY_TRIAL, check_rx_history_plan, HISTORY_WINDOWS, INSTALL_CHECK_TRIAL,
                          INSTALL_CHECK_ELF, INSTALL_CHECK_READBACK, INSTALL_CHECK_REVISION,
                          RX_CLASS_HANDOFF, RX_CLASS_IDLE, check_installation_plan,
@@ -548,6 +548,10 @@ def check_dispatch_predecessor(root):
             hashlib.sha256(app).hexdigest() != HOST_LEAD_RELEASE.full):
         raise ValueError('wrong RX_LEAD endpoint or application')
     _handoff_witnesses(folder, previous/'flash3372', json.loads(raw), HOST_LEAD_LAYOUT, 38)
+    _require_parked_member(folder)
+
+
+def _require_parked_member(folder):
     def get(name):
         return (folder/(name+'.bin')).read_bytes()
 
@@ -562,6 +566,30 @@ def check_dispatch_predecessor(root):
             member['down'] != 1 or member['up'] != 1 or member['foreign'] or member['host_clear'] or
             get('owner-stop') != b'\1' or get('owner-cancel') != b'\1' or get('owner-invalid') != b'\0'):
         raise ValueError('previous G was not parked on the same disconnected member')
+
+
+def check_cancel_predecessor():
+    """Allow isolation of one known DOWN failure, never classify it as RELEASE."""
+    from rx_reject import PROOF, TRIAL, review
+    previous = review()
+    parked = ARTIFACTS/'hi3372-terminal-host-preflight-20261213/current'
+    old = json.loads((TRIAL/'observed-3372/result.json').read_bytes())
+    _handoff_witnesses(parked, PROOF, old, HOST_DISPATCH_LAYOUT, 39)
+    _require_parked_member(parked)
+    # RX_REJECT cancelled a queued T node *before* programming it. Its strict
+    # all-programmed test still failed. Check that sealed snapshot separately.
+    ledger, = previous['ws63']['TX_LEDGER']
+    exit_row, = previous['ws63_retained']['SERVICE_CHANNEL_FAULT_RETIRED']
+    released = 'native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive'
+    want = dict(generation=1, valid=1, submitted=11, programmed=10, returned=10, cancelled=1,
+                expired=0, security=0, collected=11, free=2, queued=0, inflight=0, done=0, irq=0)
+    if (previous['normal_release'] or previous['fangge']['dispatch']['returned_without_a4'] != [30] or
+            any(ledger.get(k) != v for k,v in want.items()) or
+            any(exit_row[k] != '0' for k in released.split()) or
+            not (exit_row['generation'] == exit_row['epoch'] == exit_row['native_retired'] == '1') or
+            previous['ws63_pools'] != dict(parent=1, tx_used=0, rx_used=0, credits=2, native_rx=0,
+                                           txpd=0, buffers=0, queued=0, inflight=0, completed=0, irq=0)):
+        raise ValueError('unverified RX_REJECT quarantine or T pools')
 
 
 def check_history_predecessor(root, proof):
@@ -586,6 +614,13 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
         raise ValueError('unregistered follower update')
     _, peer, expected = REUSED_PEERS[pair]
     root = trial.resolve()
+    if plan.get('signed') == HOST_CANCEL_SIGNED:
+        check_install_pair(HOST_CANCEL_SIGNED, pair, plan)
+        if (root != ARTIFACTS/HOST_CANCEL_TRIAL or proof != root/'flash3372' or deployment != root or
+                identity.get('readback_sha256') != INSTALL_CHECK_READBACK or verified_announcer(root) != identity):
+            raise ValueError('need new HOST_CANCEL deployment and fresh 309 readback')
+        check_cancel_predecessor()
+        return
     if plan.get('signed') in LEAD_SIGNATURES:
         check_install_pair(plan['signed'], pair, plan)
         install = ARTIFACTS/TX_DISPATCH_TRIAL if root.name in HISTORY_WINDOWS else root
@@ -745,6 +780,11 @@ def live_map_release(window):
 
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
+    if signed == HOST_CANCEL_SIGNED or plan.get('ws63_trial') == HOST_CANCEL_TRIAL or 'host_cancel_version' in plan:
+        check_host_cancel_plan(plan)
+        if signed != HOST_CANCEL_SIGNED or pair != FANGGE_VENDOR_INSTALL_CHECK_PAIR:
+            raise ValueError('wrong cancellation observation pair')
+        return
     isolated = 'sed_map_trace_version' in plan
     window = plan.get('ws63_trial')
     live_map = window in LIVE_MAP_PAIRS
@@ -1425,16 +1465,28 @@ def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False,
 
 def check_live_tcl(out):
     """Evaluate the actual boot policy with no OpenOCD, probe or port. Stop at init."""
+    if out.parent.name == HOST_CANCEL_TRIAL:
+        env = debug_environment(out, 'boot', HOST_CANCEL_LAYOUT)
+        if out.resolve() != ARTIFACTS/HOST_CANCEL_TRIAL/'observed-3372':
+            raise ValueError('unexpected Host cancellation observation directory')
+        return _check_boot_prefix(out, env, 'host-cancel-1', """proc init {} {
+    if {$::live_map || $::sed_stage || $::env(PEER_STAGE) ne "boot"} {error "unexpected live stop"}
+    puts host-cancel-1
+    exit 42
+}""")
     env = debug_environment(out, 'boot', live_map_release(out.parent.name).layout, live_map_boot=True)
     mode = env['PEER_LIVE_MAP']
     expected = ' '.join([mode, *(str(int(int(mode) >= n)) for n in (2, 3, 4))])
-    probe = """proc echo {s} {}
-proc init {} {
+    return _check_boot_prefix(out, env, expected, """proc init {} {
     if {$::rx_history != [expr {$::env(PEER_LIVE_MAP) eq "8"}] ||
         $::rx_bracket != [expr {$::env(PEER_LIVE_MAP) >= 5}]} {error "incorrect AP0 member scope"}
     puts "$::env(PEER_LIVE_MAP) $::live_map_only $::member_rx $::tx_pd"
     exit 42
-}
+}""")
+
+
+def _check_boot_prefix(out, env, expected, init):
+    probe = "proc echo {s} {}\n" + init + """
 if {[catch {source observe_3372.tcl} err]} {puts stderr $err; exit 1}
 exit 2
 """
@@ -2139,7 +2191,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     try:
         with p2_port() as fd:
             armed = time.monotonic_ns()
-            if trial.name in (TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
+            if trial.name in (HOST_CANCEL_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
                 gate = check_live_tcl(out)
                 if trial.name == TX_WIRE_TRIAL:
                     require_armed(trial)

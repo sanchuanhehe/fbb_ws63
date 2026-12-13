@@ -9,6 +9,42 @@ import unittest
 from unittest.mock import Mock, patch
 
 import observe_3372 as o
+import observe_309 as follower
+
+
+class HostCancellationWindow(unittest.TestCase):
+    def test_exact_images_and_non_intrusive_boot(self):
+        trial = o.ARTIFACTS/o.HOST_CANCEL_TRIAL
+        plan = follower.host_cancel_plan()
+        pair = o.FANGGE_VENDOR_INSTALL_CHECK_PAIR
+        o.check_install_pair(o.HOST_CANCEL_SIGNED, pair, plan)
+        gate = o.check_live_tcl(trial/'observed-3372')
+        self.assertEqual((gate['flags'],gate['signed']), ('host-cancel-1',o.HOST_CANCEL_SIGNED))
+        with self.assertRaises(ValueError):
+            o.check_live_tcl(trial/'stale')
+        for key,value in [('retry',1),('rounds',True),('rf_samples',1),('bcpu_status_window',True),
+                          ('receive_first_us',0),('ws63_trial',o.INSTALL_CHECK_TRIAL),
+                          ('live_map_version',1),('host_cancel_version',False),('pcm_bytes',323)]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_CANCEL_SIGNED,pair,dict(plan,**{key:value}))
+        for candidate, other in [(o.HOST_DISPATCH_SIGNED,pair),
+                                 (o.HOST_CANCEL_SIGNED,o.FANGGE_VENDOR_MEDIA_B2_MAP_PAIR)]:
+            with self.assertRaises(ValueError):
+                o.check_install_pair(candidate,other,plan)
+
+    @unittest.skipUnless((o.ARTIFACTS/'hi3372-terminal-host-preflight-20261213/current/result.json').is_file(),
+                         'local parked snapshot unavailable')
+    def test_quarantine_is_separate_from_successful_retirement(self):
+        import rx_reject
+        o.check_cancel_predecessor()
+        previous = rx_reject.review()
+        previous['ws63_pools']['credits'] = 1
+        with patch.object(rx_reject, 'review', return_value=previous), self.assertRaises(ValueError):
+            o.check_cancel_predecessor()
+        previous['ws63_pools']['credits'] = 2
+        previous['normal_release'] = True
+        with patch.object(rx_reject, 'review', return_value=previous), self.assertRaises(ValueError):
+            o.check_cancel_predecessor()
 
 
 class DispatchPredecessor(unittest.TestCase):

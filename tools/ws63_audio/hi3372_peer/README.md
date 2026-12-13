@@ -2213,3 +2213,12 @@ python3 -B "$p/loader_download.py" \
 输出双向 FWPKG、manifest、前像和逐扇区摘要。实际 apply 会写板，
 必须保留原应用最后 16 字节。正常复位和退休后读取使用独立签名布局
 `stock-native-media-host-cancel`。禁止沿用 TX_DISPATCH 地址，13 个符号已移位。
+
+HOST_CANCEL 使用 `observe_309.host_cancel_plan()` 的精确角色、映像、范围和窗口，
+`observe_3372.check_cancel_predecessor()` 只读重放既有封存故障与只读留存。
+`observe_3372.check_live_tcl()` 在 Tcl init 前退出，校验普通启动路径。
+离线可运行 `python3 -B -m unittest test_observe_3372.HostCancellationWindow test_observe_309.AP1Observation`。
+`observe_309.py --readback-build` 会访问 309 的 AP1，不写入应用。
+真实 `observe_3372.py` 在 --boot-check 时只读方格留存，正常采集模式则会
+复位方格一次。配对的 `observe_309.py --label-status-parent-window` 会复位 309
+一次。仅在本轮新目录和新整区回执下使用，不能重跑历史目录。
