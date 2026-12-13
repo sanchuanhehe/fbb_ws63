@@ -4830,3 +4830,19 @@ python3 -B "$t/receipt-check.py"
 python3 -B "$t/queue-bytes.py"
 python3 -B "$p/media_evidence.py" "$t"    # 原退出码 1
 ```
+
+### SED_STAMP 队列字段解释 v1
+
+固定镜像 0x4e614 置掩码 0xfff，0x4e620..638 处理 TS=0。
+若 d 是四字节 DLI，最终半字为
+`((((d[2]<<8)|d[3])>>2)&0xfff) | ((d[3]&3)<<14)`。
+此重排会丢位，不能从中单独恢复业务长度。现场 d=00 00 40 01，
+实际 +38 为 0x4000，符合该末次写入。业务长度独立来自 Host 实长、
+排队范围和 AUX。保留旧 dli_matches_item=false 及两份原 FAIL 逐字节回放。
+本次构造点不支持据此更改发送封装或 RX 起点。
+
+离线 `python3 -B tools/ws63_audio/hi3372_peer/media_txpd.py --sed-stamp "$t"`
+使用上节的环境和目录，检查队列 9/9、身份与构造上下文 11/11。
+独立输出 hi3372-sed-stamp-host-20261213/constructor.json 的 SHA-256 为
+`6885ec7fc846653d33bf8afeacd52d0441fb0499c5f83be4ab138c3b37d3079b`。
+相关 77 项主机测试通过。未新增实板轮次或 RF 证据。

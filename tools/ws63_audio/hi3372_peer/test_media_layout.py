@@ -1,5 +1,6 @@
 """Replay the real Tcl layout with mock OpenOCD commands. No probe or board access."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -7,7 +8,8 @@ import subprocess
 import unittest
 from unittest.mock import MagicMock
 
-from media_txpd import SED_TRACE, bind_map, decode, read_trace, relate
+from media_txpd import (SED_TRACE, bind_map, bmic_item38, check_stamp_queue, decode,
+                        read_trace, relate, replay_stamp, stamp_join)
 from observe_309 import SED_TRIAL, SED_STAMP_TRIAL
 
 
@@ -109,6 +111,46 @@ set rc [catch {source observe_3372.tcl} problem]
 if {$ap ne $saved_ap || $csr ne $saved_csr} {puts "restore failed"; exit 2}
 if {$rc} {puts stderr $problem; exit 1}
 """
+
+
+class StampQueue(unittest.TestCase):
+    def test_item38_is_lossy_and_does_not_decode_the_host_length(self):
+        for data,expected in (('00004001',0x4000),('00000001',0x4000),('34121234',0x048d),
+                              ('ffffefcd',0x4bf3),('0000ffff',0xcfff)):
+            self.assertEqual(bmic_item38(bytes.fromhex(data)),expected)
+        with self.assertRaises(ValueError):
+            bmic_item38(bytes(8))
+
+    def test_crossed_trial_rejected(self):
+        with self.assertRaisesRegex(ValueError,'original SED_STAMP'):
+            replay_stamp(ARTIFACTS / SED_TRIAL)
+
+    def test_frozen_stamp_and_crossed_identities(self):
+        trial = ARTIFACTS / SED_STAMP_TRIAL
+        if not (trial / 'media-availability.json').exists():
+            self.skipTest('requires local SED_STAMP evidence')
+        replay = replay_stamp(trial)
+        self.assertTrue(replay['constructor_consistent'])
+        self.assertFalse(replay['unique_packet_match'] or replay['rf_confirmed'])
+        self.assertFalse(replay['legacy']['dli_matches_item'])
+        self.assertFalse(replay['legacy']['map_binding']['bound'])
+        self.assertFalse(replay['legacy']['media_delivery_confirmed'])
+        control = json.loads((trial/'independent.json').read_bytes())
+        media = json.loads((trial/'media-availability.json').read_bytes())
+        wire = (trial/'observed-3372/first-tx-icb.bin').read_bytes()[68:397]
+        self.assertEqual(stamp_join(control, media, wire)['legacy']['map_binding'],media['map_binding'])
+        opened = control['open']
+        for row,key,value in ((opened['host_paths'],'group_handle',8),
+                              (opened['vendor_context']['records'][0],'group','0'),
+                              (opened['vendor_install']['rows']['QUERY_VENDOR_CHILD'][0],'epoch','9'),
+                              (opened['vendor_radio']['maps'][0],'parent_sed','00'*10),
+                              (media['first_tx_icb'],'member',163),
+                              (media['first_tx_icb'],'generation',2),
+                              (media['txpd_comparison'],'follower_crc_equal',False)):
+            before = row[key]
+            row[key] = value
+            self.assertFalse(stamp_join(control, media, wire)['constructor_consistent'],key)
+            row[key] = before
 
 
 @unittest.skipUnless(shutil.which('tclsh'), 'requires tclsh')
@@ -257,6 +299,27 @@ class TxpdTrace(unittest.TestCase):
             if opts.get('stamp'):
                 self.assertFalse(self.stamp_result(log)['phy_selection']['confirmed'])
         self.trace(stamp=True,memory={'598139b2-1':None},ok=False)
+
+    def test_queue_diagnostic_preserves_old_item_failure(self):
+        _,log = self.trace(stamp=True,pd18=0x3d,memory={'1501a-14':'4401000000000000040000000040'})
+        pd = self.stamp_result(log)
+        wire = bytes.fromhex('a4a2004401000040010110021003100410')+bytes(312)
+        self.assertTrue(all(check_stamp_queue(pd,wire)['checks'].values()))
+        self.assertFalse(pd['dli_matches_item'])
+        for k,bad in (('item_bytes',320),('offset',8),('item_sdu_raw',320),('item_psn',1),
+                      ('aux_bytes',324),('txpd_bytes',320),('prefix','00'*8)):
+            result = check_stamp_queue(dict(pd,**{k:bad}),wire)
+            self.assertFalse(all(result['checks'].values()),k)
+        for offset in (0,1,2,3,5,7,8,9):
+            bad = bytearray(wire)
+            bad[offset] ^= 0x40
+            result = check_stamp_queue(pd,bad)
+            self.assertFalse(all(result['checks'].values()),offset)
+            if offset == 7:
+                self.assertTrue(result['checks']['item38_repacked'])
+                self.assertFalse(result['checks']['host_extent'])
+        with self.assertRaises(ValueError):
+            check_stamp_queue(pd,wire[:-1])
 
     def test_bind_constructor_requires_first_vector_and_both_group_namespaces(self):
         _,log = self.trace(sed=True)

@@ -1,5 +1,8 @@
 """Read one bmic constructor return. No queue, air or peer-delivery verdict."""
+import argparse
 import hashlib
+import json
+from pathlib import Path
 import re
 
 from sed_channels import as_hex, projections, snapshot as channel_snapshot
@@ -232,3 +235,130 @@ def bind_map(control, media_checks, descriptor, comparison):
                   t_proposal_parent=first, g_parent_matches_t_proposal=maps['parent']==first,
                   g_child_matches_t_projection=[k for k,v in candidates.items() if v and as_hex(v)==maps['child']])
     return result
+
+
+def bmic_item38(dli):
+    """Final R+14 (queue+38) store for the fixed TS=0 bmic, not an SDU decoder."""
+    if len(dli) != 4:
+        raise ValueError('expected PSN and the two original DLI length/status octets')
+    # 0x4e62a..634: lbu.u advances the source to dli[3]. 0x4e6a2..6ac
+    # leaves a0 masked to 12 bits. 0x4e676..686 overwrites the intermediate
+    # store using a0 (not a1) and the low two bits of that same last byte.
+    pair = (dli[2] << 8) | dli[3]
+    return ((pair >> 2) & 0xfff) | ((dli[3] & 3) << 14)
+
+
+def check_stamp_queue(descriptor, wire):
+    """Compare the first raw G Host frame to the guarded bytes at the constructor."""
+    if len(wire) != 329:
+        raise ValueError('expected a complete 329-byte Host record')
+    dli = wire[5:9]
+    extent = int.from_bytes(wire[3:5], 'little')
+    psn = int.from_bytes(dli[:2], 'little')
+    sdu = int.from_bytes(dli[2:], 'little')
+    expected = bmic_item38(dli)
+    checks = dict(
+        host_frame=wire[0] == 0xa4 and int.from_bytes(wire[1:3], 'little') == descriptor.get('handle'),
+        host_extent=extent == len(wire)-5 == 324 and sdu == len(wire)-9 == 320,
+        first_psn=psn == descriptor.get('item_psn') == 0,
+        dli_prefix=descriptor['raw']['dli'] == dli.hex(),
+        item26_34=(descriptor.get('item_bytes'), descriptor.get('offset')) == (extent, len(dli)),
+        item38_repacked=descriptor.get('item_sdu_raw') == expected,
+        aux4=descriptor.get('header_bytes') == 0 and descriptor.get('aux_bytes') == extent-len(dli) == sdu,
+        descriptor=descriptor['constructed_pcm'] and descriptor.get('txpd_bytes') == sdu+4 and
+                   descriptor.get('descriptor_extra') == 4,
+        pcm_prefix=descriptor['prefix'] == wire[9:17].hex())
+    return dict(checks=checks, dli_hex=dli.hex(), psn=psn, extent=extent, sdu_bytes=sdu & 0x3fff,
+                status=sdu >> 14, expected_item38=expected, observed_item38=descriptor.get('item_sdu_raw'),
+                item26=descriptor.get('item_bytes'), item34=descriptor.get('offset'),
+                aux4=descriptor.get('aux_bytes'), txpd_bytes=descriptor.get('txpd_bytes'),
+                pcm_prefix=descriptor.get('prefix'))
+
+
+def stamp_join(control, media, wire):
+    """Independent constructor interpretation. Leave the original map verdict untouched."""
+    pd = media['txpd']
+    opened = control['open']
+    paths = opened['host_paths']
+    tx = media['first_tx_icb']
+    ctx, = opened['vendor_context']['records']
+    radio, = opened['vendor_radio']['maps']
+    plan, = opened['vendor_install']['rows']['QUERY_VENDOR_PLAN']
+    child, = opened['vendor_install']['rows']['QUERY_VENDOR_CHILD']
+    maps = pd['sed_maps']
+    if not maps or not tx or 'phy_selection' not in pd or not pd.get('prefix'):
+        raise ValueError('missing SED_STAMP constructor evidence')
+    projections_t = projections(int.from_bytes(bytes.fromhex(radio['parent_sed']), 'little'))
+    matches = [k for k,v in projections_t.items() if v and as_hex(v) == maps['child']]
+    queue = check_stamp_queue(pd, wire)
+    old = media['map_binding']
+    checks = dict(
+        single_stop=control['txpd'] == pd and pd['diagnostic_only'] and not pd['performance_eligible'],
+        host_vector=tx['complete_vector'] and tx['psn_matches_ramp'] and tx['ramp_index'] == 0 and
+                    tx['captured_sha256'] == hashlib.sha256(wire).hexdigest(),
+        host_identity=(tx['generation'],tx['conn'],tx['member'],tx['set'],tx['slot']) ==
+                      (paths['generation'],paths['connection'],paths['handle'],paths['set'],paths['label']),
+        local_member=(paths['connection'],paths['group_handle'],paths['handle'],paths['label']) ==
+                     (pd['parent'],pd['local_group'],pd['handle'],pd['label']),
+        protected_open=all(old['checks'].get(k) is True for k in
+                           ('diagnostic','first_host_item','host_path','member','protected_b2','follower_install')),
+        external_member=(str(paths['set']),str(paths['label'])) == (ctx['group'],ctx['label']),
+        t_parent=ctx['generation'] == radio['generation'] == plan['generation'] == child['generation'] and
+                 ctx['acb'] == radio['acb'] == plan['acb'] and ctx['instant'] == plan['instant'] and
+                 plan['epoch'] == child['epoch'] and plan['pid'] == child['pid'],
+        parent_sed=maps['parent'] == radio['parent_sed'],
+        child_projection=bool(matches) and matches == [k for k in maps['equal_nonempty'] if k != 'full'],
+        crc_seed=media['txpd_comparison']['follower_crc_equal'] is True and
+                 plan['parent_crc'] == child['expected_crc'] == child['sed_crc'] == f"{pd['sed_crc']:06x}",
+        selector=pd['phy_selection']['confirmed'] is True)
+    return dict(version=1, diagnostic_only=True, performance_eligible=False,
+                scope='Pinned bmic TX queue and G construction vs T proposal. Not a common on-air event or delivery.',
+                legacy=dict(dli_matches_item=pd['dli_matches_item'], map_binding=old,
+                            control_confirmed=control['confirmed'], media_delivery_confirmed=control['media_delivery_confirmed']),
+                queue=queue, checks=checks, constructor_consistent=all(checks.values()) and all(queue['checks'].values()),
+                identity=dict(g_generation=paths['generation'], g_connection=paths['connection'],
+                              g_local_group=paths['group_handle'], g_handle=paths['handle'], g_event=pd['event_raw'],
+                              group=paths['set'], label=paths['label'], t_generation=int(ctx['generation']),
+                              t_acb=int(ctx['acb']), t_epoch=int(plan['epoch']), t_handle=int(child['handle']),
+                              b2_instant=int(ctx['instant'])),
+                sed=dict(g_parent=maps['parent'], g_child=maps['child'], t_parent=radio['parent_sed'],
+                         t_projection_matches=matches, crc_seed=pd['sed_crc'], selector=pd['phy_selection']),
+                rf_confirmed=False, unique_packet_match=False)
+
+
+def replay_stamp(trial):
+    # Both readers import this module. Keep their normal replay independent of this diagnostic.
+    from audit_controller_open import MappedImage, inspect_bmic_tx_pool
+    from compare_native_parent import review as control_review
+    from media_evidence import review as media_review
+    from observe_3372 import ARTIFACTS, BMIC_CONTROLLER, HI3372_CONTROLLER_PIN, SED_STAMP_TRIAL
+
+    trial = trial.resolve()
+    if trial != ARTIFACTS / SED_STAMP_TRIAL:
+        raise ValueError('queue diagnostics require the original SED_STAMP window')
+    image = BMIC_CONTROLLER.read_bytes()
+    if hashlib.sha256(image).hexdigest() != HI3372_CONTROLLER_PIN:
+        raise ValueError('different bmic Controller')
+    inspect_bmic_tx_pool(MappedImage(image))
+    control, media = control_review(trial), media_review(trial)
+    directory = trial / 'observed-3372'
+    receipt = json.loads((directory/'result.json').read_bytes())
+    raw = (directory/'first-tx-icb.bin').read_bytes()
+    if hashlib.sha256(raw).hexdigest() != receipt['first-tx-icb_sha256']:
+        raise ValueError('changed Host record')
+    result = stamp_join(control, media, raw[68:397])
+    result.update(trial=trial.name, controller_sha256=HI3372_CONTROLLER_PIN,
+                  first_tx_sha256=receipt['first-tx-icb_sha256'], trace_sha256=receipt['media_txpd_trace_sha256'])
+    return result
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='Offline SED_STAMP queue diagnostic only')
+    parser.add_argument('--sed-stamp', type=Path, required=True)
+    trial = parser.parse_args().sed_stamp
+    try:
+        result = replay_stamp(trial)
+    except (KeyError, TypeError, ValueError, OSError) as error:
+        parser.error(str(error))
+    print(json.dumps(result, indent=2))
+    raise SystemExit(0 if result['constructor_consistent'] else 1)

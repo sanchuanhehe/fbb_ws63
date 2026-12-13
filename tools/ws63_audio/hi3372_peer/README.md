@@ -1558,3 +1558,8 @@ python3 -B "$p/media_evidence.py" "$t"
 ```
 
 `txpd` 为原厂入队前快照。`txpd.phy_selection` 仅核对指定指令的选择输入与描述符字节，缺行保留构造记录并标记缺证。不会换算成空口调制结果。在线 `observe_309.py --readback-build` 只回读。两端的在线观测会复位，方格 `observe_3372.py --trace-media-txpd` 还会短暂停蓝牙核一次。实板脚本只供审计既定轮次，不能当作离线复现命令。
+
+同一窗口的独立构造核对用 `python3 -B "$p/media_txpd.py" --sed-stamp "$t"`。
+沿用上文的 PYTHONPATH，需本机固定 bmic 镜像、部署回执与完整实板目录。
+仅读文件。退出 0 仅说明无时间戳的首个 Host 帧、队列重排、构造及成员身份自洽。
+输出保留 legacy 和独立检查，不能用作媒体、RF、正常退出或清退通过标志。
