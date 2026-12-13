@@ -2494,3 +2494,18 @@ OUT 为新目录 `hi3372-member-clock-isolation-20261214`，均在 `artifacts/ws
 读取 42 个对象及应用与蓝牙核的代码身份后恢复运行，无复位、烧录或发流。
 仅接受独立读数完整且与旧对象逐字节相同。采集后调用 `check_member_clock_isolation`
 离线复核。正常 RELEASE、同次启动复用和正式交付保持失败，不能用复读覆盖。
+
+### 309 原生收发的同事件复核
+
+从仓库根执行。Python 3 读取封存的构建、部署和两端记录，输出 JSON。
+不接触设备，不执行归档脚本。返回 0 要求输入集合及混合清退排除符合预期，
+模型是否相符另见 summary。对照只移动本机 RX 事件下标。缺少原始对象时
+不替换为人工推算。未判定空口结果。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+r=artifacts/ws63-audio/hi3372-retire-relation-20261214
+sha256sum --quiet -c "$r/inputs.sha256"
+python3 -B "$p/test_tx_retire_relation.py"
+python3 -B "$p/tx_retire_relation.py" | cmp - "$r/result.json"
+```
