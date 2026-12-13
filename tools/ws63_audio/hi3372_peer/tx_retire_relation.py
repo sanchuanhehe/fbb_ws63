@@ -92,9 +92,10 @@ def active_uart(raw, receipt, marker):
     return active
 
 
-def read_window(name, out):
+def read_window(name, out, *, seal=None):
     root = BASE / name
-    seal = read_checked(root / 'SHA256SUMS', SEALS[name])
+    digest = SEALS[name] if seal is None else seal
+    seal = read_checked(root / 'SHA256SUMS', digest)
     hashes = {}
     for line in seal.decode().splitlines():
         sha, path = line.split('  ', 1)
@@ -115,7 +116,7 @@ def read_window(name, out):
             and verified['image'] == plan['ws63_signed'] and verified['package_sha256'] == plan['ws63_package']
             and verified['readback_sha256'] == hashes['readback309/application.bin'], 'T image receipt')
     raw = active_uart(read(UART), receipt, marker)
-    out.update(seal_sha256=SEALS[name], uart_sha256=hashes[str(UART)], plan_sha256=hashes['plan.json'],
+    out.update(seal_sha256=digest, uart_sha256=hashes[str(UART)], plan_sha256=hashes['plan.json'],
                t_elf=plan['ws63_elf'], t_signed=plan['ws63_signed'], g_signed=plan['signed'],
                t_ap1=verified['readback_sha256'], reset_offset=receipt['reset_boundary']['offset'],
                announce_offset=marker['uart_offset'])

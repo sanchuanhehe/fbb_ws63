@@ -1402,7 +1402,7 @@ GROUP_INSTALL_SEAL = 'cce0007bd3bb43c0d7c4b61040d2619468e2fdaa83f32bca9d2c2dc8a6
 LINK_CHECK_SEAL = '6ce1274fe0c24f4d4de577cb7e3af76faa2cd37802dbd8c3075a73d5f876d878'
 IV_LAST_SEAL = '63dfee463eb5a3f7aa4bf296451d5af985d16635979bad95e27baef710fac35e'
 MEMBER_CLOCK_SEAL = 'f9d09b257eafacff36de3ef81be0995b3b992db23b87cb55a2998f2c060776b1'
-TX_RETIRE_SEAL = None  # Pin the independent window only after it has been sealed.
+TX_RETIRE_SEAL = 'da0098522491fd925e4918445540137eb4b121e47d61eb79f2f1005e3e3bfc46'
 
 
 def cancel_inputs(root, g, t, uart, read):

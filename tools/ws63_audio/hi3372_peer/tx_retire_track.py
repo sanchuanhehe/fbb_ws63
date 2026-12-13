@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Offline, single-deployment 309 retirement evidence. No RF or delivery verdict."""
+from collections import Counter
+import json
+import re
+import struct
+import sys
+
+import media_evidence as media
+import tx_retire_relation as old
+from map_replay import replay, require
+from observe_309 import (TX_RETIRE_BUILD, TX_RETIRE_TRIAL, check_tx_retire_build,
+                         check_tx_retire_plan)
+from sed_channels import RF
+
+WORD = struct.Struct('>8H2I')
+MARK = b'[AUDIOPCM] TX_RETIRE_'
+HALF = 1 << 29
+MASK = (1 << 30) - 1
+PC = 0x3494c2
+
+
+def decode(raw, identity, count):
+    """The 12 text words start with the high nibble, regardless of CPU byte order."""
+    scope = old.row(raw, 'TX_RETIRE_TRACK',
+                    'version parent source epoch handle count capacity overflow words')
+    require(4 <= count <= 300 and scope == dict(identity, version=1, count=count, capacity=300,
+            overflow=0, words=12, irq=0), 'track scope or coverage')
+    lines = [x for x in raw.splitlines(keepends=True) if MARK in x]
+    require(lines[0].startswith(MARK + b'TRACK ') and lines[0].endswith(b'\n')
+            and len(lines) == raw.count(MARK) == 1 + (count+2)//3, 'track framing')
+    rows = []
+    for line in lines[1:]:
+        block = re.fullmatch(rb'\[AUDIOPCM\] TX_RETIRE_BLOCK offset=(0|[1-9][0-9]{0,2}) '
+                             rb'data=([0-9a-f]{48,144})\r?\n', line)
+        require(block and int(block[1]) == len(rows)
+                and len(block[2]) == min(count-len(rows), 3)*2*WORD.size, 'block order or size')
+        for values in WORD.iter_unpack(bytes.fromhex(block[2].decode('ascii'))):
+            ticket, event, retired, pd, head, r8, r10, flags, coarse, deadline = values
+            require(ticket == len(rows)+1 and coarse <= MASK and event <= retired
+                    and pd > 0 and head > 0, 'bad ticket or event')
+            delta = (coarse-deadline) & MASK
+            # This is an observed operand relation. Sampling does not prove atomicity.
+            expiry = delta <= HALF if flags & 8 else None
+            rows.append(dict(ticket=ticket, event=event, retire_event=retired,
+                             retire_delta=retired-event, pd=pd, head=head, r8=r8, r10=r10, flags=flags,
+                             observed=old.raw_bucket(r8, r10), adjusted=coarse, deadline=deadline,
+                             delta=delta, deadline_met=expiry, either_status=bool((r8 | r10) & 128)))
+    return rows
+
+
+def reconcile(rows, first, ledger, lo, hi):
+    require(len(rows) == hi-lo+1 == ledger['returned'] and len(first) == 4, 'coverage')
+    require(all(sum(x['observed'] == name for x in rows) == ledger[name] for name in old.BINS)
+            and (rows[-1]['r8'], rows[-1]['r10']) == (ledger['last8'], ledger['last10']),
+            'retired words vs TX_LEDGER')
+    for n, x in enumerate(rows):
+        require(x['event'] == lo+n, 'non-contiguous programming')
+        if n < 4:
+            a = first[n]
+            require(all(x[k] == a[k] for k in ('ticket', 'event', 'head', 'pd', 'retire_delta'))
+                    and all(x[k] == a['words'][k] for k in ('r8', 'r10', 'retire_event')), 'startup')
+        prior = rows[n-1] if n else None
+        x['head_owner'] = ('self' if x['head'] == x['pd'] else
+                           'previous_candidate' if prior and prior['pd'] == x['head']
+                           and prior['retire_event'] >= x['event'] else 'unknown')
+    # A same-event relation alone cannot establish intra-event ordering.
+    return all(x['flags'] == 255 for x in rows)
+
+
+def distribution(rows, key):
+    return dict(sorted(Counter(str(x[key]) for x in rows).items()))
+
+
+def relative_tick(sample, nominal):
+    """Signed displacement in the native 30-bit, 125 us coarse domain."""
+    delta = (sample - nominal) & MASK
+    require(delta != HALF, 'ambiguous half-cycle displacement')
+    return delta if delta < HALF else delta - MASK - 1
+
+
+def after_program(rows, budget):
+    """One-packet FT1 follower only. Use a lower bound on configuration-to-deadline.
+
+    For the frozen ELF, judge_flush occurs before programming. With one
+    new packet, repetition and interval, role T adds first time + 1.
+    The unsigned latency byte can only increase that increment. This
+    constrains the clock read, not RF airtime or which END path was used.
+    """
+    require(budget['role'] == budget['valid'] == budget['env_events'] == 1
+            and budget['sed62'] & 8191 == (budget['sed98'] >> 8) & 15 == 1
+            and budget['sed100'] == 26 and budget['sed156'] & 511 == 13, 'different deadline profile')
+    by_event = {x['event']: x for x in rows}
+    require(len(by_event) == len(rows), 'multiple loads in one event')
+    for x in rows:
+        j = x['retire_event']
+        current = by_event.get(j)
+        bound = None
+        if current is x:
+            reason = 'same_event'
+        elif (current and x['event'] + 1 == j and current['head'] == x['pd']
+              and current['pd'] != x['pd'] and current['ticket'] == x['ticket'] + 1):
+            bound = relative_tick(x['adjusted'] + (budget['sed156'] & 511) + 1, current['deadline'])
+            reason = 'later_clock' if bound > 0 else 'unresolved'
+        else:
+            reason = 'unresolved'
+        x['coarse_lower_bound'] = bound
+        x['after_program'] = reason
+    return distribution(rows, 'after_program')
+
+
+def clock_groups(rows, track, anchor, period):
+    """Condition on the installed nominal group clock, not on local TX time.
+
+    Two nodes may retire together. A shared adjusted value does not prove
+    that the same invocation returned both, so count *events*, never calls.
+    """
+    require(0 <= anchor <= MASK and period == 80 and track['first'] == 0, 'anchor or group period')
+    groups = {}
+    deadlines = Counter()
+    for x in rows:
+        j = x['retire_event']
+        require(x['flags'] == 255 and j < len(track['codes']), 'retirement outside clock coverage')
+        adjusted = x['adjusted']
+        phase = relative_tick(adjusted, anchor + j*period)
+        expires = relative_tick(x['deadline'], anchor + x['event']*period)
+        deadlines[expires] += 1
+        kind = old.rx_class(track['legend'][track['codes'][j]])
+        g = groups.setdefault(j, dict(event=j, rx_class=kind, adjusted=adjusted, relative=phase, tickets=[]))
+        require(g['adjusted'] == adjusted and len(g['tickets']) < 2, 'split samples in retirement group')
+        g['tickets'].append(x['ticket'])
+    bins = {}
+    for g in groups.values():
+        bins.setdefault(str(g['rx_class']), Counter())[g['relative']] += 1
+    return dict(anchor=anchor, group_ticks=period, units_us=125, groups=list(groups.values()),
+                dual_returns=sum(len(g['tickets']) == 2 for g in groups.values()),
+                by_rx_class=bins, deadline_from_program_group=deadlines,
+                scope='Conditional T adjusted coarse clock at retirement. No END, TX, MIC or RF verdict.')
+
+
+def assess(rows, track, predictions, ledger):
+    require([v['event'] for v in predictions] == list(range(len(predictions))) and track['first'] == 0
+            and [v['code'] for v in predictions] == list(track['codes']), 'different RX prediction domain')
+    physical = [RF.index(v['t_2mhz_rf']) for v in predictions]
+    def matches(x, when):
+        return (x['r8'] & 127) == physical[when] if when < len(physical) else None
+    for x in rows:
+        event = x['event']
+        require(event < len(physical), 'missing programmed RX group')
+        x['rx_class'] = old.rx_class(track['legend'][track['codes'][event]])
+        x['program_index_match'] = matches(x, event)
+        x['retire_index_match'] = matches(x, x['retire_event'])
+    summary = {k: distribution(rows,k) for k in ('rx_class','observed','head_owner','flags','r10',
+               'deadline_met','either_status','retire_delta','program_index_match','retire_index_match')}
+    controls = {}
+    for shift in old.SHIFTS:
+        model = old.compare(track, rows[0]['event'], rows[-1]['event'], rows[:4], ledger, shift)
+        if model['supported']:
+            failed = [x['ticket'] for x,b in zip(rows,model['predicted_by_base'])
+                      if b != x['observed'] or x['retire_delta'] != int(b == 'raw88')]
+            model.update(matches=len(rows)-len(failed), mismatches=failed)
+        controls[str(shift)] = model
+    return dict(distributions=summary, controls=controls)
+
+
+def fault_outlet(raw, scope):
+    """Observe local output wall time only, after the parked session boundary."""
+    from secure_pcm_evidence import fault_source_observation
+    a = old.row(raw, 'QUERY_FAULT_DETAIL',
+                'version parent child handle begin_us end_us tx_final raw ledger radio')
+    source = fault_source_observation(raw, 10000)
+    require(source['observation_pass'] and source['source_exercised'], 'source fault sample')
+    s = source['record']
+    require(a['version'] == a['tx_final'] == a['raw'] == a['ledger'] == a['radio'] == 1
+            and a['parent'] == s['parent'] == scope['parent'] and a['child'] == scope['epoch']
+            and s['generation'] == scope['source'] and a['handle'] == scope['handle']
+            and s['last_us'] <= s['stop_observed_us'] <= s['captured_us']
+            <= a['begin_us'] <= a['end_us'] <= s['emitted_us'], 'retired reporting scope or order')
+    return dict(record=a, source=s, output_wall_us=a['end_us']-a['begin_us'],
+                capture_to_outlet_us=a['begin_us']-s['captured_us'],
+                last_generated_to_stop_us=s['stop_observed_us']-s['last_us'])
+
+
+def report():
+    out = dict(window=TX_RETIRE_TRIAL, complete=False)
+    try:
+        require(media.TX_RETIRE_SEAL, 'window not sealed')
+        check_tx_retire_build(old.BASE / TX_RETIRE_BUILD)
+        raw, plan, verified, marker, read = old.read_window(TX_RETIRE_TRIAL, out, seal=media.TX_RETIRE_SEAL)
+        check_tx_retire_plan(plan)
+        tx = media.tx_pd_startup(raw)
+        lo, hi = old.program_span(raw, tx, PC, out)
+        peer, start = old.start_binding(raw, plan, verified, marker, read)
+        m = replay(raw, require_event_track=True, explain_events=True, require_rx_stamps=True,
+                   vendor_child_map_version=1, vendor_rx_base_version=1, vendor_tx_pd_version=1,
+                   vendor_b2_map_version=1)
+        old.event_binding(raw, m, peer, start, tx)
+        track = m['event_track']
+        require(track['cookie'] > 0, 'RX track owner')
+        scope = dict(parent=tx['scope']['parent'], source=tx['scope']['generation'],
+                     epoch=tx['epoch'], handle=tx['handle'])
+        rows = decode(raw, scope, hi-lo+1)
+        out.update(peer=peer, identity=m['identity'], scope=scope, track=track, rows=rows)
+        coverage = reconcile(rows, out['first_four'], out['ledger'], lo, hi)
+        out.update(assess(rows, track, m['channel_diagnostics']['predictions'], out['ledger']))
+        require(coverage, 'incomplete record flags')
+        require(all(a['words']['w22'] == (x['deadline'] & 0xffff)
+                    for a, x in zip(out['first_four'], rows)), 'first deadline low words')
+        radio = old.row(raw, 'QUERY_VENDOR_RADIO', 'version generation slot_g slot_t frame bw result', 'CTRL')
+        require(radio['generation'] == scope['parent'] and radio['version'] == 3
+                and radio['slot_g'] == radio['slot_t'] == 13 and radio['bw'] == 1
+                and radio['frame'] == radio['result'] == 0, 'different radio schedule')
+        out['group_clock'] = clock_groups(rows, track, m['anchor'], m['group_ticks'])
+        out['after_program'] = after_program(rows, old.row(raw, 'RADIO_BUDGET',
+            'valid role env_events sed62 sed98 sed100 sed156'))
+        if b'[AUDIOPCM] FAULT_SOURCE_RUN ' in raw:
+            out['fault_output'] = fault_outlet(raw, scope)
+        out['complete'] = True
+    except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+        out['reason'] = str(exc)
+    return out
+
+
+if __name__ == '__main__':
+    result = report()
+    print(json.dumps(result, sort_keys=True, indent=2))
+    sys.exit(0 if result['complete'] else 1)

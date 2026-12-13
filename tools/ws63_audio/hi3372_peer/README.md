@@ -2539,3 +2539,9 @@ observe_3372 的 check_tx_retire_predecessor 做离线入场核验，
 硬件边界见 docs/ws63_audio/hi3372-interop.md。两个函数不操作设备。
 observe_309 和 observe_3372 的硬件模式会读板、复位或开始通信。
 不得将历史部署命令用作回放。media_evidence 只在新原始记录封存后解码。
+
+`PYTHONPATH=tools/ws63_audio python3 -B tools/ws63_audio/hi3372_peer/tx_retire_track.py`
+只读本次封存 TX_RETIRE 构建、部署和两端记录，以 JSON 输出逐票、条件时钟
+及跨组预测。依赖同目录既有媒体审查器和部署档案。完整性检查失败退出 1。
+退出 0 仅表示样本满足证据约束，比较不符也会保留，不能用作应用交付判据。
+历史 13 轮仍由 tx_retire_relation.py 复核。这两个入口均不连接、烧写或复位设备。

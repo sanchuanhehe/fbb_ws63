@@ -1,0 +1,148 @@
+import copy
+import unittest
+from unittest.mock import patch
+
+import tx_retire_track as x
+
+
+class TicketEvidence(unittest.TestCase):
+    def setUp(self):
+        self.scope = dict(parent=3, source=2, epoch=42, handle=1)
+        self.values = [
+            [1, 10, 10, 8000, 8000, 1, 264, 255, 0, 1],
+            [2, 11, 12, 8028, 8028, 129, 136, 255, 31, 31],
+            [3, 12, 12, 8000, 8028, 129, 264, 255, x.HALF, 0],
+            [4, 13, 13, 8028, 8028, 1, 264, 255, 0, x.MASK]]
+        self.ledger = dict(raw00=2, raw80=1, raw08=0, raw88=1, returned=4, last8=1, last10=264)
+        self.first = [dict(ticket=i, event=e, retire_delta=r-e, pd=p, head=h,
+                      words=dict(retire_event=r,r8=a,r10=b)) for i,e,r,p,h,a,b,*_ in self.values]
+
+    def raw(self):
+        header = (b'[AUDIOPCM] TX_RETIRE_TRACK version=1 parent=3 source=2 epoch=42 handle=1 count=4 '
+                  b'capacity=300 overflow=0 words=12 irq=0\r\n')
+        data = [x.WORD.pack(*r).hex().encode() for r in self.values]
+        return header + b''.join(b'[AUDIOPCM] TX_RETIRE_BLOCK offset=%d data='%i
+                                 + b''.join(data[i:i+3]) + b'\r\n' for i in (0,3))
+
+    def test_equal_half_range_wrap_and_late(self):
+        rows = x.decode(self.raw(), self.scope, 4)
+        self.assertEqual([r['delta'] for r in rows], [x.MASK, 0, x.HALF, 1])
+        self.assertEqual([r['deadline_met'] for r in rows], [False,True,True,True])
+        self.assertTrue(x.reconcile(rows,self.first,self.ledger,10,13))
+        self.assertEqual(rows[2]['head_owner'], 'previous_candidate')
+
+    def test_missing_coverage_is_not_a_deadline(self):
+        self.values[0][7] ^= 8
+        rows = x.decode(self.raw(), self.scope, 4)
+        self.assertIsNone(rows[0]['deadline_met'])
+        self.assertFalse(x.reconcile(rows,self.first,self.ledger,10,13))
+
+    def test_cross_owner_offset_and_corruption(self):
+        raw = self.raw()
+        for bad in (raw[:-1], raw+raw, raw.replace(b'offset=3',b'offset=2'),
+                    raw.replace(b'overflow=0', b'overflow=1'),raw.replace(b'epoch=42',b'epoch=41'),
+                    raw.replace(b'data=',b'data=e'), raw.replace(b'irq=0',b'irq=1')):
+            with self.assertRaises(ValueError):
+                x.decode(bad,self.scope,4)
+        self.values[1][0] = 1
+        with self.assertRaises(ValueError):
+            x.decode(self.raw(), self.scope, 4)
+
+    def test_first_and_all_tickets_are_independent(self):
+        rows = x.decode(self.raw(),self.scope,4)
+        for index,field in ((0,'r10'),(1,'pd'),(2,'head'),(3,'event')):
+            changed=copy.deepcopy(rows)
+            changed[index][field]+=1
+            with self.assertRaises(ValueError):
+                x.reconcile(changed,self.first,self.ledger,10,13)
+        with self.assertRaises(ValueError):
+            x.reconcile(rows,self.first,dict(self.ledger,raw00=1,raw80=2),10,13)
+
+    def test_prediction_disagreement_keeps_observations(self):
+        rows = x.decode(self.raw(),self.scope,4)
+        x.reconcile(rows,self.first,self.ledger,10,13)
+        predictions=[dict(event=i, code='1', t_2mhz_rf=2) for i in range(14)]
+        track=dict(first=0, codes='1'*14, legend={'1':dict(kind='clean_zero')})
+        result=x.assess(rows, track, predictions, self.ledger)
+        self.assertEqual(result['controls']['0']['mismatches'],[2,3])
+        self.assertFalse(result['controls']['1']['supported'])
+        self.assertEqual(result['distributions']['retire_index_match'],{'True':4})
+        track['legend']['1']['kind']='clean_nonzero'
+        self.assertFalse(x.assess(rows,track,predictions,self.ledger)['controls']['0']['supported'])
+
+    def test_unsealed_experiment(self):
+        with patch.object(x.media, 'TX_RETIRE_SEAL', None):
+            self.assertEqual(x.report()['reason'], 'window not sealed')
+
+    def test_coarse_domain_wrap_and_exact_half(self):
+        self.assertEqual(x.relative_tick(1, x.MASK), 2)
+        self.assertEqual(x.relative_tick(x.MASK + (1 << 30), 1), -2)
+        self.assertEqual(x.relative_tick(0, (1 << 30) + 2), -2)
+        with self.assertRaises(ValueError):
+            x.relative_tick(x.HALF, 0)
+
+    def test_two_retirements_are_one_group_and_use_retirement_rx(self):
+        r = x.decode(self.raw(), self.scope, 4)
+        a = x.MASK-800
+        for v in r:
+            v['adjusted'] = (a + 80*v['retire_event'] + 26) & x.MASK
+            v['deadline'] = (a + 80*v['event'] + 18) | (1 << 30)
+        track = dict(first=0, codes='1'*11+'211', legend={
+            '1': dict(kind='clean_zero'), '2': dict(kind='error', signature=0x8010, raw11=324)})
+        c = x.clock_groups(r, track, a, 80)
+        self.assertEqual(c['dual_returns'], 1)
+        self.assertEqual(c['by_rx_class'], {'clean_zero': {26: 3}})
+        self.assertEqual(c['deadline_from_program_group'], {18: 4})
+        self.assertEqual(c['groups'][1]['tickets'], [2, 3])
+        for period in (40, 160):
+            with self.assertRaises(ValueError):
+                x.clock_groups(r, track, a, period)
+        r[1]['adjusted'] += 1
+        with self.assertRaisesRegex(ValueError, 'split samples'):
+            x.clock_groups(r, track, a, 80)
+
+    def test_outlet_requires_parked_source_and_valid_time_order(self):
+        line = (b'[AUDIOPCM] QUERY_FAULT_DETAIL version=1 parent=3 child=42 handle=1 begin_us=100 '
+                b'end_us=150 tx_final=1 raw=1 ledger=1 radio=1 irq=0\r\n')
+        source = dict(observation_pass=True, source_exercised=True,
+                      record=dict(parent=3, generation=2, last_us=70, stop_observed_us=75,
+                                  captured_us=90, emitted_us=170))
+        with patch('secure_pcm_evidence.fault_source_observation', return_value=source):
+            self.assertEqual(x.fault_outlet(line,self.scope)['output_wall_us'],50)
+            for bad in (line+line, line.replace(b'end_us=150', b'end_us=98'),
+                        line.replace(b'begin_us=100', b'begin_us=85'),line.replace(b'parent=3',b'parent=2'),
+                        line.replace(b'raw=1',b'raw=0')):
+                with self.assertRaises(ValueError):
+                    x.fault_outlet(bad, self.scope)
+
+    def test_judge_precedes_program_and_positive_bound_is_strict(self):
+        budget=dict(role=1,valid=1,env_events=1,sed62=1,sed98=4353,sed100=26,sed156=13)
+        r=x.decode(self.raw(),self.scope,4)
+        r[1]['adjusted']=x.MASK-2
+        r[2]['deadline']=11
+        r[3]['retire_event']+=1
+        self.assertEqual(x.after_program(r,budget),{'same_event':2,'unresolved':2})
+        self.assertEqual(r[1]['coarse_lower_bound'],0)
+        r[2]['deadline']-=1
+        self.assertEqual(x.after_program(r,budget),{'same_event':2,'later_clock':1,'unresolved':1})
+        self.assertEqual(r[1]['coarse_lower_bound'],1)
+        with self.assertRaises(ValueError):
+            x.after_program(r,dict(budget,sed62=2))
+        r[2]['head']=r[2]['pd']
+        self.assertEqual(x.after_program(r,budget)['unresolved'],2)
+
+    @unittest.skipUnless((x.old.BASE / x.TX_RETIRE_TRIAL / 'SHA256SUMS').is_file(),
+                         'sealed retirement archive required')
+    def test_measured_ticket_counts_are_separate_from_media_success(self):
+        report=x.report()
+        self.assertTrue(report['complete'],report.get('reason'))
+        self.assertEqual(report['loads'],98)
+        self.assertEqual(report['after_program'],{'same_event':41,'later_clock':51,'unresolved':6})
+        self.assertEqual([report['controls'][str(i)]['matches'] for i in x.old.SHIFTS],[65,98,66])
+        self.assertEqual(len(report['group_clock']['groups']),85)
+        self.assertEqual(report['group_clock']['dual_returns'],13)
+        self.assertEqual(report['fault_output']['output_wall_us'],2172229)
+
+
+if __name__=='__main__':
+    unittest.main()
