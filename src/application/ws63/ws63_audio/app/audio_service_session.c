@@ -1772,12 +1772,12 @@ static __attribute__((noinline)) void radio_frame_report(unsigned slot,const ws6
         osal_printk("[AUDIOCTRL] RADIO_FRAME_LAYOUT version=1 slot=%u direction=%u layout_version=%u linked=%u type_index=%u mic=%u owner_verified=0 execute=0 irq=0\r\n",
             slot,d,layout->version,layout->linked,layout->type_index,layout->mic_bytes);
         if(!layout->version)continue;
-        for(unsigned i=0;i<WS63_RADIO_ROWS;i++) {
+        for(unsigned i=0;i<record->count && i<WS63_RADIO_ROWS;i++) {
             const ws63_radio_review_row *row=&record->rows[i];
             if(!row->feasible || row->model_result!=AUDIO_OK)continue;
             const audio_iob_periodic_extent *e=&row->frame_extent[d];
             osal_printk("[AUDIOCTRL] RADIO_FRAME_EXTENT version=1 slot=%u candidate=%u direction=%u sdu=%u pdu_limit=%u data=%u body=%u pdu=%u body_mic=%u phy=%u outer=%u fragments=%u irq=0\r\n",
-                slot,i+1u,d,e->data.max_sdu_bytes,e->pdu_limit,e->data.max_fragment_data_bytes,
+                slot,record->decisions[i].candidate_id,d,e->data.max_sdu_bytes,e->pdu_limit,e->data.max_fragment_data_bytes,
                 e->body_bytes,e->pdu_bytes,e->body_with_mic_bytes,e->phy_data_bytes,e->outer_bytes,e->fragments);
         }
     }
@@ -1820,10 +1820,10 @@ static __attribute__((noinline)) void radio_review_report(void)
             in->parent.after_us,in->source[0].ready_phase_us,in->source[0].jitter_us,in->source[0].producer_cutoff_us);
         radio_buffer_report(slot,in); /* frozen owner input, after media retirement */
         radio_frame_report(slot,r);
-        for(unsigned i=0;i<r->count;i++) {
+        for(unsigned i=0;i<r->count && i<WS63_RADIO_ROWS;i++) {
             const audio_radio_candidate_report *c=&r->decisions[i];
-            if(!c->candidate_id || c->candidate_id>WS63_RADIO_ROWS)continue;
-            const ws63_radio_review_row *row=&r->rows[c->candidate_id-1u];
+            if(!c->candidate_id)continue;
+            const ws63_radio_review_row *row=&r->rows[i];
             osal_printk("[AUDIOCTRL] RADIO_REVIEW_ROW slot=%u candidate=%u evaluated=%u admitted=%u reasons=%u calls=%u feasible=%u model=%d stage=%u decision=%u period0=%u period1=%u bytes0=%u bytes1=%u frame0_us=%u frame1_us=%u first=%u second=%u event=%u nse=%u bn0=%u bn1=%u reserve_us=%u horizon_us=%u bound0_us=%u bound1_us=%u proofs=%u irq=0\r\n",
                 slot,c->candidate_id,c->evaluated,c->admitted,c->reasons,row->calls,row->feasible,row->model_result,
                 (unsigned)row->error.stage,(unsigned)row->decision,row->quote.period_us[0],row->quote.period_us[1],

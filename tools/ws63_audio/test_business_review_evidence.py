@@ -1,7 +1,7 @@
 """Synthetic counterexamples; these fixtures are not hardware evidence."""
 import unittest
 from wake_budget_evidence import logical_tail_sites
-from business_review_evidence import business_review_observation, calculate, decode_wire, linked_business_review, map_review, periodic_extent
+from business_review_evidence import business_review_observation, calculate, decode_wire, frame_us, linked_business_review, map_review, periodic_extent
 from pcm_profile import expected_wire, campaign_profile
 from test_service_timing_evidence import selected_build
 
@@ -56,6 +56,44 @@ def lease_fixture(role,version):
 
 
 class BusinessReview(unittest.TestCase):
+    def test_sparse_vendor_catalog_and_source_cutoff(self):
+        # Only the internal translated wire is from 309. Rows below are test
+        # vectors, not replacement records for the historical missing review.
+        raw,old,res,business,quote=fixture(1)
+        wire=bytes.fromhex('080038bd000050001a007d007d000100000000000024f5ad5bf5ad5b00f54001'
+                           '14102700710247394a830611f12b0000f12b000001016807')
+        raw=raw.split(b'[AUDIOCTRL] RADIO_REVIEW_INPUT')[0].replace(old.hex().encode(),wire.hex().encode())
+        res.update(phase_us=5000,tx_max=320,max_sdu=640,max_pdu=647,anchor_us=0,reference_us=0)
+        raw+=line('RADIO_REVIEW_INPUT',**res).encode()
+        for b in business:
+            b.update(rate=16000,bits=16)
+            raw+=line('RADIO_BUSINESS',**b).encode()
+        for cid,reason,rc,stage,decision in ((1,280,-13,6,8),(3,144,-8,7,7)):
+            raw+=line('RADIO_REVIEW_ROW',slot=0,candidate=cid,evaluated=1,admitted=0,reasons=reason,
+                calls=1,feasible=0,model=rc,stage=stage,decision=decision,**dict.fromkeys(quote,0),proofs=0,irq=0).encode()
+        def check(data,version=2):
+            return business_review_observation(data,7,1,wire,catalog_version=version)
+        review=check(raw)
+        self.assertTrue(review['observation_pass'],review)
+        self.assertFalse(review['execution_authorized'])
+        self.assertEqual(review['samples'][1]['rejection'],dict(reason='source_setup',direction=0,
+            latest_submit_us=3250,cutoff_us=-1000,frame_us=[1382,1382],ticks=[13,13]))
+        for version in (1,True,2.0,'2',0,3):
+            self.assertFalse(check(raw,version)['observation_pass'])
+        for bad in (raw.replace(b'candidate=3',b'candidate=2'),raw.replace(b'candidate=1',b'candidate=3'),
+                    raw.replace(b'model=-8 stage=7',b'model=-13 stage=6')):
+            self.assertFalse(check(bad)['observation_pass'])
+        # Supplying a synthetic time contract is only an arithmetic control.
+        d=decode_wire(wire.hex())
+        d.update(anchor_delay_us=10000,reference_delay_us=6000)
+        res.update(anchor_us=10000,reference_us=6000)
+        self.assertEqual(calculate(d,res,business,3,1),dict(period0=10000,period1=10000,bytes0=320,bytes1=320,
+            frame0_us=1382,frame1_us=1382,first=13,second=13,event=26,nse=1,bn0=1,bn1=1,reserve_us=6250,
+            horizon_us=10000,bound0_us=75750,bound1_us=75750))
+        self.assertEqual(frame_us(3,324),1354)
+        for invalid in (0,4,True,3.0):
+            with self.assertRaises(ValueError):frame_us(invalid,324)
+
     def test_periodic_extent_independent_boundaries(self):
         layout=dict(version=1,linked=1,type_index=1,mic=4)
         self.assertEqual(periodic_extent(320,167,layout),dict(sdu=320,pdu_limit=167,data=160,

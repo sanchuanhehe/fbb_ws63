@@ -10433,3 +10433,14 @@ T 参考时报错。不连接设备，不为未观察到的包分配 TXPD 或判
 
   b=artifacts/ws63-audio/build-fangge-media-309-tx-pd-20261213
   OPENBLAS_NUM_THREADS=1 python3 -B tools/ws63_audio/coupler_ft1.py "$t" --tx-coverage "$b"
+
+2026-12-13  Host 业务评审候选目录
+  build_audio.py 按 WS63_AUDIO_QUERY_VENDOR_CONTEXT 声明 radio_review_catalog_version。
+  历史版本 1 只接受 [1] 或 [1,2]。版本 2 接受 [1,3] 或 [1,2,3]。1 为
+  GFSK 1 MHz，2 为既定 PSK 4 MHz，3 为方格 GFSK 2 MHz。ID 不是数组位置。
+  control_campaign.py 沿用构建版本。离线 business_review_evidence.py 的
+  --phy / --map 入口沿用原输入输出，逐方向核对 frame、bw、pilot、crc_type。
+  缺少已用 PHY 的旧目录返回缺证。source_setup 只报告条件预算，不能代替实发。
+  仅回放，无设备操作，使用仓库根目录和 Python 3。
+    PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_business_review_evidence
+  对应 C 验证为 CTest host_owned_radio_review_vendor，运行不需要板卡。

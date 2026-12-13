@@ -211,7 +211,17 @@ typedef enum {
     AUDIO_WS63_RADIO_PSK4M_MCS10,
     AUDIO_WS63_RADIO_GFSK2M
 } audio_ws63_radio_kind;
+/* Stable candidate ID = kind + 1. A build can omit the middle row, so an
+ * ID is never an index into the compiled catalog or a retained review. */
+typedef struct {
+    uint8_t kind,frame,bandwidth,pilot,crc_type;
+} audio_ws63_radio_entry;
+#ifdef WS63_AUDIO_VENDOR_GFSK2M
+enum { AUDIO_WS63_RADIO_CATALOG_VERSION=2 };
+#else
 enum { AUDIO_WS63_RADIO_CATALOG_VERSION=1 };
+#endif
+const audio_ws63_radio_entry *audio_ws63_radio_catalog(size_t *count);
 audio_result audio_ws63_radio_resolve(const audio_iob_direction *,audio_ws63_radio_kind *);
 /* Complete standard oracle for ONLY those exact local catalog tuples. Null
  * user required. Failure leaves output unchanged; no heap/device/state access. */

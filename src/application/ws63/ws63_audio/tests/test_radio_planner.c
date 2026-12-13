@@ -129,8 +129,82 @@ static void framed(void)
     }
     puts("Value-owned frame layout -> radio/service/leases: MODEL ONLY, native/proof gates retained");
 }
+#ifdef WS63_AUDIO_VENDOR_GFSK2M
+static void vendor_review(void)
+{
+    /* 309 hi3372-native-install-309-20261213 RADIO_REVIEW_INPUT.
+     * This is the internal B0/B2 translation, not a captured standard LLCP. */
+    static const uint8_t translated[]={
+        0x08,0x00,0x38,0xbd,0x00,0x00,0x50,0x00,0x1a,0x00,0x7d,0x00,0x7d,0x00,
+        0x01,0x00,0x00,0x00,0x00,0x00,0x00,0x24,0xf5,0xad,0x5b,0xf5,0xad,0x5b,
+        0x00,0xf5,0x40,0x01,0x14,0x10,0x27,0x00,0x71,0x02,0x47,0x39,0x4a,0x83,
+        0x06,0x11,0xf1,0x2b,0x00,0x00,0xf1,0x2b,0x00,0x00,0x01,0x01,0x68,0x07
+    };
+    setup(1);
+    assert(audio_iob_wire_decode(AUDIO_IOB_ESTABLISH,translated,sizeof(translated),&input.accepted)==AUDIO_OK);
+    input.limits.max_sdu=640;input.limits.max_pdu=647;input.limits.buffer_bytes=1528;
+    input.limits.buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU;
+    input.tx_maximum_sdu=320;input.parent.phase_us=5000;
+    ws63_radio_review_input original=input;
+    run();
+    ws63_radio_review_record *r=&state.records[0];
+    assert(r->count==2 && r->decisions[0].candidate_id==1 && r->decisions[1].candidate_id==3);
+    assert(!r->selected && !r->execution_authorized && !memcmp(&original,&input,sizeof(input)));
+    for(unsigned i=0;i<r->count;i++) {
+        const ws63_radio_review_row *row=&r->rows[i];
+        printf("translated id=%u calls=%u model=%d stage=%u service=%u decision=%u reasons=%u\n",
+            r->decisions[i].candidate_id,row->calls,row->model_result,row->error.stage,
+            row->error.service.reason,row->decision,r->decisions[i].reasons);
+    }
+    assert(r->rows[0].calls==1 && !r->rows[0].feasible && r->rows[1].calls==1);
+    assert(!r->anchor_us && !r->reference_us && r->rows[0].error.stage==AUDIO_BUSINESS_BUDGET_PARENT);
+    assert(!r->rows[1].feasible && r->rows[1].model_result==AUDIO_E_TIMEOUT &&
+        r->rows[1].error.stage==AUDIO_BUSINESS_BUDGET_SERVICE &&
+        r->rows[1].error.service.reason==AUDIO_SERVICE_SOURCE_SETUP &&
+        r->rows[1].decision==AUDIO_ADMIT_DEADLINE);
+    /* Neither a later radio nor a larger buffer repairs a missed source cutoff. */
+    assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_E_STALE);
+    /* Independent synthetic time contract. Review both directions and require
+     * a sparse ID even when the policy filters out the first row. */
+    for(unsigned role=0;role<2;role++) {
+        setup(role);
+        input.accepted.first_bw=input.accepted.second_bw=1;
+        input.accepted.first_max_time=input.accepted.second_max_time=13;
+        input.accepted.event_interval=26;input.parent.phase_us=5000;
+        business.required_bandwidth_mhz=2;run();
+        r=&state.records[0];ws63_radio_review_row *row=&r->rows[1];
+        assert(!r->rows[0].calls && row->calls==1 && row->feasible==1);
+        assert(row->quote.candidate_id==3 && row->quote.candidate_version==2 &&
+            row->frame_us[0]==1382 && row->frame_us[1]==1382 && row->first_ticks==13 &&
+            row->second_ticks==13 && row->event_ticks==26 && row->events==1);
+        assert(row->decision==AUDIO_ADMIT_UNKNOWN && !row->quote.proofs && !r->execution_authorized);
+        input.frame_layout[0]=input.frame_layout[1]=(audio_iob_periodic_layout){1,1,1,4};
+        input.snapshot.configuration_epoch++;run();
+        row=&state.records[1].rows[1];
+        assert(row->feasible && row->quote.candidate_id==3 && row->frame_extent[0].phy_data_bytes==331 &&
+            row->frame_extent[1].fragments==1 && !state.records[1].execution_authorized);
+        input.accepted.second_bw=0;input.accepted.second_max_time=24;
+        input.accepted.event_interval=37;input.snapshot.configuration_epoch++;run();
+        row=&state.records[2].rows[1];
+        assert(row->decision==AUDIO_ADMIT_PEER && !state.records[2].execution_authorized);
+        business.required_bandwidth_mhz=4;input.snapshot.configuration_epoch++;run();
+        r=&state.records[3];
+        assert(!r->rows[0].calls && !r->rows[1].calls && !r->execution_authorized);
+        setup(role);
+        input.accepted.first_bw=input.accepted.second_bw=1;
+        input.accepted.first_max_time=input.accepted.second_max_time=13;
+        input.accepted.event_interval=26;input.parent.phase_us=5000;
+        input.limits.buffer_bytes=323;
+        run();r=&state.records[0];
+        assert(!r->rows[1].feasible && !r->execution_authorized);
+    }
+}
+#endif
 int main(int argc,char **argv)
 {
+#ifdef WS63_AUDIO_VENDOR_GFSK2M
+    if(argc==2 && !strcmp(argv[1],"--vendor")){vendor_review();return 0;}
+#endif
     if(argc==2 && !strcmp(argv[1],"--framed")){framed();return 0;}
     for(unsigned role=0;role<2;role++) {
         setup(role);ws63_radio_review_input saved_input=input;audio_business_contract saved_business=business;run();

@@ -6519,3 +6519,57 @@ python3 -B tools/ws63_audio/hi3372_peer/media_evidence.py "$w" --explain-tx-sele
 * 429 项互通、75 项配套工具和 Tcl 回放通过。原 RX_LEAD 报告和已封存的
   TX_DISPATCH 发送选择报告逐字节复现。新增任务位图判据独立于 event 9，
   允许展示完整的故障链，保留原活动账本冲突和所有验收失败。
+
+### 2026-12-13　方格 GFSK 2 MHz 评审目录版本 2
+
+**历史实板**　输入为 artifacts/ws63-audio/hi3372-native-install-309-20261213/
+observe/23121309.uart.bin，SHA-256
+`6b4aa4e09caf10f5f725bbc4d219ff9c9924b3270c749f63ae57010e08390b15`。
+第 1 代的 RADIO_REVIEW_WIRE 是适配后的 56 B 内部计划，不能充当空口 0x0022。
+双向 PHY 元组为 (0,1,3,0)，在旧评审中只有 1 MHz 候选，stage=6、reasons=280。
+保留历史空 ISO 结论及原缺项。没有实测第 3 号候选的评审输出。
+
+**实现**　基于 52e341a8f 的本节修改。audio_ws63_profile.c 的同一只读表承担
+模式解析和枚举。版本 1 保留原 ID。方格版本 2 把 FT1 GFSK 2 MHz 定为 ID 3，
+编译表为 1、3。ws63_radio_planner.c 用稠密行保存，双方帧型、带宽、导频与
+CRC 类型都要匹配。交付、租约、帧长和时序报告用真实 ID。独立脚本从构建版本
+检查行序及实际 PHY，旧日志缺少 2 MHz 时显式给出缺证。未更改安装、现场安全
+校验、r1、缓存、时隙或 credit。
+
+**主机复算**　T 的 SDU 320 B，PDU 上限 327 B，MIC 4 B。按 331 B 的
+容量预算得 1382 µs，两方向加各自 125 µs 后各取 13 tick。加提前量 4 tick、
+父占用 8 tick 及保护 1500 µs，总计 6250 µs。按 324 B 算为 1354 µs，
+不能从容量反推实发长度。1 MHz 重现 stage 6。2 MHz 到达 stage 7，方向 0
+的 SOURCE_SETUP 首先失败。单 SDU 时 reference=0，准备相位 250 µs 加
+声明提交上界 3000 µs 得 +3250 µs，晚于 -1000 µs 截止点 4250 µs。
+anchor=0 也不能证明有正交付余量。B0/B2 翻译沿用本地配置，没有已协商的
+正 A/R 证据。不能据此断言空 ISO 或原生接收失败，更不能直接改 A/R。
+另用合成的 10000/6000 µs 只核算模型成功分支，仍无执行授权。
+
+**复现**　仓库根运行。SDK 构建脚本须给出新的输出名，未调用烧录器。
+原始 GCC 16 构建问题保留。同步字函数已修正同名冲突，单独 2 项同步字及
+5 项目录测试通过。1440 B 池 GCC 全量构建仍在 test_native_work.c 等遇到
+既有 -Werror，记录于 host-gfsk2m-pool-20261213。Clang ASan/UBSan 的
+640/1440 B 两组分别通过 1818/1819 项，148 项 Python 通过。
+
+```sh
+a=artifacts/ws63-audio
+v=$a/hi3372-gfsk-review-20261213
+(cd "$v" && sha256sum --quiet -c SHA256SUMS)
+PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_control_campaign test_business_review_evidence test_service_timing_evidence test_pcm_profile
+python3 -B tools/ws63_audio/test_host.py replay-review-640 --temporary-build --sanitize
+python3 -B tools/ws63_audio/test_host.py replay-review-1440 --temporary-build --sanitize --pool-1440
+sed 's/build-fangge-media-309-catalog-20261213/replay-review-sdk/' "$v/build.sh" | bash
+```
+
+清单 SHA-256 为 `0e164504c78535430bf2855e9ac32a4dbed8708bf3ceff45c6fa61b795f8a1f2`。
+build-fangge-media-309-catalog-20261213 的 26 项链接检查通过。实际 ELF
+0x291672 和 0x291cf4 均调用 0x27757c，0x277a38 的表为
+`00 00 00 03 00 02 00 01 03 00`。ELF、签名应用和 FWPKG 依次为
+
+* `f7b4180cca6aacb14b47da64f84472511abd42597587e758b003bdb6c8eb586f`
+* `476bc3fbc17e74ed20195d8a8824e29930e36e723cd4b60fdba58dd9a331965d`
+* `468e0dc1a0aa2775f5da3d234b0368fc95767c1c7511d55210e26b785fd1254a`
+
+本节实板、IQ、CRC 解码、唯一关联与第三方验证均未执行。原生拒收和
+反向接收窗口继续独立排查。正式回调、清退、AUTO、M0～M5 均未关闭。

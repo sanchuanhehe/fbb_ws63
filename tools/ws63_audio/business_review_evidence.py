@@ -120,10 +120,20 @@ def decode_wire(hexadecimal):
     return result
 
 
+# Stable IDs are intentionally independent of the C table and dense row indices.
+# Values are frame, bandwidth code, pilot and CRC type for both directions.
+REVIEW_PHY={1:(0,0,3,0),2:(1,2,2,0),3:(0,1,3,0)}
+
+def accepted_kind(wire,prefix):
+    phy=tuple(wire[prefix+k] for k in ('frame','bw','pilot','crc_type'))
+    return next((k for k,v in REVIEW_PHY.items() if v==phy),None)
+
 def frame_us(kind, storage):
-    if not 0 < storage <= 2047:
+    if type(kind) is not int or kind not in REVIEW_PHY or type(storage) is not int or not 0 < storage <= 2047:
         raise ValueError('PHY storage capacity')
-    return psk_airtime((storage, 0, 10, 2, 2))[-1] if kind == 2 else 10+32+40+storage*8+24
+    if kind==2:return psk_airtime((storage,0,10,2,2))[-1]
+    # FT1 ramp is fixed. Only the on-air bits scale with GFSK symbol rate.
+    return 10+(32+40+storage*8+24)//(2 if kind==3 else 1)
 
 
 def periodic_extent(sdu,pdu,layout):
@@ -141,7 +151,7 @@ def periodic_extent(sdu,pdu,layout):
         body_mic=body+layout['mic'],phy=body+outer+layout['mic'],outer=outer,fragments=fragments)
 
 
-def calculate(wire, resource, business, candidate,buffer_layout=0,frame_layouts=None):
+def calculate(wire, resource, business, candidate,buffer_layout=0,frame_layouts=None,*,rejection=None):
     """Conditional arithmetic only; cannot attest bounds, leases or peer support.
 
     v1 runtime observation supports the owner's one requested period/direction.
@@ -152,7 +162,7 @@ def calculate(wire, resource, business, candidate,buffer_layout=0,frame_layouts=
         if frame_layouts is not None and (len(frame_layouts)!=2 or frame_layouts[0]!=frame_layouts[1] or
             buffer_layout!=0 or frame_layouts[0]['mic']!=resource['mic']):raise ValueError('one complete-PDU contract')
         first = resource['first_direction']; group = resource['group']*125
-        if candidate not in (1,2) or first not in (0,1) or group <= 0:
+        if type(candidate) is not int or candidate not in REVIEW_PHY or first not in (0,1) or group <= 0:
             raise ValueError('candidate/direction/group')
         margins=[]; periods=[]; sizes=[]; fragments=[]; counts=[]; airtime=[]; extents=[]
         for d, prefix in enumerate(('first_', 'second_')):
@@ -163,8 +173,7 @@ def calculate(wire, resource, business, candidate,buffer_layout=0,frame_layouts=
             if period <= 0 or numerator % 8000000 or group % period:
                 raise ValueError('nonintegral demand/period')
             size=numerator//8000000; old_pdu=wire[prefix+'pdu']; old_sdu=wire[prefix+'sdu']
-            accepted=(wire[prefix+'frame'],wire[prefix+'bw'],wire[prefix+'pilot'],wire[prefix+'crc_type'])
-            kind={(0,0,3,0):1,(1,2,2,0):2}.get(accepted)
+            kind=accepted_kind(wire,prefix)
             if not kind or (frame_layouts is None and old_pdu < old_sdu) or wire[prefix+'adaptation']:
                 raise ValueError('unsupported accepted catalog entry')
             accepted_phy=periodic_extent(old_sdu,old_pdu,frame_layouts[d])['phy'] if frame_layouts else old_pdu+resource['mic']
@@ -221,8 +230,13 @@ def calculate(wire, resource, business, candidate,buffer_layout=0,frame_layouts=
                 bound=consume-ready+resource['jitter_us']+resource['clock_error_us']
                 if b.get('origin',0)==1 and b['delivery_response_us']+resource['clock_error_us']>=phase_lo+b['sink_us']:
                     raise ValueError('formal callback reaches earliest playback too late')
-                if (ready+resource['jitter_us']+resource['source_bound_us']>resource['cutoff_us'] or
-                    radio_end+resource['host_bound_us']+resource['clock_error_us']>delivery or
+                latest_submit=ready+resource['jitter_us']+resource['source_bound_us']
+                if latest_submit>resource['cutoff_us']:
+                    if rejection is not None:
+                        rejection.update(reason='source_setup',direction=d,latest_submit_us=latest_submit,
+                            cutoff_us=resource['cutoff_us'],frame_us=airtime,ticks=ticks)
+                    raise ValueError('source setup misses cutoff')
+                if (radio_end+resource['host_bound_us']+resource['clock_error_us']>delivery or
                     not 0<bound<=b['deadline_us']):
                     raise ValueError('source/cutoff/delivery/consume deadline')
                 maximum=max(maximum,bound)
@@ -285,12 +299,15 @@ def rx_lease_observation(record,pools,candidate,resource):
         arrival_bound_verified=False,complete_snapshot_verified=False,execution_authorized=False)
 
 
-def business_review_observation(data, parent, role, accepted_wire=None,version=None,buffer_version=0,frame_version=0):
+def business_review_observation(data, parent, role, accepted_wire=None,version=None,buffer_version=0,frame_version=0,
+                                catalog_version=1):
     checks={}; errors=[]; samples=[]; scope=None
     try:
         scope_rows=ctrl_rows(data,'RADIO_REVIEW_SCOPE','version parent reviews samples omitted unavailable input_error busy max_us bounds_verified execute irq')
         if len(scope_rows)!=1:raise ValueError('one review scope required')
         scope=scope_rows[0]
+        if type(catalog_version) is not int or catalog_version not in (1,2):
+            raise ValueError('typed radio catalog version')
         if type(frame_version) is not int or frame_version not in (0,1):raise ValueError('typed frame contract version')
         layouts=ctrl_rows(data,'RADIO_FRAME_LAYOUT','version slot direction layout_version linked type_index mic owner_verified execute irq')
         extents=ctrl_rows(data,'RADIO_FRAME_EXTENT','version slot candidate direction sdu pdu_limit data body pdu body_mic phy outer fragments irq')
@@ -384,8 +401,13 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                 v['clock_error_us']!=resource['clock_error_us'] for v in timing_inputs if v['slot']==slot):
                 raise ValueError('timing inputs disagree with the same owned resource snapshot')
             candidates=[v for v in rows if v['slot']==slot]
-            if [v['candidate'] for v in candidates]!=list(range(1,r['candidates']+1)) or not 1<=r['candidates']<=2:
+            ids=[v['candidate'] for v in candidates]
+            catalogs=([1],[1,2]) if catalog_version==1 else ([1,3],[1,2,3])
+            if len(ids)!=r['candidates'] or ids not in catalogs:
                 raise ValueError('catalog candidate identity')
+            peers=[accepted_kind(wire,p) for p in ('first_','second_')]
+            if any(k not in ids for k in peers):
+                raise ValueError('accepted PHY missing from this catalog')
             for c in candidates:
                 lease=None;rx_lease=None
                 if scope['version'] in (2,3,4):
@@ -401,7 +423,11 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                 if not c['calls']:
                     if c['feasible'] or c['model']==0:raise ValueError('unevaluated candidate reported feasible')
                     continue
-                expected=calculate(wire,resource,b,c['candidate'],1 if buffer_version and not frame_layouts else 0,frame_layouts)
+                rejection={}
+                expected=calculate(wire,resource,b,c['candidate'],1 if buffer_version and not frame_layouts else 0,
+                                   frame_layouts,rejection=rejection)
+                if rejection and (c['model'],c['stage'],c['decision'])!=(-8,7,7):
+                    raise ValueError('source setup must retain its service timeout')
                 if expected and 'frame_extents' in expected:
                     for d,e in enumerate(expected['frame_extents']):
                         key=(slot,c['candidate'],d);matches=[v for v in extents if (v['slot'],v['candidate'],v['direction'])==key]
@@ -434,8 +460,7 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                     if expected['nse']!=1 or expected['bn0']!=1 or expected['bn1']!=1:decision=2
                     elif expected['bytes0']>resource['tx_max']:decision=8
                     else:
-                        kind=(1,2)[wire['first_frame']]
-                        if c['candidate']!=kind or any(expected['bytes'+str(d)]!=wire[('first_' if d^role==0 else 'second_')+'sdu'] or
+                        if peers!=[c['candidate']]*2 or any(expected['bytes'+str(d)]!=wire[('first_' if d^role==0 else 'second_')+'sdu'] or
                             expected['period'+str(d)]!=wire[('first_' if d^role==0 else 'second_')+'period_us'] for d in range(2)):
                             decision=3
                     if c['decision']!=decision or not c['reasons'] & (1<<c['decision']):
@@ -443,7 +468,7 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                 elif c['decision'] not in (6,7,8,11) or not c['reasons'] & (1<<c['decision']):
                     raise ValueError('missing capacity/deadline/resource rejection')
                 samples.append(dict(slot=slot,candidate=c['candidate'],model_feasible=bool(expected),
-                    recomputed=expected,record=c,lease=lease,rx_lease=rx_lease,timing=timing))
+                    recomputed=expected,record=c,lease=lease,rx_lease=rx_lease,timing=timing,rejection=rejection))
         checks['lifetime_max_covers_prefix']=scope['max_us']>=max_time and (scope['omitted']>0 or scope['max_us']==max_time)
         checks['independent_full_budget']=True
         if scope['version'] in (2,3,4):checks['explicit_unknown_cross_group_bounds']=True
@@ -457,7 +482,7 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
         errors.append(str(error))
     return dict(scope='Host shadow review from actual configured PCM/live reserved capacities; declared bounds and ideal clock only',
         observation_pass=all(checks.values()) and bool(checks) and not errors,checks=checks,record=scope,
-        samples=samples,errors=errors,execution_authorized=False,physical_bound_verified=False,full_acceptance=False)
+        samples=samples,errors=errors,catalog_version=catalog_version,execution_authorized=False,physical_bound_verified=False,full_acceptance=False)
 
 
 def map_review(run,map_path):
@@ -485,7 +510,8 @@ def map_review(run,map_path):
             raise ValueError('budget and map need the same clean boot/parent/role/UART')
         boards[serial]=dict(business_review_observation(data,identity['parent'],role,bytes.fromhex(plan['wire']),
             version=build['radio_business_review_version'],buffer_version=build.get('radio_buffer_contract_version',0),
-            frame_version=build.get('radio_frame_contract_version',0)),
+            frame_version=build.get('radio_frame_contract_version',0),
+            catalog_version=build.get('radio_review_catalog_version',1)),
             provenance=selection)
     return dict(input_kind='first-event-map-and-frozen-wire-not-PHY-readback',
         campaign_sha256=hashlib.sha256(campaign.read_bytes()).hexdigest(),
@@ -522,7 +548,8 @@ def main():
                 raise ValueError('PHY evidence owner/readback mismatch')
             parent=observed['child']['records']['child']['generation']
             boards[serial]=dict(business_review_observation(data,parent,role,bytes.fromhex(observed['wire']),version,
-                buffer_version=build.get('radio_buffer_contract_version',0),frame_version=build.get('radio_frame_contract_version',0)),provenance=provenance)
+                buffer_version=build.get('radio_buffer_contract_version',0),frame_version=build.get('radio_frame_contract_version',0),
+                catalog_version=build.get('radio_review_catalog_version',1)),provenance=provenance)
         result=dict(campaign_sha256=digest,phy_sha256=hashlib.sha256(args.phy.read_bytes()).hexdigest(),
             tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),boards=boards,
             observation_pass=all(b['observation_pass'] for b in boards.values()),full_acceptance=False)

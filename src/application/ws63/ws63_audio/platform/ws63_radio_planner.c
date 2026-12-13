@@ -35,17 +35,27 @@ static audio_result margin(const ws63_radio_review_input *in,unsigned d,uint16_t
     if(actual<minimum || actual-minimum>UINT16_MAX)return AUDIO_E_DATA;
     *out=(uint16_t)(actual-minimum);return AUDIO_OK;
 }
+static int peer_phy(const audio_iob_wire *a,const audio_ws63_radio_entry *m)
+{
+    return a->first_frame==m->frame && a->second_frame==m->frame &&
+           a->first_bw==m->bandwidth && a->second_bw==m->bandwidth &&
+           a->first_pilot==m->pilot && a->second_pilot==m->pilot &&
+           a->first_crc_type==m->crc_type && a->second_crc_type==m->crc_type;
+}
 static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radio_query *q,audio_radio_quote *quote)
 {
     ws63_radio_planner *p=user;const ws63_radio_review_input *in=&p->input;
-    unsigned index=q->candidate->id-1u;
-    if(index>=WS63_RADIO_ROWS)return AUDIO_ADMIT_MALFORMED;
+    size_t count,index=0;
+    const audio_ws63_radio_entry *catalog=audio_ws63_radio_catalog(&count);
+    while(index<count && catalog[index].kind+1u!=q->candidate->id)++index;
+    if(index>=count || index>=WS63_RADIO_ROWS)return AUDIO_ADMIT_MALFORMED;
+    const audio_ws63_radio_entry *mode=&catalog[index];
     ws63_radio_review_row *row=&p->current->rows[index];++row->calls;
     const audio_iob_wire *a=&in->accepted;p->trial=*a;
-    unsigned kind=index;
-    p->trial.first_frame=p->trial.second_frame=kind?1u:0u;
-    p->trial.first_bw=p->trial.second_bw=kind?2u:0u;
-    p->trial.first_pilot=p->trial.second_pilot=kind?2u:3u;
+    p->trial.first_frame=p->trial.second_frame=mode->frame;
+    p->trial.first_bw=p->trial.second_bw=mode->bandwidth;
+    p->trial.first_pilot=p->trial.second_pilot=mode->pilot;
+    p->trial.first_crc_type=p->trial.second_crc_type=mode->crc_type;
     /* Legacy preserves its accepted quota/headroom policy. Explicit framing
      * keeps the accepted complete-PDU ceiling, including fragmented profiles;
      * the core derives THIS business demand's DATA/body/PHY shape. Do not
@@ -119,8 +129,7 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
             else if(rx_lease_result!=AUDIO_OK && rx_lease_result!=AUDIO_E_BUSY)decision=AUDIO_ADMIT_MALFORMED;
         }
         /* Existing accepted PHY/configuration is the ONLY known peer scope. */
-        if(decision==AUDIO_ADMIT_UNKNOWN && (b->wire.first_frame!=a->first_frame ||
-           b->wire.first_bw!=a->first_bw || b->wire.first_pilot!=a->first_pilot ||
+        if(decision==AUDIO_ADMIT_UNKNOWN && (!peer_phy(a,mode) ||
            b->wire.first_sdu!=a->first_sdu || b->wire.second_sdu!=a->second_sdu ||
            b->wire.first_period_us!=a->first_period_us || b->wire.second_period_us!=a->second_period_us))
             decision=AUDIO_ADMIT_PEER;
@@ -174,7 +183,9 @@ audio_result ws63_radio_planner_review(ws63_radio_planner *p,const ws63_radio_re
     checked=frame_contract(in);if(checked!=AUDIO_OK)return checked;
     if((p->generation && p->generation!=in->snapshot.peer_epoch) || in->snapshot.configuration_epoch<=p->last_epoch)
         return AUDIO_E_STALE;
-    if(p->reviews==UINT32_MAX)return AUDIO_E_RESOURCE;
+    size_t count=0;
+    const audio_ws63_radio_entry *catalog=audio_ws63_radio_catalog(&count);
+    if(!count || count>WS63_RADIO_ROWS || p->reviews==UINT32_MAX)return AUDIO_E_RESOURCE;
     p->busy=1;p->input=*in;p->generation=in->snapshot.peer_epoch;p->last_epoch=in->snapshot.configuration_epoch;++p->reviews;
     p->current=p->used<WS63_RADIO_REVIEWS?&p->records[p->used++]:&p->discard;
     if(p->current==&p->discard)++p->omitted;
@@ -187,16 +198,13 @@ audio_result ws63_radio_planner_review(ws63_radio_planner *p,const ws63_radio_re
     record->business=*business;record->input=*in;record->snapshot=in->snapshot;record->reference_sequence=in->reference_sequence;
     record->group_ticks=in->accepted.group_interval;record->phase_us=in->parent.phase_us;
     record->anchor_us=in->accepted.anchor_delay_us;record->reference_us=in->accepted.reference_delay_us;
-    audio_radio_candidate candidates[2];size_t count=0;
-    for(unsigned kind=0;kind<2;kind++) {
-        audio_iob_direction d={.frame=(uint8_t)(kind?1:0),.bandwidth=(uint8_t)(kind?2:0),
-            .pilot=(uint8_t)(kind?2:3),.crc_type=0};audio_ws63_radio_kind mode;
-        if(audio_ws63_radio_resolve(&d,&mode)!=AUDIO_OK)continue;
+    audio_radio_candidate candidates[WS63_RADIO_ROWS];
+    for(size_t i=0;i<count;i++) {
+        const audio_ws63_radio_entry *m=&catalog[i];
         unsigned evidence=AUDIO_RADIO_STANDARD|AUDIO_RADIO_NATIVE;
-        if(in->accepted.first_frame==d.frame && in->accepted.second_frame==d.frame &&
-           in->accepted.first_bw==d.bandwidth && in->accepted.second_bw==d.bandwidth &&
-           in->accepted.first_pilot==d.pilot && in->accepted.second_pilot==d.pilot)evidence|=AUDIO_RADIO_PEER;
-        candidates[count++]=(audio_radio_candidate){kind+1u,AUDIO_WS63_RADIO_CATALOG_VERSION,(uint8_t)(kind?4:1),(uint8_t)evidence};
+        if(peer_phy(&in->accepted,m))evidence|=AUDIO_RADIO_PEER;
+        candidates[i]=(audio_radio_candidate){m->kind+1u,AUDIO_WS63_RADIO_CATALOG_VERSION,
+            (uint8_t)(1u<<m->bandwidth),(uint8_t)evidence};
     }
     audio_radio_policy policy={.version=1,.allowed_bandwidths=7,.include_unverified=1};
     record->count=(uint8_t)count;

@@ -261,6 +261,7 @@ def main():
                       'pcm_rx_task_dispatch_version':m.get('pcm_rx_task_dispatch_version',0),
                       'pcm_due_after_source_version':m.get('pcm_due_after_source_version',0),
                       'radio_business_review_version':m.get('radio_business_review_version',0),
+                      'radio_review_catalog_version':m.get('radio_review_catalog_version',1),
                       'radio_buffer_contract_version':m.get('radio_buffer_contract_version',0),
                       'radio_frame_contract_version':m.get('radio_frame_contract_version',0),
                       'iob_parameter_exchange_version':m.get('iob_parameter_exchange_version',0),

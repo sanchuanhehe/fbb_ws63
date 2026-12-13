@@ -5,7 +5,11 @@
 #include "audio_iob_resource.h"
 
 #define WS63_RADIO_REVIEWS 4u
+#if defined(WS63_AUDIO_VENDOR_GFSK2M) && defined(WS63_AUDIO_PCM_PSK4M)
+#define WS63_RADIO_ROWS 3u
+#else
 #define WS63_RADIO_ROWS 2u
+#endif
 /* Value-only input from the serialized Host owner AFTER actual reservation.
  * Local TX and RX capacities are distinct; neither is a remote credit or a
  * cross-group lease. Source/Host bounds below remain DECLARED/uncalibrated. */
@@ -49,6 +53,8 @@ typedef struct {
     audio_business_contract business;
     ws63_radio_review_input input;
     audio_radio_snapshot snapshot;
+    /* Both arrays use the same dense enumeration order, including rejected
+     * candidates that never reach the budget query. IDs may be sparse. */
     ws63_radio_review_row rows[WS63_RADIO_ROWS];
     audio_radio_candidate_report decisions[WS63_RADIO_ROWS];
     uint64_t finished_us;

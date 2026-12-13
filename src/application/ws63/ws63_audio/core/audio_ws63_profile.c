@@ -5,21 +5,32 @@
 #include "audio_iob_budget.h"
 #include <string.h>
 
+static const audio_ws63_radio_entry radio_catalog[]={
+    {AUDIO_WS63_RADIO_GFSK1M,0,0,3,0},
+#ifdef WS63_AUDIO_PCM_PSK4M
+    {AUDIO_WS63_RADIO_PSK4M_MCS10,1,2,2,0},
+#endif
+#ifdef WS63_AUDIO_VENDOR_GFSK2M
+    {AUDIO_WS63_RADIO_GFSK2M,0,1,3,0},
+#endif
+};
+const audio_ws63_radio_entry *audio_ws63_radio_catalog(size_t *count)
+{
+    if(!count)return NULL;
+    *count=sizeof(radio_catalog)/sizeof(radio_catalog[0]);
+    return radio_catalog;
+}
 audio_result audio_ws63_radio_resolve(const audio_iob_direction *d,audio_ws63_radio_kind *out)
 {
     if(!d || !out)return AUDIO_E_ARGUMENT;
-    if(d->frame==0 && d->bandwidth==0 && d->pilot==3 && d->crc_type==0)
-        *out=AUDIO_WS63_RADIO_GFSK1M;
-#ifdef WS63_AUDIO_VENDOR_GFSK2M
-    else if(d->frame==0 && d->bandwidth==1 && d->pilot==3 && d->crc_type==0)
-        *out=AUDIO_WS63_RADIO_GFSK2M;
-#endif
-#ifdef WS63_AUDIO_PCM_PSK4M
-    else if(d->frame==1 && d->bandwidth==2 && d->pilot==2 && d->crc_type==0)
-        *out=AUDIO_WS63_RADIO_PSK4M_MCS10;
-#endif
-    else return AUDIO_E_UNSUPPORTED;
-    return AUDIO_OK;
+    for(size_t i=0;i<sizeof(radio_catalog)/sizeof(radio_catalog[0]);++i) {
+        const audio_ws63_radio_entry *m=&radio_catalog[i];
+        if(d->frame==m->frame && d->bandwidth==m->bandwidth && d->pilot==m->pilot && d->crc_type==m->crc_type) {
+            *out=(audio_ws63_radio_kind)m->kind;
+            return AUDIO_OK;
+        }
+    }
+    return AUDIO_E_UNSUPPORTED;
 }
 audio_result audio_ws63_radio_airtime(void *user,const audio_iob_direction *d,uint32_t *out)
 {

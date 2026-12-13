@@ -3172,6 +3172,7 @@ def main():
         'native_rx_custody_version':int(a.pcm_session and a.service_channel),
         'acquisition_normalization_version':2 if a.service_channel else 0,
         'radio_business_review_version':(4 if a.pcm_receive_budget else 3) if a.service_channel else 0,
+        'radio_review_catalog_version':2 if a.query_vendor_context else 1,
         'radio_buffer_contract_version':int(a.service_channel),
         'radio_frame_contract_version':int(a.service_channel),
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,
