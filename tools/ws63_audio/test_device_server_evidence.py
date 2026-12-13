@@ -79,9 +79,10 @@ class DeviceServerEvidence(unittest.TestCase):
         tx_pd = sampled + ['--vendor-tx-pd']
         b2_map = tx_pd + ['--vendor-b2-map']
         readback = b2_map + ['--vendor-install-check']
+        links = readback + ['--vendor-link-check']
         # Stop at the first output operation, before creating files or calling the SDK.
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
-            valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback)
+            valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links)
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
@@ -110,6 +111,9 @@ class DeviceServerEvidence(unittest.TestCase):
             reject(['--vendor-install-check'])
             reject(tx_pd + ['--vendor-install-check'])
             reject(readback + ['--pcm-restart'])
+            reject(['--vendor-link-check'])
+            reject(b2_map + ['--vendor-link-check'])
+            reject(links + ['--pcm-restart'])
             for profile in valid[1:]:
                 for option in ('--query-vendor-context', '--query-native-auth', '--pcm-secure', '--query-peer-source',
                                '--query-native-open', '--query-source-config', '--peer-discovery'):

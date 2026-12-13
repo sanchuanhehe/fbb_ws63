@@ -31,6 +31,14 @@ typedef struct {
     /* Owner-only equality checks. An absent sample has no pass semantics. */
     uint32_t setup_checked,setup_matched,task_sampled,task_mismatch;
     uint64_t first_sample_us,last_sample_us;
+#ifdef WS63_AUDIO_VENDOR_LINK_CHECK
+    /* Public SED fields from the first check and aggregate boolean results.
+     * No copy of either installed input, the mask or the basis. */
+    uint32_t link_checks,link_unreadable,link_changed,selector_match,parent_match,child_match;
+    uint32_t parent_sync,child_sync;
+    uint16_t parent_control,child_control;
+    uint8_t parent_sel168,parent_sel154,child_sel168,child_sel154;
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
     uint32_t cache_installs,cache_hits,cache_misses,cache_rejected,cache_clears;

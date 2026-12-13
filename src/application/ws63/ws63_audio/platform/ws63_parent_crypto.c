@@ -303,6 +303,46 @@ static __attribute__((noinline)) int ws63_child_install_matches(const ws63_paren
     }
     return different==0;
 }
+#ifdef WS63_AUDIO_VENDOR_LINK_CHECK
+/* Task only, under the existing live ownership check. The paired 309
+ * native_lm_gle_acb_set_iv selects +182 when either two-bit selector is 2,
+ * otherwise +6. Reconstruct the current selector, then check it against
+ * the original setter's mutation. Never export the mutation or read a key.
+ * This is evidence only. Retain the existing child fail-closed checks. */
+static __attribute__((noinline)) void ws63_link_setup_sample(ws63_parent_crypto *p,
+    const volatile uint16_t *child,int matched)
+{
+    ws63_parent_crypto_observation *o=&p->observation;
+    const volatile uint16_t *parent=sed(p->acb);
+    count(o,&o->link_checks);
+    if(!parent || parent==child) {
+        count(o,&o->link_unreadable);return;
+    }
+    uint16_t pc=parent[2],cc=child[2];
+    uint8_t pt=(uint8_t)((parent[84]>>10)&3u),pr=(uint8_t)((parent[77]>>13)&3u);
+    uint8_t ct=(uint8_t)((child[84]>>10)&3u),cr=(uint8_t)((child[77]>>13)&3u);
+    const unsigned offset=(pt==2u || pr==2u)?91u:3u;
+    uint32_t word=parent[offset];
+    word|=(uint32_t)parent[offset+1]<<16;
+    uint32_t sync=child[3];
+    sync|=(uint32_t)child[4]<<16;
+    if(!word || word==UINT32_MAX || !sync || sync==UINT32_MAX || (pc&cc&0xf00u)!=0xf00u) {
+        count(o,&o->link_unreadable);return;
+    }
+    if(o->link_checks-o->link_unreadable==1) {
+        o->parent_sync=word;o->child_sync=sync;
+        o->parent_control=pc;o->child_control=cc;
+        o->parent_sel168=pt;o->parent_sel154=pr;
+        o->child_sel168=ct;o->child_sel154=cr;
+    } else if(o->parent_sync!=word || o->child_sync!=sync ||
+              o->parent_control!=pc || o->child_control!=cc ||
+              o->parent_sel168!=pt || o->parent_sel154!=pr ||
+              o->child_sel168!=ct || o->child_sel154!=cr)count(o,&o->link_changed);
+    if(p->parent_mask==word)count(o,&o->selector_match);
+    if(ws63_child_install_matches(p,parent,word))count(o,&o->parent_match);
+    if(matched)count(o,&o->child_match);
+}
+#endif
 #endif
 audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t epoch,
     uint32_t id,uint16_t iob,uint8_t role)
@@ -356,7 +396,11 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
 #ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
         else {
             count(o,&o->setup_checked);
-            if(ws63_child_install_matches(p,s,mask))count(o,&o->setup_matched);
+            int matched=ws63_child_install_matches(p,s,mask);
+#ifdef WS63_AUDIO_VENDOR_LINK_CHECK
+            ws63_link_setup_sample(p,s,matched);
+#endif
+            if(matched)count(o,&o->setup_matched);
             else r=invalidate_reason(p,AUDIO_E_SECURITY,WS63_CRYPTO_CHILD_READBACK);
         }
 #endif
@@ -403,6 +447,9 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
         else if(!osal_in_interrupt()) {
             ws63_parent_crypto_observation *o=&p->observation;
             int matched=ws63_child_install_matches(p,s,mask);
+#ifdef WS63_AUDIO_VENDOR_LINK_CHECK
+            ws63_link_setup_sample(p,s,matched);
+#endif
             o->last_sample_us=uapi_tcxo_get_us();
             if(!o->task_sampled)o->first_sample_us=o->last_sample_us;
             count(o,&o->task_sampled);

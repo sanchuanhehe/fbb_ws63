@@ -1222,6 +1222,13 @@ static __attribute__((noinline)) void child_crypto_report(void)
         osal_printk("[AUDIOCTRL] CHILD_SETUP_RETIRED version=1 generation=%u epoch=%u iob=%u checked=%u matched=%u samples=%u mismatch=%u first_us=%llu last_us=%llu saturated=%u scope=local-task-only irq=0\r\n",
             co.generation,co.epoch,co.iob,co.setup_checked,co.setup_matched,co.task_sampled,co.task_mismatch,
             (unsigned long long)co.first_sample_us,(unsigned long long)co.last_sample_us,co.saturated);
+#ifdef WS63_AUDIO_VENDOR_LINK_CHECK
+        osal_printk("[AUDIOCTRL] LINK_SETUP_RETIRED version=1 generation=%u epoch=%u acb=%u iob=%u checks=%u unreadable=%u changed=%u selected=%u parent=%u child=%u parent_sync=%u child_sync=%u parent_ctrl=%u child_ctrl=%u p168=%u p154=%u c168=%u c154=%u scope=local-task-only irq=0\r\n",
+            co.generation,co.epoch,co.acb,co.iob,co.link_checks,co.link_unreadable,co.link_changed,
+            co.selector_match,co.parent_match,co.child_match,co.parent_sync,co.child_sync,
+            co.parent_control,co.child_control,co.parent_sel168,co.parent_sel154,
+            co.child_sel168,co.child_sel154);
+#endif
     }
 #endif
 #ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE

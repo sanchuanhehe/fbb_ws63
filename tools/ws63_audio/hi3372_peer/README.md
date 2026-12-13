@@ -1845,6 +1845,15 @@ Host checks use Clang with CMake `-DAUDIO_SANITIZERS=ON` and
 The exact argument vector used for this candidate is in
 `artifacts/ws63-audio/hi3372-b2-map-candidate-20261213/build.sh`.
 
+在下述完整 INSTALL_CHECK 构建命令后加 `--vendor-link-check` 并使用新输出名，
+生成带 `vendor_link_check_version=1` 的 309 T 观测固件。依赖同一 SDK 和
+Python 环境，命令仅构建，不烧录或复位。链接审计要求初装和任务核查都
+实际调用 `ws63_link_setup_sample`。保留原 CHILD_SETUP 结果，退休后
+另输出一条 `LINK_SETUP_RETIRED`。p168、p154、c168、c154 是选择字段，
+不标作空口帧型。selected、parent、child 分别累计原厂父链选择符合、
+按当前父链公开同步字核对一致和子链原有核对一致次数。任意缺项、饱和、
+不可读、选择变化都不能判为稳定匹配。合成 EM 用 `test_child_setup` 复核。
+
 For the isolated T installation check, append `--vendor-install-check` to the
 B2_MAP build with a fresh output name. It requires the same SDK, secure
 follower profile and toolchain. The build writes an ELF, images, manifest

@@ -6,7 +6,7 @@
 static void trial(unsigned omitted,unsigned changed)
 {
     ws63_parent_crypto p={0};uint32_t id=0;
-    omitted_word=omitted;hw_writes=0;reg(3)[2]=0xf00u;
+    omitted_word=omitted;hw_writes=0;memset((void *)reg(3),0,196);reg(3)[2]=0xf00u;
     assert(ws63_parent_crypto_bind(&p,3,9)==AUDIO_OK);
     inputs(&p,0);
     assert(ws63_parent_crypto_seal(&p)==AUDIO_OK);
@@ -16,6 +16,7 @@ static void trial(unsigned omitted,unsigned changed)
     assert(hw_writes==3 && ws63_parent_crypto_iob_owned(3,9,1,1));
     ws63_parent_crypto_observation *o=&p.observation;
     assert(o->setup_checked==1 && o->setup_matched==(unsigned)!omitted);
+    assert(o->link_checks==1 && o->link_unreadable==1 && !o->parent_sync);
     assert(o->installed==(unsigned)!omitted && !o->task_sampled);
     if(!omitted) {
         assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK);
@@ -23,11 +24,11 @@ static void trial(unsigned omitted,unsigned changed)
         if(changed)reg(1)[27+(changed-1)/2]^=(uint16_t)(changed%2?1:0x8000);
         reg(1)[32]=37; /* keep the active payload counter untouched */
         irq=1;assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK);irq=0;
-        assert(o->task_sampled==1 && !o->task_mismatch);
+        assert(o->task_sampled==1 && !o->task_mismatch && o->link_checks==2);
         assert(ws63_parent_crypto_iob_live(3,8,1,id,1)==AUDIO_E_STALE);
         assert(ws63_parent_crypto_iob_live(3,9,2,id,1)==AUDIO_E_SECURITY);
         assert(ws63_parent_crypto_iob_live(3,9,1,id,2)==AUDIO_E_SECURITY);
-        assert(o->task_sampled==1 && !o->task_mismatch);
+        assert(o->task_sampled==1 && !o->task_mismatch && o->link_checks==2);
         assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==(changed?AUDIO_E_SECURITY:AUDIO_OK));
         assert(o->task_sampled==2 && o->task_mismatch==(unsigned)!!changed);
         assert(o->last_sample_us>o->first_sample_us && reg(1)[32]==37);
@@ -47,10 +48,51 @@ static void trial(unsigned omitted,unsigned changed)
     retired(&p);assert(!locks);
 }
 
+static void selectors(unsigned a,unsigned b)
+{
+    ws63_parent_crypto p={0};uint32_t id=0;
+    volatile uint16_t *parent=reg(3);
+    memset((void *)parent,0,196);
+    parent[2]=0x2f41;parent[84]=(uint16_t)(a<<10);parent[77]=(uint16_t)(b<<13);
+    unsigned selected=(a==2 || b==2)?91u:3u;
+    parent[3]=0x1234;parent[91]=0x4321;
+    parent[selected]=0x63; /* Matches the fixture's parent mutation only. */
+    omitted_word=0;hw_writes=0;
+    assert(ws63_parent_crypto_bind(&p,3,9)==AUDIO_OK);
+    inputs(&p,0);
+    for(unsigned i=0;i<4;i++)
+        parent[27+i]=(uint16_t)(p.iv_basis[2*i]|((unsigned)p.iv_basis[2*i+1]<<8));
+    parent[27]^=0x63;
+    assert(ws63_parent_crypto_seal(&p)==AUDIO_OK);
+    assert(ws63_parent_crypto_reserve_iob(3,9,1,0,&id)==AUDIO_OK);
+    construct(id,1);
+    uint32_t sync=reg(1)[3]|((uint32_t)reg(1)[4]<<16);
+    assert(ws63_parent_crypto_install_iob(3,9,1,id,1,1)==AUDIO_OK);
+    ws63_parent_crypto_observation *o=&p.observation;
+    assert(o->link_checks==1 && !o->link_unreadable && !o->link_changed);
+    assert(o->selector_match==1 && o->parent_match==1 && o->child_match==1);
+    assert(o->parent_sync==0x63 && o->child_sync==sync && o->parent_sel168==a && o->parent_sel154==b);
+    assert(o->parent_control==0x2f41 && o->child_control==0xf00);
+    /* A later parent change is visible without changing the original
+     * child's protocol result, ownership, counters, or first observation. */
+    parent[selected]^=1u;
+    assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK);
+    assert(o->selector_match==1 && o->parent_match==1 && o->child_match==2 && o->link_changed==1);
+    parent[selected]^=1u;
+    parent[30]^=1u;
+    assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK);
+    assert(o->selector_match==2 && o->parent_match==1 && o->child_match==3 && o->link_changed==1);
+    assert(o->link_checks==3 && o->parent_sync==0x63 && !o->link_unreadable && hw_writes==3);
+    child_live=child_lm_live=0;
+    assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_OK);
+    retired(&p);assert(!locks);
+}
+
 int main(void)
 {
     trial(0,0);
     for(unsigned i=1;i<=4;i++)trial(i,0);
     for(unsigned i=1;i<=8;i++)trial(0,i);
+    for(unsigned a=0;a<4;a++)for(unsigned b=0;b<4;b++)selectors(a,b);
     return 0;
 }

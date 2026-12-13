@@ -1206,6 +1206,8 @@ def validate_vendor_install(parser, args):
                             profile['vendor_b2_map'] = True
                             if getattr(args,'vendor_install_check',False):
                                 profile['vendor_install_check'] = True
+                                if getattr(args,'vendor_link_check',False):
+                                    profile['vendor_link_check'] = True
     mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
                   if key not in ('name', 'artifact_root') and value != profile.get(key, parser.get_default(key))]
     if mismatches:
@@ -1332,6 +1334,8 @@ def main():
                    help='isolate the B2 child centre policy on the protected FangGe --vendor-tx-pd follower')
     p.add_argument('--vendor-install-check',action='store_true',
                    help='check owned child installation locally on the isolated --vendor-b2-map follower')
+    p.add_argument('--vendor-link-check',action='store_true',
+                   help='observe both local SED selectors on the isolated --vendor-install-check follower')
     p.add_argument('--vendor-rx-base',action='store_true',
                    help='sample the RX base twice at existing stamps on the isolated --vendor-child-map follower')
     p.add_argument('--query-media',action='store_true',
@@ -1488,6 +1492,8 @@ def main():
         p.error('--vendor-child-map requires the protected --query-media follower')
     if a.vendor_install_check and not a.vendor_b2_map:
         p.error('--vendor-install-check requires --vendor-b2-map')
+    if a.vendor_link_check and not a.vendor_install_check:
+        p.error('--vendor-link-check requires --vendor-install-check')
     if a.vendor_b2_map and not a.vendor_tx_pd:
         p.error('--vendor-b2-map requires --vendor-tx-pd')
     if a.vendor_tx_pd and not a.vendor_rx_base:
@@ -2183,6 +2189,7 @@ def main():
     env['WS63_AUDIO_VENDOR_TX_PD']=str(int(a.vendor_tx_pd))
     env['WS63_AUDIO_VENDOR_B2_MAP']=str(int(a.vendor_b2_map))
     env['WS63_AUDIO_VENDOR_INSTALL_CHECK']=str(int(a.vendor_install_check))
+    env['WS63_AUDIO_VENDOR_LINK_CHECK']=str(int(a.vendor_link_check))
     env['WS63_AUDIO_VENDOR_RX_BASE']=str(int(a.vendor_rx_base))
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
     env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
@@ -2898,6 +2905,9 @@ def main():
                     for entry in ('ws63_parent_crypto_install_iob','ws63_parent_crypto_iob_live'):
                         checks[entry+'_readback']=cold_control_call_witness(
                             disassembly,entry,'ws63_child_install_matches')
+                        if a.vendor_link_check:
+                            checks[entry+'_link_check']=cold_control_call_witness(
+                                disassembly,entry,'ws63_link_setup_sample')
                 if a.query_peer_control:
                     checks.update(query_peer_control_link(disassembly, nm, media=a.query_media))
                     if a.query_media:
@@ -3226,6 +3236,7 @@ def main():
         **({'vendor_tx_pd_version':1} if a.vendor_tx_pd else {}),
         **({'vendor_b2_map_version':1} if a.vendor_b2_map else {}),
         **({'vendor_install_check_version':1} if a.vendor_install_check else {}),
+        **({'vendor_link_check_version':1} if a.vendor_link_check else {}),
         **({'vendor_rx_base_version':1} if a.vendor_rx_base else {}),
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,
