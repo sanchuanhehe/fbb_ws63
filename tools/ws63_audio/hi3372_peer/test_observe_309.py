@@ -63,7 +63,7 @@ class SedReadback(unittest.TestCase):
             if line.startswith(("echo SED_AP1=", "echo HANDOFF_AP1=", "echo RX_STAMP_AP1=",
                                 "echo SED_STAMP_AP1=", "echo CHILD_MAP_AP1=", "echo RX_BASE_AP1=",
                                 "echo LIVE_MAP_AP1=", "echo MAP_INGRESS_AP1=", "echo MEMBER_RX_AP1=",
-                                "echo TX_PD_AP1=")):
+                                "echo TX_PD_AP1=", "echo TX_WIRE_AP1=", "echo B2_MAP_AP1=")):
                 stdout.write((line[5:] + "\n").encode())
         stdout.write(b"CODE_END=running\n")
         return observer.subprocess.CompletedProcess(command, 0)
@@ -658,3 +658,33 @@ class SedReadback(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.readback()
         self.proc.assert_not_called()
+
+
+class AP1Observation(unittest.TestCase):
+    def test_b2_map_requires_exact_new_echo_in_order(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(observer, "ROOT", Path(tmp)):
+            trial = Path(tmp)/"artifacts/ws63-audio"/observer.B2_MAP_TRIAL
+            d = trial/"readback309"
+            d.mkdir(parents=True)
+            tag = observer._readback_binding(trial)[2]
+            mark = tag + "=" + "c"*64 + "-" + "a"*32
+            cmd = ("adapter serial 23121309\nset WS63_FLASH 0\n"
+                   f"ws63_ap1_dump {{{d/'application.bin'}}} 0x230000 0x194000\necho {mark}\n")
+            lines = ["CODE_BEGIN=running", mark, "CODE_END=running"]
+
+            def check(script, rows):
+                (d/"readback.cfg").write_text(script)
+                log = ("\n".join(rows)+"\n").encode()
+                (d/"openocd.log").write_bytes(log)
+                observer._verify_ap1_log(d, mark, hashlib.sha256(log).hexdigest())
+
+            self.assertEqual(tag, "B2_MAP_AP1")
+            check(cmd, lines)
+            for bad in (lines[:1]+lines[2:], lines + [mark], lines[::-1], lines + ["READBACK_FAILED=1"],
+                        lines+["OTHER_AP1=wrong"], [lines[0],mark.replace(tag, "TX_PD_AP1"),lines[-1]]):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    check(cmd, bad)
+            for bad in (cmd.replace(mark, "TX_PD_AP1=wrong"), cmd+"echo OTHER_AP1=bad\n",
+                        cmd.replace("0x194000", "0x193000"), cmd.replace("23121309", "23121305")):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    check(bad, lines)

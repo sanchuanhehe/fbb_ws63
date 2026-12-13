@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import sys
@@ -274,13 +275,17 @@ def _verify_ap1_log(directory, marker=None, log_digest=None):
     """Match the command and running-state boundaries to this full 309 XIP dump."""
     command = (directory / "readback.cfg").read_text().splitlines()
     log = (directory / "openocd.log").read_bytes()
+    # Collect every marker, including unexpected modes. The only accepted
+    # value is constructed from this deployment, frozen plan and fresh read.
+    markers = [line for line in command if re.match(r"echo [A-Z0-9_]+_AP1=", line)]
     events = [line for line in log.decode(errors="replace").splitlines()
-              if line.startswith(("CODE_BEGIN=", "CODE_END=", "SED_AP1=", "HANDOFF_AP1=", "RX_STAMP_AP1=",
-                                  "SED_STAMP_AP1=", "CHILD_MAP_AP1=", "RX_BASE_AP1=", "LIVE_MAP_AP1=",
-                                  "MAP_INGRESS_AP1=", "MEMBER_RX_AP1=", "TX_PD_AP1=", "TX_WIRE_AP1=", "READBACK_FAILED="))]
+              if line.startswith(("CODE_BEGIN=", "CODE_END=", "READBACK_FAILED="))
+              or re.match(r"[A-Z0-9_]+_AP1=", line)]
+    if markers != ([] if marker is None else [f"echo {marker}"]):
+        raise ValueError("foreign or missing AP1 command marker")
     expected = ["CODE_BEGIN=running", "CODE_END=running"]
     if marker is not None:
-        if log_digest != hashlib.sha256(log).hexdigest() or f"echo {marker}" not in command:
+        if log_digest != hashlib.sha256(log).hexdigest():
             raise ValueError("unbound AP1 marker")
         expected.insert(1, marker)
     root = ROOT / "artifacts/ws63-audio"
