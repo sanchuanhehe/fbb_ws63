@@ -10453,3 +10453,10 @@ T 参考时报错。不连接设备，不为未观察到的包分配 TXPD 或判
   在仓库根运行 python3 -B -m unittest discover -s tools/ws63_audio -p test_service_timing_evidence.py
   两轮 301/305 证据重放命令见 docs/ws63_audio/native-tx-copy.md。
   仅解析和单测，不写板、不复位、不修改旧报告或交付判据。
+
+周期接收的通知与取出
+  service_timing_evidence.periodic_body_rx_wake_observation 使用与上项相同的六个输入。
+  仅核对周期 BODY 迟准入留存槽的通知分支、预占与实际宿主投递，缺行或身份冲突
+  时 observation_pass 为假。共享事件和合并计数不能证明某帧触发了一次唤醒。
+  使用上述 Python 命令和 CTest periodic_rx_wake_receipt_binds_owner_and_publication。
+  两者均为离线测试，独立记录见 docs/ws63_audio/native-tx-copy.md。

@@ -1390,6 +1390,13 @@ static __attribute__((noinline)) void r1_failure_report(void)
                 i,p->parent,p->generation,p->epoch,p->ordinal,c->native_parent,c->native_rx_epoch,c->handle,c->event,c->sed_group,c->air_control,
                 (unsigned long long)c->native_base,(unsigned long long)c->enqueue_before_us,(unsigned long long)c->enqueue_after_us,
                 (unsigned long long)c->dequeued_us,(unsigned long long)c->preproject_us,(unsigned long long)c->projected_us,c->time_valid);
+#ifdef WS63_RX_WAKE_TRACE
+            const ws63_rx_wake_trace *w=&c->wake;
+            osal_printk("[AUDIOPCM] R1_RX_WAKE version=1 slot=%u parent=%u generation=%u epoch=%u ordinal=%u group=%llu notify_token=%u notify_post=%u dirty=%u state=%u route=%u take_token=%u take_post=%u reserve_us=%llu coalesced=%u prepare_kicks=%u cancelled=%u valid=%u irq=0\r\n",
+                i,p->parent,p->generation,p->epoch,p->ordinal,(unsigned long long)f->group,
+                w->notify_token,w->notify_post,w->dirty,w->state,w->route,w->take_token,w->take_post,
+                (unsigned long long)w->reserve_us,w->coalesced,w->prepare_kicks,w->cancelled,w->valid);
+#endif
         }
 #endif
 #ifdef WS63_AUDIO_PCM_DUE_GUARD_TRACE

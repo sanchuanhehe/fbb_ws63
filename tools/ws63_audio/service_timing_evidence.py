@@ -1272,6 +1272,75 @@ def periodic_body_rx_wait_observation(data,build,parent,stream,native_epoch,role
     return result
 
 
+def periodic_body_rx_wake_observation(data,build,parent,stream,native_epoch,role):
+    """Opt-in FIFO notification receipts. Shared event writes do not identify a wake cause."""
+    result=dict(version=1,observation_pass=False,rows=[],causation_proven=False,rf_proven=False,
+        physical_bound_verified=False,full_acceptance=False,
+        scope='bounded admission slots, local notification routes and all-source interval counters only')
+    fields=('version slot parent generation epoch ordinal group notify_token notify_post dirty state route '
+            'take_token take_post reserve_us coalesced prepare_kicks cancelled valid irq')
+    routes={1:'disabled',2:'active_deferred',3:'queued_deferred',4:'event_written',5:'event_write_error'}
+    try:
+        if any(type(build.get(k)) is not int or build[k]!=v for k,v in (
+                ('pcm_rx_wake_drain_version',4),('pcm_source_prepare_version',1),('pcm_relay_source_version',1))):
+            raise ValueError('explicit queued RX drain and source preparation required')
+        wait=periodic_body_rx_wait_observation(data,build,parent,stream,native_epoch,role)
+        if not wait['observation_pass'] or not wait.get('exercised'):
+            raise ValueError(wait.get('error','matching retained RX wait samples required'))
+        for k in ('admission_late','captured','omitted'):result[k]=wait[k]
+        keys=fields.split()
+        pattern=rb'^\[AUDIOPCM\] R1_RX_WAKE '+b' '.join(k.encode()+rb'=([0-9]+)' for k in keys)+rb'\r?$'
+        raw=[dict(zip(keys,map(int,values))) for values in re.findall(pattern,data,re.M)]
+        if len(raw)!=wait['captured'] or len(raw)!=data.count(b'[AUDIOPCM] R1_RX_WAKE'):
+            raise ValueError('one RX wake receipt per retained late push required')
+        posts={};tokens={};joined=[]
+        for w,row in zip(raw,wait['rows']):
+            c,h=row['record'],row['host_post_context']
+            if (any(not 0<=v<2**(64 if k in ('group','reserve_us') else 32)
+                    for k,v in w.items()) or w['version']!=1 or w['irq'] or w['valid']!=1 or
+                    any(w[k]!=c[k] for k in ('slot','parent','generation','epoch','ordinal')) or
+                    w['group']!=row['group'] or w['take_post']!=h['post']):
+                raise ValueError('invalid, duplicate or foreign RX wake receipt')
+            state,route=w['state'],w['route']
+            pending,producing,active,prepare=(bool(state&bit) for bit in (1,2,4,8))
+            if (state>63 or w['dirty']>127 or route not in routes or
+                    ((active or producing) and not pending) or (active and producing) or
+                    (route==2 and (not active or prepare)) or
+                    (route==3 and (not pending or active or producing or prepare)) or
+                    (route in (4,5) and active and not prepare)):
+                raise ValueError('RX notification route contradicts work state')
+            token,post,reserve=w['take_token'],w['take_post'],w['reserve_us']
+            same=token==w['notify_token']
+            if (not 0<post<=token or not w['notify_post']<=w['notify_token']<=token or
+                    w['prepare_kicks']>w['coalesced'] or w['cancelled']>post-w['notify_post'] or
+                    (pending and not producing and not w['notify_post']) or
+                    not 0<reserve<=h['enqueue_begin_us']<=h['host_enter_us']<=c['dequeued_us'] or
+                    (same and (not pending or reserve>c['enqueue_before_us'] or w['cancelled'] or
+                        producing!=(w['notify_post']<post))) or
+                    (not same and (w['notify_post']>=post or reserve<c['enqueue_after_us'])) or
+                    posts.setdefault(post,(token,reserve))!=(token,reserve) or tokens.setdefault(token,post)!=post):
+                raise ValueError('RX reservation identity, interval or counters conflict')
+            if (pending and not producing and w['notify_post'] in posts and
+                    posts[w['notify_post']][0]!=w['notify_token']):
+                raise ValueError('pending notification reused another post token')
+            if same and ((active and h['host_enter_us']>c['enqueue_before_us']) or
+                    (not active and h['host_enter_us']<c['enqueue_after_us']) or
+                    (producing and h['enqueue_begin_us']<c['enqueue_after_us']) or
+                    (not producing and h['enqueue_begin_us']>c['enqueue_before_us'])):
+                raise ValueError('notification crossed the owning reservation boundary')
+            # The owning reservation can predate this RX even when the post
+            # counter still names the previous job. Keep signed time differences.
+            joined.append(dict(receipt=w,route=routes[route],bucket=row['bucket'],same_reservation=same,
+                publication_end_to_reserve_us=reserve-c['enqueue_after_us'],
+                reserve_to_post_enqueue_us=h['enqueue_begin_us']-reserve,
+                post_enqueue_to_host_enter_us=h['post_enqueue_to_host_enter_us'],
+                host_enter_to_take_us=h['host_enter_to_take_us']))
+        result.update(observation_pass=True,rows=joined)
+    except (KeyError,ValueError,TypeError) as error:
+        result.update(error=str(error))
+    return result
+
+
 def periodic_body_observation(data,build,parent,generation,epoch,role):
     """Single already-selected log, explicit manifest. Never selects a boot.
 

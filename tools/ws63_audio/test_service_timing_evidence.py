@@ -115,17 +115,18 @@ class RetainedRxWait(unittest.TestCase):
         return data
 
     @staticmethod
-    def observe(data,late=(0,2),**overrides):
+    def observe(data,late=(0,2),*,wake=False,**overrides):
         from unittest.mock import patch
         from test_relay_source import selected_relay
-        from service_timing_evidence import periodic_body_rx_wait_observation
+        from service_timing_evidence import periodic_body_rx_wait_observation,periodic_body_rx_wake_observation
         # Keep the real two-cycle, R1, source, RX-chain and interval parsers.
         child=dict(observation_pass=True,records=dict(child=dict(generation=7,epoch=3,iob=3)))
         native=dict(observation_pass=True,deltas=[dict(push_late=n) for n in late],records=dict(CYCLE_NATIVE=[
             dict(parent=7,generation=g,native_epoch=3,rx_epoch=e) for g,e in ((18,1),(19,2))]))
         with patch('secure_pcm_evidence.child_install_observation',return_value=child), \
                 patch('pcm_restart_evidence.cycle_native_observation',return_value=native):
-            return periodic_body_rx_wait_observation(data,dict(selected_relay(),**overrides),7,19,3,0)
+            reader=periodic_body_rx_wake_observation if wake else periodic_body_rx_wait_observation
+            return reader(data,dict(selected_relay(),**overrides),7,19,3,0)
 
     def test_exact_previous_tail_and_post_gap_use_publication_bracket(self):
         r=self.observe(self.fixture())
@@ -215,6 +216,78 @@ class RetainedRxWait(unittest.TestCase):
             for c in r['cycles']],[(18,0,0,0),(19,3,2,1)])
         for late in ((0,2),(2,1)):
             self.assertFalse(self.observe(raw,late=late)['observation_pass'])
+
+
+class RetainedRxWake(unittest.TestCase):
+    @staticmethod
+    def fixture(**first):
+        from test_wake_budget_evidence import line
+        data=RetainedRxWait.fixture()
+        for i in range(2):
+            fields=dict(version=1,slot=i,parent=7,generation=19,epoch=2,ordinal=i,group=100+i,
+                notify_token=102+i,notify_post=99+i,dirty=0,state=5 if i else 0,route=2 if i else 4,
+                take_token=103+i,take_post=100+i,reserve_us=10110150 if i else 10099980,
+                coalesced=0,prepare_kicks=0,cancelled=0,valid=1,irq=0)
+            if not i:fields.update(first)
+            data+=line('R1_RX_WAKE',**fields).encode()
+        return data
+
+    @staticmethod
+    def observe(data,**overrides):
+        build=dict(pcm_rx_wake_drain_version=4,pcm_source_prepare_version=1)
+        build.update(overrides)
+        return RetainedRxWait.observe(data,wake=True,**build)
+
+    def test_wake_is_opt_in_and_does_not_claim_wake_causality(self):
+        raw=self.fixture()
+        self.assertEqual(RetainedRxWait.observe(raw),RetainedRxWait.observe(RetainedRxWait.fixture()))
+        r=self.observe(raw)
+        self.assertTrue(r['observation_pass'],r)
+        self.assertEqual([v['route'] for v in r['rows']],['event_written','active_deferred'])
+        self.assertEqual([v['publication_end_to_reserve_us'] for v in r['rows']],[25,1145])
+        self.assertEqual([v['reserve_to_post_enqueue_us'] for v in r['rows']],[10,50])
+        self.assertFalse(any(r[k] for k in ('causation_proven','rf_proven','full_acceptance','physical_bound_verified')))
+        for code,route in ((1,'disabled'),(5,'event_write_error')):
+            self.assertEqual(self.observe(self.fixture(route=code))['rows'][0]['route'],route)
+
+    def test_reserved_producer_has_an_older_post_counter(self):
+        r=self.observe(self.fixture(notify_token=103,state=3,reserve_us=10099930,coalesced=1))
+        self.assertTrue(r['observation_pass'],r)
+        first=r['rows'][0]
+        self.assertTrue(first['same_reservation'])
+        self.assertEqual(first['publication_end_to_reserve_us'],-25)
+        self.assertEqual(first['reserve_to_post_enqueue_us'],60)
+        self.assertEqual(first['receipt']['notify_post'],99)
+        self.assertEqual(first['receipt']['take_post'],100)
+
+    def test_queued_and_active_notifications_keep_their_own_boundaries(self):
+        raw=self.fixture(notify_token=103,notify_post=100,state=1,route=3)
+        self.assertFalse(self.observe(raw)['observation_pass'])  # before the claimed enqueue
+        queue=b'enqueue_before_us=10100010 enqueue_after_us=10100015'
+        raw=raw.replace(b'enqueue_before_us=10099950 enqueue_after_us=10099955',queue)
+        self.assertEqual(self.observe(raw)['rows'][0]['route'],'queued_deferred')
+        active=raw.replace(b'state=1 route=3',b'state=5 route=2')
+        self.assertFalse(self.observe(active)['observation_pass'])  # before Host entry
+        active=active.replace(queue,b'enqueue_before_us=10100051 enqueue_after_us=10100056')
+        self.assertEqual(self.observe(active)['rows'][0]['route'],'active_deferred')
+        self.assertFalse(self.observe(active.replace(b'notify_token=103 notify_post=100',
+            b'notify_token=102 notify_post=100'))['observation_pass'])
+
+    def test_wake_rejects_missing_ambiguous_or_impossible_receipts(self):
+        raw=self.fixture()
+        for damaged in (RetainedRxWait.fixture(),raw+raw.splitlines(keepends=True)[-1],
+                        raw.replace(b'group=100 notify_token',b'group=100 group=100 notify_token'),
+                        raw.replace(b'notify_token=102',b'notify_token=bad')):
+            self.assertFalse(self.observe(damaged)['observation_pass'])
+        for changes in (dict(valid=0),dict(irq=1),dict(epoch=1),dict(generation=18),dict(group=101),
+                        dict(slot=1),dict(ordinal=1),dict(take_post=99),dict(notify_token=104),
+                        dict(reserve_us=0),dict(reserve_us=10099991),dict(notify_token=103),
+                        dict(state=4),dict(state=7),dict(state=13,route=2),dict(route=3),
+                        dict(state=1,route=2),dict(dirty=128),dict(prepare_kicks=1),dict(cancelled=2),
+                        dict(extra=0),dict(coalesced=2**32),dict(take_token=104)):
+            self.assertFalse(self.observe(self.fixture(**changes))['observation_pass'],changes)
+        for kwargs in (dict(pcm_source_prepare_version=True),dict(pcm_rx_wake_drain_version=3)):
+            self.assertFalse(self.observe(raw,**kwargs)['observation_pass'])
 
 
 class ServiceTiming(unittest.TestCase):

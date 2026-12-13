@@ -107,6 +107,16 @@ static void receive_chain(ws63_service_channel *s,const ws63_native_rx *r,
             .time_valid=(uint8_t)(r->enqueue_before_us>0 && r->enqueue_before_us<=r->enqueue_after_us &&
                 r->enqueue_after_us<=r->dequeued_us && r->dequeued_us<=preproject &&
                 preproject<=projected && projected<=p->failure.observed)};
+#ifdef WS63_RX_WAKE_TRACE
+        /* Retain only this late push and the Host lease that borrowed it.
+         * Observation failures must never alter admission or the old chain. */
+        p->rx_chain.wake=r->wake;
+        if(!p->rx_chain.time_valid || p->host_result!=AUDIO_OK || !p->host.running ||
+           !p->host.pending || p->host.post!=r->wake.take_post || !r->wake.take_token ||
+           !r->wake.reserve_us || r->wake.reserve_us>p->host.enqueue_begin_us ||
+           p->host.enqueue_begin_us>p->host.host_enter_us || !p->host.host_enter_us ||
+           p->host.host_enter_us>r->dequeued_us)p->rx_chain.wake.valid=0;
+#endif
     }
 }
 #endif

@@ -196,6 +196,33 @@ audio_result ws63_native_work_stop(void);
  * Host functional enqueue still occurs ONLY in task through kick(). */
 audio_result ws63_native_work_signal_enable(void);
 void ws63_native_work_notify(void); /* native TX retirement only */
+#if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) && defined(WS63_AUDIO_PCM_BODY_PERIODIC) && \
+    defined(WS63_AUDIO_PCM_RX_WAKE_DRAIN) && defined(WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER) && \
+    defined(WS63_AUDIO_PCM_SOURCE_PREPARE) && defined(WS63_AUDIO_PCM_R1_FAILURES) && \
+    defined(WS63_AUDIO_PCM_SERVICE_TIMING) && !defined(WS63_AUDIO_PCM_1440_SESSION)
+#define WS63_RX_WAKE_TRACE 1
+/* Diagnostic only. Publication is the boot-lifetime reservation token.
+ * posted counts handoffs and may still name an older job during production. */
+enum {
+    WS63_RX_WAKE_OFF=1, WS63_RX_WAKE_ACTIVE, WS63_RX_WAKE_QUEUED,
+    WS63_RX_WAKE_WRITE, WS63_RX_WAKE_WRITE_ERROR
+};
+enum {
+    WS63_RX_PENDING=1, WS63_RX_PRODUCING=2, WS63_RX_ACTIVE=4,
+    WS63_RX_PREPARE_DUE=8, WS63_RX_WAITING=16, WS63_RX_PREPARING=32
+};
+typedef struct {
+    uint64_t reserve_us;
+    uint32_t notify_token,notify_post,take_token,take_post;
+    uint32_t coalesced,prepare_kicks,cancelled;
+    uint8_t dirty,state,route,valid;
+} ws63_rx_wake_trace;
+_Static_assert(sizeof(ws63_rx_wake_trace)==40,"bounded RX wake receipt");
+/* Native FIFO only, under its existing publication or borrow lock. */
+uint32_t ws63_native_work_rx_notice_locked(ws63_rx_wake_trace *);
+uint8_t ws63_native_work_rx_route_locked(uint32_t before);
+void ws63_native_work_rx_take_locked(ws63_rx_wake_trace *);
+#endif
 /* Owned native RX has finished copying, published its queue slot and released
  * the descriptor. IRQ-safe event only; no Host enqueue/application callback. */
 void ws63_native_work_notify_receive(void);

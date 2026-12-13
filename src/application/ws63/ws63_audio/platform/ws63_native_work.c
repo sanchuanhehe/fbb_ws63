@@ -58,6 +58,11 @@ static struct {
     uint32_t prepare_generation;
     unsigned preparing;
 #endif
+#ifdef WS63_RX_WAKE_TRACE
+    uint64_t reserve_us;
+    uint32_t prepare_kicks,rx_serial;
+    uint8_t rx_route;
+#endif
 } work;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 enum { SOURCE_DEADLINE_WAKE = 1u << 2 };
@@ -1236,10 +1241,18 @@ audio_result ws63_native_work_relay_read(ws63_relay_stats *out)
     osal_irq_restore(key);return AUDIO_OK;
 }
 #endif
+#ifdef WS63_RX_WAKE_TRACE
+static __attribute__((noinline)) uint8_t signal_locked(void)
+{
+    if(LOS_EventWrite(&wake,1)==LOS_OK)return WS63_RX_WAKE_WRITE;
+    ++work.stats.signal_errors;return WS63_RX_WAKE_WRITE_ERROR;
+}
+#else
 static void signal_locked(void)
 {
     if(LOS_EventWrite(&wake,1)!=LOS_OK)++work.stats.signal_errors;
 }
+#endif
 audio_result ws63_native_work_signal_enable(void)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
@@ -1255,8 +1268,14 @@ audio_result ws63_native_work_signal_enable(void)
     }
     osal_irq_restore(key);return r;
 }
+#ifdef WS63_RX_WAKE_TRACE
+__attribute__((noinline))
+#endif
 static void notify(unsigned source)
 {
+#ifdef WS63_RX_WAKE_TRACE
+    uint8_t route=WS63_RX_WAKE_OFF;
+#endif
     unsigned key=osal_irq_lock();
     if(work.enabled && work.signal_enabled) {
         ++work.stats.signals;if(source==1)++work.stats.submit_signals;
@@ -1295,6 +1314,9 @@ static void notify(unsigned source)
                 receive_count(queued?&work.stats.host_timer_queued:&work.stats.host_timer_active);
 #endif
 #ifdef WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER
+#ifdef WS63_RX_WAKE_TRACE
+            route=queued?WS63_RX_WAKE_QUEUED:WS63_RX_WAKE_ACTIVE;
+#endif
             if(queued)receive_count(&receive_drain.queued_deferred);
             else
 #endif
@@ -1303,13 +1325,59 @@ static void notify(unsigned source)
         } else
 #endif
         {
+#ifdef WS63_RX_WAKE_TRACE
+            route=signal_locked();
+#else
             signal_locked();
+#endif
         }
     }
+#ifdef WS63_RX_WAKE_TRACE
+    if(source==4) {
+        work.rx_route=route;
+        if(work.rx_serial!=UINT32_MAX)++work.rx_serial;
+    }
+#endif
     osal_irq_restore(key);
 }
 void ws63_native_work_notify(void) { notify(0); }
 void ws63_native_work_notify_receive(void) { notify(4); }
+#ifdef WS63_RX_WAKE_TRACE
+uint32_t ws63_native_work_rx_notice_locked(ws63_rx_wake_trace *r)
+{
+    r->notify_token=work.publication;r->notify_post=work.stats.posted;
+    r->dirty=(uint8_t)work.dirty;
+    r->state=(uint8_t)((work.pending?WS63_RX_PENDING:0) |
+        (work.producing?WS63_RX_PRODUCING:0) | (work.callback_active?WS63_RX_ACTIVE:0) |
+        (work.prepare_due?WS63_RX_PREPARE_DUE:0) | (work.waiting?WS63_RX_WAITING:0) |
+        (work.preparing?WS63_RX_PREPARING:0));
+    r->coalesced=work.stats.coalesced;r->prepare_kicks=work.prepare_kicks;
+    r->cancelled=work.stats.cancelled;r->valid=(uint8_t)(work.dirty<=UINT8_MAX);
+    return work.rx_serial;
+}
+uint8_t ws63_native_work_rx_route_locked(uint32_t before)
+{
+    /* Consume synchronously under the outer FIFO lock. Never borrow the
+     * subsequent publication's result on nesting or counter exhaustion. */
+    if(work.rx_serial==UINT32_MAX || work.rx_serial!=before+1u)return 0;
+    return work.rx_route;
+}
+void ws63_native_work_rx_take_locked(ws63_rx_wake_trace *r)
+{
+    /* These are interval counts across ALL wake sources, never proof that
+     * this RX triggered a kick. Keep stale, saturated and non-owner data raw. */
+    r->take_token=work.publication;r->take_post=work.stats.posted;
+    r->reserve_us=work.reserve_us;
+    if(!r->route || !work.pending || !work.callback_active || work.producing || !work.reserve_us ||
+       work.stats.coalesced<r->coalesced || work.prepare_kicks<r->prepare_kicks ||
+       work.prepare_kicks==UINT32_MAX || work.stats.cancelled<r->cancelled)r->valid=0;
+    r->coalesced=work.stats.coalesced-r->coalesced;
+    r->prepare_kicks=work.prepare_kicks-r->prepare_kicks;
+    r->cancelled=work.stats.cancelled-r->cancelled;
+    if(r->prepare_kicks>r->coalesced || r->notify_token>r->take_token ||
+       r->notify_post>r->take_post || !r->take_token || !r->take_post)r->valid=0;
+}
+#endif
 #ifdef WS63_AUDIO_VENDOR_B2_WAKE
 void ws63_native_work_notify_proposal(void) { notify(3); }
 #endif
@@ -1557,6 +1625,9 @@ static __attribute__((noinline)) void host_continue(void)
     }
     work.tail_budget=0;work.tail_kind=1;work.tail_enqueuing=1;work.pending=1;
     ++work.publication;++work.stats.posted;
+#ifdef WS63_RX_WAKE_TRACE
+    work.reserve_us=uapi_tcxo_get_us();
+#endif
     continuation_count(&work.continuation.posted);
     if(reasons&4u)continuation_count(&work.continuation.deadline);
     if(reasons&8u)continuation_count(&work.continuation.control);
@@ -1724,6 +1795,9 @@ audio_result ws63_native_work_kick(void)
         const uint64_t due=work.prepare_due;
         audio_result (*prepare)(uint32_t,uint64_t)=work.prepare;
         work.prepare_due=0;work.preparing=1;++work.stats.coalesced;
+#ifdef WS63_RX_WAKE_TRACE
+        if(work.prepare_kicks!=UINT32_MAX)++work.prepare_kicks;
+#endif
         osal_irq_restore(key);
         audio_result result=prepare(generation,due);
         key=osal_irq_lock();work.preparing=0;
@@ -1745,6 +1819,9 @@ audio_result ws63_native_work_kick(void)
      * borrow. A stale execute/cancel cannot name this pending reservation,
      * even when the old instance/static slot address has been reused. */
     ++work.publication;
+#ifdef WS63_RX_WAKE_TRACE
+    work.reserve_us=uapi_tcxo_get_us();
+#endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
     idle_revoke();
 #endif

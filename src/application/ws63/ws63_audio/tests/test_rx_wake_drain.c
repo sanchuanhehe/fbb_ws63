@@ -7,6 +7,10 @@
 static unsigned inject,host_feed,other,budget=AUDIO_RX_SLOTS,borrow_checks;
 static unsigned poll_lock_count,feed_on_restore;
 static unsigned offer_prepare,prepared;
+#ifdef WS63_RX_WAKE_TRACE
+static unsigned producer_feed,tail_feed;
+static ws63_rx_wake_trace previous_wake,last_wake;
+#endif
 static ws63_receive_drain_stats drain_stats(void)
 {
     ws63_receive_drain_stats s;
@@ -17,6 +21,11 @@ static void received_for_drain(const ws63_native_rx *r,void *unused)
     (void)unused;assert(!in_irq && !nesting && rx_tid==15);
     assert(r->handle==3 || r->handle==4);
     ++native_callbacks;
+#ifdef WS63_RX_WAKE_TRACE
+    previous_wake=last_wake;last_wake=r->wake;
+    assert(last_wake.valid && last_wake.take_post==posts && last_wake.take_token &&
+           last_wake.reserve_us && last_wake.reserve_us<=r->dequeued_us);
+#endif
     /* Neither dequeue nor callback entry acknowledges its borrowed record. */
     assert(drain_stats().checks==borrow_checks);
     if(inject){inject=0;feed();}
@@ -25,6 +34,12 @@ static void produce_for_drain(void *unused)
 {
     (void)unused;assert(ws63_native_work_producer_owned());
     assert(ws63_native_work_receive_drained()==AUDIO_E_CONTEXT);
+#ifdef WS63_RX_WAKE_TRACE
+    if(producer_feed) {
+        producer_feed=0;feed();
+        assert(ws63_native_work_kick()==AUDIO_E_BUSY);
+    }
+#endif
 }
 static audio_result prepare_in_producer(uint32_t generation,uint64_t due)
 {
@@ -65,6 +80,9 @@ static void host_for_drain(void *unused)
     if(feed_on_restore)fixture_after_irq_restore=feed;
     assert(ws63_native_iob_poll_budget(budget)==AUDIO_OK);
     poll_lock_count=fixture_irq_locks-before;
+#ifdef WS63_RX_WAKE_TRACE
+    if(tail_feed){tail_feed=0;feed();}
+#endif
 }
 static void turn(void)
 { assert(ws63_native_work_kick()==AUDIO_OK);execute_host(); }
@@ -114,6 +132,19 @@ static void test_host_deadline_deferral(void)
 #endif
 int main(void)
 {
+#ifdef WS63_RX_WAKE_TRACE
+    /* There is no receipt until exactly one notification has returned in
+     * this outer interval. An intervening RX must invalidate the result. */
+    ws63_rx_wake_trace stamp={0};
+    unsigned key=osal_irq_lock();
+    uint32_t serial=ws63_native_work_rx_notice_locked(&stamp);
+    assert(!ws63_native_work_rx_route_locked(serial));
+    ws63_native_work_notify_receive();
+    assert(ws63_native_work_rx_route_locked(serial)==WS63_RX_WAKE_OFF);
+    ws63_native_work_notify_receive();
+    assert(!ws63_native_work_rx_route_locked(serial));
+    osal_irq_restore(key);
+#endif
     rx_tid=15;length=323;env[6]=0x83;env[40]=3;lm[0]=3;lm[2]=0x20;lm[58]=0xa0;lm[59]=0x0f;
     for(unsigned i=0;i<sizeof(expected);i++)expected[i]=(uint8_t)(i*37u+11u);
     assert(ws63_native_iob_init(received_for_drain,NULL)==AUDIO_OK);
@@ -132,6 +163,11 @@ int main(void)
     }
     rx_tid=15;assert(drain_stats().deferred==16 && drain_stats().relay_deferred==24);rx_tid=14;
     offer_prepare=1;turn();
+#ifdef WS63_RX_WAKE_TRACE
+    assert(last_wake.route==WS63_RX_WAKE_WRITE && (last_wake.state&WS63_RX_ACTIVE) &&
+           (last_wake.state&WS63_RX_PREPARE_DUE) && last_wake.notify_token==last_wake.take_token &&
+           last_wake.prepare_kicks==1 && last_wake.coalesced==1 && !last_wake.cancelled);
+#endif
     rx_tid=15;assert(drain_stats().deferred==16 && drain_stats().relay_deferred==24);rx_tid=14;
     notified_turn(); /* ordinary retirement notification from that Host turn reached the next slot */
     assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
@@ -146,6 +182,11 @@ int main(void)
     assert(event_writes==queued_writes && ws63_native_work_wait()==AUDIO_E_TIMEOUT);
     execute_host();
     rx_tid=15;assert(drain_stats().queued_deferred==4 && !drain_stats().source_mask);rx_tid=14;
+#ifdef WS63_RX_WAKE_TRACE
+    assert(last_wake.route==WS63_RX_WAKE_QUEUED && last_wake.state==WS63_RX_PENDING &&
+           last_wake.notify_token==last_wake.take_token && last_wake.notify_post==last_wake.take_post &&
+           last_wake.dirty==(1u|2u|8u) && !last_wake.cancelled);
+#endif
     assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
     /* An actually actionable deadline or preparation still wakes immediately. */
     assert(ws63_native_work_kick()==AUDIO_OK);
@@ -166,6 +207,10 @@ int main(void)
     assert(event_writes==queued_writes+1);
     notified_turn();
     rx_tid=15;assert(drain_stats().queued_deferred==5 && !drain_stats().source_mask);rx_tid=14;
+#ifdef WS63_RX_WAKE_TRACE
+    assert(last_wake.route==WS63_RX_WAKE_QUEUED && last_wake.cancelled==1 &&
+           last_wake.notify_token!=last_wake.take_token && last_wake.notify_post!=last_wake.take_post);
+#endif
     assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
 #else
     assert(event_writes==queued_writes+1);
@@ -174,6 +219,31 @@ int main(void)
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
     test_host_deadline_deferral();
+#endif
+#ifdef WS63_RX_WAKE_TRACE
+    /* RX during producer reservation precedes posted++. The same token is
+     * borrowed on take. One ordinary BUSY kick is not a preparation. */
+    producer_feed=1;turn();
+    assert(last_wake.route==WS63_RX_WAKE_WRITE &&
+           last_wake.state==(WS63_RX_PENDING|WS63_RX_PRODUCING) &&
+           last_wake.notify_token==last_wake.take_token && last_wake.notify_post!=last_wake.take_post &&
+           last_wake.coalesced==1 && !last_wake.prepare_kicks && !last_wake.cancelled);
+    assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick_notified()==AUDIO_E_BUSY);
+    /* An unheld RX writes the event before the producer owns a slot. */
+    feed();notified_turn();
+    assert(last_wake.route==WS63_RX_WAKE_WRITE && !last_wake.state &&
+           last_wake.notify_token!=last_wake.take_token && !(last_wake.dirty&16u));
+    /* The previous callback has finished polling. A second publication
+     * inside the next callback shares the consuming post but not the token
+     * at notification. A single per-post receipt would lose the first. */
+    tail_feed=1;turn();host_feed=1;notified_turn();
+    assert(previous_wake.route==WS63_RX_WAKE_ACTIVE && (previous_wake.state&WS63_RX_ACTIVE) &&
+           previous_wake.notify_token!=previous_wake.take_token && !(previous_wake.dirty&16u));
+    assert(last_wake.route==WS63_RX_WAKE_ACTIVE && last_wake.state==(WS63_RX_PENDING|WS63_RX_ACTIVE) &&
+           last_wake.notify_token==last_wake.take_token && (last_wake.dirty&16u) &&
+           last_wake.take_token==previous_wake.take_token && last_wake.take_post==previous_wake.take_post &&
+           last_wake.reserve_us==previous_wake.reserve_us);
+    assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
 #endif
     /* Not an empty proof: zero budget, exhausted one-record budget, and a new
      * record queued behind a still-borrowed callback all preserve RX. */

@@ -143,6 +143,9 @@ typedef struct {
     uint32_t native_parent,native_rx_epoch;
     uint16_t handle,event,sed_group,air_control;
     uint8_t present,time_valid;
+#ifdef WS63_RX_WAKE_TRACE
+    ws63_rx_wake_trace wake;
+#endif
 } ws63_rx_admission_sample;
 #endif
 typedef struct {

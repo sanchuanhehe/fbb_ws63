@@ -847,7 +847,11 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
         ++stats.stale_rx;custody_count(&custody.stale);release_rx_descriptor(index);return;
     }
     uint16_t length=evt_task_gle_get_rx_length(b->iob,index);
+#ifdef WS63_RX_WAKE_TRACE
+    ws63_rx_wake_trace *receipt=NULL;
+#else
     unsigned published=0;
+#endif
     uint32_t data_offset=em_get_rx_buff_offset(pd[34]);
     const uint8_t *env=b->env;
     if ((status&0x3b3f) || env[265] || !length || length>WS63_NATIVE_RX_BYTES ||
@@ -922,13 +926,27 @@ static void receive_descriptor(binding *b, uint8_t index, uint16_t requested, in
         record->enqueue_after_us=uapi_tcxo_get_us();
 #endif
         if (stats.used>stats.high_water) { stats.high_water=stats.used; }
+#ifdef WS63_RX_WAKE_TRACE
+        receipt=&record->wake;
+#else
         published=1;
+#endif
     }
     release_rx_descriptor(index);
     /* Storage and descriptor ownership are settled before making the Host
      * runnable. The existing one-waiter event is bounded and coalesces; all
      * enqueue and formal PCM/application work remain on the owning task. */
+#ifdef WS63_RX_WAKE_TRACE
+    /* Both ingress paths hold the FIFO lock from copy to notification.
+     * Bind the actual branch to this slot before another IRQ can publish. */
+    if(receipt) {
+        uint32_t before=ws63_native_work_rx_notice_locked(receipt);
+        ws63_native_work_notify_receive();
+        receipt->route=ws63_native_work_rx_route_locked(before);
+    }
+#else
     if(published)ws63_native_work_notify_receive();
+#endif
 }
 
 void evt_task_gle_iob_process_rx_content_isr(void *env,uint8_t index,uint16_t event_count)
@@ -1055,6 +1073,9 @@ audio_result ws63_native_iob_poll_budget(unsigned maximum)
 #if defined(WS63_AUDIO_PCM_ZERO_TRACE) || defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE)
         r->dequeued_us=uapi_tcxo_get_us();
 #endif
+#endif
+#ifdef WS63_RX_WAKE_TRACE
+        if(deliver)ws63_native_work_rx_take_locked(&r->wake);
 #endif
         custody.borrowed=(uint32_t)(deliver!=0);
         osal_irq_restore(k);

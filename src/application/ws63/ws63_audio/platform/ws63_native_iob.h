@@ -3,6 +3,9 @@
 #include "ws63_iob_update_profile.h"
 #include <stdint.h>
 #include "ws63_audio.h"
+#if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) && defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+#include "ws63_native_work.h"
+#endif
 #if defined(WS63_AUDIO_PCM_RX_ADMISSION_TRACE) && !defined(WS63_AUDIO_PCM_1440_SESSION) && !defined(WS63_AUDIO_PCM_BODY_PERIODIC)
 #error RX admission trace requires the high-SDU or explicit periodic BODY private queue ABI
 #endif
@@ -42,6 +45,9 @@ typedef struct {
     _Alignas(4)
 #endif
     uint8_t payload[WS63_NATIVE_RX_BYTES];
+#ifdef WS63_RX_WAKE_TRACE
+    ws63_rx_wake_trace wake;
+#endif
 } ws63_native_rx;
 typedef void (*ws63_native_rx_callback)(const ws63_native_rx *, void *user);
 typedef struct {
