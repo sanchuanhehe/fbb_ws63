@@ -2671,3 +2671,22 @@ python3 -B -m unittest test_member_history test_member_queue
 7792 字节、组、成员、时基、A4 受理及下交结果。旧证据须显式指定 0。
 返回原历史统计及独立队列记录。前后不一致、时间不足、计数缺口和跨窗不插值。
 首目标推算不证明 TXPD 选中、射频发射、对端交付或 ACK。
+
+### MEMBER_QUEUE 的双端取证
+
+从仓库根设置 `export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer`。
+Python 3、Tclsh、Jimsh、GNU sha256sum 和对应封存目录用于离线核验。
+`observe_309.member_queue_plan()` 只允许方格 MQ01 和 309 RX_EDGE r2 配对。
+新一轮两端均要求独立安装。先以 `check_rx_edge_build` 比对 ELF、签名包、
+审计和编译配置，再用 `check_rx_edge_preimage` 核对实机完整旧应用区。
+`observe_3372.check_member_queue_predecessor()` 复核前次故障退场和 44 个
+静止对象。故障退场不授权复用旧启动。方格应用区安装和恢复包使用原范围。
+`loader_download.py` 的 prepare 只打包，传送、复位及板端回读有硬件副作用。
+实板操作由主线程统一调度，禁止直接重放已结束的窗口。
+
+只读入口为 `python3 -B tools/ws63_audio/hi3372_peer/media_evidence.py artifacts/ws63-audio/hi3372-member-queue-window-20261214`
+和 `python3 -B tools/ws63_audio/hi3372_peer/tx_retire_track.py --member-queue`。
+原始证据未封存时两者拒绝判定。前者核对正式媒体与同代次 MQ01 记录，后者
+按实际链接点复核 309 资源退休，均输出 JSON。RX_EDGE 仅在本轮事件轨迹
+和原生统计之间解析，核对样本位置、状态、长度和既有时标。负状态下的数据
+字可能残留，按原始字段输出。完整观测不计作媒体成功。

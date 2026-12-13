@@ -8492,3 +8492,36 @@ TX_RETIRE 与 MEMBER_HISTORY 的 T 仍是相同镜像。对原始 UART、分支�
 夹具的 app 和 config 来自旧 TX_RETIRE，已留差异并换回 050119e82 基准
 重测。current.log 核对退出行格式，cli.log 记录同版命令和六种拒绝。
 主机覆盖不代表新固件已实装或证明拒收原因。
+
+### 2026-12-14　MEMBER_QUEUE 与 RX_EDGE 配对冻结
+
+原 MEMBER_HISTORY 失败和 44 个对象的故障隔离保留。新问题是 G 发生器
+和 A4 下交之后何时出现成员队列变化，以及 T 首个非空描述符两侧原字
+是否支持空帧到带载的过渡。两端只增加有界观测，不据队列非空、链头、
+DONE 或接近的时刻认定已选中、发射、通过认证或交付。
+
+- G 使用 050119e82，签名 efcff506…，ELF 83abfd1e…，bmic 79ff4ed4…。
+  仅改应用 [0x2d000,0x154000)，原版尾 848 B 保留。预计整区 7fcae5c5…。
+  MQ01 扩展 392 B，44 个对象地址不变。旧对象 7400 B，新对象 7792 B。
+- T 使用 a50da29d1，签名 bdb2716d…，ELF ebc559b2…，FWPKG 6cb02aa2…。
+  在 [0x230000,0x3c5000) 先按运行中 AP1 读取旧版，再完整比对新版和
+  1344 B 擦除尾。预计整区 54d8a337…。正常退休点按本 ELF 核对 0x3498b2。
+- 保留方格 G、309 T、已鉴权父链、加密及 MIC、B0/B2、2 MHz GFSK、
+  13+13 tick、400 ms 先收和现有时钟、队列、缓存、期限与 2 个原生 credit。
+  不改计数、方向与载荷。仅一次双端启动，零重试，E310 采集为零。
+  30 s 取证，16 kHz 单声道 16 bit，320 B/10 ms，各端名义 300 帧。
+  按板端实际产生区间另计，出现异常保留完整窗口并核对隔离状态。
+- 板号、前像、固件、观察对象任一不符便不启动媒体。仍须同一成员双向
+  正式回调、逐帧内容、数字消费、正常 STOP/RELEASE、资源与 credit 对账，
+  缺证、缺帧、重复、补零、取消、未确认均分开。成功后才验证原通道重启。
+  不影响标准 0x0022、B4、4 MHz、AUTO、延迟与长测的独立门槛。
+
+以下路径相对 artifacts/ws63-audio/。完整固件摘要与源码在
+hi3372-member-queue-review-20261214/pins.json，构建命令在
+hi3372-member-queue-20261214/checked.sh 和 review 目录的 build-309-corrected.sh。
+前次编译失败和最小修复另存于 build-309.log、check-scope.py。主机初轮
+旧无摘要夹具触发 KeyError，显式按旧空摘要拒绝测试。复测 test.sh 共
+598+76 项及 Tcl 通过，见 tools-r2.log。预检 hi3372-member-queue-preflight-20261214/
+的 verify.py、check-pack.py 核对源码、安装及恢复包和 295 扇区。计划
+plan.json SHA256 为 3b251ba4ada4faa68ce4d55d5a8be35ccb4af9b92c112bde3d7b3029fc5703a8。
+截至冻结无新实板结论，预期哈希不作读回。

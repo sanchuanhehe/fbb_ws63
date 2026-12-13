@@ -661,6 +661,155 @@ class SedReadback(unittest.TestCase):
         self.proc.assert_not_called()
 
 
+class MemberQueue(unittest.TestCase):
+    def test_dual_install_replaces_only_the_pinned_releases(self):
+        old = observer.member_history_plan()
+        plan = observer.member_queue_plan()
+        trial = Path(observer.MEMBER_QUEUE_TRIAL)
+        window = observer.MEMBER_WINDOWS[trial.name]
+        window.verify(plan)
+        self.assertEqual((window.signed, window.pair, window.flags),
+                         (observer.MEMBER_QUEUE_SIGNED, observer.FANGGE_VENDOR_RX_EDGE_PAIR, "member-queue-1"))
+        self.assertEqual(observer._stamp_builds()[trial.name], (window.pair, window.verify))
+        self.assertIsNone(observer._reuse(trial))
+        self.assertEqual(observer._readback_binding(trial), (trial.name, observer.RX_EDGE_READBACK, "MEMBER_QUEUE_AP1"))
+        self.assertEqual({k for k in plan.keys() | old.keys() if plan.get(k) != old.get(k)}, {
+            "ws63_trial", "ws63_deployment", "hi3372_trial", "prior_window", "original_309_deployment",
+            "ws63_reused", "ws63_signed", "ws63_package", "ws63_elf", "ws63_source_revision",
+            "readback_309_expected", "restore_309", "signed", "elf", "g_source_revision", "fangge_after",
+            "fangge_flash", "flash_backup_sha", "member_queue_version", "vendor_rxpd_window_version"})
+        self.assertEqual((plan["restore_309"], plan["flash_backup_sha"]),
+                         (old["readback_309_expected"], old["fangge_after"]))
+        self.assertEqual((plan["ws63_flash_range"], plan["flash_range"]),
+                         ([0x230000, 0x3c5000], [0x2d000, 0x154000]))
+        self.assertEqual((plan["ws63_trial"], plan["ws63_deployment"], plan["hi3372_trial"]), (trial.name,)*3)
+        self.assertIs(plan["ws63_reused"], False)
+        self.assertNotIn("original_309_deployment", plan)
+        self.assertEqual(plan["prior_window"], old["ws63_trial"])
+        for key in old:
+            if old[key] != plan.get(key):
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    window.verify(plan | {key:old[key]})
+        for key, value in (("restore_309", observer.IV_LAST_READBACK), ("member_queue_version", True),
+                ("vendor_rxpd_window_version", True), ("vendor_tx_retire_version", False),
+                ("ws63_reused", 0), ("hi3372_reused", False), ("retry", 1), ("rounds", True),
+                ("receive_first_us", 0), ("rf_samples", 1), ("performance_eligible", True),
+                ("flash_range", [0x2d000,0x155000]), ("ws63_flash_range", [0x230000,0x3c4000])):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                window.verify(plan | {key:value})
+        for name, record in observer.MEMBER_WINDOWS.items():
+            if name != trial.name:
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    record.verify(plan)
+        for attr, value in (("RX_EDGE_MANIFEST", None), ("RX_EDGE_END", 0x3c4000),
+                ("RX_EDGE_PREIMAGE", observer.IV_LAST_READBACK), ("RX_EDGE_ELF", observer.TX_RETIRE_ELF),
+                ("MEMBER_QUEUE_SIGNED", observer.MEMBER_HISTORY_SIGNED),
+                ("FANGGE_VENDOR_RX_EDGE_PAIR", observer.FANGGE_VENDOR_IV_LAST_PAIR)):
+            with self.subTest(attr=attr), patch.object(observer, attr, value), self.assertRaises(ValueError):
+                observer.member_queue_plan()
+
+    def test_only_same_window_peer_gate_can_arm(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(observer, "ROOT", Path(tmp)):
+            trial = Path(tmp)/"artifacts/ws63-audio"/observer.MEMBER_QUEUE_TRIAL
+            out = trial/"observed-3372"
+            out.mkdir(parents=True)
+            raw = json.dumps(observer.member_queue_plan()).encode()
+            (trial/"plan.json").write_bytes(raw)
+            armed = observer.time.monotonic_ns()
+            (out/"armed").write_text(str(armed))
+            gate = dict(window=trial.name, armed_ns=armed, flags="member-queue-1", stage="before-init",
+                        signed=observer.MEMBER_QUEUE_SIGNED, plan_sha256=hashlib.sha256(raw).hexdigest(),
+                        tcl_sha256=hashlib.sha256(Path(observer.__file__).with_name("observe_3372.tcl").read_bytes()).hexdigest())
+            proof = out/"tcl-preflight.json"
+            proof.write_text(json.dumps(gate))
+            observer.require_peer_gate(trial)
+            with patch.object(observer, "Session", side_effect=AssertionError("device access")) as owner:
+                with self.assertRaisesRegex(ValueError, "live parent boundary"):
+                    observer.capture(trial, trial/"observe", False)
+                for change in (dict(flags="member-history-1"), dict(signed=observer.MEMBER_HISTORY_SIGNED),
+                               dict(window=observer.MEMBER_HISTORY_TRIAL), dict(plan_sha256=None), dict(tcl_sha256=None)):
+                    proof.write_text(json.dumps(gate | change))
+                    with self.subTest(change=change), self.assertRaisesRegex(ValueError, "pre-init"):
+                        observer.capture(trial, trial/"observe", True)
+                owner.assert_not_called()
+
+    @unittest.skipUnless((observer.ROOT/"artifacts/ws63-audio"/observer.RX_EDGE_BUILD/"manifest.json").is_file(),
+                         "frozen RX_EDGE build required")
+    def test_frozen_rx_edge_rejects_crossed_build_backup_flash_and_readback(self):
+        base = observer.ROOT/"artifacts/ws63-audio"
+        build = base/observer.RX_EDGE_BUILD
+        meta = observer.check_rx_edge_build(build)
+        self.assertEqual((meta["image_sha256"], meta["package_sha256"]), observer.FANGGE_VENDOR_RX_EDGE_PAIR)
+        for verify, wrong in ((observer.check_rx_edge_build, base/observer.TX_RETIRE_BUILD),
+                              (observer.check_tx_retire_build, build)):
+            with self.assertRaises(ValueError):
+                verify(wrong)
+        old = observer.rx_edge_predecessor()
+        self.assertEqual(hashlib.sha256(old).hexdigest(), observer.RX_EDGE_PREIMAGE)
+        image = (build/"ws63-audio-sign.bin").read_bytes()
+        full = image.ljust(len(old), b"\xff")
+        self.assertEqual((len(old), len(image)), (0x195000, 1657536))
+
+        # Only the previous window is archived. All new receipts below
+        # live in a temporary directory. No actual deployment or AP1 read.
+        with tempfile.TemporaryDirectory() as tmp, patch.object(observer, "ROOT", Path(tmp)), \
+                patch.object(observer, "rx_edge_predecessor", return_value=old):
+            root = Path(tmp)/"artifacts/ws63-audio"
+            trial = root/observer.MEMBER_QUEUE_TRIAL
+            pre = trial/"preimage309"
+            pre.mkdir(parents=True)
+            plan = json.dumps(observer.member_queue_plan()).encode()
+            (trial/"plan.json").write_bytes(plan)
+            observer.ap1_read_command(observer.SERIAL, {"application":(0x230000,len(old))}, pre)
+            (pre/"openocd.log").write_bytes(b"CODE_BEGIN=running\nCODE_END=running\n")
+            before = dict(serial=observer.SERIAL, scope=[0x230000,observer.RX_EDGE_END], original_match=True,
+                          sha256_read=observer.RX_EDGE_PREIMAGE, cpu_running_before_and_after=True)
+            (pre/"result.json").write_text(json.dumps(before))
+            for bad in (old[:-4096], full):
+                (pre/"application.bin").write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    observer.check_rx_edge_preimage(trial)
+            (pre/"application.bin").write_bytes(old)
+            self.assertEqual(observer.check_rx_edge_preimage(trial), hashlib.sha256(plan).hexdigest())
+
+            output = trial/"readback309"
+            (trial/"flash309").mkdir()
+            receipt = trial/"flash309/metadata.json"
+            command = ["flash", str(root/observer.RX_EDGE_BUILD/"ws63-audio-app.fwpkg")]
+            flash = dict(meta, serial=observer.SERIAL, entry="ws63-audio", phase="finished",
+                         terminal=True, reset_exit=0, flash_exit=0, flash=command)
+            for wrong in (dict(image_sha256=observer.FANGGE_VENDOR_TX_RETIRE_PAIR[0]),
+                          dict(package_sha256=observer.FANGGE_VENDOR_TX_RETIRE_PAIR[1]),
+                          dict(flash=["flash",str(root/observer.TX_RETIRE_BUILD/"ws63-audio-app.fwpkg")]),
+                          dict(flash_exit=1), dict(reset_exit=False)):
+                receipt.write_text(json.dumps(flash | wrong))
+                with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                    observer._deployment(trial)
+            receipt.write_text(json.dumps(flash))
+            marker = "MEMBER_QUEUE_AP1=" + hashlib.sha256(plan).hexdigest() + "-" + "a"*32
+            output.mkdir()
+            observer.ap1_read_command(observer.SERIAL, {"application":(0x230000,len(old))}, output,
+                                      read_commands=("echo " + marker,))
+            log = f"CODE_BEGIN=running\n{marker}\nCODE_END=running\n".encode()
+            (output/"openocd.log").write_bytes(log)
+            after = dict(serial=observer.SERIAL, scope=before["scope"], bytes_read=len(old), signed_image_length=len(image),
+                         same_signed_image=True, erased_pad=True, whole_range_matches=True, cpu_running_before_and_after=True,
+                         sha256_read=observer.RX_EDGE_READBACK, original_309_deployment=trial.name, nonce="a"*32,
+                         plan_sha256=hashlib.sha256(plan).hexdigest(), log_sha256=hashlib.sha256(log).hexdigest())
+            (output/"result.json").write_text(json.dumps(after))
+            for bad in (old, full[:-1]+b"\0"):
+                (output/"application.bin").write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    observer.verified_announcer(trial)
+            (output/"application.bin").write_bytes(full)
+            self.assertEqual(observer.verified_announcer(trial)["readback_sha256"], observer.RX_EDGE_READBACK)
+            for wrong in (dict(original_309_deployment=observer.TX_RETIRE_TRIAL),
+                          dict(plan_sha256="0"*64), dict(nonce="b"*32)):
+                (output/"result.json").write_text(json.dumps(after | wrong))
+                with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                    observer.verified_announcer(trial)
+
+
 class MemberHistory(unittest.TestCase):
     def test_first_history_gate_rejects_past_window_and_flag(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(observer, "ROOT", Path(tmp)):
@@ -882,6 +1031,7 @@ class AP1Observation(unittest.TestCase):
     def test_tx_retire_full_scope_and_fresh_echo(self):
         self._check_map_echo(observer.TX_RETIRE_TRIAL, "TX_RETIRE_AP1", hex(observer.TX_RETIRE_END-0x230000))
         self._check_map_echo(observer.MEMBER_HISTORY_TRIAL, "MEMBER_HISTORY_AP1", hex(observer.TX_RETIRE_END-0x230000))
+        self._check_map_echo(observer.MEMBER_QUEUE_TRIAL, "MEMBER_QUEUE_AP1", hex(observer.RX_EDGE_END-0x230000))
 
     def test_member_clock_uses_the_full_iv_last_range_with_its_own_marker(self):
         self._check_map_echo(observer.IV_LAST_TRIAL, "IV_LAST_AP1", "0x195000")
@@ -909,7 +1059,8 @@ class AP1Observation(unittest.TestCase):
             if window in observer.MEMBER_WINDOWS:
                 old = mark.replace(tag, {observer.MEMBER_CLOCK_TRIAL:"IV_LAST_AP1",
                                          observer.TX_RETIRE_TRIAL:"MEMBER_CLOCK_AP1",
-                                         observer.MEMBER_HISTORY_TRIAL:"TX_RETIRE_AP1"}[window])
+                                         observer.MEMBER_HISTORY_TRIAL:"TX_RETIRE_AP1",
+                                         observer.MEMBER_QUEUE_TRIAL:"MEMBER_HISTORY_AP1"}[window])
                 with self.assertRaisesRegex(ValueError, "AP1"):
                     check(cmd.replace(mark, old), [lines[0], old, lines[-1]])
             for bad in (lines[:1]+lines[2:], lines + [mark], lines[::-1], lines + ["READBACK_FAILED=1"],

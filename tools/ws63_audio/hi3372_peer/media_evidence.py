@@ -12,7 +12,7 @@ import re
 import struct
 import subprocess
 
-from member_history import member_history
+from member_queue import member_queue
 from credit_tail import decode_tail
 from secure_pcm_evidence import _row, fault_source_observation
 from tx_handoff import decode_dispatch, decode_handoff, source_tail
@@ -1447,6 +1447,7 @@ MEMBER_CLOCK_SEAL = 'f9d09b257eafacff36de3ef81be0995b3b992db23b87cb55a2998f2c060
 TX_RETIRE_SEAL = 'da0098522491fd925e4918445540137eb4b121e47d61eb79f2f1005e3e3bfc46'
 
 
+MEMBER_QUEUE_SEAL = None  # Never accept an in-progress or unsealed media window.
 MEMBER_HISTORY_SEAL = '7d92c293e6f8919ca069b71c3205398ad328c52b1dc7657254235aa8208f0895'
 
 
@@ -1459,7 +1460,8 @@ def cancel_inputs(root, g, t, uart, read):
     links = iv_last or root == peer.ARTIFACTS/peer.LINK_CHECK_TRIAL
     retire = root == peer.ARTIFACTS/peer.TX_RETIRE_TRIAL
     history = root == peer.ARTIFACTS/peer.MEMBER_HISTORY_TRIAL
-    measured = history or retire or root == peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL
+    queue = root == peer.ARTIFACTS/peer.MEMBER_QUEUE_TRIAL
+    measured = queue or history or retire or root == peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL
     check = measured or links or root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
     installation = (peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL if retire else
                     peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL if links else root)
@@ -1468,7 +1470,10 @@ def cancel_inputs(root, g, t, uart, read):
         folder_name, flag, objects = 'hi3372-group-install-20261213/checked', 'group-install-1', 40
         if links:
             seal = IV_LAST_SEAL if iv_last else LINK_CHECK_SEAL
-        if history:
+        if queue:
+            seal, release_id = MEMBER_QUEUE_SEAL, peer.MEMBER_QUEUE_RELEASE
+            folder_name, flag, objects = 'hi3372-member-queue-20261214/checked', 'member-queue-1', 44
+        elif history:
             seal, release_id = MEMBER_HISTORY_SEAL, peer.MEMBER_HISTORY_RELEASE
             folder_name, flag, objects = 'hi3372-member-history-20261214/checked', 'member-history-1', 44
         elif measured:
@@ -1488,7 +1493,7 @@ def cancel_inputs(root, g, t, uart, read):
     marker = json.loads((root/'observe/announce-request.json').read_bytes())
     peer.accept_marker(marker,armed,g['marker_seen_ns'])
     require(not (root/'passive-transition').exists()
-            and (root/'flash309').exists() == (links or retire) and not (out/'live-map-go').exists()
+            and (root/'flash309').exists() == (links or retire or queue) and not (out/'live-map-go').exists()
             and json.loads((root/'observe-exits.json').read_bytes()) == dict(ws63=0,fangge=0)
             and gates['window']==root.name and gates['stage']=='before-init'
             and gates['signed']==release_id.signed and gates['flags']==flag
@@ -1663,8 +1668,11 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
             checks['member_counters_observed']=counters['complete']
         if 'member-history' in layout:
             cm = member_remote_features(read('member-remote-features'),extra['binding'])
-            history = member_history(read('member-history'),extra['binding'],extra['group_install'],
-                                     extra['rx_lead'],fg)
+            history, queue = member_queue(read('member-history'), extra['binding'], extra['group_install'],
+                                          extra['rx_lead'], fg, extra['first_tx_icb'], extra['tx_handoff'],
+                                          extra['tx_dispatch'], version=plan.get('member_queue_version', 0))
+            if queue is not None:
+                extra['member_queue'] = queue
             extra.update(member_remote_features=cm, member_history=history)
             checks['cm_observed'] = cm['complete']
             checks['member_intervals_observed'] = history['interval_coverage']
@@ -1678,6 +1686,17 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
             raise ValueError('no bound TX_PD experiment')
         extra['tx_selection'] = tx_pd_startup(uart[t['reset_boundary']['offset']:])
         peer['tx_selection'] = extra['tx_selection']['selected']
+    if 'vendor_rxpd_window_version' in plan or b'RX_EDGE' in uart:
+        from rx_edge import replay_window
+        offset = t['reset_boundary']['offset']
+        if b'RX_EDGE' in uart[:offset]:
+            raise ValueError('RX edge outside selected boot')
+        mapped = replay_window(uart[offset:], plan)
+        ident, tx = mapped['identity'], extra.get('tx_selection')
+        if not tx or (ident['parent'], ident['child'], ident['handle']) != (
+                tx['scope']['parent'], tx['epoch'], tx['handle']):
+            raise ValueError('RX edge and TX binding differ')
+        extra['rx_edge'] = mapped['rx_edge']
     if plan.get('live_map_version') == 1:
         extra.update(diagnostic_only=True, performance_eligible=False)
     if signed == HOST_DOWN_SIGNED or plan.get('sed_map_trace_version') == 3:

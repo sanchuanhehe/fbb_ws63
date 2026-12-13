@@ -43,12 +43,15 @@ MEMBER_CLOCK = 'stock-native-media-member-clock'
 MEMBER_CLOCK_SIGNED = 'cf354c2c22e971785d23fc7bb031a7898f480c17532f0acd3ce003af9c2785a6'
 MEMBER_HISTORY = 'stock-native-media-member-history'
 MEMBER_HISTORY_SIGNED = '0b820faa68dc9484b9eedc5b709dc93e6b5585e669589f0caa2548cf21c36067'
-SIGNED = {MEMBER_HISTORY: MEMBER_HISTORY_SIGNED, MEMBER_CLOCK: MEMBER_CLOCK_SIGNED,
+MEMBER_QUEUE = 'stock-native-media-member-queue'
+MEMBER_QUEUE_SIGNED = 'efcff50695504ad04287dff323dc37882e7bc5334f4bce668d094e2031bf266a'
+SIGNED = {MEMBER_QUEUE: MEMBER_QUEUE_SIGNED, MEMBER_HISTORY: MEMBER_HISTORY_SIGNED, MEMBER_CLOCK: MEMBER_CLOCK_SIGNED,
           GROUP: GROUP_SIGNED, CANCEL: CANCEL_SIGNED,
           DISPATCH: DISPATCH_SIGNED, START: START_SIGNED, FAULT: FAULT_SIGNED, DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED,
           CLOCK: CLOCK_SIGNED, TAIL: TAIL_SIGNED, HANDOFF: HANDOFF_SIGNED, LEAD: LEAD_SIGNED}
 TXPD_STAGE = 'media-txpd-boot-trace'
 IMAGES = {
+    MEMBER_QUEUE: ('hi3372-member-queue-20261214/checked', '83abfd1e7b3a246f1e9d01a49759b1c8f08fe6d11304535c84ee3a8be5e7d109'),
     MEMBER_HISTORY: ('hi3372-member-history-20261214/checked', 'e4c05a557c9fdf93e09648b5300ec15d0f72eb13f7cf4642d43a80fd2582d251'),
     MEMBER_CLOCK: ('hi3372-member-clock-20261214/checked', 'bde36bb56bfade4e56d4b93d958d40144994491876e57f763487869022900486'),
     GROUP: ('hi3372-group-install-20261213/checked', '65272b29b05e5b116f2753a2d98c74c776f808a9cf8cb90bf7605c3d002bd909'),
@@ -98,6 +101,7 @@ RECORDS[GROUP] = RECORDS[CANCEL] | {'install-check':'install_check'}
 RECORDS[MEMBER_CLOCK] = RECORDS[GROUP] | {'member-rate':'member_rate', 'member-samples':'member_samples'}
 RECORDS[MEMBER_HISTORY] = RECORDS[MEMBER_CLOCK] | {
     'member-remote-features':'member_remote_features', 'member-history':'member_history'}
+RECORDS[MEMBER_QUEUE] = RECORDS[MEMBER_HISTORY]
 
 
 # Replace only the debug transport after the real trace procedures load.
@@ -502,7 +506,7 @@ class MediaLayout(unittest.TestCase):
         self.assertLess(lines.index(extra[-1]),lines.index('release'))
         self.assertNotIn('reset run',lines)
         for layout,stage in [(GROUP,'boot'),(CANCEL,'retired'),(LEAD,'retired'),(MEMBER_CLOCK,'retired'),
-                             (MEMBER_HISTORY,'retired')]:
+                             (MEMBER_HISTORY,'retired'), (MEMBER_QUEUE,'retired')]:
             self.assertEqual(self.run_stage(layout,stage,clock=True,ok=False),[])
         for bad in ('acpu','bt','clock-shared-0.bin'):
             failed=self.run_stage(GROUP,bad=bad,clock=True,ok=False)
@@ -517,7 +521,7 @@ class MediaLayout(unittest.TestCase):
             self.assertEqual(self.run_stage(ICB, stage, ap2=probe, ok=False), [])
 
     def test_single_stop_guard_before_reset(self):
-        for layout in (START, DOWN, FAULT, HANDOFF, LEAD, DISPATCH, CANCEL, GROUP, MEMBER_CLOCK, MEMBER_HISTORY):
+        for layout in (START, DOWN, FAULT, HANDOFF, LEAD, DISPATCH, CANCEL, GROUP, MEMBER_CLOCK, MEMBER_HISTORY, MEMBER_QUEUE):
             self.assertEqual(self.run_stage(layout, SED_TRACE, ok=False), [])
         self.assertEqual(self.run_stage(DOWN, 'boot').count('reset run'), 1)
         for stage in ('boot', 'retired', TXPD_STAGE):
@@ -660,6 +664,22 @@ class MediaLayout(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     g._check_boot_prefix(HERE,env|bad,'member-history-1',stub)
 
+    def test_member_queue_reads_only_after_retirement(self):
+        self.check_normal_media(MEMBER_QUEUE)
+        self.assertFalse(any(line.startswith('read ') for line in self.run_stage(MEMBER_QUEUE, 'boot')))
+        lines = self.run_stage(MEMBER_QUEUE)
+        reads = [line for line in lines if line.startswith('read ')]
+        self.assertEqual(len(reads), 2+44)
+        self.assertEqual(reads[-1], 'read member-history.bin 0x60013868 7792')
+        self.assertLess(lines.index(reads[-1]), lines.index('release'))
+        for stage in ('boot', 'retired'):
+            for layout in IMAGES.keys() - {MEMBER_QUEUE}:
+                self.assertEqual(self.run_stage(layout, stage, digest=MEMBER_QUEUE_SIGNED, ok=False), [])
+                self.assertEqual(self.run_stage(MEMBER_QUEUE, stage, digest=SIGNED.get(layout, ''), ok=False), [])
+        failed = self.run_stage(MEMBER_QUEUE, bad='member-history.bin', ok=False)
+        self.assertEqual((failed.count('halt'),failed.count('release')),(1,1))
+        self.assertNotIn('reset run',failed)
+
     def test_member_history_reads_only_after_retirement(self):
         from observe_3372 import records_for
         self.check_normal_media(MEMBER_HISTORY)
@@ -707,7 +727,7 @@ class MediaLayout(unittest.TestCase):
         self.assertEqual(self.run_stage(CANCEL, digest=DISPATCH_SIGNED, ok=False), [])
 
     def test_identity_failure_releases_before_layout_reads(self):
-        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT, START, HANDOFF, LEAD, DISPATCH, CANCEL, GROUP, MEMBER_CLOCK, MEMBER_HISTORY):
+        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT, START, HANDOFF, LEAD, DISPATCH, CANCEL, GROUP, MEMBER_CLOCK, MEMBER_HISTORY, MEMBER_QUEUE):
             for name, count in [('acpu', 1), ('bt', 2)]:
                 lines = self.run_stage(layout, bad=name, ok=False)
                 self.assertEqual(lines.count('release'), 1)

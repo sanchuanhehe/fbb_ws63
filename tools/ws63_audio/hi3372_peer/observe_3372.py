@@ -33,6 +33,8 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          check_member_clock_plan, TX_RETIRE_TRIAL, TX_RETIRE_READBACK, check_tx_retire_plan,
                          MEMBER_HISTORY_TRIAL, MEMBER_HISTORY_SIGNED, MEMBER_HISTORY_ELF, MEMBER_HISTORY_AFTER,
                          MEMBER_WINDOWS, TX_RETIRE_ELF, check_member_history_plan,
+                         MEMBER_QUEUE_TRIAL, MEMBER_QUEUE_SIGNED, MEMBER_QUEUE_ELF, MEMBER_QUEUE_AFTER,
+                         RX_EDGE_ELF, RX_EDGE_READBACK, check_member_queue_plan,
                          RX_HISTORY_TRIAL, check_rx_history_plan, HISTORY_WINDOWS, INSTALL_CHECK_TRIAL,
                          INSTALL_CHECK_ELF, INSTALL_CHECK_READBACK, INSTALL_CHECK_REVISION,
                          RX_CLASS_HANDOFF, RX_CLASS_IDLE, check_installation_plan,
@@ -49,7 +51,7 @@ from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_P
                         FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR,
                         FANGGE_VENDOR_MEDIA_TX_PD_PAIR, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR,
                         FANGGE_VENDOR_INSTALL_CHECK_PAIR, FANGGE_VENDOR_LINK_CHECK_PAIR, FANGGE_VENDOR_IV_LAST_PAIR,
-                        FANGGE_VENDOR_TX_RETIRE_PAIR)
+                        FANGGE_VENDOR_TX_RETIRE_PAIR, FANGGE_VENDOR_RX_EDGE_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -152,12 +154,15 @@ HOST_CANCEL_LAYOUT = 'stock-native-media-host-cancel'
 GROUP_INSTALL_LAYOUT = 'stock-native-media-group-install'
 MEMBER_CLOCK_LAYOUT = 'stock-native-media-member-clock'
 MEMBER_HISTORY_LAYOUT = 'stock-native-media-member-history'
-MEMBER_LAYOUTS = (MEMBER_CLOCK_LAYOUT, MEMBER_HISTORY_LAYOUT)
+MEMBER_QUEUE_LAYOUT = 'stock-native-media-member-queue'
+HISTORY_SIZES = {MEMBER_HISTORY_LAYOUT: 7400, MEMBER_QUEUE_LAYOUT: 7792}
+MEMBER_LAYOUTS = (MEMBER_CLOCK_LAYOUT, *HISTORY_SIZES)
 LEAD_LAYOUTS = (HOST_LEAD_LAYOUT, HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT, GROUP_INSTALL_LAYOUT,
                 *MEMBER_LAYOUTS)
 LEAD_SIGNATURES = tuple(dict.fromkeys(image[0] for image in LEAD_IMAGES.values()))
 HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED, HOST_HANDOFF_SIGNED, *LEAD_SIGNATURES,
-                     HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED, MEMBER_CLOCK_SIGNED, MEMBER_HISTORY_SIGNED)
+                     HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED, MEMBER_CLOCK_SIGNED, MEMBER_HISTORY_SIGNED,
+                     MEMBER_QUEUE_SIGNED)
 HOST_TAIL_IMAGES = (HOST_TAIL_SIGNED, *HOST_OWNER_IMAGES)
 HOST_FIXED_IMAGES = (HOST_CLOCK_SIGNED, *HOST_TAIL_IMAGES)
 HOST_FLOW_IMAGES = (HOST_FLOW_SIGNED, *HOST_FIXED_IMAGES)
@@ -319,7 +324,10 @@ MEMBER_CLOCK_RELEASE = ServiceRelease(MEMBER_CLOCK_LAYOUT, MEMBER_CLOCK_SIGNED, 
     GROUP_INSTALL_RELEASE.full, MEMBER_CLOCK_AFTER, GROUP_INSTALL_RELEASE.span)
 MEMBER_HISTORY_RELEASE = ServiceRelease(MEMBER_HISTORY_LAYOUT, MEMBER_HISTORY_SIGNED, 1207264,
     MEMBER_CLOCK_RELEASE.full, MEMBER_HISTORY_AFTER, MEMBER_CLOCK_RELEASE.span)
+MEMBER_QUEUE_RELEASE = ServiceRelease(MEMBER_QUEUE_LAYOUT, MEMBER_QUEUE_SIGNED, 1207472,
+    MEMBER_HISTORY_RELEASE.full, MEMBER_QUEUE_AFTER, MEMBER_HISTORY_RELEASE.span)
 MEDIA_PROFILES = {
+    MEMBER_QUEUE_SIGNED: (MEMBER_QUEUE_RELEASE, MEMBER_QUEUE_ELF, FANGGE_VENDOR_RX_EDGE_PAIR, RX_EDGE_ELF),
     MEMBER_HISTORY_SIGNED: (MEMBER_HISTORY_RELEASE, MEMBER_HISTORY_ELF, FANGGE_VENDOR_TX_RETIRE_PAIR, TX_RETIRE_ELF),
     MEMBER_CLOCK_SIGNED: (MEMBER_CLOCK_RELEASE, MEMBER_CLOCK_ELF, FANGGE_VENDOR_IV_LAST_PAIR, IV_LAST_ELF),
     GROUP_INSTALL_SIGNED: (GROUP_INSTALL_RELEASE, GROUP_INSTALL_ELF, FANGGE_VENDOR_INSTALL_CHECK_PAIR, INSTALL_CHECK_ELF),
@@ -388,6 +396,8 @@ REUSED_PEERS = {
 
 
 def media_pair_matches(signed, pair):
+    if signed == MEMBER_QUEUE_SIGNED or pair == FANGGE_VENDOR_RX_EDGE_PAIR:
+        return signed == MEMBER_QUEUE_SIGNED and pair == FANGGE_VENDOR_RX_EDGE_PAIR
     if signed == MEMBER_HISTORY_SIGNED:
         return pair == MEMBER_WINDOWS[MEMBER_HISTORY_TRIAL].pair
     if pair == FANGGE_VENDOR_TX_RETIRE_PAIR:
@@ -877,6 +887,11 @@ def check_member_history_predecessor():
         'e7b8e284b8e57c23eaa63554d0114a3076c301d89689428d6205add965a8a84f')
 
 
+def check_member_queue_predecessor():
+    return _sealed_isolation(MEMBER_HISTORY_ISOLATION,
+        '7fc8bff63b9116a38daf70454e4ad779765122f24aea125d2c03f4d685c90cf2')
+
+
 def _sealed_isolation(folder, digest):
     """An unchanged failed session can authorize replacement, never same-boot reuse."""
     if hashlib.sha256((folder/'SHA256SUMS').read_bytes()).hexdigest() != digest:
@@ -884,20 +899,29 @@ def _sealed_isolation(folder, digest):
     subprocess.run(['sha256sum','--quiet','-c','SHA256SUMS'], cwd=folder, check=True)
     state = check_member_clock_isolation(folder)
     if (state != json.loads((folder/'isolation.json').read_bytes())
-            or state['snapshot_verified'] is not True or state['snapshot_objects'] != 42
+            or state['snapshot_verified'] is not True
+            or state['snapshot_objects'] != (44 if folder == MEMBER_HISTORY_ISOLATION else 42)
             or state['same_boot_reuse'] is not False or state['normal_release'] is not False):
         raise ValueError('unexpected MEMBER_CLOCK isolation state')
     return state
 
 
 def check_refresh_deployment(trial, plan, identity, proof, deployment):
-    # Capture and both offline readers must pin the same *new* 309 image,
-    # and the original FangGe application. A copied first boot cannot prove this.
+    # A refresh may replace one application or both. Pin deployments independently.
     pair = (identity.get('image'),identity.get('package_sha256'))
+    root = trial.resolve()
+    if (root.name == MEMBER_QUEUE_TRIAL or plan.get('signed') == MEMBER_QUEUE_SIGNED
+            or pair == FANGGE_VENDOR_RX_EDGE_PAIR):
+        check_install_pair(plan['signed'], pair, plan)
+        if (root != ARTIFACTS/MEMBER_QUEUE_TRIAL or trial != root or plan['signed'] != MEMBER_QUEUE_SIGNED
+                or deployment != root or proof != root/'flash3372' or proof.is_symlink()
+                or identity.get('readback_sha256') != RX_EDGE_READBACK or verified_announcer(root) != identity):
+            raise ValueError('need new MEMBER_QUEUE and RX_EDGE deployments in the same window')
+        check_member_queue_predecessor()
+        return
     if pair not in REUSED_PEERS:
         raise ValueError('unregistered follower update')
     _, peer, expected = REUSED_PEERS[pair]
-    root = trial.resolve()
     if root.name == MEMBER_HISTORY_TRIAL or plan.get('signed') == MEMBER_HISTORY_SIGNED:
         check_install_pair(plan['signed'], pair, plan)
         if (root != ARTIFACTS/MEMBER_HISTORY_TRIAL or trial != root or plan['signed'] != MEMBER_HISTORY_SIGNED
@@ -1041,6 +1065,18 @@ def check_refresh_receipt(trial, receipt):
                                     'member_rx_version', 'vendor_tx_pd_version', 'vendor_b2_map_version',
                                     'rx_bracket_version', 'rx_history_version')):
         raise ValueError('crossed live map observation')
+    if (trial.name == MEMBER_QUEUE_TRIAL or receipt.get('hi3372_signed_sha256') == MEMBER_QUEUE_SIGNED
+            or pair == FANGGE_VENDOR_RX_EDGE_PAIR):
+        raw = (trial/'plan.json').read_bytes()
+        plan = json.loads(raw)
+        if (receipt.get('plan_sha256') != hashlib.sha256(raw).hexdigest()
+                or receipt.get('diagnostic_only') is not True or receipt.get('performance_eligible') is not False
+                or receipt.get('hi3372_signed_sha256') != MEMBER_QUEUE_SIGNED
+                or trial.name != MEMBER_QUEUE_TRIAL or pair != FANGGE_VENDOR_RX_EDGE_PAIR):
+            raise ValueError('unbound MEMBER_QUEUE boot')
+        check_refresh_deployment(trial, plan, identity, Path(receipt.get('hi3372_install_proof','')),
+                                 Path(receipt.get('ws63_deployment','')))
+        return
     if pair in (FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR):
         plan = json.loads((trial/'plan.json').read_text())
         check_install_pair(receipt.get('hi3372_signed_sha256'), pair, plan)
@@ -1110,8 +1146,10 @@ def check_install_pair(signed, pair, plan):
         if signed != window.signed or pair != window.pair:
             raise ValueError('wrong member observation images')
         return
-    if (signed in (MEMBER_CLOCK_SIGNED, MEMBER_HISTORY_SIGNED) or pair == FANGGE_VENDOR_TX_RETIRE_PAIR
-            or any(key in plan for key in ('member_history_version', 'member_remote_features_version',
+    if (signed in (MEMBER_CLOCK_SIGNED, MEMBER_HISTORY_SIGNED, MEMBER_QUEUE_SIGNED)
+            or pair in (FANGGE_VENDOR_TX_RETIRE_PAIR, FANGGE_VENDOR_RX_EDGE_PAIR)
+            or any(key in plan for key in ('member_queue_version', 'vendor_rxpd_window_version',
+                                           'member_history_version', 'member_remote_features_version',
                                            'vendor_tx_retire_version', 'member_clock_version'))):
         raise ValueError('unregistered member observation window')
     if (plan.get('ws63_trial') == IV_LAST_TRIAL or 'vendor_iv_last_version' in plan
@@ -1524,6 +1562,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == MEMBER_QUEUE_ELF:
+        return MEMBER_QUEUE_RELEASE
     if identity == MEMBER_HISTORY_ELF:
         return MEMBER_HISTORY_RELEASE
     if identity == MEMBER_CLOCK_ELF:
@@ -1665,6 +1705,11 @@ def service_deployment(trial, proof, boot_check, signed=SERVICE_SIGNED):
                 or signed != MEMBER_CLOCK_SIGNED or deployment != ARTIFACTS/MEMBER_CLOCK_TRIAL):
             raise ValueError('TX_RETIRE requires the original MEMBER_CLOCK deployment')
         check_tx_retire_plan(json.loads((trial/'plan.json').read_bytes()))
+    elif signed == MEMBER_QUEUE_SIGNED or trial.name == MEMBER_QUEUE_TRIAL:
+        if (trial != ARTIFACTS/MEMBER_QUEUE_TRIAL or trial.resolve() != trial
+                or deployment != trial or proof.is_symlink() or signed != MEMBER_QUEUE_SIGNED):
+            raise ValueError('member queue requires its own G deployment')
+        check_member_queue_plan(json.loads((trial/'plan.json').read_bytes()))
     elif signed == MEMBER_HISTORY_SIGNED or trial.name == MEMBER_HISTORY_TRIAL:
         if (trial != ARTIFACTS/MEMBER_HISTORY_TRIAL or trial.resolve() != trial
                 or deployment != trial or proof.is_symlink() or signed != MEMBER_HISTORY_SIGNED):
@@ -1848,6 +1893,7 @@ def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False,
                                    GROUP_INSTALL_LAYOUT: GROUP_INSTALL_SIGNED,
                                    MEMBER_CLOCK_LAYOUT: MEMBER_CLOCK_SIGNED,
                                    MEMBER_HISTORY_LAYOUT: MEMBER_HISTORY_SIGNED,
+                                   MEMBER_QUEUE_LAYOUT: MEMBER_QUEUE_SIGNED,
                                    HOST_START_LAYOUT: HOST_START_SIGNED}.get(layout, ''),
             'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))}
 
@@ -2321,9 +2367,9 @@ def records_for(layout):
                            ('media-methods',144 if layout in (HOST_START_LAYOUT,HOST_HANDOFF_LAYOUT,*LEAD_LAYOUTS) else 84),
                            ('local-audio',52), ('media',960), ('first-icb',24)):
             records.append((name, lambda raw, n=size: media_snapshot(raw, n)))
-    if layout == MEMBER_HISTORY_LAYOUT:
+    if layout in HISTORY_SIZES:
         records.extend((('member-remote-features', lambda raw: media_snapshot(raw, 64)),
-                        ('member-history', lambda raw: media_snapshot(raw, 7400))))
+                        ('member-history', lambda raw, n=HISTORY_SIZES[layout]: media_snapshot(raw, n))))
     return records
 
 
@@ -2333,7 +2379,9 @@ def check_idle_records(folder, layout):
         if key in ('connection', 'services', 'acb-offset', 'discovery'):
             continue
         raw = (folder/(key+'.bin')).read_bytes()
-        if layout == MEMBER_HISTORY_LAYOUT and key == 'member-remote-features':
+        if key == 'member-history' and len(raw) != HISTORY_SIZES[layout]:
+            raise ValueError('wrong first boot member-history size')
+        if layout in HISTORY_SIZES and key == 'member-remote-features':
             if raw != struct.pack('<6I', 0x31464d43, 1, 64, 0, 0xffffffff, 0xffffffff) + bytes(40):
                 raise ValueError('unexpected first boot CM record')
         elif not raw or any(raw):
@@ -2595,7 +2643,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     if install or signed in HOST_PATH_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
         check_install_pair(signed, pair, plan)
-        if pair in REUSED_PEERS:
+        if pair in REUSED_PEERS or pair == FANGGE_VENDOR_RX_EDGE_PAIR:
             check_refresh_deployment(trial, plan, identity, proof, announcer_trial or trial)
         elif signed in HOST_FLOW_IMAGES and (proof != trial/'flash3372' or announcer_trial not in (None,trial)
                 or plan.get('ws63_trial') != trial.name or plan.get('hi3372_trial') != trial.name
@@ -2645,6 +2693,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                  hi3372_signed_sha256=signed,
                  hi3372_install_proof=str(proof),
                  pcm_seconds=None if signed in HOST_MEDIA_IMAGES else 0)
+    if pair == FANGGE_VENDOR_RX_EDGE_PAIR:
+        state.update(diagnostic_only=True, performance_eligible=False,
+                     plan_sha256=hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest())
     if pair in LIVE_MAP_PAIRS.values():
         state.update(vendor_rx_base_version=1)
     if pair in CENTRE_MAP_PAIRS:

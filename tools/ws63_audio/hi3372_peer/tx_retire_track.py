@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline retirement evidence for the same 309 installation under either paired G. No RF or delivery verdict."""
+"""Offline retirement evidence for pinned 309 and G application pairs. No RF or delivery verdict."""
 import argparse
 from collections import Counter
 import json
@@ -7,18 +7,61 @@ import re
 import struct
 import sys
 
+from map_replay import replay, require
 import media_evidence as media
 import tx_retire_relation as old
-from map_replay import replay, require
 from observe_309 import (TX_RETIRE_BUILD, TX_RETIRE_TRIAL, check_tx_retire_build,
-                         check_tx_retire_plan, MEMBER_HISTORY_TRIAL, check_member_history_plan)
+                         check_tx_retire_plan, MEMBER_HISTORY_TRIAL, check_member_history_plan,
+                         MEMBER_QUEUE_TRIAL, check_member_queue_plan, check_rx_edge_build,
+                         RX_EDGE_BUILD, RX_EDGE_MANIFEST, RX_EDGE_ELF, RX_EDGE_READBACK, RX_EDGE_REVISION)
 from sed_channels import RF
 
 WORD = struct.Struct('>8H2I')
 MARK = b'[AUDIOPCM] TX_RETIRE_'
 HALF = 1 << 29
 MASK = (1 << 30) - 1
-PC = 0x3494c2
+PC = 0x3494c2  # TX_RETIRE only
+
+
+def edge_return_pc(elf, symbols):
+    """RX_EDGE r2 only. Independently check linked RV32 JALs and the clock caller filter."""
+    from native_prepare_evidence import section_bytes
+    plat, btc = 0x238690, 0x3372b8
+    host = section_bytes(elf, dict(index=21, address=plat, size=0x6e71c))
+    controller = section_bytes(elf, dict(index=24, address=btc, size=0x235ea))
+    flush, teardown, free, clock, sample = 0x349850, 0x34a5f4, 0x28f9c4, 0x278b4e, 0x28ec2a
+    expected = {'evt_task_gle_iob_flush_and_free_txnode': (flush, 126),
+                'evt_task_gle_iob_free_tx_prog_queue': (teardown, 60),
+                'evt_task_gle_iob_tx_node_free': (free, 356),
+                '__wrap_dts_gle_read_cur_clock': (clock, 30),
+                'ws63_native_tx_flush_clock': (sample, 160)}
+    names = [p for line in symbols.splitlines() if (p := line.split()) and p[-1] in expected]
+    require(sorted(names) == sorted([f'{address:08x}', f'{size:08x}', 'T', name]
+                                    for name, (address, size) in expected.items()), 'RX_EDGE FUNC identity')
+
+    def jal(code, base, site, target):
+        word, = struct.unpack_from('<I', code, site-base)
+        offset = ((word>>21 & 1023)<<1 | (word>>20 & 1)<<11 | (word & 0xff000)) - ((word>>31)<<20)
+        require(word & 0xfff == 0xef and site+offset == target, 'RX_EDGE retirement JAL')
+        return site+4
+
+    # The wrapper recognizes the clock call by return address flush+12.
+    jal(controller, btc, flush+8, clock)
+    i = clock-plat+8
+    require(host[i:i+8] == b'\x9f\x07'+struct.pack('<I',flush)+b'\xb1\x07', 'RX_EDGE clock caller')
+    jal(host, plat, clock+22, sample)
+    jal(controller, btc, teardown+44, free)  # same free function, never the normal return PC
+    return jal(controller, btc, flush+94, free)
+
+
+def checked_edge_pc(build):
+    check_rx_edge_build(build)
+    manifest = json.loads(old.read_checked(build/'manifest.json', RX_EDGE_MANIFEST))
+    require(manifest['repository']['base_commit'] == RX_EDGE_REVISION and
+            manifest['files']['ws63-audio.elf']['sha256'] == RX_EDGE_ELF and
+            not (build/'symbols.txt').is_symlink(), 'RX_EDGE linked image')
+    symbols = old.read_checked(build/'symbols.txt', manifest['files']['symbols.txt']['sha256'])
+    return edge_return_pc(old.read_checked(build/'ws63-audio.elf', RX_EDGE_ELF), symbols.decode())
 
 
 def decode(raw, identity, count):
@@ -186,22 +229,41 @@ def report(window=TX_RETIRE_TRIAL):
     """Never accept a free-form path, unpinned seal or a different G's otherwise valid T."""
     out = dict(window=window, complete=False)
     try:
-        require(window in (TX_RETIRE_TRIAL, MEMBER_HISTORY_TRIAL), 'unsupported paired window')
-        if window == MEMBER_HISTORY_TRIAL:
+        require(window in (TX_RETIRE_TRIAL, MEMBER_HISTORY_TRIAL, MEMBER_QUEUE_TRIAL), 'unsupported paired window')
+        queue = window == MEMBER_QUEUE_TRIAL
+        if queue:
+            seal, check = media.MEMBER_QUEUE_SEAL, check_member_queue_plan
+        elif window == MEMBER_HISTORY_TRIAL:
             seal, check = media.MEMBER_HISTORY_SEAL, check_member_history_plan
         else:
             seal, check = media.TX_RETIRE_SEAL, check_tx_retire_plan
         require(seal, 'window not sealed')
-        check_tx_retire_build(old.BASE / TX_RETIRE_BUILD)
+        if queue:
+            require(re.fullmatch('[0-9a-f]{64}', seal) and
+                    seal not in (media.TX_RETIRE_SEAL, media.MEMBER_HISTORY_SEAL), 'wrong MEMBER_QUEUE seal')
+            pc = checked_edge_pc(old.BASE / RX_EDGE_BUILD)
+        else:
+            check_tx_retire_build(old.BASE / TX_RETIRE_BUILD)
+            pc = PC
         raw, plan, verified, marker, read = old.read_window(window, out, seal=seal)
         check(plan)
+        require(queue == ('vendor_rxpd_window_version' in plan) == (b'RX_EDGE' in raw), 'crossed RX_EDGE profile')
+        if queue:
+            require(out['t_elf'] == RX_EDGE_ELF and out['t_ap1'] == RX_EDGE_READBACK,
+                    'crossed MEMBER_QUEUE T image')
         tx = media.tx_pd_startup(raw)
-        lo, hi = old.program_span(raw, tx, PC, out)
+        lo, hi = old.program_span(raw, tx, pc, out)
         peer, start = old.start_binding(raw, plan, verified, marker, read)
-        m = replay(raw, require_event_track=True, explain_events=True, require_rx_stamps=True,
-                   vendor_child_map_version=1, vendor_rx_base_version=1, vendor_tx_pd_version=1,
-                   vendor_b2_map_version=1)
+        if queue:
+            from rx_edge import replay_window
+            m = replay_window(raw, plan)
+        else:
+            m = replay(raw, require_event_track=True, explain_events=True, require_rx_stamps=True,
+                       vendor_child_map_version=1, vendor_rx_base_version=1, vendor_tx_pd_version=1,
+                       vendor_b2_map_version=1)
         old.event_binding(raw, m, peer, start, tx)
+        if 'rx_edge' in m:
+            out['rx_edge'] = m['rx_edge']
         track = m['event_track']
         require(track['cookie'] > 0, 'RX track owner')
         scope = dict(parent=tx['scope']['parent'], source=tx['scope']['generation'],
@@ -228,10 +290,17 @@ def report(window=TX_RETIRE_TRIAL):
     return out
 
 
+def selected_window(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    pair = parser.add_mutually_exclusive_group()
+    pair.add_argument('--member-history', action='store_const', dest='window', const=MEMBER_HISTORY_TRIAL,
+                      help='replay the second G with its own sealed manifest')
+    pair.add_argument('--member-queue', action='store_const', dest='window', const=MEMBER_QUEUE_TRIAL,
+                      help='replay the sealed member queue G and RX_EDGE T pair')
+    return parser.parse_args(argv).window or TX_RETIRE_TRIAL
+
+
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--member-history', action='store_true', help='replay the second G with its own sealed manifest')
-    args = parser.parse_args()
-    result = report(MEMBER_HISTORY_TRIAL if args.member_history else TX_RETIRE_TRIAL)
+    result = report(selected_window())
     print(json.dumps(result, sort_keys=True, indent=2))
     sys.exit(0 if result['complete'] else 1)

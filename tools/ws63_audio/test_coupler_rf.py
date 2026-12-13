@@ -24,6 +24,12 @@ class CouplerScope(unittest.TestCase):
                     with self.subTest(mixed=mixed), self.assertRaises(ValueError):
                         c.peer_announcer_identity(*mixed)
 
+    def test_rx_edge_keeps_tx_retire_extent_but_requires_both_new_artifacts(self):
+        self.check_distinct_media_pair(c.FANGGE_VENDOR_RX_EDGE_PAIR, "RX_EDGE")
+        self.assertIn("TX_RETIRE", c.peer_announcer_identity(*c.FANGGE_VENDOR_RX_EDGE_PAIR))
+        self.assertEqual(c.peer_announcer_interval(1657536), c.peer_announcer_interval(1656512))
+        self.assertEqual(c.peer_announcer_interval(1657536), (0x230000, 0x3c5000))
+
     def test_b2_map_has_a_distinct_pair_and_does_not_grow_the_application_area(self):
         self.check_distinct_media_pair(c.FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, "B2_MAP")
         self.assertEqual(c.peer_announcer_interval(1653888), (0x230000, 0x3c4000))

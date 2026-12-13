@@ -53,7 +53,8 @@ class MemberHistoryInputs(unittest.TestCase):
 
 
     def test_member_reuse_is_ordered_by_both_images(self):
-        plans = [follower.member_clock_plan(), follower.tx_retire_plan(), follower.member_history_plan()]
+        plans = [follower.member_clock_plan(), follower.tx_retire_plan(), follower.member_history_plan(),
+                 follower.member_queue_plan()]
         for p in plans:
             pair = (p['ws63_signed'],p['ws63_package'])
             o.check_install_pair(p['signed'],pair,p)
@@ -65,6 +66,27 @@ class MemberHistoryInputs(unittest.TestCase):
         for k in ('member_history_version','ws63_trial','member_remote_features_version'):
             with self.assertRaises(ValueError):
                 o.check_install_pair(p['signed'],pair,{k0:v for k0,v in p.items() if k0!=k})
+
+    def test_member_queue_dual_install_and_plan(self):
+        trial = o.ARTIFACTS / o.MEMBER_QUEUE_TRIAL
+        plan = follower.member_queue_plan()
+        identity = dict(image=plan['ws63_signed'], package_sha256=plan['ws63_package'],
+                        readback_sha256=o.RX_EDGE_READBACK)
+        proof = trial/'flash3372'
+        old = o.ARTIFACTS/o.MEMBER_HISTORY_TRIAL
+        with patch.object(o, 'verified_announcer', return_value=identity), patch.object(
+                o, 'check_member_queue_predecessor') as verify:
+            o.check_refresh_deployment(trial,plan,identity,proof,trial)
+            verify.assert_called_once_with()
+            for folder, gproof, deployment, d in ((trial, old/'flash3372', trial, identity),
+                    (old, proof, old, identity), (trial,proof,old,identity),
+                    (trial,proof,trial,dict(identity,readback_sha256=o.TX_RETIRE_READBACK))):
+                with self.assertRaises(ValueError):
+                    o.check_refresh_deployment(folder,plan,d,gproof,deployment)
+            for k in ('vendor_rxpd_window_version','member_queue_version'):
+                with self.assertRaises(ValueError):
+                    o.check_refresh_deployment(trial,dict(plan,**{k: True}),identity,proof,trial)
+            verify.assert_called_once_with()
 
     def test_idle_history_and_exact_cm_sentinels(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -83,6 +105,14 @@ class MemberHistoryInputs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'member-history'):
                 o.check_idle_records(d,o.MEMBER_HISTORY_LAYOUT)
             o.check_idle_records(d,o.MEMBER_CLOCK_LAYOUT)
+            for size in (7400, 7791, 7793):
+                (d/'member-history.bin').write_bytes(bytes(size))
+                with self.assertRaisesRegex(ValueError, 'member-history'):
+                    o.check_idle_records(d,o.MEMBER_QUEUE_LAYOUT)
+            (d/'member-history.bin').write_bytes(bytes(7792))
+            o.check_idle_records(d,o.MEMBER_QUEUE_LAYOUT)
+            with self.assertRaisesRegex(ValueError, 'member-history'):
+                o.check_idle_records(d,o.MEMBER_HISTORY_LAYOUT)
 
 
 @unittest.skipUnless((o.ARTIFACTS/o.MEMBER_CLOCK_TRIAL/'SHA256SUMS').is_file(), 'sealed MEMBER_CLOCK archive required')
@@ -1577,7 +1607,7 @@ exit 2
                                             o.HOST_HANDOFF_LAYOUT:36,o.HOST_LEAD_LAYOUT:38,
                                             o.HOST_DISPATCH_LAYOUT:39,o.HOST_CANCEL_LAYOUT:39,
                                             o.GROUP_INSTALL_LAYOUT:40,o.MEMBER_CLOCK_LAYOUT:42,
-                                            o.MEMBER_HISTORY_LAYOUT:44}.get(layout,17))
+                                            o.MEMBER_HISTORY_LAYOUT:44, o.MEMBER_QUEUE_LAYOUT:44}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)

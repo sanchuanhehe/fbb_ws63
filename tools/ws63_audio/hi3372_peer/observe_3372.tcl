@@ -51,6 +51,7 @@ foreach {layout digest} {
     stock-native-media-group-install c74fb3a7fc508464521943919fb40d9a5f22709018e9ef093798882dff853658
     stock-native-media-member-clock cf354c2c22e971785d23fc7bb031a7898f480c17532f0acd3ce003af9c2785a6
     stock-native-media-member-history 0b820faa68dc9484b9eedc5b709dc93e6b5585e669589f0caa2548cf21c36067
+    stock-native-media-member-queue efcff50695504ad04287dff323dc37882e7bc5334f4bce668d094e2031bf266a
     stock-native-media-host-cancel 75a094b20e90df48d1933c166d14ba192cb5aaccb4962943eff7264508e4c9a3
     stock-native-media-tx-dispatch 87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980
     stock-native-media-rx-lead a02604b4a903f2b878c58e72eba33d0faf2550dc2505fd13b74f1bdaa8b5898f
@@ -208,6 +209,12 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
                            stock-native-media-start stock-native-media-handoff stock-native-media-rx-lead stock-native-media-tx-dispatch
                            stock-native-media-host-cancel stock-native-media-group-install stock-native-media-member-clock
                            stock-native-media-member-history}
+        # MQ01 (83abfd1e) keeps all 44 e4c05a55 addresses. Share only the
+        # retired column after the distinct image/layout check above.
+        set media_column_layout $::env(PEER_LAYOUT)
+        if {$media_column_layout eq "stock-native-media-member-queue"} {
+            set media_column_layout stock-native-media-member-history
+        }
         if {$::env(PEER_LAYOUT) eq "local-features"} {
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100
@@ -374,14 +381,14 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
             dump_image [file join $::env(READOUT) native-controller.bin] 0x600085ac 396
             dump_image [file join $::env(READOUT) native-open.bin] 0x60007ba0 100
             dump_image [file join $::env(READOUT) native-member.bin] 0x60006d54 68
-        } elseif {$::env(PEER_LAYOUT) in $media_layouts} {
+        } elseif {$media_column_layout in $media_layouts} {
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100
             # Columns follow media_layouts, ELF 5de888cd, 6dc746f7, 9e8c6815,
             # b3b78eb0, 91987203, 3c57f156, e97f4769, cbe59559, 919e3b2f,
             # bfbc3440, 2f44f471, 57b6eba6, 65272b29, bde36bb5 and e4c05a55.
             # A dash means that image has no such record.
-            set column [lsearch -exact $media_layouts $::env(PEER_LAYOUT)]
+            set column [lsearch -exact $media_layouts $media_column_layout]
             foreach {file addresses length} {
                 acb-offset         {0x60006f3c 0x60006f54 0x60006f54 0x60006f8c 0x60006fbc 0x60006fc4 0x60007018 0x6000701c 0x6000701c 0x60007024 0x6000701c 0x6000701c 0x60007024 0x6000701c 0x6000702c} 116
                 peer-schedule      {0x60008444 0x6000845c 0x6000845c 0x600085e8 0x60008618 0x600086cc 0x600087c0 0x60008800 0x60008800 0x60008848 0x60008840 0x60008930 0x60008938 0x6000897c 0x600089cc} 256
@@ -428,12 +435,14 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
                 member-remote-features {-          -          -          -          -          -          -          -          -          -          -          -          -          -          0x60007100} 64
                 member-history     {-          -          -          -          -          -          -          -          -          -          -          -          -          -          0x60013868} 7400
             } {
-                if {$file eq "media-methods" && $::env(PEER_LAYOUT) in {
+                if {$file eq "media-methods" && $media_column_layout in {
                     stock-native-media-start stock-native-media-handoff stock-native-media-rx-lead stock-native-media-tx-dispatch
                     stock-native-media-host-cancel stock-native-media-group-install stock-native-media-member-clock
                     stock-native-media-member-history
                 }} {
                     set length 144
+                } elseif {$file eq "member-history" && $::env(PEER_LAYOUT) eq "stock-native-media-member-queue"} {
+                    set length 7792
                 }
                 set address [lindex $addresses $column]
                 if {$address ne "-"} {

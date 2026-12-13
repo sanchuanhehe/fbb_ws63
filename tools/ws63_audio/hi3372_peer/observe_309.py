@@ -18,7 +18,7 @@ from coupler_rf import (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QU
                         FANGGE_VENDOR_MEDIA_TX_PD_PAIR, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR,
                         FANGGE_VENDOR_MEDIA_PAIRS, FANGGE_VENDOR_INSTALL_CHECK_PAIR, peer_announcer_identity,
                         FANGGE_VENDOR_LINK_CHECK_PAIR, FANGGE_VENDOR_IV_LAST_PAIR,
-                        FANGGE_VENDOR_TX_RETIRE_PAIR,
+                        FANGGE_VENDOR_TX_RETIRE_PAIR, FANGGE_VENDOR_RX_EDGE_PAIR,
                         peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
 from runtime_image import ap1_read_command
@@ -139,6 +139,21 @@ MEMBER_HISTORY_SIGNED = "0b820faa68dc9484b9eedc5b709dc93e6b5585e669589f0caa2548c
 MEMBER_HISTORY_ELF = "e4c05a557c9fdf93e09648b5300ec15d0f72eb13f7cf4642d43a80fd2582d251"
 MEMBER_HISTORY_REVISION = "2e9e29f76b83a8b6c2dafe60984b76a7983247b7"
 MEMBER_HISTORY_AFTER = "790cdf3d90dd1c883c5fbeaca23168998951189ab524b7386271f37f528c2038"
+MEMBER_HISTORY_AP1_RECEIPT = "4f977ebd2ecd505e3cff00f9fe304472d37f47effc4444c4060c5539c854d5f1"
+MEMBER_HISTORY_309_RECEIPT = "6c044a123a8a6bf002e9453496ec87b957ca3a6f585ef16d86a208387590109a"
+# Both applications change in the same window, within the existing extents.
+MEMBER_QUEUE_TRIAL = "hi3372-member-queue-window-20261214"
+MEMBER_QUEUE_SIGNED = "efcff50695504ad04287dff323dc37882e7bc5334f4bce668d094e2031bf266a"
+MEMBER_QUEUE_ELF = "83abfd1e7b3a246f1e9d01a49759b1c8f08fe6d11304535c84ee3a8be5e7d109"
+MEMBER_QUEUE_REVISION = "050119e8274d47568abf99b817cba3f19e4a3bac"
+MEMBER_QUEUE_AFTER = "7fcae5c50771574cb3e04945cae27fdd5d61500678894289aa4bf9c09c8cc655"
+RX_EDGE_BUILD = "build-fangge-media-309-rx-edge-20261214-r2"
+RX_EDGE_MANIFEST = "1e1108a5924f117ab61d599fc72a056e6f76223de7351ab79ba2c66abed2c366"
+RX_EDGE_ELF = "ebc559b2aaec76d7ba7ff0cd4c9e6da9bf4965f0bce828b996d9ac900de95c49"
+RX_EDGE_REVISION = "a50da29d13cc97c9fb1c896d520897c7b9e641be"
+RX_EDGE_READBACK = "54d8a3372997847cf69dc93491e2764fc023e98cc3641a3e4a97282bf9c93927"
+RX_EDGE_END = TX_RETIRE_END
+RX_EDGE_PREIMAGE = TX_RETIRE_READBACK
 HOST_DISPATCH_SIGNED = "87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980"
 HOST_DISPATCH_ELF = "2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b34bd70"
 HOST_DISPATCH_REVISION = "3442e098391d7117e00bff3ae38e352a1309f402"
@@ -209,6 +224,9 @@ def _reuse(trial):
 
 
 def _readback_binding(trial):
+    if trial.name == MEMBER_QUEUE_TRIAL:
+        _rx_edge_pins()
+        return trial.name, RX_EDGE_READBACK, "MEMBER_QUEUE_AP1"
     if trial.name == TX_RETIRE_TRIAL:
         _tx_retire_pins()
         return trial.name, TX_RETIRE_READBACK, "TX_RETIRE_AP1"
@@ -315,10 +333,13 @@ def _stamp_builds():
             INSTALL_CHECK_TRIAL: (FANGGE_VENDOR_INSTALL_CHECK_PAIR, check_installation_plan),
             LINK_CHECK_TRIAL: (FANGGE_VENDOR_LINK_CHECK_PAIR, check_link_plan),
             IV_LAST_TRIAL: (FANGGE_VENDOR_IV_LAST_PAIR, check_iv_last_plan),
-            TX_RETIRE_TRIAL: (FANGGE_VENDOR_TX_RETIRE_PAIR, check_tx_retire_plan)}
+            TX_RETIRE_TRIAL: (FANGGE_VENDOR_TX_RETIRE_PAIR, check_tx_retire_plan),
+            MEMBER_QUEUE_TRIAL: (FANGGE_VENDOR_RX_EDGE_PAIR, check_member_queue_plan)}
 
 
 def _check_stamp_plan(plan, window):
+    if "member_queue_version" in plan or "vendor_rxpd_window_version" in plan:
+        raise ValueError("RX_EDGE requires the dedicated MEMBER_QUEUE window")
     build = {SED_STAMP_TRIAL: RX_STAMP_TRIAL, LIVE_MAP_TRIAL: RX_BASE_TRIAL,
              MEMBER_RX_TRIAL: MAP_INGRESS_TRIAL, TX_WIRE_TRIAL: TX_PD_TRIAL,
              **dict.fromkeys(LEAD_IMAGES, B2_MAP_TRIAL),
@@ -442,6 +463,9 @@ def _check_stamp_plan(plan, window):
 
 
 def _readback_end(origin):
+    if origin == MEMBER_QUEUE_TRIAL:
+        _rx_edge_pins()
+        return RX_EDGE_END
     if origin == TX_RETIRE_TRIAL:
         _tx_retire_pins()
         return TX_RETIRE_END
@@ -563,6 +587,13 @@ def _stamp_install(trial, pair):
     expected, validate = builds[trial.name]
     if trial.resolve() != ROOT / "artifacts/ws63-audio" / trial.name or pair != expected:
         raise ValueError("wrong RX stamp trial or deployment")
+    if trial.name == MEMBER_QUEUE_TRIAL:
+        records = ("application.bin", "result.json", "readback.cfg", "openocd.log")
+        inputs = [trial/"plan.json", trial/"flash309/metadata.json"]
+        inputs.extend(trial/folder/name for folder in ("preimage309", "readback309") for name in records)
+        if (any(path.resolve() != path.absolute() for path in inputs)
+                or any((trial/k).exists() or (trial/k).is_symlink() for k in ("passive-transition", "live-map-go"))):
+            raise ValueError("redirected or unrelated MEMBER_QUEUE inputs")
     raw = (trial / "plan.json").read_bytes()
     plan = json.loads(raw)
     validate(plan)
@@ -590,6 +621,8 @@ def _stamp_install(trial, pair):
         raise ValueError("changed previous image or adjacent application sector")
     if trial.name == IV_LAST_TRIAL and pre != iv_last_predecessor():
         raise ValueError("changed LINK_CHECK predecessor")
+    if trial.name == MEMBER_QUEUE_TRIAL and pre != rx_edge_predecessor():
+        raise ValueError("changed MEMBER_HISTORY T predecessor")
     if trial.name == TX_RETIRE_TRIAL and pre != tx_retire_predecessor():
         raise ValueError("changed MEMBER_CLOCK T predecessor")
     return hashlib.sha256(raw).hexdigest()
@@ -819,6 +852,49 @@ def check_member_history_plan(plan):
         raise ValueError("different member history observation window")
 
 
+def _rx_edge_pins():
+    """Both releases must be distinct from the last G and T at the same erase extents."""
+    _tx_retire_pins()
+    pair = FANGGE_VENDOR_RX_EDGE_PAIR
+    pins = (RX_EDGE_MANIFEST, RX_EDGE_ELF, RX_EDGE_READBACK, RX_EDGE_PREIMAGE,
+            MEMBER_QUEUE_SIGNED, MEMBER_QUEUE_ELF, MEMBER_QUEUE_AFTER,
+            TX_RETIRE_MANIFEST, TX_RETIRE_ELF, *FANGGE_VENDOR_TX_RETIRE_PAIR,
+            MEMBER_HISTORY_SIGNED, MEMBER_HISTORY_ELF, MEMBER_HISTORY_AFTER)
+    revisions = (RX_EDGE_REVISION, MEMBER_QUEUE_REVISION, TX_RETIRE_REVISION, MEMBER_HISTORY_REVISION)
+    if (not isinstance(pair, tuple) or len(pair) != 2 or FANGGE_VENDOR_MEDIA_PAIRS.count(pair) != 1
+            or MEMBER_WINDOWS[MEMBER_QUEUE_TRIAL].pair != pair
+            or MEMBER_WINDOWS[MEMBER_QUEUE_TRIAL].signed != MEMBER_QUEUE_SIGNED
+            or any(pair[0] == s or pair[1] == p for s, p in FANGGE_VENDOR_MEDIA_PAIRS if (s, p) != pair)
+            or any(not isinstance(p, str) or not re.fullmatch("[0-9a-f]{64}", p) for p in (*pins, *pair))
+            or len(set((*pins, *pair))) != len(pins) + 2
+            or any(not isinstance(p, str) or not re.fullmatch("[0-9a-f]{40}", p) for p in revisions)
+            or len(set(revisions)) != len(revisions)
+            or RX_EDGE_END != TX_RETIRE_END or RX_EDGE_PREIMAGE != TX_RETIRE_READBACK):
+        raise ValueError("missing or inconsistent RX_EDGE release identity")
+
+
+def member_queue_plan():
+    """One fresh G/T deployment. Inherit all history, protection and retirement gates."""
+    _rx_edge_pins()
+    plan = member_history_plan()
+    del plan["original_309_deployment"]
+    trial = MEMBER_QUEUE_TRIAL
+    return dict(plan, ws63_trial=trial, ws63_deployment=trial, hi3372_trial=trial,
+                ws63_reused=False, prior_window=MEMBER_HISTORY_TRIAL,
+                ws63_signed=FANGGE_VENDOR_RX_EDGE_PAIR[0], ws63_package=FANGGE_VENDOR_RX_EDGE_PAIR[1],
+                ws63_elf=RX_EDGE_ELF, ws63_source_revision=RX_EDGE_REVISION,
+                readback_309_expected=RX_EDGE_READBACK, restore_309=RX_EDGE_PREIMAGE,
+                signed=MEMBER_QUEUE_SIGNED, elf=MEMBER_QUEUE_ELF, g_source_revision=MEMBER_QUEUE_REVISION,
+                flash_backup_sha=plan["fangge_after"], fangge_after=MEMBER_QUEUE_AFTER,
+                fangge_flash=str(ROOT/"artifacts/ws63-audio"/trial/"verified-pack/manifest.json"),
+                member_queue_version=1, vendor_rxpd_window_version=1)
+
+
+def check_member_queue_plan(plan):
+    if json.dumps(plan, sort_keys=True) != json.dumps(member_queue_plan(), sort_keys=True):
+        raise ValueError("different MEMBER_QUEUE observation window")
+
+
 class MemberWindow(NamedTuple):
     signed: str
     pair: tuple
@@ -834,48 +910,93 @@ MEMBER_WINDOWS = {
                                  'member-clock-1', check_tx_retire_plan),
     MEMBER_HISTORY_TRIAL: MemberWindow(MEMBER_HISTORY_SIGNED, FANGGE_VENDOR_TX_RETIRE_PAIR,
                                       'member-history-1', check_member_history_plan),
+    MEMBER_QUEUE_TRIAL: MemberWindow(MEMBER_QUEUE_SIGNED, FANGGE_VENDOR_RX_EDGE_PAIR,
+                                    'member-queue-1', check_member_queue_plan),
 }
 
 
 def check_tx_retire_build(build):
     """Offline build gate, shared by the pre-write check and the AP1 reader."""
     _tx_retire_pins()
-    base = ROOT/"artifacts/ws63-audio"
-    build = Path(build).absolute()
-    if build != base/TX_RETIRE_BUILD or build.resolve() != build:
-        raise ValueError("wrong TX_RETIRE build directory")
-    def pinned(path, digest):
-        data = path.read_bytes()
-        if path.is_symlink() or hashlib.sha256(data).hexdigest() != digest:
-            raise ValueError("changed TX_RETIRE input " + path.name)
-        return data
-    baseline = json.loads(pinned(base/"build-fangge-media-309-iv-last-20261214"/"manifest.json",
-                               "ae4101069c67e222422afb5e8e8daa78fade9b2a7842ac4fe511ca4ef13e3b9f"))
-    manifest = json.loads(pinned(build/"manifest.json", TX_RETIRE_MANIFEST))
-    argv = baseline["driver_command"]["argv"]
+    return _check_member_build(build, rx_edge=False)
+
+
+def check_rx_edge_build(build):
+    """RX_EDGE is exactly the TX_RETIRE profile plus the bounded descriptor window."""
+    _rx_edge_pins()
+    return _check_member_build(build, rx_edge=True)
+
+
+def _check_member_build(build, *, rx_edge):
     versions = ("vendor_child_map", "vendor_rx_base", "vendor_tx_pd", "vendor_b2_map",
                 "vendor_install_check", "vendor_link_check", "vendor_iv_last", "vendor_tx_retire")
-    if (manifest["repository"]["base_commit"] != TX_RETIRE_REVISION
-            or manifest["driver_command"]["argv"] != argv[:2] + [TX_RETIRE_BUILD] + argv[3:] + ["--vendor-tx-retire"]
-            or any(type(manifest.get(k+"_version")) is not int or manifest[k+"_version"] != 1 for k in versions)):
-        raise ValueError("different TX_RETIRE build profile")
-    def artifact(name, digest):
-        data = pinned(build/name, digest)
-        if manifest["files"][name] != dict(size=len(data), sha256=digest):
-            raise ValueError("unbound TX_RETIRE build input " + name)
+    sites = {"child_enable_key_iv_sites", "retire_clock_call", "retire_clock_sample", "retire_after_close"}
+    if rx_edge:
+        kind, name, flag = "RX_EDGE", RX_EDGE_BUILD, "--vendor-rxpd-window"
+        prior, prior_sha = TX_RETIRE_BUILD, TX_RETIRE_MANIFEST
+        manifest_sha, revision, elf = RX_EDGE_MANIFEST, RX_EDGE_REVISION, RX_EDGE_ELF
+        pair, length, end, digest = FANGGE_VENDOR_RX_EDGE_PAIR, 1657536, RX_EDGE_END, RX_EDGE_READBACK
+        versions += ("vendor_rxpd_window",)
+        sites.update(("edge_at_descriptor", "edge_after_close"))
+    else:
+        kind, name, flag = "TX_RETIRE", TX_RETIRE_BUILD, "--vendor-tx-retire"
+        prior = "build-fangge-media-309-iv-last-20261214"
+        prior_sha = "ae4101069c67e222422afb5e8e8daa78fade9b2a7842ac4fe511ca4ef13e3b9f"
+        manifest_sha, revision, elf = TX_RETIRE_MANIFEST, TX_RETIRE_REVISION, TX_RETIRE_ELF
+        pair, length, end, digest = FANGGE_VENDOR_TX_RETIRE_PAIR, 1656512, TX_RETIRE_END, TX_RETIRE_READBACK
+    base = ROOT/"artifacts/ws63-audio"
+    build = Path(build).absolute()
+    if build != base/name or build.resolve() != build:
+        raise ValueError(f"wrong {kind} build directory")
+
+    def pinned(path, expected):
+        if path.resolve() != path or not path.is_file():
+            raise ValueError(f"missing or redirected {kind} input " + path.name)
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError(f"changed {kind} input " + path.name)
         return data
-    artifact("ws63-audio.elf", TX_RETIRE_ELF)
-    image = artifact("ws63-audio-sign.bin", FANGGE_VENDOR_TX_RETIRE_PAIR[0])
-    package = artifact("ws63-audio-app.fwpkg", FANGGE_VENDOR_TX_RETIRE_PAIR[1])
+
+    baseline = json.loads(pinned(base/prior/"manifest.json", prior_sha))
+    manifest = json.loads(pinned(build/"manifest.json", manifest_sha))
+    argv = baseline["driver_command"]["argv"]
+    if (manifest["repository"]["base_commit"] != revision
+            or manifest["driver_command"]["argv"] != argv[:2] + [name] + argv[3:] + [flag]
+            or any(type(manifest.get(k+"_version")) is not int or manifest[k+"_version"] != 1 for k in versions)):
+        raise ValueError(f"different {kind} build profile")
+
+    def artifact(filename, expected):
+        data = pinned(build/filename, expected)
+        if manifest["files"][filename] != dict(size=len(data), sha256=expected):
+            raise ValueError(f"unbound {kind} build input " + filename)
+        return data
+
+    artifact("ws63-audio.elf", elf)
+    image = artifact("ws63-audio-sign.bin", pair[0])
+    package = artifact("ws63-audio-app.fwpkg", pair[1])
     audit = "query-responder-link-audit.json"
     checks = json.loads(artifact(audit, manifest["files"][audit]["sha256"]))
-    if (not {"child_enable_key_iv_sites", "retire_clock_call", "retire_clock_sample", "retire_after_close"} <= checks.keys()
-            or not all(v is True for v in checks.values()) or len(image) != 1656512
+    if (not sites <= checks.keys() or not all(v is True for v in checks.values()) or len(image) != length
             or package.count(image) != 1 or package.index(image) != 31940
-            or peer_announcer_interval(len(image)) != (0x230000, TX_RETIRE_END)
-            or hashlib.sha256(image.ljust(TX_RETIRE_END - 0x230000, b"\xff")).hexdigest() != TX_RETIRE_READBACK):
-        raise ValueError("unverified TX_RETIRE package, link audit or padded readback")
+            or peer_announcer_interval(len(image)) != (0x230000, end)
+            or hashlib.sha256(image.ljust(end - 0x230000, b"\xff")).hexdigest() != digest):
+        raise ValueError(f"unverified {kind} package, link audit or padded readback")
     return peer_announcer_metadata(image, package)
+
+
+def rx_edge_predecessor():
+    """Bind the latest retired T and its fresh AP1 read back to the TX_RETIRE installation."""
+    _rx_edge_pins()
+    old = (ROOT/"artifacts/ws63-audio"/MEMBER_HISTORY_TRIAL/"readback309/application.bin").read_bytes()
+    _retired_follower(old, MEMBER_HISTORY_TRIAL, MEMBER_HISTORY_309_RECEIPT, MEMBER_HISTORY_AP1_RECEIPT,
+                      RX_EDGE_PREIMAGE)
+    return old
+
+
+def check_rx_edge_preimage(trial):
+    if trial.name != MEMBER_QUEUE_TRIAL:
+        raise ValueError("wrong RX_EDGE trial")
+    return _stamp_install(trial, FANGGE_VENDOR_RX_EDGE_PAIR)
 
 
 def tx_retire_predecessor():
@@ -901,6 +1022,12 @@ def _deployment(trial):
     if reuse is None:
         flash = json.loads((trial / "flash309/metadata.json").read_text())
         pair = (flash.get('image_sha256'), flash.get('package_sha256'))
+        if trial.name == MEMBER_QUEUE_TRIAL:
+            package = ROOT/"artifacts/ws63-audio"/RX_EDGE_BUILD/"ws63-audio-app.fwpkg"
+            command = flash.get("flash")
+            if (not isinstance(command, list) or command[-2:] != ["flash", str(package)]
+                    or any(type(flash.get(key)) is not int or flash[key] != 0 for key in ("reset_exit", "flash_exit"))):
+                raise ValueError("wrong RX_EDGE package path or incomplete flash")
         builds = _stamp_builds()
         if trial.name in builds or any(pair == expected for expected, _ in builds.values()):
             return flash, _stamp_install(trial, pair)
@@ -960,7 +1087,7 @@ def _deployment(trial):
     if trial.name in (HANDOFF_TRIAL, SED_TRIAL) and any(k in plan for k in (
             "rx_stamp_version", "vendor_rx_base_version", "vendor_child_map_version",
             "live_map_version", "live_map_delay_ms", "vendor_map_ingress_version", "live_map_ap0_only",
-            "member_rx_version", "vendor_tx_pd_version")):
+            "member_rx_version", "vendor_tx_pd_version", "member_queue_version", "vendor_rxpd_window_version")):
         raise ValueError("unexpected follower diagnostic in legacy read-only window")
     if any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items()):
         raise ValueError("unbound read-only plan")
@@ -1056,6 +1183,8 @@ def readback_announcer(trial, build, output):
         raise ValueError("expected the trial's readback309 artifact directory")
     if trial.name in (TX_RETIRE_TRIAL, MEMBER_HISTORY_TRIAL):
         check_tx_retire_build(build)
+    elif trial.name == MEMBER_QUEUE_TRIAL:
+        check_rx_edge_build(build)
     image = (build / "ws63-audio-sign.bin").read_bytes()
     package = (build / "ws63-audio-app.fwpkg").read_bytes()
     pinned_elf = {MAP_INGRESS_TRIAL: MAP_INGRESS_ELF, MEMBER_RX_TRIAL: MAP_INGRESS_ELF,
@@ -1064,7 +1193,8 @@ def readback_announcer(trial, build, output):
                   REJECT_TRIAL: INSTALL_CHECK_ELF, HOST_CANCEL_TRIAL: INSTALL_CHECK_ELF,
                   GROUP_INSTALL_TRIAL: INSTALL_CHECK_ELF, LINK_CHECK_TRIAL: LINK_CHECK_ELF,
                   IV_LAST_TRIAL: IV_LAST_ELF, MEMBER_CLOCK_TRIAL: IV_LAST_ELF,
-                  TX_RETIRE_TRIAL: TX_RETIRE_ELF, MEMBER_HISTORY_TRIAL: TX_RETIRE_ELF}.get(trial.name)
+                  TX_RETIRE_TRIAL: TX_RETIRE_ELF, MEMBER_HISTORY_TRIAL: TX_RETIRE_ELF,
+                  MEMBER_QUEUE_TRIAL: RX_EDGE_ELF}.get(trial.name)
     if pinned_elf and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != pinned_elf:
         raise ValueError("wrong pinned linked image")
     identity = peer_announcer_metadata(image, package)

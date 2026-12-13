@@ -12,7 +12,7 @@ from loader_download import (
     START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, XIP, FOTA, SAMPLE, ERASED,
     HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN, HOST_TAIL_RELEASE, HOST_TAIL_PARENT, HOST_FAULT_RELEASE,
     HOST_START_RELEASE, HOST_HANDOFF_RELEASE, HOST_LEAD_RELEASE, HOST_DISPATCH_RELEASE, HOST_CANCEL_RELEASE, HOST_START_SPAN,
-    GROUP_INSTALL_RELEASE, GROUP_INSTALL_SPAN, MEMBER_CLOCK_RELEASE, MEMBER_HISTORY_RELEASE,
+    GROUP_INSTALL_RELEASE, GROUP_INSTALL_SPAN, MEMBER_CLOCK_RELEASE, MEMBER_HISTORY_RELEASE, MEMBER_QUEUE_RELEASE,
     LOADER, apply, controller_followup, d2_ready, download_command,
     prepare, release_spans, scratch_test, transmit, verify_package_manifest,
 )
@@ -386,6 +386,33 @@ class Downloads(unittest.TestCase):
     def test_member_history_restores_the_entire_member_clock_readback(self):
         self.check_pinned_media_pair(MEMBER_CLOCK_RELEASE, MEMBER_HISTORY_RELEASE, 2128, 1056, GROUP_INSTALL_SPAN)
 
+    def test_member_queue_restores_the_entire_member_history_readback(self):
+        self.check_pinned_media_pair(MEMBER_HISTORY_RELEASE, MEMBER_QUEUE_RELEASE, 1056, 848, GROUP_INSTALL_SPAN)
+
+    def test_member_queue_rejects_aliases(self):
+        candidate = b"member queue"
+        entry = dict(signed_sha256=hashlib.sha256(candidate).hexdigest())
+        for other in (MEMBER_HISTORY_RELEASE, MEMBER_CLOCK_RELEASE, GROUP_INSTALL_RELEASE, "unregistered"):
+            with self.subTest(other=other), self.assertRaisesRegex(ValueError, "ambiguous member"):
+                controller_followup({other: entry, MEMBER_QUEUE_RELEASE: entry}, candidate)
+
+    def test_member_queue_pins_history_and_original_295_sectors(self):
+        releases = json.loads(Path(__file__).with_name("fangge-acpu-releases.json").read_text())
+        parent = releases[MEMBER_HISTORY_RELEASE]
+        target = releases[MEMBER_QUEUE_RELEASE]
+        self.assertEqual((START, START + GROUP_INSTALL_SPAN, GROUP_INSTALL_SPAN // 4096), (0x2d000, 0x154000, 295))
+        self.assertEqual((parent["signed_bytes"], parent["signed_sha256"]),
+                         (1207264, "0b820faa68dc9484b9eedc5b709dc93e6b5585e669589f0caa2548cf21c36067"))
+        self.assertEqual(target, {
+            "predecessor": MEMBER_HISTORY_RELEASE,
+            "predecessor_window_sha256": "790cdf3d90dd1c883c5fbeaca23168998951189ab524b7386271f37f528c2038",
+            "signed_bytes": 1207472,
+            "signed_sha256": "efcff50695504ad04287dff323dc37882e7bc5334f4bce668d094e2031bf266a",
+            "installed_window_sha256": "7fcae5c50771574cb3e04945cae27fdd5d61500678894289aa4bf9c09c8cc655",
+        })
+        self.assertEqual(parent["installed_window_sha256"], target["predecessor_window_sha256"])
+        self.assertEqual(GROUP_INSTALL_SPAN - target["signed_bytes"], 848)
+
     def test_member_history_rejects_aliases(self):
         candidate = b"member history"
         entry = dict(signed_sha256=hashlib.sha256(candidate).hexdigest())
@@ -452,7 +479,7 @@ class Downloads(unittest.TestCase):
                     verify_package_manifest(m,before,action,action.encode(),data,same_window_predecessor=name)
                 verify(manifest)
                 if name in (HOST_TAIL_RELEASE, HOST_START_RELEASE, HOST_HANDOFF_RELEASE, HOST_LEAD_RELEASE,
-                            GROUP_INSTALL_RELEASE, MEMBER_CLOCK_RELEASE):
+                            GROUP_INSTALL_RELEASE, MEMBER_CLOCK_RELEASE, MEMBER_HISTORY_RELEASE):
                     for prior in (before, before[:MEDIA_SPAN], before[:-1]):
                         with self.assertRaises(ValueError):
                             verify_package_manifest(manifest,prior,action,action.encode(),data)

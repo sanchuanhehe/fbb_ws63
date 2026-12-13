@@ -5,6 +5,91 @@ from unittest.mock import patch
 import tx_retire_track as x
 
 
+class MemberQueue(unittest.TestCase):
+    def test_cli_and_unsealed_window(self):
+        self.assertEqual(x.selected_window([]), x.TX_RETIRE_TRIAL)
+        self.assertEqual(x.selected_window(['--member-history']), x.MEMBER_HISTORY_TRIAL)
+        self.assertEqual(x.selected_window(['--member-queue']), x.MEMBER_QUEUE_TRIAL)
+        with patch('sys.stderr'), self.assertRaises(SystemExit):
+            x.selected_window(['--member-history', '--member-queue'])
+        with patch.object(x, 'checked_edge_pc') as probe, patch.object(x.old, 'read_window') as read:
+            for seal in (None, '', 'e'*63, x.media.TX_RETIRE_SEAL, x.media.MEMBER_HISTORY_SEAL):
+                with patch.object(x.media, 'MEMBER_QUEUE_SEAL', seal):
+                    self.assertFalse(x.report(x.MEMBER_QUEUE_TRIAL)['complete'])
+            probe.assert_not_called()
+            read.assert_not_called()
+
+    def test_wrong_queue_plan_does_not_admit_history(self):
+        with patch.object(x.media, 'MEMBER_QUEUE_SEAL', 'e'*64), patch.object(
+                x, 'checked_edge_pc', return_value=0x3498b2) as site, patch.object(
+                x.old, 'read_window', return_value=(b'',x.old.t.member_history_plan(),None,None,None)) as read, \
+             patch.object(x.media, 'tx_pd_startup') as startup:
+            self.assertFalse(x.report(x.MEMBER_QUEUE_TRIAL)['complete'])
+            site.assert_called_once_with(x.old.BASE / x.RX_EDGE_BUILD)
+            self.assertEqual(read.call_args.args[0], x.MEMBER_QUEUE_TRIAL)
+            startup.assert_not_called()
+
+    def test_literal_callers_and_symbol_conflicts(self):
+        symbols = (
+            '00349850 0000007e T evt_task_gle_iob_flush_and_free_txnode\n'
+            '0034a5f4 0000003c T evt_task_gle_iob_free_tx_prog_queue\n'
+            '0028f9c4 00000164 T evt_task_gle_iob_tx_node_free\n'
+            '00278b4e 0000001e T __wrap_dts_gle_read_cur_clock\n'
+            '0028ec2a 000000a0 T ws63_native_tx_flush_clock\n')
+        host = bytearray(0x278b68 - 0x238690)
+        btc = bytearray(0x34a624 - 0x3372b8)
+        host[-18:-10] = bytes.fromhex('9f0750983400b107')
+        host[-4:] = bytes.fromhex('ef60610c')
+        for va, code in ((0x349858,'eff062af'),(0x3498ae,'ef606491'),(0x34a620,'ef5044ba')):
+            i = va - 0x3372b8
+            btc[i:i+4] = bytes.fromhex(code)
+
+        def pc(text=symbols):
+            with patch('native_prepare_evidence.section_bytes', side_effect=[host,btc]):
+                return x.edge_return_pc(b'',text)
+
+        self.assertEqual(pc(), 0x3498b2)
+        for wrong in (symbols*2, symbols.replace('0028f9c4','0028f658'),
+                      symbols.replace('tx_node_free','tx_node_free_alias'),
+                      symbols.replace('00349850','0034a5f4')):
+            with self.assertRaisesRegex(ValueError,'FUNC identity'):
+                pc(wrong)
+        for section, offset in ((host,-16),(host,-1),(btc,-4),
+                                (btc,0x349858-0x3372b8),(btc,0x3498b1-0x3372b8)):
+            section[offset] ^= 1
+            with self.assertRaises(ValueError):
+                pc()
+            section[offset] ^= 1
+
+    @unittest.skipUnless((x.old.BASE / x.TX_RETIRE_TRIAL / x.old.UART).is_file(),
+                         'sealed retirement UART required')
+    def test_mixed_origins_and_wrong_retirement_return(self):
+        raw = x.old.read_checked(x.old.BASE / x.TX_RETIRE_TRIAL / x.old.UART,
+                                 'bc37da31a9454d92e2da0d3280b1863d221ef06b327bea68c125e22d48af6083')
+        def span(data, pc):
+            return x.old.program_span(data, x.media.tx_pd_startup(data), pc, {})
+        self.assertEqual(span(raw, x.PC), (13, 110))
+        queue, teardown = 0x3498b2, 0x34a624
+        # In-memory relocation fixture only. Never relabel a sealed UART.
+        before = f' pc={x.PC} '.encode()
+        after = f' pc={queue} '.encode()
+        self.assertEqual(raw.count(before), 5)
+        relocated = raw.replace(before, after)
+        self.assertEqual(span(relocated, queue), (13, 110))
+        for data, pc in ((raw, queue), (relocated, x.PC), (relocated, teardown),
+                         (raw.replace(before, after, 1), queue),
+                         (relocated.replace(after, f' pc={teardown} '.encode(), 1), queue)):
+            with self.assertRaises(ValueError):
+                span(data, pc)
+
+    @unittest.skipUnless((x.old.BASE / x.RX_EDGE_BUILD / 'manifest.json').is_file(),
+                         'RX_EDGE build archive required')
+    def test_real_build_before_window(self):
+        self.assertEqual(x.checked_edge_pc(x.old.BASE / x.RX_EDGE_BUILD), 0x3498b2)
+        with self.assertRaises(ValueError):
+            x.checked_edge_pc(x.old.BASE / x.TX_RETIRE_BUILD)
+
+
 class TicketEvidence(unittest.TestCase):
     def setUp(self):
         self.scope = dict(parent=3, source=2, epoch=42, handle=1)

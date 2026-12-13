@@ -60,6 +60,7 @@ HOST_DISPATCH_RELEASE = "stock-native-media-tx-dispatch-309"
 GROUP_INSTALL_RELEASE = "stock-native-media-group-install-309"
 MEMBER_CLOCK_RELEASE = "stock-native-media-member-clock-309"
 MEMBER_HISTORY_RELEASE = "stock-native-media-member-history-309"
+MEMBER_QUEUE_RELEASE = "stock-native-media-member-queue-309"
 MEDIA_EXPANSIONS = {HOST_TAIL_SPAN: HOST_TAIL_RELEASE, HOST_START_SPAN: HOST_START_RELEASE,
                     GROUP_INSTALL_SPAN: GROUP_INSTALL_RELEASE}
 PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN,
@@ -84,7 +85,8 @@ PINNED_MEDIA_SUCCESSORS = {"stock-native-media-icb-309": "stock-native-media-dow
                            HOST_LEAD_RELEASE: HOST_DISPATCH_RELEASE,
                            HOST_DISPATCH_RELEASE: HOST_CANCEL_RELEASE,
                            GROUP_INSTALL_RELEASE: MEMBER_CLOCK_RELEASE,
-                           MEMBER_CLOCK_RELEASE: MEMBER_HISTORY_RELEASE}
+                           MEMBER_CLOCK_RELEASE: MEMBER_HISTORY_RELEASE,
+                           MEMBER_HISTORY_RELEASE: MEMBER_QUEUE_RELEASE}
 MEDIA_SAME_WINDOW = {"stock-native-media-icb-309": "stock-native-media-309",
                      **{child: parent for parent, child in PINNED_MEDIA_SUCCESSORS.items()}}
 # After each expansion, require its entire readback for the next same-window
@@ -93,12 +95,13 @@ MEDIA_RESTORE_SPANS = {parent: MEDIA_SPAN for parent in MEDIA_SAME_WINDOW.values
 MEDIA_RESTORE_SPANS.update({HOST_TAIL_RELEASE: HOST_TAIL_SPAN, HOST_START_RELEASE: HOST_START_SPAN,
                             HOST_HANDOFF_RELEASE: HOST_START_SPAN, HOST_LEAD_RELEASE: HOST_START_SPAN,
                             HOST_DISPATCH_RELEASE: HOST_START_SPAN, GROUP_INSTALL_RELEASE: GROUP_INSTALL_SPAN,
-                            MEMBER_CLOCK_RELEASE: GROUP_INSTALL_SPAN})
+                            MEMBER_CLOCK_RELEASE: GROUP_INSTALL_SPAN, MEMBER_HISTORY_RELEASE: GROUP_INSTALL_SPAN})
 
 
 def controller_followup(profiles, candidate, predecessor=None):
     digest = sha(candidate)
-    for release, label in ((MEMBER_CLOCK_RELEASE, "member clock"), (MEMBER_HISTORY_RELEASE, "member history")):
+    for release, label in ((MEMBER_CLOCK_RELEASE, "member clock"), (MEMBER_HISTORY_RELEASE, "member history"),
+                           (MEMBER_QUEUE_RELEASE, "member queue")):
         if profiles.get(release, {}).get("signed_sha256") == digest:
             required(all(name == release or profile.get("signed_sha256") != digest
                          for name, profile in profiles.items()), f"ambiguous {label} signed release")
