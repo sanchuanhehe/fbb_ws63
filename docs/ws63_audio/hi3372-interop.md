@@ -6196,3 +6196,75 @@ python3 -B -m unittest test_audit_iob_install
 
 结果 db0bce15…，证据清单 e6903e9d…。六项专项、417 项互通工具、70 项配套和
 Tcl 回放通过，旧 HANDOFF/TX_PD 报告逐字节相同。无新增构建、板测或采样。
+
+### 2026-12-13 方格 PSN 95 与 A4 前的任务分派
+
+实板原始证据沿用 RX_LEAD 一次窗口。SDK 本地斜坡受理 0～95，A4 只见
+0～94，事件 9 合计 95。未取得 95 的中间记录。故障组保留，原 FAIL 不变。
+事件 9 的总数无法分配到单个 PSN。该缺口独立于 309 在事件 48 的首次
+非空原生拒收，不能用末笔差额解释两个方向均零回调。
+
+**已部署 ELF 静态核对**。方格 RX_LEAD bfbc3440…，原厂 libbth_gle.a
+b770a1dc…，bmic 79ff4ed4…。下列地址属于部署版。原件及新构建的
+哈希索引见 `artifacts/ws63-audio/hi3372-icb-lifecycle-20261213/` 的
+inputs.sha256、sdk/manifest.json。deployed-path.txt 和 publish-and-return.txt
+保留定界指令，两个 .relocations 保留回调指针重定位。
+
+* 0x701371a8 的 sle_iso_send_data 在 0x701371d2 调用 buff_malloc(329,13)。
+  0x700dd84e 写 u16 342 和 13，偏移 17 处依次为组号、槽、类型、连接号、
+  PSN 和业务长度，字段宽度为 1、1、1、2、2、2 B，之后复制 320 B。
+  这 9 B 只描述 Host 内部对象。0x70137240 下交 sapi_gle_iso_send_data。
+* 0x7012e4fa 和 0x7011f002 分别载入 0x7012bf4c 和 0x701201f6。
+  两次发布均进入 0x7011b204，消息高半字 0x204 走外部队列，0x208 走内部链表。
+  0x700dcb44、0x700dcee4 返回后 0x7011b246 固定返回 0。前者还存在未启动时
+  经 0x700dcb90 交回释放函数的分支。0x700dce54～5e 按实例、事件、数据指针
+  间接调用。SDK 接受仍无法证明两个回调都已执行。
+* 第一级经 0x7011e576 进入 gle_hci_imb_data_send。第二级从 0x701201f6
+  重新查组，允许按连接回查，并在 0x7012023e 检查成员状态 6。未找到成员或
+  状态不符可不进入 A4，就在 0x70120262 交还缓冲。满足时 0x7012024a 调用
+  gle_hci_iso_data_send2tl，0x70120276 查询额度，零额度可直接退出。
+  0x701202f8 才调用 A4，之后扣 credit 并增加 pending。这里只列可达分支，
+  没有把任何一个分支指认为 95 的实际去向。
+
+**诊断候选**。基于 6fc52b9f1，未部署。只包装此配置中原有的两处任务回调，
+不增加消费者。每笔在转发前校验固定布局、组、槽、类型、连接、长度和 PSN，
+原参数恰转发一次。第二级返回后仅用保存的整数，缓冲可已释放。用 216 B 的
+固定记录绑定当前代次、成员及组句柄，首次返回未见 A4 才留存入口状态、额度、
+pending 和 DOWN 观察，拒绝跨代、歧义、溢出或超范围的归因。快照不代替
+原厂最终分支，未见返回仍可能在途。没有改动媒体准入、清退或安全状态。
+
+* 候选 ELF 2f44f471…，签名 87c907af…，1,203,792 B。实际指针到
+  0x7005c446、0x7005c658，再分别转发到 0x7012c2a8、0x70120552。入口帧
+  32 / 48 B，公共观察函数入口 32 B，未测最坏栈峰及执行耗时。
+  39 个记录的 ELF 符号和 map 一致，原 38 项有 29 个地址改变，见 layout.json。
+  不能沿用旧采集地址或签名绑定。无实装、空口或同包证据。
+* 85 个 ASan/UBSan 主机路径场景通过，包含完整 300 笔、两次入口均未见、
+  未进第二级、模拟无额度、DOWN、成员在链及异常输入。原厂队列和释放由夹具
+  模拟。419 项工具、70 项配套及 Tcl 回放通过。历史 ELF 在原选项下通过，
+  加新选项被拒，历史快照输出 missing、sdk_missing=[95]，退出码 1。
+  初次混用两种所有者选项被拒记录在 check-initial.err。旧 lead.json 复现一致。
+  证据清单 143 项，SHA256SUMS 的 SHA-256 为
+  81dd69f4b9c5584f031a87728c9113cd05ef0e5b044bff9513716a53e8cd734a。
+
+从仓库根目录执行。复建传新的输出目录，采集记录只读。
+
+```sh
+a=artifacts/ws63-audio
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+r=$a/hi3372-icb-lifecycle-20261213
+sdk=../hi3372/headset
+llvm=$(dirname "$(find "$sdk/tools/bin/compiler" -type f -name llvm-objdump -print -quit)")
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/inputs.sha256"
+python3 -B "$p/sdu/check_link.py" "$r/sdk/application.elf" "$llvm" --native-media \
+  --first-tx --fault-group --tx-handoff --tx-dispatch | cmp - "$r/check-dispatch.json"
+python3 -B "$p/media_evidence.py" "$a/hi3372-rx-lead-window-20261213/observed-3372" \
+  --boundary-only --explain-dispatch || test "$?" -eq 1
+out=$(mktemp -d "$a/icb-check.XXXXXXXX")
+bash "$p/check_host_paths.sh" "$out/paths"
+python3 -B "$p/build.py" "$sdk" "$out/sdk" --native-label-control \
+  --target-309-address 026300000309 --stock-acb-offset --stock-acb-offset-phase-control \
+  --stock-peer-schedule-control --stock-peer-gfsk-2m --host-sdu --peer-control \
+  --native-media --rx-lead --tx-dispatch -j8
+```

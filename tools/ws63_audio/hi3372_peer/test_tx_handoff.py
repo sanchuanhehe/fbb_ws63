@@ -2,7 +2,8 @@ import struct
 import unittest
 
 from media_evidence import media_completions
-from tx_handoff import decode_handoff, source_tail
+from tx_handoff import decode_dispatch, decode_handoff, source_tail
+from sdu.check_link import dispatch_registration
 
 
 def ledger(entered=(0, 32, 299), ok=None, error=(), late=()):
@@ -77,6 +78,55 @@ class TransportHandoff(unittest.TestCase):
 
     def assess(self, raw, count=3):
         return decode_handoff(raw, self.paths, self.fg, self.credits(count))
+
+    def test_separate_callback_domains_and_ambiguous_samples(self):
+        a4 = self.assess(ledger((0,)),1)
+        raw = bytearray(216)
+        struct.pack_into('<11I',raw,0,0x44584350,1,216,7,1,8,0,162,0,2,1)
+        for offset in (96,100,136,176):
+            raw[offset]=1
+        result=decode_dispatch(raw,a4)
+        self.assertEqual(result['sdk_before_host'],[299])
+        self.assertEqual(result['host_before_hci'],[32])
+        self.assertEqual(result['hci_without_return'],[])
+        self.assertEqual(result['returned_without_a4'],[])
+        self.assertIsNone(result['first_observation'])
+        self.assertIsNone(decode_dispatch(bytes(216),a4))
+        with self.assertRaises(ValueError):
+            decode_dispatch(raw,None)
+        for i in (0,4,8,12,16,20,24,28,32,36,40,68,72,96,135,140,175,180,215):
+            bad=bytearray(raw)
+            bad[i]^=128
+            with self.subTest(i=i),self.assertRaises(ValueError):
+                decode_dispatch(bad,a4)
+        for i in range(44,68,4):
+            bad=bytearray(raw)
+            bad[i]=1
+            self.assertIsNone(decode_dispatch(bad,a4)['sdk_before_host'])
+        raw[40]=2
+        raw[140]=1
+        self.assertEqual(decode_dispatch(raw,a4)['hci_without_return'],[32])
+        raw[180]=1
+        struct.pack_into('<7I',raw,68,1,32,8,0xffffffff,0xffffffff,16,1)
+        slot=decode_dispatch(raw,a4)['first_observation']
+        self.assertEqual(slot['psn'],32)
+        self.assertIsNone(slot['state'])
+        self.assertTrue(slot['down_on_entry'])
+        for i,v in [(68,2),(72,0),(76,10),(80,4),(84,0),(88,256),(92,0)]:
+            bad=bytearray(raw)
+            struct.pack_into('<I',bad,i,v)
+            with self.subTest(i=i),self.assertRaises(ValueError):
+                decode_dispatch(bad,a4)
+
+    def test_callback_registration_and_forwarding_are_distinct(self):
+        producer='lui a1, 2\naddi a0, a1, -12 <__wrap_fn>'
+        wrapper='jal ra, 0x123 <dispatch_enter>\njal zero, 0x456 <fn>'
+        syms=dict(dispatch_enter=0x123,fn=0x456,__wrap_fn=8180)
+        self.assertEqual(dispatch_registration(producer,wrapper,'fn',syms,'__wrap_fn')['address'],'0x1ff4')
+        for reg,call in ((producer.replace('-12','12'),wrapper),(producer,wrapper+wrapper),
+                         (producer,wrapper.replace('0x456','0x457')),(producer,wrapper.splitlines()[0])):
+            with self.assertRaises(ValueError):
+                dispatch_registration(reg,call,'fn',syms,'__wrap_fn')
 
     def test_sparse_ramp_and_batch(self):
         v = self.assess(ledger())

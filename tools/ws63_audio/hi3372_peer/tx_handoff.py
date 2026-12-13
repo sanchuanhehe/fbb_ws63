@@ -7,12 +7,22 @@ HEADER = ('magic version size generation conn set slot member group_handle seen 
           'first_error_rc late_count').split()
 BITMAPS = ('entered', 'returned_ok', 'returned_error', 'late')
 IDENTITY = ('generation', 'conn', 'set', 'slot', 'member', 'group_handle')
+DISPATCH = ('magic version size generation conn set slot member group_handle '
+            'host_calls hci_calls malformed foreign duplicates irq overflow conflict '
+            'missed first_psn first_flags first_state first_pending first_credit down_at_return').split()
 
 
 def _match(record, other, names):
     if other is not None and any(other.get(name) != record[key]
                                  for key, name in zip(IDENTITY, names)):
         raise ValueError('crossed A4 handoff identity')
+
+
+def _ramp(raw, offset):
+    bits = int.from_bytes(raw[offset:offset+40], 'little')
+    if bits >> 300:
+        raise ValueError('A4 PSN outside ramp')
+    return [i for i in range(300) if bits >> i & 1]
 
 
 def decode_handoff(raw, paths=None, fg=None, completions=None):
@@ -33,10 +43,7 @@ def decode_handoff(raw, paths=None, fg=None, completions=None):
         raise ValueError('crossed A4 source identity')
 
     for key, off in zip(BITMAPS, range(80, 240, 40)):
-        bits = int.from_bytes(raw[off:off+40], 'little')
-        if bits >> 300:
-            raise ValueError('A4 PSN outside ramp')
-        v[key] = [i for i in range(300) if bits >> i & 1]
+        v[key] = _ramp(raw,off)
     entered, ok, errors, late = (set(v[k]) for k in BITMAPS)
     returned = ok | errors
     if (ok & errors or not (returned | late) <= entered or
@@ -88,6 +95,58 @@ def decode_handoff(raw, paths=None, fg=None, completions=None):
     v['scope'] = ('Local SDK to A4 transport only. Event 9 is a member total, not a PSN '
                   'receipt. No Controller admission, RF delivery or application verdict.')
     return v
+
+
+def decode_dispatch(raw, handoff):
+    """Locate the first unobserved boundary per SDK PSN. Never settle resources here."""
+    if len(raw)!=216:
+        raise ValueError('TX dispatch extent')
+    if not any(raw):
+        return None
+    if not handoff:
+        raise ValueError('TX dispatch requires the same A4 ledger')
+    d = dict(zip(DISPATCH,struct.unpack_from('<24I',raw),strict=True))
+    if (d['magic'],d['version'],d['size'])!=(0x44584350,1,216) or d['overflow']>1:
+        raise ValueError('invalid TX dispatch header')
+    _match(d,handoff,IDENTITY)
+    for k,off in zip(('host','hci','returned'),(96,136,176),strict=True):
+        d[k] = _ramp(raw,off)
+    host, hci, returned = (set(d[k]) for k in ('host','hci','returned'))
+    entered = set(handoff['entered'])
+    clean = not any(d[k] for k in ('malformed','foreign','duplicates','irq','overflow','conflict'))
+    if (not returned<=hci or (clean and
+            (not hci<=host or (len(host),len(hci))!=(d['host_calls'],d['hci_calls'])))):
+        raise ValueError('crossed or incomplete TX dispatch counts')
+    comparable = bool(clean and all(handoff['checks'][k] for k in ('bound','clean','sdk_nonempty'))
+                      and handoff['sdk_missing'] is not None and not handoff['sdk_unexpected'])
+    d.update(comparable=comparable, sdk_before_host=None, host_before_hci=None,
+             hci_without_return=None, returned_without_a4=None, first_observation=None)
+    if comparable:
+        sdk = entered | set(handoff['sdk_missing'])
+        missing = returned-entered
+        if not host<=sdk or not entered<=hci or len(missing)!=d['missed']:
+            raise ValueError('crossed SDK, dispatch or A4 PSNs')
+        if missing:
+            flags = d['first_flags']
+            if (d['first_psn'] not in missing or flags & ~15 or d['first_credit']>255 or
+                    d['down_at_return']>1 or (flags&8 and not d['down_at_return'])):
+                raise ValueError('invalid first missing A4 entry')
+            if flags&1:
+                if max(d['first_state'],d['first_pending'])>255:
+                    raise ValueError('invalid member row')
+            elif flags&6 or d['first_state']!=0xffffffff or d['first_pending']!=0xffffffff:
+                raise ValueError('member values without a matching group')
+            d['first_observation'] = dict(psn=d['first_psn'], row=bool(flags&1),
+                handle=bool(flags&2), connection=bool(flags&4), down_on_entry=bool(flags&8),
+                down_on_return=bool(d['down_at_return']), credit=d['first_credit'],
+                state=d['first_state'] if flags&1 else None, pending=d['first_pending'] if flags&1 else None)
+        elif any(d[k] for k in DISPATCH[18:]):
+            raise ValueError('unbound TX dispatch sample')
+        d.update(sdk_before_host=sorted(sdk-host),host_before_hci=sorted(host-hci),
+                 hci_without_return=sorted(hci-returned),returned_without_a4=sorted(missing))
+    d['scope'] = ('Local observations only. Missing callbacks may still be pending. Entry snapshots '
+                  'are not a vendor branch verdict, resource retirement, transmission or delivery.')
+    return d
 
 
 def source_tail(fg, handoff, boundary, clock):

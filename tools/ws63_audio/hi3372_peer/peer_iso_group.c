@@ -547,6 +547,18 @@ _Static_assert(sizeof(handoff)==240 && offsetof(typeof(handoff),entered)==80,"TX
 static uint16_t handoff_enter(const uint8_t *wire,uint16_t length);
 static void handoff_return(uint16_t psn,uint32_t rc);
 
+#ifdef HI3372_TRACE_TX_DISPATCH
+/* One-shot unicast path. No pointers, credit changes or authorization
+ * decisions. The SDK owns the message through both FSM callbacks. */
+static struct {
+    uint32_t magic,version,size,generation,conn,set,slot,member,group_handle;
+    uint32_t host_calls,hci_calls,malformed,foreign,duplicates,irq,overflow,conflict;
+    uint32_t missed,first_psn,first_flags,first_state,first_pending,first_credit,down_at_return;
+    uint32_t host[TX_PROBE_WORDS],hci[TX_PROBE_WORDS],returned[TX_PROBE_WORDS];
+} dispatch __asm__("hi3372_tx_dispatch") __attribute__((used));
+_Static_assert(sizeof(dispatch)==216 && offsetof(typeof(dispatch),host)==96,"TX dispatch ABI");
+#endif
+
 /* Event 9 is shared with ACB. It reports a count for a handle, never a
  * per-SDU ACK. Snapshot only the installed unicast member, not group-wide
  * returns or the independent credit refunds made by Host teardown. */
@@ -1051,6 +1063,103 @@ static void handoff_return(uint16_t psn,uint32_t rc)
     ++handoff.returned_count;
     osal_irq_restore(key);
 }
+
+#ifdef HI3372_TRACE_TX_DISPATCH
+/* Pinned demo_bmic_rx, buff_malloc(9+320,13). The two events have the
+ * same unmodified prefix. The HCI consumer pulls and frees it, so never
+ * dereference data after forwarding. Both callbacks are task-serialized. */
+extern void __real_gle_iso_send_data_handle(void *,uint8_t,void *);
+extern void __real_gle_hci_internal_imb_data_send(void *,uint8_t,void *);
+enum { ROUTE_GROUP=1, ROUTE_HANDLE=2, ROUTE_CONN=4, ROUTE_DOWN=8 };
+typedef struct { uint32_t flags,state,pending,credit; } route_sample;
+
+static void dispatch_inc(uint32_t *n)
+{
+    if(*n==UINT32_MAX)dispatch.overflow=1;
+    else ++*n;
+}
+
+static bool dispatch_current(void)
+{
+    return dispatch.generation==paths.generation && dispatch.conn==paths.conn &&
+        dispatch.set==paths.set && dispatch.slot==paths.member &&
+        dispatch.member==paths.handle && dispatch.group_handle==paths.group_handle;
+}
+
+static uint16_t dispatch_enter(const uint8_t *data,uint8_t event,route_sample *sample)
+{
+    uint16_t result=UINT16_MAX;
+    unsigned key=osal_irq_lock();
+    if(!dispatch.generation)goto out;
+    dispatch_inc(sample?&dispatch.hci_calls:&dispatch.host_calls);
+    if(osal_in_interrupt()) { dispatch_inc(&dispatch.irq);goto out; }
+    if(!dispatch_current()) { dispatch_inc(&dispatch.conflict);goto out; }
+    if(!data || event!=1 || read16(data)!=342 || read16(data+2)!=13) {
+        dispatch_inc(&dispatch.malformed);goto out;
+    }
+    const uint8_t *p=data+4+13;
+    if(p[0]!=dispatch.set || p[1]!=dispatch.slot || p[2]!=GROUP_UNICAST ||
+       read16(p+3)!=dispatch.conn) { dispatch_inc(&dispatch.foreign);goto out; }
+    uint16_t psn=read16(p+5);
+    if(read16(p+7)!=320 || psn>=TX_PROBE_FRAMES) { dispatch_inc(&dispatch.malformed);goto out; }
+    unsigned i=psn/32;
+    uint32_t bit=1u<<(psn%32);
+    uint32_t *bits=sample?dispatch.hci:dispatch.host;
+    if(bits[i]&bit) { dispatch_inc(&dispatch.duplicates);goto out; }
+    if((sample && !(dispatch.host[i]&bit)) || (handoff.entered[i]&bit))
+        dispatch_inc(&dispatch.conflict);
+    bits[i]|=bit;
+    if(sample) {
+        const uint8_t *g=gle_dm_iso_get_group_info(dispatch.set,GROUP_UNICAST);
+        sample->flags=member_receipt.down?ROUTE_DOWN:0;
+        sample->state=sample->pending=UINT32_MAX;
+        sample->credit=gle_tx_icb_data_num_get();
+        if(g && g[0]==dispatch.set && g[1]==GROUP_UNICAST && !g[2] && g[3]==1 &&
+           read16(g+4)==dispatch.group_handle && g[16]==dispatch.slot) {
+            sample->flags|=ROUTE_GROUP;
+            if(read16(g+18)==dispatch.member)sample->flags|=ROUTE_HANDLE;
+            if(read16(g+20)==dispatch.conn)sample->flags|=ROUTE_CONN;
+            sample->state=g[17];
+            sample->pending=g[6];
+        }
+    }
+    result=psn;
+out:
+    osal_irq_restore(key);
+    return result;
+}
+
+void __wrap_gle_iso_send_data_handle(void *instance,uint8_t event,void *data)
+{
+    (void)dispatch_enter(data,event,NULL);
+    __real_gle_iso_send_data_handle(instance,event,data);
+}
+
+void __wrap_gle_hci_internal_imb_data_send(void *instance,uint8_t event,void *data)
+{
+    route_sample before;
+    uint16_t psn=dispatch_enter(data,event,&before);
+    __real_gle_hci_internal_imb_data_send(instance,event,data);
+    if(psn==UINT16_MAX)return;
+    unsigned key=osal_irq_lock();
+    unsigned i=psn/32;
+    uint32_t bit=1u<<(psn%32);
+    if(!dispatch_current() || dispatch.returned[i]&bit)dispatch_inc(&dispatch.conflict);
+    dispatch.returned[i]|=bit;
+    if(!(handoff.entered[i]&bit)) {
+        if(!dispatch.missed) {
+            dispatch.first_psn=psn;
+            dispatch.first_flags=before.flags;
+            dispatch.first_state=before.state;
+            dispatch.first_pending=before.pending;
+            dispatch.first_credit=before.credit;
+            dispatch.down_at_return=member_receipt.down;
+        }
+        dispatch_inc(&dispatch.missed);
+    }
+    osal_irq_restore(key);
+}
+#endif
 
 static bool first_tx_claim(const uint8_t *wire,uint16_t length)
 {
@@ -1787,6 +1896,17 @@ bool hi3372_peer_iso_paths_open(uint32_t generation,uint16_t conn)
     handoff.slot=paths.member;
     handoff.member=paths.handle;
     handoff.group_handle=paths.group_handle;
+#ifdef HI3372_TRACE_TX_DISPATCH
+    dispatch.magic=0x44584350;
+    dispatch.version=1;
+    dispatch.size=sizeof(dispatch);
+    dispatch.generation=generation;
+    dispatch.conn=conn;
+    dispatch.set=paths.set;
+    dispatch.slot=paths.member;
+    dispatch.member=paths.handle;
+    dispatch.group_handle=paths.group_handle;
+#endif
     media_completions.magic=0x39434350;
     media_completions.version=1;
     media_completions.size=sizeof(media_completions);

@@ -23,8 +23,39 @@ for variant in paths member; do
     done
 done
 "${CC:-clang}" "${common[@]}" -DHI3372_NATIVE_HOST_SDU -DHI3372_PEER_CONTROL -DHI3372_NATIVE_MEDIA \
-    "$p/sdu/pcm_path.c" -o "$out/first-tx"
+    -DHI3372_TRACE_TX_DISPATCH "$p/sdu/pcm_path.c" -o "$out/first-tx"
 export PYTHONPATH="tools/ws63_audio:$p${PYTHONPATH:+:$PYTHONPATH}"
+for scenario in full unobserved no-hci no-credit down linked invalid; do
+    "$out/first-tx" "dispatch-$scenario" > "$out/dispatch-$scenario.bin"
+    python3 -B - "$out/dispatch-$scenario.bin" "$scenario" <<'PY' > "$out/dispatch-$scenario.json"
+import json, sys
+from pathlib import Path
+from tx_handoff import decode_dispatch, decode_handoff
+raw = Path(sys.argv[1]).read_bytes()
+case = sys.argv[2]
+paths = dict(initialized=True,ready=True,conflicts=0,generation=7,connection=1,set=8,label=0,
+             handle=0x105,group_handle=0x99)
+n = 300 if case=='full' else 96
+fg = dict(generation=7,conn=1,member=0x105,accepted=n,linked=1,tx_indices=list(range(n)))
+a4 = decode_handoff(raw[216:],paths,fg)
+v = decode_dispatch(raw[:216],a4)
+assert v['comparable']==(case!='invalid')
+if case=='invalid':
+    assert v['overflow'] and v['returned_without_a4'] is None
+else:
+    assert v['sdk_before_host']==([95] if case=='unobserved' else [])
+    assert v['host_before_hci']==([95] if case=='no-hci' else [])
+    assert not v['hci_without_return']
+    assert v['returned_without_a4']==([95] if case in ('down','linked','no-credit') else [])
+    if v['returned_without_a4']:
+        first = v['first_observation']
+        assert first['state']==(0 if case=='down' else 6)
+        assert first['down_on_entry']==(case=='down')
+        assert first['credit']==(0 if case=='no-credit' else 16)
+print(json.dumps(v,indent=2))
+PY
+    echo "TX dispatch $scenario PASS"
+done
 for scenario in full error lost invalid; do
     "$out/first-tx" "handoff-$scenario" > "$out/handoff-$scenario.bin"
     python3 -B - "$out/handoff-$scenario.bin" "$scenario" <<'PY' > "$out/handoff-$scenario.json"

@@ -13,7 +13,7 @@ import struct
 
 from credit_tail import decode_tail
 from secure_pcm_evidence import _row, fault_source_observation
-from tx_handoff import decode_handoff, source_tail
+from tx_handoff import decode_dispatch, decode_handoff, source_tail
 from media_txpd import bind_map, read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
                           HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_LEAD_SIGNED, check_install_pair, check_refresh_receipt, read_objects,
@@ -1172,12 +1172,16 @@ if __name__=='__main__':
     p.add_argument('trial',type=Path)
     p.add_argument('--boundary-only',action='store_true',help='decode local records without a trial verdict')
     p.add_argument('--first-tx',action='store_true',help='require first matching Host handoff in the local snapshot')
+    p.add_argument('--explain-dispatch',action='store_true',
+                   help='read the local two-FSM TX receipt with --boundary-only, no paired verdict')
     p.add_argument('--explain-source-tail', type=Path, metavar='ELF',
                    help='audit the frozen HANDOFF local ramp exit without changing the media verdict')
     p.add_argument('--explain-source-slots', type=Path, metavar='ELF',
                    help='infer local skips and late generation from the pinned HANDOFF counters and bitmaps')
     p.add_argument('--explain-tx-selection', action='store_true', help='replay the four bound 309 TX_PD samples')
     args=p.parse_args()
+    if args.explain_dispatch and not args.boundary_only:
+        p.error('TX dispatch is a local diagnostic. Supply --boundary-only and the local records')
     if args.explain_tx_selection and (args.boundary_only or args.first_tx):
         p.error('TX selection requires the complete paired trial')
     if args.boundary_only or args.first_tx:
@@ -1194,8 +1198,26 @@ if __name__=='__main__':
             tx=first_tx_icb((d/'first-tx-icb.bin').read_bytes(),paths)
             result['first_tx_icb']=tx
         result['local_handoff']=tx_handoff(result['first_tx_icb'],result['identity'],fg)
+        if args.explain_dispatch:
+            def read(name):
+                return (d/(name+'.bin')).read_bytes()
+            paths=host_path_record(read('host-paths'),guarded=True)
+            credits=media_completions(read('media-completions'),paths,fg)
+            handoff=decode_handoff(read('tx-handoff'),paths,fg,credits)
+            record=d/'tx-dispatch.bin'
+            dispatch,availability=None,'missing'
+            if record.is_file():
+                dispatch=decode_dispatch(record.read_bytes(),handoff)
+                availability='uninitialized'
+                if dispatch is not None:
+                    availability='comparable' if dispatch['comparable'] else 'inconclusive'
+            result.update(diagnostic_only=True,tx_handoff=handoff,tx_dispatch=dispatch,
+                          dispatch_observation=availability)
+            result['local_dispatch_complete']=bool(dispatch and dispatch['comparable'] and
+                handoff['complete'] and dispatch['returned']==handoff['entered'])
         print(json.dumps(result,indent=2))
-        raise SystemExit(int(not result['complete'] or (args.first_tx and not result['local_handoff'])))
+        raise SystemExit(int(not result['complete'] or (args.first_tx and not result['local_handoff'])
+                             or (args.explain_dispatch and not result['local_dispatch_complete'])))
     result=review(args.trial, source_tail_elf=args.explain_source_tail, source_slots_elf=args.explain_source_slots,
                   explain_tx_selection=args.explain_tx_selection)
     print(json.dumps(result,indent=2))

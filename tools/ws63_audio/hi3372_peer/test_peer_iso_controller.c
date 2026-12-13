@@ -908,6 +908,90 @@ static void make_ramp(uint8_t *p,uint16_t psn)
     }
 }
 
+#ifdef HI3372_TRACE_TX_DISPATCH
+static const char *dispatch_case;
+static unsigned host_visits,hci_visits;
+static bool dispatch_skip,dispatch_send;
+static int expected_event;
+
+/* The real SDK uses two tasks/messages. This fixture dispatches synchronously
+ * but destroys the buffer before the callback returns, including refusal. */
+void __real_gle_hci_internal_imb_data_send(void *instance,uint8_t event,void *data)
+{
+    assert(instance==node && event==expected_event);
+    ++hci_visits;
+    if(dispatch_send) {
+        uint8_t a4[329]={0xa4,(uint8_t)paths.handle,(uint8_t)(paths.handle>>8),68,1,0,0,64,1};
+        make_ramp(a4,read16((uint8_t *)data+22));
+        assert(!__wrap_hci_data_send(a4,sizeof(a4)));
+    }
+    free(data);
+}
+
+void __real_gle_iso_send_data_handle(void *instance,uint8_t event,void *data)
+{
+    assert(instance==node && event==expected_event);
+    ++host_visits;
+    if(dispatch_skip)free(data);
+    else __wrap_gle_hci_internal_imb_data_send(instance,event,data);
+}
+
+static void visit_tx(uint16_t psn,unsigned fault)
+{
+    uint8_t *d=calloc(1,fault==1?4:346);
+    assert(d);
+    d[0]=86;d[1]=1;d[2]=fault==1?12:13;
+    if(fault!=1) {
+        d[17]=fault==2?9:8;d[20]=1;
+        d[22]=(uint8_t)psn;d[23]=(uint8_t)(psn>>8);
+        d[24]=fault==3?63:64;d[25]=1;
+    }
+    expected_event=fault==4?2:1;
+    __wrap_gle_iso_send_data_handle(node,expected_event,d);
+}
+
+static void exercise_dispatch(void)
+{
+    assert(dispatch.generation==7 && dispatch.member==paths.handle);
+    authorized=true;
+    icb_credit=16;
+    dispatch_send=true;
+    bool full=!strcmp(dispatch_case,"full");
+    unsigned count=full?300:95;
+    for(unsigned i=0;i<count;++i)visit_tx(i,0);
+    assert(host_visits==count && hci_visits==count && handoff.entered_count==count &&
+           !dispatch.missed && !dispatch.conflict && !dispatch.duplicates);
+    if(full)return;
+    dispatch_send=false;
+    if(!strcmp(dispatch_case,"invalid")) {
+        for(unsigned i=1;i<=4;i++)visit_tx(95,i);
+        visit_tx(300,0);
+        media_irq=true;visit_tx(95,0);media_irq=false;
+        visit_tx(31,0);
+        dispatch.generation++;visit_tx(95,0);dispatch.generation--;
+        assert(host_visits==103 && hci_visits==103 && dispatch.malformed==8 &&
+               dispatch.foreign==2 && dispatch.irq==2 && dispatch.duplicates==2 && dispatch.conflict==2);
+        dispatch.host_calls=UINT32_MAX;dispatch_inc(&dispatch.host_calls);
+        assert(dispatch.overflow && dispatch.host_calls==UINT32_MAX);
+        return;
+    }
+    if(!strcmp(dispatch_case,"down"))clear_then_down();
+    else if(!strcmp(dispatch_case,"no-credit"))icb_credit=0;
+    else if(!strcmp(dispatch_case,"no-hci"))dispatch_skip=true;
+    else if(!strcmp(dispatch_case,"unobserved"))return;
+    else assert(!strcmp(dispatch_case,"linked"));
+    visit_tx(95,0);
+    assert(host_visits==96 && hci_visits==(dispatch_skip?95:96) && handoff.entered_count==95);
+    if(dispatch_skip)assert(!dispatch.missed);
+    else {
+        assert(dispatch.missed==1 && dispatch.first_psn==95 && dispatch.first_credit==icb_credit);
+        assert(dispatch.first_flags==(member_receipt.down?11:7));
+        assert(dispatch.first_state==(member_receipt.down?0:6));
+        assert(dispatch.down_at_return==member_receipt.down);
+    }
+}
+#endif
+
 static void exercise_handoff(uint16_t handle)
 {
     uint8_t p[329]={0xa4,(uint8_t)handle,(uint8_t)(handle>>8),68,1,0,0,64,1};
@@ -1007,6 +1091,9 @@ static bool exercise_paths(void)
         assert(!hi3372_peer_media_live_locked(6,1,8,0,bound));
         assert(!hi3372_peer_media_live_locked(7,1,8,1,bound));
         assert(!hi3372_peer_media_live_locked(7,1,8,0,bound+1));
+#ifdef HI3372_TRACE_TX_DISPATCH
+        if(dispatch_case) { exercise_dispatch();return false; }
+#endif
         if(handoff_case)exercise_handoff(bound);
         else if(path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE)exercise_first_tx(bound);
         if(series_case) { exercise_late_series(bound);return false; }
@@ -1117,6 +1204,9 @@ static void exercise_member(const audio_as_sle_qos *qos)
 #endif
 #ifdef HI3372_NATIVE_HOST_SDU
     bool path_quiet=!linked || exercise_paths();
+#ifdef HI3372_TRACE_TX_DISPATCH
+    if(dispatch_case)return;
+#endif
 #ifdef HI3372_NATIVE_MEDIA
     if(tail_case || series_case)return;
 #endif
@@ -1472,6 +1562,17 @@ int main(int argc,char **argv)
 #endif
 #ifdef HI3372_NATIVE_HOST_SDU
 #ifdef HI3372_NATIVE_MEDIA
+#ifdef HI3372_TRACE_TX_DISPATCH
+    if(!strncmp(argv[1],"dispatch-",9)) {
+        dispatch_case=argv[1]+9;
+        path_mode=PATH_OK;
+        assert(hi3372_peer_iso_group_reserve(7,1));
+        exercise_member(&qos);
+        assert(fwrite(&dispatch,sizeof(dispatch),1,stdout)==1);
+        assert(fwrite(&handoff,sizeof(handoff),1,stdout)==1);
+        return 0;
+    }
+#endif
     if(!strncmp(argv[1],"handoff-",8)) {
         handoff_case=argv[1]+8;
         path_mode=!strcmp(handoff_case,"error")?PATH_DROP_REMOVE:PATH_OK;

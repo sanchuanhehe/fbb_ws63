@@ -1968,3 +1968,21 @@ RX_LEAD 复用 audit_iob_install.py。使用已封存的方格指令记录、两
 与旧 `--handoff-elf` 互斥。须有本机 SDK、Python 3 及上述工具依赖。
 完整命令见 hi3372-interop.md 的“两端安装代码复核”。仅验证代码、初始函数表
 和调用位置，输出到 stdout，不接触调试器，不采集会话保护参数。
+
+### 方格 SDK 到 A4 的两个本地任务入口
+
+仅对 demo_bmic_rx 的认证 RX_LEAD 诊断配置，构建时追加
+`--tx-dispatch`。沿用方格 SDK、GNU Bash、Python 3.10+ 和 SDK LLVM。
+由现有 Host 唯一所有者记录 300 个本地 PSN 的两次回调入口及第二次返回，
+共 216 B。离线检查用 `sdu/check_link.py ELF LLVM工具目录 --native-media
+--first-tx --fault-group --tx-handoff --tx-dispatch`，输出已链接的地址和转发目标。
+`bash tools/ws63_audio/hi3372_peer/check_host_paths.sh 新目录` 使用主机编译器、
+ASan、UBSan 和 SDK 头文件，原厂队列与完成事件由夹具提供。
+
+`python3 -B tools/ws63_audio/hi3372_peer/media_evidence.py 本地记录目录
+--boundary-only --explain-dispatch` 读取原有 media、local-audio、media-boundary、
+host-paths、media-completions、tx-handoff 等 .bin 及 tx-dispatch.bin。
+JSON 分列 SDK 受理后未见第一级、第一级后未见第二级、第二级未返回、已返回
+未见 A4 的 PSN。缺记录、身份不符、溢出或不完整均不通过。历史固件无此记录。
+上述命令不操作设备。此版本只构建和离线检查，原有板端读取配置不能用于此 ELF。
+详情和复现命令见 hi3372-interop.md 的“方格 PSN 95 与 A4 前的任务分派”。

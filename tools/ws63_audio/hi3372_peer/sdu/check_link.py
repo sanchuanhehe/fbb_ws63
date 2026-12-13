@@ -7,8 +7,27 @@ import re
 import subprocess
 
 
+def dispatch_registration(asm, wrapper, real, symbols, handler):
+    """Require the producer's address and a single forwarding edge, not just symbols."""
+    match = re.findall(r'\baddi\s+a0, (a[01]), (-?\d+) <'+re.escape(handler)+r'>', asm)
+    if len(match)!=1:
+        raise ValueError('unexpected TX FSM registration '+handler)
+    register, low = match[0]
+    high = re.findall(r'\blui\s+'+register+r', (\d+)\b', asm)
+    if len(high)!=1 or ((int(high[0])<<12)+int(low))&0xffffffff != symbols.get(handler):
+        raise ValueError('unbound TX FSM target '+handler)
+    calls = re.findall(r'\bjal\s+(?:zero|ra), 0x([\da-f]+) <(dispatch_enter|'+re.escape(real)+r')>', wrapper)
+    if ([s for _,s in calls]!=['dispatch_enter',real] or
+            any(int(pc,16)!=symbols.get(s) for pc,s in calls)):
+        raise ValueError('missing, repeated or misbound TX FSM forwarding '+handler)
+    return dict(handler=handler, address=hex(symbols[handler]), forwards_to=real,
+                original=hex(symbols[real]))
+
+
 def check(elf, tools, paths=False, media=False, start_response=False, native_media=False, first_tx=False,
-          fault_group=False, tx_handoff=False):
+          fault_group=False, tx_handoff=False, tx_dispatch=False):
+    if tx_dispatch and not tx_handoff:
+        raise ValueError("TX dispatch requires the A4 handoff ledger")
     if tx_handoff and not first_tx:
         raise ValueError("A4 ledger requires --first-tx")
     if fault_group and not native_media:
@@ -116,6 +135,17 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                     calls = re.findall(r"\bjal\s+ra, 0x[0-9a-f]+ <(handoff_owner_locked|hci_data_send)>", asm)
                     if calls.count("hci_data_send") != 1 or calls.count("handoff_owner_locked") != 2:
                         raise ValueError("need a single real send and two owner checks")
+                if tx_dispatch:
+                    expected_records.append(("hi3372_tx_dispatch",216))
+                    result["tx_registrations"] = []
+                    for producer,real in (("sapi_gle_iso_send_data","gle_iso_send_data_handle"),
+                                          ("gle_hci_imb_data_send","gle_hci_internal_imb_data_send")):
+                        handler = "__wrap_"+real
+                        reg = dispatch_registration(
+                            read("llvm-objdump","-d","--disassemble-symbols="+producer),
+                            read("llvm-objdump","-d","--disassemble-symbols="+handler),
+                            real,symbols,handler)
+                        result["tx_registrations"].append(dict(producer=producer,**reg))
                 for name, size in expected_records:
                     hits = [row.split() for row in objects if row.split()[-1:] == [name]]
                     if len(hits)!=1 or int(hits[0][1],16)!=size or hits[0][2] not in ("B","b"):
@@ -142,8 +172,10 @@ if __name__ == "__main__":
     parser.add_argument("--native-media", action="store_true", help="verify the FangGe G owner and exit records")
     parser.add_argument("--first-tx", action="store_true", help="require the first native ICB TX record and owner guard")
     parser.add_argument("--tx-handoff", action="store_true", help="check the single A4 transport and PSN ledger")
+    parser.add_argument("--tx-dispatch", action="store_true", help="verify both pre-A4 FSM callbacks")
     parser.add_argument("--fault-group", action="store_true", help="require the fault retirement owner and guard calls")
     parser.add_argument("--start-response", action="store_true", help="also require the SSF START response path")
     args = parser.parse_args()
     print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response,
-                           args.native_media, args.first_tx, args.fault_group, args.tx_handoff), indent=2))
+                           args.native_media, args.first_tx, args.fault_group, args.tx_handoff,
+                           args.tx_dispatch), indent=2))
