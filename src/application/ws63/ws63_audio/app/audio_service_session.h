@@ -142,6 +142,9 @@ typedef struct {
     uint32_t generation,completed_epoch,stream_generation,follow_epoch;
     audio_result fault,completed_result;
     uint8_t role,configured,associated,streaming,pending_opcode,ready,retired;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    uint8_t peer_release; /* accepted duplex RELEASE, including a just-answered one */
+#endif
     audio_pcm_format format[2];
 } audio_session_observation;
 /* Private Host snapshot of actual owner/consumer state, not synthetic events. */

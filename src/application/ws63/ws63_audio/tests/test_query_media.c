@@ -13,7 +13,7 @@
 
 static audio_context *core;
 static audio_result security=AUDIO_OK;
-static unsigned started,stopped,released,formal,consumed,tx_retired;
+static unsigned started,stopped,released,formal,consumed,tx_retired,start_cancelled;
 static uint8_t remote_sink=2,expected[320];
 static uint16_t sequence;
 
@@ -60,6 +60,10 @@ void ws63_native_work_notify_submission(void) { assert(!irq && !parent_locks); }
 static void event(void *u,const audio_event *e)
 {
     (void)u;assert(!irq && !parent_locks);
+    if(e->type==AUDIO_EVENT_FAILED && e->operation==AUDIO_START && e->result==AUDIO_E_CANCELLED) {
+        assert(e->state==AUDIO_READY && e->generation==core->generation);
+        ++start_cancelled;
+    }
     if(e->type!=AUDIO_EVENT_COMPLETE || e->result!=AUDIO_OK)return;
     if(e->operation==AUDIO_START)++started;
     if(e->operation==AUDIO_STOP)++stopped;
@@ -192,6 +196,46 @@ static void configure_pair(int fail_reservation)
     assert(audio_get_state(core)==AUDIO_READY && channel.ready && owner.associated==3 && !transport_calls);
 }
 
+/* Replay a peer that gave up after two early START refusals. The native
+ * owner can finish before the next public poll or remain in progress. */
+static void release_before_streaming(const char *mode)
+{
+    const uint8_t request[]={AUDIO_AS_RELEASE,2,1,1,2,1},reply[]={AUDIO_AS_RELEASE,2,1,0,2,0};
+    const uint32_t token=core->token;
+    assert(!owner.streaming && !peer.pending && core->pending && core->dispatched);
+    server_request(request,sizeof(request));
+    assert(deferred.active && deferred.epoch && owner.queued);
+    if(!strcmp(mode,"release_expired"))now=core->operation_deadline;
+    if(!strcmp(mode,"release_security"))security=AUDIO_E_SECURITY;
+    if(!strcmp(mode,"release_stale"))++deferred.token.generation;
+    if(!strcmp(mode,"release_epoch"))++deferred.epoch;
+    assert(audio_service_session_channel_poll()==AUDIO_E_BUSY);
+    if(!strcmp(mode,"release_fast")) {
+        retired=1;
+        assert(audio_service_session_channel_poll()==AUDIO_OK && !deferred.active);
+    }
+    if(strcmp(mode,"release_fast") && strcmp(mode,"release_wait")) {
+        (void)audio_ws63_host_poll();
+        assert(audio_get_state(core)==AUDIO_FAULTED && !start_cancelled && !released);
+        assert(!transport_calls && !started && !consumed);
+        return;
+    }
+    assert(audio_ws63_host_poll()==AUDIO_OK);
+    assert(start_cancelled==1 && !started && !stopped && !released && !core->pending);
+    assert(audio_get_state(core)==AUDIO_READY && !channel.transmitting && !channel.receiving);
+    assert(audio_backend_complete(core,core->generation,token,AUDIO_OK)==AUDIO_E_STALE);
+    if(!retired) {
+        pump();assert(deferred.active && owner.associated==3 && !released);
+        retired=1;pump();
+    }
+    assert(!deferred.active && final_length==sizeof(reply) && !memcmp(final_response,reply,sizeof(reply)));
+    server_flush();pump();pump();
+    assert(released==1 && start_cancelled==1 && !started && !stopped && !formal && !consumed);
+    assert(!transport_calls && !peer.pending && !tx_live && !tx_inflight);
+    assert(audio_get_state(core)==AUDIO_DISCONNECTED && audio_service_session_channel_released());
+    assert(core->stats.credits==2 && !core->stats.tx_used && !core->stats.rx_used);
+}
+
 static void start_pair(const char *mode)
 {
     const uint8_t start[]={AUDIO_AS_START,1,2},accepted[]={AUDIO_AS_START,1,2,0};
@@ -202,6 +246,9 @@ static void start_pair(const char *mode)
     assert(audio_request(core,AUDIO_START,NULL)==AUDIO_OK);
     pump();
     assert(!transport_calls && !channel.transmitting && !started);
+    if(!strncmp(mode,"release_",8) && strcmp(mode,"release_reverse")) {
+        release_before_streaming(mode);return;
+    }
     if(!strcmp(mode,"missing")) {
         now=core->operation_deadline;(void)audio_ws63_host_poll();
         assert(!started && !transport_calls && audio_get_state(core)==AUDIO_FAULTED);
@@ -217,6 +264,13 @@ static void start_pair(const char *mode)
     assert(final_length==4 && !memcmp(final_response,accepted,4));server_flush();
     assert(transport_calls==1 && transport_length==3 && !memcmp(transport,start,2) && transport[2]==remote_sink);
     assert(peer.pending && !started && audio_get_state(core)==AUDIO_READY);
+    if(!strcmp(mode,"release_reverse")) {
+        const uint8_t release[]={AUDIO_AS_RELEASE,2,1,1,2,1};
+        uint8_t reply[12];uint16_t n=sizeof(reply);
+        assert(audio_service_session_method(17,0,release,sizeof(release),reply,&n)==12);
+        assert(!start_cancelled && peer.pending && !released);
+        return;
+    }
     if(!strcmp(mode,"stale")) {
         audio_service_session_complete(99,33,AUDIO_OK,0,accepted,sizeof(accepted));
         pump();assert(!peer.done && peer.pending && !started && !channel.transmitting);

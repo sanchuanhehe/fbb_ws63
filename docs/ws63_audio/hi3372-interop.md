@@ -4385,3 +4385,46 @@ t=artifacts/ws63-audio/hi3372-txpd-sed-window-20261213
 (cd "$t" && sha256sum --quiet -c SHA256SUMS)
 python3 -B "$t/verify-fault.py" | cmp - "$t/fault-review.json"
 ```
+
+### 309 被动 START 期间的远端 RELEASE
+
+**复现与原因。** SED 记录 c650360ec。309 先运行 channel_poll，再运行
+audio_ws63_host_poll。同一轮已接收的整对 RELEASE 使 service channel 进入
+closing，等待 START 的 backend 再绑定该通道会得到 AUDIO_E_STATE，即使
+跳过绑定，原检查也会拒绝非 START 的 pending_opcode。实板有 op 3 的 -3；
+具体返回点由调用顺序和主机复现推断。见 hi3372-passive-start-release-20261213/
+before.log。原始失败仍有效。
+
+**改动。** 仅 WS63_AUDIO_QUERY_MEDIA 受保护的 T。audio_service_session.c
+从已保留的 SSAP 响应、代次、真实 RELEASE 操作 epoch 和双 AP 结果确认
+请求。覆盖 native 已在 Host 本次轮询前完成的分支。单独的关闭状态不能
+作为请求。audio_session_backend.c 在反向 START 下交前检查安全、代次、
+本地 token、期限和未起流条件，按原 token 完成 AUDIO_E_CANCELLED。
+audio_pcm_endpoint.c 仅在匹配的失败回调中取消本地定时器并等待独立 RELEASE。
+不报告 START 或 STOP 成功。原服务仍须等待实际清退才能应答，原公开层
+另行完成 RELEASE。未改空口、重试次数、信道图、时间轴、池及 credit。
+
+**主机及构建。** 从仓库根目录执行下列命令。SDK 重建另选新输出名。
+
+```sh
+b=artifacts/ws63-audio/hi3372-passive-start-release-20261213
+sha256sum --quiet -c "$b/source.sha256" "$b/candidate.sha256"
+w=$(mktemp -d)
+CC=/usr/bin/clang cmake -S src/application/ws63/ws63_audio -B "$w" -G Ninja -DAUDIO_SANITIZERS=ON
+bash "$b/host-regression.sh" "$w"
+cat "$b/build.sh"
+```
+
+host.log 54/54 通过，含真实 SSAP、通道、Host 与模拟 native 清退，以及
+独立的公开核心与端点测试。覆盖等待与已退场、过期、错误代次与 epoch、
+安全失效、反向已提交、迟到完成、定时器取消失败及资源。endpoint.log
+保留漏建 RX 测试的 Not Run，first-host.log 保留 ptrace 导致的 LSan 失败。
+本机启用 ASan、UBSan、LSan 的完整选定用例结果为准。无实板成功声明。
+
+build-fangge-media-309-start-release-20261213 复用 WAKE 参数，SDK 构建、
+query-responder 29/29、LLCP 83/83 通过。linked-cancel.asm 在 0x275308
+装入 -9，0x27530a 调 audio_backend_complete，返回成功才清除 active。
+ELF 738a95f928a78ff00e9ddca3b311ac013db8a5565154b6aa8f6fbce783529f0c，
+签名 917313e02e8fd2ec14f15fe19e3ed804232da33e6f9ff891623df885fe8a4248，
+FWPKG ff8a5f7fe32a73e24dab84e1b138dbf127632434db51a14021b6947ab4e10696。
+本节点只修复已证的取消处理，两次早到拒绝、带载接收和调试窗口仍待独立核查。

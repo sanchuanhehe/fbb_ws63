@@ -1240,6 +1240,20 @@ static void event_inner(const audio_event *e)
 #endif
         osal_printk("[AUDIOPCM] EVENT type=%u op=%u result=%d state=%u sync=%u generation=%u irq=0\r\n",
             e->type,e->operation,e->result,e->state,e->sync,e->generation);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    /* The passive Host cancelled its wait before sending reverse START.
+     * Keep the failed START visible. Only a separate public RELEASE can
+     * complete the endpoint, after the channel has really retired. */
+    if(e->type==AUDIO_EVENT_FAILED && e->operation==AUDIO_START && e->result==AUDIO_E_CANCELLED &&
+       e->state==AUDIO_READY && endpoint.node==2 && endpoint.phase==START && endpoint.pending &&
+       !endpoint.fault && e->generation==audio_backend_generation(endpoint.context)) {
+        audio_result cancel=ws63_native_deadline_cancel();
+        audio_result stack=ws63_host_stack_checkpoint(AUDIO_START,1);
+        endpoint.pending=0;endpoint.phase=WAIT_RELEASE;
+        if(cancel!=AUDIO_OK || stack!=AUDIO_OK)endpoint_fault_set(cancel!=AUDIO_OK?cancel:stack,__LINE__);
+        return;
+    }
+#endif
     if(e->type!=AUDIO_EVENT_COMPLETE) {
         (void)ws63_native_deadline_cancel();
         (void)ws63_host_stack_checkpoint(7,1);

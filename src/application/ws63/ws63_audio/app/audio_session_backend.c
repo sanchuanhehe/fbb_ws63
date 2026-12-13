@@ -422,7 +422,6 @@ static audio_result start(audio_session_backend *b,const audio_session_observati
         o->gap_us[step]=now-o->last_poll_us;
     if(!o->first_poll_us)o->first_poll_us=now;
     o->last_poll_us=now;start_count(o,&o->polls[step]);start_seen(b,s,now);
-    audio_result r=bind_media(b,s);if(r!=AUDIO_OK)return r;
 #ifdef WS63_AUDIO_QUERY_MEDIA
     /* G starts our sink first. Do not issue the reverse method until the
      * channel has committed that real request and its deferred reply. Keep
@@ -430,13 +429,25 @@ static audio_result start(audio_session_backend *b,const audio_session_observati
      * not reactivate the source via a late method result. */
     if(s->generation!=b->parent_generation || s->stream_generation!=b->generation)
         return AUDIO_E_STALE;
-    if(b->initiator || b->role!=1 || !s->ready || s->associated!=3 ||
-       s->follow_epoch || (s->pending_opcode && s->pending_opcode!=AUDIO_AS_START))
+    if(b->initiator || b->role!=1 || s->role!=1 || s->follow_epoch)
         return AUDIO_E_STATE;
     audio_start_snapshot pending;
-    r=audio_backend_start_snapshot(b->context,b->generation,b->token,&pending);
-    if(r!=AUDIO_OK)return r;
+    audio_result snapshot=audio_backend_start_snapshot(b->context,b->generation,b->token,&pending);
+    if(snapshot!=AUDIO_OK)return snapshot;
     if(!now || now>=pending.deadline_us)return AUDIO_E_TIMEOUT;
+    /* While waiting for the first inbound START we own only a public
+     * request. Do not rebind a closing channel or send a reverse method.
+     * The existing passive RELEASE path still waits for real retirement. */
+    if(!b->step && !s->streaming && s->peer_release) {
+        audio_result cancelled=audio_backend_complete(b->context,b->generation,b->token,AUDIO_E_CANCELLED);
+        if(cancelled==AUDIO_OK)b->active=0;
+        return cancelled;
+    }
+    if(!s->ready || s->associated!=3 || (s->pending_opcode && s->pending_opcode!=AUDIO_AS_START))
+        return AUDIO_E_STATE;
+#endif
+    audio_result r=bind_media(b,s);if(r!=AUDIO_OK)return r;
+#ifdef WS63_AUDIO_QUERY_MEDIA
     if(!b->step && (s->pending_opcode || !s->streaming))return AUDIO_E_BUSY;
     if(b->step<=1 && (s->pending_opcode || s->streaming!=2 || s->completed_result!=AUDIO_OK))
         return AUDIO_E_STATE;

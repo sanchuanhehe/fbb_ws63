@@ -2938,6 +2938,20 @@ audio_result audio_service_session_observe(audio_session_observation *out)
         .streaming=owner.streaming,.pending_opcode=(owner.queued || owner.inflight)?owner.request.opcode:0,
         .ready=channel.ready,.retired=(uint8_t)audio_service_session_channel_retired(),
         .follow_epoch=follow.waiting?follow.epoch:0};
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    /* A closed channel alone is not a peer request. The deferred receipt
+     * survives respond() until the next method or binding. Require the same
+     * owner transaction even if retirement finished before this Host poll. */
+    if(deferred.opcode==AUDIO_AS_RELEASE && deferred.token.generation==owner.generation &&
+       deferred.epoch && deferred.epoch==owner.operation_epoch && !deferred.error &&
+       deferred.length==6 && deferred.value[0]==AUDIO_AS_RELEASE && deferred.value[1]==2 &&
+       !deferred.value[3] && !deferred.value[5] && !peer.pending && !peer.issuing) {
+        out->peer_release=(deferred.active && out->pending_opcode==AUDIO_AS_RELEASE &&
+            owner.request.epoch==deferred.epoch && owner.request.mask==3 && owner.associated==3) ||
+            (!deferred.active && out->retired && owner.completed_epoch==deferred.epoch &&
+             owner.completed_result==AUDIO_OK);
+    }
+#endif
     if(!out->fault)out->fault=follow.fault?follow.fault:peer.failed?AUDIO_E_DATA:AUDIO_OK;
     for(unsigned i=0;i<2;i++) {
         if(owner.ap[i].present==AUDIO_AS_CONFIGURED)out->configured|=(uint8_t)(1u<<i);
