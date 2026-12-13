@@ -7474,3 +7474,32 @@ ASan、UBSan 与 LSan 两池 1820/1820、1821/1821，工具 16/16。
 hi3372-iv-last-syncword-20261214/ 对比 3660597a1 的源文件和本机编码，
 全部 16777216 个 FT1 PID 还原一致，原有 3221736 个不合法序列仍被拒。
 本节不含 B 的 SDK、实装或实板结论。
+
+### 2026-12-14　IV_LAST 一次对照冻结
+
+候选源码 `488bf3b1dcfa8dbc790cf2906c03f36008a8a43e`，根目录执行
+`bash artifacts/ws63-audio/hi3372-iv-last-preflight-20261214/verify.sh` 离线复核。
+预检目录清单 SHA-256 `43868499ed8358b894cddf6b6087d590aba9bddd4279353e14b1e9924ea2d28c`。
+首次复核 objdump 的相对路径文件头与 SDK 绝对路径不一致，保留 relative-path.log，
+改用同一个绝对路径重新反汇编，全文一致。SDK 构建成功。代码保留逐链变换
+0x290b6e～0x290b7c，调用 0x290b8a、0x290b94、0x290b9c。创建路径
+0x282bc6 调用安装，0x282bd2 跟踪所有权，0x282bfe 才进入原厂排程。
+476+75 项工具及 Tcl 通过，四份旧结果和事件分类按原判据逐字节回放相同。
+
+|build-fangge-media-309-iv-last-20261214/ 或预期范围|SHA-256|
+|---|---|
+|ws63-audio.elf|1745a8d051d208ec005a4a070cec2d3c115158abf503b281053434b52694cf79|
+|ws63-audio-sign.bin|fc92245cb5af841fb7ef7c16a7c035065f3b2ae2fee1314870a4cf498c2de67a|
+|ws63-audio-app.fwpkg|7651f1f39de48950fc8d1c6b7ef806de8eab9e2a4073fedafc4fa34a6b5b218b|
+|309 [0x230000,0x3c5000) 预期，含 3776 B 擦除尾|a0ead0adf5626f499766b57ba4be45d7733800e92d2ca3d7de021f3d8dda7131|
+
+唯一目标目录 `artifacts/ws63-audio/hi3372-iv-last-window-20261214/`。
+plan.json 摘要 `792ab512a6b9658d0878046faeb3ea3e984b72d34fe73d9d4f2db0e8075a1cda`。
+方格 G 不重刷，核对 GROUP_INSTALL 真实镜像和 LINK_CHECK 末态。
+309 T 先整区比对上轮读回，再写入并逐字节验证。任何身份、占用、读回或
+退场检查异常即停止。仅一次双端普通启动，不追加失败重试或 IQ，不主动断链。
+方格先收 400 ms。每端请求 300×320 B，10 ms 周期，30 s 仅为观察窗口。
+保留 LINK_CHECK 的全部保护和交付判据。按每端原生带载机会分列 0x8010、
+其他拒收、有效非空、Host 入队、正式回调与内容、数字消费和清退。
+无带载机会、状态覆盖不足、仅有错误长度或换成另一错误均不能判修复。
+即使一轮通过也不能证明线上 MIC、标准互通或长期稳定。

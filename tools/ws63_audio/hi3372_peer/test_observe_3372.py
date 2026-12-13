@@ -13,6 +13,38 @@ import observe_309 as follower
 
 
 class HostCancellationWindow(unittest.TestCase):
+    def test_iv_last_is_one_new_follower_against_the_last_failed_pair(self):
+        a,b=follower.link_plan(),follower.iv_last_plan()
+        changed={key for key in a.keys()|b.keys() if a.get(key)!=b.get(key)}
+        self.assertEqual(changed,{'ws63_trial','ws63_deployment','ws63_signed','ws63_package','ws63_elf',
+                                  'ws63_source_revision','readback_309_expected','restore_309','prior_window',
+                                  'vendor_iv_last_version'})
+        self.assertEqual((b['restore_309'],b['prior_window']),(a['readback_309_expected'],a['ws63_trial']))
+        trial=o.ARTIFACTS/follower.IV_LAST_TRIAL
+        pair=o.FANGGE_VENDOR_IV_LAST_PAIR
+        self.assertEqual(o.check_live_tcl(trial/'observed-3372')['flags'],'group-install-1')
+        self.assertTrue(o.media_pair_matches(o.GROUP_INSTALL_SIGNED,pair))
+        o.check_install_pair(o.GROUP_INSTALL_SIGNED,pair,b)
+        for key,value in [('receive_first_us',0),('rounds',2),('rf_samples',1),('vendor_iv_last_version',True),
+                          ('retry',1),('ws63_elf',a['ws63_elf']),('prior_window',o.GROUP_INSTALL_TRIAL),
+                          ('restore_309',a['restore_309']),('vendor_link_check_version',0),('pcm_bytes',323)]:
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                o.check_install_pair(o.GROUP_INSTALL_SIGNED,pair,dict(b,**{key:value}))
+        for wrong,plan in ((pair,a),(o.FANGGE_VENDOR_LINK_CHECK_PAIR,b)):
+            with self.assertRaises(ValueError):
+                o.check_install_pair(o.GROUP_INSTALL_SIGNED,wrong,plan)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.HOST_CANCEL_SIGNED,pair,b)
+        with self.assertRaises(ValueError):
+            o.service_deployment(trial,trial/'flash3372',True,o.GROUP_INSTALL_SIGNED)
+
+    @unittest.skipUnless((o.ARTIFACTS/o.LINK_CHECK_TRIAL/'SHA256SUMS').is_file(),
+                         'requires archived LINK_CHECK deployment')
+    def test_iv_last_predecessor_is_the_full_link_readback_after_cleanup(self):
+        old=follower.iv_last_predecessor()
+        self.assertEqual(len(old),follower.LINK_CHECK_END-0x230000)
+        self.assertEqual(hashlib.sha256(old).hexdigest(),follower.LINK_CHECK_READBACK)
+
     def test_link_check_keeps_the_existing_group_image_and_changes_only_the_follower(self):
         plan = follower.link_plan()
         trial = o.ARTIFACTS/follower.LINK_CHECK_TRIAL

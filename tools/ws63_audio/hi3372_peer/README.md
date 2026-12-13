@@ -1863,6 +1863,13 @@ child_enable_key_iv_sites，以及签名镜像、FWPKG、ELF。默认顺序不�
 从工程根运行 `bash artifacts/ws63-audio/hi3372-iv-last-check-20261214/verify-a.sh`
 可离线核对旧 ELF 与方格签名镜像的顺序，不接触设备。
 
+IV_LAST 用 `observe_309.iv_last_plan()` 固定一轮。原始输入仅允许 LINK_CHECK
+末态与原 GROUP_INSTALL 部署，分别核对 309 全区和 G 的 40 个对象及双核身份。
+`bash artifacts/ws63-audio/hi3372-iv-last-preflight-20261214/verify.sh` 仅读取
+已归档文件。窗口 preflight.sh 读取设备，install-309.sh 会复位、写入和读回
+309 应用，observe-once.sh 复位两板各一次，保留 UART 与原生对象，不采 IQ。
+三步均有窗口、顺序和文件身份检查，不用于重跑旧实验。
+
 LINK_CHECK 用 `observe_309.link_plan()` 锁定本轮 309 应用和上轮已安装的 G。
 `observe_309.link_predecessor()` 要求前 0x194000 B 等于上次完整回读，尾扇区
 与两份更早的整区记录一致。`observe_3372.check_link_predecessor()` 要求
