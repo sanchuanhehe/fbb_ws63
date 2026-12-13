@@ -9,6 +9,9 @@
 #include "soc_osal.h"
 #include <string.h>
 
+#if defined(HI3372_MEMBER_QUEUE) && !defined(HI3372_MEMBER_HISTORY)
+#error "Member queue requires the bounded member history profile"
+#endif
 #if defined(HI3372_MEMBER_HISTORY) && (!defined(HI3372_MEMBER_CLOCK) || !defined(HI3372_NATIVE_MEDIA) || \
     !defined(HI3372_CHECK_GROUP_INSTALL) || !defined(HI3372_RX_LEAD))
 #error "Member history requires the authenticated MEMBER_CLOCK observer"

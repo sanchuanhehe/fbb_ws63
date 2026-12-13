@@ -7,6 +7,12 @@
 #error "Requires the authenticated RX_LEAD task"
 #endif
 
+#if defined(HI3372_MEMBER_QUEUE) && (HI3372_MEMBER_QUEUE != 1 || \
+    HI3372_MEMBER_HISTORY != 1 || HI3372_MEMBER_CLOCK != 1 || \
+    HI3372_CHECK_GROUP_INSTALL != 1 || HI3372_NATIVE_MEDIA != 1 || HI3372_RX_LEAD != 1)
+#error "Queue evidence requires the pinned member history profile"
+#endif
+
 enum { CHECK_POINTS=4, CHECK_PARENT=1, CHECK_FT1=2, CHECK_OTHER=3, CHECK_UNREADABLE=4 };
 typedef struct {
     uint64_t begin,end;
@@ -190,11 +196,50 @@ typedef struct {
     uint32_t accepted,valid;
     history_read first,last;
 } history_point;
+#ifdef HI3372_MEMBER_QUEUE
+/* MQ01 extends the same parked record. Never follow a queue pointer,
+ * touch a PD, or interpret +178 as publication or acknowledgement. */
+enum { QUEUE_POINTS=8, QUEUE_TAG=0x3130514d };
+typedef struct {
+    uint16_t heads;
+    uint8_t depth,stage,group_seen,member_seen,bn,within;
+    uint32_t base,offset,psn,target;
+} queue_read;
+
+static __attribute__((noinline)) void queue_fields(uint32_t m,uint32_t g,uint32_t accepted,queue_read *r)
+{
+    r->heads=BMIC_U16(m+178);
+    r->depth=BMIC_U8(m+369);
+    r->group_seen=BMIC_U8(g+71);
+    r->member_seen=BMIC_U8(m+354);
+    r->stage=1;
+    if(!accepted || r->group_seen!=1 || r->member_seen!=1)return;
+    r->bn=BMIC_U8(g+21);
+    r->within=BMIC_U8(m+370);
+    r->stage=2;
+    if(r->bn!=1 || r->within!=1)return;
+    r->base=BMIC_U32(g+92);
+    r->offset=BMIC_U32(m+40);
+    r->psn=BMIC_U32(g+96);
+    r->target=BMIC_U32(m+376);
+    r->stage=3;
+}
+#endif
 static struct {
     uint32_t generation,used;
     history_point points[HISTORY_POINTS];
+#ifdef HI3372_MEMBER_QUEUE
+    uint32_t queue_tag,queue_generation;
+    queue_read queue[QUEUE_POINTS][2];
+#endif
 } history __asm__("hi3372_member_history") __attribute__((used));
+#ifdef HI3372_MEMBER_QUEUE
+_Static_assert(sizeof(history_point)==168 && sizeof(queue_read)==24 &&
+               __builtin_offsetof(__typeof__(history),queue_tag)==7400 && sizeof(history)==7792,
+               "member queue ABI");
+#else
 _Static_assert(sizeof(history_point)==168 && sizeof(history)==7400,"member history ABI");
+#endif
 
 static __attribute__((noinline)) void history_fields(uint32_t m,history_read *r)
 {
@@ -224,9 +269,19 @@ static __attribute__((noinline)) void history_poll(uint32_t gen,uint16_t conn,ui
     if(!history.generation) { history.generation=gen;owner=m;group=g; }
     if(history.generation!=gen || m!=owner || g!=group)return;
     p->first.event=BMIC_U32(m+92);
+#ifdef HI3372_MEMBER_QUEUE
+    if(n<QUEUE_POINTS) {
+        history.queue_tag=QUEUE_TAG;
+        history.queue_generation=gen;
+        queue_fields(m,g,p->accepted,&history.queue[n][0]);
+    }
+#endif
     history_fields(m,&p->first);
     if(!install_owner(m,g))return;
     history_fields(m,&p->last);
+#ifdef HI3372_MEMBER_QUEUE
+    if(n<QUEUE_POINTS)queue_fields(m,g,p->accepted,&history.queue[n][1]);
+#endif
     p->last.event=BMIC_U32(m+92);
     p->valid=install_owner(m,g) && current(gen,conn);
     p->end=hi3372_media_now_us();

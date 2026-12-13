@@ -65,9 +65,33 @@ static uint64_t hi3372_media_now_us(void) { return ++clock_us; }
 #define HI3372_NATIVE_MEDIA 1
 #define HI3372_RX_LEAD 1
 #define HI3372_INSTALL_FIXTURE 1
+#ifdef HI3372_MEMBER_QUEUE
+static unsigned total_reads,extra_reads,head_reads;
+static uint32_t observed(unsigned a,unsigned width)
+{
+    ++total_reads;
+    switch(a) {
+        case MEMBER+178: assert(width==2); ++head_reads; ++extra_reads; return fault==13?head_reads:0;
+        case MEMBER+369: assert(width==1); ++extra_reads; return stats.accepted?1:0;
+        case GROUP+71: assert(width==1); ++extra_reads; return stats.accepted && fault!=9;
+        case MEMBER+354: assert(width==1); ++extra_reads; return stats.accepted && fault!=9 && fault!=12;
+        case GROUP+21: assert(width==1); ++extra_reads; return fault==10?2:1;
+        case MEMBER+370: assert(width==1); ++extra_reads; return fault==11?0:1;
+        case GROUP+92: assert(width==4); ++extra_reads; return 54;
+        case MEMBER+40: assert(width==4); ++extra_reads; return 2;
+        case GROUP+96: assert(width==4); ++extra_reads; return 0;
+        case MEMBER+376: assert(width==4); ++extra_reads; return 52;
+        default: return fixture(a);
+    }
+}
+#define BMIC_U8(a) observed((a),1)
+#define BMIC_U16(a) observed((a),2)
+#define BMIC_U32(a) observed((a),4)
+#else
 #define BMIC_U8 fixture
 #define BMIC_U16 fixture
 #define BMIC_U32 fixture
+#endif
 #define CHILD_SED child
 #define PARENT_SED parent
 #include "peer_install_check.h"
@@ -138,6 +162,61 @@ static void test_history(void)
 }
 #endif
 
+#ifdef HI3372_MEMBER_QUEUE
+static void test_queue(void)
+{
+    for(unsigned i=0;i<=13;i++) {
+        reset(0);
+        total_reads=extra_reads=head_reads=0;
+        sample_install(9,1,0);
+        assert(!extra_reads);
+        stats.accepted=1;
+        reads=owners=first_counter=total_reads=0;
+        clock_us=99999;
+        fault=i;
+        history_poll(9,1,100000,101999);
+        assert(!total_reads);
+        history_poll(9,1,100000,102000);
+        unsigned expected=i==1 || i==2 || i==3 || i==7 ? 0 :
+            i==4 ? 10 : i==9 || i==12 ? 8 : i==10 || i==11 ? 12 : 20;
+        assert(extra_reads==expected);
+        if(expected)assert(history.queue_generation==9 && history.queue_tag==QUEUE_TAG);
+        const queue_read *q=history.queue[0];
+        if(i==4)assert(q[0].stage==3 && !q[1].stage && !history.points[0].valid);
+        if(i==6)assert(q[1].stage==3 && !history.points[0].valid);
+        if(i==13)assert(q[0].heads!=q[1].heads);
+        if(!i) {
+            assert(total_reads==90+20 && !memcmp(q,q+1,sizeof(*q)));
+            assert(q->stage==3 && q->base==54 && q->offset==2 && !q->psn && q->target==52);
+        }
+    }
+    reset(0);
+    sample_install(9,1,0);
+    for(unsigned i=0;i<=HISTORY_POINTS;i++) {
+        unsigned now=100000+i*HISTORY_GAP_US;
+        clock_us=now-1;
+        stats.accepted=i<5?0:1;
+        total_reads=extra_reads=head_reads=0;
+        history_poll(9,1,now,now+5000);
+        history_poll(9,1,now+HISTORY_GAP_US-1,now+HISTORY_GAP_US+5000);
+        assert(extra_reads==(i<5?8:i<QUEUE_POINTS?20:0));
+        assert(total_reads==extra_reads+(i<HISTORY_POINTS?90:0));
+    }
+    reset(0);
+    sample_install(9,1,0);
+    clock_us=99999;
+    extra_reads=0;
+    proof.slot=1;
+    history_poll(9,1,100000,105000);
+    assert(!extra_reads);
+    proof.slot=0;
+    history.generation=10;
+    clock_us=179999;
+    history_poll(9,1,180000,185000);
+    assert(!extra_reads);
+}
+#endif
+
 int main(void)
 {
     reset(0);
@@ -201,6 +280,9 @@ int main(void)
     assert(install_check.samples[0].reason==2);
 #ifdef HI3372_MEMBER_HISTORY
     test_history();
+#ifdef HI3372_MEMBER_QUEUE
+    test_queue();
+#endif
 #endif
     puts("Local installation guard and bounded relation fixture passed");
 }

@@ -34,7 +34,9 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
           local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
           retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
-          member_history=False):
+          member_history=False, member_queue=False):
+    if member_queue and not member_history:
+        raise ValueError("member queue requires the MEMBER_HISTORY profile")
     if member_history and not member_remote_features:
         raise ValueError("member history requires the bound CM feature profile")
     if member_remote_features and not member_clock:
@@ -313,7 +315,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                 if member_clock:
                     if member_history:
                         add_at(main / "peer_local_audio.c", "#define HI3372_CHECK_GROUP_INSTALL 1",
-                               "#define HI3372_CHECK_GROUP_INSTALL 1\n#define HI3372_MEMBER_HISTORY 1")
+                               "#define HI3372_CHECK_GROUP_INSTALL 1\n#define HI3372_MEMBER_HISTORY 1" +
+                               ("\n#define HI3372_MEMBER_QUEUE 1" if member_queue else ""))
                     if member_remote_features:
                         add_at(main / "peer_connect.c", '#include "peer_connect.h"',
                                '#define HI3372_MEMBER_CLOCK 1\n#define HI3372_MEMBER_REMOTE_FEATURES 1\n'
@@ -341,7 +344,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
                  observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
                  peer_control, native_media, rx_lead, tx_dispatch, retire_host_drop, check_group_install, member_clock,
-                 member_remote_features, member_history)
+                 member_remote_features, member_history, member_queue)
 
 
 def compile_in(main):
@@ -379,7 +382,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
              local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
              retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
-             member_history=False):
+             member_history=False, member_queue=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -579,8 +582,11 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                     if member_remote_features:
                         manifest["member_remote_features"] = {"version": 1, "bytes": 64, "diagnostic_only": True}
                     if member_history:
-                        manifest["member_history"] = {"version": 1, "bytes": 7400, "points": 44,
+                        manifest["member_history"] = {"version": 1, "bytes": 7792 if member_queue else 7400, "points": 44,
                                                       "gap_us": 80000, "diagnostic_only": True}
+                        if member_queue:
+                            manifest["member_queue"] = {"version": 1, "offset": 7400, "bytes": 392,
+                                                        "points": 8, "reads": 2, "diagnostic_only": True}
         manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
             "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:
@@ -684,6 +690,8 @@ if __name__ == "__main__":
                    help="MEMBER_CLOCK only: record the existing CM reports without an extra request")
     p.add_argument("--member-history", action="store_true",
                    help="Requires the bound CM profile. Read member status slots in existing idle intervals")
+    p.add_argument("--member-queue", action="store_true",
+                   help="MEMBER_HISTORY only. Observe the first eight queue transitions in the same snapshots")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
@@ -694,4 +702,4 @@ if __name__ == "__main__":
           a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness,
           a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media, a.rx_lead,
           a.tx_dispatch, a.retire_host_drop, a.check_group_install, a.member_clock, a.member_remote_features,
-          a.member_history)
+          a.member_history, a.member_queue)

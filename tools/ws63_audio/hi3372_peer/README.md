@@ -2651,3 +2651,23 @@ python3 -B "$p/media_evidence.py" artifacts/ws63-audio/hi3372-member-history-win
 
 `check_member_clock_isolation(Path(...))` 对已有快照只做离线验证。
 合格仅代表静止期复读与故障证据相符。原 STOP 失败和必须隔离的结论保留。
+
+### 方格 G 首批发送队列记录
+
+`build.py` 在上述完整 `--member-history` 配置后可选 `--member-queue`。
+只在隔离 SDK 副本编译 demo_bmic_rx，输入是同版 headset 工程和本目录源码，
+输出是全新目录中的 ACPU ELF、map、签名应用及清单。构建、测试和离线解读
+均不烧录、不复位。没有新入口注册 ISO 回调。原 7400 字节前缀的格式不变，
+同一记录增加 392 字节，含 MQ01、代次和首 8 个自然轮询点的两组 24 B 快照。
+新布局须独立锁定固件和对象范围，旧 7400 字节读法不能用于该固件。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B -m unittest test_member_history test_member_queue
+```
+
+离线 `member_queue.member_queue(..., version=1)` 只接收同轮已绑定的原始
+7792 字节、组、成员、时基、A4 受理及下交结果。旧证据须显式指定 0。
+返回原历史统计及独立队列记录。前后不一致、时间不足、计数缺口和跨窗不插值。
+首目标推算不证明 TXPD 选中、射频发射、对端交付或 ACK。
