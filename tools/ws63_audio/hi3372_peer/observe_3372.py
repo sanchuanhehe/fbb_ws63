@@ -28,7 +28,9 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          HOST_CANCEL_SIGNED, HOST_CANCEL_ELF, HOST_CANCEL_TRIAL, check_host_cancel_plan,
                          GROUP_INSTALL_SIGNED, GROUP_INSTALL_ELF, GROUP_INSTALL_TRIAL, check_group_install_plan,
                          LINK_CHECK_TRIAL, LINK_CHECK_READBACK, check_link_plan,
-                         IV_LAST_TRIAL, IV_LAST_READBACK, check_iv_last_plan, LINK_WINDOWS,
+                         IV_LAST_TRIAL, IV_LAST_READBACK, IV_LAST_ELF, check_iv_last_plan, LINK_WINDOWS,
+                         MEMBER_CLOCK_TRIAL, MEMBER_CLOCK_SIGNED, MEMBER_CLOCK_ELF, MEMBER_CLOCK_AFTER,
+                         check_member_clock_plan,
                          RX_HISTORY_TRIAL, check_rx_history_plan, HISTORY_WINDOWS, INSTALL_CHECK_TRIAL,
                          INSTALL_CHECK_ELF, INSTALL_CHECK_READBACK, INSTALL_CHECK_REVISION,
                          RX_CLASS_HANDOFF, RX_CLASS_IDLE, check_installation_plan,
@@ -145,10 +147,12 @@ HOST_LEAD_LAYOUT = 'stock-native-media-rx-lead'
 HOST_DISPATCH_LAYOUT = 'stock-native-media-tx-dispatch'
 HOST_CANCEL_LAYOUT = 'stock-native-media-host-cancel'
 GROUP_INSTALL_LAYOUT = 'stock-native-media-group-install'
-LEAD_LAYOUTS = (HOST_LEAD_LAYOUT, HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT, GROUP_INSTALL_LAYOUT)
+MEMBER_CLOCK_LAYOUT = 'stock-native-media-member-clock'
+LEAD_LAYOUTS = (HOST_LEAD_LAYOUT, HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT, GROUP_INSTALL_LAYOUT,
+                MEMBER_CLOCK_LAYOUT)
 LEAD_SIGNATURES = tuple(dict.fromkeys(image[0] for image in LEAD_IMAGES.values()))
 HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED, HOST_HANDOFF_SIGNED, *LEAD_SIGNATURES,
-                     HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED)
+                     HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED, MEMBER_CLOCK_SIGNED)
 HOST_TAIL_IMAGES = (HOST_TAIL_SIGNED, *HOST_OWNER_IMAGES)
 HOST_FIXED_IMAGES = (HOST_CLOCK_SIGNED, *HOST_TAIL_IMAGES)
 HOST_FLOW_IMAGES = (HOST_FLOW_SIGNED, *HOST_FIXED_IMAGES)
@@ -306,7 +310,10 @@ GROUP_INSTALL_RELEASE = ServiceRelease(GROUP_INSTALL_LAYOUT, GROUP_INSTALL_SIGNE
     '6071822c0200d717a2f5f64adcc0d62b9beffbd189f9b7a88cce3319b9491694',
     'a8ac941302d028a78eda75cee80a24e8f1c37c3d5e34ac7491e95162952156f3',
     HOST_CANCEL_RELEASE.span + 4096)
+MEMBER_CLOCK_RELEASE = ServiceRelease(MEMBER_CLOCK_LAYOUT, MEMBER_CLOCK_SIGNED, 1206192,
+    GROUP_INSTALL_RELEASE.full, MEMBER_CLOCK_AFTER, GROUP_INSTALL_RELEASE.span)
 MEDIA_PROFILES = {
+    MEMBER_CLOCK_SIGNED: (MEMBER_CLOCK_RELEASE, MEMBER_CLOCK_ELF, FANGGE_VENDOR_IV_LAST_PAIR, IV_LAST_ELF),
     GROUP_INSTALL_SIGNED: (GROUP_INSTALL_RELEASE, GROUP_INSTALL_ELF, FANGGE_VENDOR_INSTALL_CHECK_PAIR, INSTALL_CHECK_ELF),
     HOST_CANCEL_SIGNED: (HOST_CANCEL_RELEASE, HOST_CANCEL_ELF, FANGGE_VENDOR_INSTALL_CHECK_PAIR, INSTALL_CHECK_ELF),
     HOST_DISPATCH_SIGNED: (HOST_DISPATCH_RELEASE, HOST_DISPATCH_ELF, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, B2_MAP_ELF),
@@ -372,6 +379,8 @@ REUSED_PEERS = {
 
 
 def media_pair_matches(signed, pair):
+    if signed == MEMBER_CLOCK_SIGNED:
+        return pair == FANGGE_VENDOR_IV_LAST_PAIR
     if pair in (FANGGE_VENDOR_LINK_CHECK_PAIR, FANGGE_VENDOR_IV_LAST_PAIR):
         return signed == GROUP_INSTALL_SIGNED
     if pair == FANGGE_VENDOR_INSTALL_CHECK_PAIR:
@@ -651,6 +660,12 @@ def check_iv_last_predecessor():
                                GROUP_INSTALL_LAYOUT,40,installation=ARTIFACTS/GROUP_INSTALL_TRIAL)
 
 
+def check_member_clock_predecessor():
+    retired = ARTIFACTS/'hi3372-clock-ram-20261214'
+    _removed_group_predecessor(ARTIFACTS/IV_LAST_TRIAL,retired,GROUP_INSTALL_LAYOUT,40,
+                               installation=ARTIFACTS/GROUP_INSTALL_TRIAL)
+
+
 def check_refresh_deployment(trial, plan, identity, proof, deployment):
     # Capture and both offline readers must pin the same *new* 309 image,
     # and the original FangGe application. A copied first boot cannot prove this.
@@ -659,6 +674,14 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
         raise ValueError('unregistered follower update')
     _, peer, expected = REUSED_PEERS[pair]
     root = trial.resolve()
+    if root.name == MEMBER_CLOCK_TRIAL or plan.get('signed') == MEMBER_CLOCK_SIGNED:
+        check_install_pair(plan['signed'],pair,plan)
+        if (root != ARTIFACTS/MEMBER_CLOCK_TRIAL or plan['signed'] != MEMBER_CLOCK_SIGNED
+                or proof != root/'flash3372' or deployment != root
+                or identity.get('readback_sha256') != IV_LAST_READBACK or verified_announcer(root) != identity):
+            raise ValueError('need new member clock G deployment and a fresh IV_LAST T readback')
+        check_member_clock_predecessor()
+        return
     if pair in (FANGGE_VENDOR_LINK_CHECK_PAIR, FANGGE_VENDOR_IV_LAST_PAIR):
         check_install_pair(plan['signed'],pair,plan)
         if (root != ARTIFACTS/plan['ws63_trial'] or proof != ARTIFACTS/peer/'flash3372' or deployment != root
@@ -839,6 +862,12 @@ def live_map_release(window):
 
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
+    if (signed == MEMBER_CLOCK_SIGNED or plan.get('ws63_trial') == MEMBER_CLOCK_TRIAL
+            or 'member_clock_version' in plan):
+        check_member_clock_plan(plan)
+        if signed != MEMBER_CLOCK_SIGNED or pair != FANGGE_VENDOR_IV_LAST_PAIR:
+            raise ValueError('wrong member clock images')
+        return
     if (plan.get('ws63_trial') == IV_LAST_TRIAL or 'vendor_iv_last_version' in plan
             or pair == FANGGE_VENDOR_IV_LAST_PAIR):
         check_iv_last_plan(plan)
@@ -1249,6 +1278,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == MEMBER_CLOCK_ELF:
+        return MEMBER_CLOCK_RELEASE
     if identity == GROUP_INSTALL_ELF:
         return GROUP_INSTALL_RELEASE
     if identity == HOST_CANCEL_ELF:
@@ -1307,7 +1338,7 @@ def service_install(proof, elf):
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
     if r.signed in HOST_TAIL_IMAGES:
-        previous_span = (HOST_CANCEL_RELEASE.span if r.layout == GROUP_INSTALL_LAYOUT else
+        previous_span = (HOST_CANCEL_RELEASE.span if r.layout in (GROUP_INSTALL_LAYOUT, MEMBER_CLOCK_LAYOUT) else
                          HOST_FAULT_RELEASE.span if r.layout in (HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT, *LEAD_LAYOUTS)
                          else HOST_CLOCK_RELEASE.span)
         extra = r.span - previous_span
@@ -1381,6 +1412,10 @@ def service_deployment(trial, proof, boot_check, signed=SERVICE_SIGNED):
     deployment = proof.parent
     if proof.name != 'flash3372' or deployment.parent != ARTIFACTS:
         raise ValueError('expected original service deployment flash3372 directory')
+    if signed == MEMBER_CLOCK_SIGNED or trial.name == MEMBER_CLOCK_TRIAL:
+        if (deployment != trial or trial.name != MEMBER_CLOCK_TRIAL or signed != MEMBER_CLOCK_SIGNED):
+            raise ValueError('member clock requires its own G deployment')
+        check_member_clock_plan(json.loads((trial/'plan.json').read_bytes()))
     if signed == GROUP_INSTALL_SIGNED:
         if trial.parent == ARTIFACTS and trial.name in LINK_WINDOWS and not boot_check:
             validate = check_iv_last_plan if trial.name == IV_LAST_TRIAL else check_link_plan
@@ -1553,13 +1588,15 @@ def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False,
                                    HOST_DISPATCH_LAYOUT: HOST_DISPATCH_SIGNED,
                                    HOST_CANCEL_LAYOUT: HOST_CANCEL_SIGNED,
                                    GROUP_INSTALL_LAYOUT: GROUP_INSTALL_SIGNED,
+                                   MEMBER_CLOCK_LAYOUT: MEMBER_CLOCK_SIGNED,
                                    HOST_START_LAYOUT: HOST_START_SIGNED}.get(layout, ''),
             'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))}
 
 
 def check_live_tcl(out):
     """Evaluate the actual boot policy with no OpenOCD, probe or port. Stop at init."""
-    ordinary = {HOST_CANCEL_TRIAL: (HOST_CANCEL_LAYOUT,'host-cancel-1'),
+    ordinary = {MEMBER_CLOCK_TRIAL: (MEMBER_CLOCK_LAYOUT,'member-clock-1'),
+                HOST_CANCEL_TRIAL: (HOST_CANCEL_LAYOUT,'host-cancel-1'),
                 **dict.fromkeys(LINK_WINDOWS,(GROUP_INSTALL_LAYOUT,'group-install-1')),
                 GROUP_INSTALL_TRIAL: (GROUP_INSTALL_LAYOUT,'group-install-1')}
     if out.parent.name in ordinary:
@@ -2002,9 +2039,12 @@ def records_for(layout):
         records.append(('media-credit-tail',lambda raw: media_snapshot(raw,172)))
     if layout in (HOST_HANDOFF_LAYOUT, *LEAD_LAYOUTS):
         records.append(('tx-handoff',lambda raw: media_snapshot(raw,240)))
-    if layout == GROUP_INSTALL_LAYOUT:
+    if layout == MEMBER_CLOCK_LAYOUT:
+        records.append(('member-rate',lambda raw: media_snapshot(raw,72)))
+        records.append(('member-samples',lambda raw: media_snapshot(raw,320)))
+    if layout in (GROUP_INSTALL_LAYOUT, MEMBER_CLOCK_LAYOUT):
         records.append(('install-check',lambda raw: media_snapshot(raw,256)))
-    if layout in (HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT, GROUP_INSTALL_LAYOUT):
+    if layout in (HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT, GROUP_INSTALL_LAYOUT, MEMBER_CLOCK_LAYOUT):
         records.append(('tx-dispatch',lambda raw: media_snapshot(raw,216)))
     if layout in LEAD_LAYOUTS:
         records.append(('rx-lead',lambda raw: media_snapshot(raw,64)))
@@ -2342,7 +2382,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     try:
         with p2_port() as fd:
             armed = time.monotonic_ns()
-            if trial.name in (*LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
+            if trial.name in (MEMBER_CLOCK_TRIAL, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
+                              TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
                 gate = check_live_tcl(out)
                 if trial.name == TX_WIRE_TRIAL:
                     require_armed(trial)

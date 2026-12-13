@@ -7,6 +7,42 @@ import media_evidence as m
 from observe_3372 import ARTIFACTS, HOST_CANCEL_TRIAL, GROUP_INSTALL_TRIAL, LINK_CHECK_TRIAL
 
 
+class MemberRate(unittest.TestCase):
+    def decode(self, *, reason=0, picked=None, hz=33563, tick=224479, check=224483,
+               field=None, value=0, gen=1, clock_gen=1, clock_hz=33563, arm_tick=224479):
+        rate=[0xdeaddead,hz,1]
+        v=[0x314b434d,1,72,gen,1,32000,hz if picked is None else picked,reason,
+           *rate,*rate,tick,check]
+        if field is not None:
+            v[field]=value
+        clock=dict(generation=clock_gen,consistent=True,hz=clock_hz,
+                   armed_us=arm_tick*1000000//clock_hz)
+        return m.member_rate(struct.pack('<14I2Q',*v),dict(g_generation=1,g_connection=1),clock)
+
+    def test_rate_owner_and_tick_binding(self):
+        r=self.decode()
+        self.assertTrue(r['complete'])
+        self.assertEqual(r['bracket_ticks'],4)
+        self.assertFalse(self.decode(clock_gen=2)['complete'])
+        self.assertFalse(self.decode(clock_hz=32000)['complete'])
+        self.assertFalse(self.decode(arm_tick=224480)['complete'])
+        for args in (dict(field=0),dict(field=2),dict(field=4),dict(gen=2),dict(picked=32000)):
+            with self.subTest(args=args),self.assertRaises(ValueError):
+                self.decode(**args)
+        self.assertFalse(m.member_rate(bytes(72),{},None)['complete'])
+        with self.assertRaises(ValueError):
+            m.member_rate(bytes(71),{},None)
+
+    def test_rejected_arm_cannot_publish_a_rate(self):
+        for reason,args in enumerate((dict(field=8),dict(field=13,value=2),
+                                      dict(field=12,value=33566),dict(hz=32000),
+                                      dict(check=1),dict(check=1<<63)),1):
+            with self.subTest(args=args):
+                self.assertFalse(self.decode(reason=min(5,reason),picked=0,**args)['complete'])
+                with self.assertRaises(ValueError):
+                    self.decode(**args)
+
+
 class GroupInstall(unittest.TestCase):
     def setUp(self):
         self.raw=bytearray(struct.pack('<8I',0x31435349,1,256,1,1,162,4,0))
@@ -89,6 +125,174 @@ class GroupInstall(unittest.TestCase):
         self.assertEqual((r['fangge']['callbacks'],r['ws63']['END'][0]['received']),(0,0))
         self.assertEqual(r['ws63']['fault_tx_final']['cancelled_before_dispatch'],1)
         self.assertEqual((r['ws63_pools']['credits'],r['credit_tail']['samples']['after']['credit']),(2,16))
+
+
+class MemberCounterSamples(unittest.TestCase):
+    def setUp(self):
+        # Four synthetic AS-task brackets. The second reservation wraps to zero.
+        instant = (1 << 30)-2400
+        self.binding = dict(g_generation=7, g_connection=1, g_local_group=0, g_handle=162,
+                            external_set=8, label=0, member_slot=0, instant=instant, pid='04dd92')
+        fg = dict(generation=7, conn=1, member=162, accepted=40, first_generated=400420, source_end=820000)
+        lead = dict(generation=7, conn=1, member=162, begin=10, observed=400211, complete=True)
+        sync = 0x31c753d6
+        install = bytearray(struct.pack('<8I',0x31435349,1,256,7,1,162,4,0))
+        self.raw = bytearray()
+        for t,accepted,event,rx,events,failed in (
+                (11,0,10,       (0,1,0,1,8),     (10,10,0,0,0),0),
+                (200012,0,30,   (0,16,1,3,11),   (30,30,0,0,0),0),
+                (400900,1,50,   (9,21,3,8,21),   (47,44,2,1,1),2),
+                (710900,32,81,  (16,36,4,13,32), (78,75,2,1,1),2)):
+            install.extend(struct.pack('<2Q5I8H4B',t,t+120,accepted,event,event,101,sync,
+                                       event,0,0,event,0,0,0x2f41,0x2f42,0,1,1,0))
+            self.raw.extend(struct.pack('<4I',event,0xdeaddead,33565,1))
+            self.raw.extend(2*struct.pack('<2I11H2B',(instant + event*80) % (1 << 30),instant+14,
+                                         *rx,*events,320 if rx[0] else 0,0,failed))
+        self.group = m.group_install_points(install,self.binding,lead,fg,sync)
+
+    def decode(self, hz=33565):
+        return m.member_counter_samples(self.raw,self.group,self.binding,hz)
+
+    def change(self, i, offset, value, fmt='H'):
+        for start in (16,48):
+            struct.pack_into('<'+fmt,self.raw,80*i+start+offset,value)
+
+    def test_zero_reservation_and_first_observation_are_not_missing_or_a_delta(self):
+        result = self.decode()
+        self.assertTrue(result['complete'] and result['publication_stable'] and
+                        result['publication_matches_selected'])
+        a,b,c,d = result['points']
+        self.assertIsNone(a['delta'])
+        self.assertEqual(a['counts'], dict(clean_nonempty=0, clean_empty=8, rejected=2, classified=10))
+        self.assertEqual((b['first']['scheduled'],b['event_advance'],b['scheduled_ticks']),(0,20,1600))
+        self.assertEqual((b['delta']['clean_empty'],b['delta']['clean_nonempty']),(3,0))
+        self.assertEqual(c['delta'],dict(clean_nonempty=9,clean_empty=1,clean=10,bit0=5,bit5=2,other=5,
+                                        rejected=10,classified=20,starts=17,code9=14,code67=2,removed=1,
+                                        code8=1,insert_failed=2,advance_residual=0))
+        self.assertEqual((d['delta']['clean_nonempty'],d['first']['last_nonzero']),(7,320))
+        self.change(3,22,3)  # +200 is counted before its state guard.
+        self.assertEqual(self.decode()['points'][3]['delta']['advance_residual'],-1)
+
+    def test_structural_errors_and_foreign_binding(self):
+        for raw in (self.raw[:-1],self.raw+b'x'):
+            with self.assertRaises(ValueError):
+                m.member_counter_samples(raw,self.group,self.binding,33565)
+        for k,v in (('g_generation',0),('g_connection',True),('g_local_group',1),('g_handle',161),
+                    ('external_set',9),('label',1),('member_slot',1),('instant',1<<30),('pid','xyz')):
+            with self.subTest(key=k), self.assertRaises(ValueError):
+                m.member_counter_samples(self.raw,self.group,dict(self.binding,**{k:v}),33565)
+        self.binding['pid'] = '04dd93'
+        self.assertFalse(any(p['bound'] for p in self.decode()['points']))
+
+    def test_bad_bracket_does_not_bridge_or_erase_other_points(self):
+        for change in (dict(valid=False),dict(event=31),dict(point=0),dict(accepted=1)):
+            old = self.group['points'][1]
+            self.group['points'][1] = dict(old,**change)
+            r = self.decode()
+            self.assertFalse(r['complete'])
+            a,b,c,d = r['points']
+            self.assertFalse(b['bound'])
+            self.assertIsNone(b['counts'])
+            self.assertIsNone(b['delta'])
+            self.assertIsNone(c['delta'])
+            self.assertEqual(d['delta']['clean_nonempty'],7)
+            self.group['points'][1] = old
+        self.group = dict(complete=False,points=self.group['points'][:2])
+        self.raw[160:] = bytes(160)
+        r = self.decode()
+        self.assertIsNone(r['publication_stable'])
+        self.assertTrue(r['points'][1]['delta'])
+        self.assertFalse(r['points'][2]['statistics_valid'])
+        self.group['points'].clear()
+        self.raw[:] = bytes(320)
+        self.assertTrue(all(p['counts'] is None for p in self.decode()['points']))
+
+    def test_double_read_disagreements_keep_both_copies_and_independent_clock(self):
+        for offset in range(32):
+            self.raw[80+48+offset] ^= 1
+            r = self.decode()
+            with self.subTest(offset=offset):
+                self.assertTrue(r['publication_matches_selected'])
+                self.assertFalse(r['complete'])
+                a,b,c,d = r['points']
+                self.assertNotEqual(b['first'],b['last'])
+                self.assertFalse(b['statistics_valid'])
+                self.assertIsNone(b['delta'])
+                self.assertIsNone(c['delta'])
+                self.assertTrue(d['delta'])
+            self.raw[80+48+offset] ^= 1
+
+    def test_event_wrap_and_unordered_or_reconfigured_intervals(self):
+        p = self.group['points'][0]
+        p['event'] = 0xfffffffe
+        struct.pack_into('<I',self.raw,0,p['event'])
+        self.change(0,0,(self.binding['instant']-160) % (1<<30),'I')
+        b = self.decode()['points'][1]
+        self.assertEqual((b['event_advance'],b['scheduled_ticks']),(32,2560))
+        self.assertEqual(b['delta']['advance_residual'],12)
+        for change in (dict(parent_sync=103),dict(end_us=200013),dict(header=2)):
+            saved = p.copy()
+            p.update(change)
+            a,b,c,d = self.decode()['points']
+            self.assertTrue(b['statistics_valid'])
+            self.assertIsNone(b['delta'])
+            self.assertTrue(c['delta'])
+            p.update(saved)
+        self.binding['instant'] += 1
+        self.assertTrue(all(p['counts'] is None for p in self.decode()['points']))
+
+    def test_clear_restarts_only_the_affected_interval(self):
+        for i in (2,3):
+            self.change(i,4,1455,'I')
+        a,b,c,d = self.decode()['points']
+        self.assertTrue(b['delta'])
+        self.assertIsNone(c['delta'])
+        self.assertEqual(c['delta_issue'],'changed statistics window')
+        self.assertEqual(c['counts']['clean_nonempty'],9)
+        self.assertEqual(d['delta']['clean_nonempty'],7)
+
+    def test_schedule_window_and_counter_discontinuities(self):
+        original = self.raw[:]
+        for off,value,fmt in ((0,1,'I'),(0,1<<30,'I'),(4,0,'I'),(4,1<<30,'I'),(4,1234,'I'),
+                              (8,22,'H'),(12,9,'H'),(28,0,'H'),(28,65535,'H'),(30,1,'B'),
+                              (10,15,'H'),(12,0,'H'),(14,4,'H'),(16,19,'H'),(18,29,'H')):
+            with self.subTest(offset=off,value=value):
+                self.raw[:] = original
+                self.change(2,off,value,fmt)
+                r = self.decode()
+                self.assertFalse(r['complete'])
+                self.assertIsNone(r['points'][2]['delta'])
+                self.assertEqual(r['points'][2]['event_advance'],20)
+                self.assertEqual(r['points'][2]['schedule_match'],off!=0)
+                self.assertTrue(r['points'][1]['delta'])
+        self.raw[:] = original
+        self.change(3,31,1,'B')  # Do not unwrap an ambiguous +426 decrease.
+        self.assertIsNone(self.decode()['points'][3]['delta'])
+        self.raw[:] = original
+        self.change(3,8,9)
+        self.change(3,28,300)
+        self.assertIsNone(self.decode()['points'][3]['delta'])
+
+    def test_clock_change_missing_publication_and_unknown_selection_do_not_erase_rx(self):
+        for offset,value,stable,match in ((4,0,None,None),(12,2,None,None),(8,0,None,None),
+                                          (8,33566,False,False)):
+            saved = self.raw[:]
+            struct.pack_into('<I',self.raw,80+offset,value)
+            r = self.decode()
+            self.assertFalse(r['complete'])
+            self.assertIs(r['publication_stable'],stable)
+            self.assertIs(r['publication_matches_selected'],match)
+            self.assertEqual(r['points'][2]['delta']['clean_nonempty'],9)
+            self.raw[:] = saved
+        self.assertFalse(self.decode(33566)['publication_matches_selected'])
+        for hz in (None,0,True,33184,34162):
+            self.assertIsNone(self.decode(hz)['publication_matches_selected'])
+        struct.pack_into('<I',self.raw,88,33566)
+        self.raw[240:] = bytes(80)
+        partial = self.decode()
+        self.assertIs(partial['publication_matches_selected'],False)
+        self.assertIs(partial['publication_stable'],False)
+        self.assertIsNone(partial['points'][3]['double_read_equal'])
 
 
 @unittest.skipUnless((ARTIFACTS/'hi3372-rx-reject-window-20261213/SHA256SUMS').is_file(),

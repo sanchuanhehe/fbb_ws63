@@ -13,6 +13,36 @@ import observe_309 as follower
 
 
 class HostCancellationWindow(unittest.TestCase):
+    def test_member_clock_requires_new_group_profile_and_original_iv_last_follower(self):
+        p=follower.member_clock_plan()
+        root=o.ARTIFACTS/o.MEMBER_CLOCK_TRIAL
+        image=o.MEMBER_CLOCK_SIGNED
+        pair=o.FANGGE_VENDOR_IV_LAST_PAIR
+        self.assertTrue(o.media_pair_matches(image,pair))
+        self.assertFalse(o.media_pair_matches(image,o.FANGGE_VENDOR_LINK_CHECK_PAIR))
+        self.assertEqual(o.MEMBER_CLOCK_RELEASE.predecessor,o.GROUP_INSTALL_RELEASE.full)
+        self.assertEqual(o.MEMBER_CLOCK_RELEASE.span,o.GROUP_INSTALL_RELEASE.span)
+        self.assertEqual(o.check_live_tcl(root/'observed-3372')['flags'],'member-clock-1')
+        o.check_install_pair(image,pair,p)
+        for wrong,candidate in ((o.GROUP_INSTALL_SIGNED,p),(image,follower.iv_last_plan())):
+            with self.assertRaises(ValueError):
+                o.check_install_pair(wrong,pair,candidate)
+        for k in p:
+            with self.subTest(field=k),self.assertRaises(ValueError):
+                o.check_install_pair(image,pair,{**p,k:0 if p[k] is None else None})
+        identity=dict(image=pair[0],package_sha256=pair[1],readback_sha256=o.IV_LAST_READBACK)
+        with patch.object(o,'check_member_clock_predecessor') as check, \
+             patch.object(o,'verified_announcer',return_value=identity):
+            o.check_refresh_deployment(root,p,identity,root/'flash3372',root)
+            check.assert_called_once_with()
+            for proof,dep in ((o.ARTIFACTS/o.GROUP_INSTALL_TRIAL/'flash3372',root),
+                              (root/'flash3372',o.ARTIFACTS/o.IV_LAST_TRIAL)):
+                with self.assertRaises(ValueError):
+                    o.check_refresh_deployment(root,p,identity,proof,dep)
+        for image in (o.MEMBER_CLOCK_SIGNED,o.GROUP_INSTALL_SIGNED):
+            with self.assertRaises(ValueError):
+                o.service_deployment(root,o.ARTIFACTS/o.GROUP_INSTALL_TRIAL/'flash3372',True,image)
+
     def test_retired_clock_is_opt_in_and_cannot_start_a_session(self):
         with patch.dict(o.os.environ,{'PEER_RETIRED_CLOCK':'1'}):
             env=o.debug_environment(Path('.'),'retired',o.GROUP_INSTALL_LAYOUT)
@@ -1278,7 +1308,7 @@ exit 2
                                             o.HOST_FAULT_LAYOUT:35,o.HOST_START_LAYOUT:35,
                                             o.HOST_HANDOFF_LAYOUT:36,o.HOST_LEAD_LAYOUT:38,
                                             o.HOST_DISPATCH_LAYOUT:39,o.HOST_CANCEL_LAYOUT:39,
-                                            o.GROUP_INSTALL_LAYOUT:40}.get(layout,17))
+                                            o.GROUP_INSTALL_LAYOUT:40,o.MEMBER_CLOCK_LAYOUT:42}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)

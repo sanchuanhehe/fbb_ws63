@@ -39,10 +39,14 @@ CANCEL = 'stock-native-media-host-cancel'
 CANCEL_SIGNED = '75a094b20e90df48d1933c166d14ba192cb5aaccb4962943eff7264508e4c9a3'
 GROUP = 'stock-native-media-group-install'
 GROUP_SIGNED = 'c74fb3a7fc508464521943919fb40d9a5f22709018e9ef093798882dff853658'
-SIGNED = {GROUP: GROUP_SIGNED, CANCEL: CANCEL_SIGNED, DISPATCH: DISPATCH_SIGNED, START: START_SIGNED, FAULT: FAULT_SIGNED, DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED,
+MEMBER_CLOCK = 'stock-native-media-member-clock'
+MEMBER_CLOCK_SIGNED = 'cf354c2c22e971785d23fc7bb031a7898f480c17532f0acd3ce003af9c2785a6'
+SIGNED = {MEMBER_CLOCK: MEMBER_CLOCK_SIGNED, GROUP: GROUP_SIGNED, CANCEL: CANCEL_SIGNED,
+          DISPATCH: DISPATCH_SIGNED, START: START_SIGNED, FAULT: FAULT_SIGNED, DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED,
           CLOCK: CLOCK_SIGNED, TAIL: TAIL_SIGNED, HANDOFF: HANDOFF_SIGNED, LEAD: LEAD_SIGNED}
 TXPD_STAGE = 'media-txpd-boot-trace'
 IMAGES = {
+    MEMBER_CLOCK: ('hi3372-member-clock-20261214/checked', 'bde36bb56bfade4e56d4b93d958d40144994491876e57f763487869022900486'),
     GROUP: ('hi3372-group-install-20261213/checked', '65272b29b05e5b116f2753a2d98c74c776f808a9cf8cb90bf7605c3d002bd909'),
     CANCEL: ('hi3372-terminal-host-cancel-20261213/shared', '57b6eba65f86a6313983c77bf7d274702d05a69c167899e070bc3a64a1e901c7'),
     DISPATCH: ('hi3372-icb-lifecycle-20261213/sdk', '2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b34bd70'),
@@ -87,6 +91,7 @@ RECORDS[LEAD] = RECORDS[HANDOFF] | {'rx-lead': 'rx_lead', 'media-loss-tail': 'me
 RECORDS[DISPATCH] = RECORDS[LEAD] | {'tx-dispatch': 'tx_dispatch'}
 RECORDS[CANCEL] = RECORDS[DISPATCH]
 RECORDS[GROUP] = RECORDS[CANCEL] | {'install-check':'install_check'}
+RECORDS[MEMBER_CLOCK] = RECORDS[GROUP] | {'member-rate':'member_rate', 'member-samples':'member_samples'}
 
 
 # Replace only the debug transport after the real trace procedures load.
@@ -445,7 +450,8 @@ class TxpdTrace(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('tclsh'), 'requires tclsh')
 class MediaLayout(unittest.TestCase):
-    def run_stage(self, layout, stage='retired', bad='', ap2=False, ok=True, digest=None, clock=False):
+    def run_stage(self, layout, stage='retired', bad='', ap2=False, ok=True, digest=None, clock=False,
+                  engine='tclsh'):
         stub = """
             proc init {} {puts init}
             proc hi3372_mcpu_status {} {return {authenticated 1 allrunning 1}}
@@ -472,10 +478,11 @@ class MediaLayout(unittest.TestCase):
             if {$::env(MOCK_RETIRED_CLOCK)} {set ::env(PEER_RETIRED_CLOCK) 1}
             if {[catch {source observe_3372.tcl} err]} {puts stderr $err; exit 1}
         """
-        proc = subprocess.run(['tclsh'], cwd=HERE, env=dict(os.environ, PEER_STAGE=stage,MOCK_RETIRED_CLOCK=str(int(clock)),
+        args = [engine,'-e',stub] if engine=='jimsh' else [engine]
+        proc = subprocess.run(args, cwd=HERE, env=dict(os.environ, PEER_STAGE=stage,MOCK_RETIRED_CLOCK=str(int(clock)),
                               PEER_LAYOUT=layout, BAD=bad, READOUT='.', PEER_BCPU_STATUS_WINDOW=str(int(ap2)),
                               PEER_SIGNED_SHA256=SIGNED.get(layout, '') if digest is None else digest),
-                              input=stub, capture_output=True, text=True, timeout=5)
+                              input=stub if engine=='tclsh' else '', capture_output=True, text=True, timeout=5)
         self.assertEqual(proc.returncode, 0 if ok else 1, proc.stderr)
         self.assertEqual('PEER_STAGE_OK='+stage in proc.stdout.splitlines(), ok)
         return proc.stdout.splitlines()
@@ -488,7 +495,7 @@ class MediaLayout(unittest.TestCase):
         self.assertEqual([line for line in lines if line not in ordinary], extra)
         self.assertLess(lines.index(extra[-1]),lines.index('release'))
         self.assertNotIn('reset run',lines)
-        for layout,stage in [(GROUP,'boot'),(CANCEL,'retired'),(LEAD,'retired')]:
+        for layout,stage in [(GROUP,'boot'),(CANCEL,'retired'),(LEAD,'retired'),(MEMBER_CLOCK,'retired')]:
             self.assertEqual(self.run_stage(layout,stage,clock=True,ok=False),[])
         for bad in ('acpu','bt','clock-shared-0.bin'):
             failed=self.run_stage(GROUP,bad=bad,clock=True,ok=False)
@@ -503,7 +510,7 @@ class MediaLayout(unittest.TestCase):
             self.assertEqual(self.run_stage(ICB, stage, ap2=probe, ok=False), [])
 
     def test_single_stop_guard_before_reset(self):
-        for layout in (START, DOWN, FAULT, HANDOFF, LEAD, DISPATCH, CANCEL, GROUP):
+        for layout in (START, DOWN, FAULT, HANDOFF, LEAD, DISPATCH, CANCEL, GROUP, MEMBER_CLOCK):
             self.assertEqual(self.run_stage(layout, SED_TRACE, ok=False), [])
         self.assertEqual(self.run_stage(DOWN, 'boot').count('reset run'), 1)
         for stage in ('boot', 'retired', TXPD_STAGE):
@@ -591,6 +598,43 @@ class MediaLayout(unittest.TestCase):
         self.assertEqual(self.run_stage(CANCEL, digest=GROUP_SIGNED, ok=False), [])
         self.assertEqual(self.run_stage(GROUP, digest=CANCEL_SIGNED, ok=False), [])
 
+    def test_member_clock_only_adds_two_retired_records(self):
+        from observe_3372 import records_for
+        self.check_normal_media(MEMBER_CLOCK)
+        self.assertFalse(any(line.startswith('read ') for line in self.run_stage(MEMBER_CLOCK,'boot')))
+        lines = self.run_stage(MEMBER_CLOCK)
+        reads = [line for line in lines if line.startswith('read ')]
+        self.assertEqual(len(reads), 2+42)
+        self.assertCountEqual([line.split()[1] for line in reads[2:]],
+                              [name+'.bin' for name,_ in records_for(MEMBER_CLOCK)])
+        self.assertIn('read media-methods.bin 0x600076c0 144', reads)
+        self.assertEqual(reads[-3:], ['read install-check.bin 0x6000ad00 256',
+                                     'read member-rate.bin 0x60008448 72',
+                                     'read member-samples.bin 0x6000f020 320'])
+        self.assertLess(lines.index(reads[-1]), lines.index('release'))
+        for bad in ('member-rate.bin', 'member-samples.bin'):
+            failed = self.run_stage(MEMBER_CLOCK,bad=bad,ok=False)
+            self.assertEqual((failed.count('halt'),failed.count('release')), (1,1))
+            self.assertNotIn('reset run',failed)
+            self.assertNotIn(reads[-1],failed)
+
+    def test_member_clock_digest_cannot_select_old_layout_or_live_map(self):
+        for stage in ('boot','retired'):
+            for layout in IMAGES.keys() - {MEMBER_CLOCK}:
+                self.assertEqual(self.run_stage(layout,stage,digest=MEMBER_CLOCK_SIGNED,ok=False), [])
+            with unittest.mock.patch.dict(os.environ, PEER_LIVE_MAP='8'):
+                self.assertEqual(self.run_stage(MEMBER_CLOCK,stage,ok=False), [])
+
+    @unittest.skipUnless(shutil.which('jimsh'), 'requires Jim Tcl')
+    def test_member_clock_jim_stage_and_digest_gates(self):
+        for stage in ('boot','retired'):
+            lines = self.run_stage(MEMBER_CLOCK,stage,engine='jimsh')
+            self.assertEqual([line for line in lines if line],self.run_stage(MEMBER_CLOCK,stage))
+            for layout,digest in ((GROUP,MEMBER_CLOCK_SIGNED),(MEMBER_CLOCK,GROUP_SIGNED)):
+                failed = self.run_stage(layout,stage,digest=digest,ok=False,engine='jimsh')
+                # jimsh -e may echo the exit status. No mock command may run.
+                self.assertTrue(all(line in ('','1') for line in failed))
+
     def test_cancel_has_its_own_image_and_post_run_layout(self):
         self.check_normal_media(CANCEL)
         self.assertIn('read tx-dispatch.bin 0x60008a60 216', self.run_stage(CANCEL))
@@ -598,7 +642,7 @@ class MediaLayout(unittest.TestCase):
         self.assertEqual(self.run_stage(CANCEL, digest=DISPATCH_SIGNED, ok=False), [])
 
     def test_identity_failure_releases_before_layout_reads(self):
-        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT, START, HANDOFF, LEAD, DISPATCH, CANCEL, GROUP):
+        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT, START, HANDOFF, LEAD, DISPATCH, CANCEL, GROUP, MEMBER_CLOCK):
             for name, count in [('acpu', 1), ('bt', 2)]:
                 lines = self.run_stage(layout, bad=name, ok=False)
                 self.assertEqual(lines.count('release'), 1)

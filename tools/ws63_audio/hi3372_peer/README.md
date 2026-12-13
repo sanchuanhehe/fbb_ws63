@@ -2433,3 +2433,27 @@ python3 "$h/build.py" ../hi3372/headset artifacts/ws63-audio/peer-clock-rebuild 
 `hi3372_member_rate`（72 B）及 `hi3372_member_samples`（4 × 80 B），
 分别保留准备时两次发布值、tick 及选择结果，和成员原始计数双读。
 成员窗口变化、身份或双读不一致时不得从相邻计数反推逐包命运。
+
+#### MEMBER_CLOCK 部署和取证范围
+
+仅允许新 G 固件配已安装的 IV_LAST T。主机端的 `observe_309.member_clock_plan()`
+固定一轮 30 秒观测、每方向名义 300 帧、无重试、无 IQ。准备阶段使用既有
+`loader_download.py prepare` 生成安装与恢复包。完整前像取自 GROUP_INSTALL。
+两包均为 295 个扇区，范围没有变化，离线 expected-extension.bin 为空。P2
+实装仍须在写前独立读取最后 4096 B、复读全部 1208320 B 并匹配前像，
+写后全量回读。旧签名、旧成员和旧回执不能充当新窗口结果。
+
+在仓库根执行以下离线检查，不连接设备。依赖 Python 3、tclsh、匹配的
+SDK、已封存 ELF/map、部署与退场记录。归档中的一次性现场脚本不作回归执行。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+python3 -B artifacts/ws63-audio/hi3372-member-clock-preflight-20261214/verify.py
+python3 -B -m unittest test_loader_download test_observe_309 test_observe_3372 test_media_layout test_media_evidence
+```
+
+硬件阶段会经 HSLink 复位方格并由 P2 烧录应用，309 仅 AP1 读回及正常启动。
+两端退场后按本次签名、42 项对象、启动边界和同代成员复核。计数只覆盖
+有效观察点之间的区间。统计窗变化或双读不一致不拼接。成员分类中的合格非空
+只指原厂长度判断，错误分支没有相应长度证据。不能等同于 0xA4、正式
+回调、播放、MIC 验收或 RF 观测。

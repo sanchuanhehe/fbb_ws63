@@ -337,6 +337,13 @@
     "signed_sha256": "c74fb3a7fc508464521943919fb40d9a5f22709018e9ef093798882dff853658",
     "installed_window_sha256": "a8ac941302d028a78eda75cee80a24e8f1c37c3d5e34ac7491e95162952156f3"
   },
+  "stock-native-media-member-clock-309": {
+    "predecessor": "stock-native-media-group-install-309",
+    "predecessor_window_sha256": "a8ac941302d028a78eda75cee80a24e8f1c37c3d5e34ac7491e95162952156f3",
+    "signed_bytes": 1206192,
+    "signed_sha256": "cf354c2c22e971785d23fc7bb031a7898f480c17532f0acd3ce003af9c2785a6",
+    "installed_window_sha256": "55012035e0cb4f1ed10738e5822aac8d55fda1767f70775086c038fe2f71482d"
+  },
   "stock-local-update-309": {
     "predecessor": "native-incoming-label-response-309",
     "predecessor_window_sha256": "198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0",

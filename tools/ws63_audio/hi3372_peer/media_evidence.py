@@ -18,7 +18,7 @@ from tx_handoff import decode_dispatch, decode_handoff, source_tail
 from media_txpd import bind_map, read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
                           HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED,
-                          check_install_pair, check_refresh_receipt, read_objects,
+                          MEMBER_CLOCK_SIGNED, check_install_pair, check_refresh_receipt, read_objects,
                           native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -1238,12 +1238,170 @@ def group_install_points(raw,binding,lead,fg,sync):
                 scope='Installed fields only. No proof of engine inputs, RF identity or application delivery.')
 
 
+def member_rate(raw,binding,clock):
+    """Reconstruct the selected rate with the two original tick samples. No cross-clock subtraction."""
+    if len(raw)!=72:
+        raise ValueError('member rate extent')
+    if not any(raw):
+        return dict(complete=False,selected_hz=None,reason='no arm receipt')
+    magic,version,length=struct.unpack_from('<3I',raw)
+    if (magic,version,length)!=(0x314b434d,1,72):
+        raise ValueError('member rate version')
+    r=fields(raw,12,'generation conn local_hz selected_hz reason')
+    r.update(fields(raw,56,'tick check','Q'))
+    a,b=(fields(raw,i,'magic hz finished') for i in (32,44))
+    hz,first,last=a['hz'],r['tick'],r['check']
+    reason=next((i for i,ok in enumerate((
+        a['magic']==b['magic']==0xdeaddead, a['finished']==b['finished']==1,
+        0<hz==b['hz'], 33185<=hz<=34161, 0<first<=last and last*1000000 < 1<<64),1)
+        if not ok),0)
+    same=(r['generation']==binding.get('g_generation') and r['generation']>0
+          and r['conn']==binding.get('g_connection'))
+    if not same or r['reason']!=reason or r['selected_hz']!=(0 if reason else hz):
+        raise ValueError('unbound or contradictory member rate receipt')
+    r.update(before=a,after=b,bracket_ticks=(last-first if last>=first else None),
+             complete=bool(not reason and clock and clock['consistent'] and
+                           clock['generation']==r['generation'] and clock['hz']==hz and
+                           systick_origin(clock['armed_us'],hz)==first),
+             scope='SDK publication and selected local time scale only, no oscillator or peer calibration')
+    return r
+
+
+def member_counter_samples(raw, group, binding, selected_hz):
+    """Decode the companion to group_install_points from the same guarded boot.
+
+    The existing install record supplies identity and the owner/event brackets.
+    The companion has no independent generation tag. Keep all four raw slots,
+    even on early exit, and never bridge a missing or inconsistent point.
+    """
+    from syncword_reference import encode
+    head, counters = struct.Struct('<4I'), struct.Struct('<2I11H2B')
+    stride = head.size + 2*counters.size
+    if len(raw) != 4*stride:
+        raise ValueError('wrong member samples extent')
+    owner = dict(g_connection=1, g_local_group=0, g_handle=0xa2, external_set=8, label=0, member_slot=0)
+    instant, pid = binding.get('instant'), binding.get('pid')
+    mask = (1 << 30)-1
+    if (any(type(binding.get(k)) is not int or binding[k] != v for k,v in owner.items()) or
+            type(binding.get('g_generation')) is not int or not 0 < binding['g_generation'] < 1 << 32 or
+            type(instant) is not int or not 0 <= instant <= mask or
+            not isinstance(pid, str) or not re.fullmatch('[0-9a-fA-F]{6}', pid) or len(group['points']) > 4):
+        raise ValueError('unbound member samples')
+    sync = encode(int(pid,16), 0)
+    # Frozen arm guard in peer_source_identity.c, not a general clock specification.
+    selected_valid = type(selected_hz) is int and 33185 <= selected_hz <= 34161
+    rx = ('clean_nonempty','bit0','bit5','other','clean')
+    events = ('starts','code9','code67','removed','code8')
+    names = ('scheduled','window') + rx + events + ('last_nonzero','route','insert_failed')
+
+    def read(off):
+        return dict(zip(names, counters.unpack_from(raw, off), strict=True))
+
+    def subsets(c):
+        return c['clean_nonempty'] <= c['clean'] and c['bit5'] <= c['other']
+
+    def classify(c):
+        # +152 is included in +160, and +156 in +158. Neither error
+        # branch calls the ROM length getter. Zero means zero returned.
+        rejected = c['bit0'] + c['other']
+        return dict(clean_nonempty=c['clean_nonempty'], clean_empty=c['clean']-c['clean_nonempty'],
+                    rejected=rejected, classified=c['clean']+rejected)
+
+    def stats_issue(bound, first, last, schedule):
+        if not bound:
+            return 'unbound point'
+        if first != last:
+            return 'different member reads'
+        if not schedule:
+            return 'schedule mismatch'
+        if not 0 < first['window'] <= mask:
+            return 'missing or invalid statistics window'
+        if first['route'] not in (0,1,2,3,254):
+            return 'unknown route'
+        # Protected ROM result is u16(raw13 - 4) for raw13 != 0.
+        if (not subsets(first) or bool(first['clean_nonempty']) != bool(first['last_nonzero'])
+                or first['last_nonzero'] > 0x1fff-4):
+            return 'inconsistent counters or length'
+        return None
+
+    def interval(a, b, p, q):
+        if not (a['bound'] and b['bound']):
+            return 'unbound point'
+        advance = (b['event'] - a['event']) % (1 << 32)
+        if (p['end_us'] > q['begin_us'] or p['parent_sync'] != q['parent_sync'] or
+                not 0 < advance*80 < 1 << 29):
+            return 'crossed or ambiguous interval'
+        x, y = a['last'], b['first']
+        b['event_advance'] = advance
+        if x['scheduled'] <= mask and y['scheduled'] <= mask:
+            b['scheduled_ticks'] = (y['scheduled'] - x['scheduled']) & mask
+        if not (a['schedule_match'] and b['schedule_match'] and b['scheduled_ticks'] == 80*advance):
+            return 'schedule mismatch'
+        if not (a['statistics_valid'] and b['statistics_valid']):
+            return 'unusable statistics'
+        if x['window'] != y['window']:
+            return 'changed statistics window'
+        if x['route'] != y['route'] or p['header'] != q['header']:
+            return 'changed route or header'
+        d = {k:y[k]-x[k] for k in rx + events + ('insert_failed',)}
+        if (min(d.values()) < 0 or not subsets(d) or
+                (not d['clean_nonempty'] and x['last_nonzero'] != y['last_nonzero'])):
+            return 'counter discontinuity'
+        # Single-slot diagnostic only. Starts precede guards. +426 can
+        # wrap and includes the terminal failed insertion on exhaustion.
+        residual = advance - sum(d[k] for k in events[1:]) - d['insert_failed']
+        b['delta'] = dict(d, **classify(d), advance_residual=residual)
+        return None
+
+    points = []
+    samples = group['points'] + [{} for _ in range(4-len(group['points']))]
+    for i,p in enumerate(samples):
+        off = i*stride
+        event, magic, hz, finished = head.unpack_from(raw, off)
+        first = read(off+head.size)
+        last = read(off+head.size+counters.size)
+        present = any(raw[off:off+stride])
+        bound = (present and p.get('valid') is True and p['point'] == i and
+                 p['accepted'] == (0,0,1,32)[i] and p['event'] == event and p['child_sync'] == sync)
+        expected = (instant + 80*event) & mask
+        schedule = first['scheduled'] == last['scheduled'] == expected if bound else None
+        published = bound and magic == 0xdeaddead and finished == 1 and hz != 0
+        publication = dict(magic=magic, hz=hz, finished=finished, valid=published,
+                           matches_selected=hz == selected_hz if published and selected_valid else None)
+        # +148 changes before the periodic clear. Neither a matching reference
+        # nor two identical reads prove a single atomic Controller update.
+        issue = stats_issue(bound, first, last, schedule)
+        item = dict(point=i, event=event, present=present, bound=bound, publication=publication,
+                    first=first, last=last, double_read_equal=first == last if present else None,
+                    expected_schedule=expected if bound else None, schedule_match=schedule,
+                    statistics_valid=issue is None, statistics_issue=issue, counts=classify(first) if not issue else None,
+                    event_advance=None, scheduled_ticks=None, delta=None, delta_issue='no previous sample')
+        if i:
+            item['delta_issue'] = interval(points[-1], item, samples[i-1], p)
+        points.append(item)
+    # A known disagreement remains evidence even if another slot is missing.
+    pubs = [p['publication'] for p in points if p['publication']['valid']]
+    stable = False if len({r['hz'] for r in pubs}) > 1 else (True if len(pubs) == 4 else None)
+    match = None
+    if selected_valid:
+        if any(not r['matches_selected'] for r in pubs):
+            match = False
+        elif len(pubs) == 4:
+            match = True
+    return dict(points=points, selected_hz=selected_hz, selected_valid=selected_valid, publication_stable=stable,
+                publication_matches_selected=match,
+                complete=bool(group['complete'] and match and all(p['delta'] is not None for p in points[1:])),
+                scope='G member statistics only. Clean lengths use the ROM return. Error lengths, actual '
+                      'event execution, physical clock frequency and Host delivery remain unknown.')
+
+
 HOST_CANCEL_SEAL = '904b6ae07e95d693983b5612f782a29b10ca8872324a9083e7b9abc7ae30a58d'
 
 
 GROUP_INSTALL_SEAL = 'cce0007bd3bb43c0d7c4b61040d2619468e2fdaa83f32bca9d2c2dc8a63823e2'
 LINK_CHECK_SEAL = '6ce1274fe0c24f4d4de577cb7e3af76faa2cd37802dbd8c3075a73d5f876d878'
 IV_LAST_SEAL = '63dfee463eb5a3f7aa4bf296451d5af985d16635979bad95e27baef710fac35e'
+MEMBER_CLOCK_SEAL = None  # Receipt is unavailable until the single window has retired.
 
 
 def cancel_inputs(root, g, t, uart, read):
@@ -1253,13 +1411,17 @@ def cancel_inputs(root, g, t, uart, read):
     from iob_control_evidence import require, sha
     iv_last = root == peer.ARTIFACTS/peer.IV_LAST_TRIAL
     links = iv_last or root == peer.ARTIFACTS/peer.LINK_CHECK_TRIAL
-    check = links or root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
+    measured = root == peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL
+    check = measured or links or root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
     installation = peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL if links else root
     if check:
         seal, release_id = GROUP_INSTALL_SEAL, peer.GROUP_INSTALL_RELEASE
         folder_name, flag, objects = 'hi3372-group-install-20261213/checked', 'group-install-1', 40
         if links:
             seal = IV_LAST_SEAL if iv_last else LINK_CHECK_SEAL
+        if measured:
+            seal, release_id = MEMBER_CLOCK_SEAL, peer.MEMBER_CLOCK_RELEASE
+            folder_name, flag, objects = 'hi3372-member-clock-20261214/checked', 'member-clock-1', 42
     else:
         require(root == peer.ARTIFACTS/HOST_CANCEL_TRIAL, 'unknown cancellation trial')
         seal, release_id = HOST_CANCEL_SEAL, peer.HOST_CANCEL_RELEASE
@@ -1307,7 +1469,7 @@ def cancel_inputs(root, g, t, uart, read):
         require(control['protected'], 'unverified parent protection')
         extra['group_install'] = group_install_points(read('install-check'),report['binding'],
                                                        rx_lead(read('rx-lead'),endpoint),endpoint,sync)
-        if links:
+        if links or measured:
             from iob_control_evidence import link_setup_observation
             extra['link_setup'] = link_setup_observation(active,report['binding'],radio_plan,sync,extra['group_install'])
     return dict(**extra,window=root.name,manifest=seal,controller=control['controller'],
@@ -1405,7 +1567,8 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
         credits = media_completions(read('media-completions'),paths,fg)
         checks['member_credit'] = bool(credits and credits['balanced'])
         extra['media_completions'] = credits
-        if signed in (HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED):
+        if signed in (HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED,
+                      GROUP_INSTALL_SIGNED, MEMBER_CLOCK_SIGNED):
             handoff = decode_handoff(read('tx-handoff'), paths, fg, credits)
             extra['tx_handoff'] = handoff
             checks['tx_handoff'] = bool(handoff and handoff['complete'])
@@ -1413,20 +1576,21 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
             # Supplemental evidence only. The original live credit verdict stands.
             extra['credit_tail'] = member_tail(read('media-credit-tail'), credits,
                                                native_member_record(read('native-member')))
-        if signed in (HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED):
+        if signed in (HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED, MEMBER_CLOCK_SIGNED):
             dispatch = decode_dispatch(read('tx-dispatch'), handoff)
             extra['tx_dispatch'] = dispatch
             checks['dispatch_observed'] = bool(dispatch and dispatch['comparable'] and not any(
                 dispatch[key] for key in ('sdk_before_host', 'host_before_hci', 'hci_without_return',
                                            'returned_without_a4')))
-        if signed in (HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED):
+        if signed in (HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED,
+                      GROUP_INSTALL_SIGNED, MEMBER_CLOCK_SIGNED):
             extra['rx_lead'] = rx_lead(read('rx-lead'), fg)
             checks['source_order'] = bool(checks['same_member'] and checks['start_reply'] and
                                           checks['reverse_start'] and extra['rx_lead']['complete'])
             extra['loss_tail'] = loss_tail(read('media-loss-tail'), credits, extra['credit_tail'], fg)
-    if signed in (HOST_CANCEL_SIGNED,GROUP_INSTALL_SIGNED):
+    if signed in (HOST_CANCEL_SIGNED,GROUP_INSTALL_SIGNED,MEMBER_CLOCK_SIGNED):
         extra.update(cancel_inputs(root,g,t,uart,read))
-        if signed == GROUP_INSTALL_SIGNED:
+        if signed in (GROUP_INSTALL_SIGNED,MEMBER_CLOCK_SIGNED):
             checks['installation_observed'] = extra['group_install']['complete']
             if 'link_setup' in extra:
                 checks['paired_observation'] = extra['link_setup']['t_matches_at_samples']
@@ -1440,6 +1604,13 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
         clock = media_clock(read('media-clock'),rev,trace)
         checks['media_clock'] = bool(clock and clock['consistent'])
         extra['media_clock'] = clock
+        if signed == MEMBER_CLOCK_SIGNED:
+            rate=member_rate(read('member-rate'),extra['binding'],clock)
+            counters=member_counter_samples(read('member-samples'),extra['group_install'],
+                                            extra['binding'],rate['selected_hz'])
+            extra.update(member_rate=rate,member_counters=counters)
+            checks['member_rate_observed']=rate['complete']
+            checks['member_counters_observed']=counters['complete']
     if source_tail_elf is not None:
         extra['source_tail'] = source_tail(fg, extra['tx_handoff'], extra['boundary'], extra['media_clock'])
     if source_slots_elf is not None:

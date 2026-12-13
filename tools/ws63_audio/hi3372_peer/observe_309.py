@@ -111,7 +111,16 @@ IV_LAST_TRIAL = "hi3372-iv-last-window-20261214"
 IV_LAST_ELF = "1745a8d051d208ec005a4a070cec2d3c115158abf503b281053434b52694cf79"
 IV_LAST_REVISION = "488bf3b1dcfa8dbc790cf2906c03f36008a8a43e"
 IV_LAST_READBACK = "a0ead0adf5626f499766b57ba4be45d7733800e92d2ca3d7de021f3d8dda7131"
+IV_LAST_FLASH = "1ede29061974800afb58adc157f761859bd93171a5b66d2ddadfd14202802a80"
+IV_LAST_AP1_RECEIPT = "5492dde58f1fdbdf905b72d29240e190ea186c0c2ef59c8f0441b48c5fa1b7b6"
+IV_LAST_309_RECEIPT = "1b9686f04ba55da4df28b1484d074e5fbaec4344c29cfc3b00659cf886d717e4"
 LINK_WINDOWS = (LINK_CHECK_TRIAL, IV_LAST_TRIAL)
+# This window replaces G only. T retains the installed IV_LAST application.
+MEMBER_CLOCK_TRIAL = "hi3372-member-clock-window-20261214"
+MEMBER_CLOCK_SIGNED = "cf354c2c22e971785d23fc7bb031a7898f480c17532f0acd3ce003af9c2785a6"
+MEMBER_CLOCK_ELF = "bde36bb56bfade4e56d4b93d958d40144994491876e57f763487869022900486"
+MEMBER_CLOCK_REVISION = "a91d7fbf54391f5fa4907974363c65ee618b53db"
+MEMBER_CLOCK_AFTER = "55012035e0cb4f1ed10738e5822aac8d55fda1767f70775086c038fe2f71482d"
 HOST_DISPATCH_SIGNED = "87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980"
 HOST_DISPATCH_ELF = "2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b34bd70"
 HOST_DISPATCH_REVISION = "3442e098391d7117e00bff3ae38e352a1309f402"
@@ -145,6 +154,9 @@ def capture_policy(pair):
 
 
 def _reuse(trial):
+    if trial.name == MEMBER_CLOCK_TRIAL:
+        return (IV_LAST_TRIAL, IV_LAST_FLASH, FANGGE_VENDOR_IV_LAST_PAIR,
+                IV_LAST_READBACK, "MEMBER_CLOCK_AP1")
     reused = {REJECT_TRIAL: "RX_REJECT_AP1", HOST_CANCEL_TRIAL: "HOST_CANCEL_AP1",
               GROUP_INSTALL_TRIAL: "GROUP_INSTALL_AP1"}
     if trial.name in reused:
@@ -404,6 +416,14 @@ def _check_stamp_plan(plan, window):
         raise ValueError("invalid RX stamp deployment plan")
 
 
+def _readback_end(origin):
+    if origin in LINK_WINDOWS:
+        return LINK_CHECK_END
+    if origin in (MAP_INGRESS_TRIAL, *TX_PD_BUILDS):
+        return TX_PD_END
+    return 0x3c3000
+
+
 def _verify_ap1_log(directory, marker=None, log_digest=None):
     """Match the command and running-state boundaries to this full 309 XIP dump."""
     command = (directory / "readback.cfg").read_text().splitlines()
@@ -426,11 +446,7 @@ def _verify_ap1_log(directory, marker=None, log_digest=None):
     # Its own plan marker and output path must still be unique to this read.
     reuse = _reuse(directory.parent)
     origin = reuse[0] if reuse else directory.parent.name
-    size = 0x193000
-    if directory.parent.parent == root and origin in (MAP_INGRESS_TRIAL, *TX_PD_BUILDS):
-        size = TX_PD_END - 0x230000
-    if directory.parent.parent == root and origin in LINK_WINDOWS:
-        size = LINK_CHECK_END - 0x230000
+    size = _readback_end(origin) - 0x230000 if directory.parent.parent == root else 0x193000
     dump = f"ws63_ap1_dump {{{directory/'application.bin'}}} 0x230000 {size:#x}"
     if (events != expected or f"adapter serial {SERIAL}" not in command or "set WS63_FLASH 0" not in command
             or [line for line in command if line.startswith("ws63_ap1_dump ")] != [dump]):
@@ -686,6 +702,30 @@ def check_iv_last_preimage(trial):
     return _stamp_install(trial, FANGGE_VENDOR_IV_LAST_PAIR)
 
 
+def member_clock_plan():
+    """Keep the IV_LAST T intact. Change only G's clock selection at media arm."""
+    plan = iv_last_plan()
+    pins = ((MEMBER_CLOCK_SIGNED, plan["signed"]), (MEMBER_CLOCK_ELF, plan["elf"]),
+            (MEMBER_CLOCK_REVISION, plan["g_source_revision"]), (MEMBER_CLOCK_AFTER, plan["fangge_after"]))
+    if any(not isinstance(new, str) or len(new) != len(old) or not re.fullmatch("[0-9a-f]+", new)
+           or new == old for new, old in pins):
+        raise ValueError("missing or invalid member clock G release identity")
+    del plan["restore_309"], plan["hi3372_reused"]
+    trial = MEMBER_CLOCK_TRIAL
+    return dict(plan, ws63_trial=trial, ws63_deployment=trial, hi3372_trial=trial,
+                ws63_reused=True, original_309_deployment=IV_LAST_TRIAL, prior_window=IV_LAST_TRIAL,
+                signed=MEMBER_CLOCK_SIGNED, elf=MEMBER_CLOCK_ELF, g_source_revision=MEMBER_CLOCK_REVISION,
+                member_clock_version=1, media_rate_source="sdk-shared-at-arm",
+                flash_range=group_install_plan()["flash_range"], flash_backup_sha=plan["fangge_after"],
+                fangge_after=MEMBER_CLOCK_AFTER,
+                fangge_flash=str(ROOT/"artifacts/ws63-audio"/trial/"verified-pack/manifest.json"))
+
+
+def check_member_clock_plan(plan):
+    if json.dumps(plan, sort_keys=True) != json.dumps(member_clock_plan(), sort_keys=True):
+        raise ValueError("different member clock observation window")
+
+
 def _deployment(trial):
     """Verify the installed image, binding any fresh AP1 read to its own plan."""
     reuse = _reuse(trial)
@@ -705,10 +745,12 @@ def _deployment(trial):
     expected = dict(original_309_deployment=origin, ws63_deployment=trial.name,
                     ws63_trial=trial.name, rounds=1, retry=0, ws63_signed=pair[0],
                     ws63_package=pair[1], readback_309_expected=image_digest)
-    if trial.name in (GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL):
-        (check_group_install_plan if trial.name == GROUP_INSTALL_TRIAL else check_host_cancel_plan)(plan)
+    g_installs = {MEMBER_CLOCK_TRIAL: check_member_clock_plan, GROUP_INSTALL_TRIAL: check_group_install_plan,
+                  HOST_CANCEL_TRIAL: check_host_cancel_plan}
+    if trial.name in g_installs:
+        g_installs[trial.name](plan)
         if any((trial/name).exists() for name in ("preimage309", "passive-transition", "live-map-go")):
-            raise ValueError("Host cancellation requires the installed 309 and no sidecar")
+            raise ValueError("G replacement requires the installed 309 and no sidecar")
     elif trial.name == REJECT_TRIAL:
         check_reject_plan(plan)
         if any((trial/name).exists() for name in ("flash3372","verified-pack","first-boot","preimage309",
@@ -751,13 +793,20 @@ def _deployment(trial):
         raise ValueError("unexpected follower diagnostic in legacy read-only window")
     if any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items()):
         raise ValueError("unbound read-only plan")
-    original = root / origin
+    flash = _verified_installation(root / origin, flash_digest, pair, image_digest)
+    return flash, hashlib.sha256(raw).hexdigest()
+
+
+def _verified_installation(original, flash_digest, pair, image_digest):
+    """Check the original deployment and retirement before a separate AP1 read."""
+    origin = original.name
     metadata = (original / "flash309/metadata.json").read_bytes()
     if hashlib.sha256(metadata).hexdigest() != flash_digest:
         raise ValueError("changed installation receipt")
     flash = json.loads(metadata)
-    if origin in TX_PD_BUILDS:
+    if origin in (*TX_PD_BUILDS, IV_LAST_TRIAL):
         ap1, retired = {
+            IV_LAST_TRIAL:(IV_LAST_AP1_RECEIPT, IV_LAST_309_RECEIPT),
             B2_MAP_TRIAL:(B2_MAP_AP1_RECEIPT, B2_MAP_309_RECEIPT),
             TX_PD_TRIAL:(TX_PD_AP1_RECEIPT, TX_PD_309_RECEIPT),
             INSTALL_CHECK_TRIAL:("3ce633d2888eb24ebf278d90ff1bc67a888b896760ca9fceac42e6a49ebd92e2",
@@ -777,11 +826,11 @@ def _deployment(trial):
     # Revalidate the plan-bound original AP1 log, XIP and before-image
     # before issuing a distinct read-only marker for this diagnostic.
     identity = verified_announcer(original) if origin in _stamp_builds() else _verified_image(original, flash)
-    end = 0x3c4000 if origin in (MAP_INGRESS_TRIAL, *TX_PD_BUILDS) else 0x3c3000
+    end = _readback_end(origin)
     if ((identity["image"], identity["package_sha256"]) != pair or
             identity["verified_scope"] != [0x230000, end] or identity["readback_sha256"] != image_digest):
         raise ValueError("unverified original 309 image")
-    return flash, hashlib.sha256(raw).hexdigest()
+    return flash
 
 
 def _verified_image(trial, flash):
@@ -840,7 +889,7 @@ def readback_announcer(trial, build, output):
                   **dict.fromkeys(B2_MAP_WINDOWS, B2_MAP_ELF), INSTALL_CHECK_TRIAL: INSTALL_CHECK_ELF,
                   REJECT_TRIAL: INSTALL_CHECK_ELF, HOST_CANCEL_TRIAL: INSTALL_CHECK_ELF,
                   GROUP_INSTALL_TRIAL: INSTALL_CHECK_ELF, LINK_CHECK_TRIAL: LINK_CHECK_ELF,
-                  IV_LAST_TRIAL: IV_LAST_ELF}.get(trial.name)
+                  IV_LAST_TRIAL: IV_LAST_ELF, MEMBER_CLOCK_TRIAL: IV_LAST_ELF}.get(trial.name)
     if pinned_elf and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != pinned_elf:
         raise ValueError("wrong pinned linked image")
     identity = peer_announcer_metadata(image, package)
@@ -898,15 +947,20 @@ def label_status_boundaries(data, offset):
 
 def require_peer_gate(trial):
     """Require the current Tcl pre-init result before touching 309, not just an open P2."""
+    plan = (trial/"plan.json").read_bytes()
+    if trial.name == MEMBER_CLOCK_TRIAL:
+        check_member_clock_plan(json.loads(plan))
     g = trial / "observed-3372"
     armed = int((g/"armed").read_text())
     gate = json.loads((g/"tcl-preflight.json").read_bytes())
     flags = {**dict.fromkeys(LINK_WINDOWS, "group-install-1"), GROUP_INSTALL_TRIAL: "group-install-1",
+             MEMBER_CLOCK_TRIAL: "member-clock-1",
              HOST_CANCEL_TRIAL: "host-cancel-1", REJECT_TRIAL: "rx-reject-1",
              TX_WIRE_TRIAL: "4 1 1 1", B2_MAP_TRIAL: "5 1 1 1", RX_LEAD_TRIAL: "6 1 1 1",
              TX_DISPATCH_TRIAL: "7 1 1 1", **dict.fromkeys(HISTORY_WINDOWS, "8 1 1 1")}
     tcl = "rx_reject.tcl" if trial.name == REJECT_TRIAL else "observe_3372.tcl"
-    expected = (GROUP_INSTALL_SIGNED if trial.name in (GROUP_INSTALL_TRIAL, *LINK_WINDOWS) else
+    expected = (MEMBER_CLOCK_SIGNED if trial.name == MEMBER_CLOCK_TRIAL else
+                GROUP_INSTALL_SIGNED if trial.name in (GROUP_INSTALL_TRIAL, *LINK_WINDOWS) else
                 HOST_CANCEL_SIGNED if trial.name == HOST_CANCEL_TRIAL else
                 HOST_DISPATCH_SIGNED if trial.name == REJECT_TRIAL else
                 LEAD_IMAGES[trial.name][0] if trial.name in LEAD_IMAGES else HOST_HANDOFF_SIGNED)
@@ -916,7 +970,7 @@ def require_peer_gate(trial):
             or gate.get("window") != trial.name or gate.get("flags") != flags[trial.name]
             or gate.get("signed") != expected
             or gate.get("armed_ns") != armed or gate.get("stage") != "before-init"
-            or gate.get("plan_sha256") != hashlib.sha256((trial/"plan.json").read_bytes()).hexdigest()
+            or gate.get("plan_sha256") != hashlib.sha256(plan).hexdigest()
             or gate.get("tcl_sha256") != hashlib.sha256(Path(__file__).with_name(tcl).read_bytes()).hexdigest()):
         raise ValueError("missing or stale FangGe pre-init proof")
 
@@ -925,10 +979,11 @@ def capture(trial, output, label_status_parent_window=False):
     if trial.name == TX_WIRE_TRIAL:
         from passive_transition import require_armed
         require_armed(trial)
-    if trial.name in (*LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL, REJECT_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
+    if trial.name in (MEMBER_CLOCK_TRIAL, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
+                      REJECT_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
         require_peer_gate(trial)
-    if (trial.name in (*LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL, REJECT_TRIAL, MAP_INGRESS_TRIAL,
-                       MEMBER_RX_TRIAL, *TX_PD_WINDOWS)
+    if (trial.name in (MEMBER_CLOCK_TRIAL, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
+                       REJECT_TRIAL, MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL, *TX_PD_WINDOWS)
             and (not label_status_parent_window or output != trial / "observe")):
         raise ValueError("map ingress requires its own live parent boundary capture")
     verified = verified_announcer(trial)

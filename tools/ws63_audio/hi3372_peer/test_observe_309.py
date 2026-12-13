@@ -661,6 +661,114 @@ class SedReadback(unittest.TestCase):
         self.proc.assert_not_called()
 
 
+class MemberClock(unittest.TestCase):
+    def setUp(self):
+        pins = patch.multiple(observer, MEMBER_CLOCK_SIGNED="a"*64, MEMBER_CLOCK_ELF="b"*64,
+                              MEMBER_CLOCK_REVISION="c"*40, MEMBER_CLOCK_AFTER="d"*64)
+        pins.start()
+        self.addCleanup(pins.stop)
+
+    def test_unpinned_or_previous_g_cannot_arm(self):
+        current = observer.member_clock_plan()
+        old = observer.group_install_plan()
+        for field, prior in (("MEMBER_CLOCK_SIGNED", old["signed"]), ("MEMBER_CLOCK_ELF", old["elf"]),
+                             ("MEMBER_CLOCK_REVISION", old["g_source_revision"]),
+                             ("MEMBER_CLOCK_AFTER", old["fangge_after"])):
+            for bad in (None, "", "z"*len(prior), prior):
+                with self.subTest(field=field, bad=bad), patch.object(observer, field, bad):
+                    with self.assertRaisesRegex(ValueError, "release identity"):
+                        observer.check_member_clock_plan(current)
+
+    def test_exact_one_shot_plan_inherits_iv_last_media_and_group_install_range(self):
+        plan = observer.member_clock_plan()
+        prior = observer.iv_last_plan()
+        observer.check_member_clock_plan(plan)
+        observer.check_iv_last_plan(prior)
+        self.assertNotIn(observer.MEMBER_CLOCK_TRIAL, observer.LINK_WINDOWS)
+        self.assertNotIn(observer.MEMBER_CLOCK_TRIAL, observer._stamp_builds())
+        self.assertEqual(plan["flash_backup_sha"], prior["fangge_after"])
+        self.assertEqual(plan["flash_range"], [0x2d000, 0x154000])
+        self.assertEqual(plan["ws63_flash_range"], [0x230000, 0x3c5000])
+        self.assertEqual(plan["original_309_deployment"], observer.IV_LAST_TRIAL)
+        self.assertEqual(plan["media_rate_source"], "sdk-shared-at-arm")
+        self.assertNotIn("restore_309", plan)
+        for key in ("ws63_signed", "ws63_package", "ws63_elf", "ws63_source_revision", "controller",
+                    "vendor_link_check_version", "vendor_iv_last_version", "readback_309_expected",
+                    "receive_first_us", "pcm_bytes", "interval_us", "nominal_frames", "sample_gate", "pcm_gate"):
+            self.assertEqual(plan[key], prior[key])
+        for key, bad in (("ws63_reused", 1), ("hi3372_reused", True), ("original_309_deployment", observer.LINK_CHECK_TRIAL),
+                         ("prior_window", observer.GROUP_INSTALL_TRIAL), ("readback_309_expected", observer.LINK_CHECK_READBACK),
+                         ("ws63_elf", observer.LINK_CHECK_ELF), ("restore_309", observer.IV_LAST_READBACK),
+                         ("ws63_flash_range", [0x230000,0x3c4000]), ("flash_range", [0x2d000,0x155000]),
+                         ("flash_backup_sha", plan["fangge_after"]), ("signed", prior["signed"]),
+                         ("rounds", True), ("retry", 1), ("receive_first_us", 0), ("pcm_bytes", 323),
+                         ("vendor_iv_last_version", False), ("member_clock_version", True),
+                         ("media_rate_source", "33565"), ("rf_samples", 1), ("media_txpd_trace", True),
+                         ("bcpu_status_window", True), ("passive_iq_auxiliary", {})):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                observer.check_member_clock_plan(plan | {key: bad})
+        for validator in (observer.check_iv_last_plan, observer.check_group_install_plan):
+            with self.assertRaises(ValueError):
+                validator(plan)
+
+    def test_no_second_install_sidecar_or_wrong_elf(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(observer, "ROOT", Path(tmp)):
+            trial = Path(tmp)/"artifacts/ws63-audio"/observer.MEMBER_CLOCK_TRIAL
+            trial.mkdir(parents=True)
+            (trial/"plan.json").write_text(json.dumps(observer.member_clock_plan()))
+            for name in ("flash309", "preimage309", "passive-transition", "live-map-go"):
+                (trial/name).mkdir()
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    observer._deployment(trial)
+                (trial/name).rmdir()
+            for name in ("ws63-audio-sign.bin", "ws63-audio-app.fwpkg", "ws63-audio.elf"):
+                (Path(tmp)/name).write_bytes(b"wrong")
+            with patch.object(observer.subprocess, "run") as runner, self.assertRaisesRegex(ValueError, "pinned"):
+                observer.readback_announcer(trial, Path(tmp), trial/"readback309")
+            runner.assert_not_called()
+
+    def test_current_g_preflight_and_live_parent_required(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(observer, "ROOT", Path(tmp)):
+            trial = Path(tmp)/"artifacts/ws63-audio"/observer.MEMBER_CLOCK_TRIAL
+            g = trial/"observed-3372"
+            g.mkdir(parents=True)
+            raw = json.dumps(observer.member_clock_plan()).encode()
+            (trial/"plan.json").write_bytes(raw)
+            armed = observer.time.monotonic_ns()
+            (g/"armed").write_text(str(armed))
+            gate = dict(window=trial.name, armed_ns=armed, flags="member-clock-1", stage="before-init",
+                        signed=observer.MEMBER_CLOCK_SIGNED, plan_sha256=hashlib.sha256(raw).hexdigest(),
+                        tcl_sha256=hashlib.sha256(Path(observer.__file__).with_name("observe_3372.tcl").read_bytes()).hexdigest())
+            proof = g/"tcl-preflight.json"
+            proof.write_text(json.dumps(gate))
+            observer.require_peer_gate(trial)
+            with patch.object(observer.time, "monotonic_ns", return_value=armed + 40_000_000_000):
+                with self.assertRaisesRegex(ValueError, "pre-init"):
+                    observer.require_peer_gate(trial)
+            with patch.object(observer, "Session", side_effect=AssertionError("unexpected device access")) as session:
+                for name, enabled in (("observe", False), ("foreign", True)):
+                    with self.assertRaisesRegex(ValueError, "live parent boundary"):
+                        observer.capture(trial, trial/name, enabled)
+                for change in (dict(flags="group-install-1"), dict(signed=observer.GROUP_INSTALL_SIGNED),
+                               dict(window=observer.IV_LAST_TRIAL), dict(plan_sha256=None), dict(tcl_sha256=None)):
+                    proof.write_text(json.dumps(gate | change))
+                    with self.subTest(change=change), self.assertRaisesRegex(ValueError, "pre-init"):
+                        observer.capture(trial, trial/"observe", True)
+                session.assert_not_called()
+
+    @unittest.skipUnless((observer.ROOT/"artifacts/ws63-audio"/observer.IV_LAST_TRIAL/"SHA256SUMS").is_file(),
+                         "requires archived IV_LAST deployment")
+    def test_iv_last_original_application_and_fault_retirement(self):
+        root = observer.ROOT/"artifacts/ws63-audio"
+        name, receipt, pair, image, tag = observer._reuse(root/observer.MEMBER_CLOCK_TRIAL)
+        self.assertEqual((name, pair, image, tag), (observer.IV_LAST_TRIAL, observer.FANGGE_VENDOR_IV_LAST_PAIR,
+                                                   observer.IV_LAST_READBACK, "MEMBER_CLOCK_AP1"))
+        flash = observer._verified_installation(root/name, receipt, pair, image)
+        self.assertEqual([flash["application_begin"], flash["application_end"]], [0x230000,0x3c5000])
+        with self.assertRaisesRegex(ValueError, "installation receipt"):
+            observer._verified_installation(root/name, observer.INSTALL_CHECK_FLASH, pair, image)
+
+
 class AP1Observation(unittest.TestCase):
     def test_b2_map_requires_exact_new_echo_in_order(self):
         for window, expected in ((observer.B2_MAP_TRIAL, "B2_MAP_AP1"), (observer.RX_LEAD_TRIAL, "RX_LEAD_AP1"),
@@ -673,7 +781,11 @@ class AP1Observation(unittest.TestCase):
             with self.subTest(window=window):
                 self._check_map_echo(window, expected)
 
-    def _check_map_echo(self, window, expected):
+    def test_member_clock_uses_the_full_iv_last_range_with_its_own_marker(self):
+        self._check_map_echo(observer.IV_LAST_TRIAL, "IV_LAST_AP1", "0x195000")
+        self._check_map_echo(observer.MEMBER_CLOCK_TRIAL, "MEMBER_CLOCK_AP1", "0x195000")
+
+    def _check_map_echo(self, window, expected, size="0x194000"):
         with tempfile.TemporaryDirectory() as tmp, patch.object(observer, "ROOT", Path(tmp)):
             trial = Path(tmp)/"artifacts/ws63-audio"/window
             d = trial/"readback309"
@@ -681,7 +793,7 @@ class AP1Observation(unittest.TestCase):
             tag = observer._readback_binding(trial)[2]
             mark = tag + "=" + "c"*64 + "-" + "a"*32
             cmd = ("adapter serial 23121309\nset WS63_FLASH 0\n"
-                   f"ws63_ap1_dump {{{d/'application.bin'}}} 0x230000 0x194000\necho {mark}\n")
+                   f"ws63_ap1_dump {{{d/'application.bin'}}} 0x230000 {size}\necho {mark}\n")
             lines = ["CODE_BEGIN=running", mark, "CODE_END=running"]
 
             def check(script, rows):
@@ -692,11 +804,15 @@ class AP1Observation(unittest.TestCase):
 
             self.assertEqual(tag, expected)
             check(cmd, lines)
+            if window == observer.MEMBER_CLOCK_TRIAL:
+                old = mark.replace(tag, "IV_LAST_AP1")
+                with self.assertRaisesRegex(ValueError, "AP1"):
+                    check(cmd.replace(mark, old), [lines[0], old, lines[-1]])
             for bad in (lines[:1]+lines[2:], lines + [mark], lines[::-1], lines + ["READBACK_FAILED=1"],
                         lines+["OTHER_AP1=wrong"], [lines[0],mark.replace(tag, "TX_PD_AP1"),lines[-1]]):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     check(cmd, bad)
             for bad in (cmd.replace(mark, "TX_PD_AP1=wrong"), cmd+"echo OTHER_AP1=bad\n",
-                        cmd.replace("0x194000", "0x193000"), cmd.replace("23121309", "23121305")):
+                        cmd.replace(size, hex(int(size, 16)-4096)), cmd.replace("23121309", "23121305")):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     check(bad, lines)
