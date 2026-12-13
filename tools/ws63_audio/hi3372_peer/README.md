@@ -1972,6 +1972,12 @@ RX_LEAD 复用 audit_iob_install.py。使用已封存的方格指令记录、两
 完整命令见 hi3372-interop.md 的“两端安装代码复核”。仅验证代码、初始函数表
 和调用位置，输出到 stdout，不接触调试器，不采集会话保护参数。
 
+TX_DISPATCH 和 RX_HISTORY 的实际方格 ELF 改用
+`--tx-dispatch-elf <方格 ELF> --ws63-rom <309 ROM>`。此模式还在固定签名
+bmic 的第 7 段核对头长设置的四处直接调用及其前驱。调用路径不能外推至
+未观测的时刻。输入、复现命令及输出摘要见 hi3372-interop.md 的
+“TX_DISPATCH 实装代码与头长”。旧选项继续严格匹配各自版本。
+
 ### 方格 SDK 到 A4 的两个本地任务入口
 
 仅对 demo_bmic_rx 的认证 RX_LEAD 诊断配置，构建时追加

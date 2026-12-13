@@ -6701,3 +6701,43 @@ x=artifacts/ws63-audio/hi3372-rx-mask-20261213
 (cd "$x" && sha256sum --quiet -c SHA256SUMS)
 PYTHONPATH=tools/ws63_audio python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --rx-class | cmp - "$x/path.json"
 ```
+
+### 2026-12-13 TX_DISPATCH 实装代码与头长
+
+**静态核对通过**　复用 RX_HISTORY 原实装。方格 3442e0983 的 ELF
+2f44f471…、bmic 79ff4ed4…、309 4ab3f60cf 的 ELF 33deddea… 和 309 自身
+ROM 22d92fbb… 均逐项校验。入口 0x7005d7a6 调 0x7005d878，设 a0=0、
+a2=1，随后 0x7005d7aa 调 sle_iso_create_member_connection。0x70137084
+保存类型至请求偏移 3，0x7012c934 对类型 1 的显式调用不适用于本次
+类型 0。该路径创建成员的调用目标是 0x7011e4a4。不能据此推断保护被关闭。
+原厂本地首次排程 0x54b9e 的成功路径在入队前调用 0x54ac4 及 0x3ebc4。
+309 的适配安装与初始函数表仍满足先前核对的指令契约，执行后的状态
+和收发引擎实际输入没有由这些代码证明。
+
+**头长**　从签名镜像提取段 7 [0x24000,0x7da10)，按半字边界找指向
+0x4952c 的普通和压缩直接调用及尾跳候选。逐处复核指令和前驱。
+0x52c0e（0x12811 已校验路径）、0x57c6e、0x6ea36 前一条均设置 a0=0。
+另一路 0x6b158→0x537f4 中 0x53832 仅 a0=0 才跳到 0x53840，未跳分支
+在 0x5383e 已转移到返回路径。四处直接调用均有设置 H=0 的路径。
+0x4954a 存入全局字节 0x10c01。H 不为 2、5 时，0x3ba78 填头分支
+直接返回。该检查未穷尽间接入口、ROM 或其他写入者。
+
+**实板记录和未知项**　RX_HISTORY 的两次 G 端 H=0 与静态结果一致。
+本次没有增加实板、烧写、RF 或源时长。没有确认任一空口头部的唯一
+责任层，保持 320 B、原地址对齐及原长度处理。T 非空全拒和双向零回调
+仍为 FAIL。后续先区分 309 子链安装时是否按该机 ROM 写入、运行中是否
+保持。只允许本机所有者判等，不输出会话保护材料。
+
+**复现**　互通工具 438 项、配套 75 项和 Tcl 夹具通过。旧 RX_LEAD 输出
+与封存的 check0.json 字节一致。新证据包清单 SHA-256 为
+`6e1dd4c4d6514d45bb1bc0a9daf5034c6337d72c2156ee13cf4a9836dacef304`。
+
+```sh
+a=artifacts/ws63-audio
+x=$a/hi3372-dispatch-header-audit-20261213
+(cd "$x" && sha256sum --quiet -c SHA256SUMS)
+PYTHONPATH=tools/ws63_audio python3 -B tools/ws63_audio/hi3372_peer/audit_iob_install.py \
+  "$a/hi3372-iob-setter-20261213/session.log" "$a/build-fangge-media-309-b2-map-20261213/ws63-audio.elf" \
+  --tx-dispatch-elf "$a/hi3372-icb-lifecycle-20261213/sdk/application.elf" \
+  --ws63-rom "$a/rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin" | cmp - "$x/check.json"
+```

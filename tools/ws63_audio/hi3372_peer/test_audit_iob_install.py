@@ -1,11 +1,47 @@
 """No probe access. The positive replay uses the original local capture if present."""
 import unittest
 
-from audit_iob_install import audit, beqz_a0, code_windows, compressed_jump, PROBE, WINDOWS
+from audit_controller_open import MappedImage, PROFILES, SDK
+from audit_iob_install import audit, beqz_a0, code_windows, compressed_jump, header_setup, PROBE, WINDOWS
 from audit_radio_reference import ROOT
 
 
 class ControllerInstall(unittest.TestCase):
+    def test_dispatch_is_an_explicit_pair_and_not_a_wire_verdict(self):
+        root = ROOT/'artifacts/ws63-audio'
+        paths = [root/'hi3372-iob-setter-20261213/session.log',
+                 root/'hi3372-icb-lifecycle-20261213/sdk/application.elf',
+                 root/'build-fangge-media-309-b2-map-20261213/ws63-audio.elf',
+                 root/'rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin']
+        if not all(p.is_file() for p in paths):
+            self.skipTest('local TX_DISPATCH pair and 309 ROM unavailable')
+        log = paths[0].read_text()
+        g, t, rom = (p.read_bytes() for p in paths[1:])
+        result = audit(log, t, sender=g, follower_rom=rom, dispatch=True)
+        self.assertEqual(result['unicast']['create_member'], 0x7011e4a4)
+        self.assertEqual(result['unicast']['request_type'], 0)
+        self.assertEqual(result['header_setup']['load_zero_calls'], [0x52c0e, 0x57c6e, 0x6ea36])
+        self.assertEqual(result['header_setup']['taken_zero_call'], 0x53840)
+        self.assertIsNone(result['header_setup']['continuous_value'])
+        self.assertIsNone(result['header_setup']['on_air_header'])
+        for host, image, mode in ((g, None, True), (g, rom, False), (g[:-1], rom, True)):
+            with self.assertRaises(ValueError):
+                audit(log, t, sender=host, follower_rom=image, dispatch=mode)
+
+    def test_header_setter_requires_witnessed_direct_edges_and_predecessors(self):
+        sub, variant, _, _ = PROFILES['bmic']
+        path = SDK/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin'
+        if not path.is_file():
+            self.skipTest('local bmic image unavailable')
+        im = MappedImage(path.read_bytes())
+        for pc, replacement in ((0x57c6c, '0545'), (0x53832, '19e5'), (0x5383e, '0100'),
+                                (0x6b158, '1300'), (0x6ea36, '0100'), (0x4952a, '0920')):
+            with self.subTest(pc=hex(pc)), self.assertRaises(ValueError):
+                invalid = bytearray(im.data)
+                off = im.file_offset(pc, 2)
+                invalid[off:off+2] = bytes.fromhex(replacement)
+                header_setup(MappedImage(invalid))
+
     def test_lead_requires_the_installed_pair_and_archived_309_rom(self):
         root = ROOT/'artifacts/ws63-audio'
         paths = [root/'hi3372-iob-setter-20261213/session.log',

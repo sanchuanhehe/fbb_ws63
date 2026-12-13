@@ -10,9 +10,10 @@ from pathlib import Path
 import re
 import struct
 
-from audit_controller_open import (MappedImage, PROFILES, ROM_SYMBOLS, SDK,
-                                   allocated_bytes, jump_target, sha, signed)
+from audit_controller_open import (MappedImage, PROFILES, ROM_SYMBOLS, SDK, allocated_bytes,
+                                   inspect_bmic_header_length, jump_target, sha, signed)
 from audit_radio_reference import ISA, text_elf
+from observe_309 import HOST_DISPATCH_ELF
 from observe_3372 import PROBE
 
 
@@ -74,16 +75,56 @@ def beqz_a0(pc, raw):
     return pc + signed(sum(((ins >> bit) & 1) << n for n, bit in enumerate(positions, 1)), 9)
 
 
-def unicast_schedule(sender, im, *, lead=False):
+def header_setup(im):
+    """Check direct calls in the pinned mixed code/data segment, not all writers of H."""
+    layout = inspect_bmic_header_length(im)
+    base, end = 0x24000, 0x7da10
+    segment = im.segments[7]
+    if (segment['start'], segment['end'], segment['type']) != (base, end, 3):
+        raise ValueError('unexpected bmic segment 7')
+    blob = im.read(base, end-base)
+    target = layout['setter']
+    # Enumerate halfword-aligned candidates, including compressed calls and tail jumps.
+    # Only accept the four separately reviewed call sites with verified predecessors.
+    sites = []
+    for offset in range(0, len(blob), 2):
+        pc = base + offset
+        h, = struct.unpack_from('<H', blob, offset)
+        if h & 0xfff in (0x6f, 0xef) and offset+4 <= len(blob):
+            word, = struct.unpack_from('<I', blob, offset)
+            if jump_target(pc, word, (word >> 7) & 1) == target:
+                sites.append((pc, h & 0xfff))
+        elif -2048 <= target-pc < 2048 and h & 0xe003 in (0x2001, 0xa001):
+            if compressed_jump(pc, blob[offset:offset+2], h & 0xe003 == 0x2001) == target:
+                sites.append((pc, h & 0xe003))
+    if sites != [(pc, 0xef) for pc in (0x52c0e, 0x53840, 0x57c6e, 0x6ea36)]:
+        raise ValueError('unexpected direct H setter edges')
+    immediate = [0x52c0e, 0x57c6e, 0x6ea36]
+    # The fourth call is reached by a taken BEQZ. The other path jumps to return.
+    if (any(im.read(pc-2, 2).hex() != '0145' for pc in immediate)
+            or beqz_a0(0x53832, im.read(0x53832, 2)) != 0x53840
+            or compressed_jump(0x5383e, im.read(0x5383e, 2)) != 0x53806
+            or jump_target(0x6b158, int.from_bytes(im.read(0x6b158, 4), 'little'), 1) != 0x537f4
+            or im.read(0x537f4, 6).hex() != 'c09a2a894821'):
+        raise ValueError('unexpected H setter predecessor')
+    return dict(segment=[base, end], segment_sha256=sha(blob), layout=layout,
+                load_zero_calls=immediate, taken_zero_call=0x53840,
+                incoming_action_edge=[0x6b158, 0x537f4], other_writers=None,
+                continuous_value=None, on_air_header=None)
+
+
+def unicast_schedule(sender, im, *, lead=False, dispatch=False):
     """Check the Host group discriminator and local success path in the pinned bmic."""
-    expected = RX_LEAD if lead else HANDOFF
+    expected = HOST_DISPATCH_ELF if dispatch else RX_LEAD if lead else HANDOFF
     if sha(sender) != expected:
         raise ValueError('unexpected FangGe Host ELF')
-    # Two independently pinned images. The call site in peer_iso_group and
+    # Independently pinned images. The call site in peer_iso_group and
     # the linked SDK have different relocations. No fuzzy signature search.
-    app = 0x7005d444 if lead else 0x7005d290
-    sdk = 0x70136d28 if lead else 0x701369a4
-    callback = 0x7012c5d8 if lead else 0x7012c254
+    app, sdk, callback = {
+        HANDOFF: (0x7005d290, 0x701369a4, 0x7012c254),
+        RX_LEAD: (0x7005d444, 0x70136d28, 0x7012c5d8),
+        HOST_DISPATCH_ELF: (0x7005d7a6, 0x70137084, 0x7012c934),
+    }[expected]
     delta = sdk - 0x701369a4
     def read(pc, size):
         return allocated_bytes(sender, pc, size)
@@ -160,14 +201,14 @@ def ws63_lead_install(elf, rom):
                 live_table=None, later_reconfiguration=None, engine_inputs=None)
 
 
-def audit(log, elf, root=SDK, export=None, sender=None, follower_rom=None):
+def audit(log, elf, root=SDK, export=None, sender=None, follower_rom=None, *, dispatch=False):
     rom = code_windows(log)
     sub, variant, expected, symbols_pin = PROFILES['bmic']
     raw = (root/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin').read_bytes()
     symbols = (root/sub/ROM_SYMBOLS).read_bytes()
     lead = follower_rom is not None
-    if lead and sender is None:
-        raise ValueError('expected RX_LEAD Host ELF')
+    if (lead and sender is None) or (dispatch and not lead):
+        raise ValueError('expected a pinned Host ELF and the paired 309 ROM')
     follower = B2_MAP if lead else FOLLOWER if sender is None else TX_PD
     if (sha(raw), sha(symbols), sha(elf)) != (expected, symbols_pin, follower):
         raise ValueError('bmic image, ROM symbols or 309 ELF differs')
@@ -203,7 +244,9 @@ def audit(log, elf, root=SDK, export=None, sender=None, follower_rom=None):
     if (stores != [54,56,58,60] or
             jump_target(0xd96d8, int.from_bytes(rom[0xd962c][-4:], 'little')) != 0x9709e):
         raise ValueError('unexpected setter layout')
-    route = {} if sender is None else dict(unicast=unicast_schedule(sender, im, lead=lead))
+    route = {} if sender is None else dict(unicast=unicast_schedule(sender, im, lead=lead, dispatch=dispatch))
+    if dispatch:
+        route['header_setup'] = header_setup(im)
     if lead:
         route['ws63_install'] = ws63_lead_install(elf, follower_rom)
     pc, size, digest = {
@@ -235,12 +278,13 @@ if __name__ == '__main__':
     host = cli.add_mutually_exclusive_group()
     host.add_argument('--handoff-elf', type=Path, help='audit HANDOFF Host with TX_PD instead of CLOCK')
     host.add_argument('--rx-lead-elf', type=Path, help='audit RX_LEAD Host with B2_MAP and --ws63-rom')
-    cli.add_argument('--ws63-rom',type=Path, help='archived 309 ROM, only with --rx-lead-elf')
+    host.add_argument('--tx-dispatch-elf', type=Path, help='audit TX_DISPATCH Host and bmic H setup with B2_MAP')
+    cli.add_argument('--ws63-rom',type=Path, help='309 ROM for RX_LEAD or TX_DISPATCH')
     cli.add_argument('--export', type=Path, help='new folder for disassembly of the five checked excerpts')
     args = cli.parse_args()
-    if bool(args.rx_lead_elf) != bool(args.ws63_rom):
-        cli.error('--rx-lead-elf and --ws63-rom must be supplied together')
-    sender = args.handoff_elf or args.rx_lead_elf
+    if bool(args.rx_lead_elf or args.tx_dispatch_elf) != bool(args.ws63_rom):
+        cli.error('pair --ws63-rom with --rx-lead-elf or --tx-dispatch-elf')
+    sender = args.handoff_elf or args.rx_lead_elf or args.tx_dispatch_elf
     print(json.dumps(audit(args.log.read_text(), args.follower_elf.read_bytes(), export=args.export,
-                           sender=sender.read_bytes() if sender else None,
+                           sender=sender.read_bytes() if sender else None, dispatch=bool(args.tx_dispatch_elf),
                            follower_rom=args.ws63_rom.read_bytes() if args.ws63_rom else None), indent=2))
