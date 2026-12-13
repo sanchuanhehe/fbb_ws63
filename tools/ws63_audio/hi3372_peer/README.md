@@ -1473,3 +1473,18 @@ python3 -B "$p/sdu/check_link.py" "$ELF" "$BIN" --native-media --first-tx --faul
 见 sdk_missing，已进入但未见返回的见 not_returned。事件 9 只有成员总量，
 ok_minus_event9 只在双方计数证据充分时计算。不可用此结果替代原始
 credit 门槛、控制器入队、空口结果或对端回调。
+
+HANDOFF 使用现有 P2 打包器，输入原 ACPU 区、HANDOFF 签名、START 签名和
+START 安装后的 294 扇区实读。离线 prepare 不连接设备，输出安装与回退
+FWPKG 以及逐扇区清单。用 `--from-controller-group` 指定原 START 签名，
+不将同一窗口尾部视为新扩展。实际 install 仍会擦写，仅允许对应完整前像。
+
+```sh
+a=artifacts/ws63-audio
+python3 -B tools/ws63_audio/hi3372_peer/loader_download.py \
+  "$a/hi3372-peer-profile-20261205/original-acpu/acpu-partition.bin" \
+  "$a/hi3372-tx-handoff-20261213/sdk/application_signed.bin" \
+  --from-controller-group "$a/hi3372-start-result-fangge-20261213/sdk/application_signed.bin" \
+  prepare ../hi3372/headset "$NEW_OUT" \
+  --predecessor-readback "$a/hi3372-start-window-20261213/flash3372/after.bin"
+```

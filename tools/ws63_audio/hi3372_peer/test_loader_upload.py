@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from loader_upload import (ACK, START, SPAN, CAP_SPAN, HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN, HOST_START_SPAN,
-                           command, upload, verify_export)
+                           REGIONS, command, upload, verify_export)
 
 
 def packet(seq, data, prefix=2):
@@ -62,6 +62,12 @@ class ExportTest(unittest.TestCase):
         for offset, size in ((0x150000,4096), (0x151000,8192), (START, HOST_TAIL_SPAN - 1)):
             with self.assertRaises(ValueError):
                 command(offset, size)
+
+    def test_handoff_reuses_full_start_window_including_unsigned_tail(self):
+        self.assertEqual(REGIONS["host-start-span"], (START, 294 * 4096))
+        for signed_bytes in (1201328, 1202032):
+            with self.assertRaises(ValueError):
+                command(START, signed_bytes)
 
     def test_host_start_reads_only_its_exact_sector_or_full_expanded_span(self):
         self.assertEqual((START + HOST_TAIL_SPAN, START + HOST_START_SPAN), (0x152000, 0x153000))

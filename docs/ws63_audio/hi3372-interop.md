@@ -4525,3 +4525,29 @@ for tool in queue-timeline raw-boundaries conservation; do
 done
 cat "$t/review.sh" "$t/review.log"
 ```
+
+### 方格 HANDOFF 候选和离线恢复核对
+
+证据目录 hi3372-tx-handoff-20261213，源码 dbdb78b60。本次 QUERY_START
+的 SDK 接受位图有 135 项，而同成员完成总量 134。原镜像只采首个 A4，
+无法还原其余帧经过传输边界的情况。原方格 ELF cbe59559… 的
+gle_hci_iso_data_send2tl 在 0x7011fcc0 调用发送包装，返回后执行
+gle_tx_icb_num_sub 及 pending 增量，返回值、额度变化和对端接收分开判。
+候选保持原发送入口和组隔离条件，追加 240 B 记录。对账边界及运行命令见
+tools/ws63_audio/hi3372_peer/README.md 的 A4 下交记录。
+
+* build.sh、source.sha256、candidate.sha256 固定 SDK 命令与产物。链接检查
+  初次因 parent_locked 从跳板改为直达原鉴权检查失败，见 link.err。
+  候选按实际直连与观测器所用跳板分别检查。link-checked.json、
+  linked-handoff.asm 可复核 0x7011ff74 的同一发送入口、0x7005b696 的原调用
+  以及 0x60009200 的新记录。paths.log 的 70 项含 300 帧、非零返回、
+  发送期间失效及无效输入。control.log 及 decoder.log 的控制和六项解码
+  测试均通过。SDK 构建为 demo_bmic_rx，主机运行使用模拟 Controller。
+* 离线安装和恢复命令见 pack-prepare.sh，45 项装载测试见 pack-tests.log。
+  签名 SHA-256 为 5e19da96ac69204001fdd73972d2347d1c8ad20ee4487b8ef42b2c0f3fcc381b，
+  ELF 为 919e3b2fe57c033999386a9f6928389daf95c24b86730b032be85e53fc178095。
+  候选与 START 同一 294 扇区 [0x2d000,0x153000)，签名长 1202032 B，
+  保留上次 START 实读尾部 2192 B。预期整区 32c4022b…，恢复 ad7b3ffd…。
+  安装包 57e2ee25…，恢复包 0cbc70e5…，完整摘要见 pack-files.sha256。
+  上次 START 读回仅用于离线比对，实际安装仍须独立核对最后扇区及整个前像，
+  正常写后逐字节回读。此阶段没有写入设备或新增通信轮次，差额尚未归因。

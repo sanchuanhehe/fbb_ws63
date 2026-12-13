@@ -52,6 +52,7 @@ HOST_TAIL_RELEASE = "stock-native-media-tail-309"
 HOST_TAIL_PARENT = "stock-native-media-clock-309"
 HOST_FAULT_RELEASE = "stock-native-media-fault-309"
 HOST_START_RELEASE = "stock-native-media-start-309"
+HOST_HANDOFF_RELEASE = "stock-native-media-handoff-309"
 MEDIA_EXPANSIONS = {HOST_TAIL_SPAN: HOST_TAIL_RELEASE, HOST_START_SPAN: HOST_START_RELEASE}
 PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN,
                   MEMBER_TRACE_SPAN: CONTROLLER_SPAN, HOST_PATH_SPAN: MEMBER_TRACE_SPAN, MEDIA_SPAN: HOST_PATH_SPAN,
@@ -68,13 +69,14 @@ RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
 PINNED_MEDIA_SUCCESSORS = {"stock-native-media-icb-309": "stock-native-media-down-309",
                            "stock-native-media-down-309": "stock-native-media-flow-309",
                            "stock-native-media-flow-309": "stock-native-media-clock-309",
-                           HOST_TAIL_RELEASE: HOST_FAULT_RELEASE}
+                           HOST_TAIL_RELEASE: HOST_FAULT_RELEASE,
+                           HOST_START_RELEASE: HOST_HANDOFF_RELEASE}
 MEDIA_SAME_WINDOW = {"stock-native-media-icb-309": "stock-native-media-309",
                      **{child: parent for parent, child in PINNED_MEDIA_SUCCESSORS.items()}}
-# CLOCK -> TAIL expanded by a sector. TAIL -> FAULT must prove and restore
-# that whole larger TAIL readback without treating any of it as an extension.
-MEDIA_RESTORE_SPANS = {parent: HOST_TAIL_SPAN if parent == HOST_TAIL_RELEASE else MEDIA_SPAN
-                       for parent in MEDIA_SAME_WINDOW.values()}
+# After each expansion, require its entire readback for the next same-window
+# transfer. No byte of the installed predecessor is a stock extension.
+MEDIA_RESTORE_SPANS = {parent: MEDIA_SPAN for parent in MEDIA_SAME_WINDOW.values()}
+MEDIA_RESTORE_SPANS.update({HOST_TAIL_RELEASE: HOST_TAIL_SPAN, HOST_START_RELEASE: HOST_START_SPAN})
 
 
 def controller_followup(profiles, candidate, predecessor=None):
@@ -257,8 +259,8 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
              "predecessor must match the same whole application window")
     required(expanded or (not offline and extension_readback is None), "extra evidence applies only to an expanded candidate")
     if window == HOST_START_SPAN:
-        required(predecessor_readback is not None and len(predecessor_readback) == HOST_TAIL_SPAN,
-                 "START requires the full FAULT readback even for offline preparation")
+        required(predecessor_readback is not None and len(predecessor_readback) == parent_window,
+                 "START and HANDOFF require the full predecessor readback even for offline preparation")
     if expanded:
         if extension_readback is not None:
             required(predecessor_readback is not None and len(predecessor_readback) == parent_window,
@@ -440,8 +442,8 @@ def verify_package_manifest(result, original, action, packed, after, *, same_win
     if result.get("restore_target") in (HOST_TAIL_PARENT, HOST_FAULT_RELEASE):
         required(window in MEDIA_EXPANSIONS and result["restore_target"] == RESTORE_RELEASES[window],
                  "expanded restore requires its full additional sector")
-    if result.get("restore_target") == HOST_TAIL_RELEASE:
-        required(same_window_predecessor == HOST_TAIL_RELEASE, "FAULT requires the exact TAIL restore target")
+    if result.get("restore_target") in (HOST_TAIL_RELEASE, HOST_START_RELEASE):
+        required(same_window_predecessor == result["restore_target"], "wrong same-window media restore target")
     if same_window_predecessor in MEDIA_RESTORE_SPANS:
         required(window == MEDIA_RESTORE_SPANS[same_window_predecessor],
                  "media predecessor requires the full media window")
