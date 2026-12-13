@@ -1239,7 +1239,7 @@ HOST_CANCEL_SEAL = '904b6ae07e95d693983b5612f782a29b10ca8872324a9083e7b9abc7ae30
 
 
 GROUP_INSTALL_SEAL = 'cce0007bd3bb43c0d7c4b61040d2619468e2fdaa83f32bca9d2c2dc8a63823e2'
-LINK_CHECK_SEAL = None  # Pin the single new raw manifest only after capture.
+LINK_CHECK_SEAL = '6ce1274fe0c24f4d4de577cb7e3af76faa2cd37802dbd8c3075a73d5f876d878'
 
 
 def cancel_inputs(root, g, t, uart, read):

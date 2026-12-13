@@ -1,9 +1,10 @@
 import copy
+import json
 import struct
 import unittest
 
 import media_evidence as m
-from observe_3372 import ARTIFACTS, HOST_CANCEL_TRIAL, GROUP_INSTALL_TRIAL
+from observe_3372 import ARTIFACTS, HOST_CANCEL_TRIAL, GROUP_INSTALL_TRIAL, LINK_CHECK_TRIAL
 
 
 class GroupInstall(unittest.TestCase):
@@ -55,6 +56,39 @@ class GroupInstall(unittest.TestCase):
         self.assertTrue(r['fangge_checks']['installation_observed'])
         self.assertFalse(r['normal_release'])
         self.assertEqual((r['fangge']['callbacks'],r['ws63']['END'][0]['received']),(0,0))
+
+    @unittest.skipUnless((ARTIFACTS/LINK_CHECK_TRIAL/'SHA256SUMS').is_file(), 'requires paired T link records')
+    def test_real_paired_selection_fault_has_no_media_or_normal_release(self):
+        from iob_control_evidence import error_length_boundaries, failure_order
+        from map_replay import replay
+        root=ARTIFACTS/LINK_CHECK_TRIAL
+        r=m.review(root)
+        link=r['link_setup']
+        self.assertTrue(link['complete'] and link['public_words_match'] and link['t_matches_at_samples'])
+        self.assertTrue(link['observed_different_relation'])
+        self.assertEqual(link['t_parent_offset'],6)
+        self.assertEqual([link['record'][k] for k in ('checks','selected','parent','child')],[107]*4)
+        for key in ('engine_inputs','mic_result','air_packet','delivery'):
+            self.assertIsNone(link[key])
+        t=root/'observe'
+        offset=json.loads((t/'result.json').read_bytes())['reset_boundary']['offset']
+        uart=(t/'23121309.uart.bin').read_bytes()[offset:]
+        trace=replay(uart,require_event_track=True,require_rx_stamps=True,vendor_child_map_version=1,
+                     vendor_rx_base_version=1,vendor_b2_map_version=1,vendor_tx_pd_version=1)
+        self.assertEqual((trace['events'],trace['sync_word']),(115,link['record']['child_sync']))
+        self.assertEqual(trace['event_track']['codes'].count('1'),43)
+        self.assertNotIn('2',trace['event_track']['codes'])
+        lengths=error_length_boundaries(trace['event_track'],trace['event_samples'],327,324)
+        self.assertEqual(lengths['descriptor_size'],dict(count=60,first=49,status=0x80c8))
+        self.assertEqual(lengths['zero']['count'],12)
+        self.assertIsNone(lengths['actual_pdu_length'])
+        order=failure_order(uart,trace['identity'])
+        self.assertEqual((order['endpoint_fault'],order['live_minus_endpoint_us']),(-8,34217))
+        self.assertTrue(r['start'] and r['terminal_loss']['fault_remove'] and r['terminal_loss']['quarantine'])
+        self.assertFalse(r['normal_release'])
+        self.assertEqual((r['fangge']['callbacks'],r['ws63']['END'][0]['received']),(0,0))
+        self.assertEqual(r['ws63']['fault_tx_final']['cancelled_before_dispatch'],1)
+        self.assertEqual((r['ws63_pools']['credits'],r['credit_tail']['samples']['after']['credit']),(2,16))
 
 
 @unittest.skipUnless((ARTIFACTS/'hi3372-rx-reject-window-20261213/SHA256SUMS').is_file(),
