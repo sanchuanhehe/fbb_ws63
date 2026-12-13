@@ -4112,3 +4112,13 @@ bash "$k/host-regression.sh" "$host"
 
 签名文件 1647424 B。expected.json 仅计算填充 3264 B 后的预期值。
 候选未写入，未回读，无实板或 RF 成功结论。上轮原始组隔离仍生效。
+
+**离线取证接入**。仅认可源码 `2bb016133` 对应的三项 309 身份和方格原
+START 安装，要求 EVENT 全区前像和本轮真实读回分别匹配。现有
+`compare_native_parent.py` 在该组合上单列 b2_queue，媒体、资源和安装判据
+不变。缺少队列时间时保留先前失败，不能将不完整观测升为通过。
+详见 tools/ws63_audio/hi3372_peer/README.md。上述候选证据目录的
+pair-offline.json 仅核对已构建文件及历史前像。host-tools.log 302 项、
+host-coupler.log 15 项主机测试通过。replay.sha256 对应 REFRESH、RETIRE、
+START、EVENT 四份独立回放，均保留退出 1 且与旧结果逐字节一致。
+上轮实际方格残留组仍需先核对静止、设备所有权及旧代次隔离，不能直接复用。

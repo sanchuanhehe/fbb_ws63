@@ -9,7 +9,7 @@ from compare_native_parent import (configuration_receipt, controller_ingress, fi
                                    inspect_member_readiness, inspect_local_label_update, inspect_vendor_install, install_boot_evidence,
                                    inspect_member_ready_trace, inspect_open,
                                    inspect_open_ingress, inspect_parent, inspect_peer_features, inspect_reverse_vendor_b0,
-                                   inspect_reverse_vendor_b2, inspect_vendor_context,
+                                   inspect_reverse_vendor_b2, inspect_vendor_context, inspect_b2_queue,
                                    inspect_vendor_crc_init, inspect_vendor_instant, inspect_vendor_open_ingress, inspect_vendor_phase_selector,
                                    inspect_vendor_phase_store, inspect_vendor_phase_writer,
                                    inspect_vendor_radio, inspect_vendor_search,
@@ -761,6 +761,27 @@ class TestNativeParent(unittest.TestCase):
         ambiguous=dict(summary,preceding_b0_identity_matches=[dict(b2_index=1,b0_indexes=[0,0])])
         self.assertFalse(inspect_vendor_context(uart,ambiguous)['confirmed'])
         self.assertFalse(inspect_vendor_context(uart,dict(summary,complete=False))['confirmed'])
+
+    def test_b2_queue_binds_one_retired_proposal_without_using_reference_as_time(self):
+        context=dict(confirmed=True, records=[dict(generation='1',acb='0',group='8',label='0',
+                                                 member='0',instant='50840')])
+        ingress=dict(preceding_b0_identity_matches=[dict(b2_index=1)],records=[{},dict(reference='162')])
+        raw=(b'[AUDIOCTRL] QUERY_VENDOR_INGRESS version=1 generation=1 acb=0 group=8 label=0 slot=0 '
+             b'instant=50840 queued_us=100 taken_us=311 queued_ref=162 taken_ref=163 valid=1 irq=0\r\n')
+        self.assertEqual(inspect_b2_queue(raw,ingress,context)['queue_us'],211)
+        self.assertEqual(inspect_b2_queue(raw.replace(b'taken_ref=163',b'taken_ref=162'),
+                                          ingress,context)['queue_us'],211)
+        self.assertFalse(inspect_b2_queue(raw,ingress,dict(context,confirmed=False))['confirmed'])
+        for bad in (b'',raw+raw,raw.replace(b'valid=1', b'valid=0 valid=1')):
+            self.assertFalse(inspect_b2_queue(bad,ingress,context)['confirmed'])
+        for key,value in ((b'generation=1',b'generation=2'),(b'group=8',b'group=7'),
+                          (b'slot=0',b'slot=1'),(b'instant=50840',b'instant=50841'),
+                          (b'queued_ref=162',b'queued_ref=160'),(b'taken_ref=163',b'taken_ref=161'),
+                          (b'queued_us=100',b'queued_us=0'),(b'taken_us=311',b'taken_us=99'),
+                          (b'taken_us=311',b'taken_us=18446744073709551616'),
+                          (b'valid=1',b'valid=0'),(b'irq=0',b'irq=1')):
+            with self.subTest(key=key,value=value):
+                self.assertFalse(inspect_b2_queue(raw.replace(key,value),ingress,context)['confirmed'])
 
     def test_vendor_radio_checks_raw_profile_and_keeps_block_distinct(self):
         b0 = 'b0003800080050002455ae7d55ae7d1027007102110101737e8a7f737e8a7f000001007017f600f6000170170070170000f04001281c85a380011800'

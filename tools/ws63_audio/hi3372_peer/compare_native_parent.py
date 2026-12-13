@@ -10,7 +10,8 @@ from observe_309 import label_status_boundaries
 from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRESH_PAIR, FANGGE_NATIVE_OPEN_INGRESS_PAIR, FANGGE_NATIVE_OPEN_PAIR_OWNER_PAIR,
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
                         FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR,
-                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR)
+                        FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR,
+                        FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR)
 from media_txpd import read_trace
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
@@ -1242,6 +1243,36 @@ def inspect_vendor_context(uart, ingress):
     return dict(result, confirmed=True, outcome='matching_vendor_context_retired')
 
 
+def inspect_b2_queue(uart, ingress, context):
+    """Measure only the 309 accepted B2 FIFO interval on its own TCXO."""
+    rows = ws63_events(uart, 'QUERY_VENDOR_INGRESS')
+    result = dict(confirmed=False, outcome='b2_queue_unverified', records=rows)
+    if not context['confirmed'] or len(rows) != 1:
+        return result
+    # inspect_vendor_context already required a unique authenticated B0/B2
+    # pair, the same group/label/slot/instant and no rejected or duplicate PDU.
+    ctx, = context['records']
+    link, = ingress['preceding_b0_identity_matches']
+    b2 = ingress['records'][link['b2_index']]
+    row, = rows
+    expected = {key:ctx[key] for key in ('generation', 'acb', 'group', 'label', 'instant')}
+    expected.update(version='1', slot=ctx['member'], queued_ref=b2.get('reference'), valid='1', irq='0')
+    fields = set(expected) | {'queued_us','taken_us','taken_ref'}
+    line, = (line for line in uart.splitlines() if line.startswith(b'[AUDIOCTRL] QUERY_VENDOR_INGRESS '))
+    if (set(row) != fields or len(line.split()) != len(fields)+2 or
+            any(row.get(key) != value for key, value in expected.items())):
+        return result
+    for name, bits in (('queued_ref',32), ('taken_ref',32), ('queued_us',64), ('taken_us',64)):
+        value = row.get(name, '')
+        if not re.fullmatch('[0-9]{1,20}', value) or not 0 < int(value) < 1 << bits:
+            return result
+    wait = int(row['taken_us']) - int(row['queued_us'])
+    # This parent sequence faults at UINT32_MAX instead of wrapping.
+    if wait < 0 or int(row['taken_ref']) < int(row['queued_ref']):
+        return result
+    return dict(result, confirmed=True, outcome='b2_fifo_interval_only', queue_us=wait)
+
+
 def inspect_vendor_radio(uart, ingress, context, *, require_crc=False):
     """Bind the conditional local result to the independently retained B0/B2."""
     rows = ws63_events(uart, 'QUERY_VENDOR_RADIO')
@@ -2005,6 +2036,9 @@ def review(trial):
                 current_uart, station, result['open'], expected_version=capture_version)
             if pair in (FANGGE_VENDOR_CONTEXT_PAIR, *radio_pairs):
                 result['open']['vendor_context'] = inspect_vendor_context(current_uart, result['open']['vendor_ingress'])
+            if pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR:
+                result['b2_queue'] = inspect_b2_queue(
+                    current_uart, result['open']['vendor_ingress'], result['open']['vendor_context'])
             if pair in radio_pairs:
                 result['open']['vendor_radio'] = inspect_vendor_radio(
                     current_uart, result['open']['vendor_ingress'], result['open']['vendor_context'],
@@ -2136,6 +2170,8 @@ def review(trial):
     if open_trial and result['confirmed']:
         result['confirmed'] = result['open']['confirmed']
         result['outcome'] = result['open']['outcome']
+    if pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR and result['confirmed'] and not result.get('b2_queue', {}).get('confirmed'):
+        result.update(confirmed=False, outcome='b2_queue_unverified')
     if signed == HOST_DOWN_SIGNED and result['confirmed']:
         result.update(confirmed=False, outcome='intrusive_txpd_diagnostic_only')
     if fixed_opcode == 0x2802:

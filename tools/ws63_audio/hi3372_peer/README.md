@@ -1366,3 +1366,29 @@ legend 给出掩码签名和错误长度字段，by_event_class 分列四个假�
 观察模式会复位 309。新窗口的 preimage309/application.bin 须覆盖
 [0x230000,0x3c3000)，extension.bin 须为所增扇区的独立读回。不得把旧范围的
 最后一个填充字节当作整区边界。精确安装顺序和单轮条件见 hi3372-interop.md。
+
+### 长 B2 与 Host 取出时间
+
+仅限 309 源码 `2bb016133` 的精确 ELF、签名应用和包配原方格 START 固件。
+新窗口必须保留上轮 EVENT 的完整前像及本次 AP1 完整读回，
+范围均为 [0x230000,0x3c3000)。版本字段 `rx_event_track_version=1`、
+`b2_ingress_version=1`。计划还需标明前次 EVENT 窗口及隔离状态 phase 7。
+这些字段不能替代现场静止检查、代次隔离和真实回读。现场工具的复位行为同上。
+
+以下为 Python 3 离线检查，仅从已有试验目录读取计划、回执、UART 和方格快照。
+不会复位、烧录或连接设备。标准输出为 JSON，退出 0/1/2 表示原检查通过、
+失败或输入无效。历史版本仍用原判据。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/compare_native_parent.py" "$trial"
+python3 -B -m unittest discover -s "$p"
+python3 -B -m unittest test_coupler_rf
+```
+
+新候选的 `b2_queue` 单独报告同一受保护 B2 从 309 FIFO 复制完成到任务取出
+的本地间隔。须与唯一已退休上下文和原始入口的代次、ACB、组、标签、成员槽、
+instant、入队参考一致。缺失、重复、时钟无效或参考倒退时不输出 queue_us。
+该间隔不含空口传输，不能换算为 CPU 占用或证明唤醒生效。若未起流，
+保留原始 OPEN 判据和拒绝状态，不能以计时记录单独判通过。

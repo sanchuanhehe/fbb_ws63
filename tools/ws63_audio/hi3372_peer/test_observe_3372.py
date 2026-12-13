@@ -105,6 +105,20 @@ class NativeConnectionWindow(unittest.TestCase):
                 ws63_flash_range=[0x230000,0x3c3000], rx_event_track_version=1,
                 restore_309=o.TRACK_PREIMAGE, readback_309_expected=o.TRACK_READBACK)
             o.check_install_pair(start.signed, track, current)
+            wake = o.FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR
+            self.assertTrue(vendor_capture_pair_matches(start.signed, wake))
+            self.assertFalse(vendor_capture_pair_matches(fault.signed, wake))
+            candidate = dict(current, ws63_elf=o.WAKE_ELF, ws63_source_revision=o.WAKE_REVISION,
+                             ws63_signed=wake[0], ws63_package=wake[1], b2_ingress_version=1,
+                             restore_309=o.TRACK_READBACK, readback_309_expected=o.WAKE_READBACK,
+                             prior_window='hi3372-event-window-20261213', prior_fangge_phase=7)
+            o.check_install_pair(start.signed, wake, candidate)
+            for k in ('ws63_elf','ws63_package','restore_309','readback_309_expected',
+                      'b2_ingress_version','ws63_source_revision','prior_window','prior_fangge_phase'):
+                with self.assertRaises(ValueError, msg=k):
+                    o.check_install_pair(start.signed, wake, candidate | {k:current.get(k)})
+            with self.assertRaises(ValueError):
+                o.check_install_pair(start.signed, track, dict(current,b2_ingress_version=1))
             for k in ('hi3372_trial','ws63_flash_range','restore_309','readback_309_expected',
                       'ws63_elf','ws63_source_revision','rx_event_track_version','ws63_package'):
                 with self.assertRaises(ValueError, msg=k):
@@ -229,6 +243,32 @@ class NativeConnectionWindow(unittest.TestCase):
             self.assertFalse(decoder(bytes(size))['initialized'])
             with self.assertRaises(ValueError):
                 decoder(bytes(size-1))
+
+    def test_b2_wake_requires_both_physical_images_across_the_full_range(self):
+        with tempfile.TemporaryDirectory() as name, patch.object(o,'ARTIFACTS',Path(name).resolve()):
+            trial=o.ARTIFACTS/'candidate'
+            old=b'A'*0x193000
+            new=b'B'*0x193000
+            before=trial/'preimage309/application.bin'
+            after=trial/'readback309/application.bin'
+            for path,data in ((before,old),(after,new)):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(data)
+            plan=dict(ws63_trial=trial.name,ws63_deployment=trial.name,hi3372_trial=o.START_DEPLOYMENT)
+            pair=o.FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR
+            proof=o.ARTIFACTS/o.START_DEPLOYMENT/'flash3372'
+            digest=hashlib.sha256(new).hexdigest()
+            identity=dict(image=pair[0],package_sha256=pair[1],verified_scope=[0x230000,0x3c3000],
+                          readback_sha256=digest)
+            with patch.object(o,'TRACK_READBACK',hashlib.sha256(old).hexdigest()), \
+                 patch.object(o,'WAKE_READBACK',digest), \
+                 patch.dict(o.REUSED_PEERS,{pair:(o.HOST_START_SIGNED,o.START_DEPLOYMENT,digest)}):
+                o.check_refresh_deployment(trial,plan,identity,proof,trial)
+                for path,data in ((before,old),(after,new)):
+                    path.write_bytes(data[:-1]+b'X')
+                    with self.assertRaises(ValueError):
+                        o.check_refresh_deployment(trial,plan,identity,proof,trial)
+                    path.write_bytes(data)
 
     def test_media_pair_requires_reciprocal_profile_and_bounded_records(self):
         item = o.HOST_MEDIA_RELEASE

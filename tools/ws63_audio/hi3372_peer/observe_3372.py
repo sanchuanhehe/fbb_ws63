@@ -17,7 +17,7 @@ from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_P
                         FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR, FANGGE_VENDOR_MEDIA_FLOW_PAIR,
                         FANGGE_VENDOR_MEDIA_PAIRS, FANGGE_VENDOR_MEDIA_REFRESH_PAIR,
                         FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR,
-                        FANGGE_VENDOR_MEDIA_TRACK_PAIR)
+                        FANGGE_VENDOR_MEDIA_TRACK_PAIR, FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -265,9 +265,14 @@ TRACK_ELF = '9df18aba3d67afcddf4625ae542ce574ce51cf0bbc71efc0b71ffcbf66fcf297'
 TRACK_PREIMAGE = '4d55a6a1b9fe0913696d85b07940c0da95fccc35d437cd63977c6145e9bbab7e'
 TRACK_READBACK = 'e277d9e1b91ca57e235ece55c38147e9bd7ff4a6cc189ed18ba4be8698875af9'
 TRACK_REVISION = 'edac6bcbfe009ed807d0036c091a75a86ea66006'
+WAKE_ELF = '681c3b25d3375d16ff6ffda2efeafc5c415c85499e21c7508d2cbd77e6af7143'
+WAKE_REVISION = '2bb016133762574c5ebc0fed05d18734b46ffd58'
+# Expected signed bytes and erased padding only. Require both actual AP1 images.
+WAKE_READBACK = 'be5a2188a3a10c96f6afed77c35e3a78f0feed1a27be43d69252a7abbe6c4b6d'
 REUSED_PEERS = {
     FANGGE_VENDOR_MEDIA_REFRESH_PAIR: (HOST_TAIL_SIGNED, TAIL_DEPLOYMENT, REFRESH_READBACK),
     FANGGE_VENDOR_MEDIA_TRACK_PAIR: (HOST_START_SIGNED, START_DEPLOYMENT, TRACK_READBACK),
+    FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR: (HOST_START_SIGNED, START_DEPLOYMENT, WAKE_READBACK),
 }
 
 
@@ -299,6 +304,13 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
                 len(pre) != 0x193000 or hashlib.sha256(pre).hexdigest() != TRACK_PREIMAGE or
                 pre[-4096:] != (root/'preimage309/extension.bin').read_bytes()):
             raise ValueError('unverified 309 event-track sector')
+    elif pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR:
+        if identity.get('verified_scope') != [0x230000,0x3c3000]:
+            raise ValueError('incorrect 309 B2 wake range')
+        for folder, digest in (('preimage309', TRACK_READBACK), ('readback309', WAKE_READBACK)):
+            data = (root/folder/'application.bin').read_bytes()
+            if len(data) != 0x193000 or hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f'unverified 309 B2 wake {folder}')
 
 
 def check_refresh_receipt(trial, receipt):
@@ -383,8 +395,16 @@ def check_install_pair(signed, pair, plan):
                             ws63_source_revision=TRACK_REVISION, rx_event_track_version=1,
                             ws63_flash_range=[0x230000,0x3c3000], restore_309=TRACK_PREIMAGE,
                             readback_309_expected=TRACK_READBACK)
+        elif pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR:
+            required.update(hi3372_trial=START_DEPLOYMENT, ws63_elf=WAKE_ELF,
+                            ws63_source_revision=WAKE_REVISION, rx_event_track_version=1,
+                            ws63_flash_range=[0x230000,0x3c3000], restore_309=TRACK_READBACK,
+                            readback_309_expected=WAKE_READBACK, b2_ingress_version=1,
+                            prior_window='hi3372-event-window-20261213', prior_fangge_phase=7)
         elif 'rx_event_track_version' in plan:
             raise ValueError('unexpected event track on historical follower')
+        if pair != FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR and 'b2_ingress_version' in plan:
+            raise ValueError('unexpected B2 ingress timing on historical follower')
         if signed != HOST_START_SIGNED and 'start_methods_version' in plan:
             raise ValueError('unexpected START transaction version for a historical layout')
         if signed in HOST_TAIL_IMAGES:
