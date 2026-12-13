@@ -1,8 +1,8 @@
 """Checks for the offline paired control-word observations. No board access."""
 import unittest
 
-from iob_control_evidence import (ARTIFACTS, CAPTURE, SDK, WINDOWS, getter_bit,
-                                  read_code_windows, review, unpack_control)
+from iob_control_evidence import (ARTIFACTS, CAPTURE, SDK, START_MANIFESTS, WINDOWS, checked_read,
+                                  getter_bit, read_code_windows, review, schedule_position, unpack_control)
 
 
 class ControlWords(unittest.TestCase):
@@ -44,6 +44,50 @@ class ControlWords(unittest.TestCase):
         words[25], words[26] = words[26], words[25]
         with self.assertRaises(ValueError):
             unpack_control(words, *fields)
+
+    def test_group_position_only_inside_session(self):
+        self.assertEqual(schedule_position(48840, 49572, 80, 135), dict(event=9, phase_ticks=12))
+        self.assertEqual(schedule_position((1 << 30)-10, 71, 80, 2), dict(event=1, phase_ticks=1))
+        for values in ((10, 9, 80, 100), (10, 90, 80, 1), (10, 10, 80, 0),
+                       (0, 1 << 30, 10, 1), (1 << 30, 0, 10, 1), (0, 1, 0, 1),
+                       (0, 1, 1, 1 << 29)):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                schedule_position(*values)
+
+    def test_short_fields_preserve_brackets_and_raw_checks(self):
+        words, owner, member, timing = self.example(0x2f42)
+        owner.update(parent_raw='00'*10, child_raw='00'*10)
+        member.update(nonempty=0, bit0=0, bit5=0, other=0, clean=1, last_length=0, route=0)
+        timing.update(schedule124=640, last_clean136=12)
+        words[12], words[18], words[19] = 1, 640, 12
+        bracket = dict(events=[9, 9, 10], control=0x2f42, nonempty=0, bit0=3, clean=1,
+                       control_single_counter=True, schedule_single_counter=False,
+                       schedule124=720, last_clean136=12, last_length=0)
+        words[29:29] = [0x2f42, 3 << 16, 1, 9, 720, 12, 0, 10]
+        self.assertEqual(checked_read(words, owner, member, timing, bracket)['short'], bracket)
+        for i in (10, 12, 13, 18, 19, *range(29, 37), 37, 41, 48, 55):
+            bad = words.copy()
+            bad[i] ^= 1
+            with self.subTest(i=i), self.assertRaises(ValueError):
+                checked_read(bad, owner, member, timing, bracket)
+        with self.assertRaises(ValueError):
+            checked_read(words, owner, member, timing)
+
+    @unittest.skipUnless(SDK.is_dir() and (ARTIFACTS/CAPTURE/'session.log').exists() and
+                         all((ARTIFACTS/n/'SHA256SUMS').exists() for n in START_MANIFESTS),
+                         'local signed SDK and three sealed observations')
+    def test_start_edges_from_three_independent_installations(self):
+        result = review(edges=True)
+        self.assertEqual(result['version'], 2)
+        x = [o['start'] for o in result['observations']]
+        self.assertEqual([r['t_first_nonzero_error'] for r in x], [10, 11, 10])
+        self.assertEqual([r['t_first_bit6_in_head'] for r in x], [13, 14, 13])
+        self.assertEqual([r['t_first_programmed'] for r in x], [13, 14, 13])
+        self.assertEqual([r['g_last_clean_if_continuous']['event'] for r in x], [9, 10, 9])
+        self.assertTrue(all(r['same_last_clean_ordinal_if_continuous'] and
+                            r['g_last_clean_if_continuous']['phase_ticks'] == 12 and
+                            r['rf_match'] is None for r in x))
+        self.assertEqual([r['short_schedule_same_counter'] for r in x[-1]['g_rows']], [True, False])
 
     @unittest.skipUnless((ARTIFACTS/CAPTURE/'session.log').exists(), 'local G code record not installed')
     def test_requires_exact_code_and_running_cores(self):

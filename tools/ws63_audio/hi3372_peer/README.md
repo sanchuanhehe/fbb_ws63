@@ -1866,6 +1866,7 @@ reads files. No original hardware trial has been assigned to this candidate.
 ~~~sh
 p=tools/ws63_audio/hi3372_peer
 python3 -B "$p/iob_control_evidence.py"
+python3 -B "$p/iob_control_evidence.py" --start-edges
 PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_iob_control_evidence
 ~~~
 
@@ -1873,6 +1874,13 @@ PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_iob_control_evidence
 顺序、两次所有者复查、同一建链及原始观测，验证本版 ROM 的 MIC 使能
 取位。退出 0 表示复核可执行。查看 observed 各行和 errors，不能将其当作
 某事件的开窗、包校验或 PCM 通过。复核不连接仪器，不读取密钥。
+
+默认仍输出两轮 v1。可选 --start-edges 还需要 B2_MAP 封存目录，输出 v2。
+在每轮 B2 的独立时间轴内，逐字核对原始 AP0 回显、长短夹读、成员计数和图，
+结合 309 同次安装的头 16 个 RXPD 以及首四次 TXPD，比较首次非空拒收、
+bit6 首次置位与本地装载。方格 +136 到事件序号的映射假定无跳锚或计数重置。
+短夹读的相等只适用于所夹字段。应同时检查 g_rows、atomic、errors 和 rf_match。
+未证实的 bit6、MIC 结果及空口身份不得用于判定互通。
 
 ### B2_MAP 的单次双端判别窗口
 
