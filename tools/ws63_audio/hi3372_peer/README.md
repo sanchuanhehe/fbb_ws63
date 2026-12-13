@@ -1787,3 +1787,12 @@ python3 -B -m unittest test_live_map test_observe_309 test_observe_3372 test_cou
 Preserve nonzero exits and the partial field results in JSON. Neither the PD
 head nor counts at G identify an RF packet. No receiver login or IQ sampling
 is part of this one diagnostic run.
+
+Use `python3 -B tools/ws63_audio/hi3372_peer/media_evidence.py "$t" --explain-tx-selection`
+on that same frozen trial to add the T startup comparison. The existing UART,
+paired identity, retained records and receipt checks still apply. Exit 1 preserves
+a diagnostic or failed run. Inspect `tx_selection.complete` for four well-bound
+records and `tx_selection.selected` for the stricter head/address/length/slot
+comparison. `preceding_owned_head` needs both reads, consecutive events, distinct
+descriptors and overlap on T's own clock. The method does not identify the node
+fetched by the radio. Without the option the original verdicts replay unchanged.

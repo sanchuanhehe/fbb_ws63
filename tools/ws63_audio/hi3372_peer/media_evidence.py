@@ -538,6 +538,121 @@ def fault_tx_final(raw):
     return result
 
 
+TX_PD_FIELDS = {
+    'TX_STARTUP_SCOPE': 'parent generation count irq',
+    'TX_PD': 'slot parent source ticket handle index pd p0 f armed prog4 prog8 prog24 irq',
+    'TX_HEAD': 'slot ticket observed cb event result head end sed26 sed100 sed156 irq',
+    'TX_WORDS': 'slot ticket w4 w8 w10 w18 w22 w24 retire_event r8 r10 pc ctx irq',
+    'TX_STARTUP': 'slot parent generation ticket bytes raw packet wire event submitted_us programmed_us returned_us collected_us result irq',
+    'TX_ORIGIN': 'slot generation source_generation ticket valid generated_us deadline_us submitted_us programmed_us irq',
+    'TX_ACCEPT': 'slot generation source_generation ticket valid copy_begin_us before_us after_us deadline_us bytes irq',
+}
+
+
+def tx_pd_startup(raw):
+    """Selection and retirement only. Never infer actual RF or an ACK."""
+    result = dict(complete=False, selected=False, samples=[], rf_confirmed=False)
+    rows = []
+    for line in raw.splitlines(keepends=True):
+        if not line.startswith(RXPD_PREFIX):
+            continue
+        name, _, body = line[len(RXPD_PREFIX):].partition(b' ')
+        tag = name.decode(errors='replace')
+        if tag not in TX_PD_FIELDS:
+            continue
+        fields = TX_PD_FIELDS[tag].split()
+        items = body.split()
+        if len(items) != len(fields) or not line.endswith(b'\n'):
+            return dict(result, error='truncated ' + tag)
+        row = {}
+        for key, part in zip(fields, items):
+            field, _, value = part.partition(b'=')
+            if key.encode() != field or not re.fullmatch(rb'-?[0-9]{1,20}', value):
+                return dict(result, error='malformed ' + tag)
+            row[key] = int(value)
+            if key == 'result':
+                valid = -(1 << 31) <= row[key] < 1 << 31
+            else:
+                bits = 64 if key.endswith('_us') or key in ('packet', 'wire') else (
+                    32 if key in ('parent', 'source', 'generation', 'source_generation', 'ticket', 'pc') else 16)
+                valid = 0 <= row[key] < 1 << bits
+            if not valid:
+                return dict(result, error='range ' + key)
+        if row['irq']:
+            return dict(result, error='interrupt report')
+        rows.append((tag, row))
+    if [tag for tag, _ in rows] != ['TX_STARTUP_SCOPE'] + list(TX_PD_FIELDS)[1:] * 4:
+        return dict(result, error='missing, duplicate or reordered startup block')
+    scope = rows[0][1]
+    ready = _row(raw, 'SERVICE_CHANNEL_READY', 'generation epoch role handle tx rx irq', 'CTRL')
+    start = _row(raw, 'QUERY_START_SCOPE', 'parent stream open overflow irq', 'PCM')
+    if not (ready and start and ready['generation'] == start['parent'] == scope['parent']
+            and ready['epoch'] == start['open'] > 0 and start['stream'] == scope['generation']
+            and ready['role'] == ready['tx'] == ready['rx'] == 1
+            and ready['irq'] == start['irq'] == start['overflow'] == 0):
+        return dict(result, error='unbound follower or OPEN')
+    handle = ready['handle']
+    result.update(scope=scope, handle=handle, epoch=ready['epoch'])
+    tickets, bindings, released = set(), {}, {}
+    base = None
+    for i in range(4):
+        group = [r for _, r in rows[1+6*i:7+6*i]]
+        p, h, w, s, o, a = group
+        ticket = s['ticket']
+        event = s['event']
+        if not (scope['count'] == 4 and handle == p['handle'] and ticket and ticket not in tickets
+                and all((row['slot'], row['ticket']) == (i, ticket) for row in group)
+                and scope['parent'] == p['parent'] == s['parent'] > 0
+                and scope['generation'] == s['generation'] == a['generation'] == o['generation'] > 0
+                and p['source'] == scope['generation'] == o['source_generation'] == a['source_generation'] > 0
+                and h['cb'] == h['event'] == event and h['observed'] == p['armed'] == 1
+                and s['raw'] == o['valid'] == a['valid'] == 1 and w['pc']
+                and a['deadline_us'] == o['deadline_us'] and w['ctx'] <= 3
+                and 0 < o['generated_us'] <= a['copy_begin_us'] <= a['before_us'] == s['submitted_us']
+                == o['submitted_us'] <= a['after_us'] <= s['programmed_us'] == o['programmed_us']
+                <= s['returned_us'] <= s['collected_us']):
+            return dict(result, error=f'unbound startup slot {i}', rejected=group)
+        if i:
+            previous = result['samples'][-1]['native']
+            delta = (event - previous['event']) & 65535
+            if not (0 < delta < 32768 and s['programmed_us'] > previous['programmed_us']):
+                return dict(result, error=f'ambiguous event order at slot {i}', rejected=group)
+        if released.get(p['index'], 0) > a['copy_begin_us']:
+            return dict(result, error=f'overlapping slot ownership at slot {i}', rejected=group)
+        released[p['index']] = s['collected_us']
+        tickets.add(ticket)
+        address = p['pd'] - 28 * p['index']
+        if base is None:
+            base = address
+        binding = (p['p0'], p['f'])
+        if (address != base or address < 0 or not p['pd'] or p['pd'] + 28 > 65536
+                or bindings.setdefault(p['index'], binding) != binding
+                or len(bindings) > 2 or len(set(bindings.values())) != len(bindings)):
+            return dict(result, error=f'unstable ownership at slot {i}', rejected=group)
+        length = w['w24'] & 0x7ff
+        checks = dict(address=p['p0'] + 2 == p['f'] == p['prog4'] == w['w4']
+                      and p['f'] % 4 == 0 and p['f'] + length <= 65536,
+                      length=a['bytes'] == s['bytes'] == 320 and length == (p['prog24'] & 0x7ff) == 324,
+                      selected=h['result'] == 0 and h['head'] == p['pd'] == h['end'] != 0,
+                      slot_budget=h['sed100'] == 26 and (h['sed156'] & 511) == 13)
+        result['samples'].append(dict(slot=i, ticket=ticket, event=event, checks=checks,
+            descriptor=p, installed=h, words=w, native=s, origin=o, accepted=a,
+            length=length, retire_delta=(w['retire_event'] - event) & 65535,
+            preceding_owned_head=False, next_program_to_return_us=None))
+    for left, right in zip(result['samples'], result['samples'][1:]):
+        if (right['event'] - left['event']) & 65535 == 1:
+            left['next_program_to_return_us'] = left['native']['returned_us'] - right['native']['programmed_us']
+            # Same T clock only. This shows which previously programmed
+            # descriptor was still the head, never which node RF fetched.
+            prior_pd = left['descriptor']['pd']
+            h = right['installed']
+            right['preceding_owned_head'] = bool(
+                left['next_program_to_return_us'] > 0 and h['result'] == 0
+                and prior_pd != right['descriptor']['pd'] and prior_pd == h['head'] == h['end'])
+    result.update(complete=True, selected=all(all(x['checks'].values()) for x in result['samples']))
+    return result
+
+
 def ws63(raw):
     # Missing or multiple terminal summaries cannot establish one generation.
     records = {}
@@ -862,7 +977,7 @@ def source_slots(fg, handoff, trace, clock, checks):
                       'No CPU-time, preemption, credit, packet delivery or RF attribution.')
 
 
-def review(trial, *, source_tail_elf=None, source_slots_elf=None):
+def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_selection=False):
     root = Path(trial).resolve()
     plan = json.loads((root/'plan.json').read_text())
     signed = plan['signed']
@@ -968,6 +1083,11 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None):
         extra['source_tail'] = source_tail(fg, extra['tx_handoff'], extra['boundary'], extra['media_clock'])
     if source_slots_elf is not None:
         extra['source_slots'] = source_slots(fg, extra['tx_handoff'], extra['boundary'], extra['media_clock'], checks)
+    if explain_tx_selection:
+        if plan.get('vendor_tx_pd_version') != 1:
+            raise ValueError('no bound TX_PD experiment')
+        extra['tx_selection'] = tx_pd_startup(uart[t['reset_boundary']['offset']:])
+        peer['tx_selection'] = extra['tx_selection']['selected']
     if plan.get('live_map_version') == 1:
         extra.update(diagnostic_only=True, performance_eligible=False)
     if signed == HOST_DOWN_SIGNED or plan.get('sed_map_trace_version') == 3:
@@ -995,7 +1115,10 @@ if __name__=='__main__':
                    help='audit the frozen HANDOFF local ramp exit without changing the media verdict')
     p.add_argument('--explain-source-slots', type=Path, metavar='ELF',
                    help='infer local skips and late generation from the pinned HANDOFF counters and bitmaps')
+    p.add_argument('--explain-tx-selection', action='store_true', help='replay the four bound 309 TX_PD samples')
     args=p.parse_args()
+    if args.explain_tx_selection and (args.boundary_only or args.first_tx):
+        p.error('TX selection requires the complete paired trial')
     if args.boundary_only or args.first_tx:
         if args.explain_source_slots is not None:
             p.error('source slots require a complete paired trial')
@@ -1012,7 +1135,8 @@ if __name__=='__main__':
         result['local_handoff']=tx_handoff(result['first_tx_icb'],result['identity'],fg)
         print(json.dumps(result,indent=2))
         raise SystemExit(int(not result['complete'] or (args.first_tx and not result['local_handoff'])))
-    result=review(args.trial, source_tail_elf=args.explain_source_tail, source_slots_elf=args.explain_source_slots)
+    result=review(args.trial, source_tail_elf=args.explain_source_tail, source_slots_elf=args.explain_source_slots,
+                  explain_tx_selection=args.explain_tx_selection)
     print(json.dumps(result,indent=2))
     # Independent control and peer callback/retirement evidence still required.
     raise SystemExit(int(result.get('diagnostic_only', False) or

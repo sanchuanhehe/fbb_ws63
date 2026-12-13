@@ -4,6 +4,67 @@ import unittest
 import media_evidence as m
 
 
+class TxPdSelection(unittest.TestCase):
+    def setUp(self):
+        lines = ['[AUDIOCTRL] SERVICE_CHANNEL_READY generation=8 epoch=5 role=1 handle=1 tx=1 rx=1 irq=0',
+                 '[AUDIOPCM] QUERY_START_SCOPE parent=8 stream=3 open=5 overflow=0 irq=0',
+                 '[AUDIOPCM] TX_STARTUP_SCOPE parent=8 generation=3 count=4 irq=0']
+        for i in range(4):
+            index = i % 2
+            pd, f = 512 + index * 28, 1028 + index * 1532
+            event = (65534+i) % 65536
+            t = i * 10
+            common = f'slot={i} ticket={11+i}'
+            source = f'slot={i} generation=3 source_generation=3 ticket={11+i} valid=1'
+            rows = [
+                f'TX_PD slot={i} parent=8 source=3 ticket={11+i} handle=1 index={index} pd={pd} p0={f-2} f={f} armed=1 prog4={f} prog8=128 prog24=324',
+                f'TX_HEAD {common} observed=1 cb={event} event={event} result=0 head={pd} end={pd} sed26=0 sed100=26 sed156=13',
+                f'TX_WORDS {common} w4={f} w8=128 w10=0 w18=0 w22=0 w24=324 retire_event={(event+1)%65536} r8=128 r10=128 pc=1234 ctx=0',
+                f'TX_STARTUP slot={i} parent=8 generation=3 ticket={11+i} bytes=320 raw=1 packet={event+1} wire={event} event={event} submitted_us={t+11} programmed_us={t+13} returned_us={t+24} collected_us={t+25} result=-14',
+                f'TX_ORIGIN {source} generated_us={t+9} deadline_us=200 submitted_us={t+11} programmed_us={t+13}',
+                f'TX_ACCEPT {source} copy_begin_us={t+10} before_us={t+11} after_us={t+12} deadline_us=200 bytes=320']
+            lines.extend('[AUDIOPCM] ' + row + ' irq=0' for row in rows)
+        self.raw = ('\r\n'.join(lines)+'\r\n').encode()
+
+    def test_bound_selection_is_never_an_ack(self):
+        r = m.tx_pd_startup(self.raw)
+        self.assertTrue(r['complete'] and r['selected'])
+        self.assertEqual([x['retire_delta'] for x in r['samples']], [1]*4)
+        self.assertFalse(r['rf_confirmed'])
+
+    def test_previous_owned_head_needs_both_reads_and_local_overlap(self):
+        raw = self.raw.replace(b'head=540 end=540', b'head=512 end=512', 1)
+        def previous(data):
+            return m.tx_pd_startup(data)['samples'][1]['preceding_owned_head']
+        self.assertTrue(previous(raw))
+        self.assertFalse(previous(raw.replace(b'returned_us=24', b'returned_us=23', 1)))
+        self.assertFalse(previous(self.raw.replace(b'head=540', b'head=512', 1)))
+
+    def test_reject_incomplete_or_crossed_owners(self):
+        for old, new in [(b'epoch=5', b'epoch=9'), (b'source=3', b'source=7'),
+                         (b'cb=65534', b'cb=1'), (b'irq=0', b'irq=1'),
+                         (b'index=0', b'index=3'), (b'ticket=11', b'ticket=22'),
+                         (b'observed=1', b'observed=2'), (b'w10=0', b'w10=65536')]:
+            with self.subTest(old=old):
+                self.assertFalse(m.tx_pd_startup(self.raw.replace(old, new, 1))['complete'])
+        for raw in [self.raw[:-1], self.raw*2]:
+            self.assertFalse(m.tx_pd_startup(raw)['complete'])
+
+    def test_no_reuse_before_collection_or_repeating_event(self):
+        overlap = self.raw.replace(b'collected_us=25', b'collected_us=31', 1)
+        repeated = self.raw.replace(b'cb=65535', b'cb=65534').replace(b' event=65535', b' event=65534')
+        self.assertIn('ownership', m.tx_pd_startup(overlap)['error'])
+        self.assertIn('event order', m.tx_pd_startup(repeated)['error'])
+
+    def test_distinguish_readback_difference_from_missing_data(self):
+        for old, new in [(b'end=512', b'end=0'), (b'w4=1028', b'w4=1026'),
+                         (b'w24=324', b'w24=320'), (b'sed156=13', b'sed156=12')]:
+            with self.subTest(old=old):
+                r = m.tx_pd_startup(self.raw.replace(old, new, 1))
+                self.assertTrue(r['complete'])
+                self.assertFalse(r['selected'])
+
+
 class HandoffSourceSlots(unittest.TestCase):
     def setUp(self):
         raw = bytearray(960)
