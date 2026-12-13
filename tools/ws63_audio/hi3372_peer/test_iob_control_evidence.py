@@ -10,12 +10,64 @@ from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_
                                   SDK, START_MANIFESTS, UART, WINDOWS, checked_read, failure_order, getter_bit,
                                   base_order, dispatch_receipt, history_program, lead_report, read_code_windows, rejection_endpoint, rejection_paths,
                                   child_setup_observation, link_setup_observation, error_length_boundaries, SETUP_MANIFEST,
+                                  iv_comparison, iv_receive_counts,
                                   member_history, rejection_review, review, review_history, RX_CLASS,
                                   rx_class_program, RX_LENGTH, rx_length_field, rx_length_program, schedule_position,
                                   timing_controls, unpack_control)
 
 
 class RejectionEvidence(unittest.TestCase):
+    @unittest.skipUnless((ARTIFACTS/'hi3372-iv-last-window-20261214'/'SHA256SUMS').is_file(),
+                         'local sealed IV comparison')
+    def test_iv_order_uses_original_failure_and_late_retirement_separately(self):
+        report=iv_comparison()
+        self.assertFalse(report['full_acceptance'])
+        self.assertIsNone(report['mic'])
+        for key,expected in [('link_check',(115,43,12,52,8)),('iv_last',(134,42,15,71,6))]:
+            result=report[key]
+            rx=result['t_native']
+            self.assertEqual((rx['events'],rx['clean_empty'],rx['rejected_zero_length_field'],
+                              rx['signature_8010_nonzero_length_field'],rx['other_nonzero_length_field']),expected)
+            self.assertEqual((rx['clean_nonempty'],rx['queued'],result['t_periodic']['delivered']),(0,0,0))
+            self.assertIsNone(result['g_native']['nonempty'])
+            self.assertTrue(result['g_host']['valid_snapshot'])
+            self.assertEqual(result['g_host']['entries'],0)
+            self.assertTrue(result['link']['public_words_match'])
+            self.assertIsNone(result['link']['engine_inputs'])
+            self.assertFalse(result['normal_release'])
+            self.assertTrue(result['t_tx']['public_balanced'])
+            self.assertEqual((result['g_after_return']['credit'],result['t_pools']['credits']),(16,2))
+        b=report['iv_last']
+        self.assertEqual(b['error_fields']['descriptor_size'],dict(count=77,first=48,status=0x80d0))
+        self.assertEqual((b['t_stats']['tx_used'],b['t_pools']['tx_used']),(1,0))
+        self.assertFalse(b['formal_checks']['t']['pools'])
+        self.assertEqual((b['g_at_down']['pending'],b['g_after_return']['pending']),(1,0))
+
+    def test_iv_comparison_separates_empty_rejected_and_nonempty(self):
+        track=dict(first=0,codes='1345',legend={
+            '1':dict(kind='clean_zero'),'2':dict(kind='clean_nonzero'),
+            '3':dict(kind='error',raw11=324,signature=0x8010),
+            '4':dict(kind='error',raw11=0,signature=0x8010),
+            '5':dict(kind='error',raw11=324,signature=0x8008)})
+        native=dict(descriptors=4,valid=1,errors=3,queued=0)
+        delivery=dict(valid=1,zero=1)
+        result=iv_receive_counts(track,native,delivery)
+        self.assertEqual((result['signature_8010_nonzero_length_field'],
+                          result['other_nonzero_length_field'],result['rejected_zero_length_field']),(1,1,1))
+        self.assertFalse(result['accepted_nonempty_observed'])
+        self.assertIsNone(result['rf_opportunities'])
+        for short in (dict(track,first=1), dict(track,codes='134'),dict(track,codes='1347')):
+            with self.assertRaises(ValueError):
+                iv_receive_counts(short,native,delivery)
+        with self.assertRaises(ValueError):
+            iv_receive_counts(track,native,dict(delivery,zero=0))
+        clean=iv_receive_counts(dict(track,codes='1111'),dict(native,valid=4,errors=0),dict(valid=4,zero=4))
+        self.assertFalse(clean['accepted_nonempty_observed'])
+        self.assertEqual(clean['signature_8010_nonzero_length_field'],0)
+        good=iv_receive_counts(dict(track,codes='1121'),dict(native,valid=4,errors=0),dict(valid=4,zero=3))
+        self.assertTrue(good['accepted_nonempty_observed'])
+        self.assertEqual((good['clean_nonempty'],good['queued']),(1,0))
+
     @unittest.skipUnless((ARTIFACTS/'hi3372-group-install-window-20261213'/UART).is_file(), 'local UART')
     def test_synthetic_link_receipt_needs_owned_checks_and_same_public_sync(self):
         # Synthetic new row attached in memory only. Not a hardware observation.

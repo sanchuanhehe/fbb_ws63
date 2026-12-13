@@ -2038,6 +2038,25 @@ python3 -B -m unittest test_audit_iob_install
 描述符分属不同的表，0x11c28 的动作也要单独解释。工具不推断直接分派、
 实际硬件引擎输入或第三方板卡兼容性。运行时证据仍走 media_evidence.py。
 
+在仓库根目录复核 IV_LAST 与 LINK_CHECK 的双端原始记录。需 Python 3、
+本机固定 SDK 及两轮封存的镜像、原始采集、部署和退休凭据。命令只读，
+不连接设备、不烧录、不复位。第一条输出原业务 JSON，保留本轮失败退出码 1。
+第二条输出两轮分项 JSON，退出码 0 仅表示证据可解析和计数对账成功。
+第三条逐字节核对两份结果、历史失败与固件回读，需 Bash、sha256sum 和 cmp。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/media_evidence.py" "$a/hi3372-iv-last-window-20261214"
+python3 -B "$p/iob_control_evidence.py" --iv-order
+bash "$a/hi3372-iv-last-result-20261214/replay.sh"
+```
+
+只对 T 的完整描述符序列区分合格空、合格非空、错误签名与原始长度字段。
+G 未采原生直方图，使用 null。遇到原始清单、身份或计数不闭合时拒绝出具
+对照。不能以零有效帧、零内容差错或故障后的池清空替代交付和正常释放。
+
 复核 LINK_CHECK 时，沿用上方环境、方格 GROUP_INSTALL 和两块板各自的
 ROM 证据。必须同时换用 309 新 ELF 和 `--link-check`。该离线选项继续
 校验创建、排程和初始分派表，并在 `link_controls` 单列父链选择、安装检查、

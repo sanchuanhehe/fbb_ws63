@@ -713,6 +713,99 @@ def error_length_boundaries(track, samples, quota, descriptor_length):
                 actual_pdu_length=None)
 
 
+def iv_receive_counts(track, native, delivery):
+    """T descriptor signatures only. A rejected length field can be stale."""
+    codes, legend=track['codes'],track['legend']
+    require(track['first']==0 and len(codes)==native['descriptors'] and
+            set(codes)<=set(legend), 'incomplete T event coverage')
+    errors=Counter()
+    first={}
+    for event,code in enumerate(codes):
+        row=legend[code]
+        if row['kind']=='error':
+            key=(row['signature'],row['raw11'])
+            errors[key]+=1
+            first.setdefault(key,event)
+    clean=sum(legend[c]['kind']=='clean_nonzero' for c in codes)
+    empty=sum(legend[c]['kind']=='clean_zero' for c in codes)
+    require(clean+empty==native['valid']==delivery['valid'] and empty==delivery['zero']
+            and sum(errors.values())==native['errors']==len(codes)-clean-empty, 'T buckets do not close')
+    raw=sum(n for (_,length),n in errors.items() if length>0)
+    sig=sum(n for (status,length),n in errors.items() if status==0x8010 and length>0)
+    return dict(events=len(codes),clean_empty=empty,clean_nonempty=clean,queued=native['queued'],
+                rejected_nonzero_length_field=raw,rejected_zero_length_field=native['errors']-raw,
+                signature_8010_nonzero_length_field=sig,other_nonzero_length_field=raw-sig,
+                rejected=[dict(signature=hex(k[0]),raw11=k[1],count=errors[k],first_event=first[k])
+                          for k in sorted(errors)],
+                accepted_nonempty_observed=bool(clean),rf_opportunities=None,
+                scope='Raw status and length fields. Neither a MIC classification nor a count of transmitted frames.')
+
+
+def iv_window(trial):
+    """Use the signed-image, actual START and ownership gates of the existing paired reviewer."""
+    import map_replay
+    report=media_review(trial)
+    raw=(trial/UART).read_bytes()
+    receipt=json.loads((trial/'observe/result.json').read_bytes())
+    active=raw[receipt['reset_boundary']['offset']:]
+    track=map_replay.replay(active,require_event_track=True,require_rx_stamps=True,
+        vendor_child_map_version=1,vendor_rx_base_version=1,vendor_b2_map_version=1,vendor_tx_pd_version=1)
+    link=report['link_setup']
+    setup=link['record']
+    ident=track['identity']
+    require(track['sync_word']==setup['child_sync'] and
+            (ident['parent'],ident['child'],ident['handle'])==
+            (setup['generation'],setup['epoch'],setup['iob']), 'crossed T event and install record')
+    fg,ws=report['fangge'],report['ws63']
+    def single(name):
+        require(len(ws.get(name,[]))==1, 'missing or duplicate '+name)
+        return ws[name][0]
+    end,cons=single('END'),single('CONSUMPTION')
+    require(ws['boundary_accounted'] and ws['length_accounted'] and
+            all(report['ws63_checks'][k] for k in ('rxpd','rx_boundary','rx_length')),
+            'T event lengths are not accounted')
+    counts=iv_receive_counts(track['event_track'],single('RX_NATIVE'),single('RX_BOUNDARY'))
+    samples=report['boundary']['samples']
+    final=samples['peer_stop_exit']
+    radio=_row(active,'QUERY_VENDOR_RADIO','version generation acb pdu_g pdu_t result irq','CTRL')
+    require(radio and radio['version']==3 and (radio['generation'],radio['acb'])==
+            (setup['generation'],setup['acb']) and radio['result']==radio['irq']==0 and
+            radio['pdu_g']==radio['pdu_t']==327, 'different unicast configuration')
+    tx=report['tx_selection']['samples']
+    require(tx and all(s['checks']['length'] and s['length']==324 for s in tx),'different T descriptor')
+    lengths=error_length_boundaries(track['event_track'],track['event_samples'],radio['pdu_g'],tx[0]['length'])
+    g_trace=report['boundary']['complete'] and not any(v['overflow'] for v in samples.values())
+    credit=report['credit_tail']['samples']
+    run='FAULT_SOURCE_RUN' if 'FAULT_SOURCE_RUN' in ws else 'SOURCE_RUN'
+    return dict(window=trial.name,manifest=report['manifest'],uart_sha256=sha(raw),binding=report['binding'],
+                link=link,events=track['event_track'],t_native=counts,error_fields=lengths,
+                first_t_loaded=tx[0]['event'],g_started=report['start'],g_install=report['group_install'],
+                t_local_fault=failure_order(active,ident) if run=='FAULT_SOURCE_RUN' else None,
+                g_native=dict(nonempty=None,signature_8010=None,scope='No native G histogram in this application.'),
+                g_host=dict(valid_snapshot=g_trace,entries=final['entries'] if g_trace else None,
+                            matched=final['matched'] if g_trace else None,
+                            delivered=final['counts']['delivered'] if g_trace and final['counts'] else None),
+                g_media={k:fg[k] for k in ('generated','accepted','generation_span_us','source_elapsed_us','callbacks','valid',
+                                         'invalid','repeat','consumed','zeros','cancelled')},
+                t_media=dict(generated=single(run)['generated'],generation_span_us=ws['generation_span_us'],
+                             submitted=end['submitted'],received=end['received'],bad=end['bad'],
+                             duplicate=end['duplicate'],consumed=cons['consumed'],zero=cons['zero']),
+                t_rx_service=single('RX_SERVICE'),t_periodic=single('RX_PERIODIC'),
+                t_core=single('CORE_FAULT'),t_stats=single('STATS'),
+                t_tx=ws.get('fault_tx_final'),t_native_tx=single('TX_LEDGER'),t_pools=report['ws63_pools'],
+                g_at_down=credit['down'],g_after_return=credit['after'],g_after_down=report['loss_tail'],
+                normal_release=report['normal_release'],terminal_loss=report['terminal_loss'],
+                formal_checks=dict(g=report['fangge_checks'],t=report['ws63_checks']))
+
+
+def iv_comparison():
+    import observe_309 as t
+    a,b=[iv_window(ARTIFACTS/k) for k in t.LINK_WINDOWS]
+    return dict(version=1,link_check=a,iv_last=b,engine_inputs=None,mic=None,actual_air_opportunities=None,
+                same_packet=None,rf_samples=0,full_acceptance=False,
+                scope='Two distinct protected sessions. G and T clocks are local. No RF, no inferred success from zero errors.')
+
+
 def replay(trial, *, edges=False, lead=False, dispatch=False, history=False):
     from coupler_ft1 import binding
     manifest = (trial/'SHA256SUMS').read_bytes()
@@ -1020,10 +1113,15 @@ if __name__ == '__main__':
     mode.add_argument('--rx-length', action='store_true', help='verify clean and rejected G RX descriptor boundaries')
     mode.add_argument('--rx-rejection', action='store_true', help='compare RX_LEAD against archived per-role RX errors')
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
+    mode.add_argument('--iv-order', action='store_true', help='compare the two frozen protected 309 initialization orders')
     args = parser.parse_args()
+    if args.iv_order and (args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
+        parser.error('IV order requires the two original sealed windows and no export')
     if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.rx_length:
+    if args.iv_order:
+        report = iv_comparison()
+    elif args.rx_length:
         report = rx_length_program((args.root/RX_LENGTH/'session.log').read_text(), args.sdk, args.export)
     elif args.rx_class:
         report = rx_class_program((args.root/RX_CLASS/'session.log').read_text(), args.sdk, args.export)

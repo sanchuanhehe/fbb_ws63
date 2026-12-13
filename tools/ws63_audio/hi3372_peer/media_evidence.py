@@ -1240,6 +1240,7 @@ HOST_CANCEL_SEAL = '904b6ae07e95d693983b5612f782a29b10ca8872324a9083e7b9abc7ae30
 
 GROUP_INSTALL_SEAL = 'cce0007bd3bb43c0d7c4b61040d2619468e2fdaa83f32bca9d2c2dc8a63823e2'
 LINK_CHECK_SEAL = '6ce1274fe0c24f4d4de577cb7e3af76faa2cd37802dbd8c3075a73d5f876d878'
+IV_LAST_SEAL = '63dfee463eb5a3f7aa4bf296451d5af985d16635979bad95e27baef710fac35e'
 
 
 def cancel_inputs(root, g, t, uart, read):
@@ -1247,14 +1248,15 @@ def cancel_inputs(root, g, t, uart, read):
     import observe_3372 as peer
     from observe_309 import HOST_CANCEL_TRIAL
     from iob_control_evidence import require, sha
-    links = root == peer.ARTIFACTS/peer.LINK_CHECK_TRIAL
+    iv_last = root == peer.ARTIFACTS/peer.IV_LAST_TRIAL
+    links = iv_last or root == peer.ARTIFACTS/peer.LINK_CHECK_TRIAL
     check = links or root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
     installation = peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL if links else root
     if check:
         seal, release_id = GROUP_INSTALL_SEAL, peer.GROUP_INSTALL_RELEASE
         folder_name, flag, objects = 'hi3372-group-install-20261213/checked', 'group-install-1', 40
         if links:
-            seal = LINK_CHECK_SEAL
+            seal = IV_LAST_SEAL if iv_last else LINK_CHECK_SEAL
     else:
         require(root == peer.ARTIFACTS/HOST_CANCEL_TRIAL, 'unknown cancellation trial')
         seal, release_id = HOST_CANCEL_SEAL, peer.HOST_CANCEL_RELEASE
