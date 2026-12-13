@@ -1498,3 +1498,24 @@ HANDOFF 观察器限定上述 G 镜像和原 QUERY_START T，计划版本 tx_han
 只读取本轮证据，输出 tx_handoff、media_completions、credit_tail、双端媒体和
 清退结果。单独验证可运行 `python3 -B -m unittest discover -s "$p"`，沿用上节
 PYTHONPATH。旧固件没有逐帧下交记录，仍按历史条件判定。
+
+### 309 故障退场的 TX 对账
+
+`--query-media` 的首会话在故障停放后，随 FAULT_SOURCE_RUN 最多输出一次
+FAULT_TX_FINAL。captured_us 和 initial_used 属于首次故障快照。后续计数来自
+完成 rearm、尚未开始新会话的 core。END 可能先于最后的取消回调。不能把
+原 END.tx_error 全部解释为发送失败，也不能把未完成的旧快照覆盖为新数值。
+
+使用 Python 3，在工程根目录离线读指定的单次 UART。没有设备操作。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B -m unittest test_media_evidence
+python3 -B -c 'import sys,json,media_evidence as m; print(json.dumps(m.fault_tx_final(sys.stdin.buffer.read()),indent=2))' < "$UART"
+```
+
+只有一条完整摘要，且源、父连接、退休时间、原生下交和完成数、单槽占用与
+归还均相符，才可报告 cancelled_before_dispatch。歧义或无记录返回 null。
+旧版整轮报告不补录新字段。新项只解释本地差额，不决定正常媒体、空口或
+RELEASE 验收。新镜像未经下一次独立计划和实装核对，不能用于已有冻结窗口。

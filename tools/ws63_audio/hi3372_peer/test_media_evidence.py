@@ -5,6 +5,53 @@ import media_evidence as m
 
 
 class NativeMedia(unittest.TestCase):
+    @staticmethod
+    def retired_tx():
+        # Parent, stream and public session are deliberately different.
+        return (b'[AUDIOPCM] TX_LEDGER generation=7 valid=1 submitted=2 programmed=2 returned=2 cancelled=0 expired=0 security=0 collected=2 free=2 queued=0 inflight=0 done=0 irq=0\n'
+                b'[AUDIOPCM] TX_RESIDENCY_ORIGIN generation=7 source_generation=3 ticket=2 valid=1 irq=0\n'
+                b'[AUDIOPCM] END node=2 fault=-8 submitted=3 sent=0 tx_error=3 irq=0\n'
+                b'[AUDIOPCM] RETIRED_REPORT_CAPTURE session=1 parent=7 captured_us=50001 stored=1 held=1 dropped=0 irq=0\n'
+                b'[AUDIOPCM] REARM_RETIRED session=1 parent=7 fault=-8 tx_used=0 rx_used=0 credits=2 core_generation=4 state=parked irq=0\n'
+                b'[AUDIOCTRL] PARENT_AUTH_RETIRED generation=7 fault=-9 notification_error=0 irq=0\n'
+                b'[AUDIOPCM] FAULT_SOURCE_RUN version=1 parent=7 session=1 generation=3 period_us=10000 fault=-8 generated=3 first_index=0 last_index=2 first_us=10000 last_us=30000 stop_observed_us=50000 stop_kind=4 clock_errors=0 captured_us=50001 emitted_us=51000 slot=0 capacity=2 dropped=0 scope=frozen-local-generation-completion-not-observation-window irq=0\n'
+                b'[AUDIOPCM] FAULT_TX_FINAL version=1 parent=7 session=1 generation=3 slot=0 captured_us=50001 initial_used=0 submitted=3 dispatch=2 invalid=0 completed=0 unconfirmed=2 expired=0 cancelled=1 failed=0 irq=0\r\n')
+
+    def test_parked_tx_is_not_a_normal_media_or_delivery_verdict(self):
+        raw = self.retired_tx()
+        old = m.ws63(raw[:raw.index(b'[AUDIOPCM] FAULT_TX_FINAL')])
+        self.assertNotIn('fault_tx_final', old)
+        now = m.ws63(raw)
+        summary = now.pop('fault_tx_final')
+        self.assertEqual(now, old)
+        self.assertTrue(summary['accounted'])
+        self.assertEqual(summary['cancelled_before_dispatch'], 1)
+        self.assertEqual(summary['record']['unconfirmed'], 2)
+        self.assertFalse(m.follower_checks(now)['error_free'])
+        self.assertFalse(m.follower_checks(now)['callbacks'])
+        delayed = raw.replace(b'initial_used=0', b'initial_used=1').replace(b'tx_error=3', b'tx_error=2')
+        self.assertTrue(m.fault_tx_final(delayed)['accounted'])
+
+    def test_parked_tx_does_not_attribute_a_gap_with_missing_or_crossed_evidence(self):
+        raw = self.retired_tx()
+        mark = raw.index(b'[AUDIOPCM] FAULT_TX_FINAL')
+        for old, new in ((b'generation=3 slot', b'generation=2 slot'),
+                         (b'source_generation=3', b'source_generation=7'),
+                         (b'slot=0 captured_us=50001', b'slot=1 captured_us=50001'),
+                         (b'captured_us=50001 initial', b'captured_us=50002 initial'),
+                         (b'session=1', b'session=2'),
+                         (b'held=1 dropped=0', b'held=1 dropped=1'),
+                         (b'tx_error=3', b'tx_error=2'), (b'collected=2', b'collected=1'),
+                         (b'free=2', b'free=1'), (b'dispatch=2', b'dispatch=3'),
+                         (b'invalid=0', b'invalid=1'), (b'unconfirmed=2', b'unconfirmed=1'),
+                         (b'failed=0', b'failed=0 failed=0'), (b'cancelled=1', b'cancelled=-1')):
+            with self.subTest(old=old):
+                changed = raw.replace(old, new)
+                self.assertNotEqual(changed, raw)
+                self.assertFalse(m.fault_tx_final(changed)['accounted'])
+        for broken in (raw[:-2], raw+raw[mark:], raw[mark:]+raw[:mark]):
+            self.assertIsNone(m.fault_tx_final(broken)['cancelled_before_dispatch'])
+
     def test_follower_start_decisions_are_local_and_bound_to_real_replies(self):
         raw=(b'[AUDIOPCM] QUERY_START_SCOPE version=1 parent=2 stream=9 open=1 instant=81 associated_us=250 count=2 overflow=0 irq=0\r\n'
              b'[AUDIOPCM] QUERY_START_DECISION parent=2 index=0 operation=1 prepared_us=230 associated=0 ready=0 queued=0 result=12 irq=0\n'

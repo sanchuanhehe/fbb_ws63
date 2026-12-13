@@ -12,6 +12,7 @@ import re
 import struct
 
 from credit_tail import decode_tail
+from secure_pcm_evidence import _row, fault_source_observation
 from tx_handoff import decode_handoff
 from media_txpd import bind_map, read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
@@ -490,6 +491,53 @@ def rxpd_row(tag, data):
     return row
 
 
+def fault_tx_final(raw):
+    """Resolve only a single parked 309 source and fully retired native TX batch."""
+    tag = b'[AUDIOPCM] FAULT_TX_FINAL'
+    fields = ('version parent session generation slot captured_us initial_used submitted dispatch '
+              'invalid completed unconfirmed expired cancelled failed irq')
+    final = _row(raw, 'FAULT_TX_FINAL', fields, 'PCM')
+    source = fault_source_observation(raw, 10000)
+    end = _row(raw, 'END', 'node submitted sent tx_error irq', 'PCM')
+    ledger = _row(raw, 'TX_LEDGER', 'generation valid submitted programmed returned cancelled '
+                  'expired security collected free queued inflight done irq', 'PCM')
+    stamp = _row(raw, 'TX_RESIDENCY_ORIGIN', 'generation source_generation valid ticket irq', 'PCM')
+    result = dict(record=final, accounted=False, cancelled_before_dispatch=None,
+                  scope='Single local fault summary. No ticket assignment, RF or RELEASE verdict.')
+    line = next((line for line in raw.splitlines(keepends=True) if line.startswith(tag)), b'')
+    if (not final or not end or not ledger or not stamp or
+            not source['observation_pass'] or not source['source_exercised'] or
+            raw.count(tag) != 1 or not line.endswith(b'\n') or
+            raw.find(tag) < raw.find(b'[AUDIOPCM] FAULT_SOURCE_RUN ') or
+            line.rstrip(b'\r\n') != tag + b''.join(f' {k}={final[k]}'.encode() for k in fields.split()) or
+            final['version'] != 1 or final['irq'] != 0 or
+            any(not 0 <= v < (1 << 64) for v in final.values())):
+        return result
+    run = source['record']
+    same = (final['session'] == 1 and final['slot'] == 0 and
+            all(final[k] == run[k] for k in ('parent', 'session', 'generation', 'slot', 'captured_us'))
+            and final['parent'] == ledger['generation'] == stamp['generation']
+            and final['generation'] == stamp['source_generation'] and stamp['ticket'] > 0
+            and stamp['valid'] == ledger['valid'] == 1 and stamp['irq'] == ledger['irq'] == 0)
+    # dispatch samples count calls to the backend, not acceptance by native TX.
+    # A refusal, expiry or missing native return precludes attributing the gap.
+    sent = final['dispatch']
+    native = (sent > 0 and all(ledger[k] == sent for k in
+              ('submitted', 'programmed', 'returned', 'collected')) and ledger['free'] == 2
+              and not any(ledger[k] for k in ('queued', 'inflight', 'done', 'cancelled', 'expired', 'security')))
+    public = (end['node'] == 2 and 0 <= end['sent'] <= final['completed'] and
+              0 <= end['tx_error'] <= final['unconfirmed'] + final['cancelled'] and
+              final['initial_used'] <= 2 and
+              end['sent'] + end['tx_error'] + final['initial_used'] == final['submitted'] and
+              end['submitted'] == final['submitted'] == sent + final['cancelled'] and
+              sent == final['completed'] + final['unconfirmed'] and
+              not any(final[k] for k in ('invalid', 'expired', 'failed')))
+    result.update(same_source=same, native_retired=native, public_balanced=public)
+    if same and native and public:
+        result.update(accounted=True, cancelled_before_dispatch=final['cancelled'])
+    return result
+
+
 def ws63(raw):
     # Missing or multiple terminal summaries cannot establish one generation.
     records = {}
@@ -533,6 +581,8 @@ def ws63(raw):
         records['length_accounted'] = length_accounted(records)
     if rxpd_order:
         records['rxpd_accounted'] = rxpd_accounted(records, rxpd_order)
+    if b'[AUDIOPCM] FAULT_TX_FINAL' in raw:
+        records['fault_tx_final'] = fault_tx_final(raw)
     return records
 
 

@@ -2601,6 +2601,22 @@ audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_gener
             (unsigned long long)s->stop_observed_us,s->stop_kind,s->clock_errors,
             (unsigned long long)retired_reports.slots[i].captured,(unsigned long long)emitted,
             i,PCM_REPORT_CAPACITY,retired_reports.dropped);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+        /* END can predate the last completion. The rearmed core keeps lifetime
+         * counters. Only the initial, single-session query can use them as totals.
+         * Keep the original slot immutable and identify its earlier capture. */
+        if(e->session==1 && endpoint.session==2 && retired_reports.used==1 && !retired_reports.dropped) {
+            audio_get_stats(endpoint.context,&endpoint_stats);
+            const audio_stats *final=&endpoint_stats;
+            osal_printk("[AUDIOPCM] FAULT_TX_FINAL version=1 parent=%u session=%u generation=%u slot=%u captured_us=%llu initial_used=%u submitted=%llu dispatch=%llu invalid=%llu completed=%llu unconfirmed=%llu expired=%llu cancelled=%llu failed=%llu irq=0\r\n",
+                e->parent_generation,e->session,s->generation,i,
+                (unsigned long long)retired_reports.slots[i].captured,retired_reports.slots[i].stats.tx_used,
+                (unsigned long long)final->submitted,(unsigned long long)final->tx_dispatch_samples,
+                (unsigned long long)final->tx_dispatch_invalid,(unsigned long long)final->tx_completed,
+                (unsigned long long)final->tx_unconfirmed,(unsigned long long)final->tx_expired,
+                (unsigned long long)final->tx_cancelled,(unsigned long long)final->tx_failed);
+        }
+#endif
 #if PCM_FAULT_STREAM_HISTORY
         fault_stream_report(&retired_reports.slots[i].streams,e,retired_reports.slots[i].captured,emitted);
 #endif

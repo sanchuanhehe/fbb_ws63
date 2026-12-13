@@ -4657,3 +4657,54 @@ python3 -B "$p/media_evidence.py" --first-tx "$t/observed-3372"
 python3 -B "$t/receipt-check.py" | cmp - "$t/receipt-check.json"
 python3 -B "$r/verify.py" | cmp - "$r/result.json"
 ```
+
+### 故障统计的两个时刻及下一次带载判别
+
+HANDOFF 的两次 AP1 补读只解决当轮 99/98 的差额。检查
+audio_pcm_endpoint_rearm 发现首次 report() 可以早于最后一笔发送回调。
+test_query_endpoint.c 复用真实 core 与 endpoint 的 fault_rearm_endpoint，
+让夹具在首次报告后才交回一笔已下交的取消。首次快照仍是占用 1、取消 0，
+停放后为下交 1、取消 1。重复 flush 仅输出一次。故障前后的原记录各自保留。
+本轮 99/98 中的取消发生在下交前，这个夹具覆盖了另一种不能混算的顺序。
+
+新候选只在 QUERY_MEDIA、单一首会话、有且仅有一份未丢失的冻结报告时，
+通过已存在的任务静止检查后读取最终累计值。media_evidence.py 检查
+FAULT_SOURCE_RUN、原 END、TX_RESIDENCY_ORIGIN 里的父连接与源代次、
+TX_LEDGER 和新摘要。多一帧可能来自无效计时、下层拒绝、下交后取消、
+过期或未退休等情况，不满足精确条件时不填未下交取消数。未改旧验收器。
+
+* 构建与测试目录为 `artifacts/ws63-audio/hi3372-fault-tx-final-20261213/rearm/`。
+  源码基于 83b9c0e4e，source.patch、source.sha256、build.sh 和 candidate.sha256
+  保存修改、命令和产物身份。上一级的初版只用冻结值，未实装，已由本版取代。
+  首次沙箱内 LeakSanitizer 无法执行，保留上级 host.log。最终在沙箱外使用
+  同一构建的 CTest 清单及 ASan/UBSan 主机程序，checked.log 1813/1813，
+  tool-suite.log 329/329。replay.log 核对两个旧窗口的媒体 FAIL 逐字节相同。
+* `build-fangge-media-309-fault-rearm-20261213/` SDK 构建通过。ELF
+  `e2a26367e02e4ab95a3bd19c48ca4f110a3608f725066df4f8bbf4587588b5e9`，
+  签名 `f80721a6f0fe90a75968ef03a7e3dec363f4673246cef90c6f7a50256b512e29`。
+  link-verify.json 与 stack-usage 中的 audio_pcm_endpoint.c.su 核实
+  0x263c6a 读统计、0x263ce8 输出，函数静态栈 144 B，retired_reports
+  仍为 6344 B。没有新增板测、RF 或正式回调结果。
+
+**带载排查仍优先。** tracks.json 用同一 map_replay.py 复核三个封存窗口。
+WAKE、QUERY_START、HANDOFF 的 T 原表预测与 2 MHz 重排预测不同的事件
+分别 71、72、68 个。前两轮全为 bit0，本轮有三个反例。事件 83、91、93
+均在 revision 2，分类为 0x8010/324。T 原表预测分别为 34、36、34，
+2 MHz 重排为 36、38、36。前者与保持首图交集、保持首图合并和随父合并
+三种 G 预测相同，后者与随父交集相同。仅靠这三个描述符不能区分这两组
+假设。它们来自逐事件分类，缺该事件的完整 RXPD 原字及独立同包 RF。
+即使六列均同频，三轮仍分别有 48、44、26 次 0x8010。没有依据强改信道图，
+更不能把它们计作有效业务接收。
+
+```sh
+a=artifacts/ws63-audio
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/map_replay.py" --explain-events --require-event-track \
+  "$a/hi3372-b2-wake-window-20261213" "$a/hi3372-query-start-window-20261213" \
+  "$a/hi3372-tx-handoff-window-20261213"
+python3 -B -m unittest discover -s "$p"
+cmake -S src/application/ws63/ws63_audio -B "$HOST_BUILD" -DCMAKE_C_COMPILER=clang -DAUDIO_SANITIZERS=ON
+cmake --build "$HOST_BUILD" -j 5
+ctest --test-dir "$HOST_BUILD" --parallel 6 --output-on-failure
+```

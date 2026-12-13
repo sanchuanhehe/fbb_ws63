@@ -1,9 +1,24 @@
 /* Real public core + application callback. The complementary query_media
  * fixture runs the SSAP, channel and session backend that issue cancellation. */
 #define WS63_AUDIO_QUERY_MEDIA 1
+static void check_retired_tx(const char *line);
+#define TEST_PCM_PRINT_HOOK(line) check_retired_tx(line)
 #define main retained_endpoint_models
 #include "test_pcm_endpoint.c"
 #undef main
+
+static unsigned final_reports;
+static void check_retired_tx(const char *line)
+{
+    if(!strstr(line,"[AUDIOPCM] FAULT_TX_FINAL "))return;
+    assert(endpoint.phase==PARKED && !irq && !endpoint.callback_depth && !deadline_active);
+    assert(fault_source_parent_ready==AUDIO_OK && fault_source_lines==1);
+    assert(core.state==AUDIO_DISCONNECTED && core.stats.credits==2 && !core.stats.tx_used);
+    assert(retired_reports.slots[0].stats.tx_used==1 && !retired_reports.slots[0].stats.tx_cancelled);
+    assert(strstr(line,"version=1 parent=1 session=1 generation=1 slot=0 captured_us="));
+    assert(strstr(line,"initial_used=1 submitted=1 dispatch=1 invalid=0 completed=0 unconfirmed=0 expired=0 cancelled=1 failed=0 irq=0"));
+    ++final_reports;
+}
 
 static void cancel_wait(unsigned node,audio_result cancel_error)
 {
@@ -42,5 +57,8 @@ int main(void)
     cancel_wait(2,AUDIO_OK);
     cancel_wait(2,AUDIO_E_RESOURCE);
     cancel_wait(1,AUDIO_OK);
+    assert(!final_reports);
+    fault_rearm_endpoint(2);
+    assert(final_reports==1);
     return 0;
 }
