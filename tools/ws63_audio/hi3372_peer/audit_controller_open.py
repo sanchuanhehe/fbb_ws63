@@ -1253,6 +1253,41 @@ def inspect_bmic_vendor_label_timing(image):
                         pdu_instant_offset=6, pdu_instant_store=0x520f0))
 
 
+def inspect_bmic_sed_map(image, symbols):
+    """Check both child map writers. Static reachability cannot identify the active map."""
+    # Half-open instruction ranges from the pinned, runtime-mapped bmic.
+    spans = (
+        (0x54bce, 0x54bd4, '4e9a365de3b93f94edb5be2c2bdf909981e3e50a5cb84d37ee36502eda431a40'),
+        (0x54c6e, 0x54c8c, 'b8a8847e53b03c5ee552ddf62c31ed947d3d539cd927442453b8134426d08da8'),
+        (0x69c2c, 0x69c60, '655993e68e738b15902186e4fb08209180953f68f32326667dd4a35ac13c024c'),
+        (0x3ec16, 0x3ec28, '15b3e7ce102cd916f13adfddd309bcf1ab357128848da4c2b25af932f0695b26'),
+        (0x3c614, 0x3c6a2, 'd372cd08668ee55f6f5818ba505796c453071828a6d3f153d9c29ccc22946410'),
+        (0x3c6a2, 0x3c738, 'bc1b4f7e795a9cd0099422cc4668c006be87429401def41d3eeb5b5b04f4447a'),
+        (0x3c738, 0x3c818, 'a86cd3496fd909673c1543a2df266871000f4a8bb3de27ebc1f40323efe44894'),
+    )
+    for start, end, expected in spans:
+        if sha(image.read(start, end-start)) != expected:
+            raise ValueError(f'unverified bmic SED map writer at {start:#x}')
+    calls = {hex(pc):hex(jump_target(pc, int.from_bytes(image.read(pc,4), 'little'),
+                                     0 if pc in (0x54cd4,0x3ec24,0x3c72e) else 1))
+             for pc in (0x54cd4,0x54c72,0x3ec24,0x54c7e,0x69c34,0x54c88,0x3c760,0x3c7b4,0x3c72e,0x3c80e)}
+    for pc, name in ((0x54cd4, b'__wrap_lm_comm_get_desc_env'), (0x69c34, b'dm_get_gle_dev_priv_feat')):
+        rows = re.findall(rb'^-Wl,--defsym,' + name + rb'=0x([0-9a-fA-F]+)\r?$', symbols, re.M)
+        if len(rows) != 1 or int(rows[0],16) != int(calls[hex(pc)],16):
+            raise ValueError(f'unverified bmic SED ROM target at {pc:#x}')
+    return dict(scope='static conditional writes, no live branch or RF inference',
+                spans=[dict(start=a, end=b, file_offset=image.file_offset(a,b-a), sha256=h)
+                       for a,b,h in spans], targets=calls, sed_halfwords=[28,30,32,118,120],
+                parent_copy_gate=dict(pc=0x3ec16, child_offset=435, value=0),
+                rewrite_gate=dict(env_flag_offset=48, flag_mask=64, if_clear=True,
+                                  if_set_requires_both=True, env_byte=158+3,
+                                  private_feature_byte=3, required_mask=32),
+                possible_rewrite=dict(nonzero_return_at=0x54c82, call=0x54c88,
+                                      source_offset=1888, copy_offset=448, size=10,
+                                      conversion_call=0x3c7b4, final_store=0x3c7ea),
+                preserved_last_bit=15, projection_selectors=[0x3c71e,0x3c800])
+
+
 def inspect_bmic_vendor_event_contract(image):
     """Pin the stock B4 schedule writer and the first event readback boundary."""
     witnesses = {
@@ -1398,6 +1433,7 @@ def audit_profile(root, profile):
         result['vendor_tx_pool'] = inspect_bmic_tx_pool(image)
         result['vendor_label_timing'] = inspect_bmic_vendor_label_timing(image)
         result['vendor_event_contract'] = inspect_bmic_vendor_event_contract(image)
+        result['vendor_sed_map'] = inspect_bmic_sed_map(image, symbols)
         result['vendor_envelope'] = inspect_bmic_vendor_envelope(image, result['descriptor'], result['pre_descriptor'])
     return result
 

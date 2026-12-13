@@ -16,15 +16,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from analyze_control import native_sed_map
 from channel_map_evidence import board, IDENTITY, MASK, _delta
 from media_evidence import ws63, RXPD_DONE, RXPD_MASK
+from sed_channels import RF, TWO_MHZ, as_hex, projections
 from pcm_observation_evidence import native_counter_observation
 from pcm_session_evidence import rx_phase_observation, rx_error_observation
 from secure_pcm_evidence import _row
 from syncword_reference import encode
 
 
-# T/XS 10002 V2.2.0 table 45: physical 0..75, not RF 0..75.
-RF = tuple(i for i in range(1, 78) if i != 22)
-TWO_MHZ = sum(1 << i for i, rf in enumerate(RF) if rf % 2 == 0)
 REVERSE = tuple(int(f'{i:08b}'[::-1], 2) for i in range(256))
 UART = Path('observe/23121309.uart.bin')
 TRACK_CAPACITY = 384
@@ -54,19 +52,6 @@ def physical(random, sed):
     for _ in range(rank):
         sed &= sed - 1
     return (sed & -sed).bit_length() - 1
-
-
-def projections(parent):
-    # bmic 79ff4ed4, 0x3c652 and 0x3611c. The latter merges the previous
-    # physical bit, plus the upper edge neighbour at physical 19 and 74.
-    # These are alternatives, not a standard rule for merging measurements.
-    edges = (1 << 19) | (1 << 74)
-    return {'and': parent & TWO_MHZ,
-            'merge': (parent | parent << 1 | (parent >> 1 & edges)) & TWO_MHZ}
-
-
-def as_hex(bits):
-    return bits.to_bytes(10, 'little').hex()
 
 
 def schedule(m):

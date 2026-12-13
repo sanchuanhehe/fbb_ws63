@@ -1070,6 +1070,18 @@ python3 -B "$p/media_evidence.py" "$t"
 小端解码。halt_read_ms 覆盖命中后的读取段，不代表整个调试停顿。构造结束早于入队，
 八字节前缀相符不能唯一识别空口包。未读得前缀时保留 null。
 
+原厂 bmic 的两条条件写图路径可用 `python3 -B "$p/audit_controller_open.py"`
+离线核查。需有相邻的 Hi3372 headset 与 microphone SDK。JSON 中
+`profiles.bmic.vendor_sed_map` 列出指令范围、文件偏移、散列及调用目标。
+只读固件和 ROM 符号，无设备操作。
+
+隔离 TXPD 格式 3 在原停点内各读一次父、子 SED 的 28～33 和 118～121 字节。
+只允许原记录对应的 SED 表基址 0x3778、索引 1 和 2、身份完整且 TXPD 不重叠。
+两组原始五半字分别存入 `parent_words`、`child_words`，不能取证时均为 na。
+`txpd.sed_maps` 分别给出低 76 位、上部 4 位和同次父图投影相等项，允许多解
+或无解。版本 1、2 不生成该字段。实际停顿增加量未测，本项仅能判断构造时的
+寄存器快照。START / WAKE 观察器继续拒绝停点，不能把这个命令用于现装组合。
+
 `audit_controller_open.py` 的 `profiles.bmic.vendor_tx_pool` 核验固定签名 bmic 的
 池初始化字节和八段指令。v1 日志只有构造时的地址、偏移和长度。新读者对
 v1 保留 `pool_live`、`item_psn`、`prefix` 为 null（原始缺失时）。

@@ -4258,3 +4258,57 @@ python3 -B "$p/map_replay.py" --explain-events "$v" | cmp - "$m/diagnostic.json"
 python3 -B "$m/check.py" "$v"
 PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest discover -s "$p" -p 'test_*.py'
 ```
+
+### 方格 G 子图的两条写路径及观测边界，2026-12-13
+
+**旧实板能回答的范围。** 以下目录均在 artifacts/ws63-audio/。两轮都与
+WAKE 不同，不能移用图、事件号或 CRC。
+
+- hi3372-first-iob-event-sed-stride-20261207/observed-3372/first-iob-event-boot-trace.log
+  第 4325 行为 0x3cd18 入口，表偏移 0x3778、父 0x5981385c、子 0x59813940，
+  CRC 字节均为 039f00，另有子 +134，读取段耗时 289 ms。
+- hi3372-media-txpd-20261213/observed-3372/media-txpd-boot-trace.log
+  第 5391 行是 0x3c4fa，事件字段 10，H=0，业务 320 B，描述符 324 B。
+  仅读到子 CRC 与 TXPD 等，读取段耗时 650 ms。两轮都没留图的五个半字。
+- WAKE 的原始 309 UART 在同一父代次 1 上保存长 B2。选择字节为 0，
+  PDU 偏移 11 的十字节 feffbf3f00feffbfff3f 与 FIRST_PARENT_MAP 的 new 相同。
+  这使仅靠初图相等来区分 B2 图与父图来源不可行。实测 T 后续换图不证明 G 同步更新。
+
+**静态复核。** bmic 签名镜像 SHA-256
+79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36，
+bt_rom.sym SHA-256 68053cbbd88e90edf6d67d9c36ef98e5c6cd1ffa1bf8623a62f92c694ef903fb。
+以加载段映射和指令哈希为准，汇编索引为
+hi3372-llcp-rx-dispatch-20261206-r1/controller-mapped.asm。
+
+| 位置 | 指令证据 | 限制 |
+|---|---|---|
+| 0x54c72 → 0x3ebc4 | 复制父 CRC。0x3ec16 读取子对象 +435，零值走 0x3c6a2，0x3c6ea～0x3c716 复制五个半字 | CRC 一致不能证明随后仍用这份图 |
+| 0x54bd0、0x54c7e → 0x69c2c | s3 来自 0x54cd4 → 0x4080。实参为 s3、3、32。环境 +48 的 0x40 清零时直接返回 1，否则需环境 +161 与 0x95260 所返表的 +3 均含 0x20 | 0x95260 符号为 dm_get_gle_dev_priv_feat，不能用标准 0x000a 或 0x0403 位图代入 |
+| 0x54c82～0x54c88 | 上述结果非零时再调 0x3c738，从 0x5479a 返回对象 +1888 取 10 B，另存子对象 +448。0x3c7b4 调 0x35e90，0x3c7da～0x3c7ea 再写五个半字 | +448 仅是源数据副本，未证 WAKE 走了此路 |
+| 0x3c71e 和 0x3c800 | 两条路都根据同类选择字段分流到 0x35f66 或 0x3c614。0x3c652～0x3c69c 对子 SED 五个半字应用掩码 | 选择值与最终图均缺少本轮实读，不能据此改 309 |
+
+**工具与验收。** 在既有独立的 media-down / RX_LENGTH 诊断入口补充格式 3。
+限定同一已识别 TXPD 返回点、完整节点链和已验证的两条 SED 地址。只追加四段
+有界读取，保留原始半字和上部位，对低 76 位比较全部可能的父图投影。
+地址不在白名单时无图，单边缺失或跨身份拼接拒绝。保持单次停点与恢复检查。
+停核时的构造现场无法证明实时上空口或随父换图。当前 START / WAKE 安装组合
+保持正常无停点保护，没有为此切回旧镜像。要区分随父与保持仍需同一成员在父图
+实际变化前后的 G 侧快照或独立频点观测。额外读数不能用于测量时延。
+
+证据目录 hi3372-g-sed-map-20261213/。rom-check/tests.log 保留一次独立测试
+缺少 ROM 变量的失败，已改为单独装载并核验固件与符号。pinned/ 复核 309 项
+主机测试通过，含 Tcl、Jim Tcl 模拟传输、读失败恢复和 ROM 变异拒绝。旧实板
+TXPD 回放两个判据均保留退出 1。四窗默认输出及 WAKE 详细预测未变。
+无新固件、实板、IQ、CRC 解码或唯一关联包。新取证字段实机未验证。
+SHA256SUMS 摘要 7a9830a5a2ccb34e93140b09a10ee80b58cae50cd0dabc5c7a614efe26348029。
+
+```sh
+a=artifacts/ws63-audio
+p=tools/ws63_audio/hi3372_peer
+l=$a/hi3372-g-sed-map-20261213
+export PYTHONPATH=tools/ws63_audio:$p
+(cd "$l" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$l/inputs.sha256"
+python3 -B "$p/audit_controller_open.py" | cmp - "$l/pinned/controller.json"
+python3 -B -m unittest discover -s "$p" -p 'test_*.py'
+```

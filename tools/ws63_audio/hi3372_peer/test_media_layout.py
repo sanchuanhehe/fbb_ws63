@@ -116,6 +116,8 @@ class TxpdTrace(unittest.TestCase):
         pd[4:6] = ((base+4)//4).to_bytes(2,'little')
         pd[24:26] = (reg[9] | 0xe000).to_bytes(2,'little')
         mem = {'10c01-1':h, '92c-4':0x3778, '93c-4':0x2000,
+               '59813878-6':'ffffff0f80ff', '598138d2-4':'ffefff8f',
+               '5981395c-6':'aaaa4a050055', '598139b6-4':'554555e5',
                '13018-6':'000001000200', '130c4-2':16, '13038-4':0, '1305c-4':15,
                '5981394a-3':'039f00', '12004-2':2, '59812038-28':pd.hex(),
                '1200c-4':0x14000, '14004-2':pcm+h, '14008-2':4, '14018-4':gle,
@@ -124,7 +126,7 @@ class TxpdTrace(unittest.TestCase):
                f'{0x59810000+base:x}-12':'000040010110021003100410'}
         mem.update(memory or {})
         m = ' '.join(f"{k} {v if isinstance(v,str) else v.to_bytes(int(k.split('-')[1]),'little').hex()}"
-                     for k,v in mem.items())
+                     for k,v in mem.items() if v is not None)
         r = ' '.join(f'{n} {v:#x}' for n,v in reg.items())
         args = [engine,'-e',TRACE] if engine=='jimsh' else [engine]
         out = subprocess.run(args, cwd=HERE, env=dict(os.environ, PEER_STAGE=TXPD_STAGE, PEER_LAYOUT=DOWN,
@@ -160,8 +162,37 @@ class TxpdTrace(unittest.TestCase):
             tx['member'] += 1
             self.assertIsNone(relate(pd,tx,data,b'')['first_host_prefix_equal'])
 
+    def test_paired_halfwords_are_bound_and_preserve_high_bits(self):
+        row, log = self.trace()
+        self.assertEqual(row['version'], '3')
+        for part in ('59813878-6','598138d2-4','5981395c-6','598139b6-4'):
+            self.assertEqual(log.count('read '+part), 1)
+        maps = decode(log.encode(),0)['sed_maps']
+        self.assertEqual((maps['parent'],maps['child']), ('ffffff0f80ffffefff0f','aaaa4a05005555455505'))
+        self.assertEqual((maps['parent_upper'],maps['child_upper']), (8,14))
+        self.assertEqual(maps['equal_nonempty'], ['and'])
+        self.assertEqual(maps['outside_2mhz'], '00'*10)
+        for bad in (log.replace(row['child_words'],'na'), log.replace(row['parent_words'],'na'),
+                    log.replace(row['child_words'],'f'*19), log.replace('state=complete','state=partial'),
+                    log.replace('ids=000001000200','ids=000000000200')):
+            with self.assertRaises(ValueError):
+                decode(bad.encode(),0)
+
+    def test_foreign_sed_skips_both_map_reads(self):
+        for change in ({'13018-6':'000000000200'}, {'92c-4':0x377c}, {'1503c-4':0x11130}):
+            row, log = self.trace(memory=change)
+            self.assertEqual((row['parent_words'],row['child_words']), ('na','na'))
+            self.assertNotRegex(log, 'read 5981(3878|38d2|395c|39b6)-')
+            self.assertIsNone(decode(log.encode(),0)['sed_maps'])
+
+    def test_unreadable_map_restores_trigger_and_is_not_a_complete_trace(self):
+        self.trace(memory={'598139b6-4':None}, ok=False)
+
     def test_first_window_has_no_live_dli_or_pool(self):
         _,log = self.trace()
+        log = log.replace('version=3','version=2').replace(
+            ' parent_words=ffffff0f80ffffefff8f child_words=aaaa4a050055554555e5','')
+        self.assertNotIn('sed_maps', decode(log.encode(),0))
         legacy = log.replace('version=2','version=1').replace(
             'pcm_prefix=0110021003100410 item_psn=0000 item_sdu=4001 pool=689a010008 dli=00004001',
             'pcm_prefix=na')

@@ -265,6 +265,15 @@ proc offset_txpd_prefix {gle data h extent shift length pd raw sed reg_len pool}
     return [offset_read_bytes $addr 12]
 }
 
+proc offset_txpd_map_words {sed} {
+    # Pinned bmic writers 0x3c6ea..716 and 0x3c7da..7ea. Keep the fifth
+    # halfword intact. Never read the gap as a contiguous map.
+    if {$sed != 0x5981385c && $sed != 0x59813940} {error "unexpected bmic map address"}
+    set words [offset_read_bytes [expr {$sed+28}] 6]
+    append words [offset_read_bytes [expr {$sed+118}] 4]
+    return $words
+}
+
 proc offset_media_txpd {} {
     # bmic 0x3cd68 -> 0x3bcd0 -> 0x3bb70 -> 0x3bc88 -> 0x3c3f8.
     # The final +10 store has executed, the epilogue and queue append have
@@ -337,10 +346,20 @@ proc offset_media_txpd {} {
             }
         }
     }
-    echo [format "IOB_TXPD_ENTRY version=2 pc=0x3c4fa ra=0x%08x child=0x%08x ids=%s count=%s phase=%s event=%s sed=0x%08x sed_base=%s sed_crc=%s pd=0x%08x pd_base=%s pd_raw=%s reg_len=0x%08x node=0x%08x node_idx=%s aux=0x%08x aux_len=%s aux_offset=%s item=0x%08x item_len=%s item_offset=%s gle=%s gle_data=%s h=%s pcm_prefix=%s item_psn=%s item_sdu=%s pool=%s dli=%s halt_read_ms=%u state=%s" \
+    # One isolated descriptor stop, never a second trigger. Restrict the
+    # additional reads to the two banks witnessed on this diagnostic image.
+    set parent_words na
+    set child_words na
+    if {$state eq "complete" && $parent == 1 && $index == 2 &&
+        [offset_le_word $sed_base] == 0x3778 &&
+        ($pd+28 <= $sed-228 || $pd >= $sed+228)} {
+        set parent_words [offset_txpd_map_words [expr {$sed-228}]]
+        set child_words [offset_txpd_map_words $sed]
+    }
+    echo [format "IOB_TXPD_ENTRY version=3 pc=0x3c4fa ra=0x%08x child=0x%08x ids=%s count=%s phase=%s event=%s sed=0x%08x sed_base=%s sed_crc=%s pd=0x%08x pd_base=%s pd_raw=%s reg_len=0x%08x node=0x%08x node_idx=%s aux=0x%08x aux_len=%s aux_offset=%s item=0x%08x item_len=%s item_offset=%s gle=%s gle_data=%s h=%s pcm_prefix=%s item_psn=%s item_sdu=%s pool=%s dli=%s parent_words=%s child_words=%s halt_read_ms=%u state=%s" \
         $ra $child $ids $count $phase $event $sed $sed_base $sed_crc $pd $pd_base $pd_raw $reg_len \
         $node $node_idx $aux $aux_len $aux_offset $item $item_len $item_offset $gle $gle_data $h \
-        $pcm_prefix $item_psn $item_sdu $pool $dli [expr {[clock milliseconds]-$halted}] $state]
+        $pcm_prefix $item_psn $item_sdu $pool $dli $parent_words $child_words [expr {[clock milliseconds]-$halted}] $state]
 }
 
 proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0} {crc_init 0} {first_event 0} {b4_tx 0} {media_txpd 0}} {

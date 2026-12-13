@@ -2,6 +2,8 @@
 import hashlib
 import re
 
+from sed_channels import snapshot as channel_snapshot
+
 
 TRACE = 'media-txpd-boot-trace'
 EM = 0x59810000
@@ -9,6 +11,7 @@ EM = 0x59810000
 # boundary is retained for SED / TXPD; it does not bound the data pool.
 POOL, COUNT, STRIDE, NODE = 0x19a68, 8, 1492, 0x11120
 V2 = dict(item_psn=2, item_sdu=2, pool=5, dli=4)
+V3 = dict(parent_words=10, child_words=10)
 REGISTERS = 'ra child sed pd reg_len node aux item gle'.split()
 WIDTHS = dict(ids=6, count=2, phase=4, event=4, sed_base=4, sed_crc=3, pd_base=4,
               pd_raw=28, node_idx=2, aux_len=2, aux_offset=2, item_len=2, item_offset=1,
@@ -37,11 +40,14 @@ def decode(data, boot_exit):
         raise ValueError('missing, repeated or unrestored TXPD stop')
     fields = selected[1].split()[1:]
     row = dict(piece.split('=', 1) for piece in fields)
-    v2 = row.get('version') == '2'
+    v3 = row.get('version') == '3'
+    v2 = v3 or row.get('version') == '2'
     widths = {**WIDTHS, **V2} if v2 else WIDTHS
+    if v3:
+        widths.update(V3)
     if (len(fields) != len(row) or set(row) != set(REGISTERS) | set(widths) |
             {'version', 'pc', 'state', 'halt_read_ms'} or row['state'] not in ('partial','complete')
-            or row['version'] not in ('1','2') or (row['pc'],row['ra']) != ('0x3c4fa','0x0003c4f2')
+            or row['version'] not in ('1','2','3') or (row['pc'],row['ra']) != ('0x3c4fa','0x0003c4f2')
             or not re.fullmatch('[0-9]+', row['halt_read_ms'])):
         raise ValueError('unexpected bmic TXPD context')
     v = {}
@@ -60,7 +66,11 @@ def decode(data, boot_exit):
     result = dict(diagnostic_only=True, performance_eligible=False, state=row['state'],
                   raw=row, halt_read_ms=int(row['halt_read_ms']), header_bytes=v.get('h'),
                   constructed_pcm=False, on_air_confirmed=False, unique_packet_match=False)
+    if v3:
+        result['sed_maps'] = None
     if row['state']=='partial':
+        if V3.keys() & v.keys():
+            raise ValueError('map words without descriptor chain')
         if 'pcm_prefix' in v or 'dli' in v:
             raise ValueError('payload without descriptor chain')
         return result
@@ -103,6 +113,13 @@ def decode(data, boot_exit):
         checks['live_pool'] = pool_live
         if ('dli' in v) != ('pcm_prefix' in v) or ('dli' in v and not (shape and all(checks.values()))):
             raise ValueError('unattributed TXPD bytes')
+    if v3:
+        eligible = ((v['sed_base'],parent,child) == (0x3778,1,2) and
+                    all(checks[k] for k in ('sram','sed','pd','em')))
+        if V3.keys() & v.keys() != (V3.keys() if eligible else set()):
+            raise ValueError('missing or unbound bmic SED words')
+        if eligible:
+            result['sed_maps'] = channel_snapshot(v['parent_words'], v['child_words'])
     result.update(checks=checks, local_group=ids[0], label=ids[1], parent=parent,
                   member_index=child, handle=child+0xa0, sed_crc=v['sed_crc'], event_raw=v['event'],
                   count_raw=v['count'], item_bytes=v['item_len'], offset=v['aux_offset'],

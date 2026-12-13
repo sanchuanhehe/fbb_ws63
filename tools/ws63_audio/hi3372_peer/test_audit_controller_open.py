@@ -291,6 +291,31 @@ class ControllerOpenAuditTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'zeroing symbol'):
             audit.inspect_bmic_long_b2_compose(image, b'')
 
+    def test_bmic_sed_writers_and_private_feature_gate(self):
+        sdk, variant, pin, symbols_pin = audit.PROFILES['bmic']
+        path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
+        symbols = audit.SDK / sdk / audit.ROM_SYMBOLS
+        if not path.is_file() or not symbols.is_file():
+            self.skipTest('pinned bmic firmware unavailable')
+        data, rom = path.read_bytes(), symbols.read_bytes()
+        if (audit.sha(data), audit.sha(rom)) != (pin, symbols_pin):
+            self.skipTest('pinned bmic firmware unavailable')
+        image = MappedImage(data)
+        maps = audit.inspect_bmic_sed_map(image, rom)
+        self.assertEqual(maps['sed_halfwords'], [28,30,32,118,120])
+        self.assertEqual(maps['targets'], {
+            '0x54cd4':'0x4080', '0x69c34':'0x95260',
+            '0x54c72':'0x3ebc4', '0x3ec24':'0x3c6a2', '0x54c7e':'0x69c2c',
+            '0x54c88':'0x3c738', '0x3c760':'0x5479a', '0x3c7b4':'0x35e90',
+            '0x3c72e':'0x35f66', '0x3c80e':'0x35f66'})
+        with self.assertRaisesRegex(ValueError, 'SED ROM target'):
+            audit.inspect_bmic_sed_map(image, rom.replace(b'dm_get_gle_dev_priv_feat=', b'other='))
+        for address in (0x54c82, 0x69c44, 0x3ec16, 0x3c694, 0x3c716, 0x3c71e, 0x3c764, 0x3c7ea, 0x3c800):
+            with self.subTest(sed_writer=hex(address)), self.assertRaisesRegex(ValueError, 'SED map writer'):
+                altered = bytearray(data)
+                altered[image.file_offset(address, 1)] ^= 1
+                audit.inspect_bmic_sed_map(MappedImage(altered), rom)
+
     def test_pinned_bmic_radio_layout_requires_exact_instruction_witnesses(self):
         sdk, variant, pin, _ = audit.PROFILES['bmic']
         path = audit.SDK / sdk / 'interim_binary/socmn2/bt' / variant / 'bt_signed.bin'
