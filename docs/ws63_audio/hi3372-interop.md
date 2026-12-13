@@ -6349,3 +6349,21 @@ while IFS=- read -r pc end; do
 done < "$r/spans.txt" | cmp - "$r/linked-rx.asm"
 python3 -B -m unittest test_rx_status_evidence test_iob_control_evidence
 ```
+
+### 2026-12-13　TX_DISPATCH 同范围候选
+
+沿用 3442e0983 的 216 B 任务记录和双向零回调的独立判据。核对原构建、
+RX_LEAD 读回和签名包的三份清单。以下结果仅为离线打包，未操作目标板。
+
+* 候选 ELF 2f44f471…，签名 87c907af…，原 bmic 79ff4ed4…。只接受
+  RX_LEAD 签名 a02604b4… 和读回 05057dff…。原有 [0x2d000,0x153000)
+  共 294 扇区不变，最后 432 B 逐字节沿用原值。安装预期 f25f2385…。
+* 逐项检查两份 FWPKG 内的加载器和应用项、全部扇区及预期回滚内容。安装包
+  4e0a1c7b…，恢复包 65891b8a…，恢复目标为上轮应用。没有把生成恢复包
+  计作真实回读或上轮故障组退场。
+* 复现命令见工具 README 的 TX_DISPATCH 节。32 项 loader 单测通过。
+  哈希、原命令及输出在 artifacts/ws63-audio/hi3372-tx-dispatch-20261213/
+  的 candidate.sha256、pack-prepare.sh、pack-prepare.log、pack-files.sha256。
+  后续必须确认上轮 DOWN、两级归属和镜像身份，保留 phase 7 故障证据。
+  只可在实验恢复边界由整机重启隔离旧组。不得改写活动对象、伪造 0x2804
+  或把复位计入成功回收。

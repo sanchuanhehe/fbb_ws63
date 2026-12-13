@@ -1989,3 +1989,22 @@ JSON 分列 SDK 受理后未见第一级、第一级后未见第二级、第二�
 未见 A4 的 PSN。缺记录、身份不符、溢出或不完整均不通过。历史固件无此记录。
 上述命令不操作设备。此版本只构建和离线检查，原有板端读取配置不能用于此 ELF。
 详情和复现命令见 hi3372-interop.md 的“方格 PSN 95 与 A4 前的任务分派”。
+
+#### TX_DISPATCH 的离线安装与恢复包
+
+在仓库根目录运行，需要 Python 3、原版 Hi3372 SDK 和已有 RX_LEAD 的完整
+294 扇区读回。prepare 只向新的输出目录写文件，不打开设备。不能用早期
+HANDOFF 的镜像或只对签名区的读回来替代前像。
+
+```sh
+a=artifacts/ws63-audio
+python3 -B tools/ws63_audio/hi3372_peer/loader_download.py \
+  "$a/hi3372-peer-profile-20261205/original-acpu/acpu-partition.bin" \
+  "$a/hi3372-icb-lifecycle-20261213/sdk/application_signed.bin" \
+  --from-controller-group "$a/hi3372-rx-lead-20261213/sdk/application_signed.bin" \
+  prepare ../hi3372/headset "$a/dispatch-package-check" \
+  --predecessor-readback "$a/hi3372-rx-lead-window-20261213/flash3372/after.bin"
+```
+
+核对 manifest.json、sectors.json、install.fwpkg 和 restore.fwpkg。实装仍需
+独立的设备身份、旧状态和实时逐字节前像核对。apply 才会经 P2 改写设备。
