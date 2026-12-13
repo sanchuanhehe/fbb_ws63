@@ -5780,3 +5780,29 @@ checks 等于事件数，updates 和 overflow 为零。新图生效时间、前�
 Host；0x8010 的硬件原因仍未证实。事件 9 两个空帧头与事件 59 同事件
 双向带载头均有条件解。未识别 G 实际 RX 开窗或首四个 TXPD 的唯一发送。
 首事件、空帧进入与业务帧可用性继续分别判定。
+
+### 2026-12-13 单次测量封存
+
+原始失败窗口 c7cd4295c 的 140 项与修正窗口 e4fe5261c 的 288 项均核验。
+两窗口分别采集 0 次与 1 次。f821c281d 的主结果、0f4007604 的数字带边
+复核与 c1c9a227f 的宽带包络使用同一份联合 IQ。第一轮 Tcl 启动拒绝、
+修正轮媒体 FAIL 和恢复结果全部保留。事件 15～17 的明显功率出现在
+条件组起点约 5.2 ms 后，不能记成前四笔 TXPD 的发送。事件 59 没有
+同事件的 G 接收使能记录。复算和限制见 coupler-rf-evidence.md。
+
+离线汇总在下列目录的 receipt.json，含两个原始清单的摘要、源实际时长、
+阶段判据、资源账、未解项及未烧录候选。另有 68 项复核清单，SHA-256
+为 af4f36df037be70eff2b722a28eed716166e9d5ec89ea1779a7bcd523c9a9b20。
+保留 CMake 配置与测试日志，清理本次临时主机编译目录。host-invoked.txt
+记录原命令，host.sh 复建改用全新目录；build.sh 复建仍须换新名称。
+原始 replay.sh 绑定旧工具，使用 replay-pinned.sh 取 f821c281d 的版本。
+早期回放缺绝对路径校验所需的原文件，保留 replay-pinned.log，核对原文件
+与固定版本相同后重放结果见 replay-with-root.log。
+
+```sh
+set -euo pipefail
+k=artifacts/ws63-audio/hi3372-b2-map-candidate-20261213
+(cd "$k" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$k/check-batch.py" | cmp - "$k/receipt.json"
+bash "$k/envelope/review.sh"
+```
