@@ -1276,6 +1276,8 @@ def validate_vendor_install(parser, args):
                                         profile['vendor_iv_last'] = True
                                         if getattr(args,'vendor_tx_retire',False):
                                             profile['vendor_tx_retire'] = True
+                                            if getattr(args,'vendor_rxpd_window',False):
+                                                profile['vendor_rxpd_window'] = True
     mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
                   if key not in ('name', 'artifact_root') and value != profile.get(key, parser.get_default(key))]
     if mismatches:
@@ -1407,6 +1409,8 @@ def main():
                    help='observe both local SED selectors on the isolated --vendor-install-check follower')
     p.add_argument('--vendor-tx-retire',action='store_true',
                    help='observe owned T retirements against the original flush clock on the IV_LAST follower')
+    p.add_argument('--vendor-rxpd-window',action='store_true',
+                   help='observe RXPD words at the first nonzero length on the TX_RETIRE follower')
     p.add_argument('--vendor-iv-last',action='store_true',
                    help='compare enable/key/vector order on the unpublished protected --vendor-link-check child')
     p.add_argument('--vendor-rx-base',action='store_true',
@@ -1579,6 +1583,8 @@ def main():
         p.error('--vendor-link-check requires --vendor-install-check')
     if a.vendor_iv_last and not a.vendor_link_check:
         p.error('--vendor-iv-last requires --vendor-link-check')
+    if a.vendor_rxpd_window and (not a.vendor_tx_retire or not a.query_media):
+        p.error('--vendor-rxpd-window requires --vendor-tx-retire and --query-media')
     if a.vendor_tx_retire and (not a.vendor_iv_last or a.pcm_controller_clock_capture):
         p.error('--vendor-tx-retire requires --vendor-iv-last and exclusive use of the clock observer')
     if a.vendor_b2_map and not a.vendor_tx_pd:
@@ -2280,6 +2286,7 @@ def main():
     env['WS63_AUDIO_VENDOR_LINK_CHECK']=str(int(a.vendor_link_check))
     env['WS63_AUDIO_VENDOR_IV_LAST']=str(int(a.vendor_iv_last))
     env['WS63_AUDIO_VENDOR_TX_RETIRE']=str(int(a.vendor_tx_retire))
+    env['WS63_AUDIO_VENDOR_RXPD_WINDOW']=str(int(a.vendor_rxpd_window))
     env['WS63_AUDIO_VENDOR_RX_BASE']=str(int(a.vendor_rx_base))
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
     env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
@@ -2652,6 +2659,9 @@ def main():
         raise RuntimeError('PCM reconfiguration experiment marker mismatch')
     if (b'pcm_period_switch=1' in raw.read_bytes())!=a.pcm_period_switch:
         raise RuntimeError('PCM period-switch experiment marker mismatch')
+    for marker in (b'[AUDIOPCM] RX_EDGE_SCOPE version=1 ',b'[AUDIOPCM] RX_EDGE_ROW n='):
+        if (marker in raw.read_bytes())!=a.vendor_rxpd_window:
+            raise RuntimeError('Vendor RXPD transition marker mismatch')
     for marker in (b'[AUDIOPCM] TX_RETIRE_TRACK version=1 ',b'[AUDIOPCM] TX_RETIRE_BLOCK offset='):
         if (marker in raw.read_bytes())!=a.vendor_tx_retire:
             raise RuntimeError('Vendor retirement trace marker mismatch')
@@ -3015,6 +3025,11 @@ def main():
                             disassembly,'__wrap_dts_gle_read_cur_clock','ws63_native_tx_flush_clock')
                         checks['retire_after_close']=cold_control_call_witness(
                             disassembly,'tx_ledger_report','tx_retire_report')
+                    if a.vendor_rxpd_window:
+                        checks['edge_at_descriptor']=cold_control_call_witness(
+                            disassembly,'evt_task_gle_iob_process_rx_desc_isr','rxpd_edge')
+                        checks['edge_after_close']=cold_control_call_witness(
+                            disassembly,'tx_ledger_report','rx_event_report')
                 if a.query_peer_control:
                     checks.update(query_peer_control_link(disassembly, nm, media=a.query_media))
                     if a.query_media:
@@ -3347,6 +3362,7 @@ def main():
         **({'vendor_link_check_version':1} if a.vendor_link_check else {}),
         **({'vendor_iv_last_version':1} if a.vendor_iv_last else {}),
         **({'vendor_tx_retire_version':1} if a.vendor_tx_retire else {}),
+        **({'vendor_rxpd_window_version':1} if a.vendor_rxpd_window else {}),
         **({'vendor_rx_base_version':1} if a.vendor_rx_base else {}),
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,

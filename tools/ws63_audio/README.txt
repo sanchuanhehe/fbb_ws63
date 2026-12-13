@@ -10497,3 +10497,14 @@ python3 -B tools/ws63_audio/gfsk2m_evidence.py artifacts/ws63-audio/<已结束�
 仅 strict_pass 为真才退出 0。observation_pass 是更窄的本地诊断项，
 不抵消原始控制失败、帧差或 UNCONFIRMED。pd22_minus_slot 为本端相对已选
 方向槽起点的 16 位余数，没有确定的跨芯片硬件语义。
+
+309 RXPD transition, isolated FangGe G media
+  Use build_audio.py --vendor-rxpd-window only with the pinned
+  --vendor-tx-retire --query-media follower and its protected prerequisites.
+  SDK build outputs are new application artifacts. No reset or programming.
+  All three legacy modes omit the RX_EDGE block. In the new mode the retired
+  RX_EDGE_SCOPE and up to 11 RX_EDGE_ROW records follow RX_EVENT_BLOCK.
+  Order by descriptor n, validate the binding/cookie, DONE and extent first.
+  Control and length words on errors can be stale. These are observations,
+  never application deliveries. Run CTest query_media_rx_descriptor_transition
+  on the host without devices. Deployment and the paired proof are separate.

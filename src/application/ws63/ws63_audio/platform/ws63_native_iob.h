@@ -80,6 +80,20 @@ typedef struct {
     uint32_t queued,delivered,used,borrowed,active_bindings;
 } ws63_native_rx_custody;
 audio_result ws63_native_iob_rx_custody_read(ws63_native_rx_custody *out);
+#ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
+#if WS63_AUDIO_VENDOR_RXPD_WINDOW != 1 || WS63_AUDIO_VENDOR_TX_RETIRE != 1 || WS63_AUDIO_QUERY_MEDIA != 1
+#error The RXPD window is a private TX_RETIRE media observation only
+#endif
+/* Preserve the initial two slots and four descriptors either side of the
+ * first DONE with a nonzero length field. n is one-based, zero if unused.
+ * Rejected rows are bit patterns only. Even +4 may be stale slot data. */
+enum { WS63_RX_EDGE_HEAD=2, WS63_RX_EDGE_SIDE=4,
+       WS63_RX_EDGE_ROWS=WS63_RX_EDGE_HEAD+2*WS63_RX_EDGE_SIDE+1 };
+typedef struct {
+    uint32_t n,coarse;
+    uint16_t event,index,status,control,word,fine_raw;
+} ws63_rx_edge;
+#endif
 #ifdef WS63_AUDIO_QUERY_MEDIA
 /* Read only RXPD metadata before native release. A nonzero +26 on a
  * rejected descriptor can be residue from an earlier use of the slot. */
@@ -109,6 +123,10 @@ typedef struct {
     ws63_rxpd_word head[WS63_QUERY_RXPD_HEAD];
     ws63_rxpd_bin errors[WS63_QUERY_RXPD_BINS];
     ws63_rxpd_track track;
+#ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
+    uint32_t edge_first;
+    ws63_rx_edge edge[WS63_RX_EDGE_ROWS];
+#endif
 } ws63_rx_boundary;
 uint16_t ws63_query_iob_rx_length(uint16_t handle,uint8_t index);
 audio_result ws63_native_iob_rx_boundary_read(uint16_t handle,uint32_t generation,

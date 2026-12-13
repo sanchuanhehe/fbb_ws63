@@ -2245,6 +2245,16 @@ static __attribute__((noinline)) void rx_event_report(const ws63_rx_boundary *b)
         codes[n]=0;
         osal_printk("[AUDIOPCM] RX_EVENT_BLOCK offset=%u codes=%s\r\n",start,codes);
     }
+#ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
+    /* Slots are physical. Order by descriptor n, never by event or index. */
+    osal_printk("[AUDIOPCM] RX_EDGE_SCOPE version=1 generation=%u handle=%u cookie=%u descriptors=%u first_n=%u ambiguous=%u irq=%d\r\n",
+        channel.generation,channel.native.handle,b->cookie,b->descriptors,b->edge_first,b->ambiguous,osal_in_interrupt());
+    for(unsigned i=0;i<WS63_RX_EDGE_ROWS;i++) {
+        const ws63_rx_edge *r=&b->edge[i];
+        if(r->n)osal_printk("[AUDIOPCM] RX_EDGE_ROW n=%u event=%u index=%u status=%u control=%u word=%u coarse=%u fine_raw=%u\r\n",
+            r->n,r->event,r->index,r->status,r->control,r->word,r->coarse,r->fine_raw);
+    }
+#endif
 }
 #endif
 static __attribute__((noinline)) void rx_custody_report(void)

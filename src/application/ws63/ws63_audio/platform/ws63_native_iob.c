@@ -725,6 +725,26 @@ audio_result ws63_native_iob_observed(uint16_t iob,uint32_t generation,ws63_nati
 extern void native_evt_task_gle_iob_connection_established(void *,uint8_t);
 extern audio_result ws63_native_iob_sync_acquired(void *);
 extern audio_result ws63_native_iob_schedule_acquire_gate(void *);
+#ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
+/* Same checked slot and binding lock as rxpd_observe. Before the edge only
+ * the four look-back positions rotate. Freeze after four more descriptors.
+ * No length/base query and no retained EM address. */
+static __attribute__((noinline)) void rxpd_edge(ws63_rx_boundary *s,const volatile uint8_t *pd,uint16_t event,
+    uint8_t index,uint16_t status,uint16_t word,uint32_t coarse,uint16_t fine_raw)
+{
+    uint32_t n=s->descriptors;
+    if(s->ambiguous || !n || (s->edge_first && n-s->edge_first>WS63_RX_EDGE_SIDE))return;
+    if(!s->edge_first && (word>>5))s->edge_first=n; /* word already zero unless DONE */
+    unsigned slot;
+    if(n<=WS63_RX_EDGE_HEAD)slot=n-1u;
+    else if(!s->edge_first)slot=WS63_RX_EDGE_HEAD+(n-1u)%WS63_RX_EDGE_SIDE;
+    else slot=WS63_RX_EDGE_HEAD+WS63_RX_EDGE_SIDE+(n-s->edge_first);
+    ws63_rx_edge *r=&s->edge[slot];
+    r->n=n;r->event=event;r->index=index;r->status=status;r->word=word;
+    r->control=(status&0x8000u)?u16(pd+4):0;
+    r->coarse=coarse;r->fine_raw=fine_raw;
+}
+#endif
 extern audio_result ws63_native_iob_sync_track(void *,uint16_t,uint32_t,uint16_t);
 extern void ws63_native_iob_rx_phase_record(void *,uint16_t,uint16_t,uint32_t,uint16_t);
 extern void native_evt_task_gle_iob_process_rx_desc_isr(void *,uint8_t,uint16_t);
@@ -746,11 +766,20 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
         flow_stamp(&rx_flow.first_descriptor_us,&rx_flow.last_descriptor_us,uapi_tcxo_get_us());
         flow_count(&rx_flow.descriptors);rx_flow.last_descriptor_event=event_count;
 #endif
+#ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
+        uint16_t fine_raw=(uint16_t)(u16(pd+16)&0x3ffu);
+        uint32_t coarse=u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fffu)<<16);
+        ws63_native_iob_rx_phase_record(env,event_count,status,coarse,fine_raw);
+#else
         ws63_native_iob_rx_phase_record(env,event_count,status,
             u16(pd+18)|((uint32_t)(u16(pd+20)&0x3fffu)<<16),(uint16_t)(u16(pd+16)&0x3ffu));
+#endif
 #ifdef WS63_AUDIO_QUERY_MEDIA
         uint16_t word=(status&0x8000u)?u16(pd+26):0;
         rxpd_observe(b,event_count,index,status,word);
+#ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
+        rxpd_edge(&calls[b-links].counts,pd,event_count,index,status,word,coarse,fine_raw);
+#endif
 #endif
         ++stats.rx_descriptors;stats.last_rx_status=status;
         if(!(status&0x8000u))++stats.rx_missing_done;

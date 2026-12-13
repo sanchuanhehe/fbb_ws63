@@ -194,6 +194,9 @@ void native_evt_task_gle_iob_process_rx_desc_isr(void *e,uint8_t index,uint16_t 
         if(pd[3]&0x80)em_free_gle_rx_desc(index);
         /* Prove the observer did not retain and dereference a released slot. */
         pd[26]=pd[27]=0xee;
+#ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
+        pd[4]=pd[5]=0xee;
+#endif
         return;
     }
 #endif
@@ -788,6 +791,46 @@ int main(void)
            boundary.errors[1].count==193 && (boundary.errors[0].first.word>>5)==324);
     for(unsigned i=0;i<sizeof(boundary.track.packed);i++)assert(boundary.track.packed[i]==0x43);
     assert(freed==nfreed+boundary.descriptors && length_calls==queries_before && callbacks==ncallbacks);
+    ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
+#endif
+#ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
+    /* A loaded first descriptor must freeze the window even across a long
+     * run. A new cookie starts empty; then exercise an event wrap at n=53. */
+    assert(boundary.edge_first==1);
+    for(unsigned i=0;i<WS63_RX_EDGE_ROWS;i++)assert(boundary.edge[i].n<=5);
+    present=parent_present=1;parent_closing=0;
+    assert(ws63_native_iob_bind(3,1,0x123456,11)==AUDIO_OK);
+    nfreed=freed;queries_before=length_calls;ncallbacks=callbacks;old_parsed=parsed;
+    for(unsigned n=1;n<=65;n++) {
+        bad_pd[2]=n==50?0x81:n>=53?0xd0:0;
+        bad_pd[3]=n==49?0:0x80;
+        bad_pd[4]=(uint8_t)(n*8u);bad_pd[5]=0x42;
+        bad_pd[16]=(uint8_t)n;bad_pd[17]=0xfc;
+        bad_pd[18]=(uint8_t)n;bad_pd[19]=2;bad_pd[20]=1;bad_pd[21]=0xc0;
+        bad_pd[26]=n>=53||n==49?0x90:0x10;
+        bad_pd[27]=n>=53||n==49?0x28:0;
+        in_irq=1;evt_task_gle_iob_process_rx_desc_isr(env,1,(uint16_t)(n-53u));in_irq=0;
+        if(n==52) {
+            assert(ws63_native_iob_rx_boundary_read(3,11,&boundary)==AUDIO_OK);
+            assert(!boundary.edge_first && boundary.missing_done==1);
+        }
+    }
+    assert(ws63_native_iob_rx_boundary_read(3,11,&boundary)==AUDIO_OK);
+    assert(boundary.edge_first==53 && boundary.descriptors==65 && !boundary.track.discontinuities);
+    unsigned seen=0;
+    for(unsigned i=0;i<WS63_RX_EDGE_ROWS;i++) {
+        const ws63_rx_edge *r=&boundary.edge[i];
+        unsigned n=r->n;
+        assert((n>=1 && n<=2) || (n>=49 && n<=57));
+        seen|=1u<<(n<=2?n-1u:n-47u);
+        assert(r->index==1 && r->event==(uint16_t)(n-53u));
+        assert(r->coarse==0x10200u+n && r->fine_raw==n);
+        assert(r->status==(n==49?0:n==50?0x8081:n>=53?0x80d0:0x8000));
+        assert(r->control==(n==49?0:0x4200u+(uint8_t)(n*8u)));
+        assert(r->word==(n==49?0:n>=53?0x2890:0x10));
+    }
+    assert(seen==(1u<<WS63_RX_EDGE_ROWS)-1u);
+    assert(freed==nfreed+64 && parsed==old_parsed+65 && length_calls==queries_before && callbacks==ncallbacks);
     ws63_native_iob_retire(3);present=0;assert(ws63_native_iob_unbind(3)==AUDIO_OK);
 #endif
     rx_drain_tests();

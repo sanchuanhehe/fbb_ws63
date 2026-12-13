@@ -723,6 +723,11 @@ if("$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_VENDOR_RXPD_WINDOW}" STREQUAL "1" AND
+   (NOT "$ENV{WS63_AUDIO_VENDOR_TX_RETIRE}" STREQUAL "1" OR
+    NOT "$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1"))
+    message(FATAL_ERROR "RXPD transition samples require the TX_RETIRE query media follower")
+endif()
 if("$ENV{WS63_AUDIO_VENDOR_TX_RETIRE}" STREQUAL "1" AND
    (NOT "$ENV{WS63_AUDIO_VENDOR_IV_LAST}" STREQUAL "1" OR
     "$ENV{WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE}" STREQUAL "1"))
@@ -812,6 +817,9 @@ if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
                                                 set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_IV_LAST=1)
                                                 if("$ENV{WS63_AUDIO_VENDOR_TX_RETIRE}" STREQUAL "1")
                                                     set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_TX_RETIRE=1)
+                                                    if("$ENV{WS63_AUDIO_VENDOR_RXPD_WINDOW}" STREQUAL "1")
+                                                        set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_RXPD_WINDOW=1)
+                                                    endif()
                                                 endif()
                                             endif()
                                         endif()
