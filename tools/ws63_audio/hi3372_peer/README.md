@@ -1677,3 +1677,14 @@ python3 -B "$p/live_map.py" artifacts/ws63-audio/hi3372-live-map-window-20261213
 ```sh
 python3 -B "$p/live_map.py" "$t" --explain-unstable
 ```
+
+### 方格 HANDOFF 源时槽
+
+在上面的离线环境运行。只读已核验的 HANDOFF ELF、同次原始记录及两端回执。
+`source_slots` 用固定周期、首末时间、两份位图及生成/过期守恒区分生成前跳槽
+与生成后过期。证据不唯一返回 null。保留原退出码及接收、清退判据，不操作设备。
+
+```sh
+python3 -B "$p/media_evidence.py" "$t" --explain-source-slots \
+  "$a/hi3372-tx-handoff-20261213/sdk/application.elf"
+```

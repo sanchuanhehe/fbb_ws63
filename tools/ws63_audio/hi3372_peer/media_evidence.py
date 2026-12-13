@@ -807,14 +807,70 @@ def fault_owners(read, paths, member):
                                     all(p['cancelled'] == 1 and p['state'] == 2 for p in owners)))
 
 
-def review(trial, *, source_tail_elf=None):
+def source_slots(fg, handoff, trace, clock, checks):
+    """Infer only unambiguous pre-submit gaps on the pinned HANDOFF fault path.
+
+    hi3372_local_duplex (0x7005f0c4..0x7005f1a0) increments expired for
+    skipped slots AND for generation at/after the next absolute slot. Only
+    the latter increments generated. The normal 3s exit adds unused slots
+    separately, so do not use this inference on a full-length run.
+    """
+    if not (fg and handoff and trace and trace['complete'] and clock and clock['consistent']
+            and all(checks.get(k) for k in ('same_member', 'open_member', 'dual_path', 'start_reply',
+                                             'reverse_start', 'first_tx_handoff'))
+            and all(handoff['checks'].get(k) for k in ('bound', 'clean', 'entered_matches_sdk', 'all_returned_ok'))):
+        return None
+    exit_row = trace['samples']['duplex_exit']
+    identity = trace['identity']
+    if (not exit_row or clock['generation'] != fg['generation']
+            or any(identity[k] != handoff[k] for k in ('generation', 'conn', 'member', 'set', 'slot'))
+            or any(identity[k] != fg[k] for k in ('generation', 'conn', 'member'))
+            or any(exit_row[k] != fg[k] for k in ('generation', 'member'))
+            or fg['streaming'] != 3 or fg['fault'] != 1 or fg['stopped'] or fg['retired']
+            or fg['no_credit'] or fg['sdk_reject'] or fg['last_sdk']):
+        return None
+    period = 10_000
+    base, first, last, end = (fg[k] for k in ('source_begin','first_generated','last_generated','source_end'))
+    accepted = fg['tx_indices']
+    if (not 0 < base <= first <= last <= end <= exit_row['observed_us'] or end-base >= 300*period
+            or not accepted or accepted != handoff['entered'] or accepted != handoff['returned_ok']
+            or len(accepted) != fg['accepted'] or accepted != sorted(set(accepted))
+            or (first-base)//period != accepted[0]):
+        return None
+    generated_late = fg['generated'] - fg['accepted']
+    # With one late generation and no skips, a contiguous bitmap fixes the
+    # missing index at the end. The completion timestamp alone cannot do so.
+    if generated_late == 1 and fg['expired'] == 1 and accepted == list(range(len(accepted))):
+        index = len(accepted)
+        skipped = []
+    elif generated_late == 0:
+        index = accepted[-1]
+        skipped = sorted(set(range(index)) - set(accepted))
+        if len(skipped) != fg['expired'] or (last-base)//period != index:
+            return None
+    else:
+        return None
+    deadline = base + (index+1)*period
+    if index >= 300 or (last >= deadline) != bool(generated_late):
+        return None
+    return dict(version=1, evidence='inferred', elf_sha256=HOST_HANDOFF_ELF,
+                period_us=period, skipped_before_generation=skipped, last_source_index=index,
+                last_generated_us=last, slot_deadline_us=deadline, deadline_delta_us=last-deadline,
+                expired_after_generation=[index] if generated_late else [],
+                last_reached_submit=not generated_late,
+                scope='Local HANDOFF slot inference from counters, SDK/A4 bitmaps and SysTick. '
+                      'No CPU-time, preemption, credit, packet delivery or RF attribution.')
+
+
+def review(trial, *, source_tail_elf=None, source_slots_elf=None):
     root = Path(trial).resolve()
     plan = json.loads((root/'plan.json').read_text())
     signed = plan['signed']
-    if source_tail_elf is not None and (
-            signed != HOST_HANDOFF_SIGNED or plan.get('elf') != HOST_HANDOFF_ELF or
-            hashlib.sha256(source_tail_elf.read_bytes()).hexdigest() != HOST_HANDOFF_ELF):
-        raise ValueError('source tail requires the audited HANDOFF image and ELF')
+    for name, elf in (('source tail', source_tail_elf), ('source slots', source_slots_elf)):
+        if elf is not None and (
+                signed != HOST_HANDOFF_SIGNED or plan.get('elf') != HOST_HANDOFF_ELF or
+                hashlib.sha256(elf.read_bytes()).hexdigest() != HOST_HANDOFF_ELF):
+            raise ValueError(f'{name} requires the audited HANDOFF image and ELF')
     if signed not in MEDIA_PROFILES:
         raise ValueError('unknown media image')
     release = MEDIA_PROFILES[signed][0]
@@ -910,6 +966,8 @@ def review(trial, *, source_tail_elf=None):
         extra['media_clock'] = clock
     if source_tail_elf is not None:
         extra['source_tail'] = source_tail(fg, extra['tx_handoff'], extra['boundary'], extra['media_clock'])
+    if source_slots_elf is not None:
+        extra['source_slots'] = source_slots(fg, extra['tx_handoff'], extra['boundary'], extra['media_clock'], checks)
     if plan.get('live_map_version') == 1:
         extra.update(diagnostic_only=True, performance_eligible=False)
     if signed == HOST_DOWN_SIGNED or plan.get('sed_map_trace_version') == 3:
@@ -935,8 +993,12 @@ if __name__=='__main__':
     p.add_argument('--first-tx',action='store_true',help='require first matching Host handoff in the local snapshot')
     p.add_argument('--explain-source-tail', type=Path, metavar='ELF',
                    help='audit the frozen HANDOFF local ramp exit without changing the media verdict')
+    p.add_argument('--explain-source-slots', type=Path, metavar='ELF',
+                   help='infer local skips and late generation from the pinned HANDOFF counters and bitmaps')
     args=p.parse_args()
     if args.boundary_only or args.first_tx:
+        if args.explain_source_slots is not None:
+            p.error('source slots require a complete paired trial')
         if args.explain_source_tail is not None:
             p.error('source tail requires a complete paired trial')
         d=args.trial
@@ -950,7 +1012,7 @@ if __name__=='__main__':
         result['local_handoff']=tx_handoff(result['first_tx_icb'],result['identity'],fg)
         print(json.dumps(result,indent=2))
         raise SystemExit(int(not result['complete'] or (args.first_tx and not result['local_handoff'])))
-    result=review(args.trial, source_tail_elf=args.explain_source_tail)
+    result=review(args.trial, source_tail_elf=args.explain_source_tail, source_slots_elf=args.explain_source_slots)
     print(json.dumps(result,indent=2))
     # Independent control and peer callback/retirement evidence still required.
     raise SystemExit(int(result.get('diagnostic_only', False) or

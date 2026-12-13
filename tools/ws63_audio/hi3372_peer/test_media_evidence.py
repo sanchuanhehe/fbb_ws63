@@ -4,6 +4,69 @@ import unittest
 import media_evidence as m
 
 
+class HandoffSourceSlots(unittest.TestCase):
+    def setUp(self):
+        raw = bytearray(960)
+        struct.pack_into('<6I4Q',raw,0,0x4d414350,1,960,1,1,162,6991218,6992562,8351687,8351812)
+        struct.pack_into('<7I',raw,72,1,1,1,3,135,134,1)
+        raw[172] = 1
+        raw[176:216] = ((1 << 134)-1).to_bytes(40,'little')
+        self.fg = m.media(raw)
+        data = bytearray(240)
+        struct.pack_into('<20I',data,0,0x544c4350,1,240,1,1,8,0,162,0,134,0,0,0,0,0,0,134,134,0,0)
+        data[80:120] = data[120:160] = raw[176:216]
+        paths = dict(initialized=True, ready=True, conflicts=0, generation=1, connection=1,
+                     set=8, label=0, handle=162, group_handle=0)
+        self.handoff = m.decode_handoff(data, paths, self.fg)
+        identity = dict(generation=1,conn=1,member=162,set=8,slot=0)
+        self.trace = dict(identity=identity,complete=True,
+                          samples=dict(duplex_exit=dict(generation=1,member=162,observed_us=8351906)))
+        self.clock = dict(generation=1,consistent=True)
+        self.checks = dict(same_member=True,open_member=True,dual_path=True,start_reply=True,
+                           reverse_start=True,first_tx_handoff=True)
+
+    def slots(self, **fg):
+        return m.source_slots(self.fg | fg,self.handoff,self.trace,self.clock,self.checks)
+
+    def test_expired_slot_is_not_the_timestamp_quotient(self):
+        s = self.slots()
+        self.assertEqual(s['evidence'],'inferred')
+        self.assertEqual(s['expired_after_generation'],[134])
+        self.assertEqual(s['last_source_index'],134)
+        self.assertEqual(s['skipped_before_generation'],[])
+        self.assertEqual(s['slot_deadline_us'],8341218)
+        self.assertEqual(s['deadline_delta_us'],10469)
+        self.assertFalse(s['last_reached_submit'])
+        self.assertFalse(self.handoff['checks']['event9_consistent'])
+        self.assertEqual(self.slots(last_generated=8341218)['deadline_delta_us'],0)
+        self.assertIsNone(self.slots(last_generated=8341217))
+
+    def test_skipped_slots_have_no_generator_entry(self):
+        self.handoff.update(entered=[0,3,4],returned_ok=[0,3,4])
+        fg = dict(tx_indices=[0,3,4],generated=3,accepted=3,expired=2,last_generated=7031320)
+        s = self.slots(**fg)
+        self.assertEqual(s['skipped_before_generation'],[1,2])
+        self.assertEqual(s['expired_after_generation'],[])
+        self.assertTrue(s['last_reached_submit'])
+        for change in (dict(expired=1),dict(generated=4),dict(last_generated=7041218)):
+            self.assertIsNone(self.slots(**(fg | change)))
+
+    def test_missing_crossed_or_ambiguous_evidence_is_not_assigned(self):
+        for change in (dict(tx_indices=list(range(1,135))), dict(accepted=133), dict(generated=136),
+                       dict(expired=2), dict(no_credit=1), dict(sdk_reject=1,last_sdk=0xfffffff6),
+                       dict(fault=0), dict(retired=1), dict(source_end=8351650), dict(first_generated=7001218)):
+            with self.subTest(change=change):
+                self.assertIsNone(self.slots(**change))
+        for target,key,wrong in ((self.clock,'generation',2),(self.clock,'consistent',False),
+                                 (self.trace,'complete',False),(self.trace['identity'],'slot',1),
+                                 (self.handoff,'entered',[]),(self.handoff,'returned_ok',[]),
+                                 (self.handoff['checks'],'clean',False),(self.checks,'same_member',False)):
+            old = target[key]
+            target[key] = wrong
+            self.assertIsNone(self.slots(), key)
+            target[key] = old
+
+
 class NativeMedia(unittest.TestCase):
     @staticmethod
     def retired_tx():
