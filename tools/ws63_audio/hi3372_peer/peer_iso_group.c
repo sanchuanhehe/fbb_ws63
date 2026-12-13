@@ -534,6 +534,19 @@ static struct {
 _Static_assert(sizeof(first_tx)==400, "native first TX ABI");
 static bool first_tx_claim(const uint8_t *wire,uint16_t length);
 
+/* Same one-shot paths owner as first_tx. The sender passes the source
+ * index as the DLI PSN (0..299). No matching of event 9 to individual PSNs. */
+enum { TX_PROBE_FRAMES=300, TX_PROBE_WORDS=(TX_PROBE_FRAMES+31)/32 };
+static struct {
+    uint32_t magic,version,size,generation,conn,set,slot,member,group_handle;
+    uint32_t seen,foreign,malformed,duplicates,irq,overflow,conflict;
+    uint32_t entered_count,returned_count,first_error_rc,late_count;
+    uint32_t entered[TX_PROBE_WORDS],ok[TX_PROBE_WORDS],error[TX_PROBE_WORDS],late[TX_PROBE_WORDS];
+} handoff __asm__("hi3372_tx_handoff") __attribute__((used));
+_Static_assert(sizeof(handoff)==240 && offsetof(typeof(handoff),entered)==80,"TX handoff ABI");
+static uint16_t handoff_enter(const uint8_t *wire,uint16_t length);
+static void handoff_return(uint16_t psn,uint32_t rc);
+
 /* Event 9 is shared with ACB. It reports a count for a handle, never a
  * per-SDU ACK. Snapshot only the installed unicast member, not group-wide
  * returns or the independent credit refunds made by Host teardown. */
@@ -581,7 +594,9 @@ static void observe_completed_packets(uint32_t fsm,uint32_t event,native_event_m
 uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
 {
 #ifdef HI3372_NATIVE_MEDIA
-    bool sampled=wire && length && wire[0]==0xa4 && first_tx_claim(wire,length);
+    bool icb=wire && length && wire[0]==0xa4;
+    uint16_t psn=icb?handoff_enter(wire,length):UINT16_MAX;
+    bool sampled=icb && first_tx_claim(wire,length);
     if(sampled) {
         first_tx.irq=osal_in_interrupt()!=0;
         if(!first_tx.irq)first_tx.observed_us=hi3372_media_now_us();
@@ -648,6 +663,7 @@ uint32_t __wrap_hci_data_send(const uint8_t *wire, uint16_t length)
     }
     uint32_t rc=__real_hci_data_send(wire,length);
 #ifdef HI3372_NATIVE_MEDIA
+    if(psn!=UINT16_MAX)handoff_return(psn,rc);
     if(sampled) {
         first_tx.rc=rc;
         /* A halted read between the stores must not see an unwritten zero
@@ -960,6 +976,76 @@ static struct {
 _Static_assert(sizeof(member_receipt)==68, "ISO member receipt ABI");
 
 #ifdef HI3372_NATIVE_MEDIA
+static void handoff_inc(uint32_t *value)
+{
+    if(*value==UINT32_MAX)handoff.overflow=1;
+    else ++*value;
+}
+
+/* Only retain scalar values. A DOWN between the two samples must not
+ * make a call disappear or credit it to another installation. */
+static void handoff_owner_locked(uint16_t psn)
+{
+    unsigned i=psn/32;
+    uint32_t bit=1u<<(psn%32);
+    if(media_credit_invalidated || handoff.generation!=paths.generation ||
+       handoff.conn!=paths.conn || handoff.set!=paths.set || handoff.slot!=paths.member ||
+       handoff.member!=paths.handle || handoff.group_handle!=paths.group_handle)
+        handoff_inc(&handoff.conflict);
+    if(!(handoff.late[i]&bit) &&
+       (!hi3372_peer_media_live_locked(handoff.generation,handoff.conn,handoff.set,
+                                        handoff.slot,handoff.member) ||
+        !hi3372_control_authorized_locked(handoff.generation,handoff.conn))) {
+        handoff.late[i]|=bit;
+        ++handoff.late_count;
+    }
+}
+
+static uint16_t handoff_enter(const uint8_t *wire,uint16_t length)
+{
+    uint16_t receipt=UINT16_MAX;
+    unsigned key=osal_irq_lock();
+    if(!handoff.generation)goto out;
+    handoff_inc(&handoff.seen);
+    if(osal_in_interrupt())handoff_inc(&handoff.irq);
+    if(length>=3 && (read16(wire+1)&0xfffu)!=handoff.member)
+        handoff_inc(&handoff.foreign);
+    else if(length!=329 || read16(wire+1)!=handoff.member || read16(wire+3)!=324 ||
+            read16(wire+7)!=320 || read16(wire+5)>=TX_PROBE_FRAMES)
+        handoff_inc(&handoff.malformed);
+    else {
+        uint16_t psn=read16(wire+5);
+        unsigned i=psn/32;
+        uint32_t bit=1u<<(psn%32);
+        if(handoff.entered[i]&bit)handoff_inc(&handoff.duplicates);
+        else {
+            handoff.entered[i]|=bit;
+            ++handoff.entered_count;
+            /* The ramp endpoints guard the PSN mapping, not full PCM validation. */
+            uint32_t first=0x1001u+160u*psn;
+            if(read16(wire+9)!=first || read16(wire+327)!=first+159u)
+                handoff_inc(&handoff.conflict);
+            handoff_owner_locked(psn);
+            receipt=psn;
+        }
+    }
+out:
+    osal_irq_restore(key);
+    return receipt;
+}
+
+static void handoff_return(uint16_t psn,uint32_t rc)
+{
+    unsigned i=psn/32;
+    uint32_t bit=1u<<(psn%32);
+    unsigned key=osal_irq_lock();
+    handoff_owner_locked(psn);
+    if(rc && !handoff.first_error_rc)handoff.first_error_rc=rc;
+    (rc?handoff.error:handoff.ok)[i]|=bit;
+    ++handoff.returned_count;
+    osal_irq_restore(key);
+}
+
 static bool first_tx_claim(const uint8_t *wire,uint16_t length)
 {
     unsigned key=osal_irq_lock();
@@ -1645,6 +1731,15 @@ bool hi3372_peer_iso_paths_open(uint32_t generation,uint16_t conn)
     paths.handle=member_receipt.handle;
     paths.group_handle=controller.group_handle;
 #ifdef HI3372_NATIVE_MEDIA
+    handoff.magic=0x544c4350;
+    handoff.version=1;
+    handoff.size=sizeof(handoff);
+    handoff.generation=generation;
+    handoff.conn=conn;
+    handoff.set=paths.set;
+    handoff.slot=paths.member;
+    handoff.member=paths.handle;
+    handoff.group_handle=paths.group_handle;
     media_completions.magic=0x39434350;
     media_completions.version=1;
     media_completions.size=sizeof(media_completions);

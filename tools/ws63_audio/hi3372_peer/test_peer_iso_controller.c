@@ -469,6 +469,8 @@ uint32_t sle_iso_remove_data_path(uint8_t type,uint8_t set,const struct hi3372_p
 
 #ifdef HI3372_NATIVE_MEDIA
 static bool authorized,media_irq;
+static const char *handoff_case;
+static bool cancel_during_handoff;
 static bool fault_closed,fault_quiet;
 static unsigned loss_removes;
 static const char *loss_mode;
@@ -837,14 +839,74 @@ static void exercise_lost_gate(uint16_t handle)
     assert(!hi3372_peer_iso_member_retire(7,1) && !hi3372_peer_iso_group_retire(7,1));
 }
 
-static void exercise_first_tx(uint16_t handle)
+static void make_ramp(uint8_t *p,uint16_t psn)
 {
-    uint8_t p[329]={0xa4,(uint8_t)handle,(uint8_t)(handle>>8),68,1,2,0,64,1};
+    p[5]=(uint8_t)psn;
+    p[6]=(uint8_t)(psn>>8);
     for(unsigned i=0;i<160;++i) {
-        unsigned value=0x1001+320+i;
+        unsigned value=0x1001+psn*160u+i;
         p[9+2*i]=(uint8_t)value;
         p[10+2*i]=(uint8_t)(value>>8);
     }
+}
+
+static void exercise_handoff(uint16_t handle)
+{
+    uint8_t p[329]={0xa4,(uint8_t)handle,(uint8_t)(handle>>8),68,1,0,0,64,1};
+    authorized=true;
+    unsigned before=transport_calls;
+    if(!strcmp(handoff_case,"full")) {
+        for(unsigned i=0;i<300;i++) {
+            make_ramp(p,i);
+            assert(!__wrap_hci_data_send(p,sizeof(p)));
+            assert(handoff.ok[i/32]&(1u<<(i%32)));
+        }
+        assert(handoff.returned_count==300 && handoff.seen==300 && !handoff.conflict &&
+               !handoff.late_count && !handoff.duplicates && !handoff.overflow);
+    } else if(!strcmp(handoff_case,"error")) {
+        make_ramp(p,299);
+        assert(__wrap_hci_data_send(p,sizeof(p))==19);
+        assert(handoff.error[9]==(1u<<11) && handoff.first_error_rc==19 && !handoff.ok[9]);
+    } else if(!strcmp(handoff_case,"lost")) {
+        make_ramp(p,31);
+        cancel_during_handoff=true;
+        assert(!__wrap_hci_data_send(p,sizeof(p)));
+        make_ramp(p,32);
+        assert(!__wrap_hci_data_send(p,sizeof(p)));
+        assert(handoff.late_count==2 && handoff.late[0]==(1u<<31) && handoff.late[1]==1);
+        assert(handoff.ok[0]==(1u<<31) && handoff.ok[1]==1 && !handoff.conflict);
+        authorized=true;
+    } else {
+        assert(!strcmp(handoff_case,"invalid"));
+        assert(!__wrap_hci_data_send(p,1));
+        make_ramp(p,300);
+        assert(!__wrap_hci_data_send(p,sizeof(p)));
+        make_ramp(p,0);
+        const unsigned fields[]={1,2,3,7};
+        for(unsigned i=0;i<4;++i) {
+            unsigned n=fields[i];
+            p[n]^=n==2?0x40:1;
+            assert(!__wrap_hci_data_send(p,sizeof(p)));
+            p[n]^=n==2?0x40:1;
+        }
+        media_irq=true;
+        p[327]^=1;
+        assert(!__wrap_hci_data_send(p,sizeof(p)));
+        media_irq=false;
+        assert(!__wrap_hci_data_send(p,sizeof(p)));
+        assert(handoff.foreign==1 && handoff.malformed==5 && handoff.irq==1 &&
+               handoff.conflict==1 && handoff.duplicates==1 && handoff.entered_count==1);
+        uint32_t saturated=UINT32_MAX;
+        handoff_inc(&saturated);
+        assert(handoff.overflow && saturated==UINT32_MAX);
+    }
+    assert(handoff.entered_count==handoff.returned_count && transport_calls-before==handoff.seen);
+}
+
+static void exercise_first_tx(uint16_t handle)
+{
+    uint8_t p[329]={0xa4,(uint8_t)handle,(uint8_t)(handle>>8),68,1,2,0,64,1};
+    make_ramp(p,2);
     unsigned before=transport_calls;
     assert(!__wrap_hci_data_send(p,2));
     assert(!__wrap_hci_data_send(p,sizeof(p)));
@@ -887,7 +949,8 @@ static bool exercise_paths(void)
         assert(!hi3372_peer_media_live_locked(6,1,8,0,bound));
         assert(!hi3372_peer_media_live_locked(7,1,8,1,bound));
         assert(!hi3372_peer_media_live_locked(7,1,8,0,bound+1));
-        if(path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE)exercise_first_tx(bound);
+        if(handoff_case)exercise_handoff(bound);
+        else if(path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE)exercise_first_tx(bound);
         if(tail_case) { exercise_credit_tail(bound);return false; }
         if(completion_case)exercise_completions(bound);
         if(path_mode==PATH_LOST_PARENT || path_mode==PATH_LOST_MEMBER) {
@@ -1160,6 +1223,7 @@ uint32_t __real_hci_data_send(const uint8_t *wire,uint16_t length)
 #ifdef HI3372_NATIVE_MEDIA
     if(wire && length && wire[0]==0xa4) {
         ++transport_calls;
+        if(cancel_during_handoff)authorized=false;
         return path_mode==PATH_DROP_REMOVE && length==329 && authorized &&
                read16(wire+1)==member_receipt.handle?19:0;
     }
@@ -1349,6 +1413,14 @@ int main(int argc,char **argv)
 #endif
 #ifdef HI3372_NATIVE_HOST_SDU
 #ifdef HI3372_NATIVE_MEDIA
+    if(!strncmp(argv[1],"handoff-",8)) {
+        handoff_case=argv[1]+8;
+        path_mode=!strcmp(handoff_case,"error")?PATH_DROP_REMOVE:PATH_OK;
+        assert(hi3372_peer_iso_group_reserve(7,1));
+        exercise_member(&qos);
+        assert(fwrite(&handoff,sizeof(handoff),1,stdout)==1);
+        return 0;
+    }
     if(!strncmp(argv[1],"loss-",5)) {
         loss_mode=argv[1]+5;
         tail_case=!strcmp(loss_mode,"drained")?NORMAL_TAIL:DOWN_BEFORE_TAIL;

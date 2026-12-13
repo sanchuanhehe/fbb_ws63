@@ -8,7 +8,9 @@ import subprocess
 
 
 def check(elf, tools, paths=False, media=False, start_response=False, native_media=False, first_tx=False,
-          fault_group=False):
+          fault_group=False, tx_handoff=False):
+    if tx_handoff and not first_tx:
+        raise ValueError("A4 ledger requires --first-tx")
     if fault_group and not native_media:
         raise ValueError("fault group audit requires --native-media")
     if first_tx and not native_media:
@@ -102,6 +104,18 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                 if first_tx:
                     expected_records.append(("hi3372_first_tx_icb",400))
                     edges[send] += ("hi3372_control_authorized_locked",)
+                if tx_handoff:
+                    expected_records.append(("hi3372_tx_handoff",240))
+                    # This link reaches the same authorization gate directly from
+                    # parent_locked. The transport observer still uses its thunk.
+                    edges["parent_locked"] = ("hi3372_control_authorized_locked",)
+                    edges[send] += ("handoff_owner_locked",)
+                    edges["handoff_owner_locked"] = ("hi3372_peer_media_live_locked",
+                        "__RISCV_TRANSFERThunk_hi3372_control_authorized_locked")
+                    asm = read("llvm-objdump", "-d", "--disassemble-symbols=" + send)
+                    calls = re.findall(r"\bjal\s+ra, 0x[0-9a-f]+ <(handoff_owner_locked|hci_data_send)>", asm)
+                    if calls.count("hci_data_send") != 1 or calls.count("handoff_owner_locked") != 2:
+                        raise ValueError("need a single real send and two owner checks")
                 for name, size in expected_records:
                     hits = [row.split() for row in objects if row.split()[-1:] == [name]]
                     if len(hits)!=1 or int(hits[0][1],16)!=size or hits[0][2] not in ("B","b"):
@@ -127,8 +141,9 @@ if __name__ == "__main__":
     parser.add_argument("--media", action="store_true", help="verify the combined SSAP and SDU media adapters")
     parser.add_argument("--native-media", action="store_true", help="verify the FangGe G owner and exit records")
     parser.add_argument("--first-tx", action="store_true", help="require the first native ICB TX record and owner guard")
+    parser.add_argument("--tx-handoff", action="store_true", help="check the single A4 transport and PSN ledger")
     parser.add_argument("--fault-group", action="store_true", help="require the fault retirement owner and guard calls")
     parser.add_argument("--start-response", action="store_true", help="also require the SSF START response path")
     args = parser.parse_args()
     print(json.dumps(check(args.elf, args.llvm_tools, args.paths, args.media, args.start_response,
-                           args.native_media, args.first_tx, args.fault_group), indent=2))
+                           args.native_media, args.first_tx, args.fault_group, args.tx_handoff), indent=2))

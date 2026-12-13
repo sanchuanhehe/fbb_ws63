@@ -25,6 +25,27 @@ done
 "${CC:-clang}" "${common[@]}" -DHI3372_NATIVE_HOST_SDU -DHI3372_PEER_CONTROL -DHI3372_NATIVE_MEDIA \
     "$p/sdu/pcm_path.c" -o "$out/first-tx"
 export PYTHONPATH="tools/ws63_audio:$p${PYTHONPATH:+:$PYTHONPATH}"
+for scenario in full error lost invalid; do
+    "$out/first-tx" "handoff-$scenario" > "$out/handoff-$scenario.bin"
+    python3 -B - "$out/handoff-$scenario.bin" "$scenario" <<'PY' > "$out/handoff-$scenario.json"
+import json, sys
+from pathlib import Path
+from tx_handoff import decode_handoff
+v=decode_handoff(Path(sys.argv[1]).read_bytes())
+assert v and not v['complete'] and v['sdk_missing'] is None
+case=sys.argv[2]
+if case=='full':
+    assert v['entered']==v['returned_ok']==list(range(300)) and v['checks']['clean']
+elif case=='error':
+    assert v['returned_error']==[299] and v['first_error_rc']==19
+elif case=='lost':
+    assert v['late']==v['returned_ok']==[31,32] and not v['checks']['clean']
+else:
+    assert v['overflow'] and v['malformed']==5 and v['duplicates']==1 and v['irq']==1
+print(json.dumps(v,indent=2))
+PY
+    echo "A4 handoff $scenario PASS"
+done
 for scenario in completed completed-invalid; do
     "$out/first-tx" "$scenario" > "$out/$scenario.bin"
     test "$(wc -c < "$out/$scenario.bin")" -eq 160

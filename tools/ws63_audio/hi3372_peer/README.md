@@ -1445,3 +1445,31 @@ observe-once.sh 会复位两端，无活动停点。两者只供冻结单次操�
 核对方格同一成员的顺序应答，以及排队请求的实际异步回复。拒绝的时序
 可以完整，START 仍会失败。计数、溢出、时钟、身份或应答不一致不判完整。
 仍须单独执行 compare_native_parent.py 检查受保护的 B2 和原生安装。
+
+### 方格 300 帧斜坡的 A4 下交记录
+
+仅用于单次原厂单播媒体候选。在已安装成员的原 `__wrap_hci_data_send`
+入口及真实返回处分别记录 PSN，保留原首包 329 B 证据。每轮 240 B，
+包含 300 位的进入、返回零、返回非零及路径失效四张位图。校验头长、
+句柄、PB/TS、DLI 长度和斜坡首尾样本。完整 PCM 校验仍由正式回调承担。
+外来、重复、截短、越界、身份冲突、IRQ、饱和及迟到会阻止完整归因。
+返回时只使用本地序号和返回码，不再读取下层可能已接管的缓冲。
+
+在仓库根目录运行。依赖相邻 SDK、Clang、ASan/UBSan、Python 3 和 SDK
+LLVM bin 目录。以下均为离线命令，输入真实 C、SDK 头文件和新 ELF，
+输出模拟下交样本、JSON 与链接检查，不执行复位、烧录或网络操作。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+d=$(mktemp -d)
+bash "$p/check_host_paths.sh" "$d/paths"
+bash "$p/check_peer_control.sh" "$d/control"
+PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest -v test_tx_handoff
+python3 -B "$p/sdu/check_link.py" "$ELF" "$BIN" --native-media --first-tx --fault-group --tx-handoff
+```
+
+`tx_handoff.decode_handoff(raw, paths, fg, completions)` 输入对应成员的路径、
+媒体及事件 9 解码结果。SDK 已接受但在观察截止前未进入传输层的 PSN
+见 sdk_missing，已进入但未见返回的见 not_returned。事件 9 只有成员总量，
+ok_minus_event9 只在双方计数证据充分时计算。不可用此结果替代原始
+credit 门槛、控制器入队、空口结果或对端回调。
