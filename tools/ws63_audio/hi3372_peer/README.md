@@ -2475,3 +2475,22 @@ bash "$a/hi3372-member-clock-result-20261214/verify.sh"
 以各自的代次、成员和事件边界比较 [begin,end) 计数。只反推实际采样的
 本机 tick，源计划起点和播放期限不作采样点。跨端同包、实际发射、物理时差和
 错误位原因均未由此确定。归档的设备写入脚本不可作离线复核命令。
+
+### MEMBER_CLOCK 故障隔离
+
+原检查要求退出本地 STOP 时控制授权已经清除。该样本仍为 1。保留旧失败，另查同代
+较晚的断链状态、故障删组、两方向路径隔离、全局额度和 T 端原生池。
+在仓库根用上节的 Python 环境运行下列离线检查。
+
+```sh
+python3 -B -m unittest test_observe_3372.MemberClockIsolation
+python3 -B -c 'import observe_3372 as g; print(g.member_clock_exit_evidence(g.ARTIFACTS/g.MEMBER_CLOCK_TRIAL)["failed_checks"])'
+```
+
+`observe_3372.py TRIAL TRIAL/flash3372 --retired-member --snapshot-out OUT` 是
+本次限定的一次性实板读回。TRIAL 为 `hi3372-member-clock-window-20261214`，
+OUT 为新目录 `hi3372-member-clock-isolation-20261214`，均在 `artifacts/ws63-audio/`。
+仅用于此前已确认退场的同一镜像。需要 HSLink 空闲且 P2 在位。短暂停主核，
+读取 42 个对象及应用与蓝牙核的代码身份后恢复运行，无复位、烧录或发流。
+仅接受独立读数完整且与旧对象逐字节相同。采集后调用 `check_member_clock_isolation`
+离线复核。正常 RELEASE、同次启动复用和正式交付保持失败，不能用复读覆盖。

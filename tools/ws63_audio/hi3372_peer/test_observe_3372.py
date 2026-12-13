@@ -12,6 +12,124 @@ import observe_3372 as o
 import observe_309 as follower
 
 
+@unittest.skipUnless((o.ARTIFACTS/o.MEMBER_CLOCK_TRIAL/'SHA256SUMS').is_file(), 'sealed MEMBER_CLOCK archive required')
+class MemberClockIsolation(unittest.TestCase):
+    trial = o.ARTIFACTS/o.MEMBER_CLOCK_TRIAL
+    prior = trial/'observed-3372'
+
+    def test_member_read_never_boots_or_overwrites_and_requires_free_probe(self):
+        proof = self.trial/'flash3372'
+        with tempfile.TemporaryDirectory() as tmp, patch.object(o, 'run_debug', side_effect=AssertionError('offline')):
+            out = Path(tmp).resolve()/'snapshot'
+            with patch.object(o,'MEMBER_CLOCK_ISOLATION',out), patch.object(
+                    o,'require_free_retired_probe',side_effect=RuntimeError('busy')) as check:
+                with self.assertRaisesRegex(ValueError,'unused isolation'):
+                    o.capture_member_clock_isolation(self.trial,self.prior,out)
+                check.assert_not_called()
+                with self.assertRaisesRegex(RuntimeError,'busy'):
+                    o.capture_member_clock_isolation(self.trial,proof,out)
+                self.assertFalse(out.exists())
+                check.assert_called_once_with()
+                check.side_effect = None
+                with patch.object(o,'collect_identified_records',return_value={'n':42}) as collect, patch.object(
+                        o,'check_member_clock_isolation',return_value={'snapshot_verified':True}) as validate:
+                    report = o.capture_member_clock_isolation(self.trial,proof,out)
+                    collect.assert_called_once_with(out,o.MEMBER_CLOCK_LAYOUT,proof)
+                    validate.assert_called_once_with(out)
+                    self.assertEqual(report,json.loads((out/'isolation.json').read_text()))
+                    with self.assertRaisesRegex(ValueError,'unused isolation'):
+                        o.capture_member_clock_isolation(self.trial,proof,out)
+                    self.assertEqual(1,collect.call_count)
+
+    def test_late_disconnect_keeps_the_old_failure(self):
+        with self.assertRaisesRegex(ValueError, 'unconfirmed RX_BASE'):
+            o.check_rx_base_retirement(self.prior)
+        with patch.object(o, 'run_debug', side_effect=AssertionError('offline only')):
+            result = o.member_clock_exit_evidence(self.trial)
+        self.assertEqual(result['failed_checks'], ['local_stop_exit.authorized'])
+        for key in ('rx_base_retirement','normal_release','same_boot_reuse','snapshot_verified'):
+            self.assertIs(result[key], False)
+        cm, member, credits, ws63 = (result[k] for k in ('connection','member','credits','ws63'))
+        self.assertEqual((cm['local_stop_exit']['authorized'], cm['peer_stop_exit']['authorized'],
+                          cm['sample_gap_us'], cm['disconnected']), (1,0,11171,True))
+        self.assertEqual((member['group_phase'], member['identity']['member'], member['remove']['returned_set']),
+                         (8,0xa2,8))
+        self.assertTrue(member['owners']['both_cancelled'] and member['quarantine'])
+        self.assertFalse(member['paths_retired'] or member['host_clear'])
+        self.assertEqual((credits['accepted'], credits['applied'], credits['late']['returned'],
+                          credits['samples']['after']['credit']), (88,87,1,16))
+        self.assertTrue(credits['a4_reconciled'])
+        self.assertFalse(credits['live_balanced'] or ws63['parent_alive'])
+        self.assertEqual((ws63['fault_tx']['unconfirmed'], ws63['ledger']['free']), (99,2))
+        self.assertIn('peer_stop_submission', result['unknown'])
+        self.assertIn('per_packet_air_outcome', result['unknown'])
+        json.dumps(result)
+
+    def test_only_the_sealed_window_and_late_disconnect_match(self):
+        import media_evidence
+        with self.assertRaisesRegex(ValueError,'sealed MEMBER_CLOCK'):
+            o.member_clock_exit_evidence(o.ARTIFACTS/o.IV_LAST_TRIAL)
+        for module, name in ((o,'MEMBER_CLOCK_DEPLOYMENT'),(media_evidence,'MEMBER_CLOCK_SEAL')):
+            with patch.object(module, name, '0'*64), self.assertRaisesRegex(ValueError, 'sealed MEMBER_CLOCK'):
+                o.member_clock_exit_evidence(self.trial)
+        report = media_evidence.review(self.trial)
+        samples = report['boundary']['samples']
+        with patch.object(media_evidence, 'review', return_value=report):
+            for row, key, wrong in ((samples['local_stop_exit'],'authorized',0),
+                                    (samples['peer_stop_exit'],'authorized',1),
+                                    (samples['peer_stop_exit'],'in_flight',1),
+                                    (samples['peer_stop_exit'],'observed_us',samples['local_stop_exit']['observed_us']),
+                                    (report,'normal_release',True),
+                                    (report['fault_owners'],'both_cancelled',False),
+                                    (report['controller']['raw_remove'],'returned_set',9),
+                                    (report['credit_tail']['samples']['after'],'pending',1),
+                                    (report['loss_tail'],'returned',0),
+                                    (report['ws63']['fault_tx_final'],'public_balanced',False),
+                                    (report['ws63_pools'],'credits',1)):
+                with self.subTest(key=key, wrong=wrong), patch.dict(row,{key:wrong}), self.assertRaises(ValueError):
+                    o.member_clock_exit_evidence(self.trial)
+
+    def test_separate_snapshot_requires_identified_unmodified_objects_and_own_log(self):
+        with self.assertRaisesRegex(ValueError,'pre-boot folder'):
+            o.check_member_clock_isolation(self.prior)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(o, 'run_debug', side_effect=AssertionError('offline')):
+            folder = Path(tmp).resolve()
+            for key,_ in o.records_for(o.MEMBER_CLOCK_LAYOUT):
+                shutil.copyfile(self.prior/(key+'.bin'),folder/(key+'.bin'))
+            for witness in self.prior.glob('*-code-info.bin'):
+                shutil.copyfile(witness,folder/witness.name)
+            log = folder/'records.log'
+            archived = (self.prior/log.name).read_text()
+            # Simulate a second passive capture with a different first dump duration.
+            fresh = archived.replace('dumped 72 bytes in 0.023050s', 'dumped 72 bytes in 0.023051s', 1)
+            with patch.object(o, 'MEMBER_CLOCK_ISOLATION',folder):
+                for bad in (archived, archived+'extra line\n', fresh.replace(o.PROBE,o.PROBE+'0'),
+                            fresh.replace('allrunning 1','allrunning 0'),
+                            fresh+'AFTER=failed\n', fresh.replace('PEER_STAGE_OK=retired','PEER_STAGE_OK=boot'),
+                            fresh.replace('dumped 72 bytes','dumped 73 bytes',1)):
+                    log.write_text(bad)
+                    with self.assertRaisesRegex(ValueError, 'pre-boot probe'):
+                        o.check_member_clock_isolation(folder)
+                log.write_text(fresh)
+                result = o.check_member_clock_isolation(folder)
+                self.assertEqual((result['snapshot_verified'], result['snapshot_objects']), (True,42))
+                self.assertFalse(result['same_boot_reuse'] or result['normal_release'] or result['rx_base_retirement'])
+                for name in ('bt-expected-code-info.bin','acpu-live-code-info.bin','member-rate.bin','owner-stop.bin'):
+                    target = folder/name
+                    original = target.read_bytes()
+                    target.write_bytes(bytes([original[0]^1])+original[1:])
+                    with self.subTest(name=name), self.assertRaises(ValueError):
+                        o.check_member_clock_isolation(folder)
+                    target.write_bytes(original)
+                target = folder/'member-samples.bin'
+                target.unlink()
+                with self.assertRaisesRegex(ValueError, 'missing or shared'):
+                    o.check_member_clock_isolation(folder)
+                target.symlink_to(self.prior/target.name)
+                with self.assertRaisesRegex(ValueError, 'missing or shared'):
+                    o.check_member_clock_isolation(folder)
+
+
 class HostCancellationWindow(unittest.TestCase):
     def test_member_clock_requires_new_group_profile_and_original_iv_last_follower(self):
         p=follower.member_clock_plan()

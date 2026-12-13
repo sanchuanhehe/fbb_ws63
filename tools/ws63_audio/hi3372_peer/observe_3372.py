@@ -666,6 +666,146 @@ def check_member_clock_predecessor():
                                installation=ARTIFACTS/GROUP_INSTALL_TRIAL)
 
 
+MEMBER_CLOCK_ISOLATION = ARTIFACTS/'hi3372-member-clock-isolation-20261214'
+MEMBER_CLOCK_DEPLOYMENT = '146e55986988fa2d6c48648d2dc6594093237a46'
+
+
+def member_clock_exit_evidence(trial):
+    """Replay the sealed fault exit only. Never invoke this from the media review itself."""
+    from media_evidence import MEMBER_CLOCK_SEAL, review
+    from observe_309 import _check_fault_exit
+
+    trial = Path(trial).absolute()
+    if (trial != ARTIFACTS/MEMBER_CLOCK_TRIAL or trial.resolve() != trial or
+            hashlib.sha256((trial/'SHA256SUMS').read_bytes()).hexdigest() != MEMBER_CLOCK_SEAL or
+            any((trial/name).read_text().strip() != MEMBER_CLOCK_DEPLOYMENT
+                for name in ('deploy-commit.txt', 'observer-commit.txt'))):
+        raise ValueError('expected the sealed MEMBER_CLOCK deployment')
+    # review checks all sealed files, both boots, current AP1, the T UART,
+    # the original G installation, its 42 records and the two image witnesses.
+    report = review(trial)
+    t = trial/'observe'
+    _check_fault_exit(t, (t/'result.json').read_bytes(), IV_LAST_READBACK)
+    d = trial/'observed-3372'
+    def read(name):
+        return (d/(name+'.bin')).read_bytes()
+
+    cm = decode_connection(read('connection'))
+    services, config = decode_services(read('services')), decode_configuration(read('configuration'))
+    source = source_record(read('source-identity'))
+    group, member = native_group_record(read('native-group')), native_member_record(read('native-member'))
+    paths, opening = host_path_record(read('host-paths'), guarded=True), native_open_record(read('native-open'))
+    trace, methods, reverse = report['boundary'], report['methods'], report['reverse']
+    local, peer = (trace['samples'][key] for key in ('local_stop_exit','peer_stop_exit'))
+    # The original rule requires unauthorized at LOCAL exit. Keep that FAIL.
+    # The separate observation after channel_method(STOP) cannot certify a reply.
+    if not (report['window'] == trial.name and report['manifest'] == MEMBER_CLOCK_SEAL
+            and trace['complete'] and trace['identity'] == dict(generation=1,conn=1,member=0xa2,set=8,slot=0)
+            and local and peer and local['observed_us'] < peer['observed_us']
+            and local['authorized'] == 1 and peer['authorized'] == 0
+            and all(s['generation'] == s['stopping'] == s['linked'] == 1 and s['member'] == 0xa2
+                    and s['global_credit'] == 16
+                    and not s['in_flight'] and not s['stopped'] for s in (local,peer))
+            and not methods['stopped'] and not methods['remote_stop'] and not methods['closed']
+            and not methods['stop']['responses'] and not methods['stop_submit_confirmed']
+            and cm['phase_name'] == 'disconnected' and cm['connected'] == cm['disconnected'] == 1
+            and cm['conn_id'] == cm['disconnect_id'] == 1 and not cm['unmatched_callbacks']
+            and cm['disconnect_reason'] == member['last_reason'] == 16
+            and services['conn'] == config['conn'] == source['connection'] == reverse['conn'] == 1
+            and all(r['generation'] == 1 for r in (cm,services,config,source,reverse,member,group,opening))
+            and not any(r['active'] for r in (services,config,source)) and reverse['phase'] == 5):
+        raise ValueError('unverified MEMBER_CLOCK STOP observations or parent disconnect')
+
+    owners, controller, loss = report['fault_owners'], report['controller'], report['terminal_loss']
+    if not (group['phase'] == group['set'] == member['set'] == group['host_set'] == 8
+            and group['connection'] == member['connection'] == 1
+            and group['creates'] == group['host_new'] == group['removes'] == group['host_gone'] == 1
+            and member['up'] == member['down'] == member['host_linked'] == 1
+            and member['handle'] == 0xa2 and not member['label'] and not member['host_clear']
+            and not paths['pending'] and not paths['retired'] and not opening['pending']
+            and not opening['released'] and not opening['member_retired'] and not report['normal_release']
+            and owners['both_cancelled'] and tuple(owners['group_counts']) == (0,0) and owners['list_empty']
+            and owners['same_member'] and owners['flags'] == dict(stop=True, cancel=True, invalid=False)
+            and controller['fault_remove_receipts'] and controller['host_node_removed']
+            and controller['raw_remove'] == dict(outcome='command_complete',status=0,controller_credit=1,returned_set=8)
+            and loss['fault_remove'] and loss['quarantine']):
+        raise ValueError('unverified MEMBER_CLOCK lost group or path ownership')
+
+    c, tail, late = report['media_completions'], report['credit_tail'], report['loss_tail']
+    points = [tail['samples'][key] for key in ('down','before','after')]
+    if not (loss['a4_reconciled'] and loss['disposition'] == 'not_exercised'
+            and c['accepted'] == c['raw_total'] == c['returns'] == 88 and c['applied'] == c['paired'] == 87
+            and c['conflict'] == late['checked'] == late['returned'] == 1 and late['reconciled']
+            and not c['balanced'] and tail['consistent'] and tail['order'] == 'down_before_event'
+            and tail['delta_observed'] and all(p['flags'] == 0xab for p in points)
+            and [(p['order'],p['pending'],p['credit']) for p in points] == [(175,1,15),(176,1,15),(177,0,16)]):
+        raise ValueError('unverified MEMBER_CLOCK late member credit')
+    final, pools = report['ws63']['fault_tx_final'], report['ws63_pools']
+    retired, ledger = report['ws63_retained']['SERVICE_CHANNEL_FAULT_RETIRED'], report['ws63']['TX_LEDGER']
+    if not (len(retired) == len(ledger) == 1 and retired[0]['generation'] == retired[0]['native_retired'] == '1'
+            and retired[0]['parent_alive'] == '0' and ledger[0]['generation'] == ledger[0]['valid'] == 1
+            and all(ledger[0][k] == 99 for k in ('submitted','programmed','returned','collected'))
+            and ledger[0]['free'] == 2 and not any(ledger[0][k] for k in ('queued','inflight','done','irq'))
+            and final['accounted'] and final['native_retired'] and final['public_balanced'] and final['same_source']
+            and final['record']['submitted'] == final['record']['unconfirmed'] == 99
+            and pools == dict(parent=1,tx_used=0,rx_used=0,credits=2,native_rx=0,
+                              txpd=0,buffers=0,queued=0,inflight=0,completed=0,irq=0)):
+        raise ValueError('unverified MEMBER_CLOCK follower retirement')
+    return dict(window=trial.name, manifest=MEMBER_CLOCK_SEAL, deployment=MEMBER_CLOCK_DEPLOYMENT,
+                rx_base_retirement=False, failed_checks=['local_stop_exit.authorized'],
+                normal_release=False, same_boot_reuse=False, snapshot_verified=False,
+                connection=dict(generation=cm['generation'], conn=cm['conn_id'], disconnected=True,
+                                reason=cm['disconnect_reason'], local_stop_exit=local, peer_stop_exit=peer,
+                                sample_gap_us=peer['observed_us']-local['observed_us']),
+                member=dict(identity=trace['identity'], down_reason=member['last_reason'], owners=owners,
+                            up=member['up'], down=member['down'], group_phase=group['phase'], host_gone=group['host_gone'],
+                            remove=controller['raw_remove'], quarantine=True, paths_retired=False, host_clear=False),
+                credits=dict(accepted=c['accepted'], applied=c['applied'], conflict=c['conflict'],
+                             live_balanced=c['balanced'], returns=c['returns'], late=late, samples=tail['samples'],
+                             a4_reconciled=loss['a4_reconciled'], order=tail['order']),
+                ws63=dict(pools=pools, fault_tx=final['record'], ledger=ledger[0], parent_alive=False, native_retired=True),
+                unknown=['exact_parent_disconnect_us','peer_stop_submission','per_packet_air_outcome'])
+
+
+def check_member_clock_isolation(folder):
+    """Read a separate pre-boot snapshot. No device access, boot or permission to reuse a live binding."""
+    folder = Path(folder).absolute()
+    if folder != MEMBER_CLOCK_ISOLATION or folder.resolve() != folder or not folder.is_dir():
+        raise ValueError('expected the separate MEMBER_CLOCK pre-boot folder')
+    trial = ARTIFACTS/MEMBER_CLOCK_TRIAL
+    records = [folder/(name+'.bin') for name,_ in records_for(MEMBER_CLOCK_LAYOUT)]
+    witnesses = [folder/f'{core}-{stage}-code-info.bin' for core in ('acpu','bt') for stage in ('expected','live')]
+    log = folder/'records.log'
+    if any(not f.is_file() or f.is_symlink() or f.stat().st_nlink != 1 for f in (*records,*witnesses,log)):
+        raise ValueError('missing or shared MEMBER_CLOCK pre-boot evidence')
+    # The same TCL layout dumps exactly the same lengths, in the same order.
+    # Reject a copied timing trace even if the surrounding log has changed.
+    raw_log = log.read_bytes()
+    lines = raw_log.decode().splitlines()
+    states = [line for line in lines if line.startswith(('BEFORE=', 'AFTER=', 'PEER_STAGE_OK='))]
+    dumps = [line.split() for line in lines if line.startswith('dumped ')]
+    prior = [line.split() for line in (trial/'observed-3372/records.log').read_text().splitlines()
+             if line.startswith('dumped ')]
+    if (len(dumps) != 44 or any(len(row) < 5 for row in dumps + prior) or
+            [row[:4] for row in dumps] != [row[:4] for row in prior] or
+            any(not row[4].endswith('s') or not row[4][:-1].replace('.', '', 1).isdecimal() for row in dumps) or
+            [row[4] for row in dumps] == [row[4] for row in prior] or
+            [line.partition('serial=')[2] for line in lines if 'serial=' in line] != [PROBE] or
+            [line.partition('=')[0] for line in states] != ['BEFORE','AFTER','PEER_STAGE_OK'] or
+            states[-1] != 'PEER_STAGE_OK=retired' or
+            any(line.split()[2:8] != 'authenticated 1 allrunning 1 allhalted 0'.split() for line in states[:2]) or
+            [int(row[1]) for row in dumps[:2]] != [0x48,0x48] or
+            sorted(int(row[1]) for row in dumps[2:]) != sorted(f.stat().st_size for f in records) or
+            lines.count('Dump image success!') != 44 or
+            any(witnesses[i].read_bytes() != witnesses[i+1].read_bytes() for i in (0,2))):
+        raise ValueError('unverified MEMBER_CLOCK pre-boot probe, running state or images')
+    result = member_clock_exit_evidence(trial)
+    sealed = json.loads((trial/'observed-3372/result.json').read_bytes())
+    _handoff_witnesses(folder, trial/'flash3372', sealed, MEMBER_CLOCK_LAYOUT, 42)
+    return dict(result, snapshot_verified=True, snapshot_objects=len(records),
+                snapshot_log_sha256=hashlib.sha256(raw_log).hexdigest())
+
+
 def check_refresh_deployment(trial, plan, identity, proof, deployment):
     # Capture and both offline readers must pin the same *new* 309 image,
     # and the original FangGe application. A copied first boot cannot prove this.
@@ -2135,17 +2275,8 @@ def read_retired_clock(out):
                 scope='Retired RAM only. No recalibration, clock selection or attribution to a packet.')
 
 
-def capture_retired_clock(trial, proof, out):
-    """One stopped-then-resumed MCPU read. No normal boot, UART, peer, or RF command."""
+def require_free_retired_probe():
     from rom_handshake import P2
-    prior = ARTIFACTS/GROUP_INSTALL_TRIAL
-    if (trial != ARTIFACTS/IV_LAST_TRIAL or proof != prior/'flash3372' or out.parent != ARTIFACTS
-            or out.exists() or out.is_symlink()):
-        raise ValueError('need the sealed IV_LAST, original FangGe proof and a fresh artifact directory')
-    release = service_install(proof, ARTIFACTS/'hi3372-group-install-20261213/checked/application.elf')
-    if release.layout != GROUP_INSTALL_LAYOUT or release.signed != GROUP_INSTALL_SIGNED:
-        raise ValueError('unexpected application for clock read')
-    _removed_group_predecessor(trial,trial/'observed-3372',release.layout,40,installation=prior)
     device = Path('/sys/bus/usb/devices/1-2.1.3.1')
     if (device/'serial').read_text().strip() != PROBE:
         raise ValueError('incorrect or missing FangGe HSLink')
@@ -2156,6 +2287,37 @@ def capture_retired_clock(trial, proof, out):
     owners = subprocess.run(['fuser',str(usb),str(P2)],capture_output=True)
     if owners.returncode != 1 or owners.stdout.strip() or owners.stderr.strip():
         raise RuntimeError('FangGe probe or P2 in use or unavailable')
+
+
+def capture_member_clock_isolation(trial, proof, out):
+    """One retired-state read only. The failure cannot be reused as a normal STOP."""
+    from observe_309 import receipt
+    if (trial != ARTIFACTS/MEMBER_CLOCK_TRIAL or proof != trial/'flash3372' or
+            out != MEMBER_CLOCK_ISOLATION or out.resolve() != out or out.exists() or out.is_symlink()):
+        raise ValueError('expected the original MEMBER_CLOCK and unused isolation folder')
+    member_clock_exit_evidence(trial)
+    if service_install(proof, ARTIFACTS/'hi3372-member-clock-20261214/checked/application.elf') != MEMBER_CLOCK_RELEASE:
+        raise ValueError('changed MEMBER_CLOCK deployment')
+    require_free_retired_probe()
+    out.mkdir(mode=0o700)
+    records = collect_identified_records(out, MEMBER_CLOCK_LAYOUT, proof)
+    receipt(out/'result.json', records)
+    snapshot = check_member_clock_isolation(out)
+    receipt(out/'isolation.json', snapshot)
+    return snapshot
+
+
+def capture_retired_clock(trial, proof, out):
+    """One stopped-then-resumed MCPU read. No normal boot, UART, peer, or RF command."""
+    prior = ARTIFACTS/GROUP_INSTALL_TRIAL
+    if (trial != ARTIFACTS/IV_LAST_TRIAL or proof != prior/'flash3372' or out.parent != ARTIFACTS
+            or out.exists() or out.is_symlink()):
+        raise ValueError('need the sealed IV_LAST, original FangGe proof and a fresh artifact directory')
+    release = service_install(proof, ARTIFACTS/'hi3372-group-install-20261213/checked/application.elf')
+    if release.layout != GROUP_INSTALL_LAYOUT or release.signed != GROUP_INSTALL_SIGNED:
+        raise ValueError('unexpected application for clock read')
+    _removed_group_predecessor(trial,trial/'observed-3372',release.layout,40,installation=prior)
+    require_free_retired_probe()
     out.mkdir(mode=0o700)
     hashes = collect_identified_records(out,release.layout,proof,stage='retired-clock')
     _removed_group_predecessor(trial,out,release.layout,40,installation=prior)
@@ -2480,10 +2642,19 @@ if __name__ == '__main__':
     parser.add_argument('--trace-label-gate', action='store_true',
                         help='read the stock 0x2810 second identity operand on the pinned responder')
     parser.add_argument('--local-features', action='store_true', help='read the installed standalone 0x0403 snapshot')
-    parser.add_argument('--snapshot-out', type=Path, help='new directory for --local-features or --retired-clock')
+    parser.add_argument('--snapshot-out', type=Path, help='new directory for a standalone read')
+    parser.add_argument('--retired-member', action='store_true',
+                        help='read the parked MEMBER_CLOCK objects, briefly halting then resuming MCPU')
     parser.add_argument('--retired-clock', action='store_true',
                         help='read the retired IV_LAST FangGe clock fields, briefly halting then resuming MCPU')
     args = parser.parse_args()
+    if args.retired_member:
+        if not args.snapshot_out or any(v for k,v in vars(args).items()
+                                        if k not in ('trial','proof','snapshot_out','retired_member')):
+            parser.error('--retired-member requires --snapshot-out and cannot boot or trace')
+        print(json.dumps(capture_member_clock_isolation(args.trial.absolute(),args.proof.absolute(),
+                                                        args.snapshot_out.absolute()),indent=2))
+        raise SystemExit(0)
     if args.retired_clock:
         if not args.snapshot_out or any(v for k,v in vars(args).items()
                                         if k not in ('trial','proof','snapshot_out','retired_clock')):
