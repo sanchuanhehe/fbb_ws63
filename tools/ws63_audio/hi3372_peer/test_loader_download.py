@@ -13,6 +13,7 @@ from loader_download import (
     HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN, HOST_TAIL_RELEASE, HOST_TAIL_PARENT, HOST_FAULT_RELEASE,
     HOST_START_RELEASE, HOST_HANDOFF_RELEASE, HOST_LEAD_RELEASE, HOST_DISPATCH_RELEASE, HOST_CANCEL_RELEASE, HOST_START_SPAN,
     GROUP_INSTALL_RELEASE, GROUP_INSTALL_SPAN, MEMBER_CLOCK_RELEASE, MEMBER_HISTORY_RELEASE, MEMBER_QUEUE_RELEASE,
+    MEMBER_AUTH_RELEASE,
     LOADER, apply, controller_followup, d2_ready, download_command,
     prepare, release_spans, scratch_test, transmit, verify_package_manifest,
 )
@@ -385,6 +386,9 @@ class Downloads(unittest.TestCase):
 
     def test_member_history_restores_the_entire_member_clock_readback(self):
         self.check_pinned_media_pair(MEMBER_CLOCK_RELEASE, MEMBER_HISTORY_RELEASE, 2128, 1056, GROUP_INSTALL_SPAN)
+
+    def test_member_auth_restores_the_entire_member_queue_readback(self):
+        self.check_pinned_media_pair(MEMBER_QUEUE_RELEASE, MEMBER_AUTH_RELEASE, 848, 576, GROUP_INSTALL_SPAN)
 
     def test_member_queue_restores_the_entire_member_history_readback(self):
         self.check_pinned_media_pair(MEMBER_HISTORY_RELEASE, MEMBER_QUEUE_RELEASE, 1056, 848, GROUP_INSTALL_SPAN)

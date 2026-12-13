@@ -154,6 +154,16 @@ RX_EDGE_REVISION = "a50da29d13cc97c9fb1c896d520897c7b9e641be"
 RX_EDGE_READBACK = "54d8a3372997847cf69dc93491e2764fc023e98cc3641a3e4a97282bf9c93927"
 RX_EDGE_END = TX_RETIRE_END
 RX_EDGE_PREIMAGE = TX_RETIRE_READBACK
+MEMBER_QUEUE_FLASH = "ed8aeba911e7a86b91026ddc97f834c9b7e0620bd994a41eb6b8b13ca8ba1b03"
+MEMBER_QUEUE_AP1_RECEIPT = "1a72820dad1baa0ce589051df055bfdea1024e3185009429600b10c04d2ee738"
+MEMBER_QUEUE_309_RECEIPT = "c0596fdddd064b64befec3d4ddde1691a03e83a7444aa696531c6e61e17b6a4d"
+
+MEMBER_AUTH_TRIAL = "hi3372-member-auth-window-20261214"
+MEMBER_AUTH_SIGNED = "881aa99babb03d06cfed32761ce9736f7e4c8afabb98144c31d1cba11c306c21"
+MEMBER_AUTH_ELF = "a02ee4c129dabf56388b51eb6ab0fb98c15eb51205ae722c7b09e98234b44c53"
+MEMBER_AUTH_REVISION = "71025841eba5d79e42d6aa151c8e9c49c7c5270f"
+MEMBER_AUTH_AFTER = "0bcf52bc01b5b6276d4ea36e7b0f7142b3a354ae50861eac46332fa1ea1695c6"
+
 HOST_DISPATCH_SIGNED = "87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980"
 HOST_DISPATCH_ELF = "2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b34bd70"
 HOST_DISPATCH_REVISION = "3442e098391d7117e00bff3ae38e352a1309f402"
@@ -187,6 +197,9 @@ def capture_policy(pair):
 
 
 def _reuse(trial):
+    if trial.name == MEMBER_AUTH_TRIAL:
+        return (MEMBER_QUEUE_TRIAL, MEMBER_QUEUE_FLASH, FANGGE_VENDOR_RX_EDGE_PAIR,
+                RX_EDGE_READBACK, "MEMBER_AUTH_AP1")
     if trial.name == MEMBER_HISTORY_TRIAL:
         return (TX_RETIRE_TRIAL, TX_RETIRE_FLASH, FANGGE_VENDOR_TX_RETIRE_PAIR,
                 TX_RETIRE_READBACK, "MEMBER_HISTORY_AP1")
@@ -338,6 +351,8 @@ def _stamp_builds():
 
 
 def _check_stamp_plan(plan, window):
+    if "member_auth_version" in plan:
+        raise ValueError("public auth observation requires MEMBER_AUTH")
     if "member_queue_version" in plan or "vendor_rxpd_window_version" in plan:
         raise ValueError("RX_EDGE requires the dedicated MEMBER_QUEUE window")
     build = {SED_STAMP_TRIAL: RX_STAMP_TRIAL, LIVE_MAP_TRIAL: RX_BASE_TRIAL,
@@ -895,6 +910,36 @@ def check_member_queue_plan(plan):
         raise ValueError("different MEMBER_QUEUE observation window")
 
 
+def member_auth_plan():
+    """Replace G only. Keep the installed RX_EDGE T and require a distinct full read."""
+    plan = member_queue_plan()
+    trial = MEMBER_AUTH_TRIAL
+    pins = (MEMBER_AUTH_SIGNED, MEMBER_AUTH_ELF, MEMBER_AUTH_AFTER)
+    prior = (MEMBER_QUEUE_SIGNED, MEMBER_QUEUE_ELF, MEMBER_QUEUE_AFTER,
+             MEMBER_HISTORY_SIGNED, MEMBER_HISTORY_ELF, MEMBER_HISTORY_AFTER,
+             MEMBER_CLOCK_SIGNED, MEMBER_CLOCK_ELF, MEMBER_CLOCK_AFTER,
+             *FANGGE_VENDOR_RX_EDGE_PAIR, RX_EDGE_ELF, RX_EDGE_READBACK)
+    if (any(not isinstance(p, str) or not re.fullmatch("[0-9a-f]{64}", p) or p in prior for p in pins)
+            or len(set(pins)) != len(pins) or not isinstance(MEMBER_AUTH_REVISION, str)
+            or not re.fullmatch("[0-9a-f]{40}", MEMBER_AUTH_REVISION)
+            or MEMBER_AUTH_REVISION in (MEMBER_QUEUE_REVISION, MEMBER_HISTORY_REVISION, MEMBER_CLOCK_REVISION, RX_EDGE_REVISION)
+            or MEMBER_WINDOWS[trial].signed != MEMBER_AUTH_SIGNED
+            or MEMBER_WINDOWS[trial].pair != FANGGE_VENDOR_RX_EDGE_PAIR):
+        raise ValueError("missing or inconsistent MEMBER_AUTH release identity")
+    del plan["restore_309"]
+    return dict(plan, ws63_trial=trial, ws63_deployment=trial, hi3372_trial=trial,
+                ws63_reused=True, original_309_deployment=MEMBER_QUEUE_TRIAL, prior_window=MEMBER_QUEUE_TRIAL,
+                signed=MEMBER_AUTH_SIGNED, elf=MEMBER_AUTH_ELF, g_source_revision=MEMBER_AUTH_REVISION,
+                flash_backup_sha=plan["fangge_after"], fangge_after=MEMBER_AUTH_AFTER,
+                fangge_flash=str(ROOT/"artifacts/ws63-audio"/trial/"verified-pack/manifest.json"),
+                member_auth_version=1)
+
+
+def check_member_auth_plan(plan):
+    if json.dumps(plan, sort_keys=True) != json.dumps(member_auth_plan(), sort_keys=True):
+        raise ValueError("different MEMBER_AUTH observation window")
+
+
 class MemberWindow(NamedTuple):
     signed: str
     pair: tuple
@@ -912,6 +957,8 @@ MEMBER_WINDOWS = {
                                       'member-history-1', check_member_history_plan),
     MEMBER_QUEUE_TRIAL: MemberWindow(MEMBER_QUEUE_SIGNED, FANGGE_VENDOR_RX_EDGE_PAIR,
                                     'member-queue-1', check_member_queue_plan),
+    MEMBER_AUTH_TRIAL: MemberWindow(MEMBER_AUTH_SIGNED, FANGGE_VENDOR_RX_EDGE_PAIR,
+                                   'member-auth-1', check_member_auth_plan),
 }
 
 
@@ -1036,12 +1083,18 @@ def _deployment(trial):
     root = ROOT / "artifacts/ws63-audio"
     if trial.resolve() != root / trial.name or (trial / "flash309").exists() or (trial / "flash309").is_symlink():
         raise ValueError("read-only window requires the original installation")
+    if trial.name == MEMBER_AUTH_TRIAL:
+        inputs = (trial/"plan.json", *(trial/"readback309"/name for name in
+                  ("application.bin", "result.json", "readback.cfg", "openocd.log")))
+        if any(path.resolve() != path.absolute() for path in inputs):
+            raise ValueError("redirected MEMBER_AUTH inputs")
     raw = (trial / "plan.json").read_bytes()
     plan = json.loads(raw)
     expected = dict(original_309_deployment=origin, ws63_deployment=trial.name,
                     ws63_trial=trial.name, rounds=1, retry=0, ws63_signed=pair[0],
                     ws63_package=pair[1], readback_309_expected=image_digest)
-    g_installs = {MEMBER_HISTORY_TRIAL: check_member_history_plan, MEMBER_CLOCK_TRIAL: check_member_clock_plan,
+    g_installs = {MEMBER_AUTH_TRIAL: check_member_auth_plan,
+                  MEMBER_HISTORY_TRIAL: check_member_history_plan, MEMBER_CLOCK_TRIAL: check_member_clock_plan,
                   GROUP_INSTALL_TRIAL: check_group_install_plan,
                   HOST_CANCEL_TRIAL: check_host_cancel_plan}
     if trial.name in g_installs:
@@ -1087,7 +1140,8 @@ def _deployment(trial):
     if trial.name in (HANDOFF_TRIAL, SED_TRIAL) and any(k in plan for k in (
             "rx_stamp_version", "vendor_rx_base_version", "vendor_child_map_version",
             "live_map_version", "live_map_delay_ms", "vendor_map_ingress_version", "live_map_ap0_only",
-            "member_rx_version", "vendor_tx_pd_version", "member_queue_version", "vendor_rxpd_window_version")):
+            "member_rx_version", "vendor_tx_pd_version", "member_queue_version", "vendor_rxpd_window_version",
+            "member_auth_version")):
         raise ValueError("unexpected follower diagnostic in legacy read-only window")
     if any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items()):
         raise ValueError("unbound read-only plan")
@@ -1102,8 +1156,9 @@ def _verified_installation(original, flash_digest, pair, image_digest):
     if hashlib.sha256(metadata).hexdigest() != flash_digest:
         raise ValueError("changed installation receipt")
     flash = json.loads(metadata)
-    if origin in (*TX_PD_BUILDS, IV_LAST_TRIAL, TX_RETIRE_TRIAL):
+    if origin in (*TX_PD_BUILDS, IV_LAST_TRIAL, TX_RETIRE_TRIAL, MEMBER_QUEUE_TRIAL):
         ap1, retired = {
+            MEMBER_QUEUE_TRIAL:(MEMBER_QUEUE_AP1_RECEIPT, MEMBER_QUEUE_309_RECEIPT),
             TX_RETIRE_TRIAL:(TX_RETIRE_AP1_RECEIPT, TX_RETIRE_309_RECEIPT),
             IV_LAST_TRIAL:(IV_LAST_AP1_RECEIPT, IV_LAST_309_RECEIPT),
             B2_MAP_TRIAL:(B2_MAP_AP1_RECEIPT, B2_MAP_309_RECEIPT),
@@ -1183,7 +1238,7 @@ def readback_announcer(trial, build, output):
         raise ValueError("expected the trial's readback309 artifact directory")
     if trial.name in (TX_RETIRE_TRIAL, MEMBER_HISTORY_TRIAL):
         check_tx_retire_build(build)
-    elif trial.name == MEMBER_QUEUE_TRIAL:
+    elif trial.name in (MEMBER_QUEUE_TRIAL, MEMBER_AUTH_TRIAL):
         check_rx_edge_build(build)
     image = (build / "ws63-audio-sign.bin").read_bytes()
     package = (build / "ws63-audio-app.fwpkg").read_bytes()
@@ -1194,7 +1249,7 @@ def readback_announcer(trial, build, output):
                   GROUP_INSTALL_TRIAL: INSTALL_CHECK_ELF, LINK_CHECK_TRIAL: LINK_CHECK_ELF,
                   IV_LAST_TRIAL: IV_LAST_ELF, MEMBER_CLOCK_TRIAL: IV_LAST_ELF,
                   TX_RETIRE_TRIAL: TX_RETIRE_ELF, MEMBER_HISTORY_TRIAL: TX_RETIRE_ELF,
-                  MEMBER_QUEUE_TRIAL: RX_EDGE_ELF}.get(trial.name)
+                  MEMBER_QUEUE_TRIAL: RX_EDGE_ELF, MEMBER_AUTH_TRIAL: RX_EDGE_ELF}.get(trial.name)
     if pinned_elf and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != pinned_elf:
         raise ValueError("wrong pinned linked image")
     identity = peer_announcer_metadata(image, package)
@@ -1204,6 +1259,10 @@ def readback_announcer(trial, build, output):
             or flash.get("reset_exit") != 0 or flash.get("flash_exit") != 0
             or any(flash.get(k) != v for k, v in identity.items())):
         raise ValueError("successful flash receipt for this exact 309 image and package required")
+    if trial.name == MEMBER_AUTH_TRIAL:
+        # Full sealed isolation belongs at acquisition, never in recursive archive replay.
+        from observe_3372 import check_member_auth_predecessor
+        check_member_auth_predecessor()
     begin, end = peer_announcer_interval(len(image))
     output.mkdir(mode=0o700, exist_ok=False)
     nonce = secrets.token_hex(16) if plan_sha is not None else None

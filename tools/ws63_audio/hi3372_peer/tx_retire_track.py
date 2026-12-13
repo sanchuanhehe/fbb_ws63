@@ -12,7 +12,7 @@ import media_evidence as media
 import tx_retire_relation as old
 from observe_309 import (TX_RETIRE_BUILD, TX_RETIRE_TRIAL, check_tx_retire_build,
                          check_tx_retire_plan, MEMBER_HISTORY_TRIAL, check_member_history_plan,
-                         MEMBER_QUEUE_TRIAL, check_member_queue_plan, check_rx_edge_build,
+                         MEMBER_QUEUE_TRIAL, MEMBER_AUTH_TRIAL, check_rx_edge_build,
                          RX_EDGE_BUILD, RX_EDGE_MANIFEST, RX_EDGE_ELF, RX_EDGE_READBACK, RX_EDGE_REVISION)
 from sed_channels import RF
 
@@ -229,32 +229,29 @@ def report(window=TX_RETIRE_TRIAL):
     """Never accept a free-form path, unpinned seal or a different G's otherwise valid T."""
     out = dict(window=window, complete=False)
     try:
-        require(window in (TX_RETIRE_TRIAL, MEMBER_HISTORY_TRIAL, MEMBER_QUEUE_TRIAL), 'unsupported paired window')
-        queue = window == MEMBER_QUEUE_TRIAL
-        if queue:
-            seal, check = media.MEMBER_QUEUE_SEAL, check_member_queue_plan
-        elif window == MEMBER_HISTORY_TRIAL:
-            seal, check = media.MEMBER_HISTORY_SEAL, check_member_history_plan
-        else:
-            seal, check = media.TX_RETIRE_SEAL, check_tx_retire_plan
-        require(seal, 'window not sealed')
-        if queue:
-            require(re.fullmatch('[0-9a-f]{64}', seal) and
-                    seal not in (media.TX_RETIRE_SEAL, media.MEMBER_HISTORY_SEAL), 'wrong MEMBER_QUEUE seal')
+        edge = window in (MEMBER_QUEUE_TRIAL, MEMBER_AUTH_TRIAL)
+        if edge:
+            seal, check = old.edge_profile(window)
             pc = checked_edge_pc(old.BASE / RX_EDGE_BUILD)
         else:
+            require(window in (TX_RETIRE_TRIAL, MEMBER_HISTORY_TRIAL), 'unsupported paired window')
+            if window == MEMBER_HISTORY_TRIAL:
+                seal, check = media.MEMBER_HISTORY_SEAL, check_member_history_plan
+            else:
+                seal, check = media.TX_RETIRE_SEAL, check_tx_retire_plan
+            require(seal, 'window not sealed')
             check_tx_retire_build(old.BASE / TX_RETIRE_BUILD)
             pc = PC
         raw, plan, verified, marker, read = old.read_window(window, out, seal=seal)
         check(plan)
-        require(queue == ('vendor_rxpd_window_version' in plan) == (b'RX_EDGE' in raw), 'crossed RX_EDGE profile')
-        if queue:
+        require(edge == ('vendor_rxpd_window_version' in plan) == (b'RX_EDGE' in raw), 'crossed RX_EDGE profile')
+        if edge:
             require(out['t_elf'] == RX_EDGE_ELF and out['t_ap1'] == RX_EDGE_READBACK,
-                    'crossed MEMBER_QUEUE T image')
+                    'crossed RX_EDGE T image')
         tx = media.tx_pd_startup(raw)
         lo, hi = old.program_span(raw, tx, pc, out)
         peer, start = old.start_binding(raw, plan, verified, marker, read)
-        if queue:
+        if edge:
             from rx_edge import replay_window
             m = replay_window(raw, plan)
         else:
@@ -297,6 +294,8 @@ def selected_window(argv=None):
                       help='replay the second G with its own sealed manifest')
     pair.add_argument('--member-queue', action='store_const', dest='window', const=MEMBER_QUEUE_TRIAL,
                       help='replay the sealed member queue G and RX_EDGE T pair')
+    pair.add_argument('--member-auth', action='store_const', dest='window', const=MEMBER_AUTH_TRIAL,
+                      help='replay the separately sealed member auth G and re-read RX_EDGE T')
     return parser.parse_args(argv).window or TX_RETIRE_TRIAL
 
 

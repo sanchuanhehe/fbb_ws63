@@ -2744,3 +2744,28 @@ install_check 第 2 号点读取两次，低半字节在前，高半字节在后
           -DHI3372_MEMBER_HISTORY=1 -DHI3372_MEMBER_QUEUE=1 -DHI3372_MEMBER_AUTH=1 \
           "$p/$test.c" -o "$dir/$test" && "$dir/$test" || exit 1
     done
+
+#### MEMBER_AUTH 单次读回与回放
+
+只允许 71025841e 对应 ELF、签名应用和原 MEMBER_QUEUE 已安装的 RX_EDGE
+配对。旧地址从 0x60013868 读 7792 B 会碰到新系统队列。按签名选择
+0x60013250 起 7800 B，仅冷启空记录和退场快照可读，保留其余 43 项。
+部署前先独立重放前代 44 项退场隔离，随后 309 AP1 全区读回须有新标记。
+不接受换路径、旧回执、缺失末扇区、换固件、第二次写 309 或同次启动续用。
+方格的安装和恢复包均限定 295 扇区，保留前一镜像末 576 B。
+实际烧录会复位、擦写方格应用。现场仅按互通记录中已冻结的一轮操作。
+
+以下从仓库根执行，仅解析文件，Python 3 依赖沿用上述工具环境。
+首条命令在未封存时应拒绝。第二条核对事件标识、已装载和资源退休。
+第三条运行公开认证字段、回读和观察布局测试，不复位或写设备。
+
+    p=tools/ws63_audio/hi3372_peer
+    export PYTHONPATH=tools/ws63_audio:$p
+    python3 -B "$p/media_evidence.py" artifacts/ws63-audio/hi3372-member-auth-window-20261214
+    python3 -B "$p/tx_retire_track.py" --member-auth
+    python3 -B -m unittest test_auth_choice test_observe_309 test_observe_3372 test_media_layout
+
+输出 member_auth.indication 仅表示 G 的父连接通知。first_accepted_queue
+要求安装点 2 有效、已受理 1 帧、计数器绑定和两次同值，证据不足输出
+queue_issue。两侧公开选择相同也不能确认实际加密引擎、方向、计数器、
+MIC、空口或 PCM。缺失和拒收均保留原交付和故障账本结论。

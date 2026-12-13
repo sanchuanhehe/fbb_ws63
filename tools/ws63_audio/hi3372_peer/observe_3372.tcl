@@ -51,6 +51,7 @@ foreach {layout digest} {
     stock-native-media-group-install c74fb3a7fc508464521943919fb40d9a5f22709018e9ef093798882dff853658
     stock-native-media-member-clock cf354c2c22e971785d23fc7bb031a7898f480c17532f0acd3ce003af9c2785a6
     stock-native-media-member-history 0b820faa68dc9484b9eedc5b709dc93e6b5585e669589f0caa2548cf21c36067
+    stock-native-media-member-auth 881aa99babb03d06cfed32761ce9736f7e4c8afabb98144c31d1cba11c306c21
     stock-native-media-member-queue efcff50695504ad04287dff323dc37882e7bc5334f4bce668d094e2031bf266a
     stock-native-media-host-cancel 75a094b20e90df48d1933c166d14ba192cb5aaccb4962943eff7264508e4c9a3
     stock-native-media-tx-dispatch 87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980
@@ -209,10 +210,10 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
                            stock-native-media-start stock-native-media-handoff stock-native-media-rx-lead stock-native-media-tx-dispatch
                            stock-native-media-host-cancel stock-native-media-group-install stock-native-media-member-clock
                            stock-native-media-member-history}
-        # MQ01 (83abfd1e) keeps all 44 e4c05a55 addresses. Share only the
-        # retired column after the distinct image/layout check above.
+        # The authenticated suffix changes the placement of member-history.
+        # The other 43 locations still share the original history column.
         set media_column_layout $::env(PEER_LAYOUT)
-        if {$media_column_layout eq "stock-native-media-member-queue"} {
+        if {$media_column_layout in {stock-native-media-member-queue stock-native-media-member-auth}} {
             set media_column_layout stock-native-media-member-history
         }
         if {$::env(PEER_LAYOUT) eq "local-features"} {
@@ -445,6 +446,10 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
                     set length 7792
                 }
                 set address [lindex $addresses $column]
+                if {$file eq "member-history" && $::env(PEER_LAYOUT) eq "stock-native-media-member-auth"} {
+                    set address 0x60013250
+                    set length 7800
+                }
                 if {$address ne "-"} {
                     dump_image [file join $::env(READOUT) "$file.bin"] $address $length
                 }

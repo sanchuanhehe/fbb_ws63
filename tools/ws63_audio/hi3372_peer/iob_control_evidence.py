@@ -744,6 +744,11 @@ def iv_receive_counts(track, native, delivery):
 
 def iv_window(trial):
     """Use the signed-image, actual START and ownership gates of the existing paired reviewer."""
+    from observe_309 import MEMBER_AUTH_TRIAL
+    if trial.name == MEMBER_AUTH_TRIAL:
+        from tx_retire_relation import edge_profile
+        edge_profile(trial.name)
+        require(trial == ARTIFACTS/MEMBER_AUTH_TRIAL and trial.resolve() == trial, 'wrong MEMBER_AUTH phase')
     return _protected_window(trial,media_review(trial))
 
 
@@ -751,17 +756,15 @@ def _protected_track(trial,report):
     """The paired reviewer already checked the images, boot and complete seal."""
     import map_replay
     import observe_309 as t
-    if trial.name == t.MEMBER_QUEUE_TRIAL:
-        from media_evidence import MEMBER_QUEUE_SEAL as seal, TX_RETIRE_SEAL, MEMBER_HISTORY_SEAL
+    if trial.name in (t.MEMBER_QUEUE_TRIAL, t.MEMBER_AUTH_TRIAL):
         from rx_edge import replay_window
-        from tx_retire_relation import read_window
-        require(trial == ARTIFACTS/t.MEMBER_QUEUE_TRIAL and trial.resolve() == trial and
-                isinstance(seal,str) and re.fullmatch('[0-9a-f]{64}',seal) and
-                seal not in (TX_RETIRE_SEAL,MEMBER_HISTORY_SEAL) and
+        from tx_retire_relation import edge_profile, read_window
+        seal, check = edge_profile(trial.name)
+        require(trial == ARTIFACTS/trial.name and trial.resolve() == trial and
                 report.get('manifest') == seal and report.get('window') == trial.name,
-                'unsealed or crossed MEMBER_QUEUE phase')
+                'unsealed or crossed RX_EDGE phase')
         active,plan,_,_,read = read_window(trial.name,{},seal=seal)
-        t.check_member_queue_plan(plan)
+        check(plan)
         raw = read(UART)
         require(raw.endswith(active) and b'RX_EDGE' not in raw[:-len(active)], 'RX edge boot boundary')
         track = replay_window(active,plan)

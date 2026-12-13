@@ -661,6 +661,84 @@ class SedReadback(unittest.TestCase):
         self.proc.assert_not_called()
 
 
+class MemberAuth(unittest.TestCase):
+    def test_only_g_replaced_and_exact_rx_edge_reuse(self):
+        plan, prior = observer.member_auth_plan(), observer.member_queue_plan()
+        trial = Path(observer.MEMBER_AUTH_TRIAL)
+        window = observer.MEMBER_WINDOWS[trial.name]
+        window.verify(plan)
+        self.assertEqual((window.signed, window.pair, window.flags),
+                         (observer.MEMBER_AUTH_SIGNED, observer.FANGGE_VENDOR_RX_EDGE_PAIR, "member-auth-1"))
+        self.assertNotIn(trial.name, observer._stamp_builds())
+        self.assertEqual(observer._readback_binding(trial),
+                         (observer.MEMBER_QUEUE_TRIAL, observer.RX_EDGE_READBACK, "MEMBER_AUTH_AP1"))
+        self.assertEqual({k for k in plan.keys() | prior.keys() if plan.get(k) != prior.get(k)}, {
+            "ws63_trial", "ws63_deployment", "hi3372_trial", "prior_window", "original_309_deployment",
+            "ws63_reused", "restore_309", "signed", "elf", "g_source_revision", "fangge_after",
+            "fangge_flash", "flash_backup_sha", "member_auth_version"})
+        self.assertEqual((plan["ws63_trial"], plan["ws63_deployment"], plan["hi3372_trial"]), (trial.name,)*3)
+        self.assertEqual((plan["prior_window"], plan["original_309_deployment"]), (observer.MEMBER_QUEUE_TRIAL,)*2)
+        self.assertEqual(plan["flash_backup_sha"], prior["fangge_after"])
+        self.assertIs(plan["ws63_reused"], True)
+        self.assertNotIn("restore_309", plan)
+        with self.assertRaises(ValueError):
+            observer.check_member_queue_plan(prior | {"member_auth_version":1})
+        for k,v in (("member_auth_version",True), ("member_queue_version",True), ("vendor_rxpd_window_version",0),
+                    ("ws63_reused",1), ("original_309_deployment",observer.TX_RETIRE_TRIAL), ("retry",1),
+                    ("rf_samples",1), ("ws63_flash_range",[0x230000,0x3c4000]), ("restore_309",observer.RX_EDGE_PREIMAGE),
+                    ("signed",prior["signed"]), ("fangge_flash",prior["fangge_flash"]), ("member_auth_version",2)):
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                window.verify(plan | {k:v})
+        for attr,value in (("MEMBER_AUTH_SIGNED",None), ("MEMBER_AUTH_ELF",observer.MEMBER_QUEUE_ELF),
+                           ("MEMBER_AUTH_AFTER",observer.MEMBER_AUTH_SIGNED),
+                           ("MEMBER_AUTH_REVISION",observer.MEMBER_QUEUE_REVISION)):
+            with self.subTest(attr=attr), patch.object(observer,attr,value), self.assertRaises(ValueError):
+                observer.member_auth_plan()
+
+    def test_no_new_t_install_sidecar_or_redirect(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(observer, "ROOT", Path(tmp)), \
+                patch.object(observer, "_verified_installation") as installed:
+            trial = Path(tmp)/"artifacts/ws63-audio"/observer.MEMBER_AUTH_TRIAL
+            trial.mkdir(parents=True)
+            (trial/"plan.json").write_text(json.dumps(observer.member_auth_plan()))
+            for name in ("flash309", "preimage309", "passive-transition", "live-map-go", "readback309"):
+                path = trial/name
+                path.symlink_to(trial/"unused")
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    observer._deployment(trial)
+                path.unlink()
+            installed.assert_not_called()
+            observer._deployment(trial)
+            installed.assert_called_once_with(trial.parent/observer.MEMBER_QUEUE_TRIAL,
+                observer.MEMBER_QUEUE_FLASH, observer.FANGGE_VENDOR_RX_EDGE_PAIR, observer.RX_EDGE_READBACK)
+
+    @unittest.skipUnless((observer.ROOT/"artifacts/ws63-audio"/observer.MEMBER_QUEUE_TRIAL/"SHA256SUMS").is_file(),
+                         "frozen MEMBER_QUEUE installation required")
+    def test_sealed_t_receipts_and_new_read_only_after_isolation(self):
+        root = observer.ROOT/"artifacts/ws63-audio"
+        build = root/observer.RX_EDGE_BUILD
+        observer.check_rx_edge_build(build)
+        args = (root/observer.MEMBER_QUEUE_TRIAL, observer.MEMBER_QUEUE_FLASH,
+                observer.FANGGE_VENDOR_RX_EDGE_PAIR, observer.RX_EDGE_READBACK)
+        flash = observer._verified_installation(*args)
+        for field in ("MEMBER_QUEUE_AP1_RECEIPT", "MEMBER_QUEUE_309_RECEIPT"):
+            with patch.object(observer,field,"0"*64), self.assertRaisesRegex(ValueError, "retirement"):
+                observer._verified_installation(*args)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(observer, "ROOT", Path(tmp)), \
+                patch.object(observer, "_verified_installation", return_value=flash), \
+                patch.object(observer, "check_rx_edge_build") as checked, \
+                patch("observe_3372.check_member_auth_predecessor", create=True, side_effect=ValueError("isolation")), \
+                patch.object(observer.subprocess, "run", side_effect=AssertionError("device access")) as runner:
+            trial = Path(tmp)/"artifacts/ws63-audio"/observer.MEMBER_AUTH_TRIAL
+            trial.mkdir(parents=True)
+            (trial/"plan.json").write_text(json.dumps(observer.member_auth_plan()))
+            with self.assertRaisesRegex(ValueError, "isolation"):
+                observer.readback_announcer(trial, build, trial/"readback309")
+            self.assertFalse((trial/"readback309").exists())
+            checked.assert_called_once_with(build)
+            runner.assert_not_called()
+
+
 class MemberQueue(unittest.TestCase):
     def test_dual_install_replaces_only_the_pinned_releases(self):
         old = observer.member_history_plan()
@@ -709,16 +787,21 @@ class MemberQueue(unittest.TestCase):
                 observer.member_queue_plan()
 
     def test_only_same_window_peer_gate_can_arm(self):
+        self._check_peer_gate(observer.MEMBER_QUEUE_TRIAL, observer.member_queue_plan, observer.MEMBER_HISTORY_TRIAL)
+        self._check_peer_gate(observer.MEMBER_AUTH_TRIAL, observer.member_auth_plan, observer.MEMBER_QUEUE_TRIAL)
+
+    def _check_peer_gate(self, window, plan, prior):
         with tempfile.TemporaryDirectory() as tmp, patch.object(observer, "ROOT", Path(tmp)):
-            trial = Path(tmp)/"artifacts/ws63-audio"/observer.MEMBER_QUEUE_TRIAL
+            trial = Path(tmp)/"artifacts/ws63-audio"/window
             out = trial/"observed-3372"
             out.mkdir(parents=True)
-            raw = json.dumps(observer.member_queue_plan()).encode()
+            current, old = observer.MEMBER_WINDOWS[window], observer.MEMBER_WINDOWS[prior]
+            raw = json.dumps(plan()).encode()
             (trial/"plan.json").write_bytes(raw)
             armed = observer.time.monotonic_ns()
             (out/"armed").write_text(str(armed))
-            gate = dict(window=trial.name, armed_ns=armed, flags="member-queue-1", stage="before-init",
-                        signed=observer.MEMBER_QUEUE_SIGNED, plan_sha256=hashlib.sha256(raw).hexdigest(),
+            gate = dict(window=trial.name, armed_ns=armed, flags=current.flags, stage="before-init",
+                        signed=current.signed, plan_sha256=hashlib.sha256(raw).hexdigest(),
                         tcl_sha256=hashlib.sha256(Path(observer.__file__).with_name("observe_3372.tcl").read_bytes()).hexdigest())
             proof = out/"tcl-preflight.json"
             proof.write_text(json.dumps(gate))
@@ -726,8 +809,8 @@ class MemberQueue(unittest.TestCase):
             with patch.object(observer, "Session", side_effect=AssertionError("device access")) as owner:
                 with self.assertRaisesRegex(ValueError, "live parent boundary"):
                     observer.capture(trial, trial/"observe", False)
-                for change in (dict(flags="member-history-1"), dict(signed=observer.MEMBER_HISTORY_SIGNED),
-                               dict(window=observer.MEMBER_HISTORY_TRIAL), dict(plan_sha256=None), dict(tcl_sha256=None)):
+                for change in (dict(flags=old.flags), dict(signed=old.signed),
+                               dict(window=prior), dict(plan_sha256=None), dict(tcl_sha256=None)):
                     proof.write_text(json.dumps(gate | change))
                     with self.subTest(change=change), self.assertRaisesRegex(ValueError, "pre-init"):
                         observer.capture(trial, trial/"observe", True)
@@ -1032,6 +1115,7 @@ class AP1Observation(unittest.TestCase):
         self._check_map_echo(observer.TX_RETIRE_TRIAL, "TX_RETIRE_AP1", hex(observer.TX_RETIRE_END-0x230000))
         self._check_map_echo(observer.MEMBER_HISTORY_TRIAL, "MEMBER_HISTORY_AP1", hex(observer.TX_RETIRE_END-0x230000))
         self._check_map_echo(observer.MEMBER_QUEUE_TRIAL, "MEMBER_QUEUE_AP1", hex(observer.RX_EDGE_END-0x230000))
+        self._check_map_echo(observer.MEMBER_AUTH_TRIAL, "MEMBER_AUTH_AP1", hex(observer.RX_EDGE_END-0x230000))
 
     def test_member_clock_uses_the_full_iv_last_range_with_its_own_marker(self):
         self._check_map_echo(observer.IV_LAST_TRIAL, "IV_LAST_AP1", "0x195000")
@@ -1060,7 +1144,8 @@ class AP1Observation(unittest.TestCase):
                 old = mark.replace(tag, {observer.MEMBER_CLOCK_TRIAL:"IV_LAST_AP1",
                                          observer.TX_RETIRE_TRIAL:"MEMBER_CLOCK_AP1",
                                          observer.MEMBER_HISTORY_TRIAL:"TX_RETIRE_AP1",
-                                         observer.MEMBER_QUEUE_TRIAL:"MEMBER_HISTORY_AP1"}[window])
+                                         observer.MEMBER_QUEUE_TRIAL:"MEMBER_HISTORY_AP1",
+                                         observer.MEMBER_AUTH_TRIAL:"MEMBER_QUEUE_AP1"}[window])
                 with self.assertRaisesRegex(ValueError, "AP1"):
                     check(cmd.replace(mark, old), [lines[0], old, lines[-1]])
             for bad in (lines[:1]+lines[2:], lines + [mark], lines[::-1], lines + ["READBACK_FAILED=1"],

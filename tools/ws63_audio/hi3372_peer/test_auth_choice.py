@@ -24,6 +24,67 @@ def retained():
     return raw, bytes(edge), bytes(public)
 
 
+class MemberAuth(unittest.TestCase):
+    def test_unsealed_media_rejected_before_plan_read(self):
+        from unittest.mock import patch
+        from observe_309 import MEMBER_AUTH_TRIAL
+        import media_evidence as media
+        with patch.object(media, 'MEMBER_AUTH_SEAL', None), patch('pathlib.Path.read_text') as read:
+            with self.assertRaisesRegex(ValueError, 'unsealed'):
+                media.review(MEMBER_AUTH_TRIAL)
+            read.assert_not_called()
+
+    def setUp(self):
+        self.service = dict(generation=3, conn=1, authenticated=1, auth_status=0, auth_info_present=1)
+        self.binding = dict(g_generation=3, g_connection=1)
+        self.point = dict(point=2, valid=True, reason=0, event=50, accepted=1, begin_us=200, end_us=250)
+        self.sample = dict(point=2, event=50, bound=True, statistics_valid=True)
+        self.queue = dict(generation=3, host_prefix=True)
+
+    def decode(self, generation=3, algorithm=2, integrity=0, state=0x11, reads=0x99):
+        return auth_choice.member_auth(struct.pack('<I4B',generation,algorithm,integrity,state,reads),
+            self.service, self.binding, dict(points=[{}, {}, self.point]), dict(points=[{}, {}, self.sample]),
+            self.queue, dict(observed_us=180))
+
+    def test_extent_and_version(self):
+        for size, version in ((7792,1),(7801,1),(7800,0),(7800,True),(7800,2)):
+            with self.assertRaises(ValueError):
+                auth_choice.split_history(bytes(size), version)
+        self.assertEqual(auth_choice.split_history(bytes(7800),1),(bytes(7792),bytes(8)))
+        self.assertEqual(auth_choice.split_history(bytes(7792),0),(bytes(7792),None))
+
+    def test_cm_owner_and_public_status(self):
+        self.assertTrue(self.decode()['indication']['both_enabled'])
+        for state in (0, 0x12):
+            self.assertIsNone(self.decode(0,0,0,state)['indication'])
+        for change in (dict(generation=2), dict(state=0x12), dict(state=0x10), dict(algorithm=0),
+                       dict(reads=0x9c), dict(reads=9), dict(integrity=4)):
+            with self.assertRaises(ValueError):
+                self.decode(**change)
+        for k in list(self.service):
+            self.service[k] ^= 1
+            with self.assertRaises(ValueError):
+                self.decode()
+            self.service[k] ^= 1
+
+    def test_first_accepted_bounded_but_not_atomic(self):
+        for num in range(4):
+            result = self.decode(reads=(8+num)*17)
+            self.assertIsNone(result['queue_issue'])
+            self.assertEqual(result['first_accepted_queue'], dict(nonempty_heads=num>>1,
+                             depth=num&1,begin_us=200,end_us=250))
+        for code in (0,0x44,0xa9,0x49,0xb4):
+            self.assertIsNone(self.decode(reads=code)['first_accepted_queue'])
+        for obj,key in [(self.point,k) for k in self.point]+[(self.sample,k) for k in self.sample]+[
+                (self.queue,'host_prefix')]:
+            old = obj[key]
+            obj[key] = 260 if key == 'begin_us' else (0 if key == 'end_us' else old ^ 1)
+            result = self.decode()
+            self.assertIsNone(result['first_accepted_queue'],key)
+            self.assertIsNotNone(result['indication'])
+            obj[key] = old
+
+
 class RetiredAuth(unittest.TestCase):
     def test_public_enums_not_indices(self):
         raw, edge, status = retained()

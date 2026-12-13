@@ -14,6 +14,64 @@ def choice(algorithm, integrity):
                 scope='parent_notification_only')
 
 
+def split_history(raw, version):
+    """Decode only the explicitly selected ABI. Never truncate an old record to fit."""
+    from member_queue import SIZE
+    require(type(version) is int and version in (0, 1), 'member auth ABI')
+    if not version:
+        # MEMBER_HISTORY and MEMBER_QUEUE each validate their own exact extent.
+        require(len(raw) <= SIZE, 'unexpected member auth suffix')
+        return raw, None
+    require(len(raw) == SIZE + 8, 'member auth extent')
+    return raw[:SIZE], raw[SIZE:]
+
+
+def member_auth(suffix, services, binding, group, counters, queue, first_tx):
+    """Independent CM indication and AS queue reads in the same retired G record."""
+    require(len(suffix) == 8 and queue is not None, 'missing member auth or queue')
+    generation, algorithm, integrity, state, levels = struct.unpack('<I4B', suffix)
+    require(state in (0, 0x11, 0x12), 'unknown CM indication tag')
+    require(services['generation'] == binding['g_generation'] == queue['generation'] != 0
+            and services['conn'] == binding['g_connection'] == 1, 'crossed CM owner')
+    indication = None
+    if state == 0x11:
+        require(generation == services['generation'] and services['authenticated'] == 1
+                and not services['auth_status'] and services['auth_info_present'] == 1,
+                'inconsistent public CM indication')
+        indication = choice(algorithm, integrity)
+    else:
+        require(not (generation or algorithm or integrity), 'unpublished CM metadata')
+    low, high = levels & 15, levels >> 4
+    allowed = (4, 8, 9, 10, 11)
+    require(not levels or (low in allowed and high in allowed), 'invalid AS queue nibbles')
+    p = group['points'][2] if len(group['points']) > 2 else None
+    c = counters['points'][2] if len(counters['points']) > 2 else None
+    # AS records the nibbles *before* checking owner/event/time for the last time.
+    # Failure of that final check invalidates the sample, not the CM notification.
+    bound = bool(p and c and queue['host_prefix'] and p['valid'] and not p['reason']
+                 and p['point'] == c['point'] == 2 and p['accepted'] == 1
+                 and c['bound'] and c['statistics_valid'] and p['event'] == c['event']
+                 and first_tx['observed_us'] <= p['begin_us'] < p['end_us'])
+    if not bound:
+        issue = 'unbound first acceptance'
+    elif not levels:
+        issue = 'not observed'
+    elif 4 in (low, high):
+        issue = 'outside single-entry range'
+    elif low != high:
+        issue = 'different reads'
+    else:
+        issue = None
+    return dict(version=1, generation=services['generation'], conn=services['conn'],
+                state=state, indication=indication, queue_code=levels, queue_issue=issue,
+                event=p['event'] if bound else None,
+                first_accepted_queue=None if issue else dict(
+                    nonempty_heads=(low >> 1) & 1, depth=low & 1,
+                    begin_us=p['begin_us'], end_us=p['end_us']),
+                scope='CM reports parent policy. Separate local queue reads are not atomic and '
+                      'do not prove TXPD selection, RF transmission or engine state.')
+
+
 def _edge_record(raw):
     # Compare ALL the exported fields, including timestamps and physical slot
     # order. A generation, member or descriptor count alone can recur on reboot.

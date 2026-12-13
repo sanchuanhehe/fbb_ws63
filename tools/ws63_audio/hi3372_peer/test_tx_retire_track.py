@@ -19,6 +19,39 @@ class MemberQueue(unittest.TestCase):
             probe.assert_not_called()
             read.assert_not_called()
 
+    def test_auth_is_exclusive_and_never_opens_an_unsealed_window(self):
+        self.assertEqual(x.selected_window(['--member-auth']), x.MEMBER_AUTH_TRIAL)
+        with patch('sys.stderr'), self.assertRaises(SystemExit):
+            x.selected_window(['--member-auth', '--member-queue'])
+        with patch.object(x, 'checked_edge_pc') as site, patch.object(x.old, 'read_window') as read:
+            for seal in (None, '', 'F'*64, 'e'*63, x.media.MEMBER_QUEUE_SEAL, x.media.TX_RETIRE_SEAL,
+                         x.media.MEMBER_HISTORY_SEAL, x.media.MEMBER_CLOCK_SEAL):
+                with patch.object(x.media, 'MEMBER_AUTH_SEAL', seal):
+                    self.assertFalse(x.report(x.MEMBER_AUTH_TRIAL)['complete'])
+            site.assert_not_called()
+            read.assert_not_called()
+
+    def test_auth_rechecks_plan_build_and_full_ap1_before_startup(self):
+        plan = x.old.t.member_auth_plan()
+        def run(candidate=plan, digest=x.RX_EDGE_READBACK, elf=x.RX_EDGE_ELF):
+            def fixture(name, out, *, seal):
+                self.assertEqual((name, seal), (x.MEMBER_AUTH_TRIAL, 'e'*64))
+                out.update(t_ap1=digest, t_elf=elf)
+                return b'RX_EDGE', candidate, None, None, None
+            with patch.object(x.old, 'read_window', side_effect=fixture):
+                self.assertFalse(x.report(x.MEMBER_AUTH_TRIAL)['complete'])
+        with patch.object(x.media, 'MEMBER_AUTH_SEAL', 'e'*64), patch.object(
+                x, 'checked_edge_pc', return_value=0x3498b2) as site, patch.object(
+                x.media, 'tx_pd_startup', side_effect=ValueError('fixture ends at startup')) as startup:
+            run(candidate=x.old.t.member_queue_plan())
+            run(candidate=plan | dict(vendor_rxpd_window_version=True))
+            run(digest=x.old.t.TX_RETIRE_READBACK)
+            run(elf=x.old.t.TX_RETIRE_ELF)
+            startup.assert_not_called()
+            run()
+            site.assert_called_with(x.old.BASE / x.RX_EDGE_BUILD)
+            startup.assert_called_once_with(b'RX_EDGE')
+
     def test_wrong_queue_plan_does_not_admit_history(self):
         with patch.object(x.media, 'MEMBER_QUEUE_SEAL', 'e'*64), patch.object(
                 x, 'checked_edge_pc', return_value=0x3498b2) as site, patch.object(

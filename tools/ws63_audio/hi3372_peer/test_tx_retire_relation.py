@@ -86,6 +86,43 @@ class CaptureBoundary(unittest.TestCase):
                                                 quiet_observed_s=.2, uart_offsets={r.t.SERIAL: len(self.active)}))
         self.marker = dict(serial=r.t.SERIAL, text=r.t.ANNOUNCE.decode(), uart_offset=self.raw.rindex(r.t.ANNOUNCE))
 
+    def test_auth_seals_fresh_readback_witnesses_despite_same_image(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import media_evidence as media
+        with tempfile.TemporaryDirectory() as tmp, patch.object(r, 'BASE', Path(tmp)):
+            name = r.t.MEMBER_AUTH_TRIAL
+            root = Path(tmp)/name
+            plan = r.t.member_auth_plan()
+            image = dict(image=plan['ws63_signed'], package_sha256=plan['ws63_package'],
+                         verified_scope=plan['ws63_flash_range'], readback_sha256=r.t.RX_EDGE_READBACK)
+            files = {'plan.json':plan, 'observe/result.json':self.receipt | image,
+                     'observe/announce-request.json':self.marker, 'observe-exits.json':dict(ws63=0,fangge=0),
+                     str(r.UART):self.raw, 'readback309/result.json':b'result',
+                     'readback309/readback.cfg':b'cfg', 'readback309/openocd.log':b'log'}
+            entries = [r.t.RX_EDGE_READBACK+'  ./readback309/application.bin']
+            for key, value in files.items():
+                path = root/key
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(value if isinstance(value,bytes) else json.dumps(value).encode())
+                entries.append(hashlib.sha256(path.read_bytes()).hexdigest()+'  ./'+key)
+            manifest = root/'SHA256SUMS'
+            manifest.write_text('\n'.join(entries)+'\n')
+            seal = hashlib.sha256(manifest.read_bytes()).hexdigest()
+            with patch.object(media,'MEMBER_AUTH_SEAL',seal), patch.object(r.t,'verified_announcer',return_value=image):
+                with self.assertRaises(ValueError):
+                    r.read_window(name,{},seal=media.MEMBER_QUEUE_SEAL)
+                summary = {}
+                self.assertEqual(r.read_window(name,summary,seal=seal)[0], self.active)
+                self.assertEqual(summary['t_ap1_receipt_sha256'], hashlib.sha256(b'result').hexdigest())
+                for key in ('readback309/result.json', 'readback309/readback.cfg', 'readback309/openocd.log'):
+                    (root/key).write_bytes(b'earlier')
+                    with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'hash mismatch'):
+                        r.read_window(name,{},seal=seal)
+                    (root/key).write_bytes(files[key])
+
     def test_stale_prefix_is_outside_gate(self):
         self.assertEqual(r.active_uart(self.raw, self.receipt, self.marker), self.active)
         self.receipt['reset_boundary'].update(offset=0, uart_offsets={r.t.SERIAL: 0})

@@ -20,6 +20,38 @@ from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_
 
 
 class QueuePhase(unittest.TestCase):
+    def test_auth_needs_an_independent_seal_and_the_same_reviewed_edge(self):
+        import tempfile
+        from pathlib import Path
+        import iob_control_evidence as phase
+        import media_evidence as media
+        import observe_309 as t
+        from rx_edge import replay_window
+        from test_rx_edge import insert, sample
+        with tempfile.TemporaryDirectory() as tmp, patch.object(phase, 'ARTIFACTS', Path(tmp)):
+            root = Path(tmp)/t.MEMBER_AUTH_TRIAL
+            with patch.object(media, 'MEMBER_AUTH_SEAL', None), patch.object(phase, 'media_review') as review:
+                with self.assertRaises(ValueError):
+                    phase.iv_window(root)
+                review.assert_not_called()
+            raw = insert(*sample())
+            plan, seal = t.member_auth_plan(), 'e'*64
+            edge = replay_window(raw,plan)['rx_edge']
+            report = dict(window=root.name, manifest=seal, rx_edge=edge)
+            with patch.object(media, 'MEMBER_AUTH_SEAL', seal), patch('tx_retire_relation.read_window') as read:
+                for changed in (dict(window=t.MEMBER_QUEUE_TRIAL), dict(manifest=media.MEMBER_QUEUE_SEAL)):
+                    with self.assertRaises(ValueError):
+                        phase._protected_track(root, report | changed)
+                read.assert_not_called()
+                read.return_value = raw, plan, None, None, lambda key: raw
+                self.assertEqual(phase._protected_track(root, report)[2]['rx_edge'], edge)
+                read.assert_called_once_with(root.name, {}, seal=seal)
+                with self.assertRaises(ValueError):
+                    phase._protected_track(root, report | dict(rx_edge=dict(edge,cookie=0)))
+                read.return_value = raw, t.member_queue_plan(), None, None, lambda key: raw
+                with self.assertRaises(ValueError):
+                    phase._protected_track(root, report)
+
     def test_no_unsealed_or_crossed_queue(self):
         from iob_control_evidence import _protected_track
         import media_evidence as media

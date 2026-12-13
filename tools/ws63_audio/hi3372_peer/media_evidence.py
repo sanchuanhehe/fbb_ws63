@@ -13,6 +13,7 @@ import struct
 import subprocess
 
 from member_queue import member_queue
+from read_connection import decode_services
 from credit_tail import decode_tail
 from secure_pcm_evidence import _row, fault_source_observation
 from tx_handoff import decode_dispatch, decode_handoff, source_tail
@@ -1447,6 +1448,7 @@ MEMBER_CLOCK_SEAL = 'f9d09b257eafacff36de3ef81be0995b3b992db23b87cb55a2998f2c060
 TX_RETIRE_SEAL = 'da0098522491fd925e4918445540137eb4b121e47d61eb79f2f1005e3e3bfc46'
 
 
+MEMBER_AUTH_SEAL = None  # immutable only after this single window closes
 MEMBER_QUEUE_SEAL = '1acb421952db135a8c3d158f56513c9fac2d5745f09c442e4082a8bb059ea69e'
 MEMBER_HISTORY_SEAL = '7d92c293e6f8919ca069b71c3205398ad328c52b1dc7657254235aa8208f0895'
 
@@ -1461,7 +1463,8 @@ def cancel_inputs(root, g, t, uart, read):
     retire = root == peer.ARTIFACTS/peer.TX_RETIRE_TRIAL
     history = root == peer.ARTIFACTS/peer.MEMBER_HISTORY_TRIAL
     queue = root == peer.ARTIFACTS/peer.MEMBER_QUEUE_TRIAL
-    measured = queue or history or retire or root == peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL
+    auth = root == peer.ARTIFACTS/peer.MEMBER_AUTH_TRIAL
+    measured = auth or queue or history or retire or root == peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL
     check = measured or links or root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
     installation = (peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL if retire else
                     peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL if links else root)
@@ -1470,7 +1473,10 @@ def cancel_inputs(root, g, t, uart, read):
         folder_name, flag, objects = 'hi3372-group-install-20261213/checked', 'group-install-1', 40
         if links:
             seal = IV_LAST_SEAL if iv_last else LINK_CHECK_SEAL
-        if queue:
+        if auth:
+            seal, release_id = MEMBER_AUTH_SEAL, peer.MEMBER_AUTH_RELEASE
+            folder_name, flag, objects = 'hi3372-member-auth-20261214/checked', 'member-auth-1', 44
+        elif queue:
             seal, release_id = MEMBER_QUEUE_SEAL, peer.MEMBER_QUEUE_RELEASE
             folder_name, flag, objects = 'hi3372-member-queue-20261214/checked', 'member-queue-1', 44
         elif history:
@@ -1535,7 +1541,13 @@ def cancel_inputs(root, g, t, uart, read):
 
 
 def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_selection=False):
+    from observe_309 import MEMBER_AUTH_TRIAL
+    if Path(trial).name == MEMBER_AUTH_TRIAL:
+        from tx_retire_relation import edge_profile
+        edge_profile(MEMBER_AUTH_TRIAL)
     root = Path(trial).resolve()
+    if root.name == MEMBER_AUTH_TRIAL and root != Path(trial).absolute():
+        raise ValueError('redirected member auth archive')
     plan = json.loads((root/'plan.json').read_text())
     signed = plan['signed']
     for name, elf in (('source tail', source_tail_elf), ('source slots', source_slots_elf)):
@@ -1667,12 +1679,20 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
             checks['member_rate_observed']=rate['complete']
             checks['member_counters_observed']=counters['complete']
         if 'member-history' in layout:
+            import auth_choice
             cm = member_remote_features(read('member-remote-features'),extra['binding'])
-            history, queue = member_queue(read('member-history'), extra['binding'], extra['group_install'],
+            prefix, suffix = auth_choice.split_history(read('member-history'), plan.get('member_auth_version', 0))
+            history, queue = member_queue(prefix, extra['binding'], extra['group_install'],
                                           extra['rx_lead'], fg, extra['first_tx_icb'], extra['tx_handoff'],
                                           extra['tx_dispatch'], version=plan.get('member_queue_version', 0))
             if queue is not None:
                 extra['member_queue'] = queue
+            if suffix is not None:
+                auth = auth_choice.member_auth(suffix, decode_services(read('services')), extra['binding'],
+                        extra['group_install'], extra['member_counters'], queue, extra['first_tx_icb'])
+                extra['member_auth'] = auth
+                checks['parent_indication_observed'] = auth['indication'] is not None
+                checks['first_queue_observed'] = auth['first_accepted_queue'] is not None
             extra.update(member_remote_features=cm, member_history=history)
             checks['cm_observed'] = cm['complete']
             checks['member_intervals_observed'] = history['interval_coverage']

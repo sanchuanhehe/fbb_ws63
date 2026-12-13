@@ -7,6 +7,7 @@ the observable is a histogram. No RF, ACK, MIC or application inference.
 from collections import Counter
 import hashlib
 import json
+import re
 import sys
 
 from map_replay import replay, require, UART
@@ -92,8 +93,24 @@ def active_uart(raw, receipt, marker):
     return active
 
 
+def edge_profile(name):
+    """The same RX_EDGE image can belong to either of two separately sealed G windows."""
+    import media_evidence as media
+    require(name in (t.MEMBER_QUEUE_TRIAL, t.MEMBER_AUTH_TRIAL), 'unknown RX_EDGE window')
+    auth = name == t.MEMBER_AUTH_TRIAL
+    seal = media.MEMBER_AUTH_SEAL if auth else media.MEMBER_QUEUE_SEAL
+    require(isinstance(seal, str) and re.fullmatch('[0-9a-f]{64}', seal)
+            and seal not in (media.TX_RETIRE_SEAL, media.MEMBER_HISTORY_SEAL)
+            and (not auth or (seal != media.MEMBER_QUEUE_SEAL and seal not in SEALS.values())),
+            'unsealed or crossed RX_EDGE window')
+    return seal, t.MEMBER_WINDOWS[name].verify
+
+
 def read_window(name, out, *, seal=None):
     root = BASE / name
+    auth = name == t.MEMBER_AUTH_TRIAL
+    if auth:
+        require(seal == edge_profile(name)[0] and root.resolve() == root, 'unbound MEMBER_AUTH archive')
     digest = SEALS[name] if seal is None else seal
     seal = read_checked(root / 'SHA256SUMS', digest)
     hashes = {}
@@ -111,11 +128,22 @@ def read_window(name, out, *, seal=None):
     marker = json.loads(read('observe/announce-request.json'))
     require(plan['ws63_trial'] == name and plan['role_order'] == 'FangGe G / WS63 23121309 T'
             and json.loads(read('observe-exits.json')) == dict(ws63=0, fangge=0), 'window identity')
+    if auth:
+        # verified_announcer checks the original installation, full XIP, marker and plan.
+        # Also bind this window's AP1 witnesses to its own seal, even when XIP is unchanged.
+        for file in ('result.json', 'readback.cfg', 'openocd.log'):
+            read('readback309/' + file)
     verified = t.verified_announcer(root)
     require(all(receipt[k] == v for k, v in verified.items())
             and verified['image'] == plan['ws63_signed'] and verified['package_sha256'] == plan['ws63_package']
             and verified['readback_sha256'] == hashes['readback309/application.bin'], 'T image receipt')
-    raw = active_uart(read(UART), receipt, marker)
+    uart = read(UART)
+    raw = active_uart(uart, receipt, marker)
+    if auth:
+        require(verified['verified_scope'] == [0x230000, t.RX_EDGE_END]
+                and verified['readback_sha256'] == t.RX_EDGE_READBACK
+                and b'RX_EDGE' not in uart[:receipt['reset_boundary']['offset']], 'wrong MEMBER_AUTH AP1 or boot')
+        out['t_ap1_receipt_sha256'] = hashes['readback309/result.json']
     out.update(seal_sha256=digest, uart_sha256=hashes[str(UART)], plan_sha256=hashes['plan.json'],
                t_elf=plan['ws63_elf'], t_signed=plan['ws63_signed'], g_signed=plan['signed'],
                t_ap1=verified['readback_sha256'], reset_offset=receipt['reset_boundary']['offset'],
