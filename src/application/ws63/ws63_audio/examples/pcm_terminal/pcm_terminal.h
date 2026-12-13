@@ -1,0 +1,27 @@
+#ifndef PCM_TERMINAL_H
+#define PCM_TERMINAL_H
+
+#include "ws63_audio.h"
+#include <stdbool.h>
+
+/* Zero-initialize once. The Host supplies context and serializes this example
+ * with its callbacks. No native handles or media buffers live here. */
+typedef struct {
+    audio_context *context;
+    audio_stream_handle tx, rx;
+    bool waiting;
+    audio_result failure, tail_result;
+    uint32_t last_ticket, tx_completed, tx_unconfirmed, tx_cancelled, tx_failed;
+    uint32_t received, consumed, missing;
+    uint16_t receive_peak, play_peak;
+} pcm_terminal;
+
+audio_callbacks pcm_terminal_callbacks(pcm_terminal *terminal);
+
+/* Call once per Host turn, outside callbacks. BUSY means wait for the owner
+ * to make progress. OK means the requested state has been reached. */
+audio_result pcm_terminal_step(pcm_terminal *terminal, audio_state target);
+audio_result pcm_terminal_send(pcm_terminal *terminal, const uint8_t *pcm, uint16_t length,
+                               uint64_t generated_us, uint32_t *ticket);
+
+#endif

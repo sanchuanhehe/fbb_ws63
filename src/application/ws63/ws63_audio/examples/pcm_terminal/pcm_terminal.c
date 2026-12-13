@@ -1,0 +1,112 @@
+#include "pcm_terminal.h"
+
+static void on_event(void *user, const audio_event *event)
+{
+    pcm_terminal *terminal = user;
+    if (event->type == AUDIO_EVENT_SYNC) return;
+
+    terminal->waiting = false;
+    if (event->type != AUDIO_EVENT_COMPLETE) {
+        terminal->failure = event->result;
+        return;
+    }
+    if (event->operation == AUDIO_START) {
+        /* A retained channel still gets new stream handles after STOP. */
+        terminal->failure = audio_get_streams(terminal->context, &terminal->tx, &terminal->rx);
+    } else if (event->operation == AUDIO_STOP) {
+        audio_stop_status status;
+        audio_result result = audio_get_stop_status(terminal->context, &status);
+        terminal->tail_result = result == AUDIO_OK ? status.tail_result : result;
+        terminal->tx = terminal->rx = (audio_stream_handle){0};
+    }
+}
+
+/* Signed little-endian 16-bit mono. Finish reading borrowed bytes here. */
+static uint16_t peak(const uint8_t *pcm, uint16_t length)
+{
+    unsigned maximum = 0;
+    for (unsigned i = 0; i + 1 < length; i += 2) {
+        unsigned word = pcm[i] | ((unsigned)pcm[i + 1] << 8);
+        unsigned magnitude = word < 0x8000u ? word : 0x10000u - word;
+        if (magnitude > maximum) maximum = magnitude;
+    }
+    return (uint16_t)maximum;
+}
+
+static void on_receive(void *user, audio_stream_handle stream, const uint8_t *pcm,
+                       const audio_rx_info *info)
+{
+    pcm_terminal *terminal = user;
+    if (stream.generation != terminal->rx.generation || stream.id != terminal->rx.id ||
+        info->status != AUDIO_RX_VALID) return;
+    terminal->receive_peak = peak(pcm, info->length);
+    ++terminal->received;
+}
+
+static void on_consume(void *user, const uint8_t *pcm, uint16_t length,
+                       uint16_t sequence, uint64_t due_us, int missing)
+{
+    pcm_terminal *terminal = user;
+    (void)sequence;
+    (void)due_us;
+    terminal->play_peak = peak(pcm, length);
+    if (missing) ++terminal->missing;
+    else ++terminal->consumed;
+}
+
+static void on_sent(void *user, audio_stream_handle stream, uint32_t ticket, audio_result result)
+{
+    pcm_terminal *terminal = user;
+    (void)stream;
+    terminal->last_ticket = ticket;
+    switch (result) {
+    case AUDIO_OK: ++terminal->tx_completed; break;
+    case AUDIO_E_TX_UNCONFIRMED: ++terminal->tx_unconfirmed; break;
+    case AUDIO_E_CANCELLED: ++terminal->tx_cancelled; break;
+    default: ++terminal->tx_failed; break;
+    }
+}
+
+audio_callbacks pcm_terminal_callbacks(pcm_terminal *terminal)
+{
+    return (audio_callbacks){.event = on_event, .receive = on_receive, .consume = on_consume,
+                             .sent = on_sent, .user = terminal};
+}
+
+audio_result pcm_terminal_step(pcm_terminal *terminal, audio_state target)
+{
+    if (!terminal || !terminal->context) return AUDIO_E_ARGUMENT;
+    if (target != AUDIO_STREAMING && target != AUDIO_READY && target != AUDIO_DISCONNECTED)
+        return AUDIO_E_ARGUMENT;
+    if (terminal->waiting) return AUDIO_E_BUSY;
+    /* Leave failed setup visible and allow an orderly release if still possible. */
+    if (terminal->failure != AUDIO_OK && target != AUDIO_DISCONNECTED) return terminal->failure;
+
+    audio_state state = audio_get_state(terminal->context);
+    if (state == target) return AUDIO_OK;
+    if (state == AUDIO_STOPPING) return AUDIO_E_BUSY;
+    if (state == AUDIO_FAULTED || state == AUDIO_RECOVERING) return AUDIO_E_STATE;
+
+    audio_operation op;
+    if (state == AUDIO_STREAMING) op = AUDIO_STOP;
+    else if (target == AUDIO_DISCONNECTED) op = AUDIO_RELEASE;
+    else if (state == AUDIO_DISCONNECTED) op = AUDIO_DISCOVER;
+    else if (state == AUDIO_DISCOVERED) op = AUDIO_CONFIGURE;
+    else if (state == AUDIO_CONFIGURED) op = AUDIO_ENABLE;
+    else op = AUDIO_START;
+
+    audio_pcm_format format = audio_pcm_16k(10000);
+    audio_result result = audio_request(terminal->context, op, op == AUDIO_CONFIGURE ? &format : NULL);
+    if (result != AUDIO_OK) return result;
+    terminal->waiting = true;
+    return AUDIO_E_BUSY;
+}
+
+audio_result pcm_terminal_send(pcm_terminal *terminal, const uint8_t *pcm, uint16_t length,
+                               uint64_t generated_us, uint32_t *ticket)
+{
+    if (!terminal || !terminal->context) return AUDIO_E_ARGUMENT;
+    if (terminal->failure != AUDIO_OK) return terminal->failure;
+    if (terminal->waiting || !terminal->tx.generation) return AUDIO_E_STATE;
+    return audio_submit(terminal->context, terminal->tx, pcm, length, generated_us, ticket);
+}

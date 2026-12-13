@@ -1,12 +1,14 @@
 WS63 PCM audio component — incomplete integration candidate
 ===========================================================
 
-Public API: include/ws63_audio.h; private backend: ws63_audio_backend.h.
-Portable core: lifecycle, PCM capability/configuration, bounded ownership,
-fragment assembly and digital sink/clock models. Native adapter: pinned WS63
-IOB RX ownership and LLCP termination repairs. platform/ws63_platform.c still
-advertises no verified backend capabilities; normal requests are UNSUPPORTED.
-This is not a production PCM release, normal ISO proof or T/XS30022 certification.
+Applications use include/ws63_audio.h. The Host owns the private backend,
+initialization and worker. The service-channel build with secure PCM enforces
+security admission and supplies two TX credits. Builds without that backend
+reject normal requests under the required security policy. Hardware acceptance,
+interoperability and T/XS 30022 certification remain open.
+
+See examples/pcm_terminal/README.md for a public-header-only PCM application
+and its host regression. The firmware entry keeps its existing endpoint.
 
 Maintained scope, stage results and open gates: docs/ws63_audio/implementation-status.txt.
 Native ABI and original evidence: docs/ws63_audio/native-iob-abi.txt.
