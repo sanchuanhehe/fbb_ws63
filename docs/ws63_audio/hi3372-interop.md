@@ -8331,3 +8331,21 @@ ASan/UBSan/LSan 默认池 1825/1825、1440 池 1826/1826，构建参数 3 组
 未执行芯片内调度器。artifacts/ws63-audio/gfsk2m-control-host-20261214/
 的 17 项索引摘要 fafb3432bcf4070c1ba886f8ce51a10ff7bacc95d9371948d1bc0f5e19e0e650。
 SDK、设备和互通结果分开记录。
+
+#### 首个 2 MHz 候选的链接审计拒绝
+
+83beff270 的 build-gfsk2m-control-node1-20261214 已生成 ELF
+`be34aabe94f48233b595291cf9a0e0b6b026636a3d84c6eecc97f53ee5bb5b2d`。
+SDK 打包后审计失败，未刷写，未开始 node2。保留 audit-error.log 和
+driver-command.json。原检查按完整 C 名查找，漏掉 0x28c486 的直接调用
+receive_identity.isra.1 及 0x260860 到 arm_stream_deadline.isra.10 的尾转移，
+连同这些函数中的 6 个实际调用共 8 项。新检查要求每个名称唯一、有界的可执行
+符号，地址与反汇编一致，真实跳转且前后为同一特化实例。保留拒绝的假符号、
+重复实例、函数外数据与错误目标测试。
+
+仓库根目录用 PYTHONPATH=tools/ws63_audio python3 -B
+artifacts/ws63-audio/gfsk2m-control-build-20261214/recheck.py 加该构建目录
+可重放本次静态核对。8 个站点均匹配，36 项工具回归通过。11 月 17 日的
+build-body-capture-opaque-node1-20261117-r1 旧版 arm_stream_deadline
+确实没有直接调用 audio_backend_next_playout，按当前规则应拒绝，未改原报告。
+不会用重放替代重新构建与完整审计。

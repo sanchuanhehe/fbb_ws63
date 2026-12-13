@@ -5,6 +5,40 @@ import sys
 import unittest
 
 
+class PcmOwnerCalls(unittest.TestCase):
+    edges = {'in': ('rx', 'receive_identity'), 'out': ('receive_identity', 'clock')}
+    asm = ('00000100 <rx>:\n 100: 000000ef jal ra,200 <receive_identity.isra.1>\n'
+           '00000200 <receive_identity.isra.1>:\n 200: 0000006f j 300 <clock>\n'
+           '00000300 <clock>:\n 300: 8082 ret\n')
+    nm = ('00000100 00000004 t rx\n00000200 00000004 t receive_identity.isra.1\n'
+          '00000300 00000002 T clock\n')
+
+    def witness(self, asm=None, nm=None):
+        from build_audio import pcm_owner_calls
+        need, seen = pcm_owner_calls(asm or self.asm, nm or self.nm, self.edges)
+        self.assertEqual(need, self.edges)
+        return seen
+
+    def test_bound_caller_and_tail_to_the_same_owner(self):
+        for suffix in ('', '.isra.1', '.constprop.13', '.isra.1.constprop.2'):
+            with self.subTest(suffix=suffix):
+                seen = self.witness(self.asm.replace('.isra.1', suffix), self.nm.replace('.isra.1', suffix))
+                self.assertEqual((seen['in']['target'], seen['out']['site']), (512, 512))
+
+    def test_missing_wrong_or_duplicate_symbol(self):
+        for nm in (self.nm.replace('00000200', '00000400'), self.nm.replace(' t receive', ' b receive'),
+                   self.nm + '00000400 00000002 t receive_identity.isra.2\n',
+                   self.nm.replace('00000004 t receive', '00000000 t receive')):
+            self.assertFalse(self.witness(nm=nm))
+        self.assertFalse(self.witness(self.asm.replace('isra', 'suffix'), self.nm.replace('isra', 'suffix')))
+
+    def test_only_real_calls_inside_the_sized_function(self):
+        for bad in ('200: 0000006f beq a0,zero,300', '204: 0000006f j 300',
+                    '200: 0000006f j 302', '200: 0000006f lw a1,300'):
+            self.assertEqual(set(self.witness(self.asm.replace('200: 0000006f j 300', bad))), {'in'})
+        self.assertNotIn('out', self.witness(self.asm.split('00000300 <clock>')[0]))
+
+
 class SecureGfsk2mBuild(unittest.TestCase):
     def parse(self, node='1', remove=(), extra=()):
         args = ['--service-db', '--service-properties', '--service-config', '--service-channel',

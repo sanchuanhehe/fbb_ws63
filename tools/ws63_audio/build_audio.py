@@ -640,6 +640,45 @@ def cold_control_call_witness(assembly,caller,callee):
     return False
 
 
+def pcm_owner_calls(assembly, nm, edges):
+    """Require the same sized owner for both sides of each call chain.
+
+    GCC may keep just a specialized clone of a local function. The clone
+    suffix alone is insufficient: check the symbol, addresses, instruction
+    and exact callee, and never join a caller to a different clone's exits.
+    """
+    from stack_audit import instructions
+    owners={'receive_identity','arm_stream_deadline'}
+    needed={k:v for k,v in edges.items() if owners.intersection(v)}
+    names={name for pair in needed.values() for name in pair}
+    locations={n:[] for n in names}
+    for address,size,symbol in re.findall(r'^([0-9a-f]+) ([0-9a-f]+) [TtWw] (\S+)$',nm,re.M):
+        name=re.sub(r'(?:\.(?:isra|constprop|part)\.\d+)+$','',symbol)
+        if name in names and int(size,16):
+            locations[name].append((int(address,16),symbol,int(size,16)))
+    defined={(int(a,16),n) for a,n in re.findall(r'^([0-9a-f]+) <([^>]+)>:',assembly,re.M)}
+    sites={}
+    for name in {src for src,_ in needed.values()}:
+        if len(locations[name])!=1:
+            continue
+        start,sym,size=locations[name][0]
+        body=re.search(r'^0*'+format(start,'x')+r' <'+re.escape(sym)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',assembly,re.S|re.M)
+        if not body:continue
+        for pc,op,arg in instructions(body[1]):
+            if not start<=pc<start+size or op not in ('jal','jal16','j','j16','call','tail'):continue
+            dest=re.search(r'\b([0-9a-f]+) <([^>]+)>$',arg)
+            if dest:
+                sites[(name,int(dest[1],16),dest[2])]=pc
+    evidence={}
+    for label,(caller,callee) in needed.items():
+        if len(locations[callee])!=1:continue
+        to,target,_=locations[callee][0]
+        pc=sites.get((caller,to,target))
+        if pc is not None and (to,target) in defined:
+            evidence[label]=dict(caller=locations[caller][0][1],site=pc,callee=target,target=to)
+    return needed,evidence
+
+
 def sized_function_assembly(assembly,nm):
     """Keep declared function extents, never objdump-decoded following strings.
 
@@ -1127,13 +1166,16 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
     if source_timer:
         edges['deadline_cancels_native_timer']=('deadline_stop_locked','uapi_timer_stop')
         edges['deadline_cancel_reaches_stop_helper']=('ws63_native_deadline_cancel','deadline_stop_locked')
+    owner_edges,owner_sites=pcm_owner_calls(disassembly,symbols or '',edges)
     checks={}
     for label,(caller,callee) in edges.items():
         # GCC already splits the baseline report into report.part.N. Accept
         # only named source clones for these new edges, never arbitrary callers.
         if label=='channel_preserves_source_origin':
             checks[label]=tx_sdu_map['pass_']
-        elif label.startswith(('cold_','pending_','hold_')) or (ready_project and label in ('rx_uses_owned_counter_identity','rx_derives_group_from_accepted_profile')):
+        elif label in owner_edges:
+            checks[label]=label in owner_sites
+        elif label.startswith(('cold_','pending_','hold_')):
             checks[label]=cold_control_call_witness(disassembly,caller,callee)
         else:
             found=re.search(r'^[0-9a-f]+ <'+re.escape(caller)+r'>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',disassembly,re.M|re.S)
@@ -1143,7 +1185,8 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
     checks['stop_waits_sdu_metadata']=cold_control_call_witness(disassembly,'tx_drain_finish','ws63_service_tx_quiet')
     checks['pcm_stack_8192']=bool(wrapper and re.search(r'lui\s+a3,0x2',wrapper.group(1)))
     if not all(checks.values()): raise RuntimeError('Public PCM call-site audit failed: '+repr(checks))
-    return {'scope':'boot/public API call edges only; no RF, security or PCM acceptance','checks':checks,'tx_sdu_map':tx_sdu_map}
+    return {'scope':'boot/public API call edges only; no RF, security or PCM acceptance','checks':checks,
+            'owner_sites':owner_sites,'tx_sdu_map':tx_sdu_map}
 
 
 def media_loss_link_audit(disassembly):
