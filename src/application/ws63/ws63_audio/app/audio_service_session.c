@@ -2163,6 +2163,25 @@ static __attribute__((noinline)) void service_timing_report(void)
 #endif
 /* Called only by the existing quiet, retired ledger report. Scalar stack
  * workspace; the full fixed dictionary remains owned by the native slot. */
+#ifdef WS63_AUDIO_QUERY_MEDIA
+static __attribute__((noinline)) void rx_stamp_report(void)
+{
+    ws63_rx_stamp_stats h={0};
+    uint16_t handle=channel.native.handle;
+    uint32_t generation=channel.generation;
+    audio_result r=ws63_native_iob_rx_stamp_read(handle,generation,&h,0,NULL);
+    osal_printk("[AUDIOPCM] RX_STAMP_SCOPE version=1 result=%d generation=%u handle=%u descriptors=%u clean=%u sync=%u other=%u missing=%u sampled=%u overflow=%u irq=%d\r\n",
+        r,generation,handle,h.descriptors,h.clean,h.sync,h.other,h.missing,h.sampled,h.overflow,osal_in_interrupt());
+    for(unsigned i=0;r==AUDIO_OK && i<h.sampled;i++) {
+        ws63_iob_rx_phase row;
+        r=ws63_native_iob_rx_stamp_read(handle,generation,&h,i,&row);
+        if(r!=AUDIO_OK)break;
+        osal_printk("[AUDIOPCM] RX_STAMP_ROW i=%u n=%u event=%u scheduled=%u status=%u local=%u fine=%u remote=%u remote_fine=%u window=%u ref=%u age_us=%u rx=%u rx_fine=%u irq=%d\r\n",
+            i,row.ordinal,row.event,row.scheduled_event,row.status,row.local_tick,row.fine,row.remote_tick,
+            row.remote_fine,row.window,row.reference_sequence,row.reference_age_us,row.rx_coarse,row.rx_fine_raw,osal_in_interrupt());
+    }
+}
+#endif
 static __attribute__((noinline)) void rx_status_report(void)
 {
     ws63_rx_status_summary h={0};ws63_rx_status_bin bin={0};
@@ -2433,6 +2452,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
             i,row.ordinal,row.event,row.scheduled_event,row.status,row.local_tick,row.fine,row.remote_tick,
             row.remote_fine,row.window,row.reference_sequence,row.reference_age_us,row.rx_coarse,row.rx_fine_raw,osal_in_interrupt());
     }
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    rx_stamp_report();
+#endif
     rx_status_report();
 }
 #ifdef WS63_AUDIO_PCM_DUE_PRIORITY

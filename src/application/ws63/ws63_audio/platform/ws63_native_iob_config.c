@@ -145,7 +145,14 @@ static ws63_iob_phy_observation phy_observed[2];
 static audio_sync_watch sync_watch[2];
 /* Separate from binding/map_status so construction assignment and existing
  * status callers do not acquire a larger transient stack frame. */
-static struct { ws63_iob_rx_phase_stats stats;ws63_iob_rx_phase rows[16],error_rows[WS63_IOB_RX_ERROR_SAMPLES]; } rx_phase[2];
+static struct {
+    ws63_iob_rx_phase_stats stats;
+    ws63_iob_rx_phase rows[16],error_rows[WS63_IOB_RX_ERROR_SAMPLES];
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    ws63_rx_stamp_stats stamp;
+    ws63_iob_rx_phase evidence[WS63_RX_STAMP_CAPACITY];
+#endif
+} rx_phase[2];
 #ifdef WS63_AUDIO_PCM_SESSION
 static ws63_rx_status rx_status[2];
 #endif
@@ -745,6 +752,34 @@ static void phase_snapshot(ws63_iob_rx_phase *r,const binding *b,uint32_t ordina
     r->rx_coarse=coarse;r->event=event;r->scheduled_event=b->last_event;r->status=status;
     r->fine=b->last_fine;r->remote_fine=b->last_remote_fine;r->window=window;r->rx_fine_raw=fine;
 }
+#ifdef WS63_AUDIO_QUERY_MEDIA
+/* Retain transitions even if every initial error has bit 0 set.
+ * Called once per descriptor under the existing phase owner lock. */
+static int stamp_selected(ws63_rx_stamp_stats *h,uint16_t status)
+{
+    ++h->descriptors;
+    if(!(status&WS63_RX_STATUS_DONE)) { ++h->missing;return 0; }
+    if(status&1u)return ++h->sync<=2u;
+    if(!(status&WS63_RX_STATUS_MASK))return ++h->clean<=4u;
+    ++h->other;
+    return h->other<=4u || !(h->other%8u);
+}
+audio_result ws63_native_iob_rx_stamp_read(uint16_t handle,uint32_t generation,
+    ws63_rx_stamp_stats *out,unsigned index,ws63_iob_rx_phase *row)
+{
+    if(osal_in_interrupt())return AUDIO_E_CONTEXT;
+    if(!out || !generation)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result result=AUDIO_E_STATE;
+    for(unsigned i=0;i<2;i++)if(slots[i].handle==handle && slots[i].config.generation==generation &&
+                              rx_phase[i].stats.generation==generation) {
+        *out=rx_phase[i].stamp;
+        if(row && index>=out->sampled)result=AUDIO_E_ARGUMENT;
+        else { if(row)*row=rx_phase[i].evidence[index];result=AUDIO_OK; }
+        break;
+    }
+    osal_irq_restore(k);return result;
+}
+#endif
 void ws63_native_iob_rx_phase_record(void *env,uint16_t event,uint16_t status,
     uint32_t rx_coarse,uint16_t rx_fine_raw)
 {
@@ -772,6 +807,14 @@ void ws63_native_iob_rx_phase_record(void *env,uint16_t event,uint16_t status,
             if(s && error && h->error_samples<WS63_IOB_RX_ERROR_SAMPLES)
                 phase_snapshot(&rx_phase[i].error_rows[h->error_samples++],b,ordinal,
                     event,status,s[10],rx_coarse,rx_fine_raw);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+            ws63_rx_stamp_stats *t=&rx_phase[i].stamp;
+            if(stamp_selected(t,status)) {
+                if(!s || t->sampled>=WS63_RX_STAMP_CAPACITY)++t->overflow;
+                else phase_snapshot(&rx_phase[i].evidence[t->sampled++],b,ordinal,
+                                     event,status,s[10],rx_coarse,rx_fine_raw);
+            }
+#endif
         } else h->saturated=1;
     }
     osal_irq_restore(k);

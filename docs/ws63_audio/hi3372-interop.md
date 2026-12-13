@@ -4708,3 +4708,11 @@ cmake -S src/application/ws63/ws63_audio -B "$HOST_BUILD" -DCMAKE_C_COMPILER=cla
 cmake --build "$HOST_BUILD" -j 5
 ctest --test-dir "$HOST_BUILD" --parallel 6 --output-on-failure
 ```
+
+### 309 接收时间分层留证，2026-12-13
+
+方格 G 保持 HANDOFF。309 T 的旧 RX_ERROR_ROW 只留最初四个异常，容易全部被状态低位为 1 的描述符占满。WAKE 和 QUERY_START 仅有三条 0x8010、长度 324 的条件时间样本，HANDOFF 没有同类时间样本。需要区分是否在接收窗口之外，不能由异常状态推导无线发射方或有效时间。
+
+在 0987c8404 的故障退休观测基础上，限 QUERY_MEDIA 在原有 phase_snapshot 处按绑定代次采样。未 DONE 单列，DONE 后 bit0 优先留前 2 条，状态掩码为零留前 4 条，其余留前 4 条和其后每第 8 条。每槽最多 24 条，缺 SED 或超额计 overflow。保留描述符序、原始状态和时标、事件与实际预留时间。仅退休后由任务输出 RX_STAMP_SCOPE/ROW。异常行的时间可能陈旧，即使与同事件排程相符也只报告条件残差。无内容交付、同步成功或 MIC 判据变更。
+
+证据位于 artifacts/ws63-audio/hi3372-rx-stamp-309-20261213。targeted.log 中 21 项主机测试通过。link-failure/sdk.log 保留首次链接失败，component.cmake 为 ws63_native_iob_config.c 补上相同的构建开关。按 build.sh 构建目录名未使用时的命令重建。build-fangge-media-309-rx-stamp-20261213 的 ELF 8094785b…、签名 b0ac7280… 和包 78bc4432… 已生成。两个槽的 rx_phase 由 0x9a0 增至 0x1160，共增 1984 B 静态 RAM。编译器记录 phase_record 和 stamp_read 栈帧 64 和 32 B，未测任务峰值。此处未作实板判定。

@@ -17,6 +17,10 @@ static unsigned started,stopped,released,formal,consumed,tx_retired,start_cancel
 static uint8_t remote_sink=2,expected[320];
 static uint16_t sequence;
 
+audio_result ws63_native_iob_rx_stamp_read(uint16_t handle,uint32_t generation,
+    ws63_rx_stamp_stats *out,unsigned index,ws63_iob_rx_phase *row)
+{ (void)handle;(void)generation;(void)out;(void)index;(void)row;return AUDIO_E_UNSUPPORTED; }
+
 audio_result ws63_native_iob_rx_boundary_read(uint16_t handle,uint32_t generation,ws63_rx_boundary *out)
 { (void)handle;(void)generation;(void)out;return AUDIO_E_UNSUPPORTED; }
 

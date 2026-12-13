@@ -517,6 +517,16 @@ typedef struct {
     uint32_t ordinal,local_tick,remote_tick,reference_sequence,reference_age_us,rx_coarse;
     uint16_t event,scheduled_event,status,fine,remote_fine,window,rx_fine_raw;
 } ws63_iob_rx_phase;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+/* A timestamp on an errored descriptor may be stale. This bounded sample
+ * never updates clocks, sync, authentication or delivery. */
+enum { WS63_RX_STAMP_CAPACITY=24 };
+typedef struct {
+    uint32_t descriptors,clean,sync,other,missing,sampled,overflow;
+} ws63_rx_stamp_stats;
+audio_result ws63_native_iob_rx_stamp_read(uint16_t handle,uint32_t generation,
+    ws63_rx_stamp_stats *stats,unsigned index,ws63_iob_rx_phase *row);
+#endif
 enum { WS63_IOB_RX_ERROR_SAMPLES=4 };
 /* PCM-session-only scalar evidence, retained until this slot's next installation.
  * index is a signature bin; a NULL bin requests the header only. Never changes
