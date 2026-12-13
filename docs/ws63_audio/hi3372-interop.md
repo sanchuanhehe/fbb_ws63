@@ -4874,3 +4874,23 @@ ELF 的 0x284666 与 0x2847ba 调同一转换函数，事件路径保留选图�
 子集 GCC 4/4 需 -fno-builtin-remainder 避开既有函数名冲突。
 原 GCC 与 LeakSanitizer 失败留在 hi3372-child-map-test-20261213。
 两板旧 FAIL 和构造诊断独立回放未变。此处仅候选，未声明硬件修复。
+
+### CHILD_MAP 唯一窗口的部署边界（2026-12-13，实测前冻结）
+
+沿用 HANDOFF 方格 G 的已装镜像与签名 bmic，309 T 只改变子图选择。
+对照是无停点 RX_STAMP。SED_STAMP 的停点扰动仅用于定位，不能作交付率对照。
+窗口 artifacts/ws63-audio/hi3372-child-map-window-20261213 的 plan.json
+SHA-256 为 2c4799b2b296d5eb7653f6f374ae80274fab47fa429001410d06d29eb904b47c。
+309 来源 8eebb1255，整区 [0x230000,0x3c3000) 写前 1650688 B
+f02f1d7dfd3fb491e2d0d54d46f6cc67e6c63e2f51cda7760ce5c395f425cd91，
+与上一版完整回读逐字节相同。写后须匹配签名文件及 448 B FF。
+本地 349 项互通工具测试通过，历史 RX_STAMP 12 个输出及 SED_STAMP 构造回放不变。
+
+方格读回 preflight3372 的 36 份停机后记录与前次相同，两个镜像见证匹配，
+父链已断，双路径取消，无在途调用。组 8 仍隔离，阶段 7，未取得正常删除。
+仅允许经原整机 PMU 复位隔离旧组，不在原代次重用、强制清零或补计 RELEASE。
+绑定部署、回读及观测所用脚本和实际命令见本目录 bind.sh、install-309.sh、
+freeze.sh、observe-once.sh、review.sh。仅一个正常窗口，重试为零，不设蓝牙核停点。
+源目标 3000 ms，观察 30 s，时长以实际记录为准。要求父图与 B2 身份、正确子图
+读回、正式双向 PCM 回调与内容、消费、正常 STOP/RELEASE 及资源分别对账。
+旧失败保留。无本轮 IQ，不推断无线发送者或 MIC。

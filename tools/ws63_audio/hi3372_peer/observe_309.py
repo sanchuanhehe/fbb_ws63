@@ -11,7 +11,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control_campaign import held_reset_boundary, reset_command
 from coupler_rf import (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QUERY_START_PAIR,
-                        FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR,
+                        FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR,
                         FANGGE_VENDOR_MEDIA_PAIRS, peer_announcer_identity,
                         peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
@@ -30,6 +30,8 @@ RX_STAMP_TRIAL = "hi3372-rx-stamp-window-20261213"
 SED_STAMP_TRIAL = "hi3372-sed-stamp-20261213"
 RX_STAMP_FLASH = "f2ff1ca8352f37fff5f9e8fba3f466f1bb9c41f280a858c4a561826b2c240372"
 RX_STAMP_READBACK = "f02f1d7dfd3fb491e2d0d54d46f6cc67e6c63e2f51cda7760ce5c395f425cd91"
+CHILD_MAP_TRIAL = "hi3372-child-map-window-20261213"
+CHILD_MAP_READBACK = "73b6ed876ce9cf1d77cd111792ed573efabcde054f4ce64baf8fd8b4e481cc6f"
 ANNOUNCE = b"[ACore] sle start announce in, adv_id:1"
 BOOT = b"[AUDIOCTRL] BOOT ws63-audio-control-node-2 "
 HS = ROOT.parent / "hs-openocd/output/openocd-linux-x64"
@@ -61,6 +63,8 @@ def _reuse(trial):
 
 
 def _readback_binding(trial):
+    if trial.name == CHILD_MAP_TRIAL:
+        return trial.name, CHILD_MAP_READBACK, "CHILD_MAP_AP1"
     if trial.name == RX_STAMP_TRIAL:
         return trial.name, RX_STAMP_READBACK, "RX_STAMP_AP1"
     origin, _, _, digest, tag = _reuse(trial)
@@ -68,26 +72,36 @@ def _readback_binding(trial):
 
 
 def check_stamp_plan(plan):
-    _check_stamp_plan(plan, sed=False)
+    _check_stamp_plan(plan, RX_STAMP_TRIAL)
 
 
 def check_sed_stamp_plan(plan):
     """One diagnostic constructor stop on the installed HANDOFF / RX_STAMP pair."""
-    _check_stamp_plan(plan, sed=True)
+    _check_stamp_plan(plan, SED_STAMP_TRIAL)
 
 
-def _check_stamp_plan(plan, *, sed):
-    pair = FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR
-    expected = dict(ws63_trial=RX_STAMP_TRIAL, ws63_deployment=RX_STAMP_TRIAL, ws63_reused=False,
+def check_child_map_plan(plan):
+    """Normal traffic after a complete follower replacement, without the SED halt."""
+    _check_stamp_plan(plan, CHILD_MAP_TRIAL)
+
+
+def _check_stamp_plan(plan, window):
+    child = window == CHILD_MAP_TRIAL
+    pair = FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR if child else FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR
+    expected = dict(ws63_trial=window, ws63_deployment=window, ws63_reused=False,
                     hi3372_trial=HANDOFF_TRIAL, prior_window=HANDOFF_TRIAL, prior_fangge_phase=8,
                     rx_stamp_version=1, query_start_version=1, tx_handoff_version=1,
                     ws63_signed=pair[0], ws63_package=pair[1], restore_309=QUERY_START_READBACK,
                     readback_309_expected=RX_STAMP_READBACK, ws63_flash_range=[0x230000, 0x3c3000],
                     role_order="FangGe G / WS63 23121309 T", capture_seconds=30, rf_samples=0,
                     rounds=1, retry=0, bcpu_status_window=False, media_txpd_trace=False)
-    if sed:
-        expected.update(ws63_trial=SED_STAMP_TRIAL, ws63_deployment=SED_STAMP_TRIAL, ws63_reused=True,
-                        prior_window=RX_STAMP_TRIAL, original_309_deployment=RX_STAMP_TRIAL,
+    if child:
+        expected.update(prior_window=SED_STAMP_TRIAL, prior_fangge_phase=7, vendor_child_map_version=1,
+                        restore_309=RX_STAMP_READBACK, readback_309_expected=CHILD_MAP_READBACK)
+    elif "vendor_child_map_version" in plan:
+        raise ValueError("child map requires the dedicated follower build")
+    if window == SED_STAMP_TRIAL:
+        expected.update(ws63_reused=True, prior_window=RX_STAMP_TRIAL, original_309_deployment=RX_STAMP_TRIAL,
                         restore_309=RX_STAMP_READBACK, sed_map_trace_version=3, media_txpd_trace=True,
                         txpd_pc=0x3c4fa, hits=1, diagnostic_only=True, performance_eligible=False)
     elif any(k in plan for k in ("original_309_deployment", "sed_map_trace_version", "txpd_pc",
@@ -105,7 +119,7 @@ def _verify_ap1_log(directory, marker=None, log_digest=None):
     log = (directory / "openocd.log").read_bytes()
     events = [line for line in log.decode(errors="replace").splitlines()
               if line.startswith(("CODE_BEGIN=", "CODE_END=", "SED_AP1=", "HANDOFF_AP1=", "RX_STAMP_AP1=",
-                                  "SED_STAMP_AP1=", "READBACK_FAILED="))]
+                                  "SED_STAMP_AP1=", "CHILD_MAP_AP1=", "READBACK_FAILED="))]
     expected = ["CODE_BEGIN=running", "CODE_END=running"]
     if marker is not None:
         if log_digest != hashlib.sha256(log).hexdigest() or f"echo {marker}" not in command:
@@ -117,24 +131,30 @@ def _verify_ap1_log(directory, marker=None, log_digest=None):
 
 
 def _stamp_install(trial, pair):
-    """A new follower write must start from the complete QUERY_START image."""
-    if (trial.resolve() != ROOT / "artifacts/ws63-audio" / RX_STAMP_TRIAL
-            or trial.name != RX_STAMP_TRIAL or pair != FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR):
+    """Bind both the new firmware and the exact prior application region."""
+    if trial.name == CHILD_MAP_TRIAL:
+        expected, validate = FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, check_child_map_plan
+    elif trial.name == RX_STAMP_TRIAL:
+        expected, validate = FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, check_stamp_plan
+    else:
+        raise ValueError("unexpected RX stamp deployment path")
+    if trial.resolve() != ROOT / "artifacts/ws63-audio" / trial.name or pair != expected:
         raise ValueError("wrong RX stamp trial or deployment")
     raw = (trial / "plan.json").read_bytes()
     plan = json.loads(raw)
-    check_stamp_plan(plan)
+    validate(plan)
+    prior = plan["restore_309"]  # pinned by the selected window validator
     # AP1 writes an absolute dump command even when the offline caller
     # supplied a relative trial. Keep matching the full original path.
     directory = trial.resolve() / "preimage309"
     _verify_ap1_log(directory)
     pre = (directory / "application.bin").read_bytes()
     result = json.loads((directory / "result.json").read_text())
-    if (len(pre) != 0x193000 or hashlib.sha256(pre).hexdigest() != QUERY_START_READBACK
+    if (len(pre) != 0x193000 or hashlib.sha256(pre).hexdigest() != prior
             or result.get("serial") != SERIAL or result.get("scope") != plan["ws63_flash_range"]
-            or result.get("original_match") is not True or result.get("sha256_read") != QUERY_START_READBACK
+            or result.get("original_match") is not True or result.get("sha256_read") != prior
             or result.get("cpu_running_before_and_after") is not True):
-        raise ValueError("unverified QUERY_START preimage")
+        raise ValueError("unverified prior 309 application")
     return hashlib.sha256(raw).hexdigest()
 
 
@@ -144,7 +164,8 @@ def _deployment(trial):
     if reuse is None:
         flash = json.loads((trial / "flash309/metadata.json").read_text())
         pair = (flash.get('image_sha256'), flash.get('package_sha256'))
-        if trial.name == RX_STAMP_TRIAL or pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
+        if (trial.name in (RX_STAMP_TRIAL, CHILD_MAP_TRIAL)
+                or pair in (FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR)):
             return flash, _stamp_install(trial, pair)
         return flash, None
     origin, flash_digest, pair, image_digest, _ = reuse
@@ -166,7 +187,7 @@ def _deployment(trial):
     else:
         expected.update(sed_map_trace_version=3, media_txpd_trace=True,
                         diagnostic_only=True, performance_eligible=False)
-    if (("rx_stamp_version" in plan and trial.name != SED_STAMP_TRIAL)
+    if ("vendor_child_map_version" in plan or ("rx_stamp_version" in plan and trial.name != SED_STAMP_TRIAL)
             or any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items())):
         raise ValueError("unbound read-only plan")
     original = root / origin

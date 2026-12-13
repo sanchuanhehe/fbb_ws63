@@ -61,7 +61,7 @@ class SedReadback(unittest.TestCase):
         (cfg.parent / "application.bin").write_bytes(self.xip)
         for line in script:
             if line.startswith(("echo SED_AP1=", "echo HANDOFF_AP1=", "echo RX_STAMP_AP1=",
-                                "echo SED_STAMP_AP1=")):
+                                "echo SED_STAMP_AP1=", "echo CHILD_MAP_AP1=")):
                 stdout.write((line[5:] + "\n").encode())
         stdout.write(b"CODE_END=running\n")
         return observer.subprocess.CompletedProcess(command, 0)
@@ -69,8 +69,8 @@ class SedReadback(unittest.TestCase):
     def readback(self):
         return observer.readback_announcer(self.trial, observer.ROOT, self.output)
 
-    def setup_rx_stamp(self):
-        self.trial = self.trial.with_name(observer.RX_STAMP_TRIAL)
+    def setup_rx_stamp(self, *, child=False):
+        self.trial = self.trial.with_name(observer.CHILD_MAP_TRIAL if child else observer.RX_STAMP_TRIAL)
         self.output = self.trial / "readback309"
         pre = self.trial / "preimage309"
         pre.mkdir(parents=True)
@@ -92,16 +92,72 @@ class SedReadback(unittest.TestCase):
                     readback_309_expected=observer.WAKE_XIP, rounds=1, retry=0, bcpu_status_window=False,
                     role_order="FangGe G / WS63 23121309 T", capture_seconds=30, rf_samples=0,
                     passive_iq_auxiliary={"enabled_if_ready":False}, media_txpd_trace=False)
+        if child:
+            plan.update(prior_window=observer.SED_STAMP_TRIAL, prior_fangge_phase=7, vendor_child_map_version=1)
+            fixtures = patch.multiple(observer, RX_STAMP_READBACK=digest, CHILD_MAP_READBACK=observer.WAKE_XIP,
+                                      FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR=observer.FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR)
+        else:
+            fixtures = patch.multiple(observer, QUERY_START_READBACK=digest, RX_STAMP_READBACK=observer.WAKE_XIP,
+                                      RX_STAMP_FLASH=observer.WAKE_FLASH,
+                                      FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR=observer.FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR)
         self.plan.write_text(json.dumps(plan))
         (pre / "result.json").write_text(json.dumps(original))
-        fixtures = patch.multiple(observer, QUERY_START_READBACK=digest, RX_STAMP_READBACK=observer.WAKE_XIP,
-                                  RX_STAMP_FLASH=observer.WAKE_FLASH,
-                                  FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR=observer.FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR)
         return fixtures, plan, pre, original, old
+
+    def test_child_map_requires_rx_stamp_preimage_and_new_ap1(self):
+        pair = observer.FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR
+        self.assertIn(pair, observer.FANGGE_VENDOR_MEDIA_PAIRS)
+        self.assertEqual(observer.capture_policy(pair)["nominal_source_ms"], 3000)
+        fixtures, plan, pre, original, old = self.setup_rx_stamp(child=True)
+        with fixtures:
+            observer.check_child_map_plan(plan)
+            for bad in (dict(vendor_child_map_version=True), dict(vendor_child_map_version=None),
+                        dict(prior_fangge_phase=8), dict(prior_window=observer.RX_STAMP_TRIAL),
+                        dict(ws63_reused=True), dict(ws63_trial=observer.RX_STAMP_TRIAL),
+                        dict(ws63_package=observer.FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR[1]),
+                        dict(restore_309=observer.QUERY_START_READBACK),
+                        dict(readback_309_expected=observer.RX_STAMP_READBACK),
+                        dict(original_309_deployment=observer.RX_STAMP_TRIAL),
+                        dict(media_txpd_trace=True), dict(sed_map_trace_version=3),
+                        dict(txpd_pc=0x3c4fa), dict(hits=1), dict(bcpu_status_window=True),
+                        dict(passive_iq_auxiliary={"enabled_if_ready": True}), dict(retry=1)):
+                with self.subTest(change=bad), self.assertRaises(ValueError):
+                    self.plan.write_text(json.dumps(plan | bad))
+                    self.readback()
+            self.plan.write_text(json.dumps(plan))
+            (pre / "application.bin").write_bytes(old[:-1] + b"!")
+            with self.assertRaisesRegex(ValueError, "prior 309"):
+                self.readback()
+            (pre / "application.bin").write_bytes(old)
+            (pre / "result.json").write_text(json.dumps(original | dict(sha256_read=observer.QUERY_START_READBACK)))
+            with self.assertRaisesRegex(ValueError, "prior 309"):
+                self.readback()
+            (pre / "result.json").write_text(json.dumps(original))
+            self.proc.assert_not_called()
+            self.assertEqual(self.readback(), self.original)
+            self.proc.assert_called_once()
+            result = json.loads((self.output / "result.json").read_text())
+            self.assertEqual(result["original_309_deployment"], observer.CHILD_MAP_TRIAL)
+            marker = "CHILD_MAP_AP1=" + hashlib.sha256(self.plan.read_bytes()).hexdigest() + "-" + result["nonce"]
+            self.assertIn(marker, (self.output / "openocd.log").read_text().splitlines())
+            self.assertEqual(observer.verified_announcer(Path(os.path.relpath(self.trial))), self.original)
+            (self.output / "application.bin").write_bytes(self.xip[:-1] + b"!")
+            with self.assertRaises(ValueError):
+                observer.verified_announcer(self.trial)
+            (self.output / "application.bin").write_bytes(self.xip)
+            for name in ("readback.cfg", "openocd.log"):
+                path = self.output / name
+                path.write_text(path.read_text().replace("CHILD_MAP_AP1=", "RX_STAMP_AP1="))
+            result["log_sha256"] = hashlib.sha256((self.output / "openocd.log").read_bytes()).hexdigest()
+            (self.output / "result.json").write_text(json.dumps(result))
+            with self.assertRaisesRegex(ValueError, "AP1"):
+                observer.verified_announcer(self.trial)
 
     def test_rx_stamp_requires_new_write_preimage_and_bound_ap1(self):
         fixtures, plan, pre, original, old = self.setup_rx_stamp()
         with fixtures:
+            with self.assertRaises(ValueError):
+                observer.check_stamp_plan(plan | dict(vendor_child_map_version=1))
             for change in (dict(original_match=1), dict(scope=[0x230000,0x3c2000]),
                            dict(cpu_running_before_and_after=False), dict(serial="23121305")):
                 (pre / "result.json").write_text(json.dumps(original | change))
@@ -148,6 +204,8 @@ class SedReadback(unittest.TestCase):
                         media_txpd_trace=True, diagnostic_only=True, performance_eligible=False,
                         txpd_pc=0x3c4fa, hits=1)
             observer.check_sed_stamp_plan(plan)
+            with self.assertRaises(ValueError):
+                observer.check_sed_stamp_plan(plan | dict(vendor_child_map_version=1))
             with self.assertRaises(ValueError):
                 observer.check_stamp_plan(plan)
             with self.assertRaises(ValueError):

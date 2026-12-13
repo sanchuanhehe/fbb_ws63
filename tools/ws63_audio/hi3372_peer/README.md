@@ -1569,3 +1569,12 @@ python3 -B "$p/media_evidence.py" "$t"
 `map_replay.py` 从窗口 plan.json 读 vendor_child_map_version=1，再核对
 同代次的 VENDOR_CHILD_MAP、真实 B2、父过渡及子链路读回。无声明的旧窗口
 保留旧判据。离线运行 `python3 -B -m unittest test_channel_map_evidence test_map_replay test_device_server_evidence`。
+
+CHILD_MAP 只绑定 hi3372-child-map-window-20261213 的 plan.json、309 新签名与包、
+AP1 整区回读和方格原 HANDOFF 部署。上次 phase 7 组必须已断链、无在途调用、
+36 份记录及两份代码身份复读一致，依靠方格整机重启隔离，禁止原组重用。
+仓库根目录令 t=artifacts/ws63-audio/hi3372-child-map-window-20261213，
+沿用上文 p 和 PYTHONPATH，离线运行
+`python3 -B "$p/map_replay.py" --explain-events --require-event-track --require-rx-stamps "$t"`
+与 `python3 -B "$p/media_evidence.py" "$t"`。输入为冻结部署、原始 UART 及原厂记录，
+输出 JSON 至 stdout。读图与媒体判据独立，命令均不接触设备。
