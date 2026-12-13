@@ -5,6 +5,32 @@ import media_evidence as m
 
 
 class NativeMedia(unittest.TestCase):
+    def test_follower_start_decisions_are_local_and_bound_to_real_replies(self):
+        raw=(b'[AUDIOPCM] QUERY_START_SCOPE version=1 parent=2 stream=9 open=1 instant=81 associated_us=250 count=2 overflow=0 irq=0\r\n'
+             b'[AUDIOPCM] QUERY_START_DECISION parent=2 index=0 operation=1 prepared_us=230 associated=0 ready=0 queued=0 result=12 irq=0\n'
+             b'[AUDIOPCM] QUERY_START_DECISION parent=2 index=1 operation=2 prepared_us=270 associated=3 ready=1 queued=1 result=0 irq=0\n'
+             b'[AUDIOPCM] OPEN_TIMING generation=2 epoch=1 role=1 seen=29 ready_us=240 reference=0 instant=81 irq=0\n'
+             b'[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=17 epoch=2 error=0 value=030102 irq=0\n'
+             b'[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=2 error=0 value=03010200 irq=0\n')
+        paths=dict(handle=162,generation=1,connection=1)
+        refusal=dict(rc=0,responses=1,value='0301020c')
+        cmd=dict(generation=1,conn=1,member=162,armed=1,rechecked=1,start=refusal,
+                 fresh=dict(rc=0,responses=1,value='03010200'))
+        result=m.start_decisions(raw,cmd,paths)
+        self.assertTrue(result['complete'])
+        self.assertEqual([r['relative_to_association_us'] for r in result['decisions']],[-20,20])
+        for old,new in [(b'overflow=0',b'overflow=1'),(b'parent=2 index=1',b'parent=1 index=1'),
+                        (b'index=1',b'index=0'),(b'270',b'240'),(b'REPLY',b'MISSING'),
+                        (b'epoch=1',b'epoch=2'),(b'instant=81 associated',b'instant=82 associated')]:
+            self.assertFalse(m.start_decisions(raw.replace(old,new),cmd,paths)['complete'])
+        for bad in [raw+raw,raw[:-1],b'']:
+            self.assertFalse(m.start_decisions(bad,cmd,paths)['complete'])
+        self.assertFalse(m.start_decisions(raw,cmd,dict(paths,handle=163))['complete'])
+        self.assertFalse(m.start_decisions(raw,dict(cmd,fresh=refusal),paths)['complete'])
+        both=raw.replace(b'operation=2 prepared_us=270 associated=3 ready=1 queued=1 result=0',
+                         b'operation=1 prepared_us=235 associated=0 ready=0 queued=0 result=12')
+        self.assertTrue(m.start_decisions(both.split(b'[AUDIOCTRL]')[0],dict(cmd,fresh=refusal),paths)['complete'])
+
     def test_two_start_transactions_keep_distinct_receipts_and_one_deadline(self):
         raw = bytearray(144)
         paths = dict(generation=1, connection=4, handle=162)

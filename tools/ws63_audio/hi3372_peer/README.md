@@ -1432,3 +1432,16 @@ OpenOCD、Python、HSLink、J-Link、P2 和 309 UART。先核对安装证明与�
 离线运行上面的 compare_native_parent.py 及 `python3 -B "$p/media_evidence.py" "$trial"`。
 map_binding 只核对首次构造现场与本轮成员、DLI、向量和已安装的受保护 B2。
 停点会改变时序，缺证或停点干预均不能计为正式媒体通过。重放无需设备。
+
+### 309 未起流 RELEASE 与 START 决策
+
+仅 `hi3372-query-start-window-20261213` 允许 0893ced92 签名及 FWPKG 组合，
+沿用方格 START 和 309 WAKE 写前整区。沿用本节依赖，先验证
+`bash "$trial/check-pair.sh" pre`。本轮 install-309.sh 会写入及复位 309，
+observe-once.sh 会复位两端，无活动停点。两者只供冻结单次操作，不可重跑。
+
+离线 `python3 -B tools/ws63_audio/hi3372_peer/media_evidence.py "$trial"`
+新增 start_decisions。仅计算 309 的准备时刻相对其本地关联观察的偏差，
+核对方格同一成员的顺序应答，以及排队请求的实际异步回复。拒绝的时序
+可以完整，START 仍会失败。计数、溢出、时钟、身份或应答不一致不判完整。
+仍须单独执行 compare_native_parent.py 检查受保护的 B2 和原生安装。

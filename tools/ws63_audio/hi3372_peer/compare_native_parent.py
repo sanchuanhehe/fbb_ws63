@@ -11,7 +11,7 @@ from coupler_rf import (FANGGE_NATIVE_OPEN_FEATURE_PAIR, FANGGE_NATIVE_OPEN_FRES
                         FANGGE_NATIVE_OPEN_PRE_BIND_PAIR, FANGGE_NATIVE_OPEN_REVERSE_PAIR, FANGGE_VENDOR_OPEN_CAPTURE_PAIR,
                         FANGGE_VENDOR_PRECURSOR_CAPTURE_PAIR, FANGGE_VENDOR_CONTEXT_PAIR, FANGGE_VENDOR_RADIO_PAIR,
                         FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_CRC_PAIR, FANGGE_VENDOR_B2_ISOLATED_PAIR,
-                        FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR)
+                        FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QUERY_START_PAIR)
 from media_txpd import read_trace
 from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIGNED, NATIVE_CONTROLLER_FIXED_SIGNED,
                          NATIVE_GROUP_SIGNED,
@@ -2037,7 +2037,7 @@ def review(trial):
                 current_uart, station, result['open'], expected_version=capture_version)
             if pair in (FANGGE_VENDOR_CONTEXT_PAIR, *radio_pairs):
                 result['open']['vendor_context'] = inspect_vendor_context(current_uart, result['open']['vendor_ingress'])
-            if pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR:
+            if pair in (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,FANGGE_VENDOR_MEDIA_QUERY_START_PAIR):
                 result['b2_queue'] = inspect_b2_queue(
                     current_uart, result['open']['vendor_ingress'], result['open']['vendor_context'])
             if pair in radio_pairs:
@@ -2171,7 +2171,8 @@ def review(trial):
     if open_trial and result['confirmed']:
         result['confirmed'] = result['open']['confirmed']
         result['outcome'] = result['open']['outcome']
-    if pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR and result['confirmed'] and not result.get('b2_queue', {}).get('confirmed'):
+    if (pair in (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,FANGGE_VENDOR_MEDIA_QUERY_START_PAIR)
+            and result['confirmed'] and not result.get('b2_queue', {}).get('confirmed')):
         result.update(confirmed=False, outcome='b2_queue_unverified')
     if txpd_trial and result['confirmed']:
         result.update(confirmed=False, outcome='intrusive_txpd_diagnostic_only')

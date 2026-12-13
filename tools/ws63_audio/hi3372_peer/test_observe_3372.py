@@ -113,6 +113,20 @@ class NativeConnectionWindow(unittest.TestCase):
                              restore_309=o.TRACK_READBACK, readback_309_expected=o.WAKE_READBACK,
                              prior_window='hi3372-event-window-20261213', prior_fangge_phase=7)
             o.check_install_pair(start.signed, wake, candidate)
+            query=o.FANGGE_VENDOR_MEDIA_QUERY_START_PAIR
+            self.assertTrue(vendor_capture_pair_matches(start.signed,query))
+            self.assertFalse(vendor_capture_pair_matches(fault.signed,query))
+            fields=dict(ws63_trial=o.QUERY_START_TRIAL,ws63_deployment=o.QUERY_START_TRIAL,
+                        ws63_signed=query[0],ws63_package=query[1],query_start_version=1,
+                        ws63_elf=o.QUERY_START_ELF,ws63_source_revision=o.QUERY_START_REVISION,
+                        restore_309=o.WAKE_READBACK,readback_309_expected=o.QUERY_START_READBACK,
+                        prior_window=o.SED_TRIAL,prior_fangge_phase=4)
+            o.check_install_pair(start.signed,query,candidate | fields)
+            for key in fields:
+                with self.subTest(wrong_query=key),self.assertRaises(ValueError):
+                    o.check_install_pair(start.signed,query,candidate | fields | {key:candidate.get(key)})
+            with self.assertRaises(ValueError):
+                o.check_install_pair(start.signed,wake,candidate | dict(query_start_version=1))
             changes = dict(ws63_trial=o.SED_TRIAL, ws63_deployment=o.SED_TRIAL, ws63_reused=True,
                            prior_window=o.WAKE_DEPLOYMENT, prior_fangge_phase=8,
                            original_309_deployment=o.WAKE_DEPLOYMENT, restore_309=o.WAKE_READBACK,

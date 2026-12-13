@@ -18,7 +18,8 @@ from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_P
                         FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR, FANGGE_VENDOR_MEDIA_FLOW_PAIR,
                         FANGGE_VENDOR_MEDIA_PAIRS, FANGGE_VENDOR_MEDIA_REFRESH_PAIR,
                         FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR,
-                        FANGGE_VENDOR_MEDIA_TRACK_PAIR, FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR)
+                        FANGGE_VENDOR_MEDIA_TRACK_PAIR, FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,
+                        FANGGE_VENDOR_MEDIA_QUERY_START_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -270,10 +271,15 @@ WAKE_ELF = '681c3b25d3375d16ff6ffda2efeafc5c415c85499e21c7508d2cbd77e6af7143'
 WAKE_REVISION = '2bb016133762574c5ebc0fed05d18734b46ffd58'
 # Expected signed bytes and erased padding only. Require both actual AP1 images.
 WAKE_READBACK = WAKE_XIP
+QUERY_START_ELF = '1b372fb2e1e45c5f6005b8f59857af85161291c8e9443b0d04835ecb8fb094e0'
+QUERY_START_REVISION = '0893ced92cd414e4a717ba0f248f7bab27730642'
+QUERY_START_READBACK = '9ec18d61b23c7910f9e91a04fd006e099c68a7cecacfb4ab43ef0ab0c62e60d7'
+QUERY_START_TRIAL = 'hi3372-query-start-window-20261213'
 REUSED_PEERS = {
     FANGGE_VENDOR_MEDIA_REFRESH_PAIR: (HOST_TAIL_SIGNED, TAIL_DEPLOYMENT, REFRESH_READBACK),
     FANGGE_VENDOR_MEDIA_TRACK_PAIR: (HOST_START_SIGNED, START_DEPLOYMENT, TRACK_READBACK),
     FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR: (HOST_START_SIGNED, START_DEPLOYMENT, WAKE_READBACK),
+    FANGGE_VENDOR_MEDIA_QUERY_START_PAIR: (HOST_START_SIGNED, START_DEPLOYMENT, QUERY_START_READBACK),
 }
 
 
@@ -328,6 +334,13 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
                 len(pre) != 0x193000 or hashlib.sha256(pre).hexdigest() != TRACK_PREIMAGE or
                 pre[-4096:] != (root/'preimage309/extension.bin').read_bytes()):
             raise ValueError('unverified 309 event-track sector')
+    elif pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR:
+        if root.name!=QUERY_START_TRIAL or identity.get('verified_scope')!=[0x230000,0x3c3000]:
+            raise ValueError('wrong passive START diagnostic installation')
+        for folder,digest in (('preimage309',WAKE_READBACK),('readback309',QUERY_START_READBACK)):
+            data=(root/folder/'application.bin').read_bytes()
+            if len(data)!=0x193000 or hashlib.sha256(data).hexdigest()!=digest:
+                raise ValueError('invalid passive START image in '+folder)
     elif pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR:
         if identity.get('verified_scope') != [0x230000,0x3c3000]:
             raise ValueError('incorrect 309 B2 wake range')
@@ -360,7 +373,7 @@ def check_refresh_receipt(trial, receipt):
         return
     plan = json.loads((trial/'plan.json').read_text())
     check_install_pair(receipt.get('hi3372_signed_sha256'), pair, plan)
-    if pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR:
+    if pair in (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,FANGGE_VENDOR_MEDIA_QUERY_START_PAIR):
         isolated = plan.get('sed_map_trace_version') == 3
         if (isolated != (receipt.get('media_txpd_trace') is True) or
                 isolated != (receipt.get('diagnostic_only') is True) or
@@ -449,6 +462,13 @@ def check_install_pair(signed, pair, plan):
                             ws63_source_revision=TRACK_REVISION, rx_event_track_version=1,
                             ws63_flash_range=[0x230000,0x3c3000], restore_309=TRACK_PREIMAGE,
                             readback_309_expected=TRACK_READBACK)
+        elif pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR:
+            required.update(hi3372_trial=START_DEPLOYMENT, ws63_trial=QUERY_START_TRIAL,
+                            ws63_deployment=QUERY_START_TRIAL, ws63_elf=QUERY_START_ELF,
+                            ws63_source_revision=QUERY_START_REVISION, rx_event_track_version=1,
+                            ws63_flash_range=[0x230000,0x3c3000], restore_309=WAKE_READBACK,
+                            readback_309_expected=QUERY_START_READBACK, b2_ingress_version=1,
+                            prior_window=SED_TRIAL, prior_fangge_phase=4, query_start_version=1)
         elif pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR:
             required.update(hi3372_trial=START_DEPLOYMENT, ws63_elf=WAKE_ELF,
                             ws63_source_revision=WAKE_REVISION, rx_event_track_version=1,
@@ -463,7 +483,9 @@ def check_install_pair(signed, pair, plan):
                                 ws63_trial=SED_TRIAL, ws63_deployment=SED_TRIAL, restore_309=WAKE_READBACK)
         elif 'rx_event_track_version' in plan:
             raise ValueError('unexpected event track on historical follower')
-        if pair != FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR and 'b2_ingress_version' in plan:
+        if pair != FANGGE_VENDOR_MEDIA_QUERY_START_PAIR and 'query_start_version' in plan:
+            raise ValueError('unexpected START decision record on historical follower')
+        if pair not in (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,FANGGE_VENDOR_MEDIA_QUERY_START_PAIR) and 'b2_ingress_version' in plan:
             raise ValueError('unexpected B2 ingress timing on historical follower')
         if signed != HOST_START_SIGNED and 'start_methods_version' in plan:
             raise ValueError('unexpected START transaction version for a historical layout')

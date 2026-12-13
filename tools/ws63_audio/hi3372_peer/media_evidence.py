@@ -203,6 +203,59 @@ def methods(raw):
     return v
 
 
+def start_decisions(raw, cmd, paths):
+    """Only subtract 309 TCXO times. Match G responses by member and method order."""
+    out = dict(complete=False, decisions=[])
+    def rows(prefix, fields):
+        items=[]
+        for line in raw.splitlines(keepends=True):
+            if not line.startswith(prefix):
+                continue
+            row=re.fullmatch(re.escape(prefix) + fields + rb' irq=0\r?\n',line)
+            if not row:
+                raise ValueError('malformed decision evidence')
+            items.append(tuple(int(n) for n in row.groups()))
+        return items
+    try:
+        (parent,stream,epoch,instant,associated,count,overflow),=rows(
+            b'[AUDIOPCM] QUERY_START_SCOPE ',
+            rb'version=1 parent=(\d+) stream=(\d+) open=(\d+) instant=(\d+) associated_us=(\d+) count=(\d+) overflow=(\d+)')
+        (generation,opening,ready,anchor),=rows(b'[AUDIOPCM] OPEN_TIMING ',
+            rb'generation=(\d+) epoch=(\d+) role=1 [^\r\n]+ ready_us=(\d+) reference=\d+ instant=(\d+)')
+        data=rows(b'[AUDIOPCM] QUERY_START_DECISION ',
+            rb'parent=(\d+) index=(\d+) operation=(\d+) prepared_us=(\d+) associated=(\d+) ready=(\d+) queued=(\d+) result=(\d+)')
+    except ValueError:
+        return dict(out,issue='missing_or_malformed')
+    out.update(parent=parent,stream=stream,epoch=epoch,instant=instant,associated_us=associated,
+               native_ready_us=ready,count=count,overflow=overflow)
+    if (not parent or not stream or not epoch or (parent,epoch,instant)!=(generation,opening,anchor)
+            or not 0<ready<=associated or overflow or not 1<=count<=2 or count!=len(data)):
+        return dict(out,issue='scope')
+    if (not cmd or cmd.get('rechecked')!=count-1 or not cmd.get('armed') or
+            (cmd['generation'],cmd['conn'],cmd['member'])!=
+            (paths.get('generation'),paths.get('connection'),paths.get('handle'))):
+        return dict(out,issue='peer')
+    for i,(g,index,op,at,mask,valid,queued,status) in enumerate(data):
+        if g!=parent or i!=index or not at or (i and at<=data[i-1][3]):
+            return dict(out,issue='identity_or_order')
+        refused=(mask,valid,queued,status)==(0,0,0,12) and at<=associated
+        admitted=(mask,valid,queued,status)==(3,1,1,0) and at>=associated and op==epoch+1
+        if not (refused or admitted) or (i+1<count and not refused):
+            return dict(out,issue='decision')
+        reply=cmd['fresh' if i else 'start']
+        out['decisions'].append(dict(index=i,prepared_us=at,relative_to_association_us=at-associated,
+            queued=bool(queued),prepared_result=status,peer_response=reply['value']))
+        if reply!=dict(rc=0,responses=1,value='030102%02x'%status):
+            return dict(out,issue='peer_response')
+        if queued:
+            for tag,value in (('REQUEST handle=17','030102'),('REPLY','03010200')):
+                match=f'[AUDIOCTRL] SERVICE_MEDIA_{tag} epoch={op} error=0 value={value} irq=0'.encode()
+                entries=[line for line in raw.splitlines(keepends=True) if line.rstrip(b'\r\n')==match]
+                if len(entries)!=1 or not entries[0].endswith(b'\n'):
+                    return dict(out,issue='missing_async_result')
+    return dict(out,complete=True)
+
+
 def start_reply(cmd, paths):
     """Retain the first refusal. Neither a shared handle nor an SDK return proves acceptance."""
     if not cmd or cmd['started'] != 1:
@@ -787,6 +840,10 @@ def review(trial):
                                                native_member_record(read('native-member')))
     if signed in HOST_OWNER_IMAGES:
         extra['fault_owners'] = fault_owners(read, paths, native_member_record(read('native-member')))
+    if plan.get('query_start_version')==1:
+        timing=start_decisions(uart[t['reset_boundary']['offset']:],cmd,paths)
+        extra['start_decisions']=timing
+        peer['start_decisions']=timing['complete']
     if signed in HOST_FIXED_IMAGES:
         clock = media_clock(read('media-clock'),rev,trace)
         checks['media_clock'] = bool(clock and clock['consistent'])
