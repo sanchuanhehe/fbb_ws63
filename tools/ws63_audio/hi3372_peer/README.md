@@ -2381,3 +2381,28 @@ python3 -B -m unittest test_iob_control_evidence test_media_evidence
 `necessary_integer_hz` 是假定连续排程和一组内相位不确定时的整数交集。
 `conditional_hz` 仅给出两次本地异步读钟间的比值，TCXO 倒退时留空。
 两者均不能用于自动校准、修正业务时长或换算跨端时延。
+
+#### 仅在 IV_LAST 退场后读取方格校准字段
+
+离线复核已完成的一次读回，不访问设备。依赖前述 Python 环境、匹配 SDK
+和已封存的原始文件。
+
+```sh
+bash artifacts/ws63-audio/hi3372-retired-clock-20261214/verify.sh
+```
+
+以下是**硬件**入口的用法说明。仅限原 GROUP_INSTALL 签名和已退场的 IV_LAST
+现场，须已确认两端没有实验和板卡占用。需要 HSLink、现有 OpenOCD 和 fuser。
+会短暂停住方格 MCPU 并恢复运行，不复位、不烧写、不打开 P2、无媒体及 IQ。
+拒绝其余模式、镜像与不匹配的历史记录。原现场已读取，不作为回归重跑。
+
+```sh
+a=artifacts/ws63-audio
+python3 -B tools/ws63_audio/hi3372_peer/observe_3372.py \
+  "$a/hi3372-iv-last-window-20261214" "$a/hi3372-group-install-window-20261213/flash3372" \
+  --retired-clock --snapshot-out "$a/hi3372-clock-ram-20261214"
+```
+
+独立新目录保留 40 份原记录、两份代码身份、六个时钟字段文件、运行前后
+状态和结果。对共享记录两次读取不一致、标识错误或未完成均不判为已发布。
+该结果没有流中时间戳，也不证明本次启动已执行新校准。

@@ -445,7 +445,7 @@ class TxpdTrace(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('tclsh'), 'requires tclsh')
 class MediaLayout(unittest.TestCase):
-    def run_stage(self, layout, stage='retired', bad='', ap2=False, ok=True, digest=None):
+    def run_stage(self, layout, stage='retired', bad='', ap2=False, ok=True, digest=None, clock=False):
         stub = """
             proc init {} {puts init}
             proc hi3372_mcpu_status {} {return {authenticated 1 allrunning 1}}
@@ -464,16 +464,36 @@ class MediaLayout(unittest.TestCase):
                 return [string repeat Y 72]
             }
             proc close {key} {}
-            proc dump_image {path address length} {puts "read [file tail $path] $address $length"}
+            proc dump_image {path address length} {
+                if {[file tail $path] eq $::env(BAD)} {error "missing read"}
+                puts "read [file tail $path] $address $length"
+            }
+            unset -nocomplain ::env(PEER_RETIRED_CLOCK)
+            if {$::env(MOCK_RETIRED_CLOCK)} {set ::env(PEER_RETIRED_CLOCK) 1}
             if {[catch {source observe_3372.tcl} err]} {puts stderr $err; exit 1}
         """
-        proc = subprocess.run(['tclsh'], cwd=HERE, env=dict(os.environ, PEER_STAGE=stage,
+        proc = subprocess.run(['tclsh'], cwd=HERE, env=dict(os.environ, PEER_STAGE=stage,MOCK_RETIRED_CLOCK=str(int(clock)),
                               PEER_LAYOUT=layout, BAD=bad, READOUT='.', PEER_BCPU_STATUS_WINDOW=str(int(ap2)),
                               PEER_SIGNED_SHA256=SIGNED.get(layout, '') if digest is None else digest),
                               input=stub, capture_output=True, text=True, timeout=5)
         self.assertEqual(proc.returncode, 0 if ok else 1, proc.stderr)
         self.assertEqual('PEER_STAGE_OK='+stage in proc.stdout.splitlines(), ok)
         return proc.stdout.splitlines()
+
+    def test_retired_clock_runstate_identity_and_exact_ranges(self):
+        ordinary=self.run_stage(GROUP)
+        lines=self.run_stage(GROUP,clock=True)
+        extra=[f'read clock-{key}-{i}.bin {addr} {size}' for i in range(2)
+               for key,addr,size in [('shared','0x8700e800',9),('local','0x600049a4',4),('cache','0x60004b40',4)]]
+        self.assertEqual([line for line in lines if line not in ordinary], extra)
+        self.assertLess(lines.index(extra[-1]),lines.index('release'))
+        self.assertNotIn('reset run',lines)
+        for layout,stage in [(GROUP,'boot'),(CANCEL,'retired'),(LEAD,'retired')]:
+            self.assertEqual(self.run_stage(layout,stage,clock=True,ok=False),[])
+        for bad in ('acpu','bt','clock-shared-0.bin'):
+            failed=self.run_stage(GROUP,bad=bad,clock=True,ok=False)
+            self.assertEqual(failed.count('release'),1)
+            self.assertNotIn(extra[0],failed)
 
     def test_normal_boot_only(self):
         lines = self.run_stage(ICB, 'boot')

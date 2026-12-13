@@ -1525,6 +1525,12 @@ def check_live_map_receipt(trial, receipt):
 def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False, live_map_boot=False):
     env = os.environ.copy()
     env.pop('PEER_LIVE_MAP', None)
+    env.pop('PEER_RETIRED_CLOCK', None)
+    if stage == 'retired-clock':
+        if layout != GROUP_INSTALL_LAYOUT or bcpu_status_window or live_map_boot:
+            raise ValueError('clock witness requires an idle GROUP_INSTALL endpoint')
+        stage = 'retired'
+        env['PEER_RETIRED_CLOCK'] = '1'
     if live_map_boot:
         window = out.parent.name
         if (window not in LIVE_MAP_PAIRS or out.resolve() != ARTIFACTS / window / 'observed-3372' or stage != 'boot'
@@ -1614,7 +1620,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False, live_ma
                  'label-validator-window-boot-trace': 'label-validator-window-boot-trace.log',
                  'label-origin-window-boot-trace': 'label-origin-window-boot-trace.log',
                  'b4-tx-boot-trace': 'b4-tx-boot-trace.log',
-                 'retired': 'records.log', 'offset-ipc': 'records.log'}[stage]
+                 'retired': 'records.log', 'retired-clock': 'records.log', 'offset-ipc': 'records.log'}[stage]
     args = probe_command(log, TCL)
     return subprocess.Popen(args, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -2041,6 +2047,8 @@ def read_objects(out, layout, save=False):
 def collect_records(out, layout, *, stage='retired'):
     with run_debug(out, stage, layout) as proc:
         status = proc.wait(timeout=45)
+    if stage == 'retired-clock':
+        stage = 'retired'
     if status or f'PEER_STAGE_OK={stage}' not in (out/'records.log').read_text().splitlines():
         raise RuntimeError('post-window record or return to running not confirmed')
     return read_objects(out, layout, save=True)
@@ -2067,6 +2075,55 @@ def collect_identified_records(out, layout, proof, *, stage='retired'):
             raise ValueError(f'{name} live code information differs')
         hashes[f'{name}_live_code_info_sha256'] = hashlib.sha256(actual).hexdigest()
     return hashes
+
+
+def read_retired_clock(out):
+    """Decode only the shared calibration record and the two local rate fields."""
+    reads = []
+    for index in (0, 1):
+        def raw(field):
+            return (out/f'clock-{field}-{index}.bin').read_bytes()
+        magic, hz, complete = struct.unpack('<IIB',raw('shared'))
+        local, = struct.unpack('<I', raw('local'))
+        cached, = struct.unpack('<I', raw('cache'))
+        reads.append(dict(magic=magic,shared_hz=hz,finished=complete,
+                          local_centi_hz=local,local_getter_hz=local//100,cached_hz=cached))
+    stable = reads[0] == reads[1]
+    valid = stable and magic == 0xdeaddead and complete == 1 and hz > 0
+    return dict(reads=reads, stable=stable, published_hz=hz if valid else None,
+                during_stream_hz=None, fresh=None,
+                scope='Retired RAM only. No recalibration, clock selection or attribution to a packet.')
+
+
+def capture_retired_clock(trial, proof, out):
+    """One stopped-then-resumed MCPU read. No normal boot, UART, peer, or RF command."""
+    from rom_handshake import P2
+    prior = ARTIFACTS/GROUP_INSTALL_TRIAL
+    if (trial != ARTIFACTS/IV_LAST_TRIAL or proof != prior/'flash3372' or out.parent != ARTIFACTS
+            or out.exists() or out.is_symlink()):
+        raise ValueError('need the sealed IV_LAST, original FangGe proof and a fresh artifact directory')
+    release = service_install(proof, ARTIFACTS/'hi3372-group-install-20261213/checked/application.elf')
+    if release.layout != GROUP_INSTALL_LAYOUT or release.signed != GROUP_INSTALL_SIGNED:
+        raise ValueError('unexpected application for clock read')
+    _removed_group_predecessor(trial,trial/'observed-3372',release.layout,40,installation=prior)
+    device = Path('/sys/bus/usb/devices/1-2.1.3.1')
+    if (device/'serial').read_text().strip() != PROBE:
+        raise ValueError('incorrect or missing FangGe HSLink')
+    usb = Path('/dev/bus/usb') / ('%03d' % int((device/'busnum').read_text())) / (
+          '%03d' % int((device/'devnum').read_text()))
+    if not usb.is_char_device() or not P2.is_char_device():
+        raise ValueError('probe or P2 missing')
+    owners = subprocess.run(['fuser',str(usb),str(P2)],capture_output=True)
+    if owners.returncode != 1 or owners.stdout.strip() or owners.stderr.strip():
+        raise RuntimeError('FangGe probe or P2 in use or unavailable')
+    out.mkdir(mode=0o700)
+    hashes = collect_identified_records(out,release.layout,proof,stage='retired-clock')
+    _removed_group_predecessor(trial,out,release.layout,40,installation=prior)
+    clock = read_retired_clock(out)
+    result = dict(trial=trial.name,probe=PROBE,application=release.signed,controller=HI3372_CONTROLLER_PIN,
+                  witnesses=hashes,clock=clock,reset=False,flash=False,media_runs=0)
+    (out/'result.json').write_text(json.dumps(result,indent=2)+'\n')
+    return clock
 
 
 def observe_local_features(trial, proof, elf, output=None):
@@ -2382,8 +2439,17 @@ if __name__ == '__main__':
     parser.add_argument('--trace-label-gate', action='store_true',
                         help='read the stock 0x2810 second identity operand on the pinned responder')
     parser.add_argument('--local-features', action='store_true', help='read the installed standalone 0x0403 snapshot')
-    parser.add_argument('--snapshot-out', type=Path, help='new directory for --local-features repeat read')
+    parser.add_argument('--snapshot-out', type=Path, help='new directory for --local-features or --retired-clock')
+    parser.add_argument('--retired-clock', action='store_true',
+                        help='read the retired IV_LAST FangGe clock fields, briefly halting then resuming MCPU')
     args = parser.parse_args()
+    if args.retired_clock:
+        if not args.snapshot_out or any(v for k,v in vars(args).items()
+                                        if k not in ('trial','proof','snapshot_out','retired_clock')):
+            parser.error('--retired-clock requires --snapshot-out and cannot boot or trace')
+        print(json.dumps(capture_retired_clock(args.trial.resolve(),args.proof.resolve(),
+                                              args.snapshot_out.resolve()),indent=2))
+        raise SystemExit(0)
     if args.snapshot_out and not args.local_features:
         parser.error('--snapshot-out requires --local-features')
     if args.trace_vendor_schedule and (args.service_elf is None or args.announcer_trial is None or

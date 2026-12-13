@@ -13,6 +13,13 @@ proc verify_code_info {name address} {
     if {$actual ne $reference} {error "live $name code information differs"}
 }
 
+set retired_clock [info exists ::env(PEER_RETIRED_CLOCK)]
+if {$retired_clock && ($::env(PEER_RETIRED_CLOCK) ne "1" ||
+    $::env(PEER_STAGE) ne "retired" || $::env(PEER_LAYOUT) ne "stock-native-media-group-install" ||
+    [info exists ::env(PEER_LIVE_MAP)])} {
+    error "clock fields belong only to the retired group-install readout"
+}
+
 # The ICB media candidate uses only a normal boot and a bounded, post-window
 # readout. Reject an accidental trace request before issuing any reset.
 if {$::env(PEER_LAYOUT) eq "stock-native-media-icb" &&
@@ -419,6 +426,15 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
                 set address [lindex $addresses $column]
                 if {$address ne "-"} {
                     dump_image [file join $::env(READOUT) "$file.bin"] $address $length
+                }
+            }
+            if {$retired_clock} {
+                # Application ELF 65272b29. Read the shared magic, frequency and
+                # completion byte only. Do not call the cache or calibration getters.
+                foreach i {0 1} {
+                    dump_image [file join $::env(READOUT) "clock-shared-$i.bin"] 0x8700e800 9
+                    dump_image [file join $::env(READOUT) "clock-local-$i.bin"] 0x600049a4 4
+                    dump_image [file join $::env(READOUT) "clock-cache-$i.bin"] 0x60004b40 4
                 }
             }
         } elseif {$::env(PEER_LAYOUT) in {"stock-host-paths" "stock-host-guard"}} {

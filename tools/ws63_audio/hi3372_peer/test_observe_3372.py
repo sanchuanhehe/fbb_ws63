@@ -13,6 +13,41 @@ import observe_309 as follower
 
 
 class HostCancellationWindow(unittest.TestCase):
+    def test_retired_clock_is_opt_in_and_cannot_start_a_session(self):
+        with patch.dict(o.os.environ,{'PEER_RETIRED_CLOCK':'1'}):
+            env=o.debug_environment(Path('.'),'retired',o.GROUP_INSTALL_LAYOUT)
+            self.assertNotIn('PEER_RETIRED_CLOCK',env)
+            for options in ({'bcpu_status_window':True},{'live_map_boot':True}):
+                with self.assertRaises(ValueError):
+                    o.debug_environment(Path('.'),'retired-clock',o.GROUP_INSTALL_LAYOUT,**options)
+            with self.assertRaises(ValueError):
+                o.debug_environment(Path('.'),'retired-clock',o.HOST_CANCEL_LAYOUT)
+            env=o.debug_environment(Path('.'),'retired-clock',o.GROUP_INSTALL_LAYOUT)
+            self.assertEqual((env['PEER_STAGE'],env['PEER_RETIRED_CLOCK']),('retired','1'))
+        with self.assertRaises(ValueError):
+            o.capture_retired_clock(o.ARTIFACTS/o.LINK_CHECK_TRIAL,
+                                    o.ARTIFACTS/o.GROUP_INSTALL_TRIAL/'flash3372',o.ARTIFACTS/'wrong')
+
+    def test_retired_clock_does_not_certify_active_frequency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)
+            def pair(first=33562,second=33562,valid=1,magic=0xdeaddead):
+                for i,hz in enumerate([first,second]):
+                    (out/f'clock-shared-{i}.bin').write_bytes(struct.pack('<IIB',magic,hz,valid))
+                    (out/f'clock-local-{i}.bin').write_bytes(struct.pack('<I',3200000))
+                    (out/f'clock-cache-{i}.bin').write_bytes(struct.pack('<I',32768))
+                result=o.read_retired_clock(out)
+                self.assertIsNone(result['during_stream_hz'])
+                self.assertIsNone(result['fresh'])
+                self.assertEqual(result['reads'][0]['local_getter_hz'],32000)
+                return result['published_hz']
+            self.assertEqual(pair(),33562)
+            for kw in (dict(first=1),dict(valid=0),dict(valid=2),dict(magic=0),dict(first=0,second=0)):
+                self.assertIsNone(pair(**kw))
+            (out/'clock-cache-1.bin').write_bytes(bytes(3))
+            with self.assertRaises(struct.error):
+                o.read_retired_clock(out)
+
     def test_iv_last_is_one_new_follower_against_the_last_failed_pair(self):
         a,b=follower.link_plan(),follower.iv_last_plan()
         changed={key for key in a.keys()|b.keys() if a.get(key)!=b.get(key)}
