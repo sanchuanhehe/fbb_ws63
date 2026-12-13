@@ -27,6 +27,7 @@ RATE = 16_000_000
 SPS = 8
 SCANS = 33_554_432
 CENTRES = tuple(range(2436, 2447, 2))
+EDGE_BINS = (2434, 2448)  # ±7 MHz digital offsets, outside nominal RF passband
 CONTROL = 40
 PREFIX = 52
 CRC_WIDTH = 24
@@ -136,8 +137,8 @@ def acquire(freq, target):
     return chosen, samples
 
 
-def scan_channel(iq, centre, sync, seeds, block=BLOCK):
-    require(centre in CENTRES, 'outside declared search')
+def scan_channel(iq, centre, sync, seeds, block=BLOCK, *, edge_review=False):
+    require(centre in (EDGE_BINS if edge_review else CENTRES), 'outside declared search')
     require(block >= MAX_FRAME, 'insufficient block size')
     mix = np.exp(-2j*np.pi*(centre-2441)*np.arange(16)/16).astype('c8')
     target = prefix(sync)
@@ -163,7 +164,7 @@ def scan_channel(iq, centre, sync, seeds, block=BLOCK):
             extent = part[index:index+size]
             rails = int(np.count_nonzero((extent == -2048) | (extent == 2047)))
             rows.append(dict(start=first, start_us=first/16, centre_mhz=centre,
-                             edge=centre in (2436,2446), sync_corr=score,
+                             edge=edge_review or centre in (2436,2446), sync_corr=score,
                              cfo_khz=offset*1000, preamble_errors=perr, sync_errors=serr,
                              rail_words=rails, inspected_scans=len(extent), **result))
     return sorted(rows, key=lambda v: v['start'])
@@ -346,7 +347,7 @@ def locations(table, policy):
                        nominal_us=e['event']*10000+offset*125)
 
 
-def align(packets, table, tolerance_us=125):
+def align(packets, table, tolerance_us=125, *, folded=False):
     """Enumerate every reference event and direction using ADC differences only.
 
     One tick is a discrimination grid, not a clock-error bound. Require one and
@@ -357,7 +358,9 @@ def align(packets, table, tolerance_us=125):
     fits = []
     for policy in table[0]['g_rf']:
         slots = list(locations(table, policy))
-        candidates = [[s for s in slots if s['mhz']==p['centre_mhz'] and s['seed']==p['seed']]
+        candidates = [[s for s in slots if s['seed']==p['seed'] and
+                       (s['mhz']==p['centre_mhz'] or
+                        (folded and (s['mhz']-p['centre_mhz']) % (RATE//1_000_000)==0))]
                       for p in packets]
         for reference in candidates[0]:
             assignment = []
@@ -428,18 +431,99 @@ def paired_headers(slots, packets, good):
     return outputs
 
 
-def scan(trial, workers):
+def coverage(table, first, fits):
+    """Conditional opportunities, never an inference from silence or coincident time."""
+    require(len(fits) == 1, 'no unique primary schedule model')
+    fit, = fits
+    slots = {s['event']:s for s in fit['assignment'] if s['role']=='T'}
+    def entry(event):
+        row = table[event]
+        mhz = 2402 + row['t_rf']
+        region = 'primary' if mhz in CENTRES else 'edge' if mhz in EDGE_BINS else 'outside'
+        observed = slots.get(event)
+        if observed:
+            require(mhz == observed['mhz'] and row['seed'] == observed['seed'], 'T assignment mismatch')
+        return dict(event=event, predicted_t_mhz=mhz, region=region,
+                    predicted_g_mhz=2402+row['g_rf'][fit['policy']],
+                    rx_class=row['descriptor'], primary_t_crc_scan=observed['scan'] if observed else None)
+    return dict(model=fit['policy'], by_event=[entry(e) for e in range(len(table))],
+                first_pd=[dict(ticket=pd['ticket'], program=entry(pd['programmed']),
+                               retirement=entry(pd['returned'])) for pd in first])
+
+
+def alias_review(primary, supplemental, table):
+    """Sensitivity only. An ADC bin alone has no unique physical RF inverse."""
+    packets = sorted(primary + supplemental, key=lambda row: row['start'])
+    valid = [p for p in packets if p['status']=='crc24' and p['length']]
+    results = {}
+    for label, subset in (('data',valid),('headers',packets)):
+        for folded in (False,True):
+            key = label + ('_modulo' if folded else '_exact')
+            results[key] = {str(g):[h['policy'] for h in align(subset,table,g,folded=folded)]
+                            for g in (25,125,250,500)}
+    augmented = align(packets,table,folded=True)
+    info = dict(grid_models=results, slots=[], pairs=[], unique_physical_centres=False)
+    if len(augmented)!=1 or len(valid)<2:
+        return info
+    fit, = augmented
+    if any(options != [fit['policy']] for key in ('data_modulo','headers_modulo')
+           for options in results[key].values()):
+        return info
+    # Do not let weak controls select a different assignment for valid data.
+    strong = align(valid,table,folded=True)
+    ref = align([p for p in primary if p['status']=='crc24' and p['length']],table)
+    def ids(h):
+        return {(s['scan'],s['event'],s['role'],s['mhz']) for s in h['assignment']}
+    if (len(ref)!=1 or ref[0]['policy']!=fit['policy'] or
+            not ids(ref[0]) <= ids(strong[0]) <= ids(fit)):
+        return info
+    for slot, row in zip(fit['assignment'], packets):
+        info['slots'].append(dict(event=slot['event'],role=slot['role'],scan=slot['scan'],
+            seed=slot['seed'],bin_mhz=row['centre_mhz'],model_mhz=slot['mhz'],views=row['views'],
+            status=row['status'],length=row['length'],rx_class=table[slot['event']]['descriptor'],
+            cfo_khz=row['cfo_khz'],supplemental=row['centre_mhz'] in EDGE_BINS))
+    for a,b in zip(info['slots'],info['slots'][1:]):
+        if (a['role']=='G' and b['role']=='T' and a['event']==b['event'] and
+                a['seed']==b['seed'] and a['model_mhz']==b['model_mhz']):
+            dt = b['scan']-a['scan']
+            info['pairs'].append(dict(event=a['event'],g_status=a['status'],t_status=b['status'],
+                                      scans=dt, us=dt/16, delta_from_slot_us=dt/16-1625,
+                                      g_rx_enabled=None))
+    return info
+
+
+def scan(trial, workers, *, edge_review=False):
     record, identity, channels, m, startup = evidence(trial)
+    centres = EDGE_BINS if edge_review else CENTRES
     def run(task):
         n, centre = task
-        return [dict(channel=n, **r) for r in scan_channel(channels[n], centre, identity['sync'], identity['crc_inputs'])]
+        return [dict(channel=n, **r) for r in scan_channel(channels[n], centre, identity['sync'],
+                                                          identity['crc_inputs'], edge_review=edge_review)]
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        rows = [r for block in pool.map(run, [(n,c) for n in channels for c in CENTRES]) for r in block]
+        rows = [r for block in pool.map(run, [(n,c) for n in channels for c in centres]) for r in block]
     packets = combine(rows)
     table = predict(m)
     require(startup['complete'] and startup['scope']['parent'] == identity['t']['parent']
             and startup['handle'] == identity['t']['handle'] and startup['epoch'] == identity['t']['child'],
             'foreign startup transaction')
+    if edge_review:
+        frozen = trial/'ft1-review.json'
+        digest = sha(frozen)
+        entries = [s.split()[0] for s in (trial/'SHA256SUMS').read_text().splitlines()
+                   if s.split()[1:] == ['./ft1-review.json']]
+        require(entries == [digest], 'missing or ambiguous primary review digest')
+        base = json.loads(frozen.read_bytes())
+        require(base['version']==1 and base['centres_mhz']==list(CENTRES) and
+                base['instrument']==record and base['identity']==identity and
+                combine(base['observations'])==base['packets'] and
+                schedule(base['packets'],table,startup)==base['schedule'], 'unbound primary evidence')
+        return dict(version=1, scope='Offline digital edges only. Aliasing and attenuation unknown. '
+                    'No change to primary event assignment, packet count or TXPD and PCM verdicts.',
+                    primary_sha256=digest, iq_sha256=record['sha256'], digital_bins_mhz=centres,
+                    observations=rows, coverage=coverage(table,base['schedule']['first_tx'],
+                                                          base['schedule']['crc24_fits']),
+                    alias_test=alias_review(base['packets'],packets,table),
+                    edge_pd_joins=0, performance_eligible=False)
     return dict(version=1, instrument=record, identity=identity, observations=rows, packets=packets,
                 centres_mhz=CENTRES, control_views=sum('seed' in r for r in rows),
                 crc24_payload_views=sum(r['status']=='crc24' and r['length']>0 for r in rows),
@@ -451,8 +535,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trial', type=Path)
     parser.add_argument('--workers', default=3, type=int, choices=range(1,7))
+    parser.add_argument('--edge-review', action='store_true',
+                        help='separate ±7 MHz digital-bin diagnostics for an already sealed primary scan')
     args = parser.parse_args()
-    report = scan(args.trial.resolve(strict=True), args.workers)
+    report = scan(args.trial.resolve(strict=True), args.workers, edge_review=args.edge_review)
     print(json.dumps(report, indent=2, allow_nan=False))
 
 

@@ -34,8 +34,7 @@ def frame(sync, slot, body, crc):
     return np.array(h,dtype=np.uint8)
 
 
-def waveform(sync, data, offset, block):
-    tone = 3.042
+def waveform(sync, data, offset, block, tone=3.042):
     train = np.r_[f.prefix(sync), data.astype(float)*2-1]
     time = np.linspace(-2,2,33)
     pulse = np.exp(-0.5*np.pi**2*time*time/np.log(2))
@@ -96,6 +95,18 @@ class Frame(unittest.TestCase):
         with self.assertRaises(ValueError):
             f.scan_channel(iq,2452,self.sync,self.crc)
 
+    def test_outer_bins_are_explicit_and_have_no_unique_rf_inverse(self):
+        data = frame(self.sync,72,self.data,self.crc['installed'])
+        for carrier,bin_mhz in ((7.02,2448),(-6.98,2434),(9.02,2434)):
+            iq = waveform(self.sync,data,100,1024,tone=carrier)
+            with self.assertRaises(ValueError):
+                f.scan_channel(iq,bin_mhz,self.sync,self.crc)
+            row, = f.scan_channel(iq,bin_mhz,self.sync,self.crc,edge_review=True)
+            self.assertEqual((row['status'],row['edge'],row['seed']),('crc24',True,72))
+            self.assertEqual(row['opaque_sha256'],hashlib.sha256(self.data).hexdigest())
+        with self.assertRaises(ValueError):
+            f.scan_channel(iq,2446,self.sync,self.crc,edge_review=True)
+
     def test_dual_dedup_requires_scan_fields_and_data(self):
         a = dict(start=8,channel=1,centre_mhz=2444,seed=80,status='crc24',crc24={'installed':True},
                  header28=15,length=1,opaque_sha256='a')
@@ -148,3 +159,39 @@ class Events(unittest.TestCase):
             f.predict(dict(event_track=dict(first=0,codes='1'),events=2))
         with self.assertRaises(ValueError):
             f.first_pd(dict(complete=False),self.table)
+
+    def test_alias_review_cannot_use_controls_to_change_the_primary_assignment(self):
+        for event in self.table:
+            event['descriptor'] = {'kind':'fixture'}
+        primary = [dict(p,status='crc24',length=324,cfo_khz=0,views=[1]) for p in self.rows]
+        added = dict(primary[0],start=488000,seed=112,status='empty_control',length=0,centre_mhz=2434)
+        self.table.append(dict(event=3,seed=112,t_rf=48,g_rf={'stay':48,'follow':14},descriptor={}))
+        extra = [added,dict(added,start=added['start']+25904)]
+        result = f.alias_review(primary,extra,self.table)
+        self.assertEqual(result['grid_models']['headers_exact']['125'],[])
+        self.assertEqual(result['grid_models']['headers_modulo']['125'],['stay'])
+        self.assertEqual([p['us'] for p in result['pairs']],[1625,1619])
+        self.assertFalse(result['unique_physical_centres'])
+        self.assertEqual((result['slots'][-1]['bin_mhz'],result['slots'][-1]['model_mhz']),(2434,2450))
+        self.assertEqual(f.alias_review(primary,[dict(added,seed=64)],self.table)['slots'],[])
+        # An extra centre 16 MHz from the primary makes the identity ambiguous.
+        for event in self.table:
+            event['g_rf']['alias']=event['g_rf']['stay']-16
+        self.assertEqual(f.alias_review(primary,extra,self.table)['slots'],[])
+
+    def test_earliest_descriptors_and_retirement_coverage_are_distinct(self):
+        for event in self.table:
+            event['descriptor'] = {'kind':'fixture'}
+        fit = f.align(self.rows,self.table)
+        self.table[0]['t_rf']=46
+        self.table[1]['t_rf']=58
+        c=f.coverage(self.table,[dict(ticket=1,programmed=0,returned=1)],fit)
+        self.assertEqual([e['region'] for e in c['by_event']],['edge','outside','primary'])
+        self.assertEqual(c['first_pd'][0]['retirement']['predicted_t_mhz'],2460)
+        self.assertIsNone(c['first_pd'][0]['program']['primary_t_crc_scan'])
+        self.assertEqual(c['by_event'][2]['primary_t_crc_scan'],self.rows[-1]['start'])
+        with self.assertRaises(ValueError):
+            f.coverage(self.table,[],fit*2)
+        self.table[2]['t_rf']=46
+        with self.assertRaises(ValueError):
+            f.coverage(self.table,[],fit)

@@ -10400,3 +10400,11 @@ coupler_ft1.py 只读分析已封存的方格 HANDOFF G 和 309 TX_PD T 单次�
 只合并同扫描、同信道、同有效头和同数据摘要的双路 CRC24 有效记录。不同信道图
 模型和角色分配用同一 ADC 上的相对时差检验。无解或多解保留全部结果。
 事件候选不能代替具体 PD、MIC、正式回调、校准时钟或实际接收窗证据。
+
+可选 --edge-review 仅读同一窗口的封存 IQ、ft1-review.json 和 SHA256SUMS。
+在 ±7 MHz 数字频率另外跑一次完全相同的同步和 CRC。2434/2448 是数字中心，
+不能排除 16 MHz 的整数倍折叠或通带衰减。仅当原数据解、合并数据解和合并控制
+解一致时才列出条件事件。coverage 中装载和归还分别按候选信道统计，不能验证
+某个 TXPD 已经发射。补充结果写在另一个目录，禁止覆盖原 ft1-review.json。
+
+  OPENBLAS_NUM_THREADS=1 python3 -B tools/ws63_audio/coupler_ft1.py "$t" --edge-review
