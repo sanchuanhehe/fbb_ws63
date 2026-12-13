@@ -5532,3 +5532,14 @@ TX_STARTUP/TX_ORIGIN 连接 TX_PD、TX_HEAD 和 TX_WORDS。observed=0 缺测，
 `artifacts/ws63-audio/hi3372-tx-pd-309-20261213/host-tests-first-fail.log`。
 只为测试目标补回报告宏，未修改断言。Clang ASan/UBSan 1815/1815 及构建入口
 15 项通过。SDK 和硬件另验。原版失败、原厂兼容范围和标准路线不变。
+
+**冻结 TX_PD。** 固件源码 `b18ffba4e`，SDK 构建成功。见
+`artifacts/ws63-audio/hi3372-tx-pd-309-20261213/` 的 source.sha256、
+candidate.sha256、member-insns.py 和 check-linked.py。309 原厂 START 后接读回，
+该读回函数入口 48 B，无打印。方格原厂签名 bmic 仍为 79ff4ed4…bad36，
+重核组+38 到子 SED+26、组+36 到 +100、成员+48 的低九位到 +180。
+不同芯片同偏移未必同义。+176 与 +182 保留为条件计数，不判 ACK。
+计划 `hi3372-tx-pd-window-20261213/plan.json` 仅一次，G 不换固件，T 只更新
+应用区并比对读回。原版图窗口按 CONFIGURED 后 400 ms 请求两次 AP0 读，
+以实际事件和图复核。名义 3 秒源，30 秒观察，无重试，不做 RF。
+正常清退和故障隔离分列。完成整区比对后才允许执行该窗口。

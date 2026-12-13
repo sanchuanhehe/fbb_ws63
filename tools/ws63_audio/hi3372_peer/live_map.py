@@ -8,8 +8,10 @@ import re
 
 from map_replay import UART, board, require, schedule
 from observe_309 import (LIVE_MAP_TRIAL, check_live_map_plan, MAP_INGRESS_TRIAL,
-                         check_map_ingress_plan, MEMBER_RX_TRIAL, check_member_rx_plan)
+                         check_map_ingress_plan, MEMBER_RX_TRIAL, check_member_rx_plan,
+                         TX_PD_TRIAL, check_tx_pd_plan)
 from sed_channels import snapshot
+from syncword_reference import encode
 
 
 SAMPLE = re.compile(
@@ -65,6 +67,61 @@ def _sample(records):
 MEMBER_RX = re.compile(
     r' ref=([0-9a-f]{8}) counts=([0-9a-f]{20}) length=([0-9a-f]{4}) route=([0-9a-f]{2})'
     r' h=([0-9a-f]{2}) ref_end=([0-9a-f]{8}) event_end=([0-9a-f]{8})$')
+TX_PD = re.compile(
+    r' tx_counts=(?P<done_unmarked>[0-9a-f]{4})(?P<retired_other>[0-9a-f]{4})'
+    r' schedule124=(?P<schedule124>[0-9a-f]{8}) clean136=(?P<last_clean136>[0-9a-f]{8})'
+    r' member48=(?P<member48>[0-9a-f]{4}) group36_38=(?P<group36>[0-9a-f]{4})(?P<group38>[0-9a-f]{4})'
+    r' sed180_low9=(?P<sed180_low9>[0-9]{1,3}) sed26=(?P<sed26>[0-9a-f]{4})'
+    r' sed100=(?P<sed100>[0-9a-f]{4}) sync=(?P<sync_word>[0-9a-f]{8})$')
+
+
+def _pd_read(match):
+    row = {k: int(v) if k == 'sed180_low9' else int.from_bytes(bytes.fromhex(v), 'little')
+           for k, v in match.groupdict().items()}
+    require(row['sed180_low9'] < 512, 'invalid SED+180 low bits')
+    return row
+
+
+def _pd_scope(reads, blocks):
+    # bmic 3e156/160, 3e1b2/1ca and 3e1d0/1d6. Keep each comparison even
+    # if the register values are changing between the two AP0 reads.
+    config = ('member48', 'group36', 'group38', 'sed180_low9', 'sed26', 'sed100', 'sync_word')
+    checks = [dict(member48_low9=r['sed180_low9'] == r['member48'] & 511,
+                   group38=r['sed26'] == r['group38'], group36=r['sed100'] == r['group36'])
+              for r in reads]
+    a, b = reads
+    x, y = blocks
+    result = dict(reads=reads, install_checks=checks,
+                  configuration_stable=all(a[k] == b[k] for k in config),
+                  counter_delta=None, scope='G member counters and SED fields. +182 includes software '
+                  'retirement. +136 may reflect empty RX. No TXPD length, RF, ACK or frame identity.')
+    counters = ('done_unmarked', 'retired_other')
+    if (0 < x['reference'] == x['reference_end'] == y['reference'] == y['reference_end'] < 1 << 30
+            and x['event'] <= x['event_end'] <= y['event'] <= y['event_end']
+            and all(a[k] <= b[k] for k in counters) and result['configuration_stable']
+            and x['h'] == y['h'] and x['route'] == y['route']):
+        result['counter_delta'] = {k: b[k] - a[k] for k in counters}
+    return result
+
+
+def _pd_peer(reads, control, t):
+    """After transaction(), compare raw peer readbacks without equating event clocks."""
+    rows = control['open']['vendor_install']['rows']
+    phy, = rows['PHY_OBSERVE']
+    radio, = rows['RADIO_BUDGET']
+    require(all(int(r['generation']) == t['epoch'] and int(r['handle']) == t['handle']
+                and int(r['result']) == int(r['irq']) == 0 and int(r['checks']) > 0 for r in (phy, radio))
+            and int(radio['valid']) == 1 and int(radio['role']) == 1 and int(phy['mismatches']) == 0,
+            'unbound T PHY or timing readback')
+    low, high, upper0, upper1 = (int(phy[f'sync{i}']) for i in range(4))
+    require(0 <= low <= 65535 and 0 <= high <= 65535 and upper0 == upper1 == 0,
+            'unexpected T sync width')
+    sync, model = low | high << 16, encode(int(t['pid'], 16), 0)
+    ticks = int(radio['sed100'])
+    return dict(t_sync_word=sync, pid_model=model, t_sed100=ticks,
+                sync_matches_t=[r['sync_word'] == sync for r in reads],
+                sed100_matches_t=[r['sed100'] == ticks for r in reads],
+                t_matches_model=sync == model)
 
 
 def _member_read(match, event):
@@ -104,12 +161,18 @@ def _member_scope(rows):
     return dict(result, reason='no processed descriptor evidence')
 
 
-def ap0_fields(trace, *, member_rx=False):
+def ap0_fields(trace, *, member_rx=False, tx_pd=False):
     """Keep both reads. Map stability cannot substitute for counter stability."""
     rows = _records(trace)
-    suffixes = []
+    require(not tx_pd or member_rx, 'TX timing requires member RX')
+    suffixes, pd = [], []
     if member_rx:
         for i in (2, 3):
+            if tx_pd:
+                match = TX_PD.search(rows[i]) if i < len(rows) else None
+                require(match, 'missing G TX timing fields')
+                pd.append(_pd_read(match))
+                rows[i] = rows[i][:match.start()]
             match = MEMBER_RX.search(rows[i]) if i < len(rows) else None
             require(match, 'missing member RX bracket')
             suffixes.append(match)
@@ -127,6 +190,9 @@ def ap0_fields(trace, *, member_rx=False):
         result['member_rx'] = _member_scope(blocks)
         result['whole_read_equal'] &= (blocks[0] == blocks[1] and a['event'] == blocks[0]['event_end']
                                        and blocks[0]['reference'] == blocks[0]['reference_end'])
+        if tx_pd:
+            result['tx_pd'] = _pd_scope(pd, blocks)
+            result['whole_read_equal'] &= pd[0] == pd[1]
     return result
 
 
@@ -304,8 +370,11 @@ def review(trial):
     try:
         plan = (trial/'plan.json').read_bytes()
         ingress = trial.name != LIVE_MAP_TRIAL
-        member_rx = trial.name == MEMBER_RX_TRIAL
-        if member_rx:
+        tx_pd = trial.name == TX_PD_TRIAL
+        member_rx = trial.name == MEMBER_RX_TRIAL or tx_pd
+        if tx_pd:
+            check_tx_pd_plan(json.loads(plan))
+        elif member_rx:
             check_member_rx_plan(json.loads(plan))
         elif ingress:
             require(trial.name == MAP_INGRESS_TRIAL, 'wrong diagnostic window')
@@ -321,10 +390,15 @@ def review(trial):
                 receipt['plan_sha256'] == report['plan_sha256'] and receipt['boot_exit'] == 0 and
                 receipt['live_map_trigger']['status'] == 'issued', 'unbound G trace or missing trigger')
         if ingress:
+            if tx_pd:
+                require(type(receipt.get('vendor_tx_pd_version')) is int and receipt['vendor_tx_pd_version'] == 1
+                        and receipt.get('live_map_delay_ms') == 400, 'missing G TX timing scope')
+            else:
+                require('vendor_tx_pd_version' not in receipt, 'unexpected G TX timing scope')
             if member_rx:
                 require(receipt.get('member_rx_version') == 1 and receipt.get('live_map_ap0_only') is True,
                         'missing member RX scope')
-            report['ap0'] = ap0_fields(trace, member_rx=member_rx)
+            report['ap0'] = ap0_fields(trace, member_rx=member_rx, tx_pd=tx_pd)
             require(report['ap0']['map_bytes_equal'], 'maps changed during AP0 reads')
             report['g'] = report['ap0']['reads'][0]
         else:
@@ -343,11 +417,15 @@ def review(trial):
         report['errors']['t'] = str(exc)
     if not report['errors']:
         try:
-            report['identity'] = transaction(review_control(trial), report['t'])
+            control = review_control(trial)
+            report['identity'] = transaction(control, report['t'])
             report['comparison'] = compare(report['g'], report['t'])
             if ingress:
                 report['ap0']['comparisons'] = [compare(s, report['t']) for s in report['ap0']['reads']]
                 report['ap0']['map_fields_bound'] = True
+                if tx_pd:
+                    pd = report['ap0']['tx_pd']
+                    pd['peer'] = _pd_peer(pd['reads'], control, report['t'])
                 if not report['ap0']['whole_read_equal']:
                     report['comparison'].update(selected='insufficient', discriminated=False,
                                                 reason='non-atomic AP0 reads')

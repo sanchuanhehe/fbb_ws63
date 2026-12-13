@@ -1760,3 +1760,30 @@ python3 -B "$p/media_evidence.py" "$t"
 指定对端。两次采集均保留原始统计和首尾参考。计数倒退、窗口切换、非空计数或
 长度变化时，保留 inconclusive。长度查询非零不保证分派成功。整事件不稳定时，
 原有图判据继续失败，字段证据分列。所有结果都不能替代正式应用回调。
+
+#### TX_PD diagnostic window (FangGe G, 23121309 T)
+
+Build the dedicated follower with the RX_BASE profile plus `--vendor-tx-pd`.
+The frozen command is in `hi3372-tx-pd-309-20261213/build.sh` under
+`artifacts/ws63-audio`. Python 3, OpenOCD, the exact HANDOFF G and verified
+MAP_INGRESS T preimage are required. Keep the MEMBER_RX retirement receipts.
+The installer writes only the 309 application. AP1 verifies the whole padded
+image on the running CPU. The two observers use their existing PMU / nRESET
+entry points once. Mode 4 reads two sets of 48 AP0 words and two code witnesses
+without halting the radio or following a descriptor. Trigger at the T online
+configuration record plus 400 ms. Changed events invalidate atomic binding.
+
+Read-only offline replay from the checkout uses the retained plan, UART,
+identity receipts and AP0 log. It does not boot or flash either board.
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+t=artifacts/ws63-audio/hi3372-tx-pd-window-20261213
+python3 -B tools/ws63_audio/hi3372_peer/live_map.py "$t"
+python3 -B tools/ws63_audio/hi3372_peer/media_evidence.py "$t"
+python3 -B -m unittest test_live_map test_observe_309 test_observe_3372 test_coupler_rf test_media_evidence test_map_replay
+```
+
+Preserve nonzero exits and the partial field results in JSON. Neither the PD
+head nor counts at G identify an RF packet. No receiver login or IQ sampling
+is part of this one diagnostic run.

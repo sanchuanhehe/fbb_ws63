@@ -1,4 +1,6 @@
 """No devices or trial files. Synthetic capture, controller and timeline records."""
+from pathlib import Path
+import subprocess
 import unittest
 
 import live_map as lm
@@ -44,6 +46,89 @@ def control():
 
 
 class LiveMap(unittest.TestCase):
+    @staticmethod
+    def pd_trace():
+        # Real mode-4 Tcl with the existing in-memory AP0 fixture. Upper/lower
+        # lane canaries catch accidental 32-bit or misaligned field decoding.
+        fixture = """
+            source test_live_map_probe.tcl
+            set code 0x0c451503
+            rename hi3372_read_word fixture_word
+            set addresses {}
+            proc hi3372_read_word {ap a} {
+                lappend ::addresses $a
+                return [fixture_word $ap $a]
+            }
+            foreach {addr word} {
+                0x1a930 0xaaaa0011 0x1a934 0x00045555 0x1a8fc 0x1234 0x1a908 0x122e
+                0x1a8b0 0xdead020d 0x1b024 0x000d001a 0x598139f4 0xfffffe0d
+                0x59813958 0x000dffff 0x598139a4 0xaaaa001a
+                0x59813944 0x5678bbbb 0x59813948 0xaaaa1234
+            } {set mem([expr {$addr+0}]) $word}
+            puts "LIVE_MAP_BEGIN"
+            foreach line [live_map_probe $retired 1 1 1] {puts $line}
+            puts "LIVE_MAP_END elapsed_ms=81 restored=1"
+            verify {[llength $addresses] == 98}
+            foreach base {18 66} {
+                set expected {0xa601a930 0xa601a934 0xa601a8fc 0xa601a908 0xa601a8b0
+                              0xa601b024 0x598139f4 0x59813958 0x598139a4 0x59813944 0x59813948}
+                foreach addr $expected {verify {[lindex $addresses $base] == $addr}; incr base}
+            }
+            verify {[catch {live_map_probe $retired 0 1 1}]}
+            verify {[catch {live_map_probe $retired 1 0 1}]}
+            check_restored $n
+        """
+        proc = subprocess.run(['tclsh'], cwd=Path(__file__).parent,
+                              input=fixture.encode(), capture_output=True, check=True)
+        if proc.stderr:
+            raise AssertionError(proc.stderr)
+        return proc.stdout.split(b'LIVE_MAP_FIXTURE_OK\n')[-1]
+
+    def test_tx_pd_roundtrip_and_scope(self):
+        data = self.pd_trace()
+        def fields(raw):
+            return lm.ap0_fields(raw, member_rx=True, tx_pd=True)
+        result = fields(data)
+        pd = result['tx_pd']
+        self.assertTrue(result['whole_read_equal'])
+        self.assertTrue(all(all(c.values()) for c in pd['install_checks']))
+        self.assertEqual(pd['reads'], [dict(done_unmarked=17, retired_other=4,
+            schedule124=0x1234, last_clean136=0x122e, member48=0x20d, group36=26, group38=13,
+            sed180_low9=13, sed26=13, sed100=26, sync_word=0x12345678)] * 2)
+        moving = data.replace(b'tx_counts=1100', b'tx_counts=1000', 1)
+        self.assertFalse(fields(moving)['whole_read_equal'])
+        self.assertEqual(fields(moving)['tx_pd']['counter_delta'], dict(done_unmarked=1, retired_other=0))
+        for bad in (b'tx_counts=1200', b'tx_counts=ffff'):
+            self.assertIsNone(fields(data.replace(b'tx_counts=1100', bad, 1))['tx_pd']['counter_delta'])
+        self.assertIsNone(fields(data.replace(b'ref_end=34', b'ref_end=56', 1))['tx_pd']['counter_delta'])
+        changed = fields(data.replace(b'sed180_low9=13', b'sed180_low9=14', 1))['tx_pd']
+        self.assertFalse(changed['configuration_stable'])
+        self.assertIsNone(changed['counter_delta'])
+        self.assertFalse(changed['install_checks'][0]['member48_low9'])
+        for invalid in (data.replace(b'sed180_low9=13', b'sed180_low9=512', 1),
+                        data.replace(b' sync=78563412', b'', 1)):
+            with self.assertRaises(ValueError):
+                fields(invalid)
+        for kwargs in (dict(member_rx=True), dict(tx_pd=True)):
+            with self.assertRaises(ValueError):
+                lm.ap0_fields(data, **kwargs)
+
+    def test_tx_pd_peer_binding(self):
+        c = control()
+        rows = c['open']['vendor_install']['rows']
+        shared = dict(generation='44', handle='1', checks='3', irq='0', result='0')
+        rows['PHY_OBSERVE'] = [dict(shared, mismatches='0', sync0='22136', sync1='4660', sync2='0', sync3='0')]
+        rows['RADIO_BUDGET'] = [dict(shared, valid='1', role='1', sed100='26')]
+        reads = [dict(sync_word=0x12345678, sed100=26), dict(sync_word=123, sed100=12)]
+        result = lm._pd_peer(reads, c, follower())
+        self.assertEqual(result['sync_matches_t'], [True, False])
+        self.assertEqual(result['sed100_matches_t'], [True, False])
+        for name in ('PHY_OBSERVE', 'RADIO_BUDGET'):
+            rows[name][0]['generation'] = '9'
+            with self.assertRaises(ValueError):
+                lm._pd_peer(reads, c, follower())
+            rows[name][0]['generation'] = '44'
+
     def test_member_rx_scope_and_partial_updates(self):
         prefix = trace(via='AP0', pc='none').splitlines()
         suffix = (b' ref=34120000 counts=00000200030004000500 length=0000 route=00 h=00'

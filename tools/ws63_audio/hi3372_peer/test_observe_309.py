@@ -62,7 +62,8 @@ class SedReadback(unittest.TestCase):
         for line in script:
             if line.startswith(("echo SED_AP1=", "echo HANDOFF_AP1=", "echo RX_STAMP_AP1=",
                                 "echo SED_STAMP_AP1=", "echo CHILD_MAP_AP1=", "echo RX_BASE_AP1=",
-                                "echo LIVE_MAP_AP1=", "echo MAP_INGRESS_AP1=", "echo MEMBER_RX_AP1=")):
+                                "echo LIVE_MAP_AP1=", "echo MAP_INGRESS_AP1=", "echo MEMBER_RX_AP1=",
+                                "echo TX_PD_AP1=")):
                 stdout.write((line[5:] + "\n").encode())
         stdout.write(b"CODE_END=running\n")
         return observer.subprocess.CompletedProcess(command, 0)
@@ -347,23 +348,33 @@ class SedReadback(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observer.verified_announcer(self.trial)
 
-    def test_member_rx_reuses_sealed_map_ingress_and_requires_own_whole_read(self):
+    def setup_member_rx(self):
         fixtures, prior, _, _, _, pre, elf = self.setup_map_ingress()
-        with fixtures:
-            self.install_map_fixture()
-            identity = self.readback()
-            self.proc.reset_mock()
-            origin = self.trial
-            installed = origin / "flash309/metadata.json"
-            result = self.output / "result.json"
-            self.trial = origin.with_name(observer.MEMBER_RX_TRIAL)
-            self.trial.mkdir()
-            self.output = self.trial / "readback309"
-            self.plan = self.trial / "plan.json"
-            plan = dict(prior, ws63_trial=self.trial.name, ws63_deployment=self.trial.name,
-                        prior_window=origin.name, original_309_deployment=origin.name, ws63_reused=True,
-                        restore_309=observer.MAP_INGRESS_READBACK, member_rx_version=1)
+        fixtures.start()
+        self.addCleanup(fixtures.stop)
+        self.install_map_fixture()
+        identity = self.readback()
+        self.proc.reset_mock()
+        origin = self.trial
+        installed = origin / "flash309/metadata.json"
+        result = self.output / "result.json"
+        self.trial = origin.with_name(observer.MEMBER_RX_TRIAL)
+        self.trial.mkdir()
+        self.output = self.trial / "readback309"
+        self.plan = self.trial / "plan.json"
+        plan = dict(prior, ws63_trial=self.trial.name, ws63_deployment=self.trial.name,
+                    prior_window=origin.name, original_309_deployment=origin.name, ws63_reused=True,
+                    restore_309=observer.MAP_INGRESS_READBACK, member_rx_version=1)
+        self.plan.write_text(json.dumps(plan))
+        seal = patch.multiple(observer, MAP_INGRESS_FLASH=hashlib.sha256(installed.read_bytes()).hexdigest(),
+                              MAP_INGRESS_AP1_RECEIPT=hashlib.sha256(result.read_bytes()).hexdigest())
+        return seal, plan, prior, identity, origin, installed, result, pre, elf
+
+    def test_member_rx_reuses_sealed_map_ingress_and_requires_own_whole_read(self):
+        seal, plan, prior, identity, origin, installed, result, pre, elf = self.setup_member_rx()
+        with seal:
             for bad in (dict(ws63_reused=False), dict(original_309_deployment=observer.LIVE_MAP_TRIAL),
+                        dict(vendor_tx_pd_version=1), dict(live_map_delay_ms=400),
                         dict(member_rx_version=True), dict(member_rx_version=2), dict(vendor_map_ingress_version=0),
                         dict(live_map_ap0_only=False), dict(live_map_delay_ms=849), dict(media_txpd_trace=True),
                         dict(txpd_pc=0x3c4fa), dict(sed_map_trace_version=3), dict(hits=1), dict(retry=1),
@@ -374,9 +385,7 @@ class SedReadback(unittest.TestCase):
                     observer.check_member_rx_plan(plan | bad)
             with self.assertRaises(ValueError):
                 observer.check_member_rx_plan({k:v for k,v in plan.items() if k != "member_rx_version"})
-            self.plan.write_text(json.dumps(plan))
-            with patch.multiple(observer, MAP_INGRESS_FLASH=hashlib.sha256(installed.read_bytes()).hexdigest(),
-                                MAP_INGRESS_AP1_RECEIPT=hashlib.sha256(result.read_bytes()).hexdigest()):
+            with self.subTest(stage="bound readback"):
                 with self.assertRaisesRegex(ValueError, "live parent boundary"):
                     observer.capture(self.trial, self.trial / "observe")
                 (self.trial / "flash309").mkdir()
@@ -405,6 +414,93 @@ class SedReadback(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     observer.verified_announcer(self.trial)
                 self.proc.assert_called_once()
+
+    def test_tx_pd_needs_retired_member_rx_fresh_preimage_and_new_full_read(self):
+        def digest(data):
+            return hashlib.sha256(data).hexdigest()
+
+        seal, prior, *_, elf = self.setup_member_rx()
+        seal.start()
+        self.addCleanup(seal.stop)
+        self.readback()
+        self.proc.reset_mock()
+        observed = self.trial / "observe"
+        observed.mkdir()
+        uart = observed / "23121309.uart.bin"
+        lines = (b"[AUDIOCTRL] CONNECTION id=0 state=1 reason=0\n"
+                 b"[AUDIOCTRL] CONNECTION id=0 state=2 reason=17\n"
+                 b"[AUDIOCTRL] SERVICE_CHANNEL_FAULT_RETIRED generation=1 epoch=1 native_retired=1 "
+                 b"native=0 tx=0 rx=0 associated=0 queued=0 inflight=0 rx_used=0 txpd=0 buffers=0 "
+                 b"tx_queued=0 tx_inflight=0 tx_done=0 parent_alive=0\n"
+                 b"[AUDIOPCM] TX_LEDGER generation=1 valid=1 submitted=99 programmed=99 returned=99 "
+                 b"collected=99 free=2 queued=0 inflight=0 done=0\n")
+        retired = observed / "label-status-parent-retired.json"
+        retired.write_text(json.dumps({"uart_offset": lines.index(b"\n") + 1}))
+        result = observed / "result.json"
+
+        def observe(raw):
+            uart.write_bytes(raw)
+            result.write_text(json.dumps(dict(serial=observer.SERIAL, boot_count=1, uart_sha256=digest(raw),
+                reset_boundary={"offset": 0}, readback_sha256=observer.MAP_INGRESS_READBACK)))
+            return digest(result.read_bytes())
+
+        previous = self.output
+        self.trial = self.trial.with_name(observer.TX_PD_TRIAL)
+        self.output = self.trial / "readback309"
+        self.plan = self.trial / "plan.json"
+        pre = self.trial / "preimage309"
+        pre.mkdir(parents=True)
+        (pre / "application.bin").write_bytes(self.xip)
+        observer.ap1_read_command(observer.SERIAL, {"application": (0x230000, len(self.xip))}, pre)
+        (pre / "openocd.log").write_text("CODE_BEGIN=running\nCODE_END=running\n")
+        (pre / "result.json").write_text(json.dumps(dict(serial=observer.SERIAL, original_match=True,
+            cpu_running_before_and_after=True, scope=prior["ws63_flash_range"], sha256_read=digest(self.xip))))
+        self.image = b"T" * (len(self.xip) - 512)
+        self.xip = self.image.ljust(len(self.xip), b"\xff")
+        elf.write_bytes(b"TX_PD ELF")
+        (observer.ROOT / "ws63-audio-sign.bin").write_bytes(self.image)
+        (observer.ROOT / "ws63-audio-app.fwpkg").write_bytes(b"TX_PD package")
+        pair = (digest(self.image), digest(b"TX_PD package"))
+        self.meta.update(image_sha256=pair[0], package_sha256=pair[1])
+        plan = dict(prior, ws63_trial=self.trial.name, ws63_deployment=self.trial.name, ws63_reused=False,
+                    prior_window=observer.MEMBER_RX_TRIAL, ws63_source_revision=observer.TX_PD_REVISION,
+                    ws63_elf=digest(elf.read_bytes()), ws63_signed=pair[0], ws63_package=pair[1],
+                    readback_309_expected=digest(self.xip), vendor_tx_pd_version=1, live_map_delay_ms=400)
+        del plan["original_309_deployment"]
+        self.plan.write_text(json.dumps(plan))
+        with patch.multiple(observer, TX_PD_ELF=plan["ws63_elf"], TX_PD_READBACK=digest(self.xip),
+                            FANGGE_VENDOR_MEDIA_TX_PD_PAIR=pair, TX_PD_PREIMAGE=prior["restore_309"],
+                            MEMBER_RX_AP1_RECEIPT=digest((previous / "result.json").read_bytes()),
+                            MEMBER_RX_309_RECEIPT=observe(lines)):
+            self.assertEqual(observer.check_tx_pd_preimage(self.trial), digest(self.plan.read_bytes()))
+            for bad in (dict(original_309_deployment=observer.MAP_INGRESS_TRIAL), dict(ws63_reused=True),
+                        dict(prior_window=observer.MAP_INGRESS_TRIAL), dict(prior_fangge_phase=7),
+                        dict(live_map_delay_ms=850), dict(live_map_ap0_only=False), dict(vendor_tx_pd_version=True),
+                        dict(member_rx_version=None), dict(vendor_map_ingress_version=0), dict(txpd_pc=0x3c4fa),
+                        dict(ws63_elf=prior["ws63_elf"]), dict(ws63_package=prior["ws63_package"]),
+                        dict(ws63_signed=prior["ws63_signed"]), dict(readback_309_expected=prior["restore_309"]),
+                        dict(restore_309=observer.RX_BASE_READBACK), dict(retry=1)):
+                with self.subTest(change=bad), self.assertRaises(ValueError):
+                    observer.check_tx_pd_plan(plan | bad)
+            for good, bad in ((b"free=2", b"free=1"), (b"txpd=0", b"txpd=1"), (b"returned=99", b"returned=98")):
+                with patch.object(observer, "MEMBER_RX_309_RECEIPT", observe(lines.replace(good, bad))):
+                    with self.subTest(not_retired=bad), self.assertRaisesRegex(ValueError, "retirement"):
+                        observer.check_tx_pd_preimage(self.trial)
+            observe(lines)
+            self.install_map_fixture()
+            for path in (uart, result, previous/"result.json", previous/"application.bin", pre/"application.bin", elf):
+                data = path.read_bytes()
+                path.write_bytes(data + b"\n")
+                with self.subTest(damaged=path), self.assertRaises(ValueError):
+                    self.readback()
+                path.write_bytes(data)
+            self.proc.assert_not_called()
+            self.assertEqual(self.readback()["readback_sha256"], digest(self.xip))
+            self.assertIn("echo TX_PD_AP1=", (self.output/"readback.cfg").read_text())
+            (self.output/"result.json").write_bytes((previous/"result.json").read_bytes())
+            with self.assertRaises(ValueError):
+                observer.verified_announcer(self.trial)
+            self.proc.assert_called_once()
 
     def check_stamp_reuse(self, origin, window, validate_prior, validate, tag, options, invalid):
         fixtures, stamp, pre, _, _ = self.setup_rx_stamp(window=origin)

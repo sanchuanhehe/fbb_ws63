@@ -13,17 +13,25 @@ import periodic_native_snapshot as snapshots
 
 
 class CouplerScope(unittest.TestCase):
-    def test_map_ingress_requires_its_own_package_and_one_more_sector(self):
-        pair = c.FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR
+    def check_distinct_media_pair(self, pair, feature):
         self.assertIn(pair, c.FANGGE_VENDOR_MEDIA_PAIRS)
-        self.assertIn("MAP_INGRESS", c.peer_announcer_identity(*pair))
-        self.assertEqual(c.peer_announcer_interval(1651904), (0x230000,0x3c4000))
-        self.assertEqual(c.peer_announcer_interval(1650496), (0x230000,0x3c3000))
+        self.assertIn(feature, c.peer_announcer_identity(*pair))
+        for sha in pair:
+            self.assertRegex(sha, r"^[0-9a-f]{64}$")
         for image, package in c.FANGGE_VENDOR_MEDIA_PAIRS:
-            if (image,package) != pair:
-                for mixed in ((image,pair[1]),(pair[0],package)):
+            if (image, package) != pair:
+                for mixed in ((image, pair[1]), (pair[0], package)):
                     with self.subTest(mixed=mixed), self.assertRaises(ValueError):
                         c.peer_announcer_identity(*mixed)
+
+    def test_tx_pd_cannot_reuse_any_other_media_image_or_package(self):
+        self.check_distinct_media_pair(c.FANGGE_VENDOR_MEDIA_TX_PD_PAIR, "TX_PD")
+        self.assertEqual(c.peer_announcer_interval(1653184), (0x230000, 0x3c4000))
+
+    def test_map_ingress_requires_its_own_package_and_one_more_sector(self):
+        self.check_distinct_media_pair(c.FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, "MAP_INGRESS")
+        self.assertEqual(c.peer_announcer_interval(1651904), (0x230000,0x3c4000))
+        self.assertEqual(c.peer_announcer_interval(1650496), (0x230000,0x3c3000))
 
     def test_media_window_does_not_measure_the_pcm_source(self):
         for pair in c.FANGGE_VENDOR_MEDIA_PAIRS:

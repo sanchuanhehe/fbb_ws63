@@ -13,10 +13,11 @@ from control_campaign import held_reset_boundary, reset_command
 from coupler_rf import (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QUERY_START_PAIR,
                         FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR,
                         FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR,
-                        FANGGE_VENDOR_MEDIA_PAIRS, peer_announcer_identity,
+                        FANGGE_VENDOR_MEDIA_TX_PD_PAIR, FANGGE_VENDOR_MEDIA_PAIRS, peer_announcer_identity,
                         peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
 from runtime_image import ap1_read_command
+from secure_pcm_evidence import _row
 
 SERIAL = "23121309"
 WAKE_DEPLOYMENT = "hi3372-b2-wake-window-20261213"
@@ -48,6 +49,14 @@ MAP_INGRESS_SECTOR = "6f4e03d6cf45882432d8a0611b8561dcb88ce8ba85d92c95b6ad18e22d
 MAP_INGRESS_FLASH = "fc1a7818cfb870d6b7c5f7e0d6b3efbc9d52e1ebc0c8196c904aa465093ba3db"
 MAP_INGRESS_AP1_RECEIPT = "f9391ea8a25de7241ba47e375513dd14f95b27b6e34f093d2b4a51c006f8463b"
 MEMBER_RX_TRIAL = "hi3372-member-rx-window-20261213"
+MEMBER_RX_AP1_RECEIPT = "cf18a1c23bd0a090266de8c2e586524a991391294cb5bf561c02886d908718ba"
+MEMBER_RX_309_RECEIPT = "9ddea3390dd8c6a0786b62322ab156f6fdbe54ac77215d1f78821943bf9456f1"
+TX_PD_TRIAL = "hi3372-tx-pd-window-20261213"
+TX_PD_PREIMAGE = MAP_INGRESS_READBACK
+TX_PD_READBACK = "afeef8b3400475e0e28b3bc5652db5ca2abd273594a5034bcc7c52f4dfe1712a"
+TX_PD_ELF = "46562e9f46736fc2b89ddde5fc0f58baeee7e38053cd4dae43fad2bb08052888"
+TX_PD_REVISION = "b18ffba4ed3c6b296dc39fe1ebbd57b7e7430d0b"
+TX_PD_END = 0x3c4000
 ANNOUNCE = b"[ACore] sle start announce in, adv_id:1"
 BOOT = b"[AUDIOCTRL] BOOT ws63-audio-control-node-2 "
 HS = ROOT.parent / "hs-openocd/output/openocd-linux-x64"
@@ -85,6 +94,8 @@ def _reuse(trial):
 
 
 def _readback_binding(trial):
+    if trial.name == TX_PD_TRIAL:
+        return trial.name, TX_PD_READBACK, "TX_PD_AP1"
     if trial.name == MAP_INGRESS_TRIAL:
         return trial.name, MAP_INGRESS_READBACK, "MAP_INGRESS_AP1"
     if trial.name == RX_BASE_TRIAL:
@@ -131,11 +142,17 @@ def check_member_rx_plan(plan):
     _check_stamp_plan(plan, MEMBER_RX_TRIAL)
 
 
+def check_tx_pd_plan(plan):
+    """One T descriptor observation with the original G AP0 member sample moved earlier."""
+    _check_stamp_plan(plan, TX_PD_TRIAL)
+
+
 def _stamp_builds():
     return {RX_STAMP_TRIAL: (FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, check_stamp_plan),
             CHILD_MAP_TRIAL: (FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, check_child_map_plan),
             RX_BASE_TRIAL: (FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, check_rx_base_plan),
-            MAP_INGRESS_TRIAL: (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, check_map_ingress_plan)}
+            MAP_INGRESS_TRIAL: (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, check_map_ingress_plan),
+            TX_PD_TRIAL: (FANGGE_VENDOR_MEDIA_TX_PD_PAIR, check_tx_pd_plan)}
 
 
 def _check_stamp_plan(plan, window):
@@ -149,9 +166,11 @@ def _check_stamp_plan(plan, window):
                     readback_309_expected=RX_STAMP_READBACK, ws63_flash_range=[0x230000, 0x3c3000],
                     role_order="FangGe G / WS63 23121309 T", capture_seconds=30, rf_samples=0,
                     rounds=1, retry=0, bcpu_status_window=False, media_txpd_trace=False)
-    if window != MEMBER_RX_TRIAL and "member_rx_version" in plan:
-        raise ValueError("member RX requires its own read-only window")
-    if build == MAP_INGRESS_TRIAL:
+    if window != TX_PD_TRIAL and "vendor_tx_pd_version" in plan:
+        raise ValueError("TX_PD requires its own follower installation")
+    if window not in (MEMBER_RX_TRIAL, TX_PD_TRIAL) and "member_rx_version" in plan:
+        raise ValueError("unexpected member RX observation")
+    if build in (MAP_INGRESS_TRIAL, TX_PD_TRIAL):
         expected.update(prior_window=LIVE_MAP_TRIAL, vendor_child_map_version=1, vendor_rx_base_version=1,
                         restore_309=MAP_INGRESS_PREIMAGE, readback_309_expected=MAP_INGRESS_READBACK,
                         ws63_flash_range=[0x230000, 0x3c4000], ws63_source_revision=MAP_INGRESS_REVISION,
@@ -162,6 +181,11 @@ def _check_stamp_plan(plan, window):
                             member_rx_version=1)
         elif "original_309_deployment" in plan:
             raise ValueError("map ingress requires a new follower installation")
+        if window == TX_PD_TRIAL:
+            expected.update(prior_window=MEMBER_RX_TRIAL, restore_309=TX_PD_PREIMAGE,
+                            readback_309_expected=TX_PD_READBACK, ws63_flash_range=[0x230000, TX_PD_END],
+                            ws63_source_revision=TX_PD_REVISION, ws63_elf=TX_PD_ELF,
+                            member_rx_version=1, vendor_tx_pd_version=1)
     elif "vendor_map_ingress_version" in plan or "live_map_ap0_only" in plan:
         raise ValueError("map ingress requires its own follower and AP0-only window")
     elif build == RX_BASE_TRIAL:
@@ -177,9 +201,9 @@ def _check_stamp_plan(plan, window):
     if window == LIVE_MAP_TRIAL:
         expected.update(ws63_reused=True, prior_window=RX_BASE_TRIAL, original_309_deployment=RX_BASE_TRIAL,
                         restore_309=RX_BASE_READBACK)
-    if window == LIVE_MAP_TRIAL or build == MAP_INGRESS_TRIAL:
+    if window == LIVE_MAP_TRIAL or build in (MAP_INGRESS_TRIAL, TX_PD_TRIAL):
         expected.update(diagnostic_only=True, performance_eligible=False,
-                        live_map_version=1, live_map_delay_ms=850, host_path_version=2,
+                        live_map_version=1, live_map_delay_ms=400 if window == TX_PD_TRIAL else 850, host_path_version=2,
                         start_methods_version=2, rx_event_track_version=1, b2_ingress_version=1)
         if any(k in plan for k in ("sed_map_trace_version", "txpd_pc", "hits")):
             raise ValueError("live map cannot use a SED stop")
@@ -205,7 +229,7 @@ def _verify_ap1_log(directory, marker=None, log_digest=None):
     events = [line for line in log.decode(errors="replace").splitlines()
               if line.startswith(("CODE_BEGIN=", "CODE_END=", "SED_AP1=", "HANDOFF_AP1=", "RX_STAMP_AP1=",
                                   "SED_STAMP_AP1=", "CHILD_MAP_AP1=", "RX_BASE_AP1=", "LIVE_MAP_AP1=",
-                                  "MAP_INGRESS_AP1=", "MEMBER_RX_AP1=", "READBACK_FAILED="))]
+                                  "MAP_INGRESS_AP1=", "MEMBER_RX_AP1=", "TX_PD_AP1=", "READBACK_FAILED="))]
     expected = ["CODE_BEGIN=running", "CODE_END=running"]
     if marker is not None:
         if log_digest != hashlib.sha256(log).hexdigest() or f"echo {marker}" not in command:
@@ -213,6 +237,8 @@ def _verify_ap1_log(directory, marker=None, log_digest=None):
         expected.insert(1, marker)
     root = ROOT / "artifacts/ws63-audio"
     size = 0x194000 if directory.parent in (root / MAP_INGRESS_TRIAL, root / MEMBER_RX_TRIAL) else 0x193000
+    if directory.parent == root / TX_PD_TRIAL:
+        size = TX_PD_END - 0x230000
     dump = f"ws63_ap1_dump {{{directory/'application.bin'}}} 0x230000 {size:#x}"
     if (events != expected or f"adapter serial {SERIAL}" not in command or "set WS63_FLASH 0" not in command
             or [line for line in command if line.startswith("ws63_ap1_dump ")] != [dump]):
@@ -224,6 +250,42 @@ def check_map_ingress_preimage(trial):
     if trial.name != MAP_INGRESS_TRIAL:
         raise ValueError("wrong map ingress trial")
     return _stamp_install(trial, FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR)
+
+
+def check_tx_pd_preimage(trial):
+    """Check the fresh T preimage against the last retired MAP_INGRESS deployment."""
+    if trial.name != TX_PD_TRIAL:
+        raise ValueError("wrong TX_PD trial")
+    return _stamp_install(trial, FANGGE_VENDOR_MEDIA_TX_PD_PAIR)
+
+
+def _member_rx_retired(pre):
+    """The prior T fault exit returned all owned resources. It was not a normal RELEASE."""
+    prior = ROOT / "artifacts/ws63-audio" / MEMBER_RX_TRIAL
+    observation = prior / "observe"
+    receipt = (observation / "result.json").read_bytes()
+    if (hashlib.sha256(receipt).hexdigest() != MEMBER_RX_309_RECEIPT
+            or hashlib.sha256((prior / "readback309/result.json").read_bytes()).hexdigest() != MEMBER_RX_AP1_RECEIPT
+            or verified_announcer(prior)["readback_sha256"] != MAP_INGRESS_READBACK
+            or pre != (prior / "readback309/application.bin").read_bytes()):
+        raise ValueError("unverified MEMBER_RX predecessor")
+    data = (observation / f"{SERIAL}.uart.bin").read_bytes()
+    saved = json.loads(receipt)
+    if (saved["serial"] != SERIAL or saved["boot_count"] != 1 or saved["readback_sha256"] != MAP_INGRESS_READBACK
+            or hashlib.sha256(data).hexdigest() != saved["uart_sha256"]):
+        raise ValueError("unbound MEMBER_RX UART")
+    marks = label_status_boundaries(data, saved["reset_boundary"]["offset"])
+    closing = json.loads((observation / "label-status-parent-retired.json").read_text())
+    fields = "native tx rx associated queued inflight rx_used txpd buffers tx_queued tx_inflight tx_done parent_alive"
+    exit_row = _row(data, "SERVICE_CHANNEL_FAULT_RETIRED", "generation epoch native_retired " + fields, "CTRL")
+    tx = _row(data, "TX_LEDGER", "generation valid submitted programmed returned collected free queued inflight done", "PCM")
+    if (marks.get("disconnected") is None or marks["disconnected"] != closing.get("uart_offset")
+            or not exit_row or not tx or any(exit_row[k] for k in fields.split())
+            or not (exit_row["generation"] == exit_row["epoch"] == exit_row["native_retired"] ==
+                    tx["generation"] == tx["valid"] == 1 and tx["free"] == 2
+                    and tx["queued"] == tx["inflight"] == tx["done"] == 0
+                    and tx["submitted"] == tx["programmed"] == tx["returned"] == tx["collected"] > 0)):
+        raise ValueError("unconfirmed MEMBER_RX T retirement")
 
 
 def _map_ingress_parts(pre):
@@ -265,6 +327,8 @@ def _stamp_install(trial, pair):
         raise ValueError("unverified prior 309 application")
     if trial.name == MAP_INGRESS_TRIAL:
         _map_ingress_parts(pre)
+    if trial.name == TX_PD_TRIAL:
+        _member_rx_retired(pre)
     return hashlib.sha256(raw).hexdigest()
 
 
@@ -304,7 +368,7 @@ def _deployment(trial):
     if trial.name in (HANDOFF_TRIAL, SED_TRIAL) and any(k in plan for k in (
             "rx_stamp_version", "vendor_rx_base_version", "vendor_child_map_version",
             "live_map_version", "live_map_delay_ms", "vendor_map_ingress_version", "live_map_ap0_only",
-            "member_rx_version")):
+            "member_rx_version", "vendor_tx_pd_version")):
         raise ValueError("unexpected follower diagnostic in legacy read-only window")
     if any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items()):
         raise ValueError("unbound read-only plan")
@@ -380,9 +444,10 @@ def readback_announcer(trial, build, output):
         raise ValueError("expected the trial's readback309 artifact directory")
     image = (build / "ws63-audio-sign.bin").read_bytes()
     package = (build / "ws63-audio-app.fwpkg").read_bytes()
-    if (trial.name in (MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL)
-            and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != MAP_INGRESS_ELF):
-        raise ValueError("wrong map ingress linked image")
+    pinned_elf = {MAP_INGRESS_TRIAL: MAP_INGRESS_ELF, MEMBER_RX_TRIAL: MAP_INGRESS_ELF,
+                  TX_PD_TRIAL: TX_PD_ELF}.get(trial.name)
+    if pinned_elf and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != pinned_elf:
+        raise ValueError("wrong pinned linked image")
     identity = peer_announcer_metadata(image, package)
     flash, plan_sha = _deployment(trial)
     if (flash.get("entry") != "ws63-audio" or flash.get("serial") != SERIAL or flash.get("coupler_rf")
@@ -437,7 +502,7 @@ def label_status_boundaries(data, offset):
 
 
 def capture(trial, output, label_status_parent_window=False):
-    if (trial.name in (MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL)
+    if (trial.name in (MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL, TX_PD_TRIAL)
             and (not label_status_parent_window or output != trial / "observe")):
         raise ValueError("map ingress requires its own live parent boundary capture")
     verified = verified_announcer(trial)
