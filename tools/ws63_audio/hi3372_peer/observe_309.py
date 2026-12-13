@@ -10,7 +10,8 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control_campaign import held_reset_boundary, reset_command
-from coupler_rf import (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_PAIRS, peer_announcer_identity,
+from coupler_rf import (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QUERY_START_PAIR,
+                        FANGGE_VENDOR_MEDIA_PAIRS, peer_announcer_identity,
                         peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
 from runtime_image import ap1_read_command
@@ -20,6 +21,10 @@ WAKE_DEPLOYMENT = "hi3372-b2-wake-window-20261213"
 SED_TRIAL = "hi3372-txpd-sed-window-20261213"
 WAKE_FLASH = "c393114f685e98859af6e8b3da0a073b5d4406f5679bec0d0e7a3ad1276eabe1"
 WAKE_XIP = "be5a2188a3a10c96f6afed77c35e3a78f0feed1a27be43d69252a7abbe6c4b6d"
+QUERY_START_TRIAL = "hi3372-query-start-window-20261213"
+QUERY_START_FLASH = "b508780d6373d1545c8235ac504404c7ae683c48dff6449029f5ee681e439b00"
+QUERY_START_READBACK = "9ec18d61b23c7910f9e91a04fd006e099c68a7cecacfb4ab43ef0ab0c62e60d7"
+HANDOFF_TRIAL = "hi3372-tx-handoff-window-20261213"
 ANNOUNCE = b"[ACore] sle start announce in, adv_id:1"
 BOOT = b"[AUDIOCTRL] BOOT ws63-audio-control-node-2 "
 HS = ROOT.parent / "hs-openocd/output/openocd-linux-x64"
@@ -38,31 +43,48 @@ def capture_policy(pair):
     return dict(source_seconds=0, window_seconds=30)
 
 
+def _reuse(trial):
+    if trial.name == SED_TRIAL:
+        return WAKE_DEPLOYMENT, WAKE_FLASH, FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, WAKE_XIP, "SED_AP1"
+    if trial.name == HANDOFF_TRIAL:
+        return (QUERY_START_TRIAL, QUERY_START_FLASH, FANGGE_VENDOR_MEDIA_QUERY_START_PAIR,
+                QUERY_START_READBACK, "HANDOFF_AP1")
+    return None
+
+
 def _deployment(trial):
-    """Only the isolated SED window pairs a prior installation with a new AP1 read."""
-    if trial.name != SED_TRIAL:
+    """A reused announcer still requires a new AP1 read bound to this plan."""
+    reuse = _reuse(trial)
+    if reuse is None:
         return json.loads((trial / "flash309/metadata.json").read_text()), None
+    origin, flash_digest, pair, image_digest, _ = reuse
     root = ROOT / "artifacts/ws63-audio"
-    if trial.resolve() != root / SED_TRIAL or (trial / "flash309").exists():
-        raise ValueError("isolated SED window requires the original WAKE installation")
+    if trial.resolve() != root / trial.name or (trial / "flash309").exists():
+        raise ValueError("read-only window requires the original installation")
     raw = (trial / "plan.json").read_bytes()
     plan = json.loads(raw)
-    expected = dict(original_309_deployment=WAKE_DEPLOYMENT, ws63_deployment=SED_TRIAL,
-                    ws63_trial=SED_TRIAL, sed_map_trace_version=3, media_txpd_trace=True,
-                    diagnostic_only=True, performance_eligible=False, rounds=1, retry=0,
-                    ws63_signed=FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR[0],
-                    ws63_package=FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR[1], readback_309_expected=WAKE_XIP)
+    expected = dict(original_309_deployment=origin, ws63_deployment=trial.name,
+                    ws63_trial=trial.name, rounds=1, retry=0, ws63_signed=pair[0],
+                    ws63_package=pair[1], readback_309_expected=image_digest)
+    if trial.name == HANDOFF_TRIAL:
+        expected.update(tx_handoff_version=1, query_start_version=1, media_txpd_trace=False,
+                        bcpu_status_window=False, ws63_reused=True, hi3372_trial=trial.name)
+        if 'sed_map_trace_version' in plan:
+            raise ValueError("handoff cannot use a SED stop")
+    else:
+        expected.update(sed_map_trace_version=3, media_txpd_trace=True,
+                        diagnostic_only=True, performance_eligible=False)
     if any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items()):
-        raise ValueError("unbound SED diagnostic plan")
-    original = root / WAKE_DEPLOYMENT
+        raise ValueError("unbound read-only plan")
+    original = root / origin
     metadata = (original / "flash309/metadata.json").read_bytes()
-    if hashlib.sha256(metadata).hexdigest() != WAKE_FLASH:
-        raise ValueError("changed WAKE installation receipt")
+    if hashlib.sha256(metadata).hexdigest() != flash_digest:
+        raise ValueError("changed installation receipt")
     flash = json.loads(metadata)
     identity = _verified_image(original, flash)
-    if ((identity["image"], identity["package_sha256"]) != FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR or
-            identity["verified_scope"] != [0x230000, 0x3c3000] or identity["readback_sha256"] != WAKE_XIP):
-        raise ValueError("unverified original WAKE image")
+    if ((identity["image"], identity["package_sha256"]) != pair or
+            identity["verified_scope"] != [0x230000, 0x3c3000] or identity["readback_sha256"] != image_digest):
+        raise ValueError("unverified original 309 image")
     return flash, hashlib.sha256(raw).hexdigest()
 
 
@@ -98,24 +120,25 @@ def verified_announcer(trial):
     flash, plan_sha = _deployment(trial)
     identity = _verified_image(trial, flash)
     if plan_sha is not None:
+        origin, _, _, image_digest, tag = _reuse(trial)
         output = trial.resolve() / "readback309"
         result = json.loads((output / "result.json").read_text())
         nonce = result.get("nonce", "")
         if (not isinstance(nonce, str) or len(nonce) != 32 or any(c not in "0123456789abcdef" for c in nonce)
-                or result.get("original_309_deployment") != WAKE_DEPLOYMENT
-                or result.get("plan_sha256") != plan_sha or identity["readback_sha256"] != WAKE_XIP):
-            raise ValueError("missing fresh WAKE readback in SED window")
-        marker = f"SED_AP1={plan_sha}-{nonce}"
+                or result.get("original_309_deployment") != origin
+                or result.get("plan_sha256") != plan_sha or identity["readback_sha256"] != image_digest):
+            raise ValueError("missing fresh 309 readback")
+        marker = f"{tag}={plan_sha}-{nonce}"
         command = (output / "readback.cfg").read_text().splitlines()
         log = (output / "openocd.log").read_bytes()
         events = [line for line in log.decode(errors="replace").splitlines()
-                  if line.startswith(("CODE_BEGIN=", "CODE_END=", "SED_AP1=", "READBACK_FAILED="))]
+                  if line.startswith(("CODE_BEGIN=", "CODE_END=", "SED_AP1=", "HANDOFF_AP1=", "READBACK_FAILED="))]
         if (result.get("log_sha256") != hashlib.sha256(log).hexdigest()
                 or events != ["CODE_BEGIN=running", marker, "CODE_END=running"]
                 or f"adapter serial {SERIAL}" not in command or "set WS63_FLASH 0" not in command
                 or f"ws63_ap1_dump {{{output/'application.bin'}}} 0x230000 0x193000" not in command
                 or f"echo {marker}" not in command):
-            raise ValueError("AP1 observation does not belong to this SED window")
+            raise ValueError("AP1 observation does not belong to this read-only window")
     return identity
 
 
@@ -135,7 +158,7 @@ def readback_announcer(trial, build, output):
     begin, end = peer_announcer_interval(len(image))
     output.mkdir(mode=0o700, exist_ok=False)
     nonce = secrets.token_hex(16) if plan_sha is not None else None
-    commands = (f"echo SED_AP1={plan_sha}-{nonce}",) if nonce else ()
+    commands = (f"echo {_reuse(trial)[4]}={plan_sha}-{nonce}",) if nonce else ()
     command = ap1_read_command(SERIAL, {"application": (begin, end - begin)}, output, read_commands=commands)
     with (output / "openocd.log").open("xb") as log:
         process = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=210)
@@ -149,7 +172,7 @@ def readback_announcer(trial, build, output):
                   cpu_running_before_and_after=(process.returncode == 0 and "READBACK_FAILED=1" not in log_lines
                                                 and "CODE_BEGIN=running" in log_lines and "CODE_END=running" in log_lines))
     if nonce:
-        result.update(original_309_deployment=WAKE_DEPLOYMENT, plan_sha256=plan_sha, nonce=nonce,
+        result.update(original_309_deployment=_reuse(trial)[0], plan_sha256=plan_sha, nonce=nonce,
                       log_sha256=hashlib.sha256((output / "openocd.log").read_bytes()).hexdigest())
     receipt(output / "result.json", result)
     return verified_announcer(trial)

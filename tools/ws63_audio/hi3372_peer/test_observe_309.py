@@ -59,13 +59,42 @@ class SedReadback(unittest.TestCase):
         stdout.write(b"CODE_BEGIN=running\n")
         (cfg.parent / "application.bin").write_bytes(self.xip)
         for line in script:
-            if line.startswith("echo SED_AP1="):
+            if line.startswith(("echo SED_AP1=", "echo HANDOFF_AP1=")):
                 stdout.write((line[5:] + "\n").encode())
         stdout.write(b"CODE_END=running\n")
         return observer.subprocess.CompletedProcess(command, 0)
 
     def readback(self):
         return observer.readback_announcer(self.trial, observer.ROOT, self.output)
+
+    def test_handoff_reuses_exact_query_image_with_own_ap1_marker(self):
+        self.trial=self.trial.with_name(observer.HANDOFF_TRIAL)
+        self.trial.mkdir()
+        self.output=self.trial/"readback309"
+        origin=self.origin.rename(self.origin.with_name(observer.QUERY_START_TRIAL))
+        plan=dict(original_309_deployment=origin.name,hi3372_trial=self.trial.name,
+                  ws63_trial=self.trial.name,ws63_deployment=self.trial.name,
+                  media_txpd_trace=False,bcpu_status_window=False,rounds=1,retry=0,
+                  ws63_reused=True,query_start_version=1,tx_handoff_version=1,
+                  ws63_signed=self.original["image"],ws63_package=self.original["package_sha256"],
+                  readback_309_expected=observer.WAKE_XIP)
+        path=self.trial/"plan.json"
+        with patch.multiple(observer,QUERY_START_FLASH=observer.WAKE_FLASH,
+                            QUERY_START_READBACK=observer.WAKE_XIP,
+                            FANGGE_VENDOR_MEDIA_QUERY_START_PAIR=observer.FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR):
+            for changed in (dict(tx_handoff_version=True),dict(sed_map_trace_version=3),
+                            dict(original_309_deployment=observer.WAKE_DEPLOYMENT)):
+                path.write_text(json.dumps(plan|changed))
+                with self.assertRaises(ValueError):
+                    self.readback()
+            self.proc.assert_not_called()
+            path.write_text(json.dumps(plan))
+            self.assertEqual(self.readback(),self.original)
+            self.assertIn("echo HANDOFF_AP1=",(self.output/"readback.cfg").read_text())
+            self.assertEqual(self.proc.call_count,1)
+            path.write_text(json.dumps(plan|dict(extra=1)))
+            with self.assertRaises(ValueError):
+                observer.verified_announcer(self.trial)
 
     def test_read_only_reuse_preserves_identity_but_binds_new_window(self):
         self.assertEqual(self.readback(), self.original)

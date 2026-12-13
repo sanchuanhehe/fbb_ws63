@@ -26,9 +26,13 @@ FAULT = 'stock-native-media-fault'
 FAULT_SIGNED = '9f6dcf5ae07e9ad65e53f39b5e40094c1e54e872f9d9ee12ead86a87116607b3'
 START = 'stock-native-media-start'
 START_SIGNED = '9353a9708672d9a5879e27f4b7c8b7b41ba742464fbb25a595886e3abceceacd'
-SIGNED = {START: START_SIGNED, FAULT: FAULT_SIGNED, DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED, CLOCK: CLOCK_SIGNED, TAIL: TAIL_SIGNED}
+HANDOFF = 'stock-native-media-handoff'
+HANDOFF_SIGNED = '5e19da96ac69204001fdd73972d2347d1c8ad20ee4487b8ef42b2c0f3fcc381b'
+SIGNED = {START: START_SIGNED, FAULT: FAULT_SIGNED, DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED,
+          CLOCK: CLOCK_SIGNED, TAIL: TAIL_SIGNED, HANDOFF: HANDOFF_SIGNED}
 TXPD_STAGE = 'media-txpd-boot-trace'
 IMAGES = {
+    HANDOFF: ('hi3372-tx-handoff-20261213/sdk', '919e3b2fe57c033999386a9f6928389daf95c24b86730b032be85e53fc178095'),
     START: ('hi3372-start-result-fangge-20261213/sdk', 'cbe59559c5bad605725679c58036707efb503e188ae38da62e5eb6c60005b4e0'),
     FAULT: ('hi3372-fault-group-20261213/sdk', 'e97f47699a399cca29007fb2ab8525a93eb81ee800b2ad67dd5867a421b51a23'),
     OLD: ('hi3372-native-media-20261213/fangge', '5de888cdcbbcb09fb98d609871dbfb540c4cb05872d2f5c2faa57b9605894b43'),
@@ -63,6 +67,7 @@ OWNER_SYMBOLS = {
 }
 RECORDS[FAULT] = RECORDS[TAIL] | OWNER_SYMBOLS
 RECORDS[START] = RECORDS[FAULT]
+RECORDS[HANDOFF] = RECORDS[START] | {'tx-handoff': 'tx_handoff'}
 
 
 # Replace only the debug transport after the real trace procedures load.
@@ -345,7 +350,7 @@ class MediaLayout(unittest.TestCase):
             self.assertEqual(self.run_stage(ICB, stage, ap2=probe, ok=False), [])
 
     def test_single_stop_guard_before_reset(self):
-        for layout in (START, DOWN, FAULT):
+        for layout in (START, DOWN, FAULT, HANDOFF):
             self.assertEqual(self.run_stage(layout, SED_TRACE, ok=False), [])
         self.assertEqual(self.run_stage(DOWN, 'boot').count('reset run'), 1)
         for stage in ('boot', 'retired', TXPD_STAGE):
@@ -399,8 +404,17 @@ class MediaLayout(unittest.TestCase):
         self.assertIn('read media-methods.bin 0x60007bac 84', self.run_stage(FAULT))
         self.assertEqual(self.run_stage(START, digest=FAULT_SIGNED, ok=False), [])
 
+    def test_handoff_only_after_retirement_with_pinned_image(self):
+        self.check_normal_media(HANDOFF)
+        lines = self.run_stage(HANDOFF)
+        self.assertEqual(lines.count('read tx-handoff.bin 0x60009200 240'), 1)
+        self.assertIn('read media-methods.bin 0x60007620 144', lines)
+        self.assertIn('read owner-paths.bin 0x600059bc 56', lines)
+        self.assertIn('read peer-cache.bin 0x60011198 1732', lines)
+        self.assertFalse(any(row.startswith('read tx-handoff.bin ') for row in self.run_stage(START)))
+
     def test_identity_failure_releases_before_layout_reads(self):
-        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT, START):
+        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT, START, HANDOFF):
             for name, count in [('acpu', 1), ('bt', 2)]:
                 lines = self.run_stage(layout, bad=name, ok=False)
                 self.assertEqual(lines.count('release'), 1)

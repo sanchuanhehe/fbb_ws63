@@ -122,6 +122,31 @@ class NativeConnectionWindow(unittest.TestCase):
                         restore_309=o.WAKE_READBACK,readback_309_expected=o.QUERY_START_READBACK,
                         prior_window=o.SED_TRIAL,prior_fangge_phase=4)
             o.check_install_pair(start.signed,query,candidate | fields)
+            handoff_release=o.HOST_HANDOFF_RELEASE
+            fresh=dict(signed=handoff_release.signed,elf=o.HOST_HANDOFF_ELF,ws63_reused=True,
+                       flash_backup_sha=start.full,fangge_after=handoff_release.full,
+                       original_309_deployment=o.QUERY_START_TRIAL,ws63_trial=o.HANDOFF_TRIAL,
+                       hi3372_trial=o.HANDOFF_TRIAL,ws63_deployment=o.HANDOFF_TRIAL,
+                       tx_handoff_version=1,fangge_source_revision=o.HANDOFF_REVISION,
+                       prior_window=o.QUERY_START_TRIAL,prior_fangge_phase=7,
+                       restore_309=o.QUERY_START_READBACK)
+            handoff=candidate | fields | fresh
+            self.assertTrue(vendor_capture_pair_matches(handoff_release.signed,query))
+            o.check_install_pair(handoff_release.signed,query,handoff)
+            for key in fresh:
+                with self.subTest(wrong_handoff=key), self.assertRaises(ValueError):
+                    o.check_install_pair(handoff_release.signed,query,handoff | {key:None})
+            for changed in (dict(tx_handoff_version=True),dict(media_txpd_trace=True),dict(txpd_pc=1),
+                            dict(sed_map_trace_version=3),dict(bcpu_status_window=True)):
+                with self.subTest(stop=changed), self.assertRaises(ValueError):
+                    o.check_install_pair(handoff_release.signed,query,handoff | changed)
+            with self.assertRaises(ValueError):
+                o.check_install_pair(start.signed,query,candidate | fields | dict(tx_handoff_version=1))
+            entries=dict(o.records_for(handoff_release.layout))
+            self.assertEqual(len(entries),36)
+            entries['tx-handoff'](bytes(240))
+            entries['media-methods'](bytes(144))
+            self.assertNotIn('tx-handoff',dict(o.records_for(start.layout)))
             for key in fields:
                 with self.subTest(wrong_query=key),self.assertRaises(ValueError):
                     o.check_install_pair(start.signed,query,candidate | fields | {key:candidate.get(key)})
@@ -349,7 +374,8 @@ class NativeConnectionWindow(unittest.TestCase):
             records = dict(o.records_for(layout))
             self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26,o.HOST_DOWN_LAYOUT:26,
                                             o.HOST_FLOW_LAYOUT:27,o.HOST_CLOCK_LAYOUT:28,o.HOST_TAIL_LAYOUT:29,
-                                            o.HOST_FAULT_LAYOUT:35,o.HOST_START_LAYOUT:35}.get(layout,17))
+                                            o.HOST_FAULT_LAYOUT:35,o.HOST_START_LAYOUT:35,
+                                            o.HOST_HANDOFF_LAYOUT:36}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)
@@ -510,6 +536,9 @@ class NativeConnectionWindow(unittest.TestCase):
 
     def test_start_release_requires_exact_new_sector_and_full_span(self):
         self.check_extension(o.HOST_START_RELEASE, 0x60011098, 0x152000, 2896)
+
+    def test_handoff_retains_full_start_window_and_final_sector(self):
+        self.check_extension(o.HOST_HANDOFF_RELEASE, 0x60011198, 0x152000, 2192)
 
     def check_extension(self, tail, cache, offset, preserved):
         from compare_capabilities import cache_address

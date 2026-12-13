@@ -4551,3 +4551,25 @@ tools/ws63_audio/hi3372_peer/README.md 的 A4 下交记录。
   安装包 57e2ee25…，恢复包 0cbc70e5…，完整摘要见 pack-files.sha256。
   上次 START 读回仅用于离线比对，实际安装仍须独立核对最后扇区及整个前像，
   正常写后逐字节回读。此阶段没有写入设备或新增通信轮次，差额尚未归因。
+
+### HANDOFF 单次判别与证据约束
+
+源码 dbdb78b60，离线包 aa528594e。hi3372-tx-handoff-window-20261213/plan.json
+摘要 a557580cf6184a488bdf9f566b5532cfc0e103f5607de9dddc132870d55e555d。
+仅改变方格 G 的下交观测，沿用 QUERY_START 309 T 原固件，AP1 仍须实读。
+方格实测父连接已断开，成员 DOWN，取消标志、信用尾值、回调无在途以及
+35 项原记录均保持不变，两核代码信息匹配。只允许在这次隔离后用整机复位
+进入安装。此前 phase 7 仍算失败。复位不补作正常清退。
+
+同代次 320 B/10 ms，名义 3000 ms，观察 30 s 一轮，无重试、停点或 RF。
+同组、路径和两端身份须由控制、原生、安装回读与实际状态共同支撑。入口
+PSN 与 SDK 位图必须可对账。返回 0 的 PSN 数与事件 9 比较总量。未进入、
+非零返回、迟到、重复及总量差额分开保留，有歧义不可判通过。不以校验
+通过的下交替代双向正式回调、数字消费、正常 STOP/RELEASE 或资源回收。
+保留安全检查、旧同步与空口验收。未改变时隙、r1、缓存、credit。
+
+hi3372-tx-handoff-20261213/ 下 layout-handoff.json 与 layout-tests.log 核对
+新 36 份记录，旧 35 项中 11 项地址变化。首次 observer-suite.log 的两个夹具
+错误保留，修正测试中覆盖的旧配置引用和新增布局的项数后 observer-all.log
+327/327。QUERY_START 原 independent 和 media-availability 两份 FAIL 复现
+逐字节相同。工具验证不构成实板结论。

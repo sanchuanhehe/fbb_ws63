@@ -22,7 +22,7 @@ from observe_3372 import (CONTROLLER_CROSS_IMAGES, CONTROLLER_IMAGES, DUPLEX_SIG
                          STOCK_ACB_OFFSET_SIGNED, STOCK_ACB_PHASE_IMAGES, STOCK_PEER_GFSK_2M_SIGNED,
                          STOCK_PEER_SCHEDULE_IMAGES, LOCAL_UPDATE_SIGNED, HOST_GUARD_SIGNED, HOST_MEDIA_IMAGES, HOST_PATH_IMAGES,
                          HOST_ICB_SIGNED, HOST_MEDIA_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_SIGNED, HOST_CLOCK_SIGNED, HOST_TAIL_SIGNED, HOST_FAULT_SIGNED, HOST_START_SIGNED,
-                         INSTALL_PAIRS, check_install_pair, host_path_record,
+                         HOST_HANDOFF_SIGNED, INSTALL_PAIRS, check_install_pair, host_path_record,
                          stock_offset_timeout_retired, native_peer_schedule_record,
                          VENDOR_ADDRESS_ISOLATED_SIGNED, VENDOR_OPEN_CAPTURE_SIGNED,
                          native_acb_offset_record, native_controller_record, native_group_record, native_incoming_record,
@@ -1858,6 +1858,7 @@ def inspect_vendor_install(uart, opened, *, guarded=False):
 # SHA-256 over signed image [0x100,0x148). Distinct media images share
 # the same signed bmic, but have different application code information.
 _GUARDED_ACPU = {
+    HOST_HANDOFF_SIGNED: 'a5f5e2c901feb0109f580960f9aa412c39437a4bffec436a76bfd64b9d9bd66d',
     HOST_START_SIGNED: 'fd1359af0e67a9f67c8737ac6055de29d973a5a0a2377408c1608955dcc9ce18',
     HOST_FAULT_SIGNED: '5aecfb8da77f04a2c6c8bba8fdae037ea8b94474e139bb71223c87d765ba6147',
     HOST_TAIL_SIGNED: '37b4eaa65fe5f4dc548f65c0a94740ec5208a2d458e40a0aef578e73aae8b65c',

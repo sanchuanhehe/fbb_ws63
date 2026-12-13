@@ -10,7 +10,8 @@ import struct
 import subprocess
 import time
 
-from observe_309 import ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_announcer
+from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_announcer,
+                         HANDOFF_TRIAL, QUERY_START_TRIAL, QUERY_START_READBACK)
 from media_txpd import SED_TRACE
 from audit_radio_reference import HI3372_CONTROLLER_PIN
 from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR,
@@ -113,12 +114,16 @@ HOST_FAULT_SIGNED = '9f6dcf5ae07e9ad65e53f39b5e40094c1e54e872f9d9ee12ead86a87116
 HOST_START_LAYOUT = 'stock-native-media-start'
 HOST_START_ELF = 'cbe59559c5bad605725679c58036707efb503e188ae38da62e5eb6c60005b4e0'
 HOST_START_SIGNED = '9353a9708672d9a5879e27f4b7c8b7b41ba742464fbb25a595886e3abceceacd'
-HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED)
+HOST_HANDOFF_LAYOUT = 'stock-native-media-handoff'
+HOST_HANDOFF_ELF = '919e3b2fe57c033999386a9f6928389daf95c24b86730b032be85e53fc178095'
+HOST_HANDOFF_SIGNED = '5e19da96ac69204001fdd73972d2347d1c8ad20ee4487b8ef42b2c0f3fcc381b'
+HANDOFF_REVISION = 'dbdb78b60e1b232b90602118b4fcb4ff3e990654'
+HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED, HOST_HANDOFF_SIGNED)
 HOST_TAIL_IMAGES = (HOST_TAIL_SIGNED, *HOST_OWNER_IMAGES)
 HOST_FIXED_IMAGES = (HOST_CLOCK_SIGNED, *HOST_TAIL_IMAGES)
 HOST_FLOW_IMAGES = (HOST_FLOW_SIGNED, *HOST_FIXED_IMAGES)
 HOST_MEDIA_IMAGES = (HOST_MEDIA_SIGNED, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, *HOST_FLOW_IMAGES)
-HOST_TAIL_LAYOUTS = (HOST_TAIL_LAYOUT, HOST_FAULT_LAYOUT, HOST_START_LAYOUT)
+HOST_TAIL_LAYOUTS = (HOST_TAIL_LAYOUT, HOST_FAULT_LAYOUT, HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT)
 HOST_FIXED_LAYOUTS = (HOST_CLOCK_LAYOUT, *HOST_TAIL_LAYOUTS)
 HOST_FLOW_LAYOUTS = (HOST_FLOW_LAYOUT, *HOST_FIXED_LAYOUTS)
 HOST_MEDIA_LAYOUTS = (HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT, *HOST_FLOW_LAYOUTS)
@@ -236,7 +241,13 @@ HOST_START_RELEASE = ServiceRelease(HOST_START_LAYOUT, HOST_START_SIGNED, 120132
     'a960423c12ca43a5dc73a947ffb174a00259bc288381d54b44cca8674824b42b',
     'ad7b3ffd025860e5465b11527b2a6082c2131742504288d0cee4de21845084ff', 0x126000)
 START_READBACK = 'a4785422a09ba8d7085eddfb458010a6036f96f2a68123c01dc1e8e7b20ace74'
+HOST_HANDOFF_RELEASE = ServiceRelease(HOST_HANDOFF_LAYOUT, HOST_HANDOFF_SIGNED, 1202032,
+    HOST_START_RELEASE.full, '32c4022bd326bf5123e4a9969841095a6e80d31c2e9927d82d783945be55d973',
+    HOST_START_RELEASE.span)
+QUERY_START_ELF = '1b372fb2e1e45c5f6005b8f59857af85161291c8e9443b0d04835ecb8fb094e0'
 MEDIA_PROFILES = {
+    HOST_HANDOFF_SIGNED: (HOST_HANDOFF_RELEASE, HOST_HANDOFF_ELF,
+                          FANGGE_VENDOR_MEDIA_QUERY_START_PAIR, QUERY_START_ELF),
     HOST_START_SIGNED: (HOST_START_RELEASE, HOST_START_ELF, FANGGE_VENDOR_MEDIA_START_PAIR,
                         '32e479fb1477c1f544050170099a67c577075d09a8d2efbca3f6e9f3732a7ff9'),
     HOST_FAULT_SIGNED: (HOST_FAULT_RELEASE, HOST_FAULT_ELF, FANGGE_VENDOR_MEDIA_PARKED_PAIR,
@@ -271,10 +282,7 @@ WAKE_ELF = '681c3b25d3375d16ff6ffda2efeafc5c415c85499e21c7508d2cbd77e6af7143'
 WAKE_REVISION = '2bb016133762574c5ebc0fed05d18734b46ffd58'
 # Expected signed bytes and erased padding only. Require both actual AP1 images.
 WAKE_READBACK = WAKE_XIP
-QUERY_START_ELF = '1b372fb2e1e45c5f6005b8f59857af85161291c8e9443b0d04835ecb8fb094e0'
 QUERY_START_REVISION = '0893ced92cd414e4a717ba0f248f7bab27730642'
-QUERY_START_READBACK = '9ec18d61b23c7910f9e91a04fd006e099c68a7cecacfb4ab43ef0ab0c62e60d7'
-QUERY_START_TRIAL = 'hi3372-query-start-window-20261213'
 REUSED_PEERS = {
     FANGGE_VENDOR_MEDIA_REFRESH_PAIR: (HOST_TAIL_SIGNED, TAIL_DEPLOYMENT, REFRESH_READBACK),
     FANGGE_VENDOR_MEDIA_TRACK_PAIR: (HOST_START_SIGNED, START_DEPLOYMENT, TRACK_READBACK),
@@ -284,6 +292,8 @@ REUSED_PEERS = {
 
 
 def media_pair_matches(signed, pair):
+    if signed == HOST_HANDOFF_SIGNED:
+        return pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR
     if pair in REUSED_PEERS:
         return signed == REUSED_PEERS[pair][0]
     return signed in MEDIA_PROFILES and MEDIA_PROFILES[signed][2] == pair
@@ -320,6 +330,14 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
         raise ValueError('unregistered follower update')
     _, peer, expected = REUSED_PEERS[pair]
     root = trial.resolve()
+    if plan.get('signed') == HOST_HANDOFF_SIGNED:
+        # Unlike QUERY_START, only the G application changes here. Its proof
+        # and a fresh, plan-bound 309 AP1 read must belong to the same trial.
+        check_install_pair(HOST_HANDOFF_SIGNED, pair, plan)
+        if (root != ARTIFACTS/HANDOFF_TRIAL or proof != root/'flash3372' or deployment != root or
+                identity.get('readback_sha256') != expected or verified_announcer(root) != identity):
+            raise ValueError('need HANDOFF installation and fresh QUERY_START readback')
+        return
     if (root.parent != ARTIFACTS or root.name == peer or
             plan.get('ws63_trial') != root.name or plan.get('ws63_deployment') != root.name or
             plan.get('hi3372_trial') != peer or deployment != root or
@@ -400,7 +418,12 @@ def check_refresh_receipt(trial, receipt):
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
     isolated = 'sed_map_trace_version' in plan
-    if isolated or 'original_309_deployment' in plan or plan.get('ws63_trial') == SED_TRIAL:
+    if signed == HOST_HANDOFF_SIGNED:
+        if isolated or 'txpd_pc' in plan or 'diagnostic_only' in plan or 'performance_eligible' in plan:
+            raise ValueError('handoff uses normal traffic only')
+    elif 'tx_handoff_version' in plan or plan.get('ws63_trial') == HANDOFF_TRIAL:
+        raise ValueError('handoff requires its own image')
+    elif isolated or 'original_309_deployment' in plan or plan.get('ws63_trial') == SED_TRIAL:
         if not isolated or signed != HOST_START_SIGNED or pair != FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR:
             raise ValueError('SED diagnostic requires the exact START/WAKE pair')
     if signed in MEDIA_PROFILES or pair in FANGGE_VENDOR_MEDIA_PAIRS:
@@ -446,7 +469,9 @@ def check_install_pair(signed, pair, plan):
                 raise ValueError('new retirement deployment required')
             required.update(ws63_reused=False, hi3372_trial=window, ws63_deployment=window,
                             projection_refresh=True, parked_ingress=True, fault_group=True)
-            if signed == HOST_START_SIGNED:
+            if signed == HOST_HANDOFF_SIGNED:
+                required.update(start_methods_version=2, fangge_source_revision=HANDOFF_REVISION)
+            elif signed == HOST_START_SIGNED:
                 required.update(restore_309=PARKED_READBACK, readback_309_expected=START_READBACK,
                                 start_methods_version=2,
                                 fangge_source_revision='333e87ada6ac101864feff8c78566758b915f912',
@@ -463,12 +488,20 @@ def check_install_pair(signed, pair, plan):
                             ws63_flash_range=[0x230000,0x3c3000], restore_309=TRACK_PREIMAGE,
                             readback_309_expected=TRACK_READBACK)
         elif pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR:
-            required.update(hi3372_trial=START_DEPLOYMENT, ws63_trial=QUERY_START_TRIAL,
-                            ws63_deployment=QUERY_START_TRIAL, ws63_elf=QUERY_START_ELF,
+            required.update(ws63_elf=QUERY_START_ELF,
                             ws63_source_revision=QUERY_START_REVISION, rx_event_track_version=1,
-                            ws63_flash_range=[0x230000,0x3c3000], restore_309=WAKE_READBACK,
+                            ws63_flash_range=[0x230000,0x3c3000],
                             readback_309_expected=QUERY_START_READBACK, b2_ingress_version=1,
-                            prior_window=SED_TRIAL, prior_fangge_phase=4, query_start_version=1)
+                            query_start_version=1)
+            if signed == HOST_HANDOFF_SIGNED:
+                required.update(hi3372_trial=HANDOFF_TRIAL, ws63_trial=HANDOFF_TRIAL,
+                                ws63_deployment=HANDOFF_TRIAL, original_309_deployment=QUERY_START_TRIAL,
+                                prior_window=QUERY_START_TRIAL, prior_fangge_phase=7, ws63_reused=True,
+                                restore_309=QUERY_START_READBACK, tx_handoff_version=1)
+            else:
+                required.update(hi3372_trial=START_DEPLOYMENT, ws63_trial=QUERY_START_TRIAL,
+                                ws63_deployment=QUERY_START_TRIAL, restore_309=WAKE_READBACK,
+                                prior_window=SED_TRIAL, prior_fangge_phase=4)
         elif pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR:
             required.update(hi3372_trial=START_DEPLOYMENT, ws63_elf=WAKE_ELF,
                             ws63_source_revision=WAKE_REVISION, rx_event_track_version=1,
@@ -487,7 +520,7 @@ def check_install_pair(signed, pair, plan):
             raise ValueError('unexpected START decision record on historical follower')
         if pair not in (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,FANGGE_VENDOR_MEDIA_QUERY_START_PAIR) and 'b2_ingress_version' in plan:
             raise ValueError('unexpected B2 ingress timing on historical follower')
-        if signed != HOST_START_SIGNED and 'start_methods_version' in plan:
+        if signed not in (HOST_START_SIGNED, HOST_HANDOFF_SIGNED) and 'start_methods_version' in plan:
             raise ValueError('unexpected START transaction version for a historical layout')
         if signed in HOST_TAIL_IMAGES:
             required.update(credit_tail=True)
@@ -668,6 +701,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == HOST_HANDOFF_ELF:
+        return HOST_HANDOFF_RELEASE
     if identity == HOST_START_ELF:
         return HOST_START_RELEASE
     if identity == HOST_FAULT_ELF:
@@ -716,7 +751,8 @@ def service_install(proof, elf):
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
     if r.signed in HOST_TAIL_IMAGES:
-        previous_span = HOST_FAULT_RELEASE.span if r.layout == HOST_START_LAYOUT else HOST_CLOCK_RELEASE.span
+        previous_span = (HOST_FAULT_RELEASE.span if r.layout in (HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT)
+                         else HOST_CLOCK_RELEASE.span)
         extra = r.span - previous_span
         if extra != 4096:
             raise ValueError('expected exactly one media extension sector')
@@ -835,6 +871,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
                                                               HOST_CLOCK_LAYOUT: HOST_CLOCK_SIGNED,
                                                               HOST_TAIL_LAYOUT: HOST_TAIL_SIGNED,
                                                               HOST_FAULT_LAYOUT: HOST_FAULT_SIGNED,
+                                                              HOST_HANDOFF_LAYOUT: HOST_HANDOFF_SIGNED,
                                                               HOST_START_LAYOUT: HOST_START_SIGNED}.get(layout, ''),
                                        'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))},
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1208,12 +1245,14 @@ def records_for(layout):
         records.append(('peer-schedule', native_peer_schedule_record))
     if layout in HOST_PATH_LAYOUTS:
         records.append(('host-paths', lambda raw: host_path_record(raw, guarded=layout != HOST_PATH_LAYOUT)))
-    if layout in (HOST_FAULT_LAYOUT, HOST_START_LAYOUT):
+    if layout in (HOST_FAULT_LAYOUT, HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT):
         for name, size in (('owner-paths',56), ('owner-stop',1), ('owner-cancel',1),
                            ('owner-invalid',1), ('owner-groups',4), ('owner-list',8)):
             records.append((name, lambda raw, n=size: media_snapshot(raw, n)))
     if layout in HOST_TAIL_LAYOUTS:
         records.append(('media-credit-tail',lambda raw: media_snapshot(raw,172)))
+    if layout == HOST_HANDOFF_LAYOUT:
+        records.append(('tx-handoff',lambda raw: media_snapshot(raw,240)))
     if layout in HOST_FIXED_LAYOUTS:
         records.append(('media-clock',lambda raw: media_snapshot(raw,40)))
     if layout in HOST_FLOW_LAYOUTS:
@@ -1223,7 +1262,7 @@ def records_for(layout):
                         ('first-tx-icb',lambda raw: media_snapshot(raw,400))))
     if layout in HOST_MEDIA_LAYOUTS:
         for name, size in (('control',100), ('ap-read',340), ('media-control',128),
-                           ('media-methods',144 if layout == HOST_START_LAYOUT else 84),
+                           ('media-methods',144 if layout in (HOST_START_LAYOUT,HOST_HANDOFF_LAYOUT) else 84),
                            ('local-audio',52), ('media',960), ('first-icb',24)):
             records.append((name, lambda raw, n=size: media_snapshot(raw, n)))
     return records

@@ -12,9 +12,11 @@ import re
 import struct
 
 from credit_tail import decode_tail
+from tx_handoff import decode_handoff
 from media_txpd import bind_map, read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
-                          check_install_pair, check_refresh_receipt, read_objects, native_open_record, host_path_record)
+                          HOST_HANDOFF_SIGNED, check_install_pair, check_refresh_receipt, read_objects,
+                          native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
 
@@ -834,6 +836,10 @@ def review(trial):
         credits = media_completions(read('media-completions'),paths,fg)
         checks['member_credit'] = bool(credits and credits['balanced'])
         extra['media_completions'] = credits
+        if signed == HOST_HANDOFF_SIGNED:
+            handoff = decode_handoff(read('tx-handoff'), paths, fg, credits)
+            extra['tx_handoff'] = handoff
+            checks['tx_handoff'] = bool(handoff and handoff['complete'])
         if signed in HOST_TAIL_IMAGES:
             # Supplemental evidence only. The original live credit verdict stands.
             extra['credit_tail'] = member_tail(read('media-credit-tail'), credits,

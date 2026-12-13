@@ -1488,3 +1488,13 @@ python3 -B tools/ws63_audio/hi3372_peer/loader_download.py \
   prepare ../hi3372/headset "$NEW_OUT" \
   --predecessor-readback "$a/hi3372-start-window-20261213/flash3372/after.bin"
 ```
+
+HANDOFF 观察器限定上述 G 镜像和原 QUERY_START T，计划版本 tx_handoff_version=1。
+`observe_309.py --readback-build` 通过 AP1 只读当前应用，使用本轮计划摘要和
+新随机标记核对回读，拒绝借用旧读回。常规 `observe_3372.py` 与 `observe_309.py`
+会复位对应目标。前者只在启动或窗口结束后短暂停读主核，不允许蓝牙核断点。
+36 项读址按新 ELF 和 map 检查，`tx-handoff.bin` 在 `media-credit-tail` 后，
+不适用于 START 旧地址。回放命令 `python3 -B "$p/media_evidence.py" "$TRIAL"`
+只读取本轮证据，输出 tx_handoff、media_completions、credit_tail、双端媒体和
+清退结果。单独验证可运行 `python3 -B -m unittest discover -s "$p"`，沿用上节
+PYTHONPATH。旧固件没有逐帧下交记录，仍按历史条件判定。
