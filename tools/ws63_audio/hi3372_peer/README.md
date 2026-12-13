@@ -1649,3 +1649,23 @@ bash "$t/verify-309.sh"
 
 新 `readback309/` 内留存 AP1 命令、带计划摘要和独立标识的日志、原始字节及
 `result.json`。只核验复用条件。观察方格活动组及对端回调须另取证。
+
+LIVE_MAP 用原 `observe_3372.py` 和 `observe_309.py --label-status-parent-window`。
+依赖同一版 HSLink/OpenOCD、P2、309 串口和上文已校验应用。归档的
+`preflight.sh` 只复核退场和镜像，会短停并恢复方格主核。
+`observe-once.sh` 会执行一次方格 PMU 重启和一次 309 nRESET，不刷写。
+它只接受未使用的冻结窗口。方格在 309 在线 CONFIGURED 后 850 ms 发起一次
+父子图核查。AP0 两个固定 bmic 代码字吻合时要求两次完整读取一致；
+代码字不符时只允许一次 AP2 暂停，归还临时寄存器并检查运行状态。
+该窗口含潜在调试扰动，不参与性能统计。无信号、到期、断链或身份缺失保持缺证。
+
+以下命令仅离线读文件。Tcl 寄存器夹具不连接设备。JSON 区分已绑定、
+可区分换图模型、原始基值和未确认项，退出 0 只表示模型可区分。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+tclsh "$p/test_live_map_probe.tcl"
+python3 -B -m unittest test_observe_309 test_observe_3372 test_live_map test_map_replay
+python3 -B "$p/live_map.py" artifacts/ws63-audio/hi3372-live-map-window-20261213
+```

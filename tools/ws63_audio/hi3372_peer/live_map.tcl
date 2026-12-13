@@ -1,0 +1,135 @@
+# One sample on the pinned bmic and HANDOFF image, only after the T control
+# boundary. No trigger CSRs or payload, no assumption that a pointer is stable
+# across boots. Like the TXPD trace, reads use aligned words and slice the lanes.
+proc live_field {via address size} {
+    if {$via eq "AP2"} {return [offset_load_words $address $size]}
+    if {$address < 0x20000} {set address [expr {0xa6000000 + $address}]}
+    set prefix [expr {$address & 3}]
+    set bytes ""
+    for {set i 0} {$i < $size+$prefix} {incr i 4} {
+        set value [hi3372_read_word 0 [expr {($address & ~3)+$i}]]
+        foreach shift {0 8 16 24} {append bytes [format %02x [expr {($value >> $shift) & 255}]]}
+    }
+    return [string range $bytes [expr {2*$prefix}] [expr {2*($prefix+$size)-1}]]
+}
+
+proc live_owner {via} {
+    # 0x32fec child table, 0x3e45c member/parent, 0x3e9d2 index,
+    # 0x3ea28 group backlink, 0x3fec0..0x3ff18 group table and size.
+    if {[offset_le_word [live_field $via 0x8a0 1]] <= 2 ||
+        [offset_le_word [live_field $via 0x92c 4]] != 0x3778} {
+        error "unexpected slot limit or SED base"
+    }
+    set member [offset_le_word [live_field $via 0xfe74 4]]
+    set group [offset_le_word [live_field $via 0x10314 4]]
+    if {![offset_txpd_sram $member 480] || ![offset_txpd_sram $group 116] ||
+        ($member < $group+116 && $group < $member+480)} {
+        error "unavailable or overlapping bmic owners"
+    }
+    set ids [live_field $via [expr {$member+24}] 6]
+    set gid [live_field $via $group 2]
+    if {$ids ne "000001000200" || $gid ne "0008" ||
+        [offset_le_word [live_field $via [expr {$group+108}] 4]] != $member} {
+        error "member, group or reverse reference changed"
+    }
+    return [list $member $group $ids $gid]
+}
+
+proc live_sample {via pc} {
+    foreach {member group ids gid} [live_owner $via] {break}
+    # env+92 and the two separate 39-bit bases are observations, not an
+    # assertion of event equality. The core can stop between halfword stores.
+    set event [offset_le_word [live_field $via [expr {$member+92}] 4]]
+    foreach {key sed} {parent 0x5981385c child 0x59813940} {
+        set words [live_field $via [expr {$sed+28}] 6]
+        append words [live_field $via [expr {$sed+118}] 4]
+        if {[regexp {^0{18}.0$} $words] ||
+            $words eq "2a3031312a3031312a30"} {error "unavailable SED"}
+        set $key $words
+    }
+    set bases [live_field $via 0x59813980 12]
+    set tx [expr {[offset_le_word [string range $bases 0 11]] & 0x7fffffffff}]
+    set rx [expr {[offset_le_word [string range $bases 12 23]] & 0x7fffffffff}]
+    return [format "LIVE_MAP_SAMPLE via=%s pc=%s env=0x%x group=0x%x ids=%s group_ids=%s parent=%s child=%s event=%s tx=%s rx=%s" \
+        $via $pc $member $group $ids $gid $parent $child $event $tx $rx]
+}
+
+proc live_borrow {} {
+    # Called only in offset_with_hart, which restores the program buffer,
+    # DATA0, DMCONTROL, hart state and transport clocks even on a rejected sample.
+    set pc [format 0x%x [offset_csr 0x7b1]]
+    set x8 [offset_gpr 8]
+    set x9 [offset_gpr 9]
+    set rc [catch {
+        offset_ap2_write 0x80 0x00042483
+        offset_ap2_write 0x84 0x00440413
+        offset_ap2_write 0x88 0x00100073
+        live_sample AP2 $pc
+    } sample]
+    set r9 [catch {offset_gpr 9 $x9}]
+    set r8 [catch {offset_gpr 8 $x8}]
+    if {$r8 || $r9 || [offset_gpr 8] != $x8 || [offset_gpr 9] != $x9} {
+        error "live map scratch restore failed"
+    }
+    if {$rc} {echo "LIVE_MAP_MISSING reason=$sample"; return ""}
+    return $sample
+}
+
+proc live_map_probe {retired} {
+    set sample ""
+    set mapped 0
+    hi3372_with_dap_clock {
+        if {[hi3372_reg apreg 2 0xfc] != 0x74770001} {error "unexpected bmic AP"}
+        set limit [expr {[clock milliseconds]+35}]
+        set status [offset_ap2_read 0x44]
+        while {$status == 0 && [clock milliseconds] < $limit} {
+            sleep 3
+            set status [offset_ap2_read 0x44]
+        }
+        if {($status & 0xa8f) != 0x882} {
+            error "no running bmic, skip SRAM"
+        }
+        # Neither an open bus nor the parked AON value proves this aperture.
+        set w0 [hi3372_read_word 0 0xa603cd18]
+        set w1 [hi3372_read_word 0 0xa603c54c]
+        echo "LIVE_MAP_ROUTE code0=$w0 code1=$w1"
+        if {$w0 == 0x0c451503 && $w1 == 0xd80395be} {
+            set mapped 1
+            set first [live_sample AP0 none]
+            if {$first ne [live_sample AP0 none]} {error "unstable running sample"}
+            set sample $first
+        }
+    }
+    if {!$mapped} {
+        if {[file exists $retired]} {error "parent retired before snapshot"}
+        offset_with_hart {set sample [live_borrow]} "" 0
+    }
+    return $sample
+}
+
+proc live_map_window {out} {
+    set marker [file join $out live-map-go]
+    set retired [file join [file dirname $out] observe label-status-parent-retired.json]
+    set until [expr {[clock milliseconds]+14500}]
+    while {![file exists $marker] && ![file exists $retired] && [clock milliseconds] < $until} {sleep 10}
+    if {![file exists $marker] || [file exists $retired]} {
+        echo "LIVE_MAP_MISSING reason=no_active_signal"
+        return
+    }
+    echo "LIVE_MAP_BEGIN"
+    set start [clock milliseconds]
+    set failed [catch {
+        adapter speed 4000
+        live_map_probe $retired
+    } sample]
+    adapter speed 100
+    set m [hi3372_mcpu_status]
+    if {![dict get $m authenticated] || ![dict get $m allrunning]} {error "MCPU not running after map observation"}
+    if {$failed} {
+        echo "LIVE_MAP_MISSING reason=$sample"
+        if {[regexp {restore|restoration|cleanup=|readback mismatch} $sample]} {error $sample}
+        return
+    }
+    if {$sample ne ""} {echo $sample}
+    echo "LIVE_MAP_END elapsed_ms=[expr {[clock milliseconds]-$start}] restored=1"
+}

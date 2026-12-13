@@ -2000,6 +2000,9 @@ def review(trial):
             execution = dict(verified=False, scope='halted_txpd_not_normal_install_boot')
         elif with_install:
             execution = install_boot_evidence(trace,snapshot['boot_exit'])
+            if plan.get('live_map_version') == 1:
+                result.update(diagnostic_only=True, performance_eligible=False)
+                execution = dict(verified=False, normal_boot=False, scope='live_map_diagnostic')
         else:
             execution = summarize_offset_trace(trace.decode(errors='replace'), snapshot['boot_exit'], identity=True)
         retired = bool(stock_offset_timeout_retired(result['acb_offset']))
@@ -2174,6 +2177,8 @@ def review(trial):
     if (pair in B2_QUEUE_PAIRS
             and result['confirmed'] and not result.get('b2_queue', {}).get('confirmed')):
         result.update(confirmed=False, outcome='b2_queue_unverified')
+    if plan.get('live_map_version') == 1 and result['confirmed']:
+        result.update(confirmed=False, outcome='live_map_diagnostic_only')
     if txpd_trial and result['confirmed']:
         result.update(confirmed=False, outcome='intrusive_txpd_diagnostic_only')
     if fixed_opcode == 0x2802:

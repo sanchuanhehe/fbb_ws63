@@ -89,19 +89,25 @@ proc offset_read_bytes {address length} {
         offset_ap2_write 0x80 0x00042483
         offset_ap2_write 0x84 0x00440413
         offset_ap2_write 0x88 0x00100073
-        set prefix [expr {$address & 3}]
-        offset_gpr 8 [expr {$address & ~3}]
-        set bytes ""
-        for {set i 0} {$i < $prefix + $length} {incr i 4} {
-            offset_abstract 0x00240000
-            set word [offset_gpr 9]
-            foreach shift {0 8 16 24} {append bytes [format %02x [expr {($word >> $shift) & 255}]]}
-        }
-        set bytes [string range $bytes [expr {2 * $prefix}] [expr {2 * ($prefix + $length) - 1}]]
+        set bytes [offset_load_words $address $length]
     } detail]
     offset_gpr 9 $x9
     offset_gpr 8 $x8
     if {$rc} {error $detail}
+    return $bytes
+}
+
+# The caller owns x8/x9 and the load/add/ebreak program for this operation.
+proc offset_load_words {address length} {
+    set prefix [expr {$address & 3}]
+    offset_gpr 8 [expr {$address & ~3}]
+    set bytes ""
+    for {set i 0} {$i < $prefix + $length} {incr i 4} {
+        offset_abstract 0x00240000
+        set word [offset_gpr 9]
+        foreach shift {0 8 16 24} {append bytes [format %02x [expr {($word >> $shift) & 255}]]}
+    }
+    set bytes [string range $bytes [expr {2 * $prefix}] [expr {2 * ($prefix + $length) - 1}]]
     return $bytes
 }
 
@@ -134,9 +140,14 @@ proc offset_require_pc {expected budget} {
 }
 
 proc offset_with_trigger {body {alternate ""}} {
+    uplevel 1 [list offset_with_hart $body $alternate 1]
+}
+
+# Read-only snapshots borrow the hart without selecting or programming triggers.
+proc offset_with_hart {body alternate triggers} {
     hi3372_with_dap_clock {
         # Wait for an authenticated running hart at the caller's chosen boot phase.
-        set deadline [expr {[clock milliseconds] + 1600}]
+        set deadline [expr {[clock milliseconds] + ($triggers ? 1600 : 35)}]
         set eligible 0
         while {[clock milliseconds] < $deadline} {
             if {![catch {offset_ap2_read 0x44} state] && ($state & 0xa8f) == 0x882} {
@@ -155,27 +166,29 @@ proc offset_with_trigger {body {alternate ""}} {
             if {[offset_ap2_read 0x40] != 1} {error "AP2 activation not acknowledged"}
             offset_halt
             foreach address {0x10 0x80 0x84 0x88} {set saved($address) [offset_ap2_read $address]}
-            set selection [offset_csr 0x7a0]
-            set control [offset_csr 0x7a1]
-            if {($control & 0xf0000000) != 0x20000000 || ($control & 7) != 0} {
-                error "selected AP2 hardware trigger is in use"
-            }
-            set pointer [offset_csr 0x7a2]
-            set trigger_owned 1
-            if {$alternate ne ""} {
-                set second [expr {$selection == 0 ? 1 : 0}]
-                offset_csr 0x7a0 $second
-                if {[offset_csr 0x7a0] == $second} {
-                    set other_control [offset_csr 0x7a1]
-                    if {($other_control & 0xf0000007) == 0x20000000} {
-                        set other_pointer [offset_csr 0x7a2]
-                        set second_owned 1
-                        offset_trigger $alternate
-                        echo [format "OFFSET_TRACE alternate=0x%x index=%u" $alternate $second]
-                    }
+            if {$triggers} {
+                set selection [offset_csr 0x7a0]
+                set control [offset_csr 0x7a1]
+                if {($control & 0xf0000000) != 0x20000000 || ($control & 7) != 0} {
+                    error "selected AP2 hardware trigger is in use"
                 }
-                offset_csr 0x7a0 $selection
-                if {![info exists second_owned]} {echo "OFFSET_TRACE alternate=unavailable"}
+                set pointer [offset_csr 0x7a2]
+                set trigger_owned 1
+                if {$alternate ne ""} {
+                    set second [expr {$selection == 0 ? 1 : 0}]
+                    offset_csr 0x7a0 $second
+                    if {[offset_csr 0x7a0] == $second} {
+                        set other_control [offset_csr 0x7a1]
+                        if {($other_control & 0xf0000007) == 0x20000000} {
+                            set other_pointer [offset_csr 0x7a2]
+                            set second_owned 1
+                            offset_trigger $alternate
+                            echo [format "OFFSET_TRACE alternate=0x%x index=%u" $alternate $second]
+                        }
+                    }
+                    offset_csr 0x7a0 $selection
+                    if {![info exists second_owned]} {echo "OFFSET_TRACE alternate=unavailable"}
+                }
             }
             uplevel 1 $body
         } detail]

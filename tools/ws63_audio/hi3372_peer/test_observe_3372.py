@@ -5,9 +5,101 @@ import struct
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import observe_3372 as o
+
+
+class LiveMapTrigger(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        artifacts = patch.object(o, 'ARTIFACTS', root)
+        artifacts.start()
+        self.addCleanup(artifacts.stop)
+        self.trial = root / o.LIVE_MAP_TRIAL
+        self.out = self.trial/'observed-3372'
+        self.out.mkdir(parents=True)
+        self.signal = self.out/'live-map-go'
+        self.peer = self.trial/'observe'
+        self.peer.mkdir()
+        self.path = self.peer/'label-status-boundaries.json'
+        self.raw = (b'announce\n[AUDIOCTRL] CONNECTION id=1 state=1 ok\n'
+                    b'[AUDIOCTRL] PCM_CONFIG_SERVE error=0 ap1=7 ap2=7 ok\n')
+        self.marks = {k: dict(uart_offset=offset, host_unix_ns=1000 + i)
+                      for i,(k,offset) in enumerate(o.label_status_boundaries(self.raw,0).items())}
+        self.path.write_text(json.dumps(self.marks))
+        self.state = dict(marker=dict(uart_offset=0), pmu_launch_ns=20, live_map_window_unix_ns=900,
+                          live_map_delay_ms=850)
+        self.target = 1001 + 850_000_000
+        self.proc = Mock()
+        self.proc.poll.return_value = None
+
+    def poll(self, now, elapsed=1):
+        with patch.object(o.time, 'time_ns', return_value=now), patch.object(o.time, 'monotonic_ns', return_value=20+elapsed):
+            o.poll_live_map(self.out,self.state,self.proc)
+
+    def test_signal_once_with_replayable_accepted_boundary(self):
+        self.poll(self.target-1)
+        self.assertFalse(self.signal.exists())
+        self.assertNotIn('live_map_trigger', self.state)
+        self.poll(self.target+o.LIVE_MAP_LATE_NS)
+        event = self.state['live_map_trigger'].copy()
+        self.assertEqual(event['status'], 'issued')
+        self.assertEqual(event['error_ns'], o.LIVE_MAP_LATE_NS)
+        self.assertEqual(self.signal.read_bytes(), b'')
+        self.poll(self.target+o.LIVE_MAP_LATE_NS+1)
+        self.assertEqual(self.state['live_map_trigger'], event)
+        (self.peer/'23121309.uart.bin').write_bytes(self.raw)
+        (self.peer/'announce-request.json').write_text(json.dumps(self.state['marker']))
+        (self.trial/'readback309').mkdir()
+        (self.trial/'readback309/result.json').write_bytes(b'current')
+        (self.out/'normal-restart.log').write_bytes(b'boot')
+        receipt = dict(self.state, live_map_version=1, diagnostic_only=True, performance_eligible=False,
+                       media_txpd_trace=False, readback309_sha256=o.sed_readback_id(self.trial),
+                       boot_exit=0, snapshot_exit=0, vendor_install_boot_sha256=hashlib.sha256(b'boot').hexdigest())
+        o.check_live_map_receipt(self.trial, receipt)
+        for bad in (dict(live_map_version=True), dict(live_map_delay_ms=850.0),
+                    dict(readback309_sha256='other'), dict(live_map_trigger=dict(event, error_ns=0)),
+                    dict(live_map_trigger=dict(status='late')), dict(performance_eligible=True)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                o.check_live_map_receipt(self.trial, receipt | bad)
+        (self.peer/'23121309.uart.bin').write_bytes(b'other\n'+self.raw)
+        with self.assertRaisesRegex(ValueError, 'unbound'):
+            o.check_live_map_receipt(self.trial, receipt)
+
+    def test_missing_stale_retired_or_late_is_terminal(self):
+        for marks, elapsed, status in (
+                ({}, o.LIVE_MAP_BOOT_NS, 'timeout'),
+                (dict(self.marks,disconnected={}), 2, 'retired'),
+                (dict(self.marks,configured=dict(self.marks['configured'],host_unix_ns=100)), 2, 'invalid'),
+                (self.marks, 2, 'late')):
+            with self.subTest(status=status):
+                self.path.write_text(json.dumps(marks))
+                self.poll(self.target+o.LIVE_MAP_LATE_NS+1,elapsed)
+                self.path.write_text(json.dumps(self.marks))
+                self.poll(self.target)
+                self.assertFalse(self.signal.exists())
+                self.assertEqual(self.state.pop('live_map_trigger')['status'], status)
+        (self.peer/'label-status-parent-retired.json').touch()
+        self.poll(self.target)
+        self.assertEqual(self.state['live_map_trigger']['status'], 'retired')
+        self.assertFalse(self.signal.exists())
+
+    def test_only_dedicated_boot_receives_live_environment(self):
+        with patch.dict(o.os.environ, PEER_LIVE_MAP='1'), patch.object(o.subprocess, 'Popen') as spawn:
+            for stage in ('boot','retired'):
+                o.run_debug(self.out,stage,o.HOST_HANDOFF_LAYOUT)
+                self.assertNotIn('PEER_LIVE_MAP', spawn.call_args.kwargs['env'])
+            o.run_debug(self.out,'boot',o.HOST_HANDOFF_LAYOUT,live_map_boot=True)
+            self.assertEqual(spawn.call_args.kwargs['env']['PEER_LIVE_MAP'],'1')
+            for out, stage, layout in ((self.out,'retired',o.HOST_HANDOFF_LAYOUT),
+                                       (self.out,'boot',o.HOST_START_LAYOUT),
+                                       (o.ARTIFACTS/o.RX_BASE_TRIAL/'observed-3372','boot',o.HOST_HANDOFF_LAYOUT)):
+                with self.assertRaises(ValueError):
+                    o.run_debug(out,stage,layout,live_map_boot=True)
+            self.assertEqual(spawn.call_count,3)
 
 
 class NativeConnectionWindow(unittest.TestCase):
@@ -111,6 +203,7 @@ class NativeConnectionWindow(unittest.TestCase):
         image = dict(updated, image=base[0], package_sha256=base[1], readback_sha256=o.RX_BASE_READBACK)
         record = dict(current, paired_ws63=image, vendor_rx_base_version=1, ws63_deployment=str(base_root),
                       plan_sha256=hashlib.sha256((base_root/'plan.json').read_bytes()).hexdigest())
+        self.check_live_map_pair(base_plan, record)
         with patch.object(o, 'verified_announcer', return_value=image):
             with self.assertRaises(FileNotFoundError):
                 o.check_refresh_receipt(base_root, record)
@@ -167,6 +260,39 @@ class NativeConnectionWindow(unittest.TestCase):
             (d/'records.log').write_text(marker+'\n'+marker+'\n')
             with self.assertRaises(ValueError):
                 o.check_refresh_receipt(window, receipt)
+
+    def check_live_map_pair(self, prior, record):
+        root = o.ARTIFACTS / o.LIVE_MAP_TRIAL
+        root.mkdir()
+        plan = dict(prior, ws63_trial=root.name, ws63_deployment=root.name, ws63_reused=True,
+                    prior_window=o.RX_BASE_TRIAL, original_309_deployment=o.RX_BASE_TRIAL,
+                    restore_309=o.RX_BASE_READBACK, live_map_version=1, live_map_delay_ms=850,
+                    diagnostic_only=True, performance_eligible=False)
+        pair = o.FANGGE_VENDOR_MEDIA_RX_BASE_PAIR
+        o.check_install_pair(o.HOST_HANDOFF_SIGNED,pair,plan)
+        for bad in (dict(ws63_reused=False), dict(media_txpd_trace=True), dict(hits=1),
+                    dict(prior_fangge_phase=7), dict(live_map_delay_ms=849), dict(diagnostic_only=False),
+                    dict(restore_309=o.CHILD_MAP_READBACK),dict(hi3372_trial=o.RX_BASE_TRIAL)):
+            with self.subTest(crossed=bad), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_HANDOFF_SIGNED,pair,plan | bad)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.HOST_HANDOFF_SIGNED,pair,prior | dict(live_map_version=1))
+        (root/'plan.json').write_text(json.dumps(plan))
+        receipt = dict(record, ws63_deployment=str(root), diagnostic_only=True, performance_eligible=False,
+                       media_txpd_trace=False, live_map_version=1,
+                       plan_sha256=hashlib.sha256((root/'plan.json').read_bytes()).hexdigest())
+        with (patch.object(o, 'verified_announcer', return_value=receipt['paired_ws63']) as verify,
+              patch.object(o, 'check_live_map_receipt') as trigger,
+              patch.object(o, 'check_disconnected_handoff') as idle):
+            o.check_refresh_receipt(root, receipt)
+            verify.assert_called_once_with(root)
+            trigger.assert_called_once_with(root, receipt)
+            idle.assert_called_once_with(root, o.ARTIFACTS / o.HANDOFF_TRIAL / 'flash3372')
+            with self.assertRaises(ValueError):
+                o.check_refresh_receipt(o.ARTIFACTS / o.RX_BASE_TRIAL, receipt)
+            (root/'preimage309').mkdir()
+            with self.assertRaisesRegex(ValueError, 'original installations'):
+                o.check_refresh_receipt(root, receipt)
 
     def test_sed_stage_rejects_crossed_window_before_init(self):
         script = """proc echo {s} {}

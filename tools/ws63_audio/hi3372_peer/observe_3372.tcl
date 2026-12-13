@@ -65,6 +65,21 @@ if {$::env(PEER_LAYOUT) eq "stock-native-media-down"} {
 } elseif {$::env(PEER_STAGE) eq "media-txpd-boot-trace"} {
     error "media TXPD trace requires the pinned media-down image"
 }
+set live_map [info exists ::env(PEER_LIVE_MAP)]
+if {$live_map} {
+    set out $::env(READOUT)
+    if {$::env(PEER_LIVE_MAP) ne "1" || $::env(PEER_STAGE) ne "boot" ||
+        $::env(PEER_LAYOUT) ne "stock-native-media-handoff" ||
+        [file tail $out] ne "observed-3372" ||
+        [file tail [file dirname $out]] ne "hi3372-live-map-window-20261213" ||
+        [file exists [file join $out live-map-go]]} {
+        error "unexpected or stale live map request"
+    }
+    set dir [file dirname [info script]]
+    source [file join $dir stock_acb_offset_trace.tcl]
+    source [file join $dir stock_b2_schedule_trace.tcl]
+    source [file join $dir live_map.tcl]
+}
 init
 set before [hi3372_mcpu_status]
 echo "BEFORE=$before"
@@ -127,6 +142,7 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
         sleep 150
     }
     if {$confirmed != 2} {error "unconfirmed post-reset core state"}
+    if {$live_map} {live_map_window $out}
     if {[info exists ::env(PEER_BCPU_STATUS_WINDOW)] && $::env(PEER_BCPU_STATUS_WINDOW) eq "1"} {
         # MCPU is running. The DAP helper restores its clock and the AP2 cursor.
         set probed 0

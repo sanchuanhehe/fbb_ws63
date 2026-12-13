@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Replay one FangGe child map sample and the paired 309 native map timeline, offline."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+
+from map_replay import UART, board, require, schedule
+from observe_309 import LIVE_MAP_TRIAL, check_live_map_plan
+from sed_channels import snapshot
+
+
+SAMPLE = re.compile(
+    r'LIVE_MAP_SAMPLE via=(AP[02]) pc=(none|0x[0-9a-f]{1,8}) '
+    r'env=(0x[0-9a-f]{1,8}) group=(0x[0-9a-f]{1,8}) ids=000001000200 group_ids=0008 '
+    r'parent=([0-9a-f]{20}) child=([0-9a-f]{20}) event=([0-9]{1,10}) tx=([0-9]{1,12}) rx=([0-9]{1,12})')
+END = re.compile(r'LIVE_MAP_END elapsed_ms=([0-9]{1,10}) restored=1')
+ROUTE = re.compile(r'LIVE_MAP_ROUTE code0=(0x[0-9A-Fa-f]{8}) code1=(0x[0-9A-Fa-f]{8})')
+ERRORS = (ValueError, KeyError, IndexError, TypeError, OSError)
+
+
+def sample(trace):
+    """Read only the single complete guarded capture, never partial register dumps."""
+    lines = trace.decode(errors='replace').splitlines()
+    records = []
+    for line in lines:
+        match = re.search(r'LIVE_MAP_|OFFSET_TRACE cleanup=', line)
+        if match:
+            records.append(line[match.start():])
+    missing = [v for v in records if v.startswith('LIVE_MAP_MISSING')]
+    require(not missing, ' / '.join(missing))
+    require(len(records) in (4, 5) and records[0] == 'LIVE_MAP_BEGIN', 'missing or repeated sample')
+    route, read, end = ROUTE.fullmatch(records[1]), SAMPLE.fullmatch(records[-2]), END.fullmatch(records[-1])
+    require(route and read and end, 'incomplete sample or unverified restoration')
+    via, pc, env, group, parent, child, event, tx, rx = read.groups()
+    env, group = int(env, 16), int(group, 16)
+    require((via == 'AP0') == (pc == 'none'), 'stop PC inconsistent with AP')
+    mapped = tuple(int(v, 16) for v in route.groups()) == (0x0c451503, 0xd80395be)
+    require(mapped == (via == 'AP0') and records[2:-2] == ([] if mapped else ['OFFSET_TRACE cleanup=running']),
+            'AP witness or hart restoration mismatch')
+    require(all(a % 4 == 0 and 0x10000 <= a <= 0x20000-size
+                for a, size in ((env, 480), (group, 116))) and
+            (env+480 <= group or group+116 <= env), 'invalid or overlapping bmic owners')
+    event, tx, rx = map(int, (event, tx, rx))
+    require(event < 2**32 and max(tx, rx) < 2**39, 'invalid event or raw base width')
+    maps = snapshot(*(int.from_bytes(bytes.fromhex(s), 'little') for s in (parent, child)))
+    maps.pop('scope')  # This is a point sample, not a TXPD constructor stop.
+    require(all(int(maps[k], 16) for k in ('parent', 'child')) and
+            '2a3031312a3031312a30' not in (parent, child), 'empty or unavailable SED')
+    return dict(via=via, pc=pc, env=hex(env), group=hex(group), elapsed_ms=int(end[1]),
+                parent_raw=parent, child_raw=child, maps=maps, event=event, tx=tx, rx=rx,
+                local_bases_equal_event=event == tx == rx)
+
+
+def follower(raw):
+    """Validate the T edge history separately from the RXPD ledger and STOP result."""
+    require(raw.count(b'[AUDIOCTRL] FIRST_PARENT_MAP ') == 1, 'first parent witness count')
+    m = board(raw, dict(service_channel_map_binding_version=1, vendor_child_map_version=1,
+                        service_channel_first_parent_version=1))
+    require(m['checks']['vendor_child_map'], 'unbound T centre projection')
+    edges = schedule(m)
+    require(all('and' in e['t_consistent_with'] for e in edges), 'unexpected T projection')
+    plan = m['plan']
+    return dict(parent=plan['parent'], epoch=plan['child'], handle=plan['handle'],
+                installation=plan['installation'], instant=plan['anchor'],
+                pid=bytes.fromhex(plan['wire'])[22:25][::-1].hex(),
+                events=m['header']['events'], fault=m['header']['fault'], edges=edges)
+
+
+def transaction(control, t):
+    """Join internal slot 0 / member index 2 to the external set via the returned handle."""
+    op, ctl = control['open'], control['controller']
+    paths, hci = op['host_paths'], op['member_hci']
+    require(control['protected'] and control['control_identity']['confirmed'] and
+            op['ssap_open'] and op['hi3372_member_up'] and op['ws63_ready'] and
+            op['label_before_create'] and hci['complete'] and not hci['overflow'],
+            'missing protected OPEN or member')
+    reply = ctl['raw_set']
+    require(ctl['set_opcode'] == 0x2811 and ctl['configured'] and
+            (reply['status'], reply['returned_set'], reply['returned_member_count'],
+             reply['returned_member_handle']) == (0, 8, 1, 0xa2), 'wrong group receipt')
+    # Do not compare a G-local generation or handle against T-local counters.
+    require(paths['same_member'] and paths['ready'] and not paths['conflicts'] and
+            (paths['connection'], paths['group_handle'], paths['set'], paths['label'],
+             paths['handle']) == (1, 0, 8, 0, 0xa2) and
+            (hci['generation'], hci['conn'], hci['set'], hci['handle']) ==
+            (paths['generation'], 1, 8, 0xa2) and
+            [(x['name'], x['confirmed']) for x in paths['operations'][:2]] ==
+            [('set_tx', True), ('set_rx', True)], 'wrong G member or paths')
+    ctx, ingress = op['vendor_context'], op['vendor_ingress']
+    radio, install = op['vendor_radio'], op['vendor_install']
+    require(ingress['complete'] and control['b2_queue']['confirmed'] and ctx['confirmed'] and
+            radio['confirmed'] and install['confirmed'], 'unverified B2 or T installation')
+    b0, b2 = ingress['records']
+    require([b0['opcode'], b2['opcode']] == ['00b0', '00b2'] and
+            b0['peer'] == b2['peer'] == 'eeef339b8d5c', 'unexpected B0/B2 or peer')
+    context, = ctx['records']
+    plan, = install['rows']['QUERY_VENDOR_PLAN']
+    child, = install['rows']['QUERY_VENDOR_CHILD']
+    edge = t['edges'][0]
+    require((int(context['group']), int(context['label']), int(context['member'])) == (8, 0, 0)
+            and int(context['generation']) == int(child['generation']) == t['parent']
+            and int(plan['epoch']) == int(child['epoch']) == t['epoch']
+            and int(child['handle']) == t['handle'] and plan['pid'] == t['pid']
+            and int(plan['instant']) == int(context['instant']) == t['instant']
+            and radio['maps'][0]['parent_sed'] == edge['parent_sed'],
+            'T first live map or installation differs from B2')
+    return dict(g_generation=paths['generation'], g_connection=paths['connection'],
+                g_local_group=paths['group_handle'], g_handle=paths['handle'], external_set=paths['set'],
+                label=paths['label'], member_slot=int(context['member']), t_acb=int(context['acb']),
+                peer=b2['peer'], b2=b2['pdu'], instant=t['instant'], pid=t['pid'])
+
+
+def compare(g, t):
+    """Match by map contents. Do not assign a sampled field to an on-air event."""
+    parent, child = g['maps']['parent'], g['maps']['child']
+    edges = t['edges']
+    first = edges[0]['g_candidates']['and']
+    parents = [e for e in edges if e['parent_sed'] == parent]
+    diagnostic = dict(first_intersection=first, matches_first=child == first,
+                      parent_matches=[e['revision'] for e in parents],
+                      t_child_matches=[e['revision'] for e in edges if child == e['t_live']],
+                      selected='insufficient', discriminated=False)
+    if len(parents) != 1:
+        return dict(diagnostic, reason='parent absent or repeated')
+    edge, = parents
+    start = edge['event']
+    stop = next((e['event'] for e in edges if e['event'] > start), t['events'])
+    current = edge['g_candidates']['and']
+    diagnostic.update(current_intersection=current, matches_current=child == current,
+                      t_event_range=[start, stop-1], local_event_inside=start <= g['event'] < stop)
+    if start == 0 or first == current:
+        return dict(diagnostic, reason='no distinct updated parent projection')
+    # Arbitrary-PC stops can bisect a base change. Keep the literal map comparisons even then.
+    if not g['local_bases_equal_event'] or not start < g['event'] < stop-1:
+        return dict(diagnostic, reason='raw counters disagree or outside revision interior')
+    choice = ('first_intersection' if child == first else
+              'updated_intersection' if child == current else 'neither_intersection')
+    return dict(diagnostic, selected=choice, discriminated=True)
+
+
+def review(trial):
+    from compare_native_parent import review as review_control
+
+    trial = trial.resolve()
+    report = dict(version=1, trial=trial.name, diagnostic_only=True, performance_eligible=False,
+                  bound=False, errors={}, scope='One G register sample vs T installed edges. Local counters '
+                  'are a consistency check only. No cross-clock, exact RF event, lifetime or PCM verdict.')
+    try:
+        require(trial.name == LIVE_MAP_TRIAL, 'wrong diagnostic window')
+        plan = (trial/'plan.json').read_bytes()
+        check_live_map_plan(json.loads(plan))
+        directory = trial/'observed-3372'
+        receipt = json.loads((directory/'result.json').read_bytes())
+        trace = (directory/'normal-restart.log').read_bytes()
+        report.update(plan_sha256=hashlib.sha256(plan).hexdigest(),
+                      trace_sha256=hashlib.sha256(trace).hexdigest())
+        report['g'] = sample(trace)
+        require(receipt['vendor_install_boot_sha256'] == report['trace_sha256'] and
+                receipt['plan_sha256'] == report['plan_sha256'] and receipt['boot_exit'] == 0 and
+                receipt['live_map_trigger']['status'] == 'issued', 'unbound G trace or missing trigger')
+    except ERRORS as exc:
+        report['errors']['g'] = str(exc)
+    try:
+        data = (trial/UART).read_bytes()
+        t = json.loads((trial/'observe/result.json').read_bytes())
+        start = t['reset_boundary']['offset']
+        report['uart_sha256'] = hashlib.sha256(data).hexdigest()
+        require(t['uart_sha256'] == report['uart_sha256'] and t['boot_count'] == 1 and
+                0 <= start < len(data), 'T UART identity')
+        report['t'] = follower(data[start:])
+    except ERRORS as exc:
+        report['errors']['t'] = str(exc)
+    if not report['errors']:
+        try:
+            report['identity'] = transaction(review_control(trial), report['t'])
+            report['comparison'] = compare(report['g'], report['t'])
+            report['bound'] = True
+        except ERRORS as exc:
+            report['errors']['join'] = str(exc)
+    return report
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('trial', type=Path)
+    result = review(parser.parse_args().trial)
+    print(json.dumps(result, indent=2))
+    raise SystemExit(0 if result['bound'] and result['comparison']['discriminated'] else 1)

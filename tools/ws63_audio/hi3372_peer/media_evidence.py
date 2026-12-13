@@ -910,6 +910,8 @@ def review(trial, *, source_tail_elf=None):
         extra['media_clock'] = clock
     if source_tail_elf is not None:
         extra['source_tail'] = source_tail(fg, extra['tx_handoff'], extra['boundary'], extra['media_clock'])
+    if plan.get('live_map_version') == 1:
+        extra.update(diagnostic_only=True, performance_eligible=False)
     if signed == HOST_DOWN_SIGNED or plan.get('sed_map_trace_version') == 3:
         descriptor = read_trace(d, g)
         observations = relate(descriptor, tx, read('first-tx-icb')[77:85],

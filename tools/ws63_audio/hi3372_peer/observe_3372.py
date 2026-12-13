@@ -15,7 +15,8 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          RX_STAMP_TRIAL, RX_STAMP_READBACK, check_stamp_plan,
                          SED_STAMP_TRIAL, check_sed_stamp_plan,
                          CHILD_MAP_TRIAL, CHILD_MAP_READBACK, check_child_map_plan,
-                         RX_BASE_TRIAL, RX_BASE_READBACK, check_rx_base_plan)
+                         RX_BASE_TRIAL, RX_BASE_READBACK, check_rx_base_plan,
+                         LIVE_MAP_TRIAL, check_live_map_plan, label_status_boundaries)
 from media_txpd import SED_TRACE
 from audit_radio_reference import HI3372_CONTROLLER_PIN
 from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR,
@@ -353,10 +354,42 @@ def check_sed_preflight(trial, proof):
             raise ValueError('different FangGe preflight image')
 
 
+RX_BASE_RETIRED = 'aa40b346036d8e2ca68b6d16652942abcbf0076d6504066247da7b8a858a860e'
+
+
+def check_rx_base_retirement(folder):
+    """Recheck the frozen fault exit. This is not a successful RELEASE."""
+    from media_evidence import boundary, fault_owners, local_audio, media, media_completions, member_tail
+
+    def read(name):
+        return (folder / (name + '.bin')).read_bytes()
+
+    group = native_group_record(read('native-group'))
+    member = native_member_record(read('native-member'))
+    paths = host_path_record(read('host-paths'), guarded=True)
+    owners = fault_owners(read, paths, member)
+    fg = media(read('media'))
+    sample = boundary(read('media-boundary'), local_audio(read('local-audio')), fg)['samples']['local_stop_exit']
+    tail = member_tail(read('media-credit-tail'), media_completions(read('media-completions'), paths, fg), member)
+    if not (decode_connection(read('connection'))['phase_name'] == 'disconnected'
+            and group['phase'] == group['set'] == member['set'] == 8
+            and group['removes'] == group['host_gone'] == 1 and member['handle'] == 0xa2
+            and not paths['pending'] and not native_open_record(read('native-open'))['pending']
+            and owners['both_cancelled'] and owners['group_counts'] == (0, 0) and owners['list_empty']
+            and sample and sample['stopping'] and not sample['in_flight'] and not sample['authorized']
+            and tail['consistent'] and tail['samples']['after']['pending'] == 0
+            and tail['samples']['after']['credit'] == 16):
+        raise ValueError('unconfirmed RX_BASE fault removal or outstanding member resources')
+
+
 def check_disconnected_handoff(root, proof):
     """Pin the last fault state and code witnesses before the next normal boot."""
     fresh = root/'preflight3372'
-    if root.name == RX_BASE_TRIAL:
+    if root.name == LIVE_MAP_TRIAL:
+        prior = ARTIFACTS / RX_BASE_TRIAL
+        digest = RX_BASE_RETIRED
+        folders = (fresh,)
+    elif root.name == RX_BASE_TRIAL:
         # CHILD_MAP recorded a completed fault removal, not a normal RELEASE.
         prior = ARTIFACTS / CHILD_MAP_TRIAL
         digest = '7e12a39dfc0918f515735591ba822db78399d3f5bd866d62fb87c05246f3e6cd'
@@ -382,6 +415,8 @@ def check_disconnected_handoff(root, proof):
                 (proof/'after.bin').read_bytes(), BMIC_CONTROLLER.read_bytes()).items():
             if (folder/f'{core}-live-code-info.bin').read_bytes() != expected:
                 raise ValueError('changed HANDOFF image before PMU isolation')
+    if root.name == LIVE_MAP_TRIAL:
+        check_rx_base_retirement(fresh)
 
 
 def check_refresh_deployment(trial, plan, identity, proof, deployment):
@@ -412,6 +447,8 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
                 or identity.get('verified_scope') != [0x230000,0x3c3000]
                 or verified_announcer(root) != identity):
             raise ValueError('expected new centre-map follower and unchanged HANDOFF')
+        if root.name == LIVE_MAP_TRIAL and ((root/'preimage309').exists() or (root/'flash309').exists()):
+            raise ValueError('live map requires both original installations')
         check_disconnected_handoff(root, proof)
     elif pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
         check_install_pair(HOST_HANDOFF_SIGNED, pair, plan)
@@ -458,6 +495,14 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
 def check_refresh_receipt(trial, receipt):
     identity = receipt['paired_ws63']
     pair = (identity.get('image'), identity.get('package_sha256'))
+    live_map = trial.name == LIVE_MAP_TRIAL
+    if live_map:
+        if pair != FANGGE_VENDOR_MEDIA_RX_BASE_PAIR:
+            raise ValueError('live map requires the unchanged RX_BASE follower')
+        check_live_map_receipt(trial, receipt)
+    elif any(k in receipt for k in ('live_map_version', 'live_map_delay_ms', 'live_map_trigger',
+                                    'live_map_window_unix_ns')):
+        raise ValueError('crossed live map observation')
     if pair in (FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR):
         plan = json.loads((trial/'plan.json').read_text())
         check_install_pair(receipt.get('hi3372_signed_sha256'), pair, plan)
@@ -492,7 +537,7 @@ def check_refresh_receipt(trial, receipt):
     if pair in B2_QUEUE_PAIRS:
         isolated = plan.get('sed_map_trace_version') == 3
         if (isolated != (receipt.get('media_txpd_trace') is True) or
-                isolated != (receipt.get('diagnostic_only') is True) or
+                (isolated or live_map) != (receipt.get('diagnostic_only') is True) or
                 isolated != ('media_txpd_trace_sha256' in receipt) or
                 isolated == ('vendor_install_boot_sha256' in receipt) or
                 receipt.get('sed_map_trace_version') != plan.get('sed_map_trace_version') or
@@ -516,6 +561,13 @@ def check_refresh_receipt(trial, receipt):
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
     isolated = 'sed_map_trace_version' in plan
+    live_map = plan.get('ws63_trial') == LIVE_MAP_TRIAL
+    if live_map:
+        if signed != HOST_HANDOFF_SIGNED or pair != FANGGE_VENDOR_MEDIA_RX_BASE_PAIR:
+            raise ValueError('live map requires HANDOFF and RX_BASE')
+        check_live_map_plan(plan)
+    elif 'live_map_version' in plan or 'live_map_delay_ms' in plan:
+        raise ValueError('live map requires the isolated HANDOFF window')
     if pair != FANGGE_VENDOR_MEDIA_RX_BASE_PAIR and (
             'vendor_rx_base_version' in plan or plan.get('ws63_trial') == RX_BASE_TRIAL):
         raise ValueError('RX base trial requires its own follower')
@@ -523,9 +575,9 @@ def check_install_pair(signed, pair, plan):
             'vendor_child_map_version' in plan or plan.get('ws63_trial') == CHILD_MAP_TRIAL):
         raise ValueError('child map trial requires its own follower')
     if pair in CENTRE_MAP_PAIRS:
-        if pair == FANGGE_VENDOR_MEDIA_RX_BASE_PAIR:
+        if pair == FANGGE_VENDOR_MEDIA_RX_BASE_PAIR and not live_map:
             check_rx_base_plan(plan)
-        else:
+        elif pair == FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR:
             check_child_map_plan(plan)
         if signed != HOST_HANDOFF_SIGNED:
             raise ValueError('child map requires HANDOFF')
@@ -539,7 +591,7 @@ def check_install_pair(signed, pair, plan):
     elif 'rx_stamp_version' in plan or plan.get('ws63_trial') in (RX_STAMP_TRIAL, SED_STAMP_TRIAL):
         raise ValueError('RX stamp requires its own follower')
     if signed == HOST_HANDOFF_SIGNED:
-        if pair != FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR and (
+        if not live_map and pair != FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR and (
                 isolated or any(k in plan for k in ('txpd_pc', 'diagnostic_only', 'performance_eligible', 'hits'))):
             raise ValueError('HANDOFF installation uses normal traffic only')
     elif 'tx_handoff_version' in plan or plan.get('ws63_trial') == HANDOFF_TRIAL:
@@ -613,6 +665,8 @@ def check_install_pair(signed, pair, plan):
                             ws63_source_revision=RX_BASE_REVISION, rx_event_track_version=1,
                             ws63_flash_range=[0x230000,0x3c3000], restore_309=CHILD_MAP_READBACK,
                             readback_309_expected=RX_BASE_READBACK, b2_ingress_version=1)
+            if live_map:
+                required.update(ws63_reused=True, restore_309=RX_BASE_READBACK)
         elif pair == FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR:
             required.update(hi3372_trial=HANDOFF_TRIAL, ws63_elf=CHILD_MAP_ELF,
                             ws63_source_revision=CHILD_MAP_REVISION, rx_event_track_version=1,
@@ -978,7 +1032,101 @@ def collect(fd, raw, wait):
         raw.extend(data)
 
 
-def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
+LIVE_MAP_LATE_NS = 150_000_000
+LIVE_MAP_BOOT_NS = 17_000_000_000
+
+
+def live_map_target(marks, state):
+    """The live UART observer timestamps complete lines on this host's real-time clock."""
+    connected, configured = marks['connected'], marks['configured']
+    if (any(type(mark[key]) is not int for mark in (connected, configured)
+            for key in ('host_unix_ns', 'uart_offset'))
+            or not state['live_map_window_unix_ns'] <= connected['host_unix_ns'] <= configured['host_unix_ns']
+            or not state['marker']['uart_offset'] < connected['uart_offset'] < configured['uart_offset']):
+        raise ValueError('stale or out-of-order live map boundary')
+    return dict(configured_unix_ns=configured['host_unix_ns'], configured_uart_offset=configured['uart_offset'],
+                target_unix_ns=configured['host_unix_ns'] + state['live_map_delay_ms'] * 1_000_000)
+
+
+def poll_live_map(out, state, proc):
+    """Signal once, or keep the first missed-window reason and continue collecting retirement."""
+    if 'live_map_trigger' in state:
+        return
+    peer = out.parent / 'observe'
+    path = peer / 'label-status-boundaries.json'
+    try:
+        marks = json.loads(path.read_bytes()) if path.exists() else {}
+        if not isinstance(marks, dict):
+            raise ValueError('invalid live labels')
+        if ('disconnected' in marks or (peer/'label-status-parent-retired.json').exists()
+                or (peer/'result.json').exists()):
+            result = dict(status='retired')
+        elif time.monotonic_ns() - state['pmu_launch_ns'] >= LIVE_MAP_BOOT_NS:
+            result = dict(status='timeout')
+        elif proc.poll() is not None:
+            result = dict(status='boot_ended')
+        elif 'configured' not in marks:
+            return
+        else:
+            result = live_map_target(marks, state)
+            now = time.time_ns()
+            error = now - result['target_unix_ns']
+            if error < 0:
+                return
+            result.update(error_ns=error)
+            if error > LIVE_MAP_LATE_NS:
+                result.update(status='late', checked_unix_ns=now)
+            else:
+                # File existence is the only handshake. Bracket publication instead of
+                # treating this host timestamp as an observed Controller sample.
+                (out/'live-map-go').touch(mode=0o600, exist_ok=False)
+                result.update(status='issued', signal_unix_ns=now, publish_end_unix_ns=time.time_ns())
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        result = dict(status='invalid', reason=str(exc))
+    state['live_map_trigger'] = result
+
+
+def check_live_map_receipt(trial, receipt):
+    """Validate boot and trigger provenance independently of the map sample's validity."""
+    out = trial/'observed-3372'
+    peer = trial/'observe'
+    expected = dict(live_map_version=1, live_map_delay_ms=850, diagnostic_only=True,
+                    performance_eligible=False, media_txpd_trace=False, boot_exit=0, snapshot_exit=0,
+                    readback309_sha256=sed_readback_id(trial),
+                    vendor_install_boot_sha256=hashlib.sha256((out/'normal-restart.log').read_bytes()).hexdigest())
+    event = receipt.get('live_map_trigger')
+    if (any(type(receipt.get(k)) is not type(v) or receipt[k] != v for k, v in expected.items())
+            or not isinstance(event, dict) or type(receipt.get('live_map_window_unix_ns')) is not int
+            or receipt.get('marker') != json.loads((peer/'announce-request.json').read_bytes())):
+        raise ValueError('wrong live map boot or trigger identity')
+    signal = out/'live-map-go'
+    if event.get('status') != 'issued':
+        if signal.exists() or event.get('status') not in ('retired', 'timeout', 'boot_ended', 'late', 'invalid'):
+            raise ValueError('unexpected live map signal')
+        return
+    marks = json.loads((peer/'label-status-boundaries.json').read_bytes())
+    target = live_map_target(marks, receipt)
+    raw = (peer/'23121309.uart.bin').read_bytes()
+    offsets = label_status_boundaries(raw, receipt['marker']['uart_offset'])
+    if (signal.is_symlink() or signal.read_bytes() or
+            any(event.get(k) != v for k, v in target.items()) or
+            any(type(event.get(k)) is not int for k in ('signal_unix_ns', 'publish_end_unix_ns', 'error_ns')) or
+            event['error_ns'] != event['signal_unix_ns'] - target['target_unix_ns'] or
+            not 0 <= event['error_ns'] <= LIVE_MAP_LATE_NS or
+            event['signal_unix_ns'] > event['publish_end_unix_ns'] or
+            offsets != {k: v['uart_offset'] for k,v in marks.items()} or
+            ('disconnected' in marks and marks['disconnected']['host_unix_ns'] <= event['signal_unix_ns'])):
+        raise ValueError('unbound live map signal or late decision')
+
+
+def run_debug(out, stage, layout='connect', *, bcpu_status_window=False, live_map_boot=False):
+    env = os.environ.copy()
+    env.pop('PEER_LIVE_MAP', None)
+    if live_map_boot:
+        if (out.resolve() != ARTIFACTS / LIVE_MAP_TRIAL / 'observed-3372' or stage != 'boot'
+                or layout != HOST_HANDOFF_LAYOUT or bcpu_status_window or (out/'live-map-go').exists()):
+            raise ValueError('live map signal is exclusive to the isolated HANDOFF boot')
+        env['PEER_LIVE_MAP'] = '1'
     log = out / {'boot': 'normal-restart.log', 'offset-boot-trace': 'offset-boot-trace.log',
                  'schedule-boot-trace': 'schedule-boot-trace.log',
                  'schedule-parent-boot-trace': 'schedule-parent-boot-trace.log',
@@ -1000,7 +1148,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
             '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled; reset_config none', '-f', str(TCL)]
     sed_window = out.parent.parent == ARTIFACTS and out.parent.name in SED_PREFLIGHT
-    return subprocess.Popen(args, env={**os.environ, 'READOUT': str(out), 'PEER_STAGE': stage,
+    return subprocess.Popen(args, env={**env, 'READOUT': str(out), 'PEER_STAGE': stage,
                                        'PEER_LAYOUT': layout,
                                        'PEER_SED_READBACK': (sed_readback_id(out.parent)
                                                              if sed_window else ''),
@@ -1483,6 +1631,11 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             vendor_schedule=False, vendor_b0_t=False, member_ready_trace=False, label_gate_trace=False, media_txpd=False):
     if not trial.is_relative_to(ARTIFACTS):
         raise ValueError('expected existing trial under artifacts/ws63-audio')
+    live_map = trial.name == LIVE_MAP_TRIAL
+    if live_map and (trial != ARTIFACTS/LIVE_MAP_TRIAL or not service_elf or (trial/'observe').exists()
+                     or any((boot_check, announcer_trial, bcpu_status_window, vendor_schedule, vendor_b0_t,
+                             member_ready_trace, label_gate_trace, media_txpd))):
+        raise ValueError('live map requires a fresh paired observation with no other trace')
     if media_txpd and (boot_check or not service_elf or announcer_trial or vendor_b0_t or
                        member_ready_trace or label_gate_trace or bcpu_status_window or vendor_schedule):
         raise ValueError('TXPD trace requires a fresh paired trial with no other observation')
@@ -1562,6 +1715,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         raise ValueError('explicit one-shot TXPD observation and matching signed candidate required')
     identity = verified_announcer(announcer_trial or trial)
     pair = (identity['image'], identity['package_sha256'])
+    if live_map and (signed != HOST_HANDOFF_SIGNED or pair != FANGGE_VENDOR_MEDIA_RX_BASE_PAIR):
+        raise ValueError('live map requires the original HANDOFF and RX_BASE applications')
     install = pair in INSTALL_PAIRS
     if install or signed in HOST_PATH_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
@@ -1622,6 +1777,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         state.update(vendor_child_map_version=1)
     if pair in STAMP_PAIRS:
         state.update(rx_stamp_version=1, plan_sha256=hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest())
+    if live_map:
+        state.update(live_map_version=1, live_map_delay_ms=plan['live_map_delay_ms'], diagnostic_only=True,
+                     performance_eligible=False, media_txpd_trace=False, readback309_sha256=sed_readback_id(trial))
     if media_txpd:
         state.update(media_txpd_trace=True,diagnostic_only=True)
         if isolated:
@@ -1684,10 +1842,16 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                 stage = 'schedule-boot-trace'
             elif phase_trial:
                 stage = 'offset-boot-trace'
-            with run_debug(out, stage, layout, bcpu_status_window=bcpu_status_window) as proc:
+            if live_map:
+                state['live_map_window_unix_ns'] = time.time_ns()
+            with run_debug(out, stage, layout, bcpu_status_window=bcpu_status_window,
+                           live_map_boot=live_map) as proc:
                 end = time.monotonic() + 30
                 while time.monotonic() < end:
-                    collect(fd, raw, min(0.2, end - time.monotonic()))
+                    if live_map:
+                        poll_live_map(out, state, proc)
+                    tick = 0.01 if live_map and 'live_map_trigger' not in state else 0.2
+                    collect(fd, raw, min(tick, end - time.monotonic()))
                 state['boot_exit'] = proc.wait(timeout=5)
             trace_path = out / (f'{stage}.log' if phase_trial or vendor_b0_t or member_ready_trace or label_gate_trace or media_txpd
                                  else 'normal-restart.log')

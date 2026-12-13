@@ -1,0 +1,121 @@
+"""No devices or trial files. Synthetic capture, controller and timeline records."""
+import unittest
+
+import live_map as lm
+
+
+def trace(**kw):
+    values = dict(via='AP2', pc='0x3cd18', env='0x1a880', group='0x1b000',
+                  ids='000001000200', group_ids='0008', parent='220000000000000000f0',
+                  child='0a000000000000000090', event=58, tx=58, rx=58)
+    line = ' '.join(f'{k}={v}' for k, v in dict(values, **kw).items())
+    route = ('LIVE_MAP_ROUTE code0=0x0c451503 code1=0xd80395be\n' if kw.get('via') == 'AP0' else
+             'LIVE_MAP_ROUTE code0=0x00000000 code1=0x00000000\nOFFSET_TRACE cleanup=running\n')
+    return ('Info : LIVE_MAP_BEGIN\n'+route+'Info : LIVE_MAP_SAMPLE '+line+
+            '\nLIVE_MAP_END elapsed_ms=453 restored=1\n').encode()
+
+
+def follower():
+    first = '0a000000000000000000'
+    second = '22000000000000000000'
+    return dict(events=90, parent=31, epoch=44, handle=1, instant=321, pid='aa2211', edges=[
+        dict(revision=1, event=0, parent_sed=first, t_live=first, g_candidates={'and': first}),
+        dict(revision=2, event=35, parent_sed=second, t_live=second, g_candidates={'and': second})])
+
+
+def control():
+    t = follower()
+    host = dict(ready=True, same_member=True, generation=9, set=8, label=0, handle=162, connection=1,
+                group_handle=0, conflicts=0,
+                operations=[dict(name=name, confirmed=True) for name in ('set_tx', 'set_rx')])
+    ingress = dict(complete=True, records=[
+        dict(opcode=k, peer='eeef339b8d5c', pdu='') for k in ('00b0', '00b2')])
+    record = dict(group='8', label='0', member='0', generation='31', instant='321', acb='0')
+    opened = dict(ssap_open=True, hi3372_member_up=True, ws63_ready=True, label_before_create=True,
+                  member_hci=dict(complete=True, overflow=0, generation=9, conn=1, set=8, handle=162),
+                  host_paths=host, vendor_context=dict(confirmed=True, records=[record]), vendor_ingress=ingress,
+                  vendor_radio=dict(confirmed=True, maps=[dict(parent_sed=t['edges'][0]['parent_sed'])]),
+                  vendor_install=dict(confirmed=True, rows=dict(
+                      QUERY_VENDOR_PLAN=[dict(instant='321', pid='aa2211', epoch='44')],
+                      QUERY_VENDOR_CHILD=[dict(epoch='44', handle='1', generation='31')])))
+    receipt = dict(status=0, returned_set=8, returned_member_count=1, returned_member_handle=162)
+    return dict(protected=True, control_identity=dict(confirmed=True), b2_queue=dict(confirmed=True),
+                controller=dict(set_opcode=0x2811, configured=True, raw_set=receipt), open=opened)
+
+
+class LiveMap(unittest.TestCase):
+    def test_parent_advances_child_holds(self):
+        g = lm.sample(trace())
+        self.assertEqual((g['maps']['parent_upper'], g['maps']['child_upper']), (15, 9))
+        result = lm.compare(g, follower())
+        self.assertEqual(result['selected'], 'first_intersection')
+        self.assertEqual(result['t_event_range'], [35, 89])
+        self.assertEqual(result['t_child_matches'], [1])
+        self.assertTrue(result['discriminated'])
+
+    def test_follow_and_other(self):
+        for child, verdict in [('22000000000000000000', 'updated_intersection'),
+                               ('2a000000000000000000', 'neither_intersection')]:
+            g = lm.sample(trace(via='AP0', pc='none', child=child))
+            self.assertEqual(lm.compare(g, follower())['selected'], verdict)
+
+    def test_torn_or_invalid_snapshot(self):
+        for field in (dict(pc='none'), dict(via='AP0'), dict(env='0x1fffc'), dict(group='0x1a888'),
+                      dict(env='0x1a881'), dict(group='0xffff'), dict(ids='000002000200'),
+                      dict(group_ids='0009'), dict(event=2**32), dict(tx=2**39), dict(rx=2**39),
+                      dict(child='deadcafe'), dict(parent='x'*20), dict(child='0'*18+'f0')):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                lm.sample(trace(**field))
+        for data in (trace()*2, trace().splitlines()[1], trace().replace(b'restored=1', b'restored=0'),
+                     trace().replace(b'LIVE_MAP_END', b'LIVE_MAP_SAMPLE'),
+                     trace().replace(b'OFFSET_TRACE cleanup=running', b''),
+                     trace(via='AP0', pc='none').replace(b'0x0c451503', b'0x0c451502')):
+            with self.assertRaises(ValueError):
+                lm.sample(data)
+
+    def test_no_unique_transition(self):
+        g = lm.sample(trace())
+        t = follower()
+        t['edges'][1]['parent_sed'] = t['edges'][0]['parent_sed']
+        self.assertFalse(lm.compare(g, t)['discriminated'])
+        t = follower()
+        t['edges'][0]['parent_sed'] = t['edges'][1]['parent_sed']
+        self.assertFalse(lm.compare(g, t)['discriminated'])
+        t = follower()
+        t['edges'][1]['g_candidates'] = t['edges'][0]['g_candidates']
+        self.assertFalse(lm.compare(g, t)['discriminated'])
+        self.assertFalse(lm.compare(lm.sample(trace(parent=t['edges'][0]['parent_sed'])), t)['discriminated'])
+
+    def test_boundary_or_mixed_counters_retain_raw_values(self):
+        for event, tx in [(35, 35), (34, 34), (58, 57), (89, 89), (91, 91)]:
+            g = lm.sample(trace(event=event, tx=tx, rx=event))
+            result = lm.compare(g, follower())
+            self.assertFalse(result['discriminated'])
+            self.assertTrue(result['matches_first'])
+            self.assertFalse(result['matches_current'])
+
+    def test_member_not_local_generation_equality(self):
+        ident = lm.transaction(control(), follower())
+        self.assertEqual(ident['g_generation'], 9)
+        self.assertEqual(ident['g_handle'], 162)
+        for key, value in [('parent', 9), ('epoch', 9), ('pid', 'aa0000'), ('instant', 345), ('handle', 162)]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                lm.transaction(control(), dict(follower(), **{key:value}))
+
+    def test_crossed_transactions(self):
+        for obj, field, value in [('open', 'ssap_open', False), ('open', 'ws63_ready', False),
+                                  ('host_paths', 'group_handle', 8), ('host_paths', 'same_member', False),
+                                  ('member_hci', 'generation', 31), ('member_hci', 'handle', 1),
+                                  ('vendor_context', 'confirmed', False), ('vendor_install', 'confirmed', False)]:
+            c = control()
+            (c['open'] if obj == 'open' else c['open'][obj])[field] = value
+            with self.subTest(obj=obj, field=field), self.assertRaises(ValueError):
+                lm.transaction(c, follower())
+        c = control()
+        c['controller']['raw_set']['returned_member_handle'] = 1
+        with self.assertRaises(ValueError):
+            lm.transaction(c, follower())
+
+
+if __name__ == '__main__':
+    unittest.main()
