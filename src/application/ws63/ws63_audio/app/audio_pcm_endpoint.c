@@ -2595,7 +2595,7 @@ audio_result audio_pcm_endpoint_fault_source_flush(uint32_t retired_parent_gener
     if(endpoint.phase!=PARKED || audio_get_state(endpoint.context)!=AUDIO_DISCONNECTED)return AUDIO_E_STATE;
     r=ws63_native_deadline_quiescent();if(r!=AUDIO_OK)return r;
     r=audio_service_session_fault_reports_ready(retired_parent_generation);if(r!=AUDIO_OK)return r;
-#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+#if defined(WS63_AUDIO_PCM_BODY_PERIODIC) || defined(WS63_AUDIO_QUERY_MEDIA)
     r=audio_service_session_fault_reports_flush(retired_parent_generation);if(r!=AUDIO_OK)return r;
 #endif
     unsigned found=0;endpoint.busy=1;

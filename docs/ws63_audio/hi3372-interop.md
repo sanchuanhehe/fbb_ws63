@@ -7633,3 +7633,33 @@ cmake -S src/application/ws63/ws63_audio -B "$d" -G Ninja -DAUDIO_SANITIZERS=ON 
 cmake --build "$d" -j8 --target test_query_endpoint
 ctest --test-dir "$d" -R '^query_media_endpoint_cancel$' --output-on-failure
 ```
+
+### 2026-12-14 先完成本代次故障清退，再输出 309 的批量记录
+
+在 `f4e7e0e77` 上用真实 Host 和一笔尚未归还的发送复现。旧代码一旦看到
+故障就开放输出，父链丢失、底层归还后，控制层尚未全部静止就已经打印。
+`before.log` 的 `!reported_raw && !radio_reports && !ledger_reports` 断言失败。
+同文件另一项是沙箱下 LeakSanitizer 无法启动，单列为环境错误。
+
+现在串行 QUERY_MEDIA 沿用现有故障出口。先记录源停点，等待端点 PARKED、
+Host 重整为 DISCONNECTED、定时器静止、旧成员和父链退休、池与控制队列
+清空、原生对端不存在。核对代次和任务上下文后才读取留存的原生槽，并一次
+输出 TX_RAW、TX_LEDGER 和收发观测。未开启发送时不补造账本。新增的
+`QUERY_FAULT_DETAIL version=1` 标识此出口、各项输出状态和本机输出起止时间，
+不表示成功 RELEASE。依赖 LLCP 的图和 PHY 记录仍在关闭 LLCP 前独立保留。
+不改变协议、回调、资源归还或业务时钟。
+
+主机回归使用真实会话、公开池、故障及解绑逻辑。无线退休由夹具显式提供，
+夹具通用关闭终态为 CLOSED，测试另设为板端故障终态 FAULTED。覆盖在途 TX、
+迟归还、代次、ISR、错误任务、未静止队列和原生 peer、重新占用及重复输出。
+测试把历史 3218361 µs 作为账本阻塞注入量，仅在清退门槛通过后才推进模型
+时钟，不表明已测得实板输出耗时。常规 STOP／RELEASE 未走故障打印。
+用上节命令增加构建目标 `test_query_media`，筛选
+`^query_media_(follower_fault_reports|endpoint_cancel)$`。两项通过。
+全量 ASan、UBSan、LSan 两种池配置分别 1821/1821 与 1822/1822，通过。
+旧的 LINK_CHECK、IV_LAST 及相关回放仍逐字节一致，业务 FAIL 原样保留。
+
+原始脚本、补丁、失败与回归日志位于
+`artifacts/ws63-audio/hi3372-query-fault-retire-20261214/`，
+清单 SHA-256 为 `773ab9023ea0a732e2c53040cfd84b974ed6ee0e70c24c88a782a01e142670bf`。
+仅验证软件时序。尚无此修复的实板输出，未新增 RF 或双向 PCM 结果。

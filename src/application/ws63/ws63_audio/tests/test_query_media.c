@@ -350,6 +350,59 @@ static void stop_pair(void)
     pump();pump();
     assert(released==1 && audio_get_state(core)==AUDIO_DISCONNECTED && transport_calls==1);
     assert(audio_service_session_channel_released() && !tx_live && !peer.pending && !deferred.active);
+    assert(!query_fault_output_released && !query_fault_details);
+}
+static void fault_reports(void)
+{
+    /* Real Host fault with a submitted frame. The model radio can retire
+     * only after the test explicitly signals completion and parent loss. */
+    assert(core->stats.credits==1 && tx_inflight && !ledger_reports && !radio_reports);
+    assert(audio_backend_fault(core,AUDIO_E_TIMEOUT)==AUDIO_OK);
+    (void)audio_ws63_host_poll();
+    assert(audio_get_state(core)==AUDIO_FAULTED && !tx_retired);
+    audio_service_session_abort(AUDIO_E_TIMEOUT);
+    audio_service_session_close();
+    assert(owner.active && channel.bound);
+    parent_alive=0;tx_done=1;retired=1;
+    for(unsigned i=0;i<8 && (channel.bound || !tx_retired);++i) {
+        now+=1000;
+        (void)audio_service_session_channel_poll();
+        (void)audio_ws63_host_poll();
+        audio_service_session_close();
+    }
+    assert(!owner.active && !channel.bound && !channel.native.owned && channel.tx_final_valid);
+    assert(channel.fault && tx_retired==1 && core->stats.credits==2 && !tx_live);
+    /* Stub close maps all releases to CLOSED. The retained fault exit on
+     * the boards uses FAULTED and never a normal channel completion. */
+    assert(channel.native.native_retired);
+    channel.native.state=WS63_CHANNEL_FAULTED;
+    assert(!reported_raw && !radio_reports && !ledger_reports && !query_fault_details);
+    assert(audio_service_session_fault_reports_flush(2)==AUDIO_E_STALE);
+    assert(audio_service_session_fault_reports_flush(1)==AUDIO_E_BUSY);
+    llcp_quiet=ssap_quiet=AUDIO_OK;
+    assert(audio_service_session_quiescent(1)==AUDIO_OK);
+    assert(fault_retirement_reports==1 && !reported_raw && !radio_reports && !ledger_reports);
+    peer_report_quiet=AUDIO_E_BUSY;
+    assert(audio_service_session_fault_reports_flush(1)==AUDIO_E_BUSY);
+    peer_report_quiet=AUDIO_OK;
+    assert(audio_ws63_host_rearm(1)==AUDIO_OK && audio_get_state(core)==AUDIO_DISCONNECTED);
+    retained_tx_stats.reserved_buffers=1;
+    assert(audio_service_session_fault_reports_flush(1)==AUDIO_E_BUSY);
+    retained_tx_stats.reserved_buffers=0;
+    irq=1;assert(audio_service_session_fault_reports_flush(1)==AUDIO_E_CONTEXT);irq=0;
+    tid=16;assert(audio_service_session_fault_reports_flush(1)==AUDIO_E_CONTEXT);tid=15;
+    assert(!reported_raw && !radio_reports && !ledger_reports && !query_fault_details);
+    const uint64_t parked=now;
+    query_fault_stall_us=3218361;
+    assert(audio_service_session_fault_reports_flush(1)==AUDIO_OK);
+    assert(audio_service_session_fault_reports_flush(1)==AUDIO_OK);
+    assert(query_fault_details==1 && now==parked+query_fault_stall_us);
+    assert(audio_get_state(core)==AUDIO_DISCONNECTED && core->stats.credits==2 && !core->stats.tx_used);
+    peer_report_quiet=AUDIO_E_BUSY;
+    assert(audio_service_session_fault_reports_flush(1)==AUDIO_E_BUSY && query_fault_details==1);
+    assert(reported_raw && radio_reports==1 && ledger_reports==1 && error_reports==1);
+    assert(!normal_reports_released && !reported_details && !saved_map_reports && !stopped && !released);
+    assert(channel.fault && channel.native.state==WS63_CHANNEL_FAULTED);
 }
 int main(int argc,char **argv)
 {
@@ -360,6 +413,9 @@ int main(int argc,char **argv)
     int no_slot=!strcmp(argv[1],"reservation");
     configure_pair(no_slot,!strcmp(argv[1],"first"));
     if(no_slot)return 0;
+    if(!strcmp(argv[1],"fault_reports")) {
+        start_pair("normal");one_frame();fault_reports();return 0;
+    }
     start_pair(argv[1]);
     if(started){one_frame();stop_pair();}
     return 0;

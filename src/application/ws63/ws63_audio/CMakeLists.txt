@@ -1442,7 +1442,7 @@ if(AUDIO_SANITIZERS)
     target_compile_options(test_query_media PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(test_query_media PRIVATE -fsanitize=address,undefined)
 endif()
-foreach(query_case normal first alternate late reject security stale missing cancel reservation
+foreach(query_case normal first alternate late reject security stale missing cancel reservation fault_reports
         release_wait release_fast release_expired release_security release_stale release_epoch release_reverse)
     add_test(NAME query_media_follower_${query_case} COMMAND test_query_media ${query_case})
 endforeach()

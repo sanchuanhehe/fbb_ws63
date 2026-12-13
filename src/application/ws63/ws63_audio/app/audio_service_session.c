@@ -268,6 +268,9 @@ static void initial_map_report_once(void)
 #if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
 static audio_channel_parent_snapshot retired_parent_maps;
 static uint8_t normal_reports_released;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+static uint8_t query_fault_output_released;
+#endif
 static uint32_t report_dropped;
 static audio_result report_map_result;
 #endif
@@ -277,7 +280,11 @@ static void clock_retry_report_once(void)
 }
 static int normal_output_held(void)
 {
-#if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+#if defined(WS63_AUDIO_QUERY_MEDIA) && defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+    /* A fault alone cannot authorize the blocking TX/RX dump. The native
+     * slot and final ledger are retained for the current generation. */
+    return channel.media_enabled && !normal_reports_released && !query_fault_output_released;
+#elif defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
     return channel.media_enabled && !normal_reports_released && !channel.fault &&
         !channel.native.fault && !owner.channel_fault;
 #else
@@ -917,6 +924,9 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
         reported_clock_retry=reported_details=reported_initial_map=0;
 #if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
         memset(&retired_parent_maps,0,sizeof(retired_parent_maps));normal_reports_released=0;report_dropped=0;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+        query_fault_output_released=0;
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         timing_reports_released=0;
@@ -2618,6 +2628,9 @@ audio_result audio_service_session_channel_poll(void)
 #if defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
         if(retired_parent_maps.captured && !normal_reports_released && report_dropped!=UINT32_MAX)++report_dropped;
         memset(&retired_parent_maps,0,sizeof(retired_parent_maps));normal_reports_released=0;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+        query_fault_output_released=0;
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         timing_reports_released=0;
@@ -2778,7 +2791,21 @@ audio_result audio_service_session_fault_reports_ready(uint32_t generation)
 }
 audio_result audio_service_session_fault_reports_flush(uint32_t generation)
 {
-#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+#if defined(WS63_AUDIO_QUERY_MEDIA) && defined(WS63_AUDIO_PCM_SESSION) && !defined(WS63_AUDIO_PCM_COLD_CONTROL)
+    audio_result r=audio_service_session_fault_reports_ready(generation);
+    if(r!=AUDIO_OK)return r;
+    if(query_fault_output_released)return AUDIO_OK;
+    /* The fault map and PHY have their own earlier quiet outlet before
+     * LLCP close. Do not render the normal CLOSE map or a fictitious ledger
+     * if TX never opened. Reuse the retained native slot before any rebind. */
+    uint64_t begin=uapi_tcxo_get_us();query_fault_output_released=1;
+    raw_report_once();radio_report_if_quiet();
+    uint64_t end=uapi_tcxo_get_us();
+    osal_printk("[AUDIOPCM] QUERY_FAULT_DETAIL version=1 parent=%u child=%u handle=%u begin_us=%llu end_us=%llu tx_final=%u raw=%u ledger=%u radio=%u irq=0\r\n",
+        generation,channel.native.epoch,channel.native.handle,(unsigned long long)begin,(unsigned long long)end,
+        channel.tx_final_valid,reported_raw,reported_ledger,reported_radio);
+    return AUDIO_OK;
+#elif defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     audio_result r=audio_service_session_fault_reports_ready(generation);
     if(r!=AUDIO_OK)return r;
 #ifdef WS63_AUDIO_PCM_SOURCE_JOBS

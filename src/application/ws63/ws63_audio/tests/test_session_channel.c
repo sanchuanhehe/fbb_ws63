@@ -38,6 +38,10 @@ audio_result audio_channel_map_report_saved(const ws63_native_channel *c,const a
 static unsigned fault_map_reports;
 static unsigned transport_calls,source_phase_calls;
 static unsigned radio_reports,radio_delivery_reports,phase_reads,ledger_reports,error_reports;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+static unsigned query_fault_details;
+static uint64_t query_fault_stall_us;
+#endif
 static unsigned parent_request_reports,parent_applied_reports;
 static unsigned fault_retirement_reports,native_rx_used;
 static audio_result phase_result=AUDIO_E_STATE;
@@ -171,10 +175,23 @@ int osal_printk(const char *f,...)
     }
     if(strstr(f," TX_LEDGER ")) {
         assert(!irq && tid==15);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+        if(query_fault_stall_us) {
+            assert(query_fault_output_released && !normal_reports_released && !parent_alive &&
+                   !channel.bound && !channel.tx_open && !channel.rx.initialized && !channel.native.owned);
+            now+=query_fault_stall_us;
+        }
+#endif
         /* Normal ledger follows the actual close marker; faults remain faulted. */
         if(!channel.fault && !channel.native.fault && !owner.channel_fault)assert(reported_retired);
         ++ledger_reports;
     }
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    if(strstr(f," QUERY_FAULT_DETAIL ")) {
+        assert(!irq && tid==15 && query_fault_output_released && !normal_reports_released);
+        ++query_fault_details;
+    }
+#endif
     if(strstr(f," RX_ERROR ")) { assert(!irq && tid==15);++error_reports; }
     if(strstr(f," RX_RADIO_DELIVERY ")) { assert(!irq && tid==15);++radio_delivery_reports; }
     return 0;
