@@ -8122,3 +8122,28 @@ MIC、发送确认或同一个包。暂未增加试跑、调试停点或 IQ。
 TX_RETIRE 观测仍按 320 B 解析，不能输入 7400 B 解析器。旧 RX_HISTORY
 两次前缀有重合，不相加。尚需核定 SDK 实际链接空间、签名、同一成员
 身份及退场读数。该诊断不参与回调、消费或资源判定。
+
+#### MEMBER_HISTORY SDK 和离线制包
+
+源码 `2e9e29f76`。目录均在 artifacts/ws63-audio 下。
+hi3372-member-history-20261214/checked.sh 给出 SDK 构建全命令，
+该目录清单 SHA-256 为 1480f0e935a6004f93c0a982b36f00a18e59e8884fcda95fd01ac8c2ead5b305。
+实际 ELF e4c05a557c9fdf93e09648b5300ec15d0f72eb13f7cf4642d43a80fd2582d251，
+签名 0b820faa68dc9484b9eedc5b709dc93e6b5585e669589f0caa2548cf21c36067。
+dispatch-link.json 仍指向原有 ICB 处理者。CM 记录占 64 B，历史记录
+7400 B。与 MEMBER_CLOCK 的 BSS 末尾相比从 0x600179b8 移至 0x600196d8，
+到下一 USB 段有 18728 B 间隔，不能据此宣称运行期可用堆。
+
+hi3372-member-history-preflight-20261214 的 package.sh 仅生成安装及
+恢复包，需给全新输出目录。离线执行
+`PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B artifacts/ws63-audio/hi3372-member-history-preflight-20261214/check-pack.py`。
+加载工具 39 项测试通过。初次独立复核误按文件尾取应用，已保存
+failed-tail-assumption.log。SDK tools/pkg/packet_create.py 第 86、102、126
+行表明每条后填 16 个零。按实际条目偏移 30852、镜像长度 1208320、
+两个填充区分别比对通过。未修改包或期望应用。
+
+保持 [0x2d000,0x154000) 共 295 扇区。新签名长 1207264 B，保留原尾
+1056 B，整区期望 790cdf3d90dd1c883c5fbeaca23168998951189ab524b7386271f37f528c2038。
+回退包逐字节等于 MEMBER_CLOCK 实读，含其 2128 B 尾，整区
+55012035e0cb4f1ed10738e5822aac8d55fda1767f70775086c038fe2f71482d。
+本节未执行刷写、重启或新互通。

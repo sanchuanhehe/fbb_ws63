@@ -12,7 +12,7 @@ from loader_download import (
     START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, XIP, FOTA, SAMPLE, ERASED,
     HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN, HOST_TAIL_RELEASE, HOST_TAIL_PARENT, HOST_FAULT_RELEASE,
     HOST_START_RELEASE, HOST_HANDOFF_RELEASE, HOST_LEAD_RELEASE, HOST_DISPATCH_RELEASE, HOST_CANCEL_RELEASE, HOST_START_SPAN,
-    GROUP_INSTALL_RELEASE, GROUP_INSTALL_SPAN, MEMBER_CLOCK_RELEASE,
+    GROUP_INSTALL_RELEASE, GROUP_INSTALL_SPAN, MEMBER_CLOCK_RELEASE, MEMBER_HISTORY_RELEASE,
     LOADER, apply, controller_followup, d2_ready, download_command,
     prepare, release_spans, scratch_test, transmit, verify_package_manifest,
 )
@@ -383,6 +383,16 @@ class Downloads(unittest.TestCase):
     def test_member_clock_restores_the_entire_group_install_readback(self):
         self.check_pinned_media_pair(GROUP_INSTALL_RELEASE, MEMBER_CLOCK_RELEASE, 2928, 2128, GROUP_INSTALL_SPAN)
 
+    def test_member_history_restores_the_entire_member_clock_readback(self):
+        self.check_pinned_media_pair(MEMBER_CLOCK_RELEASE, MEMBER_HISTORY_RELEASE, 2128, 1056, GROUP_INSTALL_SPAN)
+
+    def test_member_history_rejects_aliases(self):
+        candidate = b"member history"
+        entry = dict(signed_sha256=hashlib.sha256(candidate).hexdigest())
+        for other in (MEMBER_CLOCK_RELEASE, GROUP_INSTALL_RELEASE, "unregistered"):
+            with self.subTest(other=other), self.assertRaisesRegex(ValueError, "ambiguous member"):
+                controller_followup({other: entry, MEMBER_HISTORY_RELEASE: entry}, candidate)
+
     def test_member_clock_cannot_alias_an_older_signed_release(self):
         candidate = b"member clock"
         entry = dict(signed_sha256=hashlib.sha256(candidate).hexdigest())
@@ -442,7 +452,7 @@ class Downloads(unittest.TestCase):
                     verify_package_manifest(m,before,action,action.encode(),data,same_window_predecessor=name)
                 verify(manifest)
                 if name in (HOST_TAIL_RELEASE, HOST_START_RELEASE, HOST_HANDOFF_RELEASE, HOST_LEAD_RELEASE,
-                            GROUP_INSTALL_RELEASE):
+                            GROUP_INSTALL_RELEASE, MEMBER_CLOCK_RELEASE):
                     for prior in (before, before[:MEDIA_SPAN], before[:-1]):
                         with self.assertRaises(ValueError):
                             verify_package_manifest(manifest,prior,action,action.encode(),data)
