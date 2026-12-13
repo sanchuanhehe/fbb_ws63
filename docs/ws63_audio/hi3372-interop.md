@@ -4122,3 +4122,89 @@ pair-offline.json 仅核对已构建文件及历史前像。host-tools.log 302 �
 host-coupler.log 15 项主机测试通过。replay.sha256 对应 REFRESH、RETIRE、
 START、EVENT 四份独立回放，均保留退出 1 且与旧结果逐字节一致。
 上轮实际方格残留组仍需先核对静止、设备所有权及旧代次隔离，不能直接复用。
+
+### 2026-12-13 B2 WAKE 实装与逐事件对账
+
+**单轮 FAIL**。固件与观察工具分别为 309 `2bb016133`、方格 `333e87ada`、
+工具 `45b3bbbbf`。独立证据目录 `artifacts/ws63-audio/hi3372-b2-wake-window-20261213/`。
+plan.json SHA-256 为 `773750871de5574d5090170ba8bc80a42129fde693f93b24c8c94adcd8e9d5e6`。
+冻结 1 轮、无追加、名义源 3 s、观察 30 s、320 B/10 ms，缓存、r1、2 ms、
+credit 和时隙不变。无活动期停点和 RF。预检中方格 35 份留存记录与 EVENT
+逐字节一致，代码信息两项一致，已断链、无 pending、未起流，组 8 仍在。
+已用原整芯片复位隔离旧代次，不算上轮清退。原 START 应用未重刷。
+
+309 应用区 [0x230000,0x3c3000) 共 1650688 B，前像与 EVENT 完全一致。
+上述 ed4e6dcb… 签名候选已装入，AP1 读回与签名文件及 3264 B 0xff 填充完全
+一致，SHA-256 `be5a2188a3a10c96f6afed77c35e3a78f0feed1a27be43d69252a7abbe6c4b6d`。
+前后均运行。见 preimage309、flash309、readback309、preflight3372。操作脚本
+verify-3372.sh、verify-309.sh、install-309.sh、observe-once.sh 仅供审计，
+包含设备读取、复位或写入，禁止当离线重放执行。
+
+**原始关联与计时**。UART SHA-256
+`e0911f1293695ddcbaa65f4252478b9e14aba21e2872b75cdfeb25a7db4d1524`。
+309 代次 1、ACB 0，组 8、标签 0、槽 0，B2 instant 49960。第 351 行
+复制完成 8452725，Host 取出 8453397，相差 672 μs，父参考 163→164。
+第 248、220 行取出至 OPEN 计划接受 769 μs、接受至首次预检 399 μs、
+预检至构造完成 1305 μs、构造至 READY 56034 μs。全部为 309 本机时钟。
+OPEN_TIMING.queued_us 属于 SSAP 请求，未用它计算 B2 等待。第 225 行
+checks=2、published=1、lead=168，仅为已发布检查；没有首次未发布检查的
+实测余量。不能与 EVENT 的 36 tick 直接相减或用单次成功证明唤醒因果。
+第 221～223 行实际 2 MHz GFSK 双向读回、子 CRC 0x00e089，282 次 CRC
+比较无差异。OPEN_TIMING 的 gfsk1m 是编译模板名称，不能据它确定实装 PHY。
+
+**两端执行**。方格成员 0xa2、两方向路径有配置记录，首次 START 收到
+`03010200`，反向 START 成功，未触发 fresh。两端采集进程退出 0。
+独立总判据仍失败，保留 native_auth_retirement_unverified 及
+host_path_or_member_evidence_missing，不能把局部安装当正常全生命周期。
+
+| 观测 | 方格 Hi3372 G | WS63 23121309 T |
+|---|---|---|
+| 源时段 | 起止 7136937→8481812，1.344875 s，首末生成跨度 1.329875 s | 首帧至观察停止 8632240→9653718，1.021478 s，生成跨度 0.979497 s |
+| 发送 | 产生、受理 134/134，首个 A4 329 B，PSN 0，320 B 逐样本符合 0x1001～0x10a0 | 产生、提交、装载、归还、收取均 99，首次装载事件 16，仍为 UNCONFIRMED |
+| 接收 | 四个媒体边界 ICB 入口累计均 0，不能推定 Controller 没有 RX | 138 个 DONE，5 个合格但原长和返回长度均 0，133 个异常，入队 0 |
+| 交付 | 正式回调、有效、消费、补零、取消均 0 | 正式回调、有效、消费、补零、取消均 0 |
+| 清退 | STOP 提交无响应，未正常撤路或 RELEASE。故障移组后 phase 8 隔离 | 首报 -8，后续事件 138 的 -9 不解释此前缺帧。池空，credit 2，parked |
+
+方格 128 个本成员完成事件合计 134，实际扣账 134、冲突 0，另两项 foreign。
+末批 order 255→256 的 pending 7→0、credit 9→16，DOWN 在 257。
+stop_credit 和 final_credit 不可用，不能将零值作为有效终态。0x2804 实际
+下交 `a10428010008`，DLI 及 Host 均见 `0428010008`，组计数 (0,0)、列表空。
+这只证明该次故障移组。没有正式接收样本，无法验收内容正确率和时延。
+
+**描述符与模型**。第 186～211 行连续 138 个事件，无洞或溢出。合格零长仅
+事件 3/5/6/9/10。掩码 0x8001、长度字段 0 共 84，0x8010、长度字段 324
+共 49。首次 324 为事件 13，原始 0x80d0、word 10384，早于 T 首次装载。
+不能归结为 T 首载所致，错误描述符长度可能陈旧。309 的子 SED 读回保持
+父图全宽，事件 36、136 换图。下表依据 §6.10.3.2–3 的离线推演，G 实际
+子图和硬件额外过滤未测。没有还原实际包、实际频点或 MIC 错因。
+
+| 假设 | 预测同频事件 | 其中 bit0 | 预测异频但 0x8010 |
+|---|---:|---:|---:|
+| 随父交集 | 67 | 13 | 0 |
+| 随父合并 | 65 | 11 | 0 |
+| 保持首图交集 | 57 | 3 | 0 |
+| 保持首图合并 | 56 | 3 | 1 |
+
+保持首图交集的异频 81 项均为 bit0，全部 49 项 324 落在预测同频处。
+事件 38/93/122 四模型同频仍见 bit0。事件 92 的 324 区分两种保持假设，
+合并预测 G RF72，交集和 T 预测 RF74。这些条件关联不足以选定实际实现，
+也不能将保持首图用于产品修复。先核对 2 MHz 子图及父图生效策略，再单独
+排查带载接收。原厂 B4、标准 0x0022、双向 PCM 和长期目标独立验收。
+
+**复核**。首个 A4 边界、逐事件模型重放退出 0，independent 和
+media-availability 退出 1。RF 未执行，CRC 解码与唯一关联各 0 包。
+232 项 SHA256SUMS 的 SHA-256 为
+`c800c21795f3120b701e5486744d901a8440e71b8ec52965e37a01a9bfcd4c7e`。
+
+```sh
+v=artifacts/ws63-audio/hi3372-b2-wake-window-20261213
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+(cd "$v" && sha256sum --quiet -c SHA256SUMS)
+for tag in queue-timeline raw-boundaries map-check; do
+  python3 -B "$v/$tag.py" | cmp - "$v/$tag.json"
+done
+python3 -B "$p/map_replay.py" --require-event-track "$v"
+python3 -B "$p/compare_native_parent.py" "$v"
+python3 -B "$p/media_evidence.py" "$v"
+```
