@@ -7404,3 +7404,31 @@ instructions.asm 比对。工具和命令见 hi3372_peer/README.md 的 LINK_CHEC
 * **验证**　474+75 项和 Tcl 通过。旧 GROUP_INSTALL 静态输出、本轮及
   三份实板回放均逐字节一致。保留本轮零回调、未正常清退及保护关系差异。
   运行时函数表、后续重配置、实际逐包引擎输入与 MIC 仍无直接证据。
+
+### 2026-12-14　两次 START 的故障出口复核
+
+在 `cec34e13c` 上离线调用现有 media_evidence.review，逐项复算前述两包，
+确认两份 paired.json 未变。运行 `bash artifacts/ws63-audio/hi3372-fault-gate-20261214/replay.sh`。
+目录内 account.json 记录输入哈希与输出，SHA256SUMS 的 SHA-256 为
+`de5e6405dcd29b062fb32075059465b877842c4f5e7b604f65ea49ad4025d9cd`。
+没有启动设备，也未改变固件。时间均为 309 本地 µs。
+
+|原始 UART|FAIL 入口|首末生成跨度|末帧到核心故障|核心到端点首错|首错到观察关闭|关闭到报告冻结|
+|---|---|---:|---:|---:|---:|---:|
+|GROUP_INSTALL|pcm_endpoint|969845|9073|9846|30033|37|
+|LINK_CHECK|pcm_host_poll|978447|194|9849|3218361|15|
+
+**源码与时序。** audio_pcm_endpoint.c 的事件回调取消截止定时器并锁存错误。
+在本轮串行端点，pcm_endpoint_poll_owned 在产帧分支前检查故障。常规轮询和
+rearm 均可首次调用 source_run_closed(4)。若 audio_control.c 已因 Host 轮询错误
+进入失败阶段，常规端点轮询被跳过。此时 audio_service_session.c 的故障输出
+可以先于 rearm。两轮 RETIRED_REPORT_CAPTURE 相对 TX_LEDGER 的串口位置分别
+为 −821、+37475 字节。按 hardware_session.py 的 115200 8N1，后者相隔约
+3.25 s 线时，含报告冻结后的输出。可支持输出等待的解释，不能把全部时间
+归给打印，亦不能把 stop_observed_us 当作最后生成时刻或首次禁止提交时刻。
+后续若调整出口，应保留实际故障闸门、源关闭、报告冻结、资源静止四项各自的时刻。
+
+**实板旧记录。** 两次 T 首份 FAULT_POOLS 均仍有两个 TXPD、两个缓冲。
+公开 TX 占用分别为 1、0。最终两轮 T 的 REARM_POOLS 均为空且额度为 2，
+端点停放。G 同成员两条路径取消、组表空、最后一笔 DOWN 后归还，pending 0、
+额度 16。只证明故障退账，正常清退和旧对象重用均未通过。保留两轮原 FAIL。
