@@ -44,6 +44,22 @@ def control():
 
 
 class LiveMap(unittest.TestCase):
+    def test_ingress_running_maps_preserve_separate_counters(self):
+        first = trace(via='AP0', pc='none')
+        def pair(**updates):
+            row = trace(via='AP0', pc='none', **updates).splitlines()[2]
+            return first.replace(b'LIVE_MAP_END', row + b'\nLIVE_MAP_END')
+        result = lm.ap0_fields(pair(event=59, tx=60))
+        self.assertTrue(result['map_bytes_equal'])
+        self.assertFalse(result['whole_read_equal'])
+        self.assertEqual([s['event'] for s in result['reads']], [58, 59])
+        self.assertTrue(lm.ap0_fields(pair())['whole_read_equal'])
+        self.assertFalse(lm.ap0_fields(pair(child='22000000000000000000'))['map_bytes_equal'])
+        for invalid in (first, trace(), pair(env='0x1a884'), pair()+pair(),
+                        pair().replace(b'0x0c451503', b'0x00000000'), pair() + b'LIVE_MAP_MISSING reason=bad'):
+            with self.assertRaises(ValueError):
+                lm.ap0_fields(invalid)
+
     def test_parent_advances_child_holds(self):
         g = lm.sample(trace())
         self.assertEqual((g['maps']['parent_upper'], g['maps']['child_upper']), (15, 9))

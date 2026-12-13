@@ -13,6 +13,18 @@ import periodic_native_snapshot as snapshots
 
 
 class CouplerScope(unittest.TestCase):
+    def test_map_ingress_requires_its_own_package_and_one_more_sector(self):
+        pair = c.FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR
+        self.assertIn(pair, c.FANGGE_VENDOR_MEDIA_PAIRS)
+        self.assertIn("MAP_INGRESS", c.peer_announcer_identity(*pair))
+        self.assertEqual(c.peer_announcer_interval(1651904), (0x230000,0x3c4000))
+        self.assertEqual(c.peer_announcer_interval(1650496), (0x230000,0x3c3000))
+        for image, package in c.FANGGE_VENDOR_MEDIA_PAIRS:
+            if (image,package) != pair:
+                for mixed in ((image,pair[1]),(pair[0],package)):
+                    with self.subTest(mixed=mixed), self.assertRaises(ValueError):
+                        c.peer_announcer_identity(*mixed)
+
     def test_media_window_does_not_measure_the_pcm_source(self):
         for pair in c.FANGGE_VENDOR_MEDIA_PAIRS:
             self.assertEqual(capture_policy(pair),

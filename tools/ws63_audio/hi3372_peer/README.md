@@ -1703,3 +1703,36 @@ python3 -B "$p/media_evidence.py" "$t" --explain-source-slots \
 `not35/not32` 是相对固定 bmic 的差异计数。长度不同不改变控制器分派。
 0x0203、0x0209 的相关回复分开，缺行、陈旧、长度错误和饱和均须复核。
 无设备测试命令为 `PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_compare_native_parent`。
+
+### MAP_INGRESS 单次观测
+
+沿用 LIVE_MAP 的设备、依赖、在线 CONFIGURED 触发和 850 ms 延时。
+本次仅更换 309 的计数候选。先核对上一轮停放、方格组清退和代码身份。
+309 一次 AP1 前像必须覆盖 [0x230000,0x3c4000)，与 LIVE_MAP 读回加现场
+末扇区完全相同。签名、FWPKG、ELF、计划和 AP1 读回日志分别绑定。
+实际触发前，方格 36 项记录及两份代码见证均须重新核对。
+
+归档目录 `artifacts/ws63-audio/hi3372-map-ingress-window-20261213/` 中
+`verify-309.sh` 仅 AP1 读取，`preflight.sh` 短停并恢复方格主核。
+`bind.sh` 核对前像并固化输入。`install-309.sh` 会复位、烧录 309 应用并完整
+回读。`freeze.sh` 绑定实装证据。`observe-once.sh` 只允许一次方格 PMU 重启
+和 309 nRESET。已使用的目录不能再次执行。无在线通知、超时、退场或
+代码见证不符时保留缺证。只读 AP2 状态，运行期数据只用 AP0，禁止停核补采。
+
+离线复核不接触设备。输入为同目录归档，输出为独立 JSON 和退出码。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+t=artifacts/ws63-audio/hi3372-map-ingress-window-20261213
+python3 -B -m unittest test_coupler_rf test_observe_309 test_observe_3372 test_live_map
+tclsh "$p/test_live_map_probe.tcl"
+python3 -B "$p/compare_native_parent.py" "$t"
+python3 -B "$p/live_map.py" "$t"
+python3 -B "$p/media_evidence.py" "$t"
+```
+
+`open.vendor_map_coverage` 单独描述 T 端受保护入口，零次不推定 G 未发。
+`ap0.reads` 保留两次运行中读数。若所有者、图和事务可绑定但计数推进，
+只给 `map_fields_bound`，保留整事件判据失败。两个读数相同也不能证明
+跨板同包、实际发射或 PCM 交付。触发和取证开销不进入时延验收。

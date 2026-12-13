@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control_campaign import held_reset_boundary, reset_command
 from coupler_rf import (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QUERY_START_PAIR,
                         FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR,
-                        FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, FANGGE_VENDOR_MEDIA_PAIRS, peer_announcer_identity,
+                        FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR,
+                        FANGGE_VENDOR_MEDIA_PAIRS, peer_announcer_identity,
                         peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
 from runtime_image import ap1_read_command
@@ -37,6 +38,13 @@ RX_BASE_READBACK = "7d980086322e94ad41c29b9ff49638ac4cd8c85d38008935456575100745
 RX_BASE_FLASH = "a0cb0526bf790c345b1caf24af5903cbba46fe34f28ad2946c3b5d217a8dd972"
 RX_BASE_AP1_RECEIPT = "34e25134da6ea7cb311cfd698664a6fa0d6b17ed8ff449ee7b0d0b348fc983ab"
 LIVE_MAP_TRIAL = "hi3372-live-map-window-20261213"
+LIVE_MAP_AP1_RECEIPT = "e0ad804e44ca5dcc2af3b9bc55c38625243423cfc6c756c7450098781b506325"
+MAP_INGRESS_TRIAL = "hi3372-map-ingress-window-20261213"
+MAP_INGRESS_READBACK = "cefbc82f267917da2a8a66e2139aa3203c834c05cd4059f146f05d20f7f2e411"
+MAP_INGRESS_PREIMAGE = "c904d2f7a03d443c08cc84c4a9257db9efe1891f5f128abb48c38d9fe6f7333d"
+MAP_INGRESS_ELF = "2b010fdb2be28c97626fbab28176142769e6124dd2b29786ee960a36346fd37c"
+MAP_INGRESS_REVISION = "d73e9ebb7256c01a9d2310482acb087d238b8aaa"
+MAP_INGRESS_SECTOR = "6f4e03d6cf45882432d8a0611b8561dcb88ce8ba85d92c95b6ad18e22d994a23"
 ANNOUNCE = b"[ACore] sle start announce in, adv_id:1"
 BOOT = b"[AUDIOCTRL] BOOT ws63-audio-control-node-2 "
 HS = ROOT.parent / "hs-openocd/output/openocd-linux-x64"
@@ -71,6 +79,8 @@ def _reuse(trial):
 
 
 def _readback_binding(trial):
+    if trial.name == MAP_INGRESS_TRIAL:
+        return trial.name, MAP_INGRESS_READBACK, "MAP_INGRESS_AP1"
     if trial.name == RX_BASE_TRIAL:
         return trial.name, RX_BASE_READBACK, "RX_BASE_AP1"
     if trial.name == CHILD_MAP_TRIAL:
@@ -105,10 +115,16 @@ def check_live_map_plan(plan):
     _check_stamp_plan(plan, LIVE_MAP_TRIAL)
 
 
+def check_map_ingress_plan(plan):
+    """One new T installation and the existing HANDOFF G with AP0-only observation."""
+    _check_stamp_plan(plan, MAP_INGRESS_TRIAL)
+
+
 def _stamp_builds():
     return {RX_STAMP_TRIAL: (FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, check_stamp_plan),
             CHILD_MAP_TRIAL: (FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, check_child_map_plan),
-            RX_BASE_TRIAL: (FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, check_rx_base_plan)}
+            RX_BASE_TRIAL: (FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, check_rx_base_plan),
+            MAP_INGRESS_TRIAL: (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, check_map_ingress_plan)}
 
 
 def _check_stamp_plan(plan, window):
@@ -121,7 +137,16 @@ def _check_stamp_plan(plan, window):
                     readback_309_expected=RX_STAMP_READBACK, ws63_flash_range=[0x230000, 0x3c3000],
                     role_order="FangGe G / WS63 23121309 T", capture_seconds=30, rf_samples=0,
                     rounds=1, retry=0, bcpu_status_window=False, media_txpd_trace=False)
-    if build == RX_BASE_TRIAL:
+    if window == MAP_INGRESS_TRIAL:
+        expected.update(prior_window=LIVE_MAP_TRIAL, vendor_child_map_version=1, vendor_rx_base_version=1,
+                        restore_309=MAP_INGRESS_PREIMAGE, readback_309_expected=MAP_INGRESS_READBACK,
+                        ws63_flash_range=[0x230000, 0x3c4000], ws63_source_revision=MAP_INGRESS_REVISION,
+                        ws63_elf=MAP_INGRESS_ELF, vendor_map_ingress_version=1, live_map_ap0_only=True)
+        if "original_309_deployment" in plan:
+            raise ValueError("map ingress requires a new follower installation")
+    elif "vendor_map_ingress_version" in plan or "live_map_ap0_only" in plan:
+        raise ValueError("map ingress requires its own follower and AP0-only window")
+    elif build == RX_BASE_TRIAL:
         expected.update(prior_window=CHILD_MAP_TRIAL, vendor_child_map_version=1, vendor_rx_base_version=1,
                         restore_309=CHILD_MAP_READBACK, readback_309_expected=RX_BASE_READBACK)
     elif "vendor_rx_base_version" in plan:
@@ -131,15 +156,17 @@ def _check_stamp_plan(plan, window):
                         restore_309=RX_STAMP_READBACK, readback_309_expected=CHILD_MAP_READBACK)
     elif "vendor_child_map_version" in plan:
         raise ValueError("child map requires the dedicated follower build")
-    if window != LIVE_MAP_TRIAL and any(k in plan for k in ("live_map_version", "live_map_delay_ms")):
-        raise ValueError("live map requires its own diagnostic window")
     if window == LIVE_MAP_TRIAL:
         expected.update(ws63_reused=True, prior_window=RX_BASE_TRIAL, original_309_deployment=RX_BASE_TRIAL,
-                        restore_309=RX_BASE_READBACK, diagnostic_only=True, performance_eligible=False,
+                        restore_309=RX_BASE_READBACK)
+    if window in (LIVE_MAP_TRIAL, MAP_INGRESS_TRIAL):
+        expected.update(diagnostic_only=True, performance_eligible=False,
                         live_map_version=1, live_map_delay_ms=850, host_path_version=2,
                         start_methods_version=2, rx_event_track_version=1, b2_ingress_version=1)
         if any(k in plan for k in ("sed_map_trace_version", "txpd_pc", "hits")):
             raise ValueError("live map cannot use a SED stop")
+    elif any(k in plan for k in ("live_map_version", "live_map_delay_ms")):
+        raise ValueError("live map requires its own diagnostic window")
     elif window == SED_STAMP_TRIAL:
         expected.update(ws63_reused=True, prior_window=RX_STAMP_TRIAL, original_309_deployment=RX_STAMP_TRIAL,
                         restore_309=RX_STAMP_READBACK, sed_map_trace_version=3, media_txpd_trace=True,
@@ -160,15 +187,38 @@ def _verify_ap1_log(directory, marker=None, log_digest=None):
     events = [line for line in log.decode(errors="replace").splitlines()
               if line.startswith(("CODE_BEGIN=", "CODE_END=", "SED_AP1=", "HANDOFF_AP1=", "RX_STAMP_AP1=",
                                   "SED_STAMP_AP1=", "CHILD_MAP_AP1=", "RX_BASE_AP1=", "LIVE_MAP_AP1=",
-                                  "READBACK_FAILED="))]
+                                  "MAP_INGRESS_AP1=", "READBACK_FAILED="))]
     expected = ["CODE_BEGIN=running", "CODE_END=running"]
     if marker is not None:
         if log_digest != hashlib.sha256(log).hexdigest() or f"echo {marker}" not in command:
             raise ValueError("unbound AP1 marker")
         expected.insert(1, marker)
+    size = 0x194000 if directory.parent == ROOT / "artifacts/ws63-audio" / MAP_INGRESS_TRIAL else 0x193000
+    dump = f"ws63_ap1_dump {{{directory/'application.bin'}}} 0x230000 {size:#x}"
     if (events != expected or f"adapter serial {SERIAL}" not in command or "set WS63_FLASH 0" not in command
-            or f"ws63_ap1_dump {{{directory/'application.bin'}}} 0x230000 0x193000" not in command):
+            or [line for line in command if line.startswith("ws63_ap1_dump ")] != [dump]):
         raise ValueError("AP1 observation does not belong to this read-only window")
+
+
+def check_map_ingress_preimage(trial):
+    """Offline pre-flash check of the new full-area read against both sealed parts."""
+    if trial.name != MAP_INGRESS_TRIAL:
+        raise ValueError("wrong map ingress trial")
+    return _stamp_install(trial, FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR)
+
+
+def _map_ingress_parts(pre):
+    root = ROOT / "artifacts/ws63-audio"
+    previous = root / LIVE_MAP_TRIAL
+    receipt = (previous / "readback309/result.json").read_bytes()
+    if (hashlib.sha256(receipt).hexdigest() != LIVE_MAP_AP1_RECEIPT
+            or verified_announcer(previous)["readback_sha256"] != RX_BASE_READBACK):
+        raise ValueError("unverified LIVE_MAP predecessor")
+    prefix = (previous / "readback309/application.bin").read_bytes()
+    sector = (root / "hi3372-map-ingress-309-20261213/sector/first.bin").read_bytes()
+    if (len(sector) != 4096 or hashlib.sha256(sector).hexdigest() != MAP_INGRESS_SECTOR
+            or pre != prefix + sector):
+        raise ValueError("prior map ingress application or added sector changed")
 
 
 def _stamp_install(trial, pair):
@@ -189,11 +239,13 @@ def _stamp_install(trial, pair):
     _verify_ap1_log(directory)
     pre = (directory / "application.bin").read_bytes()
     result = json.loads((directory / "result.json").read_text())
-    if (len(pre) != 0x193000 or hashlib.sha256(pre).hexdigest() != prior
+    if (len(pre) != plan["ws63_flash_range"][1] - 0x230000 or hashlib.sha256(pre).hexdigest() != prior
             or result.get("serial") != SERIAL or result.get("scope") != plan["ws63_flash_range"]
             or result.get("original_match") is not True or result.get("sha256_read") != prior
             or result.get("cpu_running_before_and_after") is not True):
         raise ValueError("unverified prior 309 application")
+    if trial.name == MAP_INGRESS_TRIAL:
+        _map_ingress_parts(pre)
     return hashlib.sha256(raw).hexdigest()
 
 
@@ -230,7 +282,7 @@ def _deployment(trial):
                         diagnostic_only=True, performance_eligible=False)
     if trial.name in (HANDOFF_TRIAL, SED_TRIAL) and any(k in plan for k in (
             "rx_stamp_version", "vendor_rx_base_version", "vendor_child_map_version",
-            "live_map_version", "live_map_delay_ms")):
+            "live_map_version", "live_map_delay_ms", "vendor_map_ingress_version", "live_map_ap0_only")):
         raise ValueError("unexpected follower diagnostic in legacy read-only window")
     if any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items()):
         raise ValueError("unbound read-only plan")
@@ -303,6 +355,9 @@ def readback_announcer(trial, build, output):
         raise ValueError("expected the trial's readback309 artifact directory")
     image = (build / "ws63-audio-sign.bin").read_bytes()
     package = (build / "ws63-audio-app.fwpkg").read_bytes()
+    if (trial.name == MAP_INGRESS_TRIAL
+            and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != MAP_INGRESS_ELF):
+        raise ValueError("wrong map ingress linked image")
     identity = peer_announcer_metadata(image, package)
     flash, plan_sha = _deployment(trial)
     if (flash.get("entry") != "ws63-audio" or flash.get("serial") != SERIAL or flash.get("coupler_rf")
@@ -357,6 +412,8 @@ def label_status_boundaries(data, offset):
 
 
 def capture(trial, output, label_status_parent_window=False):
+    if trial.name == MAP_INGRESS_TRIAL and (not label_status_parent_window or output != trial / "observe"):
+        raise ValueError("map ingress requires its own live parent boundary capture")
     verified = verified_announcer(trial)
     if not output.is_relative_to(ROOT / "artifacts/ws63-audio"):
         raise ValueError("capture must be under artifacts/ws63-audio")

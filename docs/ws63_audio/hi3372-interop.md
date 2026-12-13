@@ -5354,3 +5354,20 @@ c904d2f7… 仅用于后续复核。部署前仍须一次性读出并比较完�
 清单摘要 1e027c8850680ad5ca1621b95df318e7becb6d1fe05d3ac112ab3c1bf5004df2。
 排除可重建的 host 中间目录，签名、包和 ELF 等另由 candidate.sha256 指向。
 `python3 -B "$k/verify-sector.py" | cmp - "$k/sector-audit.json"` 只做离线核查。
+
+### MAP_INGRESS 首次部署前核对（2026-12-13）
+
+方格 G 保持 HANDOFF，309 T 候选 `d73e9ebb7`。在 LIVE_MAP 归档和 T
+停放记录复核后，新目录 `artifacts/ws63-audio/hi3372-map-ingress-window-20261213/`
+的 `preimage309/` 保存了 [0x230000,0x3c4000) 一次 AP1 现场读回，
+1654784 B，SHA-256 `c904d2f7a03d443c08cc84c4a9257db9efe1891f5f128abb48c38d9fe6f7333d`。
+与前次 0x193000 字节及新增 4096 字节现场扇区逐字节一致。CODE_BEGIN 和
+CODE_END 均为 running。此时未写入候选。
+
+`plan.json` 摘要 `0f54e14317ae870e6bdc628a6dfef9ee143e1f0df9b18cc6ce72245dfa060a63`。
+单轮、零重试，30 s 观察，源名义 3000 ms，实际时长独立核算。仅改变 T 的
+换图入口观测，保持原鉴权、2 MHz GFSK、320 B/10 ms、相位及播放策略。
+G 同一在线触发取两个 AP0 读数，未映射则缺证。先查覆盖及身份，再比较
+0013、0209、拒绝和两次父子图。分开判断图变化前的首个带载异常、
+反向 ICB 和故障资源。命令入口不可替代原厂执行结果。无本轮 IQ。
+正式回调、内容、数字消费、双端正常清退的原门槛不变。

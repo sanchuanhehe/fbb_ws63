@@ -63,7 +63,13 @@ set retired [file join $root __no_retirement__]
 set a [live_map_probe $retired]
 verify {[string match "*via=AP0 pc=none *parent=04030201060508070a09 child=4433221166558877aa99 event=64 tx=549755813887 rx=64" $a]}
 check_restored 0
+set duplicate [live_map_probe $retired 1]
+verify {[llength $duplicate] == 2 && [lindex $duplicate 0] eq $a && [lindex $duplicate 1] eq $a}
+verify {[catch {live_map_probe [info script] 1}]}
+check_restored 0
 set code 0
+verify {[catch {live_map_probe $retired 1} err] && $err eq "AP0 code witness unavailable"}
+check_restored 0
 verify {[catch {live_map_probe [info script]}]}
 check_restored 0
 set b [live_map_probe $retired]

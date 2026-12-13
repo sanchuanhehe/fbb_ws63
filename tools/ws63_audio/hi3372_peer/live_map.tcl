@@ -75,7 +75,7 @@ proc live_borrow {} {
     return $sample
 }
 
-proc live_map_probe {retired} {
+proc live_map_probe {retired {ap0_only 0}} {
     set sample ""
     set mapped 0
     hi3372_with_dap_clock {
@@ -96,18 +96,28 @@ proc live_map_probe {retired} {
         if {$w0 == 0x0c451503 && $w1 == 0xd80395be} {
             set mapped 1
             set first [live_sample AP0 none]
-            if {$first ne [live_sample AP0 none]} {error "unstable running sample"}
-            set sample $first
+            if {$ap0_only && [file exists $retired]} {error "parent retired during snapshot"}
+            set second [live_sample AP0 none]
+            if {$ap0_only} {
+                # Keep both reads, including moving counters. The decoder checks
+                # owners and maps separately from whole-event stability.
+                if {[file exists $retired]} {error "parent retired during snapshot"}
+                set sample [list $first $second]
+            } else {
+                if {$first ne $second} {error "unstable running sample"}
+                set sample $first
+            }
         }
     }
     if {!$mapped} {
+        if {$ap0_only} {error "AP0 code witness unavailable"}
         if {[file exists $retired]} {error "parent retired before snapshot"}
         offset_with_hart {set sample [live_borrow]} "" 0
     }
     return $sample
 }
 
-proc live_map_window {out} {
+proc live_map_window {out ap0_only} {
     set marker [file join $out live-map-go]
     set retired [file join [file dirname $out] observe label-status-parent-retired.json]
     set until [expr {[clock milliseconds]+14500}]
@@ -120,7 +130,7 @@ proc live_map_window {out} {
     set start [clock milliseconds]
     set failed [catch {
         adapter speed 4000
-        live_map_probe $retired
+        live_map_probe $retired $ap0_only
     } sample]
     adapter speed 100
     set m [hi3372_mcpu_status]
@@ -130,6 +140,8 @@ proc live_map_window {out} {
         if {[regexp {restore|restoration|cleanup=|readback mismatch} $sample]} {error $sample}
         return
     }
-    if {$sample ne ""} {echo $sample}
+    if {$ap0_only} {
+        foreach row $sample {echo $row}
+    } elseif {$sample ne ""} {echo $sample}
     echo "LIVE_MAP_END elapsed_ms=[expr {[clock milliseconds]-$start}] restored=1"
 }

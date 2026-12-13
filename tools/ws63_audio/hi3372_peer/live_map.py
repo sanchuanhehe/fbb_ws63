@@ -20,8 +20,7 @@ ROUTE = re.compile(r'LIVE_MAP_ROUTE code0=(0x[0-9A-Fa-f]{8}) code1=(0x[0-9A-Fa-f
 ERRORS = (ValueError, KeyError, IndexError, TypeError, OSError)
 
 
-def sample(trace):
-    """Read only the single complete guarded capture, never partial register dumps."""
+def _records(trace):
     lines = trace.decode(errors='replace').splitlines()
     records = []
     for line in lines:
@@ -30,6 +29,15 @@ def sample(trace):
             records.append(line[match.start():])
     missing = [v for v in records if v.startswith('LIVE_MAP_MISSING')]
     require(not missing, ' / '.join(missing))
+    return records
+
+
+def sample(trace):
+    """Read only the single complete guarded capture, never partial register dumps."""
+    return _sample(_records(trace))
+
+
+def _sample(records):
     require(len(records) in (4, 5) and records[0] == 'LIVE_MAP_BEGIN', 'missing or repeated sample')
     route, read, end = ROUTE.fullmatch(records[1]), SAMPLE.fullmatch(records[-2]), END.fullmatch(records[-1])
     require(route and read and end, 'incomplete sample or unverified restoration')
@@ -51,6 +59,19 @@ def sample(trace):
     return dict(via=via, pc=pc, env=hex(env), group=hex(group), elapsed_ms=int(end[1]),
                 parent_raw=parent, child_raw=child, maps=maps, event=event, tx=tx, rx=rx,
                 local_bases_equal_event=event == tx == rx)
+
+
+def ap0_fields(trace):
+    """Keep both reads. Map stability cannot substitute for counter stability."""
+    rows = _records(trace)
+    require(len(rows) == 5 and all(SAMPLE.fullmatch(row) for row in rows[2:4]),
+            'expected two adjacent AP0 records')
+    reads = [_sample([*rows[:2], row, rows[-1]]) for row in rows[2:4]]
+    a, b = reads
+    require(a['via'] == b['via'] == 'AP0' and a['env'] == b['env'] and a['group'] == b['group'],
+            'missing AP0 witness or changed owner')
+    return dict(reads=reads, map_bytes_equal=all(a[k] == b[k] for k in ('parent_raw', 'child_raw')),
+                whole_read_equal=a == b)
 
 
 def follower(raw):
@@ -225,18 +246,28 @@ def review(trial):
                   bound=False, errors={}, scope='One G register sample vs T installed edges. Local counters '
                   'are a consistency check only. No cross-clock, exact RF event, lifetime or PCM verdict.')
     try:
-        require(trial.name == LIVE_MAP_TRIAL, 'wrong diagnostic window')
         plan = (trial/'plan.json').read_bytes()
-        check_live_map_plan(json.loads(plan))
+        ingress = trial.name != LIVE_MAP_TRIAL
+        if ingress:
+            from observe_309 import MAP_INGRESS_TRIAL, check_map_ingress_plan
+            require(trial.name == MAP_INGRESS_TRIAL, 'wrong diagnostic window')
+            check_map_ingress_plan(json.loads(plan))
+        else:
+            check_live_map_plan(json.loads(plan))
         directory = trial/'observed-3372'
         receipt = json.loads((directory/'result.json').read_bytes())
         trace = (directory/'normal-restart.log').read_bytes()
         report.update(plan_sha256=hashlib.sha256(plan).hexdigest(),
                       trace_sha256=hashlib.sha256(trace).hexdigest())
-        report['g'] = sample(trace)
         require(receipt['vendor_install_boot_sha256'] == report['trace_sha256'] and
                 receipt['plan_sha256'] == report['plan_sha256'] and receipt['boot_exit'] == 0 and
                 receipt['live_map_trigger']['status'] == 'issued', 'unbound G trace or missing trigger')
+        if ingress:
+            report['ap0'] = ap0_fields(trace)
+            require(report['ap0']['map_bytes_equal'], 'maps changed during AP0 reads')
+            report['g'] = report['ap0']['reads'][0]
+        else:
+            report['g'] = sample(trace)
     except ERRORS as exc:
         report['errors']['g'] = str(exc)
     try:
@@ -253,6 +284,13 @@ def review(trial):
         try:
             report['identity'] = transaction(review_control(trial), report['t'])
             report['comparison'] = compare(report['g'], report['t'])
+            if ingress:
+                report['ap0']['comparisons'] = [compare(s, report['t']) for s in report['ap0']['reads']]
+                report['ap0']['map_fields_bound'] = True
+                if not report['ap0']['whole_read_equal']:
+                    report['comparison'].update(selected='insufficient', discriminated=False,
+                                                reason='non-atomic AP0 reads')
+                    raise ValueError('only stable map fields, no whole-event sample')
             report['bound'] = True
         except ERRORS as exc:
             report['errors']['join'] = str(exc)

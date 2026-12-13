@@ -207,12 +207,17 @@ FANGGE_VENDOR_MEDIA_RX_BASE_PAIR = (
     '73703acdf2c24dd6d968ec28b457f2cf7857b694abf888cc1f0a45b2f3d8fdad',
     '1569bca9d3048b62f3e06bbf24a9dba8d80e4c15bd05d8c08c2d58bc09eec6c6',
 )
+FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR = (
+    'be028bbaaf81bd40bb85b36f77e8e31e70104934fe93416ff499ece5d57ab068',
+    'a1eb9769c0b0e7868430b5ba07f4a894733e9929c7548a5c87106f1c09501136',
+)
 FANGGE_VENDOR_MEDIA_PAIRS = (FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR,
                              FANGGE_VENDOR_MEDIA_FLOW_PAIR, FANGGE_VENDOR_MEDIA_REFRESH_PAIR,
                              FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR,
                              FANGGE_VENDOR_MEDIA_TRACK_PAIR, FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,
                              FANGGE_VENDOR_MEDIA_QUERY_START_PAIR, FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR,
-                             FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, FANGGE_VENDOR_MEDIA_RX_BASE_PAIR)
+                             FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, FANGGE_VENDOR_MEDIA_RX_BASE_PAIR,
+                             FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR)
 FANGGE_VENDOR_CRC_PAIR = (
     '296ab6ec8b5031817fe410c4dfc8aff6efe99f2f8af051399ba900ddad495fbd',
     '6ff2a70a0fa2bf8a433f62a0cfee12920491de3d6008b62a31e15274f81bbe31',
@@ -288,6 +293,8 @@ def peer_announcer_identity(signed_sha256, package_sha256):
         return 'FangGe protected 309 T 320B/10ms follower with GFSK 2 MHz child centre intersection'
     if pair == FANGGE_VENDOR_MEDIA_RX_BASE_PAIR:
         return 'FangGe protected 309 T 320B/10ms follower with GFSK 2 MHz child centre intersection and RX_BASE'
+    if pair == FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR:
+        return 'FangGe protected 309 T 320B/10ms follower with GFSK 2 MHz RX_BASE and MAP_INGRESS'
     if pair == FANGGE_VENDOR_MEDIA_REFRESH_PAIR:
         return 'FangGe protected 309 T 320B/10ms follower with bounded OPEN reprojection'
     if pair == FANGGE_VENDOR_MEDIA_FLOW_PAIR:
