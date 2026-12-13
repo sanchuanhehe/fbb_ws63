@@ -88,3 +88,43 @@ def decode_handoff(raw, paths=None, fg=None, completions=None):
     v['scope'] = ('Local SDK to A4 transport only. Event 9 is a member total, not a PSN '
                   'receipt. No Controller admission, RF delivery or application verdict.')
     return v
+
+
+def source_tail(fg, handoff, boundary, clock):
+    """Explain a terminal -10 only after the caller verifies the HANDOFF binary.
+
+    The ramp records one generated frame per visited slot. expired includes
+    both skipped slots and late generators. Exclude the latter by conservation
+    before inferring an index. No event 9 or over-the-air attribution.
+    """
+    if not all((fg, handoff, boundary, clock)):
+        return None
+    identity = boundary['identity']
+    exit_sample = boundary['samples'].get('duplex_exit')
+    if (not boundary['complete'] or not exit_sample or not clock['consistent'] or
+            clock['generation'] != fg['generation'] or
+            any(handoff[k] != identity[k] for k in ('generation', 'conn', 'member', 'set', 'slot')) or
+            any(fg[k] != identity[k] for k in ('generation', 'conn', 'member')) or
+            any(exit_sample[k] != fg[k] for k in ('generation', 'member')) or
+            not all(handoff['checks'][k] for k in ('bound', 'clean', 'entered_matches_sdk', 'all_returned_ok'))):
+        return None
+    if (fg['sdk_reject'] != 1 or fg['last_sdk'] != 0xfffffff6 or
+            fg['no_credit'] or fg['generated'] != fg['accepted'] + 1 or
+            not fg['fault'] or exit_sample['authorized'] or
+            not 0 < fg['source_begin'] <= fg['first_generated'] <= fg['last_generated']
+            <= fg['source_end'] <= exit_sample['observed_us']):
+        return None
+    # hi3372_local_duplex breaks on this single rejection. Every previous
+    # generated slot must therefore have a successful SDK and A4 bit.
+    last = fg['accepted'] + fg['expired']
+    if (last >= 300 or (fg['last_generated'] - fg['source_begin']) // 10000 != last or
+            fg['tx_indices'] != handoff['returned_ok'] or len(fg['tx_indices']) != fg['accepted'] or
+            any(i >= last for i in fg['tx_indices'])):
+        return None
+    skipped = sorted(set(range(last)) - set(fg['tx_indices']))
+    if len(skipped) != fg['expired']:
+        return None
+    return dict(version=1, source_index=last, skipped_before_generation=skipped,
+                origin='local_media_route', admission=-10, reached_sdk=False,
+                scope='Inferred HANDOFF local ramp slots. The live route check failed. '
+                      'No cause within that check, member event, RF or peer verdict.')

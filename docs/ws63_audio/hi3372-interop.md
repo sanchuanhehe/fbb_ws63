@@ -4720,3 +4720,12 @@ ctest --test-dir "$HOST_BUILD" --parallel 6 --output-on-failure
 ### RX_STAMP 实板前冻结
 
 单次计划 hi3372-rx-stamp-window-20261213/plan.json，SHA-256 为 5acad6e57758be24f760b2d45635cd8909a826f7834b7c10e62485a37426bf86。方格 G 原 HANDOFF 镜像不写，309 T 用 ca23ee38b，应用区 [0x230000,0x3c3000)，整区预期 SHA-256 为 f02f1d7dfd3fb491e2d0d54d46f6cc67e6c63e2f51cda7760ce5c395f425cd91。要求核对前像和组退场后的实时记录。既有加密 320 B/10 ms，名义源 3000 ms，观察 30 s，1 轮无重试。本窗口不操作 AP2 或 E310。原生收发与两端正式回调、消费、正常清退分别判定，时间记录只用于区分状态分布，不提升媒体结论。工具用法见 tools/ws63_audio/hi3372_peer/README.md，离线 335+15 项测试通过。旧三窗口未启用新选项时与原事件回放逐字节相同。
+
+### 方格 HANDOFF 源末次拒绝的归属
+
+限原签名 5e19da96…、ELF 919e3b2fe57c033999386a9f6928389daf95c24b86730b032be85e53fc178095。部署由既有读回收据验证。静态依据为 RX_STAMP 窗口 handoff-sdk.asm 及 handoff-thunk.asm，使用 SDK Linux 版 BiSheng llvm-objdump -d。平台通用反汇编器的 unknown 指令不作为返回语义依据。
+
+* peer_local_audio.c 的 sdk_reject 也记录本地准入拒绝。0x7005f158 经 0x7005f204 调 current，0x7005f162 传给 hi3372_pcm_media_submit，0x7005811e–122 调 media_route 并在非零时返回。0x70057fbe–c2 在任务上下文且当前路由不再可用时返回 -10。0x7005f1e6–fa 累计拒绝，先选 admission，只有为零才取 SDK 状态。
+* 真正 SDK 路径从 0x70058186 到 0x70136e24。参数、复制及分配失败返回 0x80006003、04 或 15（十六进制末字节）。下交 0x70136ebc → 0x7012e14c → 0x7012e18e → 0x7012e1a8 → 0x7011ae80。两个 FSM 分支都汇入 0x7011aec2 返回 0，未透传队列返回值。因而正常返回下不会从这条 SDK 路径得到 0xfffffff6。SDK 返回 0 也不能独立证明实际发送。
+* 实板 media.bin 的 sdk_reject=1、last_sdk=0xfffffff6。duplex_exit 为 authorized=0，且本地 320 B 成功集合与 A4 一致。可推导最后一次拒绝在下交前，但无法单凭 current 的合并布尔值区分父连接、成员、路径状态变化或先后因果。不能认定密码学错误。
+* tools/ws63_audio/hi3372_peer/media_evidence.py 的 --explain-source-tail 只在明确给出此 ELF 时增加推导字段。hi3372_local_duplex 的 expired 混合生成前跳槽和生成后过期。只在已生成数恰等于受理数加唯一拒绝、无额度拒绝、时间与已成功位图一致时才能把其余过期定为跳槽。默认三份旧回放保持逐字节不变。没有从此推导个别 PSN 的对端交付或额度。

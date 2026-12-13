@@ -2,7 +2,7 @@ import struct
 import unittest
 
 from media_evidence import media_completions
-from tx_handoff import decode_handoff
+from tx_handoff import decode_handoff, source_tail
 
 
 def ledger(entered=(0, 32, 299), ok=None, error=(), late=()):
@@ -15,6 +15,46 @@ def ledger(entered=(0, 32, 299), ok=None, error=(), late=()):
         for i in values:
             raw[base+i//8] |= 1 << (i % 8)
     return raw
+
+
+class LocalSourceExit(unittest.TestCase):
+    def setUp(self):
+        owner = dict(generation=7, conn=1, member=162)
+        identity = dict(owner, set=8, slot=0)
+        self.fg = dict(owner, linked=1, accepted=2, generated=3, expired=1, no_credit=0,
+                       sdk_reject=1, last_sdk=0xfffffff6, fault=1, tx_indices=[0, 1],
+                       source_begin=100, first_generated=110, last_generated=30100, source_end=30200)
+        self.exit = dict(owner, observed_us=30230, authorized=0)
+        self.trace = dict(identity=identity, complete=True, samples=dict(duplex_exit=self.exit))
+        self.clock = dict(consistent=True, generation=7)
+        paths = dict(initialized=True, ready=True, conflicts=0, generation=7, connection=1,
+                     set=8, label=0, handle=162, group_handle=0)
+        self.handoff = decode_handoff(ledger((0, 1)), paths, self.fg)
+
+    def test_local_rejection_does_not_need_or_manufacture_a_member_return(self):
+        result = source_tail(self.fg, self.handoff, self.trace, self.clock)
+        self.assertEqual(result['skipped_before_generation'], [2])
+        self.assertEqual(result['source_index'], 3)
+        self.assertFalse(result['reached_sdk'])
+        self.assertIsNone(self.handoff['ok_minus_event9'])
+        self.assertFalse(self.handoff['complete'])
+
+    def test_do_not_infer_an_index_across_ambiguous_counters_or_clocks(self):
+        for change in (dict(last_generated=30099), dict(generated=4), dict(no_credit=1),
+                       dict(sdk_reject=2), dict(last_sdk=0x80006003), dict(expired=300),
+                       dict(tx_indices=[0, 3]), dict(generation=8)):
+            with self.subTest(change=change):
+                self.assertIsNone(source_tail(self.fg | change, self.handoff, self.trace, self.clock))
+
+    def test_require_clean_local_evidence_from_one_member(self):
+        for record, key, value in ((self.exit, 'authorized', 1), (self.exit, 'observed_us', 29999),
+                                   (self.handoff, 'slot', 1), (self.handoff['checks'], 'clean', False),
+                                   (self.clock, 'consistent', False), (self.trace, 'complete', False)):
+            old = record[key]
+            record[key] = value
+            with self.subTest(key=key):
+                self.assertIsNone(source_tail(self.fg, self.handoff, self.trace, self.clock))
+            record[key] = old
 
 
 class TransportHandoff(unittest.TestCase):

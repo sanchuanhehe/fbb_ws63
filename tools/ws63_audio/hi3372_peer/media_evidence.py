@@ -13,10 +13,10 @@ import struct
 
 from credit_tail import decode_tail
 from secure_pcm_evidence import _row, fault_source_observation
-from tx_handoff import decode_handoff
+from tx_handoff import decode_handoff, source_tail
 from media_txpd import bind_map, read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
-                          HOST_HANDOFF_SIGNED, check_install_pair, check_refresh_receipt, read_objects,
+                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, check_install_pair, check_refresh_receipt, read_objects,
                           native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -807,10 +807,14 @@ def fault_owners(read, paths, member):
                                     all(p['cancelled'] == 1 and p['state'] == 2 for p in owners)))
 
 
-def review(trial):
+def review(trial, *, source_tail_elf=None):
     root = Path(trial).resolve()
     plan = json.loads((root/'plan.json').read_text())
     signed = plan['signed']
+    if source_tail_elf is not None and (
+            signed != HOST_HANDOFF_SIGNED or plan.get('elf') != HOST_HANDOFF_ELF or
+            hashlib.sha256(source_tail_elf.read_bytes()).hexdigest() != HOST_HANDOFF_ELF):
+        raise ValueError('source tail requires the audited HANDOFF image and ELF')
     if signed not in MEDIA_PROFILES:
         raise ValueError('unknown media image')
     release = MEDIA_PROFILES[signed][0]
@@ -904,6 +908,8 @@ def review(trial):
         clock = media_clock(read('media-clock'),rev,trace)
         checks['media_clock'] = bool(clock and clock['consistent'])
         extra['media_clock'] = clock
+    if source_tail_elf is not None:
+        extra['source_tail'] = source_tail(fg, extra['tx_handoff'], extra['boundary'], extra['media_clock'])
     if signed == HOST_DOWN_SIGNED or plan.get('sed_map_trace_version') == 3:
         descriptor = read_trace(d, g)
         observations = relate(descriptor, tx, read('first-tx-icb')[77:85],
@@ -925,8 +931,12 @@ if __name__=='__main__':
     p.add_argument('trial',type=Path)
     p.add_argument('--boundary-only',action='store_true',help='decode local records without a trial verdict')
     p.add_argument('--first-tx',action='store_true',help='require first matching Host handoff in the local snapshot')
+    p.add_argument('--explain-source-tail', type=Path, metavar='ELF',
+                   help='audit the frozen HANDOFF local ramp exit without changing the media verdict')
     args=p.parse_args()
     if args.boundary_only or args.first_tx:
+        if args.explain_source_tail is not None:
+            p.error('source tail requires a complete paired trial')
         d=args.trial
         fg=media((d/'media.bin').read_bytes())
         result=boundary((d/'media-boundary.bin').read_bytes(),local_audio((d/'local-audio.bin').read_bytes()),fg)
@@ -938,7 +948,7 @@ if __name__=='__main__':
         result['local_handoff']=tx_handoff(result['first_tx_icb'],result['identity'],fg)
         print(json.dumps(result,indent=2))
         raise SystemExit(int(not result['complete'] or (args.first_tx and not result['local_handoff'])))
-    result=review(args.trial)
+    result=review(args.trial, source_tail_elf=args.explain_source_tail)
     print(json.dumps(result,indent=2))
     # Independent control and peer callback/retirement evidence still required.
     raise SystemExit(int(result.get('diagnostic_only', False) or
