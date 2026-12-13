@@ -47,6 +47,71 @@ static void run(void)
     assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_OK && state.busy);
     assert(ws63_radio_planner_finish(&state,7,input.snapshot.configuration_epoch,10500,1)==AUDIO_OK && !state.busy);
 }
+#ifdef WS63_AUDIO_PCM_PSK4M
+static void stereo_request(unsigned role)
+{
+    setup(role);
+    business.required_bandwidth_mhz=4;
+    for(unsigned d=0;d<2;d++) {
+        business.direction[d].channels=2;business.direction[d].period_us[0]=5000;
+        business.direction[d].preferred_period_us=5000;business.direction[d].deadline_us=30000;
+        business.direction[d].playout_target_us=10000;
+    }
+}
+static void rejected_service(audio_iob_service_reason reason,unsigned sdu)
+{
+    assert(state.used<WS63_RADIO_REVIEWS);
+    run();
+    const ws63_radio_review_record *record=&state.records[state.used-1u];
+    const ws63_radio_review_row *r=&record->rows[1];
+    int unknown=reason==AUDIO_SERVICE_TIMING_UNKNOWN;
+    assert(record->fresh && record->anchor_us==8000 && record->reference_us==6000 &&
+        !record->rows[0].calls && record->business.security_required && record->input.limits.mic_bytes==4);
+    assert(r->calls==1 && !r->feasible && r->model_result==(unknown?AUDIO_E_BUSY:AUDIO_E_TIMEOUT));
+    assert(r->error.stage==AUDIO_BUSINESS_BUDGET_SERVICE && r->error.service.reason==reason &&
+        r->error.service.direction==0 && r->error.service.sdu==sdu);
+    assert(r->decision==(unknown?AUDIO_ADMIT_UNKNOWN:AUDIO_ADMIT_DEADLINE) &&
+        (record->decisions[1].reasons&(1u<<r->decision)) && !record->decisions[1].admitted);
+    assert(r->lease_result==AUDIO_E_STATE && r->rx_lease_result==AUDIO_E_STATE &&
+        !r->quote.proofs && !record->selected && !record->execution_authorized);
+    ++input.snapshot.configuration_epoch;
+}
+static void stereo_receive_budget(unsigned role)
+{
+    /* Use only the geometry, declared source/Host times and pool ceilings of
+     * control-cache20-b20-g301-20261107-r1 (mono10ms, A8/R6). The stereo
+     * request is hypothetical. No retiming, peer agreement or installation. */
+    stereo_request(role);
+    input.tx_maximum_sdu=input.limits.max_sdu=1440;
+    input.limits.max_pdu=1447;input.limits.buffer_bytes=1528;
+    input.limits.buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU;
+    business.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+    for(unsigned d=0;d<2;d++)business.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+    rejected_service(AUDIO_SERVICE_TIMING_UNKNOWN,0);
+    /* Apply the periodic response assumptions to the same 3ms Host model.
+     * At 3375us against 13000us the second opportunity leaves only 375us
+     * for dispatch and clock error. 10ms is a model input only. */
+    for(unsigned d=0;d<2;d++) {
+        input.source[d].timing_specified=AUDIO_SERVICE_RX_ALL;
+        input.source[d].delivery_response_us=AUDIO_WS63_PERIODIC_RESPONSE_US;
+        input.source[d].consume_response_us=AUDIO_WS63_PERIODIC_CONSUME_US;
+        input.source[d].clock_error_us=AUDIO_WS63_PERIODIC_CLOCK_US;
+    }
+    rejected_service(AUDIO_SERVICE_PLAYOUT,0);
+    /* A 20ms cache clears that check but the first direction alone needs
+     * 10750 + 1404 + 3000 + 20000 + 1000 + 250 = 36404us from ready. */
+    for(unsigned d=0;d<2;d++)business.direction[d].playout_target_us=20000;
+    rejected_service(AUDIO_SERVICE_DEADLINE,0);
+    /* Independently apply the periodic producer envelope. Its last SDU can
+     * be ready at -1000us, leaving no handoff before the -1000us cutoff. */
+    for(unsigned d=0;d<2;d++) {
+        input.source[d].ready_phase_us=AUDIO_WS63_PERIODIC_READY_PHASE_US;
+        input.source[d].jitter_us=AUDIO_WS63_PERIODIC_READY_JITTER_US;
+        input.source[d].submit_us=AUDIO_WS63_PERIODIC_HANDOFF_US;
+    }
+    rejected_service(AUDIO_SERVICE_SOURCE_SETUP,1);
+}
+#endif
 static void accepted_slots(void)
 {
     for(unsigned d=0;d<2;d++) {
@@ -279,18 +344,22 @@ int main(int argc,char **argv)
         if(layer==2)assert(lease_row->rx_lease.native.fits && lease_row->rx_lease.periodic.fits && !lease_row->rx_lease.public_rx.fits);
     }
 #ifdef WS63_AUDIO_PCM_PSK4M
-    /* Requested stereo5ms produces two1440B SDUs/group, not a renamed mono
-     * preset. Its conditional geometry fits; current native BN1 rejects it. */
-    setup(1);business.required_bandwidth_mhz=4;
-    for(unsigned d=0;d<2;d++) {
-        business.direction[d].channels=2;business.direction[d].period_us[0]=5000;
-        business.direction[d].preferred_period_us=5000;business.direction[d].deadline_us=30000;
-        business.direction[d].playout_target_us=10000;
-    }
+    /* Legacy delivery-origin model. Two 1440B SDUs per group fit the
+     * conditional geometry. The current native BN1 gate still rejects it. */
+    stereo_request(1);
     run();ws63_radio_review_row *r=&state.records[0].rows[1];
     assert(state.records[0].rows[0].calls==0 && r->feasible==1 && r->events==2 &&
         r->new_pdus[0]==2 && r->new_pdus[1]==2 && r->decision==AUDIO_ADMIT_NATIVE);
     assert(r->quote.sdu_bytes[0]==1440 && r->quote.period_us[0]==5000 && r->quote.reservation_us==9750);
+    assert(r->quote.sdu_bytes[1]==1440 && r->quote.period_us[1]==5000 && input.limits.mic_bytes==4 &&
+        r->frame_us[0]==1404 && r->frame_us[1]==1404 && r->first_ticks==14 && r->second_ticks==13 && r->event_ticks==27);
+    assert(state.budget.geometry.occupied_us==6750 && state.budget.geometry.reserved_us==9250 &&
+        state.budget.parent.before_slack_us==0 && state.budget.parent.after_slack_us==250);
+    /* Both exchanges already carry new data. A third complete exchange
+     * cannot fit even before charging the parent and guards. */
+    audio_iob_slot_request retry=state.workspace.slots;audio_iob_slot_budget extra;
+    ++retry.events;assert(audio_iob_slots_measure(&retry,&extra)==AUDIO_E_DATA);
+    assert(r->lease_result==AUDIO_E_BUSY && r->rx_lease_result==AUDIO_E_BUSY);
     assert(!state.records[0].selected && !state.records[0].execution_authorized);
     /* Same final business, fresh epoch, explicit ideal declared lease bounds.
      * Geometry/service fit but this conservative reservation peaks at4, not the
@@ -300,6 +369,7 @@ int main(int argc,char **argv)
     assert(r->model_result==AUDIO_OK && r->lease_result==AUDIO_OK && r->lease.native.peak_units==4 &&
         !r->lease.native.fits && r->lease.public_tx.peak_units==4 && r->lease.public_tx.fits &&
         r->decision==AUDIO_ADMIT_NATIVE && !state.records[1].selected && !state.records[1].execution_authorized);
+    for(unsigned role=0;role<2;role++)stereo_receive_budget(role);
     setup(1);business.required_bandwidth_mhz=4;
     business.direction[0].sample_rate_hz=16000;business.direction[0].valid_bits=16;
     run();r=&state.records[0].rows[1];

@@ -172,3 +172,34 @@ unfragmented-periodic诊断也仍失败，未修改验收器放行。时钟物�
 不是Host最坏界。不得把H3000/E0或有限phase最大值回填成已证时钟/Host保证。具体分账、
 源码/固件/原始路径及下一步正常更新/在途代次边界见submission-wake-drain.md。原目标
 继续ACTIVE，当前OFF G305/T301正常静止，不能用此注释替代后续业务自动初选/切换实现。
+
+## 2026-12-14　4 MHz 同时双向的四项独立限制
+
+这是离线拒绝测试。复用 `control-cache20-b20-g301-20261107-r1` 的
+A8/R6、10 ms 组及父占用作为对照条件。原实板使用单声道，以下双声道
+参数由 `tests/test_radio_planner.c` 的 `stereo_request` 与
+`stereo_receive_budget` 代入既有业务、PHY、资源及周期服务模型。
+
+- 48 kHz、24 bit、双声道每方向每 5 ms 产生 1440 B。假设周期 BODY 3 B、
+  链接态及索引合计 4 B、MIC 4 B，进入 PHY 数据预算为 1451 B。
+  两方向各 1404 µs，14 + 13 tick 的两次交换都要送新数据。占用 6750 µs，
+  含保护 9250 µs，连父事件预约共 9750 µs。相位前余量 0、后余量 250 µs。
+  第三次完整交换连组内几何都放不下。这里的字段模型不能代替方格空口证据。
+- 旧交付起算模型的几何可行仍被原生 BN1 拦截。即使给出理想租约输入，
+  现有保守模型的 TX 峰值 4 超过实际 2 个额度。未增加 credit 或授权执行。
+- 改用完整接收起算模型分别检查两个角色。缺响应预算报 TIMING_UNKNOWN。
+  在 3 ms Host 模型下代入现有 2 ms 派发、1 ms 消费、250 µs 时钟假设，
+  10 ms 播放预算报 PLAYOUT。20 ms 分支的第一方向首 SDU 已需
+  10750 + 1404 + 3000 + 20000 + 1000 + 250 = 36404 µs，超过 30 ms。
+- 加入现有源相位和抖动后，第二个 SDU 最迟就绪与提交截止重合，
+  报 SOURCE_SETUP。当前几何下须同时检查收集相位、每组新包数、
+  原生占用期限与接收时间轴。单改缓存不能解除这些限制。
+
+从仓库根运行 `cmake -S src/application/ws63/ws63_audio -B "$build"`，
+然后执行 `cmake --build "$build" -j8`，
+以 `ctest --test-dir "$build" -R host_owned_radio_review --output-on-failure`
+检查，分别选 `-DAUDIO_POOL_1440=OFF` 和 `ON`。
+`artifacts/ws63-audio/pcm-terminal-example-20261214/` 留存 inputs.sha256、
+host.sh、两份完整日志与 *-selected。Clang ASan/UBSan 主机 1822/1822、
+1823/1823，通过包括公共示例 f17a476ac 和本次预算断言。
+没有新板测、参数安装、自动切换或高格式能力发布。
