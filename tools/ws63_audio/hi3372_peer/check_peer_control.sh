@@ -11,6 +11,8 @@ w=src/application/ws63/ws63_audio
 flags=(-std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined
     -I"$h" -I"$h/osal" -I"$h/middleware/services/bts/sle" -I"$m" -I"$w/core" -I"$w/include")
 export ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}
+"${CC:-clang}" "${flags[@]}" "$p/test_peer_install_check.c" -o "$out/install-check"
+"$out/install-check"
 "${CC:-clang}" "${flags[@]}" "$p/test_peer_source_identity.c" -o "$out/source"
 "$out/source"
 flags+=(-DHI3372_PEER_CONTROL "$w/core/audio_service_wire.c" "$w/core/audio_pcm.c"

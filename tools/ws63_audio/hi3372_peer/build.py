@@ -33,7 +33,9 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
           observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
           local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
-          retire_host_drop=False):
+          retire_host_drop=False, check_group_install=False):
+    if check_group_install and not retire_host_drop:
+        raise ValueError("installation sampling requires the pinned HOST_CANCEL profile")
     if retire_host_drop and not tx_dispatch:
         raise ValueError("terminal Host cancellation requires both TX dispatch observers")
     if tx_dispatch and not rx_lead:
@@ -297,6 +299,10 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                     src = main / (name + ".c")
                     lead = "#define HI3372_RX_LEAD 1\n" if rx_lead and name == "peer_local_audio" else ""
                     src.write_text("#define HI3372_NATIVE_MEDIA 1\n" + lead + src.read_text())
+                if check_group_install:
+                    shutil.copyfile(HERE / "peer_install_check.h", main / "peer_install_check.h")
+                    add_at(main / "peer_local_audio.c", "#define HI3372_NATIVE_MEDIA 1",
+                           "#define HI3372_NATIVE_MEDIA 1\n#define HI3372_CHECK_GROUP_INSTALL 1")
                 if tx_dispatch:
                     add_at(main / "peer_iso_group.c", "#define HI3372_NATIVE_MEDIA 1",
                            "#define HI3372_NATIVE_MEDIA 1\n#define HI3372_TRACE_TX_DISPATCH 1" +
@@ -315,7 +321,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  native_incoming_control, local_feature_control, standard_fixed_group, target_309_address,
                  stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
                  observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
-                 peer_control, native_media, rx_lead, tx_dispatch, retire_host_drop)
+                 peer_control, native_media, rx_lead, tx_dispatch, retire_host_drop, check_group_install)
 
 
 def compile_in(main):
@@ -352,7 +358,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
              observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
              local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
-             retire_host_drop=False):
+             retire_host_drop=False, check_group_install=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -405,6 +411,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                             "hi3372_tx_handoff"))
             if rx_lead:
                 symbols.extend(("hi3372_rx_lead", "hi3372_media_loss_tail"))
+            if check_group_install:
+                symbols.append("hi3372_install_check")
             if tx_dispatch:
                 symbols.extend(("hi3372_tx_dispatch", "__wrap_gle_iso_send_data_handle",
                                 "__wrap_gle_hci_internal_imb_data_send"))
@@ -485,6 +493,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         sources += [HERE / "sdu" / n for n in ("pcm_sdu.c", "pcm_sdu.h", "pcm_path.c", "pcm_path.h", "pcm_path_native.h")]
     if (ssap_db or native_media) and host_sdu:
         sources += [HERE / "sdu" / n for n in ("pcm_media.c", "pcm_media.h", "pcm_media_native.h")]
+    if check_group_install:
+        sources.append(HERE / "peer_install_check.h")
     copied = stage / "application/melody/demo_bmic_rx/main"
     manifest = {"target": "demo_bmic_rx", "command": cmd, "sdk": {
         str(f.relative_to(stage)): sha(f) for f in files}, "output": {
@@ -530,6 +540,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                 if retire_host_drop:
                     manifest["terminal_host_cancel"] = {"version": 1, "maximum": 1,
                                                         "fault_removal_only": True}
+                if check_group_install:
+                    manifest["group_install_check"] = {"version": 1, "bytes": 256, "points": 4,
+                                                       "diagnostic_only": True}
         manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
             "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:
@@ -625,6 +638,8 @@ if __name__ == "__main__":
                    help="RX_LEAD only: track Host and HCI FSM execution before the A4 handoff")
     p.add_argument("--retire-host-drop", action="store_true",
                    help="TX_DISPATCH only: account for one proven terminal local cancellation after DOWN")
+    p.add_argument("--check-group-install", action="store_true",
+                   help="HOST_CANCEL only: four local protected group checks in the AS task")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
@@ -634,4 +649,4 @@ if __name__ == "__main__":
           a.standard_fixed_controller_group, a.target_309_address, a.stock_acb_offset, a.stock_acb_offset_phase_control,
           a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness,
           a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media, a.rx_lead,
-          a.tx_dispatch, a.retire_host_drop)
+          a.tx_dispatch, a.retire_host_drop, a.check_group_install)

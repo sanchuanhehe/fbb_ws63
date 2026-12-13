@@ -450,6 +450,9 @@ static struct {
     uint32_t callbacks,valid,consumed,opened;
 } lead __asm__("hi3372_rx_lead") __attribute__((used));
 _Static_assert(sizeof(lead)==64,"RX lead evidence ABI");
+#ifdef HI3372_CHECK_GROUP_INSTALL
+#include "peer_install_check.h"
+#endif
 
 static bool serve_rx_first(uint32_t gen,uint16_t conn,uint64_t begin)
 {
@@ -458,6 +461,9 @@ static bool serve_rx_first(uint32_t gen,uint16_t conn,uint64_t begin)
     lead.version=1;lead.size=sizeof(lead);
     lead.generation=gen;lead.conn=conn;lead.member=stats.member;
     lead.begin=begin;lead.due=begin+RX_LEAD_US;
+#ifdef HI3372_CHECK_GROUP_INSTALL
+    sample_install(gen,conn,0);
+#endif
     uint64_t previous=begin;
     for(unsigned i=0;i<800 && current(gen,conn);++i) {
         uint64_t now=hi3372_media_now_us();
@@ -475,6 +481,9 @@ static bool serve_rx_first(uint32_t gen,uint16_t conn,uint64_t begin)
             osal_irq_restore(key);
             return lead.opened!=0;
         }
+#ifdef HI3372_CHECK_GROUP_INSTALL
+        if(install_check.attempts==1 && now-begin>=RX_LEAD_US/2)sample_install(gen,conn,1);
+#endif
         (void)consume(now,false);
         previous=now;
         osal_msleep(1);
@@ -523,6 +532,10 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
             if(ack.accepted) {
                 ++stats.accepted;
                 (void)mark(stats.tx,index);
+#ifdef HI3372_CHECK_GROUP_INSTALL
+                if(stats.accepted==1)sample_install(gen,conn,2);
+                if(stats.accepted==32)sample_install(gen,conn,3);
+#endif
             } else if(ack.admission==AUDIO_E_NO_CREDIT)++stats.no_credit;
             else {
                 ++stats.sdk_reject;

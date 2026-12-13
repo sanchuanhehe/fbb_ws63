@@ -1,0 +1,134 @@
+/* Included only by the pinned, one-member AS task. No BT-core stop, bus
+ * writes, transport, or use of this record as a protocol decision. */
+#ifndef HI3372_PEER_INSTALL_CHECK_H
+#define HI3372_PEER_INSTALL_CHECK_H
+
+#if !defined(HI3372_NATIVE_MEDIA) || !defined(HI3372_RX_LEAD)
+#error "Requires the authenticated RX_LEAD task"
+#endif
+
+enum { CHECK_POINTS=4, CHECK_PARENT=1, CHECK_FT1=2, CHECK_OTHER=3, CHECK_UNREADABLE=4 };
+typedef struct {
+    uint64_t begin,end;
+    uint32_t accepted,before,after,parent_sync,child_sync;
+    uint16_t tx[3],rx[3],parent_ctrl,child_ctrl;
+    uint8_t header,relation,valid,reason;
+} install_point;
+static struct {
+    uint32_t magic,version,size,generation,conn,member,attempts,invalid;
+    install_point samples[CHECK_POINTS];
+} install_check __asm__("hi3372_install_check") __attribute__((used));
+_Static_assert(sizeof(install_point)==56 && sizeof(install_check)==256,"installation check ABI");
+
+#ifndef HI3372_INSTALL_FIXTURE
+#define BMIC_U8(a) (*(const volatile uint8_t *)(uintptr_t)(0xa6000000u+(a)))
+#define BMIC_U16(a) (*(const volatile uint16_t *)(uintptr_t)(0xa6000000u+(a)))
+#define BMIC_U32(a) (*(const volatile uint32_t *)(uintptr_t)(0xa6000000u+(a)))
+#define PARENT_SED ((const volatile uint16_t *)(uintptr_t)0x5981385cu)
+#define CHILD_SED ((const volatile uint16_t *)(uintptr_t)0x59813940u)
+#endif
+
+/* Read only the two installed public IV inputs, never the preceding key
+ * registers. Return one classification, never the inputs, a delta or a
+ * differing index. Both comparisons use all four halfwords. The FT1
+ * hypothesis assumes a common basis and two different FT1 sync words. */
+static __attribute__((noinline)) unsigned install_relation(uint32_t sync_delta)
+{
+    unsigned same=0,link=0,any_p=0,any_c=0,all_p=0xffffu,all_c=0xffffu;
+    for(unsigned i=0;i<4;i++) {
+        unsigned p=PARENT_SED[27+i],c=CHILD_SED[27+i];
+        unsigned d=p^c;
+        same|=d;
+        link|=d^(sync_delta&0xffffu);
+        sync_delta>>=16;
+        any_p|=p;
+        any_c|=c;
+        all_p&=p;
+        all_c&=c;
+    }
+    if(!any_p || !any_c || all_p==0xffffu || all_c==0xffffu)return CHECK_UNREADABLE;
+    return !same?CHECK_PARENT:(!link?CHECK_FT1:CHECK_OTHER);
+}
+
+/* Match the signed 79ff4ed4 bmic image, allocation tables and the complete
+ * forward/reverse ownership checks of live_map.tcl before touching a SED. */
+static bool install_owner(uint32_t m,uint32_t g)
+{
+    return !((m|g)&3u) && m>=0x10000u && m<=0x20000u-480 &&
+        g>=0x10000u && g<=0x20000u-116 && (m+480<=g || g+116<=m) &&
+        BMIC_U32(0x3cd18)==0x0c451503u && BMIC_U32(0x3c54c)==0xd80395beu &&
+        BMIC_U8(0x8a0)>2 && BMIC_U32(0x92c)==0x3778 &&
+        BMIC_U32(0xfe74)==m && BMIC_U32(0x10314)==g &&
+        BMIC_U32(m+24)==0x10000u && BMIC_U16(m+28)==2 &&
+        BMIC_U16(g)==0x800 && BMIC_U32(g+108)==m;
+}
+
+static uint32_t install_sync(const volatile uint16_t *s)
+{
+    uint32_t low=s[3];
+    return low|((uint32_t)s[4]<<16);
+}
+
+static unsigned install_snapshot(install_point *p)
+{
+    uint32_t m=BMIC_U32(0xfe74),g=BMIC_U32(0x10314);
+    if(!install_owner(m,g))return 1;
+    p->before=BMIC_U32(m+92);
+    p->header=BMIC_U8(0x10c01);
+    p->parent_ctrl=PARENT_SED[2];
+    p->child_ctrl=CHILD_SED[2];
+    p->parent_sync=install_sync(PARENT_SED);
+    p->child_sync=install_sync(CHILD_SED);
+    if((p->parent_ctrl&0xf00u)!=0xf00u || (p->child_ctrl&0xf00u)!=0xf00u ||
+       !p->parent_sync || !p->child_sync || p->parent_sync==p->child_sync ||
+       p->parent_sync==UINT32_MAX || p->child_sync==UINT32_MAX)return 2;
+    unsigned relation=install_relation(p->parent_sync^p->child_sync);
+    for(unsigned j=0;j<3;j++) {
+        p->tx[j]=CHILD_SED[32+j];
+        p->rx[j]=CHILD_SED[35+j];
+    }
+    p->tx[2]&=127u;
+    p->rx[2]&=127u;
+    for(unsigned j=0;j<3;j++) {
+        unsigned mask=j==2?127u:0xffffu;
+        if((CHILD_SED[32+j]&mask)!=p->tx[j] || (CHILD_SED[35+j]&mask)!=p->rx[j])return 9;
+    }
+    if(p->parent_sync!=install_sync(PARENT_SED) || p->child_sync!=install_sync(CHILD_SED) ||
+       p->parent_ctrl!=PARENT_SED[2] || p->child_ctrl!=CHILD_SED[2] ||
+       p->header!=BMIC_U8(0x10c01))return 3;
+    p->after=BMIC_U32(m+92);
+    if(!install_owner(m,g))return 4;
+    if(p->before!=p->after || relation==CHECK_UNREADABLE)return 5;
+    p->relation=(uint8_t)relation;
+    return 0;
+}
+
+/* AS task is the sole writer. Do not mask interrupts during cross-core
+ * reads. A failed bracket consumes the point, never triggering a retry. */
+static __attribute__((noinline)) void sample_install(uint32_t gen,uint16_t conn,unsigned index)
+{
+    if(index>=CHECK_POINTS || osal_in_interrupt() || install_check.attempts!=index)return;
+    if(!index) {
+        install_check.magic=0x31435349;
+        install_check.version=1;
+        install_check.size=sizeof(install_check);
+        install_check.generation=gen;
+        install_check.conn=conn;
+        install_check.member=stats.member;
+    }
+    install_point *p=&install_check.samples[install_check.attempts++];
+    p->accepted=stats.accepted;
+    p->begin=hi3372_media_now_us();
+    if(!current(gen,conn) || install_check.generation!=gen || conn!=1 ||
+       install_check.conn!=conn || install_check.member!=0xa2 || stats.member!=0xa2 ||
+       proof.set!=8 || proof.slot || proof.member!=stats.member || stats.streaming!=BOTH)p->reason=6;
+    else p->reason=(uint8_t)install_snapshot(p);
+    if(!current(gen,conn))p->reason=7;
+    p->end=hi3372_media_now_us();
+    if(!p->begin || p->end<p->begin)p->reason=8;
+    if(p->reason) {
+        p->relation=0;
+        ++install_check.invalid;
+    } else p->valid=1;
+}
+#endif

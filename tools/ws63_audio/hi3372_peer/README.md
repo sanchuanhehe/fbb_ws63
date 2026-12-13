@@ -2238,3 +2238,16 @@ python3 -B "$p/media_evidence.py" "$a/hi3372-terminal-host-window-20261213"
 python3 -B "$p/rx_reject.py" --review | cmp - "$a/hi3372-rx-reject-evidence-20261213/frozen-result.json"
 python3 -B -m unittest test_media_evidence.TerminalLoss
 ```
+
+### GROUP_INSTALL 的方格侧安装检查
+
+在上面 HOST_CANCEL 的 build.py 命令末尾增加 `--check-group-install`，另选空输出目录。
+使用同一份 demo_bmic_rx SDK 和固定 bmic。此开关只构建、签名及检查链接，
+不操作设备。输出的 manifest.json 标记 256 B 的 hi3372_install_check。
+只有正常双向 START 后由 AS 任务取样，点位为先收入口、先收 200 ms 后、
+第 1 和第 32 次本地受理后。每个点只尝试一次。应用退场后读取记录。
+每个点 valid=1 且 reason=0 才解释 relation，1 为两个已装输入相同，
+2 为差异符合共用基础值下的 FT1 关系，3 为其余。失败点没有关系分类。
+不导出原始保护输入、不读取密钥、不变更寄存器。不由此判断有无 MIC 错误。
+`bash tools/ws63_audio/hi3372_peer/check_peer_control.sh /tmp/peer-check-unique`
+在新目录离线跑 Clang ASan/UBSan 合成 MMIO 与 Host 用例，不操作设备。
