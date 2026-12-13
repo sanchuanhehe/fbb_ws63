@@ -1952,3 +1952,13 @@ RX_LEAD 退场后离线复核，使用 Python 3.10+、同级 ws63_audio 模块�
 `--control-order` 复算先前三轮 309 自身首次故障、停止和父链拒绝的顺序。
 两个选项互斥，都不接触板子或 E310。退出 0 只代表可重现，实际结论须看
 有效接收、消费、归还及原独立判据。AP0 读数跨事件，时间不可跨板相减。
+
+`ft1_lengths.py` 只读 TX_WIRE 的两个已封存解码结果、RX_LEAD 的首个 Host 包和
+两份核验结果、本机标准 PDF 及归档文本。使用 Python 3.10+、具有 AES 和 SM4
+分组实现的 cryptography、PATH 上的 C11 cc。系统后端缺 SM4 时整项报错，
+不输出部分通过。仓库根执行
+`python3 -B tools/ws63_audio/hi3372_peer/ft1_lengths.py`，结果为 JSON。
+可用 `--root` 指向同布局的证据目录。仅在临时目录编译 ft1_lengths.c
+及现有的 audio_iob_frame.c、audio_iob_airtime.c，不连接设备、不修改固件。
+附录 F 仅接受已登记的标准全文，无输入链路密钥的接口。结果中不同实验的
+长度只能用于容量判别，不是同包关联。边界测试为 test_ft1_lengths.py。

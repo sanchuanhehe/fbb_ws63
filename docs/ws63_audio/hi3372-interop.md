@@ -6138,3 +6138,12 @@ python3 -B "$p/iob_control_evidence.py" --rx-lead | cmp - "$r/lead.json"
 python3 -B "$p/iob_control_evidence.py" --control-order | cmp - "$r/control-order.json"
 bash "$a/hi3372-b2-map-install-20261213/test.sh"
 ```
+
+### RX_LEAD 与 TX_WIRE 长度对照，2026-12-13
+
+32530153c 保留双端零回调和故障组。按 sync-frame-contract.md 的 324 B 判别，
+即使不带 MIC，标准链接态完整周期单段也至少需要 325 B。原 RF 的 9 个
+CRC24 合格数据包长度为 324 B。该条件排除了整段共存，未证明与本轮 Host SDU
+同包。方格下交 A4 总长 329 B 和 DLI 长 324 B 均不作为空口判据。
+产物在 artifacts/ws63-audio/hi3372-public-length-20261213/。不改变两端
+保护流程，继续把原生收包错误、正式消费与末笔 A4 状态分开调查。

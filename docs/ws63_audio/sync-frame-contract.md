@@ -4614,3 +4614,58 @@ CRC24通过并独立标量复核；同包TX/RF/RX join0、MIC/解密/标准BODY�
 309原应用已整区回读恢复、301恢复原候选、E310原生产配置/owner已恢复；详见
 coupler-rf-evidence.md与coupler-iob-rf-20261121-r1/restoration.json/seal清单。
 高格式低时延/AUTO/安全恢复/SLE/逐补零/校准E2E/第三方/长测与M0～M5保持ACTIVE。
+
+### 2026-12-13 方格原厂单播的 324 B 判别
+
+本节限定为 FT1、2 MHz GFSK、CRC24、320 B PCM 单段。使用 T/XS 10002-2025
+V2.2.0 §6.3.2、§6.4.1.4 表 4、§7.3.3.1/.3、§9.3.1.3 与附录 F。
+本机 PDF SHA-256 为 `2c610f62f369d330064e0cf562056d78991351647c8e62350b3ff7f6d9e7ebf7`。
+FT1 的 40 bit A3 含 12 bit CRC，不带 LQI。其 11 bit 长度表示数据与可选 MIC，
+不含 PHY 数据 CRC。同步帧分段字段的 N 仅计分段有效数据。完整性计算输入中的
+数据长度另按不含 MIC 的范围解释。附录 F 的两组公开例子均覆盖 17 B，
+加 4 B MIC 得 21 B。逐项复算了 4 个完整性块、3 个计数块及最终发送字节。
+这里没有使用实板会话秘密，也没有对设备帧做 MIC 验证。
+
+| 边界或假设 | 结构 | 长度 B | 证据 |
+|---|---|---:|---|
+| RX_LEAD 方格 G 首个 Host 下交 | A4 类型 1、句柄及长度 4、PSN 和 SDU 信息 4、斜坡 320 | 总 329，DLI 长 324 | 400 B 记录中偏移 68 开始的 329 B，PSN 0、PB/TS 0，逐字节符合 |
+| RX_LEAD 方格 G 控制字段 | 两次 AP0 的 H=0，双向 MIC 使能 | 最终 TXPD 未取得 | 非原子，不能外推到具体带载包 |
+| RX_LEAD 309 T 首四笔 | 业务 320，描述符 +24 的长度 324，+4 保持四字节对齐 | 324 | 原生装载和回读，未关联空口 |
+| RX_LEAD 309 T 非空 RXPD | 78 个错误，原始长度半字的高 11 位 | 324 | 原生准入 0，未交付拆头 |
+| TX_WIRE 另一轮 RF | 复取 28 bit A3 的长度与标志，10 视图去重后 9 个数据 CRC24 符合 | 324 | 仅有限带宽原有报告，唯一 PCM 关联 0 |
+
+同期启用 MIC 与某一包实际有 MIC 要分别判定。按标准链接态周期单段，
+不含索引的下限为 2 B 的 PDU 顺序号及事件组、2 B 的分段与长度、1 B 的组内
+SDU 编号，加 320 B 业务。控制面与数据面复用时另加 2 B 类型索引。
+下表由真实 audio_iob_periodic_extent_get 和 audio_iob_gfsk_airtime 计算，
+再按字段独立核算。表中空口时间为单个帧的模型值，含前导、同步、A3 和 CRC24，
+未计收发间隔、反馈、重传、Host 和播放等待。
+
+| 解释 | A3 长度，无 MIC／有 4 B MIC | 时长 µs，无 MIC／有 MIC | 在 324 B 且 MIC4 下最多容纳的业务字节 |
+|---|---:|---:|---:|
+| 纯 320 B 算术对照，无链接态字段 | 320／324 | 1338／1354 | 320 |
+| 标准链接态周期，省略条件索引 | 325／329 | 1358／1374 | 315 |
+| 标准链接态周期，带条件索引 | 327／331 | 1366／1382 | 313 |
+
+**已排除的解释**是在一个 324 B A3 数据区里同时装下完整 320 B 和上述
+标准链接态周期单段字段，即使 MIC 取 0 也放不下。原厂内部 H、DLI 长度与
+TXPD 的相同数值无法证明帧格式相同。不能据此判定具体缺哪个字段、是否分片、
+私有适配方式、0x8010 原因或实际包归属。保留 align4、原节点恢复、EM 重叠
+和所有权保护。没有修改 P₀ 前置区、增加 RX 偏移或更改线上格式。
+
+离线复现使用 Python 3.12.16、cryptography 50.0.2（后端含 SM4）和 GCC 16.2.1。
+从仓库根设置下列变量。分析工具只读归档，不采集或登录 E310。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio/hi3372-public-length-20261213
+py="$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3"
+"$py" -B "$p/ft1_lengths.py" | cmp - "$a/lengths.json"
+PYTHONPATH="$p" "$py" -B -m unittest test_ft1_lengths
+sha256sum -c "$a/inputs.sha256"
+```
+
+输出 `lengths.json` SHA-256 为
+`a2c5eb351fbc76efd8c8cdbe09de1806474b31210cdb7fb8d39fc20d4bce4123`。
+系统 Python 后端缺 SM4 的失败在 system.stderr，未产生通过报告。边界测试 4 项，
+全套互通工具 416 项、配套 70 项及 Tcl 回放通过。没有新构建 SDK 或新增实板轮次。
