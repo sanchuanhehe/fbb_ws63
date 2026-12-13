@@ -1,5 +1,6 @@
 """Offline fixtures for the powered E310 transition window. No SSH or device access."""
 import json
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -140,6 +141,44 @@ class TransitionTest(unittest.TestCase):
         self.assertEqual(json.loads(t.pinned(t.PROFILE, t.PROFILE_SHA))['dual_iq'], t.rf.DUAL_PROFILE)
         with self.assertRaises(ValueError):
             t.pinned(t.PROFILE, t.HOSTS_SHA)
+
+    def test_required_receiver_lease_expires_and_tracks_trial(self):
+        plan = json.dumps(dict(ws63_trial=self.trial.name, tx_wire_version=1)).encode()
+        (self.trial/'plan.json').write_bytes(plan)
+        base = dict(plan_sha256=hashlib.sha256(plan).hexdigest(), armed_monotonic_ns=t.time.monotonic_ns(),
+                    armed_unix_ns=t.time.time_ns(), boot=t.BOOT, serial=t.DEVICE, complete=False, restored=False)
+        marker = self.out/'armed.json'
+        profile = self.trial/'profile'
+        profile.touch()
+        with patch.object(t, 'PROFILE', profile), patch.object(t, 'check_window'), profile.open('rb') as lock:
+            t.atomic(marker, base)
+            with self.assertRaisesRegex(ValueError, 'lease'):
+                t.require_armed(self.trial)
+            t.fcntl.flock(lock, t.fcntl.LOCK_EX)
+            t.require_armed(self.trial)
+            for bad in (dict(serial='foreign'), dict(boot='prior'), dict(restored=True), dict(complete=True),
+                        dict(plan_sha256=''), dict(armed_monotonic_ns=0), dict(armed_unix_ns=0)):
+                t.atomic(marker, base | bad)
+                with self.assertRaises(ValueError):
+                    t.require_armed(self.trial)
+            t.atomic(marker, base)
+            for name in ('trigger.json', 'result.json'):
+                (self.out/name).touch()
+                with self.assertRaises(ValueError):
+                    t.require_armed(self.trial)
+                (self.out/name).unlink()
+
+    def test_operator_authentication_uses_one_pinned_openssh_request(self):
+        with patch.object(t.subprocess, 'run') as run:
+            t.operator_login('pinned', 'fresh')
+        run.assert_called_once()
+        cmd, = run.call_args.args
+        self.assertTrue(run.call_args.kwargs['check'])
+        self.assertEqual(cmd[-1], 'root@' + t.HOST)
+        for option in ('NumberOfPasswordPrompts=1', 'StrictHostKeyChecking=yes', 'UserKnownHostsFile=pinned',
+                       'ConnectionAttempts=1', 'UpdateHostKeys=no', 'ClearAllForwardings=yes'):
+            self.assertIn(option, cmd)
+        self.assertNotIn('input', run.call_args.kwargs)
 
 
 if __name__ == '__main__':

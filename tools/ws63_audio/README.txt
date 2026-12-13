@@ -10370,3 +10370,16 @@ observe_309.py 增加 --label-status-parent-window。接收机准备失败不重
 工具改动并恢复接收机配置，不发射、不操作两板。等待原进程完成和恢复再检查
 receiver.json、trigger.json、result.json 及分路文件。若 SSH 未接通，检查 ssh.jsonl，
 此时未修改接收机。该进程与端点验收分开，采集成功也不证明源时段覆盖、无丢样或同包。
+
+TX_WIRE 复用已退场的 HANDOFF G 和 TX_PD T。以新窗口冻结的 plan.json 为输入，
+双路接收机必须在两板启动前就绪。--inventory-only 只读检查启动、内核、占用、
+容量和扫描布局，写 passive-inventory/，不调谐或采样。默认使用上面的公钥入口。
+已获授权的仪器操作员可改用 --operator-login，由本机 OpenSSH 直接认证一次，
+保持物理串口核实的主机公钥，关闭转发。此工具不接收或记录口令，不修改登录配置。
+
+  python3 -B tools/ws63_audio/passive_transition.py "$TRIAL" --operator-login --inventory-only
+  python3 -B tools/ws63_audio/passive_transition.py "$TRIAL" --operator-login
+
+第二条仅在执行该轮时用一次。任一端观察器启动前均检查独占文件锁、计划摘要、
+设备、启动标识及 40 秒内的 armed.json。未就绪不启动两板。采集中断的结果保留，
+不能用第二次采样覆盖。端点固件回放的 rf_samples=0 与本工具独立计数。

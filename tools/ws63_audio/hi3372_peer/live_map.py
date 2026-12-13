@@ -9,7 +9,7 @@ import re
 from map_replay import UART, board, require, schedule
 from observe_309 import (LIVE_MAP_TRIAL, check_live_map_plan, MAP_INGRESS_TRIAL,
                          check_map_ingress_plan, MEMBER_RX_TRIAL, check_member_rx_plan,
-                         TX_PD_TRIAL, check_tx_pd_plan)
+                         TX_PD_TRIAL, check_tx_pd_plan, TX_WIRE_TRIAL, check_tx_wire_plan)
 from sed_channels import snapshot
 from syncword_reference import encode
 
@@ -370,9 +370,11 @@ def review(trial):
     try:
         plan = (trial/'plan.json').read_bytes()
         ingress = trial.name != LIVE_MAP_TRIAL
-        tx_pd = trial.name == TX_PD_TRIAL
+        tx_pd = trial.name in (TX_PD_TRIAL, TX_WIRE_TRIAL)
         member_rx = trial.name == MEMBER_RX_TRIAL or tx_pd
-        if tx_pd:
+        if trial.name == TX_WIRE_TRIAL:
+            check_tx_wire_plan(json.loads(plan))
+        elif tx_pd:
             check_tx_pd_plan(json.loads(plan))
         elif member_rx:
             check_member_rx_plan(json.loads(plan))

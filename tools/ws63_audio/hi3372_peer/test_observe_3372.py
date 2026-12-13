@@ -169,6 +169,9 @@ class LiveMapTrigger(unittest.TestCase):
     def test_tx_pd_pins_member_rx_fault_records_and_both_images(self):
         self.check_fault_pin(o.TX_PD_TRIAL, o.MEMBER_RX_TRIAL, 'MEMBER_RX_RETIRED')
 
+    def test_tx_wire_pins_tx_pd_fault_records_and_both_images(self):
+        self.check_fault_pin(o.TX_WIRE_TRIAL, o.TX_PD_TRIAL, 'TX_PD_RETIRED')
+
     def check_fault_pin(self, window, previous, pin):
         root = o.ARTIFACTS / window
         fresh = root/'preflight3372'
@@ -500,6 +503,24 @@ class NativeConnectionWindow(unittest.TestCase):
                     readback_309_expected=o.TX_PD_READBACK, vendor_tx_pd_version=1, live_map_delay_ms=400)
         del plan['original_309_deployment']
         o.check_install_pair(o.HOST_HANDOFF_SIGNED, pair, plan)
+        from passive_transition import BOOT, DEVICE, DELAY_NS, check_window
+        aux = dict(enabled_if_ready=True, required_before_boot=True, boot=BOOT, serial=DEVICE,
+                   scans=33554432, attempts=1, repeat=0, channels=['RX1 antenna','RX2 309 coupler'],
+                   center_hz=2441000000, rate=16000000, bandwidth_hz=10000000, trigger_delay_ns=DELAY_NS)
+        wire = dict(plan, ws63_trial=o.TX_WIRE_TRIAL, ws63_deployment=o.TX_WIRE_TRIAL,
+                    ws63_reused=True, original_309_deployment=o.TX_PD_TRIAL, prior_window=o.TX_PD_TRIAL,
+                    restore_309=o.TX_PD_READBACK, tx_wire_version=1, passive_iq_auxiliary=aux)
+        check_window(wire)
+        o.check_install_pair(o.HOST_HANDOFF_SIGNED, pair, wire)
+        self.assertEqual(o.live_map_features(o.TX_WIRE_TRIAL), o.live_map_features(o.TX_PD_TRIAL))
+        for bad in (dict(ws63_reused=False), dict(prior_window=o.MEMBER_RX_TRIAL), dict(restore_309=o.TX_PD_PREIMAGE),
+                    dict(tx_wire_version=True), dict(live_map_delay_ms=850), dict(vendor_tx_pd_version=None),
+                    dict(original_309_deployment=o.MAP_INGRESS_TRIAL), dict(nominal_source_ms=1000),
+                    *(dict(passive_iq_auxiliary=aux | entry) for entry in (
+                        dict(enabled_if_ready=False), dict(required_before_boot=False), dict(attempts=True),
+                        dict(boot='old'), dict(trigger_delay_ns=0), dict(rate=8000000), dict(serial='other')))):
+            with self.subTest(wire=bad), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_HANDOFF_SIGNED, pair, wire | bad)
         for key in ('ws63_trial', 'ws63_deployment', 'ws63_reused', 'prior_window', 'original_309_deployment',
                     'ws63_signed', 'ws63_package', 'ws63_elf', 'ws63_source_revision', 'readback_309_expected',
                     'vendor_tx_pd_version', 'live_map_delay_ms'):

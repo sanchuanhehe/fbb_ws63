@@ -1144,6 +1144,17 @@ HSLink、P2 和两端采集进程已释放。依赖原 hs-openocd-hi3372 和同�
 仅在该签名要求第 28 份记录 media-clock.bin，校验计时频率、请求与准备时刻、
 同代次与实际入队。TCXO 仅用于对照。不得把旧 FLOW 的额外借用补读工具用于新布局。
 
+### TX_WIRE 两端原镜像与被动接收
+
+复用 HANDOFF G 和 TX_PD T 的故障退场证据。仅对这对镜像启用该窗口，先复核
+上一轮两个原始回执、串口退休及组与路径，再用 observe_309.py --readback-build
+执行独立整区 AP1 读回，核对方格 36 份留存记录和两核代码标识。无烧写。测量端
+的参数和认证方式见上级 README.txt 的 TX_WIRE。两板观察器分别执行原 PMU
+重启和 309 nRESET，必须在接收机就绪后按方格、309 的顺序启动一次。保持
+--label-status-parent-window 和配置后 400 ms 的 AP0 观测。保留原 UART、
+observed-3372、passive-transition 与恢复记录。live_map.py 仍检查同一事件，
+跨事件读数不能当作原子快照。无有效 RF 关联时不得用软件退休声明发射成功。
+
 ### 方格和 309 安装指令核对
 
 audit_iob_install.py 只读已有的 5 段固定 ROM 指令日志、本机 SDK 签名 bmic、

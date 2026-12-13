@@ -110,10 +110,14 @@ def run_window(trial, receiver, iq):
                   complete=False, restored=False, source_overlap='unverified', sample_loss='unknown',
                   crc_packets_decoded=0, unique_packet_joins=0)
     try:
+        plan = trial / 'plan.json'
+        if plan.exists():
+            result['plan_sha256'] = hashlib.sha256(plan.read_bytes()).hexdigest()
         receiver.prepare(iq)
         if observe.exists() or (trial / 'observed-3372').exists():
             raise RuntimeError('board observation preceded receiver readiness')
         result['armed_monotonic_ns'] = time.monotonic_ns()
+        result['armed_unix_ns'] = time.time_ns()
         atomic(out / 'armed.json', result)
         result['trigger'] = trigger(observe, result['armed_monotonic_ns'])
         atomic(out / 'trigger.json', result['trigger'])
@@ -142,31 +146,82 @@ def run_window(trial, receiver, iq):
 def check_window(plan):
     """Keep the endpoint replay separate from one optional external measurement."""
     from coupler_rf import FANGGE_VENDOR_MEDIA_PARKED_PAIR
+    if 'tx_wire_version' in plan:
+        from hi3372_peer.observe_309 import check_tx_wire_plan
+        check_tx_wire_plan(plan)
+        return
     if ((plan.get('ws63_signed'), plan.get('ws63_package')) != FANGGE_VENDOR_MEDIA_PARKED_PAIR or
             plan.get('role_order') != 'FangGe G / WS63 23121309 T' or
             plan.get('rounds') != 1 or plan.get('retry') != 0 or
             plan.get('fault_group') is not True or plan.get('parked_ingress') is not True):
         raise ValueError('not the single FAULT / PARKED trial')
-    aux = plan['passive_iq_auxiliary']
+    check_auxiliary(plan)
+
+
+def check_auxiliary(plan, *, required=False):
+    aux = plan.get('passive_iq_auxiliary')
     fields = dict(enabled_if_ready=True, scans=rf.DUAL_SAMPLES, attempts=1, repeat=0,
                   channels=['RX1 antenna','RX2 309 coupler'], center_hz=2441000000,
                   rate=16000000, bandwidth_hz=10000000)
-    if any(type(aux.get(k)) is not type(v) or aux[k] != v for k, v in fields.items()):
+    if required:
+        fields.update(required_before_boot=True, trigger_delay_ns=DELAY_NS, boot=BOOT, serial=DEVICE)
+    if not isinstance(aux, dict) or any(type(aux.get(k)) is not type(v) or aux[k] != v for k, v in fields.items()):
         raise ValueError('unapproved ADC window')
+
+
+def require_armed(trial):
+    """Check immediately before each observer starts. A stale receipt alone cannot arm a board."""
+    out = trial / 'passive-transition'
+    raw = (trial / 'plan.json').read_bytes()
+    plan = json.loads(raw)
+    check_window(plan)
+    row = json.loads((out / 'armed.json').read_bytes())
+    now = time.monotonic_ns()
+    if (plan.get('ws63_trial') != trial.name or 'tx_wire_version' not in plan or
+            not 0 <= now - row['armed_monotonic_ns'] < 40_000_000_000 or
+            not 0 <= time.time_ns() - row['armed_unix_ns'] < 40_000_000_000 or
+            row.get('plan_sha256') != hashlib.sha256(raw).hexdigest() or
+            row.get('boot') != BOOT or row.get('serial') != DEVICE or
+            row.get('complete') is not False or row.get('restored') is not False or
+            (out/'trigger.json').exists() or (out/'result.json').exists()):
+        raise ValueError('expired or foreign dual receiver receipt')
+    with PROFILE.open('rb') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        raise ValueError('dual receiver no longer holds the measurement lease')
+
+
+def operator_login(known, socket):
+    """Let OpenSSH obtain operator authentication directly. Never read credentials here."""
+    subprocess.run(['ssh', '-F', '/dev/null', '-T', '-M', '-fN', '-S', socket,
+                    '-o', 'ClearAllForwardings=yes', '-o', 'ControlPersist=300',
+                    '-o', 'ConnectTimeout=12', '-o', 'ConnectionAttempts=1',
+                    '-o', 'StrictHostKeyChecking=yes', '-o', 'UpdateHostKeys=no',
+                    '-o', 'UserKnownHostsFile=' + str(known), '-o', 'GlobalKnownHostsFile=/dev/null',
+                    '-o', 'NumberOfPasswordPrompts=1', '-o', 'PreferredAuthentications=password',
+                    'root@' + HOST], check=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trial', type=Path)
     parser.add_argument('--reference-tool', type=Path, default=REFERENCE)
-    parser.add_argument('--identity', type=Path, required=True)
+    auth = parser.add_mutually_exclusive_group(required=True)
+    auth.add_argument('--identity', type=Path)
+    auth.add_argument('--operator-login', action='store_true', help='one interactive OEM SSH login, no access changes')
+    parser.add_argument('--inventory-only', action='store_true', help='read-only preflight before arming either board')
     args = parser.parse_args()
     trial = args.trial.resolve(strict=True)
     if (trial.parent != TRIALS or not trial.is_dir() or (trial / 'observe').exists()
             or (trial / 'observed-3372').exists()):
         parser.error('require a new audio trial before starting the observers')
-    check_window(json.loads((trial / 'plan.json').read_bytes()))
-    out = trial / 'passive-transition'
+    freeze = json.loads((trial / 'plan.json').read_bytes())
+    check_window(freeze)
+    if 'tx_wire_version' in freeze and freeze.get('ws63_trial') != trial.name:
+        parser.error('wrong TX_WIRE observation directory')
+    out = trial / ('passive-inventory' if args.inventory_only else 'passive-transition')
     out.mkdir(mode=0o700, exist_ok=False)
     with PROFILE.open('rb') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -181,14 +236,25 @@ def main():
         (out / 'trigger.executed.py').write_bytes(Path(__file__).read_bytes())
         known = out / 'known_hosts'
         known.write_bytes(pinned(POWERED / 'known_hosts-current', HOSTS_SHA))
-        opts = SimpleNamespace(host=HOST, known_hosts=known, identity=args.identity.resolve(strict=True))
+        opts = SimpleNamespace(host=HOST, known_hosts=known,
+                               identity=args.identity.resolve(strict=True) if args.identity else Path('/dev/null'))
         with tempfile.TemporaryDirectory(prefix='ws63-e310-') as tmp:
             socket = tmp + '/ctl'
             remote = rf.Remote(ref, opts, out, socket)
             remote.base[1:1] = ['-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'UpdateHostKeys=no',
                                 '-o', 'PreferredAuthentications=publickey', '-o', 'ConnectionAttempts=1']
             try:
-                run_window(trial, TransitionReceiver(remote, ref, out, BOOT, dual=True), plan['iq'])
+                if args.operator_login:
+                    operator_login(known, socket)
+                    # Only this fresh master may carry requests. If lost, fail closed.
+                    remote.base[1:1] = ['-o', 'ControlMaster=no', '-o', 'ProxyCommand=false']
+                receiver = TransitionReceiver(remote, ref, out, BOOT, dual=True)
+                if args.inventory_only:
+                    receiver.inspect(plan['iq'])
+                    atomic(out/'inventory.json', dict(boot=BOOT, serial=DEVICE, idle=True,
+                            inspected_unix_ns=time.time_ns(), layout=receiver.state['inventory_dual']))
+                else:
+                    run_window(trial, receiver, plan['iq'])
             finally:
                 if not remote.pending and Path(socket).exists():
                     subprocess.run(['ssh', '-F', '/dev/null', '-S', socket, '-O', 'exit', 'root@' + HOST],

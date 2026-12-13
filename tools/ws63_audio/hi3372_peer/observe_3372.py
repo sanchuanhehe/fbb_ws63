@@ -20,6 +20,7 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          MAP_INGRESS_TRIAL, MAP_INGRESS_READBACK, MAP_INGRESS_PREIMAGE,
                          MAP_INGRESS_ELF, MAP_INGRESS_REVISION, check_map_ingress_plan,
                          MEMBER_RX_TRIAL, check_member_rx_plan,
+                         TX_WIRE_TRIAL, check_tx_wire_plan,
                          TX_PD_TRIAL, TX_PD_READBACK, TX_PD_PREIMAGE, TX_PD_ELF, TX_PD_REVISION, TX_PD_END,
                          check_tx_pd_plan)
 from media_txpd import SED_TRACE
@@ -148,6 +149,7 @@ LIVE_MAP_WINDOWS = {
     MAP_INGRESS_TRIAL: (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, check_map_ingress_plan, '2'),
     MEMBER_RX_TRIAL: (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, check_member_rx_plan, '3'),
     TX_PD_TRIAL: (FANGGE_VENDOR_MEDIA_TX_PD_PAIR, check_tx_pd_plan, '4'),
+    TX_WIRE_TRIAL: (FANGGE_VENDOR_MEDIA_TX_PD_PAIR, check_tx_wire_plan, '4'),
 }
 LIVE_MAP_PAIRS = {window: rule[0] for window, rule in LIVE_MAP_WINDOWS.items()}
 CENTRE_MAP_PAIRS = (FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, *dict.fromkeys(LIVE_MAP_PAIRS.values()))
@@ -374,6 +376,7 @@ RX_BASE_RETIRED = 'aa40b346036d8e2ca68b6d16652942abcbf0076d6504066247da7b8a858a8
 LIVE_MAP_RETIRED = '1e933e913ff04c1c1ff5c1a38226e0eebba512b1dbcd5649e9dc9d7364bf52f0'
 MAP_INGRESS_RETIRED = 'c847fb5449faa1a44e2bbba92cc3584e8d308ff81ebea785b914dc6dee7002fe'
 MEMBER_RX_RETIRED = '02767abe19592afd9fbcef2cd11a1f48943587ff99acb967a1f146c8ba2a7794'
+TX_PD_RETIRED = 'a25f5cdcfea5f08fdd6cda9660ea69d71d4e5d55d8fc8c94ecf500a8b332ac59'
 
 
 def check_rx_base_retirement(folder):
@@ -404,7 +407,11 @@ def check_rx_base_retirement(folder):
 def check_disconnected_handoff(root, proof):
     """Pin the last fault state and code witnesses before the next normal boot."""
     fresh = root/'preflight3372'
-    if root.name == TX_PD_TRIAL:
+    if root.name == TX_WIRE_TRIAL:
+        prior = ARTIFACTS / TX_PD_TRIAL
+        digest = TX_PD_RETIRED
+        folders = (fresh,)
+    elif root.name == TX_PD_TRIAL:
         prior = ARTIFACTS / MEMBER_RX_TRIAL
         digest = MEMBER_RX_RETIRED
         folders = (fresh,)
@@ -478,7 +485,7 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
                 or identity.get('verified_scope') != plan['ws63_flash_range']
                 or verified_announcer(root) != identity):
             raise ValueError('expected new centre-map follower and unchanged HANDOFF')
-        if (root.name in (LIVE_MAP_TRIAL, MEMBER_RX_TRIAL)
+        if (root.name in (LIVE_MAP_TRIAL, MEMBER_RX_TRIAL, TX_WIRE_TRIAL)
                 and ((root/'preimage309').exists() or (root/'flash309').exists())):
             raise ValueError('live map requires both original installations')
         check_disconnected_handoff(root, proof)
@@ -703,6 +710,9 @@ def check_install_pair(signed, pair, plan):
                             ws63_flash_range=[0x230000,TX_PD_END], restore_309=TX_PD_PREIMAGE,
                             readback_309_expected=TX_PD_READBACK, b2_ingress_version=1,
                             member_rx_version=1, vendor_tx_pd_version=1)
+            if window == TX_WIRE_TRIAL:
+                required.update(ws63_reused=True, restore_309=TX_PD_READBACK,
+                                original_309_deployment=TX_PD_TRIAL, tx_wire_version=1)
         elif pair == FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR:
             required.update(hi3372_trial=HANDOFF_TRIAL, ws63_elf=MAP_INGRESS_ELF,
                             ws63_source_revision=MAP_INGRESS_REVISION, rx_event_track_version=1,
@@ -1138,13 +1148,14 @@ def poll_live_map(out, state, proc):
 
 
 def live_map_features(window):
-    """Only the TX_PD boot targets the early loaded events on the first map."""
-    fields = dict(live_map_delay_ms=400 if window == TX_PD_TRIAL else 850)
-    if window in (MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL, TX_PD_TRIAL):
+    """Use the identical AP0 observation on both TX_PD boots."""
+    tx_pd = window in (TX_PD_TRIAL, TX_WIRE_TRIAL)
+    fields = dict(live_map_delay_ms=400 if tx_pd else 850)
+    if window in (MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL) or tx_pd:
         fields.update(vendor_map_ingress_version=1, live_map_ap0_only=True)
-    if window in (MEMBER_RX_TRIAL, TX_PD_TRIAL):
+    if window == MEMBER_RX_TRIAL or tx_pd:
         fields.update(member_rx_version=1)
-    if window == TX_PD_TRIAL:
+    if tx_pd:
         fields.update(vendor_tx_pd_version=1)
     return fields
 
@@ -1698,6 +1709,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             vendor_schedule=False, vendor_b0_t=False, member_ready_trace=False, label_gate_trace=False, media_txpd=False):
     if not trial.is_relative_to(ARTIFACTS):
         raise ValueError('expected existing trial under artifacts/ws63-audio')
+    if trial.name == TX_WIRE_TRIAL:
+        from passive_transition import require_armed
+        require_armed(trial)
     live_map = trial.name in LIVE_MAP_PAIRS
     if live_map and (trial != ARTIFACTS/trial.name or not service_elf or (trial/'observe').exists()
                      or any((boot_check, announcer_trial, bcpu_status_window, vendor_schedule, vendor_b0_t,

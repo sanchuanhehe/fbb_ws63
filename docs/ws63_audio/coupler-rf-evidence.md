@@ -710,3 +710,27 @@ plan.json 的 passive_iq_auxiliary、passive-transition/ 实际状态和文件�
 未取得采样覆盖或方向证据。此前 powered 预检与本次分开。
 下一窗口需先在已核对的本次启动上恢复合法的采集账号公钥访问，保持严格主机身份
 校验，复核双路实际配置和空闲状态。无需为本轮重采、重载系统或改线。
+
+### 2026-12-13 TX_WIRE 窗口约束
+
+`artifacts/ws63-audio/hi3372-tx-wire-preflight-20261213/` 的 owners.log 记录
+J-Link 23121309、HSLink、Digilent 210279851331 和 E310 db6454314f3a2e2e。
+`iio_info -u ip:192.168.5.210` 原文保留在 iio-info.log，layout.json 经
+passive_rx2.dual_inventory 独立解析。AD9361、2R2T、B_BALANCED 两路，
+扫描 0/1/2/3 均 le:S12/16>>0，初始 30.72 MS/s、18 MHz，两路 slow_attack，
+瞬时 61/71 dB。IIO 读仅核设备和布局。尚未据此确认 DMA 独占、启动 ID 或采集。
+
+唯一新增条件为 E310 双路被动测量。方格 HANDOFF 作 G，309 TX_PD 作 T，
+复用 d98c88724 留存的退场和代码证据。新计划位于同级
+`hi3372-tx-wire-window-20261213/plan.json`，SHA-256
+1acf01be425bc0b50bff019c1b8e3d6c673d8b4398979e2ef08b9d97617b1950。
+只读重核两板。单轮、无重试、标称 3 s 源、30 s 观察。原生事件及 AP0
+观察保持不变。独立仪器窗口在父链在线回执后 450 ms 请求，最多迟 150 ms。
+2441 MHz，10 MHz 模拟带宽，16 MS/s，每路 33554432 个复数样本，2.097152 s。
+RX1 天线、RX2 定向耦合。只用本次同步字定位，控制信息和数据 CRC 在同步后判。
+同一事件及方向必须另证。双路同一 ADC 可比较采样位置，板端时钟不直接相减。
+入选链头、实际发射、方格接收窗口、正式交付和数字消费分别验收。
+保留旧失败，不依靠缺包推断未发，不以调谐或采集成功判互通。
+
+主机测试复现见 tools/ws63_audio/README.txt 的 TX_WIRE 与 hi3372_peer/README.md。
+107 个相关检查、393 个互通工具检查分别通过，有重叠。未构建新固件。
