@@ -1962,3 +1962,9 @@ RX_LEAD 退场后离线复核，使用 Python 3.10+、同级 ws63_audio 模块�
 及现有的 audio_iob_frame.c、audio_iob_airtime.c，不连接设备、不修改固件。
 附录 F 仅接受已登记的标准全文，无输入链路密钥的接口。结果中不同实验的
 长度只能用于容量判别，不是同包关联。边界测试为 test_ft1_lengths.py。
+
+RX_LEAD 复用 audit_iob_install.py。使用已封存的方格指令记录、两个实际 ELF
+及 309 原 ROM，增加成组选项 `--rx-lead-elf <方格 ELF> --ws63-rom <309 ROM>`，
+与旧 `--handoff-elf` 互斥。须有本机 SDK、Python 3 及上述工具依赖。
+完整命令见 hi3372-interop.md 的“两端安装代码复核”。仅验证代码、初始函数表
+和调用位置，输出到 stdout，不接触调试器，不采集会话保护参数。

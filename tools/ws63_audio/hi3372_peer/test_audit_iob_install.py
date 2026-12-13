@@ -6,6 +6,33 @@ from audit_radio_reference import ROOT
 
 
 class ControllerInstall(unittest.TestCase):
+    def test_lead_requires_the_installed_pair_and_archived_309_rom(self):
+        root = ROOT/'artifacts/ws63-audio'
+        paths = [root/'hi3372-iob-setter-20261213/session.log',
+                 root/'hi3372-rx-lead-20261213/sdk/application.elf',
+                 root/'build-fangge-media-309-b2-map-20261213/ws63-audio.elf',
+                 root/'rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin']
+        if not all(p.is_file() for p in paths):
+            self.skipTest('local RX_LEAD pair and 309 ROM unavailable')
+        log = paths[0].read_text()
+        g, t, rom = (p.read_bytes() for p in paths[1:])
+        result = audit(log,t,sender=g,follower_rom=rom)
+        self.assertEqual(result['unicast']['create_member'],0x7011e148)
+        self.assertEqual(result['unicast']['request_type'],0)
+        follower = result['ws63_install']
+        self.assertEqual(follower['elf_setters'],[0x13866e,0x138588])
+        self.assertEqual(follower['halfword_offsets'],[54,56,58,60])
+        self.assertFalse(follower['setter_adjusts_again'])
+        self.assertIsNone(follower['live_table'])
+        self.assertIsNone(follower['engine_inputs'])
+        self.assertIsNone(result['mic'])
+        broken = bytearray(rom)
+        broken[0x38f38] ^= 1
+        for host,child,image in [(g,t,None),(g[:-1],t,rom),(g,t[:-1],rom),
+                                 (None,t,rom),(g,t,broken)]:
+            with self.assertRaises(ValueError):
+                audit(log,child,sender=host,follower_rom=image)
+
     def test_schedule_branches_require_a0_and_equality(self):
         self.assertEqual(beqz_a0(0x54c42, bytes.fromhex("1dc1")), 0x54c68)
         self.assertEqual(beqz_a0(0x54c4e, bytes.fromhex("09cd")), 0x54c68)

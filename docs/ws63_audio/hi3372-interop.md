@@ -6147,3 +6147,52 @@ CRC24 合格数据包长度为 324 B。该条件排除了整段共存，未证�
 同包。方格下交 A4 总长 329 B 和 DLI 长 324 B 均不作为空口判据。
 产物在 artifacts/ws63-audio/hi3372-public-length-20261213/。不改变两端
 保护流程，继续把原生收包错误、正式消费与末笔 A4 状态分开调查。
+
+### RX_LEAD 两端安装代码复核，2026-12-13
+
+本节为静态复核。方格 G 使用实装的 bfbc3440… ELF、79ff4ed4… bmic、
+原 SDK 符号及同板原有五处共 272 B 的 ROM 指令记录。309 T 使用实装
+33deddea… ELF 和本板 2026-11-21 的 ROM，SHA-256
+`22d92fbba1a7a7333a6fc4a8e1f38b791c06ec3b495e5dc8734bfb44575f39db`。
+与另两块 WS63 的早期备份哈希相同。运行期观测仍以 32530153c 的 W 为限。
+
+* G 的 0x7005d444 调参后在 0x7005d448 进入 0x70136d28，0x70136d9c
+  保存 type 0。0x7012e36e～376 构造回调 0x7012c5d8。0x7012c5f8 绕过
+  限 type 1 的 0x7012c66c 分支，由 0x7012c688 进入创建，0x7012c5a8
+  调 0x7011e148。签名 Controller 仍有 0x54c68→0x54ac4→0x9709e
+  通往 0x9712e，将已装父字段交给子 setter 的路径。两个 AP0 样本的双向
+  使能均为真。不能用 type 1 替代本轮单播，也不能由此认定实际完整性结果。
+* T 原生创建 0x34978e 先进入初始化，0x349652→0x2824c4→0x3493d0，
+  在 0x34948a 进入原厂构造，0x34930c 为初始写入。随后 0x3497b2
+  进入调度门 0x282868。ws63_native_iob_config.c 对本组件拥有的加密子链
+  保留父代次、布局、授权、所有权和发布前复核。成功分支 0x282956 调
+  ws63_parent_crypto_install_iob，以独立保存的基础值生成输入，
+  0x2906f8～706 按子同步字调整低四字节，0x290718 再写入。
+  初始 setter 的输出没有用作第二次软件调整的输入。原生排程调用在 0x28298e。
+* T 两个 jal16 的原厂反汇编目标均为 0x138e8a。该处从 0x1802b8 起
+  每行 24 B 的 +4 取函数。ELF 初始表指向 0x13866e 与 0x138588，
+  均直接跳到 0x138f1e。ROM 以 196 B 步长定位 SED，按顺序写
+  +54、+56、+58、+60，函数内没有再次异或。普通 native update 的实际
+  0x3491cc～0x3492ce 未见上述字段写入。原有活动子链拒绝重新初始化的保护保留。
+* 因而没有支持修改 T 的标准一次调整、重置计数或弱化安全检查的证据。
+  上述软件准备路径有差异。尚缺实际表项、后续重配、同包引擎输入及结果的
+  无敏感值证明。§6.5.2.4 表 14、§9.3.1.3 的方向取决于先发／后发，
+  G 先发为 1，T 后发为 0。移动本地发生器没有改变该顺序。每组一新包、
+  丢弃周期 1、发送序列号 0 的条件下，本地基准应随事件推进。T 的 48/48
+  只确认两个观测点，无对应同一事件的 G 读数。本轮 0x8010 仍按原生错误记录。
+
+```sh
+a=artifacts/ws63-audio
+p=tools/ws63_audio/hi3372_peer
+r=$a/hi3372-rx-lead-install-audit-20261213
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/audit_iob_install.py" "$a/hi3372-iob-setter-20261213/session.log" \
+  "$a/build-fangge-media-309-b2-map-20261213/ws63-audio.elf" \
+  --rx-lead-elf "$a/hi3372-rx-lead-20261213/sdk/application.elf" \
+  --ws63-rom "$a/rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin" | cmp - "$r/check0.json"
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -B -m unittest test_audit_iob_install
+```
+
+结果 db0bce15…，证据清单 e6903e9d…。六项专项、417 项互通工具、70 项配套和
+Tcl 回放通过，旧 HANDOFF/TX_PD 报告逐字节相同。无新增构建、板测或采样。
