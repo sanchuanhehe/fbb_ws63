@@ -4729,3 +4729,46 @@ ctest --test-dir "$HOST_BUILD" --parallel 6 --output-on-failure
 * 真正 SDK 路径从 0x70058186 到 0x70136e24。参数、复制及分配失败返回 0x80006003、04 或 15（十六进制末字节）。下交 0x70136ebc → 0x7012e14c → 0x7012e18e → 0x7012e1a8 → 0x7011ae80。两个 FSM 分支都汇入 0x7011aec2 返回 0，未透传队列返回值。因而正常返回下不会从这条 SDK 路径得到 0xfffffff6。SDK 返回 0 也不能独立证明实际发送。
 * 实板 media.bin 的 sdk_reject=1、last_sdk=0xfffffff6。duplex_exit 为 authorized=0，且本地 320 B 成功集合与 A4 一致。可推导最后一次拒绝在下交前，但无法单凭 current 的合并布尔值区分父连接、成员、路径状态变化或先后因果。不能认定密码学错误。
 * tools/ws63_audio/hi3372_peer/media_evidence.py 的 --explain-source-tail 只在明确给出此 ELF 时增加推导字段。hi3372_local_duplex 的 expired 混合生成前跳槽和生成后过期。只在已生成数恰等于受理数加唯一拒绝、无额度拒绝、时间与已成功位图一致时才能把其余过期定为跳槽。默认三份旧回放保持逐字节不变。没有从此推导个别 PSN 的对端交付或额度。
+
+### RX_STAMP 实板，2026-12-13，1/1 FAIL
+
+仅方格 Hi3372 G、接 E310 耦合器的 WS63 23121309 T。保持原单播加密 16 kHz、LE16 单声道、320 B/10 ms、2 MHz GFSK 及 13+13 tick。未调整缓存、r1、2 ms、credit、重传、安全检查或发送起点。冻结前已停放。只执行了一次 30 s 观察，名义发流 3 s，无重试。无 AP2 停点、E310 采样、CRC 解码或同包 RF 关联。早前的 powered 双路接收机预检与 RETIRE 登录失败单独见 coupler-rf-evidence.md，无当轮 RF 方向证据。
+
+#### 身份及复核
+
+根目录为 artifacts/ws63-audio，下文 t 指 hi3372-rx-stamp-window-20261213，277 项 SHA256SUMS 的 SHA-256 为 `59aecc253bf85616f491dbf700929388a80dda2de1bb64979281f4f502b87f5e`。原始 UART 为 t/observe/23121309.uart.bin，摘要 `e2750240cd53fd054b0e92287a9f3b59f6677cb43c567949492662fbf31eeee1`。方格原始数据在 t/observed-3372/*.bin，media.bin 摘要 `45de5eed842f1727374f2dea86d5c61041965f4ec72c9d872baa8b98e25eb672`。目录内脚本和回执只对应这次硬件身份。
+
+* 方格保留 dbdb78b60 的 HANDOFF 镜像与原厂 bmic `79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36`，签名 `5e19da96ac69204001fdd73972d2347d1c8ad20ee4487b8ef42b2c0f3fcc381b`。复用 hi3372-tx-handoff-window-20261213/flash3372。预检中 36 组记录与上次故障清退后一致，两个代码见证一致，路径已取消、组已移除、尾笔完成。仅正常实验复位，无方格擦写。
+* 309 固件 ca23ee38b，ELF `8094785bf935e17fd52db78360b2ca9d7ad797cc4ea7f60fda79509bdca32c4e`，签名 `b0ac72809d5c836c210dc99c8b9b43463f046c590711ebdc3bc1b6c2b47c0964`，FWPKG `78bc443212a6d15f23e4b9b2519dbc9bf56c39665fcbbb685855b5d505668899`。t/preimage309 的 AP1 读回与上轮整区相同，`9ec18d61b23c7910f9e91a04fd006e099c68a7cecacfb4ab43ef0ab0c62e60d7`。仅应用区 [0x230000,0x3c3000) 使用原串口工具写入。t/flash309/metadata.json 记录 reset_exit=flash_exit=0。t/readback309 的 AP1 整区摘要与冻结预期一致，1649728 B 签名及 960 B 的 0xff 逐字节相符。前后读均见 running。保留新应用，未回刷。
+* 源码构建命令见 t/build.sh，SDK 输出 build-fangge-media-309-rx-stamp-20261213。原失败和修复对照见 hi3372-rx-stamp-309-20261213/link-failure。应用采样/读取函数不调用打印，退休任务在 0x26dc80 调报告。原厂解析器 0x347e08/20 的两个 ROM 日志包装调用与上版相同，不能由此声称整个原厂 ISR 无日志。
+* 3b2ea3f77 的首次相对路径回放 independent.json 退出 2。原工具把绝对 AP1 命令和相对前像路径比较。绝对路径退出 1，1eedf83e8 后两种路径结果逐字节一致，仍为 native_auth_retirement_unverified。978e6fdb6 增加可选本地尾帧推断，默认三窗口输出不变。21 项 ASan/UBSan 定向及 2 项时隙模型，338 项互通工具、15 项耦合器工具通过。工具退出与业务成功分开。
+
+#### 实际证据和边界
+
+| 环节 | 判定 | 同轮证据 |
+|---|---|---|
+| 组及关联 | 通过安装阶段 | 方格 generation 1、conn 1、组 8、标签 0、成员 0xa2。309 父代次 1、子 epoch 1、句柄 1 由本轮事务关联。B2 instant 50520，309 入队到取出 695 μs。OPEN 回复 020201000200，成员 UP，双向 0x280d 分别完成，309 READY 和 SED 回读成立。CRC 0x00db96，276 次本地复核无差异，不作 RF 结论。 |
+| 启动 | 通过 START | 309 只记一次实际决策，回复 03010200。方格反向请求与处理完成。见 absolute-replay.json、media-availability.json。 |
+| 方格发送 | 未达到名义时长 | 源 7171500 至 8530375 μs，持续 1.358875 s，首末生成跨度 1.357282 s。生成 135，SDK 受理与 A4 进入及返回 0 均为 0～133，首包 329 B Host 记录的斜坡正确。source-tail.json 推断本地 134 跳槽、135 生成后准入拒绝。不能推出首次实际无线载荷事件。 |
+| 309 发送 | 本地退休通过，空口未确认 | 首末生成 8674287 至 9643227 μs，跨度 0.968940 s，首生成至观察停止 1.019094 s。98 次受理、下交、装载、退休和收集。首故障时仍占 1 格，END 的 tx_error=97 留存。FAULT_TX_FINAL 为 98 UNCONFIRMED，取消、过期、失败均 0。见 UART 行 163、174、396～400。 |
+| 正式接收与消费 | 失败 | 309 零内容分派、零周期入队，方格 duplex_exit 的 ICB 入口与匹配均 0。两端回调、有效交付、实际消费、补零、已交付尾帧取消均 0。没有有效帧可评价内容或重复率。未测得端到端时间，不能把两端受理数直接计为空口损失。 |
+| 清退 | 故障回收有据，正常清退失败 | 309 首个核心故障为 RX 看门狗 -8，9653233−8652080=1001153 μs。事件 135 另有 stage 10、-9。父链退休 fault=-9。已停放，池、TXPD、buffer、队列归零，credit 2。方格 DOWN 顺序 257，事件 9 最后进入/返回 258/259。129 次事件累计 134，活动期对账 133，保留 1 次冲突。末笔 pending 1→0、credit 15→16，仅计故障尾部。0x2804 回执 0428010008，phase 8、组表 [0,0]、列表空。路径分别标取消，0x280e 未提交。无成功 STOP、撤路、RELEASE 或安全复用结论。 |
+
+#### 309 首个可证阻断与时间假设
+
+原始 UART 行 189、202、207～214、248～264，结合 linked-rx.asm。135 个 RXPD 全有 DONE，合格 5 个均查询得到 0。其余掩码签名/原始 11 位长度为 0x8001/0 ×78、0x8010/324 ×47、0x8008/324 ×5。事件 11 的 index 5 原字为 0x8090、10384，早于本端事件 13 首次装载 320 B。原厂 0x347d6a～76 检查失败到 0x347e3e～56，记录并释放。未到 0x347e2a 的长度查询及 0x347e3a 的内容分派。324 未经扣长，未验证 MIC 或 CRC。与其他路径状态的相关性不能证明此轮物理错误类型。
+
+采样 16 条，无溢出。4 条合格空样本偏移 38～499 μs。2 条 bit0 不作时间解释。另 10 条事件 11、13、16、17、23、39、64、80、101、123 含 9 条 0x8010 及 1 条 0x8008，原始时间对应本地排程后 12～37 μs。相对各自父时基投影的条件残差均在 −2～−1 μs，跨事件 40 的第二版图。check-ticks.json 从原字独立计算，index 5 的事件 8→11 和 index 3 的事件 7→13 均非重复时间。不能排除错误描述符的其他字段陈旧，不能把 10 条算作有效同步，不能外推其余 42 条。同轮六种频点预测都相同的 61 个事件仍有 46 条 0x8010 和 4 条 0x8008。没有证据支持仅扩大窗口或改信道图来处理零交付。
+
+#### 时隙差额，静态推导
+
+同一原厂签名镜像与 controller-mapped.asm 的 0x5265c～526fb、0x5290e～52975、0x59182～591b5 的映射字节一致。0x526b0 加 4，0x526f6 调 airtime。0x52948、0x5296a 分方向计算，0x52952、0x52972 存余量。309 UART 第 366 行 B0 整包零基 [35,41) 为 b2 0c f8 00 f8 00。按已协商对称时隙推得每方向 3250/2−248=1377 μs。对照 1 MHz 的 7017f600f600 得 2754 μs。WS63 audio_iob_gfsk_airtime 以 PDU 上限 327、MIC 预算 4、CRC24 计算 2 MHz 得 1382 μs。T/XS 10002 V2.2.0 §6.2.2 明确前导 10 μs 不随带宽缩短，见 radio-reference-20261102-r2/T-XS-10002-2025_V2.2.0_.txt 行 728～738。1377 恰为 2754 的一半，未证明 ROM 内部公式或实际发射时长。两值加 125 μs 保护并向上对齐都为 13 tick，保持现有参数。
+
+以下复核只读，不复位。使用原路径的外部 SDK、固定镜像、构建和前序证据。t/verify-offline.py 是封存前的原脚本，当时 12 份输出逐字节复现。加入 SHA256SUMS 后 map-replay 的 checked_manifest 从 false 变为 true，原脚本因此不再匹配。保留完整原目录。封存后用同级 hi3372-rx-stamp-309-20261213/verify-sealed.py，摘要 `01ba1774d6c728e96ca0a661f21df3135a0ec15ee4cf935648be24fe816f4f9f`。它先核对固定清单及全部 277 项，再按部署提交读取 81 项源码及工具、校验其余 116 项冻结输入。明确要求 checked_manifest=true，所有其他字节及退出码相同。不能把核验脚本返回 0 当成 PCM 成功。
+
+```sh
+t=artifacts/ws63-audio/hi3372-rx-stamp-window-20261213
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+(cd "$t" && sha256sum --quiet -c SHA256SUMS)
+python3 -B artifacts/ws63-audio/hi3372-rx-stamp-309-20261213/verify-sealed.py
+```
