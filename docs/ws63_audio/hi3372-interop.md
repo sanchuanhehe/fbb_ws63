@@ -7663,3 +7663,33 @@ Host 重整为 DISCONNECTED、定时器静止、旧成员和父链退休、池�
 `artifacts/ws63-audio/hi3372-query-fault-retire-20261214/`，
 清单 SHA-256 为 `773ab9023ea0a732e2c53040cfd84b974ed6ee0e70c24c88a782a01e142670bf`。
 仅验证软件时序。尚无此修复的实板输出，未新增 RF 或双向 PCM 结果。
+
+#### 309 故障出口在实际 SDK 的链接核对
+
+从 `4a61c4b54` 单独构建，沿用 LINK_CHECK 参数，保留常规初始化顺序。
+本次只检查构建，不替换板上 IV_LAST。固件目录为
+`artifacts/ws63-audio/build-fangge-media-309-fault-retire-20261214/`。
+复现时用下方目录的 `build.sh` 换一个空输出名，避免重用历史目录。
+
+| 文件 | SHA-256 |
+|---|---|
+| ELF | `0d7b487d6e2549799ae43e2d35224c8b46fa8ac4606205b44af3142333ad61f2` |
+| map | `875b7aaf648cb636e4cd84e6de21f387e13f7882f98147b9b008cba936d736f9` |
+| 签名应用 | `4eaf5bc24e2d4d10aa1a5b3844aacc01ff5438849e6f89d8e620b255b716f60c` |
+| FWPKG | `4504402d6db870c6f9bf36a7ea6f0c47ecfcab0fc56115d983aa46c36b1d0dcc` |
+
+清单中 1361 份文件及 34 项 responder 链接检查均通过。重反汇编与保存的
+`linked.asm` 相符。端点 `0x264126` 内 `0x264162/16c/176` 依次调用定时器静止、
+故障可输出判断及输出出口。`0x2708dc` 再次检查后在 `0x270904/908` 调用
+原始及无线记录，两个读钟点包围输出。初版离线核对把两个同名读钟目标
+各匹配两次，原断言失败留在 `verify-duplicate-sym.log`。仅对查询名称去重，
+仍要求指令中确有两个有序读钟点。方格离线工具 479 项、配套 75 项和
+Tcl 夹具通过。上述结果不证明实板调用时机、耗时或跨芯片交付。
+
+```sh
+p=artifacts/ws63-audio/hi3372-fault-retire-link-20261214
+(cd "$p" && sha256sum --quiet -c SHA256SUMS)
+bash "$p/verify.sh" | cmp - "$p/verify.log"
+```
+
+证据清单 SHA-256 为 `ae2af5ff06ad3327bea2126a62d908ddb1801d20f606b7d4dbc40cf9b5a06646`。
