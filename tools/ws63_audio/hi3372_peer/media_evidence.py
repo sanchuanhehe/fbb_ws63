@@ -17,7 +17,7 @@ from secure_pcm_evidence import _row, fault_source_observation
 from tx_handoff import decode_dispatch, decode_handoff, source_tail
 from media_txpd import bind_map, read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
-                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF, HOST_CANCEL_SIGNED,
+                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED,
                           check_install_pair, check_refresh_receipt, read_objects,
                           native_open_record, host_path_record)
 from observe_309 import verified_announcer
@@ -1184,7 +1184,61 @@ def paired_media(read, uart):
     return report, control, tx, plan, sync
 
 
+def group_install_points(raw,binding,lead,fg,sync):
+    """Replay four G task checks. No local timestamps are compared across boards."""
+    head = struct.Struct('<8I')
+    point = struct.Struct('<2Q5I8H4B')
+    if len(raw) != 256:
+        raise ValueError('wrong GROUP_INSTALL record extent')
+    if not any(raw):
+        return dict(complete=False,reason='no task sample',points=[])
+    tag,version,size,gen,conn,member,count,invalid = head.unpack_from(raw)
+    if ((tag,version,size) != (0x31435349,1,len(raw)) or not 1 <= count <= 4 or invalid>count or
+            (gen,conn,member) != (binding['g_generation'],binding['g_connection'],binding['g_handle']) or
+            (gen,conn,member) != (fg['generation'],fg['conn'],fg['member']) or
+            (gen,conn,member) != (lead['generation'],lead['conn'],lead['member']) or
+            (conn,member,binding['external_set'],binding['member_slot']) != (1,0xa2,8,0) or
+            any(raw[head.size+point.size*count:])):
+        raise ValueError('unbound GROUP_INSTALL receipt')
+    labels = {0:'no_observation',1:'same_installed_input',2:'ft1_relation',3:'other_relation'}
+    samples=[]
+    for i in range(count):
+        values=point.unpack_from(raw,head.size+i*point.size)
+        begin,end,accepted,first,last,parent,child,tl,tm,th,rl,rm,rh,pc,cc,h,rel,valid,reason=values
+        if (valid not in (0,1) or reason>9 or valid != int(reason==0) or rel not in labels or
+                bool(valid)!=bool(rel) or accepted!=(0,0,1,32)[i] or accepted>fg['accepted'] or
+                th>127 or rh>127):
+            raise ValueError('bad G attempt, width or validity')
+        item=dict(point=i,begin_us=begin,end_us=end,accepted=accepted,
+                  valid=bool(valid),reason=reason,relationship=labels[rel])
+        samples.append(item)
+        if not valid:
+            continue
+        if (not 0<begin<=end or first!=last or child!=sync or
+                parent in (0,child,0xffffffff) or pc&0xf00!=0xf00 or cc&0xf00!=0xf00):
+            raise ValueError('unbound G event or SED')
+        item.update(duration_us=end-begin,event=first,parent_sync=parent,child_sync=child,
+                    tx_base=tl|(tm<<16)|(th<<32),rx_base=rl|(rm<<16)|(rh<<32),
+                    parent_control=pc,child_control=cc,header=h)
+    if sum(not p['valid'] for p in samples) != invalid:
+        raise ValueError('inconsistent installation failure count')
+    complete=bool(count==4 and not invalid and lead['complete'] and
+                  len({p['parent_sync'] for p in samples})==1 and
+                  all(0 <= (q['event']-p['event'])%2**32 < 2**31 and
+                      p['end_us']<=q['begin_us'] for p,q in zip(samples,samples[1:])) and
+                  lead['begin']<=samples[0]['begin_us']<lead['begin']+200000<=samples[1]['begin_us'] and
+                  samples[1]['end_us']<=lead['observed']<=fg['first_generated']<=samples[2]['begin_us'] and
+                  samples[3]['end_us']<=fg['source_end'])
+    return dict(complete=complete,invalid=invalid,points=samples,
+                common_relation=samples[0]['relationship'] if complete and
+                    len({p['relationship'] for p in samples})==1 else None,
+                scope='Installed fields only. No proof of engine inputs, RF identity or application delivery.')
+
+
 HOST_CANCEL_SEAL = '904b6ae07e95d693983b5612f782a29b10ca8872324a9083e7b9abc7ae30a58d'
+
+
+GROUP_INSTALL_SEAL = 'cce0007bd3bb43c0d7c4b61040d2619468e2fdaa83f32bca9d2c2dc8a63823e2'
 
 
 def cancel_inputs(root, g, t, uart, read):
@@ -1192,8 +1246,15 @@ def cancel_inputs(root, g, t, uart, read):
     import observe_3372 as peer
     from observe_309 import HOST_CANCEL_TRIAL
     from iob_control_evidence import require, sha
-    require(root == peer.ARTIFACTS/HOST_CANCEL_TRIAL and
-            sha((root/'SHA256SUMS').read_bytes()) == HOST_CANCEL_SEAL, 'unsealed cancellation trial')
+    check = root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
+    if check:
+        seal, release_id = GROUP_INSTALL_SEAL, peer.GROUP_INSTALL_RELEASE
+        folder_name, flag, objects = 'hi3372-group-install-20261213/checked', 'group-install-1', 40
+    else:
+        require(root == peer.ARTIFACTS/HOST_CANCEL_TRIAL, 'unknown cancellation trial')
+        seal, release_id = HOST_CANCEL_SEAL, peer.HOST_CANCEL_RELEASE
+        folder_name, flag, objects = 'hi3372-terminal-host-cancel-20261213/shared', 'host-cancel-1', 39
+    require(sha((root/'SHA256SUMS').read_bytes()) == seal, 'unsealed paired trial')
     subprocess.run(['sha256sum','--quiet','-c','SHA256SUMS'], cwd=root, check=True)
     out = root/'observed-3372'
     plan = (root/'plan.json').read_bytes()
@@ -1206,7 +1267,7 @@ def cancel_inputs(root, g, t, uart, read):
             and not (root/'flash309').exists() and not (out/'live-map-go').exists()
             and json.loads((root/'observe-exits.json').read_bytes()) == dict(ws63=0,fangge=0)
             and gates['window']==root.name and gates['stage']=='before-init'
-            and gates['signed']==HOST_CANCEL_SIGNED and gates['flags']=='host-cancel-1'
+            and gates['signed']==release_id.signed and gates['flags']==flag
             and gates['plan_sha256']==sha(plan) and gates['armed_ns']==armed
             and g['serial']==peer.PROBE and g['marker']==marker and marker['serial']==t['serial']=='23121309'
             and g['boot_exit']==g['snapshot_exit']==0 and g['vendor_install_boot_sha256']==sha(boot)
@@ -1217,19 +1278,25 @@ def cancel_inputs(root, g, t, uart, read):
             and g['marker_seen_ns'] <= g['pmu_launch_ns'] < g['record_capture_ns'],
             'unbound ordinary Host cancellation boot or UART')
     proof = root/'flash3372'
-    release = peer.service_install(proof,peer.ARTIFACTS/'hi3372-terminal-host-cancel-20261213/shared/application.elf')
+    release = peer.service_install(proof,peer.ARTIFACTS/folder_name/'application.elf')
     start = root/'hi3372-boot-records'
     receipt = json.loads((start/'result.json').read_bytes())
-    require(release == peer.HOST_CANCEL_RELEASE and
+    require(release == release_id and
             peer.normal_boot(root/'first-boot',proof,release)==receipt['boot_rx'] and
-            receipt['signed']==HOST_CANCEL_SIGNED, 'missing cold installation or boot')
+            receipt['signed']==release_id.signed, 'missing cold installation or boot')
     for folder, result in ((start,receipt),(out,g)):
-        peer._handoff_witnesses(folder,proof,result,release.layout,39)
+        peer._handoff_witnesses(folder,proof,result,release.layout,objects)
     require(not any(any((start/(key+'.bin')).read_bytes()) for key,_ in peer.records_for(release.layout)
                     if key not in ('connection','services','acb-offset','discovery')),
             'unretired prior media or group records on first boot')
-    report, control, tx, _, _ = paired_media(read, uart[t['reset_boundary']['offset']:])
-    return dict(window=root.name,manifest=HOST_CANCEL_SEAL,controller=control['controller'],
+    report, control, tx, _, sync = paired_media(read, uart[t['reset_boundary']['offset']:])
+    extra = {}
+    if check:
+        endpoint = report['fangge']['endpoint']
+        require(control['protected'], 'unverified parent protection')
+        extra['group_install'] = group_install_points(read('install-check'),report['binding'],
+                                                       rx_lead(read('rx-lead'),endpoint),endpoint,sync)
+    return dict(**extra,window=root.name,manifest=seal,controller=control['controller'],
                 binding=report['binding'],start=report['start'],
                 terminal_loss=terminal_loss(report['fangge'],control['controller']),
                 normal_release=report['normal_release'], ws63_retained=report['ws63_retained'],
@@ -1324,7 +1391,7 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
         credits = media_completions(read('media-completions'),paths,fg)
         checks['member_credit'] = bool(credits and credits['balanced'])
         extra['media_completions'] = credits
-        if signed in (HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED):
+        if signed in (HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED):
             handoff = decode_handoff(read('tx-handoff'), paths, fg, credits)
             extra['tx_handoff'] = handoff
             checks['tx_handoff'] = bool(handoff and handoff['complete'])
@@ -1332,19 +1399,21 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
             # Supplemental evidence only. The original live credit verdict stands.
             extra['credit_tail'] = member_tail(read('media-credit-tail'), credits,
                                                native_member_record(read('native-member')))
-        if signed in (HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED):
+        if signed in (HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED):
             dispatch = decode_dispatch(read('tx-dispatch'), handoff)
             extra['tx_dispatch'] = dispatch
             checks['dispatch_observed'] = bool(dispatch and dispatch['comparable'] and not any(
                 dispatch[key] for key in ('sdk_before_host', 'host_before_hci', 'hci_without_return',
                                            'returned_without_a4')))
-        if signed in (HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED):
+        if signed in (HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED):
             extra['rx_lead'] = rx_lead(read('rx-lead'), fg)
             checks['source_order'] = bool(checks['same_member'] and checks['start_reply'] and
                                           checks['reverse_start'] and extra['rx_lead']['complete'])
             extra['loss_tail'] = loss_tail(read('media-loss-tail'), credits, extra['credit_tail'], fg)
-    if signed == HOST_CANCEL_SIGNED:
+    if signed in (HOST_CANCEL_SIGNED,GROUP_INSTALL_SIGNED):
         extra.update(cancel_inputs(root,g,t,uart,read))
+        if signed == GROUP_INSTALL_SIGNED:
+            checks['installation_observed'] = extra['group_install']['complete']
     if signed in HOST_OWNER_IMAGES:
         extra['fault_owners'] = fault_owners(read, paths, native_member_record(read('native-member')))
     if plan.get('query_start_version')==1:

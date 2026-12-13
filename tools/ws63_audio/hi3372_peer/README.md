@@ -2269,3 +2269,9 @@ GROUP_INSTALL 的唯一观察计划由 `observe_309.group_install_plan()` 给出
 正常启动会复位，取记录会短暂停核，禁止在活动源主动调用。退场新增
 install-check.bin（256 B）。`test_media_layout` 用 Tcl 模拟传输和真实
 ELF/map 离线检查全部 40 个对象及历史地址隔离。
+
+对封存 GROUP_INSTALL 运行同一个 media_evidence.py，传入
+`artifacts/ws63-audio/hi3372-group-install-window-20261213`。依赖同目录
+证据及上一轮封存件，输出 JSON。group_install.complete 只表示四个任务
+观测点可读且已绑定。common_relation 为 null 时无共同结论。原业务
+退出码仍适用。回放脚本见 hi3372-interop.md，回放不操作设备。

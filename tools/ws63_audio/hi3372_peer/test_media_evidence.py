@@ -3,7 +3,58 @@ import struct
 import unittest
 
 import media_evidence as m
-from observe_3372 import ARTIFACTS, HOST_CANCEL_TRIAL
+from observe_3372 import ARTIFACTS, HOST_CANCEL_TRIAL, GROUP_INSTALL_TRIAL
+
+
+class GroupInstall(unittest.TestCase):
+    def setUp(self):
+        self.raw=bytearray(struct.pack('<8I',0x31435349,1,256,1,1,162,4,0))
+        for t,n,e in ((11,0,3),(200012,0,23),(400900,1,43),(710900,32,74)):
+            self.raw.extend(struct.pack('<2Q5I8H4B',t,t+120,n,e,e,101,102,
+                                        e,0,0,e,0,0,0x2f41,0x2f42,0,1,1,0))
+        self.binding=dict(g_generation=1,g_connection=1,g_handle=162,external_set=8,member_slot=0)
+        self.lead=dict(generation=1,conn=1,member=162,complete=True,begin=10,observed=400211)
+        self.fg=dict(generation=1,conn=1,member=162,accepted=77,first_generated=400421,source_end=900070)
+
+    def decode(self):
+        return m.group_install_points(bytes(self.raw),self.binding,self.lead,self.fg,102)
+
+    def test_only_installed_relationship_and_local_times(self):
+        self.assertEqual(self.decode()['common_relation'],'same_installed_input')
+        self.raw[32+53]=2
+        self.assertTrue(self.decode()['complete'])
+        self.assertIsNone(self.decode()['common_relation'])
+        self.lead['observed']=400950
+        self.assertFalse(self.decode()['complete'])
+
+    def test_crossed_owner_event_count_and_length(self):
+        for offset in (0,4,8,12,16,20,24,28,32+16,32+20,32+24,32+32,32+53,32+54,32+55):
+            self.raw[offset]^=1
+            with self.subTest(offset=offset),self.assertRaises(ValueError):
+                self.decode()
+            self.raw[offset]^=1
+        self.raw.pop()
+        with self.assertRaises(ValueError):
+            self.decode()
+
+    def test_no_samples_or_unstable_counter_never_a_match(self):
+        self.raw[28]=1
+        self.raw[32+53:32+56]=bytes([0,0,9])
+        decoded=self.decode()
+        self.assertFalse(decoded['complete'])
+        self.assertIsNone(decoded['common_relation'])
+        self.raw[:]=bytes(256)
+        self.assertFalse(self.decode()['complete'])
+
+    @unittest.skipUnless((ARTIFACTS/GROUP_INSTALL_TRIAL/'SHA256SUMS').is_file(), 'requires paired records')
+    def test_real_samples_do_not_substitute_for_delivery(self):
+        r=m.review(ARTIFACTS/GROUP_INSTALL_TRIAL)
+        self.assertEqual(r['group_install']['common_relation'],'same_installed_input')
+        self.assertEqual([(p['event'],p['tx_base'],p['rx_base'],p['header'])
+                          for p in r['group_install']['points']],[(i,i,i,0) for i in (10,29,48,78)])
+        self.assertTrue(r['fangge_checks']['installation_observed'])
+        self.assertFalse(r['normal_release'])
+        self.assertEqual((r['fangge']['callbacks'],r['ws63']['END'][0]['received']),(0,0))
 
 
 @unittest.skipUnless((ARTIFACTS/'hi3372-rx-reject-window-20261213/SHA256SUMS').is_file(),
