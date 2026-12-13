@@ -2283,6 +2283,18 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         channel.generation,channel.tx_started_generation,channel.tx_startup_count,osal_in_interrupt());
     for(unsigned i=0;i<channel.tx_startup_count;i++) {
         const ws63_native_tx_result *r=&channel.tx_startup[i];
+#ifdef WS63_AUDIO_VENDOR_TX_PD
+        const ws63_tx_pd_snapshot *d=&r->pd;
+        osal_printk("[AUDIOPCM] TX_PD slot=%u parent=%u source=%u ticket=%u handle=%u index=%u pd=%u p0=%u f=%u armed=%u prog4=%u prog8=%u prog24=%u irq=%d\r\n",
+            i,r->generation,r->source_generation,r->ticket,d->handle,d->index,d->pd,d->original,d->offset,
+            d->armed,d->program4,r->programmed_status8,d->program24,osal_in_interrupt());
+        osal_printk("[AUDIOPCM] TX_HEAD slot=%u ticket=%u observed=%u cb=%u event=%u result=%d head=%u end=%u sed26=%u sed100=%u sed156=%u irq=%d\r\n",
+            i,r->ticket,d->observed,d->callback,d->event,d->native_result,d->head,d->head_end,
+            d->sed26,d->sed100,d->sed156,osal_in_interrupt());
+        osal_printk("[AUDIOPCM] TX_WORDS slot=%u ticket=%u w4=%u w8=%u w10=%u w18=%u w22=%u w24=%u retire_event=%u r8=%u r10=%u pc=%u ctx=%u irq=%d\r\n",
+            i,r->ticket,d->pd4,d->pd8,d->pd10,d->pd18,d->pd22,d->pd24,d->retire_event,
+            r->status8,r->status10,r->retire_pc,r->retire_context,osal_in_interrupt());
+#endif
         osal_printk("[AUDIOPCM] TX_STARTUP slot=%u parent=%u generation=%u ticket=%u bytes=%u raw=%u packet=%llu wire=%llu event=%u submitted_us=%llu programmed_us=%llu returned_us=%llu collected_us=%llu result=%d irq=%d\r\n",
             i,r->generation,channel.tx_started_generation,r->ticket,r->length,r->raw_valid,
             (unsigned long long)r->packet_counter,(unsigned long long)r->wire_counter,r->native_event,

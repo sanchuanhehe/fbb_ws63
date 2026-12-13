@@ -37,7 +37,7 @@ void evt_task_gle_iob_prog_tx_node(void *e,void *p)
     unsigned n=u16((uint8_t *)p+4);uint16_t off=u16(buffers[n]+4);
     assert(!(off&3u) && off>=original[n] && off-original[n]<=3);
     fixture_program_node(e,p);p16(ws63_test_em+64+28*n+4,off);
-#ifdef WS63_TX_ENVELOPE_TEST
+#if defined(WS63_TX_ENVELOPE_TEST) || defined(WS63_AUDIO_VENDOR_TX_PD)
     /* This host fixture models length explicitly; only native_tx_contract.py
      * executes the original constructor. Never relabel this as native code. */
     p16(ws63_test_em+64+28*n+24,(uint16_t)(u16(aux[n]+4)+(mic?4u:0u)));
@@ -55,10 +55,50 @@ static void clean(void)
     ws63_native_tx_stats s;ws63_native_tx_stats_get(&s);
     assert(!s.reserved_txpd && !s.reserved_buffers);
 }
+#ifdef WS63_AUDIO_VENDOR_TX_PD
+uint16_t g_em_comm_sed_offset=1852;
+static void tx_pd_window(void)
+{
+    uint8_t data[320];memset(data,0x63,sizeof(data));
+    g_em_gle_tx_buff_data_offset=512;native_profile(1);mic=1;
+    assert(ws63_native_tx_open(1,11,320)==AUDIO_OK);
+    for(unsigned i=0;i<5;i++) {
+        uint16_t event=(uint16_t)(65534u+i);p16(env+148,event);
+        assert(ws63_native_tx_submit(1,11,10+i,data,320,10000)==AUDIO_OK);
+        program();
+        uint16_t idx=u16((uint8_t *)last_node+4),pd=(uint16_t)(64u+28u*idx);
+        uint8_t *sed=ws63_test_em+2048;
+        p16(sed+22,i==1?0xffff:pd);p16(sed+156,13);p16(sed+100,26);
+        irq=1;
+        ws63_native_tx_observe_installed(env,12,17,0);
+        ws63_native_tx_observe_installed(env+1,11,18,0);
+        if(i==2)g_em_comm_sed_offset=65535;
+        if(i==3)p16(env+148,40);
+        ws63_native_tx_observe_installed(env,11,19,0);
+        g_em_comm_sed_offset=1852;p16(env+148,event);p16(sed+22,0);
+        ws63_native_tx_observe_installed(env,11,20,0);
+        irq=0;
+        p16(env+148,(uint16_t)(event+1u));returned(0,128);
+        ws63_native_tx_result r;assert(ws63_native_tx_take(1,11,&r)==AUDIO_OK);
+        assert(r.raw_valid && r.status10==128 && r.result==AUDIO_E_TX_UNCONFIRMED);
+        if(i==4) { assert(!r.pd.armed && !r.pd.observed);continue; }
+        assert(r.pd.armed && r.pd.index==idx && r.pd.pd==pd && r.pd.callback==19);
+        assert(r.pd.retire_event==(uint16_t)(event+1u) && r.pd.program24==324);
+        if(i>=2) { assert(r.pd.observed==2 && r.pd.pd24==0);continue; }
+        assert(r.pd.observed==1 && r.pd.head==r.pd.head_end && r.pd.head==(i==1?0xffff:pd));
+        assert(r.pd.sed156==13 && r.pd.sed100==26 && r.pd.event==event);
+        assert(r.pd.pd24==324 && r.pd.pd4==r.pd.offset && r.pd.program4==r.pd.offset);
+    }
+    retired_close();clean();live=present=1;
+}
+#endif
 #ifndef WS63_TX_ENVELOPE_TEST
 int main(void)
 {
     native_profile(1);mic=1;g_em_gle_tx_buff_data_size=330;
+#ifdef WS63_AUDIO_VENDOR_TX_PD
+    tx_pd_window();
+#endif
     reject_em_sources();
     for(corruption=1;corruption<=3;corruption++) {
         assert(ws63_native_tx_open(1,11,320)==AUDIO_E_DATA);clean();

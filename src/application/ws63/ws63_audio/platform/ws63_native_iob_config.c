@@ -9,7 +9,7 @@
 #include "soc_osal.h"
 #include "tcxo.h"
 #include <string.h>
-#ifdef WS63_AUDIO_PCM_TX_ENVELOPE
+#if defined(WS63_AUDIO_PCM_TX_ENVELOPE) || defined(WS63_AUDIO_VENDOR_TX_PD)
 #include "ws63_native_tx.h"
 #endif
 #ifdef WS63_AUDIO_PARENT_AUTH
@@ -1519,7 +1519,7 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
     }
 #endif
 #ifdef WS63_AUDIO_LLCP
-#ifdef WS63_AUDIO_PCM_TX_ENVELOPE
+#if defined(WS63_AUDIO_PCM_TX_ENVELOPE) || defined(WS63_AUDIO_VENDOR_TX_PD)
     k=osal_irq_lock();
     if(b && owned(env)==b && event_info)
         ws63_native_tx_observe_installed(env,b->config.generation,get16((const uint8_t *)event_info+8),result);

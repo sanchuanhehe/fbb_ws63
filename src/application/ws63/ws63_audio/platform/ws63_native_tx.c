@@ -33,7 +33,7 @@ _Static_assert(sizeof(void *)==4,"Pinned TX ABI requires RV32");
 #endif
 extern uint32_t g_em_size;
 extern uint16_t g_em_comm_txpd_desc_offset,g_em_gle_tx_buff_data_size;
-#if defined(WS63_AUDIO_PCM_TX_ENVELOPE) || defined(WS63_AUDIO_PCM_TX_BLOCK_START) || defined(WS63_AUDIO_PCM_TX_MCS_FROM_SED)
+#if defined(WS63_AUDIO_PCM_TX_ENVELOPE) || defined(WS63_AUDIO_PCM_TX_BLOCK_START) || defined(WS63_AUDIO_PCM_TX_MCS_FROM_SED) || defined(WS63_AUDIO_VENDOR_TX_PD)
 extern uint16_t g_em_comm_sed_offset;
 #endif
 #ifdef WS63_AUDIO_PCM_TX_MCS_FROM_SED
@@ -220,6 +220,36 @@ static int live(void)
     return path.active && evt_task_comm_env_get(path.handle)==path.env &&
         lm_comm_get_desc_env(path.handle)==path.lm && ws63_native_iob_tx_live(path.handle,path.generation);
 }
+#ifdef WS63_AUDIO_VENDOR_TX_PD
+#if !defined(WS63_AUDIO_NATIVE_TEST) && (!defined(WS63_AUDIO_VENDOR_RX_BASE) || !defined(WS63_AUDIO_PCM_SECURE))
+#error Only the authenticated vendor RX-base follower may sample TX descriptors
+#endif
+/* Called under the same IRQ exclusion as original START return. Do not
+ * interpret a head match or a retirement bit as a radio transmission. */
+void ws63_native_tx_observe_installed(void *env,uint32_t generation,uint16_t callback_event,int result)
+{
+    if(!path.active || path.env!=env || path.generation!=generation)return;
+    for(unsigned i=0;i<WS63_TX_CREDITS;i++) {
+        slot *s=&path.slots[i];
+        ws63_tx_pd_snapshot *d=&s->result.pd;
+        if(s->state!=INFLIGHT || !d->armed || d->observed)continue;
+        d->observed=2; /* never backfill a missed or invalid first observation */
+        d->callback=callback_event;d->native_result=result;d->event=u16(path.env+148);
+        uint32_t pd=(uint32_t)g_em_comm_txpd_desc_offset+28u*s->index;
+        uint32_t sed=(uint32_t)g_em_comm_sed_offset+196u*path.handle;
+        if(d->event!=s->result.native_event || !live() || d->handle!=path.handle ||
+           d->index!=s->index || d->pd!=pd || !s->buffer || u16(s->buffer+4)!=d->offset ||
+           pd+28u>g_em_size || sed+196u>g_em_size || (pd<sed+196u && sed<pd+28u))continue;
+        const volatile uint8_t *a=(const volatile uint8_t *)(EM_BASE+sed);
+        const volatile uint8_t *b=(const volatile uint8_t *)(EM_BASE+pd);
+        d->head=u16(a+22);
+        d->sed26=u16(a+26);d->sed100=u16(a+100);d->sed156=u16(a+156);
+        d->pd4=u16(b+4);d->pd8=u16(b+8);d->pd10=u16(b+10);
+        d->pd18=u16(b+18);d->pd22=u16(b+22);d->pd24=u16(b+24);
+        d->head_end=u16(a+22);d->observed=1;
+    }
+}
+#endif
 #ifdef WS63_AUDIO_PCM_TX_ENVELOPE
 static uint16_t original_offset(const slot *s)
 {
@@ -1304,6 +1334,17 @@ void evt_task_gle_iob_prog_hci_data(void *env)
             s->result.wire_counter=evt_task_gle_iob_get_base(path.handle,0)+s->result.wire_sequence;
             s->result.native_event=u16(path.env+148);
             s->result.programmed_us=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_VENDOR_TX_PD
+            if(path.stats.programmed<=4u) {
+                uint32_t off=(uint32_t)g_em_comm_txpd_desc_offset+28u*s->index;
+                if(off<=UINT16_MAX && off+28u<=g_em_size) {
+                    ws63_tx_pd_snapshot *d=&s->result.pd;
+                    d->handle=path.handle;d->index=s->index;d->pd=(uint16_t)off;
+                    d->original=s->original_offset;d->offset=s->offset;
+                    d->program4=u16(pd+4);d->program24=u16(pd+24);d->armed=1;
+                }
+            }
+#endif
 #ifdef WS63_AUDIO_PCM_TX_ENVELOPE
             envelope_begin(s,(uint32_t)g_em_comm_txpd_desc_offset+28u*s->index);
 #endif
@@ -1342,6 +1383,9 @@ int evt_task_gle_iob_tx_node_free(void *node)
             const volatile uint8_t *pd=(const volatile uint8_t *)(EM_BASE+g_em_comm_txpd_desc_offset+28u*s->index);
             s->result.returned_us=uapi_tcxo_get_us();
             s->result.status8=u16(pd+8);s->result.status10=u16(pd+10);
+#ifdef WS63_AUDIO_VENDOR_TX_PD
+            if(s->result.pd.armed)s->result.pd.retire_event=u16(path.env+148);
+#endif
             s->result.retire_pc=(uint32_t)(uintptr_t)__builtin_return_address(0);
             int still_live=live();
             s->result.retire_context=(uint8_t)((path.paused?1u:0u)|(still_live?0u:2u));

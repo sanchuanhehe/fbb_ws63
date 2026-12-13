@@ -68,7 +68,18 @@ typedef struct {
  * owner is active/preparing or before the first seed; no EM pointer escapes. */
 const ws63_native_prefix_trace *ws63_native_tx_prefix_retired(void);
 #endif
-#ifdef WS63_AUDIO_PCM_TX_ENVELOPE
+#ifdef WS63_AUDIO_VENDOR_TX_PD
+/* First four programs only. All offsets are local EM bytes. No reference
+ * escapes the owned slot. Never follow a sampled SED or TXPD pointer. */
+typedef struct {
+    uint16_t handle,index,original,offset,pd,program4,program24;
+    uint16_t callback,event,head,head_end,sed26,sed100,sed156;
+    uint16_t pd4,pd8,pd10,pd18,pd22,pd24,retire_event;
+    int native_result;
+    uint8_t armed,observed;
+} ws63_tx_pd_snapshot;
+#endif
+#if defined(WS63_AUDIO_PCM_TX_ENVELOPE) || defined(WS63_AUDIO_VENDOR_TX_PD)
 /* Diagnostic only, called AFTER the original START programmer, while the exact
  * native installation is still owned. Bounded first-TX copy; never schedules,
  * frees, prints, follows a PD address, or changes a protocol result. */
@@ -102,6 +113,9 @@ typedef struct {
     uint8_t wire_sequence;
     uint8_t raw_valid; /* Only a real INFLIGHT native retirement has PD status. */
     audio_result result;
+#ifdef WS63_AUDIO_VENDOR_TX_PD
+    ws63_tx_pd_snapshot pd;
+#endif
 } ws63_native_tx_result;
 typedef struct {
     uint64_t sum_us,max_us;

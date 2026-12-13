@@ -2445,6 +2445,16 @@ if(AUDIO_SANITIZERS)
     target_link_options(test_native_tx_align PRIVATE -fsanitize=address,undefined)
 endif()
 add_test(NAME native_tx_align4_experiment COMMAND test_native_tx_align)
+add_executable(test_vendor_tx_pd tests/test_native_tx_align.c platform/ws63_native_tx.c platform/ws63_pcm_layout.c)
+target_include_directories(test_vendor_tx_pd PRIVATE include core platform tests/native_stubs)
+target_compile_definitions(test_vendor_tx_pd PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_PCM_LAYOUT_CAPTURE=1
+    WS63_AUDIO_PCM_SECURE=1 WS63_AUDIO_PCM_TX_ALIGN4=1 WS63_AUDIO_VENDOR_TX_PD=1)
+target_compile_options(test_vendor_tx_pd PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_vendor_tx_pd PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_vendor_tx_pd PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME vendor_tx_pd_owner_and_first_four COMMAND test_vendor_tx_pd)
 
 # First RX descriptor before free; no extra payload pool, MMIO or hardware.
 foreach(rx_envelope_kind unit native)
