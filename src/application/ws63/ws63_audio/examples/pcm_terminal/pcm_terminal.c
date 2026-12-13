@@ -16,6 +16,11 @@ static void on_event(void *user, const audio_event *event)
     } else if (event->operation == AUDIO_STOP) {
         audio_stop_status status;
         audio_result result = audio_get_stop_status(terminal->context, &status);
+        /* STOP advances the context generation. Match the retiring stream. */
+        if (result == AUDIO_OK && (status.version != AUDIO_STOP_STATUS_VERSION ||
+            status.phase != AUDIO_STOP_TAIL_DONE || status.generation != terminal->rx.generation))
+            result = AUDIO_E_STALE;
+        terminal->stopped_generation = result == AUDIO_OK ? status.generation : 0;
         terminal->tail_result = result == AUDIO_OK ? status.tail_result : result;
         terminal->tx = terminal->rx = (audio_stream_handle){0};
     }
@@ -57,14 +62,15 @@ static void on_consume(void *user, const uint8_t *pcm, uint16_t length,
 static void on_sent(void *user, audio_stream_handle stream, uint32_t ticket, audio_result result)
 {
     pcm_terminal *terminal = user;
-    (void)stream;
     terminal->last_ticket = ticket;
     switch (result) {
     case AUDIO_OK: ++terminal->tx_completed; break;
     case AUDIO_E_TX_UNCONFIRMED: ++terminal->tx_unconfirmed; break;
     case AUDIO_E_CANCELLED: ++terminal->tx_cancelled; break;
+    case AUDIO_E_TIMEOUT: ++terminal->tx_expired; break;
     default: ++terminal->tx_failed; break;
     }
+    if (terminal->retired) terminal->retired(terminal->retired_user, stream, ticket, result);
 }
 
 audio_callbacks pcm_terminal_callbacks(pcm_terminal *terminal)
@@ -98,6 +104,10 @@ audio_result pcm_terminal_step(pcm_terminal *terminal, audio_state target)
     audio_pcm_format format = audio_pcm_16k(10000);
     audio_result result = audio_request(terminal->context, op, op == AUDIO_CONFIGURE ? &format : NULL);
     if (result != AUDIO_OK) return result;
+    if (op == AUDIO_DISCOVER || op == AUDIO_START) {
+        terminal->stopped_generation = 0;
+        terminal->tail_result = AUDIO_E_STATE;
+    }
     terminal->waiting = true;
     return AUDIO_E_BUSY;
 }

@@ -10,10 +10,17 @@ typedef struct {
     audio_context *context;
     audio_stream_handle tx, rx;
     bool waiting;
-    audio_result failure, tail_result;
+    audio_result failure;
+    /* Read tail_result only with a nonzero stopped_generation. */
+    uint32_t stopped_generation;
+    audio_result tail_result;
     uint32_t last_ticket, tx_completed, tx_unconfirmed, tx_cancelled, tx_failed;
+    uint32_t tx_expired;
     uint32_t received, consumed, missing;
     uint16_t receive_peak, play_peak;
+    /* Optional per-ticket notification on the same Host task. */
+    void (*retired)(void *user, audio_stream_handle stream, uint32_t ticket, audio_result result);
+    void *retired_user;
 } pcm_terminal;
 
 audio_callbacks pcm_terminal_callbacks(pcm_terminal *terminal);

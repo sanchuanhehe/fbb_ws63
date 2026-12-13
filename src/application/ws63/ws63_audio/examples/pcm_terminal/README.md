@@ -16,13 +16,36 @@ This C11 example sends and meters signed 16-bit little-endian mono PCM at
    original generation time in the Host's monotonic microsecond clock. On
    acceptance the input can be reused. A sent callback retires the ticket.
    `AUDIO_E_TX_UNCONFIRMED` leaves delivery unknown. Avoid late retries.
-4. Request `AUDIO_READY` to drain and stop. Check `tail_result` separately.
-   Request `AUDIO_STREAMING` again to reuse the channel with new stream handles.
+4. Request `AUDIO_READY` to drain and stop. Once READY, a nonzero
+   `terminal.stopped_generation` identifies the stopped stream. Only then
+   read `terminal.tail_result`. A local drain timeout (`AUDIO_E_TIMEOUT`)
+   can leave the channel READY. For the same generation, check
+   `audio_get_stop_status(terminal.context, &status)` for `AUDIO_OK` and
+   compare `status.generation` with `terminal.stopped_generation` before
+   reading `status.eligible`, `status.consumed` and `status.cancel_after`.
+5. Request `AUDIO_STREAMING` again to reuse the channel with new stream handles.
+   Accepting START or a new DISCOVER clears the example's STOP result.
    Finish with `AUDIO_DISCONNECTED` to stop and release. Let the Host handle
    faults. Keep the terminal alive through all outstanding callbacks.
 
 The receive and consume callbacks compute peak magnitudes while the PCM bytes
 are borrowed. The sink counts valid silence and synthesized gap fill separately.
+
+## Track individual sends
+
+Set `terminal.retired` and `terminal.retired_user` before initialization to
+receive each result on the Host task. Keep the callback short and return
+to the worker. Match the stream generation and ticket saved on `AUDIO_OK`.
+Several tickets may retire in one turn or out of submission order.
+`last_ticket` identifies only the most recent callback.
+
+If `pcm_terminal_send` rejects a frame, ignore the ticket output. No callback
+is due for that attempt. On `AUDIO_E_NO_CREDIT`, `AUDIO_E_QUEUE_FULL` or
+`AUDIO_E_TIMEOUT`, skip the frame and keep the next period on schedule.
+The backend can also return an error after acceptance. That ticket still
+retires through the callback. A timeout here increments `tx_expired`.
+Keep tracking accepted tickets through STOP, including cancellations.
+The counters accumulate across restarts.
 
 ## Host check
 

@@ -26,3 +26,20 @@
 | 示例与主机回归 | 用示例 README 的独立构建命令运行 `public_pcm_terminal_lifecycle`。改动会话或原生层时，按 [CMakeLists.txt](../../src/application/ws63/ws63_audio/CMakeLists.txt) 复验 `public_audio_session_backend`、`timed_public_core_service_restart_generation_and_credit`、`native_channel_lifecycle_owner`、`native_channel_vendor_first_start`。完整主机回归用 `python3 tools/ws63_audio/test_host.py NEW_RUN --sanitize --temporary-build`，需新目录名，写入 `artifacts/ws63-audio/`。 |
 | 证据回放 | 双 WS63 按 [源时序记录](source-host-job-budget.md) 使用 [source_distribution_evidence.py](../../tools/ws63_audio/source_distribution_evidence.py) 的 `--replay-current`，先运行可信归档中的原版解析器，再另存新报告。方格按 [IV_LAST 实板与独立回放](hi3372-interop.md) 执行 `bash artifacts/ws63-audio/hi3372-iv-last-result-20261214/replay.sh`。预期业务退出码仍为 1，分类退出码为 0。回放一致保留原 FAIL。 |
 | 构建与设备 | [build_audio.py](../../tools/ws63_audio/build_audio.py) 会重建共享 WS63 SDK 产物，[方格构建](../../tools/ws63_audio/hi3372_peer/build.py) 使用 SDK 副本，两者均不烧录。[WS63 工具](../../tools/ws63_audio/README.txt) 和 [方格工具](../../tools/ws63_audio/hi3372_peer/README.md) 中的 `control_campaign.py`、`observe_309.py` 和 `observe_3372.py` 正常窗口涉及复位，`loader_download.py apply` 会写板，`passive_rx2.py` 访问仪器。复用 309 固件时，按窗口核对原部署回执和本轮独立 AP1 读回。共享构建和设备由主线程协调，不打断进行中的写入、回读、采集和退场，不重跑 LINK_CHECK、IV_LAST。 |
+
+### 2026-12-14　公共示例的代次和票号
+
+旧示例用 last_ticket 和累计数记录完成。若两笔同轮退休且仅一笔过期，
+交换过期的票号可得到同一摘要，且旧示例把过期算入失败。现在沿用单个
+sent 回调，在同一任务把流句柄、票号、结果转给可选的应用处理者。
+公开提交被拒时没有待还票号。受理后才报告的错误仍须逐票处理。
+STOP 尾帧只在版本、结束状态和原流代次一致时发布，新的 START 或
+DISCOVER 被接受后清除示例的旧结果。核心仍可查询上一次 STOP 的历史。
+
+基线 cfdc20931，证据 `artifacts/ws63-audio/sdk-example-stop-20261214/`，
+清单 `5127c4ba985532a698748afe17c1c153bc637b113e85e0cb59791e8e10c0bb73`。
+见 per-ticket-reproduction.log、changes.sha256、combined.patch 和两个
+full.log。主机 CTest 两种池分别 1824/1824、1825/1825，覆盖两笔倒序完成、
+提交后原缓冲改写、真实额度耗尽、异步拒绝、STOP 超时、取消及旧票隔离。
+可用上表全量命令或示例 README 的单项命令复现。没有改公开库 ABI，
+没有替换在板固件或增加无线验收结果。
