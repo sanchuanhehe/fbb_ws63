@@ -391,6 +391,11 @@ def history_program(sdk=SDK):
                 shared_or=[0x102fc,0x10314],scope='Static only. No RX length, event association or integrity verdict.')
 
 
+RX_LENGTH = 'hi3372-rx-length-20261213'
+RX_LENGTH_WINDOWS = {
+    0x9709e: WINDOWS[0x9709e],
+    0xaeebe: ('evt_task_gle_get_rx_length',40,'ea762566b2a3adf3e0d4e76aff18c7a6719a2caca247839dcbb4568ec47b1efd'),
+}
 RX_CLASS_WINDOWS = {
     0x9709e: WINDOWS[0x9709e],
     0xac186: ('evt_task_gle_rxpd_rx_error_func',130,'5be2212eb2ccc3abced5422a13dcc3373c7288d0705098009a893579000fcb85'),
@@ -400,15 +405,64 @@ RX_CLASS_WINDOWS = {
 }
 
 
+def rx_symbols(symbols, windows):
+    names = {int(pc,16):name for name,pc in re.findall(
+        r'^-Wl,--defsym,(\w+)=0x([a-fA-F0-9]+)\r?$', symbols.decode(), re.M)}
+    for pc,(name,size,_) in windows.items():
+        require(names.get(pc)==name and (pc==0x9709e or min(a for a in names if a>pc)==pc+size),
+                'different ROM function extent')
+    return names
+
+
+def rx_length_field(word, *, clean, rx_mic):
+    """Reproduce the pinned getter only for the clean branch. Never parse an error as a usable SDU."""
+    require(type(word) is int and 0 <= word <= 0xffff and type(clean) is bool and
+            type(rx_mic) is bool, 'invalid RX length observation')
+    raw = word & 0x1fff
+    subtract = clean and rx_mic and raw != 0
+    result = (raw - (4 if subtract else 0)) & 0xffff if clean else None
+    return dict(raw13=raw, getter_result=result, underflow=subtract and raw < 4,
+                effective_payload=None, mic_valid=None)
+
+
+def rx_length_program(log, sdk=SDK, export=None):
+    """Follow the member status split to the board's clean-only length function."""
+    im, symbols, pin, sym_pin = history_image(sdk)
+    rom = read_code_windows(log, 'RXLENGTH', RX_LENGTH_WINDOWS)
+    names = rx_symbols(symbols, RX_LENGTH_WINDOWS)
+    writer = history_program(sdk)
+    raw = rom[0xaeebe]
+    require(names.get(0x97250)=='encrypt_is_rx_mic_en' and
+            jump_target(0xaeeda,int.from_bytes(raw[28:32],'little'),link=1)==0x97250 and
+            jump_target(0x3d22c,int.from_bytes(im.read(0x3d22c,4),'little'),link=1)==0xaeebe,
+            'unbound RX length or MIC-enable call')
+    # Same 0x95c offset table, 72-byte descriptor stride and EM base as
+    # s1 in the member ISR. s2 retains the descriptor index for the getter.
+    require(raw[2:24]==bytes.fromhex('05660326c695ab75b64837068159b295ae2d2be4055a') and
+            raw[24:28]==bytes.fromhex('11c40891') and raw[32:]==bytes.fromhex('11c171142091a098') and
+            im.read(0x3d0ae,26)==bytes.fromhex('0325ca9593852400abfa2549b30555012b75254983d90500aa94') and
+            im.read(0x3d162,8)==bytes.fromhex('1222337676013dca') and
+            im.read(0x3d1b0,8)==bytes.fromhex('2285ca85f136d920') and
+            sha(im.read(0x3d230,70))=='7ec61d04c925b50a87f17cbcedd2e2812646ed89527f0296797dfe93d0231f78',
+            'different descriptor, length or status path')
+    if export:
+        export.mkdir(exist_ok=False)
+        (export/'0x000aeebe.elf').write_bytes(text_elf(raw,0xaeebe))
+    return dict(bmic=pin,symbols=sym_pin,rom_log=sha(log.encode()),getter=0xaeebe,sha256=sha(raw),
+                rxpd=dict(em=0x59810000,pool_offset_word=0x95c,stride=72,status_offset=2,
+                          length_offset=26,length_mask=0x1fff),
+                clean=dict(call=0x3d22c,rx_mic_getter=0x97250,subtract_when_nonzero_and_enabled=4,
+                           nonzero_route=0x3f968,recent_nonzero_offset=428),
+                error=dict(predicate=writer['branch_mask'],before_append=0x3d1b0,append=0x3d1b4,
+                           length_evaluated=False,actual_length=None),
+                scope='Code read on an idle board. No traffic or recovered error-frame lengths.')
+
+
 def rx_class_program(log, sdk=SDK, export=None):
     """Check the pinned ACB meaning and IOB status storage independently."""
     im, symbols, pin, sym_pin = history_image(sdk)
     rom = read_code_windows(log, 'RXCLASS', RX_CLASS_WINDOWS)
-    names = {int(pc,16):name for name,pc in re.findall(
-        r'^-Wl,--defsym,(\w+)=0x([a-fA-F0-9]+)\r?$', symbols.decode(), re.M)}
-    for pc,(name,size,_) in RX_CLASS_WINDOWS.items():
-        require(names.get(pc)==name and (pc==0x9709e or min(a for a in names if a>pc)==pc+size),
-                'different ROM function extent')
+    names = rx_symbols(symbols, RX_CLASS_WINDOWS)
     for addr,name in ((0x31e8,'__wrap_em_free_sle_rx_desc'),(0x3780,'__wrap_evt_task_comm_rx_error_record'),
                       (0x97250,'encrypt_is_rx_mic_en'),(0x8ffa8,'fsm_msg_alloc'),(0x90010,'fsm_send_msg')):
         require(names.get(addr)==name,'different RX helper')
@@ -911,7 +965,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ARTIFACTS)
     parser.add_argument('--sdk', type=Path, default=SDK)
-    parser.add_argument('--export', type=Path, help='new folder for the five ROM instruction excerpts')
+    parser.add_argument('--export', type=Path, help='new folder for the selected ROM instruction excerpts')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--start-edges', action='store_true', help='include B2_MAP and compare group positions')
     mode.add_argument('--rx-lead', action='store_true', help='only the RX-first diagnostic and its two endpoint records')
@@ -919,12 +973,15 @@ if __name__ == '__main__':
     mode.add_argument('--member-history', action='store_true', help='replay the separate AP0 error-history window')
     mode.add_argument('--install-check', action='store_true', help='replay the isolated 309 owner checks and raw RX lengths')
     mode.add_argument('--rx-class', action='store_true', help='verify receive status consumers in bmic and ROM')
+    mode.add_argument('--rx-length', action='store_true', help='verify clean and rejected G RX descriptor boundaries')
     mode.add_argument('--rx-rejection', action='store_true', help='compare RX_LEAD against archived per-role RX errors')
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     args = parser.parse_args()
     if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.rx_class:
+    if args.rx_length:
+        report = rx_length_program((args.root/RX_LENGTH/'session.log').read_text(), args.sdk, args.export)
+    elif args.rx_class:
         report = rx_class_program((args.root/RX_CLASS/'session.log').read_text(), args.sdk, args.export)
     elif args.member_history or args.install_check:
         report = review_history(args.root, args.sdk, installation=args.install_check)

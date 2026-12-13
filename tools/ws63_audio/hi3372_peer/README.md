@@ -2136,3 +2136,8 @@ observation.endpoints、dispatch 与 errors。只按本轮时序界定基准读�
 错误描述符的零长度、超协商上限、等于本机描述符大小和其余字段。
 仅首个样本有保留的原始状态。原始字段无法证明包长或合法性。
 回放退出 0 只表示证据可复算。另查 endpoints、dispatch 和 errors 判断业务。
+
+从同一根目录用 `--rx-length` 替代 `--install-check` 可读取
+`hi3372-rx-length-20261213/session.log` 和方格 SDK 的签名 bmic、ROM 符号，
+验证原厂合格接收与错误记录的不同入口。输出 JSON，可用 `--export 新目录`
+导出这段长度函数 ELF。只读离线证据，不操作设备，不推断历史错误帧长度。

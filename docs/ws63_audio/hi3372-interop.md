@@ -6849,3 +6849,42 @@ bash "$a/hi3372-b2-map-install-20261213/test.sh"
 旧工具固定叙述的先装载后非零错误不适用于事件 4，现按本机事件顺序生成。
 本轮首个 324 字段晚于 309 首装载 36 个事件。未将它换算为对端首次带载，
 未把签名相似的两端错误或历史故障注入视为同一故障。
+
+### 2026-12-13 方格本机 RX 长度入口
+
+**独立实板读码通过。** d82cef392 的 INSTALL_CHECK 退场记录与方格两处
+代码标识一致，309 保持故障停驻。方格单独启动一次，在无成员时短暂停
+蓝牙核，核对 4 B ROM 标识与 SDK 界定的 40 B 指令。恢复运行后主核状态
+0x0c82，扫描退出、连接 no_match、代次 0。复核 39 项记录与两处代码标识。
+没有写入应用、建立 ISO 或发送 PCM，新增源时长、IQ、解码与关联均 0。
+
+**指令证据。** 仍用签名 bmic 79ff4ed4…，原始 session.log SHA-256
+`ef427fc6caaa6203acd7cc86563f03a76f8e8efaeb439e555a7e417a5e225dbe`。
+SDK `evt_task_gle_get_rx_length` 在 [0xaeebe,0xaeee6)，指令 SHA-256
+`ea762566b2a3adf3e0d4e76aff18c7a6719a2caca247839dcbb4568ec47b1efd`。
+0x3d0a2 的成员接收路径与该函数都通过 0x95c 的偏移量和 72 B 步长索引
+接收描述符。0x3d162 取状态后分流。合格分支 0x3d22c 调用长度函数，
+从 RXPD+26 半字取低 13 位，零值直接返回。非零时 0xaeeda 调
+`encrypt_is_rx_mic_en`，启用才减 4，结果按无符号半字返回。小于 4 的
+非零字段不应作为有效容量。该函数没有确认完整 SDU 或空口真实性的职责。
+
+**第一处观测缺口。** 对非 bit0 且命中 0x3b3f 的错误，0x3d1b0 仍持有
+该成员、描述符地址与索引，0x3d1b4 进入掩码历史，随后清退。这里没有
+调用合格分支的长度函数，也没有把这一笔长度存入成员 +428。已有 G 记录
+无法区分该类错误的原始长度，不能在错误路径上仿照合格路径扣除 4 B。
+后续若单次命中释放前的原厂分支，单独记录成员、状态与长度原字段，
+明确停核扰动。保留原交换、参数、时限和保护要求。
+
+**复现。** `artifacts/ws63-audio/hi3372-rx-length-20261213/` 已保留
+plan.txt、frozen.sha256、代码回显、0xaeebe.asm、前后快照和 path.json。
+193 项 SHA256SUMS 摘要
+`8399eda86377d39a4a834707406ea7e66044f5f37bfeff48b776d42f2755e9ef`。
+下列命令只重放。主机互通 443 项、配套 75 项和 Tcl 通过，原 RXCLASS 与
+INSTALL_CHECK 离线结果逐字节一致。本项未进行新的双端媒体试验。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+d=artifacts/ws63-audio/hi3372-rx-length-20261213
+(cd "$d" && sha256sum --quiet -c SHA256SUMS)
+python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --rx-length | cmp - "$d/path.json"
+```

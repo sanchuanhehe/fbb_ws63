@@ -11,11 +11,48 @@ from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_
                                   base_order, dispatch_receipt, history_program, lead_report, read_code_windows, rejection_endpoint, rejection_paths,
                                   child_setup_observation, error_length_boundaries, SETUP_MANIFEST,
                                   member_history, rejection_review, review, review_history, RX_CLASS,
-                                  rx_class_program, schedule_position,
+                                  rx_class_program, RX_LENGTH, rx_length_field, rx_length_program, schedule_position,
                                   timing_controls, unpack_control)
 
 
 class RejectionEvidence(unittest.TestCase):
+    def test_g_length_is_clean_branch_only(self):
+        for word,mic,value in ((0,True,0),(4,True,0),(324,False,324),(324,True,320),
+                               (0xe144,True,320),(327,True,323),(0xffff,True,8187)):
+            with self.subTest(word=word,mic=mic):
+                row = rx_length_field(word,clean=True,rx_mic=mic)
+                self.assertEqual(row['getter_result'],value)
+                self.assertIsNone(row['mic_valid'])
+                self.assertFalse(row['underflow'])
+                row = rx_length_field(word,clean=False,rx_mic=mic)
+                self.assertEqual(row['raw13'],word & 0x1fff)
+                self.assertIsNone(row['getter_result'])
+                self.assertIsNone(row['effective_payload'])
+        for word in (1,2,3):
+            row = rx_length_field(word,clean=True,rx_mic=True)
+            self.assertTrue(row['underflow'])
+            self.assertIsNone(row['effective_payload'])
+        for word in (-1,0x10000,True,None):
+            with self.assertRaises(ValueError):
+                rx_length_field(word,clean=True,rx_mic=False)
+
+    @unittest.skipUnless(SDK.exists() and (ARTIFACTS/RX_LENGTH/'session.log').is_file(),
+                         'local signed image and idle length code recording unavailable')
+    def test_idle_g_rx_length_getter_and_conditional_call(self):
+        data = (ARTIFACTS/RX_LENGTH/'session.log').read_text()
+        r = rx_length_program(data)
+        self.assertEqual(r['rxpd'],dict(em=0x59810000,pool_offset_word=0x95c,stride=72,status_offset=2,
+                                        length_offset=26,length_mask=8191))
+        self.assertEqual(r['clean']['call'],0x3d22c)
+        self.assertEqual(r['error']['before_append'],0x3d1b0)
+        self.assertIsNone(r['error']['actual_length'])
+        self.assertFalse(r['error']['length_evaluated'])
+        for old,new in [('ae2d2be4055a','ae2d2be4054a'),('711420','001420'),
+                        ('cleanup=running','cleanup=failed'),('RXLENGTH_ROM_OK','RXLENGTH_ROM_FAIL')]:
+            self.assertIn(old,data)
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                rx_length_program(data.replace(old,new))
+
     def test_raw_length_is_not_a_payload(self):
         track = dict(first=0, codes='abcde', legend={
             'a': dict(kind='clean_zero'),
