@@ -2141,3 +2141,25 @@ observation.endpoints、dispatch 与 errors。只按本轮时序界定基准读�
 `hi3372-rx-length-20261213/session.log` 和方格 SDK 的签名 bmic、ROM 符号，
 验证原厂合格接收与错误记录的不同入口。输出 JSON，可用 `--export 新目录`
 导出这段长度函数 ELF。只读离线证据，不操作设备，不推断历史错误帧长度。
+
+### 方格错误分支的一次性观察
+
+限定 `hi3372-rx-reject-window-20261213`。依赖原 HSLink、309、P2、现有
+TX_DISPATCH 与 INSTALL_CHECK 的安装和退场回执、OpenOCD 及同目录 Python
+依赖。运行以下离线命令检查计划、夹具或已保存的首个拒收。离线命令不访问设备。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+p=tools/ws63_audio/hi3372_peer
+python3 -B "$p/rx_reject.py" --plan
+python3 -B -m unittest test_rx_reject
+python3 -B "$p/rx_reject.py" --decode
+```
+
+实板仅用该目录下冻结的 `bash artifacts/ws63-audio/hi3372-rx-reject-window-20261213/run.sh`，
+执行过即封存。依次用 observe_309.py 做运行态整区 AP1 回读，
+rx_reject.py --preflight 核对方格静止记录，--capture 监听 P2，等待
+observe_309.py 复位 309 后的在线广播标记，复位方格并临时使用一次硬件停点。
+不写 Flash，不采 IQ。只记录首个非 bit0 错误或超时，读取期间蓝牙核暂停。
+rejection.log 保存成员、描述符、事件和读耗时，另存 30 秒 UART、恢复标记及
+退场数据。恢复不明时不自动再次操作。不得用于性能、延迟或正常释放判定。

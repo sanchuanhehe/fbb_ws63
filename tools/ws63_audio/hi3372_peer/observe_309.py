@@ -83,6 +83,8 @@ INSTALL_CHECK_TRIAL = "hi3372-install-check-window-20261213"
 INSTALL_CHECK_REVISION = "241473bb4e2b5c6f2df46d10b298eeb65d5b043f"
 INSTALL_CHECK_ELF = "9cc322af3e794bbea4d893430a574ce6b530add864b9ffdf78a3ba1d46cfa224"
 INSTALL_CHECK_READBACK = "f3460025fd0d448c373aa4fd5dc6aed06d7dc698c8dfe2b95d20c258c6e5bed4"
+INSTALL_CHECK_FLASH = "71278ab321c73f1b52e556bf2f9f3af574c2ff0544a98e4f4811340c80feff01"
+REJECT_TRIAL = "hi3372-rx-reject-window-20261213"
 RX_HISTORY_309_RECEIPT = "4bd988cc46a532e6aaa53ffdb669cc8e47064a8ebef462a26035770412a48249"
 RX_HISTORY_AP1_RECEIPT = "fcbcb721609cf8eaca63129958f66cde01db237ee01f9e2299551efe51067e21"
 RX_CLASS_HANDOFF = "hi3372-rx-mask-20261213"
@@ -123,6 +125,9 @@ def capture_policy(pair):
 
 
 def _reuse(trial):
+    if trial.name == REJECT_TRIAL:
+        return (INSTALL_CHECK_TRIAL, INSTALL_CHECK_FLASH, FANGGE_VENDOR_INSTALL_CHECK_PAIR,
+                INSTALL_CHECK_READBACK, "RX_REJECT_AP1")
     if trial.name == RX_HISTORY_TRIAL:
         return B2_MAP_TRIAL, B2_MAP_FLASH, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, B2_MAP_READBACK, "RX_HISTORY_AP1"
     if trial.name == TX_DISPATCH_TRIAL:
@@ -506,6 +511,27 @@ def _stamp_install(trial, pair):
     return hashlib.sha256(raw).hexdigest()
 
 
+def reject_plan():
+    """One intrusive post-decision sample. No AP0 live capture or RF sidecar."""
+    return dict(ws63_trial=REJECT_TRIAL, ws63_deployment=REJECT_TRIAL,
+                original_309_deployment=INSTALL_CHECK_TRIAL, hi3372_trial=TX_DISPATCH_TRIAL,
+                role_order="FangGe G / WS63 23121309 T", ws63_signed=FANGGE_VENDOR_INSTALL_CHECK_PAIR[0],
+                ws63_package=FANGGE_VENDOR_INSTALL_CHECK_PAIR[1], ws63_elf=INSTALL_CHECK_ELF,
+                ws63_source_revision=INSTALL_CHECK_REVISION, readback_309_expected=INSTALL_CHECK_READBACK,
+                signed=HOST_DISPATCH_SIGNED, elf=HOST_DISPATCH_ELF, g_source_revision=HOST_DISPATCH_REVISION,
+                controller="79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36",
+                rounds=1, retry=0, rf_samples=0, capture_seconds=30, source_seconds=None, nominal_frames=300,
+                pcm_bytes=320, interval_us=10000, receive_first_us=400000, diagnostic_only=True,
+                performance_eligible=False, flash=False, ws63_reused=True, rx_reject_version=1,
+                pc=0x3d16a, hits=1, stop="first masked non-bit0 G rejection or timeout regardless of length",
+                idle_handoff="hi3372-rx-length-20261213", bcpu_status_window=False)
+
+
+def check_reject_plan(plan):
+    if json.dumps(plan, sort_keys=True) != json.dumps(reject_plan(), sort_keys=True):
+        raise ValueError("different one-shot G RX rejection experiment")
+
+
 def _deployment(trial):
     """Verify the installed image, binding any fresh AP1 read to its own plan."""
     reuse = _reuse(trial)
@@ -525,7 +551,12 @@ def _deployment(trial):
     expected = dict(original_309_deployment=origin, ws63_deployment=trial.name,
                     ws63_trial=trial.name, rounds=1, retry=0, ws63_signed=pair[0],
                     ws63_package=pair[1], readback_309_expected=image_digest)
-    if trial.name in LEAD_IMAGES:
+    if trial.name == REJECT_TRIAL:
+        check_reject_plan(plan)
+        if any((trial/name).exists() for name in ("flash3372","verified-pack","first-boot","preimage309",
+                                                  "passive-transition","live-map-go")):
+            raise ValueError("rejection observation reuses the two installed images only")
+    elif trial.name in LEAD_IMAGES:
         _check_stamp_plan(plan, trial.name)
         if trial.name == TX_DISPATCH_TRIAL:
             _retired_follower((root / origin / "readback309/application.bin").read_bytes(),
@@ -568,8 +599,12 @@ def _deployment(trial):
         raise ValueError("changed installation receipt")
     flash = json.loads(metadata)
     if origin in TX_PD_BUILDS:
-        ap1, retired = ((B2_MAP_AP1_RECEIPT, B2_MAP_309_RECEIPT) if origin == B2_MAP_TRIAL
-                        else (TX_PD_AP1_RECEIPT, TX_PD_309_RECEIPT))
+        ap1, retired = {
+            B2_MAP_TRIAL:(B2_MAP_AP1_RECEIPT, B2_MAP_309_RECEIPT),
+            TX_PD_TRIAL:(TX_PD_AP1_RECEIPT, TX_PD_309_RECEIPT),
+            INSTALL_CHECK_TRIAL:("3ce633d2888eb24ebf278d90ff1bc67a888b896760ca9fceac42e6a49ebd92e2",
+                                 "7e694fb20f2f02e3f44e15dab0bd491ffa57ca4be2b228792192697abcaf6caf")
+        }[origin]
         receipt = (original / "observe/result.json").read_bytes()
         if (hashlib.sha256(receipt).hexdigest() != retired or
                 hashlib.sha256((original / "readback309/result.json").read_bytes()).hexdigest() != ap1):
@@ -644,7 +679,8 @@ def readback_announcer(trial, build, output):
     package = (build / "ws63-audio-app.fwpkg").read_bytes()
     pinned_elf = {MAP_INGRESS_TRIAL: MAP_INGRESS_ELF, MEMBER_RX_TRIAL: MAP_INGRESS_ELF,
                   TX_PD_TRIAL: TX_PD_ELF, TX_WIRE_TRIAL: TX_PD_ELF,
-                  **dict.fromkeys(B2_MAP_WINDOWS, B2_MAP_ELF), INSTALL_CHECK_TRIAL: INSTALL_CHECK_ELF}.get(trial.name)
+                  **dict.fromkeys(B2_MAP_WINDOWS, B2_MAP_ELF), INSTALL_CHECK_TRIAL: INSTALL_CHECK_ELF,
+                  REJECT_TRIAL: INSTALL_CHECK_ELF}.get(trial.name)
     if pinned_elf and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != pinned_elf:
         raise ValueError("wrong pinned linked image")
     identity = peer_announcer_metadata(image, package)
@@ -705,16 +741,19 @@ def require_peer_gate(trial):
     g = trial / "observed-3372"
     armed = int((g/"armed").read_text())
     gate = json.loads((g/"tcl-preflight.json").read_bytes())
-    flags = {TX_WIRE_TRIAL: "4 1 1 1", B2_MAP_TRIAL: "5 1 1 1", RX_LEAD_TRIAL: "6 1 1 1",
+    flags = {REJECT_TRIAL: "rx-reject-1", TX_WIRE_TRIAL: "4 1 1 1", B2_MAP_TRIAL: "5 1 1 1", RX_LEAD_TRIAL: "6 1 1 1",
              TX_DISPATCH_TRIAL: "7 1 1 1", **dict.fromkeys(HISTORY_WINDOWS, "8 1 1 1")}
+    tcl = "rx_reject.tcl" if trial.name == REJECT_TRIAL else "observe_3372.tcl"
+    expected = (HOST_DISPATCH_SIGNED if trial.name == REJECT_TRIAL else
+                LEAD_IMAGES[trial.name][0] if trial.name in LEAD_IMAGES else HOST_HANDOFF_SIGNED)
     if (trial.name not in flags or g.resolve() != trial.resolve()/"observed-3372"
             or not 0 <= time.monotonic_ns() - armed < 40_000_000_000
             or (g/"live-map-go").exists() or (g/"result.json").exists()
             or gate.get("window") != trial.name or gate.get("flags") != flags[trial.name]
-            or gate.get("signed") != (LEAD_IMAGES[trial.name][0] if trial.name in LEAD_IMAGES else HOST_HANDOFF_SIGNED)
+            or gate.get("signed") != expected
             or gate.get("armed_ns") != armed or gate.get("stage") != "before-init"
             or gate.get("plan_sha256") != hashlib.sha256((trial/"plan.json").read_bytes()).hexdigest()
-            or gate.get("tcl_sha256") != hashlib.sha256(Path(__file__).with_name("observe_3372.tcl").read_bytes()).hexdigest()):
+            or gate.get("tcl_sha256") != hashlib.sha256(Path(__file__).with_name(tcl).read_bytes()).hexdigest()):
         raise ValueError("missing or stale FangGe pre-init proof")
 
 
@@ -722,9 +761,9 @@ def capture(trial, output, label_status_parent_window=False):
     if trial.name == TX_WIRE_TRIAL:
         from passive_transition import require_armed
         require_armed(trial)
-    if trial.name in (TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
+    if trial.name in (REJECT_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
         require_peer_gate(trial)
-    if (trial.name in (MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL, *TX_PD_WINDOWS)
+    if (trial.name in (REJECT_TRIAL, MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL, *TX_PD_WINDOWS)
             and (not label_status_parent_window or output != trial / "observe")):
         raise ValueError("map ingress requires its own live parent boundary capture")
     verified = verified_announcer(trial)

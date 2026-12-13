@@ -1433,6 +1433,12 @@ exit 2
                 signed=env['PEER_SIGNED_SHA256'], stage='before-init')
 
 
+def probe_command(log, script):
+    return [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
+            f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
+            '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled; reset_config none', '-f', str(script)]
+
+
 def run_debug(out, stage, layout='connect', *, bcpu_status_window=False, live_map_boot=False):
     env = debug_environment(out, stage, layout, bcpu_status_window=bcpu_status_window, live_map_boot=live_map_boot)
     log = out / {'boot': 'normal-restart.log', 'offset-boot-trace': 'offset-boot-trace.log',
@@ -1452,9 +1458,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False, live_ma
                  'label-origin-window-boot-trace': 'label-origin-window-boot-trace.log',
                  'b4-tx-boot-trace': 'b4-tx-boot-trace.log',
                  'retired': 'records.log', 'offset-ipc': 'records.log'}[stage]
-    args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
-            f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
-            '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled; reset_config none', '-f', str(TCL)]
+    args = probe_command(log, TCL)
     return subprocess.Popen(args, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -1927,6 +1931,17 @@ def observe_local_features(trial, proof, elf, output=None):
     return bool(decoded['confirmed'])
 
 
+def wait_for_announcement(fd, prior, marker, armed, state):
+    while not marker.exists():
+        if time.monotonic_ns() - armed >= 150_000_000_000:
+            raise TimeoutError('timed out before announcement request')
+        collect(fd, prior, 0.004)
+    seen = time.monotonic_ns()
+    announced = json.loads(marker.read_text())
+    accept_marker(announced, armed, seen)
+    state.update(marker=announced, marker_seen_ns=seen, pmu_launch_ns=time.monotonic_ns())
+
+
 def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=None, *, bcpu_status_window=False,
             vendor_schedule=False, vendor_b0_t=False, member_ready_trace=False, label_gate_trace=False, media_txpd=False):
     if not trial.is_relative_to(ARTIFACTS):
@@ -2118,14 +2133,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                 gate.update(armed_ns=armed, plan_sha256=hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest())
                 (out/'tcl-preflight.json').write_text(json.dumps(gate, indent=2)+'\n')
             (out / 'armed').write_text(str(armed) + '\n')
-            while not marker.exists():
-                if time.monotonic_ns() - armed >= 150_000_000_000:
-                    raise TimeoutError('timed out before announcement request')
-                collect(fd, prior, 0.004)
-            seen = time.monotonic_ns()
-            announced = json.loads(marker.read_text())
-            accept_marker(announced, armed, seen)
-            state.update(marker=announced, marker_seen_ns=seen, pmu_launch_ns=time.monotonic_ns())
+            wait_for_announcement(fd, prior, marker, armed, state)
             # A schedule/offset breakpoint can hold the G past its first instant.
             # Use the ordinary two-running-sample boot for this install only.
             phase_trial = layout in STOCK_PHASE_LAYOUTS and not install
