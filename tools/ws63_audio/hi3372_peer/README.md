@@ -1360,6 +1360,16 @@ RX_EVENT_TRACK/每段最多 64 个字符的 RX_EVENT_BLOCK 在退休任务输出
 legend 给出掩码签名和错误长度字段，by_event_class 分列四个假设的同频和异频计数。
 错误长度可能残留。没有实测 G 频点，不能反推空口交付。event_samples 仍仅含直接保留的样本。
 
+需要定位两个带宽解释产生不同预测的事件时，可加 `--explain-events`，它隐含
+`--require-event-track`。仅用 Python 3 标准库和仓库模块，读取相同文件，输出到
+stdout。例 `python3 -B "$p/map_replay.py" --explain-events artifacts/ws63-audio/hi3372-b2-wake-window-20261213`。
+`channel_diagnostics.predictions` 按事件列出初次映射、按 T 实读图直接计算的
+`t_rf`、按 T 图与 2 MHz 可用中心交集重新计算的 `t_2mhz_rf` 和四种 G 候选。
+两种 T 算法都保留原始 PRN。前者可能落在无效中心，后者仅检验额外筛选假设。
+按 `code` 查询本窗 `event_track.legend`，跨窗不能复用桶号。`literal_sample`
+仅标识是否另有原始样本。`four_distinct_g` 是本窗四种 G 预测全异的事件号，
+`all_agree` 是两种 T 和四种 G 全部给出相同中心的事件分类。均不代表实际收发。
+
 事件轨迹版仅允许方格原 START 签名、原始安装目录和新 309 应用/包/ELF。
 沿用 observe_3372.py 的 --service-elf 路径，原首启证据留在原目录。脚本会重启
 方格并在观察结束后读取对象。observe_309.py 的 --readback-build 模式只回读，

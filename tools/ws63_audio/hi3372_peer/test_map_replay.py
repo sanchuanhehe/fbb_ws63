@@ -110,6 +110,54 @@ class MapReplay(unittest.TestCase):
         _, rows = m.compare(m.MASK - 19, 1, 2, example_edges(), {1:dict(status=0x8080)}, 0)
         self.assertEqual(rows[0]['g_tick'], 60)
 
+    def test_explanations_need_complete_classes_and_preserve_direct_samples(self):
+        with self.assertRaisesRegex(ValueError, 'missing RX event track'):
+            m.replay(synthetic(), explain_events=True)
+        raw = with_dump(synthetic(), dump('113111111'))
+        new = m.replay(raw, explain_events=True)
+        extra = new.pop('channel_diagnostics')
+        self.assertEqual(new, m.replay(raw))
+        self.assertEqual([r['code'] for r in extra['predictions']], list('113111111'))
+        for sample, row in zip(new['event_samples'], extra['predictions']):
+            self.assertTrue(row['literal_sample'])
+            self.assertEqual(row['g_rf'], sample['g_rf'])
+            self.assertEqual(row['t_rf'], sample['t_rf'])
+            self.assertNotIn('status', row)
+            self.assertNotIn('raw11', row)
+
+    def test_remap_uses_eligible_list_and_tracks_each_change(self):
+        edges = example_edges()
+        # Neither code index nor an odd centre by itself denotes an error type.
+        track = dict(codes='4'+'3'*12, legend={'3':dict(signature=0x8010), '4':dict(signature=0x8001)})
+        predictions = []
+        m.compare(51560, 36828, 13, edges, {}, 1, track, predictions=predictions)
+        self.assertEqual((predictions[0]['initial_rf'], predictions[0]['t_rf'],
+                          predictions[0]['t_2mhz_rf']), (17,17,24))
+        self.assertFalse(predictions[0]['literal_sample'])
+        self.assertEqual((predictions[11]['revision'], predictions[12]['revision']), (1,2))
+        self.assertEqual((predictions[12]['g_rf']['follow_and'], predictions[12]['g_rf']['hold_and']),
+                         (42,28))
+        for r in predictions:
+            live = int.from_bytes(bytes.fromhex(edges[r['revision']-1]['t_live']), 'little')
+            available = [rf for i,rf in enumerate(m.RF) if rf%2 == 0 and (live >> i) & 1]
+            expected = (r['initial_rf'] if r['initial_rf'] in available
+                        else available[r['prn'] * len(available) // 65536])
+            self.assertEqual(r['t_2mhz_rf'], expected)
+        extra = m.explain(predictions, track['legend'])
+        self.assertEqual(extra['sed_only_ineligible']['bit0'], 1)
+        self.assertEqual(extra['t_2mhz_models']['follow_and']['same']['total'], 13)
+        self.assertEqual(extra['four_distinct_g'], [])
+
+    def test_even_remapped_centre_can_change_when_table_shrinks(self):
+        # Initial RF17 unavailable. PRN 36572 selects index 2 of four, or 1 of two.
+        edges = example_edges()[:1]
+        edges[0]['t_live'] = m.as_hex(sum(1 << i for i in (0,2,3,5)))
+        predictions = []
+        m.compare(51560, 36828, 1, edges, {}, 0, dict(codes='1', legend={'1':{}}),
+                  predictions=predictions)
+        self.assertEqual((predictions[0]['t_rf'], predictions[0]['t_2mhz_rf']), (4,6))
+        self.assertTrue(predictions[0]['t_sed_only_eligible'])
+
     def test_consistent_trace_merges_literal_samples_once(self):
         out = m.replay(synthetic())
         self.assertEqual((out['events'], out['sampled'], out['unsampled'], out['bit0']), (9,9,0,1))

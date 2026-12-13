@@ -229,7 +229,23 @@ def event_track(codes, rows, samples):
                 scope='T descriptor classes indexed by event, no inferred raw words or peer packets')
 
 
-def compare(anchor, seed, total, edges, samples, bit0, track=None):
+def predict(anchor, seed, total, edges):
+    """Use one PRN for all projections. Only the T map itself is a readback."""
+    for e in range(total):
+        edge = next(b for b in reversed(edges) if b['event'] <= e)
+        tick = (anchor + e*80) & MASK
+        random = prn(tick, seed)
+        live = int.from_bytes(bytes.fromhex(edge['t_live']), 'little')
+        g_rf = {}
+        for policy, origin in (('follow', edge), ('hold', edges[0])):
+            for shape in ('and', 'merge'):
+                candidate = int.from_bytes(bytes.fromhex(origin['g_candidates'][shape]), 'little')
+                g_rf[policy+'_'+shape] = RF[physical(random, candidate)]
+        yield e, live, dict(revision=edge['revision'], g_tick=tick, prn=random,
+                            initial_physical=random % 76, t_rf=RF[physical(random, live)], g_rf=g_rf)
+
+
+def compare(anchor, seed, total, edges, samples, bit0, track=None, *, predictions=None):
     """The T input is its actual SED; extra hardware filtering is unknown."""
     reports = {p+'_'+k: dict(same_total=0, same_bit0=[], same_clear=[], different_bit0=[], different_clear=[])
                for p in ('follow', 'hold') for k in ('and', 'merge')}
@@ -238,23 +254,25 @@ def compare(anchor, seed, total, edges, samples, bit0, track=None):
             summary['by_event_class'] = {k: dict(counts={}, bit0=0, signature_8010=0)
                                          for k in ('same', 'different')}
     direct = []
-    for e in range(total):
-        edge = next(b for b in reversed(edges) if b['event'] <= e)
-        tick = (anchor + e*80) & MASK
-        random = prn(tick, seed)
-        t_phy = physical(random, int.from_bytes(bytes.fromhex(edge['t_live']), 'little'))
-        g_rf = {}
+    if predictions is not None:
+        require(track and len(track['codes']) == total <= TRACK_CAPACITY, 'complete event track required')
+    for e, live, hop in predict(anchor, seed, total, edges):
+        if track:
+            code = track['codes'][e]
+            sig = track['legend'][code].get('signature', RXPD_DONE)
+        if predictions is not None:
+            # §6.10.3.3: re-rank in the bandwidth-specific eligible set.
+            # Filtering only a final odd RF would miss changes to the rank
+            # of *even* centres reached via the full-table remap.
+            initial = RF[hop['initial_physical']]
+            filtered = RF[physical(hop['prn'], live & TWO_MHZ)]
+            predictions.append(dict(event=e, code=code, literal_sample=e in samples,
+                                    initial_rf=initial, t_2mhz_rf=filtered,
+                                    t_sed_only_eligible=not (hop['t_rf'] & 1), **hop))
         for name, summary in reports.items():
-            policy, shape = name.split('_')
-            origin = edge if policy == 'follow' else edges[0]
-            g_map = int.from_bytes(bytes.fromhex(origin['g_candidates'][shape]), 'little')
-            g_phy = physical(random, g_map)
-            g_rf[name] = RF[g_phy]
-            same = g_phy == t_phy
+            same = hop['g_rf'][name] == hop['t_rf']
             summary['same_total'] += int(same)
             if track:
-                code = track['codes'][e]
-                sig = track['legend'][code].get('signature', RXPD_DONE)
                 row = summary['by_event_class']['same' if same else 'different']
                 row['counts'][code] = row['counts'].get(code, 0) + 1
                 row['bit0'] += sig & 1
@@ -263,8 +281,7 @@ def compare(anchor, seed, total, edges, samples, bit0, track=None):
                 key = ('same' if same else 'different') + ('_bit0' if samples[e]['status'] & 1 else '_clear')
                 summary[key].append(e)
         if e in samples:
-            direct.append(dict(samples[e], revision=edge['revision'], g_tick=tick, prn=random,
-                               initial_physical=random % 76, t_rf=RF[t_phy], g_rf=g_rf))
+            direct.append(dict(samples[e], **hop))
     # Bound the count by set intersection, leaving all missing statuses unassigned.
     for r in reports.values():
         lo = max(len(r['same_bit0']), bit0 - (total - r['same_total'] - len(r['different_clear'])))
@@ -274,7 +291,31 @@ def compare(anchor, seed, total, edges, samples, bit0, track=None):
     return reports, direct
 
 
-def replay(raw, *, require_event_track=False):
+def explain(predictions, legend):
+    """Compare predicted centres against descriptor classes, never against inferred raw statuses."""
+    def classes(rows):
+        counts = Counter(row['code'] for row in rows)
+        return dict(total=sum(counts.values()), counts=dict(counts),
+                    bit0=sum(n for code,n in counts.items() if legend[code].get('signature', 0) & 1))
+
+    projected = {}
+    for name in predictions[0]['g_rf']:
+        matches = [r for r in predictions if r['g_rf'][name] == r['t_2mhz_rf']]
+        projected[name] = dict(same=classes(matches),
+                               different=classes(r for r in predictions if r['g_rf'][name] != r['t_2mhz_rf']))
+    return dict(version=1,
+                scope='Predictions only. t_rf uses the T SED as-is, even outside valid 2 MHz centres. '
+                      't_2mhz_rf intersects T SED with eligible centres before remapping. '
+                      'Neither is a measured channel. Codes refer to event_track.legend.',
+                sed_only_ineligible=classes(r for r in predictions if not r['t_sed_only_eligible']),
+                changed_by_filter=classes(r for r in predictions if r['t_rf'] != r['t_2mhz_rf']),
+                four_distinct_g=[r['event'] for r in predictions if len(set(r['g_rf'].values())) == 4],
+                all_agree=classes(r for r in predictions
+                                  if len({r['t_rf'], r['t_2mhz_rf'], *r['g_rf'].values()}) == 1),
+                t_2mhz_models=projected, predictions=predictions)
+
+
+def replay(raw, *, require_event_track=False, explain_events=False):
     require(raw.count(b'[AUDIOCTRL] FIRST_PARENT_MAP ') == 1, 'first parent witness count')
     m = board(raw, dict(service_channel_map_binding_version=1))
     edges = schedule(m)
@@ -301,18 +342,21 @@ def replay(raw, *, require_event_track=False):
     bins = {x['signature']:x['count'] for x in rows.get('RX_STATUS_BIN', [])}
     require(r['bit0'] == sum(v for k,v in bins.items() if k & 1), 'bit 0 histogram')
     sampled = sampled_events(rows, phase['rows'], errors['rows'])
-    codes = track_codes(raw, s, require_event_track)
+    codes = track_codes(raw, s, require_event_track or explain_events)
     track = event_track(codes, rows, sampled) if codes else None
     seed = p['sync0'] ^ p['sync1']
-    models, direct = compare(plan['anchor'], seed, n, edges, sampled, r['bit0'], track)
+    predictions = [] if explain_events else None
+    models, direct = compare(plan['anchor'], seed, n, edges, sampled, r['bit0'], track,
+                             predictions=predictions)
     return dict(identity={k:h[k] for k in IDENTITY}, map_fault=h['fault'], anchor=plan['anchor'],
                 group_ticks=plan['group'], sync_word=encode(pid, 0), seed=seed, events=n,
                 timeline=edges, masked_status_counts={hex(k):v for k,v in bins.items()}, bit0=r['bit0'],
                 sampled=len(direct), unsampled=n-len(direct), models=models, event_samples=direct,
-                **({'event_track': track} if track else {}))
+                **({'event_track': track} if track else {}),
+                **({'channel_diagnostics': explain(predictions, track['legend'])} if explain_events else {}))
 
 
-def window(directory, *, require_event_track=False):
+def window(directory, *, require_event_track=False, explain_events=False):
     result = dict(window=str(directory), replayable=False)
     try:
         raw = (directory / UART).read_bytes()
@@ -323,7 +367,8 @@ def window(directory, *, require_event_track=False):
                        if len(v := line.split(maxsplit=1)) == 2 and v[1] in (str(UART), './'+str(UART))]
             require(matches == [result['sha256']], 'missing, duplicated or mismatched UART SHA256SUMS')
         result['checked_manifest'] = manifest.is_file()
-        result.update(replay(raw, require_event_track=require_event_track), replayable=True)
+        result.update(replay(raw, require_event_track=require_event_track, explain_events=explain_events),
+                      replayable=True)
     except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
         result['insufficient'] = str(exc)
     return result
@@ -333,12 +378,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--require-event-track', action='store_true',
                         help='reject even complete absence of the per-event T descriptor classes')
+    parser.add_argument('--explain-events', action='store_true',
+                        help='require the full track and compare SED-only vs 2 MHz eligible-set predictions')
     parser.add_argument('windows', nargs='+', type=Path, help='window with observe/23121309.uart.bin')
     args = parser.parse_args()
-    windows = [window(d, require_event_track=args.require_event_track) for d in args.windows]
+    windows = [window(d, require_event_track=args.require_event_track, explain_events=args.explain_events)
+               for d in args.windows]
+    coverage = ('Event samples cover literal rows. Channel diagnostics use all tracked classes. '
+                if args.explain_events else 'Event lists cover literal samples only. ')
     print(json.dumps(dict(version=1, scope='Model only. G tick = OPEN instant + counter * 80; '
                           'T uses reported live SED, G uses four hypotheses. RF number + 2402 = MHz. '
-                          'same_total covers all starts. Event lists cover literal samples only. '
+                          'same_total covers all starts. ' + coverage +
                           'No bit 0 cause, actual RF, PCM or retirement verdict.', windows=windows), indent=2))
     return 0 if all(w['replayable'] for w in windows) else 1
 
