@@ -235,6 +235,127 @@ static void framed_layout(void)
     assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK && !w.service.geometry[0] && !w.service.geometry[1]);
     puts("Declared complete-PDU layout -> DATA geometry -> airtime/slots/service: MODEL only, no native capability");
 }
+static void stereo_tx_bounds(const audio_iob_business_workspace *w,const audio_iob_business_budget *out)
+{
+    /* WS63 also charges a public submit credit on each owned PCM copy.
+     * test_source_credit checks the actual platform limit before dispatch. */
+    const uint16_t submit_credits=2;
+    audio_iob_tx_lease_policy tx={.native_capacity=2,.public_capacity=AUDIO_TX_SLOTS};
+    audio_iob_resource_request scratch;audio_iob_tx_lease_budget peak;
+    assert(audio_iob_tx_lease_measure(&w->service,&out->service,1,&tx,&scratch,&peak)==AUDIO_E_BUSY);
+    tx.known=AUDIO_TX_LEASE_ALL; /* Hypothetical zero retirement delays. */
+    for(unsigned d=0;d<2;d++) {
+        assert(audio_iob_tx_lease_measure(&w->service,&out->service,d,&tx,&scratch,&peak)==AUDIO_OK);
+        assert(peak.native.peak_units==4 && !peak.native.fits);
+        assert(peak.public_tx.capacity==8 && peak.public_tx.peak_units==4 && peak.public_tx.fits);
+        /* The last pass holds one public slot per SDU. Check a separate
+         * submit-credit pool, even granting each SDU its latest ready time. */
+        assert(scratch.capacity==AUDIO_TX_SLOTS && scratch.count==2);
+        audio_iob_resource_request submit=scratch;
+        submit.capacity=submit_credits;
+        for(unsigned i=0;i<submit.count;i++) {
+            assert(submit.lease[i].units==1);
+            submit.lease[i].acquire_us=out->service.direction[d].sdu[i].ready_latest_us-
+                w->service.direction[d].clock_error_us;
+        }
+        audio_iob_resource_budget late;
+        assert(audio_iob_resource_measure(&submit,&late)==AUDIO_OK && late.peak_units==3 && !late.fits);
+    }
+    /* Delay both T native reservations only. The same retirement and take
+     * apply to the original public submissions. Equal endpoints overlap. */
+    const unsigned preparation_us=1000;
+    const audio_iob_service_policy *t=&w->service.direction[1];
+    const audio_iob_sdu_service *last=&out->service.direction[1].sdu[1];
+    assert(out->wire.second_flush==1 && last->last_event==1 && last->radio_end_us==6529);
+    audio_iob_resource_request pair={.group_us=(uint32_t)w->slots.group_ticks*125u,.capacity=tx.native_capacity,.count=1,
+        .lease={{.acquire_us=(int64_t)t->producer_cutoff_us-preparation_us-t->clock_error_us,.units=2}}};
+    for(unsigned total=1970;total<=1971;total++) {
+        tx.take_us=total-preparation_us;
+        assert(audio_iob_tx_lease_measure(&w->service,&out->service,1,&tx,&scratch,&peak)==AUDIO_OK);
+        assert(peak.public_tx.fits && scratch.count==2 && scratch.lease[0].release_us==scratch.lease[1].release_us);
+        pair.lease[0].release_us=scratch.lease[0].release_us;
+        audio_iob_resource_budget bound;
+        assert(audio_iob_resource_measure(&pair,&bound)==AUDIO_OK);
+        assert(bound.peak_units==(total==1970?2u:4u) && bound.fits==(total==1970));
+        /* Native success at 1970 us leaves the public pressure unchanged. */
+        scratch.capacity=submit_credits;
+        assert(audio_iob_resource_measure(&scratch,&bound)==AUDIO_OK && bound.peak_units==4 && !bound.fits);
+    }
+}
+/* Encrypted stereo at 5ms with T advance and a 30ms ready-to-consume
+ * deadline. The 10ms cache starts at completion. Ready spans 250..5000us.
+ * These are model inputs only. */
+static void stereo_periodic_bounds(void)
+{
+    audio_business_contract c=contract();audio_business_plan b;
+    c.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+    for(unsigned d=0;d<2;d++) {
+        c.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+        c.direction[d].playout_target_us=10000;
+    }
+    assert(audio_business_prepare(&c,&b,NULL)==AUDIO_OK && b.duplex_payload_bits_per_second==4608000);
+    audio_radio_candidate candidate={71,3,4,0};audio_radio_snapshot snapshot={1,2,3,100,200};
+    audio_radio_query q={.business=&b,.candidate=&candidate,.snapshot=&snapshot};
+    audio_iob_wire p=profile();audio_iob_psk2_mode mode={1,10};
+    audio_iob_business_request r=request(&q,&p,&mode);
+    const audio_iob_periodic_layout layout={1,1,1,4};
+    const audio_iob_timing_limits timing={.version=1,.quantum_us=125,.anchor_max_us=20000,.reference_max_us=20000};
+    r.timing_limits=&timing;r.first_direction=1;
+    r.limits.parent_reserved_us=1000;r.limits.guard_us=1500;
+    r.limits.max_sdu=1440;r.limits.max_pdu=1447;r.limits.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;
+    for(unsigned d=0;d<2;d++) {
+        r.layout[d]=&layout;
+        r.source[d]=(audio_iob_business_source){.ready_phase_us=2625,.jitter_us=2375,.submit_us=500,
+            .producer_cutoff_us=-1000,.host_us=2000,.clock_error_us=250,.delivery_response_us=2000,
+            .consume_response_us=1000,.timing_specified=AUDIO_SERVICE_RX_ALL};
+    }
+    /* 1440 DATA + 3 BODY header + 4 linked/index + 4 MIC. A one-byte
+     * shortage and an extra complete exchange fail at different stages. */
+    r.limits.buffer_bytes=1444;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_CAPACITY);
+    r.limits.buffer_bytes=1450;rejected(&r,AUDIO_E_UNSUPPORTED,AUDIO_BUSINESS_BUDGET_CAPACITY);
+    r.limits.buffer_bytes=1451;
+    /* Standard MCS9 is an offline comparator only. Two slower exchanges
+     * fit the group alone but leave too little room for parent and guards. */
+    mode.standard_mcs=9;rejected(&r,AUDIO_E_RESOURCE,AUDIO_BUSINESS_BUDGET_SLOTS);
+    mode.standard_mcs=10;p.events=3;rejected(&r,AUDIO_E_DATA,AUDIO_BUSINESS_BUDGET_SLOTS);
+    p.events=1; /* Minimum only. Both exchanges must carry new data. */
+    audio_iob_business_workspace w;audio_iob_business_budget out;audio_iob_business_error e;
+    assert(audio_iob_business_measure(&r,&w,&out,&e)==AUDIO_OK);
+    assert(out.wire.anchor_delay_us==5500 && out.wire.reference_delay_us==6500 &&
+        out.wire.first_max_time==14 && out.wire.second_max_time==13 && out.wire.events==2 &&
+        out.wire.first_new_packets==2 && out.wire.second_new_packets==2 &&
+        out.frame_us[0]==1404 && out.frame_us[1]==1404 && out.geometry.reserved_us==9250 &&
+        out.parent.before_slack_us==0 && out.parent.after_slack_us==250);
+    assert(out.service.direction[0].max_ready_to_consume_us==25904 &&
+        out.service.direction[1].max_ready_to_consume_us==27654);
+    stereo_tx_bounds(&w,&out);
+    /* With FT2 the extra delivery delay alone consumes the playout window. */
+    p.first_flush=p.second_flush=2;
+    assert(audio_iob_business_measure(&r,&w,&out,&e)==AUDIO_E_TIMEOUT &&
+        e.stage==AUDIO_BUSINESS_BUDGET_SERVICE && e.service.reason==AUDIO_SERVICE_PLAYOUT);
+    p.first_flush=p.second_flush=1;
+    /* Recheck fixed fields without allowing the initial solver to repair
+     * them. The late edge is strict for playout and inclusive for consume. */
+    r.timing_limits=NULL;
+    static const struct {
+        unsigned anchor,reference;audio_iob_service_reason reason;unsigned direction,sdu;
+    } edge[]={
+        {5375,6500,AUDIO_SERVICE_DELIVERY,1,0},
+        {5500,6375,AUDIO_SERVICE_SOURCE_SETUP,0,1},
+        {6125,6500,AUDIO_SERVICE_PLAYOUT,0,0},
+        {5500,8847,AUDIO_SERVICE_DEADLINE,1,0}
+    };
+    for(unsigned i=0;i<sizeof(edge)/sizeof(edge[0]);i++) {
+        p.anchor_delay_us=edge[i].anchor;p.reference_delay_us=edge[i].reference;
+        assert(audio_iob_business_measure(&r,&w,&out,&e)==AUDIO_E_TIMEOUT);
+        assert(e.stage==AUDIO_BUSINESS_BUDGET_SERVICE && e.service.reason==edge[i].reason &&
+            e.service.direction==edge[i].direction && e.service.sdu==edge[i].sdu);
+    }
+    /* Fixed encoded delays can use 1us steps outside the initial 125us grid. */
+    p.anchor_delay_us=6124;p.reference_delay_us=8846;
+    assert(audio_iob_business_measure(&r,&w,&out,NULL)==AUDIO_OK &&
+        out.service.direction[1].max_ready_to_consume_us==30000);
+}
 static void derived_timing(void)
 {
     audio_business_contract c=contract();audio_business_plan b;
@@ -284,6 +405,6 @@ int main(int argc,char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"--dump")){dump();return 0;}
     if(argc==2 && !strcmp(argv[1],"--framed")){framed_layout();return 0;}
-    if(argc==2 && !strcmp(argv[1],"--timing")){derived_timing();return 0;}
+    if(argc==2 && !strcmp(argv[1],"--timing")){stereo_periodic_bounds();derived_timing();return 0;}
     derivation();completion_origin();failures();puts("Business-driven complete-frame/slot/parent/per-SDU MODEL budget PASS; no native/AUTO execution proof");return 0;
 }

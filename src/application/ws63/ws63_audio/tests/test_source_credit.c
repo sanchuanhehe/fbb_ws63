@@ -153,6 +153,11 @@ int main(int argc,char **argv)
     uint32_t first=0,second=0,third=99;
     assert(audio_submit(context,h,pcm,sizeof(pcm),now,&first)==AUDIO_OK);
     assert(audio_submit(context,h,pcm,sizeof(pcm),now,&second)==AUDIO_OK);
+    /* Deferring the Host flush has consumed no native slot, but both
+     * public credits are already charged against the eight PCM buffers. */
+    assert(AUDIO_TX_SLOTS==8 && context->backend.tx_credits==2 && !native_submitted);
+    assert(context->stats.tx_used==2 && !context->stats.credits);
+    assert(audio_submit(context,h,pcm,sizeof(pcm),now,&third)==AUDIO_E_NO_CREDIT && third==99);
     assert(audio_ws63_host_flush_submissions()==AUDIO_OK && native_submitted==2 && !sent);
     poll(); /* the regular Host turn has already run; no completion yet */
     assert(audio_submit(context,h,pcm,sizeof(pcm),now,&third)==AUDIO_E_NO_CREDIT && third==99);
@@ -189,6 +194,7 @@ int main(int argc,char **argv)
         assert(!c.native_collected && !c.after && !sent && context->stats.tx_used==2);
         assert(audio_submit(context,h,pcm,sizeof(pcm),now,&third)==AUDIO_E_NO_CREDIT);
         media.sent(media.user,h,first,AUDIO_E_TX_UNCONFIRMED);
+        assert(!sent && context->stats.tx_used==2 && !context->stats.credits); /* still awaiting Host poll */
     } else {
         assert(c.native_collected==1 && sent==1 && context->stats.tx_unconfirmed==1 && !context->stats.tx_completed);
         if(!strcmp(mode,"stop")) {
