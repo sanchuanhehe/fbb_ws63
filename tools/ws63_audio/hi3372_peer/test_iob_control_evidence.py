@@ -9,7 +9,8 @@ from media_evidence import review as media_review
 from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_MANIFESTS, FOLLOWER_ELF, LEAD_MANIFEST,
                                   SDK, START_MANIFESTS, UART, WINDOWS, checked_read, failure_order, getter_bit,
                                   base_order, dispatch_receipt, history_program, lead_report, read_code_windows, rejection_endpoint, rejection_paths,
-                                  rejection_review, review, schedule_position, timing_controls, unpack_control)
+                                  member_history, rejection_review, review, review_history, schedule_position,
+                                  timing_controls, unpack_control)
 
 
 class RejectionEvidence(unittest.TestCase):
@@ -113,6 +114,47 @@ class ControlWords(unittest.TestCase):
         reads[1]['event'] = 22
         with self.assertRaisesRegex(ValueError,'order'):
             base_order(ap)
+
+    def test_history_brackets_do_not_extend_to_the_next_event_or_assign_a_packet(self):
+        samples = [dict(events=[21,22,23], cursor=[3,3], committed_prefix=[16,80],
+                        branch_masks=[16,16], outcome='masked_prefix'),
+                   dict(events=[27,29,29], cursor=[0,0], committed_prefix=[], branch_masks=[],
+                        outcome='unproven', reason='no prefix')]
+        ap = dict(reads=[dict(event=19,tx=22,rx=24),dict(event=25,tx=30,rx=30)],
+                  rx_brackets=[dict(events=[21]*3), dict(events=[27]*3)],error_history=samples)
+        a,b = base_order(ap)
+        self.assertEqual((a['event_before'],a['inside_nominal_range']), (23,dict(tx=False,rx=True)))
+        self.assertEqual((b['event_before'],b['event_after']),(29,None))
+        track = dict(codes='123',legend={'1':dict(kind='clean_zero'),
+                     '2':dict(kind='error',signature=0x8010,raw11=324),
+                     '3':dict(kind='error',signature=0x8010,raw11=0)})
+        ledger = dict(ws63=dict(RX_STATUS_BIN=[dict(signature=0x8010,count=2)]))
+        report = member_history(ap,track,ledger)
+        self.assertEqual(report['g'][0]['masks'],{'0x0010':1,'0x0050':1})
+        self.assertEqual(report['g'][0]['predicates'],{'0x0010':2})
+        self.assertEqual(report['g'][1]['outcome'],'unproven')
+        self.assertIsNone(report['g_unique_total'])
+        self.assertEqual([r['raw11'] for r in report['t']],[0,324])
+        ledger['ws63']['RX_STATUS_BIN'][0]['count'] = 1
+        with self.assertRaisesRegex(ValueError,'ledger differs'):
+            member_history(ap,track,ledger)
+        samples[0]['events'][-1] = 26
+        with self.assertRaisesRegex(ValueError,'event order'):
+            base_order(ap)
+
+    @unittest.skipUnless(SDK.exists() and (ARTIFACTS/live_map.RX_HISTORY_TRIAL/'SHA256SUMS').exists(),
+                         'local RX_HISTORY recording unavailable')
+    def test_history_window_keeps_zero_delivery_and_fault_accounting(self):
+        r = review_history()['observation']
+        self.assertFalse(r['atomic'])
+        self.assertIsNone(r['packet_binding'])
+        self.assertIsNone(r['mic_valid'])
+        self.assertEqual([s['masks'] for s in r['history']['g']],[{'0x0010':7},{'0x0010':12}])
+        self.assertEqual([(s['raw11'],s['count']) for s in r['history']['t']],[(0,18),(324,4),(324,71)])
+        self.assertEqual(r['endpoints']['g']['callbacks'],0)
+        self.assertEqual(r['endpoints']['t']['received'],0)
+        self.assertTrue(r['dispatch']['group_removed_after_loss'])
+        self.assertFalse(r['dispatch']['live_ledger_balanced'] or r['dispatch']['normal_paths_retired'])
 
     @unittest.skipUnless(SDK.exists() and (ARTIFACTS/CAPTURE/'session.log').exists() and
                          all((ARTIFACTS/n/'SHA256SUMS').exists() for n in DISPATCH_MANIFESTS),

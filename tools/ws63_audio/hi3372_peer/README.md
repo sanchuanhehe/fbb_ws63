@@ -2085,4 +2085,10 @@ t=artifacts/ws63-audio/hi3372-rx-history-window-20261213
 p=tools/ws63_audio/hi3372_peer
 PYTHONPATH=tools/ws63_audio python3 -B "$p/live_map.py" "$t"
 PYTHONPATH=tools/ws63_audio python3 -B "$p/media_evidence.py" "$t"
+PYTHONPATH=tools/ws63_audio python3 -B "$p/iob_control_evidence.py" --member-history
 ```
+
+`--member-history` 只读归档的 231 项 SHA、两份 Tcl 版本和原始回显，另需原 SDK
+的固定 bmic 及 ROM 符号。输出包含按样本保留的 G 前缀、按原生长度分组的 T
+状态、源跨度、延后归还与故障清退。退出 0 表示复核运行成功，业务结论见
+observation.endpoints、dispatch 与 errors。只按本轮时序界定基准读取区间。

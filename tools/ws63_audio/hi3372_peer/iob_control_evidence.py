@@ -32,8 +32,11 @@ START_MANIFESTS = {**MANIFESTS,
 LEAD_MANIFEST = {live_map.RX_LEAD_TRIAL: 'a7dac0367f08eaa789a14088c7c16d2717cec5d95a37aa02f2bff1d3bbb35969'}
 DISPATCH_MANIFESTS = {**LEAD_MANIFEST,
     live_map.TX_DISPATCH_TRIAL: '3851c908d486a624f6453cdb4f1a1300fdd665d99b36ef94791936e882391c64'}
+HISTORY_MANIFEST = 'c347dc03090678373db8931968d11ec472c17ad784983d7ea2136ea4040ad782'
+HISTORY_SCRIPT = '12b3db4681db78a755ff56b83f8237679ac4730e2ce8762c4cd1aedfcce15490'
 B2_SCRIPT = '2d5a503e19dd96ed9af84fba40ccf968c5e641d49edf6de4c8a9c51b5f26f7cc'
 OBSERVERS = {
+    live_map.RX_HISTORY_TRIAL: 'cbb86cfb8a4d6c08c97fcf2cd452e0baa065bf5ef8e751c6b2019b51db98766e',
     live_map.TX_PD_TRIAL: 'aab949a8f5182706f7c00c3ad81da17dee8d6e83da6707d5e93c8ad78da7cefa',
     live_map.TX_WIRE_TRIAL: '8fe709edf207c9050161f187b74a622cd8c2aeac96199c38f4c7fa9d69a11994',
     live_map.B2_MAP_TRIAL: 'c678012b0dd000eeee3a9b9068756488115458faa9abbfff14562e605aacafdf',
@@ -330,9 +333,14 @@ def base_order(ap):
     require(len(reads) == len(short) == 2, 'two successive AP0 reads required')
     out = []
     for i, (r, b) in enumerate(zip(reads, short, strict=True)):
-        # live_map.tcl orders member reads, short bracket, SED maps, bases,
-        # then the owner check. Only the next sample has a later member event.
+        # The optional member history ends before the SED maps and bases.
+        # Only the next sample has a member event after the base reads.
         lo = b['events'][-1]
+        if 'error_history' in ap:
+            history = ap['error_history']
+            require(len(history) == 2 and lo <= history[i]['events'][0] <= history[i]['events'][-1],
+                    'AP0 history order')
+            lo = history[i]['events'][-1]
         hi = reads[i+1]['event'] if i+1 < len(reads) else None
         require(r['event'] <= lo and (hi is None or lo <= hi), 'AP0 event order')
         inside = {k: lo <= r[k] <= hi if hi is not None else None for k in ('tx','rx')}
@@ -420,11 +428,40 @@ def dispatch_receipt(media, native):
                 normal_paths_retired=media['fangge_checks']['retired'], tx_air_result=None)
 
 
-def replay(trial, *, edges=False, lead=False, dispatch=False):
+def member_history(ap, track, m):
+    """Group-local status evidence. Never count a repeated G prefix twice."""
+    samples = ap['error_history']
+    require(len(samples) == 2 and all(len(x['events']) == 3 for x in samples), 'two G histories required')
+    g = []
+    for i, sample in enumerate(samples):
+        prefix = sample['committed_prefix']
+        g.append(dict(sample=i, events=sample['events'], cursor=sample['cursor'], outcome=sample['outcome'],
+                      committed=len(prefix), masks=dict(Counter(f'0x{k:04x}' for k in prefix)),
+                      predicates=dict(Counter(f'0x{k:04x}' for k in sample['branch_masks'])),
+                      length=None, reason=sample.get('reason')))
+    counts = Counter()
+    for code in track['codes']:
+        row = track['legend'][code]
+        if row['kind'] == 'error':
+            counts[row['signature'], row['raw11']] += 1
+    observed = Counter()
+    for (signature, _), n in counts.items():
+        observed[signature] += n
+    require(observed == {r['signature']:r['count'] for r in m['ws63']['RX_STATUS_BIN']},
+            'T status ledger differs from event track')
+    return dict(g=g, t=[dict(signature=f'0x{s:04x}', raw11=size, count=n)
+                        for (s, size), n in sorted(counts.items())],
+                g_unique_total=None, shared_or_as_packet=False, match=None, mic=None)
+
+
+def replay(trial, *, edges=False, lead=False, dispatch=False, history=False):
     from coupler_ft1 import binding
     manifest = (trial/'SHA256SUMS').read_bytes()
     require(not (lead and edges) and (not dispatch or lead), 'separate source orders')
     pins = DISPATCH_MANIFESTS if dispatch else LEAD_MANIFEST if lead else START_MANIFESTS if edges else MANIFESTS
+    if history:
+        require(dispatch, 'history requires the dispatch owner and source order')
+        pins = {live_map.RX_HISTORY_TRIAL: HISTORY_MANIFEST}
     require(sha(manifest) == pins.get(trial.name),
             'unreviewed observation manifest')
     if lead:
@@ -438,7 +475,7 @@ def replay(trial, *, edges=False, lead=False, dispatch=False):
                 f'changed capture {name}')
     bracket = trial.name in live_map.B2_MAP_WINDOWS
     frozen = (trial/'frozen.sha256').read_text().splitlines()
-    for script, pin in [('live_map', B2_SCRIPT if bracket else AP0_SCRIPT),
+    for script, pin in [('live_map', HISTORY_SCRIPT if history else B2_SCRIPT if bracket else AP0_SCRIPT),
                         ('observe_3372', OBSERVERS[trial.name])]:
         require(f'{pin}  tools/ws63_audio/hi3372_peer/{script}.tcl' in frozen, 'unknown AP0 script')
     raw = (trial/UART).read_bytes()
@@ -460,7 +497,7 @@ def replay(trial, *, edges=False, lead=False, dispatch=False):
         extra['start'] = start_edges(raw, t, live['ap0'], lead=lead)
     if lead:
         media = media_review(trial, explain_tx_selection=True)
-        has_trace = dispatch and trial.name == live_map.TX_DISPATCH_TRIAL
+        has_trace = dispatch and trial.name in (live_map.TX_DISPATCH_TRIAL, live_map.RX_HISTORY_TRIAL)
         extra['endpoints'] = lead_report(media, group, child, extra['start'], dispatch=has_trace)
         extra['t_failure_order'] = failure_order(raw, child)
         if dispatch:
@@ -468,12 +505,22 @@ def replay(trial, *, edges=False, lead=False, dispatch=False):
         if has_trace:
             from compare_native_parent import review as native_review
             extra['dispatch'] = dispatch_receipt(media, native_review(trial))
+        if history:
+            extra['history'] = member_history(live['ap0'], t['event_track'], media)
     return dict(trial=trial.name, manifest=sha(manifest), g=group, t=child, pid=identity['pid'],
                 observed=reads, t_installed_mask=retired['child_protection'],
                 t_live_failures=retired['live_failures'], atomic=identity['atomic_g_read'],
                 **extra,
                 errors=live['errors'], both_enabled_all_reads=all(r['tx_mic_enabled'] and
                     r['rx_mic_enabled'] for r in reads), packet_binding=None, mic_valid=None)
+
+
+def review_history(root=ARTIFACTS, sdk=SDK):
+    trial = root/live_map.RX_HISTORY_TRIAL
+    return dict(version=1, program=history_program(sdk),
+                observation=replay(trial, lead=True, dispatch=True, history=True),
+                scope='Masked G prefixes and T error bins from one member. No RF packet identity, '
+                      'G error length, MIC verdict, normal RELEASE or successful media claim.')
 
 
 def review(root=ARTIFACTS, sdk=SDK, export=None, *, edges=False, lead=False, dispatch=False):
@@ -690,12 +737,15 @@ if __name__ == '__main__':
     mode.add_argument('--start-edges', action='store_true', help='include B2_MAP and compare group positions')
     mode.add_argument('--rx-lead', action='store_true', help='only the RX-first diagnostic and its two endpoint records')
     mode.add_argument('--dispatch-order', action='store_true', help='compare both sealed RX-first windows and post-DOWN evidence')
+    mode.add_argument('--member-history', action='store_true', help='replay the separate AP0 error-history window')
     mode.add_argument('--rx-rejection', action='store_true', help='compare RX_LEAD against archived per-role RX errors')
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     args = parser.parse_args()
-    if (args.control_order or args.rx_rejection) and args.export:
+    if (args.control_order or args.rx_rejection or args.member_history) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.rx_rejection:
+    if args.member_history:
+        report = review_history(args.root, args.sdk)
+    elif args.rx_rejection:
         report = rejection_review(args.root, args.sdk)
     elif args.control_order:
         report = timing_controls(args.root)
