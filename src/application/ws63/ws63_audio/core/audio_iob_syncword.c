@@ -1,6 +1,6 @@
 #include "audio_iob_syncword.h"
 
-static uint64_t remainder(uint64_t dividend,uint64_t generator,unsigned degree,unsigned highest)
+static uint64_t polynomial_remainder(uint64_t dividend,uint64_t generator,unsigned degree,unsigned highest)
 {
     for(unsigned bit=highest+1;bit-- > degree;)
         if(dividend&(UINT64_C(1)<<bit)) dividend^=generator<<(bit-degree);
@@ -37,7 +37,7 @@ audio_result audio_iob_syncword_encode(uint32_t pid,uint8_t frame,uint32_t words
     if(frame==0) {
         words[0]=encode_frame0(pid);words[1]=0;return AUDIO_OK;
     } else if(frame==1) {
-        uint64_t parity=remainder((uint64_t)pid<<39,UINT64_C(017323260404441),39,62);
+        uint64_t parity=polynomial_remainder((uint64_t)pid<<39,UINT64_C(017323260404441),39,62);
         code=((uint64_t)pid|(parity<<24))^sequence(6,0);
     } else return AUDIO_E_UNSUPPORTED;
     words[0]=(uint32_t)code;words[1]=(uint32_t)(code>>32);return AUDIO_OK;
