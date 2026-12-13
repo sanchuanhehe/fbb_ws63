@@ -1,0 +1,28 @@
+# 单对单 PCM 的 SDK 接入与回归边界
+
+应用从 [PCM terminal 示例](../../src/application/ws63/ws63_audio/examples/pcm_terminal/README.md) 和 [ws63_audio.h](../../src/application/ws63/ws63_audio/include/ws63_audio.h) 开始。示例可单独编译，运行时由 Host 初始化一次，交给应用 `audio_context *`，并保留唯一工作任务。[主机测试](../../src/application/ws63/ws63_audio/tests/test_public_pcm_terminal.c) 使用真实核心和模拟后端、时钟。[固件入口](../../src/application/ws63/ws63_audio/app/audio_entry.c) 仍注册 `audio_pcm_endpoint`。替换端点时只保留一套应用回调。
+
+| 层次 | 调用关系与所有权 |
+|---|---|
+| 应用 | 示例用 `audio_request` 依次请求 DISCOVER、CONFIGURE、ENABLE、START，每步收到完成事件再继续。START 完成后用 `audio_get_streams` 获取本代句柄。STOP 默认排空，回到 READY 后调用 `audio_get_stop_status(ctx, &status)`，成功时另查 `status.tail_result`。同通道再次 START 要重取句柄，最终等 RELEASE 完成。 |
+| Host 与会话 | [audio_control.c](../../src/application/ws63/ws63_audio/app/audio_control.c) 在服务绑定后调用 `audio_ws63_host_attach`。DISCOVER 确认已有服务发现结果。[ws63_platform.c](../../src/application/ws63/ws63_audio/platform/ws63_platform.c) 的 `audio_ws63_host_poll` 推进会话后端和核心。同一任务也可单独分派接收或回收 TX。回调只借用数据，禁止在回调里轮询、等待或重初始化。 |
+| 发送 | [audio_core.c](../../src/application/ws63/ws63_audio/core/audio_core.c) 在 `audio_submit` 受理时复制 PCM 并分配票据。内置端点用私有 `audio_submit_before` 保留更早的截止时间。两者经 [会话后端](../../src/application/ws63/ws63_audio/app/audio_session_backend.c)、[服务会话](../../src/application/ws63/ws63_audio/app/audio_service_session.c)、[服务通道](../../src/application/ws63/ws63_audio/platform/ws63_service_channel.c) 进入 `ws63_native_tx`。原生归还经 `audio_backend_tx_done` 回到核心，按票据核对 `sent`。 |
+| 接收 | `ws63_native_iob` 管理原生描述符。服务通道交给 `audio_periodic_*` 组装与按期交付，经 `audio_backend_receive` 进入核心。分别核算有效 `receive`、逐帧内容和 `consume` 返回。`missing=1` 是补零，有效静音仍算消费。故障清退另查队列、借用、成员、组和额度，正常 STOP／RELEASE 需各自完成。 |
+| 兼容与诊断 | 标准 `0x0022` 与方格 B0/B2 分开验收。兼容入口在 [ws63_native_llcp.c](../../src/application/ws63/ws63_audio/platform/ws63_native_llcp.c) 的 `ws63_vendor_open_plan`，由 `work_open` 在原 OPEN 代次和期限内接入同一原生通道。保留安全检查和清退所有权。B4 单独验证运行期更新。`review_business` 只评估无线预算，不执行 AUTO 切换。 |
+
+**容易误读的接口和文档**
+
+- [component.cmake](../../src/application/ws63/ws63_audio/component.cmake) 用私有搜索路径组装固件。`include/ws63_audio_backend.h` 供 Host 驱动，应用不自行初始化或轮询。`ws63_audio_media.h` 的 DLI 分片与 `ws63_audio_periodic.h` 的周期 PDU 组装分属不同层，应用无需再封装 PCM。当前公开提交接口只约定 PCM，外部编码帧透传尚未交付。
+- `AUDIO_TX_SLOTS=8` 表示存储槽数，当前 WS63 服务后端提供 2 个发送额度。`sent` 的 `AUDIO_OK` 确认本地发送完成，对端交付还要查接收回调。`AUDIO_E_TX_UNCONFIRMED` 表示已归还本地资源，空口结果未知，不补发过期帧。
+- [audio_pcm.c](../../src/application/ws63/ws63_audio/core/audio_pcm.c) 分别处理格式表示、能力声明和本地校验。普通校验接受 16 kHz、LE16、单声道的 320 B／10 ms 或 640 B／20 ms。1440 B 池只改变存储上限。1440 B 实验会话选择 48 kHz、LE24、单声道、10 ms。双声道 5 ms 仍是目标。实际使用还要通过对端协商和平台准入。
+- [11 月 1 日后端记录](public-session-backend.txt) 和 [端点记录](public-pcm-endpoint.txt) 对应当时的明文实验。当前 `--pcm-session` 依赖服务通道，安全候选还需 `--pcm-secure`，安全策略不降级。`--repair-probe` 与正式控制节点互斥。方格兼容的 `--query-vendor-install` 只覆盖空 ISO，增加 `--query-peer-control` 后还需 `--query-media` 才进入媒体路径。
+
+**从仓库根复验**　按 [2026-12-14 主线修订](execution-plan.txt) 分开记录主机、回放和实板结果。`artifacts/ws63-audio/` 下的本地归档不随 Git 分发。
+
+当前示例源自 f17a476ac。公开头编译与符号证据在 `pcm-terminal-example-20261214/`。下表的五项 CTest 在 8a0afc73b 的两个池配置均通过，见 `periodic-rx-wake-host-20261214/distinct/`。方格最新失败与退场复核另见 [MEMBER_CLOCK 记录](hi3372-interop.md)。不把本机演示、原厂兼容和标准第三方互通合并判定。
+
+| 用途 | 入口与判据 |
+|---|---|
+| 示例与主机回归 | 用示例 README 的独立构建命令运行 `public_pcm_terminal_lifecycle`。改动会话或原生层时，按 [CMakeLists.txt](../../src/application/ws63/ws63_audio/CMakeLists.txt) 复验 `public_audio_session_backend`、`timed_public_core_service_restart_generation_and_credit`、`native_channel_lifecycle_owner`、`native_channel_vendor_first_start`。完整主机回归用 `python3 tools/ws63_audio/test_host.py NEW_RUN --sanitize --temporary-build`，需新目录名，写入 `artifacts/ws63-audio/`。 |
+| 证据回放 | 双 WS63 按 [源时序记录](source-host-job-budget.md) 使用 [source_distribution_evidence.py](../../tools/ws63_audio/source_distribution_evidence.py) 的 `--replay-current`，先运行可信归档中的原版解析器，再另存新报告。方格按 [IV_LAST 实板与独立回放](hi3372-interop.md) 执行 `bash artifacts/ws63-audio/hi3372-iv-last-result-20261214/replay.sh`。预期业务退出码仍为 1，分类退出码为 0。回放一致保留原 FAIL。 |
+| 构建与设备 | [build_audio.py](../../tools/ws63_audio/build_audio.py) 会重建共享 WS63 SDK 产物，[方格构建](../../tools/ws63_audio/hi3372_peer/build.py) 使用 SDK 副本，两者均不烧录。[WS63 工具](../../tools/ws63_audio/README.txt) 和 [方格工具](../../tools/ws63_audio/hi3372_peer/README.md) 中的 `control_campaign.py`、`observe_309.py` 和 `observe_3372.py` 正常窗口涉及复位，`loader_download.py apply` 会写板，`passive_rx2.py` 访问仪器。复用 309 固件时，按窗口核对原部署回执和本轮独立 AP1 读回。共享构建和设备由主线程协调，不打断进行中的写入、回读、采集和退场，不重跑 LINK_CHECK、IV_LAST。 |
