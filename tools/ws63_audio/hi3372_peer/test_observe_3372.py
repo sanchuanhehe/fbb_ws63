@@ -13,6 +13,27 @@ import observe_309 as follower
 
 
 class HostCancellationWindow(unittest.TestCase):
+    def test_group_install_has_a_single_normal_boot_and_four_bounded_points(self):
+        trial = o.ARTIFACTS/o.GROUP_INSTALL_TRIAL
+        plan = follower.group_install_plan()
+        pair = o.FANGGE_VENDOR_INSTALL_CHECK_PAIR
+        o.check_install_pair(o.GROUP_INSTALL_SIGNED, pair, plan)
+        boot = o.check_live_tcl(trial/'observed-3372')
+        self.assertEqual((boot['flags'],boot['signed']), ('group-install-1',o.GROUP_INSTALL_SIGNED))
+        self.assertEqual(len(o.records_for(o.GROUP_INSTALL_LAYOUT)), 40)
+        for key,value in [('retry',1),('rounds',True),('rf_samples',1),('bcpu_status_window',True),
+                          ('receive_first_us',0),('ws63_trial',o.HOST_CANCEL_TRIAL),('pcm_bytes',323),
+                          ('flash_range',[0x2d000,0x153000]),('group_install_version',True),
+                          ('g_source_revision','unconfirmed'),('prior_window',o.INSTALL_CHECK_TRIAL)]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                o.check_install_pair(o.GROUP_INSTALL_SIGNED, pair, dict(plan,**{key:value}))
+        for candidate,other in ((o.HOST_CANCEL_SIGNED,pair),
+                                (o.GROUP_INSTALL_SIGNED,o.FANGGE_VENDOR_MEDIA_B2_MAP_PAIR)):
+            with self.assertRaises(ValueError):
+                o.check_install_pair(candidate, other, plan)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.GROUP_INSTALL_SIGNED, pair, follower.host_cancel_plan())
+
     def test_exact_images_and_non_intrusive_boot(self):
         trial = o.ARTIFACTS/o.HOST_CANCEL_TRIAL
         plan = follower.host_cancel_plan()
@@ -1157,7 +1178,8 @@ exit 2
                                             o.HOST_FLOW_LAYOUT:27,o.HOST_CLOCK_LAYOUT:28,o.HOST_TAIL_LAYOUT:29,
                                             o.HOST_FAULT_LAYOUT:35,o.HOST_START_LAYOUT:35,
                                             o.HOST_HANDOFF_LAYOUT:36,o.HOST_LEAD_LAYOUT:38,
-                                            o.HOST_DISPATCH_LAYOUT:39,o.HOST_CANCEL_LAYOUT:39}.get(layout,17))
+                                            o.HOST_DISPATCH_LAYOUT:39,o.HOST_CANCEL_LAYOUT:39,
+                                            o.GROUP_INSTALL_LAYOUT:40}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)

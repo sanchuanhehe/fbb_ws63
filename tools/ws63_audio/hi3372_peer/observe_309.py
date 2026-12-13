@@ -96,6 +96,10 @@ HOST_CANCEL_TRIAL = "hi3372-terminal-host-window-20261213"
 HOST_CANCEL_SIGNED = "75a094b20e90df48d1933c166d14ba192cb5aaccb4962943eff7264508e4c9a3"
 HOST_CANCEL_ELF = "57b6eba65f86a6313983c77bf7d274702d05a69c167899e070bc3a64a1e901c7"
 HOST_CANCEL_REVISION = "10d836887995bfdfd9c8ef3887227797fc5508a2"
+GROUP_INSTALL_TRIAL = "hi3372-group-install-window-20261213"
+GROUP_INSTALL_SIGNED = "c74fb3a7fc508464521943919fb40d9a5f22709018e9ef093798882dff853658"
+GROUP_INSTALL_ELF = "65272b29b05e5b116f2753a2d98c74c776f808a9cf8cb90bf7605c3d002bd909"
+GROUP_INSTALL_REVISION = "4f7dd83095d0f69d5c6b93f241654d77c0ceb9bd"
 HOST_DISPATCH_SIGNED = "87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980"
 HOST_DISPATCH_ELF = "2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b34bd70"
 HOST_DISPATCH_REVISION = "3442e098391d7117e00bff3ae38e352a1309f402"
@@ -129,9 +133,11 @@ def capture_policy(pair):
 
 
 def _reuse(trial):
-    if trial.name in (REJECT_TRIAL, HOST_CANCEL_TRIAL):
+    reused = {REJECT_TRIAL: "RX_REJECT_AP1", HOST_CANCEL_TRIAL: "HOST_CANCEL_AP1",
+              GROUP_INSTALL_TRIAL: "GROUP_INSTALL_AP1"}
+    if trial.name in reused:
         return (INSTALL_CHECK_TRIAL, INSTALL_CHECK_FLASH, FANGGE_VENDOR_INSTALL_CHECK_PAIR,
-                INSTALL_CHECK_READBACK, "RX_REJECT_AP1" if trial.name == REJECT_TRIAL else "HOST_CANCEL_AP1")
+                INSTALL_CHECK_READBACK, reused[trial.name])
     if trial.name == RX_HISTORY_TRIAL:
         return B2_MAP_TRIAL, B2_MAP_FLASH, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, B2_MAP_READBACK, "RX_HISTORY_AP1"
     if trial.name == TX_DISPATCH_TRIAL:
@@ -568,6 +574,24 @@ def check_host_cancel_plan(plan):
         raise ValueError("different terminal Host cancellation window")
 
 
+def group_install_plan():
+    """Only the G task samples change. No additional IQ or breakpoint."""
+    trial = GROUP_INSTALL_TRIAL
+    return dict(host_cancel_plan(), ws63_trial=trial, ws63_deployment=trial, hi3372_trial=trial,
+                signed=GROUP_INSTALL_SIGNED, elf=GROUP_INSTALL_ELF, g_source_revision=GROUP_INSTALL_REVISION,
+                group_install_version=1, prior_window=HOST_CANCEL_TRIAL, flash_range=[0x2d000,0x154000],
+                fangge_flash=str(ROOT/"artifacts/ws63-audio"/trial/"verified-pack/manifest.json"),
+                flash_backup_sha="6071822c0200d717a2f5f64adcc0d62b9beffbd189f9b7a88cce3319b9491694",
+                fangge_after="a8ac941302d028a78eda75cee80a24e8f1c37c3d5e34ac7491e95162952156f3",
+                sample_gate="same live G member before and after each check, stable event and controls, "
+                            "accepted 0/0/1/32, two distinct sync words, four valid points, no retry")
+
+
+def check_group_install_plan(plan):
+    if json.dumps(plan, sort_keys=True) != json.dumps(group_install_plan(), sort_keys=True):
+        raise ValueError("different protected G installation window")
+
+
 def _deployment(trial):
     """Verify the installed image, binding any fresh AP1 read to its own plan."""
     reuse = _reuse(trial)
@@ -587,8 +611,8 @@ def _deployment(trial):
     expected = dict(original_309_deployment=origin, ws63_deployment=trial.name,
                     ws63_trial=trial.name, rounds=1, retry=0, ws63_signed=pair[0],
                     ws63_package=pair[1], readback_309_expected=image_digest)
-    if trial.name == HOST_CANCEL_TRIAL:
-        check_host_cancel_plan(plan)
+    if trial.name in (GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL):
+        (check_group_install_plan if trial.name == GROUP_INSTALL_TRIAL else check_host_cancel_plan)(plan)
         if any((trial/name).exists() for name in ("preimage309", "passive-transition", "live-map-go")):
             raise ValueError("Host cancellation requires the installed 309 and no sidecar")
     elif trial.name == REJECT_TRIAL:
@@ -720,7 +744,8 @@ def readback_announcer(trial, build, output):
     pinned_elf = {MAP_INGRESS_TRIAL: MAP_INGRESS_ELF, MEMBER_RX_TRIAL: MAP_INGRESS_ELF,
                   TX_PD_TRIAL: TX_PD_ELF, TX_WIRE_TRIAL: TX_PD_ELF,
                   **dict.fromkeys(B2_MAP_WINDOWS, B2_MAP_ELF), INSTALL_CHECK_TRIAL: INSTALL_CHECK_ELF,
-                  REJECT_TRIAL: INSTALL_CHECK_ELF, HOST_CANCEL_TRIAL: INSTALL_CHECK_ELF}.get(trial.name)
+                  REJECT_TRIAL: INSTALL_CHECK_ELF, HOST_CANCEL_TRIAL: INSTALL_CHECK_ELF,
+                  GROUP_INSTALL_TRIAL: INSTALL_CHECK_ELF}.get(trial.name)
     if pinned_elf and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != pinned_elf:
         raise ValueError("wrong pinned linked image")
     identity = peer_announcer_metadata(image, package)
@@ -781,11 +806,12 @@ def require_peer_gate(trial):
     g = trial / "observed-3372"
     armed = int((g/"armed").read_text())
     gate = json.loads((g/"tcl-preflight.json").read_bytes())
-    flags = {HOST_CANCEL_TRIAL: "host-cancel-1", REJECT_TRIAL: "rx-reject-1",
+    flags = {GROUP_INSTALL_TRIAL: "group-install-1", HOST_CANCEL_TRIAL: "host-cancel-1", REJECT_TRIAL: "rx-reject-1",
              TX_WIRE_TRIAL: "4 1 1 1", B2_MAP_TRIAL: "5 1 1 1", RX_LEAD_TRIAL: "6 1 1 1",
              TX_DISPATCH_TRIAL: "7 1 1 1", **dict.fromkeys(HISTORY_WINDOWS, "8 1 1 1")}
     tcl = "rx_reject.tcl" if trial.name == REJECT_TRIAL else "observe_3372.tcl"
-    expected = (HOST_CANCEL_SIGNED if trial.name == HOST_CANCEL_TRIAL else
+    expected = (GROUP_INSTALL_SIGNED if trial.name == GROUP_INSTALL_TRIAL else
+                HOST_CANCEL_SIGNED if trial.name == HOST_CANCEL_TRIAL else
                 HOST_DISPATCH_SIGNED if trial.name == REJECT_TRIAL else
                 LEAD_IMAGES[trial.name][0] if trial.name in LEAD_IMAGES else HOST_HANDOFF_SIGNED)
     if (trial.name not in flags or g.resolve() != trial.resolve()/"observed-3372"
@@ -803,9 +829,9 @@ def capture(trial, output, label_status_parent_window=False):
     if trial.name == TX_WIRE_TRIAL:
         from passive_transition import require_armed
         require_armed(trial)
-    if trial.name in (HOST_CANCEL_TRIAL, REJECT_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
+    if trial.name in (GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL, REJECT_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
         require_peer_gate(trial)
-    if (trial.name in (HOST_CANCEL_TRIAL, REJECT_TRIAL, MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL, *TX_PD_WINDOWS)
+    if (trial.name in (GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL, REJECT_TRIAL, MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL, *TX_PD_WINDOWS)
             and (not label_status_parent_window or output != trial / "observe")):
         raise ValueError("map ingress requires its own live parent boundary capture")
     verified = verified_announcer(trial)

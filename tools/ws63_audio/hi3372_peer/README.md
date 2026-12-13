@@ -2260,3 +2260,12 @@ GROUP_INSTALL 的 P2 包只允许从已读回的 HOST_CANCEL 进入。与上面�
 写方格 ACPU，先独立读 [0x153000,0x154000)，再读全 295 扇区，任一不符即停止。
 只允许这一个固定扩展，不改变早期窗口，不使用 FOTA。还原包包含上一轮
 完整 294 扇区和新增扇区原值，不能用上一版较短的 FWPKG 代替。
+
+GROUP_INSTALL 的唯一观察计划由 `observe_309.group_install_plan()` 给出。
+使用独立的 GROUP_INSTALL_AP1 和 group-install-1 就绪标识。仅
+`hi3372-group-install-window-20261213` 可用该候选，309 只核实原安装。
+运行 observe_3372 前用 `check_group_install_predecessor()` 核实 HOST_CANCEL
+封存失败、独立 39 份记录及故障隔离。新映像的识别、启动与退场沿用原工具，
+正常启动会复位，取记录会短暂停核，禁止在活动源主动调用。退场新增
+install-check.bin（256 B）。`test_media_layout` 用 Tcl 模拟传输和真实
+ELF/map 离线检查全部 40 个对象及历史地址隔离。

@@ -668,6 +668,7 @@ class AP1Observation(unittest.TestCase):
                                  (observer.INSTALL_CHECK_TRIAL, "INSTALL_CHECK_AP1"),
                                  (observer.REJECT_TRIAL, "RX_REJECT_AP1"),
                                  (observer.HOST_CANCEL_TRIAL, "HOST_CANCEL_AP1"),
+                                 (observer.GROUP_INSTALL_TRIAL, "GROUP_INSTALL_AP1"),
                                  (observer.RX_HISTORY_TRIAL, "RX_HISTORY_AP1")):
             with self.subTest(window=window):
                 self._check_map_echo(window, expected)

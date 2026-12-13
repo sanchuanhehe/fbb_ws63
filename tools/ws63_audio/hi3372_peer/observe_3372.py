@@ -26,6 +26,7 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          RX_LEAD_TRIAL, check_rx_lead_plan, HOST_LEAD_SIGNED, HOST_LEAD_ELF, HOST_LEAD_REVISION,
                          TX_DISPATCH_TRIAL, check_tx_dispatch_plan, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF,
                          HOST_CANCEL_SIGNED, HOST_CANCEL_ELF, HOST_CANCEL_TRIAL, check_host_cancel_plan,
+                         GROUP_INSTALL_SIGNED, GROUP_INSTALL_ELF, GROUP_INSTALL_TRIAL, check_group_install_plan,
                          RX_HISTORY_TRIAL, check_rx_history_plan, HISTORY_WINDOWS, INSTALL_CHECK_TRIAL,
                          INSTALL_CHECK_ELF, INSTALL_CHECK_READBACK, INSTALL_CHECK_REVISION,
                          RX_CLASS_HANDOFF, RX_CLASS_IDLE, check_installation_plan,
@@ -141,9 +142,11 @@ HANDOFF_REVISION = 'dbdb78b60e1b232b90602118b4fcb4ff3e990654'
 HOST_LEAD_LAYOUT = 'stock-native-media-rx-lead'
 HOST_DISPATCH_LAYOUT = 'stock-native-media-tx-dispatch'
 HOST_CANCEL_LAYOUT = 'stock-native-media-host-cancel'
-LEAD_LAYOUTS = (HOST_LEAD_LAYOUT, HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT)
+GROUP_INSTALL_LAYOUT = 'stock-native-media-group-install'
+LEAD_LAYOUTS = (HOST_LEAD_LAYOUT, HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT, GROUP_INSTALL_LAYOUT)
 LEAD_SIGNATURES = tuple(dict.fromkeys(image[0] for image in LEAD_IMAGES.values()))
-HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED, HOST_HANDOFF_SIGNED, *LEAD_SIGNATURES, HOST_CANCEL_SIGNED)
+HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED, HOST_HANDOFF_SIGNED, *LEAD_SIGNATURES,
+                     HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED)
 HOST_TAIL_IMAGES = (HOST_TAIL_SIGNED, *HOST_OWNER_IMAGES)
 HOST_FIXED_IMAGES = (HOST_CLOCK_SIGNED, *HOST_TAIL_IMAGES)
 HOST_FLOW_IMAGES = (HOST_FLOW_SIGNED, *HOST_FIXED_IMAGES)
@@ -297,7 +300,12 @@ HOST_DISPATCH_RELEASE = ServiceRelease(HOST_DISPATCH_LAYOUT, HOST_DISPATCH_SIGNE
 HOST_CANCEL_RELEASE = ServiceRelease(HOST_CANCEL_LAYOUT, HOST_CANCEL_SIGNED, 1204208,
     HOST_DISPATCH_RELEASE.full, 'b2730bf47636878380b5696c2eccd8399d8b1a5d717be7c1715e1656739c9278',
     HOST_DISPATCH_RELEASE.span)
+GROUP_INSTALL_RELEASE = ServiceRelease(GROUP_INSTALL_LAYOUT, GROUP_INSTALL_SIGNED, 1205392,
+    '6071822c0200d717a2f5f64adcc0d62b9beffbd189f9b7a88cce3319b9491694',
+    'a8ac941302d028a78eda75cee80a24e8f1c37c3d5e34ac7491e95162952156f3',
+    HOST_CANCEL_RELEASE.span + 4096)
 MEDIA_PROFILES = {
+    GROUP_INSTALL_SIGNED: (GROUP_INSTALL_RELEASE, GROUP_INSTALL_ELF, FANGGE_VENDOR_INSTALL_CHECK_PAIR, INSTALL_CHECK_ELF),
     HOST_CANCEL_SIGNED: (HOST_CANCEL_RELEASE, HOST_CANCEL_ELF, FANGGE_VENDOR_INSTALL_CHECK_PAIR, INSTALL_CHECK_ELF),
     HOST_DISPATCH_SIGNED: (HOST_DISPATCH_RELEASE, HOST_DISPATCH_ELF, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, B2_MAP_ELF),
     HOST_LEAD_SIGNED: (HOST_LEAD_RELEASE, HOST_LEAD_ELF, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, B2_MAP_ELF),
@@ -361,8 +369,8 @@ REUSED_PEERS = {
 
 def media_pair_matches(signed, pair):
     if pair == FANGGE_VENDOR_INSTALL_CHECK_PAIR:
-        return signed in (HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED)
-    if signed == HOST_CANCEL_SIGNED:
+        return signed in (HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED)
+    if signed in (HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED):
         return False
     if signed in LEAD_SIGNATURES:
         return pair == FANGGE_VENDOR_MEDIA_B2_MAP_PAIR
@@ -606,6 +614,22 @@ def check_history_predecessor(root, proof):
     check_rx_base_retirement(folder)
 
 
+def check_group_install_predecessor():
+    """Require the sealed fault exit and its independent 39-object read."""
+    from media_evidence import review
+    prior = ARTIFACTS/HOST_CANCEL_TRIAL
+    folder = ARTIFACTS/'hi3372-group-install-preflight-20261213/current'
+    g = json.loads((prior/'observed-3372/result.json').read_bytes())
+    report = review(prior)
+    _handoff_witnesses(folder, prior/'flash3372', g, HOST_CANCEL_LAYOUT, 39)
+    check_rx_base_retirement(folder)
+    if (report['normal_release'] or not all(report['terminal_loss'][k] for k in
+            ('a4_reconciled', 'fault_remove', 'quarantine')) or
+            report['ws63_pools'] != dict(parent=1, tx_used=0, rx_used=0, credits=2, native_rx=0,
+                                         txpd=0, buffers=0, queued=0, inflight=0, completed=0, irq=0)):
+        raise ValueError('incomplete HOST_CANCEL quarantine or credit return')
+
+
 def check_refresh_deployment(trial, plan, identity, proof, deployment):
     # Capture and both offline readers must pin the same *new* 309 image,
     # and the original FangGe application. A copied first boot cannot prove this.
@@ -614,12 +638,15 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
         raise ValueError('unregistered follower update')
     _, peer, expected = REUSED_PEERS[pair]
     root = trial.resolve()
-    if plan.get('signed') == HOST_CANCEL_SIGNED:
-        check_install_pair(HOST_CANCEL_SIGNED, pair, plan)
-        if (root != ARTIFACTS/HOST_CANCEL_TRIAL or proof != root/'flash3372' or deployment != root or
+    if plan.get('signed') in (GROUP_INSTALL_SIGNED, HOST_CANCEL_SIGNED):
+        check_install_pair(plan['signed'], pair, plan)
+        if (root != ARTIFACTS/plan['ws63_trial'] or proof != root/'flash3372' or deployment != root or
                 identity.get('readback_sha256') != INSTALL_CHECK_READBACK or verified_announcer(root) != identity):
-            raise ValueError('need new HOST_CANCEL deployment and fresh 309 readback')
-        check_cancel_predecessor()
+            raise ValueError('need new G deployment and fresh 309 readback')
+        if plan['signed'] == GROUP_INSTALL_SIGNED:
+            check_group_install_predecessor()
+        else:
+            check_cancel_predecessor()
         return
     if plan.get('signed') in LEAD_SIGNATURES:
         check_install_pair(plan['signed'], pair, plan)
@@ -780,6 +807,11 @@ def live_map_release(window):
 
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
+    if signed == GROUP_INSTALL_SIGNED or plan.get('ws63_trial') == GROUP_INSTALL_TRIAL or 'group_install_version' in plan:
+        check_group_install_plan(plan)
+        if signed != GROUP_INSTALL_SIGNED or pair != FANGGE_VENDOR_INSTALL_CHECK_PAIR:
+            raise ValueError('wrong G install observation pair')
+        return
     if signed == HOST_CANCEL_SIGNED or plan.get('ws63_trial') == HOST_CANCEL_TRIAL or 'host_cancel_version' in plan:
         check_host_cancel_plan(plan)
         if signed != HOST_CANCEL_SIGNED or pair != FANGGE_VENDOR_INSTALL_CHECK_PAIR:
@@ -1173,6 +1205,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == GROUP_INSTALL_ELF:
+        return GROUP_INSTALL_RELEASE
     if identity == HOST_CANCEL_ELF:
         return HOST_CANCEL_RELEASE
     if identity == HOST_DISPATCH_ELF:
@@ -1229,7 +1263,8 @@ def service_install(proof, elf):
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
     if r.signed in HOST_TAIL_IMAGES:
-        previous_span = (HOST_FAULT_RELEASE.span if r.layout in (HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT, *LEAD_LAYOUTS)
+        previous_span = (HOST_CANCEL_RELEASE.span if r.layout == GROUP_INSTALL_LAYOUT else
+                         HOST_FAULT_RELEASE.span if r.layout in (HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT, *LEAD_LAYOUTS)
                          else HOST_CLOCK_RELEASE.span)
         extra = r.span - previous_span
         if extra != 4096:
@@ -1302,6 +1337,8 @@ def service_deployment(trial, proof, boot_check, signed=SERVICE_SIGNED):
     deployment = proof.parent
     if proof.name != 'flash3372' or deployment.parent != ARTIFACTS:
         raise ValueError('expected original service deployment flash3372 directory')
+    if signed == GROUP_INSTALL_SIGNED and (deployment != trial or trial.name != GROUP_INSTALL_TRIAL):
+        raise ValueError('G installation check requires a dedicated deployment')
     if signed == HOST_CANCEL_SIGNED and (deployment != trial or trial.name != HOST_CANCEL_TRIAL):
         raise ValueError('Host cancellation requires its own frozen deployment')
     if deployment != trial:
@@ -1459,21 +1496,25 @@ def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False,
                                    HOST_LEAD_LAYOUT: HOST_LEAD_SIGNED,
                                    HOST_DISPATCH_LAYOUT: HOST_DISPATCH_SIGNED,
                                    HOST_CANCEL_LAYOUT: HOST_CANCEL_SIGNED,
+                                   GROUP_INSTALL_LAYOUT: GROUP_INSTALL_SIGNED,
                                    HOST_START_LAYOUT: HOST_START_SIGNED}.get(layout, ''),
             'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))}
 
 
 def check_live_tcl(out):
     """Evaluate the actual boot policy with no OpenOCD, probe or port. Stop at init."""
-    if out.parent.name == HOST_CANCEL_TRIAL:
-        env = debug_environment(out, 'boot', HOST_CANCEL_LAYOUT)
-        if out.resolve() != ARTIFACTS/HOST_CANCEL_TRIAL/'observed-3372':
-            raise ValueError('unexpected Host cancellation observation directory')
-        return _check_boot_prefix(out, env, 'host-cancel-1', """proc init {} {
+    ordinary = {HOST_CANCEL_TRIAL: (HOST_CANCEL_LAYOUT,'host-cancel-1'),
+                GROUP_INSTALL_TRIAL: (GROUP_INSTALL_LAYOUT,'group-install-1')}
+    if out.parent.name in ordinary:
+        layout, tag = ordinary[out.parent.name]
+        env = debug_environment(out, 'boot', layout)
+        if out.resolve() != ARTIFACTS/out.parent.name/'observed-3372':
+            raise ValueError('unexpected G observation directory')
+        return _check_boot_prefix(out, env, tag, """proc init {} {
     if {$::live_map || $::sed_stage || $::env(PEER_STAGE) ne "boot"} {error "unexpected live stop"}
-    puts host-cancel-1
+    puts %s
     exit 42
-}""")
+}""" % tag)
     env = debug_environment(out, 'boot', live_map_release(out.parent.name).layout, live_map_boot=True)
     mode = env['PEER_LIVE_MAP']
     expected = ' '.join([mode, *(str(int(int(mode) >= n)) for n in (2, 3, 4))])
@@ -1904,7 +1945,9 @@ def records_for(layout):
         records.append(('media-credit-tail',lambda raw: media_snapshot(raw,172)))
     if layout in (HOST_HANDOFF_LAYOUT, *LEAD_LAYOUTS):
         records.append(('tx-handoff',lambda raw: media_snapshot(raw,240)))
-    if layout in (HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT):
+    if layout == GROUP_INSTALL_LAYOUT:
+        records.append(('install-check',lambda raw: media_snapshot(raw,256)))
+    if layout in (HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT, GROUP_INSTALL_LAYOUT):
         records.append(('tx-dispatch',lambda raw: media_snapshot(raw,216)))
     if layout in LEAD_LAYOUTS:
         records.append(('rx-lead',lambda raw: media_snapshot(raw,64)))
@@ -2191,7 +2234,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     try:
         with p2_port() as fd:
             armed = time.monotonic_ns()
-            if trial.name in (HOST_CANCEL_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
+            if trial.name in (GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
                 gate = check_live_tcl(out)
                 if trial.name == TX_WIRE_TRIAL:
                     require_armed(trial)
