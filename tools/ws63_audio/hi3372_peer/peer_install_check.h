@@ -7,6 +7,11 @@
 #error "Requires the authenticated RX_LEAD task"
 #endif
 
+#if defined(HI3372_MEMBER_AUTH) && (HI3372_MEMBER_AUTH != 1 || HI3372_MEMBER_QUEUE != 1 || \
+    HI3372_PEER_CONTROL != 1 || defined(HI3372_NATIVE_INCOMING_CONTROL))
+#error "Parent metadata requires the G member queue profile"
+#endif
+
 #if defined(HI3372_MEMBER_QUEUE) && (HI3372_MEMBER_QUEUE != 1 || \
     HI3372_MEMBER_HISTORY != 1 || HI3372_MEMBER_CLOCK != 1 || \
     HI3372_CHECK_GROUP_INSTALL != 1 || HI3372_NATIVE_MEDIA != 1 || HI3372_RX_LEAD != 1)
@@ -108,11 +113,26 @@ static void member_read(uint32_t m,member_counters *c)
 }
 #endif
 
+#ifdef HI3372_MEMBER_AUTH
+/* A fourth bit distinguishes "not observed" from two genuine zeroes.
+ * One accepted SDU: a larger value is evidence against this narrow model.
+ * These two counters are independent reads, never an atomic TXPD witness. */
+static unsigned first_queue_level(uint32_t m)
+{
+    unsigned heads=BMIC_U16(m+178),depth=BMIC_U8(m+369);
+    return (heads>1 || depth>1)?4u:(8u|(heads<<1)|depth);
+}
+static void first_queue_record(unsigned first,unsigned last);
+#endif
 static unsigned install_snapshot(install_point *p)
 {
     uint32_t m=BMIC_U32(0xfe74),g=BMIC_U32(0x10314);
     if(!install_owner(m,g))return 1;
     p->before=BMIC_U32(m+92);
+#ifdef HI3372_MEMBER_AUTH
+    bool first_sdu=p==&install_check.samples[2] && p->accepted==1;
+    unsigned head=first_sdu?first_queue_level(m):0;
+#endif
 #ifdef HI3372_MEMBER_CLOCK
     member_sample *sample=&member_samples[p-install_check.samples];
     sample->event=p->before;
@@ -144,6 +164,9 @@ static unsigned install_snapshot(install_point *p)
 #ifdef HI3372_MEMBER_CLOCK
     if(!install_owner(m,g))return 4;
     member_read(m,&sample->last);
+#endif
+#ifdef HI3372_MEMBER_AUTH
+    if(first_sdu)first_queue_record(head,first_queue_level(m));
 #endif
     p->after=BMIC_U32(m+92);
     if(!install_owner(m,g))return 4;
@@ -225,6 +248,14 @@ static __attribute__((noinline)) void queue_fields(uint32_t m,uint32_t g,uint32_
     r->stage=3;
 }
 #endif
+#ifdef HI3372_MEMBER_AUTH
+/* Only the fixed conn=1 profile is eligible. The CM owner writes the
+ * generation and three indication fields. AS alone writes first_queue. */
+typedef struct {
+    uint32_t generation;
+    uint8_t crypto_algo,integr_chk_ind,state,first_queue;
+} member_auth;
+#endif
 static struct {
     uint32_t generation,used;
     history_point points[HISTORY_POINTS];
@@ -232,11 +263,34 @@ static struct {
     uint32_t queue_tag,queue_generation;
     queue_read queue[QUEUE_POINTS][2];
 #endif
+#ifdef HI3372_MEMBER_AUTH
+    member_auth auth;
+#endif
 } history __asm__("hi3372_member_history") __attribute__((used));
 #ifdef HI3372_MEMBER_QUEUE
 _Static_assert(sizeof(history_point)==168 && sizeof(queue_read)==24 &&
-               __builtin_offsetof(__typeof__(history),queue_tag)==7400 && sizeof(history)==7792,
-               "member queue ABI");
+               __builtin_offsetof(__typeof__(history),queue_tag)==7400 &&
+               __builtin_offsetof(__typeof__(history),queue)+sizeof(history.queue)==7792,"member queue ABI");
+#ifdef HI3372_MEMBER_AUTH
+_Static_assert(__builtin_offsetof(__typeof__(history),auth)==7792 && sizeof(history)==7800,"member auth ABI");
+/* One attempt per boot. 0 absent, 0x11 v1 observed, 0x12 v1 ambiguous.
+ * Duplicate, stale or invalid notification poisons only this diagnostic. */
+void hi3372_member_auth_locked(uint32_t gen,uint16_t conn,uint8_t algo,uint8_t mode)
+{
+    member_auth *a=&history.auth;
+    bool valid=!a->state && algo && gen && conn==1;
+    a->generation=valid?gen:0;
+    a->crypto_algo=valid?algo:0;
+    a->integr_chk_ind=valid?mode:0;
+    a->state=valid?0x11:0x12;
+}
+static void first_queue_record(unsigned first,unsigned last)
+{
+    history.auth.first_queue=(uint8_t)(first|(last<<4));
+}
+#else
+_Static_assert(sizeof(history)==7792,"member queue extent");
+#endif
 #else
 _Static_assert(sizeof(history_point)==168 && sizeof(history)==7400,"member history ABI");
 #endif

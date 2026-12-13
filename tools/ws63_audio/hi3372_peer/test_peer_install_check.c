@@ -282,6 +282,30 @@ int main(void)
     test_history();
 #ifdef HI3372_MEMBER_QUEUE
     test_queue();
+#ifdef HI3372_MEMBER_AUTH
+    reset(0);
+    sample_install(9,1,0);
+    sample_install(9,1,1);
+    assert(!history.auth.first_queue);
+    stats.accepted=1;
+    sample_install(9,1,2);
+    assert(history.auth.first_queue==0x99);
+    assert(!history.auth.state && !history.auth.generation);
+    stats.accepted=32;
+    sample_install(9,1,3);
+    assert(history.auth.first_queue==0x99);
+    fault=13;
+    head_reads=0;
+    assert(first_queue_level(MEMBER)==11);
+    assert(first_queue_level(MEMBER)==4); /* Never truncate a second head to zero. */
+    reset(0);
+    sample_install(9,1,0);
+    sample_install(9,1,1);
+    stats.accepted=1;
+    proof.slot=1;
+    sample_install(9,1,2);
+    assert(!history.auth.first_queue && install_check.samples[2].reason==6);
+#endif
 #endif
 #endif
     puts("Local installation guard and bounded relation fixture passed");

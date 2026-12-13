@@ -2711,3 +2711,36 @@ auth_choice.retired_queue 是 Python 3 文件核验器。仅用于 MEMBER_QUEUE 
     python3 -B -m unittest test_auth_choice
     v=artifacts/ws63-audio/hi3372-309-retired-review-20261214
     python3 -B "$v/replay.py" | cmp - "$v/choice.json"
+
+### 方格 G 的公开认证选择和首次受理队列
+
+在上述 MEMBER_QUEUE 的构建命令中加 --member-auth，仅用于方格 G。
+构建在临时 SDK 副本中完成，不刷写设备。新增 8 B 位于同一份
+member-history 的 [7792,7800)。原 7792 B 和 144 B 服务记录保持原义。
+尾部是小端 I4B，依次为代次、公开算法、完整性枚举、认证记录状态、队列观察。
+固定连接 1，须以同代 services 实际身份和组、成员证据复核。0x11 为单次
+有效认证，0 为未见，0x12 包含重复、外来、失败或非法通知，诊断保持未知。
+只读回调中 +16、+18 两个公开字节。没有增加回调或协议请求。
+
+最后一字节只由 AS 任务写入。第一个被受理的 SDU 已返回后，在原有
+install_check 第 2 号点读取两次，低半字节在前，高半字节在后。
+每个半字节 0 表示无记录，4 表示头计数或深度超过 1，8～11 表示
+8 + 2 × 非空头累计数 + 队深。只在同一成员、完整有效的双读区间解释。
+两次相等仍非原子。禁止从此推导 TXPD 选择、发射或对端交付。
+
+在仓库根运行以下主机 C 夹具。依赖 Clang、ASan 和同版 SDK 公开头，只读源码。
+
+    p=tools/ws63_audio/hi3372_peer
+    h=../hi3372/headset/include
+    s=src/application/ws63/ws63_audio
+    dir=$(mktemp -d)
+    for test in test_member_auth test_peer_install_check; do
+        clang -std=gnu11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined \
+          -ffunction-sections -fdata-sections -Wl,--gc-sections -I"$p" -I"$s/core" -I"$s/include" \
+          -I"$h" -I"$h/osal" -I"$h/middleware/services/bts/sle" \
+          -I../hi3372/microphone/include/middleware/services/bts/sle \
+          -I"$h/../middleware/chips/socmn2/include/shared" -I"$h/../drivers/chips/socmn2/include/shared" \
+          -DHI3372_PEER_CONTROL=1 -DHI3372_CHECK_GROUP_INSTALL=1 -DHI3372_MEMBER_CLOCK=1 \
+          -DHI3372_MEMBER_HISTORY=1 -DHI3372_MEMBER_QUEUE=1 -DHI3372_MEMBER_AUTH=1 \
+          "$p/$test.c" -o "$dir/$test" && "$dir/$test" || exit 1
+    done

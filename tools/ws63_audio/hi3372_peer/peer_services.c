@@ -115,15 +115,42 @@ static void paired(uint16_t conn, const sle_addr_t *peer, errcode_t status)
     osal_irq_restore(irq);
 }
 
+#ifdef HI3372_MEMBER_AUTH
+#if HI3372_MEMBER_AUTH != 1 || HI3372_MEMBER_QUEUE != 1 || \
+    HI3372_PEER_CONTROL != 1 || defined(HI3372_NATIVE_INCOMING_CONTROL)
+#error "Parent metadata requires the G member queue profile"
+#endif
+_Static_assert(offsetof(sle_auth_info_evt_t,crypto_algo)==16 && offsetof(sle_auth_info_evt_t,integr_chk_ind)==18 &&
+               sizeof(((sle_auth_info_evt_t *)0)->crypto_algo)==1 && sizeof(((sle_auth_info_evt_t *)0)->integr_chk_ind)==1,
+               "pinned CM metadata fields");
+extern void hi3372_member_auth_locked(uint32_t,uint16_t,uint8_t,uint8_t);
+#endif
+
 static void authenticated(uint16_t conn, const sle_addr_t *peer, errcode_t status, const sle_auth_info_evt_t *info)
 {
     unsigned irq = osal_irq_lock();
+#ifdef HI3372_MEMBER_AUTH
+    uint8_t algo=0,mode=0;
+#endif
     if (peer_owned(conn, peer) && data.phase >= LINK && data.phase <= PAIR) {
         ++data.authenticated;
         data.auth_status = status;
         data.auth_info_present = (info != NULL);
         if (status || !info) data.phase = FAILED;
+#ifdef HI3372_MEMBER_AUTH
+        else if (data.authenticated==1 && data.generation && conn==1) {
+            /* Only these two public byte loads. Never copy the callback object. */
+            const volatile sle_auth_info_evt_t *fields=info;
+            algo=fields->crypto_algo;
+            mode=fields->integr_chk_ind;
+            if (algo<SLE_CRYTO_ALGO_AC1 || algo>SLE_CRYTO_ALGO_EA2 ||
+                mode>SLE_ENCRYPTION_DISABLE_INTEGRITY_CHK_DISABLE) algo=0;
+        }
+#endif
     } else ++data.stale;
+#ifdef HI3372_MEMBER_AUTH
+    hi3372_member_auth_locked(data.generation,conn,algo,mode);
+#endif
     osal_irq_restore(irq);
 }
 
