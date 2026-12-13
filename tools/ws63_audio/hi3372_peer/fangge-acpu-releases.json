@@ -327,6 +327,16 @@
     "signed_sha256": "75a094b20e90df48d1933c166d14ba192cb5aaccb4962943eff7264508e4c9a3",
     "installed_window_sha256": "b2730bf47636878380b5696c2eccd8399d8b1a5d717be7c1715e1656739c9278"
   },
+  "stock-native-media-group-install-309": {
+    "predecessor": "stock-native-media-host-cancel-309",
+    "predecessor_window_sha256": "b2730bf47636878380b5696c2eccd8399d8b1a5d717be7c1715e1656739c9278",
+    "extra_sector": true,
+    "extension_sha256": "f47a8ec3e9aff2318d896942282ad4fe37d6391c82914f54a5da8a37de1300c6",
+    "restore_window_sha256": "6071822c0200d717a2f5f64adcc0d62b9beffbd189f9b7a88cce3319b9491694",
+    "signed_bytes": 1205392,
+    "signed_sha256": "c74fb3a7fc508464521943919fb40d9a5f22709018e9ef093798882dff853658",
+    "installed_window_sha256": "a8ac941302d028a78eda75cee80a24e8f1c37c3d5e34ac7491e95162952156f3"
+  },
   "stock-local-update-309": {
     "predecessor": "native-incoming-label-response-309",
     "predecessor_window_sha256": "198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0",

@@ -11,7 +11,8 @@ from pathlib import Path
 
 from flash_span import SECTOR, START, check_readback, images, sha
 from loader_upload import (APPLICATION_WINDOWS, CAP_SPAN, CONFIG_SPAN, CONTROLLER_SPAN, HOST_PATH_SPAN,
-                           HOST_START_SPAN, HOST_TAIL_SPAN, MEDIA_SPAN, MEMBER_TRACE_SPAN, SOURCE_SPAN, SPAN)
+                           GROUP_INSTALL_SPAN, HOST_START_SPAN, HOST_TAIL_SPAN, MEDIA_SPAN,
+                           MEMBER_TRACE_SPAN, SOURCE_SPAN, SPAN)
 
 XIP = 0x70000000
 LOADER = "17bdfb240dc2e5b8ff5dbaa0c98b60adb1355c2ca467c6dfe03608a1775c8d03"
@@ -56,10 +57,12 @@ HOST_HANDOFF_RELEASE = "stock-native-media-handoff-309"
 HOST_LEAD_RELEASE = "stock-native-media-rx-lead-309"
 HOST_CANCEL_RELEASE = "stock-native-media-host-cancel-309"
 HOST_DISPATCH_RELEASE = "stock-native-media-tx-dispatch-309"
-MEDIA_EXPANSIONS = {HOST_TAIL_SPAN: HOST_TAIL_RELEASE, HOST_START_SPAN: HOST_START_RELEASE}
+GROUP_INSTALL_RELEASE = "stock-native-media-group-install-309"
+MEDIA_EXPANSIONS = {HOST_TAIL_SPAN: HOST_TAIL_RELEASE, HOST_START_SPAN: HOST_START_RELEASE,
+                    GROUP_INSTALL_SPAN: GROUP_INSTALL_RELEASE}
 PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN,
                   MEMBER_TRACE_SPAN: CONTROLLER_SPAN, HOST_PATH_SPAN: MEMBER_TRACE_SPAN, MEDIA_SPAN: HOST_PATH_SPAN,
-                  HOST_TAIL_SPAN: MEDIA_SPAN, HOST_START_SPAN: HOST_TAIL_SPAN}
+                  HOST_TAIL_SPAN: MEDIA_SPAN, HOST_START_SPAN: HOST_TAIL_SPAN, GROUP_INSTALL_SPAN: HOST_START_SPAN}
 # Only these installations export the additional sectors independently in
 # the same P2 session before reading and comparing the entire preimage.
 LIVE_EXTENSION_WINDOWS = (HOST_PATH_SPAN, MEDIA_SPAN, *MEDIA_EXPANSIONS)
@@ -67,7 +70,8 @@ RESTORE_RELEASES = {SPAN: "native-connect-309-r1", CAP_SPAN: "native-discover-30
                     CONFIG_SPAN: "native-caps-309-r1", SOURCE_SPAN: "native-configure-source-309-r2",
                     CONTROLLER_SPAN: "native-iso-group-309-r2", MEMBER_TRACE_SPAN: "native-open-309-r1",
                     HOST_PATH_SPAN: "stock-peer-gfsk-2m-from-local-update", MEDIA_SPAN: "stock-host-path-guard-309",
-                    HOST_TAIL_SPAN: HOST_TAIL_PARENT, HOST_START_SPAN: HOST_FAULT_RELEASE}
+                    HOST_TAIL_SPAN: HOST_TAIL_PARENT, HOST_START_SPAN: HOST_FAULT_RELEASE,
+                    GROUP_INSTALL_SPAN: HOST_CANCEL_RELEASE}
 RELEASES = Path(__file__).with_name("fangge-acpu-releases.json")
 PINNED_MEDIA_SUCCESSORS = {"stock-native-media-icb-309": "stock-native-media-down-309",
                            "stock-native-media-down-309": "stock-native-media-flow-309",
@@ -222,7 +226,7 @@ def release_spans(backup, candidate, predecessor, from_discover=False, from_caps
 
 
 def check_expanded_window(original, installed_sha, candidate_sha, predecessor_sha, tail):
-    """CLOCK → TAIL and FAULT → START each inherit one additional stock sector."""
+    """Each pinned expansion inherits exactly one additional stock sector."""
     window = len(original)
     required(window in MEDIA_EXPANSIONS, "unknown expanded media window")
     parent_window = PARENT_WINDOWS[window]
@@ -266,9 +270,9 @@ def prepare(sdk, out, original, installed, candidate, predecessor, predecessor_r
               extension_readback is None and not offline),
              "predecessor must match the same whole application window")
     required(expanded or (not offline and extension_readback is None), "extra evidence applies only to an expanded candidate")
-    if window == HOST_START_SPAN:
+    if window in (HOST_START_SPAN, GROUP_INSTALL_SPAN):
         required(predecessor_readback is not None and len(predecessor_readback) == parent_window,
-                 "294-sector releases require full predecessor readback even for offline preparation")
+                 "full predecessor readback required even for offline preparation")
     if expanded:
         if extension_readback is not None:
             required(predecessor_readback is not None and len(predecessor_readback) == parent_window,
@@ -447,7 +451,7 @@ def transmit(line, image, note, scratch=False, window=SPAN):
 def verify_package_manifest(result, original, action, packed, after, *, same_window_predecessor=None):
     window = len(original)
     observed = original
-    if result.get("restore_target") in (HOST_TAIL_PARENT, HOST_FAULT_RELEASE):
+    if result.get("restore_target") in (HOST_TAIL_PARENT, HOST_FAULT_RELEASE, HOST_CANCEL_RELEASE):
         required(window in MEDIA_EXPANSIONS and result["restore_target"] == RESTORE_RELEASES[window],
                  "expanded restore requires its full additional sector")
     if MEDIA_RESTORE_SPANS.get(result.get("restore_target")) in MEDIA_EXPANSIONS:

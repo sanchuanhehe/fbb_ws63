@@ -2251,3 +2251,12 @@ python3 -B -m unittest test_media_evidence.TerminalLoss
 不导出原始保护输入、不读取密钥、不变更寄存器。不由此判断有无 MIC 错误。
 `bash tools/ws63_audio/hi3372_peer/check_peer_control.sh /tmp/peer-check-unique`
 在新目录离线跑 Clang ASan/UBSan 合成 MMIO 与 Host 用例，不操作设备。
+
+GROUP_INSTALL 的 P2 包只允许从已读回的 HOST_CANCEL 进入。与上面的
+`loader_download.py` 命令相同，候选换成 checked/application_signed.bin，
+`--from-controller-group` 指向 HOST_CANCEL 的 shared/application_signed.bin，
+`--predecessor-readback` 为 HOST_CANCEL 的 flash3372/after.bin。
+`prepare` 只离线生成安装、回退和预期扇区文件。`apply` 会经签名下载器
+写方格 ACPU，先独立读 [0x153000,0x154000)，再读全 295 扇区，任一不符即停止。
+只允许这一个固定扩展，不改变早期窗口，不使用 FOTA。还原包包含上一轮
+完整 294 扇区和新增扇区原值，不能用上一版较短的 FWPKG 代替。

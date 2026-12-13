@@ -7172,3 +7172,22 @@ G 先收 400 ms，每侧名义 300 帧。正常 START 一轮，零重试，30 �
   +54/+56/+58/+60，无密钥读取、输入落栈或外部调用。dispatch-link.json
   复核原 A4 路径。合成字段、异步控制和路径 ASan/UBSan、459+75 项离线
   测试及 Tcl 回放通过。本提交无新板测，原故障和正式回调判据不变。
+
+### 2026-12-13　GROUP_INSTALL 离线安装与回退核对
+
+4f7dd8309 的 checked 签名比原窗口大 1168 B。原始 ACPU 备份长 1966080 B，
+SHA-256 aab3cb4e403647cfce854482d110534a2c6dfea3a47728d8bb31c66c60fa37a6。
+沿用原 P2 下载器，只扩一个应用扇区至 [0x2d000,0x154000)，共 1208320 B。
+原读回的最后 16 B 属于上版还原内容。候选尾部保留 2928 B。工具在写前需
+实读新增扇区和完整旧区，离线预期不能代替这两次读取。
+
+在 artifacts/ws63-audio/hi3372-group-install-preflight-20261213 下，
+derive.py 从备份和实装读回计算范围与哈希，package.sh 为 prepare 命令
+（复现需另选空输出），pair.py 分别解包比对安装与回退，使用
+PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer。
+pinned-tests.log 的 44 项离线通过，含额外扇区、短读、拒绝和回退。
+安装 FWPKG fc81dc40a47515bddc0f2b27d8f81226491b5c0bb7b44f7736c097d217bad214，
+全区预期 a8ac941302d028a78eda75cee80a24e8f1c37c3d5e34ac7491e95162952156f3。
+回退 FWPKG d27623ec1ecb06387ea6ac45ac4fa2d412f8389966ed20f03e74f51ace7cec8c，
+全区预期 6071822c0200d717a2f5f64adcc0d62b9beffbd189f9b7a88cce3319b9491694。
+本步未操作板子。

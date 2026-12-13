@@ -12,6 +12,7 @@ from loader_download import (
     START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, XIP, FOTA, SAMPLE, ERASED,
     HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN, HOST_TAIL_RELEASE, HOST_TAIL_PARENT, HOST_FAULT_RELEASE,
     HOST_START_RELEASE, HOST_HANDOFF_RELEASE, HOST_LEAD_RELEASE, HOST_DISPATCH_RELEASE, HOST_CANCEL_RELEASE, HOST_START_SPAN,
+    GROUP_INSTALL_RELEASE, GROUP_INSTALL_SPAN,
     LOADER, apply, d2_ready, download_command,
     prepare, release_spans, scratch_test, transmit, verify_package_manifest,
 )
@@ -288,6 +289,11 @@ class Downloads(unittest.TestCase):
         self.assertEqual((HOST_TAIL_SPAN, HOST_START_SPAN), (1200128, 1204224))
         self.check_pinned_expansion(HOST_FAULT_RELEASE, HOST_START_RELEASE, HOST_TAIL_SPAN, HOST_START_SPAN, 304, 2896)
 
+    def test_group_install_requires_host_cancel_tail_and_one_stock_sector(self):
+        self.assertEqual(GROUP_INSTALL_SPAN, 1208320)
+        self.check_pinned_expansion(HOST_CANCEL_RELEASE, GROUP_INSTALL_RELEASE,
+                                    HOST_START_SPAN, GROUP_INSTALL_SPAN, 16, 2928)
+
     def check_pinned_expansion(self, source, target, previous, window, prior_tail, tail):
         sha = lambda data: hashlib.sha256(data).hexdigest()
         parent = b'C' * (previous - prior_tail)
@@ -330,7 +336,7 @@ class Downloads(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     spans()
             fixture.read_text.return_value = json.dumps(profiles)
-            if target == HOST_START_RELEASE:
+            if target in (HOST_START_RELEASE, GROUP_INSTALL_RELEASE):
                 for bad in (None, parent, before, prior[:-1]+b'!'):
                     with self.assertRaises(ValueError):
                         prepare(None,None,before,after,candidate,parent,bad,offline=True)
