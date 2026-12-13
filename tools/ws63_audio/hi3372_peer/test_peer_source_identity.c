@@ -31,6 +31,17 @@ _Static_assert(sizeof(ap_read)==340,"AP read snapshot");
  * supply actual counter ticks independent of the reverting TCXO. */
 static uint64_t now_us,tcxo_us;
 static uint32_t tick_hz=1000000;
+#ifdef HI3372_MEMBER_CLOCK
+static share_record_msg_ctrl shared;
+static unsigned rate_reads;
+static bool rate_change;
+share_record_msg_ctrl *share_record_message_get_ctrl(void)
+{
+    assert(!locks && !interrupt);
+    if(++rate_reads==2 && rate_change)++shared.calibrated_32K_info.calibrated_freq;
+    return &shared;
+}
+#endif
 uint32_t clk_32k_calibration_get_freq(void) { assert(!locks && !interrupt);return tick_hz; }
 uint64_t uapi_systick_get_count(void) { assert(!locks && !interrupt);return now_us; }
 static bool down_on_post;
@@ -382,7 +393,7 @@ static void offer(uint16_t id,const uint8_t *body,uint16_t length)
     uuid_setu2(&request.uuid,0x1017);
     dispatch->method(SERVER,CONN,&request);
 }
-static void fresh_hz(uint32_t hz)
+static void prepare_publisher(void)
 {
     /* Isolate one-boot fixtures. Production has no request-slot reset API. */
     assert(!locks);
@@ -398,6 +409,56 @@ static void fresh_hz(uint32_t hz)
     hi3372_source_identity_up_locked(GEN,CONN);
     authorized_generation=GEN;
     tcxo_us=33848;
+}
+
+#ifdef HI3372_MEMBER_CLOCK
+static void prepare_clock(void)
+{
+    prepare_publisher();
+    memset(&member_rate,0,sizeof(member_rate));
+    shared.magic=SHARE_RECORD_MAGIC;
+    shared.calibrated_32K_info=(calibrated_32K_info_t){.is_finished=true,.calibrated_freq=33565};
+    rate_reads=0;rate_change=false;
+    tick_hz=32000;now_us=33565u*10;
+}
+
+static void test_media(void)
+{
+    hi3372_media_request item;
+    (void)stop_sink;(void)stop_pair;
+    for(unsigned error=1;error<=5;error++) {
+        prepare_clock();
+        if(error==1)shared.magic=0;
+        if(error==2)shared.calibrated_32K_info.is_finished=false;
+        if(error==3)rate_change=true;
+        if(error==4)shared.calibrated_32K_info.calibrated_freq=UINT32_MAX;
+        if(error==5)now_us=UINT64_MAX;
+        assert(!hi3372_control_media_arm(GEN,CONN,20) && member_rate.reason==error);
+        assert(!media.phase && !media_clock.hz && !member_rate.selected_hz && rate_reads==2);
+    }
+    prepare_clock();
+    assert(!hi3372_control_media_arm(GEN+1,CONN,20) && !member_rate.magic);
+    assert(hi3372_control_media_arm(GEN,CONN,20) && !member_rate.reason);
+    assert(media_clock.hz==33565 && member_rate.selected_hz==33565 && member_rate.local_hz==32000);
+    assert(media.armed_us==10000000 && member_rate.generation==GEN && member_rate.connection==CONN);
+    shared.calibrated_32K_info.calibrated_freq=33600;
+    assert(!hi3372_control_media_arm(GEN,CONN,20) && member_rate.after.hz==33565);
+    now_us+=13426; /* 400 ms at the published rate */
+    assert(hi3372_media_now_us()==10400000);
+    offer(1,start_sink,sizeof(start_sink));now_us+=671;
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    assert(hi3372_control_media_finish(&item,true) && sent==1 && !last[3]);
+    now_us+=100695-671;
+    assert(hi3372_media_now_us()==13400000 && media_clock.hz==33565);
+    prepare_clock();
+    assert(hi3372_control_media_arm(GEN,CONN,20));
+    offer(1,start_sink,sizeof(start_sink));now_us+=672;
+    assert(!hi3372_control_media_take(GEN,CONN,&item) && media.expired==1);
+}
+#else
+static void fresh_hz(uint32_t hz)
+{
+    prepare_publisher();
     tick_hz=0;
     now_us=1;
     assert(!hi3372_control_media_arm(GEN,CONN,20));
@@ -600,6 +661,7 @@ static void test_media(void)
     assert(!hi3372_control_media_fault_closed_locked(GEN,CONN));
     osal_irq_restore(key);
 }
+#endif
 #endif
 #endif
 

@@ -69,11 +69,50 @@ static uint32_t install_sync(const volatile uint16_t *s)
     return low|((uint32_t)s[4]<<16);
 }
 
+#ifdef HI3372_MEMBER_CLOCK
+#include "peer_media_rate.h"
+/* One observation per existing task bracket. Keep both reads, including
+ * disagreements. None of these counters is an input to the media owner. */
+typedef struct {
+    uint32_t scheduled,window;
+    uint16_t rx[5],events[5],last_nonzero;
+    uint8_t route,insert_failed;
+} member_counters;
+typedef struct {
+    uint32_t event;
+    hi3372_rate_read publication;
+    member_counters first,last;
+} member_sample;
+static member_sample member_samples[CHECK_POINTS] __asm__("hi3372_member_samples") __attribute__((used));
+_Static_assert(sizeof(member_counters)==32 && sizeof(member_samples)==320,"member samples ABI");
+static void member_read(uint32_t m,member_counters *c)
+{
+    c->scheduled=BMIC_U32(m+124);
+    c->window=BMIC_U32(m+148);
+    for(unsigned i=0;i<4;i+=2) {
+        uint32_t rx=BMIC_U32(m+152+2*i),ev=BMIC_U32(m+196+2*i);
+        c->rx[i]=(uint16_t)rx;c->rx[i+1]=(uint16_t)(rx>>16);
+        c->events[i]=(uint16_t)ev;c->events[i+1]=(uint16_t)(ev>>16);
+    }
+    c->rx[4]=BMIC_U16(m+160);
+    c->events[4]=BMIC_U16(m+204);
+    c->route=BMIC_U8(m+422);
+    c->insert_failed=BMIC_U8(m+426);
+    c->last_nonzero=BMIC_U16(m+428);
+}
+#endif
+
 static unsigned install_snapshot(install_point *p)
 {
     uint32_t m=BMIC_U32(0xfe74),g=BMIC_U32(0x10314);
     if(!install_owner(m,g))return 1;
     p->before=BMIC_U32(m+92);
+#ifdef HI3372_MEMBER_CLOCK
+    member_sample *sample=&member_samples[p-install_check.samples];
+    sample->event=p->before;
+    member_read(m,&sample->first);
+    sample->publication=published_rate();
+#endif
     p->header=BMIC_U8(0x10c01);
     p->parent_ctrl=PARENT_SED[2];
     p->child_ctrl=CHILD_SED[2];
@@ -96,6 +135,10 @@ static unsigned install_snapshot(install_point *p)
     if(p->parent_sync!=install_sync(PARENT_SED) || p->child_sync!=install_sync(CHILD_SED) ||
        p->parent_ctrl!=PARENT_SED[2] || p->child_ctrl!=CHILD_SED[2] ||
        p->header!=BMIC_U8(0x10c01))return 3;
+#ifdef HI3372_MEMBER_CLOCK
+    if(!install_owner(m,g))return 4;
+    member_read(m,&sample->last);
+#endif
     p->after=BMIC_U32(m+92);
     if(!install_owner(m,g))return 4;
     if(p->before!=p->after || relation==CHECK_UNREADABLE)return 5;

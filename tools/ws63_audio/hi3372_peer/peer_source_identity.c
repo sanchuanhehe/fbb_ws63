@@ -12,6 +12,9 @@
 /* SDK socmn2/include/shared/clock_calibration.h, also used for tickless PM.
  * The platform header itself pulls in target-only HAL definitions. */
 extern uint32_t clk_32k_calibration_get_freq(void);
+#ifdef HI3372_MEMBER_CLOCK
+#include "peer_media_rate.h"
+#endif
 #endif
 #endif
 
@@ -321,13 +324,38 @@ static struct {
 } media_clock __asm__("hi3372_media_clock") __attribute__((used));
 _Static_assert(sizeof(media_clock)==40,"local clock evidence ABI");
 
-static uint64_t systick_us(uint32_t hz)
+static uint64_t tick_time(uint64_t count,uint32_t hz)
 {
-    if(!hz)return 0;
-    uint64_t count=uapi_systick_get_count();
-    if(count>UINT64_MAX/1000000u)return 0;
+    if(!hz || count>UINT64_MAX/1000000u)return 0;
     return count*1000000u/hz;
 }
+
+static uint64_t systick_us(uint32_t hz)
+{
+    return hz?tick_time(uapi_systick_get_count(),hz):0;
+}
+
+#ifdef HI3372_MEMBER_CLOCK
+typedef struct {
+    uint32_t magic,version,size,generation,connection,local_hz,selected_hz,reason;
+    hi3372_rate_read before,after;
+    uint64_t tick,check;
+} member_rate_record;
+static member_rate_record member_rate __asm__("hi3372_member_rate") __attribute__((used));
+_Static_assert(sizeof(member_rate_record)==72,"member rate receipt");
+
+static uint32_t check_rate(const member_rate_record *r)
+{
+    if(r->before.magic!=SHARE_RECORD_MAGIC || r->after.magic!=SHARE_RECORD_MAGIC)return 1;
+    if(r->before.finished!=1 || r->after.finished!=1)return 2;
+    if(!r->before.hz || r->before.hz!=r->after.hz)return 3;
+    /* One board, one frozen diagnostic. Necessary intersection of the three
+     * previous event brackets, not a general oscillator spec or calibration. */
+    if(r->before.hz<33185 || r->before.hz>34161)return 4;
+    if(!r->tick || r->check<r->tick || !tick_time(r->check,r->before.hz))return 5;
+    return 0;
+}
+#endif
 
 uint64_t hi3372_media_now_us(void)
 {
@@ -382,12 +410,35 @@ static bool media_intercept_locked(uint16_t conn,const native_control_request *r
 bool hi3372_control_media_arm(uint32_t generation,uint16_t conn,uint32_t timeout_ms)
 {
     if (osal_in_interrupt() || !timeout_ms)return false;
+#ifdef HI3372_MEMBER_CLOCK
+    member_rate_record rate={.magic=0x314b434d,.version=1,.size=sizeof(rate),
+                             .generation=generation,.connection=conn};
+    rate.local_hz=clk_32k_calibration_get_freq();
+    rate.before=published_rate();
+    rate.tick=uapi_systick_get_count();
+    uint64_t tcxo=uapi_tcxo_get_us();
+    rate.check=uapi_systick_get_count();
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    rate.after=published_rate();
+    rate.reason=check_rate(&rate);
+    uint32_t hz=rate.reason?0:rate.before.hz;
+    uint64_t now=tick_time(rate.tick,hz);
+    unsigned key=osal_irq_lock();
+    bool owner=!member_rate.magic && media.phase==MEDIA_OFF && !control.busy &&
+        generation==state.generation && control_bound_locked(control.server,conn);
+    if(owner) {
+        rate.selected_hz=hz;
+        member_rate=rate;
+    }
+    bool ok=owner && now;
+#else
     uint32_t hz=clk_32k_calibration_get_freq();
     uint64_t now=systick_us(hz);
     uint64_t tcxo=uapi_tcxo_get_us();
     unsigned key=osal_irq_lock();
     bool ok=now && media.phase==MEDIA_OFF && !control.busy && generation==state.generation &&
         control_bound_locked(control.server,conn);
+#endif
     if (ok) {
         media_clock.generation=generation;
         media_clock.hz=hz;

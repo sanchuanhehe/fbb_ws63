@@ -2406,3 +2406,30 @@ python3 -B tools/ws63_audio/hi3372_peer/observe_3372.py \
 独立新目录保留 40 份原记录、两份代码身份、六个时钟字段文件、运行前后
 状态和结果。对共享记录两次读取不一致、标识错误或未完成均不判为已发布。
 该结果没有流中时间戳，也不证明本次启动已执行新校准。
+
+### 方格单成员媒体时钟对照
+
+`--member-clock` 只在现有 `--check-group-install` 诊断构建生效。复用原先的
+已鉴权父链、原厂单播、400 ms 先收及四次任务态成员检查。仅在该代媒体
+首次准备时，经 SDK 共享记录两次读到同值、已完成、标识正确且本地 tick
+有效，才锁定该 Hz。33185～34161 是该板前三轮事件观测推导的必要交集，
+用于拒绝本次对照之外的值。它不保证发布值来自本次校准，也不定义量产范围。
+流中读数只作观测，不再改动时基。失败不回退到 32000 Hz。
+
+在仓库根目录使用现有 clang、方格 SDK 及其工具链。测试目录、构建目录均须
+未占用。两条命令只做主机测试及隔离 SDK 构建，不会烧录、复位或启流。
+
+```sh
+h=tools/ws63_audio/hi3372_peer
+bash "$h/check_peer_control.sh" /tmp/peer-clock-check
+python3 "$h/build.py" ../hi3372/headset artifacts/ws63-audio/peer-clock-rebuild \
+  --native-label-control --target-309-address 026300000309 --stock-acb-offset \
+  --stock-acb-offset-phase-control --stock-peer-schedule-control --stock-peer-gfsk-2m \
+  --host-sdu --peer-control --native-media --rx-lead --tx-dispatch --retire-host-drop \
+  --check-group-install --member-clock -j8
+```
+
+构建输出 ELF、map、签名应用、输入清单和派发链接核对。新增
+`hi3372_member_rate`（72 B）及 `hi3372_member_samples`（4 × 80 B），
+分别保留准备时两次发布值、tick 及选择结果，和成员原始计数双读。
+成员窗口变化、身份或双读不一致时不得从相邻计数反推逐包命运。

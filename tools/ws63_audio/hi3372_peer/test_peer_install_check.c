@@ -10,6 +10,13 @@ static struct { uint32_t member,streaming,accepted; } stats;
 static struct { uint32_t set,slot,member; } proof;
 static uint16_t parent[38],child[38];
 static unsigned fault,reads,owners,event_reads,clock_us;
+#ifdef HI3372_MEMBER_CLOCK
+#include "peer_media_rate.h"
+static share_record_msg_ctrl clock_source={.magic=SHARE_RECORD_MAGIC,
+    .calibrated_32K_info={.calibrated_freq=33565,.is_finished=true}};
+share_record_msg_ctrl *share_record_message_get_ctrl(void) { return &clock_source; }
+static unsigned first_counter;
+#endif
 static uint32_t fixture(unsigned a)
 {
     switch(a) {
@@ -24,6 +31,19 @@ static uint32_t fixture(unsigned a)
         case GROUP: return 0x800;
         case GROUP+108: ++owners;return fault==4 && owners==2?0:MEMBER;
         case MEMBER+92: return fault==5?++event_reads:23;
+#ifdef HI3372_MEMBER_CLOCK
+        case MEMBER+124: return 48000+23*80;
+        case MEMBER+148: return 48014;
+        case MEMBER+152: return (3u<<16) | (fault==8?++first_counter:7);
+        case MEMBER+156: return 0x40002;
+        case MEMBER+160: return 16;
+        case MEMBER+196: return 0x160017;
+        case MEMBER+200: return 0;
+        case MEMBER+204: return 1;
+        case MEMBER+422: return 0;
+        case MEMBER+426: return 0;
+        case MEMBER+428: return 320;
+#endif
         case 0x10c01: return 0;
         default: assert(!"unexpected bmic access");return 0;
     }
@@ -71,6 +91,20 @@ int main(void)
     reset(0);
     sample_install(9,1,0);
     assert(install_check.samples[0].relation==CHECK_PARENT);
+#ifdef HI3372_MEMBER_CLOCK
+    const member_sample *s=&member_samples[0];
+    assert(s->event==23 && s->publication.hz==33565 && s->publication.finished==1);
+    assert(s->first.scheduled==49840 && s->first.window==48014 && s->first.last_nonzero==320);
+    assert(!memcmp(&s->first,&s->last,sizeof(s->last)));
+    assert(!memcmp(s->first.rx,(uint16_t[]){7,3,2,4,16},10));
+    assert(!memcmp(s->first.events,(uint16_t[]){23,22,0,0,1},10));
+    reset(8);
+    sample_install(9,1,0);
+    assert(install_check.attempts==1 && install_check.samples[0].valid);
+    assert(s->first.rx[0]==1 && s->last.rx[0]==2 && first_counter==2);
+    reset(0);
+    sample_install(9,1,0);
+#endif
     assert(install_check.samples[0].tx[0]==23 && !install_check.samples[0].tx[2] &&
            !install_check.samples[0].rx[2]);
     child[27]^=parent[3]^child[3];

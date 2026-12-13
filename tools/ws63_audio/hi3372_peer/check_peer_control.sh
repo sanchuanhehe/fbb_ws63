@@ -10,9 +10,13 @@ m=../hi3372/microphone/include/middleware/services/bts/sle
 w=src/application/ws63/ws63_audio
 flags=(-std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined
     -I"$h" -I"$h/osal" -I"$h/middleware/services/bts/sle" -I"$m" -I"$w/core" -I"$w/include")
+clock_flags=(-DHI3372_MEMBER_CLOCK -I"$h/../middleware/chips/socmn2/include/shared"
+    -I"$h/../drivers/chips/socmn2/include/shared")
 export ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}
 "${CC:-clang}" "${flags[@]}" "$p/test_peer_install_check.c" -o "$out/install-check"
 "$out/install-check"
+"${CC:-clang}" "${flags[@]}" "${clock_flags[@]}" "$p/test_peer_install_check.c" -o "$out/member-check"
+"$out/member-check"
 "${CC:-clang}" "${flags[@]}" "$p/test_peer_source_identity.c" -o "$out/source"
 "$out/source"
 flags+=(-DHI3372_PEER_CONTROL "$w/core/audio_service_wire.c" "$w/core/audio_pcm.c"
@@ -21,6 +25,8 @@ flags+=(-DHI3372_PEER_CONTROL "$w/core/audio_service_wire.c" "$w/core/audio_pcm.
 "$out/control"
 "${CC:-clang}" "${flags[@]}" -DHI3372_NATIVE_MEDIA "$p/test_peer_source_identity.c" -o "$out/control-media"
 "$out/control-media"
+"${CC:-clang}" "${flags[@]}" "${clock_flags[@]}" -DHI3372_NATIVE_MEDIA "$p/test_peer_source_identity.c" -o "$out/control-clock"
+"$out/control-clock"
 "${CC:-clang}" "${flags[@]}" -DHI3372_DISCOVER_SERVICES "$p/test_peer_services.c" \
     "$p/peer_connect.c" "$w/core/audio_device_info.c" -o "$out/services"
 for scenario in {a..n}; do
