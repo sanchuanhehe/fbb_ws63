@@ -30,7 +30,7 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          LINK_CHECK_TRIAL, LINK_CHECK_READBACK, check_link_plan,
                          IV_LAST_TRIAL, IV_LAST_READBACK, IV_LAST_ELF, check_iv_last_plan, LINK_WINDOWS,
                          MEMBER_CLOCK_TRIAL, MEMBER_CLOCK_SIGNED, MEMBER_CLOCK_ELF, MEMBER_CLOCK_AFTER,
-                         check_member_clock_plan,
+                         check_member_clock_plan, TX_RETIRE_TRIAL, TX_RETIRE_READBACK, check_tx_retire_plan,
                          RX_HISTORY_TRIAL, check_rx_history_plan, HISTORY_WINDOWS, INSTALL_CHECK_TRIAL,
                          INSTALL_CHECK_ELF, INSTALL_CHECK_READBACK, INSTALL_CHECK_REVISION,
                          RX_CLASS_HANDOFF, RX_CLASS_IDLE, check_installation_plan,
@@ -46,7 +46,8 @@ from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_P
                         FANGGE_VENDOR_MEDIA_QUERY_START_PAIR, FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR,
                         FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR,
                         FANGGE_VENDOR_MEDIA_TX_PD_PAIR, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR,
-                        FANGGE_VENDOR_INSTALL_CHECK_PAIR, FANGGE_VENDOR_LINK_CHECK_PAIR, FANGGE_VENDOR_IV_LAST_PAIR)
+                        FANGGE_VENDOR_INSTALL_CHECK_PAIR, FANGGE_VENDOR_LINK_CHECK_PAIR, FANGGE_VENDOR_IV_LAST_PAIR,
+                        FANGGE_VENDOR_TX_RETIRE_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -362,6 +363,7 @@ CHILD_MAP_REVISION = '8eebb1255476cf2033e836bd0c34ffaee9d9e6ef'
 RX_STAMP_ELF = '8094785bf935e17fd52db78360b2ca9d7ad797cc4ea7f60fda79509bdca32c4e'
 RX_STAMP_REVISION = 'ca23ee38b61d3e9e4e6de9cbfcbbcd5d211f6b5e'
 REUSED_PEERS = {
+    FANGGE_VENDOR_TX_RETIRE_PAIR: (MEMBER_CLOCK_SIGNED, MEMBER_CLOCK_TRIAL, TX_RETIRE_READBACK),
     FANGGE_VENDOR_IV_LAST_PAIR: (GROUP_INSTALL_SIGNED, GROUP_INSTALL_TRIAL, IV_LAST_READBACK),
     FANGGE_VENDOR_LINK_CHECK_PAIR: (GROUP_INSTALL_SIGNED, GROUP_INSTALL_TRIAL, LINK_CHECK_READBACK),
     FANGGE_VENDOR_MEDIA_TX_PD_PAIR: (HOST_HANDOFF_SIGNED, HANDOFF_TRIAL, TX_PD_READBACK),
@@ -379,6 +381,8 @@ REUSED_PEERS = {
 
 
 def media_pair_matches(signed, pair):
+    if pair == FANGGE_VENDOR_TX_RETIRE_PAIR:
+        return signed == MEMBER_CLOCK_SIGNED and TX_RETIRE_READBACK is not None
     if signed == MEMBER_CLOCK_SIGNED:
         return pair == FANGGE_VENDOR_IV_LAST_PAIR
     if pair in (FANGGE_VENDOR_LINK_CHECK_PAIR, FANGGE_VENDOR_IV_LAST_PAIR):
@@ -807,6 +811,21 @@ def check_member_clock_isolation(folder):
                 snapshot_log_sha256=hashlib.sha256(raw_log).hexdigest())
 
 
+def check_tx_retire_predecessor():
+    """Reuse only the sealed isolation witness. No second read or same-boot reuse."""
+    folder = MEMBER_CLOCK_ISOLATION
+    if hashlib.sha256((folder/'SHA256SUMS').read_bytes()).hexdigest() != (
+            '05d8b2dadb1d0ab7ffd6e7865193201f4f5419888c327d2b39a687fdb90fc494'):
+        raise ValueError('unsealed MEMBER_CLOCK isolation')
+    subprocess.run(['sha256sum','--quiet','-c','SHA256SUMS'], cwd=folder, check=True)
+    state = check_member_clock_isolation(folder)
+    if (state != json.loads((folder/'isolation.json').read_bytes())
+            or state['snapshot_verified'] is not True or state['snapshot_objects'] != 42
+            or state['same_boot_reuse'] is not False or state['normal_release'] is not False):
+        raise ValueError('unexpected MEMBER_CLOCK isolation state')
+    return state
+
+
 def check_refresh_deployment(trial, plan, identity, proof, deployment):
     # Capture and both offline readers must pin the same *new* 309 image,
     # and the original FangGe application. A copied first boot cannot prove this.
@@ -815,6 +834,16 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
         raise ValueError('unregistered follower update')
     _, peer, expected = REUSED_PEERS[pair]
     root = trial.resolve()
+    if root.name == TX_RETIRE_TRIAL or pair == FANGGE_VENDOR_TX_RETIRE_PAIR:
+        check_install_pair(plan['signed'], pair, plan)
+        if (root != ARTIFACTS/TX_RETIRE_TRIAL or peer != MEMBER_CLOCK_TRIAL
+                or proof != ARTIFACTS/MEMBER_CLOCK_TRIAL/'flash3372' or deployment != root
+                or any((root/name).exists() or (root/name).is_symlink() for name in
+                       ('flash3372','first-boot','hi3372-boot-records','passive-transition','live-map-go'))
+                or identity.get('readback_sha256') != TX_RETIRE_READBACK or verified_announcer(root) != identity):
+            raise ValueError('need the original MEMBER_CLOCK and a fresh TX_RETIRE T deployment')
+        check_tx_retire_predecessor()
+        return
     if root.name == MEMBER_CLOCK_TRIAL or plan.get('signed') == MEMBER_CLOCK_SIGNED:
         check_install_pair(plan['signed'],pair,plan)
         if (root != ARTIFACTS/MEMBER_CLOCK_TRIAL or plan['signed'] != MEMBER_CLOCK_SIGNED
@@ -1003,6 +1032,12 @@ def live_map_release(window):
 
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
+    if (plan.get('ws63_trial') == TX_RETIRE_TRIAL or 'vendor_tx_retire_version' in plan
+            or pair == FANGGE_VENDOR_TX_RETIRE_PAIR):
+        check_tx_retire_plan(plan)
+        if signed != MEMBER_CLOCK_SIGNED or pair != FANGGE_VENDOR_TX_RETIRE_PAIR:
+            raise ValueError('wrong TX_RETIRE pair')
+        return
     if (signed == MEMBER_CLOCK_SIGNED or plan.get('ws63_trial') == MEMBER_CLOCK_TRIAL
             or 'member_clock_version' in plan):
         check_member_clock_plan(plan)
@@ -1553,7 +1588,12 @@ def service_deployment(trial, proof, boot_check, signed=SERVICE_SIGNED):
     deployment = proof.parent
     if proof.name != 'flash3372' or deployment.parent != ARTIFACTS:
         raise ValueError('expected original service deployment flash3372 directory')
-    if signed == MEMBER_CLOCK_SIGNED or trial.name == MEMBER_CLOCK_TRIAL:
+    if trial.name == TX_RETIRE_TRIAL:
+        if (trial != ARTIFACTS/TX_RETIRE_TRIAL or trial.resolve() != trial or boot_check
+                or signed != MEMBER_CLOCK_SIGNED or deployment != ARTIFACTS/MEMBER_CLOCK_TRIAL):
+            raise ValueError('TX_RETIRE requires the original MEMBER_CLOCK deployment')
+        check_tx_retire_plan(json.loads((trial/'plan.json').read_bytes()))
+    elif signed == MEMBER_CLOCK_SIGNED or trial.name == MEMBER_CLOCK_TRIAL:
         if (deployment != trial or trial.name != MEMBER_CLOCK_TRIAL or signed != MEMBER_CLOCK_SIGNED):
             raise ValueError('member clock requires its own G deployment')
         check_member_clock_plan(json.loads((trial/'plan.json').read_bytes()))
@@ -1736,7 +1776,8 @@ def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False,
 
 def check_live_tcl(out):
     """Evaluate the actual boot policy with no OpenOCD, probe or port. Stop at init."""
-    ordinary = {MEMBER_CLOCK_TRIAL: (MEMBER_CLOCK_LAYOUT,'member-clock-1'),
+    ordinary = {TX_RETIRE_TRIAL: (MEMBER_CLOCK_LAYOUT,'member-clock-1'),
+                MEMBER_CLOCK_TRIAL: (MEMBER_CLOCK_LAYOUT,'member-clock-1'),
                 HOST_CANCEL_TRIAL: (HOST_CANCEL_LAYOUT,'host-cancel-1'),
                 **dict.fromkeys(LINK_WINDOWS,(GROUP_INSTALL_LAYOUT,'group-install-1')),
                 GROUP_INSTALL_TRIAL: (GROUP_INSTALL_LAYOUT,'group-install-1')}
@@ -2545,7 +2586,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     try:
         with p2_port() as fd:
             armed = time.monotonic_ns()
-            if trial.name in (MEMBER_CLOCK_TRIAL, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
+            if trial.name in (TX_RETIRE_TRIAL, MEMBER_CLOCK_TRIAL, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
                               TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
                 gate = check_live_tcl(out)
                 if trial.name == TX_WIRE_TRIAL:

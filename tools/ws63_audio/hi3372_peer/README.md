@@ -2532,3 +2532,10 @@ python3 -B "$p/tx_retire_relation.py" | cmp - "$r/result.json"
 调整后的粗时钟和软件期限各两字。掩码从低位起依次检查归属、活动退休、
 观察时机、同事件时钟、对齐、长度、计数关系及初始状态。结果须再与
 旧四条、真实调用者和最终总账核对。记录满时另记遗漏，不重用旧样本。
+
+TX_RETIRE 窗口使用 observe_309 的 check_tx_retire_build 和
+observe_3372 的 check_tx_retire_predecessor 做离线入场核验，
+只接受指定 T 构建、原 G 部署和封存的退出隔离证据。具体身份及一次性
+硬件边界见 docs/ws63_audio/hi3372-interop.md。两个函数不操作设备。
+observe_309 和 observe_3372 的硬件模式会读板、复位或开始通信。
+不得将历史部署命令用作回放。media_evidence 只在新原始记录封存后解码。

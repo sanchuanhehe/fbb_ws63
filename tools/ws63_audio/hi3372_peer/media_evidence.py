@@ -1402,6 +1402,7 @@ GROUP_INSTALL_SEAL = 'cce0007bd3bb43c0d7c4b61040d2619468e2fdaa83f32bca9d2c2dc8a6
 LINK_CHECK_SEAL = '6ce1274fe0c24f4d4de577cb7e3af76faa2cd37802dbd8c3075a73d5f876d878'
 IV_LAST_SEAL = '63dfee463eb5a3f7aa4bf296451d5af985d16635979bad95e27baef710fac35e'
 MEMBER_CLOCK_SEAL = 'f9d09b257eafacff36de3ef81be0995b3b992db23b87cb55a2998f2c060776b1'
+TX_RETIRE_SEAL = None  # Pin the independent window only after it has been sealed.
 
 
 def cancel_inputs(root, g, t, uart, read):
@@ -1411,16 +1412,18 @@ def cancel_inputs(root, g, t, uart, read):
     from iob_control_evidence import require, sha
     iv_last = root == peer.ARTIFACTS/peer.IV_LAST_TRIAL
     links = iv_last or root == peer.ARTIFACTS/peer.LINK_CHECK_TRIAL
-    measured = root == peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL
+    retire = root == peer.ARTIFACTS/peer.TX_RETIRE_TRIAL
+    measured = retire or root == peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL
     check = measured or links or root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
-    installation = peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL if links else root
+    installation = (peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL if retire else
+                    peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL if links else root)
     if check:
         seal, release_id = GROUP_INSTALL_SEAL, peer.GROUP_INSTALL_RELEASE
         folder_name, flag, objects = 'hi3372-group-install-20261213/checked', 'group-install-1', 40
         if links:
             seal = IV_LAST_SEAL if iv_last else LINK_CHECK_SEAL
         if measured:
-            seal, release_id = MEMBER_CLOCK_SEAL, peer.MEMBER_CLOCK_RELEASE
+            seal, release_id = (TX_RETIRE_SEAL if retire else MEMBER_CLOCK_SEAL), peer.MEMBER_CLOCK_RELEASE
             folder_name, flag, objects = 'hi3372-member-clock-20261214/checked', 'member-clock-1', 42
     else:
         require(root == peer.ARTIFACTS/HOST_CANCEL_TRIAL, 'unknown cancellation trial')
@@ -1436,7 +1439,7 @@ def cancel_inputs(root, g, t, uart, read):
     marker = json.loads((root/'observe/announce-request.json').read_bytes())
     peer.accept_marker(marker,armed,g['marker_seen_ns'])
     require(not (root/'passive-transition').exists()
-            and (root/'flash309').exists() == links and not (out/'live-map-go').exists()
+            and (root/'flash309').exists() == (links or retire) and not (out/'live-map-go').exists()
             and json.loads((root/'observe-exits.json').read_bytes()) == dict(ws63=0,fangge=0)
             and gates['window']==root.name and gates['stage']=='before-init'
             and gates['signed']==release_id.signed and gates['flags']==flag

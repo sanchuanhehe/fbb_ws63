@@ -661,6 +661,68 @@ class SedReadback(unittest.TestCase):
         self.proc.assert_not_called()
 
 
+class TxRetire(unittest.TestCase):
+    def test_plan_keeps_member_clock_and_rejects_missing_or_mixed_identity(self):
+        with patch.object(observer, "TX_RETIRE_MANIFEST", None), self.assertRaisesRegex(ValueError, "release identity"):
+            observer.tx_retire_plan()
+        plan = observer.tx_retire_plan()
+        old = observer.member_clock_plan()
+        observer.check_tx_retire_plan(plan)
+        self.assertEqual({k for k in plan.keys() | old.keys() if plan.get(k) != old.get(k)},
+            {"ws63_trial","ws63_deployment","ws63_signed","ws63_package","ws63_elf","ws63_source_revision",
+             "readback_309_expected","restore_309","prior_window","original_309_deployment","flash_range",
+             "fangge_flash","flash_backup_sha","vendor_tx_retire_version","hi3372_reused","ws63_reused"})
+        self.assertEqual((plan["prior_window"], plan["hi3372_trial"]), (observer.MEMBER_CLOCK_TRIAL,)*2)
+        self.assertTrue(plan["hi3372_reused"])
+        self.assertFalse(plan["ws63_reused"])
+        self.assertIsNone(observer._reuse(Path(observer.TX_RETIRE_TRIAL)))
+        self.assertNotIn(observer.TX_RETIRE_TRIAL, observer.LINK_WINDOWS)
+        self.assertEqual(observer._readback_binding(Path(observer.TX_RETIRE_TRIAL)),
+                         (observer.TX_RETIRE_TRIAL, observer.TX_RETIRE_READBACK, "TX_RETIRE_AP1"))
+        self.assertEqual(observer._readback_end(observer.TX_RETIRE_TRIAL), plan["ws63_flash_range"][1])
+        for k, v in (("vendor_tx_retire_version", True), ("ws63_elf", old["ws63_elf"]),
+                     ("vendor_iv_last_version", 0), ("retry", 1), ("rf_samples", 1), ("ws63_reused", True),
+                     ("pcm_bytes", 323), ("receive_first_us", 0), ("prior_window", observer.IV_LAST_TRIAL),
+                     ("hi3372_trial", observer.GROUP_INSTALL_TRIAL), ("bcpu_status_window", True)):
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                observer.check_tx_retire_plan(plan | {k:v})
+
+    def test_new_gate_rejects_foreign_flags_and_copied_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            trial = Path(tmp)/observer.TX_RETIRE_TRIAL
+            out = trial/"observed-3372"
+            out.mkdir(parents=True)
+            raw = json.dumps(observer.tx_retire_plan()).encode()
+            (trial/"plan.json").write_bytes(raw)
+            armed = observer.time.monotonic_ns()
+            (out/"armed").write_text(str(armed))
+            gate = dict(window=trial.name, armed_ns=armed, flags="member-clock-1", stage="before-init",
+                        signed=observer.MEMBER_CLOCK_SIGNED, plan_sha256=hashlib.sha256(raw).hexdigest(),
+                        tcl_sha256=hashlib.sha256(Path(observer.__file__).with_name("observe_3372.tcl").read_bytes()).hexdigest())
+            for change in ({}, {"flags":"group-install-1"}, {"signed":observer.GROUP_INSTALL_SIGNED},
+                           {"window":observer.MEMBER_CLOCK_TRIAL}, {"plan_sha256":"0"*64}):
+                (out/"tcl-preflight.json").write_text(json.dumps(gate | change))
+                if change:
+                    with self.subTest(change=change), self.assertRaises(ValueError):
+                        observer.require_peer_gate(trial)
+                else:
+                    observer.require_peer_gate(trial)
+
+    @unittest.skipUnless((observer.ROOT/"artifacts/ws63-audio"/observer.TX_RETIRE_BUILD/"manifest.json").is_file(),
+                         "frozen TX_RETIRE build required")
+    def test_frozen_build_and_retired_t(self):
+        base = observer.ROOT/"artifacts/ws63-audio"
+        build = base/observer.TX_RETIRE_BUILD
+        self.assertEqual(observer.check_tx_retire_build(build)["image_sha256"], observer.FANGGE_VENDOR_TX_RETIRE_PAIR[0])
+        with self.assertRaises(ValueError):
+            observer.check_tx_retire_build(base/"build-fangge-media-309-iv-last-20261214")
+        pre = observer.tx_retire_predecessor()
+        self.assertEqual(len(pre), observer.TX_RETIRE_END-0x230000)
+        self.assertEqual(hashlib.sha256(pre).hexdigest(), observer.TX_RETIRE_PREIMAGE)
+        self.assertEqual(pre[:observer.LINK_CHECK_END-0x230000],
+                         (base/observer.MEMBER_CLOCK_TRIAL/"readback309/application.bin").read_bytes())
+
+
 class MemberClock(unittest.TestCase):
     def setUp(self):
         pins = patch.multiple(observer, MEMBER_CLOCK_SIGNED="a"*64, MEMBER_CLOCK_ELF="b"*64,
@@ -781,6 +843,9 @@ class AP1Observation(unittest.TestCase):
             with self.subTest(window=window):
                 self._check_map_echo(window, expected)
 
+    def test_tx_retire_full_scope_and_fresh_echo(self):
+        self._check_map_echo(observer.TX_RETIRE_TRIAL, "TX_RETIRE_AP1", hex(observer.TX_RETIRE_END-0x230000))
+
     def test_member_clock_uses_the_full_iv_last_range_with_its_own_marker(self):
         self._check_map_echo(observer.IV_LAST_TRIAL, "IV_LAST_AP1", "0x195000")
         self._check_map_echo(observer.MEMBER_CLOCK_TRIAL, "MEMBER_CLOCK_AP1", "0x195000")
@@ -804,8 +869,8 @@ class AP1Observation(unittest.TestCase):
 
             self.assertEqual(tag, expected)
             check(cmd, lines)
-            if window == observer.MEMBER_CLOCK_TRIAL:
-                old = mark.replace(tag, "IV_LAST_AP1")
+            if window in (observer.MEMBER_CLOCK_TRIAL, observer.TX_RETIRE_TRIAL):
+                old = mark.replace(tag, "IV_LAST_AP1" if window == observer.MEMBER_CLOCK_TRIAL else "MEMBER_CLOCK_AP1")
                 with self.assertRaisesRegex(ValueError, "AP1"):
                     check(cmd.replace(mark, old), [lines[0], old, lines[-1]])
             for bad in (lines[:1]+lines[2:], lines + [mark], lines[::-1], lines + ["READBACK_FAILED=1"],

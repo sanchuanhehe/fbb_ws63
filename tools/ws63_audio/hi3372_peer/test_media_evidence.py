@@ -7,6 +7,33 @@ import media_evidence as m
 from observe_3372 import ARTIFACTS, HOST_CANCEL_TRIAL, GROUP_INSTALL_TRIAL, LINK_CHECK_TRIAL
 
 
+class TxRetireEvidence(unittest.TestCase):
+    def test_new_receipt_cannot_borrow_member_clock_seal(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import observe_3372 as peer
+        with tempfile.TemporaryDirectory() as tmp, patch.object(peer, 'ARTIFACTS', Path(tmp)):
+            trial = peer.ARTIFACTS/peer.TX_RETIRE_TRIAL
+            trial.mkdir()
+            (trial/'SHA256SUMS').write_text("unsealed")
+            with self.assertRaisesRegex(ValueError, "unsealed paired trial"):
+                m.cancel_inputs(trial, None, None, None, None)
+        self.assertNotIn(m.TX_RETIRE_SEAL,(m.LINK_CHECK_SEAL,m.IV_LAST_SEAL,m.MEMBER_CLOCK_SEAL))
+
+    @unittest.skipUnless((ARTIFACTS/'hi3372-member-clock-result-20261214/paired.json').is_file(),
+                         'sealed media archives required')
+    def test_original_reports_and_business_exit_unchanged(self):
+        import observe_3372 as peer
+        for trial, result in ((LINK_CHECK_TRIAL,'hi3372-link-check-audit-20261213'),
+                              (peer.IV_LAST_TRIAL,'hi3372-iv-last-result-20261214'),
+                              (peer.MEMBER_CLOCK_TRIAL,'hi3372-member-clock-result-20261214')):
+            report=m.review(ARTIFACTS/trial)
+            self.assertEqual((json.dumps(report,indent=2)+'\n').encode(),(ARTIFACTS/result/'paired.json').read_bytes())
+            self.assertTrue(report['diagnostic_only'])
+            self.assertEqual((ARTIFACTS/result/'paired.exit').read_text().strip(),'1')
+
+
 class MemberRate(unittest.TestCase):
     def decode(self, *, reason=0, picked=None, hz=33563, tick=224479, check=224483,
                field=None, value=0, gen=1, clock_gen=1, clock_hz=33563, arm_tick=224479):

@@ -132,6 +132,54 @@ class MemberClockIsolation(unittest.TestCase):
                     o.check_member_clock_isolation(folder)
 
 
+class TxRetireWindow(unittest.TestCase):
+    def test_t_only_window_retains_original_member_clock_layout_and_boot(self):
+        plan = follower.tx_retire_plan()
+        pair = o.FANGGE_VENDOR_TX_RETIRE_PAIR
+        image = o.MEMBER_CLOCK_SIGNED
+        trial = o.ARTIFACTS/o.TX_RETIRE_TRIAL
+        self.assertTrue(o.media_pair_matches(image,pair))
+        self.assertFalse(o.media_pair_matches(o.GROUP_INSTALL_SIGNED,pair))
+        self.assertEqual(o.check_live_tcl(trial/'observed-3372')['flags'],'member-clock-1')
+        o.check_install_pair(image,pair,plan)
+        for bad_image,bad_pair,bad_plan in ((image,pair,follower.member_clock_plan()),
+                (o.GROUP_INSTALL_SIGNED,pair,plan), (image,o.FANGGE_VENDOR_IV_LAST_PAIR,plan),
+                (image,pair,plan | dict(vendor_tx_retire_version=True))):
+            with self.assertRaises(ValueError):
+                o.check_install_pair(bad_image,bad_pair,bad_plan)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(o,'ARTIFACTS',Path(tmp).resolve()):
+            root=o.ARTIFACTS/o.TX_RETIRE_TRIAL
+            root.mkdir()
+            (root/'plan.json').write_text(json.dumps(plan))
+            proof=o.ARTIFACTS/o.MEMBER_CLOCK_TRIAL/'flash3372'
+            self.assertEqual(o.service_deployment(root,proof,False,image),proof.parent)
+            for wrong,boot in ((root/'flash3372',False),(proof,True),(o.ARTIFACTS/o.GROUP_INSTALL_TRIAL/'flash3372',False)):
+                with self.assertRaises(ValueError):
+                    o.service_deployment(root,wrong,boot,image)
+            identity=dict(image=pair[0],package_sha256=pair[1],readback_sha256=o.TX_RETIRE_READBACK)
+            with patch.object(o,'check_tx_retire_predecessor') as check, patch.object(
+                    o,'verified_announcer',return_value=identity):
+                o.check_refresh_deployment(root,plan,identity,proof,root)
+                check.assert_called_once_with()
+                for path,dep in ((root/'flash3372',root),(proof,proof.parent)):
+                    with self.assertRaises(ValueError):
+                        o.check_refresh_deployment(root,plan,identity,path,dep)
+                with self.assertRaises(ValueError):
+                    o.check_refresh_deployment(root,plan,dict(identity,readback_sha256=o.IV_LAST_READBACK),proof,root)
+                (root/'first-boot').mkdir()
+                with self.assertRaises(ValueError):
+                    o.check_refresh_deployment(root,plan,identity,proof,root)
+
+    @unittest.skipUnless((o.MEMBER_CLOCK_ISOLATION/'SHA256SUMS').is_file(), 'sealed isolation required')
+    def test_sealed_isolation_is_not_normal_release(self):
+        state=o.check_tx_retire_predecessor()
+        self.assertFalse(state['normal_release'] or state['same_boot_reuse'])
+        self.assertTrue(state['snapshot_verified'])
+        with patch.object(o,'check_member_clock_isolation',return_value=state | dict(same_boot_reuse=True)):
+            with self.assertRaisesRegex(ValueError,'isolation state'):
+                o.check_tx_retire_predecessor()
+
+
 class HostCancellationWindow(unittest.TestCase):
     def test_member_clock_requires_new_group_profile_and_original_iv_last_follower(self):
         p=follower.member_clock_plan()
