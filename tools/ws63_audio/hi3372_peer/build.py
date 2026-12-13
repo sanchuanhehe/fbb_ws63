@@ -353,6 +353,14 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
                        stdout=log, stderr=subprocess.STDOUT, check=True)
     built = stage / "output/socmn2/acore/demo_bmic_rx"
+    if tx_dispatch:
+        # The local ownership boundary depends on the linked OEM consumer,
+        # not on a symbol name or a pending-credit sample alone.
+        llvm = stage / "tools/bin/compiler/bisheng_25_09_1/BiSheng-llvm-15.0.4-riscv-x86-linux-25.09.1/bin"
+        with (output / "dispatch-link.json").open("w") as link:
+            subprocess.run([sys.executable, str(HERE / "sdu/check_link.py"), str(built / "application.elf"),
+                            str(llvm), "--native-media", "--first-tx", "--fault-group",
+                            "--tx-handoff", "--tx-dispatch"],stdout=link,check=True)
     cfg = stage / "build/config/target_config/socmn2/sign_cfg"
     with (output / "sign.log").open("w") as log:
         subprocess.run([sys.executable, str(cfg / "change_sign_cfg.py"), "-base",
@@ -502,7 +510,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                 manifest["rx_lead"] = {"version": 1, "lead_us": 400000, "source_frames": 300,
                                        "diagnostic_only": True, "direction": "FangGe RX before local TX"}
             if tx_dispatch:
-                manifest["tx_dispatch"] = {"version": 1, "bytes": 216, "diagnostic_only": True}
+                manifest["tx_dispatch"] = {"version": 1, "bytes": 216, "diagnostic_only": True,
+                                           "link_sha256": sha(output / "dispatch-link.json")}
         manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
             "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:

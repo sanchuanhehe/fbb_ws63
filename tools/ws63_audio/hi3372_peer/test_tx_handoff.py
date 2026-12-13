@@ -1,9 +1,46 @@
+import hashlib
 import struct
+import subprocess
 import unittest
 
+from audit_radio_reference import HI3372_TOOLS
+from observe_309 import HOST_DISPATCH_ELF
+from observe_3372 import ARTIFACTS
 from media_evidence import media_completions
 from tx_handoff import decode_dispatch, decode_handoff, source_tail
-from sdu.check_link import dispatch_registration
+from sdu.check_link import dispatch_registration, return_path
+
+
+BASELINE = ARTIFACTS/'hi3372-icb-lifecycle-20261213/sdk/application.elf'
+
+
+@unittest.skipUnless(BASELINE.is_file() and (HI3372_TOOLS/'llvm-objdump').is_file(),
+                     'pinned FangGe Host or disassembler unavailable')
+class HostReturnPath(unittest.TestCase):
+    def test_terminal_release_is_bound_to_the_real_call_site(self):
+        self.assertEqual(hashlib.sha256(BASELINE.read_bytes()).hexdigest(),HOST_DISPATCH_ELF)
+        texts = {}
+        def read(tool,*args):
+            key = (tool,*args)
+            if key not in texts:
+                texts[key] = subprocess.check_output([HI3372_TOOLS/tool,*args,BASELINE],text=True)
+            return texts[key]
+        symbols = {p[2]:int(p[0],16) for line in read('llvm-nm','--defined-only').splitlines()
+                   if len(p:=line.split()) == 3}
+        result = return_path(read,symbols)
+        self.assertEqual(result['message']['target'],'0x700de670')
+        self.assertEqual(result['heap']['target'],'0x21370')
+        self.assertEqual(result['member_state_gate'],'0x7012059a')
+        for before,after in (
+                ('7012059a: 0b 94 05 06','7012059a: 0b 94 05 05'),
+                ('701205ba: 4a 85','701205ba: 4e 85'),
+                ('70120666: 23 83 a9 00','70120666: 23 83 a9 01'),
+                ('0x700de670 <btos_free>','0x700de672 <btos_free>'),
+                ('0x7005b2f4 <__wrap_hci_data_send>','0x7005b2f6 <__wrap_hci_data_send>'),
+                ('zero, t3, -840','zero, t3, -838')):
+            self.assertTrue(any(before in s for s in texts.values()))
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                return_path(lambda *args:read(*args).replace(before,after),symbols)
 
 
 def ledger(entered=(0, 32, 299), ok=None, error=(), late=()):

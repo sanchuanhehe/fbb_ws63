@@ -7,6 +7,76 @@ import re
 import subprocess
 
 
+HCI_TX = 'gle_hci_internal_imb_data_send'
+SPLIT_TX = 'gle_hci_iso_data_send2tl'
+MEMBER_LOOKUP = 'gle_dm_iso_get_member_info_from_group_by_member_id'
+THUNK = '__RISCV_TRANSFERThunk_'
+
+
+def return_path(read, symbols):
+    """Pin the OEM Host consumer, including the common *local* free on rejection.
+
+    The SDK can move these functions at link time. Keep the actual encodings
+    of every branch and register move. Normalize cross-function JALs only
+    after checking their target names; inspect both out-of-line tail jumps
+    at the actual call targets because different thunks can share a name.
+    """
+    names = (HCI_TX, MEMBER_LOOKUP, SPLIT_TX, 'btos_free')
+    text = read('llvm-objdump','-d','--disassemble-symbols='+','.join(names))
+    insn = re.compile(r'^([0-9a-f]+): ((?:[0-9a-f]{2} )+)\s*(\S+)\s*(.*)$',re.M)
+    jumps = {}
+    digest = hashlib.sha256()
+    for name in names:
+        marker = f'{symbols[name]:08x} <{name}>:\n'
+        if text.count(marker) != 1:
+            raise ValueError('missing Host function '+name)
+        body = text.split(marker)[1].split('\n\n')[0]
+        pc = symbols[name]
+        for address, raw, op, args in insn.findall(body):
+            if int(address,16) != pc:
+                raise ValueError('gap in Host function '+name)
+            data = bytes.fromhex(raw)
+            call = re.fullmatch(r'(ra|zero|t0), 0x([a-f0-9]+) <(\w+)>',args)
+            offset = pc - symbols[name]
+            if op == 'jal' and call:
+                reg, dest, label = call.groups()
+                target = int(dest,16)
+                if not label.startswith((THUNK,'OUTLINED_FUNCTION_')) and symbols.get(label) != target:
+                    raise ValueError('Host JAL target changed '+label)
+                jumps[name,offset] = target
+                digest.update(f'{offset}:{reg}:{label}'.encode())
+            elif name == 'btos_free' and offset in (0x38,0x3c):
+                # The heap statistics logger uses a relocated AUIPC/JALR pair.
+                mask, opcode = (0xfff,0x97) if offset==0x38 else (0xfffff,0x80e7)
+                if int.from_bytes(data,'little') & mask != opcode:
+                    raise ValueError('btos_free logger no longer returns')
+            else:
+                digest.update(data)
+            pc += len(data)
+    if digest.hexdigest() != 'c493ded98c558a986dfdfdcbdb9c7f8b5a54660accd603c9f70804c03458aa43':
+        raise ValueError('changed demo_bmic_rx TX return path '+digest.hexdigest())
+
+    def tail(caller,offset,target):
+        pc = jumps[caller,offset]
+        asm = read('llvm-objdump','-d',f'--start-address={pc}',f'--stop-address={pc+8}')
+        code = {int(a,16):(op,args) for a,_,op,args in insn.findall(asm)}
+        if target == 'osal_kfree':
+            first = re.fullmatch(r't3, (\d+)',code[pc][1])
+            last = re.match(r'zero, t3, (-?\d+)\b',code[pc+4][1])
+            ok = (code[pc][0]=='auipc' and code[pc+4][0]=='jalr' and first and last and
+                  (pc+(int(first[1])<<12)+int(last[1])) & 0xffffffff == symbols[target])
+        else:
+            ok = code[pc] == ('jal',f'zero, {symbols[target]:#x} <{target}>')
+        if not ok:
+            raise ValueError('unexpected Host transfer to '+target)
+        return dict(site=hex(symbols[caller]+offset),thunk=hex(pc),target=hex(symbols[target]))
+    return dict(sha256=digest.hexdigest(), member_state_gate=hex(symbols[HCI_TX]+0x48),
+                unicast_send_state=6,a4=tail(SPLIT_TX,0x8e,'__wrap_hci_data_send'),
+                debit=hex(symbols[SPLIT_TX]+0x92),pending=hex(symbols[SPLIT_TX]+0xa0),
+                message=tail(HCI_TX,0x6c,'btos_free'),heap=tail('btos_free',0x44,'osal_kfree'),
+                scope='Pinned Host code only. A return is neither a Controller completion nor an RF ACK.')
+
+
 def dispatch_registration(asm, wrapper, real, symbols, handler):
     """Require the producer's address and a single forwarding edge, not just symbols."""
     match = re.findall(r'\baddi\s+a0, (a[01]), (-?\d+) <'+re.escape(handler)+r'>', asm)
@@ -137,6 +207,7 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                         raise ValueError("need a single real send and two owner checks")
                 if tx_dispatch:
                     expected_records.append(("hi3372_tx_dispatch",216))
+                    result['host_return'] = return_path(read,symbols)
                     result["tx_registrations"] = []
                     for producer,real in (("sapi_gle_iso_send_data","gle_iso_send_data_handle"),
                                           ("gle_hci_imb_data_send","gle_hci_internal_imb_data_send")):

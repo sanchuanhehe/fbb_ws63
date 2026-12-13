@@ -20,6 +20,20 @@ AS 所有者在完成真实连接建立、成员标识和端点协商后，为�
 
 ## 构建和检查
 
+对 `--tx-dispatch`，build.py 在签名之前执行 check_link.py，输出
+dispatch-link.json。它逐项核对实际链接的单播状态分支、A4 转交、扣额度、
+消息释放及 OS 释放入口。下列离线命令只读现有 ELF，不操作设备。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+tools=../hi3372/headset/tools/bin/compiler/bisheng_25_09_1/BiSheng-llvm-15.0.4-riscv-x86-linux-25.09.1/bin
+elf=artifacts/ws63-audio/hi3372-icb-lifecycle-20261213/sdk/application.elf
+python3 -B "$p/sdu/check_link.py" "$elf" "$tools" --native-media --first-tx --fault-group --tx-handoff --tx-dispatch
+```
+
+这个检查约束特定 SDK 的本机消息寿命。它不证实实际执行、空口结果或组删除。
+若新版本指令不同，需要重新核实分支、地址和内存所有权。
+
 从 WS63 工程根目录运行。依赖本地 Hi3372 headset SDK、其自带的 BiSheng 25.09.1 工具链、Python 3，运行主机测试还需 C 编译器。
 
 ```sh

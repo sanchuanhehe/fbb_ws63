@@ -6978,3 +6978,29 @@ p=tools/ws63_audio/hi3372_peer
 python3 -B "$p/rx_reject.py" --review | cmp - artifacts/ws63-audio/hi3372-rx-reject-evidence-20261213/frozen-result.json
 python3 -B -m unittest test_rx_reject
 ```
+
+### 2026-12-13 方格本地消息归还的版本证据
+
+基于 90f35b9f5 封存结果。原厂 libbth_gle.a 为 b770a1dc…，使用已实装
+TX_DISPATCH 的 ELF `2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b34bd70`。
+静态核对原始指令及相应符号，命令见 tools/ws63_audio/hi3372_peer/sdu/README.md。
+
+* 0x70120552 消费 HCI 消息，+6 保存原指针到 s2。0x7011ab10 从组 +16 起
+  按 6 B 成员行查找。单播成员缺失或状态字节不为 6 时，0x70120596 或
+  0x7012059a 跳到 0x701205aa，经日志分支汇合，不进入 0x701205a6。
+* 进入分片发送后也有额度和长度拒绝分支。0x70120654 通过 0x7011ffc8 调用
+  本候选 A4 包装器，之后 0x70120658 扣额度、0x70120666 增加 pending。
+  因此只凭未进入 A4 不能确定是哪条拒绝分支。
+* 所有正常返回的路径在 0x701205ba 使用原消息指针，0x701205be 经 0x7011ff34
+  转到 btos_free 0x700de670，非空指针经 0x700de6b4/0x700de6b8 到 SDK
+  的 osal_kfree 0x21370。后者为低地址接口，本次没有读取内部堆实现。
+  据此可判定在该版本的 HCI 包装器返回点，SDK 对入站消息的本地持有已经结束。
+  既不能证明底层还在途的 A4 已归还，也不能给完成事件分配 PSN。
+* RX_REJECT 的 PSN 30 已返回，未下交 A4，DOWN 的状态 0 支持上述拒绝解释。
+  进入包装器的采样与实际条件指令有时间间隔，缺少分支停点。保留原组未清退
+  的 FAIL，后续需把这类本地取消与真正下交的集合分开校验。绝不增加模拟完成。
+
+新增签名前检查和离线故障样本，改动成员分支、原指针、pending、A4 或释放
+目标均被拒绝。451 项、75 项及 Tcl 通过。没有重新构建、操作板或采样。
+`artifacts/ws63-audio/hi3372-host-return-20261213/` 的 SHA256SUMS 摘要为
+`365a8cfd5fdbdcc8bcc21beb1e1f0eec1d35bff3338c930998e43d237bec1013`。
