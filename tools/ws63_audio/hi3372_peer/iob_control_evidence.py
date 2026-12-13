@@ -7,6 +7,7 @@ start comparison cannot certify a packet, RX window, MIC check or session.
 """
 import argparse
 from collections import Counter
+from itertools import combinations
 import json
 import re
 import struct
@@ -16,7 +17,7 @@ from audit_iob_install import (B2_MAP, MappedImage, PROFILES, ROM_SYMBOLS, SDK, 
                                compressed_jump, jump_target, read_code_windows, sha, text_elf)
 import live_map
 from map_replay import UART, require, window
-from media_evidence import RXPD_DONE, RXPD_MASK, tx_pd_startup, review as media_review, ws63
+from media_evidence import RXPD_DONE, RXPD_MASK, systick_origin, tx_pd_startup, review as media_review, ws63
 from observe_3372 import ARTIFACTS
 from secure_pcm_evidence import _row, child_failure_observation, fault_source_observation
 
@@ -806,6 +807,80 @@ def iv_comparison():
                 scope='Two distinct protected sessions. G and T clocks are local. No RF, no inferred success from zero errors.')
 
 
+def cadence_intervals(points, hz, period):
+    """Necessary constraints for a fixed clock and consecutive one-event groups.
+
+    The event was read somewhere inside each sample. Allow one tick of
+    quantisation and a full period of relative phase in either direction.
+    No assumption that the scheduled instant was actually executed.
+    """
+    require(0 < hz <= 1000000 and period > 0 and len(points) >= 2, 'bad cadence scale')
+    ticks = []
+    for p in points:
+        begin, end = (systick_origin(p[k], hz) for k in ('begin_us', 'end_us'))
+        require(p['valid'] and 0 <= p['event'] < 1 << 32 and
+                begin is not None and end is not None and begin <= end and
+                (not ticks or ticks[-1]['end'] <= begin), 'missing, crossed or unrepresentable sample')
+        ticks.append(dict(event=p['event'], begin=begin, end=end))
+    pairs = []
+    for a, b in combinations(ticks, 2):
+        groups = (b['event'] - a['event']) % (1 << 32)
+        require(1 < groups < 1 << 31, 'ambiguous or insufficient member interval')
+        lo, hi = max(0, b['begin']-a['end']-1), b['end']-a['begin']+1
+        short, long = (groups-1)*period, (groups+1)*period
+        pairs.append(dict(first=a['event'], last=b['event'], groups=groups,
+                          ticks_min=lo, ticks_max=hi, span_min_us=lo*1000000/hz,
+                          span_max_us=hi*1000000/hz, model_min_us=short, model_max_us=long,
+                          excess_min_us=max(0,lo*1000000-hz*long)/hz,
+                          shortfall_min_us=max(0,hz*short-hi*1000000)/hz,
+                          hz_low=(lo*1000000+long-1)//long, hz_high=hi*1000000//short))
+    low, high = max(p['hz_low'] for p in pairs), min(p['hz_high'] for p in pairs)
+    return dict(ticks=ticks, pairs=pairs, nominal_consistent=low <= hz <= high,
+                necessary_integer_hz=[low,high] if low <= high else None)
+
+
+def member_cadence(report):
+    """Only the authenticated G's fixed 0x2811, one event per group, four AS samples."""
+    clock, group, control = (report[k] for k in ('media_clock','group_install','controller'))
+    binding, record = report['binding'], control['record']
+    wire = bytes.fromhex(record['sent_wire'])
+    require(report['start'] and clock and clock['consistent'] and group['complete'] and
+            control['configured'] and control['transport_verified'] and control['set_opcode']==0x2811 and
+            record['sent_wire']==record['set_wire'] and len(wire)==36 and
+            (record['generation'],record['connection'],record['member_handle'])==
+            (clock['generation'],binding['g_connection'],binding['g_handle']) and
+            clock['generation']==binding['g_generation'] and
+            (wire[0],wire[1],wire[16],wire[17])==(binding['external_set'],0,binding['member_slot'],1),
+            'not the same established single-event unicast member')
+    # 0x2811 has its own 250 us units. Do not use the T's native 125 us unit.
+    period = int.from_bytes(wire[10:12],'little')*250
+    require(period==int.from_bytes(wire[2:5],'little')==int.from_bytes(wire[5:8],'little')==10000,
+            'different group or source period')
+    points = group['points']
+    require([p['accepted'] for p in points]==[0,0,1,32], 'different sample boundaries')
+    hz = clock['hz']
+    intervals = cadence_intervals(points, hz, period)
+    arm, request = (systick_origin(clock[k],hz) for k in ('armed_us','request_us'))
+    require(arm and request and arm < request <= intervals['ticks'][0]['begin'], 'bad request interval')
+    dt = clock['request_tcxo_us'] - clock['arm_tcxo_us']
+    # The TCXO may restart in low power. Never select or apply this ratio.
+    return dict(window=report['window'], seal=report['manifest'], generation=clock['generation'],
+                connection=record['connection'], member=record['member_handle'], group=wire[0],
+                source_scale_hz=hz, period_us=period, **intervals,
+                request=dict(systick_delta=request-arm,tcxo_delta_us=dt,
+                             conditional_hz=(request-arm)*1000000/dt if dt>0 else None),
+                generation_span_at_source_scale_us=report['fangge']['generation_span_us'],
+                physical_hz=None, actual_event_times=None, physical_source_span_us=None)
+
+
+def cadence_review():
+    from observe_309 import GROUP_INSTALL_TRIAL, LINK_WINDOWS
+    return dict(version=1, windows=[member_cadence(media_review(ARTIFACTS/k))
+                                   for k in (GROUP_INSTALL_TRIAL,*LINK_WINDOWS)],
+                scope='G only. Requires one clock scale, no schedule gaps and bounded event phase. '
+                      'No TCXO continuity, delivery, engine error, RF or latency inference.')
+
+
 def outbound_label_record(raw, binding, label_opcode):
     """Match a complete one-member G journal. Only the two public command bodies are returned."""
     from compare_native_parent import labels_before_create
@@ -1166,12 +1241,15 @@ if __name__ == '__main__':
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     mode.add_argument('--iv-order', action='store_true', help='compare the two frozen protected 309 initialization orders')
     mode.add_argument('--unicast-label', action='store_true', help='pair the G label producer with the two original journals')
+    mode.add_argument('--member-cadence', action='store_true', help='test the G clock against bracketed event advances')
     args = parser.parse_args()
-    if (args.iv_order or args.unicast_label) and (args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
-        parser.error('comparison requires the two original sealed windows and no export')
+    if (args.iv_order or args.unicast_label or args.member_cadence) and (args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
+        parser.error('comparison requires the original sealed windows and no export')
     if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.unicast_label:
+    if args.member_cadence:
+        report = cadence_review()
+    elif args.unicast_label:
         report = unicast_labels()
     elif args.iv_order:
         report = iv_comparison()

@@ -2364,3 +2364,20 @@ ELF/map 离线检查全部 40 个对象及历史地址隔离。
 证据及上一轮封存件，输出 JSON。group_install.complete 只表示四个任务
 观测点可读且已绑定。common_relation 为 null 时无共同结论。原业务
 退出码仍适用。回放脚本见 hi3372-interop.md，回放不操作设备。
+
+#### 核对方格成员事件与媒体时基
+
+在仓库根目录执行以下命令，仅用本机 Python、已封存的三轮 GROUP_INSTALL、
+LINK_CHECK、IV_LAST 及对应 SDK。读取原始应用记录、安装身份和清单，向
+标准输出写 JSON。不连接、停核、复位、烧录或采样。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --member-cadence
+python3 -B -m unittest test_iob_control_evidence test_media_evidence
+```
+
+`nominal_consistent` 检查四个 G 侧事件夹读与固定标尺的必要条件。
+`necessary_integer_hz` 是假定连续排程和一组内相位不确定时的整数交集。
+`conditional_hz` 仅给出两次本地异步读钟间的比值，TCXO 倒退时留空。
+两者均不能用于自动校准、修正业务时长或换算跨端时延。

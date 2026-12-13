@@ -323,6 +323,16 @@ def request(raw):
     return v
 
 
+def systick_origin(us, hz):
+    """First representable tick of floor(ticks * 1e6 / hz), or None."""
+    if not us or not hz:
+        return None
+    ticks = (us*hz+999999)//1000000
+    if ticks*1000000 < 1<<64 and ticks*1000000//hz == us:
+        return ticks
+    return None
+
+
 def media_clock(raw, rev, trace):
     """The first armed request is latched separately from the reusable control slot."""
     if len(raw) != 40:
@@ -339,19 +349,12 @@ def media_clock(raw, rev, trace):
     source = trace['samples']['source_linked'] if trace else None
     linked = source['observed_us'] if source else None
 
-    def representable(us):
-        # Invert floor(ticks * 1000000 / hz) without assuming a nominal 32768 Hz.
-        if not us or not hz:
-            return False
-        ticks = (us*hz+999999)//1000000
-        return ticks*1000000 < 1<<64 and ticks*1000000//hz == us
-
     # A later request (e.g. STOP) overwrites received_us and the slot. Neither
     # is a substitute for the first timestamp. The START reply has its own gate.
     v['checks'] = dict(
         binding=bool(rev and trace and v['generation'] == rev['generation'] ==
                      trace['identity']['generation'] > 0 and rev['conn'] == trace['identity']['conn']),
-        fixed_scale=all(representable(t) for t in (armed,first,latest,linked)),
+        fixed_scale=all(systick_origin(t,hz) is not None for t in (armed,first,latest,linked)),
         source_linked=bool(armed and linked and armed <= linked),
         request_after_arm=bool(armed and v['seen'] == 1 and not v['backward'] and first >= armed),
         admitted=bool(rev and rev['seen'] == 1 and rev['timeout_ms'] == 2000 and

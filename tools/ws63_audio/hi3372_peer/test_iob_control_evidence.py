@@ -11,12 +11,59 @@ from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_
                                   base_order, dispatch_receipt, history_program, lead_report, read_code_windows, rejection_endpoint, rejection_paths,
                                   child_setup_observation, link_setup_observation, error_length_boundaries, SETUP_MANIFEST,
                                   iv_comparison, iv_receive_counts, outbound_label_record, unicast_labels,
+                                  cadence_intervals, cadence_review, member_cadence,
                                   member_history, rejection_review, review, review_history, RX_CLASS,
                                   rx_class_program, RX_LENGTH, rx_length_field, rx_length_program, schedule_position,
                                   timing_controls, unpack_control)
 
 
 class RejectionEvidence(unittest.TestCase):
+    def test_member_clock_bounds_include_phase_tick_and_event_wrap(self):
+        def point(event,t):
+            return dict(begin_us=t,end_us=t,valid=True,event=event)
+        a=point(0xfffffffe,10000)
+        b=point(1,50001)
+        delta=cadence_intervals([a,b],1000000,10000)
+        self.assertTrue(delta['nominal_consistent'])
+        self.assertEqual(delta['pairs'][0]['groups'],3)
+        self.assertEqual(delta['pairs'][0]['ticks_min'],40000)
+        late=cadence_intervals([a,point(1,50002)],1000000,10000)
+        self.assertFalse(late['nominal_consistent'])
+        self.assertEqual(late['pairs'][0]['excess_min_us'],1)
+        early=cadence_intervals([a,point(1,29998)],1000000,10000)
+        self.assertEqual(early['pairs'][0]['shortfall_min_us'],1)
+        for other in (point(0xfffffffd,50000),point(0xffffffff,50000),point(1,10001),
+                      point(1,9000),dict(point(1,40000),valid=False)):
+            with self.assertRaises(ValueError):
+                cadence_intervals([a,other],32000,10000)
+
+    @unittest.skipUnless((ARTIFACTS/'hi3372-iv-last-window-20261214'/'SHA256SUMS').is_file(),
+                         'local member windows and SDK')
+    def test_three_clock_windows_do_not_calibrate_from_local_pairs(self):
+        result=cadence_review()['windows']
+        self.assertEqual([r['pairs'][2]['excess_min_us'] for r in result],[24500,24687.5,25375])
+        for r in result:
+            self.assertEqual(len(r['pairs']),6)
+            self.assertFalse(r['nominal_consistent'])
+            self.assertIsNone(r['physical_hz'])
+            self.assertIsNone(r['actual_event_times'])
+            self.assertGreater(r['necessary_integer_hz'][0],32768)
+        self.assertEqual(result[-1]['request']['systick_delta'],5864)
+        self.assertEqual(result[-1]['request']['tcxo_delta_us'],174719)
+        report=media_review(ARTIFACTS/result[-1]['window'])
+        report['media_clock']['request_tcxo_us']=0
+        self.assertIsNone(member_cadence(report)['request']['conditional_hz'])
+        for block,key,value in (('binding','g_generation',2),('controller','transport_verified',False),
+                                ('media_clock','consistent',False),('group_install','complete',False)):
+            with self.assertRaises(ValueError):
+                member_cadence(dict(report,**{block:{**report[block],key:value}}))
+        record=report['controller']['record']
+        wire=bytearray.fromhex(record['set_wire'])
+        wire[10]=80
+        record['set_wire']=record['sent_wire']=wire.hex()
+        with self.assertRaises(ValueError):
+            member_cadence(report)
+
     @unittest.skipUnless((ARTIFACTS/'hi3372-iv-last-window-20261214'/'SHA256SUMS').is_file(),
                          'local unicast windows and SDK')
     def test_label_route_requires_matching_producer_member_commands_and_completions(self):
