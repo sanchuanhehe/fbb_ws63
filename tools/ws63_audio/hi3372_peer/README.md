@@ -2057,6 +2057,12 @@ bash "$a/hi3372-iv-last-result-20261214/replay.sh"
 G 未采原生直方图，使用 null。遇到原始清单、身份或计数不闭合时拒绝出具
 对照。不能以零有效帧、零内容差错或故障后的池清空替代交付和正常释放。
 
+同一环境运行 `python3 -B "$p/iob_control_evidence.py" --unicast-label`
+可离线核对方格出站标签分支。另需 GNU ar、llvm-objdump 和已固定的
+demo_bmic_rx 原始 libbth_gle.a。输入是 GROUP_INSTALL 的实际 ELF 以及
+两份首建和清退记录。标准输出 JSON 按轮列出公开的标签和成员创建参数、
+回执状态及所查分支。不对全局命令覆盖或实际引擎输入下结论。无设备操作。
+
 复核 LINK_CHECK 时，沿用上方环境、方格 GROUP_INSTALL 和两块板各自的
 ROM 证据。必须同时换用 309 新 ELF 和 `--link-check`。该离线选项继续
 校验创建、排程和初始分派表，并在 `link_controls` 单列父链选择、安装检查、

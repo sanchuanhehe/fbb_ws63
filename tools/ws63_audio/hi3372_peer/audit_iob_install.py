@@ -11,7 +11,7 @@ import re
 import struct
 
 from audit_controller_open import (MappedImage, PROFILES, ROM_SYMBOLS, SDK, GROUP_SITES, allocated_bytes,
-                                   inspect_bmic_header_length, jump_target, sha, signed)
+                                   audit_bmic_host_sections, inspect_bmic_header_length, jump_target, sha, signed)
 from audit_radio_reference import ISA, text_elf
 from observe_309 import GROUP_INSTALL_ELF, HOST_DISPATCH_ELF, INSTALL_CHECK_ELF, LINK_CHECK_ELF
 from observe_3372 import PROBE
@@ -163,6 +163,70 @@ def unicast_schedule(sender, im, *, lead=False, dispatch=False, group_install=Fa
                 schedule_entry=0x54b9e, before_enqueue=[0x54ac4, 0x3ebc4],
                 conditional_map=0x3c738, enqueue=0x3ea48, zero_status_at=0x54cce,
                 actual_execution=None, later_reconfiguration=None, effective_air_inputs=None)
+
+
+def unicast_label_route(sender, root=SDK):
+    """Check the actual G label producer separately from member creation and inbound reports."""
+    if sha(sender) != GROUP_INSTALL_ELF:
+        raise ValueError('expected the installed GROUP_INSTALL Host')
+    objects = audit_bmic_host_sections(root, (
+        ('sle_srv_isom', 'sle_iso_start_member_label_delivery',
+         '908ea08139bfe1ec825e962d2188f7220cf30052b1e2c2733aed41f241acdbcd',
+         ((0x1e, 'CALL', 'get_group_node_by_group_id'), (0x5c, 'CALL', 'check_iso_member_conn_info'),
+          (0xa8, 'CALL', 'sapi_gle_iso_set_label'))),
+        ('sapi_gle_iso_con', 'sapi_gle_iso_set_label',
+         '4dcc7d1c1fe78893bcbbd88e7e56c0b3dc827711672c629fd3952ef0e486692d',
+         ((0x26, 'HI20', 'gle_iso_set_label_handle'), (0x2a, 'LO12_I', 'gle_iso_set_label_handle'))),
+        ('gle_isom_core', 'gle_iso_set_label_handle',
+         '88712e408032a5c20cf9e8825d2fe65ac8b8356571b2594522ca947b1b4ec969',
+         ((0x16, 'CALL', 'gle_dm_iso_get_group_info'), (0x4a, 'CALL', 'gle_dm_iso_create_secu_info'),
+          (0x104, 'CALL', 'gle_device_link_get_by_handle'),
+          (0x11c, 'CALL', 'gle_dm_iso_get_member_info_from_group_by_member_id'),
+          (0x1c8, 'CALL', 'gle_iso_send_security_config_info'), (0x2ba, 'CALL', 'gle_aa_iso_set_label'),
+          (0x324, 'CALL', 'gle_iso_send_security_config_info'))),
+        ('gle_aa_iso_con_ui', 'gle_aa_iso_set_label',
+         '9bc84ef6dc51e1a21e8c36f4fc67d487c38d02bc12cdcc3a81801b295fd6e593', ()),
+        ('gle_isom_core', 'gle_iso_security_config_info_recv',
+         'c4ee28fc5b543c55d746af0d4ee915625dd37818ca9e47a5e0efb5156e3e4192',
+         ((0x24, 'CALL', 'gle_dm_iso_create_secu_info'), (0x34, 'CALL', 'gle_sm_iso_update_secu_info'))),
+    ))
+
+    def read(pc, size):
+        return allocated_bytes(sender, pc, size)
+
+    def literal(pc):
+        hi, lo = struct.unpack('<II', read(pc, 8))
+        if hi & 0xfff != 0x537 or lo & 0xfffff != 0x50513:
+            raise ValueError(f'expected LUI/ADDI a0 at {pc:#x}')
+        return (hi & ~0xfff) + signed(lo >> 20, 12)
+
+    # Same one-member helper as creation. request[3] travels via s1 then
+    # s4. The bnei skips the type-one arm. The member loop jumps past the
+    # second arm before the builder reads request[3] into a2.
+    if (compressed_jump(0x7005d742, read(0x7005d742, 2), True) != 0x7005d864
+            or read(0x7005d864, 12).hex() != '0546930684fc0145ca858280'
+            or read(0x701374ee, 2).hex() != 'aa84' or read(0x70137540, 2).hex() != '24b1'
+            or literal(0x7012ec7e) != 0x7012cb50 or read(0x7012cb58, 2).hex() != '328a'
+            or read(0x7012cb6c, 8).hex() != '03453a000b192501'
+            or compressed_jump(0x7012cc4a, read(0x7012cc4a, 2), True) != 0x7012c8ec
+            or compressed_jump(0x7012cc6c, read(0x7012cc6c, 2)) != 0x7012cd90
+            or any(compressed_jump(pc, read(pc, 2), True) != 0x7012d30e for pc in (0x7012ccea,0x7012cdfc))
+            or read(0x7012cda8, 8).hex() != '03463a005285ce85'
+            or compressed_jump(0x7012cdb4, read(0x7012cdb4, 2)) != 0x7012cdc6
+            or read(0x7011f236, 2).hex() != '328a' or read(0x7011eb7e, 8).hex() != '630a0a000b170a01'
+            or (literal(0x7011eb92), literal(0x7011eb86)) != (0x61a80f, 0x71a813)):
+        raise ValueError('unexpected label discriminator or command builder')
+    for pc, target, link in ((0x7005d744, 0x701374dc, 1), (0x7013756c, 0x7012ec6c, 1),
+                             (0x7012cc36, 0x7011a5ac, 1), (0x7012c8ec, 0x7011b15c, 0),
+                             (0x7012cdb0, 0x7011eb4e, 1), (0x7011f212, 0x7005c216, 0),
+                             (0x7012cb90, 0x7011b532, 1), (0x7012c3ce, 0x7011b532, 1)):
+        if jump_target(pc, int.from_bytes(read(pc, 4), 'little'), link=link) != target:
+            raise ValueError(f'unexpected label call at {pc:#x}')
+    return dict(elf=GROUP_INSTALL_ELF, objects=objects, request_type=0, request_offset=3,
+                callback=0x7012cb50, success_path=[0x7012cc14, 0x7012cd90, 0x7011eb4e],
+                host_label=literal(0x7011eb92) & 0xffff, other_type_label=literal(0x7011eb86) & 0xffff,
+                config_sends_bypassed=[0x7012ccea, 0x7012cdfc], separate_inbound=0x7012c3b0,
+                scope='Static G outbound label route only. No inference about later Controller processing.')
 
 
 def ws63_lead_install(elf, rom, *, group_install=False, link_check=False):

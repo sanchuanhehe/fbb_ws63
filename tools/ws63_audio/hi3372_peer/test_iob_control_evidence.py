@@ -10,13 +10,39 @@ from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_
                                   SDK, START_MANIFESTS, UART, WINDOWS, checked_read, failure_order, getter_bit,
                                   base_order, dispatch_receipt, history_program, lead_report, read_code_windows, rejection_endpoint, rejection_paths,
                                   child_setup_observation, link_setup_observation, error_length_boundaries, SETUP_MANIFEST,
-                                  iv_comparison, iv_receive_counts,
+                                  iv_comparison, iv_receive_counts, outbound_label_record, unicast_labels,
                                   member_history, rejection_review, review, review_history, RX_CLASS,
                                   rx_class_program, RX_LENGTH, rx_length_field, rx_length_program, schedule_position,
                                   timing_controls, unpack_control)
 
 
 class RejectionEvidence(unittest.TestCase):
+    @unittest.skipUnless((ARTIFACTS/'hi3372-iv-last-window-20261214'/'SHA256SUMS').is_file(),
+                         'local unicast windows and SDK')
+    def test_label_route_requires_matching_producer_member_commands_and_completions(self):
+        result = unicast_labels()
+        route = result['static']
+        self.assertEqual((route['request_type'],route['host_label'],route['other_type_label']),(0,0xa80f,0xa813))
+        self.assertEqual(len(route['objects']),5)
+        self.assertEqual(len(result['windows']),2)
+        for name,row in result['windows'].items():
+            observed, binding = row['observed'], row['binding']
+            self.assertEqual((observed['label'],observed['create']),('0801a2000100','080001a2000100'))
+            self.assertEqual(observed['explicit_configuration_rows'],0)
+            self.assertIsNone(observed['other_hci_commands'])
+            raw = (ARTIFACTS/name/'observed-3372/native-member-hci.bin').read_bytes()
+            for field in ('g_generation','g_connection','external_set','g_handle','label','member_slot'):
+                with self.assertRaises(ValueError):
+                    outbound_label_record(raw,dict(binding,**{field:binding[field]+1}),0xa80f)
+            # Queue body, send body, send return, status and final callback.
+            for idx,off in ((0,12),(1,13),(2,0),(3,2),(7,15),(9,13),(12,0)):
+                changed = bytearray(raw)
+                changed[36+20*idx+off] ^= 1
+                with self.assertRaises(ValueError):
+                    outbound_label_record(bytes(changed),binding,0xa80f)
+            with self.assertRaises(ValueError):
+                outbound_label_record(raw,binding,0xa813)
+
     @unittest.skipUnless((ARTIFACTS/'hi3372-iv-last-window-20261214'/'SHA256SUMS').is_file(),
                          'local sealed IV comparison')
     def test_iv_order_uses_original_failure_and_late_retirement_separately(self):

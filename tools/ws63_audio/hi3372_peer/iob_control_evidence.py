@@ -806,6 +806,57 @@ def iv_comparison():
                 scope='Two distinct protected sessions. G and T clocks are local. No RF, no inferred success from zero errors.')
 
 
+def outbound_label_record(raw, binding, label_opcode):
+    """Match a complete one-member G journal. Only the two public command bodies are returned."""
+    from compare_native_parent import labels_before_create
+    from observe_3372 import native_member_hci_record
+    trace = native_member_hci_record(raw)
+    fields = ('g_generation', 'g_connection', 'external_set', 'g_handle')
+    generation, conn, group, handle = identity = tuple(binding[k] for k in fields)
+    require(trace.get('complete') and not trace['overflow'] and labels_before_create(trace)
+            and (trace['generation'], trace['conn'], trace['set'], trace['handle']) == identity,
+            'missing or crossed G label/member')
+    require(binding['label'] == binding['member_slot'] == 0 and label_opcode == 0xa80f,
+            'unexpected label or member slot')
+    rows = trace['entries']
+    phases = [('queue',label_opcode), ('send',0x280f), ('send_return',0x280f), ('ingress',0x280f),
+              ('retire',label_opcode), ('label_report',0), ('queue',0xa812), ('send',0x2812),
+              ('send_return',0x2812), ('ingress',0x2812), ('retire',0xa812),
+              ('member_callback',0), ('member_callback',0)]
+    require([(r['stage'],r['opcode']) for r in rows] == phases, 'unexpected G member command sequence')
+    label = struct.pack('<BBHH', group, 1, handle, conn)
+    create = struct.pack('<BBBHH', group, binding['label'], 1, handle, conn)
+    for start, body in ((0,label), (6,create)):
+        queued, send, ret, reply, retired = rows[start:start+5]
+        require(queued['detail'] == group and send['detail'] == 0xa1
+                and all((r['length'],r['prefix']) == (len(body),body.hex()) for r in (queued,send))
+                and (ret['length'],ret['detail']) == (len(body)+5,0)
+                and (reply['event_type'],reply['status'],reply['length']) == (1,0,4)
+                and reply['prefix'] == struct.pack('<HBB', send['opcode'],1,0).hex()
+                and not retired['detail'], 'unmatched label/create submission, result or retirement')
+    require((rows[11]['member_state'],rows[11]['reason'],rows[12]['member_state']) == (1,0,2),
+            'missing G UP or DOWN')
+    return dict(sha256=sha(raw),generation=generation,connection=conn,group=group,member=handle,
+                used=len(rows),label=label.hex(),create=create.hex(),label_status=0,create_status=0,
+                down_reason=rows[12]['reason'],explicit_configuration_rows=0,other_hci_commands=None)
+
+
+def unicast_labels():
+    from audit_iob_install import unicast_label_route
+    from observe_309 import LINK_WINDOWS
+    host = ARTIFACTS/'hi3372-group-install-20261213/checked/application.elf'
+    route = unicast_label_route(host.read_bytes())
+    runs = {}
+    for name in LINK_WINDOWS:
+        folder = ARTIFACTS/name
+        report = media_review(folder)
+        raw = (folder/'observed-3372/native-member-hci.bin').read_bytes()
+        runs[name] = dict(manifest=report['manifest'], binding=report['binding'],
+                          observed=outbound_label_record(raw, report['binding'], route['host_label']))
+    return dict(version=1, static=route, windows=runs, engine_inputs=None, mic=None,
+                scope='Per-window outbound member observer. No inbound, global HCI or air attribution.')
+
+
 def replay(trial, *, edges=False, lead=False, dispatch=False, history=False):
     from coupler_ft1 import binding
     manifest = (trial/'SHA256SUMS').read_bytes()
@@ -1114,12 +1165,15 @@ if __name__ == '__main__':
     mode.add_argument('--rx-rejection', action='store_true', help='compare RX_LEAD against archived per-role RX errors')
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     mode.add_argument('--iv-order', action='store_true', help='compare the two frozen protected 309 initialization orders')
+    mode.add_argument('--unicast-label', action='store_true', help='pair the G label producer with the two original journals')
     args = parser.parse_args()
-    if args.iv_order and (args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
-        parser.error('IV order requires the two original sealed windows and no export')
+    if (args.iv_order or args.unicast_label) and (args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
+        parser.error('comparison requires the two original sealed windows and no export')
     if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.iv_order:
+    if args.unicast_label:
+        report = unicast_labels()
+    elif args.iv_order:
         report = iv_comparison()
     elif args.rx_length:
         report = rx_length_program((args.root/RX_LENGTH/'session.log').read_text(), args.sdk, args.export)
