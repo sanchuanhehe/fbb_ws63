@@ -78,9 +78,37 @@ static void finish_free(void)
     assert(!pthread_join(worker,NULL) && !pthread_barrier_destroy(&gate));
     assert(freed==1 && hi3372_pcm_sdu_idle(9));
 }
+static void make_inbound(uint32_t index,uint8_t raw[332])
+{
+    uint16_t psn=(uint16_t)(65534+index);
+    const uint8_t header[]={72,1,0,0,0xa2,0,68,1,(uint8_t)psn,(uint8_t)(psn>>8),64,1};
+    memcpy(raw,header,sizeof(header));
+    assert(audio_pcm_generate_frame(&session.owner.ap[1].format,AUDIO_PCM_RAMP,0,
+        0x8002+index*160,raw+12,320)==AUDIO_OK);
+}
+#ifdef HI3372_RX_LEAD
+static void deliver_lead(uint32_t index)
+{
+    uint8_t raw[332];
+    make_inbound(index,raw);
+    __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
+    memset(raw,0,sizeof(raw));
+}
+#endif
 unsigned long osal_msleep(unsigned ms)
 {
     tick+=1000*ms;
+#ifdef HI3372_RX_LEAD
+    if(lead.magic && !lead.opened && tick>lead.begin && tick<=lead.due) {
+        assert(!stats.generated && !stats.accepted && posted);
+        if(mode==20 && (tick-lead.begin)%PERIOD_US==1000)
+            deliver_lead((tick-lead.begin)/PERIOD_US);
+        if(mode==31 && auth_ok) {
+            auth_ok=false;
+            hi3372_configure_down_locked();
+        }
+    }
+#endif
     if(response_due && tick>=response_due) {
         response_due=0;
         start_callback();
@@ -139,6 +167,14 @@ uint32_t sle_iso_send_data(uint8_t type,uint8_t group,const struct hi3372_pcm_me
     assert(!type && group==8 && id->connection==12 && !id->member && s->size==320 && posted);
     assert(audio_pcm_ramp_identify(&session.owner.ap[0].format,0x1001,s->pcm,s->size,&index)==AUDIO_OK);
     assert(index==s->sequence && index<300);
+#ifdef HI3372_RX_LEAD
+    assert(lead.opened && tick>=lead.due && lead.observed==lead.due &&
+           lead.due-lead.begin==400000 && stats.source_begin==lead.due);
+    if(mode==20) {
+        if(index<260)deliver_lead(index+40);
+        return 0;
+    }
+#endif
     if(mode==27 || (mode==35 && index))return 42;
     if(mode==31) {
         auth_ok=false;
@@ -150,10 +186,8 @@ uint32_t sle_iso_send_data(uint8_t type,uint8_t group,const struct hi3372_pcm_me
         __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,bad);
         __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,other);
     }
-    uint16_t psn=(uint16_t)(65534+index);
-    uint8_t raw[332]={72,1,0,0,0xa2,0,68,1,(uint8_t)psn,(uint8_t)(psn>>8),64,1};
-    assert(audio_pcm_generate_frame(&session.owner.ap[1].format,AUDIO_PCM_RAMP,0,
-        0x8002+index*160,raw+12,320)==AUDIO_OK);
+    uint8_t raw[332];
+    make_inbound(index,raw);
     if(mode==24 && index==10)raw[331]^=1;
     if(mode==25 && index==12)raw[5]|=0x40;
     if(mode==34 || mode==35) {
@@ -279,6 +313,21 @@ static void exercise_fault_quiet(void)
 static int verify_media(void)
 {
     assert(methods.started && !channel_record.invalid);
+#ifdef HI3372_RX_LEAD
+    assert(fwrite(&lead,1,sizeof(lead),stdout)==sizeof(lead));
+    if(mode==20) {
+        assert(lead.generation==9 && lead.conn==12 && lead.member==0xa2);
+        assert(lead.valid==40 && lead.callbacks==40 && lead.consumed==34);
+        assert(stats.first_callback<lead.observed && stats.first_generated==lead.due);
+    }
+    if(mode==31) {
+        assert(lead.begin && !lead.opened && !lead.observed && !stats.source_begin);
+        assert(!stats.accepted && !stats.generated && !methods.ran && stats.fault && local_gate);
+        assert(!proof.retired && !members_retired && !path_closed && !channel_record.released);
+        check_fault_quiet(false);
+        return 0;
+    }
+#endif
     assert(boundary.generation==9 && boundary.conn==12 && boundary.member==0xa2 &&
            boundary.set==8 && !boundary.slot);
     for(unsigned i=0;i<4;++i) {

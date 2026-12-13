@@ -32,7 +32,9 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
           stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
           observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
-          local_label_update=False, peer_control=False, native_media=False):
+          local_label_update=False, peer_control=False, native_media=False, rx_lead=False):
+    if rx_lead and not native_media:
+        raise ValueError("RX lead only applies to a normal authenticated media START")
     if native_media and not peer_control:
         raise ValueError("native media requires the authenticated peer-control owner")
     if peer_control and (not host_sdu or not stock_peer_gfsk_2m or local_label_update or ssap_db):
@@ -288,7 +290,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                 for name in ("peer_local_audio", "peer_source_identity", "peer_configure", "peer_iso_group",
                              "pcm_sdu", "pcm_media"):
                     src = main / (name + ".c")
-                    src.write_text("#define HI3372_NATIVE_MEDIA 1\n" + src.read_text())
+                    lead = "#define HI3372_RX_LEAD 1\n" if rx_lead and name == "peer_local_audio" else ""
+                    src.write_text("#define HI3372_NATIVE_MEDIA 1\n" + lead + src.read_text())
             else:
                 flags.extend(("-Wl,-u,hi3372_pcm_media_sink_start", "-Wl,-u,hi3372_pcm_media_start_respond",
                               "-Wl,-u,hi3372_pcm_media_submit"))
@@ -301,7 +304,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  native_incoming_control, local_feature_control, standard_fixed_group, target_309_address,
                  stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
                  observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
-                 peer_control, native_media)
+                 peer_control, native_media, rx_lead)
 
 
 def compile_in(main):
@@ -337,7 +340,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              local_feature_control=False, standard_fixed_group=False, target_309_address=None, stock_acb_offset=False,
              stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
              observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
-             local_label_update=False, peer_control=False, native_media=False):
+             local_label_update=False, peer_control=False, native_media=False, rx_lead=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -370,6 +373,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                             "__wrap_hci_tl_gle_recv_icb_data_proc", "hi3372_first_icb",
                             "hi3372_media_boundary", "hi3372_pcm_sdu_sample_locked", "hi3372_first_tx_icb",
                             "hi3372_tx_handoff"))
+            if rx_lead:
+                symbols.extend(("hi3372_rx_lead", "hi3372_media_loss_tail"))
         if configure_sink:
             symbols.extend(("hi3372_configure_sink", "hi3372_pcm_sink_config_record"))
         if native_parent:
@@ -483,6 +488,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
             manifest["peer_control"] = {"server_owner": "source_identity", "service": 0x0605,
                                         "method": 0x1017, "event": 0x1018, "ap": [0x1015, 0x1016],
                                         "media_enabled": native_media}
+            if rx_lead:
+                manifest["rx_lead"] = {"version": 1, "lead_us": 400000, "source_frames": 300,
+                                       "diagnostic_only": True, "direction": "FangGe RX before local TX"}
         manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
             "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:
@@ -572,6 +580,8 @@ if __name__ == "__main__":
                    help="publish management method/event on the same guarded 0614 server, no media START")
     p.add_argument("--native-media", action="store_true",
                    help="one authenticated dual START, 300 x 320B at 10ms, STOP and RELEASE")
+    p.add_argument("--rx-lead", action="store_true",
+                   help="diagnostic only: after dual START serve RX for 400 ms before local generation")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
@@ -580,4 +590,4 @@ if __name__ == "__main__":
           a.native_standard_create_control, a.native_incoming_open_control, a.local_feature_control,
           a.standard_fixed_controller_group, a.target_309_address, a.stock_acb_offset, a.stock_acb_offset_phase_control,
           a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness,
-          a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media)
+          a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media, a.rx_lead)

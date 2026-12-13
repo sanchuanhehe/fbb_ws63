@@ -1905,3 +1905,27 @@ python3 -B "$p/live_map.py" "$t"
 硬件入口与回放分开。serial_flash 会改写并复位 309，observe_309 的采集
 模式会用 nRESET，observe_3372 的正常启动会复位方格。一次性窗口不可重用，
 不访问 E310。两种旧模式 TX_PD 和 TX_WIRE 仍各自执行原有前置检查。
+
+### 方格先接收、稍后开始产生 PCM 的诊断构建
+
+仅在原生双向媒体候选已有的构建参数后加 `--rx-lead`。依赖原 SDK、Clang、
+Python 3 和下列工具原有的头文件。命令从仓库根运行，使用新输出目录，
+仅生成 SDK 签名应用、ELF、map、清单及夹具，均不操作设备。
+
+~~~sh
+p=tools/ws63_audio/hi3372_peer
+d=$(mktemp -d artifacts/ws63-audio/rx-lead-XXXXXXXX)
+bash "$p/check_peer_control.sh" "$d/control"
+bash "$p/check_host_paths.sh" "$d/paths"
+python3 -B "$p/build.py" ../hi3372/headset "$d/sdk" --native-label-control \
+  --target-309-address 026300000309 --stock-acb-offset --stock-acb-offset-phase-control \
+  --stock-peer-schedule-control --stock-peer-gfsk-2m --host-sdu --peer-control \
+  --native-media --rx-lead -j8
+~~~
+
+两次 START 和 sink 绑定成功后，AS 任务在原播放轴上继续消费，400 ms 后
+才启动本地 300 帧源。中途失去父链、成员、时基或错过首个生成周期则取消。
+hi3372_rx_lead 是 64 B 任务记录，含代次、连接、成员、起点、绝对目标、
+实际检查时间、检查时已看到的回调、有效、消费计数及打开标志。它不能
+证明 T 确实提前发射。独立记录 12 B 的 hi3372_media_loss_tail。
+不将 400 ms 算成源时长，不与同起点性能样本合并。未指定参数的旧构建保持原行为。

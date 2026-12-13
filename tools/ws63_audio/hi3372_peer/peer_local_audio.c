@@ -439,6 +439,50 @@ static bool accept_sink(uint32_t gen,uint16_t conn)
     return false;
 }
 
+#ifdef HI3372_RX_LEAD
+/* Diagnostic source order only. Keep both STARTs, the real RX task, the sink
+ * timeline and the normal TX loop. No early SDU or synthetic packet is sent.
+ * The receipt is read only after the AS task has exited. */
+enum { RX_LEAD_US = 400000 };
+static struct {
+    uint32_t magic,version,size,generation,conn,member;
+    uint64_t begin,due,observed;
+    uint32_t callbacks,valid,consumed,opened;
+} lead __asm__("hi3372_rx_lead") __attribute__((used));
+_Static_assert(sizeof(lead)==64,"RX lead evidence ABI");
+
+static bool serve_rx_first(uint32_t gen,uint16_t conn,uint64_t begin)
+{
+    if(lead.magic || stats.generated || stats.accepted || begin>UINT64_MAX-RX_LEAD_US)return false;
+    lead.magic=0x444c5852;
+    lead.version=1;lead.size=sizeof(lead);
+    lead.generation=gen;lead.conn=conn;lead.member=stats.member;
+    lead.begin=begin;lead.due=begin+RX_LEAD_US;
+    uint64_t previous=begin;
+    for(unsigned i=0;i<800 && current(gen,conn);++i) {
+        uint64_t now=hi3372_media_now_us();
+        if(now<previous)break;
+        if(now>=lead.due) {
+            unsigned key=osal_irq_lock();
+            if(media_live_locked(gen,conn) && stats.member==lead.member &&
+               !stats.generated && !stats.accepted && now-lead.due<PERIOD_US) {
+                lead.observed=now;
+                lead.callbacks=stats.callbacks;
+                lead.valid=stats.valid;
+                lead.consumed=stats.consumed;
+                lead.opened=1;
+            }
+            osal_irq_restore(key);
+            return lead.opened!=0;
+        }
+        (void)consume(now,false);
+        previous=now;
+        osal_msleep(1);
+    }
+    return false;
+}
+#endif
+
 bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
 {
     if(osal_in_interrupt() || !stats.linked || !accept_sink(gen,conn))return false;
@@ -448,6 +492,10 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
     hi3372_pcm_config_route r=route(LOCAL_SOURCE);
     uint64_t base=hi3372_media_now_us();
     if(!tx || !base)return false;
+#ifdef HI3372_RX_LEAD
+    if(!serve_rx_first(gen,conn,base))return false;
+    base=lead.due;
+#endif
     stats.source_begin=base;
     unsigned i=0;
     for(unsigned poll=0;poll<6000 && current(gen,conn);++poll) {

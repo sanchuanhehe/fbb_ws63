@@ -31,10 +31,16 @@ echo '14 CM scenarios passed'
     "$p/test_peer_configure.c" "$w/core/audio_service_owner.c" -o "$out/ap"
 "$out/ap"
 echo '10 configured AP and path scenarios passed'
-"${CC:-clang}" "${flags[@]}" -DHI3372_CONFIGURE_SINK -DHI3372_NATIVE_ISO_GROUP \
-    -DHI3372_NATIVE_CONTROLLER_GROUP -DHI3372_NATIVE_OPEN_CONTROL -DHI3372_NATIVE_HOST_SDU \
-    -DHI3372_NATIVE_MEDIA -pthread -I"$p/sdu" "$p/test_peer_configure.c" "$w/core/audio_service_owner.c" \
-    "$p/sdu/pcm_sdu.c" "$p/sdu/pcm_media.c" -o "$out/native-media"
+media_flags=("${flags[@]}" -DHI3372_CONFIGURE_SINK -DHI3372_NATIVE_ISO_GROUP
+    -DHI3372_NATIVE_CONTROLLER_GROUP -DHI3372_NATIVE_OPEN_CONTROL -DHI3372_NATIVE_HOST_SDU
+    -DHI3372_NATIVE_MEDIA -pthread -I"$p/sdu" "$p/test_peer_configure.c" "$w/core/audio_service_owner.c"
+    "$p/sdu/pcm_sdu.c" "$p/sdu/pcm_media.c")
+"${CC:-clang}" "${media_flags[@]}" -o "$out/native-media"
+"${CC:-clang}" "${media_flags[@]}" -DHI3372_RX_LEAD -o "$out/rx-lead"
+for scenario in a b d h l; do
+    "$out/rx-lead" "$scenario" > "$out/rx-lead-$scenario.bin"
+    echo "RX before local TX $scenario PASS"
+done
 export PYTHONPATH="tools/ws63_audio:$p${PYTHONPATH:+:$PYTHONPATH}"
 for scenario in {a..r}; do
     d="$out/boundary-$scenario"
