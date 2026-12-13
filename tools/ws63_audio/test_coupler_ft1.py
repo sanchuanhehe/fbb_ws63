@@ -117,6 +117,50 @@ class Frame(unittest.TestCase):
             self.assertEqual(len(f.combine([a,b|change])),2)
 
 
+class Envelope(unittest.TestCase):
+    def setUp(self):
+        self.iq = np.full((480000,2), [1100,-400],dtype='<i2')
+        self.g = [dict(event=i,start=159999*i,role='G') for i in range(3)]
+
+    def test_fractional_grid_no_overlap_and_dc_rejection(self):
+        # The G fit covers [0,479997). DC and samples after that range cannot vote.
+        self.iq[479997:] = 2047
+        self.iq[159999:159999+800:2,0] += 24
+        result = f.rx2_activity(self.iq,self.g,3)
+        self.assertEqual(result['period_scans'],159999)
+        rows = result['events']
+        self.assertEqual([r['start'] for r in rows], [0,159999,319998])
+        self.assertEqual([r['end'] for r in rows], [159999,319998,479997])
+        self.assertEqual([r['peak_first_3250us'] for r in rows],[0,12,0])
+        self.assertEqual([r['peak_rest'] for r in rows],[0,0,0])
+        self.assertEqual(rows[1]['bins_over'],{'6':[0],'10':[0],'20':[]})
+
+    def test_t_cannot_anchor_grid_or_vote_from_one_view(self):
+        t = dict(event=1,start=186000,role='T',views=[1],length=324)
+        self.assertEqual(f.rx2_activity(self.iq,self.g+[t],3),f.rx2_activity(self.iq,self.g,3))
+        for anchors in (self.g[:2]+[t], self.g+[self.g[1]], self.g[:2]+[dict(self.g[2],start=280000)]):
+            with self.assertRaises(ValueError):
+                f.rx2_activity(self.iq,anchors,3)
+        with self.assertRaises(ValueError):
+            f.rx2_activity(self.iq[:-10],self.g,3)
+
+    def test_pulse_edges_only_on_intact_unclipped_burst(self):
+        t = dict(event=1,start=186000,role='T',views=[2,1],length=324)
+        self.iq[:] = 0
+        self.iq[186000:186000+1354*16,0] = 50
+        result = f.rx2_activity(self.iq,self.g+[t],3)
+        pulse, = result['dual_t_pulses']
+        self.assertEqual([(c['begin_us'],c['exclusive_end_us']) for c in pulse['crossings']],
+                         [(0,1354)]*3)
+        self.iq[186000,0] = -2048
+        self.assertEqual(f.pulse_edges(self.iq,186000,324)['crossings'],[])
+        self.iq[186000,0] = 50
+        self.iq[187600:187616] = 0
+        self.assertEqual(f.pulse_edges(self.iq,186000,324)['crossings'],[])
+        with self.assertRaises(ValueError):
+            f.pulse_edges(self.iq,100,324)
+
+
 class Events(unittest.TestCase):
     def setUp(self):
         self.table = [dict(event=i,seed=64+16*i,t_rf=44,g_rf={'stay':44,'follow':42})

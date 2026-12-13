@@ -492,21 +492,76 @@ def alias_review(primary, supplemental, table):
     return info
 
 
-def scan(trial, workers, *, edge_review=False):
+def pulse_edges(iq, start, length):
+    """Contrast around an already decoded burst, never used to choose a packet."""
+    per_us = RATE//1_000_000
+    duration, remainder = divmod(SPS*(PREFIX+CONTROL+length*8+CRC_WIDTH),per_us)
+    first, last = start-32*per_us, start+(duration+32)*per_us
+    require(not remainder and duration > 64 and 0 <= first < last <= len(iq),
+            'incomplete RX2 burst interval')
+    raw = iq[first:last].astype(np.int64)
+    power = np.sum(raw*raw,axis=1).reshape(-1,per_us).mean(axis=1)
+    floor = float(np.median(np.r_[power[:16],power[-16:]]))
+    inside = float(np.median(power[64:-64]))
+    rails = int(np.count_nonzero((raw == -2048) | (raw == 2047)))
+    crossings = []
+    if inside > floor and not rails:
+        for fraction in (.25,.5,.75):
+            above = np.flatnonzero(power > floor+(inside-floor)*fraction)
+            # Do not merge split runs or turn a truncated burst into a start/end.
+            if (len(above) and above[0] > 0 and above[-1] < len(power)-1 and
+                    above[-1]-above[0]+1 == len(above) and above[0] < 32+duration//2 <= above[-1]):
+                crossings.append(dict(fraction=fraction,begin_us=int(above[0])-32,
+                                      exclusive_end_us=int(above[-1])+1-32))
+    return dict(start_scan=start, duration_us=duration, floor_power=floor, interior_power=inside,
+                rail_words=rails, crossings=crossings)
+
+
+def rx2_activity(iq, joins, events):
+    """Partition one conditional ADC timeline. Only primary G data fixes its slope."""
+    points = [(r['event'],r['start']) for r in joins if r['role']=='G']
+    require(len(points) >= 3 and len({e for e,_ in points}) == len(points) and
+            all(0 <= e < events for e,_ in points), 'missing or duplicate G anchors')
+    x, y = zip(*points)
+    n = len(points)
+    den = n*sum(e*e for e in x)-sum(x)**2
+    slope = n*sum(e*p for e,p in points)-sum(x)*sum(y)
+    intercept = sum(y)*den-sum(x)*slope
+    require(slope > 0 and all(abs(n*(p*den-e*slope)-intercept) <= n*den*16*125 for e,p in points),
+            'inconsistent G grid')
+    # Round each boundary independently. Fractional sample drift must not create
+    # overlapping bins or holes. Use Python integers for the large products.
+    total = 200*n*den
+    limits = [(200*intercept+i*n*slope+total//2)//total for i in range(events*200+1)]
+    require(0 <= limits[0] < limits[-1] <= len(iq) and
+            all(b-a in (799,800,801) for a,b in zip(limits,limits[1:])), 'invalid ADC coverage')
+    rows = []
+    for event in range(events):
+        bounds = np.asarray(limits[200*event:200*event+201])
+        segment = iq[bounds[0]:bounds[-1]].astype(np.int64)
+        starts = bounds[:-1]-bounds[0]
+        count = np.diff(bounds)
+        sums = np.add.reduceat(segment,starts,axis=0)
+        squares = np.add.reduceat(segment*segment,starts,axis=0).sum(axis=1)
+        ac = count*squares-(sums*sums).sum(axis=1)
+        rms = np.sqrt(ac)/count
+        rows.append(dict(event=event, start=limits[200*event], end=limits[200*event+200],
+                         peak_first_3250us=float(rms[:65].max()), peak_rest=float(rms[65:].max()),
+                         bins_over={str(v):np.flatnonzero(ac > (count*v)**2).tolist() for v in (6,10,20)}))
+    pulses = [dict(event=r['event'], **pulse_edges(iq,r['start'],r['length'])) for r in joins
+              if r['role']=='T' and sorted(r['views']) == [1,2]]
+    return dict(g_anchors=points, period_scans=slope/den, origin_scans=intercept/(n*den),
+                nominal_bin_us=50, events=rows, dual_t_pulses=pulses)
+
+
+def scan(trial, workers, *, edge_review=False, envelope=False):
+    require(not (edge_review and envelope), 'choose one diagnostic')
     record, identity, channels, m, startup = evidence(trial)
-    centres = EDGE_BINS if edge_review else CENTRES
-    def run(task):
-        n, centre = task
-        return [dict(channel=n, **r) for r in scan_channel(channels[n], centre, identity['sync'],
-                                                          identity['crc_inputs'], edge_review=edge_review)]
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        rows = [r for block in pool.map(run, [(n,c) for n in channels for c in centres]) for r in block]
-    packets = combine(rows)
     table = predict(m)
     require(startup['complete'] and startup['scope']['parent'] == identity['t']['parent']
             and startup['handle'] == identity['t']['handle'] and startup['epoch'] == identity['t']['child'],
             'foreign startup transaction')
-    if edge_review:
+    if edge_review or envelope:
         frozen = trial/'ft1-review.json'
         digest = sha(frozen)
         entries = [s.split()[0] for s in (trial/'SHA256SUMS').read_text().splitlines()
@@ -517,6 +572,23 @@ def scan(trial, workers, *, edge_review=False):
                 base['instrument']==record and base['identity']==identity and
                 combine(base['observations'])==base['packets'] and
                 schedule(base['packets'],table,startup)==base['schedule'], 'unbound primary evidence')
+        if envelope:
+            timing = base['schedule']
+            return dict(version=1, scope='RX2 wideband AC RMS in ADC counts. Conditional on the original '
+                        'primary schedule. No source, packet, PD, silence or actual RX gate inference from energy.',
+                        primary_sha256=digest, iq_sha256=record['sha256'],
+                        coverage=coverage(table,timing['first_tx'],timing['crc24_fits']),
+                        activity=rx2_activity(channels[2],timing['joins'],len(table)),
+                        performance_eligible=False)
+    centres = EDGE_BINS if edge_review else CENTRES
+    def run(task):
+        n, centre = task
+        return [dict(channel=n, **r) for r in scan_channel(channels[n], centre, identity['sync'],
+                                                          identity['crc_inputs'], edge_review=edge_review)]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        rows = [r for block in pool.map(run, [(n,c) for n in channels for c in centres]) for r in block]
+    packets = combine(rows)
+    if edge_review:
         return dict(version=1, scope='Offline digital edges only. Aliasing and attenuation unknown. '
                     'No change to primary event assignment, packet count or TXPD and PCM verdicts.',
                     primary_sha256=digest, iq_sha256=record['sha256'], digital_bins_mhz=centres,
@@ -535,10 +607,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trial', type=Path)
     parser.add_argument('--workers', default=3, type=int, choices=range(1,7))
-    parser.add_argument('--edge-review', action='store_true',
-                        help='separate ±7 MHz digital-bin diagnostics for an already sealed primary scan')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--edge-review', action='store_true',
+                      help='separate ±7 MHz digital-bin diagnostics for an already sealed primary scan')
+    mode.add_argument('--rx2-envelope', action='store_true',
+                      help='measure RX2 ADC activity separately from the sealed packet verdicts')
     args = parser.parse_args()
-    report = scan(args.trial.resolve(strict=True), args.workers, edge_review=args.edge_review)
+    report = scan(args.trial.resolve(strict=True), args.workers, edge_review=args.edge_review,
+                  envelope=args.rx2_envelope)
     print(json.dumps(report, indent=2, allow_nan=False))
 
 

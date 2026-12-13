@@ -906,3 +906,54 @@ python3 -B "$e/check-headers.py" "$ref" "$t" "$e/alias.json" | cmp - "$e/indepen
 
 12 项 FT1 主机用例通过。已复现原输出、带边输出与独立复算。未改变原
 空口主判据、原生接收状态门、应用交付统计或固件。
+
+### 同次 TX_WIRE 的 RX2 包络复核
+
+**目的**　核对事件 59 的 ADC 活动时长，分开检查前四个描述符附近是否有
+落在预留内的相当幅度。先探索过 100 µs 分块，再用 50 µs 分块复算。
+这是回顾分析，沿用原方向条件解和原包数。没有重新采集或更改判决。
+
+**时间轴**　仅用主结果中 8 个通过数据 CRC 的 G 点拟合扫描坐标，T 点不
+参与回归。起点 8159453.279，周期 159999.0663 扫描。将 135 个条件事件
+各划为 200 个 50 µs 小段，按分数周期取整公共边界。每段分别去掉 I、Q
+均值，取两分量方差和的平方根，单位是 ADC 计数。复算从联合文件第 3、4
+列独立读取，以浮点方差核对整数累加。共 27000 段，无重叠或漏分区。
+这只描述已保存的数组，不能证明采样链没有丢样。
+
+| 条件观察 | 结果 | 可判范围 |
+|---|---|---|
+| 每事件前 3250 µs | 6、10、20 三个数值门槛均仅事件 59 第 32～59 段超出 | 包含相对 1600～3000 µs，不能用幅度认包 |
+| 事件 59 的 T 包 | RX2 峰值 40.030，无触轨。原解码起点 17625291，时长 1354 µs | 两路同包见前节，方向仍依赖原有配准 |
+| 其余 134 个事件 | 预留内最大 4.346 以下，事件 14～18 各不超过 4.052 | 大部分机会在测量带外，不证明没有发射 |
+| 预留之外 | 大于 6 的分段涉及 20 个事件，均在 5200～5450 µs，含 15、16、17 | 不归给首四个 TXPD，也不按相位判父连接 |
+
+对已解出的事件 59，另以 1 µs 为单位检查未去直流的复功率。前后各取
+32 µs，在远端各 16 µs 求基底中位数，包内去掉两端各 32 µs 求中位数。
+两者为 11.53125 和 1588.71875 计数平方。以该差值的 25%、50%、75%
+检查连续超出区间，相对解码起点分别为 [−2,1355)、[−1,1355)、[−1,1355) µs。
+滤波、启动斜坡和判定方法都会影响边沿。该结果支持 ADC 上的持续带载，
+不能转成 G 实际接收使能、校准传播时延、特定 TXPD 或对端交付。
+
+**反例**　309 接收掩码 0x8008 的 4 个事件为 16、33、34、59，预测中心
+2452、2414、2410、2444 MHz，仅最后一个在原搜索范围。309 本轮 TXPD
++10 bit7 未置位的退休也有 4 笔，但 LIVE_MAP、MAP_INGRESS、MEMBER_RX
+三轮分别是 5 与 4。TX_PD 和 TX_WIRE 的 4 与 4 不能给出一一对应或因果。
+原始 UART 摘要和逐轮核对在 envelope/independent.json。原厂错误门不变。
+
+在仓库根离线检查，保留初次遗漏历史 PHY 模型路径的 suite.log。加上
+extra-model.sha256 对应的旧模型后 67 项通过，含 15 项 FT1。主解码与带边
+输出逐字节复现。无需登录设备。
+
+```sh
+set -euo pipefail
+export OPENBLAS_NUM_THREADS=1
+t=artifacts/ws63-audio/hi3372-tx-wire-gated-window-20261213
+e=artifacts/ws63-audio/hi3372-b2-map-candidate-20261213/envelope
+sha256sum --quiet -c "$e/inputs.sha256"
+python3 -B tools/ws63_audio/coupler_ft1.py "$t" --rx2-envelope | cmp - "$e/result.json"
+python3 -B "$e/check.py" | cmp - "$e/independent.json"
+m=artifacts/ws63-audio/coupler-iob-rf-20261121-r1/offline-sync/model
+sha256sum --quiet -c "$e/extra-model.sha256"
+PYTHONPATH="$m:tools/ws63_audio:tools/ws63_audio/hi3372_peer" python3 -B -m unittest \
+  test_coupler_ft1 test_coupler_phy_review test_coupler_rf test_passive_rx2 test_passive_transition
+```

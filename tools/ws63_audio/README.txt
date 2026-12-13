@@ -10408,3 +10408,10 @@ coupler_ft1.py 只读分析已封存的方格 HANDOFF G 和 309 TX_PD T 单次�
 某个 TXPD 已经发射。补充结果写在另一个目录，禁止覆盖原 ft1-review.json。
 
   OPENBLAS_NUM_THREADS=1 python3 -B tools/ws63_audio/coupler_ft1.py "$t" --edge-review
+
+可选 --rx2-envelope 与 --edge-review 分开执行。以封存主结果中通过数据 CRC 的
+G 点拟合 ADC 网格，按 50 µs 列出同一 RX2 宽带记录的交流幅度。仅对主结果内
+两路一致的 T 包检查 1 µs 功率边沿。输出是 ADC 计数，不能补判未收到的包、
+更改方向、归属 TXPD、断定静默或判断方格开窗。仍为纯离线操作。
+
+  OPENBLAS_NUM_THREADS=1 python3 -B tools/ws63_audio/coupler_ft1.py "$t" --rx2-envelope
