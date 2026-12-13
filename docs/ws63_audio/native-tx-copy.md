@@ -758,3 +758,20 @@ ASan、UBSan 及泄漏检查，分别 1823/1823 和 1824/1824，Python 57 项通
 复核解析，主机命令见该目录 host.sh，复跑使用新的输出与构建目录。
 下次先复核 T301 的 SDK 版本、签名范围和板上实际前像，不能沿用旧还原包。
 尚无新增 301／305 实板或性能结果。
+
+### T301 候选 SDK 构建复核
+
+`bf6da3b87` 依原 `rx-retention-t301-20261209` 的 82 项 argv 仅替换输出目录。
+共享 SDK 构建退出 0，复核 1454 个 manifest 输入。相对历史 ELF，queue 增长
+480 B、channel 160 B、work 24 B。三对象合计 664 B，未折算成整机 RAM。
+实际链接中 0x29036a 记录通知、0x290370 调原通知、0x290376 登记分支、
+0x2915ce 取出。固件含 R1_RX_WAKE，封包恰含一次原签名应用。
+
+证据同在 `artifacts/ws63-audio/`，目录 `build-periodic-rx-wake-t301-20261214/`
+含 driver-command.json、ELF、map、签名、FWPKG 及完整清单。
+ELF SHA-256 为 `2ff0934d7507d2486adfb72a96e96a476471b53856fb94b8bfbde4b66bde5e4b`，
+签名 SHA-256 为 `52c643d3025cdfc77dfc394a594bec8757822ca6db4c5ec2c962ff9a128041b3`。
+运行 `python3 -B artifacts/ws63-audio/check-periodic-rx-wake-t301-20261214/check.py`
+只读复算，清单摘要 `738164f27a7d269b3df6c8a3446a1e1e6cd9759f008bd15442144e6f11e05086`。
+1785728 B 签名在历史 [0x230000,0x3e4000) 余 128 B。本轮未写板。
+相同参数不足以消除 3520c7b3c 至本候选的其他源码差异，不认定为单变量实测。
