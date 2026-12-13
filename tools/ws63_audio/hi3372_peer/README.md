@@ -2154,10 +2154,14 @@ p=tools/ws63_audio/hi3372_peer
 python3 -B "$p/rx_reject.py" --plan
 python3 -B -m unittest test_rx_reject
 python3 -B "$p/rx_reject.py" --decode
+python3 -B "$p/rx_reject.py" --review
 ```
 
-实板仅用该目录下冻结的 `bash artifacts/ws63-audio/hi3372-rx-reject-window-20261213/run.sh`，
-执行过即封存。依次用 observe_309.py 做运行态整区 AP1 回读，
+该窗口已封存，勿再执行。原 run.sh 在 AP1 长度校验时失败，未启动媒体。
+纠正校验后 continue.sh 复用同一次整区读回，只启动过一次。--review 只读，
+需要 sha256sum、已封存窗口、原部署和前序镜像，向标准输出写 JSON。退出 0
+只表示复核成功，正常释放、媒体和空口结果需分别阅读。实板原流程依次用
+observe_309.py 做运行态整区 AP1 回读，
 rx_reject.py --preflight 核对方格静止记录，--capture 监听 P2，等待
 observe_309.py 复位 309 后的在线广播标记，复位方格并临时使用一次硬件停点。
 不写 Flash，不采 IQ。只记录首个非 bit0 错误或超时，读取期间蓝牙核暂停。

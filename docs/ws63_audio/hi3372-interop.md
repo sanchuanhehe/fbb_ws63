@@ -6926,3 +6926,55 @@ Tcl 解释器夹具通过，见同级 hi3372-rx-reject-precheck-20261213。未�
 `f01476360886fe8257896f5308d4588de53e6ff594e72fb0b62f51d1ae33a773`。
 离线 448 项、75 项及 Tcl 通过。保留原冻结清单，限定这两个脚本文件的
 变更后从方格空闲复核继续，首轮仍只允许启动一次，未重新读取 AP1。
+
+### 2026-12-13 RX_REJECT 结果与首次非空字段
+
+**实板取证通过，媒体及正常退出失败。** 冻结版本 aaa0876dc，校验纠正
+f095db8e6。未换固件。G 源码 3442e0983，T 源码 241473bb4。签名应用
+SHA-256 分别为 `87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980`
+和 `4eb5353aa17ad9d33dbd1c50739c883064db0d9b114183d74376158f8c46a378`。
+ELF、T 包、原厂 Controller 及 AP1 身份见本轮 plan.json。首个预检失败后
+仍仅使用一次启动，两端各一轮，零重试、零 IQ。30 s 为观察窗口。
+
+* 认证父连接下同组 8、标签 0、成员槽 0。方格 G 连接 1、成员 0xa2，
+  原厂配组、标签、创建、两条路径安装、OPEN、START 均有独立记录。
+  T 父代次 1、ACB 0、子代次 1、句柄 1，B2 instant 49000，组周期 80。
+  以 B0/B2、成员分配、首图及读回校验关联，未把两端本地句柄当同一号。
+* G 在 0x3d16a 取得同一成员、索引 7、RXPD 0x59817900 两读一致。
+  原始状态 0x8090，拒收掩码 0x0010，低 13 位原始长度 324。该错误分支
+  不走合格包扣长。此前原生合格 12 次，合格非空 0，bit0 错误 1。
+  事件 13，排程 50040，原始 tick 50052。停点读取 415 ms，后续超时、
+  清退和发送节奏可能受影响。首个错误判定在停点前，未证明 MIC 或 IV 根因。
+* 子 ID 0x04dd92 重算同步字 0x31c753d6 与两端读回一致。T 首次装载
+  ticket 1、本地 packet 14、wire 13，事件 13。P₀=26350，F=D=26352，
+  业务 320 B，TXPD 7984，+24 为 324。原厂 START 返回时头两读均为 7984。
+  排程满足 49000 + 13 × 80 = 50040，排程和原始长度一致。实际射频方向、
+  唯一包、解密有效长度、封装和完整性结论证据不足。同包关联数为 0。
+* G 生成 13、SDK 受理 12，源门 335594 µs，首末生成跨度 299218 µs。
+  T 生成并提交 11，首末跨度 99191 µs，首次生成至观察停止 2943846 µs
+  包含停顿。T 23 个 RXPD，13 个合格零长度、10 个 bit0 零长度错误。
+  G/T 正式回调、消费、补零各 0/0，无成功交付。未作跨时钟相减。
+* T CHILD_SETUP 安装 1 次、任务样本 19 次无差异。fault −7，原生提交 11、
+  编程 10、返回 10、未编程取消计数 1、收集 11，公开结果 UNCONFIRMED 9、
+  取消 2。池已空、credit 2，PARENT_AUTH_RETIRED 为 −9。保留原严格要求
+  全量装载的 fault_tx_final.accounted=false，不能逐 ticket 归因或计正常释放。
+* G DOWN 原因 16。PSN 0…9、29、30 的 Host 和 HCI 分派均返回，仅前 11 个
+  下交 A4。PSN 30 进入、返回时均已 DOWN，成员状态 0、连接已撤、pending 0、
+  credit 16。成员 8 次完成通知共 11，DOWN 前应用 4，之后 7 次冲突均观察
+  到归还。DOWN 时 pending/credit 为 7/9，末次为 0/16。两路径有取消标记，
+  phase 7、removes 0、host_clear 0、组计数 [1,0]。保留隔离。观测支持
+  最后一笔停在本机分派层，不能补造第 12 个 Controller 完成或宣告 RELEASE。
+
+原始证据在 `artifacts/ws63-audio/hi3372-rx-reject-window-20261213/`，212 项
+清单 SHA-256 `8741dd1642299306f1c189eb77a6a2501242e30f70dd09c39ba716512b197b96`。
+读取 observe/23121309.uart.bin、observed-3372/rejection.log 及 39 份记录。
+同级 hi3372-rx-reject-evidence-20261213/frozen-result.json SHA-256 为
+`323963bb3482790b79e6da4b9b0634dfc43a63a3c31f31659eae96fa33aa1217`。
+frozen-tests.log 记录 450 项、75 项及 Tcl 通过。离线复核命令如下。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+p=tools/ws63_audio/hi3372_peer
+python3 -B "$p/rx_reject.py" --review | cmp - artifacts/ws63-audio/hi3372-rx-reject-evidence-20261213/frozen-result.json
+python3 -B -m unittest test_rx_reject
+```

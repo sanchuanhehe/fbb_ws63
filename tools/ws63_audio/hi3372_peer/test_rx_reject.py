@@ -24,6 +24,49 @@ def example():
 
 
 class RejectionWindow(unittest.TestCase):
+    def test_rejection_match_is_bounded_to_the_event(self):
+        raw = edge.decode_branch(example())
+        sample = dict(checks=dict(selected=True),ticket=1,native=dict(ticket=1,event=13,bytes=320),
+                      installed=dict(cb=13,event=13),words=dict(w24=324))
+        tx = dict(complete=True,samples=[sample])
+        # Reconstructed instant may wrap the 30-bit parent counter.
+        def correlate(row):
+            return edge.correlate(row,tx,47960,80,0x56781234)
+        result = correlate(raw)
+        self.assertTrue(result['same_event'] and result['same_numeric_length'])
+        self.assertFalse(result['unique_packet'])
+        self.assertIsNone(result['integrity_verdict'])
+        self.assertIsNone(result['air_delivery'])
+        wrapped = edge.correlate(dict(raw,schedule=0),tx,(1<<30)-1040,80,0x56781234)
+        self.assertEqual(wrapped['nominal_tick'],0)
+        self.assertFalse(correlate(dict(raw,event=12,schedule=48920))['same_event'])
+        sample['words']['w24'] = 327
+        self.assertFalse(correlate(raw)['same_numeric_length'])
+        for overrides in (dict(sync=123),dict(control=0),dict(schedule=49001)):
+            with self.subTest(overrides=overrides), self.assertRaises(ValueError):
+                correlate(dict(raw,**overrides))
+        sample['checks']['selected'] = False
+        with self.assertRaises(ValueError):
+            correlate(raw)
+
+    @unittest.skipUnless((edge.TRIAL/'SHA256SUMS').is_file() and edge.APPLICATION.is_file(),
+                         'no sealed single-hit window')
+    def test_sealed_rejection_does_not_prove_air_or_retirement(self):
+        report = edge.review()
+        self.assertTrue(report['start'])
+        self.assertEqual((report['binding']['instant'],report['event']['nominal_tick']),(49000,50040))
+        self.assertFalse(report['normal_release'] or report['business_pass'] or report['rf_samples'])
+        self.assertTrue(report['event']['same_event'])
+        self.assertEqual(report['event']['reject']['length']['raw13'],324)
+        self.assertIsNone(report['event']['reject']['length']['effective_payload'])
+        g_side, t_side = report['fangge'], report['ws63']
+        self.assertEqual((g_side['endpoint']['valid'], t_side['END'][0]['received']),(0,0))
+        self.assertEqual(g_side['dispatch']['returned_without_a4'],[30])
+        self.assertEqual((g_side['completed']['raw_total'],g_side['group']['removes']),(11,0))
+        self.assertFalse(g_side['loss']['reconciled'] or t_side['fault_tx_final']['accounted'])
+        self.assertEqual(report['ws63_pools']['credits'],2)
+        self.assertEqual(report['ws63_retained']['PARENT_AUTH_RETIRED'][0]['fault'],'-9')
+
     def test_preserve_raw_error_and_never_subtract_mic(self):
         s=edge.decode_branch(example())
         self.assertEqual((s['mask'],s['rx_tick'],s['sync'],s['event']),(16,2,0x56781234,13))
