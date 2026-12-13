@@ -71,7 +71,9 @@ set live_map [info exists ::env(PEER_LIVE_MAP)]
 if {$live_map} {
     set out $::env(READOUT)
     set window [file tail [file dirname $out]]
-    set rx_history [expr {$::env(PEER_LIVE_MAP) eq "8" && $window eq "hi3372-rx-history-window-20261213"}]
+    set rx_history [expr {$::env(PEER_LIVE_MAP) eq "8" && $window in {
+        hi3372-rx-history-window-20261213 hi3372-install-check-window-20261213
+    }}]
     set dispatch [expr {$rx_history || ($::env(PEER_LIVE_MAP) eq "7" && $window eq "hi3372-tx-dispatch-window-20261213")}]
     set lead [expr {$::env(PEER_LIVE_MAP) eq "6" && $window eq "hi3372-rx-lead-window-20261213"}]
     set rx_bracket [expr {$dispatch || $lead || ($::env(PEER_LIVE_MAP) eq "5" && $window eq "hi3372-b2-map-window-20261213")}]

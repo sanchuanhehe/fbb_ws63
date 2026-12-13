@@ -15,7 +15,7 @@ from coupler_rf import (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QU
                         FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR,
                         FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR,
                         FANGGE_VENDOR_MEDIA_TX_PD_PAIR, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR,
-                        FANGGE_VENDOR_MEDIA_PAIRS, peer_announcer_identity,
+                        FANGGE_VENDOR_MEDIA_PAIRS, FANGGE_VENDOR_INSTALL_CHECK_PAIR, peer_announcer_identity,
                         peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
 from runtime_image import ap1_read_command
@@ -79,23 +79,31 @@ RX_LEAD_309_RECEIPT = "4088b210d090ec8abddb4cc23fd60366c4f8fc48a4409642d71a203da
 RX_LEAD_AP1_RECEIPT = "2acc3eb392721d975e2f3d16544f1baa77f2aca6ca2280db04145d2095efc738"
 TX_DISPATCH_TRIAL = "hi3372-tx-dispatch-window-20261213"
 RX_HISTORY_TRIAL = "hi3372-rx-history-window-20261213"
+INSTALL_CHECK_TRIAL = "hi3372-install-check-window-20261213"
+INSTALL_CHECK_REVISION = "241473bb4e2b5c6f2df46d10b298eeb65d5b043f"
+INSTALL_CHECK_ELF = "9cc322af3e794bbea4d893430a574ce6b530add864b9ffdf78a3ba1d46cfa224"
+INSTALL_CHECK_READBACK = "f3460025fd0d448c373aa4fd5dc6aed06d7dc698c8dfe2b95d20c258c6e5bed4"
+RX_HISTORY_309_RECEIPT = "4bd988cc46a532e6aaa53ffdb669cc8e47064a8ebef462a26035770412a48249"
+RX_HISTORY_AP1_RECEIPT = "fcbcb721609cf8eaca63129958f66cde01db237ee01f9e2299551efe51067e21"
+RX_CLASS_HANDOFF = "hi3372-rx-mask-20261213"
+RX_CLASS_IDLE = "a9dfb0a4c7d1d9098c454ac3d6f589a6e481ccfee7e0367683f10f631856855c"
+HISTORY_WINDOWS = (RX_HISTORY_TRIAL, INSTALL_CHECK_TRIAL)
 TX_DISPATCH_309_RECEIPT = "276a9a92cf0877b47b6fa1ce2719015429182981e895c73c23c399b807eeeeb0"
 TX_DISPATCH_AP1_RECEIPT = "219c99f4278f7d74bfb709e55e776d930dbeb492fa4ea234865c98c0ad9d91e4"
 HOST_DISPATCH_SIGNED = "87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980"
 HOST_DISPATCH_ELF = "2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b34bd70"
 HOST_DISPATCH_REVISION = "3442e098391d7117e00bff3ae38e352a1309f402"
-# G-only updates. T remains the original B2_MAP application, with a fresh AP1
-# witness for each window. The previous T run must independently be quiet.
+# G image for each receive-first window. Only the first three reuse B2_MAP.
 LEAD_IMAGES = {RX_LEAD_TRIAL: (HOST_LEAD_SIGNED, HOST_LEAD_ELF, HOST_LEAD_REVISION),
-               **dict.fromkeys((TX_DISPATCH_TRIAL, RX_HISTORY_TRIAL),
+               **dict.fromkeys((TX_DISPATCH_TRIAL, *HISTORY_WINDOWS),
                                (HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF, HOST_DISPATCH_REVISION))}
 B2_MAP_WINDOWS = (B2_MAP_TRIAL, *LEAD_IMAGES)
 TX_WIRE_AP1_RECEIPT = "c689585c1bf0deabab0e4f368d25d2a9b073123706324ddb15fdef5f9bde179a"
 TX_WIRE_309_RECEIPT = "4428e13b7fd0d0dd7407d5fe5d74d1fb4dcec4664060bdf58219bdfb1e2af751"
 IDLE_HANDOFF = "hi3372-ctrl-words-20261213"
 IDLE_HANDOFF_RECEIPT = "c564f95292af4edf1e494b1c35139c68955f00ead01107d6d7acd30b6afb0153"
-TX_PD_BUILDS = (TX_PD_TRIAL, B2_MAP_TRIAL)
-TX_PD_WINDOWS = (*TX_PD_BUILDS, TX_WIRE_TRIAL, *LEAD_IMAGES)
+TX_PD_BUILDS = (TX_PD_TRIAL, B2_MAP_TRIAL, INSTALL_CHECK_TRIAL)
+TX_PD_WINDOWS = (TX_PD_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS)
 ANNOUNCE = b"[ACore] sle start announce in, adv_id:1"
 BOOT = b"[AUDIOCTRL] BOOT ws63-audio-control-node-2 "
 HS = ROOT.parent / "hs-openocd/output/openocd-linux-x64"
@@ -141,6 +149,8 @@ def _reuse(trial):
 
 
 def _readback_binding(trial):
+    if trial.name == INSTALL_CHECK_TRIAL:
+        return trial.name, INSTALL_CHECK_READBACK, "INSTALL_CHECK_AP1"
     if trial.name == B2_MAP_TRIAL:
         return trial.name, B2_MAP_READBACK, "B2_MAP_AP1"
     if trial.name == TX_PD_TRIAL:
@@ -223,19 +233,26 @@ def check_rx_history_plan(plan):
     _check_stamp_plan(plan, RX_HISTORY_TRIAL)
 
 
+def check_installation_plan(plan):
+    """Keep the G image and history reader, change only T's owned setup check."""
+    _check_stamp_plan(plan, INSTALL_CHECK_TRIAL)
+
+
 def _stamp_builds():
     return {RX_STAMP_TRIAL: (FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, check_stamp_plan),
             CHILD_MAP_TRIAL: (FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, check_child_map_plan),
             RX_BASE_TRIAL: (FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, check_rx_base_plan),
             MAP_INGRESS_TRIAL: (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, check_map_ingress_plan),
             TX_PD_TRIAL: (FANGGE_VENDOR_MEDIA_TX_PD_PAIR, check_tx_pd_plan),
-            B2_MAP_TRIAL: (FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, check_b2_map_plan)}
+            B2_MAP_TRIAL: (FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, check_b2_map_plan),
+            INSTALL_CHECK_TRIAL: (FANGGE_VENDOR_INSTALL_CHECK_PAIR, check_installation_plan)}
 
 
 def _check_stamp_plan(plan, window):
     build = {SED_STAMP_TRIAL: RX_STAMP_TRIAL, LIVE_MAP_TRIAL: RX_BASE_TRIAL,
              MEMBER_RX_TRIAL: MAP_INGRESS_TRIAL, TX_WIRE_TRIAL: TX_PD_TRIAL,
-             **dict.fromkeys(LEAD_IMAGES, B2_MAP_TRIAL)}.get(window, window)
+             **dict.fromkeys(LEAD_IMAGES, B2_MAP_TRIAL),
+             INSTALL_CHECK_TRIAL: INSTALL_CHECK_TRIAL}.get(window, window)
     pair, _ = _stamp_builds()[build]
     expected = dict(ws63_trial=window, ws63_deployment=window, ws63_reused=False,
                     hi3372_trial=HANDOFF_TRIAL, prior_window=HANDOFF_TRIAL, prior_fangge_phase=8,
@@ -264,7 +281,20 @@ def _check_stamp_plan(plan, window):
                             readback_309_expected=TX_PD_READBACK, ws63_flash_range=[0x230000, TX_PD_END],
                             ws63_source_revision=TX_PD_REVISION, ws63_elf=TX_PD_ELF,
                             member_rx_version=1, vendor_tx_pd_version=1)
-            if build == B2_MAP_TRIAL:
+            if build == INSTALL_CHECK_TRIAL:
+                expected.update(restore_309=B2_MAP_READBACK, readback_309_expected=INSTALL_CHECK_READBACK,
+                                ws63_source_revision=INSTALL_CHECK_REVISION, ws63_elf=INSTALL_CHECK_ELF,
+                                vendor_b2_map_version=1, rx_bracket_version=1, vendor_install_check_version=1,
+                                nominal_source_ms=3000, source_seconds=None, fault_group=True, parked_ingress=True,
+                                prior_window=RX_HISTORY_TRIAL, prior_fangge_phase=0, prior_connection_phase=3,
+                                idle_handoff=RX_CLASS_HANDOFF, idle_receipt=RX_CLASS_IDLE,
+                                hi3372_trial=TX_DISPATCH_TRIAL, hi3372_reused=True, signed=HOST_DISPATCH_SIGNED,
+                                elf=HOST_DISPATCH_ELF, fangge_source_revision=HOST_DISPATCH_REVISION,
+                                rx_lead_us=400000, rx_lead_version=1, loss_tail_version=1,
+                                tx_dispatch_version=1, rx_history_version=1)
+                if "original_309_deployment" in plan:
+                    raise ValueError("installation check needs its own follower deployment")
+            elif build == B2_MAP_TRIAL:
                 expected.update(readback_309_expected=B2_MAP_READBACK,
                                 ws63_source_revision=B2_MAP_REVISION, ws63_elf=B2_MAP_ELF,
                                 vendor_b2_map_version=1, rx_bracket_version=1,
@@ -323,11 +353,13 @@ def _check_stamp_plan(plan, window):
                                  "hits", "diagnostic_only", "performance_eligible")):
         raise ValueError("RX stamp installation cannot use a SED stop")
     aux = plan.get("passive_iq_auxiliary")
-    if window != B2_MAP_TRIAL and any(k in plan for k in ("idle_handoff", "idle_receipt", "prior_connection_phase")):
+    if window != INSTALL_CHECK_TRIAL and "vendor_install_check_version" in plan:
+        raise ValueError("unexpected T installation check")
+    if window not in (B2_MAP_TRIAL, INSTALL_CHECK_TRIAL) and any(k in plan for k in ("idle_handoff", "idle_receipt", "prior_connection_phase")):
         raise ValueError("unexpected idle handoff")
-    if window != RX_HISTORY_TRIAL and any(k in plan for k in ("rx_history_version", "hi3372_reused")):
+    if window not in HISTORY_WINDOWS and any(k in plan for k in ("rx_history_version", "hi3372_reused")):
         raise ValueError("unexpected member RX history")
-    if window not in (TX_DISPATCH_TRIAL, RX_HISTORY_TRIAL) and "tx_dispatch_version" in plan:
+    if window not in (TX_DISPATCH_TRIAL, *HISTORY_WINDOWS) and "tx_dispatch_version" in plan:
         raise ValueError("unexpected Host dispatch observation")
     if window not in LEAD_IMAGES and any(k in plan for k in ("rx_lead_us", "rx_lead_version", "loss_tail_version")):
         raise ValueError("unexpected source delay on historical window")
@@ -383,6 +415,10 @@ def check_tx_pd_preimage(trial):
 def check_b2_map_preimage(trial):
     """Check a fresh AP1 dump and actual last retirement before writing any sector."""
     return _stamp_install(trial, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR)
+
+
+def check_installation_preimage(trial):
+    return _stamp_install(trial, FANGGE_VENDOR_INSTALL_CHECK_PAIR)
 
 
 def _member_rx_retired(pre):
@@ -465,6 +501,8 @@ def _stamp_install(trial, pair):
         _member_rx_retired(pre)
     if trial.name == B2_MAP_TRIAL:
         _retired_follower(pre, TX_WIRE_TRIAL, TX_WIRE_309_RECEIPT, TX_WIRE_AP1_RECEIPT, TX_PD_READBACK)
+    if trial.name == INSTALL_CHECK_TRIAL:
+        _retired_follower(pre, RX_HISTORY_TRIAL, RX_HISTORY_309_RECEIPT, RX_HISTORY_AP1_RECEIPT, B2_MAP_READBACK)
     return hashlib.sha256(raw).hexdigest()
 
 
@@ -606,7 +644,7 @@ def readback_announcer(trial, build, output):
     package = (build / "ws63-audio-app.fwpkg").read_bytes()
     pinned_elf = {MAP_INGRESS_TRIAL: MAP_INGRESS_ELF, MEMBER_RX_TRIAL: MAP_INGRESS_ELF,
                   TX_PD_TRIAL: TX_PD_ELF, TX_WIRE_TRIAL: TX_PD_ELF,
-                  **dict.fromkeys(B2_MAP_WINDOWS, B2_MAP_ELF)}.get(trial.name)
+                  **dict.fromkeys(B2_MAP_WINDOWS, B2_MAP_ELF), INSTALL_CHECK_TRIAL: INSTALL_CHECK_ELF}.get(trial.name)
     if pinned_elf and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != pinned_elf:
         raise ValueError("wrong pinned linked image")
     identity = peer_announcer_metadata(image, package)
@@ -668,7 +706,7 @@ def require_peer_gate(trial):
     armed = int((g/"armed").read_text())
     gate = json.loads((g/"tcl-preflight.json").read_bytes())
     flags = {TX_WIRE_TRIAL: "4 1 1 1", B2_MAP_TRIAL: "5 1 1 1", RX_LEAD_TRIAL: "6 1 1 1",
-             TX_DISPATCH_TRIAL: "7 1 1 1", RX_HISTORY_TRIAL: "8 1 1 1"}
+             TX_DISPATCH_TRIAL: "7 1 1 1", **dict.fromkeys(HISTORY_WINDOWS, "8 1 1 1")}
     if (trial.name not in flags or g.resolve() != trial.resolve()/"observed-3372"
             or not 0 <= time.monotonic_ns() - armed < 40_000_000_000
             or (g/"live-map-go").exists() or (g/"result.json").exists()

@@ -1855,6 +1855,16 @@ at retirement in `CHILD_SETUP_RETIRED`. A mismatch fails closed. It does not
 identify radio engine inputs or an integrity result. Test locally with
 `ctest --test-dir "$HOST_BUILD" -R owned_child_setup_readback`.
 
+The frozen `hi3372-install-check-window-20261213` uses the existing
+TX_DISPATCH G image and the same G AP0 history reader (mode 8). The T image
+requires a fresh preimage and a separate `INSTALL_CHECK_AP1` receipt.
+Verify the previous fault retirement and subsequent RX_CLASS idle snapshot
+separately. Offline unit tests do not access probes. The archived preflight
+reads both boards. The install script writes the named 309 application and
+resets 309. The paired observer restarts both boards once without IQ.
+See hi3372-interop.md for the one-shot plan and recorded inputs. Never rerun
+a sealed capture as an offline test.
+
 Replay a future single-member trace from the repository root with
 `python3 tools/ws63_audio/hi3372_peer/map_replay.py TRIAL --require-event-track --require-rx-stamps --by-revision`.
 The input folder holds plan.json, observe/23121309.uart.bin and its SHA256SUMS.

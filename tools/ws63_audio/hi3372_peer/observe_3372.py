@@ -25,7 +25,9 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          check_tx_pd_plan, TX_PD_WINDOWS, B2_MAP_TRIAL, check_b2_map_plan, B2_MAP_WINDOWS,
                          RX_LEAD_TRIAL, check_rx_lead_plan, HOST_LEAD_SIGNED, HOST_LEAD_ELF, HOST_LEAD_REVISION,
                          TX_DISPATCH_TRIAL, check_tx_dispatch_plan, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF,
-                         RX_HISTORY_TRIAL, check_rx_history_plan,
+                         RX_HISTORY_TRIAL, check_rx_history_plan, HISTORY_WINDOWS, INSTALL_CHECK_TRIAL,
+                         INSTALL_CHECK_ELF, INSTALL_CHECK_READBACK, INSTALL_CHECK_REVISION,
+                         RX_CLASS_HANDOFF, RX_CLASS_IDLE, check_installation_plan,
                          LEAD_IMAGES, B2_MAP_ELF, B2_MAP_REVISION, B2_MAP_READBACK, IDLE_HANDOFF, IDLE_HANDOFF_RECEIPT)
 from media_txpd import SED_TRACE
 from audit_radio_reference import HI3372_CONTROLLER_PIN
@@ -37,7 +39,8 @@ from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_P
                         FANGGE_VENDOR_MEDIA_TRACK_PAIR, FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR,
                         FANGGE_VENDOR_MEDIA_QUERY_START_PAIR, FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR,
                         FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR,
-                        FANGGE_VENDOR_MEDIA_TX_PD_PAIR, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR)
+                        FANGGE_VENDOR_MEDIA_TX_PD_PAIR, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR,
+                        FANGGE_VENDOR_INSTALL_CHECK_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -161,6 +164,7 @@ LIVE_MAP_WINDOWS = {
     RX_LEAD_TRIAL: (FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, check_rx_lead_plan, '6'),
     TX_DISPATCH_TRIAL: (FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, check_tx_dispatch_plan, '7'),
     RX_HISTORY_TRIAL: (FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, check_rx_history_plan, '8'),
+    INSTALL_CHECK_TRIAL: (FANGGE_VENDOR_INSTALL_CHECK_PAIR, check_installation_plan, '8'),
 }
 LIVE_MAP_PAIRS = {window: rule[0] for window, rule in LIVE_MAP_WINDOWS.items()}
 CENTRE_MAP_PAIRS = (FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, *dict.fromkeys(LIVE_MAP_PAIRS.values()))
@@ -337,6 +341,7 @@ RX_STAMP_REVISION = 'ca23ee38b61d3e9e4e6de9cbfcbbcd5d211f6b5e'
 REUSED_PEERS = {
     FANGGE_VENDOR_MEDIA_TX_PD_PAIR: (HOST_HANDOFF_SIGNED, HANDOFF_TRIAL, TX_PD_READBACK),
     FANGGE_VENDOR_MEDIA_B2_MAP_PAIR: (HOST_HANDOFF_SIGNED, HANDOFF_TRIAL, B2_MAP_READBACK),
+    FANGGE_VENDOR_INSTALL_CHECK_PAIR: (HOST_DISPATCH_SIGNED, TX_DISPATCH_TRIAL, INSTALL_CHECK_READBACK),
     FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR: (HOST_HANDOFF_SIGNED, HANDOFF_TRIAL, MAP_INGRESS_READBACK),
     FANGGE_VENDOR_MEDIA_RX_BASE_PAIR: (HOST_HANDOFF_SIGNED, HANDOFF_TRIAL, RX_BASE_READBACK),
     FANGGE_VENDOR_MEDIA_REFRESH_PAIR: (HOST_TAIL_SIGNED, TAIL_DEPLOYMENT, REFRESH_READBACK),
@@ -349,6 +354,8 @@ REUSED_PEERS = {
 
 
 def media_pair_matches(signed, pair):
+    if pair == FANGGE_VENDOR_INSTALL_CHECK_PAIR:
+        return signed == HOST_DISPATCH_SIGNED
     if signed in LEAD_SIGNATURES:
         return pair == FANGGE_VENDOR_MEDIA_B2_MAP_PAIR
     if signed == HOST_HANDOFF_SIGNED and pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR:
@@ -426,20 +433,30 @@ def check_rx_base_retirement(folder):
         raise ValueError('unconfirmed RX_BASE fault removal or outstanding member resources')
 
 
-def _idle_after_control_read(fresh, proof):
-    """The sole isolated G restart ended in no-match. Never reuse the earlier phase-8 image."""
-    isolated = ARTIFACTS / IDLE_HANDOFF
-    original = ARTIFACTS / TX_WIRE_TRIAL / 'observed-3372'
+def _idle_after_control_read(fresh, proof, *, rx_class=False):
+    """Bind the previous fault exit separately from the later no-match reboot."""
+    if rx_class:
+        previous, isolated, idle_sha = RX_HISTORY_TRIAL, ARTIFACTS/RX_CLASS_HANDOFF, RX_CLASS_IDLE
+        prior_sha = '120d37ce9a95284f1fd725af9ad51e652435765c6370af73a9a03c1a6aa763a7'
+        session_sha = '204de2ebd97d2b5e395763207df465fb74fb458f43a5f8a71fcc6042bb7e8f99'
+        layout, count = HOST_DISPATCH_LAYOUT, 39
+        if (proof != ARTIFACTS/TX_DISPATCH_TRIAL/'flash3372' or
+                hashlib.sha256((proof/'after.bin').read_bytes()).hexdigest() != HOST_DISPATCH_RELEASE.full):
+            raise ValueError('wrong installed TX_DISPATCH image')
+    else:
+        previous, isolated, idle_sha = TX_WIRE_TRIAL, ARTIFACTS/IDLE_HANDOFF, IDLE_HANDOFF_RECEIPT
+        prior_sha = '6d1c4be3194055e9cc6ed32ef5c927a54a2e97d6293411673593b91fe5e8527a'
+        session_sha = '8ba9b312d363bdcf9836ffbf77ac13db21c38a40b039453c045d160d5c1bf21d'
+        layout, count = HOST_HANDOFF_LAYOUT, 36
+    original = ARTIFACTS / previous / 'observed-3372'
     saved = (original/'result.json').read_bytes()
     idle = (isolated/'after/result.json').read_bytes()
-    if (hashlib.sha256(saved).hexdigest() != '6d1c4be3194055e9cc6ed32ef5c927a54a2e97d6293411673593b91fe5e8527a'
-            or hashlib.sha256(idle).hexdigest() != IDLE_HANDOFF_RECEIPT
-            or hashlib.sha256((isolated/'session.log').read_bytes()).hexdigest() !=
-            '8ba9b312d363bdcf9836ffbf77ac13db21c38a40b039453c045d160d5c1bf21d'):
+    if (hashlib.sha256(saved).hexdigest() != prior_sha or hashlib.sha256(idle).hexdigest() != idle_sha
+            or hashlib.sha256((isolated/'session.log').read_bytes()).hexdigest() != session_sha):
         raise ValueError('unverified G retirement or isolated restart')
     old, new = json.loads(saved), json.loads(idle)['hashes']
     for folder, record in ((original, old), (isolated/'before', old), (isolated/'after', new), (fresh, new)):
-        _handoff_witnesses(folder, proof, record)
+        _handoff_witnesses(folder, proof, record, layout, count)
     check_rx_base_retirement(original)
     connection = decode_connection((fresh/'connection.bin').read_bytes())
     if (connection['phase_name'] != 'no_match' or connection['generation'] or connection['connected']
@@ -563,11 +580,15 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
     root = trial.resolve()
     if plan.get('signed') in LEAD_SIGNATURES:
         check_install_pair(plan['signed'], pair, plan)
-        install = ARTIFACTS/TX_DISPATCH_TRIAL if root.name == RX_HISTORY_TRIAL else root
+        install = ARTIFACTS/TX_DISPATCH_TRIAL if root.name in HISTORY_WINDOWS else root
         if (root != ARTIFACTS/plan['ws63_trial'] or proof != install/'flash3372' or deployment != root or
                 identity.get('readback_sha256') != expected or verified_announcer(root) != identity):
             raise ValueError('need pinned G installation and a fresh B2_MAP readback')
-        if root.name == RX_HISTORY_TRIAL:
+        if root.name == INSTALL_CHECK_TRIAL:
+            if (root/'flash3372').exists() or (root/'first-boot').exists():
+                raise ValueError('installation check must reuse the current FangGe application')
+            _idle_after_control_read(root/'preflight3372', proof, rx_class=True)
+        elif root.name == RX_HISTORY_TRIAL:
             check_history_predecessor(root, proof)
         elif root.name == TX_DISPATCH_TRIAL:
             check_dispatch_predecessor(root)
@@ -719,8 +740,11 @@ def check_install_pair(signed, pair, plan):
     isolated = 'sed_map_trace_version' in plan
     window = plan.get('ws63_trial')
     live_map = window in LIVE_MAP_PAIRS
-    dispatch = window in (TX_DISPATCH_TRIAL, RX_HISTORY_TRIAL)
-    if window != RX_HISTORY_TRIAL and any(k in plan for k in ('rx_history_version', 'hi3372_reused')):
+    dispatch = window in (TX_DISPATCH_TRIAL, *HISTORY_WINDOWS)
+    if (window == INSTALL_CHECK_TRIAL) != (pair == FANGGE_VENDOR_INSTALL_CHECK_PAIR) or (
+            window != INSTALL_CHECK_TRIAL and 'vendor_install_check_version' in plan):
+        raise ValueError('unexpected T installation check')
+    if window not in HISTORY_WINDOWS and any(k in plan for k in ('rx_history_version', 'hi3372_reused')):
         raise ValueError('member RX history requires reused TX_DISPATCH')
     if (signed == HOST_DISPATCH_SIGNED) != dispatch or (not dispatch and 'tx_dispatch_version' in plan):
         raise ValueError('dispatch requires a separate Host build and observation')
@@ -832,6 +856,12 @@ def check_install_pair(signed, pair, plan):
                             ws63_source_revision=TRACK_REVISION, rx_event_track_version=1,
                             ws63_flash_range=[0x230000,0x3c3000], restore_309=TRACK_PREIMAGE,
                             readback_309_expected=TRACK_READBACK)
+        elif pair == FANGGE_VENDOR_INSTALL_CHECK_PAIR:
+            required.update(hi3372_trial=TX_DISPATCH_TRIAL, hi3372_reused=True, ws63_reused=False,
+                            ws63_elf=INSTALL_CHECK_ELF, ws63_source_revision=INSTALL_CHECK_REVISION,
+                            ws63_flash_range=[0x230000, TX_PD_END], restore_309=B2_MAP_READBACK,
+                            readback_309_expected=INSTALL_CHECK_READBACK, rx_event_track_version=1,
+                            b2_ingress_version=1, **live_map_features(window))
         elif pair == FANGGE_VENDOR_MEDIA_B2_MAP_PAIR:
             required.update(hi3372_trial=HANDOFF_TRIAL, ws63_elf=B2_MAP_ELF,
                             ws63_source_revision=B2_MAP_REVISION, rx_event_track_version=1,
@@ -1298,9 +1328,11 @@ def live_map_features(window):
     fields = dict(live_map_delay_ms=400 if window in (TX_PD_TRIAL, TX_WIRE_TRIAL, *LEAD_IMAGES) else 850)
     if window in B2_MAP_WINDOWS:
         fields.update(vendor_b2_map_version=1, rx_bracket_version=1)
-    if window in (TX_DISPATCH_TRIAL, RX_HISTORY_TRIAL):
+    if window in (TX_DISPATCH_TRIAL, *HISTORY_WINDOWS):
         fields.update(tx_dispatch_version=1)
-    if window == RX_HISTORY_TRIAL:
+    if window == INSTALL_CHECK_TRIAL:
+        fields.update(vendor_install_check_version=1)
+    if window in HISTORY_WINDOWS:
         fields.update(rx_history_version=1)
     if window in LEAD_IMAGES:
         fields.update(rx_lead_version=1, rx_lead_us=400000, loss_tail_version=1)
@@ -1324,7 +1356,7 @@ def check_live_map_receipt(trial, receipt):
     if any(k in receipt and k not in expected for k in
            ('member_rx_version', 'vendor_map_ingress_version', 'live_map_ap0_only', 'vendor_tx_pd_version',
             'vendor_b2_map_version', 'rx_bracket_version', 'rx_lead_version', 'rx_lead_us',
-            'loss_tail_version', 'tx_dispatch_version', 'rx_history_version')):
+            'loss_tail_version', 'tx_dispatch_version', 'rx_history_version', 'vendor_install_check_version')):
         raise ValueError('crossed live map observation')
     event = receipt.get('live_map_trigger')
     if (any(type(receipt.get(k)) is not type(v) or receipt[k] != v for k, v in expected.items())
@@ -1904,7 +1936,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         require_armed(trial)
     live_map = trial.name in LIVE_MAP_PAIRS
     if live_map and (trial != ARTIFACTS/trial.name or not service_elf or (trial/'observe').exists()
-                     or (boot_check and (trial.name not in LEAD_IMAGES or trial.name == RX_HISTORY_TRIAL))
+                     or (boot_check and (trial.name not in LEAD_IMAGES or trial.name in HISTORY_WINDOWS))
                      or any((announcer_trial, bcpu_status_window, vendor_schedule, vendor_b0_t,
                              member_ready_trace, label_gate_trace, media_txpd))):
         raise ValueError('live map requires a fresh paired observation with no other trace')

@@ -6775,3 +6775,28 @@ cmake --build "$b" -j 10
 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$b" -j 6 --output-on-failure
 PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_device_server_evidence
 ```
+
+### 2026-12-13 INSTALL_CHECK 固件与单次窗口冻结
+
+* 309 源码 241473bb4，精确命令、输入、汇编和测试见
+  `artifacts/ws63-audio/hi3372-309-install-check-20261213/` 下的 build.sh、
+  sources.sha256、sdk.sha256、child-install.asm 和测试日志。清单 SHA-256
+  `e1993dfd9f029918333e0e33ea830a69492295d566ab7c03e2daaaa2f58ca449`。
+  新镜像位于 `build-fangge-media-309-install-check-20261213/`，ELF
+  `9cc322af3e794bbea4d893430a574ce6b530add864b9ffdf78a3ba1d46cfa224`，
+  签名应用 `4eb5353aa17ad9d33dbd1c50739c883064db0d9b114183d74376158f8c46a378`，
+  FWPKG `f323fe15b356c822669b0b18fc18abe4f8caa35827312537cde1f7d85b02e04b`。
+  32 项 query 链接核对通过。0x2908cc 和 0x290a18 均直达 0x2901b8，
+  以固定循环判等。计数面板独立于 RX 解包，未调整无线或 PCM 参数。
+* 脚本在 `hi3372-install-check-window-20261213/`。plan.json SHA-256
+  `a27215e971cdee084acb86dbb6f94451fdc4a8d2ffbd00b1512be6448ec2f61e`。
+  仅方格 G／309 T 一轮，零重试，零 IQ。400 ms G 先收、320 B／10 ms、
+  每向最多 300 帧，30 s 观察时间。仅更新 T 的应用区 [0x230000,0x3c4000)，
+  先复核上次故障清退及 309 原像，再核对方格 RXCLASS 后的 39 项空闲记录和
+  两份代码标识。保留 G 端原签名镜像和 AP0 观测。预检或整区比对失败即停。
+* 新判别只检查 309 归属明确的本机安装。要求同一父代次与子链、一次建立、
+  首次一致且后续无差异、无饱和、有任务样本跨度覆盖本机首帧及实际装载。
+  不把离散观察解释为连续完好。首个非空拒绝另由本机 RXPD 定位。
+  回调、内容、播放、缺失、正常退出和资源退场沿用原判据。
+* 主机 438 项互通、75 项配套和 Tcl 通过。首版新增测试覆盖了原测试的局部
+  pair 变量，已更名并保留失败日志。此处仅冻结窗口，不表示已写入或收到 PCM。

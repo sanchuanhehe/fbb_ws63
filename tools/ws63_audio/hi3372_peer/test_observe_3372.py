@@ -105,6 +105,7 @@ class LiveMapTrigger(unittest.TestCase):
                 self.assertEqual(gate['flags'].split()[0], mode)
                 self.assertEqual(gate['signed'], {o.TX_DISPATCH_TRIAL: o.HOST_DISPATCH_SIGNED,
                                                   o.RX_HISTORY_TRIAL: o.HOST_DISPATCH_SIGNED,
+                                                  o.INSTALL_CHECK_TRIAL: o.HOST_DISPATCH_SIGNED,
                                                   o.RX_LEAD_TRIAL: o.HOST_LEAD_SIGNED}.get(window, o.HOST_HANDOFF_SIGNED))
                 self.assertEqual(gate['stage'], 'before-init')
                 self.assertFalse(list(out.iterdir()))
@@ -634,6 +635,26 @@ class NativeConnectionWindow(unittest.TestCase):
                                   prior_window=o.TX_DISPATCH_TRIAL, prior_fangge_phase=8, hi3372_reused=True,
                                   rx_history_version=1)
         o.check_install_pair(o.HOST_DISPATCH_SIGNED, b2_pair, history)
+        checked = o.FANGGE_VENDOR_INSTALL_CHECK_PAIR
+        target = o.INSTALL_CHECK_TRIAL
+        check = history | dict(ws63_trial=target, ws63_deployment=target, ws63_reused=False,
+            ws63_signed=checked[0], ws63_package=checked[1], ws63_elf=o.INSTALL_CHECK_ELF,
+            ws63_source_revision=o.INSTALL_CHECK_REVISION, readback_309_expected=o.INSTALL_CHECK_READBACK,
+            prior_window=o.RX_HISTORY_TRIAL, prior_fangge_phase=0, prior_connection_phase=3,
+            idle_handoff=o.RX_CLASS_HANDOFF, idle_receipt=o.RX_CLASS_IDLE, vendor_install_check_version=1)
+        check.pop('original_309_deployment')
+        o.check_install_pair(o.HOST_DISPATCH_SIGNED, checked, check)
+        for change in (dict(vendor_install_check_version=True),dict(vendor_install_check_version=0),
+                       dict(hi3372_reused=False),dict(hi3372_trial=target),dict(ws63_reused=True),
+                       dict(original_309_deployment=o.B2_MAP_TRIAL),dict(prior_window=o.TX_DISPATCH_TRIAL),
+                       dict(prior_fangge_phase=8),dict(idle_receipt=o.IDLE_HANDOFF_RECEIPT),
+                       dict(readback_309_expected=o.B2_MAP_READBACK),dict(ws63_elf=o.B2_MAP_ELF),
+                       dict(rf_samples=1),dict(retry=1),dict(rounds=2),dict(rx_history_version=0)):
+            with self.subTest(check=change), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_DISPATCH_SIGNED, checked, check | change)
+        for crossed, test in ((checked, history),(b2_pair,check),(b2_pair,history | dict(vendor_install_check_version=1))):
+            with self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_DISPATCH_SIGNED, crossed, test)
         for change in (dict(rx_history_version=True), dict(rx_history_version=0), dict(hi3372_reused=False),
                        dict(hi3372_trial=o.RX_HISTORY_TRIAL), dict(prior_window=o.RX_LEAD_TRIAL),
                        dict(prior_fangge_phase=7), dict(elf=o.HOST_LEAD_ELF), dict(ws63_reused=False),

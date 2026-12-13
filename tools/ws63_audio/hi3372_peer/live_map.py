@@ -13,7 +13,7 @@ from observe_309 import (LIVE_MAP_TRIAL, check_live_map_plan, MAP_INGRESS_TRIAL,
                          TX_PD_TRIAL, check_tx_pd_plan, TX_WIRE_TRIAL, check_tx_wire_plan,
                          TX_PD_WINDOWS, B2_MAP_TRIAL, check_b2_map_plan, B2_MAP_WINDOWS,
                          RX_LEAD_TRIAL, check_rx_lead_plan, TX_DISPATCH_TRIAL, check_tx_dispatch_plan,
-                         RX_HISTORY_TRIAL, check_rx_history_plan)
+                         RX_HISTORY_TRIAL, check_rx_history_plan, INSTALL_CHECK_TRIAL, check_installation_plan)
 from sed_channels import snapshot
 from syncword_reference import encode
 
@@ -448,8 +448,10 @@ def review(trial):
         ingress = trial.name != LIVE_MAP_TRIAL
         tx_pd = trial.name in TX_PD_WINDOWS
         member_rx = trial.name == MEMBER_RX_TRIAL or tx_pd
-        history = trial.name == RX_HISTORY_TRIAL
-        if history:
+        history = trial.name in (RX_HISTORY_TRIAL, INSTALL_CHECK_TRIAL)
+        if trial.name == INSTALL_CHECK_TRIAL:
+            check_installation_plan(json.loads(plan))
+        elif history:
             check_rx_history_plan(json.loads(plan))
         elif trial.name == TX_DISPATCH_TRIAL:
             check_tx_dispatch_plan(json.loads(plan))
