@@ -641,6 +641,50 @@ def child_setup_observation(raw):
                 mic_valid=None, delivery=None)
 
 
+def link_setup_observation(raw, binding, plan, sync, group):
+    """Compare two local observations via the already bound B2 and public sync fields."""
+    keys = ('version generation epoch acb iob checks unreadable changed selected parent child '
+            'parent_sync child_sync parent_ctrl child_ctrl p168 p154 c168 c154 irq')
+    row = _row(raw, 'LINK_SETUP_RETIRED', keys, 'CTRL')
+    require(row and set(row) == set(keys.split()) | {'scope'} and row['version'] == 1
+            and row['irq'] == 0 and row['scope'] == 'local-task-only', 'missing or ambiguous link receipt')
+    child = child_setup_observation(raw)
+    old = child['record']
+    require((row['generation'],row['epoch'],row['acb'],row['iob']) ==
+            (plan['parent'],plan['child'],binding['t_acb'],plan['handle']) ==
+            (old['generation'],old['epoch'],binding['t_acb'],old['iob']),
+            'different link owner, epoch or handle')
+    count = row['checks']
+    valid = count-row['unreadable']
+    matched = old['matched']+old['samples']-old['mismatch']
+    require(0 <= count == old['checked']+old['samples'] <= 0xffffffff
+            and 0 <= row['unreadable'] <= count and 0 <= row['changed'] <= max(valid-1,0)
+            and all(0 <= row[k] <= valid for k in ('selected','parent','child'))
+            and row['child'] <= matched <= row['child']+row['unreadable']
+            and all(0 <= row[k] < 4 for k in ('p168','p154','c168','c154')),
+            'inconsistent paired link counts or selector widths')
+    if valid:
+        require(0 < row['parent_sync'] < 0xffffffff and 0 < row['child_sync'] < 0xffffffff
+                and all(0 <= row[k] <= 0xffff and row[k]&0xf00 == 0xf00 for k in ('parent_ctrl','child_ctrl')),
+                'invalid public sync or incomplete protection')
+    else:
+        require(not any(row[k] for k in ('parent_sync','child_sync','parent_ctrl','child_ctrl',
+                                         'p168','p154','c168','c154')), 'public values without a readable sample')
+    complete = bool(count and valid == count and not row['changed'] and
+                    child['state'] == 'matched_at_samples' and group['complete'])
+    bound = bool(complete and row['parent_sync'] != row['child_sync'] == sync
+                 and all(p['parent_sync'] == row['parent_sync'] and p['child_sync'] == sync
+                         for p in group['points']))
+    matched_here = bool(bound and all(row[k] == count for k in ('selected','parent','child')))
+    primary = bool(valid and row['p168'] != 2 and row['p154'] != 2)
+    return dict(record=row,child_setup=child,complete=complete,public_words_match=bound,
+                t_parent_offset=(6 if primary else 182) if valid else None,
+                t_matches_at_samples=matched_here,g_relation=group['common_relation'],
+                observed_different_relation=bool(matched_here and primary and not row['c168']
+                                                 and not row['c154'] and group['common_relation']=='same_installed_input'),
+                engine_inputs=None,mic_result=None,air_packet=None,delivery=None)
+
+
 def error_length_boundaries(track, samples, quota, descriptor_length):
     """Lengths on rejected descriptors are raw fields, not proven PDU lengths."""
     require(0 < descriptor_length <= quota and track['first'] == 0, 'invalid descriptor reference')

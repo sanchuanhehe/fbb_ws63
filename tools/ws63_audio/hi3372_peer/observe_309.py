@@ -16,7 +16,7 @@ from coupler_rf import (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QU
                         FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR,
                         FANGGE_VENDOR_MEDIA_TX_PD_PAIR, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR,
                         FANGGE_VENDOR_MEDIA_PAIRS, FANGGE_VENDOR_INSTALL_CHECK_PAIR, peer_announcer_identity,
-                        peer_announcer_interval, peer_announcer_metadata)
+                        FANGGE_VENDOR_LINK_CHECK_PAIR, peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
 from runtime_image import ap1_read_command
 from secure_pcm_evidence import _row
@@ -100,6 +100,12 @@ GROUP_INSTALL_TRIAL = "hi3372-group-install-window-20261213"
 GROUP_INSTALL_SIGNED = "c74fb3a7fc508464521943919fb40d9a5f22709018e9ef093798882dff853658"
 GROUP_INSTALL_ELF = "65272b29b05e5b116f2753a2d98c74c776f808a9cf8cb90bf7605c3d002bd909"
 GROUP_INSTALL_REVISION = "4f7dd83095d0f69d5c6b93f241654d77c0ceb9bd"
+LINK_CHECK_TRIAL = "hi3372-link-check-window-20261213"
+LINK_CHECK_ELF = "851b5e2c90d7511e19df599220c5bde3254053d3011ae68d96579157ad6583f9"
+LINK_CHECK_REVISION = "cc5bc6ca74ba17157df0336d0827f8fead48f330"
+LINK_CHECK_END = 0x3c5000
+LINK_CHECK_PREIMAGE = "6ef1c8b77d8623b16aaa7abe9e1319748e3e0a524173705ef03140ecb7a59472"
+LINK_CHECK_READBACK = "a95c2907123b354b318b0f85e814d7b79f778406b312f1d082a1c16bbb78d129"
 HOST_DISPATCH_SIGNED = "87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980"
 HOST_DISPATCH_ELF = "2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b34bd70"
 HOST_DISPATCH_REVISION = "3442e098391d7117e00bff3ae38e352a1309f402"
@@ -164,6 +170,8 @@ def _reuse(trial):
 
 
 def _readback_binding(trial):
+    if trial.name == LINK_CHECK_TRIAL:
+        return trial.name, LINK_CHECK_READBACK, "LINK_CHECK_AP1"
     if trial.name == INSTALL_CHECK_TRIAL:
         return trial.name, INSTALL_CHECK_READBACK, "INSTALL_CHECK_AP1"
     if trial.name == B2_MAP_TRIAL:
@@ -260,7 +268,8 @@ def _stamp_builds():
             MAP_INGRESS_TRIAL: (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, check_map_ingress_plan),
             TX_PD_TRIAL: (FANGGE_VENDOR_MEDIA_TX_PD_PAIR, check_tx_pd_plan),
             B2_MAP_TRIAL: (FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, check_b2_map_plan),
-            INSTALL_CHECK_TRIAL: (FANGGE_VENDOR_INSTALL_CHECK_PAIR, check_installation_plan)}
+            INSTALL_CHECK_TRIAL: (FANGGE_VENDOR_INSTALL_CHECK_PAIR, check_installation_plan),
+            LINK_CHECK_TRIAL: (FANGGE_VENDOR_LINK_CHECK_PAIR, check_link_plan)}
 
 
 def _check_stamp_plan(plan, window):
@@ -411,6 +420,8 @@ def _verify_ap1_log(directory, marker=None, log_digest=None):
     size = 0x193000
     if directory.parent.parent == root and origin in (MAP_INGRESS_TRIAL, *TX_PD_BUILDS):
         size = TX_PD_END - 0x230000
+    if directory.parent.parent == root and origin == LINK_CHECK_TRIAL:
+        size = LINK_CHECK_END - 0x230000
     dump = f"ws63_ap1_dump {{{directory/'application.bin'}}} 0x230000 {size:#x}"
     if (events != expected or f"adapter serial {SERIAL}" not in command or "set WS63_FLASH 0" not in command
             or [line for line in command if line.startswith("ws63_ap1_dump ")] != [dump]):
@@ -522,6 +533,8 @@ def _stamp_install(trial, pair):
         _retired_follower(pre, TX_WIRE_TRIAL, TX_WIRE_309_RECEIPT, TX_WIRE_AP1_RECEIPT, TX_PD_READBACK)
     if trial.name == INSTALL_CHECK_TRIAL:
         _retired_follower(pre, RX_HISTORY_TRIAL, RX_HISTORY_309_RECEIPT, RX_HISTORY_AP1_RECEIPT, B2_MAP_READBACK)
+    if trial.name == LINK_CHECK_TRIAL and pre != link_predecessor():
+        raise ValueError("changed previous image or adjacent application sector")
     return hashlib.sha256(raw).hexdigest()
 
 
@@ -590,6 +603,49 @@ def group_install_plan():
 def check_group_install_plan(plan):
     if json.dumps(plan, sort_keys=True) != json.dumps(group_install_plan(), sort_keys=True):
         raise ValueError("different protected G installation window")
+
+
+def link_predecessor():
+    """The new image reaches one more application sector than INSTALL_CHECK."""
+    base = ROOT / "artifacts/ws63-audio"
+    old = (base / GROUP_INSTALL_TRIAL / "readback309/application.bin").read_bytes()
+    _retired_follower(old, GROUP_INSTALL_TRIAL,
+                      "19f7acbf4d12ac3cc212de6664e5340b991075bbcfe29ede497e270a20e9f89e",
+                      "9a0ef672e15575f3a0f2f23e6dfa0f2715fdbda47d17398dcb8650945afbe676",
+                      INSTALL_CHECK_READBACK)
+    first, second = [(base / name / "application.bin").read_bytes() for name in
+                     ("coupler-309-readback-20261125-r1", "hi3372-peer-309-readback-20261205-r2")]
+    sector = slice(TX_PD_END-0x230000, LINK_CHECK_END-0x230000)
+    data = old + first[sector]
+    if (len(old) != sector.start or len(data) != sector.stop or first[sector] != second[sector]
+            or hashlib.sha256(data).hexdigest() != LINK_CHECK_PREIMAGE):
+        raise ValueError("invalid archived sector or predecessor")
+    return data
+
+
+def link_plan():
+    """Keep the installed G. Only T gets the owner-local selector observation."""
+    plan = group_install_plan()
+    for key in ("original_309_deployment", "flash_range", "fangge_flash", "flash_backup_sha"):
+        del plan[key]
+    return dict(plan, ws63_trial=LINK_CHECK_TRIAL, ws63_deployment=LINK_CHECK_TRIAL,
+                ws63_signed=FANGGE_VENDOR_LINK_CHECK_PAIR[0], ws63_package=FANGGE_VENDOR_LINK_CHECK_PAIR[1],
+                ws63_elf=LINK_CHECK_ELF, ws63_source_revision=LINK_CHECK_REVISION,
+                readback_309_expected=LINK_CHECK_READBACK, restore_309=LINK_CHECK_PREIMAGE,
+                ws63_flash_range=[0x230000,LINK_CHECK_END], ws63_reused=False, hi3372_reused=True,
+                prior_window=GROUP_INSTALL_TRIAL, vendor_link_check_version=1,
+                link_gate="stable T public fields and both setup checks, G/T sync identities, no extra IQ or retry")
+
+
+def check_link_plan(plan):
+    if json.dumps(plan,sort_keys=True) != json.dumps(link_plan(),sort_keys=True):
+        raise ValueError("different T selector observation window")
+
+
+def check_link_preimage(trial):
+    if trial.name != LINK_CHECK_TRIAL:
+        raise ValueError("wrong T selector trial")
+    return _stamp_install(trial, FANGGE_VENDOR_LINK_CHECK_PAIR)
 
 
 def _deployment(trial):
@@ -745,7 +801,7 @@ def readback_announcer(trial, build, output):
                   TX_PD_TRIAL: TX_PD_ELF, TX_WIRE_TRIAL: TX_PD_ELF,
                   **dict.fromkeys(B2_MAP_WINDOWS, B2_MAP_ELF), INSTALL_CHECK_TRIAL: INSTALL_CHECK_ELF,
                   REJECT_TRIAL: INSTALL_CHECK_ELF, HOST_CANCEL_TRIAL: INSTALL_CHECK_ELF,
-                  GROUP_INSTALL_TRIAL: INSTALL_CHECK_ELF}.get(trial.name)
+                  GROUP_INSTALL_TRIAL: INSTALL_CHECK_ELF, LINK_CHECK_TRIAL: LINK_CHECK_ELF}.get(trial.name)
     if pinned_elf and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != pinned_elf:
         raise ValueError("wrong pinned linked image")
     identity = peer_announcer_metadata(image, package)
@@ -806,11 +862,12 @@ def require_peer_gate(trial):
     g = trial / "observed-3372"
     armed = int((g/"armed").read_text())
     gate = json.loads((g/"tcl-preflight.json").read_bytes())
-    flags = {GROUP_INSTALL_TRIAL: "group-install-1", HOST_CANCEL_TRIAL: "host-cancel-1", REJECT_TRIAL: "rx-reject-1",
+    flags = {LINK_CHECK_TRIAL: "group-install-1", GROUP_INSTALL_TRIAL: "group-install-1",
+             HOST_CANCEL_TRIAL: "host-cancel-1", REJECT_TRIAL: "rx-reject-1",
              TX_WIRE_TRIAL: "4 1 1 1", B2_MAP_TRIAL: "5 1 1 1", RX_LEAD_TRIAL: "6 1 1 1",
              TX_DISPATCH_TRIAL: "7 1 1 1", **dict.fromkeys(HISTORY_WINDOWS, "8 1 1 1")}
     tcl = "rx_reject.tcl" if trial.name == REJECT_TRIAL else "observe_3372.tcl"
-    expected = (GROUP_INSTALL_SIGNED if trial.name == GROUP_INSTALL_TRIAL else
+    expected = (GROUP_INSTALL_SIGNED if trial.name in (GROUP_INSTALL_TRIAL, LINK_CHECK_TRIAL) else
                 HOST_CANCEL_SIGNED if trial.name == HOST_CANCEL_TRIAL else
                 HOST_DISPATCH_SIGNED if trial.name == REJECT_TRIAL else
                 LEAD_IMAGES[trial.name][0] if trial.name in LEAD_IMAGES else HOST_HANDOFF_SIGNED)
@@ -829,9 +886,10 @@ def capture(trial, output, label_status_parent_window=False):
     if trial.name == TX_WIRE_TRIAL:
         from passive_transition import require_armed
         require_armed(trial)
-    if trial.name in (GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL, REJECT_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
+    if trial.name in (LINK_CHECK_TRIAL, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL, REJECT_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
         require_peer_gate(trial)
-    if (trial.name in (GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL, REJECT_TRIAL, MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL, *TX_PD_WINDOWS)
+    if (trial.name in (LINK_CHECK_TRIAL, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL, REJECT_TRIAL, MAP_INGRESS_TRIAL,
+                       MEMBER_RX_TRIAL, *TX_PD_WINDOWS)
             and (not label_status_parent_window or output != trial / "observe")):
         raise ValueError("map ingress requires its own live parent boundary capture")
     verified = verified_announcer(trial)

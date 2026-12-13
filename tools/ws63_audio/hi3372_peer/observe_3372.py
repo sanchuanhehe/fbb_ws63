@@ -27,6 +27,7 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          TX_DISPATCH_TRIAL, check_tx_dispatch_plan, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF,
                          HOST_CANCEL_SIGNED, HOST_CANCEL_ELF, HOST_CANCEL_TRIAL, check_host_cancel_plan,
                          GROUP_INSTALL_SIGNED, GROUP_INSTALL_ELF, GROUP_INSTALL_TRIAL, check_group_install_plan,
+                         LINK_CHECK_TRIAL, LINK_CHECK_READBACK, check_link_plan,
                          RX_HISTORY_TRIAL, check_rx_history_plan, HISTORY_WINDOWS, INSTALL_CHECK_TRIAL,
                          INSTALL_CHECK_ELF, INSTALL_CHECK_READBACK, INSTALL_CHECK_REVISION,
                          RX_CLASS_HANDOFF, RX_CLASS_IDLE, check_installation_plan,
@@ -42,7 +43,7 @@ from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_P
                         FANGGE_VENDOR_MEDIA_QUERY_START_PAIR, FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR,
                         FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR,
                         FANGGE_VENDOR_MEDIA_TX_PD_PAIR, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR,
-                        FANGGE_VENDOR_INSTALL_CHECK_PAIR)
+                        FANGGE_VENDOR_INSTALL_CHECK_PAIR, FANGGE_VENDOR_LINK_CHECK_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -353,6 +354,7 @@ CHILD_MAP_REVISION = '8eebb1255476cf2033e836bd0c34ffaee9d9e6ef'
 RX_STAMP_ELF = '8094785bf935e17fd52db78360b2ca9d7ad797cc4ea7f60fda79509bdca32c4e'
 RX_STAMP_REVISION = 'ca23ee38b61d3e9e4e6de9cbfcbbcd5d211f6b5e'
 REUSED_PEERS = {
+    FANGGE_VENDOR_LINK_CHECK_PAIR: (GROUP_INSTALL_SIGNED, GROUP_INSTALL_TRIAL, LINK_CHECK_READBACK),
     FANGGE_VENDOR_MEDIA_TX_PD_PAIR: (HOST_HANDOFF_SIGNED, HANDOFF_TRIAL, TX_PD_READBACK),
     FANGGE_VENDOR_MEDIA_B2_MAP_PAIR: (HOST_HANDOFF_SIGNED, HANDOFF_TRIAL, B2_MAP_READBACK),
     FANGGE_VENDOR_INSTALL_CHECK_PAIR: (HOST_DISPATCH_SIGNED, TX_DISPATCH_TRIAL, INSTALL_CHECK_READBACK),
@@ -368,6 +370,8 @@ REUSED_PEERS = {
 
 
 def media_pair_matches(signed, pair):
+    if pair == FANGGE_VENDOR_LINK_CHECK_PAIR:
+        return signed == GROUP_INSTALL_SIGNED
     if pair == FANGGE_VENDOR_INSTALL_CHECK_PAIR:
         return signed in (HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED)
     if signed in (HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED):
@@ -614,20 +618,29 @@ def check_history_predecessor(root, proof):
     check_rx_base_retirement(folder)
 
 
-def check_group_install_predecessor():
-    """Require the sealed fault exit and its independent 39-object read."""
+def _removed_group_predecessor(prior,folder,layout,count):
+    """Require a sealed fault exit and a matching independent read before PMU isolation."""
     from media_evidence import review
-    prior = ARTIFACTS/HOST_CANCEL_TRIAL
-    folder = ARTIFACTS/'hi3372-group-install-preflight-20261213/current'
     g = json.loads((prior/'observed-3372/result.json').read_bytes())
     report = review(prior)
-    _handoff_witnesses(folder, prior/'flash3372', g, HOST_CANCEL_LAYOUT, 39)
+    _handoff_witnesses(folder, prior/'flash3372', g, layout, count)
     check_rx_base_retirement(folder)
     if (report['normal_release'] or not all(report['terminal_loss'][k] for k in
             ('a4_reconciled', 'fault_remove', 'quarantine')) or
             report['ws63_pools'] != dict(parent=1, tx_used=0, rx_used=0, credits=2, native_rx=0,
                                          txpd=0, buffers=0, queued=0, inflight=0, completed=0, irq=0)):
-        raise ValueError('incomplete HOST_CANCEL quarantine or credit return')
+        raise ValueError('incomplete predecessor quarantine or credit return')
+
+
+def check_group_install_predecessor():
+    _removed_group_predecessor(ARTIFACTS/HOST_CANCEL_TRIAL,
+                               ARTIFACTS/'hi3372-group-install-preflight-20261213/current',
+                               HOST_CANCEL_LAYOUT,39)
+
+
+def check_link_predecessor():
+    _removed_group_predecessor(ARTIFACTS/GROUP_INSTALL_TRIAL,ARTIFACTS/LINK_CHECK_TRIAL/'preflight3372',
+                               GROUP_INSTALL_LAYOUT,40)
 
 
 def check_refresh_deployment(trial, plan, identity, proof, deployment):
@@ -638,6 +651,14 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
         raise ValueError('unregistered follower update')
     _, peer, expected = REUSED_PEERS[pair]
     root = trial.resolve()
+    if pair == FANGGE_VENDOR_LINK_CHECK_PAIR:
+        check_install_pair(plan['signed'],pair,plan)
+        if (root != ARTIFACTS/LINK_CHECK_TRIAL or proof != ARTIFACTS/peer/'flash3372' or deployment != root
+                or any((root/name).exists() for name in ('flash3372','first-boot','passive-transition','live-map-go'))
+                or identity.get('readback_sha256') != expected or verified_announcer(root) != identity):
+            raise ValueError('need the installed GROUP_INSTALL and a fresh LINK_CHECK readback')
+        check_link_predecessor()
+        return
     if plan.get('signed') in (GROUP_INSTALL_SIGNED, HOST_CANCEL_SIGNED):
         check_install_pair(plan['signed'], pair, plan)
         if (root != ARTIFACTS/plan['ws63_trial'] or proof != root/'flash3372' or deployment != root or
@@ -807,6 +828,12 @@ def live_map_release(window):
 
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
+    if (plan.get('ws63_trial') == LINK_CHECK_TRIAL or 'vendor_link_check_version' in plan
+            or pair == FANGGE_VENDOR_LINK_CHECK_PAIR):
+        check_link_plan(plan)
+        if signed != GROUP_INSTALL_SIGNED or pair != FANGGE_VENDOR_LINK_CHECK_PAIR:
+            raise ValueError('wrong paired link observation images')
+        return
     if signed == GROUP_INSTALL_SIGNED or plan.get('ws63_trial') == GROUP_INSTALL_TRIAL or 'group_install_version' in plan:
         check_group_install_plan(plan)
         if signed != GROUP_INSTALL_SIGNED or pair != FANGGE_VENDOR_INSTALL_CHECK_PAIR:
@@ -1337,8 +1364,13 @@ def service_deployment(trial, proof, boot_check, signed=SERVICE_SIGNED):
     deployment = proof.parent
     if proof.name != 'flash3372' or deployment.parent != ARTIFACTS:
         raise ValueError('expected original service deployment flash3372 directory')
-    if signed == GROUP_INSTALL_SIGNED and (deployment != trial or trial.name != GROUP_INSTALL_TRIAL):
-        raise ValueError('G installation check requires a dedicated deployment')
+    if signed == GROUP_INSTALL_SIGNED:
+        if trial == ARTIFACTS/LINK_CHECK_TRIAL and not boot_check:
+            check_link_plan(json.loads((trial/'plan.json').read_bytes()))
+            if deployment != ARTIFACTS/GROUP_INSTALL_TRIAL:
+                raise ValueError('LINK_CHECK needs the original G deployment')
+        elif deployment != trial or trial.name != GROUP_INSTALL_TRIAL:
+            raise ValueError('G installation check requires a dedicated deployment')
     if signed == HOST_CANCEL_SIGNED and (deployment != trial or trial.name != HOST_CANCEL_TRIAL):
         raise ValueError('Host cancellation requires its own frozen deployment')
     if deployment != trial:
@@ -1504,6 +1536,7 @@ def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False,
 def check_live_tcl(out):
     """Evaluate the actual boot policy with no OpenOCD, probe or port. Stop at init."""
     ordinary = {HOST_CANCEL_TRIAL: (HOST_CANCEL_LAYOUT,'host-cancel-1'),
+                LINK_CHECK_TRIAL: (GROUP_INSTALL_LAYOUT,'group-install-1'),
                 GROUP_INSTALL_TRIAL: (GROUP_INSTALL_LAYOUT,'group-install-1')}
     if out.parent.name in ordinary:
         layout, tag = ordinary[out.parent.name]
@@ -2234,7 +2267,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     try:
         with p2_port() as fd:
             armed = time.monotonic_ns()
-            if trial.name in (GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
+            if trial.name in (LINK_CHECK_TRIAL, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
                 gate = check_live_tcl(out)
                 if trial.name == TX_WIRE_TRIAL:
                     require_armed(trial)

@@ -1239,6 +1239,7 @@ HOST_CANCEL_SEAL = '904b6ae07e95d693983b5612f782a29b10ca8872324a9083e7b9abc7ae30
 
 
 GROUP_INSTALL_SEAL = 'cce0007bd3bb43c0d7c4b61040d2619468e2fdaa83f32bca9d2c2dc8a63823e2'
+LINK_CHECK_SEAL = None  # Pin the single new raw manifest only after capture.
 
 
 def cancel_inputs(root, g, t, uart, read):
@@ -1246,10 +1247,14 @@ def cancel_inputs(root, g, t, uart, read):
     import observe_3372 as peer
     from observe_309 import HOST_CANCEL_TRIAL
     from iob_control_evidence import require, sha
-    check = root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
+    links = root == peer.ARTIFACTS/peer.LINK_CHECK_TRIAL
+    check = links or root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
+    installation = peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL if links else root
     if check:
         seal, release_id = GROUP_INSTALL_SEAL, peer.GROUP_INSTALL_RELEASE
         folder_name, flag, objects = 'hi3372-group-install-20261213/checked', 'group-install-1', 40
+        if links:
+            seal = LINK_CHECK_SEAL
     else:
         require(root == peer.ARTIFACTS/HOST_CANCEL_TRIAL, 'unknown cancellation trial')
         seal, release_id = HOST_CANCEL_SEAL, peer.HOST_CANCEL_RELEASE
@@ -1264,7 +1269,7 @@ def cancel_inputs(root, g, t, uart, read):
     marker = json.loads((root/'observe/announce-request.json').read_bytes())
     peer.accept_marker(marker,armed,g['marker_seen_ns'])
     require(not (root/'passive-transition').exists()
-            and not (root/'flash309').exists() and not (out/'live-map-go').exists()
+            and (root/'flash309').exists() == links and not (out/'live-map-go').exists()
             and json.loads((root/'observe-exits.json').read_bytes()) == dict(ws63=0,fangge=0)
             and gates['window']==root.name and gates['stage']=='before-init'
             and gates['signed']==release_id.signed and gates['flags']==flag
@@ -1277,25 +1282,29 @@ def cancel_inputs(root, g, t, uart, read):
             and uart.startswith(marker['text'].encode(),marker['uart_offset'])
             and g['marker_seen_ns'] <= g['pmu_launch_ns'] < g['record_capture_ns'],
             'unbound ordinary Host cancellation boot or UART')
-    proof = root/'flash3372'
+    proof = installation/'flash3372'
     release = peer.service_install(proof,peer.ARTIFACTS/folder_name/'application.elf')
-    start = root/'hi3372-boot-records'
+    start = installation/'hi3372-boot-records'
     receipt = json.loads((start/'result.json').read_bytes())
     require(release == release_id and
-            peer.normal_boot(root/'first-boot',proof,release)==receipt['boot_rx'] and
+            peer.normal_boot(installation/'first-boot',proof,release)==receipt['boot_rx'] and
             receipt['signed']==release_id.signed, 'missing cold installation or boot')
     for folder, result in ((start,receipt),(out,g)):
         peer._handoff_witnesses(folder,proof,result,release.layout,objects)
     require(not any(any((start/(key+'.bin')).read_bytes()) for key,_ in peer.records_for(release.layout)
                     if key not in ('connection','services','acb-offset','discovery')),
             'unretired prior media or group records on first boot')
-    report, control, tx, _, sync = paired_media(read, uart[t['reset_boundary']['offset']:])
+    active = uart[t['reset_boundary']['offset']:]
+    report, control, tx, radio_plan, sync = paired_media(read, active)
     extra = {}
     if check:
         endpoint = report['fangge']['endpoint']
         require(control['protected'], 'unverified parent protection')
         extra['group_install'] = group_install_points(read('install-check'),report['binding'],
                                                        rx_lead(read('rx-lead'),endpoint),endpoint,sync)
+        if links:
+            from iob_control_evidence import link_setup_observation
+            extra['link_setup'] = link_setup_observation(active,report['binding'],radio_plan,sync,extra['group_install'])
     return dict(**extra,window=root.name,manifest=seal,controller=control['controller'],
                 binding=report['binding'],start=report['start'],
                 terminal_loss=terminal_loss(report['fangge'],control['controller']),
@@ -1414,6 +1423,8 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
         extra.update(cancel_inputs(root,g,t,uart,read))
         if signed == GROUP_INSTALL_SIGNED:
             checks['installation_observed'] = extra['group_install']['complete']
+            if 'link_setup' in extra:
+                checks['paired_observation'] = extra['link_setup']['t_matches_at_samples']
     if signed in HOST_OWNER_IMAGES:
         extra['fault_owners'] = fault_owners(read, paths, native_member_record(read('native-member')))
     if plan.get('query_start_version')==1:

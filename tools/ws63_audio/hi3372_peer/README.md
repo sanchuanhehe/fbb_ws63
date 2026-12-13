@@ -1854,6 +1854,14 @@ Python 环境，命令仅构建，不烧录或复位。链接审计要求初装�
 按当前父链公开同步字核对一致和子链原有核对一致次数。任意缺项、饱和、
 不可读、选择变化都不能判为稳定匹配。合成 EM 用 `test_child_setup` 复核。
 
+LINK_CHECK 用 `observe_309.link_plan()` 锁定本轮 309 应用和上轮已安装的 G。
+`observe_309.link_predecessor()` 要求前 0x194000 B 等于上次完整回读，尾扇区
+与两份更早的整区记录一致。`observe_3372.check_link_predecessor()` 要求
+G 的 40 条当前记录及双核代码身份与已删除故障组的见证一致。两者是只读离线
+检查。原 `serial_flash.py` 会写入 309 应用，两个观察器会分别复位设备。
+只能按已冻结的单次窗口执行。复核用 `media_evidence.py TRIAL`，不触碰设备。
+只有成对公开身份和所有者匹配时才解释 `link_setup`，原业务门槛继续独立判定。
+
 For the isolated T installation check, append `--vendor-install-check` to the
 B2_MAP build with a fresh output name. It requires the same SDK, secure
 follower profile and toolchain. The build writes an ELF, images, manifest

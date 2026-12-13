@@ -9,13 +9,42 @@ from media_evidence import review as media_review
 from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_MANIFESTS, FOLLOWER_ELF, LEAD_MANIFEST,
                                   SDK, START_MANIFESTS, UART, WINDOWS, checked_read, failure_order, getter_bit,
                                   base_order, dispatch_receipt, history_program, lead_report, read_code_windows, rejection_endpoint, rejection_paths,
-                                  child_setup_observation, error_length_boundaries, SETUP_MANIFEST,
+                                  child_setup_observation, link_setup_observation, error_length_boundaries, SETUP_MANIFEST,
                                   member_history, rejection_review, review, review_history, RX_CLASS,
                                   rx_class_program, RX_LENGTH, rx_length_field, rx_length_program, schedule_position,
                                   timing_controls, unpack_control)
 
 
 class RejectionEvidence(unittest.TestCase):
+    @unittest.skipUnless((ARTIFACTS/'hi3372-group-install-window-20261213'/UART).is_file(), 'local UART')
+    def test_synthetic_link_receipt_needs_owned_checks_and_same_public_sync(self):
+        # Synthetic new row attached in memory only. Not a hardware observation.
+        raw=(ARTIFACTS/'hi3372-group-install-window-20261213'/UART).read_bytes()
+        row=(b'[AUDIOCTRL] LINK_SETUP_RETIRED version=1 generation=1 epoch=1 acb=0 iob=1 checks=107 '
+             b'unreadable=0 changed=0 selected=107 parent=107 child=107 parent_sync=101 child_sync=102 '
+             b'parent_ctrl=3840 child_ctrl=3840 p168=0 p154=0 c168=0 c154=0 scope=local-task-only irq=0\r\n')
+        def decode(frame):
+            g=dict(complete=True,common_relation='same_installed_input',
+                   points=[dict(parent_sync=101,child_sync=102)]*4)
+            return link_setup_observation(raw+b'\r\n'+frame,dict(t_acb=0),dict(parent=1,child=1,handle=1),102,g)
+        parsed=decode(row)
+        self.assertTrue(parsed['observed_different_relation'])
+        self.assertEqual(parsed['t_parent_offset'],6)
+        for key in ('engine_inputs','mic_result','delivery','air_packet'):
+            self.assertIsNone(parsed[key])
+        for before,after in ((b'p168=0',b'p168=2'),(b'p154=0',b'p154=2')):
+            other=decode(row.replace(before,after))
+            self.assertFalse(other['observed_different_relation'])
+            self.assertEqual(other['t_parent_offset'],182)
+        for before,after in ((b'parent=107',b'parent=106'),(b'changed=0',b'changed=1'),
+                             (b'selected=107',b'selected=0'),(b'child_sync=102',b'child_sync=103')):
+            self.assertFalse(decode(row.replace(before,after))['t_matches_at_samples'])
+        for before,after in ((b'p168=0',b'p168=4'),(b'epoch=1',b'epoch=2'),(b'irq=0',b'irq=1'),
+                             (b'child=107',b'child=106'),(b'checks=107',b'checks=106'),
+                             (b'acb=0',b'acb=1'),(b'parent=107',b'parent=108'),(row,b''),(row,row+row)):
+            with self.subTest(before=before),self.assertRaises(ValueError):
+                decode(row.replace(before,after))
+
     def test_g_length_is_clean_branch_only(self):
         for word,mic,value in ((0,True,0),(4,True,0),(324,False,324),(324,True,320),
                                (0xe144,True,320),(327,True,323),(0xffff,True,8187)):

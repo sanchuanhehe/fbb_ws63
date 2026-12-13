@@ -13,6 +13,38 @@ import observe_309 as follower
 
 
 class HostCancellationWindow(unittest.TestCase):
+    def test_link_check_keeps_the_existing_group_image_and_changes_only_the_follower(self):
+        plan = follower.link_plan()
+        trial = o.ARTIFACTS/follower.LINK_CHECK_TRIAL
+        pair = o.FANGGE_VENDOR_LINK_CHECK_PAIR
+        o.check_install_pair(o.GROUP_INSTALL_SIGNED,pair,plan)
+        self.assertTrue(o.media_pair_matches(o.GROUP_INSTALL_SIGNED,pair))
+        self.assertEqual(o.check_live_tcl(trial/'observed-3372')['flags'],'group-install-1')
+        for k,v in [('ws63_flash_range',[0x230000,0x3c4000]),('hi3372_reused',1),
+                    ('ws63_reused',True),('hi3372_trial',trial.name),('retry',1),
+                    ('rounds',2),('nominal_frames',100),('rf_samples',1),
+                    ('vendor_link_check_version',False),('ws63_signed',o.FANGGE_VENDOR_INSTALL_CHECK_PAIR[0])]:
+            with self.subTest(field=k), self.assertRaises(ValueError):
+                o.check_install_pair(o.GROUP_INSTALL_SIGNED,pair,dict(plan,**{k:v}))
+        for signed,other in ((o.GROUP_INSTALL_SIGNED,o.FANGGE_VENDOR_INSTALL_CHECK_PAIR),
+                             (o.HOST_CANCEL_SIGNED,pair),(o.HOST_DISPATCH_SIGNED,pair)):
+            with self.assertRaises(ValueError):
+                o.check_install_pair(signed,other,plan)
+        self.assertFalse(o.media_pair_matches(o.HOST_CANCEL_SIGNED,pair))
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.GROUP_INSTALL_SIGNED,pair,follower.group_install_plan())
+        with self.assertRaises(ValueError):
+            o.service_deployment(trial,trial/'flash3372',True,o.GROUP_INSTALL_SIGNED)
+
+    @unittest.skipUnless((o.ARTIFACTS/o.GROUP_INSTALL_TRIAL/'SHA256SUMS').is_file(),
+                         'requires archived GROUP_INSTALL deployment')
+    def test_full_new_read_includes_the_historical_extra_sector(self):
+        old=follower.link_predecessor()
+        self.assertEqual(len(old),0x195000)
+        self.assertEqual(hashlib.sha256(old).hexdigest(),follower.LINK_CHECK_PREIMAGE)
+        self.assertEqual(hashlib.sha256(old[:-4096]).hexdigest(),o.INSTALL_CHECK_READBACK)
+        self.assertNotEqual(old[-4096:],b'\xff'*4096)
+
     def test_group_install_has_a_single_normal_boot_and_four_bounded_points(self):
         trial = o.ARTIFACTS/o.GROUP_INSTALL_TRIAL
         plan = follower.group_install_plan()
