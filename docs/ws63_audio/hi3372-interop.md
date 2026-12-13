@@ -6669,3 +6669,35 @@ t=artifacts/ws63-audio/hi3372-rx-history-window-20261213
 (cd "$t" && sha256sum --quiet -c SHA256SUMS)
 PYTHONPATH=tools/ws63_audio python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --member-history
 ```
+
+### 2026-12-13 RXCLASS　原厂接收分类与成员错误的证据边界
+
+**实板代码取证**　提交 3bc8df602 后，仅在 RX_HISTORY 的身份和故障清退
+再次核对通过后，独立重启方格一次，利用现有 HSLink 读取 608 B 指令。
+无新媒体轮次，未操作 309、IQ、Flash 或活动链路材料。目录
+`artifacts/ws63-audio/hi3372-rx-mask-20261213/`，197 项清单 SHA-256
+`d54575c5042506c0f1bddac855b7430f30b600ae76350d8c1651ab08424fab7c`。
+session.log 的 257、836、1399、1642、2909 行对应 4 B 身份见证及四段
+按 bt_rom.sym 相邻入口界定的代码。2948、2967–2968 行确认恢复运行。
+before/ 中 39 项现场记录和两核标识均符合前次退场。after/ 中扫描结束，
+连接为 no_match，代次 0，未进入新组或路径。此读法会短暂停蓝牙核。
+
+**静态复核**　仅针对上述实读函数和 bmic 79ff4ed4…，未在活动收包时停点。
+
+| 入口 | 指令证据 | 可以使用的结论 |
+|---|---|---|
+| ACB 描述符 | ROM 0xac29a、签名 0x34088 两处逻辑，0xac3b0／0x34164 读 +2，随后各取 bit4，0xac3b8／0x3416c 调 0xac186 | 两份代码都有此路径，未判定哪份在活动事件中执行 |
+| ACB 条件处理 | 0xac190 调 encrypt_is_rx_mic_en，0xac194～0xac19e 检测结果和传入位均为 1，0xac1b0 写 +424。0x33af4 调 0xac690，后者检查并清标志，再按 +426 与 SED +70 的条件调用 0xa9dc2 | 分配成功才由 0xa9ddc 写原因 27 经 0x90010 送入 FSM。对应 T/XS 10002 §7.3.2.5、§7.3.2.32 的完整性检验错误。本轮未观察到该原因发出 |
+| 两路共用 | RX 池偏移字 0x95c，同一基址及索引指令，状态位置 +2，bit0 优先，其余分支掩码 0x3b3f。ACB 0xac1f8 和 IOB 0x3d1b6→0x3d27c→0x3d28c 均到 0x31e8 | 不是依据跨芯片同位号推断。0x31e8 原厂符号为 __wrap_em_free_sle_rx_desc |
+| IOB | 0x3d168 非零时 0x3d1b4 调 0x3cd80，以 0x3b7f 保留 bit6 并记录，再释放和累计 +158 | 成员前缀 0x0010 支持优先检查非空帧完整性。IOB 路径未见上述专门的 +424 判定，无错误帧长度或 MIC 引擎结果。0x8008 仍分开 |
+
+**复现及范围**　`windows.txt` 列出代码摘要。436 项互通、75 项配套和 Tcl
+离线回放通过，见 offline.log。以下命令对原始指令、跳转、镜像段、符号、
+两核状态及本轮成员记录分别复验。双向正式交付和正常清退仍按原 FAIL。
+不据此更改计数、方向、初始化向量、载荷、接收偏移或保护配置。
+
+```sh
+x=artifacts/ws63-audio/hi3372-rx-mask-20261213
+(cd "$x" && sha256sum --quiet -c SHA256SUMS)
+PYTHONPATH=tools/ws63_audio python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --rx-class | cmp - "$x/path.json"
+```

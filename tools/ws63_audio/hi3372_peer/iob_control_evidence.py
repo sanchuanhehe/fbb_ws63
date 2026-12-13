@@ -22,6 +22,7 @@ from secure_pcm_evidence import _row, child_failure_observation, fault_source_ob
 
 
 CAPTURE = 'hi3372-ctrl-words-20261213'
+RX_CLASS = 'hi3372-rx-mask-20261213'
 MANIFESTS = {
     live_map.TX_PD_TRIAL: '9f32e7bfca1f25ff2c72daefe445a31cce9221c6bf46490d5296b59148988c72',
     live_map.TX_WIRE_TRIAL: 'ef3dc998dda3794b88f964599d56eaf27899d01c98c53d94131272e4a6ac8faf',
@@ -349,14 +350,18 @@ def base_order(ap):
     return out
 
 
-def history_program(sdk=SDK):
-    """Pin the signed writer, separate per-member cursor and shared OR buffer."""
+def history_image(sdk):
     sub,variant,pin,sym_pin=PROFILES['bmic']
     raw=(sdk/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin').read_bytes()
     symbols=(sdk/sub/ROM_SYMBOLS).read_bytes()
     require((sha(raw),sha(symbols))==(pin,sym_pin) and b'memset_s=0x00087142' in symbols,
             'wrong bmic error history image or ROM symbols')
-    im=MappedImage(raw)
+    return MappedImage(raw), symbols, pin, sym_pin
+
+
+def history_program(sdk=SDK):
+    """Pin the signed writer, separate per-member cursor and shared OR buffer."""
+    im,_,pin,sym_pin=history_image(sdk)
     spans=[]
     for start,end,digest in (
         (0x3cd80,0x3ce46,'e98c5db27ccf39e518ffb89ea18d1d9771efe458543a695ebe9f16e507e53840'),
@@ -379,6 +384,80 @@ def history_program(sdk=SDK):
                 bit0_bypass=0x3d0d2,count_before_halfword=[0x3cdac,0x3cdb0],
                 reset_on_batch_or_clean=[0x3ce40,0x3d1e4],member_read=[232,264],
                 shared_or=[0x102fc,0x10314],scope='Static only. No RX length, event association or integrity verdict.')
+
+
+RX_CLASS_WINDOWS = {
+    0x9709e: WINDOWS[0x9709e],
+    0xac186: ('evt_task_gle_rxpd_rx_error_func',130,'5be2212eb2ccc3abced5422a13dcc3373c7288d0705098009a893579000fcb85'),
+    0xac690: ('evt_task_gle_acb_mic_err',128,'23a8ec150e9f11f6ebfc8228cfee9120db091cb44c49e34f15c456b5903555ac'),
+    0xa9dc2: ('evt_task_gle_acb_send_mic_failure_terminate',46,'edf348d716ef747ea9950672f584eaa470c802bf89c93b3a1934e74f3d58aab4'),
+    0xac29a: ('evt_task_gle_acb_process_rx_desc_isr',300,'ece017f7eee10d51bd8d0f746ba5e82cbbf5e118524d9163e2bf68496deacb13'),
+}
+
+
+def rx_class_program(log, sdk=SDK, export=None):
+    """Check the pinned ACB meaning and IOB status storage independently."""
+    im, symbols, pin, sym_pin = history_image(sdk)
+    rom = read_code_windows(log, 'RXCLASS', RX_CLASS_WINDOWS)
+    names = {int(pc,16):name for name,pc in re.findall(
+        r'^-Wl,--defsym,(\w+)=0x([a-fA-F0-9]+)\r?$', symbols.decode(), re.M)}
+    for pc,(name,size,_) in RX_CLASS_WINDOWS.items():
+        require(names.get(pc)==name and (pc==0x9709e or min(a for a in names if a>pc)==pc+size),
+                'different ROM function extent')
+    for addr,name in ((0x31e8,'__wrap_em_free_sle_rx_desc'),(0x3780,'__wrap_evt_task_comm_rx_error_record'),
+                      (0x97250,'encrypt_is_rx_mic_en'),(0x8ffa8,'fsm_msg_alloc'),(0x90010,'fsm_send_msg')):
+        require(names.get(addr)==name,'different RX helper')
+    spans = []
+    for start,end,digest in (
+        (0x33af0,0x33af8,'946e3b54b9f8275308152d4a761ddd39a1b333de24ac5caf6824dc433d2bcd0e'),
+        (0x34088,0x34180,'7d4bbffc52b967a2f38d7853c89447e12a9be8555afdce5a10b299a213d9fed3'),
+        (0x3d276,0x3d290,'67cddd2f5eacd6cd9da0eb3767cfb9c3f90637cb4be9b3b8a5a75723230f21a5')):
+        require(sha(im.read(start,end-start))==digest,'unexpected bmic descriptor path')
+        spans.append(dict(start=start,end=end,file_offset=im.file_offset(start,end-start),sha256=digest))
+
+    def code(pc, length=4):
+        for base,raw in rom.items():
+            if base <= pc and pc+length <= base+len(raw):
+                return raw[pc-base:pc-base+length]
+        return im.read(pc,length)
+
+    def word(pc):
+        return int.from_bytes(code(pc),'little')
+
+    def imm(pc):
+        return int.from_bytes(code(pc),'little',signed=True)>>20
+
+    calls = ((0x3416c,0xac186),(0xac3b8,0xac186),(0xac190,0x97250),(0xac1da,0x3780),
+             (0xac1f8,0x31e8),(0x33af4,0xac690),(0xac6c2,0xa9dc2),(0xa9dc8,0x8ffa8),
+             (0xa9dea,0x90010),(0x3d28c,0x31e8))
+    for pc,target in calls:
+        link = int(pc not in (0xa9dea,0x3d28c))
+        require(jump_target(pc,word(pc),link)==target,'unexpected receive call')
+    require(compressed_jump(0x3d1b6,code(0x3d1b6,2),True)==0x3d27c and
+            compressed_jump(0x3d280,code(0x3d280,2))==0x3d28c,'different IOB retirement route')
+    writer = history_program(sdk)
+    # Fixed RV32 LUI 1 + signed LW displacement loads the shared RX pool offset.
+    require({imm(pc) for pc in (0xac2ac,0x3409a,0x3d0ae,0x3cd8a)}=={-1700} and
+            code(0xac2b2)==code(0x340a0)==code(0x3cd8e)==bytes.fromhex('2b75b548') and
+            code(0xac302,2)==code(0x340e2,2)==code(0x3cd96,2)==bytes.fromhex('2a21') and
+            (4<<12)+imm(0xac306)==(4<<12)+imm(0x340e6)==writer['branch_mask'],
+            'RXPD address or status field changed')
+    require(code(0xac3b0,6)==code(0x34164,6)==bytes.fromhex('ae21abe54542') and
+            code(0xac1b0)==bytes.fromhex('2304941a') and code(0xac694)==bytes.fromhex('0345851a')
+            and code(0xac6ae)==bytes.fromhex('2304041a') and code(0xa9ddc,2)==bytes.fromhex('6d47')
+            and code(0xa9de6,2)==bytes.fromhex('98a2'), 'ACB bit or reason changed')
+    if export:
+        export.mkdir(exist_ok=False)
+        for start,data in rom.items():
+            (export/f'{start:#010x}.elf').write_bytes(text_elf(data,start))
+    return dict(bmic=pin,symbols=sym_pin,rom_log=sha(log.encode()),spans=spans,calls=calls,
+                rom=[dict(pc=pc,name=n,size=s,sha256=h) for pc,(n,s,h) in RX_CLASS_WINDOWS.items()],
+                shared=dict(pool_offset_word=4096-1700,status_offset=2,branch_mask=writer['branch_mask'],
+                            free=0x31e8), acb=dict(bit=4, requires_rx_mic=True,flag_offset=424,
+                            conditional_reason=27, actual_termination=None),
+                iob=dict(history_mask=writer['history_mask'],dedicated_reason=None,frame_length=None,
+                         integrity_result=None), scope='ROM code read after disconnection and signed code. '
+                         'ACB conditional behavior, no execution breakpoint or IOB per-frame cause.')
 
 
 def base_program(sdk):
@@ -738,12 +817,15 @@ if __name__ == '__main__':
     mode.add_argument('--rx-lead', action='store_true', help='only the RX-first diagnostic and its two endpoint records')
     mode.add_argument('--dispatch-order', action='store_true', help='compare both sealed RX-first windows and post-DOWN evidence')
     mode.add_argument('--member-history', action='store_true', help='replay the separate AP0 error-history window')
+    mode.add_argument('--rx-class', action='store_true', help='verify receive status consumers in bmic and ROM')
     mode.add_argument('--rx-rejection', action='store_true', help='compare RX_LEAD against archived per-role RX errors')
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     args = parser.parse_args()
     if (args.control_order or args.rx_rejection or args.member_history) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.member_history:
+    if args.rx_class:
+        report = rx_class_program((args.root/RX_CLASS/'session.log').read_text(), args.sdk, args.export)
+    elif args.member_history:
         report = review_history(args.root, args.sdk)
     elif args.rx_rejection:
         report = rejection_review(args.root, args.sdk)

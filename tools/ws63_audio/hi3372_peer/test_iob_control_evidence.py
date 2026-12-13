@@ -9,11 +9,32 @@ from media_evidence import review as media_review
 from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_MANIFESTS, FOLLOWER_ELF, LEAD_MANIFEST,
                                   SDK, START_MANIFESTS, UART, WINDOWS, checked_read, failure_order, getter_bit,
                                   base_order, dispatch_receipt, history_program, lead_report, read_code_windows, rejection_endpoint, rejection_paths,
-                                  member_history, rejection_review, review, review_history, schedule_position,
+                                  member_history, rejection_review, review, review_history, RX_CLASS,
+                                  rx_class_program, schedule_position,
                                   timing_controls, unpack_control)
 
 
 class RejectionEvidence(unittest.TestCase):
+    @unittest.skipUnless(SDK.exists() and (ARTIFACTS/RX_CLASS/'session.log').exists(),
+                         'local G RX ROM recording unavailable')
+    def test_rom_status_is_conditional_and_acb_only(self):
+        log = (ARTIFACTS/RX_CLASS/'session.log').read_text()
+        result = rx_class_program(log)
+        self.assertEqual(sum(item['size'] for item in result['rom']),608)
+        self.assertEqual(result['shared'],dict(pool_offset_word=0x95c,status_offset=2,
+                                               branch_mask=0x3b3f,free=0x31e8))
+        self.assertEqual(result['acb']['conditional_reason'],27)
+        self.assertTrue(result['acb']['requires_rx_mic'])
+        self.assertIsNone(result['acb']['actual_termination'])
+        self.assertEqual(result['iob']['history_mask'],0x3b7f)
+        for key in ('dedicated_reason','frame_length','integrity_result'):
+            self.assertIsNone(result['iob'][key])
+        for old,new in (('ae21abe54542','ae21abe55542'), ('2304941a','2304941b'), ('6d47','6947'),
+                        ('cleanup=running','cleanup=failed'),('RXCLASS_ROM_OK','RXCLASS_ROM_FAIL')):
+            self.assertIn(old,log)
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                rx_class_program(log.replace(old,new))
+
     def test_unknown_elf_is_not_a_bit_definition(self):
         with self.assertRaisesRegex(ValueError, 'follower ELF'):
             rejection_paths(b'')

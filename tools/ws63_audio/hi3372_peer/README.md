@@ -2092,3 +2092,9 @@ PYTHONPATH=tools/ws63_audio python3 -B "$p/iob_control_evidence.py" --member-his
 的固定 bmic 及 ROM 符号。输出包含按样本保留的 G 前缀、按原生长度分组的 T
 状态、源跨度、延后归还与故障清退。退出 0 表示复核运行成功，业务结论见
 observation.endpoints、dispatch 与 errors。只按本轮时序界定基准读取区间。
+
+原厂接收分类从根目录用
+`PYTHONPATH=tools/ws63_audio python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --rx-class`
+复核。输入为 hi3372-rx-mask-20261213/session.log、固定 bmic 与其 SDK 符号表。
+可选 `--export 新目录` 生成带原地址的 RV32 ELF。输出 JSON 区分 ACB 的
+条件原因与 IOB 的掩码记录，命令离线执行，无设备操作或运行中数据读取。
