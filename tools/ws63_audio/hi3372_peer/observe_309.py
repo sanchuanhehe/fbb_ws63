@@ -34,6 +34,9 @@ CHILD_MAP_TRIAL = "hi3372-child-map-window-20261213"
 CHILD_MAP_READBACK = "73b6ed876ce9cf1d77cd111792ed573efabcde054f4ce64baf8fd8b4e481cc6f"
 RX_BASE_TRIAL = "hi3372-rx-base-window-20261213"
 RX_BASE_READBACK = "7d980086322e94ad41c29b9ff49638ac4cd8c85d3800893545657510074555af"
+RX_BASE_FLASH = "a0cb0526bf790c345b1caf24af5903cbba46fe34f28ad2946c3b5d217a8dd972"
+RX_BASE_AP1_RECEIPT = "34e25134da6ea7cb311cfd698664a6fa0d6b17ed8ff449ee7b0d0b348fc983ab"
+LIVE_MAP_TRIAL = "hi3372-live-map-window-20261213"
 ANNOUNCE = b"[ACore] sle start announce in, adv_id:1"
 BOOT = b"[AUDIOCTRL] BOOT ws63-audio-control-node-2 "
 HS = ROOT.parent / "hs-openocd/output/openocd-linux-x64"
@@ -53,6 +56,9 @@ def capture_policy(pair):
 
 
 def _reuse(trial):
+    if trial.name == LIVE_MAP_TRIAL:
+        return (RX_BASE_TRIAL, RX_BASE_FLASH, FANGGE_VENDOR_MEDIA_RX_BASE_PAIR,
+                RX_BASE_READBACK, "LIVE_MAP_AP1")
     if trial.name == SED_STAMP_TRIAL:
         return (RX_STAMP_TRIAL, RX_STAMP_FLASH, FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR,
                 RX_STAMP_READBACK, "SED_STAMP_AP1")
@@ -94,6 +100,11 @@ def check_rx_base_plan(plan):
     _check_stamp_plan(plan, RX_BASE_TRIAL)
 
 
+def check_live_map_plan(plan):
+    """Observe the G map once with the sealed RX_BASE follower still installed."""
+    _check_stamp_plan(plan, LIVE_MAP_TRIAL)
+
+
 def _stamp_builds():
     return {RX_STAMP_TRIAL: (FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, check_stamp_plan),
             CHILD_MAP_TRIAL: (FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, check_child_map_plan),
@@ -101,7 +112,8 @@ def _stamp_builds():
 
 
 def _check_stamp_plan(plan, window):
-    pair, _ = _stamp_builds()[RX_STAMP_TRIAL if window == SED_STAMP_TRIAL else window]
+    build = {SED_STAMP_TRIAL: RX_STAMP_TRIAL, LIVE_MAP_TRIAL: RX_BASE_TRIAL}.get(window, window)
+    pair, _ = _stamp_builds()[build]
     expected = dict(ws63_trial=window, ws63_deployment=window, ws63_reused=False,
                     hi3372_trial=HANDOFF_TRIAL, prior_window=HANDOFF_TRIAL, prior_fangge_phase=8,
                     rx_stamp_version=1, query_start_version=1, tx_handoff_version=1,
@@ -109,7 +121,7 @@ def _check_stamp_plan(plan, window):
                     readback_309_expected=RX_STAMP_READBACK, ws63_flash_range=[0x230000, 0x3c3000],
                     role_order="FangGe G / WS63 23121309 T", capture_seconds=30, rf_samples=0,
                     rounds=1, retry=0, bcpu_status_window=False, media_txpd_trace=False)
-    if window == RX_BASE_TRIAL:
+    if build == RX_BASE_TRIAL:
         expected.update(prior_window=CHILD_MAP_TRIAL, vendor_child_map_version=1, vendor_rx_base_version=1,
                         restore_309=CHILD_MAP_READBACK, readback_309_expected=RX_BASE_READBACK)
     elif "vendor_rx_base_version" in plan:
@@ -119,7 +131,16 @@ def _check_stamp_plan(plan, window):
                         restore_309=RX_STAMP_READBACK, readback_309_expected=CHILD_MAP_READBACK)
     elif "vendor_child_map_version" in plan:
         raise ValueError("child map requires the dedicated follower build")
-    if window == SED_STAMP_TRIAL:
+    if window != LIVE_MAP_TRIAL and any(k in plan for k in ("live_map_version", "live_map_delay_ms")):
+        raise ValueError("live map requires its own diagnostic window")
+    if window == LIVE_MAP_TRIAL:
+        expected.update(ws63_reused=True, prior_window=RX_BASE_TRIAL, original_309_deployment=RX_BASE_TRIAL,
+                        restore_309=RX_BASE_READBACK, diagnostic_only=True, performance_eligible=False,
+                        live_map_version=1, live_map_delay_ms=850, host_path_version=2,
+                        start_methods_version=2, rx_event_track_version=1, b2_ingress_version=1)
+        if any(k in plan for k in ("sed_map_trace_version", "txpd_pc", "hits")):
+            raise ValueError("live map cannot use a SED stop")
+    elif window == SED_STAMP_TRIAL:
         expected.update(ws63_reused=True, prior_window=RX_STAMP_TRIAL, original_309_deployment=RX_STAMP_TRIAL,
                         restore_309=RX_STAMP_READBACK, sed_map_trace_version=3, media_txpd_trace=True,
                         txpd_pc=0x3c4fa, hits=1, diagnostic_only=True, performance_eligible=False)
@@ -138,7 +159,8 @@ def _verify_ap1_log(directory, marker=None, log_digest=None):
     log = (directory / "openocd.log").read_bytes()
     events = [line for line in log.decode(errors="replace").splitlines()
               if line.startswith(("CODE_BEGIN=", "CODE_END=", "SED_AP1=", "HANDOFF_AP1=", "RX_STAMP_AP1=",
-                                  "SED_STAMP_AP1=", "CHILD_MAP_AP1=", "RX_BASE_AP1=", "READBACK_FAILED="))]
+                                  "SED_STAMP_AP1=", "CHILD_MAP_AP1=", "RX_BASE_AP1=", "LIVE_MAP_AP1=",
+                                  "READBACK_FAILED="))]
     expected = ["CODE_BEGIN=running", "CODE_END=running"]
     if marker is not None:
         if log_digest != hashlib.sha256(log).hexdigest() or f"echo {marker}" not in command:
@@ -194,7 +216,9 @@ def _deployment(trial):
     expected = dict(original_309_deployment=origin, ws63_deployment=trial.name,
                     ws63_trial=trial.name, rounds=1, retry=0, ws63_signed=pair[0],
                     ws63_package=pair[1], readback_309_expected=image_digest)
-    if trial.name == SED_STAMP_TRIAL:
+    if trial.name == LIVE_MAP_TRIAL:
+        check_live_map_plan(plan)
+    elif trial.name == SED_STAMP_TRIAL:
         check_sed_stamp_plan(plan)
     elif trial.name == HANDOFF_TRIAL:
         expected.update(tx_handoff_version=1, query_start_version=1, media_txpd_trace=False,
@@ -204,18 +228,24 @@ def _deployment(trial):
     else:
         expected.update(sed_map_trace_version=3, media_txpd_trace=True,
                         diagnostic_only=True, performance_eligible=False)
-    if ("vendor_rx_base_version" in plan or "vendor_child_map_version" in plan
-            or ("rx_stamp_version" in plan and trial.name != SED_STAMP_TRIAL)
-            or any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items())):
+    if trial.name in (HANDOFF_TRIAL, SED_TRIAL) and any(k in plan for k in (
+            "rx_stamp_version", "vendor_rx_base_version", "vendor_child_map_version",
+            "live_map_version", "live_map_delay_ms")):
+        raise ValueError("unexpected follower diagnostic in legacy read-only window")
+    if any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items()):
         raise ValueError("unbound read-only plan")
     original = root / origin
     metadata = (original / "flash309/metadata.json").read_bytes()
     if hashlib.sha256(metadata).hexdigest() != flash_digest:
         raise ValueError("changed installation receipt")
     flash = json.loads(metadata)
-    # RX_STAMP owns a separate plan-bound AP1 receipt and before-image.
-    # Validate that full original chain before acquiring the new AP1 marker.
-    identity = verified_announcer(original) if trial.name == SED_STAMP_TRIAL else _verified_image(original, flash)
+    if trial.name == LIVE_MAP_TRIAL:
+        prior_receipt = (original / "readback309/result.json").read_bytes()
+        if hashlib.sha256(prior_receipt).hexdigest() != RX_BASE_AP1_RECEIPT:
+            raise ValueError("changed RX_BASE AP1 receipt")
+    # Revalidate the plan-bound original AP1 log, XIP and before-image
+    # before issuing a distinct read-only marker for this diagnostic.
+    identity = verified_announcer(original) if origin in _stamp_builds() else _verified_image(original, flash)
     if ((identity["image"], identity["package_sha256"]) != pair or
             identity["verified_scope"] != [0x230000, 0x3c3000] or identity["readback_sha256"] != image_digest):
         raise ValueError("unverified original 309 image")

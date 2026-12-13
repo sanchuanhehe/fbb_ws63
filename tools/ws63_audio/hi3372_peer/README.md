@@ -1633,3 +1633,19 @@ windows[].channel_diagnostics.by_revision 的 first、last 都包含在本段内
 observed.counts 按本轮 event_track.legend 解释，不能跨轮照搬代码数值。
 t_2mhz_models 分别给出四个 G 假设的预测同频和异频计数。hold 在换段后
 仍用第一次的图。不要把预测频点、bit0 或异常长度字段当作实际 RF 或媒体结果。
+
+### LIVE_MAP 只读复用 RX_BASE
+
+同一台 23121309 T，独立诊断目录为 `artifacts/ws63-audio/hi3372-live-map-window-20261213`。
+沿用本节 OpenOCD、J-Link、Python 环境。下列 **准备命令** 仅在尚无本轮回读时执行。
+它校验原始刷写、原回读、旧版备份和本次计划，读运行中目标的整个应用区，
+校验签名镜像及 FF 填充。不烧录、不复位、不将旧回读充作本轮回执。
+
+```sh
+a=artifacts/ws63-audio
+t="$a/hi3372-live-map-window-20261213"
+bash "$t/verify-309.sh"
+```
+
+新 `readback309/` 内留存 AP1 命令、带计划摘要和独立标识的日志、原始字节及
+`result.json`。只核验复用条件。观察方格活动组及对端回调须另取证。

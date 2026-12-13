@@ -61,7 +61,8 @@ class SedReadback(unittest.TestCase):
         (cfg.parent / "application.bin").write_bytes(self.xip)
         for line in script:
             if line.startswith(("echo SED_AP1=", "echo HANDOFF_AP1=", "echo RX_STAMP_AP1=",
-                                "echo SED_STAMP_AP1=", "echo CHILD_MAP_AP1=", "echo RX_BASE_AP1=")):
+                                "echo SED_STAMP_AP1=", "echo CHILD_MAP_AP1=", "echo RX_BASE_AP1=",
+                                "echo LIVE_MAP_AP1=")):
                 stdout.write((line[5:] + "\n").encode())
         stdout.write(b"CODE_END=running\n")
         return observer.subprocess.CompletedProcess(command, 0)
@@ -93,7 +94,8 @@ class SedReadback(unittest.TestCase):
                     role_order="FangGe G / WS63 23121309 T", capture_seconds=30, rf_samples=0,
                     passive_iq_auxiliary={"enabled_if_ready":False}, media_txpd_trace=False)
         if window == observer.RX_BASE_TRIAL:
-            plan.update(prior_window=observer.CHILD_MAP_TRIAL, vendor_child_map_version=1, vendor_rx_base_version=1)
+            plan.update(prior_window=observer.CHILD_MAP_TRIAL, vendor_child_map_version=1, vendor_rx_base_version=1,
+                        host_path_version=2, start_methods_version=2, rx_event_track_version=1, b2_ingress_version=1)
             fixtures = patch.multiple(observer, CHILD_MAP_READBACK=digest, RX_BASE_READBACK=observer.WAKE_XIP,
                                       FANGGE_VENDOR_MEDIA_RX_BASE_PAIR=observer.FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR)
         elif window == observer.CHILD_MAP_TRIAL:
@@ -112,6 +114,7 @@ class SedReadback(unittest.TestCase):
         self.check_replacement(observer.RX_BASE_TRIAL, observer.FANGGE_VENDOR_MEDIA_RX_BASE_PAIR,
             "RX_BASE_AP1=", "CHILD_MAP_AP1=", observer.check_rx_base_plan, (
                 dict(vendor_rx_base_version=True), dict(vendor_rx_base_version=None),
+                dict(live_map_version=1), dict(live_map_delay_ms=850),
                 dict(prior_fangge_phase=7), dict(prior_window=observer.SED_STAMP_TRIAL),
                 dict(ws63_signed=observer.FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR[0]),
                 dict(ws63_package=observer.FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR[1]),
@@ -225,32 +228,54 @@ class SedReadback(unittest.TestCase):
             self.proc.assert_called_once()
 
     def test_sed_stamp_pins_prior_and_binds_its_own_readback(self):
-        fixtures, stamp, pre, _, _ = self.setup_rx_stamp()
+        self.check_stamp_reuse(observer.RX_STAMP_TRIAL, observer.SED_STAMP_TRIAL,
+            observer.check_stamp_plan, observer.check_sed_stamp_plan, "SED_STAMP_AP1=",
+            dict(sed_map_trace_version=3, media_txpd_trace=True, txpd_pc=0x3c4fa, hits=1),
+            (dict(txpd_pc=0x3c4f2), dict(hits=True), dict(hits=2), dict(vendor_child_map_version=1),
+             dict(live_map_version=1), dict(live_map_delay_ms=850)))
+
+    def test_live_map_reuses_only_rx_base_with_separate_ap1(self):
+        self.check_stamp_reuse(observer.RX_BASE_TRIAL, observer.LIVE_MAP_TRIAL,
+            observer.check_rx_base_plan, observer.check_live_map_plan, "LIVE_MAP_AP1=",
+            dict(live_map_version=1, live_map_delay_ms=850),
+            (dict(sed_map_trace_version=3), dict(hits=1), dict(txpd_pc=0x3c4fa), dict(media_txpd_trace=True),
+             dict(live_map_version=True), dict(live_map_delay_ms=850.0), dict(live_map_delay_ms=849),
+             dict(vendor_rx_base_version=True), dict(vendor_child_map_version=2), dict(start_methods_version=1),
+             dict(original_309_deployment=observer.CHILD_MAP_TRIAL), dict(diagnostic_only=False),
+             dict(ws63_package=observer.FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR[1]),
+             dict(ws63_signed=observer.FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR[0]),
+             dict(readback_309_expected=observer.CHILD_MAP_READBACK), dict(retry=1)))
+
+    def check_stamp_reuse(self, origin, window, validate_prior, validate, tag, options, invalid):
+        fixtures, stamp, pre, _, _ = self.setup_rx_stamp(window=origin)
         with fixtures:
             self.assertEqual(self.readback(), self.original)
             self.proc.reset_mock()
             prior = self.trial
-            self.trial = prior.with_name(observer.SED_STAMP_TRIAL)
+            if origin == observer.RX_BASE_TRIAL:
+                prior_result = self.output / "result.json"
+                seal = patch.multiple(observer, RX_BASE_FLASH=observer.WAKE_FLASH,
+                                      RX_BASE_AP1_RECEIPT=hashlib.sha256(prior_result.read_bytes()).hexdigest())
+                seal.start()
+                self.addCleanup(seal.stop)
+            self.trial = prior.with_name(window)
             self.trial.mkdir()
             self.output = self.trial / "readback309"
             self.plan = self.trial / "plan.json"
             plan = dict(stamp, ws63_trial=self.trial.name, ws63_deployment=self.trial.name,
                         original_309_deployment=prior.name, prior_window=prior.name, ws63_reused=True,
-                        restore_309=observer.RX_STAMP_READBACK, sed_map_trace_version=3,
-                        media_txpd_trace=True, diagnostic_only=True, performance_eligible=False,
-                        txpd_pc=0x3c4fa, hits=1)
-            observer.check_sed_stamp_plan(plan)
+                        restore_309=stamp["readback_309_expected"], diagnostic_only=True,
+                        performance_eligible=False, **options)
+            validate(plan)
             with self.assertRaises(ValueError):
-                observer.check_sed_stamp_plan(plan | dict(vendor_child_map_version=1))
+                validate_prior(plan)
             with self.assertRaises(ValueError):
-                observer.check_stamp_plan(plan)
-            with self.assertRaises(ValueError):
-                observer.check_sed_stamp_plan(stamp)
+                validate(stamp)
             for key in plan:
                 with self.subTest(missing=key), self.assertRaises(ValueError):
                     self.plan.write_text(json.dumps({k:v for k,v in plan.items() if k != key}))
                     self.readback()
-            for bad in (dict(txpd_pc=0x3c4f2), dict(hits=True), dict(hits=2), dict(rx_stamp_version=True),
+            for bad in (*invalid, dict(rx_stamp_version=True),
                         dict(ws63_reused=1), dict(ws63_flash_range=[0x230000, 0x3c2000]),
                         dict(restore_309=observer.QUERY_START_READBACK), dict(prior_fangge_phase=7),
                         dict(prior_window=observer.HANDOFF_TRIAL), dict(performance_eligible=True),
@@ -259,11 +284,23 @@ class SedReadback(unittest.TestCase):
                     self.plan.write_text(json.dumps(plan | bad))
                     self.readback()
             self.plan.write_text(json.dumps(plan))
+            if origin == observer.RX_BASE_TRIAL:
+                # Equivalent JSON cannot substitute for the sealed original receipt.
+                for path in (prior_result, prior / "flash309/metadata.json"):
+                    saved = path.read_bytes()
+                    path.write_bytes(saved + b"\n")
+                    with self.subTest(changed=path), self.assertRaisesRegex(ValueError, "changed .*receipt"):
+                        self.readback()
+                    path.write_bytes(saved)
+                (self.trial / "flash309").mkdir()
+                with self.assertRaisesRegex(ValueError, "read-only"):
+                    self.readback()
+                (self.trial / "flash309").rmdir()
             self.proc.assert_not_called()
             self.assertEqual(self.readback(), self.original)
             self.proc.assert_called_once()
             result = json.loads((self.output / "result.json").read_text())
-            marker = "SED_STAMP_AP1=" + hashlib.sha256(self.plan.read_bytes()).hexdigest() + "-" + result["nonce"]
+            marker = tag + hashlib.sha256(self.plan.read_bytes()).hexdigest() + "-" + result["nonce"]
             self.assertEqual(result["original_309_deployment"], prior.name)
             self.assertIn("echo " + marker, (self.output / "readback.cfg").read_text().splitlines())
             self.assertIn(marker, (self.output / "openocd.log").read_text().splitlines())
