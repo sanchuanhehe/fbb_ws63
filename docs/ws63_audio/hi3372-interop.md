@@ -8278,3 +8278,35 @@ d=artifacts/ws63-audio/hi3372-member-history-isolation-checks-20261214
 python3 -B "$d/edge-59/check.py" | cmp - "$d/edge-59/result.json"
 python3 -B -c 'import json, observe_3372 as o; p=o.MEMBER_HISTORY_ISOLATION; assert o.check_member_clock_isolation(p)==json.loads((p/"isolation.json").read_text())'
 ```
+
+#### 2026-12-14 两种 2 MHz 子信道图能解释哪些拒收
+
+**静态。** 本机签名 bmic 79ff4ed4… 及 25 段匹配字节见下述 controller.code。
+0x6cb02/0x6cb94 处理 0x0192/0193，0x69c2c 在特性未就绪时有默认返回真
+的分支。0x3c71a/0x3c7fc 读取父事件扩展 +34，选择直接掩码或相邻合并。
+0x3f068 使用 +35 的路径与运行期 B4 有关。单凭长 B2 或 CM 私有状态 1，
+无法恢复这两个字段。不能据此伪造能力、改写父图或重设安全状态。
+
+**实板旧记录。** 9 个窗口各两次方格 AP0 的低 76 位都与各自的首版图取掩码
+相符。整次读数跨事件，仍保留 whole_read_equal=false、另一次 LIVE_MAP
+不稳定及旧 FAIL。MEMBER_RX 的样本中父图已到第二版，子图与第一版相符。
+本轮 MEMBER_HISTORY 没有 G 的 AP0 图，不能用其他代次的图代入。
+
+**条件推导。** 按本轮 T 的真实 PID、anchor 和图推算 115 次事件，两算法
+在 23 次有分歧，其中 10 次仍收到合格空描述符。首次非零错误长度在事件
+52，两者均给出 RF 24。按 56 个长度字段 324 的拒收计，两算法有 47 次
+相同。54 次 0x8010 中有 46 次相同。仅这两种选图差异无法解释全部拒收。
+不同端同号事件、跳频预测及错误描述符均不足以判为实际同包。下一项在
+双 WS63 上隔离相同的 GFSK 2 MHz、13+13 tick 与受保护 opaque 媒体，
+保留普通 0x22、CRC 和相位约束，独立检查首八事件。其结果不替代方格互通。
+
+复算基线 519702c8f，无新启动或 IQ。8 项清单 SHA-256
+`9bd90dacb4ec93eecd814bd1ccdcdf91e4af92d65ee1eac5af507de33785d88f`。
+
+```sh
+d=artifacts/ws63-audio/hi3372-member-history-map-20261214
+(cd "$d" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$d/inputs.sha256"
+python3 -B "$d/replay.py" | cmp - "$d/independent.json"
+python3 -B "$d/counts.py" | cmp - "$d/counts.log"
+```
