@@ -2,11 +2,55 @@
 import unittest
 
 from audit_controller_open import MappedImage, PROFILES, SDK
-from audit_iob_install import audit, beqz_a0, code_windows, compressed_jump, header_setup, PROBE, WINDOWS
+from audit_iob_install import (audit, beqz_a0, code_windows, compressed_jump, header_setup,
+                               reviewed_install_profile, PROBE, WINDOWS)
 from audit_radio_reference import ROOT
 
 
 class ControllerInstall(unittest.TestCase):
+    def test_group_install_with_its_actual_follower_and_all_profiles(self):
+        root = ROOT/'artifacts/ws63-audio'
+        paths = [root/'hi3372-iob-setter-20261213/session.log',
+                 root/'hi3372-group-install-20261213/checked/application.elf',
+                 root/'build-fangge-media-309-install-check-20261213/ws63-audio.elf',
+                 root/'rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin']
+        if not all(p.is_file() for p in paths) or any(
+                not (SDK/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin').is_file()
+                for sub,variant,_,_ in PROFILES.values()):
+            self.skipTest('local GROUP_INSTALL pair or SDK profiles unavailable')
+        log = paths[0].read_text()
+        g, t, rom = (p.read_bytes() for p in paths[1:])
+        result = audit(log,t,sender=g,follower_rom=rom,group_install=True)
+        self.assertEqual(result['unicast']['create_member'],0x7011eaf0)
+        self.assertEqual(result['ws63_install']['guarded_child_call'],0x29085e)
+        self.assertEqual(result['signed_profiles']['type_one_builder'],0x7011ed88)
+        profiles = result['signed_profiles']['images']
+        self.assertEqual(set(profiles),{'bmic','standard','xts'})
+        for name,img in profiles.items():
+            self.assertEqual(img['prepare'],0x54ac4 if name=='bmic' else 0x55a30)
+            self.assertEqual(img['target'],0x9709e)
+            self.assertEqual([(d['owner'],d['length']) for d in img['descriptors_1c28']],
+                             [(0xc2,27),(0x5e,5)])
+            self.assertEqual(img['lookup_requires_sed_type'],11)
+            for key in ('engine_input','direct_route_from_1c28','board_compatibility'):
+                self.assertIsNone(img[key])
+        for host, image, archive, dispatch in ((g[:-1],t,rom,False),(g,t[:-1],rom,False),
+                                                (g,t,None,False),(g,t,rom,True)):
+            with self.assertRaises(ValueError):
+                audit(log,image,sender=host,follower_rom=archive,dispatch=dispatch,group_install=True)
+
+    def test_profile_checks_data_movement_call_edges_families_and_member_lookup(self):
+        sub,variant,_,_ = PROFILES['bmic']
+        path = SDK/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin'
+        if not path.is_file():
+            self.skipTest('local bmic image unavailable')
+        ref = MappedImage(path.read_bytes())
+        for pc in (0x54aea,0x54b9b,0x54c6c,0x74ea6,0x75070,0x751ce,0x78afc,0x570c4,0x51447):
+            with self.subTest(pc=hex(pc)), self.assertRaises(ValueError):
+                raw = bytearray(ref.data)
+                raw[ref.file_offset(pc,1)] ^= 1
+                reviewed_install_profile('bmic',MappedImage(raw),ref)
+
     def test_dispatch_is_an_explicit_pair_and_not_a_wire_verdict(self):
         root = ROOT/'artifacts/ws63-audio'
         paths = [root/'hi3372-iob-setter-20261213/session.log',

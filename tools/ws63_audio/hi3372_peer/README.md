@@ -1986,6 +1986,25 @@ RX_LEAD 退场后离线复核，使用 Python 3.10+、同级 ws63_audio 模块�
 附录 F 仅接受已登记的标准全文，无输入链路密钥的接口。结果中不同实验的
 长度只能用于容量判别，不是同包关联。边界测试为 test_ft1_lengths.py。
 
+GROUP_INSTALL 的静态复核使用同一入口。依赖 Python 3.10+、相邻 Hi3372 SDK
+三份原签名镜像与 ROM 符号、旧的只读指令日志及这对实装 ELF。只向 stdout
+输出 JSON，不打开设备，不复位或写入。输入错配、调用边或分派表变化直接报错。
+
+```sh
+a=artifacts/ws63-audio
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/audit_iob_install.py" "$a/hi3372-iob-setter-20261213/session.log" \
+  "$a/build-fangge-media-309-install-check-20261213/ws63-audio.elf" \
+  --group-install-elf "$a/hi3372-group-install-20261213/checked/application.elf" \
+  --ws63-rom "$a/rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin"
+python3 -B -m unittest test_audit_iob_install
+```
+
+`signed_profiles` 核对三份镜像的首次准备和命令表边界。两个 0x1c28
+描述符分属不同的表，0x11c28 的动作也要单独解释。工具不推断直接分派、
+实际硬件引擎输入或第三方板卡兼容性。运行时证据仍走 media_evidence.py。
+
 RX_LEAD 复用 audit_iob_install.py。使用已封存的方格指令记录、两个实际 ELF
 及 309 原 ROM，增加成组选项 `--rx-lead-elf <方格 ELF> --ws63-rom <309 ROM>`，
 与旧 `--handoff-elf` 互斥。须有本机 SDK、Python 3 及上述工具依赖。

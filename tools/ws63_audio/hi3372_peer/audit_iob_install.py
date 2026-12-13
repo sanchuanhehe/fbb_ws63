@@ -10,10 +10,10 @@ from pathlib import Path
 import re
 import struct
 
-from audit_controller_open import (MappedImage, PROFILES, ROM_SYMBOLS, SDK, allocated_bytes,
+from audit_controller_open import (MappedImage, PROFILES, ROM_SYMBOLS, SDK, GROUP_SITES, allocated_bytes,
                                    inspect_bmic_header_length, jump_target, sha, signed)
 from audit_radio_reference import ISA, text_elf
-from observe_309 import HOST_DISPATCH_ELF
+from observe_309 import GROUP_INSTALL_ELF, HOST_DISPATCH_ELF, INSTALL_CHECK_ELF
 from observe_3372 import PROBE
 
 
@@ -113,9 +113,9 @@ def header_setup(im):
                 continuous_value=None, on_air_header=None)
 
 
-def unicast_schedule(sender, im, *, lead=False, dispatch=False):
+def unicast_schedule(sender, im, *, lead=False, dispatch=False, group_install=False):
     """Check the Host group discriminator and local success path in the pinned bmic."""
-    expected = HOST_DISPATCH_ELF if dispatch else RX_LEAD if lead else HANDOFF
+    expected = GROUP_INSTALL_ELF if group_install else HOST_DISPATCH_ELF if dispatch else RX_LEAD if lead else HANDOFF
     if sha(sender) != expected:
         raise ValueError('unexpected FangGe Host ELF')
     # Independently pinned images. The call site in peer_iso_group and
@@ -124,6 +124,7 @@ def unicast_schedule(sender, im, *, lead=False, dispatch=False):
         HANDOFF: (0x7005d290, 0x701369a4, 0x7012c254),
         RX_LEAD: (0x7005d444, 0x70136d28, 0x7012c5d8),
         HOST_DISPATCH_ELF: (0x7005d7a6, 0x70137084, 0x7012c934),
+        GROUP_INSTALL_ELF: (0x7005d792, 0x701376d0, 0x7012cf80),
     }[expected]
     delta = sdk - 0x701369a4
     def read(pc, size):
@@ -164,24 +165,31 @@ def unicast_schedule(sender, im, *, lead=False, dispatch=False):
                 actual_execution=None, later_reconfiguration=None, effective_air_inputs=None)
 
 
-def ws63_lead_install(elf, rom):
+def ws63_lead_install(elf, rom, *, group_install=False):
     """Check the initial table and code, not the live table, SED, or packet inputs."""
-    if sha(elf) != B2_MAP or sha(rom) != T_ROM:
-        raise ValueError('unexpected RX_LEAD follower or ROM')
+    if sha(elf) != (INSTALL_CHECK_ELF if group_install else B2_MAP) or sha(rom) != T_ROM:
+        raise ValueError('unexpected follower or ROM')
     def code(pc, n):
         return rom[pc-0x100000:pc-0x100000+n]
     def read(pc, n):
         return allocated_bytes(elf, pc, n)
     # Actual objdump of the two vendor jal16 words has the same 0x138e8a
     # target. Pin those exact words, do not apply the RV32 JAL decoder to them.
-    if (read(0x34930c, 4).hex() != '7bfefeb7' or read(0x290718, 4).hex() != '7b8f2a77'
-            or read(0x2906f6,20).hex() != '01469c2233d7c5002106b98f9ca28506bb1cf620'
-            or compressed_jump(0x34978e, read(0x34978e,2), True) != 0x349576
-            or compressed_jump(0x34948a, read(0x34948a,2), True) != 0x3492d0):
+    if group_install:
+        init, adjust, child, init_word, child_word = 0x3494ec, 0x29083e, 0x29085e, '7bfefe99', '7b8fca62'
+        vendor, overlay, install = 0x1e0, 0x110, 0x2906cc
+    else:
+        init, adjust, child, init_word, child_word = 0x34930c, 0x2906f8, 0x290718, '7bfefeb7', '7b8f2a77'
+        vendor, overlay, install = 0, 0, 0x29057e
+    if (read(init, 4).hex() != init_word or read(child, 4).hex() != child_word
+            or read(adjust-2,20).hex() != '01469c2233d7c5002106b98f9ca28506bb1cf620'
+            or compressed_jump(0x34978e+vendor, read(0x34978e+vendor,2), True) != 0x349576+vendor
+            or compressed_jump(0x34948a+vendor, read(0x34948a+vendor,2), True) != 0x3492d0+vendor):
         raise ValueError('unexpected T setup or child adjustment')
-    for pc,target in ((0x349652,0x2824c4), (0x282602,0x3493d0), (0x34948e,0x282660),
-                      (0x282664,0x3491cc), (0x3497b2,0x282868), (0x282956,0x29057e),
-                      (0x28298e,0x349684)):
+    for pc,target in ((0x349652+vendor,0x2824c4+overlay), (0x282602+overlay,0x3493d0+vendor),
+                      (0x34948e+vendor,0x282660+overlay), (0x282664+overlay,0x3491cc+vendor),
+                      (0x3497b2+vendor,0x282868+overlay), (0x282956+overlay,install),
+                      (0x28298e+overlay,0x349684+vendor)):
         if jump_target(pc, int.from_bytes(read(pc,4),'little'),link=1) != target:
             raise ValueError(f'unexpected T setup edge at {pc:#x}')
     if (sha(code(0x138e8a,26)) != '4cc3520ff83de1fb535943fb2c1c04ad8b003d44465bea6e8b76bd0702ba0a07'
@@ -195,21 +203,106 @@ def ws63_lead_install(elf, rom):
     offsets = [((w>>7)&0x38) | ((w>>4)&6) for w in stores]
     if offsets != [54,56,58,60]:
         raise ValueError('unexpected T SED halfword offsets')
-    return dict(rom_sha256=T_ROM, init_call=0x34930c, guarded_child_call=0x290718,
-                adjustment=0x2906f8, dispatch=0x138e8a, elf_setters=setters,
+    return dict(rom_sha256=T_ROM, init_call=init, guarded_child_call=child,
+                adjustment=adjust, dispatch=0x138e8a, elf_setters=setters,
                 common_store=0x138f1e, halfword_offsets=offsets, setter_adjusts_again=False,
                 live_table=None, later_reconfiguration=None, engine_inputs=None)
 
 
-def audit(log, elf, root=SDK, export=None, sender=None, follower_rom=None, *, dispatch=False):
+def reviewed_install_profile(name, image, bmic):
+    """Compare the reviewed local success path, not the capabilities of the chip.
+
+    Two 1c28 rows exist. The second is in a different family, with a different
+    owner and size. Do not infer routing to the 11c28 handler from a row alone.
+    """
+    if name == 'bmic':
+        prepare, schedule, families = 0x54ac4, 0x54b9e, 0x751c8
+        first, handler, lookup, enqueue = 0x78a74, 0x5709c, 0x5143c, 0x3ea48
+        schedule_hash = 'a30d751bd06b1f6d16ac34506939e6125d5abca3599b8eee7ad6a2444109ccab'
+    elif name in ('standard', 'xts'):
+        prepare, schedule, families = 0x55a30, 0x55b0a, 0x74a7c
+        first, handler, lookup, enqueue = 0x784f4, 0x5813c, 0x523de, 0x3a6c0
+        schedule_hash = '542abae10344d18fb71aecd16e9962ac121790cf17cc88105ddf7555ab27f0fa'
+    else:
+        raise ValueError('unknown signed profile')
+    read = image.read
+
+    def call(pc):
+        return jump_target(pc, int.from_bytes(read(pc, 4), 'little'), link=1)
+
+    # One helper call and three ROM call sites relocate. Compare every
+    # remaining byte, including data movement, halfword order and arguments.
+    setup = read(prepare, 218)
+    reference = bmic.read(0x54ac4, 218)
+    if (sha(reference) != 'ba212c05f7f3d88885d756b0a7cd15a96c3e4c7df179c4cdfc123738004a7a4d'
+            or any(setup[a:b] != reference[a:b] for a,b in
+                   ((0,6),(8,0xbc),(0xc0,0xc8),(0xcc,0xd4),(0xd8,218)))
+            or compressed_jump(prepare+6, setup[6:8], True) != (0x544ec if name=='bmic' else 0x55454)
+            or [call(prepare+i) for i in (0xbc,0xc8,0xd4)] != [0x970d2,0x970b8,0x9709e]):
+        raise ValueError('unexpected parent-to-child preparation')
+    edge = schedule+0xce
+    if (sha(read(schedule, 0x136)) != schedule_hash
+            or read(edge-4,10).hex() != '4a85d285a13d4a85d285'
+            or compressed_jump(edge, read(edge,2), True) != prepare
+            or call(schedule+0xf0) != enqueue or read(schedule+0x130,6).hex() != '81442685209c'):
+        raise ValueError('unexpected local schedule')
+    group = GROUP_SITES[name][0]
+    security_family, iso_family = [struct.unpack('<IHH', read(families+i,8)) for i in (0,24)]
+    if security_family != (group-140,7,7) or iso_family != (group,23,10):
+        raise ValueError('unexpected dispatch families')
+    rows = []
+    for (table,count,family), expected in ((security_family,(0xc2,27)),(iso_family,(0x5e,5))):
+        records = list(struct.iter_unpack('<HHHHIII', read(table, count*20)))
+        matches = [(idx,row) for idx,row in enumerate(records) if row[0]==0x1c28]
+        if len(matches)!=1 or matches[0][1][2:4] != expected:
+            raise ValueError('ambiguous 1c28 descriptor')
+        rows.append(dict(family=family, address=table+20*matches[0][0],
+                         owner=expected[0], length=expected[1]))
+    entries = [first+i for i in (0,40,136)]
+    if (any(struct.unpack('<II',read(pc,8)) != (0x11c28,handler) for pc in entries)
+            or call(handler+40) != lookup
+            or beqz_a0(handler+44,read(handler+44,2)) != handler+120
+            or call(lookup+4) != 0x3218 or read(lookup+8,4).hex() != '8b15050b'
+            or read(lookup+30,4).hex() != '0145a098'):
+        raise ValueError('unexpected 11c28 member lookup')
+    return dict(schedule=schedule, prepare=prepare, call=edge, target=call(prepare+0xd4),
+                enqueue=enqueue, setup_file_offset=image.file_offset(prepare,218),
+                descriptors_1c28=rows, state_entries_11c28=entries, handler=handler,
+                lookup=lookup, lookup_requires_sed_type=11, direct_route_from_1c28=None,
+                engine_input=None, board_compatibility=None)
+
+
+def compare_profiles(root, bmic, sender):
+    if (sha(sender) != GROUP_INSTALL_ELF or
+            sha(allocated_bytes(sender,0x7011ed88,128)) !=
+            'f8995dc8462657a1d6c74736de01873fa96e08a9ed610fc054586d06c4ea2cf4'):
+        raise ValueError('unexpected enable builder')
+    # The type-one branch packs the command and requests a 27-byte send.
+    result = {}
+    for name,(sdk,variant,image_hash,symbol_hash) in PROFILES.items():
+        base = root/sdk
+        raw = (base/'interim_binary/socmn2/bt'/variant/'bt_signed.bin').read_bytes()
+        symbols = (base/ROM_SYMBOLS).read_bytes()
+        if (sha(raw),sha(symbols)) != (image_hash,symbol_hash):
+            raise ValueError(f'{name}: unexpected Controller or symbol listing')
+        for symbol,pc in (('encrypt_set_ccmctr_initial_vector',0x9709e),('__wrap_em_get_sed_type',0x3218)):
+            if not re.search(r'^-Wl,--defsym,'+symbol+f'=0x0*{pc:x}\r?$', symbols.decode(), re.M):
+                raise ValueError(f'{name}: unexpected {symbol} address')
+        load = 0x9024d000 if name == 'xts' else 0x9020d000
+        result[name] = dict(sha256=image_hash, symbols_sha256=symbol_hash, load_base=load,
+                            **reviewed_install_profile(name, MappedImage(raw,load), bmic))
+    return dict(type_one_builder=0x7011ed88, send_length=27, images=result)
+
+
+def audit(log, elf, root=SDK, export=None, sender=None, follower_rom=None, *, dispatch=False, group_install=False):
     rom = code_windows(log)
     sub, variant, expected, symbols_pin = PROFILES['bmic']
     raw = (root/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin').read_bytes()
     symbols = (root/sub/ROM_SYMBOLS).read_bytes()
     lead = follower_rom is not None
-    if (lead and sender is None) or (dispatch and not lead):
+    if (lead and sender is None) or ((dispatch or group_install) and not lead) or (dispatch and group_install):
         raise ValueError('expected a pinned Host ELF and the paired 309 ROM')
-    follower = B2_MAP if lead else FOLLOWER if sender is None else TX_PD
+    follower = INSTALL_CHECK_ELF if group_install else B2_MAP if lead else FOLLOWER if sender is None else TX_PD
     if (sha(raw), sha(symbols), sha(elf)) != (expected, symbols_pin, follower):
         raise ValueError('bmic image, ROM symbols or 309 ELF differs')
     im = MappedImage(raw)
@@ -244,15 +337,19 @@ def audit(log, elf, root=SDK, export=None, sender=None, follower_rom=None, *, di
     if (stores != [54,56,58,60] or
             jump_target(0xd96d8, int.from_bytes(rom[0xd962c][-4:], 'little')) != 0x9709e):
         raise ValueError('unexpected setter layout')
-    route = {} if sender is None else dict(unicast=unicast_schedule(sender, im, lead=lead, dispatch=dispatch))
-    if dispatch:
+    route = {} if sender is None else dict(unicast=unicast_schedule(
+        sender, im, lead=lead, dispatch=dispatch, group_install=group_install))
+    if dispatch or group_install:
         route['header_setup'] = header_setup(im)
+    if group_install:
+        route['signed_profiles'] = compare_profiles(root, im, sender)
     if lead:
-        route['ws63_install'] = ws63_lead_install(elf, follower_rom)
+        route['ws63_install'] = ws63_lead_install(elf, follower_rom, group_install=group_install)
     pc, size, digest = {
         FOLLOWER: (0x28e508, 0x1ac, 'ffea7434b3f46e1016c1bbe7cf37778b80d06b7c76fdf6ba3e16f0cde68335f2'),
         TX_PD: (0x2902a2, 0x21e, '94debb92590b273c8877ccd8ded9c2a2264ccd80707f3841401377f0b857b4a3'),
-        B2_MAP: (0x29057e, 0x21e, '17f23b50378b8d7582a66eaf668594b75075dd907a0184f4864d51583c682002')
+        B2_MAP: (0x29057e, 0x21e, '17f23b50378b8d7582a66eaf668594b75075dd907a0184f4864d51583c682002'),
+        INSTALL_CHECK_ELF: (0x2906cc, 0x258, '5d1dc81183d5006e07068643a1282fc547b2bc01e0b79d480ba8cc463fd4d979')
     }[follower]
     if sha(allocated_bytes(elf, pc, size)) != digest:
         raise ValueError('unexpected 309 install code')
@@ -279,12 +376,14 @@ if __name__ == '__main__':
     host.add_argument('--handoff-elf', type=Path, help='audit HANDOFF Host with TX_PD instead of CLOCK')
     host.add_argument('--rx-lead-elf', type=Path, help='audit RX_LEAD Host with B2_MAP and --ws63-rom')
     host.add_argument('--tx-dispatch-elf', type=Path, help='audit TX_DISPATCH Host and bmic H setup with B2_MAP')
-    cli.add_argument('--ws63-rom',type=Path, help='309 ROM for RX_LEAD or TX_DISPATCH')
+    host.add_argument('--group-install-elf', type=Path, help='GROUP_INSTALL with INSTALL_CHECK and all three SDK profiles')
+    cli.add_argument('--ws63-rom',type=Path, help='309 ROM for RX_LEAD, TX_DISPATCH or GROUP_INSTALL')
     cli.add_argument('--export', type=Path, help='new folder for disassembly of the five checked excerpts')
     args = cli.parse_args()
-    if bool(args.rx_lead_elf or args.tx_dispatch_elf) != bool(args.ws63_rom):
-        cli.error('pair --ws63-rom with --rx-lead-elf or --tx-dispatch-elf')
-    sender = args.handoff_elf or args.rx_lead_elf or args.tx_dispatch_elf
+    if bool(args.rx_lead_elf or args.tx_dispatch_elf or args.group_install_elf) != bool(args.ws63_rom):
+        cli.error('pair --ws63-rom with --rx-lead-elf, --tx-dispatch-elf or --group-install-elf')
+    sender = args.handoff_elf or args.rx_lead_elf or args.tx_dispatch_elf or args.group_install_elf
     print(json.dumps(audit(args.log.read_text(), args.follower_elf.read_bytes(), export=args.export,
                            sender=sender.read_bytes() if sender else None, dispatch=bool(args.tx_dispatch_elf),
-                           follower_rom=args.ws63_rom.read_bytes() if args.ws63_rom else None), indent=2))
+                           follower_rom=args.ws63_rom.read_bytes() if args.ws63_rom else None,
+                           group_install=bool(args.group_install_elf)), indent=2))
