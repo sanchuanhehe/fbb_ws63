@@ -517,7 +517,7 @@ def pulse_edges(iq, start, length):
                 rail_words=rails, crossings=crossings)
 
 
-def rx2_activity(iq, joins, events):
+def rx2_activity(iq, joins, events, *, slot_peaks=False):
     """Partition one conditional ADC timeline. Only primary G data fixes its slope."""
     points = [(r['event'],r['start']) for r in joins if r['role']=='G']
     require(len(points) >= 3 and len({e for e,_ in points}) == len(points) and
@@ -548,10 +548,114 @@ def rx2_activity(iq, joins, events):
         rows.append(dict(event=event, start=limits[200*event], end=limits[200*event+200],
                          peak_first_3250us=float(rms[:65].max()), peak_rest=float(rms[65:].max()),
                          bins_over={str(v):np.flatnonzero(ac > (count*v)**2).tolist() for v in (6,10,20)}))
+        if slot_peaks:
+            # The nominal 1625 us switch falls *inside* a 50 us bin.
+            rows[-1].update(boundary_rms=float(rms[32]), t_peak_rms=float(rms[33:65].max()))
     pulses = [dict(event=r['event'], **pulse_edges(iq,r['start'],r['length'])) for r in joins
               if r['role']=='T' and sorted(r['views']) == [1,2]]
     return dict(g_anchors=points, period_scans=slope/den, origin_scans=intercept/(n*den),
                 nominal_bin_us=50, events=rows, dual_t_pulses=pulses)
+
+
+def program_span(uart, startup):
+    """Bound distinct local programming bases only for this inspected BN=1 build."""
+    from pcm_observation_evidence import native_tx_counter_observation, tx_residency_observation
+    from secure_pcm_evidence import _row
+    require(startup['complete'], 'missing four TXPD witnesses')
+    parent, source = startup['scope']['parent'], startup['scope']['generation']
+    counter = native_tx_counter_observation(uart, 1, parent, source)
+    residence = tx_residency_observation(uart)
+    require(counter['observation_pass'] and residence['pass'] and len(residence['rows']) == 1,
+            'incomplete native ledger')
+    # TX_STARTUP is recorded in collection order. Only the first four
+    # programmed descriptors can be armed. Check the order and all four.
+    samples = startup['samples']
+    require(len(samples) == 4 and all(r['descriptor']['armed'] == 1 and
+            r['native'] == s and r['length'] == 324 and s['wire'] == r['event'] == s['event'] and
+            s['result'] == -14 and s['bytes'] == 320 and r['checks']['length'] and
+            r['checks']['slot_budget'] and r['checks']['address']
+            for r,s in zip(samples,counter['samples'],strict=True)), 'inconsistent first programmed counters')
+    c, ledger = counter['record'], counter['ledger']
+    lo, hi = samples[0]['event'], c['wire_base']
+    count = ledger['programmed']
+    require(0 <= lo <= hi < 65536 and c['used'] == c['batch_high'] == 1 and
+            c['quota_waits'] == c['faults'] == 0 and count == c['groups'] == hi-lo+1 and
+            count == ledger['submitted'] == ledger['returned'] == ledger['collected'] and
+            [r['event'] for r in samples] == list(range(lo,lo+4)), 'non-contiguous or incomplete TX span')
+    # The longest residency happened to witness the upper endpoint on this
+    # record. Never project a maximum residence as the final event in general.
+    held, = residence['rows']
+    last = _row(uart, 'TX_RESIDENCY_ORIGIN', 'generation source_generation ticket valid irq', 'PCM')
+    require(last and last['generation'] == parent == held['generation'] and last['source_generation'] == source
+            and last['valid'] == 1 and last['irq'] == 0 and last['ticket'] == held['ticket']
+            and held['event'] == hi and held['samples'] == count and held['result'] == -14,
+            'no matching final-base residency witness')
+    return dict(first_wire_base=lo, last_wire_base=hi, programmed=count,
+                collected=ledger['collected'], free=ledger['free'], quota_waits=c['quota_waits'],
+                faults=c['faults'], retained_txpd_events=[r['event'] for r in samples],
+                residency_event=held['event'], residency_ticket=held['ticket'])
+
+
+def program_opportunities(span, cover, activity):
+    """Project a gapless local counter range onto a conditional event model. Never assign tickets."""
+    opportunities = cover['by_event']
+    lo, hi = span['first_wire_base'], span['last_wire_base']
+    require(len(opportunities) == len(activity['events']) and 0 <= lo <= hi < len(opportunities) and
+            hi-lo+1 == span['programmed'] and activity['nominal_bin_us'] == 50,
+            'outside recorded event coverage')
+    rows = []
+    for i, (slot, rms) in enumerate(zip(opportunities,activity['events'],strict=True)):
+        require(slot['event'] == rms['event'] == i, 'broken conditional event grid')
+        if lo <= i <= hi:
+            rows.append(dict(slot, projected_program_ordinal=i-lo+1,
+                             boundary_rms=rms['boundary_rms'], t_peak_rms=rms['t_peak_rms']))
+    decoded = [r for r in rows if r['primary_t_crc_scan'] is not None]
+    require(len(decoded) == 1 and decoded[0]['region'] == 'primary' and
+            sum(r['primary_t_crc_scan'] is not None for r in opportunities) == 1,
+            'expected a single primary T reference')
+    reference = decoded[0]
+    regions = {key:sum(r['region'] == key for r in rows) for key in ('primary','edge','outside')}
+    require(sum(regions.values()) == len(rows), 'undefined digital coverage')
+    return dict(regions=regions, reference_event=reference['event'], reference_mhz=reference['predicted_t_mhz'],
+                same_centre=[r['event'] for r in rows if r['predicted_t_mhz'] == reference['predicted_t_mhz']],
+                by_event=rows)
+
+
+def program_review(trial, build, base, startup, table, iq):
+    """Use the exact single-program-per-group adapter and the saved signed application readback."""
+    from audit_iob_install import TX_PD
+    require(sha(build/'manifest.json') == '918e6bcb886f373f0a4e8da9347774b57a4885fc7c377c05b19af751ddc07457'
+            and sha(trial/'SHA256SUMS') == 'ef3dc998dda3794b88f964599d56eaf27899d01c98c53d94131272e4a6ac8faf',
+            'requires the reviewed TX_PD build and TX_WIRE trial')
+    manifest = json.loads((build/'manifest.json').read_bytes())
+    files = {p:sha(build/p) for p in ('ws63-audio.elf','ws63-audio-sign.bin','source/platform/ws63_native_tx.c')}
+    require(files['ws63-audio.elf'] == TX_PD and manifest['vendor_tx_pd_version'] == 1 and
+            all(manifest['files'][p]['sha256'] == h for p,h in files.items()), 'changed TX_PD producer')
+    uart = trial/'observe/23121309.uart.bin'
+    receipt = trial/'readback309/result.json'
+    app = trial/'readback309/application.bin'
+    seals = set((trial/'SHA256SUMS').read_text().splitlines())
+    for path in (uart, receipt, app):
+        require(f'{sha(path)}  ./{path.relative_to(trial)}' in seals, 'unsealed TX_WIRE input')
+    r = json.loads(receipt.read_bytes())
+    image = (build/'ws63-audio-sign.bin').read_bytes()
+    require(r['serial'] == '23121309' and r['scope'] == [0x230000,0x3c4000] and
+            r['whole_range_matches'] and r['plan_sha256'] == base['instrument']['plan_sha256'] and
+            sha(uart) == base['instrument']['raw_uart_sha256'] and sha(app) == r['sha256_read'] and
+            len(image) == r['signed_image_length'] <= r['bytes_read'] == 0x3c4000-0x230000 and
+            app.read_bytes() == image.ljust(r['bytes_read'],b'\xff'), 'follower readback mismatch')
+    span = program_span(uart.read_bytes(),startup)
+    timing = base['schedule']
+    cover = coverage(table,timing['first_tx'],timing['crc24_fits'])
+    activity = rx2_activity(iq,timing['joins'],len(table),slot_peaks=True)
+    return dict(version=1, primary_sha256=sha(trial/'ft1-review.json'), iq_sha256=base['instrument']['sha256'],
+                uart_sha256=sha(uart), build=files, readback=r['sha256_read'], span=span,
+                first_tx=timing['first_tx'], model=cover['model'], anchors=activity['g_anchors'],
+                nominal_us=dict(boundary=[1600,1650],t_peak=[1650,3250],bin=50),
+                **program_opportunities(span,cover,activity),
+                rf_to_txpd_joins=0, rf_to_pcm_joins=0, performance_eligible=False,
+                scope='Local programming counters projected as event ordinals only. RX2 wideband AC RMS in ADC '
+                      'counts. No per-event TXPD selection, physical silence, RX gate or delivery verdict.')
 
 
 def symbol_sequence(freq, target):
@@ -649,14 +753,14 @@ def slot_review(base, edge, channels, table):
                       '1.5 MHz is descriptive only. No MIC, receive aperture or delivery verdict.')
 
 
-def scan(trial, workers, *, edge_review=False, envelope=False, slots=None):
-    require(sum((edge_review, envelope, slots is not None)) <= 1, 'choose one diagnostic')
+def scan(trial, workers, *, edge_review=False, envelope=False, slots=None, tx_coverage=None):
+    require(sum((edge_review, envelope, slots is not None, tx_coverage is not None)) <= 1, 'choose one diagnostic')
     record, identity, channels, m, startup = evidence(trial)
     table = predict(m)
     require(startup['complete'] and startup['scope']['parent'] == identity['t']['parent']
             and startup['handle'] == identity['t']['handle'] and startup['epoch'] == identity['t']['child'],
             'foreign startup transaction')
-    if edge_review or envelope or slots is not None:
+    if edge_review or envelope or slots is not None or tx_coverage is not None:
         frozen = trial/'ft1-review.json'
         digest = sha(frozen)
         entries = [s.split()[0] for s in (trial/'SHA256SUMS').read_text().splitlines()
@@ -667,6 +771,8 @@ def scan(trial, workers, *, edge_review=False, envelope=False, slots=None):
                 base['instrument']==record and base['identity']==identity and
                 combine(base['observations'])==base['packets'] and
                 schedule(base['packets'],table,startup)==base['schedule'], 'unbound primary evidence')
+        if tx_coverage is not None:
+            return program_review(trial,tx_coverage,base,startup,table,channels[2])
         if slots is not None:
             supplemental = sha(slots)
             require(digest=='d20826d6aaac169510c34d5e6a6b7fa492982d5c5652f12c67d930ff77a94412' and
@@ -719,9 +825,11 @@ def main():
                       help='measure RX2 ADC activity separately from the sealed packet verdicts')
     mode.add_argument('--slot-review', type=Path, metavar='EDGE_JSON',
                       help='compare the frozen TX_WIRE ADC views without changing acquisition or verdicts')
+    mode.add_argument('--tx-coverage', type=Path, metavar='TX_PD_BUILD',
+                      help='compare local programming coverage and conditional RX2 opportunities in TX_WIRE')
     args = parser.parse_args()
     report = scan(args.trial.resolve(strict=True), args.workers, edge_review=args.edge_review,
-                  envelope=args.rx2_envelope, slots=args.slot_review)
+                  envelope=args.rx2_envelope, slots=args.slot_review, tx_coverage=args.tx_coverage)
     print(json.dumps(report, indent=2, allow_nan=False))
 
 

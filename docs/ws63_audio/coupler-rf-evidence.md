@@ -1037,3 +1037,69 @@ sha256sum --quiet -c "$r/binding.sha256" "$r/tools.sha256"
 python3 -B tools/ws63_audio/coupler_ft1.py "$t" --slot-review "$e" | cmp - "$r/slots.json"
 python3 -B "$r/check-slots.py" "$ref" "$t" "$e" "$r/slots.json" | cmp - "$r/independent.json"
 ```
+
+### 2026-12-13　TX_WIRE 装载计数区间和同频观测
+
+**可确认的发送准备**　唯一一次双通道记录，原主结果 9 包不变。回读时的
+309 为 TX_PD 版本（非后来的 B2_MAP），取本轮 readback309/application.bin
+与签名及填充重比 [0x230000,0x3c4000)，SHA-256 afeef8b3…，ELF 46562e9f…。
+以下地址和源码来自同一构建的 source/platform/ws63_native_tx.c。
+
+1. 提交时初始化整个结果对象。0x28de88 或 0x28e018 调 0x28e066 清
+   slot+40 起 208 B，包括 +244。0x28ece4 在累计装载达到 5 时跳过，
+   只有之前的装载能在 0x28ed44 置 armed。TX_STARTUP 是按回收顺序存储。
+   这四条都有 armed，票号互异，装载时刻递增，计数与本地事件均为 14～17。
+   不能把一般的回收顺序当作装载顺序。
+2. counter_window 的内联路径 0x28eae2～0x28eb54 检查基准关系和倒退，
+   同一基准只允许尚有配额的机会，切换至新基准才增加 groups。
+   0x28ec5a～7e 消耗配额、增加 programmed，再交原生编程。0x28ed48～6c
+   复核顺序号及读回的计数，差异会增加 faults。
+3. UART 的 TX_COUNTER_SCOPE 中每组一笔，groups=98，配额等待、计数故障
+   均为零，最后一组 wire_base=111，descriptor_base=112。98 笔装载、退休、
+   回收，两个 credit 归还，未取消、未过期。首尾闭区间 111−14+1=98，
+   故软件装载基准连续覆盖 14～111。最长驻留样本恰好来自事件 111，
+   是末端的另一处见证。此推断不依赖每个时隙都实际辐射。
+
+**条件位置**　沿用 hold_and 和本轮单事件、单新包假设，将基准映射到
+同号事件。98 个位置中主扫描 14，额外带边 7，范围外 77。没有逐个事件的
+发送基准双读，不能把第 46 个装载位置（基准 59）当作已取得同包 TXPD、
+应用 ticket 或 SDU 身份。主扫描内 14 个的 T 本地接收签名中，10 个
+0x8001、3 个 0x8010、1 个 0x8008。接收签名不能当作本地发射结果。
+
+**同频实录**　用原 8 个 G 数据 CRC 有效点拟合 ADC 时间轴，T 包不参与。
+同一预测 T 中心 2444 MHz 的 5 个位置如下。每段交流均方根为去掉两列
+直流分量后方差和的平方根，单位为 ADC 计数。名义切换点 1625 µs 位于
+第 32 段内部，故该段另列。后列取随后 32 个 50 µs 区间的最大值。
+所测为 RX2 宽带，未把能量用作方向、信道或有效包判据。
+
+| 条件事件 | 预测 G MHz | T 接收签名 | [1600,1650) µs | [1650,3250) µs 峰值 | 主扫描 T 数据 CRC |
+|---:|---:|---|---:|---:|---|
+| 22 | 2444 | 0x8001 | 3.666 | 4.044 | 未解出 |
+| 59 | 2444 | 0x8008 | 32.715 | 40.030 | 双路同包通过 |
+| 72 | 2442 | 0x8001 | 3.824 | 4.026 | 未解出 |
+| 80 | 2442 | 0x8001 | 3.571 | 4.172 | 未解出 |
+| 88 | 2428 | 0x8001 | 3.477 | 4.111 | 未解出 |
+
+这四次没有和事件 59 相当的 RX2 活动。其余同频位置均为 0x8001，
+没有同频 0x8010 样本来单独判别 bit4 和应答行为。不能推断硬件取消发送、
+对端接收机失能或实际漏发次数。首四次 TXPD 到空口、空口到 PCM 的唯一
+关联仍为 0。事件 59 的相对时刻沿用上节，缺 G 真实接收门和校准误差界。
+
+**只读复现**　工具基于 2bb821576。证据在 hi3372-tx-counter-coverage-20261213，
+清单 12 项，SHA-256 为 bc3c025fcb7623b33bd72ca0044e6b62feb963e634e25a08aae507913fc5f48f。
+直接读原始联合文件第三、四列，用浮点方差独立复算 3234 段。与整数累加的
+98 对结果最大绝对差小于 2e-14。主、带边、包络、时隙复核输出均逐字节不变。
+422 项互通工具、75 项配套（含 20 项 FT1）及 Tcl 回放通过，没有新实板或 RF。
+
+```sh
+set -euo pipefail
+export OPENBLAS_NUM_THREADS=1 PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio
+t=$a/hi3372-tx-wire-gated-window-20261213
+b=$a/build-fangge-media-309-tx-pd-20261213
+r=$a/hi3372-tx-counter-coverage-20261213
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/inputs.sha256"
+python3 -B tools/ws63_audio/coupler_ft1.py "$t" --tx-coverage "$b" | cmp - "$r/coverage.json"
+python3 -B -m unittest test_coupler_ft1
+```

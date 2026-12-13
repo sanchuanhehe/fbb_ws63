@@ -10424,3 +10424,12 @@ G 点拟合 ADC 网格，按 50 µs 列出同一 RX2 宽带记录的交流幅度
 
   e=artifacts/ws63-audio/hi3372-b2-map-candidate-20261213/edge/alias.json
   OPENBLAS_NUM_THREADS=1 python3 -B tools/ws63_audio/coupler_ft1.py "$t" --slot-review "$e"
+
+--tx-coverage 仅离线读上述 TX_WIRE 窗口及 TX_PD 构建，使用相同的 Python、
+NumPy、SciPy 和原始双通道 IQ。核对 309 ELF 与源码清单、签名和整区读回、
+装载计数、首四笔 TXPD 和最长驻留收据。输出 JSON，列出按事件模型推算的
+频点覆盖和 RX2 时隙分段幅度。缺失原始记录、计数不连续或非唯一主扫描
+T 参考时报错。不连接设备，不为未观察到的包分配 TXPD 或判决发射与否。
+
+  b=artifacts/ws63-audio/build-fangge-media-309-tx-pd-20261213
+  OPENBLAS_NUM_THREADS=1 python3 -B tools/ws63_audio/coupler_ft1.py "$t" --tx-coverage "$b"

@@ -175,6 +175,14 @@ class Envelope(unittest.TestCase):
         self.assertEqual([r['peak_rest'] for r in rows],[0,0,0])
         self.assertEqual(rows[1]['bins_over'],{'6':[0],'10':[0],'20':[]})
 
+    def test_partial_bin_does_not_vote_for_the_second_slot(self):
+        grid = [dict(event=i,start=160000*i,role='G') for i in range(3)]
+        for slot,delta in ((31,80),(32,24),(33,12),(64,16),(65,100)):
+            self.iq[slot*800:(slot+1)*800:2,0] += delta
+        row = f.rx2_activity(self.iq,grid,3,slot_peaks=True)['events'][0]
+        self.assertEqual((row['boundary_rms'],row['t_peak_rms']), (12,8))
+        self.assertNotIn('t_peak_rms',f.rx2_activity(self.iq,grid,3)['events'][0])
+
     def test_t_cannot_anchor_grid_or_vote_from_one_view(self):
         t = dict(event=1,start=186000,role='T',views=[1],length=324)
         self.assertEqual(f.rx2_activity(self.iq,self.g+[t],3),f.rx2_activity(self.iq,self.g,3))
@@ -199,6 +207,52 @@ class Envelope(unittest.TestCase):
         self.assertEqual(f.pulse_edges(self.iq,186000,324)['crossings'],[])
         with self.assertRaises(ValueError):
             f.pulse_edges(self.iq,100,324)
+
+
+class ProgramCoverage(unittest.TestCase):
+    def test_grid_does_not_extend_over_previous_or_following_events(self):
+        span = dict(first_wire_base=1,last_wire_base=3,programmed=3)
+        slots = [dict(event=i,predicted_t_mhz=2444 if i!=2 else 2448,
+                      region='edge' if i==2 else 'primary',primary_t_crc_scan=None) for i in range(5)]
+        slots[3]['primary_t_crc_scan'] = 500000
+        cover = dict(by_event=slots)
+        activity = dict(nominal_bin_us=50,events=[dict(event=i,boundary_rms=0,t_peak_rms=3) for i in range(5)])
+        result = f.program_opportunities(span,cover,activity)
+        self.assertEqual(result['same_centre'],[1,3])
+        self.assertEqual(result['regions'],dict(primary=2,edge=1,outside=0))
+        self.assertEqual([x['projected_program_ordinal'] for x in result['by_event']],[1,2,3])
+        self.assertTrue(all('ticket' not in x for x in result['by_event']))
+        with self.assertRaises(ValueError):
+            f.program_opportunities(dict(span,programmed=2),cover,activity)
+        with self.assertRaises(ValueError):
+            f.program_opportunities(span,cover,dict(activity,events=activity['events'][1:]))
+        slots[0]['primary_t_crc_scan'] = 20000
+        with self.assertRaises(ValueError):
+            f.program_opportunities(span,cover,activity)
+        slots[3]['primary_t_crc_scan'] = None
+        with self.assertRaises(ValueError):
+            f.program_opportunities(span,cover,activity)
+
+    uart = f.HERE.parents[1]/'artifacts/ws63-audio/hi3372-tx-wire-gated-window-20261213/observe/23121309.uart.bin'
+
+    @unittest.skipUnless(uart.exists(),'archived TX_WIRE serial receipt')
+    def test_one_program_per_group_is_required(self):
+        data = self.uart.read_bytes()
+        startup = f.tx_pd_startup(data)
+        span = f.program_span(data,startup)
+        self.assertEqual((span['first_wire_base'],span['last_wire_base'],span['programmed']),(14,111,98))
+        self.assertEqual(span['retained_txpd_events'],[14,15,16,17])
+        for before,after in [(b'groups=98 quota_waits=0',b'groups=99 quota_waits=0'),
+                             (b'descriptor_base=112 wire_base=111',b'descriptor_base=113 wire_base=112'),
+                             (b'ticket=98 bytes=320 event=111',b'ticket=98 bytes=320 event=110'),
+                             (b'faults=0 new_packets=1',b'faults=1 new_packets=1'),
+                             (b'source_generation=1 ticket=98',b'source_generation=2 ticket=98'),
+                             (b'armed=1 prog4=26352',b'armed=0 prog4=26352')]:
+            with self.subTest(before=before):
+                self.assertIn(before,data)
+                bad = data.replace(before,after,1)
+                with self.assertRaises(ValueError):
+                    f.program_span(bad,f.tx_pd_startup(bad))
 
 
 class Events(unittest.TestCase):
