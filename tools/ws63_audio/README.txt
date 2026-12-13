@@ -10460,3 +10460,22 @@ T 参考时报错。不连接设备，不为未观察到的包分配 TXPD 或判
   时 observation_pass 为假。共享事件和合并计数不能证明某帧触发了一次唤醒。
   使用上述 Python 命令和 CTest periodic_rx_wake_receipt_binds_owner_and_publication。
   两者均为离线测试，独立记录见 docs/ws63_audio/native-tx-copy.md。
+
+2026-12-14  WS63 双端 GFSK 2 MHz 加密对照（诊断）
+在仓库根目录使用与现有 build_audio.py 相同的工具链。先运行
+python3 -B tools/ws63_audio/test_gfsk2m_build.py
+在普通或 1440 池的 CMake 主机目录执行 ctest -R secure_pcm_gfsk2m_diag_model。
+SDK 两次构建必须串行，将 n 设为 1 或 2，输出目录必须不存在。
+
+~/.hs-fbb/venv/bin/python3 tools/ws63_audio/build_audio.py build-gfsk2m-control-node${n}-20261214 \
+  --control-node "$n" --service-db --service-properties --service-config --service-channel \
+  --pcm-session --startup-policy ready-gate --iob-open-lead-events 20 --parent-timeout-ms 5000 \
+  --pcm-duration-ms 1000 --pcm-secure --parent-fresh-pair --pcm-layout-capture \
+  --pcm-tx-envelope --pcm-rx-envelope --pcm-gfsk2m
+
+只构建及审计，自有输出在 artifacts/ws63-audio/，不刷机或复位。固件若实装启动，
+会经现有 SDK 更新指定夹具对端的配对记录，恢复应用区不还原绑定。固定 1 秒源，
+仅用两块 WS63 的标准 ESTABLISH 控制路径。媒体仍为不加软件 BODY 的 320 B，
+实测时须分别核对 56 B 提案、真实 PHY 和保护、首事件父图及每次变化、退场后
+PCM_GFSK2M_MAP 和 PCM_GFSK2M_CRC。缺失不能判通过。禁止混用原厂 B2、
+运行期变参、非对齐、错误密钥、PSK4M 和标准 BODY 候选。不发布为产品能力。

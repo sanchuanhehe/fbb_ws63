@@ -8310,3 +8310,24 @@ sha256sum --quiet -c "$d/inputs.sha256"
 python3 -B "$d/replay.py" | cmp - "$d/independent.json"
 python3 -B "$d/counts.py" | cmp - "$d/counts.log"
 ```
+
+### 已有两端带载拒收的交叉对照（2026-12-14）
+
+先隔离一个可验证的问题。同款 WS63 能否在受保护的 FT1、GFSK 2 MHz、
+每方向 13 tick、合计 26 tick 下，经两端原生安装、正式接收和数字消费完成
+320 B/10 ms 的双向媒体。历史 1 MHz 和 PSK 4 MHz 不能回答这一点。
+复用现有配置表和安全数据面。两端校验完整父图，子图采用有效中心投影。
+预留 G 26、T 30 tick。模型按 327 B PDU 额度再保守预留 4 B，1382 µs
+加间隔 125 µs 取整。业务长度、描述符长度与实际空口长度分别核验。
+
+与方格有明确差异。使用 WS63 双端 ESTABLISH、当前保护路径的 CRC 初值
+0x555555、20 个父事件提前量和投影随父图变化。方格为原厂 B0/B2、
+实时父 CRC、40 事件基线和 B2 图。两板回调正确也不能单独证明方格同步、
+完整性或封装。无额外 E310 采集。保留原有 BODY、PSK、方格固件和判据。
+
+构建说明见 tools/ws63_audio/README.txt 的 --pcm-gfsk2m。隔离候选主机测试
+ASan/UBSan/LSan 默认池 1825/1825、1440 池 1826/1826，构建参数 3 组
+共 22 例。模型检查双角色 80 个相位、父图与投影、过期及身份不一致时拒绝，
+未执行芯片内调度器。artifacts/ws63-audio/gfsk2m-control-host-20261214/
+的 17 项索引摘要 fafb3432bcf4070c1ba886f8ce51a10ff7bacc95d9371948d1bc0f5e19e0e650。
+SDK、设备和互通结果分开记录。

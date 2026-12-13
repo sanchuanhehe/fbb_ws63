@@ -1106,7 +1106,7 @@ static __attribute__((noinline)) void first_start_report(void)
             c->refresh.reference,c->refresh.result,osal_in_interrupt());
 }
 #endif
-#if defined(WS63_AUDIO_PCM_PSK4M) || defined(WS63_AUDIO_VENDOR_INSTALL)
+#if defined(WS63_AUDIO_PCM_PSK4M) || defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
 static __attribute__((noinline)) void phy_report_once(void)
 {
     static uint32_t generation,epoch;
@@ -1128,11 +1128,17 @@ static __attribute__((noinline)) void phy_report_once(void)
     osal_printk("[AUDIOCTRL] QUERY_VENDOR_CHILD version=1 generation=%u epoch=%u handle=%u phy_result=%d pid=%06x expected_crc=%06x sed_crc=%06x installed=%u scheduled=%u irq=0\r\n",
         generation,epoch,b->handle,phr,channel.native.plan.config.shared_pid,
         channel.native.plan.config.shared_crc24,phy.vendor_crc,b->installed,b->scheduler_called);
+#endif
+#if defined(WS63_AUDIO_PCM_GFSK2M_DIAG) || defined(WS63_AUDIO_VENDOR_INSTALL)
+#ifdef WS63_AUDIO_PCM_GFSK2M_DIAG
+    osal_printk("[AUDIOPCM] PCM_GFSK2M_CRC version=1 generation=%u epoch=%u handle=%u result=%d valid=%u before_event=%u after_event=%u before=%06x after=%06x latest=%06x checks=%u diff=%u saturated=%u irq=%d\r\n",
+#else
     osal_printk("[AUDIOCTRL] QUERY_VENDOR_CRC version=1 generation=%u epoch=%u handle=%u result=%d valid=%u before_event=%u after_event=%u before=%06x after=%06x latest=%06x checks=%u diff=%u saturated=%u irq=%d\r\n",
+#endif
         generation,epoch,b->handle,phr,phy.crc_valid,phy.crc_pre_event,phy.crc_post_event,phy.crc_pre,phy.crc_post,
         phy.vendor_crc,phy.crc_checks,phy.crc_diff,phy.crc_saturated,osal_in_interrupt());
 #endif
-#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL)
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
     osal_printk("[AUDIOPCM] RADIO_BUDGET result=%d generation=%u handle=%u checks=%u role=%u valid=%u env_group=%u env_event=%u env_first=%u env104=%u env108=%u env_events=%u sed100=%u sed156=%u sed98=%u sed62=%u sed91=%u irq=%d\r\n",
         phr,phy.generation,phy.handle,phy.checks,phy.role,phy.timing_valid,phy.env_group,
         phy.env_event,phy.env_first,phy.env104,phy.env108,phy.env_events,
@@ -2863,6 +2869,18 @@ audio_result audio_service_session_reports_flush(uint32_t generation)
 #endif
     uint64_t begin=uapi_tcxo_get_us();
     raw_report_once();radio_report_if_quiet();retired_detail_report();
+#ifdef WS63_AUDIO_PCM_GFSK2M_DIAG
+    /* This outlet has passed normal media, SSAP and parent retirement.
+     * Do not log at START, in the fault path, or from the map callback. */
+    const ws63_native_channel *n=&channel.native;
+    if(n->state==WS63_CHANNEL_CLOSED && n->native_retired && !n->owned &&
+       !channel.fault && !owner.channel_fault && !n->fault && ws63_iob_uses_child_centres(&n->plan.config)) {
+        phy_report_once();
+        if(report_map_result==AUDIO_OK)
+            osal_printk("[AUDIOCTRL] PCM_GFSK2M_MAP version=1 parent=%u child=%u role=%u handle=%u installation=%u policy=1 irq=0\r\n",
+                n->generation,n->epoch,n->parent.reference.role,n->handle,n->build.map_installation);
+    }
+#endif
     uint64_t end=uapi_tcxo_get_us();
     osal_printk("[AUDIOCTRL] RETIRED_DETAIL_SCOPE version=%u parent=%u child=%u role=%u handle=%u installation=%u captured_us=%llu begin_us=%llu end_us=%llu parent_result=%d map_result=%d dropped=%u released=1 idle=1 parent_retired=1 irq=0\r\n",
         AUDIO_WS63_RETIRED_REPORT_VERSION,generation,channel.native.epoch,channel.role,channel.native.handle,channel.native.build.map_installation,

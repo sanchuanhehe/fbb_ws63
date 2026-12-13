@@ -140,7 +140,11 @@ enum { AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000,
 #endif
        };
 #elif defined(WS63_AUDIO_PCM_SECURE)
+#ifdef WS63_AUDIO_PCM_GFSK2M_DIAG
+#define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk2m-v1-secure-diagnostic"
+#else
 #define AUDIO_WS63_PROFILE_NAME "ws63-pcm-gfsk1m-v4-secure-experimental"
+#endif
 enum { AUDIO_WS63_PCM_CAPACITY=320, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000,
        AUDIO_WS63_MIC_BYTES=4 };
 #else
@@ -160,7 +164,18 @@ enum { AUDIO_WS63_PCM_CAPACITY=320, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000 };
  * explicit diagnostic policy in audio_ws63_profile.c, never duplicated slot
  * constants here. Selected radio row, shared by proposal and native translation. High-rate
  * is an explicit isolated candidate, not a deployed or AUTO capability. */
-#ifdef WS63_AUDIO_PCM_PSK4M
+#ifdef WS63_AUDIO_PCM_GFSK2M_DIAG
+/* Both WS63 peers use the same protected ESTABLISH row. The private
+ * installer/catalog is shared, but no FangGe LLCP or BODY owner is present. */
+#if WS63_AUDIO_PCM_GFSK2M_DIAG != 1 || !defined(WS63_AUDIO_VENDOR_GFSK2M) || WS63_AUDIO_VENDOR_GFSK2M != 1 || \
+    !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PARENT_AUTH) || defined(WS63_AUDIO_PCM_PSK4M) || defined(WS63_AUDIO_PCM_BODY_TRANSPORT) || \
+    defined(WS63_AUDIO_PCM_PERIOD_SWITCH) || defined(WS63_AUDIO_PCM_20MS_EXPERIMENT) || defined(WS63_AUDIO_PCM_1440_SESSION) || \
+    defined(WS63_AUDIO_QUERY_VENDOR_CONTEXT) || defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CHILD_MAP) || \
+    defined(WS63_AUDIO_VENDOR_B2_MAP) || defined(WS63_AUDIO_PCM_COLD_CONTROL)
+#error "GFSK2M diagnostic requires isolated authenticated WS63 opaque PCM"
+#endif
+enum { AUDIO_WS63_FRAME=0, AUDIO_WS63_BANDWIDTH=1, AUDIO_WS63_PILOT=3 };
+#elif defined(WS63_AUDIO_PCM_PSK4M)
 enum { AUDIO_WS63_FRAME=1, AUDIO_WS63_BANDWIDTH=2, AUDIO_WS63_PILOT=2 };
 #else
 enum { AUDIO_WS63_FRAME=0, AUDIO_WS63_BANDWIDTH=0, AUDIO_WS63_PILOT=3 };

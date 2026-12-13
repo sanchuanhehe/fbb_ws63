@@ -1279,6 +1279,7 @@ def main():
     p.add_argument('--pcm-late-response-us',type=int,help='explicit receiver response reserve1..100000us; engineering declaration, not WCET')
     p.add_argument('--pcm-late-clock-error-us',type=int,help='explicit conditional clock reserve0..100000us; zero is an unverified local model, not physical calibration')
     p.add_argument('--pcm-secure',action='store_true',help='experimental320B/10ms encrypted PCM after normal parent authentication; no recovery/reuse yet')
+    p.add_argument('--pcm-gfsk2m',action='store_true',help='two WS63 peers, protected 320B/10ms opaque GFSK2M control only, no vendor LLCP or AUTO')
     p.add_argument('--pcm-psk4m',action='store_true',help='isolated320B/10ms encrypted frame2/4MHz/MCS10/pilot16 candidate; not validated capability or AUTO')
     p.add_argument('--pcm-1440-pool',action='store_true',help='explicit1440B fixed storage with existing320B PSK4M session; no expanded capability')
     p.add_argument('--pcm-1440-session',action='store_true',help='isolated48k24 mono10ms/1440B encrypted PSK4M single-SDU candidate; not stereo5ms or AUTO')
@@ -1470,6 +1471,16 @@ def main():
     p.add_argument('--pcm-rx-last-good',action='store_true',help='default-OFF strict RX: preserve an already-valid same-reference sample after SPAN alone; bounded continuity and all original age/owner checks')
     p.add_argument('--pcm-rx-clock-budget',action='store_true',help='explicit RX-only same pending request continuation within existing1000us sample bracket,4096 status polls plus final read; no TX/source/guard extension or SDU retry')
     a=p.parse_args()
+    if a.pcm_gfsk2m:
+        # Keep every other experiment opt-out, including future CLI additions.
+        expected=vars(p.parse_args([a.name]))
+        expected.update(pcm_gfsk2m=True,service_db=True,service_properties=True,service_config=True,
+            service_channel=True,pcm_session=True,pcm_secure=True,parent_fresh_pair=True,
+            pcm_layout_capture=True,pcm_tx_envelope=True,pcm_rx_envelope=True,pcm_duration_ms=1000,
+            iob_open_lead_events=20,parent_timeout_ms=5000,startup_policy='ready-gate')
+        diff=sorted(k for k,v in expected.items() if k not in ('artifact_root','control_node') and getattr(a,k)!=v)
+        if a.control_node not in (1,2):diff.append('control_node')
+        if diff:p.error('--pcm-gfsk2m requires the isolated 1s protected WS63 profile, check '+', '.join(diff))
     idle_timeout_version=(2 if a.pcm_source_timer else 1) if a.pcm_idle_timeout else 0
     retention_composed=(a.pcm_rx_last_good and a.native_cancel_source and idle_timeout_version==2 and
                         a.pcm_tx_clock_fallback and a.pcm_host_deadline_defer)
@@ -2062,6 +2073,7 @@ def main():
     env['WS63_AUDIO_PARENT_AUTH']=str(int(parent_auth))
     env['WS63_AUDIO_PARENT_FRESH_PAIR']=str(int(a.parent_fresh_pair))
     env['WS63_AUDIO_PCM_SECURE']=str(int(a.pcm_secure))
+    env['WS63_AUDIO_PCM_GFSK2M_DIAG']=str(int(a.pcm_gfsk2m))
     env['WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE']=str(int(a.pcm_crypto_identity_cache))
     env['WS63_AUDIO_PCM_PSK4M']=str(int(a.pcm_psk4m))
     env['WS63_AUDIO_PCM_1440_POOL']=str(int(a.pcm_1440_pool))
@@ -2624,10 +2636,14 @@ def main():
     if a.service_channel:
         linked_open_lead(raw.read_bytes(),a.iob_open_lead_events or 40)
         expected_profile=((b'ws63-pcm-psk4m-body-periodic-v1-secure-experimental' if a.pcm_body_psk4m else b'ws63-pcm-gfsk1m-body-periodic-v1-secure-experimental' if a.pcm_secure else b'ws63-pcm-gfsk1m-body-periodic-v1-plain-experimental') if a.pcm_body_periodic else EVENT_PROFILES[a.pcm_1440_event_margin][0].encode() if a.pcm_1440_session else
+            b'ws63-pcm-gfsk2m-v1-secure-diagnostic' if a.pcm_gfsk2m else
             b'ws63-pcm-psk4m-mcs10-v5-experimental' if a.pcm_psk4m else b'ws63-pcm-gfsk1m-v4-secure-experimental' if a.pcm_secure else b'ws63-pcm-gfsk1m-v3-switch-experimental' if a.pcm_period_switch else
             b'ws63-pcm-gfsk1m-v2-experimental' if a.pcm_20ms_experiment else b'ws63-pcm-gfsk1m-v1')
         if re.findall(rb'radio_profile=([^ ]+) iob_open_lead_events=',raw.read_bytes())!=[expected_profile]:
             raise RuntimeError('linked radio profile differs from explicit build selection')
+        for label in (b'[AUDIOCTRL] PCM_GFSK2M_MAP version=1 ',b'[AUDIOPCM] PCM_GFSK2M_CRC version=1 '):
+            if raw.read_bytes().count(label)!=int(a.pcm_gfsk2m):
+                raise RuntimeError('linked GFSK2M diagnostic observation mismatch')
     if a.control_node:
         verify_linked_timeout(raw.read_bytes(),a.parent_timeout_ms or 5000)
         linked_initial_interval(raw.read_bytes(),a.initial_parent_interval_us or 10000)
@@ -3241,7 +3257,8 @@ def main():
         'native_rx_custody_version':int(a.pcm_session and a.service_channel),
         'acquisition_normalization_version':2 if a.service_channel else 0,
         'radio_business_review_version':(4 if a.pcm_receive_budget else 3) if a.service_channel else 0,
-        'radio_review_catalog_version':2 if a.query_vendor_context else 1,
+        'radio_review_catalog_version':2 if a.query_vendor_context or a.pcm_gfsk2m else 1,
+        **({'pcm_gfsk2m_version':1} if a.pcm_gfsk2m else {}),
         'radio_buffer_contract_version':int(a.service_channel),
         'radio_frame_contract_version':int(a.service_channel),
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,

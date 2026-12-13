@@ -55,12 +55,15 @@ typedef struct {
     ws63_first_map first_map;
 } ws63_native_iob_config;
 
-/* Only the protected FangGe follower candidate uses the centre intersection.
+/* Use the centre intersection on both diagnostic WS63 peers, or only the
+ * follower for the protected FangGe candidate.
  * The input is the parent's physical SED (76 bits), never its 80-bit RF map.
  * Keep this conversion out of the LLCP witness and first-map identity. */
 static inline int ws63_iob_uses_child_centres(const ws63_native_iob_config *c)
 {
-#if defined(WS63_AUDIO_VENDOR_CHILD_MAP) && defined(WS63_AUDIO_VENDOR_GFSK2M)
+#if defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
+    return c->role<=1 && c->follow_parent && c->phy_profile==WS63_IOB_PHY_GFSK2M;
+#elif defined(WS63_AUDIO_VENDOR_CHILD_MAP) && defined(WS63_AUDIO_VENDOR_GFSK2M)
     return c->role==1 && c->follow_parent && c->phy_profile==WS63_IOB_PHY_GFSK2M;
 #else
     (void)c;
@@ -398,7 +401,7 @@ typedef struct {
     uint32_t generation,checks,mismatches;
     uint16_t handle,sed92,sed126,sed154,sed168,sync[4];
     uint8_t profile,format_tx,format_rx,bandwidth_tx,bandwidth_rx;
-#if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST)
+#if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
     uint32_t vendor_crc;
     /* Existing SED samples and the native event-call pair are separate.
      * No data in this diagnostic participates in admission or key selection. */
@@ -406,7 +409,7 @@ typedef struct {
     uint16_t crc_pre_event,crc_post_event;
     uint8_t crc_valid,crc_saturated;
 #endif
-#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL)
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
     /* Raw last existing PHY-check boundary, retained after retirement. No
      * extra timer/read transaction and no timing-policy admission from this.
      * sed156 is raw: compare low9 only. sed91 is the raw event-count byte. */

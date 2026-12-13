@@ -278,7 +278,7 @@ static int phy_matches(const binding *b,const volatile uint16_t *s,ws63_iob_phy_
         tx_low==(uint16_t)b->psk_syncword[0] && tx_high==(uint16_t)(b->psk_syncword[0]>>16) &&
         rx_low==(uint16_t)b->psk_syncword[1] && rx_high==(uint16_t)(b->psk_syncword[1]>>16);
 }
-#if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST)
+#if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
 static inline void vendor_crc_sample(binding *b,volatile uint16_t *s,const void *event_info,unsigned side)
 {
     if(!s || b->config.phy_profile!=WS63_IOB_PHY_GFSK2M)return;
@@ -305,10 +305,10 @@ static int observe_phy(binding *b)
     int valid=phy_matches(b,s,o);o->handle=b->handle;
     if(o->checks==UINT32_MAX || o->mismatches==UINT32_MAX)valid=0;
     else { ++o->checks;if(!valid)++o->mismatches; }
-#if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST)
+#if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
     vendor_crc_sample(b,s,NULL,0);
 #endif
-#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL)
+#if defined(WS63_AUDIO_PCM_1440_SESSION) || defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
     o->role=b->env[42];o->env_group=get32(b->env+100);
     o->env104=get32(b->env+104);o->env108=get32(b->env+108);
     o->env_first=get16(b->env+74);o->env_event=get16(b->env+76);o->env_events=get16(b->env+346);
@@ -1362,7 +1362,7 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
             /* Project only after checking the unmodified parent timeline.
              * map stays intact for both first and transition witnesses. */
             const uint8_t *child_map=map.sed_map;
-#ifdef WS63_AUDIO_VENDOR_CHILD_MAP
+#if defined(WS63_AUDIO_VENDOR_CHILD_MAP) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
             uint8_t centres[10];
             if(r==AUDIO_OK && ws63_iob_uses_child_centres(&b->config)) {
                 r=ws63_iob_child_map(&b->config,map.sed_map,centres);
@@ -1507,7 +1507,7 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
             osal_irq_restore(k);return -1;
         }
     }
-#if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST)
+#if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
     /* After map selection, immediately before delegating this event. */
     if(b && !phy_observed[b-slots].crc_valid)
         vendor_crc_sample(b,sed(b->handle),event_info,1);
@@ -1536,7 +1536,7 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
     osal_irq_restore(k);
 #endif
     k=osal_irq_lock();
-#if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST)
+#if defined(WS63_AUDIO_VENDOR_INSTALL) || defined(WS63_AUDIO_VENDOR_CRC_TEST) || defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
     if(b && owned(env)==b && phy_observed[b-slots].crc_valid==1)
         vendor_crc_sample(b,sed(b->handle),event_info,2);
 #endif

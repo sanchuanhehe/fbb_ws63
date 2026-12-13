@@ -758,6 +758,32 @@ if("$ENV{WS63_AUDIO_VENDOR_CHILD_MAP}" STREQUAL "1" AND
     NOT "$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1"))
     message(FATAL_ERROR "Child centre map requires the protected FangGe media follower")
 endif()
+if("$ENV{WS63_AUDIO_PCM_GFSK2M_DIAG}" STREQUAL "1")
+    foreach(required SERVICE_DB SERVICE_PROPERTIES SERVICE_CONFIG SERVICE_CHANNEL PCM_SESSION
+                     PCM_SECURE PARENT_AUTH PARENT_FRESH_PAIR PCM_LAYOUT_CAPTURE PCM_TX_ENVELOPE PCM_RX_ENVELOPE)
+        if(NOT "$ENV{WS63_AUDIO_${required}}" STREQUAL "1")
+            message(FATAL_ERROR "Protected WS63 GFSK2M diagnostic needs ${required}")
+        endif()
+    endforeach()
+    foreach(excluded QUERY_NATIVE_OPEN QUERY_VENDOR_CONTEXT VENDOR_INSTALL PCM_RESTART
+                     PCM_PSK4M PCM_BODY_TRANSPORT PCM_1440_POOL PCM_1440_SESSION PCM_TX_UNALIGNED_PROBE
+                     PCM_TX_PREFIX_MARKER PCM_20MS_EXPERIMENT PCM_COLD_CONTROL PCM_PERIOD_SWITCH)
+        if("$ENV{WS63_AUDIO_${excluded}}" STREQUAL "1")
+            message(FATAL_ERROR "WS63 GFSK2M control cannot use ${excluded}")
+        endif()
+    endforeach()
+    if(NOT "$ENV{WS63_AUDIO_STARTUP_POLICY}" STREQUAL "ready-gate" OR
+       NOT "$ENV{WS63_AUDIO_IOB_OPEN_LEAD_EVENTS}" STREQUAL "20" OR
+       NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "1000")
+        message(FATAL_ERROR "WS63 GFSK2M control needs the 1s ready-gated comparison")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS
+                         WS63_AUDIO_VENDOR_GFSK2M=1 WS63_AUDIO_PCM_GFSK2M_DIAG=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_QUERY_NATIVE_OPEN}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")

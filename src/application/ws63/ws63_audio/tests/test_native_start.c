@@ -19,7 +19,11 @@ audio_result ws63_native_llcp_first_map(uint16_t acb,uint32_t gen,audio_radio_in
     if(first_queries==first_reject_at)return first_rejection;
     *out=(ws63_first_map){.generation=gen,.acb=acb,.valid=1,.head_revision=first_queries>=first_change_at && first_change_at?2u:1u,
         .revision=1,.instant=80,.span_us=span,.local_begin=begin,.remote_begin=begin,.reference_sequence=2};
-    memcpy(out->sed_map,live.sed_map,10);if(first_alternate)out->sed_map[0]^=0x80;
+    memcpy(out->sed_map,live.sed_map,10);if(first_alternate==1)out->sed_map[0]^=0x80;
+#ifdef WS63_AUDIO_PCM_GFSK2M_DIAG
+    /* Same child projection, different full parent on revalidation. */
+    if(first_alternate==2 && first_queries>1)out->sed_map[0]^=1u;
+#endif
     return AUDIO_OK;
 }
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0]|((uint16_t)p[1]<<8)); }
@@ -53,7 +57,13 @@ audio_result ws63_native_iob_unbind(uint16_t h)
 audio_result ws63_native_iob_start_configured(const void *legacy,const ws63_native_iob_config *c,ws63_native_iob_build *o)
 {
     assert(!irq && c->guard && c->guard_user && c->map_valid);++constructed;
-    const uint8_t *p=legacy;assert(!rd32(p+4) && c->first_map.valid && !memcmp(p+50,c->first_map.sed_map,10) && !memcmp(c->sed_map,c->first_map.sed_map,10));
+    const uint8_t *p=legacy;
+#ifdef WS63_AUDIO_PCM_GFSK2M_DIAG
+    assert(!rd32(p+4) && c->first_map.valid && !memcmp(p+50,c->sed_map,10));
+    assert(c->phy_profile==WS63_IOB_PHY_GFSK2M && c->crypto_epoch==7 && c->role==live.reference.role);
+#else
+    assert(!rd32(p+4) && c->first_map.valid && !memcmp(p+50,c->first_map.sed_map,10) && !memcmp(c->sed_map,c->first_map.sed_map,10));
+#endif
     assert(rd16(p+48)==500 && p[60]==live.reference.role && rd16(p+72)<125);
     *o=(ws63_native_iob_build){.handle=3,.generation=11};
     unsigned k=osal_irq_lock();audio_result r=c->guard(c->guard_user,3,0);o->admission=r;
