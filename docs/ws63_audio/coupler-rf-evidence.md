@@ -833,8 +833,17 @@ RF→正式 PCM 关联 0。有限带宽的未见包不能判未发。
 失败记录保存在 ft1-tests.log。实测原始时差和判据未改。
 
 ```sh
+# 原始脚本校验冻结工具的 SHA。当前分支加入新策略后，用原提交离线回放。
+# 唯一的工作区工具引用先逐字节核对，以保留原安装绝对路径检查。
+set -euo pipefail
 t=artifacts/ws63-audio/hi3372-tx-wire-gated-window-20261213
-bash "$t/replay.sh"
+tmp=$(mktemp -d /tmp/ws63-ft1-replay.XXXXXXXX)
+session=tools/ws63_audio/hardware_session.py
+git show "f821c281d:$session" | cmp - "$session"
+git archive f821c281d tools/ws63_audio tools/iso_probe | tar -C "$tmp" --exclude="$session" -xf -
+ln -s "$PWD/$session" "$tmp/$session"
+ln -s "$PWD/artifacts" "$tmp/artifacts"
+(cd "$tmp" && bash "$t/replay.sh")
 ```
 
 该命令离线执行，不连接仪器或两板。硬件采集和控制器协议验收分别记录。

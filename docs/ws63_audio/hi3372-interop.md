@@ -5740,3 +5740,35 @@ T 从事件 44 安装父 revision 2 对应的交集图。按 hold_and 条件回�
   沙箱内 LeakSanitizer 错误、模拟守卫过早拒绝和第 8 代复用旧同步事件的
   失败分别保留在 first-build.log、host-tests.log 和 guard-tests.log。
   修正测试输入后保持原拒绝逻辑。该窗口没有再次采集，未烧写此候选。
+
+**构建与复核**　4ab3f60cf 的 SDK 输出在
+`artifacts/ws63-audio/build-fangge-media-309-b2-map-20261213/`。ELF SHA-256
+`33deddea8943eff23fff886cdb7c2b6f9caba14965fa5db083353b933d8461d5`，
+签名应用 `8c1895113fe1d26136a4cd3674705f8c3bbc24e9403a34eb4cc33bb80760edfe`，
+FWPKG `25caa54123f143f7d452f01226cd2199bc0d9871fdea489e3bc792f7b29b5c68`。
+签名区 1653888 B，包内唯一匹配偏移 31940。没有本候选的板端回读。
+旧、新构建清单中 1347、1349 项已按字节数和 SHA 复核。PCM、IOB、查询、
+服务信道与原厂选项仅新增 vendor_b2_map_version=1。ELF 在 0x283068 调用
+事件检查，另见 0x282f30 加密状态、0x283032 父图、0x2830b4 首事件、
+0x2834d4 原厂入口。地址顺序不能替代控制流。编译器栈报告中事件入口
+224 B，新增检查 32 B，未据这两项推导完整峰值或实际 IRQ 墙钟。
+
+离线复核使用上述候选目录中的 build.sh 参数，重新构建须改用新的产物名。
+以下操作只读。原始采集的故障退出码、FT1 结果与独立复算逐字节保留。
+
+```sh
+k=artifacts/ws63-audio/hi3372-b2-map-candidate-20261213
+sha256sum -c "$k/sdk.sha256"
+python3 "$k/verify-candidate.py"
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+python3 -B -m unittest discover -s tools/ws63_audio/hi3372_peer
+python3 -B -m unittest test_channel_map_evidence test_channel_map_matrix test_initial_map_abi test_open_map_abi test_parent_map_rx_evidence test_device_server_evidence test_coupler_ft1
+```
+
+互通工具 396 项、独立相关工具 78 项通过。首次工具列表包含不存在的
+test_native_map，记录在 other-tests.log，修正为仓库实际用例见 analysis-tests.log。
+候选回放需要显式版本、policy=2、同代次同成员的 VENDOR_B2_FENCE，
+checks 等于事件数，updates 和 overflow 为零。新图生效时间、前后完整父图、
+最少两个可用中心、真实选图与读回、跨界及过代检查均保留。仅受保护入口能
+锁存更新，前期未受保护的 LLCP 仍计数，不对其断言全程未出现 0209。
+旧试验不能通过重新贴标签纳入新候选。新固件部署、RF 与 PCM 回归均未执行。

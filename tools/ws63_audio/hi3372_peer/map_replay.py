@@ -110,6 +110,10 @@ def schedule(m):
         require(all(alternatives.values()), 'empty G candidate')
         actual = int.from_bytes(bytes.fromhex(row['live']), 'little')
         forms = [k for k, v in dict(full=full, **alternatives).items() if v == actual]
+        if m['checks'].get('vendor_b2_map') is True:
+            first = edges[0]['g_candidates']['and'] if edges else as_hex(alternatives['and'])
+            require(as_hex(actual) == first, 'B2 readback differs from initial intersection')
+            forms.append('b2_centres')
         require(forms, 'T readback outside tested projections')
         edges.append(dict(event=row['counter'], revision=row['revision'], effective=row['effective'],
                           parent_wire=parent['new'], parent_sed=as_hex(full), t_live=row['live'],
@@ -472,23 +476,31 @@ def explain(predictions, legend):
 
 
 def replay(raw, *, require_event_track=False, explain_events=False, rx_stamps=False,
-           require_rx_stamps=False, vendor_child_map_version=0, vendor_rx_base_version=0):
+           require_rx_stamps=False, vendor_child_map_version=0, vendor_rx_base_version=0,
+           vendor_b2_map_version=0, vendor_tx_pd_version=0):
     require(raw.count(b'[AUDIOCTRL] FIRST_PARENT_MAP ') == 1, 'first parent witness count')
     require(type(vendor_child_map_version) is int and vendor_child_map_version in (0, 1),
             'unsupported T map policy')
     require(type(vendor_rx_base_version) is int and vendor_rx_base_version in (0, 1) and
             (not vendor_rx_base_version or vendor_child_map_version == 1), 'unsupported RX stamp base policy')
     base_reads = vendor_rx_base_version == 1
+    require(type(vendor_b2_map_version) is int and vendor_b2_map_version in (0,1) and
+            (not vendor_b2_map_version or
+             (base_reads and type(vendor_tx_pd_version) is int and vendor_tx_pd_version == 1)),
+            'unsupported B2 map profile')
     require((b'RX_STAMP_BASE' in raw) == base_reads, 'RX stamp base declaration mismatch')
     expected = dict(service_channel_map_binding_version=1)
     if vendor_child_map_version:
         expected.update(vendor_child_map_version=1, service_channel_first_parent_version=1)
+    if vendor_b2_map_version:
+        expected['vendor_b2_map_version'] = 1
     m = board(raw, expected)
     if vendor_child_map_version:
         require(m.get('checks', {}).get('vendor_child_map') is True, 'unbound T centre projection')
     edges = schedule(m)
     if vendor_child_map_version:
-        require(all('and' in edge['t_consistent_with'] for edge in edges),
+        model = 'b2_centres' if vendor_b2_map_version else 'and'
+        require(all(model in edge['t_consistent_with'] for edge in edges),
                 'unexpected T centre projection')
     h, plan = m['header'], m['plan']
     counter = native_counter_observation(raw)
@@ -548,6 +560,8 @@ def window(directory, *, require_event_track=False, explain_events=False, rx_sta
         result.update(replay(raw, require_event_track=require_event_track, explain_events=explain_events or by_revision,
                              vendor_child_map_version=plan.get('vendor_child_map_version', 0),
                              vendor_rx_base_version=plan.get('vendor_rx_base_version', 0),
+                             vendor_b2_map_version=plan.get('vendor_b2_map_version', 0),
+                             vendor_tx_pd_version=plan.get('vendor_tx_pd_version', 0),
                              rx_stamps=rx_stamps, require_rx_stamps=require_rx_stamps))
         if by_revision:
             diag = result['channel_diagnostics']

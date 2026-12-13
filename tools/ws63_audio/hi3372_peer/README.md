@@ -1844,3 +1844,14 @@ Host checks use Clang with CMake `-DAUDIO_SANITIZERS=ON` and
 `PYTHONPATH=tools/ws63_audio python3 -m unittest test_device_server_evidence`.
 The exact argument vector used for this candidate is in
 `artifacts/ws63-audio/hi3372-b2-map-candidate-20261213/build.sh`.
+
+Replay a future single-member trace from the repository root with
+`python3 tools/ws63_audio/hi3372_peer/map_replay.py TRIAL --require-event-track --require-rx-stamps --by-revision`.
+The input folder holds plan.json, observe/23121309.uart.bin and its SHA256SUMS.
+The trial must declare integer version 1 for vendor_child_map_version,
+vendor_rx_base_version, vendor_tx_pd_version and vendor_b2_map_version.
+A new-policy trace also requires the actual authenticated B2, retired member,
+event fence, live child readbacks, complete parent history and every transition
+witness. A replayable JSON result only reconstructs the scheduled events.
+Keep the original controller retirement and media verdicts. This command only
+reads files. No original hardware trial has been assigned to this candidate.

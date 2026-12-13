@@ -114,6 +114,29 @@ def base_fixture():
 
 
 class MapReplay(unittest.TestCase):
+    def test_b2_centres_follow_the_group_lease_only_on_a_declared_candidate(self):
+        from test_channel_map_evidence import b2_evidence, vendor_evidence
+        raw, _, pairs = base_fixture()
+        data = with_stamps(raw, b''.join(pairs)).replace(vendor_evidence(), b2_evidence())
+        plan = dict(BASE_PLAN, vendor_b2_map_version=1, vendor_tx_pd_version=1)
+        result = m.replay(data, **plan)
+        initial, changed = result['timeline']
+        self.assertNotEqual(initial['parent_sed'], changed['parent_sed'])
+        self.assertEqual(initial['t_live'], changed['t_live'])
+        self.assertIn('b2_centres', changed['t_consistent_with'])
+        self.assertNotIn('and', changed['t_consistent_with'])
+        self.assertEqual(result['models']['hold_and']['same_total'], 9)
+        for key in plan:
+            without = plan.copy()
+            del without[key]
+            with self.assertRaises(ValueError):
+                m.replay(data, **without)
+            for value in (None, True, 2, '1', 1.0):
+                with self.assertRaises(ValueError):
+                    m.replay(data, **dict(plan, **{key:value}))
+        with self.assertRaises(ValueError):
+            m.replay(data.replace(b'updates=0', b'updates=4'), **plan)
+
     def test_child_projection_requires_plan_and_uart(self):
         from test_channel_map_evidence import POLICY, CENTRES, FULL
         import tempfile

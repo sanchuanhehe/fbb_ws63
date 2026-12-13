@@ -73,6 +73,33 @@ def vendor_evidence():
         f'ref=2 reservation=30 revision=1 effective=48000 peer={PARENT} parent_sed={FULL} irq=0\n').encode()
 
 
+B2_POLICY=dict(VENDOR,vendor_b2_map_version=1)
+
+
+def vendor_transition(wire,child):
+    raw=vendor_evidence()
+    prior=raw.split(b'[AUDIOCTRL] STARTUP_EVENT_MAP ')[-1].split(b'\n',1)[0]
+    current=raw.split(b'[AUDIOCTRL] CURRENT_MAP ')[1].split(b'\n',1)[0]
+    proof=parent_line(2,2,49430).split(' old=')[0]+f' old={PARENT} new={wire} irq=0\n'
+    nextrow=current.replace(b'revision=1 effective=48000',b'revision=2 effective=49430').replace(
+        CENTRES.encode(),child.encode())
+    data=raw.replace(b'changes=0 kept=0',b'changes=1 kept=1').replace(b'latest=1 count=1',b'latest=2 count=2')
+    data=data.replace(b'switches=0',b'switches=1' if child!=CENTRES else b'switches=0')
+    tag=b'[AUDIOCTRL] FIRST_PARENT_MAP '
+    data=data.replace(current,nextrow).replace(tag,proof.encode()+tag)
+    data+=b'[AUDIOCTRL] BEFORE_TRANSITION_MAP '+prior.replace(b'sample=7',b'sample=0')+b'\n'
+    return data+b'[AUDIOCTRL] TRANSITION_MAP '+nextrow+b'\n'
+
+
+def b2_evidence(wire='faffbfbfffffffbfff3f',child=CENTRES):
+    data=vendor_transition(wire,child).replace(b'policy=1',b'policy=2')
+    return data+(
+        b'[AUDIOCTRL] VENDOR_B2_FENCE version=1 generation=1 acb=0 child=1 group=8 label=0 checks=9 updates=0 overflow=0 irq=0\n'
+        b'[AUDIOCTRL] QUERY_VENDOR_CONTEXT version=1 generation=1 acb=0 group=8 label=0 precursor=1 proposal=1 member=0 instant=48820 ticks=80 sdu_g=320 sdu_t=320 rejected=0 duplicates=0 error=0 retired=1 irq=0\n'
+        b'[AUDIOCTRL] QUERY_VENDOR_MAP_SCOPE version=1 generation=1 acb=0 group=8 label=0 entries=14 stale=0 short=0 outside=0 unprotected=10 protected=4 delegated=2 armed=3 after_b2=1 overflow=0 irq=0\n'
+        b'[AUDIOCTRL] QUERY_VENDOR_MAP_RX version=1 generation=1 acb=0 op13=2 ref13=95 bad13=0 op209=0 ref209=0 len209=0 not35=0 decl209=0 not32=0 r03_13=0 r0c_13=0 r03_209=0 r0c_209=0 r03_203=0 r0c_203=0 bad_reply=0 irq=0\n')
+
+
 class Evidence(unittest.TestCase):
     def test_vendor_filtered_child_requires_explicit_contract_and_actual_b2(self):
         raw=vendor_evidence()
@@ -99,23 +126,37 @@ class Evidence(unittest.TestCase):
         self.assertFalse(board(changed,VENDOR)['checks']['first_map_binding'])
 
     def test_vendor_child_tracks_every_parent_even_if_only_removed_centres_change(self):
-        raw=vendor_evidence()
-        prior=raw.split(b'[AUDIOCTRL] STARTUP_EVENT_MAP ')[-1].split(b'\n',1)[0]
-        current=raw.split(b'[AUDIOCTRL] CURRENT_MAP ')[1].split(b'\n',1)[0]
         for wire,child in (('fcffbfbfffffffbfff3f',CENTRES),('faffbfbfffffffbfff3f','a8aa4a45555555455505')):
-            proof=parent_line(2,2,49430).split(' old=')[0]+f' old={PARENT} new={wire} irq=0\n'
-            nextrow=current.replace(b'revision=1 effective=48000',b'revision=2 effective=49430').replace(
-                CENTRES.encode(),child.encode())
-            data=raw.replace(b'changes=0 kept=0',b'changes=1 kept=1').replace(b'latest=1 count=1',b'latest=2 count=2')
-            data=data.replace(b'switches=0',b'switches=1' if child!=CENTRES else b'switches=0')
-            tag=b'[AUDIOCTRL] FIRST_PARENT_MAP '
-            data=data.replace(current,nextrow).replace(tag,proof.encode()+tag)
-            data+=b'[AUDIOCTRL] BEFORE_TRANSITION_MAP '+prior.replace(b'sample=7',b'sample=0')+b'\n'
-            data+=b'[AUDIOCTRL] TRANSITION_MAP '+nextrow+b'\n'
+            data=vendor_transition(wire,child)
+            nextrow=data.split(b'[AUDIOCTRL] CURRENT_MAP ')[1].split(b'\n',1)[0]
             report=board(data,VENDOR)
             self.assertTrue(report['observation_complete'],report['checks'])
             stale=data.replace(nextrow,nextrow.replace(child.encode(),FULL.encode()))
             self.assertFalse(board(stale,VENDOR)['checks']['vendor_child_map'])
+
+    def test_b2_policy_binds_every_event_and_preserves_parent_history(self):
+        data=b2_evidence()
+        observed=board(data,B2_POLICY)
+        self.assertTrue(observed['observation_complete'],observed['checks'])
+        self.assertTrue(observed['checks']['vendor_b2_map'])
+        self.assertEqual([e['revision'] for e in observed['parent_transitions']],[1,2])
+        self.assertEqual(observed['current']['live'],CENTRES)
+        self.assertFalse(board(data,VENDOR)['observation_complete'])
+        self.assertFalse(board(vendor_evidence(),B2_POLICY)['observation_complete'])
+        self.assertFalse(board(b2_evidence(child='a8aa4a45555555455505'),B2_POLICY)['observation_complete'])
+        # A valid original intersection cannot hide a current parent with
+        # just one valid centre or a transition overlapping the prior span.
+        self.assertFalse(board(b2_evidence(wire='06'+'00'*9),B2_POLICY)['observation_complete'])
+        self.assertFalse(board(data.replace(b'49430',b'49401'),B2_POLICY)['observation_complete'])
+        for version in (True,None,'1',1.0,0,2):
+            self.assertFalse(board(data,dict(B2_POLICY,vendor_b2_map_version=version))['observation_complete'])
+        for before,after in ((b'checks=9',b'checks=8'),(b'updates=0',b'updates=2'),(b'policy=2',b'policy=1'),
+                (b'VENDOR_B2_FENCE',b'NO_RECORD'),(b'overflow=0',b'overflow=1'),(b'op209=0',b'op209=1'),
+                (b'bad13=0',b'bad13=1'),(b'duplicates=0',b'duplicates=1'),(b'member=0',b'member=2'),
+                (b'child=1 group=8',b'child=2 group=8'),(b'group=8 label=0',b'group=8 label=1'),
+                (b'entries=14',b'entries=16'),(b'new=faff',b'new=fbff'),(b'switches=0',b'switches=1')):
+            self.assertIn(before,data)
+            self.assertFalse(board(data.replace(before,after),B2_POLICY)['observation_complete'],before)
 
     def test_vendor_minimum_centres_and_parent_bits(self):
         # Do not accept one usable centre plus an unusable neighbour, even

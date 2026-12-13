@@ -194,10 +194,45 @@ def _event_sed(protocol,projected):
     return native_sed_map(wire).hex()
 
 
+def _b2_event_fence(data,h,p,lease,wire):
+    """The per-event checks are independent of any assumed G channel policy."""
+    fields={
+        'VENDOR_B2_FENCE':'child group label checks updates overflow',
+        'QUERY_VENDOR_CONTEXT':'group label precursor proposal member instant ticks sdu_g sdu_t rejected duplicates error retired',
+        'QUERY_VENDOR_MAP_SCOPE':'group label entries stale short outside unprotected protected delegated armed after_b2 overflow',
+        'QUERY_VENDOR_MAP_RX':'op13 ref13 bad13 op209 ref209 len209 not35 decl209 not32 r03_13 r0c_13 r03_209 r0c_209 r03_203 r0c_203 bad_reply'}
+    records=[]
+    for tag,names in fields.items():
+        rows,valid=_rows(data,tag,('version generation acb '+names).split())
+        if not valid or len(rows)!=1:return False
+        row=rows[0]
+        if (row['version']!=1 or row['generation']!=h['parent'] or row['acb']!=lease['acb'] or
+            any(row[k]<0 or row[k]>=2**32 for k in names.split()) or
+            ('group' in row and (row['group'],row['label'])!=tuple(wire[:2]))):return False
+        records.append(row)
+    fence,context,scope,rx=records
+    return (wire[:2]==b'\x08\x00' and fence['child']==h['child'] and
+        fence['checks']==h['events'] and fence['updates']==fence['overflow']==h['switches']==0 and
+        context['precursor']==context['proposal']==context['retired']==1 and
+        context['member']==context['rejected']==context['duplicates']==context['error']==0 and
+        context['instant']==p['anchor'] and context['ticks']==p['group']==80 and
+        context['sdu_g']==context['sdu_t']==320 and
+        scope['stale']==scope['short']==scope['outside']==scope['overflow']==0 and
+        scope['entries']==scope['protected']+scope['unprotected']<=65535 and
+        2<=scope['armed']<=scope['protected'] and scope['after_b2']<=scope['armed'] and
+        rx['op13']<=scope['delegated']<=scope['protected']-2 and
+        all(rx[k]==0 for k in ('bad13','op209','ref209','len209','not35','decl209','not32','bad_reply')))
+
+
 def _vendor_child_policy(data,expected,h,p,lease):
     """None keeps the legacy contract. Neither matching bytes nor UART alone opt in."""
     version=expected.get('vendor_child_map_version',0)
     marker=b'[AUDIOCTRL] VENDOR_CHILD_MAP'
+    b2='vendor_b2_map_version' in expected
+    if b2:
+        if (type(expected['vendor_b2_map_version']) is not int or expected['vendor_b2_map_version']!=1
+            or type(version) is not int or version!=1):return False
+    elif b'[AUDIOCTRL] VENDOR_B2_FENCE' in data:return False
     if type(version) is int and version==0 and marker not in data:return None
     if (type(version) is not int or version!=1 or data.count(marker)!=1 or
         type(expected.get('service_channel_map_binding_version')) is not int or
@@ -205,12 +240,13 @@ def _vendor_child_policy(data,expected,h,p,lease):
         any(r['version']!=1 or any(r[k]!=h[k] for k in IDENTITY) for r in (h,p,lease))):
         return False
     ident=' '.join(f'{k}={h[k]}' for k in IDENTITY)
-    policy=marker+f' version=1 {ident} policy=1 irq=0'.encode()
+    policy=marker+f' version=1 {ident} policy={2 if b2 else 1} irq=0'.encode()
     if not re.search(rb'^'+re.escape(policy)+rb'\r?\n',data,re.M):return False
     # Require the protected long B2, including group/label, member, instant
     # and parent map. Its packet carries no bandwidth: check the radio report
     # and both PHY fields of the plan independently.
     wire=bytes.fromhex(p['wire'])
+    if b2 and not _b2_event_fence(data,h,p,lease,wire):return False
     owner=f"generation={h['parent']} acb={lease['acb']}".encode()
     b2=re.findall(rb'^\[AUDIOCTRL\] QUERY_VENDOR_OPEN_RX version=2 index=\d+ '+owner+
         rb' role=1 peer_type=\d+ peer=[0-9a-f]{12} reference=[1-9]\d* protection=3840 '
@@ -233,6 +269,14 @@ def _vendor_child_policy(data,expected,h,p,lease):
         valid and len(maps)==1 and maps[0]['version']==1 and maps[0]['generation']==h['parent'] and
         all(maps[0][k]==lease[k] for k in ('acb','revision','effective')) and
         maps[0]['peer']==parent and maps[0]['parent_sed']==lease['map'])
+
+
+def _event_readback(expected,projected,pin,proof,event):
+    # A different B2 source never excuses an invalid or unprojectable live parent.
+    current=_event_sed(proof['new'],projected)
+    if current is None:return False
+    chosen=_event_sed(pin['new'],True) if projected and 'vendor_b2_map_version' in expected else current
+    return chosen==event['selected']==event['live']
 
 
 def first_parent_evidence(expected,rows,shape_ok,identity,parent,history,first,events,*,projected=False):
@@ -272,7 +316,7 @@ def first_parent_evidence(expected,rows,shape_ok,identity,parent,history,first,e
         all(a['new']==b['old'] and _delta(b['effective'],a['effective'])>0 for a,b in zip(union,union[1:])) and
         all(e['revision'] in merged and merged[e['revision']]['effective']==e['effective'] and
             merged[e['revision']]['approved']==merged[e['revision']]['settled']==1 and
-            _event_sed(merged[e['revision']]['new'],projected)==e['selected']==e['live'] for e in events))
+            _event_readback(expected,projected,pin,merged[e['revision']],e) for e in events))
     return bool(valid),union
 
 
@@ -329,7 +373,7 @@ def selected_parent_evidence(expected,rows,shape_ok,identity,parent,history,pinn
         start=_delta(event['remote'],proof['effective'])*125+event['remote_fine']
         next_proof=merged.get(proof['revision']+1)
         if (proof['effective']!=event['effective'] or proof['approved']!=1 or proof['settled']!=1 or start<0 or
-            _event_sed(proof['new'],projected)!=event['selected'] or event['selected']!=event['live'] or
+            not _event_readback(expected,projected,pin,proof,event) or
             next_proof and start+event['span']>_delta(next_proof['effective'],proof['effective'])*125):return False,union
     return True,union
 
@@ -780,6 +824,8 @@ def board(data,expected):
             checks['first_parent_witness'] and len(pinned)==1 and
             _event_sed(pinned[0]['new'],False)==bound[0]['map'] and
             checks['same_installation'] and checks['native_readback'] and checks['plan_matches_original_ready'])
+        if 'vendor_b2_map_version' in expected:
+            checks['vendor_b2_map']=checks['vendor_child_map']
         checks['first_map_binding'] &= checks['vendor_child_map']
     result['map_transition_overlap']=any(_inside(r,e['effective']) for r in all_rows for e in evidence_transitions)
     result['observation_complete']=all(checks.values()) and not result['map_transition_overlap']
