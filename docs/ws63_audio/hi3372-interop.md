@@ -6268,3 +6268,84 @@ python3 -B "$p/build.py" "$sdk" "$out/sdk" --native-label-control \
   --stock-peer-schedule-control --stock-peer-gfsk-2m --host-sdu --peer-control \
   --native-media --rx-lead --tx-dispatch -j8
 ```
+
+### 2026-12-13　0x8010 的接收分支和同角色历史对照
+
+**结论**　RX_LEAD 的 78 个非零长度拒收发生在 309 的原生接收检查。现有证据
+加强了完整性相关的排查方向，仍未把 IOB 的 bit4 绑定到具体引擎结果。保留
+原始 FAIL、正常安全配置和安装顺序。此项只读，无新一轮、复位、IQ 或固件。
+
+**本机指令和标准**　从本轮沿用的 B2_MAP ELF 33deddea… 重新反汇编，
+libbgtp.a 为 017a773c…，原始文件身份见下方 inputs.sha256。三条路径使用
+72 B 步长的 RXPD+2。下述地址仅适用这次链接。
+
+| 处理者 | 直接指令证据 | 可据此解释的范围 |
+|---|---|---|
+| ACB | 0x3421c4～d2 将 bit4 传给 0x34204e。0x342058 检查 RX MIC 使能，再按标志置 +261。0x34246c 读出并清除，另有 0x342480 比较，满足条件才调 0x33fed2，0x33fede 写 27 | 有条件的完整性错误处理，不能从 bit4 推断必然终止 |
+| IMB | 0x3460fc 检查同一使能，0x346102～110 检查 bit4，以 27 调 0x344cb6，0x344cc6 写原因 | 同版本另一种链路的条件分支 |
+| IOB | 0x27f6f8 调 0x348d4e。bit0 优先，计 +174。其余经过 0x348da2～ae 的 0x3b7f 清 bit6 检查。非零跳至 0x348e76，记录、释放，计 +176 并返回 | 0x8010 和 0x8008 进入同一分支，未到 0x348e62 的长度查询和 0x348e72 的内容入口 |
+| IOB 其他入口 | 0x348538 检查另一处 +265，0x348546 可调 0x348278，0x348284 的局部常数为 61 | 未证明由 RXPD bit4 置位或本次走过，不当成上述 27 或 HCI 完成 |
+
+本机 T/XS 10002-2025 V2.2.0 §7.3.2.5、§7.3.2.32 的原因 27 和
+T/XS 10003-2025 V1.1.0 资料性附录 B 的 0x1B 均为完整性检验错误。
+标准没有为这个本机 RXPD 分配位号。原厂 evt_task_gle_iob.c.xml 第 3 行
+只列 noerr、syncerr、othererr。0x348b82 的内部错误记录仍保留掩码 0x3b7f
+内的 bit6。音频观察签名取原值与 0xbb3f 的按位与，含 DONE。两者不可混读。
+
+**原始实板数据重算**　309 的 observe/23121309.uart.bin 第 201、219～221、
+300～302 行中，43 次长度查询全部返回 0。三组首个原始状态／上 11 位长度为
+事件 2 的 0x8081／0、48 的 0x80d0／324、49 的 0x80c8／324。按签名及
+长度统计分别为 14、73、5 个。只有各桶首个状态保留完整位。43+14+73+5=135，
+原生入队、正式接收、消费均为 0。不能对被拒的 324 B 推算实际扣 MIC 后长度。
+309 发送侧首四次装载事件 13～16，98 笔退休的 raw00/80/08/88 为
+31/6/0/61，均保留 UNCONFIRMED。
+
+回读 20261115 的四轮 WS63 单端错误子密钥对照及两轮正常安装对照。按两份
+index.json 的 SHA-256 核对每端的 UART、campaign、reset.log 和 control-result。
+先按记录的 reset_offset 选择唯一启动，再检查 READY、原生归还、子通道及两端
+56 B 配置。两端各自的 parent、epoch、stream 不互代。按 RX 描述符序数合并有重叠的
+相位及首错样本，原始状态必须一致。下表为各自收到的描述符，不能相减为丢包。
+
+| 对照 | G / T 首次装载事件 | G 的 0x8001 / 0x8010 | T 的 0x8001 / 0x8010 | G / T 正式接收 |
+|---|---|---|---|---|
+| G 侧错误，G301 | 16 / 13 | 102 / 3 | 0 / 99 | 0 / 0 |
+| G 侧错误，G305 | 17 / 14 | 100 / 3 | 0 / 98 | 0 / 0 |
+| T 侧错误，G301 | 15 / 15 | 100 / 0 | 0 / 98 | 0 / 0 |
+| T 侧错误，G305 | 15 / 15 | 98 / 0 | 5 / 98 | 0 / 0 |
+| 正常安装，G301 | 15 / 15 | 2 / 0 | 1 / 0 | 297 / 299 |
+| 正常安装，G305 | 17 / 15 | 0 / 0 | 0 / 0 | 301 / 300 |
+
+* 四轮故障的 T 首四条错误均为原始 0x80d0，第一条事件号与对端首装相同。
+  两轮 T 早 3 组的 G 首四条错误为 0x8090、0x8090、0x8090、0x8081。
+  两轮同时装载的 G 没有 0x8010。故障侧和首装顺序同时变化，无法单独归因。
+  正常安装的 G305 也晚装 2 组且两端均无 0x8010，装载先后本身不足以解释拒收。
+* 故障对照中 G 侧 raw00 共 393，T 侧 0x8010 也有 393。计数相同不能建立逐包映射。
+  T 侧错误且 G305 的公开提交 99，原生装载及退休仅 98，分层保留。六轮原总判据
+  均为 FAIL。对照使用 48 tick，当前方格互通为 26 tick。不能移用错误率、把
+  旧两板视作方格对端，或把历史诊断原因倒推成本次链路的原因。
+* 当前缺的是同一带载事件的两端接收结果、发送机会与实际引擎判定。无硬件
+  依据改动 IV、方向、计数、封装、播放或时隙。现有 H=0、FT1 容量差异、
+  方格最后一笔未见 A4 和故障组清退均独立跟踪。
+
+**复现**　基于 86419ae7e。新增只读检查，422 项互通工具、72 项无线配套、
+Tcl 回放通过。另跑的 21 项含重复用例，不累加。unit.log 保留首次突变漏检，
+新增相同序数原始位一致性检查后通过。direct.tsv 为独立按 13 份 UART 复算。
+原 --rx-lead 输出不变。14 份文件的 SHA256SUMS 哈希为
+35d5bac179d39c4109512e371565e9b36cd2ea9bdf4a2be125a2cef75940a357。
+
+```sh
+set -euo pipefail
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio
+r=$a/hi3372-rx-reject-20261213
+p=tools/ws63_audio/hi3372_peer/iob_control_evidence.py
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/inputs.sha256"
+python3 -B "$p" --rx-rejection | cmp - "$r/role-audit.json"
+python3 -B "$p" --rx-lead | cmp - "$a/hi3372-rx-lead-analysis-20261213/lead.json"
+obj=src/tools/bin/compiler/riscv/cc_riscv32_musl_105/cc_riscv32_musl/bin/riscv32-linux-musl-objdump
+while IFS=- read -r pc end; do
+  "$obj" -d --start-address=0x"$pc" --stop-address=0x"$end" "$a/build-fangge-media-309-b2-map-20261213/ws63-audio.elf"
+done < "$r/spans.txt" | cmp - "$r/linked-rx.asm"
+python3 -B -m unittest test_rx_status_evidence test_iob_control_evidence
+```

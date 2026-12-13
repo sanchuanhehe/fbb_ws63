@@ -3,9 +3,83 @@ import copy
 import json
 import unittest
 
-from iob_control_evidence import (ARTIFACTS, CAPTURE, LEAD_MANIFEST, SDK, START_MANIFESTS, WINDOWS,
-                                  checked_read, failure_order, getter_bit, lead_report, read_code_windows, review,
-                                  schedule_position, timing_controls, unpack_control)
+from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, FOLLOWER_ELF, LEAD_MANIFEST,
+                                  SDK, START_MANIFESTS, UART, WINDOWS, checked_read, failure_order, getter_bit,
+                                  lead_report, read_code_windows, rejection_endpoint, rejection_paths,
+                                  rejection_review, review, schedule_position, timing_controls, unpack_control)
+
+
+class RejectionEvidence(unittest.TestCase):
+    def test_unknown_elf_is_not_a_bit_definition(self):
+        with self.assertRaisesRegex(ValueError, 'follower ELF'):
+            rejection_paths(b'')
+
+    @unittest.skipUnless(all((ARTIFACTS/n/UART).exists() for n in LEAD_MANIFEST), 'local follower UART')
+    def test_separate_owners_and_bad_counts(self):
+        data = (ARTIFACTS/next(iter(LEAD_MANIFEST))/UART).read_bytes()
+        with self.assertRaisesRegex(ValueError, 'identity'):
+            rejection_endpoint(data, 0)
+        # Exercise distinct installation and parent numbers. Both installation
+        # owners agree, while observed_generation and RX_STATUS stay parental.
+        split = data.replace(b'SERVICE_CHANNEL_READY generation=1 epoch=1',
+                             b'SERVICE_CHANNEL_READY generation=1 epoch=9')
+        with self.assertRaisesRegex(ValueError, 'identity'):
+            rejection_endpoint(split, 1)
+        split = split.replace(b'CHILD_CRYPTO_RETIRED result=0 generation=1 epoch=1',
+                              b'CHILD_CRYPTO_RETIRED result=0 generation=1 epoch=9')
+        row = rejection_endpoint(split, 1)
+        self.assertEqual((row['parent'], row['epoch']), (1,9))
+        for old,new in [(b'raw88=61',b'raw88=60'), (b'first_event=2 ',b'first_event=1 '),
+                        (b'RX_STATUS_BIN i=1 ',b'OMITTED i=1 '), (b'bit0=14 ',b'bit0=13 '),
+                        (b'RX_STATUS version=1 result=0 handle=1',b'RX_STATUS version=1 result=0 handle=7'),
+                        (b'TX_STARTUP slot=0 parent=1',b'TX_STARTUP slot=0 parent=2'),
+                        (b'status=32897 local=69254',b'status=32900 local=69254'),
+                        (b'status=32897 local=69254',b'status=32961 local=69254'),
+                        (b'wire=13 event=13',b'wire=13 event=12')]:
+            with self.subTest(old=old):
+                self.assertIn(old, data)
+                with self.assertRaises(ValueError):
+                    rejection_endpoint(data.replace(old,new,1), 1)
+        with self.assertRaises(ValueError):
+            rejection_endpoint(data+data, 1)
+
+    @unittest.skipUnless(SDK.is_dir() and (ARTIFACTS/FOLLOWER_ELF).exists() and
+                         (ARTIFACTS/CAPTURE/'session.log').exists() and
+                         all((ARTIFACTS/n/'SHA256SUMS').exists() for n in LEAD_MANIFEST) and
+                         all((ARTIFACTS/f'security-{n}-hardware-20261115-r1/index.json').exists()
+                             for n in CONTROL_INDEXES), 'local SDK, RX_LEAD and six archived controls')
+    def test_role_controls_preserve_all_failures(self):
+        report = rejection_review()
+        self.assertIsNone(report['paths']['iob_bit4_dedicated_reason'])
+        self.assertIsNone(report['same_packet'])
+        self.assertIsNone(report['mic_valid'])
+        self.assertFalse(report['full_acceptance'])
+        self.assertEqual(len(report['controls']), 6)
+        for c in report['controls']:
+            self.assertIs(c['original_pass'], False)
+            g,t = c['endpoints']['G'], c['endpoints']['T']
+            self.assertEqual(g['wire_sha256'], t['wire_sha256'])
+            self.assertNotEqual(g['provenance']['serial'], t['provenance']['serial'])
+            if c['target'] == 'G':
+                first = t['first_programmed_events'][0]
+                self.assertEqual(g['first_programmed_events'][0], first+3)
+                self.assertEqual([r['event'] for r in g['first_errors']], list(range(first,first+4)))
+                self.assertEqual([r['raw'] for r in g['first_errors']], [0x8090]*3 + [0x8081])
+            if c['target'] == 'T':
+                self.assertEqual(g['first_programmed_events'][0], t['first_programmed_events'][0])
+                self.assertNotIn('0x8010', g['signatures'])
+            if c['target']:
+                self.assertEqual([r['raw'] for r in t['first_errors']], [0x80d0]*4)
+                self.assertEqual(t['first_errors'][0]['event'], g['first_programmed_events'][0])
+        totals = report['totals']
+        self.assertEqual(totals['fault']['G']['signatures'], {'0x8001':400,'0x8010':6})
+        self.assertEqual(totals['fault']['T']['signatures'], {'0x8001':5,'0x8010':393})
+        for role,n in zip('GT',(2,1)):
+            self.assertEqual(totals['hci-peer'][role]['signatures'], {'0x8001':n})
+        lead = report['rx_lead']['follower']
+        self.assertEqual((lead['clean'],lead['queries_returning_zero'],lead['other']), (43,43,78))
+        self.assertEqual([(b['first_event'],b['first_raw'],b['raw11'],b['count']) for b in lead['rxpd_bins']],
+                         [(2,0x8081,0,14),(48,0x80d0,324,73),(49,0x80c8,324,5)])
 
 
 class ControlWords(unittest.TestCase):

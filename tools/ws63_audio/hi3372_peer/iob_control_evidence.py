@@ -6,16 +6,17 @@ and CRC low halfwords are checked against the same member. The optional
 start comparison cannot certify a packet, RX window, MIC check or session.
 """
 import argparse
+from collections import Counter
 import json
 import re
 import struct
 from pathlib import Path
 
-from audit_iob_install import (MappedImage, PROFILES, ROM_SYMBOLS, SDK, jump_target,
-                               read_code_windows, sha, text_elf)
+from audit_iob_install import (B2_MAP, MappedImage, PROFILES, ROM_SYMBOLS, SDK, allocated_bytes,
+                               compressed_jump, jump_target, read_code_windows, sha, text_elf)
 import live_map
 from map_replay import UART, require, window
-from media_evidence import tx_pd_startup, review as media_review
+from media_evidence import tx_pd_startup, review as media_review, ws63
 from observe_3372 import ARTIFACTS
 from secure_pcm_evidence import _row, child_failure_observation, fault_source_observation
 
@@ -369,6 +370,187 @@ def timing_controls(root=ARTIFACTS):
     return results
 
 
+CONTROL_INDEXES = {
+    'fault': '294ab115997d7ef791bb61e4dfab9a786c4ca5a3f690fc7ab19b8d6bbfd8f4ef',
+    'hci-peer': '2c0540cafaad0d2d65c03f0e79934ff20a03d364458253d318726542829e7d8a',
+}
+FOLLOWER_ELF = 'build-fangge-media-309-b2-map-20261213/ws63-audio.elf'
+
+
+def rejection_paths(elf):
+    """Check the reviewed linked callers. ACB and IMB reasons do not name IOB bits."""
+    require(sha(elf) == B2_MAP, 'wrong RX_LEAD follower ELF')
+    # Check from allocated ELF instructions, independent of linked.asm text.
+    def half(pc):
+        return int.from_bytes(allocated_bytes(elf, pc, 2), 'little')
+
+    def call(pc):
+        return jump_target(pc, int.from_bytes(allocated_bytes(elf, pc, 4), 'little'), link=1)
+
+    require(allocated_bytes(elf, 0x3421ca, 6) == bytes.fromhex('918393f51700') and
+            compressed_jump(0x3421d2, allocated_bytes(elf, 0x3421d2, 2)) == 0x34204e and
+            call(0x342486) == 0x33fed2 and half(0x33fede) == 0x47ed, 'ACB conditional bit 4 path')
+    require(half(0x346104) == 0x8bc1 and half(0x34610c) == 0x466d and
+            call(0x346110) == 0x344cb6, 'IMB conditional bit 4 path')
+    mask = half(0x348da4) & ~0x40
+    require(call(0x27f6f8) == 0x348d4e and half(0x348d6a) == 0x8b85 and mask == 0x3b3f and
+            allocated_bytes(elf, 0x348daa, 6) == bytes.fromhex('93f7f7fbe1e7') and
+            call(0x348e62) == 0x27eda2 and
+            compressed_jump(0x348e7a, allocated_bytes(elf, 0x348e7a, 2), link=True) == 0x348b82 and
+            allocated_bytes(elf, 0x348e84, 10) == bytes.fromhex('83d70b0b85072398fb0a'),
+            'IOB bit 0 then shared error path')
+    return dict(elf=FOLLOWER_ELF, sha256=B2_MAP, acb_imb_conditional_reason=27,
+                iob_mask=mask, iob_bit0_counter_offset=174, iob_other_counter_offset=176,
+                iob_bit4_dedicated_reason=None)
+
+
+def rejection_endpoint(data, role):
+    """One boot, one channel and one source. Keep RX, native TX and public counts independent."""
+    from pcm_observation_evidence import native_tx_counter_observation
+    from pcm_session_evidence import rx_error_observation, rx_phase_observation, rx_status_observation
+    ready = _row(data, 'SERVICE_CHANNEL_READY',
+                 'generation epoch role handle associated tx rx observed_generation irq', 'CTRL')
+    child = _row(data, 'CHILD_CRYPTO_RETIRED', 'generation epoch iob role installed retired irq', 'CTRL')
+    scope = _row(data, 'TX_STARTUP_SCOPE', 'parent generation count irq', 'PCM')
+    # observed_generation and RX_STATUS use the parent generation. The
+    # installation epoch and the PCM stream generation are separate domains.
+    require(type(role) is int and role in (0,1) and ready and child and scope and
+            ready['role'] == child['role'] == role and
+            ready['generation'] == child['generation'] == scope['parent'] == ready['observed_generation'] > 0 and
+            ready['epoch'] == child['epoch'] > 0 and
+            child['iob'] == ready['handle'] and ready['associated'] == 3 and
+            ready['tx'] == ready['rx'] == child['installed'] == child['retired'] == 1 and
+            ready['irq'] == child['irq'] == scope['irq'] == 0 and scope['count'] == 4, 'channel identity')
+    wire = bytes.fromhex(ready.get('wire', ''))
+    require(len(wire) == 56 and int.from_bytes(wire[6:8], 'little') == 80, '10 ms group')
+    phase = _row(data, 'RX_PHASE', 'bit0 group_ticks event_step', 'PCM')
+    native = _row(data, 'RX_NATIVE', 'descriptors errors valid queued delivered masked missing_done irq', 'PCM')
+    status = rx_status_observation(data, 1, child['generation'], child['iob'])
+    errors = rx_error_observation(data)
+    require(status['distribution_complete'] and errors['pass'] and phase and native, 'incomplete RX records')
+    header = status['header']
+    bins = {r['signature']:r['count'] for r in status['bins']}
+    bit0 = sum(n for s,n in bins.items() if s & 1)
+    require(phase['group_ticks'] == 80 and phase['event_step'] == 1 and phase['bit0'] == bit0 and
+            header['descriptors'] == native['descriptors'] == native['valid'] + header['errors'] and
+            header['errors'] == native['errors'] == native['masked'] and
+            native['irq'] == native['missing_done'] == header['missing_done'] == 0 and
+            0 <= native['delivered'] <= native['queued'] <= native['valid'], 'RX accounting')
+    # The decimated phase and first-error views can share descriptor ordinals.
+    # Demand agreement on the raw word (including bit 6), but count it once.
+    samples = {}
+    for r in rx_phase_observation(data)['rows'] + errors['rows']:
+        key = (r['event'], r['status'])
+        require(r['event'] == r['scheduled'] and samples.setdefault(r['n'],key) == key,
+                'contradictory descriptor samples')
+    observed = Counter(status & 0xbb3f for _,status in samples.values())
+    require(observed.pop(0x8000,0) <= native['valid'] and not (observed - Counter(bins)),
+            'sample counts vs histogram')
+    early = [dict(event=r['event'], raw=r['status'], signature=r['status'] & 0xbb3f)
+             for r in errors['rows']]
+    tx = native_tx_counter_observation(data, 1, child['generation'], scope['generation'])
+    require(tx['observation_pass'], 'TX ownership or counter scope')
+    ledger = tx['ledger']
+    raw = {k:ledger.get(k) for k in ('raw00','raw80','raw08','raw88')}
+    require(all(type(n) is int and n >= 0 for n in raw.values()) and
+            sum(raw.values()) == ledger['collected'] == ledger['programmed'], 'TX raw retirement bins')
+    events = []
+    for s in tx['samples']:
+        require(s.get('bytes') == 320 and s.get('event') == s['wire'] % 65536 and
+                s['wire'] < 65536, 'first load identity')
+        events.append(s['event'])
+    end = _row(data, 'END', 'node fault submitted received consumed bad duplicate zero irq', 'PCM')
+    require(end and end['node'] == role+1 and end['irq'] == 0 and end['submitted'] >= ledger['submitted']
+            and all(0 <= end[k] < 2**32 for k in ('submitted','received','consumed','bad','duplicate','zero')),
+            'public end record')
+    return dict(role='GT'[role], parent=child['generation'], epoch=child['epoch'], handle=child['iob'],
+                stream=scope['generation'], wire_sha256=sha(wire), event_ticks=int.from_bytes(wire[8:10], 'little'),
+                descriptors=header['descriptors'], clean=native['valid'], native_queued=native['queued'],
+                signatures={f'0x{s:04x}':bins[s] for s in sorted(bins)}, bit0=bit0,
+                other=header['errors']-bit0, first_errors=early, first_programmed_events=events,
+                programmed=ledger['programmed'], collected=ledger['collected'], free=ledger['free'],
+                tx_raw=raw, public={k:end[k] for k in ('fault','submitted','received','consumed','bad','duplicate','zero')})
+
+
+def rejection_control(root, indexes, kind, g_serial):
+    from secure_pcm_evidence import (campaign_boot_epoch, child_install_observation,
+                                     wrong_key_fault_exit_observation)
+    target = {'fault-gkey':0, 'fault-tkey':1, 'hci-peer':None}[kind]
+    index = indexes['fault' if target is not None else 'hci-peer']
+    name = f'control-security-{kind}-g{g_serial[-3:]}-20261115-r1'
+    trial = root/name
+
+    def verified(filename):
+        path = trial/filename
+        require(sha(path.read_bytes()) == index.get(f'artifacts/ws63-audio/{name}/{filename}'),
+                'changed control input ' + str(path))
+        return path
+
+    campaign = verified('campaign.json')
+    settings = json.loads(campaign.read_bytes())
+    require(settings.get('reset_boundary_version') == 1, 'missing recorded reset boundary')
+    original = json.loads(verified('control-result.json').read_bytes())['pass']
+    ends = {}
+    for serial in ('23121301','23121305'):
+        role = int(serial != g_serial)
+        expected = settings['expected_boards'][serial]
+        require(expected['pcm_wrong_key_role'] == target and expected['pcm_rx_status_version'] == 1 and
+                expected['pcm_format'] == dict(sample_rate_hz=16000,interval_us=10000,sdu_bytes=320,
+                    bits=16,channels=1,signed_samples=1,little_endian=1), 'control configuration')
+        verified(serial+'.reset.log')
+        data, audit = campaign_boot_epoch(verified(serial+'.uart.bin'), campaign, role)
+        observed = (child_install_observation(data,role) if target is None else
+                    wrong_key_fault_exit_observation(data,role,target))
+        require(observed['observation_pass'], 'wrong or incomplete child lifetime')
+        row = rejection_endpoint(data, role)
+        row.update(provenance=audit)
+        ends[row['role']] = row
+    require(ends['G']['wire_sha256'] == ends['T']['wire_sha256'], 'control wire mismatch')
+    return dict(trial=name, target=None if target is None else 'GT'[target],
+                original_pass=original, endpoints=ends)
+
+
+def rejection_review(root=ARTIFACTS, sdk=SDK):
+    """Only compare independently observed histograms. No cross-trial or time-based packet join."""
+    paths = rejection_paths((root/FOLLOWER_ELF).read_bytes())
+    lead, = review(root, sdk, lead=True)['observations']
+    data = (root/lead['trial']/UART).read_bytes()
+    follower = rejection_endpoint(data, 1)
+    require(all(follower[k] == lead['t'][other] for k,other in
+                [('parent','parent'),('epoch','child'),('handle','handle')]) and
+            follower['first_programmed_events'] == lead['start']['t_load_events'], 'wrong RX_LEAD owner')
+    records = ws63(data)
+    require(all(records.get(name+'_accounted') for name in ('boundary','length','rxpd')),
+            'RX_LEAD descriptor vs content dispatch')
+    length, = records['RX_LENGTH']
+    require(length['queried'] == length['returned_zero'] == follower['clean'] and
+            length['handle'] == follower['handle'], 'unbound empty frames')
+    follower.update(queries_returning_zero=length['returned_zero'],
+                    rxpd_bins=[dict(first_event=b['event'], first_raw=b['status'], raw11=b['raw11'],
+                                    signature=b['signature'], count=b['count']) for b in records['RXPD_ERROR']])
+    indexes = {}
+    for name,pin in CONTROL_INDEXES.items():
+        raw = (root/f'security-{name}-hardware-20261115-r1/index.json').read_bytes()
+        require(sha(raw) == pin, 'unreviewed control index ' + name)
+        indexes[name] = json.loads(raw)['files']
+    controls = [rejection_control(root, indexes, kind, serial) for kind in
+                ('fault-gkey','fault-tkey','hci-peer') for serial in ('23121301','23121305')]
+    totals = {}
+    for case in ('fault','hci-peer'):
+        totals[case] = {}
+        for role in 'GT':
+            rows = [r['endpoints'][role] for r in controls if (r['target'] is None) == (case == 'hci-peer')]
+            totals[case][role] = dict(runs=len(rows),
+                signatures=sum((Counter(r['signatures']) for r in rows),Counter()),
+                tx_raw={k:sum(r['tx_raw'][k] for r in rows) for k in rows[0]['tx_raw']},
+                received=sum(r['public']['received'] for r in rows))
+    return dict(version=1, paths=paths, control_indexes=CONTROL_INDEXES, controls=controls, totals=totals,
+                rx_lead=dict(manifest=lead['manifest'], follower=follower, start=lead['start']),
+                mic_valid=None, same_packet=None, full_acceptance=False,
+                scope='Local event ordinals, masked RX errors and retirement bins. Different PHY/schedule. '
+                      'No inferred peer delivery, IOB MIC result, common cause or revision of a trial verdict.')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ARTIFACTS)
@@ -377,10 +559,15 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--start-edges', action='store_true', help='include B2_MAP and compare group positions')
     mode.add_argument('--rx-lead', action='store_true', help='only the RX-first diagnostic and its two endpoint records')
+    mode.add_argument('--rx-rejection', action='store_true', help='compare RX_LEAD against archived per-role RX errors')
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     args = parser.parse_args()
-    if args.control_order and args.export:
-        parser.error('--control-order reads only the three paired receipts')
-    report = timing_controls(args.root) if args.control_order else review(
-        args.root, args.sdk, args.export, edges=args.start_edges, lead=args.rx_lead)
+    if (args.control_order or args.rx_rejection) and args.export:
+        parser.error('control comparisons have no ROM export')
+    if args.rx_rejection:
+        report = rejection_review(args.root, args.sdk)
+    elif args.control_order:
+        report = timing_controls(args.root)
+    else:
+        report = review(args.root, args.sdk, args.export, edges=args.start_edges, lead=args.rx_lead)
     print(json.dumps(report, indent=2))
