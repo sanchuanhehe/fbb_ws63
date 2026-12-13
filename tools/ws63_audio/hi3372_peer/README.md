@@ -1543,3 +1543,18 @@ RX_STAMP 的前像校验与后像统一以计划所在目录的绝对路径核�
 #### 方格 HANDOFF 最后一帧
 
 `python3 -B "$p/media_evidence.py" "$t" --explain-source-tail artifacts/ws63-audio/hi3372-tx-handoff-20261213/sdk/application.elf` 只读完整窗口。要求计划、签名和 ELF 与已核对的 HANDOFF 一致。输出另含 source_tail，证据不足为 null。不更改原始 sdk_reject、事件 9、应用交付和退出码。Python 主机测试用 `python3 -B -m unittest test_tx_handoff test_media_evidence`。单端序号仅指本地斜坡。详见 docs/ws63_audio/hi3372-interop.md。
+
+#### SED_STAMP 单停点
+
+HANDOFF 与 RX_STAMP 的独立诊断只允许在 `hi3372-sed-stamp-20261213`。输入为原始两份安装回执、新计划、309 完整 AP1 回读、方格 36 项旧状态及双核映像见证。回放依赖 Python 3，测试另用 Tcl。下列命令在仓库根目录运行，只读已有记录。控制与媒体验收即使构造吻合也不能在停核窗口通过。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+t=artifacts/ws63-audio/hi3372-sed-stamp-20261213
+python3 -B -m unittest test_observe_309 test_observe_3372 test_media_layout
+python3 -B "$p/compare_native_parent.py" "$t"
+python3 -B "$p/media_evidence.py" "$t"
+```
+
+`txpd` 为原厂入队前快照。`txpd.phy_selection` 仅核对指定指令的选择输入与描述符字节，缺行保留构造记录并标记缺证。不会换算成空口调制结果。在线 `observe_309.py --readback-build` 只回读。两端的在线观测会复位，方格 `observe_3372.py --trace-media-txpd` 还会短暂停蓝牙核一次。实板脚本只供审计既定轮次，不能当作离线复现命令。

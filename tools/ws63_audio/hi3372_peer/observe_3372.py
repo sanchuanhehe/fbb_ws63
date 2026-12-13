@@ -12,7 +12,8 @@ import time
 
 from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_announcer,
                          HANDOFF_TRIAL, QUERY_START_TRIAL, QUERY_START_READBACK,
-                         RX_STAMP_TRIAL, RX_STAMP_READBACK, check_stamp_plan)
+                         RX_STAMP_TRIAL, RX_STAMP_READBACK, check_stamp_plan,
+                         SED_STAMP_TRIAL, check_sed_stamp_plan)
 from media_txpd import SED_TRACE
 from audit_radio_reference import HI3372_CONTROLLER_PIN
 from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR,
@@ -309,16 +310,29 @@ def sed_readback_id(trial):
     return hashlib.sha256((trial/'readback309/result.json').read_bytes()).hexdigest()
 
 
+# The two isolated windows use different, already installed peers. Never
+# take the previous image or the number of records from a supplied plan.
+SED_PREFLIGHT = {
+    SED_TRIAL: (WAKE_DEPLOYMENT, HOST_START_LAYOUT, 35,
+                '408a37dc055abf854b45d5337fe6fb955ba8aeae3cd64b6842694427fc5e5abc'),
+    SED_STAMP_TRIAL: (RX_STAMP_TRIAL, HOST_HANDOFF_LAYOUT, 36,
+                      '5f75c0fb6d8dd7e1ebe65529567047f3d2cd315adbc4362adab5394f9c7c8653'),
+}
+
+
 def check_sed_preflight(trial, proof):
-    """This isolated stop is permitted only after reproducing WAKE's quiescent phase 8."""
-    prior = (ARTIFACTS/WAKE_DEPLOYMENT/'observed-3372/result.json').read_bytes()
-    if hashlib.sha256(prior).hexdigest() != '408a37dc055abf854b45d5337fe6fb955ba8aeae3cd64b6842694427fc5e5abc':
+    """Require the exact prior fault-parked state and both live code witnesses."""
+    if trial.parent != ARTIFACTS or trial.name not in SED_PREFLIGHT:
+        raise ValueError('unregistered SED window')
+    previous, layout, count, digest = SED_PREFLIGHT[trial.name]
+    prior = (ARTIFACTS/previous/'observed-3372/result.json').read_bytes()
+    if hashlib.sha256(prior).hexdigest() != digest:
         raise ValueError('unknown prior FangGe retirement')
     sealed = json.loads(prior)
     before = trial/'preflight3372'
     log = (before/'records.log').read_text().splitlines()
-    records = read_objects(before, HOST_START_LAYOUT)
-    if (before.is_symlink() or log.count('PEER_STAGE_OK=retired') != 1 or len(records) != 35 or
+    records = read_objects(before, layout)
+    if (before.is_symlink() or log.count('PEER_STAGE_OK=retired') != 1 or len(records) != count or
             log.count('SED_READBACK='+sed_readback_id(trial)) != 1 or
             any(sealed.get(k) != v for k,v in records.items())):
         raise ValueError('FangGe changed since isolated phase 8 retirement')
@@ -352,10 +366,16 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
         raise ValueError('expected original FangGe installation and current 309 readback')
     if pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
         check_install_pair(HOST_HANDOFF_SIGNED, pair, plan)
-        if (root.name != RX_STAMP_TRIAL or (root/'flash3372').exists()
+        isolated = plan.get('sed_map_trace_version') == 3
+        if (root.name != (SED_STAMP_TRIAL if isolated else RX_STAMP_TRIAL)
+                or (root/'flash3372').exists()
                 or identity.get('verified_scope') != [0x230000,0x3c3000]
                 or verified_announcer(root) != identity):
-            raise ValueError('need original HANDOFF proof and fresh RX stamp installation')
+            raise ValueError('need original HANDOFF proof and fresh RX stamp readback')
+        if isolated:
+            if (root/'preimage309').exists():
+                raise ValueError('no flash operation in the constructor window')
+            check_sed_preflight(root, proof)
     elif pair == FANGGE_VENDOR_MEDIA_TRACK_PAIR:
         # Crosses the previous sector limit. Pin the full current preimage
         # and independently read last sector, not only the old signed prefix.
@@ -438,14 +458,18 @@ def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
     isolated = 'sed_map_trace_version' in plan
     if pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
-        check_stamp_plan(plan)
+        if isolated:
+            check_sed_stamp_plan(plan)
+        else:
+            check_stamp_plan(plan)
         if signed != HOST_HANDOFF_SIGNED:
             raise ValueError('RX stamp requires HANDOFF and the frozen follower build')
-    elif 'rx_stamp_version' in plan or plan.get('ws63_trial') == RX_STAMP_TRIAL:
+    elif 'rx_stamp_version' in plan or plan.get('ws63_trial') in (RX_STAMP_TRIAL, SED_STAMP_TRIAL):
         raise ValueError('RX stamp requires its own follower')
     if signed == HOST_HANDOFF_SIGNED:
-        if isolated or 'txpd_pc' in plan or 'diagnostic_only' in plan or 'performance_eligible' in plan:
-            raise ValueError('handoff uses normal traffic only')
+        if pair != FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR and (
+                isolated or any(k in plan for k in ('txpd_pc', 'diagnostic_only', 'performance_eligible', 'hits'))):
+            raise ValueError('HANDOFF installation uses normal traffic only')
     elif 'tx_handoff_version' in plan or plan.get('ws63_trial') == HANDOFF_TRIAL:
         raise ValueError('handoff requires its own image')
     elif isolated or 'original_309_deployment' in plan or plan.get('ws63_trial') == SED_TRIAL:
@@ -517,6 +541,8 @@ def check_install_pair(signed, pair, plan):
                             ws63_source_revision=RX_STAMP_REVISION, rx_event_track_version=1,
                             ws63_flash_range=[0x230000,0x3c3000], restore_309=QUERY_START_READBACK,
                             readback_309_expected=RX_STAMP_READBACK, b2_ingress_version=1)
+            if isolated:
+                required.update(ws63_reused=True, media_txpd_trace=True, restore_309=RX_STAMP_READBACK)
         elif pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR:
             required.update(ws63_elf=QUERY_START_ELF,
                             ws63_source_revision=QUERY_START_REVISION, rx_event_track_version=1,
@@ -891,11 +917,12 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
             '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled; reset_config none', '-f', str(TCL)]
+    sed_window = out.parent.parent == ARTIFACTS and out.parent.name in SED_PREFLIGHT
     return subprocess.Popen(args, env={**os.environ, 'READOUT': str(out), 'PEER_STAGE': stage,
                                        'PEER_LAYOUT': layout,
                                        'PEER_SED_READBACK': (sed_readback_id(out.parent)
-                                                             if out.parent == ARTIFACTS/SED_TRIAL else ''),
-                                       'PEER_SED_WINDOW': out.parent.name if stage == SED_TRACE else '',
+                                                             if sed_window else ''),
+                                       'PEER_SED_WINDOW': out.parent.name if sed_window else '',
                                        'PEER_SIGNED_SHA256': {HOST_DOWN_LAYOUT: HOST_DOWN_SIGNED,
                                                               HOST_FLOW_LAYOUT: HOST_FLOW_SIGNED,
                                                               HOST_CLOCK_LAYOUT: HOST_CLOCK_SIGNED,
@@ -1447,7 +1474,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     if announcer_trial and (announcer_trial.parent != ARTIFACTS or
                             json.loads((trial/'plan.json').read_text()).get('ws63_trial') != announcer_trial.name):
         raise ValueError('309 deployment must match this frozen trial')
-    isolated = signed == HOST_START_SIGNED and trial.name == SED_TRIAL
+    isolated = (signed, trial.name) in ((HOST_START_SIGNED, SED_TRIAL),
+                                       (HOST_HANDOFF_SIGNED, SED_STAMP_TRIAL))
     if media_txpd != (signed == HOST_DOWN_SIGNED or isolated):
         raise ValueError('explicit one-shot TXPD observation and matching signed candidate required')
     identity = verified_announcer(announcer_trial or trial)

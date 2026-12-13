@@ -4772,3 +4772,13 @@ export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
 (cd "$t" && sha256sum --quiet -c SHA256SUMS)
 python3 -B artifacts/ws63-audio/hi3372-rx-stamp-309-20261213/verify-sealed.py
 ```
+
+### 2026-12-13 SED_STAMP 单停点冻结条件
+
+前一正常轮 RX_STAMP 在 309 有 52 个长度为 324 的异常描述符，两端均无正式回调。更早的 START/WAKE 停点轮未进入媒体。此次保持实装 HANDOFF 与 RX_STAMP，独立判别方格首次构造时的分配地址、有效起点、长度、Host 前缀、父子图和 PHY 选择。原厂 bmic 79ff4ed4… 的 0x3c494 至 0x3c4e8 在 SED+192 的 bits11:10 等于 2 或子对象 +320 非零时，从 SED+92 和 +114 组合 PD+18 低七位，另一分支清零。定位依据为 hi3372-llcp-rx-dispatch-20261206-r1/controller-mapped.asm。该推导仅适用于此镜像。
+
+计划位于 artifacts/ws63-audio/hi3372-sed-stamp-20261213/plan.json，SHA-256 为
+`6a087caba43c9cc9c9a31120076e0dcb4491513a3cab0d33119b7beff665a00b`。
+先验方格原安装和故障停放后 36 项、双核代码信息，309 重新读取 [0x230000,0x3c3000) 并核对填充及本轮标记。此次不写 Flash。方格 G、309 T，一轮不补跑，名义 3 s 源、30 s 观察，原 320 B/10 ms 和原加密、缓存、时间门槛、时隙及 credit。不启用 IQ，不做 B4。0x3c4fa 最多停一次，先核实触发器及核恢复。该点早于 0x3bcbe 入队。即使图、前缀、选择位和长度一致也只记为构造证据。与 309 同事件或同包、RF、正常清退及性能仍须独立取证。预检失败或未命中保留原因，不另行触发。
+
+主机工具 343 项通过。前轮 277 项封存及 12 项回放保留原判据，日志在 hi3372-sed-stamp-host-20261213。此处未构建固件或申报实板通过。离线命令见 tools/ws63_audio/hi3372_peer/README.md。

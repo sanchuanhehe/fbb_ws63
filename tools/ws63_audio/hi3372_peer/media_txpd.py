@@ -26,14 +26,41 @@ def read_trace(directory, snapshot):
             or 'vendor_install_boot_sha256' in snapshot or
             snapshot.get('media_txpd_trace_sha256') != hashlib.sha256(data).hexdigest()):
         raise ValueError('unbound or mixed TXPD trace')
-    return decode(data, snapshot['boot_exit'], stage=stage)
+    stamp = stage == SED_TRACE and snapshot.get('rx_stamp_version') == 1
+    return decode(data, snapshot['boot_exit'], stage=stage, stamp=stamp)
 
 
-def decode(data, boot_exit, *, stage=TRACE):
+def _phy_selection(line, entry):
+    """Pinned bmic 0x3c494..0x3c4e8. No MCS, modulation or RF verdict."""
+    if line is None:
+        return dict(observed=False, confirmed=False, reason='missing_selector_inputs')
+    fields = line.split()[1:]
+    raw = dict(piece.split('=', 1) for piece in fields)
+    identity = dict(version='1', **{k:entry[k] for k in ('pc','child','sed','pd','event')})
+    sizes = dict(sed192=2, sed92=2, sed114=1, child320=1)
+    if (len(fields) != len(raw) or set(raw) != identity.keys() | sizes.keys() or
+            any(raw[k] != value for k,value in identity.items()) or
+            any(not re.fullmatch('[0-9a-f]{%d}' % (n*2), raw[k]) for k,n in sizes.items())):
+        raise ValueError('invalid or unbound bmic PHY selector')
+    v = {k:int.from_bytes(bytes.fromhex(raw[k]),'little') for k in sizes}
+    selector = (v['sed192'] >> 10) & 3
+    copy = selector == 2 or v['child320'] != 0
+    expected = ((v['sed92'] >> 13) & 3) | (v['sed114'] & 0x7c) if copy else 0
+    actual = bytes.fromhex(entry['pd_raw'])[18]
+    return dict(observed=True, raw=raw, selector=selector, branch='copy' if copy else 'clear',
+                expected_low7=expected, pd18=actual, confirmed=(actual & 0x7f) == expected)
+
+
+def decode(data, boot_exit, *, stage=TRACE, stamp=False):
     lines = data.decode(errors='replace').splitlines()
     tags = ('B2_SCHEDULE reset=', 'IOB_TXPD_ENTRY ', 'OFFSET_TRACE cleanup=',
             'B2_SCHEDULE mcpu_after=', 'PEER_STAGE_OK=')
-    selected = [x for x in lines if x.startswith(tags)]
+    selected = [x for x in lines if x.startswith(tags+('IOB_TXPD_PHY ',))]
+    phy = None
+    if stamp and stage != SED_TRACE:
+        raise ValueError('wrong stage for PHY selector')
+    if stamp and len(selected) > 2 and selected[2].startswith('IOB_TXPD_PHY '):
+        phy = selected.pop(2)
     if (boot_exit != 0 or len(selected) != 5 or
             selected[0] != tags[0]+'confirmed' or not selected[1].startswith(tags[1]) or
             selected[2] != tags[2]+'running' or not selected[3].startswith(tags[3]) or
@@ -70,6 +97,10 @@ def decode(data, boot_exit, *, stage=TRACE):
                   constructed_pcm=False, on_air_confirmed=False, unique_packet_match=False)
     if v3:
         result['sed_maps'] = None
+    if stamp:
+        if phy and (row['state'] != 'complete' or 'dli' not in v):
+            raise ValueError('PHY selector without descriptor chain')
+        result['phy_selection'] = _phy_selection(phy, row)
     if row['state']=='partial':
         if V3.keys() & v.keys():
             raise ValueError('map words without descriptor chain')
@@ -120,6 +151,8 @@ def decode(data, boot_exit, *, stage=TRACE):
                     all(checks[k] for k in ('sram','sed','pd','em')))
         if V3.keys() & v.keys() != (V3.keys() if eligible else set()):
             raise ValueError('missing or unbound bmic SED words')
+        if phy and not eligible:
+            raise ValueError('PHY selector outside pinned SED banks')
         if eligible:
             result['sed_maps'] = channel_snapshot(v['parent_words'], v['child_words'])
     result.update(checks=checks, local_group=ids[0], label=ids[1], parent=parent,
@@ -177,6 +210,8 @@ def bind_map(control, media_checks, descriptor, comparison):
                           control.get('b2_queue',{}).get('confirmed')),
         follower_install=bool(opened.get('vendor_install',{}).get('confirmed') and
                               opened.get('vendor_radio',{}).get('confirmed')))
+    if 'phy_selection' in descriptor:
+        checks['phy_selection'] = descriptor['phy_selection']['confirmed']
     result = dict(checks=checks, bound=False, rf_confirmed=False,
                   scope='Single G constructor and protected T proposal. No live transition or delivery verdict.')
     if not all(checks.values()):

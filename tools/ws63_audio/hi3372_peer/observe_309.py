@@ -27,6 +27,8 @@ QUERY_START_FLASH = "b508780d6373d1545c8235ac504404c7ae683c48dff6449029f5ee681e4
 QUERY_START_READBACK = "9ec18d61b23c7910f9e91a04fd006e099c68a7cecacfb4ab43ef0ab0c62e60d7"
 HANDOFF_TRIAL = "hi3372-tx-handoff-window-20261213"
 RX_STAMP_TRIAL = "hi3372-rx-stamp-window-20261213"
+SED_STAMP_TRIAL = "hi3372-sed-stamp-20261213"
+RX_STAMP_FLASH = "f2ff1ca8352f37fff5f9e8fba3f466f1bb9c41f280a858c4a561826b2c240372"
 RX_STAMP_READBACK = "f02f1d7dfd3fb491e2d0d54d46f6cc67e6c63e2f51cda7760ce5c395f425cd91"
 ANNOUNCE = b"[ACore] sle start announce in, adv_id:1"
 BOOT = b"[AUDIOCTRL] BOOT ws63-audio-control-node-2 "
@@ -47,6 +49,9 @@ def capture_policy(pair):
 
 
 def _reuse(trial):
+    if trial.name == SED_STAMP_TRIAL:
+        return (RX_STAMP_TRIAL, RX_STAMP_FLASH, FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR,
+                RX_STAMP_READBACK, "SED_STAMP_AP1")
     if trial.name == SED_TRIAL:
         return WAKE_DEPLOYMENT, WAKE_FLASH, FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, WAKE_XIP, "SED_AP1"
     if trial.name == HANDOFF_TRIAL:
@@ -63,6 +68,15 @@ def _readback_binding(trial):
 
 
 def check_stamp_plan(plan):
+    _check_stamp_plan(plan, sed=False)
+
+
+def check_sed_stamp_plan(plan):
+    """One diagnostic constructor stop on the installed HANDOFF / RX_STAMP pair."""
+    _check_stamp_plan(plan, sed=True)
+
+
+def _check_stamp_plan(plan, *, sed):
     pair = FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR
     expected = dict(ws63_trial=RX_STAMP_TRIAL, ws63_deployment=RX_STAMP_TRIAL, ws63_reused=False,
                     hi3372_trial=HANDOFF_TRIAL, prior_window=HANDOFF_TRIAL, prior_fangge_phase=8,
@@ -71,9 +85,16 @@ def check_stamp_plan(plan):
                     readback_309_expected=RX_STAMP_READBACK, ws63_flash_range=[0x230000, 0x3c3000],
                     role_order="FangGe G / WS63 23121309 T", capture_seconds=30, rf_samples=0,
                     rounds=1, retry=0, bcpu_status_window=False, media_txpd_trace=False)
+    if sed:
+        expected.update(ws63_trial=SED_STAMP_TRIAL, ws63_deployment=SED_STAMP_TRIAL, ws63_reused=True,
+                        prior_window=RX_STAMP_TRIAL, original_309_deployment=RX_STAMP_TRIAL,
+                        restore_309=RX_STAMP_READBACK, sed_map_trace_version=3, media_txpd_trace=True,
+                        txpd_pc=0x3c4fa, hits=1, diagnostic_only=True, performance_eligible=False)
+    elif any(k in plan for k in ("original_309_deployment", "sed_map_trace_version", "txpd_pc",
+                                 "hits", "diagnostic_only", "performance_eligible")):
+        raise ValueError("RX stamp installation cannot use a SED stop")
     aux = plan.get("passive_iq_auxiliary")
-    if ("original_309_deployment" in plan or "sed_map_trace_version" in plan
-            or not isinstance(aux, dict) or aux.get("enabled_if_ready") is not False
+    if (not isinstance(aux, dict) or aux.get("enabled_if_ready") is not False
             or any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items())):
         raise ValueError("invalid RX stamp deployment plan")
 
@@ -84,7 +105,7 @@ def _verify_ap1_log(directory, marker=None, log_digest=None):
     log = (directory / "openocd.log").read_bytes()
     events = [line for line in log.decode(errors="replace").splitlines()
               if line.startswith(("CODE_BEGIN=", "CODE_END=", "SED_AP1=", "HANDOFF_AP1=", "RX_STAMP_AP1=",
-                                  "READBACK_FAILED="))]
+                                  "SED_STAMP_AP1=", "READBACK_FAILED="))]
     expected = ["CODE_BEGIN=running", "CODE_END=running"]
     if marker is not None:
         if log_digest != hashlib.sha256(log).hexdigest() or f"echo {marker}" not in command:
@@ -135,7 +156,9 @@ def _deployment(trial):
     expected = dict(original_309_deployment=origin, ws63_deployment=trial.name,
                     ws63_trial=trial.name, rounds=1, retry=0, ws63_signed=pair[0],
                     ws63_package=pair[1], readback_309_expected=image_digest)
-    if trial.name == HANDOFF_TRIAL:
+    if trial.name == SED_STAMP_TRIAL:
+        check_sed_stamp_plan(plan)
+    elif trial.name == HANDOFF_TRIAL:
         expected.update(tx_handoff_version=1, query_start_version=1, media_txpd_trace=False,
                         bcpu_status_window=False, ws63_reused=True, hi3372_trial=trial.name)
         if 'sed_map_trace_version' in plan:
@@ -143,14 +166,17 @@ def _deployment(trial):
     else:
         expected.update(sed_map_trace_version=3, media_txpd_trace=True,
                         diagnostic_only=True, performance_eligible=False)
-    if "rx_stamp_version" in plan or any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items()):
+    if (("rx_stamp_version" in plan and trial.name != SED_STAMP_TRIAL)
+            or any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items())):
         raise ValueError("unbound read-only plan")
     original = root / origin
     metadata = (original / "flash309/metadata.json").read_bytes()
     if hashlib.sha256(metadata).hexdigest() != flash_digest:
         raise ValueError("changed installation receipt")
     flash = json.loads(metadata)
-    identity = _verified_image(original, flash)
+    # RX_STAMP owns a separate plan-bound AP1 receipt and before-image.
+    # Validate that full original chain before acquiring the new AP1 marker.
+    identity = verified_announcer(original) if trial.name == SED_STAMP_TRIAL else _verified_image(original, flash)
     if ((identity["image"], identity["package_sha256"]) != pair or
             identity["verified_scope"] != [0x230000, 0x3c3000] or identity["readback_sha256"] != image_digest):
         raise ValueError("unverified original 309 image")
@@ -314,7 +340,7 @@ if __name__ == "__main__":
     parser.add_argument("trial", type=Path, help="directory with flash309 and readback309 receipts")
     parser.add_argument("output", type=Path, help="fresh directory for this observation")
     parser.add_argument("--readback-build", type=Path,
-                        help="verify 309 over AP1 after installation or in the pinned WAKE SED diagnostic; output must be TRIAL/readback309")
+                        help="verify 309 over AP1 after installation or in a pinned read-only window; output must be TRIAL/readback309")
     parser.add_argument("--label-status-parent-window", action="store_true",
                         help="record the live UART control and retirement boundaries for a pinned trace")
     options = parser.parse_args()

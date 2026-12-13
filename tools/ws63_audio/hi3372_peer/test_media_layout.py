@@ -5,9 +5,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import unittest
+from unittest.mock import MagicMock
 
-from media_txpd import SED_TRACE, bind_map, decode, relate
-from observe_309 import SED_TRIAL
+from media_txpd import SED_TRACE, bind_map, decode, read_trace, relate
+from observe_309 import SED_TRIAL, SED_STAMP_TRIAL
 
 
 HERE = Path(__file__).resolve().parent
@@ -112,18 +113,21 @@ if {$rc} {puts stderr $problem; exit 1}
 
 @unittest.skipUnless(shutil.which('tclsh'), 'requires tclsh')
 class TxpdTrace(unittest.TestCase):
-    def trace(self, *, h=0, pcm=320, slot=0, regs=None, memory=None, ok=True, engine='tclsh', sed=False):
+    def trace(self, *, h=0, pcm=320, slot=0, regs=None, memory=None, ok=True, engine='tclsh', sed=False,
+              stamp=False, pd18=0):
         base = 0x19a68+1492*slot
         gle = 0x11120+16*slot
         reg = {1:0x3c4f2, 8:0x59812038, 9:pcm+h+(4 if pcm else 0), 18:0x12000,
                19:0x13000, 20:0x59813940, 21:0x14000, 22:0x15000}
         reg.update(regs or {})
         pd = bytearray(28)
+        pd[18] = pd18
         pd[4:6] = ((base+4)//4).to_bytes(2,'little')
         pd[24:26] = (reg[9] | 0xe000).to_bytes(2,'little')
         mem = {'10c01-1':h, '92c-4':0x3778, '93c-4':0x2000,
                '59813878-6':'ffffff0f80ff', '598138d2-4':'ffefff8f',
                '5981395c-6':'aaaa4a050055', '598139b6-4':'554555e5',
+               '59813a00-2':0x0800, '5981399c-2':0xa000, '598139b2-1':0xbc, '13140-1':0,
                '13018-6':'000001000200', '130c4-2':16, '13038-4':0, '1305c-4':15,
                '5981394a-3':'039f00', '12004-2':2, '59812038-28':pd.hex(),
                '1200c-4':0x14000, '14004-2':pcm+h, '14008-2':4, '14018-4':gle,
@@ -135,9 +139,10 @@ class TxpdTrace(unittest.TestCase):
                      for k,v in mem.items() if v is not None)
         r = ' '.join(f'{n} {v:#x}' for n,v in reg.items())
         args = [engine,'-e',TRACE] if engine=='jimsh' else [engine]
-        layout,stage = (START,SED_TRACE) if sed else (DOWN,TXPD_STAGE)
+        layout,stage = (HANDOFF,SED_TRACE) if stamp else (START,SED_TRACE) if sed else (DOWN,TXPD_STAGE)
+        window = SED_STAMP_TRIAL if stamp else SED_TRIAL if sed else ''
         out = subprocess.run(args, cwd=HERE, env=dict(os.environ, PEER_STAGE=stage, PEER_LAYOUT=layout,
-                             PEER_SED_WINDOW=SED_TRIAL if sed else '', PEER_SED_READBACK='a'*64 if sed else '',
+                             PEER_SED_WINDOW=window, PEER_SED_READBACK='a'*64 if window else '',
                              PEER_BCPU_STATUS_WINDOW='0', PEER_SIGNED_SHA256=SIGNED[layout], REGS=r, MEM=m),
                              input=TRACE if engine=='tclsh' else '', text=True, capture_output=True, timeout=4)
         self.assertEqual(out.returncode, 0 if ok else 1, out.stderr+out.stdout)
@@ -205,6 +210,53 @@ class TxpdTrace(unittest.TestCase):
         with self.assertRaises(ValueError):
             decode(log.encode(), 0)
         self.trace(memory={'598139b6-4':None}, sed=True, ok=False)
+
+    def stamp_result(self, log, stamp=True):
+        directory = MagicMock()
+        (directory / (SED_TRACE+'.log')).read_bytes.return_value = log.encode()
+        receipt = dict(diagnostic_only=True, media_txpd_trace=True, boot_exit=0,
+                       media_txpd_trace_sha256=hashlib.sha256(log.encode()).hexdigest(), sed_map_trace_version=3)
+        if stamp:
+            receipt['rx_stamp_version'] = 1
+        return read_trace(directory, receipt)
+
+    def test_stamp_copies_or_clears_low_seven_bits_only(self):
+        for selector,flag,actual,branch,ok in ((2,0,0xbd,'copy',True), (1,1,0x3d,'copy',True),
+                                              (3,0,0x80,'clear',True), (2,0,0,'copy',False)):
+            _,log = self.trace(stamp=True,pd18=actual,memory={'59813a00-2':selector<<10,'13140-1':flag})
+            for field in ('59813a00-2','5981399c-2','598139b2-1','13140-1'):
+                self.assertEqual(log.count('read '+field),1)
+            record = self.stamp_result(log)
+            phy = record['phy_selection']
+            self.assertEqual((phy['selector'],phy['branch'],phy['pd18'],phy['confirmed']),
+                             (selector,branch,actual,ok))
+            self.assertEqual(bind_map({}, {}, record, {})['checks']['phy_selection'],ok)
+            self.assertTrue(record['constructed_pcm'])
+            self.assertFalse(record['on_air_confirmed'])
+
+    def test_stamp_keeps_missing_evidence_and_rejects_cross_binding(self):
+        _,log = self.trace(stamp=True,pd18=0x3d)
+        line, = [x for x in log.splitlines() if x.startswith('IOB_TXPD_PHY ')]
+        partial = self.stamp_result(log.replace(line,''))
+        self.assertTrue(partial['constructed_pcm'])
+        self.assertFalse(partial['phy_selection']['observed'])
+        self.assertFalse(bind_map({}, {}, partial, {})['checks']['phy_selection'])
+        for bad in (line+'\n'+line, line.replace('event=0f','event=00'), line.replace('sed192=0008','sed192=8'),
+                    line.replace('pd=0x59812038','pd=0x59812030'), line+' child320=00'):
+            with self.assertRaises(ValueError):
+                self.stamp_result(log.replace(line,bad))
+        with self.assertRaises(ValueError):
+            self.stamp_result(log, stamp=False)
+
+    def test_stamp_read_guard_and_cleanup(self):
+        for opts in (dict(),dict(sed=True),dict(stamp=True,pcm=0),dict(stamp=True,h=2),
+                     dict(stamp=True,memory={'13018-6':'000000000200'}),
+                     dict(stamp=True,memory={'1503c-4':0x11130})):
+            _,log = self.trace(**opts)
+            self.assertNotRegex(log,r'IOB_TXPD_PHY|read (59813a00|5981399c|598139b2|13140)-')
+            if opts.get('stamp'):
+                self.assertFalse(self.stamp_result(log)['phy_selection']['confirmed'])
+        self.trace(stamp=True,memory={'598139b2-1':None},ok=False)
 
     def test_bind_constructor_requires_first_vector_and_both_group_namespaces(self):
         _,log = self.trace(sed=True)
@@ -287,6 +339,8 @@ class TxpdTrace(unittest.TestCase):
         self.assertEqual(row['pcm_prefix'], '0110021003100410')
         _,log = self.trace(engine='jimsh', sed=True)
         self.assertTrue(decode(log.encode(), 0, stage=SED_TRACE)['sed_maps'])
+        _,log = self.trace(engine='jimsh', stamp=True,pd18=0x3d)
+        self.assertTrue(self.stamp_result(log)['phy_selection']['confirmed'])
 
     def test_empty_or_foreign_pool_never_reads_payload(self):
         for case in (dict(pcm=0), dict(slot=8), dict(memory={'8368-5':'689a010000'}),

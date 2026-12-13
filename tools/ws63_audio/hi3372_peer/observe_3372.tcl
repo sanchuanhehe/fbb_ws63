@@ -23,19 +23,20 @@ if {$::env(PEER_LAYOUT) eq "stock-native-media-icb" &&
 # The launcher verifies the installed signed image before handing off its
 # digest. Never arm a media trigger on one of the earlier control layouts.
 set sed_stage [expr {$::env(PEER_STAGE) eq "sed-txpd-boot-trace"}]
-if {[info exists ::env(PEER_SED_READBACK)] && $::env(PEER_SED_READBACK) ne ""} {
-    if {![regexp {^[0-9a-f]{64}$} $::env(PEER_SED_READBACK)] ||
-        $::env(PEER_LAYOUT) ne "stock-native-media-start" ||
+if {$sed_stage ||
+    ([info exists ::env(PEER_SED_READBACK)] && $::env(PEER_SED_READBACK) ne "") ||
+    ([info exists ::env(PEER_SED_WINDOW)] && $::env(PEER_SED_WINDOW) ne "")} {
+    if {![info exists ::env(PEER_SED_READBACK)] ||
+        ![regexp {^[0-9a-f]{64}$} $::env(PEER_SED_READBACK)] ||
+        ![info exists ::env(PEER_SED_WINDOW)] ||
+        !(($::env(PEER_LAYOUT) eq "stock-native-media-start" &&
+           $::env(PEER_SED_WINDOW) eq "hi3372-txpd-sed-window-20261213") ||
+          ($::env(PEER_LAYOUT) eq "stock-native-media-handoff" &&
+           $::env(PEER_SED_WINDOW) eq "hi3372-sed-stamp-20261213")) ||
         (!$sed_stage && $::env(PEER_STAGE) ne "retired")} {
-        error "unexpected SED readback identity or stage"
+        error "unexpected SED readback identity, layout, window or stage"
     }
     echo "SED_READBACK=$::env(PEER_SED_READBACK)"
-}
-if {$sed_stage && ($::env(PEER_LAYOUT) ne "stock-native-media-start" ||
-    ![info exists ::env(PEER_SED_READBACK)] || $::env(PEER_SED_READBACK) eq "" ||
-    ![info exists ::env(PEER_SED_WINDOW)] ||
-    $::env(PEER_SED_WINDOW) ne "hi3372-txpd-sed-window-20261213")} {
-    error "SED observation requires the separate START/WAKE diagnostic window"
 }
 foreach {layout digest} {
     stock-native-media-flow  018f6e9ebab3b963e3b0e462510f90a81c07c61c0511956fc4e7b5d766c41c14

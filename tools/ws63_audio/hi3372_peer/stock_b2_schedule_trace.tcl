@@ -350,16 +350,31 @@ proc offset_media_txpd {} {
     # additional reads to the two banks witnessed on this diagnostic image.
     set parent_words na
     set child_words na
+    set phy ""
     if {$state eq "complete" && $parent == 1 && $index == 2 &&
         [offset_le_word $sed_base] == 0x3778 &&
         ($pd+28 <= $sed-228 || $pd >= $sed+228)} {
         set parent_words [offset_txpd_map_words [expr {$sed-228}]]
         set child_words [offset_txpd_map_words $sed]
+        # Only the SED_STAMP constructor. The prefix guard above already
+        # checked the live pool, DLI extent, pointer, length and H. Sample
+        # just the bmic 0x3c49e..0x3c4e8 selector inputs, never a SED dump.
+        if {[info exists ::env(PEER_SED_WINDOW)] &&
+            $::env(PEER_SED_WINDOW) eq "hi3372-sed-stamp-20261213" &&
+            $::env(PEER_STAGE) eq "sed-txpd-boot-trace" &&
+            $::env(PEER_LAYOUT) eq "stock-native-media-handoff" &&
+            $sed == 0x59813940 && $dli ne "na"} {
+            set phy [format "IOB_TXPD_PHY version=1 pc=0x3c4fa child=0x%08x sed=0x%08x pd=0x%08x event=%s sed192=%s sed92=%s sed114=%s child320=%s" \
+                $child $sed $pd $event [offset_read_bytes [expr {$sed+192}] 2] \
+                [offset_read_bytes [expr {$sed+92}] 2] [offset_read_bytes [expr {$sed+114}] 1] \
+                [offset_memory [expr {$child+320}] 1]]
+        }
     }
     echo [format "IOB_TXPD_ENTRY version=3 pc=0x3c4fa ra=0x%08x child=0x%08x ids=%s count=%s phase=%s event=%s sed=0x%08x sed_base=%s sed_crc=%s pd=0x%08x pd_base=%s pd_raw=%s reg_len=0x%08x node=0x%08x node_idx=%s aux=0x%08x aux_len=%s aux_offset=%s item=0x%08x item_len=%s item_offset=%s gle=%s gle_data=%s h=%s pcm_prefix=%s item_psn=%s item_sdu=%s pool=%s dli=%s parent_words=%s child_words=%s halt_read_ms=%u state=%s" \
         $ra $child $ids $count $phase $event $sed $sed_base $sed_crc $pd $pd_base $pd_raw $reg_len \
         $node $node_idx $aux $aux_len $aux_offset $item $item_len $item_offset $gle $gle_data $h \
         $pcm_prefix $item_psn $item_sdu $pool $dli $parent_words $child_words [expr {[clock milliseconds]-$halted}] $state]
+    if {$phy ne ""} {echo $phy}
 }
 
 proc stock_b2_schedule_boot_trace {with_parent {peer_phase 0} {crc_init 0} {first_event 0} {b4_tx 0} {media_txpd 0}} {

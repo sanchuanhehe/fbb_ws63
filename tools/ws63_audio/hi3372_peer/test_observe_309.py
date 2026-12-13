@@ -60,7 +60,8 @@ class SedReadback(unittest.TestCase):
         stdout.write(b"CODE_BEGIN=running\n")
         (cfg.parent / "application.bin").write_bytes(self.xip)
         for line in script:
-            if line.startswith(("echo SED_AP1=", "echo HANDOFF_AP1=", "echo RX_STAMP_AP1=")):
+            if line.startswith(("echo SED_AP1=", "echo HANDOFF_AP1=", "echo RX_STAMP_AP1=",
+                                "echo SED_STAMP_AP1=")):
                 stdout.write((line[5:] + "\n").encode())
         stdout.write(b"CODE_END=running\n")
         return observer.subprocess.CompletedProcess(command, 0)
@@ -68,7 +69,7 @@ class SedReadback(unittest.TestCase):
     def readback(self):
         return observer.readback_announcer(self.trial, observer.ROOT, self.output)
 
-    def test_rx_stamp_requires_new_write_preimage_and_bound_ap1(self):
+    def setup_rx_stamp(self):
         self.trial = self.trial.with_name(observer.RX_STAMP_TRIAL)
         self.output = self.trial / "readback309"
         pre = self.trial / "preimage309"
@@ -92,8 +93,15 @@ class SedReadback(unittest.TestCase):
                     role_order="FangGe G / WS63 23121309 T", capture_seconds=30, rf_samples=0,
                     passive_iq_auxiliary={"enabled_if_ready":False}, media_txpd_trace=False)
         self.plan.write_text(json.dumps(plan))
-        with patch.multiple(observer, QUERY_START_READBACK=digest, RX_STAMP_READBACK=observer.WAKE_XIP,
-                            FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR=observer.FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR):
+        (pre / "result.json").write_text(json.dumps(original))
+        fixtures = patch.multiple(observer, QUERY_START_READBACK=digest, RX_STAMP_READBACK=observer.WAKE_XIP,
+                                  RX_STAMP_FLASH=observer.WAKE_FLASH,
+                                  FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR=observer.FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR)
+        return fixtures, plan, pre, original, old
+
+    def test_rx_stamp_requires_new_write_preimage_and_bound_ap1(self):
+        fixtures, plan, pre, original, old = self.setup_rx_stamp()
+        with fixtures:
             for change in (dict(original_match=1), dict(scope=[0x230000,0x3c2000]),
                            dict(cpu_running_before_and_after=False), dict(serial="23121305")):
                 (pre / "result.json").write_text(json.dumps(original | change))
@@ -122,6 +130,69 @@ class SedReadback(unittest.TestCase):
             (pre / "application.bin").write_bytes(old[:-1] + b"!")
             with self.assertRaises(ValueError):
                 observer.verified_announcer(self.trial)
+            self.proc.assert_called_once()
+
+    def test_sed_stamp_pins_prior_and_binds_its_own_readback(self):
+        fixtures, stamp, pre, _, _ = self.setup_rx_stamp()
+        with fixtures:
+            self.assertEqual(self.readback(), self.original)
+            self.proc.reset_mock()
+            prior = self.trial
+            self.trial = prior.with_name(observer.SED_STAMP_TRIAL)
+            self.trial.mkdir()
+            self.output = self.trial / "readback309"
+            self.plan = self.trial / "plan.json"
+            plan = dict(stamp, ws63_trial=self.trial.name, ws63_deployment=self.trial.name,
+                        original_309_deployment=prior.name, prior_window=prior.name, ws63_reused=True,
+                        restore_309=observer.RX_STAMP_READBACK, sed_map_trace_version=3,
+                        media_txpd_trace=True, diagnostic_only=True, performance_eligible=False,
+                        txpd_pc=0x3c4fa, hits=1)
+            observer.check_sed_stamp_plan(plan)
+            with self.assertRaises(ValueError):
+                observer.check_stamp_plan(plan)
+            with self.assertRaises(ValueError):
+                observer.check_sed_stamp_plan(stamp)
+            for key in plan:
+                with self.subTest(missing=key), self.assertRaises(ValueError):
+                    self.plan.write_text(json.dumps({k:v for k,v in plan.items() if k != key}))
+                    self.readback()
+            for bad in (dict(txpd_pc=0x3c4f2), dict(hits=True), dict(hits=2), dict(rx_stamp_version=True),
+                        dict(ws63_reused=1), dict(ws63_flash_range=[0x230000, 0x3c2000]),
+                        dict(restore_309=observer.QUERY_START_READBACK), dict(prior_fangge_phase=7),
+                        dict(prior_window=observer.HANDOFF_TRIAL), dict(performance_eligible=True),
+                        dict(passive_iq_auxiliary={"enabled_if_ready": True})):
+                with self.subTest(change=bad), self.assertRaises(ValueError):
+                    self.plan.write_text(json.dumps(plan | bad))
+                    self.readback()
+            self.plan.write_text(json.dumps(plan))
+            self.proc.assert_not_called()
+            self.assertEqual(self.readback(), self.original)
+            self.proc.assert_called_once()
+            result = json.loads((self.output / "result.json").read_text())
+            marker = "SED_STAMP_AP1=" + hashlib.sha256(self.plan.read_bytes()).hexdigest() + "-" + result["nonce"]
+            self.assertEqual(result["original_309_deployment"], prior.name)
+            self.assertIn("echo " + marker, (self.output / "readback.cfg").read_text().splitlines())
+            self.assertIn(marker, (self.output / "openocd.log").read_text().splitlines())
+            relative = Path(os.path.relpath(self.trial))
+            self.assertEqual(observer.verified_announcer(relative), self.original)
+            for path in (pre / "application.bin", prior / "flash309/metadata.json",
+                         prior / "readback309/application.bin", prior / "readback309/openocd.log",
+                         self.output / "application.bin"):
+                data = path.read_bytes()
+                with self.subTest(damaged=path), self.assertRaises(ValueError):
+                    path.write_bytes(data[:-1] + b"!")
+                    observer.verified_announcer(relative)
+                path.write_bytes(data)
+            for name in ("openocd.log", "readback.cfg", "result.json"):
+                path = self.output / name
+                data = path.read_bytes()
+                with self.subTest(swapped=name), self.assertRaises(ValueError):
+                    path.write_bytes((prior / "readback309" / name).read_bytes())
+                    observer.verified_announcer(relative)
+                path.write_bytes(data)
+            self.plan.write_text(json.dumps(plan, indent=2))
+            with self.assertRaises(ValueError):
+                observer.verified_announcer(relative)
             self.proc.assert_called_once()
 
     def test_handoff_reuses_exact_query_image_with_own_ap1_marker(self):

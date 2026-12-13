@@ -2,6 +2,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -54,6 +55,68 @@ class NativeConnectionWindow(unittest.TestCase):
                           dict(media_txpd_trace=True), dict(bcpu_status_window=True)):
                 with self.subTest(receipt=wrong), self.assertRaises(ValueError):
                     o.check_refresh_receipt(root, receipt | wrong)
+
+        isolated = dict(plan, ws63_trial=o.SED_STAMP_TRIAL, ws63_deployment=o.SED_STAMP_TRIAL,
+                        ws63_reused=True, prior_window=o.RX_STAMP_TRIAL,
+                        original_309_deployment=o.RX_STAMP_TRIAL, restore_309=o.RX_STAMP_READBACK,
+                        sed_map_trace_version=3, media_txpd_trace=True, diagnostic_only=True,
+                        performance_eligible=False, hits=1, txpd_pc=0x3c4fa)
+        o.check_install_pair(o.HOST_HANDOFF_SIGNED, stamp, isolated)
+        for key in ('ws63_trial', 'ws63_deployment', 'prior_window', 'original_309_deployment',
+                    'sed_map_trace_version', 'media_txpd_trace', 'diagnostic_only',
+                    'performance_eligible', 'hits', 'txpd_pc', 'ws63_reused', 'restore_309'):
+            with self.subTest(sed_stamp=key), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_HANDOFF_SIGNED, stamp, isolated | {key: plan.get(key)})
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.HOST_START_SIGNED, stamp, isolated)
+        window = o.ARTIFACTS / o.SED_STAMP_TRIAL
+        window.mkdir()
+        (window/'plan.json').write_text(json.dumps(isolated))
+        (window/'readback309').mkdir()
+        (window/'readback309/result.json').write_text('fresh')
+        d = window/'observed-3372'
+        d.mkdir()
+        pre = window/'preflight3372'
+        pre.mkdir()
+        for filename in ('bt-live-code-info.bin','acpu-live-code-info.bin'):
+            for base in (pre, d):
+                (base/filename).write_bytes(b'live')
+        receipt = dict(receipt, ws63_deployment=str(window), diagnostic_only=True,
+                       performance_eligible=False, media_txpd_trace=True, media_txpd_trace_sha256='test',
+                       sed_map_trace_version=3, plan_sha256=hashlib.sha256((window/'plan.json').read_bytes()).hexdigest())
+        del receipt['vendor_install_boot_sha256']
+        marker = 'SED_READBACK='+o.sed_readback_id(window)
+        for filename in (o.SED_TRACE+'.log','records.log'):
+            (d/filename).write_text(marker+'\n')
+        with patch.object(o, 'verified_announcer', return_value=ident), patch.object(o, 'check_sed_preflight') as verify:
+            o.check_refresh_receipt(window, receipt)
+            verify.assert_called_once_with(window, o.ARTIFACTS/o.HANDOFF_TRIAL/'flash3372')
+            for change in (dict(performance_eligible=True), dict(diagnostic_only=False),
+                           dict(vendor_install_boot_sha256='other'), dict(media_txpd_trace=False)):
+                with self.assertRaises(ValueError):
+                    o.check_refresh_receipt(window, receipt | change)
+            (d/'records.log').write_text(marker+'\n'+marker+'\n')
+            with self.assertRaises(ValueError):
+                o.check_refresh_receipt(window, receipt)
+
+    def test_sed_stage_rejects_crossed_window_before_init(self):
+        script = """proc echo {s} {}
+proc init {} {exit 42}
+if {[catch {source observe_3372.tcl} err]} {puts stderr $err; exit 1}
+exit 2
+"""
+        for window, release, other in ((o.SED_TRIAL, o.HOST_START_RELEASE, o.SED_STAMP_TRIAL),
+                                       (o.SED_STAMP_TRIAL, o.HOST_HANDOFF_RELEASE, o.SED_TRIAL)):
+            env = dict(PEER_SED_WINDOW=window, PEER_SIGNED_SHA256=release.signed,
+                       PEER_SED_READBACK='a'*64, PEER_LAYOUT=release.layout,
+                       PEER_STAGE=o.SED_TRACE, PEER_BCPU_STATUS_WINDOW='0')
+            for changes, code in (({},42), (dict(PEER_STAGE='retired'),42), (dict(PEER_STAGE='boot'),1),
+                                  (dict(PEER_SED_WINDOW=other),1), (dict(PEER_SED_READBACK=''),1),
+                                  (dict(PEER_SIGNED_SHA256='0'*64),1), (dict(PEER_BCPU_STATUS_WINDOW='1'),1)):
+                with self.subTest(window=window, change=changes):
+                    result = subprocess.run(['tclsh'], cwd=Path(__file__).parent, env=env | changes,
+                                            text=True, input=script, capture_output=True, timeout=3)
+                    self.assertEqual(result.returncode, code, result.stderr)
 
     def test_icb_pair_requires_each_record_and_pinned_readback(self):
         from compare_services import vendor_capture_pair_matches
