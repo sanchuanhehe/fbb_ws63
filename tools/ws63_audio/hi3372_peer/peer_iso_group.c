@@ -587,6 +587,12 @@ _Static_assert(sizeof(credit_tail)==172 && offsetof(typeof(credit_tail),before)=
                offsetof(typeof(credit_tail),down)==136,"media credit tail ABI");
 static uint32_t tail_order;
 static bool tail_cleared,tail_missing;
+/* One owner for the life of this boot. Keep both deployed receipts intact.
+ * A failure here is sticky and can only deny fault cleanup. */
+static struct {
+    uint32_t checked,returned,first_bad; /* event count, packet count, first bad ordinal */
+} lost_tail __asm__("hi3372_media_loss_tail") __attribute__((used));
+_Static_assert(sizeof(lost_tail)==12,"post-DOWN credit summary");
 static void credit_down_locked(uint8_t reason);
 static void observe_completed_packets(uint32_t fsm,uint32_t event,native_event_message *message);
 #endif
@@ -1516,6 +1522,44 @@ static void credit_down_locked(uint8_t reason)
     credit_point_locked(&credit_tail.down,osal_in_interrupt()!=0,false,0,0);
 }
 
+static bool cleared_credit_point(const credit_point *p)
+{
+    const uint32_t required=TAIL_OWNER|TAIL_DOWN|TAIL_ROW|TAIL_CLEARED;
+    const uint32_t optional=TAIL_AUTH|TAIL_CANCELLED;
+    return (p->flags&~optional)==required && !p->row_state && p->row_conn==UINT16_MAX;
+}
+
+/* Run under the existing IRQ lock, immediately after the original FSM.
+ * credit_point_locked has checked the installed identity and retained row
+ * on both sides of the call. No lookup, pointer or lock spans that call.
+ * DOWN pending minus verified returns is the only possible next pending.
+ * Require the matching credit at both observation boundaries. */
+static void lost_tail_step_locked(void)
+{
+    const typeof(media_completions) *r=&media_completions;
+    const typeof(credit_tail) *t=&credit_tail;
+    const credit_point *d=&t->down,*b=&t->before,*a=&t->after;
+    if(!d->order || lost_tail.first_bad)return;
+    uint32_t n=r->member_events,k=r->last_count,paid=lost_tail.returned;
+    if(!n || n>(UINT32_MAX-1)/2 || !k || t->conflict || t->saturated || t->down_count!=1 ||
+       r->saturated || media_credit_invalidated || r->last.flags || r->returns!=n ||
+       !cleared_credit_point(d) || !cleared_credit_point(b) || !cleared_credit_point(a) ||
+       d->member_events>=n || d->order!=2*d->member_events+1 || d->returns!=d->member_events ||
+       r->paired!=d->member_events || r->applied!=d->raw_total ||
+       n-d->member_events!=lost_tail.checked+1 || r->conflict!=lost_tail.checked+1 ||
+       b->order!=2*n || b->member_events!=n || b->returns!=n-1 ||
+       a->order!=2*n+1 || a->member_events!=n || a->returns!=n ||
+       b->raw_total!=a->raw_total || a->raw_total!=r->raw_total ||
+       (uint64_t)d->raw_total+paid+k!=a->raw_total ||
+       paid>d->pending || b->pending!=d->pending-paid || k>b->pending ||
+       b->credit!=d->credit+paid || a->pending!=b->pending-k || a->credit!=b->credit+k) {
+        lost_tail.first_bad=n?n:UINT32_MAX;
+        return;
+    }
+    ++lost_tail.checked;
+    lost_tail.returned+=k;
+}
+
 static void observe_completed_packets(uint32_t fsm,uint32_t event,native_event_message *message)
 {
     typeof(media_completions) *r=&media_completions;
@@ -1523,6 +1567,8 @@ static void observe_completed_packets(uint32_t fsm,uint32_t event,native_event_m
     uintptr_t bytes=(uintptr_t)message->end-(uintptr_t)wire;
     unsigned key=osal_irq_lock();
     if(!r->generation)goto pass;
+    if(credit_tail.down.order && r->member_events!=r->returns && !lost_tail.first_bad)
+        lost_tail.first_bad=r->member_events; /* reentrant event, even if foreign */
     credit_add(&r->seen,1);
     if(bytes!=7 || read16(wire+2)!=3) {
         credit_add(&r->malformed,1);
@@ -1592,6 +1638,7 @@ static void observe_completed_packets(uint32_t fsm,uint32_t event,native_event_m
         r->last=sample;
         credit_point_locked(&credit_tail.after,irq,after==CREDIT_MATCH,
                             sample.after_pending,sample.after_credit);
+        lost_tail_step_locked();
     } else credit_tail.conflict=1;
     osal_irq_restore(key);
     return;
@@ -2331,9 +2378,8 @@ bool hi3372_peer_iso_group_ids(uint32_t generation, uint16_t conn, uint8_t *set,
 }
 
 #ifdef HI3372_NATIVE_MEDIA
-/* A single late event 9 was seen on the retained, already cleared row.
- * Only the full DOWN -> enter -> return sequence can explain one conflict.
- * Never manufacture credit or let this exception satisfy normal STOP. */
+/* Late events remain conflicts in the live ledger. Only an independently
+ * verified DOWN -> (enter -> return)* chain can permit fault removal. */
 static bool lost_credit_settled_locked(uint32_t accepted,uint32_t initial)
 {
     const typeof(media_completions) *r=&media_completions;
@@ -2356,21 +2402,22 @@ static bool lost_credit_settled_locked(uint32_t accepted,uint32_t initial)
     const uint8_t *g=gle_dm_iso_get_group_info(r->set,GROUP_UNICAST);
     if(!group_matches(g,r->set,r->slot) || read16(g+4)!=r->group_handle || g[6] ||
        g[17] || read16(g+18)!=r->member_handle || read16(g+20)!=UINT16_MAX)return false;
-    const unsigned required=TAIL_OWNER|TAIL_DOWN|TAIL_ROW|TAIL_CLEARED;
-    const uint32_t optional=TAIL_AUTH|TAIL_CANCELLED;
-    if((d->flags&~optional)!=required)return false;
+    if(!cleared_credit_point(d))return false;
     if(!r->conflict)
         return r->paired==n && r->applied==accepted && !r->last.after_pending &&
                r->last.flags==(CREDIT_BEFORE|CREDIT_AFTER|CREDIT_BALANCED) &&
                d->order==2*n+1 && d->returns==n && !d->pending && d->credit==initial;
-    return r->conflict==1 && r->paired==n-1 && !r->last.flags && k<=accepted &&
-           r->applied==accepted-k && d->order==2*n-1 && b->order==2*n && a->order==2*n+1 &&
-           d->member_events==n-1 && d->returns==n-1 && d->raw_total==accepted-k &&
+    if(lost_tail.first_bad || lost_tail.checked!=r->conflict || r->conflict>n ||
+       lost_tail.returned>accepted || lost_tail.returned>initial)return false;
+    uint32_t prefix=n-r->conflict,late=lost_tail.returned;
+    return r->paired==prefix && !r->last.flags && k<=late &&
+           r->applied==accepted-late && d->order==2*prefix+1 && b->order==2*n && a->order==2*n+1 &&
+           d->member_events==prefix && d->returns==prefix && d->raw_total==accepted-late &&
            b->member_events==n && b->returns==n-1 && b->raw_total==accepted &&
            a->member_events==n && a->returns==n && a->raw_total==accepted &&
-           (b->flags&~optional)==required && (a->flags&~optional)==required &&
-           d->pending==k && b->pending==k && !a->pending &&
-           d->credit==initial-k && b->credit==initial-k && a->credit==initial;
+           cleared_credit_point(b) && cleared_credit_point(a) &&
+           d->pending==late && b->pending==k && !a->pending &&
+           d->credit==initial-late && b->credit==initial-k && a->credit==initial;
 }
 
 /* This attempt belongs only to the original AS task, after both callbacks

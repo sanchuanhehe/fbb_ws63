@@ -474,13 +474,14 @@ static bool cancel_during_handoff;
 static bool fault_closed,fault_quiet;
 static unsigned loss_removes;
 static const char *loss_mode;
+static const char *series_case;
 bool hi3372_configure_fault_closed_locked(uint32_t gen,uint16_t conn)
 { return fault_closed && gen==7 && conn==1; }
 bool hi3372_local_fault_quiet_locked(uint32_t gen,uint16_t conn,uint16_t member,
     uint32_t *accepted,uint32_t *initial_credit)
 {
     if(!fault_quiet || gen!=7 || conn!=1 || member!=0x105)return false;
-    *accepted=3;
+    *accepted=series_case?13:3;
     *initial_credit=16;
     return true;
 }
@@ -494,7 +495,7 @@ int osal_in_interrupt(void) { return media_irq; }
 enum completion_case { NO_COMPLETIONS, VALID_COMPLETIONS, INVALID_COMPLETIONS };
 static enum completion_case completion_case;
 enum completion_action { NO_EVENT, NO_CHANGE, APPLY_COUNT, CREDIT_ONLY, LOSE_ROW, REPLACE_GENERATION,
-                         DOWN_THEN_APPLY };
+                         DOWN_THEN_APPLY, REENTER_COUNT };
 static enum completion_action completion_action;
 enum tail_case { NO_TAIL, NORMAL_TAIL, DOWN_BEFORE_TAIL, DOWN_INSIDE_TAIL, PARENT_LOST_TAIL,
                  REUSED_TAIL, REBOUND_TAIL, REPUBLISHED_TAIL, MISSING_TAIL, IRQ_TAIL, DUPLICATE_TAIL,
@@ -519,12 +520,17 @@ static bool drained(uint16_t handle,uint32_t accepted,uint32_t initial)
     return ok;
 }
 
+static void completed_event(uint16_t,uint8_t,unsigned,enum completion_action);
 static void fixture_completed(native_event_message *message)
 {
     uint8_t count=message->end-message->begin==7?message->begin[6]:0;
     /* The original receiver frees both objects before dispatch. */
     free((void *)message->begin);
     free(message);
+    if(completion_action==REENTER_COUNT) {
+        completed_event(0x105,1,7,APPLY_COUNT);
+        completion_action=APPLY_COUNT;
+    }
     if(completion_action==DOWN_THEN_APPLY)clear_then_down();
     if(completion_action==APPLY_COUNT || completion_action==DOWN_THEN_APPLY) {
         if(count>node[6])count=node[6];
@@ -552,7 +558,59 @@ static void completed_event(uint16_t handle,uint8_t count,unsigned bytes,enum co
     unsigned before=ingress_calls;
     completion_action=action;
     __wrap_hci_tl_gle_recv_event_proc(1,2,event);
-    assert(ingress_calls==before+1 && completion_action==NO_EVENT);
+    assert(ingress_calls==before+(action==REENTER_COUNT?2u:1u) && completion_action==NO_EVENT);
+}
+
+/* SED_STAMP-shaped fixture. Only one group retirement attempt per case.
+ * The intermediate snapshots are synthetic, not reconstructed hardware data. */
+static void exercise_late_series(uint16_t handle)
+{
+    bool batched=!strcmp(series_case,"batched");
+    bool ok=!strcmp(series_case,"ok") || batched;
+    bool gap=!strcmp(series_case,"gap"), row=!strcmp(series_case,"row");
+    bool nested=!strcmp(series_case,"nested"), missing=!strcmp(series_case,"missing");
+    bool over=!strcmp(series_case,"over"), delta=!strcmp(series_case,"delta");
+    assert(ok || gap || row || nested || missing || over || delta);
+    authorized=true;
+    node[6]=13;icb_credit=3;
+    completed_event(handle,2,7,APPLY_COUNT);
+    clear_then_down();
+    assert(credit_tail.down.order==3 && credit_tail.down.pending==11 && credit_tail.down.credit==5);
+    authorized=false;
+    if(batched) {
+        completed_event(handle,3,7,APPLY_COUNT);
+        completed_event(handle,8,7,APPLY_COUNT);
+    } else for(unsigned i=0;i<11;++i) {
+        if(i==4 && missing)continue;
+        if(i==4 && gap)--icb_credit;
+        if(i==4 && row)node[18]^=1;
+        enum completion_action action=APPLY_COUNT;
+        if(i==4 && nested)action=REENTER_COUNT;
+        if(i==4 && delta)action=NO_CHANGE;
+        completed_event(handle,i==10 && over?2:1,7,action);
+        if(i==4 && gap)++icb_credit;
+        if(i==4 && row)node[18]^=1;
+        if(i==4 && delta) { --node[6];++icb_credit; }
+        if(i==4 && nested)++i;
+    }
+    assert(!drained(handle,13,16) && !paths.retired && !loss_removes);
+    unsigned late_events=batched?2u:(missing?10u:11u);
+    assert(media_completions.paired==1 && media_completions.applied==2 &&
+           media_completions.conflict==late_events);
+    if(!missing && !over) {
+        assert(!node[6] && icb_credit==16 && media_completions.raw_total==13 &&
+               media_completions.member_events==1+late_events && media_completions.returns==1+late_events);
+        if(!ok)assert(lost_tail.first_bad==6 && lost_tail.checked==4);
+    }
+    if(ok)assert(!lost_tail.first_bad && lost_tail.checked==late_events && lost_tail.returned==11 &&
+                 credit_tail.before.order==2+2*late_events && credit_tail.after.order==3+2*late_events);
+    assert(hi3372_peer_media_cancel_lost_locked(7,1,true));
+    fault_closed=fault_quiet=true;
+    assert(!hi3372_peer_iso_group_retire(7,1));
+    assert(loss_removes==(unsigned)ok && live!=ok && !host_retires &&
+           record.phase==(ok?GROUP_REMOVED_AFTER_LOSS:GROUP_PROGRAMMED));
+    assert(!paths.retired && !member_receipt.host_clear && !paths.operations[2].submitted &&
+           !paths.operations[3].submitted && !hi3372_peer_iso_group_reserve(8,2));
 }
 
 static void exercise_credit_tail(uint16_t handle)
@@ -951,6 +1009,7 @@ static bool exercise_paths(void)
         assert(!hi3372_peer_media_live_locked(7,1,8,0,bound+1));
         if(handoff_case)exercise_handoff(bound);
         else if(path_mode==PATH_OK || path_mode==PATH_DROP_REMOVE)exercise_first_tx(bound);
+        if(series_case) { exercise_late_series(bound);return false; }
         if(tail_case) { exercise_credit_tail(bound);return false; }
         if(completion_case)exercise_completions(bound);
         if(path_mode==PATH_LOST_PARENT || path_mode==PATH_LOST_MEMBER) {
@@ -1059,7 +1118,7 @@ static void exercise_member(const audio_as_sle_qos *qos)
 #ifdef HI3372_NATIVE_HOST_SDU
     bool path_quiet=!linked || exercise_paths();
 #ifdef HI3372_NATIVE_MEDIA
-    if(tail_case)return;
+    if(tail_case || series_case)return;
 #endif
 #endif
     uint8_t info[]={1,0,0};
@@ -1419,6 +1478,13 @@ int main(int argc,char **argv)
         assert(hi3372_peer_iso_group_reserve(7,1));
         exercise_member(&qos);
         assert(fwrite(&handoff,sizeof(handoff),1,stdout)==1);
+        return 0;
+    }
+    if(!strncmp(argv[1],"loss-series-",12)) {
+        series_case=argv[1]+12;
+        loss_mode="series";
+        assert(hi3372_peer_iso_group_reserve(7,1));
+        exercise_member(&qos);
         return 0;
     }
     if(!strncmp(argv[1],"loss-",5)) {

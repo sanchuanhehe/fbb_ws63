@@ -60,6 +60,10 @@ for scenario in late drained timeout reject no-ingress duplicate wrong-set row-p
     "$out/first-tx" "loss-$scenario"
     echo "ICB loss-$scenario PASS"
 done
+for scenario in ok batched gap delta row missing nested over; do
+    "$out/first-tx" "loss-series-$scenario"
+    echo "ICB loss-series-$scenario PASS"
+done
 "$out/first-tx" path-down-before > "$out/media-down.bin"
 echo "path-media-down PASS"
 for scenario in lost-parent lost-member; do

@@ -1578,3 +1578,11 @@ AP1 整区回读和方格原 HANDOFF 部署。上次 phase 7 组必须已断链�
 `python3 -B "$p/map_replay.py" --explain-events --require-event-track --require-rx-stamps "$t"`
 与 `python3 -B "$p/media_evidence.py" "$t"`。输入为冻结部署、原始 UART 及原厂记录，
 输出 JSON 至 stdout。读图与媒体判据独立，命令均不接触设备。
+
+断链后分批归还额度的主机验证沿用 `check_host_paths.sh`。
+在仓库根目录执行 `bash tools/ws63_audio/hi3372_peer/check_host_paths.sh artifacts/ws63-audio/<未使用的目录名>`。
+需 Bash、Clang、Python 3、本机相邻 Hi3372 SDK 头文件和仓库内音频组件。
+输出为本地主机程序、模拟回执和 JSON。不会访问设备、复位、写入或签发组删除命令到实板。
+`loss-series-ok` 及 `loss-series-batched` 分别模拟连续 11 笔和 3+8 个的两笔归还。
+其余六例覆盖间隙、错误增减、成员行变化、缺笔、重入和超额。
+正常账本保留冲突。SDK 另行构建见 docs/ws63_audio/hi3372-interop.md。

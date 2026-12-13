@@ -4959,3 +4959,44 @@ python3 -B artifacts/ws63-audio/hi3372-child-map-309-20261213/verify-sealed.py
 原始差异及日志保留在同级 hi3372-child-map-309-20261213。verify-sealed.py
 沿用相对路径，仅核实封存后 checked_manifest 从 false 变为 true，
 其余内容和 11 项返回值复现，包括三项返回 1 的失败。
+
+### 方格断链后多笔归还的限定处理，2026-12-13，主机和 SDK
+
+SED_STAMP 的原始记录只保留 DOWN、末笔进入和返回，不足以还原 11 笔中间过程。
+保留阶段 7 与 11 次冲突。CHILD_MAP 的实际结果是单笔迟归，只使用历史固件。
+两轮都没有正常 STOP。以下新逻辑没有在板上执行。
+
+在 peer_iso_group.c 的原有 Event 9 入口及原 FSM 返回点，使用同一安装的
+原有短锁与成员行观测。新增 12 B 本地汇总 hi3372_media_loss_tail，记录核过的
+事件数、归还包数和第一个错误序号。单启动单安装，路径、连接代次、组、成员、
+句柄或行身份变化、重复 DOWN、重入、IRQ、饱和、计数不连续均不能提供通过证明。
+每次须从 DOWN 的 pending 和 credit 加减已核包数得到本笔前值，再由本笔包数
+推得后值。汇总保留首错。只有断链前原始完成全部有效、断链时在途数恰好由
+后续各笔归还、最后实际 pending 为 0 且额度回初始值，并且应用、控制与
+路径均满足原故障静止检查，才允许原 AS 任务执行一次原故障删组。
+未改写任何额度，不循环重试。断链后冲突继续留在原始账本，故障删组成功仍
+返回非正常结果，不变更 STOP、正常撤路、RELEASE 或同一启动内资源复用判据。
+
+证据在 `artifacts/ws63-audio/hi3372-lost-credit-series-20261213/`。
+基于 b241d26d0，见 input-files.sha256、source.patch、host.log、peer-suite.log、
+fixed-receipts.json、linked-extended.txt 及 sdk/manifest.json。复建时从仓库根目录
+指定新的输出目录。参考命令如下。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+d=$(mktemp -d artifacts/ws63-audio/loss-check-XXXXXXXX)
+UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=0 bash "$p/check_host_paths.sh" "$d/host"
+PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest discover -s "$p"
+python3 "$p/build.py" ../hi3372/headset "$d/sdk" --native-label-control \
+  --target-309-address 026300000309 --stock-acb-offset --stock-acb-offset-phase-control \
+  --stock-peer-schedule-control --stock-peer-gfsk-2m --host-sdu --peer-control --native-media -j8
+```
+
+Clang ASan/UBSan 78 项，工具 349 项通过，旧 HANDOFF 的 46 个二进制夹具逐字节相同。
+实测应用代码配模拟 Host 行与原厂事件。两种正例均在活跃期先还 2，再模拟
+DOWN 后 11×1 或 3+8。故意在中途破坏一次 credit 再还原总数也拒绝删组。
+SDK demo_bmic_rx 构建成功，ELF 73a26a6fb2674d3b3880ed8ce936b494c8e7085ee1315b66edc2b44d3926bc5d，
+签名 5c5607777d867db47ddd500b8da8ffda282c6ed3391d91fc66af4c55feb6c956。
+旧 160/172 B 结构长度不变，新 ELF 地址已变化。未登记成可烧录的历史镜像，
+下次确有独立判别条件时须绑定新 ELF 和实装回执并采集 12 B 汇总，
+不能用旧读址。这项工作不解释媒体零交付，也不能据单笔窗口验收多笔清退。
