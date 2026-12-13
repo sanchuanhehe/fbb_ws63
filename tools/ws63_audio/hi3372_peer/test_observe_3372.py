@@ -133,6 +133,33 @@ class MemberClockIsolation(unittest.TestCase):
 
 
 class TxRetireWindow(unittest.TestCase):
+    @unittest.skipUnless((o.ARTIFACTS/o.TX_RETIRE_TRIAL/'SHA256SUMS').is_file(), 'sealed T archive required')
+    def test_installed_g_is_same_but_last_fault_is_not_interchangeable(self):
+        root = o.ARTIFACTS/o.TX_RETIRE_TRIAL
+        proof = o.ARTIFACTS/o.MEMBER_CLOCK_TRIAL/'flash3372'
+        with patch.object(o,'run_debug',side_effect=AssertionError('offline only')):
+            with self.assertRaisesRegex(ValueError,'unconfirmed RX_BASE'):
+                o.check_rx_base_retirement(root/'observed-3372')
+            state = o.member_clock_exit_evidence(root)
+            self.assertEqual(state['failed_checks'],['local_stop_exit.authorized'])
+            self.assertEqual(state['connection']['sample_gap_us'],11292)
+            self.assertEqual(state['ws63']['fault_tx']['unconfirmed'],98)
+            self.assertFalse(any(state[k] for k in ('snapshot_verified','normal_release','same_boot_reuse')))
+            with patch.object(o,'TX_RETIRE_DEPLOYMENT',o.MEMBER_CLOCK_DEPLOYMENT), self.assertRaises(ValueError):
+                o.member_clock_exit_evidence(root)
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp).resolve()/'isolation'
+                with patch.object(o,'TX_RETIRE_ISOLATION',out), patch.object(
+                        o,'require_free_retired_probe',side_effect=RuntimeError('busy')) as owner:
+                    for trial, installation in ((root,root/'flash3372'), (proof.parent,proof)):
+                        with self.assertRaisesRegex(ValueError,'unused isolation'):
+                            o.capture_member_clock_isolation(trial,installation,out)
+                    owner.assert_not_called()
+                    with self.assertRaisesRegex(RuntimeError,'busy'):
+                        o.capture_member_clock_isolation(root,proof,out)
+                    owner.assert_called_once_with()
+                    self.assertFalse(out.exists())
+
     def test_t_only_window_retains_original_member_clock_layout_and_boot(self):
         plan = follower.tx_retire_plan()
         pair = o.FANGGE_VENDOR_TX_RETIRE_PAIR

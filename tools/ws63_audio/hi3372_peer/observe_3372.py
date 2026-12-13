@@ -672,24 +672,32 @@ def check_member_clock_predecessor():
 
 MEMBER_CLOCK_ISOLATION = ARTIFACTS/'hi3372-member-clock-isolation-20261214'
 MEMBER_CLOCK_DEPLOYMENT = '146e55986988fa2d6c48648d2dc6594093237a46'
+TX_RETIRE_ISOLATION = ARTIFACTS/'hi3372-tx-retire-isolation-20261214'
+TX_RETIRE_DEPLOYMENT = 'd4d75fc9093bb783ae856b5e978597883b810164'
 
 
 def member_clock_exit_evidence(trial):
     """Replay the sealed fault exit only. Never invoke this from the media review itself."""
-    from media_evidence import MEMBER_CLOCK_SEAL, review
+    from media_evidence import MEMBER_CLOCK_SEAL, TX_RETIRE_SEAL, review
     from observe_309 import _check_fault_exit
 
     trial = Path(trial).absolute()
-    if (trial != ARTIFACTS/MEMBER_CLOCK_TRIAL or trial.resolve() != trial or
-            hashlib.sha256((trial/'SHA256SUMS').read_bytes()).hexdigest() != MEMBER_CLOCK_SEAL or
-            any((trial/name).read_text().strip() != MEMBER_CLOCK_DEPLOYMENT
-                for name in ('deploy-commit.txt', 'observer-commit.txt'))):
+    if trial == ARTIFACTS/TX_RETIRE_TRIAL:
+        seal, deployment, image = TX_RETIRE_SEAL, TX_RETIRE_DEPLOYMENT, TX_RETIRE_READBACK
+        receipts, sent = ('plan-commit.txt',), 98
+    elif trial == ARTIFACTS/MEMBER_CLOCK_TRIAL:
+        seal, deployment, image = MEMBER_CLOCK_SEAL, MEMBER_CLOCK_DEPLOYMENT, IV_LAST_READBACK
+        receipts, sent = ('deploy-commit.txt', 'observer-commit.txt'), 99
+    else:
+        raise ValueError('expected the sealed MEMBER_CLOCK deployment')
+    if (trial.resolve() != trial or hashlib.sha256((trial/'SHA256SUMS').read_bytes()).hexdigest() != seal
+            or any((trial/name).read_text().strip() != deployment for name in receipts)):
         raise ValueError('expected the sealed MEMBER_CLOCK deployment')
     # review checks all sealed files, both boots, current AP1, the T UART,
     # the original G installation, its 42 records and the two image witnesses.
     report = review(trial)
     t = trial/'observe'
-    _check_fault_exit(t, (t/'result.json').read_bytes(), IV_LAST_READBACK)
+    _check_fault_exit(t, (t/'result.json').read_bytes(), image)
     d = trial/'observed-3372'
     def read(name):
         return (d/(name+'.bin')).read_bytes()
@@ -703,7 +711,7 @@ def member_clock_exit_evidence(trial):
     local, peer = (trace['samples'][key] for key in ('local_stop_exit','peer_stop_exit'))
     # The original rule requires unauthorized at LOCAL exit. Keep that FAIL.
     # The separate observation after channel_method(STOP) cannot certify a reply.
-    if not (report['window'] == trial.name and report['manifest'] == MEMBER_CLOCK_SEAL
+    if not (report['window'] == trial.name and report['manifest'] == seal
             and trace['complete'] and trace['identity'] == dict(generation=1,conn=1,member=0xa2,set=8,slot=0)
             and local and peer and local['observed_us'] < peer['observed_us']
             and local['authorized'] == 1 and peer['authorized'] == 0
@@ -748,14 +756,14 @@ def member_clock_exit_evidence(trial):
     retired, ledger = report['ws63_retained']['SERVICE_CHANNEL_FAULT_RETIRED'], report['ws63']['TX_LEDGER']
     if not (len(retired) == len(ledger) == 1 and retired[0]['generation'] == retired[0]['native_retired'] == '1'
             and retired[0]['parent_alive'] == '0' and ledger[0]['generation'] == ledger[0]['valid'] == 1
-            and all(ledger[0][k] == 99 for k in ('submitted','programmed','returned','collected'))
+            and all(ledger[0][k] == sent for k in ('submitted','programmed','returned','collected'))
             and ledger[0]['free'] == 2 and not any(ledger[0][k] for k in ('queued','inflight','done','irq'))
             and final['accounted'] and final['native_retired'] and final['public_balanced'] and final['same_source']
-            and final['record']['submitted'] == final['record']['unconfirmed'] == 99
+            and final['record']['submitted'] == final['record']['unconfirmed'] == sent
             and pools == dict(parent=1,tx_used=0,rx_used=0,credits=2,native_rx=0,
                               txpd=0,buffers=0,queued=0,inflight=0,completed=0,irq=0)):
         raise ValueError('unverified MEMBER_CLOCK follower retirement')
-    return dict(window=trial.name, manifest=MEMBER_CLOCK_SEAL, deployment=MEMBER_CLOCK_DEPLOYMENT,
+    return dict(window=trial.name, manifest=seal, deployment=deployment,
                 rx_base_retirement=False, failed_checks=['local_stop_exit.authorized'],
                 normal_release=False, same_boot_reuse=False, snapshot_verified=False,
                 connection=dict(generation=cm['generation'], conn=cm['conn_id'], disconnected=True,
@@ -775,9 +783,10 @@ def member_clock_exit_evidence(trial):
 def check_member_clock_isolation(folder):
     """Read a separate pre-boot snapshot. No device access, boot or permission to reuse a live binding."""
     folder = Path(folder).absolute()
-    if folder != MEMBER_CLOCK_ISOLATION or folder.resolve() != folder or not folder.is_dir():
+    archives = {MEMBER_CLOCK_ISOLATION: MEMBER_CLOCK_TRIAL, TX_RETIRE_ISOLATION: TX_RETIRE_TRIAL}
+    if folder not in archives or folder.resolve() != folder or not folder.is_dir():
         raise ValueError('expected the separate MEMBER_CLOCK pre-boot folder')
-    trial = ARTIFACTS/MEMBER_CLOCK_TRIAL
+    trial = ARTIFACTS/archives[folder]
     records = [folder/(name+'.bin') for name,_ in records_for(MEMBER_CLOCK_LAYOUT)]
     witnesses = [folder/f'{core}-{stage}-code-info.bin' for core in ('acpu','bt') for stage in ('expected','live')]
     log = folder/'records.log'
@@ -806,7 +815,7 @@ def check_member_clock_isolation(folder):
         raise ValueError('unverified MEMBER_CLOCK pre-boot probe, running state or images')
     result = member_clock_exit_evidence(trial)
     sealed = json.loads((trial/'observed-3372/result.json').read_bytes())
-    _handoff_witnesses(folder, trial/'flash3372', sealed, MEMBER_CLOCK_LAYOUT, 42)
+    _handoff_witnesses(folder, ARTIFACTS/MEMBER_CLOCK_TRIAL/'flash3372', sealed, MEMBER_CLOCK_LAYOUT, 42)
     return dict(result, snapshot_verified=True, snapshot_objects=len(records),
                 snapshot_log_sha256=hashlib.sha256(raw_log).hexdigest())
 
@@ -2334,8 +2343,10 @@ def require_free_retired_probe():
 def capture_member_clock_isolation(trial, proof, out):
     """One retired-state read only. The failure cannot be reused as a normal STOP."""
     from observe_309 import receipt
-    if (trial != ARTIFACTS/MEMBER_CLOCK_TRIAL or proof != trial/'flash3372' or
-            out != MEMBER_CLOCK_ISOLATION or out.resolve() != out or out.exists() or out.is_symlink()):
+    exits = {ARTIFACTS/MEMBER_CLOCK_TRIAL: MEMBER_CLOCK_ISOLATION,
+             ARTIFACTS/TX_RETIRE_TRIAL: TX_RETIRE_ISOLATION}
+    if (trial not in exits or proof != ARTIFACTS/MEMBER_CLOCK_TRIAL/'flash3372' or
+            out != exits[trial] or out.resolve() != out or out.exists() or out.is_symlink()):
         raise ValueError('expected the original MEMBER_CLOCK and unused isolation folder')
     member_clock_exit_evidence(trial)
     if service_install(proof, ARTIFACTS/'hi3372-member-clock-20261214/checked/application.elf') != MEMBER_CLOCK_RELEASE:
