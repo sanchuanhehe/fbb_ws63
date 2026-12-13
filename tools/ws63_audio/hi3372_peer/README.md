@@ -1563,3 +1563,9 @@ python3 -B "$p/media_evidence.py" "$t"
 沿用上文的 PYTHONPATH，需本机固定 bmic 镜像、部署回执与完整实板目录。
 仅读文件。退出 0 仅说明无时间戳的首个 Host 帧、队列重排、构造及成员身份自洽。
 输出保留 legacy 和独立检查，不能用作媒体、RF、正常退出或清退通过标志。
+
+子图候选按 RX_STAMP 的 `--query-media` 构建选项另加 `--vendor-child-map`。
+输入仍为受保护的方格 G 和 309 T。仅构建，无复位或写入。
+`map_replay.py` 从窗口 plan.json 读 vendor_child_map_version=1，再核对
+同代次的 VENDOR_CHILD_MAP、真实 B2、父过渡及子链路读回。无声明的旧窗口
+保留旧判据。离线运行 `python3 -B -m unittest test_channel_map_evidence test_map_replay test_device_server_evidence`。

@@ -1335,6 +1335,17 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
                     start_fault_record(b,info,WS63_START_FIRST_MAP,r,first->local_begin.coarse);
                 }
             }
+            /* Project only after checking the unmodified parent timeline.
+             * map stays intact for both first and transition witnesses. */
+            const uint8_t *child_map=map.sed_map;
+#ifdef WS63_AUDIO_VENDOR_CHILD_MAP
+            uint8_t centres[10];
+            if(r==AUDIO_OK && ws63_iob_uses_child_centres(&b->config)) {
+                r=ws63_iob_child_map(&b->config,map.sed_map,centres);
+                if(r!=AUDIO_OK)start_fault_record(b,info,WS63_START_MAP_INSTALL,r,0);
+                else child_map=centres;
+            }
+#endif
             volatile uint16_t *s=sed(b->handle);
             if(r==AUDIO_OK && (!s || !b->lm || lm_comm_get_desc_env(b->handle)!=b->lm)) {
                 r=AUDIO_E_STATE;start_fault_record(b,info,WS63_START_OWNER,r,0);
@@ -1388,11 +1399,11 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
             if(r==AUDIO_OK) {
                 b->last_local=get32(info);b->last_event=counter;b->have_schedule=1;
                 b->last_fine=(uint16_t)(get16(info+10)%125u);b->last_remote_fine=map.remote_begin.fine_us;
-                if(memcmp(map.sed_map,b->config.sed_map,10)) ++b->map_status.switches;
-                memcpy(b->config.sed_map,map.sed_map,10);
-                memcpy(b->lm+76,map.sed_map,10); /* native lm_gle_iob_sed_init input */
-                write_map(s,map.sed_map);
-                if(!map_matches(s,map.sed_map) || memcmp(b->lm+76,map.sed_map,10)) {
+                if(memcmp(child_map,b->config.sed_map,10)) ++b->map_status.switches;
+                memcpy(b->config.sed_map,child_map,10);
+                memcpy(b->lm+76,child_map,10); /* native lm_gle_iob_sed_init input */
+                write_map(s,child_map);
+                if(!map_matches(s,child_map) || memcmp(b->lm+76,child_map,10)) {
                     r=AUDIO_E_DATA;start_fault_record(b,info,WS63_START_MAP_INSTALL,r,0);
                 }
             }
@@ -1417,7 +1428,7 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
                      * selection/install/fence path above is unchanged. */
                 }
                 int changed=b->map_status.events && (b->map_status.revision!=map.revision ||
-                    b->map_status.instant!=map.instant || memcmp(b->map_status.sed_map,map.sed_map,10));
+                    b->map_status.instant!=map.instant || memcmp(b->map_status.sed_map,child_map,10));
                 if(changed) {
                     if(trace->changes==UINT32_MAX)trace->saturated=1;else ++trace->changes;
                     if(trace->used<WS63_IOB_MAP_CHANGE_CAPACITY) {
@@ -1435,7 +1446,7 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
                 }
                 ++b->map_status.events;b->map_status.revision=map.revision;b->map_status.instant=map.instant;
                 b->map_status.reference_sequence=map.reference_sequence;b->map_status.reference_age_us=map.reference_age_us;
-                b->map_status.remote_begin=map.remote_begin.coarse;memcpy(b->map_status.sed_map,map.sed_map,10);
+                b->map_status.remote_begin=map.remote_begin.coarse;memcpy(b->map_status.sed_map,child_map,10);
                 /* Fixed startup observations, copied to task context later.
                  * Native start copies env164 to SED76 then increments it. */
                 sample_owner=b;sample_generation=b->config.generation;sample_installation=trace->installation;
@@ -1447,7 +1458,7 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
                     .revision=map.revision,.instant=map.instant,.reference_sequence=map.reference_sequence,
                     .reference_age_us=map.reference_age_us,.span_us=(uint32_t)b->config.reservation_ticks*125u+250u,
                     .map_before_native=1,.native_result=-1};
-                memcpy(o->sed_map,map.sed_map,10);
+                memcpy(o->sed_map,child_map,10);
                 if(b->map_status.startup_count<8) {
                     sample_index=b->map_status.startup_count++;
                     b->map_status.startup[sample_index]=*o;

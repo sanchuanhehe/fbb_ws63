@@ -104,14 +104,15 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
         .event_ticks=p.plan.event_ticks,.first_offset_ticks=(uint16_t)v->first_max_time,
         .reservation_ticks=budget.reservation_ticks,.event_count=p.plan.events,.role=r->role,.map_valid=1,
         .follow_parent=1,.parent_acb=parent->acb,.phy_profile=phy};
-    memcpy(p.config.sed_map,parent->sed_map,10);
+    result=ws63_iob_child_map(&p.config,parent->sed_map,p.config.sed_map);
+    if(result!=AUDIO_OK)return result;
     uint8_t *legacy=(uint8_t *)p.legacy;
     /* This legacy field is a radio start. Nonzero standard synchronization
      * delays require a real SDU timing implementation, never shifting radio
      * start to impersonate delivery. +4 remains zero; T fine mapping is kept. */
     put32(legacy,v->instant);
     put16(legacy+9,p.config.group_ticks);put32(legacy+38,p.config.shared_crc24);
-    put16(legacy+48,parent->timeout_native);memcpy(legacy+50,parent->sed_map,10);
+    put16(legacy+48,parent->timeout_native);memcpy(legacy+50,p.config.sed_map,10);
     legacy[60]=r->role;legacy[61]=parent->address_type;memcpy(legacy+62,parent->peer,6);
     put32(legacy+68,(p.plan.anchor.coarse-advance)&AUDIO_RADIO_MASK);
     put16(legacy+72,p.plan.anchor.fine_us);
@@ -230,6 +231,7 @@ audio_result ws63_native_iob_start_into(const audio_iob_wire *wire,
     r=reference_check(&s,&checked);
     if(r==AUDIO_OK) {
         r=first_map_capture(&s,&first);
+        if(r==AUDIO_OK)r=ws63_iob_child_map(&plan->config,first.sed_map,plan->config.sed_map);
         if(r!=AUDIO_OK){checked.reason=WS63_REFERENCE_FIRST_MAP;checked.result=r;}
     }
     osal_irq_restore(key);
@@ -238,8 +240,7 @@ audio_result ws63_native_iob_start_into(const audio_iob_wire *wire,
         out->precheck=checked;return r;
     }
     plan->config.first_map=first;
-    memcpy(plan->config.sed_map,first.sed_map,10);
-    memcpy((uint8_t *)plan->legacy+50,first.sed_map,10);
+    memcpy((uint8_t *)plan->legacy+50,plan->config.sed_map,10);
     /* A fresh parent snapshot was already available here before construction.
      * Reproject it BEFORE consuming any child key/IV identity. If the mapping
      * moved, let the existing owner retry with a fresh full plan, SAME wire

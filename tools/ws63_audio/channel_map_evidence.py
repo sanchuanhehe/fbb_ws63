@@ -181,24 +181,77 @@ def initial_map_prepare(data,expected,identity,parent_entries):
     return bool(ok),rows
 
 
-def first_parent_evidence(expected,rows,shape_ok,identity,parent,history,first,events):
+def _event_sed(protocol,projected):
+    """The authenticated parent is never filtered. Only its child uses 2 MHz centres."""
+    from analyze_control import native_sed_map
+    wire=bytes.fromhex(protocol)
+    if projected:
+        # RF indices, before compression to the 76 physical SED bits. The
+        # pinned 309 chnl_calc_gle_2m_phy_chnl_map_from_1m operates in this domain.
+        if wire[0]&1 or wire[2]&0x40 or wire[9]&0xc0:return None
+        wire=bytes(x&m for x,m in zip(wire,bytes.fromhex('54551555555555555515')))
+        if int.from_bytes(wire,'little').bit_count()<2:return None
+    return native_sed_map(wire).hex()
+
+
+def _vendor_child_policy(data,expected,h,p,lease):
+    """None keeps the legacy contract. Neither matching bytes nor UART alone opt in."""
+    version=expected.get('vendor_child_map_version',0)
+    marker=b'[AUDIOCTRL] VENDOR_CHILD_MAP'
+    if type(version) is int and version==0 and marker not in data:return None
+    if (type(version) is not int or version!=1 or data.count(marker)!=1 or
+        type(expected.get('service_channel_map_binding_version')) is not int or
+        expected['service_channel_map_binding_version']!=1 or not lease or h['role']!=1 or
+        any(r['version']!=1 or any(r[k]!=h[k] for k in IDENTITY) for r in (h,p,lease))):
+        return False
+    ident=' '.join(f'{k}={h[k]}' for k in IDENTITY)
+    policy=marker+f' version=1 {ident} policy=1 irq=0'.encode()
+    if not re.search(rb'^'+re.escape(policy)+rb'\r?\n',data,re.M):return False
+    # Require the protected long B2, including group/label, member, instant
+    # and parent map. Its packet carries no bandwidth: check the radio report
+    # and both PHY fields of the plan independently.
+    wire=bytes.fromhex(p['wire'])
+    owner=f"generation={h['parent']} acb={lease['acb']}".encode()
+    b2=re.findall(rb'^\[AUDIOCTRL\] QUERY_VENDOR_OPEN_RX version=2 index=\d+ '+owner+
+        rb' role=1 peer_type=\d+ peer=[0-9a-f]{12} reference=[1-9]\d* protection=3840 '
+        rb'opcode=00b2 related=00b2 length=36 pdu=([0-9a-f]{72}) irq=0\r?\n',data,re.M)
+    if len(b2)!=1 or data.count(b' opcode=00b2 related=00b2 ')!=1:return False
+    packet=bytes.fromhex(b2[0].decode())
+    parent=packet[11:21].hex()
+    if (packet[:10]!=b'\xb2\x00\x21'+wire[:2]+b'\x00'+wire[2:6] or packet[10]&7 or
+        wire[28:30]!=b'\x00\xf5' or wire[22:25]!=wire[25:28] or not any(wire[22:25]) or
+        lease['map']!=_event_sed(parent,False) or p['map']!=_event_sed(parent,True)):
+        return False
+    pid=wire[22:25][::-1].hex().encode()
+    radio=rb'^\[AUDIOCTRL\] QUERY_VENDOR_RADIO version=3 '+owner+b' pid='+pid+(
+        rb' period_g=10000 period_t=10000 pdu_g=327 pdu_t=327 slot_g=13 slot_t=13 '
+        rb'frame=0 bw=1 pilot=3 stage=6 result=0 irq=0\r?\n')
+    maps,valid=_rows(data,'QUERY_VENDOR_RADIO_MAP',
+        'version generation acb local_begin phase_us ref reservation revision effective'.split(),
+        (('peer',20),('parent_sed',20)))
+    return bool(data.count(b'[AUDIOCTRL] QUERY_VENDOR_RADIO ')==1 and re.search(radio,data,re.M) and
+        valid and len(maps)==1 and maps[0]['version']==1 and maps[0]['generation']==h['parent'] and
+        all(maps[0][k]==lease[k] for k in ('acb','revision','effective')) and
+        maps[0]['peer']==parent and maps[0]['parent_sed']==lease['map'])
+
+
+def first_parent_evidence(expected,rows,shape_ok,identity,parent,history,first,events,*,projected=False):
     """Declared new evidence, never retroactive repair of a legacy FAIL.
 
     One actual first-event witness plus the unchanged four-entry working tail.
     The union must still cover EVERY revision1..latest without gaps. Six or
     more revisions cannot be certified by this bounded facility alone.
     """
-    version=expected.get('service_channel_first_parent_version',0)
+    version=expected.get('service_channel_first_parent_version',1 if projected else 0)
     valid=(type(version) is int and version in (0,1) and shape_ok)
     if version!=1:return bool(valid and not rows),history
-    from analyze_control import native_sed_map
     valid &= expected.get('service_channel_map_binding_version')==1 and len(rows)==1
     if not valid:return False,history
     pin=rows[0]
     valid &= (pin['version']==1 and all(pin[k]==identity[k] for k in IDENTITY) and
         pin['result']==pin['failed']==0 and pin['approved']==pin['settled']==1 and
         pin['revision']==first['revision'] and pin['effective']==first['effective'] and
-        native_sed_map(bytes.fromhex(pin['new'])).hex()==first['selected']==first['live'])
+        _event_sed(pin['new'],projected)==first['selected']==first['live'])
     valid &= (parent['result']==0 and 0<parent['count']==len(history)<=4 and
         parent['count']==min(parent['latest'],4) and parent['truncated']==int(parent['latest']>4) and
         [e['revision'] for e in history]==list(range(parent['latest']-parent['count']+1,parent['latest']+1)))
@@ -219,11 +272,11 @@ def first_parent_evidence(expected,rows,shape_ok,identity,parent,history,first,e
         all(a['new']==b['old'] and _delta(b['effective'],a['effective'])>0 for a,b in zip(union,union[1:])) and
         all(e['revision'] in merged and merged[e['revision']]['effective']==e['effective'] and
             merged[e['revision']]['approved']==merged[e['revision']]['settled']==1 and
-            native_sed_map(bytes.fromhex(merged[e['revision']]['new'])).hex()==e['selected']==e['live'] for e in events))
+            _event_sed(merged[e['revision']]['new'],projected)==e['selected']==e['live'] for e in events))
     return bool(valid),union
 
 
-def selected_parent_evidence(expected,rows,shape_ok,identity,parent,history,pinned,changes,events):
+def selected_parent_evidence(expected,rows,shape_ok,identity,parent,history,pinned,changes,events,*,projected=False):
     """Declared MEDIA1/BODY2 scopes, never a repair of legacy capture history.
 
     Retain actual selection witnesses plus first-event pin and working tail.
@@ -247,7 +300,6 @@ def selected_parent_evidence(expected,rows,shape_ok,identity,parent,history,pinn
         type(expected.get('service_channel_first_parent_version')) is not int or expected['service_channel_first_parent_version']!=1 or
         expected.get('service_channel_map_binding_version')!=1 or len(pinned)!=1 or not events or
         not 0<=len(rows)==len(changes)<=8):return False,history
-    from analyze_control import native_sed_map
     first=events[0];pin=pinned[0]
     if (pin['revision']!=first['revision'] or pin['effective']!=first['effective'] or
         [r['index'] for r in rows]!=list(range(len(rows))) or
@@ -277,7 +329,7 @@ def selected_parent_evidence(expected,rows,shape_ok,identity,parent,history,pinn
         start=_delta(event['remote'],proof['effective'])*125+event['remote_fine']
         next_proof=merged.get(proof['revision']+1)
         if (proof['effective']!=event['effective'] or proof['approved']!=1 or proof['settled']!=1 or start<0 or
-            native_sed_map(bytes.fromhex(proof['new'])).hex()!=event['selected'] or event['selected']!=event['live'] or
+            _event_sed(proof['new'],projected)!=event['selected'] or event['selected']!=event['live'] or
             next_proof and start+event['span']>_delta(next_proof['effective'],proof['effective'])*125):return False,union
     return True,union
 
@@ -580,8 +632,13 @@ def fault_board(data,expected):
         [e['revision'] for e in pr]==list(range(1,history['latest']+1)) and
         all(e['result']==e['failed']==0 and e['approved']==e['settled']==1 for e in pr) and
         all(a['new']==z['old'] and _delta(z['effective'],a['effective'])>0 for a,z in zip(pr,pr[1:])))
+    policy=_vendor_child_policy(data,expected,h,p,b)
+    if policy is not None:
+        checks['vendor_child_map']=policy and any(e['revision']==b['revision'] and
+            e['effective']==b['effective'] and _event_sed(e['new'],False)==b['map'] for e in pr)
     checks['original_binding_preserved']=(b['valid']==1 and 0<b['revision']<=b['head'] and
-        b['map']==p['map'] and b['span']==p['reservation']+250 and b['ref']>0 and 0<=b['age']<=100000)
+        checks.get('vendor_child_map',b['map']==p['map']) and
+        b['span']==p['reservation']+250 and b['ref']>0 and 0<=b['age']<=100000)
     result['fault_evidence_complete']=all(checks.values())
     safe=bool(result['fault_evidence_complete'] and f['stage']==11 and f['error']==-7 and f['valid']==1 and
         f['scheduled']==f['starts']==f['cancels']==f['counter_fault']==h['events']==h['startup']==0 and
@@ -629,6 +686,8 @@ def board(data,expected):
         if not plans and len(legacy)==1:result['plan']=dict(map=legacy[0][5].decode(),wire=legacy[0][4].decode(),role=int(legacy[0][1]),legacy_ready_snapshot=True)
         return result
     h,p,f,c=hs[0],plans[0],first[0],current[0];all_rows=startup+current+before+changes
+    policy=_vendor_child_policy(data,expected,h,p,result['binding'])
+    projected=policy is True
     if 'acquisition_normalization_version' in expected or b'ACQUISITION_NORMALIZED ' in data:
         result['acquisition_normalization']=acquisition_normalization(data,expected,h,startup)
         checks['acquisition_normalization_record']=result['acquisition_normalization']['record_valid']
@@ -685,16 +744,18 @@ def board(data,expected):
         all(r['revision'] in by_revision and by_revision[r['revision']]['effective']==r['effective'] and
             by_revision[r['revision']]['approved']==by_revision[r['revision']]['settled']==1 for r in all_rows))
     evidence_transitions=pr
-    if 'service_channel_first_parent_version' in expected or pinned or not pinvalid:
+    if projected or 'service_channel_first_parent_version' in expected or pinned or not pinvalid:
         result['legacy_parent_history_complete_at_retirement']=checks['parent_history_complete_at_retirement']
         result['first_parent_witnesses']=pinned
-        checks['first_parent_witness'],evidence_transitions=first_parent_evidence(expected,pinned,pinvalid,h,parent,pr,f,all_rows)
-        if type(expected.get('service_channel_first_parent_version')) is int and expected['service_channel_first_parent_version']==1:
+        checks['first_parent_witness'],evidence_transitions=first_parent_evidence(
+            expected,pinned,pinvalid,h,parent,pr,f,all_rows,projected=projected)
+        if projected or (type(expected.get('service_channel_first_parent_version')) is int and expected['service_channel_first_parent_version']==1):
             checks['parent_history_complete_at_retirement']=checks['first_parent_witness']
             result['parent_history_semantics']='declared first-event witness plus unchanged working tail; complete contiguous union required'
             result['parent_transitions']=evidence_transitions
     if 'service_channel_selected_parent_version' in expected or selected or not svalid:
-        ok,selected_union=selected_parent_evidence(expected,selected,svalid and pinvalid,h,parent,pr,pinned,changes,all_rows)
+        ok,selected_union=selected_parent_evidence(expected,selected,svalid and pinvalid,h,parent,pr,pinned,changes,all_rows,
+                                                  projected=projected)
         result['selected_parent_witnesses']=selected
         checks['selected_parent_witness']=ok
         if type(expected.get('service_channel_selected_parent_version')) is int and expected['service_channel_selected_parent_version'] in (1,2):
@@ -708,10 +769,18 @@ def board(data,expected):
         checks['first_map_binding'] &= (lease['version']==lease['valid']==1 and
             all(lease[k]==h[k] for k in IDENTITY) and lease['bound_parent']==h['parent'] and 0<=lease['acb']<256 and
             0<lease['revision']<=lease['head']<=parent['latest'] and lease['revision']==f['revision'] and
-            lease['effective']==f['effective'] and lease['map']==p['map']==f['selected']==f['live'] and
+            lease['effective']==f['effective'] and (projected or lease['map']==p['map']) and p['map']==f['selected']==f['live'] and
             lease['begin']==f['begin'] and lease['begin_fine']==f['begin_fine'] and lease['span']==f['span'] and
             0<=lease['remote']<=MASK and 0<=lease['remote_fine']<125 and lease['ref']>0 and 0<=lease['age']<=100000)
         lease['observed_projection_shift_us']=_delta(f['remote'],lease['remote'])*125+f['remote_fine']-lease['remote_fine']
+    if policy is not None:
+        # Keep the full parent in FIRST_MAP_BIND even when two different
+        # parent maps have the same child. A projected match alone is lossy.
+        checks['vendor_child_map']=bool(projected and checks['first_map_binding'] and
+            checks['first_parent_witness'] and len(pinned)==1 and
+            _event_sed(pinned[0]['new'],False)==bound[0]['map'] and
+            checks['same_installation'] and checks['native_readback'] and checks['plan_matches_original_ready'])
+        checks['first_map_binding'] &= checks['vendor_child_map']
     result['map_transition_overlap']=any(_inside(r,e['effective']) for r in all_rows for e in evidence_transitions)
     result['observation_complete']=all(checks.values()) and not result['map_transition_overlap']
     return result

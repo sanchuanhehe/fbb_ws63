@@ -2654,13 +2654,17 @@ target_include_directories(test_psk4m_profile_install PRIVATE include core platf
 target_compile_definitions(test_psk4m_profile_install PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
     WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PCM_PSK4M=1 WS63_AUDIO_PROFILE_INSTALL_TEST=1)
 target_link_libraries(test_psk4m_profile_install PRIVATE ws63_audio_core)
-add_executable(test_vendor_gfsk2m_install tests/test_native_config.c platform/ws63_native_iob_config.c
-    platform/ws63_native_iob_update.c platform/ws63_native_iob_start.c platform/ws63_native_clock.c core/audio_ws63_profile.c)
-target_include_directories(test_vendor_gfsk2m_install PRIVATE include core platform tests/native_stubs)
-target_compile_definitions(test_vendor_gfsk2m_install PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
-    WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_VENDOR_GFSK2M=1 WS63_AUDIO_PROFILE_INSTALL_TEST=1 WS63_AUDIO_VENDOR_CRC_TEST=1)
-target_link_libraries(test_vendor_gfsk2m_install PRIVATE ws63_audio_core)
-foreach(target IN ITEMS test_psk4m_profile test_psk4m_config test_psk4m_profile_install test_vendor_gfsk2m_install)
+foreach(target IN ITEMS test_vendor_gfsk2m_install test_vendor_gfsk2m_child_map)
+    add_executable(${target} tests/test_native_config.c platform/ws63_native_iob_config.c
+        platform/ws63_native_iob_update.c platform/ws63_native_iob_start.c platform/ws63_native_clock.c core/audio_ws63_profile.c)
+    target_include_directories(${target} PRIVATE include core platform tests/native_stubs)
+    target_compile_definitions(${target} PRIVATE WS63_AUDIO_NATIVE_TEST=1 WS63_AUDIO_LLCP=1
+        WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_VENDOR_GFSK2M=1 WS63_AUDIO_PROFILE_INSTALL_TEST=1 WS63_AUDIO_VENDOR_CRC_TEST=1)
+    target_link_libraries(${target} PRIVATE ws63_audio_core)
+endforeach()
+target_compile_definitions(test_vendor_gfsk2m_child_map PRIVATE WS63_AUDIO_VENDOR_CHILD_MAP=1)
+foreach(target IN ITEMS test_psk4m_profile test_psk4m_config test_psk4m_profile_install
+                        test_vendor_gfsk2m_install test_vendor_gfsk2m_child_map)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
     if(AUDIO_SANITIZERS)
         target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -2671,6 +2675,7 @@ add_test(NAME psk4m_explicit_profile_admission COMMAND test_psk4m_profile)
 add_test(NAME psk4m_native_crypto_installation COMMAND test_psk4m_config)
 add_test(NAME psk4m_profile_wire_native_installer COMMAND test_psk4m_profile_install)
 add_test(NAME vendor_gfsk2m_wire_native_installer COMMAND test_vendor_gfsk2m_install)
+add_test(NAME vendor_gfsk2m_child_map COMMAND test_vendor_gfsk2m_child_map)
 
 # Exact large-session observation ABI; generic config/crypto stubs remain
 # independent of the accepted PCM source and do not perform radio I/O.

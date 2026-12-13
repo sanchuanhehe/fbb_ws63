@@ -55,6 +55,41 @@ typedef struct {
     ws63_first_map first_map;
 } ws63_native_iob_config;
 
+/* Only the protected FangGe follower candidate uses the centre intersection.
+ * The input is the parent's physical SED (76 bits), never its 80-bit RF map.
+ * Keep this conversion out of the LLCP witness and first-map identity. */
+static inline int ws63_iob_uses_child_centres(const ws63_native_iob_config *c)
+{
+#if defined(WS63_AUDIO_VENDOR_CHILD_MAP) && defined(WS63_AUDIO_VENDOR_GFSK2M)
+    return c->role==1 && c->follow_parent && c->phy_profile==WS63_IOB_PHY_GFSK2M;
+#else
+    (void)c;
+    return 0;
+#endif
+}
+
+static inline audio_result ws63_iob_child_map(const ws63_native_iob_config *c,
+                                              const uint8_t parent[10],uint8_t child[10])
+{
+    if(!ws63_iob_uses_child_centres(c)) {
+        for(unsigned i=0;i<10;i++)child[i]=parent[i];
+        return AUDIO_OK;
+    }
+    /* RF 1..77 except 22, even RF centres only. Reject an unusable set
+     * before publishing any bytes. A transition never falls back to full. */
+    static const uint8_t centres[10]={0xaa,0xaa,0x4a,0x55,0x55,0x55,0x55,0x55,0x55,0x05};
+    if(parent[9]&0xf0u)return AUDIO_E_DATA;
+    unsigned count=0;
+    for(unsigned i=0;i<10 && count<2;i++) {
+        unsigned bits=parent[i]&centres[i];
+        if(bits) count+=(bits&(bits-1u))?2u:1u;
+    }
+    if(count<2)return AUDIO_E_DATA;
+    for(unsigned i=0;i<10;i++)child[i]=(uint8_t)(parent[i]&centres[i]);
+    return AUDIO_OK;
+}
+
+
 typedef struct {
     uint32_t generation, syncword,map_installation; /* local observation identity only */
     int native_status;

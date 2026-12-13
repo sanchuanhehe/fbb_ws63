@@ -74,13 +74,14 @@ class DeviceServerEvidence(unittest.TestCase):
         install = query + ['--query-vendor-install']
         control = install + ['--query-peer-control']
         media = control + ['--query-media']
+        child = media + ['--vendor-child-map']
         # Stop at the first output operation, before creating files or calling the SDK.
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
-            for args in (query, install, control, media):
+            for args in (query, install, control, media, child):
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
                         build_audio.main()
-            self.assertEqual(mkdir.call_count, 4)
+            self.assertEqual(mkdir.call_count, 5)
             mkdir.reset_mock()
             def reject(args):
                 with self.subTest(args=args), patch.object(sys,'argv',['build_audio.py','candidate']+args), \
@@ -93,7 +94,9 @@ class DeviceServerEvidence(unittest.TestCase):
             reject(['--query-media'])
             reject(install + ['--query-media'])
             reject(query + ['--query-peer-control','--query-media'])
-            for profile in (install, control, media):
+            reject(['--vendor-child-map'])
+            reject(control + ['--vendor-child-map'])
+            for profile in (install, control, media, child):
                 for option in ('--query-vendor-context', '--query-native-auth', '--pcm-secure', '--query-peer-source',
                                '--query-native-open', '--query-source-config', '--peer-discovery'):
                     reject([arg for arg in profile if arg != option])

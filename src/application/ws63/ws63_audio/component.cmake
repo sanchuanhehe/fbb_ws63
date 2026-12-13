@@ -723,6 +723,12 @@ if("$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_VENDOR_CHILD_MAP}" STREQUAL "1" AND
+   (NOT "$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1" OR
+    NOT "$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1" OR
+    NOT "$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1"))
+    message(FATAL_ERROR "Child centre map requires the protected FangGe media follower")
+endif()
 if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_QUERY_NATIVE_OPEN}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_SECURE}" STREQUAL "1")
@@ -735,6 +741,9 @@ if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
                 set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_INSTALL=1)
                 if("$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1")
                     set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_B2_WAKE=1)
+                    if("$ENV{WS63_AUDIO_VENDOR_CHILD_MAP}" STREQUAL "1")
+                        set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_CHILD_MAP=1)
+                    endif()
                 endif()
             endif()
         endif()

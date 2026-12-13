@@ -20,6 +20,7 @@ static ws63_iob_parent profile_parent;
 static unsigned profile_check, profile_validations, profile_bindings;
 static uint32_t profile_period; /* Independent test input, not default row. */
 static unsigned profile_offset,profile_radio;
+static const uint8_t *profile_first_map;
 audio_result ws63_native_llcp_parent_validate(const ws63_iob_parent *p,audio_radio_reference *r)
 { assert(profile_check && p==&profile_parent);++profile_validations;*r=p->reference;return AUDIO_OK; }
 uint32_t ws63_test_radio_clock_read(void) { assert(profile_check);return 100; }
@@ -124,10 +125,11 @@ int evt_sched_update_acl_param_with_instant(const uint32_t *p)
 static audio_result map_result;
 static ws63_event_map selected;
 static uint32_t expected_begin=999;static uint16_t expected_fine=20;
+static uint32_t expected_span=12750;
 audio_result ws63_native_llcp_event_map(uint16_t acb,uint32_t gen,audio_radio_instant begin,uint32_t span,ws63_event_map *out,
     ws63_event_map_reject *reject)
 {
-    assert(acb==0 && gen==9 && irq && begin.coarse==expected_begin && begin.fine_us==expected_fine && span==12750);
+    assert(acb==0 && gen==9 && irq && begin.coarse==expected_begin && begin.fine_us==expected_fine && span==expected_span);
     ++map_queries;
     if(map_result==AUDIO_OK)*out=selected;
     else if(reject)*reject=(ws63_event_map_reject){.stage=WS63_MAP_REJECT_REFERENCE,.checked_us=101000,
@@ -142,6 +144,9 @@ audio_result ws63_native_llcp_map_witness(uint16_t acb,uint32_t gen,const ws63_e
     ws63_native_map_snapshot *snapshot,audio_map_transition *transition)
 {
     assert(irq && acb==0 && gen==9 && map);++witness_calls;
+#ifdef WS63_AUDIO_PROFILE_INSTALL_TEST
+    if(profile_first_map)assert(!memcmp(map->sed_map,selected.sed_map,10)); /* parent timeline */
+#endif
     if(witness_result)return witness_result;
     *snapshot=(ws63_native_map_snapshot){.generation=gen,.revision=map->revision,.instant=map->instant,.approved=1,.effective=1};
     snapshot->old_map[0]=6;snapshot->new_map[0]=12;
@@ -160,7 +165,8 @@ audio_result ws63_native_llcp_first_map(uint16_t acb,uint32_t gen,audio_radio_in
 {
     assert(irq && acb==0 && gen==9 && profile_check);
     *out=(ws63_first_map){.generation=gen,.acb=acb,.valid=1,.head_revision=1,.revision=1,.instant=80,
-        .span_us=span,.local_begin=begin,.remote_begin=begin};memcpy(out->sed_map,profile_parent.sed_map,10);return AUDIO_OK;
+        .span_us=span,.local_begin=begin,.remote_begin=begin};
+    memcpy(out->sed_map,profile_first_map?profile_first_map:profile_parent.sed_map,10);return AUDIO_OK;
 }
 #endif
 void ws63_native_iob_fail(uint16_t id,uint32_t gen,audio_result reason)
@@ -1186,6 +1192,113 @@ static void counter_carry(void)
 }
 
 #ifdef WS63_AUDIO_PROFILE_INSTALL_TEST
+#ifdef WS63_AUDIO_VENDOR_CHILD_MAP
+/* Fixed SED_STAMP vector. The original parent excludes two centre channels
+ * whose neighbours remain usable. An adjacent-channel union would be wrong. */
+static const uint8_t stamp_parent[10]={0xff,0xff,0xff,0xef,0xff,0xff,0xff,0xef,0xff,0x0f};
+static const uint8_t stamp_child[10]={0xaa,0xaa,0x4a,0x45,0x55,0x55,0x55,0x45,0x55,0x05};
+static void check_child_sed(uint16_t handle,const uint8_t map[10])
+{
+    const uint16_t *s=sed(handle);
+    assert(s[14]==rd16(map) && s[15]==rd16(map+2) && s[16]==rd16(map+4) &&
+           s[69]==rd16(map+6) && s[70]==(0x8000u|rd16(map+8)));
+}
+static void child_map_boundaries(const ws63_native_iob_config *c)
+{
+    const uint8_t bad[][10]={{5},{3},{0x0a,0,0,0,0,0,0,0,0,0x10}};
+    const uint8_t two[10]={3,0,0,0,0,0,0,0,0,12};
+    const uint8_t projected[10]={2,0,0,0,0,0,0,0,0,4};
+    uint8_t out[10];
+    for(unsigned n=0;n<3;n++) {
+        memcpy(out,stamp_child,10);
+        assert(ws63_iob_child_map(c,bad[n],out)==AUDIO_E_DATA && !memcmp(out,stamp_child,10));
+    }
+    assert(ws63_iob_child_map(c,two,out)==AUDIO_OK && !memcmp(out,projected,10));
+    ws63_native_iob_config other=*c;
+    other.follow_parent=0;
+    assert(ws63_iob_child_map(&other,stamp_parent,out)==AUDIO_OK && !memcmp(out,stamp_parent,10));
+    other=*c;other.phy_profile=WS63_IOB_PHY_GFSK1M;
+    assert(ws63_iob_child_map(&other,stamp_parent,out)==AUDIO_OK && !memcmp(out,stamp_parent,10));
+}
+static void vendor_child_events(const audio_iob_wire *wire)
+{
+    const unsigned follower=profile_parent.reference.role;
+    const uint8_t *first=follower?stamp_child:stamp_parent;
+    ws63_native_iob_start_plan plan;
+    ws63_native_iob_build build;
+    ws63_iob_parent original=profile_parent;
+    requested.guard=guard;
+    if(follower) {
+        /* Nonempty parent, empty projection. Reject both at translation and
+         * if it first becomes visible at the pre-construction map fence. */
+        const uint8_t empty[10]={5};
+        unsigned before=starts;
+        ws63_iob_parent invalid=profile_parent;
+        memcpy(invalid.sed_map,empty,10);
+        memset(&plan,0xa5,sizeof(plan));
+        ws63_native_iob_start_plan saved=plan;
+        assert(ws63_native_iob_translate(wire,&invalid,local_us,&plan)==AUDIO_E_DATA);
+        assert(!memcmp(&plan,&saved,sizeof(plan)));
+        profile_first_map=empty;
+        assert(ws63_native_iob_start_into(wire,&profile_parent,0,&plan,&build)==AUDIO_E_DATA);
+        assert(!build.retained && !build.scheduler_called && !profile_bindings && starts==before);
+        profile_validations=0;
+    }
+    /* The first reservation has a newer parent map than translation. Keep
+     * the raw parent as the admission witness, and publish only the child. */
+    profile_first_map=stamp_parent;
+    assert(ws63_native_iob_start_into(wire,&profile_parent,0,&plan,&build)==AUDIO_OK);
+    assert(!memcmp(&original,&profile_parent,sizeof(original)) && build.installed && build.scheduler_called);
+    assert(!memcmp(plan.config.first_map.sed_map,stamp_parent,10));
+    assert(!memcmp(plan.config.sed_map,first,10) && !memcmp((uint8_t *)plan.legacy+50,first,10));
+    assert(!memcmp(copied+50,first,10));
+    uint16_t task=build.handle;
+    check_child_sed(task,first);
+    const ws63_first_map *bound=&plan.config.first_map;
+    expected_span=follower?4000u:3500u;
+    expected_fine=bound->local_begin.fine_us;
+    assert(bound->span_us==expected_span);
+    map_result=AUDIO_OK;event_starts=map_faults=first_checks=map_queries=witness_calls=0;
+    uint8_t info[12]={0},expected[10];
+    memcpy(expected,first,10);
+    for(unsigned n=0;n<(follower?4u:3u);n++) {
+        expected_begin=bound->local_begin.coarse+n*80u;
+        wr32(info,expected_begin+1);wr16(info+8,(uint16_t)n);wr16(info+10,expected_fine);
+        selected=(ws63_event_map){.revision=n+1,.instant=80u+n*80u,.reference_sequence=12+n,
+            .reference_age_us=100,.remote_begin=bound->remote_begin};
+        selected.remote_begin.coarse+=n*80u;
+        memcpy(selected.sed_map,stamp_parent,10);
+        if(n==1 || n==2) {
+            /* One centre disappears, then a non-centre only. */
+            selected.sed_map[0]=(uint8_t)(n==1?0xfdu:0xfcu);
+            expected[0]=follower?0xa8u:selected.sed_map[0];
+        } else if(n==3) {
+            memset(selected.sed_map,0,10);selected.sed_map[0]=5;
+        }
+        ws63_event_map parent=selected;
+        in_irq=1;int rc=evt_task_gle_iob_start_cbk(&task,info);in_irq=0;
+        ws63_iob_map_status status;
+        assert(!memcmp(&selected,&parent,sizeof(parent)) && first_checks==1 && map_queries==n+1);
+        assert(ws63_native_iob_map_status(task,9,&status)==AUDIO_OK);
+        if(n==3) {
+            assert(rc==-1 && map_faults==1 && status.fault==AUDIO_E_DATA && status.events==3 &&
+                   status.revision==3 && event_starts==3 && active[task]);
+        } else {
+            assert(!rc && !status.fault && !map_faults && status.events==n+1 && event_starts==n+1 &&
+                   status.revision==n+1 && status.switches==(follower && n==2?1u:n));
+            const ws63_iob_event_observation *row=&status.startup[n];
+            assert(row->map_before_native && row->map_after_native && row->lm_after_native &&
+                   !memcmp(row->sed_map,expected,10) && !memcmp(row->live_map,expected,10));
+        }
+        assert(!memcmp(status.sed_map,expected,10) && !memcmp(lm_env[task]+76,expected,10));
+        check_child_sed(task,expected);
+    }
+    assert(witness_calls==1 && !memcmp(plan.config.first_map.sed_map,stamp_parent,10));
+    stop(task);assert(ws63_native_iob_unbind(task)==AUDIO_OK);
+    profile_first_map=NULL;profile_validations=0;next_id=1;
+    expected_span=12750;expected_begin=999;expected_fine=20;
+}
+#endif
 static void profile_installation(void)
 {
 #ifdef WS63_AUDIO_PCM_PERIOD_SWITCH
@@ -1264,6 +1377,17 @@ static void profile_installation(void)
             assert(ws63_native_iob_translate(&received,&profile_parent,local_us,&plan)==AUDIO_OK);
             assert(plan.config.phy_profile==WS63_IOB_PHY_GFSK2M && plan.phase_us==5000 &&
                 plan.config.reservation_ticks==(role?30u:26u));
+#ifdef WS63_AUDIO_VENDOR_CHILD_MAP
+            const uint8_t centres[10]={0xaa,0xaa,0x4a,0x55,0x55,0x55,0x55,0x55,0x55,0x05};
+            const uint8_t *initial=role?centres:profile_parent.sed_map;
+            assert(!memcmp(plan.config.sed_map,initial,10) && !memcmp((uint8_t *)plan.legacy+50,initial,10));
+            if(!damage) {
+                if(role)child_map_boundaries(&plan.config);
+                vendor_child_events(&received);
+            }
+#else
+            assert(!memcmp(plan.config.sed_map,profile_parent.sed_map,10));
+#endif
             audio_iob_wire changed=received;
             changed.first_crc_type=changed.second_crc_type=1;
             assert(ws63_native_iob_translate(&changed,&profile_parent,local_us,&plan)==AUDIO_E_UNSUPPORTED);

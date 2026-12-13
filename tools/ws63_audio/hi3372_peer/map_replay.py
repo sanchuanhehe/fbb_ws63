@@ -418,10 +418,21 @@ def explain(predictions, legend):
                 t_2mhz_models=projected, predictions=predictions)
 
 
-def replay(raw, *, require_event_track=False, explain_events=False, rx_stamps=False, require_rx_stamps=False):
+def replay(raw, *, require_event_track=False, explain_events=False, rx_stamps=False,
+           require_rx_stamps=False, vendor_child_map_version=0):
     require(raw.count(b'[AUDIOCTRL] FIRST_PARENT_MAP ') == 1, 'first parent witness count')
-    m = board(raw, dict(service_channel_map_binding_version=1))
+    require(type(vendor_child_map_version) is int and vendor_child_map_version in (0, 1),
+            'unsupported T map policy')
+    expected = dict(service_channel_map_binding_version=1)
+    if vendor_child_map_version:
+        expected.update(vendor_child_map_version=1, service_channel_first_parent_version=1)
+    m = board(raw, expected)
+    if vendor_child_map_version:
+        require(m.get('checks', {}).get('vendor_child_map') is True, 'unbound T centre projection')
     edges = schedule(m)
+    if vendor_child_map_version:
+        require(all('and' in edge['t_consistent_with'] for edge in edges),
+                'unexpected T centre projection')
     h, plan = m['header'], m['plan']
     counter = native_counter_observation(raw)
     phase, errors = rx_phase_observation(raw), rx_error_observation(raw)
@@ -473,7 +484,11 @@ def window(directory, *, require_event_track=False, explain_events=False, rx_sta
                        if len(v := line.split(maxsplit=1)) == 2 and v[1] in (str(UART), './'+str(UART))]
             require(matches == [result['sha256']], 'missing, duplicated or mismatched UART SHA256SUMS')
         result['checked_manifest'] = manifest.is_file()
+        plan_path = directory / 'plan.json'
+        plan = json.loads(plan_path.read_bytes()) if plan_path.exists() else {}
+        require(isinstance(plan, dict), 'invalid trial plan')
         result.update(replay(raw, require_event_track=require_event_track, explain_events=explain_events,
+                             vendor_child_map_version=plan.get('vendor_child_map_version', 0),
                              rx_stamps=rx_stamps, require_rx_stamps=require_rx_stamps),
                       replayable=True)
     except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:

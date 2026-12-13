@@ -90,6 +90,33 @@ def with_stamps(raw, block):
 
 
 class MapReplay(unittest.TestCase):
+    def test_child_projection_requires_plan_and_uart(self):
+        from test_channel_map_evidence import vendor_evidence, POLICY, CENTRES, FULL
+        import tempfile
+        from pathlib import Path
+        import json
+        original = synthetic()
+        pcm = original[original.index(b'[AUDIOPCM]'):]
+        old, new = m.encode(0x123456, 0), m.encode(0x22b1c5, 0)
+        pcm = pcm.replace(f'sync0={old & 65535} sync1={old >> 16}'.encode(),
+                          f'sync0={new & 65535} sync1={new >> 16}'.encode())
+        raw = b'[AUDIOCTRL] BOOT\n' + vendor_evidence() + pcm
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory/m.UART).parent.mkdir()
+            (directory/m.UART).write_bytes(raw)
+            self.assertFalse(m.window(directory)['replayable'])
+            for version in (True, 2, None, '1', 1):
+                (directory/'plan.json').write_text(json.dumps(dict(vendor_child_map_version=version)))
+                result = m.window(directory)
+                if type(version) is not int or version != 1:
+                    self.assertFalse(result['replayable'])
+            self.assertTrue(result['replayable'], result)
+            self.assertEqual(result['timeline'][0]['t_consistent_with'], ['and'])
+            for bad in (raw.replace(POLICY,b''), raw.replace(CENTRES.encode(),FULL.encode()), original):
+                (directory/m.UART).write_bytes(bad)
+                self.assertFalse(m.window(directory)['replayable'])
+
     def test_opt_in_stamps_and_separate_sparse_phase(self):
         raw, block = stamp_fixture()
         old = m.replay(raw)

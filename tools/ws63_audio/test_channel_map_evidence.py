@@ -44,7 +44,90 @@ def rejected():
 
 BINDING=dict(service_channel_audit=True,service_channel_live_map_version=1,service_channel_map_binding_version=1)
 
+VENDOR=dict(BINDING,service_channel_first_parent_version=1,vendor_child_map_version=1)
+FULL='ffffffefffffffefff0f'
+CENTRES='aaaa4a45555555455505'
+PARENT='feffbfbfffffffbfff3f'
+POLICY=b'[AUDIOCTRL] VENDOR_CHILD_MAP version=1 parent=1 child=1 role=1 handle=3 installation=9 policy=1 irq=0\n'
+
+
+def vendor_evidence():
+    """Synthetic T transaction with the two distinct SED_STAMP map domains."""
+    wire='0800b4be000050001a007d007d000100000000000024c5b122c5b12200f5400114102700710247394a830611783b0000783b000001016807'
+    raw=evidence(2,CENTRES,CENTRES,revision=1).replace(WIRE.encode(),wire.encode())
+    raw=raw.replace(b'reservation=5750',b'reservation=3750').replace(b'span=6000',b'span=4000')
+    transition=parent_line(2,1,48000)
+    actual=transition.split(' old=')[0]+f' old={PARENT} new={PARENT} irq=0\n'
+    binding=(f'[AUDIOCTRL] FIRST_MAP_BIND version=1 parent=1 child=1 role=1 handle=3 installation=9 '
+             f'valid=1 bound_parent=1 acb=0 head=1 revision=1 effective=48000 begin=48820 begin_fine=20 '
+             f'remote=48820 remote_fine=20 span=4000 ref=2 age=100 map={FULL} irq=0\n')
+    raw=raw.replace(transition.encode(),POLICY+(binding+actual+actual.replace(
+        'PARENT_MAP_TRANSITION','FIRST_PARENT_MAP')).encode())
+    return raw+(
+        f'[AUDIOCTRL] QUERY_VENDOR_OPEN_RX version=2 index=1 generation=1 acb=0 role=1 peer_type=0 '
+        f'peer=026300000001 reference=16 protection=3840 opcode=00b2 related=00b2 length=36 '
+        f'pdu=b20021080000b4be000000{PARENT}000000000000000000000000000000 irq=0\n'
+        f'[AUDIOCTRL] QUERY_VENDOR_RADIO version=3 generation=1 acb=0 pid=22b1c5 period_g=10000 period_t=10000 '
+        f'pdu_g=327 pdu_t=327 slot_g=13 slot_t=13 frame=0 bw=1 pilot=3 stage=6 result=0 irq=0\n'
+        f'[AUDIOCTRL] QUERY_VENDOR_RADIO_MAP version=1 generation=1 acb=0 local_begin=48821 phase_us=5000 '
+        f'ref=2 reservation=30 revision=1 effective=48000 peer={PARENT} parent_sed={FULL} irq=0\n').encode()
+
+
 class Evidence(unittest.TestCase):
+    def test_vendor_filtered_child_requires_explicit_contract_and_actual_b2(self):
+        raw=vendor_evidence()
+        result=board(raw,VENDOR)
+        self.assertTrue(result['observation_complete'],result['checks'])
+        self.assertEqual(result['binding']['map'],FULL)
+        self.assertEqual(result['first']['live'],CENTRES)
+        self.assertNotIn('vendor_child_map',obs(evidence())['checks'])
+        for v in (0,True,2,'1',None):
+            self.assertFalse(board(raw,dict(VENDOR,vendor_child_map_version=v))['checks']['first_map_binding'])
+        self.assertFalse(board(raw,BINDING)['checks']['first_map_binding'])
+        for old,new in ((POLICY,b''),(POLICY,POLICY*2),(POLICY,POLICY.replace(b'child=1',b'child=2')),
+                (b'policy=1',b'policy=2'),(b'policy=1 irq=0',b'policy=1 irq=1'),
+                (b'role=1',b'role=0'),(b'protection=3840',b'protection=0'),
+                (b'QUERY_VENDOR_OPEN_RX',b'MISSING'),(b'b2002108',b'b2002107'),(b'b4be000000fe',b'b5be000000fe'),
+                (b'pid=22b1c5',b'pid=22b1c4'),(b'frame=0',b'frame=1'),(b'bw=1',b'bw=0'),
+                (b'00f54001',b'00f04001'),(b'FIRST_PARENT_MAP',b'ABSENT_PARENT'),
+                (CENTRES.encode(),FULL.encode()),(CENTRES.encode(),b'aaaa4a55555555555505'),
+                (FULL.encode(),CENTRES.encode()),(b'parent_sed=ff',b'parent_sed=fe')):
+            self.assertIn(old,raw)
+            self.assertFalse(board(raw.replace(old,new),VENDOR)['checks']['first_map_binding'],old)
+        # Discarded RF1 is still part of the parent identity.
+        changed=raw.replace(f'new={PARENT}'.encode(),b'new=fcffbfbfffffffbfff3f')
+        self.assertFalse(board(changed,VENDOR)['checks']['first_map_binding'])
+
+    def test_vendor_child_tracks_every_parent_even_if_only_removed_centres_change(self):
+        raw=vendor_evidence()
+        prior=raw.split(b'[AUDIOCTRL] STARTUP_EVENT_MAP ')[-1].split(b'\n',1)[0]
+        current=raw.split(b'[AUDIOCTRL] CURRENT_MAP ')[1].split(b'\n',1)[0]
+        for wire,child in (('fcffbfbfffffffbfff3f',CENTRES),('faffbfbfffffffbfff3f','a8aa4a45555555455505')):
+            proof=parent_line(2,2,49430).split(' old=')[0]+f' old={PARENT} new={wire} irq=0\n'
+            nextrow=current.replace(b'revision=1 effective=48000',b'revision=2 effective=49430').replace(
+                CENTRES.encode(),child.encode())
+            data=raw.replace(b'changes=0 kept=0',b'changes=1 kept=1').replace(b'latest=1 count=1',b'latest=2 count=2')
+            data=data.replace(b'switches=0',b'switches=1' if child!=CENTRES else b'switches=0')
+            tag=b'[AUDIOCTRL] FIRST_PARENT_MAP '
+            data=data.replace(current,nextrow).replace(tag,proof.encode()+tag)
+            data+=b'[AUDIOCTRL] BEFORE_TRANSITION_MAP '+prior.replace(b'sample=7',b'sample=0')+b'\n'
+            data+=b'[AUDIOCTRL] TRANSITION_MAP '+nextrow+b'\n'
+            report=board(data,VENDOR)
+            self.assertTrue(report['observation_complete'],report['checks'])
+            stale=data.replace(nextrow,nextrow.replace(child.encode(),FULL.encode()))
+            self.assertFalse(board(stale,VENDOR)['checks']['vendor_child_map'])
+
+    def test_vendor_minimum_centres_and_parent_bits(self):
+        # Do not accept one usable centre plus an unusable neighbour, even
+        # when every readback agrees with the too-small projected value.
+        raw=vendor_evidence()
+        for first,full,child,valid in (('14','0a','0a',True),('06','03','02',False),
+                                      ('15','0a','0a',False)):
+            data=raw
+            for source,target in ((PARENT,first),(FULL,full),(CENTRES,child)):
+                data=data.replace(source.encode(),(target+'00'*9).encode())
+            self.assertEqual(board(data,VENDOR)['checks']['vendor_child_map'],valid,first)
+
     def test_timeline_ack_path_is_bound_to_the_rejected_event(self):
         rejection=dict(valid=True,record=dict(_at=-1,parent=1,child=1,role=0,handle=3,
             installation=9,event=18,remote_valid=1,step=6,latest=2,sequence=88,

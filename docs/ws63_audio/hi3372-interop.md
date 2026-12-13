@@ -4846,3 +4846,31 @@ python3 -B "$p/media_evidence.py" "$t"    # 原退出码 1
 独立输出 hi3372-sed-stamp-host-20261213/constructor.json 的 SHA-256 为
 `6885ec7fc846653d33bf8afeacd52d0441fb0499c5f83be4ab138c3b37d3079b`。
 相关 77 项主机测试通过。未新增实板轮次或 RF 证据。
+
+### 2 MHz 子图候选，主机与构建
+
+选择依据为 SED_STAMP 原始五个半字和 309 已链接的 0x33971e 指令。隔离开关
+`--vendor-child-map` 仅接受既有受保护的 309 T / 方格 G QUERY_MEDIA 配置。
+未指定时保留原全父图。ws63_iob_child_map 在 translate、首次重新选图、
+每事件父图复核后取物理中心交集，少于两个中心或保留位非零则拒绝。
+下限两个为本地保守准入。父层 B2 对照、first_map、revision、instant 及
+map_witness 仍用完整父图。legacy+50、LM+76、安装图、event selected/live
+和读回均采用同一子图。保留原父过渡，即使仅非中心变化。未假定 G 永久冻结首图。
+只在退休输出 VENDOR_CHILD_MAP，版本 1。离线以独立的 RF 位域先投影再压缩。
+新计划与 UART 声明缺一、重复、B2 身份或父图错误均拒绝。不修改 -7/-9 故障语义。
+
+证据目录 hi3372-child-map-309-20261213。仓库根目录执行
+`bash artifacts/ws63-audio/hi3372-child-map-309-20261213/build.sh`，复建需将脚本的
+输出目录名改为未使用名称。完整命令沿用 RX_STAMP 追加上述选项。
+输出 build-fangge-media-309-child-map-20261213。SDK 成功，ELF
+`5ef8da71c14827be3f4bc58b7ca4c21a6a995cf6f9d5f87d08004502d4dac0bb`，
+签名 `581b8fe328b9b8aaf4e3e26722763f8dc3a3cde9807e65e6b548d5a1b255cceb`，
+FWPKG `0922abdeee5bcea7ca6937280a1352504b5030c882012b5d884d46f248a35783`。
+ELF 的 0x284666 与 0x2847ba 调同一转换函数，事件路径保留选图、首图复核与见证，
+签名中保留两处掩码与一处版本标记。source.sha256、candidate.sha256 供独立核对。
+
+主机 Clang ASan/UBSan 1814/1814，因沙箱限制关闭 LeakSanitizer。
+另有直接工具 61 项、互通工具 348 项、信道图 29 项通过，部分重叠。
+子集 GCC 4/4 需 -fno-builtin-remainder 避开既有函数名冲突。
+原 GCC 与 LeakSanitizer 失败留在 hi3372-child-map-test-20261213。
+两板旧 FAIL 和构造诊断独立回放未变。此处仅候选，未声明硬件修复。
