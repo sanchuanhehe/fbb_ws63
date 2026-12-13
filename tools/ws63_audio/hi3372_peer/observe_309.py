@@ -57,7 +57,8 @@ TX_PD_READBACK = "afeef8b3400475e0e28b3bc5652db5ca2abd273594a5034bcc7c52f4dfe171
 TX_PD_ELF = "46562e9f46736fc2b89ddde5fc0f58baeee7e38053cd4dae43fad2bb08052888"
 TX_PD_REVISION = "b18ffba4ed3c6b296dc39fe1ebbd57b7e7430d0b"
 TX_PD_END = 0x3c4000
-TX_WIRE_TRIAL = "hi3372-tx-wire-window-20261213"
+HOST_HANDOFF_SIGNED = '5e19da96ac69204001fdd73972d2347d1c8ad20ee4487b8ef42b2c0f3fcc381b'
+TX_WIRE_TRIAL = "hi3372-tx-wire-gated-window-20261213"
 TX_PD_FLASH = "184dc7c3e0b80b4a9b28fb18e18e41af029f51aee03d62f3fd5d01d22d7db985"
 TX_PD_AP1_RECEIPT = "1de1fd67d035bdfb72fd78d8200626e39aa8d2e1e78a93ac7044b450d563c045"
 TX_PD_309_RECEIPT = "40c6011c45d2b1865c3e61963444f630b5dfad85cd3a21418562f5c30474046d"
@@ -533,12 +534,27 @@ def label_status_boundaries(data, offset):
     return marks
 
 
+def require_peer_gate(trial):
+    """Require the current Tcl pre-init result before touching 309, not just an open P2."""
+    g = trial / "observed-3372"
+    armed = int((g/"armed").read_text())
+    gate = json.loads((g/"tcl-preflight.json").read_bytes())
+    if (trial.name != TX_WIRE_TRIAL or g.resolve() != trial.resolve()/"observed-3372"
+            or not 0 <= time.monotonic_ns() - armed < 40_000_000_000
+            or (g/"live-map-go").exists() or (g/"result.json").exists()
+            or gate.get("window") != trial.name or gate.get("flags") != "4 1 1 1"
+            or gate.get("signed") != HOST_HANDOFF_SIGNED
+            or gate.get("armed_ns") != armed or gate.get("stage") != "before-init"
+            or gate.get("plan_sha256") != hashlib.sha256((trial/"plan.json").read_bytes()).hexdigest()
+            or gate.get("tcl_sha256") != hashlib.sha256(Path(__file__).with_name("observe_3372.tcl").read_bytes()).hexdigest()):
+        raise ValueError("missing or stale FangGe pre-init proof")
+
+
 def capture(trial, output, label_status_parent_window=False):
     if trial.name == TX_WIRE_TRIAL:
         from passive_transition import require_armed
         require_armed(trial)
-        if not (trial / "observed-3372/armed").is_file():
-            raise ValueError("TX_WIRE requires FangGe observation first")
+        require_peer_gate(trial)
     if (trial.name in (MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL, TX_PD_TRIAL, TX_WIRE_TRIAL)
             and (not label_status_parent_window or output != trial / "observe")):
         raise ValueError("map ingress requires its own live parent boundary capture")

@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from types import SimpleNamespace
@@ -221,8 +222,16 @@ def main():
     check_window(freeze)
     if 'tx_wire_version' in freeze and freeze.get('ws63_trial') != trial.name:
         parser.error('wrong TX_WIRE observation directory')
+    gate = None
+    if 'tx_wire_version' in freeze and not args.inventory_only:
+        # Check the real FangGe command file before opening the receiver session.
+        sys.path.insert(0, str(HERE / 'hi3372_peer'))
+        from observe_3372 import check_live_tcl
+        gate = check_live_tcl(trial / 'observed-3372')
     out = trial / ('passive-inventory' if args.inventory_only else 'passive-transition')
     out.mkdir(mode=0o700, exist_ok=False)
+    if gate is not None:
+        atomic(out/'tcl-preflight.json', gate)
     with PROFILE.open('rb') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         source = pinned(PROFILE, PROFILE_SHA)

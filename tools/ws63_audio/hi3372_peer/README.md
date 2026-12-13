@@ -1814,3 +1814,13 @@ records and `tx_selection.selected` for the stricter head/address/length/slot
 comparison. `preceding_owned_head` needs both reads, consecutive events, distinct
 descriptors and overlap on T's own clock. The method does not identify the node
 fetched by the radio. Without the option the original verdicts replay unchanged.
+
+#### TX_WIRE 启动校验
+
+在仓库根设置 `export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer`。
+`python3 -B -m unittest test_observe_3372.LiveMapTrigger test_observe_309 test_passive_transition`
+用主机 tclsh、Python 3 及临时目录执行，不接触设备。生产入口在接收机登录前和
+发布 G 的 armed 前，以同一启动参数执行 observe_3372.tcl，替换 init 立即退出。
+通过只证明启动前的脚本检查。活动窗口只接受 tx-wire-gated 的精确名称及模式 4。
+T 在复位前匹配本次 armed、Tcl 与计划摘要、固件及模式，过期或缺失即拒绝。
+旧 tx-wire 失败目录只供复核。真实采样和复位的命令及副作用见上级 README.txt。

@@ -20,7 +20,7 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          MAP_INGRESS_TRIAL, MAP_INGRESS_READBACK, MAP_INGRESS_PREIMAGE,
                          MAP_INGRESS_ELF, MAP_INGRESS_REVISION, check_map_ingress_plan,
                          MEMBER_RX_TRIAL, check_member_rx_plan,
-                         TX_WIRE_TRIAL, check_tx_wire_plan,
+                         TX_WIRE_TRIAL, check_tx_wire_plan, HOST_HANDOFF_SIGNED,
                          TX_PD_TRIAL, TX_PD_READBACK, TX_PD_PREIMAGE, TX_PD_ELF, TX_PD_REVISION, TX_PD_END,
                          check_tx_pd_plan)
 from media_txpd import SED_TRACE
@@ -129,7 +129,6 @@ HOST_START_ELF = 'cbe59559c5bad605725679c58036707efb503e188ae38da62e5eb6c60005b4
 HOST_START_SIGNED = '9353a9708672d9a5879e27f4b7c8b7b41ba742464fbb25a595886e3abceceacd'
 HOST_HANDOFF_LAYOUT = 'stock-native-media-handoff'
 HOST_HANDOFF_ELF = '919e3b2fe57c033999386a9f6928389daf95c24b86730b032be85e53fc178095'
-HOST_HANDOFF_SIGNED = '5e19da96ac69204001fdd73972d2347d1c8ad20ee4487b8ef42b2c0f3fcc381b'
 HANDOFF_REVISION = 'dbdb78b60e1b232b90602118b4fcb4ff3e990654'
 HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED, HOST_HANDOFF_SIGNED)
 HOST_TAIL_IMAGES = (HOST_TAIL_SIGNED, *HOST_OWNER_IMAGES)
@@ -1196,7 +1195,7 @@ def check_live_map_receipt(trial, receipt):
         raise ValueError('unbound live map signal or late decision')
 
 
-def run_debug(out, stage, layout='connect', *, bcpu_status_window=False, live_map_boot=False):
+def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False, live_map_boot=False):
     env = os.environ.copy()
     env.pop('PEER_LIVE_MAP', None)
     if live_map_boot:
@@ -1205,6 +1204,45 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False, live_ma
                 or layout != HOST_HANDOFF_LAYOUT or bcpu_status_window or (out/'live-map-go').exists()):
             raise ValueError('live map signal is exclusive to the isolated HANDOFF boot')
         env['PEER_LIVE_MAP'] = LIVE_MAP_WINDOWS[window][2]
+    sed_window = out.parent.parent == ARTIFACTS and out.parent.name in SED_PREFLIGHT
+    return {**env, 'READOUT': str(out), 'PEER_STAGE': stage,
+            'PEER_LAYOUT': layout,
+            'PEER_SED_READBACK': (sed_readback_id(out.parent)
+                                  if sed_window else ''),
+            'PEER_SED_WINDOW': out.parent.name if sed_window else '',
+            'PEER_SIGNED_SHA256': {HOST_DOWN_LAYOUT: HOST_DOWN_SIGNED,
+                                   HOST_FLOW_LAYOUT: HOST_FLOW_SIGNED,
+                                   HOST_CLOCK_LAYOUT: HOST_CLOCK_SIGNED,
+                                   HOST_TAIL_LAYOUT: HOST_TAIL_SIGNED,
+                                   HOST_FAULT_LAYOUT: HOST_FAULT_SIGNED,
+                                   HOST_HANDOFF_LAYOUT: HOST_HANDOFF_SIGNED,
+                                   HOST_START_LAYOUT: HOST_START_SIGNED}.get(layout, ''),
+            'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))}
+
+
+def check_live_tcl(out):
+    """Evaluate the actual boot policy with no OpenOCD, probe or port. Stop at init."""
+    env = debug_environment(out, 'boot', HOST_HANDOFF_LAYOUT, live_map_boot=True)
+    mode = env['PEER_LIVE_MAP']
+    expected = ' '.join([mode, *(str(int(int(mode) >= n)) for n in (2, 3, 4))])
+    probe = """proc echo {s} {}
+proc init {} {
+    puts "$::env(PEER_LIVE_MAP) $::live_map_only $::member_rx $::tx_pd"
+    exit 42
+}
+if {[catch {source observe_3372.tcl} err]} {puts stderr $err; exit 1}
+exit 2
+"""
+    result = subprocess.run(['tclsh'], cwd=TCL.parent, input=probe, env=env, text=True,
+                            capture_output=True, timeout=5)
+    if result.returncode != 42 or result.stdout.strip() != expected or result.stderr:
+        raise ValueError('FangGe pre-init Tcl policy rejected window: ' + result.stderr.strip()[:256])
+    return dict(window=out.parent.name, flags=expected, tcl_sha256=hashlib.sha256(TCL.read_bytes()).hexdigest(),
+                signed=env['PEER_SIGNED_SHA256'], stage='before-init')
+
+
+def run_debug(out, stage, layout='connect', *, bcpu_status_window=False, live_map_boot=False):
+    env = debug_environment(out, stage, layout, bcpu_status_window=bcpu_status_window, live_map_boot=live_map_boot)
     log = out / {'boot': 'normal-restart.log', 'offset-boot-trace': 'offset-boot-trace.log',
                  'schedule-boot-trace': 'schedule-boot-trace.log',
                  'schedule-parent-boot-trace': 'schedule-parent-boot-trace.log',
@@ -1225,20 +1263,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False, live_ma
     args = [str(BIN / 'openocd'), '-l', str(log), '-f', str(BIN / 'cmsis-dap.cfg'), '-c',
             f'adapter serial {PROBE}; set HI3372_MCPU_DEBUG 1', '-f', str(SDK / 'opensource/openocd/tcl/target/hi3372.cfg'),
             '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled; reset_config none', '-f', str(TCL)]
-    sed_window = out.parent.parent == ARTIFACTS and out.parent.name in SED_PREFLIGHT
-    return subprocess.Popen(args, env={**env, 'READOUT': str(out), 'PEER_STAGE': stage,
-                                       'PEER_LAYOUT': layout,
-                                       'PEER_SED_READBACK': (sed_readback_id(out.parent)
-                                                             if sed_window else ''),
-                                       'PEER_SED_WINDOW': out.parent.name if sed_window else '',
-                                       'PEER_SIGNED_SHA256': {HOST_DOWN_LAYOUT: HOST_DOWN_SIGNED,
-                                                              HOST_FLOW_LAYOUT: HOST_FLOW_SIGNED,
-                                                              HOST_CLOCK_LAYOUT: HOST_CLOCK_SIGNED,
-                                                              HOST_TAIL_LAYOUT: HOST_TAIL_SIGNED,
-                                                              HOST_FAULT_LAYOUT: HOST_FAULT_SIGNED,
-                                                              HOST_HANDOFF_LAYOUT: HOST_HANDOFF_SIGNED,
-                                                              HOST_START_LAYOUT: HOST_START_SIGNED}.get(layout, ''),
-                                       'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))},
+    return subprocess.Popen(args, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -1888,6 +1913,11 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     try:
         with p2_port() as fd:
             armed = time.monotonic_ns()
+            if trial.name == TX_WIRE_TRIAL:
+                gate = check_live_tcl(out)
+                require_armed(trial)
+                gate.update(armed_ns=armed, plan_sha256=hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest())
+                (out/'tcl-preflight.json').write_text(json.dumps(gate, indent=2)+'\n')
             (out / 'armed').write_text(str(armed) + '\n')
             while not marker.exists():
                 if time.monotonic_ns() - armed >= 150_000_000_000:

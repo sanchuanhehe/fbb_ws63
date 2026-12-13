@@ -50,6 +50,49 @@ class LiveMapTrigger(unittest.TestCase):
                     media_txpd_trace=False, readback309_sha256=o.sed_readback_id(self.trial),
                     boot_exit=0, snapshot_exit=0, vendor_install_boot_sha256=hashlib.sha256(b'boot').hexdigest())
 
+    def test_actual_tcl_window_policy_and_stale_files(self):
+        from observe_309 import require_peer_gate
+        for window, (_, _, mode) in o.LIVE_MAP_WINDOWS.items():
+            with self.subTest(window=window):
+                out = o.ARTIFACTS / window / 'observed-3372'
+                out.mkdir(exist_ok=True, parents=True)
+                gate = o.check_live_tcl(out)
+                self.assertEqual(gate['flags'].split()[0], mode)
+                self.assertEqual(gate['signed'], o.HOST_HANDOFF_SIGNED)
+                self.assertEqual(gate['stage'], 'before-init')
+                self.assertFalse(list(out.iterdir()))
+                if window == o.TX_WIRE_TRIAL:
+                    self.assertEqual(gate['flags'], '4 1 1 1')
+                    (out.parent/'plan.json').write_bytes(b'{}')
+                    armed = o.time.monotonic_ns()
+                    (out/'armed').write_text(str(armed))
+                    gate.update(armed_ns=armed, plan_sha256=hashlib.sha256(b'{}').hexdigest())
+                    for key in gate:
+                        (out/'tcl-preflight.json').write_text(json.dumps({**gate, key: None}))
+                        with self.subTest(broken=key), self.assertRaises(ValueError):
+                            require_peer_gate(out.parent)
+                    (out/'tcl-preflight.json').write_text(json.dumps(gate))
+                    require_peer_gate(out.parent)
+                    with patch.object(o.time, 'monotonic_ns', return_value=armed+40_000_000_000):
+                        with self.assertRaises(ValueError):
+                            require_peer_gate(out.parent)
+                    (out/'live-map-go').touch()
+                    with self.assertRaises(ValueError):
+                        require_peer_gate(out.parent)
+                    with self.assertRaises(ValueError):
+                        o.check_live_tcl(out)
+
+    def test_real_tcl_rejects_crossed_mode_digest_and_original_name(self):
+        out = o.ARTIFACTS/o.TX_WIRE_TRIAL/'observed-3372'
+        mode = o.debug_environment(out, 'boot', o.HOST_HANDOFF_LAYOUT, live_map_boot=True)
+        original = out.parent.parent/'hi3372-tx-wire-window-20261213'/'observed-3372'
+        for bad in (dict(PEER_LIVE_MAP='3'), dict(PEER_STAGE='retired'), dict(READOUT=str(original)),
+                    dict(READOUT=str(out.parent/'wrong')), dict(PEER_SIGNED_SHA256='0'*64),
+                    dict(PEER_BCPU_STATUS_WINDOW='1'), dict(PEER_LAYOUT='stock-native-media-down')):
+            with self.subTest(bad=bad), patch.object(o, 'debug_environment', return_value=mode|bad):
+                with self.assertRaisesRegex(ValueError, 'pre-init Tcl policy rejected'):
+                    o.check_live_tcl(out)
+
     def test_tx_pd_early_trigger_and_receipt_are_exclusive(self):
         self.state.update(o.live_map_features(o.TX_PD_TRIAL))
         target = self.marks['configured']['host_unix_ns'] + 400_000_000

@@ -734,3 +734,30 @@ RX1 天线、RX2 定向耦合。只用本次同步字定位，控制信息和数
 
 主机测试复现见 tools/ws63_audio/README.txt 的 TX_WIRE 与 hi3372_peer/README.md。
 107 个相关检查、393 个互通工具检查分别通过，有重叠。未构建新固件。
+
+### 2026-12-13 TX_WIRE 启动失败及修正
+
+观察器 c7cd4295c，未重编或写入终端。原始包
+`artifacts/ws63-audio/hi3372-tx-wire-window-20261213/` 的 140 项 SHA256SUMS
+摘要 256c0f6ecd9eff32f3184e887d278d0521ae19797973724129074184271a76b9。
+目录内运行 `sha256sum --quiet -c SHA256SUMS`。保留原始 FAIL，0 重试。
+
+* `observed-3372/normal-restart.log` 第一次报错位于 observe_3372.tcl:80。
+  Python 允许新窗口的模式 4，Tcl 只允许旧 TX_PD 目录。Tcl 在 init 之前退出，
+  未启动方格 PMU，未执行本轮成员采样。309 AP1 全应用区比对通过，
+  `observe/result.json` 的 start_seen 只指广播请求。309 实际启动一次，
+  `observe/23121309.uart.bin` 中父连接超时，auth_events=0，无 CONNECTION。
+  本次没有音频 START，源 0 s，未检验发射、回调、消费及双端退场。
+* `passive-transition/receiver.json` 实读 B_BALANCED 两路，RX1 slow_attack
+  71 dB，RX2 manual 0 dB，ADC 0/1/2/3 对应 RX1 I/Q、RX2 I/Q，
+  le:S12/16>>0，每扫描 8 B，16 MS/s。控制配置成功，无父连接触发。
+  captures 为空，IQ 0、CRC 解码和唯一关联均 0。restored=true，before 与
+  after 完全相同。未用该结果推断空口静默或样本完整性。
+* 用户明确以实际采集计，单独冻结一次修正窗口
+  `hi3372-tx-wire-gated-window-20261213`。固件、角色、参数、采样和验收不变。
+  先离线运行实际 Tcl 至 init 前，再进行仪器就绪、G 观察器就绪、T 广播、
+  G 正常启动。G 等待真实广播才会启动，不能把 G 启动完成设为 T 广播前提。
+  修正窗口不复用原目录。此前 TX_PD 的零回调及异常清退仍未关闭。
+
+离线复现输入与结果见 `hi3372-tx-wire-gate-20261213/`。109 项相关检查和
+395 项互通工具检查通过，两组重叠。主机测试不驱动设备。
