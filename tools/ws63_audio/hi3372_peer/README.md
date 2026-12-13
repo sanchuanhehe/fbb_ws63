@@ -2190,3 +2190,26 @@ python3 -B "$p/build.py" ../hi3372/headset "$out/sdk" -j8 \
 所有 A4 已真实退休且其余所有者静止时，允许发起一次故障删组。原有二进制
 回执布局、完成计数和错误保持。观察到删组回执也不能恢复旧会话或判正常 STOP。
 ELF 的独立检查在 sdu/README.md 的检查命令末尾增加 `--retire-host-drop`。
+
+### 方格故障取消候选的安装与读回边界
+
+从 TX_DISPATCH 切换到 HOST_CANCEL 只允许使用 `10d836887` 的 shared
+签名应用、上次 294 扇区整区实读和该板原始备份。以下离线命令不启用探针或串口。
+在仓库根执行，使用已有 SDK、Python、Tcl 与 readelf，OUT 必须为新的目录。
+
+```sh
+a=artifacts/ws63-audio
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B -m unittest test_loader_download test_media_layout test_observe_3372 test_compare_services
+python3 -B "$p/loader_download.py" \
+  "$a/hi3372-peer-profile-20261205/original-acpu/acpu-partition.bin" \
+  "$a/hi3372-terminal-host-cancel-20261213/shared/application_signed.bin" \
+  --from-controller-group "$a/hi3372-icb-lifecycle-20261213/sdk/application_signed.bin" \
+  prepare ../hi3372/headset "${OUT:?new package directory required}" \
+  --predecessor-readback "$a/hi3372-tx-dispatch-window-20261213/flash3372/after.bin"
+```
+
+输出双向 FWPKG、manifest、前像和逐扇区摘要。实际 apply 会写板，
+必须保留原应用最后 16 字节。正常复位和退休后读取使用独立签名布局
+`stock-native-media-host-cancel`。禁止沿用 TX_DISPATCH 地址，13 个符号已移位。

@@ -54,6 +54,7 @@ HOST_FAULT_RELEASE = "stock-native-media-fault-309"
 HOST_START_RELEASE = "stock-native-media-start-309"
 HOST_HANDOFF_RELEASE = "stock-native-media-handoff-309"
 HOST_LEAD_RELEASE = "stock-native-media-rx-lead-309"
+HOST_CANCEL_RELEASE = "stock-native-media-host-cancel-309"
 HOST_DISPATCH_RELEASE = "stock-native-media-tx-dispatch-309"
 MEDIA_EXPANSIONS = {HOST_TAIL_SPAN: HOST_TAIL_RELEASE, HOST_START_SPAN: HOST_START_RELEASE}
 PARENT_WINDOWS = {CAP_SPAN: SPAN, CONFIG_SPAN: CAP_SPAN, SOURCE_SPAN: CONFIG_SPAN, CONTROLLER_SPAN: SOURCE_SPAN,
@@ -74,14 +75,16 @@ PINNED_MEDIA_SUCCESSORS = {"stock-native-media-icb-309": "stock-native-media-dow
                            HOST_TAIL_RELEASE: HOST_FAULT_RELEASE,
                            HOST_START_RELEASE: HOST_HANDOFF_RELEASE,
                            HOST_HANDOFF_RELEASE: HOST_LEAD_RELEASE,
-                           HOST_LEAD_RELEASE: HOST_DISPATCH_RELEASE}
+                           HOST_LEAD_RELEASE: HOST_DISPATCH_RELEASE,
+                           HOST_DISPATCH_RELEASE: HOST_CANCEL_RELEASE}
 MEDIA_SAME_WINDOW = {"stock-native-media-icb-309": "stock-native-media-309",
                      **{child: parent for parent, child in PINNED_MEDIA_SUCCESSORS.items()}}
 # After each expansion, require its entire readback for the next same-window
 # transfer. No byte of the installed predecessor is a stock extension.
 MEDIA_RESTORE_SPANS = {parent: MEDIA_SPAN for parent in MEDIA_SAME_WINDOW.values()}
 MEDIA_RESTORE_SPANS.update({HOST_TAIL_RELEASE: HOST_TAIL_SPAN, HOST_START_RELEASE: HOST_START_SPAN,
-                            HOST_HANDOFF_RELEASE: HOST_START_SPAN, HOST_LEAD_RELEASE: HOST_START_SPAN})
+                            HOST_HANDOFF_RELEASE: HOST_START_SPAN, HOST_LEAD_RELEASE: HOST_START_SPAN,
+                            HOST_DISPATCH_RELEASE: HOST_START_SPAN})
 
 
 def controller_followup(profiles, candidate, predecessor=None):

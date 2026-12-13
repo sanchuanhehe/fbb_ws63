@@ -320,6 +320,13 @@
     "signed_sha256": "87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980",
     "installed_window_sha256": "f25f2385cf8aefde12e0775d2cf1abeea02bcc518b930afd65afbe910885d803"
   },
+  "stock-native-media-host-cancel-309": {
+    "predecessor": "stock-native-media-tx-dispatch-309",
+    "predecessor_window_sha256": "f25f2385cf8aefde12e0775d2cf1abeea02bcc518b930afd65afbe910885d803",
+    "signed_bytes": 1204208,
+    "signed_sha256": "75a094b20e90df48d1933c166d14ba192cb5aaccb4962943eff7264508e4c9a3",
+    "installed_window_sha256": "b2730bf47636878380b5696c2eccd8399d8b1a5d717be7c1715e1656739c9278"
+  },
   "stock-local-update-309": {
     "predecessor": "native-incoming-label-response-309",
     "predecessor_window_sha256": "198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0",

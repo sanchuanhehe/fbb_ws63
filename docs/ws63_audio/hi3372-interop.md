@@ -7042,3 +7042,22 @@ SHA256SUMS 摘要 `193bfaede4b4481eacad9e2b4ebceeb2b426601e5f08f9a303739cc3690e4
 复现见工具 README，执行 shared.sh 时需使用新输出目录。此节点没有烧录、
 设备复位、媒体轮次或 IQ。RX_REJECT 原 FAIL 仍在。未验证实际故障删除，
 也没有处理非空原生错误。
+
+### 2026-12-13　方格 HOST_CANCEL 安装准备
+
+候选源码 `10d836887`，只选 shared。上轮 RX_REJECT 硬件留存的 39 份数据经
+方格 AP0 只读复核逐字节相同，ACPU 和 bmic 身份匹配，退出时主核运行。
+父连接和成员已断开，成员 0x00a2 的 host_clear=0，组仍 phase=7，
+removes=0。故障后没有自行清退。后续 PMU 隔离不计作原轮释放。
+
+证据根目录 `artifacts/ws63-audio/hi3372-terminal-host-preflight-20261213/`。
+`parked.sh`、`current/`、`parked.log` 为读回。离线 `package.sh`、
+`package-audit.json` 绑定前像 f25f2385…、新整区 b2730bf4…，
+[0x2d000,0x153000) 294 扇区，尾 16 B 原样保留。安装包 SHA-256
+`092cfcfaaf26df5d22fcec2de330954124faf0ec0ae3a4e35f032879e23716bf`，
+恢复包 `4e0a1c7b155cdc6863dfa7d0478827f0817f5f8c5af651e67871676ba603311e`。
+ELF/map 与 Tcl 逐对象比较，39 份中 13 份移位。初次测试 `tool-tests.log`
+发现普通 radio 误配和记录数落入旧默认值。登记专用镜像后
+`tool-tests-registered.log` 的 454+75 项及 Tcl 回放通过。
+本节点没有烧录或启动新媒体，恢复包未实装。此前故障、首个非空包的
+双向拒绝和零正式交付保留，禁止把本地取消计入 Controller 完成。

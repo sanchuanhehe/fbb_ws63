@@ -25,6 +25,7 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          check_tx_pd_plan, TX_PD_WINDOWS, B2_MAP_TRIAL, check_b2_map_plan, B2_MAP_WINDOWS,
                          RX_LEAD_TRIAL, check_rx_lead_plan, HOST_LEAD_SIGNED, HOST_LEAD_ELF, HOST_LEAD_REVISION,
                          TX_DISPATCH_TRIAL, check_tx_dispatch_plan, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF,
+                         HOST_CANCEL_SIGNED, HOST_CANCEL_ELF, HOST_CANCEL_TRIAL,
                          RX_HISTORY_TRIAL, check_rx_history_plan, HISTORY_WINDOWS, INSTALL_CHECK_TRIAL,
                          INSTALL_CHECK_ELF, INSTALL_CHECK_READBACK, INSTALL_CHECK_REVISION,
                          RX_CLASS_HANDOFF, RX_CLASS_IDLE, check_installation_plan,
@@ -139,9 +140,10 @@ HOST_HANDOFF_ELF = '919e3b2fe57c033999386a9f6928389daf95c24b86730b032be85e53fc17
 HANDOFF_REVISION = 'dbdb78b60e1b232b90602118b4fcb4ff3e990654'
 HOST_LEAD_LAYOUT = 'stock-native-media-rx-lead'
 HOST_DISPATCH_LAYOUT = 'stock-native-media-tx-dispatch'
-LEAD_LAYOUTS = (HOST_LEAD_LAYOUT, HOST_DISPATCH_LAYOUT)
+HOST_CANCEL_LAYOUT = 'stock-native-media-host-cancel'
+LEAD_LAYOUTS = (HOST_LEAD_LAYOUT, HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT)
 LEAD_SIGNATURES = tuple(dict.fromkeys(image[0] for image in LEAD_IMAGES.values()))
-HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED, HOST_HANDOFF_SIGNED, *LEAD_SIGNATURES)
+HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED, HOST_HANDOFF_SIGNED, *LEAD_SIGNATURES, HOST_CANCEL_SIGNED)
 HOST_TAIL_IMAGES = (HOST_TAIL_SIGNED, *HOST_OWNER_IMAGES)
 HOST_FIXED_IMAGES = (HOST_CLOCK_SIGNED, *HOST_TAIL_IMAGES)
 HOST_FLOW_IMAGES = (HOST_FLOW_SIGNED, *HOST_FIXED_IMAGES)
@@ -292,7 +294,11 @@ HOST_LEAD_RELEASE = ServiceRelease(HOST_LEAD_LAYOUT, HOST_LEAD_SIGNED, 1202928,
 HOST_DISPATCH_RELEASE = ServiceRelease(HOST_DISPATCH_LAYOUT, HOST_DISPATCH_SIGNED, 1203792,
     HOST_LEAD_RELEASE.full, 'f25f2385cf8aefde12e0775d2cf1abeea02bcc518b930afd65afbe910885d803',
     HOST_LEAD_RELEASE.span)
+HOST_CANCEL_RELEASE = ServiceRelease(HOST_CANCEL_LAYOUT, HOST_CANCEL_SIGNED, 1204208,
+    HOST_DISPATCH_RELEASE.full, 'b2730bf47636878380b5696c2eccd8399d8b1a5d717be7c1715e1656739c9278',
+    HOST_DISPATCH_RELEASE.span)
 MEDIA_PROFILES = {
+    HOST_CANCEL_SIGNED: (HOST_CANCEL_RELEASE, HOST_CANCEL_ELF, FANGGE_VENDOR_INSTALL_CHECK_PAIR, INSTALL_CHECK_ELF),
     HOST_DISPATCH_SIGNED: (HOST_DISPATCH_RELEASE, HOST_DISPATCH_ELF, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, B2_MAP_ELF),
     HOST_LEAD_SIGNED: (HOST_LEAD_RELEASE, HOST_LEAD_ELF, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, B2_MAP_ELF),
     HOST_HANDOFF_SIGNED: (HOST_HANDOFF_RELEASE, HOST_HANDOFF_ELF,
@@ -355,7 +361,9 @@ REUSED_PEERS = {
 
 def media_pair_matches(signed, pair):
     if pair == FANGGE_VENDOR_INSTALL_CHECK_PAIR:
-        return signed == HOST_DISPATCH_SIGNED
+        return signed in (HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED)
+    if signed == HOST_CANCEL_SIGNED:
+        return False
     if signed in LEAD_SIGNATURES:
         return pair == FANGGE_VENDOR_MEDIA_B2_MAP_PAIR
     if signed == HOST_HANDOFF_SIGNED and pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR:
@@ -1125,6 +1133,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == HOST_CANCEL_ELF:
+        return HOST_CANCEL_RELEASE
     if identity == HOST_DISPATCH_ELF:
         return HOST_DISPATCH_RELEASE
     if identity == HOST_LEAD_ELF:
@@ -1252,6 +1262,8 @@ def service_deployment(trial, proof, boot_check, signed=SERVICE_SIGNED):
     deployment = proof.parent
     if proof.name != 'flash3372' or deployment.parent != ARTIFACTS:
         raise ValueError('expected original service deployment flash3372 directory')
+    if signed == HOST_CANCEL_SIGNED and (deployment != trial or trial.name != HOST_CANCEL_TRIAL):
+        raise ValueError('Host cancellation requires its own frozen deployment')
     if deployment != trial:
         plan = json.loads((trial/'plan.json').read_text())
         if (boot_check or plan.get('hi3372_trial') != deployment.name
@@ -1406,6 +1418,7 @@ def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False,
                                    HOST_HANDOFF_LAYOUT: HOST_HANDOFF_SIGNED,
                                    HOST_LEAD_LAYOUT: HOST_LEAD_SIGNED,
                                    HOST_DISPATCH_LAYOUT: HOST_DISPATCH_SIGNED,
+                                   HOST_CANCEL_LAYOUT: HOST_CANCEL_SIGNED,
                                    HOST_START_LAYOUT: HOST_START_SIGNED}.get(layout, ''),
             'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))}
 
@@ -1839,7 +1852,7 @@ def records_for(layout):
         records.append(('media-credit-tail',lambda raw: media_snapshot(raw,172)))
     if layout in (HOST_HANDOFF_LAYOUT, *LEAD_LAYOUTS):
         records.append(('tx-handoff',lambda raw: media_snapshot(raw,240)))
-    if layout == HOST_DISPATCH_LAYOUT:
+    if layout in (HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT):
         records.append(('tx-dispatch',lambda raw: media_snapshot(raw,216)))
     if layout in LEAD_LAYOUTS:
         records.append(('rx-lead',lambda raw: media_snapshot(raw,64)))

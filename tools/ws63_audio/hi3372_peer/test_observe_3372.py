@@ -1121,7 +1121,7 @@ exit 2
                                             o.HOST_FLOW_LAYOUT:27,o.HOST_CLOCK_LAYOUT:28,o.HOST_TAIL_LAYOUT:29,
                                             o.HOST_FAULT_LAYOUT:35,o.HOST_START_LAYOUT:35,
                                             o.HOST_HANDOFF_LAYOUT:36,o.HOST_LEAD_LAYOUT:38,
-                                            o.HOST_DISPATCH_LAYOUT:39}.get(layout,17))
+                                            o.HOST_DISPATCH_LAYOUT:39,o.HOST_CANCEL_LAYOUT:39}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)

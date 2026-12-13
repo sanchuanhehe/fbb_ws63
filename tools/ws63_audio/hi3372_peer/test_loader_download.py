@@ -11,7 +11,7 @@ from unittest.mock import patch
 from loader_download import (
     START, SPAN, CAP_SPAN, CONFIG_SPAN, SOURCE_SPAN, CONTROLLER_SPAN, MEMBER_TRACE_SPAN, XIP, FOTA, SAMPLE, ERASED,
     HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN, HOST_TAIL_RELEASE, HOST_TAIL_PARENT, HOST_FAULT_RELEASE,
-    HOST_START_RELEASE, HOST_HANDOFF_RELEASE, HOST_LEAD_RELEASE, HOST_DISPATCH_RELEASE, HOST_START_SPAN,
+    HOST_START_RELEASE, HOST_HANDOFF_RELEASE, HOST_LEAD_RELEASE, HOST_DISPATCH_RELEASE, HOST_CANCEL_RELEASE, HOST_START_SPAN,
     LOADER, apply, d2_ready, download_command,
     prepare, release_spans, scratch_test, transmit, verify_package_manifest,
 )
@@ -370,6 +370,9 @@ class Downloads(unittest.TestCase):
 
     def test_dispatch_requires_full_lead_window_and_preserves_tail(self):
         self.check_pinned_media_pair(HOST_LEAD_RELEASE, HOST_DISPATCH_RELEASE, 1296, 432, HOST_START_SPAN)
+
+    def test_host_cancel_preserves_the_last_sixteen_bytes_and_restores_dispatch(self):
+        self.check_pinned_media_pair(HOST_DISPATCH_RELEASE, HOST_CANCEL_RELEASE, 432, 16, HOST_START_SPAN)
 
     def check_pinned_media_pair(self, name, child, prior_tail, tail, window=MEDIA_SPAN):
         parent = b'I' * (window - prior_tail)
