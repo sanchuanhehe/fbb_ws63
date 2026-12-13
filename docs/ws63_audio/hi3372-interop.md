@@ -5149,3 +5149,38 @@ export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
 python3 -B "$v/verify-relative.py"
 python3 -B "$t/split-raw.py" | cmp - "$t/split-raw.json"
 ```
+
+### 按生效事件复核子图差异，2026-12-13，离线
+
+`map_replay.py --by-revision` 在已核对的 T 事件边界分段，完整事件类别与
+首批采样的稀疏上下界分开。旧选项 JSON 保持一致。命令见同目录工具 README。
+结果为 `artifacts/ws63-audio/hi3372-rx-base-replay-20261213/revision-results.json`。
+RX_BASE、CHILD_MAP、RX_STAMP 共 5 段，每个模型的同频、异频和 bit0 合计
+均复现整窗。RX_BASE 的首图交集模型再与原始 UART 独立计算的 split-raw.json
+逐桶一致。356 项工具通过，含 25 项 map_replay 检查。未新增硬件轮次。
+
+T 的第 35～133 次事件（编号从 0 开始），下表分子为 bit0 置位数，分母为该
+假设下的事件数。所有列均为模型，没有当轮 G 端事件级信道图实读。
+
+| G 模型 | 预测同频 | 预测异频 |
+|---|---:|---:|
+| 跟随父图，取中心交集 | 57/99 | 无样本 |
+| 跟随父图，合并 | 33/72 | 24/27 |
+| 保留首图，取中心交集 | 3/45 | 54/54 |
+| 保留首图，合并 | 4/35 | 53/64 |
+
+保留首图交集模型在 45、76、90 仍有同频 bit0。旧 CHILD_MAP 未换图，
+仍有 12 个 bit0 和 112 个长度字段为 324 的错误。维持原策略和失败判据。
+
+**控制路径的静态范围。** 同目录 map-paths.py 复核 bmic 79ff4ed4… 原始
+映射指令、表项及 bt_rom.sym 68053cbb…。0x3e3a8 和 0x54c72 处为初装相关调用。
+另有表项 0x783b4 与 0x9d2c 将 0x0209 分派到 0x5455a、0x546fc。
+0x54658、0x6f232 调用 0x6f1b4，经 0x3f1fe 可达子图选择路径 0x3c6a2。
+0x54294 与 0x5430e 附近可见构造和下交。普通 0x0013 的 0x7815c 与
+0x7873c 指向 ROM 的 0xda75e 与 0xda842，另见 0x34470 到 0xabb92。
+ROM 符号无法证明普通换图后已建 IOB 子图必然刷新，也无法证明永远冻结。
+309 的 ws63_native_llcp.c 中 vendor_open_rx_note 及调用方仅观察 B0/B1/B2/B4
+及相关拒绝。QUERY_VENDOR_OPEN_RX_SCOPE 的 count=2、ignored=0 不覆盖
+0x0209，未证明该过程在本轮触发。下一判别应在同一活动成员核对切换前后
+G 端真实子图和父图。既有 offset_txpd_map_words 只适用已核对布局，
+历史 0x3c4fa 停点发生在首次装载且读取用时 994 ms，不用于运行期结论。

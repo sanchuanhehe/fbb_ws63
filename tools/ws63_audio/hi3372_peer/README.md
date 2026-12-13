@@ -1616,3 +1616,20 @@ observe_309.py 的 --readback-build 仅读新部署的 AP1 应用区，独立标
 observe_3372.py 与 observe_309.py 的联网观测入口会复位各自板卡，
 输出 observed-3372、observe 和原始 UART。烧录由独立 serial_flash.py 负责。
 前一代退场为故障移组，不能拿其回执冒充本轮安装、正常 RELEASE 或正式收帧。
+
+按 309 T 实读父图版本分段，可用同一回放工具。依赖 Python 3、本仓库的
+观测模块、窗口的 UART 和 plan.json。已封存窗口还校验 UART 的清单摘要。
+从仓库根目录执行，仅向标准输出写 JSON，无网络、复位或烧录。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio
+PYTHONPATH=tools/ws63_audio:$p python3 -B "$p/map_replay.py" --by-revision --require-rx-stamps \
+    "$a/hi3372-rx-base-window-20261213" "$a/hi3372-child-map-window-20261213" "$a/hi3372-rx-stamp-window-20261213"
+```
+
+`--by-revision` 包含 --explain-events，要求完整 RX_EVENT_TRACK。
+windows[].channel_diagnostics.by_revision 的 first、last 都包含在本段内。
+observed.counts 按本轮 event_track.legend 解释，不能跨轮照搬代码数值。
+t_2mhz_models 分别给出四个 G 假设的预测同频和异频计数。hold 在换段后
+仍用第一次的图。不要把预测频点、bit0 或异常长度字段当作实际 RF 或媒体结果。

@@ -418,18 +418,47 @@ def compare(anchor, seed, total, edges, samples, bit0, track=None, *, prediction
     return reports, direct
 
 
+def class_counts(rows, legend):
+    counts = Counter(row['code'] for row in rows)
+    return dict(total=sum(counts.values()), counts=dict(counts),
+                bit0=sum(n for code, n in counts.items() if legend[code].get('signature', 0) & 1))
+
+
+def model_counts(predictions, legend):
+    projected = {}
+    for name in predictions[0]['g_rf']:
+        same, different = [], []
+        for r in predictions:
+            bucket = same if r['g_rf'][name] == r['t_2mhz_rf'] else different
+            bucket.append(r)
+        projected[name] = dict(same=class_counts(same, legend), different=class_counts(different, legend))
+    return projected
+
+
+def revision_counts(predictions, legend, edges):
+    """Use the event readback cuts. Keep the original G hold prediction across cuts."""
+    starts = [edge['event'] for edge in edges]
+    require(starts and starts[0] == 0 and starts == sorted(set(starts)) and
+            starts[-1] < len(predictions), 'invalid revision cuts')
+    result = []
+    for edge, stop in zip(edges, starts[1:] + [len(predictions)]):
+        start = edge['event']
+        part = predictions[start:stop]
+        require(all(r['event'] == i and r['revision'] == edge['revision']
+                    for i, r in enumerate(part, start)), 'revision track discontinuity')
+        result.append(dict(first=start, last=stop-1, revision=edge['revision'],
+                           effective=edge['effective'], t_live=edge['t_live'],
+                           observed=class_counts(part, legend),
+                           t_2mhz_models=model_counts(part, legend)))
+    return result
+
+
 def explain(predictions, legend):
     """Compare predicted centres against descriptor classes, never against inferred raw statuses."""
     def classes(rows):
-        counts = Counter(row['code'] for row in rows)
-        return dict(total=sum(counts.values()), counts=dict(counts),
-                    bit0=sum(n for code,n in counts.items() if legend[code].get('signature', 0) & 1))
+        return class_counts(rows, legend)
 
-    projected = {}
-    for name in predictions[0]['g_rf']:
-        matches = [r for r in predictions if r['g_rf'][name] == r['t_2mhz_rf']]
-        projected[name] = dict(same=classes(matches),
-                               different=classes(r for r in predictions if r['g_rf'][name] != r['t_2mhz_rf']))
+    projected = model_counts(predictions, legend)
     return dict(version=1,
                 scope='Predictions only. t_rf uses the T SED as-is, even outside valid 2 MHz centres. '
                       't_2mhz_rf intersects T SED with eligible centres before remapping. '
@@ -501,7 +530,8 @@ def replay(raw, *, require_event_track=False, explain_events=False, rx_stamps=Fa
                 **({'channel_diagnostics': explain(predictions, track['legend'])} if explain_events else {}))
 
 
-def window(directory, *, require_event_track=False, explain_events=False, rx_stamps=False, require_rx_stamps=False):
+def window(directory, *, require_event_track=False, explain_events=False, rx_stamps=False,
+           require_rx_stamps=False, by_revision=False):
     result = dict(window=str(directory), replayable=False)
     try:
         raw = (directory / UART).read_bytes()
@@ -515,11 +545,15 @@ def window(directory, *, require_event_track=False, explain_events=False, rx_sta
         plan_path = directory / 'plan.json'
         plan = json.loads(plan_path.read_bytes()) if plan_path.exists() else {}
         require(isinstance(plan, dict), 'invalid trial plan')
-        result.update(replay(raw, require_event_track=require_event_track, explain_events=explain_events,
+        result.update(replay(raw, require_event_track=require_event_track, explain_events=explain_events or by_revision,
                              vendor_child_map_version=plan.get('vendor_child_map_version', 0),
                              vendor_rx_base_version=plan.get('vendor_rx_base_version', 0),
-                             rx_stamps=rx_stamps, require_rx_stamps=require_rx_stamps),
-                      replayable=True)
+                             rx_stamps=rx_stamps, require_rx_stamps=require_rx_stamps))
+        if by_revision:
+            diag = result['channel_diagnostics']
+            diag['by_revision'] = revision_counts(diag['predictions'], result['event_track']['legend'],
+                                                  result['timeline'])
+        result['replayable'] = True
     except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
         result['insufficient'] = str(exc)
     return result
@@ -531,6 +565,8 @@ def main():
                         help='reject even complete absence of the per-event T descriptor classes')
     parser.add_argument('--explain-events', action='store_true',
                         help='require the full track and compare SED-only vs 2 MHz eligible-set predictions')
+    parser.add_argument('--by-revision', action='store_true',
+                        help='include --explain-events and split model counts at T live map boundaries')
     parser.add_argument('--rx-stamps', action='store_true',
                         help='join RX stamp samples or legacy sparse phase rows to the complete event track')
     parser.add_argument('--require-rx-stamps', action='store_true',
@@ -538,10 +574,11 @@ def main():
     parser.add_argument('windows', nargs='+', type=Path, help='window with observe/23121309.uart.bin')
     args = parser.parse_args()
     windows = [window(d, require_event_track=args.require_event_track, explain_events=args.explain_events,
-                      rx_stamps=args.rx_stamps, require_rx_stamps=args.require_rx_stamps)
+                      rx_stamps=args.rx_stamps, require_rx_stamps=args.require_rx_stamps,
+                      by_revision=args.by_revision)
                for d in args.windows]
     coverage = ('Event samples cover literal rows. Channel diagnostics use all tracked classes. '
-                if args.explain_events else 'Event lists cover literal samples only. ')
+                if args.explain_events or args.by_revision else 'Event lists cover literal samples only. ')
     print(json.dumps(dict(version=1, scope='Model only. G tick = OPEN instant + counter * 80; '
                           'T uses reported live SED, G uses four hypotheses. RF number + 2402 = MHz. '
                           'same_total covers all starts. ' + coverage +

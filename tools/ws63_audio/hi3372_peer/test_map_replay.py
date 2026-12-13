@@ -359,6 +359,41 @@ class MapReplay(unittest.TestCase):
         self.assertEqual(extra['t_2mhz_models']['follow_and']['same']['total'], 13)
         self.assertEqual(extra['four_distinct_g'], [])
 
+    def test_revision_split_keeps_first_map_and_counts_full_track(self):
+        edges = example_edges()[:2]
+        for i, edge in enumerate(edges):
+            edge['effective'] = 65535+i
+        legend = {'1': dict(kind='clean_zero'), '3': dict(signature=0x8010),
+                  '4': dict(signature=0x8001)}
+        track = dict(codes='13'+'4'*11, legend=legend)
+        predictions = []
+        m.compare(51560, 36828, 13, edges, {}, 11, track, predictions=predictions)
+        a, b = m.revision_counts(predictions, legend, edges)
+        self.assertEqual((a['first'], a['last'], b['first'], b['last']), (0, 11, 12, 12))
+        self.assertEqual(a['observed'], dict(total=12, counts={'1':1, '3':1, '4':10}, bit0=10))
+        self.assertEqual(b['t_2mhz_models']['hold_and']['different']['bit0'], 1)
+        self.assertEqual(b['t_2mhz_models']['follow_and']['same']['bit0'], 1)
+        self.assertEqual(b['t_2mhz_models']['hold_and']['same']['total'], 0)
+        for bad in (edges[::-1], edges + edges[-1:], edges[:1], [edges[0], dict(edges[1], event=13)]):
+            with self.assertRaises(ValueError):
+                m.revision_counts(predictions, legend, bad)
+
+    def test_revision_window_requires_track_and_preserves_default(self):
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory/m.UART).parent.mkdir()
+            (directory/m.UART).write_bytes(synthetic())
+            self.assertFalse(m.window(directory, by_revision=True)['replayable'])
+            (directory/m.UART).write_bytes(with_dump(synthetic(), dump('113111111')))
+            report = m.window(directory, by_revision=True)
+            self.assertTrue(report['replayable'], report)
+            part, = report['channel_diagnostics'].pop('by_revision')
+            self.assertEqual(part['observed']['total'], 9)
+            self.assertEqual(part['t_2mhz_models'], report['channel_diagnostics']['t_2mhz_models'])
+            self.assertEqual(report, m.window(directory, explain_events=True))
+
     def test_even_remapped_centre_can_change_when_table_shrinks(self):
         # Initial RF17 unavailable. PRN 36572 selects index 2 of four, or 1 of two.
         edges = example_edges()[:1]
