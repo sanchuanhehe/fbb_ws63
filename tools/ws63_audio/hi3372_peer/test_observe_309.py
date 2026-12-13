@@ -61,7 +61,7 @@ class SedReadback(unittest.TestCase):
         (cfg.parent / "application.bin").write_bytes(self.xip)
         for line in script:
             if line.startswith(("echo SED_AP1=", "echo HANDOFF_AP1=", "echo RX_STAMP_AP1=",
-                                "echo SED_STAMP_AP1=", "echo CHILD_MAP_AP1=")):
+                                "echo SED_STAMP_AP1=", "echo CHILD_MAP_AP1=", "echo RX_BASE_AP1=")):
                 stdout.write((line[5:] + "\n").encode())
         stdout.write(b"CODE_END=running\n")
         return observer.subprocess.CompletedProcess(command, 0)
@@ -69,8 +69,8 @@ class SedReadback(unittest.TestCase):
     def readback(self):
         return observer.readback_announcer(self.trial, observer.ROOT, self.output)
 
-    def setup_rx_stamp(self, *, child=False):
-        self.trial = self.trial.with_name(observer.CHILD_MAP_TRIAL if child else observer.RX_STAMP_TRIAL)
+    def setup_rx_stamp(self, *, window=observer.RX_STAMP_TRIAL):
+        self.trial = self.trial.with_name(window)
         self.output = self.trial / "readback309"
         pre = self.trial / "preimage309"
         pre.mkdir(parents=True)
@@ -92,7 +92,11 @@ class SedReadback(unittest.TestCase):
                     readback_309_expected=observer.WAKE_XIP, rounds=1, retry=0, bcpu_status_window=False,
                     role_order="FangGe G / WS63 23121309 T", capture_seconds=30, rf_samples=0,
                     passive_iq_auxiliary={"enabled_if_ready":False}, media_txpd_trace=False)
-        if child:
+        if window == observer.RX_BASE_TRIAL:
+            plan.update(prior_window=observer.CHILD_MAP_TRIAL, vendor_child_map_version=1, vendor_rx_base_version=1)
+            fixtures = patch.multiple(observer, CHILD_MAP_READBACK=digest, RX_BASE_READBACK=observer.WAKE_XIP,
+                                      FANGGE_VENDOR_MEDIA_RX_BASE_PAIR=observer.FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR)
+        elif window == observer.CHILD_MAP_TRIAL:
             plan.update(prior_window=observer.SED_STAMP_TRIAL, prior_fangge_phase=7, vendor_child_map_version=1)
             fixtures = patch.multiple(observer, RX_STAMP_READBACK=digest, CHILD_MAP_READBACK=observer.WAKE_XIP,
                                       FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR=observer.FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR)
@@ -104,15 +108,47 @@ class SedReadback(unittest.TestCase):
         (pre / "result.json").write_text(json.dumps(original))
         return fixtures, plan, pre, original, old
 
+    def test_rx_base_requires_child_map_preimage_and_new_ap1(self):
+        self.check_replacement(observer.RX_BASE_TRIAL, observer.FANGGE_VENDOR_MEDIA_RX_BASE_PAIR,
+            "RX_BASE_AP1=", "CHILD_MAP_AP1=", observer.check_rx_base_plan, (
+                dict(vendor_rx_base_version=True), dict(vendor_rx_base_version=None),
+                dict(prior_fangge_phase=7), dict(prior_window=observer.SED_STAMP_TRIAL),
+                dict(ws63_signed=observer.FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR[0]),
+                dict(ws63_package=observer.FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR[1]),
+                dict(restore_309=observer.RX_STAMP_READBACK),
+                dict(readback_309_expected=observer.CHILD_MAP_READBACK),
+                dict(ws63_deployment=observer.CHILD_MAP_TRIAL), dict(ws63_flash_range=[0x230000, 0x3c2000])))
+
+    def test_rx_base_and_older_deployments_cannot_share_receipts(self):
+        pair = observer.FANGGE_VENDOR_MEDIA_RX_BASE_PAIR
+        cases = [(observer.CHILD_MAP_TRIAL, pair), (observer.RX_STAMP_TRIAL, pair)]
+        for image, package in observer.FANGGE_VENDOR_MEDIA_PAIRS:
+            if (image, package) != pair:
+                cases.extend((observer.RX_BASE_TRIAL, wrong) for wrong in (
+                    (image, package), (pair[0], package), (image, pair[1])))
+        for window, wrong in cases:
+            trial = self.trial.with_name(window)
+            directory = trial / "flash309"
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / "metadata.json").write_text(json.dumps(dict(
+                image_sha256=wrong[0], package_sha256=wrong[1])))
+            with self.subTest(window=window, wrong=wrong), self.assertRaisesRegex(ValueError, "wrong RX stamp"):
+                observer._deployment(trial)
+        self.proc.assert_not_called()
+
     def test_child_map_requires_rx_stamp_preimage_and_new_ap1(self):
-        pair = observer.FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR
+        self.check_replacement(observer.CHILD_MAP_TRIAL, observer.FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR,
+            "CHILD_MAP_AP1=", "RX_STAMP_AP1=", observer.check_child_map_plan, (
+                dict(prior_fangge_phase=8), dict(vendor_rx_base_version=1)))
+
+    def check_replacement(self, window, pair, tag, prior_tag, validate, invalid):
         self.assertIn(pair, observer.FANGGE_VENDOR_MEDIA_PAIRS)
         self.assertEqual(observer.capture_policy(pair)["nominal_source_ms"], 3000)
-        fixtures, plan, pre, original, old = self.setup_rx_stamp(child=True)
+        fixtures, plan, pre, original, old = self.setup_rx_stamp(window=window)
         with fixtures:
-            observer.check_child_map_plan(plan)
-            for bad in (dict(vendor_child_map_version=True), dict(vendor_child_map_version=None),
-                        dict(prior_fangge_phase=8), dict(prior_window=observer.RX_STAMP_TRIAL),
+            validate(plan)
+            for bad in (*invalid, dict(vendor_child_map_version=True), dict(vendor_child_map_version=None),
+                        dict(prior_window=observer.RX_STAMP_TRIAL),
                         dict(ws63_reused=True), dict(ws63_trial=observer.RX_STAMP_TRIAL),
                         dict(ws63_package=observer.FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR[1]),
                         dict(restore_309=observer.QUERY_START_READBACK),
@@ -137,8 +173,8 @@ class SedReadback(unittest.TestCase):
             self.assertEqual(self.readback(), self.original)
             self.proc.assert_called_once()
             result = json.loads((self.output / "result.json").read_text())
-            self.assertEqual(result["original_309_deployment"], observer.CHILD_MAP_TRIAL)
-            marker = "CHILD_MAP_AP1=" + hashlib.sha256(self.plan.read_bytes()).hexdigest() + "-" + result["nonce"]
+            self.assertEqual(result["original_309_deployment"], window)
+            marker = tag + hashlib.sha256(self.plan.read_bytes()).hexdigest() + "-" + result["nonce"]
             self.assertIn(marker, (self.output / "openocd.log").read_text().splitlines())
             self.assertEqual(observer.verified_announcer(Path(os.path.relpath(self.trial))), self.original)
             (self.output / "application.bin").write_bytes(self.xip[:-1] + b"!")
@@ -147,7 +183,7 @@ class SedReadback(unittest.TestCase):
             (self.output / "application.bin").write_bytes(self.xip)
             for name in ("readback.cfg", "openocd.log"):
                 path = self.output / name
-                path.write_text(path.read_text().replace("CHILD_MAP_AP1=", "RX_STAMP_AP1="))
+                path.write_text(path.read_text().replace(tag, prior_tag))
             result["log_sha256"] = hashlib.sha256((self.output / "openocd.log").read_bytes()).hexdigest()
             (self.output / "result.json").write_text(json.dumps(result))
             with self.assertRaisesRegex(ValueError, "AP1"):

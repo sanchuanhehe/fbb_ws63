@@ -89,6 +89,42 @@ class NativeConnectionWindow(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     o.check_refresh_receipt(fresh, current | change)
 
+        base = o.FANGGE_VENDOR_MEDIA_RX_BASE_PAIR
+        self.assertIn(base, o.B2_QUEUE_PAIRS)
+        self.assertTrue(vendor_capture_pair_matches(o.HOST_HANDOFF_SIGNED, base))
+        self.assertFalse(vendor_capture_pair_matches(o.HOST_START_SIGNED, base))
+        base_plan = dict(child, ws63_trial=o.RX_BASE_TRIAL, ws63_deployment=o.RX_BASE_TRIAL,
+                         prior_window=o.CHILD_MAP_TRIAL, prior_fangge_phase=8, vendor_rx_base_version=1,
+                         ws63_signed=base[0], ws63_package=base[1], ws63_elf=o.RX_BASE_ELF,
+                         ws63_source_revision=o.RX_BASE_REVISION, restore_309=o.CHILD_MAP_READBACK,
+                         readback_309_expected=o.RX_BASE_READBACK)
+        o.check_install_pair(o.HOST_HANDOFF_SIGNED, base, base_plan)
+        for key in ('prior_window', 'prior_fangge_phase', 'ws63_trial', 'ws63_deployment', 'ws63_signed',
+                    'ws63_package', 'ws63_elf', 'ws63_source_revision', 'restore_309', 'readback_309_expected'):
+            with self.subTest(swapped=key), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_HANDOFF_SIGNED, base, base_plan | {key: child[key]})
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.HOST_HANDOFF_SIGNED, pair, child | dict(vendor_rx_base_version=1))
+        base_root = o.ARTIFACTS / o.RX_BASE_TRIAL
+        base_root.mkdir()
+        (base_root/'plan.json').write_text(json.dumps(base_plan))
+        image = dict(updated, image=base[0], package_sha256=base[1], readback_sha256=o.RX_BASE_READBACK)
+        record = dict(current, paired_ws63=image, vendor_rx_base_version=1, ws63_deployment=str(base_root),
+                      plan_sha256=hashlib.sha256((base_root/'plan.json').read_bytes()).hexdigest())
+        with patch.object(o, 'verified_announcer', return_value=image):
+            with self.assertRaises(FileNotFoundError):
+                o.check_refresh_receipt(base_root, record)
+            with patch.object(o, 'check_disconnected_handoff') as retired:
+                o.check_refresh_receipt(base_root, record)
+                retired.assert_called_once_with(base_root, o.ARTIFACTS/o.HANDOFF_TRIAL/'flash3372')
+                for change in (dict(vendor_rx_base_version=True), dict(vendor_child_map_version=None),
+                               dict(plan_sha256=current['plan_sha256']), dict(paired_ws63=updated),
+                               dict(ws63_deployment=str(fresh)), dict(media_txpd_trace=True)):
+                    with self.subTest(mixed=change), self.assertRaises(ValueError):
+                        o.check_refresh_receipt(base_root, record | change)
+                with self.assertRaises(ValueError):
+                    o.check_refresh_receipt(fresh, current | dict(vendor_rx_base_version=1))
+
         isolated = dict(plan, ws63_trial=o.SED_STAMP_TRIAL, ws63_deployment=o.SED_STAMP_TRIAL,
                         ws63_reused=True, prior_window=o.RX_STAMP_TRIAL,
                         original_309_deployment=o.RX_STAMP_TRIAL, restore_309=o.RX_STAMP_READBACK,

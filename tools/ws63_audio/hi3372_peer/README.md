@@ -1601,3 +1601,18 @@ PYTHONPATH=tools/ws63_audio:$p python3 -B "$p/map_replay.py" --explain-events --
 输出 windows[].rx_stamps.base_reads。检查 sampled、mismatches 及每行两个原数。
 同事件双读不等只将该行 stable_raw 置空，不推算序号或修补原值。没有该开关的历史
 窗口必须没有新行。离线工具不会复位、写入或联系设备，也不授予新镜像烧录资格。
+
+RX_BASE 实装窗口沿用上述离线读法。仓库根目录运行以下主机回归，依赖 Python 3
+及原有测试环境，结果输出到终端，不碰设备。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_coupler_rf test_observe_309 test_observe_3372
+```
+
+`hi3372-rx-base-window-20261213` 仅匹配 HANDOFF 方格 G 和新签名的 309 T。
+输入包括固定 plan.json、CHILD_MAP 整区前镜像、方格退场记录和镜像证据。
+observe_309.py 的 --readback-build 仅读新部署的 AP1 应用区，独立标记 RX_BASE_AP1。
+observe_3372.py 与 observe_309.py 的联网观测入口会复位各自板卡，
+输出 observed-3372、observe 和原始 UART。烧录由独立 serial_flash.py 负责。
+前一代退场为故障移组，不能拿其回执冒充本轮安装、正常 RELEASE 或正式收帧。
