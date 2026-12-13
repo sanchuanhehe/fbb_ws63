@@ -5,6 +5,12 @@
 #include "tcxo.h"
 #include <string.h>
 
+#ifdef WS63_AUDIO_VENDOR_IV_LAST
+#if !defined(WS63_AUDIO_VENDOR_LINK_CHECK) || !defined(WS63_AUDIO_VENDOR_INSTALL_CHECK) || defined(WS63_AUDIO_PCM_WRONG_KEY_ROLE)
+#error "IV order comparison requires both link readbacks and the normal protected owner"
+#endif
+#endif
+
 /* Original Controller IV function mutates its 8B input before calling ROM.
  * Preserve that behavior exactly. The key wrapper observes the final 16B
  * selection made by retrieve_sk, not its algorithm-dependent hash output.
@@ -357,6 +363,11 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
     if(r==AUDIO_OK && p->iso_active)r=AUDIO_E_BUSY;
     if(r==AUDIO_OK && p->claim_installed)r=AUDIO_E_STATE;
     if(r==AUDIO_OK)r=identity(id,&mask);
+#ifdef WS63_AUDIO_VENDOR_IV_LAST
+    /* Only the authenticated T constructor. Repeat the reservation exclusion
+     * at use, before any write, even if the grant was already checked. */
+    if(r==AUDIO_OK && (role!=1 || mask==p->parent_mask))r=AUDIO_E_SECURITY;
+#endif
     if(r==AUDIO_OK && (!s || !env || em_get_sed_type(iob)!=9 ||
        (s[0]&31u)!=(role?5u:4u) || (s[2]&0xf00u) ||
        s[3]!=(uint16_t)mask || s[4]!=(uint16_t)(mask>>16) ||
@@ -377,6 +388,13 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
         uint8_t iv[8];
         for(unsigned i=0;i<8;i++)iv[i]=p->iv_basis[i];
         for(unsigned i=0;i<4;i++)iv[i]^=(uint8_t)(mask>>(8u*i));
+#ifdef WS63_AUDIO_VENDOR_IV_LAST
+        /* Mirror the bmic enable/key/vector call order only. This child has
+         * never been scheduled. Keep the same per-link vector, one enable,
+         * both protections and the post-write checks before publication.
+         * Do not call the vendor default initializer or reset counters. */
+        encrypt_enable_ccmctr_enc(p->algorithm,0,iob,1,1);
+#endif
 #ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
         if(role==WS63_AUDIO_PCM_WRONG_KEY_ROLE) {
             /* Explicit negative test only: corrupt the child's installation
@@ -389,7 +407,9 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
 #endif
         __real_encrypt_set_ccmctr_session_key(p->algorithm,iob,p->session_key);
         encrypt_set_ccmctr_initial_vector(p->algorithm,iob,iv);
+#ifndef WS63_AUDIO_VENDOR_IV_LAST
         encrypt_enable_ccmctr_enc(p->algorithm,0,iob,1,1);
+#endif
         volatile uint8_t *v=iv;for(unsigned i=0;i<8;i++)v[i]=0;
         o->child_protection=s[2]&0xf00u;
         if(o->child_protection!=0xf00u)r=invalidate(p,AUDIO_E_SECURITY);

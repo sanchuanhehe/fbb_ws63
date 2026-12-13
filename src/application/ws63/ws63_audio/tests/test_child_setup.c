@@ -3,6 +3,16 @@
 #include "test_parent_crypto.c"
 #undef main
 
+static void check_order(void)
+{
+    assert(hw_writes==3);
+#ifdef WS63_AUDIO_VENDOR_IV_LAST
+    assert(!memcmp(hw_order,"EKI",3));
+#else
+    assert(!memcmp(hw_order,"KIE",3));
+#endif
+}
+
 static void trial(unsigned omitted,unsigned changed)
 {
     ws63_parent_crypto p={0};uint32_t id=0;
@@ -13,7 +23,8 @@ static void trial(unsigned omitted,unsigned changed)
     assert(ws63_parent_crypto_reserve_iob(3,9,1,0,&id)==AUDIO_OK);
     construct(id,1);
     assert(ws63_parent_crypto_install_iob(3,9,1,id,1,1)==(omitted?AUDIO_E_SECURITY:AUDIO_OK));
-    assert(hw_writes==3 && ws63_parent_crypto_iob_owned(3,9,1,1));
+    check_order();
+    assert(ws63_parent_crypto_iob_owned(3,9,1,1));
     ws63_parent_crypto_observation *o=&p.observation;
     assert(o->setup_checked==1 && o->setup_matched==(unsigned)!omitted);
     assert(o->link_checks==1 && o->link_unreadable==1 && !o->parent_sync);
@@ -88,11 +99,63 @@ static void selectors(unsigned a,unsigned b)
     retired(&p);assert(!locks);
 }
 
+/* Synthetic material only. Both call orders must yield the same per-link
+ * derivation and keep the old claim burned until genuine retirement. */
+static void generations(void)
+{
+    ws63_parent_crypto p={0};
+    uint32_t previous=0;
+    uint8_t old[8]={0};
+    omitted_word=0;reg(3)[2]=0xf00;
+    assert(ws63_parent_crypto_bind(&p,3,9)==AUDIO_OK);
+    inputs(&p,0);assert(ws63_parent_crypto_seal(&p)==AUDIO_OK);
+    for(uint32_t epoch=1;epoch<=3;epoch++) {
+        uint32_t id=0;
+        hw_writes=0;
+        if(previous)assert(ws63_parent_crypto_reserve_iob(3,9,epoch,previous,&id)==AUDIO_E_SECURITY);
+        assert(ws63_parent_crypto_reserve_iob(3,9,epoch,0,&id)==AUDIO_OK && id>previous);
+        construct(id,1);
+        uint32_t sync=reg(1)[3]|((uint32_t)reg(1)[4]<<16);
+        assert(sync!=p.parent_mask);
+#ifdef WS63_AUDIO_VENDOR_IV_LAST
+        uint32_t saved=p.parent_mask;p.parent_mask=sync;
+        assert(ws63_parent_crypto_install_iob(3,9,epoch,id,1,1)==AUDIO_E_SECURITY);
+        p.parent_mask=saved;
+        construct(id,0);
+        assert(ws63_parent_crypto_install_iob(3,9,epoch,id,1,0)==AUDIO_E_SECURITY);
+        construct(id,1);
+#endif
+        for(unsigned word=32;word<=37;word++) {
+            reg(1)[word]=1;
+            assert(ws63_parent_crypto_install_iob(3,9,epoch,id,1,1)==AUDIO_E_SECURITY);
+            assert(!hw_writes && !p.iso_active && reg(1)[word]==1);
+            reg(1)[word]=0;
+        }
+        hw_failure=(epoch==3);
+        assert(ws63_parent_crypto_install_iob(3,9,epoch,id,1,1)==(hw_failure?AUDIO_E_SECURITY:AUDIO_OK));
+        check_order();
+        assert(ws63_parent_crypto_iob_owned(3,9,epoch,1));
+        if(!hw_failure) {
+            for(unsigned i=0;i<8;i++)
+                assert(hw_iv[i]==(uint8_t)(p.iv_basis[i]^(i<4?sync>>(8*i):0)));
+            assert(!memcmp(hw_key,p.session_key,16) && (!previous || memcmp(hw_iv,old,8)));
+            memcpy(old,hw_iv,sizeof(old));
+        }
+        assert(ws63_parent_crypto_install_iob(3,9,epoch,id,1,1)!=AUDIO_OK && hw_writes==3);
+        assert(ws63_parent_crypto_retire_iob(3,9,epoch,1)==AUDIO_E_BUSY);
+        child_live=child_lm_live=0;
+        assert(ws63_parent_crypto_retire_iob(3,9,epoch,1)==AUDIO_OK);
+        previous=id;
+    }
+    hw_failure=0;retired(&p);
+}
+
 int main(void)
 {
     trial(0,0);
     for(unsigned i=1;i<=4;i++)trial(i,0);
     for(unsigned i=1;i<=8;i++)trial(0,i);
     for(unsigned a=0;a<4;a++)for(unsigned b=0;b<4;b++)selectors(a,b);
+    generations();
     return 0;
 }

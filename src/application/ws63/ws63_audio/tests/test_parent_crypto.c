@@ -17,6 +17,11 @@ uint32_t g_em_size=sizeof(ws63_test_em);
 uint16_t g_em_comm_sed_offset=128;
 static uint8_t child_env,child_lm,child_live,child_lm_live,hw_key[16],hw_iv[8];
 static unsigned hw_writes,hw_failure,authenticated=1,encrypted=1;
+static char hw_order[3];
+static void record_write(char operation)
+{
+    hw_order[hw_writes%3]=operation;++hw_writes;
+}
 static unsigned auth_queries,encryption_queries;
 static volatile uint16_t *reg(uint16_t h)
 { return (volatile uint16_t *)(ws63_test_em+g_em_comm_sed_offset+196u*h); }
@@ -30,7 +35,7 @@ static unsigned omitted_word;
 #endif
 void encrypt_set_ccmctr_initial_vector(unsigned alg,uint16_t h,const uint8_t *iv)
 {
-    assert(locks && alg==1 && h==1);memcpy(hw_iv,iv,8);++hw_writes;
+    assert(locks && alg==1 && h==1);memcpy(hw_iv,iv,8);record_write('I');
 #ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
     /* Fixture for the four stores in the pinned 309 ROM. */
     for(unsigned i=0;i<4;i++)if(i+1!=omitted_word)
@@ -38,7 +43,7 @@ void encrypt_set_ccmctr_initial_vector(unsigned alg,uint16_t h,const uint8_t *iv
 #endif
 }
 void encrypt_enable_ccmctr_enc(unsigned alg,unsigned protection,uint16_t h,unsigned tx,unsigned rx)
-{ assert(locks && alg==1 && !protection && h==1 && tx==1 && rx==1);if(!hw_failure)reg(h)[2]|=0xf00u;++hw_writes; }
+{ assert(locks && alg==1 && !protection && h==1 && tx==1 && rx==1);if(!hw_failure)reg(h)[2]|=0xf00u;record_write('E'); }
 unsigned osal_irq_lock(void) { return locks++; }
 void osal_irq_restore(unsigned k) { assert(locks==k+1);locks=k; }
 int osal_in_interrupt(void) { return (int)irq; }
@@ -51,7 +56,7 @@ void native_lm_gle_acb_set_iv(unsigned alg,uint16_t h,uint8_t *p)
 }
 void __real_encrypt_set_ccmctr_session_key(unsigned alg,uint16_t h,const uint8_t *p)
 {
-    if(h==1) { assert(locks && alg==1);memcpy(hw_key,p,16);++hw_writes; }
+    if(h==1) { assert(locks && alg==1);memcpy(hw_key,p,16);record_write('K'); }
     else assert(!locks);
     ++key_calls;last_handle=h;last_algorithm=alg;last_pointer=p;
 }

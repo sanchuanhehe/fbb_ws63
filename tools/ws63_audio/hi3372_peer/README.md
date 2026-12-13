@@ -1854,6 +1854,15 @@ Python 环境，命令仅构建，不烧录或复位。链接审计要求初装�
 按当前父链公开同步字核对一致和子链原有核对一致次数。任意缺项、饱和、
 不可读、选择变化都不能判为稳定匹配。合成 EM 用 `test_child_setup` 复核。
 
+IV_LAST 在完整 LINK_CHECK 构建命令后加 `--vendor-iv-last` 并换用新的输出名。
+原命令见 `artifacts/ws63-audio/hi3372-iv-last-check-20261214/build.sh`。依赖同上，
+仅编译受保护的 309 T。检查 manifest 的 vendor_iv_last_version 和
+child_enable_key_iv_sites，以及签名镜像、FWPKG、ELF。默认顺序不变。
+此开关仅移前首次排程前的保护使能，不提供指定 IV、密钥、计数器或改变
+父子关系的选项。主机测试 `ctest --test-dir "$build" -R owned_child_setup`。
+从工程根运行 `bash artifacts/ws63-audio/hi3372-iv-last-check-20261214/verify-a.sh`
+可离线核对旧 ELF 与方格签名镜像的顺序，不接触设备。
+
 LINK_CHECK 用 `observe_309.link_plan()` 锁定本轮 309 应用和上轮已安装的 G。
 `observe_309.link_predecessor()` 要求前 0x194000 B 等于上次完整回读，尾扇区
 与两份更早的整区记录一致。`observe_3372.check_link_predecessor()` 要求

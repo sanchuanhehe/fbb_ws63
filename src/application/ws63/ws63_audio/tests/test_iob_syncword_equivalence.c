@@ -12,10 +12,16 @@ static void equivalent(uint32_t pid,uint8_t frame)
     uint32_t a[2]={1,2},b[2]={1,2};
     assert(old_encode(pid,frame,a)==audio_iob_syncword_encode(pid,frame,b));
     assert(!memcmp(a,b,sizeof(a)));
+    /* Show injectivity of the FT1 selector across all public PID values.
+     * This alone cannot exclude an equal parent selector or prove engine state. */
+    if(frame==0 && pid<=0xffffffu)
+        assert((((b[0]^UINT32_C(0x0dd4259f))>>2)&0xffffffu)==pid && b[1]==0);
     for(unsigned n=0;n<2;n++)digest=(digest^a[n])*16777619u;
     a[0]=b[0]=0x12345678u;a[1]=b[1]=0xabcdef01u;
     audio_result x=old_checked(pid,frame,a),y=audio_iob_syncword_encode_validated(pid,frame,b);
     assert(x==y && !memcmp(a,b,sizeof(a)));
+    if(frame==0 && y==AUDIO_OK)
+        assert((((b[0]^UINT32_C(0x0dd4259f))>>2)&0xffffffu)==pid && b[1]==0);
     if(x!=AUDIO_OK){assert(a[0]==0x12345678u && a[1]==0xabcdef01u);++rejected;}
 }
 int main(void)

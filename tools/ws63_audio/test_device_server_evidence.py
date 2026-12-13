@@ -35,6 +35,21 @@ def deferred_fixture():
 
 
 class DeviceServerEvidence(unittest.TestCase):
+    def test_child_initialization_order_is_bounded_to_the_real_owner(self):
+        name='ws63_parent_crypto_install_iob'
+        nm=f'00290000 0000000c T {name}\n'
+        entry=f'00290000 <{name}>:\n'
+        enable='290000: 0000007b  jal16 138ec2 <encrypt_enable_ccmctr_enc>\n'
+        key='290004: 0000007b  jal16 138ea6 <encrypt_set_ccmctr_session_key>\n'
+        iv='290008: 0000007b  jal16 138e8a <encrypt_set_ccmctr_initial_vector>\n'
+        body=entry+enable+key+iv
+        expected=(0x138ec2,0x138ea6,0x138e8a)
+        self.assertEqual(build_audio.child_init_order(body+iv.replace('290008','29000c'),nm),expected)
+        for wrong in (body.replace('jal16','j16'),body.replace('138e8a','138eaa'),
+                      body.replace('290008','29000c'),body.replace('session_key','other'),
+                      body+body,entry+enable+key+iv+iv):
+            self.assertNotEqual(build_audio.child_init_order(wrong,nm),expected)
+
     def test_length_call_is_scoped_to_one_native_iob_relocation(self):
         data=('RELOCATION RECORDS FOR [.text.evt_task_gle_iob_process_rx_desc_isr]:\n'
               '00000128 R_RISCV_CALL evt_task_gle_get_rx_length\n')
@@ -80,9 +95,10 @@ class DeviceServerEvidence(unittest.TestCase):
         b2_map = tx_pd + ['--vendor-b2-map']
         readback = b2_map + ['--vendor-install-check']
         links = readback + ['--vendor-link-check']
+        iv_last = links + ['--vendor-iv-last']
         # Stop at the first output operation, before creating files or calling the SDK.
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
-            valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links)
+            valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links, iv_last)
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
@@ -114,6 +130,8 @@ class DeviceServerEvidence(unittest.TestCase):
             reject(['--vendor-link-check'])
             reject(b2_map + ['--vendor-link-check'])
             reject(links + ['--pcm-restart'])
+            reject(['--vendor-iv-last'])
+            reject(readback + ['--vendor-iv-last'])
             for profile in valid[1:]:
                 for option in ('--query-vendor-context', '--query-native-auth', '--pcm-secure', '--query-peer-source',
                                '--query-native-open', '--query-source-config', '--peer-discovery'):

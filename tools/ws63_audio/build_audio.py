@@ -657,6 +657,27 @@ def sized_function_assembly(assembly,nm):
     return '\n'.join(lines)+'\n'
 
 
+def child_init_order(assembly, nm):
+    """Ordered direct ROM sites in the bounded child owner only, not execution evidence."""
+    from stack_audit import instructions
+    targets = {0x138e8a:'encrypt_set_ccmctr_initial_vector',
+               0x138ea6:'encrypt_set_ccmctr_session_key', 0x138ec2:'encrypt_enable_ccmctr_enc'}
+    bodies = re.findall(r'^([0-9a-f]+) <ws63_parent_crypto_install_iob>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)',
+                        sized_function_assembly(assembly,nm),re.M|re.S)
+    if len(bodies)!=1:
+        return ()
+    calls = []
+    for _,op,arg in instructions(bodies[0][1]):
+        if op not in ('jal','jal16','call'):
+            continue
+        match = re.fullmatch(r'(?:ra,\s*)?([0-9a-f]+) <([^>]+)>',arg)
+        if match and int(match[1],16) in targets:
+            if targets[int(match[1],16)]!=match[2]:
+                return ()
+            calls.append(int(match[1],16))
+    return tuple(calls)
+
+
 def query_rx_length_link(assembly, nm):
     """Pinned native alias has no ELF size. Use only the call/zero-test/tail
     sequence inside the known parser prefix, not any following data."""
@@ -1208,6 +1229,8 @@ def validate_vendor_install(parser, args):
                                 profile['vendor_install_check'] = True
                                 if getattr(args,'vendor_link_check',False):
                                     profile['vendor_link_check'] = True
+                                    if getattr(args,'vendor_iv_last',False):
+                                        profile['vendor_iv_last'] = True
     mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
                   if key not in ('name', 'artifact_root') and value != profile.get(key, parser.get_default(key))]
     if mismatches:
@@ -1336,6 +1359,8 @@ def main():
                    help='check owned child installation locally on the isolated --vendor-b2-map follower')
     p.add_argument('--vendor-link-check',action='store_true',
                    help='observe both local SED selectors on the isolated --vendor-install-check follower')
+    p.add_argument('--vendor-iv-last',action='store_true',
+                   help='compare enable/key/vector order on the unpublished protected --vendor-link-check child')
     p.add_argument('--vendor-rx-base',action='store_true',
                    help='sample the RX base twice at existing stamps on the isolated --vendor-child-map follower')
     p.add_argument('--query-media',action='store_true',
@@ -1494,6 +1519,8 @@ def main():
         p.error('--vendor-install-check requires --vendor-b2-map')
     if a.vendor_link_check and not a.vendor_install_check:
         p.error('--vendor-link-check requires --vendor-install-check')
+    if a.vendor_iv_last and not a.vendor_link_check:
+        p.error('--vendor-iv-last requires --vendor-link-check')
     if a.vendor_b2_map and not a.vendor_tx_pd:
         p.error('--vendor-b2-map requires --vendor-tx-pd')
     if a.vendor_tx_pd and not a.vendor_rx_base:
@@ -2190,6 +2217,7 @@ def main():
     env['WS63_AUDIO_VENDOR_B2_MAP']=str(int(a.vendor_b2_map))
     env['WS63_AUDIO_VENDOR_INSTALL_CHECK']=str(int(a.vendor_install_check))
     env['WS63_AUDIO_VENDOR_LINK_CHECK']=str(int(a.vendor_link_check))
+    env['WS63_AUDIO_VENDOR_IV_LAST']=str(int(a.vendor_iv_last))
     env['WS63_AUDIO_VENDOR_RX_BASE']=str(int(a.vendor_rx_base))
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
     env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
@@ -2908,6 +2936,9 @@ def main():
                         if a.vendor_link_check:
                             checks[entry+'_link_check']=cold_control_call_witness(
                                 disassembly,entry,'ws63_link_setup_sample')
+                    if a.vendor_iv_last:
+                        checks['child_enable_key_iv_sites']=child_init_order(
+                            disassembly,nm)==(0x138ec2,0x138ea6,0x138e8a)
                 if a.query_peer_control:
                     checks.update(query_peer_control_link(disassembly, nm, media=a.query_media))
                     if a.query_media:
@@ -3237,6 +3268,7 @@ def main():
         **({'vendor_b2_map_version':1} if a.vendor_b2_map else {}),
         **({'vendor_install_check_version':1} if a.vendor_install_check else {}),
         **({'vendor_link_check_version':1} if a.vendor_link_check else {}),
+        **({'vendor_iv_last_version':1} if a.vendor_iv_last else {}),
         **({'vendor_rx_base_version':1} if a.vendor_rx_base else {}),
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,
