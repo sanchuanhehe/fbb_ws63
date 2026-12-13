@@ -129,6 +129,50 @@ class HandoffSourceSlots(unittest.TestCase):
 
 
 class NativeMedia(unittest.TestCase):
+    def test_rx_first_boundary_is_not_a_source_span_or_peer_clock(self):
+        fg = dict(generation=9, conn=12, member=162, streaming=3, source_begin=410000,
+                  first_generated=420010, callbacks=42, valid=41, consumed=35, generated=1, accepted=1)
+        def sample(*, observed=419999, callbacks=40, valid=40, consumed=34, opened=1):
+            return struct.pack('<6I3Q4I', 0x444c5852, 1, 64, 9, 12, 162,
+                               10000, 410000, observed, callbacks, valid, consumed, opened)
+        gate = m.rx_lead(sample(), fg)
+        self.assertTrue(gate['complete'])
+        self.assertEqual((gate['slip_us'], gate['first_generation_after_gate_us']), (9999, 11))
+        for field, value in dict(generation=8, conn=10, member=163, streaming=1, source_begin=419999,
+                                 first_generated=419998, valid=39, consumed=33).items():
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                m.rx_lead(sample(), fg | {field:value})
+        for bad in (sample(observed=409999), sample(observed=420000), sample(opened=0), sample(opened=2),
+                    sample(valid=41), sample(callbacks=42), sample(consumed=41), sample()[:-1]):
+            with self.assertRaises(ValueError):
+                m.rx_lead(bad, fg)
+        closed = sample(observed=0, callbacks=0, valid=0, consumed=0, opened=0)
+        with self.assertRaises(ValueError):
+            m.rx_lead(closed, fg)
+        aborted = fg | dict(source_begin=0, first_generated=0, generated=0, accepted=0)
+        self.assertFalse(m.rx_lead(closed, aborted)['complete'])
+        self.assertFalse(m.rx_lead(bytes(64), None)['initialized'])
+
+    def test_loss_tail_reconciliation_keeps_original_live_conflict(self):
+        from test_credit_tail import fixture
+        raw, done = fixture('before')
+        member = dict(initialized=True, last_state=2, generation=7, connection=1,
+                      set=8, label=0, handle=0xa2, last_reason=0x13, up=1, down=1,
+                      host_linked=1, foreign=0, failed=0, create_rc=0)
+        fg = dict(initial_credit=16, accepted=3)
+        tail = m.member_tail(raw, done, member)
+        good = struct.pack('<3I', 1, 1, 0)
+        self.assertTrue(m.loss_tail(good, done, tail, fg)['reconciled'])
+        for bad in ((2,1,0), (1,2,0), (1,1,2), (0,0,0)):
+            self.assertFalse(m.loss_tail(struct.pack('<3I', *bad), done, tail, fg)['reconciled'])
+        for changed in (fg | dict(initial_credit=15), fg | dict(accepted=2)):
+            self.assertFalse(m.loss_tail(good, done, tail, changed)['reconciled'])
+        self.assertFalse(m.loss_tail(good, done, m.member_tail(raw, done, {}), fg)['reconciled'])
+        self.assertFalse(done['balanced'])
+        self.assertEqual(done['conflict'], 1)
+        with self.assertRaises(ValueError):
+            m.loss_tail(good[:-1], done, tail, fg)
+
     @staticmethod
     def retired_tx():
         # Parent, stream and public session are deliberately different.

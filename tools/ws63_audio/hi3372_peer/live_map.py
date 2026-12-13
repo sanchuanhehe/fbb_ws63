@@ -11,7 +11,8 @@ from map_replay import UART, board, require, schedule
 from observe_309 import (LIVE_MAP_TRIAL, check_live_map_plan, MAP_INGRESS_TRIAL,
                          check_map_ingress_plan, MEMBER_RX_TRIAL, check_member_rx_plan,
                          TX_PD_TRIAL, check_tx_pd_plan, TX_WIRE_TRIAL, check_tx_wire_plan,
-                         TX_PD_WINDOWS, B2_MAP_TRIAL, check_b2_map_plan)
+                         TX_PD_WINDOWS, B2_MAP_TRIAL, check_b2_map_plan, B2_MAP_WINDOWS,
+                         RX_LEAD_TRIAL, check_rx_lead_plan)
 from sed_channels import snapshot
 from syncword_reference import encode
 
@@ -399,7 +400,9 @@ def review(trial):
         ingress = trial.name != LIVE_MAP_TRIAL
         tx_pd = trial.name in TX_PD_WINDOWS
         member_rx = trial.name == MEMBER_RX_TRIAL or tx_pd
-        if trial.name == B2_MAP_TRIAL:
+        if trial.name == RX_LEAD_TRIAL:
+            check_rx_lead_plan(json.loads(plan))
+        elif trial.name == B2_MAP_TRIAL:
             check_b2_map_plan(json.loads(plan))
         elif trial.name == TX_WIRE_TRIAL:
             check_tx_wire_plan(json.loads(plan))
@@ -430,7 +433,7 @@ def review(trial):
             if member_rx:
                 require(receipt.get('member_rx_version') == 1 and receipt.get('live_map_ap0_only') is True,
                         'missing member RX scope')
-            bracket = trial.name == B2_MAP_TRIAL
+            bracket = trial.name in B2_MAP_WINDOWS
             if bracket:
                 require(all(type(receipt.get(k)) is int and receipt[k] == 1
                             for k in ('vendor_b2_map_version', 'rx_bracket_version')), 'unbound RX brackets')
@@ -448,7 +451,7 @@ def review(trial):
         report['uart_sha256'] = hashlib.sha256(data).hexdigest()
         require(t['uart_sha256'] == report['uart_sha256'] and t['boot_count'] == 1 and
                 0 <= start < len(data), 'T UART identity')
-        report['t'] = follower(data[start:], b2=trial.name == B2_MAP_TRIAL)
+        report['t'] = follower(data[start:], b2=trial.name in B2_MAP_WINDOWS)
     except ERRORS as exc:
         report['errors']['t'] = str(exc)
     if not report['errors']:

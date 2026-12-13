@@ -16,7 +16,7 @@ from secure_pcm_evidence import _row, fault_source_observation
 from tx_handoff import decode_handoff, source_tail
 from media_txpd import bind_map, read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
-                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, check_install_pair, check_refresh_receipt, read_objects,
+                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_LEAD_SIGNED, check_install_pair, check_refresh_receipt, read_objects,
                           native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -74,6 +74,35 @@ def media(raw):
                      v['callbacks'] == v['valid'] + v['invalid'] + v['repeat'] and
                      v['callbacks'] == v['icb']['delivered'] + v['icb']['refused'])
     return v
+
+
+def rx_lead(raw, fg):
+    """G's local RX-first snapshot. Its cutoff is before generating, not an RF timestamp."""
+    if not checked(raw, 64, 0x444c5852):
+        return dict(initialized=False, complete=False)
+    row = fields(raw, 12, 'generation conn member')
+    if (not fg or not row['generation'] or row['member'] > 4095 or
+            any(fg[k] != v for k, v in row.items())):
+        raise ValueError('crossed RX lead identity')
+    row.update(fields(raw, 24, 'begin due observed', 'Q'))
+    row.update(fields(raw, 48, 'callbacks valid consumed opened'))
+    if (not row['begin'] or row['due'] != row['begin'] + 400000 or row['opened'] not in (0, 1)
+            or not row['consumed'] <= row['valid'] <= row['callbacks']
+            or any(row[k] > fg[k] for k in ('callbacks','valid','consumed'))
+            or row['callbacks'] - row['valid'] > fg['callbacks'] - fg['valid']):
+        raise ValueError('inconsistent RX lead snapshot')
+    if not row['opened']:
+        if any(row[k] for k in ('observed','callbacks','valid','consumed')) or any(
+                fg[k] for k in ('source_begin','first_generated','generated','accepted')):
+            raise ValueError('source without RX lead gate')
+        return dict(row, initialized=True, complete=False)
+    slip = row['observed'] - row['due']
+    if (fg['streaming'] != 3 or fg['source_begin'] != row['due'] or not 0 <= slip < 10000 or
+            (fg['generated'] and fg['first_generated'] < row['observed']) or
+            (not fg['generated'] and (fg['first_generated'] or fg['accepted']))):
+        raise ValueError('RX lead timing or START')
+    return dict(row, initialized=True, complete=True, slip_us=slip,
+                first_generation_after_gate_us=fg['first_generated']-row['observed'] if fg['generated'] else None)
 
 
 def endpoint_result(raw, cmd, ap, opening, paths):
@@ -897,6 +926,33 @@ def member_tail(raw, completed, member):
     return result
 
 
+def loss_tail(raw, completed, tail, fg):
+    """Reconcile post-DOWN event and packet totals. Never change the live ledger."""
+    if len(raw) != 12:
+        raise ValueError('loss tail size')
+    v = fields(raw, 0, 'checked returned first_bad')
+    v.update(reconciled=False, scope='post-DOWN Host returns only')
+    if (not completed or not fg or not tail['consistent'] or
+            tail['order'] != 'down_before_event' or not tail['delta_observed']):
+        return v
+    c, n, k = completed, completed['member_events'], completed['last_count']
+    rows = tail['samples']
+    down, before, after = (rows[key] for key in ('down','before','after'))
+    prefix, late = n - v['checked'], v['returned']
+    initial = fg['initial_credit']
+    v['reconciled'] = bool(
+        not v['first_bad'] and all(c['checks'][s] for s in ('same_member','counts','first_event'))
+        and not any(c[s] for s in ('malformed','missing','saturated','clamped','delta_error','irq','zero'))
+        and 0 < v['checked'] == c['conflict'] <= n and not c['last']['flags']
+        and n == c['returns'] and c['paired'] == prefix == down['member_events'] == down['returns']
+        and c['raw_total'] == fg['accepted'] == c['accepted'] and c['applied'] == down['raw_total'] == c['raw_total']-late
+        and all(r['flags'] & 128 for r in rows.values())
+        and k <= late <= initial and down['pending'] == late and down['credit'] == initial-late
+        and before['pending'] == k and before['credit'] == initial-k
+        and not after['pending'] and after['credit'] == initial)
+    return v
+
+
 def fault_owners(read, paths, member):
     """Local post-window objects only. No Controller release or reusable-credit claim."""
     fmt = struct.Struct('<IHBxBBHH2xIIB3x')
@@ -1061,7 +1117,7 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
         credits = media_completions(read('media-completions'),paths,fg)
         checks['member_credit'] = bool(credits and credits['balanced'])
         extra['media_completions'] = credits
-        if signed == HOST_HANDOFF_SIGNED:
+        if signed in (HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED):
             handoff = decode_handoff(read('tx-handoff'), paths, fg, credits)
             extra['tx_handoff'] = handoff
             checks['tx_handoff'] = bool(handoff and handoff['complete'])
@@ -1069,6 +1125,11 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
             # Supplemental evidence only. The original live credit verdict stands.
             extra['credit_tail'] = member_tail(read('media-credit-tail'), credits,
                                                native_member_record(read('native-member')))
+        if signed == HOST_LEAD_SIGNED:
+            extra['rx_lead'] = rx_lead(read('rx-lead'), fg)
+            checks['source_order'] = bool(checks['same_member'] and checks['start_reply'] and
+                                          checks['reverse_start'] and extra['rx_lead']['complete'])
+            extra['loss_tail'] = loss_tail(read('media-loss-tail'), credits, extra['credit_tail'], fg)
     if signed in HOST_OWNER_IMAGES:
         extra['fault_owners'] = fault_owners(read, paths, native_member_record(read('native-member')))
     if plan.get('query_start_version')==1:

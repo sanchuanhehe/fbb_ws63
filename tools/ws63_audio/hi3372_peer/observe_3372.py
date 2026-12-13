@@ -22,7 +22,8 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          MEMBER_RX_TRIAL, check_member_rx_plan,
                          TX_WIRE_TRIAL, check_tx_wire_plan, HOST_HANDOFF_SIGNED,
                          TX_PD_TRIAL, TX_PD_READBACK, TX_PD_PREIMAGE, TX_PD_ELF, TX_PD_REVISION, TX_PD_END,
-                         check_tx_pd_plan, TX_PD_WINDOWS, B2_MAP_TRIAL, check_b2_map_plan,
+                         check_tx_pd_plan, TX_PD_WINDOWS, B2_MAP_TRIAL, check_b2_map_plan, B2_MAP_WINDOWS,
+                         RX_LEAD_TRIAL, check_rx_lead_plan, HOST_LEAD_SIGNED, HOST_LEAD_ELF, HOST_LEAD_REVISION,
                          B2_MAP_ELF, B2_MAP_REVISION, B2_MAP_READBACK, IDLE_HANDOFF, IDLE_HANDOFF_RECEIPT)
 from media_txpd import SED_TRACE
 from audit_radio_reference import HI3372_CONTROLLER_PIN
@@ -131,12 +132,13 @@ HOST_START_SIGNED = '9353a9708672d9a5879e27f4b7c8b7b41ba742464fbb25a595886e3abce
 HOST_HANDOFF_LAYOUT = 'stock-native-media-handoff'
 HOST_HANDOFF_ELF = '919e3b2fe57c033999386a9f6928389daf95c24b86730b032be85e53fc178095'
 HANDOFF_REVISION = 'dbdb78b60e1b232b90602118b4fcb4ff3e990654'
-HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED, HOST_HANDOFF_SIGNED)
+HOST_LEAD_LAYOUT = 'stock-native-media-rx-lead'
+HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED, HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED)
 HOST_TAIL_IMAGES = (HOST_TAIL_SIGNED, *HOST_OWNER_IMAGES)
 HOST_FIXED_IMAGES = (HOST_CLOCK_SIGNED, *HOST_TAIL_IMAGES)
 HOST_FLOW_IMAGES = (HOST_FLOW_SIGNED, *HOST_FIXED_IMAGES)
 HOST_MEDIA_IMAGES = (HOST_MEDIA_SIGNED, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, *HOST_FLOW_IMAGES)
-HOST_TAIL_LAYOUTS = (HOST_TAIL_LAYOUT, HOST_FAULT_LAYOUT, HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT)
+HOST_TAIL_LAYOUTS = (HOST_TAIL_LAYOUT, HOST_FAULT_LAYOUT, HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT, HOST_LEAD_LAYOUT)
 HOST_FIXED_LAYOUTS = (HOST_CLOCK_LAYOUT, *HOST_TAIL_LAYOUTS)
 HOST_FLOW_LAYOUTS = (HOST_FLOW_LAYOUT, *HOST_FIXED_LAYOUTS)
 HOST_MEDIA_LAYOUTS = (HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT, *HOST_FLOW_LAYOUTS)
@@ -151,6 +153,7 @@ LIVE_MAP_WINDOWS = {
     TX_PD_TRIAL: (FANGGE_VENDOR_MEDIA_TX_PD_PAIR, check_tx_pd_plan, '4'),
     TX_WIRE_TRIAL: (FANGGE_VENDOR_MEDIA_TX_PD_PAIR, check_tx_wire_plan, '4'),
     B2_MAP_TRIAL: (FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, check_b2_map_plan, '5'),
+    RX_LEAD_TRIAL: (FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, check_rx_lead_plan, '6'),
 }
 LIVE_MAP_PAIRS = {window: rule[0] for window, rule in LIVE_MAP_WINDOWS.items()}
 CENTRE_MAP_PAIRS = (FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, *dict.fromkeys(LIVE_MAP_PAIRS.values()))
@@ -272,7 +275,11 @@ HOST_HANDOFF_RELEASE = ServiceRelease(HOST_HANDOFF_LAYOUT, HOST_HANDOFF_SIGNED, 
     HOST_START_RELEASE.full, '32c4022bd326bf5123e4a9969841095a6e80d31c2e9927d82d783945be55d973',
     HOST_START_RELEASE.span)
 QUERY_START_ELF = '1b372fb2e1e45c5f6005b8f59857af85161291c8e9443b0d04835ecb8fb094e0'
+HOST_LEAD_RELEASE = ServiceRelease(HOST_LEAD_LAYOUT, HOST_LEAD_SIGNED, 1202928,
+    HOST_HANDOFF_RELEASE.full, '05057dffc7ae890963e3adc2421ab8784caddf932b26981994065ca38713fe2a',
+    HOST_HANDOFF_RELEASE.span)
 MEDIA_PROFILES = {
+    HOST_LEAD_SIGNED: (HOST_LEAD_RELEASE, HOST_LEAD_ELF, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, B2_MAP_ELF),
     HOST_HANDOFF_SIGNED: (HOST_HANDOFF_RELEASE, HOST_HANDOFF_ELF,
                           FANGGE_VENDOR_MEDIA_QUERY_START_PAIR, QUERY_START_ELF),
     HOST_START_SIGNED: (HOST_START_RELEASE, HOST_START_ELF, FANGGE_VENDOR_MEDIA_START_PAIR,
@@ -331,6 +338,8 @@ REUSED_PEERS = {
 
 
 def media_pair_matches(signed, pair):
+    if signed == HOST_LEAD_SIGNED:
+        return pair == FANGGE_VENDOR_MEDIA_B2_MAP_PAIR
     if signed == HOST_HANDOFF_SIGNED and pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR:
         return True
     if pair in REUSED_PEERS:
@@ -434,7 +443,11 @@ def check_disconnected_handoff(root, proof):
     fresh = root/'preflight3372'
     if root.name == B2_MAP_TRIAL:
         return _idle_after_control_read(fresh, proof)
-    if root.name == TX_WIRE_TRIAL:
+    if root.name == RX_LEAD_TRIAL:
+        prior = ARTIFACTS / B2_MAP_TRIAL
+        digest = '7c6ecfb071ca2984e4188169ef576bf5a68e296cd290feada92ee34105b84ad4'
+        folders = (fresh,)
+    elif root.name == TX_WIRE_TRIAL:
         prior = ARTIFACTS / TX_PD_TRIAL
         digest = TX_PD_RETIRED
         folders = (fresh,)
@@ -496,6 +509,13 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
         raise ValueError('unregistered follower update')
     _, peer, expected = REUSED_PEERS[pair]
     root = trial.resolve()
+    if plan.get('signed') == HOST_LEAD_SIGNED:
+        check_install_pair(HOST_LEAD_SIGNED, pair, plan)
+        if (root != ARTIFACTS/RX_LEAD_TRIAL or proof != root/'flash3372' or deployment != root or
+                identity.get('readback_sha256') != expected or verified_announcer(root) != identity):
+            raise ValueError('need RX_LEAD installation and a fresh B2_MAP readback')
+        check_disconnected_handoff(root, ARTIFACTS/HANDOFF_TRIAL/'flash3372')
+        return
     if plan.get('signed') == HOST_HANDOFF_SIGNED and pair == FANGGE_VENDOR_MEDIA_QUERY_START_PAIR:
         # Unlike QUERY_START, only the G application changes here. Its proof
         # and a fresh, plan-bound 309 AP1 read must belong to the same trial.
@@ -629,14 +649,22 @@ def check_refresh_receipt(trial, receipt):
                              Path(receipt.get('ws63_deployment','')))
 
 
+def live_map_release(window):
+    return HOST_LEAD_RELEASE if window == RX_LEAD_TRIAL else HOST_HANDOFF_RELEASE
+
+
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
     isolated = 'sed_map_trace_version' in plan
     window = plan.get('ws63_trial')
     live_map = window in LIVE_MAP_PAIRS
+    if (signed == HOST_LEAD_SIGNED) != (window == RX_LEAD_TRIAL) or (
+            signed != HOST_LEAD_SIGNED and any(k in plan for k in
+                                               ('rx_lead_version','rx_lead_us','loss_tail_version'))):
+        raise ValueError('source order requires the isolated RX_LEAD installation')
     if live_map:
-        if signed != HOST_HANDOFF_SIGNED or pair != LIVE_MAP_PAIRS[window]:
-            raise ValueError('live map requires HANDOFF and the frozen follower for this window')
+        if signed != live_map_release(window).signed or pair != LIVE_MAP_PAIRS[window]:
+            raise ValueError('live map requires the frozen image pair for this window')
         _, verify_plan, _ = LIVE_MAP_WINDOWS[window]
         verify_plan(plan)
     elif pair in (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, FANGGE_VENDOR_MEDIA_TX_PD_PAIR,
@@ -655,8 +683,8 @@ def check_install_pair(signed, pair, plan):
             check_rx_base_plan(plan)
         elif pair == FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR:
             check_child_map_plan(plan)
-        if signed != HOST_HANDOFF_SIGNED:
-            raise ValueError('child map requires HANDOFF')
+        if signed != live_map_release(window).signed:
+            raise ValueError('child map requires the pinned G image')
     elif pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
         if isolated:
             check_sed_stamp_plan(plan)
@@ -666,7 +694,7 @@ def check_install_pair(signed, pair, plan):
             raise ValueError('RX stamp requires HANDOFF and the frozen follower build')
     elif 'rx_stamp_version' in plan or plan.get('ws63_trial') in (RX_STAMP_TRIAL, SED_STAMP_TRIAL):
         raise ValueError('RX stamp requires its own follower')
-    if signed == HOST_HANDOFF_SIGNED:
+    if signed in (HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED):
         if not live_map and pair != FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR and (
                 isolated or any(k in plan for k in ('txpd_pc', 'diagnostic_only', 'performance_eligible', 'hits'))):
             raise ValueError('HANDOFF installation uses normal traffic only')
@@ -718,7 +746,9 @@ def check_install_pair(signed, pair, plan):
                 raise ValueError('new retirement deployment required')
             required.update(ws63_reused=False, hi3372_trial=window, ws63_deployment=window,
                             projection_refresh=True, parked_ingress=True, fault_group=True)
-            if signed == HOST_HANDOFF_SIGNED:
+            if signed == HOST_LEAD_SIGNED:
+                required.update(start_methods_version=2, fangge_source_revision=HOST_LEAD_REVISION)
+            elif signed == HOST_HANDOFF_SIGNED:
                 required.update(start_methods_version=2, fangge_source_revision=HANDOFF_REVISION)
             elif signed == HOST_START_SIGNED:
                 required.update(restore_309=PARKED_READBACK, readback_309_expected=START_READBACK,
@@ -742,6 +772,9 @@ def check_install_pair(signed, pair, plan):
                             ws63_flash_range=[0x230000, TX_PD_END], restore_309=TX_PD_READBACK,
                             readback_309_expected=B2_MAP_READBACK, b2_ingress_version=1,
                             **live_map_features(window))
+            if window == RX_LEAD_TRIAL:
+                required.update(hi3372_trial=window, ws63_reused=True, original_309_deployment=B2_MAP_TRIAL,
+                                restore_309=B2_MAP_READBACK, prior_window=B2_MAP_TRIAL)
         elif pair == FANGGE_VENDOR_MEDIA_TX_PD_PAIR:
             required.update(hi3372_trial=HANDOFF_TRIAL, ws63_elf=TX_PD_ELF,
                             ws63_source_revision=TX_PD_REVISION, rx_event_track_version=1,
@@ -811,7 +844,7 @@ def check_install_pair(signed, pair, plan):
             raise ValueError('unexpected START decision record on historical follower')
         if pair not in B2_QUEUE_PAIRS and 'b2_ingress_version' in plan:
             raise ValueError('unexpected B2 ingress timing on historical follower')
-        if signed not in (HOST_START_SIGNED, HOST_HANDOFF_SIGNED) and 'start_methods_version' in plan:
+        if signed not in (HOST_START_SIGNED, HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED) and 'start_methods_version' in plan:
             raise ValueError('unexpected START transaction version for a historical layout')
         if signed in HOST_TAIL_IMAGES:
             required.update(credit_tail=True)
@@ -992,6 +1025,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == HOST_LEAD_ELF:
+        return HOST_LEAD_RELEASE
     if identity == HOST_HANDOFF_ELF:
         return HOST_HANDOFF_RELEASE
     if identity == HOST_START_ELF:
@@ -1042,7 +1077,7 @@ def service_install(proof, elf):
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
     if r.signed in HOST_TAIL_IMAGES:
-        previous_span = (HOST_FAULT_RELEASE.span if r.layout in (HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT)
+        previous_span = (HOST_FAULT_RELEASE.span if r.layout in (HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT, HOST_LEAD_LAYOUT)
                          else HOST_CLOCK_RELEASE.span)
         extra = r.span - previous_span
         if extra != 4096:
@@ -1186,11 +1221,13 @@ def poll_live_map(out, state, proc):
 
 
 def live_map_features(window):
-    """The two earlier TX_PD boots sample early. B2_MAP uses the late AP0 trigger."""
+    """Only B2_MAP uses the late TX_PD trigger. RX_LEAD samples during the lead."""
     tx_pd = window in TX_PD_WINDOWS
-    fields = dict(live_map_delay_ms=400 if window in (TX_PD_TRIAL, TX_WIRE_TRIAL) else 850)
-    if window == B2_MAP_TRIAL:
+    fields = dict(live_map_delay_ms=400 if window in (TX_PD_TRIAL, TX_WIRE_TRIAL, RX_LEAD_TRIAL) else 850)
+    if window in B2_MAP_WINDOWS:
         fields.update(vendor_b2_map_version=1, rx_bracket_version=1)
+    if window == RX_LEAD_TRIAL:
+        fields.update(rx_lead_version=1, rx_lead_us=400000, loss_tail_version=1)
     if window in (MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL) or tx_pd:
         fields.update(vendor_map_ingress_version=1, live_map_ap0_only=True)
     if window == MEMBER_RX_TRIAL or tx_pd:
@@ -1210,7 +1247,7 @@ def check_live_map_receipt(trial, receipt):
                     vendor_install_boot_sha256=hashlib.sha256((out/'normal-restart.log').read_bytes()).hexdigest())
     if any(k in receipt and k not in expected for k in
            ('member_rx_version', 'vendor_map_ingress_version', 'live_map_ap0_only', 'vendor_tx_pd_version',
-            'vendor_b2_map_version', 'rx_bracket_version')):
+            'vendor_b2_map_version', 'rx_bracket_version', 'rx_lead_version', 'rx_lead_us', 'loss_tail_version')):
         raise ValueError('crossed live map observation')
     event = receipt.get('live_map_trigger')
     if (any(type(receipt.get(k)) is not type(v) or receipt[k] != v for k, v in expected.items())
@@ -1243,8 +1280,8 @@ def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False,
     if live_map_boot:
         window = out.parent.name
         if (window not in LIVE_MAP_PAIRS or out.resolve() != ARTIFACTS / window / 'observed-3372' or stage != 'boot'
-                or layout != HOST_HANDOFF_LAYOUT or bcpu_status_window or (out/'live-map-go').exists()):
-            raise ValueError('live map signal is exclusive to the isolated HANDOFF boot')
+                or layout != live_map_release(window).layout or bcpu_status_window or (out/'live-map-go').exists()):
+            raise ValueError('live map signal requires the pinned isolated boot')
         env['PEER_LIVE_MAP'] = LIVE_MAP_WINDOWS[window][2]
     sed_window = out.parent.parent == ARTIFACTS and out.parent.name in SED_PREFLIGHT
     return {**env, 'READOUT': str(out), 'PEER_STAGE': stage,
@@ -1258,13 +1295,14 @@ def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False,
                                    HOST_TAIL_LAYOUT: HOST_TAIL_SIGNED,
                                    HOST_FAULT_LAYOUT: HOST_FAULT_SIGNED,
                                    HOST_HANDOFF_LAYOUT: HOST_HANDOFF_SIGNED,
+                                   HOST_LEAD_LAYOUT: HOST_LEAD_SIGNED,
                                    HOST_START_LAYOUT: HOST_START_SIGNED}.get(layout, ''),
             'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))}
 
 
 def check_live_tcl(out):
     """Evaluate the actual boot policy with no OpenOCD, probe or port. Stop at init."""
-    env = debug_environment(out, 'boot', HOST_HANDOFF_LAYOUT, live_map_boot=True)
+    env = debug_environment(out, 'boot', live_map_release(out.parent.name).layout, live_map_boot=True)
     mode = env['PEER_LIVE_MAP']
     expected = ' '.join([mode, *(str(int(int(mode) >= n)) for n in (2, 3, 4))])
     probe = """proc echo {s} {}
@@ -1677,14 +1715,17 @@ def records_for(layout):
         records.append(('peer-schedule', native_peer_schedule_record))
     if layout in HOST_PATH_LAYOUTS:
         records.append(('host-paths', lambda raw: host_path_record(raw, guarded=layout != HOST_PATH_LAYOUT)))
-    if layout in (HOST_FAULT_LAYOUT, HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT):
+    if layout in (HOST_FAULT_LAYOUT, HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT, HOST_LEAD_LAYOUT):
         for name, size in (('owner-paths',56), ('owner-stop',1), ('owner-cancel',1),
                            ('owner-invalid',1), ('owner-groups',4), ('owner-list',8)):
             records.append((name, lambda raw, n=size: media_snapshot(raw, n)))
     if layout in HOST_TAIL_LAYOUTS:
         records.append(('media-credit-tail',lambda raw: media_snapshot(raw,172)))
-    if layout == HOST_HANDOFF_LAYOUT:
+    if layout in (HOST_HANDOFF_LAYOUT, HOST_LEAD_LAYOUT):
         records.append(('tx-handoff',lambda raw: media_snapshot(raw,240)))
+    if layout == HOST_LEAD_LAYOUT:
+        records.append(('rx-lead',lambda raw: media_snapshot(raw,64)))
+        records.append(('media-loss-tail',lambda raw: media_snapshot(raw,12)))
     if layout in HOST_FIXED_LAYOUTS:
         records.append(('media-clock',lambda raw: media_snapshot(raw,40)))
     if layout in HOST_FLOW_LAYOUTS:
@@ -1694,7 +1735,7 @@ def records_for(layout):
                         ('first-tx-icb',lambda raw: media_snapshot(raw,400))))
     if layout in HOST_MEDIA_LAYOUTS:
         for name, size in (('control',100), ('ap-read',340), ('media-control',128),
-                           ('media-methods',144 if layout in (HOST_START_LAYOUT,HOST_HANDOFF_LAYOUT) else 84),
+                           ('media-methods',144 if layout in (HOST_START_LAYOUT,HOST_HANDOFF_LAYOUT,HOST_LEAD_LAYOUT) else 84),
                            ('local-audio',52), ('media',960), ('first-icb',24)):
             records.append((name, lambda raw, n=size: media_snapshot(raw, n)))
     return records
@@ -1781,7 +1822,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         require_armed(trial)
     live_map = trial.name in LIVE_MAP_PAIRS
     if live_map and (trial != ARTIFACTS/trial.name or not service_elf or (trial/'observe').exists()
-                     or any((boot_check, announcer_trial, bcpu_status_window, vendor_schedule, vendor_b0_t,
+                     or (boot_check and trial.name != RX_LEAD_TRIAL)
+                     or any((announcer_trial, bcpu_status_window, vendor_schedule, vendor_b0_t,
                              member_ready_trace, label_gate_trace, media_txpd))):
         raise ValueError('live map requires a fresh paired observation with no other trace')
     if media_txpd and (boot_check or not service_elf or announcer_trial or vendor_b0_t or
@@ -1863,8 +1905,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         raise ValueError('explicit one-shot TXPD observation and matching signed candidate required')
     identity = verified_announcer(announcer_trial or trial)
     pair = (identity['image'], identity['package_sha256'])
-    if live_map and (signed != HOST_HANDOFF_SIGNED or pair != LIVE_MAP_PAIRS[trial.name]):
-        raise ValueError('live map requires the original HANDOFF and the frozen follower for this window')
+    if live_map and (signed != live_map_release(trial.name).signed or pair != LIVE_MAP_PAIRS[trial.name]):
+        raise ValueError('live map requires the frozen applications for this window')
     install = pair in INSTALL_PAIRS
     if install or signed in HOST_PATH_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
@@ -1955,7 +1997,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     try:
         with p2_port() as fd:
             armed = time.monotonic_ns()
-            if trial.name in (TX_WIRE_TRIAL, B2_MAP_TRIAL):
+            if trial.name in (TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
                 gate = check_live_tcl(out)
                 if trial.name == TX_WIRE_TRIAL:
                     require_armed(trial)

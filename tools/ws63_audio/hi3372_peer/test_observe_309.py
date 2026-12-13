@@ -63,7 +63,7 @@ class SedReadback(unittest.TestCase):
             if line.startswith(("echo SED_AP1=", "echo HANDOFF_AP1=", "echo RX_STAMP_AP1=",
                                 "echo SED_STAMP_AP1=", "echo CHILD_MAP_AP1=", "echo RX_BASE_AP1=",
                                 "echo LIVE_MAP_AP1=", "echo MAP_INGRESS_AP1=", "echo MEMBER_RX_AP1=",
-                                "echo TX_PD_AP1=", "echo TX_WIRE_AP1=", "echo B2_MAP_AP1=")):
+                                "echo TX_PD_AP1=", "echo TX_WIRE_AP1=", "echo B2_MAP_AP1=", "echo RX_LEAD_AP1=")):
                 stdout.write((line[5:] + "\n").encode())
         stdout.write(b"CODE_END=running\n")
         return observer.subprocess.CompletedProcess(command, 0)
@@ -662,8 +662,13 @@ class SedReadback(unittest.TestCase):
 
 class AP1Observation(unittest.TestCase):
     def test_b2_map_requires_exact_new_echo_in_order(self):
+        for window, expected in ((observer.B2_MAP_TRIAL, "B2_MAP_AP1"), (observer.RX_LEAD_TRIAL, "RX_LEAD_AP1")):
+            with self.subTest(window=window):
+                self._check_map_echo(window, expected)
+
+    def _check_map_echo(self, window, expected):
         with tempfile.TemporaryDirectory() as tmp, patch.object(observer, "ROOT", Path(tmp)):
-            trial = Path(tmp)/"artifacts/ws63-audio"/observer.B2_MAP_TRIAL
+            trial = Path(tmp)/"artifacts/ws63-audio"/window
             d = trial/"readback309"
             d.mkdir(parents=True)
             tag = observer._readback_binding(trial)[2]
@@ -678,7 +683,7 @@ class AP1Observation(unittest.TestCase):
                 (d/"openocd.log").write_bytes(log)
                 observer._verify_ap1_log(d, mark, hashlib.sha256(log).hexdigest())
 
-            self.assertEqual(tag, "B2_MAP_AP1")
+            self.assertEqual(tag, expected)
             check(cmd, lines)
             for bad in (lines[:1]+lines[2:], lines + [mark], lines[::-1], lines + ["READBACK_FAILED=1"],
                         lines+["OTHER_AP1=wrong"], [lines[0],mark.replace(tag, "TX_PD_AP1"),lines[-1]]):

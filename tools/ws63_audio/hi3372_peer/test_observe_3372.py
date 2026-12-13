@@ -58,10 +58,10 @@ class LiveMapTrigger(unittest.TestCase):
                 out.mkdir(exist_ok=True, parents=True)
                 gate = o.check_live_tcl(out)
                 self.assertEqual(gate['flags'].split()[0], mode)
-                self.assertEqual(gate['signed'], o.HOST_HANDOFF_SIGNED)
+                self.assertEqual(gate['signed'], o.HOST_LEAD_SIGNED if window == o.RX_LEAD_TRIAL else o.HOST_HANDOFF_SIGNED)
                 self.assertEqual(gate['stage'], 'before-init')
                 self.assertFalse(list(out.iterdir()))
-                if window in (o.TX_WIRE_TRIAL, o.B2_MAP_TRIAL):
+                if window in (o.TX_WIRE_TRIAL, *o.B2_MAP_WINDOWS):
                     self.assertEqual(gate['flags'], f'{mode} 1 1 1')
                     (out.parent/'plan.json').write_bytes(b'{}')
                     armed = o.time.monotonic_ns()
@@ -566,6 +566,27 @@ class NativeConnectionWindow(unittest.TestCase):
                   idle_handoff=o.IDLE_HANDOFF, idle_receipt=o.IDLE_HANDOFF_RECEIPT,
                   **o.live_map_features(o.B2_MAP_TRIAL))
         o.check_install_pair(o.HOST_HANDOFF_SIGNED, b2_pair, b2)
+        lead = b2 | dict(signed=o.HOST_LEAD_SIGNED, elf=o.HOST_LEAD_ELF,
+                         flash_backup_sha=o.HOST_HANDOFF_RELEASE.full, fangge_after=o.HOST_LEAD_RELEASE.full,
+                         ws63_reused=True, original_309_deployment=o.B2_MAP_TRIAL, prior_window=o.B2_MAP_TRIAL,
+                         prior_fangge_phase=8, restore_309=o.B2_MAP_READBACK, hi3372_trial=o.RX_LEAD_TRIAL,
+                         fangge_source_revision=o.HOST_LEAD_REVISION, ws63_trial=o.RX_LEAD_TRIAL,
+                         ws63_deployment=o.RX_LEAD_TRIAL, **o.live_map_features(o.RX_LEAD_TRIAL))
+        for key in ('idle_handoff','idle_receipt','prior_connection_phase'):
+            del lead[key]
+        o.check_install_pair(o.HOST_LEAD_SIGNED, b2_pair, lead)
+        for bad in (dict(ws63_reused=False), dict(prior_fangge_phase=0), dict(rx_lead_us=0),
+                    dict(rx_lead_version=True), dict(loss_tail_version=None), dict(live_map_delay_ms=850),
+                    dict(idle_receipt=o.IDLE_HANDOFF_RECEIPT), dict(elf=o.HOST_HANDOFF_ELF),
+                    dict(restore_309=o.TX_PD_READBACK), dict(fangge_after=o.HOST_HANDOFF_RELEASE.full),
+                    dict(original_309_deployment=o.TX_PD_TRIAL),dict(rf_samples=1),dict(retry=1)):
+            with self.subTest(lead=bad), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_LEAD_SIGNED, b2_pair, lead | bad)
+        for bad in (b2, lead | dict(signed=o.HOST_HANDOFF_SIGNED)):
+            with self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_LEAD_SIGNED, b2_pair, bad)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.HOST_HANDOFF_SIGNED, b2_pair, b2 | dict(rx_lead_us=400000))
         for bad in (dict(ws63_reused=True), dict(prior_fangge_phase=8), dict(ws63_signed=pair[0]),
                     dict(vendor_b2_map_version=True), dict(vendor_tx_pd_version=0), dict(idle_receipt=''),
                     dict(rx_bracket_version=0), dict(live_map_delay_ms=400), dict(tx_wire_version=1),
@@ -1002,7 +1023,7 @@ exit 2
             self.assertEqual(len(records), {o.HOST_MEDIA_LAYOUT:24,o.HOST_ICB_LAYOUT:26,o.HOST_DOWN_LAYOUT:26,
                                             o.HOST_FLOW_LAYOUT:27,o.HOST_CLOCK_LAYOUT:28,o.HOST_TAIL_LAYOUT:29,
                                             o.HOST_FAULT_LAYOUT:35,o.HOST_START_LAYOUT:35,
-                                            o.HOST_HANDOFF_LAYOUT:36}.get(layout,17))
+                                            o.HOST_HANDOFF_LAYOUT:36,o.HOST_LEAD_LAYOUT:38}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)

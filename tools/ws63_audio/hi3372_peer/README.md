@@ -1934,3 +1934,13 @@ RX_LEAD 的 loader_download.py prepare 只接受上轮 HANDOFF 签名和完整
 294 扇区读回。用法见 hi3372-interop.md 的 RX_LEAD 安装范围。prepare 离线
 输出 install.fwpkg、restore.fwpkg 及扇区清单。apply 使用 P2 及已启动的
 签名 RAM Loader，改变方格应用区并回读，不可作为离线验证命令使用。
+
+RX_LEAD 仍用上述两板工具。仅在已冻结 RX_LEAD 目录、G 独立签名和 T
+原 B2_MAP 部署匹配时允许模式 6。observe_309.py --readback-build 通过
+AP1 只读应用，observe_3372.py --boot-check 短暂停核核对安装，正常观察
+入口复位指定两板。此窗口不启动 IQ。先用系统 tclsh 和 Python 3 在工程根执行
+`PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest discover -s tools/ws63_audio/hi3372_peer`。
+本机 ELF/map 用 readelf 验证 38 项地址与长度。离线运行
+`python3 -B tools/ws63_audio/hi3372_peer/media_evidence.py "$trial" --explain-tx-selection`，
+输入原始 UART、快照、安装与读回回执，输出 JSON。rx_lead 为 G 启动音源前的
+本地计数，loss_tail 只核对 DOWN 后归还，不覆盖活动期冲突或代替正常 RELEASE。
