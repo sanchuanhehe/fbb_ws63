@@ -119,7 +119,7 @@ static void start_before_association(void)
     assert(!peer.pending && !transport_calls && !channel.receiving && !started);
 }
 
-static void configure_pair(int fail_reservation)
+static void configure_pair(int fail_reservation,int single_refusal)
 {
     audio_ssap_ops ops={.in_task=server_task,.send=server_send,.access=server_access,
         .method=server_method,.complete=server_complete,.fault=server_fault};
@@ -172,7 +172,7 @@ static void configure_pair(int fail_reservation)
     assert(response_sent==1 && !deferred.active && final_length==4);
     assert(!memcmp(final_response,(const uint8_t[]){AUDIO_AS_CONFIGURE,1,2,0},4));
     server_flush();
-    start_before_association();
+    if(!single_refusal)start_before_association();
     n=sizeof(reply);
     assert(!audio_service_session_method(17,0,open,sizeof(open),reply,&n));
     assert(n==6 && owner.queued && !reply[3] && !reply[5] && !owner.associated);
@@ -194,6 +194,13 @@ static void configure_pair(int fail_reservation)
     assert(!deferred.active && !owner.streaming && !transport_calls);
     observed=1;pump();
     assert(audio_get_state(core)==AUDIO_READY && channel.ready && owner.associated==3 && !transport_calls);
+    assert(query_start.count==(single_refusal?1u:2u) && !query_start.overflow);
+    assert(query_start.stream==core->generation && query_start.associated_at==now);
+    for(unsigned i=0;i<query_start.count;i++) {
+        const query_start_decision *d=&query_start.row[i];
+        assert(d->at && d->at<query_start.associated_at && !d->queued && !d->ready &&
+               !d->associated && d->result==12);
+    }
 }
 
 /* Replay a peer that gave up after two early START refusals. The native
@@ -242,6 +249,9 @@ static void start_pair(const char *mode)
     if(!strcmp(mode,"first")) {
         server_request(start,sizeof(start));pump();
         assert(owner.streaming==2 && response_sent==2 && !transport_calls && !started);
+        const query_start_decision *d=&query_start.row[1];
+        assert(query_start.count==2 && !query_start.overflow && d->ready && d->associated==3 &&
+               d->queued && !d->result && d->at>=query_start.associated_at && d->operation==owner.completed_epoch);
     }
     assert(audio_request(core,AUDIO_START,NULL)==AUDIO_OK);
     pump();
@@ -261,6 +271,8 @@ static void start_pair(const char *mode)
     }
     pump();
     assert(!deferred.active && owner.streaming==2 && channel.receiving && !channel.transmitting);
+    if(strcmp(mode,"first"))assert(query_start.count==2 && query_start.overflow==1 &&
+        query_start.row[0].result==12 && query_start.row[1].result==12);
     assert(final_length==4 && !memcmp(final_response,accepted,4));server_flush();
     assert(transport_calls==1 && transport_length==3 && !memcmp(transport,start,2) && transport[2]==remote_sink);
     assert(peer.pending && !started && audio_get_state(core)==AUDIO_READY);
@@ -342,7 +354,7 @@ int main(int argc,char **argv)
     audio_callbacks cb={.event=event,.receive=received,.consume=sink,.sent=completed};
     assert(audio_ws63_init(&cb,&core)==AUDIO_OK);
     int no_slot=!strcmp(argv[1],"reservation");
-    configure_pair(no_slot);
+    configure_pair(no_slot,!strcmp(argv[1],"first"));
     if(no_slot)return 0;
     start_pair(argv[1]);
     if(started){one_frame();stop_pair();}

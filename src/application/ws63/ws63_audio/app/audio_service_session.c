@@ -297,6 +297,45 @@ static struct {
     uint8_t active,error,opcode,value[6];
     uint16_t length;
 } deferred;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+/* One serialised query follower, one parent binding. Record only the two
+ * START decisions allowed by the current peer. No logging in the method. */
+typedef struct {
+    uint64_t at;
+    uint32_t operation;
+    uint8_t associated,ready,queued,result;
+} query_start_decision;
+static struct {
+    uint64_t associated_at;
+    uint32_t stream;
+    unsigned count,overflow;
+    query_start_decision row[2];
+} query_start;
+
+static void query_start_record(const uint8_t *reply,uint16_t length,int queued)
+{
+    if(length!=4 || !reply || reply[0]!=AUDIO_AS_START || reply[1]!=1 || reply[2]!=2)return;
+    if(query_start.count>=2) {
+        if(query_start.overflow!=UINT32_MAX)++query_start.overflow;
+        return;
+    }
+    query_start.row[query_start.count++]=(query_start_decision){
+        .at=uapi_tcxo_get_us(),.operation=owner.operation_epoch,.associated=owner.associated,
+        .ready=channel.ready,.queued=(uint8_t)queued,.result=reply[3]};
+}
+
+static __attribute__((noinline)) void query_start_report(void)
+{
+    osal_printk("[AUDIOPCM] QUERY_START_SCOPE version=1 parent=%u stream=%u open=%u instant=%u associated_us=%llu count=%u overflow=%u irq=0\r\n",
+        channel.generation,query_start.stream,channel.open_timing.epoch,channel.open_timing.instant,
+        (unsigned long long)query_start.associated_at,query_start.count,query_start.overflow);
+    for(unsigned i=0;i<query_start.count;i++) {
+        const query_start_decision *r=&query_start.row[i];
+        osal_printk("[AUDIOPCM] QUERY_START_DECISION parent=%u index=%u operation=%u prepared_us=%llu associated=%u ready=%u queued=%u result=%u irq=0\r\n",
+            channel.generation,i,r->operation,(unsigned long long)r->at,r->associated,r->ready,r->queued,r->result);
+    }
+}
+#endif
 /* Explicit passive application policy, scoped to this parent binding. A held
  * RELEASE response is the only pending control object allowed across reuse. */
 static struct { uint32_t epoch;uint64_t deadline;audio_result fault;uint8_t enabled,waiting; } follow;
@@ -608,8 +647,11 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
              * addressed while OPEN is still in flight. The owner encodes
              * AS cannot-execute for an unassociated AP, without queueing
              * START or borrowing a deferred response across OPEN. */
-            if(!(owner.associated&2u) && owner.ap[1].present==AUDIO_AS_CONFIGURED)
-                return audio_as_owner_method(&owner,owner.generation,handle,command,p,n,reply,length);
+            if(!(owner.associated&2u) && owner.ap[1].present==AUDIO_AS_CONFIGURED) {
+                uint8_t error=audio_as_owner_method(&owner,owner.generation,handle,command,p,n,reply,length);
+                if(!error)query_start_record(reply,*length,0);
+                return error;
+            }
             if(!channel.ready || owner.associated!=3)return 12;
         }
         if(p[0]==AUDIO_AS_STOP && (owner.streaming!=3 || peer.pending ||
@@ -634,6 +676,10 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
         deferred.error=audio_as_owner_method(&owner,owner.generation,handle,command,p,n,
             deferred.value,&deferred.length);
         if(owner.operation_epoch!=epoch)deferred.epoch=owner.operation_epoch;
+#ifdef WS63_AUDIO_QUERY_MEDIA
+        if(p[0]==AUDIO_AS_START && !deferred.error)
+            query_start_record(deferred.value,deferred.length,deferred.epoch!=0);
+#endif
         if(follow.enabled && deferred.epoch && p[0]==AUDIO_AS_RELEASE) {
             follow.epoch=deferred.epoch;follow.waiting=1;
             uint64_t now=uapi_tcxo_get_us();
@@ -878,7 +924,9 @@ audio_result audio_service_session_channel_bind(uint16_t acb,uint8_t role)
         report_channel_epoch=0;
         recovery_lcid=peer.lcid;
         osal_printk("[AUDIOCTRL] RELEASE_RESPONSE_CONTRACT generation=%u deferred=1 irq=0\r\n",owner.generation);
-#ifndef WS63_AUDIO_QUERY_MEDIA
+#ifdef WS63_AUDIO_QUERY_MEDIA
+        memset(&query_start,0,sizeof(query_start));
+#else
         memset(&deferred,0,sizeof(deferred));
 #endif
         memset(&follow,0,sizeof(follow));
@@ -999,6 +1047,9 @@ static __attribute__((noinline)) void radio_report_if_quiet(void)
        !channel.native.native_retired || channel.tx_open || channel.rx.initialized ||
        channel.rx_epoch_active || channel.rx.stats.used || channel.rx.busy)return;
     reported_radio=1; /* Once after real media retirement, even if FAULTED. */
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    query_start_report();
+#endif
 #ifdef WS63_AUDIO_PCM_LAYOUT_CAPTURE
     ws63_pcm_layout_report();
 #endif
@@ -2501,6 +2552,14 @@ audio_result audio_service_session_channel_poll(void)
     if(!channel.bound)return AUDIO_OK;
     if(osal_in_interrupt() || channel.task!=osal_get_current_tid() || channel.busy)return AUDIO_E_CONTEXT;
     audio_result r=ws63_service_channel_poll(&channel);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    /* First owner turn exposing the committed pair, before READY output.
+     * OPEN_TIMING.ready is earlier, at the native observation boundary. */
+    if(channel.ready && owner.associated==3 && !query_start.associated_at) {
+        query_start.associated_at=uapi_tcxo_get_us();
+        query_start.stream=channel.stream_generation;
+    }
+#endif
 #ifdef WS63_AUDIO_IOB_RUNTIME_EXERCISE
     audio_result exercise=audio_parameter_exercise_poll(&parameter_exercise,&channel,uapi_tcxo_get_us());
     if(r==AUDIO_OK && exercise!=AUDIO_OK)r=exercise;

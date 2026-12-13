@@ -4428,3 +4428,26 @@ ELF 738a95f928a78ff00e9ddca3b311ac013db8a5565154b6aa8f6fbce783529f0c，
 签名 917313e02e8fd2ec14f15fe19e3ed804232da33e6f9ff891623df885fe8a4248，
 FWPKG ff8a5f7fe32a73e24dab84e1b138dbf127632434db51a14021b6947ab4e10696。
 本节点只修复已证的取消处理，两次早到拒绝、带载接收和调试窗口仍待独立核查。
+
+### 309 START 决策与 AP 关联的本地时序
+
+在 9229e3a35 上继续核对 SED 早到假设。原 OPEN_TIMING.ready 取于原生就绪
+检查，早于 audio_as_owner_channel_finish 的 AP 关联提交。新增
+QUERY_START_SCOPE.associated_us 表示 service_channel_poll 返回后第一次同时
+读到 ready 和双向关联的时刻。QUERY_START_DECISION.prepared_us 是同一个
+Host 任务按本地 TCXO 微秒钟准备好 AS 响应值的时刻。queued=1 的 result=0
+仍须结合真实异步完成、方法应答和应用事件核实。不能与 G 时钟相减。
+
+每次父绑定仅保留两条合法 START 结果，溢出饱和计数，不改变响应或补发。
+未回报、时间无效、代次不符或溢出均不可判时序完整。沿用 radio_report_if_quiet
+在 TX 终态和原生退休后输出，保留原 READY、时隙、加密、时钟与信用设置。
+
+证据 hi3372-query-start-309-20261213/。按上一节构建主机，复用
+hi3372-passive-start-release-20261213/host-regression.sh，54/54 通过，
+含一个拒绝后接纳、两个拒绝和超量只计数。SDK 命令见 build.sh，SDK 构建、
+29 项响应及 83 项 LLCP 链接核验通过。镜像与源码摘要见 candidate.sha256、
+source.sha256。build-fangge-media-309-query-start-20261213/ 下 ELF
+1b372fb2e1e45c5f6005b8f59857af85161291c8e9443b0d04835ecb8fb094e0，
+签名 2d6294d1d3d930ba20985fa4332938851de885010818cc21341a2cb43ada2348，
+FWPKG add549d355cd527e9a2558617c527c783949edc2ca7f81cb69fecf2bd1f9a948。
+未以此判定实机拒绝原因或清退通过。
