@@ -1310,6 +1310,9 @@ static void notify(unsigned source)
 }
 void ws63_native_work_notify(void) { notify(0); }
 void ws63_native_work_notify_receive(void) { notify(4); }
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+void ws63_native_work_notify_proposal(void) { notify(3); }
+#endif
 void ws63_native_work_notify_deadline(void) { notify(2); }
 #ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
 void ws63_native_work_notify_host_deadline(void) { notify(HOST_DEADLINE_SOURCE); }

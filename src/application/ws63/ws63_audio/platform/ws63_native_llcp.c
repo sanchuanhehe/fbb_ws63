@@ -1,4 +1,7 @@
 #include "ws63_native_llcp.h"
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+#include "ws63_native_work.h"
+#endif
 #include "ws63_audio_placement.h"
 #include "ws63_native_map.h"
 #include "ws63_native_clock.h"
@@ -87,6 +90,10 @@ void ws63_vendor_b0_copy_to_em(uint8_t *source,unsigned length,unsigned offset,u
 typedef struct {
     uint16_t op,length; uint8_t bytes[AUDIO_IOB_WIRE_MAX];
     ws63_llcp_delivery delivery;
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+    uint64_t b2_queued_us;
+    uint32_t b2_queued_ref;
+#endif
 } ingress;
 #ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
 #include "audio_iob_airtime.h"
@@ -368,21 +375,22 @@ static void vendor_reject(vendor_context *context,audio_result result)
 
 /* The only linked caller of this LLCP entry is the original frame path
  * after its RXPD error test. The copied packet must still be wholly in EM. */
-static __attribute__((noinline)) void vendor_enqueue(binding *b,uint16_t op,const uint8_t *p,uint16_t length)
+/* The return value requests a task wake, never an acknowledgement. */
+static __attribute__((noinline)) int vendor_enqueue(binding *b,uint16_t op,const uint8_t *p,uint16_t length)
 {
     const unsigned header=op==VENDOR_PRECURSOR?4u:3u;
     const unsigned body=op==VENDOR_PRECURSOR?VENDOR_PRECURSOR_BODY:VENDOR_PROPOSAL_BODY;
     const uintptr_t address=(uintptr_t)p;
     if(!vendor_protected(b) || address<EM_BASE || address-EM_BASE>g_em_size ||
-       g_em_size-(address-EM_BASE)<length) {vendor_reject(&b->vendor,AUDIO_E_SECURITY);return;}
+       g_em_size-(address-EM_BASE)<length) {vendor_reject(&b->vendor,AUDIO_E_SECURITY);return 0;}
     if(length!=header+body || (header==4?u16(p+2):p[2])!=body) {
-        vendor_reject(&b->vendor,AUDIO_E_DATA);return;
+        vendor_reject(&b->vendor,AUDIO_E_DATA);return 0;
     }
-    if(b->used==SLOTS){vendor_reject(&b->vendor,AUDIO_E_QUEUE_FULL);return;}
+    if(b->used==SLOTS){vendor_reject(&b->vendor,AUDIO_E_QUEUE_FULL);return 0;}
 #ifdef WS63_AUDIO_VENDOR_INSTALL
     if(op==VENDOR_PRECURSOR && !b->vendor.first_rx_us) {
         b->vendor.first_rx_us=uapi_tcxo_get_us();
-        if(!b->vendor.first_rx_us){vendor_reject(&b->vendor,AUDIO_E_DATA);return;}
+        if(!b->vendor.first_rx_us){vendor_reject(&b->vendor,AUDIO_E_DATA);return 0;}
     }
 #endif
     ingress *q=&b->rx[(b->head+b->used)%SLOTS];
@@ -391,6 +399,18 @@ static __attribute__((noinline)) void vendor_enqueue(binding *b,uint16_t op,cons
     memcpy(q->bytes,p+header,body);
     ++b->used;++stats.queued;
     if(stats.queued>stats.high_water)stats.high_water=stats.queued;
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+    /* B0 can still be in this FIFO. Ordering, live security and full
+     * admission remain with the Host. A missing timestamp costs no PDU. */
+    const ws63_vendor_context_report *r=&b->vendor.report;
+    if(op==VENDOR_PROPOSAL && !r->proposal &&
+       q->bytes[0]==r->group && q->bytes[1]==r->label && q->bytes[2]==0) {
+        q->b2_queued_us=uapi_tcxo_get_us();
+        q->b2_queued_ref=b->reference.sequence;
+        return 1;
+    }
+#endif
+    return 0;
 }
 
 /* p starts four bytes after the B0 opcode. Both directions share packed
@@ -466,6 +486,10 @@ static int vendor_apply(binding *b,const ingress *q)
            !(u32(map)|u32(map+4)|u16(map+8))) {vendor_reject(c,AUDIO_E_DATA);return 0;}
         memcpy(c->proposal,p,sizeof(c->proposal));
         memcpy(r->radio.peer_map,map,sizeof(r->radio.peer_map));
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+        r->b2_queued_us=q->b2_queued_us;r->b2_queued_ref=q->b2_queued_ref;
+        r->b2_taken_us=now;r->b2_taken_ref=b->reference.sequence;
+#endif
         r->instant=instant;r->member=p[2];r->proposal=1;
         return 1;
     }
@@ -2103,7 +2127,14 @@ void evt_task_gle_acb_recv_llcp(void *env,const uint8_t *p,uint16_t length)
            b->env==env && evt_task_comm_env_get(acb)==env && lm_comm_get_desc_env(acb)==b->lm &&
            em_get_sed_type(acb)==7 && ((const uint8_t *)env)[46]==1 &&
            ((const uint8_t *)b->lm)[52]==1 && !memcmp((const uint8_t *)b->lm+69,b->peer,6)) {
-            vendor_enqueue(b,op,p,length);osal_irq_restore(k);return;
+            int wake=vendor_enqueue(b,op,p,length);
+            osal_irq_restore(k);
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+            if(wake)ws63_native_work_notify_proposal();
+#else
+            (void)wake;
+#endif
+            return;
         }
 #endif
         NOTE_OPEN_RX(0,WS63_OPEN_RX_DELEGATED);

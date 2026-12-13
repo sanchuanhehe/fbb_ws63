@@ -4061,3 +4061,54 @@ owner-groups 为 (1,0)，列表未空，未证明撤路、正常 RELEASE 或故�
 independent、media-availability、first-handoff 和 map-replay 均退出 1。
 保留缺媒体边界的异常及空输出、首个父参考见证不足等原判据。该轮不能
 替代此前有源 START 窗口的双向零回调调查。
+
+### 309 长 B2 唤醒候选（未实装）
+
+仅受保护的方格媒体接收构建在 `VENDOR_INSTALL` 与 `QUERY_MEDIA` 同时启用
+时选择 `WS63_AUDIO_VENDOR_B2_WAKE`。普通 SLE、空 ISO 及反向 B2 发送
+未启用。保留所有原有校验、4 槽上限、时钟、图、调度及预留。
+在 `ws63_native_llcp.c` 接收受保护且长度、EM 边界、父身份有效的长 B2，
+先完成队列复制。组、标签及槽 0 与当前绑定匹配且无已接受提案，才在恢复
+本层中断锁后调用 `ws63_native_work_notify_proposal()`。只置控制事件，
+可能与其他唤醒合并，不分配任务、不发送 ACK。保留原任务专用接口的 IRQ 拒绝。
+B0 可仍在前一个队列槽。唤醒后仍由原 Host 消费者校验完整前导、期限、
+安全、重复、图及实际可安装性。提前唤醒时若首次图检查 BUSY，仍记录拒绝，
+不能放宽复核或以排队成功代替建链。
+
+时间点均属于 309。本次在每个原有槽保留复制完成后的 TCXO 微秒和父参考。
+任务取出后进入 vendor_apply 的首次读钟为第二点。仅首次被该任务接受的
+提案将两个时刻连同父参考保留至退休，输出一次 QUERY_VENDOR_INGRESS v1。
+按父代次、ACB、组、标签、槽、instant 与唯一 B2 关联。无时钟或倒退标记
+valid=0，不改变载荷、提案决定或安装。taken_us − queued_us 包括中断余段、
+抢占、工作调度与前序项，不能当纯 CPU 时间。若拒绝，另按对应代次、子 epoch
+和 instant 核对 FIRST_START 的 sampled_us 及 FIRST_GUARD 的硬件 lead。
+末次 OPEN_PREFLIGHT 不替换首次失败。计数增量不能证明该次通知缩短了等待。
+
+**候选证据**。工作区基于 `159e8e469`。从仓库根目录复核以下文件。
+
+```sh
+k=artifacts/ws63-audio/hi3372-b2-wake-309-20261213
+sha256sum -c "$k/source.sha256" "$k/candidate.sha256"
+host=$(mktemp -d)
+CC=clang cmake -S src/application/ws63/ws63_audio -B "$host" -G Ninja -DAUDIO_SANITIZERS=ON
+bash "$k/host-regression.sh" "$host"
+```
+
+完整 SDK 命令见 `$k/build.sh`，复建时另选未占用输出名。
+`first-host.log` 保留沙箱 ptrace 与插入拒绝场景扰动旧测试计数的首次失败。
+保留原 21 次拒绝断言后单列 5 次输入，未改原阈值。本机 Clang ASan/UBSan
+主机回归 33/33，控制中断、入队失败、同槽时间、无效时钟、停车及媒体分支
+使用夹具。SDK 编译成功，`build-fangge-media-309-b2-wake-20261213/`
+下 llcp-link-audit 83/83。最终 ELF 0x286fdc 调 vendor_enqueue，
+0x286fe0 经 0x287380 恢复锁，0x286fe2 分支，0x286fe4 条件调用
+0x28de94 控制唤醒。0x283886～0x283890 仍检查 9/81 tick。
+与 EVENT 比，links 与 vendor_retired 两个 BSS 符号合计增加 248 B。
+编译器报告接收入口 96 B、Host LLCP poll 416 B、vendor_radio_compare 480 B，
+各自独立，实际峰值及 IRQ 调度开销未测。
+
+- ELF `681c3b25d3375d16ff6ffda2efeafc5c415c85499e21c7508d2cbd77e6af7143`
+- 签名应用 `ed4e6dcbf1ca1d49da8831f3f4fe8638647861de30a49c260770ba0256d598d4`
+- FWPKG `667ec74bec32220c6b433381ed25bd7f38629b8dd0d8a0744ec52419eb9604fa`
+
+签名文件 1647424 B。expected.json 仅计算填充 3264 B 后的预期值。
+候选未写入，未回读，无实板或 RF 成功结论。上轮原始组隔离仍生效。

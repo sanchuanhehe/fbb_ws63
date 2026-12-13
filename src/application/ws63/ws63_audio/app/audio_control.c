@@ -462,6 +462,13 @@ static void query_open_ingress_report(void)
             context.last_error,context.retired);
         if(context.proposal && context.retired) {
             const ws63_vendor_radio_report *r=&context.radio;
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+            osal_printk("[AUDIOCTRL] QUERY_VENDOR_INGRESS version=1 generation=%u acb=%u group=%u label=%u slot=%u instant=%u queued_us=%llu taken_us=%llu queued_ref=%u taken_ref=%u valid=%u irq=0\r\n",
+                context.generation,context.acb,context.group,context.label,context.member,context.instant,
+                (unsigned long long)context.b2_queued_us,(unsigned long long)context.b2_taken_us,
+                context.b2_queued_ref,context.b2_taken_ref,
+                (unsigned)(context.b2_queued_us && context.b2_taken_us>=context.b2_queued_us));
+#endif
 #ifdef WS63_AUDIO_VENDOR_INSTALL
             osal_printk("[AUDIOCTRL] QUERY_VENDOR_PLAN version=1 generation=%u acb=%u epoch=%u pid=%06x instant=%u parent_crc=%06x first_checks=%u last_check=%d irq=0\r\n",
                 context.generation,context.acb,context.epoch,r->shared_pid,context.instant,

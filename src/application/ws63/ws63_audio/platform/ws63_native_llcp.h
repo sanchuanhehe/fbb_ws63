@@ -189,6 +189,11 @@ typedef struct {
 #ifdef WS63_AUDIO_VENDOR_INSTALL
     uint32_t epoch,live_crc,first_checks;
     audio_result last_check;
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+    /* Copied from the exact FIFO slot admitted by the Host. TCXO microseconds. */
+    uint64_t b2_queued_us,b2_taken_us;
+    uint32_t b2_queued_ref,b2_taken_ref;
+#endif
 #endif
 } ws63_vendor_context_report;
 audio_result ws63_native_llcp_vendor_arm(uint16_t acb,uint32_t generation,uint8_t group,uint8_t label,

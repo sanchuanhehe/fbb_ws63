@@ -362,6 +362,21 @@ int main(void)
     assert(ws63_native_work_stop()==AUDIO_OK);
     old_writes=event_writes;ws63_native_work_notify_control();
     ws63_native_work_get_stats(&s);assert(s.signals==8 && s.control_signals==2 && event_writes==old_writes);
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+    irq=1;ws63_native_work_notify_proposal();irq=0;
+    assert(event_writes==old_writes);
+    assert(ws63_native_work_configure(tick,&fsm2)==AUDIO_OK);
+    assert(ws63_native_work_signal_enable()==AUDIO_OK);
+    assert(ws63_native_work_kick()==AUDIO_OK);
+    old_posts=posts;
+    irq=1;ws63_native_work_notify_proposal();ws63_native_work_notify_proposal();irq=0;
+    assert(posts==old_posts && event_writes==old_writes+2);
+    assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_wait()==AUDIO_E_TIMEOUT);
+    ws63_native_work_get_stats(&s);
+    assert(s.signals==10 && s.control_signals==4 && s.receive_signals==1 && s.context_errors==3);
+    run();
+    assert(ws63_native_work_stop()==AUDIO_OK);
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     ws63_native_work_wake_stats timing;ws63_native_work_wake_sample a,b,c;
     assert(ws63_native_work_wake_read(0,&timing,NULL)==AUDIO_OK && !timing.samples);

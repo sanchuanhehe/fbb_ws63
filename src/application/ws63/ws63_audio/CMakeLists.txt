@@ -725,6 +725,7 @@ add_test(NAME native_ssap_abi_model COMMAND test_native_ssap)
 add_test(NAME native_ssap_four_slot_tm_handoff COMMAND test_native_ssap four-slot-tm-handoff)
 add_test(NAME native_ssap_tm_handoff_edges COMMAND test_native_ssap tm-handoff-edges)
 add_executable(test_native_work tests/test_native_work.c platform/ws63_native_work.c)
+target_compile_definitions(test_native_work PRIVATE WS63_AUDIO_VENDOR_B2_WAKE=1)
 target_include_directories(test_native_work PRIVATE include platform tests/native_stubs)
 target_compile_options(test_native_work PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 if(AUDIO_SANITIZERS)
@@ -879,7 +880,8 @@ foreach(clock_target test_native_llcp test_native_llcp_rx_clock_trace test_nativ
     target_compile_definitions(${clock_target} PRIVATE WS63_AUDIO_NATIVE_TEST=1)
     if(clock_target STREQUAL "test_native_llcp")
         target_compile_definitions(${clock_target} PRIVATE WS63_AUDIO_QUERY_NATIVE_OPEN=1 WS63_AUDIO_QUERY_VENDOR_CONTEXT=1 WS63_AUDIO_VENDOR_INSTALL=1
-            WS63_AUDIO_VENDOR_B0_TX_LENGTH=1 WS63_AUDIO_VENDOR_B0_PROBE=1 WS63_AUDIO_VENDOR_B2_PROBE=1)
+            WS63_AUDIO_VENDOR_B0_TX_LENGTH=1 WS63_AUDIO_VENDOR_B0_PROBE=1 WS63_AUDIO_VENDOR_B2_PROBE=1
+            WS63_AUDIO_VENDOR_B2_WAKE=1)
     endif()
     if(clock_target STREQUAL "test_native_llcp_rx_clock_trace" OR clock_target STREQUAL "test_native_llcp_rx_clock_budget")
         target_compile_definitions(${clock_target} PRIVATE WS63_AUDIO_PCM_RX_CLOCK_TRACE=1)

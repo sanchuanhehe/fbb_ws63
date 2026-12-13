@@ -199,6 +199,10 @@ void ws63_native_work_notify(void); /* native TX retirement only */
 /* Owned native RX has finished copying, published its queue slot and released
  * the descriptor. IRQ-safe event only; no Host enqueue/application callback. */
 void ws63_native_work_notify_receive(void);
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+/* IRQ-safe control event after a protected B2 copy. No inline Host work. */
+void ws63_native_work_notify_proposal(void);
+#endif
 void ws63_native_work_notify_control(void); /* task-only copied control event/request, not TX */
 #ifdef WS63_AUDIO_PCM_SOURCE_HANDOFF
 #if !defined(WS63_AUDIO_PCM_SOURCE_JOBS) || !defined(WS63_AUDIO_PCM_POST_PHASES)

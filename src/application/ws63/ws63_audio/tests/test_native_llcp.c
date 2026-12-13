@@ -1925,6 +1925,14 @@ static void vendor_open_trace(void)
     assert(ws63_native_llcp_close(2)==AUDIO_OK);
 }
 #ifdef WS63_AUDIO_QUERY_VENDOR_CONTEXT
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+static unsigned proposal_wakes;
+void ws63_native_work_notify_proposal(void)
+{
+    assert(irq && !locks);
+    ++proposal_wakes;
+}
+#endif
 static void vendor_feed(const uint8_t *p,uint16_t n)
 {
     uint8_t *em=ws63_test_em+800;
@@ -1966,9 +1974,18 @@ static void vendor_context(void)
     uint8_t other[sizeof(b0)];memcpy(other,b0,sizeof(other));
     other[4]=9;vendor_feed(other,sizeof(other));other[4]=8;
     other[50]^=1;vendor_feed(other,sizeof(other));other[50]^=1;
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+    /* The early B2 woke the task, but was rejected without B0. */
+    assert(proposal_wakes==1 && !status.b2_queued_us);
+    clock_us=27;
+#endif
     vendor_feed(b0,sizeof(b0));vendor_feed(b2,sizeof(b2));
     vendor_feed(b2,sizeof(b2)); /* Existing parent FIFO bound. */
     assert(ws63_native_llcp_vendor_context(2,2,&status)==AUDIO_OK && !status.precursor);
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+    assert(proposal_wakes==2 && !status.b2_taken_us);
+    clock_us=39;
+#endif
     assert(ws63_native_llcp_poll()==AUDIO_OK);
     assert(ws63_native_llcp_vendor_context(2,2,&status)==AUDIO_OK && status.precursor && status.proposal &&
         status.group_ticks==80 && status.sdu_g==320 && status.sdu_t==320 && status.instant==0x72b4 &&
@@ -1995,12 +2012,18 @@ static void vendor_context(void)
     vendor_feed(b2,sizeof(b2)); /* Retire while a candidate is in the FIFO. */
     assert(ws63_native_llcp_close(2)==AUDIO_OK);
     assert(ws63_native_llcp_vendor_context(2,2,&status)==AUDIO_OK && status.retired && status.rejected==9);
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+    assert(proposal_wakes==2 && status.b2_queued_us==27 && status.b2_taken_us==39);
+#endif
     ws63_llcp_stats s;ws63_native_llcp_get_stats(&s);
     assert(!s.queued && !s.delivered && !callbacks && !send_count && !allocated && fallback==1);
     bind(1,3);
     assert(ws63_native_llcp_vendor_arm(2,3,8,0,10000,320)==AUDIO_OK);
     vendor_feed(b2,sizeof(b2));assert(ws63_native_llcp_poll()==AUDIO_OK);
     assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && !status.proposal && status.last_error==AUDIO_E_STATE);
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+    assert(proposal_wakes==3 && !status.b2_queued_us && !status.b2_taken_us);
+#endif
     const unsigned fields[]={10,15,19,53,55,56,58,23,30,31};
     for(unsigned i=0;i<sizeof(fields)/sizeof(fields[0]);i++) {
         memcpy(other,b0,sizeof(b0));other[fields[i]]^=(i==3?4u:i==5?16u:1u);
@@ -2026,6 +2049,17 @@ static void vendor_context(void)
     assert(ws63_native_llcp_poll()==AUDIO_OK);
     assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && !status.proposal &&
         status.rejected==21 && status.last_error==AUDIO_E_DATA);
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+    unsigned before_rejects=proposal_wakes;
+    vendor_mic=0;vendor_feed(b2,sizeof(b2));vendor_mic=1;
+    vendor_feed(b2,sizeof(b2)-1);
+    for(unsigned pos=3;pos<=5;++pos) {
+        memcpy(other,b2,sizeof(b2));other[pos]^=1;
+        vendor_feed(other,sizeof(b2));
+    }
+    assert(proposal_wakes==before_rejects && ws63_native_llcp_poll()==AUDIO_OK);
+    assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && !status.proposal && status.rejected==26);
+#endif
 
     /* A real LLCP copy with a fixture supplying a fresh controller
      * association, a settled map and the SED conversion/readback. */
@@ -2048,13 +2082,28 @@ static void vendor_context(void)
     sync_update=1;irq=1;evt_task_gle_acb_save_time_info(env[1],event);irq=0;sync_update=0;
     ws63_native_llcp_map_record(2,env[1],lm[1],20,WS63_MAP_LATE,sync_remote-1,clean_map,clean_map,1);
     memcpy(bad_map+11,clean_map,sizeof(clean_map));
-    vendor_feed(b0,sizeof(b0));vendor_feed(bad_map,sizeof(bad_map));
+    vendor_feed(b0,sizeof(b0));
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+    /* First slot is rejected by the Host. Preserve the second slot's time,
+     * even when its observation is missing. Do not drop the proposal. */
+    memcpy(other,bad_map,sizeof(bad_map));other[10]|=1;
+    vendor_feed(other,sizeof(bad_map));
+    uint64_t saved=clock_us;clock_us=0;
+#endif
+    vendor_feed(bad_map,sizeof(bad_map));
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+    clock_us=saved;
+#endif
     assert(ws63_native_llcp_poll()==AUDIO_OK);
     assert(ws63_native_llcp_vendor_context(2,4,&status)==AUDIO_OK && status.proposal &&
         status.radio.stage==WS63_VENDOR_RADIO_MATCH && status.radio.result==AUDIO_OK &&
         status.radio.local_begin==600 && !memcmp(status.radio.parent_sed_map,hardware_map,10));
     assert(evt_task_gle_acb_destory(2)==17);
     assert(ws63_native_llcp_vendor_context(2,4,&status)==AUDIO_OK && status.retired && status.proposal);
+#ifdef WS63_AUDIO_VENDOR_B2_WAKE
+    assert(!status.b2_queued_us && status.b2_taken_us==saved && status.rejected==1);
+    assert(status.b2_queued_ref && status.b2_taken_ref==status.b2_queued_ref);
+#endif
     assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_E_STALE);
     /* Mutate only the negotiated PHY and exact slot values. This is a C
      * fixture for ingress and admission, with no native installation. */
