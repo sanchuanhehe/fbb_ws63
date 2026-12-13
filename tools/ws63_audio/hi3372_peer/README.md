@@ -2124,3 +2124,15 @@ observation.endpoints、dispatch 与 errors。只按本轮时序界定基准读�
 复核。输入为 hi3372-rx-mask-20261213/session.log、固定 bmic 与其 SDK 符号表。
 可选 `--export 新目录` 生成带原地址的 RV32 ELF。输出 JSON 区分 ACB 的
 条件原因与 IOB 的掩码记录，命令离线执行，无设备操作或运行中数据读取。
+
+### 309 安装核对的离线复核
+
+在仓库根目录执行
+`PYTHONPATH=tools/ws63_audio python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --install-check`。
+沿用上述 SDK、Python 依赖及方格应用 ELF，读取
+`artifacts/ws63-audio/hi3372-install-check-window-20261213/` 的 252 项冻结文件。
+不访问板卡，不重启采集。JSON 的 observation.setup 只解释安装判等和有界
+任务抽样，t_failure_order 仅比较 309 同一时钟。length_fields 分开列出
+错误描述符的零长度、超协商上限、等于本机描述符大小和其余字段。
+仅首个样本有保留的原始状态。原始字段无法证明包长或合法性。
+回放退出 0 只表示证据可复算。另查 endpoints、dispatch 和 errors 判断业务。

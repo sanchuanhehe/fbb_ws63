@@ -16,7 +16,7 @@ from audit_iob_install import (B2_MAP, MappedImage, PROFILES, ROM_SYMBOLS, SDK, 
                                compressed_jump, jump_target, read_code_windows, sha, text_elf)
 import live_map
 from map_replay import UART, require, window
-from media_evidence import tx_pd_startup, review as media_review, ws63
+from media_evidence import RXPD_DONE, RXPD_MASK, tx_pd_startup, review as media_review, ws63
 from observe_3372 import ARTIFACTS
 from secure_pcm_evidence import _row, child_failure_observation, fault_source_observation
 
@@ -34,9 +34,11 @@ LEAD_MANIFEST = {live_map.RX_LEAD_TRIAL: 'a7dac0367f08eaa789a14088c7c16d2717cec5
 DISPATCH_MANIFESTS = {**LEAD_MANIFEST,
     live_map.TX_DISPATCH_TRIAL: '3851c908d486a624f6453cdb4f1a1300fdd665d99b36ef94791936e882391c64'}
 HISTORY_MANIFEST = 'c347dc03090678373db8931968d11ec472c17ad784983d7ea2136ea4040ad782'
+SETUP_MANIFEST = '99b76bde3f9bac167813219ba36d6358d82dbd8c80d77e9d565481df55ddc02b'
 HISTORY_SCRIPT = '12b3db4681db78a755ff56b83f8237679ac4730e2ce8762c4cd1aedfcce15490'
 B2_SCRIPT = '2d5a503e19dd96ed9af84fba40ccf968c5e641d49edf6de4c8a9c51b5f26f7cc'
 OBSERVERS = {
+    live_map.INSTALL_CHECK_TRIAL: 'b6edbc4af6615965e8a0f36b3f01704532e80fd63f8007e019ff13059c6f44b9',
     live_map.RX_HISTORY_TRIAL: 'cbb86cfb8a4d6c08c97fcf2cd452e0baa065bf5ef8e751c6b2019b51db98766e',
     live_map.TX_PD_TRIAL: 'aab949a8f5182706f7c00c3ad81da17dee8d6e83da6707d5e93c8ad78da7cefa',
     live_map.TX_WIRE_TRIAL: '8fe709edf207c9050161f187b74a622cd8c2aeac96199c38f4c7fa9d69a11994',
@@ -324,7 +326,10 @@ def lead_report(media, group, child, edges, *, dispatch=False):
                 t=dict(submitted=end['submitted'], span_us=ws['generation_span_us'], first_to_stop_us=ws['first_to_stop_us'],
                        received=end['received'], consumed=end['consumed'], zeros=end['zero'], queued=native['queued'],
                        parked_credits=parked['credits'], fault=parked['fault'], unconfirmed=final['record']['unconfirmed']),
-                scope='G lead is local. T load precedes the first nonzero T RX descriptor only. '
+                scope='G lead is local. ' +
+                      ('T load precedes the first nonzero T RX descriptor only. '
+                       if edges['t_first_programmed'] < edges['t_first_nonzero_error'] else
+                       'The first nonzero T error length field is at or before the first T load. ') +
                       'No synchronized G generation time, individual RF, MIC, transmission or delivery proof.')
 
 
@@ -533,6 +538,83 @@ def member_history(ap, track, m):
                 g_unique_total=None, shared_or_as_packet=False, match=None, mic=None)
 
 
+def child_setup_observation(raw):
+    """Local setup and subsequent task samples, never a per-packet security verdict."""
+    slots = 'version generation epoch iob checked matched samples mismatch first_us last_us saturated irq'
+    s = _row(raw, 'CHILD_SETUP_RETIRED', slots, 'CTRL')
+    owner = _row(raw, 'CHILD_CRYPTO_RETIRED',
+                 'result generation epoch acb iob role attempted installed retired install_result '
+                 'parent_protection child_protection counters_zero task_checks live_failures saturated irq', 'CTRL')
+    require(s and owner and set(s) == set(slots.split()) | {'scope'}
+            and s['scope'] == 'local-task-only' and s['version'] == 1
+            and s['irq'] == owner['irq'] == owner['result'] == 0, 'missing or ambiguous setup receipt')
+    require(all(s[k] == owner[k] for k in ('generation', 'epoch', 'iob'))
+            and min(s['generation'], s['epoch']) > 0 and owner['role'] == 1
+            and owner['acb'] != s['iob'] and owner['attempted'] == 1 and owner['retired'] in (0, 1),
+            'crossed child or multiple installation attempts')
+    require(0 <= s['matched'] <= s['checked'] <= 1 and 0 <= s['mismatch'] <= min(s['samples'], 1)
+            and 0 <= s['samples'] <= owner['task_checks'] and s['saturated'] == owner['saturated'] == 0
+            and owner['installed'] == s['matched']
+            and ((s['samples'] == s['first_us'] == s['last_us'] == 0)
+                 or (s['samples'] > 0 and s['matched'] and 0 < s['first_us'] <= s['last_us'])),
+            'invalid setup counts or span')
+    if s['matched']:
+        require(owner['install_result'] == 0 and owner['counters_zero'] == 1
+                and owner['parent_protection'] == owner['child_protection'] == 0xf00,
+                'missing enabled child or invalid installation')
+    state = 'incomplete'
+    span = None
+    if s['mismatch'] or s['checked'] > s['matched']:
+        failure = _row(raw, 'CHILD_CRYPTO_FAILURE', 'version result generation epoch final_origin irq', 'CTRL')
+        require(failure and failure['generation'] == s['generation'] and failure['epoch'] == s['epoch']
+                and failure['version'] == 1 and failure['result'] == failure['irq'] == 0
+                and failure['final_origin'] == 40, 'unbound setup fault')
+        state = 'changed_after_setup' if s['mismatch'] else 'setup_rejected'
+    elif s['matched'] and s['samples'] > 1 and owner['retired']:
+        tx = tx_pd_startup(raw)
+        if tx['complete']:
+            first = tx['samples'][0]
+            start, programmed = first['origin']['generated_us'], first['native']['programmed_us']
+            require(tx['scope']['parent'] == s['generation'] and tx['handle'] == s['iob']
+                    and tx['epoch'] == s['epoch'] and first['slot'] == 0 and first['ticket'] == 1
+                    and start <= programmed, 'unbound first TX evidence')
+            span = dict(first_generated_us=start, first_programmed_us=programmed,
+                        event=first['event'], pre_us=start-s['first_us'], post_us=s['last_us']-programmed)
+            if min(span['pre_us'], span['post_us']) >= 0:
+                state = 'matched_at_samples'
+    return dict(state=state, record=s, first_tx=span, owner_retired=owner['retired'],
+                live_failures=owner['live_failures'], continuous_match=None, engine_inputs=None,
+                mic_valid=None, delivery=None)
+
+
+def error_length_boundaries(track, samples, quota, descriptor_length):
+    """Lengths on rejected descriptors are raw fields, not proven PDU lengths."""
+    require(0 < descriptor_length <= quota and track['first'] == 0, 'invalid descriptor reference')
+    reported = {}
+    for row in samples:
+        if 'RXPD_ERROR' in row['sources']:
+            require(row['event'] not in reported, 'ambiguous RXPD error sample')
+            reported[row['event']] = row
+    errors = {}
+    for event, code in enumerate(track['codes']):
+        row = track['legend'][code]
+        if row['kind'] == 'error':
+            require(0 <= row['raw11'] < 2048, 'invalid error length field')
+            errors[event] = row
+    require(all(e in errors and r['raw11'] == errors[e]['raw11'] and
+                (r['status'] & (RXPD_DONE | RXPD_MASK)) == errors[e]['signature'] for e, r in reported.items()),
+            'crossed descriptor sample')
+    def group(choose):
+        events = [e for e, b in errors.items() if choose(b['raw11'])]
+        first = events[0] if events else None
+        return dict(count=len(events), first=first, status=reported.get(first, {}).get('status'))
+    return dict(quota=quota, descriptor_length=descriptor_length,
+                above_quota=group(lambda n: n > quota), zero=group(lambda n: n == 0),
+                descriptor_size=group(lambda n: n == descriptor_length),
+                other=group(lambda n: 0 < n <= quota and n != descriptor_length),
+                actual_pdu_length=None)
+
+
 def replay(trial, *, edges=False, lead=False, dispatch=False, history=False):
     from coupler_ft1 import binding
     manifest = (trial/'SHA256SUMS').read_bytes()
@@ -540,7 +622,7 @@ def replay(trial, *, edges=False, lead=False, dispatch=False, history=False):
     pins = DISPATCH_MANIFESTS if dispatch else LEAD_MANIFEST if lead else START_MANIFESTS if edges else MANIFESTS
     if history:
         require(dispatch, 'history requires the dispatch owner and source order')
-        pins = {live_map.RX_HISTORY_TRIAL: HISTORY_MANIFEST}
+        pins = {live_map.RX_HISTORY_TRIAL: HISTORY_MANIFEST, live_map.INSTALL_CHECK_TRIAL: SETUP_MANIFEST}
     require(sha(manifest) == pins.get(trial.name),
             'unreviewed observation manifest')
     if lead:
@@ -576,7 +658,8 @@ def replay(trial, *, edges=False, lead=False, dispatch=False, history=False):
         extra['start'] = start_edges(raw, t, live['ap0'], lead=lead)
     if lead:
         media = media_review(trial, explain_tx_selection=True)
-        has_trace = dispatch and trial.name in (live_map.TX_DISPATCH_TRIAL, live_map.RX_HISTORY_TRIAL)
+        has_trace = dispatch and trial.name in (live_map.TX_DISPATCH_TRIAL, live_map.RX_HISTORY_TRIAL,
+                                                live_map.INSTALL_CHECK_TRIAL)
         extra['endpoints'] = lead_report(media, group, child, extra['start'], dispatch=has_trace)
         extra['t_failure_order'] = failure_order(raw, child)
         if dispatch:
@@ -586,6 +669,23 @@ def replay(trial, *, edges=False, lead=False, dispatch=False, history=False):
             extra['dispatch'] = dispatch_receipt(media, native_review(trial))
         if history:
             extra['history'] = member_history(live['ap0'], t['event_track'], media)
+            if trial.name == live_map.INSTALL_CHECK_TRIAL:
+                setup = child_setup_observation(raw)
+                radio = _row(raw, 'QUERY_VENDOR_RADIO', 'version generation acb pdu_g pdu_t result irq', 'CTRL')
+                require(radio and radio['version'] == 3 and radio['generation'] == child['parent'] and
+                        radio['acb'] == retired['acb'] and radio['result'] == radio['irq'] == 0 and
+                        radio['pdu_g'] == radio['pdu_t'] == 327, 'missing paired PDU budget')
+                extra['setup'] = setup
+                samples = media['tx_selection']['samples']
+                tx_lengths = {s['length'] for s in samples}
+                require(len(tx_lengths) == 1 and all(s['checks']['length'] for s in samples),
+                        'ambiguous T descriptor length')
+                extra['length_fields'] = error_length_boundaries(
+                    t['event_track'], t['event_samples'], radio['pdu_g'], tx_lengths.pop())
+                extra['g_expired'] = media['fangge']['expired']
+                if setup['state'] == 'matched_at_samples':
+                    extra['t_failure_order']['endpoint_minus_last_task_us'] = (
+                        extra['t_failure_order']['endpoint_us'] - setup['record']['last_us'])
     return dict(trial=trial.name, manifest=sha(manifest), g=group, t=child, pid=identity['pid'],
                 observed=reads, t_installed_mask=retired['child_protection'],
                 t_live_failures=retired['live_failures'], atomic=identity['atomic_g_read'],
@@ -594,8 +694,8 @@ def replay(trial, *, edges=False, lead=False, dispatch=False, history=False):
                     r['rx_mic_enabled'] for r in reads), packet_binding=None, mic_valid=None)
 
 
-def review_history(root=ARTIFACTS, sdk=SDK):
-    trial = root/live_map.RX_HISTORY_TRIAL
+def review_history(root=ARTIFACTS, sdk=SDK, *, installation=False):
+    trial = root/(live_map.INSTALL_CHECK_TRIAL if installation else live_map.RX_HISTORY_TRIAL)
     return dict(version=1, program=history_program(sdk),
                 observation=replay(trial, lead=True, dispatch=True, history=True),
                 scope='Masked G prefixes and T error bins from one member. No RF packet identity, '
@@ -817,16 +917,17 @@ if __name__ == '__main__':
     mode.add_argument('--rx-lead', action='store_true', help='only the RX-first diagnostic and its two endpoint records')
     mode.add_argument('--dispatch-order', action='store_true', help='compare both sealed RX-first windows and post-DOWN evidence')
     mode.add_argument('--member-history', action='store_true', help='replay the separate AP0 error-history window')
+    mode.add_argument('--install-check', action='store_true', help='replay the isolated 309 owner checks and raw RX lengths')
     mode.add_argument('--rx-class', action='store_true', help='verify receive status consumers in bmic and ROM')
     mode.add_argument('--rx-rejection', action='store_true', help='compare RX_LEAD against archived per-role RX errors')
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     args = parser.parse_args()
-    if (args.control_order or args.rx_rejection or args.member_history) and args.export:
+    if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
         parser.error('control comparisons have no ROM export')
     if args.rx_class:
         report = rx_class_program((args.root/RX_CLASS/'session.log').read_text(), args.sdk, args.export)
-    elif args.member_history:
-        report = review_history(args.root, args.sdk)
+    elif args.member_history or args.install_check:
+        report = review_history(args.root, args.sdk, installation=args.install_check)
     elif args.rx_rejection:
         report = rejection_review(args.root, args.sdk)
     elif args.control_order:

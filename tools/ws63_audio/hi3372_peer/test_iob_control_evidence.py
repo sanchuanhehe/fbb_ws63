@@ -9,12 +9,81 @@ from media_evidence import review as media_review
 from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_MANIFESTS, FOLLOWER_ELF, LEAD_MANIFEST,
                                   SDK, START_MANIFESTS, UART, WINDOWS, checked_read, failure_order, getter_bit,
                                   base_order, dispatch_receipt, history_program, lead_report, read_code_windows, rejection_endpoint, rejection_paths,
+                                  child_setup_observation, error_length_boundaries, SETUP_MANIFEST,
                                   member_history, rejection_review, review, review_history, RX_CLASS,
                                   rx_class_program, schedule_position,
                                   timing_controls, unpack_control)
 
 
 class RejectionEvidence(unittest.TestCase):
+    def test_raw_length_is_not_a_payload(self):
+        track = dict(first=0, codes='abcde', legend={
+            'a': dict(kind='clean_zero'),
+            **{k:dict(kind='error', raw11=n, signature=0x8010)
+               for k,n in zip('bcde',[0,1137,324,327])}})
+        sample = dict(event=3, sources=['RXPD_ERROR'], status=0x80d0, raw11=324)
+        report = error_length_boundaries(track,[sample],327,324)
+        for key,index in [('zero',1),('above_quota',2),('descriptor_size',3),('other',4)]:
+            self.assertEqual(report[key]['first'],index)
+            self.assertEqual(report[key]['count'],1)
+        self.assertIsNone(report['above_quota']['status'])
+        self.assertIsNone(report['actual_pdu_length'])
+        for diff in (dict(event=2),dict(status=0x80c8),dict(raw11=323)):
+            with self.subTest(diff=diff), self.assertRaises(ValueError):
+                error_length_boundaries(track,[dict(sample,**diff)],327,324)
+        with self.assertRaises(ValueError):
+            error_length_boundaries(track,[sample,sample],327,324)
+        track['legend']['c']['raw11']=2048
+        with self.assertRaises(ValueError):
+            error_length_boundaries(track,[sample],327,324)
+
+    @unittest.skipUnless((ARTIFACTS/live_map.INSTALL_CHECK_TRIAL/UART).is_file(), 'local setup observation')
+    def test_setup_samples_are_local_bounded_and_owned(self):
+        raw = (ARTIFACTS/live_map.INSTALL_CHECK_TRIAL/UART).read_bytes()
+        row = next(line for line in raw.splitlines() if b'CHILD_SETUP_RETIRED ' in line)
+        for old,new in [(b'epoch=1',b'epoch=2'),(b'samples=106',b'samples=107'),
+                        (b'samples=106',b'samples=0'),(b'mismatch=0',b'mismatch=-1'),
+                        (b'mismatch=0',b'mismatch=1'),(b'saturated=0',b'saturated=1'),
+                        (b'irq=0',b'irq=1'),(b'version=1',b'version=2'),
+                        (b'first_us=8302631',b'first_us=9450000')]:
+            self.assertIn(old,row)
+            with self.subTest(old=old,new=new), self.assertRaises(ValueError):
+                child_setup_observation(raw.replace(row,row.replace(old,new)))
+        with self.assertRaises(ValueError):
+            child_setup_observation(raw + b'\n' + row + b'\n')
+        late = raw.replace(row,row.replace(b'first_us=8302631',b'first_us=8502631'))
+        self.assertEqual(child_setup_observation(late)['state'],'incomplete')
+        changed = raw.replace(row,row.replace(b'mismatch=0',b'mismatch=1'))
+        changed = changed.replace(b'final_origin=1 ',b'final_origin=40 ')
+        self.assertEqual(child_setup_observation(changed)['state'],'changed_after_setup')
+
+    @unittest.skipUnless(SDK.exists() and (ARTIFACTS/live_map.INSTALL_CHECK_TRIAL/'SHA256SUMS').exists(),
+                         'local INSTALL_CHECK recording unavailable')
+    def test_install_check_orders_both_faults_and_keeps_failure(self):
+        o = review_history(installation=True)['observation']
+        self.assertEqual(o['manifest'],SETUP_MANIFEST)
+        s = o['setup']
+        self.assertEqual(s['state'],'matched_at_samples')
+        self.assertEqual((s['record']['samples'],s['record']['mismatch']),(106,0))
+        self.assertEqual((s['first_tx']['event'],s['first_tx']['pre_us'],s['first_tx']['post_us']),
+                         (13,148387,967000))
+        for key in ['continuous_match','engine_inputs','mic_valid','delivery']:
+            self.assertIsNone(s[key])
+        order = o['t_failure_order']
+        self.assertEqual((order['endpoint_minus_last_task_us'],order['live_minus_endpoint_us']),(16374,225951))
+        self.assertEqual(o['length_fields']['above_quota'],dict(first=4,count=1,status=0xa080))
+        self.assertEqual(o['length_fields']['descriptor_size'],dict(first=49,count=74,status=0x80d0))
+        self.assertNotIn('load precedes',o['endpoints']['scope'])
+        self.assertEqual(o['g_expired'],1)
+        self.assertEqual([r['h'] for r in o['observed']],[0,0])
+        self.assertEqual([r['committed'] for r in o['history']['g']],[4,9])
+        self.assertEqual(o['endpoints']['g']['callbacks'],0)
+        self.assertEqual(o['endpoints']['t']['received'],0)
+        self.assertEqual(o['endpoints']['t']['parked_credits'],2)
+        self.assertIsNone(o['packet_binding'])
+        self.assertIsNone(o['mic_valid'])
+        self.assertFalse(o['dispatch']['normal_paths_retired'])
+
     @unittest.skipUnless(SDK.exists() and (ARTIFACTS/RX_CLASS/'session.log').exists(),
                          'local G RX ROM recording unavailable')
     def test_rom_status_is_conditional_and_acb_only(self):
