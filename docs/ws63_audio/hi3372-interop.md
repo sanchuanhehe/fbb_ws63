@@ -4467,3 +4467,61 @@ E310 先前的双路预检和后续登录失败保留，当前不采 IQ。
 若成功启动，仅按原来逐方向正式回调、消费及清退验收，取消分支仍待验。
 启动时序缺项不可用于归因，不能用一端的提交或另一端的 CRC 补证。
 316 项主机工具测试、69 项相关检查通过，WAKE 两份输出逐字节相同。
+
+### QUERY_START 实板与独立对账，2026-12-13
+
+**实板 1/1 FAIL，无重试。** 证据目录 `artifacts/ws63-audio/hi3372-query-start-window-20261213`。
+方格 G 原固件 333e87ada、签名 9353a970…，309 T 为 0893ced92，含
+9229e3a35 的被动取消修复。工具及冻结提交 9dc89d371。完整身份见 plan.json、
+deploy.sha256、frozen.sha256，后者摘要
+`c68cc9e30731f3d1b1e48405f3ef33c3d1fd01fb9bca9cc8bc291a8a9a921ab0`。
+preflight3372/ 确认方格原部署且无活动所有者。309 写前 WAKE 实读
+be5a2188…，写后 AP1 全区 1650688 B 与签名及 2432 B 擦除填充逐字节一致，
+摘要 `9ec18d61b23c7910f9e91a04fd006e099c68a7cecacfb4ab43ef0ab0c62e60d7`。
+按 install-309.sh、freeze.sh、observe-once.sh 的原始顺序取证，两端采集进程
+均正常退出。观察 30.001323 s，名义源 3 s。没有 AP2 停点或 IQ。
+
+* **建链及开始已观测。** 方格本地 conn 1，309 本地 conn/ACB 0，各自 generation 1。
+  同次父链保护 3840、OPEN、B0/B2、组 8、标签和槽 0、instant 49960，见
+  queue-timeline.json。309 取出 B2 等待 610 μs，实际 READY 关联 3。
+  方格成员 0x00a2 UP，两方向 0x280d 回执 0d280100a200。方格首次 START
+  响应 03010200，反向 030102 一次受理并应答，309 op=3 成功。309 的
+  原生 ready、关联首次可见和准备 AS 回复依次为 8450901、8452273、
+  8500570 μs。后两者相隔 48297 μs，仅为同端时间。未触发第二次请求或
+  被动取消。上轮两次拒绝缺少关联记录，不能将本轮差值用于解释上轮。
+* **媒体失败。** 方格源 1357719 μs，首末生成跨度 1340093 μs，生成及 SDK
+  接受各 135。首个传输入口 329 B，A4、成员 0x00a2、PSN 0、324 B DLI、
+  320 B 斜坡逐字节匹配，返回 0。309 生成、接受、装载各 98，首末跨度
+  969284 μs，首生成到观察停源 1018802 μs。两端正式回调、消费和补零均为
+  0，无内容或时延合格样本。方格 fault 下 ICB 终态快照不可用。309 未建立
+  播放轴，CORE_FAULT origin=1、radio_lost=1、-8，随后故障停放。
+* **接收第一处可证阻断。** 309 连续事件 0～134，0、2、4、7、9 五个
+  描述符合格，原厂返回长度均为 0。其他 130 个按掩码及原始长度分别为
+  0x8001/0 共 81，0x8010/324 共 47，0x8008/324 共 2。事件 10 的
+  0x8090、word=10384 早于 309 自身首次装载的事件 13。linked-rx.asm
+  显示 bit0 先单列，0x3477a2～ae 的其余错误分支到 0x347876，记录后释放，
+  不进入 0x347862 的长度查询和 0x347872 的内容分派。0x34361c 的 MIC
+  使能检查及扣长没有作用于这些错误行。324 不能换算为已收到 320 B。
+  六列条件投影一致的 51 次中仍有 44 次 0x8010。没有实测同频、MIC 结果、
+  空口 CRC 或唯一关联包，不能由签名命名具体硬件错误。
+* **清退失败。** 309 TX_LEDGER 返回并收集 98，credit 2，REARM_POOLS
+  归零，TX 结果继续为未确认。auth 退休 fault=-9，不能判正常生命周期。
+  方格成员事件 9 共 128 次，原始及应用额度均为 134。末次返回 7，pending
+  7→0、credit 9→16，随后 DOWN reason=16，记录顺序 255/256/257。
+  不足以定位缺失的是哪个 PSN。两方向已标取消，0x280e 和 0x2804 均未提交，
+  组表 [1,0] 未清，phase 7。lost_credit_settled_locked 要求累计完成数等于
+  SDK 接受数，本次明确不满足，尚不能断言仅此一项。保留隔离，未强制清表，
+  没有正常 STOP/RELEASE 或再次复用证据。
+
+仅离线复核，保留 independent 和 media-availability 退出 1，first-handoff 与
+map-replay 退出 0 的适用范围分别为首次下交与条件投影。236 项清单摘要
+`4f988b57fbef2b0e7320c5fda00c768caf7b9e80d61ec1d74fad7f328fea0060`。
+
+```sh
+t=artifacts/ws63-audio/hi3372-query-start-window-20261213
+(cd "$t" && sha256sum --quiet -c SHA256SUMS)
+for tool in queue-timeline raw-boundaries conservation; do
+    python3 -B "$t/$tool.py" | cmp - "$t/$tool.json" || exit 1
+done
+cat "$t/review.sh" "$t/review.log"
+```
