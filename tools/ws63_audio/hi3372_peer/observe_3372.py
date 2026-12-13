@@ -685,13 +685,45 @@ TX_RETIRE_ISOLATION = ARTIFACTS/'hi3372-tx-retire-isolation-20261214'
 TX_RETIRE_DEPLOYMENT = 'd4d75fc9093bb783ae856b5e978597883b810164'
 
 
+MEMBER_HISTORY_ISOLATION = ARTIFACTS/'hi3372-member-history-isolation-20261214'
+MEMBER_HISTORY_DEPLOYMENT = 'a5410f376e673f00732b93273eda108ab6e88c12'
+
+
+@dataclass(frozen=True)
+class MemberIsolation:
+    trial: Path
+    folder: Path
+    proof: Path
+    release: ServiceRelease
+    elf: Path
+    count: int
+
+
+def _member_archives():
+    """The second T installation spans two different G applications."""
+    for window, folder in ((MEMBER_CLOCK_TRIAL,MEMBER_CLOCK_ISOLATION),
+                           (TX_RETIRE_TRIAL,TX_RETIRE_ISOLATION),
+                           (MEMBER_HISTORY_TRIAL,MEMBER_HISTORY_ISOLATION)):
+        history = window == MEMBER_HISTORY_TRIAL
+        proof = ARTIFACTS/(MEMBER_HISTORY_TRIAL if history else MEMBER_CLOCK_TRIAL)/'flash3372'
+        build = 'hi3372-member-history-20261214' if history else 'hi3372-member-clock-20261214'
+        release = MEMBER_HISTORY_RELEASE if history else MEMBER_CLOCK_RELEASE
+        yield MemberIsolation(ARTIFACTS/window, folder, proof, release, ARTIFACTS/build/'checked/application.elf',
+                              44 if history else 42)
+
+
 def member_clock_exit_evidence(trial):
     """Replay the sealed fault exit only. Never invoke this from the media review itself."""
-    from media_evidence import MEMBER_CLOCK_SEAL, TX_RETIRE_SEAL, review
+    from media_evidence import MEMBER_CLOCK_SEAL, TX_RETIRE_SEAL, MEMBER_HISTORY_SEAL, review
     from observe_309 import _check_fault_exit
 
     trial = Path(trial).absolute()
-    if trial == ARTIFACTS/TX_RETIRE_TRIAL:
+    accepted, cancelled = 88, 0
+    if trial == ARTIFACTS/MEMBER_HISTORY_TRIAL:
+        seal, deployment, image = MEMBER_HISTORY_SEAL, MEMBER_HISTORY_DEPLOYMENT, TX_RETIRE_READBACK
+        receipts, sent = ('deploy-commit.txt', 'observer-commit.txt'), 98
+        accepted, cancelled = 68, 1
+    elif trial == ARTIFACTS/TX_RETIRE_TRIAL:
         seal, deployment, image = TX_RETIRE_SEAL, TX_RETIRE_DEPLOYMENT, TX_RETIRE_READBACK
         receipts, sent = ('plan-commit.txt',), 98
     elif trial == ARTIFACTS/MEMBER_CLOCK_TRIAL:
@@ -703,7 +735,7 @@ def member_clock_exit_evidence(trial):
             or any((trial/name).read_text().strip() != deployment for name in receipts)):
         raise ValueError('expected the sealed MEMBER_CLOCK deployment')
     # review checks all sealed files, both boots, current AP1, the T UART,
-    # the original G installation, its 42 records and the two image witnesses.
+    # the original G installation, its complete layout and the two image witnesses.
     report = review(trial)
     t = trial/'observe'
     _check_fault_exit(t, (t/'result.json').read_bytes(), image)
@@ -754,12 +786,16 @@ def member_clock_exit_evidence(trial):
 
     c, tail, late = report['media_completions'], report['credit_tail'], report['loss_tail']
     points = [tail['samples'][key] for key in ('down','before','after')]
+    # DOWN with one in flight follows 2*N-2 paired events. Keep the
+    # distinction between accepted returns and the N-1 applied in time.
+    orders = [(2*accepted-1,1,15),(2*accepted,1,15),(2*accepted+1,0,16)]
     if not (loss['a4_reconciled'] and loss['disposition'] == 'not_exercised'
-            and c['accepted'] == c['raw_total'] == c['returns'] == 88 and c['applied'] == c['paired'] == 87
+            and c['accepted'] == c['raw_total'] == c['returns'] == accepted
+            and c['applied'] == c['paired'] == accepted - 1
             and c['conflict'] == late['checked'] == late['returned'] == 1 and late['reconciled']
             and not c['balanced'] and tail['consistent'] and tail['order'] == 'down_before_event'
             and tail['delta_observed'] and all(p['flags'] == 0xab for p in points)
-            and [(p['order'],p['pending'],p['credit']) for p in points] == [(175,1,15),(176,1,15),(177,0,16)]):
+            and [(p['order'],p['pending'],p['credit']) for p in points] == orders):
         raise ValueError('unverified MEMBER_CLOCK late member credit')
     final, pools = report['ws63']['fault_tx_final'], report['ws63_pools']
     retired, ledger = report['ws63_retained']['SERVICE_CHANNEL_FAULT_RETIRED'], report['ws63']['TX_LEDGER']
@@ -768,7 +804,9 @@ def member_clock_exit_evidence(trial):
             and all(ledger[0][k] == sent for k in ('submitted','programmed','returned','collected'))
             and ledger[0]['free'] == 2 and not any(ledger[0][k] for k in ('queued','inflight','done','irq'))
             and final['accounted'] and final['native_retired'] and final['public_balanced'] and final['same_source']
-            and final['record']['submitted'] == final['record']['unconfirmed'] == sent
+            and final['record']['submitted'] == sent + cancelled
+            and final['record']['unconfirmed'] == final['record']['dispatch'] == sent
+            and final['cancelled_before_dispatch'] == final['record']['cancelled'] == cancelled
             and pools == dict(parent=1,tx_used=0,rx_used=0,credits=2,native_rx=0,
                               txpd=0,buffers=0,queued=0,inflight=0,completed=0,irq=0)):
         raise ValueError('unverified MEMBER_CLOCK follower retirement')
@@ -792,11 +830,11 @@ def member_clock_exit_evidence(trial):
 def check_member_clock_isolation(folder):
     """Read a separate pre-boot snapshot. No device access, boot or permission to reuse a live binding."""
     folder = Path(folder).absolute()
-    archives = {MEMBER_CLOCK_ISOLATION: MEMBER_CLOCK_TRIAL, TX_RETIRE_ISOLATION: TX_RETIRE_TRIAL}
-    if folder not in archives or folder.resolve() != folder or not folder.is_dir():
+    archive = next((a for a in _member_archives() if a.folder == folder),None)
+    if not archive or folder.resolve() != folder or not folder.is_dir():
         raise ValueError('expected the separate MEMBER_CLOCK pre-boot folder')
-    trial = ARTIFACTS/archives[folder]
-    records = [folder/(name+'.bin') for name,_ in records_for(MEMBER_CLOCK_LAYOUT)]
+    trial = archive.trial
+    records = [folder/(name+'.bin') for name,_ in records_for(archive.release.layout)]
     witnesses = [folder/f'{core}-{stage}-code-info.bin' for core in ('acpu','bt') for stage in ('expected','live')]
     log = folder/'records.log'
     if any(not f.is_file() or f.is_symlink() or f.stat().st_nlink != 1 for f in (*records,*witnesses,log)):
@@ -809,7 +847,7 @@ def check_member_clock_isolation(folder):
     dumps = [line.split() for line in lines if line.startswith('dumped ')]
     prior = [line.split() for line in (trial/'observed-3372/records.log').read_text().splitlines()
              if line.startswith('dumped ')]
-    if (len(dumps) != 44 or any(len(row) < 5 for row in dumps + prior) or
+    if (len(dumps) != archive.count+2 or any(len(row) < 5 for row in dumps + prior) or
             [row[:4] for row in dumps] != [row[:4] for row in prior] or
             any(not row[4].endswith('s') or not row[4][:-1].replace('.', '', 1).isdecimal() for row in dumps) or
             [row[4] for row in dumps] == [row[4] for row in prior] or
@@ -819,12 +857,12 @@ def check_member_clock_isolation(folder):
             any(line.split()[2:8] != 'authenticated 1 allrunning 1 allhalted 0'.split() for line in states[:2]) or
             [int(row[1]) for row in dumps[:2]] != [0x48,0x48] or
             sorted(int(row[1]) for row in dumps[2:]) != sorted(f.stat().st_size for f in records) or
-            lines.count('Dump image success!') != 44 or
+            lines.count('Dump image success!') != archive.count+2 or
             any(witnesses[i].read_bytes() != witnesses[i+1].read_bytes() for i in (0,2))):
         raise ValueError('unverified MEMBER_CLOCK pre-boot probe, running state or images')
     result = member_clock_exit_evidence(trial)
     sealed = json.loads((trial/'observed-3372/result.json').read_bytes())
-    _handoff_witnesses(folder, ARTIFACTS/MEMBER_CLOCK_TRIAL/'flash3372', sealed, MEMBER_CLOCK_LAYOUT, 42)
+    _handoff_witnesses(folder,archive.proof,sealed,archive.release.layout,archive.count)
     return dict(result, snapshot_verified=True, snapshot_objects=len(records),
                 snapshot_log_sha256=hashlib.sha256(raw_log).hexdigest())
 
@@ -2390,17 +2428,16 @@ def require_free_retired_probe():
 def capture_member_clock_isolation(trial, proof, out):
     """One retired-state read only. The failure cannot be reused as a normal STOP."""
     from observe_309 import receipt
-    exits = {ARTIFACTS/MEMBER_CLOCK_TRIAL: MEMBER_CLOCK_ISOLATION,
-             ARTIFACTS/TX_RETIRE_TRIAL: TX_RETIRE_ISOLATION}
-    if (trial not in exits or proof != ARTIFACTS/MEMBER_CLOCK_TRIAL/'flash3372' or
-            out != exits[trial] or out.resolve() != out or out.exists() or out.is_symlink()):
+    archive = next((a for a in _member_archives() if a.trial == trial),None)
+    if (not archive or proof != archive.proof or proof.resolve() != proof or
+            out != archive.folder or out.resolve() != out or out.exists() or out.is_symlink()):
         raise ValueError('expected the original MEMBER_CLOCK and unused isolation folder')
     member_clock_exit_evidence(trial)
-    if service_install(proof, ARTIFACTS/'hi3372-member-clock-20261214/checked/application.elf') != MEMBER_CLOCK_RELEASE:
+    if service_install(proof, archive.elf) != archive.release:
         raise ValueError('changed MEMBER_CLOCK deployment')
     require_free_retired_probe()
     out.mkdir(mode=0o700)
-    records = collect_identified_records(out, MEMBER_CLOCK_LAYOUT, proof)
+    records = collect_identified_records(out, archive.release.layout, proof)
     receipt(out/'result.json', records)
     snapshot = check_member_clock_isolation(out)
     receipt(out/'isolation.json', snapshot)
@@ -2744,7 +2781,7 @@ if __name__ == '__main__':
     parser.add_argument('--local-features', action='store_true', help='read the installed standalone 0x0403 snapshot')
     parser.add_argument('--snapshot-out', type=Path, help='new directory for a standalone read')
     parser.add_argument('--retired-member', action='store_true',
-                        help='read the parked MEMBER_CLOCK objects, briefly halting then resuming MCPU')
+                        help='read the pinned parked member objects, briefly halting then resuming MCPU')
     parser.add_argument('--retired-clock', action='store_true',
                         help='read the retired IV_LAST FangGe clock fields, briefly halting then resuming MCPU')
     args = parser.parse_args()

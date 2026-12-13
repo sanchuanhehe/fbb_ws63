@@ -2546,7 +2546,7 @@ observe_309 和 observe_3372 的硬件模式会读板、复位或开始通信。
 退出 0 仅表示样本满足证据约束，比较不符也会保留，不能用作应用交付判据。
 历史 13 轮仍由 tx_retire_relation.py 复核。这两个入口均不连接、烧写或复位设备。
 
-`observe_3372.py --retired-member` 只用于指定的 MEMBER_CLOCK 或 TX_RETIRE
+`observe_3372.py --retired-member` 用于指定的 MEMBER_CLOCK、TX_RETIRE 或 MEMBER_HISTORY
 退场档。复核本次 309 读回、故障最终账本和 G 原部署，要求目的目录未使用且
 HSLink 和 P2 空闲。该操作会短暂停住再恢复 MCPU，只读 42 个已知记录和
 镜像身份，不复位、不刷写、不启动新成员。可用 check_member_clock_isolation
@@ -2641,3 +2641,13 @@ export PYTHONPATH=tools/ws63_audio:$p
 python3 -B "$p/tx_retire_track.py" --member-history
 python3 -B "$p/media_evidence.py" artifacts/ws63-audio/hi3372-member-history-window-20261214
 ```
+
+`--retired-member` 也接受已封存的 MEMBER_HISTORY 失败窗口，只能使用
+该窗口自己的 flash3372、ELF 和全新的 hi3372-member-history-isolation-20261214
+目录。前两轮继续核对原 42 项，本轮核对 44 项。对本轮分别核对 G 的第 68 笔
+在 DOWN 后归还，及 T 的 98 次原生退休与 1 次公开层取消。命令会用 HSLink
+短暂停住并恢复已经断链的方格主核，仅取证一次，不用 P2，不复位，不写闪存。
+下一次上电、重用或替换硬件之后不得对旧窗口重跑。
+
+`check_member_clock_isolation(Path(...))` 对已有快照只做离线验证。
+合格仅代表静止期复读与故障证据相符。原 STOP 失败和必须隔离的结论保留。
