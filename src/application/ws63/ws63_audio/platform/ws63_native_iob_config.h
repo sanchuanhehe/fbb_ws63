@@ -556,8 +556,16 @@ typedef struct {
 /* A timestamp on an errored descriptor may be stale. This bounded sample
  * never updates clocks, sync, authentication or delivery. */
 enum { WS63_RX_STAMP_CAPACITY=24 };
+#ifdef WS63_AUDIO_VENDOR_RX_BASE
+/* Consecutive readbacks of the RX base at the descriptor boundary. This is
+ * neither a committed update checkpoint nor a sequence number for delivery. */
+typedef struct { uint16_t words[2][3]; } ws63_rx_base_pair;
+#endif
 typedef struct {
     uint32_t descriptors,clean,sync,other,missing,sampled,overflow;
+#ifdef WS63_AUDIO_VENDOR_RX_BASE
+    ws63_rx_base_pair base; /* returned only with the selected stamp */
+#endif
 } ws63_rx_stamp_stats;
 audio_result ws63_native_iob_rx_stamp_read(uint16_t handle,uint32_t generation,
     ws63_rx_stamp_stats *stats,unsigned index,ws63_iob_rx_phase *row);

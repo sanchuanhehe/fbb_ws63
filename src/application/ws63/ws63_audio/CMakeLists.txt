@@ -1067,7 +1067,8 @@ add_executable(test_native_config_secure tests/test_native_config.c
     platform/ws63_native_iob_config.c platform/ws63_native_iob_update.c platform/ws63_parent_crypto.c)
 target_include_directories(test_native_config_secure PRIVATE include core platform tests/native_stubs)
 target_compile_definitions(test_native_config_secure PRIVATE WS63_AUDIO_NATIVE_TEST=1
-    WS63_AUDIO_LLCP=1 WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PARENT_AUTH=1 WS63_AUDIO_QUERY_MEDIA=1)
+    WS63_AUDIO_LLCP=1 WS63_AUDIO_PCM_SESSION=1 WS63_AUDIO_PARENT_AUTH=1 WS63_AUDIO_QUERY_MEDIA=1
+    WS63_AUDIO_VENDOR_RX_BASE=1)
 target_link_libraries(test_native_config_secure PRIVATE ws63_audio_core)
 target_compile_options(test_native_config_secure PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -UNDEBUG)
 if(AUDIO_SANITIZERS)

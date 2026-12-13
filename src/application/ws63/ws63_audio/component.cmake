@@ -723,6 +723,10 @@ if("$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_VENDOR_RX_BASE}" STREQUAL "1" AND
+   NOT "$ENV{WS63_AUDIO_VENDOR_CHILD_MAP}" STREQUAL "1")
+    message(FATAL_ERROR "RX base observations require the isolated child map follower")
+endif()
 if("$ENV{WS63_AUDIO_VENDOR_CHILD_MAP}" STREQUAL "1" AND
    (NOT "$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1" OR
     NOT "$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1" OR
@@ -743,6 +747,9 @@ if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
                     set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_B2_WAKE=1)
                     if("$ENV{WS63_AUDIO_VENDOR_CHILD_MAP}" STREQUAL "1")
                         set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_CHILD_MAP=1)
+                        if("$ENV{WS63_AUDIO_VENDOR_RX_BASE}" STREQUAL "1")
+                            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_RX_BASE=1)
+                        endif()
                     endif()
                 endif()
             endif()

@@ -89,18 +89,38 @@ def with_stamps(raw, block):
     return raw.replace(tag, block+tag)
 
 
+def vendor_trace(original):
+    from test_channel_map_evidence import vendor_evidence
+    pcm = original[original.index(b'[AUDIOPCM]'):]
+    old, new = m.encode(0x123456, 0), m.encode(0x22b1c5, 0)
+    pcm = pcm.replace(f'sync0={old & 65535} sync1={old >> 16}'.encode(),
+                      f'sync0={new & 65535} sync1={new >> 16}'.encode())
+    return b'[AUDIOCTRL] BOOT\n' + vendor_evidence() + pcm
+
+
+BASE_PLAN = dict(vendor_child_map_version=1, vendor_rx_base_version=1)
+
+
+def base_fixture():
+    raw, stamps = stamp_fixture()
+    header, *rows = stamps.splitlines(keepends=True)
+    values = [(0,0), (17,18), (2,2), (3,3), (2**39-1,2**39-1)]
+    pairs = [header]
+    for e, (first, second) in enumerate(values):
+        pairs.append(rows[e])
+        pairs.append((f'[AUDIOPCM] RX_STAMP_BASE version=1 generation=1 handle=3 i={e} n={e+1} '
+                      f'event={e} first={first} second={second} irq=0\r\n').encode())
+    return vendor_trace(raw), stamps, pairs
+
+
 class MapReplay(unittest.TestCase):
     def test_child_projection_requires_plan_and_uart(self):
-        from test_channel_map_evidence import vendor_evidence, POLICY, CENTRES, FULL
+        from test_channel_map_evidence import POLICY, CENTRES, FULL
         import tempfile
         from pathlib import Path
         import json
         original = synthetic()
-        pcm = original[original.index(b'[AUDIOPCM]'):]
-        old, new = m.encode(0x123456, 0), m.encode(0x22b1c5, 0)
-        pcm = pcm.replace(f'sync0={old & 65535} sync1={old >> 16}'.encode(),
-                          f'sync0={new & 65535} sync1={new >> 16}'.encode())
-        raw = b'[AUDIOCTRL] BOOT\n' + vendor_evidence() + pcm
+        raw = vendor_trace(original)
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             (directory/m.UART).parent.mkdir()
@@ -116,6 +136,60 @@ class MapReplay(unittest.TestCase):
             for bad in (raw.replace(POLICY,b''), raw.replace(CENTRES.encode(),FULL.encode()), original):
                 (directory/m.UART).write_bytes(bad)
                 self.assertFalse(m.window(directory)['replayable'])
+
+    def test_base_double_reads_only_report_raw_agreement(self):
+        raw, stamps, pairs = base_fixture()
+        old = m.replay(with_stamps(raw, stamps), vendor_child_map_version=1, require_rx_stamps=True)
+        new = m.replay(with_stamps(raw, b''.join(pairs)), **BASE_PLAN)
+        report = new['rx_stamps'].pop('base_reads')
+        self.assertEqual(new, old)
+        self.assertEqual((report['version'], report['generation'], report['handle']), (1,1,3))
+        self.assertEqual((report['sampled'], report['mismatches']), (5,1))
+        self.assertEqual([r['stable_raw'] for r in report['rows']], [0,None,2,3,2**39-1])
+        self.assertEqual(report['rows'][1], dict(i=1,n=2,event=1,first=17,second=18,stable_raw=None))
+
+    def test_base_requires_declared_child_and_all_selected_stamps(self):
+        import tempfile
+        from pathlib import Path
+        import json
+        raw, stamps, pairs = base_fixture()
+        data = with_stamps(raw, b''.join(pairs))
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory/m.UART).parent.mkdir()
+            (directory/m.UART).write_bytes(data)
+            for plan in ({}, dict(vendor_rx_base_version=1), dict(vendor_child_map_version=1),
+                         *(dict(BASE_PLAN, vendor_rx_base_version=v) for v in (True,0,None,2,'1',1.0))):
+                (directory/'plan.json').write_text(json.dumps(plan))
+                self.assertFalse(m.window(directory)['replayable'], plan)
+            (directory/'plan.json').write_text(json.dumps(BASE_PLAN))
+            report = m.window(directory)
+            self.assertTrue(report['replayable'], report)
+            self.assertEqual(report['rx_stamps']['base_reads']['mismatches'], 1)
+        for bad in (raw, with_stamps(raw, stamps), with_stamps(raw, b''.join(pairs[2::2]))):
+            with self.assertRaises(ValueError):
+                m.replay(bad, **BASE_PLAN)
+        legacy, block = stamp_fixture()
+        with self.assertRaisesRegex(ValueError, 'declaration mismatch'):
+            m.replay(with_stamps(legacy, block+pairs[2]))
+
+    def test_base_order_identity_shape_and_39bit_extent(self):
+        raw, _, pairs = base_fixture()
+        block = b''.join(pairs)
+        first = pairs[2]
+        for bad in (block+first, block[:-1], block.replace(first,b''), block.replace(first,first*2),
+                    block.replace(first,pairs[4]), block.replace(pairs[1]+first,first+pairs[1]),
+                    block.replace(first,b'other\r\n'+first)):
+            with self.assertRaises(ValueError):
+                m.replay(with_stamps(raw,bad), **BASE_PLAN)
+        for old,new in ((b'version=1',b'version=2'),(b'generation=1',b'generation=2'),(b'handle=3',b'handle=2'),
+                        (b'i=0',b'i=1'),(b'n=1 event',b'n=2 event'),(b'event=0',b'event=1'),
+                        (b'first=0',b'first=549755813888'),(b'second=0',b'second=549755813888'),
+                        (b'first=0',b'first=-1'),(b'second=0',b'second=00'),(b'irq=0',b'irq=1'),
+                        (b'irq=0',b'irq=0 irq=0'),(b'\r\n',b'\n')):
+            self.assertIn(old, first)
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                m.replay(with_stamps(raw, block.replace(first,first.replace(old,new))), **BASE_PLAN)
 
     def test_opt_in_stamps_and_separate_sparse_phase(self):
         raw, block = stamp_fixture()

@@ -151,6 +151,9 @@ static struct {
 #ifdef WS63_AUDIO_QUERY_MEDIA
     ws63_rx_stamp_stats stamp;
     ws63_iob_rx_phase evidence[WS63_RX_STAMP_CAPACITY];
+#ifdef WS63_AUDIO_VENDOR_RX_BASE
+    ws63_rx_base_pair bases[WS63_RX_STAMP_CAPACITY];
+#endif
 #endif
 } rx_phase[2];
 #ifdef WS63_AUDIO_PCM_SESSION
@@ -774,7 +777,15 @@ audio_result ws63_native_iob_rx_stamp_read(uint16_t handle,uint32_t generation,
                               rx_phase[i].stats.generation==generation) {
         *out=rx_phase[i].stamp;
         if(row && index>=out->sampled)result=AUDIO_E_ARGUMENT;
-        else { if(row)*row=rx_phase[i].evidence[index];result=AUDIO_OK; }
+        else {
+            if(row) {
+                *row=rx_phase[i].evidence[index];
+#ifdef WS63_AUDIO_VENDOR_RX_BASE
+                out->base=rx_phase[i].bases[index];
+#endif
+            }
+            result=AUDIO_OK;
+        }
         break;
     }
     osal_irq_restore(k);return result;
@@ -811,8 +822,21 @@ void ws63_native_iob_rx_phase_record(void *env,uint16_t event,uint16_t status,
             ws63_rx_stamp_stats *t=&rx_phase[i].stamp;
             if(stamp_selected(t,status)) {
                 if(!s || t->sampled>=WS63_RX_STAMP_CAPACITY)++t->overflow;
-                else phase_snapshot(&rx_phase[i].evidence[t->sampled++],b,ordinal,
-                                     event,status,s[10],rx_coarse,rx_fine_raw);
+                else {
+                    unsigned slot=t->sampled++;
+                    phase_snapshot(&rx_phase[i].evidence[slot],b,ordinal,
+                                   event,status,s[10],rx_coarse,rx_fine_raw);
+#ifdef WS63_AUDIO_VENDOR_RX_BASE
+                    /* Hardware may advance during either read. Keep both, never
+                     * retry, write the SED, or use them for RX acceptance. */
+                    for(unsigned pass=0;pass<2;++pass) {
+                        uint16_t *words=rx_phase[i].bases[slot].words[pass];
+                        words[0]=s[35];
+                        words[1]=s[36];
+                        words[2]=s[37]&127u;
+                    }
+#endif
+                }
             }
 #endif
         } else h->saturated=1;

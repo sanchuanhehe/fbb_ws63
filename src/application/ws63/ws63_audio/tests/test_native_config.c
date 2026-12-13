@@ -765,13 +765,28 @@ static void rx_stamp_observation(void)
     selected.reference_age_us=456;map_result=AUDIO_OK;in_irq=1;
     assert(evt_task_gle_iob_start_cbk(&task,info)==0);
     assert(ws63_native_iob_rx_stamp_read(task,9,&h,0,NULL)==AUDIO_E_CONTEXT);
+#ifdef WS63_AUDIO_VENDOR_RX_BASE
+    sed(task)[35]=UINT16_MAX;sed(task)[36]=UINT16_MAX;sed(task)[37]=UINT16_MAX;
+#endif
     for(unsigned i=0;i<8;i++)
         ws63_native_iob_rx_phase_record(e,(uint16_t)i,i<5?0x8080:0x8091,0,0);
     ws63_native_iob_rx_phase_record(e,8,0x0090,0,0);
+#ifdef WS63_AUDIO_VENDOR_RX_BASE
+    assert(sed(task)[35]==UINT16_MAX && sed(task)[36]==UINT16_MAX && sed(task)[37]==UINT16_MAX);
+    sed(task)[35]=0;sed(task)[36]=0;sed(task)[37]=0xff80;
+#endif
     for(unsigned i=1;i<=120;i++)
         ws63_native_iob_rx_phase_record(e,(uint16_t)(8+i),0x80d0,4242+i,i==1?999:14);
     in_irq=0;
+#ifdef WS63_AUDIO_VENDOR_RX_BASE
+    assert(ws63_native_iob_rx_stamp_read(task,9,&h,5,&row)==AUDIO_OK && row.ordinal==7);
+    for(unsigned i=0;i<2;++i)
+        assert(h.base.words[i][0]==65535 && h.base.words[i][1]==65535 && h.base.words[i][2]==127);
+#endif
     assert(ws63_native_iob_rx_stamp_read(task,9,&h,6,&row)==AUDIO_OK);
+#ifdef WS63_AUDIO_VENDOR_RX_BASE
+    assert(!memcmp(&h.base,&(ws63_rx_base_pair){0},sizeof(h.base)) && sed(task)[37]==0xff80);
+#endif
     assert(h.descriptors==129 && h.clean==5 && h.sync==3 && h.other==120 && h.missing==1);
     assert(h.sampled==24 && h.overflow==1 && row.ordinal==10 && row.event==9 &&
            row.scheduled_event==0 && row.rx_fine_raw==999 && row.rx_coarse==4243 &&

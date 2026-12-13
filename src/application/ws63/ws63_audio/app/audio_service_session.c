@@ -2179,6 +2179,13 @@ static __attribute__((noinline)) void rx_stamp_report(void)
         osal_printk("[AUDIOPCM] RX_STAMP_ROW i=%u n=%u event=%u scheduled=%u status=%u local=%u fine=%u remote=%u remote_fine=%u window=%u ref=%u age_us=%u rx=%u rx_fine=%u irq=%d\r\n",
             i,row.ordinal,row.event,row.scheduled_event,row.status,row.local_tick,row.fine,row.remote_tick,
             row.remote_fine,row.window,row.reference_sequence,row.reference_age_us,row.rx_coarse,row.rx_fine_raw,osal_in_interrupt());
+#ifdef WS63_AUDIO_VENDOR_RX_BASE
+        const uint16_t *a=h.base.words[0],*b=h.base.words[1];
+        osal_printk("[AUDIOPCM] RX_STAMP_BASE version=1 generation=%u handle=%u i=%u n=%u event=%u first=%llu second=%llu irq=%d\r\n",
+            generation,handle,i,row.ordinal,row.event,
+            (unsigned long long)a[2]<<32 | (uint32_t)a[1]<<16 | a[0],
+            (unsigned long long)b[2]<<32 | (uint32_t)b[1]<<16 | b[0],osal_in_interrupt());
+#endif
     }
 }
 #endif

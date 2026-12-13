@@ -32,6 +32,7 @@ STAMP_CAPACITY = 24
 STAMP_FIELDS = 'i n event scheduled status local fine remote remote_fine window ref age_us rx rx_fine'.split()
 STAMP_ROW = re.compile(rb'\[AUDIOPCM\] RX_STAMP_ROW ' +
                        b' '.join(k.encode()+rb'=(0|[1-9][0-9]{0,9})' for k in STAMP_FIELDS) + rb' irq=0\r\n')
+BASE_VALUES = re.compile(rb'first=(0|[1-9][0-9]{0,11}) second=(0|[1-9][0-9]{0,11}) irq=0\r\n')
 
 
 def require(condition, reason):
@@ -257,13 +258,27 @@ def stamp_time(row, kind, anchor, reservation):
                 rx_timestamp_valid=kind == 'clean', offset_us=dt, residual_us=dt-expected)
 
 
-def rx_stamp_report(raw, track, scope, maps, phase, errors, samples, required):
+def stamp_base_read(line, scope, row):
+    """Bind two raw 39-bit reads to the adjacent, already checked stamp."""
+    identity = {k:row[k] for k in ('i', 'n', 'event')}
+    prefix = (f'[AUDIOPCM] RX_STAMP_BASE version=1 generation={scope["generation"]} '
+              f'handle={scope["handle"]} i={row["i"]} n={row["n"]} event={row["event"]} ').encode()
+    match = line.startswith(prefix) and BASE_VALUES.fullmatch(line, len(prefix))
+    require(match, 'RX stamp base row shape or identity')
+    first, second = map(int, match.groups())
+    require(max(first, second) < 1 << 39, 'RX stamp base outside 39 bits')
+    return dict(identity, first=first, second=second, stable_raw=first if first == second else None)
+
+
+def rx_stamp_report(raw, track, scope, maps, phase, errors, samples, required, *, base_reads=False):
     plan = maps['plan']
     classes, counts, selected, overflow = stamp_selection(track)
     lines = raw.splitlines(keepends=True)
     positions = [i for i, line in enumerate(lines) if b'RX_STAMP' in line]
+    readings = []
     if positions:
         start = positions[0]
+        stride = 2 if base_reads else 1
         expected = ('[AUDIOPCM] RX_STAMP_SCOPE version=1 result=0 '
                     f'generation={scope["generation"]} handle={scope["handle"]} descriptors={len(classes)} '
                     f'clean={counts["clean"]} sync={counts["sync"]} other={counts["other"]} '
@@ -273,11 +288,12 @@ def rx_stamp_report(raw, track, scope, maps, phase, errors, samples, required):
         require(start > 0 and lines[start-1].startswith(b'[AUDIOPCM] '+previous+b' ') and
                 end < len(lines) and lines[end].startswith(b'[AUDIOPCM] RX_STATUS ') and
                 lines[start] == expected.encode() and
-                positions == list(range(start, start+1+len(selected))), 'RX stamp scope or extent')
-        require(not required or not overflow, 'RX stamp overflow')
+                positions == list(range(start, start+1+stride*len(selected))), 'RX stamp scope or extent')
+        require(not (required or base_reads) or not overflow, 'RX stamp overflow')
         source = []
         for i,e in enumerate(selected):
-            match = STAMP_ROW.fullmatch(lines[start+1+i])
+            index = start+1+stride*i
+            match = STAMP_ROW.fullmatch(lines[index])
             require(match, 'RX stamp row shape')
             row = dict(zip(STAMP_FIELDS, map(int, match.groups())))
             require(row['i'] == i and row['n'] == e+1 and row['event'] == row['scheduled'] == e and
@@ -289,9 +305,11 @@ def rx_stamp_report(raw, track, scope, maps, phase, errors, samples, required):
             for other in phase + errors:
                 if other['event'] == e:
                     require(all(row[k] == other[k] for k in STAMP_FIELDS[1:]), 'RX stamp clock conflict')
+            if base_reads:
+                readings.append(stamp_base_read(lines[index+1], scope, row))
             source.append(row)
     else:
-        require(not required, 'missing RX stamp scope')
+        require(not (required or base_reads), 'missing RX stamp scope')
         source, overflow = phase, None
 
     rows = []
@@ -325,11 +343,17 @@ def rx_stamp_report(raw, track, scope, maps, phase, errors, samples, required):
             group[key+'_max_us'] = max(values, default=None)
             group[key+'_span_us'] = max(values)-min(values) if values else None
         by_class[kind] = group
-    return dict(version=1, mode='class_sampled' if positions else 'sparse_phase', overflow=overflow,
+    report = dict(version=1, mode='class_sampled' if positions else 'sparse_phase', overflow=overflow,
                 complete_selection=bool(positions) and not overflow, by_class=by_class, rows=rows,
                 scope='Offset from local schedule, residual vs parent projection of OPEN + event*80 ticks. '
                       'Other errors are conditional arithmetic only, sync denotes status bit 0. '
                       'No timestamp freshness, measured channel, authentication, matching packet or PCM proof.')
+    if base_reads:
+        require(readings, 'no RX stamp base samples')
+        report['base_reads'] = dict(version=1, generation=scope['generation'], handle=scope['handle'],
+            sampled=len(readings), mismatches=sum(r['stable_raw'] is None for r in readings), rows=readings,
+            scope='Raw read agreement only. No sequence, freshness, MIC, frequency or recovery verdict.')
+    return report
 
 
 def predict(anchor, seed, total, edges):
@@ -419,10 +443,14 @@ def explain(predictions, legend):
 
 
 def replay(raw, *, require_event_track=False, explain_events=False, rx_stamps=False,
-           require_rx_stamps=False, vendor_child_map_version=0):
+           require_rx_stamps=False, vendor_child_map_version=0, vendor_rx_base_version=0):
     require(raw.count(b'[AUDIOCTRL] FIRST_PARENT_MAP ') == 1, 'first parent witness count')
     require(type(vendor_child_map_version) is int and vendor_child_map_version in (0, 1),
             'unsupported T map policy')
+    require(type(vendor_rx_base_version) is int and vendor_rx_base_version in (0, 1) and
+            (not vendor_rx_base_version or vendor_child_map_version == 1), 'unsupported RX stamp base policy')
+    base_reads = vendor_rx_base_version == 1
+    require((b'RX_STAMP_BASE' in raw) == base_reads, 'RX stamp base declaration mismatch')
     expected = dict(service_channel_map_binding_version=1)
     if vendor_child_map_version:
         expected.update(vendor_child_map_version=1, service_channel_first_parent_version=1)
@@ -456,7 +484,7 @@ def replay(raw, *, require_event_track=False, explain_events=False, rx_stamps=Fa
     bins = {x['signature']:x['count'] for x in rows.get('RX_STATUS_BIN', [])}
     require(r['bit0'] == sum(v for k,v in bins.items() if k & 1), 'bit 0 histogram')
     sampled = sampled_events(rows, phase['rows'], errors['rows'])
-    rx_stamps = rx_stamps or require_rx_stamps
+    rx_stamps = rx_stamps or require_rx_stamps or base_reads
     codes = track_codes(raw, s, require_event_track or explain_events or rx_stamps)
     track = event_track(codes, rows, sampled) if codes else None
     seed = p['sync0'] ^ p['sync1']
@@ -469,7 +497,7 @@ def replay(raw, *, require_event_track=False, explain_events=False, rx_stamps=Fa
                 sampled=len(direct), unsampled=n-len(direct), models=models, event_samples=direct,
                 **({'event_track': track} if track else {}),
                 **({'rx_stamps': rx_stamp_report(raw, track, s, m, phase['rows'], errors['rows'],
-                                                sampled, require_rx_stamps)} if rx_stamps else {}),
+                                                sampled, require_rx_stamps, base_reads=base_reads)} if rx_stamps else {}),
                 **({'channel_diagnostics': explain(predictions, track['legend'])} if explain_events else {}))
 
 
@@ -489,6 +517,7 @@ def window(directory, *, require_event_track=False, explain_events=False, rx_sta
         require(isinstance(plan, dict), 'invalid trial plan')
         result.update(replay(raw, require_event_track=require_event_track, explain_events=explain_events,
                              vendor_child_map_version=plan.get('vendor_child_map_version', 0),
+                             vendor_rx_base_version=plan.get('vendor_rx_base_version', 0),
                              rx_stamps=rx_stamps, require_rx_stamps=require_rx_stamps),
                       replayable=True)
     except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:

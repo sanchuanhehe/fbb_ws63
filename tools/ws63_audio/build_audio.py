@@ -1198,6 +1198,8 @@ def validate_vendor_install(parser, args):
             profile['query_media'] = True
             if getattr(args,'vendor_child_map',False):
                 profile['vendor_child_map'] = True
+                if getattr(args,'vendor_rx_base',False):
+                    profile['vendor_rx_base'] = True
     mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
                   if key not in ('name', 'artifact_root') and value != profile.get(key, parser.get_default(key))]
     if mismatches:
@@ -1318,6 +1320,8 @@ def main():
                    help='discover and bind reciprocal control on --query-vendor-install only, no PCM by default')
     p.add_argument('--vendor-child-map',action='store_true',
                    help='isolated FangGe G / 309 T media candidate using the 2 MHz centre intersection')
+    p.add_argument('--vendor-rx-base',action='store_true',
+                   help='sample the RX base twice at existing stamps on the isolated --vendor-child-map follower')
     p.add_argument('--query-media',action='store_true',
                    help='attach the secure 309 T PCM follower only on --query-peer-control (320B/10ms, nominal 3s)')
     p.add_argument('--vendor-b0-tx-length', action='store_true',
@@ -1470,6 +1474,8 @@ def main():
             p.error('--device-server-peer must identify a remote public device')
     if a.vendor_child_map and not a.query_media:
         p.error('--vendor-child-map requires the protected --query-media follower')
+    if a.vendor_rx_base and not a.vendor_child_map:
+        p.error('--vendor-rx-base requires --vendor-child-map')
     if a.query_media and not a.query_peer_control:
         p.error('--query-media requires --query-peer-control')
     if a.query_peer_control and not a.query_vendor_install:
@@ -2156,6 +2162,7 @@ def main():
     env['WS63_AUDIO_QUERY_PEER_CONTROL']=str(int(a.query_peer_control))
     env['WS63_AUDIO_QUERY_MEDIA']=str(int(a.query_media))
     env['WS63_AUDIO_VENDOR_CHILD_MAP']=str(int(a.vendor_child_map))
+    env['WS63_AUDIO_VENDOR_RX_BASE']=str(int(a.vendor_rx_base))
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
     env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
     env['WS63_AUDIO_QUERY_NATIVE_OPEN']=str(int(a.query_native_open))
@@ -3187,6 +3194,7 @@ def main():
         **({'query_peer_control':True} if a.query_peer_control else {}),
         **({'query_media':True,'query_media_link_audit':True} if a.query_media else {}),
         **({'vendor_child_map_version':1} if a.vendor_child_map else {}),
+        **({'vendor_rx_base_version':1} if a.vendor_rx_base else {}),
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,
         'query_responder_version':1 if a.query_responder else 0,

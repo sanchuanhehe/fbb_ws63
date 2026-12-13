@@ -1586,3 +1586,18 @@ AP1 整区回读和方格原 HANDOFF 部署。上次 phase 7 组必须已断链�
 `loss-series-ok` 及 `loss-series-batched` 分别模拟连续 11 笔和 3+8 个的两笔归还。
 其余六例覆盖间隙、错误增减、成员行变化、缺笔、重入和超额。
 正常账本保留冲突。SDK 另行构建见 docs/ws63_audio/hi3372-interop.md。
+
+`--vendor-rx-base` 为 309 侧可选诊断，必须同时指定 `--vendor-child-map` 与现有受保护
+`--query-media` 配置。只构建，不操作板。输出目录及构建命令见 hi3372-interop.md。
+仅在该版本的 plan.json 和 manifest.json 声明整数 vendor_rx_base_version=1，
+vendor_child_map_version=1。仍由既有 map_replay.py 读取 UART，无需另开采集。
+在仓库根目录设置 t 为原始窗口，运行
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+PYTHONPATH=tools/ws63_audio:$p python3 -B "$p/map_replay.py" --explain-events --require-event-track --require-rx-stamps "$t"
+```
+
+输出 windows[].rx_stamps.base_reads。检查 sampled、mismatches 及每行两个原数。
+同事件双读不等只将该行 stable_raw 置空，不推算序号或修补原值。没有该开关的历史
+窗口必须没有新行。离线工具不会复位、写入或联系设备，也不授予新镜像烧录资格。

@@ -5000,3 +5000,50 @@ SDK demo_bmic_rx 构建成功，ELF 73a26a6fb2674d3b3880ed8ce936b494c8e7085ee131
 旧 160/172 B 结构长度不变，新 ELF 地址已变化。未登记成可烧录的历史镜像，
 下次确有独立判别条件时须绑定新 ELF 和实装回执并采集 12 B 汇总，
 不能用旧读址。这项工作不解释媒体零交付，也不能据单笔窗口验收多笔清退。
+
+### 309 RX 基值双读，2026-12-13，仅候选
+
+CHILD_MAP 的第一处可见分界在 309 事件 8→9。后者尚未通过原生状态检查，
+没有完整 SDU 或可核实的远端 PSN。另一个容易混淆的本地失败可按同一台
+309 的 TCXO 时间排除其先发性。原 UART 382–383、402 行，CORE_FAULT
+观察到 RX 看门狗 −8 的时间 9503452 μs。CHILD_CRYPTO_FAILURE 的首个
+本地父链检查失败 −9、reason 20 出现在 9739416 μs，晚 235964 μs。
+参见 ws63_platform.c 的 platform_now、audio_core.c 的 receive_watchdog、
+ws63_parent_crypto.c 的 first_live_us 及 ws63_parent_crypto.h 的
+WS63_CRYPTO_LIVE_PARENT。打印行顺序与实际取样顺序有别。该时间关系不排除
+此前的无线完整性错误。原 ELF 的 0x341374～0x341382、0x341208～0x341212
+显示 ACB 使用状态 bit4 检查 RX MIC 相关标志。IOB 的 0x347f52 和
+0x348026 只证明拒绝。不能移用 ACB 解释，不能据 0x8010 声称已识别 MIC 错误。
+
+为区分接收基值在空帧、首个异常及其后是否变化，保留原 24 槽的选择规则和
+RX_STAMP_ROW。在 ws63_native_iob_rx_phase_record 已有 owner、调度及 SED
+边界检查内，使用与 ws63_native_iob_update_identity_read 相同的接收侧 39 位排布，
+对所选描述符连续读取两次半字 35、36、37，高半字只取低七位。
+取样发生在原生描述符处理之前，和事件结束后的稳定检查点语义不同。
+不读载荷、密钥或 IV，不写 SED，不增加循环重试，不改变原生处理结果。
+只由退休任务输出相邻的 RX_STAMP_BASE。按 generation、handle、槽号、
+描述符序号、事件绑定原行。错位、缺行、溢出、越界、旧模式混入则证据不足。
+双读不同保留原值且无稳定值。读数相同不能证明新鲜、原子、空口身份、
+计数器机制、MIC、有效 SDU 或正式交付。未测 ISR 墙钟增量和 UART 证据完整性。
+
+证据 `artifacts/ws63-audio/hi3372-rx-base-309-20261213/`，源码基于 69b8d7f31，
+见 source.sha256、candidate.sha256、build.sh、host-tests.log、peer-suite.log、
+rx-policy-tools.log、check-linked.py、readback-abi.json、prior-replay.log。
+从仓库根目录复建时复制 build.sh 至临时目录，仅更换未占用的输出名，参数为
+CHILD_MAP 全部参数追加 `--vendor-rx-base`。CMake 主机配置用 CC=clang、
+-DAUDIO_SANITIZERS=ON、ASAN_OPTIONS=detect_leaks=0，测试名
+native_iob_secure_installation_model。首次按可执行文件名筛选未命中，随后已用
+正确测试名和 --no-tests=error，另跑全套 1814/1814。互通工具 352 项，
+含重叠的 64 项定向验证，覆盖 39 位上限、两次读数不等及错配拒绝。
+原版主机及原始记录不能替代实测。历史窗口完整冻结校验要求原部署源码，
+工作树更新后产生的差异见 changed-inputs.log。check-previous.py 按 5c56b2dd6
+的 Git 对象独立匹配 88 条源码条目并核对实际证据，三个窗口回放不改变原结论。
+
+SDK 输出 build-fangge-media-309-rx-base-20261213。ELF
+56e441b00754480874568595202c48e5d0ea144516f8e4a5ca01adba47bc17ae，
+签名 73703acdf2c24dd6d968ec28b457f2cf7857b694abf888cc1f0a45b2f3d8fdad，
+FWPKG 1569bca9d3048b62f3e06bbf24a9dba8d80e4c15bd05d8c08c2d58bc09eec6c6。
+0x281be6～0x281c22 可见六次半字读取和两次 127 掩码，签名中格式串一处。
+rx_phase 静态对象 4448→5040 B，记录函数与退休报告入口仍为 64、192 B，
+不是整链峰值证明。未烧录，无实板结论。下一次部署需独立绑定实际固件及原始
+回读范围，不能复用 5c56b2dd6 的应用身份或借用上一轮 B2、RXPD。
