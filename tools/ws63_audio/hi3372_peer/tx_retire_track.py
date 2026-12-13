@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Offline, single-deployment 309 retirement evidence. No RF or delivery verdict."""
+"""Offline retirement evidence for the same 309 installation under either paired G. No RF or delivery verdict."""
+import argparse
 from collections import Counter
 import json
 import re
@@ -10,7 +11,7 @@ import media_evidence as media
 import tx_retire_relation as old
 from map_replay import replay, require
 from observe_309 import (TX_RETIRE_BUILD, TX_RETIRE_TRIAL, check_tx_retire_build,
-                         check_tx_retire_plan)
+                         check_tx_retire_plan, MEMBER_HISTORY_TRIAL, check_member_history_plan)
 from sed_channels import RF
 
 WORD = struct.Struct('>8H2I')
@@ -181,13 +182,19 @@ def fault_outlet(raw, scope):
                 last_generated_to_stop_us=s['stop_observed_us']-s['last_us'])
 
 
-def report():
-    out = dict(window=TX_RETIRE_TRIAL, complete=False)
+def report(window=TX_RETIRE_TRIAL):
+    """Never accept a free-form path, unpinned seal or a different G's otherwise valid T."""
+    out = dict(window=window, complete=False)
     try:
-        require(media.TX_RETIRE_SEAL, 'window not sealed')
+        require(window in (TX_RETIRE_TRIAL, MEMBER_HISTORY_TRIAL), 'unsupported paired window')
+        if window == MEMBER_HISTORY_TRIAL:
+            seal, check = media.MEMBER_HISTORY_SEAL, check_member_history_plan
+        else:
+            seal, check = media.TX_RETIRE_SEAL, check_tx_retire_plan
+        require(seal, 'window not sealed')
         check_tx_retire_build(old.BASE / TX_RETIRE_BUILD)
-        raw, plan, verified, marker, read = old.read_window(TX_RETIRE_TRIAL, out, seal=media.TX_RETIRE_SEAL)
-        check_tx_retire_plan(plan)
+        raw, plan, verified, marker, read = old.read_window(window, out, seal=seal)
+        check(plan)
         tx = media.tx_pd_startup(raw)
         lo, hi = old.program_span(raw, tx, PC, out)
         peer, start = old.start_binding(raw, plan, verified, marker, read)
@@ -222,6 +229,9 @@ def report():
 
 
 if __name__ == '__main__':
-    result = report()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--member-history', action='store_true', help='replay the second G with its own sealed manifest')
+    args = parser.parse_args()
+    result = report(MEMBER_HISTORY_TRIAL if args.member_history else TX_RETIRE_TRIAL)
     print(json.dumps(result, sort_keys=True, indent=2))
     sys.exit(0 if result['complete'] else 1)

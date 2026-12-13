@@ -74,6 +74,30 @@ class TicketEvidence(unittest.TestCase):
         with patch.object(x.media, 'TX_RETIRE_SEAL', None):
             self.assertEqual(x.report()['reason'], 'window not sealed')
 
+    def test_history_needs_its_own_window_and_signature(self):
+        with patch.object(x.media, 'MEMBER_HISTORY_SEAL', None):
+            self.assertEqual(x.report(x.MEMBER_HISTORY_TRIAL)['reason'],'window not sealed')
+        with patch.object(x.media, 'MEMBER_HISTORY_SEAL', x.media.TX_RETIRE_SEAL), patch.object(
+                x, 'check_tx_retire_build'), patch.object(x.old,'read_window',
+                return_value=(b'',x.old.t.tx_retire_plan(),None,None,None)) as read:
+            result=x.report(x.MEMBER_HISTORY_TRIAL)
+            self.assertEqual(result['reason'],'different member history observation window')
+            self.assertEqual(read.call_args.args[0],x.MEMBER_HISTORY_TRIAL)
+        self.assertEqual(x.report('../copied')['reason'],'unsupported paired window')
+
+    @unittest.skipUnless((x.old.BASE / x.MEMBER_HISTORY_TRIAL / 'SHA256SUMS').is_file(),
+                         'sealed second G archive required')
+    def test_history_does_not_erase_unclassified_rx(self):
+        report=x.report(x.MEMBER_HISTORY_TRIAL)
+        self.assertTrue(report['complete'], report.get('reason'))
+        self.assertEqual((report['loads'],report['ledger']['returned']), (98,98))
+        for shift in ('-1','0','1'):
+            control=report['controls'][shift]
+            self.assertFalse(control['supported'])
+            self.assertEqual((control['event'],control['item']['signature']), (59,0xa000))
+        with patch.object(x.media,'MEMBER_HISTORY_SEAL',x.media.TX_RETIRE_SEAL):
+            self.assertFalse(x.report(x.MEMBER_HISTORY_TRIAL)['complete'])
+
     def test_coarse_domain_wrap_and_exact_half(self):
         self.assertEqual(x.relative_tick(1, x.MASK), 2)
         self.assertEqual(x.relative_tick(x.MASK + (1 << 30), 1), -2)

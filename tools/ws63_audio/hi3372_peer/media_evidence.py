@@ -1447,7 +1447,7 @@ MEMBER_CLOCK_SEAL = 'f9d09b257eafacff36de3ef81be0995b3b992db23b87cb55a2998f2c060
 TX_RETIRE_SEAL = 'da0098522491fd925e4918445540137eb4b121e47d61eb79f2f1005e3e3bfc46'
 
 
-MEMBER_HISTORY_SEAL = None  # Unsealed windows cannot be replayed as paired evidence.
+MEMBER_HISTORY_SEAL = '7d92c293e6f8919ca069b71c3205398ad328c52b1dc7657254235aa8208f0895'
 
 
 def cancel_inputs(root, g, t, uart, read):

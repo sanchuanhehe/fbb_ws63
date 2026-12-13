@@ -2631,3 +2631,13 @@ d=artifacts/ws63-audio/hi3372-member-history-preflight-20261214
 python3 -B "$d/verify.py"
 python3 -B -m unittest test_media_layout test_member_history test_media_evidence
 ```
+
+回放第二个 G 的原生票据（默认仍读 TX_RETIRE）和配对记录。均不碰设备。
+第一个命令的成功只证明 309 的票据可逐笔核算。遇到未分类 RX，保留
+`controls[*].supported=false`。第二个命令将业务 FAIL 保留为退出 1。
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/tx_retire_track.py" --member-history
+python3 -B "$p/media_evidence.py" artifacts/ws63-audio/hi3372-member-history-window-20261214
+```

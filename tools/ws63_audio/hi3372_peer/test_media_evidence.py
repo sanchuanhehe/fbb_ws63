@@ -39,6 +39,23 @@ class TxRetireEvidence(unittest.TestCase):
             self.assertEqual((ARTIFACTS/result/'paired.exit').read_text().strip(),'1')
 
 
+class HistoryPair(unittest.TestCase):
+    @unittest.skipUnless((ARTIFACTS/'hi3372-member-history-window-20261214/SHA256SUMS').is_file(),
+                         'sealed MEMBER_HISTORY archive required')
+    def test_real_history_reports_incomplete_coverage(self):
+        import observe_3372 as peer
+        r=m.review(ARTIFACTS/peer.MEMBER_HISTORY_TRIAL)
+        cm, h = r['member_remote_features'], r['member_history']
+        self.assertTrue(r['start'] and r['diagnostic_only'] and cm['standard_present'] and h['bound'])
+        self.assertFalse(cm['private_valid'] or h['interval_coverage'] or r['normal_release'])
+        self.assertIsNone(cm['private_3_20'])
+        self.assertEqual((h['used'], h['rejected_other'], h['unresolved_other']), (13,36,13))
+        self.assertEqual(h['stored_histogram'], {'0x0010':23})
+        self.assertEqual(sum(p['mask_issue']=='event accounting gap' for p in h['points']),5)
+        self.assertFalse(r['member_counters']['points'][2]['double_read_equal'])
+        self.assertEqual((r['fangge']['callbacks'],r['first_unproven']), (0,'source'))
+
+
 class MemberRemoteFeatures(unittest.TestCase):
     def decode(self, **changes):
         data = dict(magic=0x31464d43, version=1, size=64, generation=1, conn=0, status=0,
