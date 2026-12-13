@@ -335,4 +335,3 @@ def decode(out):
     r['host_deadline']=w.host_deadline_evidence.observations(raw,r)
     r['all_samples_observed']=len(r['samples'])==104 and r['guard']==['WRH_FINISHED 104'] and r['cpu_running']
     return r
-
