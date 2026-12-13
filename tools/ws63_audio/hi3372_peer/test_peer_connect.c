@@ -105,6 +105,9 @@ static void setup(enum scenario m)
     calls = cancels = drops = denied = registered = slept_ms = 0;
     mode = m;
     memset(&record, 0, sizeof(record));
+#ifdef HI3372_MEMBER_REMOTE_FEATURES
+    memset(&remote_features, 0, sizeof(remote_features));
+#endif
 #ifdef HI3372_STOCK_PEER_SCHEDULE
     schedules=finishes=services_retired=0;
     reject_schedule=finished_quiet=false;
@@ -115,8 +118,89 @@ static void setup(enum scenario m)
 #endif
     hi3372_peer_connection_init();
 }
+#ifdef HI3372_MEMBER_REMOTE_FEATURES
+static uint64_t tick;
+uint64_t uapi_tcxo_get_us(void) { return tick; }
+
+static void connected_fixture(void)
+{
+    setup(NORMAL);
+    record.generation=1; record.phase=CONNECTING; record.slot=3;
+    observer->connect_state_changed_cb(channel,&target,SLE_ACB_STATE_CONNECTED,0,0);
+}
+
+static void remote_feature_cases(void)
+{
+    sle_remote_feature_t standard = {.company_id=2, .subversion=3, .version=4, .features={[8]=0x80}};
+    sle_remote_private_feature_t vendor = {.private_feature={[3]=0x20}};
+    setup(NORMAL);
+    assert(registered==1 && observer->remote_feature_cb && observer->remote_private_feature);
+    assert(remote_features.magic==0x31464d43u && remote_features.size==64 && remote_features.version==1);
+    assert(remote_features.connection==UINT32_MAX && remote_features.private_status==UINT32_MAX);
+    observer->remote_feature_cb(channel,&standard); /* prior to a parent */
+    record.generation=1; record.phase=CONNECTING; record.slot=3;
+    observer->remote_private_feature(channel,0,&vendor);
+    observer->connect_state_changed_cb(channel,&target,SLE_ACB_STATE_CONNECTED,0,0);
+    observer->remote_feature_cb(7,&standard); /* different connection */
+    record.address[5]^=1;
+    observer->remote_private_feature(channel,0,&vendor);
+    record.address[5]^=1;
+    record.connected_generation=2;
+    observer->remote_feature_cb(channel,&standard);
+    record.connected_generation=1;
+    assert(remote_features.unbound==5 && !remote_features.generation && !remote_features.private_order &&
+           !remote_features.standard_order && !remote_features.company && !remote_features.private_3_20);
+    tick=UINT64_C(0x100000001);
+    observer->remote_private_feature(channel,0,&vendor);
+    ++tick;
+    observer->remote_feature_cb(channel,&standard);
+    assert(remote_features.generation==1 && remote_features.connection==0);
+    assert(remote_features.private_order==6 && remote_features.private_us==tick-1 &&
+           remote_features.private_status==0 && remote_features.private_valid && remote_features.private_3_20);
+    assert(remote_features.standard_order==7 && remote_features.standard_us==tick &&
+           remote_features.standard_present && !remote_features.unicast_g && remote_features.unicast_t);
+    assert(remote_features.company==2 && remote_features.subversion==3 &&
+           remote_features.cached_version==4 && remote_features.version_nonzero);
+    observer->remote_private_feature(channel,9,NULL);
+    observer->remote_feature_cb(channel,NULL);
+    observer->connect_state_changed_cb(channel,&target,SLE_ACB_STATE_DISCONNECTED,0,SLE_DISCONNECT_BY_REMOTE_USER);
+    observer->remote_private_feature(channel,0,&vendor);
+    assert(remote_features.seen==10 && remote_features.unbound==6 && remote_features.private_duplicates==1 &&
+           remote_features.standard_duplicates==1 && remote_features.standard_order==7 &&
+           remote_features.private_3_20 && remote_features.standard_present && !remote_features.private_status);
+    assert(!calls && !drops && !denied && !cancels && !slept_ms);
+    connected_fixture();
+    tick=0;
+    standard.version=0;
+    standard.features[8]=0x40;
+    observer->remote_feature_cb(channel,&standard);
+    observer->remote_private_feature(channel,9,&vendor);
+    assert(remote_features.standard_present && !remote_features.version_nonzero && !remote_features.standard_us &&
+           remote_features.unicast_g && !remote_features.unicast_t && remote_features.standard_order==1);
+    assert(remote_features.private_order==2 && remote_features.private_status==9 &&
+           !remote_features.private_valid && !remote_features.private_3_20);
+    connected_fixture();
+    vendor.private_feature[3]=0xdf;
+    observer->remote_private_feature(channel,0,&vendor);
+    assert(remote_features.private_valid && !remote_features.private_3_20);
+    connected_fixture();
+    observer->remote_feature_cb(channel,NULL);
+    observer->remote_private_feature(channel,0,NULL);
+    assert(!remote_features.standard_present && !remote_features.private_valid);
+    remote_features.standard_duplicates=UINT16_MAX-3;
+    remote_features.seen=UINT16_MAX-1;
+    observer->remote_feature_cb(channel,&standard);
+    observer->remote_private_feature(channel,0,&vendor);
+    assert(remote_features.seen==UINT16_MAX && remote_features.overflow==1 &&
+           !remote_features.standard_present && !remote_features.private_valid);
+}
+#endif
+
 int main(void)
 {
+#ifdef HI3372_MEMBER_REMOTE_FEATURES
+    remote_feature_cases();
+#endif
     uint8_t bytes[] = {1,1,1,2,1,2,7,4,5,6,6,6,3,14,6,6,1,0,0,0,1,0,0,0,1,0,0,0};
     assert(hi3372_peer_candidate(0, target.addr, 0, bytes, sizeof(bytes)));
     const uint8_t default_address[] = {2, 0x63, 0, 0, 0, 2};

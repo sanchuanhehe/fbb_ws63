@@ -34,6 +34,52 @@ class TxRetireEvidence(unittest.TestCase):
             self.assertEqual((ARTIFACTS/result/'paired.exit').read_text().strip(),'1')
 
 
+class MemberRemoteFeatures(unittest.TestCase):
+    def decode(self, **changes):
+        data = dict(magic=0x31464d43, version=1, size=64, generation=1, conn=0, status=0,
+                    standard_us=1 << 34, private_us=(1 << 34) + 1, seen=2, unbound=0,
+                    standard=1, private=2, sd=0, pd=0, company=108, subversion=163,
+                    cached=1, present=1, valid=1, g=0, t=0, bit=1, nonzero=1, overflow=0)
+        data.update(changes)
+        raw = struct.pack('<6I2Q8H8B', *data.values())
+        return m.member_remote_features(raw, dict(g_generation=1, g_connection=0))
+
+    def test_connection_zero_and_both_orders(self):
+        for args in ({}, dict(standard=2, private=1, standard_us=(1 << 34) + 2)):
+            r = self.decode(**args)
+            self.assertTrue(r['complete'] and r['private_3_20'])
+            self.assertIs(r['unicast_t'], False)
+            self.assertGreater(r['standard_us'], 1 << 32)
+
+    def test_missing_reports_differ_from_clear_bits(self):
+        self.assertFalse(m.member_remote_features(bytes(64), {})['complete'])
+        r = self.decode(standard=0, private=0, seen=0, generation=0, conn=0xffffffff,
+                        status=0xffffffff, standard_us=0, private_us=0, cached=0, nonzero=0,
+                        company=0, subversion=0, present=0, valid=0, bit=0)
+        self.assertFalse(r['complete'])
+        self.assertIsNone(r['unicast_t'])
+        self.assertIsNone(r['private_3_20'])
+        self.assertIsNone(self.decode(valid=0, status=9, bit=0)['private_3_20'])
+        self.assertIs(self.decode(bit=0)['private_3_20'], False)
+
+    def test_incomplete_keeps_first_observation(self):
+        for args in (dict(seen=3, pd=1), dict(seen=3, unbound=1), dict(standard_us=0),
+                     dict(cached=0, nonzero=0), dict(seen=65535, overflow=1, pd=65533)):
+            r = self.decode(**args)
+            self.assertFalse(r['complete'])
+            self.assertTrue(r['private_3_20'])
+
+    def test_reject_foreign_or_contradictory_snapshot(self):
+        for args in (dict(generation=2), dict(conn=1), dict(present=0), dict(nonzero=0),
+                     dict(valid=0), dict(status=9), dict(overflow=1), dict(bit=2),
+                     dict(private=1), dict(sd=1), dict(seen=3, pd=1, private=3),
+                     dict(seen=4, sd=2, standard=2, private=3), dict(version=2)):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.decode(**args)
+        with self.assertRaises(ValueError):
+            m.member_remote_features(bytes(63), {})
+
+
 class MemberRate(unittest.TestCase):
     def decode(self, *, reason=0, picked=None, hz=33563, tick=224479, check=224483,
                field=None, value=0, gen=1, clock_gen=1, clock_hz=33563, arm_tick=224479):

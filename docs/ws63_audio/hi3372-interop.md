@@ -8082,3 +8082,22 @@ bash "$base/hi3372-tx-retire-exit-20261214/verify.sh"
 (cd "$base/hi3372-tx-retire-isolation-20261214" && sha256sum --quiet -c SHA256SUMS)
 bash "$base/hi3372-member-feature-preflight-20261214/verify.sh"
 ```
+
+#### G 端能力通知与 STOP 返回值的分层
+
+新增 `--member-remote-features` 只用于 MEMBER_CLOCK。保留原有连接
+所有者。首份标准通知取当时版本缓存及位 70、71，厂商通知只取状态与
+指定单比特。首次出现尚无连接、错地址、错代次、断开后及重复分别计数。
+不改变配置、鉴权或发包。64 B 的单独对象须以同次实装 ELF 定位。
+
+离线证据见 artifacts/ws63-audio/hi3372-member-features-host-20261214。
+从仓库根执行该目录的 host.sh 可重放开关两侧的 C 夹具和既有工具测试。
+三种 C 配置 ASan/UBSan、552 项方格测试（含四个解码边界）、75 项
+关联工具和 Tcl 夹具通过。尚无新 SDK 构建或对端版本实测。
+
+旧 TX_RETIRE 的 stop/verify.py 输出与 stop/summary.json 一致。
+实装 G 的 media-methods+64 初值为 UINT32_MAX，调用后为 0。
+bde36bb5… 在 0x7011bf02 分派，0x7011bf06 返回 0。该值只证明到达原厂
+分派出口。未见对应服务响应。T 的 op=4／-8 也可能由无 pending 的故障
+生成，STOP_ACCEPT 的代次及令牌均为 0。不能据此证明远端收妥 STOP。
+上述 11292 µs 是两处采样的间隔，未确定 CM 撤权时刻。保留原 FAIL。

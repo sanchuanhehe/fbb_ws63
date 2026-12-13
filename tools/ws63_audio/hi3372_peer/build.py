@@ -33,7 +33,9 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
           observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
           local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
-          retire_host_drop=False, check_group_install=False, member_clock=False):
+          retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False):
+    if member_remote_features and not member_clock:
+        raise ValueError("remote features require the isolated MEMBER_CLOCK profile")
     if member_clock and not check_group_install:
         raise ValueError("member clock requires the four authenticated GROUP_INSTALL observations")
     if check_group_install and not retire_host_drop:
@@ -306,6 +308,10 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                     add_at(main / "peer_local_audio.c", "#define HI3372_NATIVE_MEDIA 1",
                            "#define HI3372_NATIVE_MEDIA 1\n#define HI3372_CHECK_GROUP_INSTALL 1")
                 if member_clock:
+                    if member_remote_features:
+                        add_at(main / "peer_connect.c", '#include "peer_connect.h"',
+                               '#define HI3372_MEMBER_CLOCK 1\n#define HI3372_MEMBER_REMOTE_FEATURES 1\n'
+                               '#include "peer_connect.h"')
                     shutil.copyfile(HERE / "peer_media_rate.h", main / "peer_media_rate.h")
                     for name in ("peer_local_audio.c", "peer_source_identity.c"):
                         add_at(main / name, "#define HI3372_NATIVE_MEDIA 1",
@@ -328,7 +334,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  native_incoming_control, local_feature_control, standard_fixed_group, target_309_address,
                  stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
                  observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
-                 peer_control, native_media, rx_lead, tx_dispatch, retire_host_drop, check_group_install, member_clock)
+                 peer_control, native_media, rx_lead, tx_dispatch, retire_host_drop, check_group_install, member_clock,
+                 member_remote_features)
 
 
 def compile_in(main):
@@ -365,7 +372,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              stock_acb_offset_phase_control=False, stock_peer_schedule_control=False, stock_peer_gfsk_2m=False,
              observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
              local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
-             retire_host_drop=False, check_group_install=False, member_clock=False):
+             retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -422,6 +429,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                 symbols.append("hi3372_install_check")
             if member_clock:
                 symbols.extend(("hi3372_member_rate","hi3372_member_samples","share_record_message_get_ctrl"))
+                if member_remote_features:
+                    symbols.append("hi3372_member_remote_features")
             if tx_dispatch:
                 symbols.extend(("hi3372_tx_dispatch", "__wrap_gle_iso_send_data_handle",
                                 "__wrap_gle_hci_internal_imb_data_send"))
@@ -558,6 +567,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                     manifest["member_clock"] = {"version": 1, "selection": "sdk-shared-at-arm",
                                                 "rate_bytes": 72, "sample_bytes": 320, "points": 4,
                                                 "diagnostic_only": True}
+                    if member_remote_features:
+                        manifest["member_remote_features"] = {"version": 1, "bytes": 64, "diagnostic_only": True}
         manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
             "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:
@@ -657,6 +668,8 @@ if __name__ == "__main__":
                    help="HOST_CANCEL only: four local protected group checks in the AS task")
     p.add_argument("--member-clock", action="store_true",
                    help="GROUP_INSTALL only: freeze published SDK rate at media arm and record member counters")
+    p.add_argument("--member-remote-features", action="store_true",
+                   help="MEMBER_CLOCK only: record the existing CM reports without an extra request")
     a = p.parse_args()
     build(a.sdk.resolve(), a.output.resolve(), a.j, a.ssap_db, a.host_sdu, a.connect_309,
           a.discover_services_309, a.read_capabilities_309, a.configure_source_309, a.publish_source_identity,
@@ -666,4 +679,4 @@ if __name__ == "__main__":
           a.standard_fixed_controller_group, a.target_309_address, a.stock_acb_offset, a.stock_acb_offset_phase_control,
           a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness,
           a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media, a.rx_lead,
-          a.tx_dispatch, a.retire_host_drop, a.check_group_install, a.member_clock)
+          a.tx_dispatch, a.retire_host_drop, a.check_group_install, a.member_clock, a.member_remote_features)

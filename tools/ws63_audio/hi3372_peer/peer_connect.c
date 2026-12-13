@@ -8,6 +8,13 @@
 #include "audio_device_info.h"
 #include "sle_connection_manager.h"
 #include "soc_osal.h"
+#ifdef HI3372_MEMBER_REMOTE_FEATURES
+#if !defined(HI3372_MEMBER_CLOCK) || !defined(HI3372_DISCOVER_SERVICES) || \
+    !defined(HI3372_NATIVE_PARENT_10MS) || !defined(HI3372_STOCK_PEER_SCHEDULE) || !defined(HI3372_TARGET_309_BYTES)
+#error "Remote feature observation requires the isolated MEMBER_CLOCK connection owner"
+#endif
+#include "driver/tcxo.h"
+#endif
 #include <string.h>
 
 enum { READY, REGISTER_FAILED, SCAN_INCOMPLETE, NO_MATCH, CONNECTING, CONNECTED,
@@ -83,6 +90,91 @@ static bool target_address(uint8_t type, const uint8_t *address)
 {
     return type == target.type && address && memcmp(target.addr, address, sizeof(target.addr)) == 0;
 }
+
+#ifdef HI3372_MEMBER_REMOTE_FEATURES
+
+/* One passive record for the single registered parent. Neither callback
+ * carries an address or generation. Never bind an early or late observation. */
+static struct {
+    uint32_t magic, version, size, generation, connection, private_status;
+    uint64_t standard_us, private_us;
+    uint16_t seen, unbound, standard_order, private_order, standard_duplicates, private_duplicates;
+    uint16_t company, subversion;
+    uint8_t cached_version, standard_present, private_valid, unicast_g, unicast_t;
+    uint8_t private_3_20, version_nonzero, overflow;
+} remote_features __asm__("hi3372_member_remote_features") __attribute__((used));
+_Static_assert(sizeof(remote_features) == 64, "CM remote feature record v1");
+_Static_assert(sizeof(sle_remote_feature_t) == 16 && offsetof(sle_remote_feature_t, version) == 4 &&
+               offsetof(sle_remote_feature_t, features) == 5 && SLE_STANDARD_FEATURES_LEN == 10 &&
+               sizeof(sle_remote_private_feature_t) == 16, "pinned CM feature reports");
+#if UINTPTR_MAX == UINT32_MAX
+_Static_assert(offsetof(sle_connection_callbacks_t, remote_feature_cb) == 64 &&
+               offsetof(sle_connection_callbacks_t, remote_private_feature) == 52, "pinned CM feature slots");
+#endif
+
+/* All counters are bounded by seen. First observations, including errors,
+ * are immutable. A zero local TCXO reading gives no timestamp evidence. */
+static bool first_remote_report_locked(uint16_t conn, uint16_t *order, uint16_t *duplicates)
+{
+    if (remote_features.seen == UINT16_MAX) {
+        remote_features.overflow = 1;
+        return false;
+    }
+    ++remote_features.seen;
+    if (record.phase != CONNECTED || record.generation != 1 || record.connected_generation != record.generation ||
+        record.conn_id != conn || record.connected != 1 || record.disconnected || record.slot == UINT32_MAX ||
+        !target_address(record.address_type, record.address) ||
+        (remote_features.generation && (remote_features.generation != record.generation ||
+                                        remote_features.connection != conn))) {
+        ++remote_features.unbound;
+        return false;
+    }
+    if (*order) {
+        ++*duplicates;
+        return false;
+    }
+    remote_features.generation = record.generation;
+    remote_features.connection = conn;
+    *order = remote_features.seen;
+    return true;
+}
+
+static void remote_standard_report(uint16_t conn, const sle_remote_feature_t *p)
+{
+    uint64_t now = uapi_tcxo_get_us();
+    unsigned int irq = osal_irq_lock();
+    if (first_remote_report_locked(conn, &remote_features.standard_order, &remote_features.standard_duplicates)) {
+        remote_features.standard_us = now;
+        if (p) {
+            /* The SDK merges cached version fields on feature completion.
+             * No separate version status is provided by this callback. */
+            remote_features.standard_present = 1;
+            remote_features.company = p->company_id;
+            remote_features.subversion = p->subversion;
+            remote_features.cached_version = p->version;
+            remote_features.version_nonzero = p->version != 0;
+            remote_features.unicast_g = (p->features[8] & 0x40u) != 0;
+            remote_features.unicast_t = (p->features[8] & 0x80u) != 0;
+        }
+    }
+    osal_irq_restore(irq);
+}
+
+static void remote_private_report(uint16_t conn, errcode_t status, const sle_remote_private_feature_t *p)
+{
+    uint64_t now = uapi_tcxo_get_us();
+    unsigned int irq = osal_irq_lock();
+    if (first_remote_report_locked(conn, &remote_features.private_order, &remote_features.private_duplicates)) {
+        remote_features.private_us = now;
+        remote_features.private_status = status;
+        if (status == ERRCODE_SUCC && p) {
+            remote_features.private_valid = 1;
+            remote_features.private_3_20 = (p->private_feature[3] & 0x20u) != 0;
+        }
+    }
+    osal_irq_restore(irq);
+}
+#endif
 
 bool hi3372_peer_candidate(uint8_t type, const uint8_t address[6], uint8_t status,
                            const uint8_t *data, size_t length)
@@ -160,6 +252,14 @@ void hi3372_peer_connection_init(void)
     static sle_connection_callbacks_t callbacks = {.connect_state_changed_cb = state_changed, .pair_request_cb = decline_pair};
 #ifdef HI3372_DISCOVER_SERVICES
     hi3372_services_init(&callbacks);
+#endif
+#ifdef HI3372_MEMBER_REMOTE_FEATURES
+    callbacks.remote_feature_cb = remote_standard_report;
+    callbacks.remote_private_feature = remote_private_report;
+    remote_features.magic = 0x31464d43u;
+    remote_features.version = 1;
+    remote_features.size = sizeof(remote_features);
+    remote_features.connection = remote_features.private_status = UINT32_MAX;
 #endif
     record.magic = 0x434d4350u;
     record.version = 1;

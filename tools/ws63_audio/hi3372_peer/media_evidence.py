@@ -1238,6 +1238,47 @@ def group_install_points(raw,binding,lead,fg,sync):
                 scope='Installed fields only. No proof of engine inputs, RF identity or application delivery.')
 
 
+def member_remote_features(raw, binding):
+    """Bound CM observations only. Neither callback authenticates the peer."""
+    if not checked(raw, 64, 0x31464d43):
+        return dict(complete=False, reason='no CM initialization')
+    r = fields(raw, 12, 'generation conn private_status')
+    r.update(fields(raw, 24, 'standard_us private_us', 'Q'))
+    r.update(fields(raw, 40, 'seen unbound standard_order private_order standard_duplicates '
+                             'private_duplicates company subversion', 'H'))
+    cached, present, valid, g, t, bit, nonzero, overflow = raw[56:]
+    standard, vendor = r['standard_order'], r['private_order']
+    bound = bool(standard or vendor)
+    duplicates = r['standard_duplicates'] + r['private_duplicates']
+    if (max(raw[57:]) > 1 or bool(cached) != bool(nonzero) or
+            (overflow and r['seen'] != 0xffff) or
+            r['seen'] != r['unbound'] + bool(standard) + bool(vendor) + duplicates or
+            (bound and (standard == vendor or min(standard or 65536, vendor or 65536) > r['unbound'] + 1))):
+        raise ValueError('invalid CM flags or callback accounting')
+    for name, order, other in (('standard', standard, vendor), ('private', vendor, standard)):
+        count = r[name + '_duplicates']
+        if ((not order and (count or r[name + '_us'])) or
+                order + count + int(other > order) > r['seen']):
+            raise ValueError('impossible CM callback order')
+    if (bound and (r['generation'] != 1 or r['generation'] != binding.get('g_generation') or
+                   r['conn'] > 0xffff or r['conn'] != binding.get('g_connection'))) or (
+            not bound and (r['generation'] or r['conn'] != 0xffffffff)):
+        raise ValueError('unbound CM observation')
+    if ((not standard and present) or (not present and (r['company'] or r['subversion'] or cached or g or t))
+            or (not vendor and r['private_status'] != 0xffffffff) or (valid and r['private_status'])
+            or (not valid and bit)):
+        raise ValueError('CM report without its source')
+    # Preserve the first callback even when a later report cannot be inspected.
+    # Zero cached version also occurs if the version completion is still pending.
+    r.update(standard_present=bool(present), cached_version=cached or None,
+             unicast_g=bool(g) if present else None, unicast_t=bool(t) if present else None,
+             private_valid=bool(valid), private_3_20=bool(bit) if valid else None,
+             overflow=bool(overflow), complete=bool(present and valid and cached and r['standard_us']
+                 and r['private_us'] and not (duplicates or overflow or r['unbound'])),
+             scope='G connection manager callbacks and cached fields only')
+    return r
+
+
 def member_rate(raw,binding,clock):
     """Reconstruct the selected rate with the two original tick samples. No cross-clock subtraction."""
     if len(raw)!=72:

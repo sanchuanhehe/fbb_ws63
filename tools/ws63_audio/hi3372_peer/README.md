@@ -2551,3 +2551,40 @@ observe_309 和 observe_3372 的硬件模式会读板、复位或开始通信。
 HSLink 和 P2 空闲。该操作会短暂停住再恢复 MCPU，只读 42 个已知记录和
 镜像身份，不复位、不刷写、不启动新成员。可用 check_member_clock_isolation
 离线重放。即使一致也只能进入隔离处置，禁止解释为成功停止或原会话可用。
+
+### 单父连接的对端能力记录
+
+在 MEMBER_CLOCK 的方格构建命令增加 `--member-remote-features`。只在
+原有 CM 回调表记录首次标准及厂商通知，不增发查询。依赖配套 SDK 的
+72 B 表，未启用时不安装这两个观测回调。构建及以下测试均不接触设备。
+新 ELF 的 `hi3372_member_remote_features` 固定 64 B，小端布局
+`6I2Q8H8B`。退场后与同一父连接的 `g_generation` 及 `g_connection`
+交给 `media_evidence.member_remote_features`。返回 complete 只表示两项
+回调及缓存观察齐备。缺失、零版本、空指针、重复和溢出不给完整结论。
+厂商位只有带成功状态的有效报告才有布尔值。严禁用旧 ELF 地址采集。
+
+在仓库根用 Bash、Clang 和 Python 运行。只产生临时主机程序。
+
+```bash
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+peer=tools/ws63_audio/hi3372_peer
+sdk=../hi3372/headset
+audio=src/application/ws63/ws63_audio
+tmp=$(mktemp -d)
+headers=(-I"$sdk/include" -I"$sdk/include/osal" -I"$sdk/include/middleware/services/bts/sle" -I../hi3372/microphone/include/middleware/services/bts/sle -I"$audio/core" -I"$audio/include" -I"$peer")
+prod=(-DHI3372_DISCOVER_SERVICES -DHI3372_NATIVE_PARENT_10MS -DHI3372_STOCK_PEER_SCHEDULE -DHI3372_TARGET_309_BYTES=2,0x63,0,0,3,9)
+opt=(-DHI3372_MEMBER_CLOCK -DHI3372_MEMBER_REMOTE_FEATURES)
+host_case() {
+    local name=$1
+    shift
+    clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all "${headers[@]}" "$@" \
+      "$peer/test_peer_connect.c" "$audio/core/audio_device_info.c" "$audio/core/audio_service_wire.c" \
+      "$audio/core/audio_pcm.c" -o "$tmp/test-$name"
+    ASAN_OPTIONS=detect_leaks=0 "$tmp/test-$name"
+    echo "passed $name"
+}
+host_case remote "${prod[@]}" "${opt[@]}"
+host_case old-member-clock "${prod[@]}"
+host_case discovery
+python3 -B -m unittest test_media_evidence.MemberRemoteFeatures
+```
