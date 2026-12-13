@@ -4573,3 +4573,87 @@ hi3372-tx-handoff-20261213/ 下 layout-handoff.json 与 layout-tests.log 核对
 错误保留，修正测试中覆盖的旧配置引用和新增布局的项数后 observer-all.log
 327/327。QUERY_START 原 independent 和 media-availability 两份 FAIL 复现
 逐字节相同。工具验证不构成实板结论。
+
+### HANDOFF 实板与停放后的独立对账，2026-12-13
+
+**1/1 FAIL，无重试。** 方格 Hi3372 G，23121309 T。源码 dbdb78b60，
+恢复包校验 aa528594e，观测及冻结 2fbfd0395。主目录为
+`artifacts/ws63-audio/hi3372-tx-handoff-window-20261213/`，336 项清单摘要
+`88f4067c7ed7782489e90d192caa4d010176107478c9db51661bb400cc538166`。
+原始 UART 在 observe/23121309.uart.bin，方格同次 36 项读回在 observed-3372/。
+冻结文件 frozen.sha256 摘要 `8034528fa3cc369aa9a33841562884a137ead49c669d95e297bd37c4b92303ee`。
+
+* **实装通过。** 309 保留 QUERY_START 镜像，AP1 重新读回 [0x230000,0x3c3000)
+  与签名及填充一致，整区 9ec18d61…，见 readback309/result.json。方格
+  前像、最后扇区、安装、恢复包及 [0x2d000,0x153000) 全部 1204224 B
+  一致，后像 32c4022b…，保留 2192 B，见 flash3372/、verified-pack/ 和
+  readback3372.json。PMU 请求后调试恢复报 DMSTATUS=0x0e400a00，退出 1，
+  保留 ram-loader/ 记录。随后独立 P2 握手、装载完成 5a/a5、读回、正常引导、
+  ACPU/BT 代码信息、32 个未使用记录全零均核实。首次离线 freeze.sh 调用
+  未传同区前像，报错见 freeze.log。freeze-start-parent.sh 仅在复核安装及
+  恢复包时显式指定原 START 版本，未改判据、镜像、计划或再次写入。
+* **建链和开始通过，媒体失败。** observe-once.sh 双端退出 0，观察
+  30.010761 s，名义源 3 s。父代次各 1，G conn 1、T ACB 0，同组 8，
+  标签和槽 0，成员 0x00a2，父链保护 3840，B2 instant 50840。T 队列
+  663 μs，原生 READY 8590548、确认关联 8592014、准备回复 8640260 μs。
+  两向 START 均成功，03010200、op=3 result=0。G 源 1147969 μs，首末
+  生成跨度 1122500 μs，T 首末生成跨度 980551 μs。T 首帧至观察停源
+  3721470 μs 包含故障等待。两端正式接收、有效内容、数字消费、补零均
+  为 0，未得到可判定内容正确性或时延的样本。G local_stop_exit 的 ICB
+  entries、matched、in_flight 均 0，正常退休才有的终态快照仍缺。
+* **方格发送边界。** 见 first-handoff.json、receipt-check.json、
+  media-availability.json 和 raw-boundaries.json。首个 A4 为
+  `a4a200440100004001` 加逐字节符合的 320 B 斜坡，DLI 324，总计 329 B。
+  生成、SDK 受理、A4 入口及返回 0 均 113，后三者 PSN 集合均为 0～112。
+  后续位图不能证明逐帧内容或发射。linked-tx.asm 的 0x7011ff74 调用
+  传输入口，随后扣额度并增加 pending。原 QUERY_START 没有该位图，
+  其 135/134 差额仍未解释。
+* **接收阻断。** T 事件 0～114 无记录空洞。0、1、4、7、9 合格但原厂
+  返回长度全 0，RX_BOUNDARY no_content=5、unowned=0、forwarded=0。
+  110 个错误的掩码签名和原始 11 位长度为 0x8001/0 ×79、0x8010/324 ×30、
+  0xa000/1860 ×1。首个 324 在事件 16，原状态 0x80d0，晚于 T 首次装载
+  事件 13。故应保留此前 QUERY_START 事件 10 的不同观测。错误在既有原生
+  处理分支释放，长度未经验证，不扣 MIC 或推断内容。事件 37 切到 revision 2。
+  237 次 T 端 CRC 配置检查无差异，六列信道预测一致的 39 次仍有 26 次
+  0x8010。不能据此证明双方实际同频、CRC 或 MIC 结果。无 AP2、IQ 或
+  唯一关联包。先触发 RX 看门狗，9692164−8692072=1000092 μs，随后才有
+  父连接检查错误。两者不能反推首个带载 RXPD 的错误原因。
+* **故障回收与正常 RELEASE 分开。** 方格同成员事件 9 共 109 次，原始
+  计数和 113，活动成员可配对 108 次、额度 112。DOWN 顺序 217，旧行已清，
+  pending=1，credit=15。末次事件进入及返回顺序 218/219，pending 1→0，
+  credit 15→16。符合 lost_credit_settled_locked 的单笔故障尾部条件。
+  live conflict=1、ok_minus_event9=null 仍保留。无法按 PSN 指认这笔额度。
+  0x2804 的提交、完成 0428010008 和 Host 处理均可见，phase 8，组表
+  [0,0]、列表空。两方向路径标取消，0x280e 未提交，正常 STOP、撤路、
+  RELEASE 与再次复用均未证。309 已停放，TXPD、缓冲、队列归零，credit 2。
+
+**同轮 AP1 补读。** 证据在同级 `hi3372-tx-handoff-retired-309-20261213/`，
+26 项清单摘要 `f76583ae0fe877085ee9063044b3abfaaa30143133d3a875f256f92033fe8c0b`。
+确认停放及原生资源退休后只读，未复位、停核或新增通信。ELF 1b372fb2…
+的 DWARF（check-layout.gdb、layout.txt）定位 retired_reports.slots[0]。
+AP1 两次七个区域一致，前后 running，镜像前缀、session/parent、故障 -8、
+状态 7、槽 0、捕获 12432887 μs、已输出、used=1/dropped=0 与 UART 对应。
+stats 位于该 ELF 的 0xa16c00。公开受理 99，dispatch 98、invalid 0，
+tx_cancelled 1、tx_unconfirmed 98、tx_expired/failed/completed 全 0。
+原生提交、装载、退休和收集各 98，原生取消 0。结合 audio_core.c 的
+tx_poll 和 tx_complete 可判 1 次本地未下交取消。无单票号证据，不指定序号。
+RX 正式交付、消费、补零、取消均为 0。
+
+以下命令仅离线读取已封存数据。前两项验收器应退出 1。设备原命令保留在
+preflight.sh、install-3372.sh、freeze-start-parent.sh、observe-once.sh
+和补读的 command.json，不能当作下一固件的烧录或内存地址模板。
+
+```sh
+a=artifacts/ws63-audio
+t=$a/hi3372-tx-handoff-window-20261213
+r=$a/hi3372-tx-handoff-retired-309-20261213
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+(cd "$t" && sha256sum --quiet -c SHA256SUMS)
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$p/compare_native_parent.py" "$t"
+python3 -B "$p/media_evidence.py" "$t"
+python3 -B "$p/media_evidence.py" --first-tx "$t/observed-3372"
+python3 -B "$t/receipt-check.py" | cmp - "$t/receipt-check.json"
+python3 -B "$r/verify.py" | cmp - "$r/result.json"
+```
