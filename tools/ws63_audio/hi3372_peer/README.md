@@ -2697,3 +2697,17 @@ Python 3、Tclsh、Jimsh、GNU sha256sum 和对应封存目录用于离线核验
 按实际链接点复核 309 资源退休，均输出 JSON。RX_EDGE 仅在本轮事件轨迹
 和原生统计之间解析，核对样本位置、状态、长度和既有时标。负状态下的数据
 字可能残留，按原始字段输出。完整观测不计作媒体成功。
+
+### 退场父连接的公开枚举
+
+auth_choice.retired_queue 是 Python 3 文件核验器。仅用于 MEMBER_QUEUE 的
+原 RX_EDGE 实装。输入是对应的完整 UART、两次 224 B 的 RX 边界摘要和两次
+40 B 的公开状态尾部。先独立核对原 ELF、固件回读、两端故障退场和 AP1 日志。
+禁止传入整个连接对象。函数核对 11 个物理槽、时间戳、连接和授权状态，再返回
+认证回调的公开枚举、是否同时启用和是否落在静态 AC 位图。它不选择算法。
+下列命令不连接、复位或操作设备。历史现场脚本仅保存原操作，不能重放采集。
+
+    export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+    python3 -B -m unittest test_auth_choice
+    v=artifacts/ws63-audio/hi3372-309-retired-review-20261214
+    python3 -B "$v/replay.py" | cmp - "$v/choice.json"

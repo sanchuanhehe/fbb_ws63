@@ -8605,3 +8605,53 @@ e9bf5a5361ef8af7e9243f1f77ce672584d0b108276f8d090b39ae70e05d8440 和
     (cd "$c" && sha256sum --quiet -c SHA256SUMS)
     export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
     python3 -B -c 'import json,observe_3372 as o; i=o.MEMBER_QUEUE_ISOLATION; assert o.check_member_clock_isolation(i)==json.loads((i/"isolation.json").read_bytes())'
+
+### 2026-12-14　复用故障现场，核定 309 公开认证选择
+
+**实板观测。** 在 67a8e4d98 的退场复读之后，不复位或启动媒体。
+按 144e68cdb 的原实装核对 J-Link 23121309 应用区 [0x230000,0x3c5000)，
+1,658,880 B 与 W 的 AP1 结果逐字节一致，读前后均 running。按同一 ELF
+只读两次描述符摘要和公开状态。每次 224 B 边界记录完整匹配 W 的 UART，
+包括触发 n=52、11 个物理槽的原始时间、事件、索引和三个描述符字。
+两次 40 B 状态均为第 1 代、连接和 ACB 号 0，认证及配对各有唯一成功通知，
+保护标志 0x0f00。终态 RETIRED，故障 -9 与原日志一致。认证回调报告
+crypto_algo=2（AC2）、integr_chk_ind=0（同时加密和完整性保护）。
+这补上了 309 父会话的选择证据，不能据此判定方格枚举或子链实际逐包输入。
+
+**存储与指令。** 以 RX_EDGE 的 ebc559b2… ELF 为准。符号 parent_auth
+在 0xa147a8，DWARF 的 generation 到 initial_authenticated 覆盖偏移
+[352,392)。0x290748、0x290754 从成功回调参数 +16、+18 取公开枚举，
+0x29074a、0x290756 写入 +385、+387。未读取前部私有材料区或整个对象。
+同 ELF 的 boundary.11044 位于 0xa18a90，仅读 [544,768)。
+AUTH_READY 本身不打印算法。若记录缺失、已换镜像、代次或槽记录不匹配，
+不支持将另一轮的选择倒填到这里。单个连接代次也无法排除已重启。
+
+**交叉复核。** 方格签名 bmic 的原厂公开支持入口与 309、301、305
+实装来源见 support/，初值 [3,3,3,0] 有共同 AC1 和 AC2。公共枚举还定义
+EA1 和 EA2，须区分枚举有效、位图支持和实际选择。原厂类型 0 标签和创建
+未走类型 1 的算法参数接口。feature/ 的 125 份 309 串口索引未检出
+足以确认反向版本的通知。方格缓存版本和 309 初值相容。私有状态 1 和
+单播位未声明仍有相同成员排程及 Host 入队，不能据此改写能力。
+在 309 e47–49、e51–55，RX 时间相对 e49 按 10 ms 投影，残差在 ±1 µs
+内。e50 时间全零，缺该点。旧 TX_WIRE 两组条件解中有 6 个 G 方向事件
+满足数据 CRC24 正确且 T 记录掩码 0x8010，不能移作本轮包或 MIC 证据。
+本次新增媒体、IQ、CRC 解码和唯一关联均为 0。双向正式交付仍失败。
+
+**复现。** 基线 ff2a54e64，主机 604+76 项及 Tcl 通过。相对
+artifacts/ws63-audio，以下分别为现场、复核和辅助证据的目录清单 SHA-256。
+
+    hi3372-309-retired-choice-20261214       1ed057dcc567dec230ea91e92b6d69fb6d5d92af268cb6d52b09d4b5906dbf0e
+    hi3372-309-retired-review-20261214       b87e2de5520926d9be3f6985b52213d8c407fdfb0328c0a4e09a13e7f924b3af
+    hi3372-member-queue-boundaries-20261214  b7436e245fe5817916b7529e01b55405db483d41e7ebf9b8f86d46e114a3e449
+
+在仓库根检查各目录 sha256sum --quiet -c SHA256SUMS 后离线复核。
+V/layout.txt 保存了字段布局，V/confirm-image.py 和 V/fields.py 只用于
+原设备单次取证，不是离线命令。保留扩展到 EA 枚举之前的初次结果。
+
+    export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+    v=artifacts/ws63-audio/hi3372-309-retired-review-20261214
+    python3 -B "$v/replay.py" | cmp - "$v/choice.json"
+    bash artifacts/ws63-audio/hi3372-member-queue-boundaries-20261214/verify.sh
+
+下一步只在原厂公开回调中核对方格选择，独立确认同次同成员，保持实际保护
+和调度。两个父层枚举相同也不能证明子链兼容。
