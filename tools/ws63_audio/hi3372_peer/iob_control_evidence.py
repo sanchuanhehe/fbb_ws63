@@ -30,12 +30,15 @@ AP0_SCRIPT = '03c1c48b65a2055218aa878820369496993dd87349b6f55781f71b7d8512cf32'
 START_MANIFESTS = {**MANIFESTS,
     live_map.B2_MAP_TRIAL: '482895c99a31b82532a652130a2646a4a0d1c209c99130eb5e100656945afe1b'}
 LEAD_MANIFEST = {live_map.RX_LEAD_TRIAL: 'a7dac0367f08eaa789a14088c7c16d2717cec5d95a37aa02f2bff1d3bbb35969'}
+DISPATCH_MANIFESTS = {**LEAD_MANIFEST,
+    live_map.TX_DISPATCH_TRIAL: '3851c908d486a624f6453cdb4f1a1300fdd665d99b36ef94791936e882391c64'}
 B2_SCRIPT = '2d5a503e19dd96ed9af84fba40ccf968c5e641d49edf6de4c8a9c51b5f26f7cc'
 OBSERVERS = {
     live_map.TX_PD_TRIAL: 'aab949a8f5182706f7c00c3ad81da17dee8d6e83da6707d5e93c8ad78da7cefa',
     live_map.TX_WIRE_TRIAL: '8fe709edf207c9050161f187b74a622cd8c2aeac96199c38f4c7fa9d69a11994',
     live_map.B2_MAP_TRIAL: 'c678012b0dd000eeee3a9b9068756488115458faa9abbfff14562e605aacafdf',
     live_map.RX_LEAD_TRIAL: '35fa5b26d0f69d8eef2ed11a821e803ea8903054c29ea3c63bb1e0533e5b2291',
+    live_map.TX_DISPATCH_TRIAL: '5658bfe0d948668ce815207a53b64aea3a40661ad7b502380d5599bdc51718e0',
 }
 WINDOWS = {
     0x9709e: ('encrypt_set_ccmctr_initial_vector', 4, '72326e254699f30f5312afe6c340b0206db6389e2c9a5242683518532eaea012'),
@@ -126,6 +129,12 @@ def checked_read(words, owner, member, timing, bracket=None):
     for i, key in ((29, 'parent_raw'), (33, 'child_raw')):
         data = struct.pack('<4I', *w[i:i+4])
         require((data[:6] + data[10:14]).hex() == owner[key], 'raw channel map differs')
+    # Three aligned echoes contain two *unaligned to each other* 48-bit
+    # containers. Only the low 39 bits of each are the observed base.
+    bases = struct.pack('<3I', *w[37:40])
+    for i, direction in enumerate(('tx','rx')):
+        require(int.from_bytes(bases[6*i:6*i+6], 'little') & ((1 << 39)-1) == owner[direction],
+                'raw AP0 base differs')
     if bracket is not None:
         a = words[29:37]
         packed = struct.pack('<HIHIIIHI', a[0] & 65535, a[1], a[2] & 65535,
@@ -251,7 +260,7 @@ def failure_order(raw, child):
                 scope='T TCXO only. First observed local rejection, not onset of loss or MIC result.')
 
 
-def lead_report(media, group, child, edges):
+def lead_report(media, group, child, edges, *, dispatch=False):
     """Compare independent receipt domains, never assign an RF or SDK ACK."""
     fg, gate, ws = media['fangge'], media['rx_lead'], media['ws63']
     checks = media['fangge_checks']
@@ -263,8 +272,11 @@ def lead_report(media, group, child, edges):
             (media['local_ap']['set'],media['local_ap']['slot']) == (group['external_set'],group['label']),
             'unbound G lead or START')
     transfer, completed = media['tx_handoff'], media['media_completions']
+    # A post-DOWN return may invalidate the live ledger even if every
+    # originating PSN reached A4. Do not invent a per-PSN event 9 assignment.
+    late = dispatch and media['loss_tail']['reconciled'] and not completed['balanced']
     require(transfer['checks']['bound'] and transfer['checks']['clean'] and
-            transfer['checks']['all_returned_ok'] and transfer['ok_minus_event9'] is not None and
+            transfer['checks']['all_returned_ok'] and (transfer['ok_minus_event9'] is not None or late) and
             completed['checks']['same_member'] and completed['checks']['counts'] and
             len(fg['tx_indices']) == fg['accepted'] and
             fg['tx_indices'] == sorted(transfer['entered'] + transfer['sdk_missing']) and
@@ -304,11 +316,76 @@ def lead_report(media, group, child, edges):
                       'No synchronized G generation time, individual RF, MIC, transmission or delivery proof.')
 
 
-def replay(trial, *, edges=False, lead=False):
+def base_order(ap):
+    """Bound the observation time in member event coordinates, not engine inputs."""
+    reads, short = ap['reads'], ap['rx_brackets']
+    require(len(reads) == len(short) == 2, 'two successive AP0 reads required')
+    out = []
+    for i, (r, b) in enumerate(zip(reads, short, strict=True)):
+        # live_map.tcl orders member reads, short bracket, SED maps, bases,
+        # then the owner check. Only the next sample has a later member event.
+        lo = b['events'][-1]
+        hi = reads[i+1]['event'] if i+1 < len(reads) else None
+        require(r['event'] <= lo and (hi is None or lo <= hi), 'AP0 event order')
+        inside = {k: lo <= r[k] <= hi if hi is not None else None for k in ('tx','rx')}
+        out.append(dict(event_before=lo, event_after=hi, tx=r['tx'], rx=r['rx'],
+                        inside_nominal_range=inside, engine_match=None))
+    return out
+
+
+def base_program(sdk):
+    """Identify the bmic counter writes and their callers, without reading any live SED."""
+    sub, variant, pin, _ = PROFILES['bmic']
+    raw = (sdk/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin').read_bytes()
+    require(sha(raw) == pin, 'wrong bmic counter image')
+    im = MappedImage(raw)
+    # The signed image is pinned in full. Decode executable calls through
+    # its segment mapping, not a search for matching literals in disassembly.
+    calls = []
+    for pc, size, expected in ((0x3cd54,2,0x3c906), (0x3c9d8,2,0x3c5b6),
+                               (0x3d4b2,4,0x3c5b6), (0x3d698,4,0x3c5b6), (0x3c5d2,2,0x3c52a)):
+        code = im.read(pc,size)
+        target = compressed_jump(pc,code,True) if size == 2 else jump_target(pc,int.from_bytes(code,'little'),1)
+        require(target == expected, 'different bmic counter call')
+        calls.append(dict(pc=pc, target=target))
+    require(im.read(0x3d484,4) == bytes.fromhex('050568cc') and
+            sha(im.read(0x3c52a,0x8c)) == 'bce1bc717a89e0fb9ac2c0520d294e0168048b0b30384691c1da3081ff6d4615',
+            'different bmic member advance or SED writes')
+    return dict(image=pin, calls=calls, increment_store=0x3d486, member_reads=[0x3c54a,0x3c582],
+                store_offsets=[[64,66,68],[70,72,74]],
+                scope='Static instruction sequence only. Member advance precedes separate SED stores.')
+
+
+def dispatch_receipt(media, native):
+    """Keep task flow, fault removal and normal path retirement independent."""
+    g, flow = media['fangge'], media['tx_dispatch']
+    h, c = media['tx_handoff'], media['media_completions']
+    ctrl, gr = native['controller'], native['group']['host_record']
+    require(flow and flow['comparable'] and media['fangge_checks']['dispatch_observed']
+            and ctrl['configured'] and ctrl['set_opcode'] == 0x2811
+            and (gr['generation'],gr['connection'],gr['set'],gr['group']) ==
+                (flow['generation'],flow['conn'],flow['set'],flow['slot'])
+            and ctrl['raw_set']['returned_member_handle'] == flow['member'] == g['member'],
+            'unbound dispatch or group')
+    same = all(g['tx_indices'] == row for row in (flow['host'],flow['hci'],flow['returned'],
+                                                  h['entered'],h['returned_ok']))
+    owner = media['fault_owners']
+    removed = (gr['phase'] == 8 and ctrl.get('fault_remove_receipts') is True
+               and ctrl['host_node_removed'] and not ctrl['retired']
+               and owner['same_member'] and owner['both_cancelled'] and owner['list_empty']
+               and not any(owner['group_counts']) and not owner['flags']['invalid'])
+    return dict(same_psns_through_a4=same, member_events=c['member_events'], raw=c['raw_total'],
+                applied_live=c['applied'], conflicts=c['conflict'], late=media['loss_tail'],
+                group_removed_after_loss=removed, live_ledger_balanced=c['balanced'],
+                normal_paths_retired=media['fangge_checks']['retired'], tx_air_result=None)
+
+
+def replay(trial, *, edges=False, lead=False, dispatch=False):
     from coupler_ft1 import binding
     manifest = (trial/'SHA256SUMS').read_bytes()
-    require(not (lead and edges), 'separate source orders')
-    require(sha(manifest) == (LEAD_MANIFEST if lead else START_MANIFESTS if edges else MANIFESTS).get(trial.name),
+    require(not (lead and edges) and (not dispatch or lead), 'separate source orders')
+    pins = DISPATCH_MANIFESTS if dispatch else LEAD_MANIFEST if lead else START_MANIFESTS if edges else MANIFESTS
+    require(sha(manifest) == pins.get(trial.name),
             'unreviewed observation manifest')
     if lead:
         # This endpoint report depends on the retained member, bitmap and
@@ -342,8 +419,15 @@ def replay(trial, *, edges=False, lead=False):
     if edges or lead:
         extra['start'] = start_edges(raw, t, live['ap0'], lead=lead)
     if lead:
-        extra['endpoints'] = lead_report(media_review(trial, explain_tx_selection=True), group, child, extra['start'])
+        media = media_review(trial, explain_tx_selection=True)
+        has_trace = dispatch and trial.name == live_map.TX_DISPATCH_TRIAL
+        extra['endpoints'] = lead_report(media, group, child, extra['start'], dispatch=has_trace)
         extra['t_failure_order'] = failure_order(raw, child)
+        if dispatch:
+            extra['base_order'] = base_order(live['ap0'])
+        if has_trace:
+            from compare_native_parent import review as native_review
+            extra['dispatch'] = dispatch_receipt(media, native_review(trial))
     return dict(trial=trial.name, manifest=sha(manifest), g=group, t=child, pid=identity['pid'],
                 observed=reads, t_installed_mask=retired['child_protection'],
                 t_live_failures=retired['live_failures'], atomic=identity['atomic_g_read'],
@@ -352,8 +436,14 @@ def replay(trial, *, edges=False, lead=False):
                     r['rx_mic_enabled'] for r in reads), packet_binding=None, mic_valid=None)
 
 
-def review(root=ARTIFACTS, sdk=SDK, export=None, *, edges=False, lead=False):
+def review(root=ARTIFACTS, sdk=SDK, export=None, *, edges=False, lead=False, dispatch=False):
     log = (root/CAPTURE/'session.log').read_bytes()
+    if dispatch:
+        require(not (lead or edges), 'separate source orders')
+        return dict(version=4, log_sha256=sha(log), code=verify_code(log.decode(), sdk, export),
+                    counter_program=base_program(sdk),
+                    observations=[replay(root/k,lead=True,dispatch=True) for k in DISPATCH_MANIFESTS],
+                    scope='RX_LEAD and TX_DISPATCH. No RF identity, effective counter, MIC or normal RELEASE verdict.')
     windows = LEAD_MANIFEST if lead else START_MANIFESTS if edges else MANIFESTS
     return dict(version=3 if lead else 2 if edges else 1, log_sha256=sha(log), code=verify_code(log.decode(), sdk, export),
                 observations=[replay(root/k, edges=edges, lead=lead) for k in windows],
@@ -559,6 +649,7 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--start-edges', action='store_true', help='include B2_MAP and compare group positions')
     mode.add_argument('--rx-lead', action='store_true', help='only the RX-first diagnostic and its two endpoint records')
+    mode.add_argument('--dispatch-order', action='store_true', help='compare both sealed RX-first windows and post-DOWN evidence')
     mode.add_argument('--rx-rejection', action='store_true', help='compare RX_LEAD against archived per-role RX errors')
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     args = parser.parse_args()
@@ -569,5 +660,5 @@ if __name__ == '__main__':
     elif args.control_order:
         report = timing_controls(args.root)
     else:
-        report = review(args.root, args.sdk, args.export, edges=args.start_edges, lead=args.rx_lead)
+        report = review(args.root, args.sdk, args.export, edges=args.start_edges, lead=args.rx_lead, dispatch=args.dispatch_order)
     print(json.dumps(report, indent=2))

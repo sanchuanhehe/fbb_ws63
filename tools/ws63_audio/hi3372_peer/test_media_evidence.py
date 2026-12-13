@@ -112,6 +112,21 @@ class HandoffSourceSlots(unittest.TestCase):
         for change in (dict(expired=1),dict(generated=4),dict(last_generated=7041218)):
             self.assertIsNone(self.slots(**(fg | change)))
 
+    def test_dispatch_slots_require_an_independent_task_receipt_and_source_order(self):
+        flow = dict(self.trace['identity'], group_handle=0, comparable=True,
+                    host=self.fg['tx_indices'], hci=self.fg['tx_indices'], returned=self.fg['tx_indices'])
+        def slots(receipt, **checks):
+            return m.source_slots(self.fg, self.handoff, self.trace, self.clock,
+                                  self.checks | checks, image=m.HOST_DISPATCH_ELF, dispatch=receipt)
+        self.assertIsNone(slots(flow))
+        self.assertEqual(slots(flow,source_order=True)['elf_sha256'],m.HOST_DISPATCH_ELF)
+        self.assertIsNone(slots(None,source_order=True))
+        for key, bad in [('generation',3),('member',0),('group_handle',1),('host',[]),
+                         ('hci',[]),('returned',[]),('comparable',False)]:
+            with self.subTest(key=key):
+                self.assertIsNone(slots(flow | {key:bad},source_order=True))
+        self.assertIsNone(m.source_slots(self.fg,self.handoff,self.trace,self.clock,self.checks,image='other'))
+
     def test_missing_crossed_or_ambiguous_evidence_is_not_assigned(self):
         for change in (dict(tx_indices=list(range(1,135))), dict(accepted=133), dict(generated=136),
                        dict(expired=2), dict(no_credit=1), dict(sdk_reject=1,last_sdk=0xfffffff6),

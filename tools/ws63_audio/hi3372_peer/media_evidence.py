@@ -16,7 +16,8 @@ from secure_pcm_evidence import _row, fault_source_observation
 from tx_handoff import decode_dispatch, decode_handoff, source_tail
 from media_txpd import bind_map, read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
-                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, check_install_pair, check_refresh_receipt, read_objects,
+                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF,
+                          check_install_pair, check_refresh_receipt, read_objects,
                           native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -978,8 +979,8 @@ def fault_owners(read, paths, member):
                                     all(p['cancelled'] == 1 and p['state'] == 2 for p in owners)))
 
 
-def source_slots(fg, handoff, trace, clock, checks):
-    """Infer only unambiguous pre-submit gaps on the pinned HANDOFF fault path.
+def source_slots(fg, handoff, trace, clock, checks, *, image=HOST_HANDOFF_ELF, dispatch=None):
+    """Infer only unambiguous pre-submit gaps on the two reviewed fault paths.
 
     hi3372_local_duplex (0x7005f0c4..0x7005f1a0) increments expired for
     skipped slots AND for generation at/after the next absolute slot. Only
@@ -999,6 +1000,15 @@ def source_slots(fg, handoff, trace, clock, checks):
             or any(exit_row[k] != fg[k] for k in ('generation', 'member'))
             or fg['streaming'] != 3 or fg['fault'] != 1 or fg['stopped'] or fg['retired']
             or fg['no_credit'] or fg['sdk_reject'] or fg['last_sdk']):
+        return None
+    if image == HOST_DISPATCH_ELF:
+        # Require both task paths for every accepted PSN before reasoning
+        # about a missing slot. Event 9 is an independent quantity ledger.
+        if (not dispatch or not dispatch['comparable'] or not checks.get('source_order')
+                or any(dispatch[k] != handoff[k] for k in ('generation','conn','member','set','slot','group_handle'))
+                or any(dispatch[k] != fg['tx_indices'] for k in ('host','hci','returned'))):
+            return None
+    elif image != HOST_HANDOFF_ELF or dispatch is not None:
         return None
     period = 10_000
     base, first, last, end = (fg[k] for k in ('source_begin','first_generated','last_generated','source_end'))
@@ -1024,12 +1034,13 @@ def source_slots(fg, handoff, trace, clock, checks):
     deadline = base + (index+1)*period
     if index >= 300 or (last >= deadline) != bool(generated_late):
         return None
-    return dict(version=1, evidence='inferred', elf_sha256=HOST_HANDOFF_ELF,
+    profile = 'TX_DISPATCH' if image == HOST_DISPATCH_ELF else 'HANDOFF'
+    return dict(version=1, evidence='inferred', elf_sha256=image,
                 period_us=period, skipped_before_generation=skipped, last_source_index=index,
                 last_generated_us=last, slot_deadline_us=deadline, deadline_delta_us=last-deadline,
                 expired_after_generation=[index] if generated_late else [],
                 last_reached_submit=not generated_late,
-                scope='Local HANDOFF slot inference from counters, SDK/A4 bitmaps and SysTick. '
+                scope=f'Local {profile} slot inference from counters, SDK/A4 bitmaps and SysTick. '
                       'No CPU-time, preemption, credit, packet delivery or RF attribution.')
 
 
@@ -1038,10 +1049,14 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
     plan = json.loads((root/'plan.json').read_text())
     signed = plan['signed']
     for name, elf in (('source tail', source_tail_elf), ('source slots', source_slots_elf)):
-        if elf is not None and (
-                signed != HOST_HANDOFF_SIGNED or plan.get('elf') != HOST_HANDOFF_ELF or
-                hashlib.sha256(elf.read_bytes()).hexdigest() != HOST_HANDOFF_ELF):
-            raise ValueError(f'{name} requires the audited HANDOFF image and ELF')
+        if elf is None:
+            continue
+        allowed = {HOST_HANDOFF_SIGNED: HOST_HANDOFF_ELF}
+        if name == 'source slots':
+            allowed[HOST_DISPATCH_SIGNED] = HOST_DISPATCH_ELF
+        if (signed not in allowed or plan.get('elf') != allowed[signed] or
+                hashlib.sha256(elf.read_bytes()).hexdigest() != allowed[signed]):
+            raise ValueError(f'{name} requires the matching audited image and ELF')
     if signed not in MEDIA_PROFILES:
         raise ValueError('unknown media image')
     release = MEDIA_PROFILES[signed][0]
@@ -1149,7 +1164,8 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
     if source_tail_elf is not None:
         extra['source_tail'] = source_tail(fg, extra['tx_handoff'], extra['boundary'], extra['media_clock'])
     if source_slots_elf is not None:
-        extra['source_slots'] = source_slots(fg, extra['tx_handoff'], extra['boundary'], extra['media_clock'], checks)
+        extra['source_slots'] = source_slots(fg, extra['tx_handoff'], extra['boundary'], extra['media_clock'], checks,
+                                             image=plan['elf'], dispatch=extra.get('tx_dispatch'))
     if explain_tx_selection:
         if plan.get('vendor_tx_pd_version') != 1:
             raise ValueError('no bound TX_PD experiment')
@@ -1183,7 +1199,7 @@ if __name__=='__main__':
     p.add_argument('--explain-source-tail', type=Path, metavar='ELF',
                    help='audit the frozen HANDOFF local ramp exit without changing the media verdict')
     p.add_argument('--explain-source-slots', type=Path, metavar='ELF',
-                   help='infer local skips and late generation from the pinned HANDOFF counters and bitmaps')
+                   help='infer local skips and late generation on the pinned HANDOFF or TX_DISPATCH image')
     p.add_argument('--explain-tx-selection', action='store_true', help='replay the four bound 309 TX_PD samples')
     args=p.parse_args()
     if args.explain_dispatch and not args.boundary_only:

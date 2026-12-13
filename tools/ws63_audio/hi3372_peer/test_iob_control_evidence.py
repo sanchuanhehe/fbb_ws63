@@ -2,10 +2,11 @@
 import copy
 import json
 import unittest
+from media_evidence import review as media_review
 
-from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, FOLLOWER_ELF, LEAD_MANIFEST,
+from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_MANIFESTS, FOLLOWER_ELF, LEAD_MANIFEST,
                                   SDK, START_MANIFESTS, UART, WINDOWS, checked_read, failure_order, getter_bit,
-                                  lead_report, read_code_windows, rejection_endpoint, rejection_paths,
+                                  base_order, dispatch_receipt, lead_report, read_code_windows, rejection_endpoint, rejection_paths,
                                   rejection_review, review, schedule_position, timing_controls, unpack_control)
 
 
@@ -83,6 +84,62 @@ class RejectionEvidence(unittest.TestCase):
 
 
 class ControlWords(unittest.TestCase):
+    @unittest.skipUnless((ARTIFACTS/'hi3372-icb-lifecycle-20261213/sdk/application.elf').exists() and
+                         all((ARTIFACTS/n/'SHA256SUMS').exists() for n in DISPATCH_MANIFESTS),
+                         'local TX_DISPATCH build and receipt')
+    def test_dispatch_local_expiry_keeps_failure_and_old_tail_pin(self):
+        elf = ARTIFACTS/'hi3372-icb-lifecycle-20261213/sdk/application.elf'
+        trial = ARTIFACTS/next(n for n in DISPATCH_MANIFESTS if n not in LEAD_MANIFEST)
+        v = media_review(trial,source_slots_elf=elf)
+        self.assertEqual(v['source_slots']['expired_after_generation'],[94])
+        self.assertEqual(v['source_slots']['deadline_delta_us'],8563)
+        self.assertFalse(v['source_slots']['last_reached_submit'])
+        self.assertFalse(v['fangge_checks']['source'] or v['fangge_checks']['member_credit'])
+        with self.assertRaisesRegex(ValueError,'source tail'):
+            media_review(trial,source_tail_elf=elf)
+        with self.assertRaisesRegex(ValueError,'source slots'):
+            media_review(trial,source_slots_elf=trial/'plan.json')
+
+    def test_counter_after_the_last_bracket_is_not_a_member_event(self):
+        reads = [dict(event=21,tx=24,rx=26),dict(event=25,tx=27,rx=27)]
+        ap = dict(reads=reads,rx_brackets=[dict(events=[22,23,23]),dict(events=[27,27,27])])
+        first,last = base_order(ap)
+        self.assertEqual(first['inside_nominal_range'],dict(tx=True,rx=False))
+        self.assertEqual(last['inside_nominal_range'],dict(tx=None,rx=None))
+        self.assertIsNone(first['engine_match'])
+        self.assertIsNone(last['engine_match'])
+        reads[1]['event'] = 22
+        with self.assertRaisesRegex(ValueError,'order'):
+            base_order(ap)
+
+    @unittest.skipUnless(SDK.exists() and (ARTIFACTS/CAPTURE/'session.log').exists() and
+                         all((ARTIFACTS/n/'SHA256SUMS').exists() for n in DISPATCH_MANIFESTS),
+                         'local RX_LEAD and TX_DISPATCH windows')
+    def test_dispatch_psns_are_distinct_from_late_credits(self):
+        old,new = review(dispatch=True)['observations']
+        self.assertEqual(old['endpoints']['g']['a4_missing'],[95])
+        self.assertNotIn('dispatch',old)
+        self.assertEqual((new['start']['t_first_nonzero_error'],new['start']['first_raw']),(54,0x80d0))
+        self.assertEqual(new['base_order'][0]['tx'],24)
+        d = new['dispatch']
+        self.assertTrue(d['same_psns_through_a4'] and d['group_removed_after_loss'])
+        self.assertFalse(d['normal_paths_retired'] or d['live_ledger_balanced'])
+        self.assertEqual([d['raw'],d['applied_live'],d['late']['returned']],[94,93,1])
+        self.assertIsNone(d['tx_air_result'])
+        original = ARTIFACTS/new['trial']
+        media = json.loads((original/'tx-selection.json').read_text())
+        native = json.loads((original/'independent.json').read_text())
+        for field,key,value in [('controller','fault_remove_receipts',False),('controller','retired',True),
+                                ('controller','host_node_removed',False)]:
+            different = copy.deepcopy(native)
+            different[field][key] = value
+            self.assertFalse(dispatch_receipt(media,different)['group_removed_after_loss'])
+        media['tx_dispatch']['returned'].pop()
+        self.assertFalse(dispatch_receipt(media,native)['same_psns_through_a4'])
+        native['group']['host_record']['connection'] += 1
+        with self.assertRaisesRegex(ValueError,'unbound dispatch'):
+            dispatch_receipt(media,native)
+
     @unittest.skipUnless(SDK.is_dir() and (ARTIFACTS/CAPTURE/'session.log').exists() and
                          all((ARTIFACTS/n/'SHA256SUMS').exists() for n in LEAD_MANIFEST),
                          'local RX_LEAD receipt and signed SDK')
@@ -167,7 +224,7 @@ class ControlWords(unittest.TestCase):
 
     def test_short_fields_preserve_brackets_and_raw_checks(self):
         words, owner, member, timing = self.example(0x2f42)
-        owner.update(parent_raw='00'*10, child_raw='00'*10)
+        owner.update(parent_raw='00'*10, child_raw='00'*10, tx=(1<<38)+9, rx=(1<<17)+12)
         member.update(nonempty=0, bit0=0, bit5=0, other=0, clean=1, last_length=0, route=0)
         timing.update(schedule124=640, last_clean136=12)
         words[12], words[18], words[19] = 1, 640, 12
@@ -175,8 +232,9 @@ class ControlWords(unittest.TestCase):
                        control_single_counter=True, schedule_single_counter=False,
                        schedule124=720, last_clean136=12, last_length=0)
         words[29:29] = [0x2f42, 3 << 16, 1, 9, 720, 12, 0, 10]
+        words[45:48] = [9, (12<<16)|0xff40, (0xfe00<<16)|2]
         self.assertEqual(checked_read(words, owner, member, timing, bracket)['short'], bracket)
-        for i in (10, 12, 13, 18, 19, *range(29, 37), 37, 41, 48, 55):
+        for i in (10, 12, 13, 18, 19, *range(29, 37), 37, 41, 45, 46, 47, 48, 55):
             bad = words.copy()
             bad[i] ^= 1
             with self.subTest(i=i), self.assertRaises(ValueError):

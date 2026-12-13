@@ -2031,3 +2031,24 @@ python3 -B "$p/compare_native_parent.py" "$t"
 `tx_dispatch` 的四类 PSN 缺口依次为 SDK 受理后未见 Host、Host 后未见 HCI、
 已进入 HCI 未见返回、已返回未见 A4。分别按位图取差集。原厂 event 9
 只有成员与数量信息，不能用于逐笔分配。观察不参与额度或完成判断。
+
+#### 同一接收优先配置的本机顺序与故障尾账
+
+仅离线，需 Python 3.10+、本机原厂 SDK 的 bmic 和 ROM 符号、已封存的
+RX_LEAD、TX_DISPATCH 和旧的控制字观察。无需接板，不烧录、复位或采样。
+第一个命令输出 JSON 并校验两份原始清单。第二个命令另需相应应用 ELF，
+输出槽序号的推导，仍以原媒体判据退出，本轮预期退出码 1。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/iob_control_evidence.py" --dispatch-order
+python3 -B "$p/media_evidence.py" "$a/hi3372-tx-dispatch-window-20261213" \
+    --explain-source-slots "$a/hi3372-icb-lifecycle-20261213/sdk/application.elf"
+```
+
+`base_order` 按读取指令的顺序给出前后事件号。缺后界时不评价是否落入区间。
+`same_psns_through_a4` 仅比较本机位图，`late` 仅对 DOWN 后被原厂退还的数量
+复核。两者不修改活动期账本、路径退休或正式交付结果。旧 HANDOFF 的
+`--explain-source-tail` 仍只接受原映像。
