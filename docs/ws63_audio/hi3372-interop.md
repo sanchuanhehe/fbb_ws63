@@ -8251,3 +8251,30 @@ G 的四次 H 均 0。各时长取本机生成首末，不能相互相减。未�
 RELEASE。T 本地核心距最近有效接收 1000386 µs 时记录超时，端点 -8，
 原生 -9。保留故障隔离，不再运行同条件试验。下一项检查协议版本选择与原厂
 受保护路径的实际配置。缺失加密结果的原厂分类和线上字段所有者仍各自待证。
+
+#### MEMBER_HISTORY 退场复读与独立敏感性复算
+
+677774243 经 140 项离线检查后进行一次已断链状态的 HSLink 复读。读取
+前后 MCPU 均运行，恢复后 P2 和探针无占用。两份镜像身份及 44 项同代次
+数据与原始退场相同。无启动、刷写、媒体或 IQ。G 的第 68 笔在 DOWN 后返回，
+T 的第 99 次公开提交没有下交。原 local_stop_exit.authorized 检查仍失败，
+只支持断链后隔离，未允许复用。两个目录均在 artifacts/ws63-audio。
+
+- hi3372-member-history-isolation-20261214，清单
+  `7fc8bff63b9116a38daf70454e4ad779765122f24aea125d2c03f4d685c90cf2`。
+- hi3372-member-history-isolation-checks-20261214，清单
+  `692065ed39b7231d922ce78cf3116c4892e13b6901d97fd8cd64d24f0c1038a2`。
+  edge-59 从封存字节独立复算，保留完整 controls 不支持的结果。
+
+事件 59 归还的是 58 装载的 46 号票，事件 59 装载的 47 号票在 60
+归还。两者均无归还发生阶段的完整证明。三种相对位移共同可分类的 94
+笔上，同组条件关联 94/94，前后错一组各 80/94。另四张票不能默认匹配。
+两轮按归还组推算的索引各自与 98 笔描述符低七位相符，不能从此推断
+真实发射时间、发射信道、ACK、MIC 或接收下交。复核命令仅访问本地档案。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+d=artifacts/ws63-audio/hi3372-member-history-isolation-checks-20261214
+python3 -B "$d/edge-59/check.py" | cmp - "$d/edge-59/result.json"
+python3 -B -c 'import json, observe_3372 as o; p=o.MEMBER_HISTORY_ISOLATION; assert o.check_member_clock_isolation(p)==json.loads((p/"isolation.json").read_text())'
+```
