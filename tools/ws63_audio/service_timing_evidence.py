@@ -1169,6 +1169,109 @@ def periodic_body_rx_chain_observation(data,build,parent,stream,native_epoch,rol
     return result
 
 
+def _rx_wait_bucket(row,source,window):
+    """Strictly order the entire RX publication bracket against verified Host boundaries."""
+    c=row['record'];h=row['host_post_context']
+    begin,end=c['enqueue_before_us'],c['enqueue_after_us']
+    entry,previous=h['host_enter_us'],h['previous_exit_us']
+    if not window['request_us']<=begin<=end<=row['decision_us']<=window['end_us']:
+        return 'conflict','publication_outside_retained_generation'
+    if source['kind'] and (source['parent'],source['generation'])!=(c['parent'],c['generation']):
+        return 'conflict','source_post_owner_differs'
+    if source['mask']>=3 and source['flush_enter_us']<source['host_enter_us']:
+        return 'conflict','flush_before_source_post_entry'
+    if entry<window['request_us']:
+        return 'unknown','post_crosses_generation_boundary'
+    if entry<begin:
+        return 'same_post','publication_after_current_entry'
+    if entry<=end:
+        return 'unknown','publication_touches_current_entry'
+    if not previous or previous<window['request_us']:
+        return 'unknown','previous_exit_not_in_generation'
+    if previous<begin:
+        return 'previous_post_exited','publication_between_posts'
+    if previous<=end:
+        return 'unknown','publication_touches_previous_exit'
+    # An exit during the wait alone does not establish when that post began.
+    # Kind 2 binds the exact previous entry and exit to the failure snapshot.
+    if source['kind']!=2:
+        return 'unknown','previous_entry_unobserved'
+    if not window['request_us']<=source['host_enter_us']<begin:
+        return 'unknown','previous_entry_not_proven_before_publication_in_generation'
+    if source['mask']!=7 or source['flush_return_us']>=begin:
+        return 'unknown','previous_flush_not_proven_returned_before_publication'
+    return 'previous_tail_overlap','publication_after_previous_flush_before_exit'
+
+
+def periodic_body_rx_wait_observation(data,build,parent,stream,native_epoch,role):
+    """Opt-in retained BODY diagnostic on one UART, separate from all campaign verdicts.
+
+    Buckets describe the local time of RX publication relative to the post
+    that took it. The TX source stamps identify Host intervals only. Neither
+    wake causality, matching TX/RX SDUs nor RF delivery follows from overlap.
+    """
+    from pcm_restart_evidence import cycle_native_observation
+    from source_distribution_evidence import rx_admission_crossing
+    from wake_budget_evidence import post_phase_observation,_retained_failure_windows
+    counts=dict(previous_post_exited=0,previous_tail_overlap=0,same_post=0,unknown=0,conflict=0)
+    result=dict(version=1,observation_pass=False,rows=[],counts=counts,full_failure_coverage=False,
+        scope='bounded admission failures only, local wall time including preemption and IRQs',
+        causation_proven=False,rf_proven=False,physical_bound_verified=False,full_acceptance=False)
+    try:
+        if (any(type(v) is not int or not 0<v<2**32 for v in (parent,stream,native_epoch)) or
+                type(role) is not int or role not in (0,1)):
+            raise ValueError('explicit positive owners and role0/1 required')
+        ready=_row(data,'SERVICE_CHANNEL_READY','generation epoch role','CTRL')
+        if (any(data.count(marker)!=1 for marker in (b'[AUDIOPCM] BOOT ',b'[AUDIOCTRL] BOOT ')) or
+                not ready or (ready['generation'],ready['epoch'],ready['role'])!=(parent,native_epoch,role)):
+            raise ValueError('single boot and matching READY required')
+        chain=periodic_body_rx_chain_observation(data,build,parent,stream,native_epoch,role,owner_revision=2)
+        if not chain['observation_pass'] or chain.get('owner_semantics_version')!=2:
+            raise ValueError(chain.get('error','verified retained RX chain required'))
+        scope=chain['record']
+        result.update(admission_late=scope['admission_late'],captured=scope['captured'],omitted=scope['omitted'])
+        windows=_retained_failure_windows(data,parent,stream,2)['windows']
+        native=cycle_native_observation(data,list(windows.values()))
+        if (not native['observation_pass'] or len(native['deltas'])!=2 or
+                sum(d['push_late'] for d in native['deltas'])!=scope['admission_late']):
+            raise ValueError('retained STOP admission totals disagree with RX failure scope')
+        phases=post_phase_observation(data,parent,stream,retained_cycles=2,
+            relay_version=build.get('pcm_relay_source_version',0),
+            accounting_version=build.get('pcm_source_accounting_version',0))
+        if not phases['observation_pass']:
+            raise ValueError('unverified Host source posts: '+repr(phases['errors']))
+        # The stored prefix can also contain dispatch failures. Join by the
+        # verified failure slot, never by admission row index or time proximity.
+        sources={p['slot']:p['record'] for p in phases['failures']}
+        posts={};rows=[]
+        for row in chain['rows']:
+            c=row['record'];h=row['host_post_context'];source=sources[c['slot']]
+            context=(c['generation'],h['host_enter_us'],h['enqueue_begin_us'],h['previous_post'],h['previous_exit_us'])
+            if posts.setdefault(h['post'],context)!=context:
+                raise ValueError('one Host post changed owner or timing boundaries')
+            bucket,reason=_rx_wait_bucket(row,source,windows[c['generation']])
+            rows.append(dict(row,bucket=bucket,reason=reason,source_post=source,
+                crossing=rx_admission_crossing(row),
+                publication_end_to_post_enqueue_begin_us=h['enqueue_begin_us']-c['enqueue_after_us']))
+        cycles=[]
+        for archive,delta in zip(chain['native_archives'],native['deltas']):
+            cycle={k:archive[k] for k in ('parent','generation','native_epoch','rx_epoch')}
+            local=dict.fromkeys(counts,0)
+            for row in rows:
+                if row['record']['generation']==cycle['generation']:local[row['bucket']]+=1
+            captured=sum(local.values())
+            if captured>delta['push_late']:raise ValueError('captured admissions exceed their STOP generation')
+            cycles.append(dict(cycle,counts=local,captured=captured,admission_late=delta['push_late'],
+                omitted=delta['push_late']-captured))
+        for row in rows:counts[row['bucket']]+=1
+        classified=len(rows)-counts['unknown']-counts['conflict']
+        result.update(rows=rows,cycles=cycles,exercised=bool(rows),classified=classified,observation_pass=not counts['conflict'],
+            full_failure_coverage=bool(classified and classified==scope['admission_late']))
+    except (KeyError,ValueError,TypeError) as error:
+        result.update(error=str(error))
+    return result
+
+
 def periodic_body_observation(data,build,parent,generation,epoch,role):
     """Single already-selected log, explicit manifest. Never selects a boot.
 

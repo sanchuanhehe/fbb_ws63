@@ -90,6 +90,133 @@ def source_budget_fixture(role=0):
     return ('\n'.join(lines)+'\n').encode(),wire
 
 
+class RetainedRxWait(unittest.TestCase):
+    @staticmethod
+    def fixture():
+        from test_relay_source import fixture as relay
+        from test_wake_budget_evidence import line
+        data=(b'[AUDIOCTRL] BOOT fixture\n[AUDIOPCM] BOOT fixture\n'
+              b'[AUDIOCTRL] SERVICE_CHANNEL_READY generation=7 epoch=3 role=0 wire='+
+              expected_wire(10000).hex().encode()+b'\n'+relay(post=True,retained=True))
+        # Keep one unrelated failure. The second admission sees the returned
+        # post that was running at the first admission.
+        data=data.replace(b'admission_late=1 dispatch_late=1',b'admission_late=2 dispatch_late=0')
+        data=data.replace(b'late=1 incomplete=1 rejected_late=1',b'late=0 incomplete=1 rejected_late=2')
+        data=data.replace(b'ordinal=1 kind=2',b'ordinal=1 kind=1').replace(b'length=1440 status=2',b'length=320 status=2')
+        data=data.replace(b'observed_us=10112300 length=0',b'observed_us=10112300 length=320')
+        data=b''.join(row.replace(b'epoch=1 ',b'epoch=2 ') if row.startswith(
+            (b'[AUDIOPCM] R1_FAILURE_',b'[AUDIOPCM] RX_R1_SCOPE ')) else row for row in data.splitlines(keepends=True))
+        data+=line('R1_RX_CHAIN_SCOPE',version=1,parent=7,admission_late=2,captured=2,omitted=0,invalid=0,capacity=4,irq=0).encode()
+        for i,(begin,take) in enumerate(((10099950,10100060),(10109000,10111020))):
+            data+=line('R1_RX_CHAIN',version=1,slot=i,parent=7,generation=19,epoch=2,ordinal=i,
+                native_parent=7,native_rx_epoch=2,handle=3,event=100+i,sed_group=100+i,air_control=0,
+                native_base=100+i,enqueue_before_us=begin,enqueue_after_us=begin+5,dequeued_us=take,
+                preproject_us=take+4,projected_us=take+20,time_valid=1,irq=0).encode()
+        return data
+
+    @staticmethod
+    def observe(data,late=(0,2),**overrides):
+        from unittest.mock import patch
+        from test_relay_source import selected_relay
+        from service_timing_evidence import periodic_body_rx_wait_observation
+        # Keep the real two-cycle, R1, source, RX-chain and interval parsers.
+        child=dict(observation_pass=True,records=dict(child=dict(generation=7,epoch=3,iob=3)))
+        native=dict(observation_pass=True,deltas=[dict(push_late=n) for n in late],records=dict(CYCLE_NATIVE=[
+            dict(parent=7,generation=g,native_epoch=3,rx_epoch=e) for g,e in ((18,1),(19,2))]))
+        with patch('secure_pcm_evidence.child_install_observation',return_value=child), \
+                patch('pcm_restart_evidence.cycle_native_observation',return_value=native):
+            return periodic_body_rx_wait_observation(data,dict(selected_relay(),**overrides),7,19,3,0)
+
+    def test_exact_previous_tail_and_post_gap_use_publication_bracket(self):
+        r=self.observe(self.fixture())
+        self.assertTrue(r['observation_pass'],r)
+        self.assertEqual((r['admission_late'],r['captured'],r['omitted'],r['classified']),(2,2,0,2))
+        gap,tail=r['rows']
+        self.assertEqual((gap['bucket'],tail['bucket']),('previous_post_exited','previous_tail_overlap'))
+        self.assertEqual(gap['crossing']['queue_wait_us'],[105,110])
+        self.assertEqual(gap['publication_end_to_post_enqueue_begin_us'],35)
+        self.assertEqual(tail['host_post_context']['publication_to_previous_host_exit_us'],1095)
+        self.assertEqual(tail['crossing']['offsets_us']['fifo_dequeue'],1020)
+        self.assertEqual((tail['take_to_preproject_us'],tail['projection_wall_us'],tail['projection_to_decision_us']),(4,16,1260))
+        self.assertFalse(tail['host_post_context']['post_submission_attributable_to_this_rx'])
+        self.assertFalse(any(r[k] for k in ('causation_proven','rf_proven','full_acceptance','physical_bound_verified')))
+
+    def test_same_post_and_ambiguous_boundaries(self):
+        raw=self.fixture()
+        for begin,bucket in ((10100051,'same_post'),(10100050,'unknown'),(10100047,'unknown'),
+                             (10099890,'unknown'),(10099885,'unknown'),(10099800,'unknown')):
+            data=raw.replace(b'enqueue_before_us=10099950 enqueue_after_us=10099955',
+                f'enqueue_before_us={begin} enqueue_after_us={begin+5}'.encode())
+            r=self.observe(data)
+            self.assertTrue(r['observation_pass'],r)
+            self.assertEqual(r['rows'][0]['bucket'],bucket,begin)
+            self.assertEqual(r['full_failure_coverage'],bucket!='unknown')
+        data=raw.replace(b'enqueue_before_us=10109000 enqueue_after_us=10109005',
+            b'enqueue_before_us=10100089 enqueue_after_us=10100094')
+        self.assertEqual(self.observe(data)['rows'][1]['bucket'],'unknown')
+
+    def test_missing_previous_entry_is_not_inferred_from_exit_or_nearby_post(self):
+        raw=self.fixture()
+        for tag in (b'R1_SOURCE_POST ',b'R1_RELAY_JOB '):
+            old,unknown=[x for x in raw.splitlines() if tag in x][1:]
+            raw=raw.replace(old,unknown.replace(b'slot=2 post=102',b'slot=1 post=101'))
+        r=self.observe(raw)
+        self.assertTrue(r['observation_pass'],r)
+        self.assertEqual(r['rows'][1]['reason'],'previous_entry_unobserved')
+        self.assertEqual(r['counts']['unknown'],1)
+        self.assertFalse(r['full_failure_coverage'])
+
+    def test_slot_after_other_failure_uses_its_own_previous_post(self):
+        raw=self.fixture()
+        raw=b''.join(row for row in raw.splitlines(keepends=True) if b' R1_RX_CHAIN version=1 slot=0 ' not in row)
+        raw=raw.replace(b'admission_late=2 dispatch_late=0 incomplete=1',b'admission_late=1 dispatch_late=0 incomplete=2')
+        raw=raw.replace(b'incomplete=1 rejected_late=2',b'incomplete=2 rejected_late=1')
+        raw=raw.replace(b'ordinal=0 kind=1',b'ordinal=0 kind=3').replace(b'observed_us=10100100 length=320',b'observed_us=10100100 length=0')
+        raw=raw.replace(b'admission_late=2 captured=2',b'admission_late=1 captured=1')
+        r=self.observe(raw,late=(0,1))
+        self.assertTrue(r['observation_pass'],r)
+        self.assertEqual([(v['record']['slot'],v['source_post']['slot'],v['bucket']) for v in r['rows']],
+            [(1,1,'previous_tail_overlap')])
+
+    def test_foreign_publication_and_corrupt_post_evidence(self):
+        raw=self.fixture()
+        r=self.observe(raw.replace(b'enqueue_before_us=10099950',b'enqueue_before_us=8000000'))
+        self.assertFalse(r['observation_pass'])
+        self.assertEqual(r['counts']['conflict'],1)
+        self.assertFalse(r['full_failure_coverage'])
+        foreign=b''.join(row.replace(b'generation=19 ',b'generation=18 ') if
+            b' R1_SOURCE_POST ' in row or b' R1_RELAY_JOB ' in row else row for row in raw.splitlines(keepends=True))
+        r=self.observe(foreign)
+        self.assertEqual(r['counts']['conflict'],2)
+        self.assertFalse(r['observation_pass'])
+        for bad in (raw+b'[AUDIOPCM] BOOT other\n',raw.replace(b'epoch=3 role=0',b'epoch=3 role=1'),
+                    raw.replace(b'previous_post=100 ',b'previous_post=99 '),
+                    raw.replace(b'R1_SOURCE_POST version=1 slot=1',b'R1_SOURCE_POST version=1 slot=0'),
+                    raw.replace(b'native_rx_epoch=2',b'native_rx_epoch=1'),
+                    raw.replace(b'CYCLE_TIME version=2 index=0',b'CYCLE_TIME version=2 index=1')):
+            r=self.observe(bad)
+            self.assertFalse(r['observation_pass'])
+            self.assertFalse(r['rows'])
+        self.assertFalse(self.observe(raw,pcm_rx_admission_trace_version=0)['observation_pass'])
+
+    def test_omitted_admissions_are_never_bucketed(self):
+        raw=self.fixture()
+        raw+=b''.join(row.replace(b'slot=2 ',b'slot=3 ').replace(b'ordinal=2 ',b'ordinal=3 ').replace(
+            b'group=102 ',b'group=103 ') for row in raw.splitlines(keepends=True) if b' R1_' in row and b'slot=2 ' in row)
+        raw=raw.replace(b'seen=3 admission_late=2 dispatch_late=0 incomplete=1 samples=3 omitted=0',
+            b'seen=5 admission_late=3 dispatch_late=0 incomplete=2 samples=4 omitted=1')
+        raw=raw.replace(b'epoch_seen=3 ',b'epoch_seen=5 ').replace(b'incomplete=1 rejected_late=2',b'incomplete=2 rejected_late=3')
+        raw=raw.replace(b'admission_late=2 captured=2 omitted=0',b'admission_late=3 captured=2 omitted=1')
+        r=self.observe(raw,late=(0,3))
+        self.assertTrue(r['observation_pass'],r)
+        self.assertEqual((r['admission_late'],r['captured'],r['omitted'],sum(r['counts'].values())),(3,2,1,2))
+        self.assertFalse(r['full_failure_coverage'])
+        self.assertEqual([(c['generation'],c['admission_late'],c['captured'],c['omitted'])
+            for c in r['cycles']],[(18,0,0,0),(19,3,2,1)])
+        for late in ((0,2),(2,1)):
+            self.assertFalse(self.observe(raw,late=late)['observation_pass'])
+
+
 class ServiceTiming(unittest.TestCase):
     @staticmethod
     def admission_v2():

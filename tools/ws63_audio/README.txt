@@ -10444,3 +10444,12 @@ T 参考时报错。不连接设备，不为未观察到的包分配 TXPD 或判
   仅回放，无设备操作，使用仓库根目录和 Python 3。
     PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_business_review_evidence
   对应 C 验证为 CTest host_owned_radio_review_vendor，运行不需要板卡。
+
+周期接收等待的可选离线拆分
+  Python 3 的 service_timing_evidence.periodic_body_rx_wait_observation
+  输入同一启动段 UART、构建信息、父连接、流代次、原生代次和角色。
+  输出逐样本时间区间与 Host 前次退出、当次进入的关系。边界相交、
+  跨代或缺证时保留不确定性，不能认定该帧触发了对应任务。
+  在仓库根运行 python3 -B -m unittest discover -s tools/ws63_audio -p test_service_timing_evidence.py
+  两轮 301/305 证据重放命令见 docs/ws63_audio/native-tx-copy.md。
+  仅解析和单测，不写板、不复位、不修改旧报告或交付判据。
