@@ -5338,3 +5338,19 @@ python3 -B -m unittest discover -s tools/ws63_audio/hi3372_peer -p 'test_*.py'
 
 在新输出目录复现构建时，沿用 host.sh 的 Clang/CMake 参数和 build.sh 的
 完整选项，替换两个归档目录名，保留原始结果。SDK 构建不操作设备。
+
+**额外扇区原像。** 候选提交 `d73e9ebb7`。在 LIVE_MAP 故障资源归还、端点
+停放及占用检查之后，仅对 309 的 [0x3c3000,0x3c4000) 做 AP1 两次读回。
+主核读前后均运行。未烧录、复位或发起新通信。
+`sector/result.json` 记录两份都为
+`6f4e03d6cf45882432d8a0611b8561dcb88ce8ba85d92c95b6ad18e22d994a23`，
+与 12 月 5 日 r1/r2 及 11 月 25 日的 309 实装读回对应位置一致。
+11 月 21 日的两份原厂备份整段 c44fbb03… 一致，其中该扇区 f47a8ec3…
+与现场不同。恢复当前实装必须使用现场版本。前缀与新增扇区分时读取拼合的
+c904d2f7… 仅用于后续复核。部署前仍须一次性读出并比较完整扩展范围，
+不得把拼合摘要当作完整新读回或覆盖当前原像。
+
+`hi3372-map-ingress-309-20261213/` 的 30 个核查输入及输出按 SHA256SUMS 封存，
+清单摘要 1e027c8850680ad5ca1621b95df318e7becb6d1fe05d3ac112ab3c1bf5004df2。
+排除可重建的 host 中间目录，签名、包和 ELF 等另由 candidate.sha256 指向。
+`python3 -B "$k/verify-sector.py" | cmp - "$k/sector-audit.json"` 只做离线核查。
