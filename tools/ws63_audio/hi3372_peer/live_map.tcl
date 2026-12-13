@@ -63,7 +63,23 @@ proc live_rx_bracket {member} {
     return " rx_bracket=$data"
 }
 
-proc live_sample {via pc {member_rx 0} {tx_pd 0} {bracket 0}} {
+# 79ff4ed4 bmic only. The member cursor at +232 is advanced *before*
+# the halfword at +234+2*i is stored. Capture a fixed prefix twice
+# bracketed by cursor and statistics. Never read the transient 16th
+# halfword or chase a running RXPD. The final six words are the separate
+# controller-wide OR accumulator (3cf46/3d3d4), not per-frame statuses.
+proc live_error_history {member} {
+    set data ""
+    foreach {offset size} {92 4 148 4 156 8 232 32 232 4 156 8 148 4 92 4} {
+        append data [live_field AP0 [expr {$member+$offset}] $size]
+    }
+    append data [live_field AP0 0x102fc 24]
+    append data [live_field AP0 [expr {$member+92}] 4]
+    return " rx_history=$data"
+}
+
+proc live_sample {via pc {member_rx 0} {tx_pd 0} {bracket 0} {history 0}} {
+    if {$history && !$bracket} {error "error history requires bracketed AP0 RX"}
     if {$bracket && !$tx_pd} {error "RX bracket requires TX timing"}
     if {$tx_pd && !$member_rx} {error "TX timing requires member RX"}
     if {$member_rx && $via ne "AP0"} {error "member RX requires AP0"}
@@ -87,6 +103,7 @@ proc live_sample {via pc {member_rx 0} {tx_pd 0} {bracket 0}} {
         set extra " ref=$ref counts=$counters length=$length route=$route h=$h ref_end=$after event_end=$last$extra"
     }
     if {$bracket} {append extra [live_rx_bracket $member]}
+    if {$history} {append extra [live_error_history $member]}
     foreach {key sed} {parent 0x5981385c child 0x59813940} {
         set words [live_field $via [expr {$sed+28}] 6]
         append words [live_field $via [expr {$sed+118}] 4]
@@ -123,7 +140,8 @@ proc live_borrow {} {
     return $sample
 }
 
-proc live_map_probe {retired {ap0_only 0} {member_rx 0} {tx_pd 0} {bracket 0}} {
+proc live_map_probe {retired {ap0_only 0} {member_rx 0} {tx_pd 0} {bracket 0} {history 0}} {
+    if {$history && (!$bracket || !$ap0_only)} {error "history requires AP0 RX brackets"}
     if {$bracket && !$tx_pd} {error "RX bracket requires AP0 TX timing"}
     if {$tx_pd && !$member_rx} {error "TX timing requires member RX"}
     if {$member_rx && !$ap0_only} {error "member RX cannot halt"}
@@ -146,9 +164,9 @@ proc live_map_probe {retired {ap0_only 0} {member_rx 0} {tx_pd 0} {bracket 0}} {
         echo "LIVE_MAP_ROUTE code0=$w0 code1=$w1"
         if {$w0 == 0x0c451503 && $w1 == 0xd80395be} {
             set mapped 1
-            set first [live_sample AP0 none $member_rx $tx_pd $bracket]
+            set first [live_sample AP0 none $member_rx $tx_pd $bracket $history]
             if {$ap0_only && [file exists $retired]} {error "parent retired during snapshot"}
-            set second [live_sample AP0 none $member_rx $tx_pd $bracket]
+            set second [live_sample AP0 none $member_rx $tx_pd $bracket $history]
             if {$ap0_only} {
                 # Keep both reads, including moving counters. The decoder checks
                 # owners and maps separately from whole-event stability.
@@ -168,7 +186,7 @@ proc live_map_probe {retired {ap0_only 0} {member_rx 0} {tx_pd 0} {bracket 0}} {
     return $sample
 }
 
-proc live_map_window {out ap0_only member_rx {tx_pd 0} {bracket 0}} {
+proc live_map_window {out ap0_only member_rx {tx_pd 0} {bracket 0} {history 0}} {
     set marker [file join $out live-map-go]
     set retired [file join [file dirname $out] observe label-status-parent-retired.json]
     set until [expr {[clock milliseconds]+14500}]
@@ -181,7 +199,7 @@ proc live_map_window {out ap0_only member_rx {tx_pd 0} {bracket 0}} {
     set start [clock milliseconds]
     set failed [catch {
         adapter speed 4000
-        live_map_probe $retired $ap0_only $member_rx $tx_pd $bracket
+        live_map_probe $retired $ap0_only $member_rx $tx_pd $bracket $history
     } sample]
     adapter speed 100
     set m [hi3372_mcpu_status]

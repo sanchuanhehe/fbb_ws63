@@ -1,12 +1,14 @@
 """Checks for the offline paired control-word observations. No board access."""
 import copy
 import json
+import struct
 import unittest
+import live_map
 from media_evidence import review as media_review
 
 from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_MANIFESTS, FOLLOWER_ELF, LEAD_MANIFEST,
                                   SDK, START_MANIFESTS, UART, WINDOWS, checked_read, failure_order, getter_bit,
-                                  base_order, dispatch_receipt, lead_report, read_code_windows, rejection_endpoint, rejection_paths,
+                                  base_order, dispatch_receipt, history_program, lead_report, read_code_windows, rejection_endpoint, rejection_paths,
                                   rejection_review, review, schedule_position, timing_controls, unpack_control)
 
 
@@ -241,6 +243,23 @@ class ControlWords(unittest.TestCase):
                 checked_read(bad, owner, member, timing, bracket)
         with self.assertRaises(ValueError):
             checked_read(words, owner, member, timing)
+        values=[10,member['reference'],4<<16,1,0x00500004,0x00080010]+[0]*6
+        values+=[0x00500004,4<<16,1,member['reference'],10]+[0]*6+[11]
+        words[37:37]=values
+        history=live_map.error_history(struct.pack('<24I', *values),member,bracket)
+        self.assertEqual(checked_read(words,owner,member,timing,bracket,history)['history']['branch_masks'],[16,16,8])
+        for i in range(37,61):
+            bad=words.copy()
+            bad[i]^=1
+            with self.subTest(i=i),self.assertRaises(ValueError):
+                checked_read(bad,owner,member,timing,bracket,history)
+
+    @unittest.skipUnless(SDK.is_dir(),'local bmic SDK required')
+    def test_signed_history_call_and_masks(self):
+        v=history_program()
+        self.assertEqual(v['history_mask']^v['branch_mask'],64)
+        self.assertEqual(v['member_read'],[232,264])
+        self.assertLess(v['count_before_halfword'][0],v['count_before_halfword'][1])
 
     @unittest.skipUnless(SDK.is_dir() and (ARTIFACTS/CAPTURE/'session.log').exists() and
                          all((ARTIFACTS/n/'SHA256SUMS').exists() for n in START_MANIFESTS),

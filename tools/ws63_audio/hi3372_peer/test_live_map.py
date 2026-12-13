@@ -1,5 +1,6 @@
 """No devices or trial files. Synthetic capture, controller and timeline records."""
 from pathlib import Path
+import struct
 import subprocess
 import unittest
 
@@ -47,7 +48,7 @@ def control():
 
 class LiveMap(unittest.TestCase):
     @staticmethod
-    def pd_trace(bracket=False):
+    def pd_trace(bracket=False, history=False):
         # Real mode-4 Tcl with the existing in-memory AP0 fixture. Upper/lower
         # lane canaries catch accidental 32-bit or misaligned field decoding.
         fixture = """
@@ -92,11 +93,64 @@ class LiveMap(unittest.TestCase):
                 verify {[catch {live_map_probe $retired 1 1 0 1}]}
                 check_restored $n
             """
+        if history:
+            fixture = (fixture.replace('$retired 1 1 1 1]', '$retired 1 1 1 1 1]')
+                       .replace('== 114', '== 162').replace('18 74', '18 98').replace('31 87','31 111')
+                       .replace('0x1a930 0xaaaa0011', '''
+                           0x1a968 0x0050ff04 0x1a96c 0x00100008 0x1a970 0xffffffff
+                           0x1a974 0xffffffff 0x1a978 0xffffffff 0x1a97c 0xffffffff
+                           0x1a980 0xffffffff 0x1a984 0xffffffff
+                           0x102fc 0x80900000 0x10300 0 0x10304 0 0x10308 0 0x1030c 0 0x10310 0
+                           0x1a930 0xaaaa0011'''))
+            fixture += """
+                foreach base {39 119} {
+                    foreach a {0x1a8dc 0x1a914 0x1a91c 0x1a920 0x1a968 0x1a96c 0x1a970 0x1a974
+                               0x1a978 0x1a97c 0x1a980 0x1a984 0x1a968 0x1a91c 0x1a920 0x1a914
+                               0x1a8dc 0x102fc 0x10300 0x10304 0x10308 0x1030c 0x10310 0x1a8dc} {
+                        verify {[lindex $addresses $base] == 0xa6000000+$a}
+                        incr base
+                    }
+                }
+                verify {[catch {live_map_probe $retired 1 1 1 0 1}]}
+                verify {[catch {live_map_probe $retired 0 1 1 1 1}]}
+                check_restored $n
+            """
         proc = subprocess.run(['tclsh'], cwd=Path(__file__).parent,
                               input=fixture.encode(), capture_output=True, check=True)
         if proc.stderr:
             raise AssertionError(proc.stderr)
         return proc.stdout.split(b'LIVE_MAP_FIXTURE_OK\n')[-1]
+
+    def test_member_error_prefix_is_not_shared_status_or_a_length(self):
+        raw=self.pd_trace(bracket=True,history=True)
+        def parse(data):
+            return lm.ap0_fields(data,member_rx=True,tx_pd=True,bracket=True,history=True)
+        ap=parse(raw)
+        for row in ap['error_history']:
+            self.assertEqual(row['accumulated_or'],[0x80900000,0,0,0,0,0])
+            self.assertEqual(row['committed_prefix'],[0x50,8,16])
+            self.assertEqual(row['branch_masks'],[16,8,16])
+            self.assertNotIn('length',row)
+        for invalid in (raw.replace(b' rx_history=',b' ',1),self.pd_trace(bracket=True)):
+            with self.assertRaises(ValueError):
+                parse(invalid)
+        with self.assertRaises(ValueError):
+            lm.ap0_fields(raw,member_rx=True,tx_pd=True,bracket=True)
+
+    def test_history_cursors_before_publish_and_reset(self):
+        words=[8,7,4<<16,3,0x00100003,0xffff0050]+[0xffffffff]*6+[0x00100004,5<<16,3,7,9]+[0]*6+[9]
+        def parse(**changes):
+            w=words.copy()
+            for key,value in changes.items():
+                w[int(key[1:])]=value
+            return lm.error_history(struct.pack('<24I', *w),dict(reference=7,reference_end=7,other=4),
+                                    dict(events=[7,7,8],clean=3))
+        self.assertEqual(parse()['committed_prefix'],[16,80])
+        for bad in (dict(w15=8),dict(w14=4),dict(w4=0),dict(w12=0x00100001),dict(w12=0x100010),
+                    dict(w13=21<<16),dict(w4=0x00100001),dict(w12=0x00500004)):
+            self.assertEqual(parse(**bad)['committed_prefix'],[])
+        for bad in (dict(w4=17),dict(w23=8),dict(w0=7),dict(w5=1),dict(w5=0x40),dict(w5=0x8010)):
+            with self.assertRaises(ValueError):parse(**bad)
 
     def test_short_brackets(self):
         raw = self.pd_trace(bracket=True)

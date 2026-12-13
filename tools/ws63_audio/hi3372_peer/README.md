@@ -2052,3 +2052,23 @@ python3 -B "$p/media_evidence.py" "$a/hi3372-tx-dispatch-window-20261213" \
 `same_psns_through_a4` 仅比较本机位图，`late` 仅对 DOWN 后被原厂退还的数量
 复核。两者不修改活动期账本、路径退休或正式交付结果。旧 HANDOFF 的
 `--explain-source-tail` 仍只接受原映像。
+
+#### 方格成员接收错误历史
+
+从仓库根目录使用 Python 3、Tcl 8.6 和原 SDK。下列检查只读已有文件，
+不连接设备。首条核验 bmic 的映射段、调用目标、两种掩码及 ROM 清零入口。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+python3 -B -c 'import iob_control_evidence as v, json; print(json.dumps(v.history_program(),indent=2))'
+python3 -B -m unittest test_live_map test_iob_control_evidence
+```
+
+live_map.tcl 的 history 参数默认关闭。启用时只能在现有 AP0 双读、成员、
+TX 定时和短括号全部开启的观测中使用。每次附加 24 个对齐字，覆盖成员
+[232,264)、前后统计及事件、共享状态 OR 的六字和末事件。无 RXPD 指针
+跟随，不读数据缓冲。live_map.ap0_fields(..., history=True) 返回两个独立
+样本。iob_control_evidence.read_pair 对每组 80 个原始回显复核。结果中的
+committed_prefix 排除游标末项，branch_masks 另去掉 bit6。两次前缀可能重叠，
+不可相加。清空、计数回退、跨统计周期或没有可证明前缀时单列缺证。
+accumulated_or 仅为控制器共享累积字，不作成员、事件、非空长度或 MIC 判据。

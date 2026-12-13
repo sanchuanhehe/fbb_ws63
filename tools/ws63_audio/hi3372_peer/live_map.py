@@ -174,14 +174,56 @@ def rx_brackets(payload, start):
                 schedule124=schedule, last_clean136=last_clean, last_length=length)
 
 
-def ap0_fields(trace, *, member_rx=False, tx_pd=False, bracket=False):
+def error_history(raw, member, bracket):
+    """Decode one fixed 24-word observation. Never use a slot beyond the cursor.
+
+    +232 advances before +234 is written. Discard the newest entry even if
+    the cursor seems stable. Clean traffic and batches of 16 can reset the
+    cursor. Bit-zero failures take a separate path and do not append here.
+    """
+    require(len(raw)==96, 'wrong error-history extent')
+    w=struct.unpack('<24I',raw)
+    events=[w[0],w[16],w[23]]
+    require(bracket['events'][-1]<=events[0]<=events[1]<=events[2],
+            'reordered G history or changed generation')
+    n=w[4]&255
+    end=w[12]&255
+    other=[w[2]>>16,w[13]>>16]
+    clean=[w[3]&65535,w[14]&65535]
+    out=dict(sha256=hashlib.sha256(raw).hexdigest(),events=events,reference=[w[1],w[15]],
+             cursor=[n,end],other=other,clean=clean,committed_prefix=[],branch_masks=[],
+             accumulated_or=list(w[17:23]),or_single_counter=events[1]==events[2],
+             outcome='unproven',scope='G local masked prefix only. Last entry excluded. Six shared OR '
+             'words are separate, never individual descriptors, lengths, MIC results or packet identities.')
+    require(n<=16 and end<=16,'invalid signed Controller error cursor')
+    if not (0<w[1]==w[15]==member['reference']==member['reference_end']<1<<30):
+        return dict(out,reason='changed statistics reference')
+    if clean[0]!=clean[1] or clean[0]<bracket['clean'] or not member['other']<=other[0]<=other[1]:
+        return dict(out,reason='clean arrival or counter discontinuity')
+    if not (1<n<=end<16 and other[0]>=n-1 and other[1]-other[0]<15 and
+            abs((end-n)-(other[1]-other[0]))<=1 and w[4]>>16==w[12]>>16):
+        return dict(out,reason='no stable completed prefix or cursor reset')
+    # The error-list mask retains bit 6, the branch predicate ignores it.
+    prefix=list(struct.unpack_from('<15H',raw,18)[:n-1])
+    require(all((x & ~0x3b7f)==0 and not x&1 and x&0x3b3f for x in prefix),
+            'not a committed non-bit0 error mask')
+    return dict(out,outcome='masked_prefix',committed_prefix=prefix,branch_masks=[x&0x3b3f for x in prefix])
+
+
+def ap0_fields(trace, *, member_rx=False, tx_pd=False, bracket=False, history=False):
     """Keep both reads. Map stability cannot substitute for counter stability."""
     rows = _records(trace)
     require(not tx_pd or member_rx, 'TX timing requires member RX')
     require(not bracket or tx_pd, 'RX bracket requires TX timing')
-    suffixes, pd, compact = [], [], []
+    require(not history or bracket, 'error history requires bracketed AP0 RX')
+    suffixes, pd, compact, histories = [], [], [], []
     if member_rx:
         for i in (2, 3):
+            if history:
+                match = re.search(r' rx_history=([0-9a-f]{192})$', rows[i]) if i < len(rows) else None
+                require(match, 'missing G error history')
+                histories.append(bytes.fromhex(match[1]))
+                rows[i] = rows[i][:match.start()]
             if bracket:
                 match = re.search(r' rx_bracket=([0-9a-f]{52})$', rows[i]) if i < len(rows) else None
                 require(match, 'missing G short RX brackets')
@@ -217,6 +259,11 @@ def ap0_fields(trace, *, member_rx=False, tx_pd=False, bracket=False):
                 require(short[0]['events'][-1] <= b['event'], 'overlapping G reads or changed epoch')
                 result['rx_brackets'] = short
                 result['whole_read_equal'] &= short[0] == short[1] and a['event'] == short[1]['events'][-1]
+                if history:
+                    hist=[error_history(raw,m,t) for raw,m,t in zip(histories,blocks,short)]
+                    require(hist[0]['events'][-1]<=b['event'],'overlapping G history samples')
+                    result['error_history']=hist
+                    result['whole_read_equal'] &= hist[0]==hist[1] and a['event']==hist[1]['events'][-1]
     return result
 
 

@@ -116,9 +116,10 @@ def unpack_control(words, owner, member, timing):
                 sync=sync, crc_low16=crc)
 
 
-def checked_read(words, owner, member, timing, bracket=None):
+def checked_read(words, owner, member, timing, bracket=None, history=None):
     """Check the independent, aligned read echoes against the packed Tcl output."""
-    require(len(words) == (56 if bracket is not None else 48), 'wrong AP0 record size')
+    require(history is None or bracket is not None, 'history without bracket')
+    require(len(words) == (80 if history is not None else 56 if bracket is not None else 48), 'wrong AP0 record size')
     w = words[:29] + words[-19:]
     result = unpack_control(w, owner, member, timing)
     require(struct.pack('<3I', *w[10:13])[:10] == struct.pack('<5H', *(
@@ -141,6 +142,10 @@ def checked_read(words, owner, member, timing, bracket=None):
                              *a[3:6], a[6] & 65535, a[7])
         require(bracket == live_map.rx_brackets(packed.hex(), w[28]), 'raw RX bracket differs')
         result['short'] = bracket
+    if history is not None:
+        raw = struct.pack('<24I',*words[37:61])
+        require(live_map.error_history(raw,member,bracket)==history,'raw RX error history differs')
+        result['history']=history
     return result
 
 
@@ -149,7 +154,9 @@ def read_pair(trace, ap, *, bracket=False):
     route = 'LIVE_MAP_ROUTE code0=0x0c451503 code1=0xd80395be'
     require(lines.count(route) == 1, 'AP0 route not unique')
     start = lines.index(route) + 1
-    width = 56 if bracket else 48
+    history=ap.get('error_history')
+    require(history is None or (bracket and len(history)==2),'unpaired RX histories')
+    width = 80 if history is not None else 56 if bracket else 48
     stop = start + width*8
     require(('rx_brackets' in ap) == bracket and
             live_map.ap0_words(lines, start-9, 2) == [0x0c451503, 0xd80395be] and
@@ -160,7 +167,8 @@ def read_pair(trace, ap, *, bracket=False):
         pos = start + i*width*4
         row = checked_read(live_map.ap0_words(lines, pos, width), ap['reads'][i],
                            ap['member_rx']['reads'][i], ap['tx_pd']['reads'][i],
-                           ap['rx_brackets'][i] if bracket else None)
+                           ap['rx_brackets'][i] if bracket else None,
+                           history[i] if history is not None else None)
         row['raw_word_lines'] = [pos+25*4+3, pos+26*4+3]
         reads.append(row)
     return reads
@@ -331,6 +339,38 @@ def base_order(ap):
         out.append(dict(event_before=lo, event_after=hi, tx=r['tx'], rx=r['rx'],
                         inside_nominal_range=inside, engine_match=None))
     return out
+
+
+def history_program(sdk=SDK):
+    """Pin the signed writer, separate per-member cursor and shared OR buffer."""
+    sub,variant,pin,sym_pin=PROFILES['bmic']
+    raw=(sdk/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin').read_bytes()
+    symbols=(sdk/sub/ROM_SYMBOLS).read_bytes()
+    require((sha(raw),sha(symbols))==(pin,sym_pin) and b'memset_s=0x00087142' in symbols,
+            'wrong bmic error history image or ROM symbols')
+    im=MappedImage(raw)
+    spans=[]
+    for start,end,digest in (
+        (0x3cd80,0x3ce46,'e98c5db27ccf39e518ffb89ea18d1d9771efe458543a695ebe9f16e507e53840'),
+        (0x3cf02,0x3cf58,'80dcf06efe3cf73a3f185f37e405e8657c2ad208bd19914f02b719638df94268'),
+        (0x3d0a2,0x3d230,'ae16d57510bc6ed2fecaec903127a8df05491d1c216486f8d69e6a750869a4cf'),
+        (0x3d3d4,0x3d410,'7472d2b66f9f91c43b43a2262fd7b746480bcad28454af4bcb803a9dd5fe49f4'),
+        (0x3d476,0x3d488,'d7faac3afed48144c93f6cd81abd0f8704014ec9e92b3478c73bdb206b3af6a6')):
+        require(sha(im.read(start,end-start))==digest,'unexpected bmic status path')
+        spans.append(dict(start=start,end=end,file_offset=im.file_offset(start,end-start),sha256=digest))
+    for pc,target in ((0x3d2ba,0x3d0a2),(0x3d0cc,0x3cf02),(0x3d1b4,0x3cd80),
+                      (0x3d480,0x3d3d4),(0x3d5de,0x3d3d4)):
+        require(compressed_jump(pc,im.read(pc,2),True)==target,'wrong status call target')
+    require(jump_target(0x3d40a,int.from_bytes(im.read(0x3d40a,4),'little'),0)==0x87142,
+            'different shared status clear')
+    def imm(pc):
+        return int.from_bytes(im.read(pc,4),'little',signed=True)>>20
+    masks=[(4<<12)+imm(pc) for pc in (0x3d158,0x3cd9c)]
+    require(masks==[0x3b3f,0x3b7f],'wrong error predicate or retained mask')
+    return dict(image=pin,symbols=sym_pin,spans=spans,branch_mask=masks[0],history_mask=masks[1],
+                bit0_bypass=0x3d0d2,count_before_halfword=[0x3cdac,0x3cdb0],
+                reset_on_batch_or_clean=[0x3ce40,0x3d1e4],member_read=[232,264],
+                shared_or=[0x102fc,0x10314],scope='Static only. No RX length, event association or integrity verdict.')
 
 
 def base_program(sdk):
