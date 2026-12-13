@@ -15,9 +15,9 @@ from audit_iob_install import (MappedImage, PROFILES, ROM_SYMBOLS, SDK, jump_tar
                                read_code_windows, sha, text_elf)
 import live_map
 from map_replay import UART, require, window
-from media_evidence import tx_pd_startup
+from media_evidence import tx_pd_startup, review as media_review
 from observe_3372 import ARTIFACTS
-from secure_pcm_evidence import _row
+from secure_pcm_evidence import _row, child_failure_observation, fault_source_observation
 
 
 CAPTURE = 'hi3372-ctrl-words-20261213'
@@ -28,11 +28,13 @@ MANIFESTS = {
 AP0_SCRIPT = '03c1c48b65a2055218aa878820369496993dd87349b6f55781f71b7d8512cf32'
 START_MANIFESTS = {**MANIFESTS,
     live_map.B2_MAP_TRIAL: '482895c99a31b82532a652130a2646a4a0d1c209c99130eb5e100656945afe1b'}
+LEAD_MANIFEST = {live_map.RX_LEAD_TRIAL: 'a7dac0367f08eaa789a14088c7c16d2717cec5d95a37aa02f2bff1d3bbb35969'}
 B2_SCRIPT = '2d5a503e19dd96ed9af84fba40ccf968c5e641d49edf6de4c8a9c51b5f26f7cc'
 OBSERVERS = {
     live_map.TX_PD_TRIAL: 'aab949a8f5182706f7c00c3ad81da17dee8d6e83da6707d5e93c8ad78da7cefa',
     live_map.TX_WIRE_TRIAL: '8fe709edf207c9050161f187b74a622cd8c2aeac96199c38f4c7fa9d69a11994',
     live_map.B2_MAP_TRIAL: 'c678012b0dd000eeee3a9b9068756488115458faa9abbfff14562e605aacafdf',
+    live_map.RX_LEAD_TRIAL: '35fa5b26d0f69d8eef2ed11a821e803ea8903054c29ea3c63bb1e0533e5b2291',
 }
 WINDOWS = {
     0x9709e: ('encrypt_set_ccmctr_initial_vector', 4, '72326e254699f30f5312afe6c340b0206db6389e2c9a5242683518532eaea012'),
@@ -163,7 +165,7 @@ def schedule_position(anchor, stamp, ticks, limit):
     return dict(event=event, phase_ticks=phase)
 
 
-def start_edges(raw, t, ap):
+def start_edges(raw, t, ap, *, lead=False):
     """Compare nominal group coordinates, not the two local clocks or RF identities."""
     tx = tx_pd_startup(raw)
     track, identity = t['event_track'], t['identity']
@@ -179,8 +181,11 @@ def start_edges(raw, t, ap):
     require(clean and errors, 'missing clean or nonempty transition')
     first, load = errors[0], tx['samples'][0]['event']
     heads = {x['event']: x for x in t['event_samples'] if 'RXPD_HEAD' in x['sources']}
-    require(set(heads) == set(range(16)) and first in heads and load in heads and
-            heads[first]['raw11'] == bins[first]['raw11'],
+    # The first nonempty error may be outside the head. Require the separate
+    # first-error raw sample rather than reconstructing its bits from the bin.
+    samples = {x['event']: x for x in t['event_samples'] if 'RXPD_ERROR' in x['sources']} if lead else heads
+    require(set(heads) == set(range(16)) and first in samples and load in heads and
+            samples[first]['raw11'] == bins[first]['raw11'],
             'missing first-descriptor evidence')
     first_bit6 = next((i for i in range(16) if heads[i]['status'] & 64), None)
     def position(tick):
@@ -202,7 +207,7 @@ def start_edges(raw, t, ap):
     require(len(rows) == 2, 'missing running sample')
     same = all(r['schedule_inside'] and r['last_clean'] == rows[0]['last_clean'] and
                r.get('short_last_clean', r['last_clean']) == r['last_clean'] for r in rows)
-    return dict(anchor=t['anchor'], ticks=t['group_ticks'], g_rows=rows,
+    result = dict(anchor=t['anchor'], ticks=t['group_ticks'], g_rows=rows,
                 g_last_clean_if_continuous=rows[0]['last_clean'] if same else None,
                 t_clean_zero=clean, t_first_nonzero_error=first, t_first_programmed=load,
                 t_first_bit6_in_head=first_bit6, t_first_error_to_load_events=load-first,
@@ -210,17 +215,110 @@ def start_edges(raw, t, ap):
                 t_head_length=[heads[i]['raw11'] for i in range(16)],
                 same_last_clean_ordinal_if_continuous=same and rows[0]['last_clean']['event'] == clean[-1],
                 rf_match=None)
+    if lead:
+        for row, m, pd in zip(rows, ap['member_rx']['reads'], ap['tx_pd']['reads'], strict=True):
+            row.update(bit0=m['bit0'], bit5=m['bit5'], other=m['other'], last_length=m['last_length'],
+                       done_unmarked=pd['done_unmarked'], retired_other=pd['retired_other'])
+        base = {s['event']:s for s in t['rx_stamps']['base_reads']['rows']}
+        result.update(first_raw=samples[first]['status'], first_length=samples[first]['raw11'],
+                      first_base_read=base.get(first), last_clean_zero=clean[-1],
+                      first_load_status=heads[load]['status'], first_load_length=heads[load]['raw11'],
+                      t_load_events=[s['event'] for s in tx['samples']], all_heads_selected=tx['selected'],
+                      t_descriptors=len(bins), t_clean_zero_count=len(clean),
+                      t_nonzero_rejected=len(errors), t_empty_error=len(bins)-len(clean)-len(errors))
+    return result
 
 
-def replay(trial, *, edges=False):
+def failure_order(raw, child):
+    """Compare bounded TCXO reads within one T boot, not UART print order."""
+    guard = child_failure_observation(raw)
+    source = fault_source_observation(raw, 10000)
+    first = _row(raw, 'FIRST_FAILURE', 'version parent session generation result observed_us irq', 'PCM')
+    require(guard['observation_pass'] and source['observation_pass'] and source['source_exercised']
+            and first and first['version'] == 1 and first['irq'] == 0, 'missing local rejection evidence')
+    g, s = guard['record'], source['record']
+    require((g['generation'],g['epoch']) == (child['parent'],child['child']) and
+            first['parent'] == child['parent'] and first['result'] == s['fault'] and
+            all(first[k] == s[k] for k in ('parent','session','generation')) and
+            first.get('scope') == 'first-owner-task-endpoint-error-source-bound' and
+            s['first_us'] <= first['observed_us'] <= s['captured_us'] and g['failures'] > 0,
+            'crossed or ambiguous T fault boundaries')
+    return dict(endpoint_fault=first['result'], endpoint_us=first['observed_us'],
+                stop_us=s['stop_observed_us'], live_result=g['first'], reason=g['reason'],
+                first_live_us=g['first_us'], live_minus_endpoint_us=g['first_us']-first['observed_us'],
+                live_minus_stop_us=g['first_us']-s['stop_observed_us'],
+                scope='T TCXO only. First observed local rejection, not onset of loss or MIC result.')
+
+
+def lead_report(media, group, child, edges):
+    """Compare independent receipt domains, never assign an RF or SDK ACK."""
+    fg, gate, ws = media['fangge'], media['rx_lead'], media['ws63']
+    checks = media['fangge_checks']
+    require(all(checks[k] for k in ('open_member','dual_path','same_member','start_reply','reverse_start',
+                                    'source_order','media_clock','first_tx_handoff','exit_samples')) and
+            gate.get('complete') and gate['observed'] <= fg['first_generated'] <= media['first_tx_icb']['observed_us']
+            and (fg['generation'],fg['conn'],fg['member']) ==
+                (group['g_generation'],group['g_connection'],group['g_handle']) and
+            (media['local_ap']['set'],media['local_ap']['slot']) == (group['external_set'],group['label']),
+            'unbound G lead or START')
+    transfer, completed = media['tx_handoff'], media['media_completions']
+    require(transfer['checks']['bound'] and transfer['checks']['clean'] and
+            transfer['checks']['all_returned_ok'] and transfer['ok_minus_event9'] is not None and
+            completed['checks']['same_member'] and completed['checks']['counts'] and
+            len(fg['tx_indices']) == fg['accepted'] and
+            fg['tx_indices'] == sorted(transfer['entered'] + transfer['sdk_missing']) and
+            not transfer['sdk_unexpected'], 'unbound or incomplete Host counts')
+    native, = ws['RX_NATIVE']
+    boundary, = ws['RX_BOUNDARY']
+    end, = ws['END']
+    parked, = ws['REARM_RETIRED']
+    tx = media['tx_selection']
+    final = ws['fault_tx_final']
+    require(tx['complete'] and tx['scope']['parent']==child['parent']==parked['parent'] and
+            (tx['epoch'],tx['handle'])==(child['child'],child['handle']) and
+            final['accounted'] and final['record']['generation']==tx['scope']['generation'] and
+            native['descriptors']==edges['t_descriptors'] and
+            native['valid']==boundary['zero']==edges['t_clean_zero_count'] and
+            native['errors']==edges['t_nonzero_rejected']+edges['t_empty_error'] and
+            media['ws63_checks']['rx_length'] and media['ws63_checks']['rx_boundary'],
+            'unbound T ledger or RX classification')
+    owner = media['fault_owners']
+    require(owner['same_member'] and media['credit_tail']['consistent'] and
+            media['icb_accounting']['consistent'], 'unbound DOWN or ICB receipt')
+    return dict(gate=gate,
+                g=dict(generated=fg['generated'], accepted=fg['accepted'], span_us=fg['generation_span_us'],
+                       source_elapsed_us=fg['source_elapsed_us'], first_a4=media['first_tx_icb']['observed_us'],
+                       a4_ok=len(transfer['returned_ok']), a4_missing=transfer['sdk_missing'],
+                       a4_ok_minus_event9=transfer['ok_minus_event9'],
+                       event9=completed['member_events'], event9_packets=completed['raw_total'],
+                       credit_live=completed['balanced'], down_order=media['credit_tail']['order'],
+                       cancelled_paths=owner['both_cancelled'], group_counts=owner['group_counts'],
+                       group_list_empty=owner['list_empty'], stop=checks['stop'], retired=checks['retired'],
+                       icb_entries=media['boundary']['samples']['peer_stop_exit']['entries'],
+                       callbacks=fg['callbacks'], valid=fg['valid'], consumed=fg['consumed'], zeros=fg['zeros']),
+                t=dict(submitted=end['submitted'], span_us=ws['generation_span_us'], first_to_stop_us=ws['first_to_stop_us'],
+                       received=end['received'], consumed=end['consumed'], zeros=end['zero'], queued=native['queued'],
+                       parked_credits=parked['credits'], fault=parked['fault'], unconfirmed=final['record']['unconfirmed']),
+                scope='G lead is local. T load precedes the first nonzero T RX descriptor only. '
+                      'No synchronized G generation time, individual RF, MIC, transmission or delivery proof.')
+
+
+def replay(trial, *, edges=False, lead=False):
     from coupler_ft1 import binding
     manifest = (trial/'SHA256SUMS').read_bytes()
-    require(sha(manifest) == (START_MANIFESTS if edges else MANIFESTS).get(trial.name),
+    require(not (lead and edges), 'separate source orders')
+    require(sha(manifest) == (LEAD_MANIFEST if lead else START_MANIFESTS if edges else MANIFESTS).get(trial.name),
             'unreviewed observation manifest')
+    if lead:
+        # This endpoint report depends on the retained member, bitmap and
+        # credit records as well as the two logs used by older timing reports.
+        for row in manifest.decode().splitlines():
+            digest, path = row.split('  ./', 1)
+            require(sha((trial/path).read_bytes()) == digest, 'changed RX_LEAD input ' + path)
     for name in ('frozen.sha256', 'observed-3372/normal-restart.log', str(UART)):
         require(f'{sha((trial/name).read_bytes())}  ./{name}' in manifest.decode().splitlines(),
                 f'changed capture {name}')
-    bracket = trial.name == live_map.B2_MAP_TRIAL
+    bracket = trial.name in live_map.B2_MAP_WINDOWS
     frozen = (trial/'frozen.sha256').read_text().splitlines()
     for script, pin in [('live_map', B2_SCRIPT if bracket else AP0_SCRIPT),
                         ('observe_3372', OBSERVERS[trial.name])]:
@@ -239,19 +337,36 @@ def replay(trial, *, edges=False):
     reads = read_pair((trial/'observed-3372/normal-restart.log').read_bytes(), live['ap0'], bracket=bracket)
     for r in reads:
         r['matches_t_crc_low16'] = r['crc_low16'] == identity['crc_inputs']['installed'] & 65535
+    extra = {}
+    if edges or lead:
+        extra['start'] = start_edges(raw, t, live['ap0'], lead=lead)
+    if lead:
+        extra['endpoints'] = lead_report(media_review(trial, explain_tx_selection=True), group, child, extra['start'])
+        extra['t_failure_order'] = failure_order(raw, child)
     return dict(trial=trial.name, manifest=sha(manifest), g=group, t=child, pid=identity['pid'],
                 observed=reads, t_installed_mask=retired['child_protection'],
                 t_live_failures=retired['live_failures'], atomic=identity['atomic_g_read'],
-                **({'start': start_edges(raw, t, live['ap0'])} if edges else {}),
+                **extra,
                 errors=live['errors'], both_enabled_all_reads=all(r['tx_mic_enabled'] and
                     r['rx_mic_enabled'] for r in reads), packet_binding=None, mic_valid=None)
 
 
-def review(root=ARTIFACTS, sdk=SDK, export=None, *, edges=False):
+def review(root=ARTIFACTS, sdk=SDK, export=None, *, edges=False, lead=False):
     log = (root/CAPTURE/'session.log').read_bytes()
-    return dict(version=2 if edges else 1, log_sha256=sha(log), code=verify_code(log.decode(), sdk, export),
-                observations=[replay(root/k, edges=edges) for k in (START_MANIFESTS if edges else MANIFESTS)],
+    windows = LEAD_MANIFEST if lead else START_MANIFESTS if edges else MANIFESTS
+    return dict(version=3 if lead else 2 if edges else 1, log_sha256=sha(log), code=verify_code(log.decode(), sdk, export),
+                observations=[replay(root/k, edges=edges, lead=lead) for k in windows],
                 scope='Non-atomic samples. No MIC, algorithm, RF event, PCM or cleanup verdict.')
+
+
+def timing_controls(root=ARTIFACTS):
+    """Keep the original --start-edges report byte-identical."""
+    results = {}
+    for name in START_MANIFESTS:
+        trial = root/name
+        checked = replay(trial, edges=True)
+        results[name] = failure_order((trial/UART).read_bytes(), checked['t'])
+    return results
 
 
 if __name__ == '__main__':
@@ -259,6 +374,13 @@ if __name__ == '__main__':
     parser.add_argument('--root', type=Path, default=ARTIFACTS)
     parser.add_argument('--sdk', type=Path, default=SDK)
     parser.add_argument('--export', type=Path, help='new folder for the five ROM instruction excerpts')
-    parser.add_argument('--start-edges', action='store_true', help='include B2_MAP and compare group positions')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--start-edges', action='store_true', help='include B2_MAP and compare group positions')
+    mode.add_argument('--rx-lead', action='store_true', help='only the RX-first diagnostic and its two endpoint records')
+    mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     args = parser.parse_args()
-    print(json.dumps(review(args.root, args.sdk, args.export, edges=args.start_edges), indent=2))
+    if args.control_order and args.export:
+        parser.error('--control-order reads only the three paired receipts')
+    report = timing_controls(args.root) if args.control_order else review(
+        args.root, args.sdk, args.export, edges=args.start_edges, lead=args.rx_lead)
+    print(json.dumps(report, indent=2))

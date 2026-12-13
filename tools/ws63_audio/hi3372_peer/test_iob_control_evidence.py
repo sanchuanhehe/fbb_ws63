@@ -1,11 +1,48 @@
 """Checks for the offline paired control-word observations. No board access."""
+import copy
+import json
 import unittest
 
-from iob_control_evidence import (ARTIFACTS, CAPTURE, SDK, START_MANIFESTS, WINDOWS, checked_read,
-                                  getter_bit, read_code_windows, review, schedule_position, unpack_control)
+from iob_control_evidence import (ARTIFACTS, CAPTURE, LEAD_MANIFEST, SDK, START_MANIFESTS, WINDOWS,
+                                  checked_read, failure_order, getter_bit, lead_report, read_code_windows, review,
+                                  schedule_position, timing_controls, unpack_control)
 
 
 class ControlWords(unittest.TestCase):
+    @unittest.skipUnless(SDK.is_dir() and (ARTIFACTS/CAPTURE/'session.log').exists() and
+                         all((ARTIFACTS/n/'SHA256SUMS').exists() for n in LEAD_MANIFEST),
+                         'local RX_LEAD receipt and signed SDK')
+    def test_rx_lead_first_error_outside_head_and_missing_handoff(self):
+        row, = review(lead=True)['observations']
+        start = row['start']
+        self.assertEqual(start['t_load_events'], [13,14,15,16])
+        self.assertTrue(start['all_heads_selected'])
+        self.assertEqual((start['t_first_nonzero_error'], start['first_raw'],
+                          start['first_base_read']['stable_raw']), (48,0x80d0,48))
+        self.assertEqual(start['first_load_length'], 0)
+        self.assertEqual(start['g_last_clean_if_continuous'], dict(event=11, phase_ticks=12))
+        self.assertFalse(start['same_last_clean_ordinal_if_continuous'])
+        self.assertIsNone(row['packet_binding'])
+        self.assertIsNone(row['mic_valid'])
+        g = row['endpoints']['g']
+        self.assertEqual((g['accepted'],g['a4_ok'],g['a4_missing'],g['event9_packets']), (96,95,[95],95))
+        self.assertFalse(g['credit_live'] or g['retired'] or g['group_list_empty'])
+        self.assertEqual(row['endpoints']['t']['unconfirmed'],98)
+        self.assertEqual(row['t_failure_order']['live_minus_stop_us'],202951)
+        uart = (ARTIFACTS/row['trial']/'observe/23121309.uart.bin').read_bytes()
+        with self.assertRaises(ValueError):
+            failure_order(uart, row['t'] | dict(child=9))
+        with self.assertRaises(ValueError):
+            failure_order(uart+uart, row['t'])
+        recorded = json.loads((ARTIFACTS/row['trial']/'tx-selection.json').read_bytes())
+        for key, attr, value in [('rx_lead','observed',recorded['fangge']['first_generated']+1),
+                                 ('tx_selection','epoch',2), ('tx_handoff','sdk_missing',[]),
+                                 ('credit_tail','consistent',False), ('fault_owners','same_member',False)]:
+            bad = copy.deepcopy(recorded)
+            bad[key][attr] = value
+            with self.subTest(attr=attr), self.assertRaises(ValueError):
+                lead_report(bad, row['g'], row['t'], start)
+
     def test_getter(self):
         self.assertEqual(getter_bit(bytes.fromhex('4831135535488280')), 11)
         self.assertEqual(getter_bit(bytes.fromhex('4831135525488280')), 10)
@@ -88,6 +125,8 @@ class ControlWords(unittest.TestCase):
                             r['g_last_clean_if_continuous']['phase_ticks'] == 12 and
                             r['rf_match'] is None for r in x))
         self.assertEqual([r['short_schedule_same_counter'] for r in x[-1]['g_rows']], [True, False])
+        self.assertEqual([v['live_minus_stop_us'] for v in timing_controls().values()],
+                         [195894, 196957, 203093])
 
     @unittest.skipUnless((ARTIFACTS/CAPTURE/'session.log').exists(), 'local G code record not installed')
     def test_requires_exact_code_and_running_cores(self):

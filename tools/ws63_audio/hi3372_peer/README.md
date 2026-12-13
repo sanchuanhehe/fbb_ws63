@@ -1944,3 +1944,11 @@ AP1 只读应用，observe_3372.py --boot-check 短暂停核核对安装，正�
 `python3 -B tools/ws63_audio/hi3372_peer/media_evidence.py "$trial" --explain-tx-selection`，
 输入原始 UART、快照、安装与读回回执，输出 JSON。rx_lead 为 G 启动音源前的
 本地计数，loss_tail 只核对 DOWN 后归还，不覆盖活动期冲突或代替正常 RELEASE。
+
+RX_LEAD 退场后离线复核，使用 Python 3.10+、同级 ws63_audio 模块、
+本机方格 SDK、归档的 ROM 指令和原始快照。仓库根设置上述 PYTHONPATH 后运行
+`python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --rx-lead`。
+校验窗口清单、UART、AP0、A4、START 身份和端点收支，标准输出为 JSON。
+`--control-order` 复算先前三轮 309 自身首次故障、停止和父链拒绝的顺序。
+两个选项互斥，都不接触板子或 E310。退出 0 只代表可重现，实际结论须看
+有效接收、消费、归还及原独立判据。AP0 读数跨事件，时间不可跨板相减。
