@@ -117,5 +117,47 @@ class LiveMap(unittest.TestCase):
             lm.transaction(c, follower())
 
 
+class TestRunningAP0(unittest.TestCase):
+    @staticmethod
+    def echo(second=66, back=0x1a880, last_word=0x500):
+        lines = ['LIVE_MAP_BEGIN']
+
+        def emit(values):
+            for value in values:
+                lines.extend(f'0x{n:08x}' for n in (0x43800042, 0, value, 0))
+
+        emit([0x0c451503, 0xd80395be])
+        lines.append('LIVE_MAP_ROUTE code0=0x0c451503 code1=0xd80395be')
+        for event in (65, second):
+            emit([32, 0x3778, 0x1a880, 0x1b000, 0x10000, 0x10002, 0x800, back, event,
+                  0x33221100, 0xcccc5544, 0x7766eeee, 0xaaaaf988,
+                  0x4542aaaa, 0x81475555, 0x00055fbe, last_word if event == 65 else 0x500,
+                  event, 0x0042ff80, 0x80000000])
+        clock = [0x20000477, 0, 1, 0x74770001, 0x43800042, 0, 7, 0, 0x74770001,
+                 0x43800042, 0, 0x000c0c82, 0, 1, 0]
+        lines.extend(['0x00000001', '0x00000000', 'adapter speed: 100 kHz'])
+        lines.extend(f'0x{v:08x}' for v in clock)
+        lines.extend(['LIVE_MAP_MISSING reason=unstable running sample', 'PEER_STAGE_OK=boot'])
+        return ('\n'.join(lines)+'\n').encode()
+
+    def test_running_ledger_cannot_pass_sample(self):
+        raw = self.echo()
+        a, b = lm.running_reads(raw)
+        self.assertEqual(a['maps']['parent'], '00112233445566778809')
+        self.assertEqual(a['child_raw'], 'aaaa4245555505000005')
+        self.assertEqual((a['tx'], a['rx'], b['event']), (65, 66, 66))
+        with self.assertRaises(ValueError):
+            lm.sample(raw)
+
+    def test_reject_missing_crossed_or_unattributed(self):
+        raw = self.echo()
+        for bad in (self.echo(second=65), self.echo(back=0), self.echo(last_word=0x501),
+                    raw.replace(b'0x43800042', b'0x43800041', 1),
+                    raw.replace(b'0x00000000\n', b'', 1), raw+raw,
+                    raw.replace(b'0x000c0c82', b'0x00000000')):
+            with self.assertRaises(ValueError):
+                lm.running_reads(bad)
+
+
 if __name__ == '__main__':
     unittest.main()

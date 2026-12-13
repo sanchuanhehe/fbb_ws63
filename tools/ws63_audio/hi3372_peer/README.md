@@ -1669,3 +1669,11 @@ tclsh "$p/test_live_map_probe.tcl"
 python3 -B -m unittest test_observe_309 test_observe_3372 test_live_map test_map_replay
 python3 -B "$p/live_map.py" artifacts/ws63-audio/hi3372-live-map-window-20261213
 ```
+
+本次 AP0 事件推进，原判据失败。`live_map.py --explain-unstable` 仅对已冻结的
+脚本、读序和该次日志重建两套寄存器字段。日志回显包含 CSW/TAR/DRW/复原 TAR，
+只有读取次序可定位字段。输出 `supplement` 不改变 `bound=false` 和退出 1。
+
+```sh
+python3 -B "$p/live_map.py" "$t" --explain-unstable
+```

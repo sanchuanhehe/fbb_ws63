@@ -140,6 +140,83 @@ def compare(g, t):
     return dict(diagnostic, selected=choice, discriminated=True)
 
 
+def running_reads(trace):
+    """Decode only the 64aefda8f AP0 echo sequence, never replace sample()."""
+    lines = trace.decode(errors='replace').splitlines()
+    route = 'LIVE_MAP_ROUTE code0=0x0c451503 code1=0xd80395be'
+    missing = 'LIVE_MAP_MISSING reason=unstable running sample'
+    require([s for s in lines if 'LIVE_MAP_' in s] == ['LIVE_MAP_BEGIN', route, missing]
+            and lines.count('PEER_STAGE_OK=boot') == 1 and not any('OFFSET_TRACE' in s for s in lines),
+            'not the failed running AP0 double read')
+    start = lines.index(route) + 1
+    stop = lines.index(missing)
+    # hi3372_read_word emits CSW, saved TAR, DRW, restored TAR. No target
+    # address is echoed. Require the pinned script order and complete groups.
+    def words(index, count):
+        seq = lines[index:index+4*count]
+        require(len(seq) == 4*count and all(re.fullmatch(r'0x[0-9a-f]{8}', v) for v in seq),
+                'missing or interleaved AP0 word')
+        require(all(seq[i] == '0x43800042' and seq[i+1] == seq[i+3] == '0x00000000'
+                    for i in range(0, len(seq), 4)), 'AP0 access mode or cursor changed')
+        return [int(v, 16) for v in seq[2::4]]
+
+    require(words(start-9, 2) == [0x0c451503, 0xd80395be] and
+            lines[start+160:stop] == ['0x00000001', '0x00000000', 'adapter speed: 100 kHz',
+                '0x20000477', '0x00000000', '0x00000001', '0x74770001', '0x43800042',
+                '0x00000000', '0x00000007', '0x00000000', '0x74770001', '0x43800042',
+                '0x00000000', '0x000c0c82', '0x00000000', '0x00000001', '0x00000000'],
+            'incomplete running aperture or post-read context')
+    out = []
+    for index in (start, start+80):
+        row = words(index, 20)
+        limit, base, member, group, ids, slot, gid, back, event = row[:9]
+        require(limit & 255 > 2 and base == 0x3778 and ids == 0x10000 and slot & 65535 == 2
+                and gid & 65535 == 0x800 and back == member and not (group | member) & 3
+                and 0x10000 <= member <= 0x20000-480 and 0x10000 <= group <= 0x20000-116
+                and (member+480 <= group or group+116 <= member), 'inconsistent slot ancestry')
+
+        def field(i):
+            # +28 and +32 low, then +116 high and +120 low.
+            a, b, c, d = row[i:i+4]
+            return a | ((b & 65535) << 32) | ((c >> 16) << 48) | ((d & 65535) << 64)
+
+        parent, child = field(9), field(13)
+        maps = snapshot(parent, child)
+        maps.pop('scope')
+        require(all(int(maps[k], 16) for k in ('parent','child')), 'empty map')
+        tx, mid, rx = row[17:]
+        out.append(dict(log_lines=[index+1, index+80], env=hex(member), group=hex(group),
+                        parent_raw=parent.to_bytes(10, 'little').hex(),
+                        child_raw=child.to_bytes(10, 'little').hex(), maps=maps, event=event,
+                        tx=tx | ((mid & 127) << 32), rx=(mid >> 16) | ((rx & 0x7fffff) << 16)))
+    require(out[0]['env'] == out[1]['env'] and out[0]['group'] == out[1]['group']
+            and out[0]['maps'] == out[1]['maps'], 'changed owner or map fields')
+    require(any(out[0][k] != out[1][k] for k in ('event','tx','rx')), 'missing counter change')
+    return out
+
+
+def explain_unstable(trial, result):
+    """Supplementary field observations. The original verdict and exit code stand."""
+    from compare_native_parent import review as review_control
+    require(not result['bound'] and 't' in result and list(result['errors']) == ['g'],
+            'expected original unbound read with T evidence')
+    manifest = (trial/'frozen.sha256').read_bytes()
+    require(hashlib.sha256(manifest).hexdigest() ==
+            'cc398924c5f169aa6d0426a828a2d7d572156c0ba29cc9b476fccf64503652bd',
+            'unknown observer or transport version')
+    trace = (trial/'observed-3372/normal-restart.log').read_bytes()
+    require(hashlib.sha256(trace).hexdigest() ==
+            '6da45f5394f871b5efa637a68540a6b341c8856b09cec20b16603ee408e9300f',
+            'different AP0 echo sequence')
+    identity = transaction(review_control(trial.resolve()), result['t'])
+    reads = running_reads(trace)
+    p, c = (reads[0]['maps'][name] for name in ('parent','child'))
+    edges = result['t']['edges']
+    return dict(scope='Non-atomic raw AP0 fields only. No accepted sample, event binding or RF attribution.',
+                identity=identity, reads=reads, parent_revisions=[e['revision'] for e in edges if e['parent_sed']==p],
+                child_revisions=[e['revision'] for e in edges if e['t_live']==c])
+
+
 def review(trial):
     from compare_native_parent import review as review_control
 
@@ -185,6 +262,14 @@ def review(trial):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trial', type=Path)
-    result = review(parser.parse_args().trial)
+    parser.add_argument('--explain-unstable', action='store_true',
+                        help='retain FAIL and show separately reconstructed AP0 fields for the original window')
+    args = parser.parse_args()
+    result = review(args.trial)
+    if args.explain_unstable:
+        try:
+            result['supplement'] = explain_unstable(args.trial, result)
+        except ERRORS as exc:
+            result['errors']['supplement'] = str(exc)
     print(json.dumps(result, indent=2))
     raise SystemExit(0 if result['bound'] and result['comparison']['discriminated'] else 1)
