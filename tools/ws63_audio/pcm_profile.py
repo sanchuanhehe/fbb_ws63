@@ -802,6 +802,9 @@ def discovery_query_capture_profile(expected):
 
 
 def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
+    if any('pcm_gfsk2m_version' in x for x in expected.values()):
+        from gfsk2m_profile import pair_profile
+        pair_profile(expected,peer_reset=peer_reset,periodic_body=periodic_body)
     if len({cycle_tx_reject_policy(b) for b in expected.values()})!=1:raise ValueError('paired stopped TX rejection schema required')
     from source_distribution_evidence import policy as source_distribution_policy,core_policy as core_entry_policy,dispatch_policy,preclaim_trace_policy,preclaim_irq_policy
     if len({source_distribution_policy(b) for b in expected.values()})!=1:raise ValueError('paired source distribution required')

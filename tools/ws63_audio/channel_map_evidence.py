@@ -271,6 +271,45 @@ def _vendor_child_policy(data,expected,h,p,lease):
         maps[0]['peer']==parent and maps[0]['parent_sed']==lease['map'])
 
 
+def pcm_gfsk2m_wire(hexadecimal):
+    """Only the standard, protected, symmetric WS63 diagnostic plan."""
+    from business_review_evidence import decode_wire
+    w=decode_wire(hexadecimal)
+    fixed=dict(set_id=1,group_id=1,group_interval=80,event_interval=26,intra_us=125,
+        inter_us=125,events=1,anchor_delay_us=0,reference_delay_us=0,slot=4,
+        receiver_order=1,first_feedback=26,second_feedback=7)
+    side=dict(adaptation=0,frame=0,bw=1,pilot=3,sdu=320,period_us=10000,
+        pdu=327,max_time=13,new_packets=1,crc=0x555555,flush=1,crc_type=0)
+    for prefix in ('first_','second_'):
+        fixed.update({prefix+k:v for k,v in side.items()})
+    if not (0<=w['instant']<=MASK and 0<w['first_id']==w['second_id'] and
+            all(w[k]==v for k,v in fixed.items())):
+        raise ValueError('unexpected 2 MHz diagnostic wire')
+    return w
+
+
+def _pcm_gfsk2m_policy(data,expected,h,p,lease):
+    """Independent opt-in; do not accept a B2 witness or a T-only override."""
+    marker=b'[AUDIOCTRL] PCM_GFSK2M_MAP'
+    versions=('pcm_gfsk2m_version','service_channel_live_map_version',
+              'service_channel_map_binding_version','service_channel_first_parent_version')
+    if (any(type(expected.get(k)) is not int or expected[k]!=1 for k in versions) or
+        any(expected.get(k) is not True for k in ('pcm_secure_experiment','pcm_session_audit','service_channel_audit')) or
+        type(expected.get('node')) is not int or expected['node']!=1+h['role'] or
+        'vendor_b2_map_version' in expected or
+        any(type(expected.get(k,0)) is not int or expected.get(k,0)!=0 for k in
+            ('vendor_child_map_version','vendor_install_version','pcm_body_transport_version','pcm_body_periodic_version')) or
+        any(t in data for t in (b'[AUDIOCTRL] VENDOR_',b'[AUDIOCTRL] QUERY_VENDOR_')) or
+        not lease or data.count(marker)!=1 or p['reservation']!=3250+500*h['role'] or
+        any(r['version']!=1 or any(r[k]!=h[k] for k in IDENTITY) for r in (h,p,lease))):
+        return False
+    ident=' '.join(f'{k}={h[k]}' for k in IDENTITY)
+    policy=marker+f' version=1 {ident} policy=1 irq=0'.encode()
+    try:pcm_gfsk2m_wire(p['wire'])
+    except ValueError:return False
+    return bool(re.search(rb'^'+re.escape(policy)+rb'\r?\n',data,re.M))
+
+
 def _event_readback(expected,projected,pin,proof,event):
     # A different B2 source never excuses an invalid or unprojectable live parent.
     current=_event_sed(proof['new'],projected)
@@ -730,7 +769,9 @@ def board(data,expected):
         if not plans and len(legacy)==1:result['plan']=dict(map=legacy[0][5].decode(),wire=legacy[0][4].decode(),role=int(legacy[0][1]),legacy_ready_snapshot=True)
         return result
     h,p,f,c=hs[0],plans[0],first[0],current[0];all_rows=startup+current+before+changes
-    policy=_vendor_child_policy(data,expected,h,p,result['binding'])
+    version=expected.get('pcm_gfsk2m_version',0)
+    diag=(type(version) is not int or version!=0 or b'PCM_GFSK2M_' in data)
+    policy=(_pcm_gfsk2m_policy if diag else _vendor_child_policy)(data,expected,h,p,result['binding'])
     projected=policy is True
     if 'acquisition_normalization_version' in expected or b'ACQUISITION_NORMALIZED ' in data:
         result['acquisition_normalization']=acquisition_normalization(data,expected,h,startup)
@@ -820,13 +861,17 @@ def board(data,expected):
     if policy is not None:
         # Keep the full parent in FIRST_MAP_BIND even when two different
         # parent maps have the same child. A projected match alone is lossy.
-        checks['vendor_child_map']=bool(projected and checks['first_map_binding'] and
+        key='pcm_gfsk2m_map' if diag else 'vendor_child_map'
+        checks[key]=bool(projected and checks['first_map_binding'] and
             checks['first_parent_witness'] and len(pinned)==1 and
             _event_sed(pinned[0]['new'],False)==bound[0]['map'] and
             checks['same_installation'] and checks['native_readback'] and checks['plan_matches_original_ready'])
-        if 'vendor_b2_map_version' in expected:
-            checks['vendor_b2_map']=checks['vendor_child_map']
-        checks['first_map_binding'] &= checks['vendor_child_map']
+        if diag:
+            checks[key] &= (len(startup)==8 and
+                all((b['counter']-a['counter'])%65536==1 for a,b in zip(startup,startup[1:])))
+        elif 'vendor_b2_map_version' in expected:
+            checks['vendor_b2_map']=checks[key]
+        checks['first_map_binding'] &= checks[key]
     result['map_transition_overlap']=any(_inside(r,e['effective']) for r in all_rows for e in evidence_transitions)
     result['observation_complete']=all(checks.values()) and not result['map_transition_overlap']
     return result
@@ -844,7 +889,17 @@ def pair(a,b):
     transitions=complete and [key(r) for r in a['changes']]==[key(r) for r in b['changes']]
     overlap=None if a['map_transition_overlap'] is None or b['map_transition_overlap'] is None else a['map_transition_overlap'] or b['map_transition_overlap']
     passed=bool(complete and identity and live and same_first8 and transitions and overlap is False)
-    return dict(initial_plan_map_match=initial,first_event_identity_match=identity,
+    extra={}
+    if any('pcm_gfsk2m_map' in m.get('checks',{}) for m in (a,b)):
+        def source(m):
+            by_revision={e['revision']:e['new'] for e in m['parent_transitions']}
+            return m['binding']['map'], [(r['counter'],r['effective'],by_revision[r['revision']])
+                for r in m['startup']+m['changes']]
+        # Different parents may project onto exactly the same two-MHz centres.
+        extra['pcm_gfsk2m_parent_match']=bool(passed and initial and
+            all(m['checks'].get('pcm_gfsk2m_map') for m in (a,b)) and source(a)==source(b))
+        passed &= extra['pcm_gfsk2m_parent_match']
+    return dict(**extra,initial_plan_map_match=initial,first_event_identity_match=identity,
         first_event_live_map_match=live,live_map_transition_handled=transitions if complete else None,
         map_transition_overlap=overlap,live_map_evidence_complete=bool(complete),first_eight_live_maps_match=bool(same_first8),
         observation_pass=passed,classification=('plan snapshot mismatch but transition converged before first observed IOB event' if passed and initial is False else

@@ -1,0 +1,265 @@
+"""Synthetic fixtures only. No hardware observation or RF truth."""
+from pathlib import Path
+import tempfile
+import unittest
+
+import channel_map_evidence as maps
+import gfsk2m_evidence as gf
+from test_channel_map_evidence import (CENTRES, FULL, PARENT, WIRE, evidence,
+                                       parent_line, vendor_evidence)
+
+PLAN = '0101b4be000050001a007d007d00010000000000002456341256341200f5400114102700710247394a830611555555005555550001016807'
+
+
+def expected(node):
+    return dict(gf.REQUIRED, node=node, pcm_format=gf.FORMAT)
+
+
+def map_trace(node):
+    role = node-1
+    reserve = 3250 + 500*role
+    raw = evidence(node,CENTRES,CENTRES,revision=1).replace(WIRE.encode(),PLAN.encode())
+    raw = raw.replace(b'reservation=5750',f'reservation={reserve}'.encode()).replace(
+        b'span=6000',f'span={reserve+250}'.encode())
+    transition = parent_line(node,1,48000)
+    actual = transition.split(' old=')[0]+f' old={PARENT} new={PARENT} irq=0\n'
+    ident = f'version=1 parent=1 child=1 role={role} handle=3 installation=9'
+    binding = (f'[AUDIOCTRL] FIRST_MAP_BIND {ident} valid=1 bound_parent=1 acb=0 head=1 revision=1 '
+        f'effective=48000 begin=48820 begin_fine=20 remote=48820 remote_fine=20 span={reserve+250} ref=2 age=100 map={FULL} irq=0\n')
+    raw = raw.replace(transition.encode(),(binding+actual+actual.replace('PARENT_MAP_TRANSITION','FIRST_PARENT_MAP')).encode())
+    return raw+f'[AUDIOCTRL] PCM_GFSK2M_MAP {ident} policy=1 irq=0\n'.encode()
+
+
+def radio(plan):
+    h, wire = plan['header'], maps.pcm_gfsk2m_wire(plan['plan']['wire'])
+    role, handle = h['role'], h['handle']
+    coarse = wire['instant'] + 1000*role
+    anchor = coarse - 4*role
+    sync = gf.encode(wire['first_id'],0)
+    reserve = 26+4*role
+    fields = f'expected_ref=10 current_ref=11 expected_coarse={coarse} expected_fine=0 projected_coarse={coarse} projected_fine=0'
+    lines = [
+        'OPEN_PREFLIGHT generation=1 epoch=1 checks=1 reference=10 entered_us=200 observed_us=150 sampled_us=250 result=0',
+        f'PHY_OBSERVE result=0 generation=1 profile=2 checks=260 mismatches=0 format_tx=0 format_rx=0 bw_tx=1 bw_rx=1 sed92=257 sed126=0 sed154=256 sed168=0 sync0={sync&65535} sync1={sync>>16} sync2=0 sync3=0 handle={handle}',
+        f'PCM_GFSK2M_CRC version=1 generation=1 epoch=1 handle={handle} result=0 valid=3 before_event=0 after_event=0 before=555555 after=555555 latest=555555 checks=262 diff=0 saturated=0',
+        f'RADIO_BUDGET result=0 generation=1 handle={handle} checks=260 role={role} valid=1 env_group=80 env_event=26 env_first=13 env104={reserve} env108={reserve} env_events=1 sed100=26 sed156=13 sed98=4353 sed62=1 sed91=0',
+        f'PUBLICATION_GUARD generation=1 epoch=1 result=0 checks=2 stage=6 published=1 expected_ref=10 current_ref=11 anchor={anchor} clock={anchor-1600} lead=1600 '+fields.split('current_ref=11 ')[1],
+        f'PRECONSTRUCT_REFERENCE version=1 generation=1 epoch=1 result=0 reason=0 {fields} final_reason=0',
+        'PRECONSTRUCT_RETRY version=1 generation=1 epoch=1 count=0 first_result=0 first_reason=0 expected_ref=0 current_ref=0 expected_coarse=0 expected_fine=0 projected_coarse=0 projected_fine=0']
+    return (''.join(f'[AUDIOPCM] {line} irq=0\n' for line in lines)+
+        f"[AUDIOCTRL] PCM_GFSK2M_MAP version=1 parent=1 child=1 role={role} handle={handle} installation={h['installation']} policy=1 irq=0\n").encode()
+
+
+def radio_trace(plan):
+    role = plan['header']['role']
+    instant = plan['plan']['anchor']
+    return (f'[AUDIOPCM] OPEN_TIMING generation=1 epoch=1 role={role} radio_profile={gf.PROFILE} iob_open_lead_events=20 seen={29 if role else 31} queued_us=100 proposed_us={0 if role else 200} accepted_us=300 constructed_us=400 ready_us=500 reference={0 if role else 47200} instant={instant} irq=0\n'
+        '[AUDIOPCM] EVENT type=0 op=5 \n[AUDIOCTRL] PCM_CONFIG_CLOSE \n[AUDIOCTRL] CHANNEL_MAP_SCOPE \n').encode()+radio(plan)+b'[AUDIOCTRL] RETIRED_DETAIL_SCOPE \n'
+
+
+def mapped(node):
+    # Isolate the map contract; complete v2 retirement is checked separately.
+    e = expected(node)
+    del e['pcm_retired_report_version']
+    return maps.board(map_trace(node),e)
+
+
+class ProfileFence(unittest.TestCase):
+    def test_real_pair_only(self):
+        from gfsk2m_profile import pair_profile
+        a,b=expected(1),expected(2)
+        self.assertTrue(pair_profile({'a':a,'b':b}))
+        for bad in (dict(node=1),dict(pcm_gfsk2m_version=0),dict(pcm_gfsk2m_version=True),
+                    dict(pcm_tx_storage_alignment=2),dict(pcm_tx_align4_experiment=True),
+                    dict(pcm_wrong_key_role=0),dict(pcm_sdu_bytes=323),dict(pcm_duration_ms=3000),
+                    dict(pcm_body_transport_version=2),dict(pcm_body_periodic_version=1),
+                    dict(parent_fresh_pair_experiment=False),dict(pcm_client_radio_role=0),
+                    dict(pcm_psk4m_experiment=True),dict(pcm_format=gf.FORMAT|dict(channels=2))):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                pair_profile({'a':a,'b':b|bad})
+        for mode in (dict(periodic_body=True),dict(peer_reset=True)):
+            with self.assertRaises(ValueError):
+                pair_profile({'a':a,'b':b},**mode)
+        b.pop('pcm_gfsk2m_version')
+        with self.assertRaises(ValueError):
+            pair_profile({'a':a,'b':b})
+
+    def test_diagnostic_bytes_are_required_even_with_a_manifest(self):
+        from gfsk2m_profile import installed_profile
+        m=expected(1)|dict(control_node=1)
+        parts=[gf.PROFILE.encode(), b'[AUDIOCTRL] PCM_GFSK2M_MAP version=1 ',
+               b'[AUDIOPCM] PCM_GFSK2M_CRC version=1 ']
+        image=b'\0'.join(parts)
+        installed_profile(m,image)
+        for marker in parts:
+            for bad in (image+marker,image.replace(marker,b'')):
+                with self.assertRaises(ValueError):
+                    installed_profile(m,bad)
+
+    def test_snapshot_preconditions_no_device(self):
+        import periodic_native_snapshot as snap
+        for opt in ({},dict(body_restart=False,crypto_worker=True),dict(body_restart=False,coupler_rf=True),
+                    dict(body_restart=False,fault_public=True)):
+            with self.assertRaisesRegex(ValueError,'GFSK2M'):
+                snap.capture_pair_resources([],None,gfsk2m=True,**opt)
+
+
+class StandardTwoMHz(unittest.TestCase):
+    def test_version_and_format_require_typed_positive_both_roles(self):
+        for node in (1,2):
+            e = expected(node)
+            self.assertTrue(gf.profile(e))
+            for key,value in [('pcm_gfsk2m_version',v) for v in (True,0,None,2,'1')] + [
+                    ('pcm_secure_experiment',1),('pcm_wrong_key_role',0),('pcm_body_periodic_version',1),
+                    ('pcm_body_transport_version',1),('vendor_install_version',1),
+                    ('pcm_duration_ms',2000),('pcm_rx_envelope_version',False),('pcm_receive_cache_ms',20)]:
+                self.assertFalse(gf.profile(dict(e,**{key:value})),key)
+            self.assertFalse(gf.profile(dict(e,pcm_format=dict(gf.FORMAT,channels=True))))
+
+    def test_standard_plan_only(self):
+        self.assertEqual(gf.maps.pcm_gfsk2m_wire(PLAN)['event_interval'],26)
+        for pos in (0,1,6,8,10,12,14,15,18,21,22,25,28,29,30,33,35,38,40,41,42,43,44,48,52,53,54,55):
+            wire = bytearray.fromhex(PLAN)
+            wire[pos] ^= 1
+            with self.assertRaises(ValueError, msg=pos):
+                maps.pcm_gfsk2m_wire(wire.hex())
+
+    def test_pair_and_same_child_different_parent(self):
+        g,t = mapped(1),mapped(2)
+        self.assertTrue(maps.pair(g,t)['pcm_gfsk2m_parent_match'])
+        # This 1 MHz parent channel is excluded by the 2 MHz mask.
+        other = 'fc'+PARENT[2:]
+        self.assertEqual(maps._event_sed(other,True),CENTRES)
+        full = maps._event_sed(other,False)
+        self.assertNotEqual(full,FULL)
+        e = expected(2)
+        del e['pcm_retired_report_version']
+        changed = map_trace(2).replace(PARENT.encode(),other.encode())
+        self.assertFalse(maps.board(changed,e)['observation_complete'])
+        coherent = maps.board(changed.replace(FULL.encode(),full.encode()),e)
+        self.assertTrue(coherent['observation_complete'])
+        self.assertFalse(maps.pair(g,coherent)['observation_pass'])
+        self.assertFalse(maps.pair(g,coherent)['pcm_gfsk2m_parent_match'])
+
+    def test_unknown_version_b2_marker_missing_map_and_first_eight(self):
+        for n in (1,2):
+            base = expected(n)
+            del base['pcm_retired_report_version']
+            raw = map_trace(n)
+            def accepted(data,e=base):
+                return maps.board(data,e)['observation_complete']
+            self.assertTrue(accepted(raw))
+            self.assertFalse(accepted(vendor_evidence()))
+            for ver in (True,0,'1',2,None):
+                self.assertFalse(accepted(raw,dict(base,pcm_gfsk2m_version=ver)))
+            self.assertFalse(accepted(raw,dict(base,node=3-n)))
+            self.assertFalse(accepted(raw,dict(base,vendor_child_map_version=1)))
+            self.assertFalse(accepted(raw+b'[AUDIOCTRL] QUERY_VENDOR_OPEN_RX version=2\n'))
+            self.assertFalse(accepted(raw+raw.splitlines(keepends=True)[-1]))
+            for a,b in [(b'PCM_GFSK2M_MAP',b'DIFFERENT'),(b'policy=1',b'policy=2'),
+                        (b'counter=7 ',b'counter=9 '),(b'sample=7 ',b'sample=6 '),
+                        (b'live='+CENTRES.encode(),b'live='+FULL.encode()),
+                        (b'selected='+CENTRES.encode(),b'selected='+FULL.encode())]:
+                self.assertIn(a,raw)
+                self.assertFalse(accepted(raw.replace(a,b)),a)
+
+    def test_native_readback_and_guard(self):
+        for node in (1,2):
+            m = mapped(node)
+            raw = radio_trace(m)
+            self.assertTrue(gf.physical(raw,m)['observation_pass'])
+            for a,b in [(b'bw_rx=1',b'bw_rx=0'),(b'format_tx=0',b'format_tx=2'),
+                        (b'sed92=257',b'sed92=256'),(b'checks=262',b'checks=260'),
+                        (b'env_first=13',b'env_first=14'),(b'sed156=13',b'sed156=12'),
+                        (b'after_event=0',b'after_event=1'),(b'valid=3',b'valid=1'),
+                        (b'latest=555555',b'latest=559240'),(b'diff=0',b'diff=1'),
+                        (b'saturated=0',b'saturated=1'),(b'sync1=',b'sync1=9'),
+                        (b'lead=1600',b'lead=1601'),(b'published=1',b'published=0'),
+                        (b'handle=3',b'handle=4'),(b'irq=0',b'irq=1'),
+                        (b'secure-diagnostic',b'other'),(b'OPEN_PREFLIGHT',b'OMITTED')]:
+                self.assertIn(a,raw)
+                self.assertFalse(gf.physical(raw.replace(a,b),m)['observation_pass'],a)
+            self.assertFalse(gf.physical(raw+radio(m),m)['observation_pass'])
+
+    def test_sed_map_and_phy_at_first_payload(self):
+        m = mapped(1)
+        w = maps.pcm_gfsk2m_wire(PLAN)
+        child = bytes.fromhex(CENTRES)
+        sed = bytearray(196)
+        sed[6:10] = gf.encode(w['first_id'],0).to_bytes(4,'little')
+        sed[10:13] = b'\x55'*3
+        sed[17] = 128
+        sed[28:34],sed[138:142] = child[:6],child[6:]
+        sed[141] |= 128
+        sed[92:94] = b'\x01\x01'
+        sed[98:100] = b'\x01\x11'
+        sed[100],sed[156] = 26,13
+        self.assertTrue(gf._sed_match(sed.hex(),7,m,w))
+        self.assertFalse(gf._sed_match(sed.hex(),10,m,w))
+        for i in (6,10,17,28,32,92,98,100,140,141,156):
+            bad = sed.copy()
+            bad[i] ^= 128 if i in (17,141) else 1
+            self.assertFalse(gf._sed_match(bad.hex(),7,m,w),i)
+
+    def test_no_boot_no_capture_or_map_only(self):
+        for n in (1,2):
+            self.assertFalse(gf.board(map_trace(n),expected(n))['observation_pass'])
+            self.assertFalse(gf.board(b'',expected(n))['observation_pass'])
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)
+            for marker in ('{}','[]','{invalid'):
+                (path/'campaign.json').write_text(marker)
+                self.assertFalse(gf.campaign(path)['strict_pass'])
+
+    def test_partial_keeps_map_and_clock_but_fails_the_stream(self):
+        for n in (1,2):
+            m = mapped(n)
+            raw = map_trace(n).split(b'[AUDIOCTRL] PCM_GFSK2M_MAP ')[0] + radio(m)
+            e = expected(n)
+            del e['pcm_retired_report_version']
+            result = gf.board(raw,e)
+            self.assertTrue(result['checks']['mapped'])
+            self.assertTrue(result['physical']['checks']['crc_observations'])
+            self.assertFalse(result['checks']['physical'])
+            self.assertFalse(result['checks']['retired'])
+            self.assertFalse(result['observation_pass'])
+
+    def test_secure_boot_and_wrong_node(self):
+        raw = (b'[AUDIOPCM] BOOT ws63-audio-pcm-session-1 node=2 bytes=320 period_us=10000 buffer_us=60000 '
+            b'duration_us=1000000 security=required-experimental time=LOCAL stack_phases=1 fault_deadline=1 '
+            b'rx_phase=1 rx_error=1 rx_status=1 rx_track=1 start_fault=1 tx_residency=1 deferred_trace=1 '
+            b'trace_origin=start rx_ledger=1 restart=0 pcm_duration_ms=1000 pcm_source_policy=half pcm_playout_policy=fixed\n')
+        self.assertTrue(gf._boot(raw,2))
+        self.assertFalse(gf._boot(raw,1))
+        self.assertFalse(gf._boot(raw+raw,2))
+        self.assertFalse(gf._boot(raw.replace(b'required-experimental',b'plaintext'),2))
+
+    def test_pair_uses_real_method_and_callback_checks(self):
+        from test_pcm_session_evidence import trace
+        peers = []
+        for n in (1,2):
+            raw = trace(n).replace(b'sent=300 tx_error=0',b'sent=0 tx_error=300')
+            service = dict(local_method=17,peer_method=33)
+            checks, session = gf.pcm.pcm_session_checks(raw,n,n-1,service,dict(peer_media=1))
+            self.assertTrue(checks['pcm_public_lifecycle'] and checks['pcm_callback_digests'])
+            self.assertFalse(checks['pcm_tx_success'])
+            damaged = raw.replace(b'frame=1 bytes=',b'frame=4 bytes=')
+            bad,_ = gf.pcm.pcm_session_checks(damaged,n,n-1,service,dict(peer_media=1))
+            self.assertFalse(bad['pcm_callback_digests'])
+            # Model the already-checked per-board layers to isolate pair gates.
+            sample = session['samples']
+            session.update(wire=PLAN,map=CENTRES)
+            peers.append(dict(node=n, observation_pass=True, mapped=mapped(n),
+                service=dict(local_method=17,peer_method=17),pcm_session=session,legacy_pcm_checks=checks,
+                retired=dict(endpoint_counts=session['counts'],callback_samples=sample),
+                envelopes=dict(tx=dict(counter=0,pd_length=324),rx=dict(counter=0,raw=324))))
+        report = gf.pair(*peers)
+        self.assertTrue(report['observation_pass'])
+        self.assertFalse(report['tx_success'])
+        self.assertFalse(report['all_submissions_consumed'])
+        self.assertFalse(report['air_verified'])
+        peers[1]['envelopes']['rx']['counter'] += 1
+        self.assertFalse(gf.pair(*peers)['observation_pass'])
+        peers[1]['envelopes']['rx']['counter'] -= 1
+        peers[0]['pcm_session']['replies'][0] = '00'
+        self.assertFalse(gf.pair(*peers)['observation_pass'])

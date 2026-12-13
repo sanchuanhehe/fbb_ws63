@@ -162,6 +162,7 @@ def main():
     p.add_argument('--seconds',type=int,default=100)
     p.add_argument('--full-window',action='store_true',help='retain requested observation duration after control FAIL/END; no device or verdict change')
     p.add_argument('--discovery-query-capture',action='store_true',help='explicit candidate client / known-peer standard server query; no PCM or media verdict')
+    p.add_argument('--gfsk2m-capture',action='store_true',help='explicit dual WS63 opaque secure 2 MHz control, full window only')
     p.add_argument('--periodic-body-capture',action='store_true',help='explicit secure periodic BODY/r1 bounded capture; separate observer, aggregate remains unqualified')
     p.add_argument('--periodic-body-fault-capture',action='store_true',help='explicit BODY peer-reset retirement capture; requires periodic capture and one reset target, never normal PCM or automatic recovery acceptance')
     p.add_argument('--periodic-body-fault-trigger',choices=('public-start','native-ready'),default='public-start',help='native-ready uses existing live OPEN records; not a public START witness, only for explicit BODY fault capture')
@@ -172,6 +173,10 @@ def main():
         a.coupler_rf or a.periodic_body_fault_capture or a.reset_server_after_stream_ms is not None or a.reset_client_after_stream_ms is not None):
         p.error('discovery query capture excludes media/RF/fault injection')
     if a.tx_pressure_capture and not a.body_transport_capture:p.error('TX pressure requires explicit BODY capture')
+    if a.gfsk2m_capture and (not a.full_window or a.discovery_query_capture or a.body_transport_capture
+           or a.periodic_body_capture or a.coupler_rf or a.reset_server_after_stream_ms is not None
+           or a.reset_client_after_stream_ms is not None):
+        p.error('WS63 GFSK2M requires the full paired window without other diagnostics')
     if a.periodic_body_capture and (a.body_transport_capture or a.tx_pressure_capture):p.error('periodic and FIFO BODY captures are distinct scopes')
     if Path(a.name).name!=a.name or a.name in ('.','..'): p.error('new artifact directory name required')
     if not 15<=a.seconds<=90000: p.error('seconds15..90000 required')
@@ -189,12 +194,19 @@ def main():
     order=[server,a.client_serial]; builds={a.client_serial:a.node1_build,server:a.node2_build}
     expected={}
     for sn,b in builds.items():
-        m=json.loads((b/'manifest.json').read_text()); node=1 if sn==a.client_serial else 2
+        raw_manifest=(b/'manifest.json').read_bytes()
+        m=json.loads(raw_manifest); node=1 if sn==a.client_serial else 2
         try:lead=source_lead(m)
         except ValueError as error:p.error(str(error))
         if m.get('control_node')!=node: p.error('build control-node mismatch')
-        image=b/'ws63-audio-sign.bin'; digest=hashlib.sha256(image.read_bytes()).hexdigest()
+        image=b/'ws63-audio-sign.bin'; signed=image.read_bytes();digest=hashlib.sha256(signed).hexdigest()
         if digest!=m['files']['ws63-audio-sign.bin']['sha256']: p.error('build image hash mismatch')
+        if a.gfsk2m_capture:
+            from gfsk2m_profile import installed_profile
+            try:installed_profile(m,signed)
+            except ValueError as error:p.error(str(error))
+        elif 'pcm_gfsk2m_version' in m or b'PCM_GFSK2M_' in signed:
+            p.error('GFSK2M control requires explicit --gfsk2m-capture')
         timer_audit=m['files'].get('owned-hci-timer-link-audit.json')
         if timer_audit and hashlib.sha256((b/'owned-hci-timer-link-audit.json').read_bytes()).hexdigest()!=timer_audit['sha256']:
             p.error('owned HCI timer link audit hash mismatch')
@@ -445,6 +457,9 @@ def main():
         # Only this declared composition needs the extra private source-arm
         # identity at capture admission. Preserve legacy expected JSON when
         # absent; never invent values for a missing/invalid build declaration.
+        if a.gfsk2m_capture:
+            expected[sn].update(pcm_gfsk2m_version=m['pcm_gfsk2m_version'],
+                                build_manifest_sha256=hashlib.sha256(raw_manifest).hexdigest())
         if m.get('pcm_idle_cancel_observation_version',0):
             expected[sn].update({k:m.get(k) for k in (
                 'pcm_idle_cancel_observation_version','pcm_source_release_version','pcm_source_arm_version')})
@@ -510,7 +525,7 @@ def main():
     for name in ('parent_auth_evidence.py','pcm_profile.py','control_campaign.py','analyze_control.py','parent_update_evidence.py','parent_timeout.py','commissioning.py','startup.py','stack_audit.py','lifecycle_evidence.py','service_config_evidence.py','service_event_evidence.py','service_channel_evidence.py','pcm_session_evidence.py','pcm_restart_evidence.py','pcm_observation_evidence.py','pcm_recovery_evidence.py','map_evidence.py','syncword_reference.py','hardware_session.py','provenance.py'):
         shutil.copy2(Path(__file__).with_name(name),out/name)
     observer_tools={}
-    if a.periodic_body_capture:
+    if a.periodic_body_capture or a.gfsk2m_capture:
         # Freeze the existing production tool modules, including transitive
         # read-only observers; never replay against later live module versions.
         for source in sorted(Path(__file__).parent.glob('*.py')):
@@ -524,7 +539,8 @@ def main():
               'reset_boundary_version':1,'reset_boundaries':{},'requested_seconds_after_resets':a.seconds,
               'body_transport_capture_version':int(a.body_transport_capture),
               'discovery_query_capture_version':int(a.discovery_query_capture),
-              'periodic_body_capture_version':int(a.periodic_body_capture),'periodic_observer_tools':observer_tools,
+              'periodic_body_capture_version':int(a.periodic_body_capture),'periodic_observer_tools':observer_tools if a.periodic_body_capture else {},
+              **({'gfsk2m_capture_version':1,'gfsk2m_observer_tools':observer_tools} if a.gfsk2m_capture else {}),
               'periodic_body_fault_capture_version':body_fault_version,
               'tx_pressure_capture_version':int(a.tx_pressure_capture),
               'initial_parent_interval_us':initial_interval,'iob_open_lead_events':open_lead_profile,'parent_timeout_ms':timeout_profile,'pcm_commissioning':commissioning_policy,'acquisition_failure_probe':partial_fixture,'media_loss_probe':loss_fixture,'full_window_requested':a.full_window,'termination_reason':'observation_active'}

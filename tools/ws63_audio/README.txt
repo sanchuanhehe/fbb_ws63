@@ -10479,3 +10479,21 @@ SDK 两次构建必须串行，将 n 设为 1 或 2，输出目录必须不存�
 实测时须分别核对 56 B 提案、真实 PHY 和保护、首事件父图及每次变化、退场后
 PCM_GFSK2M_MAP 和 PCM_GFSK2M_CRC。缺失不能判通过。禁止混用原厂 B2、
 运行期变参、非对齐、错误密钥、PSK4M 和标准 BODY 候选。不发布为产品能力。
+
+2 MHz 实验采集与离线复核
+现有 control_campaign.py 新增 --gfsk2m-capture，要求 --full-window、
+两个已回读的匹配构建和指定的 301/305 实验对。会独占串口、各复位一次，
+不执行烧写。禁止混用其他采集开关或故障注入。首次窗口与次数以
+docs/ws63_audio/hi3372-interop.md 的冻结记录为准，不能自动重试。
+已有 periodic_native_snapshot.capture_pair_resources 仅在该配置显式传入
+body_restart=False, gfsk2m=True 时核对两张镜像的标记与角色，沿用已退休
+现场的限时停核、只读和恢复，读取 13 个公共资源字段。不得在活动媒体中调用。
+原 BODY、重启、故障统计与耦合器选项不适用。退场快照不能证明启动前完整回读。
+
+离线只读命令（不启动会话或操作设备，Python 3，在根目录执行）
+python3 -B tools/ws63_audio/gfsk2m_evidence.py artifacts/ws63-audio/<已结束的本轮目录>
+读取原判据、campaign.json、两端 UART、构建清单和签名镜像。输出 JSON 到 stdout。
+按原始身份检查 2 MHz 计划、父图、实际安装、收发记录、正式回调及归还，
+仅 strict_pass 为真才退出 0。observation_pass 是更窄的本地诊断项，
+不抵消原始控制失败、帧差或 UNCONFIRMED。pd22_minus_slot 为本端相对已选
+方向槽起点的 16 位余数，没有确定的跨芯片硬件语义。

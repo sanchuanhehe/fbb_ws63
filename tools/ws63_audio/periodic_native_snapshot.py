@@ -387,7 +387,7 @@ def source_timer_observation(values):
         values={k:values.get(k) for k in keys},scope='two actual retained handles, neither has armed or admitted work')
 
 
-def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_public=False,crypto_worker=False,coupler_rf=False,r1_epoch=False):
+def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_public=False,crypto_worker=False,coupler_rf=False,r1_epoch=False,gfsk2m=False):
     build=build.resolve();out=out.resolve();flash=json.loads(flash_record.read_text());m=json.loads((build/'manifest.json').read_text())
     allowed=COUPLER_PAIR if coupler_rf is True else AUDIO_PAIR
     if type(coupler_rf) is not bool or serial not in allowed or not out.is_relative_to(ROOT/'artifacts'):
@@ -408,7 +408,13 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
         raise ValueError('retired crypto worker identity requires explicit BODY resources and IRQ cost revision1')
     if type(r1_epoch) is not bool or r1_epoch and (not body_restart or periodic or m.get('pcm_r1_failures_audit') is not True):
         raise ValueError('retained R1 epoch requires explicit BODY resources and existing R1 failure audit')
-    if m.get('pcm_body_transport_version')!=2 or m.get('pcm_recovery_experiment') or (m.get('pcm_restart_experiment') and not body_restart):
+    if type(gfsk2m) is not bool or (gfsk2m and any((body_restart,periodic,fault_public,crypto_worker,coupler_rf,r1_epoch))):
+        raise ValueError('GFSK2M allows only common retired resources on the WS63 pair')
+    if gfsk2m:
+        from gfsk2m_profile import installed_profile
+        installed_profile(m,signed)
+    elif ('pcm_gfsk2m_version' in m or b'PCM_GFSK2M_' in signed or m.get('pcm_body_transport_version')!=2
+          or m.get('pcm_recovery_experiment') or (m.get('pcm_restart_experiment') and not body_restart)):
         raise ValueError('single-session BODY or explicit retained-restart resource-only candidate required')
     witnesses=image_witnesses(signed)
     out.mkdir(exist_ok=False);shutil.copy2(__file__,out/'driver.py')
@@ -519,7 +525,7 @@ def capture(serial,build,out,flash_record,periodic,*,body_restart=False,fault_pu
 
 
 
-def capture_pair_resources(requests,output,*,body_restart=True,fault_public=False,crypto_worker=False,coupler_rf=False):
+def capture_pair_resources(requests,output,*,body_restart=True,fault_public=False,crypto_worker=False,coupler_rf=False,gfsk2m=False):
     """Retire observations before parsing owners; never grants another round.
 
     Exactly the authorized pair. Each capture is the existing blocking bounded
@@ -529,7 +535,9 @@ def capture_pair_resources(requests,output,*,body_restart=True,fault_public=Fals
     KeyboardInterrupt/SystemExit still propagate. Snapshot failure is evidence
     failure,not proof of a corrupt resource or a successful lifecycle.
     """
-    if body_restart is not True or type(fault_public) is not bool or type(crypto_worker) is not bool:
+    if type(gfsk2m) is not bool or (gfsk2m and (body_restart is not False or fault_public or crypto_worker or coupler_rf)):
+        raise ValueError('isolated protected WS63 GFSK2M resource pair required')
+    if (not gfsk2m and body_restart is not True) or type(fault_public) is not bool or type(crypto_worker) is not bool:
         raise ValueError('explicit retained BODY resource pair and typed options required')
     if not isinstance(requests,(list,tuple)) or len(requests)!=2 or any(
         not isinstance(q,dict) or set(q)!={'serial','build','flash_record'} for q in requests):
@@ -542,6 +550,15 @@ def capture_pair_resources(requests,output,*,body_restart=True,fault_public=Fals
         raise ValueError('fresh artifact output required')
     normalized=[dict(serial=q['serial'],build=str(Path(q['build']).resolve()),
         flash_record=str(Path(q['flash_record']).resolve())) for q in requests]
+    if gfsk2m:
+        from gfsk2m_profile import installed_profile
+        nodes=set()
+        for q in normalized:
+            root=Path(q['build'])
+            manifest=json.loads((root/'manifest.json').read_bytes())
+            installed_profile(manifest,(root/'ws63-audio-sign.bin').read_bytes())
+            nodes.add(manifest['control_node'])
+        if nodes!={1,2}:raise ValueError('two distinct GFSK2M nodes required')
     output.mkdir(exist_ok=False);shutil.copy2(__file__,output/'driver.py')
     report=dict(version=1,requests=normalized,boards={},completed=False,resources_quiet=False,
         CPU_resumed=False,scope=capture_pair_resources.__doc__,full_acceptance=False)
@@ -551,7 +568,8 @@ def capture_pair_resources(requests,output,*,body_restart=True,fault_public=Fals
     for q in normalized:
         sn=q['serial'];report['boards'][sn]=dict(phase='capturing',quiet=False,resumed=False);save()
         try:
-            options=dict(body_restart=True,fault_public=fault_public,crypto_worker=crypto_worker)
+            options=dict(body_restart=body_restart,fault_public=fault_public,crypto_worker=crypto_worker)
+            if gfsk2m:options['gfsk2m']=True
             if coupler_rf:options['coupler_rf']=True
             result=capture(sn,Path(q['build']),output/sn,Path(q['flash_record']),False,**options)
             identity=result.get('image_witness')
