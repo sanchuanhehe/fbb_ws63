@@ -99,7 +99,8 @@ build_component()
 
 if("$ENV{WS63_AUDIO}" STREQUAL "1")
     if("$ENV{WS63_AUDIO_PCM_SESSION}" STREQUAL "1")
-        if("$ENV{WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE}" STREQUAL "1")
+        if("$ENV{WS63_AUDIO_PCM_CONTROLLER_CLOCK_CAPTURE}" STREQUAL "1" OR
+           "$ENV{WS63_AUDIO_VENDOR_TX_RETIRE}" STREQUAL "1")
             target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=dts_gle_read_cur_clock)
         endif()
         target_link_options(${TARGET_NAME} PRIVATE -Wl,--wrap=create_thread)

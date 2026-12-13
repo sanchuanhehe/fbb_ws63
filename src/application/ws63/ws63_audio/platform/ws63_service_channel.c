@@ -1030,6 +1030,9 @@ audio_result ws63_service_channel_source_start(ws63_service_channel *s,uint32_t 
     r=audio_as_owner_source_started(s->owner,s->generation);
     if(r!=AUDIO_OK) { (void)ws63_native_tx_pause(s->native.handle,s->generation);return r; }
     s->transmitting=1;s->tx_started_generation=generation;s->tx_startup_count=0;
+#ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+    s->tx_retire.used=0;s->tx_retire.omitted=0;
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     s->timing.source_generation=generation;s->timing.origin_valid=s->timing.tx_used=0;
     s->timing.tx_attempts=s->timing.tx_accepted=s->timing.tx_rejected=s->timing.origin_checks=0;
@@ -1335,6 +1338,10 @@ static audio_result tx_completions(ws63_service_channel *s,uint16_t *collected)
 #endif
         if(s->tx_started_generation && s->tx_startup_count<4)
             s->tx_startup[s->tx_startup_count++]=result;
+#ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+        if(s->tx_started_generation)ws63_tx_retire_record(&s->tx_retire,&result,s->generation,
+                                                        s->tx_started_generation,s->native.handle);
+#endif
         if(done.ready && s->media_enabled)s->callbacks.sent(s->callbacks.user,
             (audio_stream_handle){done.generation,1},done.ticket,done.result);
     }

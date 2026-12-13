@@ -98,7 +98,8 @@ class DeviceServerEvidence(unittest.TestCase):
         iv_last = links + ['--vendor-iv-last']
         # Stop at the first output operation, before creating files or calling the SDK.
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
-            valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links, iv_last)
+            valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links, iv_last,
+                     iv_last + ['--vendor-tx-retire'])
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
@@ -132,6 +133,8 @@ class DeviceServerEvidence(unittest.TestCase):
             reject(links + ['--pcm-restart'])
             reject(['--vendor-iv-last'])
             reject(readback + ['--vendor-iv-last'])
+            reject(links + ['--vendor-tx-retire'])
+            reject(['--vendor-tx-retire'])
             for profile in valid[1:]:
                 for option in ('--query-vendor-context', '--query-native-auth', '--pcm-secure', '--query-peer-source',
                                '--query-native-open', '--query-source-config', '--peer-discovery'):

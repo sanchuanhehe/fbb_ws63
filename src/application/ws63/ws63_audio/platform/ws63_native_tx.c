@@ -224,6 +224,31 @@ static int live(void)
 #if !defined(WS63_AUDIO_NATIVE_TEST) && (!defined(WS63_AUDIO_VENDOR_RX_BASE) || !defined(WS63_AUDIO_PCM_SECURE))
 #error Only the authenticated vendor RX-base follower may sample TX descriptors
 #endif
+#ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+/* The vendor compares a single coarse sample against every owned node it
+ * pops in this call. No extra native clock read. Observe at most two slots
+ * and retain neither the auxiliary pointer nor any link security material.
+ * Same-event evidence remains conditional on the stable offset and caller. */
+void ws63_native_tx_flush_clock(uint32_t coarse)
+{
+    unsigned k=osal_irq_lock();
+    if(path.active && path.env) {
+        uint16_t event=u16(path.env+148);
+        uint32_t shift=u32(path.env+84);
+        for(unsigned i=0;i<WS63_TX_CREDITS;i++) {
+            slot *s=&path.slots[i];
+            ws63_tx_pd_snapshot *d=&s->result.pd;
+            if(s->state!=INFLIGHT || !d->armed)continue;
+            d->clock_sampled=0;
+            if(!s->node || !s->aux || pointer(s->node+12)!=s->aux ||
+               s->index!=d->index || u16(s->node+4)!=s->index)continue;
+            d->clock_event=event;d->coarse=coarse;d->shift=shift;
+            d->deadline=u32(s->aux+8);d->clock_sampled=1;
+        }
+    }
+    osal_irq_restore(k);
+}
+#endif
 /* Called under the same IRQ exclusion as original START return. Do not
  * interpret a head match or a retirement bit as a radio transmission. */
 void ws63_native_tx_observe_installed(void *env,uint32_t generation,uint16_t callback_event,int result)
@@ -1335,7 +1360,7 @@ void evt_task_gle_iob_prog_hci_data(void *env)
             s->result.native_event=u16(path.env+148);
             s->result.programmed_us=uapi_tcxo_get_us();
 #ifdef WS63_AUDIO_VENDOR_TX_PD
-            if(path.stats.programmed<=4u) {
+            if(path.stats.programmed<=WS63_TX_PD_LIMIT) {
                 uint32_t off=(uint32_t)g_em_comm_txpd_desc_offset+28u*s->index;
                 if(off<=UINT16_MAX && off+28u<=g_em_size) {
                     ws63_tx_pd_snapshot *d=&s->result.pd;
@@ -1385,6 +1410,12 @@ int evt_task_gle_iob_tx_node_free(void *node)
             s->result.status8=u16(pd+8);s->result.status10=u16(pd+10);
 #ifdef WS63_AUDIO_VENDOR_TX_PD
             if(s->result.pd.armed)s->result.pd.retire_event=u16(path.env+148);
+#ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+            ws63_tx_pd_snapshot *d=&s->result.pd;
+            if(d->clock_sampled && (d->clock_event!=d->retire_event ||
+               d->shift!=u32(path.env+84) || !s->aux || pointer(s->node+12)!=s->aux ||
+               d->deadline!=u32(s->aux+8)))d->clock_sampled=0;
+#endif
 #endif
             s->result.retire_pc=(uint32_t)(uintptr_t)__builtin_return_address(0);
             int still_live=live();

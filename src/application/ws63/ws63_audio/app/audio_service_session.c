@@ -2252,11 +2252,31 @@ static __attribute__((noinline)) void rx_custody_report(void)
         q.copy_retired,q.copy_cancelled,q.binds,q.unbinds,q.saturated,q.queued,q.delivered,q.used,q.borrowed,
         q.active_bindings,osal_in_interrupt());
 }
+#ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+static __attribute__((noinline)) void tx_retire_report(void)
+{
+    /* Called from the same post-close outlet as TX_LEDGER. Do not read
+     * old descriptors or the native clock here. */
+    const ws63_tx_retire_trace *t=&channel.tx_retire;
+    if(!channel.tx_final_valid || !channel.native.native_retired || osal_in_interrupt())return;
+    osal_printk("[AUDIOPCM] TX_RETIRE_TRACK version=1 parent=%u source=%u epoch=%u handle=%u count=%u capacity=%u overflow=%u words=%u irq=0\r\n",
+        channel.generation,channel.tx_started_generation,channel.native.epoch,channel.native.handle,
+        t->used,WS63_TX_PD_LIMIT,t->omitted,(unsigned)WS63_RETIRE_WORDS);
+    for(unsigned i=0;i<t->used;i+=WS63_RETIRE_PER_LINE) {
+        char line[WS63_RETIRE_TEXT];
+        ws63_tx_retire_encode(t,i,line);
+        osal_printk("[AUDIOPCM] TX_RETIRE_BLOCK offset=%u data=%s\r\n",i,line);
+    }
+}
+#endif
 static __attribute__((noinline)) void tx_ledger_report(void)
 {
     /* After native close, once per channel. Read the owner-held snapshot, not
      * an additional large stack copy. Counts measure retirement, not peer RX. */
     const ws63_native_tx_stats *s=&channel.tx_final;
+#ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+    tx_retire_report();
+#endif
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
     service_timing_report();
     osal_printk("[AUDIOPCM] TX_TARGET_SCOPE generation=%u waits=%u missed=%u rejected=%u irq=0\r\n",

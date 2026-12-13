@@ -2513,3 +2513,22 @@ sha256sum --quiet -c "$r/inputs.sha256"
 python3 -B "$p/test_tx_retire_relation.py"
 python3 -B "$p/tx_retire_relation.py" | cmp - "$r/result.json"
 ```
+
+### T 端逐票观测构建
+
+`--vendor-tx-retire` 只能与 309 作为 T 的原 IV_LAST 全套参数使用。从仓库根
+复用 `artifacts/ws63-audio/build-fangge-media-309-iv-last-20261214/driver-command.json`
+中 argv，仅换到新的构建目录并附加此开关。使用原 SDK 和 Python 3，
+构建更新共享输出，不烧录。保持独占。无此开关时旧版本仍只取前四笔。
+
+主机使用 CTest 的 `vendor_tx_pd_owner_and_first_four` 和
+`vendor_tx_retire_clock_ownership_and_limits`。ROM、时钟调用者、硬件、
+分配和完成均为夹具。上线还需核查最终 ELF 的唯一原始读、返回地址、
+原厂分支、业务构建与回读身份。
+
+原生释放后任务侧输出 TX_RETIRE_TRACK 和 TX_RETIRE_BLOCK。每行至多三条，
+每条 12 个十六位十六进制数，高位在前。依次为票号、装载及归还事件、
+本次 PD 与原生 START 返回时的头、PD 两个原始状态字、覆盖掩码、
+调整后的粗时钟和软件期限各两字。掩码从低位起依次检查归属、活动退休、
+观察时机、同事件时钟、对齐、长度、计数关系及初始状态。结果须再与
+旧四条、真实调用者和最终总账核对。记录满时另记遗漏，不重用旧样本。

@@ -4,6 +4,9 @@
 #include "ws63_native_channel.h"
 #include "ws63_audio_periodic.h"
 #include "ws63_native_tx.h"
+#ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+#include "ws63_tx_retire_trace.h"
+#endif
 #include "ws63_service_tx.h"
 #include "ws63_radio_planner.h"
 #ifdef WS63_AUDIO_PCM_BODY_TRANSPORT
@@ -364,6 +367,9 @@ typedef struct ws63_service_channel {
      * Keep outside tx_stats to avoid multiplying copies in pool snapshots. */
     ws63_native_tx_result tx_startup[4];
     uint8_t tx_startup_count;
+#ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+    ws63_tx_retire_trace tx_retire;
+#endif
     long task;
     uint64_t deadline_us;
     /* First OPEN only, Host-owned metadata. No native/payload references.

@@ -69,14 +69,26 @@ typedef struct {
 const ws63_native_prefix_trace *ws63_native_tx_prefix_retired(void);
 #endif
 #ifdef WS63_AUDIO_VENDOR_TX_PD
-/* First four programs only. All offsets are local EM bytes. No reference
- * escapes the owned slot. Never follow a sampled SED or TXPD pointer. */
+/* Four initial programs, or the bounded single-window trace. All offsets
+ * are local EM bytes. Never follow a sampled SED or TXPD pointer. */
+#ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+#define WS63_TX_PD_LIMIT 300u
+#define WS63_TX_FLUSH_CLOCK_RETURN 12u
+void ws63_native_tx_flush_clock(uint32_t coarse);
+#else
+#define WS63_TX_PD_LIMIT 4u
+#endif
 typedef struct {
     uint16_t handle,index,original,offset,pd,program4,program24;
     uint16_t callback,event,head,head_end,sed26,sed100,sed156;
     uint16_t pd4,pd8,pd10,pd18,pd22,pd24,retire_event;
     int native_result;
     uint8_t armed,observed;
+#ifdef WS63_AUDIO_VENDOR_TX_RETIRE
+    uint16_t clock_event;
+    uint32_t coarse,shift,deadline;
+    uint8_t clock_sampled;
+#endif
 } ws63_tx_pd_snapshot;
 #endif
 #if defined(WS63_AUDIO_PCM_TX_ENVELOPE) || defined(WS63_AUDIO_VENDOR_TX_PD)
