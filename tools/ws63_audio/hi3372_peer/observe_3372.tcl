@@ -22,6 +22,21 @@ if {$::env(PEER_LAYOUT) eq "stock-native-media-icb" &&
 }
 # The launcher verifies the installed signed image before handing off its
 # digest. Never arm a media trigger on one of the earlier control layouts.
+set sed_stage [expr {$::env(PEER_STAGE) eq "sed-txpd-boot-trace"}]
+if {[info exists ::env(PEER_SED_READBACK)] && $::env(PEER_SED_READBACK) ne ""} {
+    if {![regexp {^[0-9a-f]{64}$} $::env(PEER_SED_READBACK)] ||
+        $::env(PEER_LAYOUT) ne "stock-native-media-start" ||
+        (!$sed_stage && $::env(PEER_STAGE) ne "retired")} {
+        error "unexpected SED readback identity or stage"
+    }
+    echo "SED_READBACK=$::env(PEER_SED_READBACK)"
+}
+if {$sed_stage && ($::env(PEER_LAYOUT) ne "stock-native-media-start" ||
+    ![info exists ::env(PEER_SED_READBACK)] || $::env(PEER_SED_READBACK) eq "" ||
+    ![info exists ::env(PEER_SED_WINDOW)] ||
+    $::env(PEER_SED_WINDOW) ne "hi3372-txpd-sed-window-20261213")} {
+    error "SED observation requires the separate START/WAKE diagnostic window"
+}
 foreach {layout digest} {
     stock-native-media-flow  018f6e9ebab3b963e3b0e462510f90a81c07c61c0511956fc4e7b5d766c41c14
     stock-native-media-clock 97afd6a03d70d4e7a01dd453d0003bd1c9e61360909d9b724532cd6f267e9d92
@@ -33,7 +48,7 @@ foreach {layout digest} {
         (![info exists ::env(PEER_SIGNED_SHA256)] || $::env(PEER_SIGNED_SHA256) ne $digest)} {continue}
     if {$::env(PEER_LAYOUT) ne $layout ||
         ![info exists ::env(PEER_SIGNED_SHA256)] || $::env(PEER_SIGNED_SHA256) ne $digest ||
-        $::env(PEER_STAGE) ni {"boot" "retired"} ||
+        (!$sed_stage && $::env(PEER_STAGE) ni {"boot" "retired"}) ||
         ([info exists ::env(PEER_BCPU_STATUS_WINDOW)] && $::env(PEER_BCPU_STATUS_WINDOW) ne "0")} {
         error "$layout requires the pinned image, normal boot and post-window readout only"
     }
@@ -72,7 +87,7 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
     set first_event [expr {$::env(PEER_STAGE) eq "first-iob-event-boot-trace"}]
     set b4_tx [expr {$::env(PEER_STAGE) eq "b4-tx-boot-trace"}]
     stock_b2_schedule_boot_trace 1 [expr {!$crc_init && !$first_event && !$b4_tx}] $crc_init $first_event $b4_tx
-} elseif {$::env(PEER_STAGE) eq "media-txpd-boot-trace"} {
+} elseif {$sed_stage || $::env(PEER_STAGE) eq "media-txpd-boot-trace"} {
     set dir [file dirname [info script]]
     source [file join $dir stock_acb_offset_trace.tcl]
     source [file join $dir stock_b2_schedule_trace.tcl]

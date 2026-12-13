@@ -1885,6 +1885,7 @@ def review(trial):
         return review_incoming(trial, plan)
     pair = (plan.get('ws63_signed'),plan.get('ws63_package'))
     check_install_pair(signed, pair, plan)
+    txpd_trial = signed == HOST_DOWN_SIGNED or plan.get('sed_map_trace_version') == 3
     with_install = pair in INSTALL_PAIRS
     query_media = signed in HOST_MEDIA_IMAGES
     guarded = signed == HOST_GUARD_SIGNED or query_media
@@ -1963,7 +1964,7 @@ def review(trial):
             trace_name = 'first-iob-event-boot-trace.log'
         if with_b4:
             trace_name = 'b4-tx-boot-trace.log'
-        if signed == HOST_DOWN_SIGNED:
+        if txpd_trial:
             result.update(diagnostic_only=True, performance_eligible=False,
                           txpd=read_trace(fangge, snapshot))
         elif with_install:
@@ -1975,7 +1976,7 @@ def review(trial):
                 raise ValueError('phase-control image identity differs')
             if guarded and not guarded_code_info_matches(signed, name, sha(live)):
                 raise ValueError('guarded Host path live code-info differs from the pinned image')
-        if signed != HOST_DOWN_SIGNED:
+        if not txpd_trial:
             trace = (fangge/trace_name).read_bytes()
             if sha(trace) != snapshot[trace_hash]:
                 raise ValueError('phase-control trace hash mismatch')
@@ -1995,7 +1996,7 @@ def review(trial):
             vendor_schedule = decode_vendor_schedule(trace.decode(errors='replace'), snapshot['boot_exit'],
                                                      with_parent=with_parent)
             execution = dict(verified=vendor_schedule.get('configured') == 40, scope='live_readback_at_search')
-        elif signed == HOST_DOWN_SIGNED:
+        elif txpd_trial:
             execution = dict(verified=False, scope='halted_txpd_not_normal_install_boot')
         elif with_install:
             execution = install_boot_evidence(trace,snapshot['boot_exit'])
@@ -2172,7 +2173,7 @@ def review(trial):
         result['outcome'] = result['open']['outcome']
     if pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR and result['confirmed'] and not result.get('b2_queue', {}).get('confirmed'):
         result.update(confirmed=False, outcome='b2_queue_unverified')
-    if signed == HOST_DOWN_SIGNED and result['confirmed']:
+    if txpd_trial and result['confirmed']:
         result.update(confirmed=False, outcome='intrusive_txpd_diagnostic_only')
     if fixed_opcode == 0x2802:
         result['standard_fixed_group_confirmed'] = result['confirmed']

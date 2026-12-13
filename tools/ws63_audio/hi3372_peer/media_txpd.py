@@ -2,10 +2,11 @@
 import hashlib
 import re
 
-from sed_channels import snapshot as channel_snapshot
+from sed_channels import as_hex, projections, snapshot as channel_snapshot
 
 
 TRACE = 'media-txpd-boot-trace'
+SED_TRACE = 'sed-txpd-boot-trace'
 EM = 0x59810000
 # Fixed signed image only, verified by inspect_bmic_tx_pool. The low table
 # boundary is retained for SED / TXPD; it does not bound the data pool.
@@ -19,15 +20,16 @@ WIDTHS = dict(ids=6, count=2, phase=4, event=4, sed_base=4, sed_crc=3, pd_base=4
 
 
 def read_trace(directory, snapshot):
-    data = (directory / (TRACE + '.log')).read_bytes()
+    stage = SED_TRACE if snapshot.get('sed_map_trace_version') == 3 else TRACE
+    data = (directory / (stage + '.log')).read_bytes()
     if (snapshot.get('diagnostic_only') is not True or snapshot.get('media_txpd_trace') is not True
             or 'vendor_install_boot_sha256' in snapshot or
             snapshot.get('media_txpd_trace_sha256') != hashlib.sha256(data).hexdigest()):
         raise ValueError('unbound or mixed TXPD trace')
-    return decode(data, snapshot['boot_exit'])
+    return decode(data, snapshot['boot_exit'], stage=stage)
 
 
-def decode(data, boot_exit):
+def decode(data, boot_exit, *, stage=TRACE):
     lines = data.decode(errors='replace').splitlines()
     tags = ('B2_SCHEDULE reset=', 'IOB_TXPD_ENTRY ', 'OFFSET_TRACE cleanup=',
             'B2_SCHEDULE mcpu_after=', 'PEER_STAGE_OK=')
@@ -36,7 +38,7 @@ def decode(data, boot_exit):
             selected[0] != tags[0]+'confirmed' or not selected[1].startswith(tags[1]) or
             selected[2] != tags[2]+'running' or not selected[3].startswith(tags[3]) or
             not re.search(r'\bauthenticated 1 allrunning 1(?: |$)', selected[3]) or
-            selected[4] != tags[4]+TRACE):
+            stage not in (TRACE, SED_TRACE) or selected[4] != tags[4]+stage):
         raise ValueError('missing, repeated or unrestored TXPD stop')
     fields = selected[1].split()[1:]
     row = dict(piece.split('=', 1) for piece in fields)
@@ -45,7 +47,7 @@ def decode(data, boot_exit):
     widths = {**WIDTHS, **V2} if v2 else WIDTHS
     if v3:
         widths.update(V3)
-    if (len(fields) != len(row) or set(row) != set(REGISTERS) | set(widths) |
+    if ((stage == SED_TRACE and not v3) or len(fields) != len(row) or set(row) != set(REGISTERS) | set(widths) |
             {'version', 'pc', 'state', 'halt_read_ms'} or row['state'] not in ('partial','complete')
             or row['version'] not in ('1','2','3') or (row['pc'],row['ra']) != ('0x3c4fa','0x0003c4f2')
             or not re.fullmatch('[0-9]+', row['halt_read_ms'])):
@@ -151,3 +153,47 @@ def relate(descriptor, tx, pcm, uart):
                     if identity and descriptor.get('prefix') and descriptor['constructed_pcm'] else None),
                 follower_crc_equal=(int(crc[0][0],16)==int(crc[0][1],16)==descriptor['sed_crc']
                     if len(crc)==1 and 'sed_crc' in descriptor else None))
+
+
+def bind_map(control, media_checks, descriptor, comparison):
+    """Join a single constructor to the Host and B2 without identifying an RF packet."""
+    opened = control.get('open', {})
+    context = opened.get('vendor_context', {})
+    paths = opened.get('host_paths', {})
+    maps = descriptor.get('sed_maps')
+    matching = control.get('txpd') == descriptor
+    checks = dict(
+        diagnostic=bool(matching and control.get('diagnostic_only') and
+                        control.get('performance_eligible') is False and not control['confirmed']),
+        constructor=bool(maps and descriptor.get('constructed_pcm') and descriptor.get('dli_matches_item')),
+        first_host_item=all(comparison.get(k) is True for k in
+                            ('member_matches_host','first_host_psn_equal','first_host_prefix_equal')),
+        host_path=all(media_checks.get(k) is True for k in
+                      ('open_member','dual_path','same_member','first_tx_handoff')),
+        member=bool(paths.get('same_member') and paths.get('ready') and not paths.get('conflicts') and
+                    paths['group_handle'] == descriptor.get('local_group') and
+                    opened.get('member_hci',{}).get('complete') and opened.get('label_before_create')),
+        protected_b2=bool(control.get('protected') and context.get('confirmed') and
+                          control.get('b2_queue',{}).get('confirmed')),
+        follower_install=bool(opened.get('vendor_install',{}).get('confirmed') and
+                              opened.get('vendor_radio',{}).get('confirmed')))
+    result = dict(checks=checks, bound=False, rf_confirmed=False,
+                  scope='Single G constructor and protected T proposal. No live transition or delivery verdict.')
+    if not all(checks.values()):
+        return result
+    ctx, = context['records']
+    radio, = opened['vendor_radio']['maps']
+    # Controller-local group (e.g. 0) and external set (e.g. 8) have different scopes.
+    checks['external_group'] = (str(paths['set']),str(paths['label'])) == (ctx['group'],ctx['label'])
+    checks['parent_identity'] = (ctx['generation'],ctx['acb']) == (radio['generation'],radio['acb'])
+    if not all(checks.values()):
+        return result
+    first = radio['parent_sed']
+    candidates = projections(int.from_bytes(bytes.fromhex(first),'little'))
+    result.update(bound=True, g_generation=paths['generation'], g_parent=paths['connection'],
+                  g_local_group=paths['group_handle'], g_handle=paths['handle'],
+                  g_constructor_event=descriptor['event_raw'], t_generation=int(ctx['generation']),
+                  t_acb=int(ctx['acb']), group=paths['set'], label=paths['label'], instant=int(ctx['instant']),
+                  t_proposal_parent=first, g_parent_matches_t_proposal=maps['parent']==first,
+                  g_child_matches_t_projection=[k for k,v in candidates.items() if v and as_hex(v)==maps['child']])
+    return result

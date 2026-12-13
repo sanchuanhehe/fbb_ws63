@@ -1,0 +1,116 @@
+"""Synthetic AP1 receipts. No probe, UART or OpenOCD access."""
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import observe_309 as observer
+
+
+class SedReadback(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        base = root / "artifacts/ws63-audio"
+        self.origin = base / observer.WAKE_DEPLOYMENT
+        self.trial = base / observer.SED_TRIAL
+        self.output = self.trial / "readback309"
+        self.trial.mkdir(parents=True)
+        (self.origin / "flash309").mkdir(parents=True)
+        self.image = b"i" * 0x192340
+        self.xip = self.image.ljust(0x193000, b"\xff")
+        (root / "ws63-audio-sign.bin").write_bytes(self.image)
+        (root / "ws63-audio-app.fwpkg").write_bytes(b"fixture")
+        pair = (hashlib.sha256(self.image).hexdigest(), hashlib.sha256(b"fixture").hexdigest())
+        self.meta = dict(peer_announcer=True, image_sha256=pair[0], package_sha256=pair[1],
+                         application_begin=0x230000, application_end=0x3c3000,
+                         candidate_and_package_contract="fixture")
+        flash = dict(self.meta, serial="23121309", entry="ws63-audio", terminal=True,
+                     phase="finished", reset_exit=0, flash_exit=0)
+        self.metadata = self.origin / "flash309/metadata.json"
+        self.metadata.write_text(json.dumps(flash))
+        self.plan = self.trial / "plan.json"
+        xip = hashlib.sha256(self.xip).hexdigest()
+        self.plan.write_text(json.dumps(dict(original_309_deployment=self.origin.name,
+            ws63_trial=self.trial.name, ws63_deployment=self.trial.name, sed_map_trace_version=3,
+            diagnostic_only=True, performance_eligible=False, media_txpd_trace=True, rounds=1, retry=0,
+            ws63_signed=pair[0], ws63_package=pair[1], readback_309_expected=xip)))
+        for mock in (patch.multiple(observer, ROOT=root, WAKE_XIP=xip,
+                     WAKE_FLASH=hashlib.sha256(self.metadata.read_bytes()).hexdigest(),
+                     FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR=pair),
+                     patch.object(observer, "peer_announcer_identity", return_value="fixture"),
+                     patch.object(observer, "peer_announcer_metadata", return_value=self.meta)):
+            mock.start()
+            self.addCleanup(mock.stop)
+        runner = patch.object(observer.subprocess, "run", side_effect=self.fake_ap1)
+        self.proc = runner.start()
+        self.addCleanup(runner.stop)
+        self.original = observer.readback_announcer(self.origin, root, self.origin / "readback309")
+        self.proc.reset_mock()
+
+    def fake_ap1(self, command, *, stdout, **kwargs):
+        cfg = Path(command[-1])
+        script = cfg.read_text().splitlines()
+        self.assertIn("set WS63_FLASH 0", script)
+        self.assertIn("adapter serial 23121309", script)
+        stdout.write(b"CODE_BEGIN=running\n")
+        (cfg.parent / "application.bin").write_bytes(self.xip)
+        for line in script:
+            if line.startswith("echo SED_AP1="):
+                stdout.write((line[5:] + "\n").encode())
+        stdout.write(b"CODE_END=running\n")
+        return observer.subprocess.CompletedProcess(command, 0)
+
+    def readback(self):
+        return observer.readback_announcer(self.trial, observer.ROOT, self.output)
+
+    def test_read_only_reuse_preserves_identity_but_binds_new_window(self):
+        self.assertEqual(self.readback(), self.original)
+        self.assertEqual(observer.verified_announcer(self.trial), self.original)
+        self.assertNotIn("nonce", json.loads((self.origin / "readback309/result.json").read_text()))
+        with self.assertRaises(FileExistsError):
+            self.readback()
+        self.proc.assert_called_once()
+
+    def test_prior_log_and_receipt_cannot_replace_new_read(self):
+        self.readback()
+        for name in ("openocd.log", "readback.cfg", "result.json"):
+            with self.subTest(name=name):
+                path = self.output / name
+                current = path.read_bytes()
+                path.write_bytes((self.origin / "readback309" / name).read_bytes())
+                with self.assertRaises(ValueError):
+                    observer.verified_announcer(self.trial)
+                path.write_bytes(current)
+        self.plan.write_text(self.plan.read_text() + "\n")
+        with self.assertRaises(ValueError):
+            observer.verified_announcer(self.trial)
+
+    def test_original_and_current_full_readback_both_required(self):
+        self.readback()
+        for path in (self.output / "application.bin", self.origin / "readback309/application.bin",
+                     self.metadata):
+            with self.subTest(path=path):
+                data = path.read_bytes()
+                path.write_bytes(data[:-1] + b"\0")
+                with self.assertRaises(ValueError):
+                    observer.verified_announcer(self.trial)
+                path.write_bytes(data)
+
+    def test_wrong_modes_rejected_before_read(self):
+        plan = json.loads(self.plan.read_text())
+        for field, value in (("media_txpd_trace", 1), ("diagnostic_only", False),
+                ("performance_eligible", True), ("sed_map_trace_version", 2),
+                ("original_309_deployment", self.trial.name), ("ws63_trial", self.origin.name),
+                ("ws63_package", "other"), ("rounds", 2), ("retry", 1)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.plan.write_text(json.dumps(dict(plan, **{field: value})))
+                self.readback()
+        self.plan.write_text(json.dumps(plan))
+        (self.trial / "flash309").mkdir()
+        with self.assertRaises(ValueError):
+            self.readback()
+        self.proc.assert_not_called()

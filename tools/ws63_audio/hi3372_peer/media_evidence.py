@@ -12,7 +12,7 @@ import re
 import struct
 
 from credit_tail import decode_tail
-from media_txpd import read_trace, relate
+from media_txpd import bind_map, read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
                           check_install_pair, check_refresh_receipt, read_objects, native_open_record, host_path_record)
 from observe_309 import verified_announcer
@@ -791,12 +791,15 @@ def review(trial):
         clock = media_clock(read('media-clock'),rev,trace)
         checks['media_clock'] = bool(clock and clock['consistent'])
         extra['media_clock'] = clock
-    if signed == HOST_DOWN_SIGNED:
+    if signed == HOST_DOWN_SIGNED or plan.get('sed_map_trace_version') == 3:
         descriptor = read_trace(d, g)
         observations = relate(descriptor, tx, read('first-tx-icb')[77:85],
                               uart[t['reset_boundary']['offset']:])
         extra.update(diagnostic_only=True, performance_eligible=False, txpd=descriptor,
                      txpd_comparison=observations)
+        if plan.get('sed_map_trace_version') == 3:
+            from compare_native_parent import review as control_review
+            extra['map_binding'] = bind_map(control_review(root), checks, descriptor, observations)
     return dict(**extra,**supplemental,scope='independent local clocks and endpoint checks, also require separate control and retirement replay',
                 fangge_checks=checks, ws63_checks=peer,
                 first_unproven=next((k for k,v in checks.items() if not v),None),

@@ -10,7 +10,8 @@ import struct
 import subprocess
 import time
 
-from observe_309 import ROOT, verified_announcer
+from observe_309 import ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_announcer
+from media_txpd import SED_TRACE
 from audit_radio_reference import HI3372_CONTROLLER_PIN
 from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR,
                         FANGGE_VENDOR_B2_ISOLATED_PAIR, FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR,
@@ -268,7 +269,7 @@ TRACK_REVISION = 'edac6bcbfe009ed807d0036c091a75a86ea66006'
 WAKE_ELF = '681c3b25d3375d16ff6ffda2efeafc5c415c85499e21c7508d2cbd77e6af7143'
 WAKE_REVISION = '2bb016133762574c5ebc0fed05d18734b46ffd58'
 # Expected signed bytes and erased padding only. Require both actual AP1 images.
-WAKE_READBACK = 'be5a2188a3a10c96f6afed77c35e3a78f0feed1a27be43d69252a7abbe6c4b6d'
+WAKE_READBACK = WAKE_XIP
 REUSED_PEERS = {
     FANGGE_VENDOR_MEDIA_REFRESH_PAIR: (HOST_TAIL_SIGNED, TAIL_DEPLOYMENT, REFRESH_READBACK),
     FANGGE_VENDOR_MEDIA_TRACK_PAIR: (HOST_START_SIGNED, START_DEPLOYMENT, TRACK_READBACK),
@@ -280,6 +281,29 @@ def media_pair_matches(signed, pair):
     if pair in REUSED_PEERS:
         return signed == REUSED_PEERS[pair][0]
     return signed in MEDIA_PROFILES and MEDIA_PROFILES[signed][2] == pair
+
+
+def sed_readback_id(trial):
+    return hashlib.sha256((trial/'readback309/result.json').read_bytes()).hexdigest()
+
+
+def check_sed_preflight(trial, proof):
+    """This isolated stop is permitted only after reproducing WAKE's quiescent phase 8."""
+    prior = (ARTIFACTS/WAKE_DEPLOYMENT/'observed-3372/result.json').read_bytes()
+    if hashlib.sha256(prior).hexdigest() != '408a37dc055abf854b45d5337fe6fb955ba8aeae3cd64b6842694427fc5e5abc':
+        raise ValueError('unknown prior FangGe retirement')
+    sealed = json.loads(prior)
+    before = trial/'preflight3372'
+    log = (before/'records.log').read_text().splitlines()
+    records = read_objects(before, HOST_START_LAYOUT)
+    if (before.is_symlink() or log.count('PEER_STAGE_OK=retired') != 1 or len(records) != 35 or
+            log.count('SED_READBACK='+sed_readback_id(trial)) != 1 or
+            any(sealed.get(k) != v for k,v in records.items())):
+        raise ValueError('FangGe changed since isolated phase 8 retirement')
+    for core, expected in local_feature_image_witnesses(
+            (proof/'after.bin').read_bytes(), BMIC_CONTROLLER.read_bytes()).items():
+        if (before/f'{core}-live-code-info.bin').read_bytes() != expected:
+            raise ValueError('different FangGe preflight image')
 
 
 def check_refresh_deployment(trial, plan, identity, proof, deployment):
@@ -307,8 +331,14 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
     elif pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR:
         if identity.get('verified_scope') != [0x230000,0x3c3000]:
             raise ValueError('incorrect 309 B2 wake range')
-        for folder, digest in (('preimage309', TRACK_READBACK), ('readback309', WAKE_READBACK)):
-            data = (root/folder/'application.bin').read_bytes()
+        original = root
+        if plan.get('sed_map_trace_version') == 3:
+            if root.name != SED_TRIAL or (root/'preimage309').exists() or verified_announcer(root) != identity:
+                raise ValueError('expected fresh read-only WAKE verification')
+            original = ARTIFACTS/WAKE_DEPLOYMENT
+            check_sed_preflight(root, proof)
+        for folder, digest in ((original/'preimage309', TRACK_READBACK), (root/'readback309', WAKE_READBACK)):
+            data = (folder/'application.bin').read_bytes()
             if len(data) != 0x193000 or hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError(f'unverified 309 B2 wake {folder}')
 
@@ -330,12 +360,36 @@ def check_refresh_receipt(trial, receipt):
         return
     plan = json.loads((trial/'plan.json').read_text())
     check_install_pair(receipt.get('hi3372_signed_sha256'), pair, plan)
+    if pair == FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR:
+        isolated = plan.get('sed_map_trace_version') == 3
+        if (isolated != (receipt.get('media_txpd_trace') is True) or
+                isolated != (receipt.get('diagnostic_only') is True) or
+                isolated != ('media_txpd_trace_sha256' in receipt) or
+                isolated == ('vendor_install_boot_sha256' in receipt) or
+                receipt.get('sed_map_trace_version') != plan.get('sed_map_trace_version') or
+                isolated and (receipt.get('performance_eligible') is not False or
+                              receipt.get('plan_sha256') != hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest())):
+            raise ValueError('mixed WAKE and isolated map observations')
+        if isolated:
+            d = trial/'observed-3372'
+            marker = 'SED_READBACK='+sed_readback_id(trial)
+            for filename in (SED_TRACE+'.log', 'records.log'):
+                if (d/filename).read_text(errors='replace').splitlines().count(marker) != 1:
+                    raise ValueError('unbound FangGe window at '+filename)
+            for core in ('bt','acpu'):
+                path = core+'-live-code-info.bin'
+                if (d/path).read_bytes() != (trial/'preflight3372'/path).read_bytes():
+                    raise ValueError('different live FangGe code after SED observation')
     check_refresh_deployment(trial, plan, identity, Path(receipt.get('hi3372_install_proof','')),
                              Path(receipt.get('ws63_deployment','')))
 
 
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
+    isolated = 'sed_map_trace_version' in plan
+    if isolated or 'original_309_deployment' in plan or plan.get('ws63_trial') == SED_TRIAL:
+        if not isolated or signed != HOST_START_SIGNED or pair != FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR:
+            raise ValueError('SED diagnostic requires the exact START/WAKE pair')
     if signed in MEDIA_PROFILES or pair in FANGGE_VENDOR_MEDIA_PAIRS:
         if not media_pair_matches(signed, pair):
             raise ValueError('native media requires the exact FangGe and 309 pair')
@@ -356,7 +410,7 @@ def check_install_pair(signed, pair, plan):
                 ws63_reused=True, media_txpd_trace=True, txpd_pc=0x3c4fa, hits=1,
                 diagnostic_only=True, vendor_peer_phase=False, vendor_schedule_parent=False,
                 readback_309_expected='6102ccf3eee0758f66347520fe63cb696548367334c34d7b09ef4b89e61829aa')
-        elif plan.get('media_txpd_trace', False) is not False:
+        elif not isolated and plan.get('media_txpd_trace', False) is not False:
             raise ValueError('TXPD stop is isolated to the FangGe loss guard candidate')
         if signed in HOST_FLOW_IMAGES:
             required.update(media_boundary=True, first_tx_icb=True, role_order='FangGe G / WS63 23121309 T',
@@ -401,6 +455,12 @@ def check_install_pair(signed, pair, plan):
                             ws63_flash_range=[0x230000,0x3c3000], restore_309=TRACK_READBACK,
                             readback_309_expected=WAKE_READBACK, b2_ingress_version=1,
                             prior_window='hi3372-event-window-20261213', prior_fangge_phase=7)
+            if isolated:
+                required.update(sed_map_trace_version=3, media_txpd_trace=True, diagnostic_only=True,
+                                performance_eligible=False, txpd_pc=0x3c4fa, hits=1,
+                                prior_window=WAKE_DEPLOYMENT, prior_fangge_phase=8,
+                                original_309_deployment=WAKE_DEPLOYMENT, ws63_reused=True,
+                                ws63_trial=SED_TRIAL, ws63_deployment=SED_TRIAL, restore_309=WAKE_READBACK)
         elif 'rx_event_track_version' in plan:
             raise ValueError('unexpected event track on historical follower')
         if pair != FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR and 'b2_ingress_version' in plan:
@@ -729,6 +789,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
                  'peer-phase-boot-trace': 'peer-phase-boot-trace.log',
                  'crc-init-boot-trace': 'crc-init-boot-trace.log',
                  'media-txpd-boot-trace': 'media-txpd-boot-trace.log',
+                 SED_TRACE: SED_TRACE+'.log',
                  'first-iob-event-boot-trace': 'first-iob-event-boot-trace.log',
                  'vendor-b0-t-boot-trace': 'vendor-b0-t-boot-trace.log',
                  'member-ready-boot-trace': 'member-ready-boot-trace.log',
@@ -744,6 +805,9 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False):
             '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled; reset_config none', '-f', str(TCL)]
     return subprocess.Popen(args, env={**os.environ, 'READOUT': str(out), 'PEER_STAGE': stage,
                                        'PEER_LAYOUT': layout,
+                                       'PEER_SED_READBACK': (sed_readback_id(out.parent)
+                                                             if out.parent == ARTIFACTS/SED_TRIAL else ''),
+                                       'PEER_SED_WINDOW': out.parent.name if stage == SED_TRACE else '',
                                        'PEER_SIGNED_SHA256': {HOST_DOWN_LAYOUT: HOST_DOWN_SIGNED,
                                                               HOST_FLOW_LAYOUT: HOST_FLOW_SIGNED,
                                                               HOST_CLOCK_LAYOUT: HOST_CLOCK_SIGNED,
@@ -1292,7 +1356,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     if announcer_trial and (announcer_trial.parent != ARTIFACTS or
                             json.loads((trial/'plan.json').read_text()).get('ws63_trial') != announcer_trial.name):
         raise ValueError('309 deployment must match this frozen trial')
-    if media_txpd != (signed == HOST_DOWN_SIGNED):
+    isolated = signed == HOST_START_SIGNED and trial.name == SED_TRIAL
+    if media_txpd != (signed == HOST_DOWN_SIGNED or isolated):
         raise ValueError('explicit one-shot TXPD observation and matching signed candidate required')
     identity = verified_announcer(announcer_trial or trial)
     pair = (identity['image'], identity['package_sha256'])
@@ -1307,8 +1372,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                 or identity['readback_sha256'] != plan['readback_309_expected']):
             raise ValueError('flow evidence requires the current trial and live 309 readback')
         if media_txpd:
-            if (proof != trial / 'flash3372' or plan.get('ws63_trial') != trial.name or
-                    plan.get('hi3372_trial') != trial.name or
+            if ((not isolated and (proof != trial / 'flash3372' or plan.get('hi3372_trial') != trial.name)) or
+                    plan.get('ws63_trial') != trial.name or isolated != (plan.get('sed_map_trace_version') == 3) or
                     identity['readback_sha256'] != plan['readback_309_expected']):
                 raise ValueError('TXPD diagnostic requires the same trial and live 309 image')
             witnesses = local_feature_image_witnesses((proof/'after.bin').read_bytes(),BMIC_CONTROLLER.read_bytes())
@@ -1352,6 +1417,9 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                  pcm_seconds=None if signed in HOST_MEDIA_IMAGES else 0)
     if media_txpd:
         state.update(media_txpd_trace=True,diagnostic_only=True)
+        if isolated:
+            state.update(sed_map_trace_version=3, performance_eligible=False,
+                         plan_sha256=hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest())
     if signed in HOST_MEDIA_IMAGES:
         state.update(query_media=True, nominal_source_ms=3000)
     if bcpu_status_window:
@@ -1388,7 +1456,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             phase_trial = layout in STOCK_PHASE_LAYOUTS and not install
             stage = 'boot'
             if media_txpd:
-                stage = 'media-txpd-boot-trace'
+                stage = SED_TRACE if isolated else 'media-txpd-boot-trace'
             elif vendor_b0_t:
                 stage = 'vendor-b0-t-boot-trace'
             elif member_ready_trace:

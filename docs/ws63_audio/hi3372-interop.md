@@ -4312,3 +4312,23 @@ sha256sum --quiet -c "$l/inputs.sha256"
 python3 -B "$p/audit_controller_open.py" | cmp - "$l/pinned/controller.json"
 python3 -B -m unittest discover -s "$p" -p 'test_*.py'
 ```
+
+### 2026-12-13　START / WAKE 首次带载构造与父子 SED 单次判别
+
+承接 7c79ab4dc。此前 309 的状态与事件预测存在多种解释，缺少方格在同一
+成员真正装载业务时的两份图。本次只更换观测条件。两端仍为原安装固件，
+不重做 WAKE 正式窗口。目录 hi3372-txpd-sed-window-20261213/plan.json，
+SHA-256 为 be2d63562d873390495247fa06242f911eea4f674bb54164a8a6049164686954。
+
+方格 G、23121309 T，先核验 WAKE 全区和 G 断链 phase 8。仅一次复位隔离
+和一次构造停点，观察 30 s，源名义 3000 ms，实际时长另报。没有自动重试、
+Flash 写入或 RF 采集。仍用原 320 B / 10 ms 和原无线、时钟及资源配置。
+G 侧按表址、父子索引、组句柄、对外组号、成员、DLI 和已知内容核对；
+T 侧必须有同代次受保护 B2 和安装。失败保留原始证据。单一构造点不能
+推断后续换图、实际频点或空口交付，停点窗口排除在性能验收外。
+故障复位隔离不能折为正常 STOP、RELEASE 或路径退休。
+
+主机证据 hi3372-txpd-sed-host-20261213/。test-first.log 49 项和
+review/tests.log 315 项通过，含 AP1 回读串轮拒绝和时序工具回放。
+原构造观测的两项失败结论保留，WAKE 两份输出与封存 JSON 逐字节相同。
+实机预检和观测独立判定。

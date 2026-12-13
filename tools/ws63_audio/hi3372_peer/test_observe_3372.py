@@ -113,6 +113,21 @@ class NativeConnectionWindow(unittest.TestCase):
                              restore_309=o.TRACK_READBACK, readback_309_expected=o.WAKE_READBACK,
                              prior_window='hi3372-event-window-20261213', prior_fangge_phase=7)
             o.check_install_pair(start.signed, wake, candidate)
+            changes = dict(ws63_trial=o.SED_TRIAL, ws63_deployment=o.SED_TRIAL, ws63_reused=True,
+                           prior_window=o.WAKE_DEPLOYMENT, prior_fangge_phase=8,
+                           original_309_deployment=o.WAKE_DEPLOYMENT, restore_309=o.WAKE_READBACK,
+                           sed_map_trace_version=3, media_txpd_trace=True, diagnostic_only=True,
+                           performance_eligible=False, txpd_pc=0x3c4fa, hits=1)
+            sed = candidate | changes
+            o.check_install_pair(start.signed, wake, sed)
+            for key in changes:
+                with self.subTest(wrong=key),self.assertRaises(ValueError):
+                    o.check_install_pair(start.signed,wake,sed | {key:candidate.get(key)})
+            for bad in (dict(hits=2),dict(hits=True),dict(vendor_schedule=True),dict(rf_samples=1)):
+                with self.assertRaises(ValueError):
+                    o.check_install_pair(start.signed,wake,sed | bad)
+            with self.assertRaises(ValueError):
+                o.check_install_pair(start.signed,track,current | changes)
             for k in ('ws63_elf','ws63_package','restore_309','readback_309_expected',
                       'b2_ingress_version','ws63_source_revision','prior_window','prior_fangge_phase'):
                 with self.assertRaises(ValueError, msg=k):

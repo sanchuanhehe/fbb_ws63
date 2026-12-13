@@ -1414,3 +1414,21 @@ python3 -B -m unittest test_coupler_rf
 instant、入队参考一致。缺失、重复、时钟无效或参考倒退时不输出 queue_us。
 该间隔不含空口传输，不能换算为 CPU 占用或证明唤醒生效。若未起流，
 保留原始 OPEN 判据和拒绝状态，不能以计时记录单独判通过。
+
+### 方格 START 与 309 WAKE 的单次父子 SED 观测
+
+仅适用于 `artifacts/ws63-audio/hi3372-txpd-sed-window-20261213`。沿用上文
+OpenOCD、Python、HSLink、J-Link、P2 和 309 UART。先核对安装证明与占用。
+`observe_309.py "$trial" "$trial/readback309" --readback-build "$build"`
+只读 AP1，计划摘要和本轮标识须与原始回读日志一致。随后在方格已断链时
+短暂停核读取 35 份状态和两份运行镜像标识并恢复，须与上轮 phase 8 一致。
+
+实机命令顺序见本轮证据中 preflight.sh、observe-once.sh。后者只允许执行一次。
+`observe_3372.py` 使用原 START 的 flash3372 和 ELF，加 `--trace-media-txpd`；
+等 armed 再运行 309 的 `--label-status-parent-window`。两板各复位一次，方格
+蓝牙核在 0x3c4fa 最多取一次 TXPD 与两份 SED，核查停点撤销与恢复。
+不写 Flash。原始日志及快照仅写入新试验目录，不能向旧目录补数据。
+
+离线运行上面的 compare_native_parent.py 及 `python3 -B "$p/media_evidence.py" "$trial"`。
+map_binding 只核对首次构造现场与本轮成员、DLI、向量和已安装的受保护 B2。
+停点会改变时序，缺证或停点干预均不能计为正式媒体通过。重放无需设备。

@@ -6,7 +6,8 @@ import shutil
 import subprocess
 import unittest
 
-from media_txpd import decode, relate
+from media_txpd import SED_TRACE, bind_map, decode, relate
+from observe_309 import SED_TRIAL
 
 
 HERE = Path(__file__).resolve().parent
@@ -106,7 +107,7 @@ if {$rc} {puts stderr $problem; exit 1}
 
 @unittest.skipUnless(shutil.which('tclsh'), 'requires tclsh')
 class TxpdTrace(unittest.TestCase):
-    def trace(self, *, h=0, pcm=320, slot=0, regs=None, memory=None, ok=True, engine='tclsh'):
+    def trace(self, *, h=0, pcm=320, slot=0, regs=None, memory=None, ok=True, engine='tclsh', sed=False):
         base = 0x19a68+1492*slot
         gle = 0x11120+16*slot
         reg = {1:0x3c4f2, 8:0x59812038, 9:pcm+h+(4 if pcm else 0), 18:0x12000,
@@ -129,8 +130,10 @@ class TxpdTrace(unittest.TestCase):
                      for k,v in mem.items() if v is not None)
         r = ' '.join(f'{n} {v:#x}' for n,v in reg.items())
         args = [engine,'-e',TRACE] if engine=='jimsh' else [engine]
-        out = subprocess.run(args, cwd=HERE, env=dict(os.environ, PEER_STAGE=TXPD_STAGE, PEER_LAYOUT=DOWN,
-                             PEER_BCPU_STATUS_WINDOW='0', PEER_SIGNED_SHA256=DOWN_SIGNED, REGS=r, MEM=m),
+        layout,stage = (START,SED_TRACE) if sed else (DOWN,TXPD_STAGE)
+        out = subprocess.run(args, cwd=HERE, env=dict(os.environ, PEER_STAGE=stage, PEER_LAYOUT=layout,
+                             PEER_SED_WINDOW=SED_TRIAL if sed else '', PEER_SED_READBACK='a'*64 if sed else '',
+                             PEER_BCPU_STATUS_WINDOW='0', PEER_SIGNED_SHA256=SIGNED[layout], REGS=r, MEM=m),
                              input=TRACE if engine=='tclsh' else '', text=True, capture_output=True, timeout=4)
         self.assertEqual(out.returncode, 0 if ok else 1, out.stderr+out.stdout)
         self.assertEqual(out.stdout.count('reset run'), 1)
@@ -138,7 +141,7 @@ class TxpdTrace(unittest.TestCase):
         self.assertEqual(out.stdout.count('resume 0 0x1234'), 1)
         self.assertIn('OFFSET_TRACE cleanup=running', out.stdout)
         self.assertIn('B2_SCHEDULE mcpu_after=authenticated 1 allrunning 1', out.stdout)
-        self.assertEqual('PEER_STAGE_OK='+TXPD_STAGE in out.stdout, ok)
+        self.assertEqual('PEER_STAGE_OK='+stage in out.stdout, ok)
         if not ok:
             self.assertNotIn('IOB_TXPD_ENTRY', out.stdout)
             return
@@ -187,6 +190,45 @@ class TxpdTrace(unittest.TestCase):
 
     def test_unreadable_map_restores_trigger_and_is_not_a_complete_trace(self):
         self.trace(memory={'598139b6-4':None}, ok=False)
+
+    def test_start_sed_one_stop_has_its_own_receipt(self):
+        _,log = self.trace(sed=True)
+        self.assertIn('SED_READBACK='+'a'*64, log)
+        result = decode(log.encode(), 0, stage=SED_TRACE)
+        self.assertTrue(result['sed_maps'])
+        self.assertFalse(result['performance_eligible'])
+        with self.assertRaises(ValueError):
+            decode(log.encode(), 0)
+        self.trace(memory={'598139b6-4':None}, sed=True, ok=False)
+
+    def test_bind_constructor_requires_first_vector_and_both_group_namespaces(self):
+        _,log = self.trace(sed=True)
+        pd = decode(log.encode(),0,stage=SED_TRACE)
+        ctx = dict(group='8',label='0',acb='0',generation='6',instant='49960')
+        paths = dict(same_member=True, ready=True, group_handle=0, set=8, label=0,
+                     connection=1,generation=7,handle=162)
+        radio = dict(generation='6',acb='0',parent_sed='ffffff0f80ffffefff0f')
+        opened = dict(vendor_context=dict(confirmed=True,records=[ctx]), host_paths=paths,
+                      member_hci=dict(complete=True), label_before_create=True,
+                      vendor_install=dict(confirmed=True), vendor_radio=dict(confirmed=True,maps=[radio]))
+        control = dict(txpd=pd,diagnostic_only=True,performance_eligible=False,confirmed=False,
+                       open=opened,protected=True,b2_queue=dict(confirmed=True))
+        checks = dict(open_member=True,dual_path=True,same_member=True,first_tx_handoff=True)
+        comparison = dict(member_matches_host=True,first_host_psn_equal=True,first_host_prefix_equal=True)
+        def bind():
+            return bind_map(control,checks,pd,comparison)
+        result = bind()
+        self.assertTrue(result['bound'])
+        self.assertEqual((result['g_generation'],result['t_generation']), (7,6))
+        self.assertEqual(result['g_child_matches_t_projection'], ['and'])
+        self.assertFalse(result['rf_confirmed'])
+        for row,k,v in ((ctx,'group','0'), (paths,'group_handle',8), (ctx,'acb','1'),
+                        (control,'protected',False), (checks,'first_tx_handoff',False),
+                        (comparison,'first_host_psn_equal',False), (pd,'sed_maps',None)):
+            old = row[k]
+            row[k] = v
+            self.assertFalse(bind()['bound'],k)
+            row[k] = old
 
     def test_first_window_has_no_live_dli_or_pool(self):
         _,log = self.trace()
@@ -238,6 +280,8 @@ class TxpdTrace(unittest.TestCase):
     def test_jim_commands(self):
         row, _ = self.trace(engine='jimsh')
         self.assertEqual(row['pcm_prefix'], '0110021003100410')
+        _,log = self.trace(engine='jimsh', sed=True)
+        self.assertTrue(decode(log.encode(), 0, stage=SED_TRACE)['sed_maps'])
 
     def test_empty_or_foreign_pool_never_reads_payload(self):
         for case in (dict(pcm=0), dict(slot=8), dict(memory={'8368-5':'689a010000'}),
@@ -301,6 +345,8 @@ class MediaLayout(unittest.TestCase):
             self.assertEqual(self.run_stage(ICB, stage, ap2=probe, ok=False), [])
 
     def test_single_stop_guard_before_reset(self):
+        for layout in (START, DOWN, FAULT):
+            self.assertEqual(self.run_stage(layout, SED_TRACE, ok=False), [])
         self.assertEqual(self.run_stage(DOWN, 'boot').count('reset run'), 1)
         for stage in ('boot', 'retired', TXPD_STAGE):
             self.assertEqual(self.run_stage(DOWN, stage, digest='0'*64, ok=False), [])

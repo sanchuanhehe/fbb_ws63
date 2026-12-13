@@ -3,18 +3,23 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import secrets
 import subprocess
 import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control_campaign import held_reset_boundary, reset_command
-from coupler_rf import (FANGGE_VENDOR_MEDIA_PAIRS, peer_announcer_identity,
+from coupler_rf import (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_PAIRS, peer_announcer_identity,
                         peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
 from runtime_image import ap1_read_command
 
 SERIAL = "23121309"
+WAKE_DEPLOYMENT = "hi3372-b2-wake-window-20261213"
+SED_TRIAL = "hi3372-txpd-sed-window-20261213"
+WAKE_FLASH = "c393114f685e98859af6e8b3da0a073b5d4406f5679bec0d0e7a3ad1276eabe1"
+WAKE_XIP = "be5a2188a3a10c96f6afed77c35e3a78f0feed1a27be43d69252a7abbe6c4b6d"
 ANNOUNCE = b"[ACore] sle start announce in, adv_id:1"
 BOOT = b"[AUDIOCTRL] BOOT ws63-audio-control-node-2 "
 HS = ROOT.parent / "hs-openocd/output/openocd-linux-x64"
@@ -33,9 +38,36 @@ def capture_policy(pair):
     return dict(source_seconds=0, window_seconds=30)
 
 
-def verified_announcer(trial):
+def _deployment(trial):
+    """Only the isolated SED window pairs a prior installation with a new AP1 read."""
+    if trial.name != SED_TRIAL:
+        return json.loads((trial / "flash309/metadata.json").read_text()), None
+    root = ROOT / "artifacts/ws63-audio"
+    if trial.resolve() != root / SED_TRIAL or (trial / "flash309").exists():
+        raise ValueError("isolated SED window requires the original WAKE installation")
+    raw = (trial / "plan.json").read_bytes()
+    plan = json.loads(raw)
+    expected = dict(original_309_deployment=WAKE_DEPLOYMENT, ws63_deployment=SED_TRIAL,
+                    ws63_trial=SED_TRIAL, sed_map_trace_version=3, media_txpd_trace=True,
+                    diagnostic_only=True, performance_eligible=False, rounds=1, retry=0,
+                    ws63_signed=FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR[0],
+                    ws63_package=FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR[1], readback_309_expected=WAKE_XIP)
+    if any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items()):
+        raise ValueError("unbound SED diagnostic plan")
+    original = root / WAKE_DEPLOYMENT
+    metadata = (original / "flash309/metadata.json").read_bytes()
+    if hashlib.sha256(metadata).hexdigest() != WAKE_FLASH:
+        raise ValueError("changed WAKE installation receipt")
+    flash = json.loads(metadata)
+    identity = _verified_image(original, flash)
+    if ((identity["image"], identity["package_sha256"]) != FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR or
+            identity["verified_scope"] != [0x230000, 0x3c3000] or identity["readback_sha256"] != WAKE_XIP):
+        raise ValueError("unverified original WAKE image")
+    return flash, hashlib.sha256(raw).hexdigest()
+
+
+def _verified_image(trial, flash):
     before = json.loads((trial / "readback309/result.json").read_text())
-    flash = json.loads((trial / "flash309/metadata.json").read_text())
     pair = (flash['image_sha256'], flash['package_sha256'])
     identity = peer_announcer_identity(*pair)
     if pair in FANGGE_VENDOR_MEDIA_PAIRS and flash.get('candidate_and_package_contract') != identity:
@@ -62,6 +94,31 @@ def verified_announcer(trial):
                 candidate_and_package_contract=identity, verified_scope=[begin, end], readback_sha256=actual)
 
 
+def verified_announcer(trial):
+    flash, plan_sha = _deployment(trial)
+    identity = _verified_image(trial, flash)
+    if plan_sha is not None:
+        output = trial.resolve() / "readback309"
+        result = json.loads((output / "result.json").read_text())
+        nonce = result.get("nonce", "")
+        if (not isinstance(nonce, str) or len(nonce) != 32 or any(c not in "0123456789abcdef" for c in nonce)
+                or result.get("original_309_deployment") != WAKE_DEPLOYMENT
+                or result.get("plan_sha256") != plan_sha or identity["readback_sha256"] != WAKE_XIP):
+            raise ValueError("missing fresh WAKE readback in SED window")
+        marker = f"SED_AP1={plan_sha}-{nonce}"
+        command = (output / "readback.cfg").read_text().splitlines()
+        log = (output / "openocd.log").read_bytes()
+        events = [line for line in log.decode(errors="replace").splitlines()
+                  if line.startswith(("CODE_BEGIN=", "CODE_END=", "SED_AP1=", "READBACK_FAILED="))]
+        if (result.get("log_sha256") != hashlib.sha256(log).hexdigest()
+                or events != ["CODE_BEGIN=running", marker, "CODE_END=running"]
+                or f"adapter serial {SERIAL}" not in command or "set WS63_FLASH 0" not in command
+                or f"ws63_ap1_dump {{{output/'application.bin'}}} 0x230000 0x193000" not in command
+                or f"echo {marker}" not in command):
+            raise ValueError("AP1 observation does not belong to this SED window")
+    return identity
+
+
 def readback_announcer(trial, build, output):
     if (not trial.is_relative_to(ROOT / "artifacts/ws63-audio") or output != trial / "readback309"
             or any(char in str(output) for char in "{}\\\r\n")):
@@ -69,7 +126,7 @@ def readback_announcer(trial, build, output):
     image = (build / "ws63-audio-sign.bin").read_bytes()
     package = (build / "ws63-audio-app.fwpkg").read_bytes()
     identity = peer_announcer_metadata(image, package)
-    flash = json.loads((trial / "flash309/metadata.json").read_text())
+    flash, plan_sha = _deployment(trial)
     if (flash.get("entry") != "ws63-audio" or flash.get("serial") != SERIAL or flash.get("coupler_rf")
             or flash.get("terminal") is not True or flash.get("phase") != "finished"
             or flash.get("reset_exit") != 0 or flash.get("flash_exit") != 0
@@ -77,7 +134,9 @@ def readback_announcer(trial, build, output):
         raise ValueError("successful flash receipt for this exact 309 image and package required")
     begin, end = peer_announcer_interval(len(image))
     output.mkdir(mode=0o700, exist_ok=False)
-    command = ap1_read_command(SERIAL, {"application": (begin, end - begin)}, output)
+    nonce = secrets.token_hex(16) if plan_sha is not None else None
+    commands = (f"echo SED_AP1={plan_sha}-{nonce}",) if nonce else ()
+    command = ap1_read_command(SERIAL, {"application": (begin, end - begin)}, output, read_commands=commands)
     with (output / "openocd.log").open("xb") as log:
         process = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=210)
     log_lines = (output / "openocd.log").read_text(errors="replace").splitlines()
@@ -89,6 +148,9 @@ def readback_announcer(trial, build, output):
                   whole_range_matches=data == image + pad, sha256_read=hashlib.sha256(data).hexdigest(),
                   cpu_running_before_and_after=(process.returncode == 0 and "READBACK_FAILED=1" not in log_lines
                                                 and "CODE_BEGIN=running" in log_lines and "CODE_END=running" in log_lines))
+    if nonce:
+        result.update(original_309_deployment=WAKE_DEPLOYMENT, plan_sha256=plan_sha, nonce=nonce,
+                      log_sha256=hashlib.sha256((output / "openocd.log").read_bytes()).hexdigest())
     receipt(output / "result.json", result)
     return verified_announcer(trial)
 
@@ -169,7 +231,7 @@ if __name__ == "__main__":
     parser.add_argument("trial", type=Path, help="directory with flash309 and readback309 receipts")
     parser.add_argument("output", type=Path, help="fresh directory for this observation")
     parser.add_argument("--readback-build", type=Path,
-                        help="read and compare a just-flashed 309 build with AP1; output must be TRIAL/readback309")
+                        help="verify 309 over AP1 after installation or in the pinned WAKE SED diagnostic; output must be TRIAL/readback309")
     parser.add_argument("--label-status-parent-window", action="store_true",
                         help="record the live UART control and retirement boundaries for a pinned trace")
     options = parser.parse_args()
