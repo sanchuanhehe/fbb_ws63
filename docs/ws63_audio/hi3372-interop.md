@@ -5650,3 +5650,34 @@ python3 -B tools/ws63_audio/hi3372_peer/media_evidence.py "$t" --explain-tx-sele
 
 最后一条预期退出 1。下一判别优先核对首个带载时 G 构造、原生时序与 T 实际
 接收状态门。反向需分辨旧头、链上后继和发射启动，不能靠再次读相同头证明。
+
+### 2026-12-13 HANDOFF/TX_PD 两个实际 ELF 的单播分支复核
+
+复用 d98c88724 归档的 TX_PD。工具见 hi3372_peer/README.md 中
+audit_iob_install.py 的 --handoff-elf 用法。输出与
+`artifacts/ws63-audio/hi3372-iob-binding-contract-20261213/paired.json` 比对。
+同目录 sources.sha256 记录实际版本，mcpu.asm 为 HANDOFF ELF 使用 BiSheng
+llvm-objdump -d 和 paired.json 中 objdump_mattr 的输出。目录 SHA256SUMS 的
+SHA-256 为 f34ed299fe2f6e3135ca85f1829b29f35baa975236274644729534b997211364。
+
+* 静态，G dbdb78b60、ELF 919e3b2f…、libbth_gle.a b770a1dc…。
+  0x7005d290 调 0x7005d362 置 a0=0，0x7005d294 调原厂成员创建。0x701369b6
+  保存类型，0x70136a18 写请求偏移 3。0x70136a5a 进入 SAPI，其回调为
+  0x7012c254。0x7012c270 读偏移 3，0x7012c274 类型非 1 时直达 0x7012c300，
+  经 0x7012c1aa 和 0x7012c224 创建成员。故本次类型 0 不执行 0x7012c2e8
+  的 gle_aa_iso_enable_encryption 调用。仍有下述 Controller 安装，不能据此判明文，
+  也不能把类型 1 的分支强行接入单播。
+* 静态，签名 bmic 79ff4ed4… 的 0x54b9e 至 0x54cd4。0x54c36 处理排程基准，
+  0x54c42 或 0x54c4e 的正常分支都进入 0x54c68，依次调用 0x54ac4 和 0x3ebc4。
+  前者的父字段到子 setter 路径复用此前的 272 B ROM 指令核验，后者复制父 CRC。
+  0x54c88 条件调用 0x3c738 更新信道图。0x54c8e 调 0x3ea48，返回零后才到
+  0x54cae 并在 0x54cce 产生本函数的成功返回。早退及排程失败返 6。
+* 静态，T b18ffba4e、ELF 46562e9f…。0x2902a2 的安装代码在 0x29041c
+  至 0x29042a 逐字节按子同步字调整，再于 0x29043c 调原厂安装。与上文
+  T/XS 10002 V2.2.0 §9.3.1.3 的帧型 1/2 输入一致。两边的软件准备存在差异。
+  仍缺该成员执行路径、后续改写和硬件最终使用值，不能定性为 MIC 失败。
+* 已有实板记录。TX_PD 的 309 原 UART 中 QUERY_VENDOR_CHILD、CRC、PLAN、
+  RADIO_CRC 对应同一父代次和成员。首事件前后与末次均 0x00e226，275 次检查
+  diff=0。B0 低 24 位 0x3d9944 另列。见 tx-pd-crc.log，空口生效种子未证。
+* 主机复核 5 项及完整互通工具 392 项通过。此步无新硬件轮次、无新增 RF 包，
+  不读取运行时保护材料。原 FAIL、双端零回调、异常清退及未确认的发射结果均保留。

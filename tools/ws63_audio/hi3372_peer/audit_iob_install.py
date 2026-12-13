@@ -1,4 +1,4 @@
-"""Offline-only review of the FangGe bmic and CLOCK follower installation paths.
+"""Offline-only review of FangGe bmic and CLOCK or HANDOFF/TX_PD installation.
 
 Only fixed ROM instructions are accepted. No SED contents, keys, or run-time
 security parameters are inputs or outputs. A match attests the reviewed code
@@ -25,6 +25,8 @@ WINDOWS = {
     0xd962c: ('lm_gle_acb_set_iv', 176, '3da07b49bdd8705872189b8ef375f417d60581b9132e104d39152c4cc37c6431'),
 }
 FOLLOWER = 'c09c7d78bd537b2003594ed39c0fb8c63bbffd5d74db77706def4cc39d096b71'
+HANDOFF = '919e3b2fe57c033999386a9f6928389daf95c24b86730b032be85e53fc178095'
+TX_PD = '46562e9f46736fc2b89ddde5fc0f58baeee7e38053cd4dae43fad2bb08052888'
 
 
 def code_windows(log):
@@ -55,12 +57,62 @@ def compressed_jump(pc, raw, link=False):
     return pc + signed(offset, 12)
 
 
-def audit(log, elf, root=SDK, export=None):
+def beqz_a0(pc, raw):
+    """RV32C C.BEQZ, restricted to x10 at the three reviewed branch sites."""
+    ins, = struct.unpack('<H', raw)
+    if ins & 0xe383 != 0xc101:
+        raise ValueError(f'expected beqz a0 at {pc:#x}')
+    positions = (3, 4, 10, 11, 2, 5, 6, 12)
+    return pc + signed(sum(((ins >> bit) & 1) << n for n, bit in enumerate(positions, 1)), 9)
+
+
+def unicast_schedule(sender, im):
+    """Check the Host group discriminator and local success path in the pinned bmic."""
+    if sha(sender) != HANDOFF:
+        raise ValueError('unexpected HANDOFF Host ELF')
+    def read(pc, size):
+        return allocated_bytes(sender, pc, size)
+
+    # The application supplies a0=0, saved in s1, then copied into request[3].
+    # The SAPI callback address is materialised by LUI and ADDI across a store.
+    if (compressed_jump(0x7005d290, read(0x7005d290, 2), True) != 0x7005d362 or
+            read(0x7005d362, 12).hex() != '0546930684fc0145ca858280' or
+            read(0x701369b6, 2).hex() != 'aa84' or read(0x70136a18, 2).hex() != '24b1' or
+            read(0x70136a58, 2).hex() != '4a85' or
+            read(0x7012dfea, 12).hex() != '37c512702300b4fe13054525' or
+            read(0x7012c270, 8).hex() != '03453b000b132501' or  # lbu a0,3(s6); bnei a0,1,0x7012c300
+            read(0x7012c300, 4).hex() != '4a85da85' or
+            compressed_jump(0x7012c304, read(0x7012c304, 2), True) != 0x7012c1aa):
+        raise ValueError('unexpected group-type routing')
+    for pc, target in ((0x7005d294, 0x701369a4), (0x70136a5a, 0x7012dfd4),
+                       (0x7012c224, 0x7011ddc4), (0x7012c2e8, 0x7011e05c)):
+        if jump_target(pc, int.from_bytes(read(pc, 4), 'little'), link=1) != target:
+            raise ValueError(f'unexpected Host call at {pc:#x}')
+
+    # Pin the entire function, including the reject edges returning 6. The
+    # explicit calls below precede the only local zero return. This does not
+    # imply that other entry points or later hardware writes do not exist.
+    if (sha(im.read(0x54b9e, 0x136)) != 'a30d751bd06b1f6d16ac34506939e6125d5abca3599b8eee7ad6a2444109ccab'
+            or [beqz_a0(pc, im.read(pc, 2)) for pc in (0x54c42, 0x54c4e, 0x54c92)]
+            != [0x54c68, 0x54c68, 0x54cae] or im.read(0x54cce, 6).hex() != '81442685209c'):
+        raise ValueError('unexpected initial schedule branches')
+    for pc, target in ((0x54c36, 0x3ead8), (0x54c88, 0x3c738), (0x54c8e, 0x3ea48)):
+        if jump_target(pc, int.from_bytes(im.read(pc, 4), 'little'), link=1) != target:
+            raise ValueError(f'unexpected schedule call at {pc:#x}')
+    return dict(host_sha256=HANDOFF, request_type=0, request_offset=3,
+                create_member=0x7011ddc4, explicit_enable_call_requires_type=1,
+                schedule_entry=0x54b9e, before_enqueue=[0x54ac4, 0x3ebc4],
+                conditional_map=0x3c738, enqueue=0x3ea48, zero_status_at=0x54cce,
+                actual_execution=None, later_reconfiguration=None, effective_air_inputs=None)
+
+
+def audit(log, elf, root=SDK, export=None, sender=None):
     rom = code_windows(log)
     sub, variant, expected, symbols_pin = PROFILES['bmic']
     raw = (root/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin').read_bytes()
     symbols = (root/sub/ROM_SYMBOLS).read_bytes()
-    if (sha(raw), sha(symbols), sha(elf)) != (expected, symbols_pin, FOLLOWER):
+    follower = FOLLOWER if sender is None else TX_PD
+    if (sha(raw), sha(symbols), sha(elf)) != (expected, symbols_pin, follower):
         raise ValueError('bmic image, ROM symbols or 309 ELF differs')
     im = MappedImage(raw)
     for pc, (name, _, _) in WINDOWS.items():
@@ -94,13 +146,17 @@ def audit(log, elf, root=SDK, export=None):
     if (stores != [54,56,58,60] or
             jump_target(0xd96d8, int.from_bytes(rom[0xd962c][-4:], 'little')) != 0x9709e):
         raise ValueError('unexpected setter layout')
-    if sha(allocated_bytes(elf, 0x28e508, 0x1ac)) != 'ffea7434b3f46e1016c1bbe7cf37778b80d06b7c76fdf6ba3e16f0cde68335f2':
+    route = {} if sender is None else dict(unicast=unicast_schedule(sender, im))
+    pc, size, digest = ((0x28e508, 0x1ac, 'ffea7434b3f46e1016c1bbe7cf37778b80d06b7c76fdf6ba3e16f0cde68335f2')
+                        if sender is None else
+                        (0x2902a2, 0x21e, '94debb92590b273c8877ccd8ded9c2a2264ccd80707f3841401377f0b857b4a3'))
+    if sha(allocated_bytes(elf, pc, size)) != digest:
         raise ValueError('unexpected 309 install code')
     if export:
         export.mkdir(exist_ok=False)
         for pc, code in rom.items():
             (export/f'{pc:#010x}.elf').write_bytes(text_elf(code, pc))
-    return dict(bmic_sha256=expected, symbols_sha256=symbols_pin, ws63_sha256=FOLLOWER,
+    return dict(bmic_sha256=expected, symbols_sha256=symbols_pin, ws63_sha256=follower, **route,
                 rom_code={name: dict(pc=pc, size=size, sha256=digest)
                           for pc,(name,size,digest) in WINDOWS.items()},
                 dispatch=dict(getter=getter, table=0x8a60, setters=setters, target=common[0],
@@ -115,6 +171,8 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('log', type=Path)
     cli.add_argument('follower_elf', type=Path)
+    cli.add_argument('--handoff-elf', type=Path, help='audit HANDOFF Host with TX_PD instead of CLOCK')
     cli.add_argument('--export', type=Path, help='new folder for disassembly of the five checked excerpts')
     args = cli.parse_args()
-    print(json.dumps(audit(args.log.read_text(), args.follower_elf.read_bytes(), export=args.export), indent=2))
+    print(json.dumps(audit(args.log.read_text(), args.follower_elf.read_bytes(), export=args.export,
+                           sender=args.handoff_elf.read_bytes() if args.handoff_elf else None), indent=2))

@@ -1159,8 +1159,15 @@ a=artifacts/ws63-audio
 export PYTHONPATH=tools/ws63_audio:$p
 python3 -B "$p/audit_iob_install.py" "$a/hi3372-iob-setter-20261213/session.log" \
   "$a/build-fangge-media-309-rxpd-20261213/ws63-audio.elf"
+python3 -B "$p/audit_iob_install.py" "$a/hi3372-iob-setter-20261213/session.log" \
+  "$a/build-fangge-media-309-tx-pd-20261213/ws63-audio.elf" \
+  --handoff-elf "$a/hi3372-tx-handoff-20261213/sdk/application.elf"
 python3 -B -m unittest test_audit_iob_install
 ```
+
+第二种用法同时固定 HANDOFF 和 TX_PD 两个 ELF。输出 unicast 给出请求中的类型位置、
+本地成功分支经过的安装及排程入口。仅核对静态路径。执行、后续改写和硬件实际输入
+都保留为 null。缺少其中一个镜像、混用 CLOCK 或更换固件均拒绝。
 
 ### 末笔完成事件与成员 DOWN
 
