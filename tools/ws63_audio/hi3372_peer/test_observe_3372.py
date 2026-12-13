@@ -12,6 +12,28 @@ import observe_3372 as o
 
 
 class DispatchPredecessor(unittest.TestCase):
+    @unittest.skipUnless((o.ARTIFACTS/o.TX_DISPATCH_TRIAL/'observed-3372/result.json').is_file(),
+                         'local TX_DISPATCH recording unavailable')
+    def test_history_reuses_exact_fault_release_and_snapshot(self):
+        previous = o.ARTIFACTS / o.TX_DISPATCH_TRIAL
+        with tempfile.TemporaryDirectory() as temp, patch.object(o, 'ARTIFACTS', Path(temp)):
+            origin = o.ARTIFACTS/o.TX_DISPATCH_TRIAL
+            origin.symlink_to(previous, target_is_directory=True)
+            trial = o.ARTIFACTS/o.RX_HISTORY_TRIAL
+            folder, proof = trial/'preflight3372', origin/'flash3372'
+            shutil.copytree(previous/'observed-3372', folder)
+            o.check_history_predecessor(trial, proof)
+            with self.assertRaises(ValueError):
+                o.check_history_predecessor(trial, trial/'flash3372')
+            for name in ('owner-stop','native-group','native-member','media-clock',
+                         'acpu-live-code-info','bt-live-code-info'):
+                path = folder/(name+'.bin')
+                before = path.read_bytes()
+                path.write_bytes(bytes([before[0]^1])+before[1:])
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    o.check_history_predecessor(trial, proof)
+                path.write_bytes(before)
+
     @unittest.skipUnless((o.ARTIFACTS/o.RX_LEAD_TRIAL/'observed-3372/result.json').is_file(),
                          'local RX_LEAD recording unavailable')
     def test_sealed_fault_replay_rejects_changed_owners_and_code(self):
@@ -82,6 +104,7 @@ class LiveMapTrigger(unittest.TestCase):
                 gate = o.check_live_tcl(out)
                 self.assertEqual(gate['flags'].split()[0], mode)
                 self.assertEqual(gate['signed'], {o.TX_DISPATCH_TRIAL: o.HOST_DISPATCH_SIGNED,
+                                                  o.RX_HISTORY_TRIAL: o.HOST_DISPATCH_SIGNED,
                                                   o.RX_LEAD_TRIAL: o.HOST_LEAD_SIGNED}.get(window, o.HOST_HANDOFF_SIGNED))
                 self.assertEqual(gate['stage'], 'before-init')
                 self.assertFalse(list(out.iterdir()))
@@ -607,6 +630,18 @@ class NativeConnectionWindow(unittest.TestCase):
                               fangge_source_revision='3442e098391d7117e00bff3ae38e352a1309f402',
                               source_seconds=None, **o.live_map_features(trial))
         o.check_install_pair(o.HOST_DISPATCH_SIGNED, b2_pair, dispatch)
+        history = dispatch | dict(ws63_trial=o.RX_HISTORY_TRIAL, ws63_deployment=o.RX_HISTORY_TRIAL,
+                                  prior_window=o.TX_DISPATCH_TRIAL, prior_fangge_phase=8, hi3372_reused=True,
+                                  rx_history_version=1)
+        o.check_install_pair(o.HOST_DISPATCH_SIGNED, b2_pair, history)
+        for change in (dict(rx_history_version=True), dict(rx_history_version=0), dict(hi3372_reused=False),
+                       dict(hi3372_trial=o.RX_HISTORY_TRIAL), dict(prior_window=o.RX_LEAD_TRIAL),
+                       dict(prior_fangge_phase=7), dict(elf=o.HOST_LEAD_ELF), dict(ws63_reused=False),
+                       dict(live_map_delay_ms=850), dict(rf_samples=1), dict(retry=1), dict(rounds=2)):
+            with self.subTest(history=change), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_DISPATCH_SIGNED, b2_pair, history | change)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.HOST_DISPATCH_SIGNED, b2_pair, dispatch | dict(rx_history_version=1))
         for change in (dict(tx_dispatch_version=True), dict(tx_dispatch_version=0), dict(rx_lead_us=0),
                        dict(signed=o.HOST_LEAD_SIGNED), dict(ws63_reused=False), dict(prior_fangge_phase=8),
                        dict(elf=o.HOST_LEAD_ELF), dict(prior_window=o.B2_MAP_TRIAL), dict(retry=1),

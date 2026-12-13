@@ -71,7 +71,8 @@ set live_map [info exists ::env(PEER_LIVE_MAP)]
 if {$live_map} {
     set out $::env(READOUT)
     set window [file tail [file dirname $out]]
-    set dispatch [expr {$::env(PEER_LIVE_MAP) eq "7" && $window eq "hi3372-tx-dispatch-window-20261213"}]
+    set rx_history [expr {$::env(PEER_LIVE_MAP) eq "8" && $window eq "hi3372-rx-history-window-20261213"}]
+    set dispatch [expr {$rx_history || ($::env(PEER_LIVE_MAP) eq "7" && $window eq "hi3372-tx-dispatch-window-20261213")}]
     set lead [expr {$::env(PEER_LIVE_MAP) eq "6" && $window eq "hi3372-rx-lead-window-20261213"}]
     set rx_bracket [expr {$dispatch || $lead || ($::env(PEER_LIVE_MAP) eq "5" && $window eq "hi3372-b2-map-window-20261213")}]
     set tx_pd [expr {$rx_bracket || ($::env(PEER_LIVE_MAP) eq "4" && $window in {
@@ -154,7 +155,7 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
         sleep 150
     }
     if {$confirmed != 2} {error "unconfirmed post-reset core state"}
-    if {$live_map} {live_map_window $out $live_map_only $member_rx $tx_pd $rx_bracket}
+    if {$live_map} {live_map_window $out $live_map_only $member_rx $tx_pd $rx_bracket $rx_history}
     if {[info exists ::env(PEER_BCPU_STATUS_WINDOW)] && $::env(PEER_BCPU_STATUS_WINDOW) eq "1"} {
         # MCPU is running. The DAP helper restores its clock and the AP2 cursor.
         set probed 0

@@ -64,7 +64,7 @@ class SedReadback(unittest.TestCase):
                                 "echo SED_STAMP_AP1=", "echo CHILD_MAP_AP1=", "echo RX_BASE_AP1=",
                                 "echo LIVE_MAP_AP1=", "echo MAP_INGRESS_AP1=", "echo MEMBER_RX_AP1=",
                                 "echo TX_PD_AP1=", "echo TX_WIRE_AP1=", "echo B2_MAP_AP1=", "echo RX_LEAD_AP1=",
-                                "echo TX_DISPATCH_AP1=")):
+                                "echo TX_DISPATCH_AP1=", "echo RX_HISTORY_AP1=")):
                 stdout.write((line[5:] + "\n").encode())
         stdout.write(b"CODE_END=running\n")
         return observer.subprocess.CompletedProcess(command, 0)
@@ -664,7 +664,8 @@ class SedReadback(unittest.TestCase):
 class AP1Observation(unittest.TestCase):
     def test_b2_map_requires_exact_new_echo_in_order(self):
         for window, expected in ((observer.B2_MAP_TRIAL, "B2_MAP_AP1"), (observer.RX_LEAD_TRIAL, "RX_LEAD_AP1"),
-                                 (observer.TX_DISPATCH_TRIAL, "TX_DISPATCH_AP1")):
+                                 (observer.TX_DISPATCH_TRIAL, "TX_DISPATCH_AP1"),
+                                 (observer.RX_HISTORY_TRIAL, "RX_HISTORY_AP1")):
             with self.subTest(window=window):
                 self._check_map_echo(window, expected)
 

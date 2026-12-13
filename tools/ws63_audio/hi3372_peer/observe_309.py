@@ -78,13 +78,17 @@ HOST_LEAD_REVISION = "b4f62281103f4d872c1db4d868b0641e0413a17d"
 RX_LEAD_309_RECEIPT = "4088b210d090ec8abddb4cc23fd60366c4f8fc48a4409642d71a203da2181138"
 RX_LEAD_AP1_RECEIPT = "2acc3eb392721d975e2f3d16544f1baa77f2aca6ca2280db04145d2095efc738"
 TX_DISPATCH_TRIAL = "hi3372-tx-dispatch-window-20261213"
+RX_HISTORY_TRIAL = "hi3372-rx-history-window-20261213"
+TX_DISPATCH_309_RECEIPT = "276a9a92cf0877b47b6fa1ce2719015429182981e895c73c23c399b807eeeeb0"
+TX_DISPATCH_AP1_RECEIPT = "219c99f4278f7d74bfb709e55e776d930dbeb492fa4ea234865c98c0ad9d91e4"
 HOST_DISPATCH_SIGNED = "87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980"
 HOST_DISPATCH_ELF = "2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b34bd70"
 HOST_DISPATCH_REVISION = "3442e098391d7117e00bff3ae38e352a1309f402"
 # G-only updates. T remains the original B2_MAP application, with a fresh AP1
 # witness for each window. The previous T run must independently be quiet.
 LEAD_IMAGES = {RX_LEAD_TRIAL: (HOST_LEAD_SIGNED, HOST_LEAD_ELF, HOST_LEAD_REVISION),
-               TX_DISPATCH_TRIAL: (HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF, HOST_DISPATCH_REVISION)}
+               **dict.fromkeys((TX_DISPATCH_TRIAL, RX_HISTORY_TRIAL),
+                               (HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF, HOST_DISPATCH_REVISION))}
 B2_MAP_WINDOWS = (B2_MAP_TRIAL, *LEAD_IMAGES)
 TX_WIRE_AP1_RECEIPT = "c689585c1bf0deabab0e4f368d25d2a9b073123706324ddb15fdef5f9bde179a"
 TX_WIRE_309_RECEIPT = "4428e13b7fd0d0dd7407d5fe5d74d1fb4dcec4664060bdf58219bdfb1e2af751"
@@ -111,6 +115,8 @@ def capture_policy(pair):
 
 
 def _reuse(trial):
+    if trial.name == RX_HISTORY_TRIAL:
+        return B2_MAP_TRIAL, B2_MAP_FLASH, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, B2_MAP_READBACK, "RX_HISTORY_AP1"
     if trial.name == TX_DISPATCH_TRIAL:
         return B2_MAP_TRIAL, B2_MAP_FLASH, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, B2_MAP_READBACK, "TX_DISPATCH_AP1"
     if trial.name == RX_LEAD_TRIAL:
@@ -212,6 +218,11 @@ def check_tx_dispatch_plan(plan):
     _check_stamp_plan(plan, TX_DISPATCH_TRIAL)
 
 
+def check_rx_history_plan(plan):
+    """Only extend the running G's AP0 sample, keeping both deployed images."""
+    _check_stamp_plan(plan, RX_HISTORY_TRIAL)
+
+
 def _stamp_builds():
     return {RX_STAMP_TRIAL: (FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, check_stamp_plan),
             CHILD_MAP_TRIAL: (FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, check_child_map_plan),
@@ -268,6 +279,10 @@ def _check_stamp_plan(plan, window):
                     if window == TX_DISPATCH_TRIAL:
                         expected.update(prior_window=RX_LEAD_TRIAL, prior_fangge_phase=7,
                                         tx_dispatch_version=1, source_seconds=None)
+                    elif window == RX_HISTORY_TRIAL:
+                        expected.update(hi3372_trial=TX_DISPATCH_TRIAL, prior_window=TX_DISPATCH_TRIAL,
+                                        prior_fangge_phase=8, hi3372_reused=True, tx_dispatch_version=1,
+                                        rx_history_version=1, source_seconds=None)
                 else:
                     expected.update(prior_window=TX_WIRE_TRIAL, prior_fangge_phase=0, prior_connection_phase=3,
                                     idle_handoff=IDLE_HANDOFF, idle_receipt=IDLE_HANDOFF_RECEIPT,
@@ -310,7 +325,9 @@ def _check_stamp_plan(plan, window):
     aux = plan.get("passive_iq_auxiliary")
     if window != B2_MAP_TRIAL and any(k in plan for k in ("idle_handoff", "idle_receipt", "prior_connection_phase")):
         raise ValueError("unexpected idle handoff")
-    if window != TX_DISPATCH_TRIAL and "tx_dispatch_version" in plan:
+    if window != RX_HISTORY_TRIAL and any(k in plan for k in ("rx_history_version", "hi3372_reused")):
+        raise ValueError("unexpected member RX history")
+    if window not in (TX_DISPATCH_TRIAL, RX_HISTORY_TRIAL) and "tx_dispatch_version" in plan:
         raise ValueError("unexpected Host dispatch observation")
     if window not in LEAD_IMAGES and any(k in plan for k in ("rx_lead_us", "rx_lead_version", "loss_tail_version")):
         raise ValueError("unexpected source delay on historical window")
@@ -475,6 +492,11 @@ def _deployment(trial):
         if trial.name == TX_DISPATCH_TRIAL:
             _retired_follower((root / origin / "readback309/application.bin").read_bytes(),
                               RX_LEAD_TRIAL, RX_LEAD_309_RECEIPT, RX_LEAD_AP1_RECEIPT, image_digest)
+        elif trial.name == RX_HISTORY_TRIAL:
+            if any((trial / name).exists() for name in ("flash3372", "verified-pack", "first-boot")):
+                raise ValueError("member RX history requires both existing installations")
+            _retired_follower((root / origin / "readback309/application.bin").read_bytes(),
+                              TX_DISPATCH_TRIAL, TX_DISPATCH_309_RECEIPT, TX_DISPATCH_AP1_RECEIPT, image_digest)
         if (trial / "preimage309").exists() or (trial / "passive-transition").exists():
             raise ValueError("RX lead cannot reflash the follower or acquire IQ")
     elif trial.name == TX_WIRE_TRIAL:
@@ -646,7 +668,7 @@ def require_peer_gate(trial):
     armed = int((g/"armed").read_text())
     gate = json.loads((g/"tcl-preflight.json").read_bytes())
     flags = {TX_WIRE_TRIAL: "4 1 1 1", B2_MAP_TRIAL: "5 1 1 1", RX_LEAD_TRIAL: "6 1 1 1",
-             TX_DISPATCH_TRIAL: "7 1 1 1"}
+             TX_DISPATCH_TRIAL: "7 1 1 1", RX_HISTORY_TRIAL: "8 1 1 1"}
     if (trial.name not in flags or g.resolve() != trial.resolve()/"observed-3372"
             or not 0 <= time.monotonic_ns() - armed < 40_000_000_000
             or (g/"live-map-go").exists() or (g/"result.json").exists()

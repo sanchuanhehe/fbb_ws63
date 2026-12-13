@@ -2072,3 +2072,17 @@ TX 定时和短括号全部开启的观测中使用。每次附加 24 个对齐�
 committed_prefix 排除游标末项，branch_masks 另去掉 bit6。两次前缀可能重叠，
 不可相加。清空、计数回退、跨统计周期或没有可证明前缀时单列缺证。
 accumulated_or 仅为控制器共享累积字，不作成员、事件、非空长度或 MIC 判据。
+
+仅 `hi3372-rx-history-window-20261213` 允许模式 8，沿用 TX_DISPATCH 原安装。
+依赖原窗口只读归档、本机 OpenOCD、HSLink、309 及独占两端串口。标准
+observe_309 与 observe_3372 入口验证新 AP1 回读、前次清退、39 份现场记录和
+双核标识，拒绝重新安装、独立启动或 RF。联机验证会分别重启一次，写入新窗口的
+observe/ 与 observed-3372/。已结束的窗口不得重跑。以下复核只读已归档数据，
+从仓库根目录执行，stdout 为 JSON，证据不足保留非零返回码和明细。
+
+```sh
+t=artifacts/ws63-audio/hi3372-rx-history-window-20261213
+p=tools/ws63_audio/hi3372_peer
+PYTHONPATH=tools/ws63_audio python3 -B "$p/live_map.py" "$t"
+PYTHONPATH=tools/ws63_audio python3 -B "$p/media_evidence.py" "$t"
+```
