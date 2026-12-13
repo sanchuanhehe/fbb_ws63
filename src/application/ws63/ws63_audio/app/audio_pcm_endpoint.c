@@ -360,6 +360,13 @@ static void source_relay_fault(void)
     if(lease && !osal_in_interrupt())(void)audio_pcm_source_stop(&source_owner,lease);
 }
 #endif
+static void source_close_observed(uint32_t kind)
+{
+    pcm_source_run *s=&endpoint.source_run;
+    if(s->stop_kind)return;
+    s->stop_observed_us=uapi_tcxo_get_us();s->stop_kind=kind;
+    if(s->generated && s->stop_observed_us<s->last_us)++s->clock_errors;
+}
 /* Preserve the first observed task failure even if later parent/STOP cleanup
  * changes the current fault. The line is meaningful only with this ELF/source.
  * Off-owner/context failures retain their old result but never capture here. */
@@ -368,18 +375,27 @@ static void endpoint_fault_set(audio_result result,unsigned line)
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
     if(result)source_relay_fault();
 #endif
-    if(result && !endpoint.first_failure.result && !osal_in_interrupt() &&
+    const int first_on_task=result && !endpoint.first_failure.result && !osal_in_interrupt() &&
        endpoint.have_owner && (endpoint.owner==osal_get_current_tid()
 #if defined(WS63_AUDIO_PCM_RELAY_SOURCE) && !defined(WS63_AUDIO_PCM_SOURCE_OWNER)
        || (endpoint.relay_running && ws63_native_work_producer_owned())
 #endif
-       )) {
+       );
+    if(first_on_task) {
         pcm_first_failure *f=&endpoint.first_failure;
         f->observed_us=uapi_tcxo_get_us();f->generation=endpoint.tx.generation;
         f->phase=endpoint.phase;f->line=line;f->result=result;
         endpoint.core_fault_result=audio_backend_fault_snapshot(endpoint.context,&endpoint.core_fault);
     }
     endpoint.fault=result;
+#if defined(WS63_AUDIO_QUERY_MEDIA) && !defined(WS63_AUDIO_PCM_RELAY_SOURCE) && !defined(WS63_AUDIO_PCM_SOURCE_OWNER)
+    /* This producer is serialized on the Host task. Once the fault latch
+     * closes admission the failed Host turn may skip endpoint_poll entirely.
+     * Record that boundary now. No relay accounting, timer action, report,
+     * retirement or new submission is allowed from this callback. */
+    if(first_on_task && endpoint.phase==STREAM && endpoint.source_run.generation &&
+       endpoint.source_run.generation==endpoint.tx.generation)source_close_observed(4);
+#endif
 }
 /* One serialized Host endpoint owns this scratch buffer. poll's busy/callback
  * guards exclude reentry; audio_submit copies before returning. Never retained
@@ -1059,11 +1075,7 @@ static void source_run_closed(uint32_t kind)
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     source_due_cancel(source_due_live());
 #endif
-    pcm_source_run *s=&endpoint.source_run;
-    if(!s->stop_kind) {
-        s->stop_observed_us=uapi_tcxo_get_us();s->stop_kind=kind;
-        if(s->generated && s->stop_observed_us<s->last_us)++s->clock_errors;
-    }
+    source_close_observed(kind);
 }
 static audio_result source_stop_gate(void)
 {

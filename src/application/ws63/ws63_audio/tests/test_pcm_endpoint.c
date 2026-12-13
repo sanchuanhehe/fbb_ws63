@@ -540,6 +540,15 @@ static void fault_rearm_endpoint(unsigned node)
     uint64_t lifetime_rx=core.stats.rx_accepted;
     reenter=1;assert(audio_backend_fault(&core,AUDIO_E_DATA)==AUDIO_OK);assert(audio_poll(&core)==AUDIO_OK);reenter=0;
     assert(endpoint.fault==AUDIO_E_DATA && core.state==AUDIO_FAULTED && core.stats.tx_used==1);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    /* The failed Host turn bypasses endpoint_poll. Simulate a long interval
+     * before rearm while the original TX still has a real owner. */
+    const uint64_t fault_close=clock_us;
+    assert(endpoint.first_failure.observed_us==fault_close && endpoint.source_run.stop_kind==4 &&
+           endpoint.source_run.stop_observed_us==fault_close && !report_count && !endpoint.report_captured);
+    clock_us+=3218361;
+    assert(!deadline_active && endpoint.source_run.generated==1 && core.stats.credits==1);
+#endif
     irq=1;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);irq=0;
     task_id=42;assert(audio_pcm_endpoint_rearm(1)==AUDIO_E_CONTEXT);task_id=15;
     assert(audio_pcm_endpoint_rearm(0)==AUDIO_E_ARGUMENT);
@@ -576,6 +585,9 @@ static void fault_rearm_endpoint(unsigned node)
     pcm_source_run frozen=retired_reports.slots[0].endpoint.source_run;
     assert(frozen.generated==1 && frozen.stop_kind==4 && !frozen.clock_errors &&
         frozen.stop_observed_us>=frozen.last_us && !retired_reports.slots[0].source_emitted);
+#ifdef WS63_AUDIO_QUERY_MEDIA
+    assert(frozen.stop_observed_us==fault_close && retired_reports.slots[0].captured>=fault_close+3218361);
+#endif
     assert(audio_pcm_endpoint_fault_source_flush(0)==AUDIO_E_ARGUMENT);
     assert(audio_pcm_endpoint_fault_source_flush(2)==AUDIO_E_STALE);
     irq=1;assert(audio_pcm_endpoint_fault_source_flush(1)==AUDIO_E_CONTEXT);irq=0;

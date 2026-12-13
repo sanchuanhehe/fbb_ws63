@@ -7600,3 +7600,36 @@ G 在 DOWN 观察到 93 笔归还，1 笔待回，随后归还至 94，credit 15
 `fd97cb836d2ec476dab024fa07c46016d561e5850acec1f29bc1774571eb1777`。
 `route.json` 及历史回放均逐字节相同，479+75 项主机与 Tcl 检查通过。
 本节没有新 SDK 构建、烧录、实板轮次或 IQ。
+
+### 2026-12-14　309 串行源故障闸门的时间边界
+
+LINK_CHECK 的 3218361 µs 仅为端点首错到首次观察关闭的差值。
+Host 回合失败可以跳过端点 poll，直到 rearm 才首次记录关闭。
+在 `760b0c352` 的原实现加入回归断言即可复现，见
+`artifacts/ws63-audio/hi3372-query-fault-close-20261214/before.log`。
+
+**修改。** 在无 relay、无独立源所有者的 QUERY_MEDIA 实现中，
+`audio_pcm_endpoint.c` 的 `endpoint_fault_set` 锁存首次任务故障后，
+只对正在 STREAM 且源代次和 TX 一致的串行发生器记一次关闭时间。
+不回填旧时间。早先的正常关闭仍有优先权。回调中不触发统计输出、
+重入轮询、任务取消或释放。保留核心首次故障、端点首次故障、源关闭、
+报告冻结、资源静止与最终输出的各自时间及条件。旧窗口不重算。
+
+**主机验证。** 相同端点夹具持有一笔发送，故障后让本地时钟前进
+3218361 µs 再处理 rearm。关闭时刻保持不动，报告冻结晚于关闭，TX 完成
+回调前仍有一笔占用且只剩 1 credit。另覆盖未产帧、先正常结束、代次不符、
+错误任务、ISR 和重复故障。沙箱 LSan 环境错误保留在 after.log。
+本机 ASan、UBSan、LSan 两种容量为 1820/1820 及 1821/1821。
+本节未烧录。没有据此推断原生拒收改善或正常 STOP 完成。
+
+证据目录清单 SHA-256
+`e230d071a56d3ffb499d27cee8c9900a37d8ca883182f6f18d5b7f592904c9de`。
+根目录复现命令如下。完整回归去掉构建目标和测试筛选，并分别用
+`-DAUDIO_POOL_1440=OFF` 与 `ON` 在不同临时目录执行。
+
+```sh
+d=$(mktemp -d)
+cmake -S src/application/ws63/ws63_audio -B "$d" -G Ninja -DAUDIO_SANITIZERS=ON -DCMAKE_C_COMPILER=clang
+cmake --build "$d" -j8 --target test_query_endpoint
+ctest --test-dir "$d" -R '^query_media_endpoint_cancel$' --output-on-failure
+```

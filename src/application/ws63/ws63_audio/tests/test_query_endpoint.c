@@ -52,12 +52,41 @@ static void cancel_wait(unsigned node,audio_result cancel_error)
     assert(!transmissions && core.stats.credits==2 && !core.stats.tx_used && !core.stats.rx_used);
 }
 
+static void fault_source_gate(void)
+{
+    /* An off-owner failure must not stamp the active stream. */
+    init(2);irq=1;endpoint_fault_set(AUDIO_E_CONTEXT,__LINE__);irq=0;
+    assert(!endpoint.source_run.stop_kind && !endpoint.first_failure.result);
+    init(2);task_id=42;endpoint_fault_set(AUDIO_E_CONTEXT,__LINE__);task_id=15;
+    assert(!endpoint.source_run.stop_kind && !endpoint.first_failure.result);
+    init(2);++endpoint.source_run.generation;
+    endpoint_fault_set(AUDIO_E_STALE,__LINE__);
+    assert(!endpoint.source_run.stop_kind);
+
+    /* Source already ended locally. A later timeout must not retime it. */
+    init(2);clock_us+=SOURCE_DURATION_US;
+    assert(!audio_pcm_endpoint_poll() && endpoint.source_run.stop_kind==1);
+    const uint64_t end=endpoint.source_run.stop_observed_us;
+    clock_us+=10000;
+    endpoint_fault_set(AUDIO_E_TIMEOUT,__LINE__);
+    assert(endpoint.source_run.stop_kind==1 && endpoint.source_run.stop_observed_us==end);
+
+    /* Fault before the first frame is real, without inventing a sample. */
+    init(2);endpoint_fault_set(AUDIO_E_TIMEOUT,__LINE__);
+    const uint64_t closed=clock_us;
+    clock_us+=10000;endpoint_fault_set(AUDIO_E_STATE,__LINE__);
+    assert(!endpoint.source_run.generated && !endpoint.source_run.first_us && !endpoint.source_run.last_us &&
+           endpoint.source_run.stop_kind==4 && endpoint.source_run.stop_observed_us==closed);
+    assert(!endpoint.report_captured && !report_count && !transmissions && !final_reports);
+}
+
 int main(void)
 {
     cancel_wait(2,AUDIO_OK);
     cancel_wait(2,AUDIO_E_RESOURCE);
     cancel_wait(1,AUDIO_OK);
     assert(!final_reports);
+    fault_source_gate();
     fault_rearm_endpoint(2);
     assert(final_reports==1);
     return 0;
