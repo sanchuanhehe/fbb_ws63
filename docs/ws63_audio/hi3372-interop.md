@@ -8525,3 +8525,54 @@ hi3372-member-queue-20261214/checked.sh 和 review 目录的 build-309-corrected
 的 verify.py、check-pack.py 核对源码、安装及恢复包和 295 扇区。计划
 plan.json SHA256 为 3b251ba4ada4faa68ce4d55d5a8be35ccb4af9b92c112bde3d7b3029fc5703a8。
 截至冻结无新实板结论，预期哈希不作读回。
+
+### 2026-12-14　MEMBER_QUEUE 实板 1/1，双向 PCM 失败
+
+部署及观测提交 144e68cdb。唯一一次，重试 0，E310 新样本、RF 解码、
+唯一同包关联均 0。以下路径相对 artifacts/ws63-audio/。
+
+|项|直接证据和结论|
+|---|---|
+|安装通过|hi3372-member-queue-window-20261214/，下称 W。309 独立 AP1 写前 1,658,880 B 与前次相同，写后等于 bdb2716d… 的签名内容加 1344 B 擦除尾，完整摘要 54d8a337…。G 写前 44 项与历史隔离对象相同。P2 同时核前像和最后扇区，整区 1,208,320 B 回读等于 efcff506… 候选加旧尾 848 B，完整摘要 7fcae5c5…。读回见 W/{preimage309,readback309}/result.json、W/readback3372-verified.json。|
+|原始错误保留|W/ram-loader/pmu.log 中芯片复位已发，OpenOCD 恢复 MCPU 失败，exit 1。未追加复位。独立 P2 完整接收 30720 B 加载器并返回 5a a5，应用安装完成，冷启动匹配 ACPU/BT 及 44 项。|
+|控制通过|同一鉴权连接 1、G 本地组 0、外部组 8、标签和槽 0、成员 0xa2。T 父 0、子 1，父代次和子 epoch 各为 1。PID 2b2fde，instant 49400。B0/B2、OPEN、双向路径、两侧 START 证据齐。实测同步图及保护检查不推断密文或 MIC。|
+|方格发送与接收|生成及受理 88/300，首末 871049 µs，开启至退出 894004 µs。A4 入口首 PSN 0、SDU 字段 320、DLI 324、记录总长 329。88 次 Host 进入与返回，event9 一致性未过。16 个自然采样点至 e135，双读耗时 268–417 µs。累计 clean 12（非空 0）、bit0 87、其他 36。15 项可归属分支掩码 0x10，21 项仍未归属。错误长度和 G 确切非空机会未知。|
+|309 发送与接收|生成及提交 99/300，首末 979635 µs。135 个 RXPD，合格 45 全空，拒绝 22×8001/0、65×8010/324、3×8008/324。斜线右侧为 +26 高 11 位原始值，不能当作空口长度或有效机会。原生入队、服务推入及周期交付全 0。|
+|正式交付失败|两端有效正式回调、消费和补零均 0。无有效样本评价内容差错、重复或时延。30 s 仅是采集窗。T 的 last_rx_us 与流起点同为 8472416，fresh poll 检查 observed_us=9473070，差 1000654 µs，audio_core.c 的 receive_watchdog 报 -8。旧 poll_time_us 不作为本次取时。|
+|正常退场失败|G 的 DOWN 仍有 1 笔，后归还，credit 15→16，0x2804 同组 8 状态 0，路径故障取消。local_stop_exit 与 peer_stop_exit 的 authorized 都为 0，间隔 179 µs。原 RX_BASE 故障门槛通过，未见正常 STOP 响应或 RELEASE，未重启。T 99 笔装载、退休、收集均齐，结果全部 UNCONFIRMED，未下交取消 0，故障后两额度和全部池归位。保留活动期的 credit、pools 等失败。|
+
+**边界判读。** G 本地首 A4 观察为 7074915 µs。install-check 点 2 在
+7075720–7076047 µs 只读到 e50、双基准 50、已受理 1、H=0。此前 MQ01
+e42 尚无队列。在 e51/59/67 双读中已受理 2/10/18，+178 累计 1/9/18，
+深度 0/0/1，base=50、offset=PSN=0、target=51/59/67。分点推算均给 50，
+但 e42→51 的 starts 增量 8 与 code9 增量 9 不等。正式首目标仍为空。
++178 计的是 DONE 过滤前查到非空头，未证实际选择和发射。7 个可比较
+区间同组 7/7，±1 各 6/7，未据此分配包身份。
+
+T 的 W/observe/23121309.uart.bin（5fb3ed5e…）按 n 排序。e47–49 槽
+1/3/5 的原字为 80c0、0004、0010（状态、+4、+26）。e50 为 8081、
+0000、0010，时标原字皆 0。e51–55 为 80d0、0000、2890。三个槽的
++4 都有变化。读取在原生判定前完成，仍须考虑拒收字段不可信。新 ELF 的
+0x349c68/78 和厂商 OAM 行 951 为合格路径中 RXSN、NESN 及 rxbit 参数
+提供直接指令依据。+4 的 7:3、12:8、15:14 分别提供前两项、第三项低
+两位。未采 +24 的 bit6，完整 rxbit 保持未知。拒收行仅保留位投影，
+不命名为成功确认、超时、MIC 或 CRC。T 装载 e13–50 的 38 笔中有 6 笔
+跨组退休，e51–111 的 61 笔中有 57 笔。原同组模型符合 99/99，±1
+各 76/99。这是同板关系。历史 e59 的异常及原 FAIL 保留。
+
+**复现。** W/SHA256SUMS 的 SHA256 为
+1acb421952db135a8c3d158f56513c9fac2d5745f09c442e4082a8bb059ea69e，
+378 文件。hi3372-member-queue-result-20261214/ 下称 Q，清单摘要
+3f3dd1156585aa83ed115d83cb66f18c574047ffa73f1b241a3b9b5783ea6908。
+用冻结的复核版本及原目录执行以下只读命令。不得重放 W 中的部署脚本。
+
+    export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+    q=artifacts/ws63-audio/hi3372-member-queue-result-20261214
+    bash "$q/evaluate.sh" check
+    python3 -B "$q/edge-cross.py" | cmp - "$q/edge-cross.json"
+    python3 -B "$q/oam/check.py" | cmp - "$q/oam/report.json"
+
+paired.exit 为 1，另五个回放入口退出 0。重放比较原 JSON 和原退出值。
+主机 601+76 项及 Tcl 通过。下一步复核故障隔离、原厂算法与协议选择的
+非敏感标识。两端保护均已使能不能证明实际逐包输入相同。保留空口责任、
+标准互通、后续运行期更新、正常重启和 M0～M5 未通过状态。

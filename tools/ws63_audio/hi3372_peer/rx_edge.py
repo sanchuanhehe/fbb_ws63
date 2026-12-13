@@ -86,8 +86,15 @@ def _bind(scope, rows, records, mapped, raw):
         require(all((r['event'],r['status'],r['coarse'],r['fine_raw']) ==
                     (hit['event'],hit['status'],hit['rx'],hit['rx_fine'])
                     for hit in stamps if hit['n'] == n), 'RX edge clock conflict')
-        r['track_code'] = code
+        # evt_task_gle_iob.c:951 in the pinned library. The stock error
+        # branch skips this log. Preserve raw projections there, never claim
+        # sequence validity, ACK, or that the logger actually ran.
+        r.update(track_code=code, bits_8_12=(r['control']>>8)&31, bits_14_15=r['control']>>14,
+                 stock_fields=None)
         if code in '12':
+            # RXPD+24 bit 6 supplies the missing bit. +26 is a different word.
+            r['stock_fields'] = dict(rxsn=r['bits_3_7'], nesn=r['bits_8_12'],
+                                     rxbit_low2=r['bits_14_15'], rxbit=None)
             if length['queried'] and e == length['event']:
                 require(value == length['first_raw'], 'RX edge length query')
             if boundary['gt4'] and e == boundary['event']:

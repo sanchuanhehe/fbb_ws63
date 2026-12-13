@@ -747,13 +747,37 @@ def iv_window(trial):
     return _protected_window(trial,media_review(trial))
 
 
-def _protected_window(trial,report):
+def _protected_track(trial,report):
+    """The paired reviewer already checked the images, boot and complete seal."""
     import map_replay
+    import observe_309 as t
+    if trial.name == t.MEMBER_QUEUE_TRIAL:
+        from media_evidence import MEMBER_QUEUE_SEAL as seal, TX_RETIRE_SEAL, MEMBER_HISTORY_SEAL
+        from rx_edge import replay_window
+        from tx_retire_relation import read_window
+        require(trial == ARTIFACTS/t.MEMBER_QUEUE_TRIAL and trial.resolve() == trial and
+                isinstance(seal,str) and re.fullmatch('[0-9a-f]{64}',seal) and
+                seal not in (TX_RETIRE_SEAL,MEMBER_HISTORY_SEAL) and
+                report.get('manifest') == seal and report.get('window') == trial.name,
+                'unsealed or crossed MEMBER_QUEUE phase')
+        active,plan,_,_,read = read_window(trial.name,{},seal=seal)
+        t.check_member_queue_plan(plan)
+        raw = read(UART)
+        require(raw.endswith(active) and b'RX_EDGE' not in raw[:-len(active)], 'RX edge boot boundary')
+        track = replay_window(active,plan)
+        require(track['rx_edge'] == report.get('rx_edge'), 'RX edge differs from paired review')
+        return raw,active,track
     raw=(trial/UART).read_bytes()
     receipt=json.loads((trial/'observe/result.json').read_bytes())
     active=raw[receipt['reset_boundary']['offset']:]
+    require('rx_edge' not in report and b'RX_EDGE' not in active, 'RX edge on legacy phase')
     track=map_replay.replay(active,require_event_track=True,require_rx_stamps=True,
         vendor_child_map_version=1,vendor_rx_base_version=1,vendor_b2_map_version=1,vendor_tx_pd_version=1)
+    return raw,active,track
+
+
+def _protected_window(trial,report):
+    raw,active,track=_protected_track(trial,report)
     link=report['link_setup']
     setup=link['record']
     ident=track['identity']

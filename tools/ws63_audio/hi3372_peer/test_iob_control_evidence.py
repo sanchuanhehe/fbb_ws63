@@ -3,6 +3,7 @@ import copy
 import json
 import struct
 import unittest
+from unittest.mock import patch
 import live_map
 from media_evidence import review as media_review
 
@@ -16,6 +17,50 @@ from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_
                                   member_history, rejection_review, review, review_history, RX_CLASS,
                                   rx_class_program, RX_LENGTH, rx_length_field, rx_length_program, schedule_position,
                                   timing_controls, unpack_control)
+
+
+class QueuePhase(unittest.TestCase):
+    def test_no_unsealed_or_crossed_queue(self):
+        from iob_control_evidence import _protected_track
+        import media_evidence as media
+        from observe_309 import MEMBER_QUEUE_TRIAL
+        root = ARTIFACTS/MEMBER_QUEUE_TRIAL
+        seal = 'e'*64
+        with patch('tx_retire_relation.read_window') as read:
+            for declared, folder, name, tag in (
+                    (None,root,root.name,None), ('a'*63,root,root.name,'a'*63),
+                    (media.MEMBER_HISTORY_SEAL,root,root.name,media.MEMBER_HISTORY_SEAL),
+                    (seal,root.parent/'other'/root.name,root.name,seal),
+                    (seal,root,'different',seal), (seal,root,root.name,'d'*64)):
+                with patch.object(media,'MEMBER_QUEUE_SEAL',declared), self.assertRaises(ValueError):
+                    _protected_track(folder,dict(window=name,manifest=tag))
+            read.assert_not_called()
+
+    def test_queue_reuses_checked_edge_and_plan(self):
+        from iob_control_evidence import _protected_track
+        import observe_309 as t
+        from rx_edge import replay_window
+        from test_rx_edge import insert, sample
+        root = ARTIFACTS/t.MEMBER_QUEUE_TRIAL
+        raw = insert(*sample())
+        plan = t.member_queue_plan()
+        seal = 'e'*64
+        edge = replay_window(raw,plan)['rx_edge']
+        review = dict(window=root.name,manifest=seal,rx_edge=edge)
+        def run(p=plan,data=raw,prefix=b'boot',record=review):
+            reply = (data,p,None,None,lambda k: prefix+data)
+            with patch('media_evidence.MEMBER_QUEUE_SEAL',seal), patch(
+                    'tx_retire_relation.read_window',return_value=reply) as read:
+                result = _protected_track(root,record)
+                read.assert_called_once_with(root.name,{},seal=seal)
+                return result
+        full,active,mapped = run()
+        self.assertEqual((full,active,mapped['rx_edge']),(b'boot'+raw,raw,edge))
+        for kwargs in (dict(p=t.member_history_plan()), dict(prefix=b'RX_EDGE'),
+                       dict(record=dict(review,rx_edge=dict(edge,cookie=7))),
+                       dict(data=raw.replace(b'RX_EDGE_ROW',b'RX_EDGE_X',1))):
+            with self.assertRaises(ValueError):
+                run(**kwargs)
 
 
 class SourceClockAccounting(unittest.TestCase):

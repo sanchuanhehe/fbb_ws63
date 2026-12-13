@@ -50,6 +50,20 @@ class RXEdge(unittest.TestCase):
         self.assertEqual([r['coarse'] for r in report['rows'][-2:]], [(1<<30)-1,0])
         self.assertEqual(report['rows'][-2]['fine_raw'], 1023)
 
+    def test_only_clean_rows_have_stock_sequence_fields(self):
+        raw, block = sample()
+        controls = [0, 0x100, 0xffff, 0x4008, 0x9ff8, 0xc000, 0x2007]
+        for n, w in enumerate(controls, 1):
+            prefix = f'index={n-1} status={32896+(n==3)} control='.encode()
+            block = block.replace(prefix+b'65535 ', prefix+str(w).encode()+b' ')
+        rows = edge.replay_window(insert(raw, block), PLAN)['rx_edge']['rows']
+        for r, w in zip(rows, controls, strict=True):
+            self.assertEqual(r['control'],w)
+        self.assertEqual([r['stock_fields'] for r in rows], [
+            None if x is None else dict(rxsn=x[0],nesn=x[1],rxbit_low2=x[2],rxbit=None)
+            for x in ((0,0,0), (0,1,0), None, (1,0,1), (31,31,2), (0,0,3), (0,0,0))])
+        self.assertEqual([rows[2][k] for k in ('bits_3_7','bits_8_12','bits_14_15')],[31,31,3])
+
     def test_no_trigger_and_early_clean_trigger(self):
         for first, order in [(0,[1,2,6,7,8,9]), (1,[1,2,3,4,5])]:
             report = edge.replay_window(insert(*sample(first)), PLAN)['rx_edge']
