@@ -672,13 +672,23 @@ if("$ENV{WS63_AUDIO_QUERY_PEER_CONTROL}" STREQUAL "1")
                         ${WS63_AUDIO_DIR}/app/audio_service_session.c
                  APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_PEER_CONTROL=1)
 endif()
+if("$ENV{WS63_AUDIO_VENDOR_RXPD_WINDOW}" STREQUAL "1" AND
+   (NOT "$ENV{WS63_AUDIO_VENDOR_TX_RETIRE}" STREQUAL "1" OR
+    NOT "$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1"))
+    message(FATAL_ERROR "RXPD transition samples require the TX_RETIRE query media follower")
+endif()
 if("$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_QUERY_PEER_CONTROL}" STREQUAL "1")
         message(FATAL_ERROR "Query media requires reciprocal control on the protected vendor install")
     endif()
+    # The optional extension is part of the same private ws63_rx_boundary ABI.
+    set(ws63_query_media_defs WS63_AUDIO_QUERY_MEDIA=1)
+    if("$ENV{WS63_AUDIO_VENDOR_RXPD_WINDOW}" STREQUAL "1")
+        list(APPEND ws63_query_media_defs WS63_AUDIO_VENDOR_RXPD_WINDOW=1)
+    endif()
     set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
                         ${WS63_AUDIO_DIR}/platform/ws63_native_iob_config.c
-                 APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_MEDIA=1)
+                 APPEND PROPERTY COMPILE_DEFINITIONS ${ws63_query_media_defs})
     foreach(excluded PCM_BODY_TRANSPORT PCM_BODY_PSK4M PCM_BODY_RESTART PCM_SERVICE_TIMING
                      PCM_SOURCE_5MS_LEAD PCM_TX_UNALIGNED_PROBE PCM_TX_BLOCK_START
                      PCM_RECEIVE_BUDGET PCM_PLAYOUT_TRACKING PCM_RETAINED_RESTART)
@@ -688,9 +698,10 @@ if("$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1")
     endforeach()
     foreach(audio_source IN LISTS SOURCES)
         if(audio_source MATCHES "/ws63_audio/app/.*\\.c$")
-            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_MEDIA=1)
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS ${ws63_query_media_defs})
         endif()
     endforeach()
+    unset(ws63_query_media_defs)
 endif()
 if("$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1")
     # CLI and direct SDK builds must both select the single authenticated
@@ -722,11 +733,6 @@ if("$ENV{WS63_AUDIO_VENDOR_INSTALL}" STREQUAL "1")
             message(FATAL_ERROR "Vendor install excludes WS63_AUDIO_${excluded}")
         endif()
     endforeach()
-endif()
-if("$ENV{WS63_AUDIO_VENDOR_RXPD_WINDOW}" STREQUAL "1" AND
-   (NOT "$ENV{WS63_AUDIO_VENDOR_TX_RETIRE}" STREQUAL "1" OR
-    NOT "$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1"))
-    message(FATAL_ERROR "RXPD transition samples require the TX_RETIRE query media follower")
 endif()
 if("$ENV{WS63_AUDIO_VENDOR_TX_RETIRE}" STREQUAL "1" AND
    (NOT "$ENV{WS63_AUDIO_VENDOR_IV_LAST}" STREQUAL "1" OR
@@ -817,9 +823,6 @@ if("$ENV{WS63_AUDIO_QUERY_VENDOR_CONTEXT}" STREQUAL "1")
                                                 set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_IV_LAST=1)
                                                 if("$ENV{WS63_AUDIO_VENDOR_TX_RETIRE}" STREQUAL "1")
                                                     set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_TX_RETIRE=1)
-                                                    if("$ENV{WS63_AUDIO_VENDOR_RXPD_WINDOW}" STREQUAL "1")
-                                                        set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_RXPD_WINDOW=1)
-                                                    endif()
                                                 endif()
                                             endif()
                                         endif()
