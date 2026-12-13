@@ -4017,3 +4017,47 @@ phase 8、无 pending、ACPU 和 BT 身份匹配，返回 allrunning。复用方
 优先看 0x8010/324 是否也落在预测异频事件，及 bit0 是否仍出现在预测同频事件。
 不得据模型判真实同频或修改生产配置。正式交付、数字消费、正常清退与故障移组
 按原门槛分别判定。失败即保留，设备不自动复跑。
+
+### EVENT 实装结果，首次发布被拒
+
+2026-12-13，冻结 `8b914d376`。以下路径以
+`artifacts/ws63-audio/hi3372-event-window-20261213/` 为根。
+仅执行计划内的 1 轮，原始 FAIL 不重试。方格 G 复用 `333e87ada`，
+309 T 使用 `edac6bcbf`。部署、观察和离线检查分别保存在
+`deploy.sha256`、`frozen.sha256` 和 `review.sh` 及其输出。
+309 ELF SHA-256 为 `9df18aba3d67afcddf4625ae542ce574ce51cf0bbc71efc0b71ffcbf66fcf297`。
+签名应用 SHA-256 为 `39d3a3aef92c9e51f84638ec1b56bd4cd9755b899ede4b26e5f9d5948e21f8ab`。
+AP1 读回 [0x230000,0x3c3000) 全部 1650688 B 与签名文件加 3648 B 0xff
+一致，SHA-256 为 `e277d9e1b91ca57e235ece55c38147e9bd7ff4a6cc189ed18ba4be8698875af9`。
+
+**板端原始记录**。见 `observe/23121309.uart.bin` 第 220～226 行。
+同代次 1、ACB 0，受保护的 B0/B2 分别 60/36 B，父参考 160/162，
+组 8、标签 0、槽 0，instant 50840。radio stage 6、result 0 仅确认比较。
+第 169～172 行第一次预检参考 163，远端 50720，delta 120。首次发布
+检查未越过 stage 4。anchor 70441、clock 70405、未发布 lead 36，
+admission -7，installed 1、scheduled 0、retained 0，未消耗密码上下文。
+后续参考 165 的远端时刻 50880 已超过目标 40 tick。第 134、216 行收尾
+无 TXPD、缓冲及在途项，空闲 2，parked。不能将临时安装当作双端 READY。
+
+方格 `observed-3372/` 的 native-open 有正回执 020201000200，后续 invalid 1，
+成员 0xa2 各一次 UP/DOWN、原因 16，两个方向有路径记录。media-methods
+首个 START 调用 rc 0、responses 0、started 0、未再次请求。
+记录跨度 66406 μs，不能判为 2 s 超时。native-group phase 7、removes 0，
+owner-groups 为 (1,0)，列表未空，未证明撤路、正常 RELEASE 或故障退组。
+禁止复用该组。观察 30 s、名义 3 s，实际两端各 0 s。正式有效回调、消费、
+可关联 RF 包均 0，未执行 RF。无媒体供给，不能计算交付率或归因 RXPD。
+
+**指令与推断**。`build-fangge-media-309-event-track-20261213/linked.asm`
+中 0x283786～0x283790 与 `ws63_native_iob_start.c:native_start_admit` 一致。
+参考与首图检查先通过，未发布最少 81 tick，已发布最少 9 tick。
+本轮余量 4500 μs，相差 45 tick，标称 5625 μs。未测 B2 复制至任务取出等待。
+0x286e92 调 vendor_enqueue 后返回，没有专用唤醒。此前 START 成功窗口的
+入口 163 到预检 164 同样跨一个参考，lead 146 属于已发布检查，两次检查
+阶段不同。不能由此锁定 IRQ、调度、排队或对端发送相位为根因。
+
+**复核**。在上述证据目录运行 `sha256sum -c SHA256SUMS` 和
+`python3 first-failure.py | diff - first-failure.json`。228 项清单 SHA-256
+为 `26d975c60a8c14d0088aaf6571b2145058e4395c25d71313bfeb789769082854`。
+independent、media-availability、first-handoff 和 map-replay 均退出 1。
+保留缺媒体边界的异常及空输出、首个父参考见证不足等原判据。该轮不能
+替代此前有源 START 窗口的双向零回调调查。
