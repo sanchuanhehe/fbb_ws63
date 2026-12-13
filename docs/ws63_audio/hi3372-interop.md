@@ -4332,3 +4332,56 @@ T 侧必须有同代次受保护 B2 和安装。失败保留原始证据。单�
 review/tests.log 315 项通过，含 AP1 回读串轮拒绝和时序工具回放。
 原构造观测的两项失败结论保留，WAKE 两份输出与封存 JSON 逐字节相同。
 实机预检和观测独立判定。
+
+### 2026-12-13　SED 实板 1/1 FAIL，未起流即收到 RELEASE
+
+证据目录 `artifacts/ws63-audio/hi3372-txpd-sed-window-20261213/`。工具
+dbbf6ab4f。沿用方格源码 333e87ada、309 源码 2bb016133。签名、包和 ELF
+见 plan.json 和 inputs.sha256，bmic 79ff4ed4…，方格签名 9353a970…，
+309 签名 ed4e6dcb…。预检通过。AP1 运行中读回 [0x230000,0x3c3000)
+1,650,688 B，含 3264 B 擦除填充，与 WAKE 逐字节相同，SHA-256
+be5a2188a3a10c96f6afed77c35e3a78f0feed1a27be43d69252a7abbe6c4b6d。
+G 上轮断链 phase 8 的 35 份状态及两份镜像标识均匹配。冻结清单
+f017c1cc1d6fdf35d78bfefa0dc268e731664165c1f4237e992ffedaccec169e。
+未烧写。两板各复位一次用于观测。没有追加试验。
+
+**同轮直接证据**。309 UART 第 82 行保护已建立。代次 1、ACB 0、组 8、
+标签 0、instant 50360 的长 B2 入队到取出 576 µs。第 129 行 READY，
+关联掩码 3。第 210 行 309 本地 accepted 至 ready 110413 µs，constructed
+至 ready 108721 µs，WAKE 为 57738 与 56034 µs。16 个 RXPD 中仅事件
+8、12、13 状态合格且长度均为 0，另 13 个掩码签名 0x8001，未见带载。
+无从判定实际频点、MIC 或空口丢失。start_seen 仅表示看到开始广播的请求。
+
+方格末态在调试恢复复位前单独读出，见 retired-host-followup/。同一父连接 1、
+组 8、本地组句柄 0、成员 0x00a2，OPEN 成功，两向 0x280d 完成。
+media-methods.bin +44、+84 的两次 START 各有一个 03 01 02 0c，第二次
+在本地取得首次结果 4532 µs 后发起，合计 56625 µs，started=ran=0。
+这是本轮首个业务阻塞。不能用两台未校时的时钟证明拒绝与 READY 的精确先后。
+原配置态早到分支能生成此响应，尚缺 309 同请求决定时刻。原始
+media.bin、first-tx-icb.bin、first-icb.bin 均未初始化，309 END 提交、
+接收、消费、补零均为零。双方无活动源，0 s，仅观察 30.025272 s。
+无交付率分母。方格媒体 credit 无样本。
+
+**清退分账**。309 第 133 行收到 05 02 01 01 02 01 后，第 134 行公开 START
+转入 -3 故障。方格 RELEASE 未见应答。309 终止已 ACK，最终停车，信用 2，
+TXPD、池、队列和在途归零。方格两个 0x280e 均完成，成员 DOWN、Host 清除，
+组 8 的 0x2804 原始完成 04 28 01 00 08，组计数和链表均空，phase 4。
+退场资源证据不能替代正常 RELEASE 成功。
+
+**观测失败及恢复**。sed-txpd-boot-trace.log 有触发器配置，未见
+IOB_TXPD_ENTRY。AP2 等待及清理均读到 DMSTATUS 0。原 boot_exit=1，
+无原子末态，通用核验报 snapshot_exit 缺失及 media.bin 缺失，保留
+independent.json、review.log 和退出码。补读未混入原目录，无法判父子图。
+ap2-state.log 两次状态仍为零。确认双方断链、G 已退组、T 已停车后，仅对
+方格做一次独立的调试恢复复位。restore-debug.log 确认所选 tselect=0、
+tdata1=0x22000000、触发器未启用，两核恢复运行。无第二轮通信。
+无 IQ、CRC 解码 0、唯一 RF 关联 0。性能和正常业务均未通过。
+
+离线复核 222 项，SHA256SUMS 摘要
+f06efc6e9ed5a5e840fc29a14f84193e864ab1e96fa548f23b5f3b2cda700ae6。
+
+```sh
+t=artifacts/ws63-audio/hi3372-txpd-sed-window-20261213
+(cd "$t" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$t/verify-fault.py" | cmp - "$t/fault-review.json"
+```
