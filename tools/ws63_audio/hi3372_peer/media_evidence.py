@@ -12,13 +12,14 @@ import re
 import struct
 import subprocess
 
+from member_history import member_history
 from credit_tail import decode_tail
 from secure_pcm_evidence import _row, fault_source_observation
 from tx_handoff import decode_dispatch, decode_handoff, source_tail
 from media_txpd import bind_map, read_trace, relate
 from observe_3372 import (MEDIA_PROFILES, HOST_ICB_SIGNED, HOST_DOWN_SIGNED, HOST_FLOW_IMAGES, HOST_FIXED_IMAGES, HOST_TAIL_IMAGES, HOST_OWNER_IMAGES, native_member_record,
-                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED,
-                          MEMBER_CLOCK_SIGNED, check_install_pair, check_refresh_receipt, read_objects,
+                          HOST_HANDOFF_SIGNED, HOST_HANDOFF_ELF, HOST_DISPATCH_SIGNED, HOST_DISPATCH_ELF, HOST_CANCEL_SIGNED,
+                          records_for, check_install_pair, check_refresh_receipt, read_objects,
                           native_open_record, host_path_record)
 from observe_309 import verified_announcer
 
@@ -1446,6 +1447,9 @@ MEMBER_CLOCK_SEAL = 'f9d09b257eafacff36de3ef81be0995b3b992db23b87cb55a2998f2c060
 TX_RETIRE_SEAL = 'da0098522491fd925e4918445540137eb4b121e47d61eb79f2f1005e3e3bfc46'
 
 
+MEMBER_HISTORY_SEAL = None  # Unsealed windows cannot be replayed as paired evidence.
+
+
 def cancel_inputs(root, g, t, uart, read):
     """Bind both independent reset boundaries and all fixed post-run objects."""
     import observe_3372 as peer
@@ -1454,7 +1458,8 @@ def cancel_inputs(root, g, t, uart, read):
     iv_last = root == peer.ARTIFACTS/peer.IV_LAST_TRIAL
     links = iv_last or root == peer.ARTIFACTS/peer.LINK_CHECK_TRIAL
     retire = root == peer.ARTIFACTS/peer.TX_RETIRE_TRIAL
-    measured = retire or root == peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL
+    history = root == peer.ARTIFACTS/peer.MEMBER_HISTORY_TRIAL
+    measured = history or retire or root == peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL
     check = measured or links or root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
     installation = (peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL if retire else
                     peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL if links else root)
@@ -1463,7 +1468,10 @@ def cancel_inputs(root, g, t, uart, read):
         folder_name, flag, objects = 'hi3372-group-install-20261213/checked', 'group-install-1', 40
         if links:
             seal = IV_LAST_SEAL if iv_last else LINK_CHECK_SEAL
-        if measured:
+        if history:
+            seal, release_id = MEMBER_HISTORY_SEAL, peer.MEMBER_HISTORY_RELEASE
+            folder_name, flag, objects = 'hi3372-member-history-20261214/checked', 'member-history-1', 44
+        elif measured:
             seal, release_id = (TX_RETIRE_SEAL if retire else MEMBER_CLOCK_SEAL), peer.MEMBER_CLOCK_RELEASE
             folder_name, flag, objects = 'hi3372-member-clock-20261214/checked', 'member-clock-1', 42
     else:
@@ -1502,9 +1510,7 @@ def cancel_inputs(root, g, t, uart, read):
             receipt['signed']==release_id.signed, 'missing cold installation or boot')
     for folder, result in ((start,receipt),(out,g)):
         peer._handoff_witnesses(folder,proof,result,release.layout,objects)
-    require(not any(any((start/(key+'.bin')).read_bytes()) for key,_ in peer.records_for(release.layout)
-                    if key not in ('connection','services','acb-offset','discovery')),
-            'unretired prior media or group records on first boot')
+    peer.check_idle_records(start,release.layout)
     active = uart[t['reset_boundary']['offset']:]
     report, control, tx, radio_plan, sync = paired_media(read, active)
     extra = {}
@@ -1539,6 +1545,8 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
     if signed not in MEDIA_PROFILES:
         raise ValueError('unknown media image')
     release = MEDIA_PROFILES[signed][0]
+    # Require every observation in the signed layout, regardless of which files survived.
+    layout = dict(records_for(release.layout))
     check_install_pair(signed,(plan.get('ws63_signed'),plan.get('ws63_package')),plan)
     d = root/'observed-3372'
     g = json.loads((d/'result.json').read_text())
@@ -1611,8 +1619,7 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
         credits = media_completions(read('media-completions'),paths,fg)
         checks['member_credit'] = bool(credits and credits['balanced'])
         extra['media_completions'] = credits
-        if signed in (HOST_HANDOFF_SIGNED, HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED,
-                      GROUP_INSTALL_SIGNED, MEMBER_CLOCK_SIGNED):
+        if 'tx-handoff' in layout:
             handoff = decode_handoff(read('tx-handoff'), paths, fg, credits)
             extra['tx_handoff'] = handoff
             checks['tx_handoff'] = bool(handoff and handoff['complete'])
@@ -1620,21 +1627,20 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
             # Supplemental evidence only. The original live credit verdict stands.
             extra['credit_tail'] = member_tail(read('media-credit-tail'), credits,
                                                native_member_record(read('native-member')))
-        if signed in (HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED, MEMBER_CLOCK_SIGNED):
+        if 'tx-dispatch' in layout:
             dispatch = decode_dispatch(read('tx-dispatch'), handoff)
             extra['tx_dispatch'] = dispatch
             checks['dispatch_observed'] = bool(dispatch and dispatch['comparable'] and not any(
                 dispatch[key] for key in ('sdk_before_host', 'host_before_hci', 'hci_without_return',
                                            'returned_without_a4')))
-        if signed in (HOST_LEAD_SIGNED, HOST_DISPATCH_SIGNED, HOST_CANCEL_SIGNED,
-                      GROUP_INSTALL_SIGNED, MEMBER_CLOCK_SIGNED):
+        if 'rx-lead' in layout:
             extra['rx_lead'] = rx_lead(read('rx-lead'), fg)
             checks['source_order'] = bool(checks['same_member'] and checks['start_reply'] and
                                           checks['reverse_start'] and extra['rx_lead']['complete'])
             extra['loss_tail'] = loss_tail(read('media-loss-tail'), credits, extra['credit_tail'], fg)
-    if signed in (HOST_CANCEL_SIGNED,GROUP_INSTALL_SIGNED,MEMBER_CLOCK_SIGNED):
+    if signed == HOST_CANCEL_SIGNED or 'install-check' in layout:
         extra.update(cancel_inputs(root,g,t,uart,read))
-        if signed in (GROUP_INSTALL_SIGNED,MEMBER_CLOCK_SIGNED):
+        if 'install-check' in layout:
             checks['installation_observed'] = extra['group_install']['complete']
             if 'link_setup' in extra:
                 checks['paired_observation'] = extra['link_setup']['t_matches_at_samples']
@@ -1648,13 +1654,20 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
         clock = media_clock(read('media-clock'),rev,trace)
         checks['media_clock'] = bool(clock and clock['consistent'])
         extra['media_clock'] = clock
-        if signed == MEMBER_CLOCK_SIGNED:
+        if 'member-rate' in layout:
             rate=member_rate(read('member-rate'),extra['binding'],clock)
             counters=member_counter_samples(read('member-samples'),extra['group_install'],
                                             extra['binding'],rate['selected_hz'])
             extra.update(member_rate=rate,member_counters=counters)
             checks['member_rate_observed']=rate['complete']
             checks['member_counters_observed']=counters['complete']
+        if 'member-history' in layout:
+            cm = member_remote_features(read('member-remote-features'),extra['binding'])
+            history = member_history(read('member-history'),extra['binding'],extra['group_install'],
+                                     extra['rx_lead'],fg)
+            extra.update(member_remote_features=cm, member_history=history)
+            checks['cm_observed'] = cm['complete']
+            checks['member_intervals_observed'] = history['interval_coverage']
     if source_tail_elf is not None:
         extra['source_tail'] = source_tail(fg, extra['tx_handoff'], extra['boundary'], extra['media_clock'])
     if source_slots_elf is not None:

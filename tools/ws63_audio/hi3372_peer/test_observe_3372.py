@@ -12,6 +12,40 @@ import observe_3372 as o
 import observe_309 as follower
 
 
+class MemberHistoryInputs(unittest.TestCase):
+    def test_member_reuse_is_ordered_by_both_images(self):
+        plans = [follower.member_clock_plan(), follower.tx_retire_plan(), follower.member_history_plan()]
+        for p in plans:
+            pair = (p['ws63_signed'],p['ws63_package'])
+            o.check_install_pair(p['signed'],pair,p)
+            for other in plans:
+                if p is other:
+                    continue
+                with self.assertRaises(ValueError):
+                    o.check_install_pair(other['signed'],(other['ws63_signed'],other['ws63_package']),p)
+        for k in ('member_history_version','ws63_trial','member_remote_features_version'):
+            with self.assertRaises(ValueError):
+                o.check_install_pair(p['signed'],pair,{k0:v for k0,v in p.items() if k0!=k})
+
+    def test_idle_history_and_exact_cm_sentinels(self):
+        with tempfile.TemporaryDirectory() as temp:
+            d = Path(temp)
+            for name,_ in o.records_for(o.MEMBER_HISTORY_LAYOUT):
+                (d/(name+'.bin')).write_bytes(bytes(7400 if name=='member-history' else 1))
+            cm = d/'member-remote-features.bin'
+            initial = struct.pack('<6I',0x31464d43,1,64,0,0xffffffff,0xffffffff)+bytes(40)
+            for raw in (bytes(64),initial[:20]+bytes(44),initial[:-1]+b'x',initial[:-1]):
+                cm.write_bytes(raw)
+                with self.assertRaisesRegex(ValueError,'CM record'):
+                    o.check_idle_records(d,o.MEMBER_HISTORY_LAYOUT)
+            cm.write_bytes(initial)
+            o.check_idle_records(d,o.MEMBER_HISTORY_LAYOUT)
+            (d/'member-history.bin').write_bytes(bytes(7399)+b'x')
+            with self.assertRaisesRegex(ValueError,'member-history'):
+                o.check_idle_records(d,o.MEMBER_HISTORY_LAYOUT)
+            o.check_idle_records(d,o.MEMBER_CLOCK_LAYOUT)
+
+
 @unittest.skipUnless((o.ARTIFACTS/o.MEMBER_CLOCK_TRIAL/'SHA256SUMS').is_file(), 'sealed MEMBER_CLOCK archive required')
 class MemberClockIsolation(unittest.TestCase):
     trial = o.ARTIFACTS/o.MEMBER_CLOCK_TRIAL
@@ -1503,7 +1537,8 @@ exit 2
                                             o.HOST_FAULT_LAYOUT:35,o.HOST_START_LAYOUT:35,
                                             o.HOST_HANDOFF_LAYOUT:36,o.HOST_LEAD_LAYOUT:38,
                                             o.HOST_DISPATCH_LAYOUT:39,o.HOST_CANCEL_LAYOUT:39,
-                                            o.GROUP_INSTALL_LAYOUT:40,o.MEMBER_CLOCK_LAYOUT:42}.get(layout,17))
+                                            o.GROUP_INSTALL_LAYOUT:40,o.MEMBER_CLOCK_LAYOUT:42,
+                                            o.MEMBER_HISTORY_LAYOUT:44}.get(layout,17))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)

@@ -8,6 +8,7 @@ import secrets
 import subprocess
 import sys
 import time
+from typing import Callable, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control_campaign import held_reset_boundary, reset_command
@@ -130,6 +131,14 @@ TX_RETIRE_REVISION = "b8b3ee89e5cbcf8f9e60a51e284369e458747599"
 TX_RETIRE_READBACK = "b72d8f9b6dc5bd50355f2649e1804c9d6c0842a3133a8508ee1909c11892078b"
 TX_RETIRE_END = LINK_CHECK_END
 TX_RETIRE_PREIMAGE = IV_LAST_READBACK
+TX_RETIRE_FLASH = "a8c1813f7ed39ed64e1cef9d9904444056db48147ade6ff2a6cec05b3caa90c1"
+TX_RETIRE_AP1_RECEIPT = "d0bcc05ba0679b9863319c3f3e78498ee35eba54bd5ec5eb896d576b9b07f0c3"
+TX_RETIRE_309_RECEIPT = "5cd75b6ccf254474072a8418a97a9cf6495d45c7a854f4f0678bf4f57f7195b5"
+MEMBER_HISTORY_TRIAL = "hi3372-member-history-window-20261214"
+MEMBER_HISTORY_SIGNED = "0b820faa68dc9484b9eedc5b709dc93e6b5585e669589f0caa2548cf21c36067"
+MEMBER_HISTORY_ELF = "e4c05a557c9fdf93e09648b5300ec15d0f72eb13f7cf4642d43a80fd2582d251"
+MEMBER_HISTORY_REVISION = "2e9e29f76b83a8b6c2dafe60984b76a7983247b7"
+MEMBER_HISTORY_AFTER = "790cdf3d90dd1c883c5fbeaca23168998951189ab524b7386271f37f528c2038"
 HOST_DISPATCH_SIGNED = "87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980"
 HOST_DISPATCH_ELF = "2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b34bd70"
 HOST_DISPATCH_REVISION = "3442e098391d7117e00bff3ae38e352a1309f402"
@@ -163,6 +172,9 @@ def capture_policy(pair):
 
 
 def _reuse(trial):
+    if trial.name == MEMBER_HISTORY_TRIAL:
+        return (TX_RETIRE_TRIAL, TX_RETIRE_FLASH, FANGGE_VENDOR_TX_RETIRE_PAIR,
+                TX_RETIRE_READBACK, "MEMBER_HISTORY_AP1")
     if trial.name == MEMBER_CLOCK_TRIAL:
         return (IV_LAST_TRIAL, IV_LAST_FLASH, FANGGE_VENDOR_IV_LAST_PAIR,
                 IV_LAST_READBACK, "MEMBER_CLOCK_AP1")
@@ -780,6 +792,51 @@ def check_tx_retire_plan(plan):
         raise ValueError("different TX_RETIRE observation window")
 
 
+def member_history_plan():
+    """Change G observations only. T must be re-read without a firmware write."""
+    plan = tx_retire_plan()
+    signed = MEMBER_HISTORY_SIGNED
+    pins = (signed, MEMBER_HISTORY_ELF, MEMBER_HISTORY_AFTER)
+    if (any(not isinstance(p, str) or not re.fullmatch('[0-9a-f]{64}', p) for p in pins)
+            or len(set((*pins, plan['signed'], plan['elf'], plan['fangge_after']))) != 6
+            or not isinstance(MEMBER_HISTORY_REVISION, str)
+            or not re.fullmatch('[0-9a-f]{40}', MEMBER_HISTORY_REVISION)
+            or MEMBER_HISTORY_REVISION == plan['g_source_revision']):
+        raise ValueError('invalid member history image pins')
+    del plan['restore_309'], plan['hi3372_reused']
+    trial = MEMBER_HISTORY_TRIAL
+    return dict(plan, ws63_trial=trial, ws63_deployment=trial, hi3372_trial=trial,
+                ws63_reused=True, original_309_deployment=TX_RETIRE_TRIAL, prior_window=TX_RETIRE_TRIAL,
+                signed=signed, elf=MEMBER_HISTORY_ELF, g_source_revision=MEMBER_HISTORY_REVISION,
+                member_history_version=1, member_remote_features_version=1, member_gap_us=80000,
+                member_history_points=44, flash_range=group_install_plan()['flash_range'],
+                flash_backup_sha=plan['fangge_after'], fangge_after=MEMBER_HISTORY_AFTER,
+                fangge_flash=str(ROOT/'artifacts/ws63-audio'/trial/'verified-pack/manifest.json'))
+
+
+def check_member_history_plan(plan):
+    if json.dumps(plan, sort_keys=True) != json.dumps(member_history_plan(), sort_keys=True):
+        raise ValueError("different member history observation window")
+
+
+class MemberWindow(NamedTuple):
+    signed: str
+    pair: tuple
+    flags: str
+    verify: Callable
+
+
+# The installed T image is shared by two windows. It cannot select the G image.
+MEMBER_WINDOWS = {
+    MEMBER_CLOCK_TRIAL: MemberWindow(MEMBER_CLOCK_SIGNED, FANGGE_VENDOR_IV_LAST_PAIR,
+                                     'member-clock-1', check_member_clock_plan),
+    TX_RETIRE_TRIAL: MemberWindow(MEMBER_CLOCK_SIGNED, FANGGE_VENDOR_TX_RETIRE_PAIR,
+                                 'member-clock-1', check_tx_retire_plan),
+    MEMBER_HISTORY_TRIAL: MemberWindow(MEMBER_HISTORY_SIGNED, FANGGE_VENDOR_TX_RETIRE_PAIR,
+                                      'member-history-1', check_member_history_plan),
+}
+
+
 def check_tx_retire_build(build):
     """Offline build gate, shared by the pre-write check and the AP1 reader."""
     _tx_retire_pins()
@@ -850,18 +907,20 @@ def _deployment(trial):
         return flash, None
     origin, flash_digest, pair, image_digest, _ = reuse
     root = ROOT / "artifacts/ws63-audio"
-    if trial.resolve() != root / trial.name or (trial / "flash309").exists():
+    if trial.resolve() != root / trial.name or (trial / "flash309").exists() or (trial / "flash309").is_symlink():
         raise ValueError("read-only window requires the original installation")
     raw = (trial / "plan.json").read_bytes()
     plan = json.loads(raw)
     expected = dict(original_309_deployment=origin, ws63_deployment=trial.name,
                     ws63_trial=trial.name, rounds=1, retry=0, ws63_signed=pair[0],
                     ws63_package=pair[1], readback_309_expected=image_digest)
-    g_installs = {MEMBER_CLOCK_TRIAL: check_member_clock_plan, GROUP_INSTALL_TRIAL: check_group_install_plan,
+    g_installs = {MEMBER_HISTORY_TRIAL: check_member_history_plan, MEMBER_CLOCK_TRIAL: check_member_clock_plan,
+                  GROUP_INSTALL_TRIAL: check_group_install_plan,
                   HOST_CANCEL_TRIAL: check_host_cancel_plan}
     if trial.name in g_installs:
         g_installs[trial.name](plan)
-        if any((trial/name).exists() for name in ("preimage309", "passive-transition", "live-map-go")):
+        if any((trial/name).exists() or (trial/name).is_symlink()
+               for name in ("preimage309", "passive-transition", "live-map-go")):
             raise ValueError("G replacement requires the installed 309 and no sidecar")
     elif trial.name == REJECT_TRIAL:
         check_reject_plan(plan)
@@ -916,8 +975,9 @@ def _verified_installation(original, flash_digest, pair, image_digest):
     if hashlib.sha256(metadata).hexdigest() != flash_digest:
         raise ValueError("changed installation receipt")
     flash = json.loads(metadata)
-    if origin in (*TX_PD_BUILDS, IV_LAST_TRIAL):
+    if origin in (*TX_PD_BUILDS, IV_LAST_TRIAL, TX_RETIRE_TRIAL):
         ap1, retired = {
+            TX_RETIRE_TRIAL:(TX_RETIRE_AP1_RECEIPT, TX_RETIRE_309_RECEIPT),
             IV_LAST_TRIAL:(IV_LAST_AP1_RECEIPT, IV_LAST_309_RECEIPT),
             B2_MAP_TRIAL:(B2_MAP_AP1_RECEIPT, B2_MAP_309_RECEIPT),
             TX_PD_TRIAL:(TX_PD_AP1_RECEIPT, TX_PD_309_RECEIPT),
@@ -994,7 +1054,7 @@ def readback_announcer(trial, build, output):
     if (not trial.is_relative_to(ROOT / "artifacts/ws63-audio") or output != trial / "readback309"
             or any(char in str(output) for char in "{}\\\r\n")):
         raise ValueError("expected the trial's readback309 artifact directory")
-    if trial.name == TX_RETIRE_TRIAL:
+    if trial.name in (TX_RETIRE_TRIAL, MEMBER_HISTORY_TRIAL):
         check_tx_retire_build(build)
     image = (build / "ws63-audio-sign.bin").read_bytes()
     package = (build / "ws63-audio-app.fwpkg").read_bytes()
@@ -1004,7 +1064,7 @@ def readback_announcer(trial, build, output):
                   REJECT_TRIAL: INSTALL_CHECK_ELF, HOST_CANCEL_TRIAL: INSTALL_CHECK_ELF,
                   GROUP_INSTALL_TRIAL: INSTALL_CHECK_ELF, LINK_CHECK_TRIAL: LINK_CHECK_ELF,
                   IV_LAST_TRIAL: IV_LAST_ELF, MEMBER_CLOCK_TRIAL: IV_LAST_ELF,
-                  TX_RETIRE_TRIAL: TX_RETIRE_ELF}.get(trial.name)
+                  TX_RETIRE_TRIAL: TX_RETIRE_ELF, MEMBER_HISTORY_TRIAL: TX_RETIRE_ELF}.get(trial.name)
     if pinned_elf and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != pinned_elf:
         raise ValueError("wrong pinned linked image")
     identity = peer_announcer_metadata(image, package)
@@ -1063,20 +1123,19 @@ def label_status_boundaries(data, offset):
 def require_peer_gate(trial):
     """Require the current Tcl pre-init result before touching 309, not just an open P2."""
     plan = (trial/"plan.json").read_bytes()
-    if trial.name == TX_RETIRE_TRIAL:
-        check_tx_retire_plan(json.loads(plan))
-    if trial.name == MEMBER_CLOCK_TRIAL:
-        check_member_clock_plan(json.loads(plan))
+    window = MEMBER_WINDOWS.get(trial.name)
+    if window:
+        window.verify(json.loads(plan))
     g = trial / "observed-3372"
     armed = int((g/"armed").read_text())
     gate = json.loads((g/"tcl-preflight.json").read_bytes())
     flags = {**dict.fromkeys(LINK_WINDOWS, "group-install-1"), GROUP_INSTALL_TRIAL: "group-install-1",
-             MEMBER_CLOCK_TRIAL: "member-clock-1", TX_RETIRE_TRIAL: "member-clock-1",
+             **{key: value.flags for key, value in MEMBER_WINDOWS.items()},
              HOST_CANCEL_TRIAL: "host-cancel-1", REJECT_TRIAL: "rx-reject-1",
              TX_WIRE_TRIAL: "4 1 1 1", B2_MAP_TRIAL: "5 1 1 1", RX_LEAD_TRIAL: "6 1 1 1",
              TX_DISPATCH_TRIAL: "7 1 1 1", **dict.fromkeys(HISTORY_WINDOWS, "8 1 1 1")}
     tcl = "rx_reject.tcl" if trial.name == REJECT_TRIAL else "observe_3372.tcl"
-    expected = (MEMBER_CLOCK_SIGNED if trial.name in (MEMBER_CLOCK_TRIAL, TX_RETIRE_TRIAL) else
+    expected = (window.signed if window else
                 GROUP_INSTALL_SIGNED if trial.name in (GROUP_INSTALL_TRIAL, *LINK_WINDOWS) else
                 HOST_CANCEL_SIGNED if trial.name == HOST_CANCEL_TRIAL else
                 HOST_DISPATCH_SIGNED if trial.name == REJECT_TRIAL else
@@ -1096,10 +1155,10 @@ def capture(trial, output, label_status_parent_window=False):
     if trial.name == TX_WIRE_TRIAL:
         from passive_transition import require_armed
         require_armed(trial)
-    if trial.name in (TX_RETIRE_TRIAL, MEMBER_CLOCK_TRIAL, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
+    if trial.name in (*MEMBER_WINDOWS, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
                       REJECT_TRIAL, TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
         require_peer_gate(trial)
-    if (trial.name in (TX_RETIRE_TRIAL, MEMBER_CLOCK_TRIAL, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
+    if (trial.name in (*MEMBER_WINDOWS, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
                        REJECT_TRIAL, MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL, *TX_PD_WINDOWS)
             and (not label_status_parent_window or output != trial / "observe")):
         raise ValueError("map ingress requires its own live parent boundary capture")

@@ -2611,3 +2611,23 @@ python3 -B -m unittest test_media_evidence.MemberRemoteFeatures
 ```sh
 PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_member_history
 ```
+
+### MEMBER_HISTORY 单次端点窗口
+
+`observe_309.member_history_plan()` 固定 G 的 44 项布局及复用的 T。
+T 的签名与 TX_RETIRE 共用，不能仅凭 T 镜像选择 G。旧 42 项退场证据只允许
+隔离并替换已断开的旧 G。新 G 首启必须有 CM 初始化标记、两个无效 ID、
+其余 39 个空记录以及四个原先允许的启动记录。制品、复原包及 AP1 的校验见
+docs/ws63_audio/hi3372-interop.md。仅新试验允许 `member-history-1` 和
+`MEMBER_HISTORY_AP1`。启动前 Tcl 校验不读活动记录。
+
+从仓库根复核，依赖 Python、Tcl、已归档 SDK 产物及原始清单。下面只做离线
+校验，输出比对结果，不连接设备。原窗口脚本记录实际操作，包含应用烧录、
+两端复位和单次公告，不能作为离线回放命令。
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+d=artifacts/ws63-audio/hi3372-member-history-preflight-20261214
+(cd "$d" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$d/verify.py"
+python3 -B -m unittest test_media_layout test_member_history test_media_evidence
+```

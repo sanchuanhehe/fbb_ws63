@@ -41,11 +41,15 @@ GROUP = 'stock-native-media-group-install'
 GROUP_SIGNED = 'c74fb3a7fc508464521943919fb40d9a5f22709018e9ef093798882dff853658'
 MEMBER_CLOCK = 'stock-native-media-member-clock'
 MEMBER_CLOCK_SIGNED = 'cf354c2c22e971785d23fc7bb031a7898f480c17532f0acd3ce003af9c2785a6'
-SIGNED = {MEMBER_CLOCK: MEMBER_CLOCK_SIGNED, GROUP: GROUP_SIGNED, CANCEL: CANCEL_SIGNED,
+MEMBER_HISTORY = 'stock-native-media-member-history'
+MEMBER_HISTORY_SIGNED = '0b820faa68dc9484b9eedc5b709dc93e6b5585e669589f0caa2548cf21c36067'
+SIGNED = {MEMBER_HISTORY: MEMBER_HISTORY_SIGNED, MEMBER_CLOCK: MEMBER_CLOCK_SIGNED,
+          GROUP: GROUP_SIGNED, CANCEL: CANCEL_SIGNED,
           DISPATCH: DISPATCH_SIGNED, START: START_SIGNED, FAULT: FAULT_SIGNED, DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED,
           CLOCK: CLOCK_SIGNED, TAIL: TAIL_SIGNED, HANDOFF: HANDOFF_SIGNED, LEAD: LEAD_SIGNED}
 TXPD_STAGE = 'media-txpd-boot-trace'
 IMAGES = {
+    MEMBER_HISTORY: ('hi3372-member-history-20261214/checked', 'e4c05a557c9fdf93e09648b5300ec15d0f72eb13f7cf4642d43a80fd2582d251'),
     MEMBER_CLOCK: ('hi3372-member-clock-20261214/checked', 'bde36bb56bfade4e56d4b93d958d40144994491876e57f763487869022900486'),
     GROUP: ('hi3372-group-install-20261213/checked', '65272b29b05e5b116f2753a2d98c74c776f808a9cf8cb90bf7605c3d002bd909'),
     CANCEL: ('hi3372-terminal-host-cancel-20261213/shared', '57b6eba65f86a6313983c77bf7d274702d05a69c167899e070bc3a64a1e901c7'),
@@ -92,6 +96,8 @@ RECORDS[DISPATCH] = RECORDS[LEAD] | {'tx-dispatch': 'tx_dispatch'}
 RECORDS[CANCEL] = RECORDS[DISPATCH]
 RECORDS[GROUP] = RECORDS[CANCEL] | {'install-check':'install_check'}
 RECORDS[MEMBER_CLOCK] = RECORDS[GROUP] | {'member-rate':'member_rate', 'member-samples':'member_samples'}
+RECORDS[MEMBER_HISTORY] = RECORDS[MEMBER_CLOCK] | {
+    'member-remote-features':'member_remote_features', 'member-history':'member_history'}
 
 
 # Replace only the debug transport after the real trace procedures load.
@@ -495,7 +501,8 @@ class MediaLayout(unittest.TestCase):
         self.assertEqual([line for line in lines if line not in ordinary], extra)
         self.assertLess(lines.index(extra[-1]),lines.index('release'))
         self.assertNotIn('reset run',lines)
-        for layout,stage in [(GROUP,'boot'),(CANCEL,'retired'),(LEAD,'retired'),(MEMBER_CLOCK,'retired')]:
+        for layout,stage in [(GROUP,'boot'),(CANCEL,'retired'),(LEAD,'retired'),(MEMBER_CLOCK,'retired'),
+                             (MEMBER_HISTORY,'retired')]:
             self.assertEqual(self.run_stage(layout,stage,clock=True,ok=False),[])
         for bad in ('acpu','bt','clock-shared-0.bin'):
             failed=self.run_stage(GROUP,bad=bad,clock=True,ok=False)
@@ -510,7 +517,7 @@ class MediaLayout(unittest.TestCase):
             self.assertEqual(self.run_stage(ICB, stage, ap2=probe, ok=False), [])
 
     def test_single_stop_guard_before_reset(self):
-        for layout in (START, DOWN, FAULT, HANDOFF, LEAD, DISPATCH, CANCEL, GROUP, MEMBER_CLOCK):
+        for layout in (START, DOWN, FAULT, HANDOFF, LEAD, DISPATCH, CANCEL, GROUP, MEMBER_CLOCK, MEMBER_HISTORY):
             self.assertEqual(self.run_stage(layout, SED_TRACE, ok=False), [])
         self.assertEqual(self.run_stage(DOWN, 'boot').count('reset run'), 1)
         for stage in ('boot', 'retired', TXPD_STAGE):
@@ -635,6 +642,64 @@ class MediaLayout(unittest.TestCase):
                 # jimsh -e may echo the exit status. No mock command may run.
                 self.assertTrue(all(line in ('','1') for line in failed))
 
+    def test_member_history_boot_prefix(self):
+        import observe_3372 as g
+        env = dict(PEER_LAYOUT=MEMBER_HISTORY, PEER_STAGE='boot', PEER_BCPU_STATUS_WINDOW='0',
+                   PEER_SIGNED_SHA256=MEMBER_HISTORY_SIGNED)
+        stub = """proc init {} {
+    if {$::live_map || $::sed_stage || $::env(PEER_STAGE) ne "boot"} {error "unexpected live stop"}
+    puts member-history-1
+    exit 42
+}"""
+        with unittest.mock.patch.object(g,'TCL',HERE/'observe_3372.tcl'):
+            witness = g._check_boot_prefix(HERE,env,'member-history-1',stub)
+            self.assertEqual((witness['flags'],witness['signed'],witness['stage']),
+                             ('member-history-1',MEMBER_HISTORY_SIGNED,'before-init'))
+            for bad in (dict(PEER_SIGNED_SHA256=MEMBER_CLOCK_SIGNED),dict(PEER_LAYOUT=MEMBER_CLOCK),
+                        dict(PEER_BCPU_STATUS_WINDOW='1'),dict(PEER_LIVE_MAP='8')):
+                with self.assertRaises(ValueError):
+                    g._check_boot_prefix(HERE,env|bad,'member-history-1',stub)
+
+    def test_member_history_reads_only_after_retirement(self):
+        from observe_3372 import records_for
+        self.check_normal_media(MEMBER_HISTORY)
+        boot = self.run_stage(MEMBER_HISTORY,'boot')
+        self.assertFalse(any(line.startswith('read ') for line in boot))
+        self.assertEqual(sum(line.startswith('BOOT_SAMPLE_') for line in boot),2)
+        lines = self.run_stage(MEMBER_HISTORY)
+        reads = [line for line in lines if line.startswith('read ')]
+        self.assertEqual(len(reads),2+44)
+        self.assertCountEqual([line.split()[1] for line in reads[2:-2]],
+                              [name+'.bin' for name,_ in records_for(MEMBER_CLOCK)])
+        self.assertIn('read media-methods.bin 0x60007710 144',reads)
+        self.assertEqual(reads[-5:], ['read install-check.bin 0x60009960 256',
+                                     'read member-rate.bin 0x60008498 72',
+                                     'read member-samples.bin 0x6000f060 320',
+                                     'read member-remote-features.bin 0x60007100 64',
+                                     'read member-history.bin 0x60013868 7400'])
+        self.assertLess(lines.index(reads[-1]),lines.index('release'))
+        for bad in ('member-remote-features.bin','member-history.bin'):
+            failed = self.run_stage(MEMBER_HISTORY,bad=bad,ok=False)
+            self.assertEqual((failed.count('halt'),failed.count('release')),(1,1))
+            self.assertNotIn('reset run',failed)
+            self.assertNotIn(reads[-1],failed)
+
+    def test_member_history_digest_cannot_select_old_layout_or_live_map(self):
+        for stage in ('boot','retired'):
+            for layout in IMAGES.keys() - {MEMBER_HISTORY}:
+                self.assertEqual(self.run_stage(layout,stage,digest=MEMBER_HISTORY_SIGNED,ok=False),[])
+            with unittest.mock.patch.dict(os.environ, PEER_LIVE_MAP='8'):
+                self.assertEqual(self.run_stage(MEMBER_HISTORY,stage,ok=False),[])
+
+    @unittest.skipUnless(shutil.which('jimsh'), 'requires Jim Tcl')
+    def test_member_history_jim_stage_and_digest_gates(self):
+        for stage in ('boot','retired'):
+            lines = self.run_stage(MEMBER_HISTORY,stage,engine='jimsh')
+            self.assertEqual([line for line in lines if line],self.run_stage(MEMBER_HISTORY,stage))
+            for layout,digest in ((MEMBER_HISTORY,MEMBER_CLOCK_SIGNED),(MEMBER_CLOCK,MEMBER_HISTORY_SIGNED)):
+                failed = self.run_stage(layout,stage,digest=digest,ok=False,engine='jimsh')
+                self.assertTrue(all(line in ('','1') for line in failed))
+
     def test_cancel_has_its_own_image_and_post_run_layout(self):
         self.check_normal_media(CANCEL)
         self.assertIn('read tx-dispatch.bin 0x60008a60 216', self.run_stage(CANCEL))
@@ -642,7 +707,7 @@ class MediaLayout(unittest.TestCase):
         self.assertEqual(self.run_stage(CANCEL, digest=DISPATCH_SIGNED, ok=False), [])
 
     def test_identity_failure_releases_before_layout_reads(self):
-        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT, START, HANDOFF, LEAD, DISPATCH, CANCEL, GROUP, MEMBER_CLOCK):
+        for layout in (ICB, FLOW, CLOCK, TAIL, FAULT, START, HANDOFF, LEAD, DISPATCH, CANCEL, GROUP, MEMBER_CLOCK, MEMBER_HISTORY):
             for name, count in [('acpu', 1), ('bt', 2)]:
                 lines = self.run_stage(layout, bad=name, ok=False)
                 self.assertEqual(lines.count('release'), 1)

@@ -31,6 +31,8 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          IV_LAST_TRIAL, IV_LAST_READBACK, IV_LAST_ELF, check_iv_last_plan, LINK_WINDOWS,
                          MEMBER_CLOCK_TRIAL, MEMBER_CLOCK_SIGNED, MEMBER_CLOCK_ELF, MEMBER_CLOCK_AFTER,
                          check_member_clock_plan, TX_RETIRE_TRIAL, TX_RETIRE_READBACK, check_tx_retire_plan,
+                         MEMBER_HISTORY_TRIAL, MEMBER_HISTORY_SIGNED, MEMBER_HISTORY_ELF, MEMBER_HISTORY_AFTER,
+                         MEMBER_WINDOWS, TX_RETIRE_ELF, check_member_history_plan,
                          RX_HISTORY_TRIAL, check_rx_history_plan, HISTORY_WINDOWS, INSTALL_CHECK_TRIAL,
                          INSTALL_CHECK_ELF, INSTALL_CHECK_READBACK, INSTALL_CHECK_REVISION,
                          RX_CLASS_HANDOFF, RX_CLASS_IDLE, check_installation_plan,
@@ -149,11 +151,13 @@ HOST_DISPATCH_LAYOUT = 'stock-native-media-tx-dispatch'
 HOST_CANCEL_LAYOUT = 'stock-native-media-host-cancel'
 GROUP_INSTALL_LAYOUT = 'stock-native-media-group-install'
 MEMBER_CLOCK_LAYOUT = 'stock-native-media-member-clock'
+MEMBER_HISTORY_LAYOUT = 'stock-native-media-member-history'
+MEMBER_LAYOUTS = (MEMBER_CLOCK_LAYOUT, MEMBER_HISTORY_LAYOUT)
 LEAD_LAYOUTS = (HOST_LEAD_LAYOUT, HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT, GROUP_INSTALL_LAYOUT,
-                MEMBER_CLOCK_LAYOUT)
+                *MEMBER_LAYOUTS)
 LEAD_SIGNATURES = tuple(dict.fromkeys(image[0] for image in LEAD_IMAGES.values()))
 HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED, HOST_HANDOFF_SIGNED, *LEAD_SIGNATURES,
-                     HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED, MEMBER_CLOCK_SIGNED)
+                     HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED, MEMBER_CLOCK_SIGNED, MEMBER_HISTORY_SIGNED)
 HOST_TAIL_IMAGES = (HOST_TAIL_SIGNED, *HOST_OWNER_IMAGES)
 HOST_FIXED_IMAGES = (HOST_CLOCK_SIGNED, *HOST_TAIL_IMAGES)
 HOST_FLOW_IMAGES = (HOST_FLOW_SIGNED, *HOST_FIXED_IMAGES)
@@ -313,7 +317,10 @@ GROUP_INSTALL_RELEASE = ServiceRelease(GROUP_INSTALL_LAYOUT, GROUP_INSTALL_SIGNE
     HOST_CANCEL_RELEASE.span + 4096)
 MEMBER_CLOCK_RELEASE = ServiceRelease(MEMBER_CLOCK_LAYOUT, MEMBER_CLOCK_SIGNED, 1206192,
     GROUP_INSTALL_RELEASE.full, MEMBER_CLOCK_AFTER, GROUP_INSTALL_RELEASE.span)
+MEMBER_HISTORY_RELEASE = ServiceRelease(MEMBER_HISTORY_LAYOUT, MEMBER_HISTORY_SIGNED, 1207264,
+    MEMBER_CLOCK_RELEASE.full, MEMBER_HISTORY_AFTER, MEMBER_CLOCK_RELEASE.span)
 MEDIA_PROFILES = {
+    MEMBER_HISTORY_SIGNED: (MEMBER_HISTORY_RELEASE, MEMBER_HISTORY_ELF, FANGGE_VENDOR_TX_RETIRE_PAIR, TX_RETIRE_ELF),
     MEMBER_CLOCK_SIGNED: (MEMBER_CLOCK_RELEASE, MEMBER_CLOCK_ELF, FANGGE_VENDOR_IV_LAST_PAIR, IV_LAST_ELF),
     GROUP_INSTALL_SIGNED: (GROUP_INSTALL_RELEASE, GROUP_INSTALL_ELF, FANGGE_VENDOR_INSTALL_CHECK_PAIR, INSTALL_CHECK_ELF),
     HOST_CANCEL_SIGNED: (HOST_CANCEL_RELEASE, HOST_CANCEL_ELF, FANGGE_VENDOR_INSTALL_CHECK_PAIR, INSTALL_CHECK_ELF),
@@ -381,6 +388,8 @@ REUSED_PEERS = {
 
 
 def media_pair_matches(signed, pair):
+    if signed == MEMBER_HISTORY_SIGNED:
+        return pair == MEMBER_WINDOWS[MEMBER_HISTORY_TRIAL].pair
     if pair == FANGGE_VENDOR_TX_RETIRE_PAIR:
         return signed == MEMBER_CLOCK_SIGNED and TX_RETIRE_READBACK is not None
     if signed == MEMBER_CLOCK_SIGNED:
@@ -821,10 +830,18 @@ def check_member_clock_isolation(folder):
 
 
 def check_tx_retire_predecessor():
-    """Reuse only the sealed isolation witness. No second read or same-boot reuse."""
-    folder = MEMBER_CLOCK_ISOLATION
-    if hashlib.sha256((folder/'SHA256SUMS').read_bytes()).hexdigest() != (
-            '05d8b2dadb1d0ab7ffd6e7865193201f4f5419888c327d2b39a687fdb90fc494'):
+    return _sealed_isolation(MEMBER_CLOCK_ISOLATION,
+        '05d8b2dadb1d0ab7ffd6e7865193201f4f5419888c327d2b39a687fdb90fc494')
+
+
+def check_member_history_predecessor():
+    return _sealed_isolation(TX_RETIRE_ISOLATION,
+        'e7b8e284b8e57c23eaa63554d0114a3076c301d89689428d6205add965a8a84f')
+
+
+def _sealed_isolation(folder, digest):
+    """An unchanged failed session can authorize replacement, never same-boot reuse."""
+    if hashlib.sha256((folder/'SHA256SUMS').read_bytes()).hexdigest() != digest:
         raise ValueError('unsealed MEMBER_CLOCK isolation')
     subprocess.run(['sha256sum','--quiet','-c','SHA256SUMS'], cwd=folder, check=True)
     state = check_member_clock_isolation(folder)
@@ -843,6 +860,14 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
         raise ValueError('unregistered follower update')
     _, peer, expected = REUSED_PEERS[pair]
     root = trial.resolve()
+    if root.name == MEMBER_HISTORY_TRIAL or plan.get('signed') == MEMBER_HISTORY_SIGNED:
+        check_install_pair(plan['signed'], pair, plan)
+        if (root != ARTIFACTS/MEMBER_HISTORY_TRIAL or trial != root or plan['signed'] != MEMBER_HISTORY_SIGNED
+                or deployment != root or proof != root/'flash3372' or proof.is_symlink()
+                or identity.get('readback_sha256') != TX_RETIRE_READBACK or verified_announcer(root) != identity):
+            raise ValueError('need new history G deployment and a fresh TX_RETIRE T readback')
+        check_member_history_predecessor()
+        return
     if root.name == TX_RETIRE_TRIAL or pair == FANGGE_VENDOR_TX_RETIRE_PAIR:
         check_install_pair(plan['signed'], pair, plan)
         if (root != ARTIFACTS/TX_RETIRE_TRIAL or peer != MEMBER_CLOCK_TRIAL
@@ -1041,18 +1066,16 @@ def live_map_release(window):
 
 def check_install_pair(signed, pair, plan):
     """Reject crossed deployments at capture and replay, including a v1/v2 record swap."""
-    if (plan.get('ws63_trial') == TX_RETIRE_TRIAL or 'vendor_tx_retire_version' in plan
-            or pair == FANGGE_VENDOR_TX_RETIRE_PAIR):
-        check_tx_retire_plan(plan)
-        if signed != MEMBER_CLOCK_SIGNED or pair != FANGGE_VENDOR_TX_RETIRE_PAIR:
-            raise ValueError('wrong TX_RETIRE pair')
+    window = MEMBER_WINDOWS.get(plan.get('ws63_trial'))
+    if window:
+        window.verify(plan)
+        if signed != window.signed or pair != window.pair:
+            raise ValueError('wrong member observation images')
         return
-    if (signed == MEMBER_CLOCK_SIGNED or plan.get('ws63_trial') == MEMBER_CLOCK_TRIAL
-            or 'member_clock_version' in plan):
-        check_member_clock_plan(plan)
-        if signed != MEMBER_CLOCK_SIGNED or pair != FANGGE_VENDOR_IV_LAST_PAIR:
-            raise ValueError('wrong member clock images')
-        return
+    if (signed in (MEMBER_CLOCK_SIGNED, MEMBER_HISTORY_SIGNED) or pair == FANGGE_VENDOR_TX_RETIRE_PAIR
+            or any(key in plan for key in ('member_history_version', 'member_remote_features_version',
+                                           'vendor_tx_retire_version', 'member_clock_version'))):
+        raise ValueError('unregistered member observation window')
     if (plan.get('ws63_trial') == IV_LAST_TRIAL or 'vendor_iv_last_version' in plan
             or pair == FANGGE_VENDOR_IV_LAST_PAIR):
         check_iv_last_plan(plan)
@@ -1463,6 +1486,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == MEMBER_HISTORY_ELF:
+        return MEMBER_HISTORY_RELEASE
     if identity == MEMBER_CLOCK_ELF:
         return MEMBER_CLOCK_RELEASE
     if identity == GROUP_INSTALL_ELF:
@@ -1523,7 +1548,7 @@ def service_install(proof, elf):
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
     if r.signed in HOST_TAIL_IMAGES:
-        previous_span = (HOST_CANCEL_RELEASE.span if r.layout in (GROUP_INSTALL_LAYOUT, MEMBER_CLOCK_LAYOUT) else
+        previous_span = (HOST_CANCEL_RELEASE.span if r.layout in (GROUP_INSTALL_LAYOUT, *MEMBER_LAYOUTS) else
                          HOST_FAULT_RELEASE.span if r.layout in (HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT, *LEAD_LAYOUTS)
                          else HOST_CLOCK_RELEASE.span)
         extra = r.span - previous_span
@@ -1602,6 +1627,11 @@ def service_deployment(trial, proof, boot_check, signed=SERVICE_SIGNED):
                 or signed != MEMBER_CLOCK_SIGNED or deployment != ARTIFACTS/MEMBER_CLOCK_TRIAL):
             raise ValueError('TX_RETIRE requires the original MEMBER_CLOCK deployment')
         check_tx_retire_plan(json.loads((trial/'plan.json').read_bytes()))
+    elif signed == MEMBER_HISTORY_SIGNED or trial.name == MEMBER_HISTORY_TRIAL:
+        if (trial != ARTIFACTS/MEMBER_HISTORY_TRIAL or trial.resolve() != trial
+                or deployment != trial or proof.is_symlink() or signed != MEMBER_HISTORY_SIGNED):
+            raise ValueError('member history requires its own G deployment')
+        check_member_history_plan(json.loads((trial/'plan.json').read_bytes()))
     elif signed == MEMBER_CLOCK_SIGNED or trial.name == MEMBER_CLOCK_TRIAL:
         if (deployment != trial or trial.name != MEMBER_CLOCK_TRIAL or signed != MEMBER_CLOCK_SIGNED):
             raise ValueError('member clock requires its own G deployment')
@@ -1779,14 +1809,15 @@ def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False,
                                    HOST_CANCEL_LAYOUT: HOST_CANCEL_SIGNED,
                                    GROUP_INSTALL_LAYOUT: GROUP_INSTALL_SIGNED,
                                    MEMBER_CLOCK_LAYOUT: MEMBER_CLOCK_SIGNED,
+                                   MEMBER_HISTORY_LAYOUT: MEMBER_HISTORY_SIGNED,
                                    HOST_START_LAYOUT: HOST_START_SIGNED}.get(layout, ''),
             'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))}
 
 
 def check_live_tcl(out):
     """Evaluate the actual boot policy with no OpenOCD, probe or port. Stop at init."""
-    ordinary = {TX_RETIRE_TRIAL: (MEMBER_CLOCK_LAYOUT,'member-clock-1'),
-                MEMBER_CLOCK_TRIAL: (MEMBER_CLOCK_LAYOUT,'member-clock-1'),
+    members = {key: (MEDIA_PROFILES[w.signed][0].layout, w.flags) for key, w in MEMBER_WINDOWS.items()}
+    ordinary = {**members,
                 HOST_CANCEL_TRIAL: (HOST_CANCEL_LAYOUT,'host-cancel-1'),
                 **dict.fromkeys(LINK_WINDOWS,(GROUP_INSTALL_LAYOUT,'group-install-1')),
                 GROUP_INSTALL_TRIAL: (GROUP_INSTALL_LAYOUT,'group-install-1')}
@@ -2230,12 +2261,12 @@ def records_for(layout):
         records.append(('media-credit-tail',lambda raw: media_snapshot(raw,172)))
     if layout in (HOST_HANDOFF_LAYOUT, *LEAD_LAYOUTS):
         records.append(('tx-handoff',lambda raw: media_snapshot(raw,240)))
-    if layout == MEMBER_CLOCK_LAYOUT:
+    if layout in MEMBER_LAYOUTS:
         records.append(('member-rate',lambda raw: media_snapshot(raw,72)))
         records.append(('member-samples',lambda raw: media_snapshot(raw,320)))
-    if layout in (GROUP_INSTALL_LAYOUT, MEMBER_CLOCK_LAYOUT):
+    if layout in (GROUP_INSTALL_LAYOUT, *MEMBER_LAYOUTS):
         records.append(('install-check',lambda raw: media_snapshot(raw,256)))
-    if layout in (HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT, GROUP_INSTALL_LAYOUT, MEMBER_CLOCK_LAYOUT):
+    if layout in (HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT, GROUP_INSTALL_LAYOUT, *MEMBER_LAYOUTS):
         records.append(('tx-dispatch',lambda raw: media_snapshot(raw,216)))
     if layout in LEAD_LAYOUTS:
         records.append(('rx-lead',lambda raw: media_snapshot(raw,64)))
@@ -2252,7 +2283,23 @@ def records_for(layout):
                            ('media-methods',144 if layout in (HOST_START_LAYOUT,HOST_HANDOFF_LAYOUT,*LEAD_LAYOUTS) else 84),
                            ('local-audio',52), ('media',960), ('first-icb',24)):
             records.append((name, lambda raw, n=size: media_snapshot(raw, n)))
+    if layout == MEMBER_HISTORY_LAYOUT:
+        records.extend((('member-remote-features', lambda raw: media_snapshot(raw, 64)),
+                        ('member-history', lambda raw: media_snapshot(raw, 7400))))
     return records
+
+
+def check_idle_records(folder, layout):
+    """The CM owner initializes its version tag and two invalid IDs before scanning."""
+    for key, _ in records_for(layout):
+        if key in ('connection', 'services', 'acb-offset', 'discovery'):
+            continue
+        raw = (folder/(key+'.bin')).read_bytes()
+        if layout == MEMBER_HISTORY_LAYOUT and key == 'member-remote-features':
+            if raw != struct.pack('<6I', 0x31464d43, 1, 64, 0, 0xffffffff, 0xffffffff) + bytes(40):
+                raise ValueError('unexpected first boot CM record')
+        elif not raw or any(raw):
+            raise ValueError('unretired prior media or group record on first boot: '+key)
 
 
 def media_snapshot(raw, size):
@@ -2597,7 +2644,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     try:
         with p2_port() as fd:
             armed = time.monotonic_ns()
-            if trial.name in (TX_RETIRE_TRIAL, MEMBER_CLOCK_TRIAL, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
+            if trial.name in (*MEMBER_WINDOWS, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
                               TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
                 gate = check_live_tcl(out)
                 if trial.name == TX_WIRE_TRIAL:

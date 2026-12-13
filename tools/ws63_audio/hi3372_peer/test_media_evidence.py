@@ -14,20 +14,25 @@ class TxRetireEvidence(unittest.TestCase):
         from unittest.mock import patch
         import observe_3372 as peer
         with tempfile.TemporaryDirectory() as tmp, patch.object(peer, 'ARTIFACTS', Path(tmp)):
-            trial = peer.ARTIFACTS/peer.TX_RETIRE_TRIAL
-            trial.mkdir()
-            (trial/'SHA256SUMS').write_text("unsealed")
-            with self.assertRaisesRegex(ValueError, "unsealed paired trial"):
-                m.cancel_inputs(trial, None, None, None, None)
+            for name in (peer.TX_RETIRE_TRIAL, peer.MEMBER_HISTORY_TRIAL):
+                trial = peer.ARTIFACTS/name
+                trial.mkdir()
+                (trial/'SHA256SUMS').write_text("unsealed")
+                with self.assertRaisesRegex(ValueError, "unsealed paired trial"):
+                    m.cancel_inputs(trial, None, None, None, None)
         self.assertNotIn(m.TX_RETIRE_SEAL,(m.LINK_CHECK_SEAL,m.IV_LAST_SEAL,m.MEMBER_CLOCK_SEAL))
 
     @unittest.skipUnless((ARTIFACTS/'hi3372-member-clock-result-20261214/paired.json').is_file(),
                          'sealed media archives required')
     def test_original_reports_and_business_exit_unchanged(self):
         import observe_3372 as peer
-        for trial, result in ((LINK_CHECK_TRIAL,'hi3372-link-check-audit-20261213'),
+        trials = [(LINK_CHECK_TRIAL,'hi3372-link-check-audit-20261213'),
                               (peer.IV_LAST_TRIAL,'hi3372-iv-last-result-20261214'),
-                              (peer.MEMBER_CLOCK_TRIAL,'hi3372-member-clock-result-20261214')):
+                              (peer.MEMBER_CLOCK_TRIAL,'hi3372-member-clock-result-20261214')]
+        tx = 'hi3372-tx-retire-result-20261214'
+        if (ARTIFACTS/tx/'paired.json').is_file():
+            trials.append((peer.TX_RETIRE_TRIAL,tx))
+        for trial, result in trials:
             report=m.review(ARTIFACTS/trial)
             self.assertEqual((json.dumps(report,indent=2)+'\n').encode(),(ARTIFACTS/result/'paired.json').read_bytes())
             self.assertTrue(report['diagnostic_only'])

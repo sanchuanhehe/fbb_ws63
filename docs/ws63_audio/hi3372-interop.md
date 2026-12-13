@@ -8147,3 +8147,35 @@ failed-tail-assumption.log。SDK tools/pkg/packet_create.py 第 86、102、126
 回退包逐字节等于 MEMBER_CLOCK 实读，含其 2128 B 尾，整区
 55012035e0cb4f1ed10738e5822aac8d55fda1767f70775086c038fe2f71482d。
 本节未执行刷写、重启或新互通。
+
+### 2026-12-14　MEMBER_HISTORY 单次实装前冻结
+
+方格 G 的源 2e9e29f76，bmic 79ff4ed4… 保持原厂版本。ELF
+e4c05a557c9fdf93e09648b5300ec15d0f72eb13f7cf4642d43a80fd2582d251，
+签名应用 0b820faa68dc9484b9eedc5b709dc93e6b5585e669589f0caa2548cf21c36067。
+新 G 的安装及恢复包 SHA-256 分别为
+30cfbbca77b52b8cda72d76136470fe211c5a149acd746a336f219317224c549、
+d242d11fd6e2ef98282c7ec5d063e555a9297a7b8318e2e5590ff878ed18fce6。
+T 为已装 23121309，源 b8b3ee89e，须重新读回 [0x230000,0x3c5000)
+逐字节相等，整区 b72d8f9b6dc5bd50355f2649e1804c9d6c0842a3133a8508ee1909c11892078b。
+两种 G 共用同一 T，按计划、G/T 镜像、旧回执和全新 AP1 与 Tcl 窗口共同匹配。
+
+证据在 artifacts/ws63-audio/hi3372-member-history-preflight-20261214。
+清单 76b0a5a405a24104ff8bce7ef187069e0950e3c574f777d639387701a53d9302。
+README 的 verify.py 复核源、实链、封存的原始失败、两包及 295 个扇区。
+offline.log 首轮保留 G 老夹具签名和 44 项数量未登记两处失败。
+offline-final.log 通过 571 项、75 项和 Tcl，原四份配对报告逐字节不变。
+这一步没有启动媒体。旧 G 断链后还要在替换前核对 42 项和双核镜像，
+保留 local_stop_exit.authorized 失败，不准同一启动沿用。
+
+固定 plan.json，SHA-256
+00e3fabb491e861cd86697f262a213160148ca0d6f2bf2a2de04a31df0bc3a3b。
+仅一次正常父连接。G 先收 400 ms，双方各名义 300 帧，320 B / 10 ms，
+观察 30 s，故障即退，无第二轮，无 IQ。保持原保护、时隙、计数、缓存、
+r1、2 ms 和 credit。新增观测只读连接管理回调和同成员的 80 ms 区间。
+独立检验按事件半开区间，T 的 8001/0、8010/324 对 G bit0，合格空与
+8008/324 对 G 合格空或 other，按 T 实际装载区间分界。同时保留前后
+各错开一组的对照。direction.py 和 base.json 在本轮前已封存。
+旧两窗原偏移匹配 6/6，错移各 2/6，只是待验证关联。拒收长度、实际
+发射、空口同包、MIC 与跨板延迟不从聚合计数推出。接收合格、双向正式
+回调和内容、数字消费、正常 STOP/RELEASE、两侧资源及再 START 仍分别判定。
