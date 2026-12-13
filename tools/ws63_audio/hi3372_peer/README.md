@@ -1929,3 +1929,8 @@ hi3372_rx_lead 是 64 B 任务记录，含代次、连接、成员、起点、�
 实际检查时间、检查时已看到的回调、有效、消费计数及打开标志。它不能
 证明 T 确实提前发射。独立记录 12 B 的 hi3372_media_loss_tail。
 不将 400 ms 算成源时长，不与同起点性能样本合并。未指定参数的旧构建保持原行为。
+
+RX_LEAD 的 loader_download.py prepare 只接受上轮 HANDOFF 签名和完整
+294 扇区读回。用法见 hi3372-interop.md 的 RX_LEAD 安装范围。prepare 离线
+输出 install.fwpkg、restore.fwpkg 及扇区清单。apply 使用 P2 及已启动的
+签名 RAM Loader，改变方格应用区并回读，不可作为离线验证命令使用。
