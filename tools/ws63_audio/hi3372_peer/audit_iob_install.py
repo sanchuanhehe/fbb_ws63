@@ -30,18 +30,23 @@ TX_PD = '46562e9f46736fc2b89ddde5fc0f58baeee7e38053cd4dae43fad2bb08052888'
 
 
 def code_windows(log):
+    return read_code_windows(log, 'ENVELOPE', WINDOWS)
+
+
+def read_code_windows(log, tag, windows):
+    """Verify one fixed, bracketed ROM observation including both core status checks."""
     probes = re.findall(r'Using CMSIS-DAPv2 interface .* serial=(\w+)', log)
     if probes != [PROBE] or re.search(r'^Error:', log, re.M):
         raise ValueError('unexpected probe or read failure')
-    records = [l for l in log.splitlines() if l.startswith(('ENVELOPE_', 'OFFSET_TRACE'))]
-    if (len(records) != len(WINDOWS)+5 or records[1] != 'ENVELOPE_RESET=confirmed'
-            or records[-3] != 'OFFSET_TRACE cleanup=running' or records[-1] != 'ENVELOPE_ROM_OK'
-            or any(not re.match(r'ENVELOPE_MCPU_'+name+r'=DMSTATUS 0x[0-9a-f]+ authenticated 1 allrunning 1 allhalted 0\b', line)
+    records = [l for l in log.splitlines() if l.startswith((tag+'_', 'OFFSET_TRACE'))]
+    if (len(records) != len(windows)+5 or records[1] != tag+'_RESET=confirmed'
+            or records[-3] != 'OFFSET_TRACE cleanup=running' or records[-1] != tag+'_ROM_OK'
+            or any(not re.match(tag+'_MCPU_'+name+r'=DMSTATUS 0x[0-9a-f]+ authenticated 1 allrunning 1 allhalted 0\b', line)
                    for name,line in (('BEFORE', records[0]), ('AFTER', records[-2])))):
         raise ValueError('expected one standalone observation and running cores')
     result = {}
-    for (pc, (_, size, digest)), row in zip(WINDOWS.items(), records[2:-3]):
-        match = re.fullmatch(f'ENVELOPE_ROM base={pc:#010x} bytes=([a-f0-9]{{{2*size}}}) read_ms=[0-9]+', row)
+    for (pc, (_, size, digest)), row in zip(windows.items(), records[2:-3]):
+        match = re.fullmatch(f'{tag}_ROM base={pc:#010x} bytes=([a-f0-9]{{{2*size}}}) read_ms=[0-9]+', row)
         if not match or sha(bytes.fromhex(match[1])) != digest:
             raise ValueError(f'missing or different ROM code at {pc:#x}')
         result[pc] = bytes.fromhex(match[1])

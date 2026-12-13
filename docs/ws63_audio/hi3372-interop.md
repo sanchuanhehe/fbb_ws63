@@ -5806,3 +5806,53 @@ k=artifacts/ws63-audio/hi3372-b2-map-candidate-20261213
 python3 -B "$k/check-batch.py" | cmp - "$k/receipt.json"
 bash "$k/envelope/review.sh"
 ```
+
+### 2026-12-13 方格子 SED 的收发 MIC 使能
+
+基线 be7e4a6f9。复用 c647988ca 的 TX_PD 和 e4fe5261c 的 TX_WIRE，
+原始空口、双端零回调、故障退场与判据不变。这次单独核对控制字，不增加
+两板媒体、烧录或 E310 轮次。证据目录在 artifacts/ws63-audio/ 下。
+
+**实板读码。** hi3372-ctrl-words-20261213/plan.txt 和 frozen.sha256
+固定范围。HANDOFF 签名 5e19da96ac69204001fdd73972d2347d1c8ad20ee4487b8ef42b2c0f3fcc381b。
+before 与上次故障退场的 36 份记录相同，核对两个代码见证。309 保持停车。
+只对无连接的方格独立复位一次，AP2 暂停蓝牙核读取 398 B 已知 ROM 代码，
+最后一段读完累计 817 ms。session.log 的 cleanup=running、MCPU allrunning
+和 after/ 的两个代码见证通过，扫描结束为 no_match，连接代次 0，未创建新组。
+只读指代码取证，不表示观察全程无复位或暂停。脚本 run.sh 是一次性实板记录，
+离线复核勿重放。
+
+**静态核对。** bmic SHA-256 79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36。
+ROM 0x970d2、0x97222、0x97250 通过 0x3270 → 0x5111a 访问表 0x8a60，
+行长 24 B，偏移 12/16/20 分别为使能、TX、RX。0x97002 和 0x96f52
+均保留子 SED+4 的 0xf0ff，设置位 8～11。0x97058/0x96fa8 和
+0x97070/0x96fc0 分别读取 +5 的位 3、2，对应半字的 TX 位 11、RX 位 10。
+这两个实现的取位相同，不能据此判定选择了哪个算法。签名镜像 0x3c454～0x3c490
+在非零节点长度且 TX MIC 开启时加 4，低 13 位写 TXPD+24。能解释 320 与
+324 的长度关系，不证明每帧走过此分支，不能推出接收侧校验通过。
+
+**已有实板样本复核。** 两轮 observed-3372/normal-restart.log 行 278、282
+和 470、474。固定版 live_map.tcl 的 slot 2 基址 0x59813940，读取 +6 同步
+字时，AP0 分两笔返回 +4/+8 对齐字。每次以两端成员和组指针、槽、事件起止、
+参考、排程和同步字复核顺序。只取 +10 的低半字，未读取完整 24 位 CRC。
+
+| 目录 | G 本地事件读数范围 | +4 | 同步字 | +10 低 16 位 | 309 安装 CRC |
+| --- | --- | --- | --- | --- | --- |
+| hi3372-tx-pd-window-20261213 | 18～20、22～24 | 0x2f42 | 0x564e07a2 | 0xe226 | 0x00e226 |
+| hi3372-tx-wire-gated-window-20261213 | 20～21、24～25 | 0x2f42 | 0x60b25afa | 0x41e4 | 0x0041e4 |
+
+**结论边界。** 四次样本中收发 MIC 使能均置位，H 为 0。309 两轮的子保护
+安装掩码均为 0x0f00，退休记录各保留一次 live_failures。该读数排除了四个
+采样点的 MIC 使能关闭解释。样本均跨事件，原始 join 失败保留，不能外推到
+条件事件 59、实际 G 接收窗口或密文校验，也不能仅由此命名 309 的 0x8010。
+不读取会话材料，不修改保护方式、接收准入、计数或 PCM。
+
+~~~sh
+p=tools/ws63_audio/hi3372_peer
+k=artifacts/ws63-audio/hi3372-ctrl-words-20261213
+(cd "$k" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$p/iob_control_evidence.py" | cmp - "$k/control.json"
+PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest discover -s "$p" -p 'test_*.py'
+~~~
+
+本次 401 项工具测试通过，未重构 SDK，未新增媒体或 RF 验收。

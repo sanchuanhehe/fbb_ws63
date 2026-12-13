@@ -283,6 +283,16 @@ def compare(g, t):
     return dict(diagnostic, selected=choice, discriminated=True)
 
 
+def ap0_words(lines, index, count):
+    """Read CSW, saved TAR, DRW, restored TAR. Caller must pin the Tcl read order."""
+    seq = lines[index:index+4*count]
+    require(len(seq) == 4*count and all(re.fullmatch(r'0x[0-9a-f]{8}', v) for v in seq),
+            'missing or interleaved AP0 word')
+    require(all(seq[i] == '0x43800042' and seq[i+1] == seq[i+3] == '0x00000000'
+                for i in range(0, len(seq), 4)), 'AP0 access mode or cursor changed')
+    return [int(v, 16) for v in seq[2::4]]
+
+
 def running_reads(trace):
     """Decode only the 64aefda8f AP0 echo sequence, never replace sample()."""
     lines = trace.decode(errors='replace').splitlines()
@@ -293,17 +303,7 @@ def running_reads(trace):
             'not the failed running AP0 double read')
     start = lines.index(route) + 1
     stop = lines.index(missing)
-    # hi3372_read_word emits CSW, saved TAR, DRW, restored TAR. No target
-    # address is echoed. Require the pinned script order and complete groups.
-    def words(index, count):
-        seq = lines[index:index+4*count]
-        require(len(seq) == 4*count and all(re.fullmatch(r'0x[0-9a-f]{8}', v) for v in seq),
-                'missing or interleaved AP0 word')
-        require(all(seq[i] == '0x43800042' and seq[i+1] == seq[i+3] == '0x00000000'
-                    for i in range(0, len(seq), 4)), 'AP0 access mode or cursor changed')
-        return [int(v, 16) for v in seq[2::4]]
-
-    require(words(start-9, 2) == [0x0c451503, 0xd80395be] and
+    require(ap0_words(lines, start-9, 2) == [0x0c451503, 0xd80395be] and
             lines[start+160:stop] == ['0x00000001', '0x00000000', 'adapter speed: 100 kHz',
                 '0x20000477', '0x00000000', '0x00000001', '0x74770001', '0x43800042',
                 '0x00000000', '0x00000007', '0x00000000', '0x74770001', '0x43800042',
@@ -311,7 +311,7 @@ def running_reads(trace):
             'incomplete running aperture or post-read context')
     out = []
     for index in (start, start+80):
-        row = words(index, 20)
+        row = ap0_words(lines, index, 20)
         limit, base, member, group, ids, slot, gid, back, event = row[:9]
         require(limit & 255 > 2 and base == 0x3778 and ids == 0x10000 and slot & 65535 == 2
                 and gid & 65535 == 0x800 and back == member and not (group | member) & 3

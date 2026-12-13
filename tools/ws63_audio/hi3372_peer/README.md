@@ -1855,3 +1855,21 @@ event fence, live child readbacks, complete parent history and every transition
 witness. A replayable JSON result only reconstructs the scheduled events.
 Keep the original controller retirement and media verdicts. This command only
 reads files. No original hardware trial has been assigned to this candidate.
+
+### 方格子 SED 控制位离线复核
+
+在仓库根目录运行，依赖 Python 3、NumPy、SciPy、相邻的 Hi3372 headset SDK，
+以及本机已封存的 TX_PD、修正后的 TX_WIRE 和独立 ROM 记录。无设备访问、
+复位、烧录或 IQ 采集。输出 JSON 至 stdout。加 --export 可在新目录生成五个
+代码片段 ELF，供 SDK llvm-objdump 核对。
+
+~~~sh
+p=tools/ws63_audio/hi3372_peer
+python3 -B "$p/iob_control_evidence.py"
+PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest test_iob_control_evidence
+~~~
+
+旧 AP0 读同步字连带读到控制半字和 CRC 的低半字。工具只接受冻结的脚本
+顺序、两次所有者复查、同一建链及原始观测，验证本版 ROM 的 MIC 使能
+取位。退出 0 表示复核可执行。查看 observed 各行和 errors，不能将其当作
+某事件的开窗、包校验或 PCM 通过。复核不连接仪器，不读取密钥。
