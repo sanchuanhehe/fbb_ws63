@@ -4894,3 +4894,68 @@ freeze.sh、observe-once.sh、review.sh。仅一个正常窗口，重试为零�
 源目标 3000 ms，观察 30 s，时长以实际记录为准。要求父图与 B2 身份、正确子图
 读回、正式双向 PCM 回调与内容、消费、正常 STOP/RELEASE 及资源分别对账。
 旧失败保留。无本轮 IQ，不推断无线发送者或 MIC。
+
+### CHILD_MAP 实板结果，2026-12-13，双向媒体 FAIL
+
+固件 8eebb1255，部署与观测 5c56b2dd6。一次正常运行，方格 G／23121309 T，
+无停点、重试或额外 RF。以下文件均在
+`artifacts/ws63-audio/hi3372-child-map-window-20261213/`。SHA256SUMS
+含 264 项，清单 SHA-256 为 da0d02721943e1df6edf6f5c517699a135d6af9db920765fa9302761a63493e7。
+plan.json、deploy.sha256、frozen.sha256 依次记录范围、部署前及运行前身份。
+309 全区 1650688 B 已逐字节比对，SHA-256 为
+73b6ed876ce9cf1d77cd111792ed573efabcde054f4ce64baf8fd8b4e481cc6f。
+见 flash309/metadata.json、readback309/result.json 及 AP1 原始记录。
+沿用方格 dbdb78b60、签名 5e19da96…、bmic 79ff4ed4…，未重刷。
+两个观测程序退出值为零只表示采集完成。独立控制和媒体验收均返回 1。
+
+| 分项 | 判定 | 原始证据与边界 |
+|---|---|---|
+| 保护父链、成员与开始 | 局部通过 | independent.json 与 media-availability.json，组 8、标签 0、方格成员 0x00a2 同代次 UP，两向路径 READY，START 回复 03010200、反向 START 成立。309 本地 handle 1，两个句柄不等同。控制未完整退出 |
+| 父图和子图 | 309 投影及采样读回通过 | UART 316 起、372–378，B2 instant 49640，父 revision 1 生效 45120。完整父 SED 7ffeff0ffeffffefff0f，子 SED 2aaa4a05545555455505。首 8 和末次 132 共 9 个独立读回，LM 与 SED 一致。133 次启动，未换图，未验证运行中更新。CRC 本地 006a62，273 次比较无差异，不证明空口校验正确 |
+| 方格下交 | Host 到 A4 通过 | observed-3372/first-tx-icb.bin，前缀 a4a200440100004001，329 B，DLI 324，业务 320，PSN 0、PB 0、TS 0，首帧全部匹配。SDK 与 A4 入口、成功返回集合均 0～133。不能指派到特定空口事件 |
+| 正式接收、消费 | 失败 | 方格源 1.360062 s，生成跨度 1.358656 s，生成 135，接受 134，过期 1。309 生成和提交 98，首末跨度 0.969313 s，首帧至观察停源 1.016491 s。双向有效回调、消费、补零均 0，无有效内容样本。方格 first-icb.bin 24 B 全零，未观测到逆向 Host 入口 |
+| 清退 | 故障退场有据，正常 STOP／RELEASE 失败 | 见下文。组删除与路径故障取消均不能算正常解除。无新 START |
+| RF 和协议结论 | 未执行或证据不足 | IQ、CRC 解码、唯一同包关联均 0。无此轮 G 子图实读、双向频点、物理错误类型、无线 MIC 或封装唯一性证据。E310 恢复上电后的独立双路预检 59 项清单复核通过，其后 RETIRE 管理连接失败仍保留，见 coupler-rf-evidence.md |
+
+**第一处接收断点。** 309 UART 188–214 与 231–253，事件 0～8 均合格且
+长度查询返回 0。事件 9 RXPD 原始半字 0x8090、10384，掩码 0x8010、原始
+11 位长度 324。早于本机首次装载事件 12，不能推定对端首次发射。其余直至
+132 均为错误，V1 编号轨迹连续 133 项。124 个异常中 0x8010/324 有 107 个，
+0x8008/324 有 5 个，0x8001/0 有 12 个。linked-rx.asm 的 0x347f52～5e
+测试 0x3b3f，命中后 0x34802a 记错、0x348030 释放，不走 0x348012 长度
+查询及 0x348022 内容分派。RX_BOUNDARY.forwarded=0、RX_NATIVE.queued=0、
+RX_SERVICE.seen=0。原厂错误门是软件首个确定丢弃点，实际物理原因未确定。
+不将这些错误分配给特定 PCM，也不改接收掩码、MIC 或时限。
+24 条时间样本无溢出，18 条非 bit0 异常的条件偏移 11～38 μs、残差
+−2～−1 μs，错误时间戳无有效同步保证。未测跨端时延。
+
+**模型与对照。** child-samples.json 独立逐位压缩父图并按偶数中心选取。
+board-manifest.json 的 vendor_child_map、first_map_binding、native_readback 通过，
+完整正常退场与全量观测未通过。parent-contrast.json 对每轮自己的父图、
+anchor 和 PRN 分别模拟采用全图和交集，不跨轮配对。RX_STAMP 的 135 个事件
+中模拟会改变频点的 58 个全为 0x8001/0。新轮 133 个事件中模拟会改变的
+68 个含 3 个合格空包、8 个 0x8001/0、56 个 0x8010/324、1 个 0x8008/324。
+全轮 0x8001/0 从 78/135 变为 12/133。两轮环境、父图与种子未锁定，
+不能声称因果、同频或修复了有效交付。交集后以同一交集模型预测相等亦非独立观测。
+
+**清退。** UART 402–406，首次 RX 看门狗 −8，9503452−8503007=1000445 μs，
+尚无播放轴。第 133 事件另记 stage 10 和 −9（取消）。以退休后的
+FAULT_TX_FINAL 为准，早期 END 97 尚有一笔未收，最终 98 均已回收且
+UNCONFIRMED。REARM_POOLS 的池、队列、TXPD、缓冲归零，credit 2，端点停放。
+方格 media-completions.bin 活动期 128 笔归还 133，DOWN 后最后一笔保留
+冲突，正常账本不平。media-credit-tail.bin 顺序 257→258→259，末笔
+pending 1→0、credit 15→16。raw-boundaries.json 复核原始 a10428010008
+与 0428010008，阶段 8、组行消失、两方向路径均故障取消。未提交正常
+撤路或 STOP。上轮 SED_STAMP 多笔冲突和阶段 7 不补判。
+
+离线复现使用部署版本的工具，在仓库根目录执行
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+python3 -B artifacts/ws63-audio/hi3372-child-map-309-20261213/verify-sealed.py
+```
+
+封存窗口中原 verify-offline.py 因绝对路径和相对路径的区别退出，
+原始差异及日志保留在同级 hi3372-child-map-309-20261213。verify-sealed.py
+沿用相对路径，仅核实封存后 checked_manifest 从 false 变为 true，
+其余内容和 11 项返回值复现，包括三项返回 1 的失败。
