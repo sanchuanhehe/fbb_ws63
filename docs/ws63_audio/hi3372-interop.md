@@ -4782,3 +4782,51 @@ python3 -B artifacts/ws63-audio/hi3372-rx-stamp-309-20261213/verify-sealed.py
 先验方格原安装和故障停放后 36 项、双核代码信息，309 重新读取 [0x230000,0x3c3000) 并核对填充及本轮标记。此次不写 Flash。方格 G、309 T，一轮不补跑，名义 3 s 源、30 s 观察，原 320 B/10 ms 和原加密、缓存、时间门槛、时隙及 credit。不启用 IQ，不做 B4。0x3c4fa 最多停一次，先核实触发器及核恢复。该点早于 0x3bcbe 入队。即使图、前缀、选择位和长度一致也只记为构造证据。与 309 同事件或同包、RF、正常清退及性能仍须独立取证。预检失败或未命中保留原因，不另行触发。
 
 主机工具 343 项通过。前轮 277 项封存及 12 项回放保留原判据，日志在 hi3372-sed-stamp-host-20261213。此处未构建固件或申报实板通过。离线命令见 tools/ws63_audio/hi3372_peer/README.md。
+
+### 2026-12-13 方格构造现场与 309 子图差异
+
+**实板 1/1，媒体 FAIL，零重试。** 观测提交 4c6bb5c2e。目录
+`artifacts/ws63-audio/hi3372-sed-stamp-20261213/`，下列路径均相对该目录。
+冻结清单 frozen.sha256 有 197 项，SHA-256 为
+`63a7010b9593c48316417a4aef822c5e0e5713a84c89397b14501250296ffc8b`。
+结束后 SHA256SUMS 有 320 项，清单哈希
+`08618449a61cb49fbe07f7ddf330a84828b2cfc78fb955f526be668400a08573`。
+复用 dbdb78b60 方格 G（签名 5e19da96…）及 ca23ee38b 309 T（签名 b0ac7280…）。
+没有刷写。readback309/result.json 和原始读回覆盖 1,650,688 B，含 FF 尾部，
+完整 SHA-256 为 `f02f1d7dfd3fb491e2d0d54d46f6cc67e6c63e2f51cda7760ce5c395f425cd91`。
+G 采用原部署整区回执、本次两核代码信息和 36 项停放记录核对。本轮没有对 G 再读全区。
+
+| 问题 | 结论与证据 |
+|---|---|
+| 调试状态 | 通过。observed-3372/sed-txpd-boot-trace.log 第 6154、6155 行唯一一次构造及选择位。第 6500、6519、6520 行触发器恢复，MCPU 运行。读取阶段 994 ms，严重扰动，不能用于正常吞吐、期限或无线判定。两端观测进程退出 0 仅表示采集完成。 |
+| 配组、OPEN、同成员及 START | 本轮 protected B2、组 8、标签 0、方格本地组 0、成员 0xa2、双数据路径及双向 START 有据。309 父代次 1、ACB 0、子 1，instant 49800。见 independent.json、queue-timeline.json 与 media-availability.json。两端本地编号分别核验。 |
+| 发送构造 | 首个 Host 斜坡 320 B 完整核对。G 构造时 event 原值 13、count 14，H=0，GLE 数据 0x19a68，DLI 四字节 00 00 40 01，item 324、offset 4、AUX 320。PD+4 为 0x669b 个四字节单元，F=0x19a6c，PCM 前缀 01 10 02 10 03 10 04 10 与 Host 一致，PD 长 324。仅前 8 B 在该点比对。PHY 选择为清低七位，PD+18=0，与本机指令一致。不能据此推断空口调制、MIC 验证、自动头、发射或交付。 |
+| 父子图 | G 父图低 76 位 `ffffffefffffffefff0f` 与 T 的 B2 和首次绑定相同。G 子图 `aaaa4a45555555455505` 只命中合法 2 MHz 中心交集，邻频合并候选 `aaaa4a55555555555505` 不同。两组高四位均为 8，未参与比较。T 初始与末次回读仍为完整父图，23 次开始、0 次换图，rev 1、effective 44560。双方 SED CRC 为 003b78。见 check-sed.json 和 observe/23121309.uart.bin 第 280～304、353 行。仅证两个配置快照差异，没有同一 RF 包或换图证明。 |
+| 旧判据 | 保留 map_binding.bound=false。构造链、Host 前缀和 PSN 通过，item+38 实读 00 40，原 dli_matches_item 将低 12 位按 320 核对失败。签名原字节见 queue-source-check.json 和 constructor-bytes.json。首次审计范围结束在指令中间的 queue-bytes.err 保留。0x4e554..55c 把对象减 24 后入链，+38 对应对象 +14；0x4e620..686、0x4e6a2..6c4 对末两字节移位重排。0x3bc14..26 构造长度来自 +26、+34 和 H。另以版本化证据复核，原判据、DLI 和 PCM 不变。 |
+| 309 原生接收 | 23 个描述符中合格 5 个且均为空，18 个异常。事件 23 报 -7，旧 map-replay 仅能处理特定 -9，保留 insufficient 和依赖它的 check-ticks.err，不推断完整事件关联。停核期间未复现上一轮的 52 个长度 324 异常。 |
+| 正式交付与消费 | 失败。G 运行 1.330063 s，首末生成跨度 1.285875 s，生成及 SDK/A4 返回 13，过期 116。T 生成 9，首末跨度 0.079755 s，延后读故障不计发流。两方向正式回调、有效帧、数字消费及补零均 0。无接收样本可验证内容。 |
+| 309 退休 | UART 第 152、329、379～380 行。下交 9，8 项装载并归还、1 项装载前取消，收集 9。公开最终 UNCONFIRMED 7、取消 2。credit 2，TXPD、缓冲、在途与队列均 0，停放不计正常 RELEASE。 |
+| 方格退场 | 失败。receipt-check.json、raw-boundaries.json。12 次事件 9 合计 13，DOWN 后仍待 11，末笔 1→0、credit 15→16。活动账只配到 1 笔、应用 2、冲突 11。peer_iso_group.c 的 lost_credit_settled_locked 只接纳完整在线配平或证据完整的单笔迟归。两路取消，组 8 仍为 phase 7，表 [1,0]、链非空，未下交正常撤路或删组。postfault-check.json 再读 36 项及双核信息不变，保持隔离。禁止据总数或空闲复读强行释放。 |
+
+首个需修正的双端可见配置差异在 2 MHz 子图。309 的 linked.asm 0x33971e
+对 **wire** 使用 `54 55 15 55 55 55 55 55 55 15` 投影，剔除 RF 0、22、
+78、79 后对应 SED 掩码 `aa aa 4a 55 55 55 55 55 55 05`。当前 IOB
+未见同样调用。T 侧宜保留父图、代次、有效时刻和安全守卫，仅在匹配原厂
+2 MHz T 模式时生成子图。后续换图策略尚待验证。无法据本次构造解释所有
+带载错误。RF 未采，CRC 解码和唯一关联均 0。E310 powered 双路预检及后续
+RETIRE 登录失败单列，见 coupler-rf-evidence.md。B4 和标准 0x0022 未重试。
+
+以下均为离线核对，不运行窗口中的启动脚本。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+t=artifacts/ws63-audio/hi3372-sed-stamp-20261213
+(cd "$t" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$t/parked-check.py" offline
+python3 -B "$t/check-sed.py"
+python3 -B "$t/raw-boundaries.py"
+python3 -B "$t/receipt-check.py"
+python3 -B "$t/queue-bytes.py"
+python3 -B "$p/media_evidence.py" "$t"    # 原退出码 1
+```
