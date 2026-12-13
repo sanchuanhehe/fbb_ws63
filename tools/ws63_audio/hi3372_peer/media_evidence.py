@@ -1401,7 +1401,7 @@ HOST_CANCEL_SEAL = '904b6ae07e95d693983b5612f782a29b10ca8872324a9083e7b9abc7ae30
 GROUP_INSTALL_SEAL = 'cce0007bd3bb43c0d7c4b61040d2619468e2fdaa83f32bca9d2c2dc8a63823e2'
 LINK_CHECK_SEAL = '6ce1274fe0c24f4d4de577cb7e3af76faa2cd37802dbd8c3075a73d5f876d878'
 IV_LAST_SEAL = '63dfee463eb5a3f7aa4bf296451d5af985d16635979bad95e27baef710fac35e'
-MEMBER_CLOCK_SEAL = None  # Receipt is unavailable until the single window has retired.
+MEMBER_CLOCK_SEAL = 'f9d09b257eafacff36de3ef81be0995b3b992db23b87cb55a2998f2c060776b1'
 
 
 def cancel_inputs(root, g, t, uart, read):

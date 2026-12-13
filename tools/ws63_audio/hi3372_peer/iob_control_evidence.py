@@ -744,8 +744,11 @@ def iv_receive_counts(track, native, delivery):
 
 def iv_window(trial):
     """Use the signed-image, actual START and ownership gates of the existing paired reviewer."""
+    return _protected_window(trial,media_review(trial))
+
+
+def _protected_window(trial,report):
     import map_replay
-    report=media_review(trial)
     raw=(trial/UART).read_bytes()
     receipt=json.loads((trial/'observe/result.json').read_bytes())
     active=raw[receipt['reset_boundary']['offset']:]
@@ -871,6 +874,73 @@ def member_cadence(report):
                              conditional_hz=(request-arm)*1000000/dt if dt>0 else None),
                 generation_span_at_source_scale_us=report['fangge']['generation_span_us'],
                 physical_hz=None, actual_event_times=None, physical_source_span_us=None)
+
+
+def member_segments(track,counters):
+    """Compare half-open *nominal* group ranges. Never assign a G count to an individual packet."""
+    points=counters['points']
+    codes,legend=track['codes'],track['legend']
+    require(track['first']==0 and len(points)==4 and set(codes)<=set(legend),
+            'unexpected T event or G sample coverage')
+    ranges=[]
+    for prev,cur in zip(points,points[1:]):
+        first,end=prev['event'],cur['event']
+        row=dict(begin=first,end=end,comparable=False,t=None,g=cur['delta'])
+        ranges.append(row)
+        if cur['delta'] is None or not (prev['bound'] and cur['bound'] and 0<=first<end<=len(codes)):
+            continue
+        if not (cur['event_advance']==end-first and cur['scheduled_ticks']==80*(end-first)):
+            continue
+        events=[legend[k] for k in codes[first:end]]
+        keys=Counter((f"error_{v['signature']:04x}_length_{v['raw11']}" if v['kind']=='error'
+                      else v['kind']) for v in events)
+        row.update(comparable=True,t=dict(sorted(keys.items())))
+    return ranges
+
+
+def member_clock_comparison():
+    """Keep native counter subsets, timed opportunities and application results distinct."""
+    from observe_309 import IV_LAST_TRIAL, MEMBER_CLOCK_TRIAL, member_clock_plan
+    base,trial=(ARTIFACTS/k for k in (IV_LAST_TRIAL,MEMBER_CLOCK_TRIAL))
+    same = ('role_order','ws63_signed','ws63_package','ws63_elf','ws63_source_revision','controller',
+            'readback_309_expected','nominal_frames','pcm_bytes','interval_us','receive_first_us','rf_samples')
+    plans=[json.loads((d/'plan.json').read_bytes()) for d in (base,trial)]
+    require(all(plans[0][k]==plans[1][k] for k in same) and plans[1]==member_clock_plan(),
+            'different T deployment, group controls or medium')
+    data=[]
+    for d in (base,trial):
+        report=media_review(d)
+        m=_protected_window(d,report)
+        f=report['fangge']
+        cadence=member_cadence(report) if report['group_install']['complete'] else None
+        m['cadence']=cadence
+        m['source_clock']=source_ticks(f,report['media_clock'])
+        if d==trial:
+            m['rate']=report['member_rate']
+            m['segments']=member_segments(m['events'],report['member_counters'])
+            m['g_native']=dict(**report['member_counters'],signature_8010=None,nonempty_total=None,
+                measurement='Bracketed G counts only. No per-error lengths, direction matching or RF totals.')
+        data.append(m)
+    return dict(version=1,original=data[0],candidate=data[1],controller=plans[1]['controller'],
+                cross_clock_error_us=None,actual_air_opportunities=None,rf_samples=0,
+                same_packet=None,mic=None,full_acceptance=False,
+                scope='Independent sessions and local clocks. RX errors and media timing are separate observations.')
+
+
+def source_ticks(endpoint,clock):
+    """Invert the actual endpoint samples, never the mathematical playout or source deadlines."""
+    require(clock and clock['consistent'] and endpoint['generation']==clock['generation'] and
+            endpoint['generated']>0,'no bound G generation')
+    hz=clock['hz']
+    first,last,end=(systick_origin(endpoint[k],hz) for k in ('first_generated','last_generated','source_end'))
+    begin=endpoint['source_begin']
+    require(first and last and end and first<=last<=end and begin<=endpoint['first_generated'] and
+            endpoint['last_generated']-endpoint['first_generated']==endpoint['generation_span_us'] and
+            endpoint['source_end']-begin==endpoint['source_elapsed_us'],'inconsistent local G timestamps')
+    return dict(hz=hz,first=first,last=last,end=end,generated_ticks=last-first,
+                generated_span_at_selected_hz_us=(last-first)*1000000/hz,
+                reported_generation_span_us=endpoint['generation_span_us'],
+                nominal_begin_to_exit_us=endpoint['source_elapsed_us'],physical_span_us=None)
 
 
 def cadence_review():
@@ -1242,12 +1312,16 @@ if __name__ == '__main__':
     mode.add_argument('--iv-order', action='store_true', help='compare the two frozen protected 309 initialization orders')
     mode.add_argument('--unicast-label', action='store_true', help='pair the G label producer with the two original journals')
     mode.add_argument('--member-cadence', action='store_true', help='test the G clock against bracketed event advances')
+    mode.add_argument('--member-clock', action='store_true', help='compare the sealed G clock window with IV_LAST')
     args = parser.parse_args()
-    if (args.iv_order or args.unicast_label or args.member_cadence) and (args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
+    if (args.iv_order or args.unicast_label or args.member_cadence or args.member_clock) and (
+            args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
         parser.error('comparison requires the original sealed windows and no export')
     if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.member_cadence:
+    if args.member_clock:
+        report = member_clock_comparison()
+    elif args.member_cadence:
         report = cadence_review()
     elif args.unicast_label:
         report = unicast_labels()

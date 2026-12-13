@@ -2457,3 +2457,21 @@ python3 -B -m unittest test_loader_download test_observe_309 test_observe_3372 t
 有效观察点之间的区间。统计窗变化或双读不一致不拼接。成员分类中的合格非空
 只指原厂长度判断，错误分支没有相应长度证据。不能等同于 0xA4、正式
 回调、播放、MIC 验收或 RF 观测。
+
+### MEMBER_CLOCK 实测复核
+
+在仓库根使用前述 Python 环境。以下命令只读取现有证据，无设备访问。
+第一条按原正式判据返回 1。第二条只比较已封存的 IV_LAST 和 MEMBER_CLOCK
+两次观测，输出 JSON，返回 0 只说明证据可复核。第三条同时校验历史失败。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+a=artifacts/ws63-audio
+python3 -B "$p/media_evidence.py" "$a/hi3372-member-clock-window-20261214"
+python3 -B "$p/iob_control_evidence.py" --member-clock
+bash "$a/hi3372-member-clock-result-20261214/verify.sh"
+```
+
+以各自的代次、成员和事件边界比较 [begin,end) 计数。只反推实际采样的
+本机 tick，源计划起点和播放期限不作采样点。跨端同包、实际发射、物理时差和
+错误位原因均未由此确定。归档的设备写入脚本不可作离线复核命令。

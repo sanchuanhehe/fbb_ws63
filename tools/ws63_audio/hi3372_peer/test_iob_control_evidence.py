@@ -12,9 +12,69 @@ from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_
                                   child_setup_observation, link_setup_observation, error_length_boundaries, SETUP_MANIFEST,
                                   iv_comparison, iv_receive_counts, outbound_label_record, unicast_labels,
                                   cadence_intervals, cadence_review, member_cadence,
+                                  source_ticks, member_segments, member_clock_comparison,
                                   member_history, rejection_review, review, review_history, RX_CLASS,
                                   rx_class_program, RX_LENGTH, rx_length_field, rx_length_program, schedule_position,
                                   timing_controls, unpack_control)
+
+
+class SourceClockAccounting(unittest.TestCase):
+    def test_ticks_belong_to_samples_not_deadlines_or_differences(self):
+        hz=33563
+        floor=lambda n:n*1000000//hz
+        origin=floor(251195)+400000
+        raw=dict(generation=1,generated=94,source_begin=origin,source_end=floor(294217),
+                 first_generated=floor(264710),last_generated=floor(294036))
+        raw.update(generation_span_us=raw['last_generated']-raw['first_generated'],
+                   source_elapsed_us=raw['source_end']-origin)
+        clock=dict(generation=1,consistent=True,hz=hz)
+        result=source_ticks(raw,clock)
+        self.assertEqual(result['generated_ticks'],294036-264710)
+        self.assertEqual(result['reported_generation_span_us'],raw['generation_span_us'])
+        self.assertIsNone(result['physical_span_us'])
+        self.assertNotEqual(origin,floor((origin*hz+999999)//1000000))
+        for key in ('first_generated','last_generated','source_end','generation_span_us',
+                    'source_elapsed_us','generation'):
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                source_ticks(dict(raw,**{key:raw[key]+1}),clock)
+        with self.assertRaises(ValueError):
+            source_ticks(raw,{**clock,'consistent':False})
+
+
+    def test_nominal_segments_never_bridge_a_missing_group(self):
+        track=dict(first=0,codes='120312',
+                   legend={'1':dict(kind='clean_zero'),'2':dict(kind='clean_nonzero'),
+                           '0':dict(kind='error',signature=0x8001,raw11=0),
+                           '3':dict(kind='error',signature=0x8010,raw11=324)})
+        counters=dict(points=[dict(bound=True,event=n,delta={'clean':2},scheduled_ticks=160,
+                                   event_advance=2) for n in (0,2,4,6)])
+        seg=member_segments(track,counters)
+        self.assertEqual(seg[0]['t'],{'clean_zero':1,'clean_nonzero':1})
+        self.assertEqual(seg[1]['t'],{'error_8001_length_0':1,'error_8010_length_324':1})
+        for key,value in (('delta',None),('bound',False),('scheduled_ticks',80),('event_advance',1)):
+            absent=copy.deepcopy(counters)
+            absent['points'][2][key]=value
+            self.assertIsNone(member_segments(track,absent)[1]['t'])
+        self.assertIsNone(member_segments({**track,'codes':'12031'},counters)[2]['t'])
+        with self.assertRaises(ValueError):
+            member_segments({**track,'first':1},counters)
+
+    @unittest.skipUnless((ARTIFACTS/'hi3372-member-clock-window-20261214'/'SHA256SUMS').is_file(),
+                         'requires sealed FangGe member clock attempt')
+    def test_selected_scale_consistent_without_media_acceptance(self):
+        r=member_clock_comparison()
+        a,b=r['original'],r['candidate']
+        self.assertFalse(a['cadence']['nominal_consistent'])
+        self.assertTrue(b['cadence']['nominal_consistent'])
+        self.assertEqual((b['source_clock']['hz'],b['source_clock']['generated_ticks']),(33567,29212))
+        self.assertEqual([p['event'] for p in b['g_native']['points']],[10,30,50,81])
+        self.assertEqual([row['g']['clean_nonempty'] for row in b['segments']],[0,0,0])
+        self.assertEqual([row['g']['rejected'] for row in b['segments']],[17,20,31])
+        self.assertEqual(b['segments'][-1]['t']['error_8010_length_324'],28)
+        self.assertEqual(b['t_native']['signature_8010_nonzero_length_field'],68)
+        self.assertEqual((b['g_media']['callbacks'],b['t_media']['received']),(0,0))
+        self.assertFalse(b['normal_release'] or r['full_acceptance'])
+        self.assertIsNone(b['g_native']['nonempty_total'])
 
 
 class RejectionEvidence(unittest.TestCase):
