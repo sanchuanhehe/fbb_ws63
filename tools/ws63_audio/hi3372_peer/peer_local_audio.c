@@ -9,6 +9,11 @@
 #include "soc_osal.h"
 #include <string.h>
 
+#if defined(HI3372_MEMBER_HISTORY) && (!defined(HI3372_MEMBER_CLOCK) || !defined(HI3372_NATIVE_MEDIA) || \
+    !defined(HI3372_CHECK_GROUP_INSTALL) || !defined(HI3372_RX_LEAD))
+#error "Member history requires the authenticated MEMBER_CLOCK observer"
+#endif
+
 enum { LOCAL_SOURCE=1, LOCAL_SINK=2, BOTH=3, MAX_CALL=80 };
 typedef struct {
     uint16_t size;
@@ -486,6 +491,9 @@ static bool serve_rx_first(uint32_t gen,uint16_t conn,uint64_t begin)
 #endif
         (void)consume(now,false);
         previous=now;
+#ifdef HI3372_MEMBER_HISTORY
+        history_poll(gen,conn,now,lead.due);
+#endif
         osal_msleep(1);
     }
     return false;
@@ -543,6 +551,9 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
                 break;
             }
         }
+#ifdef HI3372_MEMBER_HISTORY
+        else history_poll(gen,conn,now,base+i*PERIOD_US);
+#endif
         osal_msleep(1);
     }
     stats.source_end=hi3372_media_now_us();

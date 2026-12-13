@@ -2588,3 +2588,26 @@ host_case old-member-clock "${prod[@]}"
 host_case discovery
 python3 -B -m unittest test_media_evidence.MemberRemoteFeatures
 ```
+
+### 方格接收分类历史
+
+只在上述组合再加 `--member-history`。该构建命令不会烧录或复位。AS 任务
+在 400 ms 先收段和源任务空档最多保留 44 点。每点间隔至少 80 ms，
+距本次计划工作不足 2 ms 放弃采样。不添加任务、IRQ、日志或补读。
+固定目标为 bmic 79ff4ed4…、组 8、槽 0、连接 1、成员 0xa2。
+
+退场后从对应 ELF 中的 `hi3372_member_history` 读取 7400 B。
+`member_history.member_history(raw, binding, group, lead, fg)` 的后四项
+依次取同轮报告的 binding、group_install、rx_lead、fangge。两端点均
+通过所有权、时间、事件和统计窗口校验才算差值。committed 仅保留
+各个可能的写入顺序都能确认的槽。超过容量、发生清零或写入竞态时，
+检查 capacity_reached、mask_issue、unresolved_other。合格非空数来自
++152，拒收分类不含长度。原始存值与分支掩码分列，不由错误数判定 MIC。
+
+下列测试只读本地代码，Python 依赖与 media_evidence 相同。C 命令
+使用上文 test_peer_install_check.c 的 MEMBER_CLOCK 夹具再加
+`-DHI3372_MEMBER_HISTORY`。完整命令见本轮 host.sh。
+
+```sh
+PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_member_history
+```

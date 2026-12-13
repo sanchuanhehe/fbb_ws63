@@ -174,4 +174,62 @@ static __attribute__((noinline)) void sample_install(uint32_t gen,uint16_t conn,
         ++install_check.invalid;
     } else p->valid=1;
 }
+
+#ifdef HI3372_MEMBER_HISTORY
+/* Optional task-only companion. The observer never decides timing or
+ * delivery. +232 is a cursor, not a publication flag. Retain both reads
+ * without chasing any pointer or reading an active RX descriptor. */
+enum { HISTORY_POINTS=44, HISTORY_GAP_US=80000 };
+typedef struct {
+    uint32_t event,cursor;
+    member_counters counts;
+    uint16_t status[16];
+} history_read;
+typedef struct {
+    uint64_t begin,end;
+    uint32_t accepted,valid;
+    history_read first,last;
+} history_point;
+static struct {
+    uint32_t generation,used;
+    history_point points[HISTORY_POINTS];
+} history __asm__("hi3372_member_history") __attribute__((used));
+_Static_assert(sizeof(history_point)==168 && sizeof(history)==7400,"member history ABI");
+
+static __attribute__((noinline)) void history_fields(uint32_t m,history_read *r)
+{
+    member_read(m,&r->counts);
+    r->cursor=BMIC_U8(m+232);
+    for(unsigned i=0;i<16;i++)r->status[i]=BMIC_U16(m+234+2*i);
+}
+
+/* Fixed-gap attempts in natural idle time. A missed or invalid point never
+ * triggers a catch-up or an extra operation on the connection. */
+static __attribute__((noinline)) void history_poll(uint32_t gen,uint16_t conn,uint64_t now,uint64_t due)
+{
+    static uint32_t owner,group;
+    unsigned n=history.used;
+    if(n>=HISTORY_POINTS || !now || (n && (!history.points[n-1].begin || now<history.points[n-1].begin ||
+       now-history.points[n-1].begin<HISTORY_GAP_US)) || osal_in_interrupt())return;
+    if(due<now || due-now<2000)return;
+    history_point *p=&history.points[history.used++];
+    p->accepted=stats.accepted;
+    p->begin=hi3372_media_now_us();
+    if(p->begin<now || p->begin>due-2000)return;
+    if(!current(gen,conn) || install_check.generation!=gen || conn!=1 ||
+       install_check.conn!=conn || install_check.member!=0xa2 || stats.member!=0xa2 ||
+       proof.set!=8 || proof.slot || proof.member!=stats.member || stats.streaming!=BOTH)return;
+    uint32_t m=BMIC_U32(0xfe74),g=BMIC_U32(0x10314);
+    if(!install_owner(m,g))return;
+    if(!history.generation) { history.generation=gen;owner=m;group=g; }
+    if(history.generation!=gen || m!=owner || g!=group)return;
+    p->first.event=BMIC_U32(m+92);
+    history_fields(m,&p->first);
+    if(!install_owner(m,g))return;
+    history_fields(m,&p->last);
+    p->last.event=BMIC_U32(m+92);
+    p->valid=install_owner(m,g) && current(gen,conn);
+    p->end=hi3372_media_now_us();
+}
+#endif
 #endif

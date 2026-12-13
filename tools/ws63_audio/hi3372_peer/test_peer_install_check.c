@@ -17,8 +17,18 @@ static share_record_msg_ctrl clock_source={.magic=SHARE_RECORD_MAGIC,
 share_record_msg_ctrl *share_record_message_get_ctrl(void) { return &clock_source; }
 static unsigned first_counter;
 #endif
+#ifdef HI3372_MEMBER_HISTORY
+static unsigned status_reads;
+#endif
 static uint32_t fixture(unsigned a)
 {
+#ifdef HI3372_MEMBER_HISTORY
+    if(a==MEMBER+232)return 4;
+    if(a>=MEMBER+234 && a<=MEMBER+264 && !(a&1)) {
+        ++status_reads;
+        return ((a-MEMBER-234)/2)&1 ? 0x20 : 0x10;
+    }
+#endif
     switch(a) {
         case 0x3cd18: return fault==1?0:0x0c451503;
         case 0x3c54c: return 0xd80395be;
@@ -64,6 +74,10 @@ static uint64_t hi3372_media_now_us(void) { return ++clock_us; }
 
 static void reset(unsigned why)
 {
+#ifdef HI3372_MEMBER_HISTORY
+    memset(&history,0,sizeof(history));
+    status_reads=0;
+#endif
     memset(&install_check,0,sizeof(install_check));
     memset(child,0,sizeof(child));
     memset(parent,0,sizeof(parent));
@@ -85,6 +99,44 @@ static void reset(unsigned why)
     fault=why;
     owners=reads=event_reads=clock_us=0;
 }
+
+#ifdef HI3372_MEMBER_HISTORY
+static void test_history(void)
+{
+    reset(0);
+    sample_install(9,1,0);
+    history_poll(9,1,100000,101999);
+    assert(!history.used && !status_reads);
+    for(unsigned i=0;i<=HISTORY_POINTS;i++) {
+        unsigned now=100000+i*HISTORY_GAP_US;
+        clock_us=now-1;
+        history_poll(9,1,now,now+5000);
+        history_poll(9,1,now+HISTORY_GAP_US-1,now+HISTORY_GAP_US+5000);
+    }
+    assert(history.generation==9 && history.used==HISTORY_POINTS && status_reads==32*HISTORY_POINTS);
+    const history_point *p=&history.points[0];
+    assert(p->valid && p->begin==100000 && p->end==100001 && p->first.event==23 &&
+           p->first.cursor==4 && p->first.status[0]==0x10 && p->first.status[15]==0x20 &&
+           !memcmp(&p->first,&p->last,sizeof(p->first)));
+    for(unsigned i=1;i<=8;i++) {
+        reset(0);
+        sample_install(9,1,0);
+        reads=owners=first_counter=0;
+        clock_us=99999;
+        fault=i;
+        history_poll(9,1,100000,105000);
+        assert(history.used==(i!=7) && p->valid==(i==5 || i==8));
+        assert(status_reads==((i==5 || i==6 || i==8)?32:i==4?16:0));
+        if(i==5 || i==8)assert(memcmp(&p->first,&p->last,sizeof(p->first)));
+    }
+    reset(0);
+    sample_install(9,1,0);
+    clock_us=99999;
+    proof.slot=1;
+    history_poll(9,1,100000,105000);
+    assert(history.used==1 && !status_reads && !p->valid);
+}
+#endif
 
 int main(void)
 {
@@ -147,5 +199,8 @@ int main(void)
     parent[4]=child[4];
     sample_install(9,1,0);
     assert(install_check.samples[0].reason==2);
+#ifdef HI3372_MEMBER_HISTORY
+    test_history();
+#endif
     puts("Local installation guard and bounded relation fixture passed");
 }
