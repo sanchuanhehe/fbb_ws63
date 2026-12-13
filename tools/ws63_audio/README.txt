@@ -10415,3 +10415,12 @@ G 点拟合 ADC 网格，按 50 µs 列出同一 RX2 宽带记录的交流幅度
 更改方向、归属 TXPD、断定静默或判断方格开窗。仍为纯离线操作。
 
   OPENBLAS_NUM_THREADS=1 python3 -B tools/ws63_audio/coupler_ft1.py "$t" --rx2-envelope
+
+--slot-review 复用 TX_WIRE 原始 IQ、主结果与带边 alias.json。固定全部起点和
+方向候选，用前导及同步字训练三符号模型，另列每个视图的两种判决、A3 后的分歧
+位号和 100 µs 幅度分段。末段可短于 100 µs。首位按 A3 的 bit 0 编号。
+不择优合并 CRC，不重估接收时刻。不连接设备、改板、读取会话密钥或写原结果。
+输入 SHA 与安装证据均受检。仅用于这次已结束的窗口。
+
+  e=artifacts/ws63-audio/hi3372-b2-map-candidate-20261213/edge/alias.json
+  OPENBLAS_NUM_THREADS=1 python3 -B tools/ws63_audio/coupler_ft1.py "$t" --slot-review "$e"

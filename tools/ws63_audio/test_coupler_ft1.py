@@ -95,6 +95,46 @@ class Frame(unittest.TestCase):
         with self.assertRaises(ValueError):
             f.scan_channel(iq,2452,self.sync,self.crc)
 
+    def test_prefix_fit_uses_neighbours_and_has_no_crc_input(self):
+        p = f.prefix(self.sync)
+        bits0 = np.random.default_rng(7).integers(0,2,500)
+        train = np.r_[p,2*bits0-1]
+        # A symbol's mean alone is not a reliable decision for this channel.
+        taps = np.array([[.5,.5,.5,.4,.3,.2,.1,.0],
+                         [.2,.3,.4,.4,.4,.4,.3,.2],
+                         [.0,.1,.2,.3,.4,.5,.5,.5]])
+        for end in (-1,1):
+            y = np.lib.stride_tricks.sliding_window_view(np.r_[1,train,end],3) @ taps + .04
+            self.assertTrue(np.any((y[len(p):].mean(axis=1)>0)!=bits0))
+            np.testing.assert_array_equal(f.symbol_sequence(y,p),bits0)
+        with self.assertRaises(ValueError):
+            f.symbol_sequence(y,np.ones_like(p))
+        with self.assertRaises(ValueError):
+            f.symbol_sequence(y[:len(p)+f.CONTROL-1],p)
+        y[-1,-1] = np.nan
+        with self.assertRaises(ValueError):
+            f.symbol_sequence(y,p)
+
+    def test_frozen_view_keeps_failures_and_rejects_edited_receipts(self):
+        for body, damage in ((self.data,False),(self.data,True),(b'',False)):
+            data = frame(self.sync,82,body,self.crc['installed'])
+            if damage:
+                data[-1] ^= 1
+            iq = waveform(self.sync,data,300,4096)
+            row, = f.scan_channel(iq,2444,self.sync,self.crc)
+            row['channel'] = 1
+            view = f.fixed_view(iq,row,self.sync,self.crc)
+            expected = 'bad_data' if damage else 'crc24' if body else 'empty_control'
+            self.assertEqual(view['original']['status'],expected)
+            self.assertEqual(view['alternative'],view['original'])
+            self.assertEqual(view['differences_from_a3'],[])
+            self.assertEqual(sum(b['scans'] for b in view['bins']),row['inspected_scans'])
+            self.assertEqual(sum(b['rail_words'] for b in view['bins']),row['rail_words'])
+            for change in (dict(start=63),dict(seed=71),dict(rail_words=1),
+                           dict(inspected_scans=row['inspected_scans']-8)):
+                with self.assertRaises(ValueError):
+                    f.fixed_view(iq,row|change,self.sync,self.crc)
+
     def test_outer_bins_are_explicit_and_have_no_unique_rf_inverse(self):
         data = frame(self.sync,72,self.data,self.crc['installed'])
         for carrier,bin_mhz in ((7.02,2448),(-6.98,2434),(9.02,2434)):

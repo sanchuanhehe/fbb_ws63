@@ -554,14 +554,109 @@ def rx2_activity(iq, joins, events):
                 nominal_bin_us=50, events=rows, dual_t_pulses=pulses)
 
 
-def scan(trial, workers, *, edge_review=False, envelope=False):
-    require(not (edge_review and envelope), 'choose one diagnostic')
+def symbol_sequence(freq, target):
+    """One least-squares sequence detector. Fit only the known prefix, not A3, CRC or data."""
+    n = len(target)
+    require(n == PREFIX and freq.ndim == 2 and freq.shape[1] == SPS and
+            len(freq) >= n+CONTROL and np.isfinite(freq).all(), 'incomplete discriminator samples')
+    # Ignore either end of the prefix. Predict the eight phase increments per
+    # symbol from its neighbours and a DC term, all independent of payload.
+    x = np.lib.stride_tricks.sliding_window_view(target, 3)[3:-3]
+    coeff, _, rank, _ = np.linalg.lstsq(np.column_stack((x, np.ones(len(x)))),
+                                       freq[4:n-4], rcond=None)
+    require(rank == 4, 'singular prefix fit')
+    triples = 2*((np.arange(8)[:,None] >> np.arange(2,-1,-1)) & 1)-1
+    predicted = triples @ coeff[:3] + coeff[3]
+    loss = ((freq[n-1:,None,:] - predicted[None,:,:])**2).sum(axis=2)
+    # States are previous/current symbol. Start with the last two known
+    # symbols, then minimize over both possible predecessors at each step.
+    cost = np.full(4, np.inf)
+    cost[2*int(target[-2]>0)+int(target[-1]>0)] = 0
+    path = np.empty((len(loss),4), dtype=np.uint8)
+    for i, branch in enumerate(loss):
+        score = (cost.repeat(2)+branch).reshape(2,4)
+        path[i] = score.argmin(axis=0)
+        cost = score.min(axis=0)
+    state = int(cost.argmin())
+    result = np.empty(len(path), dtype=np.uint8)
+    for i in range(len(path)-1,-1,-1):
+        result[i] = state & 1
+        state = (state >> 1) + 2*int(path[i,state])
+    return result[:-1]  # unconstrained look-ahead at the end of the observation
+
+
+def fixed_view(iq, row, sync, seeds):
+    """Recheck a frozen view at its exact ADC sample, including the failed controls' data."""
+    start, width = row['start'], row['inspected_scans']
+    require(start >= 64 and start+width+64 <= len(iq) and
+            width == SPS*(PREFIX+CONTROL+(8*row['length']+CRC_WIDTH if row['length'] else 0))
+            and row['centre_mhz'] in CENTRES+EDGE_BINS, 'wrong frozen observation extent')
+    x = iq[start-64:start+width+64]
+    raw = x[:,0]+1j*x[:,1]
+    lo = np.exp(-2j*np.pi*(row['centre_mhz']-2441)*np.arange(16)/16)
+    y = np.convolve(raw*np.resize(lo,len(raw)), KERNEL, 'same')
+    phase = np.angle(y[1:]*y[:-1].conj())*(8/np.pi)
+    freq = phase[64:64+width].reshape(-1,SPS)
+    base = (freq.mean(axis=1)>row['cfo_khz']/1000).astype(np.uint8)[PREFIX:]
+    original = decode(base,sync,seeds)
+    require(all(row[k]==v for k,v in original.items()), 'frozen decoder view differs')
+    sample = x[64:-64]
+    rails = (sample==-2048)|(sample==2047)
+    require(int(rails.sum()) == row['rail_words'], 'clipping count differs')
+    alternate = symbol_sequence(freq, prefix(sync))
+    result = decode(alternate,sync,seeds)
+    differences = np.flatnonzero(alternate != base)
+    # Non-overlapping bins, including the partial last bin. Out-of-band
+    # phase excursions have no per-bit error meaning.
+    bins = []
+    stride = RATE//10000
+    for i in range(0,width,stride):
+        j = min(i+stride,width)
+        bins.append(dict(first_scan=i, scans=j-i, rail_words=int(rails[i:j].sum()),
+                         raw_rms=float(np.sqrt(np.mean(abs(raw[i+64:j+64])**2))),
+                         filtered_rms=float(np.sqrt(np.mean(abs(y[i+64:j+64])**2))),
+                         large_steps=int((np.abs(phase[64+i:64+j])>1.5).sum())))
+    return dict(scan=start, channel=row['channel'], original=original, alternative=result,
+                differences_from_a3=differences.tolist(), same_a3=not bool(np.any(differences<CONTROL)),
+                bins=bins)
+
+
+def slot_review(base, edge, channels, table):
+    """Retrospective diagnostic. Keep the original joint schedule fixed even on disagreement."""
+    identity = base['identity']
+    extra = combine(edge['observations'])
+    frozen = alias_review(base['packets'],extra,table)
+    require(edge['version']==1 and edge['digital_bins_mhz']==list(EDGE_BINS)
+            and frozen == edge['alias_test'] and frozen['slots'], 'unbound supplemental schedule')
+    slots = {slot['scan']:slot for slot in frozen['slots']}
+    rows = base['observations']+edge['observations']
+    keys = [(r['start'],r['channel']) for r in rows]
+    require(len(keys)==len(set(keys)) and len(slots)==len(frozen['slots']) and
+            sorted(keys)==sorted((s['scan'],ch) for s in slots.values() for ch in s['views']),
+            'unmatched or repeated ADC view')
+    views = []
+    for r in sorted(rows,key=lambda v:(v['start'],v['channel'])):
+        slot = slots[r['start']]
+        view = fixed_view(channels[r['channel']],r,identity['sync'],identity['crc_inputs'])
+        views.append(dict(event=slot['event'],role=slot['role'],supplemental=slot['supplemental'],
+                          t_descriptor=slot['rx_class'],**view))
+    return dict(version=1, primary_count=base['crc24_payloads'], iq_sha256=base['instrument']['sha256'],
+                identity=identity, slots=frozen['slots'], pairs=frozen['pairs'], views=views,
+                clock_bound_us=None, g_rx_enabled=None, pd_joins=0, rf_to_pcm_joins=0,
+                performance_eligible=False,
+                scope='TX_WIRE only. Fixed ADC starts and conditional roles from the original '
+                      'schedule. No alternative CRC included in primary evidence. Threshold of '
+                      '1.5 MHz is descriptive only. No MIC, receive aperture or delivery verdict.')
+
+
+def scan(trial, workers, *, edge_review=False, envelope=False, slots=None):
+    require(sum((edge_review, envelope, slots is not None)) <= 1, 'choose one diagnostic')
     record, identity, channels, m, startup = evidence(trial)
     table = predict(m)
     require(startup['complete'] and startup['scope']['parent'] == identity['t']['parent']
             and startup['handle'] == identity['t']['handle'] and startup['epoch'] == identity['t']['child'],
             'foreign startup transaction')
-    if edge_review or envelope:
+    if edge_review or envelope or slots is not None:
         frozen = trial/'ft1-review.json'
         digest = sha(frozen)
         entries = [s.split()[0] for s in (trial/'SHA256SUMS').read_text().splitlines()
@@ -572,6 +667,16 @@ def scan(trial, workers, *, edge_review=False, envelope=False):
                 base['instrument']==record and base['identity']==identity and
                 combine(base['observations'])==base['packets'] and
                 schedule(base['packets'],table,startup)==base['schedule'], 'unbound primary evidence')
+        if slots is not None:
+            supplemental = sha(slots)
+            require(digest=='d20826d6aaac169510c34d5e6a6b7fa492982d5c5652f12c67d930ff77a94412' and
+                    supplemental=='3fc349591de73d3fb702881e4224e179df22e1654852d5ef7e821436eabf89b7',
+                    'requires sealed TX_WIRE and the original digital edge report')
+            edge = json.loads(slots.read_bytes())
+            require(edge['primary_sha256']==digest and edge['iq_sha256']==record['sha256'],
+                    'different ADC capture')
+            return dict(primary_sha256=digest, supplemental_sha256=supplemental,
+                        **slot_review(base, edge, channels, table))
         if envelope:
             timing = base['schedule']
             return dict(version=1, scope='RX2 wideband AC RMS in ADC counts. Conditional on the original '
@@ -612,9 +717,11 @@ def main():
                       help='separate ±7 MHz digital-bin diagnostics for an already sealed primary scan')
     mode.add_argument('--rx2-envelope', action='store_true',
                       help='measure RX2 ADC activity separately from the sealed packet verdicts')
+    mode.add_argument('--slot-review', type=Path, metavar='EDGE_JSON',
+                      help='compare the frozen TX_WIRE ADC views without changing acquisition or verdicts')
     args = parser.parse_args()
     report = scan(args.trial.resolve(strict=True), args.workers, edge_review=args.edge_review,
-                  envelope=args.rx2_envelope)
+                  envelope=args.rx2_envelope, slots=args.slot_review)
     print(json.dumps(report, indent=2, allow_nan=False))
 
 

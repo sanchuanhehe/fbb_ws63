@@ -954,6 +954,86 @@ python3 -B tools/ws63_audio/coupler_ft1.py "$t" --rx2-envelope | cmp - "$e/resul
 python3 -B "$e/check.py" | cmp - "$e/independent.json"
 m=artifacts/ws63-audio/coupler-iob-rf-20261121-r1/offline-sync/model
 sha256sum --quiet -c "$e/extra-model.sha256"
-PYTHONPATH="$m:tools/ws63_audio:tools/ws63_audio/hi3372_peer" python3 -B -m unittest \
+PYTHONPATH="${m}:tools/ws63_audio:tools/ws63_audio/hi3372_peer" python3 -B -m unittest \
   test_coupler_ft1 test_coupler_phy_review test_coupler_rf test_passive_rx2 test_passive_transition
+```
+
+### 2026-12-13 同次采样的两个方向及接收时刻边界
+
+**范围**。仅复用已结束的 TX_WIRE。原定一次双路采集已用完。RX_LEAD
+与 B2_MAP 没有同时采样，不能借用此处的条件事件。也没有用结果反推时隙
+或改变固件。主结果 9 个去重非空 CRC24 包、带边补充 8 个保持原判。
+
+**现场记录与条件关联**。同一 ADC 上，按已绑定的首图模型、加扰初值、
+事件及方向槽，两个方向均有控制头的只有以下两组。保留带边频率混叠及
+绝对时基未知的限制。表内间隔从 G 的前导起点到 T 的前导起点。
+
+| 条件事件 | 两个控制头 | 两方向相差的扫描数 | 间隔 | 相对 13 tick | G 实际 RX 使能 |
+|---|---|---:|---:|---:|---|
+| 9 | 带边，两头均空，数字中心 2434 MHz | 25904 | 1619 µs | −6 µs | 未观测 |
+| 59 | 主频点 2444 MHz，均声明 324 B | 25893 | 1618.3125 µs | −6.6875 µs | 未观测 |
+
+两组仅相差 11 个扫描即 0.6875 µs。事件 59 的 T 在扫描 17625291 同时见于
+RX1、RX2，相同 324 B 摘要，两个方向的控制头均使用加扰初值 88。
+T 包两路均通过 CRC24，RX2 包络支持约 1354 µs 的有载活动。按 ADC 标尺
+结束于 G 起点后 2972.3125 µs，距名义 26 tick 末端余 277.6875 µs。
+据此支持 **309 在该条件事件有带载发射**。未见整槽错位。若接收机需要完整
+前导，则实际使能必须覆盖起点，不能仅凭包尾在预约内判通过。0.0625 µs 是
+采样间隔，未校准群延迟、采样空洞或时钟偏差。两板无可用绝对误差界。
+
+G 实板两次 AP0 夹读在 20→21 和 24→25。成员 +136 均为 50772，
+相对 B2 instant 49960 为 10 周期加 12 tick。按 bmic 79ff4ed4…
+0x3d14e、0x3d158、0x3d1e8 的 0x4000−1217+1216=0x3fff，
+0x3d1ec～0x3d202 从合格 RX 描述符 +18/+20 合成 30 位记录。
+它没有保留事件 59 使能边沿，不能将 12 与 13 相差 1 tick 解释成错窗。
+两次非空合格数均为 0，只能说明这两个样本。本轮四个 TXPD 记录在
+14～17，无法唯一指定事件 59 的描述符。TXPD 唯一关联、正式 PCM 关联均为 0。
+
+**离线判决敏感性**。原始记录有 15 个主扫描视图、11 个带边视图。
+按 T/XS 10002 V2.2.0 §6.2.1.1 的 GFSK、2 MHz 和 0.5 µs 符号，
+复用原 49 抽头滤波器和每符号 8 次采样。事后补充分析事先写入 intent.txt。
+在固定起点用首 52 个已知符号中的第 4～47 个（零起算）拟合前一、当前、
+后一符号及常量对相位增量的贡献。最小平方误差路径只依赖观测与已知前缀，
+不给 CRC、应用内容或角色投票。随后单独核对 A3、连续加扰和 CRC24。
+逆序动态规划对四列联合 IQ 复算，用独立长除法核实 26 个视图，全部一致。
+两个方法仍共享原采样及已有同步点。
+
+| G 条件事件 | 两个判决从 A3 开始计的分歧位数 | 首处分歧距包首 | 主结果／补充 CRC24 | 309 原生掩码及长度 |
+|---|---:|---:|---|---|
+| 20 | 4 | 1278.5 µs | 未过／过 | 0x8010，324 |
+| 45 | 25 | 721.5 µs | 未过／未过 | 0x8010，324 |
+| 59 | 77 | 726 µs | 未过／未过 | 0x8008，324 |
+| 60 | 13 | 1114 µs | 未过／未过 | 0x8001，0 |
+| 100 | 90 | 255.5 µs | 未过／未过 | 0x8001，0 |
+
+其余 21 个视图无分歧，含原有效的 18 个非空视图和 3 个空控制头。
+原两路同扫描只算一包。事件 20 的分歧为 2505、2506、2520、2639，
+补充法仅按实装 CRC 初值通过，未计入主结果。全部 26 个视图的 A3 位判决
+相同。这里的分歧位不代表实际空口错位数。
+
+事件 59 的 G 视图从 [600,700) 到 [800,900) µs，滤波后幅度均方根从
+2331.37 降至 735.48 ADC 计数，每 1600 个相位步进中绝对等效频偏超过
+1.5 MHz 的从 0 增至 175。该门槛仅作描述。分歧早于 T 起点。G 视图原始
+触轨 14795 个分量，T 在 RX1 触轨 19771 个仍通过，T 在 RX2 无触轨。
+不足以断定 G 截短、同频干扰、T 实际接收时的 CRC 或 MIC 失败，亦不能
+把 0x8008、0x8010 直接命名为对应硬件原因。
+
+**复现**。工具基于 3442e0983，证据目录清单 15 项，SHA-256 为
+ede10e2237260cd0efc21a1c00c356c4c8e078363eb7843e0efe4c696c91af2a。
+17 项 FT1 测试、70 项采样和无线配套测试（含这 17 项）通过。主扫描、
+带边、RX2 包络和本轮离线结果均可逐字节复现。保留首次 zsh 模块路径
+展开错误的 replay.log，路径加花括号后见 replay-braced.log。
+
+```sh
+set -euo pipefail
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer OPENBLAS_NUM_THREADS=1
+a=artifacts/ws63-audio
+t=$a/hi3372-tx-wire-gated-window-20261213
+e=$a/hi3372-b2-map-candidate-20261213/edge/alias.json
+r=$a/hi3372-ft1-edges-20261213
+ref=/home/sanchuanhehe/Documents/opensparklink/sparklink-hw
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/binding.sha256" "$r/tools.sha256"
+python3 -B tools/ws63_audio/coupler_ft1.py "$t" --slot-review "$e" | cmp - "$r/slots.json"
+python3 -B "$r/check-slots.py" "$ref" "$t" "$e" "$r/slots.json" | cmp - "$r/independent.json"
 ```
