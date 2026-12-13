@@ -394,8 +394,12 @@ def _verify_ap1_log(directory, marker=None, log_digest=None):
             raise ValueError("unbound AP1 marker")
         expected.insert(1, marker)
     root = ROOT / "artifacts/ws63-audio"
-    size = 0x194000 if directory.parent in (root / MAP_INGRESS_TRIAL, root / MEMBER_RX_TRIAL) else 0x193000
-    if directory.parent.parent == root and directory.parent.name in TX_PD_WINDOWS:
+    # A new read-only diagnostic keeps the installed build's entire range.
+    # Its own plan marker and output path must still be unique to this read.
+    reuse = _reuse(directory.parent)
+    origin = reuse[0] if reuse else directory.parent.name
+    size = 0x193000
+    if directory.parent.parent == root and origin in (MAP_INGRESS_TRIAL, *TX_PD_BUILDS):
         size = TX_PD_END - 0x230000
     dump = f"ws63_ap1_dump {{{directory/'application.bin'}}} 0x230000 {size:#x}"
     if (events != expected or f"adapter serial {SERIAL}" not in command or "set WS63_FLASH 0" not in command
