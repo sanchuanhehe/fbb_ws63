@@ -44,6 +44,34 @@ def control():
 
 
 class LiveMap(unittest.TestCase):
+    def test_member_rx_scope_and_partial_updates(self):
+        prefix = trace(via='AP0', pc='none').splitlines()
+        suffix = (b' ref=34120000 counts=00000200030004000500 length=0000 route=00 h=00'
+                  b' ref_end=34120000 event_end=3a000000')
+        def capture(a, b):
+            return b'\n'.join(prefix[:2]+[prefix[2]+s for s in (a, b)]+prefix[-1:])
+        def fields(a=suffix, b=suffix):
+            return lm.ap0_fields(capture(a, b), member_rx=True)
+        head = fields()['member_rx']
+        self.assertEqual(head['outcome'], 'clean_without_nonzero_rom_length')
+        self.assertEqual(head['reads'][0]['bit5'], 3)
+        loaded = suffix.replace(b'counts=0000', b'counts=0100').replace(b'length=0000', b'length=4001')
+        result = fields(loaded, loaded)['member_rx']
+        self.assertEqual(result['outcome'], 'nonzero_rom_length_observed')
+        self.assertEqual(result['reads'][0]['last_length'], 320)
+        error = suffix.replace(b'0500 length', b'0000 length')
+        self.assertEqual(fields(error, error)['member_rx']['outcome'], 'only_error_counts_observed')
+        for changed in (loaded, suffix.replace(b'route=00', b'route=03'),
+                        suffix.replace(b'ref_end=34', b'ref_end=54'),
+                        suffix.replace(b'event_end=3a', b'event_end=38'),
+                        suffix.replace(b'03000400', b'06000400'),
+                        suffix.replace(b'length=0000', b'length=4001')):
+            self.assertEqual(fields(b=changed)['member_rx']['outcome'], 'inconclusive')
+        with self.assertRaises(ValueError):
+            fields(b=b'')
+        with self.assertRaises(ValueError):
+            lm.ap0_fields(capture(suffix, suffix))
+
     def test_ingress_running_maps_preserve_separate_counters(self):
         first = trace(via='AP0', pc='none')
         def pair(**updates):

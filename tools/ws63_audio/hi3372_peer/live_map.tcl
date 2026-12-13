@@ -35,11 +35,26 @@ proc live_owner {via} {
     return [list $member $group $ids $gid]
 }
 
-proc live_sample {via pc} {
-    foreach {member group ids gid} [live_owner $via] {break}
+proc live_sample {via pc {member_rx 0}} {
+    if {$member_rx && $via ne "AP0"} {error "member RX requires AP0"}
+    set owner [live_owner $via]
+    foreach {member group ids gid} $owner {break}
     # env+92 and the two separate 39-bit bases are observations, not an
     # assertion of event equality. The core can stop between halfword stores.
     set event [offset_le_word [live_field $via [expr {$member+92}] 4]]
+    set extra ""
+    if {$member_rx} {
+        # 0x3bec8 clears the statistics, including last length. Keep both
+        # reference and event reads. The member continues to run throughout.
+        set ref [live_field AP0 [expr {$member+148}] 4]
+        set counters [live_field AP0 [expr {$member+152}] 10]
+        set length [live_field AP0 [expr {$member+428}] 2]
+        set route [live_field AP0 [expr {$member+422}] 1]
+        set h [live_field AP0 0x10c01 1]
+        set after [live_field AP0 [expr {$member+148}] 4]
+        set last [live_field AP0 [expr {$member+92}] 4]
+        set extra " ref=$ref counts=$counters length=$length route=$route h=$h ref_end=$after event_end=$last"
+    }
     foreach {key sed} {parent 0x5981385c child 0x59813940} {
         set words [live_field $via [expr {$sed+28}] 6]
         append words [live_field $via [expr {$sed+118}] 4]
@@ -50,8 +65,9 @@ proc live_sample {via pc} {
     set bases [live_field $via 0x59813980 12]
     set tx [expr {[offset_le_word [string range $bases 0 11]] & 0x7fffffffff}]
     set rx [expr {[offset_le_word [string range $bases 12 23]] & 0x7fffffffff}]
-    return [format "LIVE_MAP_SAMPLE via=%s pc=%s env=0x%x group=0x%x ids=%s group_ids=%s parent=%s child=%s event=%s tx=%s rx=%s" \
-        $via $pc $member $group $ids $gid $parent $child $event $tx $rx]
+    if {$member_rx && $owner ne [live_owner AP0]} {error "member changed during RX read"}
+    return [format "LIVE_MAP_SAMPLE via=%s pc=%s env=0x%x group=0x%x ids=%s group_ids=%s parent=%s child=%s event=%s tx=%s rx=%s%s" \
+        $via $pc $member $group $ids $gid $parent $child $event $tx $rx $extra]
 }
 
 proc live_borrow {} {
@@ -75,7 +91,8 @@ proc live_borrow {} {
     return $sample
 }
 
-proc live_map_probe {retired {ap0_only 0}} {
+proc live_map_probe {retired {ap0_only 0} {member_rx 0}} {
+    if {$member_rx && !$ap0_only} {error "member RX cannot halt"}
     set sample ""
     set mapped 0
     hi3372_with_dap_clock {
@@ -95,9 +112,9 @@ proc live_map_probe {retired {ap0_only 0}} {
         echo "LIVE_MAP_ROUTE code0=$w0 code1=$w1"
         if {$w0 == 0x0c451503 && $w1 == 0xd80395be} {
             set mapped 1
-            set first [live_sample AP0 none]
+            set first [live_sample AP0 none $member_rx]
             if {$ap0_only && [file exists $retired]} {error "parent retired during snapshot"}
-            set second [live_sample AP0 none]
+            set second [live_sample AP0 none $member_rx]
             if {$ap0_only} {
                 # Keep both reads, including moving counters. The decoder checks
                 # owners and maps separately from whole-event stability.
@@ -117,7 +134,7 @@ proc live_map_probe {retired {ap0_only 0}} {
     return $sample
 }
 
-proc live_map_window {out ap0_only} {
+proc live_map_window {out ap0_only member_rx} {
     set marker [file join $out live-map-go]
     set retired [file join [file dirname $out] observe label-status-parent-retired.json]
     set until [expr {[clock milliseconds]+14500}]
@@ -130,7 +147,7 @@ proc live_map_window {out ap0_only} {
     set start [clock milliseconds]
     set failed [catch {
         adapter speed 4000
-        live_map_probe $retired $ap0_only
+        live_map_probe $retired $ap0_only $member_rx
     } sample]
     adapter speed 100
     set m [hi3372_mcpu_status]

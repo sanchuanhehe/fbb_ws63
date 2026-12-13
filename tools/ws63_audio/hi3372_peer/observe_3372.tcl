@@ -69,7 +69,8 @@ set live_map [info exists ::env(PEER_LIVE_MAP)]
 if {$live_map} {
     set out $::env(READOUT)
     set window [file tail [file dirname $out]]
-    set live_map_only [expr {$::env(PEER_LIVE_MAP) eq "2" && $window eq "hi3372-map-ingress-window-20261213"}]
+    set member_rx [expr {$::env(PEER_LIVE_MAP) eq "3" && $window eq "hi3372-member-rx-window-20261213"}]
+    set live_map_only [expr {$member_rx || ($::env(PEER_LIVE_MAP) eq "2" && $window eq "hi3372-map-ingress-window-20261213")}]
     if {(!$live_map_only && ($::env(PEER_LIVE_MAP) ne "1" || $window ne "hi3372-live-map-window-20261213")) ||
         $::env(PEER_STAGE) ne "boot" ||
         $::env(PEER_LAYOUT) ne "stock-native-media-handoff" ||
@@ -144,7 +145,7 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
         sleep 150
     }
     if {$confirmed != 2} {error "unconfirmed post-reset core state"}
-    if {$live_map} {live_map_window $out $live_map_only}
+    if {$live_map} {live_map_window $out $live_map_only $member_rx}
     if {[info exists ::env(PEER_BCPU_STATUS_WINDOW)] && $::env(PEER_BCPU_STATUS_WINDOW) eq "1"} {
         # MCPU is running. The DAP helper restores its clock and the AP2 cursor.
         set probed 0

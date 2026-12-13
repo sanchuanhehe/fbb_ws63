@@ -18,7 +18,8 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          RX_BASE_TRIAL, RX_BASE_READBACK, check_rx_base_plan,
                          LIVE_MAP_TRIAL, check_live_map_plan, label_status_boundaries,
                          MAP_INGRESS_TRIAL, MAP_INGRESS_READBACK, MAP_INGRESS_PREIMAGE,
-                         MAP_INGRESS_ELF, MAP_INGRESS_REVISION, check_map_ingress_plan)
+                         MAP_INGRESS_ELF, MAP_INGRESS_REVISION, check_map_ingress_plan,
+                         MEMBER_RX_TRIAL, check_member_rx_plan)
 from media_txpd import SED_TRACE
 from audit_radio_reference import HI3372_CONTROLLER_PIN
 from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_PAIR, FANGGE_VENDOR_B0_REVERSE_PAIR,
@@ -138,9 +139,14 @@ HOST_MEDIA_LAYOUTS = (HOST_MEDIA_LAYOUT, HOST_ICB_LAYOUT, HOST_DOWN_LAYOUT, *HOS
 HOST_PATH_LAYOUTS = (HOST_PATH_LAYOUT, HOST_GUARD_LAYOUT, *HOST_MEDIA_LAYOUTS)
 HOST_PATH_IMAGES = (HOST_PATH_SIGNED, HOST_GUARD_SIGNED, *HOST_MEDIA_IMAGES)
 INSTALL_PAIRS = (FANGGE_VENDOR_INSTALL_PAIR, FANGGE_VENDOR_GUARD_PAIR, *FANGGE_VENDOR_MEDIA_PAIRS)
-LIVE_MAP_PAIRS = {LIVE_MAP_TRIAL: FANGGE_VENDOR_MEDIA_RX_BASE_PAIR,
-                  MAP_INGRESS_TRIAL: FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR}
-CENTRE_MAP_PAIRS = (FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, *LIVE_MAP_PAIRS.values())
+# Window identity, not just the image pair, selects the allowed observation.
+LIVE_MAP_WINDOWS = {
+    LIVE_MAP_TRIAL: (FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, check_live_map_plan, '1'),
+    MAP_INGRESS_TRIAL: (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, check_map_ingress_plan, '2'),
+    MEMBER_RX_TRIAL: (FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR, check_member_rx_plan, '3'),
+}
+LIVE_MAP_PAIRS = {window: rule[0] for window, rule in LIVE_MAP_WINDOWS.items()}
+CENTRE_MAP_PAIRS = (FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR, *dict.fromkeys(LIVE_MAP_PAIRS.values()))
 STAMP_PAIRS = (FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR, *CENTRE_MAP_PAIRS)
 B2_QUEUE_PAIRS = (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QUERY_START_PAIR,
                   *STAMP_PAIRS)
@@ -361,6 +367,7 @@ def check_sed_preflight(trial, proof):
 
 RX_BASE_RETIRED = 'aa40b346036d8e2ca68b6d16652942abcbf0076d6504066247da7b8a858a860e'
 LIVE_MAP_RETIRED = '1e933e913ff04c1c1ff5c1a38226e0eebba512b1dbcd5649e9dc9d7364bf52f0'
+MAP_INGRESS_RETIRED = 'c847fb5449faa1a44e2bbba92cc3584e8d308ff81ebea785b914dc6dee7002fe'
 
 
 def check_rx_base_retirement(folder):
@@ -391,7 +398,11 @@ def check_rx_base_retirement(folder):
 def check_disconnected_handoff(root, proof):
     """Pin the last fault state and code witnesses before the next normal boot."""
     fresh = root/'preflight3372'
-    if root.name == MAP_INGRESS_TRIAL:
+    if root.name == MEMBER_RX_TRIAL:
+        prior = ARTIFACTS / MAP_INGRESS_TRIAL
+        digest = MAP_INGRESS_RETIRED
+        folders = (fresh,)
+    elif root.name == MAP_INGRESS_TRIAL:
         prior = ARTIFACTS / LIVE_MAP_TRIAL
         digest = LIVE_MAP_RETIRED
         folders = (fresh,)
@@ -457,7 +468,8 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
                 or identity.get('verified_scope') != plan['ws63_flash_range']
                 or verified_announcer(root) != identity):
             raise ValueError('expected new centre-map follower and unchanged HANDOFF')
-        if root.name == LIVE_MAP_TRIAL and ((root/'preimage309').exists() or (root/'flash309').exists()):
+        if (root.name in (LIVE_MAP_TRIAL, MEMBER_RX_TRIAL)
+                and ((root/'preimage309').exists() or (root/'flash309').exists())):
             raise ValueError('live map requires both original installations')
         check_disconnected_handoff(root, proof)
     elif pair == FANGGE_VENDOR_MEDIA_RX_STAMP_PAIR:
@@ -511,7 +523,8 @@ def check_refresh_receipt(trial, receipt):
             raise ValueError('live map requires the frozen follower for this window')
         check_live_map_receipt(trial, receipt)
     elif any(k in receipt for k in ('live_map_version', 'live_map_delay_ms', 'live_map_trigger',
-                                    'live_map_window_unix_ns', 'live_map_ap0_only', 'vendor_map_ingress_version')):
+                                    'live_map_window_unix_ns', 'live_map_ap0_only', 'vendor_map_ingress_version',
+                                    'member_rx_version')):
         raise ValueError('crossed live map observation')
     if pair in (FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR):
         plan = json.loads((trial/'plan.json').read_text())
@@ -576,13 +589,11 @@ def check_install_pair(signed, pair, plan):
     if live_map:
         if signed != HOST_HANDOFF_SIGNED or pair != LIVE_MAP_PAIRS[window]:
             raise ValueError('live map requires HANDOFF and the frozen follower for this window')
-        if window == MAP_INGRESS_TRIAL:
-            check_map_ingress_plan(plan)
-        else:
-            check_live_map_plan(plan)
+        _, verify_plan, _ = LIVE_MAP_WINDOWS[window]
+        verify_plan(plan)
     elif pair == FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR or any(
             k in plan for k in ('live_map_version', 'live_map_delay_ms', 'vendor_map_ingress_version',
-                                'live_map_ap0_only')):
+                                'live_map_ap0_only', 'member_rx_version')):
         raise ValueError('live map requires the isolated HANDOFF window')
     if pair not in LIVE_MAP_PAIRS.values() and (
             'vendor_rx_base_version' in plan or plan.get('ws63_trial') == RX_BASE_TRIAL):
@@ -681,6 +692,9 @@ def check_install_pair(signed, pair, plan):
                             ws63_source_revision=MAP_INGRESS_REVISION, rx_event_track_version=1,
                             ws63_flash_range=[0x230000,0x3c4000], restore_309=MAP_INGRESS_PREIMAGE,
                             readback_309_expected=MAP_INGRESS_READBACK, b2_ingress_version=1)
+            if window == MEMBER_RX_TRIAL:
+                required.update(ws63_reused=True, restore_309=MAP_INGRESS_READBACK,
+                                original_309_deployment=MAP_INGRESS_TRIAL, member_rx_version=1)
         elif pair == FANGGE_VENDOR_MEDIA_RX_BASE_PAIR:
             required.update(hi3372_trial=HANDOFF_TRIAL, ws63_elf=RX_BASE_ELF,
                             ws63_source_revision=RX_BASE_REVISION, rx_event_track_version=1,
@@ -1115,7 +1129,11 @@ def check_live_map_receipt(trial, receipt):
                     performance_eligible=False, media_txpd_trace=False, boot_exit=0, snapshot_exit=0,
                     readback309_sha256=sed_readback_id(trial),
                     vendor_install_boot_sha256=hashlib.sha256((out/'normal-restart.log').read_bytes()).hexdigest())
-    if trial.name == MAP_INGRESS_TRIAL:
+    if trial.name == MEMBER_RX_TRIAL:
+        expected.update(member_rx_version=1)
+    elif 'member_rx_version' in receipt:
+        raise ValueError('crossed member RX observation')
+    if trial.name in (MAP_INGRESS_TRIAL, MEMBER_RX_TRIAL):
         expected.update(vendor_map_ingress_version=1, live_map_ap0_only=True)
     elif 'vendor_map_ingress_version' in receipt or 'live_map_ap0_only' in receipt:
         raise ValueError('crossed map ingress observation')
@@ -1152,7 +1170,7 @@ def run_debug(out, stage, layout='connect', *, bcpu_status_window=False, live_ma
         if (window not in LIVE_MAP_PAIRS or out.resolve() != ARTIFACTS / window / 'observed-3372' or stage != 'boot'
                 or layout != HOST_HANDOFF_LAYOUT or bcpu_status_window or (out/'live-map-go').exists()):
             raise ValueError('live map signal is exclusive to the isolated HANDOFF boot')
-        env['PEER_LIVE_MAP'] = '2' if window == MAP_INGRESS_TRIAL else '1'
+        env['PEER_LIVE_MAP'] = LIVE_MAP_WINDOWS[window][2]
     log = out / {'boot': 'normal-restart.log', 'offset-boot-trace': 'offset-boot-trace.log',
                  'schedule-boot-trace': 'schedule-boot-trace.log',
                  'schedule-parent-boot-trace': 'schedule-parent-boot-trace.log',
@@ -1797,6 +1815,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                  hi3372_signed_sha256=signed,
                  hi3372_install_proof=str(proof),
                  pcm_seconds=None if signed in HOST_MEDIA_IMAGES else 0)
+    if trial.name == MEMBER_RX_TRIAL:
+        state.update(member_rx_version=1)
     if pair == FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR:
         state.update(vendor_map_ingress_version=1, live_map_ap0_only=True)
     if pair in LIVE_MAP_PAIRS.values():

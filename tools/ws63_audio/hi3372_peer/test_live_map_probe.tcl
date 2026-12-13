@@ -65,6 +65,14 @@ verify {[string match "*via=AP0 pc=none *parent=04030201060508070a09 child=44332
 check_restored 0
 set duplicate [live_map_probe $retired 1]
 verify {[llength $duplicate] == 2 && [lindex $duplicate 0] eq $a && [lindex $duplicate 1] eq $a}
+foreach {addr word} {
+    0x1a914 0x1234 0x1a918 0x00020001 0x1a91c 0x00040003 0x1a920 0xffff0005
+    0x1aa24 0xf102ffff 0x1aa2c 0xdead0140 0x10c00 0xffff05ff
+} {set mem([expr {$addr+0}]) $word}
+set rx [live_map_probe $retired 1 1]
+set suffix " ref=34120000 counts=01000200030004000500 length=4001 route=02 h=05 ref_end=34120000 event_end=40000000"
+verify {[llength $rx] == 2 && [lindex $rx 1] eq "$a$suffix"}
+verify {[catch {live_map_probe $retired 0 1}]}
 verify {[catch {live_map_probe [info script] 1}]}
 check_restored 0
 set code 0

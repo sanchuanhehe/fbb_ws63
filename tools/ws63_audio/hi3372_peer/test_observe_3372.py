@@ -69,8 +69,15 @@ class LiveMapTrigger(unittest.TestCase):
         current = self.trial.rename(o.ARTIFACTS / o.MAP_INGRESS_TRIAL)
         ingress = dict(receipt, live_map_ap0_only=True, vendor_map_ingress_version=1)
         o.check_live_map_receipt(current, ingress)
-        for bad in (receipt, dict(ingress, live_map_ap0_only=1), dict(ingress, live_map_ap0_only=False),
+        member = dict(ingress, member_rx_version=1)
+        for bad in (receipt, member, dict(ingress, live_map_ap0_only=1), dict(ingress, live_map_ap0_only=False),
                     dict(ingress, vendor_map_ingress_version=True)):
+            with self.assertRaises(ValueError):
+                o.check_live_map_receipt(current, bad)
+        current = current.rename(o.ARTIFACTS / o.MEMBER_RX_TRIAL)
+        o.check_live_map_receipt(current, member)
+        for bad in (ingress, dict(member, member_rx_version=True), dict(member, live_map_ap0_only=False),
+                    dict(member, vendor_map_ingress_version=None), dict(member, live_map_delay_ms=851)):
             with self.assertRaises(ValueError):
                 o.check_live_map_receipt(current, bad)
         current.rename(self.trial)
@@ -107,19 +114,31 @@ class LiveMapTrigger(unittest.TestCase):
             new.mkdir(parents=True)
             o.run_debug(new,'boot',o.HOST_HANDOFF_LAYOUT,live_map_boot=True)
             self.assertEqual(spawn.call_args.kwargs['env']['PEER_LIVE_MAP'],'2')
+            member = o.ARTIFACTS / o.MEMBER_RX_TRIAL / 'observed-3372'
+            member.mkdir(parents=True)
+            o.run_debug(member,'boot',o.HOST_HANDOFF_LAYOUT,live_map_boot=True)
+            self.assertEqual(spawn.call_args.kwargs['env']['PEER_LIVE_MAP'],'3')
             with self.assertRaises(ValueError):
                 o.run_debug(new,'boot',o.HOST_HANDOFF_LAYOUT,live_map_boot=True,bcpu_status_window=True)
             (new/'live-map-go').touch()
+            (member/'live-map-go').touch()
             for out, stage, layout in ((self.out,'retired',o.HOST_HANDOFF_LAYOUT),
                                        (self.out,'boot',o.HOST_START_LAYOUT),
                                        (new,'boot',o.HOST_HANDOFF_LAYOUT),
+                                       (member,'boot',o.HOST_HANDOFF_LAYOUT),
                                        (o.ARTIFACTS/o.RX_BASE_TRIAL/'observed-3372','boot',o.HOST_HANDOFF_LAYOUT)):
                 with self.assertRaises(ValueError):
                     o.run_debug(out,stage,layout,live_map_boot=True)
-            self.assertEqual(spawn.call_count,4)
+            self.assertEqual(spawn.call_count,5)
 
     def test_ingress_pins_prior_fault_records_and_both_images(self):
-        root = o.ARTIFACTS / o.MAP_INGRESS_TRIAL
+        self.check_fault_pin(o.MAP_INGRESS_TRIAL, o.LIVE_MAP_TRIAL, 'LIVE_MAP_RETIRED')
+
+    def test_member_rx_pins_ingress_fault_records_and_both_images(self):
+        self.check_fault_pin(o.MEMBER_RX_TRIAL, o.MAP_INGRESS_TRIAL, 'MAP_INGRESS_RETIRED')
+
+    def check_fault_pin(self, window, previous, pin):
+        root = o.ARTIFACTS / window
         fresh = root/'preflight3372'
         fresh.mkdir(parents=True)
         (fresh/'records.log').write_text('PEER_STAGE_OK=retired\n')
@@ -129,12 +148,13 @@ class LiveMapTrigger(unittest.TestCase):
         controller = proof/'test-controller.bin'
         controller.write_bytes(b'controller')
         records = {str(n): str(n) for n in range(36)}
-        prior = self.out/'result.json'
+        prior = o.ARTIFACTS/previous/'observed-3372/result.json'
+        prior.parent.mkdir(parents=True, exist_ok=True)
         prior.write_text(json.dumps(records))
         images = {'bt':b'bt', 'acpu':b'acpu'}
         for core, expected in images.items():
             (fresh/f'{core}-live-code-info.bin').write_bytes(expected)
-        with (patch.object(o, 'LIVE_MAP_RETIRED', hashlib.sha256(prior.read_bytes()).hexdigest()),
+        with (patch.object(o, pin, hashlib.sha256(prior.read_bytes()).hexdigest()),
               patch.object(o, 'BMIC_CONTROLLER', controller),
               patch.object(o, 'local_feature_image_witnesses', return_value=images),
               patch.object(o, 'read_objects', return_value=records) as snapshot,
@@ -382,6 +402,7 @@ class NativeConnectionWindow(unittest.TestCase):
         receipt = dict(record, ws63_deployment=str(root), paired_ws63=image, live_map_ap0_only=True,
                        vendor_map_ingress_version=1,
                        plan_sha256=hashlib.sha256((root/'plan.json').read_bytes()).hexdigest())
+        self.check_member_rx_pair(plan, receipt)
         with (patch.object(o, 'verified_announcer', return_value=image) as verify,
               patch.object(o, 'check_live_map_receipt') as trigger,
               patch.object(o, 'check_disconnected_handoff') as idle):
@@ -394,6 +415,43 @@ class NativeConnectionWindow(unittest.TestCase):
                         dict(paired_ws63=dict(image, verified_scope=prior['ws63_flash_range']))):
                 with self.subTest(crossed=bad), self.assertRaises(ValueError):
                     o.check_refresh_receipt(root, receipt | bad)
+
+    def check_member_rx_pair(self, prior, record):
+        root = o.ARTIFACTS / o.MEMBER_RX_TRIAL
+        root.mkdir()
+        pair = o.FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR
+        plan = dict(prior, ws63_trial=root.name, ws63_deployment=root.name, ws63_reused=True,
+                    prior_window=o.MAP_INGRESS_TRIAL, original_309_deployment=o.MAP_INGRESS_TRIAL,
+                    restore_309=o.MAP_INGRESS_READBACK, member_rx_version=1)
+        o.check_install_pair(o.HOST_HANDOFF_SIGNED, pair, plan)
+        with self.assertRaises(ValueError):
+            o.check_install_pair(o.HOST_HANDOFF_SIGNED, pair, prior | dict(member_rx_version=1))
+        for key in ('ws63_trial', 'ws63_deployment', 'ws63_reused', 'prior_window', 'original_309_deployment',
+                    'restore_309', 'member_rx_version'):
+            with self.subTest(swapped=key), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_HANDOFF_SIGNED, pair, plan | {key:prior.get(key)})
+        for bad in (dict(member_rx_version=True), dict(prior_fangge_phase=7), dict(live_map_ap0_only=False),
+                    dict(media_txpd_trace=True), dict(live_map_delay_ms=851), dict(retry=1)):
+            with self.subTest(change=bad), self.assertRaises(ValueError):
+                o.check_install_pair(o.HOST_HANDOFF_SIGNED,pair,plan | bad)
+        (root/'plan.json').write_text(json.dumps(plan))
+        receipt = dict(record, ws63_deployment=str(root), member_rx_version=1,
+                       plan_sha256=hashlib.sha256((root/'plan.json').read_bytes()).hexdigest())
+        with (patch.object(o, 'verified_announcer', return_value=record['paired_ws63']) as verify,
+              patch.object(o, 'check_live_map_receipt') as trigger,
+              patch.object(o, 'check_disconnected_handoff') as idle):
+            o.check_refresh_receipt(root, receipt)
+            verify.assert_called_once_with(root)
+            trigger.assert_called_once_with(root, receipt)
+            idle.assert_called_once_with(root, o.ARTIFACTS/o.HANDOFF_TRIAL/'flash3372')
+            for key in ('ws63_deployment', 'plan_sha256'):
+                with self.subTest(crossed=key), self.assertRaises(ValueError):
+                    o.check_refresh_receipt(root, receipt | {key:record[key]})
+            for name in ('preimage309', 'flash309'):
+                (root/name).mkdir()
+                with self.assertRaisesRegex(ValueError, 'original installations'):
+                    o.check_refresh_receipt(root, receipt)
+                (root/name).rmdir()
 
     def test_sed_stage_rejects_crossed_window_before_init(self):
         script = """proc echo {s} {}

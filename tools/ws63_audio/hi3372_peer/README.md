@@ -1736,3 +1736,27 @@ python3 -B "$p/media_evidence.py" "$t"
 `ap0.reads` 保留两次运行中读数。若所有者、图和事务可绑定但计数推进，
 只给 `map_fields_bound`，保留整事件判据失败。两个读数相同也不能证明
 跨板同包、实际发射或 PCM 交付。触发和取证开销不进入时延验收。
+
+### MEMBER_RX 方格反向接收边界
+
+在 MAP_INGRESS 双端实装上，新增一次方格 AP0 成员统计核对。使用上节依赖及
+`artifacts/ws63-audio/hi3372-member-rx-window-20261213/`。输入包括新计划、
+原刷写回执、两次独立 AP1 回执和原始字节、旧故障清退和重新读取的 36+2 记录。
+`verify-309.sh` 只读。方格预检会短停并恢复主核。冻结后执行原有配对观察，
+方格 PMU 和 309 nRESET 各一次，无烧录、无蓝牙核停点、无额外窗口。
+500 ms 等待或下线后采样均不作为触发，沿用在线 CONFIGURED 后 850 ms。
+运行中只读 AP0，AP2 仅核对状态。仅允许专用计划和目录。历史窗口不得重跑。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+t=artifacts/ws63-audio/hi3372-member-rx-window-20261213
+python3 -B "$t/member-insns.py" | cmp - "$t/member-insns.json"
+python3 -B "$p/live_map.py" "$t"
+python3 -B "$p/media_evidence.py" "$t"
+```
+
+上列为离线核对。读取 `ap0.member_rx.reads` 和 `identity`，未绑定事务不能归给
+指定对端。两次采集均保留原始统计和首尾参考。计数倒退、窗口切换、非空计数或
+长度变化时，保留 inconclusive。长度查询非零不保证分派成功。整事件不稳定时，
+原有图判据继续失败，字段证据分列。所有结果都不能替代正式应用回调。

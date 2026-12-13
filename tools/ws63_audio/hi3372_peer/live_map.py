@@ -7,7 +7,8 @@ from pathlib import Path
 import re
 
 from map_replay import UART, board, require, schedule
-from observe_309 import LIVE_MAP_TRIAL, check_live_map_plan
+from observe_309 import (LIVE_MAP_TRIAL, check_live_map_plan, MAP_INGRESS_TRIAL,
+                         check_map_ingress_plan, MEMBER_RX_TRIAL, check_member_rx_plan)
 from sed_channels import snapshot
 
 
@@ -61,17 +62,72 @@ def _sample(records):
                 local_bases_equal_event=event == tx == rx)
 
 
-def ap0_fields(trace):
+MEMBER_RX = re.compile(
+    r' ref=([0-9a-f]{8}) counts=([0-9a-f]{20}) length=([0-9a-f]{4}) route=([0-9a-f]{2})'
+    r' h=([0-9a-f]{2}) ref_end=([0-9a-f]{8}) event_end=([0-9a-f]{8})$')
+
+
+def _member_read(match, event):
+    ref, raw, length, route, h, end, last = match.groups()
+    def le(s):
+        return int.from_bytes(bytes.fromhex(s), 'little')
+    # +156 is a subset of +158. +152 is a subset of +160. Neither
+    # should be added to the number of processed descriptors.
+    nonempty, bit0, bit5, other, clean = (le(raw[i:i+4]) for i in range(0, 20, 4))
+    return dict(event=event, event_end=le(last), reference=le(ref), reference_end=le(end),
+                nonempty=nonempty, bit0=bit0, bit5=bit5, other=other, clean=clean,
+                last_length=le(length), route=le(route), h=le(h))
+
+
+def _member_scope(rows):
+    a, b = rows
+    result = dict(reads=rows, outcome='inconclusive', scope='G member statistics only. '
+                  'Not an atomic event, lifetime total, Host delivery, payload or RF result.')
+    if not 0 < a['reference'] == a['reference_end'] == b['reference'] == b['reference_end'] < 1 << 30:
+        return dict(result, reason='missing or changed statistics reference')
+    if not (a['event'] <= a['event_end'] <= b['event'] <= b['event_end']
+            and a['route'] == b['route'] and a['h'] == b['h']):
+        return dict(result, reason='unstable member configuration or event order')
+    names = ('nonempty', 'bit0', 'bit5', 'other', 'clean')
+    if (any(a[k] > b[k] for k in names) or
+            any(r['nonempty'] > r['clean'] or r['bit5'] > r['other']
+                or bool(r['nonempty']) != bool(r['last_length']) for r in rows)):
+        return dict(result, reason='counter discontinuity or inconsistent length')
+    if any(a[k] != b[k] for k in ('nonempty', 'last_length')):
+        return dict(result, reason='nonempty count or length changed')
+    if a['nonempty']:
+        return dict(result, outcome='nonzero_rom_length_observed')
+    if a['clean']:
+        return dict(result, outcome='clean_without_nonzero_rom_length')
+    if a['other'] or a['bit0']:
+        return dict(result, outcome='only_error_counts_observed')
+    return dict(result, reason='no processed descriptor evidence')
+
+
+def ap0_fields(trace, *, member_rx=False):
     """Keep both reads. Map stability cannot substitute for counter stability."""
     rows = _records(trace)
+    suffixes = []
+    if member_rx:
+        for i in (2, 3):
+            match = MEMBER_RX.search(rows[i]) if i < len(rows) else None
+            require(match, 'missing member RX bracket')
+            suffixes.append(match)
+            rows[i] = rows[i][:match.start()]
     require(len(rows) == 5 and all(SAMPLE.fullmatch(row) for row in rows[2:4]),
             'expected two adjacent AP0 records')
     reads = [_sample([*rows[:2], row, rows[-1]]) for row in rows[2:4]]
     a, b = reads
     require(a['via'] == b['via'] == 'AP0' and a['env'] == b['env'] and a['group'] == b['group'],
             'missing AP0 witness or changed owner')
-    return dict(reads=reads, map_bytes_equal=all(a[k] == b[k] for k in ('parent_raw', 'child_raw')),
-                whole_read_equal=a == b)
+    result = dict(reads=reads, map_bytes_equal=all(a[k] == b[k] for k in ('parent_raw', 'child_raw')),
+                  whole_read_equal=a == b)
+    if member_rx:
+        blocks = [_member_read(s, r['event']) for s, r in zip(suffixes, reads)]
+        result['member_rx'] = _member_scope(blocks)
+        result['whole_read_equal'] &= (blocks[0] == blocks[1] and a['event'] == blocks[0]['event_end']
+                                       and blocks[0]['reference'] == blocks[0]['reference_end'])
+    return result
 
 
 def follower(raw):
@@ -248,8 +304,10 @@ def review(trial):
     try:
         plan = (trial/'plan.json').read_bytes()
         ingress = trial.name != LIVE_MAP_TRIAL
-        if ingress:
-            from observe_309 import MAP_INGRESS_TRIAL, check_map_ingress_plan
+        member_rx = trial.name == MEMBER_RX_TRIAL
+        if member_rx:
+            check_member_rx_plan(json.loads(plan))
+        elif ingress:
             require(trial.name == MAP_INGRESS_TRIAL, 'wrong diagnostic window')
             check_map_ingress_plan(json.loads(plan))
         else:
@@ -263,7 +321,10 @@ def review(trial):
                 receipt['plan_sha256'] == report['plan_sha256'] and receipt['boot_exit'] == 0 and
                 receipt['live_map_trigger']['status'] == 'issued', 'unbound G trace or missing trigger')
         if ingress:
-            report['ap0'] = ap0_fields(trace)
+            if member_rx:
+                require(receipt.get('member_rx_version') == 1 and receipt.get('live_map_ap0_only') is True,
+                        'missing member RX scope')
+            report['ap0'] = ap0_fields(trace, member_rx=member_rx)
             require(report['ap0']['map_bytes_equal'], 'maps changed during AP0 reads')
             report['g'] = report['ap0']['reads'][0]
         else:

@@ -62,7 +62,7 @@ class SedReadback(unittest.TestCase):
         for line in script:
             if line.startswith(("echo SED_AP1=", "echo HANDOFF_AP1=", "echo RX_STAMP_AP1=",
                                 "echo SED_STAMP_AP1=", "echo CHILD_MAP_AP1=", "echo RX_BASE_AP1=",
-                                "echo LIVE_MAP_AP1=", "echo MAP_INGRESS_AP1=")):
+                                "echo LIVE_MAP_AP1=", "echo MAP_INGRESS_AP1=", "echo MEMBER_RX_AP1=")):
                 stdout.write((line[5:] + "\n").encode())
         stdout.write(b"CODE_END=running\n")
         return observer.subprocess.CompletedProcess(command, 0)
@@ -240,7 +240,7 @@ class SedReadback(unittest.TestCase):
             observer.check_rx_base_plan, observer.check_live_map_plan, "LIVE_MAP_AP1=",
             dict(live_map_version=1, live_map_delay_ms=850),
             (dict(sed_map_trace_version=3), dict(hits=1), dict(txpd_pc=0x3c4fa), dict(media_txpd_trace=True),
-             dict(vendor_map_ingress_version=1), dict(live_map_ap0_only=True),
+             dict(vendor_map_ingress_version=1), dict(live_map_ap0_only=True), dict(member_rx_version=1),
              dict(live_map_version=True), dict(live_map_delay_ms=850.0), dict(live_map_delay_ms=849),
              dict(vendor_rx_base_version=True), dict(vendor_child_map_version=2), dict(start_methods_version=1),
              dict(original_309_deployment=observer.CHILD_MAP_TRIAL), dict(diagnostic_only=False),
@@ -248,7 +248,7 @@ class SedReadback(unittest.TestCase):
              dict(ws63_signed=observer.FANGGE_VENDOR_MEDIA_CHILD_MAP_PAIR[0]),
              dict(readback_309_expected=observer.CHILD_MAP_READBACK), dict(retry=1)))
 
-    def test_map_ingress_requires_new_whole_read_and_sealed_predecessors(self):
+    def setup_map_ingress(self):
         def digest(data):
             return hashlib.sha256(data).hexdigest()
 
@@ -301,11 +301,22 @@ class SedReadback(unittest.TestCase):
         (pre/"openocd.log").write_text("CODE_BEGIN=running\nCODE_END=running\n")
         (pre/"result.json").write_text(json.dumps(dict(serial=observer.SERIAL,original_match=True,
             cpu_running_before_and_after=True,scope=plan["ws63_flash_range"],sha256_read=digest(prior))))
-        with patch.multiple(observer, MAP_INGRESS_PREIMAGE=digest(prior), MAP_INGRESS_READBACK=digest(self.xip),
-                            LIVE_MAP_AP1_RECEIPT=digest((previous/"result.json").read_bytes()),
-                            MAP_INGRESS_SECTOR=digest(sector.read_bytes()), MAP_INGRESS_ELF=digest(elf.read_bytes()),
-                            FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR=pair):
-            self.assertEqual(observer.check_map_ingress_preimage(self.trial),digest(self.plan.read_bytes()))
+        fixtures = patch.multiple(observer, MAP_INGRESS_PREIMAGE=digest(prior), MAP_INGRESS_READBACK=digest(self.xip),
+                                  LIVE_MAP_AP1_RECEIPT=digest((previous/"result.json").read_bytes()),
+                                  MAP_INGRESS_SECTOR=digest(sector.read_bytes()), MAP_INGRESS_ELF=digest(elf.read_bytes()),
+                                  FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR=pair)
+        return fixtures, plan, live, previous, sector, pre, elf
+
+    def install_map_fixture(self):
+        (self.trial/"flash309").mkdir()
+        flash = json.loads(self.metadata.read_bytes()) | self.meta
+        (self.trial/"flash309/metadata.json").write_text(json.dumps(flash))
+
+    def test_map_ingress_requires_new_whole_read_and_sealed_predecessors(self):
+        fixtures, plan, live, previous, sector, pre, elf = self.setup_map_ingress()
+        with fixtures:
+            self.assertEqual(observer.check_map_ingress_preimage(self.trial),
+                             hashlib.sha256(self.plan.read_bytes()).hexdigest())
             for path, active in ((self.trial/"observe",False), (self.trial/"another",True)):
                 with self.assertRaisesRegex(ValueError, "live parent boundary"):
                     observer.capture(self.trial, path, active)
@@ -315,12 +326,10 @@ class SedReadback(unittest.TestCase):
                         dict(ws63_reused=True),dict(original_309_deployment=observer.LIVE_MAP_TRIAL),
                         dict(vendor_map_ingress_version=True),dict(vendor_rx_base_version=None),
                         dict(ws63_package=live["ws63_package"]),dict(ws63_signed=live["ws63_signed"]),
-                        dict(media_txpd_trace=True),dict(live_map_delay_ms=849),dict(retry=1)):
+                        dict(media_txpd_trace=True),dict(live_map_delay_ms=849),dict(retry=1),dict(member_rx_version=1)):
                 with self.subTest(change=bad), self.assertRaises(ValueError):
                     observer.check_map_ingress_plan(plan | bad)
-            (self.trial/"flash309").mkdir()
-            flash = json.loads(self.metadata.read_bytes()) | self.meta
-            (self.trial/"flash309/metadata.json").write_text(json.dumps(flash))
+            self.install_map_fixture()
             for path in (previous/"application.bin", previous/"result.json", sector, pre/"application.bin",
                          pre/"readback.cfg", elf):
                 data = path.read_bytes()
@@ -332,11 +341,70 @@ class SedReadback(unittest.TestCase):
             identity = self.readback()
             self.proc.assert_called_once()
             self.assertEqual(identity["verified_scope"], [0x230000,0x3c4000])
-            self.assertEqual(identity["readback_sha256"], digest(self.xip))
+            self.assertEqual(identity["readback_sha256"], hashlib.sha256(self.xip).hexdigest())
             self.assertIn("echo MAP_INGRESS_AP1=", (self.output/"readback.cfg").read_text())
             (self.output/"application.bin").write_bytes(self.xip[:-4096])
             with self.assertRaises(ValueError):
                 observer.verified_announcer(self.trial)
+
+    def test_member_rx_reuses_sealed_map_ingress_and_requires_own_whole_read(self):
+        fixtures, prior, _, _, _, pre, elf = self.setup_map_ingress()
+        with fixtures:
+            self.install_map_fixture()
+            identity = self.readback()
+            self.proc.reset_mock()
+            origin = self.trial
+            installed = origin / "flash309/metadata.json"
+            result = self.output / "result.json"
+            self.trial = origin.with_name(observer.MEMBER_RX_TRIAL)
+            self.trial.mkdir()
+            self.output = self.trial / "readback309"
+            self.plan = self.trial / "plan.json"
+            plan = dict(prior, ws63_trial=self.trial.name, ws63_deployment=self.trial.name,
+                        prior_window=origin.name, original_309_deployment=origin.name, ws63_reused=True,
+                        restore_309=observer.MAP_INGRESS_READBACK, member_rx_version=1)
+            for bad in (dict(ws63_reused=False), dict(original_309_deployment=observer.LIVE_MAP_TRIAL),
+                        dict(member_rx_version=True), dict(member_rx_version=2), dict(vendor_map_ingress_version=0),
+                        dict(live_map_ap0_only=False), dict(live_map_delay_ms=849), dict(media_txpd_trace=True),
+                        dict(txpd_pc=0x3c4fa), dict(sed_map_trace_version=3), dict(hits=1), dict(retry=1),
+                        dict(prior_window=observer.LIVE_MAP_TRIAL), dict(prior_fangge_phase=7),
+                        dict(ws63_flash_range=[0x230000, 0x3c3000]), dict(restore_309=prior["restore_309"]),
+                        dict(readback_309_expected=observer.RX_BASE_READBACK), dict(ws63_elf="other")):
+                with self.subTest(change=bad), self.assertRaises(ValueError):
+                    observer.check_member_rx_plan(plan | bad)
+            with self.assertRaises(ValueError):
+                observer.check_member_rx_plan({k:v for k,v in plan.items() if k != "member_rx_version"})
+            self.plan.write_text(json.dumps(plan))
+            with patch.multiple(observer, MAP_INGRESS_FLASH=hashlib.sha256(installed.read_bytes()).hexdigest(),
+                                MAP_INGRESS_AP1_RECEIPT=hashlib.sha256(result.read_bytes()).hexdigest()):
+                with self.assertRaisesRegex(ValueError, "live parent boundary"):
+                    observer.capture(self.trial, self.trial / "observe")
+                (self.trial / "flash309").mkdir()
+                with self.assertRaisesRegex(ValueError, "original installation"):
+                    self.readback()
+                (self.trial / "flash309").rmdir()
+                for path in (installed, result, pre/"application.bin", origin/"readback309/application.bin", elf):
+                    data = path.read_bytes()
+                    path.write_bytes(data + b"\n")
+                    with self.subTest(damaged=path), self.assertRaises(ValueError):
+                        self.readback()
+                    path.write_bytes(data)
+                self.proc.assert_not_called()
+                self.assertEqual(self.readback(), identity)
+                log = (self.output / "openocd.log").read_text()
+                self.assertIn("MEMBER_RX_AP1=" + hashlib.sha256(self.plan.read_bytes()).hexdigest() + "-", log)
+                self.assertIn("0x230000 0x194000", (self.output / "readback.cfg").read_text())
+                for name in ("readback.cfg", "openocd.log", "result.json"):
+                    path = self.output / name
+                    data = path.read_bytes()
+                    path.write_bytes((origin / "readback309" / name).read_bytes())
+                    with self.subTest(swapped=name), self.assertRaises(ValueError):
+                        observer.verified_announcer(self.trial)
+                    path.write_bytes(data)
+                (self.output/"application.bin").write_bytes(self.xip[:-4096])
+                with self.assertRaises(ValueError):
+                    observer.verified_announcer(self.trial)
+                self.proc.assert_called_once()
 
     def check_stamp_reuse(self, origin, window, validate_prior, validate, tag, options, invalid):
         fixtures, stamp, pre, _, _ = self.setup_rx_stamp(window=origin)
