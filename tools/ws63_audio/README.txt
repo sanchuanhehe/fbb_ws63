@@ -10383,3 +10383,20 @@ TX_WIRE 复用已退场的 HANDOFF G 和 TX_PD T。以新窗口冻结的 plan.js
 第二条仅在执行该轮时用一次。任一端观察器启动前均检查独占文件锁、计划摘要、
 设备、启动标识及 40 秒内的 armed.json。未就绪不启动两板。采集中断的结果保留，
 不能用第二次采样覆盖。端点固件回放的 rf_samples=0 与本工具独立计数。
+
+coupler_ft1.py 只读分析已封存的方格 HANDOFF G 和 309 TX_PD T 单次双路 ADC。
+依赖 Python 3.11+、NumPy、SciPy、现有 hi3372_peer 回放及配套 ELF、原始证据。
+不登录仪器，不开串口，不烧录、复位或解密。输入为包含 plan、双路 IQ、
+原始 UART、AP0 回显与控制记录的同一 TX_WIRE 修正目录，输出为 stdout JSON。
+缺少证据或身份不符时拒绝分析。进程成功只表示完成分析。历史协议 FAIL 不变。
+
+  export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+  t=artifacts/ws63-audio/hi3372-tx-wire-gated-window-20261213
+  python3 -B -m unittest test_coupler_ft1
+  OPENBLAS_NUM_THREADS=1 python3 -B tools/ws63_audio/coupler_ft1.py "$t" | cmp - "$t/ft1-review.json"
+
+只在固定的 6 个中心频点，以本次安装的 FT1 同步字做相关。程序先选相位，
+再检验 §6.4.1.4 A3 和 64 个事件加扰初值，不按业务字节、长度或 CRC 选同步。
+只合并同扫描、同信道、同有效头和同数据摘要的双路 CRC24 有效记录。不同信道图
+模型和角色分配用同一 ADC 上的相对时差检验。无解或多解保留全部结果。
+事件候选不能代替具体 PD、MIC、正式回调、校准时钟或实际接收窗证据。
