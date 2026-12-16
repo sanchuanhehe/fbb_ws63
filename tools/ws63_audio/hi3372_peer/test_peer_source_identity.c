@@ -516,6 +516,17 @@ static void test_media(void)
 {
     test_media_clock();
     hi3372_media_request item={0},old;
+    /* Responses accumulate, but slot and last_id name the latest request.
+     * A second unconsumed request must not inherit the first one's success. */
+    fresh_session();
+    offer(0,start_sink,sizeof(start_sink));
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    assert(hi3372_control_media_finish(&item,true));
+    offer(1,start_sink,sizeof(start_sink));
+    assert(hi3372_control_media_cancel(GEN,CONN));
+    assert(media.offered==2 && media.posted==2 && media.taken==1 && media.cancelled==1);
+    assert(media.actions==1 && media.action_ok==1 && media.posted_ok==1 && !media.failed && !media.expired);
+    assert(media.last_id==1 && media.slot.request_id==1 && media.slot.token==2);
     fresh_session();
     unsigned key=osal_irq_lock();
     assert(hi3372_control_media_pristine_locked(GEN,CONN));

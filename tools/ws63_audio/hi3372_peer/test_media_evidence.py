@@ -1060,6 +1060,127 @@ class NativeMedia(unittest.TestCase):
         for change in ({'generation':8},{'prefix':'a100'},{'bytes':1}):
             self.assertFalse(m.icb_accounting(trace,fg,dict(first,**change))['consistent'])
 
+    def test_matching_icb_before_start_is_a_separate_disposition(self):
+        raw,ap=self.exit_fixture()
+        fg=dict(ap,bound=1,before_start=1,streaming=0,available={'icb':True},icb=dict.fromkeys(m.ICB_FIELDS.split(),0))
+        for i in (1,2,3):
+            struct.pack_into('<7I',raw,32+128*i+28,1,0,0,0,1,0,9)
+            struct.pack_into('<I',raw,32+128*i+56,162)
+        first=m.icb(struct.pack('<IIH14x',9,328,162))
+        trace=m.boundary(raw,ap,fg)
+        verdict=m.icb_accounting(trace,fg,first)
+        self.assertTrue(verdict['consistent'])
+        self.assertEqual(verdict['terminal_settled'],1)
+        self.assertFalse(m.icb_accounting(trace,fg,None)['consistent'])
+        for count in (0,2):
+            self.assertFalse(m.icb_accounting(trace,dict(fg,before_start=count),first)['consistent'])
+        fg['icb']['status0']=1
+        self.assertFalse(m.icb_accounting(trace,fg,first)['consistent'])
+        fg['icb']['status0']=0
+        trace['samples']['duplex_exit']['counts']['status0']=1
+        self.assertFalse(m.icb_accounting(trace,fg,first)['consistent'])
+
+    def test_v2_stopping_never_counts_as_parsed_or_offering(self):
+        raw,ap=self.exit_fixture()
+        fg=dict(ap,bound=1,before_start=1,streaming=0,available={'icb':True},icb=dict.fromkeys(m.ICB_FIELDS.split(),0))
+        for i in (1,2,3):
+            struct.pack_into('<7I',raw,32+128*i+28,2,0,0,0,2,0,9)
+            struct.pack_into('<I',raw,32+128*i+56,162)
+        first=m.icb(struct.pack('<IIH14x',9,328,162))
+        trace=m.boundary(raw,ap,fg)
+        row=trace['samples']['duplex_exit']
+        for item in tuple(trace['samples'].values())[1:]:
+            item['counts']['stopping']=1
+        fg['icb']['stopping']=1
+        def passes():
+            return m.icb_accounting(trace,fg,first)['consistent']
+        self.assertTrue(passes())
+        for started in (0,3):
+            fg['streaming']=started
+            for counts in (row['counts'],fg['icb']):
+                counts['status0']=1
+                self.assertFalse(passes())
+                counts['status0']=0
+        # An unresolved offer has a status but no final disposition yet.
+        row.update(in_flight=1)
+        row['counts'].update(stopping=0,status0=1)
+        for counts in (trace['samples']['local_stop_exit']['counts'],
+                       trace['samples']['peer_stop_exit']['counts'],fg['icb']):
+            counts.update(stopping=0,status0=1,delivered=1)
+        self.assertTrue(passes())
+        row['counts']['status0']=0
+        self.assertFalse(passes())
+
+    def test_v2_successful_local_stop_freezes_offers_not_late_discards(self):
+        raw,ap=self.exit_fixture()
+        fg=dict(ap,bound=1,before_start=0,streaming=3,stopped=1,available={'icb':True},
+                icb=dict.fromkeys(m.ICB_FIELDS.split(),0))
+        for i in (1,2,3):
+            struct.pack_into('<II',raw,32+128*i+52,9,162)
+        first=m.icb(struct.pack('<IIH14x',9,328,162))
+        trace=m.boundary(raw,ap,fg)
+        for phase in ('local_stop_exit','peer_stop_exit'):
+            trace['samples'][phase].update(stopped=1,stopping=1)
+        peer=trace['samples']['peer_stop_exit']
+        def passes():
+            return m.icb_accounting(trace,fg,first)['consistent']
+        fg['icb'].update(status0=1,delivered=1)
+        self.assertFalse(passes())
+        peer.update(entries=1,matched=1)
+        peer['counts'].update(status0=1,delivered=1)
+        self.assertFalse(passes())
+        peer['counts'].update(status0=0,delivered=0,stopping=1)
+        fg['icb'].update(status0=0,delivered=0,stopping=2)
+        self.assertTrue(passes())
+        peer.update(stopping=0)
+        self.assertFalse(passes())
+
+    def test_v2_reply_cannot_be_borrowed_by_a_replaced_ssap_slot(self):
+        rev=dict(seen=1,token=1,offered=1,taken=1,actions=1,action_ok=1,posted=1,posted_ok=1,
+                 last_id=0,request_id=0,request='030102',ambiguous=0,failed=0,expired=0,
+                 cancelled=0,stale=0,reply_rc=0)
+        self.assertTrue(m.unique_start_slot(rev))
+        for changes in (dict(token=2,offered=2,posted=2,cancelled=1,last_id=1,request_id=1),
+                        dict(posted=2),dict(last_id=1),dict(request='040102'),
+                        dict(taken=0),dict(action_ok=0),dict(ambiguous=1),dict(reply_rc=42)):
+            self.assertFalse(m.unique_start_slot(dict(rev,**changes)))
+
+    def test_start_publication_uses_v2_tail_only(self):
+        raw=bytearray(960)
+        struct.pack_into('<6I',raw,0,0x4d414350,1,960,9,12,162)
+        self.assertNotIn('before_start',m.media(raw))
+        raw[4]=3
+        with self.assertRaises(ValueError):
+            m.media(raw)
+        raw[4]=2
+        raw[956]=1
+        with self.assertRaises(ValueError):
+            m.media(raw)
+        raw[72]=raw[76]=1
+        self.assertEqual(m.media(raw)['before_start'],1)
+        for off in (56,84,112,116,136,216,256,896,900):
+            raw[off]=1 if off!=84 else 3
+            with self.assertRaises(ValueError):
+                m.media(raw)
+            raw[off]=0
+        raw[80]=1
+        self.assertFalse(m.media(raw)['streaming'])  # STOP overtook response
+        raw[944]=1  # stopping
+        for offset in (904,916,920,924):
+            raw[offset]=1
+            with self.assertRaises(ValueError):
+                m.media(raw)
+            raw[offset]=0
+        raw[84]=3
+        self.assertEqual(m.media(raw)['streaming'],3)
+        raw[920]=1
+        with self.assertRaises(ValueError):
+            m.media(raw)
+        raw[916]=1
+        self.assertEqual(m.media(raw)['icb']['invalid_length'],1)
+        raw[920]=0
+        self.assertEqual(m.media(raw)['icb']['invalid_length'],1)
+
     def test_icb_ledger_rejects_disappearing_binding_and_counts(self):
         raw,ap=self.exit_fixture()
         fg=dict(ap,bound=1,available={'icb':False})

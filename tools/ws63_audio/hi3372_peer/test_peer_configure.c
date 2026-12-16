@@ -23,6 +23,7 @@ enum {
     START_REVERSE, START_NO_PATH, START_SECOND_SILENT, START_OTHER_REASON,
     START_LOCAL_FAILURE, START_OLD_REPLY, START_RECHECK_EXPIRED
 };
+static bool pending_icb,pending_stop;
 static unsigned media_scenario(const char *name)
 {
     static const char *const names[]={
@@ -32,6 +33,11 @@ static unsigned media_scenario(const char *name)
     };
     _Static_assert(sizeof(names)/sizeof(*names)==START_RECHECK_EXPIRED-START_FRESH+1,
                    "START case table");
+    pending_stop=!strcmp(name,"pending-stop");
+    if(pending_stop || !strcmp(name,"pending-success") || !strcmp(name,"pending-failed")) {
+        pending_icb=true;
+        return !strcmp(name,"pending-failed")?23:20;
+    }
     if(name[0]>='a' && name[0]<='r' && !name[1])return 20+name[0]-'a';
     for(unsigned i=0;i<sizeof(names)/sizeof(*names);++i)
         if(!strcmp(names[i],name))return START_FRESH+i;
@@ -115,7 +121,15 @@ static uint8_t seen_media;
 uint8_t hi3372_source_identity_observed(uint32_t gen,uint16_t conn)
 { assert(gen==9 && conn==12);return seen_media; }
 #endif
-unsigned osal_irq_lock(void) { return 0; }
+unsigned osal_irq_lock(void)
+{
+#ifdef HI3372_RX_LEAD
+    /* A lead read immediately before publication must still see a whole
+     * callback classification, including on the 40th matching ICB. */
+    assert(stats.callbacks==stats.valid+stats.invalid+stats.repeat);
+#endif
+    return 0;
+}
 void osal_irq_restore(unsigned key) { assert(!key); }
 #ifdef HI3372_NATIVE_MEDIA
 #include "test_peer_media.h"

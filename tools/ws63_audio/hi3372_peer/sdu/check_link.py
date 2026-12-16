@@ -201,6 +201,10 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                         "__RISCV_TRANSFERThunk_gle_tx_icb_data_num_get"),
                     "__wrap_hci_tl_gle_recv_icb_data_proc": ("fsm_free",),
                 })
+                # Current builds require this symbol. Keep inspection of old
+                # binaries reproducible without crediting them with this edge.
+                if "hi3372_pcm_sdu_commit_start_locked" in symbols:
+                    edges["hi3372_local_duplex"] += ("hi3372_pcm_sdu_commit_start_locked",)
                 if fault_group:
                     edges["hi3372_peer_run_open"] += ("hi3372_peer_media_cancel_lost_locked",)
                     edges.update({

@@ -49,12 +49,12 @@ media_flags=("${flags[@]}" -DHI3372_CONFIGURE_SINK -DHI3372_NATIVE_ISO_GROUP
     "$p/sdu/pcm_sdu.c" "$p/sdu/pcm_media.c")
 "${CC:-clang}" "${media_flags[@]}" -o "$out/native-media"
 "${CC:-clang}" "${media_flags[@]}" -DHI3372_RX_LEAD -o "$out/rx-lead"
-for scenario in a b d h l; do
+for scenario in a b d h l pending-success pending-failed pending-stop; do
     "$out/rx-lead" "$scenario" > "$out/rx-lead-$scenario.bin"
     echo "RX before local TX $scenario PASS"
 done
 export PYTHONPATH="tools/ws63_audio:$p${PYTHONPATH:+:$PYTHONPATH}"
-for scenario in {a..r}; do
+for scenario in {a..r} pending-success pending-failed pending-stop; do
     d="$out/boundary-$scenario"
     mkdir "$d"
     "$out/native-media" "$scenario" > "$d/fixture.bin"

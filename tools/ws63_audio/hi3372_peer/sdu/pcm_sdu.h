@@ -35,6 +35,10 @@ bool hi3372_pcm_sdu_retired(uint32_t generation);
 bool hi3372_pcm_sdu_counts(uint32_t generation, struct hi3372_pcm_sdu_counts *out);
 
 #ifdef HI3372_NATIVE_MEDIA
+/* Called once under the dispatch IRQ lock, after the actual response and
+ * AS owner completion. A refused START keeps ownership through retirement. */
+bool hi3372_pcm_sdu_commit_start_locked(uint32_t generation, uint16_t member,
+                                         bool accepted, uint32_t *before_start);
 /* Wrapper totals cover this boot. Only the active binding owns counts.
  * The caller holds the same IRQ lock as dispatch and never retains a pointer. */
 struct hi3372_icb_sample {

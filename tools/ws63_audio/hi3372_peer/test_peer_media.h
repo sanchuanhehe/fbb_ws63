@@ -133,6 +133,30 @@ bool hi3372_control_media_finish(const hi3372_media_request *r,bool ok)
 {
     assert(r->request_id==6 && r->token==1);
     assert(ok==(mode!=22 && mode!=29));
+    if(pending_icb) {
+        /* A valid matching ICB arrives before SSAP has returned its result.
+         * Replay the same PSN (65534) after a successful START. */
+        assert(ok && stats.bound && session.owner.inflight && !(session.owner.streaming&LOCAL_SINK));
+        uint32_t unchanged=123;
+        unsigned irq=osal_irq_lock();
+        assert(!hi3372_pcm_sdu_commit_start_locked(8,0xa2,true,&unchanged));
+        assert(!hi3372_pcm_sdu_commit_start_locked(9,0xa3,true,&unchanged));
+        assert(!hi3372_pcm_sdu_commit_start_locked(9,0xa2,true,NULL));
+        assert(unchanged==123);
+        osal_irq_restore(irq);
+        uint8_t raw[332];
+        make_inbound(0,raw);
+        __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
+        fprintf(stderr,"pending mode=%u freed=%u callbacks=%u valid=%u first=%llu due=%llu\n",
+                mode,freed,stats.callbacks,stats.valid,(unsigned long long)stats.first_callback,
+                (unsigned long long)endpoint.due);
+        assert(freed==1 && !stats.callbacks && !stats.valid && !stats.first_callback && !endpoint.due);
+        if(pending_stop) {
+            assert(hi3372_pcm_sdu_stop(9));
+            __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
+            assert(freed==2 && !stats.callbacks && !endpoint.due);
+        }
+    }
     posted=ok;
     return mode!=23;
 }
@@ -321,9 +345,10 @@ static void exercise_fault_quiet(void)
 static int verify_media(void)
 {
     assert(methods.started && !channel_record.invalid);
+    assert(stats.version==2 && stats.before_start==pending_icb);
 #ifdef HI3372_RX_LEAD
     assert(fwrite(&lead,1,sizeof(lead),stdout)==sizeof(lead));
-    if(mode==20) {
+    if(mode==20 && !pending_stop) {
         assert(lead.generation==9 && lead.conn==12 && lead.member==0xa2);
         assert(lead.valid==40 && lead.callbacks==40 && lead.consumed==34);
         assert(stats.first_callback<lead.observed && stats.first_generated==lead.due);
@@ -404,13 +429,18 @@ static int verify_media(void)
     }
     assert(!local_gate && methods.closed && methods.stopped && methods.remote_stop && proof.retired &&
         stats.retired && !session.owner.streaming && channel_record.released && members_retired);
-    if(mode==21 || mode==22 || mode==23 || mode==29) {
-        assert(!methods.ran && !stats.reply && !stats.generated && !freed);
+    if(pending_stop) {
+        assert(stats.reply && !stats.streaming && !methods.ran && !stats.generated && !stats.callbacks);
+        assert(freed==2 && last->matched==2 && stats.counts.stopping==1 && !stats.consumed);
+    } else if(mode==21 || mode==22 || mode==23 || mode==29) {
+        assert(!methods.ran && !stats.reply && !stats.generated && freed==pending_icb);
+        assert(!stats.callbacks && !stats.valid && !stats.consumed && !stats.first_callback);
     } else if(mode==27) {
         assert(!methods.ran && stats.last_sdk==42 && stats.sdk_reject==1 && !stats.accepted);
     } else {
         assert(methods.ran && stats.generated==300 && stats.accepted==300 &&
-               freed==300+(mode==26)+4*(mode==32));
+               freed==300+(mode==26)+4*(mode==32)+pending_icb);
+        if(pending_icb)assert(stats.valid==300 && stats.callbacks==300 && stats.dli[0]==65534);
         if(mode==32)assert(last->entries==304 && last->malformed==1 && last->foreign==1 &&
                           last->unbound==1 && last->matched==301 && last->counts.stopping==1 &&
                           !boundary.sample[2].icb.counts.stopping);

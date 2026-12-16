@@ -989,7 +989,12 @@ RX_LENGTH 与 RX_BOUNDARY 配对时，length_accounted 另核对实际查询结�
 
 #### 方格媒体故障快照
 
-`--native-media` 新增 544 B 的 `hi3372_media_boundary`，保留原 960 B 媒体记录。
+`--native-media` 保留 544 B 的 `hi3372_media_boundary` 和 960 B 媒体记录。
+媒体记录 v2 在偏移 956 的原填充区存放 `before_start`。它计入同一成员
+在 START 响应提交、AS 完成和存活复核结束前收到的 ICB。该分支只释放缓冲，
+不前移 PSN，不启动播放。STOP 已关闭入口时归入 `stopping`。v1 无此读数。
+用下方 `check_peer_control.sh` 的 `pending-success`、`pending-failed`、
+`pending-stop` 同时验证普通模式和 400 ms 先收模式。脚本中模拟控制返回和时钟。
 四个槽分别对应本地源关联、双向循环返回、本地 STOP 返回、对端 STOP 调用返回。
 调用返回包含提前退出。仅比较同一次启动、同一绑定；入口按整个启动累计，credit
 为 Host 全局瞬时值。没有该槽时不推定 0，没有真实退休时不填最终值。

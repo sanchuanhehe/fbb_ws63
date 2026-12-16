@@ -10,6 +10,10 @@ static struct {
     uint32_t last_generation, in_flight;
     uint16_t last_sequence;
     bool have_sequence, offering, stopping;
+#ifdef HI3372_NATIVE_MEDIA
+    bool started;
+    uint32_t before_start;
+#endif
 } rx;
 
 static uint16_t le16(const uint8_t *p)
@@ -36,10 +40,31 @@ bool hi3372_pcm_sdu_bind(const struct hi3372_pcm_sdu_binding *binding,
         rx.counts = (struct hi3372_pcm_sdu_counts){0};
         rx.have_sequence = false;
         rx.stopping = false;
+#ifdef HI3372_NATIVE_MEDIA
+        rx.started = false;
+        rx.before_start = 0;
+#endif
     }
     osal_irq_restore(irq);
     return ok;
 }
+
+#ifdef HI3372_NATIVE_MEDIA
+bool hi3372_pcm_sdu_commit_start_locked(uint32_t generation, uint16_t member,
+                                         bool accepted, uint32_t *before_start)
+{
+    if (!generation || rx.binding.generation != generation ||
+        rx.binding.member_handle != member || rx.started || !before_start)
+        return false;
+    *before_start = rx.before_start;
+    if (rx.stopping || !accepted) {
+        rx.stopping = true;
+        return false;
+    }
+    rx.started = true;
+    return true;
+}
+#endif
 
 bool hi3372_pcm_sdu_stop(uint32_t generation)
 {
@@ -151,6 +176,15 @@ static bool offer_member(const uint8_t *dli, uint16_t size)
         ++rx.counts.stopping;
     } else if (osal_in_interrupt()) {
         ++rx.counts.wrong_context;
+#ifdef HI3372_NATIVE_MEDIA
+    } else if (!rx.started) {
+        /* Already owned, so the wrapper still releases this ICB exactly once.
+         * Do not advance PSN, parse status or invoke the application. */
+        if (rx.before_start == UINT32_MAX)
+            ingress.overflow = 1;
+        else
+            ++rx.before_start;
+#endif
     } else if (size < DLI_HEADER_BYTES) {
         ++rx.counts.short_header;
     } else if (flags & 0x4000u) {

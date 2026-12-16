@@ -51,8 +51,21 @@ ICB_FIELDS = ('delivered refused short_header unsupported_fragment timestamped '
               'invalid_length status0 status1 status2 status3 duplicate stale stopping wrong_context busy')
 
 
+def _start_counts(fg, counts, pending):
+    """v2 wrapper decisions while holding the same dispatch lock as the sample."""
+    if 'before_start' not in fg:
+        return True
+    if not fg['streaming']:
+        return not pending and not any(n for k,n in counts.items() if k not in ('stopping','wrong_context'))
+    # Only one offer can be outstanding. fsm_free may still hold other ICBs
+    # whose decisions are already final. Length errors straddle status parsing.
+    parsed = pending + sum(counts[k] for k in ('delivered','refused','duplicate','stale','busy'))
+    return 0 <= pending <= 1 and parsed <= counts['status0'] <= parsed + counts['invalid_length']
+
+
 def media(raw):
-    if not checked(raw, 960, 0x4d414350):
+    version = 2 if raw[4:8] == b'\x02\0\0\0' else 1
+    if not checked(raw, 960, 0x4d414350, version=version):
         return None
     v = fields(raw, 12, 'generation conn member')
     v.update(fields(raw, 24, 'source_begin first_generated last_generated source_end first_callback last_consume', 'Q'))
@@ -67,7 +80,18 @@ def media(raw):
     psn = struct.unpack_from('<300H', raw, 296)
     v['rx_dli_by_ramp'] = [[i, psn[i]] for i in v['rx_indices']]
     v['icb'] = fields(raw, 896, ICB_FIELDS)
-    # v1 snapshots retain the zero-initialised slots on early exit. Only
+    if version == 2:
+        v['before_start'] = struct.unpack_from('<I', raw, 956)[0]
+        if (any(v[k] not in (0,1) for k in ('linked','bound','reply')) or
+                v['before_start'] and not v['bound'] or v['reply'] and not v['bound'] or
+                v['bound'] and not v['linked'] or
+                v['streaming'] not in (0, 3) or
+                v['streaming'] and not v['reply'] or not _start_counts(v,v['icb'],0) or
+                not v['streaming'] and any((v['callbacks'], v['first_callback'], v['valid'],
+                                            v['consumed'], v['rx_indices'], v['sink_indices'],
+                                            v['generated'], v['accepted'], v['tx_indices']))):
+            raise ValueError('uncommitted START or missing binding')
+    # Snapshots retain the zero-initialised slots on early exit. Only
     # successful local_stop/local_quiet prove the corresponding reads.
     v['available'] = dict(initial_credit=bool(v['linked']), stop_credit=bool(v['stopped']),
                           final_credit=bool(v['retired']), icb=bool(v['bound'] and v['retired']))
@@ -178,10 +202,12 @@ def icb_accounting(trace, fg, first):
         return dict(consistent=False, issue='missing_phase')
     samples = trace['samples']
     bound = bool(fg['bound'])
+    # The decision freezes this count before all three bound samples.
+    early = fg.get('before_start', 0)
     def settled(c):
         # status0 includes both deliveries and rejections. Other statuses
         # terminate the packet without a second disposition.
-        return sum(n for key,n in c.items() if key != 'status0')
+        return early + sum(n for key,n in c.items() if key != 'status0')
 
     previous = None
     for name, row in samples.items():
@@ -192,19 +218,33 @@ def icb_accounting(trace, fg, first):
         if c is None:
             continue
         n = row['matched']
-        if (not 0 <= n-settled(c) <= row['in_flight'] or
-                not c['delivered']+c['refused'] <= c['status0'] <= n or
+        pending = n-settled(c)
+        if (not 0 <= pending <= row['in_flight'] or not _start_counts(fg,c,pending) or
+                not c['delivered']+c['refused'] <= c['status0'] <= n-early or
                 (previous and any(c[k]<previous[k] for k in previous))):
             return dict(consistent=False, issue='counts', phase=name)
         previous = c
 
     last = samples['peer_stop_exit']['matched']
+    if 'before_start' in fg and bound and fg.get('stopped'):
+        # A successful STOP already waited for borrowers. A new ICB may
+        # still be owned until fsm_free, but can only increment stopping.
+        local,peer = samples['local_stop_exit'],samples['peer_stop_exit']
+        frozen = local['counts']
+        for row in (local,peer):
+            if (not row['stopped'] or not row['stopping'] or
+                    row['matched'] != settled(row['counts'])):
+                return dict(consistent=False, issue='stop_gate')
+        for c in [peer['counts']] + ([fg['icb']] if fg['available']['icb'] else []):
+            if any(c[k] != frozen[k] for k in frozen if k != 'stopping'):
+                return dict(consistent=False, issue='decision_after_stop')
     final = None
     if fg['available']['icb']:
         c = fg['icb']
         final = settled(c)
-        if (not bound or final < last or any(c[k]<previous[k] for k in previous) or
-                not c['delivered']+c['refused'] <= c['status0'] <= final):
+        if (not bound or final < last or not _start_counts(fg,c,0) or
+                any(c[k]<previous[k] for k in previous) or
+                not c['delivered']+c['refused'] <= c['status0'] <= final-early):
             return dict(consistent=False, issue='terminal_counts')
     # A late first match after peer_stop_exit can still precede path removal.
     if first is not None:
@@ -323,6 +363,13 @@ def request(raw):
         raise ValueError('reverse request extent')
     v['request'] = raw[119:119+raw[118]].hex()
     return v
+
+
+def unique_start_slot(rev):
+    """The reverse SSAP slot retains only the latest request ID and body."""
+    return bool(rev and rev['seen'] and rev['request']=='030102' and rev['last_id']==rev['request_id']
+                and all(rev[k]==1 for k in ('token','offered','taken','actions','action_ok','posted','posted_ok'))
+                and not any(rev[k] for k in ('failed','expired','ambiguous','cancelled','stale','reply_rc')))
 
 
 def systick_origin(us, hz):
@@ -1618,13 +1665,16 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
     ws = ws63(uart[t['reset_boundary']['offset']:])
     ap = local_audio(read('local-audio'))
     fg, supplemental = endpoint_result(read('media'), cmd, ap, opening, paths)
+    # v1 replays keep their historical gates. In v2 totals cannot prove
+    # that a later request in the one-slot control record was the START.
+    attributable = not (fg and 'before_start' in fg) or unique_start_slot(rev)
     checks = dict(open_member=bool(opening.get('opened') and opening.get('member_up') and
                                   not opening.get('invalid') and not opening.get('pending')),
                   dual_path=bool(paths.get('ready') and not paths.get('conflicts')),
                   start_reply=start_reply(cmd,paths),
-                  reverse_start=bool(rev and rev['request']=='030102' and rev['posted_ok']==1 and
+                  reverse_start=bool(attributable and rev and rev['request']=='030102' and rev['posted_ok']==1 and
                                      rev['actions']==1 and not rev['failed'] and not rev['expired']),
-                  same_member=bool(fg and rev and cmd and fg['member']==paths.get('handle') and
+                  same_member=bool(attributable and fg and rev and cmd and fg['member']==paths.get('handle') and
                       fg['conn']==cmd['conn']==rev['conn']==rev['request_conn']==paths.get('connection')==
                       opening.get('connection')==ap.get('conn') and
                       fg['generation']==cmd['generation']==rev['generation']==rev['request_generation']==paths.get('generation')==

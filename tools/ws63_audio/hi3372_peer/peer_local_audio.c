@@ -7,6 +7,7 @@
 #include "audio_service_owner.h"
 #include "audio_service_peer.h"
 #include "soc_osal.h"
+#include <stddef.h>
 #include <string.h>
 
 #if defined(HI3372_CCM_SELECTOR) && (HI3372_CCM_SELECTOR != 1 || HI3372_MEMBER_AUTH != 1 || HI3372_MEMBER_QUEUE != 1)
@@ -227,7 +228,10 @@ static struct {
     uint32_t tx[WORDS],rx[WORDS],sink[WORDS];
     uint16_t dli[FRAMES];
     struct hi3372_pcm_sdu_counts counts;
+    uint32_t before_start;
 } stats __asm__("hi3372_media_record") __attribute__((used));
+_Static_assert(sizeof(stats)==960 && offsetof(__typeof__(stats),before_start)==956,
+               "media v2 uses the former tail padding");
 
 /* Separate from the v1 final counters. A STOP error or a lost parent must
  * not turn an unread field into a measured zero or imply safe retirement. */
@@ -334,12 +338,14 @@ static bool receive_pcm(uint32_t gen,uint16_t psn,const uint8_t *pcm,uint16_t n)
 {
     if(osal_in_interrupt() || gen!=stats.generation || !current(gen,(uint16_t)stats.conn))return false;
     uint64_t now=hi3372_media_now_us();
-    uint32_t i;
-    ++stats.callbacks;
-    if(!now || n!=PCM_SIZE ||
-       audio_pcm_ramp_identify(&session.owner.ap[1].format,0x8002u,pcm,n,&i)!=AUDIO_OK ||
-       i>=FRAMES) { ++stats.invalid;return false; }
+    uint32_t i=0;
+    bool identified=now && n==PCM_SIZE &&
+        audio_pcm_ramp_identify(&session.owner.ap[1].format,0x8002u,pcm,n,&i)==AUDIO_OK && i<FRAMES;
+    /* The RX-lead reader sees either the previous whole decision or this
+     * callback with its classification. The payload check stays outside. */
     unsigned k=osal_irq_lock();
+    ++stats.callbacks;
+    if(!identified) { ++stats.invalid;osal_irq_restore(k);return false; }
     if(!mark(stats.rx,i)) { ++stats.repeat;osal_irq_restore(k);return false; }
     ++stats.valid;
     stats.dli[i]=psn;
@@ -409,7 +415,7 @@ bool hi3372_local_source_started(uint32_t gen,uint16_t conn)
        !hi3372_peer_iso_borrow(gen,conn,proof.set,proof.slot,proof.member,HI3372_PCM_TX) ||
        audio_as_owner_source_started(&session.owner,gen)!=AUDIO_OK)return false;
     stats.magic=0x4d414350;
-    stats.version=1;stats.size=sizeof(stats);
+    stats.version=2;stats.size=sizeof(stats);
     stats.generation=gen;stats.conn=conn;stats.member=proof.member;
     stats.linked=1;
     stats.initial_credit=gle_tx_icb_data_num_get();
@@ -440,12 +446,20 @@ static bool accept_sink(uint32_t gen,uint16_t conn)
         stats.bound=rc==AUDIO_OK;
         bool sent=hi3372_control_media_finish(&req,stats.bound!=0);
         stats.reply=sent && stats.bound;
-        if(!sent && stats.bound) {
-            (void)hi3372_pcm_sdu_stop(gen);
-            rc=AUDIO_E_RESOURCE;
-        }
-        return audio_as_owner_channel_finish(&session.owner,gen,session.work.epoch,rc)==AUDIO_OK &&
-            stats.reply && session.owner.streaming==BOTH;
+        if(!sent && stats.bound)rc=AUDIO_E_RESOURCE;
+        bool finished=audio_as_owner_channel_finish(&session.owner,gen,session.work.epoch,rc)==AUDIO_OK;
+        if(!stats.bound)return false;
+        /* Binding protects the ICB while the SSAP task posts the response.
+         * Publish streaming and the receive gate in one critical section. */
+        unsigned k=osal_irq_lock();
+        bool ready=finished && stats.reply && session.owner.streaming==BOTH &&
+            stats.generation==gen && stats.conn==conn && stats.member==proof.member &&
+            media_live_locked(gen,conn);
+        bool committed=hi3372_pcm_sdu_commit_start_locked(gen,(uint16_t)stats.member,
+                                                         ready,&stats.before_start);
+        if(committed)stats.streaming=BOTH;
+        osal_irq_restore(k);
+        return committed;
     }
     return false;
 }
@@ -509,7 +523,6 @@ static bool serve_rx_first(uint32_t gen,uint16_t conn,uint64_t begin)
 bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
 {
     if(osal_in_interrupt() || !stats.linked || !accept_sink(gen,conn))return false;
-    stats.streaming=session.owner.streaming;
     const struct hi3372_pcm_path *tx=hi3372_peer_iso_borrow(gen,conn,proof.set,proof.slot,
         proof.member,HI3372_PCM_TX);
     hi3372_pcm_config_route r=route(LOCAL_SOURCE);
