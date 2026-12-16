@@ -1448,6 +1448,7 @@ MEMBER_CLOCK_SEAL = 'f9d09b257eafacff36de3ef81be0995b3b992db23b87cb55a2998f2c060
 TX_RETIRE_SEAL = 'da0098522491fd925e4918445540137eb4b121e47d61eb79f2f1005e3e3bfc46'
 
 
+PARENT_IV_SEAL = 'a93c7b14fdeded214e9fd709de114a9e8087ab5ca8b9d07b21b85b4531f29f0e'
 AC1_SEAL = 'cdd457042f23bf09f2f37c6611687244f36a2eadb90106c5bc120a8f11c859b1'
 MEMBER_AUTH_SEAL = 'bd6a64991bf3fa9867446e208594611f87aff62c95102b1f83d2215499742575'
 MEMBER_QUEUE_SEAL = '1acb421952db135a8c3d158f56513c9fac2d5745f09c442e4082a8bb059ea69e'
@@ -1464,7 +1465,8 @@ def cancel_inputs(root, g, t, uart, read):
     retire = root == peer.ARTIFACTS/peer.TX_RETIRE_TRIAL
     history = root == peer.ARTIFACTS/peer.MEMBER_HISTORY_TRIAL
     queue = root == peer.ARTIFACTS/peer.MEMBER_QUEUE_TRIAL
-    ac1 = root == peer.ARTIFACTS/peer.AC1_TRIAL
+    parent_input = root == peer.ARTIFACTS/peer.PARENT_IV_TRIAL
+    ac1 = parent_input or root == peer.ARTIFACTS/peer.AC1_TRIAL
     auth = ac1 or root == peer.ARTIFACTS/peer.MEMBER_AUTH_TRIAL
     measured = auth or queue or history or retire or root == peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL
     check = measured or links or root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
@@ -1477,7 +1479,8 @@ def cancel_inputs(root, g, t, uart, read):
         if links:
             seal = IV_LAST_SEAL if iv_last else LINK_CHECK_SEAL
         if auth:
-            seal, release_id = (AC1_SEAL if ac1 else MEMBER_AUTH_SEAL), peer.MEMBER_AUTH_RELEASE
+            seal = PARENT_IV_SEAL if parent_input else AC1_SEAL if ac1 else MEMBER_AUTH_SEAL
+            release_id = peer.MEMBER_AUTH_RELEASE
             folder_name, flag, objects = 'hi3372-member-auth-20261214/checked', 'member-auth-1', 44
         elif queue:
             seal, release_id = MEMBER_QUEUE_SEAL, peer.MEMBER_QUEUE_RELEASE
@@ -1535,7 +1538,8 @@ def cancel_inputs(root, g, t, uart, read):
                                                        rx_lead(read('rx-lead'),endpoint),endpoint,sync)
         if links or measured:
             from iob_control_evidence import link_setup_observation
-            extra['link_setup'] = link_setup_observation(active,report['binding'],radio_plan,sync,extra['group_install'])
+            extra['link_setup'] = link_setup_observation(active,report['binding'],radio_plan,sync,
+                                                        extra['group_install'],parent_input=parent_input)
     return dict(**extra,window=root.name,manifest=seal,controller=control['controller'],
                 binding=report['binding'],start=report['start'],
                 terminal_loss=terminal_loss(report['fangge'],control['controller']),
@@ -1544,12 +1548,12 @@ def cancel_inputs(root, g, t, uart, read):
 
 
 def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_selection=False):
-    from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL
-    if Path(trial).name in (AC1_TRIAL, MEMBER_AUTH_TRIAL):
+    from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL
+    if Path(trial).name in (AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL):
         from tx_retire_relation import edge_profile
         edge_profile(Path(trial).name)
     root = Path(trial).resolve()
-    if root.name in (AC1_TRIAL, MEMBER_AUTH_TRIAL) and root != Path(trial).absolute():
+    if root.name in (AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL) and root != Path(trial).absolute():
         raise ValueError('redirected member auth archive')
     plan = json.loads((root/'plan.json').read_text())
     signed = plan['signed']
@@ -1694,7 +1698,9 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
                 auth = auth_choice.member_auth(suffix, decode_services(read('services')), extra['binding'],
                         extra['group_install'], extra['member_counters'], queue, extra['first_tx_icb'])
                 extra['member_auth'] = auth
-                if root.name == AC1_TRIAL:
+                if root.name == PARENT_IV_TRIAL:
+                    checks['same_parent_input_at_samples'] = extra['link_setup']['observed_same_relation']
+                if root.name in (AC1_TRIAL, PARENT_IV_TRIAL):
                     offset = t['reset_boundary']['offset']
                     if b'QUERY_SUITE_' in uart[:offset]:
                         raise ValueError('suite record before reset boundary')

@@ -308,11 +308,26 @@ class RejectionEvidence(unittest.TestCase):
         row=(b'[AUDIOCTRL] LINK_SETUP_RETIRED version=1 generation=1 epoch=1 acb=0 iob=1 checks=107 '
              b'unreadable=0 changed=0 selected=107 parent=107 child=107 parent_sync=101 child_sync=102 '
              b'parent_ctrl=3840 child_ctrl=3840 p168=0 p154=0 c168=0 c154=0 scope=local-task-only irq=0\r\n')
-        def decode(frame):
+        def decode(frame, *, parent_input=False):
             g=dict(complete=True,common_relation='same_installed_input',
                    points=[dict(parent_sync=101,child_sync=102)]*4)
-            return link_setup_observation(raw+b'\r\n'+frame,dict(t_acb=0),dict(parent=1,child=1,handle=1),102,g)
+            return link_setup_observation(raw+b'\r\n'+frame,dict(t_acb=0),dict(parent=1,child=1,handle=1),102,g,
+                                          parent_input=parent_input)
         parsed=decode(row)
+        receipt=(b'[AUDIOCTRL] PARENT_IV_RETIRED version=1 generation=1 epoch=1 acb=0 iob=1 '
+                 b'installed=1 retired=1 source=parent-sed scope=synthetic-single-member irq=0\r\n')
+        variant=decode(row+receipt,parent_input=True)
+        self.assertTrue(variant['observed_same_relation'])
+        self.assertFalse(variant['observed_different_relation'])
+        self.assertIsNone(variant['nonce_separation'])
+        self.assertIsNone(variant['mic_result'])
+        with self.assertRaises(ValueError):
+            decode(row+receipt)
+        for other in (b'',receipt+receipt,receipt.replace(b'iob=1',b'iob=2'),
+                      receipt.replace(b'retired=1',b'retired=0'),receipt.replace(b'epoch=1',b'epoch=2'),
+                      receipt.replace(b'parent-sed',b'child')):
+            with self.assertRaises(ValueError):
+                decode(row+other,parent_input=True)
         self.assertTrue(parsed['observed_different_relation'])
         self.assertEqual(parsed['t_parent_offset'],6)
         for key in ('engine_inputs','mic_result','delivery','air_packet'):

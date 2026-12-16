@@ -13,6 +13,21 @@ import observe_309 as follower
 
 
 class MemberHistoryInputs(unittest.TestCase):
+    @unittest.skipUnless((o.ARTIFACTS/o.PARENT_IV_TRIAL/'SHA256SUMS').is_file(),
+                         'sealed PARENT_IV required')
+    def test_parent_input_preserves_fault_exit_and_requires_own_receipt(self):
+        self._check_snapshot('PARENT_IV', 88, 0, ['local_stop_exit.authorized'], installed='MEMBER_AUTH')
+        trial = o.ARTIFACTS/o.PARENT_IV_TRIAL
+        import media_evidence
+        report = media_evidence.review(trial)
+        for record, name in ((report['fangge_checks'], 'same_parent_input_at_samples'),
+                             (report['link_setup'], 'observed_same_relation'),
+                             (report['link_setup']['parent_input'], 'retired')):
+            with self.subTest(name=name), patch.dict(record, {name: 0}), \
+                    patch.object(media_evidence, 'review', return_value=report):
+                with self.assertRaisesRegex(ValueError, 'installed-parent retirement'):
+                    o.member_clock_exit_evidence(trial)
+
     @unittest.skipUnless((o.ARTIFACTS/o.AC1_TRIAL/'SHA256SUMS').is_file(),
                          'sealed AC1 required')
     def test_ac1_same_g_install_requires_fresh_exit(self):

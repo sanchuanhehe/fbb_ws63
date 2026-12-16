@@ -96,13 +96,16 @@ def active_uart(raw, receipt, marker):
 def edge_profile(name):
     """Bind each RX_EDGE trace to its own seal, including a fresh T with the previous G."""
     import media_evidence as media
-    if name == t.AC1_TRIAL:
-        seal = getattr(media, 'AC1_SEAL', None)
+    if name in (t.AC1_TRIAL, t.PARENT_IV_TRIAL):
+        variant = name == t.PARENT_IV_TRIAL
+        tag = 'PARENT_IV' if variant else 'AC1'
+        seal = getattr(media, tag + '_SEAL', None)
         require(isinstance(seal, str) and re.fullmatch('[0-9a-f]{64}', seal)
                 and seal not in (media.MEMBER_QUEUE_SEAL, media.MEMBER_AUTH_SEAL,
                                  media.TX_RETIRE_SEAL, media.MEMBER_HISTORY_SEAL)
-                and seal not in SEALS.values(), 'unsealed or crossed AC1 window')
-        return seal, t.check_ac1_plan
+                and (not variant or seal != media.AC1_SEAL)
+                and seal not in SEALS.values(), f'unsealed or crossed {tag} window')
+        return seal, t.check_parent_iv_plan if variant else t.check_ac1_plan
     require(name in (t.MEMBER_QUEUE_TRIAL, t.MEMBER_AUTH_TRIAL), 'unknown RX_EDGE window')
     auth = name == t.MEMBER_AUTH_TRIAL
     seal = media.MEMBER_AUTH_SEAL if auth else media.MEMBER_QUEUE_SEAL
@@ -116,12 +119,14 @@ def edge_profile(name):
 def read_window(name, out, *, seal=None):
     root = BASE / name
     auth = name == t.MEMBER_AUTH_TRIAL
-    ac1 = name == t.AC1_TRIAL
-    if auth or ac1:
-        require(seal == edge_profile(name)[0] and root.resolve() == root,
-                'unbound AC1 archive' if ac1 else 'unbound MEMBER_AUTH archive')
-        if ac1:
-            require(not (root/'SHA256SUMS').is_symlink(), 'redirected AC1 seal')
+    variant = name == t.PARENT_IV_TRIAL
+    protected = variant or name == t.AC1_TRIAL
+    if auth or protected:
+        tag = 'PARENT_IV' if variant else ('AC1' if protected else 'MEMBER_AUTH')
+        expected, check = edge_profile(name)
+        require(seal == expected and root.resolve() == root, f'unbound {tag} archive')
+        if protected:
+            require(not (root/'SHA256SUMS').is_symlink(), f'redirected {tag} seal')
     digest = SEALS[name] if seal is None else seal
     seal = read_checked(root / 'SHA256SUMS', digest)
     hashes = {}
@@ -132,38 +137,41 @@ def read_window(name, out, *, seal=None):
         hashes[key] = sha
 
     def read(path):
-        if ac1:
+        if protected:
             target = root / path
-            require(target.resolve() == target and root in target.parents, 'redirected AC1 evidence')
+            require(target.resolve() == target and root in target.parents, f'redirected {tag} evidence')
         return read_checked(root / path, hashes[str(path)])
 
     plan = json.loads(read('plan.json'))
-    if ac1:
-        t.check_ac1_plan(plan)
+    if protected:
+        check(plan)
     receipt = json.loads(read('observe/result.json'))
     marker = json.loads(read('observe/announce-request.json'))
     require(plan['ws63_trial'] == name and plan['role_order'] == 'FangGe G / WS63 23121309 T'
             and json.loads(read('observe-exits.json')) == dict(ws63=0, fangge=0), 'window identity')
-    if auth or ac1:
+    if auth or protected:
+        scope = [0x230000, t.PARENT_IV_END if variant else t.RX_EDGE_END]
+        readback = t.PARENT_IV_READBACK if variant else (t.AC1_READBACK if protected else t.RX_EDGE_READBACK)
         # verified_announcer checks the original installation, full XIP, marker and plan.
         # Also bind this window's AP1 witnesses to its own seal, even when XIP is unchanged.
         for file in ('result.json', 'readback.cfg', 'openocd.log'):
             read('readback309/' + file)
-        if ac1:
-            require(len(read('readback309/application.bin')) == t.RX_EDGE_END - 0x230000,
-                    'short AC1 application readback')
+        if protected:
+            require(plan['ws63_flash_range'] == scope
+                    and len(read('readback309/application.bin')) == scope[1] - scope[0],
+                    f'short {tag} application readback')
     verified = t.verified_announcer(root)
     require(all(receipt[k] == v for k, v in verified.items())
             and verified['image'] == plan['ws63_signed'] and verified['package_sha256'] == plan['ws63_package']
             and verified['readback_sha256'] == hashes['readback309/application.bin'], 'T image receipt')
     uart = read(UART)
     raw = active_uart(uart, receipt, marker)
-    if auth or ac1:
+    if auth or protected:
         prefix = uart[:receipt['reset_boundary']['offset']]
-        require(verified['verified_scope'] == [0x230000, t.RX_EDGE_END]
-                and verified['readback_sha256'] == (t.AC1_READBACK if ac1 else t.RX_EDGE_READBACK)
-                and b'RX_EDGE' not in prefix and (not ac1 or b'QUERY_SUITE_' not in prefix),
-                'wrong AC1 AP1 or boot' if ac1 else 'wrong MEMBER_AUTH AP1 or boot')
+        require(verified['verified_scope'] == scope and verified['readback_sha256'] == readback
+                and b'RX_EDGE' not in prefix and (not protected or b'QUERY_SUITE_' not in prefix)
+                and (not variant or b'PARENT_IV_RETIRED' not in prefix),
+                f'wrong {tag} AP1 or boot')
         out['t_ap1_receipt_sha256'] = hashes['readback309/result.json']
     out.update(seal_sha256=digest, uart_sha256=hashes[str(UART)], plan_sha256=hashes['plan.json'],
                t_elf=plan['ws63_elf'], t_signed=plan['ws63_signed'], g_signed=plan['signed'],
@@ -250,7 +258,38 @@ def raw_bucket(r8, r10):
     return BINS[((r8 >> 7) & 1) | ((r10 >> 6) & 2)]
 
 
-def program_span(raw, tx, pc, out):
+def parent_drain(raw, tx):
+    """One fixed T window. Native retirement does not establish peer release."""
+    from tx_drain_evidence import board, rx_board
+    parent = tx['scope']['parent']
+    end = row(raw, 'END', 'node fault')
+    require(end['node'] == 2 and end['fault'] <= 0, 'unknown T endpoint exit')
+    fault = end['fault'] < 0
+    for marker in (b'[AUDIOPCM] FAULT_SOURCE_RUN ', b'[AUDIOPCM] QUERY_FAULT_DETAIL ',
+                   b'[AUDIOCTRL] SERVICE_CHANNEL_FAULT_RETIRED '):
+        require(raw.count(marker) == int(fault), 'crossed T fault evidence')
+    require(raw.count(b'[AUDIOCTRL] SERVICE_CHANNEL_RETIRED ') == int(not fault), 'crossed T normal evidence')
+    quiet = 'native tx rx associated queued inflight rx_used txpd buffers'
+    if fault:
+        quiet += ' tx_queued tx_inflight tx_done parent_alive'
+        retired = row(raw, 'SERVICE_CHANNEL_FAULT_RETIRED',
+                      'generation epoch fault native_fault owner_fault state native_retired ' + quiet, 'CTRL')
+        require(retired['epoch'] == tx['epoch'] and retired['state'] == 6 and retired['native_retired'] == 1
+                and min(retired[k] for k in ('fault', 'native_fault', 'owner_fault')) < 0, 'T fault identity')
+    else:
+        quiet += ' fault owner_fault term_failed'
+        retired = row(raw, 'SERVICE_CHANNEL_RETIRED', 'generation ' + quiet, 'CTRL')
+        drain = board(raw, parent)
+        rx = rx_board(raw, parent, tx['epoch'], tx['handle'])
+        require(drain['observation_pass'] and rx['observation_pass']
+                and drain['scope']['started'] == rx['owner']['started'] == 1
+                and not drain['scope']['collisions'], 'T STOP drain')
+    require(retired['generation'] == parent and not any(retired[k] for k in quiet.split()),
+            'unretired T channel')
+    return 'fault' if fault else 'stop'
+
+
+def program_span(raw, tx, pc, out, *, parent_trial=False):
     """Use one-new-PDU strict monotonicity, first four armed bases and terminal base.
 
     ws63_native_tx.c:1214-1235,1286-1355. Longest residency need not be last.
@@ -277,8 +316,13 @@ def program_span(raw, tx, pc, out):
         raise ValueError(', '.join(reasons))
     require(counter['observation_pass'] and counter['samples'] == [s['native'] for s in tx['samples']],
             'unbound TX counter or startup')
-    for tag, fields in [('TX_DRAIN_SCOPE', 'started ended collisions held'),
-                        ('TX_ACCEPT_SCOPE', 'expired_before_copy expired_after_copy clock_errors saturated'),
+    if parent_trial:
+        out['t_outlet'] = parent_drain(raw, tx)
+    if not parent_trial or out['t_outlet'] == 'fault':
+        drain = row(raw, 'TX_DRAIN_SCOPE', 'generation started ended collisions held')
+        require(drain['generation'] == parent and not any(drain[k] for k in ('started','ended','collisions','held')),
+                'TX_DRAIN_SCOPE')
+    for tag, fields in [('TX_ACCEPT_SCOPE', 'expired_before_copy expired_after_copy clock_errors saturated'),
                         ('TX_WINDOW_SCOPE', 'receipt before_copy after_copy publication saturated')]:
         check = row(raw, tag, 'generation ' + fields)
         require(check['generation'] == parent and all(check[k] == 0 for k in fields.split()), tag)

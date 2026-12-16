@@ -713,6 +713,8 @@ MEMBER_AUTH_ISOLATION = ARTIFACTS/'hi3372-member-auth-isolation-20261216'
 MEMBER_AUTH_DEPLOYMENT = 'e4730536cd73e47429e44ecc4cf421b84ce70791'
 AC1_ISOLATION = ARTIFACTS/'hi3372-ac1-isolation-20261216'
 AC1_DEPLOYMENT = '403cbbc4ba65a6f0c2d2af2483baaeccbd103c7a'
+PARENT_IV_ISOLATION = ARTIFACTS/'hi3372-parent-iv-isolation-20261216'
+PARENT_IV_DEPLOYMENT = 'ab5efeac862eba5f6d67fe1185ec1b9bdafc0475'
 MEMBER_HISTORY_ISOLATION = ARTIFACTS/'hi3372-member-history-isolation-20261214'
 MEMBER_HISTORY_DEPLOYMENT = 'a5410f376e673f00732b93273eda108ab6e88c12'
 
@@ -744,23 +746,26 @@ def _member_archives():
     auth = ARTIFACTS/MEMBER_AUTH_TRIAL
     yield MemberIsolation(auth, MEMBER_AUTH_ISOLATION, auth/'flash3372', MEMBER_AUTH_RELEASE,
                           ARTIFACTS/'hi3372-member-auth-20261214/checked/application.elf', 44)
-    yield MemberIsolation(ARTIFACTS/AC1_TRIAL, AC1_ISOLATION, auth/'flash3372', MEMBER_AUTH_RELEASE,
-                          ARTIFACTS/'hi3372-member-auth-20261214/checked/application.elf', 44)
+    for trial, folder in ((AC1_TRIAL, AC1_ISOLATION), (PARENT_IV_TRIAL, PARENT_IV_ISOLATION)):
+        yield MemberIsolation(ARTIFACTS/trial, folder, auth/'flash3372', MEMBER_AUTH_RELEASE,
+                              ARTIFACTS/'hi3372-member-auth-20261214/checked/application.elf', 44)
 
 
 def member_clock_exit_evidence(trial):
     """Replay the sealed fault exit only. Never invoke this from the media review itself."""
     from media_evidence import (MEMBER_CLOCK_SEAL, TX_RETIRE_SEAL, MEMBER_HISTORY_SEAL,
-                                MEMBER_QUEUE_SEAL, MEMBER_AUTH_SEAL, AC1_SEAL, review)
+                                MEMBER_QUEUE_SEAL, MEMBER_AUTH_SEAL, AC1_SEAL, PARENT_IV_SEAL, review)
     from observe_309 import _check_fault_exit
 
     trial = Path(trial).absolute()
     accepted, cancelled = 88, 0
     queue = trial == ARTIFACTS/MEMBER_QUEUE_TRIAL
-    ac1 = trial == ARTIFACTS/AC1_TRIAL
+    parent_input = trial == ARTIFACTS/PARENT_IV_TRIAL
+    ac1 = parent_input or trial == ARTIFACTS/AC1_TRIAL
     auth = ac1 or trial == ARTIFACTS/MEMBER_AUTH_TRIAL
     if ac1:
-        seal, deployment, image = AC1_SEAL, AC1_DEPLOYMENT, AC1_READBACK
+        seal, deployment, image = ((PARENT_IV_SEAL, PARENT_IV_DEPLOYMENT, PARENT_IV_READBACK)
+                                   if parent_input else (AC1_SEAL, AC1_DEPLOYMENT, AC1_READBACK))
         receipts, sent = ('plan-commit.txt',), 98
     elif auth:
         seal, deployment, image = MEMBER_AUTH_SEAL, MEMBER_AUTH_DEPLOYMENT, RX_EDGE_READBACK
@@ -803,6 +808,10 @@ def member_clock_exit_evidence(trial):
         # retirement check remains failed, as it did in MEMBER_HISTORY.
         if ac1 and not all(report['fangge_checks'][k] for k in ('suite_both_ac1', 'suite_binding')):
             raise ValueError('unverified protected selection or parent binding')
+        if parent_input and not (report['fangge_checks']['same_parent_input_at_samples']
+                                 and report['link_setup']['observed_same_relation']
+                                 and report['link_setup']['parent_input']['retired'] == 1):
+            raise ValueError('unverified installed-parent retirement')
         cm_report = report['member_auth']
         if (cm_report['generation'] != head['generation'] or cm_report['conn'] != 1
                 or cm_report['state'] != 0x11 or cm_report['indication'] is None

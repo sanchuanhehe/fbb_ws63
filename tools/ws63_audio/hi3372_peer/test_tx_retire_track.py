@@ -137,23 +137,49 @@ class ProtectedAc1(unittest.TestCase):
             read.assert_not_called()
 
     def test_requires_unchanged_g_fresh_t_and_selected_suite(self):
-        plan = x.old.t.ac1_plan()
+        self.protected_window(x.AC1_TRIAL)
+
+    def test_parent_exclusive_seal_rejects_prior_measurements(self):
+        self.assertEqual(x.selected_window(['--parent-iv']), x.PARENT_IV_TRIAL)
+        with patch('sys.stderr'), self.assertRaises(SystemExit):
+            x.selected_window(['--parent-iv', '--ac1'])
+        with patch.object(x, 'checked_edge_pc') as probe, patch.object(x.old, 'read_window') as read:
+            for seal in (None, '', 'e'*63, x.media.AC1_SEAL, x.media.MEMBER_AUTH_SEAL, *x.old.SEALS.values()):
+                with patch.object(x.media, 'PARENT_IV_SEAL', seal, create=True):
+                    self.assertFalse(x.report(x.PARENT_IV_TRIAL)['complete'])
+            probe.assert_not_called()
+            read.assert_not_called()
+
+    def test_parent_uses_unchanged_g_fresh_t_and_selected_suite(self):
+        self.protected_window(x.PARENT_IV_TRIAL)
+
+    def protected_window(self, name):
+        variant = name == x.PARENT_IV_TRIAL
+        if variant:
+            plan, seal, pc = x.old.t.parent_iv_plan(), 'PARENT_IV_SEAL', 0x349dfa
+            build, image, xip = x.PARENT_IV_BUILD, x.old.t.PARENT_IV_ELF, x.old.t.PARENT_IV_READBACK
+        else:
+            plan, seal, pc = x.old.t.ac1_plan(), 'AC1_SEAL', 0x349c7a
+            build, image, xip = x.AC1_BUILD, x.AC1_ELF, x.AC1_READBACK
         raw = (b'[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0\r\n'
                b'[AUDIOCTRL] QUERY_NATIVE_AUTH_ARMED generation=1 conn=0 acb=0 auth=1 enc=0 protection=0 initiator=0 irq=0\r\n'
                b'[AUDIOCTRL] QUERY_SUITE_SELECTED version=1 generation=1 conn=0 acb=0 cipher=1 kdf=1 integrity=0 protection=3840 irq=0\r\n'
                b'[AUDIOCTRL] QUERY_NATIVE_AUTH_READY generation=1 conn=0 acb=0 auth_seen=1 pair_seen=1 protection=3840 sealed=1 irq=0\r\n'
                b'RX_EDGE')
-        def run(candidate=plan, data=raw, ap1=x.AC1_READBACK, elf=x.AC1_ELF, g=x.old.t.MEMBER_AUTH_SIGNED):
-            def fixture(name, out, *, seal):
-                self.assertEqual((name, seal), (x.AC1_TRIAL, 'e'*64))
+        tag = b'[AUDIOCTRL] PARENT_IV_RETIRED version=1\r\n'
+        if variant:
+            raw += b'\r\n' + tag
+        def run(candidate=plan, data=raw, ap1=xip, elf=image, g=x.old.t.MEMBER_AUTH_SIGNED):
+            def fixture(window, out, *, seal):
+                self.assertEqual((window, seal), (name, 'e'*64))
                 out.update(t_ap1=ap1, t_elf=elf, g_signed=g)
                 return data, candidate, None, None, None
             with patch.object(x.old, 'read_window', side_effect=fixture):
-                result = x.report(x.AC1_TRIAL)
+                result = x.report(name)
                 self.assertFalse(result['complete'])
                 return result
-        with patch.object(x.media, 'AC1_SEAL', 'e'*64, create=True), patch.object(
-                x, 'checked_edge_pc', return_value=0x349c7a) as site, patch.object(
+        with patch.object(x.media, seal, 'e'*64, create=True), patch.object(
+                x, 'checked_edge_pc', return_value=pc) as site, patch.object(
                 x.media, 'tx_pd_startup', side_effect=ValueError('fixture ends at startup')) as startup:
             run(candidate=x.old.t.member_auth_plan())
             run(candidate=plan | dict(vendor_ac1_version=True))
@@ -163,39 +189,56 @@ class ProtectedAc1(unittest.TestCase):
             run(ap1=x.RX_EDGE_READBACK)
             run(elf=x.RX_EDGE_ELF)
             run(g=x.old.t.MEMBER_QUEUE_SIGNED)
+            run(data=raw + tag)
+            if variant:
+                run(candidate=x.old.t.ac1_plan())
+                run(candidate=plan | dict(vendor_parent_iv_version=True))
+                run(ap1=x.AC1_READBACK)
+                run(elf=x.AC1_ELF)
+                run(data=raw.replace(tag, b''))
             startup.assert_not_called()
             result = run()
-            self.assertEqual(result['normal_retire_pc'], 0x349c7a)
+            self.assertEqual(result['normal_retire_pc'], pc)
             self.assertTrue(result['t_cm_selection']['both_enabled'])
-            site.assert_called_with(x.old.BASE / x.AC1_BUILD)
+            site.assert_called_with(x.old.BASE / build)
             startup.assert_called_once_with(raw)
 
     @unittest.skipUnless((x.old.BASE / x.AC1_BUILD / 'manifest.json').is_file(), 'AC1 ELF archive required')
     def test_real_ac1_build_clock_callers_and_rx_before_rejection(self):
+        self.linked_sites(x.AC1_BUILD, 0x349c7a, 0x6eae4, 0x337680, 0)
+
+    @unittest.skipUnless((x.old.BASE / x.PARENT_IV_BUILD / 'manifest.json').is_file(), 'PARENT_IV ELF required')
+    def test_real_parent_clock_callers_and_rx_before_rejection(self):
+        self.linked_sites(x.PARENT_IV_BUILD, 0x349dfa, 0x6ec64, 0x337800, 0xb8)
+
+    def linked_sites(self, build, expected, size, base, shift):
         from native_prepare_evidence import section_bytes
-        root = x.old.BASE / x.AC1_BUILD
-        self.assertEqual(x.checked_edge_pc(root), 0x349c7a)
+        root = x.old.BASE / build
+        self.assertEqual(x.checked_edge_pc(root), expected)
         elf = (root/'ws63-audio.elf').read_bytes()
         symbols = (root/'symbols.txt').read_text()
         with self.assertRaises(ValueError):
             x.edge_return_pc(elf, symbols)  # stale RX_EDGE layout
-        host = bytearray(section_bytes(elf, dict(index=21, address=0x238690, size=0x6eae4)))
-        btc = bytearray(section_bytes(elf, dict(index=24, address=0x337680, size=0x235ea)))
+        with self.assertRaises(ValueError):
+            x.edge_return_pc(elf, symbols, build=x.AC1_BUILD if shift else x.PARENT_IV_BUILD)
+        host = bytearray(section_bytes(elf, dict(index=21, address=0x238690, size=size)))
+        btc = bytearray(section_bytes(elf, dict(index=24, address=base, size=0x235ea)))
         def pc(text=symbols):
             with patch('native_prepare_evidence.section_bytes', side_effect=[host, btc]):
-                return x.edge_return_pc(b'', text, build=x.AC1_BUILD)
-        self.assertEqual(pc(), 0x349c7a)
-        for wrong in (symbols.replace('0027f4e6 00000092 t rxpd_edge', '0027f4e6 00000092 T rxpd_edge'),
-                      symbols.replace('0028fd50', '0028f9c4'), symbols + '0027f4e6 00000092 t rxpd_edge\n'):
+                return x.edge_return_pc(b'', text, build=build)
+        self.assertEqual(pc(), expected)
+        row = f'{0x27f4e6+shift:08x} 00000092 t rxpd_edge'
+        for wrong in (symbols.replace(row, row.replace(' t ', ' T ')),
+                      symbols.replace(f'{0x28fd50+shift:08x}', '0028f9c4'), symbols + row + '\n'):
             with self.assertRaisesRegex(ValueError, 'FUNC identity'):
                 pc(wrong)
         for site in (0x278cf6, 0x278d00, 0x278d04, 0x349c20, 0x349c76, 0x34a9e8, 0x2803d6,
                      0x2803da, 0x280446, 0x280464, 0x27f50e, 0x27f55a):
-            data, base = (btc, 0x337680) if site >= 0x337680 else (host, 0x238690)
-            data[site-base] ^= 1
+            data, i = (btc, site-0x337680) if site >= 0x337680 else (host, site+shift-0x238690)
+            data[i] ^= 1
             with self.subTest(site=hex(site)), self.assertRaises(ValueError):
                 pc()
-            data[site-base] ^= 1
+            data[i] ^= 1
 
 
 class TicketEvidence(unittest.TestCase):

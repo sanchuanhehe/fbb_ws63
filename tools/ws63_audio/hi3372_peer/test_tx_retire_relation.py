@@ -76,6 +76,43 @@ class Relation(unittest.TestCase):
         self.assertEqual(self.compare(1)['reason'], 'missing RX index')
 
 
+class ParentOutlet(unittest.TestCase):
+    tx = dict(scope=dict(parent=1), handle=7, epoch=5)
+    quiet = b'native=0 tx=0 rx=0 associated=0 queued=0 inflight=0 rx_used=0 txpd=0 buffers=0 irq=0\n'
+
+    def test_normal_one_exclusive_stop_with_both_owners_quiet(self):
+        raw = (b'[AUDIOPCM] END node=2 fault=0 irq=0\n'
+               b'[AUDIOPCM] TX_DRAIN_SCOPE version=1 generation=1 started=1 ended=1 collisions=0 held=0 irq=0\n'
+               b'[AUDIOPCM] TX_LEDGER generation=1 valid=1 submitted=300 programmed=300 returned=300 '
+               b'cancelled=0 expired=0 security=0 collected=300 free=2 queued=0 inflight=0 done=0 irq=0\n'
+               b'[AUDIOPCM] RX_DRAIN_SCOPE version=1 generation=1 native_epoch=5 owner_epoch=5 handle=7 '
+               b'kind=0 cookie=1 sequence=1 epoch=9 started=1 ended=1 held=0 initialized=0 periodic_used=0 irq=0\n'
+               b'[AUDIOPCM] RX_DRAIN_NATIVE version=1 blocked_descriptors=0 discarded_copies=0 '
+               b'scope=component-lifetime-not-air irq=0\n'
+               b'[AUDIOPCM] RX_NATIVE released=100 stale=0 used=0 irq=0\n'
+               b'[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation=1 fault=0 owner_fault=0 term_failed=0 ' + self.quiet)
+        self.assertEqual(r.parent_drain(raw, self.tx), 'stop')
+        for key in (b'ended=1', b'collisions=0', b'owner_epoch=5', b'handle=7', b'free=2',
+                    b'collected=300', b'txpd=0', b'term_failed=0', b'periodic_used=0'):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                r.parent_drain(raw.replace(key, key[:-1]+b'4', 1), self.tx)
+        with self.assertRaises(ValueError):
+            r.parent_drain(raw + b'[AUDIOPCM] QUERY_FAULT_DETAIL version=1\n', self.tx)
+
+    def test_fault_must_not_be_relabelled_as_stop(self):
+        raw = (b'[AUDIOPCM] END node=2 fault=-8 irq=0\n'
+               b'[AUDIOPCM] FAULT_SOURCE_RUN version=1\n[AUDIOPCM] QUERY_FAULT_DETAIL version=1\n'
+               b'[AUDIOCTRL] SERVICE_CHANNEL_FAULT_RETIRED generation=1 epoch=5 fault=-8 native_fault=-8 '
+               b'owner_fault=-8 state=6 native_retired=1 tx_queued=0 tx_inflight=0 tx_done=0 parent_alive=0 '
+               + self.quiet)
+        self.assertEqual(r.parent_drain(raw, self.tx), 'fault')
+        for key in (b'epoch=5', b'tx_done=0', b'native_retired=1', b'generation=1', b'FAULT_SOURCE_RUN '):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                r.parent_drain(raw.replace(key, key[:-1]+b'3'), self.tx)
+        with self.assertRaises(ValueError):
+            r.parent_drain(raw.replace(b'node=2 fault=-8', b'node=2 fault=0'), self.tx)
+
+
 class CaptureBoundary(unittest.TestCase):
     def setUp(self):
         self.active = r.t.BOOT + b'\n' + r.t.ANNOUNCE
@@ -124,20 +161,28 @@ class CaptureBoundary(unittest.TestCase):
                     (root/key).write_bytes(files[key])
 
     def test_ac1_uses_only_this_boot_and_its_own_full_xip(self):
+        self.full_readback('AC1', r.t.ac1_plan)
+
+    def test_parent_uses_only_this_boot_and_its_own_full_xip(self):
+        self.full_readback('PARENT_IV', r.t.parent_iv_plan)
+
+    def full_readback(self, tag, plan_fn):
         import json
         import tempfile
         from pathlib import Path
         from unittest.mock import patch
         import media_evidence as media
-        app = b'A'*(0x3c5000-0x230000)
+        name = getattr(r.t, tag + '_TRIAL')
+        end = 0x3c5000 if tag == 'AC1' else 0x3c6000
+        self.assertEqual(r.t._readback_end(name), end)
+        app = b'A'*(end-0x230000)
         digest = hashlib.sha256(app).hexdigest()
         with tempfile.TemporaryDirectory() as tmp, patch.object(r, 'BASE', Path(tmp)), \
-                patch.object(r.t, 'AC1_READBACK', digest):
-            root = Path(tmp) / r.t.AC1_TRIAL
-            plan = r.t.ac1_plan()
-            self.assertEqual((plan['hi3372_trial'], plan['ws63_trial']),
-                             (r.t.MEMBER_AUTH_TRIAL, r.t.AC1_TRIAL))
-            self.assertEqual(plan['ws63_flash_range'], [0x230000, 0x3c5000])
+                patch.object(r.t, tag + '_READBACK', digest):
+            root = Path(tmp) / name
+            plan = plan_fn()
+            self.assertEqual((plan['hi3372_trial'], plan['ws63_trial']), (r.t.MEMBER_AUTH_TRIAL, name))
+            self.assertEqual(plan['ws63_flash_range'], [0x230000, end])
             image = dict(image=plan['ws63_signed'], package_sha256=plan['ws63_package'],
                          verified_scope=plan['ws63_flash_range'], readback_sha256=digest)
             files = {'plan.json':plan, 'observe/result.json':self.receipt | image,
@@ -156,9 +201,9 @@ class CaptureBoundary(unittest.TestCase):
                 manifest.write_text('\n'.join(entries)+'\n')
                 return hashlib.sha256(manifest.read_bytes()).hexdigest()
             def read(seal):
-                with patch.object(media, 'AC1_SEAL', seal, create=True), patch.object(
+                with patch.object(media, tag + '_SEAL', seal, create=True), patch.object(
                         r.t, 'verified_announcer', return_value=image):
-                    return r.read_window(r.t.AC1_TRIAL, {}, seal=seal)[0]
+                    return r.read_window(name, {}, seal=seal)[0]
             seal = seal_files()
             self.assertEqual(read(seal), self.active)
             with self.assertRaises(ValueError):
@@ -170,13 +215,20 @@ class CaptureBoundary(unittest.TestCase):
                     read(seal)
                 (root/key).write_bytes(files[key])
             files['readback309/application.bin'] = app[:-1]
-            with self.assertRaisesRegex(ValueError, 'short AC1'):
+            with self.assertRaisesRegex(ValueError, 'short ' + tag):
                 read(seal_files())
             files['readback309/application.bin'] = app
             files[str(r.UART)] = b'QUERY_SUITE_' + self.raw[len(b'QUERY_SUITE_'):]
             files['observe/result.json']['uart_sha256'] = hashlib.sha256(files[str(r.UART)]).hexdigest()
             with self.assertRaisesRegex(ValueError, 'AP1 or boot'):
                 read(seal_files())
+
+            if tag == 'PARENT_IV':
+                stale = b'PARENT_IV_RETIRED '
+                files[str(r.UART)] = stale + self.raw[len(stale):]
+                files['observe/result.json']['uart_sha256'] = hashlib.sha256(files[str(r.UART)]).hexdigest()
+                with self.assertRaisesRegex(ValueError, 'AP1 or boot'):
+                    read(seal_files())
 
     def test_stale_prefix_is_outside_gate(self):
         self.assertEqual(r.active_uart(self.raw, self.receipt, self.marker), self.active)

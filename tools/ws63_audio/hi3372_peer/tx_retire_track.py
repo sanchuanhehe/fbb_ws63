@@ -13,6 +13,7 @@ import tx_retire_relation as old
 from observe_309 import (TX_RETIRE_BUILD, TX_RETIRE_TRIAL, check_tx_retire_build,
                          check_tx_retire_plan, MEMBER_HISTORY_TRIAL, check_member_history_plan,
                          MEMBER_QUEUE_TRIAL, MEMBER_AUTH_TRIAL, check_rx_edge_build,
+                         PARENT_IV_TRIAL, PARENT_IV_BUILD,
                          AC1_TRIAL, AC1_BUILD, AC1_MANIFEST, AC1_ELF, AC1_READBACK, AC1_REVISION, check_ac1_build,
                          RX_EDGE_BUILD, RX_EDGE_MANIFEST, RX_EDGE_ELF, RX_EDGE_READBACK, RX_EDGE_REVISION)
 from sed_channels import RF
@@ -25,13 +26,18 @@ PC = 0x3494c2  # TX_RETIRE only
 
 
 def edge_return_pc(elf, symbols, *, build=RX_EDGE_BUILD):
-    """Pinned RX_EDGE r2 or AC1 T. The original caller PCs are not interchangeable."""
+    """Keep layout-specific pins and check the actual retirement and RX hook edges."""
     from native_prepare_evidence import section_bytes
-    require(build in (RX_EDGE_BUILD, AC1_BUILD), 'unknown RX_EDGE build')
+    require(build in (RX_EDGE_BUILD, AC1_BUILD, PARENT_IV_BUILD), 'unknown RX_EDGE build')
     plat = 0x238690
-    if build == AC1_BUILD:
+    if build == PARENT_IV_BUILD:
+        plen, btc = 0x6ec64, 0x337800
+        flush, teardown, free, clock, sample = 0x349d98, 0x34ab3c, 0x28fe08, 0x278da6, 0x28f06e
+        isr, phase, edge = 0x280396, 0x282c24, 0x27f59e
+    elif build == AC1_BUILD:
         plen, btc = 0x6eae4, 0x337680
         flush, teardown, free, clock, sample = 0x349c18, 0x34a9bc, 0x28fd50, 0x278cee, 0x28efb6
+        isr, phase, edge = 0x2802de, 0x282b6c, 0x27f4e6
     else:
         plen, btc = 0x6e71c, 0x3372b8
         flush, teardown, free, clock, sample = 0x349850, 0x34a5f4, 0x28f9c4, 0x278b4e, 0x28ec2a
@@ -42,9 +48,9 @@ def edge_return_pc(elf, symbols, *, build=RX_EDGE_BUILD):
                 'evt_task_gle_iob_tx_node_free': (free, 356),
                 '__wrap_dts_gle_read_cur_clock': (clock, 30),
                 'ws63_native_tx_flush_clock': (sample, 160)}
-    if build == AC1_BUILD:
-        expected.update(evt_task_gle_iob_process_rx_desc_isr=(0x2802de, 0x424),
-                        ws63_native_iob_rx_phase_record=(0x282b6c, 0x32e), rxpd_edge=(0x27f4e6, 0x92))
+    if build != RX_EDGE_BUILD:
+        expected.update(evt_task_gle_iob_process_rx_desc_isr=(isr, 0x424),
+                        ws63_native_iob_rx_phase_record=(phase, 0x32e), rxpd_edge=(edge, 0x92))
     names = [p for line in symbols.splitlines() if (p := line.split()) and p[-1] in expected]
     require(sorted(names) == sorted([f'{address:08x}', f'{size:08x}', 't' if name == 'rxpd_edge' else 'T', name]
                                     for name, (address, size) in expected.items()), 'RX_EDGE FUNC identity')
@@ -60,18 +66,18 @@ def edge_return_pc(elf, symbols, *, build=RX_EDGE_BUILD):
     i = clock-plat+8
     require(host[i:i+8] == b'\x9f\x07'+struct.pack('<I',flush)+b'\xb1\x07', 'RX_EDGE clock caller')
     jal(host, plat, clock+22, sample)
-    if build == AC1_BUILD:
+    if build != RX_EDGE_BUILD:
         # Independently bind the receive window to the linked descriptor hook.
         # Phase sampling precedes the DONE gate on word+26. rxpd_edge runs
         # before the 0x3b3f software rejection, not at application delivery.
-        jal(host, plat, 0x2803d6, 0x282b6c)
-        jal(host, plat, 0x280446, 0x27f4e6)
+        jal(host, plat, isr+0xf8, phase)
+        jal(host, plat, isr+0x168, edge)
         for site, literal in (
-                (0x278d00, '6394f400'),                   # clock return-PC guard
-                (0x2803da, '014a63d70b003c2c034ab4011baa4711'),  # DONE, +26/+27
-                (0x280464, '9f0a3f3b0000b37a5c01'),       # mask after capture
-                (0x27f50e, '13d4570019cc23209522'),       # first non-empty word >> 5
-                (0x27f55a, '63560700d821dc319b27f710')):  # DONE, +4/+5
+                (clock+0x12, '6394f400'),                   # clock return-PC guard
+                (isr+0xfc, '014a63d70b003c2c034ab4011baa4711'),  # DONE, +26/+27
+                (isr+0x186, '9f0a3f3b0000b37a5c01'),       # mask after capture
+                (edge+0x28, '13d4570019cc23209522'),       # first non-empty word >> 5
+                (edge+0x74, '63560700d821dc319b27f710')):  # DONE, +4/+5
             value = bytes.fromhex(literal)
             require(host[site-plat:site-plat+len(value)] == value, 'AC1 observation gate')
     jal(controller, btc, teardown+44, free)  # same free function, never the normal return PC
@@ -79,7 +85,10 @@ def edge_return_pc(elf, symbols, *, build=RX_EDGE_BUILD):
 
 
 def checked_edge_pc(build):
-    if build.name == AC1_BUILD:
+    if build.name == PARENT_IV_BUILD:
+        old.t.check_parent_iv_build(build)
+        digest, revision, elf = old.t.PARENT_IV_MANIFEST, old.t.PARENT_IV_REVISION, old.t.PARENT_IV_ELF
+    elif build.name == AC1_BUILD:
         check_ac1_build(build)
         digest, revision, elf = AC1_MANIFEST, AC1_REVISION, AC1_ELF
     else:
@@ -258,11 +267,13 @@ def report(window=TX_RETIRE_TRIAL):
     """Never accept a free-form path, unpinned seal or a different G's otherwise valid T."""
     out = dict(window=window, complete=False)
     try:
-        ac1 = window == AC1_TRIAL
+        variant = window == PARENT_IV_TRIAL
+        ac1 = variant or window == AC1_TRIAL
         edge = ac1 or window in (MEMBER_QUEUE_TRIAL, MEMBER_AUTH_TRIAL)
         if edge:
             seal, check = old.edge_profile(window)
-            pc = checked_edge_pc(old.BASE / (AC1_BUILD if ac1 else RX_EDGE_BUILD))
+            build = PARENT_IV_BUILD if variant else (AC1_BUILD if ac1 else RX_EDGE_BUILD)
+            pc = checked_edge_pc(old.BASE / build)
         else:
             require(window in (TX_RETIRE_TRIAL, MEMBER_HISTORY_TRIAL), 'unsupported paired window')
             if window == MEMBER_HISTORY_TRIAL:
@@ -276,17 +287,21 @@ def report(window=TX_RETIRE_TRIAL):
         check(plan)
         require(edge == ('vendor_rxpd_window_version' in plan) == (b'RX_EDGE' in raw), 'crossed RX_EDGE profile')
         require(ac1 == ('vendor_ac1_version' in plan) == (b'QUERY_SUITE_' in raw), 'crossed AC1 profile')
+        require(variant == ('vendor_parent_iv_version' in plan)
+                and raw.count(b'PARENT_IV_RETIRED ') == raw.count(b'[AUDIOCTRL] PARENT_IV_RETIRED ') == int(variant),
+                'crossed PARENT_IV profile')
         if ac1:
             from auth_choice import require_ac1_selected
-            require(out['t_elf'] == AC1_ELF and out['t_ap1'] == AC1_READBACK
-                    and out['g_signed'] == old.t.MEMBER_AUTH_SIGNED, 'crossed AC1 pair')
+            expected = (old.t.PARENT_IV_ELF, old.t.PARENT_IV_READBACK) if variant else (AC1_ELF, AC1_READBACK)
+            require((out['t_elf'], out['t_ap1']) == expected and out['g_signed'] == old.t.MEMBER_AUTH_SIGNED,
+                    'crossed protected pair')
             out['t_cm_selection'] = require_ac1_selected(raw)
             out['normal_retire_pc'] = pc
         elif edge:
             require(out['t_elf'] == RX_EDGE_ELF and out['t_ap1'] == RX_EDGE_READBACK,
                     'crossed RX_EDGE T image')
         tx = media.tx_pd_startup(raw)
-        lo, hi = old.program_span(raw, tx, pc, out)
+        lo, hi = old.program_span(raw, tx, pc, out, parent_trial=variant)
         peer, start = old.start_binding(raw, plan, verified, marker, read)
         if edge:
             from rx_edge import replay_window
@@ -318,6 +333,9 @@ def report(window=TX_RETIRE_TRIAL):
             'valid role env_events sed62 sed98 sed100 sed156'))
         if b'[AUDIOPCM] FAULT_SOURCE_RUN ' in raw:
             out['fault_output'] = fault_outlet(raw, scope)
+        if variant:
+            out['retirement_scope'] = ('T-local ticket coverage only. Zero non-empty observations cannot '
+                                       'establish improvement. No RF, delivery, fault cleanup or normal STOP verdict.')
         out['complete'] = True
     except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
         out['reason'] = str(exc)
@@ -335,6 +353,8 @@ def selected_window(argv=None):
                       help='replay the separately sealed member auth G and re-read RX_EDGE T')
     pair.add_argument('--ac1', action='store_const', dest='window', const=AC1_TRIAL,
                       help='replay the separate AC1 T window with its unchanged MEMBER_AUTH G')
+    pair.add_argument('--parent-iv', action='store_const', dest='window', const=PARENT_IV_TRIAL,
+                      help='replay the sealed PARENT_IV T window with the unchanged MEMBER_AUTH G')
     return parser.parse_args(argv).window or TX_RETIRE_TRIAL
 
 

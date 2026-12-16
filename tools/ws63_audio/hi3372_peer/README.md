@@ -2828,3 +2828,17 @@ PARENT_IV 的离线检查复用上节 PYTHONPATH，依赖 AC1 和方格 MEMBER_A
 以上仅读文件。正式安装前还要以冷启动前独立 AP1 读回确认 1662976 字节。
 实际 309 烧录入口使用专属固件哈希并复位，方格复用原镜像。两个观察器受
 parent_iv_plan 锁定，禁止用旧轮次路径再次启动。
+
+已封存的 PARENT_IV 使用下列离线回放。工作目录为仓库根目录，依赖 Python 3、
+sha256sum、cmp、同一批原始归档、ELF 和清单。无需设备，不复位或写入。
+
+    a=artifacts/ws63-audio
+    bash "$a/hi3372-parent-iv-result-20261216/evaluate.sh" check
+    python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --parent-iv-flow
+    python3 -B tools/ws63_audio/hi3372_peer/tx_retire_track.py --parent-iv
+
+check 比对三份 JSON 和各自退出码。本轮 paired 为 1，flow、retirements 各为 0。
+回放一致仅说明重现了原结论。核查传输时用 flow.json 分开看两端入口和消费，用
+paired.json 的 link_setup 核对父子安装、同一代次受保护选择及回读，用
+retirements.json 的 rows 看逐票退休。不从原始状态推断 MIC、成功发送或真实投递。
+observe_3372.member_clock_exit_evidence 仅确认故障终态，保留本地 STOP 原失败。

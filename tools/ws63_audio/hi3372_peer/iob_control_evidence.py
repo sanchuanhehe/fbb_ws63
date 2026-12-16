@@ -642,7 +642,7 @@ def child_setup_observation(raw):
                 mic_valid=None, delivery=None)
 
 
-def link_setup_observation(raw, binding, plan, sync, group):
+def link_setup_observation(raw, binding, plan, sync, group, *, parent_input=False):
     """Compare two local observations via the already bound B2 and public sync fields."""
     keys = ('version generation epoch acb iob checks unreadable changed selected parent child '
             'parent_sync child_sync parent_ctrl child_ctrl p168 p154 c168 c154 irq')
@@ -678,10 +678,22 @@ def link_setup_observation(raw, binding, plan, sync, group):
                          for p in group['points']))
     matched_here = bool(bound and all(row[k] == count for k in ('selected','parent','child')))
     primary = bool(valid and row['p168'] != 2 and row['p154'] != 2)
-    return dict(record=row,child_setup=child,complete=complete,public_words_match=bound,
+    receipt = _row(raw, 'PARENT_IV_RETIRED', 'version generation epoch acb iob installed retired irq', 'CTRL')
+    extra = {}
+    if parent_input:
+        require(raw.count(b'PARENT_IV_RETIRED') == 1 and receipt == dict(
+            version=1, generation=row['generation'], epoch=row['epoch'], acb=row['acb'], iob=row['iob'],
+            installed=1, retired=1, source='parent-sed', scope='synthetic-single-member', irq=0),
+            'missing or unbound installed-parent receipt')
+        extra = dict(parent_input=receipt, observed_same_relation=bool(matched_here and
+                     not any(row[k] for k in ('p168','p154','c168','c154')) and
+                     group['common_relation']=='same_installed_input'), nonce_separation=None)
+    else:
+        require(b'PARENT_IV_RETIRED' not in raw, 'unexpected installed-parent receipt')
+    return dict(**extra,record=row,child_setup=child,complete=complete,public_words_match=bound,
                 t_parent_offset=(6 if primary else 182) if valid else None,
                 t_matches_at_samples=matched_here,g_relation=group['common_relation'],
-                observed_different_relation=bool(matched_here and primary and not row['c168']
+                observed_different_relation=bool(not parent_input and matched_here and primary and not row['c168']
                                                  and not row['c154'] and group['common_relation']=='same_installed_input'),
                 engine_inputs=None,mic_result=None,air_packet=None,delivery=None)
 
@@ -764,8 +776,8 @@ def iv_receive_counts(track, native, delivery, length=None, *, detail=False):
 
 def iv_window(trial, *, detail=False):
     """Use the signed-image, actual START and ownership gates of the existing paired reviewer."""
-    from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL
-    if trial.name in (AC1_TRIAL, MEMBER_AUTH_TRIAL):
+    from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL
+    if trial.name in (AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL):
         from tx_retire_relation import edge_profile
         edge_profile(trial.name)
         require(trial == ARTIFACTS/trial.name and trial.resolve() == trial, 'wrong MEMBER_AUTH phase')
@@ -776,7 +788,7 @@ def _protected_track(trial,report):
     """The paired reviewer already checked the images, boot and complete seal."""
     import map_replay
     import observe_309 as t
-    if trial.name in (t.MEMBER_QUEUE_TRIAL, t.MEMBER_AUTH_TRIAL, t.AC1_TRIAL):
+    if trial.name in (t.MEMBER_QUEUE_TRIAL, t.MEMBER_AUTH_TRIAL, t.AC1_TRIAL, t.PARENT_IV_TRIAL):
         from rx_edge import replay_window
         from tx_retire_relation import edge_profile, read_window
         seal, check = edge_profile(trial.name)
@@ -1358,20 +1370,22 @@ if __name__ == '__main__':
     mode.add_argument('--rx-rejection', action='store_true', help='compare RX_LEAD against archived per-role RX errors')
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     mode.add_argument('--iv-order', action='store_true', help='compare the two frozen protected 309 initialization orders')
+    mode.add_argument('--parent-iv-flow', action='store_true', help='report receive flow for the single installed-parent input trial')
     mode.add_argument('--ac1-flow', action='store_true', help='verify the protected AC1 window and report its receive flow')
     mode.add_argument('--rx-flow', action='store_true', help='separate raw, queried, offered and queued counts in MEMBER_AUTH')
     mode.add_argument('--unicast-label', action='store_true', help='pair the G label producer with the two original journals')
     mode.add_argument('--member-cadence', action='store_true', help='test the G clock against bracketed event advances')
     mode.add_argument('--member-clock', action='store_true', help='compare the sealed G clock window with IV_LAST')
     args = parser.parse_args()
-    if (args.iv_order or args.rx_flow or args.ac1_flow or args.unicast_label or args.member_cadence or args.member_clock) and (
+    if (args.iv_order or args.rx_flow or args.ac1_flow or args.parent_iv_flow or args.unicast_label or args.member_cadence or args.member_clock) and (
             args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
         parser.error('comparison requires the original sealed windows and no export')
     if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.rx_flow or args.ac1_flow:
-        from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL
-        flow = iv_window(ARTIFACTS/(AC1_TRIAL if args.ac1_flow else MEMBER_AUTH_TRIAL), detail=True)
+    if args.rx_flow or args.ac1_flow or args.parent_iv_flow:
+        from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL
+        target = PARENT_IV_TRIAL if args.parent_iv_flow else AC1_TRIAL if args.ac1_flow else MEMBER_AUTH_TRIAL
+        flow = iv_window(ARTIFACTS/target, detail=True)
         report = {k:flow[k] for k in ('window','manifest','binding','uart_sha256','t_native','t_rx_service',
                                       't_periodic','t_media','g_host','g_media','normal_release')}
     elif args.member_clock:
