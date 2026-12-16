@@ -169,6 +169,47 @@ static void immediate_fault_and_borrows(void)
     assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STOPPING && !status(&f).eligible);
     assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_READY && !status(&f).consumed && f.consumed==1);
 }
+static void stop_in_retirement(void *u,audio_stream_handle h,uint32_t ticket,audio_result r)
+{
+    fixture *f=u;
+    assert(audio_request(&f->core,AUDIO_STOP,NULL)==AUDIO_OK);
+    sent(u,h,ticket,r); /* Only the time after acceptance crosses the boundary. */
+}
+
+static void retirement_before_sink(void)
+{
+    for(unsigned i=0;i<4;i++) {
+        fixture f;setup(&f);audio_stream_handle tx,rx;uint32_t ticket;uint8_t p[320]={0};
+        f.core.callbacks.sent=stop_in_retirement;
+        if(i==0)f.core.callbacks.consume=NULL;
+        assert(audio_get_streams(&f.core,&tx,&rx)==AUDIO_OK);
+        assert(audio_submit(&f.core,tx,p,sizeof(p),f.time,&ticket)==AUDIO_OK);
+        frame(&f,10,1);
+        f.time=f.core.next_playout;
+        if(i==1) {
+            assert(audio_poll(&f.core)==AUDIO_OK && sink_calls==1);
+            frame(&f,11,0); /* Awaiting RX at STOP. Cross the next slot during sent(). */
+            f.time=f.core.next_playout+9999;
+            f.sent_delay_us=1;
+        } else if(i==2)f.sent_delay_us=100000;
+        assert(audio_backend_tx_done(&f.core,tx.generation,ticket,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+        assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STOPPING && f.sent==1);
+        audio_stop_status s=status(&f);
+        assert(!s.native_quiet && s.tail_done_us==f.time && s.eligible==(i!=1));
+        assert(s.eligible==s.consumed+s.expired+s.cancel_after && !s.expired);
+        assert(s.cancel_before==(i==1) && s.cancel_after==(i==0 || i==2));
+        assert(s.consumed==(i==3) && f.received==1 && sink_calls==(i==1 || i==3));
+        assert(!f.zeros && !f.core.stats.rx_used && !f.core.stats.rx_late &&
+            !f.core.stats.rx_expire_before && f.core.stats.consumed==sink_calls);
+        assert(s.tail_result==(i==0?AUDIO_E_UNSUPPORTED:i==2?AUDIO_E_TIMEOUT:AUDIO_OK));
+        assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_READY);
+        assert(status(&f).native_quiet && f.core.stats.credits==2 && !f.core.stats.tx_used);
+        audio_stop_trace trace;
+        assert(audio_backend_stop_trace(&f.core,s.generation,s.token,0,NULL,&trace)==AUDIO_OK);
+        assert(trace.records==s.eligible && !trace.fault);
+    }
+}
+
 static void slow_sink_and_gaps(void)
 {
     fixture f;setup(&f);frame(&f,1,1);frame(&f,3,1);uint64_t first=f.core.next_playout;
@@ -307,7 +348,7 @@ static void full_tail_trace(void)
 int main(void)
 {
     normal_and_restart();replacement_identity();delayed_backend_and_deadlines();
-    immediate_fault_and_borrows();slow_sink_and_gaps();
+    immediate_fault_and_borrows();retirement_before_sink();slow_sink_and_gaps();
     rebuffer_wrap_and_missed_cursor();
     actual_failure_decisions();
     full_tail_trace();

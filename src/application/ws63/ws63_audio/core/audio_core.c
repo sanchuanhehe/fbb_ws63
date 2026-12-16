@@ -1165,6 +1165,9 @@ static void sink_poll(audio_context *c)
     /* RX and completion callbacks have returned. Never backdate consumption
      * or calibrated deadline accounting to this poll's entry timestamp. */
     uint64_t t=now(c);
+    /* A callback may have requested STOP after control_poll. Settle copies
+     * and the drain deadline before advancing the playback cursor. */
+    if(c->state==AUDIO_STOPPING)stop_tail_progress(c,t);
     uint64_t previous_sink=c->previous_sink_us;c->previous_sink_us=t;
     int draining=c->state==AUDIO_STOPPING && c->stop_status.policy==AUDIO_STOP_DRAIN &&
         c->stop_status.phase==AUDIO_STOPPING_DRAIN;

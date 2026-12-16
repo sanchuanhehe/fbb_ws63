@@ -1276,3 +1276,27 @@ RX 槽已空，后端仍持有 TX。原代码等下一次控制轮询才记录�
 原失败及前后对照在 `artifacts/ws63-audio/stop-tail-return-20261217/`。
 `repro.log` 为修复前正式回归断言，`results.py` 复算两组前后日志。
 清单 30 项，SHA-256 `63f7015f6451d6aaa3cf01570fffe4e90a1e9c69bf535e3935a7454cacf25f09`。
+
+### 2026-12-17　发送退休回调中受理 STOP
+
+基于 357ab114a。任务先处理控制请求，再调用发送退休、接收和消费阶段。
+若应用在退休回调中异步请求 STOP，本轮已错过第一道尾帧检查。此前未安装
+消费者时，已交付副本会被核心计为消费 1 次，而应用消费、尾部归还记录
+和取消数均为 0。即使安装了消费者，回调从 1079999 µs 再占用 1 µs，
+待回调的下一帧也会从 STOP 前置取消误记为过期。
+
+`sink_poll` 在回调借用结束、持有原锁并读取实际时刻后，只对 STOPPING
+再调用已有的 `stop_tail_progress`。没有消费者时记已交付取消 1、尾部结果
+UNSUPPORTED，尚未回调的副本计前置取消。排空界限已到仍记超时。正常尾帧
+按原时轴消费。不能据本地排空结果发布 READY，后端必须静止且 TX 票据退清。
+未改变 STOP 报文、播放时轴、2 s 保护期或 credit 规则。
+
+主机 `tests/test_stop_tail.c` 新增四个分支，原实现首项断言失败，修复后
+通过。公共终端独立对照 5 组，两个反例消失，三个控制相同。两池 Clang
+ASan、UBSan 和泄漏检查 1849/1849、1851/1851 通过。未以此解释实板丢帧，
+本节点未部署到设备。复现沿用上文构建和 `ctest -R` 命令。
+
+证据 `artifacts/ws63-audio/callback-stop-20261217/`，red.log、pre.log、
+post.log、applied.diff、host/。core.diff 是试作，applied.diff 对应实际源码。
+在该目录运行 `python3 -B check.py` 重核前后数据。清单 29 项，摘要
+`e2ee83a69681aa5d76a6c91c9f0a8721fb475e76b93486bb52324ac94e4185ab`。
