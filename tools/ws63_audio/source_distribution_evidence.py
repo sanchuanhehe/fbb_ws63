@@ -837,8 +837,64 @@ def residency_bounds(record):
         scope='set bounds inside original saved clock window;not pure CPU,busywait attribution,whole-source scope or WCET')
 
 
-def budget_partition(formal):
-    """Exact same-population sums. Marginal maxima cannot bound joined jobs.
+def _flush_brackets(flush,core,remainder):
+    """Bound the last stream's refresh from a matching prefix and part maxima.
+
+    The first STOP has no SOURCE_FLUSH_SCOPE. Never project the last stream's
+    session refresh time backwards or assume the uncovered jobs cost zero.
+    """
+    k=core['budget'];n=k['jobs']
+    if flush is None:
+        return 0,remainder
+    if not isinstance(flush,dict) or flush.get('observation_pass') is not True:
+        raise ValueError('invalid flush observation')
+    if flush.get('selected') is False and not any(key in flush for key in ('record','prefix')):
+        return 0,remainder
+    s=flush['record'];prefix=flush['prefix']
+    if (flush['selected'] is not True or flush['all_jobs_profiled'] is not True or
+            any(type(s[f]) is not int for f in ('parent','generation','completed','profiled','samples','omitted')) or
+            (s['parent'],s['generation'])!=(k['parent'],k['generation']) or
+            s['completed']!=n or s['profiled']!=n or s['samples']!=len(prefix) or
+            s['omitted']!=n-len(prefix) or not 0<len(prefix)<=n):
+        raise ValueError('flush observations belong to a different or incomplete population')
+    ingress=s.get('pre_tx_ingress',0)
+    if type(ingress) is not int or ingress not in (0,1):
+        raise ValueError('invalid pre-TX ingress version')
+    keys=('session_refresh','pre_TX_ingress_and_TX_drain' if ingress else 'TX_drain',
+          'BODY_RX_guard','core_fallback_and_return')
+    parts=[]
+    for a,b in zip(prefix,core['prefix'],strict=True):
+        r=a['record']
+        if (any(type(r[f]) is not int for f in ('parent','generation','slot','ticket','post','index',
+                                                 'backend_us','tx_us','rx_us')) or
+                any(r[f]!=b[f] for f in ('parent','generation','slot','ticket','post')) or
+                (r['index'],r['backend_us'],r['tx_us'])!=(b['source_index'],b['backend_us'],b['return_us'])):
+            raise ValueError('flush prefix does not match its core sample')
+        row=[a['intervals_us'][f] for f in keys]
+        if (any(type(t) is not int or not 0<=t<2**64 for t in row) or sum(row)!=a['total_us']
+                or row[1]!=r['tx_us']-r['backend_us'] or row[2]!=r['rx_us']-r['tx_us']):
+            raise ValueError('invalid flush prefix intervals')
+        parts.append(row)
+    def bounds(prefix,maximum):
+        if type(maximum) is not int or not max(prefix)<=maximum<2**64:
+            raise ValueError('flush prefix exceeds maximum')
+        # A maximum absent from the saved prefix occurred at least once later.
+        low=sum(prefix)+(maximum if maximum>max(prefix) else 0)
+        high=sum(prefix)+s['omitted']*maximum
+        if low>high:raise ValueError('inconsistent full flush prefix')
+        return low,high
+    before,drain,rx,tail=[bounds(col,s['max_'+name+'_us'])
+        for col,name in zip(zip(*parts),('backend','tx','rx','tail'),strict=True)]
+    if not drain[0]<=k['before_sum']+k['core_sum']<=drain[1]:
+        raise ValueError('TX span inconsistent with flush population')
+    lo=max(before[0],remainder-rx[1]-tail[1])
+    hi=min(before[1],remainder-rx[0]-tail[0])
+    if lo>hi:raise ValueError('empty intersection for flush remainder')
+    return lo,hi
+
+
+def budget_partition(formal,*,last_flush=None):
+    """Exact same-population sums and complementary endpoint bounds.
 
     TX drain returns on accepted AND rejected submissions. Its endpoint is
     neither native publication nor safe retirement. Preserve the original
@@ -876,22 +932,29 @@ def budget_partition(formal):
                 raise ValueError('bounded exhaustive original sums required')
             flush_remainder=sums[4]-k['before_sum']-k['core_sum']
             if flush_remainder<0:raise ValueError('core intervals exceed same flush population')
-            critical=sum(sums[:4])+k['before_sum']+k['core_sum']
-            tail=flush_remainder+sums[5]
-            assert critical+tail==b['total_us']
+            # Step 0 follows session refresh. The residue spans BOTH ends
+            # of the measured core interval; it is not all post-TX time.
+            flush=last_flush if i==1 else None
+            lo,hi=_flush_brackets(flush,c,flush_remainder)
+            floor=sum(sums[:4])+k['before_sum']+k['core_sum']
+            def bounds(a,z):
+                return dict(sum_us=dict(lower=a,upper=z),mean_us=dict(lower=a/n,upper=z/n))
             parts=dict(zip(PHASES[:4],sums[:4]),backend_to_core_entry=k['before_sum'],
-                core_entry_to_TX_drain_return=k['core_sum'],TX_drain_to_flush_return=flush_remainder,
+                core_entry_to_TX_drain_return=k['core_sum'],flush_before_backend_plus_after_TX_return=flush_remainder,
                 flush_to_Host_exit=sums[5])
             records.append(dict(index=i,parent=b['parent'],generation=b['generation'],jobs=n,
                 sum_us=parts,mean_us={key:value/n for key,value in parts.items()},
-                due_to_TX_drain_return=dict(sum_us=critical,mean_us=critical/n),
-                TX_drain_return_to_Host_exit=dict(sum_us=tail,mean_us=tail/n),
+                flush_prefix_jobs=len(flush['prefix']) if flush and flush['selected'] else 0,
+                flush_entry_to_backend_bounds=bounds(lo,hi),
+                TX_drain_to_flush_return_bounds=bounds(flush_remainder-hi,flush_remainder-lo),
+                due_to_TX_drain_return_bounds=bounds(floor+lo,floor+hi),
+                TX_drain_return_to_Host_exit_bounds=bounds(b['total_us']-floor-hi,b['total_us']-floor-lo),
                 whole_job=dict(sum_us=b['total_us'],mean_us=b['total_us']/n)))
     except (ValueError,KeyError,TypeError,ZeroDivisionError) as error:errors.append(str(error))
-    return dict(version=1,records=records,errors=errors,observation_pass=not errors,
+    return dict(version=2,records=records,errors=errors,observation_pass=not errors,
         full_population=not errors,joined_extrema_available=False,per_job_budget_verdict_available=False,
         native_publication_proven=False,CPU_bound=False,causation_proven=False,full_acceptance=False,
-        scope='same-population telescoping sums only;TX drain includes rejected calls;whole callback retained;not native acceptance,retirement,CPU,WCET or quality verdict')
+        scope='Same-population wall sums. Bounds split the unassigned flush interval before refresh return and after TX drain, including refused calls. No CPU, WCET or quality verdict.')
 
 
 def body_preparation_observation(data,timing):
@@ -1013,7 +1076,14 @@ def main():
         boards[serial]=dict(node=b['node'],native_role=b['role'],build=expected['build'],image_sha256=expected['image_sha256'],
             build_manifest_sha256=b['build_manifest_sha256'],selection=b['selection'],
             source_actual_spans_us=[s['actual_source_span_us'] for s in formal['streams']] or None,critical_path=q)
-        if args.budget_partition:boards[serial]['budget_partition']=budget_partition(b['formal'])
+        if args.budget_partition:
+            flush=b['timing'].get('source_flush')
+            # Older reports may supply only a critical-path prefix. Without
+            # declared coverage it may not narrow the retained STOP bounds.
+            if isinstance(flush,dict) and flush.get('observation_pass') is True and (
+                    'selected' not in flush and 'all_jobs_profiled' not in flush):
+                flush=None
+            boards[serial]['budget_partition']=budget_partition(b['formal'],last_flush=flush)
         if args.tx_expiry:boards[serial]['tx_expiry']=tx_expiry_observation(b['formal'],b['timing'],stage_bounds=args.tx_stage_bounds)
         if args.preclaim or args.body_preparation or args.rx_expiry or args.tx_cutoff:
             from secure_pcm_evidence import campaign_boot_epoch

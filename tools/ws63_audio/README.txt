@@ -9770,9 +9770,16 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
 
   Replays the complete normal report and checks it equals the original JSON;
   requires two complete source/core STOP populations,exact owners/counts/sums.
-  Outputs exact due-to-TX-drain and remaining Host sums/means. TX drain includes
-  refusals and is not native publication/retirement. Preserves whole-job totals
-  and original FAIL; no per-job deadline verdict or joined extrema from marginals.
+  From 2026-12-16 budget_partition.version 2 preserves the exact whole-job
+  sum and the combined flush_before_backend_plus_after_TX_return interval.
+  Step 0 follows session refresh. The former TX_drain_to_flush_return sum
+  included that refresh. Use due_to_TX_drain_return_bounds and
+  TX_drain_return_to_Host_exit_bounds for population sums and means.
+  Only the last STOP can use a validated matching SOURCE_FLUSH_SCOPE and
+  sample prefix to tighten these complementary ranges. A missing profile
+  leaves broad bounds. Invalid selected evidence fails the observation.
+  TX drain includes refusals and proves neither publication nor retirement.
+  No per-job deadline verdict or joined extrema are inferred from marginals.
   Bounded saved cost intersections also report IRQ/away set-overlap bounds;
   outside-recorded-IRQ-and-away includes hook/observer tails,not pure CPU.
   Residency version2 also bounds additional overlap by unsaved IRQ/task totals;
@@ -9781,7 +9788,9 @@ Do not rerun archived hardware drivers in-place or append retries to old plans.
   Unmeasured is UNKNOWN,not zero. No USB,flash,reset,halt or input mutation.
   Without this opt-in the original command/result schema remains unchanged.
   Tests: PYTHONPATH=tools/ws63_audio python3 -m unittest test_source_distribution_evidence test_irq_queue_evidence test_wake_budget_evidence
-  Evidence/scope: source-host-job-budget.md and source-budget-partition-20261123-r1.
+  See native-tx-copy.md under flush timing for replay of the three retained
+  campaigns. Earlier version 1 results in source-host-job-budget.md and
+  source-budget-partition-20261123-r1 retain their original field names.
 
 Add --preclaim --replay-current to locate the first sampled crossing of an
 original collection cutoff before the complete SDU receipt. Uses the

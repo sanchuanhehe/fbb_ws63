@@ -781,12 +781,87 @@ class BudgetPartitionTests(unittest.TestCase):
     def test_exact_sums_do_not_add_marginal_maxima_or_mint_budget_verdict(self):
         f=self.fixture();before=copy.deepcopy(f);q=self.observe(f)
         self.assertEqual(f,before);self.assertTrue(q['observation_pass'])
+        self.assertEqual(q['version'],2)
         for r in q['records']:
-            self.assertEqual(r['due_to_TX_drain_return'],dict(sum_us=7000,mean_us=1400))
-            self.assertEqual(r['TX_drain_return_to_Host_exit'],dict(sum_us=3500,mean_us=700))
+            self.assertEqual(r['due_to_TX_drain_return_bounds']['sum_us'],dict(lower=7000,upper=7500))
+            self.assertEqual(r['TX_drain_return_to_Host_exit_bounds']['sum_us'],dict(lower=3000,upper=3500))
+            self.assertEqual(r['sum_us']['flush_before_backend_plus_after_TX_return'],500)
+            self.assertNotIn('TX_drain_to_flush_return',r['sum_us'])
+            self.assertNotIn('due_to_TX_drain_return',r)
             self.assertEqual(sum(r['sum_us'].values()),r['whole_job']['sum_us'])
         for k in ('joined_extrema_available','per_job_budget_verdict_available','native_publication_proven',
                   'CPU_bound','causation_proven','full_acceptance'):self.assertFalse(q[k])
+
+    def last_flush(self,f):
+        prefix=[]
+        for p in f['source_core_entry']['records'][1]['prefix']:
+            row=dict(p,tx_us=p['return_us'],rx_us=p['return_us']+50,index=p['source_index'])
+            prefix.append(dict(record=row,intervals_us=dict(session_refresh=40,
+                pre_TX_ingress_and_TX_drain=400,BODY_RX_guard=50,core_fallback_and_return=10),total_us=500))
+        return dict(selected=True,observation_pass=True,all_jobs_profiled=True,prefix=prefix,
+            record=dict(completed=5,profiled=5,samples=4,omitted=1,parent=7,generation=2,pre_tx_ingress=1,
+                        max_backend_us=40,max_tx_us=400,max_rx_us=50,max_tail_us=10))
+
+    def test_flush_absent_unselected_invalid_and_without_pre_tx_ingress(self):
+        from source_distribution_evidence import budget_partition
+        f=self.fixture()
+        bare=dict(selected=False,observation_pass=True)
+        self.assertEqual(budget_partition(f,last_flush=bare),self.observe(f))
+        for invalid in ({},{'observation_pass':False},dict(bare,record={}),dict(bare,selected=0)):
+            self.assertFalse(budget_partition(f,last_flush=invalid)['observation_pass'])
+        x=self.last_flush(f)
+        expected=budget_partition(f,last_flush=x)
+        del x['record']['pre_tx_ingress']
+        self.assertFalse(budget_partition(f,last_flush=x)['observation_pass'])
+        for a in x['prefix']:
+            row=a['intervals_us']
+            row['TX_drain']=row.pop('pre_TX_ingress_and_TX_drain')
+        self.assertEqual(budget_partition(f,last_flush=x),expected)
+        x['prefix'][0]['record']['slot']=False
+        self.assertFalse(budget_partition(f,last_flush=x)['observation_pass'])
+
+    def test_split_complementary_intervals_only_on_matching_generation(self):
+        from source_distribution_evidence import budget_partition
+        f=self.fixture();x=self.last_flush(f)
+        a,b=budget_partition(f,last_flush=x)['records']
+        self.assertEqual(a['flush_prefix_jobs'],0)
+        self.assertEqual(b['flush_prefix_jobs'],4)
+        self.assertEqual(a['flush_entry_to_backend_bounds']['sum_us'],dict(lower=0,upper=500))
+        self.assertEqual(b['flush_entry_to_backend_bounds']['sum_us'],dict(lower=200,upper=200))
+        self.assertEqual(b['TX_drain_to_flush_return_bounds']['sum_us'],dict(lower=300,upper=300))
+        self.assertEqual(b['due_to_TX_drain_return_bounds']['mean_us'],dict(lower=1440,upper=1440))
+        self.assertEqual(b['TX_drain_return_to_Host_exit_bounds']['mean_us'],dict(lower=660,upper=660))
+        # A maximum not in the prefix must be attained at least once.
+        x['record']['max_backend_us']=80
+        b=budget_partition(f,last_flush=x)['records'][1]
+        self.assertEqual(b['flush_entry_to_backend_bounds']['sum_us'],dict(lower=240,upper=240))
+
+    def test_flush_split_does_not_borrow_or_lose_jobs(self):
+        from source_distribution_evidence import budget_partition
+        f=self.fixture()
+        for key,value in [('parent',8),('generation',1),('completed',4),('profiled',4),('samples',3),
+                          ('omitted',2),('max_backend_us',39),('max_tx_us',401),('max_rx_us',110),
+                          ('max_tail_us',True)]:
+            x=self.last_flush(f);x['record'][key]=value
+            with self.subTest(key=key):self.assertFalse(budget_partition(f,last_flush=x)['observation_pass'])
+        for key in ('ticket','index','post','parent','generation','backend_us','tx_us','rx_us'):
+            x=self.last_flush(f);x['prefix'][0]['record'][key]+=1
+            with self.subTest(key=key):self.assertFalse(budget_partition(f,last_flush=x)['observation_pass'])
+        x=self.last_flush(f);x['prefix'].reverse()
+        self.assertFalse(budget_partition(f,last_flush=x)['observation_pass'])
+
+    def test_different_tail_splits_have_the_same_retained_sums(self):
+        from source_distribution_evidence import budget_partition
+        f=self.fixture();d=f['source_distribution']['records'][1]
+        d['budget']['total_us']-=50
+        d['phases'][4].update(sum_us=2450,min_us=450,b2=1,b3=4)
+        row=budget_partition(f,last_flush=self.last_flush(f))['records'][1]
+        # The fifth job has 50 us left. Both (0,40,10) and (40,10,0)
+        # are consistent with the saved refresh, RX and tail maxima.
+        self.assertEqual(row['flush_entry_to_backend_bounds']['sum_us'],dict(lower=160,upper=200))
+        self.assertEqual(row['TX_drain_to_flush_return_bounds']['sum_us'],dict(lower=250,upper=290))
+        self.assertEqual(row['due_to_TX_drain_return_bounds']['sum_us'],dict(lower=7160,upper=7200))
+        self.assertEqual(row['TX_drain_return_to_Host_exit_bounds']['sum_us'],dict(lower=3250,upper=3290))
 
     def test_incomplete_missing_and_failed_original_populations_are_not_estimates(self):
         for owner in ('source_distribution','source_core_entry'):

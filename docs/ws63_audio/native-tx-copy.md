@@ -955,7 +955,8 @@ control-host-wall-g305-20261216-r1 的原 UART、固件与观察器清单。主�
 ```sh
 r=artifacts/ws63-audio/host-residency-20261216
 (cd "$r" && sha256sum --quiet -c SHA256SUMS)
-bash "$r/analysis/replay.sh"
+old=artifacts/ws63-audio/control-cutoff-phase-g305-20261216-r1/source_distribution_evidence.py
+sed "s|tools/ws63_audio/source_distribution_evidence.py|$old|g" "$r/analysis/replay.sh" | bash
 ```
 
 ### 2026-12-16　斜坡生成与整帧比对的实装对照
@@ -1009,7 +1010,8 @@ first-attempts.py 又把生成和传输尝试等同，均保留并排除。direc
 ```sh
 r=artifacts/ws63-audio/ramp-host-20261216
 (cd "$r" && sha256sum --quiet -c SHA256SUMS)
-bash "$r/analysis/replay.sh"
+old=artifacts/ws63-audio/control-cutoff-phase-g305-20261216-r1/source_distribution_evidence.py
+sed "s|tools/ws63_audio/source_distribution_evidence.py|$old|g" "$r/analysis/replay.sh" | bash
 ```
 
 ### 2026-12-16　提交前区间与旧窗口构造
@@ -1104,7 +1106,8 @@ CCACHE_DISABLE=1 sh "$scratch/oracle/host.sh"
 ```sh
 r=artifacts/ws63-audio/native-publish-stage-20261216
 (cd "$r" && sha256sum --quiet -c SHA256SUMS)
-bash "$r/replay.sh" "$(mktemp -d)"
+old=artifacts/ws63-audio/control-cutoff-phase-g305-20261216-r1/source_distribution_evidence.py
+sed "s|tools/ws63_audio/source_distribution_evidence.py|$old|g" "$r/replay.sh" | bash -s -- "$(mktemp -d)"
 ```
 
 ### 2026-12-16　6351bed6c 双 WS63 复制前截止点实板结果
@@ -1170,4 +1173,44 @@ G 为 406/407。该值含执行与等待，未作两板时钟校准。正式计�
 r=artifacts/ws63-audio/cutoff-phase-20261216
 (cd "$r" && sha256sum --quiet -c SHA256SUMS)
 bash "$r/analysis/replay.sh"
+```
+
+### 2026-12-16　复核 flush timing 的两端边界
+
+**更正旧报告的字段解释。** `ws63_platform.c` 在会话刷新后才记录
+`flush_step(0)`，在 TX 处理后记录 `flush_step(1)`。按
+`ws63_native_work.c` 留存的时间戳，同一段流的分解如下。
+
+```text
+flush 入口 → 会话刷新返回 → TX 核心首个时钟 → TX 处理返回 → RX 及后续工作 → flush 返回
+           A             before_sum        core_sum                     B
+第 4 相位累计 − before_sum − core_sum = A + B
+```
+
+旧 `TX_drain_to_flush_return` 实际为 A+B，旧 `due_to_TX_drain_return`
+漏计 A。保留封存原件。`--budget-partition` 的嵌套报告改为版本 2，
+精确报告合量，分别给出 A、B 及返回点两侧的互补区间。无本代样本时 A
+只能取 0 至 A+B。仅末段匹配同一父链、代次、任务总数、票号、post、
+样本位置和原时刻后，才能使用该段的完整前缀与分项最大值。若最大值尚未
+在前缀出现，余项至少包含一次该值，至多为余项数乘该值。再用 B 的两段
+范围反推 A 并求交。观测缺损或矛盾时不作成功判定。
+
+**只读回放。** 6351bed6c 一轮的计划源时刻到 TX 处理返回，四组均值区间
+依次为 G 第一段 3449.38～4168.11、第二段 3308.45～4066.60、T 第一段
+4318.50～4853.47、第二段 4100.76～4762.67 µs。连同 d209b2935、3200a0b17，
+12 组均值下界最小 3148.14 µs，已超过本地整项 3000 µs 预算。仅缩短
+TX 后的工作无法让这些原样本满足预算。含抢占和拒绝路径，未证明单帧
+超时位置、纯 CPU 成本、空口失败或最坏时延。
+
+289 项主机测试通过，60534 组穷举的真实分项均落在区间内。三轮旧 JSON
+逐字节复现，除分区外报告完全一致，原观察器和三轮质量 FAIL 保留。
+无新构建、实板或 RF 采样。前文三个旧回放用 6351bed6c 随轮留存的脚本
+读取版本 1，未修改归档。版本 2 复算目录 25 项，清单 SHA-256
+`9963d71ca501419df6e808455532d60b6f25154e915a7c1e3bf1f506a5944afb`。
+
+```sh
+r=artifacts/ws63-audio/flush-boundaries-20261216
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/inputs.sha256"
+bash "$r/replay.sh" "$(mktemp -d)"
 ```
