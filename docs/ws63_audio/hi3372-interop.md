@@ -10344,3 +10344,23 @@ s=artifacts/ws63-audio/hi3372-start-commit-20261217
 bash "$s/replay.sh"
 bash "$s/all.sh"
 ```
+
+**方格 SDK 构建与链接。** 源码 `ae8249423`，沿用实板 CDC1 的 demo_bmic_rx、
+400 ms 先收和 CCM1 参数，输出目录单独指定。原厂 bmic 仍为
+`79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36`。
+ELF `da4984fe22826f4ec8ee7fab4b123d827464dff7ff4961a48a63495669560079`，
+签名应用 `32a811a94140fdb7afa6a3873779fcf45f5dab00d2ab9ac675de34fa57b5a76e`。
+原厂 ICB 分派的唯一接收入口和媒体链接检查通过。实际 duplex 的顺序为
+0x7005F9F4 绑定调用、0x7005FA06 提交响应、0x7005FA2C 完成 AS、
+0x7005FA7C 决定门控、0x7005FE00 提交 PCM。更早的 0x7005F9A2 是拒绝分支。
+记录为 960 B。静态调用点不证明设备执行。未部署，未改变最近实板结论。
+
+```bash
+s=artifacts/ws63-audio/hi3372-start-sdk-20261217
+(cd "$s" && sha256sum --quiet -c SHA256SUMS)
+bash "$s/linked.sh" | cmp - "$s/linked.asm"
+python3 "$s/check.py" | cmp - "$s/verified.json"
+# 如重建，先在 build.sh 副本中把 checked 路径改为全新输出目录。
+```
+
+清单 17 项，SHA-256 `d42ca68e915df8d2c81b91b7c596f9a3d8d4afc659baf3199369986bdc1bce4c`。
