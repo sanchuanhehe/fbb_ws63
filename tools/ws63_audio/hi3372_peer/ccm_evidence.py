@@ -283,12 +283,140 @@ def compare_endpoints(rf, intervals, result):
     return out
 
 
+def status_sites(image):
+    """Check the actual linked CDC1 call sites, not the older RX_LEAD addresses."""
+    from audit_iob_install import allocated_bytes, compressed_jump, jump_target, sha
+    from observe_309 import CCM_DUAL_ELF
+
+    def code(pc, size):
+        return allocated_bytes(image, pc, size)
+
+    def call(pc):
+        return jump_target(pc, int.from_bytes(code(pc, 4), 'little'), link=1)
+
+    require(sha(image) == CCM_DUAL_ELF, 'unreviewed CDC1 application')
+    native = code(0x34a876, 0x142)
+    record = code(0x34a6aa, 0xbc)
+    require(call(0x34a9d4) == 0x2804fa and call(0x28051a) == 0x34a876
+            and sha(native) == '0aaf4f0aba7208bcfb170a97063fd1929084ed1f88218e70302a89a8dfb240b4'
+            and sha(record) == '18672088490c5d3a61c158ae76742ab7ab628da53198b55275133e3494ec1b0f',
+            'CDC1 wrapper or native consumer changed')
+    mask = int.from_bytes(code(0x34a8cc, 2), 'little') & ~0x40
+    require(code(0x34a892, 4) == bytes.fromhex('858b99cb')
+            and mask == media.RXPD_MASK and code(0x34a8d2, 6) == bytes.fromhex('93f7f7fbe1e7')
+            and call(0x34a98a) == 0x27fbc0
+            and compressed_jump(0x34a9a2, code(0x34a9a2, 2), link=True) == 0x34a6aa
+            and code(0x34a9a8, 14) == bytes.fromhex('7bde2e9a83d70b0b85072398fb0a'),
+            'unbound record, free or other error counter')
+    return dict(elf_sha256=CCM_DUAL_ELF, native_sha256=sha(native), record_sha256=sha(record),
+                wrapper=0x2804fa, native=0x34a876, record=0x34a6aa, bit0_counter_offset=174,
+                shared_mask=mask, shared_counter_offset=176, dedicated_bit4_reason=None)
+
+
+def status_libraries(root):
+    """Compare two named, unrelocated sections only. Use the workspace toolchain."""
+    import re
+    import subprocess
+    from tempfile import TemporaryDirectory
+    from audit_radio_reference import section_bytes
+    from prepare_overlay import LIB, PIN, TOOL
+    from provenance import archive_members
+    root = root.resolve(strict=True)
+    folder = root / 'protocol/bt/controller/bgtp'
+    functions = {}
+    libraries = []
+    with TemporaryDirectory() as tmp:
+        obj = Path(tmp)/'evt_task_gle_iob.c.obj'
+        for lib in sorted(folder.glob('*/libbgtp.a')):
+            digest = hashlib.sha256(lib.read_bytes()).hexdigest()
+            if lib == LIB:
+                require(digest == PIN, 'different primary libbgtp')
+            members = archive_members(lib)
+            member, = [h for name, _, h in members if name == obj.name]
+            if member not in functions:
+                data = subprocess.check_output([TOOL/'riscv32-linux-musl-ar', 'p', lib, obj.name])
+                require(hashlib.sha256(data).hexdigest() == member, 'wrong IOB member')
+                obj.write_bytes(data)
+                sections = {}
+                for name in ('process_rx_desc_isr', 'rx_error_record'):
+                    section = '.text.evt_task_gle_iob_' + name
+                    text = subprocess.check_output([TOOL/'riscv32-linux-musl-objdump', '-s', '-j',
+                                                    section, obj], text=True)
+                    sections[name] = hashlib.sha256(section_bytes(text, section)).hexdigest()
+                functions[member] = sections
+            libraries.append(dict(target=lib.parent.name, sha256=digest, iob_object=member))
+    require(libraries, 'no GLE controller libraries at SDK root')
+    xml_dir = root/'interim_binary/ws63/acore/build_hso_cfg/hso_database/xml/base/closed_comp'
+    catalogs = {}
+    for name in ('iob', 'acb_isr'):
+        path = xml_dir / f'evt_task_gle_{name}.c.xml'
+        if not path.is_file():
+            catalogs[name] = None
+            continue
+        raw = path.read_bytes()
+        matches = re.findall(rb'(?:RX DATA MIC ERROR|othererr=)[^@\n]*@evt_task_gle_[a-z_]+\.c\((\d+)\)', raw)
+        catalogs[name] = dict(sha256=hashlib.sha256(raw).hexdigest(), lines=list(map(int, matches)),
+                              names_rx_data_mic_error=b'RX DATA MIC ERROR' in raw,
+                              names_othererr=b'othererr=' in raw)
+    return dict(root=str(root), libraries=libraries, objects=functions, messages=catalogs)
+
+
+def shared_errors(rx, sites):
+    """Status low bit has a distinct path. It cannot be folded into othererr."""
+    grouped = {}
+    for r in rx['rows']:
+        if r['valid'] and r['rx_rejected']:
+            word = r['status']
+            require(word & media.RXPD_DONE and not word & 1 and word & sites['shared_mask']
+                    and r['signature'] == word & (media.RXPD_DONE | sites['shared_mask'])
+                    and r['length'] > 0, 'not shared nonempty rejection')
+            grouped.setdefault(hex(r['signature']), []).append(r['event'])
+    return grouped
+
+
+def status_review(result, references):
+    """Recheck negative controls separately from current native RXPD evidence."""
+    from iob_control_evidence import rejection_review
+    from observe_309 import CCM_DUAL_BUILD
+    from prepare_overlay import LIB, ROOT
+    sites = status_sites((BASE/CCM_DUAL_BUILD/'ws63-audio.elf').read_bytes())
+    samples = [status_libraries(p) for p in (ROOT/'src', *references)]
+    require(len({v['root'] for v in samples}) == len(samples), 'repeated SDK root')
+    first = samples[0]
+    primary, = [v for v in first['libraries'] if v['target'] == LIB.parent.name]
+    known = first['objects'][primary['iob_object']]
+    prior = rejection_review()
+    saved = (BASE/'hi3372-rx-reject-20261213/role-audit.json').read_bytes()
+    original = hashlib.sha256(saved).hexdigest()
+    require(original == '1f5603ef97e9bc6b774ea99a9732400c4566c89e65283d2e0c1125d24d06acd1'
+            and prior == json.loads(saved), 'prior controls changed')
+    rx = result['packets']['rx']
+    grouped = shared_errors(rx, sites)
+    require(result['coverage']['rx_signatures'] == {k:len(v) for k,v in grouped.items()},
+            'shared error counts do not reconcile')
+    return dict(sites=sites, catalog_comparison=samples,
+                same_selected_sections=all(s == known for sdk in samples for s in sdk['objects'].values()),
+                previous_sha256=original, control_indexes=prior['control_indexes'], controls=prior['totals'],
+                current=dict(window=result['window'], seal=result['seal'], uart=result['uart'],
+                             rx_complete=rx['complete'], shared_reject_nonempty=grouped),
+                status_8010_is_mic=None, independently_verified=0, unique_hardware_pairs=0,
+                scope='Section bytes before relocation and separate historical role totals only. '
+                      'Different PHY and link settings. No inferred IOB error name or tag result.')
+
+
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--air', type=Path, help='also replay the pinned ADC report and both IQ phases')
+    parser.add_argument('--rx-control', action='store_true', help='compare CDC1 and prior native IOB errors')
+    parser.add_argument('--compare-sdk', type=Path, action='append', default=[],
+                        help='additional SDK source root to compare only with --rx-control')
     args = parser.parse_args()
+    if args.compare_sdk and not args.rx_control:
+        parser.error('--compare-sdk requires --rx-control')
     result = review()
+    if args.rx_control:
+        result['rx_control'] = status_review(result, args.compare_sdk)
     if args.air:
         import coupler_ft1_interval as interval
         spans = interval.review(BASE / CCM_DUAL_TRIAL, args.air, diagnose_agc=True)

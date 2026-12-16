@@ -2957,3 +2957,19 @@ python3 -B -m unittest test_ccm_evidence test_ccm_selector_packets test_ccm_sele
 并置候选及本地证据，不以回调、明文、状态或描述符反选无线包。
 `if_mic4` 是四字节保护尾假设下的半开扫描范围。结果不含包正文或标签。
 命令成功只表示可重放，不代表 MIC 正确、已知发送者或交付成功。
+
+同一工具的 `--rx-control` 另查实际 CDC1 ELF、历史负对照及当前 SDK 的
+libbgtp.a。依赖上面的 PYTHONPATH、SDK 自带 ar 与 objdump、原历史归档。
+对照其它已安装源码树用重复的 `--compare-sdk`，省略时只比较本仓库。
+以下四份 SDK 的重放命令复用已安装的 jq，仅在系统临时目录解包指定对象。
+没有硬件访问、复位或烧录。
+
+```sh
+python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --rx-control \
+  --compare-sdk ../fbb_ws63_mesh/sdk --compare-sdk ../../opensparklink/fbb_ws63/src \
+  --compare-sdk ../hi_aiot_solution/hi_aiot_solution/ohos/device/soc/hisilicon/ws63v100/sdk \
+  | jq -e '.rx_control' | cmp - "$R/rx-control.json"
+```
+
+只检查指定目标文件的两个未重定位代码段。缺消息表标成 null。
+比较结果区分 ACB 的命名、IOB 的公共错误计数和历史实验相关性。

@@ -9381,3 +9381,32 @@ hi3372-ccm-dual-result-20261216 的 identity-tests.log 共 81 项通过，
 packet-review.json 的 SHA-256 为
 `54c98e64e72391f8dc06c059c324133016a58646e0965e97847aeb4a4b774128`。
 首次中间版 identities.json 未含逐相位标签区间，保留供比对。
+
+### 2026-12-16　CDC1 的 0x8010 能否直接解释为 MIC 不匹配
+
+**不能确认。** 保留 `IOB 原生拒收 0x8010`。发送、接收和拒收原因分别验收。
+
+* **实际链接指令。** 309 ELF b14e0444… 由 0x34a9d4 进入 0x2804fa，
+  经 0x28051a 调 0x34a876。0x34a892 先查 bit0，单独累计 +174。
+  其余在 0x34a8ca 取 0x3b7f，0x34a8d2 清 bit6，得到 0x3b3f。
+  非零跳到 0x34a99e，调用 0x34a6aa 留存掩码，0x34a9a8 释放描述符，
+  随后累计 +176。跳过 0x34a98a 的有效内容取长。此处没有 bit4 专用原因码。
+* **本轮实板。** 51 笔 0x8010 与 6 笔 0x8008 均命中同一分支。前者始于
+  52，后者位于 73、76、88、89、92、110。有效取长、完整性是否不符、
+  解密后内容均不能从这 57 个拒绝描述符推导。
+* **原厂对照。** 本仓库、fbb_ws63_mesh、opensparklink 和 hi_aiot_solution
+  的 6、6、7、2 份 libbgtp.a 中，evt_task_gle_iob.c.obj 有两种对象摘要。
+  未重定位的 process_rx_desc_isr（360 B）及 rx_error_record（192 B）
+  代码段分别相同。不能据此保证各固件运行相同。前三份根的 HSO 表在 IOB
+  源码行 412 列 othererr，ACB 的独立表在 529 或 544 列 RX DATA MIC ERROR。
+  第四份在该位置无表。不能把 ACB 的命名直接移到 IOB。
+* **历史实板，独立复算。** 11 月 15 日两块 WS63 互换角色的四轮指定错误
+  密钥对照，T 累计 393 次 0x8010，G 6 次，正式接收均 0。两轮正常
+  hci-peer 对照两端均无该签名，T 接收 599、G 接收 598。全部角色统计与
+  hi3372-rx-reject-20261213/role-audit.json 逐值一致。此相关性支持排查
+  完整性路径。不同 PHY、调度、固件和两端角色不提供 CDC1 同包判因。
+
+见 hi3372_peer/README.md 的 `--rx-control`。hi3372-ccm-dual-result-20261216
+的 rx-control.json SHA-256
+`5d8e3644ddc4fb4f26828fdd5f0d9a356860e09ecf6fd0d5c870b408fd63f9cd`。
+status-tests.log 为 95 项主机测试，覆盖前述 81 项，不叠加计数。

@@ -91,6 +91,43 @@ class CcmJoins(unittest.TestCase):
         self.assertIsNone(result['rx_to_rf'])
 
 
+class Rejection(unittest.TestCase):
+    def test_rejects_preserve_mask_ambiguity(self):
+        from ccm_evidence import shared_errors
+        def sample(event, status, signature):
+            return dict(event=event, valid=True, rx_rejected=True, status=status,
+                        signature=signature, length=324)
+        rows = [sample(52, 0x8090, 0x8010), sample(53, 0x80d0, 0x8010),
+                sample(73, 0x80c8, 0x8008)]
+        site = dict(shared_mask=0x3b3f)
+        self.assertEqual(shared_errors(dict(rows=rows), site), {'0x8010':[52,53], '0x8008':[73]})
+        for invalid in (dict(status=0x8011, signature=0x8011), dict(status=0x80),
+                        dict(status=16), dict(signature=0x8008), dict(length=0)):
+            with self.assertRaises(ValueError):
+                shared_errors(dict(rows=[dict(rows[0], **invalid)]), site)
+
+    def test_unpinned_image_and_missing_library_are_not_evidence(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from ccm_evidence import status_libraries, status_sites
+        with self.assertRaises(ValueError):
+            status_sites(bytes(512))
+        with TemporaryDirectory() as root:
+            with self.assertRaises(ValueError):
+                status_libraries(Path(root))
+
+    def test_local_linked_rejection(self):
+        from ccm_evidence import BASE, status_sites
+        from observe_309 import CCM_DUAL_BUILD
+        image = BASE/CCM_DUAL_BUILD/'ws63-audio.elf'
+        if not image.exists():
+            self.skipTest('CDC1 archive not installed')
+        report = status_sites(image.read_bytes())
+        self.assertEqual(report['shared_mask'], 0x3b3f)
+        self.assertNotEqual(report['bit0_counter_offset'], report['shared_counter_offset'])
+        self.assertIsNone(report['dedicated_bit4_reason'])
+
+
 class Air(unittest.TestCase):
     def setUp(self):
         self.p = dict(status='crc24',crc24={'installed':True},kind=0,empty=0,tx=0,rx=0,
