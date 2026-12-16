@@ -52,6 +52,23 @@ class StackAuditTest(unittest.TestCase):
         self.assertEqual(paths['Host_entry_claim_copy']['selected_path_reservation'], 496)
         self.assertEqual(paths['Host_entry_flush']['selected_path_reservation'], 288)
         self.assertEqual(paths['Host_claim_copy']['selected_path_reservation'], 464)
+        gate,probe,shared,note=('pcm_source_after_auth','audio_pcm_endpoint_claim_after_auth',
+                                'claim_prepared','ws63_native_work_auth_note')
+        addresses.update({gate:0xc00,probe:0xd00,shared:0xe00,note:0xf00})
+        frames.update({gate:32,probe:48,shared:64,note:16})
+        extra=[entry(host[0],[early,host[1],gate]),entry(host[1],[shared]),
+               entry(gate,[probe,priority]),entry(probe,[shared,note]),entry(note,[]),
+               entry(shared,[host[2]])]
+        guarded=[r for r in rows if r['name'] not in host[:2]]+extra
+        paths=relay_source_paths(guarded)
+        self.assertEqual(paths['Host_claim_copy']['selected_path_reservation'],528)
+        self.assertEqual(paths['Host_entry_claim_copy']['selected_path_reservation'],560)
+        self.assertEqual(paths['Host_auth_claim_copy']['selected_path_reservation'],528)
+        self.assertEqual(paths['Host_auth_note']['selected_path_reservation'],208)
+        self.assertEqual(paths['Host_auth_flush']['selected_path_reservation'],288)
+        broken=[entry(probe,[note]) if r['name']==probe else r for r in guarded]
+        self.assertFalse(relay_source_paths(broken)['Host_auth_claim_copy']['all_edges_present'])
+        self.assertTrue(relay_source_paths(broken)['Host_claim_copy']['all_edges_present'])
         rows = [entry(host[0], [host[1]]) if r['name'] == host[0] else r for r in rows]
         disconnected = relay_source_paths(rows)
         self.assertFalse(disconnected['Host_entry_claim_copy']['all_edges_present'])

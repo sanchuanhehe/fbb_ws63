@@ -2158,3 +2158,27 @@ r=artifacts/ws63-audio/relay-claim-sdk-20261217
 sha256sum --quiet -c "$r/failed-elf.sha256"
 PYTHONPATH=tools/ws63_audio python3 -B "$r/review.py" | cmp - "$r/first-review.json"
 ```
+
+**共享领取和资源路径。** `dbcfbb7bc` 节点 1 再次生成相同 ELF。
+原公开审计在 host_claim_uses_core、host_claim_collects_safe_retirements
+失败。旧入口 `0x26ab00` 尾跳，新入口 `0x26ab24` 调用，两者指向
+`claim_prepared`（0x26801a）。其中 0x2680ba 检查退休，0x26819c 调用
+核心领取。两条分支不能各自再提交或自行收取额度。保留旧构建直连
+校验，新构建要求共享入口和唯一的核心领取及退休调用。只修工具。
+
+同一 ELF 重放 130 项公开及 19 项中继调用检查通过。359 项工具和
+22 项栈测试通过。未完成构建没有 manifest.json，整套栈工具按预期
+拒绝，保留失败日志。直接按 ELF 函数边界重放取到的选定 Host 子路径
+栈预留为普通领取 912 B、早期 944 B、新分支 976 B（其中共享帧 144 B），
+记账及 flush 独立各 480 B。路径有顺序关系，不可相加，未覆盖完整上下文、
+中断及厂商间接路径。尚无实板栈水位。记录清单 19 项，摘要
+`9c36866a4851eec3f51bf816bea5e421125797987ca5d8e92ab05c59bafbc0fd`。
+
+```bash
+r=artifacts/ws63-audio/relay-claim-link-20261217
+export PYTHONPATH=tools/ws63_audio
+sha256sum --quiet -c "$r/failed-elf.sha256"
+python3 -B "$r/audit.py" | cmp - "$r/audit.json"
+python3 -B "$r/frame-subset.py" | cmp - "$r/subset.json"
+bash "$r/suite.sh"
+```

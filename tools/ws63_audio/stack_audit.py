@@ -480,7 +480,8 @@ def relay_source_paths(rows):
             paths.update(Host_accounting=['owner_context','source_owner_account'],
                 close_accounting=['source_run_closed','source_owner_account'])
     if any(r['name']=='audio_pcm_endpoint_claim_prepared' for r in rows):
-        claim=['ws63_audio_control_poll','audio_pcm_endpoint_claim_prepared','audio_pcm_source_claim_prepared']
+        shared=['claim_prepared'] if any(r['name']=='claim_prepared' for r in rows) else []
+        claim=['ws63_audio_control_poll','audio_pcm_endpoint_claim_prepared']+shared+['audio_pcm_source_claim_prepared']
         claim_copy=claim+['source_poll_owned','audio_submit_source_before']+copy_tail[1:]
         paths['Host_claim_copy']=claim_copy
         paths['Host_claim_admission']=['source_owner_admit','ws63_native_work_host_source_allowed']
@@ -488,6 +489,11 @@ def relay_source_paths(rows):
         if any(r['name']==early for r in rows):
             paths['Host_entry_claim_copy']=claim_copy[:1]+[early]+claim_copy[1:]
             paths['Host_entry_flush']=[claim[0],early,'pcm_priority_pass','audio_ws63_host_flush_submissions']
+        if any(r['name']=='pcm_source_after_auth' for r in rows):
+            auth=[claim[0],'pcm_source_after_auth','audio_pcm_endpoint_claim_after_auth']
+            paths['Host_auth_claim_copy']=auth+['claim_prepared']+claim_copy[len(claim)-1:]
+            paths['Host_auth_note']=auth+['ws63_native_work_auth_note']
+            paths['Host_auth_flush']=auth[:2]+['pcm_priority_pass','audio_ws63_host_flush_submissions']
     return {name:path_evidence(rows,path) for name,path in paths.items()}
 
 
@@ -606,8 +612,9 @@ def audit(build, out):
                               'ELF FUNC boundaries exclude OBJECT symbols/data headings; intra-function compiler thunks stay local'])
     if 'audio_ws63_host_collect_retired' in available:
         claim='audio_backend_poll_tx_completions' in available and 'audio_pcm_endpoint_claim_prepared' in available
-        base=['audio_pcm_endpoint_claim_prepared' if claim else 'pcm_endpoint_poll_owned',
-              'audio_ws63_host_collect_retired']
+        base=['audio_pcm_endpoint_claim_prepared' if claim else 'pcm_endpoint_poll_owned']
+        if claim and 'claim_prepared' in available:base+=['claim_prepared']
+        base+=['audio_ws63_host_collect_retired']
         native=['audio_service_session_pcm_collect_tx','ws63_service_channel_collect_tx',
                 'tx_completions','ws63_native_tx_take']
         # Native collection and public callback dispatch happen sequentially.
@@ -615,11 +622,17 @@ def audit(build, out):
         # retained SP unknown, and callbacks/ROM are not a bounded whole path.
         frontiers={
             'source_native_collection':base+native,
-            'owner_native_collection':base[1:]+native,
+            'owner_native_collection':base[-1:]+native,
         }
         if claim:
             frontiers['source_session_refresh']=base+['audio_session_backend_poll']
             frontiers['source_public_retirement']=base+['audio_backend_poll_tx_completions']
+            if 'pcm_source_after_auth' in available:
+                path=['ws63_audio_control_poll','pcm_source_after_auth','audio_pcm_endpoint_claim_after_auth',
+                      'claim_prepared','audio_ws63_host_collect_retired']
+                frontiers['auth_native_collection']=path+native
+                frontiers['auth_session_refresh']=path+['audio_session_backend_poll']
+                frontiers['auth_public_retirement']=path+['audio_backend_poll_tx_completions']
         else:
             frontiers['source_public_poll']=base+['audio_ws63_host_poll','audio_poll']
         report['source_credit_paths']={name:path_evidence(rows,path) for name,path in frontiers.items()}

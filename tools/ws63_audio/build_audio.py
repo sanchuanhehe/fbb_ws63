@@ -896,12 +896,14 @@ def ssap_handoff_link(assembly, *, pcm_session):
     return dict(version=2,fsm_post=post,scope='linked original TM/SSAP consumers and configured deferred repost',checks=checks)
 
 
-def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False,relay_source=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,source_owner=False,source_slot=False,source_timer=False,prepared_view=False,prepared_plan=False,rx_retention_entry=False):
+def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,playout_tracking=False,secure=False,service_timing=False,receive_budget=False,clock_capture=False,clock_deadline=False,clock_provider=False,late_complete=False,cold_control=False,pending_start=False,start_hold=False,hold_selected=False,pending_tail=False,*,media_update=False,stop_cancel=False,stop_slow=False,body_transport=False,body_periodic=False,symbols=None,ready_project=False,relay_source=False,rx_clock_trace=False,rx_clock_budget=False,rx_controller=False,direct_shape=False,source_owner=False,source_slot=False,source_timer=False,prepared_view=False,prepared_plan=False,rx_retention_entry=False,post_auth_claim=False):
     """Require boot, public API and owning Host-worker call edges, not just symbols."""
     if type(source_slot) is not bool or source_slot and not source_owner:
         raise ValueError("typed source-slot requires the actual source owner")
     if type(source_timer) is not bool or source_timer and not source_owner:
         raise ValueError("typed source timer requires the actual source owner")
+    if type(post_auth_claim) is not bool or post_auth_claim and not (source_owner and secure and body_periodic):
+        raise ValueError("post-auth claim requires the secure periodic source owner")
     edges={
         'boot_selects_policy':('audio_task','audio_ws63_init_policy'),
         'boot_installs_endpoint':('audio_task','audio_pcm_endpoint_init'),
@@ -1059,12 +1061,18 @@ def audit_pcm_session_link(disassembly,reconfigure=False,period_switch=False,pla
         if cold_control_call_witness(disassembly,'audio_task','ws63_native_work_set_source_prepare'):
             edges.update(source_prepare_uses_core_lease=('audio_pcm_endpoint_prepare','audio_pcm_source_prepare'),
                 source_prepare_uses_shared_generator=('audio_pcm_source_prepare','source_generate'))
+        if post_auth_claim and not split:
+            raise ValueError('post-auth endpoint lacks the original Host claim')
         if split:
+            shared='claim_prepared' if post_auth_claim else 'audio_pcm_endpoint_claim_prepared'
+            if post_auth_claim:
+                edges.update(host_tail_claim_shared=('audio_pcm_endpoint_claim_prepared',shared),
+                    host_auth_claim_shared=('audio_pcm_endpoint_claim_after_auth',shared))
             edges.update(host_claim_at_control_tail=('ws63_audio_control_poll','audio_pcm_endpoint_claim_prepared'),
-                host_claim_uses_core=('audio_pcm_endpoint_claim_prepared','audio_pcm_source_claim_prepared'),
+                host_claim_uses_core=(shared,'audio_pcm_source_claim_prepared'),
                 host_claim_uses_one_public_copy=('audio_pcm_source_claim_prepared','source_poll_owned'),
                 relay_credit_pressure_prepares_source=('audio_pcm_endpoint_produce','audio_pcm_source_prepare'),
-                host_claim_collects_safe_retirements=('audio_pcm_endpoint_claim_prepared','audio_ws63_host_collect_retired'),
+                host_claim_collects_safe_retirements=(shared,'audio_ws63_host_collect_retired'),
                 claim_collection_uses_service=('audio_ws63_host_collect_retired','audio_service_session_pcm_collect_tx'),
                 claim_collection_refreshes_session=('audio_ws63_host_collect_retired','audio_session_backend_poll'),
                 claim_collection_releases_only_completed=('audio_ws63_host_collect_retired','audio_backend_poll_tx_completions'),
@@ -3238,7 +3246,7 @@ def main():
         (out/'receive-admission-link-audit.json').write_text(json.dumps(linked_receive_admission(disassembly,out,a.pcm_due_priority,revision=2,cold_control=a.pcm_cold_control),indent=2)+'\n')
         (out/'rx-notification-link-audit.json').write_text(json.dumps(linked_rx_notification(disassembly),indent=2)+'\n')
         if not a.device_discovery and not a.peer_discovery:
-            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,relay_source=a.pcm_relay_source,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget,rx_controller=a.pcm_rx_controller_clock,rx_retention_entry=a.pcm_rx_last_good,direct_shape=True,source_owner=a.pcm_source_owner,source_slot=a.pcm_source_owner,source_timer=a.pcm_source_timer,prepared_view=a.pcm_body_periodic,prepared_plan=a.pcm_body_periodic),indent=2)+'\n')
+            (out/'pcm-session-link-audit.json').write_text(json.dumps(audit_pcm_session_link(disassembly,a.pcm_reconfigure,a.pcm_period_switch,a.pcm_playout_tracking,a.pcm_secure,a.pcm_service_timing,a.pcm_receive_budget,a.pcm_clock_failure_capture,a.pcm_clock_deadline,a.pcm_controller_clock_use,a.pcm_late_complete,a.pcm_cold_control,a.pcm_pending_start_rx,bool(a.pcm_start_hold_node),a.pcm_start_hold_node==a.control_node,a.pcm_due_after_source,media_update=a.iob_media_update,stop_cancel=a.pcm_stop_cancel,stop_slow=bool(a.pcm_stop_sink_node),body_transport=a.pcm_body_transport,body_periodic=a.pcm_body_periodic,symbols=nm,ready_project=a.pcm_ready_project,relay_source=a.pcm_relay_source,rx_clock_trace=a.pcm_rx_clock_trace,rx_clock_budget=a.pcm_rx_clock_budget,rx_controller=a.pcm_rx_controller_clock,rx_retention_entry=a.pcm_rx_last_good,direct_shape=True,source_owner=a.pcm_source_owner,source_slot=a.pcm_source_owner,source_timer=a.pcm_source_timer,prepared_view=a.pcm_body_periodic,prepared_plan=a.pcm_body_periodic,post_auth_claim=a.pcm_source_after_auth),indent=2)+'\n')
         if a.pcm_baseline_journal or a.pcm_body_periodic:
             journal_audit='body-periodic-control-journal-link-audit.json' if a.pcm_body_periodic else 'baseline-journal-link-audit.json'
             (out/journal_audit).write_text(json.dumps(baseline_journal_link(disassembly,body_periodic=a.pcm_body_periodic),indent=2)+'\n')
@@ -3400,7 +3408,7 @@ def main():
         if a.pcm_relay_source:
             from relay_source_evidence import linked as relay_linked,source_copy_target
             relay_audit=relay_linked(disassembly,out,source_owner=a.pcm_source_owner,source_prepare=a.pcm_source_prepare,
-                host_claim=a.pcm_host_source_claim)
+                host_claim=a.pcm_host_source_claim,post_auth_claim=a.pcm_source_after_auth)
             if a.pcm_source_owner:
                 copy_owner='source_poll_owned' if a.pcm_host_source_claim else 'audio_pcm_source_poll_observed'
                 entry=source_copy_target(relay_audit['selected'][copy_owner]['instructions'])

@@ -558,7 +558,7 @@ def failures(data,posts):
     return result
 
 
-def linked(assembly,build,source_owner=False,source_prepare=False,host_claim=False):
+def linked(assembly,build,source_owner=False,source_prepare=False,host_claim=False,post_auth_claim=False):
     """Sized selected call sites; not complete indirect dataflow, CFG or timing proof."""
     import re
     from kernel_context_evidence import image_layout,selected_functions
@@ -572,10 +572,13 @@ def linked(assembly,build,source_owner=False,source_prepare=False,host_claim=Fal
         raise ValueError('source preparation requires the owned PCM path')
     if type(host_claim) is not bool or host_claim and not source_prepare:
         raise ValueError('Host claim requires source preparation')
+    if type(post_auth_claim) is not bool or post_auth_claim and not host_claim:
+        raise ValueError('post-auth entry requires the existing Host claim')
     copy_owner='source_poll_owned' if host_claim else 'audio_pcm_source_poll_observed'
     if host_claim:
         selected.update(selected_functions(image_layout(build),assembly,
-            (copy_owner,'audio_pcm_source_claim_prepared','audio_pcm_endpoint_claim_prepared')))
+            (copy_owner,'audio_pcm_source_claim_prepared','audio_pcm_endpoint_claim_prepared')+
+            (('audio_pcm_endpoint_claim_after_auth','claim_prepared') if post_auth_claim else ())))
     if source_owner:
         selected.update(selected_functions(image_layout(build),assembly,
             ('audio_pcm_source_poll_observed','source_owner_account','owner_context','source_run_closed')))
@@ -620,9 +623,16 @@ def linked(assembly,build,source_owner=False,source_prepare=False,host_claim=Fal
             for name in ('audio_pcm_endpoint_prepare','audio_pcm_source_prepare','source_generate')
             for _,_,arg in code[name])
     if host_claim:
+        shared='claim_prepared' if post_auth_claim else 'audio_pcm_endpoint_claim_prepared'
+        if post_auth_claim:
+            checks['guarded_claims_share_one_owner']=all(
+                len(sites(n,shared))==1 and not sites(n,'audio_pcm_source_claim_prepared') and
+                not sites(n,'audio_submit_source_before') and not sites(n,'audio_ws63_host_collect_retired')
+                for n in ('audio_pcm_endpoint_claim_prepared','audio_pcm_endpoint_claim_after_auth'))
+            checks['claim_keeps_retirement_gate']=len(sites(shared,'audio_ws63_host_collect_retired'))==1
         checks['both_claims_share_one_core_submit']=(len(sites('audio_pcm_source_poll_observed',copy_owner))==
             len(sites('audio_pcm_source_claim_prepared',copy_owner))==
-            len(sites('audio_pcm_endpoint_claim_prepared','audio_pcm_source_claim_prepared'))==1)
+            len(sites(shared,'audio_pcm_source_claim_prepared'))==1)
     if not all(checks.values()):raise ValueError('relay producer/Host link boundary failed '+repr(checks))
     return dict(scope=linked.__doc__,checks=checks,selected=selected,
         registration_pointer_dataflow_proven=False,kernel_scheduling_proven=False,hardware_execution=False,full_acceptance=False)
