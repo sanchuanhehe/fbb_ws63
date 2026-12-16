@@ -358,6 +358,25 @@ typedef struct {
 #endif
 #endif
 } ws63_source_job_sample;
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+/* Two local examples per source generation. Neither a submitted job nor a
+ * completed flush is an over-the-air receipt. Timestamps are existing stamps. */
+#define WS63_AUTH_SOURCE_SAMPLES 2u
+typedef struct {
+    uint64_t due,generated,claimed,submitted,flush;
+    uint32_t post,frame,ticket,mask;
+    audio_result result,status;
+} ws63_auth_source_sample;
+typedef struct {
+    uint32_t parent,generation,checks,blocked,empty,ready,deferred,taken;
+    uint32_t calls,accepted,flushed,errors,saturated,samples;
+    ws63_auth_source_sample sample[WS63_AUTH_SOURCE_SAMPLES];
+} ws63_auth_source_stats;
+_Static_assert(sizeof(ws63_auth_source_stats)<=192,"metadata only");
+void ws63_native_work_auth_note(uint32_t parent,uint32_t generation,unsigned live,
+    unsigned prepared,uint32_t index,int result);
+audio_result ws63_native_work_auth_read(uint32_t parent,uint32_t generation,ws63_auth_source_stats *);
+#endif
 #if defined(WS63_AUDIO_PCM_BODY_RESTART) && defined(WS63_AUDIO_PCM_RELAY_SOURCE) && defined(WS63_AUDIO_PCM_POST_PHASES)
 #define WS63_AUDIO_SOURCE_DISTRIBUTION 1
 #define WS63_SOURCE_PHASES 6u

@@ -567,6 +567,76 @@ static audio_result source_reject(audio_result result)
 { source_count(&source_jobs.stats.rejected);return result; }
 static int source_context(void)
 { return !osal_in_interrupt() && source_jobs.running && work.have_tid && work.host_tid==osal_get_current_tid(); }
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+static struct {
+    ws63_auth_source_stats stats;
+    uint32_t post,index;
+    unsigned pending;
+} auth_claim;
+
+/* Only the serial Host task can claim this slot. No callback, scheduling
+ * change or time read. An unimported note is a missing observation. */
+void ws63_native_work_auth_note(uint32_t parent,uint32_t generation,unsigned live,
+    unsigned prepared,uint32_t index,int result)
+{
+    ws63_auth_source_stats *s=&auth_claim.stats;
+    if(!source_context() || !s->generation || parent!=s->parent || generation!=s->generation)return;
+    if(source_jobs.marked || auth_claim.pending || result<0 || result>1 ||
+       (s->checks && auth_claim.post==source_jobs.post) ||
+       (!live && prepared) || (result && !prepared)) {
+        s->errors=1;
+        return;
+    }
+    if(s->checks==UINT32_MAX){s->saturated=1;return;}
+    auth_claim.post=source_jobs.post;
+    ++s->checks;
+    if(!live){++s->blocked;return;}
+    if(!prepared){++s->empty;return;}
+    ++s->ready;
+    if(!result){++s->deferred;return;}
+    ++s->taken;
+    auth_claim.index=index;
+    auth_claim.pending=1;
+}
+
+/* Called under the normal return lock. Require the exact job imported
+ * in this post. Other claim sites must never populate this trace. */
+static void auth_claim_finish(const ws63_source_job_sample *r)
+{
+    ws63_auth_source_stats *s=&auth_claim.stats;
+    auth_claim.pending=0;
+    if(!r || !r->valid || r->parent!=s->parent || r->generation!=s->generation ||
+       r->post!=auth_claim.post || r->index!=auth_claim.index ||
+       !r->host_claim_us || r->host_claim_us<r->generated_us ||
+       (r->phase_mask!=0 && r->phase_mask!=1 && r->phase_mask!=3 && r->phase_mask!=7)) {
+        s->errors=1;
+        return;
+    }
+    if(r->phase_mask) {
+        ++s->calls;
+        if(r->result==AUDIO_OK)++s->accepted;
+        if(r->phase_mask==7)++s->flushed;
+    }
+    if(s->samples<WS63_AUTH_SOURCE_SAMPLES) {
+        ws63_auth_source_sample *x=&s->sample[s->samples++];
+        x->post=r->post;x->frame=r->index;x->ticket=r->ticket;
+        x->due=r->due_us;x->generated=r->generated_us;x->claimed=r->host_claim_us;
+        x->submitted=r->submitted_us;x->flush=r->flush_return_us;
+        x->mask=r->phase_mask;x->result=r->result;x->status=r->flush_result;
+    }
+}
+
+audio_result ws63_native_work_auth_read(uint32_t parent,uint32_t generation,ws63_auth_source_stats *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    if(osal_in_interrupt() || !work.have_tid || work.host_tid!=osal_get_current_tid())return AUDIO_E_CONTEXT;
+    if(source_jobs.marked || auth_claim.pending)return AUDIO_E_BUSY;
+    if(!parent || !generation || parent!=auth_claim.stats.parent ||
+       generation!=auth_claim.stats.generation)return AUDIO_E_STALE;
+    *out=auth_claim.stats;
+    return AUDIO_OK;
+}
+#endif
 #ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
 static ws63_source_core_entry source_core;
 static struct { uint64_t entry;audio_result result;unsigned seen; } source_core_point;
@@ -976,6 +1046,9 @@ static __attribute__((noinline)) void source_host_leave(void)
 #ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
         source_distribution_finish(r);
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+        if(auth_claim.pending)auth_claim_finish(r);
+#endif
 #ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
         source_core_finish(r);
 #endif
@@ -985,6 +1058,9 @@ static __attribute__((noinline)) void source_host_leave(void)
     }
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
     source_jobs.previous_exit_us=now;source_jobs.previous_post=source_jobs.post;
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+    if(auth_claim.pending)auth_claim_finish(NULL);
 #endif
     source_jobs.running=0;
 }
@@ -1007,6 +1083,10 @@ audio_result ws63_native_work_source_scope(uint32_t parent,uint32_t generation,u
         source_jobs.stats.parent=parent;source_jobs.stats.generation=generation;source_jobs.stats.budget_us=budget;
 #ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
         source_distribution=(ws63_source_distribution){.parent=parent,.generation=generation};
+#endif
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+        memset(&auth_claim,0,sizeof(auth_claim));
+        auth_claim.stats.parent=parent;auth_claim.stats.generation=generation;
 #endif
 #ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
         source_core=(ws63_source_core_entry){.parent=parent,.generation=generation};

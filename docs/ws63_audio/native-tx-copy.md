@@ -2075,3 +2075,45 @@ r=$a/relay-submit-window-20261217
 (cd "$r" && sha256sum --quiet -c SHA256SUMS)
 bash "$r/analysis/replay-failure.sh"
 ```
+
+### 2026-12-17　父链鉴权检查后的同一 Host 轮次领取
+
+**既有实板观测。** `control-rammap-g305-20261217-r1/23121301.uart.bin`
+第 583～614 行，第一代、父代次 1、slot 1、post 717、index/ticket 105。
+同一块板的 AUTH 和 CHANNEL 标记为 7607379 和 7608052 µs。生产
+7607946～7608014，领取 7609336，提交 7609426～7609518。记录显示
+生成到领取隔了 1322 µs。生成结束比 CHANNEL 早 38 µs，但在此期间是否已
+发布准备槽、是否有额度以及接收和播放保留时间是否充足均未知。快照
+`mask=3 valid=0` 取自工作尚未返回时。不得当成 flush 已成功或提前必能领取。
+
+**隔离假设。** 在已有 LLCP、接收及鉴权检查后，若尚无优先处理，允许
+Host 在进入 CHANNEL 前对同一准备槽多检查一次。限定父链确认、连接和代次
+一致、无断开和停止，仍走已有租约、源身份、接收紧急标志、期限、播放及
+credit 保护。拒领沿用尾部顺序。领取后沿用同一次优先处理，禁止第二次
+调度。未改变请求报文、缓冲池、门槛或全局轮询周期。与上项提交通知
+实验分开，默认关闭。
+
+每代在 Host 归还工作槽时按父链、流代次、post 和帧号校验导入记录，
+只有此位置领取的工作可计入。仅保留前两个样本和总计，不增加时钟读取。
+退休后分别输出 CYCLE_AUTH_CLAIM 和 CYCLE_AUTH_SAMPLE。领取、提交调用、
+返回接受、flush 返回独立计数。时间样本缺失、跨代、漏导入或计数饱和保留
+证据失败。领取未触发不能用来证明改善。任何计数均不代表对端收到。
+
+**主机。** 基线 `7af94bc67`。12 个定向用例通过，含失败鉴权、紧急 RX、
+过期、额度、停止、跨代及同一调度内记账。Clang 开启 ASan/UBSan 的普通
+和 1440 B 池全量分别 1874/1874、1876/1876。首次选择了未构建测试且
+LSan 无法枚举线程的日志保留。此步尚未接入 SDK 构建开关或实装。
+以下自仓库根目录运行，原始证据在 artifacts/ws63-audio，清单 22 项，
+摘要 `cca551940a708f4c6892a343e0f635e3779cfa9f72fdb6aefb0a14f87e5dab98`。
+
+```bash
+r=artifacts/ws63-audio/relay-claim-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+for pool in OFF ON; do
+  dir=$(mktemp -d)
+  cmake -S src/application/ws63/ws63_audio -B "$dir" -G Ninja \
+    -DAUDIO_SANITIZERS=ON -DAUDIO_POOL_1440="$pool" -DCMAKE_C_COMPILER=clang
+  cmake --build "$dir" -j8
+  ctest --test-dir "$dir" -j8 --output-on-failure
+done
+```

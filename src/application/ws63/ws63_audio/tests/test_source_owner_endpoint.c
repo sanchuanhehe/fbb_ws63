@@ -9,6 +9,41 @@
 #include "../core/audio_pcm_source.c"
 #undef audio_pcm_generate_frame
 
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+static void check_auth_capture(unsigned scenario)
+{
+    ws63_auth_source_stats stats,old;
+    memset(&stats,0xa5,sizeof(stats));old=stats;
+    uint32_t parent=endpoint.parent_generation,gen=endpoint.tx.generation;
+    assert(task_id==11 && ws63_native_work_auth_read(parent,gen,&stats)==AUDIO_E_CONTEXT);
+    task_id=15;
+    assert(ws63_native_work_auth_read(parent+1,gen,&stats)==AUDIO_E_STALE);
+    assert(ws63_native_work_auth_read(parent,gen+1,&stats)==AUDIO_E_STALE);
+    irq=1;assert(ws63_native_work_auth_read(parent,gen,&stats)==AUDIO_E_CONTEXT);irq=0;
+    assert(!memcmp(&stats,&old,sizeof(stats)));
+    assert(ws63_native_work_auth_read(parent,gen,&stats)==AUDIO_OK);
+    unsigned claimed=scenario==24 || scenario==28 || scenario==34 || scenario==35 || scenario==38;
+    unsigned accepted=claimed && scenario!=35;
+    assert(stats.parent==parent && stats.generation==gen && stats.checks==1);
+    assert(!stats.errors && !stats.saturated && !stats.blocked && !stats.empty && stats.ready==1);
+    assert(stats.taken==claimed && stats.samples==claimed && stats.deferred==1-claimed);
+    assert(stats.accepted==accepted);
+    if(claimed) {
+        const ws63_auth_source_sample *s=&stats.sample[0];
+        ws63_source_job_stats jobs;ws63_source_job_sample original;
+        assert(ws63_native_work_source_read(0,&jobs,&original)==AUDIO_OK);
+        assert(s->frame==0 && s->post==original.post && s->ticket==original.ticket && s->post);
+        assert(s->due==original.due_us && s->generated==original.generated_us &&
+            s->claimed==original.host_claim_us && s->submitted==original.submitted_us &&
+            s->flush==original.flush_return_us && s->result==original.result && s->status==original.flush_result);
+        assert(stats.calls==(original.phase_mask!=0) && stats.flushed==(original.phase_mask==7));
+        assert(s->mask==original.phase_mask && (!accepted || s->mask==7));
+        if(!accepted)assert(s->result==AUDIO_E_NO_CREDIT && !s->ticket);
+    }
+    task_id=11;
+}
+#endif
+
 int main(int argc,char **argv)
 {
     assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
@@ -258,6 +293,9 @@ int main(int argc,char **argv)
         assert(ws63_native_work_kick()==AUDIO_OK && source_owner.prepared_done &&
             !source_attempt.pending && !source_owner.status.attempts && !collect_requests);
         held=0;relay_run(0);
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+        check_auth_capture(mode);
+#endif
         assert(!try_pressure_claim && !pressure_done && transmissions==(mode==34?3u:2u));
         assert(endpoint.submitted==(mode==34?1u:0u) && endpoint.reject_credit==(mode==35?1u:0u));
         assert(!source_attempt.pending && !core.source_borrows);
@@ -281,6 +319,9 @@ int main(int argc,char **argv)
         assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
         clock_us=due+400;preempt_with_prepare=mode==38?2u:1u;try_host_claim=mode==38?1u:mode-23u;
         relay_run(0);
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+        check_auth_capture(mode);
+#endif
         assert(!preempt_with_prepare && !try_host_claim && !relay_queued && !source_attempt.pending);
         assert(transmissions==(unsigned)claimed && endpoint.submitted==transmissions);
         if(mode==26) {

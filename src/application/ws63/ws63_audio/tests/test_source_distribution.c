@@ -13,6 +13,10 @@
 static uint64_t clock_us;
 static unsigned clock_calls,partial_job,index_in_scope;
 static uint32_t stream=1;
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+static enum { AUTH_OFF, AUTH_BLOCKED, AUTH_EMPTY, AUTH_DEFER, AUTH_TAKE, AUTH_MISSING,
+    AUTH_CROSSED, AUTH_SATURATE, AUTH_DUPLICATE } probe;
+#endif
 uint64_t uapi_tcxo_get_us(void){++clock_calls;return clock_us;}
 static void fire_source(uint32_t token,uint64_t at)
 {
@@ -33,10 +37,31 @@ static void measured_host(void *p)
     fire_source(WS63_SOURCE_TIMER_TOKEN_BIT+3u,1000);
     assert(ws63_native_work_source_scope(20,stream,3000)==AUDIO_OK);
     uint32_t job_index=index_in_scope++;
-    const ws63_source_job_sample job={.parent=20,.generation=stream,.index=job_index,
+    ws63_source_job_sample job={.parent=20,.generation=stream,.index=job_index,
         .ticket=job_index+1u,.due_us=100,.producer_enter_us=105,.generation_enter_us=110,
         .generated_us=200,.submit_enter_us=201,.submitted_us=700,.producer_exit_us=950,
         .phase_mask=1,.result=AUDIO_OK};
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+    if(probe) {
+        unsigned before=clock_calls;
+        ws63_native_work_auth_note(21,stream,1,1,job_index,1);
+        ws63_native_work_auth_note(20,stream-1,1,1,job_index,1);
+        irq=1;ws63_native_work_auth_note(20,stream,1,1,job_index,1);irq=0;
+        if(probe==AUTH_SATURATE)auth_claim.stats.checks=UINT32_MAX;
+        ws63_native_work_auth_note(20,stream,probe!=AUTH_BLOCKED,probe>=AUTH_DEFER,
+            job_index+(probe==AUTH_CROSSED),probe>=AUTH_TAKE);
+        if(probe==AUTH_DUPLICATE)ws63_native_work_auth_note(20,stream,1,1,job_index,1);
+        assert(clock_calls==before && !depth);
+        if(probe==AUTH_MISSING) { clock_us=2500;return; }
+        if(probe>=AUTH_TAKE) {
+            if(probe!=AUTH_SATURATE) {
+                ws63_auth_source_stats receipt;
+                assert(ws63_native_work_auth_read(20,stream,&receipt)==AUDIO_E_BUSY);
+            }
+            job.host_claim_us=1005;job.submit_enter_us=1010;job.submitted_us=1020;
+        }
+    }
+#endif
     assert(ws63_native_work_source_external(&job)==AUDIO_OK);
     ws63_source_distribution out,old;memset(&out,0xa5,sizeof(out));old=out;
     assert(ws63_native_work_source_distribution_read(20,stream,&out)==AUDIO_E_BUSY && !memcmp(&out,&old,sizeof(out)));
@@ -102,6 +127,29 @@ int main(void)
     fire_source(WS63_SOURCE_TIMER_TOKEN_BIT+8u,1000);
     assert(ws63_native_work_source_irq_custody(&custody)==AUDIO_OK);
     assert(custody.free==UINT32_MAX && custody.saturated && work.enabled);
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+    ws63_auth_source_stats receipt;
+    ++stream;index_in_scope=0;
+    probe=AUTH_BLOCKED;invoke();
+    probe=AUTH_EMPTY;invoke();
+    probe=AUTH_DEFER;invoke();
+    probe=AUTH_TAKE;invoke();partial_job=1;invoke();partial_job=0;invoke();tid=7;
+    assert(ws63_native_work_auth_read(20,stream,&receipt)==AUDIO_OK);
+    assert(receipt.checks==6 && receipt.blocked==1 && receipt.empty==1 && receipt.ready==4);
+    assert(receipt.deferred==1 && receipt.taken==3 && receipt.calls==3 && receipt.accepted==3);
+    assert(receipt.flushed==2 && receipt.samples==2 && !receipt.saturated && !receipt.errors);
+    assert(receipt.sample[0].frame==3 && receipt.sample[1].frame==4 &&
+        receipt.sample[0].post<receipt.sample[1].post && receipt.sample[0].ticket==4 &&
+        receipt.sample[0].mask==7 && receipt.sample[0].flush==2000 &&
+        receipt.sample[1].mask==1 && !receipt.sample[1].flush);
+    for(probe=AUTH_MISSING;probe<=AUTH_DUPLICATE;probe++) {
+        ++stream;index_in_scope=0;invoke();tid=7;
+        assert(ws63_native_work_auth_read(20,stream-1,&receipt)==AUDIO_E_STALE);
+        assert(ws63_native_work_auth_read(20,stream,&receipt)==AUDIO_OK);
+        assert(receipt.errors==(probe!=AUTH_SATURATE) && receipt.saturated==(probe==AUTH_SATURATE));
+        assert(receipt.samples==(probe==AUTH_DUPLICATE) && work.enabled);
+    }
+#endif
     assert(ws63_native_work_stop()==AUDIO_OK);assert(!depth && !irq);
     puts("source phases: actual owner/return, exhaustive intervals and failed evidence; clock/FSM fixtures,not PCM/RF");
 }

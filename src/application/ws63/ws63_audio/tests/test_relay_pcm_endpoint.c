@@ -193,7 +193,11 @@ static void relay_host(void *unused)
     unsigned claim_prearms=prearm_calls,claim_pairs=paired_calls;
     if(try_pressure_claim) {
         unsigned mode=try_pressure_claim,previous=transmissions,checks=collect_requests;
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+        took=audio_pcm_endpoint_claim_after_auth(endpoint.parent_generation,&claim_host_due);
+#else
         took=audio_pcm_endpoint_claim_prepared(endpoint.parent_generation,&claim_host_due);
+#endif
         assert(took==(mode<=2) && collect_requests==checks+1 && previous==transmissions);
         assert(endpoint.host_source_credit.checks==1 && !endpoint.host_source_credit.errors);
         if(took)assert(source_attempt.pending && source_attempt.record.prepared &&
@@ -219,7 +223,11 @@ static void relay_host(void *unused)
             order_receive_result=AUDIO_OK;order_receive_due=clock_us+2700;
             source_owner.config.admit=expire_during_host_admission;
         }
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+        took=audio_pcm_endpoint_claim_after_auth(endpoint.parent_generation,&claim_host_due);
+#else
         took=audio_pcm_endpoint_claim_prepared(endpoint.parent_generation,&claim_host_due);
+#endif
         assert(took==(expected==1 || expected==5));
         assert(claim_host_due==(took?order_receive_due:UINT64_MAX));
         assert(!took || (core.stats.tx_used==1 && source_attempt.pending &&

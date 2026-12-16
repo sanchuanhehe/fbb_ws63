@@ -2331,6 +2331,27 @@ static __attribute__((noinline)) int pcm_source_after_llcp(unsigned *ran)
     return result;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+/* One opportunity only after a successful parent poll and the existing
+ * receive checkpoints. A miss leaves the ordinary channel/tail order intact. */
+static __attribute__((noinline)) int pcm_source_after_auth(unsigned *ran,unsigned confirmed,uint16_t conn)
+{
+    if(!confirmed || *ran || !pcm_attached || stage!=8 || property_connection_error!=AUDIO_OK)return 0;
+    unsigned key=osal_irq_lock();
+    unsigned live=mailbox.connected && !mailbox.down && mailbox.conn_id==conn;
+#ifdef WS63_AUDIO_PCM_RECOVERY
+    live=live && !stop_requested;
+#endif
+    osal_irq_restore(key);
+    if(!live)return 0;
+    uint64_t host_due;
+    int claimed=audio_pcm_endpoint_claim_after_auth(generation,&host_due);
+    if(claimed<=0)return claimed;
+    int result=pcm_priority_pass(ran,&host_due);
+    if(result<0)return result;
+    return *ran?result:AUDIO_E_STATE;
+}
+#endif
 #ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
 static struct { uint32_t parent,checks,attempts,saturated; } channel_tail_rx;
 static __attribute__((noinline)) audio_result pcm_channel_tail_rx(audio_result channel_result)
@@ -2565,6 +2586,9 @@ void ws63_audio_control_poll(void *unused)
     errcode_t info_status=mailbox.info_status;uint16_t mtu=mailbox.mtu;
 #endif
     osal_irq_restore(k);
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+    unsigned auth_confirmed=0;
+#endif
 #ifdef WS63_AUDIO_PCM_SECURE
     if(parent_auth.state==WS63_AUTH_CONFIRMED && stage>0 && stage<9 && connected) {
 #ifdef WS63_AUDIO_PCM_AUTH_BUDGET
@@ -2574,6 +2598,10 @@ void ws63_audio_control_poll(void *unused)
         audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
 #endif
         if(auth!=AUDIO_OK && auth!=AUDIO_E_BUSY)fail("pcm_parent_security",(unsigned)auth);
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+        auth_confirmed=auth==AUDIO_OK && !down && parent_auth.state==WS63_AUTH_CONFIRMED &&
+            parent_auth.generation==generation && parent_auth.connection==conn && !parent_auth.fault;
+#endif
     }
 #endif
 #ifdef WS63_AUDIO_PCM_CONTROL_DUE
@@ -2590,6 +2618,10 @@ void ws63_audio_control_poll(void *unused)
 #endif
 #ifdef WS63_AUDIO_SERVICE_CONFIG
 #ifdef WS63_AUDIO_SERVICE_CHANNEL
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+    int post_auth_source=pcm_source_after_auth(&priority_ran,auth_confirmed,conn);
+    if(post_auth_source<0){fail("pcm_source_after_auth",(unsigned)post_auth_source);return;}
+#endif
     WS63_HOST_STAGE(WS63_STAGE_CHANNEL);
     audio_result channel_poll=audio_service_session_channel_poll();
     if(stage>0 && stage<9 && channel_poll!=AUDIO_OK && channel_poll!=AUDIO_E_BUSY)
@@ -3125,6 +3157,9 @@ void ws63_audio_control_poll(void *unused)
         pcm_clock_observe(t);
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
         int pcm_result=post_llcp_source;
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+        if(post_auth_source)pcm_result=post_auth_source;
+#endif
 #else
         int pcm_result=0;
 #endif

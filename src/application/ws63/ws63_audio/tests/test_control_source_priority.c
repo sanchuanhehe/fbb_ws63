@@ -137,6 +137,43 @@ static void early_claim_models(void)
 }
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+static unsigned auth_calls;
+int audio_pcm_endpoint_claim_after_auth(uint32_t parent,uint64_t *due)
+{
+    ++auth_calls;
+    return audio_pcm_endpoint_claim_prepared(parent,due);
+}
+static void post_auth_source_models(void)
+{
+    unsigned ran=0;
+    generation=7;stage=8;pcm_attached=1;mailbox.connected=1;mailbox.down=0;mailbox.conn_id=12;
+    order=0;claim_result=0;chosen=1;source_result=0;flush_result=AUDIO_OK;
+    assert(!pcm_source_after_auth(&ran,0,12));
+    assert(!pcm_source_after_auth(&ran,1,13));
+    stop_requested=1;assert(!pcm_source_after_auth(&ran,1,12));stop_requested=0;
+    mailbox.down=1;assert(!pcm_source_after_auth(&ran,1,12));mailbox.down=0;
+    mailbox.connected=0;assert(!pcm_source_after_auth(&ran,1,12));mailbox.connected=1;
+    stage=99;assert(!pcm_source_after_auth(&ran,1,12));stage=8;
+    pcm_attached=0;assert(!pcm_source_after_auth(&ran,1,12));pcm_attached=1;
+    property_connection_error=AUDIO_E_BUSY;assert(!pcm_source_after_auth(&ran,1,12));
+    property_connection_error=AUDIO_OK;
+    assert(!auth_calls && !ran && !order);
+    assert(!pcm_source_after_llcp(&ran) && !ran);
+    assert(!pcm_source_after_auth(&ran,1,12) && !ran && auth_calls==1 && !order);
+    claim_result=1;expected_host_due=20000;
+    assert(!pcm_source_after_auth(&ran,1,12) && ran && auth_calls==2 && order==5);
+    assert(!pcm_source_after_auth(&ran,1,12) && auth_calls==2 && order==5);
+    order=ran=0;
+    assert(!pcm_source_after_llcp(&ran) && ran && order==5);
+    assert(!pcm_source_after_auth(&ran,1,12) && auth_calls==2 && order==5);
+    order=ran=0;claim_result=AUDIO_E_STALE;
+    assert(pcm_source_after_auth(&ran,1,12)==AUDIO_E_STALE && !ran && !order);
+    claim_result=1;chosen=0;
+    assert(pcm_source_after_auth(&ran,1,12)==AUDIO_E_STATE && !ran && order==1);
+    order=claim_result=0;expected_host_due=0;
+}
+#endif
 static void post_llcp_source_models(void)
 {
     generation=5;stage=8;pcm_attached=1;mailbox.connected=1;mailbox.down=0;stop_requested=0;
@@ -225,6 +262,9 @@ int main(void)
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_LLCP
     post_llcp_source_models();
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+    post_auth_source_models();
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_CHANNEL_TAIL_RX
     channel_tail_models();

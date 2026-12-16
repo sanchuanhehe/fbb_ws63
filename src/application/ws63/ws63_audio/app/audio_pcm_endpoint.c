@@ -692,6 +692,10 @@ static struct {
 #ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
     ws63_source_distribution source_distribution;
     audio_result source_distribution_result;
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+    ws63_auth_source_stats auth_source;
+    audio_result auth_source_result;
+#endif
 #endif
 #ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
     ws63_source_core_entry source_core;
@@ -1402,6 +1406,10 @@ static void event_inner(const audio_event *e)
 #ifdef WS63_AUDIO_SOURCE_DISTRIBUTION
         cycles[completed_cycles].source_distribution_result=ws63_native_work_source_distribution_read(
             endpoint.parent_generation,cycles[completed_cycles].generation,&cycles[completed_cycles].source_distribution);
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+        cycles[completed_cycles].auth_source_result=ws63_native_work_auth_read(
+            endpoint.parent_generation,cycles[completed_cycles].generation,&cycles[completed_cycles].auth_source);
+#endif
 #endif
 #ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
         cycles[completed_cycles].source_core_result=ws63_native_work_source_core_read(
@@ -2027,6 +2035,20 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
             (unsigned long long)d->minimum_us,(unsigned long long)d->maximum_us,
             d->bins[0],d->bins[1],d->bins[2],d->bins[3],d->bins[4],d->bins[5],d->bins[6],d->bins[7]);
     }
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+    const ws63_auth_source_stats *auth=&cycles[index].auth_source;
+    osal_printk("[%s] CYCLE_AUTH_CLAIM version=1 index=%u parent=%u generation=%u result=%d checks=%u blocked=%u empty=%u ready=%u deferred=%u taken=%u calls=%u accepted=%u flushed=%u errors=%u saturated=%u samples=%u irq=0\r\n",
+        prefix,index,auth->parent,auth->generation,cycles[index].auth_source_result,auth->checks,
+        auth->blocked,auth->empty,auth->ready,auth->deferred,auth->taken,auth->calls,auth->accepted,
+        auth->flushed,auth->errors,auth->saturated,auth->samples);
+    for(unsigned j=0;j<auth->samples && j<WS63_AUTH_SOURCE_SAMPLES;++j) {
+        const ws63_auth_source_sample *x=&auth->sample[j];
+        osal_printk("[%s] CYCLE_AUTH_SAMPLE version=1 index=%u parent=%u generation=%u slot=%u post=%u frame=%u ticket=%u due=%llu generated=%llu claimed=%llu submitted=%llu flush=%llu mask=%u result=%d status=%d irq=0\r\n",
+            prefix,index,auth->parent,auth->generation,j,x->post,x->frame,x->ticket,
+            (unsigned long long)x->due,(unsigned long long)x->generated,(unsigned long long)x->claimed,
+            (unsigned long long)x->submitted,(unsigned long long)x->flush,x->mask,x->result,x->status);
+    }
+#endif
 #endif
 #ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
     const ws63_source_core_entry *sc=&cycles[index].source_core;
@@ -3142,7 +3164,8 @@ static uint64_t source_claim_fence(uint32_t generation,uint32_t index,uint64_t *
     *now=at;*host_deadline=due;
     return fence;
 }
-int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
+typedef struct { unsigned live,prepared;uint32_t index; } source_claim_probe;
+static int claim_prepared(uint32_t parent,uint64_t *host_due,source_claim_probe *probe)
 {
     if(!host_due)return AUDIO_E_ARGUMENT;
     audio_result r=owner_context();if(r!=AUDIO_OK)return r;
@@ -3153,6 +3176,7 @@ int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
      * claim rechecks the prepared ordinal and live lease. */
     unsigned key=osal_irq_lock();int prepared=source_owner.prepared_done!=0;
     uint32_t index=source_owner.prepared_index;osal_irq_restore(key);
+    if(probe)*probe=(source_claim_probe){1,(unsigned)prepared,index};
     if(!prepared)return 0;
     uint64_t now,host_deadline;
     uint64_t fence=source_claim_fence(generation,index,&now,&host_deadline);
@@ -3205,6 +3229,21 @@ int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
     *host_due=host_deadline;
     return 1; /* the normal Host priority poll imports this note before flushing */
 }
+int audio_pcm_endpoint_claim_prepared(uint32_t parent,uint64_t *host_due)
+{
+    return claim_prepared(parent,host_due,NULL);
+}
+#ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
+int audio_pcm_endpoint_claim_after_auth(uint32_t parent,uint64_t *host_due)
+{
+    if(endpoint.phase!=STREAM || !endpoint.tx.generation)return 0;
+    const uint32_t generation=endpoint.tx.generation;
+    source_claim_probe probe={0};
+    int result=claim_prepared(parent,host_due,&probe);
+    ws63_native_work_auth_note(parent,generation,probe.live,probe.prepared,probe.index,result);
+    return result;
+}
+#endif
 #endif
 /* Registered existing relay only. No native/Host/timer API, callback or print.
  * The existing work reservation still excludes concurrent Host execution. */
