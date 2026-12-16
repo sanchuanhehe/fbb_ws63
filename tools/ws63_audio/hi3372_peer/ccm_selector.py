@@ -282,3 +282,116 @@ def follower_points(uart: bytes, expected_parent: int, expected_epoch: int, expe
                 missing=missing, unknown=unknown, stable_at_samples=len(pairs) == 1 if complete else None,
                 different=[p['slot'] for p in valid if p['first']['parent'] != p['first']['child']],
                 independent_mic=None, delivery=None, scope='Local selector samples only. RXPD rejects may contain stale metadata.')
+
+
+# CDC1 prints each halfword most significant nibble first, unlike the four
+# little-endian CCM1 slots. A block offset is a row ordinal starting at zero.
+_PD_HEADER = re.compile(rb'^\[AUDIOCTRL\] CCM_PD version=1 tx=([10]) count=(0|[1-9][0-9]{0,2}) '
+                        rb'overflow=(0|[1-9][0-9]{0,4}) words=11 irq=0\r?\n', re.M)
+_PD_BLOCK = re.compile(rb'^\[AUDIOCTRL\] CCM_BLOCK tx=([10]) offset=(0|[1-9][0-9]{0,2}) '
+                       rb'data=([a-f0-9]{44,132})\r?\n', re.M)
+
+
+def _packet(words, tx, ordinal):
+    from media_evidence import RXPD_DONE, RXPD_MASK
+    event, offset, sed76, lo, mid, high, status, control, word, extra, reason = words
+    require(not high & ~(MASK | 127) and not extra & ~(31 if tx else 64)
+            and (reason == 1 or not reason & ~14), 'unmasked or unknown CCM_PD fields')
+    # Owner loss and an unreadable PD return before ANY word except 0,10
+    # is filled. Reason 8 can also follow an actual PD readback mismatch.
+    present = any(words[1:10])
+    require((present and reason != 1) or (not present and reason in (1, 8)),
+            'inconsistent CCM_PD ownership')
+    length = word & 2047 if tx else word >> 5
+    if present:
+        require(offset % 2 == 0 and offset <= 65536 - (28 if tx else 72), 'invalid PD offset')
+        if not reason & 8:
+            require(length and (0 < control <= 65536-length and control % 4 == 0
+                                if tx else status & RXPD_DONE), 'invalid PD geometry or missing DONE')
+    algorithm = selected(high & MASK) if not reason else 'UNKNOWN'
+    rx_read = not tx and not reason & 9
+    return dict(ordinal=ordinal, words=list(words), event=event, offset=offset, sed76=sed76,
+                base=lo | mid << 16 | (high & 127) << 32, child_masked=high & MASK,
+                child=algorithm, status=status, control=control, length_word=word, length=length,
+                tx_sn=extra if tx and present else None, rx_low5=word & 31 if not tx and present else None,
+                bit6=((word if tx else extra) >> 6) & 1, reason=reason, present=present,
+                valid=not reason and algorithm != 'UNKNOWN',
+                rx_rejected=bool(status & RXPD_MASK) if rx_read else None,
+                signature=status & (RXPD_DONE | RXPD_MASK) if rx_read else None)
+
+
+def _packet_track(uart, cursor, tx, slots):
+    from collections import Counter
+    direction = 'tx' if tx else 'rx'
+    header = _PD_HEADER.match(uart, cursor)
+    require(header and int(header[1]) == tx, 'missing or out-of-order CCM_PD header')
+    count, overflow = int(header[2]), int(header[3])
+    require(count <= 300 and overflow <= 65535 and (not overflow or count == 300)
+            and min(count, 32) == slots[direction], 'CCM_PD coverage or saturation mismatch')
+    cursor = header.end()
+    rows = []
+    for offset in range(0, count, 3):
+        block = _PD_BLOCK.match(uart, cursor)
+        require(block and int(block[1]) == tx and int(block[2]) == offset and
+                len(block[3]) == 44*min(count-offset, 3), 'missing, reordered or short CCM_BLOCK')
+        for words in struct.iter_unpack('>11H', bytes.fromhex(block[3].decode('ascii'))):
+            rows.append(_packet(words, tx, len(rows)+1))
+        cursor = block.end()
+
+    # The extra slot read follows selector_packet in the same hook. A changed
+    # bracket or descriptor is evidence to retain, not an alternative match.
+    changed = []
+    for p in slots['points']:
+        if p['kind'] != (1 if tx else 2):
+            continue
+        r = rows[p['ordinal']-1]
+        require(r['event'] == p['event'], 'CCM_PD event differs from its local slot')
+        if not p['valid'] or not r['valid'] or any(
+                r[k] != p[k] for k in ('offset', 'status', 'control', 'length', 'bit6')) or (
+                r['child_masked'], r['base']) != (p['first']['child_masked'], p['first'][direction+'_base']):
+            changed.append(p['slot'])
+    # Keep distinct producer rows even when two descriptors share an event.
+    deltas = [(b['event'] - a['event']) % 65536 for a, b in zip(rows, rows[1:])]
+    invalid = [r['ordinal'] for r in rows if not r['valid']]
+    valid = [r for r in rows if r['valid']]
+    regressions = [i for i, step in enumerate(deltas, 2) if step >= 32768]
+    complete = bool(count and not (overflow or invalid or changed or regressions))
+    return dict(count=count, overflow=overflow, overflow_saturated=overflow == 65535,
+                raw_lengths=dict(Counter(r['length'] for r in rows if r['present'])),
+                raw_signatures=dict(Counter(f"0x{r['signature']:04x}" for r in rows if r['signature'] is not None)),
+                raw_rejected=sum(r['rx_rejected'] is True for r in rows) if not tx else None,
+                complete=complete, rows=rows, valid=len(valid), invalid=invalid,
+                unstable=[r['ordinal'] for r in rows if r['reason'] & 2],
+                unresolved_slots=changed, repeated_events=deltas.count(0), regressions=regressions,
+                stable_at_samples=len({r['child'] for r in valid}) == 1 if complete else None,
+                lengths=dict(Counter(r['length'] for r in valid)),
+                signatures=dict(Counter(f"0x{r['signature']:04x}" for r in valid if not tx)),
+                rejected=sum(r['rx_rejected'] is True for r in valid) if not tx else None), cursor
+
+
+def follower_packets(uart: bytes):
+    """Decode one retired local producer. No peer, on-air or MIC attribution.
+
+    Owner fields originate only from the adjacent CCM1 line. Match them to
+    the externally verified owner before joining other records. On RX the five
+    low bits of +26 are literal observations, never a sequence number.
+    """
+    require(isinstance(uart, bytes), 'expected raw 309 UART bytes')
+    header = _FOLLOWER_LINE.search(uart)
+    tags = (uart.count(b'CCM_PD'), uart.count(b'CCM_BLOCK'))
+    require(uart.count(_FOLLOWER_TAG) == int(bool(header)), 'missing or duplicate CCM1 owner')
+    if tags == (0, 0):
+        return dict(complete=False, reason='missing CCM_PD tracks', tx=None, rx=None, independent_mic=None)
+    require(header and tags[0] == 2, 'orphan, missing or duplicate CCM_PD')
+    owner = tuple(map(int, header.groups()[:4]))
+    slots = follower_points(uart, *owner)
+    tx, cursor = _packet_track(uart, header.end(), 1, slots)
+    rx, end = _packet_track(uart, cursor, 0, slots)
+    require(tags[1] == uart.count(b'CCM_BLOCK', header.end(), end), 'unbound CCM_BLOCK')
+    complete = slots['complete'] and tx['complete'] and rx['complete']
+    child = {p['first']['child'] for p in slots['points'] if p['valid']}
+    child.update(r['child'] for track in (tx, rx) for r in track['rows'] if r['valid'])
+    return dict(generation=owner[0], epoch=owner[1], acb=owner[2], iob=owner[3],
+                stable_at_samples=(len(child) == 1 and slots['stable_at_samples']) if complete else None,
+                complete=complete, tx=tx, rx=rx, independent_mic=None, delivery=None,
+                scope='Local descriptor samples only. Native rejects may contain stale metadata.')

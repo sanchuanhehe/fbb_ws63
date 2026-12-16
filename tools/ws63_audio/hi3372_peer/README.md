@@ -2936,3 +2936,24 @@ PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -c 'import j
 flash3372、完整账本及未使用的固定输出位置。会短暂停核和恢复运行，
 不复位或烧录。CDC1 已采集完毕。旧 PARENT_IV 迟还分支与 CDC1 的
 末笔本地取消分别判定，均不授予同启动复用许可。
+
+### CDC1 同包证据复算
+
+在仓库根目录用 Python 3.11+。只读封存的组、成员、309 UART 及事件账，
+不连接硬件、不复位或烧录。加 `--air` 时还需 NumPy、原始双路 IQ 及上级
+README.txt 所述固定 FT1 结果。命令只向标准输出写 JSON。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+R=artifacts/ws63-audio/hi3372-ccm-dual-result-20261216
+python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --air "$R/air.json" | cmp - "$R/packet-review.json"
+python3 -B -m unittest test_ccm_evidence test_ccm_selector_packets test_ccm_selector_follower test_iob_control_evidence test_ccm_retired_member test_ccm_selector_g
+```
+
+`selectors` 报两端阶段读回，`coverage` 只核对 T 侧按事件与偏移识别的
+描述符和安全退休。原始 RX 状态与掩码签名单列。未采到的槽、丢失的块、
+重复使用的 PD、跨轮记录、算法冲突均不能补齐为成功。无 `--air` 时不作
+任何空口关联。带此选项时 `rf` 保留原始统计，`intervals` 按两端点复算后
+并置候选及本地证据，不以回调、明文、状态或描述符反选无线包。
+`if_mic4` 是四字节保护尾假设下的半开扫描范围。结果不含包正文或标签。
+命令成功只表示可重放，不代表 MIC 正确、已知发送者或交付成功。

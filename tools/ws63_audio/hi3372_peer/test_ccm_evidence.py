@@ -1,0 +1,174 @@
+"""Local evidence boundaries. No hardware or security inputs."""
+import unittest
+
+from ccm_evidence import bind_rx, bind_tx, compare_suite, packet_coverage
+
+
+def tx(event, pd, seq):
+    return dict(event=event,offset=pd,ordinal=seq,base=event,valid=True,child='SM4',
+                tx_sn=0,status=0,control=0x7234,length=324,length_word=324,sed76=event)
+
+
+def retired(event, pd, ticket):
+    return dict(event=event,pd=pd,ticket=ticket,retire_event=event+1,head=0,head_owner='other')
+
+
+def radio_track():
+    return dict(codes='11452',first=65534,
+                legend={'1':dict(kind='clean_zero'), '2':dict(kind='clean_nonzero'),
+                        '4':dict(kind='error',raw11=324,signature=0x8010),
+                        '5':dict(kind='error',raw11=324,signature=0x8008)})
+
+
+def rx(ev, word):
+    return dict(event=ev,offset=720,length=324,ordinal=1,status=word,base=ev,
+                child='SM4',sed76=ev,valid=True)
+
+
+class CcmJoins(unittest.TestCase):
+    def setUp(self):
+        pair = dict(crypto_algo=1,integr_chk_ind=0,both_enabled=True)
+        self.link = dict(suite_t=pair.copy(),member_auth=dict(indication=pair.copy()),
+                         fangge_checks=dict(suite_both_ac1=True,suite_binding=True))
+        self.points = dict(complete=True,expected='SM4',
+                           points=[dict(valid=True,slot=1,first=dict(parent='SM4',child='SM4'))])
+        self.ledger = dict(rows=[retired(3,70,5),retired(4,70,6)], first_four=[])
+        self.tx = [tx(3,70,1),tx(4,70,2)]
+
+    def test_no_execution_inference(self):
+        suite = compare_suite(self.link,self.points,self.points)
+        self.assertTrue(suite['checks']['T']['all_expected'])
+        self.assertIsNone(suite['sender_mic'])
+        self.assertIsNone(suite['receiver_mic'])
+        self.assertIsNone(suite['engine_execution'])
+        self.assertIsNone(suite['status_8010_is_mic'])
+
+    def test_partial_and_mismatch(self):
+        bad = dict(self.points,complete=False)
+        self.assertIsNone(compare_suite(self.link,bad,self.points)['checks']['G']['all_expected'])
+        self.points['points'][0]['first']['child']='AES'
+        self.assertEqual(compare_suite(self.link,bad,self.points)['checks']['T']['mismatched_slots'],[1])
+        self.link['suite_t']['crypto_algo']=2
+        with self.assertRaises(ValueError):
+            compare_suite(self.link,bad,self.points)
+
+    def test_tx_pd_reuse_and_unique_instance(self):
+        self.tx[0].update(base=(1<<39)-1,tx_sn=1)
+        result = bind_tx(self.tx,self.ledger)
+        self.assertEqual([p['ticket'] for p in result],[5,6])
+        self.assertEqual(result[0]['count_if_sn_and_sampled_base_apply'],0)
+        self.ledger['rows'].append(retired(3,70,7))
+        with self.assertRaises(ValueError):
+            bind_tx(self.tx,self.ledger)
+
+    def test_tx_first_four_require_control_and_length(self):
+        first = dict(ticket=5,event=3,pd=70,length=324,words={'w4':0x7234,'w24':324})
+        self.ledger['first_four'] = [first]
+        self.assertTrue(bind_tx(self.tx,self.ledger)[0]['local_pd_cross_check'])
+        first['words']['w4'] -= 2
+        with self.assertRaises(ValueError):
+            bind_tx(self.tx,self.ledger)
+
+    def test_rx_retains_rejection_and_no_count(self):
+        result, missing = bind_rx([rx(0,0x80d0), rx(1,0x8088)], radio_track())
+        self.assertEqual(missing,[2])
+        self.assertEqual([r['signature'] for r in result],[0x8010,0x8008])
+        self.assertIsNone(result[0]['actual_count'])
+        self.assertIsNone(result[0]['peer_tx_sn'])
+
+    def test_rx_cannot_overwrite_event(self):
+        for rows in ([rx(1,0x8090)], [rx(0,0x8090)]*2, [rx(65535,0x8000)]):
+            with self.assertRaises(ValueError):
+                bind_rx(rows,radio_track())
+
+    def test_partial_error_coverage(self):
+        tracks = dict(complete=True,tx=dict(rows=self.tx,overflow=0),
+                      rx=dict(rows=[rx(0,0x80d0)],overflow=0))
+        result = packet_coverage(dict(algorithm='SM4'),tracks,dict(self.ledger,loads=2,track=radio_track()))
+        self.assertFalse(result['complete'])
+        self.assertEqual(result['rx_signatures'],{'0x8010':1})
+        self.assertEqual(result['unobserved_rx'],[1,2])
+        self.assertIsNone(result['rx_to_rf'])
+
+
+class Air(unittest.TestCase):
+    def setUp(self):
+        self.p = dict(status='crc24',crc24={'installed':True},kind=0,empty=0,tx=0,rx=0,
+                      flow=0,async_flag=0,reserved=0,length=324,header28=324 << 17,
+                      seed=90,start=1000,span=dict(opaque_start=1736,crc24_start=22472,end=22664))
+        self.s = dict(role='G',event=19,seed=90,start=1000)
+
+    def test_ft1_bounds(self):
+        from ccm_evidence import a3_ranges
+        self.assertEqual(a3_ranges(self.p)['if_mic4']['tag_scans'],[22216,22472])
+        self.p['span']['end'] -= 8
+        with self.assertRaises(ValueError):
+            a3_ranges(self.p)
+        self.p['length'] -= 1
+        with self.assertRaises(ValueError):
+            a3_ranges(self.p)
+
+    def test_t_rx_never_explains_t_tx(self):
+        from ccm_evidence import local_candidate
+        rows = dict(tx=dict(rows=[tx(19,1700,1)]),rx=dict(rows=[rx(19,0x8090)]))
+        r = local_candidate(self.s,self.p,rows)
+        self.assertEqual(r['direction_if_fit_holds'],1)
+        self.assertEqual(r['t_rows'][0]['status'],'0x8090')
+        self.assertIsNone(r['t_rows'][0]['tx_sn_matches'])
+        r = local_candidate(dict(self.s,role='T'),self.p,rows)
+        self.assertEqual(r['direction_if_fit_holds'],0)
+        self.assertTrue(r['t_rows'][0]['tx_sn_matches'])
+        self.assertIsNone(r['g_pd'])
+        self.assertFalse(r['unique_pair'])
+        self.assertIsNone(r['actual_count'])
+
+    def test_schedule_is_conditional(self):
+        from ccm_evidence import compare_air
+        result = dict(window='test',seal='seal',plan='plan',uart='uart',
+                      packets=dict(tx=dict(rows=[]),rx=dict(rows=[rx(19,0x8090)])))
+        self.p['centre_mhz']=2442
+        match = dict(scan=1000,end=22664,bin_mhz=2442,crc24=self.p['crc24'],
+                     held_out_match=True,ordered_folded=[[19,'G',2442],[19,'T',2442]],
+                     conditional=dict(event=19,model_role='G'),a3=dict(tx=0,rx=0,length=324))
+        rf = dict(trial='test',seal='seal',plan_sha256='plan',instrument=dict(raw_uart_sha256='uart'),
+                  packets=[self.p],conditional_slots=[self.s],packet_matrix=dict(packets=[match]))
+        evidence = compare_air(rf,result)
+        self.assertEqual(evidence['matched_tx_rf_rx'],0)
+        self.assertEqual(evidence['rows'][0]['ordered_candidates'],2)
+        self.assertIsNone(evidence['sender_mic'])
+        rf['conditional_slots']=[]
+        self.assertIsNone(compare_air(rf,result)['rows'][0]['conditional'])
+        rf['seal']='changed'
+        with self.assertRaises(ValueError):
+            compare_air(rf,result)
+
+    def test_interval_is_still_conditional_and_bound_to_its_trial(self):
+        from ccm_evidence import compare_endpoints
+        self.p['centre_mhz']=2442
+        point = dict(event=19,role='G',seed=90,scan=1000,mhz=2442,held_out_match=True)
+        sample = dict(source_packets=[0],earliest=point,latest=point.copy(),full_word_checks=1,
+                      observation_only=True,actual_sender=None,hardware_join=False,ordered_folded=[1,2])
+        spans = dict(trial='test',seal='seal',plan_sha256='plan',sync=123,iq_sha256='iq',
+                     agreement=True,groups=[sample])
+        rf = dict(instrument=dict(sha256='iq'),identity=dict(sync=123),packets=[self.p])
+        result = dict(window='test',seal='seal',plan='plan',packets=dict(rx=dict(rows=[rx(19,0x80d0)])),
+                      g=dict(points=[]))
+        row, = compare_endpoints(rf,spans,result)['rows']
+        self.assertEqual(row['spans'][0]['if_mic4']['protected_octets'],320)
+        self.assertFalse(row['conditional']['unique_pair'])
+        self.assertEqual(row['conditional']['t_rows'][0]['status'],'0x80d0')
+        self.assertIsNone(row['conditional']['actual_count'])
+        for altered in (dict(spans,sync=1),dict(spans,groups=[]),dict(spans,iq_sha256='other'),
+                        dict(spans,groups=[dict(sample,latest=dict(point,event=20))]),
+                        dict(spans,groups=[dict(sample,hardware_join=True)])):
+            with self.assertRaises(ValueError):
+                compare_endpoints(rf,altered,result)
+        self.assertEqual(compare_endpoints(rf,dict(spans,agreement=False),result)['rows'],[])
+
+    def test_full_39_bit_base_survives_event_aliases(self):
+        self.tx = [dict(tx(3,70,1),base=65539)]
+        streams = dict(complete=False,tx=dict(rows=self.tx,overflow=0),rx=dict(rows=[],overflow=0))
+        t = dict(loads=1,rows=[retired(3,70,5)],first_four=[],track=radio_track())
+        h = packet_coverage(dict(algorithm='SM4'),streams,t)
+        self.assertEqual(h['histogram']['tx']['base_delta'],{65536:1})
+        self.assertFalse(h['complete'])

@@ -1,0 +1,300 @@
+"""Reconcile bounded CDC1 selector and PD observations. Offline, no secret material."""
+from collections import Counter, defaultdict
+import hashlib
+import json
+from pathlib import Path
+
+import ccm_selector as ccm
+import media_evidence as media
+import tx_retire_track as retire
+from observe_309 import CCM_DUAL_TRIAL
+from tx_retire_relation import BASE
+
+
+def require(ok, why):
+    if not ok:
+        raise ValueError(why)
+
+
+def compare_suite(pair, g, t):
+    """A successful comparison covers only the published brackets, not every engine invocation."""
+    suite = pair['suite_t']
+    cm = pair['member_auth']['indication']
+    expected = {1: 'SM4', 2: 'AES'}.get(cm['crypto_algo'])
+    require(expected and all(cm[k] == suite[k] for k in ('crypto_algo','integr_chk_ind','both_enabled'))
+            and cm['both_enabled'] and g['expected'] == expected
+            and pair['fangge_checks']['suite_binding'] and pair['fangge_checks']['suite_both_ac1'],
+            'unbound CM selection')
+    checks = {}
+    for role, points in (('G', g), ('T', t)):
+        valid = [p for p in points['points'] if p['valid']]
+        different = [p['slot'] for p in valid if p['first']['parent'] != expected
+                     or p['first']['child'] != expected]
+        checks[role] = dict(observed=len(valid), complete=points['complete'], mismatched_slots=different,
+                            all_expected=False if different else True if points['complete'] else None)
+    return dict(algorithm=expected, checks=checks, engine_execution=None,
+                continuous_coverage=False, sender_mic=None, receiver_mic=None, status_8010_is_mic=None)
+
+
+def bind_tx(rows, ledger):
+    """Join each local PD to one specific program/retire instance. PD offsets alone are reused."""
+    candidates = defaultdict(list)
+    for row in ledger['rows']:
+        candidates[(row['event'], row['pd'])].append(row)
+    early = {r['ticket']: r for r in ledger['first_four']}
+    joined = []
+    for pd in rows:
+        if not pd['valid']:
+            continue
+        matches = candidates.get((pd['event'],pd['offset']), ())
+        require(len(matches) == 1, 'ambiguous TX load')
+        r = matches[0]
+        capture = early.get(r['ticket'])
+        if capture:
+            require((capture['event'], capture['pd'], capture['length'], capture['words']['w4'],
+                     capture['words']['w24']) ==
+                    (pd['event'], pd['offset'], pd['length'], pd['control'], pd['length_word']),
+                    'first-four TXPD mismatch')
+        # No ticket==event or ordinal==ticket identity assumption.
+        joined.append(dict(event=r['event'], pd=r['pd'], ordinal=pd['ordinal'], ticket=r['ticket'],
+                           retire_event=r['retire_event'], head=r['head'], head_owner=r['head_owner'],
+                           local_pd_cross_check=capture is not None, tx_sn=pd['tx_sn'], local_base=pd['base'],
+                           count_if_sn_and_sampled_base_apply=(pd['base'] + pd['tx_sn']) % (1 << 39)))
+    require(len({r['ticket'] for r in joined}) == len(joined), 'repeated retirement join')
+    require(all(x['ticket'] < y['ticket'] for x,y in zip(joined,joined[1:])), 'retirement order')
+    return joined
+
+
+def bind_rx(rows, track):
+    """The old event classifier is a separate *local* check, not evidence of a transmitted packet."""
+    def at(index):
+        item = track['legend'][str(track['codes'][index])]
+        if item['kind'] == 'clean_nonzero':
+            return 0x8000, None
+        if item['kind'] == 'error' and item['raw11']:
+            return item['signature'], item['raw11']
+        return None
+    event_count = {}
+    for i in range(len(track['codes'])):
+        desc = at(i)
+        if desc:
+            event_count[(track['first']+i) & 0xffff] = desc
+    result = []
+    for pd in rows:
+        if not pd['valid']:
+            continue
+        sig = pd['status'] & (media.RXPD_MASK | media.RXPD_DONE)
+        obs = event_count.pop(pd['event'], None)
+        require(obs and sig == obs[0] and (obs[1] is None or pd['length'] == obs[1]), 'RX event/PD mismatch')
+        result.append(dict(ordinal=pd['ordinal'], event=pd['event'], pd=pd['offset'], signature=sig,
+                           length=pd['length'], local_base=pd['base'], peer_tx_sn=None, actual_count=None))
+    return result, sorted(event_count)
+
+
+def packet_coverage(suite, packets, ledger):
+    tx, rx = packets['tx'], packets['rx']
+    programmed = bind_tx(tx['rows'], ledger)
+    seen, missing_rx = bind_rx(rx['rows'], ledger['track'])
+    require(len(programmed) <= ledger['loads'], 'more PD than programs')
+    complete = packets['complete'] and len(programmed) == ledger['loads'] and not missing_rx
+    hist = {}
+    for name, stream in [('tx',tx), ('rx',rx)]:
+        valid = [r for r in stream['rows'] if r['valid']]
+        hist[name] = dict(valid=len(valid), overflow=stream['overflow'],
+                          different=[r['ordinal'] for r in valid if r['child'] != suite['algorithm']],
+                          length=dict(Counter(r['length'] for r in valid)),
+                          observed=dict(Counter(r['child'] for r in valid)),
+                          sed76_delta=dict(Counter((r['sed76']-r['event'])%65536 for r in valid)),
+                          base_delta=dict(Counter(r['base']-r['event'] for r in valid)))
+    return dict(complete=complete, histogram=hist, programmed=programmed, rx_events=seen,
+                unobserved_rx=missing_rx, tx_to_rf=None, rx_to_rf=None, delivery=None,
+                rx_signatures=dict(Counter(hex(row['signature']) for row in seen)),
+                scope='Local PD, SED, retirement and event snapshots. No radio or MIC verdict.')
+
+
+def leader_timing(points, pair):
+    """Explain the early idle observation opportunity on the G task clock."""
+    by_slot = {p['slot']:p for p in points if p['valid']}
+    first = pair['first_tx_icb']
+    auth = pair['member_auth']
+    due = pair['fangge']['source_begin'] + 10000
+    end = by_slot[2]['end_us'] if 2 in by_slot else None
+    late = by_slot[5]['begin_us'] if 5 in by_slot else None
+    return dict(first_icb_us=first['observed_us'], first_vector=first['complete_vector'],
+                first_psn=first['psn'], sdu_octets=first['sdu_field'], icb_octets=first['length'],
+                first_queue_code=auth['queue_code'], first_queue_bound=auth['first_accepted_queue'] is not None,
+                missing=[i for i in range(8) if i not in by_slot], next_due_us=due,
+                early_remaining_us=None if end is None else due-5000-end,
+                later_poll_remaining_us=None if late is None else due-late, first_tx_event=None)
+
+
+def review():
+    root = BASE / CCM_DUAL_TRIAL
+    pair = media.review(root)
+    ledger = retire.report(CCM_DUAL_TRIAL)
+    require(ledger['complete'], 'incomplete retirement replay')
+    raw = (root/'observe/23121309.uart.bin').read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == ledger['uart_sha256'], 'UART provenance')
+    offset = ledger['reset_offset']
+    require(not any(mark in raw[:offset] for mark in
+                    (b'CCM_SELECTOR_RETIRED', b'CCM_PD ', b'CCM_BLOCK ')), 'orphan PD before reset')
+    report = pair['link_setup']['record']
+    owner = tuple(report[k] for k in ('generation','epoch','acb','iob'))
+    b = pair['binding']
+    scope = ledger['scope']
+    require(owner == (scope['parent'], scope['epoch'], b['t_acb'], scope['handle'])
+            and pair['ws63']['TX_LEDGER'] == [ledger['ledger']]
+            and pair['suite_t'] == ledger['t_cm_selection'], 'crossed owner')
+    g = ccm.member_points((root/'observed-3372/ccm-selector.bin').read_bytes(), b,
+                          pair['member_auth'], pair['group_install'])
+    t = ccm.follower_points(raw[offset:], *owner)
+    suite = compare_suite(pair, g, t)
+    packets = ccm.follower_packets(raw[offset:])
+    require(packets['tx'] is not None and packets['rx'] is not None and
+            tuple(packets[k] for k in ('generation','epoch','acb','iob')) == owner,
+            'unbound PD tracks')
+    coverage = packet_coverage(suite, packets, ledger)
+    return dict(window=root.name, seal=ledger['seal_sha256'], plan=ledger['plan_sha256'],
+                uart=ledger['uart_sha256'], owner=owner, selectors=suite, g=g, t=t,
+                member={k:v for k,v in b.items() if k not in ('peer','b2')},
+                leader=leader_timing(g['points'],pair),
+                coverage=coverage, packets=packets)
+
+
+def a3_ranges(packet):
+    """Half-open scan intervals within one authenticated-link FT1 candidate.
+
+    This is an interpretation of length and ADC support, not tag verification.
+    The bytes remain opaque and are never returned.
+    """
+    require(packet['status'] == 'crc24' and packet['crc24']['installed'],
+            'not an installed-seed codeword')
+    fields = dict(kind=(0,2), empty=(2,1), tx=(3,5), rx=(8,5), flow=(13,1),
+                  async_flag=(14,1), reserved=(15,2), length=(17,11))
+    header = packet['header28']
+    require(0 <= header < 1 << 28 and all(
+        (header >> offset) & ((1 << size) - 1) == packet[key]
+        for key,(offset,size) in fields.items()), 'A3 fields do not match raw header')
+    require(not packet['kind'] and not packet['reserved'] and not packet['empty'],
+            'unsupported A3 flags')
+    span = packet['span']
+    start = packet['start'] + 8*(52+40)
+    last = start + packet['length']*8*8
+    require(packet['length'] >= 4 and span['opaque_start'] == start and
+            span['crc24_start'] == last and span['end'] == last+8*24,
+            'misplaced opaque body or PHY CRC24')
+    return dict(opaque_octets=packet['length'], if_mic4=dict(
+        protected_octets=packet['length']-4, protected_scans=[start,last-4*8*8],
+        tag_scans=[last-4*8*8,last]), phy_crc_scans=[last,span['end']])
+
+
+def local_candidate(slot, packet, packets):
+    """Side-by-side comparison after an RF-only fit. Never chooses an event."""
+    require(slot['role'] in ('G','T') and packet['start'] == slot['start']
+            and slot['seed'] == packet['seed'], 'crossed RF observation')
+    t_sends = slot['role'] == 'T'
+    t_side = 'tx' if t_sends else 'rx'
+    pd = [r for r in packets[t_side]['rows'] if r['valid'] and r['event'] == slot['event']]
+    rows = []
+    for r in pd:
+        sn = r['tx_sn'] if t_sends else None
+        rows.append(dict(ordinal=r['ordinal'],pd=r['offset'], event=r['event'], base=r['base'],
+                         child=r['child'], status=hex(r['status']),
+                         length=r['length'], length_matches=r['length']==packet['length'],
+                         tx_sn=sn, tx_sn_matches=(sn == packet['tx']) if t_sends else None,
+                         if_same_event_and_base_unchanged=(r['base']+packet['tx']) % (1 << 39)))
+    return dict(start=packet['start'], tx_sn=packet['tx'], rx_sn=packet['rx'],
+                event_if_fit_holds=slot['event'], sender_if_fit_holds=slot['role'],
+                direction_if_fit_holds=0 if t_sends else 1, t_side=t_side, t_rows=rows,
+                g_pd=None, unique_pair=False, actual_count=None)
+
+
+def compare_air(rf, result):
+    """Only after deriving assignments without descriptor or content priors."""
+    require(rf['trial'] == result['window'] and rf['seal'] == result['seal']
+            and rf['plan_sha256'] == result['plan']
+            and rf['instrument']['raw_uart_sha256'] == result['uart'], 'unrelated RF record')
+    codes = [p for p in rf['packets'] if p['status']=='crc24' and p['crc24']['installed']
+             and p['length'] and not p['reserved'] and not p['empty']]
+    matrix = rf['packet_matrix']['packets']
+    slots = rf['conditional_slots']
+    require(len(matrix)==len(codes) and len(slots) in (0,len(codes)), 'unbound ADC population')
+    rows = []
+    for i, (w,p) in enumerate(zip(matrix,codes)):
+        require((w['scan'],w['end'],w['bin_mhz']) ==
+                (p['start'],p['span']['end'],p['centre_mhz']) and p['crc24']==w['crc24']
+                and all(p[k]==v for k,v in w['a3'].items()), 'ambiguous capture row')
+        conditional = None
+        if slots:
+            s = slots[i]
+            require((s['event'],s['role']) ==
+                    (w['conditional']['event'],w['conditional']['model_role']), 'unrelated slot')
+            conditional = local_candidate(s,p,result['packets'])
+        rows.append(dict(scan=w['scan'],bin_mhz=w['bin_mhz'],held_out=w['held_out_match'],
+                         ordered_candidates=len(w['ordered_folded']),conditional=conditional,
+                         **a3_ranges(p)))
+    return dict(frozen_codewords=len(codes), rows=rows, matched_tx_rf_rx=0, sender_mic=None,
+                receiver_mic=None, status_8010_is_mic=None,
+                scope='FT1 data boundaries under MIC4 only. No independent tag or peer descriptor.')
+
+
+def compare_endpoints(rf, intervals, result):
+    """Annotate an existing ADC-only assignment. PD metadata cannot change the fit."""
+    require(intervals['trial'] == result['window'] and intervals['seal'] == result['seal']
+            and intervals['plan_sha256'] == result['plan']
+            and intervals['iq_sha256'] == rf['instrument']['sha256']
+            and intervals['sync'] == rf['identity']['sync'], 'foreign interval result')
+    original = [i for i,p in enumerate(rf['packets']) if p['status']=='crc24' and p['crc24']['installed']
+                and p['length'] and not p['reserved'] and not p['empty']]
+    groups = intervals['groups']
+    require(original == [n for group in groups for n in group['source_packets']],
+            'incomplete interval comparison')
+    out = dict(agreed=intervals['agreement'], rows=[], unique_joins=0,
+               direction_verified=False, counts_verified=False, sender_mic=None, receiver_mic=None,
+               status_8010_is_mic=None, scope='Conditional local comparisons. No actual G PD or engine record.')
+    if not intervals['agreement']:
+        return out
+    for group in groups:
+        require(group['observation_only'] and not group['hardware_join']
+                and group['actual_sender'] is None, 'unqualified RF identity')
+        a,b = group['earliest'],group['latest']
+        require(all(a[k] == b[k] for k in ('role','event','mhz','seed')), 'slot changed across interval')
+        candidates = []
+        for point, index in ((a,group['source_packets'][0]), (b,group['source_packets'][-1])):
+            packet = rf['packets'][index]
+            require(packet['centre_mhz'] == point['mhz'] and packet['start'] == point['scan']
+                    and group['full_word_checks'] > 0, 'RF endpoint mismatch')
+            candidates.append(local_candidate(dict(point,start=point['scan']),packet,result['packets']))
+        require({k:v for k,v in candidates[0].items() if k!='start'} ==
+                {k:v for k,v in candidates[1].items() if k!='start'}, 'different local matches')
+        same_event = [dict(slot=p['slot'], head_word=p['first']['head_word'],
+                           heads=p['first']['heads'], base=p['first']['tx_base' if a['role']=='G' else 'rx_base'],
+                           parent=p['first']['parent'], child=p['first']['child'])
+                      for p in result['g']['points'] if p['valid'] and p['first']['event']==a['event']]
+        tx = []
+        if a['role']=='T':
+            tx = [p for p in result['coverage']['programmed'] if p['event']==a['event']]
+        out['rows'].append(dict(source_packets=group['source_packets'], scans=[a['scan'],b['scan']],
+                                spans=[a3_ranges(rf['packets'][i]) for i in group['source_packets']],
+                                held_out=all(p['held_out_match'] is True for p in (a,b)),
+                                ordered_candidates=len(group['ordered_folded']), model_mhz=a['mhz'],
+                                g_task_same_event=same_event,
+                                t_programmed=tx, conditional=candidates[0]))
+    return out
+
+
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--air', type=Path, help='also replay the pinned ADC report and both IQ phases')
+    args = parser.parse_args()
+    result = review()
+    if args.air:
+        import coupler_ft1_interval as interval
+        spans = interval.review(BASE / CCM_DUAL_TRIAL, args.air, diagnose_agc=True)
+        blob = args.air.read_bytes()
+        require(hashlib.sha256(blob).hexdigest()==interval.AIR_SHA256,'changed primary report')
+        radio = json.loads(blob)
+        result['rf'] = compare_air(radio, result)
+        result['intervals'] = compare_endpoints(radio, spans, result)
+    print(json.dumps(result,indent=2,sort_keys=True,allow_nan=False))
