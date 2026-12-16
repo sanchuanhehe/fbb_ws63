@@ -488,6 +488,112 @@ def status_sites(image):
                 shared_mask=mask, shared_counter_offset=176, dedicated_bit4_reason=None)
 
 
+def _check_rx_paths(code):
+    """Check the CDC1 error arms. Do not infer IOB causes from a different bearer."""
+    # Bound checks to reviewed instructions in the pinned, deployed application.
+    # The SDK disassembler understands the vendor 48-bit immediate and jal16.
+    def at(pc, expected):
+        require(code.get(pc) == expected, f'changed CDC1 receive instruction at {pc:#x}')
+
+    # All three use the same 72-byte stride and status halfword. ACB stores
+    # a flag, which still needs the later counter check for termination.
+    for pc in (0x343bdc, 0x34a884):
+        at(pc, 'muliadd s2,zero,a1,72')
+    at(0x343c22, 'lui a5,0x4')
+    at(0x343c24, 'addi a4,a5,-1153')
+    at(0x343c28, 'and a4,a4,a3')
+    at(0x343c2a, 'andi a4,a4,-65')
+    at(0x343c2e, 'bnez a4,343cec')
+    at(0x343cec, 'lhu a5,2(s0)')
+    at(0x343cf2, 'srli a5,a5,0x4')
+    at(0x343cf4, 'andi a1,a5,1')
+    at(0x343cfa, 'j 343b76')
+    at(0x343b80, 'jal16 139034')
+    at(0x343b84, 'beqz a0,343b8e')
+    at(0x343b86, 'bnei s1,1,343b8e')
+    at(0x343b8a, 'sb s1,261(s0)')
+    at(0x343f94, 'lbu a5,261(s0)')
+    at(0x343fa8, 'bne a5,a4,343fb2')
+    at(0x343fae, 'jal ra,3419fa')
+    at(0x341a06, 'li a5,27')
+    at(0x341a08, 'sb a5,0(a0)')
+    # IMB tests the MIC enable and bit 4 directly before passing 27.
+    at(0x347baa, 'muliadd s3,zero,a1,72')
+    at(0x347bda, 'l.li a5,0x3b7f')
+    at(0x347be6, 'and a5,a5,a4')
+    at(0x347be8, 'andi a5,a5,-65')
+    at(0x347bec, 'bnez a5,347c22')
+    at(0x347c24, 'jal16 139034')
+    at(0x347c28, 'beqz a0,347c3c')
+    at(0x347c2a, 'lhu a5,2(s1)')
+    at(0x347c2c, 'andi a5,a5,16')
+    at(0x347c2e, 'beqz a5,347c3c')
+    at(0x347c34, 'li a2,27')
+    at(0x347c38, 'jal ra,3467de')
+    at(0x3467e6, 'mv s0,a2')
+    at(0x3467ee, 'sb s0,0(a0)')
+    # IOB rejects on one mask, then rereads status and records another.
+    # The named termination helper is called under a separate env guard.
+    at(0x34a88c, 'lhu a5,2(s0)')
+    at(0x34a8ca, 'l.li a5,0x3b7f')
+    at(0x34a8d0, 'and a5,a5,a4')
+    at(0x34a8d2, 'andi a5,a5,-65')
+    at(0x34a8d6, 'bnez a5,34a99e')
+    at(0x34a9a2, 'jal ra,34a6aa')
+    at(0x34a6c4, 'lhu a4,0(a1)')
+    at(0x34a6cc, 'l.li a2,0x3b7f')
+    at(0x34a6da, 'and a4,a4,a2')
+    at(0x34a6dc, 'sh a4,186(a3)')
+    at(0x34a9a8, 'jal16 137b4a')
+    at(0x34a9b2, 'sh a5,176(s7)')
+    at(0x34a9b6, 'popret {ra,s0-s11},64')
+    at(0x34a060, 'lbu a5,265(a0)')
+    at(0x34a064, 'beqz a5,34a074')
+    at(0x34a06e, 'jal ra,349da0')
+    at(0x349dac, 'li a5,61')
+    at(0x349db0, 'sb a5,0(a0)')
+
+
+def rx_word_review(rx, sites):
+    """Project observed words, never substitute a projection for a second physical read."""
+    require(rx['complete'] is True and sites['shared_mask'] == 0x3b3f and
+            rx['count'] == rx['valid'] == rx['rejected'] == len(rx['rows']) and
+            not rx['overflow'] and not rx['repeated_events'] and not rx['regressions'],
+            'complete CDC1 RX owner and pinned error predicate required')
+    shared_errors(rx, sites)
+    groups = defaultdict(list)
+    for index, r in enumerate(rx['rows'], 1):
+        word = r['status']
+        require(len(r['words']) == 11 and all(type(w) is int and 0 <= w <= 65535 for w in r['words'])
+                and r['valid'] is True and r['rx_rejected'] is True and r['length'] == 324
+                and ccm._packet(r['words'], False, index) == r,
+                'unbound or changed CDC1 RX row')
+        groups[word].append(r['event'])
+    require(groups, 'no rejected CDC1 data')
+    return [dict(raw_status=word, observed_signature=word & (media.RXPD_DONE | sites['shared_mask']),
+                 reject_bits=word & sites['shared_mask'], record_if_unchanged=word & 0x3b7f,
+                 count=len(events), events=events) for word, events in sorted(groups.items())]
+
+
+def rx_path_review(result):
+    import subprocess
+    from observe_309 import CCM_DUAL_BUILD, CCM_DUAL_ELF
+    from prepare_overlay import TOOL
+    from stack_audit import instructions
+    elf = BASE/CCM_DUAL_BUILD/'ws63-audio.elf'
+    sites = result['rx_control']['sites']
+    require(hashlib.sha256(elf.read_bytes()).hexdigest() == sites['elf_sha256'] == CCM_DUAL_ELF,
+            'different CDC1 receive binary')
+    asm = subprocess.check_output([TOOL/'riscv32-linux-musl-objdump', '-d', '--start-address=0x3419fa',
+                                   '--stop-address=0x34a9b8', elf], text=True)
+    _check_rx_paths({pc: (op+' '+arg.split(' <')[0]).strip() for pc,op,arg in instructions(asm)})
+    return dict(version=1, elf_sha256=CCM_DUAL_ELF, record_mask=0x3b7f, reject_mask=sites['shared_mask'],
+                words=rx_word_review(result['packets']['rx'], sites),
+                conditional_reason_acb=27, conditional_reason_imb=27,
+                iob_separate_env_offset=265, iob_separate_message_byte=61,
+                iob_bit4_to_env_proven=False, firmware_reread_observed=False, mic_verdict=None)
+
+
 def status_libraries(root):
     """Compare two named, unrelocated sections only. Use the workspace toolchain."""
     import re
@@ -688,6 +794,7 @@ if __name__ == '__main__':
     result = review(g_brackets=args.g_brackets, retirement_bins=args.retirement_bins, edge_report=args.edge_report)
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)
+        result['rx_paths'] = rx_path_review(result)
     if args.air:
         import coupler_ft1_interval as interval
         spans, primary, table = interval.replay(BASE / CCM_DUAL_TRIAL, args.air, diagnose_agc=True)

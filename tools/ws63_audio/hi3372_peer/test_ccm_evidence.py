@@ -201,9 +201,34 @@ class Rejection(unittest.TestCase):
             with self.assertRaises(ValueError):
                 status_libraries(Path(root))
 
+    def test_first_status_reread_projection_and_reject_signature_are_separate(self):
+        from ccm_evidence import rx_word_review
+        from ccm_selector import follower_packets
+        from test_ccm_selector_packets import packet, sample
+        desc = [packet(0, i) for i in (1, 2, 3)]
+        desc[1][6], desc[2][6] = 0x80d0, 0x80c8
+        rx = follower_packets(sample([packet(1, 1)], desc))['rx']
+        sites = dict(shared_mask=0x3b3f)
+        rows = rx_word_review(rx, sites)
+        self.assertEqual([(r['raw_status'], r['reject_bits'], r['record_if_unchanged'],
+                           r['observed_signature'], r['events']) for r in rows],
+                         [(0x8090, 16, 16, 0x8010, [10]), (0x80c8, 8, 72, 0x8008, [12]),
+                          (0x80d0, 16, 80, 0x8010, [11])])
+        for changed in (dict(complete=False), dict(count=2), dict(repeated_events=1),
+                        dict(overflow=1), dict(rows=rx['rows'][::-1])):
+            with self.assertRaises(ValueError):
+                rx_word_review(dict(rx, **changed), sites)
+        # Same DONE and error signature, different raw word.
+        rx['rows'][1]['words'][6] = 0x8090
+        with self.assertRaises(ValueError):
+            rx_word_review(rx, sites)
+
     def test_local_linked_rejection(self):
-        from ccm_evidence import BASE, status_sites
+        from ccm_evidence import BASE, status_sites, rx_path_review
         from observe_309 import CCM_DUAL_BUILD
+        from ccm_selector import follower_packets
+        from test_ccm_selector_packets import packet, sample
+        from unittest.mock import patch
         image = BASE/CCM_DUAL_BUILD/'ws63-audio.elf'
         if not image.exists():
             self.skipTest('CDC1 archive not installed')
@@ -211,6 +236,14 @@ class Rejection(unittest.TestCase):
         self.assertEqual(report['shared_mask'], 0x3b3f)
         self.assertNotEqual(report['bit0_counter_offset'], report['shared_counter_offset'])
         self.assertIsNone(report['dedicated_bit4_reason'])
+        inputs = dict(rx_control=dict(sites=report),
+                      packets=follower_packets(sample([packet(1, 1)], [packet(0, 1)])))
+        proof = rx_path_review(inputs)
+        self.assertIsNone(proof['mic_verdict'])
+        self.assertFalse(proof['firmware_reread_observed'])
+        self.assertFalse(proof['iob_bit4_to_env_proven'])
+        with patch('stack_audit.instructions', return_value=[]), self.assertRaises(ValueError):
+            rx_path_review(inputs)
 
 
 class Availability(unittest.TestCase):

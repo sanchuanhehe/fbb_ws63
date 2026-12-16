@@ -9739,3 +9739,53 @@ jq '.positions[] | select(.observations[0][1]==10904185 or .observations[0][1]==
   {rails,adc_ranges, options, unique_tx_rf_rx, sender_mic, receiver_mic}' "$e/audit.json"
 jq '{member, selectors, g_head_bound}' "$r/hi3372-ccm-first-head-20261216/heads.json"
 ```
+
+### CDC1 原始状态、分支和二次读取
+
+**实板原始证据。** 同轮 `hi3372-ccm-dual-window-20261216/observe/23121309.uart.bin`
+第 315～334 行，SHA-256
+`f8aa28a2c72ad157e8c550e67de812d1e9eda56dc01b3b432649dac5375a376a`。
+19 个 CCM_BLOCK 各三条，每条 11 个非敏感半字。原始非空长 324，观测
+SM4 57/57，组号不重复。首读结果不含独立认证判定。
+
+| RXPD+2 原始值 | 个数 | 观察签名，含 DONE | 拒收检查，掩码 0x3b3f | 若重读相同，记录掩码 0x3b7f |
+|---|---:|---|---|---|
+| 0x80d0 | 49 | 0x8010 | 0x10 | 0x50 |
+| 0x8090 | 2 | 0x8010 | 0x10 | 0x10 |
+| 0x80c8 | 6 | 0x8008 | 0x08 | 0x48 |
+
+前两类相差 RXPD+2 的 bit6，后两次 0x8090 在组 115、116。记录结构中的
+独立 `bit6` 取自另一个字，不能用它替代状态半字。上表末列是条件计算，
+未从原厂环形记录读回。即使保留这些位也没有取得该包的独立 MIC 结果。
+
+**同一已实装 ELF 的静态核对。** 以 309 的 b14e0444… 重解指令，区别于
+早期 B2_MAP 的地址。ACB 在 0x343cec 取状态、0x343cf2 右移 4，
+经 0x343b80 的接收 MIC 使能检查有条件置环境 +261。0x343f94 读标志，
+后续还需计数关系成立，0x343fae 调用的函数才可能写原因 27。
+IMB 在 0x347c24 检查使能，0x347c2c 检查位 4，0x347c34 传 27。
+IOB 在 0x34a8d6 按共同掩码跳转，0x34a6c4 重读状态，0x34a6dc 存掩码值，
+回到 0x34a9a8 释放描述符，累计环境 +176 后返回。另一个 IOB 数据入口
+0x34a060 检查环境 +265，非零时 0x34a06e 才调用带 MIC 名称的函数，
+分配成功后写局部消息字节 61。此处缺少 bit4 到 +265 的因果证据，
+局部字节不能替代标准断链原因或原厂完成事件。
+
+**接口边界。** [海思 SLE Connection 文档](https://docs.hisilicon.com/projects/fbb_ws63/master/api-reference/middleware/sle/connection/connection.html)
+将 `sle_auth_info_evt_t` 定义为认证结果。与本轮两套配套头、`peer_services.c`
+和 `ws63_parent_auth.c` 对照，`integr_chk_ind=0` 是加密与完整性同时启用。
+该通知未提供在役 IOB 单包的校验结论。ACB、IMB 对照增加了检查完整性路径
+的理由，仍不能据此断言 0x8010 专指 MIC 失败，或判断两端哪一侧生成错误。
+
+**离线复算。** 合并测试 135 项通过，4 套 SDK 的原 `rx-control.json` 完全
+一致，另以固定行号及 11 个半字直接重读 UART，逐事件相符。无新增硬件、
+RF 采样或会话材料。目录清单 12 项，摘要
+`812600982ced78cb81bfe1679430edafac831fa9197790f92423c356b9f45782`。
+
+```sh
+r=artifacts/ws63-audio/hi3372-ccm-rx-paths-20261216
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/inputs.sha256"
+o=$(mktemp -d)
+bash "$r/review.sh" "$o"
+cmp "$o/paths.json" "$r/current/paths.json"
+python3 -B "$r/words.py" "$r/current/review.json" | cmp - "$r/words.log"
+```

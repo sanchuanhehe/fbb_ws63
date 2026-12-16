@@ -2971,6 +2971,19 @@ python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --rx-control \
   | jq -e '.rx_control' | cmp - "$R/rx-control.json"
 ```
 
+`--rx-control` 还用本机 SDK objdump 核对同一 CDC1 ELF 的 ACB、IMB、IOB
+错误处理，输出并列字段 `.rx_paths`。其中 `raw_status` 是 309 的 RXPD+2 首读，
+`observed_signature` 保留 DONE，`reject_bits` 对应原厂拒收判断。
+`record_if_unchanged` 仅为状态字不变时原厂重读会保留的位。不能拿它当第二次
+实读，也不能从 ACB 和 IMB 的原因 27 推断 IOB 的拒因。附加结果只针对
+本轮完整的非空拒收样本。缺代次、样本或指令不匹配时返回错误。
+
+```sh
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --rx-control | jq '.rx_paths'
+python3 -B -m unittest test_ccm_evidence.Rejection
+```
+
 只检查指定目标文件的两个未重定位代码段。缺消息表标成 null。
 比较结果区分 ACB 的命名、IOB 的公共错误计数和历史实验相关性。
 
