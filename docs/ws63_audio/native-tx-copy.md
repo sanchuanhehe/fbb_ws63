@@ -1316,3 +1316,46 @@ python3 -B "$r/irq/replay.py" | cmp - "$r/irq/replay.json"
 PYTHONPATH=tools/ws63_audio python3 -B "$r/legacy.py" | cmp - "$r/legacy.log"
 bash "$r/tools.sh"
 ```
+
+### 2026-12-17 预约间隔候选与单轮条件
+
+候选源码 `9540a26e293f1c6fff7c5453a0a3dbb1a7360d56`。
+`artifacts/ws63-audio/host-gap-sdk-20261217/build/` 留存串行构建命令、
+结果和双端离线准入。相对 strict-receive 的 native、pcm 和 radio 清单，
+仅增加 reserve IRQ 版本。两个 ELF 均在退出时间戳后和预约时间戳后
+调用锁内读取。静态暂存 24 B，保留 508 B AP1 记录。业务评审 26 个链接
+检查各自通过，保持只评审。FWPKG 校验覆盖表头 CRC、实际地址、长度、
+签名应用全字节和填充。未对 CPU 开销或硬件作通过判断。
+
+| 角色与节点 | 有效签名长度 | 签名应用 SHA-256 |
+|---|---:|---|
+| G 23121305 node1 | 1789056 | `9cf90eb6f12ed7a9347f1193baa306116b03fb79f66afc81912ea18c60f62024` |
+| T 23121301 node2 | 1789184 | `ccf40fe7648fb782dca1d92a64822cdf6f8b43023425915eedeeb8ac523c4fd1` |
+
+冻结 `host-gap-20261217/build/plan.json`，摘要
+`4fbf96259a82750e82e5a604a50a30f4e129f878b95d3282b150a0b0b17a6f85`。
+只用上述两板，先核对空闲和上轮退休、固件、分区及原应用全区，准备恢复包。
+写入和逐字节回读仅限应用区间 [0x230000,0x3e5000)。只在两端各自孤立
+发现超时后核对静止和复位历史。两板配对只做一轮，不重试。
+4 MHz PSK，正常鉴权加密，320 B PCM、10 ms、周期 BODY，60 ms 缓冲，
+2 ms 本地门槛，正常 STOP 后同通道再次 START。两段各名义 3 s，
+复位后观察 60 s，源跨度另读。媒体运行中不暂停，退场后读保留记录。
+不操作方格、309 或 E310。
+
+冻结原始判据及所有失败。先分别核对正常退场、源、正式交付、实际消费、
+迟到、补零、取消、TX 退休与 credit。两端 192 次任务留存和两段提交
+预算独立核对。若出现保留的迟准入，按前述同代、连续条件判中断区间，
+缺记录或无相应间隔则证据不足。多项实现差异不能归因为一次优化。
+独立于跨芯片 MIC、上层质量门槛、AUTO 与长测。
+
+```sh
+export PYTHONPATH=tools/ws63_audio
+a=artifacts/ws63-audio
+r=$a/host-gap-sdk-20261217
+for d in "$r" "$a"/build-host-gap-node{1,2}-20261217-r1; do
+  (cd "$d" && sha256sum --quiet -c SHA256SUMS)
+done
+sha256sum --quiet -c "$r/inputs.sha256"
+python3 -B "$r/build/link.py" | cmp - "$r/build/linked.json"
+~/.hs-fbb/venv/bin/python3 -B "$r/build/pair.py" | cmp - "$r/build/pair.json"
+```
