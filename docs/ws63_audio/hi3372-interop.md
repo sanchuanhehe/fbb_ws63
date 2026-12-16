@@ -9526,6 +9526,31 @@ CCM 模式。详见下文“方格通用校验入口的最终链接边界”和�
 同一成员、实际选中描述符及其复用代次、空口记录、算法、方向和有效计数，
 分别给出发送端校验及接收端预期是否吻合。IOB 的专属拒因还须分开取得。
 
+**12 月 17 日补查 DLI 回执。** T/XS 10003-2025 §9.1.8 的事件
+`0x0009` 按连接句柄上报数量。方格实装源码 `ea8e47cd7` 的
+`peer_iso_group.c:observe_completed_packets` 要求整条长 7 B、正文 3 B。
+同窗 `observed-3372/media-completions.bin` 长 160 B，偏移 96 的首条原始
+消息是 `09 00 03 00 a2 00 01`。小端解析为事件 9、正文 3 B、成员
+`0x00a2` 和数量 1。正文没有剩余字节可提供 PSN、事件组、发射 PD 或
+校验结果。其余计数及前后状态属于本地观测。共 70 次事件，另句柄 2 次。
+偏移 64 起四个计数为 68、68、68、68，分别是本成员事件、数量、配对
+观测和实际归还。方格接受 69 次，活动期差额 1 不推断为丢包。
+§8.9.4 的 `0xF804` 只报告接收测试的包总数及 CRC 错包累计，不能读取
+正常 IOB 对某个 RXPD 的拒因。未在活动链路上发送测试指令。
+
+```sh
+a=artifacts/ws63-audio
+f=$a/hi3372-ccm-dual-window-20261216/observed-3372/media-completions.bin
+sha256sum "$f"
+od -An -tx1 -j96 -N7 "$f"
+od -An --endian=little -tu4 -j64 -N16 "$f"
+sed -n '6123,6145p;7966,7979p' "$a/envelope-radio-reference-20261116-r1/T-XS-10003-2025.txt"
+```
+
+原始回执 SHA-256 `4ebfdf13e08214eb9f13c77dc3c73cfec09d091096dc64712299dd60dc7cfcb6`。
+离线复核至 `fa1674e1c`。同包唯一关联与独立 MIC 仍各 0，发送端、
+接收端和拒因三项均保留未决，未新增实板或射频窗口。
+
 所有证据相对仓库根的 `artifacts/ws63-audio/`。离线目录
 `hi3372-ccm-dual-result-20261216` 含 59 项，SHA256SUMS 摘要
 `8a7865e5045fbc5796b476ac48eecc3f43ec0bf1022fb359ff274a7dce313743`。
