@@ -3281,3 +3281,10 @@ bash "$p/check_host_paths.sh" "$out/paths"
 及重复 STOP。以 2 s 为开区间上界。到点时仍在借用的槽保持隔离，
 随后观察到空闲不能把同一轮改判成功。输出的 `free-*`、`drain-*`
 为夹具快照，SDK 时钟与等待由测试驱动。正常退场仍需实板证据。
+
+同一入口的 `sink-future`、`sink-edge`、`sink-retry`、`sink-cancel`
+和 `sink-last` 检查接收窗口与 STOP。用夹具的 SDK 返回值 42 结束发送，
+让接收槽直接进入排空。v2 中 `valid` 表示经内容检查的不同帧号，
+`repeat` 包括重新提出的同一帧。接收成功另看 `icb.delivered`，
+实际消费看 `consumed`。已退休后才能使用最终 ICB 计数。队满、重复、
+拒收和预期 SDK 错误仍在记录内。这些负例不能作为双向业务通过证据。

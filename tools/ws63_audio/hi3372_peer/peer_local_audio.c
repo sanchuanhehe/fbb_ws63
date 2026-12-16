@@ -346,18 +346,21 @@ static bool receive_pcm(uint32_t gen,uint16_t psn,const uint8_t *pcm,uint16_t n)
     unsigned k=osal_irq_lock();
     ++stats.callbacks;
     if(!identified) { ++stats.invalid;osal_irq_restore(k);return false; }
-    if(!mark(stats.rx,i)) { ++stats.repeat;osal_irq_restore(k);return false; }
-    ++stats.valid;
-    stats.dli[i]=psn;
-    if(!stats.first_callback) {
-        stats.first_callback=now;
-        endpoint.next=endpoint.high=i;
-        endpoint.due=now+AUDIO_RECEIVE_CACHE_US;
+    /* v2 counts unique verified offers. The ICB wrapper advances its PSN
+     * only on acceptance. A full-window refusal may therefore return with
+     * the same PSN, but a different PSN must not take over this ramp. */
+    if(mark(stats.rx,i)) {
+        ++stats.valid;
+        stats.dli[i]=psn;
+        if(!stats.first_callback)stats.first_callback=now;
+    } else {
+        ++stats.repeat;
+        if(stats.dli[i]!=psn) { osal_irq_restore(k);return false; }
     }
-    if(i>endpoint.high)endpoint.high=i;
     sink_slot *slot=&endpoint.slot[i%AUDIO_RX_SLOTS];
-    if(i<endpoint.next) { ++stats.late;osal_irq_restore(k);return false; }
-    if(slot->state || i-endpoint.next>=AUDIO_RX_SLOTS) {
+    uint32_t next=endpoint.due?endpoint.next:i;
+    if(i<next) { ++stats.late;osal_irq_restore(k);return false; }
+    if(slot->state || i-next>=AUDIO_RX_SLOTS) {
         ++stats.full;osal_irq_restore(k);return false;
     }
     slot->state=1;
@@ -365,15 +368,26 @@ static bool receive_pcm(uint32_t gen,uint16_t psn,const uint8_t *pcm,uint16_t n)
     memcpy(slot->pcm,pcm,PCM_SIZE);
     k=osal_irq_lock();
     bool valid=i>=endpoint.next && media_live_locked(gen,(uint16_t)stats.conn);
-    slot->index=i;
-    slot->state=valid?2:0;
-    if(!valid)++stats.cancelled;
+    /* Commit the axis and its drain limit with the slot. A rejected offer
+     * cannot create a deadline, extend STOP or move the existing phase. */
+    if(valid) {
+        slot->index=i;
+        if(!endpoint.due) {
+            endpoint.next=i;
+            endpoint.due=now+AUDIO_RECEIVE_CACHE_US;
+        }
+        if(i>endpoint.high)endpoint.high=i;
+        slot->state=2;
+    } else {
+        slot->state=0;
+        ++stats.cancelled;
+    }
     osal_irq_restore(k);
     return valid;
 }
 
 /* One absolute interval per decision. Never play expired data to catch up.
- * Drain stops at the highest real callback, without manufacturing tail loss. */
+ * Drain stops at the highest published slot, without manufacturing tail loss. */
 static bool consume(uint64_t now,bool draining)
 {
     unsigned k=osal_irq_lock();

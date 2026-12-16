@@ -50,7 +50,7 @@ media_flags=("${flags[@]}" -DHI3372_CONFIGURE_SINK -DHI3372_NATIVE_ISO_GROUP
 "${CC:-clang}" "${media_flags[@]}" -o "$out/native-media"
 "${CC:-clang}" "${media_flags[@]}" -DHI3372_RX_LEAD -o "$out/rx-lead"
 for scenario in free-before free-at free-late free-no-clock free-clock-back free-last-sleep \
-                drain-before drain-at drain-late; do
+                drain-before drain-at drain-late sink-future sink-retry sink-edge sink-cancel sink-last; do
     for binary in native-media rx-lead; do
         "$out/$binary" "$scenario" > "$out/$binary-$scenario.bin"
         echo "$binary STOP $scenario PASS"

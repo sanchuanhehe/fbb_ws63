@@ -29,8 +29,15 @@ enum stop_case {
     FREE_LAST_SLEEP, DRAIN_BEFORE, DRAIN_AT, DRAIN_LATE
 };
 static enum stop_case stop_case;
+static enum { SINK_DEFAULT, SINK_FUTURE, SINK_RETRY, SINK_EDGE, SINK_CANCEL, SINK_LAST } sink_case;
 static unsigned media_scenario(const char *name)
 {
+    if(!strcmp(name,"sink-future"))sink_case=SINK_FUTURE;
+    if(!strcmp(name,"sink-retry"))sink_case=SINK_RETRY;
+    if(!strcmp(name,"sink-edge"))sink_case=SINK_EDGE;
+    if(!strcmp(name,"sink-cancel"))sink_case=SINK_CANCEL;
+    if(!strcmp(name,"sink-last"))sink_case=SINK_LAST;
+    if(sink_case)return 27; /* end the source with the existing SDK refusal */
     static const char *const clocks[]={
         "free-before","free-at","free-late","free-no-clock","free-clock-back",
         "free-last-sleep","drain-before","drain-at","drain-late"
