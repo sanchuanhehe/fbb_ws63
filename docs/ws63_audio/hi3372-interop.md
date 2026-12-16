@@ -8756,3 +8756,35 @@ C 的 68 项归档和工具测试、现场路径更新后的单项离线回归�
     bash "$R/evaluate.sh" check
     export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
     python3 -B -m unittest test_observe_3372.MemberHistoryInputs.test_auth_exit_keeps_failed_local_stop
+
+### 2026-12-16　MEMBER_AUTH 两端公开选择复核
+
+**实板退场复读通过，媒体仍失败。** 基线 f0ab6a6c0，复用 e4730536c
+冻结的唯一一次实测。未复位、重刷、重新运行媒体或追加 IQ。G 的 44 项
+与两份代码标记复读一致，前后 MCPU 运行。309 的 [0x230000,0x3c5000)
+全区 1,658,880 B 与原 AP1 逐字节相同，SHA-256
+54d8a3372997847cf69dc93491e2764fc023e98cc3641a3e4a97282bf9c93927。
+按该 ELF 的字段布局，两次读取 224 B 边界摘要和 40 B 公开状态。
+11 个物理槽、时间戳和描述符字逐项与本轮完整 UART 一致，前后均 running。
+没有读取私有材料区。原始设备命令只保留操作记录，禁止作为重试脚本。
+
+**同一事务。** 以 B2 与两侧已核验的成员绑定为依据。方格本地代次 1、
+连接 1、组 8、槽 0、句柄 0xa2。309 本地代次 1、连接 0、ACB 0。
+两端父连接公开通知均为 crypto_algo=2、integr_chk_ind=0。可以排除本轮
+公开枚举不一致。不能据此判定逐链转换、方向、计数、引擎实际输入或 MIC。
+本地 STOP 退出观察的是父连接授权。组退场和授权撤销是两个事件。
+保留旧 local_stop_exit.authorized 失败、路径隔离及禁止同次启动重用。
+
+**离线复现。** 以下目录在 artifacts/ws63-audio/，逐项校验 SHA256SUMS。
+
+    hi3372-member-auth-isolation-20261216       ef16972d78fdb3fbb63aef18cdd617deddee986725495f9a50ba6f2a658152e2
+    hi3372-member-auth-309-status-20261216      a7e05973cf27632c47e108c84c5a21bfe05215f8df0e8e901bc4283db774be37
+    hi3372-member-auth-retired-review-20261216  70148fecfd3f51ae380d2cd29bf12f2fde5d7da51a16795a9969f63182467667
+
+根目录执行。145 项主机测试通过。旧 MEMBER_QUEUE 单端回放保持逐字节一致。
+本轮只读复核，不计新 SDK 构建、交付、RF 解码或唯一关联包。
+
+    p=tools/ws63_audio/hi3372_peer
+    export PYTHONPATH=tools/ws63_audio:$p
+    python3 -B "$p/auth_choice.py" | cmp - artifacts/ws63-audio/hi3372-member-auth-retired-review-20261216/paired-choice.json
+    python3 -B -m unittest test_auth_choice test_observe_309 test_observe_3372 test_media_layout

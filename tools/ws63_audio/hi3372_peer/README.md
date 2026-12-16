@@ -2700,7 +2700,7 @@ Python 3、Tclsh、Jimsh、GNU sha256sum 和对应封存目录用于离线核验
 
 ### 退场父连接的公开枚举
 
-auth_choice.retired_queue 是 Python 3 文件核验器。仅用于 MEMBER_QUEUE 的
+auth_choice.retired_queue 是 Python 3 文件核验器。仅用于 MEMBER_QUEUE 和 MEMBER_AUTH 的
 原 RX_EDGE 实装。输入是对应的完整 UART、两次 224 B 的 RX 边界摘要和两次
 40 B 的公开状态尾部。先独立核对原 ELF、固件回读、两端故障退场和 AP1 日志。
 禁止传入整个连接对象。函数核对 11 个物理槽、时间戳、连接和授权状态，再返回
@@ -2769,3 +2769,9 @@ install_check 第 2 号点读取两次，低半字节在前，高半字节在后
 要求安装点 2 有效、已受理 1 帧、计数器绑定和两次同值，证据不足输出
 queue_issue。两侧公开选择相同也不能确认实际加密引擎、方向、计数器、
 MIC、空口或 PCM。缺失和拒收均保留原交付和故障账本结论。
+
+在上述同一环境执行 `python3 -B "$p/auth_choice.py"`，仅离线读取封存的
+MEMBER_AUTH 媒体窗、G 退场复读和 T 应用区与状态复读。依赖 sha256sum。
+输出 JSON 中 algorithm_match、integrity_match 分别比较两端父链公开通知。
+脚本正常退出代表证据可解析，差异会保留为 false。缺少回读、混用连接或
+旧代次会报错。该入口不打开串口或调试器，不改变任何固件或设备状态。

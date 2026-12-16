@@ -86,6 +86,37 @@ class MemberAuth(unittest.TestCase):
 
 
 class RetiredAuth(unittest.TestCase):
+    def test_one_media_binding_distinct_local_owners(self):
+        raw, edge, s = retained()
+        report = dict(window='W', manifest='M', rx_edge=dict(generation=1),
+                      member_auth=dict(generation=2, conn=1, state=17,
+                                       indication=auth_choice.choice(2, 0)),
+                      binding=dict(g_generation=2, g_connection=1, g_handle=162, external_set=8,
+                                   member_slot=0, t_acb=0))
+        identity = dict(generation=2, conn=1, member=162, set=8, slot=0)
+        done = dict(window='W', manifest='M', snapshot_verified=True, same_boot_reuse=False,
+                    member=dict(identity=identity))
+
+        def compare(public=s):
+            return auth_choice.compare_public(report, done, raw, edge, edge, public, public)
+
+        self.assertTrue(compare()['algorithm_match'] and compare()['integrity_match'])
+        mismatch = compare(s[:33] + bytes([1, 0, 2]) + s[36:])
+        self.assertFalse(mismatch['algorithm_match'] or mismatch['integrity_match'])
+        for obj in (identity, report['binding'], report['rx_edge'], report['member_auth']):
+            for k in obj:
+                old = obj[k]
+                obj[k] = old ^ 1 if type(old) is int else None
+                with self.assertRaises(ValueError, msg=k):
+                    compare()
+                obj[k] = old
+        for k in ('window', 'manifest', 'snapshot_verified', 'same_boot_reuse'):
+            old = done[k]
+            done[k] = not old
+            with self.assertRaises(ValueError, msg=k):
+                compare()
+            done[k] = old
+
     def test_public_enums_not_indices(self):
         raw, edge, status = retained()
         for algo in (1, 2, 3, 4):

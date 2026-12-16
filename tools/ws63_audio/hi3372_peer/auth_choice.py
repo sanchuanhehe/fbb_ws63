@@ -88,7 +88,7 @@ def _edge_record(raw):
 
 
 def retired_queue(raw, first_edge, second_edge, first_public, second_public):
-    """Only for MEMBER_QUEUE + RX_EDGE, after both sealed fault exits and ELF checks."""
+    """For the two RX_EDGE peers, after both sealed fault exits and ELF checks."""
     require(len(first_edge) == 224 and first_edge == second_edge == _edge_record(raw),
             'changed or unrelated retired 309 edge')
     require(len(first_public) == 40 and first_public == second_public, 'unstable public status')
@@ -108,3 +108,66 @@ def retired_queue(raw, first_edge, second_edge, first_public, second_public):
             [b'[AUDIOCTRL] ' + line for line in expected], 'ambiguous auth lifecycle')
     return dict(generation=generation, conn=conn, acb=acb, protection=protection,
                 edge_records=11, reads=2, **choice(algorithm, integrity))
+
+
+def compare_public(report, isolation, raw, first_edge, second_edge, first_public, second_public):
+    """Join the two public CM indications only through one checked deployment.
+
+    G and T connection numbers and generations are local. The verified B2
+    binding in the media report links them, never a shared counter value.
+    """
+    require(report['manifest'] == isolation['manifest'] and report['window'] == isolation['window']
+            and isolation['snapshot_verified'] and not isolation['same_boot_reuse'],
+            'changed media or isolation')
+    g, owner = report['member_auth'], report['binding']
+    require(g['state'] == 0x11 and g['indication'] is not None
+            and g['generation'] == owner['g_generation'] and g['conn'] == owner['g_connection'],
+            'missing or unrelated G notification')
+    identity = dict(generation=g['generation'], conn=g['conn'], member=owner['g_handle'],
+                    set=owner['external_set'], slot=owner['member_slot'])
+    require(isolation['member']['identity'] == identity, 'changed G member')
+    t = retired_queue(raw, first_edge, second_edge, first_public, second_public)
+    require(t['acb'] == owner['t_acb'] and t['generation'] == report['rx_edge']['generation'],
+            'changed T owner')
+    a = g['indication']
+    require(a == choice(a['crypto_algo'], a['integr_chk_ind']), 'invalid G notification')
+    return dict(window=report['window'], manifest=report['manifest'], identity=identity,
+                g=a, t=t, algorithm_match=a['crypto_algo'] == t['crypto_algo'],
+                integrity_match=a['integr_chk_ind'] == t['integr_chk_ind'],
+                scope='Public parent notifications only. Child installation, engine inputs, '
+                      'MIC and media delivery remain unverified.')
+
+
+def replay():
+    """Read only the original MEMBER_AUTH records and the later double reads."""
+    import hashlib
+    import subprocess
+    from media_evidence import review
+    import observe_3372 as g
+    import observe_309 as t
+
+    window = g.ARTIFACTS / t.MEMBER_AUTH_TRIAL
+    root = g.ARTIFACTS / 'hi3372-member-auth-309-status-20261216'
+    require(hashlib.sha256((root/'SHA256SUMS').read_bytes()).hexdigest() ==
+            'a7e05973cf27632c47e108c84c5a21bfe05215f8df0e8e901bc4283db774be37', 'unexpected status archive')
+    subprocess.run(['sha256sum', '--quiet', '-c', 'SHA256SUMS'], cwd=root, check=True)
+    isolation = g._sealed_isolation(g.MEMBER_AUTH_ISOLATION,
+        'ef16972d78fdb3fbb63aef18cdd617deddee986725495f9a50ba6f2a658152e2')
+    status = root / 'status'
+    for folder, count in ((root, 1), (status, 4)):
+        lines = (folder/'openocd.log').read_text().splitlines()
+        require(lines.count('CODE_BEGIN=running') == lines.count('CODE_END=running') == 1
+                and lines.count('Dump image success!') == count and 'READBACK_FAILED=1' not in lines,
+                'incomplete read or target state change')
+    require(t.verified_announcer(window)['readback_sha256'] == t.RX_EDGE_READBACK
+            and (root/'application.bin').read_bytes() == (window/'readback309/application.bin').read_bytes(),
+            'changed 309 application')
+    fields = [(status/f'{side}-{name}.bin').read_bytes() for name in ('edge', 'public')
+              for side in ('first', 'second')]
+    return compare_public(review(window), isolation, (window/'observe/23121309.uart.bin').read_bytes(),
+                          *fields)
+
+
+if __name__ == '__main__':
+    import json
+    print(json.dumps(replay(), indent=2, sort_keys=True))
