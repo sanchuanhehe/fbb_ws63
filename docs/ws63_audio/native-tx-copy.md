@@ -1771,3 +1771,43 @@ for variant in before after; do
   bash "$e/count.sh" "$variant" "$(cat "$e/host/host-dir")" | cmp - "$e/$variant.log"
 done
 ```
+
+### 2026-12-17　三份 SDK 复核
+
+对照 `005e7507a`，候选 `f3c1c2492`。复用各自的构建参数，309 为方格互通
+接收端配置，另两份为 4 MHz 周期双向配置。原固件与 UART 留存。所有
+SDK 文件都在 `artifacts/ws63-audio/`，每行给出候选签名应用的 SHA-256。
+
+| SDK 目录 | 清单文件数 | 回调代码字节，旧→新 | 入口栈帧，旧新相同 | 签名应用 |
+|---|---:|---:|---:|---|
+| build-fangge-media-309-rammap-20261217 | 1421 | 2482→2496 | 224 B | `1a438414b31c8c54dbad0453fa1ab9da05afc7a2a7f64f243f509a23bd1100e8` |
+| build-host-rammap-node1-20261217，G305 | 1507 | 2424→2418 | 208 B | `2fd99290600f6d122317006fd8fe7a6566fe14349871f40c078321e99c6f18e4` |
+| build-host-rammap-node2-20261217，T301 | 1407 | 2424→2418 | 208 B | `65fe6da88a9ca34773d6dd2f3650472707858e1401a8e09868c0e68e69485aee` |
+
+**静态核对。** 限定 ELF 函数 `evt_task_gle_iob_start_cbk` 的地址范围。
+309 在 0x284406 相等时转至 0x284416，跳过配置副本，保留 0x284418
+的 LM 复制。另两份在 0xa0f8e4 转至 0xa0f8f4，保留 0xa0f8f6 的 LM
+复制。各自核对了 10 B 比较与复制的实际调用。309 写图、先读、原生
+调用、再读的指令地址为 0x28441e、0x284426、0x284660、0x28481e。
+另两份为 0xa0f8fc、0xa0f904、0xa0fb52、0xa0fd0a。各保留事件选图、首图
+校验和故障出口。309 与 G305 有编译器报告交叉核对，T301 两版仅依据
+入口指令。未测完整调用链峰值。
+
+**离线范围。** 六份清单逐文件核对。每对 `source/` 只有
+`platform/ws63_native_iob_config.c` 和 `tests/test_native_config.c`
+有差异。每份候选各通过 23 项加密 PCM 和 26 项业务链接检查。
+FWPKG 头部校验、分区与包内 loader、签名应用的逐字节比较通过。
+双板参数读者在创建设备会话前识别 320 B／10 ms。未操作设备，不证明
+执行时间缩短、无线交付改善或实包 MIC 正确。CDC1 和原 G305／T301
+实测均保留 FAIL。
+
+**复现。** 目录内 `309.sh`、`pair.sh` 记录实际构建命令，重新构建时
+使用独立输出目录。以下命令离线核对本次封存文件。16 项清单 SHA-256
+`ffcb4443baff839c59d218d85ce8463686fca988d5966289ac65e880a19602ac`。
+
+```bash
+e=artifacts/ws63-audio/map-copy-sdk-20261217
+(cd "$e" && sha256sum --quiet -c SHA256SUMS)
+bash "$e/replay.sh"
+jq '.[].candidate | {root,images,frames}' "$e/audit.json"
+```
