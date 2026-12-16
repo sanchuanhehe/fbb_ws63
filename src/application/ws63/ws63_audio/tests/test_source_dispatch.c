@@ -58,6 +58,20 @@ int main(void)
     enter_timer(0x10aabc);next_note(2120,2150);leave_timer(0x10aabc);assert(captured.arm_flags==2);
     irq=1;ws63_native_work_observe_arm(2,1,2130,900,910,50);irq=0;
     enter_timer(0x10aabc);next_note(2130,2160);leave_timer(0x10aabc);assert(captured.arm_flags==2);
+    /* A bad sample invalidates last_fire only. No dispatch, arm or owner
+     * fields may leak into the next unmatched read, even after a full note. */
+    saved=captured;
+    assert(saved.entry_flags && saved.entered_us && saved.irq_handler);
+    fire_note(0,1,2140,2170);
+    const ws63_source_release *last=&timing.last_fire;
+    assert(last->serial==saved.serial+1u && !last->generation && !last->token && !last->flags);
+    assert(!last->due_us && !last->fired_us && !last->entered_us && !last->irq_handler &&
+           !last->irq_id && !last->entry_flags && !last->cache_evicted);
+    assert(!last->arm_begin_us && !last->arm_return_us && !last->arm_wait_us && !last->arm_flags);
+    capture_once();
+    assert(!memcmp(&saved,&captured,sizeof(saved))); /* prior first fire still owns 2130 */
+    next_note(2150,2180);
+    assert(captured.serial==saved.serial+2u && !captured.entry_flags && !captured.arm_flags);
     assert(ws63_irq_cost_begin(7,2,3)==AUDIO_OK);
     unsigned before=source_release_clock_reads;enter_timer(0x10aabc);
     assert(source_release_clock_reads==before+1u); /* one existing clock shared by both observers */

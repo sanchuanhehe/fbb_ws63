@@ -349,11 +349,6 @@ void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64
     uint32_t serial=timing.stats.seen;
 #endif
 #endif
-#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
-    /* Independent of the old first16 UART prefix. Invalid observations must
-     * not silently lend the previous valid fire to a later source job. */
-    timing.last_fire=(ws63_source_release){.serial=serial};
-#endif
     int valid=osal_in_interrupt() && generation && token && due && fired;
 #ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
     if((independent || shared_source) && valid && fired>=due && work.pending && !work.producing && work.prepare) {
@@ -365,6 +360,11 @@ void ws63_native_work_observe_deadline(uint32_t generation,uint32_t token,uint64
     if(independent)observe_source_irq(due,fired,valid);
 #endif
     if(!valid) {
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+        /* Invalidate stale dispatch/arm data only on this exit. The valid
+         * path initializes the complete record under the same IRQ lock. */
+        timing.last_fire=(ws63_source_release){.serial=serial};
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_TIMER
         if(!independent)
 #endif
