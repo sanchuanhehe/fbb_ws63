@@ -101,8 +101,35 @@ static void delayed_backend_and_deadlines(void)
     assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
     f.time=f.core.next_playout;assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_STOPPING);
     assert(status(&f).consumed==1 && !status(&f).native_quiet);
+    uint64_t last=f.time;
+    assert(status(&f).phase==AUDIO_STOP_TAIL_DONE && status(&f).tail_done_us==last);
+    f.time=status(&f).drain_deadline_us+1;
     assert(audio_backend_complete(&f.core,f.core.generation,f.core.token,AUDIO_OK)==AUDIO_OK);
     assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_READY);
+    assert(status(&f).tail_result==AUDIO_OK && status(&f).tail_done_us==last);
+
+    /* An empty queue after skipping the final slot still records the miss.
+     * A late backend completion must not retime the decision. */
+    setup(&f);frame(&f,1,1);f.hold_control=1;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    f.time=f.core.next_playout+10000;last=f.time;
+    assert(audio_poll(&f.core)==AUDIO_OK && status(&f).phase==AUDIO_STOP_TAIL_DONE);
+    assert(status(&f).tail_done_us==last && status(&f).expired==1 && !sink_calls);
+    f.time=status(&f).drain_deadline_us;
+    assert(audio_backend_complete(&f.core,f.core.generation,f.core.token,AUDIO_OK)==AUDIO_OK);
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_READY);
+    assert(status(&f).tail_result==AUDIO_E_TIMEOUT && status(&f).tail_done_us==last);
+
+    /* A later fault still outranks the drained local result. */
+    setup(&f);frame(&f,1,1);f.hold_control=1;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    f.time=f.core.next_playout;last=f.time;
+    assert(audio_poll(&f.core)==AUDIO_OK && status(&f).phase==AUDIO_STOP_TAIL_DONE);
+    assert(audio_backend_fault(&f.core,AUDIO_E_SECURITY)==AUDIO_OK);
+    ++f.time;
+    assert(audio_poll(&f.core)==AUDIO_OK && f.core.state==AUDIO_FAULTED);
+    assert(status(&f).tail_result==AUDIO_E_SECURITY && status(&f).tail_done_us==last);
+    assert(!status(&f).native_quiet && !status(&f).completed_us);
 
     setup(&f);frame(&f,1,1);assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
     f.time=status(&f).drain_deadline_us;assert(audio_poll(&f.core)==AUDIO_OK);

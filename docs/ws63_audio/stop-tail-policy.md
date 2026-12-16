@@ -1249,3 +1249,30 @@ for pool in OFF ON; do
   ctest --test-dir "$tmp/$pool" -R '^normal_stop_tail_drain_and_immediate_cancel$' --output-on-failure
 done
 ```
+
+## 2026-12-17　最后一帧的本地排空与后端完成
+
+独立主机复现基于 `24bab4dae`，增加回归时 HEAD 为 `95d11271e`，相关 C 输入相同。
+两帧已正式交付，序号 11 和 15 的原播放时刻为 1060000、1100000 µs。
+STOP 在 1000001 µs 受理，排空上限 1100001 µs。末帧在限前 1 µs 返回、
+RX 槽已空，后端仍持有 TX。原代码等下一次控制轮询才记录本地排空，先触及
+截止检查，因而得到 −8，此时没有帧过期、取消或失败记录。只在相同时刻多
+一次轮询就会改为 0。单帧耗时 0 或 39999 µs 也可复现。
+
+现在 `audio_core.c` 在最后一个借用返回、释放本地槽时记下原返回时间。
+若由过期清空队列，记录原过期决定，保留失败。尾部耗尽仍可处于 STOPPING。
+后端成功完成前不发布 READY，不复用代次，不归还后端仍持有的票据。故障
+仍可覆盖本地排空结果。没有改动报文、播放时刻、100 ms 排空限或 2 s 操作限。
+
+两张 TX 票据倒序退休的独立复现，限前 1 µs 在有无额外轮询时均为 0，恰到
+截止的回调仍为 −8。停止中拒收、新 START 代次、旧票拒绝、RELEASE 和
+最终 credit=2 均通过。额外覆盖末帧过期、晚到的后端完成和安全故障。
+复用上方主机命令构建 `test_stop_tail` 及 `test_public_pcm_terminal`，用
+`ctest -R '^(normal_stop_tail_drain_and_immediate_cancel|public_pcm_terminal_lifecycle)$'`
+运行。Clang ASan、UBSan、泄漏检查全量分别 1842/1842 和 1844/1844。
+这是主机时钟及模拟后端测试。没有重算旧实板判据，也未将其认作方格或
+双 WS63 的故障原因。此次节点未构建 SDK 或运行实板。
+
+原失败及前后对照在 `artifacts/ws63-audio/stop-tail-return-20261217/`。
+`repro.log` 为修复前正式回归断言，`results.py` 复算两组前后日志。
+清单 30 项，SHA-256 `63f7015f6451d6aaa3cf01570fffe4e90a1e9c69bf535e3935a7454cacf25f09`。

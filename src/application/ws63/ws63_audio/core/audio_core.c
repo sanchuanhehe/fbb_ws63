@@ -710,6 +710,15 @@ static void clear_receive(audio_context *c,uint64_t t,unsigned reason)
     c->playout_clock=(audio_playout_clock){0};c->playout_observed=0;
     c->receive_clock=(audio_receive_clock){0};
 }
+/* Under the core lock, after the last borrow returns. This latches only
+ * local RX exhaustion. STOP still needs native quiescence and TX retirement. */
+static void stop_tail_empty(audio_context *c,uint64_t t)
+{
+    audio_stop_status *s=&c->stop_status;
+    if(!c->stats.rx_used && s->phase!=AUDIO_STOP_TAIL_DONE) {
+        s->phase=AUDIO_STOP_TAIL_DONE;s->tail_done_us=t;
+    }
+}
 /* Worker only, between application borrows. No new receive callbacks or zero
  * synthesis in this phase; uncommitted copies are cancelled separately. */
 static void stop_tail_progress(audio_context *c,uint64_t t)
@@ -739,9 +748,7 @@ static void stop_tail_progress(audio_context *c,uint64_t t)
             s->tail_result=AUDIO_E_UNSUPPORTED;clear_receive(c,t,AUDIO_STOP_TRACE_NO_CONSUMER);
         }
     }
-    if(!c->stats.rx_used && s->phase!=AUDIO_STOP_TAIL_DONE) {
-        s->phase=AUDIO_STOP_TAIL_DONE;s->tail_done_us=t;
-    }
+    stop_tail_empty(c,t);
 }
 audio_result audio_backend_radio(audio_context *c,uint32_t generation,int lost)
 {
@@ -1235,7 +1242,10 @@ static void sink_poll(audio_context *c)
         zero_index=audio_zero_decision_locked(c,t,missed,zero_match,zero_used);
 #endif
     }
-    if(draining && !selected) {unlock(c,k);return;} /* no synthetic STOP tail */
+    if(draining && !selected) {
+        stop_tail_empty(c,t); /* A skipped or expired slot may have been last. */
+        unlock(c,k);return; /* no synthetic STOP tail */
+    }
     int observe_return=selected && (c->backend.capabilities&AUDIO_BACKEND_RECEIVE_BUDGET_EXPERIMENT);
     int tail=selected && selected->stop_tail;
     if(selected)c->sink_borrowed=(uint8_t)(selected-c->rx+1);
@@ -1284,7 +1294,11 @@ static void sink_poll(audio_context *c)
                 if(returned-enter>c->stats.consume_callback_max_us)c->stats.consume_callback_max_us=returned-enter;
             }
         }
-        selected->state=selected->stop_tail=0;c->stats.rx_used--;unlock(c,k);
+        selected->state=selected->stop_tail=0;c->stats.rx_used--;
+        /* Backend STOP can finish in a later poll, past the drain limit.
+         * Preserve the callback's actual return and any recorded timeout. */
+        if(tail)stop_tail_empty(c,returned);
+        unlock(c,k);
     }
 }
 

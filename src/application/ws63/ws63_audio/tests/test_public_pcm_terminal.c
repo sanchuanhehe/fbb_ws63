@@ -102,6 +102,62 @@ static void retained_channel(void)
     assert(stats.rx_delivered == 2 && stats.consumed == 2 && !stats.zero_filled);
 }
 
+static void last_tail_play(void *user, audio_stream_handle stream, const uint8_t *data,
+                           uint16_t bytes, uint16_t seq, uint64_t due, int missing)
+{
+    fixture *f = user;
+    audio_stop_status s;
+    assert(!missing && bytes == 320 && seq == data[0] && f->time == due);
+    assert(audio_get_stop_status(&f->core, &s) == AUDIO_OK && s.generation == stream.generation);
+    assert(s.phase == AUDIO_STOPPING_DRAIN && !s.tail_done_us && !s.native_quiet);
+    if (seq == 15) f->time += f->rx_delay_us;
+}
+
+static void last_tail_before_native_stop(unsigned cost)
+{
+    fixture f = {0};
+    pcm_terminal t = {.play=last_tail_play, .play_user=&f};
+    prepare(&f, &t);
+    drive(&f, &t, AUDIO_STREAMING, AUDIO_START);
+    const audio_stream_handle rx = t.rx;
+    uint8_t data[320] = {11};
+    uint32_t ticket;
+    assert(pcm_terminal_send(&t, data, sizeof(data), f.time, &ticket) == AUDIO_OK);
+    assert(receive_frame(&f, 11, data, AUDIO_TIME_LOCAL) == AUDIO_OK && audio_poll(&f.core) == AUDIO_OK);
+    ++f.time;
+    data[0] = 15;
+    assert(receive_frame(&f, 15, data, AUDIO_TIME_LOCAL) == AUDIO_OK && audio_poll(&f.core) == AUDIO_OK);
+    f.hold_control = 1;
+    drive(&f, &t, AUDIO_READY, AUDIO_STOP);
+    f.rx_delay_us = cost;
+    f.time = 1060000;
+    assert(audio_poll(&f.core) == AUDIO_OK && t.consumed == 1);
+    audio_stop_status s;
+    assert(audio_get_stop_status(&f.core, &s) == AUDIO_OK && s.eligible == 2 && !s.tail_done_us);
+    f.time += 40000; /* Last committed copy is due one microsecond before the drain limit. */
+    assert(audio_poll(&f.core) == AUDIO_OK && t.consumed == 2 && !t.missing);
+    assert(audio_get_stop_status(&f.core, &s) == AUDIO_OK && s.drain_deadline_us == 1100001);
+    assert(s.phase == AUDIO_STOP_TAIL_DONE && s.tail_done_us == f.time && s.last_consume_us == f.time);
+    assert(!s.native_quiet && !s.completed_us && t.waiting && !t.stopped_generation);
+    assert(audio_get_state(&f.core) == AUDIO_STOPPING && !f.core.stats.rx_used);
+    assert(f.core.stats.tx_used == 1 && f.core.stats.credits == 1);
+    audio_stop_failure failure;
+    assert(audio_backend_stop_failure(&f.core, rx.generation, s.token, &failure) == AUDIO_OK);
+    assert(failure.seen == (cost != 0));
+    if (cost) assert(failure.reason == AUDIO_STOP_FAILURE_CONSUME_RETURN);
+    f.time = s.drain_deadline_us; /* No intervening poll to discover the empty queue. */
+    assert(audio_backend_complete(&f.core, rx.generation, s.token, AUDIO_OK) == AUDIO_OK);
+    assert(audio_poll(&f.core) == AUDIO_OK && pcm_terminal_step(&t, AUDIO_READY) == AUDIO_OK);
+    assert(t.stopped_generation == rx.generation && t.tail_result == (cost ? AUDIO_E_TIMEOUT : AUDIO_OK));
+    assert(t.tx_cancelled == 1 && t.last_ticket == ticket && !f.core.stats.tx_used && f.core.stats.credits == 2);
+    assert(audio_get_stop_status(&f.core, &s) == AUDIO_OK && s.native_quiet && s.channel_associated);
+    assert(s.tail_done_us == 1100000 + cost && s.completed_us == s.drain_deadline_us);
+    assert(!s.cancel_after && !s.expired && s.consumed == 2);
+    f.hold_control = 0;
+    drive(&f, &t, AUDIO_DISCONNECTED, AUDIO_RELEASE);
+    assert(pcm_terminal_step(&t, AUDIO_DISCONNECTED) == AUDIO_OK);
+}
+
 static void drain_timeout_then_restart(void)
 {
     fixture f = {0};
@@ -453,6 +509,8 @@ int main(void)
 {
     retained_channel();
     binary_duplex();
+    last_tail_before_native_stop(0);
+    last_tail_before_native_stop(1);
     drain_timeout_then_restart();
     silence_and_gap();
     busy_rediscovery();
