@@ -3237,3 +3237,30 @@ python3 -B "$w/hi3372_peer/ccm_evidence.py" --directional-pds \
 `t_opposite_rx_if_t`。空数组表示没有登记，null 表示该方向不适用。
 G、T、GT 分别表示整窗可行路径中该位置的发送者候选集合。GT 只计一个
 位置，两种解释都保留。具体组合仍须查 joint_routes，不能按本地错误挑选。
+
+### CDC1 逐位置审查表
+
+在仓库根目录用 Python 3.10 以上版本和前述封存 SDK、双端记录及带边报告
+离线重放。不打开串口、调试器或 E310，不写入设备。输出到标准输出。
+
+```bash
+w=tools/ws63_audio
+a=artifacts/ws63-audio
+PYTHONPATH=$w:$w/hi3372_peer python3 -B "$w/hi3372_peer/ccm_evidence.py" \
+  --packet-index --edge-report "$a/hi3372-ccm-edges-20261216/audit.json" |
+  cmp - "$a/hi3372-ccm-index-20261217/packets.json"
+```
+
+`--packet-index` 仅与 `--edge-report` 组合。它先执行原有完整窗口与方向核对，
+再对同一清单生成精简索引。旧入口保持原输出。每个位置仅一行，
+`views` 为接收通道、起始扫描号、数字频点，`rails` 按观察列触顶分量数。
+`scan_bounds` 按不同起点保留区间，以扫描点计，左闭右开。假设 4 B MIC 时，
+密文从 `body_start` 到 `tag_start_if_mic4`，保护尾到 `crc_start`。
+`opaque_sha256` 对应整段 324 B。输出没有载荷、单列标签值或密钥。
+
+`if_fit_holds` 只列模型解释。G 发送时记录对应的本地 T 接收读点。T 发送时
+保留每个装载和退休区间覆盖该组的票据，空列表表示没有登记。
+`count_if_load_applies` 仅用装载时基准与该次装载的 SN，
+`count_if_base_applies` 仅用接收读点基准和候选空口发送 SN。
+两者均按 39 位回绕，不作实际引擎计数。位置、票据、事件组和描述符地址
+各有独立作用域。`unknown_for_every_position` 下的空值表示无逐包判定。

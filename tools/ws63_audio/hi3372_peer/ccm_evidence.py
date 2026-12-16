@@ -457,6 +457,81 @@ def directional_coverage(positions, routes, track, packets):
                 scope='T RX in the same group is reverse traffic for a T transmission. No actual TX selection or G PD.')
 
 
+def packet_row(i, p, fitted):
+    """One RF position, including alternative scan starts and simultaneous local holds."""
+    require(i==fitted['position'] and p['observations']==fitted['observations'] and
+            p['unique_tx_rf_rx'] is False and all(p[k] is None for k in
+            ('actual_count','actual_direction','sender_mic','receiver_mic')), 'crossed CDC1 position')
+    length, sn = p['header28'] >> 17, (p['header28'] >> 3) & 31
+    starts = sorted({v[1] for v in p['observations']})
+    spans = []
+    for start, extent in zip(starts,p['adc_ranges'],strict=True):
+        body = _opaque_start(start)
+        end = body + 64*length
+        require(length==extent['opaque_octets']==324 and
+                extent['if_mic4']==dict(protected_octets=length-4,
+                    protected_scans=[body,end-256],tag_scans=[end-256,end]) and
+                extent['phy_crc_scans']==[end,end+192], 'crossed tag or CRC boundary')
+        spans.append(dict(start=start,body_start=body,tag_start_if_mic4=end-256,crc_start=end))
+    choices = []
+    for item in fitted['choices']:
+        role,event,mhz = item['sender_if_fit_holds'],item['event'],item['mhz_if_model']
+        option = _joint_option(p,event,role,mhz)
+        comparison = option['comparison']
+        require(comparison['actual_count'] is None and comparison['g_pd'] is None and not comparison['unique_pair']
+                and comparison['tx_sn']==sn and item['direction_if_fit_holds']==int(role=='G')
+                and comparison['direction_if_fit_holds']==item['direction_if_fit_holds'],
+                'invalid CDC1 packet witness')
+        fit = dict(sender=role,event=event,direction=item['direction_if_fit_holds'],mhz=mhz)
+        if role=='T':
+            require(item['t_rx_if_g'] is None and item['t_tx_if_t']==option['t_held'],
+                    'crossed TX and reverse RX')
+            loads = []
+            for h in item['t_tx_if_t']:
+                require(h['programmed']<=event<=h['retired'], 'expired T load')
+                loads.append(dict(ticket=h['ticket'],txpd=h['txpd'],load_event=h['programmed'],
+                    retire_event=h['retired'],selector=h['child_at_load'],base=h['base_at_load'],
+                    length=h['length_at_load'],sn=h['tx_sn_at_load'],count_if_load_applies=count_if_base_applies(
+                        h['base_at_load'],h['tx_sn_at_load'])))
+            fit['t_loads']=loads
+        else:
+            require(role=='G' and item['t_tx_if_t'] is None, 'invalid G sender')
+            pd=item['t_rx_if_g']['rxpd']
+            rec,=comparison['t_rows']
+            require(pd and pd['actual_count'] is None and rec['event']==pd['event']==event and
+                    rec['pd']==pd['pd'] and rec['ordinal']==pd['ordinal'] and rec['base']==pd['local_base'] and
+                    rec['length']==pd['length']==length, 'crossed T RXPD')
+            fit['t_rx']=dict(rxpd=pd['pd'],ordinal=pd['ordinal'],signature=hex(pd['signature']),
+                             selector=rec['child'],base=rec['base'],length=rec['length'],status=rec['status'],
+                             count_if_base_applies=count_if_base_applies(rec['base'],sn))
+        choices.append(fit)
+    require(choices and ''.join(c['sender'] for c in choices)==fitted['senders_if_fit_holds'],
+            'incomplete conditional roles')
+    return dict(position=i,views=p['observations'],rails=p['rails'],opaque_sha256=p['opaque_sha256'],
+                length=length,tx_sn=sn,scan_bounds=spans,if_fit_holds=choices)
+
+
+def packet_index(result, source):
+    """Restricted to the single sealed CDC1 replay. No data bytes or individual tags."""
+    t=result['transition']
+    blob=source.read_bytes()
+    require(hashlib.sha256(blob).hexdigest()==t['edge_sha256'], 'changed edge input')
+    edge=json.loads(blob)
+    d=t['directional_pds']
+    require(d['unique_pairs']==edge['unique_pairs']==edge['independent_mic_checks']==0 and
+            edge['status_8010_is_mic'] is None and all(d[k] is None for k in
+            ('actual_direction','sender_mic','receiver_mic','status_8010_is_mic')),
+            'unknown CDC1 verdict format')
+    rows=[packet_row(i,p,r) for i,(p,r) in enumerate(zip(edge['positions'],d['rows'],strict=True))]
+    return dict(trial=result['window'],member=result['member'],t_owner=result['owner'],
+                edge_sha256=t['edge_sha256'],iq_sha256=edge['iq_sha256'],uart_sha256=result['uart'],
+                selectors=result['selectors'],position_counts=d['position_counts'],rows=rows,
+                unique_pairs=d['unique_pairs'],independent_checks=edge['independent_mic_checks'],
+                unknown_for_every_position=dict(selected_txpd=None,paired_rxpd=None,direction=None,
+                    engine_algorithm=None,payload_count=None,sender_mic=None,receiver_mic=None,
+                    status_8010_is_mic=None))
+
+
 def descriptor_aliases(positions, packets, holds, ref):
     """Falsify weak PD keys, never use a PD or digest to select an RF hypothesis."""
     import re
@@ -1201,9 +1276,16 @@ if __name__ == '__main__':
     parser.add_argument('--pd-aliases', action='store_true', help='check repeated public PD fields against sealed RF extents')
     parser.add_argument('--joint-routes', action='store_true', help='compare whole RF paths and conditional scan deficits to T holds')
     parser.add_argument('--directional-pds', action='store_true', help='separate conditional T transmit and reverse RX records on joint routes')
+    parser.add_argument('--packet-index', action='store_true', help='only the CDC1 per-position evidence table, requires --edge-report')
     parser.add_argument('--compare-sdk', type=Path, action='append', default=[],
                         help='additional SDK source root to compare only with --rx-control')
     args = parser.parse_args()
+    if args.packet_index:
+        if not args.edge_report or any(v for k,v in vars(args).items() if k not in ('packet_index','edge_report')):
+            parser.error('use --packet-index with --edge-report only')
+        evidence = review(edge_report=args.edge_report, directional_pds=True)
+        print(json.dumps(packet_index(evidence,args.edge_report),indent=2,sort_keys=True,allow_nan=False))
+        parser.exit()
     if args.compare_sdk and not args.rx_control:
         parser.error('--compare-sdk requires --rx-control')
     if args.pd_windows and not args.air:

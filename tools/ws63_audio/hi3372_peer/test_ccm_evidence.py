@@ -4,7 +4,8 @@ import unittest
 from ccm_evidence import (bind_rx, bind_tx, compare_suite, packet_coverage,
                           retirement_frequencies, bin_conflicts, member_intervals,
                           return_coverage, published_head, completion_scope,
-                          local_candidate, descriptor_aliases, route_coverage, directional_coverage)
+                          local_candidate, descriptor_aliases, route_coverage, directional_coverage,
+                          packet_row)
 
 
 class PublicationTest(unittest.TestCase):
@@ -69,6 +70,73 @@ class DirectionalDescriptors(unittest.TestCase):
 
     def replay(self):
         return directional_coverage(self.positions,self.routes,self.track,self.packets)
+
+    def packet(self, index):
+        p=self.positions[index]
+        start=p['observations'][0][1]
+        p.update(header28=324<<17, sender_mic=None, receiver_mic=None, actual_count=None,
+                 actual_direction=None, unique_tx_rf_rx=False, opaque_sha256='0'*64, rails=[0],
+                 adc_ranges=[dict(opaque_octets=324,phy_crc_scans=[start+21472,start+21664],
+                     if_mic4=dict(protected_octets=320,protected_scans=[start+736,start+21216],
+                                  tag_scans=[start+21216,start+21472]))])
+        for o in p['options']:
+            for h in o['t_held']:
+                event=h['ticket']+14
+                h.update(programmed=event,retired=o['comparison']['event_if_fit_holds'],
+                         base_at_load=event,txpd=8012 if event==110 else 7984,
+                         child_at_load='SM4',length_at_load=324,tx_sn_at_load=0)
+        return p,self.replay()['rows'][index]
+
+    def test_packet_index_keeps_two_loads_and_drops_opposite_status(self):
+        p,row=self.packet(1)
+        o=packet_row(1,p,row)
+        fit,=o['if_fit_holds']
+        self.assertNotIn('t_rx',fit)
+        self.assertEqual([h['count_if_load_applies'] for h in fit['t_loads']],[109,110])
+        self.assertEqual([h['ticket'] for h in fit['t_loads']],[95,96])
+        self.assertNotIn('actual_count',fit)
+        self.assertNotIn('0x8008',str(o))
+
+    def test_packet_index_distinguishes_first_and_last_tag_scan_and_unresolved_direction(self):
+        p,row=self.packet(2)
+        a,b=packet_row(2,p,row)['if_fit_holds']
+        self.assertEqual((a['sender'],a['t_rx']['rxpd'],a['t_rx']['signature']),('G',720,'0x8010'))
+        self.assertEqual((b['sender'],b['t_loads'][0]['base']),('T',112))
+        self.assertNotIn('t_rx',b)
+        for i in range(2):
+            bounds=p['adc_ranges'][0]['if_mic4']['tag_scans']
+            bounds[i]+=1
+            with self.assertRaises(ValueError):
+                packet_row(2,p,row)
+            bounds[i]-=1
+
+    def test_packet_index_rejects_unobserved_binding_or_stale_ticket(self):
+        p,row=self.packet(0)
+        for k,v in [('sender_mic',False),('receiver_mic',True),('actual_direction',0),
+                    ('actual_count',16),('unique_tx_rf_rx',True)]:
+            with self.subTest(field=k),self.assertRaises(ValueError):
+                packet_row(0,{**p,k:v},row)
+        p['options'][0]['t_held'][0]['retired']=15
+        with self.assertRaises(ValueError):
+            packet_row(0,p,row)
+
+    def test_packet_index_preserves_both_starts_once_and_uses_only_load_sn(self):
+        p,row=self.packet(0)
+        _,start,mhz=p['observations'][0]
+        p['observations'].append([2,start+1,mhz])
+        p['rails'].append(1)
+        p['adc_ranges'].append(dict(opaque_octets=324,phy_crc_scans=[start+21473,start+21665],
+            if_mic4=dict(protected_octets=320,protected_scans=[start+737,start+21217],
+                         tag_scans=[start+21217,start+21473])))
+        p['options'][0]['t_held'][0].update(base_at_load=(1<<39)-1,tx_sn_at_load=1)
+        result=packet_row(0,p,row)
+        self.assertEqual([b['start'] for b in result['scan_bounds']],[start,start+1])
+        self.assertEqual(len(result['if_fit_holds']),1)
+        self.assertEqual(result['tx_sn'],0)
+        self.assertEqual(result['if_fit_holds'][0]['t_loads'][0]['count_if_load_applies'],0)
+        p['adc_ranges'].pop()
+        with self.assertRaises(ValueError):
+            packet_row(0,p,row)
 
     def test_outbound_has_no_rx_result_and_mixed_group_stays_ambiguous(self):
         result=self.replay()
