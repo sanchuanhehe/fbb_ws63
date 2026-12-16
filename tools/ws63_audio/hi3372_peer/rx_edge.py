@@ -125,3 +125,91 @@ def replay_window(raw, plan):
     if declared:
         mapped['rx_edge'] = _bind(scope, rows, maps.ws63(raw), mapped, raw)
     return mapped
+
+
+def reuse(rows, first, packets):
+    """Compare bounded samples of the same physical T slot, never substitute stale fields."""
+    require(first['valid'] and first['stage']=='first_rx' and first['ordinal']==1 and
+            0 <= first['index'] < 255, 'no first RX snapshot')
+    origin = first['offset'] - 72*first['index']
+    require(0 <= origin <= 65536-72 and origin % 2 == 0, 'invalid RXPD origin')
+    previous, changes, observed = {}, [], set()
+    last = -1
+    for r in rows:
+        e, index = r['event'],r['index']
+        require(last < e and r['n']==e+1 and 0 <= index < 255 and origin+72*(index+1) <= 65536,
+                'different event order or invalid slot')
+        last = e
+        if r['raw11']:
+            require(r['done'] and r['raw11']==r['word']>>5, 'invalid edge length')
+            pd = [p for p in packets if p['valid'] and p['event']==e]
+            require(len(pd)==1 and (pd[0]['offset'],pd[0]['status'],pd[0]['control'],pd[0]['length_word']) ==
+                    (origin+72*index,r['status'],r['control'],r['word']), 'edge disagrees with local PD')
+            p = previous.get(index)
+            changes.append(dict(event=e, index=index, offset=pd[0]['offset'],
+                previous_observed=None if p is None else p['event'],
+                consecutive_coverage=p is not None and all(k in observed for k in range(p['event'],e)),
+                changed=None if p is None else [k for k in ('status','control','word','coarse','fine_raw')
+                                               if p[k]!=r[k]],
+                actual_sender=None, field_freshness=None))
+        previous[index] = r
+        observed.add(e)
+    require(changes and changes[0]['event']==first['event'] and changes[0]['offset']==first['offset'],
+            'first descriptor owner mismatch')
+    leading = next(r for r in rows if r['event']==first['event'])
+    require((leading['status'],leading['control'],leading['raw11']) ==
+            (first['status'],first['control'],first['length']), 'first descriptor read mismatch')
+    return dict(origin=origin, changes=changes,
+                scope='Only observed contents of reused T slots. Neither freshness of each word nor sender identity.')
+
+
+def clock_intervals(rows, stamps, report, primary, first):
+    """Keep ADC and local T intervals separate. Error timestamps remain conditional."""
+    rates = primary['instrument']['layout']['adc_rates']
+    require(rates==[16000000]*4, 'unexpected CDC1 scan rate')
+    constraints = [report[k]['missing_scans']['folded']['rx1'] for k in ('earliest','latest')]
+    require(constraints[0]==constraints[1], 'different RX1 empty-control hypotheses')
+    scans = constraints[0]
+    empty, = (s for s,targets in zip(scans['scans'],scans['candidates'],strict=True)
+              if len(targets)==1 and targets[0][:2]==[first-1,'G'])
+    control, = (v for v in primary['observations']+report['edge_observations']
+                if v['channel']==1 and v['start']==empty and v['status']=='empty_control')
+    adc = {first-1: (empty,control['header28'])}
+    for p in report['positions']:
+        # Neither a held-out failure nor a second feasible sender can be
+        # resolved by importing the T descriptor or by taking the closest scan.
+        options = [o for o in p['options'] if o['with_holes']]
+        if not p['holdout_match'] or len(options)!=1 or not options[0]['continuous']:
+            continue
+        fit = options[0]['comparison']
+        if fit['sender_if_fit_holds']=='G':
+            e = fit['event_if_fit_holds']
+            s, = (s for ch,s,_ in p['observations'] if ch==1)
+            require(e not in adc, 'repeated G slot')
+            adc[e] = s,p['header28']
+    window = {r['event']:r for r in rows}
+    require(len(window)==len(rows), 'multiple RX views for one event')
+    local = []
+    for event in (first-1,first,first+1):
+        require(event in adc and event in window, 'unresolved transition position')
+        r = window[event]
+        require(r['done'] and r['fine_raw']<=125 and (r['coarse'] or r['fine_raw'])
+                and not r['status'] & 1, 'missing clock input')
+        start, header = adc[event]
+        item = dict(event=event, rxpd_index=r['index'], status=hex(r['status']), raw_length=r['raw11'],
+                    control=r['control'], adc_scan=start, header_length=header>>17,
+                    same_low_control=r['control']==(header & 0xffff),
+                    coarse=r['coarse'], fine_raw=r['fine_raw'], rejected=bool(r['status'] & RXPD_MASK))
+        if local:
+            prev = local[-1]
+            require(start > prev['adc_scan'], 'nonmonotonic ADC scans')
+            item.update(t_raw_interval_us=maps._delta(r['coarse'],prev['coarse'])*125
+                        +prev['fine_raw']-r['fine_raw'], adc_delta_scans=start-prev['adc_scan'],
+                        status_xor=hex(r['status']^int(prev['status'],16)))
+        local.append(item)
+    bases = {r['event']:r for r in stamps['base_reads']['rows']}
+    aligned = [dict(event=r['event'], nominal_residual_us=r['residual_us'], use=r['timing_use'],
+                    validated=r['rx_timestamp_valid'], base=bases[r['event']]['stable_raw'])
+               for r in stamps['rows'] if r['event'] in adc and r['event']>=first]
+    return dict(positions=local, stamp_intersection=aligned, rate_hz=rates[0], delay_us=None,
+                scope='Observed fields and separate within-clock differences only. No calibrated timing or identity.')

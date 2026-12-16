@@ -129,7 +129,7 @@ def leader_timing(points, pair):
                 later_poll_remaining_us=None if late is None else due-late, first_tx_event=None)
 
 
-def review(*, g_brackets=False, retirement_bins=False):
+def review(*, g_brackets=False, retirement_bins=False, edge_report=None):
     root = BASE / CCM_DUAL_TRIAL
     pair = media.review(root)
     ledger = retire.report(CCM_DUAL_TRIAL)
@@ -159,11 +159,74 @@ def review(*, g_brackets=False, retirement_bins=False):
                   uart=ledger['uart_sha256'], owner=owner, selectors=suite, g=g, t=t,
                   member={k:v for k,v in b.items() if k not in ('peer','b2')},
                   leader=leader_timing(g['points'],pair), coverage=coverage, packets=packets)
+    if edge_report is not None:
+        result['transition'] = transition(pair, result, root, edge_report)
     if g_brackets:
         result['g_brackets'] = check_g_bounds(pair, packets)
     if retirement_bins:
         result['t_retire_mhz'] = retirement_frequencies(coverage, ledger)
     return result
+
+
+def transition(pair, result, root, source):
+    """Overlay sealed RF-only fits on the retained blank-to-data window, after the fit."""
+    import rx_edge
+    from coupler_ft1_cdc import seal
+    import coupler_ft1_interval as interval
+    from coupler_ft1 import sha
+
+    digest = '240db9cc1e5155b5f3d6e07228d39ce1df0c3900d8c5857749dff535dbd0a841'
+    checked = seal(root)
+    require(sha(source)==digest, 'unsealed CDC1 edge report')
+    report = json.loads(source.read_bytes())
+    require(report['trial']==root.name and report['seal']==result['seal'] and
+            report['parent_member']==result['member'] and report['t_owner']==list(result['owner']),
+            'different CDC1 member')
+    raw = checked('observe/23121309.uart.bin').read_bytes()
+    require(hashlib.sha256(raw).hexdigest()==result['uart'], 'different T record')
+    mapped = rx_edge.replay_window(raw,json.loads(checked('plan.json').read_bytes()))
+    block = mapped['rx_edge']
+    require(block==pair['rx_edge'] and not block['ambiguous'], 'unbound RX edge')
+    first, = (p for p in result['t']['points'] if p['stage']=='first_rx')
+    e = first['event']
+    slots = rx_edge.reuse(block['rows'],first,result['packets']['rx']['rows'])
+    air = BASE/'hi3372-ccm-dual-result-20261216'/'air.json'
+    require(sha(air)==report['air_sha256']==interval.AIR_SHA256, 'different primary replay')
+    original = json.loads(air.read_bytes())
+    require(original['instrument']['sha256']==report['iq_sha256'], 'different dual ADC')
+    return dict(edge_sha256=digest, slots=slots,
+                local_clock=rx_edge.clock_intervals(block['rows'], mapped['rx_stamps'], report, original, e),
+                g_queue=leader_queue(pair,result,e), actual_g_selected_txpd=None,
+                sender_mic=None, receiver_mic=None, status_8010_is_mic=None)
+
+
+def leader_queue(pair, result, event):
+    """Keep crossed snapshots and missing acceptance evidence separate from stable reads."""
+    import member_queue
+    member = pair['member_history']
+    history = member['points']
+    queue = pair['member_queue']
+    # MQ01 captures only a prefix of the larger member history, in physical slot order.
+    n = min(member['used'], member_queue.LIMIT)
+    require(member['bound'] and queue['version']==1 and queue['generation']==member['generation']
+            and len(history)==member['used'] and len(queue['points'])==n, 'different MQ01 prefix')
+    points = []
+    for i,(h,q) in enumerate(zip(history[:n],queue['points'],strict=True)):
+        require(h['point']==q['point']==i and h['accepted']==q['accepted']
+                and h['first']['event']==q['event'], 'different G queue slot')
+        begin, end = h['first']['event'], h['last']['event']
+        if not q['accepted']:
+            continue
+        points.append(dict(point=h['point'], events=[begin,end], accepted=q['accepted'],
+                           sample_issue=q['issue'], first=q['first'], last=q['last'],
+                           stable_event=begin if begin==end and not q['issue'] else None))
+    valid = [dict(slot=p['slot'], event=p['first']['event'], heads=p['first']['heads'],
+                  word=p['first']['head_word'], accepted=p['accepted'], begin=p['begin_us'], end=p['end_us'])
+             for p in result['g']['points'] if p['valid'] and abs(p['first']['event']-event)<=1]
+    return dict(history_count=len(history), queue_prefix=n, queue_reads=points,
+                task_reads=valid, host_prefix=queue['host_prefix'],
+                initial_queue_bound=result['leader']['first_queue_bound'], matched_psn=None,
+                scope='G task and history observations, not live selected descriptors.')
 
 
 def a3_ranges(packet):
@@ -591,6 +654,7 @@ def check_g_bounds(pair, packets):
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--edge-report', type=Path, help='cross-check the retained T transition against the sealed CDC1 edge audit')
     parser.add_argument('--air', type=Path, help='also replay the pinned ADC report and both IQ phases')
     parser.add_argument('--pd-windows', action='store_true', help='include T loads held across event labels')
     parser.add_argument('--retirement-bins', action='store_true', help='test frequency-only joins against both direction models')
@@ -605,7 +669,7 @@ if __name__ == '__main__':
         parser.error('--pd-windows requires --air')
     if args.retirement_bins and not args.pd_windows:
         parser.error('--retirement-bins requires --pd-windows')
-    result = review(g_brackets=args.g_brackets, retirement_bins=args.retirement_bins)
+    result = review(g_brackets=args.g_brackets, retirement_bins=args.retirement_bins, edge_report=args.edge_report)
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)
     if args.air:

@@ -3046,3 +3046,21 @@ python3 -B -m unittest test_ccm_evidence
 中跨事件持有的全部选择。`opposite_in_both_models` 是反例标记，表示该频点
 只有一条合格观察及一笔 T 退休，且两套方向模型均只允许 G。没有反例时也
 不能凭唯一频点断言同包，发送与接收的独立 MIC 字段均保留 null。
+
+### CDC1 首个带载拒收的本地与采样记录
+
+使用前述 Python、jq 和封存记录。先验证指定 CDC1 的带边审计摘要，再检查
+UART 原始槽、首个非空快照、分包记录与方格 MQ01 的有界前缀。仅本机读取，
+不连接设备。输出的 `transition` 保留两个时域以及两读跨事件的情况。
+未捕获的实际发送与独立 MIC 仍为 null。封存原图和重算方法见
+`docs/ws63_audio/coupler-rf-evidence.md`。
+
+```sh
+A=artifacts/ws63-audio
+W=tools/ws63_audio
+R=$A/hi3372-ccm-transition-20261216
+export PYTHONPATH=$W:$W/hi3372_peer
+python3 -B "$W/hi3372_peer/ccm_evidence.py" --edge-report "$A/hi3372-ccm-edges-20261216/audit.json" | cmp - "$R/transition.json"
+python3 -B -m unittest test_rx_edge test_ccm_evidence
+bash "$R/replay.sh"
+```
