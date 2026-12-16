@@ -1811,3 +1811,25 @@ e=artifacts/ws63-audio/map-copy-sdk-20261217
 bash "$e/replay.sh"
 jq '.[].candidate | {root,images,frames}' "$e/audit.json"
 ```
+
+### 2026-12-17　双 WS63 队列顺序和信道图候选实板条件
+
+复用 `f3c1c2492` 的 build-host-rammap-node1-20261217（G305）及
+node2（T301）。应用摘要和链接实测见上一节。离线检查 `9a40ea28d`。
+相对上次实装 `a7e7df1a7` 包含 TX 顺序、RAM 图副本和原厂 B0 长度检查
+变化。按标准建链，不走方格私有 B0。即便有改善也不归因到单一改动。
+计划和校验输出在 `artifacts/ws63-audio/rammap-window-20261217/build/`，
+plan.json SHA-256 `f374a7f7084bf7a0142fdba0c9e722db4cc63c19fd6e39e06641d79d1a05aabc`。
+
+先核对 USB 归属、旧应用及已清退状态。仅写 23121305、23121301 的
+[0x230000,0x3e5000)，先保存整区并校验两份恢复包，按此顺序逐板写入。
+核对孤立启动终态、完整读回与资源。任何异常停在该步，不自动重试。
+仅一轮正常加密 4 MHz PSK、周期 BODY、320 B／10 ms、缓存 60 ms。
+观察 60 s，名义两段各 3 s，正常 STOP 后同通道 START。实际源跨度另计。
+不改 r1、2 ms 准入策略、credit、时隙或看门狗。媒体期只收串口，终态
+后核对退场。309、方格和 E310 均不参与。
+
+完整保留 paired、periodic_chain、每方向内容与正式交付、消费、补零、
+取消、发射退休与队列结果。另查首处过期、保留的 IRQ 区间和 Host 窗口。
+缺少同序号、代次或令牌时保留未知。无校准的本地读点不能验收单向时延。
+本次不代替 CDC1、独立 MIC、AUTO 或角色交换长测。
