@@ -8710,3 +8710,49 @@ f4c0a091c77f5432dd9678b403fa34d8db2e996a27928e060320b9cb59a06f88。
 和 Tcl 通过，均为主机证据。实板输出仅限 hi3372-member-auth-window-20261214，
 依次为 read-only、prepare-deployment、deploy-once 和 observe-once 四个
 独占阶段，任何一项失败先封存。禁止直接重放现场脚本。
+
+### 2026-12-16 复核 MEMBER_AUTH 实板结果及故障退场
+
+**实板 1/1 FAIL。** 12 月 14 日部署提交 e4730536cd73e47429e44ecc4cf421b84ce70791。
+方格 G 整区 1,208,320 B 逐字节相同，末 576 B 未变，冷启核对 44 项。
+309 T 新 AP1 读回 1,658,880 B，摘要 54d8a3372997847cf69dc93491e2764fc023e98cc3641a3e4a97282bf9c93927。
+本轮 T 未重写。G 本地连接 1、T ACB 0，组 8、标签 0、槽 0、成员 0xa2，
+父链已鉴权，B2 instant 50280。双方 OPEN、安装、START 有证据。零新 IQ，
+未取得唯一空口包身份，没有校准的跨端时延值。
+
+| 观察 | 方格 G | 23121309 T |
+|---|---|---|
+| 源生成与受理 | 88/300 生成，88 受理 | 98/300 生成，98 下交 |
+| 本地首末生成 µs | 7223519 至 8092547，跨度 869028 | 8638970 至 9607827，跨度 968857 |
+| 接收 | 安装点 3 的累计 clean_nonempty=0。历史 36 次 other 仅 15 次可分解 | 原生 136，合格 44 次均取长 0，92 次拒收，未入队 |
+| 正式有效回调、消费 | 0、0 | 0、0 |
+| 尾部 | DOWN 前 87/88，最后一笔在 DOWN 后才归还，credit 15→16 | 98 笔安全退休，全部 UNCONFIRMED，credit 2，公开及原生池终态为空 |
+
+G 的公开父链通知唯一，算法 2、完整性枚举 0。安装点 2 处于第 51 组，
+accepted=1，两个独立观察的非空头累计与深度均 0。历史点 5 已到第 52 组，
+accepted=2，非空头累计 1。其间的真实 TXPD 和对端逐包对应关系仍需验证。
+T 的 18 个 0x8001 长度字段为 0。其余 74 个长度字段均为 324，其中
+0x8010 共 69、0x8008 共 4、0xa000 共 1。首项 n=52，事件 51，原字
+0x80d0、掩码 0x8010。错误描述符上的长度字段不证明有效载荷长度或 MIC。
+未进入播放，不计为内容正确率达标。父链公开通知不能证明子链实际引擎输入。
+
+**退场证据。** 本地 STOP 退出仍有授权，到对端边界才撤销。严格
+check_rx_base_retirement 仍失败。故障移组返回组 8、状态 0，列表空、路径取消。
+保留隔离对象，不宣称正常 STOP、RELEASE、旧路径清理或重启通过。
+故障账本核验仅读取归档。部署以后的现场身份复核单独记录。
+
+**复现。** 在仓库根执行。W、R、C 的 SHA256SUMS 摘要依次为
+bd6a64991bf3fa9867446e208594611f87aff62c95102b1f83d2215499742575、
+aa8f2953c0b17979158d539e27ade53138ca3d1cb6e608552ae08ca05b803653、
+df59f5518d1f983e524bb9630af5635ce82b3bcafda3a1d04eb2b233d15cd24b。
+R 的六份回放逐字节相同。paired 退出 1，其余五项为取证一致性通过。
+C 的 68 项归档和工具测试、现场路径更新后的单项离线回归通过。
+
+    a=artifacts/ws63-audio
+    W=$a/hi3372-member-auth-window-20261214
+    R=$a/hi3372-member-auth-result-20261214
+    C=$a/hi3372-member-auth-isolation-checks-20261214
+    for d in "$W" "$R" "$C"; do (cd "$d" && sha256sum --quiet -c SHA256SUMS) || exit 1; done
+    bash "$R/evaluate.sh" check
+    export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+    python3 -B -m unittest test_observe_3372.MemberHistoryInputs.test_auth_exit_keeps_failed_local_stop

@@ -13,6 +13,13 @@ import observe_309 as follower
 
 
 class MemberHistoryInputs(unittest.TestCase):
+    @unittest.skipUnless((o.ARTIFACTS/o.MEMBER_AUTH_TRIAL/'SHA256SUMS').is_file(),
+                         'sealed MEMBER_AUTH required')
+    def test_auth_exit_keeps_failed_local_stop(self):
+        self._check_snapshot('MEMBER_AUTH', 88, 0, ['local_stop_exit.authorized'])
+        with self.assertRaisesRegex(ValueError, 'unconfirmed RX_BASE'):
+            o.check_rx_base_retirement(o.ARTIFACTS/o.MEMBER_AUTH_TRIAL/'observed-3372')
+
     @unittest.skipUnless((o.ARTIFACTS/o.MEMBER_HISTORY_TRIAL/'SHA256SUMS').is_file(),
                          'sealed MEMBER_HISTORY required')
     def test_specific_failed_exit_is_not_a_reuse_permit(self):

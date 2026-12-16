@@ -702,6 +702,8 @@ TX_RETIRE_DEPLOYMENT = 'd4d75fc9093bb783ae856b5e978597883b810164'
 
 MEMBER_QUEUE_ISOLATION = ARTIFACTS/'hi3372-member-queue-isolation-20261214'
 MEMBER_QUEUE_DEPLOYMENT = '144e68cdbf647895fc9ca7486b9f9d2cf1d0fa13'
+MEMBER_AUTH_ISOLATION = ARTIFACTS/'hi3372-member-auth-isolation-20261216'
+MEMBER_AUTH_DEPLOYMENT = 'e4730536cd73e47429e44ecc4cf421b84ce70791'
 MEMBER_HISTORY_ISOLATION = ARTIFACTS/'hi3372-member-history-isolation-20261214'
 MEMBER_HISTORY_DEPLOYMENT = 'a5410f376e673f00732b93273eda108ab6e88c12'
 
@@ -730,17 +732,25 @@ def _member_archives():
     queue = ARTIFACTS/MEMBER_QUEUE_TRIAL
     yield MemberIsolation(queue, MEMBER_QUEUE_ISOLATION, queue/'flash3372', MEMBER_QUEUE_RELEASE,
                           ARTIFACTS/'hi3372-member-queue-20261214/checked/application.elf', 44)
+    auth = ARTIFACTS/MEMBER_AUTH_TRIAL
+    yield MemberIsolation(auth, MEMBER_AUTH_ISOLATION, auth/'flash3372', MEMBER_AUTH_RELEASE,
+                          ARTIFACTS/'hi3372-member-auth-20261214/checked/application.elf', 44)
 
 
 def member_clock_exit_evidence(trial):
     """Replay the sealed fault exit only. Never invoke this from the media review itself."""
-    from media_evidence import MEMBER_CLOCK_SEAL, TX_RETIRE_SEAL, MEMBER_HISTORY_SEAL, MEMBER_QUEUE_SEAL, review
+    from media_evidence import (MEMBER_CLOCK_SEAL, TX_RETIRE_SEAL, MEMBER_HISTORY_SEAL,
+                                MEMBER_QUEUE_SEAL, MEMBER_AUTH_SEAL, review)
     from observe_309 import _check_fault_exit
 
     trial = Path(trial).absolute()
     accepted, cancelled = 88, 0
     queue = trial == ARTIFACTS/MEMBER_QUEUE_TRIAL
-    if queue:
+    auth = trial == ARTIFACTS/MEMBER_AUTH_TRIAL
+    if auth:
+        seal, deployment, image = MEMBER_AUTH_SEAL, MEMBER_AUTH_DEPLOYMENT, RX_EDGE_READBACK
+        receipts, sent = ('deploy-commit.txt', 'observer-commit.txt'), 98
+    elif queue:
         seal, deployment, image = MEMBER_QUEUE_SEAL, MEMBER_QUEUE_DEPLOYMENT, RX_EDGE_READBACK
         receipts, sent = ('deploy-commit.txt', 'observer-commit.txt'), 99
     elif trial == ARTIFACTS/MEMBER_HISTORY_TRIAL:
@@ -768,10 +778,19 @@ def member_clock_exit_evidence(trial):
         # Both STOP samples are already closed in this capture. Require the
         # original raw retirement predicate as well as the common A4 ledger.
         check_rx_base_retirement(d)
+    if auth or queue:
         edge, head = report['rx_edge'], report['member_queue']
         if not (edge['generation'] == head['generation'] == edge['handle'] == 1
                 and head['host_prefix'] and not edge['ambiguous'] and not edge['irq']):
-            raise ValueError('unverified MEMBER_QUEUE generation or owner')
+            raise ValueError('unverified RX_EDGE generation or owner')
+    if auth:
+        # The two STOP exits differ in this capture. The stricter RX_BASE
+        # retirement check remains failed, as it did in MEMBER_HISTORY.
+        cm_report = report['member_auth']
+        if (cm_report['generation'] != head['generation'] or cm_report['conn'] != 1
+                or cm_report['state'] != 0x11 or cm_report['indication'] is None
+                or cm_report['first_accepted_queue'] is None):
+            raise ValueError('unbound MEMBER_AUTH observations')
     def read(name):
         return (d/(name+'.bin')).read_bytes()
 
