@@ -88,6 +88,13 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
         }
         uint64_t size=in->frame_layout[d].version?old_pdu:(uint64_t)b->sdu_bytes+old_pdu-old_sdu;
         if(size>in->limits.max_pdu)size=in->limits.max_pdu;
+        /* Only one normalized period per direction can equal the group.
+         * A fragmented SDU at that period rules out every pair for the
+         * single-packet BODY adapter, even if a budget fails before service.
+         * Keep evaluating to retain the independent capacity/lease reason. */
+        if(in->tx_body_input && b->period_us==a->group_interval*125u &&
+           b->sdu_bytes>p->fragment_data_limit[d])
+            p->native_body_blocked=1;
         if(d)p->trial.second_pdu=(uint32_t)size;else p->trial.first_pdu=(uint32_t)size;
     }
     /* A post-reservation review must not drop accepted opportunities.
@@ -187,7 +194,7 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
     }
     return decision;
 }
-static audio_result frame_contract(const ws63_radio_review_input *in)
+static audio_result frame_contract(const ws63_radio_review_input *in,uint16_t data_limit[2])
 {
     const audio_iob_periodic_layout *layout=in->frame_layout;
     const audio_iob_periodic_layout opaque={0};
@@ -199,9 +206,15 @@ static audio_result frame_contract(const ws63_radio_review_input *in)
     if(layout[0].mic_bytes!=in->limits.mic_bytes)return AUDIO_E_SECURITY;
     for(unsigned d=0;d<2;d++) {
         audio_iob_periodic_extent extent;
+        uint16_t pdu=(uint16_t)(d?in->accepted.second_pdu:in->accepted.first_pdu);
         audio_result r=audio_iob_periodic_extent_get((uint16_t)(d?in->accepted.second_sdu:in->accepted.first_sdu),
-            (uint16_t)(d?in->accepted.second_pdu:in->accepted.first_pdu),&layout[d],&extent);
+            pdu,&layout[d],&extent);
         if(r!=AUDIO_OK)return r;
+        /* Reuse the checked layout. The live clamp only removes DATA
+         * capacity, never outer or adaptation fields. MIC is outside PDU. */
+        uint32_t limit=pdu<in->limits.max_pdu?pdu:in->limits.max_pdu;
+        uint32_t overhead=pdu-extent.data.max_fragment_data_bytes;
+        data_limit[d]=limit>overhead?(uint16_t)(limit-overhead):0;
     }
     return AUDIO_OK;
 }
@@ -215,7 +228,8 @@ audio_result ws63_radio_planner_review(ws63_radio_planner *p,const ws63_radio_re
     uint8_t encoded[AUDIO_IOB_WIRE_MAX];size_t length=0;
     audio_result checked=audio_iob_wire_encode(AUDIO_IOB_ESTABLISH,&in->accepted,encoded,sizeof(encoded),&length);
     if(checked!=AUDIO_OK)return checked; /* validate before narrowing direction fields */
-    checked=frame_contract(in);if(checked!=AUDIO_OK)return checked;
+    uint16_t data_limit[2]={0};
+    checked=frame_contract(in,data_limit);if(checked!=AUDIO_OK)return checked;
     if((p->generation && p->generation!=in->snapshot.peer_epoch) || in->snapshot.configuration_epoch<=p->last_epoch)
         return AUDIO_E_STALE;
     size_t count=0;
@@ -254,11 +268,15 @@ audio_result ws63_radio_planner_review(ws63_radio_planner *p,const ws63_radio_re
             (uint8_t)(1u<<m->bandwidth),(uint8_t)evidence};
     }
     audio_radio_policy policy={.version=1,.allowed_bandwidths=7,.include_unverified=1};
-    record->count=(uint8_t)count;
+    record->count=(uint8_t)count;p->native_body_blocked=0;
+    memcpy(p->fragment_data_limit,data_limit,sizeof(data_limit));
     record->result=audio_radio_review(business,candidates,count,&policy,&in->snapshot,in->snapshot.captured_us,
         ws63_radio_candidate_query,p,&p->selection);
     if(record->result==AUDIO_OK) {
-        for(unsigned i=0;i<count;i++)record->decisions[i]=p->selection.candidate[i];
+        for(unsigned i=0;i<count;i++) {
+            if(p->native_body_blocked)p->selection.candidate[i].reasons|=1u<<AUDIO_ADMIT_NATIVE;
+            record->decisions[i]=p->selection.candidate[i];
+        }
         record->selected=p->selection.selected;record->execution_authorized=p->selection.execution_authorized;
     }
     /* No pointer to caller-owned input/business survives this call. */

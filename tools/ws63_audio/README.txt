@@ -4894,6 +4894,11 @@ Strict periodic BODY business review v5 (2026-12-17)
   now separates model feasibility from the local RX deadline. A poll_result
   of -3 means unevaluated and -4 means the declared callback bound is
   insufficient. Zero is conditional on the model. None authorizes AUTO.
+  For BODY, check each direction at the group period against the smaller
+  of its negotiated PDU and live limit. A fragmented demand at the only
+  matching period retains the native rejection even on early budget failure.
+  This is a necessary condition. UART replay still expects one actual
+  period per direction and does not validate a switch to an alternative.
   Preserve the original v1 to v4 dispatch and archived quality verdicts.
 
 Completion-origin business review v4 (2026-11-05)

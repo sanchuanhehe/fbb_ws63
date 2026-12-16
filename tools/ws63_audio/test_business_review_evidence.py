@@ -1,7 +1,8 @@
 """Synthetic counterexamples; these fixtures are not hardware evidence."""
 import unittest
 from wake_budget_evidence import logical_tail_sites
-from business_review_evidence import business_review_observation, calculate, decode_wire, frame_us, linked_business_review, map_review, periodic_extent
+from business_review_evidence import (business_review_observation, calculate, decode_wire, frame_us,
+                                      linked_business_review, map_review, periodic_extent, single_body_possible)
 from pcm_profile import expected_wire, campaign_profile
 from test_service_timing_evidence import selected_build
 
@@ -56,6 +57,20 @@ def lease_fixture(role,version):
 
 
 class BusinessReview(unittest.TestCase):
+    def test_group_period_alone_does_not_establish_one_pdu(self):
+        layouts=[dict(version=1,linked=1,type_index=1,mic=4)]*2
+        for role in (0,1):
+            _,wire,res,b,_=fixture(role)
+            w=dict(decode_wire(wire.hex()),first_pdu=327,second_pdu=167)
+            for i,v in enumerate(b):
+                v.update(periods=2,p0=5000,p1=10000,rate=16000 if i==role else 8000,bits=16)
+            self.assertTrue(single_body_possible(w,res,b,layouts))
+            self.assertFalse(single_body_possible(w,dict(res,max_pdu=326),b,layouts))
+            self.assertFalse(single_body_possible(dict(w,second_pdu=166),res,b,layouts))
+            self.assertFalse(single_body_possible(dict(w,first_flush=2),res,b,layouts))
+            b[1-role].update(rate=48000,bits=24,channels=2)
+            self.assertFalse(single_body_possible(dict(w,second_pdu=727),res,b,layouts))
+
     def test_strict_body_review_preserves_dispatch_unknown(self):
         from test_periodic_body_psk4m import build,trace
         for role in (0,1):

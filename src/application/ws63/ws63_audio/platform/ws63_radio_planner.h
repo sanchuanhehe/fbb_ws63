@@ -85,6 +85,9 @@ typedef struct {
     uint32_t generation,reviews,omitted,last_epoch,unavailable;
     audio_result input_error;
     uint8_t used,busy;
+    /* Review-only evidence from normalized periods, shared across PHY rows. */
+    uint8_t native_body_blocked;
+    uint16_t fragment_data_limit[2]; /* RADIO order, after the live PDU clamp */
 } ws63_radio_planner;
 /* Explicit shadow review with unchanged ALL-proof/evidence admission gates.
  * Caller holds the channel's owning-Host/busy guard, immutable input and

@@ -554,3 +554,50 @@ bash "$r/quick.sh" "$s" "$s" "$d/open"
 cp -a "$r/lease" "$d/"
 for m in model rx; do sh "$d/lease/run_$m.sh" | cmp - "$r/lease/$m.log" || exit 1; done
 ```
+
+### 2026-12-17　周期候选与单片能力
+
+**复现。** 基于 `334980310`。双向 48 kHz、24 bit 双声道的 5/10 ms 备选分别
+需要 1440/2880 B。旧初筛只看到了匹配组周期的 10 ms。若存储或资源预算先
+失败，后续服务检查没有机会补报需要分片的原生限制。保留 `old-test.log`
+和仓内回归 `regression.log`。两种构建原本均拒绝执行。
+
+**修订。** ws63_radio_planner.c 从已验证的周期布局取得每方向可用数据宽度，
+按实际 PDU 上限收紧。MIC 在 PDU 之外，不能再扣一次。用每方向唯一匹配
+组周期的归一化业务量判断是否必须分片。若必须分片，单事件、单片 BODY
+适配器保留 NATIVE 位。其它周期的失败不否定可用组合。v5 离线入口独立重算。
+不改变调度、额度和执行权限。320 B 在本例 PDU 327 B 时可单片，临时压至
+326 B 后需要分片，恢复后旧拒因清除。16 行和含对照的 32 行复算中各只有
+6 行变化，均只补 0x4。小池 0x50→0x54、大池 0x150→0x154。其余原因、
+调用次数和 execute=0 保留。
+
+**4 MHz 条件模型。** 对应 PSK MCS10、链接态、带类型索引的周期布局，
+1440 B 单片需 BODY 1443 B、PDU 1447 B、含 MIC 的 PHY 数据 1451 B。
+5 ms 组不满足 80 tick 父周期约束。即使假设父周期 40 tick、占用仅 1 tick，
+T 单片和分片分别至少需 5375 和 5625 µs。10 ms 组下沿用 80/8 tick 父周期和
+占用、相位 20、T 提前 4 tick 及原保护。枚举两向 PDU 额度各 103..1440 B
+共 1,790,244 对。282,260 对新包数超界，1,500,177 对总占用超界，7,078 对
+不满足 T 相位，729 对仅几何可行。两向额度均需 727..753 B，每 SDU 两片，
+每组每向至少 4 个新包，T 相位余量为零。增加 1 tick 时即使合计正好 10 ms
+也越过 T 端边界。额度 727 B、30 ms 期限、10 ms 缓存、A=5625、R=6500 µs
+的条件模型给出 G/T 分别 26974/27849 µs。即使退休、取回和回调耗时均假设
+为零，现有保留策略的原生峰值为 8/2，公开槽 4/8，提交额度 4/2。没有
+可执行的高格式，也没有实测延迟保证。
+
+**验证。** 两种池各 5 项定向测试，Clang ASan/UBSan/LSan 全量 1842/1842
+与 1844/1844，Python 401 项通过。旧重放和 v5 合成对照逐字节不变。
+本次没有 SDK 构建、刷写、实板或 RF。证据目录清单 176 项，摘要
+`c788b096444efd23851a93ada4245cc6e776628b18848d3c15011486c67c4843`。
+在仓库根目录执行，原材料中的临时目录名以本次封存位置为准。
+
+```sh
+set -eu
+r=artifacts/ws63-audio/native-period-demand-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS && sha256sum --quiet -c results.sha256)
+python3 -B "$r/compare.py" | cmp - "$r/compare.log"
+d=$(mktemp -d)
+cp -a "$r"/. "$d/"
+bash "$d/run.sh" | cmp - "$r/out2.txt"
+bash "$d/new/review.sh" -DEXPECT_PRESERVED_NATIVE=1 | cmp - "$r/new/review.log"
+CONTROL=1 bash "$d/new/review.sh" -DEXPECT_PRESERVED_NATIVE=1 | cmp - "$r/new/control.log"
+```

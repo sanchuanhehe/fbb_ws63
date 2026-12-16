@@ -195,6 +195,51 @@ static void strict_receiver(unsigned role)
         }
     }
 }
+/* A second period matching the group is useful only if both normalized
+ * SDUs fit the actual directional ceilings as single BODY packets. */
+static void native_body_alternatives(unsigned role)
+{
+    const unsigned flag=1u<<AUDIO_ADMIT_NATIVE;
+    for(unsigned wide=0;wide<2;wide++) {
+        stereo_request(role);
+        input.accepted.first_sdu=input.accepted.second_sdu=320;
+        input.accepted.first_pdu=input.accepted.second_pdu=327;
+        input.accepted.first_max_time=input.accepted.second_max_time=4;
+        input.accepted.event_interval=8;input.accepted.anchor_delay_us=3125;input.accepted.reference_delay_us=6500;
+        input.tx_body_input=1;input.tx_maximum_sdu=323;
+        input.limits.max_sdu=AUDIO_MAX_SDU;input.limits.max_pdu=AUDIO_MAX_SDU+7;
+        input.limits.buffer_bytes=1528;input.limits.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;
+        business.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+        for(unsigned d=0;d<2;d++) {
+            audio_business_direction *b=&business.direction[d];
+            b->period_us[1]=10000;b->period_count=2;b->playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+            input.frame_layout[d]=(audio_iob_periodic_layout){1,1,1,4};
+        }
+        uint8_t buf[AUDIO_BUSINESS_RECEIVE_CANONICAL_BYTES];size_t n=0;
+        assert(audio_business_encode(&business,buf,sizeof(buf),&n)==AUDIO_OK && n==sizeof(buf));
+        run();
+        const ws63_radio_review_record *r=&state.records[0];
+        assert(r->rows[1].calls==4 && !r->rows[1].feasible && !r->selected && !r->execution_authorized);
+        assert((r->decisions[1].reasons&flag) && (r->decisions[1].reasons&(1u<<r->rows[1].decision)));
+        /* Missing response bounds stop the model before native evaluation.
+         * 320 and 160 bytes need 327 and 167 in the corresponding radio order. */
+        for(unsigned d=0;d<2;d++) {
+            audio_business_direction *b=&business.direction[d];
+            b->channels=1;b->valid_bits=16;b->sample_rate_hz=d==wide?16000:8000;
+        }
+        unsigned first=wide==role;
+        input.accepted.first_sdu=first?320:160;input.accepted.second_sdu=first?160:320;
+        input.accepted.first_pdu=first?327:167;input.accepted.second_pdu=first?167:327;
+        ++input.snapshot.configuration_epoch;run();
+        r=&state.records[1];
+        assert(r->rows[1].calls==4 && !r->rows[1].feasible && !(r->decisions[1].reasons&flag));
+        ++input.snapshot.configuration_epoch;input.limits.max_pdu=326;run();
+        r=&state.records[2];
+        assert((r->decisions[1].reasons&flag) && !r->execution_authorized);
+        ++input.snapshot.configuration_epoch;input.limits.max_pdu=327;run();
+        assert(!(state.records[3].decisions[1].reasons&flag));
+    }
+}
 static void stereo_receive_budget(unsigned role)
 {
     /* Use only the geometry, declared source/Host times and pool ceilings of
@@ -601,7 +646,7 @@ int main(int argc,char **argv)
         r->lease.submit_result==AUDIO_E_RESOURCE &&
         r->decision==AUDIO_ADMIT_NATIVE && !state.records[1].selected && !state.records[1].execution_authorized);
     for(unsigned role=0;role<2;role++) {
-        strict_receiver(role);stereo_receive_budget(role);native_batch_scope(role);
+        strict_receiver(role);stereo_receive_budget(role);native_batch_scope(role);native_body_alternatives(role);
         native_ceiling(role);native_input_limit(role);
     }
     setup(1);business.required_bandwidth_mhz=4;

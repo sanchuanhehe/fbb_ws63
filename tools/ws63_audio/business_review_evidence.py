@@ -153,6 +153,30 @@ def periodic_extent(sdu,pdu,layout):
         body_mic=body+layout['mic'],phy=body+outer+layout['mic'],outer=outer,fragments=fragments)
 
 
+def single_body_possible(wire, resource, business, layouts):
+    """Necessary single-event geometry only, independent of capacity and leases."""
+    group=wire['group_interval']*125
+    if wire['events']!=1 or wire['first_flush']!=1 or wire['second_flush']!=1:
+        return False
+    for d,prefix in enumerate(('first_','second_')):
+        b=business[d ^ resource['first_direction']]
+        if not b['enabled'] or not 1<=b['periods']<=4 or group not in [b[f'p{i}'] for i in range(b['periods'])]:
+            return False
+        samples,part=divmod(b['rate']*group,1000000)
+        if not samples or part or b['bits'] not in (16,24) or b['channels']<=0:
+            raise ValueError('invalid normalized PCM alternative')
+        size=samples*(b['bits']//8)*b['channels']
+        limit=min(wire[prefix+'pdu'],resource['max_pdu'])
+        try:
+            extent=periodic_extent(size,limit,layouts[d])
+        except ValueError:
+            # The accepted layout was already checked. The new demand or
+            # clamped limit cannot fit even the bounded periodic geometry.
+            return False
+        if extent['fragments']!=1:return False
+    return True
+
+
 def calculate(wire, resource, business, candidate,buffer_layout=0,frame_layouts=None,*,rejection=None,strict=False):
     """Conditional arithmetic only; cannot attest bounds, leases or peer support.
 
@@ -443,6 +467,8 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
             review_wire=wire if native_version else dict(wire,events=1)
             native_missing=native_version and (wire['events']!=1 or wire['first_flush']!=1 or wire['second_flush']!=1 or
                 any(v['periods']==1 and v['p0']!=wire['group_interval']*125 for v in b))
+            if strict:
+                native_missing=not single_body_possible(wire,resource,b,frame_layouts)
             # ws63_service_channel supplies the build's fixed AUDIO_MAX_SDU
             # as max_sdu. The live EM block and tx_max are different limits.
             ceiling_missing=native_version and frame_layouts and any(
