@@ -132,6 +132,16 @@ class BusinessReview(unittest.TestCase):
             now=business_review_observation(limited,7,role,wire,frame_version=1,native_version=1)
             self.assertTrue(now['observation_pass'],now)
             self.assertTrue(now['checks']['native_batch_and_complete_pdu_accounted'])
+            # Same contents, two review versions. v2 compares local native
+            # input with BODY (1443), neither PCM (1440) nor PHY (1451).
+            def body(record):
+                return business_review_observation(record,7,role,wire,frame_version=1,native_version=2)['observation_pass']
+            self.assertFalse(body(limited))
+            short=limited.replace(b'reasons=1044 ',b'reasons=276 ').replace(b'decision=10 ',b'decision=8 ')
+            self.assertTrue(body(short.replace(b'tx_max=1440 ',b'tx_max=1442 ')))
+            self.assertFalse(body(short.replace(b'tx_max=1440 ',b'tx_max=1443 ')))
+            self.assertTrue(body(limited.replace(b'tx_max=1440 ',b'tx_max=1443 ')))
+            self.assertFalse(business_review_observation(short,7,role,wire,frame_version=1,native_version=1)['observation_pass'])
             self.assertFalse(now['execution_authorized'])
             self.assertFalse(business_review_observation(limited.replace(b'reasons=2076 ',b'reasons=2072 '),
                 7,role,wire,frame_version=1,native_version=1)['observation_pass'])
@@ -151,6 +161,7 @@ class BusinessReview(unittest.TestCase):
             linked=0,type_index=0,mic=0,owner_verified=0,execute=0,irq=0) for d in (0,1)).encode()
         self.assertTrue(business_review_observation(raw,7,0,wire)['observation_pass'])
         self.assertTrue(business_review_observation(raw+declarations,7,0,wire,frame_version=1)['observation_pass'])
+        self.assertFalse(business_review_observation(raw+declarations,7,0,wire,frame_version=1,native_version=2)['observation_pass'])
         self.assertFalse(business_review_observation(raw,7,0,wire,frame_version=1)['observation_pass'])
         self.assertFalse(business_review_observation(raw+declarations.replace(b'mic=0',b'mic=4'),7,0,wire,frame_version=1)['observation_pass'])
         base=dict(selected_build(),service_channel_audit=True,radio_frame_contract_version=1)
@@ -262,6 +273,8 @@ class BusinessReview(unittest.TestCase):
         self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
         native=dict(b,radio_frame_contract_version=1,radio_native_review_version=1)
         self.assertEqual(campaign_profile({'a':native,'b':native}),(10000,1440,False))
+        body_review=dict(native,radio_native_review_version=2)
+        with self.assertRaises(ValueError):campaign_profile({'a':body_review,'b':body_review})
         for field,value in [('radio_native_review_version',True),('radio_native_review_version',0),
                             ('radio_frame_contract_version',0)]:
             with self.assertRaises(ValueError):

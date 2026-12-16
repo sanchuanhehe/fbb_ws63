@@ -139,7 +139,11 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
             if(s->sdus!=1 || s->fragments!=1 || b->wire.events!=1 ||
                (d?b->wire.second_flush:b->wire.first_flush)!=1)decision=AUDIO_ADMIT_NATIVE;
         }
-        if(decision==AUDIO_ADMIT_UNKNOWN && quote->sdu_bytes[0]>in->tx_maximum_sdu)decision=AUDIO_ADMIT_RESOURCE;
+        /* Match ws63_service_sdu prepare_part: native input holds DATA and
+         * the software BODY head, excluding outer fields and MIC. Direction 0
+         * in the quote is local TX; extents follow G/T radio order. */
+        uint32_t input_bytes=in->tx_body_input?p->frame_extent[in->first_direction].body_bytes:quote->sdu_bytes[0];
+        if(decision==AUDIO_ADMIT_UNKNOWN && input_bytes>in->tx_maximum_sdu)decision=AUDIO_ADMIT_RESOURCE;
         /* A capacity shortage must not disguise an already-known unsupported
          * native execution mode as a temporary resource problem. Keep both
          * findings in their separate records, with native rejection primary. */
@@ -180,6 +184,7 @@ static audio_result frame_contract(const ws63_radio_review_input *in)
 {
     const audio_iob_periodic_layout *layout=in->frame_layout;
     const audio_iob_periodic_layout opaque={0};
+    if(in->tx_body_input>1 || (in->tx_body_input && !layout[0].version))return AUDIO_E_ARGUMENT;
     if(memcmp(&layout[0],&layout[1],sizeof(*layout)))return AUDIO_E_UNSUPPORTED;
     if(!layout[0].version)return memcmp(layout,&opaque,sizeof(opaque))?AUDIO_E_ARGUMENT:AUDIO_OK;
     if(layout[0].version!=1 || in->accepted.first_adaptation || in->accepted.second_adaptation ||

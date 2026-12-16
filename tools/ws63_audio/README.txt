@@ -10564,7 +10564,10 @@ CDC1 允许丢样的时隙复核。在仓库根目录使用上述依赖、固定
 
 2026-12-16  原生业务上限复算
   build_audio.py 和 control_campaign.py 在服务通道构建和两侧清单中保留
-  radio_native_review_version=1。business_review_evidence.py 对实测 wire
+  radio_native_review_version。v1 用于不带周期 BODY 所有者的评审，v2 用于
+  新周期 BODY 构建。v2 只对本地 TX 比较软件封装后、MIC 前的实际输入长度。
+  两端版本必须一致。旧 v1 记录按当时仅比较业务长度的判据回放。
+  business_review_evidence.py 对实测 wire
   复核事件数下界、FT、业务周期及完整 PDU 预算。无此字段的旧记录沿用旧模型。
   评审在安装之后，不能据此判定已执行切换。离线测试不接触设备。
     PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_business_review_evidence test_pcm_profile

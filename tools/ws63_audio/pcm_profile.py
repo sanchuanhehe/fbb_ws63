@@ -780,6 +780,10 @@ def discovery_query_capture_profile(expected):
     handoffs=[b.get('native_ssap_handoff_version',0) for b in boards.values()]
     if any(type(v) is not int or v not in (0,1,2) for v in handoffs) or len(set(handoffs))!=1:
         raise ValueError('matching typed native SSAP handoff versions required')
+    # A discovery-only build can link the review code, never a live BODY owner.
+    review=[b.get('radio_native_review_version',0) for b in boards.values()]
+    if any(type(v) is not int or v not in (0,1) for v in review) or len(set(review))!=1:
+        raise ValueError('query requires paired non-media native review versions')
     for node,b in boards.items():
         declarations={'device_discovery_radio_version':2 if node==1 else 3,
             'device_connect_version':2 if node==1 else 0}
@@ -926,8 +930,8 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         framing[0] and not all(b.get('service_channel_audit') is True for b in expected.values())):
         raise ValueError('matching explicit frame contract records required')
     native_review=[b.get('radio_native_review_version',0) for b in expected.values()]
-    if (any(type(v) is not int or v not in (0,1) for v in native_review) or len(set(native_review))!=1 or
-        native_review[0] and not framing[0]):
+    if (any(type(v) is not int or v not in (0,1,2) for v in native_review) or len(set(native_review))!=1 or
+        native_review[0] and not framing[0] or native_review[0]==2 and not periodic_body):
         raise ValueError('matching native review policy and explicit frame contract required')
     buffers=[b.get('radio_buffer_contract_version',0) for b in expected.values()]
     if (len(buffers)!=2 or any(type(v) is not int or v not in (0,1) for v in buffers) or len(set(buffers))!=1 or

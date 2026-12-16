@@ -250,12 +250,58 @@ static void body_second_copy_failure(void)
     for(unsigned i=0;i<2;i++)assert(u16(buffers[i]+4)==allocated_original[i]);
 }
 #endif
+#if defined(WS63_AUDIO_PCM_1440_POOL) && defined(WS63_AUDIO_PCM_SECURE)
+/* One isolated SDU. No claim about acceptance of a stereo service, event
+ * geometry, or Controller framing. Real native owner, fixture allocator. */
+static void body_capacity(void)
+{
+    uint8_t pcm[1440];
+    const audio_pcm_format f={48000,5000,1440,24,2,1,1};
+    assert(audio_pcm_validate(&f)==AUDIO_E_UNSUPPORTED);
+    assert(audio_pcm_generate_frame(&f,AUDIO_PCM_RAMP,0,240,pcm,sizeof(pcm))==AUDIO_OK);
+    const audio_iob_periodic_layout layout={1,1,1,4};
+    audio_iob_periodic_extent extent;
+    assert(audio_iob_periodic_extent_get(1440,1447,&layout,&extent)==AUDIO_OK &&
+        extent.body_bytes==1443 && extent.body_with_mic_bytes==1447 && extent.phy_data_bytes==1451);
+    single_start();retired_close();
+    g_em_gle_tx_buff_data_size=1532;
+    request.geometry=extent.data;request.data=pcm;request.length=sizeof(pcm);
+    for(uint16_t limit=1442;limit<=1443;limit++) {
+        live=present=1;
+        assert(ws63_native_tx_open(1,11,limit)==AUDIO_OK);
+        ws63_native_tx_capacity cap;
+        assert(ws63_native_tx_capacity_get(1,11,&cap)==AUDIO_OK && cap.free==2 &&
+            cap.maximum_sdu==limit && cap.buffer_bytes==1528 && cap.buffer_bytes>=extent.phy_data_bytes);
+        memcpy(em_before,ws63_test_em,sizeof(em_before));
+        if(limit<extent.body_bytes) {
+            assert(submit_sdu()==AUDIO_E_UNSUPPORTED && !memcmp(em_before,ws63_test_em,sizeof(em_before)));
+            no_accept();
+        } else {
+            assert(submit_sdu()==AUDIO_OK);
+            const unsigned at=u16(buffers[0]+4);
+            audio_iob_periodic_frame decoded;
+            assert(at==516 && audio_iob_periodic_frame_decode(ws63_test_em+at,extent.body_bytes,&decoded)==AUDIO_OK &&
+                decoded.segment==AUDIO_IOB_SEG_COMPLETE && !decoded.sdu_in_group && decoded.length==sizeof(pcm) &&
+                !memcmp(decoded.data,pcm,sizeof(pcm)));
+            assert(!memcmp(em_before,ws63_test_em,at) && !memcmp(em_before+at+extent.body_bytes,
+                ws63_test_em+at+extent.body_bytes,sizeof(em_before)-at-extent.body_bytes));
+            single_programmed();assert(programmed_length==extent.body_bytes);
+        }
+        retired_close();
+        for(unsigned i=0;i<2;i++)assert(u16(buffers[i]+4)==allocated_original[i]);
+    }
+}
+#endif
 #ifndef WS63_SDU_TEST_MAIN
 #define WS63_SDU_TEST_MAIN main
 #endif
 int WS63_SDU_TEST_MAIN(int argc,char **argv)
 {
-    assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);assert(mode<29);
+    assert(argc==2);unsigned mode=(unsigned)strtoul(argv[1],NULL,10);
+#if defined(WS63_AUDIO_PCM_1440_POOL) && defined(WS63_AUDIO_PCM_SECURE)
+    if(mode==29){body_capacity();assert(!irq && !depth);return 0;}
+#endif
+    assert(mode<29);
 #ifdef WS63_AUDIO_PCM_TX_CHECKED_COPY
     if(mode==28){body_second_copy_failure();assert(!irq && !depth);return 0;}
 #endif

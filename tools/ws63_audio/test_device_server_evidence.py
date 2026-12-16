@@ -266,11 +266,18 @@ class DeviceServerEvidence(unittest.TestCase):
         pair={1:dict(base,node=1,device_discovery_radio_version=2,device_connect_version=2,device_server_version=0),
               2:dict(base,node=2,device_discovery_radio_version=3,device_connect_version=0,device_server_version=1)}
         self.assertEqual(discovery_query_capture_profile(pair),(10000,320,False))
+        for v in (1,2,True):
+            changed={k:dict(b,radio_native_review_version=v) for k,b in pair.items()}
+            if type(v) is int and v==1:
+                self.assertEqual(discovery_query_capture_profile(changed),(10000,320,False))
+            else:
+                with self.assertRaises(ValueError):discovery_query_capture_profile(changed)
         with self.assertRaises(ValueError):campaign_profile(pair) # ordinary gate stays strict
         for key,value in [('pcm_session_audit',True),('service_channel_audit',True),('pcm_secure_experiment',True),
             ('device_discovery_only',True),('peer_session_version',1),('pcm_body_periodic_version',1),
             ('pcm_restart_experiment',True),('iob_parameter_exchange_version',1),('security_hci_owner_version',1),
-            ('device_server_version',True),('radio_frame_contract_version',False)]:
+            ('device_server_version',True),('radio_frame_contract_version',False),
+            ('radio_native_review_version',1)]:
             changed={1:dict(pair[1]),2:{**pair[2],key:value}}
             with self.assertRaises(ValueError):discovery_query_capture_profile(changed)
 

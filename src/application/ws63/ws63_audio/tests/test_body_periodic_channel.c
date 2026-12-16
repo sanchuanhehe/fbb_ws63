@@ -170,6 +170,8 @@ static audio_iob_service_timing open_model_channel(unsigned role,unsigned *initi
     assert(audio_ws63_pcm_peer_supported(owner.ap,(uint8_t)role_now,&channel.native.wire));
     const ws63_radio_review_record *review=&channel.radio_planner.records[0];
     const ws63_radio_review_row *selected_phy=&review->rows[AUDIO_WS63_FRAME];
+    assert(review->input.tx_body_input && review->input.tx_maximum_sdu==323 &&
+        selected_phy->frame_extent[role_now].body_bytes==323);
     assert(selected_phy->feasible && !review->selected && !review->execution_authorized && !selected_phy->quote.proofs &&
         review->input.frame_layout[0].version==1 && review->input.source[0].ready_phase_us==2625 && review->input.source[0].jitter_us==2375 &&
         review->input.source[0].clock_error_us==250 && review->input.accepted.anchor_delay_us==t.anchor_us);

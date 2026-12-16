@@ -20,9 +20,10 @@ typedef struct {
     audio_radio_snapshot snapshot;
     audio_iob_business_source source[2]; /* local TX, local RX */
     uint32_t reference_sequence;
-    uint16_t tx_maximum_sdu;
+    uint16_t tx_maximum_sdu; /* reserved native INPUT limit, before any MIC */
     uint8_t available_pdus[2],available_sdus[2]; /* radio order */
-    uint8_t first_direction,security_ready;
+    /* A frame layout alone describes geometry, not software ownership. */
+    uint8_t first_direction,security_ready,tx_body_input;
     audio_iob_tx_lease_policy tx_lease; /* local TX only; unknown bounds explicit */
     audio_iob_rx_lease_policy rx_lease; /* local RX; all three pools stay distinct */
     /* RADIO order, owned values only. All-zero selects unchanged opaque quota

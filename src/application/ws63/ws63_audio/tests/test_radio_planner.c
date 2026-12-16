@@ -205,6 +205,38 @@ static void accepted_slots(void)
     input.accepted.event_interval=input.accepted.first_max_time+input.accepted.second_max_time;
 }
 #ifdef WS63_AUDIO_PCM_PSK4M
+static void native_input_limit(unsigned role)
+{
+    for(unsigned small=0;small<2;small++)for(unsigned mic=0;mic<=4;mic+=4) {
+        setup(role);business.required_bandwidth_mhz=4;
+        input.limits.mic_bytes=(uint8_t)mic;business.security_required=(uint8_t)(mic!=0);
+        input.limits.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;
+        input.frame_layout[0]=input.frame_layout[1]=(audio_iob_periodic_layout){1,1,1,(uint8_t)mic};
+        /* Keep opposite demand different. Local TX is second on T. */
+        unsigned short_direction=small?0u:1u;
+        business.direction[short_direction].sample_rate_hz=16000;business.direction[short_direction].valid_bits=16;
+        unsigned tx=small?320u:1440u;
+        if(role==short_direction)input.accepted.first_sdu=320;else input.accepted.second_sdu=320;
+        /* Explicit geometry alone cannot infer the native owner. */
+        input.tx_maximum_sdu=(uint16_t)tx;run();
+        assert(state.records[0].rows[1].decision==AUDIO_ADMIT_UNKNOWN);
+        input.tx_body_input=1;
+        for(unsigned n=1;n<=3;n++) {
+            ++input.snapshot.configuration_epoch;input.tx_maximum_sdu=(uint16_t)(tx+n);run();
+            const ws63_radio_review_record *record=&state.records[n];
+            const ws63_radio_review_row *row=&record->rows[1];
+            assert(row->feasible && row->frame_extent[role].body_bytes==tx+3 &&
+                row->quote.sdu_bytes[0]==tx && row->quote.sdu_bytes[1]!=tx);
+            assert(row->decision==(n==3?AUDIO_ADMIT_UNKNOWN:AUDIO_ADMIT_RESOURCE) &&
+                !!(record->decisions[1].reasons&(1u<<AUDIO_ADMIT_RESOURCE))==(n!=3));
+            assert(!record->selected && !record->execution_authorized);
+        }
+    }
+    setup(role);input.tx_body_input=1;
+    assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_E_ARGUMENT && !state.used);
+    input.tx_body_input=2;
+    assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_E_ARGUMENT && !state.used);
+}
 static void native_ceiling(unsigned role)
 {
     const audio_radio_reference reference={.generation=7,.sequence=22,.role=(uint8_t)role,
@@ -528,7 +560,7 @@ int main(int argc,char **argv)
         !r->lease.native.fits && r->lease.public_tx.peak_units==4 && r->lease.public_tx.fits &&
         r->lease.submit_result==AUDIO_E_RESOURCE &&
         r->decision==AUDIO_ADMIT_NATIVE && !state.records[1].selected && !state.records[1].execution_authorized);
-    for(unsigned role=0;role<2;role++){stereo_receive_budget(role);native_batch_scope(role);native_ceiling(role);}
+    for(unsigned role=0;role<2;role++){stereo_receive_budget(role);native_batch_scope(role);native_ceiling(role);native_input_limit(role);}
     setup(1);business.required_bandwidth_mhz=4;
     business.direction[0].sample_rate_hz=16000;business.direction[0].valid_bits=16;
     run();r=&state.records[0].rows[1];

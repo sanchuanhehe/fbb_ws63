@@ -312,7 +312,7 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
         scope=scope_rows[0]
         if type(catalog_version) is not int or catalog_version not in (1,2):
             raise ValueError('typed radio catalog version')
-        if type(native_version) is not int or native_version not in (0,1):
+        if type(native_version) is not int or native_version not in (0,1,2):
             raise ValueError('typed native review version')
         if type(frame_version) is not int or frame_version not in (0,1):raise ValueError('typed frame contract version')
         layouts=ctrl_rows(data,'RADIO_FRAME_LAYOUT','version slot direction layout_version linked type_index mic owner_verified execute irq')
@@ -383,6 +383,8 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                     for d,prefix in enumerate(('first_','second_')):
                         periodic_extent(wire[prefix+'sdu'],wire[prefix+'pdu'],frame_layouts[d])
                     if frame_layouts[0]['mic']!=resource['mic']:raise ValueError('frame MIC differs from same resource snapshot')
+            if native_version==2 and not frame_layouts:
+                raise ValueError('native BODY input requires explicit periodic geometry')
             if buffer_version:
                 q=buffers[slot]
                 expected_buffer=dict(version=1,slot=slot,layout=0 if frame_layouts else 1,result=0,mic=resource['mic'],
@@ -473,9 +475,12 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                     if 'completion_phases' in expected and (not timing or timing['reason'] or
                         any(timing[k]!=v for k,v in expected['completion_phases'].items())):
                         raise ValueError('independent absolute completion-axis envelope mismatch')
+                    # v2 reserves software BODY bytes before MIC on the local TX
+                    # direction. Historic v0/v1 decisions compared PCM alone.
+                    tx_input=expected['frame_extents'][role]['body'] if native_version==2 else expected['bytes0']
                     decision=10
                     if native_missing or expected['nse']!=1 or expected['bn0']!=1 or expected['bn1']!=1:decision=2
-                    elif expected['bytes0']>resource['tx_max']:decision=8
+                    elif tx_input>resource['tx_max']:decision=8
                     else:
                         if peers!=[c['candidate']]*2 or any(expected['bytes'+str(d)]!=wire[('first_' if d^role==0 else 'second_')+'sdu'] or
                             expected['period'+str(d)]!=wire[('first_' if d^role==0 else 'second_')+'period_us'] for d in range(2)):

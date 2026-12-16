@@ -1729,6 +1729,7 @@ static __attribute__((noinline)) void review_business(ws63_service_channel *s,co
         .guard_us=AUDIO_WS63_GUARD_BEFORE_US+AUDIO_WS63_GUARD_AFTER_US};
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
     in->limits.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;
+    in->tx_body_input=1; /* same BODY input passed to ws63_native_tx_open */
     in->frame_layout[0]=in->frame_layout[1]=(audio_iob_periodic_layout){1,1,1,AUDIO_WS63_MIC_BYTES};
 #endif
     /* Reuse the actual accepted preflight phase, not unsigned modulo of an

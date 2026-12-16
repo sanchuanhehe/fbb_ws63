@@ -34,6 +34,14 @@ def trace(role):
 
 
 class PeriodicBodyPsk4m(unittest.TestCase):
+    def test_native_body_review_pair(self):
+        a,b=[dict(build(node),node=node,radio_frame_contract_version=1,
+            radio_native_review_version=2) for node in (1,2)]
+        periodic_body_capture_profile({'23121301':a,'23121305':b})
+        for v in (True,1,3):
+            with self.assertRaises(ValueError):
+                periodic_body_capture_profile({'23121301':a,'23121305':dict(b,radio_native_review_version=v)})
+
     def test_mcs_execution_policy_is_typed_paired_and_explicit(self):
         from pcm_profile import tx_mcs_policy
         self.assertEqual(tx_mcs_policy(build(1)),0)

@@ -484,3 +484,39 @@ python3 -B "$k/ceiling/check_uart.py" "$PWD" | cmp - "$k/uart-replay.json"
 PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_body_transport_profile \
   test_control_campaign test_gfsk2m_build test_host_wall test_pcm_profile test_business_review_evidence
 ```
+
+### 2026-12-16　周期输入限额与完整 PDU 容量分开检查
+
+**源码复核。** 服务的 `work_open` 用 `extent.body_bytes` 打开原生 TX。
+`ws63_service_sdu.c` 准备发送时核对同一上限。此前业务评审拿裸 PCM 比较，
+差了实际软件生成的分段／长度和组内编号。只在已明确采用周期 BODY 的构建把
+所有者传入评审。选择本机发射的无线方向（G 第一、T 第二）并复用该方向
+的 `frame_extent`。不能从几何布局推断软件所有者。原生执行能力的拒绝仍
+优先于临时额度不足。离线 v2 复核相同规则，保留旧 v0、v1 的原结论。
+
+| 单片 PCM | 原生输入要求 | 含 4 B MIC 的 BODY | 链接态且含类型索引的完整 PHY 数据预算 |
+|---:|---:|---:|---:|
+| 320 | 323 | 327 | 331 |
+| 1440 | 1443 | 1447 | 1451 |
+
+**主机验证。** 原决策在新增非对称用例失败，见 red-ON.ctest.log。两种角色、
+有无 MIC、长短两个本地方向及两侧清单版本均已覆盖。额外大池用例生成
+48 kHz、24 bit、双声道 5 ms 的单个 SDU，两个 1532 B 模拟块对齐后可用
+1528 B。1442 B 限额拒绝且 EM 不变，1443 B 提交、逐字节解码、原地址
+恢复与额度归还通过。运行真实 C 所有者，分配器、时钟、安全查询及硬件
+退休用夹具。没有模拟空口成功或提高服务能力，公开格式仍拒绝该高档。
+本项没有解决安装前的 1451 B 容量担保、每组两份 SDU、调度和 AUTO。
+与方格的 opaque 互通和 CDC1 单包 MIC 证据分开。
+
+基线 830435147，完整变更和身份见 applied.patch、source.sha256。
+目录 `artifacts/ws63-audio/native-input-20261216`，清单 20 项，SHA-256
+`ec8225934be12ce3cde3ea067754f3fc8badc96be4bc783990312aa115784a07`。
+Clang ASan／UBSan／LSan 的小池 1838/1838、大池 1840/1840，工具 139/139。
+此节点未单独构建 SDK 或操作设备。验证时从仓库根运行下列命令，
+两份主机 CMake 配置见 host/host.sh，重新构建使用新的输出目录。
+
+```sh
+b=artifacts/ws63-audio/native-input-20261216
+(cd "$b" && sha256sum --quiet -c SHA256SUMS)
+bash "$b/paired.sh"
+```
