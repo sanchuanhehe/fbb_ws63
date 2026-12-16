@@ -10,7 +10,7 @@ typedef struct {
     uint32_t ready_phase_us, jitter_us, submit_us, host_us, clock_error_us;
     int32_t producer_cutoff_us;
     uint32_t delivery_response_us,consume_response_us;
-    uint8_t timing_specified;
+    uint8_t timing_specified,complete_before_delivery;
 } audio_iob_business_source;
 typedef struct {
     const audio_radio_query *query;

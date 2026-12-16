@@ -36,6 +36,9 @@ typedef struct {
      * hardware/WCET/proof; unspecified inputs return BUSY, not a zero bound. */
     uint32_t receive_buffer_us,delivery_response_us,consume_response_us;
     uint8_t playout_origin,timing_specified;
+    /* A receiver which closes admission at delivery requires a strictly
+     * earlier completion. Zero preserves inclusive model-only budgets. */
+    uint8_t complete_before_delivery;
 } audio_iob_service_policy;
 typedef struct {
     const audio_iob_wire *wire; /* ESTABLISH fields; immutable for the call */

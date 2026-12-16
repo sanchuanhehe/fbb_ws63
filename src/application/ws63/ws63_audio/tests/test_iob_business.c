@@ -373,6 +373,18 @@ static void derived_timing(void)
     assert(out.wire.anchor_delay_us==4375 && out.wire.reference_delay_us==2125 &&
         w.service.wire==&w.wire && out.service.direction[0].delivery_offset_us==4375 &&
         out.frame_us[0]==1404 && out.geometry.occupied_us==6750 && !memcmp(&p,&before,sizeof(p)));
+    /* Local RX is logical direction 1. In radio order the second frame
+     * ends at 1750+1404. Host and clock add 1100 to the completion bound. */
+    r.timing_limits=NULL;p.anchor_delay_us=4254;r.source[1].complete_before_delivery=1;
+    rejected(&r,AUDIO_E_TIMEOUT,AUDIO_BUSINESS_BUDGET_SERVICE);
+    assert(audio_iob_business_measure(&r,&w,&out,&e)==AUDIO_E_TIMEOUT &&
+        e.service.reason==AUDIO_SERVICE_DELIVERY && e.service.direction==1 && e.service.sdu==0);
+    r.first_direction=1;
+    assert(audio_iob_business_measure(&r,&w,&out,&e)==AUDIO_OK &&
+        w.service.direction[0].complete_before_delivery && !w.service.direction[1].complete_before_delivery);
+    r.source[0].complete_before_delivery=1;
+    rejected(&r,AUDIO_E_TIMEOUT,AUDIO_BUSINESS_BUDGET_SERVICE);
+    p=before;r=request(&q,&p,&mode);r.timing_limits=&timing;
     /* Explicit standard layout must use the same SDU/complete-PDU geometry,
      * full PHY and derived timing. No magic head-length increment is added. */
     const audio_iob_periodic_layout layout={1,1,1,4};r.layout[0]=r.layout[1]=&layout;

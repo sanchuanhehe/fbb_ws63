@@ -95,7 +95,8 @@ static audio_result policy(const audio_iob_service_request *r,const audio_iob_wi
         if(p->new_event[k]>=w->events || (k && p->new_event[k]<=p->new_event[k-1u]))
             return reject(error,AUDIO_SERVICE_EVENT_MAP,d,k/b->pdus_per_sdu,AUDIO_E_DATA);
     }
-    if(p->playout_origin>AUDIO_PLAYOUT_FROM_COMPLETION || (p->timing_specified&~AUDIO_SERVICE_RX_ALL))
+    if(p->playout_origin>AUDIO_PLAYOUT_FROM_COMPLETION || (p->timing_specified&~AUDIO_SERVICE_RX_ALL) ||
+       p->complete_before_delivery>1)
         return reject(error,AUDIO_SERVICE_FIELDS,d,0,AUDIO_E_DATA);
     if(p->playout_origin==AUDIO_PLAYOUT_FROM_COMPLETION) {
         if(!p->receive_buffer_us || p->sink_delay_us)
@@ -105,6 +106,13 @@ static audio_result policy(const audio_iob_service_request *r,const audio_iob_wi
     } else if(p->receive_buffer_us || p->delivery_response_us || p->consume_response_us || p->timing_specified)
         return reject(error,AUDIO_SERVICE_FIELDS,d,0,AUDIO_E_DATA);
     return AUDIO_OK;
+}
+
+/* Integer microseconds: for the open interval, completion + 1 <= target.
+ * Keep completion, real airtime and the accepted target themselves intact. */
+static int64_t delivery_deficit(const audio_iob_service_policy *p,const audio_iob_sdu_service *f)
+{
+    return f->radio_end_us+p->host_bound_us+p->clock_error_us+p->complete_before_delivery-f->delivery_us;
 }
 
 static audio_result measure(const audio_iob_service_request *r,const audio_iob_wire *w,
@@ -130,7 +138,7 @@ static audio_result measure(const audio_iob_service_request *r,const audio_iob_w
             return reject(error,AUDIO_SERVICE_EVENT_MAP,d,0,AUDIO_E_DATA);
         for(unsigned s=0;s<b->sdus_per_group;s++) {
             audio_iob_sdu_service f;frame(r,w,b,d,s,latest,&f);
-            if(f.radio_end_us+p->host_bound_us+p->clock_error_us>f.delivery_us)
+            if(delivery_deficit(p,&f)>0)
                 return reject(error,AUDIO_SERVICE_DELIVERY,d,s,AUDIO_E_TIMEOUT);
             if(p->playout_origin==AUDIO_PLAYOUT_FROM_COMPLETION) {
                 /* Same strict response budget as the task-owned absolute
@@ -220,7 +228,7 @@ audio_result audio_iob_service_derive(const audio_iob_service_request *r,const a
         for(unsigned i=0;i<periodic[d].sdus_per_group;i++) {
             audio_iob_sdu_service f;frame(r,&candidate,&periodic[d],d,i,0,&f);
             int64_t source=f.ready_latest_us+p->submit_bound_us-p->producer_cutoff_us;
-            int64_t delivery=f.radio_end_us+p->host_bound_us+p->clock_error_us-f.delivery_us;
+            int64_t delivery=delivery_deficit(p,&f);
             if(source>reference){reference=source;reference_d=d;reference_s=i;}
             if(delivery>anchor){anchor=delivery;anchor_d=d;anchor_s=i;}
         }

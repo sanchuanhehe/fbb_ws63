@@ -344,12 +344,12 @@ static audio_result resolve_receive(void *user,const audio_iob_periodic_identity
     audio_result result=project_identity(s,r,q->host_us,identity,q->wire);
     if(result!=AUDIO_OK)return result;
     q->due=s->timing.projected.latest_us;q->projected_us=uapi_tcxo_get_us();
-    if(q->due>UINT64_MAX-2000u)return AUDIO_E_DATA;
+    if(q->due>UINT64_MAX-AUDIO_WS63_PERIODIC_DISPATCH_WINDOW_US)return AUDIO_E_DATA;
     *projection=(audio_delivery_projection){.earliest_us=s->timing.projected.earliest_us,.latest_us=q->due,
         .protocol_tick=identity->delivery.coarse,.protocol_fine_us=identity->delivery.fine_us,
         .mapping_sequence=s->timing.clock.reference.sequence,.schedule_epoch=s->native.epoch,
         .kind=AUDIO_DELIVERY_CONDITIONAL_PROJECTION};
-    *deadline=q->due+2000u;return AUDIO_OK;
+    *deadline=q->due+AUDIO_WS63_PERIODIC_DISPATCH_WINDOW_US;return AUDIO_OK;
 }
 #endif
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
@@ -398,7 +398,7 @@ static void rx(const ws63_native_rx *r,void *user)
 #elif defined(WS63_AUDIO_PCM_SERVICE_TIMING)
 #ifndef WS63_AUDIO_PCM_READY_PROJECT
     uint64_t due=s->timing.projected.latest_us;
-    if(due>UINT64_MAX-2000u){++s->invalid_media_rx;return;}
+    if(due>UINT64_MAX-AUDIO_WS63_PERIODIC_DISPATCH_WINDOW_US){++s->invalid_media_rx;return;}
     const audio_delivery_projection projection={.earliest_us=s->timing.projected.earliest_us,
         .latest_us=due,.protocol_tick=identity.delivery.coarse,.protocol_fine_us=identity.delivery.fine_us,
         .mapping_sequence=s->timing.clock.reference.sequence,.schedule_epoch=s->native.epoch,
@@ -423,10 +423,10 @@ static void rx(const ws63_native_rx *r,void *user)
 #endif
 #elif defined(WS63_AUDIO_PCM_BODY_PERIODIC)
     audio_result result=audio_periodic_push_identified(&s->rx,s->stream_generation,&identity,
-        r->payload,r->length,due,due+2000u,&projection);
+        r->payload,r->length,due,due+AUDIO_WS63_PERIODIC_DISPATCH_WINDOW_US,&projection);
 #else
     audio_result result=audio_periodic_push_projected(&s->rx,s->stream_generation,
-        identity.counter,r->payload,r->length,due,due+2000u,&projection);
+        identity.counter,r->payload,r->length,due,due+AUDIO_WS63_PERIODIC_DISPATCH_WINDOW_US,&projection);
 #endif
 #ifdef WS63_AUDIO_PCM_ZERO_TRACE
     zero_receive(s,r,&identity,due,uapi_tcxo_get_us(),result);

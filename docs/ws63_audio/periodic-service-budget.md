@@ -243,3 +243,36 @@ A/R，源任务相位与下一r1也纳入初选。只满足当前SDU的source cu
 最多80步R搜索（先固定最小A），并将真实源任务due→返回0..3000us映射为ready区间，
 避免将上界当精确时长。完整方法、实际C链及尚未开放的SDK边界详sync-frame-contract.md
 当日“正常服务consumer”节与body-periodic-channel-software-20261118-r1。
+
+### 2026-12-17　完整帧须在交付目标前就绪
+
+复用 6351bed6c 的 control-cutoff-phase-g305-20261216-r1 两端相同
+56 B OPEN 及预算。原始业务帧准入晚 G 2、T 7，派发晚均 0。
+以下实验只用其配置重放主机 C，时钟与排队由夹具提供。
+
+在 2643be89d 上，真实 audio_periodic_push_identified_resolved 在复制完成
+读点等于本地目标时返回 TIMEOUT。原服务模型在等号处仍允许。按两向
+350 µs 帧、第二向 500 µs 偏移、250 µs 时钟假设，分别提交 2025 和
+2525 µs 的假设 Host 值便能复现。当前 2000 µs 假设尚余 25、525 µs，
+无法据此解释原轮迟到。不存在已经校准的物理误差上界。
+
+新增每方向 complete_before_delivery。严格模式拒绝
+`radio_end + host_bound + clock_error >= delivery`，返回具体方向和 SDU。
+按整数微秒求新候选最小值时也应用同一开区间。仅新提案可参与量化，
+已接受 wire 只校验，失败不修改输入或发布半成品。普通周期 BODY 在
+初始双向推导选择这项策略。通用模型默认仍用闭区间，晚帧对照另计。
+business 按逻辑方向传入，G/T 交换时一同换算。原 WS63 方案仍为
+A=3125、R=6500 µs，两个方向的条件预算仍为 69850 与 70350 µs。
+
+明确区分本地派发开区间 2000 µs 与正式回调可用的 2000 µs 条件值。
+前者替代五处同值常量，后者未重解释成 1999 µs。已就绪帧在目标后
+1999 µs 派发为 VALID，2000、2001 µs 为 LOST。仅依据回调上界不能
+证明实际派发赶在截止前。此节的业务复算显式传入严格位，线上运行中的
+评审及实际调度能力另验，保留 proofs=0、execute=0。
+
+复现用 `bash artifacts/ws63-audio/strict-receive-model-20261217/verify.sh`。
+同目录 before 记录原版及负例，explicit 为严格输入。96 组 355680 个
+网格点核对最小性。Clang ASan、UBSan、LSan 全量 1842/1842、1844/1844。
+30 项清单 SHA256SUMS 摘要为
+`b174d4f8ba6dcfd128d391763dbd155aa97d90825b7a88030cea2135e195575b`。
+没有新增 SDK 构建、设备轮次或 RF 采样。

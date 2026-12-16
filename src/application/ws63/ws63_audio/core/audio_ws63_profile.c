@@ -188,6 +188,7 @@ audio_result audio_ws63_pcm_periodic_timing(const audio_iob_wire *w,audio_iob_se
             .producer_cutoff_us=-AUDIO_WS63_PERIODIC_SETUP_US,.host_bound_us=AUDIO_WS63_PERIODIC_HOST_US,
             .clock_error_us=AUDIO_WS63_PERIODIC_CLOCK_US,.deadline_us=AUDIO_WS63_PERIODIC_DEADLINE_US,
             .burst_sdu_limit=1,.event_count=1,.playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION,
+            .complete_before_delivery=AUDIO_WS63_STRICT_PERIODIC,
             .receive_buffer_us=AUDIO_WS63_BUFFER_MS*1000u,.delivery_response_us=AUDIO_WS63_PERIODIC_RESPONSE_US,
             .consume_response_us=AUDIO_WS63_PERIODIC_CONSUME_US,.timing_specified=AUDIO_SERVICE_RX_ALL};
     }

@@ -200,6 +200,26 @@ static void timing_derivation(void)
     w.anchor_delay_us=t.anchor_us;w.reference_delay_us=t.reference_us;
     audio_iob_service_budget out;
     assert(audio_iob_service_measure(&r,&out,NULL)==AUDIO_OK);
+    /* Exact equality remains legal only for a model without the strict gate.
+     * The second direction is limiting. Never retime an accepted wire. */
+    r.direction[0].complete_before_delivery=1;
+    assert(audio_iob_service_measure(&r,&out,NULL)==AUDIO_OK);
+    r.direction[1].complete_before_delivery=2;
+    reject(&r,AUDIO_E_DATA,AUDIO_SERVICE_FIELDS,1);
+    r.direction[1].complete_before_delivery=1;
+    reject(&r,AUDIO_E_TIMEOUT,AUDIO_SERVICE_DELIVERY,1);
+    assert(audio_iob_service_derive(&r,&l,&t,&e)==AUDIO_OK && t.anchor_us==4130 &&
+        t.reference_us==2100 && w.anchor_delay_us==4129);
+    l.anchor_max_us=4129;
+    derive_rejected(&r,&l,AUDIO_E_UNSUPPORTED,AUDIO_SERVICE_DELIVERY,1,0);
+    l=limits();l.quantum_us=125;
+    r.direction[1].host_bound_us=1121;
+    assert(audio_iob_service_derive(&r,&l,&t,&e)==AUDIO_OK && t.anchor_us==4375);
+    w.anchor_delay_us=4250;
+    reject(&r,AUDIO_E_TIMEOUT,AUDIO_SERVICE_DELIVERY,1);
+    ++w.anchor_delay_us;
+    assert(audio_iob_service_measure(&r,&out,NULL)==AUDIO_OK);
+    l=limits();w.anchor_delay_us=4129;r=request(&w);
     --w.anchor_delay_us;reject(&r,AUDIO_E_TIMEOUT,AUDIO_SERVICE_DELIVERY,1);++w.anchor_delay_us;
     --w.reference_delay_us;reject(&r,AUDIO_E_TIMEOUT,AUDIO_SERVICE_SOURCE_SETUP,0);
     w=wire();l.quantum_us=125;
@@ -274,12 +294,14 @@ static void timing_grid(void)
      * minimum. Includes asymmetric collection periods, FT and receive origins. */
     const unsigned periods[]={2500,5000,10000};unsigned cases=0,points=0;
     for(unsigned i=0;i<3;i++)for(unsigned ft=1;ft<=2;ft++)for(unsigned late=0;late<2;late++)
-      for(unsigned completion=0;completion<2;completion++) {
+      for(unsigned completion=0;completion<2;completion++)for(unsigned strict=0;strict<4;strict++) {
         audio_iob_wire w=wire();w.first_period_us=periods[i];w.second_period_us=10000;
         w.events=4;w.event_interval=8;w.first_max_time=w.second_max_time=4;
         w.first_sdu=w.second_sdu=w.first_pdu=w.second_pdu=32;
         w.first_new_packets=10000u/periods[i];w.second_new_packets=1;
         w.first_flush=w.second_flush=ft;audio_iob_service_request r=request(&w);
+        r.direction[0].complete_before_delivery=(uint8_t)(strict&1u);
+        r.direction[1].complete_before_delivery=(uint8_t)(strict>>1);
         r.frame_us[0]=r.frame_us[1]=350;
         for(unsigned d=0;d<2;d++) {
             unsigned count=d?1u:10000u/periods[i],p=d?10000u:periods[i];
