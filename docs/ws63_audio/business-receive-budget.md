@@ -209,3 +209,24 @@ G301一次2290us，超290us。首轮G有288片准入、287次派发=283有效+4H
 SHA-256 为 `f7a482771a68acf8af48f39739f65ae0186a0c1823694f4001e070bf68a75592`。
 `changes.sha256` 记录参与文件，`tools-final.sh`、`old.py` 与 `synthetic.py`
 分别保留测试、旧报告复核和合成对照。后者参数为上述 campaign 目录。
+
+### v5 SDK 候选复核
+
+源码 `24bab4dae73ffb8fd868bccab3442c3699fce455`，两个独立 SDK 构建都通过。
+与 `6c8384925` 的两份 collect-adjacent 清单对照，`pcm_*`、`native_*` 参数
+未变，`radio_*` 只变更评审版本。两端均保留 320 B/10 ms、Host 2000 µs、
+时钟误差声明 250 µs、接收目标 60000 µs 及正常加密选择。每端复算 26 项
+链接检查，核对源文件、ELF、应用签名文件和 FWPKG 内容。两份签名应用均含
+唯一的派发结果格式串。离线配对经实际 campaign 准入函数，在设备入口前退出。
+
+| 构建 | 计划设备 | 签名应用 SHA-256 |
+|---|---|---|
+| build-strict-receive-node1-20261217-r1 | 23121305 G | `7da2b6e73489a5e1c8c9ca91d7c6689548fd1cf161792d99687ecc47668d13cb` |
+| build-strict-receive-node2-20261217-r1 | 23121301 T | `35de014c5041a453b7365bbd04e182439533f9398c223271f4944d0e0bfe8ecf` |
+
+目录均在 `artifacts/ws63-audio/`。同级 `strict-receive-sdk-20261217` 保存
+`build/build.sh`、两份构建日志、`build/link.py`、`build/pair.py` 和
+`inputs.sha256`。在仓库根目录设置 `PYTHONPATH=tools/ws63_audio`，用 SDK
+虚拟环境的 Python 依次运行两份离线脚本。归档 15 项，清单 SHA-256
+`13ad3370886f4ec538dc6ab9dcf25a58dd85385460a75152c9d1ac8d3143cec2`。
+本次没有烧录或实板运行，尚未用板端 v5 记录验证独立复算。
