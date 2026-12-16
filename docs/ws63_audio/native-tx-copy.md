@@ -2182,3 +2182,50 @@ python3 -B "$r/audit.py" | cmp - "$r/audit.json"
 python3 -B "$r/frame-subset.py" | cmp - "$r/subset.json"
 bash "$r/suite.sh"
 ```
+
+### 2026-12-17　鉴权后领取候选 SDK 与单次对照冻结
+
+**构建通过。** 固定 `d39872fbf99358ed1ee261d44236a6bcbdf34341`。
+以下路径相对 artifacts/ws63-audio。两端 build-host-relay-claim-pair-node{1,2}-20261217
+清单分别 1408、1410 文件。验证每个文件、包头 CRC、包条目和签名应用
+逐字节一致。节点 1 与前两次中止构建的 ELF 和签名应用相同。两端选定领取
+路径均为 976 B，含新入口的原生收取为 912 B。统计槽 200 B，两个周期
+快照共增加 384 B，未改变载荷池或额度。完整静态账及不确定边界另见
+relay-claim-pair-20261217/stack{1,2}/audit.json。这些是离线证据。
+
+| 节点 | 签名应用字节 | 签名应用 SHA-256 | ELF SHA-256 |
+|---|---:|---|---|
+| 1 G305 | 1791488 | `b85b91ad22021b01ca53fe53f203f9d9bc3bf3be83cbb05483450c5d96aa9e22` | `5afba3f0038741d3cb569fec8929c97e915ead027869d4119602bdc26436fd0e` |
+| 2 T301 | 1791616 | `d7fb4db1fb260b507466c5ba5896276f5f95e60589cbbff147cf30db04cf4f7e` | `63cb50f8496b70fcae1a8431d59c8a5605bfc0727c62513688470bf9c513329c` |
+
+**设备接入前冻结。** 只针对 G23121305、T23121301。与旧 RAMMAP 的
+命令相比仅新增 `--pcm-source-after-auth`，未开提交延期。两版源码差异
+由 check.json 列出，不能把单次变化全归因于调度。保留 4 MHz PSK、
+正常鉴权、MIC、320 B/10 ms、60 ms、原 r1、2 ms、两项原生额度、父链
+及资源门禁。两段各名义 3 s，同通道 STOP/START，60 s 观察，只一次，
+无重试。方格、309、E310 均不参与。此分支不能用于解释 0x8010。
+
+先核对探针与串口归属和占用、上一版完整镜像及退出状态、原始备份、应用
+分区、静止和复位历史。两端均有精确恢复包后，只安装应用区
+`[0x230000,0x3e6000)`，包含扇区尾的全段回读必须相等。单机启动等待
+发现窗口自然结束，若已连接或资源未静止则停止。仅在两端都完成且复核
+通过时开放上述一轮。活动通信期间不暂停、不补抓。异常时保留现场，
+只在两端都到达终态后读取资源，禁止重置掩盖失败。
+
+新观察要求两端均覆盖两代，日志与 CYCLE_TIME 绑定，每代保留前
+min(2,taken) 项。各板至少一次真实领取、一次接受才称对照已执行。
+无调用、漏记录或溢出不判有效对照。交付、超期、消费、补零、停止、
+取消、原生退休和剩余资源仍按原判，不以新观察覆盖基线 FAIL。
+
+离线审计清单摘要 `8a4137f039108c8fd7260f04f7f3ea7fc68978b3baf6739459e78c7b5d3da8ad`。
+relay-claim-window-20261217/build/plan.json 摘要
+`21930410121108610c9a36d25b17bfae7d22605fddd051cabd452e446922c261`，
+配套 tools.sha256 摘要 `af7bd974ffc926658ca3324fe37f840241b5e6c2303729e26153fd41052487e3`。
+构建调用见 pair.sh，复现时使用新目录。下面仅离线读回。
+
+```bash
+r=artifacts/ws63-audio/relay-claim-pair-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/node1.sha256" -c "$r/node2.sha256"
+PYTHONPATH=tools/ws63_audio python3 -B "$r/check.py" 1 2 | cmp - "$r/check.json"
+```
