@@ -8,6 +8,7 @@ import ccm_selector as ccm
 import media_evidence as media
 import tx_retire_track as retire
 from observe_309 import CCM_DUAL_TRIAL
+from sed_channels import RF
 from tx_retire_relation import BASE
 
 
@@ -128,7 +129,7 @@ def leader_timing(points, pair):
                 later_poll_remaining_us=None if late is None else due-late, first_tx_event=None)
 
 
-def review(*, g_brackets=False):
+def review(*, g_brackets=False, retirement_bins=False):
     root = BASE / CCM_DUAL_TRIAL
     pair = media.review(root)
     ledger = retire.report(CCM_DUAL_TRIAL)
@@ -160,6 +161,8 @@ def review(*, g_brackets=False):
                   leader=leader_timing(g['points'],pair), coverage=coverage, packets=packets)
     if g_brackets:
         result['g_brackets'] = check_g_bounds(pair, packets)
+    if retirement_bins:
+        result['t_retire_mhz'] = retirement_frequencies(coverage, ledger)
     return result
 
 
@@ -342,6 +345,52 @@ def packet_windows(result, radio, gaps):
                 air_sha256=gaps['air_sha256'], member=result['member'], t_owner=result['owner'],
                 selectors=result['selectors'], direction_if_sender={'G':1, 'T':0}, rows=out,
                 scope='Each role is conditional. Brackets include both boundary events. No engine identity.')
+
+
+def retirement_frequencies(coverage, ledger):
+    """Translate the T retirement index, after establishing the local load identity."""
+    require(coverage['complete'] and ledger['complete'], 'missing T retirement population')
+    bins = {}
+    for load, row in zip(coverage['programmed'], ledger['rows'], strict=True):
+        ticket = row['ticket']
+        index = row['r8'] & 127
+        require(ticket not in bins and all(load[k] == row[k] for k in ('ticket','event','retire_event','pd')),
+                'different T retirement owner')
+        require(index < len(RF) and row['retire_index_match'] is True, 'unverified T retirement index')
+        bins[ticket] = 2402 + RF[index]
+    return bins
+
+
+def bin_conflicts(windows, radio, frequencies):
+    """Test the frequency shortcut without using it to select direction or packet ID."""
+    air = radio['packets']
+    indices = [i for i, p in enumerate(air) if p['status']=='crc24']
+    require(indices and indices == [i for row in windows['rows'] for i in row['source_packets']],
+            'incomplete or reordered CRC24 population')
+    views = Counter(air[i]['centre_mhz'] for i in indices)
+    retired = Counter(frequencies.values())
+    rows = []
+    for position in windows['rows']:
+        channel = position['mhz']
+        event = position['event_if_fit_holds']
+        observed = [air[i] for i in position['source_packets']]
+        require(observed and all(p['centre_mhz']==channel and p['opaque_sha256']==position['opaque_sha256']
+                                 for p in observed), 'changed radio position')
+        # A load can be held through a channel change. Keep those brackets
+        # intact even if the retirement field describes a subsequent event.
+        ending = [p for p in position['t_local_tx_brackets'] if p['retired']==event]
+        require(all(frequencies.get(p['ticket'])==channel for p in ending), 'retirement and model differ')
+        owners = set(position['senders_data_only'])
+        constrained = set(position['senders_with_rx1_empty'])
+        require(constrained and constrained <= owners <= {'G','T'}, 'invalid RF direction sets')
+        single = views[channel] == retired[channel] == len(ending) == 1
+        rows.append(dict(conditional_event=event, mhz=channel, crc_views=views[channel],
+                         t_retirements=retired[channel], tickets_ending_here=[p['ticket'] for p in ending],
+                         singleton=single, opposite_in_both_models=single and owners=={'G'}))
+    return dict(rows=rows, counterexamples=sum(p['opposite_in_both_models'] for p in rows),
+                distinct_headers=len({air[i]['header28'] for i in indices}),
+                unique_packet_by_frequency=False, sender_mic=None, receiver_mic=None,
+                scope='Frequency is a consistency check only. Event and direction remain conditional.')
 
 
 def status_sites(image):
@@ -544,6 +593,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--air', type=Path, help='also replay the pinned ADC report and both IQ phases')
     parser.add_argument('--pd-windows', action='store_true', help='include T loads held across event labels')
+    parser.add_argument('--retirement-bins', action='store_true', help='test frequency-only joins against both direction models')
     parser.add_argument('--rx-control', action='store_true', help='compare CDC1 and prior native IOB errors')
     parser.add_argument('--g-brackets', action='store_true', help='check conditional G counterexample bounds')
     parser.add_argument('--compare-sdk', type=Path, action='append', default=[],
@@ -553,7 +603,9 @@ if __name__ == '__main__':
         parser.error('--compare-sdk requires --rx-control')
     if args.pd_windows and not args.air:
         parser.error('--pd-windows requires --air')
-    result = review(g_brackets=args.g_brackets)
+    if args.retirement_bins and not args.pd_windows:
+        parser.error('--retirement-bins requires --pd-windows')
+    result = review(g_brackets=args.g_brackets, retirement_bins=args.retirement_bins)
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)
     if args.air:
@@ -568,4 +620,6 @@ if __name__ == '__main__':
             import coupler_ft1_gaps
             gaps = coupler_ft1_gaps.analyze(spans,primary,table)
             result['pd_windows'] = packet_windows(result, radio, gaps)
+            if args.retirement_bins:
+                result['bin_conflicts'] = bin_conflicts(result['pd_windows'], radio, result.pop('t_retire_mhz'))
     print(json.dumps(result,indent=2,sort_keys=True,allow_nan=False))

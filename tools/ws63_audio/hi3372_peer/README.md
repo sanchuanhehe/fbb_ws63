@@ -3013,3 +3013,25 @@ python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --air "$R/air.json" --pd
 退休组”的实例。TXPD 和地址为 EM 字节偏移。相同偏移可复用，按 ticket 区分。
 `t_rxpd_at_label` 是 T 在该组独立记录的 RXPD，可能只对应反向业务。
 不依据本地记录增删任一方向假设。空列表仅表示没有覆盖该标签的本地记录。
+
+### 用 CDC1 退休频点检验错误的同包关联
+
+`--retirement-bins` 须配合 `--air` 和 `--pd-windows`，复用上节的 Python、
+NumPy、SciPy、jq 与封存 IQ。只读本地文件，不连仪器、不复位、不访问会话密钥。
+
+```sh
+A=artifacts/ws63-audio
+R=$A/hi3372-ccm-dual-result-20261216
+F=$A/hi3372-ccm-bins-20261216
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --air "$R/air.json" \
+  --pd-windows --retirement-bins | jq -eS '.bin_conflicts' | cmp - "$F/conflicts.json"
+python3 -B -m unittest test_ccm_evidence
+```
+
+`crc_views` 统计给定频点 CRC 合格的采样观察数，两个采样位置可能对应同一条
+候选。T 端按已核对的本地装载实例查退休时的物理索引，经表 45 换算频点。
+`tickets_ending_here` 只列该条件组号下退休的实例，保留原 `pd_windows`
+中跨事件持有的全部选择。`opposite_in_both_models` 是反例标记，表示该频点
+只有一条合格观察及一笔 T 退休，且两套方向模型均只允许 G。没有反例时也
+不能凭唯一频点断言同包，发送与接收的独立 MIC 字段均保留 null。

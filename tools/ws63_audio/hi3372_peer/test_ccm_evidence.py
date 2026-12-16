@@ -1,7 +1,8 @@
 """Local evidence boundaries. No hardware or security inputs."""
 import unittest
 
-from ccm_evidence import bind_rx, bind_tx, compare_suite, packet_coverage
+from ccm_evidence import (bind_rx, bind_tx, compare_suite, packet_coverage,
+                          retirement_frequencies, bin_conflicts)
 
 
 def tx(event, pd, seq):
@@ -23,6 +24,54 @@ def radio_track():
 def rx(ev, word):
     return dict(event=ev,offset=720,length=324,ordinal=1,status=word,base=ev,
                 child='SM4',sed76=ev,valid=True)
+
+
+class CcmRetirementChannels(unittest.TestCase):
+    def setUp(self):
+        self.load = dict(ticket=60, event=74, retire_event=75, pd=7984)
+        self.retire = dict(self.load, r8=0xa4, retire_index_match=True)
+        self.row = dict(event_if_fit_holds=75, mhz=2440, opaque_sha256='digest',
+                        senders_data_only=['G'], senders_with_rx1_empty=['G'],
+                        t_local_tx_brackets=[dict(ticket=60, retired=75),dict(ticket=61, retired=76)],
+                        source_packets=[0])
+        self.packet = dict(status='crc24', centre_mhz=2440, opaque_sha256='digest', header28=1)
+
+    def frequencies(self):
+        return retirement_frequencies(dict(complete=True,programmed=[self.load]),
+                                      dict(complete=True,rows=[self.retire]))
+
+    def check(self):
+        return bin_conflicts(dict(rows=[self.row]), dict(packets=[self.packet]), self.frequencies())
+
+    def test_unique_bin_can_select_the_opposite_direction(self):
+        self.assertEqual(self.frequencies(), {60:2440})
+        result = self.check()
+        self.assertEqual(result['counterexamples'], 1)
+        self.assertEqual(result['rows'][0]['tickets_ending_here'], [60])
+        self.assertEqual(len(self.row['t_local_tx_brackets']), 2)
+        self.assertFalse(result['unique_packet_by_frequency'])
+        self.assertIsNone(result['sender_mic'])
+        self.assertIsNone(result['receiver_mic'])
+        self.row['senders_data_only'] = ['G','T']
+        self.assertEqual(self.check()['counterexamples'], 0)
+
+    def test_repeated_view_does_not_become_a_singleton(self):
+        radio = dict(packets=[self.packet, self.packet.copy()])
+        with self.assertRaises(ValueError):
+            bin_conflicts(dict(rows=[self.row]), radio, self.frequencies())
+        self.row['source_packets'] = [0,1]
+        result = bin_conflicts(dict(rows=[self.row]), radio, self.frequencies())
+        self.assertFalse(result['rows'][0]['singleton'])
+        self.assertEqual(result['counterexamples'], 0)
+
+    def test_unbound_retirement_or_changed_direction_fails_closed(self):
+        for k,v in [('r8',127),('retire_index_match',None),('ticket',61),('event',73),('pd',7100)]:
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                retirement_frequencies(dict(complete=True,programmed=[self.load]),
+                                       dict(complete=True,rows=[dict(self.retire,**{k:v})]))
+        for k,v in [('mhz',2444),('opaque_sha256','other'),('senders_with_rx1_empty',['T'])]:
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                bin_conflicts(dict(rows=[dict(self.row,**{k:v})]),dict(packets=[self.packet]), self.frequencies())
 
 
 class CcmJoins(unittest.TestCase):
