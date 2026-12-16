@@ -266,6 +266,43 @@ class CcmJoins(unittest.TestCase):
 
 
 class Rejection(unittest.TestCase):
+    def test_down_and_retirement_never_assign_per_packet_causes(self):
+        from ccm_evidence import non_packet_status
+        owner = (21, 13, 0, 7)
+        binding = dict(g_generation=6,g_connection=1,external_set=8,member_slot=0,
+                       label=0,g_handle=162,g_local_group=0,t_acb=0)
+        tail = dict(generation=6,conn=1,set=8,slot=0,member_handle=162,group_handle=0,
+                    consistent=True,checks=dict(native_down=True),down_count=1,down_reason=16)
+        raw = (b'[AUDIOCTRL] CONNECTION id=0 state=1 reason=0 irq=0\n'
+               b'[AUDIOCTRL] CONNECTION id=0 state=2 reason=17 irq=0\n'
+               b'[AUDIOCTRL] QUERY_RESPONDER_END version=2 generation=21 conn=0 down=1 reason=17 '
+               b'auth_events=1 auth_status=0 foreign=0 irq=0\n'
+               b'[AUDIOCTRL] CHILD_CRYPTO_RETIRED result=0 generation=21 epoch=13 acb=0 iob=7 role=1 '
+               b'retired=1 live_failures=1 first_live_failure=-9 saturated=0 irq=0\n'
+               b'[AUDIOCTRL] CHILD_CRYPTO_FAILURE version=1 result=0 generation=21 epoch=13 failures=1 '
+               b'first=-9 reason=20 origin_at_first=1 final_origin=1 first_us=1 first_irq=1 '
+               b'scope=first-local-rejection-not-MIC-or-air irq=0\n')
+        def check(data=raw, **updates):
+            return non_packet_status(dict(binding=binding,credit_tail=dict(tail,**updates)),data,owner)
+        status = check()
+        self.assertEqual(status['g_member_down']['reason'],16)
+        self.assertTrue(status['t_parent_down']['local'])
+        self.assertTrue(status['t_local_check']['first_reason_is_live_parent'])
+        # Even a connection reason of 0x1b has no per-descriptor identity.
+        other = check(raw.replace(b'reason=17',b'reason=27'),down_reason=27)
+        self.assertIsNone(other['t_parent_down']['local'])
+        for r in (status,other):
+            for k in ('independent_sender_mic','independent_receiver_match','exclusive_rxpd_reason'):
+                self.assertIsNone(r[k])
+        for data in (raw+raw,raw.replace(b'id=0 state=2',b'id=1 state=2'),
+                     raw.replace(b'reason=17',b'reason=27',1),raw.replace(b'iob=7',b'iob=6'),
+                     raw.replace(b'epoch=13',b'epoch=1'),raw.replace(b'auth_status=0',b'auth_status=1')):
+            with self.assertRaises(ValueError):
+                check(data)
+        for update in (dict(member_handle=161),dict(generation=21),dict(checks={'native_down':False})):
+            with self.assertRaises(ValueError):
+                check(**update)
+
     def test_cdc1_counters_leave_distinct_histories(self):
         from ccm_evidence import BASE, CCM_DUAL_TRIAL, counter_limits, media
         from audit_iob_install import SDK

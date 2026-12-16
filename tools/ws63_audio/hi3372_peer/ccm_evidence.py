@@ -135,8 +135,47 @@ def leader_timing(points, pair):
                 later_poll_remaining_us=None if late is None else due-late, first_tx_event=None)
 
 
+def non_packet_status(pair, raw, owner):
+    """Bind DOWN and local validity checks to this member, never to a packet."""
+    from secure_pcm_evidence import _row, child_failure_observation
+    generation, epoch, acb, iob = owner
+    binding, tail = pair['binding'], pair['credit_tail']
+    fields = ('generation','conn','set','slot','member_handle','group_handle')
+    keys = ('g_generation','g_connection','external_set','member_slot','g_handle','g_local_group')
+    require(tail['consistent'] and tail['checks']['native_down'] and tail['down_count']==1
+            and tuple(tail[k] for k in fields)==tuple(binding[k] for k in keys)
+            and tail['slot']==binding['label'] and 0 <= tail['down_reason'] <= 255,
+            'G DOWN does not match the member receipt')
+    lines = [line for line in raw.splitlines() if b'[AUDIOCTRL] CONNECTION ' in line]
+    require(len(lines)==2, 'ambiguous T parent lifetime')
+    up, down = [_row(line,'CONNECTION','id state reason irq','CTRL') for line in lines]
+    end = _row(raw,'QUERY_RESPONDER_END',
+               'version generation conn down reason auth_events auth_status foreign irq','CTRL')
+    require(up and down and end and binding['t_acb']==acb==up['id']==down['id']==end['conn']
+            and end['generation']==generation and end['version']==2
+            and (up['state'], down['state'], end['down'])==(1,2,1)
+            and up['irq']==down['irq']==end['irq']==end['foreign']==end['auth_status']==0
+            and end['auth_events']==1 and 0 <= down['reason']==end['reason'] <= 255,
+            'T parent DOWN and responder disagree')
+    failure = child_failure_observation(raw)
+    live = failure['live']
+    require(failure['observation_pass'] and tuple(live.get(k) for k in
+            ('generation','epoch','acb','iob','role','retired'))==(*owner,1,1),
+            'T rejection belongs to a different child')
+    first = failure['record']
+    return dict(version=1,
+        g_member_down={**{k:tail[k] for k in fields}, 'reason':tail['down_reason']},
+        t_parent_down=dict(generation=generation,acb=acb,reason=down['reason'],
+                           local=down['reason']==0x11 if down['reason'] in (0x10,0x11) else None),
+        t_local_check=dict(generation=generation,epoch=epoch,iob=iob,first=first['first'],
+                           reason=first['reason'],count=first['failures'],
+                           first_reason_is_live_parent=first['reason']==20 if first['failures'] else None),
+        independent_sender_mic=None,independent_receiver_match=None,exclusive_rxpd_reason=None,
+        scope='Connection and local retirement records only. No per-PDU integrity result.')
+
+
 def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_windows=False,
-           g_publication=False):
+           g_publication=False, rx_control=False):
     require(not return_windows or (edge_report is not None and g_brackets),
             'return windows require both the sealed edge fit and G brackets')
     root = BASE / CCM_DUAL_TRIAL
@@ -176,6 +215,8 @@ def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_
             result['g_head_bound'] = check_head_bound(pair, g['points'])
     if g_publication:
         result['g_publication'] = check_publication(pair, g['points'], result['leader'])
+    if rx_control:
+        result['non_packet_status'] = non_packet_status(pair, raw[offset:], owner)
     if retirement_bins:
         result['t_retire_mhz'] = retirement_frequencies(coverage, ledger)
     return result
@@ -968,7 +1009,7 @@ if __name__ == '__main__':
         parser.error('--return-windows requires --edge-report and --g-brackets')
     result = review(g_brackets=args.g_brackets, retirement_bins=args.retirement_bins,
                     edge_report=args.edge_report, return_windows=args.return_windows,
-                    g_publication=args.g_publication)
+                    g_publication=args.g_publication, rx_control=args.rx_control)
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)
         result['rx_paths'] = rx_path_review(result)

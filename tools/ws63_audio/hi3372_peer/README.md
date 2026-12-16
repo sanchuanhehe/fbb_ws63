@@ -2978,6 +2978,12 @@ python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --rx-control \
 实读，也不能从 ACB 和 IMB 的原因 27 推断 IOB 的拒因。附加结果只针对
 本轮完整的非空拒收样本。缺代次、样本或指令不匹配时返回错误。
 
+同一命令的 `.non_packet_status` 分开复核 G 原厂成员 DOWN 及其回执、T 父链
+断开及所属代次、T 本地有效性检查及退休结果。重放只读本轮原始文件。断链
+原因没有包身份，即使等于标准连接错误 0x1B，也不能判定某个 RXPD 的
+完整性结果。三个判定字段中的 null 表示无逐包依据。保留 `.rx_control` 的
+原始输出以及应用、消费和清退的失败判据。
+
 ```sh
 export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
 python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --rx-control | jq '.rx_paths'

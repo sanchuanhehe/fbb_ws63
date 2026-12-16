@@ -10040,3 +10040,32 @@ SDK 的反汇编见 completion-sdk.asm，系统 llvm-objdump 缺部分扩展指�
 同目录 725 项主机测试通过。证据包
 `artifacts/ws63-audio/hi3372-ccm-publication-20261216/` 共 12 项，
 清单 SHA-256 `f8497ba45ac0024800b867e87f9ab1d89b1ef330c40c041be2e78c7965f33fbf`。
+
+### 2026-12-17　CDC1 成员、父链及本地失效原因
+
+继续复核原 CDC1，新增实板轮次和 RF 采集均为 0。保留 51 个 0x8010、6 个
+0x8008 及原业务 FAIL。以下记录的身份到链路或成员为止。
+
+| 原始记录 | 复核结果 | 可解释范围 |
+|---|---|---|
+| 方格 observed-3372/native-member.bin、media-credit-tail.bin | G 代次 1、连接 1、组 8、成员 0x00a2、槽 0，单次 DOWN 的 reason 为十进制 16 | 两份本地成员记录一致。未把 309 的枚举套给方格 |
+| 309 observe/23121309.uart.bin 第 75、151、154 行 | T 父代次 1、连接 0，一次鉴权成功。断开和 QUERY_RESPONDER_END 均为十进制 17 | 配套 sle_connection_manager.h 的本端断链 |
+| 同一 UART 第 276、277 行 | T 子代次 1、IOB 1，退场时累计一次本地检查失败，first 为 −9，reason 为十进制 20 | ws63_parent_crypto.h 的 WS63_CRYPTO_LIVE_PARENT。仅说明该次父链有效性检查失败 |
+
+本机 T/XS 10003-2025 V1.1.0（PDF SHA-256 `b369695d…`）§7.5 图 6
+使用 SDU 序号及正确、错误、丢失、预留四种状态。§9.1.5 的断开事件 0x0005
+使用连接句柄，§9.1.39 的 0x002E 含设备级比率。资料性附录 B 的错误码 0x1B
+与 IOB 描述符没有已验证的映射。OpenHarmony 的 dli_errno.h 第 53 行和
+sm_dft.h 第 163 行也只在连接终止层命名 MIC 失败。
+
+`ccm_evidence.py --rx-control` 复用已有重放，新增 `.non_packet_status`。
+它校验两端各自的身份和退场，拒绝旧代次、混合成员、重复断开和前后不一致。
+把模拟断开改成 0x1B 后，发送 MIC、接收独立预期及 IOB 排他拒因仍为 null。
+仍需在役成员的受控验算结果、双方实际选中描述符的复用代次及同包拒因。
+这次没有导出安全材料，也不能从已退休的会话补得上述结果。
+
+主机 726 项通过，旧 `rx-control.json` 逐字节相同。以 `80084007b` 为基础，
+见 `artifacts/ws63-audio/hi3372-ccm-status-20261217/` 的 `tool.sha256`、
+`references.py`、`references.sha256`、`replay.sh`、`reasons.json`。
+首次引用脚本的文本行号断言误差保留于 `ref-first.log`，按原文修正后校验通过。
+清单 11 项，SHA-256 `05469e03026297163a4bd9dd76b94e4db9087b42c45c569d7faa9cf2ca99b349`。
