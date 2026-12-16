@@ -10642,6 +10642,9 @@ CDC1 允许丢样的时隙复核。在仓库根目录使用上述依赖、固定
   两端版本必须一致。旧 v1 记录按当时仅比较业务长度的判据回放。
   business_review_evidence.py 对实测 wire
   复核事件数下界、FT、业务周期及完整 PDU 预算。无此字段的旧记录沿用旧模型。
+  周期 BODY v2 的短业务候选要同时检查实际片长与协商上限。若上限加 MIC
+  和相应方向间隔无法装进候选时隙，reasons 必须保留 NATIVE 位。旧封存
+  结果按原工具重放，当前工具会拒绝漏报，不会改变原记录和主拒绝原因。
   评审在安装之后，不能据此判定已执行切换。离线测试不接触设备。
     PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_business_review_evidence test_pcm_profile
   输入、输出和单声道容量对照见 docs/ws63_audio/cross-group-resource-budget.md。

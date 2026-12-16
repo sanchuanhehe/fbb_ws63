@@ -11,20 +11,20 @@ static audio_admit_reason rejected(audio_result r,audio_iob_business_stage stage
     if(r==AUDIO_E_ARGUMENT || r==AUDIO_E_DATA)return AUDIO_ADMIT_MALFORMED;
     return AUDIO_ADMIT_CAPACITY;
 }
-static audio_result margin(const ws63_radio_review_input *in,unsigned d,uint16_t *out)
+static audio_result slot_margin(const audio_iob_wire *a,unsigned d,uint8_t mic,
+    const audio_iob_periodic_layout *layout,uint16_t *out)
 {
-    const audio_iob_wire *a=&in->accepted;
     uint32_t pdu=d?a->second_pdu:a->first_pdu;
-    if(pdu>2047 || pdu+in->limits.mic_bytes>2047)return AUDIO_E_DATA;
+    if(pdu>2047 || pdu+mic>2047)return AUDIO_E_DATA;
     audio_iob_direction phy={.frame=(uint8_t)(d?a->second_frame:a->first_frame),
         .bandwidth=(uint8_t)(d?a->second_bw:a->first_bw),.pilot=(uint8_t)(d?a->second_pilot:a->first_pilot),
         .crc_type=(uint8_t)(d?a->second_crc_type:a->first_crc_type),
         .feedback=(uint8_t)(d?a->second_feedback:a->first_feedback),
-        .pdu_max=(uint16_t)pdu,.storage_bytes=(uint16_t)(pdu+in->limits.mic_bytes)};
-    if(in->frame_layout[d].version) {
+        .pdu_max=(uint16_t)pdu,.storage_bytes=(uint16_t)(pdu+mic)};
+    if(layout && layout->version) {
         audio_iob_periodic_extent extent;
         audio_result r=audio_iob_periodic_extent_get((uint16_t)(d?a->second_sdu:a->first_sdu),
-            (uint16_t)pdu,&in->frame_layout[d],&extent);
+            (uint16_t)pdu,layout,&extent);
         if(r!=AUDIO_OK)return r;
         phy.pdu_max=extent.pdu_bytes;phy.storage_bytes=extent.phy_data_bytes;
     }
@@ -107,8 +107,9 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
     memcpy(request.source,in->source,sizeof(request.source));
     memcpy(request.available_new_pdus,in->available_pdus,sizeof(request.available_new_pdus));
     memcpy(request.available_sdu_slots,in->available_sdus,sizeof(request.available_sdu_slots));
-    audio_iob_business_error error={0};audio_result r=margin(in,0,&request.extra_ticks[0]);
-    if(r==AUDIO_OK)r=margin(in,1,&request.extra_ticks[1]);
+    audio_iob_business_error error={0};
+    audio_result r=slot_margin(a,0,in->limits.mic_bytes,request.layout[0],&request.extra_ticks[0]);
+    if(r==AUDIO_OK)r=slot_margin(a,1,in->limits.mic_bytes,request.layout[1],&request.extra_ticks[1]);
     if(r==AUDIO_OK)r=audio_iob_business_measure(&request,&p->workspace,&p->budget,&error);
     else error.stage=AUDIO_BUSINESS_BUDGET_AIRTIME;
     memset(p->frame_extent,0,sizeof(p->frame_extent));
@@ -145,6 +146,20 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
             quote->ready_to_consume_bound_us[logical]=(uint32_t)s->max_ready_to_consume_us;
             if(s->sdus!=1 || s->fragments!=1 || b->wire.events!=1 ||
                (d?b->wire.second_flush:b->wire.first_flush)!=1)decision=AUDIO_ADMIT_NATIVE;
+        }
+        /* The quote measures actual DATA. audio_iob_plan_build must still
+         * fit the negotiated maximum plus MIC. Collect additional reasons
+         * per PHY across period pairs in this review's zeroed record. */
+        if(in->tx_body_input && decision==AUDIO_ADMIT_UNKNOWN) {
+            for(unsigned d=0;d<2;d++) {
+                const audio_iob_periodic_extent *e=&p->frame_extent[d];
+                uint16_t spare;
+                if(e->pdu_bytes<e->pdu_limit &&
+                   slot_margin(&b->wire,d,in->limits.mic_bytes,NULL,&spare)!=AUDIO_OK) {
+                    p->current->decisions[index].reasons|=1u<<AUDIO_ADMIT_NATIVE;
+                    break;
+                }
+            }
         }
         /* Match ws63_service_sdu prepare_part: native input holds DATA and
          * the software BODY head, excluding outer fields and MIC. Direction 0
@@ -275,6 +290,7 @@ audio_result ws63_radio_planner_review(ws63_radio_planner *p,const ws63_radio_re
     if(record->result==AUDIO_OK) {
         for(unsigned i=0;i<count;i++) {
             if(p->native_body_blocked)p->selection.candidate[i].reasons|=1u<<AUDIO_ADMIT_NATIVE;
+            p->selection.candidate[i].reasons|=record->decisions[i].reasons;
             record->decisions[i]=p->selection.candidate[i];
         }
         record->selected=p->selection.selected;record->execution_authorized=p->selection.execution_authorized;

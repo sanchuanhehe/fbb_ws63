@@ -191,6 +191,37 @@ class BusinessReview(unittest.TestCase):
         for sdu,pdu in ((0,167),(4096,167),(320,7),(4095,8),(320,2048)):
             with self.assertRaises(ValueError):periodic_extent(sdu,pdu,layout)
 
+    def test_short_body_needs_full_negotiated_slot_evidence(self):
+        for role in (0,1):
+            raw,timed,r,bc,q=fixture(role)
+            # Combine the 320-byte accepted PDU quota with the existing
+            # fixture's service timing fields. Demand only 160 bytes.
+            wire=expected_wire(10000,psk4m=True,logical_id=3)
+            wire=wire[:15]+timed[15:21]+wire[21:]
+            s=''.join(raw.decode().splitlines(True)[:3]).replace(timed.hex(),wire.hex())
+            s+=line('RADIO_REVIEW_INPUT',**dict(r,tx_max=323,max_sdu=640,max_pdu=647))
+            for d in (0,1):
+                s+=line('RADIO_BUSINESS',**dict(bc[d],rate=8000,bits=16))
+                s+=line('RADIO_FRAME_LAYOUT',version=1,slot=0,direction=d,layout_version=1,
+                        linked=1,type_index=1,mic=4,owner_verified=0,execute=0,irq=0)
+            for cid,cost,ticks in ((1,1474,13),(2,197,3)):
+                for d in (0,1):
+                    s+=line('RADIO_FRAME_EXTENT',version=1,slot=0,candidate=cid,direction=d,
+                            sdu=160,pdu_limit=327,data=320,body=163,pdu=167,body_mic=167,
+                            phy=171,outer=4,fragments=1,irq=0)
+                q.update(bytes0=160,bytes1=160,frame0_us=cost,frame1_us=cost,
+                         first=ticks,second=ticks,event=2*ticks,reserve_us=2500+ticks*250+500*role)
+                s+=line('RADIO_REVIEW_ROW',slot=0,candidate=cid,evaluated=1,admitted=0,reasons=28,
+                        calls=1,feasible=1,model=0,stage=0,decision=3,**q,proofs=0,irq=0)
+            def observe(text):
+                return business_review_observation(text.encode(),7,role,wire,frame_version=1,native_version=2)
+            result=observe(s)
+            self.assertTrue(result['observation_pass'],result)
+            self.assertFalse(result['execution_authorized'])
+            for cid in (1,2):
+                prefix=f'candidate={cid} evaluated=1 admitted=0 reasons='
+                self.assertFalse(observe(s.replace(prefix+'28',prefix+'24'))['observation_pass'])
+
     def test_explicit_frame_record_roundtrip_and_rejections(self):
         for role in (0,1):
             raw,wire,*_=fixture(role)

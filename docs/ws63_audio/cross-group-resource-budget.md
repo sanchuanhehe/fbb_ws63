@@ -601,3 +601,41 @@ bash "$d/run.sh" | cmp - "$r/out2.txt"
 bash "$d/new/review.sh" -DEXPECT_PRESERVED_NATIVE=1 | cmp - "$r/new/review.log"
 CONTROL=1 bash "$d/new/review.sh" -DEXPECT_PRESERVED_NATIVE=1 | cmp - "$r/new/control.log"
 ```
+
+### 2026-12-17　周期 BODY 短业务与安装所需的整片时隙
+
+基于 323a15b02。主机可复现同一条候选报价按真实最大 DATA 片得到可行预算，
+但交给 `audio_iob_plan_build` 时拒绝。原生安装在两个方向分别校验
+完整协商 PDU 上限加 MIC 的帧时长，再计入各自的收发间隔。切换业务时仍
+保留这个上限。只有实际业务片长参与估算会漏报已知的安装限制。
+
+| 4 MHz PSK 加 MIC4 的主机对照 | 业务计算 | 保留上限的安装检查 |
+|---|---|---|
+| 160 B DATA，PDU 上限 327 | 167 B 加 MIC，197 µs，含 125 µs 间隔需 3 tick | 327 B 加 MIC，350 µs，需 4 tick |
+| 320 B DATA，PDU 上限 727 | 327 B 加 MIC，350 µs，需 4 tick | 727 B 加 MIC，724 µs，需 7 tick |
+| 48 kHz/24 bit 双声道，5 ms，1440 B，PDU 上限 727 | 2 片/SDU，每 10 ms 每向 4 PDU | 本地额度 2，原资源与原生拒绝保留，未获执行许可 |
+
+对照采用带类型索引的链接态周期布局假设。两个短业务例均为测试输入。
+该表不发布新能力或证明实际空口封装。`ws63_radio_planner.c` 的
+`slot_margin` 复用相同 PHY 计时，保留业务报价、原主拒绝原因与单独的
+NATIVE 位。按本次评审和 PHY 汇集，重新评审会清空，不能用第一方向的余量
+补第二方向。显式 BODY v2 离线按同一上限独立复算。缺 NATIVE 位的负样本
+原观察器误接受，现拒绝。未修改标准报文、已装时间、credit 或 AUTO。
+
+G/T、MIC 0/4、方向不对称、完整/短片、恢复足额时隙、GFSK 与 PSK
+主机对照 28 组。18 组增加 NATIVE，10 组保持原结果。C 初始缺位断言和
+Python 原误报均保留。10 次定向程序、两池 Clang ASan/UBSan 与泄漏检查
+1849/1849、1851/1851 及 407 项工具回归通过。此节点无 SDK 部署或实板结果。
+
+证据 `artifacts/ws63-audio/short-body-ceiling-20261217` 清单 33 项，摘要
+`9e164357358dd315668910ef7aa46cc3a76569f03a7eb2cc58f7b2db66c0ba3d`。
+基线、实际补丁及源码指纹分别见 baseline、applied.diff、source.sha256。
+复算从本地 Git 取基线，在临时目录构建。
+
+```sh
+set -eu
+r=artifacts/ws63-audio/short-body-ceiling-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+bash "$r/replay.sh"
+bash "$r/tools.sh"
+```

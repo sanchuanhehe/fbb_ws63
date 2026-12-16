@@ -290,6 +290,50 @@ static void accepted_slots(void)
     input.accepted.event_interval=input.accepted.first_max_time+input.accepted.second_max_time;
 }
 #ifdef WS63_AUDIO_PCM_PSK4M
+/* Same retained PDU in the measured quote and the real native plan. The
+ * shorter DATA is legal business input, not a supported PCM service claim. */
+static void native_slot_ceiling(unsigned role)
+{
+    const unsigned native=1u<<AUDIO_ADMIT_NATIVE;
+    const audio_radio_reference reference={.generation=7,.sequence=22,.role=(uint8_t)role,
+        .interval_ticks=80,.local_tick=2800,.remote_tick=2800,.observed_us=10000};
+    for(unsigned mic=0;mic<=4;mic+=4)for(unsigned short_mask=0;short_mask<4;short_mask++) {
+        setup(role);business.required_bandwidth_mhz=4;
+        business.security_required=(uint8_t)(mic!=0);
+        input.accepted.first_sdu=input.accepted.second_sdu=320;
+        input.accepted.first_pdu=input.accepted.second_pdu=327;
+        input.limits.max_sdu=AUDIO_MAX_SDU;input.limits.max_pdu=AUDIO_MAX_SDU+7u;
+        input.limits.mic_bytes=(uint8_t)mic;input.limits.buffer_bytes=(uint16_t)(AUDIO_MAX_SDU+mic);
+        input.limits.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;
+        input.tx_body_input=1;input.tx_maximum_sdu=323;
+        for(unsigned d=0;d<2;d++) {
+            input.frame_layout[d]=(audio_iob_periodic_layout){1,1,1,(uint8_t)mic};
+            business.direction[d].sample_rate_hz=short_mask&(1u<<d)?8000u:16000u;
+            business.direction[d].valid_bits=16;
+        }
+        accepted_slots();
+        for(unsigned spare=0;spare<2;spare++) {
+            audio_iob_plan plan;
+            assert(audio_iob_plan_build(&input.accepted,(uint8_t)role,&reference,7,10000,&input.limits,&plan)==AUDIO_OK);
+            run();
+            const ws63_radio_review_record *record=&state.records[spare];
+            const ws63_radio_review_row *row=&record->rows[1];
+            int blocked=short_mask && !spare;
+            assert(row->feasible && row->decision==(short_mask?AUDIO_ADMIT_PEER:AUDIO_ADMIT_UNKNOWN) &&
+                !record->selected && !record->execution_authorized && !row->quote.proofs);
+            for(unsigned d=0;d<2;d++) {
+                unsigned small=!!(short_mask&(1u<<(d^role)));
+                assert(row->frame_extent[d].pdu_limit==327 && row->frame_extent[d].pdu_bytes==(small?167u:327u));
+            }
+            assert(audio_iob_plan_build(&state.budget.wire,(uint8_t)role,&reference,7,10000,&input.limits,&plan)==
+                (blocked?AUDIO_E_UNSUPPORTED:AUDIO_OK));
+            assert(!!(record->decisions[1].reasons&native)==blocked);
+            assert(!(record->decisions[0].reasons&native));
+            ++input.accepted.first_max_time;++input.accepted.second_max_time;
+            input.accepted.event_interval+=2;++input.snapshot.configuration_epoch;
+        }
+    }
+}
 static void native_input_limit(unsigned role)
 {
     for(unsigned small=0;small<2;small++)for(unsigned mic=0;mic<=4;mic+=4) {
@@ -647,7 +691,7 @@ int main(int argc,char **argv)
         r->decision==AUDIO_ADMIT_NATIVE && !state.records[1].selected && !state.records[1].execution_authorized);
     for(unsigned role=0;role<2;role++) {
         strict_receiver(role);stereo_receive_budget(role);native_batch_scope(role);native_body_alternatives(role);
-        native_ceiling(role);native_input_limit(role);
+        native_ceiling(role);native_input_limit(role);native_slot_ceiling(role);
     }
     setup(1);business.required_bandwidth_mhz=4;
     business.direction[0].sample_rate_hz=16000;business.direction[0].valid_bits=16;

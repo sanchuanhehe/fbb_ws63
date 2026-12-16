@@ -512,6 +512,14 @@ def business_review_observation(data, parent, role, accepted_wire=None,version=N
                         wanted=dict(version=1,slot=slot,candidate=c['candidate'],direction=d,**e,irq=0)
                         if matches!=[wanted]:raise ValueError('independent frame extent mismatch')
                         seen_extents.append(key)
+                        # The model measures the DATA actually offered. The
+                        # native plan checks each retained maximum plus MIC.
+                        if native_version==2 and e['pdu']<e['pdu_limit']:
+                            full=frame_us(c['candidate'],e['pdu_limit']+resource['mic'])
+                            slot_us=125*expected['second' if d else 'first']
+                            if (full+wire['inter_us' if d else 'intra_us']>slot_us
+                                    and not c['reasons']&(1<<2)):
+                                raise ValueError('missing native slot rejection for retained PDU ceiling')
                 timing=None
                 if scope['version']>=4:
                     timing=next(v for v in timing_results if v['slot']==slot and v['candidate']==c['candidate'])
