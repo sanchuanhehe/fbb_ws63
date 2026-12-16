@@ -373,6 +373,34 @@ int main(int argc,char **argv)
         relay_finish();
     }
 #endif
+    else if(mode==39) {
+        /* Skip slots both inside and outside the release trace. The relay
+         * only screens for due work. The owner still assigns each ordinal. */
+        relay_setup(1);
+        generation_delay=0;
+        const uint32_t frame[]={0,1,3,4,6,7};
+        for(unsigned i=0;i<sizeof(frame)/sizeof(frame[0]);i++) {
+            uint64_t due=endpoint.origin+frame[i]*UINT64_C(10000);
+            clock_us=endpoint.origin+(uint64_t)source_owner.status.next*10000u-1u;
+            assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending);
+            relay_run(0);
+            assert(transmissions==i && source_owner.status.attempts==i && core.stats.credits==2);
+            clock_us=due+((i%2 || i==2)?9999u:0u);
+            irq=1;
+            ws63_native_work_observe_deadline(endpoint.tx.generation,1,due,due,0);
+            /* Ensure lookup uses the actual due time even on the skipped
+             * ordinal, not the previous hint or most recent timer. */
+            if(clock_us>due)ws63_native_work_observe_deadline(endpoint.tx.generation,2,due+1,clock_us,0);
+            irq=0;
+            assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending);
+            assert(source_attempt.record.scheduled_us==due && source_attempt.record.index==frame[i]);
+            assert(source_attempt.release.due_us==(i<WS63_SOURCE_JOB_SAMPLES?due:0));
+            relay_run(0);
+            assert(!endpoint.fault && transmissions==i+1 && endpoint.next==frame[i]+1 &&
+                endpoint.skipped==frame[i]-i && core.stats.credits==2 && !core.stats.tx_used);
+        }
+        relay_finish();
+    }
     else if(mode>=29 && mode<=33) {
         relay_setup(1);
         uint64_t due=endpoint.origin+20000;

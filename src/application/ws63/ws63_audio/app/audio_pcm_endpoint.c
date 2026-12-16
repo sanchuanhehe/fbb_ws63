@@ -3287,8 +3287,16 @@ void audio_pcm_endpoint_produce(void *unused)
     if(now<window.origin_us)return;
     uint64_t elapsed=now-window.origin_us;
     if(elapsed>=window.duration_us)return;
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+    /* start bounds the last ordinal below UINT32_MAX. Screen for due work
+     * without dividing on every relay wake. The owner still rechecks the
+     * lease and resolves the actual slot before and after generation. */
+    uint64_t advance=(uint64_t)window.next*window.period_us;
+    if(elapsed<advance)return;
+#else
     uint32_t index=(uint32_t)(elapsed/window.period_us);
     if(index<window.next)return;
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
     /* Leave a single prepared copy in the existing scratch, for the Host
      * callback that this same producer wake already publishes. */
@@ -3317,9 +3325,14 @@ void audio_pcm_endpoint_produce(void *unused)
      * or a later Host publication, rather than rereading the latest IRQ then.
      * An IRQ between `now` and this copy is classified independently as after
      * producer entry. It cannot be promoted to this job's wake cause. */
-    if(window.generated<WS63_SOURCE_JOB_SAMPLES)
+    if(window.generated<WS63_SOURCE_JOB_SAMPLES) {
+#ifdef WS63_AUDIO_PCM_SOURCE_OWNER
+        /* Only a skipped slot in the trace prefix needs the exact quotient. */
+        uint32_t index=elapsed-advance<window.period_us?window.next:(uint32_t)(elapsed/window.period_us);
+#endif
         (void)ws63_native_work_source_release_read(window.generation,
             window.origin_us+(uint64_t)index*window.period_us,release);
+    }
 #endif
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
     source_relay.running=1;

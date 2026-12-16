@@ -4654,6 +4654,7 @@ endforeach()
 foreach(source_owner_case RANGE 29 33)
     add_test(NAME source_owner_absolute_window_${source_owner_case} COMMAND test_source_owner_endpoint ${source_owner_case})
 endforeach()
+add_test(NAME source_owner_release_prefix_and_steady COMMAND test_source_owner_endpoint 39)
 
 add_executable(test_source_prearm_endpoint tests/test_source_owner_endpoint.c platform/ws63_native_work.c platform/ws63_control_journal.c)
 foreach(property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_OPTIONS LINK_LIBRARIES)

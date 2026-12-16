@@ -2349,3 +2349,40 @@ d=artifacts/ws63-audio/relay-claim-frontier-20261217
 (cd "$d" && sha256sum --quiet -c SHA256SUMS)
 bash "$d/replay.sh"
 ```
+
+### 2026-12-17　中继生产入口的到期判断
+
+**实装依据。** eb5e14462 的中继函数与 CLAIM 两个源归档一致。G305
+0x26ac40、T301 0x26acc0 调用 __wrap___udivdi3，发生在是否到期、
+是否要读前四次诊断时刻以及是否转交准备的判断之前。与核心持锁选时
+中的 source_index 是两个调用位置。原 SOURCE_DUE_SCOPE 的 not_due
+为 1015 和 739。other 包括还没到起点和已经结束时的让行。即使全数
+从 not_due 扣掉，仍有至少 681 和 218 次未让行且下一帧未到的入口。
+若决策与执行轨迹不变，这 899 次早醒都能避开该宽除法。未换算成耗时，
+也没将它们与 287 次过期建立因果关系。
+
+**修改。** 仅 WS63_AUDIO_PCM_SOURCE_OWNER 的中继入口利用
+audio_pcm_source_start 已检查的序数上界。先排除起点前和终点后，
+再用 elapsed < uint64(next) × period 判断未到。两项均为 32 位，
+乘积不会越过 64 位。周期由原有非零检查保证。首四次计时需要精确
+定时器归属，且只有跨过下一槽才求商。持锁租约、实际生成前后的二次校验、
+原截止点、接收顺序和 credit 保持不变。
+
+**验证。** 新增的真实中继测试在原实现和当前实现都通过，覆盖提前
+1 µs、恰好到期、末 1 µs、前缀内外跳帧、同一槽额外的定时器记录、
+逐帧归还 credit 和收尾。时钟、任务、传输和中断为夹具。
+Clang ASan/UBSan 普通池 1875/1875、1440 B 池 1877/1877。
+同一份 SDK 选项下对比实际 RV32 对象。原函数 920 B，所选 proposed
+970 B，栈帧都为 96 B。另三种共用中间量或分类的对象为 112 或 128 B
+栈帧，未采用。原对象 +0x10e 调用变成首四次且跨槽才到的 +0x3a4。
+没有新板测、射频或时延结论。清单 61 项，摘要
+87eef33ec8ddf407c04e8a3edb24bb052f77c9b812b785ab4660dcba2ae2900a。
+
+```bash
+d=artifacts/ws63-audio/relay-source-entry-20261217
+(cd "$d" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$d/current.sha256"
+PYTHONPATH=tools/ws63_audio python3 -B "$d/audit.py" | cmp - "$d/verified.json"
+python3 -B "$d/object.py" proposed "$(mktemp -d)/candidate"
+bash "$d/host.sh"
+```
