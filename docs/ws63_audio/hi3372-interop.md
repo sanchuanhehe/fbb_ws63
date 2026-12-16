@@ -10490,3 +10490,34 @@ bash "$s/replay.sh"
 ```
 
 清单 480 项，SHA-256 `5168989d0d3dcb3e5c9fa3f0b58741b0a474837c75d80328e696fa59931c0245`。
+
+### 2026-12-17　方格 STOP、播放和方法计时的 SDK 链接复核
+
+源码 `e32a70f5d` 包含 `fa1674e1c` 和 `d5ff3cb6c`。从上一版
+`hi3372-start-sdk-20261217/build.sh` 仅换输出目录，使用相同的
+demo_bmic_rx、400 ms 先收和 CCM1 选项。SDK 的五个依赖摘要相同，
+bmic `79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36`。
+应用覆盖源码仅 peer_configure.c、peer_local_audio.c 有差异。
+公共头的额外变更是提交次序注释，去注释后核对一致。
+
+| 链接检查 | 结果 |
+|---|---|
+| AS 方法 | channel_method 的三个调用点经 0x7005aab8 到 sample_method_time |
+| 本地 STOP | 0x7005a434 调用，5 个时限检查经 0x70060ad4 到 stop_time_left |
+| PCM 入槽 | 0x70060e82 检查 12 槽，复制 320 B 的目标解析为 map 内 memcpy 0x246f4。0x70060eb8 再核对成员，0x70060ef4 有条件更新上界，0x70060efa 发布状态 2 |
+| 保留项 | 初始 60000 µs，记录 960 B，原接收包装及 START 到提交的顺序检查通过 |
+
+ELF `549e2950ccca8f5f63b780e35ba3657ff5693f7b1a1d6505cde61311865feca4`，
+签名应用 `6585d3ce73ee160350a73197fd4f0b9c5c0f5b463a7843b005ab814f2d845f87`，
+1,209,632 B。清单共 19 项，摘要
+`1dede67ad308c3415b59c72ddc5f9695e23b3e666dedf1dcc36ae9e88fc8476c`。
+此处只核对链接产物，未发起部署、实板通信或 SDR 采集。原 CDC1 结果继续
+适用原实装，候选没有引入独立 MIC 服务。
+
+```bash
+s=artifacts/ws63-audio/hi3372-stop-sdk-20261217
+(cd "$s" && sha256sum --quiet -c SHA256SUMS)
+bash "$s/linked.sh" | cmp - "$s/linked.asm"
+python3 "$s/check.py" | cmp - "$s/verified.json"
+# 如需重新构建，复制 build.sh 并改用新输出目录。
+```
