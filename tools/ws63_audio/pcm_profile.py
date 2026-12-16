@@ -925,6 +925,10 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if (len(framing)!=2 or any(type(v) is not int or v not in (0,1) for v in framing) or len(set(framing))!=1 or
         framing[0] and not all(b.get('service_channel_audit') is True for b in expected.values())):
         raise ValueError('matching explicit frame contract records required')
+    native_review=[b.get('radio_native_review_version',0) for b in expected.values()]
+    if (any(type(v) is not int or v not in (0,1) for v in native_review) or len(set(native_review))!=1 or
+        native_review[0] and not framing[0]):
+        raise ValueError('matching native review policy and explicit frame contract required')
     buffers=[b.get('radio_buffer_contract_version',0) for b in expected.values()]
     if (len(buffers)!=2 or any(type(v) is not int or v not in (0,1) for v in buffers) or len(set(buffers))!=1 or
         buffers[0] and not all(b.get('service_channel_audit') is True for b in expected.values())):

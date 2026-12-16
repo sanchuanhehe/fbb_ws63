@@ -10561,3 +10561,11 @@ CDC1 允许丢样的时隙复核。在仓库根目录使用上述依赖、固定
 独立检查两路控制头，最后列出前导与同步区频偏。未证明实际丢样量或物理发送方向。
 无归档时用 PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_coupler_ft1_gaps
 执行合成测试。包含旧 PHY 评审的全套回归还要按前文提供冻结的 nearlink_sdr 路径。
+
+2026-12-16  原生业务上限复算
+  build_audio.py 和 control_campaign.py 在服务通道构建和两侧清单中保留
+  radio_native_review_version=1。business_review_evidence.py 对实测 wire
+  复核事件数下界、FT、业务周期及完整 PDU 预算。无此字段的旧记录沿用旧模型。
+  评审在安装之后，不能据此判定已执行切换。离线测试不接触设备。
+    PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_business_review_evidence test_pcm_profile
+  输入、输出和单声道容量对照见 docs/ws63_audio/cross-group-resource-budget.md。

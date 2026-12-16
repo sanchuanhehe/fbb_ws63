@@ -160,6 +160,10 @@ enum { AUDIO_WS63_PCM_CAPACITY=640, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=20000 };
 enum { AUDIO_WS63_PCM_CAPACITY=320, AUDIO_WS63_PCM_DEFAULT_PERIOD_US=10000 };
 #endif
 #endif
+/* Fixed policy of ws63_native_iob_translate_owned before the MIC. In
+ * COMPLETE_PDU mode this limits the negotiated PDU ceiling, not just the
+ * DATA or the shorter packet being budgeted. Independent of actual EM size. */
+enum { AUDIO_WS63_NATIVE_BUFFER_BEFORE_MIC=AUDIO_MAX_SDU };
 /* Direction offsets/event interval are derived from complete airtime plus
  * explicit diagnostic policy in audio_ws63_profile.c, never duplicated slot
  * constants here. Selected radio row, shared by proposal and native translation. High-rate

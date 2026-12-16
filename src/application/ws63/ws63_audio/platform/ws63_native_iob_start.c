@@ -48,7 +48,8 @@ audio_result ws63_native_iob_translate_owned(const audio_iob_wire *w,const ws63_
     /* Generic/diagnostic native capacity stays distinct from the service profile.
      * Formal service proposals are selected and matched by audio_ws63_profile. */
     audio_iob_limits limits={.airtime=audio_ws63_radio_airtime,.max_sdu=AUDIO_MAX_SDU,
-        .max_pdu=AUDIO_MAX_SDU+7u,.buffer_bytes=AUDIO_MAX_SDU+AUDIO_WS63_MIC_BYTES,.mic_bytes=AUDIO_WS63_MIC_BYTES,
+        .max_pdu=AUDIO_MAX_SDU+7u,
+        .buffer_bytes=AUDIO_WS63_NATIVE_BUFFER_BEFORE_MIC+AUDIO_WS63_MIC_BYTES,.mic_bytes=AUDIO_WS63_MIC_BYTES,
 #ifdef WS63_AUDIO_PCM_BODY_PERIODIC
         /* Conservative complete-PDU capacity includes the BODY and outer
          * model extent; native owned copy still checks actual BODY+MIC. */

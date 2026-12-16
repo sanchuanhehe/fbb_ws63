@@ -123,6 +123,18 @@ class BusinessReview(unittest.TestCase):
             result=business_review_observation(full,7,role,wire,frame_version=1)
             self.assertTrue(result['observation_pass'],result)
             self.assertTrue(result['checks']['independent_periodic_frame_contract'])
+            # The previous observer accepted the model even without the
+            # fixed COMPLETE_PDU blocker. Replay it only as a legacy result.
+            for n in (1,True,2):
+                self.assertFalse(business_review_observation(full,7,role,wire,
+                    frame_version=1,native_version=n)['observation_pass'])
+            limited=full.replace(b'reasons=2072 ',b'reasons=2076 ').replace(b'reasons=1040 ',b'reasons=1044 ')
+            now=business_review_observation(limited,7,role,wire,frame_version=1,native_version=1)
+            self.assertTrue(now['observation_pass'],now)
+            self.assertTrue(now['checks']['native_batch_and_complete_pdu_accounted'])
+            self.assertFalse(now['execution_authorized'])
+            self.assertFalse(business_review_observation(limited.replace(b'reasons=2076 ',b'reasons=2072 '),
+                7,role,wire,frame_version=1,native_version=1)['observation_pass'])
             self.assertFalse(result['execution_authorized']);self.assertFalse(result['physical_bound_verified'])
             # Old schema must not silently reinterpret new frame evidence.
             self.assertFalse(business_review_observation(full,7,role,wire)['observation_pass'])
@@ -230,6 +242,16 @@ class BusinessReview(unittest.TestCase):
             r=business_review_observation(raw,7,role,wire,version=4)
             self.assertTrue(r['observation_pass'],r);self.assertTrue(r['samples'][1]['timing_unknown'])
             self.assertFalse(r['full_acceptance']);self.assertFalse(r['execution_authorized'])
+            # Same bytes per SDU, twice the rate. Missing Host bounds keep
+            # timing UNKNOWN alongside the 5ms-only batch exclusion.
+            stereo=raw.replace(b'channels=1 periods=1 p0=10000',b'channels=2 periods=1 p0=5000')
+            stereo=stereo.replace(b'deadline_us=100000 sink_us=60000',b'deadline_us=30000 sink_us=10000')
+            self.assertFalse(business_review_observation(stereo,7,role,wire,version=4,native_version=1)['observation_pass'])
+            stereo=stereo.replace(b'reasons=2072 ',b'reasons=2076 ').replace(b'reasons=1040 ',b'reasons=1044 ')
+            report=business_review_observation(stereo,7,role,wire,version=4,native_version=1)
+            self.assertTrue(report['observation_pass'],report)
+            self.assertTrue(report['samples'][1]['timing_unknown'])
+            self.assertFalse(report['execution_authorized'])
             for bad in (raw.replace(b'reason=10',b'reason=0'),raw.replace(b'min0_us=0',b'min0_us=1'),
                         raw.replace(b'schema=2',b'schema=1'),raw.replace(b'origin=1',b'origin=0'),
                         raw.replace(b'specified=0',b'specified=16'),raw.replace(b'complete_bound_us=3000',b'complete_bound_us=3001'),
@@ -238,6 +260,12 @@ class BusinessReview(unittest.TestCase):
         b=dict(selected_build(),service_channel_audit=True,pcm_delivery_semantics_version=1,
             pcm_receive_budget_version=1,pcm_playout_tracking_experiment=False,radio_business_review_version=4)
         self.assertEqual(campaign_profile({'a':b,'b':b}),(10000,1440,False))
+        native=dict(b,radio_frame_contract_version=1,radio_native_review_version=1)
+        self.assertEqual(campaign_profile({'a':native,'b':native}),(10000,1440,False))
+        for field,value in [('radio_native_review_version',True),('radio_native_review_version',0),
+                            ('radio_frame_contract_version',0)]:
+            with self.assertRaises(ValueError):
+                campaign_profile({'a':native,'b':dict(native,**{field:value})})
         with self.assertRaises(ValueError):campaign_profile({'a':b,'b':dict(b,radio_business_review_version=3)})
         with self.assertRaises(ValueError):campaign_profile({'a':dict(b,pcm_receive_budget_version=0),'b':dict(b,pcm_receive_budget_version=0)})
 
@@ -293,6 +321,31 @@ class BusinessReview(unittest.TestCase):
             row=next(l for l in raw.splitlines(keepends=True) if l.startswith(('[AUDIOCTRL] '+tag+' ').encode()))
             for bad in (raw+row,raw.replace(row,b'',1),raw.replace(row,row.replace(b' irq=0',b' irq=0 irq=0'),1)):
                 self.assertFalse(business_review_observation(bad,7,0,wire)['observation_pass'],tag)
+
+    def test_native_batch_scope(self):
+        for role in (0,1):
+            raw,wire,resource,business,quote=fixture(role)
+            # Byte offsets in the canonical 56B ESTABLISH, not C offsets.
+            for i,field in ((14,'events'),(52,'first_flush'),(53,'second_flush')):
+                changed=wire[:i]+bytes([2])+wire[i+1:]
+                parsed=decode_wire(changed.hex())
+                self.assertEqual(parsed[field],2)
+                expected=quote.copy()
+                if field=='events':
+                    expected.update(nse=2,reserve_us=9250+500*role)
+                    self.assertIsNone(calculate(dict(parsed,events=3),resource,business,2))
+                else:
+                    expected['bound%d_us'%(role^(i-52))]+=10000
+                self.assertEqual(calculate(parsed,resource,business,2),expected)
+                data=raw.replace(wire.hex().encode(),changed.hex().encode())
+                data=data.replace(b'reasons=2072 ',b'reasons=2076 ')
+                for k,v in expected.items():
+                    data=data.replace(f'{k}={quote[k]} '.encode(),f'{k}={v} '.encode())
+                self.assertFalse(business_review_observation(data,7,role,changed,native_version=1)['observation_pass'])
+                data=data.replace(b'reasons=1040 ',b'reasons=20 ').replace(b'decision=10 ',b'decision=2 ')
+                report=business_review_observation(data,7,role,changed,native_version=1)
+                self.assertTrue(report['observation_pass'],report)
+                self.assertFalse(report['execution_authorized'])
 
     def test_actual_pcm_change_recomputes_count_and_resource_rejection(self):
         _,wire,r,b,_=fixture(1);r.update(max_sdu=4095,max_pdu=2043,buffer=2047)

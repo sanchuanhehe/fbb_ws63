@@ -96,11 +96,64 @@ static void rejected_service(audio_iob_service_reason reason,unsigned sdu)
     assert(r->calls==1 && !r->feasible && r->model_result==(unknown?AUDIO_E_BUSY:AUDIO_E_TIMEOUT));
     assert(r->error.stage==AUDIO_BUSINESS_BUDGET_SERVICE && r->error.service.reason==reason &&
         r->error.service.direction==0 && r->error.service.sdu==sdu);
+    /* The service rejection is primary. Timing inputs cannot repair a
+     * 5ms-only business on this 10ms, single-SDU-per-group adapter. */
+    assert(record->decisions[1].reasons&(1u<<AUDIO_ADMIT_NATIVE));
     assert(r->decision==(unknown?AUDIO_ADMIT_UNKNOWN:AUDIO_ADMIT_DEADLINE) &&
         (record->decisions[1].reasons&(1u<<r->decision)) && !record->decisions[1].admitted);
     assert(r->lease_result==AUDIO_E_STATE && r->rx_lease_result==AUDIO_E_STATE &&
         !r->quote.proofs && !record->selected && !record->execution_authorized);
     ++input.snapshot.configuration_epoch;
+}
+static void native_batch_scope(unsigned role)
+{
+    /* Synthetic post-reservation input. Preserve both opportunities for
+     * one new SDU. An extra event does not promise a retry. */
+    setup(role);input.accepted.events=2;
+    input.tx_lease.known=AUDIO_TX_LEASE_ALL; /* ideal retirement, no RF claim */
+    input.tx_lease.submit=(audio_submit_credit){17,2,0};run();
+    const ws63_radio_review_record *record=&state.records[0];
+    const ws63_radio_review_row *row=&record->rows[1];
+    assert(row->feasible && row->events==2 && row->new_pdus[0]==1 && row->new_pdus[1]==1 &&
+        row->quote.reservation_us==9250u+role*500u && row->decision==AUDIO_ADMIT_NATIVE &&
+        !row->quote.proofs && !record->selected && !record->execution_authorized);
+    assert(row->lease_result==AUDIO_OK && row->lease.submit_result==AUDIO_OK &&
+        row->lease.public_tx.peak_units==2 && row->lease.native.longest_hold_us==10529u+role*1750u);
+    /* A third opportunity cannot disappear when rebuilding the quota. */
+    input.accepted.events=3;++input.snapshot.configuration_epoch;run();
+    row=&state.records[1].rows[1];
+    assert(!row->feasible && row->error.stage==AUDIO_BUSINESS_BUDGET_SLOTS &&
+        (state.records[1].decisions[1].reasons&(1u<<AUDIO_ADMIT_NATIVE)));
+    for(unsigned d=0;d<2;d++) {
+        setup(role);
+        if(d)input.accepted.second_flush=2;else input.accepted.first_flush=2;
+        input.tx_lease.known=AUDIO_TX_LEASE_ALL;input.tx_lease.callback_us=15000;
+        input.tx_lease.submit=(audio_submit_credit){17,2,0};
+        run();row=&record->rows[1];
+        assert(row->feasible && row->events==1 && row->decision==AUDIO_ADMIT_NATIVE &&
+            row->lease_result==AUDIO_OK && row->lease.submit_result==AUDIO_E_RESOURCE &&
+            row->quote.ready_to_consume_bound_us[d^role]==83750 &&
+            row->quote.ready_to_consume_bound_us[1u-(d^role)]==73750 &&
+            !row->quote.proofs && !record->selected && !record->execution_authorized);
+    }
+    /* One direction may have no eligible period. A second, compatible
+     * alternative must not inherit a blanket exclusion from the first. */
+    setup(role);business.required_bandwidth_mhz=4;
+    business.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+    for(unsigned d=0;d<2;d++)business.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+    audio_business_direction *b=&business.direction[role];
+    b->period_us[0]=b->preferred_period_us=5000;
+    run();assert(record->rows[1].decision==AUDIO_ADMIT_UNKNOWN &&
+        (record->decisions[1].reasons&(1u<<AUDIO_ADMIT_NATIVE)));
+    b->period_count=2;b->period_us[1]=10000;++input.snapshot.configuration_epoch;run();
+    record=&state.records[1];
+    assert(record->rows[1].calls==2 && !record->rows[1].feasible &&
+        (record->decisions[1].reasons&(1u<<AUDIO_ADMIT_UNKNOWN)) &&
+        !(record->decisions[1].reasons&(1u<<AUDIO_ADMIT_NATIVE)) && !record->execution_authorized);
+    /* The catalog precheck runs before the core validates period_count. */
+    setup(role);business.direction[role].period_count=AUDIO_BUSINESS_PERIODS+1u;
+    assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_E_ARGUMENT);
+    assert(ws63_radio_planner_finish(&state,7,1,10500,1)==AUDIO_E_ARGUMENT && !state.busy);
 }
 static void stereo_receive_budget(unsigned role)
 {
@@ -151,6 +204,83 @@ static void accepted_slots(void)
     }
     input.accepted.event_interval=input.accepted.first_max_time+input.accepted.second_max_time;
 }
+#ifdef WS63_AUDIO_PCM_PSK4M
+static void native_ceiling(unsigned role)
+{
+    const audio_radio_reference reference={.generation=7,.sequence=22,.role=(uint8_t)role,
+        .interval_ticks=80,.local_tick=1600,.remote_tick=1600,.observed_us=10000};
+    /* The declared maximum, not the size of this packet, reaches the
+     * installer's buffer check. Isolate the gate with a single small SDU. */
+    for(unsigned mic=0;mic<=4;mic+=4)for(unsigned over=0;over<=2;over++) {
+        setup(role);
+        input.limits.mic_bytes=(uint8_t)mic;input.limits.buffer_bytes=1528;
+        input.limits.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;
+        business.security_required=(uint8_t)(mic!=0);business.required_bandwidth_mhz=4;
+        input.frame_layout[0]=input.frame_layout[1]=(audio_iob_periodic_layout){1,1,1,(uint8_t)mic};
+        input.accepted.first_sdu=input.accepted.second_sdu=320;
+        input.accepted.first_pdu=AUDIO_MAX_SDU+(over==1);
+        input.accepted.second_pdu=AUDIO_MAX_SDU+(over==2);
+        for(unsigned d=0;d<2;d++) {
+            business.direction[d].sample_rate_hz=16000;business.direction[d].valid_bits=16;
+            uint16_t required=0;
+            assert(audio_iob_buffer_measure(320,d?input.accepted.second_pdu:input.accepted.first_pdu,
+                (uint8_t)mic,AUDIO_IOB_BUFFER_COMPLETE_PDU,&required)==AUDIO_OK);
+            assert((required>AUDIO_MAX_SDU+mic)==(over==1u+d));
+        }
+        accepted_slots();
+        input.limits.max_sdu=input.tx_maximum_sdu=AUDIO_MAX_SDU;
+        input.limits.max_pdu=AUDIO_MAX_SDU+7u;
+        audio_iob_plan plan;
+        assert(audio_iob_plan_build(&input.accepted,(uint8_t)role,&reference,7,10000,&input.limits,&plan)==AUDIO_OK);
+        audio_iob_limits fixed=input.limits;
+        fixed.buffer_bytes=(uint16_t)(AUDIO_MAX_SDU+mic);
+        audio_iob_plan saved;memcpy(&saved,&plan,sizeof(saved));
+        assert(audio_iob_plan_build(&input.accepted,(uint8_t)role,&reference,7,10000,&fixed,&plan)==
+            (over?AUDIO_E_UNSUPPORTED:AUDIO_OK));
+        if(over)assert(!memcmp(&saved,&plan,sizeof(saved)));
+        run();
+        const ws63_radio_review_record *record=&state.records[0];
+        const ws63_radio_review_row *row=&record->rows[1];
+        assert(row->feasible && row->frame_extent[0].pdu_bytes==327 && row->frame_extent[1].pdu_bytes==327 &&
+            row->model_result==AUDIO_OK && row->decision==AUDIO_ADMIT_UNKNOWN);
+        assert(!!(record->decisions[1].reasons&(1u<<AUDIO_ADMIT_NATIVE))==!!over);
+        assert(!record->selected && !record->execution_authorized);
+        if(over) { /* candidate query clamps the retained quota to limits.max_pdu */
+            ++input.snapshot.configuration_epoch;input.limits.max_pdu=AUDIO_MAX_SDU;run();
+            assert(state.records[1].rows[1].feasible &&
+                !(state.records[1].decisions[1].reasons&(1u<<AUDIO_ADMIT_NATIVE)));
+        }
+    }
+#ifdef WS63_AUDIO_PCM_1440_POOL
+    /* Hold BN1 and the legacy 10 ms 1440-byte wire fixed to isolate just
+     * storage accounting, below the independent 320-byte profile guard. */
+    setup(role);
+    audio_iob_limits lim=input.limits;lim.max_sdu=1440;lim.max_pdu=1447;
+    lim.buffer_layout=AUDIO_IOB_BUFFER_SINGLE_SDU;lim.buffer_bytes=1444;
+    audio_iob_plan mono;
+    assert(audio_iob_plan_build(&input.accepted,(uint8_t)role,&reference,7,10000,&lim,&mono)==AUDIO_OK);
+    assert(mono.tx.buffer_bytes==1444 && mono.tx.storage_bytes==1451);
+    input.limits=lim;run();
+    assert(state.records[0].rows[1].feasible && !(state.records[0].decisions[1].reasons&(1u<<AUDIO_ADMIT_NATIVE)));
+    lim.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;
+    assert(audio_iob_plan_build(&input.accepted,(uint8_t)role,&reference,7,10000,&lim,&mono)==AUDIO_E_UNSUPPORTED);
+    lim.buffer_bytes=1450;
+    assert(audio_iob_plan_build(&input.accepted,(uint8_t)role,&reference,7,10000,&lim,&mono)==AUDIO_E_UNSUPPORTED);
+    lim.buffer_bytes=1451; /* model-only counterfactual */
+    assert(audio_iob_plan_build(&input.accepted,(uint8_t)role,&reference,7,10000,&lim,&mono)==AUDIO_OK);
+    assert(mono.tx.buffer_bytes==1451 && mono.rx.buffer_bytes==1451);
+#endif
+    /* A timed 5 ms stereo query may fail before resource analysis.
+     * Keep that cause in addition to the fixed native storage limit. */
+    stereo_request(role);input.limits.buffer_bytes=1528;
+    input.limits.buffer_layout=AUDIO_IOB_BUFFER_COMPLETE_PDU;
+    input.frame_layout[0]=input.frame_layout[1]=(audio_iob_periodic_layout){1,1,1,4};
+    business.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+    for(unsigned d=0;d<2;d++)business.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+    rejected_service(AUDIO_SERVICE_TIMING_UNKNOWN,0);
+    assert(state.records[0].decisions[1].reasons&(1u<<AUDIO_ADMIT_NATIVE));
+}
+#endif
 static void framed(void)
 {
     for(unsigned role=0;role<2;role++)for(unsigned secure=0;secure<2;secure++) {
@@ -398,7 +528,7 @@ int main(int argc,char **argv)
         !r->lease.native.fits && r->lease.public_tx.peak_units==4 && r->lease.public_tx.fits &&
         r->lease.submit_result==AUDIO_E_RESOURCE &&
         r->decision==AUDIO_ADMIT_NATIVE && !state.records[1].selected && !state.records[1].execution_authorized);
-    for(unsigned role=0;role<2;role++)stereo_receive_budget(role);
+    for(unsigned role=0;role<2;role++){stereo_receive_budget(role);native_batch_scope(role);native_ceiling(role);}
     setup(1);business.required_bandwidth_mhz=4;
     business.direction[0].sample_rate_hz=16000;business.direction[0].valid_bits=16;
     run();r=&state.records[0].rows[1];

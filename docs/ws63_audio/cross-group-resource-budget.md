@@ -443,3 +443,44 @@ PCM 仍占用额度。另按 5 ms 绝对相位约束工作结束，24549 个候�
   复核 SDK 快照。该目录还含 host.sh、limit.sh、sdk.py 及原始结果，应在
   副本和新输出目录重建。24 项 SHA256SUMS 的摘要为
   `1e4d8670f39df7ee75da62e2ffca6f27a3382eec455ea1f9d7d52eb6e976492a`。
+
+### 2026-12-16　业务评审保留已协商机会和原生缓冲限制
+
+旧评审先把每组事件数写回 1。多 SDU 或非单次 FT 的组合可能先因时限未知返回，
+没有同时标记执行适配层缺口。另一反例是有充足 EM 的短帧。当前帧能放下，
+按协商上限保留的完整 PDU 却超过安装器的固定预算。见原版断言
+`artifacts/ws63-audio/host-capacity-review-20261216/ceiling/red-ON.ctest.log`。
+
+现在以协商事件数作下界，按两个方向的新包需求再增加事件。多一次机会不会
+自动证明重传。当前执行链每向要求一组一个 SDU、一次事件、FT=1，若任一方向
+没有与组周期匹配的备选周期，独立保留 NATIVE 缺口。若存在可选周期，仍须
+逐组合检查。本约束仅描述现有服务和适配层，不能扩展为硬件限制。
+
+周期帧的 COMPLETE_PDU 以每向 min(协商 PDU 上限, max_pdu) 加 MIC 做容量检查，
+采用安装器的 AUDIO_WS63_NATIVE_BUFFER_BEFORE_MIC，真实 EM 另验。历史单声道
+10 ms 的 SINGLE_SDU 语义保留。两种策略都不把业务长度当成完整空口长度。
+
+| 1440 B 业务例 | 受保护本地预算 | 结论 |
+|---|---:|---|
+| 旧单声道单 SDU，MIC4 | 1444 B | 只验本地 SDU 容量 |
+| 链接周期模型、带索引、PDU 上限 1447、MIC4 | 1451 B | 1450 仍不足，原生 1444 更不足 |
+| 5 ms 双声道装入 10 ms 组 | 每向两个独立 SDU | BN、时限和公开额度仍需分别准入 |
+
+**证据层级。** 历史四份板端记录只实见 1528 B EM、PDU 1447、MIC4 和 tx_max
+1440。uart-replay.json 保留摘要及路径。没有据此增加新能力。公开 PCM 及实际
+周期路径仍有限制。48 kHz、24 bit 双声道 5 ms
+的正式建链与运行未验。本次为安装后的候选评审，主拒绝和 UNKNOWN 保留。
+不改变当前安装、收发、加密、credit 或调度。
+
+上述证据目录的 82 项清单摘要为
+`e0d98154381f24732e422bf4ff37f70c0e9a80546217e062982eba3c4e60d5f0`。
+合入前基线 777255e6f。host/host.sh 的两套 Clang 消毒器测试 1838/1838、
+1839/1839。paired.log 为 118 项工具测试。未为这项评审单独烧录。
+
+```sh
+k=artifacts/ws63-audio/host-capacity-review-20261216
+(cd "$k" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$k/ceiling/check_uart.py" "$PWD" | cmp - "$k/uart-replay.json"
+PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_body_transport_profile \
+  test_control_campaign test_gfsk2m_build test_host_wall test_pcm_profile test_business_review_evidence
+```

@@ -42,6 +42,23 @@ static int peer_phy(const audio_iob_wire *a,const audio_ws63_radio_entry *m)
            a->first_pilot==m->pilot && a->second_pilot==m->pilot &&
            a->first_crc_type==m->crc_type && a->second_crc_type==m->crc_type;
 }
+/* Necessary for this adapter, never proof of execution. The candidate
+ * retains the accepted group and FT. If a direction cannot offer even one
+ * period equal to the group, no period pair can use our single-SDU path.
+ * Keep this missing evidence even if timing or capacity fails first.
+ * audio_radio_review validates the contract after building the catalog. */
+static int native_batch_possible(const audio_iob_wire *a,const audio_business_contract *business)
+{
+    if(a->events!=1 || a->first_flush!=1 || a->second_flush!=1)return 0;
+    for(unsigned d=0;d<2;d++) {
+        const audio_business_direction *b=&business->direction[d];
+        if(!b->enabled || b->period_count>AUDIO_BUSINESS_PERIODS)return 0;
+        unsigned i=0;
+        while(i<b->period_count && b->period_us[i]!=a->group_interval*125u)++i;
+        if(i==b->period_count)return 0;
+    }
+    return 1;
+}
 static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radio_query *q,audio_radio_quote *quote)
 {
     ws63_radio_planner *p=user;const ws63_radio_review_input *in=&p->input;
@@ -73,7 +90,10 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
         if(size>in->limits.max_pdu)size=in->limits.max_pdu;
         if(d)p->trial.second_pdu=(uint32_t)size;else p->trial.first_pdu=(uint32_t)size;
     }
-    p->trial.events=1;p->trial.first_new_packets=p->trial.second_new_packets=15;
+    /* A post-reservation review must not drop accepted opportunities.
+     * The business core increases NSE for new demand and derives BN
+     * independently. Extra events are not a retry guarantee. */
+    p->trial.first_new_packets=p->trial.second_new_packets=15;
     audio_iob_business_request request={.query=q,.profile=&p->trial,.limits=in->limits,.parent=in->parent,
         .first_direction=in->first_direction,.max_events=15};
     for(unsigned d=0;d<2;d++)request.layout[d]=in->frame_layout[d].version?&in->frame_layout[d]:NULL;
@@ -116,7 +136,8 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
             quote->period_us[logical]=d?b->wire.second_period_us:b->wire.first_period_us;
             quote->sdu_bytes[logical]=d?b->wire.second_sdu:b->wire.first_sdu;
             quote->ready_to_consume_bound_us[logical]=(uint32_t)s->max_ready_to_consume_us;
-            if(s->sdus!=1 || s->fragments!=1 || b->wire.events!=1)decision=AUDIO_ADMIT_NATIVE;
+            if(s->sdus!=1 || s->fragments!=1 || b->wire.events!=1 ||
+               (d?b->wire.second_flush:b->wire.first_flush)!=1)decision=AUDIO_ADMIT_NATIVE;
         }
         if(decision==AUDIO_ADMIT_UNKNOWN && quote->sdu_bytes[0]>in->tx_maximum_sdu)decision=AUDIO_ADMIT_RESOURCE;
         /* A capacity shortage must not disguise an already-known unsupported
@@ -202,9 +223,19 @@ audio_result ws63_radio_planner_review(ws63_radio_planner *p,const ws63_radio_re
     record->group_ticks=in->accepted.group_interval;record->phase_us=in->parent.phase_us;
     record->anchor_us=in->accepted.anchor_delay_us;record->reference_us=in->accepted.reference_delay_us;
     audio_radio_candidate candidates[WS63_RADIO_ROWS];
+    unsigned common=AUDIO_RADIO_STANDARD;
+    if(native_batch_possible(&in->accepted,business))common|=AUDIO_RADIO_NATIVE;
+    /* Explicit layouts retain min(negotiated PDU, max_pdu) in each query.
+     * COMPLETE_PDU storage checks that ceiling plus MIC, even if the actual
+     * packet is shorter and the physical EM block is larger. Keep the
+     * airtime/timing evaluation and independent primary rejection intact. */
+    if(in->frame_layout[0].version && in->limits.max_pdu>AUDIO_WS63_NATIVE_BUFFER_BEFORE_MIC &&
+       (in->accepted.first_pdu>AUDIO_WS63_NATIVE_BUFFER_BEFORE_MIC ||
+        in->accepted.second_pdu>AUDIO_WS63_NATIVE_BUFFER_BEFORE_MIC))
+        common&=~(unsigned)AUDIO_RADIO_NATIVE;
     for(size_t i=0;i<count;i++) {
         const audio_ws63_radio_entry *m=&catalog[i];
-        unsigned evidence=AUDIO_RADIO_STANDARD|AUDIO_RADIO_NATIVE;
+        unsigned evidence=common;
         if(peer_phy(&in->accepted,m))evidence|=AUDIO_RADIO_PEER;
         candidates[i]=(audio_radio_candidate){m->kind+1u,AUDIO_WS63_RADIO_CATALOG_VERSION,
             (uint8_t)(1u<<m->bandwidth),(uint8_t)evidence};
