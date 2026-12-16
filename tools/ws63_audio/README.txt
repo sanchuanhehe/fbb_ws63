@@ -10572,3 +10572,19 @@ CDC1 允许丢样的时隙复核。在仓库根目录使用上述依赖、固定
   评审在安装之后，不能据此判定已执行切换。离线测试不接触设备。
     PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_business_review_evidence test_pcm_profile
   输入、输出和单声道容量对照见 docs/ws63_audio/cross-group-resource-budget.md。
+
+CDC1 带边补充复核（单次旧采样，离线）
+仓库根目录，Python 3.11+、NumPy、SciPy、已封存双路 IQ、两端观测和上文 air.json。
+命令均只读，不连接或操作板子和 E310。标准输出是 JSON，不导出密钥、帧正文或标签。
+  a=artifacts/ws63-audio
+  t="$a/hi3372-ccm-dual-window-20261216"
+  air="$a/hi3372-ccm-dual-result-20261216/air.json"
+  ref=../../opensparklink/sparklink-hw/tb/phy/ft1_reference.py
+  export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+  python3 -B tools/ws63_audio/coupler_ft1_edges.py "$t" "$air" --diagnose-agc --workers 2
+  python3 -B tools/ws63_audio/coupler_ft1_edges.py "$t" "$air" --diagnose-agc --workers 3 --cross-reference "$ref"
+  python3 -B -m unittest test_coupler_ft1_edges
+第一条复用原六个数字频点的固定观察，另查 ±7 MHz。逐项列直接和折叠匹配、
+允许丢扫描的备选、留一预测、本地 PD 持有区间与有效任务快照。第二条使用
+摘要固定的本机标准模型独立复算相同位置的白化和多项式余数。双路分区相等
+只比较两个接收视图。两项都不执行独立 MIC 验算，不修改原方向或交付判据。

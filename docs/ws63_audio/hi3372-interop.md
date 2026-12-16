@@ -9625,3 +9625,17 @@ all.log 的 136 项离线测试通过。复核命令见 tools/ws63_audio/hi3372_
 `18ac36481b2777db04e0d27e1c4bfcb51d175810cae484baf27a9bf0083be4c4`。
 binding.json 固定 28 个输入。既有 --ccm-service-scope 改查本轮构建留存的
 T 端源码，保留原摘要和指令入口检查，输出与 active-scope.json 逐字节相同。
+
+### 2026-12-16　CDC1 首个非空拒收的补充证据
+
+见 coupler-rf-evidence.md 的带边复核。相同 IQ 另有 14 个数据 CRC24 合格
+视图，首次非空候选推进到事件 52。T 原始描述符按整块 72 B 的 +2 取状态
+半字，+26 取长度字段。0x80d0 在本机按 DONE 和错误掩码归为 0x8010。
+G 同事件任务双读的发送队头为空。无实发 TXPD，不能由 G 受理或 T 拒收反推。
+有条件定位与唯一实包关联分列。两向独立验算、唯一 TXPD—IQ—RXPD 仍为 0。
+
+复核原厂生成记录。WS63 的 closed_comp/evt_task_gle_test_mode_isr.c.xml
+只提供 status、ble_gle_rxlen 和 rxpd_index，em_gle_rx_desc.c.xml 记录释放索引。
+sle_factory_manager.h 的 sle_rf_trx_end_cmp_evt_t 是结束状态、数量和 RSSI。
+文件身份见 hi3372-ccm-edges-20261216/published.sha256。均不能补齐 IOB
+的 bit4 含义。原厂 ACB 的另一个具名路径不能替代本芯片 IOB 的明确拒收原因。
