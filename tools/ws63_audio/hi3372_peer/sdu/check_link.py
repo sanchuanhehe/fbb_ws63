@@ -234,6 +234,10 @@ def check(elf, tools, paths=False, media=False, start_response=False, native_med
                         raise ValueError("need a single real send and two owner checks")
                 if tx_dispatch:
                     expected_records.append(("hi3372_tx_dispatch",216))
+                    # New builds require this symbol separately. Keep the old
+                    # sealed ELF layouts exactly replayable when it is absent.
+                    if "hi3372_tx_first_order" in symbols:
+                        expected_records.append(("hi3372_tx_first_order",76))
                     result['host_return'] = return_path(read,symbols)
                     if retire_host_drop:
                         # In this link both branches call the shared credit checker.

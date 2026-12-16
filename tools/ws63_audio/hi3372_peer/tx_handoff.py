@@ -149,6 +149,56 @@ def decode_dispatch(raw, handoff):
     return d
 
 
+def decode_first_order(raw, handoff, dispatch, completions):
+    """A4O1. Compare *local* call edges only, never assign a completion to a PSN."""
+    if len(raw) != 76:
+        raise ValueError('A4 order extent')
+    if not any(raw):
+        return None
+    magic, version, size, *ids = struct.unpack_from('<9I', raw)
+    if (magic, version, size) != (0x314f3441, 1, len(raw)) or not ids[0]:
+        raise ValueError('A4 order header')
+    identity = dict(zip(IDENTITY, ids, strict=True))
+    if not handoff or not dispatch or not completions:
+        raise ValueError('missing A4 order owner')
+    _match(identity, handoff, IDENTITY)
+    _match(identity, dispatch, IDENTITY)
+    _match(identity, completions, ('generation','conn','set','slot','member_handle','group_handle'))
+    if (not dispatch['comparable'] or dispatch['hci_without_return'] or
+            not handoff['checks']['all_returned_ok'] or handoff['entered_count'] < 2 or
+            not all(completions['checks'][k] for k in ('same_member','counts','first_event','clean','deltas'))):
+        raise ValueError('incomplete first two A4 calls or member return')
+
+    event, entered, returned, reserved = struct.unpack_from('<4H', raw, 48)
+    if (reserved or event != entered + returned + 1 or entered > handoff['entered_count'] or
+            returned > handoff['returned_count'] or entered - returned not in (0, 1)):
+        raise ValueError('inconsistent local member event order')
+    # Serialized calls. Only the first matching event consumes an extra ordinal.
+    calls = []
+    for i in range(2):
+        psn, start, stop = struct.unpack_from('<3H', raw, 36+6*i)
+        expected = tuple(k + (event <= k) for k in (2*i+1, 2*i+2))
+        if ((start, stop) != expected or psn not in handoff['returned_ok'] or
+                psn not in dispatch['returned'] or i and calls[0]['psn'] == psn):
+            raise ValueError('inconsistent first A4 call')
+        calls.append(dict(psn=psn, enter=start, leave=stop))
+    first, flags, state, pending, credit = struct.unpack_from('<5I', raw, 56)
+    if ((flags,state) != (7,6) or max(pending,credit) > 255 or
+            first != calls[0]['psn'] or first not in dispatch['hci']):
+        raise ValueError('first HCI sample not bound to the first linked A4')
+    phase = 'before' if event < calls[1]['enter'] else 'inside' if event < calls[1]['leave'] else 'after'
+    # If all pending increments occur *after* a serialized A4 return,
+    # there can be no more new debits than completed transport calls.
+    upper = pending + returned if entered else None
+    seen = completions['first']['before_pending']
+    return dict(**identity, calls=calls, first_event_order=event, entered=entered, returned=returned,
+                second_call_phase=phase, first_hci_pending=pending, first_hci_credit=credit,
+                member_pending=seen, sole_writer_pending_upper=upper,
+                exceeds_upper=None if upper is None else seen > upper,
+                completion_psn=None, actual_txpd=None, mic=None,
+                scope='Local wrapper order only. Upper bound assumes no other writers or resets.')
+
+
 def source_tail(fg, handoff, boundary, clock):
     """Explain a terminal -10 only after the caller verifies the HANDOFF binary.
 

@@ -3344,3 +3344,32 @@ bash "$p/check_host_paths.sh" "$out/paths"
 输出 544 B 边界、52 B 关联和 960 B 消费快照。未退休时读最后一次边界内的
 ICB 计数。`tail-stale`、`tail-other`、`tail-late` 分别检查操作代次、操作码、
 原超时上限，均须保持本地故障隔离。该组为主机 C 注入，不连接设备。
+
+### 首两笔 A4 和第一次本成员完成回执
+
+新构建的 `--tx-dispatch` 复用原任务及临界区，不新增设备命令、锁或时钟读取。
+在构建目录的 dispatch-link.json 查 native_layout.hi3372_tx_first_order，
+与 manifest.json 的 tx_first_order、ELF 和对应固件一起核对。旧 CDC1 没有
+此记录。新 ELF 尚需单独核对实装读点，不能套用旧的绝对地址或复用发行许可。
+
+A4O1 小端 76 B。前 9 个 u32 为标识、版本、长度、代次、连接、组、槽、
+成员句柄和组句柄。偏移 36 处保留前两个有效 A4 各自的 u16 PSN、进入和
+返回顺序号。偏移 48 是第一次匹配事件 9 的顺序号、当时累计 A4 进入和返回
+数及零保留位，共 4 个 u16。偏移 56 保留第一笔 HCI 分派的 PSN、身份标志、
+成员状态、待处理计数和全局额度，共 5 个 u32。顺序只在 A4 进入、返回和
+首个成员事件之间可比。首笔 HCI 的行采样在调用发送之前。无载荷或安全材料。
+
+离线模式使用 Python 3、Clang、ASan/UBSan 与现有两套 SDK 头。为输出指定
+全新目录。不会刷写、复位或访问设备。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+out=$(mktemp -d)
+bash "$p/check_host_paths.sh" "$out/paths"
+PYTHONPATH=tools/ws63_audio:$p python3 -B -m unittest discover -s "$p" -p 'test_tx_handoff.py'
+```
+
+order-{before,inside,after}.bin 依次包含 216、240、160、76 B 记录。
+对应 JSON 由 tx_handoff.decode_first_order 输出。前两例主动构造与单一
+计账者假设相冲突的待处理数，第三例仍不能给完成事件分配 PSN。首两笔
+未完整返回、代次错配和无有效成员回执不产生可用结论。观察不负责退还额度。

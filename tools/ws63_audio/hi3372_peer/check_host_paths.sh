@@ -31,6 +31,32 @@ export PYTHONPATH="tools/ws63_audio:$p${PYTHONPATH:+:$PYTHONPATH}"
 "$out/host-drop" dispatch-terminal >"$out/terminal-accounted.bin"
 cmp "$out/terminal-quarantine.bin" "$out/terminal-accounted.bin"
 echo "Verified single Host cancellation, unchanged dispatch and A4 receipts"
+for phase in before inside after; do
+    "$out/first-tx" "dispatch-order-$phase" > "$out/order-$phase.bin"
+done
+python3 -B - "$out" <<'PY'
+import json, sys
+from pathlib import Path
+from media_evidence import media_completions
+from tx_handoff import decode_dispatch, decode_first_order, decode_handoff
+root = Path(sys.argv[1])
+paths = dict(initialized=True, ready=True, conflicts=0, generation=7, connection=1, set=8, label=0,
+             handle=0x105, group_handle=0x99)
+fg = dict(generation=7, conn=1, member=0x105, accepted=3, linked=1, retired=0, tx_indices=[0,31,32])
+legacy = set()
+for phase in ('before', 'inside', 'after'):
+    raw = (root / f'order-{phase}.bin').read_bytes()
+    legacy.add(raw[:616])
+    c = media_completions(raw[456:616], paths, fg)
+    h = decode_handoff(raw[216:456], paths, fg, c)
+    v = decode_first_order(raw[616:], h, decode_dispatch(raw[:216], h), c)
+    assert v['second_call_phase'] == phase and v['first_hci_pending'] == 0
+    assert v['member_pending'] == 2 and v['exceeds_upper'] == (phase != 'after')
+    assert v['completion_psn'] is None and v['actual_txpd'] is None and v['mic'] is None
+    (root / f'order-{phase}.json').write_text(json.dumps(v, indent=2)+'\n')
+assert len(legacy) == 1
+print('A4 local order with byte-identical dispatch, transport and credit records PASS')
+PY
 for scenario in full unobserved no-hci no-credit down linked invalid; do
     "$out/first-tx" "dispatch-$scenario" > "$out/dispatch-$scenario.bin"
     python3 -B - "$out/dispatch-$scenario.bin" "$scenario" <<'PY' > "$out/dispatch-$scenario.json"

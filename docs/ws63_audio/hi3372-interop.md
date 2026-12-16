@@ -10747,3 +10747,37 @@ jq .g_first_returns "$r/stage.json"
 ```
 
 17 项清单摘要 d6874eaefc1d05a09e942b6368ba97bd96ef0f0228e927607494e9041fc892f1。
+
+### 2026-12-17　方格首两笔 A4 与成员回执的独立顺序记录
+
+**缺口。** 19319a70f 的旧样本不能直接给出首次 HCI 的组 pending，也没有首个
+本成员回执和前两笔 A4 的共同顺序。dispatch.first_pending 只适用于未进入
+A4 的首个缺口。沿用 TX_DISPATCH 的一次性成员生命周期及唯一回调所有者，
+将第一次 HCI 分派已读出的行、前两次 A4 的进入和返回、首次本成员事件 9
+到达时的计数保存在同一锁保护下。首个成员事件入口计入顺序，其他句柄不计。
+76 B 定长，不引入计时调用、打印、密钥读取或额外任务。详细布局见工具 README。
+
+**主机对照。** 真实 C 包装器和模拟原厂调用、组行、回执。三例首笔 pending
+均设为 0，事件处理时设为 2。旧 216+240+160 B 都为同一摘要
+a025562f1f529449f73e2dd8432ff1b52f94d350ce284ff95832555c791ae9bf。
+事件在第二笔 A4 进入前、调用中、返回后，实测进入／返回为 1/1、2/1、
+2/2。前两例主动制造了与“唯一写入者且返回后才入账”相矛盾的样本，
+不代表 SDK 可产生这个调度。第三例只满足必要条件。均无逐 PSN 回执。
+
+**验证。** 首次手工运行在受限环境遇到 LeakSanitizer 不支持，保留日志。
+按项目已有设置运行 ASan/UBSan，Host 路径 86 项、控制路径 133 项，
+方格 Python 工具 763 项通过。尚无实装读数，历史 CDC1 记录和 MIC
+判断保持不变。脚本在全新目录写主机夹具，均不访问设备。
+
+```bash
+r=artifacts/ws63-audio/hi3372-a4-first-order-20261217
+p=tools/ws63_audio/hi3372_peer
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/inputs.sha256"
+out=$(mktemp -d)
+bash "$p/check_host_paths.sh" "$out/paths"
+bash "$p/check_peer_control.sh" "$out/control"
+bash "$r/suite.sh"
+```
+
+362 项清单摘要 6dd1c87a4593e0f415a45ea475bb3ae48e3d3c76edf8d3ec83c4fed17a17b659。

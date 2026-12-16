@@ -922,7 +922,7 @@ static void make_ramp(uint8_t *p,uint16_t psn)
 #ifdef HI3372_TRACE_TX_DISPATCH
 static const char *dispatch_case;
 static unsigned host_visits,hci_visits;
-static bool dispatch_skip,dispatch_send;
+static bool dispatch_skip,dispatch_send,complete_inside_a4;
 static int expected_event;
 
 /* The real SDK uses two tasks/messages. This fixture dispatches synchronously
@@ -976,6 +976,8 @@ static void exercise_terminal(void)
     node[6]=11;
     icb_credit=5;
     completed_event(handle,4,7,APPLY_COUNT);
+    assert(first_order.event9==23 && first_order.entered_at_event9==11 &&
+           first_order.returned_at_event9==11);
     clear_then_down();
     authorized=dispatch_send=false;
     for(unsigned i=0;i<7;++i)completed_event(handle,1,7,APPLY_COUNT);
@@ -1018,6 +1020,45 @@ static void exercise_terminal(void)
            media_completions.conflict==7 && icb_credit==16 && !member_receipt.host_clear);
 }
 
+/* Same synthetic group row and member completion in each case. The fixture
+ * supplies pending independently; this does not assert SDK scheduling. */
+static void exercise_first_order(void)
+{
+    bool before=!strcmp(dispatch_case,"order-before");
+    bool inside=!strcmp(dispatch_case,"order-inside");
+    assert(before || inside || !strcmp(dispatch_case,"order-after"));
+    assert(first_order.magic==0x314f3441 && first_order.version==1 && first_order.size==76 &&
+           first_order.generation==7 && first_order.conn==1 && first_order.set==8 &&
+           !first_order.slot && first_order.member==paths.handle && first_order.group_handle==0x99);
+    completed_event(0x99,1,7,NO_CHANGE);
+    assert(!first_order.event9);
+    visit_tx(31,0);
+    assert(first_order.hci.psn==31 && first_order.hci.flags==7 &&
+           first_order.hci.state==MEMBER_HOST_LINKED && !first_order.hci.pending &&
+           first_order.hci.credit==16);
+    assert(!first_order.a4[1].enter && !first_order.a4[1].leave);
+    node[6]=2;
+    icb_credit=14;
+    if(before)completed_event(paths.handle,1,7,APPLY_COUNT);
+    complete_inside_a4=inside;
+    visit_tx(0,0);
+    if(!before && !inside)completed_event(paths.handle,1,7,APPLY_COUNT);
+    assert(!complete_inside_a4 && media_completions.first.flags==7 &&
+           media_completions.first.before_pending==2 && media_completions.first.before_credit==14 &&
+           media_completions.first.after_pending==1 && media_completions.first.after_credit==15);
+    assert(first_order.a4[0].psn==31 && first_order.a4[0].enter==1 && first_order.a4[0].leave==2);
+    assert(first_order.a4[1].psn==0 && first_order.a4[1].enter==(before?4:3) &&
+           first_order.a4[1].leave==((before || inside)?5:4));
+    assert(first_order.event9==(before?3:inside?4:5) &&
+           first_order.entered_at_event9==(before?1:2) &&
+           first_order.returned_at_event9==((before || inside)?1:2));
+    typeof(first_order) saved=first_order;
+    completed_event(paths.handle,1,7,APPLY_COUNT);
+    visit_tx(32,0);
+    assert(!memcmp(&saved,&first_order,sizeof(saved)) && !node[6] && icb_credit==16);
+    assert(handoff.entered_count==3 && handoff.returned_count==3 && media_completions.applied==2);
+}
+
 static void exercise_dispatch(void)
 {
     if(!strcmp(dispatch_case,"terminal")) { exercise_terminal();return; }
@@ -1025,11 +1066,15 @@ static void exercise_dispatch(void)
     authorized=true;
     icb_credit=16;
     dispatch_send=true;
+    if(!strncmp(dispatch_case,"order-",6)) { exercise_first_order();return; }
     bool full=!strcmp(dispatch_case,"full");
     unsigned count=full?300:95;
     for(unsigned i=0;i<count;++i)visit_tx(i,0);
     assert(host_visits==count && hci_visits==count && handoff.entered_count==count &&
            !dispatch.missed && !dispatch.conflict && !dispatch.duplicates);
+    assert(!first_order.event9 && first_order.a4[0].psn==0 && first_order.a4[0].enter==1 &&
+           first_order.a4[0].leave==2 && first_order.a4[1].psn==1 &&
+           first_order.a4[1].enter==3 && first_order.a4[1].leave==4);
     if(full)return;
     dispatch_send=false;
     if(!strcmp(dispatch_case,"invalid")) {
@@ -1442,6 +1487,12 @@ uint32_t __real_hci_data_send(const uint8_t *wire,uint16_t length)
     if(wire && length && wire[0]==0xa4) {
         ++transport_calls;
         if(cancel_during_handoff)authorized=false;
+#ifdef HI3372_TRACE_TX_DISPATCH
+        if(complete_inside_a4) {
+            complete_inside_a4=false;
+            completed_event(paths.handle,1,7,APPLY_COUNT);
+        }
+#endif
         return path_mode==PATH_DROP_REMOVE && length==329 && authorized &&
                read16(wire+1)==member_receipt.handle?19:0;
     }
@@ -1644,6 +1695,10 @@ int main(int argc,char **argv)
         exercise_member(&qos);
         assert(fwrite(&dispatch,sizeof(dispatch),1,stdout)==1);
         assert(fwrite(&handoff,sizeof(handoff),1,stdout)==1);
+        if(!strncmp(dispatch_case,"order-",6)) {
+            assert(fwrite(&media_completions,sizeof(media_completions),1,stdout)==1);
+            assert(fwrite(&first_order,sizeof(first_order),1,stdout)==1);
+        }
         return 0;
     }
 #endif

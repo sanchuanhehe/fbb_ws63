@@ -455,7 +455,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
                 if member_history:
                     symbols.append("hi3372_member_history")
             if tx_dispatch:
-                symbols.extend(("hi3372_tx_dispatch", "__wrap_gle_iso_send_data_handle",
+                symbols.extend(("hi3372_tx_dispatch", "hi3372_tx_first_order", "__wrap_gle_iso_send_data_handle",
                                 "__wrap_gle_hci_internal_imb_data_send"))
         if configure_sink:
             symbols.extend(("hi3372_configure_sink", "hi3372_pcm_sink_config_record"))
@@ -580,6 +580,8 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
             if tx_dispatch:
                 manifest["tx_dispatch"] = {"version": 1, "bytes": 216, "diagnostic_only": True,
                                            "link_sha256": sha(output / "dispatch-link.json")}
+                manifest["tx_first_order"] = {"version": 1, "bytes": 76, "diagnostic_only": True,
+                                              "a4_entries": 2, "member_returns": 1}
                 if retire_host_drop:
                     manifest["terminal_host_cancel"] = {"version": 1, "maximum": 1,
                                                         "fault_removal_only": True}

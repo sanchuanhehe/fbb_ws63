@@ -7,7 +7,7 @@ from audit_radio_reference import HI3372_TOOLS
 from observe_309 import HOST_DISPATCH_ELF
 from observe_3372 import ARTIFACTS
 from media_evidence import media_completions
-from tx_handoff import decode_dispatch, decode_handoff, source_tail
+from tx_handoff import decode_dispatch, decode_first_order, decode_handoff, source_tail
 from sdu.check_link import checked_owner_route, dispatch_registration, return_path
 
 
@@ -138,6 +138,55 @@ class TransportHandoff(unittest.TestCase):
 
     def assess(self, raw, count=3):
         return decode_handoff(raw, self.paths, self.fg, self.credits(count))
+
+    def first_samples(self):
+        h = self.assess(ledger())
+        raw = bytearray(216)
+        struct.pack_into('<11I', raw, 0, 0x44584350,1,216,7,1,8,0,162,0,3,3)
+        for i in (96,136,176):
+            raw[i:i+40] = ledger()[80:120]
+        d = decode_dispatch(raw,h)
+        order = struct.pack('<9I10H5I', 0x314f3441,1,76,7,1,8,0,162,0,
+                            32,1,2,0,3,4,7,3,3,0,32,7,6,0,16)
+        return order, h, d, self.credits()
+
+    def test_first_return_after_three_calls_has_no_psn(self):
+        raw, h, d, c = self.first_samples()
+        v = decode_first_order(raw,h,d,c)
+        self.assertEqual([p['psn'] for p in v['calls']], [32,0])
+        self.assertEqual((v['second_call_phase'],v['member_pending']), ('after',3))
+        self.assertFalse(v['exceeds_upper'])
+        self.assertIsNone(v['completion_psn'])
+        self.assertIsNone(v['actual_txpd'])
+        self.assertIsNone(v['mic'])
+        self.assertIsNone(decode_first_order(bytes(76),h,d,c))
+
+    def test_no_assumption_that_first_event_follows_the_first_a4(self):
+        raw, h, d, c = self.first_samples()
+        early = bytearray(raw)
+        struct.pack_into('<10H',early,36,32,2,3,0,4,5,1,0,0,0)
+        v = decode_first_order(early,h,d,c)
+        self.assertEqual(v['second_call_phase'], 'before')
+        self.assertIsNone(v['sole_writer_pending_upper'])
+        self.assertIsNone(v['exceeds_upper'])
+
+    def test_crossed_and_invalid_a4_order(self):
+        raw, h, d, c = self.first_samples()
+        for offset in (*range(0,36,4), *range(36,56,2),56,60,64,69,73):
+            bad = bytearray(raw)
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                decode_first_order(bad,h,d,c)
+        for args in ((raw[:-1],h,d,c), (raw,h,None,c), (raw,h,d,c | dict(generation=8)),
+                     (raw,h,d | dict(member=163),c), (raw,h,d | dict(comparable=False),c),
+                     (raw,h,d | dict(hci_without_return=[299]),c),
+                     (raw,h,d,c | dict(checks=c['checks'] | dict(deltas=False)))):
+            with self.assertRaises(ValueError):
+                decode_first_order(*args)
+        dup = bytearray(raw)
+        struct.pack_into('<H',dup,42,32)
+        with self.assertRaises(ValueError):
+            decode_first_order(dup,h,d,c)
 
     def test_separate_callback_domains_and_ambiguous_samples(self):
         a4 = self.assess(ledger((0,)),1)

@@ -561,6 +561,27 @@ static struct {
     uint32_t host[TX_PROBE_WORDS],hci[TX_PROBE_WORDS],returned[TX_PROBE_WORDS];
 } dispatch __asm__("hi3372_tx_dispatch") __attribute__((used));
 _Static_assert(sizeof(dispatch)==216 && offsetof(typeof(dispatch),host)==96,"TX dispatch ABI");
+
+/* One boot, the dispatch owner and its existing IRQ locks. Only first-time
+ * tracked A4 entries, their wrapper returns and the first matching event 9
+ * entry participate. Zero means unseen. This order never assigns credit to
+ * a PSN and says nothing about actual radio selection or transmission. */
+static struct {
+    uint32_t magic,version,size,generation,conn,set,slot,member,group_handle;
+    struct { uint16_t psn,enter,leave; } a4[2];
+    uint16_t event9,entered_at_event9,returned_at_event9,reserved;
+    struct { uint32_t psn,flags,state,pending,credit; } hci;
+} first_order __asm__("hi3372_tx_first_order") __attribute__((used));
+_Static_assert(sizeof(first_order)==76 && offsetof(typeof(first_order),event9)==48 &&
+               offsetof(typeof(first_order),hci)==56 &&
+               TX_PROBE_FRAMES*2+1<=UINT16_MAX,"first A4 order ABI");
+
+/* Called after the corresponding handoff counter advanced. The single
+ * event gets an ordinal too, even if it interrupts the transport call. */
+static uint16_t handoff_order_locked(void)
+{
+    return (uint16_t)(handoff.entered_count+handoff.returned_count+(first_order.event9!=0));
+}
 #endif
 
 /* Event 9 is shared with ACB. It reports a count for a handle, never a
@@ -1043,6 +1064,13 @@ static uint16_t handoff_enter(const uint8_t *wire,uint16_t length)
         else {
             handoff.entered[i]|=bit;
             ++handoff.entered_count;
+#ifdef HI3372_TRACE_TX_DISPATCH
+            if(handoff.entered_count<=2) {
+                unsigned n=handoff.entered_count-1;
+                first_order.a4[n].psn=psn;
+                first_order.a4[n].enter=handoff_order_locked();
+            }
+#endif
             /* The ramp endpoints guard the PSN mapping, not full PCM validation. */
             uint32_t first=0x1001u+160u*psn;
             if(read16(wire+9)!=first || read16(wire+327)!=first+159u)
@@ -1065,6 +1093,12 @@ static void handoff_return(uint16_t psn,uint32_t rc)
     if(rc && !handoff.first_error_rc)handoff.first_error_rc=rc;
     (rc?handoff.error:handoff.ok)[i]|=bit;
     ++handoff.returned_count;
+#ifdef HI3372_TRACE_TX_DISPATCH
+    for(unsigned n=0;n<2;++n) {
+        if(first_order.a4[n].enter && first_order.a4[n].psn==psn)
+            first_order.a4[n].leave=handoff_order_locked();
+    }
+#endif
     osal_irq_restore(key);
 }
 
@@ -1125,6 +1159,15 @@ static uint16_t dispatch_enter(const uint8_t *data,uint8_t event,route_sample *s
             if(read16(g+20)==dispatch.conn)sample->flags|=ROUTE_CONN;
             sample->state=g[17];
             sample->pending=g[6];
+        }
+        /* The first HCI dispatch occurs before the native send. Keep its
+         * existing sample, independently of later no-A4 failures. */
+        if(dispatch.hci_calls==1) {
+            first_order.hci.psn=psn;
+            first_order.hci.flags=sample->flags;
+            first_order.hci.state=sample->state;
+            first_order.hci.pending=sample->pending;
+            first_order.hci.credit=sample->credit;
         }
     }
     result=psn;
@@ -1697,6 +1740,13 @@ static void observe_completed_packets(uint32_t fsm,uint32_t event,native_event_m
     credit_sample sample={0};
     credit_add(&r->member_events,1);
     const uint32_t ordinal=r->member_events;
+#ifdef HI3372_TRACE_TX_DISPATCH
+    if(ordinal==1) {
+        first_order.entered_at_event9=(uint16_t)handoff.entered_count;
+        first_order.returned_at_event9=(uint16_t)handoff.returned_count;
+        first_order.event9=(uint16_t)(handoff.entered_count+handoff.returned_count+1u);
+    }
+#endif
     credit_add(&r->raw_total,count);
     if(!count)credit_add(&r->zero,1);
     bool irq=osal_in_interrupt()!=0;
@@ -1910,6 +1960,15 @@ bool hi3372_peer_iso_paths_open(uint32_t generation,uint16_t conn)
     dispatch.slot=paths.member;
     dispatch.member=paths.handle;
     dispatch.group_handle=paths.group_handle;
+    first_order.magic=0x314f3441; /* A4O1 */
+    first_order.version=1;
+    first_order.size=sizeof(first_order);
+    first_order.generation=generation;
+    first_order.conn=conn;
+    first_order.set=paths.set;
+    first_order.slot=paths.member;
+    first_order.member=paths.handle;
+    first_order.group_handle=paths.group_handle;
 #endif
     media_completions.magic=0x39434350;
     media_completions.version=1;
