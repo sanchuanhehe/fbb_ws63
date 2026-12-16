@@ -96,10 +96,12 @@ class DeviceServerEvidence(unittest.TestCase):
         readback = b2_map + ['--vendor-install-check']
         links = readback + ['--vendor-link-check']
         iv_last = links + ['--vendor-iv-last']
+        edge = iv_last + ['--vendor-tx-retire','--vendor-rxpd-window']
+        parent_iv = edge + ['--vendor-ac1','--vendor-parent-iv']
         # Stop at the first output operation, before creating files or calling the SDK.
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
             valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links, iv_last,
-                     iv_last + ['--vendor-tx-retire'])
+                     iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv)
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
@@ -135,6 +137,12 @@ class DeviceServerEvidence(unittest.TestCase):
             reject(readback + ['--vendor-iv-last'])
             reject(links + ['--vendor-tx-retire'])
             reject(['--vendor-tx-retire'])
+            reject(['--vendor-parent-iv'])
+            reject(edge + ['--vendor-parent-iv'])
+            for missing in ('--pcm-secure','--query-native-auth','--query-media','--vendor-iv-last'):
+                reject([arg for arg in parent_iv if arg!=missing])
+            reject(parent_iv+['--pcm-restart'])
+            reject([arg if arg!='026300000309' else '026300000301' for arg in parent_iv])
             for profile in valid[1:]:
                 for option in ('--query-vendor-context', '--query-native-auth', '--pcm-secure', '--query-peer-source',
                                '--query-native-open', '--query-source-config', '--peer-discovery'):

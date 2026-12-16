@@ -672,6 +672,17 @@ if("$ENV{WS63_AUDIO_QUERY_PEER_CONTROL}" STREQUAL "1")
                         ${WS63_AUDIO_DIR}/app/audio_service_session.c
                  APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_PEER_CONTROL=1)
 endif()
+if("$ENV{WS63_AUDIO_VENDOR_PARENT_IV}" STREQUAL "1")
+    foreach(required VENDOR_INSTALL QUERY_MEDIA QUERY_PEER_CONTROL VENDOR_AC1 VENDOR_IV_LAST
+                     VENDOR_RXPD_WINDOW VENDOR_TX_RETIRE VENDOR_B2_MAP VENDOR_INSTALL_CHECK VENDOR_LINK_CHECK)
+        if(NOT "$ENV{WS63_AUDIO_${required}}" STREQUAL "1")
+            message(FATAL_ERROR "Single member FangGe IV diagnostic requires WS63_AUDIO_${required}")
+        endif()
+    endforeach()
+    set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_control.c
+                        ${WS63_AUDIO_DIR}/platform/ws63_parent_crypto.c
+                 APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_PARENT_IV=1)
+endif()
 if("$ENV{WS63_AUDIO_VENDOR_AC1}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_VENDOR_RXPD_WINDOW}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PARENT_AUTH}" STREQUAL "1" OR

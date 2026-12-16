@@ -1228,6 +1228,11 @@ static __attribute__((noinline)) void child_crypto_report(void)
             co.selector_match,co.parent_match,co.child_match,co.parent_sync,co.child_sync,
             co.parent_control,co.child_control,co.parent_sel168,co.parent_sel154,
             co.child_sel168,co.child_sel154);
+#ifdef WS63_AUDIO_VENDOR_PARENT_IV
+        osal_printk("[AUDIOCTRL] PARENT_IV_RETIRED version=1 generation=%u epoch=%u acb=%u iob=%u "
+            "installed=%u retired=%u source=parent-sed scope=synthetic-single-member irq=0\r\n",
+            co.generation,co.epoch,co.acb,co.iob,co.installed,co.retired);
+#endif
 #endif
     }
 #endif

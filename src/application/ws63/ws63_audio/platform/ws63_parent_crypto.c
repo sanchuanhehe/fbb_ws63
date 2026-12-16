@@ -5,6 +5,18 @@
 #include "tcxo.h"
 #include <string.h>
 
+#ifdef WS63_AUDIO_VENDOR_PARENT_IV
+#if !defined(WS63_AUDIO_VENDOR_IV_LAST) || (!defined(WS63_AUDIO_NATIVE_TEST) && \
+    (!defined(WS63_AUDIO_VENDOR_INSTALL) || !defined(WS63_AUDIO_VENDOR_TX_RETIRE) || \
+     !defined(WS63_AUDIO_VENDOR_B2_MAP) || !defined(WS63_AUDIO_PCM_SECURE)))
+#error "The installed-parent experiment is confined to the protected FangGe synthetic follower"
+#endif
+/* This lease is intentionally not recycled by unbind, disconnect or STOP.
+ * Only one pre-publication comparison in the isolated lab image. Shared IV
+ * does not provide nonce separation between the two links. */
+static uint8_t parent_trial_used;
+#endif
+
 #ifdef WS63_AUDIO_VENDOR_IV_LAST
 #if !defined(WS63_AUDIO_VENDOR_LINK_CHECK) || !defined(WS63_AUDIO_VENDOR_INSTALL_CHECK) || defined(WS63_AUDIO_PCM_WRONG_KEY_ROLE)
 #error "IV order comparison requires both link readbacks and the normal protected owner"
@@ -309,6 +321,25 @@ static __attribute__((noinline)) int ws63_child_install_matches(const ws63_paren
     }
     return different==0;
 }
+#ifdef WS63_AUDIO_VENDOR_PARENT_IV
+/* Fixed GFSK fixture only. The parent's public selector and the actual
+ * four installed halfwords must match this authenticated epoch. Do not
+ * derive from the child ID, change either sync word, or copy any counters. */
+static int parent_input_current(const ws63_parent_crypto *p,const volatile uint16_t *s)
+{
+    return s && !(s[84]&0xc00u) && !(s[77]&0x6000u) &&
+        (s[2]&0xf00u)==0xf00u && p->parent_mask && p->parent_mask!=UINT32_MAX &&
+        s[3]==(uint16_t)p->parent_mask && s[4]==(uint16_t)(p->parent_mask>>16) &&
+        ws63_child_install_matches(p,s,p->parent_mask);
+}
+static __attribute__((noinline)) void ws63_copy_parent_input(const volatile uint16_t *parent,uint8_t iv[8])
+{
+    for(unsigned i=0;i<4;i++) {
+        uint16_t word=parent[27+i];
+        iv[i*2]=(uint8_t)word;iv[i*2+1]=(uint8_t)(word>>8);
+    }
+}
+#endif
 #ifdef WS63_AUDIO_VENDOR_LINK_CHECK
 /* Task only, under the existing live ownership check. The paired 309
  * native_lm_gle_acb_set_iv selects +182 when either two-bit selector is 2,
@@ -372,6 +403,11 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
        (s[0]&31u)!=(role?5u:4u) || (s[2]&0xf00u) ||
        s[3]!=(uint16_t)mask || s[4]!=(uint16_t)(mask>>16) ||
        s[32] || s[33] || (s[34]&127u) || s[35] || s[36] || (s[37]&127u)))r=AUDIO_E_SECURITY;
+#ifdef WS63_AUDIO_VENDOR_PARENT_IV
+    const volatile uint16_t *parent=sed(acb);
+    if(r==AUDIO_OK && (parent_trial_used || epoch!=1 || parent==s ||
+       !parent_input_current(p,parent) || (s[84]&0xc00u) || (s[77]&0x6000u)))r=AUDIO_E_SECURITY;
+#endif
     if(r==AUDIO_OK) {
         /* Ownership precedes writes. Never reset a live counter on retries. */
         p->iso_active=1;p->claim_installed=1;p->iso_handle=iob;p->iso_env=env;
@@ -386,8 +422,13 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
         o->epoch=epoch;o->id=id;o->iob=iob;o->role=role;o->counters_zero=1;
         o->parent_protection=0xf00u; /* live_parent just verified these exact bits */
         uint8_t iv[8];
+#ifdef WS63_AUDIO_VENDOR_PARENT_IV
+        parent_trial_used=1;
+        ws63_copy_parent_input(parent,iv);
+#else
         for(unsigned i=0;i<8;i++)iv[i]=p->iv_basis[i];
         for(unsigned i=0;i<4;i++)iv[i]^=(uint8_t)(mask>>(8u*i));
+#endif
 #ifdef WS63_AUDIO_VENDOR_IV_LAST
         /* Mirror the bmic enable/key/vector call order only. This child has
          * never been scheduled. Keep the same per-link vector, one enable,
@@ -416,7 +457,11 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
 #ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
         else {
             count(o,&o->setup_checked);
+#ifdef WS63_AUDIO_VENDOR_PARENT_IV
+            int matched=ws63_child_install_matches(p,s,p->parent_mask) && parent_input_current(p,parent);
+#else
             int matched=ws63_child_install_matches(p,s,mask);
+#endif
 #ifdef WS63_AUDIO_VENDOR_LINK_CHECK
             ws63_link_setup_sample(p,s,matched);
 #endif
@@ -466,7 +511,11 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
 #ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
         else if(!osal_in_interrupt()) {
             ws63_parent_crypto_observation *o=&p->observation;
+#ifdef WS63_AUDIO_VENDOR_PARENT_IV
+            int matched=ws63_child_install_matches(p,s,p->parent_mask) && parent_input_current(p,sed(acb));
+#else
             int matched=ws63_child_install_matches(p,s,mask);
+#endif
 #ifdef WS63_AUDIO_VENDOR_LINK_CHECK
             ws63_link_setup_sample(p,s,matched);
 #endif

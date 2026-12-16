@@ -2809,3 +2809,13 @@ AC1 已封存。仓库根目录可执行以下离线命令，无设备操作。
 `observe_3372.py --retired-member` 另需该轮目录、原 MEMBER_AUTH 的 flash3372
 以及唯一新建的 --snapshot-out。会短暂停住并恢复方格主核，只核对停留对象与
 代码见证，不复位、写闪存或允许同一次启动复用。
+
+#### 方格父链 IV 对照的使用边界
+
+仅可在上述固定 AC1 合成 PCM 构建命令末尾加 `--vendor-parent-iv` 并更换空输出目录。
+仅构建，不接触设备。此选项共用父链已安装的 IV，无法保证相同密钥下跨链 nonce
+唯一。禁止使用真实音频、用户数据或产品密钥，禁止纳入常规配置与长测。
+普通构建仍使用逐链派生。主机检查用相同 CMake 树的
+`ctest --test-dir <树> -R 'synthetic_parent_input|owned_child_setup'` 及
+`PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_device_server_evidence`。
+只使用合成夹具，无硬件操作。实验实际接线与退场规则见 hi3372-interop.md。
