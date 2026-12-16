@@ -253,6 +253,14 @@ audio_result ws63_parent_auth_poll(ws63_parent_auth *a,uint64_t now)
             if(a->state==WS63_AUTH_CONFIRMED)r=fail(a,AUDIO_E_SECURITY);
             else r=AUDIO_E_BUSY;
         }
+#ifdef WS63_AUDIO_VENDOR_AC1
+        /* A support bitmap or a cached bond cannot establish that this
+         * connection actually negotiated the protected diagnostic suite. */
+        if(r==AUDIO_OK && !a->auth_seen)r=AUDIO_E_BUSY;
+        if(r==AUDIO_OK && (!ws63_native_hci_ac1_current(a->generation) || a->integr_chk_ind ||
+           a->crypto_algo!=SLE_CRYTO_ALGO_AC1 || a->key_deriv_algo!=SLE_KEY_DERIV_ALGO_HA1 ||
+           (a->protection&0x0f00u)!=0x0f00u))r=AUDIO_E_SECURITY;
+#endif
         if(r==AUDIO_OK){r=ws63_parent_crypto_seal(&a->material);AUTH_STAMP(5);}
         if(r==AUDIO_OK) {
             if(!a->completed_us)a->completed_us=now;

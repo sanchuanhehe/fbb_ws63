@@ -2633,6 +2633,12 @@ void ws63_audio_control_poll(void *unused)
 #ifdef WS63_AUDIO_QUERY_NATIVE_AUTH
         if(!down && connected && parent_auth.state==WS63_AUTH_WAITING) {
             audio_result auth=ws63_parent_auth_poll(&parent_auth,uapi_tcxo_get_us());
+#ifdef WS63_AUDIO_VENDOR_AC1
+            if(auth==AUDIO_OK)
+                osal_printk("[AUDIOCTRL] QUERY_SUITE_SELECTED version=1 generation=%u conn=%u acb=%u cipher=%u kdf=%u integrity=%u protection=%u irq=0\r\n",
+                    generation,conn,native_acb,parent_auth.crypto_algo,parent_auth.key_deriv_algo,
+                    parent_auth.integr_chk_ind,parent_auth.protection);
+#endif
             if(auth==AUDIO_OK)
                 osal_printk("[AUDIOCTRL] QUERY_NATIVE_AUTH_READY generation=%u conn=%u acb=%u auth_seen=%u"
                     " pair_seen=%u protection=%u sealed=%u irq=0\r\n",generation,conn,native_acb,
@@ -2726,6 +2732,20 @@ void ws63_audio_control_poll(void *unused)
             osal_printk("[AUDIOCTRL] PAIR_REMOVE_CONFIRMED api=%u callback=%u seen=%u native_absent=1 queues_quiet=1 foreign=%u irq=0\r\n",
                 parent_unpair.api_status,parent_unpair.callback_status,parent_unpair.seen,parent_unpair.foreign);
         }
+#endif
+#ifdef WS63_AUDIO_VENDOR_AC1
+        /* One cold responder before publication. There is no policy switch
+         * on a live connection, and a failed setter is never retried. */
+        if(connected || down || parent_auth.state!=WS63_AUTH_IDLE) {
+            fail("suite_prebind",stage);return;
+        }
+        audio_result suite=ws63_native_connection_quiescent();
+        if(suite==AUDIO_OK)suite=ws63_native_security_queue_quiescent();
+        if(suite==AUDIO_OK)suite=ws63_native_sm_timer_quiescent();
+        if(suite==AUDIO_OK)suite=ws63_native_hci_select_ac1(generation);
+        if(suite==AUDIO_E_BUSY)return;
+        if(suite!=AUDIO_OK) { fail("suite_policy",(unsigned)suite);return; }
+        osal_printk("[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=%u query=1c07 status=0 masks=01010302 readback=1 irq=0\r\n",generation);
 #endif
         CONTROL_TIME(READY);
         osal_printk("[AUDIOCTRL] READY node=%u client=%u server=%u host_tid=%ld\r\n",WS63_AUDIO_CONTROL_NODE,client_id,server_id,osal_get_current_tid());

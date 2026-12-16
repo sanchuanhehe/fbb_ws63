@@ -85,10 +85,87 @@ void gle_hci_command_send(void *node)
     native_gle_hci_command_send(node);
     k=osal_irq_lock();t->sending=0;release(t);osal_irq_restore(k);
 }
+#ifdef WS63_AUDIO_VENDOR_AC1
+#ifndef WS63_AUDIO_PARENT_AUTH
+#error Protected suite comparison requires the authenticated command owner
+#endif
+/* This private 12-byte setter is pinned to the 309 Host archive by the build.
+ * It differs from the public sle_set_secu_param and from the sample defaults.
+ * Read only the manager's policy, never the link or key records. */
+extern uint32_t uapi_gle_set_secu_params(const uint8_t *);
+extern void *g_gle_fsminst;
+enum { POLICY_SIZE=12, POLICY_OFFSET=60, CIPHER_MASK=6, INTEGRITY_MASK=7 };
+static struct {
+    const uint8_t *policy;
+    uint32_t serial;
+    uint8_t invalid,attempted,confirmed,expected[POLICY_SIZE];
+} ac1;
+static const uint8_t *manager_policy(void)
+{
+    const uint8_t *manager=NULL;
+    if(g_gle_fsminst)memcpy(&manager,g_gle_fsminst,sizeof(manager));
+    return manager?manager+POLICY_OFFSET:NULL;
+}
+/* Only the single real query ticket may produce the capability witness.
+ * The native remove call owns both pointers and may free them on return. */
+static __attribute__((noinline)) void observe_suite_query(const command_ticket *t,
+    const uint8_t *p,uint32_t length,uint32_t reason)
+{
+    static const uint8_t required[4]={3,3,3,0};
+    const uint8_t *cmd=t->node;
+    if(ac1.serial || clear_level || t->retired || reason || length!=8 || !p ||
+       u32(cmd+4)!=0x1c07u || cmd[36]!=40 || p[0]!=7 || p[1]!=0x1c ||
+       p[3] || memcmp(p+4,required,sizeof(required))) {
+        ac1.invalid=1;return;
+    }
+    ac1.serial=t->serial;
+    ac1.policy=manager_policy();
+    if(!ac1.policy)ac1.invalid=1;
+}
+static int query_retired(void)
+{
+    return ac1.serial && !ac1.invalid && !clear_level && !stats.faults &&
+        stats.security[WS63_HCI_SECURITY_QUERY].submitted==1 &&
+        stats.security[WS63_HCI_SECURITY_QUERY].retired==1 && ac1.policy==manager_policy();
+}
+int ws63_native_hci_ac1_current(uint32_t generation)
+{
+    return generation==1 && !osal_in_interrupt() && stats.owner_tid==osal_get_current_tid() &&
+        ac1.confirmed && query_retired() && !memcmp(ac1.policy,ac1.expected,POLICY_SIZE);
+}
+__attribute__((noinline)) audio_result ws63_native_hci_select_ac1(uint32_t generation)
+{
+    static const uint8_t original[POLICY_SIZE]={3,2,0,16,0,0,3,3,3,2,0,5};
+    if(generation!=1 || ac1.attempted)return AUDIO_E_STATE;
+    audio_result r=ws63_native_hci_owner_quiescent();
+    if(r!=AUDIO_OK)return r;
+    if(!stats.security[WS63_HCI_SECURITY_QUERY].submitted)return AUDIO_E_BUSY;
+    if(!query_retired() || stats.submitted!=1 || stats.removed!=1 || stats.cleared)
+        return AUDIO_E_SECURITY;
+    /* Wait for the native SM callback, not just command retirement. Keep
+     * the pairing flags (including the untouched upper nibble) and KE/KDF. */
+    uint8_t request[POLICY_SIZE];
+    memcpy(request,ac1.policy,sizeof(request));
+    if(memcmp(request,original,CIPHER_MASK) || request[10] || (request[11]&15u)!=5u)
+        return AUDIO_E_SECURITY;
+    if(memcmp(request+CIPHER_MASK,original+CIPHER_MASK,4))return AUDIO_E_BUSY;
+    request[CIPHER_MASK]=1;request[INTEGRITY_MASK]=1;
+    memcpy(ac1.expected,request,sizeof(request));
+    ac1.attempted=1;
+    if(uapi_gle_set_secu_params(request) || !query_retired() ||
+       memcmp(ac1.policy,ac1.expected,sizeof(request)))return AUDIO_E_SECURITY;
+    ac1.confirmed=1;
+    return AUDIO_OK;
+}
+#endif
 void gle_hci_command_remove(void *node,void *response,uint32_t length,uint32_t reason)
 {
     unsigned k=osal_irq_lock();command_ticket *t=find(node);
     int valid=!t || context();
+#ifdef WS63_AUDIO_VENDOR_AC1
+    if(t && valid && t->used==2u+WS63_HCI_SECURITY_QUERY)
+        observe_suite_query(t,response,length,reason);
+#endif
     osal_irq_restore(k);
     /* Original unlink, timer deletion, callback, flow control and frees all
      * finish before metadata retirement. Do not dereference node afterward. */

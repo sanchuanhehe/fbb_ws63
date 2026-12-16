@@ -1278,6 +1278,8 @@ def validate_vendor_install(parser, args):
                                             profile['vendor_tx_retire'] = True
                                             if getattr(args,'vendor_rxpd_window',False):
                                                 profile['vendor_rxpd_window'] = True
+                                                if getattr(args,'vendor_ac1',False):
+                                                    profile['vendor_ac1'] = True
     mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
                   if key not in ('name', 'artifact_root') and value != profile.get(key, parser.get_default(key))]
     if mismatches:
@@ -1411,6 +1413,8 @@ def main():
                    help='observe owned T retirements against the original flush clock on the IV_LAST follower')
     p.add_argument('--vendor-rxpd-window',action='store_true',
                    help='observe RXPD words at the first nonzero length on the TX_RETIRE follower')
+    p.add_argument('--vendor-ac1',action='store_true',
+                   help='one cold protected AC1 negotiation diagnostic on the RX_EDGE 309 follower')
     p.add_argument('--vendor-iv-last',action='store_true',
                    help='compare enable/key/vector order on the unpublished protected --vendor-link-check child')
     p.add_argument('--vendor-rx-base',action='store_true',
@@ -1585,6 +1589,9 @@ def main():
         p.error('--vendor-iv-last requires --vendor-link-check')
     if a.vendor_rxpd_window and (not a.vendor_tx_retire or not a.query_media):
         p.error('--vendor-rxpd-window requires --vendor-tx-retire and --query-media')
+    if a.vendor_ac1 and not (a.vendor_rxpd_window and a.query_vendor_install and a.query_native_auth
+                             and a.pcm_secure and a.control_node==2):
+        p.error('--vendor-ac1 requires the protected --vendor-rxpd-window 309 T profile')
     if a.vendor_tx_retire and (not a.vendor_iv_last or a.pcm_controller_clock_capture):
         p.error('--vendor-tx-retire requires --vendor-iv-last and exclusive use of the clock observer')
     if a.vendor_b2_map and not a.vendor_tx_pd:
@@ -2105,6 +2112,16 @@ def main():
                     parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source,tx_mcs=a.pcm_tx_mcs,period_cost=a.native_period_cost,acb_timeout=a.native_acb_timeout,
                     vendor_b0_tx_length=a.vendor_b0_tx_length,query_media=a.query_media)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
+    if a.vendor_ac1:
+        # prepare_host pins the source archive. Verify the five particular
+        # unchanged objects too (archive headers include timestamps).
+        from prepare_overlay import HOST_LIB
+        for obj in ('gle_sm_ui', 'gle_sm_proc', 'gle_sm_cmd', 'sapi_gle_secu_manager', 'uapi_gle_secu_manager'):
+            def member(path):
+                return subprocess.check_output([TOOL/'riscv32-linux-musl-ar','p',path,obj+'.c.obj'])
+            original=member(HOST_LIB)
+            if not original or member(host_overlay)!=original:
+                raise RuntimeError('Protected AC1 Host ABI drift: '+obj)
     component=ROOT/'src/application/ws63/ws63_audio'
     shutil.copytree(component,out/'source')
     shutil.copytree(Path(__file__).parent,out/'tools',ignore=shutil.ignore_patterns('__pycache__'))
@@ -2287,6 +2304,7 @@ def main():
     env['WS63_AUDIO_VENDOR_IV_LAST']=str(int(a.vendor_iv_last))
     env['WS63_AUDIO_VENDOR_TX_RETIRE']=str(int(a.vendor_tx_retire))
     env['WS63_AUDIO_VENDOR_RXPD_WINDOW']=str(int(a.vendor_rxpd_window))
+    env['WS63_AUDIO_VENDOR_AC1']=str(int(a.vendor_ac1))
     env['WS63_AUDIO_VENDOR_RX_BASE']=str(int(a.vendor_rx_base))
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
     env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
@@ -2659,6 +2677,9 @@ def main():
         raise RuntimeError('PCM reconfiguration experiment marker mismatch')
     if (b'pcm_period_switch=1' in raw.read_bytes())!=a.pcm_period_switch:
         raise RuntimeError('PCM period-switch experiment marker mismatch')
+    for marker in (b'[AUDIOCTRL] QUERY_SUITE_READY version=1 ', b'[AUDIOCTRL] QUERY_SUITE_SELECTED version=1 '):
+        if (marker in raw.read_bytes())!=a.vendor_ac1:
+            raise RuntimeError('Protected AC1 diagnostic marker mismatch')
     for marker in (b'[AUDIOPCM] RX_EDGE_SCOPE version=1 ',b'[AUDIOPCM] RX_EDGE_ROW n='):
         if (marker in raw.read_bytes())!=a.vendor_rxpd_window:
             raise RuntimeError('Vendor RXPD transition marker mismatch')
@@ -3030,6 +3051,15 @@ def main():
                             disassembly,'evt_task_gle_iob_process_rx_desc_isr','rxpd_edge')
                         checks['edge_after_close']=cold_control_call_witness(
                             disassembly,'tx_ledger_report','rx_event_report')
+                if a.vendor_ac1:
+                    for caller, callee in (
+                            ('gle_hci_command_remove','observe_suite_query'),
+                            ('ws63_audio_control_poll','ws63_native_hci_select_ac1'),
+                            ('ws63_native_hci_select_ac1','uapi_gle_set_secu_params'),
+                            ('uapi_gle_set_secu_params','sapi_gle_set_security_params'),
+                            ('sapi_gle_set_security_params','gle_sm_set_security_params'),
+                            ('ws63_parent_auth_poll','ws63_native_hci_ac1_current')):
+                        checks['protected_suite_'+callee]=cold_control_call_witness(disassembly,caller,callee)
                 if a.query_peer_control:
                     checks.update(query_peer_control_link(disassembly, nm, media=a.query_media))
                     if a.query_media:
@@ -3363,6 +3393,7 @@ def main():
         **({'vendor_iv_last_version':1} if a.vendor_iv_last else {}),
         **({'vendor_tx_retire_version':1} if a.vendor_tx_retire else {}),
         **({'vendor_rxpd_window_version':1} if a.vendor_rxpd_window else {}),
+        **({'vendor_ac1_version':1} if a.vendor_ac1 else {}),
         **({'vendor_rx_base_version':1} if a.vendor_rx_base else {}),
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,

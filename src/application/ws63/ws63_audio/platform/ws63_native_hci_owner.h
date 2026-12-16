@@ -19,6 +19,11 @@ void ws63_native_hci_owner_get_stats(ws63_native_hci_owner_stats *out);
  * During clear this identifies which nodes were actually visited, excluding
  * commands still waiting in the internal FSM queue. */
 void ws63_native_hci_owner_completion(void *node);
+#ifdef WS63_AUDIO_VENDOR_AC1
+/* Single cold, pre-discovery diagnostic. No live link reconfiguration. */
+audio_result ws63_native_hci_select_ac1(uint32_t generation);
+int ws63_native_hci_ac1_current(uint32_t generation);
+#endif
 /* Private command identity; claim only a unique selected native node whose
  * initial timer has not yet been published. Never export these to applications. */
 audio_result ws63_native_hci_owner_timer_claim(uint16_t,void **,uint32_t *);

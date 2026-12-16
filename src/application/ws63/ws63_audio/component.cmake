@@ -672,6 +672,18 @@ if("$ENV{WS63_AUDIO_QUERY_PEER_CONTROL}" STREQUAL "1")
                         ${WS63_AUDIO_DIR}/app/audio_service_session.c
                  APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_QUERY_PEER_CONTROL=1)
 endif()
+if("$ENV{WS63_AUDIO_VENDOR_AC1}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_VENDOR_RXPD_WINDOW}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PARENT_AUTH}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_CONTROL_NODE}" STREQUAL "2" OR
+       NOT "$ENV{WS63_AUDIO_QUERY_NATIVE_AUTH}" STREQUAL "1")
+        message(FATAL_ERROR "AC1 diagnostic requires the protected RX_EDGE T profile")
+    endif()
+    set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_control.c
+                        ${WS63_AUDIO_DIR}/platform/ws63_native_hci_owner.c
+                        ${WS63_AUDIO_DIR}/platform/ws63_parent_auth.c
+                 APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_AC1=1)
+endif()
 if("$ENV{WS63_AUDIO_VENDOR_RXPD_WINDOW}" STREQUAL "1" AND
    (NOT "$ENV{WS63_AUDIO_VENDOR_TX_RETIRE}" STREQUAL "1" OR
     NOT "$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1"))

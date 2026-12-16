@@ -10508,3 +10508,12 @@ python3 -B tools/ws63_audio/gfsk2m_evidence.py artifacts/ws63-audio/<已结束�
   Control and length words on errors can be stale. These are observations,
   never application deliveries. Run CTest query_media_rx_descriptor_transition
   on the host without devices. Deployment and the paired proof are separate.
+
+Protected suite diagnostic on 309 T
+  Append --vendor-ac1 only to the protected --vendor-rxpd-window query
+  profile above. Same build_audio.py inputs, SDK and output bundle. Build only,
+  no flash, reset or capture. The one-boot T policy comparison keeps both
+  encryption and integrity enabled. It restricts the diagnostic capability
+  subset before discovery and checks actual AC1/HA1 before media. It is not
+  a product profile. Require the independent G indication too. See
+  docs/ws63_audio/hi3372-interop.md and test_native_ac1/test_parent_auth_ac1.
