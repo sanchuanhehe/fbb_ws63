@@ -10113,3 +10113,55 @@ python3 -B "$r/control/metadata_only.py" | cmp - "$r/control/report.json"
 bash "$r/replay.sh" | cmp - "$r/with-aliases.json"
 python3 -B "$r/check.py" | cmp - "$r/exclusions.json"
 ```
+
+### 2026-12-17　CDC1 在役验算能力和同包判据复核
+
+以 a64e261d2 重放已封存的 **一次** 方格 G／309 T 正常加密通信和同窗
+E310 双收。沿用 39cef0bcc 实装及 bmic
+`79ff4ed49216167ebc3ed79be738004da9b9b5824d6796fdb44f132a368bad36`。
+未复位、重跑或补采。公开收发接口、实际 ELF 与四套 SDK 拒收分支重放
+逐字节吻合。可见的通用密码运算没有绑定在役成员并以单包为单位只回报
+独立校验结果的契约。未导出密钥。保留正常鉴权、逐链初始化、加密和 MIC。
+
+| 判据 | 现有观测 | 结论与缺口 |
+|---|---|---|
+| 算法与协商一致 | 父链 AC1，G 7 个有效读点，T 4 个，父子均 SM4。T 另外 98 个装载点和 57 个非空拒收点的选择均为 SM4 | 有效样本通过。G 缺 1 点，T stable 在事件 46，早于 T 首次非空 RX 52。不能推断引擎逐包执行正确或全程没有覆盖 |
+| 方格发给 309 | 候选 G52，RX1 起点 16638254，SN 0，长度 324。T 事件 52 的 RXPD 12164、基准 52、状态 0x80D0。G 该事件双读基准 52，队头数 0 | 只有相位假设成立时才对应。按该假设方向 1、计数候选 52，缺实际发射 TXPD 和两端独立结果 |
+| 309 发给方格 | 候选 T16，RX1、RX2 同起点 10904185。T 本机票 2，装载 TXPD 7984，F=26352，长 324，SN 0，基准 16，同组退休 | 定向另依赖空控制模型。方向 0、计数 16 仍为候选，缺真实选择及方格对应 RXPD |
+| 发送端独立 MIC | 两方向均未唯一关联，0 包可验 | 未执行，正确性证据不足 |
+| 接收端独立预期 | 无对应在役上下文的结果回执 | 未执行，一致性证据不足 |
+| 0x8010 等价于完整性失败 | 51 次与另 6 次 0x8008 均走同一原生拒收分支 | 证据不足，不能由错误掩码、历史负对照或 E310 的 CRC 判定 |
+
+密文和 4 B 保护尾的候选扫描范围见 coupler-rf-evidence.md 带边复核。
+实包 39 位计数须有实际方向、基准生效点和 SN。空口身份仍缺双方实际选择
+的描述符及复用代次，不能采用表中候选数值代替。保留
+`mic_verified=false` 的原义“未独立验算”。发送、接收和拒因三个结论均为
+`null`，不计错签或通过。当前成员已退场。继续验证需要原厂在役单包核验
+回执和 IOB 专属拒收原因，分别关联上述身份，仅保留结果和非敏感索引。
+
+**公开诊断字典。** 归档脚本逐份固定相对路径与摘要后审查消息 NAME。
+T acore 463 份 XML、6011 条名称，G common 58 份、373 条，
+demo_bmic_rx 407 份、7681 条。限定 IOB 或 ICB 及完整性等名称组合，
+只命中 WS63 `closed_comp/evt_task_gle_iob.c.xml` 第 3 行 othererr
+（源位置 412）。下一行只列 8 包状态。ACB 专有 MIC 消息位于
+`evt_task_gle_acb_isr.c.xml` 第 8 行（源位置 529），不能套给 IOB。
+G 的 gle_hci_ev.c.xml 第 26、28 行是缓冲和完成信息，gle_isom_core.c.xml
+第 15、17 行是建链。名称筛查不覆盖未公开实现或未命名事件。
+
+复现依赖见 tools/ws63_audio/hi3372_peer/README.md。字典清单摘要
+`26cb521bc1650f894df08a414fae60eeb7f41391e3fbdb0ebe047cd055e33f88`。
+
+```bash
+set -eo pipefail
+r=artifacts/ws63-audio/hi3372-ccm-dictionaries-20261217
+w=tools/ws63_audio/hi3372_peer
+base=artifacts/ws63-audio/hi3372-ccm-dual-result-20261216
+export PYTHONPATH="tools/ws63_audio:$w"
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$r/review.py" | cmp - "$r/result.json"
+python3 -B "$w/iob_control_evidence.py" --ccm-service-scope | cmp - "$base/active-scope.json"
+python3 -B "$w/ccm_evidence.py" --rx-control --compare-sdk ../fbb_ws63_mesh/sdk \
+  --compare-sdk ../../opensparklink/fbb_ws63/src \
+  --compare-sdk ../hi_aiot_solution/hi_aiot_solution/ohos/device/soc/hisilicon/ws63v100/sdk \
+  | jq -e '.rx_control' | cmp - "$base/rx-control.json"
+```
