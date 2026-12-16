@@ -1609,3 +1609,24 @@ python3 -B "$r/build/link.py" | cmp - "$r/build/linked.json"
 python3 -B "$r/build/layout.py" | cmp - "$r/build/layout.json"
 "$HOME/.hs-fbb/venv/bin/python3" -B "$r/build/pair.py" | cmp - "$r/build/pair.json"
 ```
+
+### 2026-12-17　GAP v2 实板窗口冻结
+
+仅 G305（23121305，node1）和 T301（23121301，node2），沿用上节两份
+`a7e7df1a7` 签名应用。复核版本 `801e70847`，期间源码和工具差异仅在独立
+方格离线审计。命令及身份见 `artifacts/ws63-audio/host-parts-20261217/build/plan.json`，
+SHA-256 `b10171bbf6e24e303b4ebc9aeffd660d801e423f6349cfae0f188d9525a29045`。
+
+写入前要求实际空闲、上轮两端原始应用和退休记录相符、备份和分区有效。
+只处理 [0x230000,0x3e5000)，预制恢复包，按 G、T 顺序单独写入并核对
+孤立启动终态、整区字节、重启历史和静止状态。任一条件失败停止后续写入。
+正常配对 1 轮、零重试，观察 60 s。两段各名义 3 s，中间正常 STOP 和
+同通道 START，实际跨度另计。保持 4 MHz PSK、正常鉴权加密、周期 BODY、
+320 B／10 ms、60 ms 缓存、原 r1 与 2 ms 工程门槛、credit 和时隙配置。
+媒体活动中不暂停，终态后查留存和清退。不操作 309、方格或 E310。
+
+相对 GAP v1 原 FAIL，本轮针对迟准入保留样本的两个锁内读点，核对 GAP v2、
+IRQ_PART v1、同代令牌和 IRQ 总量，求 GLE、定时器及其他外层中断各自的
+占用区间。缺样本或不满足关联条件时保留缺证。分开核对 192 次 Host 任务、
+源端选择与发布过期、原生收发、按序正式回调与内容、消费、补零、取消、
+资源退休和额度。保留所有原判据，多项变化不归因到单一优化。
