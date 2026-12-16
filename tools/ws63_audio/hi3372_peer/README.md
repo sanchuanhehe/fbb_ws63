@@ -3106,3 +3106,19 @@ python3 -B "$W/hi3372_peer/ccm_evidence.py" --edge-report "$A/hi3372-ccm-edges-2
   --g-brackets --return-windows | cmp - "$r/return.json"
 python3 -B -m unittest test_ccm_evidence.ReturnCoverage
 ```
+
+### CDC1 方格选头与回执的证据范围
+
+在仓库根目录用 Python 3、本机 Hi3372 SDK、CDC1 封存的 ELF、原始选择器
+及退场记录重放。此项独立于 IQ 拟合，无需访问设备或安全材料。
+
+```sh
+W=tools/ws63_audio
+R=artifacts/ws63-audio/hi3372-ccm-publication-20261216
+PYTHONPATH=$W:$W/hi3372_peer python3 -B "$W/hi3372_peer/ccm_evidence.py" --g-publication | cmp - "$R/publication.json"
+jq .g_publication "$R/publication.json"
+```
+
+输出给出第二帧本地计划时刻两侧的读点、回执数、全 DONE 和同地址再次
+选中两条路径的可见值。实际发送描述符、组号、PSN、独立 MIC 均保持空值。
+运行原模式不会读取此额外报告或把条件推断当作空口判据。

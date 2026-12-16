@@ -3,7 +3,27 @@ import unittest
 
 from ccm_evidence import (bind_rx, bind_tx, compare_suite, packet_coverage,
                           retirement_frequencies, bin_conflicts, member_intervals,
-                          return_coverage)
+                          return_coverage, published_head, completion_scope)
+
+
+class PublicationTest(unittest.TestCase):
+    def test_skip_and_retain_are_different_from_empty(self):
+        self.assertEqual(published_head(8, []), (0, 0))
+        self.assertEqual(published_head(8, [(9, True), (11, False), (12, False)]), (11, 1))
+        self.assertEqual(published_head(8, [(9, True), (10, True)]), (8, 1))
+        self.assertEqual(published_head(8, [(8, False)]), published_head(8, [(9, True)]))
+        self.assertEqual(published_head(0, [(9, True)]), (0, 1))
+
+    def test_member_counts_require_both_ownership_and_positive_unit_sum(self):
+        b=dict(g_generation=1,g_connection=1,external_set=8,member_slot=0,g_handle=162,g_local_group=0)
+        c=dict(generation=1,conn=1,set=8,slot=0,member_handle=162,group_handle=0,
+               zero=0,group_only=0,saturated=0,malformed=0,clamped=0,delta_error=0,
+               irq=0,conflict=0,missing=0,seen=4,foreign=2,member_events=2,paired=2,
+               raw_total=2,applied=2,returns=2)
+        self.assertEqual(completion_scope(b,c),2)
+        for field in c:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                completion_scope(b,{**c,field:c[field]+1})
 
 
 def tx(event, pd, seq):

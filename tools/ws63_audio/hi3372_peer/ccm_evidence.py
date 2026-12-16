@@ -135,7 +135,8 @@ def leader_timing(points, pair):
                 later_poll_remaining_us=None if late is None else due-late, first_tx_event=None)
 
 
-def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_windows=False):
+def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_windows=False,
+           g_publication=False):
     require(not return_windows or (edge_report is not None and g_brackets),
             'return windows require both the sealed edge fit and G brackets')
     root = BASE / CCM_DUAL_TRIAL
@@ -173,6 +174,8 @@ def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_
         result['g_brackets'] = check_g_bounds(pair, packets)
         if edge_report is not None:
             result['g_head_bound'] = check_head_bound(pair, g['points'])
+    if g_publication:
+        result['g_publication'] = check_publication(pair, g['points'], result['leader'])
     if retirement_bins:
         result['t_retire_mhz'] = retirement_frequencies(coverage, ledger)
     return result
@@ -847,6 +850,72 @@ def counter_limits(pair, packets):
                 scope='Serial single-writer bound. Even matching aggregate totals do not identify a descriptor.')
 
 
+def published_head(previous, nodes):
+    """bmic 0x3bd00..0x3bd3a. Input addresses are SED words, already scaled."""
+    if not nodes:
+        return 0, 0
+    # +178 increments before filtering. popret at 3bd28 skips the write
+    # when the list is nonempty but all nodes have DONE set.
+    return next((word for word, done in nodes if not done), previous), 1
+
+
+def completion_scope(binding, c):
+    """The sum determines the individual counts only if all were positive."""
+    identity = ('g_generation','g_connection','external_set','member_slot','g_handle','g_local_group')
+    fields = ('generation','conn','set','slot','member_handle','group_handle')
+    require(tuple(binding[k] for k in identity) == tuple(c[k] for k in fields)
+            and c['seen'] == c['foreign'] + c['member_events']
+            and not any(c[k] for k in ('zero','group_only','saturated','malformed','clamped',
+                                        'delta_error','irq','conflict','missing'))
+            and c['member_events'] > 0 and all(c[k]==c['member_events'] for k in
+                ('raw_total','paired','applied','returns')), 'unbound or non-unit G returns')
+    return c['member_events']
+
+
+def check_publication(pair, selectors, leader):
+    """CDC1. Condition the first word change on writer/order, never assign a packet."""
+    from audit_iob_install import SDK, sha
+    from iob_control_evidence import history_image
+    from observe_309 import CCM_SELECTOR_ELF
+    image,_,pin,_ = history_image(SDK)
+    require(sha(image.read(0x3bcd0,0x6c)) ==
+            '06356c02d19f311f5b84c3b9e41c6b6f471b9ab2ad030ea467a293195fa72775',
+            'different DONE traversal, empty or publication path')
+    elf = (BASE/'hi3372-ccm-select-20261216/checked/application.elf').read_bytes()
+    require(sha(elf)==CCM_SELECTOR_ELF, 'unreviewed G completion handlers')
+    returns = completion_scope(pair['binding'],pair['media_completions'])
+    require(returns==pair['tx_handoff']['seen']==pair['tx_handoff']['returned_count'],
+            'different G handoff or return population')
+    bound = check_head_bound(pair,selectors)
+    by_slot = {p['slot']:p for p in selectors if p['valid'] and p['first']==p['last']}
+    indexes = (2,5,6,3,7)
+    require(all(i in by_slot for i in indexes) and leader['first_psn']==0 and
+            leader['first_vector'] and pair['first_tx_icb']['psn_matches_ramp'],
+            'missing G reads or unbound initial ICB')
+    a,b,c,d,e = points = [by_slot[i] for i in indexes]
+    due = leader['next_due_us']
+    word = c['first']['head_word']
+    require(0 < leader['first_icb_us'] <= a['begin_us'] and
+            all(p['end_us']<q['begin_us'] for p,q in zip(points,points[1:])) and
+            b['end_us']<due<c['begin_us'] and word>0 and
+            [p['accepted'] for p in points]==[1,1,2,32,32] and
+            [p['first']['head_word'] for p in points]==[0,0,word,word,word] and
+            1==c['first']['heads']<d['first']['heads']==e['first']['heads'],
+            'different G publication or second application opportunity')
+    # Two local histories yield the same word and the same +178 increment.
+    retained = published_head(word, [(word, True)])
+    selected = published_head(word, [(word, False)])
+    require(retained==selected==(word,1) and published_head(0,[(word,True)])==(0,1),
+            'invalid head counterexample')
+    return dict(bmic=pin,elf=CCM_SELECTOR_ELF, traversal=bound,
+                slots=list(indexes), second_local_due_us=due, before_us=due-b['end_us'],
+                after_us=c['begin_us']-due, observed_word=word, unit_returns=returns,
+                all_done=retained, selected_same_address=selected,
+                first_change='At least one eligible publication if sole writer, ordered and coherent.',
+                callback_scope='Member and quantity only. No event, PD lease or PSN.',
+                selected_psn=None, actual_txpd=None, actual_tx_event=None, independent_mic=None)
+
+
 def check_head_bound(pair, selectors):
     from audit_iob_install import SDK, compressed_jump, jump_target, sha
     from iob_control_evidence import history_image
@@ -884,6 +953,7 @@ if __name__ == '__main__':
     parser.add_argument('--retirement-bins', action='store_true', help='test frequency-only joins against both direction models')
     parser.add_argument('--rx-control', action='store_true', help='compare CDC1 and prior native IOB errors')
     parser.add_argument('--g-brackets', action='store_true', help='check conditional G counterexample bounds')
+    parser.add_argument('--g-publication', action='store_true', help='test the G SED head and unit returns independently of RF')
     parser.add_argument('--return-windows', action='store_true', help='check T holds and adjacent G statistics for the edge fit')
     parser.add_argument('--compare-sdk', type=Path, action='append', default=[],
                         help='additional SDK source root to compare only with --rx-control')
@@ -897,7 +967,8 @@ if __name__ == '__main__':
     if args.return_windows and not (args.g_brackets and args.edge_report):
         parser.error('--return-windows requires --edge-report and --g-brackets')
     result = review(g_brackets=args.g_brackets, retirement_bins=args.retirement_bins,
-                    edge_report=args.edge_report, return_windows=args.return_windows)
+                    edge_report=args.edge_report, return_windows=args.return_windows,
+                    g_publication=args.g_publication)
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)
         result['rx_paths'] = rx_path_review(result)
