@@ -249,7 +249,61 @@ def canonical(data):
     return json.dumps(data, sort_keys=True, allow_nan=False)
 
 
-def review(folder):
+def first_late_sample(stop, native, selected):
+    """Only split STOP marginals when every publish refusal has a late guard.
+
+    On the reviewed submit path a BUSY at SELECT is necessarily unassigned.
+    Count the unassigned population separately before using the residual.
+    """
+    require(all(stop[k] == native[k] for k in ('index', 'parent', 'generation')),
+            'crossed cutoff checkpoint')
+    require(not any((stop['group'], stop['clock'], native['receipt'], native['unknown'],
+                     native['unclassified_publish'])) and
+            stop['attempts'] == stop['accepted'] + stop['rejected'] and
+            stop['attempts'] - stop['assigned'] == stop['busy'] == stop['rejected'] - stop['expired'] and
+            stop['select'] + stop['publish'] == stop['rejected'] and
+            stop['publish'] == native['before_copy'] + native['after_copy'] + native['publication'],
+            'unresolved rejection population')
+    pre_copy = {k:native[k] for k in ('input_enter','input_exit','native_enter','locked','eligible')}
+    late = stop['select'] - stop['busy'] - stop['entry_late'] - stop['clock_late']
+    require(sum(pre_copy.values()) == native['before_copy'] and
+            (selected is None or late == selected), 'cutoff boundary mismatch')
+    points = dict(entry=stop['entry_late'], clock=stop['clock_late'], selected=late, **pre_copy,
+                  after_copy=native['after_copy'], publication=native['publication'])
+    require(all(type(n) is int and 0 <= n < 2**32-1 for n in points.values()) and
+            sum(points.values()) == stop['expired'], 'invalid first-late totals')
+    return dict(index=stop['index'], parent=stop['parent'], generation=stop['generation'],
+                expired=stop['expired'], busy_unassigned=stop['busy'], first_late=points,
+                selected_cross_checked=selected is not None)
+
+
+def tx_frontier(data, board, build):
+    from source_distribution_evidence import tx_cutoff_observation, tx_expiry_observation
+    # Selection after assignment and native refusal classifications are code
+    # properties. Keep the ordinary direction ledger usable on other builds.
+    root = Path(build)
+    for file, digest in (
+            ('ws63_service_timing.c', '543ba656b44922a09910f8f13f981b90296b06ce19a598bb5df314733f194fe1'),
+            ('ws63_native_tx.c', '8b822a75053e051b05f5d3377157d6841451584f1af6acf264ce5c317aa28963')):
+        require(hashlib.sha256((root/'source/platform'/file).read_bytes()).hexdigest() == digest,
+                'unreviewed TX cutoff source '+file)
+    raw = (root/'manifest.json').read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == board['build_manifest_sha256'], 'TX cutoff manifest')
+    m = json.loads(raw, object_pairs_hook=unique_object)
+    formal, timing = board['formal'], board['timing']
+    expiry = tx_expiry_observation(formal, timing)
+    native = tx_cutoff_observation(data, m, formal, timing, expiry)
+    require(expiry['observation_pass'] and native['observation_pass'], 'incomplete TX cutoff replay')
+    stops = formal['stopped_tx_reject_archive']['records']
+    cycles = [first_late_sample(s, n, e['selection_freshness_late'])
+              for s,n,e in zip(stops, native['cycles'], expiry['cycles'], strict=True)]
+    require(len(cycles) == 2 and cycles[-1]['selected_cross_checked'], 'missing final freshness check')
+    return dict(cycles=cycles, totals={k:sum(q['first_late'][k] for q in cycles)
+                                      for k in cycles[0]['first_late']},
+                scope='First late local sample per expired submission. No per-ticket or CPU cause.')
+
+
+def review(folder, *, with_frontier=False):
     folder = Path(folder)
     campaign = folder / 'campaign.json'
     expected = json.loads(campaign.read_bytes(), object_pairs_hook=unique_object)['expected_boards']
@@ -280,6 +334,8 @@ def review(folder):
         raw[s], selected = campaign_boot_epoch(folder/(s+'.uart.bin'), campaign, board['node']-1)
         require(selected == board['selection'], 'changed boot or UART')
         local[s] = read_board(raw[s], board)
+        if with_frontier:
+            local[s]['tx_frontier'] = tx_frontier(raw[s], board, expected[s]['build'])
         local[s]['timing_policy'] = expected[s]['pcm_service_timing_policy']
         local[s]['duration_ms'] = board['formal']['declared_source_duration_ms']
     directions = {s+'-to-'+r: direction(s,r,raw,boards,local,expected) for s in boards for r in boards if s != r}
@@ -307,11 +363,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder', type=Path)
     parser.add_argument('--candidate', type=Path, help='second independent campaign with the same roles and timing')
+    parser.add_argument('--tx-frontier', action='store_true', help='split first late local TX samples on reviewed builds')
     args = parser.parse_args()
     try:
-        result = review(args.folder)
+        result = review(args.folder, with_frontier=args.tx_frontier)
         if args.candidate:
-            result = contrast(result, review(args.candidate))
+            result = contrast(result, review(args.candidate, with_frontier=args.tx_frontier))
     except (ValueError, KeyError, TypeError, IndexError, OSError) as error:
         parser.error('insufficient evidence: '+str(error))
     print(json.dumps(result, sort_keys=True, indent=2, allow_nan=False))

@@ -2,7 +2,43 @@
 import copy
 import unittest
 
-from body_direction_ledger import contrast, expiry_split, same_cycle, segment
+from body_direction_ledger import contrast, expiry_split, first_late_sample, same_cycle, segment
+
+
+class FirstLate(unittest.TestCase):
+    def setUp(self):
+        owner = dict(index=1, parent=17, generation=42)
+        self.stop = dict(owner, attempts=15, accepted=5, rejected=10, group=0, clock=0,
+                         select=6, publish=4, busy=2, expired=8, assigned=13, entry_late=2, clock_late=1)
+        self.native = dict(owner, receipt=0, unknown=0, unclassified_publish=0, before_copy=2,
+                           after_copy=1, publication=1, input_enter=0, input_exit=1,
+                           native_enter=1, locked=0, eligible=0)
+
+    def test_unassigned_busy_is_not_selection_expiry(self):
+        value = first_late_sample(self.stop, self.native, 1)
+        self.assertEqual(value['first_late']['selected'], 1)
+        self.assertEqual(sum(value['first_late'].values()), 8)
+        self.assertEqual(value['busy_unassigned'], 2)
+        self.assertTrue(value['selected_cross_checked'])
+        self.assertFalse(first_late_sample(self.stop, self.native, None)['selected_cross_checked'])
+
+    def test_refuse_ambiguous_frontiers(self):
+        for data in (self.stop, self.native):
+            for field in data:
+                with self.subTest(stage=field), self.assertRaises(ValueError):
+                    s, n = self.stop.copy(), self.native.copy()
+                    (s if data is self.stop else n)[field] += 1
+                    first_late_sample(s, n, 1)
+        with self.assertRaises(ValueError):
+            first_late_sample(self.stop, self.native, 0)
+        with self.assertRaises(ValueError):
+            first_late_sample(dict(self.stop, clock_late=3), self.native, None)
+
+    def test_empty_segment(self):
+        keys = {'index','parent','generation'}
+        s, n = ({k:(v if k in keys else 0) for k,v in record.items()}
+                for record in (self.stop,self.native))
+        self.assertEqual(sum(first_late_sample(s,n,0)['first_late'].values()), 0)
 
 
 class LocalIdentity(unittest.TestCase):
