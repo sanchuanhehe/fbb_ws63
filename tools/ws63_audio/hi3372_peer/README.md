@@ -2842,3 +2842,14 @@ check 比对三份 JSON 和各自退出码。本轮 paired 为 1，flow、retire
 paired.json 的 link_setup 核对父子安装、同一代次受保护选择及回读，用
 retirements.json 的 rows 看逐票退休。不从原始状态推断 MIC、成功发送或真实投递。
 observe_3372.member_clock_exit_evidence 仅确认故障终态，保留本地 STOP 原失败。
+
+#### 方格 v1 固定组的 Host 参数
+
+旧版 SDK 的 16 B 组结构在偏移 14 仍有一个 Host 输入。该字节显式保零，
+不把结构体填充当成协议值。测试在模拟组命令前独立比对前 15 B。
+复用本页 `test_peer_iso_controller.c` 的 v1/v2 命令及 `check_host_paths.sh`。
+已归档版本可从仓库根目录执行以下只读核对，需 Python 3、配套 Hi3372 SDK
+的 llvm-ar/llvm-objdump、原生组归档、PARENT_IV 报告和本次构建产物。
+只核两版调用点、原厂构造器和历史 0x2811 记录，不接设备。
+
+    bash artifacts/ws63-audio/hi3372-native-group-profile-20261216/check.sh

@@ -9050,3 +9050,31 @@ paired 退出 1，retirements 和 flow 各退出 0，历史 AC1 输出保持。�
 * hi3372-parent-iv-result-20261216　7f69b61f332630be756270d1f481b37e8df29a45a3fa06b6499787c3cbfc3339
 * hi3372-parent-iv-isolation-20261216　cc71886759e2c69713ddb00342c723c4dfde1cc21d0705d1c29423f6194db517
 * hi3372-parent-iv-retirement-20261216　3c2c8a556079740fd4580c018e41c1604aea5b136bff28fa5cbda17d05aaa4f2
+
+### 2026-12-16　方格原厂 v1 组配置的第 15 字节
+
+**ABI 与实装修正范围。** 在 ed9f97ccd 的基础上检查实际 bmic Host 库
+`b770a1dc…` 和已装 G ELF `a02ee4c1…`。输入 `a2` 是 16 B 配置。
+原 `hi3372_peer_iso_group_program` 在 0x7005d666 指向 s0−64，
+0x7005d672 调原厂入口。调用前仅显式赋值到 s0−51。
+0x70137b98、0x70137b9c 从偏移 14 取值，复制到内部 +12，原 C 声明
+却把该字节留在填充区。对应 `sle_srv_isom.c.obj` 的
+`gle_set_iso_group_param_v1` +0x78、+0x7c。配套 libsle_service.a
+`cb8a73d3…` 的 ssf_as_client.c.obj 在 .data..L_MergedGlobals 内
+tele、music 表起点为 +0x1c、+0x2c，二者 +14 均为 0。
+
+**修复和边界。** 只在固定 v1 增加 `host_byte14` 和位置断言，显式写 0。
+没有给该字段指定未经核实的无线语义。原厂 `gle_aa_ios_set_group_param_v1`
++0x78 独立写零到 0x2811 正文 +12。原实装 0x7011f356 与 PARENT_IV
+的 41 B 传输记录均符合。此次修复消除对未定义填充的依赖，不能归因到
+0x8010 或用作重复实板实验的依据。
+
+**验证。** 见 `artifacts/ws63-audio/hi3372-native-group-profile-20261216`，
+SHA256SUMS 摘要 34048f67a69bef16dddbddb6afae58bdac85927847c25d77d2131330412e0738。
+host.sh 含两种 API 各 10 项、既有唯一 Host 所有者脚本 85 项 PASS 及
+相同的取消回执。Clang ASan/UBSan，控制器由夹具模拟。build.sh 在独立 SDK
+副本生成 ELF 8c647aeb778ec7940e0d2c99be811adf26c206d10396199ec5b601f239b4cf10，
+签名应用 97f8c1e168311ff3ddede7071e254218d37a91a036b3e7a6770d2b2973722bcf。
+0x7005d5e6 直接写零到 s0−50，0x7005d66a 指向 s0−64，
+0x7005d676 调 v1。未烧录，未新增媒体或 RF 轮次。重建时给两个脚本
+使用新输出目录。check.sh 仅读原产物，校验绑定的文件版本。

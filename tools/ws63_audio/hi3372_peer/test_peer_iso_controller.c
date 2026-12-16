@@ -1512,6 +1512,11 @@ uint32_t sle_iso_set_group_param_v2(uint8_t type,uint8_t set,const native_group_
     assert(!m->member && m->count==1 && m->qos->tx_max_sdu==320 && m->qos->rx_max_sdu==320);
 #ifdef HI3372_NATIVE_FIXED_GROUP
     assert(p->group_interval==40 && p->tx_flush==1 && p->rx_flush==1);
+    /* Check the Host input before constructing the mock HCI command. The
+     * last two Host fields are not at their HCI offsets. Byte 15 is padding. */
+    const uint8_t input[]={0x10,0x27,0,0,0x10,0x27,0,0,40,0,1,1,1,0,0};
+    assert(sizeof(input)==offsetof(native_group_profile,host_byte14)+1);
+    assert(!memcmp(p,input,sizeof(input)));
     assert(m->qos->tx_max_pdu==327 && m->qos->rx_max_pdu==327 && m->qos->events==1);
     assert(!m->qos->tx_frame && !m->qos->rx_frame &&
            m->qos->tx_bw==FIXED_CONTROL_BANDWIDTH && m->qos->rx_bw==FIXED_CONTROL_BANDWIDTH);

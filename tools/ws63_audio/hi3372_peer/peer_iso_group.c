@@ -44,6 +44,9 @@ typedef struct {
     uint32_t tx_interval, rx_interval;
     uint16_t group_interval;
     uint8_t tx_flush, rx_flush, allocation, adaptation;
+    /* demo_bmic_rx gle_set_iso_group_param_v1+0x78 reads this byte. Its
+     * meaning is private. Match the two stock profiles, never C padding. */
+    uint8_t host_byte14;
 } native_group_profile;
 typedef struct {
     uint16_t profile, events, tx_max_sdu, rx_max_sdu, tx_max_pdu, rx_max_pdu;
@@ -51,6 +54,7 @@ typedef struct {
     uint8_t tx_bn, rx_bn;
 } native_member_qos;
 _Static_assert(sizeof(native_group_profile)==16 && offsetof(native_group_profile,adaptation)==13 &&
+               offsetof(native_group_profile,host_byte14)==14 &&
                sizeof(native_member_qos)==30 && offsetof(native_member_qos,tx_bn)==28, "fixed profile ABI");
 #ifdef HI3372_STANDARD_FIXED_GROUP
 enum { SET_GROUP_OPCODE=0x2802, ORIGINAL_SET_WIRE=35, FORWARDED_SET_WIRE=35, TRANSPORT_WIRE=44, RECEIPT_VERSION=6 };
@@ -2108,7 +2112,7 @@ bool hi3372_peer_iso_group_program(uint32_t generation, uint16_t conn, const aud
 #if defined(HI3372_NATIVE_FIXED_GROUP) && !defined(HI3372_STANDARD_FIXED_GROUP)
     const native_group_profile profile={.tx_interval=qos->interval_us,.rx_interval=qos->interval_us,
         .group_interval=qos->interval_us/FIXED_GROUP_UNIT_US,.tx_flush=1,.rx_flush=1,
-        .allocation=CONTROLLER_INTERLEAVED_EVENTS,.adaptation=qos->adaptation};
+        .allocation=CONTROLLER_INTERLEAVED_EVENTS,.adaptation=qos->adaptation,.host_byte14=0};
     const native_member_qos member_qos={.events=1,.tx_max_sdu=qos->maximum_sdu,.rx_max_sdu=qos->maximum_sdu,
         .tx_max_pdu=FIXED_PCM_PDU,.rx_max_pdu=FIXED_PCM_PDU,
         .tx_bw=FIXED_CONTROL_BANDWIDTH,.rx_bw=FIXED_CONTROL_BANDWIDTH,.tx_pilot=FIXED_GFSK_PILOT,
