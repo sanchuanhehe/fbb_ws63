@@ -109,6 +109,109 @@ def audit(root, sdk, export=None):
                 active_algorithm=None, independent_mic=None)
 
 
+def current_table(elf, readback):
+    """Check CDC1 independently of both predecessor applications."""
+    table = allocated_bytes(elf, 0x1802b8, 48)
+    require(readback[0x19f8:0x19f8+48] == table and readback.count(table) == 1,
+            'missing, changed or ambiguous CDC1 dispatch table')
+    return table
+
+
+def _current_host(elf, previous):
+    """The encryption enable block moved. Check its bytes AND its new call targets."""
+    start = 0x7012dd74
+    opening = allocated_bytes(elf, start, 0xb4)
+    require(opening == allocated_bytes(previous, 0x7012d8b0, len(opening))
+            and sha(opening) == '86f36ff2a8f08cd81440776c58161fa1cd8cb3134048d0fddac7e4392e3e2c50',
+            'unreviewed encryption enable block')
+    enable = jump_target(0x7012de08, int.from_bytes(allocated_bytes(elf, 0x7012de08, 4), 'little'), link=1)
+    establish = compressed_jump(0x7012de24, allocated_bytes(elf, 0x7012de24, 2), link=True)
+    require((enable, establish) == (0x7011fb7c, 0x7012dcca), 'different conditional call targets')
+    targets = {'0x7012de08': hex(enable), '0x7012de24': hex(establish)}
+    handler = 0x70058642
+    now = allocated_bytes(elf, handler, 0x1fa)
+    old = allocated_bytes(previous, handler, len(now))
+    changed = [handler+i for i, pair in enumerate(zip(old, now)) if pair[0] != pair[1]]
+    require(sha(now) == '670331fcd9b9cffe146360f53d4ce840808681290f3d972ef23e4a2d48c7ac99'
+            and old != now and max(changed) < 0x7005878a, 'changed ICB status/length handler')
+    return dict(block=hex(start), calls=targets, handler=hex(handler), handler_sha256=sha(now),
+                changed_offsets=[i-handler for i in changed], status_and_callback_suffix_equal=True)
+
+
+def service_scope(root, sdk):
+    """Rebind the prior interface survey to the actual signed CDC1 applications.
+
+    Absence of a matching public interface is scoped to these binaries. This
+    never invokes crypto, takes session data or treats a name as capability.
+    """
+    import json
+    import subprocess
+    from audit_radio_reference import HI3372_TOOLS, RX, ROOT
+    from ft1_lengths import pinned
+    from observe_309 import (CCM_DUAL_BUILD, CCM_DUAL_ELF, CCM_DUAL_READBACK, CCM_DUAL_TRIAL,
+                             CCM_SELECTOR_AFTER, CCM_SELECTOR_ELF, CCM_SELECTOR_SIGNED)
+
+    archive = root/'hi3372-algorithm-readiness-20261216'
+    trial = root/CCM_DUAL_TRIAL
+    g = json.loads(pinned(archive/'g-scope/report.json',
+                          '2b968fe46c69c398be01152ba8785d26bd2c9f43ac5c0c4d966c2249f1b1f82b'))
+    t = json.loads(pinned(archive/'t-scope/result.json',
+                          'f7b8e9804b142c144b32ef7447f9c90ea90f7d0331a068fbd7f8c6a7c58f945a'))
+    for name, digest in g['bth_archives'].items():
+        pinned(RX/name, digest)
+    source = 'src/application/ws63/ws63_audio/platform/ws63_native_iob.c'
+    for name, digest in t['source_sha256'].items():
+        if name != source:
+            pinned(ROOT/name, digest)
+    current = pinned(ROOT/source, '539e5dec002d0d1b61297a5e9a4b855bf14424fab4b6204511c6a73f70a2724f')
+    require(current.index(b'ws63_ccm_selector_pd_locked(') < current.index(b'if(rx_owner_live &&')
+            < current.index(b'native_evt_task_gle_iob_process_rx_desc_isr(env,index,event_count);'),
+            'unexpected 309 receive path')
+    old = pinned(root/'hi3372-member-auth-20261214/checked/application.elf', g['app'])
+    g_dir = root/'hi3372-ccm-select-20261216/checked'
+    g_app = g_dir/'application.elf'
+    loaded = pinned(trial/'flash3372/after.bin', CCM_SELECTOR_AFTER)
+    image = pinned(g_dir/'application_signed.bin', CCM_SELECTOR_SIGNED)
+    require(loaded.startswith(image), 'FangGe signed image differs from readback')
+    host = _current_host(pinned(g_app, CCM_SELECTOR_ELF), old)
+    registration = json.loads(pinned(g_dir/'dispatch-link.json',
+                                    '52fddf0dd9f67a2cfb49bb17d57f50d5821a454f28e578084f5fd64b86227148'))
+    require(registration['elf_sha256'] == CCM_SELECTOR_ELF and registration['registrations'][0] ==
+            dict(producer='hci_tl_recv_data_buff_gle_icb', handler='__wrap_hci_tl_gle_recv_icb_data_proc',
+                 address=host['handler']), 'wrong ICB registration')
+    t_app = root/CCM_DUAL_BUILD/'ws63-audio.elf'
+    table = current_table(pinned(t_app, CCM_DUAL_ELF),
+                          pinned(trial/'readback309/application.bin', CCM_DUAL_READBACK))
+    writers = audit(root, sdk)
+    rom = pinned(root/'rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin', T_ROM)
+    require(ws63_program(rom, table) == writers['t'], 'different ROM dispatch')
+    symbols = {}
+    for role, path, digest in (('G', g_app, CCM_SELECTOR_ELF), ('T', t_app, CCM_DUAL_ELF)):
+        nm = subprocess.run([HI3372_TOOLS/'llvm-nm','--defined-only','--format=just-symbols',path],
+                            capture_output=True, text=True, check=True)
+        names = set(nm.stdout.splitlines())
+        require(not nm.stderr and sha(path.read_bytes()) == digest and
+                any(n.startswith('sle_') for n in names), 'incomplete application symbols')
+        if role == 'G':
+            require(all(name in names for name in g['sle_iso_in_link']), 'missing G ISO entries')
+        else:
+            require('ws63_ccm_selector_pd_locked' in names, 'missing T status observer')
+        symbols[role] = dict(elf=digest, sle_names=sum(n.startswith('sle_') for n in names),
+                             service_candidates=sum(bool(re.search(g['symbol_filter'], n, re.I)) for n in names),
+                             generic_verify='uapi_drv_cipher_symc_ccm_decrypt_verify' in names)
+    require(all(not x['service_candidates'] and not x['generic_verify'] for x in symbols.values())
+            and not t['SDK_SLE_public_per_packet_MIC_verdict_found']
+            and t['SDK_generic_SM4_CCM_rejected'], 'new candidate needs independent interface review')
+    return dict(trial=trial.name, bmic=writers['bmic'], ws63_rom=T_ROM, g_host=host,
+                t_dispatch_sha256=sha(table), t_table_offset=0x19f8, t_rx_source=sha(current),
+                t_generic_sm4_ccm_rejected=t['SDK_generic_SM4_CCM_rejected'],
+                archives_checked=len(g['bth_archives']), t_headers=t['SDK_public_headers_checked'],
+                defined_symbols=symbols, authorized_same_pdu_verifier_identified=False,
+                independent_mic=None, sender_mic=None, receiver_mic=None, status_8010_is_mic=None,
+                scope='No identified member-bound independent same-PDU verdict in the surveyed public '
+                      'interfaces. Symbol names cannot certify private controller features or MIC validity.')
+
+
 def _public_read(raw, offset):
     event, p, c, ep, ec, head, heads, tl, tm, th, rl, rm, rh, depth = struct.unpack_from('<I12HB', raw, offset)
     require(not ((ep | ec) & ~0xf00) and th < 128 and rh < 128 and

@@ -2973,3 +2973,14 @@ python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --rx-control \
 
 只检查指定目标文件的两个未重定位代码段。缺消息表标成 null。
 比较结果区分 ACB 的命名、IOB 的公共错误计数和历史实验相关性。
+
+对本轮两份应用重放设备内验算入口核查，另需本机方格 SDK 的 llvm-nm、
+已固定的原厂镜像和标准归档。只检查公用头、库、指令、符号及已有回读。
+不访问设备、不执行在役密码运算、不取会话参数。输出 JSON。
+
+```sh
+python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --ccm-service-scope | cmp - "$R/active-scope.json"
+```
+
+只读预检遇到应用、标准或头文件版本变化会拒绝。公共向量重算另用
+ft1_lengths.py，依赖含 SM4 的 cryptography，仅验证附录 F。

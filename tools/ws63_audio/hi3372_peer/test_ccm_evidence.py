@@ -128,6 +128,35 @@ class Rejection(unittest.TestCase):
         self.assertIsNone(report['dedicated_bit4_reason'])
 
 
+class Availability(unittest.TestCase):
+    def test_dispatch_must_be_unique_and_at_the_readback_offset(self):
+        from unittest.mock import patch
+        import ccm_selector as selector
+        table = bytes(range(48))
+        flash = bytes(0x19f8)+table
+        with patch.object(selector, 'allocated_bytes', return_value=table) as read:
+            self.assertEqual(selector.current_table(b'elf', flash), table)
+            read.assert_called_once_with(b'elf', 0x1802b8, 48)
+            for bad in (flash+table, flash[:-1], flash[1:], bytes(0x19f8)+table[::-1]):
+                with self.assertRaises(ValueError):
+                    selector.current_table(b'elf', bad)
+
+    def test_current_receiver_suffix_and_conditional_branches(self):
+        from ccm_evidence import BASE
+        import ccm_selector as selector
+        archive = BASE/'hi3372-ccm-select-20261216/checked/application.elf'
+        previous = BASE/'hi3372-member-auth-20261214/checked/application.elf'
+        if not archive.exists() or not previous.exists():
+            self.skipTest('application pair not installed')
+        current, old = archive.read_bytes(), previous.read_bytes()
+        proof = selector._current_host(current, old)
+        self.assertEqual(proof['calls'], {'0x7012de08':'0x7011fb7c','0x7012de24':'0x7012dcca'})
+        self.assertTrue(proof['status_and_callback_suffix_equal'])
+        self.assertTrue(proof['changed_offsets'])
+        with self.assertRaises(ValueError):
+            selector._current_host(old, current)
+
+
 class Air(unittest.TestCase):
     def setUp(self):
         self.p = dict(status='crc24',crc24={'installed':True},kind=0,empty=0,tx=0,rx=0,
