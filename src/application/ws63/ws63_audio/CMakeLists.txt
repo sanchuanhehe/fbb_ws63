@@ -98,6 +98,8 @@ add_library(pcm_terminal OBJECT examples/pcm_terminal/pcm_terminal.c)
 target_include_directories(pcm_terminal PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/public_pcm_include")
 target_compile_features(pcm_terminal PUBLIC c_std_11)
 if(AUDIO_POOL_1440)
+    # A separately compiled Host links the core without inheriting the app target.
+    target_compile_definitions(ws63_audio_core INTERFACE WS63_AUDIO_PCM_1440_POOL=1)
     target_compile_definitions(pcm_terminal INTERFACE WS63_AUDIO_PCM_1440_POOL=1)
 endif()
 # Consumers need the implementation without backend include directories.

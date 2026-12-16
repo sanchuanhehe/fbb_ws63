@@ -66,3 +66,19 @@ artifacts/ws63-audio/pcm-terminal-duplex-20261214/changes.sha256，
 -DAUDIO_POOL_1440=ON 重复。GCC 两种外部工程均通过，仅有两个公开头。
 Clang ASan、UBSan、LSan 完整主机回归分别为 1827/1827 和 1828/1828。
 此处的设备、无线和第三方验收均未执行。
+
+### 2026-12-16　外部 Host 与应用共用同一固定池容量
+
+外部应用链接 pcm_terminal，独立编译的 Host 只链接 ws63_audio_core。
+原来开启 AUDIO_POOL_1440 时，应用和已编译库是 1440 B，外部 Host 的
+重组槽与周期槽仍按 640 B 声明。同目录测试会继承目录宏，无法发现该差异。
+现在核心导出相同池定义。应用仍只见两个公开头，不继承 Host 的内部头。
+池容量与端点格式协商分开，未增加任何可宣告能力。
+
+基线 f121c9dcb，证据 artifacts/ws63-audio/pcm-host-consumer-20261216，
+清单 a2fc74c5f5c20425884949746d2db04a801e1294c20fb01c74edaea98c44133e。
+verification.md 留有原始反例。按示例 README 从外部根目录编译 client，
+分别传入 -DAUDIO_POOL_1440=OFF 和 ON，GCC 两次通过，usage.log 中
+应用、Host、核心分别全为 640 或全为 1440。Clang ASan、UBSan、LSan
+回归分别通过 1827/1827 和 1828/1828。只改主机 CMake 传递和外部测试，
+未执行板级 SDK 构建或设备测试，不用于解释跨芯片接收失败。

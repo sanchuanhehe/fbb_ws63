@@ -92,9 +92,14 @@ definition and the host core at link time. Let CMake propagate these settings.
 The target exports only these two headers. The Host still owns the opaque
 context, initialization and worker.
 
+A separate Host module that uses core headers should link privately to
+`ws63_audio_core`. Both targets then receive the same pool setting, including
+when `AUDIO_POOL_1440=ON`. Set that option once for the build.
+
 Run this link check from the repository root. It checks the callback table,
-format and compiled pool without opening a session. The lifecycle test above
-exercises both PCM directions, including stale completions and RX after RELEASE.
+format and compiled pool in both modules without opening a session. The
+lifecycle test above exercises both PCM directions, including stale completions
+and RX after RELEASE.
 
 ```sh
 client=$(mktemp -d)
