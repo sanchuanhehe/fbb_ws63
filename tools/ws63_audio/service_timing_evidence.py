@@ -1272,6 +1272,62 @@ def periodic_body_rx_wait_observation(data,build,parent,stream,native_epoch,role
     return result
 
 
+def _reserve_irq_interval(exit_us, enqueue_us, reserve_us, before, after):
+    """Bound measured outer IRQ residence after FIFO publication, on one TCXO."""
+    elapsed=reserve_us-exit_us
+    irq=(after-before) & 0xffffffff
+    if not 0<exit_us<=enqueue_us<=reserve_us or not irq<=elapsed<2**32:
+        raise ValueError('IRQ delta outside the bounded inter-post interval')
+    gap=reserve_us-enqueue_us
+    lo=max(0,irq-(enqueue_us-exit_us))
+    hi=min(irq,gap)
+    return dict(interpost_us=elapsed,interpost_irq_us=irq,publication_to_reserve_us=gap,
+                tracked_irq_us=[lo,hi],outside_tracked_irq_us=[gap-hi,gap-lo])
+
+
+def _rx_reserve_gaps(data,build,wait,joined):
+    from pcm_profile import rx_reserve_irq_policy
+    marker=b'[AUDIOPCM] R1_RX_GAP'
+    if not rx_reserve_irq_policy(build):
+        if marker in data:raise ValueError('undeclared inter-post IRQ record')
+        return  # Preserve old reports byte for byte. No historical IRQ inference.
+    fields=('version slot parent generation epoch ordinal group prior_parent prior_gen exit_token '
+            'reserve_token exit_irq_us reserve_irq_us irq').split()
+    pattern=rb'^'+re.escape(marker)+b' '+b' '.join(k.encode()+rb'=([0-9]+)' for k in fields)+rb'\r?$'
+    samples=[dict(zip(fields,map(int,values))) for values in re.findall(pattern,data,re.M)]
+    if len(samples)!=len(joined) or len(samples)!=data.count(marker):
+        raise ValueError('one inter-post IRQ observation required per RX wake receipt')
+    posts={}
+    for gap,row,out in zip(samples,wait['rows'],joined,strict=True):
+        w=out['receipt']; h=row['host_post_context']; c=row['record']
+        if (any(not 0<=v<2**(64 if k=='group' else 32) for k,v in gap.items()) or
+                any(gap[k]!=w[k] for k in fields[:7]) or gap['irq'] or
+                gap['reserve_token']!=w['take_token'] or not 0<gap['exit_token']<w['take_token']):
+            raise ValueError('missing, stale or invalid inter-post IRQ stamps')
+        stamps=tuple(gap[k] for k in fields[7:-1])
+        if posts.setdefault(w['take_post'],stamps)!=stamps:
+            raise ValueError('different inter-post IRQ stamps on one Host post')
+        value=dict(record=gap,bounds=None,reason=None)
+        if (gap['prior_parent'],gap['prior_gen'])!=(w['parent'],w['generation']):
+            value['reason']='previous_owner_differs'
+        elif h['previous_post']+1!=w['take_post'] or gap['exit_token']+1!=w['take_token'] or w['cancelled']:
+            value['reason']='nonconsecutive_publication'
+        elif out['same_reservation'] or row['bucket']!='previous_post_exited':
+            value['reason']='not_between_exit_and_reservation'
+        elif gap['exit_token']!=w['notify_token'] or h['previous_post']!=w['notify_post']:
+            raise ValueError('publication conflicts with the RX notification')
+        else:
+            bounds=_reserve_irq_interval(h['previous_exit_us'],c['enqueue_after_us'],w['reserve_us'],
+                                         gap['exit_irq_us'],gap['reserve_irq_us'])
+            # Strict push requires now < delivery. Keep the measured post-
+            # reservation work fixed for this counterfactual only.
+            needed=row['decision_us']-row['target_us']+1
+            if needed<=0:raise ValueError('expected a late push')
+            value['bounds']=dict(bounds,advance_needed_us=needed,
+                tracked_irq_too_short=bounds['tracked_irq_us'][1]<needed)
+        out['interpost']=value
+
+
 def periodic_body_rx_wake_observation(data,build,parent,stream,native_epoch,role):
     """Opt-in FIFO notification receipts. Shared event writes do not identify a wake cause."""
     result=dict(version=1,observation_pass=False,rows=[],causation_proven=False,rf_proven=False,
@@ -1335,6 +1391,7 @@ def periodic_body_rx_wake_observation(data,build,parent,stream,native_epoch,role
                 reserve_to_post_enqueue_us=h['enqueue_begin_us']-reserve,
                 post_enqueue_to_host_enter_us=h['post_enqueue_to_host_enter_us'],
                 host_enter_to_take_us=h['host_enter_to_take_us']))
+        _rx_reserve_gaps(data,build,wait,joined)
         result.update(observation_pass=True,rows=joined)
     except (KeyError,ValueError,TypeError) as error:
         result.update(error=str(error))

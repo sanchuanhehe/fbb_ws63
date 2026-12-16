@@ -3,7 +3,7 @@
 No flashing; requires the matching --control-node 1/2 builds already installed.
 """
 import argparse
-from pcm_profile import periodic_body_capture_profile,campaign_profile,source_lead,capture_budget_ms,coordinator_revisions,discovery_query_capture_profile
+from pcm_profile import periodic_body_capture_profile,campaign_profile,source_lead,capture_budget_ms,coordinator_revisions,discovery_query_capture_profile,rx_reserve_irq_policy
 import hashlib
 import json
 import re
@@ -478,6 +478,8 @@ def main():
                 'pcm_idle_cancel_observation_version','pcm_source_release_version','pcm_source_arm_version')})
         if m.get('pcm_rx_wake_drain_version',0):
             expected[sn]['pcm_rx_wake_drain_version']=m['pcm_rx_wake_drain_version']
+        try:expected[sn].update(rx_reserve_irq_policy(m,signed))
+        except ValueError as e:p.error(f'{sn}: {e}')
         if m.get('pcm_rx_last_good_version',0)==2:
             expected[sn].update({k:m.get(k) for k in (
                 'native_cancel_source_version','native_cancel_trace_version',

@@ -11,6 +11,23 @@ static unsigned offer_prepare,prepared;
 static unsigned producer_feed,tail_feed;
 static ws63_rx_wake_trace previous_wake,last_wake;
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+static ws63_host_snapshot gap_observed;
+static unsigned sample_gap, gap_parent=11, gap_generation=1, irq_enabled, irq_invalid;
+static uint32_t fixture_total;
+void ws63_irq_runtime_enable(void)
+{
+    assert(!in_irq && !nesting && rx_tid==15);
+    irq_enabled=1;
+}
+int ws63_irq_runtime_read_locked(uint32_t *total)
+{
+    assert(!in_irq && nesting && (rx_tid==14 || rx_tid==15));
+    if(!irq_enabled || irq_invalid)return 0;
+    *total=fixture_total;
+    return 1;
+}
+#endif
 static ws63_receive_drain_stats drain_stats(void)
 {
     ws63_receive_drain_stats s;
@@ -49,6 +66,10 @@ static audio_result prepare_in_producer(uint32_t generation,uint64_t due)
 static void host_for_drain(void *unused)
 {
     (void)unused;assert(rx_tid==15 && !nesting && !in_irq);
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    assert(ws63_native_work_source_scope(gap_parent,gap_generation,10000)==AUDIO_OK);
+    if(sample_gap)assert(ws63_native_work_snapshot(&gap_observed)==AUDIO_OK);
+#endif
     if(offer_prepare) {
         offer_prepare=0;
         in_irq=1;ws63_native_work_observe_deadline(1,8,100,100,1);in_irq=0;
@@ -153,6 +174,29 @@ int main(void)
     assert(ws63_native_work_signal_enable()==AUDIO_OK && ws63_native_work_set_producer(produce_for_drain,NULL)==AUDIO_OK);
     assert(ws63_native_work_set_source_prepare(prepare_in_producer)==AUDIO_OK);
     turn();
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    /* Keep the previous exit immutable across a total wrap and a new
+     * generation. Invalid IRQ reads must not reuse a previous token. */
+    sample_gap=1;
+    fixture_total=UINT32_MAX-2u;turn();
+    assert(gap_observed.gap.parent==11 && gap_observed.gap.generation==1);
+    fixture_total=3;gap_generation=2;turn();
+    ws63_reserve_irq first=gap_observed.gap;
+    assert(first.generation==1 && first.reserve_token==first.exit_token+1 &&
+           first.reserve_irq_us-first.exit_irq_us==6 && gap_observed.previous_post+1==gap_observed.post);
+    irq_invalid=1;turn();
+    assert(gap_observed.gap.generation==2 && gap_observed.gap.exit_token==first.reserve_token &&
+           !gap_observed.gap.reserve_token && !gap_observed.gap.reserve_irq_us);
+    irq_invalid=0;turn();
+    assert(!gap_observed.gap.exit_token && gap_observed.gap.reserve_token);
+    feed();notified_turn();
+    assert(gap_observed.gap.reserve_token==last_wake.take_token &&
+           gap_observed.gap.exit_token==last_wake.notify_token &&
+           gap_observed.post==last_wake.take_post &&
+           gap_observed.previous_post==last_wake.notify_post &&
+           gap_observed.previous_exit_us<last_wake.reserve_us);
+    sample_gap=0;
+#endif
     for(unsigned mask=0;mask<16;mask++) {
         other=mask;host_feed=1;turn();rx_tid=15;
         ws63_receive_drain_stats s=drain_stats();assert(s.source_mask==mask && s.cleared);

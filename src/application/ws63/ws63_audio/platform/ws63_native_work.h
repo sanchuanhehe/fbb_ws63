@@ -538,6 +538,13 @@ audio_result ws63_native_work_source_irq_custody(ws63_source_irq_custody *);
 #define WS63_HOST_STAGE(stage) ((void)0)
 #endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+/* Same TCXO timeline as previous_exit_us and the RX receipt's reserve_us.
+ * A zero token means that boundary has no usable cumulative IRQ reading. */
+typedef struct {
+    uint32_t parent,generation,exit_token,reserve_token,exit_irq_us,reserve_irq_us;
+} ws63_reserve_irq;
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY
 enum { WS63_HOST_HISTORY_POINTS=32 };
 typedef struct { uint64_t at_us;uint32_t stage,mark; } ws63_host_stage_point;
@@ -563,6 +570,9 @@ typedef struct {
     audio_result wait_result;
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    ws63_reserve_irq gap;
+#endif
     ws63_host_stage_history history; /* exact current post only, owned copy */
 #endif
 } ws63_host_snapshot;

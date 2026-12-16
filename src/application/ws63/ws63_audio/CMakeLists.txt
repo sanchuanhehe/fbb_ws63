@@ -4916,7 +4916,7 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME checked_native_RX_during_source_and_Host_handoff COMMAND test_rx_handoff_composition)
 
-foreach(target IN ITEMS test_rx_wake_drain test_rx_queued_wake_defer test_host_deadline_defer test_rx_wake_receipt)
+foreach(target IN ITEMS test_rx_wake_drain test_rx_queued_wake_defer test_host_deadline_defer test_rx_wake_receipt test_rx_reserve_irq)
     add_executable(${target} tests/test_rx_wake_drain.c
         platform/ws63_native_iob.c platform/ws63_native_work.c)
     target_include_directories(${target} PRIVATE include core platform tests/native_stubs)
@@ -4933,12 +4933,17 @@ foreach(target IN ITEMS test_rx_wake_drain test_rx_queued_wake_defer test_host_d
 endforeach()
 target_compile_definitions(test_rx_queued_wake_defer PRIVATE WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1)
 target_compile_definitions(test_host_deadline_defer PRIVATE WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1 WS63_AUDIO_PCM_HOST_DEADLINE_DEFER=1)
-target_compile_definitions(test_rx_wake_receipt PRIVATE WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1 WS63_AUDIO_PCM_HOST_DEADLINE_DEFER=1
-    WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_RX_ADMISSION_TRACE=1)
+foreach(target IN ITEMS test_rx_wake_receipt test_rx_reserve_irq)
+    target_compile_definitions(${target} PRIVATE WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER=1 WS63_AUDIO_PCM_HOST_DEADLINE_DEFER=1
+        WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_RX_ADMISSION_TRACE=1)
+endforeach()
+target_compile_definitions(test_rx_reserve_irq PRIVATE WS63_AUDIO_PCM_HOST_WALL=1 WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS=1
+    WS63_AUDIO_PCM_HOST_STAGES=1 WS63_AUDIO_PCM_HOST_HISTORY=1 WS63_AUDIO_PCM_TX_IRQ_COST=1)
 add_test(NAME RX_wake_ack_actual_native_FIFO_and_work_lease COMMAND test_rx_wake_drain)
 add_test(NAME RX_queued_wake_defers_until_execution_or_cancellation COMMAND test_rx_queued_wake_defer)
 add_test(NAME host_deadline_defers_only_when_owned_and_rearms_on_exit_or_cancel COMMAND test_host_deadline_defer)
 add_test(NAME periodic_rx_wake_receipt_binds_owner_and_publication COMMAND test_rx_wake_receipt)
+add_test(NAME periodic_rx_interpost_irq_custody COMMAND test_rx_reserve_irq)
 
 add_executable(test_source_distribution tests/test_source_distribution.c)
 target_include_directories(test_source_distribution PRIVATE include platform tests/native_stubs)

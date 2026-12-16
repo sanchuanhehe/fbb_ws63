@@ -1409,6 +1409,12 @@ static __attribute__((noinline)) void r1_failure_report(void)
                 i,p->parent,p->generation,p->epoch,p->ordinal,(unsigned long long)f->group,
                 w->notify_token,w->notify_post,w->dirty,w->state,w->route,w->take_token,w->take_post,
                 (unsigned long long)w->reserve_us,w->coalesced,w->prepare_kicks,w->cancelled,w->valid);
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+            const ws63_reserve_irq *gap=&p->host.gap;
+            osal_printk("[AUDIOPCM] R1_RX_GAP version=1 slot=%u parent=%u generation=%u epoch=%u ordinal=%u group=%llu prior_parent=%u prior_gen=%u exit_token=%u reserve_token=%u exit_irq_us=%u reserve_irq_us=%u irq=0\r\n",
+                i,p->parent,p->generation,p->epoch,p->ordinal,(unsigned long long)f->group,
+                gap->parent,gap->generation,gap->exit_token,gap->reserve_token,gap->exit_irq_us,gap->reserve_irq_us);
+#endif
 #endif
         }
 #endif

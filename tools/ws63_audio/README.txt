@@ -10510,6 +10510,12 @@ T 参考时报错。不连接设备，不为未观察到的包分配 TXPD 或判
   时 observation_pass 为假。共享事件和合并计数不能证明某帧触发了一次唤醒。
   使用上述 Python 命令和 CTest periodic_rx_wake_receipt_binds_owner_and_publication。
   两者均为离线测试，独立记录见 docs/ws63_audio/native-tx-copy.md。
+  启用 --pcm-host-wall 的新构建在签名应用中带 R1_RX_GAP version=1。
+  control_campaign.py 同时检查两份构建清单及镜像，核对通过才允许既有采集流程。
+  periodic_body_rx_wake_observation 在每条保留的通知记录下返回 interpost，
+  含上次退出至预约的累计中断差、入队后所占范围或无法定界的原因。
+  离线验证用 CTest periodic_rx_interpost_irq_custody 和同目录 Python 单测。
+  无须启动会复位设备的 control_campaign.py。历史记录不增加该字段。
 
 2026-12-14  WS63 双端 GFSK 2 MHz 加密对照（诊断）
 在仓库根目录使用与现有 build_audio.py 相同的工具链。先运行

@@ -731,12 +731,13 @@ audio_result ws63_native_work_source_core_read(uint32_t parent,uint32_t generati
 }
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_WALL
-#if !defined(WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS) || !defined(WS63_AUDIO_PCM_HOST_STAGES) || !defined(WS63_RX_WAKE_TRACE)
+#if !defined(WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS) || !defined(WS63_AUDIO_PCM_HOST_HISTORY) || !defined(WS63_RX_WAKE_TRACE)
 #error "Host wall observation requires the existing IRQ, Host and RX wake witnesses"
 #endif
 #include "ws63_host_wall.h"
 static ws63_wall_report host_wall_report __attribute__((used));
 static ws63_wall_cursor wall_cursor;
+static ws63_reserve_irq reserve_irq;
 static void host_wall_stamp(unsigned next,uint64_t now)
 {
     uint32_t irq;
@@ -925,8 +926,17 @@ static __attribute__((noinline)) void source_host_leave(void)
 #endif
     uint64_t now=trace_clock();
 #ifdef WS63_AUDIO_PCM_HOST_WALL
+    /* Copy the counter under the same exclusion as the exit stamp. Keep
+     * recording after the separate 192-post AP1 sample has been sealed. */
+    uint32_t irq_us=0;
+    int measured=ws63_irq_runtime_read_locked(&irq_us);
+    reserve_irq.parent=source_jobs.stats.parent;
+    reserve_irq.generation=source_jobs.stats.generation;
+    reserve_irq.exit_token=measured?work.publication:0;
+    reserve_irq.exit_irq_us=irq_us;
     if(wall_cursor.active) {
-        host_wall_stamp(0,now);
+        if(!measured)wall_invalid(&host_wall_report,&wall_cursor);
+        else wall_boundary(&host_wall_report,&wall_cursor,0,now,irq_us);
         wall_finish(&host_wall_report,&wall_cursor,source_jobs.stats.parent,source_jobs.stats.generation,
             source_jobs.post,source_jobs.marked!=0,work.dirty,work.stats.host_timer_signals);
     }
@@ -1219,6 +1229,9 @@ audio_result ws63_native_work_snapshot(ws63_host_snapshot *out)
         out->captured_us=now;out->enqueue_begin_us=timing.enqueue_begin;out->enqueue_end_us=timing.enqueue_end;
         out->host_enter_us=source_jobs.running?source_jobs.entered_us:0;out->previous_exit_us=source_jobs.previous_exit_us;
         out->post=work.stats.posted;out->previous_post=source_jobs.previous_post;
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+        if(source_jobs.running && work.pending && !work.producing)out->gap=reserve_irq;
+#endif
         out->running=source_jobs.running;out->pending=work.pending;out->dirty=!!work.dirty;
         out->stage_begin_us=source_jobs.running?host_stage.begin_us:0;
         out->stage=source_jobs.running?host_stage.stage:0;out->stage_post=source_jobs.running?host_stage.post:0;
@@ -1378,6 +1391,17 @@ static void notify(unsigned source)
 void ws63_native_work_notify(void) { notify(0); }
 void ws63_native_work_notify_receive(void) { notify(4); }
 #ifdef WS63_RX_WAKE_TRACE
+/* Both reservation paths run in task context, after taking a new publication
+ * token and before releasing the existing IRQ lock. No extra TCXO read. */
+static inline void stamp_reservation(void)
+{
+    work.reserve_us=uapi_tcxo_get_us();
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    uint32_t irq_us=0;
+    reserve_irq.reserve_token=ws63_irq_runtime_read_locked(&irq_us)?work.publication:0;
+    reserve_irq.reserve_irq_us=irq_us;
+#endif
+}
 uint32_t ws63_native_work_rx_notice_locked(ws63_rx_wake_trace *r)
 {
     r->notify_token=work.publication;r->notify_post=work.stats.posted;
@@ -1661,7 +1685,7 @@ static __attribute__((noinline)) void host_continue(void)
     work.tail_budget=0;work.tail_kind=1;work.tail_enqueuing=1;work.pending=1;
     ++work.publication;++work.stats.posted;
 #ifdef WS63_RX_WAKE_TRACE
-    work.reserve_us=uapi_tcxo_get_us();
+    stamp_reservation();
 #endif
     continuation_count(&work.continuation.posted);
     if(reasons&4u)continuation_count(&work.continuation.deadline);
@@ -1855,7 +1879,7 @@ audio_result ws63_native_work_kick(void)
      * even when the old instance/static slot address has been reused. */
     ++work.publication;
 #ifdef WS63_RX_WAKE_TRACE
-    work.reserve_us=uapi_tcxo_get_us();
+    stamp_reservation();
 #endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
     idle_revoke();

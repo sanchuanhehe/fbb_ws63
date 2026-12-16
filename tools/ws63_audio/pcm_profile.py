@@ -152,6 +152,20 @@ def rx_entry_policy(build):
     return revision
 
 
+def rx_reserve_irq_policy(build, signed=None):
+    """Keep historical Host wall builds distinct from cross-post IRQ receipts."""
+    enabled='pcm_rx_reserve_irq_version' in build
+    if signed is not None and (b'R1_RX_GAP version=1 ' in signed)!=enabled:
+        raise ValueError('inter-post IRQ marker and firmware declaration disagree')
+    if not enabled:
+        return {}
+    required=dict(pcm_rx_reserve_irq_version=1,pcm_host_wall_version=1,pcm_runtime_irq_totals_version=2)
+    if any(type(build.get(k)) is not int or build[k]!=v
+           for k,v in dict(required,pcm_rx_wake_drain_version=4).items()):
+        raise ValueError('inter-post observation needs the typed Host, IRQ and RX owners')
+    return required
+
+
 def rx_admission_policy(build):
     version=build.get('pcm_rx_admission_trace_version',0)
     if type(version) is not int or version not in (0,1):raise ValueError('typed RX admission trace version required')
@@ -589,6 +603,8 @@ def periodic_body_capture_profile(expected,*,coupler_rf=False):
         raise ValueError('two authorized explicit periodic BODY capture builds required')
     if any(type(b.get('node')) is not int for b in expected.values()) or sorted(b['node'] for b in expected.values())!=[1,2]:
         raise ValueError('distinct typed application nodes1/2 required')
+    if len({bool(rx_reserve_irq_policy(b)) for b in expected.values()})!=1:
+        raise ValueError('matching inter-post IRQ capture owners required')
     from relay_source_evidence import owner_policy
     if len({owner_policy(b) for b in expected.values()})!=1:
         raise ValueError('matching typed PCM source owners required')

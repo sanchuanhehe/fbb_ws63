@@ -290,6 +290,78 @@ class RetainedRxWake(unittest.TestCase):
             self.assertFalse(self.observe(raw,**kwargs)['observation_pass'])
 
 
+class InterPostIrq(unittest.TestCase):
+    versions=dict(pcm_host_wall_version=1,pcm_rx_reserve_irq_version=1,pcm_runtime_irq_totals_version=2)
+
+    def test_firmware_marker_and_paired_ownership(self):
+        from pcm_profile import rx_reserve_irq_policy,periodic_body_capture_profile
+        owner=dict(self.versions,pcm_rx_wake_drain_version=4)
+        marker=b'[AUDIOPCM] R1_RX_GAP version=1 slot=%u'
+        self.assertEqual(rx_reserve_irq_policy(owner,marker),self.versions)
+        self.assertEqual(rx_reserve_irq_policy(dict(pcm_host_wall_version=1),b''),{})
+        for build,raw in ((owner,b''),({},marker),(self.versions,marker),
+                          (dict(owner,pcm_runtime_irq_totals_version=1),marker),
+                          (dict(owner,pcm_rx_reserve_irq_version=True),marker)):
+            with self.assertRaises(ValueError):rx_reserve_irq_policy(build,raw)
+        with self.assertRaisesRegex(ValueError,'matching inter-post'):
+            periodic_body_capture_profile({'23121301':dict(owner,node=1),'23121305':dict(node=2)})
+
+    def rows(self):
+        from test_wake_budget_evidence import line
+        data=RetainedRxWake.fixture()
+        for i in range(2):
+            data+=line('R1_RX_GAP',version=1,slot=i,parent=7,generation=19,epoch=2,ordinal=i,group=100+i,
+                       prior_parent=7,prior_gen=19,exit_token=102+i,reserve_token=103+i,
+                       exit_irq_us=2**32-60 if not i else 50,reserve_irq_us=20 if not i else 83,irq=0).encode()
+        return data
+
+    def test_counter_wrap_and_previous_tail(self):
+        result=RetainedRxWake.observe(self.rows(),**self.versions)
+        self.assertTrue(result['observation_pass'],result)
+        first,second=[x['interpost'] for x in result['rows']]
+        self.assertEqual(first['bounds'],dict(interpost_us=90,interpost_irq_us=80,
+            publication_to_reserve_us=25,tracked_irq_us=[15,25],outside_tracked_irq_us=[0,10],
+            advance_needed_us=101,tracked_irq_too_short=True))
+        self.assertIsNone(second['bounds'])
+        self.assertEqual(second['reason'],'not_between_exit_and_reservation')
+        self.assertNotIn('interpost',RetainedRxWake.observe(RetainedRxWake.fixture())['rows'][0])
+
+    def test_missing_foreign_impossible_and_reordered(self):
+        raw=self.rows()
+        for bad in (raw.rsplit(b'[AUDIOPCM]',1)[0],raw+raw[raw.rfind(b'[AUDIOPCM]'):],
+                    raw.replace(b'R1_RX_GAP version=1 slot=0',b'R1_RX_GAP version=1 slot=1'),
+                    raw.replace(b'reserve_irq_us=20 ',b'reserve_irq_us=31 '),
+                    raw.replace(b'exit_token=102 ',b'exit_token=0 '),
+                    raw.replace(b'reserve_token=103 ',b'reserve_token=101 ')):
+            r=RetainedRxWake.observe(bad,**self.versions)
+            self.assertFalse(r['observation_pass'],r)
+            self.assertFalse(r['rows'])
+        self.assertFalse(RetainedRxWake.observe(raw)['observation_pass'])
+        self.assertFalse(RetainedRxWake.observe(RetainedRxWake.fixture(),**self.versions)['observation_pass'])
+        self.assertFalse(RetainedRxWake.observe(raw,**dict(self.versions,pcm_host_wall_version=True))['observation_pass'])
+
+    def test_new_owner_and_skipped_post_have_no_bounds(self):
+        for stamp,reason in ((b'prior_gen=18 exit_token=102','previous_owner_differs'),
+                             (b'prior_gen=19 exit_token=101','nonconsecutive_publication')):
+            result=RetainedRxWake.observe(self.rows().replace(b'prior_gen=19 exit_token=102',stamp),**self.versions)
+            self.assertTrue(result['observation_pass'],result)
+            gap=result['rows'][0]['interpost']
+            self.assertIsNone(gap['bounds'])
+            self.assertEqual(gap['reason'],reason)
+
+    def test_exact_small_partitions_and_invalid_time(self):
+        from service_timing_evidence import _reserve_irq_interval
+        for left in range(9):
+            for right in range(9):
+                for delta in range(left+right+1):
+                    possible=[irq for irq in range(right+1) if 0<=delta-irq<=left]
+                    r=_reserve_irq_interval(1,1+left,1+left+right,0,delta)
+                    self.assertEqual(r['tracked_irq_us'],[min(possible),max(possible)])
+                    self.assertEqual(r['outside_tracked_irq_us'],[right-max(possible),right-min(possible)])
+        for times in ((0,1,1),(2,1,3),(1,3,2),(1,2,1+2**32)):
+            with self.assertRaises(ValueError): _reserve_irq_interval(*times,0,0)
+
+
 class ServiceTiming(unittest.TestCase):
     @staticmethod
     def admission_v2():

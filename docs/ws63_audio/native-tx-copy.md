@@ -1275,3 +1275,44 @@ r=artifacts/ws63-audio/collect-adjacent-sdk-20261216
 sha256sum --quiet -c "$r/inputs.sha256"
 PYTHONPATH=tools/ws63_audio python3 -B "$r/build/link.py" | cmp - "$r/build/linked.json"
 ```
+
+### 2026-12-17 入队后尚未预约的等待
+
+以 `d478d5b68` 为基点。重放 G305／T301 的 host-residency、ramp-host、
+cutoff-phase 三轮封存结果。40 次迟准入和 3 次迟派发中保留 17 个样本，
+其余 26 次无逐帧归因。14 条入队链里有 6 条 T301 样本满足同一代次连续
+两次 Host 投递之间入队，通知写事件成功。组号依次为 132、121/172/187、
+166/276。前次退出到复制结束 525～567 µs，复制结束到预约 3762～4791 µs。
+预约时 6 条均过本地投影目标，5 条已过目标加 2 ms。假定预约后的实测时长
+不变，单独扣去整个关联定时器迟到量仍晚 84～1025 µs。此推算不证明
+定时器归属或任务占用。前 192 次投递的 AP1 记录未覆盖这些间隔。
+
+沿用诊断构建 `--pcm-host-wall` 和既有迟准入前缀容量。任务在
+`source_host_leave` 和预约点复用同一个锁区内的时间戳，读取外层中断
+累计微秒数，使用 24 B 快照。在原 R1 退场输出中按槽增加 `R1_RX_GAP`，
+不加中断打印、媒体队列或新唤醒。读取失败保留零 token。新清单要求
+reserve IRQ v1、Host wall v1、累计 IRQ v2 和 RX drain v4，混合版本、
+身份冲突、计数非法或缺行都不能作完整观测。旧版不回填。
+
+令 X、Y、R 为前次退出、入队复制结束、预约，d 为 X 到 R 的无符号 32 位
+中断累计差。只在同代连续、通知身份一致、无取消、X ≤ Y ≤ R 且
+d ≤ R−X < 2³² µs 时，对 Y 到 R 内受到跟踪的中断给出区间
+`[max(0,d−(Y−X)), min(d,R−Y)]`。余量仍含未记录的中断、等待、抢占及代码。
+X 早于实际解锁，Y 早于发出通知，R 早于进入厂商队列。保持后段开销时，
+严格准入所需提前量为拒绝时刻减目标再加 1 µs。上述区间不能证明 CPU 耗时、
+物理时延或丢失根因，也不改变准入、播放和整轮判据。
+
+封存路径 `artifacts/ws63-audio/host-wake-gap-20261217`。32 项清单 SHA-256
+`08d30da6fb5cff2fbc92606e901c9f73c3b0c0a38fd5df7d476937a9c6dadbb9`。
+两种池的主机消毒器测试分别通过 1849、1851 项，Python 406 项通过。
+六份历史 UART 解析与基点逐字节相同，ramp-host G305 仍无对应迟准入
+样本。此处没有新 SDK 或实板结果。重放从仓库根执行。
+
+```sh
+r=artifacts/ws63-audio/host-wake-gap-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/source.sha256"
+python3 -B "$r/irq/replay.py" | cmp - "$r/irq/replay.json"
+PYTHONPATH=tools/ws63_audio python3 -B "$r/legacy.py" | cmp - "$r/legacy.log"
+bash "$r/tools.sh"
+```
