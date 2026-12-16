@@ -1560,3 +1560,52 @@ RUNTIME_IRQ_TOTALS。原主机夹具同时定义两者，漏掉了读者的编�
 `(cd artifacts/ws63-audio/host-parts-sdk-20261217 && sha256sum --quiet -c SHA256SUMS)`，
 清单摘要 `88f247bdc5f63fd25838e4424f439d89cb0afe81796f9d91f94caf1252d8673e`。
 这里只验证编译单元与主机测试，完整 SDK 链接和板上时序单独记录。
+
+### 2026-12-17　GAP v2 两份 SDK 与观测开销
+
+修正后源码 `a7e7df1a759a61c5daafa7eed4485d2082b73822`。相对 `9a7e528c3`
+原两节点构建的 native、pcm、radio 清单项仅 `pcm_rx_reserve_irq_version`
+由 1 改为 2。两端保留 320 B／10 ms、60 ms 缓存、2000 µs Host 限制，
+名义源配置 3000 ms。未烧录，未运行媒体源，也未打开 E310。仅在本机
+以禁止创建设备会话的方式重放配对准入。两份 ELF 各 26 项业务链接检查
+通过，AUTO 仍为只评审。核对包表 CRC、地址、长度、填充、签名应用与
+各自 FWPKG 内实际字节，不判定设备安全启动或跨端交付。
+
+| 构建 | 签名应用字节 | 签名应用 SHA-256 | 归档 SHA256SUMS 摘要 |
+|---|---:|---|---|
+| node1 | 1789376 | `4a5ed54bd76aa9070fdb3b9c8fa83cce303bd4f7ad9ab78adad7b36078d60919` | `651d1aa8ab65a4d6935fe5e699e27fc821aedeaa2b674c96cfe2a56081a0e2b2` |
+| node2 | 1789504 | `75158bc79dc0fe5ebe47917ee74087a47ae66b13cba7aa922ce5ddb55a605b4c` | `28f0734eb60c4b7f60f782051c8792c8ce555a58d4616aba704c813ba36bf20d` |
+
+两端锁内读取入口分别为 0x2ac492 和 0x2ac502。退出和下次预约分别写
+`reserve_irq` 偏移 24、40，各 16 B。最终指令有独立的无效清零分支。
+此函数从 38 B 增至 64 B，无额外函数调用。未测量锁内耗时。
+
+**静态开销。** 每端 7 个不重叠 BSS 对象合计 68088 → 68344 B。
+channel 增 128 B，reserve_irq、stop_host_scratch、endpoint 和
+retired_reports 各增 32 B，host_wall_report、irq_runtime_progress 不变。
+DWARF 中单条样本 1200 → 1232 B、四条记录结构 4856 → 4984 B、故障快照
+1968 → 2000 B，后者仍在 2560 B 限制内。结构体大小不能重复加到上述
+对象合计。未核算全系统 RAM 或动态峰值。
+
+两端各自对照旧 ELF，锁内读取、r1_failure_report、source_host_leave、
+ws63_native_work_snapshot、ws63_native_work_kick、receive_failures 的入口
+栈分别仍为 0、128、48、32、48、48 B。node1 的六条编译器报告一致。
+node2 的增量构建仅保存了其他单元的报告，用实际链接指令核对。kick
+仍有两处间接调用，未据此推算任务峰值。旧实板仅有 GAP v1，不能回填
+分类时间或判定中断导致某一帧超期。
+
+**证据。** 仓库根下的 `artifacts/ws63-audio/build-host-parts-node{1,2}-20261217-r2`
+保存 ELF、map 与包。下方目录的 `build/build.sh` 保存原构建命令，复建
+需使用新输出目录。复核依赖本机 SDK、GDB、jq、原两端对照包和 Python 环境。
+清单摘要 `d7d5bcba79b28f1a16d0138b6770c9ed416e02c942bffb38cd2e76ca7b0d9dd5`。
+
+```bash
+set -eo pipefail
+export PYTHONPATH=tools/ws63_audio
+r=artifacts/ws63-audio/host-parts-sdk-20261217-r2
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/builds.sha256" "$r/inputs.sha256" "$r/code.sha256"
+python3 -B "$r/build/link.py" | cmp - "$r/build/linked.json"
+python3 -B "$r/build/layout.py" | cmp - "$r/build/layout.json"
+"$HOME/.hs-fbb/venv/bin/python3" -B "$r/build/pair.py" | cmp - "$r/build/pair.json"
+```
