@@ -97,12 +97,18 @@ static void runtime_totals(void)
 #ifdef WS63_AUDIO_PCM_HOST_WALL
     wall_account();
     uint32_t total=0;
-    assert(!ws63_irq_runtime_read_locked(&total));
+    ws63_irq_parts parts={1,2,3,4};
+    assert(!ws63_irq_runtime_read_locked(&total,&parts));
+    assert(!parts.completed && !parts.gle_us && !parts.timer1_us && !parts.other_us);
 #endif
     enter(47,8000);leave(47,8020);
     assert(reads==initial_reads && !irq_runtime_progress.enabled);
     ws63_irq_runtime_enable();
-    enter(47,8030);enter(27,8032);leave(27,8050);leave(47,8060);
+    enter(47,8030);enter(27,8032);leave(27,8050);
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    assert(!ws63_irq_runtime_read_locked(&total,&parts) && !parts.completed);
+#endif
+    leave(47,8060);
     enter(27,8070);leave(27,8080);
     enter(7,8090);leave(7,8100);
     assert(reads==initial_reads+6 && irq_runtime_progress.sequence==2 &&
@@ -110,7 +116,9 @@ static void runtime_totals(void)
     assert(irq_runtime.completed==3 && !irq_runtime.errors && irq_runtime.total_us==50 &&
            irq_runtime.gle_us==30 && irq_runtime.timer1_us==10 && irq_runtime.other_us==10);
 #ifdef WS63_AUDIO_PCM_HOST_WALL
-    assert(ws63_irq_runtime_read_locked(&total) && total==50);
+    assert(ws63_irq_runtime_read_locked(&total,NULL) && total==50);
+    assert(ws63_irq_runtime_read_locked(&total,&parts) && total==50);
+    assert(parts.completed==3 && parts.gle_us==30 && parts.timer1_us==10 && parts.other_us==10);
 #endif
     ws63_irq_runtime_enable();
     clock_us=8200;assert(ws63_irq_cost_begin(7,19,3)==AUDIO_OK);
@@ -126,7 +134,8 @@ static void runtime_totals(void)
     assert(irq_runtime.total_us==80 && irq_runtime.completed==4 &&
            irq_runtime.errors==3 && irq_runtime_progress.sequence==2 && !irq_runtime.depth);
 #ifdef WS63_AUDIO_PCM_HOST_WALL
-    assert(!ws63_irq_runtime_read_locked(&total) && total==50);
+    assert(!ws63_irq_runtime_read_locked(&total,&parts) && total==50);
+    assert(!parts.completed && !parts.gle_us && !parts.timer1_us && !parts.other_us);
 #endif
     irq_runtime.total_us=UINT32_MAX-5u;
     irq_runtime.other_us=irq_runtime.total_us-irq_runtime.gle_us-irq_runtime.timer1_us;

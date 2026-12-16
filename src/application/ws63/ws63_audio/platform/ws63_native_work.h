@@ -539,11 +539,14 @@ audio_result ws63_native_work_source_irq_custody(ws63_source_irq_custody *);
 #endif
 #ifdef WS63_AUDIO_PCM_R1_FAILURES
 #ifdef WS63_AUDIO_PCM_HOST_WALL
+#include "ws63_schedule_trace.h"
 /* Same TCXO timeline as previous_exit_us and the RX receipt's reserve_us.
  * A zero token means that boundary has no usable cumulative IRQ reading. */
 typedef struct {
     uint32_t parent,generation,exit_token,reserve_token,exit_irq_us,reserve_irq_us;
+    ws63_irq_parts exit_parts,reserve_parts;
 } ws63_reserve_irq;
+_Static_assert(sizeof(ws63_reserve_irq)==56,"bounded inter-post clocks");
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY
 enum { WS63_HOST_HISTORY_POINTS=32 };

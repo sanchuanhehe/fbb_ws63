@@ -152,14 +152,28 @@ def rx_entry_policy(build):
     return revision
 
 
+RX_RESERVE_IRQ_VERSION=2
+
+
+def check_rx_reserve_irq_image(signed,revision):
+    """Match exactly one format per enabled receipt, including the cold parts companion."""
+    for label,version in ((b'R1_RX_GAP',revision),(b'R1_IRQ_PART',1 if revision==2 else 0)):
+        if signed.count(label+b' ')!=int(bool(version)) or (
+                version and label+b' version='+str(version).encode()+b' slot=' not in signed):
+            raise ValueError('inter-post IRQ marker and firmware declaration disagree')
+
+
 def rx_reserve_irq_policy(build, signed=None):
     """Keep historical Host wall builds distinct from cross-post IRQ receipts."""
     enabled='pcm_rx_reserve_irq_version' in build
-    if signed is not None and (b'R1_RX_GAP version=1 ' in signed)!=enabled:
-        raise ValueError('inter-post IRQ marker and firmware declaration disagree')
+    revision=build.get('pcm_rx_reserve_irq_version',0)
+    if enabled and (type(revision) is not int or revision not in (1,2)):
+        raise ValueError('unsupported inter-post IRQ format')
+    if signed is not None:
+        check_rx_reserve_irq_image(signed,revision)
     if not enabled:
         return {}
-    required=dict(pcm_rx_reserve_irq_version=1,pcm_host_wall_version=1,pcm_runtime_irq_totals_version=2)
+    required=dict(pcm_rx_reserve_irq_version=revision,pcm_host_wall_version=1,pcm_runtime_irq_totals_version=2)
     if any(type(build.get(k)) is not int or build[k]!=v
            for k,v in dict(required,pcm_rx_wake_drain_version=4).items()):
         raise ValueError('inter-post observation needs the typed Host, IRQ and RX owners')
@@ -603,7 +617,7 @@ def periodic_body_capture_profile(expected,*,coupler_rf=False):
         raise ValueError('two authorized explicit periodic BODY capture builds required')
     if any(type(b.get('node')) is not int for b in expected.values()) or sorted(b['node'] for b in expected.values())!=[1,2]:
         raise ValueError('distinct typed application nodes1/2 required')
-    if len({bool(rx_reserve_irq_policy(b)) for b in expected.values()})!=1:
+    if len({rx_reserve_irq_policy(b).get('pcm_rx_reserve_irq_version') for b in expected.values()})!=1:
         raise ValueError('matching inter-post IRQ capture owners required')
     from relay_source_evidence import owner_policy
     if len({owner_policy(b) for b in expected.values()})!=1:

@@ -1285,29 +1285,63 @@ def _reserve_irq_interval(exit_us, enqueue_us, reserve_us, before, after):
                 tracked_irq_us=[lo,hi],outside_tracked_irq_us=[gap-hi,gap-lo])
 
 
+def _gap_records(data,marker,fields,expected):
+    pattern=rb'^'+re.escape(marker)+b' '+b' '.join(k.encode()+rb'=([0-9]+)' for k in fields)+rb'\r?$'
+    samples=[dict(zip(fields,map(int,values))) for values in re.findall(pattern,data,re.M)]
+    if len(samples)!=expected or len(samples)!=data.count(marker):
+        raise ValueError('missing or ambiguous inter-post IRQ record')
+    return samples
+
+
+def _irq_part_bounds(parts,bounds):
+    """Marginal bounds. A nested handler belongs to its outer id for this measurement."""
+    totals={name:(parts['r'+suffix]-parts['x'+suffix]) & 0xffffffff
+            for name,suffix in (('irq47','47'),('irq27','27'),('other','o'))}
+    # The complete interval is shorter than 2^32 us. Do not mask the sum:
+    # a crossed pair of classes could otherwise conceal a second wrap.
+    if sum(totals.values())!=bounds['interpost_irq_us']:
+        raise ValueError('outer IRQ class durations do not partition the total')
+    after=bounds['publication_to_reserve_us']
+    before=bounds['interpost_us']-after
+    return dict(interpost_us=totals,completed_mod32=(parts['rn']-parts['xn']) & 0xffffffff,
+                publication_to_reserve_us={k:[max(0,v-before),min(v,after)] for k,v in totals.items()})
+
+
 def _rx_reserve_gaps(data,build,wait,joined):
     from pcm_profile import rx_reserve_irq_policy
     marker=b'[AUDIOPCM] R1_RX_GAP'
-    if not rx_reserve_irq_policy(build):
+    extra=b'[AUDIOPCM] R1_IRQ_PART'
+    revision=rx_reserve_irq_policy(build).get('pcm_rx_reserve_irq_version',0)
+    if revision!=2 and extra in data:raise ValueError('undeclared IRQ parts')
+    if not revision:
         if marker in data:raise ValueError('undeclared inter-post IRQ record')
         return  # Preserve old reports byte for byte. No historical IRQ inference.
     fields=('version slot parent generation epoch ordinal group prior_parent prior_gen exit_token '
             'reserve_token exit_irq_us reserve_irq_us irq').split()
-    pattern=rb'^'+re.escape(marker)+b' '+b' '.join(k.encode()+rb'=([0-9]+)' for k in fields)+rb'\r?$'
-    samples=[dict(zip(fields,map(int,values))) for values in re.findall(pattern,data,re.M)]
-    if len(samples)!=len(joined) or len(samples)!=data.count(marker):
-        raise ValueError('one inter-post IRQ observation required per RX wake receipt')
+    samples=_gap_records(data,marker,fields,len(joined))
+    cols='version slot parent generation exit reserve x47 x27 xo xn r47 r27 ro rn irq'.split()
+    parts=_gap_records(data,extra,cols,len(joined)) if revision==2 else [None]*len(joined)
     posts={}
-    for gap,row,out in zip(samples,wait['rows'],joined,strict=True):
+    for gap,row,out,part in zip(samples,wait['rows'],joined,parts,strict=True):
         w=out['receipt']; h=row['host_post_context']; c=row['record']
         if (any(not 0<=v<2**(64 if k=='group' else 32) for k,v in gap.items()) or
-                any(gap[k]!=w[k] for k in fields[:7]) or gap['irq'] or
+                gap['version']!=revision or any(gap[k]!=w[k] for k in fields[1:7]) or gap['irq'] or
                 gap['reserve_token']!=w['take_token'] or not 0<gap['exit_token']<w['take_token']):
             raise ValueError('missing, stale or invalid inter-post IRQ stamps')
         stamps=tuple(gap[k] for k in fields[7:-1])
+        if part is not None:
+            if (part['version']!=1 or part['irq'] or any(v>=2**32 for v in part.values()) or
+                    any(part[k]!=gap[k] for k in cols[1:4]) or
+                    (part['exit'],part['reserve'])!=(gap['exit_token'],gap['reserve_token'])):
+                raise ValueError('foreign IRQ parts or missing owner')
+            for prefix,total in (('x','exit_irq_us'),('r','reserve_irq_us')):
+                if sum(part[prefix+k] for k in ('47','27','o')) % 2**32 != gap[total]:
+                    raise ValueError('IRQ parts do not match boundary')
+            stamps+=tuple(part[k] for k in cols[6:-1])
         if posts.setdefault(w['take_post'],stamps)!=stamps:
             raise ValueError('different inter-post IRQ stamps on one Host post')
         value=dict(record=gap,bounds=None,reason=None)
+        if part is not None:value['parts']=part
         if (gap['prior_parent'],gap['prior_gen'])!=(w['parent'],w['generation']):
             value['reason']='previous_owner_differs'
         elif h['previous_post']+1!=w['take_post'] or gap['exit_token']+1!=w['take_token'] or w['cancelled']:
@@ -1325,6 +1359,7 @@ def _rx_reserve_gaps(data,build,wait,joined):
             if needed<=0:raise ValueError('expected a late push')
             value['bounds']=dict(bounds,advance_needed_us=needed,
                 tracked_irq_too_short=bounds['tracked_irq_us'][1]<needed)
+            if part is not None:value['bounds']['outer']=_irq_part_bounds(part,bounds)
         out['interpost']=value
 
 

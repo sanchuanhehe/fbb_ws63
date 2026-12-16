@@ -326,6 +326,70 @@ class InterPostIrq(unittest.TestCase):
         self.assertEqual(second['reason'],'not_between_exit_and_reservation')
         self.assertNotIn('interpost',RetainedRxWake.observe(RetainedRxWake.fixture())['rows'][0])
 
+    def parts(self,**first):
+        from test_wake_budget_evidence import line
+        data=self.rows().replace(b'R1_RX_GAP version=1',b'R1_RX_GAP version=2')
+        for i in range(2):
+            fields=dict(version=1,slot=i,parent=7,generation=19,exit=102+i,reserve=103+i)
+            if i:
+                fields.update(x47=30,x27=10,xo=10,xn=4,r47=50,r27=21,ro=12,rn=8)
+            else:
+                fields.update(x47=2**32-68,x27=5,xo=3,xn=2**32-2,r47=2,r27=9,ro=9,rn=1)
+                fields.update(first)
+            data+=line('R1_IRQ_PART',**fields,irq=0).encode()
+        return data
+
+    def test_paired_versions_and_companion_are_both_required(self):
+        from pcm_profile import periodic_body_capture_profile,rx_reserve_irq_policy
+        old=dict(self.versions,pcm_rx_wake_drain_version=4)
+        v2=dict(old,pcm_rx_reserve_irq_version=2)
+        marker=b'R1_RX_GAP version=2 slot=%u'
+        part=b'R1_IRQ_PART version=1 slot=%u'
+        self.assertEqual(rx_reserve_irq_policy(v2,marker+part)['pcm_rx_reserve_irq_version'],2)
+        for owner,raw in ((old,marker+part),({},part),(v2,marker),(v2,part),(v2,marker+part+part),
+                          (v2,marker+part.replace(b'=1 ',b'=2 ')),(dict(v2,pcm_rx_reserve_irq_version=3),b'')):
+            with self.assertRaises(ValueError):rx_reserve_irq_policy(owner,raw)
+        with self.assertRaisesRegex(ValueError,'matching inter-post'):
+            periodic_body_capture_profile({'23121301':dict(old,node=1),'23121305':dict(v2,node=2)})
+
+    def test_irq_class_wrap_ownership_and_conservation(self):
+        versions=dict(self.versions,pcm_rx_reserve_irq_version=2)
+        raw=self.parts()
+        report=RetainedRxWake.observe(raw,**versions)
+        self.assertTrue(report['observation_pass'],report)
+        first,last=[x['interpost'] for x in report['rows']]
+        self.assertEqual(first['bounds']['outer'],dict(completed_mod32=3,
+            interpost_us=dict(irq47=70,irq27=4,other=6),
+            publication_to_reserve_us=dict(irq47=[5,25],irq27=[0,4],other=[0,6])))
+        self.assertIsNone(last['bounds'])
+        previous=RetainedRxWake.observe(raw.replace(b'prior_gen=19 ',b'prior_gen=18 '),**versions)
+        self.assertTrue(previous['observation_pass'])
+        self.assertIsNone(previous['rows'][0]['interpost']['bounds'])
+        self.assertFalse(RetainedRxWake.observe(raw,**self.versions)['observation_pass'])
+        for bad in (self.rows(),raw.rsplit(b'[AUDIOPCM]',1)[0],raw+raw[raw.rfind(b'[AUDIOPCM]'):],
+                    self.parts(slot=1),self.parts(parent=6),self.parts(generation=18),
+                    self.parts(exit=101),self.parts(reserve=102),self.parts(rn=2**32),
+                    self.parts(xo=2,ro=8),self.parts(r47=0,r27=0,ro=20)):
+            self.assertFalse(RetainedRxWake.observe(bad,**versions)['observation_pass'])
+
+    def test_individual_bounds_are_sharp_but_not_jointly_attainable(self):
+        from itertools import product
+        from service_timing_evidence import _irq_part_bounds,_reserve_irq_interval
+        kinds=('irq47','irq27','other')
+        for length in range(6):
+            possibilities={}
+            for seq in product(range(4),repeat=length):
+                counts=tuple(seq.count(i) for i in range(3))
+                for cut in range(length+1):
+                    possibilities.setdefault((cut,counts),set()).add(tuple(seq[cut:].count(i) for i in range(3)))
+            for (cut,(g,t,o)),vectors in possibilities.items():
+                bounds=_reserve_irq_interval(1,1+cut,1+length,0,g+t+o)
+                parts=dict(x47=0,x27=0,xo=0,xn=0,r47=g,r27=t,ro=o,rn=length)
+                result=_irq_part_bounds(parts,bounds)['publication_to_reserve_us']
+                for key,values in zip(kinds,zip(*vectors),strict=True):
+                    self.assertEqual(result[key],[min(values),max(values)])
+        self.assertNotIn((1,1,0),possibilities[(4,(1,1,0))])
+
     def test_missing_foreign_impossible_and_reordered(self):
         raw=self.rows()
         for bad in (raw.rsplit(b'[AUDIOPCM]',1)[0],raw+raw[raw.rfind(b'[AUDIOPCM]'):],

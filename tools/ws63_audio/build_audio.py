@@ -22,6 +22,7 @@ from audit_timer import owned_timer_edges
 from rx_event_evidence import native_event_fence_link,linked_rx_events,linked_rx_copy
 from tx_drain_evidence import linked as linked_tx_drain
 from pcm_profile import BODY_SUSTAINED_DURATION_MS,EVENT_PROFILES,service_timing_policy,service_duration_ms
+from pcm_profile import RX_RESERVE_IRQ_VERSION,check_rx_reserve_irq_image
 
 
 def audit_host_link(nm, disassembly,control=False):
@@ -2612,8 +2613,7 @@ def main():
         raise RuntimeError('linked bounded RX entry selection mismatch')
     if (b'R1_RX_CHAIN_SCOPE version=1 ' in raw.read_bytes())!=a.pcm_rx_admission_trace:
         raise RuntimeError('linked RX admission trace selection mismatch')
-    if (b'R1_RX_GAP version=1 ' in raw.read_bytes())!=a.pcm_host_wall:
-        raise RuntimeError('linked Host inter-post IRQ observation mismatch')
+    check_rx_reserve_irq_image(raw.read_bytes(),RX_RESERVE_IRQ_VERSION if a.pcm_host_wall else 0)
     if (b'IOB_PARAMETER_PHASE version=1 ' in raw.read_bytes())!=(a.iob_diagnostic_phase_ms is not None):
         raise RuntimeError('linked diagnostic phase policy declaration mismatch')
     if (b'RECEIVE_CACHE_PROFILE version=1 ' in raw.read_bytes())!=(a.pcm_receive_cache_ms is not None):
@@ -3603,7 +3603,7 @@ def main():
         **({'pcm_source_after_llcp_version':1} if a.pcm_source_after_llcp else {}),
         **({'pcm_system_nmi_version':1} if a.pcm_system_nmi else {}),
         **({'pcm_runtime_irq_totals_version':2} if a.pcm_runtime_irq_totals else {}),
-        **({'pcm_host_wall_version':1,'pcm_rx_reserve_irq_version':1} if a.pcm_host_wall else {}),
+        **({'pcm_host_wall_version':1,'pcm_rx_reserve_irq_version':RX_RESERVE_IRQ_VERSION} if a.pcm_host_wall else {}),
         **({'pcm_tx_cutoff_trace_version':1} if a.pcm_tx_cutoff_trace else {}),
         **({'pcm_channel_tail_rx_version':1} if a.pcm_channel_tail_rx else {}),
         'pcm_body_control_service_version':2 if a.pcm_body_control_service else 0,

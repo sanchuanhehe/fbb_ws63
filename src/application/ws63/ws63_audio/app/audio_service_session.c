@@ -1411,9 +1411,14 @@ static __attribute__((noinline)) void r1_failure_report(void)
                 (unsigned long long)w->reserve_us,w->coalesced,w->prepare_kicks,w->cancelled,w->valid);
 #ifdef WS63_AUDIO_PCM_HOST_WALL
             const ws63_reserve_irq *gap=&p->host.gap;
-            osal_printk("[AUDIOPCM] R1_RX_GAP version=1 slot=%u parent=%u generation=%u epoch=%u ordinal=%u group=%llu prior_parent=%u prior_gen=%u exit_token=%u reserve_token=%u exit_irq_us=%u reserve_irq_us=%u irq=0\r\n",
+            /* Cold report only. Keep the extra raw counters in their own bounded line. */
+            const ws63_irq_parts *x=&gap->exit_parts,*r=&gap->reserve_parts;
+            osal_printk("[AUDIOPCM] R1_RX_GAP version=2 slot=%u parent=%u generation=%u epoch=%u ordinal=%u group=%llu prior_parent=%u prior_gen=%u exit_token=%u reserve_token=%u exit_irq_us=%u reserve_irq_us=%u irq=0\r\n",
                 i,p->parent,p->generation,p->epoch,p->ordinal,(unsigned long long)f->group,
                 gap->parent,gap->generation,gap->exit_token,gap->reserve_token,gap->exit_irq_us,gap->reserve_irq_us);
+            osal_printk("[AUDIOPCM] R1_IRQ_PART version=1 slot=%u parent=%u generation=%u exit=%u reserve=%u x47=%u x27=%u xo=%u xn=%u r47=%u r27=%u ro=%u rn=%u irq=0\r\n",
+                i,p->parent,p->generation,gap->exit_token,gap->reserve_token,
+                x->gle_us,x->timer1_us,x->other_us,x->completed,r->gle_us,r->timer1_us,r->other_us,r->completed);
 #endif
 #endif
         }

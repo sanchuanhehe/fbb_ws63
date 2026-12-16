@@ -741,7 +741,7 @@ static ws63_reserve_irq reserve_irq;
 static void host_wall_stamp(unsigned next,uint64_t now)
 {
     uint32_t irq;
-    if(!ws63_irq_runtime_read_locked(&irq))wall_invalid(&host_wall_report,&wall_cursor);
+    if(!ws63_irq_runtime_read_locked(&irq,NULL))wall_invalid(&host_wall_report,&wall_cursor);
     else wall_boundary(&host_wall_report,&wall_cursor,next,now,irq);
 }
 #endif
@@ -752,7 +752,7 @@ static __attribute__((noinline)) int source_host_enter(void)
 #ifdef WS63_AUDIO_PCM_HOST_WALL
     if(!host_wall_report.sealed && (host_wall_report.posts || source_jobs.stats.completed)) {
         uint32_t irq;
-        if(!ws63_irq_runtime_read_locked(&irq))wall_invalid(&host_wall_report,&wall_cursor);
+        if(!ws63_irq_runtime_read_locked(&irq,NULL))wall_invalid(&host_wall_report,&wall_cursor);
         else wall_enter(&host_wall_report,&wall_cursor,source_jobs.stats.parent,source_jobs.stats.generation,
             source_jobs.post,WS63_HOST_STAGE_LAST,source_jobs.entered_us,irq,work.stats.host_timer_signals);
     }
@@ -929,7 +929,7 @@ static __attribute__((noinline)) void source_host_leave(void)
     /* Copy the counter under the same exclusion as the exit stamp. Keep
      * recording after the separate 192-post AP1 sample has been sealed. */
     uint32_t irq_us=0;
-    int measured=ws63_irq_runtime_read_locked(&irq_us);
+    int measured=ws63_irq_runtime_read_locked(&irq_us,&reserve_irq.exit_parts);
     reserve_irq.parent=source_jobs.stats.parent;
     reserve_irq.generation=source_jobs.stats.generation;
     reserve_irq.exit_token=measured?work.publication:0;
@@ -1398,7 +1398,7 @@ static inline void stamp_reservation(void)
     work.reserve_us=uapi_tcxo_get_us();
 #ifdef WS63_AUDIO_PCM_HOST_WALL
     uint32_t irq_us=0;
-    reserve_irq.reserve_token=ws63_irq_runtime_read_locked(&irq_us)?work.publication:0;
+    reserve_irq.reserve_token=ws63_irq_runtime_read_locked(&irq_us,&reserve_irq.reserve_parts)?work.publication:0;
     reserve_irq.reserve_irq_us=irq_us;
 #endif
 }

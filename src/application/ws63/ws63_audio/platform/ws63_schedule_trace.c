@@ -265,10 +265,19 @@ static struct {
 
 #ifdef WS63_AUDIO_PCM_HOST_WALL
 /* Task only, under the caller's existing lock. Never sample a partial IRQ. */
-int ws63_irq_runtime_read_locked(uint32_t *total_us)
+int ws63_irq_runtime_read_locked(uint32_t *total_us,ws63_irq_parts *parts)
 {
-    if(!irq_runtime_progress.enabled || irq_runtime.depth || irq_runtime.errors)return 0;
+    if(!irq_runtime_progress.enabled || irq_runtime.depth || irq_runtime.errors) {
+        if(parts)*parts=(ws63_irq_parts){0};
+        return 0;
+    }
     *total_us=irq_runtime.total_us;
+    if(parts) {
+        parts->completed=irq_runtime.completed;
+        parts->gle_us=irq_runtime.gle_us;
+        parts->timer1_us=irq_runtime.timer1_us;
+        parts->other_us=irq_runtime.other_us;
+    }
     return 1;
 }
 #endif

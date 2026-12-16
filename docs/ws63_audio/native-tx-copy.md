@@ -1499,3 +1499,44 @@ python3 -B "$r/build/link.py" | cmp - "$r/build/linked.json"
 python3 -B "$r/build/paths.py" | cmp - "$r/build/paths.json"
 ~/.hs-fbb/venv/bin/python3 -B "$r/build/pair.py" | cmp - "$r/build/pair.json"
 ```
+
+### 2026-12-17　区分周期 RX 等待中各类外层中断的占用
+
+前述 T301 的 3 个可界定样本没有分项真值。原 AP1 Host wall 在
+7698594 µs、post 721 封存，早于第一例发布的 7875836 µs。另一个 36 B
+进度结构以约 100 ms 为发布间隔，不能替代两个锁内读点。继续沿用既有
+`--pcm-host-wall` 诊断，其他配置不采集。此项和跨芯片的 CDC1 分开验收。
+
+在 X 和 R 锁内复用现有时钟和 `irq_runtime`，各保存 completed、gle_us、
+timer1_us、other_us。记录从 24 B 增至 56 B，不新增锁、队列、唤醒、
+读钟和 ISR 操作。失效读数不沿用上轮分类，零令牌不得用于分析。
+退场输出 GAP v2 及独立的 R1_IRQ_PART v1，最多四对。附行各字段取
+uint32 最大值时合计 247 B（含 CR/LF），适合本机 256 B 格式化缓冲。
+本项不改变其他长日志的行为。旧 GAP v1 不补数据，混合版本拒绝配对。
+
+对每个读点独立验证三类时间和按 32 位取模等于总量。对符合上文 X/Y/R、
+同代连续发布和通知条件的区间，三类无符号差的**宽整数和**必须等于
+总差 d。对其中任一类 dᵢ，Y 到 R 的占用范围为
+`[max(0,dᵢ−(Y−X)), min(dᵢ,R−Y)]`。各项上界不能同时取到时，不将它们
+相加。嵌套期间归入外层 ID。completed 只报 32 位模差，无法证明区间内
+调用次数，因为可能出现不足一微秒的记录。不证明单次处理时间或调度因果。
+
+以 ed7d643a6 为基础，两个主机池 1849/1849、1851/1851 项通过，工具 414 项
+通过。小区间枚举核对独立边界，错误代次、冲突计数、错误伴随行及签名
+版本检查均有覆盖。GAP v1 双端及更早 6 份记录各自与封存输出一致。
+没有新板测，不能给 138、158、160 和 182 回填 IRQ47 或 IRQ27 时长。
+证据清单 22 项，摘要
+`2fb71700ef4a84af9b45597ed6be5ffb62385baa0d55272b3a587187707c13d6`。
+
+```bash
+set -eo pipefail
+a=artifacts/ws63-audio
+r=$a/host-gap-parts-20261217
+t=$a/control-host-gap-g305-20261217-r1
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+PYTHONPATH=$t python3 -B "$r/v1.py" "$t" | cmp - "$r/v1-sealed.log"
+export PYTHONPATH=tools/ws63_audio
+python3 -B "$r/v1.py" tools/ws63_audio | cmp - "$r/v1-sealed.log"
+python3 -B "$a/host-wake-gap-20261217/legacy.py" | cmp - "$r/older.log"
+python3 -B -m unittest test_service_timing_evidence.InterPostIrq
+```

@@ -10510,10 +10510,15 @@ T 参考时报错。不连接设备，不为未观察到的包分配 TXPD 或判
   时 observation_pass 为假。共享事件和合并计数不能证明某帧触发了一次唤醒。
   使用上述 Python 命令和 CTest periodic_rx_wake_receipt_binds_owner_and_publication。
   两者均为离线测试，独立记录见 docs/ws63_audio/native-tx-copy.md。
-  启用 --pcm-host-wall 的新构建在签名应用中带 R1_RX_GAP version=1。
-  control_campaign.py 同时检查两份构建清单及镜像，核对通过才允许既有采集流程。
+  启用 --pcm-host-wall 的新构建在签名应用中带 R1_RX_GAP version=2 和
+  R1_IRQ_PART version=1。保留 GAP v1 读取，两板版本必须相同。control_campaign.py
+  检查两份构建清单及镜像。上次退出 x 和本次预约 r 在原任务锁内读取，
+  47、27、o 分别是 IRQ47、IRQ27 和其余最外层中断的累计微秒，n 为完成数。
+  间隔内的嵌套时间计入外层。冷输出按槽、父、流和两个发布令牌绑定。
   periodic_body_rx_wake_observation 在每条保留的通知记录下返回 interpost，
   含上次退出至预约的累计中断差、入队后所占范围或无法定界的原因。
+  GAP v2 的 bounds.outer 给出三类各自的区间。各区间端点不可直接相加。
+  completed_mod32 仅表示计数的无符号差，不能据此给包或单次中断分摊用时。
   离线验证用 CTest periodic_rx_interpost_irq_custody 和同目录 Python 单测。
   无须启动会复位设备的 control_campaign.py。历史记录不增加该字段。
 

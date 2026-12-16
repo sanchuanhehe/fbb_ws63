@@ -104,7 +104,12 @@ audio_result ws63_irq_cost_split(uint32_t parent,uint32_t generation,uint32_t ti
 /* Enable the cumulative handler clock after the real Host task starts. */
 void ws63_irq_runtime_enable(void);
 #ifdef WS63_AUDIO_PCM_HOST_WALL
-int ws63_irq_runtime_read_locked(uint32_t *total_us);
+/* One exclusion interval. The outer IRQ owns the entire nested span.
+ * Keep the wrapping completion count separate from elapsed microseconds. */
+typedef struct {
+    uint32_t completed,gle_us,timer1_us,other_us;
+} ws63_irq_parts;
+int ws63_irq_runtime_read_locked(uint32_t *total_us,ws63_irq_parts *parts);
 #endif
 #endif
 #endif

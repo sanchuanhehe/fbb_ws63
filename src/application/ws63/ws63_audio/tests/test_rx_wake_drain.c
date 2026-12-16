@@ -15,14 +15,16 @@ static ws63_rx_wake_trace previous_wake,last_wake;
 static ws63_host_snapshot gap_observed;
 static unsigned sample_gap, gap_parent=11, gap_generation=1, irq_enabled, irq_invalid;
 static uint32_t fixture_total;
+static ws63_irq_parts fixture_parts;
 void ws63_irq_runtime_enable(void)
 {
     assert(!in_irq && !nesting && rx_tid==15);
     irq_enabled=1;
 }
-int ws63_irq_runtime_read_locked(uint32_t *total)
+int ws63_irq_runtime_read_locked(uint32_t *total,ws63_irq_parts *parts)
 {
     assert(!in_irq && nesting && (rx_tid==14 || rx_tid==15));
+    if(parts)*parts=(irq_enabled && !irq_invalid)?fixture_parts:(ws63_irq_parts){0};
     if(!irq_enabled || irq_invalid)return 0;
     *total=fixture_total;
     return 1;
@@ -178,17 +180,24 @@ int main(void)
     /* Keep the previous exit immutable across a total wrap and a new
      * generation. Invalid IRQ reads must not reuse a previous token. */
     sample_gap=1;
+    fixture_parts=(ws63_irq_parts){UINT32_MAX,UINT32_MAX-9u,5,2};
     fixture_total=UINT32_MAX-2u;turn();
     assert(gap_observed.gap.parent==11 && gap_observed.gap.generation==1);
+    fixture_parts=(ws63_irq_parts){2,UINT32_MAX-6u,7,3};
     fixture_total=3;gap_generation=2;turn();
     ws63_reserve_irq first=gap_observed.gap;
     assert(first.generation==1 && first.reserve_token==first.exit_token+1 &&
            first.reserve_irq_us-first.exit_irq_us==6 && gap_observed.previous_post+1==gap_observed.post);
+    assert(first.reserve_parts.completed-first.exit_parts.completed==3 &&
+           first.reserve_parts.gle_us-first.exit_parts.gle_us==3 &&
+           first.reserve_parts.timer1_us-first.exit_parts.timer1_us==2 &&
+           first.reserve_parts.other_us-first.exit_parts.other_us==1);
     irq_invalid=1;turn();
     assert(gap_observed.gap.generation==2 && gap_observed.gap.exit_token==first.reserve_token &&
            !gap_observed.gap.reserve_token && !gap_observed.gap.reserve_irq_us);
     irq_invalid=0;turn();
-    assert(!gap_observed.gap.exit_token && gap_observed.gap.reserve_token);
+    assert(!gap_observed.gap.exit_token && gap_observed.gap.reserve_token &&
+           !gap_observed.gap.exit_parts.completed && gap_observed.gap.reserve_parts.completed==2);
     feed();notified_turn();
     assert(gap_observed.gap.reserve_token==last_wake.take_token &&
            gap_observed.gap.exit_token==last_wake.notify_token &&
