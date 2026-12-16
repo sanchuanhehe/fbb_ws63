@@ -3,6 +3,7 @@
 
 #include "ws63_audio.h"
 #include <stdbool.h>
+#include <stddef.h>
 
 /* Zero-initialize once. The Host supplies context and serializes this example
  * with its callbacks. No native handles or media buffers live here. */
@@ -32,7 +33,8 @@ audio_callbacks pcm_terminal_callbacks(pcm_terminal *terminal);
 /* Call once per Host turn, outside callbacks. BUSY means wait for the owner
  * to make progress. OK means the requested state has been reached. */
 audio_result pcm_terminal_step(pcm_terminal *terminal, audio_state target);
-audio_result pcm_terminal_send(pcm_terminal *terminal, const uint8_t *pcm, uint16_t length,
+/* Pass the complete byte count from the source, without narrowing it first. */
+audio_result pcm_terminal_send(pcm_terminal *terminal, const uint8_t *pcm, size_t length,
                                uint64_t generated_us, uint32_t *ticket);
 
 #endif

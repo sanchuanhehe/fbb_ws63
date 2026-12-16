@@ -12,7 +12,7 @@ This C11 example sends and receives signed 16-bit little-endian mono PCM at
    `pcm_terminal_step(&terminal, AUDIO_STREAMING)` once per Host turn until
    `AUDIO_OK`. On `AUDIO_E_BUSY`, return to the worker. Other errors stop setup.
 3. On each source period, call
-   `pcm_terminal_send(&terminal, pcm, 320, generated_us, &ticket)` with the
+   `pcm_terminal_send(&terminal, pcm, bytes_read, generated_us, &ticket)` with the
    original generation time in the Host's monotonic microsecond clock. On
    acceptance the input can be reused. A sent callback retires the ticket.
    `AUDIO_E_TX_UNCONFIRMED` leaves delivery unknown. Avoid late retries.
@@ -46,7 +46,11 @@ This C11 example sends and receives signed 16-bit little-endian mono PCM at
 
 ## Supply and play PCM
 
-Pass all 320 bytes from your source, including any zeros. Keep timing and
+Supply one complete 320-byte frame, including any zero samples. Pass the actual
+`size_t` byte count. Check for read errors first and split larger blocks into
+frames before calling. During streaming a wrong size returns `AUDIO_E_ARGUMENT`
+without issuing a ticket or taking a credit. Rebuild example callers for the
+`size_t` parameter. The core `audio_submit` API is unchanged. Keep timing and
 sequence metadata outside the PCM. No test pattern or in-band header is
 required. The Host must supply a compatible monotonic clock for `generated_us`.
 

@@ -342,6 +342,18 @@ static void admission_and_retirement(void)
     drive(&f, &t, AUDIO_STREAMING, AUDIO_START);
     for (unsigned i = 0; i < 4; ++i) sends[i].stream = t.tx;
     uint8_t frame[320] = {1};
+    /* Byte counts from a file or capture API must survive the example boundary.
+     * A whole block can have exactly one frame in its low sixteen bits. */
+    const size_t bad_sizes[] = {0, sizeof(frame) - 1, sizeof(frame) + 1,
+#if SIZE_MAX > UINT16_MAX
+                                (size_t)UINT16_MAX + 1 + sizeof(frame),
+#endif
+                                SIZE_MAX};
+    for (size_t i = 0; i < sizeof(bad_sizes) / sizeof(bad_sizes[0]); ++i) {
+        uint32_t untouched = 42;
+        assert(pcm_terminal_send(&t, frame, bad_sizes[i], f.time, &untouched) == AUDIO_E_ARGUMENT);
+        assert(untouched == 42 && !f.transmit_calls && !t.tx_completed);
+    }
     assert(pcm_terminal_send(&t, frame, sizeof(frame), f.time, &sends[0].ticket) == AUDIO_OK);
     frame[0] = 2;
     assert(audio_poll(&f.core) == AUDIO_OK);

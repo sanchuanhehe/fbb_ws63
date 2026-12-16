@@ -126,11 +126,13 @@ audio_result pcm_terminal_step(pcm_terminal *terminal, audio_state target)
     return AUDIO_E_BUSY;
 }
 
-audio_result pcm_terminal_send(pcm_terminal *terminal, const uint8_t *pcm, uint16_t length,
+audio_result pcm_terminal_send(pcm_terminal *terminal, const uint8_t *pcm, size_t length,
                                uint64_t generated_us, uint32_t *ticket)
 {
     if (!terminal || !terminal->context) return AUDIO_E_ARGUMENT;
     if (terminal->failure != AUDIO_OK) return terminal->failure;
     if (terminal->waiting || !terminal->tx.generation) return AUDIO_E_STATE;
-    return audio_submit(terminal->context, terminal->tx, pcm, length, generated_us, ticket);
+    /* The core checks the exact negotiated frame size after this conversion. */
+    if (length > UINT16_MAX) return AUDIO_E_ARGUMENT;
+    return audio_submit(terminal->context, terminal->tx, pcm, (uint16_t)length, generated_us, ticket);
 }
