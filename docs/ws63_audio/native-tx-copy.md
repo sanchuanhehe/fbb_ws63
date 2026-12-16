@@ -1460,3 +1460,42 @@ python3 -B "$r/rx.py" | cmp - "$r/rx.log"
 
 清单 25 项，摘要
 `27b2dc0cfac7731fae20e6c473e0fb1358f8f248bf97720f307ce552fec628d9`。
+
+### 2026-12-17　Host 复核候选的双端 SDK 与实际链接检查
+
+源码 `9a7e528c311bb657f03d03484a4c3ae47fa99dc0`。沿用前次 host-gap
+两端的周期加密 320 B/10 ms、60 ms 目标、2 ms 工程门槛、重启和无线参数。
+两份构建、打包和业务预算的 26 项链接检查逐端通过。离线配对准入通过，
+设备会话在回放脚本中禁用。未再烧录、采样或判定性能，原实测 FAIL 不变。
+
+| 目标 | 签名应用字节 | 签名应用 SHA-256 |
+|---|---:|---|
+| node1，G305 | 1789184 | `967c911ab50a1f3c615d2e1efc09284b6d6e30fc047a2cfab776e666c1a9a75b` |
+| node2，T301 | 1789312 | `5934d094de21f437cb11339a89b3e9a8822f27baca98f7b1612180ae7881b1e1` |
+
+用两代同角色 ELF 的函数边界比对反汇编。两端的 `audio_poll` 在 `rx_poll`
+后检查 STOPPING，再决定是否推进排空（323a15b02）。候选查询保留两处
+时隙余量检查和原生不支持位（e2d9f9b03）。到期观测中，88 B 清零参数
+只在无效出口保留，地址依次为 0x2a6244、0x2a62b4。有效路径仍设置
+56 B 尾部和 8 个字的前缀。以上为链接证据，未测 IRQ 锁内实际节省时间。
+
+归档目录在 `artifacts/ws63-audio/`。两份 `build-host-recheck-node{1,2}-20261217-r1`
+分别保留 1413、1410 项。新旧四份清单的摘要见 `builds.sha256`。
+本次 23 项复核清单摘要为
+`be41ad4781656953245ca0bdb72b8969aef645c82ce7a7a166af5bd0673954ed`。
+完整 SDK 命令保存在 `build/build.sh`，重新构建须使用新的输出目录。
+在仓库根执行以下只读复核。
+
+```bash
+set -eo pipefail
+export PYTHONPATH=tools/ws63_audio
+r=artifacts/ws63-audio/host-recheck-sdk-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/builds.sha256"
+while read -r digest manifest; do
+    (cd "$(dirname "$manifest")" && sha256sum --quiet -c SHA256SUMS)
+done < "$r/builds.sha256"
+python3 -B "$r/build/link.py" | cmp - "$r/build/linked.json"
+python3 -B "$r/build/paths.py" | cmp - "$r/build/paths.json"
+~/.hs-fbb/venv/bin/python3 -B "$r/build/pair.py" | cmp - "$r/build/pair.json"
+```
