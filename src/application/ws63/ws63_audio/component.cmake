@@ -809,6 +809,13 @@ if("$ENV{WS63_AUDIO_VENDOR_CHILD_MAP}" STREQUAL "1" AND
     NOT "$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1"))
     message(FATAL_ERROR "Child centre map requires the protected FangGe media follower")
 endif()
+if("$ENV{WS63_AUDIO_PCM_GFSK2M_AC1}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_GFSK2M_DIAG}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_CONTROL_NODE}" MATCHES "^[12]$" OR
+       "$ENV{WS63_AUDIO_VENDOR_AC1}" STREQUAL "1" OR "$ENV{WS63_AUDIO_QUERY_NATIVE_AUTH}" STREQUAL "1")
+        message(FATAL_ERROR "Paired AC1 requires the isolated two WS63 GFSK2M profile")
+    endif()
+endif()
 if("$ENV{WS63_AUDIO_PCM_GFSK2M_DIAG}" STREQUAL "1")
     foreach(required SERVICE_DB SERVICE_PROPERTIES SERVICE_CONFIG SERVICE_CHANNEL PCM_SESSION
                      PCM_SECURE PARENT_AUTH PARENT_FRESH_PAIR PCM_LAYOUT_CAPTURE PCM_TX_ENVELOPE PCM_RX_ENVELOPE)
@@ -832,6 +839,11 @@ if("$ENV{WS63_AUDIO_PCM_GFSK2M_DIAG}" STREQUAL "1")
         if(audio_source MATCHES "/ws63_audio/.*\\.c$")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS
                          WS63_AUDIO_VENDOR_GFSK2M=1 WS63_AUDIO_PCM_GFSK2M_DIAG=1)
+            if("$ENV{WS63_AUDIO_PCM_GFSK2M_AC1}" STREQUAL "1")
+                # Keep the observation layout identical across the component.
+                set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS
+                             WS63_AUDIO_PCM_GFSK2M_AC1=$ENV{WS63_AUDIO_CONTROL_NODE})
+            endif()
         endif()
     endforeach()
 endif()

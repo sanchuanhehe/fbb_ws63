@@ -65,6 +65,63 @@ def mapped(node):
 
 
 class ProfileFence(unittest.TestCase):
+    def test_suite_is_paired_and_cannot_be_relabelled(self):
+        from gfsk2m_profile import installed_profile,pair_profile
+        m={n:dict(expected(n),pcm_gfsk2m_ac1_version=1,control_node=n) for n in (1,2)}
+        self.assertTrue(pair_profile(m))
+        for change in (expected(2),*(dict(m[2],pcm_gfsk2m_ac1_version=v) for v in [False,True,2,0,None,'1']),
+                       dict(m[2],vendor_ac1_version=1)):
+            with self.assertRaises(ValueError):pair_profile({1:m[1],2:change})
+        base=gf.PROFILE.encode()+b'[AUDIOCTRL] PCM_GFSK2M_MAP version=1 [AUDIOPCM] PCM_GFSK2M_CRC version=1 '
+        names=[b'[AUDIOCTRL] PCM_GFSK2M_'+k+b' version=1 ' for k in (b'SUITE',b'SELECTORS',b'POLICY')]
+        for n in (1,2):
+            markers=names[:n+1]
+            valid=base+b''.join(markers)
+            installed_profile(m[n],valid)
+            with self.assertRaises(ValueError):installed_profile(dict(expected(n),control_node=n),valid)
+            for bad in [valid+names[2],base,valid.replace(b'version=1',b'version=2'),
+                        *(valid.replace(tag,b'') for tag in markers)]:
+                with self.assertRaises(ValueError):installed_profile(m[n],bad)
+
+    def test_same_authenticated_parent_and_child_selector_observations(self):
+        for node in (1,2):
+            p='[AUDIOCTRL] '
+            lines=['PAIR_REMOVE_CONFIRMED api=0', 'READY node=%d'%node,
+                   f'PARENT_AUTH_REQUEST generation=1 conn=8 acb=2 initiator={2-node} accepted=1 irq=0',
+                   f'PCM_GFSK2M_SUITE version=1 generation=1 node={node} conn=8 acb=2 cipher=1 kdf=1 integrity=0 protection=3840 irq=0',
+                   'PARENT_MATERIAL_READY generation=1','PARENT_AUTH_CONFIRMED generation=1',
+                   f'PCM_GFSK2M_SELECTORS version=1 generation=1 epoch=1 acb=2 iob=3 role={node-1} parent=5120 child=5120 checks=101 diffs=0 irq=0',
+                   'CHILD_CRYPTO_RETIRED result=0']
+            policy='PCM_GFSK2M_POLICY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0'
+            if node==2:lines.insert(1,policy)
+            data=''.join(p+line+'\r\n' for line in lines).encode()
+            auth=dict(generation=1,conn=8,acb=2,auth=1,encrypted=1,auth_seen=1,pair_seen=1,
+                      protection=3840,api=0,auth_status=0,pair_status=0,irq=0)
+            material=dict(generation=1,acb=2,algorithm=0,key_seen=1,iv_seen=1,sealed=1,irq=0)
+            child=dict(observation_pass=True,records=dict(child=dict(epoch=1,acb=2,iob=3,task_checks=100),
+                                                         auth=auth,material=material))
+            self.assertTrue(gf.suite_selection(data,node,child)['observation_pass'])
+            for before,after in [('conn=8','conn=9'),('kdf=1','kdf=2'),('cipher=1','cipher=2'),('integrity=0','integrity=1'),
+                                 ('acb=2','acb=3'),('epoch=1','epoch=2'),('iob=3','iob=4'),('checks=101','checks=99'),
+                                 ('diffs=0','diffs=1'),('child=5120','child=0'),('parent=5120','parent=0')]:
+                altered=data.replace(before.encode(),after.encode(),1)
+                self.assertFalse(gf.suite_selection(altered,node,child)['observation_pass'],before)
+            for altered in (data+data,(p+policy+'\n').encode()+data):
+                self.assertFalse(gf.suite_selection(altered,node,child)['observation_pass'])
+            material['algorithm']=1
+            self.assertFalse(gf.suite_selection(data,node,child)['observation_pass'])
+
+    def test_first_packet_selectors_require_validated_envelopes(self):
+        for kind in ('7','1'):
+            sed=bytearray(196)
+            sed[5]=0xaf
+            sed[15]=0x95
+            r=dict(observation_pass=True,captures={kind:sed.hex()})
+            self.assertEqual(gf.packet_selection(r,kind),dict(protection=0xf00,selector=0x1400))
+            self.assertIsNone(gf.packet_selection(dict(r,observation_pass=False),kind))
+            r['captures'][kind]=sed[:32].hex()
+            self.assertIsNone(gf.packet_selection(r,kind))
+
     def test_real_pair_only(self):
         from gfsk2m_profile import pair_profile
         a,b=expected(1),expected(2)

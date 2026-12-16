@@ -10530,6 +10530,19 @@ python3 -B tools/ws63_audio/gfsk2m_evidence.py artifacts/ws63-audio/<已结束�
 不抵消原始控制失败、帧差或 UNCONFIRMED。pd22_minus_slot 为本端相对已选
 方向槽起点的 16 位余数，没有确定的跨芯片硬件语义。
 
+2026-12-16  双 WS63 的 AC1 套件对照
+沿用上面的两个 1 秒 GFSK2M 构建，各换新目录名并追加 --pcm-gfsk2m-ac1。
+两份清单均须有 pcm_gfsk2m_ac1_version=1 和 gfsk2m-ac1-link-audit.json。
+只有节点 2 在原厂查询、指定测试对端清除及队列静止后、广播前设置一次。
+节点 1 仍按原生交集优选。混配、错角色、缺少完整保护、旧密钥回连均不接受。
+构建不接触设备。control_campaign.py 必须同时显式指定 --gfsk2m-capture
+--gfsk2m-ac1 --full-window，独占两板并复位，固件会更新两端夹具绑定。
+离线分析命令不变。suite 分离 CM 回执、原生 setter 行和任务期选位。
+envelopes.first_selection 分开记录 TX 与 RX 的脱敏控制位，缺包不补值。
+原始门槛不变。此分支没有 E310 或单包 MIC 验算，也不验证标准封装。
+主机用例可从根目录用 PYTHONPATH=tools/ws63_audio python3 -B -m unittest
+test_gfsk2m_build test_gfsk2m_evidence test_periodic_native_snapshot 运行。
+
 309 RXPD transition, isolated FangGe G media
   Use build_audio.py --vendor-rxpd-window only with the pinned
   --vendor-tx-retire --query-media follower and its protected prerequisites.

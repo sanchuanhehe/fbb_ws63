@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 static ws63_parent_auth a;
+static unsigned fixture_algorithm=1;
 static unsigned locks,irq,submits,inline_events,auth,encrypted,record_present=1;
 #ifndef WS63_AUDIO_PCM_AUTH_BUDGET
 uint64_t uapi_tcxo_get_us(void) { return 1000; } /* unused unless an IOB live rejection */
@@ -30,9 +31,9 @@ void encrypt_enable_ccmctr_enc(unsigned a0,unsigned a1,uint16_t a2,unsigned a3,u
 void lm_gle_acb_set_iv(unsigned,uint16_t,uint8_t *);
 void __wrap_encrypt_set_ccmctr_session_key(unsigned,uint16_t,const uint8_t *);
 void native_lm_gle_acb_set_iv(unsigned alg,uint16_t h,uint8_t *iv)
-{ assert(alg==1 && h==3);iv[0]^=0x63; }
+{ assert(alg==fixture_algorithm && h==3);iv[0]^=0x63; }
 void __real_encrypt_set_ccmctr_session_key(unsigned alg,uint16_t h,const uint8_t *key)
-{ assert(alg==1 && h==3 && key[0]==0x12); }
+{ assert(alg==fixture_algorithm && h==3 && key[0]==0x12); }
 unsigned osal_irq_lock(void) { return locks++; }
 void osal_irq_restore(unsigned k) { assert(locks==k+1);locks=k; }
 int osal_in_interrupt(void) { return (int)irq; }
@@ -102,7 +103,7 @@ static void arm(void)
 {
     assert(ws63_parent_auth_arm(&a,7,3,9,&peer)==AUDIO_OK);
     uint8_t key[16]={0x12},iv[8]={0x34};
-    __wrap_encrypt_set_ccmctr_session_key(1,3,key);lm_gle_acb_set_iv(1,3,iv);
+    __wrap_encrypt_set_ccmctr_session_key(fixture_algorithm,3,key);lm_gle_acb_set_iv(fixture_algorithm,3,iv);
     assert(a.material.key_seen && a.material.iv_seen && a.material.iv_basis[0]==0x34);
 }
 static void begin(void) { arm();assert(ws63_parent_auth_begin(&a,1,100)==AUDIO_OK); }

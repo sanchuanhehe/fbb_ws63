@@ -515,6 +515,20 @@ static __attribute__((noinline)) void ws63_link_setup_sample(ws63_parent_crypto 
 }
 #endif
 #endif
+#ifdef WS63_AUDIO_PCM_GFSK2M_AC1
+/* Called under the owner's lock only after a successful parent and child
+ * check. Record the installation and task observations independently of the
+ * existing first-TX/RX SED envelopes. No extra ISR reads or register writes. */
+static void observe_selectors(ws63_parent_crypto_observation *o,const volatile uint16_t *child)
+{
+    const volatile uint16_t *parent=sed(o->acb);
+    uint16_t a=parent?parent[7]&0x3c00u:UINT16_MAX, b=child[7]&0x3c00u;
+    if(!o->selector_checks) {o->parent_selector=a;o->child_selector=b;}
+    count(o,&o->selector_checks);
+    if(!parent || a!=0x1400u || b!=0x1400u ||
+       (parent[7]&0x3c00u)!=a || (child[7]&0x3c00u)!=b)count(o,&o->selector_diffs);
+}
+#endif
 audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t epoch,
     uint32_t id,uint16_t iob,uint8_t role)
 {
@@ -604,6 +618,9 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
         }
 #endif
         if(r==AUDIO_OK)count(o,&o->installed);
+#ifdef WS63_AUDIO_PCM_GFSK2M_AC1
+        if(r==AUDIO_OK)observe_selectors(o,s);
+#endif
     }
     if(o)o->install_result=r;
 #ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
@@ -671,6 +688,9 @@ audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoc
     if(p && p->acb==acb && p->generation==gen) {
         ws63_parent_crypto_observation *o=&p->observation;
         count(o,osal_in_interrupt()?&o->isr_checks:&o->task_checks);
+#ifdef WS63_AUDIO_PCM_GFSK2M_AC1
+        if(r==AUDIO_OK && !osal_in_interrupt())observe_selectors(o,s);
+#endif
 #ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
         count(o,cache_class==1?&o->cache_hits:cache_class==2?&o->cache_misses:&o->cache_rejected);
 #endif

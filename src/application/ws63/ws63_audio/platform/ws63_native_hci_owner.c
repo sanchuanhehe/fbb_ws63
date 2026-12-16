@@ -85,11 +85,11 @@ void gle_hci_command_send(void *node)
     native_gle_hci_command_send(node);
     k=osal_irq_lock();t->sending=0;release(t);osal_irq_restore(k);
 }
-#ifdef WS63_AUDIO_VENDOR_AC1
+#ifdef WS63_AUDIO_COLD_AC1_RESPONDER
 #ifndef WS63_AUDIO_PARENT_AUTH
 #error Protected suite comparison requires the authenticated command owner
 #endif
-/* This private 12-byte setter is pinned to the 309 Host archive by the build.
+/* This private 12-byte setter is pinned to the WS63 Host archive by the build.
  * It differs from the public sle_set_secu_param and from the sample defaults.
  * Read only the manager's policy, never the link or key records. */
 extern uint32_t uapi_gle_set_secu_params(const uint8_t *);
@@ -162,7 +162,7 @@ void gle_hci_command_remove(void *node,void *response,uint32_t length,uint32_t r
 {
     unsigned k=osal_irq_lock();command_ticket *t=find(node);
     int valid=!t || context();
-#ifdef WS63_AUDIO_VENDOR_AC1
+#ifdef WS63_AUDIO_COLD_AC1_RESPONDER
     if(t && valid && t->used==2u+WS63_HCI_SECURITY_QUERY)
         observe_suite_query(t,response,length,reason);
 #endif

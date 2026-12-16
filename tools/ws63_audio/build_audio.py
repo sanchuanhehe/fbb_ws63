@@ -626,6 +626,17 @@ def audit_pcm_host_stack_inputs(out):
         'scope':'static task-creation ABI only; runtime watermark still required'},indent=2)+'\n')
 
 
+def ac1_responder_link(disassembly):
+    return {'protected_suite_'+callee:cold_control_call_witness(disassembly,caller,callee)
+            for caller,callee in (
+                ('gle_hci_command_remove','observe_suite_query'),
+                ('ws63_audio_control_poll','ws63_native_hci_select_ac1'),
+                ('ws63_native_hci_select_ac1','uapi_gle_set_secu_params'),
+                ('uapi_gle_set_secu_params','sapi_gle_set_security_params'),
+                ('sapi_gle_set_security_params','gle_sm_set_security_params'),
+                ('ws63_parent_auth_poll','ws63_native_hci_ac1_current'))}
+
+
 def cold_control_call_witness(assembly,caller,callee):
     """Actual direct/tail instruction to a defined named source clone only."""
     from stack_audit import instructions
@@ -1331,6 +1342,7 @@ def main():
     p.add_argument('--pcm-late-clock-error-us',type=int,help='explicit conditional clock reserve0..100000us; zero is an unverified local model, not physical calibration')
     p.add_argument('--pcm-secure',action='store_true',help='experimental320B/10ms encrypted PCM after normal parent authentication; no recovery/reuse yet')
     p.add_argument('--pcm-gfsk2m',action='store_true',help='two WS63 peers, protected 320B/10ms opaque GFSK2M control only, no vendor LLCP or AUTO')
+    p.add_argument('--pcm-gfsk2m-ac1',action='store_true',help='paired GFSK2M only, cold AC1 responder, verify negotiated AC1/HA1 on both WS63 peers')
     p.add_argument('--pcm-psk4m',action='store_true',help='isolated320B/10ms encrypted frame2/4MHz/MCS10/pilot16 candidate; not validated capability or AUTO')
     p.add_argument('--pcm-1440-pool',action='store_true',help='explicit1440B fixed storage with existing320B PSK4M session; no expanded capability')
     p.add_argument('--pcm-1440-session',action='store_true',help='isolated48k24 mono10ms/1440B encrypted PSK4M single-SDU candidate; not stereo5ms or AUTO')
@@ -1533,10 +1545,12 @@ def main():
     p.add_argument('--pcm-rx-last-good',action='store_true',help='default-OFF strict RX: preserve an already-valid same-reference sample after SPAN alone; bounded continuity and all original age/owner checks')
     p.add_argument('--pcm-rx-clock-budget',action='store_true',help='explicit RX-only same pending request continuation within existing1000us sample bracket,4096 status polls plus final read; no TX/source/guard extension or SDU retry')
     a=p.parse_args()
+    if a.pcm_gfsk2m_ac1 and not a.pcm_gfsk2m:
+        p.error('--pcm-gfsk2m-ac1 requires --pcm-gfsk2m')
     if a.pcm_gfsk2m:
         # Keep every other experiment opt-out, including future CLI additions.
         expected=vars(p.parse_args([a.name]))
-        expected.update(pcm_gfsk2m=True,service_db=True,service_properties=True,service_config=True,
+        expected.update(pcm_gfsk2m=True,pcm_gfsk2m_ac1=a.pcm_gfsk2m_ac1,service_db=True,service_properties=True,service_config=True,
             service_channel=True,pcm_session=True,pcm_secure=True,parent_fresh_pair=True,
             pcm_layout_capture=True,pcm_tx_envelope=True,pcm_rx_envelope=True,pcm_duration_ms=1000,
             iob_open_lead_events=20,parent_timeout_ms=5000,startup_policy='ready-gate')
@@ -2136,7 +2150,7 @@ def main():
                     parent_crypto=parent_auth,rx_event_observation=a.pcm_1440_session,cancel_source=a.native_cancel_source,tx_mcs=a.pcm_tx_mcs,period_cost=a.native_period_cost,acb_timeout=a.native_acb_timeout,
                     vendor_b0_tx_length=a.vendor_b0_tx_length,query_media=a.query_media)
     host_overlay=prepare_host(out/'host-overlay') if not a.repair_probe else None
-    if a.vendor_ac1:
+    if a.vendor_ac1 or a.pcm_gfsk2m_ac1:
         # prepare_host pins the source archive. Verify the five particular
         # unchanged objects too (archive headers include timestamps).
         from prepare_overlay import HOST_LIB
@@ -2164,6 +2178,7 @@ def main():
     env['WS63_AUDIO_PARENT_FRESH_PAIR']=str(int(a.parent_fresh_pair))
     env['WS63_AUDIO_PCM_SECURE']=str(int(a.pcm_secure))
     env['WS63_AUDIO_PCM_GFSK2M_DIAG']=str(int(a.pcm_gfsk2m))
+    env['WS63_AUDIO_PCM_GFSK2M_AC1']=str(int(a.pcm_gfsk2m_ac1))
     env['WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE']=str(int(a.pcm_crypto_identity_cache))
     env['WS63_AUDIO_PCM_PSK4M']=str(int(a.pcm_psk4m))
     env['WS63_AUDIO_PCM_1440_POOL']=str(int(a.pcm_1440_pool))
@@ -2708,6 +2723,9 @@ def main():
     for marker in (b'[AUDIOCTRL] QUERY_SUITE_READY version=1 ', b'[AUDIOCTRL] QUERY_SUITE_SELECTED version=1 '):
         if (marker in raw.read_bytes())!=a.vendor_ac1:
             raise RuntimeError('Protected AC1 diagnostic marker mismatch')
+    from gfsk2m_profile import suite_markers
+    if not suite_markers(raw.read_bytes(),a.control_node,a.pcm_gfsk2m_ac1):
+        raise RuntimeError('Paired AC1 diagnostic image/role mismatch')
     if (b'[AUDIOCTRL] PARENT_IV_RETIRED version=1 ' in raw.read_bytes())!=a.vendor_parent_iv:
         raise RuntimeError('FangGe diagnostic vector source marker mismatch')
     if (b'[AUDIOCTRL] CCM_SELECTOR_RETIRED version=1 ' in raw.read_bytes())!=a.vendor_ccm_selector:
@@ -2792,6 +2810,11 @@ def main():
             if len(lines)!=1 or ' T ' not in lines[0] or int(lines[0].split()[1],16)<=12:
                 raise RuntimeError('new implementation not linked: '+name)
     disassembly=subprocess.check_output([TOOL/'riscv32-linux-musl-objdump','-d',out/(prefix+'.elf')],text=True)
+    if a.pcm_gfsk2m_ac1:
+        checks=(ac1_responder_link(disassembly) if a.control_node==2 else {
+            'initiator_no_cold_policy':not re.search(r'\b(?:ws63_native_hci_(?:select_ac1|ac1_current)|observe_suite_query)\b',nm)})
+        if not all(checks.values()):raise RuntimeError('GFSK2M AC1 owner link mismatch: '+str(checks))
+        (out/'gfsk2m-ac1-link-audit.json').write_text(json.dumps(checks,indent=2)+'\n')
     if a.pcm_system_nmi:
         from system_nmi_evidence import linked as linked_system_nmi
         (out/'system-nmi-link-audit.json').write_text(json.dumps(linked_system_nmi(disassembly,nm),indent=2)+'\n')
@@ -3087,14 +3110,7 @@ def main():
                         checks['edge_after_close']=cold_control_call_witness(
                             disassembly,'tx_ledger_report','rx_event_report')
                 if a.vendor_ac1:
-                    for caller, callee in (
-                            ('gle_hci_command_remove','observe_suite_query'),
-                            ('ws63_audio_control_poll','ws63_native_hci_select_ac1'),
-                            ('ws63_native_hci_select_ac1','uapi_gle_set_secu_params'),
-                            ('uapi_gle_set_secu_params','sapi_gle_set_security_params'),
-                            ('sapi_gle_set_security_params','gle_sm_set_security_params'),
-                            ('ws63_parent_auth_poll','ws63_native_hci_ac1_current')):
-                        checks['protected_suite_'+callee]=cold_control_call_witness(disassembly,caller,callee)
+                    checks.update(ac1_responder_link(disassembly))
                 if a.query_peer_control:
                     checks.update(query_peer_control_link(disassembly, nm, media=a.query_media))
                     if a.query_media:
@@ -3383,6 +3399,7 @@ def main():
         'radio_review_catalog_version':2 if a.query_vendor_context or a.pcm_gfsk2m else 1,
         'radio_native_review_version':(2 if a.pcm_body_periodic else 1) if a.service_channel else 0,
         **({'pcm_gfsk2m_version':1} if a.pcm_gfsk2m else {}),
+        **({'pcm_gfsk2m_ac1_version':1} if a.pcm_gfsk2m_ac1 else {}),
         'radio_buffer_contract_version':int(a.service_channel),
         'radio_frame_contract_version':int(a.service_channel),
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,

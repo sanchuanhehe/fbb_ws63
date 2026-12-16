@@ -553,12 +553,14 @@ def capture_pair_resources(requests,output,*,body_restart=True,fault_public=Fals
     if gfsk2m:
         from gfsk2m_profile import installed_profile
         nodes=set()
+        suites=set()
         for q in normalized:
             root=Path(q['build'])
             manifest=json.loads((root/'manifest.json').read_bytes())
             installed_profile(manifest,(root/'ws63-audio-sign.bin').read_bytes())
             nodes.add(manifest['control_node'])
-        if nodes!={1,2}:raise ValueError('two distinct GFSK2M nodes required')
+            suites.add(manifest.get('pcm_gfsk2m_ac1_version'))
+        if nodes!={1,2} or len(suites)!=1:raise ValueError('two distinct GFSK2M nodes of one suite required')
     output.mkdir(exist_ok=False);shutil.copy2(__file__,output/'driver.py')
     report=dict(version=1,requests=normalized,boards={},completed=False,resources_quiet=False,
         CPU_resumed=False,scope=capture_pair_resources.__doc__,full_acceptance=False)

@@ -26,10 +26,12 @@ def profile(e, node_field='node'):
     if not isinstance(e,dict):return False
     node = e.get(node_field)
     return (type(node) is int and node in (1, 2) and _matches(e, REQUIRED)
+            and ('pcm_gfsk2m_ac1_version' not in e or _matches(e, {'pcm_gfsk2m_ac1_version':1}))
             and _matches(e.get('pcm_format') or {}, FORMAT)
             and all(type(e.get(k, 0)) is int and e.get(k, 0) == 0 for k in
                     ('pcm_body_periodic_version', 'vendor_install_version', 'vendor_child_map_version',
-                     'vendor_b2_map_version', 'pcm_cold_control_version', 'iob_diagnostic_phase_version'))
+                     'vendor_b2_map_version', 'pcm_cold_control_version', 'iob_diagnostic_phase_version',
+                     'vendor_ac1_version','vendor_parent_iv_version','vendor_ccm_selector_version'))
             and not any(e.get(k) for k in ('pcm_recovery_experiment', 'pcm_reconfigure_experiment',
                                           'pcm_period_switch_experiment', 'pcm_tx_unaligned_probe')))
 
@@ -39,14 +41,26 @@ def pair_profile(expected, *, peer_reset=False, periodic_body=False):
         return False
     if (periodic_body or peer_reset or len(expected)!=2 or
             not all(profile(x) for x in expected.values()) or
+            len({x.get('pcm_gfsk2m_ac1_version') for x in expected.values()})!=1 or
             {x['node'] for x in expected.values()}!={1,2}):
         raise ValueError('two matching secure WS63 GFSK2M control builds required')
+    return True
+
+
+def suite_markers(image, node, ac1):
+    # The initiator must never link the private responder-only policy.
+    for name in (b'SUITE',b'SELECTORS',b'POLICY'):
+        tag=b'[AUDIOCTRL] PCM_GFSK2M_'+name+b' '
+        required=int(ac1 and (name!=b'POLICY' or node==2))
+        if image.count(tag)!=required or image.count(tag+b'version=1 ')!=required:
+            return False
     return True
 
 
 def installed_profile(manifest, image):
     # A stripped version in a copied manifest must not downgrade admission.
     if (not profile(manifest, 'control_node') or
+            not suite_markers(image,manifest.get('control_node'),'pcm_gfsk2m_ac1_version' in manifest) or
             any(image.count(marker)!=1 for marker in
                 (PROFILE.encode(), b'[AUDIOCTRL] PCM_GFSK2M_MAP version=1 ',
                  b'[AUDIOPCM] PCM_GFSK2M_CRC version=1 '))):

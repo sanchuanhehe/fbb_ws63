@@ -100,9 +100,15 @@ static void secure(void)
         construct(id,role);reg(1)[32]=1; /* never reset a counter to force acceptance */
         assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_E_SECURITY && hw_writes==0);
         reg(1)[32]=0;
+#ifdef WS63_AUDIO_PCM_GFSK2M_AC1
+        /* Model only SED control reads. The fake native writers never encrypt. */
+        reg(3)[7]=0x9400;reg(1)[7]=0x1401;
+#endif
         assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_OK && hw_writes==3);
         ws63_parent_crypto_observation observed;
-#ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
+#ifdef WS63_AUDIO_PCM_GFSK2M_AC1
+        assert(sizeof(observed)<=96);
+#elif defined(WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE)
         assert(sizeof(observed)<=104); /* v1 fixed failure record:24/28B, cold static report */
 #else
         assert(sizeof(observed)<=80); /* one bounded first-failure record, no queue */
@@ -125,6 +131,15 @@ static void secure(void)
         for(unsigned i=0;i<8;i++)assert(hw_iv[i]==(uint8_t)(p.iv_basis[i]^(i<4?(words[0]>>(8u*i))&255u:0u)));
         irq=1;assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK);irq=0;
         assert(ws63_parent_crypto_observe(&p,&observed)==AUDIO_OK && observed.isr_checks==1 && observed.task_checks==0 && !observed.live_failures);
+#ifdef WS63_AUDIO_PCM_GFSK2M_AC1
+        assert(observed.parent_selector==0x1400 && observed.child_selector==0x1400);
+        assert(observed.selector_checks==1 && observed.selector_diffs==0);
+        assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK);
+        reg(role?1:3)[7]^=0x0400;
+        assert(ws63_parent_crypto_iob_live(3,9,1,id,1)==AUDIO_OK);
+        assert(ws63_parent_crypto_observe(&p,&observed)==AUDIO_OK);
+        assert(observed.selector_checks==3 && observed.selector_diffs==1 && observed.task_checks==2);
+#endif
         assert(ws63_parent_crypto_install_iob(3,9,1,id,1,role)==AUDIO_E_BUSY && hw_writes==3);
         assert(ws63_parent_crypto_retire(&p)==AUDIO_E_BUSY);
         assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_E_BUSY);

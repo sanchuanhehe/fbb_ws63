@@ -253,13 +253,22 @@ audio_result ws63_parent_auth_poll(ws63_parent_auth *a,uint64_t now)
             if(a->state==WS63_AUTH_CONFIRMED)r=fail(a,AUDIO_E_SECURITY);
             else r=AUDIO_E_BUSY;
         }
-#ifdef WS63_AUDIO_VENDOR_AC1
+#if defined(WS63_AUDIO_VENDOR_AC1) || defined(WS63_AUDIO_PCM_GFSK2M_AC1)
         /* A support bitmap or a cached bond cannot establish that this
          * connection actually negotiated the protected diagnostic suite. */
         if(r==AUDIO_OK && !a->auth_seen)r=AUDIO_E_BUSY;
-        if(r==AUDIO_OK && (!ws63_native_hci_ac1_current(a->generation) || a->integr_chk_ind ||
+        if(r==AUDIO_OK && (a->integr_chk_ind ||
            a->crypto_algo!=SLE_CRYTO_ALGO_AC1 || a->key_deriv_algo!=SLE_KEY_DERIV_ALGO_HA1 ||
            (a->protection&0x0f00u)!=0x0f00u))r=AUDIO_E_SECURITY;
+#ifdef WS63_AUDIO_COLD_AC1_RESPONDER
+        if(r==AUDIO_OK && !ws63_native_hci_ac1_current(a->generation))r=AUDIO_E_SECURITY;
+#endif
+#ifdef WS63_AUDIO_PCM_GFSK2M_AC1
+        /* The G negotiates normally. Both peers must agree with the actual
+         * native SM4 setter selection before any media can be configured. */
+        if(r==AUDIO_OK && (a->initiator!=(WS63_AUDIO_PCM_GFSK2M_AC1==1) ||
+           (a->material.key_seen && a->material.algorithm!=0)))r=AUDIO_E_SECURITY;
+#endif
 #endif
         if(r==AUDIO_OK){r=ws63_parent_crypto_seal(&a->material);AUTH_STAMP(5);}
         if(r==AUDIO_OK) {

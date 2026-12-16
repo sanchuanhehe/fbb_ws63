@@ -19,7 +19,8 @@ void ws63_native_hci_owner_get_stats(ws63_native_hci_owner_stats *out);
  * During clear this identifies which nodes were actually visited, excluding
  * commands still waiting in the internal FSM queue. */
 void ws63_native_hci_owner_completion(void *node);
-#ifdef WS63_AUDIO_VENDOR_AC1
+#if defined(WS63_AUDIO_VENDOR_AC1) || (defined(WS63_AUDIO_PCM_GFSK2M_AC1) && WS63_AUDIO_PCM_GFSK2M_AC1 == 2)
+#define WS63_AUDIO_COLD_AC1_RESPONDER 1
 /* Single cold, pre-discovery diagnostic. No live link reconfiguration. */
 audio_result ws63_native_hci_select_ac1(uint32_t generation);
 int ws63_native_hci_ac1_current(uint32_t generation);

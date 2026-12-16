@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Offline-only, fail-closed paired WS63 2 MHz secure opaque diagnostic.
 
-No matching board run was available when this observer was written. This
-checks recorded observations only. It never changes an original control
+Checks recorded observations only. It never changes an original control
 verdict, verifies RF, assigns ACK/MIC semantics, or grants M0-M5 acceptance.
 """
 import argparse
@@ -24,9 +23,9 @@ from gfsk2m_profile import PROFILE, FORMAT, REQUIRED, _matches, profile, install
 INVALID = (ValueError, TypeError, AttributeError, KeyError, IndexError, ArithmeticError, OSError)
 
 
-def _numbers(data, tag, keys, hex_fields=()):
+def _numbers(data, tag, keys, hex_fields=(), *, subsystem='PCM'):
     """One complete row. The diagnostic prints CRC in hex even if all digits."""
-    marker = b'[AUDIOPCM] ' + tag.encode() + b' '
+    marker = b'[AUDIO' + subsystem.encode() + b'] ' + tag.encode() + b' '
     names = keys.split()
     pattern = b' '.join(k.encode() + (rb'=([0-9a-f]{6})' if k in hex_fields else rb'=(-?\d+)')
                         for k in names)
@@ -39,6 +38,51 @@ def _numbers(data, tag, keys, hex_fields=()):
 def _ordered(data, *markers):
     positions = [data.find(x) for x in markers]
     return all(data.count(x) == 1 for x in markers) and positions == sorted(set(positions))
+
+
+def suite_selection(data,node,child):
+    """CM selection, native setter and SED observations have distinct encodings."""
+    c, a, m = (child['records'].get(k) or {} for k in ('child','auth','material'))
+    policy = b'[AUDIOCTRL] PCM_GFSK2M_POLICY '
+    suite = b'[AUDIOCTRL] PCM_GFSK2M_SUITE '
+    readback = b'[AUDIOCTRL] PCM_GFSK2M_SELECTORS '
+    selected = _numbers(data,'PCM_GFSK2M_SUITE',
+        'version generation node conn acb cipher kdf integrity protection irq',subsystem='CTRL')
+    observed = _numbers(data,'PCM_GFSK2M_SELECTORS',
+        'version generation epoch acb iob role parent child checks diffs irq',subsystem='CTRL')
+    ordered = [b'[AUDIOCTRL] PAIR_REMOVE_CONFIRMED ']
+    if node==2:ordered.append(policy)
+    ordered.extend([b'[AUDIOCTRL] READY ',b'[AUDIOCTRL] PARENT_AUTH_REQUEST ',suite,
+                    b'[AUDIOCTRL] PARENT_MATERIAL_READY ',b'[AUDIOCTRL] PARENT_AUTH_CONFIRMED '])
+    policy_ok = (policy not in data if node==1 else
+        re.search(rb'^\[AUDIOCTRL\] PCM_GFSK2M_POLICY version=1 generation=1 query=1c07 '
+                  rb'status=0 masks=01010302 readback=1 irq=0\r?$',data,re.M) is not None)
+    request = _row(data,'PARENT_AUTH_REQUEST','generation conn acb initiator accepted irq','CTRL') or {}
+    checks = dict(
+        cold_policy=policy_ok and _ordered(data,*ordered),
+        negotiated=bool(selected and _matches(selected,dict(version=1,generation=1,node=node,
+            cipher=1,kdf=1,integrity=0,protection=0xf00,irq=0)) and
+            0<=selected['conn']<65535 and 0<=selected['acb']<65535 and
+            _matches(request,dict(generation=1,conn=selected['conn'],acb=selected['acb'],
+                    initiator=int(node==1),accepted=1,irq=0)) and
+            _matches(a,dict(generation=1,conn=selected['conn'],acb=selected['acb'],auth=1,encrypted=1,
+                protection=0xf00,auth_seen=1,pair_seen=1,api=0,auth_status=0,pair_status=0,irq=0))),
+        native=bool(selected and _matches(m,dict(generation=1,acb=selected['acb'],algorithm=0,
+                                               key_seen=1,iv_seen=1,sealed=1,irq=0))),
+        selectors=bool(observed and selected and _ordered(data,readback,b'[AUDIOCTRL] CHILD_CRYPTO_RETIRED ') and
+            child['observation_pass'] and _matches(observed,dict(version=1,generation=1,epoch=c['epoch'],
+                acb=selected['acb'],iob=c['iob'],role=node-1,parent=0x1400,child=0x1400,diffs=0,irq=0)) and
+            c['acb']==selected['acb'] and 1<observed['checks']==c['task_checks']+1<2**32-1))
+    return dict(checks=checks,selected=selected,readback=observed,observation_pass=all(checks.values()))
+
+
+def packet_selection(report,kind):
+    """Only parse an existing validated, redacted first packet envelope."""
+    if not report.get('observation_pass'):return None
+    sed=bytes.fromhex(report['captures'][kind])
+    if len(sed)!=196:return None
+    return {'protection':int.from_bytes(sed[4:6],'little')&0xf00,
+            'selector':int.from_bytes(sed[14:16],'little')&0x3c00}
 
 
 def physical(data, mapped):
@@ -128,12 +172,14 @@ def _sed_match(sed_hex, event, mapped, wire):
             field(98) == 0x1101 and field(100) == 26 and field(156) & 511 == 13)
 
 
-def envelopes(data, node, mapped, session):
+def envelopes(data, node, mapped, session, *, ac1=False):
     """A bounded, first native TX and RX. Expose neither EM nor PCM dumps."""
     h = mapped['header']
     tx = pcm.native_tx_envelope_observation(data, node, 1)
     rx = pcm.native_rx_envelope_observation(data, node, 1)
     result = dict(tx_observed=tx['observation_pass'], rx_observed=rx['observation_pass'])
+    if ac1:
+        result['first_selection'] = dict(tx=packet_selection(tx,'7'),rx=packet_selection(rx,'1'))
     for name, report in (('tx', tx), ('rx', rx)):
         owner = report.get('owner') or {}
         result[name] = {k: owner[k] for k in ('generation','epoch','source_generation','handle','role',
@@ -262,6 +308,11 @@ def board(data, expected):
         checks['physical'] = phy.get('observation_pass') is True
         child = child_install_observation(data, role)
         result['child_checks'] = child['checks']
+        ac1 = expected.get('pcm_gfsk2m_ac1_version')==1
+        if ac1:
+            checks['suite'] = observe('suite',lambda:suite_selection(data,node,child)).get('observation_pass') is True
+        elif any(b'PCM_GFSK2M_'+k in data for k in (b'SUITE',b'POLICY',b'SELECTORS')):
+            checks['suite']=False
         h, lease = mapped.get('header'), mapped.get('binding')
         c = child['records']['child']
         checks['child'] = bool(child['observation_pass'] and h and lease and phy and
@@ -289,7 +340,11 @@ def board(data, expected):
         result['endpoint_counts'] = session.get('counts')
         retired = observe('retired', lambda: _retired(data,mapped,node,session,expected,result['rx_status']))
         checks['retired'] = retired.get('observation_pass') is True
-        evidence = observe('envelopes', lambda: envelopes(data,node,mapped,session))
+        evidence = observe('envelopes', lambda: envelopes(data,node,mapped,session,ac1=ac1))
+        if ac1:
+            for direction in ('tx','rx'):
+                checks['first_'+direction+'_selector'] = _matches(evidence.get('first_selection',{}).get(direction),
+                                                                dict(protection=0xf00,selector=0x1400))
         checks['first_envelopes'] = evidence.get('observation_pass') is True
         result['observation_pass'] = not missing and all(checks.values())
     except INVALID as error:
@@ -305,6 +360,8 @@ def pair(a,b):
     try:
         g,t = sorted((a,b), key=lambda item:item['node'])
         checks['both_boards'] = g['node'] == 1 and t['node'] == 2 and g['observation_pass'] and t['observation_pass']
+        if 'suite' in g or 'suite' in t:
+            checks['same_suite']=all(x.get('suite',{}).get('observation_pass') is True for x in (g,t))
         comparison = result['map_pair'] = maps.pair(g['mapped'],t['mapped'])
         checks['maps'] = comparison['observation_pass'] and comparison['initial_plan_map_match']
         peers = ((g,t),(t,g))
@@ -365,6 +422,7 @@ def campaign(path):
             provenance['build_manifest_sha256'] = _sha(manifest)
             provenance['image_sha256'] = image_hash
             provenance['matched'] = (profile(actual,'control_node') and actual['control_node'] == e['node'] and
+                actual.get('pcm_gfsk2m_ac1_version')==e.get('pcm_gfsk2m_ac1_version') and
                 image_hash == e['image_sha256'] == actual['files']['ws63-audio-sign.bin']['sha256'] and
                 e.get('build_manifest_sha256') == _sha(manifest) and
                 campaign_hash == provenance['campaign_sha256'] and not provenance['has_failure_or_exception'])

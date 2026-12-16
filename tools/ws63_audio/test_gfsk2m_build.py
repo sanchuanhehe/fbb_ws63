@@ -57,6 +57,17 @@ class SecureGfsk2mBuild(unittest.TestCase):
         for node in ('1', '2'):
             with self.subTest(node=node):
                 self.assertIn('new directory name required', self.parse(node))
+                self.assertIn('new directory name required',self.parse(node,extra=['--pcm-gfsk2m-ac1']))
+
+    def test_paired_ac1_excludes_other_security_paths(self):
+        for arg in ('--vendor-ac1','--vendor-parent-iv','--vendor-ccm-selector',
+                    '--query-native-auth','--pcm-restart','--pcm-psk4m'):
+            with self.subTest(arg=arg):
+                self.assertIn('--pcm-gfsk2m requires',self.parse('2',extra=['--pcm-gfsk2m-ac1',arg]))
+        result=subprocess.run([sys.executable,'-B',str(Path(__file__).with_name('build_audio.py')),
+                               '.','--pcm-gfsk2m-ac1'],text=True,capture_output=True)
+        self.assertEqual(result.returncode,2)
+        self.assertIn('--pcm-gfsk2m-ac1 requires --pcm-gfsk2m',result.stderr.splitlines()[-1])
 
     def test_reject_missing_observations_or_security(self):
         for arg in ('--pcm-secure', '--parent-fresh-pair', '--pcm-session', '--pcm-layout-capture',

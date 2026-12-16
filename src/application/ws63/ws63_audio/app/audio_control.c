@@ -1231,6 +1231,12 @@ static __attribute__((noinline)) void child_crypto_report(void)
 {
     static ws63_parent_crypto_observation co;
     audio_result cr=ws63_parent_crypto_observe(&parent_auth.material,&co);
+#ifdef WS63_AUDIO_PCM_GFSK2M_AC1
+    if(cr==AUDIO_OK)
+        osal_printk("[AUDIOCTRL] PCM_GFSK2M_SELECTORS version=1 generation=%u epoch=%u acb=%u iob=%u role=%u parent=%u child=%u checks=%u diffs=%u irq=0\r\n",
+            co.generation,co.epoch,co.acb,co.iob,co.role,co.parent_selector,co.child_selector,
+            co.selector_checks,co.selector_diffs);
+#endif
     osal_printk("[AUDIOCTRL] CHILD_CRYPTO_RETIRED result=%d generation=%u epoch=%u id=%u acb=%u iob=%u role=%u attempted=%u installed=%u retired=%u parent_protection=%u child_protection=%u counters_zero=%u install_result=%d task_checks=%u isr_checks=%u live_failures=%u first_live_failure=%d saturated=%u scope=installation-and-live-checks-not-air-proof irq=0\r\n",
         cr,co.generation,co.epoch,co.id,co.acb,co.iob,co.role,co.attempted,co.installed,co.retired,
         co.parent_protection,co.child_protection,co.counters_zero,co.install_result,co.task_checks,co.isr_checks,
@@ -2774,7 +2780,7 @@ void ws63_audio_control_poll(void *unused)
                 parent_unpair.api_status,parent_unpair.callback_status,parent_unpair.seen,parent_unpair.foreign);
         }
 #endif
-#ifdef WS63_AUDIO_VENDOR_AC1
+#ifdef WS63_AUDIO_COLD_AC1_RESPONDER
         /* One cold responder before publication. There is no policy switch
          * on a live connection, and a failed setter is never retried. */
         if(connected || down || parent_auth.state!=WS63_AUTH_IDLE) {
@@ -2786,7 +2792,11 @@ void ws63_audio_control_poll(void *unused)
         if(suite==AUDIO_OK)suite=ws63_native_hci_select_ac1(generation);
         if(suite==AUDIO_E_BUSY)return;
         if(suite!=AUDIO_OK) { fail("suite_policy",(unsigned)suite);return; }
+#ifdef WS63_AUDIO_PCM_GFSK2M_AC1
+        osal_printk("[AUDIOCTRL] PCM_GFSK2M_POLICY version=1 generation=%u query=1c07 status=0 masks=01010302 readback=1 irq=0\r\n",generation);
+#else
         osal_printk("[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=%u query=1c07 status=0 masks=01010302 readback=1 irq=0\r\n",generation);
+#endif
 #endif
         CONTROL_TIME(READY);
         osal_printk("[AUDIOCTRL] READY node=%u client=%u server=%u host_tid=%ld\r\n",WS63_AUDIO_CONTROL_NODE,client_id,server_id,osal_get_current_tid());
@@ -3232,6 +3242,11 @@ void ws63_audio_control_poll(void *unused)
 #endif
         if(auth==AUDIO_E_BUSY)return;
         if(auth!=AUDIO_OK) { fail("parent_auth_complete",(unsigned)auth);return; }
+#ifdef WS63_AUDIO_PCM_GFSK2M_AC1
+        osal_printk("[AUDIOCTRL] PCM_GFSK2M_SUITE version=1 generation=%u node=%u conn=%u acb=%u cipher=%u kdf=%u integrity=%u protection=%u irq=0\r\n",
+            generation,WS63_AUDIO_CONTROL_NODE,conn,native_acb,parent_auth.crypto_algo,
+            parent_auth.key_deriv_algo,parent_auth.integr_chk_ind,parent_auth.protection);
+#endif
         osal_printk("[AUDIOCTRL] PARENT_MATERIAL_READY generation=%u acb=%u algorithm=%u key_seen=%u iv_seen=%u sealed=%u scope=native-input-not-ISO irq=0\r\n",
             generation,native_acb,parent_auth.material.algorithm,parent_auth.material.key_seen,
             parent_auth.material.iv_seen,parent_auth.material.sealed);

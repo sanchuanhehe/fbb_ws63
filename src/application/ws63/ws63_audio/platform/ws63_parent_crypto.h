@@ -27,6 +27,10 @@ typedef struct {
     uint64_t first_live_us;
     uint32_t first_live_reason,first_live_origin,first_invalidation_reason;
     uint8_t first_live_irq;
+#ifdef WS63_AUDIO_PCM_GFSK2M_AC1
+    uint16_t parent_selector,child_selector;
+    uint32_t selector_checks,selector_diffs;
+#endif
 #ifdef WS63_AUDIO_VENDOR_INSTALL_CHECK
     /* Owner-only equality checks. An absent sample has no pass semantics. */
     uint32_t setup_checked,setup_matched,task_sampled,task_mismatch;
