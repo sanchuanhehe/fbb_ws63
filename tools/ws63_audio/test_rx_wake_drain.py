@@ -27,6 +27,23 @@ def build(node=1):
 
 
 class AuthClaim(unittest.TestCase):
+    def test_streaming_auth_call_by_local_control_flow(self):
+        from rx_wake_drain_evidence import _stream_auth_call
+        # One cold branch into auth, and two other callers after CHANNEL.
+        code=[(0,'jal','ra,44 <prev>'),(2,'bnez','a0,10 <poll+0x10>'),
+              (4,'jal','ra,46 <gate>'),(6,'jal','ra,48 <channel>'),
+              (8,'jal','ra,50 <auth>'),(10,'jal','ra,50 <auth>'),(12,'ret',''),
+              (16,'jal','ra,50 <auth>'),(18,'j','4 <poll+0x4>')]
+        def pick(seq,sites=(8,10,16)):return _stream_auth_call(seq,sites,0,4,6)
+        self.assertEqual(pick(code),16)
+        for wrong in ((8,10),(8,10,10),(8,10,16,24)):
+            with self.assertRaises(ValueError):pick(code,wrong)
+        # Bypass or enter a second auth caller before the claim.
+        for target in ('6','8'):
+            with self.assertRaises(ValueError):pick(code[:-1]+[(18,'j',target+' <poll>')])
+        ambiguous=code[:1]+[(1,'beqz','a0,8 <poll>')]+code[1:5]+[(9,'j','4 <poll>')]+code[5:]
+        with self.assertRaises(ValueError):pick(ambiguous)
+
     counts=(b'[AUDIOPCM] CYCLE_AUTH_CLAIM version=1 index=0 parent=9 generation=7 result=0 checks=12 '
             b'blocked=4 empty=5 ready=3 deferred=1 taken=2 calls=2 accepted=1 flushed=2 '
             b'errors=0 saturated=0 samples=2 irq=0\r\n')

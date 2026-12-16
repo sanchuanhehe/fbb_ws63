@@ -342,6 +342,20 @@ def linked_channel_tail_rx(assembly,build):
     return dict(checks=checks,elf_sha256=layout['elf_sha256'],scope='selected actual call edges',full_acceptance=False)
 
 
+def _stream_auth_call(poll,auth,previous,gate,channel):
+    """This secure profile also polls at stage 11 and at stages 12/13."""
+    from wake_budget_evidence import _reachable
+    checks=set(auth)
+    if len(auth)!=len(checks) or len(checks)!=3:
+        raise ValueError('expected streaming, confirmation and recheck auth calls '+repr(auth))
+    candidates=[site for site in auth
+                if _reachable(poll,previous,site,(checks-{site})|{gate,channel}) and
+                _reachable(poll,site,gate,(checks-{site})|{previous,channel})]
+    if len(candidates)!=1 or not _reachable(poll,gate,channel,checks|{previous}):
+        raise ValueError('expected one auth checkpoint on the pre-CHANNEL path '+repr(candidates))
+    return candidates[0]
+
+
 def linked_after_auth(assembly,build):
     from kernel_context_evidence import image_layout,selected_functions
     from wake_budget_evidence import _sites,logical_tail_sites
@@ -353,17 +367,19 @@ def linked_after_auth(assembly,build):
     poll=selected[control]['instructions']
     sites={name:_sites(poll,name) for name in ('pcm_source_after_llcp',gate,
         'audio_service_session_channel_poll')}
-    sites['ws63_parent_auth_poll'],wrappers=logical_tail_sites(poll,'ws63_parent_auth_poll')
+    auth,wrappers=logical_tail_sites(poll,'ws63_parent_auth_poll')
     for name in (endpoint,'pcm_priority_pass'):
         sites[name]=_sites(selected[gate]['instructions'],name)
     sites['ws63_native_work_auth_note']=_sites(selected[endpoint]['instructions'],'ws63_native_work_auth_note')
     if not all(len(v)==1 for v in sites.values()):
         raise ValueError('unresolved or duplicate post-auth call sites '+repr(sites))
     at={k:v[0] for k,v in sites.items()}
-    if not (at['pcm_source_after_llcp']<at['ws63_parent_auth_poll']<at[gate]<
-            at['audio_service_session_channel_poll'] and at[endpoint]<at['pcm_priority_pass']):
+    at['ws63_parent_auth_poll']=_stream_auth_call(poll,auth,at['pcm_source_after_llcp'],
+        at[gate],at['audio_service_session_channel_poll'])
+    if not at[endpoint]<at['pcm_priority_pass']:
         raise ValueError('post-auth compiled call order '+repr(at))
-    return dict(elf_sha256=layout['elf_sha256'],sites=at,auth_wrappers=wrappers,scope='selected ELF call sites only',
+    return dict(elf_sha256=layout['elf_sha256'],sites=at,auth_calls=auth,auth_wrappers=wrappers,
+                scope='selected ELF call sites and local reachability only',
                 full_acceptance=False)
 
 

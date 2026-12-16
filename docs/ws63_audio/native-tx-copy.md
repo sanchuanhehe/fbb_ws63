@@ -2138,3 +2138,23 @@ python3 -B "$r/precheck-driver.py"
 bash "$r/tools.sh"
 python3 -B "$r/replay.py"
 ```
+
+**保留首次链接审计失败。** `af476374d` 节点 1 生成 ELF 后在
+`linked_after_auth` 退出，节点 2 未启动。前一版错误地假设整段
+ws63_audio_control_poll 仅调用一次父链鉴权查询。实际有三个调用点，
+共用 `0x256e78` 跳转。活动流检查在 `0x255fa2`，初次确认在
+`0x256db0`，阶段 12/13 的受保护属性复查在 `0x256e56`。对应源码
+audio_control.c 的 2598、3276、3304 行。该配置没有查询应答器。
+
+修正仅涉及离线链接分析。保留三个逻辑调用，要求从 LLCP 后检查到新检查
+再到 CHANNEL 的局部指令路径中只对应一个鉴权调用，隔离其他两个调用。
+这是调用和局部可达性证据，运行时是否确认仍由父链状态、身份和实际样本判定。
+原 ELF 摘要 `5afba3f0038741d3cb569fec8929c97e915ead027869d4119602bdc26436fd0e`。
+该文件和 359 项工具回归通过复核，不把初次不完整构建用作实装候选。
+记录清单 10 项，摘要 `52c03390e141d4d13cc298a7517d45468e3d2a6d057793825ff8d098c835976e`。
+
+```bash
+r=artifacts/ws63-audio/relay-claim-sdk-20261217
+sha256sum --quiet -c "$r/failed-elf.sha256"
+PYTHONPATH=tools/ws63_audio python3 -B "$r/review.py" | cmp - "$r/first-review.json"
+```
