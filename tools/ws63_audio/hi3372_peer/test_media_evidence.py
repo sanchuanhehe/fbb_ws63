@@ -1074,6 +1074,91 @@ class NativeMedia(unittest.TestCase):
         for change in ({'generation':8},{'prefix':'a100'},{'bytes':1}):
             self.assertFalse(m.icb_accounting(trace,fg,dict(first,**change))['consistent'])
 
+    def first_icb_fixture(self, counts, *, size=328, flags=0, dli=324, sdu=320, n=1):
+        raw,ap=self.exit_fixture()
+        fg=dict(ap,bound=1,before_start=0,streaming=3,available={'icb':True},
+                icb=dict.fromkeys(m.ICB_FIELDS.split(),0))
+        fg['icb'].update(counts)
+        for i in (1,2,3):
+            struct.pack_into('<II',raw,32+128*i+52,9,162)
+        trace=m.boundary(raw,ap,fg)
+        for row in tuple(trace['samples'].values())[1:]:
+            row.update(entries=n,matched=n)
+            row['counts'].update(counts)
+        first=m.icb(struct.pack('<IIHHHH8x',9,size,162|flags,dli,65535,sdu))
+        return trace,fg,first
+
+    def test_v2_first_icb_must_fit_locked_decision_order(self):
+        delivered=dict(status0=1,delivered=1)
+        invalid=dict(invalid_length=1)
+        parsed_invalid=dict(status0=1,invalid_length=1)
+        for header,allowed,wrong in (
+                (dict(size=2),dict(short_header=1),delivered),
+                (dict(size=7,flags=0x7000),dict(short_header=1),dict(timestamped=1)),
+                (dict(flags=0x7000),dict(timestamped=1),dict(unsupported_fragment=1)),
+                (dict(flags=0x1000,dli=0),dict(unsupported_fragment=1),invalid),
+                (dict(dli=324|0x4000),invalid,parsed_invalid),
+                (dict(dli=323),invalid,delivered),
+                (dict(sdu=319),parsed_invalid,invalid),
+                (dict(size=327,dli=323),parsed_invalid,delivered),
+                (dict(sdu=1<<14),dict(status1=1),parsed_invalid),
+                (dict(sdu=2<<14),dict(status2=1),dict(status1=1)),
+                (dict(sdu=3<<14),dict(status3=1),delivered),
+                (dict(flags=0x8000),delivered,dict(status0=1,duplicate=1)),
+                ({},dict(status0=1,refused=1),dict(status0=1,stale=1)),
+                ({},delivered,dict(status0=1,busy=1))):
+            with self.subTest(header=header,wrong=wrong):
+                self.assertTrue(m.icb_accounting(*self.first_icb_fixture(allowed,**header))['consistent'])
+                verdict=m.icb_accounting(*self.first_icb_fixture(wrong,**header))
+                self.assertEqual(verdict,dict(consistent=False,issue='first_disposition',phase='duplex_exit'))
+
+    def test_v2_first_icb_scope_and_unresolved_offer(self):
+        trace,fg,first=self.first_icb_fixture(dict(status0=1,refused=1))
+        row=trace['samples']['duplex_exit']
+        row.update(in_flight=1)
+        row['counts']['refused']=0
+        self.assertTrue(m.icb_accounting(trace,fg,first)['consistent'])
+        self.assertEqual(m.icb_accounting(trace,fg,dict(first,prefix='a200')).get('issue'),'first_identity')
+        # The pending first offer cannot later settle as "busy".
+        fg['icb'].update(refused=0,busy=1)
+        for later in tuple(trace['samples'].values())[2:]:
+            later['counts'].update(refused=0,busy=1)
+        self.assertEqual(m.icb_accounting(trace,fg,first).get('phase'),'local_stop_exit')
+        fg['icb'].update(refused=1,busy=0)
+        short=m.icb(struct.pack('<IIH14x',9,2,162))
+        # A later rejection cannot explain a prefix already sampled during an offer.
+        for later in tuple(trace['samples'].values())[2:]:
+            later.update(entries=2,matched=2)
+            later['counts'].update(refused=1,busy=0,short_header=1)
+        fg['icb']['short_header']=1
+        self.assertEqual(m.icb_accounting(trace,fg,short).get('phase'),'duplex_exit')
+        # v1 has no START gate evidence.
+        del fg['before_start']
+        self.assertTrue(m.icb_accounting(trace,fg,short)['consistent'])
+
+    def test_v2_full_delivery_cannot_include_a_short_first_header(self):
+        trace,fg,first=self.first_icb_fixture(dict(status0=300,delivered=300),n=300)
+        self.assertTrue(m.icb_accounting(trace,fg,first)['consistent'])
+        short=m.icb(struct.pack('<IIH14x',9,2,162))
+        self.assertEqual(m.icb_accounting(trace,fg,short),
+                         dict(consistent=False,issue='first_disposition',phase='duplex_exit'))
+        partial=dict(first,prefix=first['prefix'][:4])
+        self.assertEqual(m.icb_accounting(trace,fg,partial)['issue'],'first_identity')
+
+    def test_v2_first_icb_late_and_unobserved_dispositions(self):
+        trace,fg,first=self.first_icb_fixture({},size=2,n=0)
+        fg['available']['icb']=False
+        self.assertTrue(m.icb_accounting(trace,fg,first)['consistent'])
+        fg['available']['icb']=True
+        fg['icb'].update(status0=1,delivered=1)
+        self.assertEqual(m.icb_accounting(trace,fg,first).get('phase'),'terminal')
+        fg['icb']['wrong_context']=1
+        self.assertTrue(m.icb_accounting(trace,fg,first)['consistent'])
+        fg['icb'].update(status0=0,delivered=0,wrong_context=0,stopping=1)
+        self.assertTrue(m.icb_accounting(trace,fg,first)['consistent'])
+        fg['icb'].update(status0=1,delivered=1)
+        self.assertEqual(m.icb_accounting(trace,fg,first).get('phase'),'terminal')
+
     def test_matching_icb_before_start_is_a_separate_disposition(self):
         raw,ap=self.exit_fixture()
         fg=dict(ap,bound=1,before_start=1,streaming=0,available={'icb':True},icb=dict.fromkeys(m.ICB_FIELDS.split(),0))

@@ -51,6 +51,12 @@ ICB_FIELDS = ('delivered refused short_header unsupported_fragment timestamped '
               'invalid_length status0 status1 status2 status3 duplicate stale stopping wrong_context busy')
 
 
+def _bad_sdu_length(counts, pending):
+    # Only post-status length rejects increment both status0 and invalid_length.
+    return counts['status0'] - pending - sum(
+        counts[k] for k in ('delivered','refused','duplicate','stale','busy'))
+
+
 def _start_counts(fg, counts, pending):
     """v2 wrapper decisions while holding the same dispatch lock as the sample."""
     if 'before_start' not in fg:
@@ -59,8 +65,7 @@ def _start_counts(fg, counts, pending):
         return not pending and not any(n for k,n in counts.items() if k not in ('stopping','wrong_context'))
     # Only one offer can be outstanding. fsm_free may still hold other ICBs
     # whose decisions are already final. Length errors straddle status parsing.
-    parsed = pending + sum(counts[k] for k in ('delivered','refused','duplicate','stale','busy'))
-    return 0 <= pending <= 1 and parsed <= counts['status0'] <= parsed + counts['invalid_length']
+    return 0 <= pending <= 1 and 0 <= _bad_sdu_length(counts,pending) <= counts['invalid_length']
 
 
 def media(raw):
@@ -210,6 +215,26 @@ def boundary(raw, ap, fg):
                 scope='local snapshots, boot-wide ingress and global credit only, no retirement verdict')
 
 
+def _first_disposition(prefix, size, c, pending):
+    """Necessary count for offer_member's first parsed ICB, not proof of delivery."""
+    if size < 8:
+        return c['short_header']
+    flags,dli,_,sdu = struct.unpack_from('<4H',prefix)
+    if flags & 0x4000:
+        return c['timestamped']
+    if flags & 0x3000:
+        return c['unsupported_fragment']
+    bad_sdu = _bad_sdu_length(c,pending)
+    if dli & 0xc000 or dli != size-4:
+        return c['invalid_length'] - bad_sdu
+    if sdu >> 14:
+        return c['status'+str(sdu >> 14)]
+    if size != 328 or sdu != 320:
+        return bad_sdu
+    # No prior offer or accepted PSN on the first match. Any initial PSN is legal.
+    return c['delivered'] + c['refused'] + pending
+
+
 def icb_accounting(trace, fg, first):
     """Single binding from the new image. Terminal counters exist only after quiet."""
     if not trace or not trace['complete'] or not fg:
@@ -224,6 +249,7 @@ def icb_accounting(trace, fg, first):
         return early + sum(n for key,n in c.items() if key != 'status0')
 
     previous = None
+    observed = []
     for name, row in samples.items():
         expected = bound and name != 'source_linked'
         c = row['counts']
@@ -238,6 +264,8 @@ def icb_accounting(trace, fg, first):
                 (previous and any(c[k]<previous[k] for k in previous))):
             return dict(consistent=False, issue='counts', phase=name)
         previous = c
+        if n:
+            observed.append((name,c,pending,n))
 
     last = samples['peer_stop_exit']['matched']
     if 'before_start' in fg and bound and fg.get('stopped'):
@@ -260,12 +288,25 @@ def icb_accounting(trace, fg, first):
                 any(c[k]<previous[k] for k in previous) or
                 not c['delivered']+c['refused'] <= c['status0'] <= final-early):
             return dict(consistent=False, issue='terminal_counts')
+        if final:
+            observed.append(('terminal',c,0,final))
     # A late first match after peer_stop_exit can still precede path removal.
     if first is not None:
-        handle = int.from_bytes(bytes.fromhex(first['prefix'])[:2],'little') & 4095
+        prefix = bytes.fromhex(first['prefix'])
+        handle = int.from_bytes(prefix[:2],'little') & 4095
         if (not bound or not 2 <= first['bytes'] <= 65535 or final == 0 or
+                ('before_start' in fg and len(prefix) != min(16,first['bytes'])) or
                 first['generation'] != fg['generation'] or handle != fg['member']):
             return dict(consistent=False, issue='first_identity')
+        # v1 did not record the START decision. v2 records the prefix *before*
+        # the early/context gates. A first match after all reads has no verdict.
+        if 'before_start' in fg and not early:
+            for index,(name,c,pending,n) in enumerate(observed):
+                if index == 0 and c['wrong_context']:
+                    break  # The first match might never have reached the parser.
+                # STOP is sticky. It can explain the first match only if no parser ran.
+                if n != c['stopping'] and not _first_disposition(prefix,first['bytes'],c,pending):
+                    return dict(consistent=False, issue='first_disposition', phase=name)
     elif last or final:
         return dict(consistent=False, issue='missing_first')
     return dict(consistent=True, bound=bound, last_matched=last, terminal_settled=final,

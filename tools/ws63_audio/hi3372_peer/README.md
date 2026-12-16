@@ -1056,6 +1056,10 @@ python3 "$P/media_evidence.py" --first-tx "$T/observed-3372"
 
 控制重放按签名镜像分别校验 ACPU 与 bmic 的 72 B code-info。首包候选的
 `media_evidence.py` 另输出 `icb_accounting` 与 `ws63_first_unproven`。
+v2 的首次成员 ICB 与非空快照按 `sdu/pcm_sdu.c` 实际分支顺序核对。
+`first_disposition` 表示该处计数不可能包含已保存的首笔处置。长度错误
+按读状态前后分别算，尚未返回的应用借用单列。只有 STOP、可能先遇到错误
+上下文、START 前匹配或没有后续非空读点时，不能倒推首笔已交付。
 `last_matched=0` 仅覆盖末次快照以前，`terminal_settled=null` 表示未取得最终
 退休计数。检查通过只表示观测自洽，仍须核对实际接收、消费和双方清退。
 
