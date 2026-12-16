@@ -1552,6 +1552,12 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     if profile.get('body_psk4m_version'):kwargs['body_psk4m_version']=profile['body_psk4m_version']
     result=service_timing_observation(data,parent,generation,epoch,role,bytes.fromhex(wires[0].decode()),True,profile['controller_clock_provider_version'],body_periodic=True,**kwargs)
     from rx_wake_drain_evidence import observation as rx_wake_drain_observation
+    from rx_wake_drain_evidence import relay_submit_observation
+    submit_wake=relay_submit_observation(data,profile.get('relay_submit_defer_version',0))
+    if submit_wake['selected']:
+        result['relay_submit_wake']=submit_wake
+        result['checks']['relay_submit_wake_ledger']=submit_wake['observation_pass']
+    elif not submit_wake['observation_pass']:result['checks']['undeclared_relay_submit_wake']=False
     rx_drain=rx_wake_drain_observation(data,parent,profile.get('rx_wake_drain_version',0))
     if rx_drain['selected']:
         result['rx_wake_drain']=rx_drain;result['checks']['rx_wake_drain_ledger']=rx_drain['observation_pass']

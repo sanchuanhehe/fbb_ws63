@@ -49,6 +49,38 @@ def observation(data,parent,version=0):
         scope='Boot wake accounting,not source-only counts/CPU/time benefit/SDU/RF proof',full_acceptance=False)
 
 
+def relay_submit_counts(data):
+    """Boot snapshot for the paired producer. No cause or time inferred.
+
+    The bootstrap and each return from work_wait can kick at most once. A
+    coalesced kick can run one preparation, counted on return. Discount all
+    recorded preparations, all timeouts, bootstrap and one in-flight preparation.
+    """
+    wake='signals wakes timeouts posted executed coalesced context_errors errors submit_signals irq'
+    w=_row(data,'TX_WAKE',wake,'PCM')
+    p=_row(data,'SOURCE_PREPARE','version calls ready used irq','PCM')
+    if not w or not p or any(not 0<=w[k]<2**32-1 for k in wake.split()) or not (
+            w['irq']==w['errors']==w['context_errors']==p['irq']==0 and p['version']==1 and
+            0<=p['used']<=p['ready']<=p['calls']<2**32-1 and w['submit_signals']<=w['signals'] and
+            w['executed']<=w['posted'] and w['posted']+w['coalesced']<=1+w['wakes']+w['timeouts']):
+        return None
+    return dict(submit_signals=w['submit_signals'],wakes=w['wakes'],posted=w['posted'],
+                timeouts=w['timeouts'],coalesced=w['coalesced'],prepare_calls=p['calls'],
+                busy_event_lower_bound=max(0,w['coalesced']-w['timeouts']-p['calls']-2))
+
+
+def relay_submit_observation(data,version=0):
+    if type(version) is not int or version not in (0,1):raise ValueError('typed relay submit policy required')
+    tag=b'[AUDIOPCM] RELAY_SUBMIT_WAKE '
+    if not version:return dict(selected=False,observation_pass=tag not in data,full_acceptance=False)
+    p=_row(data,'RELAY_SUBMIT_WAKE','version deferred restored irq','PCM')
+    w=relay_submit_counts(data)
+    valid=bool(data.count(tag)==1 and p and w and set(p)=={'version','deferred','restored','scope','irq'} and
+        p['version']==1 and p['scope']=='boot-not-wakes-saved' and
+        p['irq']==p['restored']==0 and 0<p['deferred']<=w['submit_signals'])
+    return dict(selected=True,record=p,counts=w,observation_pass=valid,full_acceptance=False)
+
+
 def linked(assembly,build):
     import re
     from kernel_context_evidence import image_layout,selected_functions

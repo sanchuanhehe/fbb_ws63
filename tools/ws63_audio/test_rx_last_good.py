@@ -123,13 +123,20 @@ class LastGood(unittest.TestCase):
     def test_actual_capture_copies_policy_before_device_io(self):
         import control_campaign as c
         from test_periodic_body_capture import frozen
-        for versions in ((0,0),(1,1),(0,2)):
+        for versions in ((0,0),(1,1),(0,2),(2,2)):
             with tempfile.TemporaryDirectory() as directory:
                 root=Path(directory);paths,_=frozen(root)
                 for node,path in enumerate(paths,1):
                     p=Path(path)/'manifest.json';m=json.loads(p.read_text())
                     version=versions[node-1]
                     spec=composed_manifest(node,version) if 2 in versions else build(node)
+                    if versions==(2,2) and node==2:
+                        import hashlib
+                        marker=b'RELAY_SUBMIT_WAKE version=1 deferred=%u'
+                        name='ws63-audio-sign.bin'
+                        (Path(path)/name).write_bytes(marker)
+                        m['files'][name]['sha256']=hashlib.sha256(marker).hexdigest()
+                        m['pcm_relay_submit_defer_version']=1
                     m.update(spec,control_node=node,pcm_rx_last_good_version=version)
                     p.write_text(json.dumps(m))
                 argv=['campaign','model-only','--node1-build',paths[0],'--node2-build',paths[1],
@@ -141,6 +148,8 @@ class LastGood(unittest.TestCase):
                 session.assert_called_once()
                 m=json.loads((root/'artifacts/ws63-audio/model-only/campaign.json').read_text())
                 self.assertEqual(tuple(b['pcm_rx_last_good_version'] for b in m['expected_boards'].values()),versions)
+                self.assertEqual([b['node'] for b in m['expected_boards'].values()
+                                  if b.get('pcm_relay_submit_defer_version')==1],[2] if versions==(2,2) else [])
                 if 2 in versions:
                     new=next(b for b in m['expected_boards'].values() if b['pcm_rx_last_good_version']==2)
                     self.assertEqual([new[k] for k in ('native_cancel_source_version','native_cancel_trace_version',

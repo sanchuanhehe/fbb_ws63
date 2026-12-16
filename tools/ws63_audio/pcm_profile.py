@@ -163,6 +163,26 @@ def check_rx_reserve_irq_image(signed,revision):
             raise ValueError('inter-post IRQ marker and firmware declaration disagree')
 
 
+def relay_submit_policy(build, signed=None):
+    """Pin the opt-in local producer policy to its signed, retired marker."""
+    field='pcm_relay_submit_defer_version'
+    version=build.get(field,0)
+    if field in build and (type(version) is not int or version!=1):
+        raise ValueError('unsupported relay submission policy')
+    if signed is not None:
+        tag=b'RELAY_SUBMIT_WAKE '
+        if signed.count(tag)!=version or (version and tag+b'version=1 deferred=' not in signed):
+            raise ValueError('relay submission policy and firmware marker disagree')
+    if not version:
+        return {}
+    required={'pcm_rx_last_good_version':2,'pcm_source_prepare_version':1,
+              'pcm_source_owner_version':1,'pcm_rx_wake_drain_version':4,
+              'pcm_host_deadline_defer_version':1}
+    if any(type(build.get(k)) is not int or build[k]!=v for k,v in required.items()):
+        raise ValueError('producer deferral needs the queued Host and prepared source')
+    return {field:1}
+
+
 def rx_reserve_irq_policy(build, signed=None):
     """Keep historical Host wall builds distinct from cross-post IRQ receipts."""
     enabled='pcm_rx_reserve_irq_version' in build
@@ -347,6 +367,7 @@ def periodic_body_profile(build):
         not any(build.get(k,0) for k in ('pcm_tx_controller_first_version','pcm_internal_handoff_version',
             'pcm_publish_atomic_version','pcm_source_trace_defer_version','pcm_defer_source_arm_version'))):
         raise ValueError('last-good policy requires isolated original strict RX/source-slack2 baseline')
+    relay_submit=bool(relay_submit_policy(build))
     if retention==1 and build.get('pcm_idle_timeout_version',0):
         raise ValueError('RX last-good v1 excludes the idle policy')
     if retention==2 and any(type(build.get(k)) is not int or build[k]!=v for k,v in (
@@ -604,6 +625,7 @@ def periodic_body_profile(build):
         **({'rx_after_llcp_version':after_llcp} if after_llcp else {}),
         **({'source_after_llcp_version':source_after_llcp} if source_after_llcp else {}),
         **({'channel_tail_rx_version':channel_tail} if channel_tail else {}),
+        **({'relay_submit_defer_version':1} if relay_submit else {}),
         body_control_service_version=control,**({'rx_wake_drain_version':rx_drain} if rx_drain else {}),
         checked_copy=checked,rx_identity_diag_version=diagnostic,source_duration_ms=duration,
         physical_bound_verified=False,full_acceptance=False)

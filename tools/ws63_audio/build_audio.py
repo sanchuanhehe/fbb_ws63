@@ -1532,6 +1532,8 @@ def main():
     p.add_argument('--pcm-rx-wake-drain',action='store_true',help='default-OFF: acknowledge empty RX FIFO and coalesce wakes during Host ownership; source timer and bootstrap kept')
     p.add_argument('--pcm-rx-queued-wake-defer',action='store_true',
         help='retain ordinary wake reasons when the existing Host item has already been queued')
+    p.add_argument('--pcm-relay-submit-defer',action='store_true',
+        help='retain SUBMIT on its own pending relay reservation without writing a self-wake')
     p.add_argument('--pcm-host-deadline-defer',action='store_true',
         help='retain a Host-only timer wake on the queued/running Host item while keeping source wakes immediate')
     p.add_argument('--pcm-retired-output-pacing', action='store_true',
@@ -1691,6 +1693,7 @@ def main():
         allowed.add('pcm_rx_wake_drain')
         allowed.add('pcm_rx_queued_wake_defer')
         allowed.add('pcm_host_deadline_defer')
+        allowed.add('pcm_relay_submit_defer')
         allowed.add('pcm_retired_output_pacing')
         allowed.add('pcm_rx_after_llcp')
         allowed.add('pcm_core_dispatch')
@@ -1772,6 +1775,9 @@ def main():
         p.error('--pcm-channel-tail-rx requires the retained --pcm-source-after-llcp profile')
     if a.pcm_rx_queued_wake_defer and not (a.pcm_rx_wake_drain and a.pcm_source_prepare and not a.pcm_claim_before_root_rx):
         p.error('--pcm-rx-queued-wake-defer requires RX wake drain and source preparation without the earlier claim comparison')
+    if a.pcm_relay_submit_defer and not (retention_composed and a.pcm_body_periodic and
+            a.pcm_relay_source and a.pcm_source_owner and a.pcm_source_prepare):
+        p.error('--pcm-relay-submit-defer requires the composed periodic owner and retained Host deadline')
     if a.pcm_host_deadline_defer and not (a.pcm_source_timer and a.pcm_rx_queued_wake_defer):
         p.error('--pcm-host-deadline-defer requires separate timed lanes and the queued Host owner')
     if a.pcm_retired_output_pacing and not (a.pcm_session and a.pcm_body_periodic and not a.pcm_cold_control):
@@ -2264,6 +2270,7 @@ def main():
     env['WS63_AUDIO_PCM_TX_CUTOFF_TRACE']=str(int(a.pcm_tx_cutoff_trace))
     env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
     env['WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER']=str(int(a.pcm_rx_queued_wake_defer))
+    env['WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER']=str(int(a.pcm_relay_submit_defer))
     env['WS63_AUDIO_PCM_HOST_DEADLINE_DEFER']=str(int(a.pcm_host_deadline_defer))
     env['WS63_AUDIO_PCM_RETIRED_PACING']=str(int(a.pcm_retired_output_pacing))
     env['WS63_AUDIO_PCM_RX_AFTER_LLCP']=str(int(a.pcm_rx_after_llcp))
@@ -2658,6 +2665,8 @@ def main():
     rx_wake_markers=raw.read_bytes()
     if any((f'WORK_RX_DRAIN version={v} '.encode() in rx_wake_markers)!=(v==rx_wake_version) for v in (3,4)):
         raise SystemExit('RX wake drain image marker mismatch')
+    if (b'RELAY_SUBMIT_WAKE version=1 ' in rx_wake_markers)!=a.pcm_relay_submit_defer:
+        raise RuntimeError('Relay submit wake policy image marker mismatch')
     if (b'HOST_DEADLINE_WAKE version=1 ' in rx_wake_markers)!=a.pcm_host_deadline_defer:
         raise RuntimeError('Host deadline wake policy image marker mismatch')
     if (b'SOURCE_ARM_DEFER version=1 ' in raw.read_bytes())!=a.pcm_defer_source_arm:
@@ -3500,6 +3509,7 @@ def main():
         'pcm_parent_entry_timing_version':int(bool(a.pcm_session)),
         'pcm_idle_timeout_version':idle_timeout_version,
         'pcm_rx_wake_drain_version':rx_wake_version,
+        **({'pcm_relay_submit_defer_version':1} if a.pcm_relay_submit_defer else {}),
         **({'pcm_host_deadline_defer_version':1} if a.pcm_host_deadline_defer else {}),
         **({'pcm_retired_output_pacing_version':1} if a.pcm_retired_output_pacing else {}),
         'pcm_defer_source_arm_version':int(a.pcm_defer_source_arm),

@@ -48,6 +48,9 @@ audio_result ws63_native_work_source_tx_timing(uint32_t parent,uint32_t generati
 /* Private work notifications, never protocol fields. External control remains
  * bit3; the candidate separates only the mandatory local follow-up wake. */
 #define WS63_WORK_INTERNAL_CONTROL_REASON 32u
+#if defined(WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER) && (!defined(WS63_AUDIO_PCM_HOST_DEADLINE_DEFER) || !defined(WS63_AUDIO_PCM_RELAY_SOURCE) || !defined(WS63_AUDIO_PCM_SOURCE_PREPARE))
+#error "Relay-submit deferral requires the single queued Host, serialized producer and prepared source"
+#endif
 #if defined(WS63_AUDIO_PCM_HOST_DEADLINE_DEFER) && (!defined(WS63_AUDIO_PCM_SOURCE_TIMER) || !defined(WS63_AUDIO_PCM_RX_WAKE_DRAIN) || !defined(WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER) || !defined(WS63_AUDIO_PCM_SERVICE_TIMING))
 #error "Host deadline deferral requires separate timed lanes and the queued Host owner"
 #endif
@@ -106,6 +109,9 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
     uint32_t host_prepare_used;
 #endif
+#endif
+#ifdef WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER
+    uint32_t relay_submit_deferred,relay_submit_restored;
 #endif
 } ws63_native_work_stats;
 audio_result ws63_native_work_configure(void (*callback)(void *),void *user);

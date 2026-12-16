@@ -201,6 +201,19 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
   keep immediate notification. The cold queued_deferred counter counts
   suppressed event writes in that stage. The host test and linked audit do
   not access, reset or flash a board.
+  --pcm-relay-submit-defer is an opt-in local comparison with RX last-good
+  v2, queued drain v4, Host deadline deferral and the prepared source owner.
+  Only the producer's own SUBMIT before enqueue can skip its event write.
+  The usual Host slot consumes the reason. Cancellation still rearms it.
+  build_audio.py records pcm_relay_submit_defer_version=1. The campaign
+  checks that declaration against the signed image before device access.
+  The cold RELAY_SUBMIT_WAKE record counts skipped writes and FSM-loss
+  restores. It cannot quantify saved CPU time or successful PCM delivery.
+  From the repository root, run the no-device tests with Python 3 using
+  PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_relay_submit_defer test_rx_last_good
+  Run the test_relay_submit_original and test_relay_submit_defer CTest
+  targets with the normal host build. Neither test writes or resets boards.
+  See docs/ws63_audio/native-tx-copy.md for the frozen two-end comparison.
   Add --pcm-channel-tail-rx to that same source profile to check the held
   receive target after the normal channel poll and before the public core.
   Only due work enters the existing held-RX guard. The signed image audit

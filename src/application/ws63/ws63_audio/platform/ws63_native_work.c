@@ -63,6 +63,9 @@ static struct {
     uint32_t prepare_kicks,rx_serial;
     uint8_t rx_route;
 #endif
+#ifdef WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER
+    uint32_t deferred_submit_publication;
+#endif
 } work;
 #ifdef WS63_AUDIO_PCM_SOURCE_OWNER
 enum { SOURCE_DEADLINE_WAKE = 1u << 2 };
@@ -1301,6 +1304,18 @@ static void signal_locked(void)
     if(LOS_EventWrite(&wake,1)!=LOS_OK)++work.stats.signal_errors;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER
+/* IRQs excluded. Cancellation already wakes dirty work. Restore the same
+ * notification if the producer or queued callback loses its FSM instead. */
+static void restore_submit_locked(void)
+{
+    if(work.enabled && work.signal_enabled && (work.dirty&2u) &&
+       work.publication && work.deferred_submit_publication==work.publication) {
+        receive_count(&work.stats.relay_submit_restored);
+        signal_locked();
+    }
+}
+#endif
 audio_result ws63_native_work_signal_enable(void)
 {
     if(osal_in_interrupt())return AUDIO_E_CONTEXT;
@@ -1352,6 +1367,19 @@ static void notify(unsigned source)
 #endif
         /* Keep deadline and available source preparation wakes immediate.
          * RX custody and reasons still belong to the normal Host lifecycle. */
+#ifdef WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER
+        /* Only the producer itself, inside this exact reservation. A write
+         * would wake the same task after its mandatory enqueue and can only
+         * find its own pending slot. Preserve SUBMIT and every other reason.
+         * Timers, control, RX, retirement and foreign callers are unchanged. */
+        if(source==1 && work.producing && work.pending && work.producer && work.have_tid &&
+           !work.waiting && !work.callback_active && !work.prepare_due && !work.preparing &&
+           work.instance && work.instance==g_gle_fsminst && work.publication &&
+           work.producer_tid==osal_get_current_tid()) {
+            work.deferred_submit_publication=work.publication;
+            receive_count(&work.stats.relay_submit_deferred);
+        } else
+#endif
         if(source!=2 && held
 #ifdef WS63_AUDIO_PCM_SOURCE_PREPARE
            && !work.prepare_due
@@ -1595,6 +1623,9 @@ static void execute(void *instance,uint32_t event,void *argument)
     if(!work.enabled || instance!=work.instance || instance!=g_gle_fsminst) {
 #ifdef WS63_AUDIO_PCM_SERVICE_TIMING
         trace_cancel(WS63_WAKE_DISABLED);
+#endif
+#ifdef WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER
+        restore_submit_locked();
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_CONTINUATION
         if(work.tail_kind){continuation_count(&work.continuation.cancelled);work.tail_kind=0;}
@@ -1905,6 +1936,9 @@ audio_result ws63_native_work_kick(void)
     if(producer)producer(producer_user);
     key=osal_irq_lock();work.producing=0;
     if(!work.enabled || !g_gle_fsminst || g_gle_fsminst!=producer_instance) {
+#ifdef WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER
+        restore_submit_locked();
+#endif
         work.pending=0;osal_irq_restore(key);return AUDIO_E_STATE;
     }
 #endif

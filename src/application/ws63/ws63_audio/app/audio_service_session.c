@@ -2413,6 +2413,10 @@ static __attribute__((noinline)) void tx_ledger_report(void)
     static ws63_native_work_stats w;ws63_native_work_get_stats(&w);
     osal_printk("[AUDIOPCM] TX_WAKE signals=%u wakes=%u rearms=%u timeouts=%u errors=%u posted=%u executed=%u coalesced=%u context_errors=%u submit_signals=%u deadline_signals=%u control_signals=%u irq=%d\r\n",
         w.signals,w.wakes,w.rearms,w.wait_timeouts,w.signal_errors,w.posted,w.executed,w.coalesced,w.context_errors,w.submit_signals,w.deadline_signals,w.control_signals,osal_in_interrupt());
+#ifdef WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER
+    osal_printk("[AUDIOPCM] RELAY_SUBMIT_WAKE version=1 deferred=%u restored=%u scope=boot-not-wakes-saved irq=%d\r\n",
+        w.relay_submit_deferred,w.relay_submit_restored,osal_in_interrupt());
+#endif
     osal_printk("[AUDIOPCM] RX_WAKE signals=%u irq=0\r\n",w.receive_signals);
 #ifdef WS63_AUDIO_PCM_HOST_DEADLINE_DEFER
     osal_printk("[AUDIOPCM] HOST_DEADLINE_WAKE version=1 signals=%u queued=%u active=%u irq=0\r\n",

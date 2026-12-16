@@ -180,4 +180,5 @@ int main(void)
 #endif
     task_id=1;assert(ws63_native_work_stop()==AUDIO_OK && !idle.generation && !lock_depth);
     puts("actual idle guard + deadline lease: notifications/due/fault/lifecycle preserve fallback; fixture kernel/native timer, no latency or hardware claim");
+    return 0;
 }
