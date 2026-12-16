@@ -83,7 +83,8 @@ class MemberHistoryInputs(unittest.TestCase):
 
     def test_member_reuse_is_ordered_by_both_images(self):
         plans = [follower.member_clock_plan(), follower.tx_retire_plan(), follower.member_history_plan(),
-                 follower.member_queue_plan(), follower.member_auth_plan(), follower.ac1_plan()]
+                 follower.member_queue_plan(), follower.member_auth_plan(), follower.ac1_plan(),
+                 follower.parent_iv_plan()]
         for p in plans:
             pair = (p['ws63_signed'],p['ws63_package'])
             o.check_install_pair(p['signed'],pair,p)
@@ -97,15 +98,30 @@ class MemberHistoryInputs(unittest.TestCase):
                 o.check_install_pair(p['signed'],pair,{k0:v for k0,v in p.items() if k0!=k})
 
     def test_suite_requires_original_g_and_fresh_t(self):
-        plan = follower.ac1_plan()
-        trial = o.ARTIFACTS/o.AC1_TRIAL
+        self.check_protected_follower(follower.ac1_plan(), 'check_ac1_predecessor', o.AC1_READBACK)
+
+    def test_parent_input_requires_new_sector_fresh_t_and_unchanged_g(self):
+        plan = follower.parent_iv_plan()
+        self.check_protected_follower(plan, 'check_parent_iv_predecessor', o.PARENT_IV_READBACK)
+        diffs = {k for k,v in plan.items() if follower.ac1_plan().get(k) != v}
+        self.assertEqual(diffs, {'ws63_trial','ws63_deployment','prior_window','vendor_parent_iv_version',
+                                'ws63_signed','ws63_package','ws63_elf','ws63_source_revision',
+                                'readback_309_expected','restore_309','ws63_flash_range','iv_scope'})
+        for key,value in (('vendor_parent_iv_version',True),('ws63_flash_range',[0x230000,0x3c5000]),
+                          ('restore_309',o.AC1_READBACK),('ws63_signed',o.FANGGE_VENDOR_AC1_PAIR[0]),
+                          ('receive_first_us',0)):
+            with self.assertRaises(ValueError):
+                follower.check_parent_iv_plan(dict(plan, **{key:value}))
+
+    def check_protected_follower(self, plan, verifier, digest):
+        trial = o.ARTIFACTS/plan['ws63_trial']
         proof = o.ARTIFACTS/o.MEMBER_AUTH_TRIAL/'flash3372'
-        pair = o.FANGGE_VENDOR_AC1_PAIR
+        pair = o.MEMBER_WINDOWS[trial.name].pair
         self.assertTrue(o.media_pair_matches(o.MEMBER_AUTH_SIGNED, pair))
         self.assertFalse(o.media_pair_matches(o.MEMBER_QUEUE_SIGNED, pair))
-        identity = dict(image=pair[0], package_sha256=pair[1], readback_sha256=o.AC1_READBACK)
+        identity = dict(image=pair[0], package_sha256=pair[1], readback_sha256=digest)
         with patch.object(o, 'verified_announcer', return_value=identity), patch.object(
-                o, 'check_ac1_predecessor') as verify:
+                o, verifier) as verify:
             o.check_refresh_deployment(trial, plan, identity, proof, trial)
             verify.assert_called_once_with()
             for wrong, dep, image in ((trial/'flash3372',trial,identity),

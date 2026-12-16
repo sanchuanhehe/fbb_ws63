@@ -10,6 +10,30 @@ from unittest.mock import patch
 import observe_309 as observer
 
 
+class ParentInputReadback(unittest.TestCase):
+    def test_expanded_sector_both_sides_of_install(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(observer, 'ROOT', Path(tmp)):
+            trial = observer.ROOT/'artifacts/ws63-audio'/observer.PARENT_IV_TRIAL
+            self.assertIsNone(observer._reuse(trial))
+            self.assertEqual(observer._readback_end(trial.name), 0x3c6000)
+            self.assertEqual(observer._readback_end(observer.AC1_TRIAL), 0x3c5000)
+            for folder in ('preimage309','readback309'):
+                out = trial/folder
+                out.mkdir(parents=True)
+                mark = 'PARENT_IV_AP1=plan-fresh' if folder=='readback309' else None
+                log = 'CODE_BEGIN=running\n' + (mark+'\n' if mark else '') + 'CODE_END=running\n'
+                (out/'openocd.log').write_text(log)
+                cmd = ('adapter serial 23121309\nset WS63_FLASH 0\n' + (f'echo {mark}\n' if mark else '')
+                       + f"ws63_ap1_dump {{{out/'application.bin'}}} 0x230000 0x196000\n")
+                digest = hashlib.sha256(log.encode()).hexdigest()
+                (out/'readback.cfg').write_text(cmd)
+                observer._verify_ap1_log(out,mark,digest)
+                for value in ('0x193000','0x195000','0x197000'):
+                    (out/'readback.cfg').write_text(cmd.replace('0x196000',value))
+                    with self.assertRaises(ValueError):
+                        observer._verify_ap1_log(out,mark,digest)
+
+
 class SedReadback(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

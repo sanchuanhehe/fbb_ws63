@@ -2819,3 +2819,12 @@ AC1 已封存。仓库根目录可执行以下离线命令，无设备操作。
 `ctest --test-dir <树> -R 'synthetic_parent_input|owned_child_setup'` 及
 `PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_device_server_evidence`。
 只使用合成夹具，无硬件操作。实验实际接线与退场规则见 hi3372-interop.md。
+
+PARENT_IV 的离线检查复用上节 PYTHONPATH，依赖 AC1 和方格 MEMBER_AUTH 封存件、
+两份相邻应用扇区的历史读回及新构建目录。
+
+    python3 -B -c 'import observe_309 as t,observe_3372 as g; print(t.check_parent_iv_build(g.ARTIFACTS/t.PARENT_IV_BUILD));print(len(t.parent_iv_predecessor()));print(g.check_parent_iv_predecessor()["snapshot_objects"])'
+
+以上仅读文件。正式安装前还要以冷启动前独立 AP1 读回确认 1662976 字节。
+实际 309 烧录入口使用专属固件哈希并复位，方格复用原镜像。两个观察器受
+parent_iv_plan 锁定，禁止用旧轮次路径再次启动。

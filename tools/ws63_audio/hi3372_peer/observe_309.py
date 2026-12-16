@@ -19,7 +19,7 @@ from coupler_rf import (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QU
                         FANGGE_VENDOR_MEDIA_PAIRS, FANGGE_VENDOR_INSTALL_CHECK_PAIR, peer_announcer_identity,
                         FANGGE_VENDOR_LINK_CHECK_PAIR, FANGGE_VENDOR_IV_LAST_PAIR,
                         FANGGE_VENDOR_TX_RETIRE_PAIR, FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR,
-                        peer_announcer_interval, peer_announcer_metadata)
+                        FANGGE_VENDOR_PARENT_IV_PAIR, peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
 from runtime_image import ap1_read_command
 from secure_pcm_evidence import _row
@@ -160,6 +160,14 @@ AC1_MANIFEST = "b3d5244710ced97c60a484e75455de05f4b0cd5fc561909c7e4d17e3a250d37b
 AC1_ELF = "ef76a245ca7de25f6c83a1e24221f1b2e466a5cf42b5533b707e54cfbe8fb642"
 AC1_REVISION = "7cff589e5fc38374480183c13723f1a7a8f48af0"
 AC1_READBACK = "49d8328e319a90dd425b7c402d15c65ed631a5d4d471fe51278eb5adf32dc6e3"
+PARENT_IV_TRIAL = "hi3372-parent-iv-window-20261216"
+PARENT_IV_BUILD = "build-fangge-media-309-parent-iv-20261216"
+PARENT_IV_MANIFEST = "f118a51d8699dbdfad28cd04b93a4aa91c82ff1f5a3764b6e86e4ff03ff6f398"
+PARENT_IV_ELF = "7d0508f0ffc11c6c0320199756ae068b315731dd84efc4610870f0b087203f44"
+PARENT_IV_REVISION = "89db15816cf89a9053011790d33c942a14c009a8"
+PARENT_IV_READBACK = "78b9d61113866024f590169eb308729d19377ae92b86c73a561c027a7806b511"
+PARENT_IV_END = 0x3c6000
+PARENT_IV_PREIMAGE = "f08e85d85187d7ca8e0fcc04084a672a31ef0456c20a624204a051b754ed1f55"
 MEMBER_QUEUE_FLASH = "ed8aeba911e7a86b91026ddc97f834c9b7e0620bd994a41eb6b8b13ca8ba1b03"
 MEMBER_QUEUE_AP1_RECEIPT = "1a72820dad1baa0ce589051df055bfdea1024e3185009429600b10c04d2ee738"
 MEMBER_QUEUE_309_RECEIPT = "c0596fdddd064b64befec3d4ddde1691a03e83a7444aa696531c6e61e17b6a4d"
@@ -243,6 +251,8 @@ def _reuse(trial):
 
 
 def _readback_binding(trial):
+    if trial.name == PARENT_IV_TRIAL:
+        return trial.name, PARENT_IV_READBACK, "PARENT_IV_AP1"
     if trial.name == AC1_TRIAL:
         return trial.name, AC1_READBACK, "AC1_AP1"
     if trial.name == MEMBER_QUEUE_TRIAL:
@@ -356,7 +366,8 @@ def _stamp_builds():
             IV_LAST_TRIAL: (FANGGE_VENDOR_IV_LAST_PAIR, check_iv_last_plan),
             TX_RETIRE_TRIAL: (FANGGE_VENDOR_TX_RETIRE_PAIR, check_tx_retire_plan),
             MEMBER_QUEUE_TRIAL: (FANGGE_VENDOR_RX_EDGE_PAIR, check_member_queue_plan),
-            AC1_TRIAL: (FANGGE_VENDOR_AC1_PAIR, check_ac1_plan)}
+            AC1_TRIAL: (FANGGE_VENDOR_AC1_PAIR, check_ac1_plan),
+            PARENT_IV_TRIAL: (FANGGE_VENDOR_PARENT_IV_PAIR, check_parent_iv_plan)}
 
 
 def _check_stamp_plan(plan, window):
@@ -487,6 +498,8 @@ def _check_stamp_plan(plan, window):
 
 
 def _readback_end(origin):
+    if origin == PARENT_IV_TRIAL:
+        return PARENT_IV_END
     if origin in (MEMBER_QUEUE_TRIAL, AC1_TRIAL):
         _rx_edge_pins()
         return RX_EDGE_END
@@ -611,7 +624,7 @@ def _stamp_install(trial, pair):
     expected, validate = builds[trial.name]
     if trial.resolve() != ROOT / "artifacts/ws63-audio" / trial.name or pair != expected:
         raise ValueError("wrong RX stamp trial or deployment")
-    if trial.name in (MEMBER_QUEUE_TRIAL, AC1_TRIAL):
+    if trial.name in (MEMBER_QUEUE_TRIAL, AC1_TRIAL, PARENT_IV_TRIAL):
         records = ("application.bin", "result.json", "readback.cfg", "openocd.log")
         inputs = [trial/"plan.json", trial/"flash309/metadata.json"]
         inputs.extend(trial/folder/name for folder in ("preimage309", "readback309") for name in records)
@@ -649,6 +662,8 @@ def _stamp_install(trial, pair):
         raise ValueError("changed MEMBER_HISTORY T predecessor")
     if trial.name == AC1_TRIAL and pre != ac1_predecessor():
         raise ValueError("changed MEMBER_AUTH T predecessor")
+    if trial.name == PARENT_IV_TRIAL and pre != parent_iv_predecessor():
+        raise ValueError("changed AC1 T predecessor or adjacent sector")
     if trial.name == TX_RETIRE_TRIAL and pre != tx_retire_predecessor():
         raise ValueError("changed MEMBER_CLOCK T predecessor")
     return hashlib.sha256(raw).hexdigest()
@@ -969,6 +984,21 @@ def check_ac1_plan(plan):
         raise ValueError("different AC1 observation window")
 
 
+def parent_iv_plan():
+    return dict(ac1_plan(), ws63_trial=PARENT_IV_TRIAL, ws63_deployment=PARENT_IV_TRIAL,
+                prior_window=AC1_TRIAL, vendor_parent_iv_version=1,
+                ws63_signed=FANGGE_VENDOR_PARENT_IV_PAIR[0], ws63_package=FANGGE_VENDOR_PARENT_IV_PAIR[1],
+                ws63_elf=PARENT_IV_ELF, ws63_source_revision=PARENT_IV_REVISION,
+                readback_309_expected=PARENT_IV_READBACK, restore_309=PARENT_IV_PREIMAGE,
+                ws63_flash_range=[0x230000, PARENT_IV_END],
+                iv_scope="isolated synthetic member only; no cross-link nonce uniqueness or security pass")
+
+
+def check_parent_iv_plan(plan):
+    if json.dumps(plan, sort_keys=True) != json.dumps(parent_iv_plan(), sort_keys=True):
+        raise ValueError("different installed-parent observation window")
+
+
 class MemberWindow(NamedTuple):
     signed: str
     pair: tuple
@@ -990,6 +1020,8 @@ MEMBER_WINDOWS = {
                                    'member-auth-1', check_member_auth_plan),
     AC1_TRIAL: MemberWindow(MEMBER_AUTH_SIGNED, FANGGE_VENDOR_AC1_PAIR,
                             'member-auth-1', check_ac1_plan),
+    PARENT_IV_TRIAL: MemberWindow(MEMBER_AUTH_SIGNED, FANGGE_VENDOR_PARENT_IV_PAIR,
+                                 'member-auth-1', check_parent_iv_plan),
 }
 
 
@@ -1010,7 +1042,12 @@ def check_ac1_build(build):
     return _check_member_build(build, rx_edge=True, ac1=True)
 
 
-def _check_member_build(build, *, rx_edge, ac1=False):
+def check_parent_iv_build(build):
+    _rx_edge_pins()
+    return _check_member_build(build, rx_edge=True, ac1=True, parent_iv=True)
+
+
+def _check_member_build(build, *, rx_edge, ac1=False, parent_iv=False):
     versions = ("vendor_child_map", "vendor_rx_base", "vendor_tx_pd", "vendor_b2_map",
                 "vendor_install_check", "vendor_link_check", "vendor_iv_last", "vendor_tx_retire")
     sites = {"child_enable_key_iv_sites", "retire_clock_call", "retire_clock_sample", "retire_after_close"}
@@ -1030,6 +1067,13 @@ def _check_member_build(build, *, rx_edge, ac1=False):
             sites.update("protected_suite_"+fn for fn in (
                 "observe_suite_query", "ws63_native_hci_select_ac1", "uapi_gle_set_secu_params",
                 "sapi_gle_set_security_params", "gle_sm_set_security_params", "ws63_native_hci_ac1_current"))
+            if parent_iv:
+                prior, prior_sha = name, manifest_sha
+                kind, name, flag = "PARENT_IV", PARENT_IV_BUILD, "--vendor-parent-iv"
+                manifest_sha, revision, elf = PARENT_IV_MANIFEST, PARENT_IV_REVISION, PARENT_IV_ELF
+                pair, length, end, digest = FANGGE_VENDOR_PARENT_IV_PAIR, 1659200, PARENT_IV_END, PARENT_IV_READBACK
+                versions += ("vendor_parent_iv",)
+                sites.add("parent_iv_owned_copy")
     else:
         kind, name, flag = "TX_RETIRE", TX_RETIRE_BUILD, "--vendor-tx-retire"
         prior = "build-fangge-media-309-iv-last-20261214"
@@ -1106,6 +1150,28 @@ def check_ac1_preimage(trial):
     return _stamp_install(trial, FANGGE_VENDOR_AC1_PAIR)
 
 
+def parent_iv_predecessor():
+    """Retired AC1 image plus the next sector, independently archived twice."""
+    base = ROOT/"artifacts/ws63-audio"
+    old = (base/AC1_TRIAL/"readback309/application.bin").read_bytes()
+    _retired_follower(old, AC1_TRIAL,
+                      "081633baaec076208b2c9ea7ccdcd72a51e2ea9713769b5b3b7e4b2f575ba13a",
+                      "d2dd5983ec86bf3414fcd7ab7a81dc19c09f50fc21cd05982047f794f3636792",
+                      AC1_READBACK)
+    sector = slice(len(old), PARENT_IV_END-0x230000)
+    a, b = [(base/name/"application.bin").read_bytes()[sector] for name in
+            ("coupler-309-readback-20261125-r1", "hi3372-peer-309-readback-20261205-r2")]
+    if len(a) != 4096 or a != b or hashlib.sha256(old+a).hexdigest() != PARENT_IV_PREIMAGE:
+        raise ValueError("invalid AC1 preimage or adjacent application sector")
+    return old+a
+
+
+def check_parent_iv_preimage(trial):
+    if trial.name != PARENT_IV_TRIAL:
+        raise ValueError("wrong installed-parent trial")
+    return _stamp_install(trial, FANGGE_VENDOR_PARENT_IV_PAIR)
+
+
 def tx_retire_predecessor():
     """The last sealed T receipt covers exactly the same application sectors."""
     _tx_retire_pins()
@@ -1129,8 +1195,9 @@ def _deployment(trial):
     if reuse is None:
         flash = json.loads((trial / "flash309/metadata.json").read_text())
         pair = (flash.get('image_sha256'), flash.get('package_sha256'))
-        if trial.name in (MEMBER_QUEUE_TRIAL, AC1_TRIAL):
-            build = AC1_BUILD if trial.name == AC1_TRIAL else RX_EDGE_BUILD
+        build = {MEMBER_QUEUE_TRIAL: RX_EDGE_BUILD, AC1_TRIAL: AC1_BUILD,
+                 PARENT_IV_TRIAL: PARENT_IV_BUILD}.get(trial.name)
+        if build:
             package = ROOT/"artifacts/ws63-audio"/build/"ws63-audio-app.fwpkg"
             command = flash.get("flash")
             if (not isinstance(command, list) or command[-2:] != ["flash", str(package)]
@@ -1297,7 +1364,9 @@ def readback_announcer(trial, build, output):
     if (not trial.is_relative_to(ROOT / "artifacts/ws63-audio") or output != trial / "readback309"
             or any(char in str(output) for char in "{}\\\r\n")):
         raise ValueError("expected the trial's readback309 artifact directory")
-    if trial.name == AC1_TRIAL:
+    if trial.name == PARENT_IV_TRIAL:
+        check_parent_iv_build(build)
+    elif trial.name == AC1_TRIAL:
         check_ac1_build(build)
     elif trial.name in (TX_RETIRE_TRIAL, MEMBER_HISTORY_TRIAL):
         check_tx_retire_build(build)
@@ -1313,7 +1382,7 @@ def readback_announcer(trial, build, output):
                   IV_LAST_TRIAL: IV_LAST_ELF, MEMBER_CLOCK_TRIAL: IV_LAST_ELF,
                   TX_RETIRE_TRIAL: TX_RETIRE_ELF, MEMBER_HISTORY_TRIAL: TX_RETIRE_ELF,
                   MEMBER_QUEUE_TRIAL: RX_EDGE_ELF, MEMBER_AUTH_TRIAL: RX_EDGE_ELF,
-                  AC1_TRIAL: AC1_ELF}.get(trial.name)
+                  AC1_TRIAL: AC1_ELF, PARENT_IV_TRIAL: PARENT_IV_ELF}.get(trial.name)
     if pinned_elf and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != pinned_elf:
         raise ValueError("wrong pinned linked image")
     identity = peer_announcer_metadata(image, package)
@@ -1323,7 +1392,10 @@ def readback_announcer(trial, build, output):
             or flash.get("reset_exit") != 0 or flash.get("flash_exit") != 0
             or any(flash.get(k) != v for k, v in identity.items())):
         raise ValueError("successful flash receipt for this exact 309 image and package required")
-    if trial.name == AC1_TRIAL:
+    if trial.name == PARENT_IV_TRIAL:
+        from observe_3372 import check_parent_iv_predecessor
+        check_parent_iv_predecessor()
+    elif trial.name == AC1_TRIAL:
         from observe_3372 import check_ac1_predecessor
         check_ac1_predecessor()
     if trial.name == MEMBER_AUTH_TRIAL:

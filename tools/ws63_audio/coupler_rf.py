@@ -243,6 +243,10 @@ FANGGE_VENDOR_AC1_PAIR = (
     '3384694a738decacfa82289eadf393888d83fe2ef710ca93c9e8eb1c66f1f145',
     '82c153716c7d8628e5cc164e84e5f5f695ceb6947512aecdc5e91d89f9b7febe',
 )
+FANGGE_VENDOR_PARENT_IV_PAIR = (
+    '27cb5f1ab97b3f1e1933ce86692d072f2c7f76e43753dfcbd6d52b9bcbbdd414',
+    'ccb545d656053596fb43d8f9476edf49ff1f5e783db0f147c09a22b9f13800ab',
+)
 FANGGE_VENDOR_MEDIA_PAIRS = (FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_PAIR,
                              FANGGE_VENDOR_MEDIA_FLOW_PAIR, FANGGE_VENDOR_MEDIA_REFRESH_PAIR,
                              FANGGE_VENDOR_MEDIA_PARKED_PAIR, FANGGE_VENDOR_MEDIA_START_PAIR,
@@ -253,7 +257,7 @@ FANGGE_VENDOR_MEDIA_PAIRS = (FANGGE_VENDOR_MEDIA_PAIR, FANGGE_VENDOR_MEDIA_ICB_P
                              FANGGE_VENDOR_MEDIA_B2_MAP_PAIR, FANGGE_VENDOR_INSTALL_CHECK_PAIR,
                              FANGGE_VENDOR_LINK_CHECK_PAIR, FANGGE_VENDOR_IV_LAST_PAIR,
                              FANGGE_VENDOR_TX_RETIRE_PAIR, FANGGE_VENDOR_RX_EDGE_PAIR,
-                             FANGGE_VENDOR_AC1_PAIR)
+                             FANGGE_VENDOR_AC1_PAIR, FANGGE_VENDOR_PARENT_IV_PAIR)
 FANGGE_VENDOR_CRC_PAIR = (
     '296ab6ec8b5031817fe410c4dfc8aff6efe99f2f8af051399ba900ddad495fbd',
     '6ff2a70a0fa2bf8a433f62a0cfee12920491de3d6008b62a31e15274f81bbe31',
@@ -335,6 +339,8 @@ def peer_announcer_identity(signed_sha256, package_sha256):
         return 'FangGe protected 309 T 320B/10ms follower with GFSK 2 MHz B2_MAP and TX_PD'
     if pair == FANGGE_VENDOR_AC1_PAIR:
         return 'FangGe protected 309 T RX_EDGE with one cold AC1 suite comparison'
+    if pair == FANGGE_VENDOR_PARENT_IV_PAIR:
+        return 'FangGe synthetic 309 T AC1 single-member installed parent input diagnostic'
     if pair == FANGGE_VENDOR_RX_EDGE_PAIR:
         return 'FangGe protected 309 T 320B/10ms IV_LAST follower with TX_RETIRE and bounded RX_EDGE'
     if pair == FANGGE_VENDOR_TX_RETIRE_PAIR:

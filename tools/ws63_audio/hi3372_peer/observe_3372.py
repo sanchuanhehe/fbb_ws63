@@ -36,7 +36,8 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          MEMBER_QUEUE_TRIAL, MEMBER_QUEUE_SIGNED, MEMBER_QUEUE_ELF, MEMBER_QUEUE_AFTER,
                          RX_EDGE_ELF, RX_EDGE_READBACK, check_member_queue_plan,
                          MEMBER_AUTH_TRIAL, MEMBER_AUTH_SIGNED, MEMBER_AUTH_ELF, MEMBER_AUTH_AFTER,
-                         AC1_TRIAL, AC1_READBACK, check_ac1_plan,
+                         AC1_TRIAL, AC1_READBACK,
+                         PARENT_IV_TRIAL, PARENT_IV_READBACK,
                          RX_HISTORY_TRIAL, check_rx_history_plan, HISTORY_WINDOWS, INSTALL_CHECK_TRIAL,
                          INSTALL_CHECK_ELF, INSTALL_CHECK_READBACK, INSTALL_CHECK_REVISION,
                          RX_CLASS_HANDOFF, RX_CLASS_IDLE, check_installation_plan,
@@ -53,7 +54,8 @@ from coupler_rf import (FANGGE_VENDOR_RADIO_2M_PAIR, FANGGE_VENDOR_B0_ISOLATED_P
                         FANGGE_VENDOR_MEDIA_RX_BASE_PAIR, FANGGE_VENDOR_MEDIA_MAP_INGRESS_PAIR,
                         FANGGE_VENDOR_MEDIA_TX_PD_PAIR, FANGGE_VENDOR_MEDIA_B2_MAP_PAIR,
                         FANGGE_VENDOR_INSTALL_CHECK_PAIR, FANGGE_VENDOR_LINK_CHECK_PAIR, FANGGE_VENDOR_IV_LAST_PAIR,
-                        FANGGE_VENDOR_TX_RETIRE_PAIR, FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR)
+                        FANGGE_VENDOR_TX_RETIRE_PAIR, FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR,
+                        FANGGE_VENDOR_PARENT_IV_PAIR)
 from host_path_evidence import decode as decode_host_paths
 from loader_boot import RESET, classify, receipt as verify_loader_receipt
 from read_connection import decode as decode_connection, decode_capabilities, decode_configuration, decode_services
@@ -384,6 +386,7 @@ CHILD_MAP_REVISION = '8eebb1255476cf2033e836bd0c34ffaee9d9e6ef'
 RX_STAMP_ELF = '8094785bf935e17fd52db78360b2ca9d7ad797cc4ea7f60fda79509bdca32c4e'
 RX_STAMP_REVISION = 'ca23ee38b61d3e9e4e6de9cbfcbbcd5d211f6b5e'
 REUSED_PEERS = {
+    FANGGE_VENDOR_PARENT_IV_PAIR: (MEMBER_AUTH_SIGNED, MEMBER_AUTH_TRIAL, PARENT_IV_READBACK),
     FANGGE_VENDOR_AC1_PAIR: (MEMBER_AUTH_SIGNED, MEMBER_AUTH_TRIAL, AC1_READBACK),
     FANGGE_VENDOR_TX_RETIRE_PAIR: (MEMBER_CLOCK_SIGNED, MEMBER_CLOCK_TRIAL, TX_RETIRE_READBACK),
     FANGGE_VENDOR_IV_LAST_PAIR: (GROUP_INSTALL_SIGNED, GROUP_INSTALL_TRIAL, IV_LAST_READBACK),
@@ -403,7 +406,7 @@ REUSED_PEERS = {
 
 
 def media_pair_matches(signed, pair):
-    if pair == FANGGE_VENDOR_AC1_PAIR:
+    if pair in (FANGGE_VENDOR_AC1_PAIR, FANGGE_VENDOR_PARENT_IV_PAIR):
         return signed == MEMBER_AUTH_SIGNED
     if signed in (MEMBER_AUTH_SIGNED, MEMBER_QUEUE_SIGNED) or pair == FANGGE_VENDOR_RX_EDGE_PAIR:
         return signed in (MEMBER_AUTH_SIGNED, MEMBER_QUEUE_SIGNED) and pair == FANGGE_VENDOR_RX_EDGE_PAIR
@@ -947,6 +950,11 @@ def check_ac1_predecessor():
         'ef16972d78fdb3fbb63aef18cdd617deddee986725495f9a50ba6f2a658152e2')
 
 
+def check_parent_iv_predecessor():
+    return _sealed_isolation(AC1_ISOLATION,
+        '863cb74224aa8df50a457f7e69ab6140bbcbcac038de32fee66840cd8153c1e3')
+
+
 def check_member_auth_predecessor():
     return _sealed_isolation(MEMBER_QUEUE_ISOLATION,
         'e9bf5a5361ef8af7e9243f1f77ce672584d0b108276f8d090b39ae70e05d8440')
@@ -975,16 +983,21 @@ def check_refresh_deployment(trial, plan, identity, proof, deployment):
     # A refresh may replace one application or both. Pin deployments independently.
     pair = (identity.get('image'),identity.get('package_sha256'))
     root = trial.resolve()
-    if root.name == AC1_TRIAL or pair == FANGGE_VENDOR_AC1_PAIR or 'vendor_ac1_version' in plan:
+    if (root.name in (AC1_TRIAL, PARENT_IV_TRIAL) or pair in (FANGGE_VENDOR_AC1_PAIR, FANGGE_VENDOR_PARENT_IV_PAIR)
+            or 'vendor_ac1_version' in plan or 'vendor_parent_iv_version' in plan):
+        if root.name == PARENT_IV_TRIAL:
+            expected, target, verify = PARENT_IV_TRIAL, PARENT_IV_READBACK, check_parent_iv_predecessor
+        else:
+            expected, target, verify = AC1_TRIAL, AC1_READBACK, check_ac1_predecessor
         check_install_pair(plan['signed'], pair, plan)
-        if (root != ARTIFACTS/AC1_TRIAL or trial != root or deployment != root
-                or pair != FANGGE_VENDOR_AC1_PAIR or plan.get('ws63_trial') != AC1_TRIAL
+        if (root != ARTIFACTS/expected or trial != root or deployment != root
+                or pair != MEMBER_WINDOWS[expected].pair or plan.get('ws63_trial') != expected
                 or proof != ARTIFACTS/MEMBER_AUTH_TRIAL/'flash3372' or proof.resolve() != proof
                 or any((root/name).exists() or (root/name).is_symlink() for name in
                        ('flash3372','verified-pack','first-boot','hi3372-boot-records','passive-transition','live-map-go'))
-                or identity.get('readback_sha256') != AC1_READBACK or verified_announcer(root) != identity):
+                or identity.get('readback_sha256') != target or verified_announcer(root) != identity):
             raise ValueError('need the sealed MEMBER_AUTH G and a new AC1 T installation')
-        check_ac1_predecessor()
+        verify()
         return
     if (root.name in (MEMBER_QUEUE_TRIAL, MEMBER_AUTH_TRIAL)
             or plan.get('signed') in (MEMBER_QUEUE_SIGNED, MEMBER_AUTH_SIGNED)
@@ -1147,14 +1160,14 @@ def check_refresh_receipt(trial, receipt):
                                     'member_rx_version', 'vendor_tx_pd_version', 'vendor_b2_map_version',
                                     'rx_bracket_version', 'rx_history_version')):
         raise ValueError('crossed live map observation')
-    if (trial.name in (MEMBER_AUTH_TRIAL, MEMBER_QUEUE_TRIAL, AC1_TRIAL)
+    if (trial.name in (MEMBER_AUTH_TRIAL, MEMBER_QUEUE_TRIAL, AC1_TRIAL, PARENT_IV_TRIAL)
             or receipt.get('hi3372_signed_sha256') in (MEMBER_AUTH_SIGNED, MEMBER_QUEUE_SIGNED)
-            or pair in (FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR)):
+            or pair in (FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR, FANGGE_VENDOR_PARENT_IV_PAIR)):
         raw = (trial/'plan.json').read_bytes()
         plan = json.loads(raw)
         if (receipt.get('plan_sha256') != hashlib.sha256(raw).hexdigest()
                 or receipt.get('diagnostic_only') is not True or receipt.get('performance_eligible') is not False
-                or trial.name not in (MEMBER_QUEUE_TRIAL, MEMBER_AUTH_TRIAL, AC1_TRIAL)
+                or trial.name not in (MEMBER_QUEUE_TRIAL, MEMBER_AUTH_TRIAL, AC1_TRIAL, PARENT_IV_TRIAL)
                 or receipt.get('hi3372_signed_sha256') != MEMBER_WINDOWS[trial.name].signed
                 or pair != MEMBER_WINDOWS[trial.name].pair):
             raise ValueError('unbound RX_EDGE member boot')
@@ -1231,8 +1244,9 @@ def check_install_pair(signed, pair, plan):
             raise ValueError('wrong member observation images')
         return
     if (signed in (MEMBER_CLOCK_SIGNED, MEMBER_HISTORY_SIGNED, MEMBER_QUEUE_SIGNED, MEMBER_AUTH_SIGNED)
-            or pair in (FANGGE_VENDOR_TX_RETIRE_PAIR, FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR)
-            or any(key in plan for key in ('vendor_ac1_version', 'member_auth_version', 'member_queue_version', 'vendor_rxpd_window_version',
+            or pair in (FANGGE_VENDOR_TX_RETIRE_PAIR, FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR, FANGGE_VENDOR_PARENT_IV_PAIR)
+            or any(key in plan for key in ('vendor_parent_iv_version', 'vendor_ac1_version', 'member_auth_version',
+                                           'member_queue_version', 'vendor_rxpd_window_version',
                                            'member_history_version', 'member_remote_features_version',
                                            'vendor_tx_retire_version', 'member_clock_version'))):
         raise ValueError('unregistered member observation window')
@@ -1786,12 +1800,12 @@ def service_deployment(trial, proof, boot_check, signed=SERVICE_SIGNED):
     deployment = proof.parent
     if proof.name != 'flash3372' or deployment.parent != ARTIFACTS:
         raise ValueError('expected original service deployment flash3372 directory')
-    if trial.name == AC1_TRIAL:
-        if (trial != ARTIFACTS/AC1_TRIAL or trial.resolve() != trial or boot_check
+    if trial.name in (AC1_TRIAL, PARENT_IV_TRIAL):
+        if (trial != ARTIFACTS/trial.name or trial.resolve() != trial or boot_check
                 or signed != MEMBER_AUTH_SIGNED or deployment != ARTIFACTS/MEMBER_AUTH_TRIAL
                 or proof.resolve() != proof):
             raise ValueError('AC1 requires the unchanged MEMBER_AUTH G deployment')
-        check_ac1_plan(json.loads((trial/'plan.json').read_bytes()))
+        MEMBER_WINDOWS[trial.name].verify(json.loads((trial/'plan.json').read_bytes()))
     elif trial.name == TX_RETIRE_TRIAL:
         if (trial != ARTIFACTS/TX_RETIRE_TRIAL or trial.resolve() != trial or boot_check
                 or signed != MEMBER_CLOCK_SIGNED or deployment != ARTIFACTS/MEMBER_CLOCK_TRIAL):
@@ -2788,7 +2802,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                  hi3372_signed_sha256=signed,
                  hi3372_install_proof=str(proof),
                  pcm_seconds=None if signed in HOST_MEDIA_IMAGES else 0)
-    if pair in (FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR):
+    if pair in (FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR, FANGGE_VENDOR_PARENT_IV_PAIR):
         state.update(diagnostic_only=True, performance_eligible=False,
                      plan_sha256=hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest())
     if pair in LIVE_MAP_PAIRS.values():
