@@ -3264,3 +3264,20 @@ PYTHONPATH=$w:$w/hi3372_peer python3 -B "$w/hi3372_peer/ccm_evidence.py" \
 `count_if_base_applies` 仅用接收读点基准和候选空口发送 SN。
 两者均按 39 位回绕，不作实际引擎计数。位置、票据、事件组和描述符地址
 各有独立作用域。`unknown_for_every_position` 下的空值表示无逐包判定。
+
+### 方格本地 STOP 的末次等待
+
+在仓库根目录运行。依赖 Bash、Clang、Python 3 和相邻的 Hi3372 SDK
+头文件。两个入口写入新的主机测试目录，不烧录、不复位、不接触串口。
+
+```bash
+p=tools/ws63_audio/hi3372_peer
+out=$(mktemp -d)
+bash "$p/check_peer_control.sh" "$out/control"
+bash "$p/check_host_paths.sh" "$out/paths"
+```
+
+控制夹具对 native-media 和 rx-lead 均注入最后一次归还、排空、计时失效
+及重复 STOP。以 2 s 为开区间上界。到点时仍在借用的槽保持隔离，
+随后观察到空闲不能把同一轮改判成功。输出的 `free-*`、`drain-*`
+为夹具快照，SDK 时钟与等待由测试驱动。正常退场仍需实板证据。

@@ -49,6 +49,13 @@ media_flags=("${flags[@]}" -DHI3372_CONFIGURE_SINK -DHI3372_NATIVE_ISO_GROUP
     "$p/sdu/pcm_sdu.c" "$p/sdu/pcm_media.c")
 "${CC:-clang}" "${media_flags[@]}" -o "$out/native-media"
 "${CC:-clang}" "${media_flags[@]}" -DHI3372_RX_LEAD -o "$out/rx-lead"
+for scenario in free-before free-at free-late free-no-clock free-clock-back free-last-sleep \
+                drain-before drain-at drain-late; do
+    for binary in native-media rx-lead; do
+        "$out/$binary" "$scenario" > "$out/$binary-$scenario.bin"
+        echo "$binary STOP $scenario PASS"
+    done
+done
 for scenario in a b d h l pending-success pending-failed pending-stop; do
     "$out/rx-lead" "$scenario" > "$out/rx-lead-$scenario.bin"
     echo "RX before local TX $scenario PASS"

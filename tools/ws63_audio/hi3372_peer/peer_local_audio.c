@@ -579,15 +579,25 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
     return false;
 }
 
+/* One AS owner, one budget across draining and link loss. Sample after a
+ * possible wait as well as before publishing either completion. */
+static bool stop_time_left(uint64_t begin,unsigned sleeps,uint64_t *last)
+{
+    uint64_t now=hi3372_media_now_us();
+    if(!begin || sleeps>=2000 || now<*last || now-begin>=2000000)return false;
+    *last=now;
+    return true;
+}
+
 bool hi3372_local_stop(uint32_t gen,uint16_t conn)
 {
-    if(osal_in_interrupt() || !gen || !stats.linked || stats.retired ||
+    if(osal_in_interrupt() || !gen || !stats.linked || stats.retired || stats.stopped || stats.fault ||
        gen!=stats.generation || conn!=stats.conn || gen!=proof.generation ||
        conn!=proof.conn || proof.retired || stats.member!=proof.member)return false;
+    uint64_t begin=hi3372_media_now_us(),now=begin;
     /* This gate only closes the local offer. It must also run after DOWN.
      * No Host row, member, path or credit is released on this failure. */
     if(stats.bound && !hi3372_pcm_sdu_stop(gen))return false;
-    uint64_t begin=hi3372_media_now_us();
     unsigned wait=0;
     if(!current(gen,conn))goto fault;
     uint8_t mask=session.owner.streaming;
@@ -595,9 +605,8 @@ bool hi3372_local_stop(uint32_t gen,uint16_t conn)
     if(mask && (!local_method(stop,mask==BOTH?4:3) ||
         audio_as_owner_channel_take(&session.owner,gen,&session.work)!=AUDIO_OK ||
         session.work.mask!=mask))goto fault;
-    for(;begin && wait<2000 && current(gen,conn);++wait) {
-        uint64_t now=hi3372_media_now_us();
-        if(now<begin || now-begin>=2000000)break;
+    for(;current(gen,conn);++wait) {
+        if(!stop_time_left(begin,wait,&now))goto timeout;
         /* Keep draining on the absolute sink axis while completions arrive.
          * A refill of the global pool alone cannot identify this member. */
         if((!stats.bound || hi3372_pcm_sdu_idle(gen)) && !consume(now,true)) {
@@ -609,9 +618,11 @@ bool hi3372_local_stop(uint32_t gen,uint16_t conn)
                 osal_msleep(1);
                 continue;
             }
+            if(!stop_time_left(begin,wait,&now))goto timeout;
             if(mask && audio_as_owner_channel_finish(&session.owner,gen,session.work.epoch,AUDIO_OK)!=AUDIO_OK)
                 goto fault;
             if(audio_as_owner_media_backend(&session.owner,gen,0)!=AUDIO_OK)goto fault;
+            if(!stop_time_left(begin,wait,&now))goto timeout;
             stats.stopped=1;
             return true;
         }
@@ -623,9 +634,10 @@ fault:
      * still be returning through fsm_free. Share the original STOP budget.
      * Only the AS task can cancel published slots after the last borrow. */
     if(stats.bound) {
-        while(!hi3372_pcm_sdu_idle(gen)) {
-            uint64_t now=hi3372_media_now_us();
-            if(!begin || now<begin || now-begin>=2000000 || wait>=2000)return false;
+        for(;;) {
+            bool idle=hi3372_pcm_sdu_idle(gen);
+            if(!stop_time_left(begin,wait,&now))return false;
+            if(idle)break;
             ++wait;
             osal_msleep(1);
         }
@@ -634,8 +646,13 @@ fault:
             endpoint.slot[i].state=0;
             ++stats.cancelled;
         }
-        fault_stop_finished=true;
+        fault_stop_finished=stop_time_left(begin,wait,&now);
     }
+    return false;
+timeout:
+    /* Leave unconsumed slots and the binding isolated. A subsequent idle
+     * or duplicate STOP cannot reopen this generation's cleanup window. */
+    stats.fault=1;
     return false;
 }
 

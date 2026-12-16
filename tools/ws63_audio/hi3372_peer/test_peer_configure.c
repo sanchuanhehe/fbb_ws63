@@ -24,8 +24,23 @@ enum {
     START_LOCAL_FAILURE, START_OLD_REPLY, START_RECHECK_EXPIRED
 };
 static bool pending_icb,pending_stop;
+enum stop_case {
+    STOP_DEFAULT, FREE_BEFORE, FREE_AT, FREE_LATE, FREE_NO_CLOCK, FREE_CLOCK_BACK,
+    FREE_LAST_SLEEP, DRAIN_BEFORE, DRAIN_AT, DRAIN_LATE
+};
+static enum stop_case stop_case;
 static unsigned media_scenario(const char *name)
 {
+    static const char *const clocks[]={
+        "free-before","free-at","free-late","free-no-clock","free-clock-back",
+        "free-last-sleep","drain-before","drain-at","drain-late"
+    };
+    _Static_assert(sizeof(clocks)/sizeof(*clocks)==DRAIN_LATE,"STOP case table");
+    for(unsigned i=0;i<sizeof(clocks)/sizeof(*clocks);++i)
+        if(!strcmp(clocks[i],name)) {
+            stop_case=(enum stop_case)(i+1);
+            return stop_case>=DRAIN_BEFORE?37:34;
+        }
     static const char *const names[]={
         "fresh","refused","silent","wrong-ap","duplicate","unauthorized","expired",
         "changed-member","late","reverse","no-path","second-silent","other-reason",

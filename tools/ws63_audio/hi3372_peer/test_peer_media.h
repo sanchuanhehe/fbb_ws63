@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <pthread.h>
 static unsigned posted,freed,taken;
+static unsigned fault_sleeps;
+static bool invalid_clock;
 static bool member_down, local_gate;
 static bool reverse_received, dispatching;
 static uint64_t submitted[2], response_due;
@@ -52,10 +54,17 @@ bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member
     assert(accepted==stats.accepted && !member_down && !path_closed);
     *observed=gle_tx_icb_data_num_get();
     if(mode==36 || (mode==37 && tick-stats.source_end<120000))return false;
+    if(stop_case>=DRAIN_BEFORE)
+        tick=stats.source_end+1999999+(stop_case-DRAIN_BEFORE);
     return *observed==initial;
 }
 void __wrap_hci_tl_gle_recv_icb_data_proc(void *,uint8_t,void *);
-uint64_t hi3372_media_now_us(void) { return tick; }
+uint64_t hi3372_media_now_us(void)
+{
+    if(!invalid_clock)return tick;
+    invalid_clock=false;
+    return stop_case==FREE_NO_CLOCK?0:stats.source_end-1;
+}
 /* Stop the real wrapper in fsm_free after the application publishes slot 0.
  * The simulated AS task advances only while that borrowed buffer is pinned. */
 static pthread_t worker;
@@ -113,7 +122,18 @@ unsigned long osal_msleep(unsigned ms)
         response_due=0;
         start_callback();
     }
-    if(mode==34 && stats.fault && !freed)finish_free();
+    if(mode==34 && stats.fault && !freed) {
+        ++fault_sleeps;
+        if(stop_case==FREE_LAST_SLEEP) {
+            /* The iteration cap must hold even if elapsed time under-reports. */
+            tick=stats.source_end+fault_sleeps;
+            if(fault_sleeps<2000)return ms;
+        }
+        if(stop_case>=FREE_BEFORE && stop_case<=FREE_LATE)
+            tick=stats.source_end+1999999+(stop_case-FREE_BEFORE);
+        invalid_clock=stop_case==FREE_NO_CLOCK || stop_case==FREE_CLOCK_BACK;
+        finish_free();
+    }
     if(mode==35 && stats.source_end && tick-stats.source_end>=1750000)member_down=true;
     return ms;
 }
@@ -293,8 +313,12 @@ static void exercise_fault_quiet(void)
     bool saved_auth=auth_ok,saved_down=member_down;
     member_down=true;
     auth_ok=false;
-    if(mode==35) {
+    if(mode==35 || (mode==34 && stop_case>=FREE_AT)) {
         assert(!fault_stop_finished && hi3372_pcm_sdu_idle(9));
+        check_fault_quiet(false);
+        /* A second STOP after the late return must not reset the budget. */
+        assert(!hi3372_local_stop(9,12) && !fault_stop_finished && !stats.cancelled);
+        assert(endpoint.slot[0].state==2);
         check_fault_quiet(false);
     } else {
         uint32_t tx=0,credit=0;
@@ -380,8 +404,13 @@ static int verify_media(void)
         uint64_t elapsed=boundary.sample[2].observed_us-boundary.sample[1].observed_us;
         if(mode==34) {
             assert(freed==1 && !last->in_flight && hi3372_pcm_sdu_idle(9));
-            assert(stats.cancelled==1 && !endpoint.slot[0].state);
-            assert(elapsed==1000);
+            assert(fault_sleeps==(stop_case==FREE_LAST_SLEEP?2000u:1u));
+            if(stop_case>=FREE_AT) {
+                assert(!fault_stop_finished && !stats.cancelled && endpoint.slot[0].state==2);
+            } else {
+                assert(stats.cancelled==1 && !endpoint.slot[0].state && fault_stop_finished);
+                assert(elapsed==(stop_case==FREE_BEFORE?1999999u:1000u));
+            }
         } else {
             assert(elapsed==2000000 && last->in_flight==1 && !stats.cancelled);
             finish_free(); /* still isolated after the deadline */
@@ -400,12 +429,14 @@ static int verify_media(void)
     if(mode==36 || mode==37) {
         assert(stats.stop_credit==2 && stats.consumed==300 && !stats.cancelled && !stats.zeros);
         uint64_t elapsed=boundary.sample[2].observed_us-boundary.sample[1].observed_us;
-        if(mode==36) {
-            assert(elapsed==2000000 && !methods.stopped && stats.fault && !local_gate);
+        if(mode==36 || stop_case>=DRAIN_AT) {
+            assert(elapsed==(stop_case==DRAIN_LATE?2000001u:2000000u));
+            assert(!methods.stopped && !stats.stopped && stats.fault && !local_gate);
+            assert(!fault_stop_finished);
             assert(!proof.retired && !stats.retired && !members_retired && !path_closed && !channel_record.released);
             return 0;
         }
-        assert(elapsed==120000);
+        assert(elapsed==(stop_case==DRAIN_BEFORE?1999999u:120000u));
     }
     if(mode==28 || mode==30 || mode==31 || mode==33) {
         assert(local_gate==(mode==31 || mode==33) && methods.closed==auth_ok);
