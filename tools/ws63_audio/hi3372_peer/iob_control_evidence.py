@@ -1384,6 +1384,8 @@ if __name__ == '__main__':
     mode.add_argument('--ccm-selector', action='store_true', help='verify both ROM algorithm writers and dispatch tables')
     mode.add_argument('--ccm-service-scope', action='store_true',
                       help='rebind the public interface survey to both exact CDC1 firmware images')
+    mode.add_argument('--ccm-service-link', action='store_true',
+                      help='include CDC1 G generic CCM definitions versus linked code in the interface survey')
     mode.add_argument('--start-edges', action='store_true', help='include B2_MAP and compare group positions')
     mode.add_argument('--rx-lead', action='store_true', help='only the RX-first diagnostic and its two endpoint records')
     mode.add_argument('--dispatch-order', action='store_true', help='compare both sealed RX-first windows and post-DOWN evidence')
@@ -1402,7 +1404,8 @@ if __name__ == '__main__':
     mode.add_argument('--member-cadence', action='store_true', help='test the G clock against bracketed event advances')
     mode.add_argument('--member-clock', action='store_true', help='compare the sealed G clock window with IV_LAST')
     args = parser.parse_args()
-    if (args.ccm_service_scope or args.iv_order or args.rx_flow or args.ac1_flow or args.parent_iv_flow or args.ccm_dual_flow or
+    if (args.ccm_service_scope or args.ccm_service_link or args.iv_order or
+            args.rx_flow or args.ac1_flow or args.parent_iv_flow or args.ccm_dual_flow or
             args.unicast_label or args.member_cadence or args.member_clock) and (
             args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
         parser.error('comparison requires the original sealed windows and no export')
@@ -1411,9 +1414,9 @@ if __name__ == '__main__':
     if args.ccm_selector:
         from ccm_selector import audit
         report = audit(args.root, args.sdk, args.export)
-    elif args.ccm_service_scope:
+    elif args.ccm_service_scope or args.ccm_service_link:
         from ccm_selector import service_scope
-        report = service_scope(args.root, args.sdk)
+        report = service_scope(args.root, args.sdk, link=args.ccm_service_link)
     elif args.rx_flow or args.ac1_flow or args.parent_iv_flow or args.ccm_dual_flow:
         from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL, CCM_DUAL_TRIAL
         target = (CCM_DUAL_TRIAL if args.ccm_dual_flow else PARENT_IV_TRIAL if args.parent_iv_flow else

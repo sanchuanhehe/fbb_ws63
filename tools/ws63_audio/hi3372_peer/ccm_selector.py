@@ -138,7 +138,94 @@ def _current_host(elf, previous):
                 changed_offsets=[i-handler for i in changed], status_and_callback_suffix_equal=True)
 
 
-def service_scope(root, sdk):
+_WRAPPER = 'uapi_drv_cipher_symc_ccm_decrypt_verify'
+_DRIVER = 'drv_cipher_symc_ccm_decrypt_verify'
+_CONTROL = 'uapi_drv_cipher_symc_crypt'
+
+
+def _ccm_definitions(dump):
+    """Read only public function definitions/argument names, not locations or data."""
+    def attr(block, name):
+        values = re.findall(r'(?m)^\s*DW_AT_' + name + r'\s+\((.+)\)$', block)
+        require(len(values) == 1, 'missing or ambiguous DWARF ' + name)
+        return values[0].strip('"')
+
+    out = {}
+    for record in re.split(r'(?m)^0x[\da-f]+:\s+DW_TAG_subprogram$', dump)[1:]:
+        head, *children = re.split(r'(?m)^0x[\da-f]+:\s+', record)
+        if 'DW_AT_declaration' in head:
+            continue
+        name = attr(head, 'name')
+        require(name in (_WRAPPER, _DRIVER, _CONTROL) and name not in out,
+                'unexpected or duplicate definition')
+        low, high = (int(attr(head, key), 0) for key in ('low_pc', 'high_pc'))
+        file = attr(head, 'decl_file').rsplit('/', 1)[-1]
+        line = int(attr(head, 'decl_line'))
+        args = [attr(child, 'name') for child in children if child.startswith('DW_TAG_formal_parameter')]
+        if name != _CONTROL:
+            prefix = 'alg' if name == _WRAPPER else 'symc_alg'
+            require(args == [prefix] + ('key key_len keyslot_handle iv iv_len aad aad_len '
+                                        'cipher_text plain_text data_len tag tag_len').split(),
+                    'changed generic verify contract')
+        out[name] = dict(file=file, line=line, low=low, high=high, arguments=len(args))
+    require(set(out) == {_WRAPPER, _DRIVER, _CONTROL}, 'incomplete CCM and control definitions')
+    return out
+
+
+def _ccm_retention(defs, names, link_map, sections):
+    """A zero PC in debug metadata alone cannot establish that code was discarded."""
+    ranges = [(s['address'], s['address'] + s['size']) for s in sections
+              if s['flags'] & 4 and s['size'] > 0]
+    for name, source, line, start, size in (
+            (_WRAPPER, 'cipher_simple.c', 271, 0, 46),
+            (_DRIVER, 'drv_symc_ccm.c', 145, 0, 136),
+            (_CONTROL, 'cipher_simple.c', 20, 0x7009ad46, 36)):
+        record = defs[name]
+        require((record['file'], record['line'], record['low'], record['high']) ==
+                (source, line, start, start + size), 'changed CDC1 driver definition')
+        expected = int(name == _CONTROL)
+        overlaps = [(lo, hi) for lo, hi in ranges if lo < start + size and start < hi]
+        require(len(overlaps) == expected and
+                all(lo <= start and start + size <= hi for lo, hi in overlaps),
+                'unexpected executable mapping')
+        require((name in names) == bool(expected) and
+                link_map.count(source + '.obj):(.text.' + name + ')') == expected,
+                'symbol or section changed')
+    inputs = re.findall(r'drv_symc_ccm\.c\.obj\):\(([^)]+)\)', link_map)
+    require(len(inputs) == 6 and len(set(inputs)) == 6 and all(s.startswith('.debug_') for s in inputs),
+            'unexpected CCM driver input sections')
+    return dict(definitions=defs, driver_debug_sections=inputs, generic_verify_in_image=False,
+                scope='CDC1 G application only. Debug definitions are not callable or an IOB verdict.')
+
+
+def _ccm_link(g_dir, elf_path, image, names):
+    import json
+    import subprocess
+    from firmware_equivalence import elf_image
+    from ft1_lengths import pinned
+    from observe_309 import CCM_SELECTOR_ELF, CCM_SELECTOR_SIGNED
+
+    manifest = json.loads(pinned(g_dir/'manifest.json',
+                                 '535a8a15ccafe441b8fbf396402a938c43663ea97aefbee67b4323bd4c0e6654'))
+    hashes = manifest['output']
+    require(manifest['target'] == 'demo_bmic_rx' and hashes['application.elf'] == CCM_SELECTOR_ELF
+            and hashes['application_signed.bin'] == CCM_SELECTOR_SIGNED, 'different CDC1 build')
+    link_map = pinned(g_dir/'application.map', hashes['application.map']).decode()
+    dump = subprocess.run(['llvm-dwarfdump', '--show-children', '--recurse-depth=1',
+                           *('--name=' + n for n in (_WRAPPER, _DRIVER, _CONTROL)), elf_path],
+                          capture_output=True, text=True, check=True)
+    require(not dump.stderr, 'incomplete DWARF read')
+    elf = pinned(elf_path, CCM_SELECTOR_ELF)
+    defs = _ccm_definitions(dump.stdout)
+    result = _ccm_retention(defs, names, link_map, elf_image(elf)['sections'])
+    ref = defs[_CONTROL]
+    code = allocated_bytes(elf, ref['low'], ref['high'] - ref['low'])
+    require(image.count(code) == 1 and image.index(code) == 0x6dd46, 'unbound control function')
+    return dict(**result, control_signed_offset=image.index(code), control_sha256=sha(code),
+                map_sha256=hashes['application.map'])
+
+
+def service_scope(root, sdk, *, link=False):
     """Rebind the prior interface survey to the actual signed CDC1 applications.
 
     Absence of a matching public interface is scoped to these binaries. This
@@ -201,7 +288,9 @@ def service_scope(root, sdk):
             require('ws63_ccm_selector_pd_locked' in names, 'missing T status observer')
         symbols[role] = dict(elf=digest, sle_names=sum(n.startswith('sle_') for n in names),
                              service_candidates=sum(bool(re.search(g['symbol_filter'], n, re.I)) for n in names),
-                             generic_verify='uapi_drv_cipher_symc_ccm_decrypt_verify' in names)
+                             generic_verify=_WRAPPER in names)
+        if role == 'G' and link:
+            symbols[role]['ccm_link'] = _ccm_link(g_dir, g_app, image, names)
     require(all(not x['service_candidates'] and not x['generic_verify'] for x in symbols.values())
             and not t['SDK_SLE_public_per_packet_MIC_verdict_found']
             and t['SDK_generic_SM4_CCM_rejected'], 'new candidate needs independent interface review')

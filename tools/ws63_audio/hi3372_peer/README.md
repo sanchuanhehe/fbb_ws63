@@ -3004,6 +3004,25 @@ python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --ccm-service-sc
 只读预检遇到应用、标准或头文件版本变化会拒绝。公共向量重算另用
 ft1_lengths.py，依赖含 SM4 的 cryptography，仅验证附录 F。
 
+可选的 `--ccm-service-link` 从同一对 CDC1 读回开始，再核对方格 ELF 的
+DWARF 定义、形参签名、可执行段、符号、链接 map 和签名镜像中的对照函数。
+在上述依赖之外需要 PATH 上的 `llvm-dwarfdump`（实测 22.1.8）。
+只输出定义位置、数量、代码可达性的静态证据和摘要，不输出形参值。
+不连接设备、不运行加解密、不烧录或复位。新报告在
+`defined_symbols.G.ccm_link`，原模式输出不变。仅适用于该实装，遇到
+定义漂移、对照缺失或出现新的可执行映射即要求复核。
+
+```bash
+set -eo pipefail
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+r=artifacts/ws63-audio/hi3372-ccm-guides-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/pinned.sha256"
+python3 -B "$p/iob_control_evidence.py" --ccm-service-link | cmp - "$r/check.json"
+python3 -B -m unittest test_ccm_selector_g.CcmDriverLink
+```
+
 CDC1 的 309 原生接收入口固定使用当次构建快照及原 SHA-256。没有工作树回退。
 要复查两端 SDK 驱动、构建对象、实际 ELF 和受保护成员接口的边界，另需
 这两份本机 SDK、同一版工具链和归档路径。命令只读文件，结果为 JSON，

@@ -13,10 +13,61 @@ from unittest.mock import MagicMock, call, patch
 
 import observe_309 as t
 import observe_3372 as g
+import ccm_selector as ccm
 
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+class CcmDriverLink(unittest.TestCase):
+    def setUp(self):
+        def definition(name, source, line, low, size, first):
+            args = [first] + ('key key_len keyslot_handle iv iv_len aad aad_len '
+                              'cipher_text plain_text data_len tag tag_len').split() if first else []
+            return (f'0x10: DW_TAG_subprogram\n  DW_AT_name ("{name}")\n'
+                    f'  DW_AT_decl_file ("/tmp/{source}")\n  DW_AT_decl_line ({line})\n'
+                    f'  DW_AT_low_pc ({low:#x})\n  DW_AT_high_pc ({low+size:#x})\n' +
+                    ''.join(f'0x12:   DW_TAG_formal_parameter\n    DW_AT_name ("{s}")\n' for s in args))
+        self.control = definition(ccm._CONTROL, 'cipher_simple.c', 20, 0x7009ad46, 36, None)
+        self.verify = definition(ccm._WRAPPER, 'cipher_simple.c', 271, 0, 46, 'alg')
+        self.dump = (self.control + self.verify +
+                     '0x20: DW_TAG_subprogram\n  DW_AT_declaration (true)\n' +
+                     definition(ccm._DRIVER, 'drv_symc_ccm.c', 145, 0, 136, 'symc_alg'))
+        self.sections = [dict(flags=6, size=36, address=0x7009ad46)]
+        self.map = ('cipher_simple.c.obj):(.text.uapi_drv_cipher_symc_crypt)\n' +
+                    ''.join(f'drv_symc_ccm.c.obj):(.debug_{i})\n' for i in range(6)))
+
+    def check(self, dump=None):
+        return ccm._ccm_retention(ccm._ccm_definitions(dump or self.dump),
+                                  {ccm._CONTROL}, self.map, self.sections)
+
+    def test_debug_only_with_real_control(self):
+        result = self.check()
+        self.assertIs(result['generic_verify_in_image'], False)
+        self.assertEqual(result['definitions'][ccm._WRAPPER]['arguments'], 13)
+        self.assertNotIn('plain_text', json.dumps(result))
+
+    def test_no_inference_from_declaration_or_wrong_definition(self):
+        for dump in (self.dump.replace(self.verify, ''), self.dump + self.verify,
+                     self.dump.replace('(271)', '(360)'), self.dump.replace('plain_text', 'verdict'),
+                     self.dump.replace('DW_AT_high_pc', 'DW_AT_low_pc')):
+            with self.assertRaises(ValueError):
+                self.check(dump)
+
+    def test_executable_collision_and_missing_control(self):
+        with self.assertRaises(ValueError):
+            ccm._ccm_retention(ccm._ccm_definitions(self.dump), {ccm._CONTROL, ccm._DRIVER},
+                               self.map, self.sections)
+        for sections in ([], self.sections * 2, self.sections + [dict(flags=6, size=2, address=80)]):
+            self.sections = sections
+            with self.assertRaises(ValueError):
+                self.check()
+
+    def test_unexpected_link_input(self):
+        self.map += 'drv_symc_ccm.c.obj):(.text.part.1)\n'
+        with self.assertRaises(ValueError):
+            self.check()
 
 
 class CcmSelectorG(unittest.TestCase):
