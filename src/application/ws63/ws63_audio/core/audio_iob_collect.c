@@ -18,8 +18,15 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result audio_
 {
     if(!w || !sample || !limits || !out || first>1 || !setup || setup>10000u ||
        group_origin>=(UINT64_C(1)<<39) || counter>=(UINT64_C(1)<<39)-1u)return AUDIO_E_ARGUMENT;
-    audio_result r=audio_iob_periodic_admit_single_wire(w,first);
-    if(r!=AUDIO_OK)return r;
+    /* Only a completed predecessor in this receipt search can supply both
+     * the opening and the immutable single-wire check. Every new receipt
+     * and the first group after cutover enter with no predecessor. */
+    int adjacent=prior_opening==&out->next_opening && counter>group_origin && out->counter==counter-1u;
+    audio_result r;
+    if(!adjacent) {
+        r=audio_iob_periodic_admit_single_wire(w,first);
+        if(r!=AUDIO_OK)return r;
+    }
     if(w->instant>AUDIO_RADIO_MASK)return AUDIO_E_UNSUPPORTED;
     if(counter<group_origin)return AUDIO_E_STALE;
     out->counter=counter;
@@ -27,7 +34,7 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT __attribute__((noinline)) audio_result audio_
     r=audio_radio_task_project(sample,generation,now,out->group_start,limits,&out->group);
     if(r!=AUDIO_OK)return r;
     audio_radio_instant opening=shift(out->group_start,-(int32_t)w->reference_delay_us);
-    if(prior_opening)out->opening=*prior_opening;
+    if(adjacent)out->opening=*prior_opening;
     else {
         r=audio_radio_task_project(sample,generation,now,opening,limits,&out->opening);
         if(r!=AUDIO_OK)return r;

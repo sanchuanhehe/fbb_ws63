@@ -2,6 +2,28 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef WS63_TEST_RECEIPT_COUNTS
+static unsigned admissions,projections;
+extern audio_result __real_audio_iob_periodic_admit_single_wire(const audio_iob_wire *,unsigned);
+audio_result __wrap_audio_iob_periodic_admit_single_wire(const audio_iob_wire *w,unsigned first)
+{
+    ++admissions;
+    return __real_audio_iob_periodic_admit_single_wire(w,first);
+}
+extern audio_result __real_audio_radio_task_project(const audio_radio_task_sample *,uint32_t,uint64_t,
+    audio_radio_instant,const audio_radio_task_limits *,audio_radio_task_window *);
+audio_result __wrap_audio_radio_task_project(const audio_radio_task_sample *s,uint32_t generation,
+    uint64_t now,audio_radio_instant target,const audio_radio_task_limits *l,audio_radio_task_window *out)
+{
+    ++projections;
+    return __real_audio_radio_task_project(s,generation,now,target,l,out);
+}
+#define RESET_COUNTS() do { admissions=0; projections=0; } while(0)
+#define CHECK_COUNTS(a,p) assert(admissions==(a) && projections==(p))
+#else
+#define RESET_COUNTS() ((void)0)
+#define CHECK_COUNTS(a,p) ((void)0)
+#endif
 static const audio_radio_task_limits limits={1000000,0,0,1};
 static audio_iob_wire wire={.instant=1000,.group_interval=80,.first_period_us=10000,.second_period_us=10000,
     .first_sdu=320,.second_sdu=320,.first_pdu=320,.second_pdu=320,.first_new_packets=1,
@@ -25,7 +47,16 @@ static void successors(const audio_iob_wire *w,const audio_radio_task_sample *s,
         audio_iob_collect_window v,expected;
         assert(audio_iob_collect_at_origin(w,first,origin,s,7,now,&drift,current+step,1000,&expected)==AUDIO_OK);
         audio_iob_sdu_receipt receipt={expected.after_us+1u,expected.after_us+3u};
-        assert(audio_iob_collect_assign_received_origin(w,first,origin,s,7,now,&drift,current,1000,&receipt,&v)==AUDIO_OK);
+        audio_iob_wire current_wire=*w;
+        RESET_COUNTS();
+        assert(audio_iob_collect_assign_received_origin(&current_wire,first,origin,s,7,now,&drift,current,1000,&receipt,&v)==AUDIO_OK);
+        CHECK_COUNTS(1,3+2*step);
+        assert(!memcmp(&v,&expected,sizeof(v)));
+        /* A new receipt at the same addresses still needs fresh admission. */
+        if(first)current_wire.first_adaptation=1;else current_wire.second_adaptation=1;
+        RESET_COUNTS();
+        assert(audio_iob_collect_assign_received_origin(&current_wire,first,origin,s,7,now,&drift,current,1000,&receipt,&v)==AUDIO_E_UNSUPPORTED);
+        CHECK_COUNTS(1,0);
         assert(!memcmp(&v,&expected,sizeof(v)));
     }
     audio_iob_wire next=*w;
@@ -36,7 +67,10 @@ static void successors(const audio_iob_wire *w,const audio_radio_task_sample *s,
      * the second candidate's next opening on the new anchor. */
     assert(audio_iob_collect_at_cutover(&t,1,s,7,now,&drift,current+2u,1000,&expected)==AUDIO_OK);
     audio_iob_sdu_receipt receipt={expected.after_us+1u,expected.after_us+3u};
+    RESET_COUNTS();
     assert(audio_iob_collect_assign_received_cutover(&t,1,s,7,now,&drift,current,1000,&receipt,&v)==AUDIO_OK);
+    /* Old axis, new opening, independent first group on the new axis. */
+    CHECK_COUNTS(3,9);
     assert(!memcmp(&v,&expected,sizeof(v)));
     t.new_tx_ready=0;
     assert(audio_iob_collect_assign_received_cutover(&t,1,s,7,now,&drift,current,1000,&receipt,&v)==AUDIO_E_BUSY);
