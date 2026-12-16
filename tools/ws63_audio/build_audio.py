@@ -1462,6 +1462,7 @@ def main():
     p.add_argument('--pcm-input-single-lock',action='store_true',help='isolated BODY/MEDIA: freeze single-PDU input under the existing final native owner lock; no early restore/relock')
     p.add_argument('--pcm-tx-irq-cost',action='store_true',help='isolated retained BODY accepted-prefix IRQ residency; pinned weak kernel hooks, no media policy change')
     p.add_argument('--pcm-runtime-irq-totals',action='store_true',help='isolated watchdog comparison: cumulative kernel handler residency for AP1, no media policy change')
+    p.add_argument('--pcm-host-wall',action='store_true',help='observe the first 192 Host posts after a source job, using existing stages and IRQ clocks')
     p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA or secure pre-TX BODY diagnostic: existing last native TX attempt clocks across IRQ exclusion; no policy change')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-body-periodic',action='store_true',help='isolated320B periodic BODY: implies timed/source-budget/source-jobs/receive-budget; no RF or hardware acceptance claim')
@@ -1684,6 +1685,7 @@ def main():
         allowed.add('pcm_source_after_llcp')
         allowed.add('pcm_system_nmi')
         allowed.add('pcm_runtime_irq_totals')
+        allowed.add('pcm_host_wall')
         allowed.add('pcm_channel_tail_rx')
         allowed.add('pcm_tx_clock_fallback')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
@@ -1737,8 +1739,12 @@ def main():
         p.error('--pcm-claim-before-root-rx requires BODY, --pcm-host-source-early and --pcm-rx-wake-drain for retained FIFO custody')
     if a.pcm_source_after_llcp and not (a.pcm_host_source_early and a.pcm_rx_after_llcp):
         p.error('--pcm-source-after-llcp requires --pcm-host-source-early and --pcm-rx-after-llcp')
-    if a.pcm_system_nmi and not (a.pcm_body_periodic and a.pcm_secure and a.pcm_normal_stop and a.pcm_duration_ms==30000):
-        p.error('--pcm-system-nmi requires the 30-second secure BODY NORMAL STOP experiment')
+    if a.pcm_system_nmi and not (a.pcm_body_periodic and a.pcm_secure and a.pcm_normal_stop and
+            (a.pcm_duration_ms==30000 or (a.pcm_host_wall and a.pcm_duration_ms==3000))):
+        p.error('--pcm-system-nmi requires the 30-second secure BODY NORMAL STOP experiment or its 3-second Host wall observation')
+    if a.pcm_host_wall and not (a.pcm_runtime_irq_totals and a.pcm_host_history and a.pcm_host_stages and
+            a.pcm_rx_admission_trace and a.pcm_rx_queued_wake_defer and a.pcm_host_deadline_defer):
+        p.error('--pcm-host-wall requires runtime IRQ totals, Host stages/history, RX admission and paired deferred wakes')
     if a.pcm_runtime_irq_totals and not (a.pcm_system_nmi and a.pcm_tx_irq_cost):
         p.error('--pcm-runtime-irq-totals requires the retained IRQ hook and watchdog observations')
     if a.pcm_channel_tail_rx and not a.pcm_source_after_llcp:
@@ -2228,6 +2234,7 @@ def main():
     env['WS63_AUDIO_PCM_CHANNEL_TAIL_RX']=str(int(a.pcm_channel_tail_rx))
     env['WS63_AUDIO_SYSTEM_NMI']=str(int(a.pcm_system_nmi))
     env['WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS']=str(int(a.pcm_runtime_irq_totals))
+    env['WS63_AUDIO_PCM_HOST_WALL']=str(int(a.pcm_host_wall))
     env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
     env['WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER']=str(int(a.pcm_rx_queued_wake_defer))
     env['WS63_AUDIO_PCM_HOST_DEADLINE_DEFER']=str(int(a.pcm_host_deadline_defer))
@@ -3556,6 +3563,7 @@ def main():
         **({'pcm_source_after_llcp_version':1} if a.pcm_source_after_llcp else {}),
         **({'pcm_system_nmi_version':1} if a.pcm_system_nmi else {}),
         **({'pcm_runtime_irq_totals_version':2} if a.pcm_runtime_irq_totals else {}),
+        **({'pcm_host_wall_version':1} if a.pcm_host_wall else {}),
         **({'pcm_channel_tail_rx_version':1} if a.pcm_channel_tail_rx else {}),
         'pcm_body_control_service_version':2 if a.pcm_body_control_service else 0,
         'pcm_body_task_service_version':1 if a.pcm_body_task_service else 0,

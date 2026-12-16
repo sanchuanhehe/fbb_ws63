@@ -884,3 +884,31 @@ d=artifacts/ws63-audio/t301-watch-analysis-20261214
 python3 -B "$d/review.py" --closed | cmp - "$d/review.json"
 python3 -B "$d/detail.py" --closed | cmp - "$d/detail.json"
 ```
+
+### 2026-12-16　分开观察 Host 阶段、IRQ 和定时器到期
+
+封存的 T301 回放位于 `artifacts/ws63-audio/host-residency-20261216/replay/`。
+在该目录验证 SHA256SUMS，按 README 从仓库根复算，替换示例里的临时目录为此目录。
+样本 44 的 Host 退出读数到 61 的进入读数最多覆盖 827 个回调，内层
+44–60 有 839 个 Host 定时器信号。结合旧 ELF 的单发机制和全部直接臂定点，
+即使带入前一笔，至少 11 次是同一回调内再次设定后到期。RX 和 sink 可能
+有不同的合法期限，这个下界没有识别相同目标，更不能直接据此清除待办位。
+
+`--pcm-host-wall` 让第一笔源任务完成后连续 192 次 Host 进入至离开的墙钟
+按已有 stage 标记分摊，重复标记也单列为区间。复用同一锁下已有 TCXO 和
+最外层 IRQ 累计值，不追加 IRQ 钩子、时钟读取或活动期输出。计入最后一次
+标记后至下一标记前的全部工作及抢占，剩余时间不能解释为该函数净 CPU。
+区分带源标记及其余调用，统计调用期间 Host 定时器信号、多次到期及退出时
+只剩 0x40 的次数。后者未证明后继任务冗余。首段完成后永久封存，代次变化、
+非连续 post、IRQ 或时钟异常都不能用下一段修补。退场后按 ELF 双读
+`host_wall_report` 508 B，用 `tools/ws63_audio/host_wall.py` 独立检查。
+不含密钥或音频数据。标记本身有开销，初段不能代表故障后段或最坏值。
+
+构建从 `build-periodic-rx-wake-t301-20261214/driver-command.json` 取选项，
+SHA-256 为 261918e55c576ac67abf232e1f00b08f797eff19bf5a348e7a8633f732651876。
+两个节点仅改输出目录名、节点号、观测时长和新观察开关。保留原有看门狗、
+加密、正常 STOP 与同一通道重启。短观察使用 3000 ms 两段，单独编译开关
+才允许现有 30 s 系统 NMI 观察器配合该短窗口。无此开关的旧准入保持不变。
+主机 `host/{host,pool}-full.log` 1838/1838、1839/1839，`tools/unit.log`
+100 项，覆盖时间回绕、异常读数、连续性、计数闭合和旧快照。首个 /tmp
+构建因配额失败，保留日志后移至忽略的 scratch 重建。设备结果另记。

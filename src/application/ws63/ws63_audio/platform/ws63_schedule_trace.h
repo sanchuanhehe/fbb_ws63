@@ -103,5 +103,8 @@ audio_result ws63_irq_cost_split(uint32_t parent,uint32_t generation,uint32_t ti
 #ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
 /* Enable the cumulative handler clock after the real Host task starts. */
 void ws63_irq_runtime_enable(void);
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+int ws63_irq_runtime_read_locked(uint32_t *total_us);
+#endif
 #endif
 #endif

@@ -1,3 +1,17 @@
+Host callback wall and handler time (diagnostic BODY only)
+  --pcm-host-wall uses the existing Host stages, paired deferred wakes and
+  cumulative IRQ totals. Select either the retained secure 30 s normal STOP
+  profile or its explicit 3 s observation, with the same watchdog hooks.
+  host_wall.py BUILD_DIR FIRST.bin REPEAT.bin validates two separate 508 B
+  post-retirement AP1 reads at host_wall_report against the pinned ELF layout
+  (llvm-nm) and prints JSON. It neither opens a probe nor flashes or resets a
+  device. Use runtime_image.ap1_read_command with record_range(BUILD_DIR)
+  for the bounded range. Check the device and flash receipt independently.
+  Counts cover 192 consecutive posts after a completed source job. Each
+  interval belongs to its preceding marker. Wall minus bracketed IRQ time
+  still includes preemption. An outstanding deadline is not proof that the
+  subsequent post is unnecessary. Tests: python3 -B tools/ws63_audio/test_host_wall.py
+
 Source accounting replay
   Source accounting revision 1 uses the Host snapshot bounds in the source,
   post and flush readers. Use source_distribution_evidence.py with

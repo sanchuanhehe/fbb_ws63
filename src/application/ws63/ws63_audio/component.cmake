@@ -93,8 +93,9 @@ if("$ENV{WS63_AUDIO_PCM_LAYOUT_CAPTURE}" STREQUAL "1")
 endif()
 if("$ENV{WS63_AUDIO_SYSTEM_NMI}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_BODY_PERIODIC}" STREQUAL "1" OR
-       NOT "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "30000")
-        message(FATAL_ERROR "System NMI observation requires the explicit 30-second BODY experiment")
+       NOT ("$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "30000" OR
+            ("$ENV{WS63_AUDIO_PCM_HOST_WALL}" STREQUAL "1" AND "$ENV{WS63_AUDIO_PCM_DURATION_MS}" STREQUAL "3000")))
+        message(FATAL_ERROR "System NMI observation requires 30-second BODY or the 3-second Host wall window")
     endif()
     list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_audio_nmi.c)
     set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_work.c
@@ -1149,6 +1150,15 @@ if("$ENV{WS63_AUDIO_PCM_TX_IRQ_COST}" STREQUAL "1")
             set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_TX_IRQ_COST=1)
         endif()
     endforeach()
+endif()
+if("$ENV{WS63_AUDIO_PCM_HOST_WALL}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_HOST_DEADLINE_DEFER}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_HOST_HISTORY}" STREQUAL "1")
+        message(FATAL_ERROR "Host wall requires IRQ totals, deferred Host deadline and stage history")
+    endif()
+    set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_work.c ${WS63_AUDIO_DIR}/platform/ws63_schedule_trace.c
+        APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_HOST_WALL=1)
 endif()
 if("$ENV{WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_TX_IRQ_COST}" STREQUAL "1" OR NOT "$ENV{WS63_AUDIO_SYSTEM_NMI}" STREQUAL "1")

@@ -6,6 +6,54 @@
 #ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
 #include "../platform/ws63_schedule_trace.c"
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+#include "ws63_host_wall.h"
+static void wall_account(void)
+{
+    ws63_wall_report r={0};ws63_wall_cursor c={0};
+    uint64_t base=UINT32_MAX-5u;
+    uint32_t irq_start=UINT32_MAX-1u;
+    for(uint32_t n=1;n<=HOST_WALL_POSTS;n++) {
+        uint32_t id=n+100u;
+        wall_enter(&r,&c,7,9,id,22,base,irq_start,n*4u);
+        wall_boundary(&r,&c,1,base+1,irq_start);
+        wall_boundary(&r,&c,1,base+7,irq_start+3u);
+        wall_boundary(&r,&c,22,base+10,irq_start+3u);
+        wall_boundary(&r,&c,0,base+19,irq_start+5u);
+        wall_finish(&r,&c,7,9,id,(int)(n%2u),n%2u?64u:84u,n*4u+n%3u);
+        assert(!r.errors && r.sealed==(n==HOST_WALL_POSTS));
+        base+=24u;irq_start+=6u;
+    }
+    assert(r.first_hi==0 && r.last_hi==1 && r.first_post==101 && r.last_post==292);
+    assert(r.wall_us==192*19 && r.irq_us==192*5 && r.stage[0].intervals==192);
+    assert(r.signals==192 && r.with_timer==128 && r.multiple==64 && r.peak_signals==2 &&
+           r.marked_wall==96*19 && r.marked_irq==96*5);
+    assert(r.stage[1].intervals==384 && r.stage[1].wall_us==192*9 &&
+           r.stage[1].peak_us==6 && r.stage[22].irq_us==192*2);
+    assert(r.marked==96 && r.dirty==192 && r.host_only==96 && r.host_pending==192 &&
+           r.source_pending==96 && r.rx_pending==96);
+    ws63_wall_report frozen=r;
+    wall_enter(&r,&c,7,10,293,22,base,0,0);
+    assert(!memcmp(&r,&frozen,sizeof(r)) && !c.active);
+    for(unsigned i=0;i<10;i++) {
+        r=(ws63_wall_report){0};
+        wall_enter(&r,&c,7,9,1,22,100,100,1);
+        if(i==0)wall_boundary(&r,&c,23,120,105);
+        if(i==1)wall_boundary(&r,&c,1,99,100);
+        if(i==2)wall_boundary(&r,&c,0,101,102);
+        if(i==3)wall_enter(&r,&c,7,9,2,22,110,100,1);
+        if(i==4)wall_boundary(&r,&c,1,(uint64_t)UINT32_MAX+101,100);
+        if(i==5)wall_finish(&r,&c,7,10,1,0,0,1);
+        if(i==6 || i==7) {
+            wall_finish(&r,&c,7,9,1,0,0,1);
+            wall_enter(&r,&c,7,i==6?10u:9u,i==6?2u:3u,22,110,100,1);
+        }
+        if(i==8)wall_finish(&r,&c,7,9,1,0,0,0);
+        if(i==9)wall_finish(&r,&c,7,9,1,0,0,UINT32_MAX);
+        assert(r.sealed && r.errors && !c.active);
+    }
+}
+#endif
 static unsigned depth,irq,reads;
 static long tid=15;
 static uint64_t clock_us=100;
@@ -46,6 +94,11 @@ static void runtime_totals(void)
 {
     unsigned initial_reads=reads;
     irq=1;ws63_irq_runtime_enable();irq=0;
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    wall_account();
+    uint32_t total=0;
+    assert(!ws63_irq_runtime_read_locked(&total));
+#endif
     enter(47,8000);leave(47,8020);
     assert(reads==initial_reads && !irq_runtime_progress.enabled);
     ws63_irq_runtime_enable();
@@ -56,6 +109,9 @@ static void runtime_totals(void)
            irq_runtime_progress.completed==1 && irq_runtime_progress.total_us==30 && rtc_reads==1);
     assert(irq_runtime.completed==3 && !irq_runtime.errors && irq_runtime.total_us==50 &&
            irq_runtime.gle_us==30 && irq_runtime.timer1_us==10 && irq_runtime.other_us==10);
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    assert(ws63_irq_runtime_read_locked(&total) && total==50);
+#endif
     ws63_irq_runtime_enable();
     clock_us=8200;assert(ws63_irq_cost_begin(7,19,3)==AUDIO_OK);
     initial_reads=reads;
@@ -69,6 +125,9 @@ static void runtime_totals(void)
     enter(47,8430);leave(47,8420);
     assert(irq_runtime.total_us==80 && irq_runtime.completed==4 &&
            irq_runtime.errors==3 && irq_runtime_progress.sequence==2 && !irq_runtime.depth);
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    assert(!ws63_irq_runtime_read_locked(&total) && total==50);
+#endif
     irq_runtime.total_us=UINT32_MAX-5u;
     irq_runtime.other_us=irq_runtime.total_us-irq_runtime.gle_us-irq_runtime.timer1_us;
     enter(7,108050);leave(7,108060);

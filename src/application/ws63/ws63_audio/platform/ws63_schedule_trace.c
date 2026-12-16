@@ -263,6 +263,16 @@ static struct {
     uint32_t completed,errors,total_us,gle_us,timer1_us,other_us;
 } irq_runtime;
 
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+/* Task only, under the caller's existing lock. Never sample a partial IRQ. */
+int ws63_irq_runtime_read_locked(uint32_t *total_us)
+{
+    if(!irq_runtime_progress.enabled || irq_runtime.depth || irq_runtime.errors)return 0;
+    *total_us=irq_runtime.total_us;
+    return 1;
+}
+#endif
+
 void ws63_irq_runtime_enable(void)
 {
     if(irq_runtime_progress.enabled || osal_in_interrupt())return;

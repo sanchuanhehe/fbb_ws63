@@ -730,10 +730,32 @@ audio_result ws63_native_work_source_core_read(uint32_t parent,uint32_t generati
     osal_irq_restore(key);return r;
 }
 #endif
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+#if !defined(WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS) || !defined(WS63_AUDIO_PCM_HOST_STAGES) || !defined(WS63_RX_WAKE_TRACE)
+#error "Host wall observation requires the existing IRQ, Host and RX wake witnesses"
+#endif
+#include "ws63_host_wall.h"
+static ws63_wall_report host_wall_report __attribute__((used));
+static ws63_wall_cursor wall_cursor;
+static void host_wall_stamp(unsigned next,uint64_t now)
+{
+    uint32_t irq;
+    if(!ws63_irq_runtime_read_locked(&irq))wall_invalid(&host_wall_report,&wall_cursor);
+    else wall_boundary(&host_wall_report,&wall_cursor,next,now,irq);
+}
+#endif
 static __attribute__((noinline)) int source_host_enter(void)
 {
     if(source_jobs.running){(void)source_reject(AUDIO_E_CONTEXT);return 0;}
     source_jobs.running=1;source_jobs.post=work.stats.posted;source_jobs.entered_us=trace_clock();
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    if(!host_wall_report.sealed && (host_wall_report.posts || source_jobs.stats.completed)) {
+        uint32_t irq;
+        if(!ws63_irq_runtime_read_locked(&irq))wall_invalid(&host_wall_report,&wall_cursor);
+        else wall_enter(&host_wall_report,&wall_cursor,source_jobs.stats.parent,source_jobs.stats.generation,
+            source_jobs.post,WS63_HOST_STAGE_LAST,source_jobs.entered_us,irq,work.stats.host_timer_signals);
+    }
+#endif
 #ifdef WS63_AUDIO_SOURCE_CORE_ENTRY
     source_core_point.seen=0;source_core_point.entry=0;source_core_point.result=AUDIO_E_STATE;
 #ifdef WS63_AUDIO_PCM_CORE_DISPATCH
@@ -902,6 +924,13 @@ static __attribute__((noinline)) void source_host_leave(void)
     post_tx_cost_end(); /* existing task/IRQ slot released before cold readers */
 #endif
     uint64_t now=trace_clock();
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    if(wall_cursor.active) {
+        host_wall_stamp(0,now);
+        wall_finish(&host_wall_report,&wall_cursor,source_jobs.stats.parent,source_jobs.stats.generation,
+            source_jobs.post,source_jobs.marked!=0,work.dirty,work.stats.host_timer_signals);
+    }
+#endif
     if(source_jobs.marked) {
         ws63_source_job_sample *r=&source_jobs.current;r->host_exit_us=now;
         r->valid=now>=r->generated_us && now>=r->host_enter_us && now>=r->due_us;
@@ -1155,12 +1184,18 @@ __attribute__((noinline)) audio_result ws63_native_work_stage(unsigned stage)
         if(!now || now<source_jobs.entered_us || now<host_stage.begin_us)result=AUDIO_E_DATA;
         else {
             host_stage.begin_us=now;host_stage.stage=stage;host_stage.post=source_jobs.post;++host_stage.marks;
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+            if(wall_cursor.active)host_wall_stamp(stage,now);
+#endif
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY
             host_history_mark(stage,now);
 #endif
         }
     }
     if(result!=AUDIO_OK) {
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+        if(wall_cursor.active)wall_invalid(&host_wall_report,&wall_cursor);
+#endif
         host_stage.stage=host_stage.post=0;host_stage.begin_us=0;
         if(host_stage.errors!=UINT32_MAX)++host_stage.errors;
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY
