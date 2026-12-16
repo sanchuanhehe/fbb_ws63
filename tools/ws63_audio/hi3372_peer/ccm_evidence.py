@@ -511,7 +511,40 @@ def packet_row(i, p, fitted):
                 length=length,tx_sn=sn,scan_bounds=spans,if_fit_holds=choices)
 
 
-def packet_index(result, source):
+def packet_paths(rows, joint):
+    """Keep only whole-window combinations. Never select one using local status."""
+    require(rows and joint['routes'] and joint['actual_lost_scans'] is None and
+            joint['selected_path'] is None and joint['unique_pairs']==0, 'invalid conditional routes')
+    columns=[]
+    for i,row in enumerate(rows):
+        choices=row['if_fit_holds']
+        by_key={(c['event'],c['sender'],c['mhz']):k for k,c in enumerate(choices)}
+        require(i==row['position'] and choices and len(by_key)==len(choices), 'invalid position choices')
+        columns.append(by_key)
+    paths=defaultdict(list)
+    for r in joint['routes']:
+        require(len(r['events'])==len(r['roles'])==len(r['mhz'])==len(rows) and
+                r['phase'] in ('earliest','latest'), 'incomplete indexed route')
+        pick=[]
+        tx,rx=[],[]
+        for i,key in enumerate(zip(r['events'],r['roles'],r['mhz'],strict=True)):
+            require(key in columns[i], 'unbound indexed route')
+            pick.append(columns[i][key])
+            c=rows[i]['if_fit_holds'][pick[-1]]
+            if c['sender']=='T':
+                tx.append(dict(position=i,event=c['event'],tickets=[h['ticket'] for h in c['t_loads']]))
+            else:
+                rx.append(dict(position=i,event=c['event'],ordinals=[c['t_rx']['ordinal']]))
+        require(tx==r['t_tx'] and rx==r['t_rx'], 'crossed route descriptor')
+        paths[tuple(pick)].append({k:r[k] for k in ('phase','mode','policy','min_scans','control_extensions')})
+    for i,options in enumerate(columns):
+        require({p[i] for p in paths}==set(options.values()), 'orphan packet choice')
+    return dict(selected_path=None,actual_lost_scans=None,gate_scans=joint['gate_scans'],
+                scans_per_us=joint['scans_per_us'],
+                alternatives=[dict(choice_indices=list(p),fits=fits) for p,fits in paths.items()])
+
+
+def packet_index(result, source, *, with_routes=False):
     """Restricted to the single sealed CDC1 replay. No data bytes or individual tags."""
     t=result['transition']
     blob=source.read_bytes()
@@ -523,13 +556,16 @@ def packet_index(result, source):
             ('actual_direction','sender_mic','receiver_mic','status_8010_is_mic')),
             'unknown CDC1 verdict format')
     rows=[packet_row(i,p,r) for i,(p,r) in enumerate(zip(edge['positions'],d['rows'],strict=True))]
-    return dict(trial=result['window'],member=result['member'],t_owner=result['owner'],
+    report=dict(trial=result['window'],member=result['member'],t_owner=result['owner'],
                 edge_sha256=t['edge_sha256'],iq_sha256=edge['iq_sha256'],uart_sha256=result['uart'],
                 selectors=result['selectors'],position_counts=d['position_counts'],rows=rows,
                 unique_pairs=d['unique_pairs'],independent_checks=edge['independent_mic_checks'],
                 unknown_for_every_position=dict(selected_txpd=None,paired_rxpd=None,direction=None,
                     engine_algorithm=None,payload_count=None,sender_mic=None,receiver_mic=None,
                     status_8010_is_mic=None))
+    if with_routes:
+        report['joint_choices']=packet_paths(rows,t['joint_routes'])
+    return report
 
 
 def descriptor_aliases(positions, packets, holds, ref):
@@ -1276,15 +1312,16 @@ if __name__ == '__main__':
     parser.add_argument('--pd-aliases', action='store_true', help='check repeated public PD fields against sealed RF extents')
     parser.add_argument('--joint-routes', action='store_true', help='compare whole RF paths and conditional scan deficits to T holds')
     parser.add_argument('--directional-pds', action='store_true', help='separate conditional T transmit and reverse RX records on joint routes')
-    parser.add_argument('--packet-index', action='store_true', help='only the CDC1 per-position evidence table, requires --edge-report')
+    parser.add_argument('--packet-index', action='store_true', help='CDC1 position table, requires --edge-report. Add --joint-routes to preserve whole-window choices')
     parser.add_argument('--compare-sdk', type=Path, action='append', default=[],
                         help='additional SDK source root to compare only with --rx-control')
     args = parser.parse_args()
     if args.packet_index:
-        if not args.edge_report or any(v for k,v in vars(args).items() if k not in ('packet_index','edge_report')):
-            parser.error('use --packet-index with --edge-report only')
+        if not args.edge_report or any(v for k,v in vars(args).items() if k not in ('packet_index','edge_report','joint_routes')):
+            parser.error('use --packet-index with --edge-report and optionally --joint-routes')
         evidence = review(edge_report=args.edge_report, directional_pds=True)
-        print(json.dumps(packet_index(evidence,args.edge_report),indent=2,sort_keys=True,allow_nan=False))
+        print(json.dumps(packet_index(evidence,args.edge_report,with_routes=args.joint_routes),
+                         indent=2,sort_keys=True,allow_nan=False))
         parser.exit()
     if args.compare_sdk and not args.rx_control:
         parser.error('--compare-sdk requires --rx-control')

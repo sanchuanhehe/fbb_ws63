@@ -1402,3 +1402,37 @@ r=artifacts/ws63-audio/hi3372-ccm-index-20261217
 bash "$r/replay.sh"
 bash artifacts/ws63-audio/hi3372-ccm-dual-result-20261216/evaluate.sh check
 ```
+
+### 2026-12-17　CDC1 同包核对时保留整窗约束
+
+从 6d9509812 继续离线复核。逐位置表列出各种方向解释，单独选取每行的一种
+可能把互斥的发送与拒收读点拼在一起。例如把组 113 解释为 T 发，唯一在手
+的是票 98。此时组 115 不能再取 G 发且 T 读到 0x8010 的那一项。
+这项约束只在原窗口拟合条件下成立，票据在手也不能证明选中发射。
+
+`ccm_evidence.py --packet-index --joint-routes` 按事件组、发送端及频点
+复核同一整窗路径的每个位置。保留全部起点边界，未用状态字挑选任何一条。
+用旧方向表独立复算，34 个 CRC24 合格视图、28 个条件位置、8 行边界解释
+均可逐项还原。位置 25～27 对应组 113、115、116，G/T 表示假定的发送端。
+
+| 末三组的解释 | 最少未观测扫描数（模型） |
+| --- | ---: |
+| GGG | 0 |
+| GGT、GTT、TTT | 各 24125 |
+| GTG、TGG、TGT、TTG | 无可行整窗路径 |
+
+16 MS/s 下 24125 点对应 1507.8125 µs。实际丢样数未知，不能据此选 GGG。
+两端仍无可唯一绑定的选中 TXPD、空口和 RXPD 组合。发送端独立 MIC、
+接收端预期 MIC 均未执行，0x8010 专属含义仍缺证。需要原厂在役成员
+按同包身份给出独立校验布尔值和 IOB 拒因。旧成员已经退场。
+
+未新增采集、烧录或密钥读取。方格工具 753 项通过，旧表保持逐字节一致，
+3 组不兼容参数按预期拒绝，原业务 paired 仍退出 1。清单 11 项，SHA-256
+`869f01f8444734e411fa8bccafc2b01bd09ffd40b5780635f935d7716b2bd761`。
+
+```bash
+r=artifacts/ws63-audio/hi3372-ccm-path-index-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+bash "$r/replay.sh"
+bash artifacts/ws63-audio/hi3372-ccm-dual-result-20261216/evaluate.sh check
+```

@@ -5,7 +5,7 @@ from ccm_evidence import (bind_rx, bind_tx, compare_suite, packet_coverage,
                           retirement_frequencies, bin_conflicts, member_intervals,
                           return_coverage, published_head, completion_scope,
                           local_candidate, descriptor_aliases, route_coverage, directional_coverage,
-                          packet_row)
+                          packet_row, packet_paths)
 
 
 class PublicationTest(unittest.TestCase):
@@ -47,6 +47,48 @@ def radio_track():
 def rx(ev, word):
     return dict(event=ev,offset=720,length=324,ordinal=1,status=word,base=ev,
                 child='SM4',sed76=ev,valid=True)
+
+
+class PacketPaths(unittest.TestCase):
+    def setUp(self):
+        self.rows = [dict(position=i, if_fit_holds=[
+            dict(event=e, sender='G', mhz=2440, t_rx=dict(ordinal=55+i)),
+            dict(event=e, sender='T', mhz=2440, t_loads=[] if i else [dict(ticket=98)])])
+            for i,e in enumerate([113,115])]
+        self.joint = dict(gate_scans=2000, scans_per_us=16, unique_pairs=0,
+                          actual_lost_scans=None, selected_path=None, routes=[])
+        for phase in ('earliest','latest'):
+            for roles in ('GG','GT','TT'):
+                self.joint['routes'].append(dict(
+                    phase=phase, mode='folded', policy='hold_and', min_scans=0, control_extensions=[dict(min_scans=0,paths=1)],
+                    events=[113,115], roles=roles, mhz=[2440,2440],
+                    t_tx=[dict(position=i,event=e,tickets=[] if i else [98])
+                          for i,e in enumerate([113,115]) if roles[i]=='T'],
+                    t_rx=[dict(position=i,event=e,ordinals=[55+i])
+                          for i,e in enumerate([113,115]) if roles[i]=='G']))
+
+    def test_cross_product_is_not_a_route(self):
+        result=packet_paths(self.rows,self.joint)
+        alternatives=result['alternatives']
+        self.assertEqual([a['choice_indices'] for a in alternatives],[[0,0],[0,1],[1,1]])
+        for a in alternatives:
+            self.assertEqual([f['phase'] for f in a['fits']],['earliest','latest'])
+        self.assertIsNone(result['selected_path'])
+        self.assertIsNone(result['actual_lost_scans'])
+
+    def test_reject_inconsistent_owner_or_paths(self):
+        for k,v in [('selected_path',0),('unique_pairs',1),('actual_lost_scans',0),
+                    ('routes',[]),('routes',self.joint['routes'][:2])]:
+            with self.subTest(k=k),self.assertRaises(ValueError):
+                packet_paths(self.rows,{**self.joint,k:v})
+        first,*rest=self.joint['routes']
+        for k,v in [('roles','G'),('events',[113,116]),('mhz',[2442,2440]),('t_rx',[]),
+                    ('t_tx',[dict(position=0,event=113,tickets=[98])])]:
+            with self.subTest(k=k),self.assertRaises(ValueError):
+                packet_paths(self.rows,dict(self.joint,routes=[{**first,k:v},*rest]))
+        self.rows[0]['if_fit_holds'][1]['t_loads'][0]['ticket']=97
+        with self.assertRaises(ValueError):
+            packet_paths(self.rows,self.joint)
 
 
 class DirectionalDescriptors(unittest.TestCase):

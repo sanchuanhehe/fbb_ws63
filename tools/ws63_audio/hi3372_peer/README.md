@@ -3251,7 +3251,7 @@ PYTHONPATH=$w:$w/hi3372_peer python3 -B "$w/hi3372_peer/ccm_evidence.py" \
   cmp - "$a/hi3372-ccm-index-20261217/packets.json"
 ```
 
-`--packet-index` 仅与 `--edge-report` 组合。它先执行原有完整窗口与方向核对，
+`--packet-index` 需要 `--edge-report`，可另选 `--joint-routes`。它先执行原有完整窗口与方向核对，
 再对同一清单生成精简索引。旧入口保持原输出。每个位置仅一行，
 `views` 为接收通道、起始扫描号、数字频点，`rails` 按观察列触顶分量数。
 `scan_bounds` 按不同起点保留区间，以扫描点计，左闭右开。假设 4 B MIC 时，
@@ -3264,6 +3264,25 @@ PYTHONPATH=$w:$w/hi3372_peer python3 -B "$w/hi3372_peer/ccm_evidence.py" \
 `count_if_base_applies` 仅用接收读点基准和候选空口发送 SN。
 两者均按 39 位回绕，不作实际引擎计数。位置、票据、事件组和描述符地址
 各有独立作用域。`unknown_for_every_position` 下的空值表示无逐包判定。
+
+### CDC1 跨位置的方向组合
+
+同一次窗口的多个位置要一起解释时，加上 `--joint-routes`。仅重放封存的
+观察，依赖和输入同上，无设备访问。单独的 `--packet-index` 保留旧输出。
+
+```bash
+a=artifacts/ws63-audio
+w=tools/ws63_audio
+PYTHONPATH=$w:$w/hi3372_peer python3 -B "$w/hi3372_peer/ccm_evidence.py" \
+    --packet-index --joint-routes --edge-report "$a/hi3372-ccm-edges-20261216/audit.json" |
+    cmp - "$a/hi3372-ccm-path-index-20261217/indexed.json"
+```
+
+`joint_choices.alternatives` 中每项覆盖整窗。第 i 个 `choice_indices` 值 k
+指向 `rows[i].if_fit_holds[k]`，均从 0 计。按一整行索引向量读取，禁止将不同
+路径的局部选项自由组合。`fits` 保留对应的起点解释、频率假设、调度策略、
+条件扫描缺口下界和控制延伸计数。两种起点拟合可以共用同一组索引，不增加
+实测包数。实际路径和丢样数保持未知。不得据此给发送、接收或拒因赋值。
 
 ### 方格本地 STOP 的末次等待
 
