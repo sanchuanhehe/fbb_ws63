@@ -10543,6 +10543,13 @@ envelopes.first_selection 分开记录 TX 与 RX 的脱敏控制位，缺包不�
 主机用例可从根目录用 PYTHONPATH=tools/ws63_audio python3 -B -m unittest
 test_gfsk2m_build test_gfsk2m_evidence test_periodic_native_snapshot 运行。
 
+同一离线命令加 --first-native 可额外检查双 WS63 直交付模式的首帧。
+输入仍为同次结束后的记录，仅重读本地制品，不接触设备，不写 UART。
+first_native.directions 以发送节点 1 或 2 为键，给出两端脱敏描述符字段、
+本地组基准、有效 320 B 与方向斜坡的全字节比较、回调序号和 CRC32。
+不将尾部作为 MIC，不建立空口包身份。matched 不证明其余帧、相位或消费合格。
+缺任一证据时该选项退出非零，原 strict_pass 为假时始终退出非零。
+
 309 RXPD transition, isolated FangGe G media
   Use build_audio.py --vendor-rxpd-window only with the pinned
   --vendor-tx-retire --query-media follower and its protected prerequisites.

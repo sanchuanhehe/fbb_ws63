@@ -2,6 +2,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import channel_map_evidence as maps
 import gfsk2m_evidence as gf
@@ -62,6 +63,58 @@ def mapped(node):
     e = expected(node)
     del e['pcm_retired_report_version']
     return maps.board(map_trace(node),e)
+
+
+class FirstNative(unittest.TestCase):
+    def test_checked_layout_selects_only_business_bytes(self):
+        rows = [dict(kind=k, generation=1, epoch=k, ticket=1-k, length=320, raw=324,
+                     counter=14, event=14, status=0x8080, control=0,
+                     bytes_hex='ab'*320+'deadc0de'*2) for k in (0,1)]
+        raw = bytearray(196)
+        raw[5],raw[15],raw[64],raw[70],raw[76] = 15,20,14,14,14
+        good = raw.hex()
+        captures = {'5':bytes(28).hex(),'7':good,'0':bytes(72).hex(),'1':good}
+        mem = dict(pd=1,block=8,original=10,offset=12)
+        packet = dict(observation_pass=True,captures=captures,memory=mem)
+        board = dict(node=1,suite={},checks=dict.fromkeys(('declared','child','mapped','physical','service','suite'),True),
+            legacy_pcm_checks=dict(pcm_callback_digests=True),retired=dict(callback_samples=[{}]),
+            envelopes=dict(checks=dict.fromkeys(('same_installation','first_tx','tx_capture','rx_capture','rx_first_four'),True)))
+        with patch.object(gf.pcm,'native_layout_observation',return_value=dict(complete=True,records=rows)), \
+             patch.object(gf.pcm,'native_tx_envelope_observation',return_value=packet), \
+             patch.object(gf.pcm,'native_rx_envelope_observation',return_value=packet):
+            sample = gf._first_native(b'',board)
+            self.assertEqual(sample['rx'][1],bytes([0xab])*320)
+            self.assertNotIn('captures',sample['tx'][0])
+            for row,k,v in ((rows[1],'epoch',2),(rows[0],'ticket',2),(rows[1],'generation',2),
+                            (rows[0],'event',13),(rows[0],'raw',320),(rows[1],'length',318),
+                            (captures,'1',good[:30]+'00'+good[32:]),(captures,'7',good[:152]+'0f'+good[154:]),
+                            (packet,'observation_pass',False),(board['checks'],'suite',False)):
+                with self.subTest(field=k), patch.dict(row,{k:v}), self.assertRaises(ValueError):
+                    gf._first_native(b'',board)
+
+    def test_direction_and_content_cannot_be_inferred_from_the_event(self):
+        for n,base,crc in ((1,0x1001,'b9a27f3a'),(2,0x8002,'c5e02d30')):
+            ramp = b''.join((base+i).to_bytes(2,'little') for i in range(160))
+            tx = dict(B=8,P0=10,F=12,D=12,pd24=324,group=14,bases=[14,14],selector=0x1400)
+            rx = dict(group=14,bases=[14,14],selector=0x1400,pd26=0x2890)
+            cb = dict(frame=0,sequence=14,crc32=crc)
+            def match(node=n,payload=ramp):
+                return gf._compare_native(node,dict(tx=(tx,ramp)),dict(rx=(rx,payload),callback=cb))['matched']
+            self.assertTrue(match())
+            self.assertFalse(match(3-n))
+            self.assertFalse(match(payload=ramp[:178]+bytes([ramp[178]^1])+ramp[179:]))
+            for row,k,v in ((tx,'F',10),(tx,'D',14),(tx,'pd24',320),(rx,'pd26',320<<5),
+                            (tx,'group',13),(rx,'selector',0),(rx,'bases',[14,15]),
+                            (cb,'sequence',13),(cb,'crc32','ffffffff'),(cb,'frame',1)):
+                with self.subTest(field=k), patch.dict(row,{k:v}):
+                    self.assertFalse(match())
+
+    def test_no_join_without_bound_peers(self):
+        with tempfile.TemporaryDirectory() as name:
+            r = gf.campaign(Path(name),first=True)
+            self.assertFalse(r['first_native']['matched'])
+            self.assertEqual(r['first_native']['directions'],{})
+            self.assertFalse(r['strict_pass'])
 
 
 class ProfileFence(unittest.TestCase):

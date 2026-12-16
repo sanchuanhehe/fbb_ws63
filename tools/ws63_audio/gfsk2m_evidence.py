@@ -9,6 +9,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import zlib
 
 import channel_map_evidence as maps
 from pcm_observation_evidence import consumption_observation, pcm_open_preflight_observation
@@ -389,12 +390,95 @@ def _sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def campaign(path):
+def _first_native(data, board):
+    """Read only the checked prefix. Never copy controller trailers to the report."""
+    n = board['node']
+    checks = board['checks']
+    evidence = board['envelopes']['checks']
+    if not (all(checks[k] for k in ('declared','child','mapped','physical','service')) and
+            checks.get('suite',True) and board['legacy_pcm_checks']['pcm_callback_digests'] and
+            all(evidence[k] for k in ('same_installation','first_tx','tx_capture','rx_capture','rx_first_four'))):
+        raise ValueError('missing local identity')
+    layout = pcm.native_layout_observation(data,n)
+    if not layout['complete'] or len(layout['records']) != 2:
+        raise ValueError('layout')
+    ends = {}
+    for kind,name,decode,pdi,si in ((0,'tx',pcm.native_tx_envelope_observation,'5','7'),
+                                    (1,'rx',pcm.native_rx_envelope_observation,'0','1')):
+        # The shared parsers check controller ownership, PD readback, address
+        # bounds, SED redaction and equality to the corresponding layout row.
+        packet = decode(data,n,1)
+        selection = packet_selection(packet,si)
+        if (not selection or selection['protection'] != 0xf00 or
+                selection['selector'] not in (0,0x1400) or ('suite' in board and selection['selector']!=0x1400)):
+            raise ValueError('unprotected or incomplete')
+        pd, sed = (bytes.fromhex(packet['captures'][key]) for key in (pdi,si))
+        row, = (r for r in layout['records'] if r['kind'] == kind)
+        if (row['generation'] != 1 or row['epoch'] != kind or row['ticket'] != 1-kind or
+                row['length'] != 320 or row['raw'] != 324 or
+                row['counter'] != row['event'] or row['event'] != int.from_bytes(sed[76:78],'little')):
+            raise ValueError('event or extent')
+        fields = dict(**selection, group=row['event'], pd=packet['memory']['pd'],
+                      bases=[int.from_bytes(sed[i:i+6],'little') & ((1<<39)-1) for i in (64,70)])
+        if kind:
+            fields.update(pd2=row['status'],pd4=row['control'],pd24_bit6=(pd[24]>>6)&1,
+                          pd26=int.from_bytes(pd[26:28],'little'))
+        else:
+            m = packet['memory']
+            fields.update(B=m['block'],P0=m['original'],F=m['offset'],D=m['offset'],
+                          pd2_low5=pd[2]&31,pd8=int.from_bytes(pd[8:10],'little'),
+                          pd24=int.from_bytes(pd[24:26],'little'))
+        ends[name] = fields, bytes.fromhex(row['bytes_hex'][:640])
+    ends['callback'] = board['retired']['callback_samples'][0]
+    return ends
+
+
+def _compare_native(source_node, source, receiver):
+    tx, before = source['tx']
+    rx, after = receiver['rx']
+    cb = receiver['callback']
+    base = {1:0x1001,2:0x8002}[source_node]
+    expected = b''.join((base+i).to_bytes(2,'little') for i in range(160))
+    checks = dict(group=tx['group']==rx['group']==cb['sequence'],
+        observed_bases=tx['bases'][0]==tx['group'] and rx['bases'][1]==rx['group'],
+        selector=tx['selector']==rx['selector'], length=(tx['pd24']&2047)==(rx['pd26']>>5)==324,
+        aligned=tx['B']+2==tx['P0']==tx['F']-2 and tx['D']==tx['F'] and tx['F']%4==0,
+        first_pattern=before==after==expected,
+        callback=cb['frame']==0 and cb['crc32']==f'{zlib.crc32(expected):08x}')
+    return dict(tx=tx,rx=rx,callback=cb,checks=checks,matched=all(checks.values()))
+
+
+def native_first(report, records):
+    """A separate first-packet comparison, independent of whole-stream phase and STOP."""
+    out = dict(scope='Opaque GFSK 2 MHz. First checked PCM bytes and callback digest only. '
+                     'No physical TX selection, RF, actual engine count, MIC, timing or sink verdict.',
+               matched=False,directions={})
+    try:
+        gates = report['comparison']['checks']
+        if not (report['capture_complete'] and all(gates[k] for k in
+                ('full_parent','maps','methods','request_response','first_in_both_directions')) and
+                gates.get('same_suite',True)):
+            raise ValueError('unbound pair')
+        ends = {}
+        for sn, n in (('23121301',1),('23121305',2)):
+            b = report['boards'][sn]
+            if not report['inputs'][sn]['matched'] or b['node'] != n:
+                raise ValueError('unbound image')
+            ends[n] = _first_native(records[sn],b)
+        out['directions'] = {str(n):_compare_native(n,ends[n],ends[3-n]) for n in (1,2)}
+        out['matched'] = all(item['matched'] for item in out['directions'].values())
+    except INVALID as error:
+        out['incomplete'] = type(error).__name__
+    return out
+
+
+def campaign(path, *, first=False):
     root = Path(path)
     result = dict(scope='Offline WS63/WS63 opaque diagnostic only. '
         'Four independent callback CRCs per peer plus endpoint validation counts. TX return is not confirmation. '
         'No RF, MIC, clock, FangGe, M0-M5, performance or firmware deployment verdict.',
         observation_pass=False, strict_pass=False, full_acceptance=False, boards={}, inputs={})
+    records = {}
     try:
         raw = (root/'campaign.json').read_bytes()
         campaign_hash = result['campaign_sha256'] = _sha(raw)
@@ -410,6 +494,8 @@ def campaign(path):
         result['capture_complete'] = capture
         for sn,e in expected.items():
             data, provenance = campaign_boot_epoch(root/(sn+'.uart.bin'),root/'campaign.json',e['node']-1)
+            if first:
+                records[sn] = data
             result['inputs'][sn] = provenance
             result['boards'][sn] = board(data,e)
             build = Path(e['build'])
@@ -436,12 +522,16 @@ def campaign(path):
     finally:
         for one in result['boards'].values():
             one.pop('pcm_session',None)
+    if first:
+        result['first_native'] = native_first(result,records)
     return result
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('campaign', type=Path)
-    review = campaign(parser.parse_args().campaign)
+    parser.add_argument('--first-native',action='store_true',help='also compare both first native PCM vectors')
+    args = parser.parse_args()
+    review = campaign(args.campaign,first=args.first_native)
     print(json.dumps(review, indent=2, sort_keys=True))
-    raise SystemExit(0 if review['strict_pass'] else 1)
+    raise SystemExit(0 if review['strict_pass'] and (not args.first_native or review['first_native']['matched']) else 1)
