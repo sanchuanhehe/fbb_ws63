@@ -339,6 +339,10 @@ static audio_result submit(audio_context *c, audio_stream_handle h, const void *
     else if (c->stats.tx_used == AUDIO_TX_SLOTS) { r = AUDIO_E_QUEUE_FULL; }
     else if (!c->stats.credits) { r = AUDIO_E_NO_CREDIT; }
     else if (c->ticket == UINT32_MAX) { r = AUDIO_E_RESOURCE; }
+    else if (c->tx_tail>AUDIO_TX_SLOTS || c->tx_head>AUDIO_TX_SLOTS ||
+             (!c->tx_head != !c->tx_tail) ||
+             (c->tx_tail && (c->tx[c->tx_tail-1u].state!=1 ||
+                             c->tx[c->tx_tail-1u].next_queued))) { r=AUDIO_E_DATA; }
     else {
         for (size_t i=0; i<AUDIO_TX_SLOTS; ++i) {
             audio_tx_slot *s = &c->tx[i];
@@ -350,6 +354,14 @@ static audio_result submit(audio_context *c, audio_stream_handle h, const void *
             /* Publish identity with the owned bytes, before notify_submit can
              * preempt this producer and drain/free the slot on the Host. */
             s->source=source?*source:(audio_tx_source_stamp){0};
+            /* Free slots may be reused in any order, including from sent().
+             * Link the owned copy while still holding the publication lock. */
+            _Static_assert(AUDIO_TX_SLOTS<=UINT8_MAX,"one-based TX slot");
+            uint8_t id=(uint8_t)(i+1u);
+            s->next_queued=0;
+            if(c->tx_tail)c->tx[c->tx_tail-1u].next_queued=id;
+            else c->tx_head=id;
+            c->tx_tail=id;
             c->stats.credits--; c->stats.submitted++; c->stats.tx_used++;
             if (c->stats.tx_used > c->stats.tx_high_water) { c->stats.tx_high_water = c->stats.tx_used; }
             break;
@@ -609,7 +621,8 @@ audio_result audio_backend_rearm(audio_context *c)
     uintptr_t k=lock(c);audio_result r=AUDIO_OK;
     if(c->polling)r=AUDIO_E_CONTEXT;
     else if(c->state!=AUDIO_FAULTED)r=AUDIO_E_STATE;
-    else if(c->pending || c->completed || c->source_borrows || c->stats.tx_used || c->stats.rx_used ||
+    else if(c->pending || c->completed || c->source_borrows || c->tx_head || c->tx_tail ||
+            c->stats.tx_used || c->stats.rx_used ||
             c->stats.credits!=c->backend.tx_credits)r=AUDIO_E_BUSY;
     else if(c->generation==UINT32_MAX)r=AUDIO_E_RESOURCE;
     if(r==AUDIO_OK) {
@@ -774,7 +787,9 @@ audio_result audio_backend_radio(audio_context *c,uint32_t generation,int lost)
 }
 static void clear_tx_quiescent(audio_context *c)
 {
+    c->tx_head=c->tx_tail=0;
     for (size_t i=0; i<AUDIO_TX_SLOTS; ++i) {
+        c->tx[i].next_queued=0;
         if (c->tx[i].state && c->tx[i].state != 3) {
             c->tx[i].state = 3; c->tx[i].result = AUDIO_E_CANCELLED;
         }
@@ -952,14 +967,50 @@ static inline __attribute__((always_inline)) void tx_complete(audio_context *c,a
 
 static void tx_poll(audio_context *c)
 {
-    for (size_t i=0; i<AUDIO_TX_SLOTS; ++i) {
+    uint32_t through=UINT32_MAX;
+    int corrupt=0;
+    for (size_t at=0; at<AUDIO_TX_SLOTS;) {
 #ifdef WS63_AUDIO_PCM_CORE_SCAN
-        uintptr_t k=0;i=core_scan_tx(c,i,&k);if(i==AUDIO_TX_SLOTS)break;
+        uintptr_t k=0;at=core_scan_tx(c,at,&k);if(at==AUDIO_TX_SLOTS)break;
 #else
         uintptr_t k = lock(c);
 #endif
-        audio_tx_slot *s = &c->tx[i];
+        audio_tx_slot *s = &c->tx[at++];
         if (s->state == 1) {
+            /* A callback can refill even the slot just visited. Tickets never
+             * wrap. Leave later submissions for the next Host turn, but still
+             * retire completions and honour STOP/fault cancellation. */
+            if(corrupt || (s->ticket>through && c->state==AUDIO_STREAMING && !c->backend_fault)) {
+                unlock(c,k);continue;
+            }
+            /* The scan finds work, not its order. Revisit this position if a
+             * different slot owns the oldest ticket. Each pop removes one
+             * distinct handoff from the bounded batch. */
+#ifdef WS63_AUDIO_PCM_CORE_SCAN
+            /* Do not touch a fifth slot under the scan lock. Only this poll
+             * can pop the head. A producer may append during the handoff. */
+            if(c->tx_head!=at) {
+                unlock(c,k);k=lock(c);
+            }
+#endif
+            unsigned head=c->tx_head;
+            if(!head || head>AUDIO_TX_SLOTS || !c->tx_tail || c->tx_tail>AUDIO_TX_SLOTS ||
+               c->tx[head-1u].state!=1 || c->tx[head-1u].ticket>s->ticket ||
+               c->tx[head-1u].next_queued>AUDIO_TX_SLOTS || c->tx[head-1u].next_queued==head ||
+               (!c->tx[head-1u].next_queued != (head==c->tx_tail))) {
+                /* Never lend a corrupt index or retire a possibly native copy. */
+                if(!c->backend_fault) {
+                    core_fault_record(c,AUDIO_FAULT_TX_ORDER,AUDIO_E_DATA,0);
+                    c->backend_fault=AUDIO_E_DATA;
+                }
+                corrupt=1; /* Keep scanning for independent state-3 completions. */
+                unlock(c,k);continue;
+            }
+            if(head!=at)--at;
+            s=&c->tx[head-1u];
+            c->tx_head=s->next_queued;
+            if(!c->tx_head)c->tx_tail=0;
+            s->next_queued=0;
             /* Earlier completion callbacks may have taken arbitrary task time.
              * One fresh sample at the locked handoff gates expiry and timestamps
              * dispatch. The backend still checks its later deadline. */
@@ -989,6 +1040,10 @@ static void tx_poll(audio_context *c)
             }
         }
         if (s->state != 3) { unlock(c,k); continue; }
+        /* Producers can append during transmit while all existing copies
+         * remain charged. Freeze before the first reuse, not at poll entry:
+         * at most AUDIO_TX_SLOTS copies can enter this handoff batch. */
+        if(through==UINT32_MAX)through=c->ticket;
         tx_complete(c,s,k);
     }
 }

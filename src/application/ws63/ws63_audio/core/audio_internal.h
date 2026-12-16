@@ -15,6 +15,7 @@ typedef struct {
 _Static_assert(sizeof(audio_tx_source_stamp)==40,"bounded metadata in the existing TX slot");
 typedef struct {
     uint8_t state; /* 0 free, 1 queued, 2 native in-flight, 3 completion pending */
+    uint8_t next_queued; /* index + 1, only for state 1 */
     uint32_t ticket, generation;
     uint64_t deadline_us,submitted_us,generated_us;
     audio_result result;
@@ -55,6 +56,7 @@ struct audio_context {
     audio_core_fault_observation first_core_fault;
     uint64_t previous_sink_us;
     uint8_t rx_borrowed,sink_borrowed,stop_trace_fault; /* slot index+1 / trace fault */
+    uint8_t tx_head,tx_tail; /* pending handoffs in acceptance order, index + 1 */
     uint64_t poll_time;
     uint64_t rebuffer_due;
     uint16_t rebuffer_sequence;

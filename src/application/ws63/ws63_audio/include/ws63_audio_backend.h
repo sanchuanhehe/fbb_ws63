@@ -202,8 +202,9 @@ audio_result audio_backend_radio(audio_context *ctx,uint32_t generation,int lost
 /* First actual core fault in the current stream. Private observation, not
  * radio failure classification or a cleanup certificate. Preserved through
  * rearm, replaced at the next successful START or a newer generation fault.
- * BACKEND_NOTICE has no clock sample: do not manufacture an ISR/task time. */
-enum { AUDIO_FAULT_RX_WATCHDOG=1,AUDIO_FAULT_BACKEND_NOTICE=2,AUDIO_FAULT_CONTROL_TIMEOUT=3 };
+ * BACKEND_NOTICE and TX_ORDER do not sample an additional clock. */
+enum { AUDIO_FAULT_RX_WATCHDOG=1,AUDIO_FAULT_BACKEND_NOTICE=2,AUDIO_FAULT_CONTROL_TIMEOUT=3,
+       AUDIO_FAULT_TX_ORDER=4 };
 typedef struct {
     uint64_t observed_us,last_rx_us,streaming_since_us,poll_time_us,operation_deadline_us;
     uint64_t rx_accepted,rx_delivered;

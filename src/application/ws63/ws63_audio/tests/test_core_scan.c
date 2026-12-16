@@ -26,12 +26,113 @@ static void counted_init(fixture *f,unsigned credits)
     f->core.backend.lock=counted_take;f->core.backend.unlock=counted_give;
     reset_counts();
 }
+static uint32_t batch[AUDIO_TX_SLOTS],batch_size;
+static audio_result ordered_transmit(void *u,uint32_t gen,uint32_t ticket,
+    const uint8_t *data,uint16_t length,uint64_t due)
+{
+    assert(batch_size<AUDIO_TX_SLOTS && data[0]==(uint8_t)ticket);
+    batch[batch_size++]=ticket;
+    return transmit(u,gen,ticket,data,length,due);
+}
+static uint32_t enqueue(fixture *f)
+{
+    uint32_t ticket;
+    scan_pcm[0]=(uint8_t)(f->core.ticket+1u);
+    assert(audio_submit(&f->core,(audio_stream_handle){f->core.generation,1},scan_pcm,320,f->time,&ticket)==AUDIO_OK);
+    return ticket;
+}
+static void reentrant_sent(void *u,audio_stream_handle h,uint32_t ticket,audio_result r)
+{
+    fixture *f=u;
+    sent(u,h,ticket,r);
+    if(f->sent==1){assert(enqueue(f)==2);assert(enqueue(f)==3);}
+}
+static void test_fifo(fixture *f,unsigned slots,int reentrant)
+{
+    counted_init(f,slots);
+    uint32_t gen=f->core.generation;
+    f->core.backend.transmit=ordered_transmit;
+    if(reentrant)f->core.callbacks.sent=reentrant_sent;
+    else f->core.ticket=UINT32_MAX-slots-1u;
+    uint32_t first=enqueue(f);
+    assert(audio_backend_poll_tx(&f->core,gen)==AUDIO_OK && batch_size==1 && batch[0]==first);
+    batch_size=0;
+    f->time+=10000;
+    if(!reentrant)for(unsigned i=1;i<slots;i++)assert(enqueue(f)==first+i);
+    assert(audio_backend_tx_done(&f->core,gen,first,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+    if(reentrant) {
+        assert(audio_backend_poll_tx(&f->core,gen)==AUDIO_OK && batch_size==0);
+    } else {
+        assert(audio_backend_poll_tx_completions(&f->core,gen)==AUDIO_OK && batch_size==0);
+        f->time+=10000;
+        assert(enqueue(f)==UINT32_MAX);
+        if(slots==2){f->time+=89999;f->transmit_delay_us=1;}
+    }
+    assert(f->sent==1 && f->core.stats.tx_used==slots && !f->core.stats.credits);
+    assert(audio_poll(&f->core)==AUDIO_OK && batch_size==slots && !f->core.stats.tx_expired);
+    for(unsigned i=0;i<slots;i++)assert(batch[i]==first+i+1u);
+    for(unsigned i=slots;i>0;i--)
+        assert(audio_backend_tx_done(&f->core,gen,batch[i-1],AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+    assert(audio_backend_poll_tx(&f->core,gen)==AUDIO_OK && f->sent==slots+1u);
+    assert(!f->core.stats.tx_used && f->core.stats.credits==slots && taken==released);
+}
 int main(int argc,char **argv)
 {
     assert(argc==2);
     if(!strcmp(argv[1],"contracts"))return retained_core_models();
     fixture f;counted_init(&f,2);uint32_t gen=f.core.generation;
-    if(!strcmp(argv[1],"idle")) {
+    if(!strcmp(argv[1],"fifo"))test_fifo(&f,2,0);
+    else if(!strcmp(argv[1],"fifo_full"))test_fifo(&f,AUDIO_TX_SLOTS,0);
+    else if(!strcmp(argv[1],"fifo_submit"))test_fifo(&f,2,1);
+    else if(!strcmp(argv[1],"fifo_stop")) {
+        uint32_t first=enqueue(&f);
+        assert(audio_backend_poll_tx(&f.core,gen)==AUDIO_OK && f.last_ticket==first);
+        (void)enqueue(&f);
+        op(&f,AUDIO_STOP,NULL); /* backend confirms both ownerships quiescent */
+        assert(f.sent==2 && f.transmit_calls==1 && f.core.stats.tx_cancelled==2);
+        assert(!f.core.tx_head && !f.core.tx_tail && !f.core.stats.tx_used && f.core.stats.credits==2);
+        op(&f,AUDIO_START,NULL);
+        uint32_t fresh=enqueue(&f);
+        assert(audio_backend_tx_done(&f.core,gen,first,AUDIO_OK)==AUDIO_E_STALE);
+        assert(audio_poll(&f.core)==AUDIO_OK && f.transmit_calls==2 && f.last_ticket==fresh);
+        assert(audio_backend_tx_done(&f.core,f.core.generation,fresh,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+        assert(audio_poll(&f.core)==AUDIO_OK && f.sent==3 && f.core.stats.credits==2);
+    } else if(!strcmp(argv[1],"fifo_invalid")) {
+        uint32_t a=enqueue(&f),b=enqueue(&f);
+        assert(audio_poll(&f.core)==AUDIO_OK && f.transmit_calls==2);
+        assert(audio_backend_tx_done(&f.core,gen,a,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+        assert(audio_backend_poll_tx_completions(&f.core,gen)==AUDIO_OK && f.sent==1);
+        (void)enqueue(&f); /* slot 0 precedes the still borrowed slot 1 */
+        assert(audio_backend_tx_done(&f.core,gen,b,AUDIO_E_TX_UNCONFIRMED)==AUDIO_OK);
+        f.core.tx_head=0;
+        assert(audio_backend_poll_tx(&f.core,gen)==AUDIO_OK && f.transmit_calls==2 && f.sent==2);
+        assert(audio_backend_failure(&f.core)==AUDIO_E_DATA && f.core.stats.tx_used==1 && f.core.stats.credits==1);
+        assert(f.core.first_core_fault.origin==AUDIO_FAULT_TX_ORDER);
+        assert(audio_backend_poll_tx(&f.core,gen)==AUDIO_OK && f.sent==2);
+        counted_init(&f,2);gen=f.core.generation;
+        (void)enqueue(&f);
+        f.core.tx_tail=UINT8_MAX;
+        uint32_t ticket=42;
+        assert(audio_submit(&f.core,(audio_stream_handle){gen,1},scan_pcm,320,f.time,&ticket)==AUDIO_E_DATA);
+        assert(ticket==42 && f.core.stats.tx_used==1 && f.core.stats.credits==1);
+        for (int change=0;change<4;++change) {
+            counted_init(&f,2);
+            (void)enqueue(&f);
+            if(change==0)f.core.tx[0].next_queued=UINT8_MAX;
+            if(change==1)f.core.tx[0].next_queued=1;
+            if(change==2)f.core.tx[0].next_queued=2;
+            if(change==3)f.core.tx_head=UINT8_MAX;
+            ticket=42;
+            assert(audio_submit(&f.core,(audio_stream_handle){f.core.generation,1},scan_pcm,320,
+                                f.time,&ticket)==AUDIO_E_DATA && ticket==42);
+            assert(audio_backend_poll_tx(&f.core,f.core.generation)==AUDIO_OK);
+            assert(!f.sent && !f.transmit_calls && f.core.stats.tx_used==1 && f.core.stats.credits==1);
+            audio_core_fault_observation fault;
+            assert(audio_backend_fault_snapshot(&f.core,&fault)==AUDIO_OK &&
+                   fault.origin==AUDIO_FAULT_TX_ORDER && fault.polling && fault.result==AUDIO_E_DATA &&
+                   !fault.clock_valid && !fault.observed_us && !fault.deadline_expired);
+        }
+    } else if(!strcmp(argv[1],"idle")) {
         assert(audio_backend_poll_tx(&f.core,gen)==AUDIO_OK && taken==released);
 #ifdef WS63_AUDIO_PCM_CORE_SCAN
         assert(taken==3u+(AUDIO_TX_SLOTS+3u)/4u);

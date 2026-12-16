@@ -269,6 +269,9 @@ audio_result audio_request(audio_context *ctx, audio_operation op, const audio_p
  * and cancels at the next worker boundary after active borrows return. */
 audio_result audio_request_stop(audio_context *ctx,audio_stop_policy policy);
 audio_result audio_get_stop_status(audio_context *ctx,audio_stop_status *out);
+/* Dispatch follows ticket order, skipping expired or cancelled copies.
+ * A submit from a sent callback is eligible on a later TX pass. Retirement
+ * callbacks follow observed completions and may arrive in a different order. */
 audio_result audio_submit(audio_context *ctx, audio_stream_handle stream,
                           const void *pcm, uint16_t length, uint64_t generated_us,
                           uint32_t *ticket);

@@ -7,6 +7,19 @@ def fixture(origin=1):
   f'[AUDIOPCM] CORE_FAULT version=1 parent=1 session=1 read=0 seen=1 generation=2 token=6 origin={origin} result=-8 state={state} operation=4 clock_valid={clock} observed_us={t} last_rx_us=2000000 streaming_since_us=1950000 poll_time_us=2999000 operation_deadline_us=3000000 irq=0\r\n'
   f'[AUDIOPCM] CORE_FAULT_RX version=1 parent=1 generation=2 accepted=65 delivered=65 highest=331 next=333 tx_used=0 rx_used=0 credits=2 pending={pending} dispatched=1 completed=0 polling=0 radio_lost=0 rebuffering=0 have_playout=1 have_highest=1 deadline_expired={pending} scope=core-first-fault-pre-cleanup-not-native-or-air irq=0\r\n').encode()
 class FaultOrigin(unittest.TestCase):
+ def test_tx_order_is_a_local_unclocked_poll_fault(self):
+  raw=(fixture(2).replace(b'origin=2',b'origin=4').replace(b'-8',b'-11')
+       .replace(b'polling=0',b'polling=1').replace(b'tx_used=0',b'tx_used=1').replace(b'credits=2',b'credits=1')
+       +b'[AUDIOPCM] EVENT type=3 op=4 result=-11 state=7 sync=3 generation=2\n')
+  q=classify(raw,1)
+  self.assertTrue(q['observation_pass'],q)
+  self.assertEqual(q['classification'],'TX_ORDER')
+  self.assertFalse(q['STOP_request_pending'] or q['control_deadline_expired'] or q['full_acceptance'])
+  empty=raw.replace(b'tx_used=1',b'tx_used=0').replace(b'credits=1',b'credits=2')
+  for corrupt in (empty,raw.replace(b'origin=4',b'origin=5'),raw.replace(b'polling=1',b'polling=0'),
+                  raw.replace(b'-11',b'-8'),raw.replace(b'clock_valid=0',b'clock_valid=1'),
+                  raw.replace(b'deadline_expired=0',b'deadline_expired=1'),raw.replace(b'observed_us=0',b'observed_us=1')):
+   self.assertEqual(classify(corrupt,1)['classification'],'UNKNOWN')
  def test_FAULT_STOP_fallback_is_not_a_STOP_timeout(self):
   raw=fixture().replace(b'operation=4',b'operation=3')+b'[AUDIOPCM] EVENT type=3 op=4 result=-8 state=7 sync=3 generation=2\r\n'
   q=classify(raw,1);self.assertTrue(q['observation_pass'],q)

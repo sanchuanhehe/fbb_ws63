@@ -23,10 +23,13 @@ def observation(data,parent,version=0):
             checks['explicit_unavailable']=f['read'] in (-1,-4,-7,-12) and all(v==0 for k,v in f.items() if k not in ('version','parent','session','read','irq')) and all(v==0 for k,v in r.items() if k not in ('version','parent','scope','irq'))
         else:
             available=True
-            checks['actual_generation']=f['seen']==1 and f['generation']==r['generation']==first['generation']>0 and f['result']<0 and f['origin'] in (1,2,3) and f['state'] in range(8) and f['operation'] in range(6)
+            checks['actual_generation']=f['seen']==1 and f['generation']==r['generation']==first['generation']>0 and f['result']<0 and f['origin'] in (1,2,3,4) and f['state'] in range(8) and f['operation'] in range(6)
             checks['bounded_core_state']=all(r[k] in (0,1) for k in ('pending','dispatched','completed','polling','radio_lost','rebuffering','have_playout','have_highest','deadline_expired')) and 0<=r['delivered']<=r['accepted']<2**64 and 0<=r['highest']<65536 and 0<=r['next']<65536 and 0<=r['tx_used']<=8 and 0<=r['rx_used']<=12 and r['tx_used']+r['credits']==2
             if f['origin']==2:
                 checks['backend_notice_has_no_fabricated_clock']=f['clock_valid']==f['observed_us']==r['deadline_expired']==0
+            elif f['origin']==4:
+                checks['tx_queue_fault_in_poll']=(f['result']==-11 and r['polling']==1 and r['tx_used']>0
+                    and f['clock_valid']==f['observed_us']==r['deadline_expired']==0)
             else:
                 checks['same_board_clock']=f['clock_valid']==1 and 0<f['observed_us']<=first['observed_us']<2**64 and f['poll_time_us']<=f['observed_us']
                 checks['control_deadline_semantics']=r['deadline_expired']==int(bool(r['pending'] and f['observed_us']>=f['operation_deadline_us']))
@@ -54,7 +57,7 @@ def classify(data,parent,version=1):
         one_matching_FAULT=bool(len(fault_lines)==data.count(b'[AUDIOPCM] EVENT type=3 ')==1 and event and event['type']==3 and event['state']==7 and
             event['result']==f.get('result') and event['generation']==f.get('generation')),
         operation_semantics=False)
-    names={1:'RX_WATCHDOG',2:'BACKEND_NOTICE',3:'CONTROL_TIMEOUT_RESULT'}
+    names={1:'RX_WATCHDOG',2:'BACKEND_NOTICE',3:'CONTROL_TIMEOUT_RESULT',4:'TX_ORDER'}
     cause='UNKNOWN';operation_kind='UNKNOWN'
     if checks['core_evidence_valid'] and checks['first_setter_available']:
         cause=names.get(f.get('origin'),'UNKNOWN')
@@ -75,10 +78,11 @@ def classify(data,parent,version=1):
         full_acceptance=False)
 
 
-def linked(assembly,build):
+def linked(assembly,build,*,tx_order=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
     names=('core_fault_record','audio_backend_fault_snapshot','audio_backend_fault','receive_watchdog','control_poll','endpoint_fault_set','first_failure_report')
+    if tx_order:names+=('tx_poll',)
     layout=image_layout(build);actual=[]
     for n in names:
         m=[f['name'] for f in layout['functions'] if f['name']==n or f['name'].startswith(n+'.constprop.')]
@@ -91,5 +95,7 @@ def linked(assembly,build):
         endpoint_copies_readonly_snapshot=len(_sites(body[names[5]],actual[1]))==1,
         cold_report_preserves_original_and_adds_two_rows=len(_sites(body[names[6]],'osal_printk'))==3,
         record_no_clock_alloc_callback=not any(op=='jalr' or re.search(r'<[^>]*(?:tcxo|printk|alloc|callback|notify)[^>]*>',arg) for _,op,arg in body[names[0]]))
+    if tx_order:
+        checks['actual_tx_order_setter']=len(_sites(body['tx_poll'],actual[0]))==1
     if not all(checks.values()):raise ValueError('core fault link witnesses: '+repr(checks))
     return dict(checks=checks,selected=chosen,scope='Sized actual FUNC setter/read/report edges; predicates and lock/rearm semantics tested in real C. Not full CFG/IRQ/ROM/WCET or hardware success.',full_acceptance=False)

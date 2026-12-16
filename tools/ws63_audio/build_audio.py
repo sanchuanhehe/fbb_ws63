@@ -2954,7 +2954,7 @@ def main():
         from audit_radio_math import linked_math,linked_periodic_math
         if a.pcm_session:
             from fault_origin_evidence import linked as fault_origin_linked
-            (out/'core-fault-link-audit.json').write_text(json.dumps(fault_origin_linked(disassembly,out),indent=2)+'\n')
+            (out/'core-fault-link-audit.json').write_text(json.dumps(fault_origin_linked(disassembly,out,tx_order=True),indent=2)+'\n')
             from channel_fault_evidence import linked as channel_fault_linked
             (out/'channel-fault-link-audit.json').write_text(json.dumps(channel_fault_linked(disassembly,out),indent=2)+'\n')
         if a.pcm_body_psk4m and a.pcm_relay_source:

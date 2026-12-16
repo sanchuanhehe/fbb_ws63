@@ -130,7 +130,7 @@ int main(int argc,char **argv)
     }
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
-    if(!strcmp(mode,"only-done")) {
+    if(!strcmp(mode,"only-done") || !strcmp(mode,"reclaim-fifo")) {
         uint32_t done,queued;
         assert(audio_submit(context,h,pcm,sizeof(pcm),now,&done)==AUDIO_OK);
         assert(audio_ws63_host_flush_submissions()==AUDIO_OK && native_submitted==1);
@@ -144,9 +144,21 @@ int main(int argc,char **argv)
         assert(c.checked && !c.before && c.after==1 && c.native_collected==1 && collect_calls==1);
         assert(native_submitted==1 && sent==1 && !received && !consumed && context->stats.tx_used==1);
         assert(context->stats.tx_unconfirmed==1 && context->stats.tx_dispatch_samples==1);
-        poll();assert(received==1 && !consumed && native_submitted==2);
+        if(!strcmp(mode,"only-done")) {
+            poll();assert(received==1 && !consumed && native_submitted==2);
+            media.sent(media.user,h,queued,AUDIO_E_TX_UNCONFIRMED);poll();
+            assert(!context->stats.tx_used && context->stats.credits==2 && sent==2);
+            return 0;
+        }
+        /* A completion-only poll made slot zero available. Its replacement
+         * must not pass the already queued ticket in slot one. */
+        uint32_t replacement;
+        assert(audio_submit(context,h,pcm,sizeof(pcm),now,&replacement)==AUDIO_OK);
+        assert(native_submitted==1 && !context->stats.credits);
+        poll();assert(received==1 && !consumed && native_submitted==3 && native_ticket==replacement);
+        media.sent(media.user,h,replacement,AUDIO_E_TX_UNCONFIRMED);
         media.sent(media.user,h,queued,AUDIO_E_TX_UNCONFIRMED);poll();
-        assert(!context->stats.tx_used && context->stats.credits==2 && sent==2);
+        assert(!context->stats.tx_used && context->stats.credits==2 && sent==3 && context->stats.tx_unconfirmed==3);
         return 0;
     }
 #endif

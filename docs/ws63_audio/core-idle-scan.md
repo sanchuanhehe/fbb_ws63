@@ -187,3 +187,44 @@ UNKNOWN而非用有限最大值授权AUTO。安全负例、普通SLE、恢复、
 纠正及index/verification（337/337）。source commit仍fa351dcf；各次精确命令在
 core-scan-hardware-sequence-20261107-r1.json，软件/固件哈希见上文，报告commit见收据。
 第三方/GT-TE未执行，不把这些对照写成互通、认证或整个工程验收完成。
+
+## 2026-12-17　完成回收后按提交顺序下交
+
+**主机复现。** 基线 `faf338976`。A 已经下交，B 在槽 1 排队。只处理完成的
+入口归还 A 的槽 0，C 随后使用槽 0。旧实现按物理槽号下交，C 可以先于 B，
+在 B 仅剩 1 µs 时还能令它过期。七个有区分度的用例在旧代码上全部失败。
+此处验证的是本地可达的顺序问题，尚不能给历史实板的过期逐帧归因。
+
+**实现。** 在现有发布锁下把状态 1 的副本串成单向队列。槽号加一，零表示空。
+取最老副本，重新检查时限，移交 Controller 后仍保留状态 2 和相应 credit，
+观察到安全完成才回收。完成顺序可以不同。分组扫描命中别的槽时先释放再取锁，
+避免同一临界区超出原扫描上限。STOP 和安全清退保留原门槛。损坏的队首或
+非法索引触发本地 TX_ORDER 故障，保留未决所有权，继续归还独立完成项。
+
+初版在进入轮询时锁定票据上限，破坏已有生产任务在 transmit 期间提交的场景。
+`host/host-full.log` 保留 1/1859 失败。改为在首次回收之前锁定上限，允许
+这类交错。sent 回调重新提交的内容留给后续发送轮次。每批受固定槽数限制，
+不增加队列容量、credit 或超时。保留原 only-done 测试，另测回收后填槽。
+
+**最终主机证据。** `artifacts/ws63-audio/tx-queue-order-20261217/` 的
+`red.log`、`split/host/`、`tool-tests.log` 与 `rechecked-prior.log`。
+两种池的 Clang 内存、泄漏及未定义行为检查分别通过 1860/1860、1862/1862。
+含满池、票据上限、乱序完成、回调重入、停止、损坏索引和扫描开关两组。
+观测工具 188 项通过。启用新链接要求后，历史三份 ELF 都因缺少队列故障
+调用点被拒绝。清单 47 项，SHA-256
+`aa0115391fa311b7ad73edbe0ab373ba6ed146c51be2b02fb67ba73deb2193ab`。
+未部署，未测空口或 MIC。可在仓库根目录用全新临时目录复验。
+
+```bash
+set -eu
+e=artifacts/ws63-audio/tx-queue-order-20261217
+(cd "$e" && sha256sum --quiet -c SHA256SUMS)
+b=$(mktemp -d)
+for pool in OFF ON; do
+  cmake -S src/application/ws63/ws63_audio -B "$b/$pool" -G Ninja \
+    -DAUDIO_SANITIZERS=ON -DAUDIO_POOL_1440="$pool" -DCMAKE_C_COMPILER=clang
+  cmake --build "$b/$pool" -j8
+  ctest --test-dir "$b/$pool" -j8 --output-on-failure
+done
+bash "$e/tool-tests.sh"
+```

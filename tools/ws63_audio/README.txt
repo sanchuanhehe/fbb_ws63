@@ -8951,9 +8951,13 @@ Deferred source next-wake candidate (defaultOFF):
 Core first-fault diagnostic:
   New PCM session SDKs declare pcm_core_fault_diag_version=1 automatically.
   fault_origin_evidence.observation(UART,parent,version) independently checks
-  actual watchdog/backend/control setter evidence; linked(asm,build) checks
-  sized ELF call edges. Offline, no devices. Unknown/unexercised stays explicit;
-  backend-notice trigger time/context is unknown,not a fabricated clock sample.
+  watchdog, backend, control and pending TX order faults. Origin 4 requires
+  poll context, an occupied TX slot, AUDIO_E_DATA and no new timestamp.
+  linked(asm,build) preserves historical checks. Pass tx_order=True to
+  require the tx_poll -> core_fault_record edge in current PCM timing builds.
+  Run PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_fault_origin_evidence
+  offline. Input is the retired UART and linked SDK directory. The returned
+  diagnostics do not certify dispatch, retirement or RF. No device access.
   configs/pcm-fault-origin-diag.json resolves unchanged rx-pair arguments for two
   diagnostic role rounds,not a retry of aborted defer-arm ABBA. Build via
   build_audio.py NAME --control-node N [base arguments] (no flash/reset).
