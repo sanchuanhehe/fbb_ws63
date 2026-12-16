@@ -264,7 +264,7 @@ class RejectionEvidence(unittest.TestCase):
         result=iv_receive_counts(track,native,delivery)
         self.assertEqual((result['signature_8010_nonzero_length_field'],
                           result['other_nonzero_length_field'],result['rejected_zero_length_field']),(1,1,1))
-        self.assertFalse(result['accepted_nonempty_observed'])
+        self.assertIsNone(result['accepted_nonempty_observed'])
         self.assertIsNone(result['rf_opportunities'])
         for short in (dict(track,first=1), dict(track,codes='134'),dict(track,codes='1347')):
             with self.assertRaises(ValueError):
@@ -274,9 +274,32 @@ class RejectionEvidence(unittest.TestCase):
         clean=iv_receive_counts(dict(track,codes='1111'),dict(native,valid=4,errors=0),dict(valid=4,zero=4))
         self.assertFalse(clean['accepted_nonempty_observed'])
         self.assertEqual(clean['signature_8010_nonzero_length_field'],0)
-        good=iv_receive_counts(dict(track,codes='1121'),dict(native,valid=4,errors=0),dict(valid=4,zero=3))
-        self.assertTrue(good['accepted_nonempty_observed'])
-        self.assertEqual((good['clean_nonempty'],good['queued']),(1,0))
+        raw=iv_receive_counts(dict(track,codes='1121'),dict(native,valid=4,errors=0),dict(valid=4,zero=3))
+        self.assertIsNone(raw['accepted_nonempty_observed'])
+        self.assertEqual((raw['clean_nonempty'],raw['queued']),(1,0))
+
+    def test_protected_content_requires_queried_length_and_owner(self):
+        track=dict(first=0,codes='2',legend={'2':dict(kind='clean_nonzero')})
+        native=dict(descriptors=1,valid=1,errors=0,queued=0,delivered=0)
+        # A protected four-byte descriptor can yield zero bytes at the parser.
+        b=dict(valid=1,zero=0,four=1,no_content=1,forwarded=0,unowned=0)
+        r=dict(queried=1,returned_zero=1)
+        def replay(boundary=b,length=r,queued=0):
+            return iv_receive_counts(track,dict(native,queued=queued),boundary,length,detail=True)
+        self.assertFalse(replay()['accepted_nonempty_observed'])
+        self.assertEqual(replay()['content']['returned_zero'],1)
+        self.assertEqual(replay(b,dict(queried=0,returned_zero=0))['content']['unqueried'],1)
+        content=dict(queried=1,returned_zero=0)
+        unbound=dict(b,four=0,gt4=1,no_content=0,unowned=1)
+        self.assertFalse(replay(unbound,content)['accepted_nonempty_observed'])
+        offered=dict(unbound,unowned=0,forwarded=1)
+        self.assertTrue(replay(offered,content)['accepted_nonempty_observed'])
+        self.assertEqual(replay(offered,content)['content']['queued'],0)
+        self.assertEqual(replay(offered,content,1)['content']['native_delivered'],0)
+        for entry in ((b,None,0),(b,r,1),(b,content,0),(offered,r,0),(unbound,content,1),
+                      (b,dict(queried=0,returned_zero=1),0)):
+            with self.assertRaises(ValueError):
+                replay(*entry)
 
     @unittest.skipUnless((ARTIFACTS/'hi3372-group-install-window-20261213'/UART).is_file(), 'local UART')
     def test_synthetic_link_receipt_needs_owned_checks_and_same_public_sync(self):

@@ -2775,3 +2775,10 @@ MEMBER_AUTH 媒体窗、G 退场复读和 T 应用区与状态复读。依赖 sh
 输出 JSON 中 algorithm_match、integrity_match 分别比较两端父链公开通知。
 脚本正常退出代表证据可解析，差异会保留为 false。缺少回读、混用连接或
 旧代次会报错。该入口不打开串口或调试器，不改变任何固件或设备状态。
+
+同一环境下 `python3 -B "$p/iob_control_evidence.py" --rx-flow` 只读回放
+原 MEMBER_AUTH。JSON 的 t_native.content 版本 2 分列合格原长度、是否调用
+原厂取长、返回值、分派、缺少所有者、入队和原生交付。旧 clean_empty 与
+clean_nonempty 是原始长度分类。accepted_nonempty_observed 需要连续的
+取长及所有者证据，缺取长记录返回 null。正式接收和消费另看 t_media 与
+g_media。此工具不会连接或更改设备。单测用 `python3 -B -m unittest test_iob_control_evidence`。

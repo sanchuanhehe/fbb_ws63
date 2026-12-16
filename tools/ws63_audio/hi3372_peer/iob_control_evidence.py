@@ -714,8 +714,11 @@ def error_length_boundaries(track, samples, quota, descriptor_length):
                 actual_pdu_length=None)
 
 
-def iv_receive_counts(track, native, delivery):
-    """T descriptor signatures only. A rejected length field can be stale."""
+def iv_receive_counts(track, native, delivery, length=None, *, detail=False):
+    """clean_empty/nonempty are legacy RAW fields. Only a real parser query
+    and a bound content dispatch can establish a nonempty native handoff.
+    Neither this flag nor an enqueue is an application callback.
+    """
     codes, legend=track['codes'],track['legend']
     require(track['first']==0 and len(codes)==native['descriptors'] and
             set(codes)<=set(legend), 'incomplete T event coverage')
@@ -733,23 +736,40 @@ def iv_receive_counts(track, native, delivery):
             and sum(errors.values())==native['errors']==len(codes)-clean-empty, 'T buckets do not close')
     raw=sum(n for (_,length),n in errors.items() if length>0)
     sig=sum(n for (status,length),n in errors.items() if status==0x8010 and length>0)
-    return dict(events=len(codes),clean_empty=empty,clean_nonempty=clean,queued=native['queued'],
+    observed = None
+    if length is not None:
+        queried, returned_zero = length['queried'], length['returned_zero']
+        offered, unowned = delivery['forwarded'], delivery['unowned']
+        require(0 <= returned_zero <= queried <= native['valid']
+                and 0 <= native['queued'] <= offered and unowned >= 0
+                and queried - returned_zero == offered + unowned
+                and delivery['no_content'] == native['valid'] - queried + returned_zero,
+                'unaccounted native content')
+        observed = offered > 0
+    counts = dict(events=len(codes),clean_empty=empty,clean_nonempty=clean,queued=native['queued'],
                 rejected_nonzero_length_field=raw,rejected_zero_length_field=native['errors']-raw,
                 signature_8010_nonzero_length_field=sig,other_nonzero_length_field=raw-sig,
                 rejected=[dict(signature=hex(k[0]),raw11=k[1],count=errors[k],first_event=first[k])
                           for k in sorted(errors)],
-                accepted_nonempty_observed=bool(clean),rf_opportunities=None,
+                accepted_nonempty_observed=observed,rf_opportunities=None,
                 scope='Raw status and length fields. Neither a MIC classification nor a count of transmitted frames.')
+    if detail:
+        require(length is not None, 'missing parser evidence')
+        counts['content'] = dict(version=2, valid_raw_zero=empty, valid_raw_nonzero=clean,
+            queried=queried, unqueried=native['valid']-queried, returned_zero=returned_zero,
+            returned_nonzero=queried-returned_zero, forwarded=offered, unowned=unowned,
+            queued=native['queued'], native_delivered=native['delivered'])
+    return counts
 
 
-def iv_window(trial):
+def iv_window(trial, *, detail=False):
     """Use the signed-image, actual START and ownership gates of the existing paired reviewer."""
     from observe_309 import MEMBER_AUTH_TRIAL
     if trial.name == MEMBER_AUTH_TRIAL:
         from tx_retire_relation import edge_profile
         edge_profile(trial.name)
         require(trial == ARTIFACTS/MEMBER_AUTH_TRIAL and trial.resolve() == trial, 'wrong MEMBER_AUTH phase')
-    return _protected_window(trial,media_review(trial))
+    return _protected_window(trial,media_review(trial),detail=detail)
 
 
 def _protected_track(trial,report):
@@ -779,7 +799,7 @@ def _protected_track(trial,report):
     return raw,active,track
 
 
-def _protected_window(trial,report):
+def _protected_window(trial,report, *, detail=False):
     raw,active,track=_protected_track(trial,report)
     link=report['link_setup']
     setup=link['record']
@@ -795,7 +815,8 @@ def _protected_window(trial,report):
     require(ws['boundary_accounted'] and ws['length_accounted'] and
             all(report['ws63_checks'][k] for k in ('rxpd','rx_boundary','rx_length')),
             'T event lengths are not accounted')
-    counts=iv_receive_counts(track['event_track'],single('RX_NATIVE'),single('RX_BOUNDARY'))
+    counts=iv_receive_counts(track['event_track'],single('RX_NATIVE'),single('RX_BOUNDARY'),
+                             single('RX_LENGTH'),detail=detail)
     samples=report['boundary']['samples']
     final=samples['peer_stop_exit']
     radio=_row(active,'QUERY_VENDOR_RADIO','version generation acb pdu_g pdu_t result irq','CTRL')
@@ -1337,16 +1358,22 @@ if __name__ == '__main__':
     mode.add_argument('--rx-rejection', action='store_true', help='compare RX_LEAD against archived per-role RX errors')
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     mode.add_argument('--iv-order', action='store_true', help='compare the two frozen protected 309 initialization orders')
+    mode.add_argument('--rx-flow', action='store_true', help='separate raw, queried, offered and queued counts in MEMBER_AUTH')
     mode.add_argument('--unicast-label', action='store_true', help='pair the G label producer with the two original journals')
     mode.add_argument('--member-cadence', action='store_true', help='test the G clock against bracketed event advances')
     mode.add_argument('--member-clock', action='store_true', help='compare the sealed G clock window with IV_LAST')
     args = parser.parse_args()
-    if (args.iv_order or args.unicast_label or args.member_cadence or args.member_clock) and (
+    if (args.iv_order or args.rx_flow or args.unicast_label or args.member_cadence or args.member_clock) and (
             args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
         parser.error('comparison requires the original sealed windows and no export')
     if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.member_clock:
+    if args.rx_flow:
+        from observe_309 import MEMBER_AUTH_TRIAL
+        flow = iv_window(ARTIFACTS/MEMBER_AUTH_TRIAL, detail=True)
+        report = {k:flow[k] for k in ('window','manifest','binding','uart_sha256','t_native','t_rx_service',
+                                      't_periodic','t_media','g_host','g_media','normal_release')}
+    elif args.member_clock:
         report = member_clock_comparison()
     elif args.member_cadence:
         report = cadence_review()

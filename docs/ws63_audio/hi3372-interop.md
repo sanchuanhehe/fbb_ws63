@@ -8788,3 +8788,49 @@ C 的 68 项归档和工具测试、现场路径更新后的单项离线回归�
     export PYTHONPATH=tools/ws63_audio:$p
     python3 -B "$p/auth_choice.py" | cmp - artifacts/ws63-audio/hi3372-member-auth-retired-review-20261216/paired-choice.json
     python3 -B -m unittest test_auth_choice test_observe_309 test_observe_3372 test_media_layout
+
+### 2026-12-16　从首个带载机会到原生内容分派
+
+**实板留存。** 复核同一 MEMBER_AUTH，全程没有新的设备动作。309 的
+UART 第 401～407 行中，e48、49、50 的索引 4、0、2 于 e51、52、53 复用，
+每槽 +26 均从 0x0010 变为 0x2890，+4 从 4 变为 0。排除这三个原始长度
+沿用上一次所观测槽值。没有有效的错误帧正文，无法排除中间改写或错包。
+44 次合格均查询且返回 0，未查询、内容分派、原生入队、正式接收均 0。
+另 92 次直接拒收，含 74 次原始长度字段 324，不能补调取长函数或推断 MIC。
+
+**指令与推导。** 方格签名 bmic 0x3cd22 先累加 START，0x3cd68 经
+0x3bcd4、0x3bb72 处理成员 +296 的等待队列，符合条件后加入 +308，
++369 表示就绪深度。0x3bd0e 更新 +178，后面才有描述符筛选。故受理点
+2 的两个零不代表 Controller 未受理。以 START、code9、接收数均已闭合的
+点 2、历史点 5 和 7 为界，三点事件 51、52、69，+178 分别 0、1、18。
+若期间没有其他写者或复位，则 [51,69) 的 18 次 START 均看见非空表头。
+G 同一区间累计 bit0 为 17、other 为 1。T 同号范围是 15×0x8010/324、
+1×0x8008/324、2×0x8001/0。没有证明逐次最终选中的 TXPD、RF 发送或
+跨端同包。保留旧 first_target_candidate 为空和原业务 FAIL。下一判别点在
+实际选中、引擎及原生接收条件，不能用增加应用供给或提前首帧掩盖。
+
+**分析器修正。** 旧辅助标志把合格且原长非零当作非空。合成 4 B 原长、
+受保护取长返回 0 就是反例。v2 独立检查实际取长和分派，未查询、无所有者、
+入队、应用回调和消费各自分账。历史例没有落入这项误判。37 项测试通过，
+旧六份回放仍逐字节一致。未构建固件或增加媒体、RF 样本。
+
+基线 f121c9dcb。仓库根执行，下列三个目录依次保留修复前侧线程分析、
+主线程反例及修复后结果、方格 95 个指令位置与三轮原始字节独立核验。
+前两份旧结果仅 media_evidence.py 输入哈希随提交变化，27 个区间表相同。
+
+    a=artifacts/ws63-audio
+    old=$a/hi3372-rx-class-replay-20261216
+    r=$a/hi3372-rx-class-review-20261216
+    b=$a/hi3372-member-auth-boundaries-20261216
+    for d in "$old" "$r" "$b"; do (cd "$d" && sha256sum --quiet -c SHA256SUMS) || exit 1; done
+    p=tools/ws63_audio/hi3372_peer
+    export PYTHONPATH=tools/ws63_audio:$p
+    python3 -B "$r/replay-before.py" "$PWD" | cmp - "$r/review.json"
+    python3 -B "$b/verify.py" "$PWD" | cmp - "$b/proof.json"
+    python3 -B "$p/iob_control_evidence.py" --rx-flow | cmp - "$r/rx-flow.json"
+    bash "$a/hi3372-member-auth-result-20261214/evaluate.sh" check
+
+清单 SHA-256 依次为
+02fcd8567edeef1c783a9137a6c3ec6a4bfdc229fc9fb9ae565c6d9b5cb53ec2、
+1fc63be67dc5f922ec812ac66cb7e83a2478b20ebdcf7c57f7978ecd5f59f414、
+a735008b4f427083ea1c5bd9e830039e38c91ed82779536f3af836fa1616598a。
