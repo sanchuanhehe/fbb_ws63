@@ -188,7 +188,8 @@ def compare(primary, table, startup, identity, record, channels):
                       'extremes. No lossless ADC, physical direction, on-air group or single emission assumed.')
 
 
-def review(trial, air, *, diagnose_agc=False):
+def replay(trial, air, *, diagnose_agc=False):
+    """Return the verified decoder inputs alongside the interval replay."""
     blob = air.read_bytes()
     require(hashlib.sha256(blob).hexdigest() == AIR_SHA256, 'wrong primary report')
     saved = json.loads(blob)
@@ -199,8 +200,13 @@ def review(trial, air, *, diagnose_agc=False):
     primary = c.summarize(saved['observations'],table,startup)
     require(all(saved[k] == v for k,v in primary.items()), 'primary replay changed')
     result = compare(primary,table,startup,ident,record,channels)
-    return dict(trial=c.WINDOW,seal=c.INPUT_SEAL,air_sha256=AIR_SHA256,plan_sha256=c.PLAN_SHA256,
-                iq_sha256=record['sha256'],agc=record.get('agc_review'),sync=ident['sync'], **result)
+    report = dict(trial=c.WINDOW,seal=c.INPUT_SEAL,air_sha256=AIR_SHA256,plan_sha256=c.PLAN_SHA256,
+                  iq_sha256=record['sha256'],agc=record.get('agc_review'),sync=ident['sync'], **result)
+    return report, primary, table
+
+
+def review(trial, air, *, diagnose_agc=False):
+    return replay(trial, air, diagnose_agc=diagnose_agc)[0]
 
 
 if __name__=='__main__':

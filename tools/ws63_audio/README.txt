@@ -10539,3 +10539,11 @@ CDC1 两路固定时相交叉核对，使用上条输出 air.json。
   PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B tools/ws63_audio/coupler_ft1_interval.py "$a/hi3372-ccm-dual-window-20261216" "$a/hi3372-ccm-dual-result-20261216/air.json" --diagnose-agc
 输入只读，依赖同上，JSON 输出两极的条件事件、留出和混叠候选。完整硬判符号
 只在主机内存中比较。原始结果、方向与内容判据保持独立。不访问设备。
+
+CDC1 允许丢样的时隙复核。在仓库根目录使用上述依赖、固定的 air.json 和原始 IQ。
+  a=artifacts/ws63-audio
+  PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B tools/ws63_audio/coupler_ft1_gaps.py "$a/hi3372-ccm-dual-window-20261216" "$a/hi3372-ccm-dual-result-20261216/air.json" --diagnose-agc
+只读离线 JSON 到标准输出，不访问设备。求每对观测允许非负空洞时的所有候选，
+独立检查两路控制头，最后列出前导与同步区频偏。未证明实际丢样量或物理发送方向。
+无归档时用 PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_coupler_ft1_gaps
+执行合成测试。包含旧 PHY 评审的全套回归还要按前文提供冻结的 nearlink_sdr 路径。
