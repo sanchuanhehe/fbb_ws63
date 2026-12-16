@@ -3288,3 +3288,8 @@ bash "$p/check_host_paths.sh" "$out/paths"
 `repeat` 包括重新提出的同一帧。接收成功另看 `icb.delivered`，
 实际消费看 `consumed`。已退休后才能使用最终 ICB 计数。队满、重复、
 拒收和预期 SDK 错误仍在记录内。这些负例不能作为双向业务通过证据。
+
+同一控制脚本的 `open-*`、`stop-*`、`release-*` 和 `start-clock-back`
+分别在 SDK 返回和唤醒路径注入时间。普通记录为 100 B OPEN/RELEASE
+加 144 B 媒体方法，START 回退用例只输出后者。成功响应与操作结果
+分开核对。到点、晚醒及回退均不算按时完成。

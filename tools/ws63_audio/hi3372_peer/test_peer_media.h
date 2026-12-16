@@ -5,6 +5,23 @@
 #include <pthread.h>
 static unsigned posted,freed,taken;
 static unsigned fault_sleeps;
+static uint64_t stop_wake;
+static bool preempt_after_sample;
+static void delay_response(uint8_t opcode)
+{
+    if(opcode!=delayed_method)return;
+    if(method_delay==BEFORE_LOCK) {
+        preempt_after_sample=true;
+        return;
+    }
+    if(method_delay==SLOW_WAKE || method_delay==BACKSTEP) {
+        assert(opcode==AUDIO_AS_STOP);
+        stop_wake=tick+(method_delay==SLOW_WAKE?2000001u:499u);
+        tick+=500; /* first poll after submission */
+        return;
+    }
+    tick+=(opcode==AUDIO_AS_STOP?1999999u:2499999u)+(method_delay-BEFORE_LIMIT);
+}
 static bool invalid_clock;
 static bool member_down, local_gate;
 static bool reverse_received, dispatching;
@@ -62,6 +79,12 @@ bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member
 void __wrap_hci_tl_gle_recv_icb_data_proc(void *,uint8_t,void *);
 uint64_t hi3372_media_now_us(void)
 {
+    if(preempt_after_sample) {
+        preempt_after_sample=false;
+        uint64_t stale=tick;
+        tick+=2000000;
+        return stale;
+    }
     if(!invalid_clock)return tick;
     invalid_clock=false;
     return stop_case==FREE_NO_CLOCK?0:stats.source_end-1;
@@ -143,7 +166,16 @@ unsigned long osal_msleep(unsigned ms)
 #endif
     if(response_due && tick>=response_due) {
         response_due=0;
+        if(mode==START_CLOCK_BACK)tick=submitted[0]+499;
         start_callback();
+    }
+    if(stop_wake) {
+        assert(ms==10 && channel_record.pending==AUDIO_AS_STOP);
+        tick=stop_wake;
+        stop_wake=0;
+        uint8_t response[]={AUDIO_AS_STOP,2,3,0,2,0};
+        native_method reply={42,sizeof(response),response};
+        hi3372_configure_response(2,12,&reply);
     }
     if(mode==34 && stats.fault && !freed) {
         ++fault_sleeps;
@@ -295,6 +327,11 @@ static errcode_t method_media(uint8_t client,uint16_t conn,native_method *p)
                        !memcmp(methods.start.value,(uint8_t[]){3,1,2,12},4));
             }
             if(mode==START_SILENT || (starts==2 && mode==START_SECOND_SILENT))return 0;
+            if(mode==START_CLOCK_BACK && starts==1) {
+                response_due=tick+10000;
+                tick+=500;
+                return 0;
+            }
             if(mode==START_FRESH) {
                 response_due=tick+10000; /* actual dispatch after SDK return */
                 return 0;
@@ -313,6 +350,8 @@ static errcode_t method_media(uint8_t client,uint16_t conn,native_method *p)
          * pending buffer and never waited. Peer STOP cannot cancel for it. */
         if(mode==34 && !freed)finish_free();
         if(mode==30)return 0;
+        delay_response(AUDIO_AS_STOP);
+        if(stop_wake)return 0;
         if(mode==32) {
             uint8_t late[]={2,0,0,0,0xa2,0};
             __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,late);
@@ -391,6 +430,39 @@ static void exercise_fault_quiet(void)
     }
     auth_ok=saved_auth;
     member_down=saved_down;
+}
+
+static int verify_method_delay(void)
+{
+    const channel_method_result *reply=delayed_method==AUDIO_AS_OPEN?&channel_record.open:
+        delayed_method==AUDIO_AS_STOP?&methods.stop:&channel_record.release;
+    bool timely=method_delay==BEFORE_LIMIT;
+    assert(!stop_wake && !channel_record.pending && !channel_record.invalid);
+    assert(!reply->call_rc && reply->responses==1 && reply->length==6 &&
+           !memcmp(reply->value,(uint8_t[]){delayed_method,2,3,0,2,0},6));
+    assert(fwrite(&channel_record,1,sizeof(channel_record),stdout)==sizeof(channel_record));
+    assert(fwrite(&methods,1,sizeof(methods),stdout)==sizeof(methods));
+    assert(!fflush(stdout));
+    if(delayed_method==AUDIO_AS_OPEN && !timely) {
+        assert(!channel_record.opened && !members_started && !path_opened && !methods.started);
+        assert(!stats.linked && !stats.generated && !stats.callbacks && channel_record.released);
+    } else {
+        assert(channel_record.opened && members_started && path_opened);
+        assert(methods.started && methods.ran && methods.stopped && stats.stopped);
+        assert(stats.accepted==300 && stats.consumed==300 && !stats.zeros);
+        if(delayed_method==AUDIO_AS_STOP && !timely) {
+            assert(!methods.remote_stop && !channel_record.released && !members_retired && !path_closed);
+            assert(!proof.retired && !stats.retired && record.active && !local_gate);
+        } else {
+            assert(methods.remote_stop && path_closed && members_retired && channel_record.member_retired);
+            assert(channel_record.released==timely && proof.retired==timely && stats.retired==timely);
+        }
+    }
+    channel_method_result retained=*reply;
+    native_method stale={42,6,retained.value};
+    hi3372_configure_response(2,12,&stale);
+    assert(channel_record.invalid==1 && !memcmp(&retained,reply,sizeof(retained)));
+    return 0;
 }
 
 static int verify_media(void)
@@ -555,6 +627,7 @@ static int verify_start(void)
     bool second=mode==START_FRESH || mode==START_REFUSED || mode==START_LATE ||
                 mode==START_SECOND_SILENT || mode==START_OLD_REPLY;
     assert(starts==(second?2u:1u) && methods.begin_us==submitted[0]);
+    if(mode==START_CLOCK_BACK)assert(!methods.first_end_us && !methods.end_us && !methods.rechecked);
     assert(methods.start.call_rc==(mode==START_LOCAL_FAILURE?42u:0u));
     if(mode==START_SILENT)assert(!methods.start.responses && !methods.start.length);
     else {

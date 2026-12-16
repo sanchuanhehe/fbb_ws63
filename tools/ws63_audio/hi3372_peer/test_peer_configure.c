@@ -21,7 +21,7 @@ enum {
     START_FRESH=38, START_REFUSED, START_SILENT, START_WRONG_AP, START_DUPLICATE,
     START_UNAUTHORIZED, START_EXPIRED, START_CHANGED_MEMBER, START_LATE,
     START_REVERSE, START_NO_PATH, START_SECOND_SILENT, START_OTHER_REASON,
-    START_LOCAL_FAILURE, START_OLD_REPLY, START_RECHECK_EXPIRED
+    START_LOCAL_FAILURE, START_OLD_REPLY, START_RECHECK_EXPIRED, START_CLOCK_BACK
 };
 static bool pending_icb,pending_stop;
 enum stop_case {
@@ -30,8 +30,25 @@ enum stop_case {
 };
 static enum stop_case stop_case;
 static enum { SINK_DEFAULT, SINK_FUTURE, SINK_RETRY, SINK_EDGE, SINK_CANCEL, SINK_LAST } sink_case;
+static enum method_delay { ON_TIME, BEFORE_LIMIT, AT_LIMIT, AFTER_LIMIT, SLOW_WAKE, BACKSTEP, BEFORE_LOCK } method_delay;
+static uint8_t delayed_method;
 static unsigned media_scenario(const char *name)
 {
+    static const struct { const char *name; uint8_t opcode; enum method_delay delay; } delayed[]={
+        {"open-before",AUDIO_AS_OPEN,BEFORE_LIMIT}, {"open-at",AUDIO_AS_OPEN,AT_LIMIT},
+        {"open-after",AUDIO_AS_OPEN,AFTER_LIMIT}, {"stop-before",AUDIO_AS_STOP,BEFORE_LIMIT},
+        {"stop-at",AUDIO_AS_STOP,AT_LIMIT}, {"stop-after",AUDIO_AS_STOP,AFTER_LIMIT},
+        {"stop-wake",AUDIO_AS_STOP,SLOW_WAKE}, {"stop-back",AUDIO_AS_STOP,BACKSTEP},
+        {"stop-publish",AUDIO_AS_STOP,BEFORE_LOCK},
+        {"release-before",AUDIO_AS_RELEASE,BEFORE_LIMIT}, {"release-at",AUDIO_AS_RELEASE,AT_LIMIT},
+        {"release-after",AUDIO_AS_RELEASE,AFTER_LIMIT}
+    };
+    for(unsigned i=0;i<sizeof(delayed)/sizeof(*delayed);++i)
+        if(!strcmp(delayed[i].name,name)) {
+            delayed_method=delayed[i].opcode;
+            method_delay=delayed[i].delay;
+            return 20;
+        }
     if(!strcmp(name,"sink-future"))sink_case=SINK_FUTURE;
     if(!strcmp(name,"sink-retry"))sink_case=SINK_RETRY;
     if(!strcmp(name,"sink-edge"))sink_case=SINK_EDGE;
@@ -51,9 +68,9 @@ static unsigned media_scenario(const char *name)
     static const char *const names[]={
         "fresh","refused","silent","wrong-ap","duplicate","unauthorized","expired",
         "changed-member","late","reverse","no-path","second-silent","other-reason",
-        "local-failure","old-reply","recheck-expired"
+        "local-failure","old-reply","recheck-expired","start-clock-back"
     };
-    _Static_assert(sizeof(names)/sizeof(*names)==START_RECHECK_EXPIRED-START_FRESH+1,
+    _Static_assert(sizeof(names)/sizeof(*names)==START_CLOCK_BACK-START_FRESH+1,
                    "START case table");
     pending_stop=!strcmp(name,"pending-stop");
     if(pending_stop || !strcmp(name,"pending-success") || !strcmp(name,"pending-failed")) {
@@ -254,6 +271,9 @@ errcode_t ssapc_call_method_req(uint8_t client,uint16_t conn,native_method *p)
         if (mode==12 && !release) return 0;
         uint8_t reply[]={wire.opcode,2,3,(!release && mode==11) || (release && mode==15)?12:0,2,0};
         native_method result={.handle=p->handle,.length=sizeof(reply),.value=reply};
+#ifdef HI3372_NATIVE_MEDIA
+        delay_response(wire.opcode);
+#endif
         hi3372_configure_response(client,conn+(mode==13 && !release),&result);
         if (mode==14 && !release) hi3372_configure_response(client,conn,&result);
         memset(reply,0,sizeof(reply));
@@ -336,6 +356,7 @@ int main(void)
         hi3372_peer_run_open(9,2,12);
 #ifdef HI3372_NATIVE_MEDIA
         check_fault_control();
+        if(delayed_method)return verify_method_delay();
         if(mode>=START_FRESH)return verify_start();
         return verify_media();
 #endif

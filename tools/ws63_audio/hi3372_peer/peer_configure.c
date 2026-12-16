@@ -408,6 +408,19 @@ static bool start_window(uint64_t now)
     return methods.begin_us && now>=methods.begin_us && now-methods.begin_us<START_WINDOW_US;
 }
 
+/* Include time spent inside the SDK and scheduler. A STOP or RELEASE may
+ * still be submitted for cleanup without a usable clock, but cannot be
+ * acknowledged as timely. The attempt limit also bounds a stalled clock. */
+static bool sample_method_time(uint64_t begin,unsigned limit,uint64_t *now)
+{
+    uint64_t previous=*now;
+    *now=hi3372_media_now_us();
+    /* Zero is the media clock's invalid sample. A reversed refusal inside
+     * the START window must not authorize a second request. */
+    if(*now<previous)*now=0;
+    return begin && *now>=begin && *now-begin<(uint64_t)limit*10000u;
+}
+
 static bool refused_locked(void)
 {
     const uint8_t denied[]={AUDIO_AS_START,1,(uint8_t)channel_record.sink,12};
@@ -468,7 +481,8 @@ static bool channel_method(uint8_t opcode,channel_method_result *result)
     uint8_t client=(uint8_t)channel_record.client;
     uint16_t conn=(uint16_t)channel_record.conn;
 #ifdef HI3372_NATIVE_MEDIA
-    uint64_t now=opcode==AUDIO_AS_START?hi3372_media_now_us():0;
+    uint64_t begin=hi3372_media_now_us(),now=begin;
+    if(opcode==AUDIO_AS_OPEN && !begin)return false;
 #endif
     unsigned key=osal_irq_lock();
     if (!hi3372_configure_link_locked(channel_record.generation,client,conn)) {
@@ -486,26 +500,36 @@ static bool channel_method(uint8_t opcode,channel_method_result *result)
     native_method method={(uint16_t)channel_record.method,size,request};
     errcode_t rc=ssapc_call_method_req(client,conn,&method);
 #ifdef HI3372_NATIVE_MEDIA
-    if(opcode==AUDIO_AS_START)now=hi3372_media_now_us();
+    bool timely=sample_method_time(begin,limit,&now);
 #endif
     key=osal_irq_lock();
     result->call_rc=rc;
     for (unsigned elapsed=0; !rc && !result->responses && record.active && elapsed<limit; ++elapsed) {
 #ifdef HI3372_NATIVE_MEDIA
-        if(opcode==AUDIO_AS_START && (!start_window(now) ||
-            (methods.rechecked && now<methods.fresh_us) || channel_record.invalid))break;
+        if(!timely || (opcode==AUDIO_AS_START && (!start_window(now) ||
+            (methods.rechecked && now<methods.fresh_us) || channel_record.invalid)))break;
 #endif
         osal_irq_restore(key);
         osal_msleep(10);
 #ifdef HI3372_NATIVE_MEDIA
-        if(opcode==AUDIO_AS_START)now=hi3372_media_now_us();
+        timely=sample_method_time(begin,limit,&now);
 #endif
         key=osal_irq_lock();
     }
+#ifdef HI3372_NATIVE_MEDIA
+    /* A reply can arrive while the caller is preempted between the clock
+     * sample and taking the lock. Bound the already observed response, then
+     * recheck its count and identity. Never read the clock under this lock. */
+    if(timely && result->responses) {
+        osal_irq_restore(key);
+        timely=sample_method_time(begin,limit,&now);
+        key=osal_irq_lock();
+    }
+#endif
     bool accepted=!rc && result->responses==1 && result->length==expected &&
                   !memcmp(result->value,success,expected);
 #ifdef HI3372_NATIVE_MEDIA
-    accepted=accepted && hi3372_configure_link_locked(channel_record.generation,client,conn);
+    accepted=accepted && timely && hi3372_configure_link_locked(channel_record.generation,client,conn);
     if(opcode==AUDIO_AS_START) {
         if(result==&methods.start)methods.first_end_us=now;
         methods.end_us=now;
