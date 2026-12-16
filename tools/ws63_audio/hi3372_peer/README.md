@@ -2998,3 +2998,18 @@ python3 -B -m unittest test_member_history test_ccm_evidence
 保留空缺。即使有边界，`orders` 也只约束单写入者假设下的历史顺序。
 `counterexamples` 展示相同总数可支持不同分配。该选项不修改原覆盖判据。
 可以合用 `--air` 和 `--rx-control` 独立重放，不用假设的分配选择无线包。
+
+复算 15 个条件位置的描述符与采样区间，使用上述双路 IQ 依赖和环境。
+该命令只读封存，重新计算两个采样相位和丢扫描模型。无需设备。
+
+```sh
+python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --air "$R/air.json" --pd-windows \
+  | jq -e '.pd_windows' | cmp - "$R/pd-windows.json"
+```
+
+每行的 `scans` 是原始起点闭区间，`ranges` 内是从零起算的半开区间。
+`opaque_sha256` 覆盖解出的 A3 整个数据区，不输出正文或单独的标签。
+`t_local_tx_brackets` 枚举本次无回绕窗口内所有满足“装载组 ≤ 候选组 ≤
+退休组”的实例。TXPD 和地址为 EM 字节偏移。相同偏移可复用，按 ticket 区分。
+`t_rxpd_at_label` 是 T 在该组独立记录的 RXPD，可能只对应反向业务。
+不依据本地记录增删任一方向假设。空列表仅表示没有覆盖该标签的本地记录。

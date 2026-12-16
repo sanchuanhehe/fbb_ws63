@@ -69,6 +69,23 @@ class CcmJoins(unittest.TestCase):
         with self.assertRaises(ValueError):
             bind_tx(self.tx,self.ledger)
 
+    def test_brackets_include_old_and_new_programs(self):
+        from ccm_evidence import tx_holds
+        self.tx[1]['offset'] = self.ledger['rows'][1]['pd'] = 72
+        listing = dict(complete=True,programmed=bind_tx(self.tx,self.ledger))
+        held = tx_holds(listing,self.tx)
+        self.assertEqual([r['txpd'] for r in held[4]],[70,72])
+        self.assertEqual([r['ticket'] for r in held[5]],[6])
+        self.assertNotIn(6,held)
+        for wrong in (dict(listing,complete=False),dict(listing,programmed=[]),
+                      dict(listing,programmed=listing['programmed'][::-1])):
+            with self.assertRaises(ValueError):
+                tx_holds(wrong,self.tx)
+        for end in (2,117):
+            listing['programmed'][0]['retire_event'] = end
+            with self.assertRaises(ValueError):
+                tx_holds(listing,self.tx)
+
     def test_rx_retains_rejection_and_no_count(self):
         result, missing = bind_rx([rx(0,0x80d0), rx(1,0x8088)], radio_track())
         self.assertEqual(missing,[2])
@@ -182,6 +199,37 @@ class Air(unittest.TestCase):
                       flow=0,async_flag=0,reserved=0,length=324,header28=324 << 17,
                       seed=90,start=1000,span=dict(opaque_start=1736,crc24_start=22472,end=22664))
         self.s = dict(role='G',event=19,seed=90,start=1000)
+
+    def test_no_local_program_does_not_discard_a_t_hypothesis(self):
+        from ccm_evidence import a3_ranges, packet_windows
+        self.p['opaque_sha256']='opaque'
+        rows = dict(tx=dict(rows=[tx(16,70,1)]),rx=dict(rows=[dict(rx(19,0x80d0),signature=0x8010)]))
+        coverage = dict(complete=True,programmed=bind_tx(rows['tx']['rows'],dict(
+            first_four=[],rows=[retired(16,70,1)])))
+        options = [[(19,'G',2446),(19,'T',2446)]]
+        model = dict(supported=options, rx1=dict(supported=options))
+        gaps = dict(trial='test',seal='original',iq_sha256='iq',air_sha256='air',model=model,
+                    both_phases_direct_and_folded_agree=True)
+        radio = dict(instrument=dict(sha256='iq'),packets=[self.p])
+        sample = dict(conditional=dict(event_if_fit_holds=19),model_mhz=2446,source_packets=[0],
+                      spans=[a3_ranges(self.p)],scans=[1000,1000],g_task_same_event=[])
+        result = dict(window='test',seal='original',intervals=dict(agreed=True,rows=[sample]),
+                      member={},owner=[],selectors={},packets=rows,coverage=coverage)
+        r, = packet_windows(result,radio,gaps)['rows']
+        self.assertEqual(r['t_local_tx_brackets'],[])
+        self.assertEqual(r['senders_with_rx1_empty'],['G','T'])
+        self.assertEqual(r['t_rxpd_at_label'],[dict(rxpd=720,base=19,raw_length=324,child='SM4',
+                                                      status='0x80d0',signature='0x8010')])
+        self.assertFalse(r['unique_pair'])
+        for k in ('sender_mic','receiver_mic','actual_direction','actual_payload_count','actual_g_pd'):
+            self.assertIsNone(r[k])
+        for changed in (dict(gaps,seal='different'),dict(gaps,iq_sha256='other'),
+                        dict(gaps,model=dict(model,rx1=dict(supported=[[(20,'G',2446)]])))):
+            with self.assertRaises(ValueError):
+                packet_windows(result,radio,changed)
+        sample['scans'][1] += 1
+        with self.assertRaises(ValueError):
+            packet_windows(result,radio,gaps)
 
     def test_ft1_bounds(self):
         from ccm_evidence import a3_ranges

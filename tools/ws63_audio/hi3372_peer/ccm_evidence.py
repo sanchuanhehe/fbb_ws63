@@ -285,6 +285,65 @@ def compare_endpoints(rf, intervals, result):
     return out
 
 
+def tx_holds(coverage, tx):
+    """Closed T-local brackets. Even a single intersecting load need not have gone on air."""
+    require(coverage['complete'] and tx and len(coverage['programmed']) == len(tx),
+            'no complete retirement span')
+    holds = defaultdict(list)
+    for item, pd in zip(coverage['programmed'], tx, strict=True):
+        start, end = item['event'], item['retire_event']
+        require(0 <= start <= end < 117 and pd['valid'] and
+                (pd['event'], pd['ordinal'], pd['offset'], pd['base'], pd['tx_sn']) ==
+                (start, item['ordinal'], item['pd'], item['local_base'], item['tx_sn']),
+                'unbound CDC1 load or retirement')
+        for event in range(start, end+1):
+            holds[event].append(dict(ticket=item['ticket'], programmed=start, retired=end,
+                txpd=item['pd'], head_at_load=item['head'], address_at_load=pd['control'],
+                base_at_load=pd['base'], child_at_load=pd['child'], tx_sn_at_load=pd['tx_sn'],
+                length_at_load=pd['length']))
+    return holds
+
+
+def packet_windows(result, radio, gaps):
+    """Join opaque observation ranges to both local directions, after RF-only inference."""
+    require(result['intervals']['agreed'] and result['window'] == gaps['trial'] and
+            result['seal'] == gaps['seal'] and gaps['iq_sha256'] == radio['instrument']['sha256']
+            and gaps['both_phases_direct_and_folded_agree'], 'different radio population')
+    streams = result['packets']
+    held = tx_holds(result['coverage'], streams['tx']['rows'])
+    model = gaps['model']
+    out = []
+    for row, options, constrained in zip(result['intervals']['rows'], model['supported'],
+                                          model['rx1']['supported'], strict=True):
+        event = row['conditional']['event_if_fit_holds']
+        bins = {(e, mhz) for e, role, mhz in options}
+        # Keep even hypotheses with no apparent local descriptor. No pruning
+        # based on head selection, retirement, absence of receipt or content.
+        require(bins == {(event,row['model_mhz'])} and all(s[1] in ('G','T') for s in options)
+                and constrained and all(s in options for s in constrained), 'unstable event or frequency')
+        air = [radio['packets'][j] for j in row['source_packets']]
+        require([a3_ranges(p) for p in air] == row['spans'] and
+                [air[0]['start'],air[-1]['start']] == row['scans'] and
+                len({(p['opaque_sha256'],p['header28']) for p in air}) == 1,
+                'different opaque field, phase or A3')
+        # Opposite traffic can occupy the same event. Do not borrow a TX
+        # sequence field or a count hypothesis from that direction for RX.
+        rx = [dict(rxpd=p['offset'], base=p['base'], raw_length=p['length'],
+                   child=p['child'], status=hex(p['status']), signature=hex(p['signature']))
+              for p in streams['rx']['rows'] if p['valid'] and p['event']==event]
+        out.append(dict(event_if_fit_holds=event, mhz=row['model_mhz'],
+            senders_data_only=[s[1] for s in options], senders_with_rx1_empty=[s[1] for s in constrained],
+            scans=row['scans'], source_packets=row['source_packets'], ranges=row['spans'],
+            opaque_sha256=air[0]['opaque_sha256'], air_tx_sn=air[0]['tx'], air_rx_sn=air[0]['rx'],
+            t_local_tx_brackets=held.get(event, []), t_rxpd_at_label=rx,
+            g_task_same_event=row['g_task_same_event'], actual_g_pd=None, actual_direction=None,
+            actual_payload_count=None, unique_pair=False, sender_mic=None, receiver_mic=None))
+    return dict(trial=gaps['trial'], seal=gaps['seal'], iq_sha256=gaps['iq_sha256'],
+                air_sha256=gaps['air_sha256'], member=result['member'], t_owner=result['owner'],
+                selectors=result['selectors'], direction_if_sender={'G':1, 'T':0}, rows=out,
+                scope='Each role is conditional. Brackets include both boundary events. No engine identity.')
+
+
 def status_sites(image):
     """Check the actual linked CDC1 call sites, not the older RX_LEAD addresses."""
     from audit_iob_install import allocated_bytes, compressed_jump, jump_target, sha
@@ -484,6 +543,7 @@ if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--air', type=Path, help='also replay the pinned ADC report and both IQ phases')
+    parser.add_argument('--pd-windows', action='store_true', help='include T loads held across event labels')
     parser.add_argument('--rx-control', action='store_true', help='compare CDC1 and prior native IOB errors')
     parser.add_argument('--g-brackets', action='store_true', help='check conditional G counterexample bounds')
     parser.add_argument('--compare-sdk', type=Path, action='append', default=[],
@@ -491,15 +551,21 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.compare_sdk and not args.rx_control:
         parser.error('--compare-sdk requires --rx-control')
+    if args.pd_windows and not args.air:
+        parser.error('--pd-windows requires --air')
     result = review(g_brackets=args.g_brackets)
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)
     if args.air:
         import coupler_ft1_interval as interval
-        spans = interval.review(BASE / CCM_DUAL_TRIAL, args.air, diagnose_agc=True)
+        spans, primary, table = interval.replay(BASE / CCM_DUAL_TRIAL, args.air, diagnose_agc=True)
         blob = args.air.read_bytes()
         require(hashlib.sha256(blob).hexdigest()==interval.AIR_SHA256,'changed primary report')
         radio = json.loads(blob)
         result['rf'] = compare_air(radio, result)
         result['intervals'] = compare_endpoints(radio, spans, result)
+        if args.pd_windows:
+            import coupler_ft1_gaps
+            gaps = coupler_ft1_gaps.analyze(spans,primary,table)
+            result['pd_windows'] = packet_windows(result, radio, gaps)
     print(json.dumps(result,indent=2,sort_keys=True,allow_nan=False))
