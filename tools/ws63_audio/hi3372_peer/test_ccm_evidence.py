@@ -162,6 +162,33 @@ class DirectionalDescriptors(unittest.TestCase):
         with self.assertRaises(ValueError):
             packet_row(0,p,row)
 
+    def test_index_compares_the_local_status_word_signature_and_event_class(self):
+        p,row=self.packet(2)
+        rx=row['choices'][0]['t_rx_if_g']
+        pd=rx['rxpd']
+        rec=p['options'][0]['comparison']['t_rows'][0]
+        for word in ('0x80d0','0x8090','0x8010'):
+            rec['status']=word
+            fit,other=packet_row(2,p,row)['if_fit_holds']
+            self.assertEqual((fit['t_rx']['status'],fit['t_rx']['signature']),(word,'0x8010'))
+            self.assertNotIn('t_rx',other)
+        rec['status']='0x80d0'
+        for source,key,bad in ((pd,'signature',0x8008), (rec,'status','0x80c8'),
+                               (rec,'status','0x180d0'), (rec,'status','-0x7f30'),
+                               (rec,'status',None), (pd,'peer_tx_sn',0),
+                               (rx,'classification',dict(kind='clean_nonzero'))):
+            before=source[key]
+            with self.subTest(key=key,bad=bad):
+                source[key]=bad
+                with self.assertRaises(ValueError):
+                    packet_row(2,p,row)
+                source[key]=before
+        # Agreement of the two PD copies cannot override the event class.
+        pd['signature']=0x8008
+        rec['status']='0x80c8'
+        with self.assertRaises(ValueError):
+            packet_row(2,p,row)
+
     def test_packet_index_preserves_both_starts_once_and_uses_only_load_sn(self):
         p,row=self.packet(0)
         _,start,mhz=p['observations'][0]

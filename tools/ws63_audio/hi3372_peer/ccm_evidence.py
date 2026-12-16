@@ -72,27 +72,35 @@ def bind_tx(rows, ledger):
     return joined
 
 
+def _rx_class(item):
+    if item['kind'] == 'clean_nonzero':
+        return media.RXPD_DONE, None
+    if item['kind'] == 'error' and item['raw11']:
+        return item['signature'], item['raw11']
+    return None
+
+
+def _rx_signature(status, length, observed):
+    require(type(status) is int and 0 <= status <= 0xffff, 'invalid T RXPD status')
+    sig = status & (media.RXPD_MASK | media.RXPD_DONE)
+    require(observed and sig == observed[0] and (observed[1] is None or length == observed[1]),
+            'RX event/PD mismatch')
+    return sig
+
+
 def bind_rx(rows, track):
     """The old event classifier is a separate *local* check, not evidence of a transmitted packet."""
-    def at(index):
-        item = track['legend'][str(track['codes'][index])]
-        if item['kind'] == 'clean_nonzero':
-            return 0x8000, None
-        if item['kind'] == 'error' and item['raw11']:
-            return item['signature'], item['raw11']
-        return None
     event_count = {}
     for i in range(len(track['codes'])):
-        desc = at(i)
+        desc = _rx_class(track['legend'][str(track['codes'][i])])
         if desc:
             event_count[(track['first']+i) & 0xffff] = desc
     result = []
     for pd in rows:
         if not pd['valid']:
             continue
-        sig = pd['status'] & (media.RXPD_MASK | media.RXPD_DONE)
         obs = event_count.pop(pd['event'], None)
-        require(obs and sig == obs[0] and (obs[1] is None or pd['length'] == obs[1]), 'RX event/PD mismatch')
+        sig = _rx_signature(pd['status'], pd['length'], obs)
         result.append(dict(ordinal=pd['ordinal'], event=pd['event'], pd=pd['offset'], signature=sig,
                            length=pd['length'], local_base=pd['base'], peer_tx_sn=None, actual_count=None))
     return result, sorted(event_count)
@@ -496,11 +504,21 @@ def packet_row(i, p, fitted):
             fit['t_loads']=loads
         else:
             require(role=='G' and item['t_tx_if_t'] is None, 'invalid G sender')
-            pd=item['t_rx_if_g']['rxpd']
+            context=item['t_rx_if_g']
+            pd=context['rxpd']
             rec,=comparison['t_rows']
-            require(pd and pd['actual_count'] is None and rec['event']==pd['event']==event and
+            require(pd and pd['actual_count'] is None and pd['peer_tx_sn'] is None and
+                    rec['event']==pd['event']==event and
                     rec['pd']==pd['pd'] and rec['ordinal']==pd['ordinal'] and rec['base']==pd['local_base'] and
                     rec['length']==pd['length']==length, 'crossed T RXPD')
+            # The compact PD and raw word come from separate projections.
+            # Keep the unmasked status and never assign it to the opposite TX.
+            require(context['classification']==option['t_descriptor_class'] and
+                    isinstance(rec['status'],str), 'crossed T RX event')
+            status=int(rec['status'],16)
+            require(rec['status']==hex(status) and
+                    pd['signature']==_rx_signature(status,length,_rx_class(context['classification'])),
+                    'crossed T RXPD status')
             fit['t_rx']=dict(rxpd=pd['pd'],ordinal=pd['ordinal'],signature=hex(pd['signature']),
                              selector=rec['child'],base=rec['base'],length=rec['length'],status=rec['status'],
                              count_if_base_applies=count_if_base_applies(rec['base'],sn))
