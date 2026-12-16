@@ -92,6 +92,25 @@ class CcmJoins(unittest.TestCase):
 
 
 class Rejection(unittest.TestCase):
+    def test_cdc1_counters_leave_distinct_histories(self):
+        from ccm_evidence import BASE, CCM_DUAL_TRIAL, counter_limits, media
+        from audit_iob_install import SDK
+        if not (BASE/CCM_DUAL_TRIAL/'SHA256SUMS').exists() or not SDK.is_dir():
+            self.skipTest('CDC1 archive and matching SDK not installed')
+        pair = media.review(BASE/CCM_DUAL_TRIAL)
+        rows = [tx(i, 7100, n) for n, i in enumerate((15, 26, 33, 51, 110), 1)]
+        packets = dict(tx=dict(complete=True, rows=rows))
+        proof = counter_limits(pair, packets)
+        self.assertEqual([v['records_at_33'] for v in proof['counterexamples']], [1,0])
+        self.assertEqual([v.get('points') for v in proof['neighbors']], [[0,1],[1,2],[2,3],None,None])
+        self.assertTrue(all(v['inferred_class'] is None for v in proof['neighbors']))
+        self.assertIsNone(proof['mic_verdict'])
+        self.assertEqual(proof['actual_pd_links'], 0)
+        middle = pair['member_counters']['points'][1]
+        middle['first']['other'] -= 1
+        with self.assertRaises(ValueError):
+            counter_limits(pair, packets)
+
     def test_rejects_preserve_mask_ambiguity(self):
         from ccm_evidence import shared_errors
         def sample(event, status, signature):

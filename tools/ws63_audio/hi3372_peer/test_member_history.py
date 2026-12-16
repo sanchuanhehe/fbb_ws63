@@ -33,6 +33,32 @@ class HistoryTest(unittest.TestCase):
     def replay(self,raw):
         return h.member_history(raw,self.b,self.g,self.lead,self.fg)
 
+    def test_append_phases_do_not_upgrade_a_start_gap(self):
+        left = self.read(27, cursor=10, other=10, clean=13, slots=[16]*10, starts=28)
+        right = self.read(36, cursor=3, other=19, clean=13, slots=[16]*13+[8,16,16])
+        report = self.replay(self.raw(left, right))
+        a, b = report['points']
+        before = repr(report)
+        choices = h.possible_appends(a, b)
+        self.assertEqual([v['in_flight'] for v in choices], [[0,0], [1,1]])
+        self.assertEqual([v['branch'].index(8)+1 for v in choices], [4,5])
+        self.assertEqual([v['branch'].count(16) for v in choices], [8,8])
+        self.assertFalse(report['interval_coverage'])
+        self.assertEqual(b['mask_issue'], 'event accounting gap')
+        self.assertEqual(before, repr(report))
+        for bad in (dict(b, point=2), dict(b, statistics_valid=False), dict(b, delta_issue='gap'),
+                    dict(b, delta=dict(b['delta'], other=8))):
+            with self.assertRaises(ValueError):
+                h.possible_appends(a, bad)
+
+    def test_changes_outside_possible_slots_or_across_reset(self):
+        left = self.read(27, cursor=10, other=10, clean=13, slots=[16]*10, starts=28)
+        for right in (self.read(36, cursor=3, other=19, clean=13, slots=[16]*6+[8]+[16]*9),
+                      self.read(36, cursor=2, other=18, clean=14, slots=[16]*16),
+                      self.read(36, cursor=3, other=19, clean=13, slots=[16]*13+[1,16,16])):
+            with self.assertRaises(ValueError):
+                h.possible_appends(*self.replay(self.raw(left, right))['points'])
+
     def test_crossing_schedule_and_clean_subsets(self):
         a=self.read(10)
         b=self.read(18,clean=16,nonempty=4)

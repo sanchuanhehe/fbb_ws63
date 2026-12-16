@@ -128,7 +128,7 @@ def leader_timing(points, pair):
                 later_poll_remaining_us=None if late is None else due-late, first_tx_event=None)
 
 
-def review():
+def review(*, g_brackets=False):
     root = BASE / CCM_DUAL_TRIAL
     pair = media.review(root)
     ledger = retire.report(CCM_DUAL_TRIAL)
@@ -154,11 +154,13 @@ def review():
             tuple(packets[k] for k in ('generation','epoch','acb','iob')) == owner,
             'unbound PD tracks')
     coverage = packet_coverage(suite, packets, ledger)
-    return dict(window=root.name, seal=ledger['seal_sha256'], plan=ledger['plan_sha256'],
-                uart=ledger['uart_sha256'], owner=owner, selectors=suite, g=g, t=t,
-                member={k:v for k,v in b.items() if k not in ('peer','b2')},
-                leader=leader_timing(g['points'],pair),
-                coverage=coverage, packets=packets)
+    result = dict(window=root.name, seal=ledger['seal_sha256'], plan=ledger['plan_sha256'],
+                  uart=ledger['uart_sha256'], owner=owner, selectors=suite, g=g, t=t,
+                  member={k:v for k,v in b.items() if k not in ('peer','b2')},
+                  leader=leader_timing(g['points'],pair), coverage=coverage, packets=packets)
+    if g_brackets:
+        result['g_brackets'] = check_g_bounds(pair, packets)
+    return result
 
 
 def a3_ranges(packet):
@@ -404,17 +406,92 @@ def status_review(result, references):
                       'Different PHY and link settings. No inferred IOB error name or tag result.')
 
 
+def counter_limits(pair, packets):
+    """Can the G classifier totals alone identify a particular incoming T frame?"""
+    from member_history import possible_appends
+    history = pair['member_history']
+    points = history['points']
+    require(history['bound'] and not history['interval_coverage'] and not history['capacity_reached']
+            and len(points) == history['used'] == 14 and packets['tx']['complete']
+            and all(p['point'] == i for i,p in enumerate(points))
+            and [p['point'] for p in points if not p['statistics_valid']] == [5, 13],
+            'CDC1 history scope changed')
+    neighbors = []
+    for tx in packets['tx']['rows']:
+        if tx['event'] not in (15, 26, 33, 51, 110):
+            continue
+        require(tx['valid'], 'missing local TX program')
+        matches = [(a, b) for a, b in zip(points, points[1:]) if a['statistics_valid']
+                   and b['statistics_valid'] and b['delta'] and not b['delta_issue']
+                   and a['last']['event'] <= tx['event'] < b['first']['event']]
+        require(len(matches) <= 1, 'ambiguous G range')
+        extra = {}
+        if matches:
+            a, b = matches[0]
+            extra = dict(points=[a['point'], b['point']], classified=b['counts_delta'],
+                         original_mask_issue=b['mask_issue'])
+        neighbors.append(dict(conditional_event=tx['event'], local_tx_ordinal=tx['ordinal'],
+                              peer_rxpd=None, inferred_class=None, **extra))
+    require([r['conditional_event'] for r in neighbors] == [15, 26, 33, 51, 110], 'different T sequence')
+
+    # This interval has no bit0 or clean increments. Do not cross either
+    # invalid point or promote a local classification to a per-event reason.
+    a, b = points[2:4]
+    middle = pair['member_counters']['points'][1]
+    check = pair['group_install']['points'][1]
+    orders = possible_appends(a, b)
+    require((a['last']['event'], middle['event'], b['first']['event']) == (27,31,36)
+            and middle['bound'] and middle['statistics_valid'] and middle['first'] == middle['last']
+            and check['valid'] and check['event'] == middle['event']
+            and a['end_us'] < check['begin_us'] < check['end_us'] < b['begin_us']
+            and b['mask_issue'] == 'event accounting gap' and b['delta']['starts'] == 8
+            and b['delta']['code9'] == b['delta']['other'] == 9 and not b['delta']['bit0'],
+            'different middle witness')
+    m = middle['first']
+    require(m['starts'] == m['code9'] == 31 and m['other']-a['last']['other'] == 4
+            and all(a['last'][k] == m[k] == b['first'][k] for k in
+                    ('window','route','bit0','bit5','clean','clean_nonempty','removed','insert_failed')),
+            'unbound G31 counters')
+    # A constructive non-identifiability result, not claims of actual
+    # scheduling. The cumulative counter at 31 cannot disambiguate them.
+    cases = []
+    for sizes in ([1]*9, [1,1,1,1,1,1,0,2,1]):
+        require(sum(sizes[:4]) == m['other']-a['last']['other'] and
+                all(sum(sizes) == len(r['branch']) for r in orders), 'counterexample totals')
+        cases.append(dict(counts_27_to_35=sizes, records_at_33=sizes[6]))
+    return dict(source=history['sha256'], original={k:history[k] for k in
+                ('usable_intervals','rejected_other','unresolved_other','branch_histogram','interval_coverage')},
+                neighbors=neighbors, orders=orders, counterexamples=cases,
+                actual_pd_links=0, mic_verdict=None,
+                scope='Serial single-writer bound. Even matching aggregate totals do not identify a descriptor.')
+
+
+def check_g_bounds(pair, packets):
+    from audit_iob_install import SDK, compressed_jump, jump_target, sha
+    from iob_control_evidence import history_image, history_program
+    program = history_program()
+    image, _, pin, _ = history_image(SDK)
+    require(pin == program['image'] and
+            sha(image.read(0x3d290, 0x3c)) == '86c0b40d4d56aa6050172e978e4772690779bb43fccd8e8aef5a91aec1074af6'
+            and compressed_jump(0x3d97e, image.read(0x3d97e, 2), link=True) == 0x3d290
+            and jump_target(0x3dada, int.from_bytes(image.read(0x3dada, 4), 'little'), link=1) == 0x3d290,
+            'unverified RX processing loop or caller')
+    return dict(bmic=pin, loop=0x3d290, callers=[0x3d97e, 0x3dada],
+                **counter_limits(pair, packets))
+
+
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--air', type=Path, help='also replay the pinned ADC report and both IQ phases')
     parser.add_argument('--rx-control', action='store_true', help='compare CDC1 and prior native IOB errors')
+    parser.add_argument('--g-brackets', action='store_true', help='check conditional G counterexample bounds')
     parser.add_argument('--compare-sdk', type=Path, action='append', default=[],
                         help='additional SDK source root to compare only with --rx-control')
     args = parser.parse_args()
     if args.compare_sdk and not args.rx_control:
         parser.error('--compare-sdk requires --rx-control')
-    result = review()
+    result = review(g_brackets=args.g_brackets)
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)
     if args.air:

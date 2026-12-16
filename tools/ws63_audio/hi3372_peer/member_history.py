@@ -100,6 +100,47 @@ def _interval(prev, item):
     return None
 
 
+def possible_appends(before, after):
+    """Conditional order in one no-reset interval. Never repair _interval.
+
+    Assume one serialized writer, at most one in-flight append at each
+    boundary, no clean resets, and no second overwrite. Retain both phases
+    even if the untouched slots contain the same masks. Not event IDs.
+    """
+    if (after['point'] != before['point'] + 1 or _interval(before, dict(after)) or
+            not after['delta'] or after['delta_issue']):
+        raise ValueError('unusable or non-adjacent interval')
+    x, y = before['last'], after['first']
+    if before['first'] != x or after['last'] != y:
+        raise ValueError('unequal double read')
+    delta = {k: y[k] - x[k] for k in RX + EVENTS + ('insert_failed',)}
+    n, left, right = delta['other'], x['cursor'], y['cursor']
+    if (delta != after['delta'] or delta['clean'] or not 0 < n < 15 or
+            not 0 < left < 16 or not 0 < right < 16 or any(
+                s['event'] != s['code9'] or s['starts']-s['code9'] not in (0, 1) or
+                s['clean'] + s['bit0'] + s['other'] != s['code9'] or
+                s['code67'] or s['removed'] or s['code8'] or s['insert_failed'] for s in (x, y))):
+        raise ValueError('not a short serialized append interval')
+    changed = {i for i in range(16) if x['slots'][i] != y['slots'][i]}
+    orders = []
+    for prior in (0, 1):
+        slots = [(left-prior+i) % 16 for i in range(n)]
+        next_slot = (left-prior+n) % 16
+        pending = (right-next_slot) % 16
+        if pending > 1 or not changed <= (set(slots) | ({next_slot} if pending else set())):
+            continue
+        stored = [y['slots'][i] for i in slots]
+        if (any(v & ~0x3b7f or v & 1 or not v & 0x3b3f for v in stored) or
+                sum(bool(v & 32) for v in stored) != delta['bit5']):
+            continue
+        orders.append(dict(in_flight=[prior, pending], slots=slots, stored=stored,
+                           branch=[v & 0x3b3f for v in stored]))
+    common, _ = _committed(x, y, delta)
+    if not orders or {r['slot'] for r in common} != set.intersection(*(set(v['slots']) for v in orders)):
+        raise ValueError('inconsistent cursor or skipped write')
+    return orders
+
+
 def anchored_run(history):
     """Conditional order of +158 masks, never a mapping to radio events.
 

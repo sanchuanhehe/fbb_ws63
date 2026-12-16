@@ -2984,3 +2984,17 @@ python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --ccm-service-sc
 
 只读预检遇到应用、标准或头文件版本变化会拒绝。公共向量重算另用
 ft1_lengths.py，依赖含 SM4 的 cryptography，仅验证附录 F。
+
+用 `--g-brackets` 核对本次方格接收循环、相邻成员快照与中间统计。
+复用上面的 PYTHONPATH、SDK、原始封存和 jq。只在主机执行，不操作硬件。
+
+```sh
+python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --g-brackets \
+  | jq -e '.g_brackets' | cmp - "$R/g-brackets.json"
+python3 -B -m unittest test_member_history test_ccm_evidence
+```
+
+`neighbors` 列举连续采样模型下 5 个 T 候选的相邻有效 G 快照。无边界时
+保留空缺。即使有边界，`orders` 也只约束单写入者假设下的历史顺序。
+`counterexamples` 展示相同总数可支持不同分配。该选项不修改原覆盖判据。
+可以合用 `--air` 和 `--rx-control` 独立重放，不用假设的分配选择无线包。
