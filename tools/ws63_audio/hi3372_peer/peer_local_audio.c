@@ -396,24 +396,38 @@ static bool consume(uint64_t now,bool draining)
         osal_irq_restore(k);return false;
     }
     if(now<endpoint.due) { osal_irq_restore(k);return true; }
-    uint64_t lag=now-endpoint.due;
+    const uint64_t due=endpoint.due;
     endpoint.next++;
     endpoint.due+=PERIOD_US;
     sink_slot *s=&endpoint.slot[i%AUDIO_RX_SLOTS];
     bool present=s->state==2 && s->index==i;
     osal_irq_restore(k);
-    if(lag>stats.peak_late_us)stats.peak_late_us=(uint32_t)lag;
-    if(present && lag<PERIOD_US) {
+    /* The outer sample only opens this slot. IRQs, STOP idle checks and
+     * validation can take us across the next slot before digital consumption.
+     * Keep the borrowed slot pinned until this decision, including on expiry. */
+    bool verified=false;
+    if(present && now-due<PERIOD_US) {
         memcpy(endpoint.output,s->pcm,PCM_SIZE);
         uint32_t frame;
-        if(audio_pcm_ramp_identify(&session.owner.ap[1].format,0x8002u,endpoint.output,
-            PCM_SIZE,&frame)==AUDIO_OK && i==frame && mark(stats.sink,i))++stats.consumed;
-        else ++stats.invalid;
-    } else {
+        verified=audio_pcm_ramp_identify(&session.owner.ap[1].format,0x8002u,endpoint.output,
+            PCM_SIZE,&frame)==AUDIO_OK && i==frame;
+        if(!verified)++stats.invalid;
+    }
+    const uint64_t at=hi3372_media_now_us();
+    const bool timed=at>=now;
+    const uint64_t lag=timed?at-due:0;
+    stats.last_consume=timed?at:0;
+    if(lag>stats.peak_late_us)stats.peak_late_us=lag>UINT32_MAX?UINT32_MAX:(uint32_t)lag;
+    bool play=verified && timed && lag<PERIOD_US;
+    if(play && !mark(stats.sink,i)) {
+        ++stats.invalid;
+        play=false;
+    }
+    if(play)++stats.consumed;
+    else {
         memset(endpoint.output,0,PCM_SIZE);
         ++stats.zeros;
     }
-    stats.last_consume=hi3372_media_now_us();
     if(present) {
         k=osal_irq_lock();
         if(lag>=PERIOD_US)++stats.late;

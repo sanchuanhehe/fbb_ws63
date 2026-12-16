@@ -104,6 +104,20 @@ def media(raw):
     return v
 
 
+def complete_sink(fg):
+    """Local consumption of the fixed 300-slot FangGe capture, never end-to-end latency."""
+    if not fg or not fg['balanced'] or fg['consumed']!=300 or fg['zeros']:
+        return False
+    if 'before_start' not in fg:
+        return True  # v1 has only the historical count gate
+    # The first offer dates slot 0 only for a complete stream without retries.
+    # Both v2 builds use 60 ms prefill and 10 ms slots, including STOP drain.
+    if not fg['first_callback'] or fg['repeat'] or fg['icb']['refused']:
+        return False
+    final_due=fg['first_callback']+60000+299*10000
+    return 0 <= fg['last_consume']-final_due <= fg['peak_late_us'] < 10000
+
+
 def rx_lead(raw, fg):
     """G's local RX-first snapshot. Its cutoff is before generating, not an RF timestamp."""
     if not checked(raw, 64, 0x444c5852):
@@ -1688,7 +1702,7 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
                               and not (fg['no_credit'] or fg['sdk_reject'] or fg['expired'])),
                   callbacks=bool(fg and fg['balanced'] and fg['icb']['delivered']==fg['valid']==300 and
                                  not any(fg[k] for k in ('invalid','repeat','full','late','cancelled'))),
-                  consumption=bool(fg and fg['balanced'] and fg['consumed']==300 and not fg['zeros']),
+                  consumption=complete_sink(fg),
                   stop=bool(cmd and cmd['stopped'] and cmd['remote_stop'] and cmd['closed'] and
                             cmd['stop']==dict(rc=0,responses=1,value='040201000200')),
                   retired=bool(fg and fg['retired'] and ap.get('retired') and paths.get('confirmed')

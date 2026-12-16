@@ -79,6 +79,17 @@ bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member
 void __wrap_hci_tl_gle_recv_icb_data_proc(void *,uint8_t,void *);
 uint64_t hi3372_media_now_us(void)
 {
+    /* Last slot was delivered. Preempt just after STOP samples its clock. */
+    if(sink_clock_back && sink_preempted && endpoint.next==FRAMES &&
+       endpoint.slot[(FRAMES-1)%AUDIO_RX_SLOTS].state==2)return tick-1;
+    if(sink_clock_case() && !sink_preempted && stats.source_end &&
+       endpoint.next==FRAMES-1 && tick==endpoint.due) {
+        assert(endpoint.slot[(FRAMES-1)%AUDIO_RX_SLOTS].state==2);
+        sink_preempted=true;
+        uint64_t sampled=tick;
+        tick+=sink_pause_us;
+        return sampled;
+    }
     if(preempt_after_sample) {
         preempt_after_sample=false;
         uint64_t stale=tick;
@@ -156,7 +167,7 @@ unsigned long osal_msleep(unsigned ms)
 #ifdef HI3372_RX_LEAD
     if(lead.magic && !lead.opened && tick>lead.begin && tick<=lead.due) {
         assert(!stats.generated && !stats.accepted && posted);
-        if(mode==20 && (tick-lead.begin)%PERIOD_US==1000)
+        if(mode==20 && !sink_clock_case() && (tick-lead.begin)%PERIOD_US==1000)
             inbound_pcm((tick-lead.begin)/PERIOD_US,0);
         if(mode==31 && auth_ok) {
             auth_ok=false;
@@ -269,7 +280,7 @@ uint32_t sle_iso_send_data(uint8_t type,uint8_t group,const struct hi3372_pcm_me
 #ifdef HI3372_RX_LEAD
     assert(lead.opened && tick>=lead.due && lead.observed==lead.due &&
            lead.due-lead.begin==400000 && stats.source_begin==lead.due);
-    if(mode==20) {
+    if(mode==20 && !sink_clock_case()) {
         if(index<260)inbound_pcm(index+40,0);
         return 0;
     }
@@ -471,7 +482,7 @@ static int verify_media(void)
     assert(stats.version==2 && stats.before_start==pending_icb);
 #ifdef HI3372_RX_LEAD
     assert(fwrite(&lead,1,sizeof(lead),stdout)==sizeof(lead));
-    if(mode==20 && !pending_stop) {
+    if(mode==20 && !pending_stop && !sink_clock_case()) {
         assert(lead.generation==9 && lead.conn==12 && lead.member==0xa2);
         assert(lead.valid==40 && lead.callbacks==40 && lead.consumed==34);
         assert(stats.first_callback<lead.observed && stats.first_generated==lead.due);
@@ -521,7 +532,7 @@ static int verify_media(void)
         assert(fwrite(&boundary,1,sizeof(boundary),stdout)==sizeof(boundary));
         assert(fwrite(&proof,1,sizeof(proof),stdout)==sizeof(proof));
         assert(fwrite(&stats,1,sizeof(stats),stdout)==sizeof(stats));
-        if(sink_case)assert(!fflush(stdout)); /* retain snapshots on assertion failure */
+        if(sink_case || sink_clock_case())assert(!fflush(stdout)); /* retain snapshots on assertion failure */
     }
     check_fault_quiet(false);
     if(mode==31 || mode==33 || mode==34 || mode==35)exercise_fault_quiet();
@@ -609,6 +620,20 @@ static int verify_media(void)
         assert(stats.source_end-stats.source_begin==3000000);
         assert(stats.invalid==(mode==24) && stats.counts.timestamped==(mode==25));
         assert(stats.counts.duplicate==(mode==26));
+        if(sink_clock_case()) {
+            const unsigned dropped=sink_clock_back || sink_pause_us>=PERIOD_US;
+            assert(sink_preempted && stats.valid==FRAMES && stats.counts.delivered==FRAMES);
+            if(sink_clock_back)assert(!stats.last_consume);
+            else assert(stats.last_consume-stats.first_callback==
+                AUDIO_RECEIVE_CACHE_US+(FRAMES-1)*PERIOD_US+sink_pause_us);
+            assert(stats.peak_late_us==sink_pause_us && stats.late==(sink_pause_us>=PERIOD_US) && !stats.cancelled);
+            assert(stats.zeros==dropped && stats.consumed==FRAMES-dropped);
+            assert(((stats.sink[(FRAMES-1)/32]>>((FRAMES-1)%32))&1u)==1u-dropped);
+            if(dropped)assert(!memcmp(endpoint.output,(uint8_t[PCM_SIZE]){0},PCM_SIZE));
+            for(unsigned i=0;i<AUDIO_RX_SLOTS;++i)assert(!endpoint.slot[i].state);
+            assert(stats.stop_credit==2 && stats.final_credit==2 && !stats.fault && path_closed);
+            return 0;
+        }
         assert(stats.zeros==(mode==24 || mode==25) && stats.consumed==300-stats.zeros);
         assert(!stats.cancelled && !stats.late && stats.counts.delivered==stats.consumed);
         assert(stats.dli[2]==0 && stats.dli[1]==65535);

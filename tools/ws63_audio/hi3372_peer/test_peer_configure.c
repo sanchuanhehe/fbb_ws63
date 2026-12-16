@@ -29,6 +29,11 @@ enum stop_case {
     FREE_LAST_SLEEP, DRAIN_BEFORE, DRAIN_AT, DRAIN_LATE
 };
 static enum stop_case stop_case;
+static uint32_t sink_pause_us;
+static bool sink_preempted,sink_clock_back;
+/* Let both builds start inbound data with local TX so the last slot
+ * is consumed during STOP on the same absolute axis. */
+static bool sink_clock_case(void) { return sink_pause_us || sink_clock_back; }
 static enum { SINK_DEFAULT, SINK_FUTURE, SINK_RETRY, SINK_EDGE, SINK_CANCEL, SINK_LAST } sink_case;
 static enum method_delay { ON_TIME, BEFORE_LIMIT, AT_LIMIT, AFTER_LIMIT, SLOW_WAKE, BACKSTEP, BEFORE_LOCK } method_delay;
 static uint8_t delayed_method;
@@ -49,6 +54,11 @@ static unsigned media_scenario(const char *name)
             method_delay=delayed[i].delay;
             return 20;
         }
+    if(!strcmp(name,"sink-before"))sink_pause_us=PERIOD_US-1;
+    if(!strcmp(name,"sink-at"))sink_pause_us=PERIOD_US;
+    if(!strcmp(name,"sink-after"))sink_pause_us=PERIOD_US+1;
+    sink_clock_back=!strcmp(name,"sink-clock-back");
+    if(sink_clock_case())return 20;
     if(!strcmp(name,"sink-future"))sink_case=SINK_FUTURE;
     if(!strcmp(name,"sink-retry"))sink_case=SINK_RETRY;
     if(!strcmp(name,"sink-edge"))sink_case=SINK_EDGE;

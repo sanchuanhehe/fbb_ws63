@@ -631,6 +631,20 @@ class HandoffSourceSlots(unittest.TestCase):
 
 
 class NativeMedia(unittest.TestCase):
+    def test_full_sink_requires_current_last_slot_and_a_known_origin(self):
+        fg=dict(balanced=True,consumed=300,zeros=0,before_start=0,first_callback=19,
+                last_consume=19+3050000,peak_late_us=0,repeat=0,icb=dict(refused=0))
+        self.assertTrue(m.complete_sink(fg))
+        self.assertTrue(m.complete_sink(dict(fg,last_consume=19+3059999,peak_late_us=9999)))
+        for change in [dict(last_consume=19+3049999),dict(last_consume=19+3050001),
+                       dict(last_consume=19+3060000,peak_late_us=10000),dict(peak_late_us=10000),
+                       dict(first_callback=0),dict(repeat=1),dict(icb=dict(refused=1)),
+                       dict(balanced=False),dict(consumed=299),dict(zeros=1)]:
+            with self.subTest(change=change):
+                self.assertFalse(m.complete_sink(dict(fg,**change)))
+        self.assertTrue(m.complete_sink(dict(balanced=True,consumed=300,zeros=0)))
+        self.assertFalse(m.complete_sink(None))
+
     def test_rx_first_boundary_is_not_a_source_span_or_peer_clock(self):
         fg = dict(generation=9, conn=12, member=162, streaming=3, source_begin=410000,
                   first_generated=420010, callbacks=42, valid=41, consumed=35, generated=1, accepted=1)
