@@ -572,6 +572,54 @@ static void map_trace_boundaries(void)
         !memcmp(&first,&first_canary,sizeof(first)));
     stop(build.handle);expected_begin=999;expected_fine=20;
 }
+static void steady_event_map(void)
+{
+    /* Same bytes can carry a new effective instant. The LM and live SED
+     * remain independent of both RAM snapshots, even after the first eight. */
+    for(unsigned damage=0;damage<2;damage++) {
+        reset();requested.map_valid=1;requested.follow_parent=1;
+        memset(requested.sed_map,0xff,10);requested.sed_map[9]=15;
+        ws63_native_iob_build build;
+        assert(ws63_native_iob_start_configured(input,&requested,&build)==AUDIO_OK);
+        uint16_t task=build.handle;uint8_t info[12]={0};
+        map_result=AUDIO_OK;event_starts=map_queries=map_faults=0;
+        for(unsigned n=0;n<=10;n++) {
+            const unsigned revision=n<2?1u:n<4?2u:3u;
+            expected_begin=999+n*160u;expected_fine=20;
+            selected=(ws63_event_map){.revision=revision,.instant=800+(revision-1)*320,
+                .reference_sequence=12+n,.reference_age_us=n+1,.remote_begin={expected_begin,20}};
+            memcpy(selected.sed_map,requested.sed_map,10);
+            if(n>=4)selected.sed_map[0]=0x80;
+            wr32(info,expected_begin+1u);wr16(info+10,20);
+            wr16(info+8,(uint16_t)(n*environments[task][49]));
+            /* Damage before programming must be repaired on every event. */
+            memset(lm_env[task]+76,0,10);sed(task)[14]=0;sed(task)[70]=0;
+            if(n==10) {
+                event_corrupt_lm=(int)damage;
+                event_corrupt_word=14;event_corrupt_mask=(uint16_t)(1-damage);
+            }
+            in_irq=1;int result=evt_task_gle_iob_start_cbk(&task,info);in_irq=0;
+            ws63_iob_map_status status;ws63_iob_map_trace trace;ws63_iob_event_observation row;
+            assert(ws63_native_iob_map_status(task,9,&status)==AUDIO_OK);
+            assert(ws63_native_iob_map_trace_read(task,9,WS63_IOB_MAP_CURRENT,0,&trace,&row)==AUDIO_OK);
+            assert(status.events==n+1 && status.events==map_queries && status.events==event_starts &&
+                status.switches==(n>=4) && trace.changes==revision-1 && status.revision==revision &&
+                status.instant==selected.instant && status.remote_begin==expected_begin &&
+                status.reference_sequence==12+n && status.reference_age_us==n+1 &&
+                !memcmp(status.sed_map,selected.sed_map,10) && !memcmp(row.sed_map,selected.sed_map,10));
+            if(n<10) {
+                assert(!result && !status.fault && !trace.invalid && row.map_before_native &&
+                    row.map_after_native && row.lm_after_native && !memcmp(row.live_map,selected.sed_map,10));
+            } else {
+                assert(result==-1 && status.fault==AUDIO_E_DATA && trace.invalid==1 && map_faults==1);
+                assert(row.map_after_native==damage && row.lm_after_native==!damage);
+            }
+        }
+        in_irq=1;assert(evt_task_gle_iob_start_cbk(&task,info)==-1 && event_starts==11);in_irq=0;
+        stop(task);
+    }
+    expected_begin=999;expected_fine=20;
+}
 static void post_map_fault(void)
 {
     const struct {unsigned word,byte;uint16_t mask;} damage[]={
@@ -2588,7 +2636,7 @@ int main(int argc,char **argv)
     radio_cancel_supervision();
     counter_carry();
     continuous_tracking();
-    runtime_maps();map_trace_boundaries();first_event_fence();post_map_fault();
+    runtime_maps();map_trace_boundaries();first_event_fence();steady_event_map();post_map_fault();
     acquisition();
     ws63_native_iob_build out;
     reset();nested=1;uint8_t before[80];memcpy(before,input,80);

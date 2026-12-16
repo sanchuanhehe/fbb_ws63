@@ -1433,8 +1433,12 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
             if(r==AUDIO_OK) {
                 b->last_local=get32(info);b->last_event=counter;b->have_schedule=1;
                 b->last_fine=(uint16_t)(get16(info+10)%125u);b->last_remote_fine=map.remote_begin.fine_us;
-                if(memcmp(child_map,b->config.sed_map,10)) ++b->map_status.switches;
-                memcpy(b->config.sed_map,child_map,10);
+                /* Only the two owned RAM snapshots can be reused. The LM
+                 * input, live SED and both readbacks remain per event. */
+                if(memcmp(child_map,b->config.sed_map,10)) {
+                    ++b->map_status.switches;
+                    memcpy(b->config.sed_map,child_map,10);
+                }
                 memcpy(b->lm+76,child_map,10); /* native lm_gle_iob_sed_init input */
                 write_map(s,child_map);
                 if(!map_matches(s,child_map) || memcmp(b->lm+76,child_map,10)) {
@@ -1478,9 +1482,10 @@ int WS63_NATIVE_PREP_TEXT evt_task_gle_iob_start_cbk(void *task,const void *even
                     }
                     else if(trace->overflow==UINT32_MAX)trace->saturated=1;else ++trace->overflow;
                 }
+                if(!b->map_status.events || changed)memcpy(b->map_status.sed_map,child_map,10);
                 ++b->map_status.events;b->map_status.revision=map.revision;b->map_status.instant=map.instant;
                 b->map_status.reference_sequence=map.reference_sequence;b->map_status.reference_age_us=map.reference_age_us;
-                b->map_status.remote_begin=map.remote_begin.coarse;memcpy(b->map_status.sed_map,child_map,10);
+                b->map_status.remote_begin=map.remote_begin.coarse;
                 /* Fixed startup observations, copied to task context later.
                  * Native start copies env164 to SED76 then increments it. */
                 sample_owner=b;sample_generation=b->config.generation;sample_installation=trace->installation;

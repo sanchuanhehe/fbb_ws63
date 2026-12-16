@@ -1738,3 +1738,36 @@ q=artifacts/ws63-audio/host-irq-bound-20261217
 bash "$q/check.sh"
 bash "$q/related.sh"
 ```
+
+### 2026-12-17　事件信道图的两个本地副本
+
+基线 `437385ec8`。实际事件仍逐次核对父链时间线、角色和预约，安装
+LM+76 与 SED，在原生调用前后回读。在同一把锁内，仅在选出的子图不同
+时更新配置字节。状态副本在首次事件或版本、生效时刻、子图变化时写入。
+计数、时钟、当前事件、启动和切换记录仍按原频率更新。
+
+**主机模型。** test_native_config.c 的 steady_event_map 运行两组各 11 次，
+覆盖相同字节的新版本、实际换图、启动留存已满及平稳事件。每次调用前
+破坏模拟 LM 和 SED，必须正常重装。分别在最后一次原生回调损坏二者之一，
+必须记录坏回读并拒绝下个事件。常规和 legacy 在修改前均通过。仅在离线
+计数版本中包装该 C 文件的 memcpy，实测两份 RAM 写入从 22/22 次降至
+2/6，LM 输入仍为 22 次。未给板上中断增加探针。
+
+上一节原 G/T 的 642/643 个事件各有 6 次切换和 6 次变更。若新固件遇到
+相同轨迹，预计配置副本少 1273 次、状态副本少 1271 次，各 10 B。这个
+估算不能推出 IRQ47 节省时间、交付率改善或 0x8010 原因。两池 Clang
+回归 1860、1862 项及信道图工具 54 项通过。未实装或采样。
+清单 24 项，SHA-256
+`1623e92538da3a897c551636fd30c45ab06eaf26713742a60c1e20a3ecf086dd`。
+
+```bash
+e=artifacts/ws63-audio/native-map-copy-20261217
+(cd "$e" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$e/candidate.sha256"
+python3 -B "$e/replay.py" | cmp - "$e/conditional.json"
+bash "$e/map-tools.sh"
+# 指向默认池的 Clang sanitizer 主机构建目录
+for variant in before after; do
+  bash "$e/count.sh" "$variant" "$(cat "$e/host/host-dir")" | cmp - "$e/$variant.log"
+done
+```
