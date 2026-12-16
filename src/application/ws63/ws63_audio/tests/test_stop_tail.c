@@ -62,6 +62,39 @@ static void normal_and_restart(void)
     op(&f,AUDIO_RELEASE,NULL);s=status(&f);
     assert(!s.channel_associated && s.released_us && f.core.stats.credits==2);
 }
+/* Each STOP snapshot follows one retained channel. Replacing the channel
+ * or recovering the context ends that association. */
+static void replacement_identity(void)
+{
+    fixture f;setup(&f);frame(&f,65535,1);sink_delay=17000;
+    assert(audio_request(&f.core,AUDIO_STOP,NULL)==AUDIO_OK);
+    f.time=f.core.next_playout;assert(audio_poll(&f.core)==AUDIO_OK);
+    audio_stop_status stopped=status(&f);
+    assert(stopped.channel_associated && stopped.consumed==1 && stopped.consume_tardiness_max_us==17000);
+    audio_pcm_format fmt=audio_pcm_16k(10000);
+    op(&f,AUDIO_CONFIGURE,&fmt);op(&f,AUDIO_ENABLE,NULL);
+    assert(f.core.state==AUDIO_READY && !status(&f).channel_associated);
+    op(&f,AUDIO_START,NULL);f.time+=1000;
+    audio_stop_status prior=status(&f);
+    assert(prior.generation==stopped.generation && prior.token==stopped.token && prior.consumed==1);
+    assert(!prior.restarted_us && !prior.released_us);
+
+    /* The first restart was real. A new parent must not rewrite its time. */
+    op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_START,NULL);
+    prior=status(&f);assert(prior.channel_associated && prior.restarted_us==f.time);
+    assert(audio_backend_fault(&f.core,AUDIO_E_DATA)==AUDIO_OK && audio_poll(&f.core)==AUDIO_OK);
+    assert(status(&f).channel_associated); /* no quiescence certificate yet */
+    assert(audio_backend_rearm(&f.core)==AUDIO_OK);
+    f.time+=1000;start(&f,10000);
+    audio_stop_status recovered=status(&f);
+    assert(recovered.generation==prior.generation && recovered.token==prior.token);
+    assert(!recovered.channel_associated && recovered.restarted_us==prior.restarted_us && !recovered.released_us);
+
+    setup(&f);op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+    uint64_t released=status(&f).released_us;assert(released==f.time);
+    f.time+=1000;op(&f,AUDIO_DISCOVER,NULL);op(&f,AUDIO_RELEASE,NULL);
+    assert(status(&f).released_us==released);
+}
 static void delayed_backend_and_deadlines(void)
 {
     fixture f;setup(&f);frame(&f,1,1);f.hold_control=1;
@@ -246,7 +279,8 @@ static void full_tail_trace(void)
 }
 int main(void)
 {
-    normal_and_restart();delayed_backend_and_deadlines();immediate_fault_and_borrows();slow_sink_and_gaps();
+    normal_and_restart();replacement_identity();delayed_backend_and_deadlines();
+    immediate_fault_and_borrows();slow_sink_and_gaps();
     rebuffer_wrap_and_missed_cursor();
     actual_failure_decisions();
     full_tail_trace();

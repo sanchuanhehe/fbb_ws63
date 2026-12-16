@@ -1222,3 +1222,30 @@ image/SRAM/policy与13资源回读；源码/编译/实际链接范围见reconnec
 本批索引2565文件/271233063B，SHA256
 `425a00d61ac5c187d58a7def538f238e84460eb4112b4ee59bd708acf1b3ee1d`，全部匹配。
 可复现的只读原判据重放/前缀解析/计数核验命令见reconnect-manager.txt最新节。
+
+### 2026-12-16　上次 STOP 与保留通道的对应关系
+
+在 d209b2935 的代码上，正常 STOP 后从 READY 重新配置并打开另一通道，
+新的 START 把上次 STOP 的 restarted_us 写成 2207000。换父链重新武装后
+也有同类误记。复现见 `artifacts/ws63-audio/stop-channel-generation-20261216/`
+的 before-test.log、negative.log 及 positive.log。清单 SHA-256 为
+`79ddb186456302b4022320f86c6a2f26824917713d9e2c3f3d7e2f5a74cafcde`。
+
+现在只在确认静止并成功替换通道或后端重新武装后结束该关联。失败或等待
+静止不能提前解除。只有关联仍有效的显式 RELEASE 才记录 released_us。
+真实重启、代次、token、尾帧消费和取消记录保留。未更改 STOP 报文和排空规则。
+
+主机合入验证见该目录 host/host-full.log 和 host/pool-full.log。
+Clang ASan、UBSan 与泄漏检查两种池分别 1838/1838、1839/1839。
+独立后端复现另设 17 ms 慢消费，替换前后使用同一序号 65535，旧帧没有进入新流。
+G305/T301 的 d209b2935 板测在本修复之前，未覆盖替换和重武装。
+
+```sh
+tmp=$(mktemp -d)
+for pool in OFF ON; do
+  cmake -S src/application/ws63/ws63_audio -B "$tmp/$pool" -G Ninja \
+    -DCMAKE_C_COMPILER=clang -DAUDIO_SANITIZERS=ON -DAUDIO_POOL_1440="$pool"
+  cmake --build "$tmp/$pool" --target test_stop_tail
+  ctest --test-dir "$tmp/$pool" -R '^normal_stop_tail_drain_and_immediate_cancel$' --output-on-failure
+done
+```

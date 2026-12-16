@@ -67,6 +67,9 @@ typedef enum { AUDIO_STOP_TAIL_IDLE, AUDIO_STOPPING_DRAIN, AUDIO_STOP_TAIL_DONE 
 typedef struct {
     uint64_t accepted_us,drain_deadline_us,tx_retired_us,tail_done_us;
     uint64_t last_consume_us,last_consume_due_us,consume_tardiness_max_us;
+    /* Last STOP only. START and explicit RELEASE timestamps describe that
+     * retained channel. Successful replacement or Host rearm ends the
+     * association without fabricating a RELEASE completion. */
     uint64_t completed_us,restarted_us,released_us;
     uint32_t generation,token,eligible,consumed,cancel_before,cancel_after,expired;
     audio_result tail_result;

@@ -619,6 +619,9 @@ audio_result audio_backend_rearm(audio_context *c)
     }
     if(r==AUDIO_OK) {
         ++c->generation;c->state=AUDIO_DISCONNECTED;c->sync=AUDIO_SYNC_NONE;
+        /* Safe rearm ends the association. Preserve the original STOP
+         * and any genuine restart without claiming a normal RELEASE. */
+        c->stop_status.channel_associated=0;
         c->backend_fault=c->completion=AUDIO_OK;c->dispatched=0;
         c->have_playout=c->have_highest=0;c->next_sequence=c->highest_sequence=0;
         c->radio_lost=c->sync_notice_loss=c->sync_notice_restore=c->rebuffering=c->rebuffer_ready=0;
@@ -852,7 +855,11 @@ static void control_poll(audio_context *c)
         switch(op) {
         case AUDIO_DISCOVER: c->state=AUDIO_DISCOVERED;break;
         case AUDIO_CONFIGURE:
-            if(quiet)++c->generation;
+            if(quiet) {
+                /* READY reconfiguration replaced the retained channel. */
+                c->stop_status.channel_associated=0;
+                ++c->generation;
+            }
             c->format=c->pending_format;c->state=AUDIO_CONFIGURED;break;
         case AUDIO_ENABLE: c->state=AUDIO_READY;break;
         case AUDIO_START:
@@ -864,7 +871,9 @@ static void control_poll(audio_context *c)
             clear_receive(c,t,AUDIO_STOP_TRACE_FAULT);c->sync=AUDIO_SYNC_NONE;
             c->radio_lost=c->sync_notice_loss=c->sync_notice_restore=0;
             if(op==AUDIO_STOP) {c->stop_status.completed_us=t;c->stop_status.channel_associated=1;}
-            else {c->stop_status.released_us=t;c->stop_status.channel_associated=0;}
+            else if(c->stop_status.channel_associated) {
+                c->stop_status.released_us=t;c->stop_status.channel_associated=0;
+            }
             ++c->generation;c->state=op==AUDIO_STOP?AUDIO_READY:AUDIO_DISCONNECTED;break;
         }
     } else if(quiet || c->backend_fault || op==AUDIO_STOP || op==AUDIO_RELEASE || r==AUDIO_E_TIMEOUT) {
