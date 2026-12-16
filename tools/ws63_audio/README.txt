@@ -10726,3 +10726,22 @@ CDC1 带边补充复核（单次旧采样，离线）
 similarity 仅描述同一数字频点两路 IQ 同段和错段的归一化相关性，不选择
 发送方。全常数分块记 null。未确认 ADC 连续性、唯一描述符或 MIC。
 固定输入和独立复算见 docs/ws63_audio/coupler-rf-evidence.md 末节。
+
+双 WS63 的两次 START 方向分账
+--------------------------------
+body_direction_ledger.py 只离线读取 301/305 的完整归档、UART、构建清单、
+签名应用和对应源码。依赖 Python 3.10+ 与本目录的控制验收模块。无硬件访问，
+不更改原判据。仅接受已核对的加密 PSK 4 MHz、320 B/10 ms 单片周期 BODY、
+READY_PROJECT、60 ms 缓存、2 ms 派发期限和每次 START 一个 RX 代次。
+
+    a=artifacts/ws63-audio
+    w=tools/ws63_audio
+    python3 -B -m unittest discover -s "$w" -p 'test_body_direction_ledger.py'
+    python3 -B "$w/body_direction_ledger.py" "$a/control-rammap-g305-20261217-r1" \
+      --candidate "$a/control-relay-claim-g305-20261217-r1"
+
+单轮可省略 --candidate。stdout 的 JSON 按发送方→接收方分段列出源计划点、
+过期、原生受理、复制截止拒绝、回调、消费及 STOP。每板先绑定本地代次，
+两端按同一建链上的 START 顺序对齐。回调超差是回调子集，补零和跳过的播放
+时刻独立记录。总量差不能给单包定因。两轮输入必须为不同 UART 且角色和
+时限一致。退出 0 只表示可复核，仍需读取 original 和原始 control-result.json。
