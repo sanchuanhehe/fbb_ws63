@@ -1343,6 +1343,7 @@ def main():
     p.add_argument('--pcm-secure',action='store_true',help='experimental320B/10ms encrypted PCM after normal parent authentication; no recovery/reuse yet')
     p.add_argument('--pcm-gfsk2m',action='store_true',help='two WS63 peers, protected 320B/10ms opaque GFSK2M control only, no vendor LLCP or AUTO')
     p.add_argument('--pcm-gfsk2m-ac1',action='store_true',help='paired GFSK2M only, cold AC1 responder, verify negotiated AC1/HA1 on both WS63 peers')
+    p.add_argument('--pcm-gfsk2m-stop-journal',action='store_true',help='AC1 node 2 only, defer incoming STOP wire logs to parent retirement')
     p.add_argument('--pcm-psk4m',action='store_true',help='isolated320B/10ms encrypted frame2/4MHz/MCS10/pilot16 candidate; not validated capability or AUTO')
     p.add_argument('--pcm-1440-pool',action='store_true',help='explicit1440B fixed storage with existing320B PSK4M session; no expanded capability')
     p.add_argument('--pcm-1440-session',action='store_true',help='isolated48k24 mono10ms/1440B encrypted PSK4M single-SDU candidate; not stereo5ms or AUTO')
@@ -1545,12 +1546,15 @@ def main():
     p.add_argument('--pcm-rx-last-good',action='store_true',help='default-OFF strict RX: preserve an already-valid same-reference sample after SPAN alone; bounded continuity and all original age/owner checks')
     p.add_argument('--pcm-rx-clock-budget',action='store_true',help='explicit RX-only same pending request continuation within existing1000us sample bracket,4096 status polls plus final read; no TX/source/guard extension or SDU retry')
     a=p.parse_args()
+    if a.pcm_gfsk2m_stop_journal and (not a.pcm_gfsk2m_ac1 or a.control_node!=2):
+        p.error('--pcm-gfsk2m-stop-journal requires --pcm-gfsk2m-ac1 and --control-node 2')
     if a.pcm_gfsk2m_ac1 and not a.pcm_gfsk2m:
         p.error('--pcm-gfsk2m-ac1 requires --pcm-gfsk2m')
     if a.pcm_gfsk2m:
         # Keep every other experiment opt-out, including future CLI additions.
         expected=vars(p.parse_args([a.name]))
         expected.update(pcm_gfsk2m=True,pcm_gfsk2m_ac1=a.pcm_gfsk2m_ac1,service_db=True,service_properties=True,service_config=True,
+            pcm_gfsk2m_stop_journal=a.pcm_gfsk2m_stop_journal,
             service_channel=True,pcm_session=True,pcm_secure=True,parent_fresh_pair=True,
             pcm_layout_capture=True,pcm_tx_envelope=True,pcm_rx_envelope=True,pcm_duration_ms=1000,
             iob_open_lead_events=20,parent_timeout_ms=5000,startup_policy='ready-gate')
@@ -2179,6 +2183,7 @@ def main():
     env['WS63_AUDIO_PCM_SECURE']=str(int(a.pcm_secure))
     env['WS63_AUDIO_PCM_GFSK2M_DIAG']=str(int(a.pcm_gfsk2m))
     env['WS63_AUDIO_PCM_GFSK2M_AC1']=str(int(a.pcm_gfsk2m_ac1))
+    env['WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL']=str(int(a.pcm_gfsk2m_stop_journal))
     env['WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE']=str(int(a.pcm_crypto_identity_cache))
     env['WS63_AUDIO_PCM_PSK4M']=str(int(a.pcm_psk4m))
     env['WS63_AUDIO_PCM_1440_POOL']=str(int(a.pcm_1440_pool))
@@ -2744,7 +2749,8 @@ def main():
     if (b'CORE_SCAN version=1' in raw.read_bytes())!=a.pcm_core_scan:raise RuntimeError('Core scan marker mismatch')
     if (b'CYCLE_START_HOLD version=1' in raw.read_bytes())!=bool(a.pcm_start_hold_node):raise RuntimeError('START completion hold marker mismatch')
     if (b'CYCLE_PENDING_RX version=2' in raw.read_bytes())!=a.pcm_pending_start_rx:raise RuntimeError('Pending START RX build marker mismatch')
-    if (b'CONTROL_JOURNAL version=2' in raw.read_bytes())!=(a.pcm_cold_control or a.pcm_baseline_journal or a.pcm_body_periodic) or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
+    journal_expected=a.pcm_cold_control or a.pcm_baseline_journal or a.pcm_body_periodic or a.pcm_gfsk2m_stop_journal
+    if (b'CONTROL_JOURNAL version=2' in raw.read_bytes())!=journal_expected or (b'CYCLE_START_HANDLER version=1' in raw.read_bytes())!=a.pcm_cold_control:
         raise RuntimeError('PCM cold control journal/handler marker mismatch')
     if media_endpoint:
         if b'RX_STATE_REJECT total=' not in raw.read_bytes():raise RuntimeError('missing linked public RX state partition')
@@ -2815,6 +2821,12 @@ def main():
             'initiator_no_cold_policy':not re.search(r'\b(?:ws63_native_hci_(?:select_ac1|ac1_current)|observe_suite_query)\b',nm)})
         if not all(checks.values()):raise RuntimeError('GFSK2M AC1 owner link mismatch: '+str(checks))
         (out/'gfsk2m-ac1-link-audit.json').write_text(json.dumps(checks,indent=2)+'\n')
+    if a.pcm_gfsk2m_stop_journal:
+        from control_journal_evidence import required_link_edges
+        edges=required_link_edges(stop_only=True)
+        checks={x+'->'+y:cold_control_call_witness(disassembly,x,y) for x,y in edges}
+        if not all(checks.values()):raise RuntimeError('missing STOP journal owner edge: '+str(checks))
+        (out/'gfsk2m-stop-journal-link-audit.json').write_text(json.dumps(checks,indent=2)+'\n')
     if a.pcm_system_nmi:
         from system_nmi_evidence import linked as linked_system_nmi
         (out/'system-nmi-link-audit.json').write_text(json.dumps(linked_system_nmi(disassembly,nm),indent=2)+'\n')
@@ -3400,6 +3412,7 @@ def main():
         'radio_native_review_version':(2 if a.pcm_body_periodic else 1) if a.service_channel else 0,
         **({'pcm_gfsk2m_version':1} if a.pcm_gfsk2m else {}),
         **({'pcm_gfsk2m_ac1_version':1} if a.pcm_gfsk2m_ac1 else {}),
+        **({'pcm_gfsk2m_stop_journal_version':1} if a.pcm_gfsk2m_stop_journal else {}),
         'radio_buffer_contract_version':int(a.service_channel),
         'radio_frame_contract_version':int(a.service_channel),
         'iob_parameter_exchange_version':1 if a.iob_parameters else 0,

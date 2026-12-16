@@ -816,6 +816,14 @@ if("$ENV{WS63_AUDIO_PCM_GFSK2M_AC1}" STREQUAL "1")
         message(FATAL_ERROR "Paired AC1 requires the isolated two WS63 GFSK2M profile")
     endif()
 endif()
+if("$ENV{WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_GFSK2M_AC1}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_CONTROL_NODE}" STREQUAL "2" OR
+       "$ENV{WS63_AUDIO_PCM_BASELINE_JOURNAL}" STREQUAL "1")
+        message(FATAL_ERROR "STOP-only journal requires the one-stream AC1 responder")
+    endif()
+    list(APPEND SOURCES ${WS63_AUDIO_DIR}/platform/ws63_control_journal.c)
+endif()
 if("$ENV{WS63_AUDIO_PCM_GFSK2M_DIAG}" STREQUAL "1")
     foreach(required SERVICE_DB SERVICE_PROPERTIES SERVICE_CONFIG SERVICE_CHANNEL PCM_SESSION
                      PCM_SECURE PARENT_AUTH PARENT_FRESH_PAIR PCM_LAYOUT_CAPTURE PCM_TX_ENVELOPE PCM_RX_ENVELOPE)
@@ -843,6 +851,10 @@ if("$ENV{WS63_AUDIO_PCM_GFSK2M_DIAG}" STREQUAL "1")
                 # Keep the observation layout identical across the component.
                 set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS
                              WS63_AUDIO_PCM_GFSK2M_AC1=$ENV{WS63_AUDIO_CONTROL_NODE})
+                if("$ENV{WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL}" STREQUAL "1")
+                    set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS
+                                 WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL=1)
+                endif()
             endif()
         endif()
     endforeach()

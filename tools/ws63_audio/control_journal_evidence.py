@@ -21,9 +21,10 @@ PATTERNS=(
     rb'\[AUDIOCTRL\] PCM_CONFIG_SERVE handle=(\d+) error=(\d+) ap1=(\d+) ap2=(\d+) request=([0-9a-f]{0,12}) response=([0-9a-f]{0,12}) irq=0')
 
 
-def required_link_edges(*,body_periodic=False):
+def required_link_edges(*,body_periodic=False,stop_only=False):
     """Shared static call-witness contract; not a runtime/CFG proof."""
-    if type(body_periodic) is not bool:raise ValueError('explicit journal profile required')
+    if (type(body_periodic) is not bool or type(stop_only) is not bool or
+            body_periodic and stop_only):raise ValueError('explicit journal profile required')
     edges=(('audio_pcm_endpoint_attach','ws63_control_journal_begin'),
            ('event','ws63_control_journal_event'),('stack_snapshot','ws63_control_journal_stack'),
            ('cold_wire','ws63_control_journal_wire'),
@@ -34,15 +35,19 @@ def required_link_edges(*,body_periodic=False):
            ('audio_pcm_endpoint_reports_flush','ws63_control_journal_flush'),
            ('audio_pcm_endpoint_reports_flush','audio_service_session_reports_flush'),
            ('audio_service_session_reports_ready','ws63_native_llcp_parent_retired'),
-           ('ws63_control_journal_flush','audio_service_session_reports_ready' if body_periodic else 'audio_service_session_report_ready'),
+           ('ws63_control_journal_flush','audio_service_session_reports_ready' if body_periodic or stop_only else 'audio_service_session_report_ready'),
            ('ws63_control_journal_flush','ws63_native_deadline_quiescent'),
            ('ws63_control_journal_flush','render'))
+    if stop_only:
+        return tuple(e for e in edges if e[0] not in ('event','stack_snapshot','audio_service_session_remote_result'))
     return edges
 
 
-def control_journal_observation(data,windows,starts,*,version=1,baseline=False,expected_parent=None):
+def control_journal_observation(data,windows,starts,*,version=1,baseline=False,expected_parent=None,stop_only=False):
     if type(version) is not int or version not in (1,2):raise ValueError("explicit cold control revision1/2 required")
     if type(baseline) is not bool or baseline and version!=2:raise ValueError('baseline copy/output mode requires explicit journal2')
+    if type(stop_only) is not bool or stop_only and (expected_parent is None or not baseline):
+        raise ValueError('STOP pair requires explicit parent and baseline clock contract')
     # The report contract can audit copied occurrences without claiming media
     # window coverage. Only baseline mode has no timed START handler dependency;
     # stream/callback/tail coverage remains the separate cycle evidence gate.
@@ -59,8 +64,8 @@ def control_journal_observation(data,windows,starts,*,version=1,baseline=False,e
     if parent is None or not h or not end or set(h)!=set((hf+' gate scope'+(' batch_records' if version==2 else '')).split()):
         return dict(observation_pass=False,errors=['complete original journal/window required'],full_acceptance=False)
     if (any(not 0<=h[k]<(2**64 if k.endswith('_us') else 2**32) for k in hf.split()) or
-        h['version']!=version or h['parent']!=parent or h['capacity']!=48 or h['record_bytes']!=48 or
-        not 0<h['records']<=48 or any(h[k] for k in ('dropped','invalid','clock_errors','saturated','irq')) or
+        h['version']!=version or h['parent']!=parent or h['capacity']!=(2 if stop_only else 48) or h['record_bytes']!=48 or
+        not 0<h['records']<=h['capacity'] or h['records']>48 or any(h[k] for k in ('dropped','invalid','clock_errors','saturated','irq')) or
         h['gate']!=('disconnected-channel-released-timer-quiescent' if version==1 else 'disconnected-media-released-control-local-idle-timer-quiescent') or
         version==2 and h['batch_records']!=1 or h['scope']!='deferred-control-occurrence-order' or
         set(end)!=set(end_fields.split()) or end!={k:h[k] for k in end_fields.split()}):
@@ -115,13 +120,20 @@ def control_journal_observation(data,windows,starts,*,version=1,baseline=False,e
         canonical.append(line);records.append(r)
     if len(records)!=h['records']:errors.append('incomplete typed records')
     completed=[r for r in records if r['kind']==0]
-    if not completed or completed[-1]['event']['op']!=5 or completed[-1]['event']['state']!=0 or completed[-1]['generation']!=h['generation']:
+    if stop_only:
+        if (h['generation']!=1 or [r['kind'] for r in records]!=[5,6] or
+                any(r['generation']!=1 or r['opcode']!=4 for r in records)):
+            errors.append('STOP pair owner/order/coverage')
+    elif not completed or completed[-1]['event']['op']!=5 or completed[-1]['event']['state']!=0 or completed[-1]['generation']!=h['generation']:
         errors.append('no final original RELEASE completion')
     # Every selected canonical tag is represented in the block. Steady phase6
     # and non-media configure/open/release output keep their historical scopes.
     selected=[]
     for l in data.splitlines():
         l=l.rstrip(b'\r')
+        if stop_only:
+            if re.match(rb'^\[AUDIOCTRL\] SERVICE_MEDIA_(REQUEST|REPLY) .* value=04',l):selected.append(l)
+            continue
         phase=re.search(rb'^\[AUDIOPCM\] HOST_STACK_PHASE phase=(\d+) ',l)
         if l.startswith(b'[AUDIOPCM] EVENT ') or (phase and int(phase[1])<=5):
             selected.append(l)

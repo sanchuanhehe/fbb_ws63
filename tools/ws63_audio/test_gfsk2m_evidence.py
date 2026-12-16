@@ -131,6 +131,18 @@ class ProfileFence(unittest.TestCase):
             markers=names[:n+1]
             valid=base+b''.join(markers)
             installed_profile(m[n],valid)
+            log=valid+b'[AUDIOPCM] CONTROL_JOURNAL version=2 [AUDIOPCM] CONTROL_JOURNAL_END version=2 '
+            marked=dict(m[n],pcm_gfsk2m_stop_journal_version=1)
+            with self.assertRaises(ValueError):installed_profile(m[n],log)
+            with self.assertRaises(ValueError):installed_profile(marked,valid)
+            if n==1:
+                with self.assertRaises(ValueError):installed_profile(marked,log)
+            else:
+                installed_profile(marked,log)
+                self.assertTrue(pair_profile({1:m[1],2:marked}))
+                for val in (0,2,True,False,'1',None):
+                    with self.assertRaises(ValueError):
+                        installed_profile(dict(marked,pcm_gfsk2m_stop_journal_version=val),log)
             with self.assertRaises(ValueError):installed_profile(dict(expected(n),control_node=n),valid)
             for bad in [valid+names[2],base,valid.replace(b'version=1',b'version=2'),
                         *(valid.replace(tag,b'') for tag in markers)]:
@@ -373,3 +385,61 @@ class StandardTwoMHz(unittest.TestCase):
         peers[1]['envelopes']['rx']['counter'] -= 1
         peers[0]['pcm_session']['replies'][0] = '00'
         self.assertFalse(gf.pair(*peers)['observation_pass'])
+
+
+class StopJournal(unittest.TestCase):
+    """T prints START/RELEASE live, then the two captured STOP values."""
+    session=dict(served=['01','02','030102','050201010201','04020102'],
+                 responses=['01','02','03010200','050201000200','040201000200'])
+
+    @staticmethod
+    def fixture():
+        from test_stop_tail_evidence import record
+        return b"""[AUDIOCTRL] PCM_CONFIG_SERVE handle=17 error=0 ap1=7 ap2=7 request=01
+[AUDIOPCM] EVENT type=0 op=1 result=0 state=2 sync=0 generation=1 irq=0
+[AUDIOPCM] EVENT type=0 op=2 result=0 state=3 sync=0 generation=1 irq=0
+[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=17 epoch=2 error=0 value=030102 irq=0
+[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=2 error=0 value=03010200 irq=0
+[AUDIOCTRL] SERVICE_REMOTE_REPLY opcode=3 handle=17 value=03010200 irq=0
+[AUDIOPCM] EVENT type=0 op=3 result=0 state=4 sync=0 generation=1 irq=0
+[AUDIOPCM] EVENT type=0 op=4 result=0 state=3 sync=0 generation=2 irq=0
+[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=17 epoch=4 error=0 value=050201010201 irq=0
+[AUDIOCTRL] SERVICE_CHANNEL_RETIRED generation=1
+[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=4 error=0 value=050201000200 irq=0
+[AUDIOPCM] EVENT type=0 op=5 result=0 state=0 sync=0 generation=3 irq=0
+[AUDIOPCM] REPORT_CAPTURE version=2
+[AUDIOCTRL] PCM_CONFIG_CLOSE generation=1
+[AUDIOPCM] CONTROL_JOURNAL version=2 parent=1 generation=1 begin_us=1000 records=2 capacity=2 record_bytes=48 dropped=0 invalid=0 clock_errors=0 saturated=0 batch_records=1 gate=disconnected-media-released-control-local-idle-timer-quiescent scope=deferred-control-occurrence-order irq=0
+[AUDIOPCM] CONTROL_RECORD version=2 parent=1 seq=0 kind=5 generation=1 captured_us=999900 opcode=4 bytes=4 reply_bytes=0 irq=0
+[AUDIOCTRL] SERVICE_MEDIA_REQUEST handle=17 epoch=3 error=0 value=04020102 irq=0
+[AUDIOPCM] CONTROL_RECORD version=2 parent=1 seq=1 kind=6 generation=1 captured_us=999990 opcode=4 bytes=6 reply_bytes=0 irq=0
+[AUDIOCTRL] SERVICE_MEDIA_REPLY epoch=3 error=0 value=040201000200 irq=0
+[AUDIOPCM] CONTROL_JOURNAL_END version=2 parent=1 records=2 dropped=0 invalid=0 clock_errors=0 saturated=0 irq=0
+[AUDIOCTRL] RETIRED_DETAIL_SCOPE version=2
+[AUDIOPCM] REPORT_EMIT_BEGIN version=2
+"""+record()
+
+    def test_ordered_before_completion_without_claiming_tail_success(self):
+        s=self.fixture()
+        for data in (s,s.replace(b'999990',b'1000011')):
+            obs=gf.stop_pair(data,1,17,self.session)
+            self.assertTrue(obs['observation_pass'],obs)
+            self.assertEqual(obs['served'][-2:],['04020102','050201010201'])
+            self.assertEqual(self.session['served'][-1],'04020102')
+            self.assertFalse(obs['full_acceptance'])
+        failed=gf.stop_pair(s.replace(b'consumed=2',b'consumed=1').replace(b'expired=0 result=0',b'expired=1 result=-8'),1,17,self.session)
+        self.assertTrue(failed['observation_pass'])
+        self.assertFalse(failed['tail']['observation_pass'])
+
+    def test_loss_clock_identity_scope_and_duplicates(self):
+        s=self.fixture()
+        for old,new in [(b'dropped=0',b'dropped=1'),(b'clock_errors=0',b'clock_errors=1'),(b'irq=0',b'irq=1'),
+                (b'epoch=3',b'epoch=2'),(b'parent=1 seq=1',b'parent=2 seq=1'),(b'seq=1 kind=6',b'seq=0 kind=5'),
+                (b'999900',b'1000010'),(b'999990',b'999880'),(b'999990',b'1060002'),(b'token=5',b'token=6'),
+                (b'bytes=4',b'bytes=3'),(b'04020102',b'04020101'),(b'capacity=2',b'capacity=48'),
+                (b'RETIRED_DETAIL_SCOPE',b'OTHER'),(b'CONTROL_JOURNAL_END',b'DROPPED_END')]:
+            with self.subTest(change=(old,new)):
+                self.assertIn(old,s)
+                self.assertFalse(gf.stop_pair(s.replace(old,new),1,17,self.session)['observation_pass'])
+        for data in (s+s,s+s.splitlines()[16]+b'\n'):
+            self.assertFalse(gf.stop_pair(data,1,17,self.session)['observation_pass'])

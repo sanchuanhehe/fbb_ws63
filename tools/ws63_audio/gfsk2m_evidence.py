@@ -282,6 +282,57 @@ def _retired(data, mapped, node, session, expected, status):
         legacy_duration=duration['checks'], retired_v2=report['checks'])
 
 
+def stop_pair(data, parent, method, session):
+    """One responder STOP. Match copied occurrences, without rewriting UART or a legacy verdict."""
+    from control_journal_evidence import control_journal_observation
+    from stop_tail_evidence import board as tail_evidence
+    journal=control_journal_observation(data,[],[],version=2,baseline=True,
+                                        expected_parent=parent,stop_only=True)
+    audit=tail_evidence(data)
+    tail=audit['record']
+    records=journal.get('records',[])
+    rows=dict(journal=journal.get('observation_pass') is True, wire=False, occurrence=False,
+              original_order=False, retired=False)
+    result=dict(checks=rows,journal=journal,tail=audit,observation_pass=False,full_acceptance=False)
+    if not rows['journal'] or not tail:
+        return result
+    req,rsp=records
+    rows['tail_binding']=all(v for k,v in audit['checks'].items() if k!='policy_result')
+    ctrl=b'[AUDIOCTRL] '
+    ev=b'[AUDIOPCM] EVENT type=0 op='
+    def request(epoch,value):
+        return ctrl+f'SERVICE_MEDIA_REQUEST handle={method} epoch={epoch} error=0 value={value} irq=0'.encode()
+    def reply(epoch,value):
+        return ctrl+f'SERVICE_MEDIA_REPLY epoch={epoch} error=0 value={value} irq=0'.encode()
+    # The ordinary wire checker still checks CONFIGURE, OPEN, START and
+    # RELEASE bytes. Fail closed on a retry, crossed epoch or missing half.
+    rows['wire']=(req['text'].encode()==request(3,'04020102') and
+                  rsp['text'].encode()==reply(3,'040201000200') and
+                  len(session['served'])==len(session['responses'])==5 and
+                  session['served'][-3:]==['030102','050201010201','04020102'] and
+                  session['responses'][-3:]==['03010200','050201000200','040201000200'])
+    rows['occurrence']=(tail['generation']==tail['version']==tail['clock_valid']==1 and
+        tail['token']==5 and not (tail['irq'] or tail['policy'] or tail['restarted_us']) and
+        0<journal['header']['begin_us']<req['captured_us']<=tail['accepted_us']<=tail['completed_us'] and
+        req['captured_us']<rsp['captured_us']<tail['completed_us']<tail['released_us']<2**64)
+    rows['original_order']=_ordered(data,ctrl+b'PCM_CONFIG_SERVE handle='+str(method).encode()+b' error=0 ap1=7 ap2=7 request=01',
+        ev+b'1 ',ev+b'2 ',request(2,'030102'),reply(2,'03010200'),
+        ctrl+b'SERVICE_REMOTE_REPLY opcode=3 handle='+str(method).encode()+b' value=03010200 irq=0',
+        ev+b'3 ',ev+b'4 ',request(4,'050201010201'),ctrl+b'SERVICE_CHANNEL_RETIRED ',
+        reply(4,'050201000200'),ev+b'5 ')
+    rows['retired']=_ordered(data,ev+b'5 ',b'[AUDIOPCM] REPORT_CAPTURE ',ctrl+b'PCM_CONFIG_CLOSE ',
+        b'[AUDIOPCM] CONTROL_JOURNAL ',req['text'].encode(),rsp['text'].encode(),
+        b'[AUDIOPCM] CONTROL_JOURNAL_END ',ctrl+b'RETIRED_DETAIL_SCOPE ',b'[AUDIOPCM] REPORT_EMIT_BEGIN ')
+    result['observation_pass']=all(rows.values())
+    if result['observation_pass']:
+        # Only the two original deferred observations move. Preserve both
+        # printed arrays and every raw aggregate failure in the report.
+        for k in ('served','responses'):
+            values=session[k]
+            result[k]=values[:3]+[values[4],values[3]]
+    return result
+
+
 def board(data, expected):
     """Parse independent layers even on a partial capture. No deployment verdict."""
     checks = dict(declared=False, child=False, mapped=False, physical=False,
@@ -335,9 +386,20 @@ def board(data, expected):
         # The historical verdict remains unchanged. The three ordering gates
         # are checked against the explicit v2 contract. A local return is not ACK.
         separate = {'pcm_ordering','pcm_deferred_trace','pcm_rx_ownership','pcm_tx_success'}
-        checks['lifecycle'] = all(v for k,v in legacy.items() if k not in separate)
         result['pcm_session'] = {k:session[k] for k in
             ('wire','map','calls','replies','served','responses','counts') if k in session}
+        if 'pcm_gfsk2m_stop_journal_version' in expected:
+            stop=observe('stop_journal',lambda:stop_pair(data,h['parent'],bind['method'],session))
+            checks['stop_journal']=bool(node==2 and ac1 and checks['declared'] and
+                stop.get('observation_pass') and legacy.get('pcm_service_wire') and
+                legacy.get('pcm_public_lifecycle') and legacy.get('pcm_final_response_order') is False)
+            if checks['stop_journal']:
+                separate.add('pcm_final_response_order')
+                result['printed_service_order']={k:session[k] for k in ('served','responses')}
+                for k in result['printed_service_order']:result['pcm_session'][k]=stop[k]
+        elif b'[AUDIOPCM] CONTROL_JOURNAL' in data:
+            checks['stop_journal']=False
+        checks['lifecycle'] = all(v for k,v in legacy.items() if k not in separate)
         result['endpoint_counts'] = session.get('counts')
         retired = observe('retired', lambda: _retired(data,mapped,node,session,expected,result['rx_status']))
         checks['retired'] = retired.get('observation_pass') is True
@@ -509,6 +571,8 @@ def campaign(path, *, first=False):
             provenance['image_sha256'] = image_hash
             provenance['matched'] = (profile(actual,'control_node') and actual['control_node'] == e['node'] and
                 actual.get('pcm_gfsk2m_ac1_version')==e.get('pcm_gfsk2m_ac1_version') and
+                actual.get('pcm_gfsk2m_stop_journal_version')==e.get('pcm_gfsk2m_stop_journal_version') and
+                ('pcm_gfsk2m_stop_journal_version' not in e or sn=='23121305') and
                 image_hash == e['image_sha256'] == actual['files']['ws63-audio-sign.bin']['sha256'] and
                 e.get('build_manifest_sha256') == _sha(manifest) and
                 campaign_hash == provenance['campaign_sha256'] and not provenance['has_failure_or_exception'])

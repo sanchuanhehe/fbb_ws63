@@ -2,7 +2,8 @@
 #include "ws63_pcm_layout.h"
 #endif
 #include "audio_ws63_profile.h"
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC) || \
+    defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
 #include "ws63_control_journal.h"
 #endif
 #ifdef WS63_AUDIO_PCM_SECURE
@@ -626,11 +627,16 @@ uint8_t audio_service_session_access(uint16_t handle)
     return owner.active && handle==owner.method?0:12;
 }
 static void bytes(const uint8_t *p,size_t n) { for(size_t i=0;i<n;i++)osal_printk("%02x",p[i]); }
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC) || \
+    defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
 static __attribute__((noinline)) int cold_wire(ws63_control_kind kind,uint16_t handle,uint32_t epoch,uint8_t opcode,uint8_t error,
     const uint8_t *p,uint16_t n,const uint8_t *reply,uint16_t m)
 {
+#ifdef WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL
+    if(opcode!=AUDIO_AS_STOP)return 0;
+#else
     if(opcode!=AUDIO_AS_START && opcode!=AUDIO_AS_STOP)return 0;
+#endif
     (void)ws63_control_journal_wire(kind,owner.generation,channel.stream_generation,handle,epoch,opcode,error,p,n,reply,m);
     return 1; /* observer failure never falls back to hot printing or changes protocol */
 }
@@ -694,7 +700,8 @@ uint8_t audio_service_session_method(uint16_t handle,int command,const uint8_t *
         }
         if(deferred.error)deferred.length=0;
         if(!deferred.error && p[0]==AUDIO_AS_RELEASE)peer.local_reads=0;
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC) || \
+    defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
         if(!cold_wire(WS63_CONTROL_MEDIA_REQUEST,handle,deferred.epoch,p[0],deferred.error,p,n,NULL,0))
 #endif
         {
@@ -2725,7 +2732,8 @@ audio_result audio_service_session_channel_poll(void)
         audio_result sent=ws63_native_ssap_respond(peer.lcid,deferred.token,deferred.error,
             deferred.value,deferred.length);
         if(sent==AUDIO_OK) {
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC) || \
+    defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
             if(!cold_wire(WS63_CONTROL_MEDIA_REPLY,0,deferred.epoch,deferred.opcode,deferred.error,deferred.value,deferred.length,NULL,0))
 #endif
             {

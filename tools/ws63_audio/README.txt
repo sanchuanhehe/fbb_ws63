@@ -10550,6 +10550,17 @@ first_native.directions 以发送节点 1 或 2 为键，给出两端脱敏描�
 不将尾部作为 MIC，不建立空口包身份。matched 不证明其余帧、相位或消费合格。
 缺任一证据时该选项退出非零，原 strict_pass 为假时始终退出非零。
 
+AC1 单次 STOP 观测对照
+  仅给上面的节点 2 构建追加 --pcm-gfsk2m-stop-journal。节点 1 仍用原 AC1
+  镜像。相同 control_campaign.py 命令另加 --gfsk2m-stop-journal，限 G301
+  和 T305，两板复位和重新配对。不要用于方格或 309。构建及离线分析不操作设备。
+  STOP 两条 SSAP 报文在原调用位置各复制一次，父连接退出、定时器静止后输出。
+  日志的原先后和 legacy_pcm_checks 保留。只有封存的请求、回复、代次、事务、
+  控制时钟和前后生命周期均吻合，stop_journal 才给出实际服务顺序。用原
+  gfsk2m_evidence.py 读取，另查 tail 和原始 control-result.json。记录完整
+  不代表排空成功。运行 test_control_journal_evidence、test_stop_tail_evidence
+  及上述 GFSK2M 测试可复核边界。
+
 309 RXPD transition, isolated FangGe G media
   Use build_audio.py --vendor-rxpd-window only with the pinned
   --vendor-tx-retire --query-media follower and its protected prerequisites.

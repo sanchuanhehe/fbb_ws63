@@ -8,7 +8,7 @@
 #include "ws63_trace_hex.h"
 #endif
 extern audio_result audio_service_session_report_ready(uint32_t);
-#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+#if defined(WS63_AUDIO_PCM_BODY_PERIODIC) || defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
 extern audio_result audio_service_session_reports_ready(uint32_t);
 #endif
 typedef struct {
@@ -88,6 +88,12 @@ audio_result ws63_control_journal_wire(ws63_control_kind kind,uint32_t parent,ui
 {
     audio_result c=context();if(c!=AUDIO_OK)return c;
     if(parent!=journal.parent){count(&journal.invalid);return AUDIO_E_STALE;}
+#ifdef WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL
+    if((kind!=WS63_CONTROL_MEDIA_REQUEST && kind!=WS63_CONTROL_MEDIA_REPLY) ||
+       opcode!=4 || generation!=journal.generation || !epoch) {
+        count(&journal.invalid);return AUDIO_E_ARGUMENT;
+    }
+#endif
     if(kind<WS63_CONTROL_LOCAL || kind>WS63_CONTROL_IMMEDIATE ||
        (opcode!=3 && opcode!=4) || length>6 || reply_length>6 ||
        (length && !value) || (reply_length && !reply) ||
@@ -183,7 +189,7 @@ audio_result ws63_control_journal_flush(uint32_t parent)
     if(parent!=journal.parent)return AUDIO_E_STALE;
     if(journal.flushed)return AUDIO_OK;
     if(audio_get_state(journal.context)!=AUDIO_DISCONNECTED)return AUDIO_E_BUSY;
-#ifdef WS63_AUDIO_PCM_BODY_PERIODIC
+#if defined(WS63_AUDIO_PCM_BODY_PERIODIC) || defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
     c=audio_service_session_reports_ready(parent); /* includes actual parent retirement */
 #else
     c=audio_service_session_report_ready(parent);

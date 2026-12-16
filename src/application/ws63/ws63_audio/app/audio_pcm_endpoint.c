@@ -10,7 +10,8 @@
 #include "audio_pcm_pattern.h"
 #include "audio_ws63_profile.h"
 #include "audio_service_session.h"
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC) || \
+    defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
 #include "ws63_control_journal.h"
 #endif
 #include "ws63_platform.h"
@@ -222,7 +223,8 @@ typedef struct {
     uint64_t accepted_base,delivered_base,cancel_before_base,cancel_after_base;
     audio_stream_handle tx,rx;
     unsigned node,phase,pending,report_captured,report_emitted,last_request;
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC) || \
+    defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
     audio_result journal_result;
 #endif
     unsigned stop_requested,stop_submitted;
@@ -2577,7 +2579,8 @@ audio_result audio_pcm_endpoint_reports_flush(void)
     if(endpoint.phase!=DONE || !endpoint.report_captured || endpoint.fault)return AUDIO_E_STATE;
     r=audio_service_session_media_quiescent(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
     r=ws63_native_deadline_quiescent();if(r!=AUDIO_OK)return r;
-#if defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+#if defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC) || \
+    defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
     /* Keep the parent-retired gate. The control journal already emits at most
      * one record per Host callback. Only the remaining bulk outlet is paced. */
     r=audio_service_session_reports_ready(endpoint.parent_generation);if(r!=AUDIO_OK)return r;
@@ -2732,7 +2735,8 @@ audio_result audio_pcm_endpoint_attach(uint32_t parent_generation)
 #endif
 #endif
         endpoint.parent_generation=parent_generation;
-#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC)
+#if defined(WS63_AUDIO_PCM_COLD_CONTROL) || defined(WS63_AUDIO_PCM_BASELINE_JOURNAL) || defined(WS63_AUDIO_PCM_BODY_PERIODIC) || \
+    defined(WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL)
         endpoint.journal_result=ws63_control_journal_begin(endpoint.context,parent_generation,audio_backend_generation(endpoint.context));
 #endif
         osal_printk("[AUDIOPCM] ATTACH session=%u parent=%u core_generation=%u irq=0\r\n",

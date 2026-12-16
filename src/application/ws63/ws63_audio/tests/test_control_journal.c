@@ -18,6 +18,11 @@ uint64_t uapi_tcxo_get_us(void){return clock_us;}
 audio_state audio_get_state(audio_context *c){assert(c==core);return state;}
 uint32_t audio_backend_generation(audio_context *c){assert(c==core);return 1;}
 audio_result audio_service_session_report_ready(uint32_t parent){assert(parent==1);return released?control_idle:AUDIO_E_BUSY;}
+#ifdef WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL
+static int parent_retired;
+audio_result audio_service_session_reports_ready(uint32_t parent)
+{return parent_retired?audio_service_session_report_ready(parent):AUDIO_E_BUSY;}
+#endif
 audio_result ws63_native_deadline_quiescent(void){return quiet;}
 int osal_printk(const char *s,...){(void)s;++prints;
 #ifdef WS63_AUDIO_IOB_RETIRED_TRACE
@@ -71,6 +76,27 @@ int main(int argc,char **argv)
     tid=16;assert(ws63_control_journal_event(1,&e)==AUDIO_E_CONTEXT);tid=15;
     irq=1;assert(ws63_control_journal_event(1,&e)==AUDIO_E_CONTEXT);irq=0;
     assert(!journal.used && !prints);
+#ifdef WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL
+    assert(!strcmp(argv[1],"stop") && WS63_CONTROL_JOURNAL_CAPACITY==2);
+    uint8_t req[]={4,2,1,2},rsp[]={4,2,1,0,2,0};
+    assert(ws63_control_journal_wire(WS63_CONTROL_MEDIA_REQUEST,1,1,17,3,3,0,req,4,NULL,0)==AUDIO_E_ARGUMENT);
+    assert(ws63_control_journal_wire(WS63_CONTROL_MEDIA_REPLY,1,2,0,3,4,0,rsp,6,NULL,0)==AUDIO_E_ARGUMENT);
+    assert(ws63_control_journal_wire(WS63_CONTROL_MEDIA_REQUEST,1,1,17,0,4,0,req,4,NULL,0)==AUDIO_E_ARGUMENT);
+    assert(journal.invalid==3 && !journal.used);
+    ++clock_us;
+    assert(ws63_control_journal_wire(WS63_CONTROL_MEDIA_REQUEST,1,1,17,3,4,0,req,4,NULL,0)==AUDIO_OK);
+    ++clock_us;
+    assert(ws63_control_journal_wire(WS63_CONTROL_MEDIA_REPLY,1,1,0,3,4,0,rsp,6,NULL,0)==AUDIO_OK);
+    assert(ws63_control_journal_wire(WS63_CONTROL_MEDIA_REPLY,1,1,0,3,4,0,rsp,6,NULL,0)==AUDIO_E_RESOURCE);
+    memset(req,0xa5,sizeof(req));memset(rsp,0xa5,sizeof(rsp));
+    assert(journal.records[0].captured==1001 && journal.records[1].captured==1002 &&
+           journal.records[0].data.wire.value[3]==2 && journal.records[1].data.wire.value[5]==0 &&
+           journal.records[0].data.wire.handle==17 && journal.records[1].data.wire.epoch==3);
+    assert(journal.dropped==1 && journal.used==2 && !prints);
+    released=1;control_idle=AUDIO_OK;quiet=AUDIO_OK;
+    assert(ws63_control_journal_flush(1)==AUDIO_E_BUSY && !prints);
+    parent_retired=1;control_idle=AUDIO_E_BUSY;
+#else
     if(!strcmp(argv[1],"overflow")) {
         for(unsigned i=0;i<WS63_CONTROL_JOURNAL_CAPACITY+3;i++) {
             ++clock_us;audio_result r=ws63_control_journal_event(1,&e);
@@ -93,6 +119,7 @@ int main(int argc,char **argv)
             clock_us=0;e.generation=1;assert(ws63_control_journal_event(1,&e)==AUDIO_OK && journal.clock_errors==1);
         }
     }
+#endif
     state=AUDIO_STREAMING;released=1;quiet=AUDIO_OK;
     assert(ws63_control_journal_flush(1)==AUDIO_E_BUSY && !prints && !journal.flushed);
     state=AUDIO_DISCONNECTED;released=0;assert(ws63_control_journal_flush(1)==AUDIO_E_BUSY && !prints);

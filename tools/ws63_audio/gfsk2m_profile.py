@@ -27,6 +27,8 @@ def profile(e, node_field='node'):
     node = e.get(node_field)
     return (type(node) is int and node in (1, 2) and _matches(e, REQUIRED)
             and ('pcm_gfsk2m_ac1_version' not in e or _matches(e, {'pcm_gfsk2m_ac1_version':1}))
+            and ('pcm_gfsk2m_stop_journal_version' not in e or
+                 node==2 and _matches(e, {'pcm_gfsk2m_ac1_version':1,'pcm_gfsk2m_stop_journal_version':1}))
             and _matches(e.get('pcm_format') or {}, FORMAT)
             and all(type(e.get(k, 0)) is int and e.get(k, 0) == 0 for k in
                     ('pcm_body_periodic_version', 'vendor_install_version', 'vendor_child_map_version',
@@ -59,7 +61,11 @@ def suite_markers(image, node, ac1):
 
 def installed_profile(manifest, image):
     # A stripped version in a copied manifest must not downgrade admission.
+    journal=int('pcm_gfsk2m_stop_journal_version' in manifest) if isinstance(manifest,dict) else 0
     if (not profile(manifest, 'control_node') or
+            image.count(b'[AUDIOPCM] CONTROL_JOURNAL ')!=journal or
+            image.count(b'[AUDIOPCM] CONTROL_JOURNAL version=2 ')!=journal or
+            image.count(b'[AUDIOPCM] CONTROL_JOURNAL_END version=2 ')!=journal or
             not suite_markers(image,manifest.get('control_node'),'pcm_gfsk2m_ac1_version' in manifest) or
             any(image.count(marker)!=1 for marker in
                 (PROFILE.encode(), b'[AUDIOCTRL] PCM_GFSK2M_MAP version=1 ',

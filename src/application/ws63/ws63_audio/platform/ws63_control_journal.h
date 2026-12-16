@@ -5,7 +5,15 @@
  * Two-stream fixture:8 completion events+16 phase samples+up to16 normal
  * START/STOP wire/local records, with8 spare. Saturation invalidates evidence
  * without blocking media. A new parent cannot discard unflushed records. */
+#ifdef WS63_AUDIO_PCM_GFSK2M_STOP_JOURNAL
+#if WS63_AUDIO_PCM_GFSK2M_AC1 != 2 || !defined(WS63_AUDIO_PCM_GFSK2M_DIAG)
+#error "STOP-only journal needs the protected GFSK2M AC1 responder"
+#endif
+/* One incoming STOP request and its accepted SSAP response. */
+#define WS63_CONTROL_JOURNAL_CAPACITY 2u
+#else
 #define WS63_CONTROL_JOURNAL_CAPACITY 48u
+#endif
 typedef enum { WS63_CONTROL_EVENT,WS63_CONTROL_STACK,WS63_CONTROL_LOCAL,
     WS63_CONTROL_REMOTE_CALL,WS63_CONTROL_REMOTE_REPLY,
     WS63_CONTROL_MEDIA_REQUEST,WS63_CONTROL_MEDIA_REPLY,WS63_CONTROL_IMMEDIATE } ws63_control_kind;

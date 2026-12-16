@@ -69,6 +69,14 @@ class SecureGfsk2mBuild(unittest.TestCase):
         self.assertEqual(result.returncode,2)
         self.assertIn('--pcm-gfsk2m-ac1 requires --pcm-gfsk2m',result.stderr.splitlines()[-1])
 
+    def test_stop_pair_is_only_available_to_the_ac1_responder(self):
+        flag='--pcm-gfsk2m-stop-journal'
+        args=['--pcm-gfsk2m-ac1', flag]
+        self.assertIn('new directory name required',self.parse('2',extra=args))
+        self.assertIn(flag+' requires',self.parse('1',extra=args))
+        self.assertIn(flag+' requires',self.parse('2',extra=[flag]))
+        self.assertIn('--pcm-gfsk2m requires',self.parse('2',extra=args+['--pcm-baseline-journal']))
+
     def test_reject_missing_observations_or_security(self):
         for arg in ('--pcm-secure', '--parent-fresh-pair', '--pcm-session', '--pcm-layout-capture',
                     '--pcm-tx-envelope', '--pcm-rx-envelope', '--service-channel'):

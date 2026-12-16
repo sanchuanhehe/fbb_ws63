@@ -164,6 +164,7 @@ def main():
     p.add_argument('--discovery-query-capture',action='store_true',help='explicit candidate client / known-peer standard server query; no PCM or media verdict')
     p.add_argument('--gfsk2m-capture',action='store_true',help='explicit dual WS63 opaque secure 2 MHz control, full window only')
     p.add_argument('--gfsk2m-ac1',action='store_true',help='only paired AC1 diagnostic images with --gfsk2m-capture')
+    p.add_argument('--gfsk2m-stop-journal',action='store_true',help='G301 AC1 with T305 STOP-only journal, full window')
     p.add_argument('--periodic-body-capture',action='store_true',help='explicit secure periodic BODY/r1 bounded capture; separate observer, aggregate remains unqualified')
     p.add_argument('--periodic-body-fault-capture',action='store_true',help='explicit BODY peer-reset retirement capture; requires periodic capture and one reset target, never normal PCM or automatic recovery acceptance')
     p.add_argument('--periodic-body-fault-trigger',choices=('public-start','native-ready'),default='public-start',help='native-ready uses existing live OPEN records; not a public START witness, only for explicit BODY fault capture')
@@ -171,6 +172,8 @@ def main():
     p.add_argument('--tx-pressure-capture',action='store_true',help='explicit bounded readonly NO_CREDIT trace, requires BODY capture; no retry or verdict waiver')
     a=p.parse_args()
     if a.gfsk2m_ac1 and not a.gfsk2m_capture:p.error('--gfsk2m-ac1 requires --gfsk2m-capture')
+    if a.gfsk2m_stop_journal and (not a.gfsk2m_ac1 or a.client_serial!='23121301'):
+        p.error('--gfsk2m-stop-journal requires --gfsk2m-ac1 and G301/T305')
     if a.discovery_query_capture and (a.periodic_body_capture or a.body_transport_capture or a.tx_pressure_capture or
         a.coupler_rf or a.periodic_body_fault_capture or a.reset_server_after_stream_ms is not None or a.reset_client_after_stream_ms is not None):
         p.error('discovery query capture excludes media/RF/fault injection')
@@ -209,6 +212,8 @@ def main():
             except ValueError as error:p.error(str(error))
             if a.gfsk2m_ac1!=('pcm_gfsk2m_ac1_version' in m):
                 p.error('paired GFSK2M suite must match --gfsk2m-ac1 on both boards')
+            if (a.gfsk2m_stop_journal and sn=='23121305')!=('pcm_gfsk2m_stop_journal_version' in m):
+                p.error('STOP-only responder must match --gfsk2m-stop-journal')
         elif 'pcm_gfsk2m_version' in m or b'PCM_GFSK2M_' in signed:
             p.error('GFSK2M control requires explicit --gfsk2m-capture')
         timer_audit=m['files'].get('owned-hci-timer-link-audit.json')
@@ -466,6 +471,8 @@ def main():
             expected[sn].update(pcm_gfsk2m_version=m['pcm_gfsk2m_version'],
                                 build_manifest_sha256=hashlib.sha256(raw_manifest).hexdigest())
             if a.gfsk2m_ac1:expected[sn]['pcm_gfsk2m_ac1_version']=m['pcm_gfsk2m_ac1_version']
+            if a.gfsk2m_stop_journal and node==2:
+                expected[sn]['pcm_gfsk2m_stop_journal_version']=m['pcm_gfsk2m_stop_journal_version']
         if m.get('pcm_idle_cancel_observation_version',0):
             expected[sn].update({k:m.get(k) for k in (
                 'pcm_idle_cancel_observation_version','pcm_source_release_version','pcm_source_arm_version')})
