@@ -2,7 +2,8 @@
 import unittest
 
 from ccm_evidence import (bind_rx, bind_tx, compare_suite, packet_coverage,
-                          retirement_frequencies, bin_conflicts)
+                          retirement_frequencies, bin_conflicts, member_intervals,
+                          return_coverage)
 
 
 def tx(event, pd, seq):
@@ -24,6 +25,93 @@ def radio_track():
 def rx(ev, word):
     return dict(event=ev,offset=720,length=324,ordinal=1,status=word,base=ev,
                 child='SM4',sed76=ev,valid=True)
+
+
+class ReturnCoverage(unittest.TestCase):
+    def setUp(self):
+        instant=(1<<30)-3600
+        def snapshot(event):
+            return dict(event=event, scheduled=(instant+event*80) % (1<<30), route=0, window=1,
+                        starts=event, code9=event, code67=0, code8=0, removed=0, insert_failed=0,
+                        clean=13, clean_nonempty=0, other=event-19, bit0=6, bit5=0, last_nonzero=0)
+        history=[dict(point=i, begin_us=e*10000, end_us=e*10000+10, accepted=0, statistics_valid=True,
+                      first=snapshot(e), last=snapshot(e)) for i,e in enumerate((36,44,52,61))]
+        install=dict(point=0,begin_us=510000,end_us=510200,accepted=0,event=51,valid=True)
+        companion=dict(point=0,bound=True,statistics_valid=True,schedule_match=True,event=51,
+                       first=snapshot(51),last=snapshot(51))
+        self.pair=dict(binding=dict(instant=instant,g_generation=2),
+                       member_history=dict(bound=True,generation=2,capacity_reached=False,used=4,points=history),
+                       member_counters=dict(complete=True,points=[companion]),
+                       group_install=dict(complete=True,points=[install]))
+        self.history=history
+        self.t=dict(with_holes=True,with_holes_and_rx1_empty=True,t_held=[],
+                    comparison=dict(sender_if_fit_holds='T',direction_if_fit_holds=0,
+                                    event_if_fit_holds=46,tx_sn=0))
+        self.g=dict(self.t,comparison=dict(self.t['comparison'],sender_if_fit_holds='G',
+                                           direction_if_fit_holds=1))
+        self.pos=dict(options=[self.g,self.t],observations=[[1,7000,2434]],adc_ranges=[],header28=0)
+
+    def rows(self, held):
+        return return_coverage([self.pos],held,member_intervals(self.pair))['rows']
+
+    def test_distinct_clocks_and_two_possible_loads(self):
+        self.g['with_holes_and_rx1_empty']=False
+        self.t['t_held']=[dict(ticket=27,base_at_load=(1<<39)-1,tx_sn_at_load=1),
+                          dict(ticket=28,base_at_load=46,tx_sn_at_load=0)]
+        self.pos['header28']=1<<3
+        self.t['comparison']['tx_sn']=1
+        row,=self.rows({46:self.t['t_held']})
+        self.assertEqual(row['g_interval']['points'],['history1','install0'])
+        self.assertEqual(row['g_interval']['delta']['other'],7)
+        self.assertEqual(row['senders_data_only'],['G','T'])
+        self.assertEqual(row['senders_with_rx1_empty'],['T'])
+        self.assertEqual([h['count_if_load_base_applies'] for h in row['t_held']],[0,47])
+        self.assertEqual([h['same_sn_at_load'] for h in row['t_held']],[True,False])
+        self.assertNotIn('count_if_load_base_applies',self.t['t_held'][0])
+        for name in ('actual_txpd','actual_rxpd','actual_payload_count','actual_direction',
+                     'sender_mic','receiver_mic'):
+            self.assertIsNone(row[name])
+
+    def test_boundary_and_gap_do_not_create_a_receiver(self):
+        self.history[2]['statistics_valid']=False
+        for opt in self.pos['options']:
+            opt['comparison']['event_if_fit_holds']=51
+        row,=self.rows({})
+        self.assertIsNone(row['g_interval'])
+        self.assertEqual(row['senders_with_rx1_empty'],['G','T'])
+        self.assertEqual(row['t_held'],[])
+        self.history[2]['statistics_valid']=True
+        self.assertEqual(self.rows({})[0]['g_interval']['points'],['install0','history2'])
+
+    def test_equal_reads_with_classification_ahead_split_both_intervals(self):
+        for side in ('first','last'):
+            self.history[1][side]['other']+=1
+        intervals=member_intervals(self.pair)
+        self.assertEqual(intervals['barriers']['history1']['classified'],45)
+        self.assertEqual([r['begin'] for r in intervals['ranges']],[51,52])
+        self.assertIsNone(self.rows({})[0]['g_interval'])
+
+    def test_changed_owner_schedule_order_and_endpoints(self):
+        for obj,key in ((self.pair['binding'],'g_generation'),(self.pair['binding'],'instant'),
+                        (self.history[0],'end_us'),(self.history[1]['last'],'other'),
+                        (self.pair['member_counters']['points'][0],'event')):
+            old=obj[key]
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                obj[key]=999999
+                member_intervals(self.pair)
+            obj[key]=old
+
+    def test_crossed_role_or_load(self):
+        with self.assertRaises(ValueError):
+            self.rows({46:[dict(ticket=3)]})
+        for key in ('event_if_fit_holds','direction_if_fit_holds','tx_sn'):
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                self.t['comparison'][key]+=1
+                self.rows({})
+            self.t['comparison'][key]-=1
+        self.g['with_holes']=False
+        with self.assertRaises(ValueError):
+            self.rows({})
 
 
 class CcmRetirementChannels(unittest.TestCase):

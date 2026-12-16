@@ -37,6 +37,12 @@ def compare_suite(pair, g, t):
                 continuous_coverage=False, sender_mic=None, receiver_mic=None, status_8010_is_mic=None)
 
 
+def count_if_base_applies(base, sn):
+    """Conditional 39-bit arithmetic only. A sampled base may advance before the selected TX."""
+    require(type(base) is int and 0<=base<1<<39 and type(sn) is int and 0<=sn<32, 'invalid base or PHY SN')
+    return (base + sn) % (1 << 39)
+
+
 def bind_tx(rows, ledger):
     """Join each local PD to one specific program/retire instance. PD offsets alone are reused."""
     candidates = defaultdict(list)
@@ -60,7 +66,7 @@ def bind_tx(rows, ledger):
         joined.append(dict(event=r['event'], pd=r['pd'], ordinal=pd['ordinal'], ticket=r['ticket'],
                            retire_event=r['retire_event'], head=r['head'], head_owner=r['head_owner'],
                            local_pd_cross_check=capture is not None, tx_sn=pd['tx_sn'], local_base=pd['base'],
-                           count_if_sn_and_sampled_base_apply=(pd['base'] + pd['tx_sn']) % (1 << 39)))
+                           count_if_sn_and_sampled_base_apply=count_if_base_applies(pd['base'],pd['tx_sn'])))
     require(len({r['ticket'] for r in joined}) == len(joined), 'repeated retirement join')
     require(all(x['ticket'] < y['ticket'] for x,y in zip(joined,joined[1:])), 'retirement order')
     return joined
@@ -129,7 +135,9 @@ def leader_timing(points, pair):
                 later_poll_remaining_us=None if late is None else due-late, first_tx_event=None)
 
 
-def review(*, g_brackets=False, retirement_bins=False, edge_report=None):
+def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_windows=False):
+    require(not return_windows or (edge_report is not None and g_brackets),
+            'return windows require both the sealed edge fit and G brackets')
     root = BASE / CCM_DUAL_TRIAL
     pair = media.review(root)
     ledger = retire.report(CCM_DUAL_TRIAL)
@@ -160,7 +168,7 @@ def review(*, g_brackets=False, retirement_bins=False, edge_report=None):
                   member={k:v for k,v in b.items() if k not in ('peer','b2')},
                   leader=leader_timing(g['points'],pair), coverage=coverage, packets=packets)
     if edge_report is not None:
-        result['transition'] = transition(pair, result, root, edge_report)
+        result['transition'] = transition(pair, result, root, edge_report, return_windows=return_windows)
     if g_brackets:
         result['g_brackets'] = check_g_bounds(pair, packets)
         if edge_report is not None:
@@ -170,7 +178,7 @@ def review(*, g_brackets=False, retirement_bins=False, edge_report=None):
     return result
 
 
-def transition(pair, result, root, source):
+def transition(pair, result, root, source, *, return_windows=False):
     """Overlay sealed RF-only fits on the retained blank-to-data window, after the fit."""
     import rx_edge
     from coupler_ft1_cdc import seal
@@ -179,8 +187,9 @@ def transition(pair, result, root, source):
 
     digest = '240db9cc1e5155b5f3d6e07228d39ce1df0c3900d8c5857749dff535dbd0a841'
     checked = seal(root)
-    require(sha(source)==digest, 'unsealed CDC1 edge report')
-    report = json.loads(source.read_bytes())
+    blob = source.read_bytes()
+    require(hashlib.sha256(blob).hexdigest()==digest, 'unsealed CDC1 edge report')
+    report = json.loads(blob)
     require(report['trial']==root.name and report['seal']==result['seal'] and
             report['parent_member']==result['member'] and report['t_owner']==list(result['owner']),
             'different CDC1 member')
@@ -196,7 +205,11 @@ def transition(pair, result, root, source):
     require(sha(air)==report['air_sha256']==interval.AIR_SHA256, 'different primary replay')
     original = json.loads(air.read_bytes())
     require(original['instrument']['sha256']==report['iq_sha256'], 'different dual ADC')
-    return dict(edge_sha256=digest, slots=slots,
+    extra = {}
+    if return_windows:
+        holds = tx_holds(result['coverage'], result['packets']['tx']['rows'])
+        extra['return_windows'] = return_coverage(report['positions'], holds, member_intervals(pair))
+    return dict(edge_sha256=digest, slots=slots, **extra,
                 local_clock=rx_edge.clock_intervals(block['rows'], mapped['rx_stamps'], report, original, e),
                 g_queue=leader_queue(pair,result,e), actual_g_selected_txpd=None,
                 sender_mic=None, receiver_mic=None, status_8010_is_mic=None)
@@ -685,6 +698,95 @@ def status_review(result, references):
                       'Different PHY and link settings. No inferred IOB error name or tag result.')
 
 
+def member_intervals(pair):
+    """Adjacent G clock brackets only. Keep invalid reads as barriers, including split event labels."""
+    history, counters, install = (pair[k] for k in ('member_history', 'member_counters', 'group_install'))
+    require(history['bound'] and history['generation']==pair['binding']['g_generation']
+            and history['used']==len(history['points']) and not history['capacity_reached']
+            and counters['complete'] and install['complete'],
+            'unbound G records')
+    for stream in (history['points'], install['points']):
+        require(all(a['end_us'] < b['begin_us'] for a,b in zip(stream,stream[1:])),
+                'reordered G sample times')
+    points = []
+    for i, p in enumerate(history['points']):
+        require(p['point']==i, 'reordered G history')
+        points.append((p['begin_us'], p['end_us'], f'history{i}', p['accepted'],
+                       p['first']['event'], p['first'] if p['statistics_valid'] else None))
+        require(not p['statistics_valid'] or p['first']==p['last'], 'unequal G history reads')
+    for i, (p, c) in enumerate(zip(install['points'], counters['points'], strict=True)):
+        require(p['point']==i==c['point'] and p['valid'] and c['bound'] and c['statistics_valid']
+                and c['first']==c['last'] and p['event']==c['event'] and c['schedule_match'],
+                'crossed G companion')
+        points.append((p['begin_us'], p['end_us'], f'install{i}', p['accepted'], p['event'], c['first']))
+
+    points.sort(key=lambda row: row[0])
+    barriers = {}
+    for _, _, name, _, event, s in points:
+        if s is None:
+            barriers[name] = dict(issue='invalid G history double read')
+            continue
+        require(s['scheduled']==(pair['binding']['instant']+event*80) % (1 << 30)
+                and s['code9']==event and s['starts']-event in (0,1)
+                and not any(s[k] for k in ('code67','removed','code8','insert_failed')),
+                'unbound G event counters')
+        classified = s['clean']+s['other']+s['bit0']
+        if classified!=event:
+            barriers[name] = dict(issue='classification and event totals differ',
+                                  event=event, classified=classified)
+    ranges = []
+    for left, right in zip(points, points[1:]):
+        begin, end, a, accepted, lo, x = left
+        following, finish, b, after, hi, y = right
+        require(0 < begin <= end < following <= finish and accepted <= after, 'crossed G reads')
+        if a in barriers or b in barriers:
+            continue
+        require(lo<=hi and all(x[k]==y[k] for k in ('route','window','last_nonzero')),
+                'changed G label, route or statistics window')
+        d = {k:y[k]-x[k] for k in ('starts','code9','clean','clean_nonempty','other','bit0','bit5')}
+        require(min(d.values())>=0 and d['clean_nonempty']<=d['clean'] and d['bit5']<=d['other'],
+                'inconsistent G classification')
+        if lo!=hi:
+            ranges.append(dict(begin=lo, end=hi, points=[a,b], delta=d))
+    return dict(ranges=ranges, barriers=barriers)
+
+
+def return_coverage(positions, holds, intervals):
+    """Compare the T alternatives after RF fitting, without pruning the fit on endpoint observations."""
+    rows = []
+    for position in positions:
+        options = [o for o in position['options'] if o['with_holes']]
+        senders = [o['comparison']['sender_if_fit_holds'] for o in options]
+        constrained = [o['comparison']['sender_if_fit_holds'] for o in options if o['with_holes_and_rx1_empty']]
+        require(constrained and set(senders)<={'G','T'} and len(set(senders))==len(senders)
+                and not any(o['with_holes_and_rx1_empty'] and not o['with_holes'] for o in position['options']),
+                'ambiguous RF fit set')
+        if 'T' not in senders:
+            continue
+        t = options[senders.index('T')]
+        event = t['comparison']['event_if_fit_holds']
+        require(t['comparison']['direction_if_fit_holds']==0
+                and t['comparison']['tx_sn']==((position['header28'] >> 3) & 31)
+                and all(o['comparison']['event_if_fit_holds']==event for o in options)
+                and t['t_held']==holds.get(event, []), 'crossed event or TX lifetime')
+        matches = [r for r in intervals['ranges'] if r['begin']<=event<r['end']]
+        require(len(matches)<=1, 'overlapping G intervals')
+        sn=t['comparison']['tx_sn']
+        # Keep both loads even if only one load-time SN or base looks plausible.
+        hypotheses=[dict(h, same_sn_at_load=h['tx_sn_at_load']==sn,
+                         count_if_load_base_applies=count_if_base_applies(h['base_at_load'],sn))
+                    for h in t['t_held']]
+        rows.append(dict(event_if_fit_holds=event, senders_data_only=senders,
+                         senders_with_rx1_empty=constrained, observations=position['observations'],
+                         adc_ranges=position['adc_ranges'], t_held=hypotheses,
+                         a3_tx_sn=sn, direction_if_t_sends=t['comparison']['direction_if_fit_holds'],
+                         g_interval=matches[0] if matches else None, actual_txpd=None, actual_rxpd=None,
+                         actual_payload_count=None, actual_direction=None, sender_mic=None, receiver_mic=None))
+    return dict(rows=rows, barriers=intervals['barriers'],
+                scope='Conditional labels in [begin,end). G totals are not per-event RXPDs. '
+                'No direction, engine counter, individual reject reason or MIC is inferred.')
+
+
 def counter_limits(pair, packets):
     """Can the G classifier totals alone identify a particular incoming T frame?"""
     from member_history import possible_appends
@@ -782,6 +884,7 @@ if __name__ == '__main__':
     parser.add_argument('--retirement-bins', action='store_true', help='test frequency-only joins against both direction models')
     parser.add_argument('--rx-control', action='store_true', help='compare CDC1 and prior native IOB errors')
     parser.add_argument('--g-brackets', action='store_true', help='check conditional G counterexample bounds')
+    parser.add_argument('--return-windows', action='store_true', help='check T holds and adjacent G statistics for the edge fit')
     parser.add_argument('--compare-sdk', type=Path, action='append', default=[],
                         help='additional SDK source root to compare only with --rx-control')
     args = parser.parse_args()
@@ -791,7 +894,10 @@ if __name__ == '__main__':
         parser.error('--pd-windows requires --air')
     if args.retirement_bins and not args.pd_windows:
         parser.error('--retirement-bins requires --pd-windows')
-    result = review(g_brackets=args.g_brackets, retirement_bins=args.retirement_bins, edge_report=args.edge_report)
+    if args.return_windows and not (args.g_brackets and args.edge_report):
+        parser.error('--return-windows requires --edge-report and --g-brackets')
+    result = review(g_brackets=args.g_brackets, retirement_bins=args.retirement_bins,
+                    edge_report=args.edge_report, return_windows=args.return_windows)
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)
         result['rx_paths'] = rx_path_review(result)

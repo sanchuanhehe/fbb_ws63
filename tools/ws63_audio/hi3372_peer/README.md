@@ -3087,3 +3087,22 @@ bash "$R/replay.sh"
 python3 -B "$W/hi3372_peer/ccm_evidence.py" --edge-report "$A/hi3372-ccm-edges-20261216/audit.json" \
   --g-brackets | cmp - "$A/hi3372-ccm-first-head-20261216/heads.json"
 ```
+
+### CDC1 反向候选与方格接收统计
+
+沿用上节的 Python、原始归档、SDK 和离线环境。附加 `--return-windows`，
+同时要求 `--edge-report` 与 `--g-brackets`。读取原带边报告、309 UART、
+方格成员历史和安装读点。输出 JSON，不读写设备，不获取会话材料。
+`transition.return_windows` 保留所有含 T 发射假设的位置。每笔持有记录的
+`count_if_load_base_applies` 只在装载基准仍然适用时成立。G 统计是相邻
+本地快照的差值，不给单包补错误码。无有效区间时仍保留 RF 假设。
+
+```sh
+A=artifacts/ws63-audio
+W=tools/ws63_audio
+export PYTHONPATH=$W:$W/hi3372_peer
+r=$A/hi3372-ccm-return-20261216
+python3 -B "$W/hi3372_peer/ccm_evidence.py" --edge-report "$A/hi3372-ccm-edges-20261216/audit.json" \
+  --g-brackets --return-windows | cmp - "$r/return.json"
+python3 -B -m unittest test_ccm_evidence.ReturnCoverage
+```
