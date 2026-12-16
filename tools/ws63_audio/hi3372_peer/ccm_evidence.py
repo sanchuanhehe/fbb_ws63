@@ -175,7 +175,8 @@ def non_packet_status(pair, raw, owner):
 
 
 def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_windows=False,
-           g_publication=False, rx_control=False):
+           g_publication=False, rx_control=False, pd_aliases=False):
+    require(not pd_aliases or edge_report is not None, 'PD alias check requires the sealed edge fit')
     require(not return_windows or (edge_report is not None and g_brackets),
             'return windows require both the sealed edge fit and G brackets')
     root = BASE / CCM_DUAL_TRIAL
@@ -208,7 +209,8 @@ def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_
                   member={k:v for k,v in b.items() if k not in ('peer','b2')},
                   leader=leader_timing(g['points'],pair), coverage=coverage, packets=packets)
     if edge_report is not None:
-        result['transition'] = transition(pair, result, root, edge_report, return_windows=return_windows)
+        result['transition'] = transition(pair, result, root, edge_report, return_windows=return_windows,
+                                          pd_aliases=pd_aliases)
     if g_brackets:
         result['g_brackets'] = check_g_bounds(pair, packets)
         if edge_report is not None:
@@ -222,7 +224,7 @@ def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_
     return result
 
 
-def transition(pair, result, root, source, *, return_windows=False):
+def transition(pair, result, root, source, *, return_windows=False, pd_aliases=False):
     """Overlay sealed RF-only fits on the retained blank-to-data window, after the fit."""
     import rx_edge
     from coupler_ft1_cdc import seal
@@ -250,8 +252,17 @@ def transition(pair, result, root, source, *, return_windows=False):
     original = json.loads(air.read_bytes())
     require(original['instrument']['sha256']==report['iq_sha256'], 'different dual ADC')
     extra = {}
-    if return_windows:
+    if return_windows or pd_aliases:
         holds = tx_holds(result['coverage'], result['packets']['tx']['rows'])
+    if pd_aliases:
+        reference = (BASE/'hi3372-ccm-edges-20261216/reference.json').read_bytes()
+        require(hashlib.sha256(reference).hexdigest() ==
+                '1cbd66f97020514c82f6bdcee3909d1490afc50ccb7fde7d89cadcabacad5f97',
+                'unsealed CDC1 reference')
+        ref = json.loads(reference)
+        require(ref['audit_sha256'] == digest, 'different CDC1 reference population')
+        extra['pd_aliases'] = descriptor_aliases(report['positions'], result['packets'], holds, ref)
+    if return_windows:
         extra['return_windows'] = return_coverage(report['positions'], holds, member_intervals(pair))
     return dict(edge_sha256=digest, slots=slots, **extra,
                 local_clock=rx_edge.clock_intervals(block['rows'], mapped['rx_stamps'], report, original, e),
@@ -288,6 +299,10 @@ def leader_queue(pair, result, event):
                 scope='G task and history observations, not live selected descriptors.')
 
 
+def _opaque_start(start):
+    return start + 8*(52+40)
+
+
 def a3_ranges(packet):
     """Half-open scan intervals within one authenticated-link FT1 candidate.
 
@@ -305,7 +320,7 @@ def a3_ranges(packet):
     require(not packet['kind'] and not packet['reserved'] and not packet['empty'],
             'unsupported A3 flags')
     span = packet['span']
-    start = packet['start'] + 8*(52+40)
+    start = _opaque_start(packet['start'])
     last = start + packet['length']*8*8
     require(packet['length'] >= 4 and span['opaque_start'] == start and
             span['crc24_start'] == last and span['end'] == last+8*24,
@@ -334,6 +349,87 @@ def local_candidate(slot, packet, packets):
                 event_if_fit_holds=slot['event'], sender_if_fit_holds=slot['role'],
                 direction_if_fit_holds=0 if t_sends else 1, t_side=t_side, t_rows=rows,
                 g_pd=None, unique_pair=False, actual_count=None)
+
+
+def descriptor_aliases(positions, packets, holds, ref):
+    """Falsify weak PD keys, never use a PD or digest to select an RF hypothesis."""
+    import re
+    bins, digests, roles = defaultdict(list), set(), Counter()
+    valid = [r for r in ref['rows'] if r['status'] == 'crc24']
+    require(all(r['header_ok'] and r['data_crc']['installed'] for r in valid),
+            'unconfirmed reference codeword')
+    scans = Counter((r['channel'], r['scan']) for r in valid)
+    dual = []
+    for index, p in enumerate(positions):
+        header, views = p['header28'], p['observations']
+        require(not p['unique_tx_rf_rx'] and p['actual_direction'] is None and
+                p['actual_count'] is None and len(views) in (1, 2) and
+                len({v[0] for v in views}) == len(views) and
+                re.fullmatch('[0-9a-f]{64}', p['opaque_sha256']), 'invalid CDC1 position')
+        # The two receivers can report one identical start, or one scan apart.
+        # Extents describe distinct starts. Clipping describes individual views.
+        require(0 <= header < 1 << 28 and header >> 17 == 324, 'wrong CDC1 length')
+        starts = sorted({v[1] for v in views})
+        for start, span in zip(starts, p['adc_ranges'], strict=True):
+            require(span['opaque_octets'] == header >> 17 and
+                    span['if_mic4']['protected_scans'][0] == _opaque_start(start), 'crossed A3 span')
+        for (channel, start, mhz), rail in zip(views, p['rails'], strict=True):
+            require(channel in (1, 2) and scans.pop((channel, start), 0) == 1 and rail >= 0 and
+                    mhz == p['bin_mhz'], 'crossed ADC view')
+        if len(views) == 2:
+            dual.append(dict(scans=views, protected_region_equal=True, last_four_equal=True))
+        digests.add(p['opaque_sha256'])
+        fits = [o for o in p['options'] if o['with_holes_and_rx1_empty']]
+        roles_here = [o['comparison']['sender_if_fit_holds'] for o in fits]
+        require(fits and set(roles_here) <= {'G','T'} and len(set(roles_here)) == len(fits)
+                and all(o['with_holes'] for o in fits), 'invalid direction hypotheses')
+        if len(fits) != 1:
+            roles['unresolved'] += 1
+            continue
+        option, = fits
+        local = option['comparison']
+        role, event = local['sender_if_fit_holds'], local['event_if_fit_holds']
+        roles[role] += 1
+        packet = dict(start=views[0][1], seed=p['seed'], length=header >> 17,
+                      tx=(header >> 3) & 31, rx=(header >> 8) & 31)
+        slot = dict(event=event, role=role, seed=p['seed'], start=views[0][1])
+        require(local_candidate(slot, packet, packets) == local, 'crossed local PD population')
+        # Use only singleton local witnesses. Even an exact match at load
+        # and retirement leaves the actual selection at airtime unknown.
+        head = ticket = None
+        if role == 'T':
+            require(holds.get(event, []) == option['t_held'], 'crossed T hold')
+            if len(option['t_held']) != 1:
+                continue
+            load, = option['t_held']
+            if load['programmed'] != event or load['retired'] != event:
+                continue
+            head, ticket = load['head_at_load'], load['ticket']
+        rows = [r for r in packets[local['t_side']]['rows'] if r['valid'] and r['event'] == event]
+        if len(rows) != 1 or rows[0]['length'] != packet['length']:
+            continue
+        pd, = rows
+        if role == 'T':
+            require((load['txpd'],load['address_at_load']) == (pd['offset'],pd['control']),
+                    'crossed T load')
+        key = (role, p['bin_mhz'], header, pd['offset'], pd['status'], pd['control'],
+               pd['length_word'], pd['bit6'], pd['child'], head)
+        bins[key].append(dict(index=index, event_if_fit_holds=event, ordinal=pd['ordinal'],
+                              ticket=ticket, views=views, rail_words=p['rails'],
+                              data_only_roles=[o['comparison']['sender_if_fit_holds']
+                                               for o in p['options'] if o['with_holes']]))
+    require(not scans and dual == ref['dual'], 'incomplete or unequal reference views')
+    names = 'sender_if_fit_holds mhz header28 pd status control length_word bit6 algorithm head_at_load'
+    cases = []
+    for key, rows in sorted(bins.items()):
+        distinct = len({positions[r['index']]['opaque_sha256'] for r in rows})
+        if distinct > 1:
+            cases.append(dict(fields=dict(zip(names.split(), key, strict=True)), rows=rows,
+                              distinct_extents=distinct))
+    return dict(views=len(valid), positions=len(positions), distinct_extents=len(digests),
+                conditional_directions=roles, collisions=cases, unique_pairs=0,
+                sender_mic=None, receiver_mic=None, status_8010_is_mic=None,
+                scope='CDC1 data with holes and RX1 empty controls. Conditional counterexamples only.')
 
 
 def compare_air(rf, result):
@@ -996,6 +1092,7 @@ if __name__ == '__main__':
     parser.add_argument('--g-brackets', action='store_true', help='check conditional G counterexample bounds')
     parser.add_argument('--g-publication', action='store_true', help='test the G SED head and unit returns independently of RF')
     parser.add_argument('--return-windows', action='store_true', help='check T holds and adjacent G statistics for the edge fit')
+    parser.add_argument('--pd-aliases', action='store_true', help='check repeated public PD fields against sealed RF extents')
     parser.add_argument('--compare-sdk', type=Path, action='append', default=[],
                         help='additional SDK source root to compare only with --rx-control')
     args = parser.parse_args()
@@ -1007,9 +1104,11 @@ if __name__ == '__main__':
         parser.error('--retirement-bins requires --pd-windows')
     if args.return_windows and not (args.g_brackets and args.edge_report):
         parser.error('--return-windows requires --edge-report and --g-brackets')
+    if args.pd_aliases and not args.edge_report:
+        parser.error('--pd-aliases requires --edge-report')
     result = review(g_brackets=args.g_brackets, retirement_bins=args.retirement_bins,
                     edge_report=args.edge_report, return_windows=args.return_windows,
-                    g_publication=args.g_publication, rx_control=args.rx_control)
+                    g_publication=args.g_publication, rx_control=args.rx_control, pd_aliases=args.pd_aliases)
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)
         result['rx_paths'] = rx_path_review(result)

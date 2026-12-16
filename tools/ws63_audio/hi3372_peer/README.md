@@ -3128,3 +3128,24 @@ jq .g_publication "$R/publication.json"
 输出给出第二帧本地计划时刻两侧的读点、回执数、全 DONE 和同地址再次
 选中两条路径的可见值。实际发送描述符、组号、PSN、独立 MIC 均保持空值。
 运行原模式不会读取此额外报告或把条件推断当作空口判据。
+
+### CDC1 描述符地址复用检查
+
+使用 Python 3.10+、现有板端和频带边缘封存文件。从仓库根执行。此命令
+只读离线报告、原始板端记录和配套构建，不连接设备、不重新采集 IQ。
+
+```sh
+a=artifacts/ws63-audio
+w=tools/ws63_audio
+export PYTHONPATH=$w:$w/hi3372_peer
+python3 -B "$w/hi3372_peer/ccm_evidence.py" --pd-aliases \
+  --edge-report "$a/hi3372-ccm-edges-20261216/audit.json" | jq .transition.pd_aliases
+python3 -B -m unittest test_ccm_evidence.DescriptorAliases
+```
+
+该选项核对固定的 audit.json、独立解码 reference.json 及同一成员的本机账本。
+`positions` 合并两路观察，`distinct_extents` 按完整不透明数据区计数。
+`collisions` 只列出同一组公开字段对应不同数据区的反例。带采样空洞并
+使用 RX1 空控制约束的方向仍为条件假设。两向未决、同时持有多笔或缺少
+唯一装载的样本不参与反例筛选，仍计入总数。空反例列表不证明唯一关联。
+不输出密文、标签或密钥。无独立结果时三项 MIC 相关判断保留 null。

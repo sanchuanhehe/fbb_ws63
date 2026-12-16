@@ -3,7 +3,8 @@ import unittest
 
 from ccm_evidence import (bind_rx, bind_tx, compare_suite, packet_coverage,
                           retirement_frequencies, bin_conflicts, member_intervals,
-                          return_coverage, published_head, completion_scope)
+                          return_coverage, published_head, completion_scope,
+                          local_candidate, descriptor_aliases)
 
 
 class PublicationTest(unittest.TestCase):
@@ -45,6 +46,83 @@ def radio_track():
 def rx(ev, word):
     return dict(event=ev,offset=720,length=324,ordinal=1,status=word,base=ev,
                 child='SM4',sed76=ev,valid=True)
+
+
+class DescriptorAliases(unittest.TestCase):
+    def setUp(self):
+        self.packets = dict(tx=dict(rows=[]), rx=dict(rows=[]))
+        self.positions, self.holds = [], {}
+        self.ref = dict(rows=[], dual=[])
+        for event in (52, 103, 106):
+            start = event * 160000
+            pd = dict(rx(event, 0x80d0), length_word=0x2890, bit6=0, control=0)
+            self.packets['rx']['rows'].append(pd)
+            packet = dict(start=start, seed=120, tx=0, rx=0, length=324)
+            slot = dict(start=start, seed=120, role='G', event=event)
+            option = dict(comparison=local_candidate(slot, packet, self.packets),
+                          with_holes=True, with_holes_and_rx1_empty=True)
+            span = dict(opaque_octets=324, if_mic4=dict(protected_scans=[start+736]))
+            self.positions.append(dict(header28=324 << 17, observations=[[1,start,2434]],
+                                       actual_direction=None, actual_count=None, unique_tx_rf_rx=False,
+                                       opaque_sha256=f'{event:064x}', rails=[0], bin_mhz=2434, seed=120,
+                                       adc_ranges=[span], options=[option]))
+            self.ref['rows'].append(dict(scan=start, channel=1, status='crc24', header_ok=True,
+                                         data_crc=dict(installed=True)))
+
+    def replay(self):
+        return descriptor_aliases(self.positions, self.packets, self.holds, self.ref)
+
+    def test_fields_repeat_but_opaque_extents_differ(self):
+        result = self.replay()
+        collision, = result['collisions']
+        self.assertEqual(collision['distinct_extents'], 3)
+        self.assertEqual(result['unique_pairs'], 0)
+        for field in ('sender_mic','receiver_mic','status_8010_is_mic'):
+            self.assertIsNone(result[field])
+        for p in self.positions:
+            p['opaque_sha256'] = '0'*64
+        result = self.replay()
+        self.assertEqual((result['distinct_extents'], result['collisions'], result['unique_pairs']), (1, [], 0))
+
+    def test_both_receivers_share_one_scan_or_differ_by_one(self):
+        p = self.positions[0]
+        start = p['observations'][0][1]
+        p['observations'].append([2,start,2434])
+        p['rails'].append(4)
+        self.ref['rows'].append(dict(self.ref['rows'][0], channel=2))
+        self.ref['dual'].append(dict(scans=p['observations'], protected_region_equal=True, last_four_equal=True))
+        self.assertEqual(self.replay()['views'], 4)
+        p['observations'][1][1] += 1
+        self.ref['rows'][-1]['scan'] += 1
+        with self.assertRaises(ValueError): self.replay()
+        p['adc_ranges'].append(dict(opaque_octets=324, if_mic4=dict(protected_scans=[start+737])))
+        self.assertEqual(self.replay()['positions'], 3)
+        self.ref['dual'][0]['last_four_equal'] = False
+        with self.assertRaises(ValueError): self.replay()
+
+    def test_no_join_on_crossed_pd_or_incomplete_population(self):
+        self.packets['rx']['rows'][1]['offset'] += 1
+        with self.assertRaises(ValueError): self.replay()
+        self.packets['rx']['rows'][1]['offset'] -= 1
+        self.ref['rows'].pop()
+        with self.assertRaises(ValueError): self.replay()
+
+    def test_multiple_directions_and_multiple_holds_do_not_select_a_pd(self):
+        p = self.positions[1]
+        p['options'].append(dict(with_holes=True, with_holes_and_rx1_empty=True,
+                                 comparison=dict(sender_if_fit_holds='T')))
+        self.assertEqual(self.replay()['conditional_directions']['unresolved'], 1)
+        event = 106
+        p = self.positions[2]
+        start = p['observations'][0][1]
+        self.packets['tx']['rows'].append(dict(rx(event,0),tx_sn=0,length_word=324,bit6=1,control=32))
+        pkt = dict(start=start, seed=120, tx=0, rx=0, length=324)
+        slot = dict(start=start, seed=120, role='T', event=event)
+        self.holds[event] = [dict(ticket=1),dict(ticket=2)]
+        p['options'][0].update(comparison=local_candidate(slot,pkt,self.packets),t_held=self.holds[event])
+        self.assertFalse(self.replay()['collisions'])
+        p['options'][0]['t_held'] = []
+        with self.assertRaises(ValueError): self.replay()
 
 
 class ReturnCoverage(unittest.TestCase):
