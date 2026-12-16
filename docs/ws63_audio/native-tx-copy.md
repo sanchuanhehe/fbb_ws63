@@ -1232,7 +1232,7 @@ bash "$r/replay.sh" "$(mktemp -d)"
 **验证。** 以 89a051498 为旧实现。30 万组 C 差分的返回值及结果一致，
 含 160030 次拒绝。静态检查 510421 → 329355 次，投影各 1132855 次。
 新增单测核对原窗口和后两组的 3、5、7 次投影，跨轴 3 次准入及 9 次投影，
-同地址新回执被拒时输出保持不变。两个池的 Clang 消毒构建分别通过
+同地址新回执被拒时输出保持不变。两种池配置的 Clang ASan、LSan 和 UBSan 分别通过
 1838/1838 和 1840/1840，工具 95 项。目标编译器独立对象中投影函数
 362 → 414 B，栈报告维持 96 B，上层回执函数维持 240 B。非调用链峰值。
 RV32 首次 24 项均在本机套接字权限处失败，原记录保留。相同用例 r2 的
@@ -1252,4 +1252,26 @@ python3 -B "$r/san/evidence.py" | cmp - "$r/san/first/paired.json"
 tmp=$(mktemp -d)
 cp -r "$r/san" "$tmp/"
 sh "$tmp/san/host.sh" | cmp - "$r/san/result.log"
+```
+
+**6c8384925 两端 SDK 构建。** 复用 6351bed6c 的两个节点命令。清单中
+`native_*` 和 `pcm_*` 配置相同。独立核对 FWPKG 表、表头 CRC、分区地址、
+两段内容与末尾填充，应用文件与各自包内应用逐字节一致。未烧写。
+
+| 节点 | 选窗静态准入调用 / 相邻分支目标 | 签名应用 SHA-256 |
+|---|---|---|
+| 1 | 0x25f93e / 0x25f948 | `91e9fecce231a8f7a77c142416956a2cd5547280f1cb7a7c692af12ece66f924` |
+| 2 | 0x25f9ae / 0x25f9b8 | `e32099f08c416eafb58c6efb6ece823a97db5a79c9b3b5049b629c28ba597e5a` |
+
+最终 ELF 定长符号中，投影函数由 338 增至 390 B，仍有三个投影调用点。
+回执函数、静态准入、path 和 cycles 大小不变。离线核对新旧清单和代码，
+完整 ELF、map、签名及 FWPKG 摘要在 linked.json。原构建命令见 build.sh，
+重新生成时须另取未用的输出目录名。12 项清单 SHA-256
+`73cb29947cbca8291d1f159b500fa94efcde4ed554aec309ec25015946fd478f`。
+
+```sh
+r=artifacts/ws63-audio/collect-adjacent-sdk-20261216
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/inputs.sha256"
+PYTHONPATH=tools/ws63_audio python3 -B "$r/build/link.py" | cmp - "$r/build/linked.json"
 ```
