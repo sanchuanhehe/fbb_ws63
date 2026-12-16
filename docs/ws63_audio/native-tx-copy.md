@@ -1044,3 +1044,33 @@ r=artifacts/ws63-audio/host-sample-breakdown-20261216
 (cd "$r" && sha256sum --quiet -c SHA256SUMS)
 python3 -B "$r/review/compare.py" | cmp - "$r/review/review.json"
 ```
+
+### 2026-12-16　按绝对源时刻核对当前序号
+
+在音频发生器的 source_index 中先验证租约、会话、忙状态和源时段。
+再用现有 slot_remaining 判断 `next × period ≤ now − origin < (next + 1) × period`。
+命中时商必为 next。其余情况保留原宽除法及过早／跳过判断。产生前后
+分别持锁复核各自时刻，跨周期完成仍拒绝。未改变 Host 已预备帧的直接领取、
+采样格式或媒体时序。没有提前生成。
+
+**推算。** 前两次 G305/T301 各两代，共 2402 次源作业。按原路径的 ready、
+used、Host 领取和跳过记录，旧实现至少 4589 次锁内宽除法，若执行轨迹不变，
+其中至少 4526 次可绕开。计数是旧样本上可避免的调用次数，不能当作微秒
+或还原一批失效帧。首要待证项仍是两代各自首次超过提交时限的区间。
+
+**验证。** 基于 b8ce45eb5。本机 RISC-V 对象的 source_index 从 0x46 到
+0x8c B，命中分支在 +0x72 返回，回退保留 +0x76 的 __udivdi3 重定位。
+编译器报告 source_index、prepare、poll_owned 栈帧保持 32、64、192 B。
+ASan／UBSan 两池 1838/1838、1840/1840，另有 2375973 个新旧结果与输出
+差分相等。仅为主机和目标文件结果，未将原实板结果记给新固件。
+目录 pcm-source-ordinal-20261216 的清单 113 项，摘要
+`c3322ee78f58c3dc96a6ada80682f34309afe8b3d51aeb26146bfa45c53cdbab`。
+
+```sh
+r=artifacts/ws63-audio/pcm-source-ordinal-20261216
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$r/oracle/replay.py" | cmp - "$r/oracle/summary.json"
+scratch=$(mktemp -d)
+cp -r "$r/oracle" "$scratch/"
+CCACHE_DISABLE=1 sh "$scratch/oracle/host.sh"
+```

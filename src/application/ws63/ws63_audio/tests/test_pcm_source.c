@@ -384,6 +384,30 @@ static void test_preparation_consumption_and_expiry(void)
     assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK);op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
     assert(!f.core.stats.tx_used && f.core.stats.credits==2);
 }
+static void test_prepared_slot_edges(void)
+{
+    fixture f;setup(&f);
+    uint64_t start=source.config.origin_us;
+    const uint32_t period=source.config.format.interval_us;
+    /* Enter the expected slot, finish at its exclusive end. Never publish
+     * the prepared data against the next ordinal. */
+    f.time=start+period;
+    assert(audio_pcm_source_prepare(&source,lease,start)==AUDIO_E_TIMEOUT);
+    assert(!source.prepared_done && !source.status.next && !f.core.source_borrows);
+    assert(audio_pcm_source_prepare(&source,lease,f.time)==AUDIO_OK);
+    audio_pcm_source_record first=produce(&f,AUDIO_OK);
+    assert(first.index==1 && first.skipped==1 && first.prepared && source.status.next==2);
+    f.time=start+2u*period-1u;
+    assert(audio_pcm_source_prepare(&source,lease,f.time)==AUDIO_E_BUSY);
+    assert(!source.prepared_done && !source.status.busy && !f.core.source_borrows);
+    f.time=start+3u*period-1u;
+    assert(audio_pcm_source_prepare(&source,lease,start+2u*period)==AUDIO_OK);
+    audio_pcm_source_record next=produce(&f,AUDIO_OK);
+    assert(next.prepared && next.index==2 && !next.skipped && next.generated_us==f.time);
+    assert(audio_pcm_source_stop(&source,lease)==AUDIO_OK);
+    op(&f,AUDIO_STOP,NULL);op(&f,AUDIO_RELEASE,NULL);
+    assert(!f.core.stats.tx_used && f.core.stats.credits==2);
+}
 static void test_stop_during_preparation(void)
 {
     fixture f;setup(&f);
@@ -404,6 +428,6 @@ int main(void)
     test_source_window_revalidation();test_stamp_before_wake_and_reuse();
     test_distinct_source_ids_and_rearm();test_invalid_stamp_does_not_publish();
     test_terminal_completion_waits_for_claimed_source();
-    test_preparation_consumption_and_expiry();test_stop_during_preparation();
+    test_preparation_consumption_and_expiry();test_prepared_slot_edges();test_stop_during_preparation();
     puts("PCM task producer + actual public core interleaving PASS; no native/RF/scheduling claim");return 0;
 }

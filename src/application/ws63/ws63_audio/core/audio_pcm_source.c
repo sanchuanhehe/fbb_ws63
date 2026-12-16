@@ -125,6 +125,13 @@ static audio_result source_index(const audio_pcm_source *s,uint32_t lease,uint64
 {
     audio_result r=source_observed(s,lease,now);
     if(r!=AUDIO_OK)return r;
+    /* The next ordinal is only a hint. Recheck the absolute interval on
+     * each side of generation. A skipped or older slot still needs the
+     * quotient, but the common on-time path avoids it under the lock. */
+    if(audio_pcm_source_slot_remaining(s->config.origin_us,s->config.format.interval_us,s->status.next,now)) {
+        *index=s->status.next;
+        return AUDIO_OK;
+    }
     *index=(uint32_t)((now-s->config.origin_us)/s->config.format.interval_us);
     return *index<s->status.next?AUDIO_E_BUSY:AUDIO_OK;
 }
