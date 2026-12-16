@@ -7,6 +7,9 @@
 #error "Requires the authenticated RX_LEAD task"
 #endif
 
+#if defined(HI3372_CCM_SELECTOR) && (HI3372_CCM_SELECTOR != 1 || HI3372_MEMBER_AUTH != 1 || HI3372_MEMBER_QUEUE != 1)
+#error "CCM1 requires the authenticated G member queue"
+#endif
 #if defined(HI3372_MEMBER_AUTH) && (HI3372_MEMBER_AUTH != 1 || HI3372_MEMBER_QUEUE != 1 || \
     HI3372_PEER_CONTROL != 1 || defined(HI3372_NATIVE_INCOMING_CONTROL))
 #error "Parent metadata requires the G member queue profile"
@@ -124,11 +127,96 @@ static unsigned first_queue_level(uint32_t m)
 }
 static void first_queue_record(unsigned first,unsigned last);
 #endif
+#ifdef HI3372_CCM_SELECTOR
+/* CCM1 is a single-boot AS-task receipt. The two SEDs are fixed by
+ * install_owner(). Only public halfwords are sampled. A nonzero +22
+ * is a head observation in word units, not a PD lease or a TX event. */
+typedef struct {
+    uint32_t event;
+    uint16_t parent_select,child_select,parent_protect,child_protect;
+    uint16_t head_word,heads,tx[3],rx[3];
+    uint8_t depth,reserved[3];
+} ccm_read;
+typedef struct {
+    uint64_t begin,end;
+    uint32_t accepted;
+    uint16_t valid,reason;
+    ccm_read first,last;
+} ccm_point;
+static struct {
+    uint32_t magic,version,size,generation,conn,member,attempt_mask,invalid_mask;
+    ccm_point points[8];
+} ccm __asm__("hi3372_ccm_select") __attribute__((used));
+_Static_assert(sizeof(ccm_read)==32 && sizeof(ccm_point)==88 && sizeof(ccm)==736,"CCM1 ABI");
+
+static void ccm_fields(ccm_read *r,uint32_t m)
+{
+    r->parent_select=PARENT_SED[7]&0x3c00u;
+    r->child_select=CHILD_SED[7]&0x3c00u;
+    r->parent_protect=PARENT_SED[2]&0xf00u;
+    r->child_protect=CHILD_SED[2]&0xf00u;
+    r->head_word=CHILD_SED[11];
+    r->heads=BMIC_U16(m+178);
+    r->depth=BMIC_U8(m+369);
+    for(unsigned j=0;j<3;j++) {
+        unsigned mask=j==2?127u:0xffffu;
+        r->tx[j]=CHILD_SED[32+j]&mask;
+        r->rx[j]=CHILD_SED[35+j]&mask;
+    }
+}
+
+/* Both reads are retained on disagreement. Even a stable selector does
+ * not prove engine inputs, actual air transmission or MIC verification. */
+static unsigned ccm_issue(const ccm_read *a,const ccm_read *b)
+{
+    if(a->event!=b->event)return 5;
+    if(a->parent_protect!=0xf00 || a->child_protect!=0xf00 ||
+       b->parent_protect!=0xf00 || b->child_protect!=0xf00)return 6;
+    if(a->parent_select!=b->parent_select || a->child_select!=b->child_select)return 7;
+    for(unsigned j=0;j<3;j++)if(a->tx[j]!=b->tx[j] || a->rx[j]!=b->rx[j])return 8;
+    if(a->head_word!=b->head_word || a->heads!=b->heads || a->depth!=b->depth)return 9;
+    if((a->parent_select && a->parent_select!=0x1400) ||
+       (a->child_select && a->child_select!=0x1400))return 10;
+    return 0;
+}
+static void ccm_finish(unsigned i,unsigned issue)
+{
+    ccm_point *p=&ccm.points[i];
+    if(!issue)issue=ccm_issue(&p->first,&p->last);
+    p->reason=(uint16_t)issue;
+    if(issue)ccm.invalid_mask|=1u<<i;
+    else p->valid=1;
+}
+
+static void ccm_install(unsigned i,const install_point *s)
+{
+    if(!i) {
+        ccm.magic=0x314d4343;
+        ccm.version=1;
+        ccm.size=sizeof(ccm);
+        ccm.generation=install_check.generation;
+        ccm.conn=install_check.conn;
+        ccm.member=install_check.member;
+    }
+    ccm.attempt_mask|=1u<<i;
+    ccm_point *p=&ccm.points[i];
+    p->begin=s->begin;
+    p->end=s->end;
+    p->accepted=s->accepted;
+    p->first.event=s->before;
+    p->last.event=s->after;
+    ccm_finish(i,s->valid?0:1);
+}
+#endif
+
 static unsigned install_snapshot(install_point *p)
 {
     uint32_t m=BMIC_U32(0xfe74),g=BMIC_U32(0x10314);
     if(!install_owner(m,g))return 1;
     p->before=BMIC_U32(m+92);
+#ifdef HI3372_CCM_SELECTOR
+    ccm_fields(&ccm.points[p-install_check.samples].first,m);
+#endif
 #ifdef HI3372_MEMBER_AUTH
     bool first_sdu=p==&install_check.samples[2] && p->accepted==1;
     unsigned head=first_sdu?first_queue_level(m):0;
@@ -168,6 +256,9 @@ static unsigned install_snapshot(install_point *p)
 #ifdef HI3372_MEMBER_AUTH
     if(first_sdu)first_queue_record(head,first_queue_level(m));
 #endif
+#ifdef HI3372_CCM_SELECTOR
+    ccm_fields(&ccm.points[p-install_check.samples].last,m);
+#endif
     p->after=BMIC_U32(m+92);
     if(!install_owner(m,g))return 4;
     if(p->before!=p->after || relation==CHECK_UNREADABLE)return 5;
@@ -202,6 +293,9 @@ static __attribute__((noinline)) void sample_install(uint32_t gen,uint16_t conn,
         p->relation=0;
         ++install_check.invalid;
     } else p->valid=1;
+#ifdef HI3372_CCM_SELECTOR
+    ccm_install(index,p);
+#endif
 }
 
 #ifdef HI3372_MEMBER_HISTORY
@@ -302,12 +396,57 @@ static __attribute__((noinline)) void history_fields(uint32_t m,history_read *r)
     for(unsigned i=0;i<16;i++)r->status[i]=BMIC_U16(m+234+2*i);
 }
 
+#ifdef HI3372_CCM_SELECTOR
+/* Idle slots only, on existing task turns between history points.
+ * A missed phase stays absent. Never loop, delay, catch up or retry. */
+static __attribute__((noinline)) void ccm_idle(uint32_t gen,uint16_t conn,uint64_t now,
+    uint64_t due,uint32_t m,uint32_t g)
+{
+    if(due<now || due-now<2000 || ccm.generation!=gen || ccm.conn!=conn || conn!=1 ||
+       ccm.member!=0xa2 || history.generation!=gen)return;
+    unsigned i;
+    if(stats.accepted==1)i=due-now>5000?4:5;
+    else if(stats.accepted==2)i=6;
+    else if(stats.accepted==32)i=7;
+    else return;
+    if((ccm.attempt_mask&(1u<<i)) || !install_check.samples[i==7?3:2].valid || osal_in_interrupt())return;
+    ccm.attempt_mask|=1u<<i;
+    ccm_point *p=&ccm.points[i];
+    p->accepted=stats.accepted;
+    p->begin=hi3372_media_now_us();
+    unsigned issue=0;
+    if(p->begin<now || p->begin>due-2000 || (i==4 && due-p->begin<=5000))issue=4;
+    else if(!current(gen,conn) || stats.member!=0xa2 || proof.set!=8 || proof.slot ||
+            proof.member!=stats.member || stats.streaming!=BOTH)issue=2;
+    else if(!install_owner(m,g))issue=3;
+    else {
+        p->first.event=BMIC_U32(m+92);
+        ccm_fields(&p->first,m);
+        if(!install_owner(m,g))issue=3;
+        else {
+            ccm_fields(&p->last,m);
+            p->last.event=BMIC_U32(m+92);
+            if(!install_owner(m,g))issue=3;
+            else if(!current(gen,conn))issue=2;
+        }
+    }
+    p->end=hi3372_media_now_us();
+    if(!issue && (!p->begin || p->end<p->begin || p->end>=due))issue=4;
+    ccm_finish(i,issue);
+}
+#endif
+
 /* Fixed-gap attempts in natural idle time. A missed or invalid point never
  * triggers a catch-up or an extra operation on the connection. */
 static __attribute__((noinline)) void history_poll(uint32_t gen,uint16_t conn,uint64_t now,uint64_t due)
 {
     static uint32_t owner,group;
     unsigned n=history.used;
+#ifdef HI3372_CCM_SELECTOR
+    if((stats.accepted==1 || stats.accepted==2 || stats.accepted==32) && n && n<HISTORY_POINTS &&
+       history.points[n-1].begin && now>=history.points[n-1].begin &&
+       now-history.points[n-1].begin<HISTORY_GAP_US)ccm_idle(gen,conn,now,due,owner,group);
+#endif
     if(n>=HISTORY_POINTS || !now || (n && (!history.points[n-1].begin || now<history.points[n-1].begin ||
        now-history.points[n-1].begin<HISTORY_GAP_US)) || osal_in_interrupt())return;
     if(due<now || due-now<2000)return;

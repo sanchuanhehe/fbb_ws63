@@ -107,3 +107,78 @@ def audit(root, sdk, export=None):
                 bmic=pin, ws63_rom=T_ROM, ws63_images=SOURCES, g=g, t=t,
                 byte_offset=14, mask=MASK, protection_offset=4, protection_mask=0xf00,
                 active_algorithm=None, independent_mic=None)
+
+
+def _public_read(raw, offset):
+    event, p, c, ep, ec, head, heads, tl, tm, th, rl, rm, rh, depth = struct.unpack_from('<I12HB', raw, offset)
+    require(not ((ep | ec) & ~0xf00) and th < 128 and rh < 128 and
+            raw[offset+29:offset+32] == bytes(3), 'out-of-domain CCM1 observation')
+    return dict(event=event, parent=selected(p), child=selected(c),
+                parent_masked=p, child_masked=c, parent_enable=ep, child_enable=ec,
+                head_word=head, heads=heads, depth=depth,
+                tx_base=tl | tm << 16 | th << 32, rx_base=rl | rm << 16 | rh << 32)
+
+
+def _issue(a, b):
+    if a['event'] != b['event']:
+        return 5
+    if any(x[k] != 0xf00 for x in (a, b) for k in ('parent_enable', 'child_enable')):
+        return 6
+    for i, fields in enumerate((('parent_masked', 'child_masked'), ('tx_base', 'rx_base'),
+                                ('head_word', 'heads', 'depth')), 7):
+        if any(a[k] != b[k] for k in fields):
+            return i
+    return 10 if 'UNKNOWN' in (a['parent'], a['child']) else 0
+
+
+def member_points(raw, binding, auth, group):
+    """Bound G task brackets, with no implied radio observation."""
+    require(len(raw) == 736, 'wrong CCM1 record length')
+    if not any(raw):
+        return dict(complete=False, reason='no CCM1 attempts', points=[], independent_mic=None)
+    magic, version, size, gen, conn, handle, mask, invalid = struct.unpack_from('<8I', raw)
+    require((magic, version, size) == (0x314d4343, 1, len(raw)) and
+            (gen, conn, handle) == (binding['g_generation'], binding['g_connection'], binding['g_handle'])
+            and (conn, handle, binding['external_set'], binding['member_slot']) == (1, 0xa2, 8, 0)
+            and (gen, conn) == (auth['generation'], auth['conn']) and gen
+            and 0 < mask <= 255 and not invalid & ~mask
+            and mask & 15 == (1 << len(group['points']))-1, 'unbound CCM1 record')
+    cm = auth.get('indication') or {}
+    expected = {1: 'SM4', 2: 'AES'}.get(cm.get('crypto_algo')) if cm.get('both_enabled') else None
+    samples = []
+    stages = ('stream_entry', 'receive_lead', 'accepted_one', 'accepted_32',
+              'idle_one_early', 'idle_one_late', 'idle_two', 'idle_32')
+    for i, stage in enumerate(stages):
+        data = raw[32+i*88:32+(i+1)*88]
+        if not mask & (1 << i):
+            require(not any(data), 'unpublished CCM1 data')
+            continue
+        begin, end, accepted, valid, reason = struct.unpack_from('<QQIHH', data)
+        a, b = _public_read(data, 24), _public_read(data, 56)
+        require(reason <= 10 and valid == int(not reason) and bool(invalid & 1 << i) == bool(reason)
+                and accepted == (0, 0, 1, 32, 1, 1, 2, 32)[i], 'invalid CCM1 point')
+        if i < 4:
+            p = group['points'][i]
+            require((begin, end, accepted) == (p['begin_us'], p['end_us'], p['accepted']) and
+                    reason == (_issue(a, b) if p['valid'] else 1), 'CCM1 install pairing')
+            if valid:
+                require(all(p[k] == a[k] for k in ('event', 'tx_base', 'rx_base')), 'CCM1 install changed')
+        else:
+            ref = 3 if i == 7 else 2
+            require(len(group['points']) > ref and group['points'][ref]['valid'] and
+                    (reason in (2, 3, 4) or reason == _issue(a, b)), 'CCM1 idle pairing')
+        if valid:
+            require(0 < begin <= end, 'invalid CCM1 bracket')
+        samples.append(dict(slot=i, stage=stage, begin_us=begin, end_us=end, accepted=accepted,
+                            valid=bool(valid), reason=reason, first=a, last=b,
+                            agrees_with_cm=(a['parent'] == a['child'] == expected) if valid and expected else None))
+    ordered = [p for p in sorted(samples, key=lambda p: (0, 1, 2, 4, 5, 6, 3, 7).index(p['slot'])) if p['valid']]
+    require(all(a['end_us'] <= b['begin_us'] and
+                (b['first']['event'] - a['first']['event']) % (1 << 32) < 1 << 31
+                for a, b in zip(ordered, ordered[1:])), 'unordered CCM1 observations')
+    heads = [p for p in ordered if p['accepted'] and p['first']['heads'] and p['first']['head_word']]
+    return dict(complete=bool(mask == 255 and not invalid and group['complete'] and expected),
+                expected=expected, mask=mask, invalid=invalid, points=samples,
+                different=[p['slot'] for p in ordered if p['agrees_with_cm'] is False],
+                first_observed_head=heads[0]['slot'] if heads else None, first_actual_tx=None,
+                independent_mic=None, scope='Task observations only. A queue head does not identify an air packet.')

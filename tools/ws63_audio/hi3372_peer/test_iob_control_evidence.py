@@ -20,6 +20,58 @@ from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_
 
 
 class Selector(unittest.TestCase):
+    def setUp(self):
+        from ccm_selector import member_points
+        self.blob = bytearray(736)
+        self.auth = dict(generation=1, conn=1, indication=dict(crypto_algo=1, both_enabled=True))
+        owner = dict(g_generation=1, g_connection=1, g_handle=162, external_set=8, member_slot=0)
+        self.group = dict(complete=True, points=[])
+        self.read = lambda: member_points(self.blob, owner, self.auth, self.group)
+        struct.pack_into('<8I', self.blob, 0, 0x314d4343, 1, 736, 1, 1, 162, 255, 0)
+        for i, accepted in enumerate((0, 0, 1, 32, 1, 1, 2, 32)):
+            event = (10, 30, 50, 81, 50, 51, 52, 82)[i]
+            begin, end = event*100 + i*3, event*100 + i*3+1
+            if i < 4:
+                self.group['points'].append(dict(begin_us=begin, end_us=end, accepted=accepted, valid=True,
+                                                 event=event, tx_base=event, rx_base=event))
+            pos = 32+i*88
+            struct.pack_into('<2QIHH', self.blob, pos, begin, end, accepted, 1, 0)
+            for side in (24, 56):
+                struct.pack_into('<I12HB3x', self.blob, pos+side, event, 0x1400, 0x1400, 0xf00, 0xf00,
+                                 1, int(event>50), event, 0, 0, event, 0, 0, 0)
+
+    def test_stable_head_is_not_air_evidence(self):
+        r = self.read()
+        self.assertTrue(r['complete'])
+        self.assertEqual(r['first_observed_head'], 5)
+        self.assertIsNone(r['first_actual_tx'])
+        self.assertIsNone(r['independent_mic'])
+        self.auth['indication'] = None
+        self.assertFalse(self.read()['complete'])
+        self.assertIsNone(self.read()['points'][1]['agrees_with_cm'])
+
+    def test_wrong_owner_truncation_stale_and_mixed_brackets(self):
+        for at in (0, 12, 20, 24, 28, 32, 32+24, 32+56+6, 32+56+29):
+            self.blob[at] ^= 1
+            with self.assertRaises(ValueError, msg=at):
+                self.read()
+            self.blob[at] ^= 1
+        self.blob.pop()
+        with self.assertRaises(ValueError):
+            self.read()
+
+    def test_disagreement_stays_visible(self):
+        for offset in (24, 56):
+            struct.pack_into('<H', self.blob, 32+offset+6, 0)
+        self.assertEqual(self.read()['different'], [0])
+        struct.pack_into('<H', self.blob, 32+56+6, 0x1400)
+        struct.pack_into('<HH', self.blob, 32+20, 0, 7)
+        self.blob[28] = 1
+        result = self.read()
+        self.assertFalse(result['complete'])
+        self.assertIsNone(result['points'][0]['agrees_with_cm'])
+        self.assertEqual(result['points'][0]['reason'], 7)
+
     def test_mask_is_not_a_protection_enable(self):
         import ccm_selector as s
         for raw in range(0x10000):

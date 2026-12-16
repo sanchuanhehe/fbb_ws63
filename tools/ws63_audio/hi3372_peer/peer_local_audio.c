@@ -9,6 +9,9 @@
 #include "soc_osal.h"
 #include <string.h>
 
+#if defined(HI3372_CCM_SELECTOR) && (HI3372_CCM_SELECTOR != 1 || HI3372_MEMBER_AUTH != 1 || HI3372_MEMBER_QUEUE != 1)
+#error "CCM1 requires the authenticated G member queue"
+#endif
 #if defined(HI3372_MEMBER_QUEUE) && !defined(HI3372_MEMBER_HISTORY)
 #error "Member queue requires the bounded member history profile"
 #endif

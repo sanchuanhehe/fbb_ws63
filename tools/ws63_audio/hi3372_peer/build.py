@@ -34,7 +34,9 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
           observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
           local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
           retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
-          member_history=False, member_queue=False, member_auth=False):
+          member_history=False, member_queue=False, member_auth=False, ccm_selector=False):
+    if ccm_selector and (not member_auth or target_309_address != "026300000309" or not stock_peer_gfsk_2m):
+        raise ValueError("selector requires the 2 MHz MEMBER_AUTH G with the fixed 309 peer")
     if member_auth and (not member_queue or native_incoming_control):
         raise ValueError("member auth requires the outbound MEMBER_QUEUE profile")
     if member_queue and not member_history:
@@ -321,7 +323,8 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                                ("\n#define HI3372_MEMBER_QUEUE 1" if member_queue else ""))
                     if member_auth:
                         add_at(main / "peer_local_audio.c", "#define HI3372_MEMBER_QUEUE 1",
-                               "#define HI3372_MEMBER_QUEUE 1\n#define HI3372_MEMBER_AUTH 1")
+                               "#define HI3372_MEMBER_QUEUE 1\n#define HI3372_MEMBER_AUTH 1" +
+                               ("\n#define HI3372_CCM_SELECTOR 1" if ccm_selector else ""))
                         add_at(main / "peer_services.c", "#define HI3372_PEER_CONTROL 1",
                                "#define HI3372_PEER_CONTROL 1\n#define HI3372_MEMBER_QUEUE 1\n#define HI3372_MEMBER_AUTH 1")
                     if member_remote_features:
@@ -351,7 +354,7 @@ def build(sdk, output, jobs, ssap_db=False, host_sdu=False, connect_309=False, d
                  stock_acb_offset, stock_acb_offset_phase_control, stock_peer_schedule_control, stock_peer_gfsk_2m,
                  observe_incoming_label, incoming_member_readiness, incoming_label_response, local_label_update,
                  peer_control, native_media, rx_lead, tx_dispatch, retire_host_drop, check_group_install, member_clock,
-                 member_remote_features, member_history, member_queue, member_auth)
+                 member_remote_features, member_history, member_queue, member_auth, ccm_selector)
 
 
 def compile_in(main):
@@ -389,7 +392,7 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
              observe_incoming_label=False, incoming_member_readiness=False, incoming_label_response=False,
              local_label_update=False, peer_control=False, native_media=False, rx_lead=False, tx_dispatch=False,
              retire_host_drop=False, check_group_install=False, member_clock=False, member_remote_features=False,
-             member_history=False, member_queue=False, member_auth=False):
+             member_history=False, member_queue=False, member_auth=False, ccm_selector=False):
     cmd = [sys.executable, "build.py", "demo_bmic_rx", f"-j{jobs}", "-nhso", "-nparse"]
     with (output / "build.log").open("w") as log:
         subprocess.run(cmd, cwd=stage, env={**os.environ, "CCACHE_DIR": str(stage / "ccache")},
@@ -597,6 +600,9 @@ def build_in(stage, jobs, output, original, ssap_db, host_sdu, connect_309, disc
         if member_auth:
             manifest["member_history"]["bytes"] = 7800
             manifest["member_auth"] = {"version": 1, "offset": 7792, "bytes": 8, "diagnostic_only": True}
+            if ccm_selector:
+                manifest["ccm_selector"] = {"version": 1, "bytes": 736, "points": 8, "reads": 2,
+                                            "diagnostic_only": True}
         manifest["native_controller_group_opcode"] = "0x2802" if standard_fixed_group else (
             "0x2811" if native_fixed_group else "0x2801")
     if native_open_control:
@@ -702,6 +708,8 @@ if __name__ == "__main__":
                    help="Requires the bound CM profile. Read member status slots in existing idle intervals")
     p.add_argument("--member-auth", action="store_true",
                    help="MEMBER_QUEUE G only. Record the public CM indications and first SDU queue bracket")
+    p.add_argument("--ccm-selector", action="store_true",
+                   help="Protected MEMBER_AUTH G only. Sample masked public selectors in the existing task")
     p.add_argument("--member-queue", action="store_true",
                    help="MEMBER_HISTORY only. Observe the first eight queue transitions in the same snapshots")
     a = p.parse_args()
@@ -714,4 +722,4 @@ if __name__ == "__main__":
           a.stock_peer_schedule_control, a.stock_peer_gfsk_2m, a.observe_incoming_label, a.incoming_member_readiness,
           a.incoming_label_response, a.local_label_update, a.peer_control, a.native_media, a.rx_lead,
           a.tx_dispatch, a.retire_host_drop, a.check_group_install, a.member_clock, a.member_remote_features,
-          a.member_history, a.member_queue, a.member_auth)
+          a.member_history, a.member_queue, a.member_auth, a.ccm_selector)

@@ -2877,3 +2877,17 @@ observe_3372.member_clock_exit_evidence 仅确认故障终态，保留本地 STO
 的区间锁定状态环相位。按首次生成前、跨提交、首受理快照后拆分 other。
 T 侧仅按同号排程分段，无同包推断。缺少受理前后快照、相位约束或跨窗混用时
 退出 1。不修改原业务判据或报告，不涉及烧录、复位或主动无线操作。
+
+### 方格 G 的 CCM1 选择字段
+
+在固定 309 的 2 MHz G 端 MEMBER_AUTH 参数后增加 `--ccm-selector`。构建使用
+配套 Hi3372 headset SDK 及其编译器、签名工具，命令见
+`artifacts/ws63-audio/hi3372-ccm-select-20261216/build.sh`，输出目录必须另选空目录。
+只增加 G 任务取样，不启动设备。四个关联安装检查与四个自然空闲间隙各取双读，
+记录 `hi3372_ccm_select` 固定为 736 B，字段只包含公开选择、使能、事件、队列、
+基准和身份。独立的 `ccm_selector.member_points` 与 CM、安装点联合解码，
+未采或不一致的双读不判算法，队列头不代表带载发射。
+
+从仓库根目录执行 `bash tools/ws63_audio/hi3372_peer/check_peer_control.sh 新目录`
+及上述 Selector 单测，依赖 clang、ASan/UBSan、两套 SDK 头文件及 Python 3。
+输出仅有主机测试和临时可执行文件，不会连接、烧录或复位设备。

@@ -9167,3 +9167,30 @@ T/XS 10003 V1.1.0、两套 SDK 公共接口和 G 已链接应用未发现可绑�
 补齐此前 g 报告所缺的指令。hi3372-ccm-boot-review-20261216 下 selector.json、
 8 个反汇编、test-suite.log。641 项主机通过，详见 hi3372_peer/README.md
 的 --ccm-selector，两个版本读回来自旧实板。未在本阶段构建或烧录新固件。
+
+### 2026-12-16　G 端 CCM1 任务观测候选
+
+仅在原认证 G／固定 309 T 的 2 MHz MEMBER_AUTH 加 --ccm-selector。
+保持 CM、0x2811、B0/B2、成员、Host 路径和 400 ms 先收。ACPU 新增 736 B
+公开记录，原 7800 B 历史对象大小不变。G 的首次点是 STREAMING 入口时
+已经完成子链安装的首次任务观察；没有观察 Controller setter 返回的那一拍。
+先收中点及第 1、32 笔受理同窗取样，另用第 1、2、32 笔后的原空闲轮。
+不抢 deadline，缺样不补。身份、物主、保护、事件、基准或队列读回不稳定
+保留原样。+22 为选头观察，不追指针，不证明首次实发或具备有效 MIC。
+
+实装候选为 artifacts/ws63-audio/hi3372-ccm-select-20261216/checked，基础
+6186e837d 加本次提交的输入，见 input.sha256、build.sh、manifest.json。
+ELF 29dc0802533489ac72cd5429298c9a6703a7d37c482a992ba2f9a7868fa90eb2。
+签名 4378c921e132919ea62de275d322652fd6d07c2248ea083c4f98a5b24dcb47e3，
+1,208,976 字节。hi3372-ccm-check-20261216/first-check.log 保留首个离线检查
+误把应用当签名文件末尾的失败。按原签名打包偏移 768 检查 1,208,200 个
+应用字节相等，另有 8 个尾字节。verify.py 与 identity.json 仅为离线预期。
+新增 [0x154000,0x155000) 在 ACPU 内，须确认现场原区后才允许写，保留末尾
+3440 B。未烧录，未执行 PCM 或 IQ。
+
+新 ELF 的 ccm_fields 从 0x5981385c 和 0x59813940 各 +14 取半字并屏蔽。
+取证位置为 0x6000cee0。sample_install 入口 96→112 B，history_poll 仍为
+64 B，新增 ccm_idle 64 B，ccm_fields、ccm_finish 各 16 B。不是全链峰值。
+见 new.asm 与 old.asm。原安装和新夹具 ASan、UBSan 通过，关闭 LSan，
+两条非法宏及三个错误构建选项被拒。五项选择字段单测通过。previous/ 下原始停点
+的掩码零值也见于初始化早期，缺同期使能，保留为未定。旧成员实测结果不变。
