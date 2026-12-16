@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from loader_upload import (ACK, START, SPAN, CAP_SPAN, HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN, HOST_START_SPAN,
-                           GROUP_INSTALL_SPAN, REGIONS, command, upload, verify_export)
+                           CCM_SELECTOR_SPAN, GROUP_INSTALL_SPAN, REGIONS, command, upload, verify_export)
 
 
 def packet(seq, data, prefix=2):
@@ -82,8 +82,19 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(START + GROUP_INSTALL_SPAN, 0x154000)
         self.check_export(0x153000,4096)
         self.check_export(START,GROUP_INSTALL_SPAN)
-        for offset,size in ((0x153000,4095), (0x153000,8192), (0x154000,4096),
-                            (START,1205392), (START,GROUP_INSTALL_SPAN+4096)):
+        self.assertEqual(REGIONS["group-install-span"], (START, 295 * 4096))
+        for offset,size in ((0x153000,4095), (0x153000,8192), (START,1205392), (START,GROUP_INSTALL_SPAN+1)):
+            with self.assertRaises(ValueError):
+                command(offset, size)
+
+    def test_ccm_selector_only_adds_the_296th_sector_and_full_window(self):
+        self.assertEqual(REGIONS["ccm-selector-extra"], (0x154000,4096))
+        self.assertEqual(REGIONS["ccm-selector-span"], (START,296 * 4096))
+        self.assertEqual(START+CCM_SELECTOR_SPAN, 0x155000)
+        self.check_export(0x154000,4096)
+        self.check_export(START,CCM_SELECTOR_SPAN)
+        for offset,size in ((0x154000,4095), (0x154000,8192), (0x155000,4096),
+                            (START,1208976), (START,CCM_SELECTOR_SPAN+4096)):
             with self.assertRaises(ValueError):
                 command(offset, size)
 

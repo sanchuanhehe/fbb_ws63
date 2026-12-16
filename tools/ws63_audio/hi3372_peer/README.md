@@ -2891,3 +2891,14 @@ T 侧仅按同号排程分段，无同包推断。缺少受理前后快照、相
 从仓库根目录执行 `bash tools/ws63_audio/hi3372_peer/check_peer_control.sh 新目录`
 及上述 Selector 单测，依赖 clang、ASan/UBSan、两套 SDK 头文件及 Python 3。
 输出仅有主机测试和临时可执行文件，不会连接、烧录或复位设备。
+
+CCM 选择位的方格 ACPU 候选使用 stock-native-media-ccm-selector-309。
+仅允许从 stock-native-media-member-auth-309 的已回读窗口进入。P2 下载时，
+传 --from-controller-group 指向该前件签名，--predecessor-readback 指向
+该次 flash3372/after.bin。新增 ccm-selector-extra 为 [0x154000,0x155000)。
+prepare 是离线预检，不能代替 apply 的现场扩展区和整区逐字节核对。install
+与 restore 均涉及设备停机和整区改写，restore 还原包含新增扇区在内的
+1,212,416 B，按本次完整 before.bin 验收。在仓库根目录可离线复核，不触板
+```sh
+PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_loader_upload test_loader_download test_loader_boot
+```

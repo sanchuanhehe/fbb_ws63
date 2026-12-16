@@ -13,7 +13,7 @@ from loader_download import (
     HOST_PATH_SPAN, MEDIA_SPAN, HOST_TAIL_SPAN, HOST_TAIL_RELEASE, HOST_TAIL_PARENT, HOST_FAULT_RELEASE,
     HOST_START_RELEASE, HOST_HANDOFF_RELEASE, HOST_LEAD_RELEASE, HOST_DISPATCH_RELEASE, HOST_CANCEL_RELEASE, HOST_START_SPAN,
     GROUP_INSTALL_RELEASE, GROUP_INSTALL_SPAN, MEMBER_CLOCK_RELEASE, MEMBER_HISTORY_RELEASE, MEMBER_QUEUE_RELEASE,
-    MEMBER_AUTH_RELEASE,
+    MEMBER_AUTH_RELEASE, CCM_SELECTOR_RELEASE, CCM_SELECTOR_SPAN,
     LOADER, apply, controller_followup, d2_ready, download_command,
     prepare, release_spans, scratch_test, transmit, verify_package_manifest,
 )
@@ -295,6 +295,26 @@ class Downloads(unittest.TestCase):
         self.check_pinned_expansion(HOST_CANCEL_RELEASE, GROUP_INSTALL_RELEASE,
                                     HOST_START_SPAN, GROUP_INSTALL_SPAN, 16, 2928)
 
+    def test_ccm_selector_pins_member_auth_and_one_exact_new_sector(self):
+        self.assertEqual((START+GROUP_INSTALL_SPAN, START+CCM_SELECTOR_SPAN), (0x154000, 0x155000))
+        self.check_pinned_expansion(MEMBER_AUTH_RELEASE, CCM_SELECTOR_RELEASE,
+                                    GROUP_INSTALL_SPAN, CCM_SELECTOR_SPAN, 576, 3440)
+        releases = json.loads(Path(__file__).with_name("fangge-acpu-releases.json").read_text())
+        p, c = releases[MEMBER_AUTH_RELEASE], releases[CCM_SELECTOR_RELEASE]
+        self.assertEqual(c["predecessor"], MEMBER_AUTH_RELEASE)
+        self.assertEqual(c["predecessor_window_sha256"], p["installed_window_sha256"])
+        self.assertEqual(c["predecessor_window_sha256"], "0bcf52bc01b5b6276d4ea36e7b0f7142b3a354ae50861eac46332fa1ea1695c6")
+        self.assertIs(c["extra_sector"], True)
+        self.assertEqual(c["extension_sha256"], hashlib.sha256(ERASED).hexdigest())
+        self.assertEqual((c["signed_bytes"], c["signed_sha256"]),
+                         (1208976, "4378c921e132919ea62de275d322652fd6d07c2248ea083c4f98a5b24dcb47e3"))
+        self.assertEqual(c["installed_window_sha256"], "376e14e3008e50409f497296c87a342bf64b8ff8ba5b7c6f402c4b05303c1b39")
+        self.assertEqual(c["restore_window_sha256"], "0efa77010fef2a08b88998f4da37dbcb833352cbd45ef92288c0b0655e0948bb")
+        candidate = b"selector"
+        entry = dict(signed_sha256=hashlib.sha256(candidate).hexdigest())
+        with self.assertRaisesRegex(ValueError, "ambiguous CCM selector"):
+            controller_followup({"other":entry, CCM_SELECTOR_RELEASE:entry}, candidate)
+
     def check_pinned_expansion(self, source, target, previous, window, prior_tail, tail):
         sha = lambda data: hashlib.sha256(data).hexdigest()
         parent = b'C' * (previous - prior_tail)
@@ -337,7 +357,7 @@ class Downloads(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     spans()
             fixture.read_text.return_value = json.dumps(profiles)
-            if target in (HOST_START_RELEASE, GROUP_INSTALL_RELEASE):
+            if target in (HOST_START_RELEASE, GROUP_INSTALL_RELEASE, CCM_SELECTOR_RELEASE):
                 for bad in (None, parent, before, prior[:-1]+b'!'):
                     with self.assertRaises(ValueError):
                         prepare(None,None,before,after,candidate,parent,bad,offline=True)
@@ -561,6 +581,32 @@ class Downloads(unittest.TestCase):
 
     def test_member_clock_rechecks_last_installed_sector_then_all_295_sectors(self):
         self.check_extension_transfer(GROUP_INSTALL_SPAN, HOST_START_SPAN)
+
+    def test_ccm_selector_requires_live_sector_then_full_read_then_verified_transfer(self):
+        self.check_extension_transfer(CCM_SELECTOR_SPAN, GROUP_INSTALL_SPAN)
+
+    def test_ccm_selector_recovery_requires_a_matching_whole_partial_read(self):
+        window = CCM_SELECTOR_SPAN
+        before = b'P' * GROUP_INSTALL_SPAN + ERASED
+        after = b'N' * (window-3440) + ERASED[-3440:]
+        interrupted = after[:4096]+before[4096:]
+        for action,partial,ok in (('install',interrupted,False),('restore',interrupted[:-1],False),
+                                  ('restore',after,False),('restore',interrupted,True)):
+            with self.subTest(action=action, size=len(partial), ok=ok), tempfile.TemporaryDirectory() as tmp, \
+                    patch('loader_download.package_image'):
+                line = Loader(before)
+                def upload(_,address,size):
+                    self.assertEqual((address,size), (START,window))
+                    return before if line.completed else interrupted
+                def recover():
+                    return apply(line,upload,action,before,after,b'pkg',Path(tmp)/'flash',partial,window)
+                if ok:
+                    self.assertEqual(recover(),before)
+                    self.assertTrue(line.completed)
+                else:
+                    with self.assertRaises(ValueError):
+                        recover()
+                    self.assertFalse(line.seq or line.completed)
 
     def check_extension_transfer(self, window, parent):
         before = self.image.ljust(window,b'X')

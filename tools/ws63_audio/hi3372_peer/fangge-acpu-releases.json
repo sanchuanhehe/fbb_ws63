@@ -365,6 +365,16 @@
     "signed_sha256": "881aa99babb03d06cfed32761ce9736f7e4c8afabb98144c31d1cba11c306c21",
     "installed_window_sha256": "0bcf52bc01b5b6276d4ea36e7b0f7142b3a354ae50861eac46332fa1ea1695c6"
   },
+  "stock-native-media-ccm-selector-309": {
+    "predecessor": "stock-native-media-member-auth-309",
+    "predecessor_window_sha256": "0bcf52bc01b5b6276d4ea36e7b0f7142b3a354ae50861eac46332fa1ea1695c6",
+    "extra_sector": true,
+    "extension_sha256": "f47a8ec3e9aff2318d896942282ad4fe37d6391c82914f54a5da8a37de1300c6",
+    "restore_window_sha256": "0efa77010fef2a08b88998f4da37dbcb833352cbd45ef92288c0b0655e0948bb",
+    "signed_bytes": 1208976,
+    "signed_sha256": "4378c921e132919ea62de275d322652fd6d07c2248ea083c4f98a5b24dcb47e3",
+    "installed_window_sha256": "376e14e3008e50409f497296c87a342bf64b8ff8ba5b7c6f402c4b05303c1b39"
+  },
   "stock-local-update-309": {
     "predecessor": "native-incoming-label-response-309",
     "predecessor_window_sha256": "198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0",
