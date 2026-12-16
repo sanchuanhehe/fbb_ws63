@@ -100,15 +100,17 @@ audio_result ws63_irq_cost_end(uint32_t parent,uint32_t generation,uint32_t tick
 /* Same task and ticket. Save the first window and begin the second at the
  * exact same instant, retaining hook ownership. Errors leave it active. */
 audio_result ws63_irq_cost_split(uint32_t parent,uint32_t generation,uint32_t ticket,ws63_irq_cost *);
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+/* The snapshot layout is shared by all readers. Only the producers build
+ * the runtime counter hooks. Nested spans belong to their outer IRQ. */
+typedef struct {
+    uint32_t completed,gle_us,timer1_us,other_us;
+} ws63_irq_parts;
+#endif
 #ifdef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
 /* Enable the cumulative handler clock after the real Host task starts. */
 void ws63_irq_runtime_enable(void);
 #ifdef WS63_AUDIO_PCM_HOST_WALL
-/* One exclusion interval. The outer IRQ owns the entire nested span.
- * Keep the wrapping completion count separate from elapsed microseconds. */
-typedef struct {
-    uint32_t completed,gle_us,timer1_us,other_us;
-} ws63_irq_parts;
 int ws63_irq_runtime_read_locked(uint32_t *total_us,ws63_irq_parts *parts);
 #endif
 #endif

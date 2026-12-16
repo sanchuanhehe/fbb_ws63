@@ -1,5 +1,10 @@
 /* Real native ISR/FIFO/custody and real work/event bridge together. Kernel,
  * ROM/EM, timing and transport remain fixtures. No formal PCM/RF success. */
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+/* Exercise component.cmake's snapshot reader flags here. The separately
+ * compiled ws63_native_work.c still has the runtime counter hooks. */
+#undef WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS
+#endif
 #define WS63_RX_COMPOSITION_MAIN preserved_rx_handoff_models
 #define WS63_TEST_IRQ_RESTORE 1
 #include "test_rx_handoff_composition.c"

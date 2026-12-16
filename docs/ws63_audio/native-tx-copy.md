@@ -1540,3 +1540,23 @@ python3 -B "$r/v1.py" tools/ws63_audio | cmp - "$r/v1-sealed.log"
 python3 -B "$a/host-wake-gap-20261217/legacy.py" | cmp - "$r/older.log"
 python3 -B -m unittest test_service_timing_evidence.InterPostIrq
 ```
+
+### 2026-12-17　SDK 首错与共享类型可见性
+
+提交 `20dd61e6d` 的 node1 完整构建失败。首错保存在
+`artifacts/ws63-audio/build-host-parts-node1-20261217-r1/build.log:282`，
+`ws63_native_work.h:547` 的 `ws63_irq_parts` 未定义。node2 未开始。
+失败包清单摘要为 `99ee9c8daffc195babe94e65d0785be0bb669fba76dbcc0abe34209483f1306c`。
+
+`component.cmake` 给快照读者定义 HOST_WALL，另给三个生产者启用
+RUNTIME_IRQ_TOTALS。原主机夹具同时定义两者，漏掉了读者的编译条件。
+将 16 B 计数类型放到 HOST_WALL 范围，读取函数和实际计时钩子仍按原范围
+编译。接收桥组合测试的读者单元去掉第二个宏，独立编译的生产者继续启用。
+
+`artifacts/ws63-audio/host-parts-sdk-20261217/guard/replay.py` 提取首轮
+6 条失败命令，仅重定向对象和依赖文件并停用编译缓存。两版分别 6 条全败、
+6 条全过，见同目录 `before.log`、`after.log` 及 `fix.patch`。两个主机池
+1849/1849、1851/1851 全过。可从仓库根核验
+`(cd artifacts/ws63-audio/host-parts-sdk-20261217 && sha256sum --quiet -c SHA256SUMS)`，
+清单摘要 `88f247bdc5f63fd25838e4424f439d89cb0afe81796f9d91f94caf1252d8673e`。
+这里只验证编译单元与主机测试，完整 SDK 链接和板上时序单独记录。
