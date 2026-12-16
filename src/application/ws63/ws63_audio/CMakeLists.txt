@@ -123,6 +123,9 @@ if(AUDIO_SANITIZERS)
 endif()
 add_test(NAME public_pcm_terminal_lifecycle COMMAND test_public_pcm_terminal)
 add_test(NAME public_pcm_terminal_rearm COMMAND test_public_terminal_rearm)
+foreach(edge IN ITEMS release_early release_deadline pending_release discover_deadline retired_parent retired_follower)
+    add_test(NAME public_pcm_terminal_${edge} COMMAND test_public_terminal_rearm ${edge})
+endforeach()
 # Only an external parent tests the exported usage requirements. A target in
 # this directory would inherit the local pool definition and mask a mismatch.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)

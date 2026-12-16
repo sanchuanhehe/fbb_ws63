@@ -43,13 +43,99 @@ static void connect_terminal(pcm_terminal *t)
     assert(pcm_terminal_step(t, AUDIO_STREAMING) == AUDIO_OK && t->tx.generation && t->rx.generation);
 }
 
-int main(void)
+/* The service posts its completion before the core applies its deadline.
+ * Exercise both sides of that boundary, including a new DISCOVER which has
+ * not yet been dispatched to the already released backend. */
+static void release_edge(pcm_terminal *t, const char *edge)
+{
+    int early = !strcmp(edge, "release_early");
+    int pending = !strcmp(edge, "pending_release");
+    int rediscover = !strcmp(edge, "discover_deadline");
+    int stale = !strcmp(edge, "retired_parent");
+    assert(early || pending || rediscover || stale || !strcmp(edge, "release_deadline"));
+    connect_terminal(t);
+    uint32_t first = t->tx.generation;
+    turn(t, AUDIO_READY); finish_stop();
+    turn(t, AUDIO_STREAMING); poll();
+    assert(remote_op == AUDIO_AS_START);
+    observation.streaming |= 2; respond();
+    assert(pcm_terminal_step(t, AUDIO_STREAMING) == AUDIO_OK && t->tx.generation > first);
+    assert(remote_calls[AUDIO_AS_OPEN] == 1);
+    turn(t, AUDIO_READY); finish_stop();
+    turn(t, AUDIO_DISCONNECTED); poll();
+    assert(remote_op == AUDIO_AS_RELEASE);
+    observation.associated = observation.ready = 0;
+    observation.retired = 1;
+    now = context->operation_deadline - ((early || rediscover) ? 1u : 0u);
+    reply_ready = (uint8_t)!pending;
+    reply_result = AUDIO_OK;
+    assert(audio_ws63_host_poll() == (pending ? AUDIO_E_BUSY : AUDIO_OK));
+    if (early || rediscover) {
+        assert(audio_get_state(context) == AUDIO_DISCONNECTED && !t->waiting && !aborts);
+        if (early) {
+            poll();
+            assert(audio_ws63_host_rearm(1) == AUDIO_E_STATE && !aborts);
+            return;
+        }
+        assert(pcm_terminal_step(t, AUDIO_STREAMING) == AUDIO_E_BUSY && t->waiting);
+        now = context->operation_deadline;
+        assert(audio_ws63_host_poll() == AUDIO_OK && !reuse_calls);
+    }
+    assert(t->host_fault && t->failure == AUDIO_E_TIMEOUT && !t->waiting);
+    assert(audio_get_state(context) == AUDIO_FAULTED && audio_backend_failure(context) == AUDIO_E_TIMEOUT);
+    assert(!context->stats.tx_used && !context->stats.rx_used && context->stats.credits == 2);
+    assert(!aborts && audio_ws63_host_attach(0, 1) == (pending ? AUDIO_E_BUSY : AUDIO_E_STATE));
+    if (stale) observation.generation = 2;
+    ++now;
+    assert(audio_ws63_host_poll() == AUDIO_E_TIMEOUT);
+    assert(aborts == (stale ? 0u : 1u));
+    ++now;
+    assert(audio_ws63_host_poll() == AUDIO_E_TIMEOUT);
+    if (stale) {
+        assert(!aborts && audio_ws63_host_rearm(2) == AUDIO_E_STALE);
+        return;
+    }
+    if (!pending) assert(aborts == 1);
+    const unsigned prior_aborts = aborts;
+    uint32_t gen = audio_backend_generation(context);
+    assert(audio_ws63_host_rearm(1) == AUDIO_E_BUSY && audio_backend_generation(context) == gen);
+    quiescent_result = AUDIO_OK;
+    assert(audio_ws63_host_rearm(1) == AUDIO_OK && audio_get_state(context) == AUDIO_DISCONNECTED);
+    assert(audio_backend_generation(context) == gen + 1 && audio_ws63_host_rearm(1) == AUDIO_E_STATE);
+    poll();
+    assert(aborts == prior_aborts && audio_ws63_host_attach(0, 1) == AUDIO_E_STALE);
+    observation = (audio_session_observation){.generation = 2};
+    assert(audio_ws63_host_attach(0, 1) == AUDIO_OK && audio_ws63_host_ready(2) == AUDIO_OK);
+    turn(t, AUDIO_STREAMING); poll();
+    assert(!t->waiting && !t->host_fault && t->failure == AUDIO_OK && audio_get_state(context) == AUDIO_DISCOVERED);
+}
+
+int main(int argc, char **argv)
 {
     pcm_terminal t = {0};
     audio_callbacks cb = pcm_terminal_callbacks(&t);
     assert(audio_ws63_init(&cb, &context) == AUDIO_OK);
     t.context = context;
+    if (argc == 2 && !strcmp(argv[1], "retired_follower")) {
+        assert(audio_ws63_host_attach(0, 0) == AUDIO_OK);
+        assert(audio_ws63_host_follow(1) == AUDIO_OK && follow_enabled);
+        observation.fault = AUDIO_E_DATA;
+        assert(audio_ws63_host_poll() == AUDIO_E_DATA && audio_get_state(context) == AUDIO_FAULTED);
+        assert(audio_ws63_host_rearm(1) == AUDIO_E_BUSY);
+        quiescent_result = AUDIO_OK;
+        assert(audio_ws63_host_rearm(1) == AUDIO_OK && audio_get_state(context) == AUDIO_DISCONNECTED);
+        const unsigned prior = aborts;
+        observation = (audio_session_observation){.generation = 2, .follow_epoch = 7};
+        assert(audio_ws63_host_poll() == AUDIO_OK && aborts == prior && !follow_acknowledged);
+        assert(audio_ws63_host_attach(0, 0) == AUDIO_OK && audio_ws63_host_follow(1) == AUDIO_OK);
+        return 0;
+    }
     assert(audio_ws63_host_attach(0, 1) == AUDIO_OK && audio_ws63_host_ready(1) == AUDIO_OK);
+    if (argc == 2) {
+        release_edge(&t, argv[1]);
+        return 0;
+    }
+    assert(argc == 1);
     connect_terminal(&t);
     audio_stream_handle old_tx = t.tx, old_rx = t.rx;
     audio_callbacks old_media = media;

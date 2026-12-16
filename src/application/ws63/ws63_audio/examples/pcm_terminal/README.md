@@ -86,9 +86,13 @@ Run from the repository root. The `pcm_terminal` object target compiles
 independently. The test links it to the real core and an existing simulated
 backend and clock. Two fixtures exchange actual TX copies and compare every
 playout byte on first START, restart after STOP and reopen after RELEASE.
-The rearm test uses the real WS63 Host coordinator with modeled service
-and security responses. It checks credit return before rearm and a fresh
-stream on the same context. Neither test exercises a device or the radio.
+The rearm tests use the real WS63 Host coordinator with modeled service
+and security responses. They check credit return before rearm, a fresh
+stream on the same context, RELEASE and rediscovery deadlines, and stale
+parent isolation. Continue polling through fault handoff. A successful
+RELEASE reply at the deadline can still produce a core timeout event.
+Rearm only after the old service is quiescent. A new follower must attach
+and enable follow for its own parent. These tests run without a radio.
 
 ```sh
 build=$(mktemp -d)

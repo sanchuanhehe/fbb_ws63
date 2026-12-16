@@ -138,3 +138,43 @@ pcm_terminal_send 时，在函数入口前已截断为 320 B。两种池均复�
 -Wconversion 通过。未构建或改写板端。证据目录
 `artifacts/ws63-audio/terminal-width-20261216` 含原失败及重现命令，
 SHA256SUMS 摘要为 `4b162034cb8004d72f5eb43e34e873415ccc0eb6701a0b8bc1e8b9c109ba59b0`。
+
+### 2026-12-17　RELEASE 后截止故障和跟随端代次
+
+复核基线 f099c9533 的公开示例、平台、会话后端和核心，复用模拟服务、
+时钟和鉴权判定。双方实板未参与。先启动、STOP、同一数据路径再次
+START、STOP，再检查 RELEASE。核心与后端按原顺序运行，完成通知
+并不覆盖核心的截止检查。
+
+| 场景 | 原结果 | 修订后 |
+|---|---|---|
+| 回复早 1 µs | 正常结束 | 保持，无 abort，不能按故障 rearm |
+| 回复恰在截止 | 核心和应用 -8，后端持续返回 0，静止后 rearm 仍 -3 | 下一次 Host 轮询交接 -8，同父代只启动一次清退 |
+| 服务仍忙时截止 | 原故障清退 | 保持原进度和忙态保护 |
+| 正常释放后 DISCOVER 在首次派发前到期 | 与回复恰到截止相同 | 交接 -8，未复用旧服务 |
+| 交接前服务已换父代 | 未转交核心超时 | 保留 -8，禁止清退新父代 |
+| 远端跟随后故障已退场 | 新父代接入前，旧后端再次触发 abort | 故障 rearm 成功才撤旧跟随，正常 RELEASE 仍可继续跟随 |
+
+`audio_session_backend_poll` 在已释放且不跟随时仍核对核心 FAULTED，
+只在服务仍属于原父代时转交清退。首次核心超时事件仍由应用收到，
+下一次轮询取回后端状态。旧会话的媒体入口保持关闭。服务未静止
+时仍为 BUSY，原有 TX/RX 占用、回调和 credit 检查不变。包含 2 个
+credit 的夹具在静止后可前进一个代次、重新 attach、完成 DISCOVER。
+此项不代表方格隔离后的同启动重用通过，也不解释 CDC1 的 0x8010。
+
+复现用示例 README 中的 CMake 命令。两套池各 7 项定向及全量
+1848/1848、1850/1850 项 ASan/UBSan/LSan 主机测试通过。未单独构建 SDK。
+证据 `artifacts/ws63-audio/release-boundary-20261217/` 34 项，清单摘要
+`83821a2159b9654a052848c9acfd49b18411061281c057255467f46e91a29336`。
+before.log 和 after.log 为外部夹具。最初 reproduce-host.log 的等待中
+attach 预期误写为 -3，实际仍在等待，应为 -4。改正后同一组断言链接
+原后端复现 4 个失败，见 original.log。以下在副本上重放，避免改动原件。
+
+```sh
+r=artifacts/ws63-audio/release-boundary-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+d=$(mktemp -d)
+cp -a "$r"/. "$d/"
+bash "$d/original.sh" 2>"$d/check.err"
+(cd src/application/ws63/ws63_audio && sh "$d/run.sh") | cmp - "$r/after.log"
+```

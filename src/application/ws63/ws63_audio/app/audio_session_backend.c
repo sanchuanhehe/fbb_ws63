@@ -155,6 +155,9 @@ audio_result audio_session_backend_rearm(audio_session_backend *b,uint32_t paren
         /* Retain identity, counters and history until a strictly newer parent
          * attaches. Released blocks all old ingress, including before attach. */
         b->released=1;b->active=0;
+        /* The old parent is quiescent. Only a new attach can own follow
+         * again. Normal RELEASE without fault rearm still keeps follow. */
+        b->follow=0;
     }
     return r;
 }
@@ -542,13 +545,29 @@ static audio_result release(audio_session_backend *b,const audio_session_observa
 }
 audio_result audio_session_backend_poll(audio_session_backend *b)
 {
-    if(!b || !b->attached || (b->released && !b->follow))return AUDIO_OK;
-    if(b->fault) { audio_service_session_abort(b->fault);return b->fault; }
-    if(audio_get_state(b->context)==AUDIO_FAULTED) {
-        audio_result reason=audio_backend_failure(b->context);
-        return fault(b,reason!=AUDIO_OK?reason:AUDIO_E_STATE);
+    if(!b || !b->attached)return AUDIO_OK;
+    const int released=b->released && !b->follow;
+    const audio_state poll_state=audio_get_state(b->context);
+    /* RELEASE may finish before the core checks its deadline. A subsequent
+     * DISCOVER can also expire before its first dispatch. Report either
+     * fault once to the same owner. Keep a rearmed old parent silent. */
+    if(released && poll_state!=AUDIO_FAULTED)return AUDIO_OK;
+    if(b->fault) {
+        if(!released)audio_service_session_abort(b->fault);
+        return b->fault;
     }
-    audio_session_observation s;audio_result r=audio_service_session_observe(&s);
+    audio_session_observation s;
+    if(poll_state==AUDIO_FAULTED) {
+        audio_result reason=audio_backend_failure(b->context);
+        if(reason==AUDIO_OK)reason=AUDIO_E_STATE;
+        if(released && (audio_service_session_observe(&s)!=AUDIO_OK || s.generation!=b->parent_generation)) {
+            /* abort_at also cleans the current owner, even for stale metadata. */
+            b->fault=reason;b->fault_site=__LINE__;
+            return reason;
+        }
+        return fault(b,reason);
+    }
+    audio_result r=audio_service_session_observe(&s);
     if(r!=AUDIO_OK || s.generation!=b->parent_generation)return fault(b,r!=AUDIO_OK?r:AUDIO_E_STALE);
     if(s.fault)return fault(b,s.fault);
 #ifdef WS63_AUDIO_PCM_SECURE
