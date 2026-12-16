@@ -9490,3 +9490,47 @@ SHA-256 为 `67adbc1516b57e8e42449122c19711e7f9cfde6b781e623d42e6869bb80e6496`�
 标签区间。不单独输出保护尾。provisional-pd-windows.json 为早期派生文件，
 正式结果去除可能混入反向序号的假设值。pd-window-final-tests.log 含 102 项
 主机测试，覆盖前述 100 项。联合运行逐项复核原报告不变。无新增设备操作。
+
+### 2026-12-16　CDC1 结论索引
+
+一次方格 Hi3372 G、23121309 T 的正常受保护业务和一次 E310 双收，未重试。
+此前 PARENT_IV 诊断终止于其原 FAIL。此次仅用正常逐链输入，未导出密钥。
+以本节更新前置核对表中的执行状态，保留各阶段原始结论。
+
+| 判据 | 结论 | 可复核入口 |
+|---|---|---|
+| 实装与 OPEN、START | 通过 | G ea8e47cd7，T 71b048b86，部署 39cef0bcc。原始目录的两个整区回读和同代绑定 |
+| 父子算法选择 | 有效观察点通过，连续覆盖证据不足 | 6186e837d、aa913df46。G 7/8、T 4/4，AC1 与 SM4 相符，缺 G 首发瞬间 |
+| ADC 收集与传输 | 字节核对通过，连续性证据不足 | f710df8bd。RX1 部分削顶，RX2 原 AGC 瞬时值检查失败，独立配置恢复核对通过 |
+| TXPD、空口、RXPD 唯一关联 | 证据不足，0 包 | aa8003c82、04e69ee36、bbf5e9634、9d9503921。pd-windows.json 保留所有 15 个条件位置，未反选方向 |
+| 实包发送 MIC、接收侧预期 | 分别未执行，均无判定 | 8f33643e8。active-scope.json 未找到受控在役入口。附录 F 的主机结果只覆盖公开向量 |
+| 0x8010 是否专指完整性失败 | 证据不足 | 3129500a9。rx-control.json、原厂指令和负对照仅能证明通用拒收及相关性 |
+| 正式业务 | 失败 | paired.json 原退出码 1。双方应用接收为 0。无合格帧可做时延或逐字节通过判定 |
+| 故障隔离 | 通过，正常 STOP／RELEASE 失败 | 7891f9112。exit-cancel.json 与独立退场只读证据。最终额度不代替正常会话清退 |
+
+**方格到 309 方向可直接观察的首个带载失败边界**在 309 的原生接收。
+组 52 的 RXPD 原始长度为 324，未进入内容分派。
+G 最后可靠读点也没有合格非空，缺少能给出逐包长度的 G 接收记录。
+**第一处验算缺口**在两套已部署接口。需要在原厂支持的成员寿命内分别提供
+发送和接收侧独立核验结果，关联实际选用的 PD、方向、算法、39 位计数与
+同一空口字段。成功、失败和输入不充分分开报告。当前归档不能事后补取在役
+上下文。后续仍须保留正常鉴权、加密和 MIC 检查，不能靠改计数或跨轮合并补证。
+
+所有证据相对仓库根的 `artifacts/ws63-audio/`。离线目录
+`hi3372-ccm-dual-result-20261216` 含 59 项，SHA256SUMS 摘要
+`8a7865e5045fbc5796b476ac48eecc3f43ec0bf1022fb359ff274a7dce313743`。
+archives.sha256 固定另 12 个清单。source-commits.txt 覆盖 6186e837d 至
+9d9503921。复查下列命令不操作设备，check 将原验收失败视为应重现的结果。
+
+```sh
+R=artifacts/ws63-audio/hi3372-ccm-dual-result-20261216
+(cd "$R" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$R/archives.sha256"
+while read -r digest manifest; do
+  (cd "$(dirname "$manifest")" && sha256sum --quiet -c SHA256SUMS) || exit 1
+done < "$R/archives.sha256"
+bash "$R/evaluate.sh" check
+```
+
+工具依赖及逐项重放见 tools/ws63_audio/README.txt 和 hi3372_peer/README.md。
+本轮不改变原厂兼容、标准建链、B4、时延、交付率、恢复、AUTO 或长期门槛。
