@@ -228,3 +228,38 @@ for pool in OFF ON; do
 done
 bash "$e/tool-tests.sh"
 ```
+
+### 三份 SDK 静态复核
+
+源码 `005e7507a`。保持各自原实验的驱动参数，依次构建 309 原厂兼容、
+G305 和 T301 周期 BODY。下表列包内应用的排他结束地址，起点均为
+0x230000。没有烧录、读板或更改已有现场。
+
+| 输出目录，位于 artifacts/ws63-audio | 包内应用末端 | 签名应用 SHA-256 |
+|---|---|---|
+| build-fangge-media-309-fifo-20261217 | 0x3c5e00 | dff44106111a624f371ca694b6ebebddef358b45a2fb1749d8c309fdca3b16a3 |
+| build-host-fifo-node1-20261217 | 0x3e4f80 | 1ead4ca6cba47751327279227c0978b94e78fd46364430b62022a7a849b3f961 |
+| build-host-fifo-node2-20261217 | 0x3e5000 | 26452ded7fd9c31dc8a03785052eb5d508ec44299dd19b5376f19bc2a6772be6 |
+
+对三份候选及各自旧清单逐文件复算哈希，核对 FWPKG 头及 CRC、应用和
+loaderboot 字节与填充。候选分别有 1421、1507、1407 项。每份有 23 项
+安全 PCM 和 26 项业务静态检查。两节点离线配对读到 10000 µs、320 B。
+309 初次断言清单一致失败，保留 309-check.log。追到 `2f51bef89` 引入
+radio_native_review_version。原 309 无此字段，新候选为 1，周期版为 2。
+除驱动、文件和仓库记录外只允许 309 这一项明确差异。源码输入相对于
+对应基线各有 69、9、9 个变化，不能用于归因单个修正。
+
+调试信息显示 context 仍为 17408、17488、17488 B，每个槽仍为 728 B。
+按实际指令核对，submit 入口均保持 96 B，tx_poll 均从 48 增至 64 B。
+309 和 node1 候选另有编译器用栈记录一致，node2 缺这两条编译器记录。
+各有一个从 tx_poll 到 core_fault_record 的调用点。这些是函数级证据，
+未测任务峰值、空口、实时派发、芯片内部验算或 MIC。
+
+清单 19 项，摘要 `1c60a6efb58cc9a8b5835552f21b5ab19c3a3ab969139d989c1b1c306a6839c0`。
+309.sh 和 pair.sh 记录原始构建命令，复建需给镜像及日志分配新名称。
+
+```bash
+e=artifacts/ws63-audio/tx-order-sdk-20261217
+(cd "$e" && sha256sum --quiet -c SHA256SUMS)
+bash "$e/replay.sh"
+```
