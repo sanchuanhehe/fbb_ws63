@@ -2909,3 +2909,10 @@ PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest 
 归属与退休用例结果。SDK 构建另用 build_audio.py，构建本身不写设备。
 CCM_SELECTOR_RETIRED 的四个固定槽均为小端 <6H4B20H，定义在
 platform/ws63_ccm_selector.h。仅据稳定观察点比较，不把未设置位默认解作 AES。
+
+CDC1 退休后两组 CCM_PD 与 CCM_BLOCK 每条最多三个记录。每个记录为 11 个
+按打印顺序的 4 位十六进制半字。依次是本端事件、PD 字节偏移、SED+76、
+基准低中高（高字低 7 位，上叠 0x3c00 选择位）、状态、控制、长度字、
+TX 序列低 5 位或 RX 的 +24 掩码 0x40、不可用原因。RX 的控制和原始长度字
+取 +4、+26。TX 取 +4、+24。只核对合成四槽可运行
+`PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_ccm_selector_follower`。

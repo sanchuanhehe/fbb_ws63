@@ -1209,6 +1209,24 @@ static void pair_removed(const sle_addr_t *peer,errcode_t status)
     control_event_ready();
 }
 #endif
+#ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
+static __attribute__((noinline)) void ccm_track_report(const ws63_ccm_track *t,unsigned tx)
+{
+    if(osal_in_interrupt())return;
+    osal_printk("[AUDIOCTRL] CCM_PD version=1 tx=%u count=%u overflow=%u words=%u irq=0\r\n",
+        tx,t->count,t->omitted,WS63_CCM_WORDS);
+    for(unsigned i=0;i<t->count && i<WS63_CCM_LIMIT;i+=WS63_CCM_BATCH) {
+        char line[4*WS63_CCM_BATCH*WS63_CCM_WORDS+1];
+        unsigned at=0;
+        for(unsigned n=i;n<t->count && n<WS63_CCM_LIMIT && n-i<WS63_CCM_BATCH;++n)
+            for(unsigned j=0;j<WS63_CCM_WORDS;++j)
+                for(unsigned k=4;k;--k)
+                    line[at++]="0123456789abcdef"[(t->data[n][j]>>(4u*(k-1u)))&15u];
+        line[at]=0;
+        osal_printk("[AUDIOCTRL] CCM_BLOCK tx=%u offset=%u data=%s\r\n",tx,i,line);
+    }
+}
+#endif
 static __attribute__((noinline)) void child_crypto_report(void)
 {
     static ws63_parent_crypto_observation co;
@@ -1242,6 +1260,8 @@ static __attribute__((noinline)) void child_crypto_report(void)
             for(unsigned j=0;j<sizeof(sel->rows);j+=4)
                 osal_printk("%02x%02x%02x%02x",data[j],data[j+1],data[j+2],data[j+3]);
             osal_printk(" irq=0\r\n");
+            ccm_track_report(&sel->tx_pd,1);
+            ccm_track_report(&sel->rx_pd,0);
         }
 #endif
 #ifdef WS63_AUDIO_VENDOR_PARENT_IV

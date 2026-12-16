@@ -780,11 +780,6 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
 #ifdef WS63_AUDIO_QUERY_MEDIA
         uint16_t word=(status&0x8000u)?u16(pd+26):0;
         rxpd_observe(b,event_count,index,status,word);
-#ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
-        /* word is zero unless DONE. Include nonempty masked native rejects. */
-        if(word>>5)ws63_ccm_selector_pd_locked(b->generation,b->iob,env,WS63_CCM_RX,
-            event_count,index,(b->dead || b->parent_dead)?NULL:pd,(uint16_t)(word>>5));
-#endif
 #ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
         rxpd_edge(&calls[b-links].counts,pd,event_count,index,status,word,coarse,fine_raw);
 #endif
@@ -796,7 +791,14 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
             if(!stats.rx_error_frames)stats.rx_first_error=status;
             stats.rx_error_or|=status;++stats.rx_error_frames;
         }
-        if(!b->fault && child_live(b) && parent_live(b) && (status&0x8000u) &&
+        const int rx_owner_live=!b->fault && child_live(b) && parent_live(b);
+#ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
+        /* Reuse the normal admission check once. Include nonempty DONE
+         * descriptors with native errors, without reading their buffers. */
+        if(word>>5)ws63_ccm_selector_pd_locked(b->generation,b->iob,env,WS63_CCM_RX,
+            event_count,index,rx_owner_live?pd:NULL,(uint16_t)(word>>5));
+#endif
+        if(rx_owner_live && (status&0x8000u) &&
            !(status&0x3b3fu) && !((const uint8_t *)env)[265]) {
             ++stats.valid_frames;
 #ifdef WS63_AUDIO_QUERY_MEDIA

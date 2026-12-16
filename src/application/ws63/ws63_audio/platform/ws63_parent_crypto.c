@@ -87,7 +87,6 @@ static void selector_take(unsigned slot)
     ws63_ccm_point *d=&selector.rows[slot];
     const volatile uint16_t *a=sed(selector.acb),*c=sed(selector.iob);
     if(!a || !c || a==c || !owner->bound || owner->retired || owner->fault || !owner->sealed ||
-       !ws63_native_llcp_parent_alive(selector.acb,selector.generation) ||
        em_get_sed_type(selector.acb)!=7 || evt_task_comm_env_get(selector.iob)!=owner->iso_env ||
        em_get_sed_type(selector.iob)!=9 || (c[0]&31u)!=5u)d->reason|=WS63_CCM_OWNER;
     else {
@@ -110,33 +109,77 @@ static void selector_install(const ws63_parent_crypto_observation *o)
     d->event=d->index=d->offset=UINT16_MAX;
     selector_take(WS63_CCM_INSTALL);
 }
+/* A controller error must not turn into a payload read. On RX even the
+ * raw +26 low bits have no proven mapping to PHY sequence. Record the
+ * sampled, bracketed local base, not an inferred CCM engine input. */
+static __attribute__((noinline)) void selector_packet(ws63_ccm_track *track,unsigned tx,
+    uint16_t event,uint32_t offset,const volatile uint16_t *w,uint16_t expected)
+{
+    if(track->count>=WS63_CCM_LIMIT) {
+        if(track->omitted!=UINT16_MAX)++track->omitted;
+        return;
+    }
+    uint16_t *row=track->data[track->count++];
+    const volatile uint16_t *c=sed(selector.iob);
+    row[0]=event;
+    if(!w || !c || !owner->bound || owner->retired || owner->fault || !owner->sealed ||
+       (c[0]&31u)!=5u) {
+        row[10]=!w?WS63_CCM_PD:WS63_CCM_OWNER;
+        return;
+    }
+    unsigned base=tx?32u:35u;
+    row[1]=(uint16_t)offset;row[2]=c[38];
+    row[3]=c[base];row[4]=c[base+1];row[5]=c[base+2]&127u;
+    row[5]|=(uint16_t)(c[7]&0x3c00u);
+    row[6]=tx?w[4]:w[1];
+    row[7]=w[2];row[8]=tx?w[12]:w[13];
+    row[9]=tx?(uint16_t)(w[1]&31u):(uint16_t)(w[12]&64u);
+    if(row[2]!=c[38] || row[3]!=c[base] || row[4]!=c[base+1] ||
+       (row[5]&127u)!=(c[base+2]&127u) || (row[5]&0x3c00u)!=(c[7]&0x3c00u))
+        row[10]|=WS63_CCM_CHANGED;
+    if((c[2]&0xf00u)!=0xf00u)row[10]|=WS63_CCM_PROTECTION;
+    if(tx?row[7]!=expected:(!(row[6]&0x8000u) || (row[8]>>5)!=expected))row[10]|=WS63_CCM_PD;
+}
 void ws63_ccm_selector_pd_locked(uint32_t generation,uint16_t handle,const void *env,
     uint8_t kind,uint16_t event,uint16_t index,const volatile uint8_t *pd,uint16_t expected)
 {
     unsigned tx=kind==WS63_CCM_TX;
     uint8_t *n=tx?&selector.tx:&selector.rx;
-    if(*n>=32)return;
     const ws63_parent_crypto *p=owner;
     if((!tx && kind!=WS63_CCM_RX) || !selector.mask || selector_closed ||
        selector.generation!=generation || selector.iob!=handle || !p || !p->iso_active ||
        p->iso_env!=env || !env || p->acb!=selector.acb || p->generation!=generation ||
        p->iso_handle!=handle || p->claim_epoch!=selector.epoch || !p->claim_installed)return;
+    uint32_t stride=tx?28u:72u;
+    uint32_t off=(tx?g_em_comm_txpd_desc_offset:g_em_gle_rx_desc_offset)+stride*index;
+    uint32_t sed_end=(uint32_t)g_em_comm_sed_offset+196u*g_max_nb_active_link;
+    const volatile uint16_t *w=NULL;
+    if(pd && !(off&1u) && off<=UINT16_MAX && off<=g_em_size && g_em_size-off>=stride &&
+       (off>=sed_end || off+stride<=g_em_comm_sed_offset) &&
+       (tx || index<g_em_gle_rx_desc_count) && (uintptr_t)pd==EM_BASE+off)
+        w=(const volatile uint16_t *)pd;
+    ws63_ccm_track *track=tx?&selector.tx_pd:&selector.rx_pd;
+    if(pd)selector_packet(track,tx,event,off,w,expected);
+    else if(track->count<WS63_CCM_LIMIT) {
+        track->data[track->count][0]=event;
+        track->data[track->count++][10]=WS63_CCM_OWNER;
+    } else if(track->omitted!=UINT16_MAX)++track->omitted;
+    if(*n>=32)return;
     ++*n;
     if(*n!=1 && *n!=32)return;
     unsigned slot=*n==1?kind:WS63_CCM_STABLE;
     if(selector.mask&(1u<<slot))return;
     ws63_ccm_point *d=&selector.rows[slot];
     d->kind=kind;d->ordinal=*n;d->index=index;d->event=event;
+    if(!pd) {
+        d->reason=WS63_CCM_OWNER;
+        selector.mask|=(uint8_t)(1u<<slot);selector.invalid|=(uint8_t)(1u<<slot);
+        return;
+    }
     selector_take(slot);
     if(d->reason&WS63_CCM_OWNER)return;
-    uint32_t stride=tx?28u:72u;
-    uint32_t off=(tx?g_em_comm_txpd_desc_offset:g_em_gle_rx_desc_offset)+stride*index;
-    uint32_t sed_end=(uint32_t)g_em_comm_sed_offset+196u*g_max_nb_active_link;
-    if(!pd || (off&1u) || off>UINT16_MAX || off>g_em_size || g_em_size-off<stride ||
-       (off<sed_end && off+stride>g_em_comm_sed_offset) ||
-       (!tx && index>=g_em_gle_rx_desc_count) || (uintptr_t)pd!=EM_BASE+off)d->reason|=WS63_CCM_PD;
+    if(!w)d->reason|=WS63_CCM_PD;
     else {
-        const volatile uint16_t *w=(const volatile uint16_t *)pd;
         uint16_t tail=w[12];
         d->offset=(uint16_t)off;d->control=w[2];d->status=tx?w[4]:w[1];
         d->length=(uint16_t)(tx?(tail&0x7ffu):(unsigned)(w[13]>>5));

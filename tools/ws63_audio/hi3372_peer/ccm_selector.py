@@ -182,3 +182,103 @@ def member_points(raw, binding, auth, group):
                 different=[p['slot'] for p in ordered if p['agrees_with_cm'] is False],
                 first_observed_head=heads[0]['slot'] if heads else None, first_actual_tx=None,
                 independent_mic=None, scope='Task observations only. A queue head does not identify an air packet.')
+
+
+_FOLLOWER_ROW = struct.Struct('<6H4B20H')
+_FOLLOWER_TAG = b'CCM_SELECTOR_RETIRED'
+_FOLLOWER_LINE = re.compile(
+    rb'^\[AUDIOCTRL\] CCM_SELECTOR_RETIRED version=1 ' +
+    b''.join(k + rb'=(0|[1-9][0-9]{0,9}) ' for k in
+             b'generation epoch acb iob mask invalid tx rx'.split()) +
+    rb'raw=([0-9a-f]{448}) irq=0\r?\n', re.M)
+
+
+def _follower_read(words, usable):
+    parent, child, ep, ec, tl, tm, th, rl, rm, rh = words
+    require(not ((parent | child) & ~MASK or (ep | ec) & ~0xf00) and th < 128 and rh < 128,
+            'out-of-domain follower selector or base')
+    return dict(parent_masked=parent, child_masked=child, parent_enable=ep, child_enable=ec,
+                tx_base=tl | tm << 16 | th << 32, rx_base=rl | rm << 16 | rh << 32,
+                parent=selected(parent) if usable else 'UNKNOWN',
+                child=selected(child) if usable else 'UNKNOWN')
+
+
+def _follower_point(slot, row, counts, invalid):
+    from media_evidence import RXPD_DONE, RXPD_MASK
+    event, index, offset, status, control, length, kind, ordinal, bit6, reason = row[:10]
+    left, right = row[10:20], row[20:]
+    require(reason <= 15 and bool(invalid & (1 << slot)) == bool(reason)
+            and bit6 <= 1 and length <= 2047, 'invalid follower observation flags')
+    if slot == 0:
+        require(not kind and not ordinal and (event, index, offset) == (65535,)*3 and
+                not (status or control or length or bit6 or reason & 8), 'bad install metadata')
+    else:
+        require(kind in (1, 2) and (slot == kind and ordinal == 1 or
+                slot == 3 and ordinal == 32 and counts[kind] == 32), 'wrong follower phase')
+        if (reason & 1 or reason & 8) and not (offset or status or control or length or bit6):
+            pass  # No PD read. Event and index were saved before the rejection.
+        else:
+            stride = 28 if kind == 1 else 72
+            require(not reason & 1 and stride*index <= offset <= 65536-stride and
+                    offset % 2 == 0 and (length or reason & 8), 'invalid follower PD bounds')
+            if kind == 1:
+                require(bit6 == (length >> 6) & 1 and (reason & 8 or
+                        0 < control <= 65536-length and control % 4 == 0), 'invalid follower TXPD')
+            else:
+                require(index < 255 and (status & RXPD_DONE or reason & 8), 'invalid follower RXPD')
+    if reason & 1:
+        require(reason == 1 and not any(left + right), 'unowned follower observation')
+    else:
+        require(bool(reason & 2) == (left != right) and
+                bool(reason & 4) == any(v != 0xf00 for v in left[2:4] + right[2:4]),
+                'follower double-read or protection verdict mismatch')
+    first, last = (_follower_read(sample, not reason) for sample in (left, right))
+    known = 'UNKNOWN' not in (first['parent'], first['child'])
+    return dict(slot=slot, stage=('install', 'first_tx', 'first_rx', 'stable')[slot],
+                event=event, index=index, offset=offset, status=status, control=control,
+                length=length, kind=kind, ordinal=ordinal, bit6=bit6, reason=reason,
+                first=first, last=last, valid=not reason and known,
+                rx_rejected=bool(status & RXPD_MASK) if kind == 2 and not reason & 9 else None)
+
+
+def follower_points(uart: bytes, expected_parent: int, expected_epoch: int, expected_acb: int,
+                    expected_iob: int):
+    """One retired 309 synthetic transaction. Completeness applies only to sampled fields."""
+    identity = (expected_parent, expected_epoch, expected_acb, expected_iob)
+    require(isinstance(uart, bytes) and all(type(x) is int for x in identity) and
+            all(0 < x <= 0xffffffff for x in identity[:2]) and
+            all(0 <= h < 255 for h in identity[2:]) and expected_acb != expected_iob,
+            'invalid expected follower owner')
+    match = _FOLLOWER_LINE.search(uart)
+    require(uart.count(_FOLLOWER_TAG) == int(bool(match)), 'ambiguous or malformed follower CCM1 line')
+    mask = invalid = tx = rx = 0
+    points = []
+    if match:
+        *owner, mask, invalid, tx, rx = map(int, match.groups()[:-1])
+        require(tuple(owner) == identity and max(tx, rx) <= 32 and not invalid & ~mask and
+                mask == 1 | int(tx > 0) << 1 | int(rx > 0) << 2 | int(max(tx, rx) == 32) << 3,
+                'follower CCM1 identity or coverage mismatch')
+        raw = bytes.fromhex(match[9].decode('ascii'))
+        for slot, row in enumerate(_FOLLOWER_ROW.iter_unpack(raw)):
+            if not mask & (1 << slot):
+                require(not any(row), 'unpublished follower data')
+                continue
+            point = _follower_point(slot, row, (0, tx, rx), invalid)
+            if slot == 3:
+                start = next(p for p in points if p['slot'] == point['kind'])
+                require(0 < (point['event'] - start['event']) % 65536 < 32768, 'stale follower stable event')
+                if not ((point['reason'] | start['reason']) & 9):
+                    stride = 28 if point['kind'] == 1 else 72
+                    require(point['offset'] - start['offset'] == (point['index'] - start['index'])*stride,
+                            'follower descriptor base changed')
+            points.append(point)
+    missing = [i for i in range(4) if not mask & (1 << i)]
+    unknown = [p['slot'] for p in points if not p['valid']]
+    valid = [p for p in points if p['valid']]
+    complete = not missing and not unknown
+    # Failures do not imply AES, even when the unread fields are zero.
+    pairs = {(p['first']['parent'], p['first']['child']) for p in valid}
+    return dict(complete=complete, mask=mask, invalid=invalid, tx=tx, rx=rx, points=points,
+                missing=missing, unknown=unknown, stable_at_samples=len(pairs) == 1 if complete else None,
+                different=[p['slot'] for p in valid if p['first']['parent'] != p['first']['child']],
+                independent_mic=None, delivery=None, scope='Local selector samples only. RXPD rejects may contain stale metadata.')

@@ -24,11 +24,19 @@ typedef struct {
     ws63_ccm_fields sample[2];
 } ws63_ccm_point;
 _Static_assert(sizeof(ws63_ccm_point)==56,"CCM1 row: <6H4B20H, no padding");
+/* One paired source, 300 SDUs per direction. No received or transmitted
+ * payload bytes. Keep producer order, including simultaneous returns. */
+enum { WS63_CCM_LIMIT=300, WS63_CCM_WORDS=11, WS63_CCM_BATCH=3 };
+typedef struct {
+    uint16_t count,omitted;
+    uint16_t data[WS63_CCM_LIMIT][WS63_CCM_WORDS];
+} ws63_ccm_track;
 typedef struct {
     uint32_t generation,epoch;
     uint16_t acb,iob;
     uint8_t mask,invalid,tx,rx;
     ws63_ccm_point rows[4];
+    ws63_ccm_track tx_pd,rx_pd;
 } ws63_ccm_log;
 
 /* IRQ lock already held. TX after successful load; RX only for nonempty

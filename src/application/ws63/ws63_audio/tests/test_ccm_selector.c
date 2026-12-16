@@ -37,12 +37,18 @@ int main(int argc,char **argv)
     ws63_ccm_selector_pd_locked(9,1,&child_env,WS63_CCM_TX,13,0,tx,0x71c0);
     reg(1)[2]=0xf00;reg(1)[7]=0x1800;r[1]=0x8000;
     for(unsigned i=2;i<=36;i++) {
-        if(i==32 && invalid)alive=0;
+        if(i==32 && invalid)p.sealed=0;
         if(rx_first)ws63_ccm_selector_pd_locked(9,1,&child_env,WS63_CCM_RX,40,1,rx,324);
         ws63_ccm_selector_pd_locked(9,1,&child_env,WS63_CCM_TX,43,0,tx,0x71c0);
         if(!rx_first)ws63_ccm_selector_pd_locked(9,1,&child_env,WS63_CCM_RX,40,1,rx,324);
-        alive=1;
+        p.sealed=1;
     }
+    uint16_t saved=g_em_gle_rx_desc_offset;
+    g_em_gle_rx_desc_offset=g_em_comm_sed_offset;
+    ws63_ccm_selector_pd_locked(9,1,&child_env,WS63_CCM_RX,50,0,ws63_test_em+g_em_comm_sed_offset,324);
+    g_em_gle_rx_desc_offset=saved;
+    for(unsigned i=36;i<WS63_CCM_LIMIT+2;i++)
+        ws63_ccm_selector_pd_locked(9,1,&child_env,WS63_CCM_TX,(uint16_t)i,0,tx,0x71c0);
     irq=0;osal_irq_restore(k);
     assert(hw_writes==3 && !locks && !p.fault);
     assert(ws63_parent_crypto_retire_iob(3,9,1,1)==AUDIO_E_BUSY);
@@ -56,6 +62,14 @@ int main(int argc,char **argv)
     ++o.epoch;assert(!ws63_ccm_selector_retired(&o));--o.epoch;
     const ws63_ccm_log *q=ws63_ccm_selector_retired(&o);
     assert(q && q->mask==15 && q->tx==32 && q->rx==32);
+    assert(q->tx_pd.count==300 && q->tx_pd.omitted==2 && q->tx_pd.data[299][0]==299);
+    assert(q->rx_pd.count==37 && !q->rx_pd.omitted && q->rx_pd.data[36][10]==WS63_CCM_PD);
+    assert(q->rx_pd.data[36][1]==0 && q->rx_pd.data[36][3]==0 && q->rx_pd.data[36][6]==0);
+    if(!invalid) {
+        const uint16_t *data=q->rx_pd.data[0];
+        assert(data[0]==10 && data[1]==1872 && data[3]==5 && data[4]==6 && data[5]==0x207b);
+        assert(data[6]==0x8090 && data[7]==0x58 && data[8]==10375 && data[9]==64 && !data[10]);
+    }
     const ws63_ccm_point *d=q->rows;
     assert(!d[0].kind && d[0].event==UINT16_MAX && !d[0].reason && !d[0].sample[0].tx[0]);
     assert(d[1].event==13 && d[1].kind==WS63_CCM_TX && d[1].ordinal==1);
