@@ -10558,3 +10558,32 @@ bash "$s/suite.sh"
 ```
 
 362 项清单摘要为 `5a23600c2d605b3537f1267111d807fc097fb58d7a1f3bf409237389115c41ab`。
+
+### 2026-12-17　方格数字消费的 SDK 构建与最终链接
+
+58e01b3f6 的 demo_bmic_rx 沿用前一份 STOP 构建命令和原厂 SDK。
+两份 manifest 逐项复核，SDK、公开头及选项不变，覆盖层只有
+`peer_local_audio.c` 变化。链接校验和产物相应更新。签名应用 1209776 B，
+SHA-256 为 `11440c0dc49d52962ddf2cabc0a4d627330e58b1982bb048ef58f85adee19bde`。
+ELF 为 `4f1103be8825f91ff6db73c7056fc2b49d8b1aaa1eda9d9c1f94a2e8b76fbf93`。
+
+| 核对项 | 该 ELF 中的直接证据 |
+| --- | --- |
+| 同一消费函数 | 双向主循环 0x7005fc9c、0x7005fdb2 和 STOP 0x70060a54 都调用 0x7005ff98 |
+| 内容与时间 | 复制 320 B，0x700600c0 调用斜坡校验，0x700600e8 经 0x7005ff94 跳入 0x70061ea8 读钟 |
+| 决策边界 | 64 位偏差右移 4 位后与 625 比较，低于 10000 µs 且有效时才到 0x7006017e 的位图登记 |
+| 过期 | 0x70060198 分支按 map 解算调用 memset 清 320 B，增加补零数，持有的槽随后才可释放 |
+
+复核保留 12 槽、60000 µs 缓存、同一接收者和 5 处 STOP 期限检查。以上范围
+为离线构建和链接，不含硬件运行。未部署，不追溯改变 CDC1 使用的固件和结论。
+
+```bash
+s=artifacts/ws63-audio/hi3372-sink-sdk-20261217
+(cd "$s" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$s/code.sha256" "$s/binaries.sha256"
+bash "$s/linked.sh" | cmp - "$s/linked.asm"
+python3 -B "$s/check.py" | cmp - "$s/verified.json"
+# build.sh 是原始构建命令，复建需改为新的输出目录。
+```
+
+20 项清单摘要为 `a2b2c8ee986d59f7aecbbafce70f8df6562e4db3c5c0a7076b923070e7d0b0d9`。
