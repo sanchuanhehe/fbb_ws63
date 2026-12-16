@@ -70,7 +70,7 @@ class MemberHistoryInputs(unittest.TestCase):
 
     def test_member_reuse_is_ordered_by_both_images(self):
         plans = [follower.member_clock_plan(), follower.tx_retire_plan(), follower.member_history_plan(),
-                 follower.member_queue_plan(), follower.member_auth_plan()]
+                 follower.member_queue_plan(), follower.member_auth_plan(), follower.ac1_plan()]
         for p in plans:
             pair = (p['ws63_signed'],p['ws63_package'])
             o.check_install_pair(p['signed'],pair,p)
@@ -82,6 +82,29 @@ class MemberHistoryInputs(unittest.TestCase):
         for k in ('member_history_version','ws63_trial','member_remote_features_version'):
             with self.assertRaises(ValueError):
                 o.check_install_pair(p['signed'],pair,{k0:v for k0,v in p.items() if k0!=k})
+
+    def test_suite_requires_original_g_and_fresh_t(self):
+        plan = follower.ac1_plan()
+        trial = o.ARTIFACTS/o.AC1_TRIAL
+        proof = o.ARTIFACTS/o.MEMBER_AUTH_TRIAL/'flash3372'
+        pair = o.FANGGE_VENDOR_AC1_PAIR
+        self.assertTrue(o.media_pair_matches(o.MEMBER_AUTH_SIGNED, pair))
+        self.assertFalse(o.media_pair_matches(o.MEMBER_QUEUE_SIGNED, pair))
+        identity = dict(image=pair[0], package_sha256=pair[1], readback_sha256=o.AC1_READBACK)
+        with patch.object(o, 'verified_announcer', return_value=identity), patch.object(
+                o, 'check_ac1_predecessor') as verify:
+            o.check_refresh_deployment(trial, plan, identity, proof, trial)
+            verify.assert_called_once_with()
+            for wrong, dep, image in ((trial/'flash3372',trial,identity),
+                                     (proof,proof.parent,identity),
+                                     (proof,trial,dict(identity, readback_sha256=o.RX_EDGE_READBACK))):
+                with self.assertRaises(ValueError):
+                    o.check_refresh_deployment(trial,plan,image,wrong,dep)
+            for key,value in (('retry',1), ('vendor_ac1_version',True), ('rf_samples',1),
+                              ('hi3372_trial',trial.name), ('ws63_reused',True),
+                              ('restore_309',o.AC1_READBACK), ('nominal_frames',100)):
+                with self.assertRaises(ValueError):
+                    o.check_refresh_deployment(trial, dict(plan, **{key:value}), identity, proof, trial)
 
     def test_member_queue_dual_install_and_plan(self):
         self.check_dual_install(follower.member_queue_plan(), o.MEMBER_HISTORY_TRIAL, 'check_member_queue_predecessor')

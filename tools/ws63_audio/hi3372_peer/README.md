@@ -2782,3 +2782,19 @@ MEMBER_AUTH 媒体窗、G 退场复读和 T 应用区与状态复读。依赖 sh
 clean_nonempty 是原始长度分类。accepted_nonempty_observed 需要连续的
 取长及所有者证据，缺取长记录返回 null。正式接收和消费另看 t_media 与
 g_media。此工具不会连接或更改设备。单测用 `python3 -B -m unittest test_iob_control_evidence`。
+
+#### AC1 受保护套件对照
+
+在 7cff589e5 的 RX_EDGE 构建命令末尾加 `--vendor-ac1`，换用空输出目录。
+板号、角色和唯一冷启动计划由 `observe_309.ac1_plan()` 固定。只读离线检查
+
+    export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+    python3 -B -c 'import observe_309 as t, observe_3372 as g; print(t.check_ac1_build(g.ARTIFACTS/t.AC1_BUILD)); print(len(t.ac1_predecessor())); print(g.check_ac1_predecessor()["snapshot_objects"])'
+
+依赖原 MEMBER_AUTH 归档、G 的隔离记录、AC1 候选与 sha256sum。上式不连接设备。
+`check_ac1_build` 校验签名、FWPKG、链接入口和补齐整区的预期哈希。
+`observe_309 --readback-build` 使用 AP1 读回，必须有当轮独立安装回执。
+实际安装仅在指定板 23121309 的应用区执行。原方格 G 沿用其原有烧录证明。
+两个 observe 入口将分别复位相应的板，不用于重复采集旧窗口。
+`auth_choice.require_ac1_selected` 读复位边界后的 UART 字节，拒绝缺少、
+错序、冲突、非双保护和非本次算法选择。它只确认 T 的公开通知。

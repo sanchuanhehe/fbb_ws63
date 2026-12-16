@@ -14,6 +14,25 @@ def choice(algorithm, integrity):
                 scope='parent_notification_only')
 
 
+def require_ac1_selected(raw):
+    """T-side evidence in one bounded post-reset UART. G indication checked separately."""
+    prefix = b'[AUDIOCTRL] '
+    tags = (b'QUERY_SUITE_', b'QUERY_NATIVE_AUTH_ARMED', b'QUERY_NATIVE_AUTH_READY')
+    rows = [line for line in raw.splitlines() if any(tag in line for tag in tags)]
+    expected = [
+        b'QUERY_SUITE_READY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0',
+        b'QUERY_NATIVE_AUTH_ARMED generation=1 conn=0 acb=0 auth=1 enc=0 protection=0 initiator=0 irq=0',
+        b'QUERY_SUITE_SELECTED version=1 generation=1 conn=0 acb=0 cipher=1 kdf=1 integrity=0 protection=3840 irq=0',
+        b'QUERY_NATIVE_AUTH_READY generation=1 conn=0 acb=0 auth_seen=1 pair_seen=1 protection=3840 sealed=1 irq=0',
+    ]
+    # Initial authentication may or may not predate arm. Both fresh callbacks
+    # and protection are required even when the old state was authenticated.
+    if len(rows) == 4 and rows[1] == prefix + expected[1].replace(b'auth=1', b'auth=0'):
+        expected[1] = expected[1].replace(b'auth=1', b'auth=0')
+    require(rows == [prefix + item for item in expected], 'missing, crossed or stale AC1 negotiation')
+    return dict(generation=1, conn=0, acb=0, protection=0xf00, key_deriv_algo=1, **choice(1, 0))
+
+
 def split_history(raw, version):
     """Decode only the explicitly selected ABI. Never truncate an old record to fit."""
     from member_queue import SIZE

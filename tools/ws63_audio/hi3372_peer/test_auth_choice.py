@@ -4,6 +4,26 @@ import unittest
 import auth_choice
 
 
+class ProtectedSuite(unittest.TestCase):
+    def test_require_current_negotiation(self):
+        before = b'[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0'
+        selected = (b'[AUDIOCTRL] QUERY_SUITE_SELECTED version=1 generation=1 conn=0 acb=0 '
+                    b'cipher=1 kdf=1 integrity=0 protection=3840 irq=0')
+        arm, confirmed = retained()[0].splitlines()[:2]
+        raw = b'\r\n'.join((before, arm, selected, confirmed))
+        for good in (raw, raw.replace(b'auth=1', b'auth=0')):
+            self.assertTrue(auth_choice.require_ac1_selected(good)['both_enabled'])
+        for old, new in ((b'kdf=1', b'kdf=2'), (b'cipher=1', b'cipher=2'), (b'integrity=0', b'integrity=1'),
+                         (b'status=0', b'status=1'), (b'readback=1', b'readback=0'), (b'auth_seen=1', b'auth_seen=0'),
+                         (b'conn=0', b'conn=1'), (b'protection=3840', b'protection=768'),
+                         (b'generation=1', b'generation=2'), (before,b''), (selected,b'')):
+            with self.assertRaises(ValueError):
+                auth_choice.require_ac1_selected(raw.replace(old,new,1))
+        for bad in (raw+b'\n'+selected, raw+b'\n'+raw, b'\n'.join((arm,before,selected,confirmed))):
+            with self.assertRaises(ValueError):
+                auth_choice.require_ac1_selected(bad)
+
+
 def retained():
     raw = (b'[AUDIOCTRL] QUERY_NATIVE_AUTH_ARMED generation=1 conn=0 acb=0 auth=1 enc=0 protection=0 initiator=0 irq=0\r\n'
            b'[AUDIOCTRL] QUERY_NATIVE_AUTH_READY generation=1 conn=0 acb=0 auth_seen=1 pair_seen=1 protection=3840 sealed=1 irq=0\r\n'

@@ -8878,3 +8878,27 @@ MEMBER_AUTH 的零交付和故障退场结果。仍没有证据证明可为同�
 原生内容入队、正式逐帧回调、消费、取消和正常清退分开。零非空或缺少真实
 选择时，不能用 0x8010 次数下降判断改善。维持既有方格固件、先收 400 ms、
 320 B／10 ms、时隙、r1、缓存、credit、2 ms 门槛。不重跑基线或新增 IQ。
+
+### 2026-12-16　AC1 单次实板窗口冻结
+
+构建已通过。仓库根目录下 `a=artifacts/ws63-audio`，`bash "$a/hi3372-ac1-prepare-20261216/build.sh"`
+保存完整复现方法，目标目录须为空。候选 `build-fangge-media-309-ac1-20261216`
+来自 7cff589e5fc38374480183c13723f1a7a8f48af0，仅比 RX_EDGE 多选套件诊断。
+清单 1302 项大小和哈希一致，query-responder-link-audit.json 新增六个实调点
+均为真。完整标识见准备目录 pins.json 与 observe_309.py、coupler_rf.py。
+
+| 内容 | SHA-256 |
+|---|---|
+| T ELF | ef76a245ca7de25f6c83a1e24221f1b2e466a5cf42b5533b707e54cfbe8fb642 |
+| T 签名应用 | 3384694a738decacfa82289eadf393888d83fe2ef710ca93c9e8eb1c66f1f145 |
+| T FWPKG | 82c153716c7d8628e5cc164e84e5f5f695ceb6947512aecdc5e91d89f9b7febe |
+| 预期整区 | 49d8328e319a90dd425b7c402d15c65ed631a5d4d471fe51278eb5adf32dc6e3 |
+| 窗口 plan.json | 378bf215c1d0d1f7eab9de3ae781e583913d4316f1a1c3e22ddba7eb09dfe0dc |
+
+沿用方格 G 71025841e 及原 MEMBER_AUTH 安装，先核对 44 个退场对象与代码见证。
+309 T 仅 [0x230000,0x3c5000)，旧整区须逐字节等于 MEMBER_AUTH 读回，
+新签名 1658816 B 加 64 B 擦除态。方格不改写。两端新冷启动，不能跨故障
+复用。只执行 hi3372-ac1-window-20261216 计划的一轮，无自动重试和 IQ。
+300 帧各向名义 3 秒，实际源跨度、有效回调与消费独立计量。30 秒是 UART
+观察窗。先看双端选择及有效非空机会，再对照 TX 归还和 G 信用，故障退场不能
+替代正常 STOP/RELEASE。本节仅记录实测前冻结，尚未写入或验证媒体。
