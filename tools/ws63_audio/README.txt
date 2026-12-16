@@ -10534,3 +10534,8 @@ CDC1 离线复核（只读，Python 3.11+、NumPy、SciPy，仓库根目录）
 扫描掩码和缓冲长度，保留自动增益瞬时读数及原相等判据。--packet-evidence
 增加逐路触顶计数、直接和混叠候选及依次留出检验。无配准时保留空集。
 不访问设备，不导出安全材料，不把模型归属或 CRC 当作 MIC。
+CDC1 两路固定时相交叉核对，使用上条输出 air.json。
+  a=artifacts/ws63-audio
+  PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B tools/ws63_audio/coupler_ft1_interval.py "$a/hi3372-ccm-dual-window-20261216" "$a/hi3372-ccm-dual-result-20261216/air.json" --diagnose-agc
+输入只读，依赖同上，JSON 输出两极的条件事件、留出和混叠候选。完整硬判符号
+只在主机内存中比较。原始结果、方向与内容判据保持独立。不访问设备。
