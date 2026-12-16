@@ -620,6 +620,10 @@ audio_result ws63_native_tx_open(uint16_t h,uint32_t gen,uint16_t maximum)
     if(r==AUDIO_OK && !security_ok(e,h,gen))r=AUDIO_E_SECURITY;
     if(r==AUDIO_OK && (e[351]!=1 || e[353]!=path.new_packets ||
        e[49]!=1 || u16(e+346)<path.new_packets))r=AUDIO_E_STALE;
+    /* Both allocations ran outside the IRQ lock. The old producer may have
+     * queued work since admission. Recheck both lists before publication
+     * while the same live binding is still locked; leave foreign work alone. */
+    if(r==AUDIO_OK && (list_size(e+240) || list_size(e+252)))r=AUDIO_E_BUSY;
 #ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
     if(r==AUDIO_OK)r=prefix_seed();
 #endif

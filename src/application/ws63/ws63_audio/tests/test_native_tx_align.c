@@ -3,7 +3,9 @@
 #define em_alloc_gle_pri_tx_buff fixture_buffer_alloc
 #define em_free_gle_pri_tx_buff fixture_buffer_free
 #define evt_task_gle_iob_prog_tx_node fixture_program_node
+#define list_size fixture_list_size
 #include "test_native_tx.c"
+#undef list_size
 #undef main
 #undef em_alloc_gle_pri_tx_buff
 #undef em_free_gle_pri_tx_buff
@@ -13,6 +15,12 @@
 #include <stdlib.h>
 static uint16_t original[2];
 static unsigned corruption;
+static unsigned arriving_list,occupied_list;
+uint32_t list_size(const void *q)
+{
+    if(occupied_list && q==env+occupied_list) {assert(depth);return 1;}
+    return fixture_list_size(q);
+}
 static char output[4096];
 static size_t used;
 audio_result ws63_native_iob_secure(uint16_t h,uint32_t gen)
@@ -22,6 +30,7 @@ void *em_alloc_gle_pri_tx_buff(void)
     uint8_t *p=fixture_buffer_alloc();if(!p)return NULL;
     unsigned n=p==buffers[0]?0u:1u;
     original[n]=(uint16_t)(g_em_gle_tx_buff_data_offset+n*g_em_gle_tx_buff_data_size+2u);
+    if(arriving_list && n==1)occupied_list=arriving_list;
     if(corruption==1)p[7]=0;
     if(corruption==2)++original[n];
     if(corruption==3)++p[6];
@@ -173,6 +182,18 @@ int main(void)
     assert(ws63_native_tx_open(1,11,320)==AUDIO_E_STALE);clean();live=1;retire_at=0;
     security_loss_at=4;alloc_calls=0;
     assert(ws63_native_tx_open(1,11,320)==AUDIO_E_SECURITY);clean();mic=1;security_loss_at=0;
+    /* Inject third-party work after the last allocation. Do not publish, touch
+     * the foreign list, or retain our nodes. Reopening still needs empty lists. */
+    for(unsigned q=240;q<=252;q+=12) {
+        unsigned f=free_calls,b=buf_free_calls;
+        arriving_list=q;alloc_calls=0;
+        assert(ws63_native_tx_open(1,11,320)==AUDIO_E_BUSY);
+        assert(occupied_list==q && alloc_calls==4 && free_calls==f+2 && buf_free_calls==b+2);
+        assert(!ws63_native_tx_attached(1,11));clean();
+        arriving_list=0;
+        assert(ws63_native_tx_open(1,11,320)==AUDIO_E_BUSY && alloc_calls==4);
+        occupied_list=0;
+    }
     g_em_gle_tx_buff_data_size=326;
     /* First node cannot fit the forward shift. */
     assert(ws63_native_tx_open(1,11,320)==AUDIO_E_UNSUPPORTED);clean();

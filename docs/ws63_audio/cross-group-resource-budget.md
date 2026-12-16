@@ -520,3 +520,37 @@ b=artifacts/ws63-audio/native-input-20261216
 (cd "$b" && sha256sum --quiet -c SHA256SUMS)
 bash "$b/paired.sh"
 ```
+
+### 2026-12-16　原生 TX 首次发布前的队列复核
+
+`ws63_native_tx_open` 首次检查旧队列后解锁，分配两个 TXPD 和数据块。
+在最后一次分配时模拟 env+240 或 +252 出现其他任务的新工作，原代码仍发布。
+旧主体配新用例在第 190 行断言失败。修正后在原发布锁内先验绑定、保护、
+参数，再复核两条队列。占用时返回 AUDIO_E_BUSY，只退本次申请的两个描述符
+和数据块，恢复节点地址，保留外部队列。占用尚在的下一次 OPEN 不再申请。
+没有在 ISR 分配、增加额度或更改包长。未证实板上发生过此竞争。
+
+前置核算单列。固定历史 ELF、ROM 的 285 条指令和四份旧 UART 支持公共池及
+分配器约束。主机 12 项预算场景与 4 项 RX 长度夹具分别重放。即使 1532 B
+步长可容纳本地提交，也不能把观测到的空闲块作为首装生效前的容量担保。
+RX 夹具假设非空扣 4 B，在 1443 B 上限接受 1447、拒绝 1448 和 1451，
+均只归还一次。更高档仍需同一实际所有者保留所需资源并复核父链、双向容量
+及调度。未增加任何能力。这与 CDC1 的拒因和 T301 发布过期分开验收。
+
+父提交 f9940bce0。Clang ASan、UBSan、LSan 全量小池 1838/1838、大池
+1840/1840。此修改未单独跑 SDK、板测或 RF。证据 `native-open-recheck-20261216`
+共 552 项，SHA256SUMS 摘要
+`b50866e3077a076f0b68fa9580243655cc7a856539ac66faf0e94c41771f2c8d`。
+lease/base 为旧模型输入，源身份按 source.sha256 与 support.sha256 核验。
+重放时不写原证据目录。
+
+```sh
+r=artifacts/ws63-audio/native-open-recheck-20261216
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$r/lease/audit.py" | cmp - "$r/lease/audit.json"
+s=src/application/ws63/ws63_audio
+d=$(mktemp -d)
+bash "$r/quick.sh" "$s" "$s" "$d/open"
+cp -a "$r/lease" "$d/"
+for m in model rx; do sh "$d/lease/run_$m.sh" | cmp - "$r/lease/$m.log" || exit 1; done
+```
