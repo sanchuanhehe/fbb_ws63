@@ -10781,3 +10781,35 @@ bash "$r/suite.sh"
 ```
 
 362 项清单摘要 6dd1c87a4593e0f415a45ea475bb3ae48e3d3c76edf8d3ec83c4fed17a17b659。
+
+### 2026-12-17　A4O1 的实际 SDK 链接
+
+c5653ac99，demo_bmic_rx，使用与 4deeba262 相同的 400 ms 先收、TX_DISPATCH、
+原厂计账和 CCM_SELECTOR 选项。SDK 输入摘要逐项相同，覆盖层变更仅
+build.py 与 peer_iso_group.c。原 bmic 摘要仍为 79ff4ed4…8bad36。
+签名应用 1210448 B，SHA-256
+d878d08f61c4eb7c3fd91040d22307d3090bb1498ae9ecc0c5680f6053b4b10e。
+ELF 67ca56cfd24dce17c2f00a109cf0dee1307a79d4363f441aa8415f87de2a9f97。
+
+* 记录为 BSS 0x60006ee8 的 76 B。原有收据长度不变，实际位置须按本次 ELF
+  重新核定。旧设备观测白名单不适用于本候选。
+* dispatch_enter 的 0x7005ca9c～0x7005cab6 保存首笔行。发送包装器在
+  0x7005bbd2 限制前两次，0x7005bbe2、0x7005bbea 保存 PSN 和进入顺序。
+  单一 hci_data_send 调用点在 0x7005ba4a，0x7005bac6 保存返回顺序。
+  事件包装器的 0x7005bf62、0x7005bf66、0x7005bf70 保存两计数和事件顺序。
+* 原厂 Host 的 A4、扣额度和组计入点为 0x7012205c、0x70122060、
+  0x7012206e。规范化后的分支及指令摘要仍为
+  c493ded98c558a986dfdfdcbdb9c7f8b5a54660accd603c9f70804c03458aa43。
+  这是最终链接复核。未烧录，实板与空口新增轮次均为零。未改变收发 MIC 结论。
+
+构建命令见 build.sh，重建时另选空输出目录。以下只重放已封存结果。
+
+```bash
+r=artifacts/ws63-audio/hi3372-a4-first-sdk-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$r/code.sha256" -c "$r/binaries.sha256"
+bash "$r/linked.sh" | cmp - "$r/linked.asm"
+python3 -B "$r/check.py" | cmp - "$r/verified.json"
+```
+
+20 项清单摘要 bece8e92bfe2af1d8a7d66bcb7659b0c9c99a68f88c1a9553bbf89864762aa51。
