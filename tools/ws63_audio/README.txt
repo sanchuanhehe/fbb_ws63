@@ -10699,3 +10699,18 @@ CDC1 带边补充复核（单次旧采样，离线）
 允许丢扫描的备选、留一预测、本地 PD 持有区间与有效任务快照。第二条使用
 摘要固定的本机标准模型独立复算相同位置的白化和多项式余数。双路分区相等
 只比较两个接收视图。两项都不执行独立 MIC 验算，不修改原方向或交付判据。
+
+同一 CDC1 窗口的互相复查（仅离线）
+沿用上一节的 Python、NumPy、SciPy、t、air 和 PYTHONPATH。无需连接设备。
+  python3 -B tools/ws63_audio/coupler_ft1_edges.py "$t" "$air" --diagnose-agc --workers 3 --cross-channel
+  python3 -B -m unittest test_coupler_ft1_edges.ExactAdc
+--cross-channel 与 --cross-reference 分开调用。每个原始起点、数字频点都在
+两个 ADC 各自复核同步、频偏、控制头和 CRC。标准输出为 JSON，不打印帧数据、
+标签或敏感材料。original 表示该通道在原表有此扫描读点。installed_324
+要求非空 324 B 并通过已安装初值的 CRC。只有双路同时满足才比较控制头、
+前 320 B 和末 4 B。任一通道不满足时比较值为 null。paired_positions
+按原位置去重，两种起点都保留。额外检查不能追加到原 CRC 计数。
+
+similarity 仅描述同一数字频点两路 IQ 同段和错段的归一化相关性，不选择
+发送方。全常数分块记 null。未确认 ADC 连续性、唯一描述符或 MIC。
+固定输入和独立复算见 docs/ws63_audio/coupler-rf-evidence.md 末节。

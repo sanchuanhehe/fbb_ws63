@@ -169,3 +169,76 @@ class FixedRegion(unittest.TestCase):
                 audit.reference_word(row,segment[:-1],ident,spec)
             with self.assertRaisesRegex(ValueError,'reference data'):
                 audit.reference_word(dict(row,opaque_sha256='0'*64),segment,ident,spec)
+
+
+class ExactAdc(unittest.TestCase):
+    ident = dict(sync=0x1517339b,crc_inputs=dict(installed=0x89734b,b0=0x123456))
+    data = bytes((23*i+17)&255 for i in range(324))
+
+    def make(self, body, *, tone=3.045, seed=72, crc='installed', shift=0, corrupt=False):
+        from test_coupler_ft1 import frame, waveform
+        bits = frame(self.ident['sync'],seed,body,self.ident['crc_inputs'][crc])
+        if corrupt:
+            bits[-1] ^= 1
+        return waveform(self.ident['sync'],bits,300+shift,4096,tone)
+
+    def pair(self, other, *, both=False, offset=0):
+        import numpy as np
+        left = self.make(self.data)
+        view = audit.exact_adc(left,315,2444,self.ident)[0]
+        originals = [[1,315,2444]]
+        if both:
+            originals.append([2,315+offset,2444])
+        pos = dict(view, bin_mhz=2444,observations=originals)
+        return audit.paired_position(np.stack((left,other),axis=1),pos,self.ident)['hypotheses']
+
+    def test_opposite_channel_needs_own_sync_and_installed_crc(self):
+        import numpy as np
+        for other,status in [(np.zeros_like(self.make(self.data)),'no_sync'),
+                             (self.make(self.data,shift=128),'no_sync'),
+                             (self.make(self.data,corrupt=True),'bad_data'),
+                             (self.make(self.data,crc='b0'),'crc24'),
+                             (self.make(self.data[:-1]),'crc24')]:
+            row, = self.pair(other)
+            self.assertEqual(row['receivers'][1],dict(channel=2,original=False,status=status,installed_324=False))
+            for k in ('same_control','same_first_320','same_final_four'):
+                self.assertIsNone(row[k])
+            with self.assertRaisesRegex(ValueError,'not reproduced'):
+                self.pair(other,both=True)
+
+    def test_own_frequency_and_scrambler_without_comparison_data(self):
+        import json
+        for body, seed, equal in [(self.data,72,(True,True,True)),(self.data,73,(False,True,True)),
+                                 (b'a'+self.data[1:],72,(True,False,True)),
+                                 (self.data[:-4]+b'last',72,(True,True,False))]:
+            row, = self.pair(self.make(body,tone=2.935,seed=seed))
+            self.assertEqual(tuple(row[k] for k in ('same_control','same_first_320','same_final_four')),equal)
+            self.assertNotIn('opaque',json.dumps(row))
+            self.assertEqual(set(row['receivers'][0]),{'channel','status','original','installed_324'})
+
+    def test_keep_both_phases_and_enforce_coverage(self):
+        import numpy as np
+        rows = self.pair(self.make(self.data,shift=1),both=True,offset=1)
+        self.assertEqual([r['scan'] for r in rows],[315,316])
+        self.assertEqual([[c['original'] for c in r['receivers']] for r in rows],[[True,False],[False,True]])
+        with self.assertRaisesRegex(ValueError,'invalid ADC'):
+            self.pair(self.make(self.data),both=True,offset=2)
+        with self.assertRaisesRegex(ValueError,'ADC region'):
+            audit.exact_adc(self.make(self.data)[:900],315,2444,self.ident)
+        with self.assertRaisesRegex(ValueError,'interleaved'):
+            audit.paired_position(np.zeros((1000,2)),{},self.ident)
+
+    def test_zero_lag_has_no_offset_search_and_no_energy_gives_no_score(self):
+        import numpy as np
+        rng = np.random.default_rng(907)
+        x = rng.standard_normal(20480)+1j*rng.standard_normal(20480)
+        sim = audit.block_similarity(x,3j*x+42)
+        self.assertEqual(sim['aligned'],[1.0]*8)
+        self.assertEqual(sim['shifted_pairs'],56)
+        self.assertTrue(sim['all_aligned_above_shifted'])
+        shifted = audit.block_similarity(x,np.roll(x,2560))
+        self.assertFalse(shifted['all_aligned_above_shifted'])
+        self.assertEqual(shifted['largest_shifted'],1.0)
+        self.assertIsNone(audit.block_similarity(x,np.ones(20480)))
+        with self.assertRaisesRegex(ValueError,'invalid paired'):
+            audit.block_similarity(x[:-1],x)

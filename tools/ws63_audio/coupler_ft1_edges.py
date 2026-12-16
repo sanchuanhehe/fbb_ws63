@@ -248,16 +248,129 @@ def cross_check(trial, air, report, reference):
                 rows=results, counts=Counter(v['status'] for v in results), dual=dual, mic_checked=False)
 
 
+def exact_adc(samples, start, centre, identity):
+    """One fixed FT1 hypothesis. No peak search, neighbour CFO or payload input."""
+    import numpy as np
+    count = ft.SPS * (ft.PREFIX + ft.CONTROL + 324*8 + ft.CRC_WIDTH)
+    require(centre in ft.CENTRES + ft.EDGE_BINS and samples.ndim == 2 and
+            samples.shape[1] == 2 and start >= 64 and start+count+64 <= len(samples),
+            'wrong paired ADC region')
+    iq = np.ascontiguousarray(samples[start-64:start+count+64], dtype='f').view('c8').ravel()
+    lo = np.exp(-2j*np.pi*(centre-2441)*np.arange(16)/16).astype('c8')
+    y = np.convolve(iq*np.resize(lo, len(iq)), ft.KERNEL, 'same')
+    phase = np.angle(y[65:65+count]*y[64:64+count].conj())*(8/np.pi)
+    # The prefix slice allows exactly one start. Keep the same correlation,
+    # gain, CFO and preamble/sync error gates even on the weaker receiver.
+    peaks, _ = ft.acquire(phase[:ft.SPS*ft.PREFIX], ft.prefix(identity['sync']))
+    body = 64 + ft.SPS * (ft.PREFIX + ft.CONTROL)
+    signal = y[body:body+320*8*ft.SPS]
+    if not peaks:
+        return dict(status='no_sync'), None, signal
+    (_, offset, cfo, _, _), = peaks
+    require(offset == 0, 'unexpected ADC phase shift')
+    bits = (phase.reshape(-1,ft.SPS).mean(axis=1)[ft.PREFIX:] > cfo).astype(np.uint8)
+    dec = ft.decode(bits, identity['sync'], identity['crc_inputs'])
+    word = None
+    if interval.valid(dec) and dec['length'] == 324:
+        data = (bits ^ ft.stream(dec['seed'])[:len(bits)])[ft.CONTROL:-ft.CRC_WIDTH]
+        word = np.packbits(data, bitorder='little').tobytes()
+        require(len(word)==324 and hashlib.sha256(word).hexdigest()==dec['opaque_sha256'],
+                'paired ADC word disagreement')
+    return dec, word, signal
+
+
+def block_similarity(left, right):
+    """Diagnostic only. Same scanning clock, no lag/phase search or role vote."""
+    import numpy as np
+    def blocks(signal):
+        a = np.asarray(signal, dtype=np.complex128)
+        require(a.shape==(320*8*ft.SPS,) and np.isfinite(a).all(), 'invalid paired samples')
+        a = a.reshape(8,-1)[:,32:-32]
+        a = a-a.mean(axis=1, keepdims=True)
+        energy = np.linalg.norm(a,axis=1,keepdims=True)
+        return None if np.any(energy == 0) else a/energy
+    x, y = blocks(left), blocks(right)
+    if x is None or y is None:
+        return None
+    power = np.abs(x@y.conj().T)**2
+    same, other = np.diag(power), power[~np.eye(8,dtype=bool)]
+    return dict(aligned=[round(float(v), 8) for v in same], shifted_pairs=len(other),
+                largest_shifted=round(float(other.max()),8),
+                all_aligned_above_shifted=bool(same.min()>other.max()))
+
+
+def paired_position(samples, position, identity):
+    """One row per saved timing option. Only booleans leave the word comparison."""
+    require(samples.ndim==3 and samples.shape[1:]==(2,2), 'dual interleaved ADC required')
+    views = position['observations']
+    centre = position['bin_mhz']
+    starts = sorted({scan for _,scan,_ in views})
+    require(1<=len(views)<=2 and len({ch for ch,_,_ in views})==len(views)
+            and all(ch in (1,2) and mhz==centre for ch,_,mhz in views)
+            and starts[-1]-starts[0]<=1, 'invalid ADC view identity')
+    checks = []
+    for start in starts:
+        pair = [exact_adc(samples[:,ch], start, centre, identity) for ch in (0,1)]
+        received = []
+        for ch,(rec,word,_) in enumerate(pair,1):
+            original = any(k==ch and s==start for k,s,_ in views)
+            if original:
+                require(word is not None and all(rec[k]==position[k] for k in
+                        ('seed','header28','opaque_sha256')), 'original ADC view not reproduced')
+            received.append(dict(channel=ch, original=original, status=rec['status'],
+                                 installed_324=word is not None))
+        (a,x,u),(b,y,v) = pair
+        both = x is not None and y is not None
+        checks.append(dict(scan=start, receivers=received,
+                           same_control=(a['seed'],a['header28'])==(b['seed'],b['header28']) if both else None,
+                           same_first_320=x[:-4]==y[:-4] if both else None,
+                           same_final_four=x[-4:]==y[-4:] if both else None,
+                           similarity=block_similarity(u,v)))
+    return dict(centre_mhz=centre, hypotheses=checks)
+
+
+def cross_channel(trial, air, report):
+    """Supplementary fixed-start checks on the same dual capture, never new packets."""
+    import numpy as np
+    require(ft.sha(air)==interval.AIR_SHA256 and report['air_sha256']==interval.AIR_SHA256
+            and report['seal']==c.INPUT_SEAL and report['trial']==c.WINDOW, 'wrong input pair')
+    saved = json.loads(air.read_bytes())
+    iq = c.seal(trial)('passive-transition/transition.iq16')
+    require(ft.sha(iq)==report['iq_sha256']==saved['instrument']['sha256'] and
+            iq.stat().st_size==8*ft.SCANS, 'unbound dual ADC')
+    samples = np.memmap(iq, '<i2', mode='r').reshape(-1,2,2)
+    rows = [dict(position=i, **paired_position(samples,p,saved['identity']))
+            for i,p in enumerate(report['positions'])]
+    checks = [c for row in rows for c in row['hypotheses']]
+    other = [r for h in checks for r in h['receivers'] if not r['original']]
+    def matched(h):
+        return all(h[k] for k in ('same_control','same_first_320','same_final_four'))
+    return dict(iq_sha256=report['iq_sha256'], air_sha256=report['air_sha256'],
+                edge_sha256=hashlib.sha256((json.dumps(report,sort_keys=True,indent=2,
+                        allow_nan=False)+'\n').encode()).hexdigest(),
+                original_views=sum(r['original'] for h in checks for r in h['receivers']),
+                opposite_checks=len(other), opposite_status=Counter(r['status'] for r in other),
+                compared_starts=len(checks), paired_starts=sum(map(matched,checks)),
+                paired_positions=sum(any(map(matched,row['hypotheses'])) for row in rows),
+                rows=rows, unique_tx_rf_rx=0, independent_mic_checks=0,
+                sender_mic=None, receiver_mic=None, status_8010_is_mic=None,
+                scope='Same ADC starts only. Similarity cannot select direction, identity, loss, MIC or delivery.')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trial', type=Path)
     parser.add_argument('air', type=Path)
     parser.add_argument('--workers', type=int, default=1, choices=range(1, 7))
     parser.add_argument('--diagnose-agc', action='store_true', help='recheck original AGC restoration separately')
-    parser.add_argument('--cross-reference', type=Path, help='use the pinned FT1 reference on fixed ADC regions')
+    diagnostic = parser.add_mutually_exclusive_group()
+    diagnostic.add_argument('--cross-reference', type=Path, help='use the pinned FT1 reference on fixed ADC regions')
+    diagnostic.add_argument('--cross-channel', action='store_true', help='compare both receivers at each exact start')
     args = parser.parse_args()
     trial = args.trial.absolute()
     report = review(trial, args.air, args.workers, args.diagnose_agc)
     if args.cross_reference:
         report = cross_check(trial, args.air, report, args.cross_reference)
+    elif args.cross_channel:
+        report = cross_channel(trial, args.air, report)
     print(json.dumps(report, sort_keys=True, indent=2, allow_nan=False))
