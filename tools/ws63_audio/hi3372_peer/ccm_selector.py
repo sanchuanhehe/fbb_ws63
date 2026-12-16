@@ -163,7 +163,10 @@ def service_scope(root, sdk):
     for name, digest in t['source_sha256'].items():
         if name != source:
             pinned(ROOT/name, digest)
-    current = pinned(ROOT/source, '539e5dec002d0d1b61297a5e9a4b855bf14424fab4b6204511c6a73f70a2724f')
+    # The working SDK may advance independently. Verify the exact source
+    # archived with the CDC1 firmware, with no fallback to another revision.
+    current = pinned(root/CCM_DUAL_BUILD/'source/platform/ws63_native_iob.c',
+                     '539e5dec002d0d1b61297a5e9a4b855bf14424fab4b6204511c6a73f70a2724f')
     require(current.index(b'ws63_ccm_selector_pd_locked(') < current.index(b'if(rx_owner_live &&')
             < current.index(b'native_evt_task_gle_iob_process_rx_desc_isr(env,index,event_count);'),
             'unexpected 309 receive path')

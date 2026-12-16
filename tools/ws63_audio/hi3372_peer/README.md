@@ -2985,6 +2985,17 @@ python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --ccm-service-sc
 只读预检遇到应用、标准或头文件版本变化会拒绝。公共向量重算另用
 ft1_lengths.py，依赖含 SM4 的 cryptography，仅验证附录 F。
 
+CDC1 的 309 原生接收入口固定使用当次构建快照及原 SHA-256。没有工作树回退。
+要复查两端 SDK 驱动、构建对象、实际 ELF 和受保护成员接口的边界，另需
+这两份本机 SDK、同一版工具链和归档路径。命令只读文件，结果为 JSON，
+不访问硬件、不读取在役材料、不做实际包的 MIC 验算。
+
+```sh
+r=artifacts/ws63-audio/hi3372-ccm-binding-20261216
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$r/verify.py" | cmp - "$r/binding.json"
+```
+
 用 `--g-brackets` 核对本次方格接收循环、相邻成员快照与中间统计。
 复用上面的 PYTHONPATH、SDK、原始封存和 jq。只在主机执行，不操作硬件。
 

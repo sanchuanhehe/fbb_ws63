@@ -9599,3 +9599,29 @@ python3 -B "$J/check.py" | cmp - "$J/result.json"
 `0f93f7e66efcd0a8d89759171c65059f66ad8e866490c45ca3e48cadd633bd58`，
 all.log 的 136 项离线测试通过。复核命令见 tools/ws63_audio/hi3372_peer/README.md，
 另可从仓库根运行 `python3 -B artifacts/ws63-audio/hi3372-ccm-support-20261216/verify.py`。
+
+### 2026-12-16　通用 CCM 驱动与在役成员授权
+
+继续复用 CDC1。设备侧新增实验 0，无新增 RF 或会话材料。按以下顺序核对了
+“公开鉴权回调 → 受保护的上下文 → 同包所有权 → 独立判定”。第一处缺证
+是如何从该成员合法取得仅供内部验证的上下文。第二处是还没有可以在双方
+使用的同一 PDU 身份和有效期。两处都要解决。
+
+| 层 | 方格 G | 309 T |
+|---|---|---|
+| 鉴权与成员 | `build.py` 取 microphone 配套的 `sle_connection_manager.h`，SHA-256 0c3bf05f… 与本轮清单一致。peer_services.c 的 authenticated 只取算法与保护模式 | ws63_parent_auth.c 验证算法、派生类型及保护。ws63_parent_crypto.h 中父代次、transaction、子链号用于本链保留与退休 |
+| 组合接口 | 配套头和本地适配没有给出可借用的 SLE 成员钥槽。security_symc.h:490 的通用函数要求调用者已有输入、上下文权限和输出存储 | km.h 的槽分配和 cipher.h 的 attach 没有规定将 SLE 成员标识变成授权槽。cipher_aead.h 的 GCM 校验不能代替 CCM |
+| 构建与链接 | LiteOS 的 CONFIG_SYMC_SUPPORT_CCM、drv_symc.c 和 drv_symc_ccm.c 具备 SM4、4 字节标签的通用源码路径。实装构建日志含 cipher_simple 和 drv_symc_ccm 对象。实际 29dc0802… 没有对应的通用校验入口。0x70060f0e 的 ccm_finish 属于 peer_local_audio 的选位快照，只记录 reason／valid | b14e0444… 存在内部 hal_cipher_symc_ccm_mac_update。它是 HAL 输入处理步骤。该 SDK drv_symc.c:227 限制 SM4 和高于 CFB 的模式。两者与 IOB 专用引擎是否生成正确 MIC 分开判断 |
+| 包所有权 | pcm_sdu.c 的 0xa4 入口处理 DLI 的 SDU、PB、时间戳、状态及长度 | 309 实装源码在 ws63_native_iob.c 调回原厂描述符处理。51+6 次拒绝未进入有效内容分派，不能在释放后补读 |
+
+第一版符号假设遗漏了 T 的底层 MAC 更新函数，保留断言失败。补核函数体后把
+它单列。通用对象参与编译、可见 MAC 函数、同名 ccm_finish 均不能证明授权或校验。
+该核查只覆盖两份实际应用及对应版本，不排除封闭 Controller 内部存在其他能力。
+最小补证需要原厂提供绑定在役成员与该包的短期授权、双方在退休前分别只报告
+匹配／不符／不可用的独立结果，以及 IOB 的明确拒因。禁止把未提供的句柄假设
+成组号、调试器地址或应用自建的新槽。
+
+证据为 `artifacts/ws63-audio/hi3372-ccm-binding-20261216`，10 项清单 SHA-256
+`18ac36481b2777db04e0d27e1c4bfcb51d175810cae484baf27a9bf0083be4c4`。
+binding.json 固定 28 个输入。既有 --ccm-service-scope 改查本轮构建留存的
+T 端源码，保留原摘要和指令入口检查，输出与 active-scope.json 逐字节相同。
