@@ -1956,3 +1956,44 @@ r=artifacts/ws63-audio/relay-submit-20261217
 bash "$r/tools.sh"
 PYTHONPATH=tools/ws63_audio "$HOME/.hs-fbb/venv/bin/python3" -B "$r/replay.py" | cmp - "$r/normalized.json"
 ```
+
+### 2026-12-17　中继提交通知候选的两份 SDK 产物
+
+以 `b1c0116ec` 分别构建 G305 和 T301。与 `f3c1c2492` 已上板的两份
+rammap 相比，除输出名，构建参数仅增 `--pcm-relay-submit-defer`。
+两端保留原有加密、周期 BODY、320 B／10 ms、每段名义 3 s、同通道再启动、
+2 ms 派发门槛和 IRQ 观测。两份固件的清单（1509 与 1409 项）、签名标记、
+包头、分段、包内 loader 和应用内容通过核对。未验证设备签名检查或上板行为。
+
+| 节点 | 签名应用字节 | 签名应用 SHA-256 | 投递前及派发前恢复调用位置 |
+|---|---:|---|---|
+| G305 | 1790208 | `1744299571aa00a94f401b26b41079c1bd900994444fd8ea38914cec93c29146` | 0x2a7bf8、0x2a601c |
+| T301 | 1790336 | `7e5ec742b223d647b4065ada482a6c6b4dcc83f7226b0c2645d5d9a41d4cd1ed` | 0x2a7c68、0x2a608c |
+
+**静态边界。** 从提交入口跟随跳转选取正确的同名 notify。两端的工作对象
+216→224 B，两处统计快照各 96→104 B。提交入口、notify、kick、execute
+本地栈帧分别 16、32、48、48 B，恢复函数 16 B。统计读取空指针分支
+直接返回，有效路径在复制前另占 16 B。G 的编译器报告与此相符，T 对应
+报告未随这次增量构建归档。保留最初入口直线检查与间接调用检查的失败。
+最终按控制流核对本函数栈深，明确列出每份 ELF 中 kick 的两个 jalr 及
+execute 的 jalr、jr，未把间接目标或其栈需求视为已知，未推算整链峰值。
+
+**离线复核。** 真正的运行工具已接受两端标记，设备会话在构造前由夹具
+截停，退出 1 符合预期。未烧录。两份按扇区向上取整的末地址均为 0x3e6000，
+比上一窗口多一个扇区。既有 0x3e5000 末地址的回读不能覆盖本候选。
+原始构建命令见 pair.sh，复建须换输出目录。下列复核只读取现存固件，证据
+清单 21 项，摘要 `ba4b151967b9318ec29f0fc7eb1aceadf1d441ac5273b35264efe3028d03d9c8`。
+
+```bash
+set -euo pipefail
+a=artifacts/ws63-audio
+r=$a/relay-submit-sdk-20261217
+export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+v="$HOME/.hs-fbb/venv/bin/python3"
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+for i in 1 2; do
+    (cd "$a/build-host-relay-submit-node$i-20261217" && sha256sum --quiet -c "../relay-submit-sdk-20261217/node$i.sha256")
+done
+"$v" -B "$r/check.py" 1 2 | cmp - "$r/audit.json"
+"$v" -B "$r/offline.py" | cmp - "$r/offline.log"
+```
