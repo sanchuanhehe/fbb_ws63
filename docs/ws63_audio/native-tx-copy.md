@@ -2412,3 +2412,32 @@ d=artifacts/ws63-audio/relay-release-flow-20261217
 (cd "$d" && sha256sum --quiet -c SHA256SUMS)
 bash "$d/replay.sh"
 ```
+
+### 2026-12-17　常规唤醒短路径的两角色 SDK 复核
+
+基于 e57a04e82 的源端修改，在 5aa139249 重建。相对 d39872fbf，
+两端命令的候选选项相同，归档源码变化限 CMakeLists.txt、
+app/audio_pcm_endpoint.c 和 tests/test_source_owner_endpoint.c。
+3000 ms 源、正常加密、2000 µs 门槛和重启配置保持。这里只做构建和离线复核。
+
+| 角色 | 读点 → 提交点 | 签名应用字节 | 签名应用 SHA-256 |
+|---|---|---:|---|
+| G305 | 0x26aea8 → 0x26aca4 | 1791488 | 106752b50896d20f566beded2306002584af165d59a86654486cfdf20ab92c0c |
+| T301 | 0x26af28 → 0x26ad24 | 1791616 | 7c3e986fe929c78b0f736873d774b84b810b51a3c272b2dd4fcffce71c60fa24 |
+
+G 的 ELF 与原先链接检查失败的 ELF 逐字节相同。两端局部控制流复核通过，
+各自拒绝 3 项内存内反例。两份 FWPKG 的头、内容及签名应用匹配，扇区结束
+地址均为 0x3e6000。Host 领取复制、记录、刷新与原生收集、会话刷新、
+公开退休六条选定静态路径分别为 976、480、480、912、784、672 B。
+这些数值只覆盖列出的调用边。Session 替身完成候选准入后主动拒绝设备访问，
+未复位、烧录或发流，实际省时和交付变化未知。保留 CLAIM 的原始失败。
+
+复核目录为 artifacts/ws63-audio/relay-entry-sdk-flow-20261217，29 项清单摘要
+e80d9fe25589d20a416114a8c89d89e25405139b62a0f10b816d4434f9035b84。
+pair.sh 保留原构建命令，重建需另选目录。以下只读取归档。
+
+```bash
+r=artifacts/ws63-audio/relay-entry-sdk-flow-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+bash "$r/review.sh"
+```
