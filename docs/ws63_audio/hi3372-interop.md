@@ -10629,3 +10629,30 @@ bash "$r/replay.sh"
 ```
 
 清单 385 项，摘要 `d4e47c5ff25292aea96a0be8ca6d73a7f3d7a081e76cb865821789341113706c`。
+
+### 2026-12-17　断链消费保护的 SDK 链接复核
+
+4deeba262，demo_bmic_rx，400 ms 先收，原配置签名构建通过。与 58e01b3f6
+相比，SDK 输入和选项相同，覆盖层只改变 `peer_local_audio.c`。
+签名应用 1210224 B，SHA-256
+`81a6cc5064f1dcdee71a3757f95386389879641e587c65b63f51272a44cca0b8`。
+ELF 为 `ef72908434b4ddd139a17a4c8f719f3af441ad98cea038bd582b3dce7946f11d`。
+
+* 双向主循环 0x7005fcac、0x7005fdca 和 STOP 0x70060afe 调用同一 0x7005ffc4。
+  复制 320 B 后，斜坡检查、时钟读取、加锁、成员复核和位图登记分别位于
+  0x700600e0、0x700600f6、0x70060122、0x70060154、0x700601f6。
+  复核失败转到 0x7006017c，先解锁再清空本地输出，返回丢失状态。
+* 0x70060bcc 和 0x70060c0c 分别以 -9 和 0 进入 0x70060d0a，检查代次、
+  操作号、STOP 操作码和掩码。0x70060c38 复核失败跳过 0x70060c3e 的
+  成功写入。新增故障分支仍使用原 STOP 时钟。仅验证生成指令，未上板。
+
+```bash
+s=artifacts/ws63-audio/hi3372-sink-loss-sdk-20261217
+(cd "$s" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$s/code.sha256" "$s/binaries.sha256"
+bash "$s/linked.sh" | cmp - "$s/linked.asm"
+python3 -B "$s/check.py" | cmp - "$s/verified.json"
+```
+
+原始构建命令见 `build.sh`，重建时换用全新输出目录。20 项清单摘要为
+`950ee3158a9ba67075eed2fd8eda08c1bb8512f9b185c12ef75820e19c9afebd`。
