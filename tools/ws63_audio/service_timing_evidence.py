@@ -1733,10 +1733,18 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
     result['rx_entry']=entry
     chain=periodic_body_rx_chain_observation(data,build,parent,generation,epoch,role)
     result['rx_chain']=chain;result['checks']['selected_RX_chain_metadata']=chain['observation_pass']
+    auth_version=profile.get('source_after_auth_version',0)
+    if not auth_version and b'CYCLE_AUTH_' in data:
+        result['checks']['undeclared_post_auth_claim']=False
     if profile['body_restart_version']:
         from pcm_restart_evidence import cycle_time_observation
         retained_time=cycle_time_observation(data,2,receive_budget=True,semantics_version=2)
         completed=retained_time['records']['CYCLE_TIME']
+        if auth_version:
+            from rx_wake_drain_evidence import auth_cycles
+            claims=auth_cycles(data,parent,completed,auth_version)
+            result['source_after_auth']=claims
+            result['checks']['selected_post_auth_claims']=claims['observation_pass']
         # Separate owner2 diagnostic. Preserve the legacy single-stream
         # predicate and every quality/STOP gate; do not reinterpret old FAIL.
         result['retained_rx_chain']=periodic_body_rx_chain_observation(data,build,parent,

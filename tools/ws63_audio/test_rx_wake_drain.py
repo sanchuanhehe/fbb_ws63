@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -11,7 +12,8 @@ import unittest
 from unittest.mock import patch
 from rx_wake_drain_evidence import (after_llcp_observation,after_llcp_policy,observation,policy,
                                     channel_tail_observation,channel_tail_policy,
-                                    source_after_llcp_observation,source_after_llcp_policy)
+                                    source_after_llcp_observation,source_after_llcp_policy,
+                                    source_after_auth_observation,source_after_auth_policy,auth_cycles)
 from pcm_profile import coordinator_revisions,periodic_body_profile,periodic_body_capture_profile
 
 ROW=b'[AUDIOPCM] WORK_RX_DRAIN version=1 parent=9 read=0 checks=7 cleared=3 preserved=2 empty_wakes=1 rejected=0 mask=8 saturated=0 scope=boot-native-FIFO-empty-not-SDU-count irq=0\r\n'
@@ -22,6 +24,147 @@ def build(node=1):
     b=IdleTimeoutEvidence.cancel_build(node)
     b.update(pcm_idle_timeout_version=0,pcm_idle_cancel_observation_version=0,pcm_rx_wake_drain_version=1)
     return b
+
+
+class AuthClaim(unittest.TestCase):
+    counts=(b'[AUDIOPCM] CYCLE_AUTH_CLAIM version=1 index=0 parent=9 generation=7 result=0 checks=12 '
+            b'blocked=4 empty=5 ready=3 deferred=1 taken=2 calls=2 accepted=1 flushed=2 '
+            b'errors=0 saturated=0 samples=2 irq=0\r\n')
+    first=(b'[AUDIOPCM] CYCLE_AUTH_SAMPLE version=1 index=0 parent=9 generation=7 slot=0 post=20 '
+           b'frame=0 ticket=22 due=100 generated=111 claimed=114 submitted=120 flush=144 mask=7 '
+           b'result=0 status=-8 irq=0\r\n')
+    second=(b'[AUDIOPCM] CYCLE_AUTH_SAMPLE version=1 index=0 parent=9 generation=7 slot=1 post=21 '
+            b'frame=2 ticket=0 due=200 generated=211 claimed=214 submitted=220 flush=244 mask=7 '
+            b'result=-4 status=0 irq=0\n')
+    rows=counts+first+second
+    idle=(b'[AUDIOPCM] CYCLE_AUTH_CLAIM version=1 index=1 parent=9 generation=8 result=0 checks=5 '
+          b'blocked=2 empty=2 ready=1 deferred=1 taken=0 calls=0 accepted=0 flushed=0 '
+          b'errors=0 saturated=0 samples=0 irq=0\n')
+
+    @staticmethod
+    def candidate(node=1):
+        from test_rx_last_good import composed_manifest
+        return dict(composed_manifest(node,2),pcm_host_source_claim_version=1,
+                    pcm_relay_ready_priority_version=1,pcm_irq_queue_version=1,pcm_tx_reject_cost_version=1,
+                    pcm_host_wall_version=1,pcm_tx_cutoff_trace_version=1,pcm_source_after_auth_version=1)
+
+    def test_explicit_secure_profile_and_isolated_submit(self):
+        base=self.candidate()
+        self.assertEqual(source_after_auth_policy({}),0)
+        self.assertEqual(source_after_auth_policy(dict(base,pcm_source_after_auth_version=0)),0)
+        self.assertEqual(source_after_auth_policy(base),1)
+        for field,values in [('pcm_source_after_auth_version',(True,False,1.0,'1',None,2,-1)),
+                             ('pcm_source_after_llcp_version',(0,True)),
+                             ('pcm_host_wall_version',(0,True)),
+                             ('pcm_tx_cutoff_trace_version',(0,True)),
+                             ('pcm_body_restart_version',(0,True)),
+                             ('pcm_claim_before_root_rx_version',(1,True)),
+                             ('pcm_channel_tail_rx_version',(1,True)),
+                             ('pcm_secure_experiment',(False,1,None)),
+                             ('pcm_relay_submit_defer_version',(1,True,'0'))]:
+            for value in values:
+                with self.subTest(field=field,value=value),self.assertRaises(ValueError):
+                    source_after_auth_policy(base|{field:value})
+        del base['pcm_secure_experiment']
+        with self.assertRaises(ValueError):source_after_auth_policy(base)
+
+    def test_image_and_paired_selection(self):
+        one,two=self.candidate(),self.candidate(2)
+        markers=b'CYCLE_AUTH_CLAIM version=1 index=%u\0CYCLE_AUTH_SAMPLE version=1 index=%u\0'
+        self.assertEqual(source_after_auth_policy(one,markers),1)
+        self.assertEqual(periodic_body_profile(one)['source_after_auth_version'],1)
+        self.assertEqual(coordinator_revisions(one)['pcm_source_after_auth_version'],1)
+        for m,raw in (({},markers),(one,b''),(one,markers*2),(one,markers.split(b'\0')[0]),
+                      (one,markers.replace(b'=1 ',b'=2 '))):
+            with self.assertRaises(ValueError):source_after_auth_policy(m,raw)
+        pair={'23121305':one,'23121301':two}
+        self.assertEqual(periodic_body_capture_profile(pair),(10000,320,False))
+        del two['pcm_source_after_auth_version']
+        with self.assertRaisesRegex(ValueError,'paired post-auth'):periodic_body_capture_profile(pair)
+
+    def test_both_retired_scopes_required(self):
+        data=self.counts+self.first+self.second+self.idle
+        windows=[dict(index=i,parent=9,generation=i+7,valid=1,frozen=1,bytes=320,period_us=10000,
+                      start_us=100+i*200,end_us=270+i*200) for i in (0,1)]
+        pair=auth_cycles(data,9,windows,1)
+        self.assertTrue(pair['observation_pass'] and pair['exercised'])
+        self.assertFalse(pair['full_acceptance'])
+        for w in (windows[:1],windows[::-1],windows+[windows[0]]):
+            self.assertFalse(auth_cycles(data,9,w,1)['observation_pass'])
+        for key,value in (('generation',8),('parent',7),('index',1),('start_us',125),
+                          ('end_us',212),('bytes',323),('valid',0),('frozen',0)):
+            w=[windows[0]|{key:value},windows[1]]
+            self.assertFalse(auth_cycles(data,9,w,1)['observation_pass'])
+
+    def test_ordered_generations_and_return_are_not_media_success(self):
+        boot=b'other UART\r\n'+self.rows+b'other record\n'+self.idle
+        r=source_after_auth_observation(boot,9,7,0,1)
+        self.assertTrue(r['observation_pass'] and r['exercised'])
+        self.assertFalse(r['full_acceptance'])
+        self.assertEqual([s['post'] for s in r['samples']],[20,21])
+        self.assertEqual([s['status'] for s in r['samples']],[-8,0])
+        self.assertEqual(r['record']['flushed'],2)
+        self.assertEqual(r['record']['accepted'],1)
+        idle=source_after_auth_observation(boot,9,8,1,1)
+        self.assertTrue(idle['observation_pass'])
+        self.assertFalse(idle['exercised'] or idle['full_acceptance'])
+        self.assertEqual(idle['samples'],[])
+        for selector in ((9,8,0),(8,7,0),(9,7,1),(9,7,False),(9,0,0)):
+            self.assertFalse(source_after_auth_observation(boot,*selector,1)['observation_pass'])
+        for v in (True,-1,2,1.0):
+            with self.assertRaises(ValueError):source_after_auth_observation(boot,9,7,0,v)
+        self.assertFalse(source_after_auth_observation(boot,9,7,0,0)['observation_pass'])
+        self.assertTrue(source_after_auth_observation(b'old UART\n',9,7,0,0)['observation_pass'])
+
+    def test_partial_masks_and_single_retained_claim(self):
+        counts=self.counts.replace(b'taken=2 calls=2',b'taken=1 calls=1').replace(
+            b'deferred=1',b'deferred=2').replace(b'flushed=2',b'flushed=0').replace(b'samples=2',b'samples=1')
+        row=self.first.replace(b'flush=144',b'flush=0').replace(b'status=-8',b'status=0')
+        for mask in (b'1',b'3'):
+            data=counts+row.replace(b'mask=7',b'mask='+mask)
+            self.assertTrue(source_after_auth_observation(data,9,7,0,1)['observation_pass'])
+            self.assertFalse(source_after_auth_observation(data.replace(b'flush=0',b'flush=10'),9,7,0,1)['observation_pass'])
+        counts=counts.replace(b'calls=1 accepted=1',b'calls=0 accepted=0')
+        row=row.replace(b'ticket=22',b'ticket=0').replace(b'submitted=120',b'submitted=0').replace(
+            b'mask=7 result=0',b'mask=0 result=-3')
+        data=counts+row
+        r=source_after_auth_observation(data,9,7,0,1)
+        self.assertTrue(r['observation_pass'] and r['exercised'])
+        for key,value in ((b'result=-3',b'result=0'),(b'submitted=0',b'submitted=120'),(b'status=0',b'status=-1')):
+            self.assertFalse(source_after_auth_observation(data.replace(key,value),9,7,0,1)['observation_pass'])
+
+    def test_unseen_suffix_must_still_balance(self):
+        more=self.rows.replace(b'deferred=1 taken=2',b'deferred=0 taken=3')
+        self.assertTrue(source_after_auth_observation(more,9,7,0,1)['observation_pass'])
+        # A third claim need not submit. It cannot increase accepted or
+        # flushed while calls stays at two, even if the headline totals fit.
+        self.assertFalse(source_after_auth_observation(more.replace(b'accepted=1',b'accepted=2'),9,7,0,1)['observation_pass'])
+        self.assertTrue(source_after_auth_observation(more.replace(b'calls=2 accepted=1',b'calls=3 accepted=2'),9,7,0,1)['observation_pass'])
+
+    def test_reject_stale_duplicate_incomplete_and_inconsistent_rows(self):
+        for bad in (b'',self.counts,self.rows[:-1],self.rows+self.first,self.rows+self.rows,
+                    self.rows+self.idle[:-1],self.rows+self.idle+self.second,
+                    self.rows+self.idle.replace(b'generation=8',b'generation=7'),
+                    self.rows+self.idle.replace(b'index=1',b'index=0'),self.idle+self.rows,
+                    self.rows+b'[AUDIOPCM] CYCLE_AUTH_S',b'garbage'+self.rows,
+                    self.first+self.counts+self.second,self.counts+self.second+self.first):
+            self.assertFalse(source_after_auth_observation(bad,9,7,0,1)['observation_pass'])
+        for key,value in (('checks',11),('deferred',2),('errors',1),('saturated',1),('samples',1),
+                          ('result',-1),('calls',1),('flushed',1),('accepted',2),('accepted',0),
+                          ('version',2),('irq',1),('checks',2**32)):
+            row=re.sub(b' '+key.encode()+rb'=-?\d+',f' {key}={value}'.encode(),self.counts)
+            with self.subTest(key=key,value=value):
+                self.assertFalse(source_after_auth_observation(row+self.first+self.second,9,7,0,1)['observation_pass'])
+        for old,new in ((b'slot=1',b'slot=0'),(b'post=21',b'post=20'),(b'frame=2',b'frame=0'),
+                        (b'parent=9',b'parent=8'),(b'generation=7',b'generation=8'),(b'index=0',b'index=1'),
+                        (b'post=21',b'post=4294967296'),(b'irq=0',b'irq=1'),(b'irq=0',b'irq=0 irq=0'),
+                        (b'mask=7',b'mask=5'),(b'ticket=0',b'ticket=51'),(b'due=200',b'due=212'),
+                        (b'claimed=214',b'claimed=210'),(b'claimed=214',b'claimed=221'),
+                        (b'flush=244',b'flush=219'),(b'flush=244',b'flush=18446744073709551616'),
+                        (b'status=0',b'status=1'),(b'irq=0',b'irq=0 extra=1'),(b'result=-4',b'result=-2147483649')):
+            with self.subTest(old=old,new=new):
+                bad=self.counts+self.first+self.second.replace(old,new)
+                self.assertFalse(source_after_auth_observation(bad,9,7,0,1)['observation_pass'])
 
 
 class RXWakeDrain(unittest.TestCase):

@@ -201,6 +201,18 @@ source-slot-hardware-r1's rejected capture remains failed, not a PCM trial.
   keep immediate notification. The cold queued_deferred counter counts
   suppressed event writes in that stage. The host test and linked audit do
   not access, reset or flash a board.
+  --pcm-source-after-auth adds a single guarded same-post source check after
+  parent authentication and before CHANNEL. Requires the secure 320 B BODY
+  restart profile, composed RX retention, existing post-LLCP claim, Host
+  wall and TX cutoff. Do not mix it with the producer SUBMIT comparison,
+  channel tail RX or a pre-root claim. Both manifests and signed images must
+  match. build_audio.py produces source-after-auth-link-audit.json using
+  ELF function call sites. It neither flashes nor resets. The existing
+  control_campaign.py --periodic-body-capture resets both named boards.
+  The offline reader checks CYCLE_AUTH_CLAIM and up to two CYCLE_AUTH_SAMPLE
+  records per retired generation against CYCLE_TIME. Run from the repo root
+    PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_rx_wake_drain
+  A valid idle cycle is unexercised. A flush return does not prove delivery.
   --pcm-relay-submit-defer is an opt-in local comparison with RX last-good
   v2, queued drain v4, Host deadline deferral and the prepared source owner.
   Only the producer's own SUBMIT before enqueue can skip its event write.

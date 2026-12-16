@@ -2473,6 +2473,26 @@ if("$ENV{WS63_AUDIO_PCM_SOURCE_AFTER_LLCP}" STREQUAL "1")
     endif()
     set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_control.c APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_SOURCE_AFTER_LLCP=1)
 endif()
+if("$ENV{WS63_AUDIO_PCM_SOURCE_AFTER_AUTH}" STREQUAL "1")
+    foreach(required WS63_AUDIO_PCM_SOURCE_AFTER_LLCP WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+            WS63_AUDIO_PCM_BODY_PERIODIC WS63_AUDIO_PCM_BODY_RESTART WS63_AUDIO_PCM_SECURE
+            WS63_AUDIO_PCM_RX_LAST_GOOD_COMPOSED WS63_AUDIO_PCM_RELAY_SOURCE
+            WS63_AUDIO_PCM_SOURCE_OWNER WS63_AUDIO_PCM_SOURCE_PREPARE
+            WS63_AUDIO_PCM_HOST_WALL WS63_AUDIO_PCM_TX_CUTOFF_TRACE)
+        if(NOT "$ENV{${required}}" STREQUAL "1")
+            message(FATAL_ERROR "Post-auth source claim requires ${required}")
+        endif()
+    endforeach()
+    foreach(excluded WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER WS63_AUDIO_PCM_CHANNEL_TAIL_RX
+            WS63_AUDIO_PCM_CLAIM_BEFORE_ROOT_RX)
+        if("$ENV{${excluded}}" STREQUAL "1")
+            message(FATAL_ERROR "Post-auth source comparison excludes ${excluded}")
+        endif()
+    endforeach()
+    set_property(SOURCE ${WS63_AUDIO_DIR}/app/audio_control.c
+        ${WS63_AUDIO_DIR}/app/audio_pcm_endpoint.c ${WS63_AUDIO_DIR}/platform/ws63_native_work.c
+        APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_SOURCE_AFTER_AUTH=1)
+endif()
 if("$ENV{WS63_AUDIO_PCM_CHANNEL_TAIL_RX}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_SOURCE_AFTER_LLCP}" STREQUAL "1")
         message(FATAL_ERROR "Channel tail RX requires the retained post-LLCP source profile")

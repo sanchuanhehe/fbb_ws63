@@ -479,6 +479,8 @@ def main():
         if m.get('pcm_rx_wake_drain_version',0):
             expected[sn]['pcm_rx_wake_drain_version']=m['pcm_rx_wake_drain_version']
         try:
+            from rx_wake_drain_evidence import source_after_auth_policy
+            source_after_auth_policy(m,signed)
             expected[sn].update(relay_submit_policy(m,signed))
             expected[sn].update(rx_reserve_irq_policy(m,signed))
         except ValueError as e:p.error(f'{sn}: {e}')

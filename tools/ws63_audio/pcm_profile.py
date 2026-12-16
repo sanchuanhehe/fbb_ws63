@@ -246,6 +246,8 @@ def coordinator_revisions(manifest):
     return {**{key:manifest.get(key,0) for key in COORDINATOR_REVISIONS+TRANSPORT_REVISIONS},
         **({'pcm_host_source_early_version':manifest.get('pcm_host_source_early_version',0)}
            if manifest.get('pcm_source_after_llcp_version',0) else {}),
+        **({k:manifest.get(k) for k in ('pcm_source_after_auth_version','pcm_host_wall_version',
+            'pcm_tx_cutoff_trace_version')} if 'pcm_source_after_auth_version' in manifest else {}),
         **{key:manifest.get(key,default) for key,default in (('pcm_start_hold_node',None),('pcm_start_hold_us',0),('pcm_start_hold_effective_us',0))}}
 
 def service_timing_policy(source_budget=False,*,body_periodic=False,body_host_us=None):
@@ -571,6 +573,8 @@ def periodic_body_profile(build):
     rx_drain=rx_wake_drain_policy(build)
     after_llcp=after_llcp_policy(build)
     source_after_llcp=source_after_llcp_policy(build)
+    from rx_wake_drain_evidence import source_after_auth_policy
+    source_after_auth=source_after_auth_policy(build)
     channel_tail=channel_tail_policy(build)
     if type(idle) is not int or idle not in (0,1,2) or idle and not (radio and relay and prepared and not any((build.get('pcm_defer_source_arm_version',0),publication,tx_copy,internal,build.get('pcm_host_continuation_version',0)))):
         raise ValueError('idle timeout requires isolated prepared PSK4M relay')
@@ -624,6 +628,7 @@ def periodic_body_profile(build):
         **({'post_flush_held_rx_version':held_rearm} if held_rearm else {}),
         **({'rx_after_llcp_version':after_llcp} if after_llcp else {}),
         **({'source_after_llcp_version':source_after_llcp} if source_after_llcp else {}),
+        **({'source_after_auth_version':source_after_auth} if source_after_auth else {}),
         **({'channel_tail_rx_version':channel_tail} if channel_tail else {}),
         **({'relay_submit_defer_version':1} if relay_submit else {}),
         body_control_service_version=control,**({'rx_wake_drain_version':rx_drain} if rx_drain else {}),
@@ -907,6 +912,9 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
         raise ValueError('paired post-LLCP ingress requires periodic BODY')
     source_after_llcp=[source_after_llcp_policy(b) for b in expected.values()]
     if source_after_llcp[0]!=source_after_llcp[1]:raise ValueError('paired post-LLCP source claim required')
+    from rx_wake_drain_evidence import source_after_auth_policy
+    if len({source_after_auth_policy(b) for b in expected.values()})!=1:
+        raise ValueError('paired post-auth source claim required')
     channel_tail=[channel_tail_policy(b) for b in expected.values()]
     if channel_tail[0]!=channel_tail[1]:raise ValueError('paired channel tail RX required')
     idle=[b.get('pcm_idle_timeout_version',0) for b in expected.values()]

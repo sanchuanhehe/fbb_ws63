@@ -166,6 +166,135 @@ def source_after_llcp_observation(data,parent,version):
         exercised=bool(valid and row['runs']),full_acceptance=False)
 
 
+def check_auth_image(signed,version):
+    if type(version) is not int or version not in (0,1):
+        raise ValueError('typed post-auth image revision required')
+    for tag in (b'CYCLE_AUTH_CLAIM ',b'CYCLE_AUTH_SAMPLE '):
+        if signed.count(tag)!=version or (version and tag+b'version=1 index=' not in signed):
+            raise ValueError('post-auth image and selected record version disagree')
+
+
+def source_after_auth_policy(build,signed=None):
+    version=build.get('pcm_source_after_auth_version',0)
+    if type(version) is not int or version not in (0,1):
+        raise ValueError('typed post-auth source revision required')
+    if signed is not None:check_auth_image(signed,version)
+    if not version:return 0
+    required=dict(pcm_source_owner_version=1,pcm_host_source_claim_version=1,
+        pcm_source_prepare_version=1,pcm_rx_last_good_version=2,pcm_rx_wake_drain_version=4,
+        pcm_body_restart_version=1,pcm_host_wall_version=1,pcm_tx_cutoff_trace_version=1,
+        pcm_host_deadline_defer_version=1)
+    off=('pcm_relay_submit_defer_version','pcm_channel_tail_rx_version','pcm_claim_before_root_rx_version')
+    if (source_after_llcp_policy(build)!=1 or build.get('pcm_secure_experiment') is not True or
+        any(type(build.get(k)) is not int or build[k]!=v for k,v in required.items()) or
+        any(type(build.get(k,0)) is not int or build.get(k,0)!=0 for k in off)):
+        raise ValueError('post-auth claim requires the isolated secure retained Host comparison')
+    return version
+
+
+_AUTH_CLAIM='version index parent generation result checks blocked empty ready deferred taken calls accepted flushed errors saturated samples irq'
+_AUTH_SAMPLE='version index parent generation slot post frame ticket due generated claimed submitted flush mask result status irq'
+
+
+def _auth_claim_cycle(row,samples):
+    if (row['result'] or row['errors'] or row['saturated'] or
+        row['checks']!=row['blocked']+row['empty']+row['ready'] or
+        row['ready']!=row['deferred']+row['taken'] or
+        not len(samples)==row['samples']==min(row['taken'],2)):
+        raise ValueError('post-auth partition or retained count')
+    post=0
+    frame=-1
+    calls=accepted=flushed=0
+    for slot,s in enumerate(samples):
+        mask=s['mask']
+        if not (s['slot']==slot and post<s['post'] and frame<s['frame'] and mask in (0,1,3,7) and
+                0<s['due']<=s['generated']<=s['claimed'] and
+                (s['claimed']<=s['submitted'] if mask else not s['submitted'] and s['result']<0) and
+                (s['submitted']<=s['flush'] if mask==7 else not s['flush'] and not s['status']) and
+                bool(s['ticket'])==(s['result']==0)):
+            raise ValueError('post-auth sample order, phase or submit identity')
+        post,frame=s['post'],s['frame']
+        calls+=mask!=0
+        accepted+=s['result']==0
+        flushed+=mask==7
+    # The unseen suffix must itself be feasible. A flush can return after a
+    # failed submit, and a nonzero flush status is still a recorded return.
+    remaining=row['taken']-len(samples)
+    unseen_calls=row['calls']-calls
+    if not (0<=unseen_calls<=remaining and 0<=row['accepted']-accepted<=unseen_calls and
+            0<=row['flushed']-flushed<=unseen_calls):
+        raise ValueError('post-auth prefix incompatible with totals')
+
+
+def source_after_auth_observation(data,parent,stream,index,version):
+    """Read one STOP from the whole boot, retaining the two claims in output order."""
+    if type(version) is not int or version not in (0,1):
+        raise ValueError('typed post-auth source revision required')
+    marker=b'CYCLE_AUTH_'
+    if not version:
+        return dict(selected=False,observation_pass=marker not in data,exercised=False,full_acceptance=False)
+    groups={}
+    result=dict(selected=True,record=None,samples=[],observation_pass=False,exercised=False,full_acceptance=False)
+    try:
+        if not (type(index) is int and index in (0,1) and
+                all(type(x) is int and 0<x<2**32 for x in (parent,stream))):
+            raise ValueError('invalid post-auth cycle selector')
+        # Never filter by generation first: an orphan, torn line or stale sample
+        # must not silently disappear when the other STOP is being inspected.
+        prior=-1
+        for line in data.splitlines(keepends=True):
+            if marker not in line:continue
+            claim=b'CYCLE_AUTH_CLAIM' in line
+            tag,fields=('CYCLE_AUTH_CLAIM',_AUTH_CLAIM) if claim else ('CYCLE_AUTH_SAMPLE',_AUTH_SAMPLE)
+            row=_row(line,tag,fields,'PCM') if len(line)<=512 else None
+            if not row:raise ValueError('missing or malformed '+tag)
+            # The firmware emits fixed decimal fields, including the final IRQ
+            # marker and newline. _row alone also accepts unrelated text.
+            wire=('[AUDIOPCM] '+tag+' '+' '.join(f'{k}={row[k]}' for k in fields.split())).encode()
+            if line not in (wire+b'\n',wire+b'\r\n'):
+                raise ValueError('truncated or unexpected fields '+tag)
+            for key,value in row.items():
+                if key in ('result','status'):
+                    valid=-(2**31)<=value<=0
+                else:
+                    valid=0<=value<(2**64 if key in ('due','generated','claimed','submitted','flush') else 2**32)
+                if not valid:raise ValueError('invalid '+tag+' '+key)
+            i=row['index']
+            if row['version']!=1 or row['irq'] or row['parent']!=parent or not row['generation']:
+                raise ValueError('post-auth owner, version or context')
+            if claim:
+                if i not in (0,1) or i<=prior or (prior>=0 and row['generation']<=groups[prior][0]['generation']):
+                    raise ValueError('duplicate or stale post-auth cycle')
+                groups[i]=(row,[])
+                prior=i
+            elif i not in groups or i!=prior or row['generation']!=groups[i][0]['generation'] or len(groups[i][1])>=2:
+                raise ValueError('orphan or excess post-auth sample')
+            else:
+                groups[i][1].append(row)
+        if index not in groups or groups[index][0]['generation']!=stream:
+            raise ValueError('missing requested post-auth cycle')
+        result['record'],result['samples']=groups[index]
+        for row,samples in groups.values():_auth_claim_cycle(row,samples)
+        result.update(observation_pass=True,exercised=bool(result['record']['taken']))
+    except ValueError as exc:
+        result['error']=str(exc)
+    return result
+
+
+def auth_cycles(data,parent,windows,version):
+    """Do not credit a second generation from a previous STOP or a self-declared sample."""
+    if not version:
+        return source_after_auth_observation(data,parent,None,None,version)
+    cycles=[source_after_auth_observation(data,parent,w['generation'],i,version)
+            for i,w in enumerate(windows[:2])]
+    valid=len(windows)==2 and all(w['parent']==parent and w['index']==i and
+        w['valid']==w['frozen']==1 and (w['bytes'],w['period_us'])==(320,10000) and
+        c['observation_pass'] and all(w['start_us']<=s['generated']<=s['claimed']<=w['end_us']
+            for s in c['samples']) for i,(w,c) in enumerate(zip(windows,cycles)))
+    return dict(selected=True,cycles=cycles,observation_pass=valid,
+                exercised=valid and any(c['exercised'] for c in cycles),full_acceptance=False)
+
+
 def channel_tail_policy(build):
     version=build.get('pcm_channel_tail_rx_version',0)
     if type(version) is not int or version not in (0,1) or version and not source_after_llcp_policy(build):
@@ -211,6 +340,31 @@ def linked_channel_tail_rx(assembly,build):
     if not all(checks.values()):
         raise ValueError('channel tail RX call witness '+repr(checks))
     return dict(checks=checks,elf_sha256=layout['elf_sha256'],scope='selected actual call edges',full_acceptance=False)
+
+
+def linked_after_auth(assembly,build):
+    from kernel_context_evidence import image_layout,selected_functions
+    from wake_budget_evidence import _sites,logical_tail_sites
+    control='ws63_audio_control_poll'
+    gate='pcm_source_after_auth'
+    endpoint='audio_pcm_endpoint_claim_after_auth'
+    layout=image_layout(build)
+    selected=selected_functions(layout,assembly,(control,gate,endpoint))
+    poll=selected[control]['instructions']
+    sites={name:_sites(poll,name) for name in ('pcm_source_after_llcp',gate,
+        'audio_service_session_channel_poll')}
+    sites['ws63_parent_auth_poll'],wrappers=logical_tail_sites(poll,'ws63_parent_auth_poll')
+    for name in (endpoint,'pcm_priority_pass'):
+        sites[name]=_sites(selected[gate]['instructions'],name)
+    sites['ws63_native_work_auth_note']=_sites(selected[endpoint]['instructions'],'ws63_native_work_auth_note')
+    if not all(len(v)==1 for v in sites.values()):
+        raise ValueError('unresolved or duplicate post-auth call sites '+repr(sites))
+    at={k:v[0] for k,v in sites.items()}
+    if not (at['pcm_source_after_llcp']<at['ws63_parent_auth_poll']<at[gate]<
+            at['audio_service_session_channel_poll'] and at[endpoint]<at['pcm_priority_pass']):
+        raise ValueError('post-auth compiled call order '+repr(at))
+    return dict(elf_sha256=layout['elf_sha256'],sites=at,auth_wrappers=wrappers,scope='selected ELF call sites only',
+                full_acceptance=False)
 
 
 def linked_after_llcp(assembly,build,*,source=False):

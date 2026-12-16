@@ -2117,3 +2117,24 @@ for pool in OFF ON; do
   ctest --test-dir "$dir" -j8 --output-on-failure
 done
 ```
+
+**构建选择与独立观测。** 在 `79317e74a` 基础上增加隔离开关
+`--pcm-source-after-auth`。仅适用同配置的安全周期 BODY 两代试验。
+构建和活动前分别检查编译标记和签名应用，配对检查两端选择。两个
+STOP 按其自身 CYCLE_TIME 确认父链、代次和样本时段。空记录不算
+实际领取。每个保留前缀和其余总计均须可对账。缺记录和未声明标记拒绝。
+两代均有记录仍不能证明无线质量合格。
+
+23 组工具测试共 358 项通过。RAMMAP 与 RELAY_SUBMIT 四份旧 UART 离线
+重算的原始验收与历史 JSON 一致，两轮业务仍失败。把四份输入当作新格式
+均缺领取证据。仅完成离线准入，尚未实际 SDK 链接和运行。清单 10 项，
+摘要 `f04c18b727b7986f23bdeb1da328113578ed0434e43b6013eea8d63c708b88ad`。
+
+```bash
+r=artifacts/ws63-audio/relay-claim-tools-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+export PYTHONPATH=tools/ws63_audio
+python3 -B "$r/precheck-driver.py"
+bash "$r/tools.sh"
+python3 -B "$r/replay.py"
+```
