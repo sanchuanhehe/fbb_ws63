@@ -75,6 +75,39 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(r['points'][2]['unresolved_other'],1)
         self.assertEqual(r['branch_histogram'],{'0x0008':7,'0x0010':7})
 
+    def test_conditional_run_wrap_and_start_in_progress(self):
+        self.lead['due'] = 600000
+        samples = [self.read(10)]
+        for i,n in enumerate((6,14,18,18,19),1):
+            e = 10+8*i
+            samples.append(self.read(e,n%16,n,clean=11,starts=e+i%2,
+                                     slots=[16]*min(16,n) if n<=18 else [16,16,80]+[16]*13))
+        r = self.replay(self.raw(*samples))
+        self.assertFalse(r['interval_coverage'])
+        self.assertEqual(h.anchored_run(r),dict(anchor_points=[3,4],last_point=5,stored=[16]*18+[80]))
+        self.assertFalse(r['interval_coverage'])
+        for bad in (self.read(50,3,19,clean=11,slots=[16]*16,bit5=1),
+                    self.read(50,3,19,clean=11,slots=[8]+[16]*15),
+                    self.read(50,3,19,clean=11,slots=[16,16,1]+[16]*13),
+                    self.read(50,4,19,clean=11,slots=[16]*16),
+                    self.read(50,3,19,clean=11,slots=[16]*16,code9=49),
+                    self.read(50,3,19,clean=12,slots=[16]*16)):
+            with self.assertRaises(ValueError):
+                h.anchored_run(self.replay(self.raw(*samples[:-1],bad)))
+
+    def test_cursor_modulo_without_anchor_does_not_resolve_the_run(self):
+        # One append before the last clear plus an unfinished append at
+        # each read is consistent with the apparent modulo agreement.
+        points = [self.read(10)]
+        for i in range(1,4):
+            points.append(self.read(10+8*i,i,i,clean=11,slots=[16]+[80]*(i-1)))
+        with self.assertRaisesRegex(ValueError,'no bit0-only'):
+            h.anchored_run(self.replay(self.raw(*points)))
+        points.append(self.read(42,3,3,clean=11,slots=[16,80,80]))
+        points[1] = (points[1],self.read(18,1,1,clean=11,slots=[8]))
+        with self.assertRaisesRegex(ValueError,'incomplete'):
+            h.anchored_run(self.replay(self.raw(*points)))
+
     def test_unknowns_never_become_zero_counts(self):
         a=self.read(10)
         b=self.read(18,3,3,slots=[16]*3)

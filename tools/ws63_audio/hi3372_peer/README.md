@@ -2853,3 +2853,17 @@ observe_3372.member_clock_exit_evidence 仅确认故障终态，保留本地 STO
 只核两版调用点、原厂构造器和历史 0x2811 记录，不接设备。
 
     bash artifacts/ws63-audio/hi3372-native-group-profile-20261216/check.sh
+
+#### 对照两轮已封存的 AC1 和 PARENT_IV
+
+在仓库根用 Python 3 读取原始窗口、清单、实装文件与配对记录。无需设备。
+
+    export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer
+    python3 -B tools/ws63_audio/hi3372_peer/tx_retire_track.py --iv-contrast
+    python3 -B -m unittest test_member_history test_tx_retire_track
+
+输出 JSON。退出 0 仅表示二者可对照。原相邻区间未决数见 original_unresolved。
+在同一成员单写、可见顺序一致、无隐式复位和回绕的假设下，以 bit0 单独增长
+的区间锁定状态环相位。按首次生成前、跨提交、首受理快照后拆分 other。
+T 侧仅按同号排程分段，无同包推断。缺少受理前后快照、相位约束或跨窗混用时
+退出 1。不修改原业务判据或报告，不涉及烧录、复位或主动无线操作。

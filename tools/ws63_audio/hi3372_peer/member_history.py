@@ -100,6 +100,59 @@ def _interval(prev, item):
     return None
 
 
+def anchored_run(history):
+    """Conditional order of +158 masks, never a mapping to radio events.
+
+    For this one short, serialized, ordered bmic trace only. A full interval
+    of bit0 advances with no clean or other count advancing rules out a
+    pending cursor at its *left* edge. If k entries preceded the last reset,
+    that cursor is (other-k)%16. The first post-reset sample bounds k < 16.
+    Keep this stronger assumption separate from the adjacent-pair replay.
+    """
+    points = history['points']
+    if not (history['bound'] and not history['capacity_reached'] and
+            4 <= len(points) == history['used'] < LIMIT):
+        raise ValueError('need a bounded member history')
+    snapshots = []
+    for i, point in enumerate(points):
+        s = point['first']
+        if (point['point'] != i or not point['statistics_valid'] or s != point['last']
+                or (i and (point['delta_issue'] or not point['delta']))
+                or s['event'] != s['code9'] or s['starts'] - s['code9'] not in (0, 1)
+                or s['clean'] + s['bit0'] + s['other'] != s['code9']
+                or s['code67'] or s['removed'] or s['code8'] or s['insert_failed']):
+            raise ValueError('incomplete member accounting')
+        snapshots.append(s)
+    initial, first = snapshots[:2]
+    if (initial['other'] or initial['cursor'] or any(initial['slots'])
+            or first['clean'] <= initial['clean'] or not 0 < first['other'] < 15):
+        raise ValueError('missing initial cursor or reset bound')
+    stop = next((i for i in range(2, len(points)) if snapshots[i]['clean'] != first['clean']), len(points))
+    last = snapshots[stop-1]
+    if not last['cursor'] or last['other'] != snapshots[-1]['other']:
+        raise ValueError('ambiguous final reset or second run')
+    anchor = next((i for i in range(1, stop-1)
+                   if snapshots[i+1]['bit0'] > snapshots[i]['bit0']
+                   and snapshots[i+1]['other'] == snapshots[i]['other']), None)
+    if anchor is None:
+        raise ValueError('no bit0-only progress to exclude pending append')
+    mask_order = []
+    for i in range(1, stop):
+        prev, curr = snapshots[i-1:i+1]
+        count = curr['other'] - prev['other']
+        if curr['cursor'] != curr['other'] % 16 or not 0 <= count < 15:
+            raise ValueError('cursor phase or overwrite')
+        touched = [(prev['other']+j) % 16 for j in range(count)]
+        if any(x != y and k not in touched for k,(x,y) in enumerate(zip(prev['slots'], curr['slots'], strict=True))):
+            raise ValueError('unaccounted slot change')
+        stored = [curr['slots'][slot] for slot in touched]
+        if (any(v & ~0x3b7f or v & 1 or not v & 0x3b3f for v in stored)
+                or sum(bool(v & 32) for v in stored) != curr['bit5'] - prev['bit5']):
+            raise ValueError('invalid stored mask or bit5 subset')
+        mask_order.extend(stored)
+    return dict(anchor_points=[anchor,anchor+1], last_point=stop-1, stored=mask_order)
+
+
 def member_history(raw, binding, group, lead, fg):
     """Use the same sealed inputs as group_install_points. Never bridge an invalid point."""
     from syncword_reference import encode

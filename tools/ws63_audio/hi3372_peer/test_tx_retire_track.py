@@ -124,6 +124,42 @@ class MemberQueue(unittest.TestCase):
 
 
 class ProtectedAc1(unittest.TestCase):
+    def test_contrast_is_bound_to_two_independent_seals(self):
+        self.assertEqual(x.selected_window(['--iv-contrast']), 'iv-contrast')
+        with patch('sys.stderr'), self.assertRaises(SystemExit):
+            x.selected_window(['--iv-contrast','--parent-iv'])
+        with patch.object(x.media, 'review', side_effect=ValueError('wrong seal')):
+            self.assertFalse(x.iv_contrast()['complete'])
+
+    @unittest.skipUnless(all((x.old.BASE/name/'SHA256SUMS').is_file()
+                             for name in (x.AC1_TRIAL,x.PARENT_IV_TRIAL)), 'both protected trials required')
+    def test_first_submit_is_bracketed_not_an_event_assignment(self):
+        previous = None
+        for name,early,late,missing in ((x.AC1_TRIAL,25,3,20),(x.PARENT_IV_TRIAL,26,4,21)):
+            p, t = x.media.review(x.old.BASE/name), x.report(name)
+            result = x._contrast_window(name,p,t)
+            m = result['g_masks']
+            self.assertEqual(m['before_generation'],{'0x0010':early})
+            self.assertEqual(m['straddling_submission'],{'0x0010':7})
+            self.assertEqual(m['later'],{'0x0050':late})
+            self.assertEqual(m['branch'],{'0x0010':early+7+late})
+            self.assertEqual(m['original_unresolved'],missing)
+            self.assertEqual(result['g_media']['callbacks'],0)
+            self.assertEqual(result['t_media']['received'],0)
+            self.assertEqual(sum(result['t_rx_before_index'].values()),37)
+            if previous is not None:
+                with self.assertRaisesRegex(ValueError,'crossed'):
+                    x._contrast_window(name,p,previous)
+            previous = t
+            for obj,key,value in ((p,'manifest','0'*64),(t['peer'],'generation',2),
+                                  (p['member_counters']['points'][2],'event',51),
+                                  (p['group_install']['points'][2],'accepted',0),
+                                  (p['fangge'],'first_generated',0),
+                                  (p['member_history']['points'][5],'accepted',0),
+                                  (t['scope'],'parent',2),(t,'complete',False)):
+                with self.subTest(key=key), patch.dict(obj,{key:value}), self.assertRaises(ValueError):
+                    x._contrast_window(name,p,t)
+
     def test_exclusive_and_separate_seal(self):
         self.assertEqual(x.selected_window(['--ac1']), x.AC1_TRIAL)
         with patch('sys.stderr'), self.assertRaises(SystemExit):

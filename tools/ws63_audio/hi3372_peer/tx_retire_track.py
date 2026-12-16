@@ -342,6 +342,93 @@ def report(window=TX_RETIRE_TRIAL):
     return out
 
 
+def _mask_sections(p):
+    """Bracket the first G submission with two different local observations."""
+    from member_history import anchored_run, RX, EVENTS
+    h, g = p['member_history'], p['fangge']
+    anchored = anchored_run(h)
+    points = h['points']
+    m = p['member_counters']['points'][2]
+    a = p['group_install']['points'][2]
+    pre = max((q for q in points if q['end_us'] < g['first_generated'] and not q['accepted']),
+              key=lambda q: q['point'], default=None)
+    require(pre is not None and pre['point'] < anchored['last_point'] and
+            a['valid'] and a['accepted'] == 1 and a['point'] == m['point'] == 2 and
+            a['event'] == m['event'] == p['member_auth']['event'] and
+            m['bound'] and m['statistics_valid'] and m['first'] == m['last'] and
+            g['first_generated'] <= a['begin_us'] <= a['end_us'], 'first G admission bracket')
+    after = points[pre['point']+1]
+    left, mid, right = pre['last'], m['first'], after['first']
+    require(a['end_us'] < after['begin_us'] and after['accepted'] >= 1 and
+            mid['code9'] == a['event'] == mid['clean'] + mid['bit0'] + mid['other'] and
+            all(left[k] <= mid[k] <= right[k] for k in RX+EVENTS+('insert_failed',)) and
+            left['window'] == mid['window'] == right['window'] and
+            left['route'] == mid['route'] == right['route'], 'G counters cross an unobserved boundary')
+    def histogram(values):
+        return dict(sorted(Counter(f'0x{x:04x}' for x in values).items()))
+    lo,hi = left['other'],mid['other']
+    stored = anchored['stored']
+    return dict(anchor_points=anchored['anchor_points'], last_run_point=anchored['last_point'],
+                before_generation_through_event=left['event'], after_accept_sample_event=a['event'],
+                before_generation=histogram(stored[:lo]), straddling_submission=histogram(stored[lo:hi]),
+                later=histogram(stored[hi:]), branch=histogram(v & 0x3b3f for v in stored),
+                original_unresolved=h['unresolved_other'], final_counts=points[-1]['counts'])
+
+
+def _contrast_window(window, p, t):
+    """Both reports must refer to the same sealed run, roles and child schedule."""
+    b = p['binding']
+    variant = window == PARENT_IV_TRIAL
+    checks = ('open_member', 'dual_path', 'start_reply', 'reverse_start', 'same_member',
+              'paired_observation', 'suite_both_ac1', 'suite_binding', 'source_order')
+    require(window in (PARENT_IV_TRIAL, AC1_TRIAL) and t['complete'] and
+            window == p['window'] == t['window'] and p['manifest'] == t['seal_sha256'] and
+            t['peer'] == dict(connection=b['g_connection'], generation=b['g_generation'],
+                              set=b['external_set'], handle=b['g_handle'], label=b['label']) and
+            t['group_clock']['anchor'] == b['instant'] and
+            all(p['fangge_checks'][k] for k in checks), 'crossed or incomplete pair')
+    link = p['link_setup']
+    require(link['complete'] and link['public_words_match'] and link['t_matches_at_samples'] and
+            link['observed_same_relation' if variant else 'observed_different_relation'] and
+            t['scope']['parent'] == link['record']['generation'] and
+            t['scope']['epoch'] == link['record']['epoch'] and t['scope']['handle'] == link['record']['iob']
+            and b['t_acb'] == link['record']['acb'], 'protected input observation')
+    sections = _mask_sections(p)
+    boundary = sections['after_accept_sample_event']
+    rows = t['rows']
+    require([r['event'] for r in rows] == list(range(t['lo'],t['hi']+1)) and
+            t['lo'] < boundary <= t['hi'], 'T ticket range or group index')
+    ws, fg = p['ws63'], p['fangge']
+    source, = ws['FAULT_SOURCE_RUN']
+    end, = ws['END']
+    require(t['scope']['source'] == source['generation'] and source['generated'] == len(rows)
+            and p['member_history']['generation'] == b['g_generation'] == fg['generation'],
+            'source generation or coverage')
+    split = boundary-t['lo']
+    return dict(window=window, manifest=p['manifest'], binding=b, g_masks=sections,
+                g_source_span_us=fg['last_generated']-fg['first_generated'],
+                g_media={k:fg[k] for k in ('generated','accepted','callbacks','valid','consumed','zeros')},
+                t_source_span_us=source['last_us']-source['first_us'],
+                t_media={k:end[k] for k in ('submitted','received','consumed','zero')},
+                t_loaded_range=[t['lo'],t['hi']], t_status_bins=ws['RX_STATUS_BIN'],
+                t_rx_before_index=dict(Counter(r['rx_class'] for r in rows[:split])),
+                t_rx_from_index=dict(Counter(r['rx_class'] for r in rows[split:])),
+                t_retire_exceptions=[r['ticket'] for r in rows if not r['retire_index_match']])
+
+
+def iv_contrast():
+    result = dict(complete=False, windows=[], scope=(
+        'Offline conditional G mask order under single-writer, ordered visibility and no hidden reset or wrap. '
+        'T split uses the same scheduled group number only. No packet join, RF, MIC, causal or delivery verdict.'))
+    try:
+        for name in (AC1_TRIAL, PARENT_IV_TRIAL):
+            result['windows'].append(_contrast_window(name, media.review(old.BASE/name), report(name)))
+        result['complete'] = True
+    except (ValueError, OSError, TypeError, KeyError, IndexError) as exc:
+        result['reason'] = str(exc)
+    return result
+
+
 def selected_window(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     pair = parser.add_mutually_exclusive_group()
@@ -355,10 +442,13 @@ def selected_window(argv=None):
                       help='replay the separate AC1 T window with its unchanged MEMBER_AUTH G')
     pair.add_argument('--parent-iv', action='store_const', dest='window', const=PARENT_IV_TRIAL,
                       help='replay the sealed PARENT_IV T window with the unchanged MEMBER_AUTH G')
+    pair.add_argument('--iv-contrast', action='store_const', dest='window', const='iv-contrast',
+                      help='compare two sealed protected trials with conditional G cursor evidence')
     return parser.parse_args(argv).window or TX_RETIRE_TRIAL
 
 
 if __name__ == '__main__':
-    result = report(selected_window())
+    selected = selected_window()
+    result = iv_contrast() if selected == 'iv-contrast' else report(selected)
     print(json.dumps(result, sort_keys=True, indent=2))
     sys.exit(0 if result['complete'] else 1)
