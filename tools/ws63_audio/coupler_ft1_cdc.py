@@ -23,8 +23,8 @@ from tx_retire_relation import active_uart, event_binding
 WINDOW = 'hi3372-ccm-dual-window-20261216'
 # Fill separately after reviewing the frozen plan, then the original input seal.
 # No runtime pin arguments. Neither a directory name nor a checksum inside it enrolls a trial.
-PLAN_SHA256 = None
-INPUT_SEAL = None
+PLAN_SHA256 = '0ba06f7a46f844239c8b750cf0bb29e501d82af1808e6ab5f4bac1136a64c74e'
+INPUT_SEAL = '5e7d5fefa2bd414181a8e68bc6a7589e55a08abad8b993c0c04fde2c6c774990'
 HASH = re.compile('[0-9a-f]{64}')
 PASSIVE = ('result.json', 'armed.json', 'receiver.json', 'trigger.json', 'ssh.jsonl',
            'transition.iq16', 'transition.rx1.iq16', 'transition.rx2.iq16')
@@ -107,7 +107,7 @@ def bind_member(raw, plan, read):
     return identity, mapped, tx
 
 
-def evidence(trial):
+def evidence(trial, *, diagnose_agc=False):
     check = seal(trial)
     def data(name):
         return check(name).read_bytes()
@@ -170,7 +170,7 @@ def evidence(trial):
             <= receipt['trigger']['request_monotonic_ns']
             and receipt['trigger']['announcement'] == marker and receipt['delay_ns']==aux['trigger_delay_ns'],
             'foreign or stale receiver arm')
-    rec, channels, raw_bytes = ft.dual_record(trial, plan_bytes)
+    rec, channels, raw_bytes = ft.dual_record(trial, plan_bytes, diagnose_agc=diagnose_agc)
     require(raw_bytes == uart and rec['raw_uart_sha256'] == t['uart_sha256'], 'T UART changed')
     return rec, identity, channels, mapped, startup
 
@@ -229,19 +229,29 @@ def summarize(rows, table, startup):
                 absolute_frequency_verified=False, calibrated_error_us=None, performance_eligible=False)
 
 
-def review(trial, workers):
-    record, ident, channels, mapped, startup = evidence(trial)
+def review(trial, workers, *, packet_evidence=False, diagnose_agc=False):
+    record, ident, channels, mapped, startup = evidence(trial, diagnose_agc=diagnose_agc)
     rows = ft.dual_scan(channels, ident, workers)
+    table = ft.predict(mapped)
+    summary = summarize(rows,table,startup)
+    if packet_evidence:
+        from coupler_ft1_identity import packet_matrix
+        summary['packet_matrix'] = packet_matrix(summary, table, ident, record)
     return dict(version=1, trial=WINDOW, seal=INPUT_SEAL, plan_sha256=PLAN_SHA256, identity=ident,
                 instrument=record, centres_mhz=list(ft.CENTRES),
                 scope='CDC1 only. FT1 2 MHz digital bins. Frequency and role assignments conditional '
                       'on map models and complete samples. CRC24 is not MIC or proof of media.',
-                **summarize(rows,ft.predict(mapped),startup))
+                **summary)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trial',type=Path)
     parser.add_argument('--workers',type=int,default=1,choices=range(1,7))
+    parser.add_argument('--packet-evidence',action='store_true',
+                        help='audit per-channel rails, event ambiguity and leave-one-out schedule fits')
+    parser.add_argument('--diagnose-agc',action='store_true',
+                        help='separate changing slow-attack telemetry from restored RF controls')
     args = parser.parse_args()
-    print(json.dumps(review(args.trial.absolute(),args.workers),indent=2,allow_nan=False))
+    print(json.dumps(review(args.trial.absolute(),args.workers,packet_evidence=args.packet_evidence,
+                            diagnose_agc=args.diagnose_agc),indent=2,allow_nan=False))

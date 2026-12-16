@@ -246,7 +246,39 @@ def evidence(trial):
     return record, identity, channels, t, tx_pd_startup(uart)
 
 
-def dual_record(trial, plan):
+def restored_controls(meta):
+    """Check Receiver.restore() for this slow-attack → manual → slow-attack run.
+
+    The capture-side after_dual is sampled *before* restoring the settings.
+    Do not treat a varying AGC telemetry read as a manual setting or hide the
+    old byte-for-byte snapshot failure.
+    """
+    from passive_rx2 import ATTRS, DUAL_PROFILE
+    import re
+
+    prev, active, post = (meta[k] for k in ('before', 'actual', 'after'))
+    gain = 'in_voltage1_hardwaregain'
+    mode = 'in_voltage1_gain_control_mode'
+    require(meta['configured'] is True and meta['restored'] is True and meta['dual_profile'] == DUAL_PROFILE
+            and prev.keys() == active.keys() == post.keys() == set(ATTRS)
+            and prev[mode] == post[mode] == 'slow_attack' and active[mode] == 'manual'
+            and active[gain] == '0.000000 dB' and active['out_altvoltage1_TX_LO_powerdown'] == '1'
+            and all(prev[k] == post[k] for k in ATTRS if k != gain)
+            and all(re.fullmatch(r'-?[0-9]+[.][0-9]{6} dB', v[gain]) for v in (prev,post))
+            and meta['scan_before'] == meta['scan_after'] == ['0']*4
+            and meta['buffer_length_before'] == meta['buffer_length_after'] == '4096',
+            'unexpected stored RF controls, scan mask or buffer length')
+    for stage in ('configured_dual','after_dual'):
+        rx1, rx2 = meta[stage]['inputs']
+        require(rx1['mode'] == 'slow_attack' and rx2['mode'] == 'manual' and rx2['gain_db'] == 0
+                and all(i['port']=='B_BALANCED' and i['hz']==RATE and i['bandwidth']==10000000
+                        for i in (rx1,rx2)), 'wrong active gain or receive path')
+    return dict(settings_restored=True, identical_snapshots=prev==post,
+                gain_mode=prev[mode], gain_before=prev[gain], gain_after=post[gain],
+                active_mode=active[mode], active_gain=active[gain])
+
+
+def dual_record(trial, plan, *, diagnose_agc=False):
     """Shared receipt and raw IQ checks, after a caller-specific frozen plan gate."""
     import passive_transition
     config = json.loads(plan)
@@ -256,9 +288,10 @@ def dual_record(trial, plan):
     cap, = meta['captures']
     layout = meta['configured_dual']
     cfg = config['passive_iq_auxiliary']
+    settings = restored_controls(meta) if diagnose_agc else None
     require(receipt['boot'] == cfg['boot'] == meta['boot_id'] and receipt['serial'] == cfg['serial']
             and receipt['complete'] and receipt['restored'] and meta['restored']
-            and meta['before'] == meta['after'] and receipt['summary'] == cap['summary']
+            and (settings is not None or meta['before'] == meta['after']) and receipt['summary'] == cap['summary']
             and receipt['plan_sha256'] == hashlib.sha256(plan).hexdigest()
             and receipt['trigger'] == json.loads((p/'trigger.json').read_bytes()),
             'unbound instrument or failed acquisition')
@@ -306,6 +339,8 @@ def dual_record(trial, plan):
                   receiver_read_s=cap['command_elapsed_s'], first_output_seen_s=cap['first_output_delay_s'],
                   sample_loss=cap['sample_loss'], nominal_s=SCANS/RATE,
                   source_overlap_by_clocks=False, raw_uart_sha256=hashlib.sha256(uart).hexdigest())
+    if settings is not None:
+        record['agc_review'] = settings
     return record, channels, uart
 
 

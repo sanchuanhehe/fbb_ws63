@@ -10526,3 +10526,11 @@ SSH 主机身份、IIO 和同一授权的正常登录。TRIAL/passive-transition
 交织 IQ、两路拆分、回执和恢复结果。离线 python3 -B tools/ws63_audio/coupler_ft1_cdc.py
 TRIAL --workers 4 依赖 NumPy/SciPy、同轮已封存应用回读、UART、IQ 与控制记录，
 不访问设备。输出条件解码、独立 CRC 与缺证字段。未封存时拒绝执行。
+
+CDC1 离线复核（只读，Python 3.11+、NumPy、SciPy，仓库根目录）
+  PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B tools/ws63_audio/coupler_ft1_cdc.py artifacts/ws63-audio/hi3372-ccm-dual-window-20261216 --packet-evidence --diagnose-agc --workers 4
+只读已封存的双路 IQ、回执、安装和 UART，标准输出为 JSON。默认仍要求前后
+快照完全相等。--diagnose-agc 另查原接收器恢复条件、主动采集期两路增益、
+扫描掩码和缓冲长度，保留自动增益瞬时读数及原相等判据。--packet-evidence
+增加逐路触顶计数、直接和混叠候选及依次留出检验。无配准时保留空集。
+不访问设备，不导出安全材料，不把模型归属或 CRC 当作 MIC。

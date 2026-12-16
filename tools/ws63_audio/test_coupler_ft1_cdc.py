@@ -10,6 +10,51 @@ import coupler_ft1_cdc as c
 from test_coupler_ft1 import frame, waveform
 
 
+class RestoredControls(unittest.TestCase):
+    @staticmethod
+    def capture():
+        from passive_rx2 import DUAL_PROFILE
+        saved = dict(in_voltage_sampling_frequency='30720000', in_voltage_rf_bandwidth='18000000',
+                     out_altvoltage0_RX_LO_frequency='2400000000', in_voltage1_gain_control_mode='slow_attack',
+                     in_voltage1_hardwaregain='65.000000 dB', out_altvoltage1_TX_LO_powerdown='0', ensm_mode='fdd')
+        active = dict(saved, in_voltage1_gain_control_mode='manual', in_voltage1_hardwaregain='0.000000 dB',
+                      out_altvoltage1_TX_LO_powerdown='1')
+        rf = dict(port='B_BALANCED', hz=c.ft.RATE, bandwidth=10000000)
+
+        def layout():
+            return dict(inputs=[dict(rf,mode='slow_attack',gain_db=67), dict(rf,mode='manual',gain_db=0)])
+        return dict(configured=True, restored=True, dual_profile=DUAL_PROFILE.copy(),
+                    before=saved, actual=active, after=dict(saved,in_voltage1_hardwaregain='69.000000 dB'),
+                    scan_before=['0']*4, scan_after=['0']*4, configured_dual=layout(), after_dual=layout(),
+                    buffer_length_before='4096', buffer_length_after='4096')
+
+    def test_restore_and_telemetry_are_both_retained(self):
+        verdict = c.ft.restored_controls(self.capture())
+        self.assertTrue(verdict['settings_restored'])
+        self.assertFalse(verdict['identical_snapshots'])
+        self.assertEqual((verdict['gain_before'],verdict['gain_after']),('65.000000 dB','69.000000 dB'))
+
+    def test_manual_or_changed_control_never_passes(self):
+        for stage, field, value in [('actual','in_voltage1_hardwaregain','1.000000 dB'),
+                                    ('before','in_voltage1_gain_control_mode','manual'),
+                                    ('after','ensm_mode','alert'), ('after','in_voltage1_hardwaregain','NaN'),
+                                    ('after','in_voltage_rf_bandwidth','10000000')]:
+            meta = self.capture()
+            meta[stage][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                c.ft.restored_controls(meta)
+
+    def test_post_readback_masks_and_active_ports(self):
+        for patch in [dict(restored=False),dict(scan_after=['1']*4),dict(buffer_length_after='8192')]:
+            with self.assertRaises(ValueError):
+                c.ft.restored_controls(dict(self.capture(),**patch))
+        for stage in ('configured_dual','after_dual'):
+            meta = self.capture()
+            meta[stage]['inputs'][1]['gain_db'] = 1
+            with self.assertRaises(ValueError):
+                c.ft.restored_controls(meta)
+
+
 class Inputs(unittest.TestCase):
     def test_no_self_enrollment_or_copied_window(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(c.follower, 'ROOT', Path(temp)):
