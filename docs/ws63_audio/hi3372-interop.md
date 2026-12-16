@@ -9272,3 +9272,63 @@ joint.log 670 项和 80 项、live_map 夹具通过，drill.log 32 项含新增 
 保留未知。0x8010 不是已证的 IOB MIC 状态。现有 T 通用 SYMC 和 G Host 均缺
 同包绑定的独立接口。会话退休时即时擦除，不延长到 IQ 下载。完整性结论与正式回调、
 逐帧内容、数字消费、STOP/RELEASE、credit 清退分别验收，保留故障不重试。
+
+### 2026-12-16　CDC1 一轮正常加密 PCM、故障退场与同代复读
+
+**部署通过，媒体失败。** 部署提交 39cef0bccbb2b3304aaa323d3a2dd38e43d550f2。
+一次固定方格 G／309 T，AC1，先收 400 ms，320 B/10 ms。未补跑、未续用
+PARENT_IV 诊断。RF 见 f710df8bd 和 coupler-rf-evidence.md。以下目录均相对
+artifacts/ws63-audio/，后缀统一为 -20261216。原始 hi3372-ccm-dual-window
+的 410 项 SHA256SUMS 摘要
+`5e7d5fefa2bd414181a8e68bc6a7589e55a08abad8b993c0c04fde2c6c774990`。
+frozen.sha256 的 1469 条输入及部署回执在观察前后均匹配，摘要 771e7957…f99e。
+
+* 309 的 preimage309、flash309、readback309 对应 [0x230000,0x3c6000)，
+  原区 78b9d611…6b511 与上一轮逐字节相符，写后 1,662,976 B
+  `c21ecab3b3ff53b0bb7ecb13a0f0e8d57dbde5f69c397e2359b1c246c84aa4dc`。
+* 方格 preflight3372 复核旧 44 项。ram-loader/pmu.exit=1，OpenOCD
+  在芯片复位后报告调试释放异常。P2 独立接收 30,720 B RAM 下载器并返回
+  5a a5。未追加复位。flash3372 下新增扇区及 ACPU 全区均实读，原区
+  0efa7701…948bb。写后 [0x2d000,0x155000) 1,212,416 B
+  `376e14e3008e50409f497296c87a342bf64b8ff8ba5b7c6f402c4b05303c1b39`。
+  配套应用签名 4378c921…、原厂蓝牙镜像 79ff4ed4…。隔离启动核对空闲。
+* observe/23121309.uart.bin SHA-256
+  `f8aa28a2c72ad157e8c550e67de812d1e9eda56dc01b3b432649dac5375a376a`。
+  同窗 observed-3372/、observe-exits.json 双端脚本退出 0。原厂配置、
+  OPEN、同成员路径、正反 START 观察成立。父连接 G=1、T ACB=0，两地代次
+  均为本地 1，G 组 8／标签 0／槽 0／成员 0xa2，T IOB=1，子链 PID
+  0x397bf5、instant 49080。归属依据实测绑定和 B2，非代次数字相等。
+
+**实测分母。** 每端名义 300 帧，30 秒是观察窗口。读取
+hi3372-ccm-dual-result 的 paired.json、retirements.json、flow.json。
+前者 exit=1，后两者取证成功。仓库根执行
+`bash artifacts/ws63-audio/hi3372-ccm-dual-result-20261216/evaluate.sh check`
+逐字节重放。以下均为本地时钟，未做跨端延迟判定。
+
+| 项目 | 方格 G | 309 T |
+|---|---|---|
+| 生成及本地受理 | 69，首末生成跨度 681109 µs，源区间 698445 µs | 99，首末生成跨度 981527 µs，首帧至观察停止 991587 µs |
+| 发送路径 | 首 320 B 向量 A4 检查通过，68 笔进入 A4，PSN 68 本地取消 | 98 笔装入、归还及收取，全部 UNCONFIRMED，1 笔下交前取消 |
+| 接收路径 | 最后可靠双读在事件 110，合格空 13、bit0 59、other 38、合格非空 0。点 13 两次读数不同。ICB 入口 0 | 117 项中合格空 46、0x8001/0 共 14、0x8008/324 共 6、0x8010/324 共 51。入队 0，首项 0x8010 在事件 52 |
+| 正式有效交付／消费／补零 | 0／0／0 | 0／0／0 |
+
+**清退通过仅限故障隔离。** 历史门禁 exit-gate.err 保留。其首个失败条件为
+member_queue.host_prefix=false。G 首次受理的双读 0x88 存在，CM 状态
+0x11 另有有效算法指示。末笔未进 A4 造成全程集合不等，首队列绑定、完整
+间隔、cm_observed 等原失败保留。这里不沿用上一轮 DOWN 后迟还分支。
+本轮末笔 PSN 68 进入和返回时已 DOWN。SDK、Host 与 HCI 返回集合 0..68，
+A4 入口及成功返回集合 0..67，事件 9 为同成员总量 68，不是逐 PSN 空口确认。
+另有 2 个 foreign 事件单列。末次 A4 额度事件前、后、DOWN 的次序
+135/136/137，各 pending=1/0/0、credit=15/16/16。第 69 笔没有虚构的完成。
+duplex_exit 在 7760020 µs 已观察到失权，早于两个 stop_exit。
+STOP 方法提交未确认，正常 RELEASE、同启动复用和完整媒体额度判据仍失败。
+
+原厂 0x2804 回执组 8、状态 0。成员 DOWN、组节点移除、双路径取消、组内
+计数归零。方格仍隔离，host_clear、paths.retired 和 controller.retired
+均未成立。309 父已断，TXPD、缓冲、收发池及借用归零、credit=2。
+独立只读归档 hi3372-ccm-dual-isolation 二次核实同代 45 项和两份代码身份，
+读前后 allrunning=1，未复位、未写入。SHA256SUMS 摘要
+`292e390f63bcf299d4c7de38a201fafd04caca0db0bb5b9eb828d1c624a121aa`。
+hi3372-ccm-dual-retirement 保存脚本、前后占用和门禁输出，摘要
+`31d5829e247bbb34de88a67d7cf6f283a95ae5389f3694d2107eb9e44b6a7953`。
+exit-tests.log 198 项及细化后 regression.log 19 项是重叠的离线测试。

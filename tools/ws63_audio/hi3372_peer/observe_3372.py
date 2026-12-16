@@ -725,6 +725,10 @@ AC1_ISOLATION = ARTIFACTS/'hi3372-ac1-isolation-20261216'
 AC1_DEPLOYMENT = '403cbbc4ba65a6f0c2d2af2483baaeccbd103c7a'
 PARENT_IV_ISOLATION = ARTIFACTS/'hi3372-parent-iv-isolation-20261216'
 PARENT_IV_DEPLOYMENT = 'ab5efeac862eba5f6d67fe1185ec1b9bdafc0475'
+CCM_DUAL_ISOLATION = ARTIFACTS/'hi3372-ccm-dual-isolation-20261216'
+CCM_DUAL_DEPLOYMENT = '39cef0bccbb2b3304aaa323d3a2dd38e43d550f2'
+# Freeze only after checking the real, sealed fault. No inherited success or fault counts.
+CCM_DUAL_EXIT = (69, 98, 1)  # G accepted, T dispatched, T cancelled before dispatch
 MEMBER_HISTORY_ISOLATION = ARTIFACTS/'hi3372-member-history-isolation-20261214'
 MEMBER_HISTORY_DEPLOYMENT = 'a5410f376e673f00732b93273eda108ab6e88c12'
 
@@ -759,6 +763,94 @@ def _member_archives():
     for trial, folder in ((AC1_TRIAL, AC1_ISOLATION), (PARENT_IV_TRIAL, PARENT_IV_ISOLATION)):
         yield MemberIsolation(ARTIFACTS/trial, folder, auth/'flash3372', MEMBER_AUTH_RELEASE,
                               ARTIFACTS/'hi3372-member-auth-20261214/checked/application.elf', 44)
+    dual = ARTIFACTS/CCM_DUAL_TRIAL
+    yield MemberIsolation(dual, CCM_DUAL_ISOLATION, dual/'flash3372', CCM_SELECTOR_RELEASE,
+                          ARTIFACTS/'hi3372-ccm-select-20261216/checked/application.elf', 45)
+
+
+def _ccm_exit_pins():
+    """No default counts and no fallback to a previous fault or deployment."""
+    from tx_retire_relation import edge_profile
+
+    seal, _ = edge_profile(CCM_DUAL_TRIAL)
+    if (not isinstance(CCM_DUAL_EXIT, tuple) or len(CCM_DUAL_EXIT) != 3
+            or not all(type(n) is int and 0 <= n <= 300 for n in CCM_DUAL_EXIT)
+            or not min(CCM_DUAL_EXIT[:2]) or sum(CCM_DUAL_EXIT[1:]) > 300):
+        raise ValueError('unbound CDC1 deployment or fault counters')
+    return seal, CCM_DUAL_DEPLOYMENT, CCM_DUAL_EXIT
+
+
+def _ccm_exit_observations(trial, report):
+    """Use only the two existing public trace records. Never infer a packet or a MIC."""
+    from ccm_selector import follower_points, member_points
+
+    d, t = trial/'observed-3372', trial/'observe'
+    recorded = json.loads((d/'result.json').read_bytes())
+    link = report['link_setup']
+    if (recorded['hi3372_signed_sha256'] != CCM_SELECTOR_SIGNED or
+            recorded['snapshot_log_sha256'] != _retired_probe_hash(
+                d, CCM_SELECTOR_LAYOUT, 45, trial/'hi3372-boot-records') or
+            report['diagnostic_only'] is not True or report['performance_eligible'] is not False
+            or report['rf_assessed'] is not False or 'parent_input' in link):
+        raise ValueError('unbound CDC1 application or snapshot')
+    raw = (d/'ccm-selector.bin').read_bytes()
+    g = member_points(raw, report['binding'], report['member_auth'], report['group_install'])
+    start = json.loads((t/'result.json').read_bytes())['reset_boundary']['offset']
+    uart = (t/'23121309.uart.bin').read_bytes()
+    owner = link['record']
+    follower = follower_points(uart[start:], owner['generation'], owner['epoch'], owner['acb'], owner['iob'])
+    if (not g.get('mask') or not follower.get('mask') or
+            recorded['ccm-selector_sha256'] != hashlib.sha256(raw).hexdigest()):
+        raise ValueError('missing or crossed CDC1 selector owner')
+    # Invalid or missing brackets are not successful selector observations.
+    return dict(g_mask=g['mask'], g_invalid=g['invalid'], t_mask=follower['mask'],
+                t_invalid=follower['invalid'], independent_mic=None, rf_assessed=False)
+
+
+def _ccm_post_down_exit(report, accepted):
+    """CDC1 only. Prove the cancelled tail without inventing a member completion.
+
+    Two raw first-queue readings exist but full Host coverage failed. The
+    completion ledgers independently cover the last A4, DOWN and the final
+    local cancellation. Never use this observation for first-packet identity.
+    """
+    last = accepted - 1
+    loss, d, a4 = report['terminal_loss'], report['tx_dispatch'], report['tx_handoff']
+    c, tail, late = report['media_completions'], report['credit_tail'], report['loss_tail']
+    missing = ('first_queue_observed','member_intervals_observed','cm_observed',
+               'tx_handoff','dispatch_observed','member_credit','credit_snapshot')
+    methods = report['methods']
+    if not (last > 0 and report['member_queue']['host_prefix'] is False
+            and not report['controller']['retired'] and not methods['ran']
+            and methods['stop']['rc'] == 0xffffffff
+            and report['member_auth']['queue_code'] == 0x88
+            and report['member_auth']['first_accepted_queue'] is None
+            and all(report['fangge_checks'][name] is False for name in missing)
+            and loss['a4_reconciled'] and loss['disposition'] == 'post_down_local_cancel'
+            and loss['local_psn'] == last and d['comparable']
+            and report['fangge']['tx_indices'] == d['host'] == d['hci'] == d['returned'] == list(range(accepted))
+            and a4['entered'] == a4['returned_ok'] == list(range(last))
+            and d['returned_without_a4'] == a4['sdk_missing'] == [last]
+            and d['first_observation'] == dict(psn=last, row=True, handle=True, connection=False,
+                                             down_on_entry=True, down_on_return=True,
+                                             credit=16, state=0, pending=0)):
+        raise ValueError('unverified CDC1 final local cancel or A4 population')
+    samples = tail['samples']
+    before, after, down = (samples[k] for k in ('before','after','down'))
+    if not (c['accepted'] == accepted and c['raw_total'] == c['returns'] == c['member_events'] ==
+            c['applied'] == c['paired'] == last and not c['balanced']
+            and c['conflict'] == late['checked'] == late['returned'] == 0 and c['foreign'] == 2
+            and all(c['checks'][k] for k in ('same_member','counts','first_event','clean','deltas','pending_drained'))
+            and not c['checks']['member_returns'] and tail['consistent'] and tail['delta_observed']
+            and tail['order'] == 'down_after_event'
+            and [(p['order'],p['flags'],p['returns'],p['pending'],p['credit'],p['row_conn'],p['row_state'])
+                 for p in (before,after,down)] ==
+                [(2*last-1,0x67,last-1,1,15,1,6), (2*last,0x67,last,0,16,1,6),
+                 (2*last+1,0xab,last,0,16,65535,0)]):
+        raise ValueError('unverified CDC1 credit return before DOWN')
+    return dict(last_cancelled_locally=last, member_completion_total=last,
+                foreign_events=c['foreign'], first_queue_bound=False, first_queue_code=0x88,
+                incomplete_observations=list(missing), first_tx_on_air=None)
 
 
 def member_clock_exit_evidence(trial):
@@ -771,9 +863,13 @@ def member_clock_exit_evidence(trial):
     accepted, cancelled = 88, 0
     queue = trial == ARTIFACTS/MEMBER_QUEUE_TRIAL
     parent_input = trial == ARTIFACTS/PARENT_IV_TRIAL
-    ac1 = parent_input or trial == ARTIFACTS/AC1_TRIAL
+    dual = trial == ARTIFACTS/CCM_DUAL_TRIAL
+    ac1 = dual or parent_input or trial == ARTIFACTS/AC1_TRIAL
     auth = ac1 or trial == ARTIFACTS/MEMBER_AUTH_TRIAL
-    if ac1:
+    if dual:
+        seal, deployment, (accepted, sent, cancelled) = _ccm_exit_pins()
+        receipts, image = ('plan-commit.txt',), CCM_DUAL_READBACK
+    elif ac1:
         seal, deployment, image = ((PARENT_IV_SEAL, PARENT_IV_DEPLOYMENT, PARENT_IV_READBACK)
                                    if parent_input else (AC1_SEAL, AC1_DEPLOYMENT, AC1_READBACK))
         receipts, sent = ('plan-commit.txt',), 98
@@ -804,18 +900,18 @@ def member_clock_exit_evidence(trial):
     t = trial/'observe'
     _check_fault_exit(t, (t/'result.json').read_bytes(), image)
     d = trial/'observed-3372'
-    if queue:
+    if queue or dual:
         # Both STOP samples are already closed in this capture. Require the
         # original raw retirement predicate as well as the common A4 ledger.
         check_rx_base_retirement(d)
     if auth or queue:
         edge, head = report['rx_edge'], report['member_queue']
         if not (edge['generation'] == head['generation'] == edge['handle'] == 1
-                and head['host_prefix'] and not edge['ambiguous'] and not edge['irq']):
+                and head['host_prefix'] == (not dual) and not edge['ambiguous'] and not edge['irq']):
             raise ValueError('unverified RX_EDGE generation or owner')
     if auth:
-        # The two STOP exits differ in this capture. The stricter RX_BASE
-        # retirement check remains failed, as it did in MEMBER_HISTORY.
+        # CDC1 passed the separate RX_BASE exit check above. The earlier
+        # MEMBER_AUTH and AC1 captures had unlike STOP samples.
         if ac1 and not all(report['fangge_checks'][k] for k in ('suite_both_ac1', 'suite_binding')):
             raise ValueError('unverified protected selection or parent binding')
         if parent_input and not (report['fangge_checks']['same_parent_input_at_samples']
@@ -825,7 +921,7 @@ def member_clock_exit_evidence(trial):
         cm_report = report['member_auth']
         if (cm_report['generation'] != head['generation'] or cm_report['conn'] != 1
                 or cm_report['state'] != 0x11 or cm_report['indication'] is None
-                or cm_report['first_accepted_queue'] is None):
+                or (cm_report['first_accepted_queue'] is None) != dual):
             raise ValueError('unbound MEMBER_AUTH observations')
     def read(name):
         return (d/(name+'.bin')).read_bytes()
@@ -842,7 +938,7 @@ def member_clock_exit_evidence(trial):
     if not (report['window'] == trial.name and report['manifest'] == seal
             and trace['complete'] and trace['identity'] == dict(generation=1,conn=1,member=0xa2,set=8,slot=0)
             and local and peer and local['observed_us'] < peer['observed_us']
-            and local['authorized'] == (0 if queue else 1) and peer['authorized'] == 0
+            and local['authorized'] == (0 if queue or dual else 1) and peer['authorized'] == 0
             and all(s['generation'] == s['stopping'] == s['linked'] == 1 and s['member'] == 0xa2
                     and s['global_credit'] == 16
                     and not s['in_flight'] and not s['stopped'] for s in (local,peer))
@@ -876,7 +972,9 @@ def member_clock_exit_evidence(trial):
     # DOWN with one in flight follows 2*N-2 paired events. Keep the
     # distinction between accepted returns and the N-1 applied in time.
     orders = [(2*accepted-1,1,15),(2*accepted,1,15),(2*accepted+1,0,16)]
-    if not (loss['a4_reconciled'] and loss['disposition'] == 'not_exercised'
+    if dual:
+        cancellation = _ccm_post_down_exit(report, accepted)
+    elif not (loss['a4_reconciled'] and loss['disposition'] == 'not_exercised'
             and c['accepted'] == c['raw_total'] == c['returns'] == accepted
             and c['applied'] == c['paired'] == accepted - 1
             and c['conflict'] == late['checked'] == late['returned'] == 1 and late['reconciled']
@@ -897,8 +995,11 @@ def member_clock_exit_evidence(trial):
             and pools == dict(parent=1,tx_used=0,rx_used=0,credits=2,native_rx=0,
                               txpd=0,buffers=0,queued=0,inflight=0,completed=0,irq=0)):
         raise ValueError('unverified MEMBER_CLOCK follower retirement')
-    return dict(window=trial.name, manifest=seal, deployment=deployment,
-                rx_base_retirement=queue, failed_checks=[] if queue else ['local_stop_exit.authorized'],
+    extra = dict(ccm=_ccm_exit_observations(trial, report), post_down=cancellation) if dual else {}
+    return dict(**extra, window=trial.name, manifest=seal, deployment=deployment,
+                rx_base_retirement=queue or dual,
+                failed_checks=(cancellation['incomplete_observations'] if dual else
+                               [] if queue else ['local_stop_exit.authorized']),
                 normal_release=False, same_boot_reuse=False, snapshot_verified=False,
                 connection=dict(generation=cm['generation'], conn=cm['conn_id'], disconnected=True,
                                 reason=cm['disconnect_reason'], local_stop_exit=local, peer_stop_exit=peer,
@@ -925,6 +1026,13 @@ def check_member_clock_isolation(folder):
     result = member_clock_exit_evidence(trial)
     sealed = json.loads((trial/'observed-3372/result.json').read_bytes())
     _handoff_witnesses(folder, archive.proof, sealed, archive.release.layout, archive.count)
+    if archive.release == CCM_SELECTOR_RELEASE:
+        keys = [name+'_sha256' for name, _ in records_for(CCM_SELECTOR_LAYOUT)]
+        keys.extend(core+'_live_code_info_sha256' for core in ('acpu', 'bt'))
+        receipt = folder/'result.json'
+        if (receipt.is_symlink() or receipt.stat().st_nlink != 1 or
+                json.loads(receipt.read_bytes()) != {name: sealed[name] for name in keys}):
+            raise ValueError('crossed CDC1 retired record receipt')
     return dict(result, snapshot_verified=True, snapshot_objects=archive.count, snapshot_log_sha256=snapshot_hash)
 
 

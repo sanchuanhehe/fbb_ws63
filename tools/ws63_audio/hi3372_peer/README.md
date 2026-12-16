@@ -2927,3 +2927,12 @@ observe_3372.py TRIAL TRIAL/flash3372 --service-elf ELF --boot-check
 不可单独重跑。现场命令、P2 写入回执及 UART 留在 TRIAL 下。归档后离线执行
 media_evidence.py TRIAL、tx_retire_track.py --ccm-dual 和 iob_control_evidence.py
 --ccm-dual-flow，输出 JSON。首项为完整媒体判定，另两项为取证，不替代正式交付。
+
+CDC1 退场可在仓库根目录离线重放。不触碰设备，Python 3.11+，结果为 JSON。
+```sh
+PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -c 'import json, observe_3372 as g; print(json.dumps(g.check_member_clock_isolation(g.CCM_DUAL_ISOLATION)))'
+```
+现场 --retired-member 仅用于已核实的单次故障隔离复读，要求同窗口
+flash3372、完整账本及未使用的固定输出位置。会短暂停核和恢复运行，
+不复位或烧录。CDC1 已采集完毕。旧 PARENT_IV 迟还分支与 CDC1 的
+末笔本地取消分别判定，均不授予同启动复用许可。
