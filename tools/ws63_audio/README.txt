@@ -9592,6 +9592,15 @@ endpoint of a range assigns any individual ticket or an RF result. Without
 the option the JSON shape is unchanged. Unmeasured residency stays null. The command
 reads files and creates only the requested JSON. It does not open devices,
 flash or reset. Use the same source-distribution tests below.
+For the two-lock, retained BODY Host wall build, add --pcm-tx-cutoff-trace to
+build_audio.py with --pcm-host-wall --pcm-body-periodic --pcm-restart and
+--pcm-tx-native-frontier. Build only, no flash/reset. The on-board trace
+classifies existing pre-copy window rejects. It uses no new clocks. Two
+paused owner totals are printed after retirement. In the offline command
+above add --tx-expiry --tx-cutoff to require these records and compare the
+two stopped streams with the last owner's saved ticket prefix. Unclassified
+publication errors stay separate. A missing profile, an unknown crossing or
+inconsistent totals fail this observation, without changing the media result.
 Add --rx-expiry --replay-current to reconcile admission, late dispatch and
 incomplete dispatch across the two STOP populations. For the saved RX prefix,
 the command reports the first recorded admission boundary at or past conditional

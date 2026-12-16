@@ -1463,6 +1463,7 @@ def main():
     p.add_argument('--pcm-tx-irq-cost',action='store_true',help='isolated retained BODY accepted-prefix IRQ residency; pinned weak kernel hooks, no media policy change')
     p.add_argument('--pcm-runtime-irq-totals',action='store_true',help='isolated watchdog comparison: cumulative kernel handler residency for AP1, no media policy change')
     p.add_argument('--pcm-host-wall',action='store_true',help='observe the first 192 Host posts after a source job, using existing stages and IRQ clocks')
+    p.add_argument('--pcm-tx-cutoff-trace',action='store_true',help='archive both stopped BODY windows and the first observed late pre-copy point')
     p.add_argument('--pcm-tx-native-frontier',action='store_true',help='isolated MEDIA or secure pre-TX BODY diagnostic: existing last native TX attempt clocks across IRQ exclusion; no policy change')
     p.add_argument('--pcm-service-timing',action='store_true',help='isolated conditional A8ms/R6ms complete-SDU group collection and task r1 delivery; no calibrated clock/AUTO claim')
     p.add_argument('--pcm-body-periodic',action='store_true',help='isolated320B periodic BODY: implies timed/source-budget/source-jobs/receive-budget; no RF or hardware acceptance claim')
@@ -1686,6 +1687,7 @@ def main():
         allowed.add('pcm_system_nmi')
         allowed.add('pcm_runtime_irq_totals')
         allowed.add('pcm_host_wall')
+        allowed.add('pcm_tx_cutoff_trace')
         allowed.add('pcm_channel_tail_rx')
         allowed.add('pcm_tx_clock_fallback')
         if not a.pcm_rx_controller_clock and a.pcm_controller_clock_capture!=a.pcm_controller_clock_use:
@@ -1867,6 +1869,9 @@ def main():
         a.parent_auth_after_pcm,a.pcm_duration_ms is not None))):
         p.error('--device-discovery requires the baseline ready-gated service/Host owner and excludes PCM/security experiments')
     a.pcm_body_restart=bool(a.pcm_body_periodic and a.pcm_restart)
+    if a.pcm_tx_cutoff_trace and not (a.pcm_host_wall and a.pcm_body_restart and
+            a.pcm_tx_native_frontier and not a.pcm_input_single_lock and not a.pcm_publish_atomic):
+        p.error('--pcm-tx-cutoff-trace requires the retained two-lock BODY Host wall profile')
     a.pcm_rx_handoff_copy=bool(a.pcm_rx_checked_copy and a.pcm_source_handoff)
     if a.pcm_rx_handoff_copy and not (a.pcm_body_media_update and a.pcm_relay_source):
         p.error('checked RX/source handoff composition requires the existing retained MEDIA relay')
@@ -2235,6 +2240,7 @@ def main():
     env['WS63_AUDIO_SYSTEM_NMI']=str(int(a.pcm_system_nmi))
     env['WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS']=str(int(a.pcm_runtime_irq_totals))
     env['WS63_AUDIO_PCM_HOST_WALL']=str(int(a.pcm_host_wall))
+    env['WS63_AUDIO_PCM_TX_CUTOFF_TRACE']=str(int(a.pcm_tx_cutoff_trace))
     env['WS63_AUDIO_PCM_RX_WAKE_DRAIN']=str(int(a.pcm_rx_wake_drain))
     env['WS63_AUDIO_PCM_RX_QUEUED_WAKE_DEFER']=str(int(a.pcm_rx_queued_wake_defer))
     env['WS63_AUDIO_PCM_HOST_DEADLINE_DEFER']=str(int(a.pcm_host_deadline_defer))
@@ -3565,6 +3571,7 @@ def main():
         **({'pcm_system_nmi_version':1} if a.pcm_system_nmi else {}),
         **({'pcm_runtime_irq_totals_version':2} if a.pcm_runtime_irq_totals else {}),
         **({'pcm_host_wall_version':1} if a.pcm_host_wall else {}),
+        **({'pcm_tx_cutoff_trace_version':1} if a.pcm_tx_cutoff_trace else {}),
         **({'pcm_channel_tail_rx_version':1} if a.pcm_channel_tail_rx else {}),
         'pcm_body_control_service_version':2 if a.pcm_body_control_service else 0,
         'pcm_body_task_service_version':1 if a.pcm_body_task_service else 0,

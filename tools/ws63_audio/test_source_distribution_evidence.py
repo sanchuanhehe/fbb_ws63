@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from unittest.mock import patch
 from source_distribution_evidence import (observation,policy,critical_path,preclaim_observation,irq_custody,
-                                          body_preparation_observation,tx_expiry_observation,tx_expiry_stage_bounds,
+                                          body_preparation_observation,tx_expiry_observation,tx_expiry_stage_bounds,tx_cutoff_observation,
                                           rx_admission_crossing,rx_expiry_observation)
 from pcm_profile import periodic_body_capture_profile
 from test_source_handoff import selected
@@ -195,6 +195,70 @@ class TxExpiryTests(unittest.TestCase):
             if section=='bad_count':a['stopped_tx_reject_archive']['records'][1]['select']=1
             if section=='bad_scope':b['native_tx_frontier']['scope_record']['omitted']=0
             self.assertFalse(tx_expiry_observation(a,b)['observation_pass'],section)
+
+
+class CutoffTests(unittest.TestCase):
+    def setUp(self):
+        self.raw=(
+            b'[AUDIOPCM] CYCLE_TX_CUTOFF version=1 index=0 parent=7 generation=1 epoch=8 result=0 receipt=0 before_copy=1 after_copy=0 publication=1 input_enter=1 input_exit=0 native_enter=0 locked=0 eligible=0 unknown=0 saturated=0 scope=paused-owner-totals irq=0\r\n'
+            b'[AUDIOPCM] CYCLE_TX_CUTOFF version=1 index=1 parent=7 generation=2 epoch=8 result=0 receipt=0 before_copy=2 after_copy=1 publication=1 input_enter=1 input_exit=1 native_enter=0 locked=0 eligible=0 unknown=0 saturated=0 scope=paused-owner-totals irq=0\r\n'
+            b'[AUDIOPCM] TX_WINDOW_SCOPE version=1 generation=7 receipt=0 before_copy=2 after_copy=1 publication=1 saturated=0 scope=single-PDU-owner-lifetime irq=0\r\n'
+            b'[AUDIOPCM] TX_ACCEPT_SCOPE generation=7 expired_before_copy=0 expired_after_copy=0 clock_errors=0 saturated=0 irq=0\r\n')
+        self.build=dict(pcm_host_wall_version=1,pcm_tx_cutoff_trace_version=1,pcm_tx_prepare_version=1,
+            pcm_body_restart_version=1,pcm_retained_restart_version=1,pcm_tx_native_frontier_version=1,
+            pcm_input_single_lock_version=0)
+        self.formal,self.timing=TxExpiryTests().fixture()
+        rows=[dict(index=i,parent=7,generation=i+1,native_epoch=8,result=0,paused=1,free=2,
+                   queued=0,inflight=0,done=0) for i in range(2)]
+        self.formal.update(native=dict(observation_pass=True,records=dict(CYCLE_NATIVE=rows)),
+                           retained=dict(observation_pass=True,ids=[dict(r) for r in rows for _ in range(2)]))
+        p=dict(valid=1,parent=7,generation=2,ticket=55,input_enter_us=200,input_exit_us=201)
+        n=dict(valid=1,native_ticket=55,native_source=2,native_generation=7,flags=1,result=-8,
+               enter_us=202,locked_us=203,eligible_us=204)
+        self.timing.update(tx_prepare=dict(observation_pass=True,records=[dict(kind=1,ticket=55,record=p,native=n)]))
+        self.expiry=dict(observation_pass=True,samples=[dict(ticket=55,stream=2,cutoff_us=200,
+                          first_past_collection_cutoff='enter_us')])
+
+    def replay(self,raw=None):
+        return tx_cutoff_observation(self.raw if raw is None else raw,self.build,self.formal,self.timing,self.expiry)
+
+    def test_exact_cutoff_and_cumulative_stop(self):
+        out=self.replay()
+        self.assertTrue(out['observation_pass'],out)
+        first,second=out['cycles']
+        self.assertEqual((first['publication'],second['publication'],second['before_copy']),(1,0,1))
+        self.assertEqual(out['samples'],[dict(ticket=55,stage='input_exit')])
+        self.assertFalse(out['full_acceptance'])
+
+    def test_reject_crossed_missing_and_unordered(self):
+        for bad in [self.raw+self.raw,self.raw.split(b'\n',1)[1],
+                    *[self.raw.replace(a,b) for a,b in (
+                    (b'saturated=0',b'saturated=1'),(b'epoch=8',b'epoch=7'),(b'index=1',b'index=0'),
+                    (b'result=0',b'result=-3'),(b'before_copy=1',b'before_copy=3'),
+                    (b'input_exit=1',b'input_exit=0'),(b'input_exit=1 native_enter=0',b'input_exit=0 native_enter=1'),
+                    (b'locked=0',b'locked=4294967296'),(b'expired_after_copy=0',b'expired_after_copy=1'),
+                    (b'publication=1 saturated=0',b'publication=3 saturated=0'))]]:
+            self.assertFalse(self.replay(bad)['observation_pass'])
+        for key in self.build:
+            before=self.build[key];self.build[key]=True
+            self.assertFalse(self.replay()['observation_pass'])
+            self.build[key]=before
+        self.formal['retained']['ids'][2]['native_epoch']=9
+        self.assertFalse(self.replay()['observation_pass'])
+
+    def test_unknown_is_retained_even_when_balanced(self):
+        raw=self.raw.replace(b'input_enter=1',b'input_enter=0').replace(b'unknown=0',b'unknown=1')
+        result=self.replay(raw)
+        self.assertFalse(result['observation_pass'])
+        self.assertEqual([r['unknown'] for r in result['cycles']],[1,0])
+        self.assertEqual(result['errors'],['unobserved first crossing'])
+
+    def test_no_legacy_default_and_no_cross_source_witness(self):
+        version=self.build.pop('pcm_tx_cutoff_trace_version')
+        self.assertIn('pcm_tx_cutoff_trace_version',self.replay()['errors'][0])
+        self.build['pcm_tx_cutoff_trace_version']=version
+        self.timing['tx_prepare']['records'][0]['native']['native_source']=1
+        self.assertFalse(self.replay()['observation_pass'])
 
 
 class SourceDistributionTests(unittest.TestCase):

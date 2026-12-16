@@ -1132,6 +1132,9 @@ audio_result ws63_service_channel_stopped(ws63_service_channel *s,uint32_t gener
         (uint64_t)out->tx_rejections.entry_late+out->tx_rejections.clock_late<=out->tx_rejections.code[WS63_REJECT_EXPIRED] &&
         (uint64_t)out->tx_rejections.entry_late+out->tx_rejections.clock_late<=out->tx_rejections.assigned);
 
+#ifdef WS63_AUDIO_PCM_TX_CUTOFF_TRACE
+    out->cutoff_result=ws63_native_tx_cutoff_get(s->native.handle,s->generation,&out->cutoff_total);
+#endif
     out->rx_mapped_total=s->timing.rx_mapped;out->clock_errors_total=s->timing.clock_errors;
     out->source_valid=s->timing.origin_valid;
     if(out->source_valid) {

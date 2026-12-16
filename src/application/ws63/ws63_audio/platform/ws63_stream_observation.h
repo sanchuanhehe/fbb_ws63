@@ -36,6 +36,10 @@ typedef struct {
     uint32_t parent,generation,native_epoch,rx_epoch;
     uint32_t tx_attempts,tx_accepted,tx_rejected,rx_mapped_total,clock_errors_total;
     ws63_stopped_tx_rejections tx_rejections;
+#ifdef WS63_AUDIO_PCM_TX_CUTOFF_TRACE
+    audio_result cutoff_result;
+    ws63_tx_cutoff_snapshot cutoff_total; /* native owner lifetime, not per START */
+#endif
     uint64_t rx_accepted,rx_delivered,rx_expired,rx_cancelled;
     audio_periodic_causes causes;
     ws63_native_tx_capacity capacity;

@@ -1151,6 +1151,19 @@ if("$ENV{WS63_AUDIO_PCM_TX_IRQ_COST}" STREQUAL "1")
         endif()
     endforeach()
 endif()
+if("$ENV{WS63_AUDIO_PCM_TX_CUTOFF_TRACE}" STREQUAL "1")
+    if(NOT "$ENV{WS63_AUDIO_PCM_HOST_WALL}" STREQUAL "1" OR
+       NOT "$ENV{WS63_AUDIO_PCM_BODY_RESTART}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_INPUT_SINGLE_LOCK}" STREQUAL "1" OR
+       "$ENV{WS63_AUDIO_PCM_PUBLISH_ATOMIC}" STREQUAL "1")
+        message(FATAL_ERROR "TX cutoff trace requires the retained two-lock BODY Host wall profile")
+    endif()
+    foreach(audio_source IN LISTS SOURCES)
+        if(audio_source MATCHES "/ws63_audio/.*\\.c$")
+            set_property(SOURCE ${audio_source} APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_PCM_TX_CUTOFF_TRACE=1)
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_PCM_HOST_WALL}" STREQUAL "1")
     if(NOT "$ENV{WS63_AUDIO_PCM_RUNTIME_IRQ_TOTALS}" STREQUAL "1" OR
        NOT "$ENV{WS63_AUDIO_PCM_HOST_DEADLINE_DEFER}" STREQUAL "1" OR

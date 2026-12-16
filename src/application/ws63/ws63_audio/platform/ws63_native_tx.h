@@ -368,6 +368,22 @@ typedef struct {
 #ifdef WS63_AUDIO_PCM_TX_NATIVE_FRONTIER
 audio_result ws63_native_tx_attempt_read(uint16_t,uint32_t,uint32_t,uint32_t,ws63_native_tx_attempt *);
 #endif
+#ifdef WS63_AUDIO_PCM_TX_CUTOFF_TRACE
+#if !defined(WS63_AUDIO_PCM_TX_NATIVE_FRONTIER) || !defined(WS63_AUDIO_PCM_BODY_PERIODIC) || defined(WS63_AUDIO_PCM_INPUT_SINGLE_LOCK)
+#error "TX cutoff trace requires periodic BODY with the two-lock frontier"
+#endif
+/* Diagnostic owner totals. Only the earliest observed late sample is counted.
+ * An unavailable witness cannot be inferred from a prior ticket. */
+typedef struct {
+    uint32_t input_enter,input_exit,native_enter,locked,eligible,unknown;
+} ws63_tx_cutoff_points;
+typedef struct {
+    ws63_tx_cutoff_points points;
+    uint32_t receipt,before_copy,after_copy,publication,saturated;
+} ws63_tx_cutoff_snapshot;
+_Static_assert(sizeof(ws63_tx_cutoff_snapshot)==44,"unexpected cutoff observation growth");
+audio_result ws63_native_tx_cutoff_get(uint16_t,uint32_t,ws63_tx_cutoff_snapshot *);
+#endif
 typedef struct { uint64_t counter,producer_us;uint32_t group_ticks; } ws63_native_tx_group_reference;
 /* Task-owned read-only actual native group, never an incrementing allocator.
  * It may advance before submission; target enforcement handles that race. */

@@ -2646,6 +2646,7 @@ endforeach()
 add_executable(test_native_tx_attempt tests/test_native_tx_attempt.c platform/ws63_native_tx.c)
 target_include_directories(test_native_tx_attempt PRIVATE include core platform tests/native_stubs)
 target_compile_definitions(test_native_tx_attempt PRIVATE WS63_AUDIO_NATIVE_TEST=1
+    WS63_AUDIO_PCM_TX_CUTOFF_TRACE=1
     WS63_AUDIO_PCM_BODY_PERIODIC=1 WS63_AUDIO_PCM_BODY_TRANSPORT=1
     WS63_AUDIO_PCM_SOURCE_BUDGET=1 WS63_AUDIO_PCM_SERVICE_TIMING=1 WS63_AUDIO_PCM_RECEIVE_BUDGET=1
     WS63_AUDIO_PCM_TX_CHECKED_COPY=1 WS63_AUDIO_PCM_TX_NATIVE_FRONTIER=1)

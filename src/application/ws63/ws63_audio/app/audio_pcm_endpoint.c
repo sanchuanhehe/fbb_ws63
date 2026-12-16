@@ -2071,6 +2071,16 @@ static __attribute__((noinline)) void report_cycle_time(const char *prefix,unsig
         tr->code[WS63_REJECT_EXPIRED],tr->code[WS63_REJECT_STALE],tr->code[WS63_REJECT_SECURITY],tr->code[WS63_REJECT_CONTEXT],
         tr->code[WS63_REJECT_ARGUMENT],tr->code[WS63_REJECT_UNSUPPORTED],tr->code[WS63_REJECT_DATA],tr->code[WS63_REJECT_RESOURCE],
         tr->code[WS63_REJECT_OTHER],tr->code[WS63_REJECT_CLOCK_SAMPLE],tr->assigned,tr->entry_late,tr->clock_late);
+#ifdef WS63_AUDIO_PCM_TX_CUTOFF_TRACE
+    const ws63_tx_cutoff_snapshot *cut=&n->cutoff_total;
+    const ws63_tx_cutoff_points *points=&cut->points;
+    osal_printk("[%s] CYCLE_TX_CUTOFF version=1 index=%u parent=%u generation=%u epoch=%u result=%d "
+        "receipt=%u before_copy=%u after_copy=%u publication=%u input_enter=%u input_exit=%u "
+        "native_enter=%u locked=%u eligible=%u unknown=%u saturated=%u scope=paused-owner-totals irq=0\r\n",
+        prefix,index,n->parent,n->generation,n->native_epoch,(int)n->cutoff_result,cut->receipt,cut->before_copy,
+        cut->after_copy,cut->publication,points->input_enter,points->input_exit,points->native_enter,
+        points->locked,points->eligible,points->unknown,cut->saturated);
+#endif
 #define CYCLE_CAUSE_ARG(name) ,(unsigned long long)n->causes.name
     osal_printk("[%s] CYCLE_PERIODIC version=1 index=%u generation=%u push_attempts=%llu push_accepted=%llu push_late=%llu push_full=%llu push_invalid=%llu push_duplicate=%llu push_stale=%llu push_clock=%llu push_other=%llu dispatches=%llu dispatch_valid=%llu dispatch_invalid=%llu dispatch_incomplete=%llu dispatch_late=%llu scope=parent-archived-causes irq=0\r\n",
         prefix,index,n->generation AUDIO_PERIODIC_CAUSE_FIELDS(CYCLE_CAUSE_ARG));

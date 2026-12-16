@@ -539,6 +539,78 @@ def tx_expiry_observation(formal,timing,*,stage_bounds=False):
         per_packet_full_population=False,CPU_bound=False,RF_proven=False,full_acceptance=False)
 
 
+def tx_cutoff_observation(data,build,formal,timing,expiry):
+    """Two STOP checkpoints on one native owner. Keep mixed refusals separate."""
+    from tx_acceptance_evidence import window_rejections
+    outputs=[];samples=[];errors=[]
+    stages=('input_enter','input_exit','native_enter','locked','eligible','unknown')
+    guards=('receipt','before_copy','after_copy','publication')
+    keys=('version','index','parent','generation','epoch','result')+guards+stages+('saturated',)
+    marker=b'[AUDIOPCM] CYCLE_TX_CUTOFF '
+    pattern=rb'^'+re.escape(marker)+b' '.join(k.encode()+rb'=(0|[1-9][0-9]{0,9})' for k in keys)
+    rows=[dict(zip(keys,map(int,r),strict=True)) for r in
+          re.findall(pattern+rb' scope=paused-owner-totals irq=0\r?\n',data,re.M)]
+    try:
+        for field in ('tx_cutoff_trace','body_restart','host_wall','retained_restart','tx_native_frontier',
+                      'tx_prepare','input_single_lock'):
+            key='pcm_'+field+'_version'
+            v=build.get(key)
+            if type(v) is not int or v!=int(field!='input_single_lock'):
+                raise ValueError('missing or incompatible cutoff build field '+key)
+        native=formal['native'];stop=formal['stopped_tx_reject_archive'];held=formal['retained']
+        prepared=timing['tx_prepare']
+        if not all(v['observation_pass'] is True for v in (expiry,native,stop,held,prepared)):
+            raise ValueError('incomplete timing, STOP, retention or preparation evidence')
+        if data.count(marker)!=2 or len(rows)!=2 or len(held['ids'])!=4:
+            raise ValueError('two complete owner snapshots required')
+        parent=rows[0]['parent'];epoch=rows[0]['epoch']
+        final=window_rejections(data,parent)
+        deadline=_row(data,'TX_ACCEPT_SCOPE','generation expired_before_copy expired_after_copy clock_errors saturated irq','PCM')
+        if (not epoch or not final['observation_pass'] or not deadline or deadline['generation']!=parent or
+                any(deadline[k] for k in ('expired_before_copy','expired_after_copy','clock_errors','saturated','irq'))):
+            raise ValueError('missing or mixed native deadline observations')
+        prior=dict.fromkeys(stages+guards,0)
+        for i,(r,n,s) in enumerate(zip(rows,native['records']['CYCLE_NATIVE'],stop['records'],strict=True)):
+            identity=(i,parent,s['generation'])
+            if (max(r.values())>=2**32 or r['version']!=1 or r['result'] or r['saturated'] or
+                any((p['index'],p['parent'],p['generation'])!=identity for p in
+                    (r,n,s,*held['ids'][2*i:2*i+2])) or not n['paused'] or n['free']!=2 or
+                n['result'] or n['queued'] or n['inflight'] or n['done'] or r['epoch']!=epoch or
+                any(p['native_epoch']!=epoch for p in (n,*held['ids'][2*i:2*i+2]))):
+                raise ValueError('unbound STOP, native epoch or resources')
+            delta={k:r[k]-prior[k] for k in stages+guards}
+            if min(delta.values())<0 or sum(delta[k] for k in stages)!=delta['before_copy']:
+                raise ValueError('counter regression or first crossing disagreement')
+            if sum(delta[k] for k in guards)>s['publish'] or sum(delta[k] for k in guards)>s['expired']:
+                raise ValueError('guard count exceeds publisher or expiry population')
+            outputs.append(dict(index=i,parent=parent,generation=s['generation'],epoch=epoch,
+                unclassified_publish=s['publish']-sum(delta[k] for k in guards),**delta))
+            prior=r
+        if any(prior[k]!=final['record'][k] for k in guards):
+            raise ValueError('native owner changed after last STOP')
+        # Same-ticket last-generation prefix supplies independent lower bounds.
+        for p in expiry['samples']:
+            if p['first_past_collection_cutoff'] not in ('enter_us','locked_us','eligible_us'):continue
+            match,=(v for v in prepared['records'] if v['kind']==1 and v['ticket']==p['ticket'])
+            a,b=match['record'],match['native']
+            times=(a['input_enter_us'],a['input_exit_us'],b['enter_us'],b['locked_us'],b['eligible_us'])
+            if (not a['valid'] or not b['valid'] or b['flags']!=1 or b['result']!=-8 or
+                (a['parent'],a['generation'],a['ticket'])!=(parent,prior['generation'],p['ticket']) or
+                (b['native_generation'],b['native_source'],b['native_ticket'])!=(parent,p['stream'],p['ticket']) or
+                not times[0] or tuple(sorted(times))!=times or times[-1]<=p['cutoff_us']):
+                raise ValueError('invalid saved pre-copy crossing')
+            stage=next(k for k,t in zip(stages[:-1],times) if t>p['cutoff_us'])
+            samples.append(dict(ticket=p['ticket'],stage=stage))
+        if any(sum(v['stage']==k for v in samples)>outputs[-1][k] for k in stages):
+            raise ValueError('saved boundaries exceed last population')
+        if prior['unknown']:raise ValueError('unobserved first crossing')
+    except (KeyError,IndexError,TypeError,ValueError) as exc:
+        errors.append(str(exc))
+    return dict(version=1,observation_pass=not errors,errors=errors,records=rows,cycles=outputs,samples=samples,
+        scope='first local late sample on pre-copy window rejects, includes task and IRQ wait',
+        CPU_bound=False,RF_proven=False,full_acceptance=False)
+
+
 def rx_admission_crossing(row):
     """Find the first saved boundary at or past the conditional RX target."""
     p=row['record']; host=row['host_post_context']; target=row['target_us']
@@ -889,6 +961,7 @@ def main():
     p.add_argument('--preclaim',action='store_true',help='join the retained same-ticket core dispatch and timer witnesses to the original collection cutoff')
     p.add_argument('--body-preparation',action='store_true',help='require and join the same-ticket prepared BODY boundary and TX collector')
     p.add_argument('--tx-expiry',action='store_true',help='join STOP counters and same-ticket local collection cutoff crossings')
+    p.add_argument('--tx-cutoff',action='store_true',help='require both native STOP cutoff snapshots and cross-check the last rejected prefix')
     p.add_argument('--tx-stage-bounds',action='store_true',
         help='with --tx-expiry, bound each stage from its count and the total expired; no ticket assignment')
     p.add_argument('--rx-expiry',action='store_true',help='join STOP RX losses and saved local admission/dispatch deadline crossings')
@@ -896,6 +969,7 @@ def main():
         help='verify original replay with the frozen reader, then report joins using the current reader')
     args=p.parse_args()
     if args.tx_stage_bounds and not args.tx_expiry:p.error('--tx-stage-bounds requires --tx-expiry')
+    if args.tx_cutoff and not args.tx_expiry:p.error('--tx-cutoff requires --tx-expiry')
     if args.output.exists():p.error('new output path required')
     folder=args.campaign;manifest=json.loads((folder/'campaign.json').read_bytes())
     tools=manifest['periodic_observer_tools']
@@ -941,21 +1015,24 @@ def main():
             source_actual_spans_us=[s['actual_source_span_us'] for s in formal['streams']] or None,critical_path=q)
         if args.budget_partition:boards[serial]['budget_partition']=budget_partition(b['formal'])
         if args.tx_expiry:boards[serial]['tx_expiry']=tx_expiry_observation(b['formal'],b['timing'],stage_bounds=args.tx_stage_bounds)
-        if args.preclaim or args.body_preparation or args.rx_expiry:
+        if args.preclaim or args.body_preparation or args.rx_expiry or args.tx_cutoff:
             from secure_pcm_evidence import campaign_boot_epoch
             raw,selection=campaign_boot_epoch(folder/(serial+'.uart.bin'),folder/'campaign.json',b['node']-1)
             if selection!=b['selection']:raise ValueError('raw source boot identity changed')
         if args.rx_expiry:boards[serial]['rx_expiry']=rx_expiry_observation(raw,b['formal'],b['timing'])
         if args.body_preparation:
             boards[serial]['body_preparation']=body_preparation_observation(raw,b['timing'])
-        if args.preclaim:
+        if args.preclaim or args.tx_cutoff:
             from relay_source_evidence import arm_observation
             build_raw=(Path(expected['build'])/'manifest.json').read_bytes()
             if hashlib.sha256(build_raw).hexdigest()!=b['build_manifest_sha256']:
                 raise ValueError('source timer policy build identity changed')
+            build=json.loads(build_raw)
+        if args.tx_cutoff:
+            boards[serial]['tx_cutoff']=tx_cutoff_observation(raw,build,formal,b['timing'],boards[serial]['tx_expiry'])
+        if args.preclaim:
             arm={}
             if q['observation_pass']:
-                build=json.loads(build_raw)
                 owner=b['timing']['source_flush']['record']
                 arm=arm_observation(raw,owner['parent'],owner['generation'],build.get('pcm_source_arm_version',0))
             # A fault can leave the formal reader intact but no STOP owner.
@@ -975,7 +1052,7 @@ def main():
         out['version']=2
         out['observation_pass'] &= all(r['bounds'].get('available') is True for b in boards.values()
             for r in b.get('residency_bounds',()) if r['measured'])
-    for key in ('budget_partition','preclaim','body_preparation','tx_expiry','rx_expiry'):
+    for key in ('budget_partition','preclaim','body_preparation','tx_expiry','rx_expiry','tx_cutoff'):
         if getattr(args,key):
             out['observation_pass'] &= all(b.get(key,{}).get('observation_pass') is True for b in boards.values())
     if args.replay_current:

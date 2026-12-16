@@ -104,6 +104,9 @@ static struct {
     uint32_t attempt_serial;
     ws63_native_tx_attempt attempt;
 #endif
+#ifdef WS63_AUDIO_PCM_TX_CUTOFF_TRACE
+    ws63_tx_cutoff_points cutoff;
+#endif
 } path;
 static uint32_t drain_serial;
 #ifdef WS63_AUDIO_PCM_TX_PREFIX_MARKER
@@ -757,6 +760,46 @@ typedef struct {
     uint64_t input_enter_us,input_exit_us;
 #endif
 } ws63_tx_composition;
+#ifdef WS63_AUDIO_PCM_TX_CUTOFF_TRACE
+/* Called only on the already rejected path. All clocks precede this call.
+ * The owning attempt is still in progress, so valid is deliberately false. */
+static __attribute__((noinline)) void tx_cutoff_before_copy(uint32_t serial,uint32_t source,uint32_t ticket,
+    const ws63_tx_composition *c)
+{
+    const ws63_native_tx_attempt *a=&path.attempt;
+    ws63_tx_cutoff_points *p=&path.cutoff;
+    if(!serial || !source || !c || !c->target.bounded || serial!=a->serial || a->valid || a->flags!=1 ||
+       path.generation!=a->generation || path.handle!=a->handle || a->source_generation!=source || a->ticket!=ticket ||
+       !c->received_after_us || c->received_after_us>a->input_enter_us || a->input_enter_us>a->input_exit_us ||
+       a->input_exit_us>a->enter_us || a->enter_us>a->locked_us || a->locked_us>a->eligible_us ||
+       c->target.through_us>=a->eligible_us) {
+        reject_count(&p->unknown);return;
+    }
+    uint64_t end=c->target.through_us;
+    if(a->input_enter_us>end)reject_count(&p->input_enter);
+    else if(a->input_exit_us>end)reject_count(&p->input_exit);
+    else if(a->enter_us>end)reject_count(&p->native_enter);
+    else if(a->locked_us>end)reject_count(&p->locked);
+    else reject_count(&p->eligible);
+}
+audio_result ws63_native_tx_cutoff_get(uint16_t h,uint32_t g,ws63_tx_cutoff_snapshot *out)
+{
+    if(!out)return AUDIO_E_ARGUMENT;
+    unsigned k=osal_irq_lock();audio_result r=access(h,g);
+    if(r==AUDIO_OK && (!drain_output(out,sizeof(*out)) ||
+       overlaps(out,sizeof(*out),(const void *)EM_BASE,g_em_size)))r=AUDIO_E_ARGUMENT;
+    if(r==AUDIO_OK && (!path.paused || !empty()))r=AUDIO_E_BUSY;
+    if(r==AUDIO_OK) {
+        out->points=path.cutoff;
+        out->receipt=path.stats.reject_window_receipt;
+        out->before_copy=path.stats.reject_window_before_copy;
+        out->after_copy=path.stats.reject_window_after_copy;
+        out->publication=path.stats.reject_window_publication;
+        out->saturated=path.stats.reject_saturated;
+    }
+    osal_irq_restore(k);return r;
+}
+#endif
 /* One validation implementation for the original two-lock path and the
  * selected same-owner transaction. Caller holds the native metadata lock. */
 static __attribute__((noinline)) audio_result ws63_tx_input_freeze(ws63_tx_composition *c,
@@ -861,6 +904,9 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
             if(copy_begin<=window->after_us)r=AUDIO_E_BUSY;
             else if(copy_begin>window->through_us) {
                 reject_count(&path.stats.reject_window_before_copy);r=AUDIO_E_TIMEOUT;
+#ifdef WS63_AUDIO_PCM_TX_CUTOFF_TRACE
+                tx_cutoff_before_copy(attempt,source_generation,ticket,composition);
+#endif
             }
         }
     }
