@@ -13,6 +13,19 @@ import observe_309 as follower
 
 
 class MemberHistoryInputs(unittest.TestCase):
+    @unittest.skipUnless((o.ARTIFACTS/o.AC1_TRIAL/'SHA256SUMS').is_file(),
+                         'sealed AC1 required')
+    def test_ac1_same_g_install_requires_fresh_exit(self):
+        self._check_snapshot('AC1', 88, 0, ['local_stop_exit.authorized'], installed='MEMBER_AUTH')
+        trial = o.ARTIFACTS/o.AC1_TRIAL
+        import media_evidence
+        report = media_evidence.review(trial)
+        for name in ('suite_both_ac1', 'suite_binding'):
+            with self.subTest(name=name), patch.dict(report['fangge_checks'], {name: False}), \
+                    patch.object(media_evidence,'review',return_value=report):
+                with self.assertRaisesRegex(ValueError,'protected selection'):
+                    o.member_clock_exit_evidence(trial)
+
     @unittest.skipUnless((o.ARTIFACTS/o.MEMBER_AUTH_TRIAL/'SHA256SUMS').is_file(),
                          'sealed MEMBER_AUTH required')
     def test_auth_exit_keeps_failed_local_stop(self):
@@ -30,9 +43,9 @@ class MemberHistoryInputs(unittest.TestCase):
     def test_two_closed_stop_samples_still_do_not_permit_reuse(self):
         self._check_snapshot('MEMBER_QUEUE', 88, 0, [])
 
-    def _check_snapshot(self, kind, accepted, cancelled, failed):
+    def _check_snapshot(self, kind, accepted, cancelled, failed, installed=None):
         trial = o.ARTIFACTS/getattr(o,kind+'_TRIAL')
-        proof = trial/'flash3372'
+        proof = o.ARTIFACTS/getattr(o,(installed or kind)+'_TRIAL')/'flash3372'
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp).resolve()/'isolation'
             with patch.object(o,kind+'_ISOLATION',out), patch.object(
@@ -45,7 +58,7 @@ class MemberHistoryInputs(unittest.TestCase):
                 self.assertFalse(out.exists())
                 previous = trial/'observed-3372'
                 out.mkdir()
-                for key,_ in o.records_for(getattr(o,kind+'_LAYOUT')):
+                for key,_ in o.records_for(getattr(o,(installed or kind)+'_LAYOUT')):
                     shutil.copyfile(previous/(key+'.bin'),out/(key+'.bin'))
                 for witness in previous.glob('*-code-info.bin'):
                     shutil.copyfile(witness,out/witness.name)

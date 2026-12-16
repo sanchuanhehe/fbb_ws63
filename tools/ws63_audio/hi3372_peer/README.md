@@ -2798,3 +2798,14 @@ g_media。此工具不会连接或更改设备。单测用 `python3 -B -m unitte
 两个 observe 入口将分别复位相应的板，不用于重复采集旧窗口。
 `auth_choice.require_ac1_selected` 读复位边界后的 UART 字节，拒绝缺少、
 错序、冲突、非双保护和非本次算法选择。它只确认 T 的公开通知。
+
+AC1 已封存。仓库根目录可执行以下离线命令，无设备操作。
+
+    a=artifacts/ws63-audio
+    bash "$a/hi3372-ac1-result-20261216/evaluate.sh" check
+
+对比完整媒体结果、TX 退休和 RX 入口三份报告及退出码。配对退出 1 是已保存的失败。
+报告中 suite_both_ac1 与 suite_binding 需要同窗 G 的公开指示及 T 的实际父代次。
+`observe_3372.py --retired-member` 另需该轮目录、原 MEMBER_AUTH 的 flash3372
+以及唯一新建的 --snapshot-out。会短暂停住并恢复方格主核，只核对停留对象与
+代码见证，不复位、写闪存或允许同一次启动复用。

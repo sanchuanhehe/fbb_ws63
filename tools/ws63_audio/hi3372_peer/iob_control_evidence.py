@@ -764,11 +764,11 @@ def iv_receive_counts(track, native, delivery, length=None, *, detail=False):
 
 def iv_window(trial, *, detail=False):
     """Use the signed-image, actual START and ownership gates of the existing paired reviewer."""
-    from observe_309 import MEMBER_AUTH_TRIAL
-    if trial.name == MEMBER_AUTH_TRIAL:
+    from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL
+    if trial.name in (AC1_TRIAL, MEMBER_AUTH_TRIAL):
         from tx_retire_relation import edge_profile
         edge_profile(trial.name)
-        require(trial == ARTIFACTS/MEMBER_AUTH_TRIAL and trial.resolve() == trial, 'wrong MEMBER_AUTH phase')
+        require(trial == ARTIFACTS/trial.name and trial.resolve() == trial, 'wrong MEMBER_AUTH phase')
     return _protected_window(trial,media_review(trial),detail=detail)
 
 
@@ -776,7 +776,7 @@ def _protected_track(trial,report):
     """The paired reviewer already checked the images, boot and complete seal."""
     import map_replay
     import observe_309 as t
-    if trial.name in (t.MEMBER_QUEUE_TRIAL, t.MEMBER_AUTH_TRIAL):
+    if trial.name in (t.MEMBER_QUEUE_TRIAL, t.MEMBER_AUTH_TRIAL, t.AC1_TRIAL):
         from rx_edge import replay_window
         from tx_retire_relation import edge_profile, read_window
         seal, check = edge_profile(trial.name)
@@ -1358,19 +1358,20 @@ if __name__ == '__main__':
     mode.add_argument('--rx-rejection', action='store_true', help='compare RX_LEAD against archived per-role RX errors')
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     mode.add_argument('--iv-order', action='store_true', help='compare the two frozen protected 309 initialization orders')
+    mode.add_argument('--ac1-flow', action='store_true', help='verify the protected AC1 window and report its receive flow')
     mode.add_argument('--rx-flow', action='store_true', help='separate raw, queried, offered and queued counts in MEMBER_AUTH')
     mode.add_argument('--unicast-label', action='store_true', help='pair the G label producer with the two original journals')
     mode.add_argument('--member-cadence', action='store_true', help='test the G clock against bracketed event advances')
     mode.add_argument('--member-clock', action='store_true', help='compare the sealed G clock window with IV_LAST')
     args = parser.parse_args()
-    if (args.iv_order or args.rx_flow or args.unicast_label or args.member_cadence or args.member_clock) and (
+    if (args.iv_order or args.rx_flow or args.ac1_flow or args.unicast_label or args.member_cadence or args.member_clock) and (
             args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
         parser.error('comparison requires the original sealed windows and no export')
     if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.rx_flow:
-        from observe_309 import MEMBER_AUTH_TRIAL
-        flow = iv_window(ARTIFACTS/MEMBER_AUTH_TRIAL, detail=True)
+    if args.rx_flow or args.ac1_flow:
+        from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL
+        flow = iv_window(ARTIFACTS/(AC1_TRIAL if args.ac1_flow else MEMBER_AUTH_TRIAL), detail=True)
         report = {k:flow[k] for k in ('window','manifest','binding','uart_sha256','t_native','t_rx_service',
                                       't_periodic','t_media','g_host','g_media','normal_release')}
     elif args.member_clock:

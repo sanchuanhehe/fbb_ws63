@@ -94,8 +94,15 @@ def active_uart(raw, receipt, marker):
 
 
 def edge_profile(name):
-    """The same RX_EDGE image can belong to either of two separately sealed G windows."""
+    """Bind each RX_EDGE trace to its own seal, including a fresh T with the previous G."""
     import media_evidence as media
+    if name == t.AC1_TRIAL:
+        seal = getattr(media, 'AC1_SEAL', None)
+        require(isinstance(seal, str) and re.fullmatch('[0-9a-f]{64}', seal)
+                and seal not in (media.MEMBER_QUEUE_SEAL, media.MEMBER_AUTH_SEAL,
+                                 media.TX_RETIRE_SEAL, media.MEMBER_HISTORY_SEAL)
+                and seal not in SEALS.values(), 'unsealed or crossed AC1 window')
+        return seal, t.check_ac1_plan
     require(name in (t.MEMBER_QUEUE_TRIAL, t.MEMBER_AUTH_TRIAL), 'unknown RX_EDGE window')
     auth = name == t.MEMBER_AUTH_TRIAL
     seal = media.MEMBER_AUTH_SEAL if auth else media.MEMBER_QUEUE_SEAL
@@ -109,8 +116,12 @@ def edge_profile(name):
 def read_window(name, out, *, seal=None):
     root = BASE / name
     auth = name == t.MEMBER_AUTH_TRIAL
-    if auth:
-        require(seal == edge_profile(name)[0] and root.resolve() == root, 'unbound MEMBER_AUTH archive')
+    ac1 = name == t.AC1_TRIAL
+    if auth or ac1:
+        require(seal == edge_profile(name)[0] and root.resolve() == root,
+                'unbound AC1 archive' if ac1 else 'unbound MEMBER_AUTH archive')
+        if ac1:
+            require(not (root/'SHA256SUMS').is_symlink(), 'redirected AC1 seal')
     digest = SEALS[name] if seal is None else seal
     seal = read_checked(root / 'SHA256SUMS', digest)
     hashes = {}
@@ -121,28 +132,38 @@ def read_window(name, out, *, seal=None):
         hashes[key] = sha
 
     def read(path):
+        if ac1:
+            target = root / path
+            require(target.resolve() == target and root in target.parents, 'redirected AC1 evidence')
         return read_checked(root / path, hashes[str(path)])
 
     plan = json.loads(read('plan.json'))
+    if ac1:
+        t.check_ac1_plan(plan)
     receipt = json.loads(read('observe/result.json'))
     marker = json.loads(read('observe/announce-request.json'))
     require(plan['ws63_trial'] == name and plan['role_order'] == 'FangGe G / WS63 23121309 T'
             and json.loads(read('observe-exits.json')) == dict(ws63=0, fangge=0), 'window identity')
-    if auth:
+    if auth or ac1:
         # verified_announcer checks the original installation, full XIP, marker and plan.
         # Also bind this window's AP1 witnesses to its own seal, even when XIP is unchanged.
         for file in ('result.json', 'readback.cfg', 'openocd.log'):
             read('readback309/' + file)
+        if ac1:
+            require(len(read('readback309/application.bin')) == t.RX_EDGE_END - 0x230000,
+                    'short AC1 application readback')
     verified = t.verified_announcer(root)
     require(all(receipt[k] == v for k, v in verified.items())
             and verified['image'] == plan['ws63_signed'] and verified['package_sha256'] == plan['ws63_package']
             and verified['readback_sha256'] == hashes['readback309/application.bin'], 'T image receipt')
     uart = read(UART)
     raw = active_uart(uart, receipt, marker)
-    if auth:
+    if auth or ac1:
+        prefix = uart[:receipt['reset_boundary']['offset']]
         require(verified['verified_scope'] == [0x230000, t.RX_EDGE_END]
-                and verified['readback_sha256'] == t.RX_EDGE_READBACK
-                and b'RX_EDGE' not in uart[:receipt['reset_boundary']['offset']], 'wrong MEMBER_AUTH AP1 or boot')
+                and verified['readback_sha256'] == (t.AC1_READBACK if ac1 else t.RX_EDGE_READBACK)
+                and b'RX_EDGE' not in prefix and (not ac1 or b'QUERY_SUITE_' not in prefix),
+                'wrong AC1 AP1 or boot' if ac1 else 'wrong MEMBER_AUTH AP1 or boot')
         out['t_ap1_receipt_sha256'] = hashes['readback309/result.json']
     out.update(seal_sha256=digest, uart_sha256=hashes[str(UART)], plan_sha256=hashes['plan.json'],
                t_elf=plan['ws63_elf'], t_signed=plan['ws63_signed'], g_signed=plan['signed'],

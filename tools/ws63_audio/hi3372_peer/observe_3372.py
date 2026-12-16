@@ -708,6 +708,8 @@ MEMBER_QUEUE_ISOLATION = ARTIFACTS/'hi3372-member-queue-isolation-20261214'
 MEMBER_QUEUE_DEPLOYMENT = '144e68cdbf647895fc9ca7486b9f9d2cf1d0fa13'
 MEMBER_AUTH_ISOLATION = ARTIFACTS/'hi3372-member-auth-isolation-20261216'
 MEMBER_AUTH_DEPLOYMENT = 'e4730536cd73e47429e44ecc4cf421b84ce70791'
+AC1_ISOLATION = ARTIFACTS/'hi3372-ac1-isolation-20261216'
+AC1_DEPLOYMENT = '403cbbc4ba65a6f0c2d2af2483baaeccbd103c7a'
 MEMBER_HISTORY_ISOLATION = ARTIFACTS/'hi3372-member-history-isolation-20261214'
 MEMBER_HISTORY_DEPLOYMENT = 'a5410f376e673f00732b93273eda108ab6e88c12'
 
@@ -739,19 +741,25 @@ def _member_archives():
     auth = ARTIFACTS/MEMBER_AUTH_TRIAL
     yield MemberIsolation(auth, MEMBER_AUTH_ISOLATION, auth/'flash3372', MEMBER_AUTH_RELEASE,
                           ARTIFACTS/'hi3372-member-auth-20261214/checked/application.elf', 44)
+    yield MemberIsolation(ARTIFACTS/AC1_TRIAL, AC1_ISOLATION, auth/'flash3372', MEMBER_AUTH_RELEASE,
+                          ARTIFACTS/'hi3372-member-auth-20261214/checked/application.elf', 44)
 
 
 def member_clock_exit_evidence(trial):
     """Replay the sealed fault exit only. Never invoke this from the media review itself."""
     from media_evidence import (MEMBER_CLOCK_SEAL, TX_RETIRE_SEAL, MEMBER_HISTORY_SEAL,
-                                MEMBER_QUEUE_SEAL, MEMBER_AUTH_SEAL, review)
+                                MEMBER_QUEUE_SEAL, MEMBER_AUTH_SEAL, AC1_SEAL, review)
     from observe_309 import _check_fault_exit
 
     trial = Path(trial).absolute()
     accepted, cancelled = 88, 0
     queue = trial == ARTIFACTS/MEMBER_QUEUE_TRIAL
-    auth = trial == ARTIFACTS/MEMBER_AUTH_TRIAL
-    if auth:
+    ac1 = trial == ARTIFACTS/AC1_TRIAL
+    auth = ac1 or trial == ARTIFACTS/MEMBER_AUTH_TRIAL
+    if ac1:
+        seal, deployment, image = AC1_SEAL, AC1_DEPLOYMENT, AC1_READBACK
+        receipts, sent = ('plan-commit.txt',), 98
+    elif auth:
         seal, deployment, image = MEMBER_AUTH_SEAL, MEMBER_AUTH_DEPLOYMENT, RX_EDGE_READBACK
         receipts, sent = ('deploy-commit.txt', 'observer-commit.txt'), 98
     elif queue:
@@ -790,6 +798,8 @@ def member_clock_exit_evidence(trial):
     if auth:
         # The two STOP exits differ in this capture. The stricter RX_BASE
         # retirement check remains failed, as it did in MEMBER_HISTORY.
+        if ac1 and not all(report['fangge_checks'][k] for k in ('suite_both_ac1', 'suite_binding')):
+            raise ValueError('unverified protected selection or parent binding')
         cm_report = report['member_auth']
         if (cm_report['generation'] != head['generation'] or cm_report['conn'] != 1
                 or cm_report['state'] != 0x11 or cm_report['indication'] is None

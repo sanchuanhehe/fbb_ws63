@@ -123,6 +123,81 @@ class MemberQueue(unittest.TestCase):
             x.checked_edge_pc(x.old.BASE / x.TX_RETIRE_BUILD)
 
 
+class ProtectedAc1(unittest.TestCase):
+    def test_exclusive_and_separate_seal(self):
+        self.assertEqual(x.selected_window(['--ac1']), x.AC1_TRIAL)
+        with patch('sys.stderr'), self.assertRaises(SystemExit):
+            x.selected_window(['--member-auth', '--ac1'])
+        with patch.object(x, 'checked_edge_pc') as probe, patch.object(x.old, 'read_window') as read:
+            for seal in (None, '', 'F'*64, 'e'*63, x.media.MEMBER_AUTH_SEAL, x.media.MEMBER_QUEUE_SEAL,
+                         x.media.TX_RETIRE_SEAL, x.media.MEMBER_HISTORY_SEAL, *x.old.SEALS.values()):
+                with patch.object(x.media, 'AC1_SEAL', seal, create=True):
+                    self.assertFalse(x.report(x.AC1_TRIAL)['complete'])
+            probe.assert_not_called()
+            read.assert_not_called()
+
+    def test_requires_unchanged_g_fresh_t_and_selected_suite(self):
+        plan = x.old.t.ac1_plan()
+        raw = (b'[AUDIOCTRL] QUERY_SUITE_READY version=1 generation=1 query=1c07 status=0 masks=01010302 readback=1 irq=0\r\n'
+               b'[AUDIOCTRL] QUERY_NATIVE_AUTH_ARMED generation=1 conn=0 acb=0 auth=1 enc=0 protection=0 initiator=0 irq=0\r\n'
+               b'[AUDIOCTRL] QUERY_SUITE_SELECTED version=1 generation=1 conn=0 acb=0 cipher=1 kdf=1 integrity=0 protection=3840 irq=0\r\n'
+               b'[AUDIOCTRL] QUERY_NATIVE_AUTH_READY generation=1 conn=0 acb=0 auth_seen=1 pair_seen=1 protection=3840 sealed=1 irq=0\r\n'
+               b'RX_EDGE')
+        def run(candidate=plan, data=raw, ap1=x.AC1_READBACK, elf=x.AC1_ELF, g=x.old.t.MEMBER_AUTH_SIGNED):
+            def fixture(name, out, *, seal):
+                self.assertEqual((name, seal), (x.AC1_TRIAL, 'e'*64))
+                out.update(t_ap1=ap1, t_elf=elf, g_signed=g)
+                return data, candidate, None, None, None
+            with patch.object(x.old, 'read_window', side_effect=fixture):
+                result = x.report(x.AC1_TRIAL)
+                self.assertFalse(result['complete'])
+                return result
+        with patch.object(x.media, 'AC1_SEAL', 'e'*64, create=True), patch.object(
+                x, 'checked_edge_pc', return_value=0x349c7a) as site, patch.object(
+                x.media, 'tx_pd_startup', side_effect=ValueError('fixture ends at startup')) as startup:
+            run(candidate=x.old.t.member_auth_plan())
+            run(candidate=plan | dict(vendor_ac1_version=True))
+            run(candidate=plan | dict(hi3372_trial=x.AC1_TRIAL))
+            run(data=raw.replace(b'RX_EDGE', b''))
+            run(data=raw.replace(b'cipher=1', b'cipher=2'))
+            run(ap1=x.RX_EDGE_READBACK)
+            run(elf=x.RX_EDGE_ELF)
+            run(g=x.old.t.MEMBER_QUEUE_SIGNED)
+            startup.assert_not_called()
+            result = run()
+            self.assertEqual(result['normal_retire_pc'], 0x349c7a)
+            self.assertTrue(result['t_cm_selection']['both_enabled'])
+            site.assert_called_with(x.old.BASE / x.AC1_BUILD)
+            startup.assert_called_once_with(raw)
+
+    @unittest.skipUnless((x.old.BASE / x.AC1_BUILD / 'manifest.json').is_file(), 'AC1 ELF archive required')
+    def test_real_ac1_build_clock_callers_and_rx_before_rejection(self):
+        from native_prepare_evidence import section_bytes
+        root = x.old.BASE / x.AC1_BUILD
+        self.assertEqual(x.checked_edge_pc(root), 0x349c7a)
+        elf = (root/'ws63-audio.elf').read_bytes()
+        symbols = (root/'symbols.txt').read_text()
+        with self.assertRaises(ValueError):
+            x.edge_return_pc(elf, symbols)  # stale RX_EDGE layout
+        host = bytearray(section_bytes(elf, dict(index=21, address=0x238690, size=0x6eae4)))
+        btc = bytearray(section_bytes(elf, dict(index=24, address=0x337680, size=0x235ea)))
+        def pc(text=symbols):
+            with patch('native_prepare_evidence.section_bytes', side_effect=[host, btc]):
+                return x.edge_return_pc(b'', text, build=x.AC1_BUILD)
+        self.assertEqual(pc(), 0x349c7a)
+        for wrong in (symbols.replace('0027f4e6 00000092 t rxpd_edge', '0027f4e6 00000092 T rxpd_edge'),
+                      symbols.replace('0028fd50', '0028f9c4'), symbols + '0027f4e6 00000092 t rxpd_edge\n'):
+            with self.assertRaisesRegex(ValueError, 'FUNC identity'):
+                pc(wrong)
+        for site in (0x278cf6, 0x278d00, 0x278d04, 0x349c20, 0x349c76, 0x34a9e8, 0x2803d6,
+                     0x2803da, 0x280446, 0x280464, 0x27f50e, 0x27f55a):
+            data, base = (btc, 0x337680) if site >= 0x337680 else (host, 0x238690)
+            data[site-base] ^= 1
+            with self.subTest(site=hex(site)), self.assertRaises(ValueError):
+                pc()
+            data[site-base] ^= 1
+
+
 class TicketEvidence(unittest.TestCase):
     def setUp(self):
         self.scope = dict(parent=3, source=2, epoch=42, handle=1)

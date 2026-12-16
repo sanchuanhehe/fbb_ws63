@@ -1448,6 +1448,7 @@ MEMBER_CLOCK_SEAL = 'f9d09b257eafacff36de3ef81be0995b3b992db23b87cb55a2998f2c060
 TX_RETIRE_SEAL = 'da0098522491fd925e4918445540137eb4b121e47d61eb79f2f1005e3e3bfc46'
 
 
+AC1_SEAL = 'cdd457042f23bf09f2f37c6611687244f36a2eadb90106c5bc120a8f11c859b1'
 MEMBER_AUTH_SEAL = 'bd6a64991bf3fa9867446e208594611f87aff62c95102b1f83d2215499742575'
 MEMBER_QUEUE_SEAL = '1acb421952db135a8c3d158f56513c9fac2d5745f09c442e4082a8bb059ea69e'
 MEMBER_HISTORY_SEAL = '7d92c293e6f8919ca069b71c3205398ad328c52b1dc7657254235aa8208f0895'
@@ -1463,10 +1464,12 @@ def cancel_inputs(root, g, t, uart, read):
     retire = root == peer.ARTIFACTS/peer.TX_RETIRE_TRIAL
     history = root == peer.ARTIFACTS/peer.MEMBER_HISTORY_TRIAL
     queue = root == peer.ARTIFACTS/peer.MEMBER_QUEUE_TRIAL
-    auth = root == peer.ARTIFACTS/peer.MEMBER_AUTH_TRIAL
+    ac1 = root == peer.ARTIFACTS/peer.AC1_TRIAL
+    auth = ac1 or root == peer.ARTIFACTS/peer.MEMBER_AUTH_TRIAL
     measured = auth or queue or history or retire or root == peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL
     check = measured or links or root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
-    installation = (peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL if retire else
+    installation = (peer.ARTIFACTS/peer.MEMBER_AUTH_TRIAL if ac1 else
+                    peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL if retire else
                     peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL if links else root)
     if check:
         seal, release_id = GROUP_INSTALL_SEAL, peer.GROUP_INSTALL_RELEASE
@@ -1474,7 +1477,7 @@ def cancel_inputs(root, g, t, uart, read):
         if links:
             seal = IV_LAST_SEAL if iv_last else LINK_CHECK_SEAL
         if auth:
-            seal, release_id = MEMBER_AUTH_SEAL, peer.MEMBER_AUTH_RELEASE
+            seal, release_id = (AC1_SEAL if ac1 else MEMBER_AUTH_SEAL), peer.MEMBER_AUTH_RELEASE
             folder_name, flag, objects = 'hi3372-member-auth-20261214/checked', 'member-auth-1', 44
         elif queue:
             seal, release_id = MEMBER_QUEUE_SEAL, peer.MEMBER_QUEUE_RELEASE
@@ -1499,7 +1502,7 @@ def cancel_inputs(root, g, t, uart, read):
     marker = json.loads((root/'observe/announce-request.json').read_bytes())
     peer.accept_marker(marker,armed,g['marker_seen_ns'])
     require(not (root/'passive-transition').exists()
-            and (root/'flash309').exists() == (links or retire or queue) and not (out/'live-map-go').exists()
+            and (root/'flash309').exists() == (links or retire or queue or ac1) and not (out/'live-map-go').exists()
             and json.loads((root/'observe-exits.json').read_bytes()) == dict(ws63=0,fangge=0)
             and gates['window']==root.name and gates['stage']=='before-init'
             and gates['signed']==release_id.signed and gates['flags']==flag
@@ -1541,12 +1544,12 @@ def cancel_inputs(root, g, t, uart, read):
 
 
 def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_selection=False):
-    from observe_309 import MEMBER_AUTH_TRIAL
-    if Path(trial).name == MEMBER_AUTH_TRIAL:
+    from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL
+    if Path(trial).name in (AC1_TRIAL, MEMBER_AUTH_TRIAL):
         from tx_retire_relation import edge_profile
-        edge_profile(MEMBER_AUTH_TRIAL)
+        edge_profile(Path(trial).name)
     root = Path(trial).resolve()
-    if root.name == MEMBER_AUTH_TRIAL and root != Path(trial).absolute():
+    if root.name in (AC1_TRIAL, MEMBER_AUTH_TRIAL) and root != Path(trial).absolute():
         raise ValueError('redirected member auth archive')
     plan = json.loads((root/'plan.json').read_text())
     signed = plan['signed']
@@ -1691,6 +1694,16 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
                 auth = auth_choice.member_auth(suffix, decode_services(read('services')), extra['binding'],
                         extra['group_install'], extra['member_counters'], queue, extra['first_tx_icb'])
                 extra['member_auth'] = auth
+                if root.name == AC1_TRIAL:
+                    offset = t['reset_boundary']['offset']
+                    if b'QUERY_SUITE_' in uart[:offset]:
+                        raise ValueError('suite record before reset boundary')
+                    selected = auth_choice.require_ac1_selected(uart[offset:])
+                    extra['suite_t'] = selected
+                    checks['suite_both_ac1'] = auth['indication'] == auth_choice.choice(1, 0)
+                    checks['suite_binding'] = (
+                        selected['generation'] == extra['link_setup']['record']['generation'] and
+                        selected['acb'] == extra['link_setup']['record']['acb'] == extra['binding']['t_acb'])
                 checks['parent_indication_observed'] = auth['indication'] is not None
                 checks['first_queue_observed'] = auth['first_accepted_queue'] is not None
             extra.update(member_remote_features=cm, member_history=history)
