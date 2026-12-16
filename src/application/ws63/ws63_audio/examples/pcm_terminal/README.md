@@ -36,6 +36,13 @@ This C11 example sends and receives signed 16-bit little-endian mono PCM at
    channel may still be retiring. Return to the worker. The next explicit
    step toward READY or STREAMING requests DISCOVER again. The callback never
    retries on its own. Bound setup time according to application policy.
+7. On a fault, park the terminal. Its stream handles expire immediately.
+   Keep tracking the original tickets through their retirement callbacks.
+   Wait for the Host to quiesce the old session, rearm the context, attach
+   a newer authenticated parent and confirm readiness. Only then explicitly
+   request READY or STREAMING again. The fault stays visible through
+   DISCONNECTED until the new DISCOVER completes successfully. Do not
+   reinitialize the terminal or treat a FAULT carrying STOP as a normal STOP.
 
 ## Supply and play PCM
 
@@ -75,12 +82,14 @@ Run from the repository root. The `pcm_terminal` object target compiles
 independently. The test links it to the real core and an existing simulated
 backend and clock. Two fixtures exchange actual TX copies and compare every
 playout byte on first START, restart after STOP and reopen after RELEASE.
-This check has no radio or device coverage.
+The rearm test uses the real WS63 Host coordinator with modeled service
+and security responses. It checks credit return before rearm and a fresh
+stream on the same context. Neither test exercises a device or the radio.
 
 ```sh
 build=$(mktemp -d)
 cmake -S src/application/ws63/ws63_audio -B "$build"
-cmake --build "$build" --target test_public_pcm_terminal
+cmake --build "$build" --target test_public_pcm_terminal test_public_terminal_rearm
 ctest --test-dir "$build" -R '^public_pcm_terminal_' --output-on-failure
 ```
 

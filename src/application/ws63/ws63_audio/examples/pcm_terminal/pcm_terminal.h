@@ -9,7 +9,7 @@
 typedef struct {
     audio_context *context;
     audio_stream_handle tx, rx;
-    bool waiting;
+    bool waiting, host_fault;
     audio_result failure;
     /* Read tail_result only with a nonzero stopped_generation. */
     uint32_t stopped_generation;

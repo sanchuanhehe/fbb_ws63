@@ -11,6 +11,10 @@ static void on_event(void *user, const audio_event *event)
     if (event->type == AUDIO_EVENT_FAILED && event->operation == AUDIO_DISCOVER &&
         event->state == AUDIO_DISCONNECTED && event->result == AUDIO_E_BUSY) return;
     if (event->type != AUDIO_EVENT_COMPLETE) {
+        /* FAULT may carry STOP as a fallback. No stopped stream was
+         * confirmed. In-flight tickets still retire via on_sent. */
+        terminal->host_fault = event->type == AUDIO_EVENT_FAULT;
+        if (terminal->host_fault) terminal->tx = terminal->rx = (audio_stream_handle){0};
         terminal->failure = event->result;
         return;
     }
@@ -27,8 +31,10 @@ static void on_event(void *user, const audio_event *event)
         terminal->stopped_generation = result == AUDIO_OK ? status.generation : 0;
         terminal->tail_result = result == AUDIO_OK ? status.tail_result : result;
         terminal->tx = terminal->rx = (audio_stream_handle){0};
-    } else if (event->operation == AUDIO_RELEASE) {
-        /* Only successful RELEASE closes a failed setup. Reopen is explicit. */
+    } else if (event->operation == AUDIO_RELEASE || event->operation == AUDIO_DISCOVER) {
+        /* An orderly RELEASE closes a rejected setup. After a Host rearm
+         * there is no RELEASE event. Wait for a new completed DISCOVER. */
+        terminal->host_fault = false;
         terminal->failure = AUDIO_OK;
     }
 }
@@ -92,10 +98,11 @@ audio_result pcm_terminal_step(pcm_terminal *terminal, audio_state target)
     if (target != AUDIO_STREAMING && target != AUDIO_READY && target != AUDIO_DISCONNECTED)
         return AUDIO_E_ARGUMENT;
     if (terminal->waiting) return AUDIO_E_BUSY;
-    /* Leave failed setup visible and allow an orderly release if still possible. */
-    if (terminal->failure != AUDIO_OK && target != AUDIO_DISCONNECTED) return terminal->failure;
-
     audio_state state = audio_get_state(terminal->context);
+    /* Only the Host can rearm a faulted context. An ordinary failed setup
+     * still needs orderly RELEASE, even if DISCOVER failed while idle. */
+    if (terminal->failure != AUDIO_OK && target != AUDIO_DISCONNECTED &&
+        !(terminal->host_fault && state == AUDIO_DISCONNECTED)) return terminal->failure;
     if (state == target) return AUDIO_OK;
     if (state == AUDIO_STOPPING) return AUDIO_E_BUSY;
     if (state == AUDIO_FAULTED || state == AUDIO_RECOVERING) return AUDIO_E_STATE;

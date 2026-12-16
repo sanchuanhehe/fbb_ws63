@@ -82,3 +82,22 @@ verification.md 留有原始反例。按示例 README 从外部根目录编译 c
 应用、Host、核心分别全为 640 或全为 1440。Clang ASan、UBSan、LSan
 回归分别通过 1827/1827 和 1828/1828。只改主机 CMake 传递和外部测试，
 未执行板级 SDK 构建或设备测试，不用于解释跨芯片接收失败。
+
+### 2026-12-16　安全清退后复用公开 PCM 示例
+
+在 10609fe01 上复现了旧错误阻止新一轮发现。旧票仍在途时 Host 拒绝
+rearm。退休、归还两笔额度、新父代通过鉴权并 ready 后，核心已回到
+DISCONNECTED，示例仍持有旧句柄并返回 -11。故障退场没有 RELEASE 完成事件。
+
+现在只有 FAULT 作废示例的两个流句柄，发送退休仍按回调携带的原票据和句柄
+处理。Host 确认新父链就绪后由应用显式请求 DISCOVER。该请求完成后才清错。
+普通配置失败仍需正常 RELEASE。示例没有替代 Host 判断父链是否已鉴权。
+
+证据见 `artifacts/ws63-audio/host-residency-20261216/sdk/`，清单 SHA-256
+`f22089cbd22f73f94388e10aec60fc649a6f3539e2635fbd93f0ca27241ae14d`。
+`negative.log` 是原版失败，`README.md` 记录原版对照的构建命令。
+按示例 README 构建后执行 `ctest --test-dir "$build" -R public_pcm_terminal --output-on-failure`。
+主机 Clang ASan/UBSan 全量默认池 1838/1838，1440 池 1839/1839，
+独立 GCC 示例 3/3。全量包含并行开发中的 Host 阶段计时测试。
+Host、协调器、核心和示例使用实际代码，服务、时钟及鉴权结果为夹具。
+本项未构建目标固件，未验证断电、实板重连或方格故障隔离后的可复用性。
