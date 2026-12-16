@@ -9,6 +9,43 @@ from wake_budget_evidence import rows,source_job_observation,post_phase_observat
 
 
 class SourceRelease(unittest.TestCase):
+    def test_release_reader_can_be_outlined_after_owner(self):
+        from relay_source_evidence import _release_before_copy
+        submit='audio_pcm_source_poll_observed'
+        read='ra,340 <ws63_native_work_source_release_read>'
+        send='ra,380 <'+submit+'>'
+        code=[(0x100,'bltu','a5,a4,110 <producer+0x10>'),
+              (0x104,'jal',send),(0x108,'popret','{ra},16'),
+              (0x110,'jal',read),(0x114,'j','104 <producer+0x4>')]
+        self.assertTrue(_release_before_copy(code,submit))
+        self.assertTrue(_release_before_copy(
+            [(0x100,'jal',read),(0x104,'jal',send),(0x108,'ret','')],submit))
+        self.assertTrue(_release_before_copy(
+            [(0x100,'jal',read),(0x104,'j','380 <audio_submit_before>')],'audio_submit_before'))
+        for pc,op,arg in ((0x100,'j','104 <producer+0x4>'),        # dead reader
+                          (0x100,'bnez','a5,112 <producer+0x12>'), # into an instruction
+                          (0x100,'jal','ra,110 <producer+0x10>'), # local call re-enters submit
+                          (0x108,'bnez','a5,110 <producer+0x10>'), # reachable after submit
+                          (0x108,'j','104 <producer+0x4>'),        # repeated submit
+                          (0x108,'jal',read),                      # duplicated reader
+                          (0x110,'j',read.split(',')[1]),          # cannot return locally
+                          (0x114,'jalr','ra,a5'),                  # unresolved target
+                          (0x114,'j','110 <producer+0x10>'),       # repeated reader
+                          (0x114,'beqz','a5,not-resolved'),
+                          (0x114,'ret','')):                       # reader cannot reach submit
+            with self.subTest(pc=pc,op=op,arg=arg):
+                broken=[(a,op,arg) if a==pc else (a,b,c) for a,b,c in code]
+                self.assertFalse(_release_before_copy(broken,submit))
+
+    def test_low_reader_address_alone_does_not_prove_release_order(self):
+        from relay_source_evidence import _release_before_copy
+        submit='audio_pcm_source_poll_observed'
+        code=[(0x100,'j','110 <producer+0x10>'),
+              (0x104,'jal','ra,300 <ws63_native_work_source_release_read>'),
+              (0x108,'ret',''),(0x110,'jal','ra,380 <'+submit+'>'),
+              (0x114,'j','104 <producer+0x4>')]
+        self.assertFalse(_release_before_copy(code,submit))
+
     def test_split_timer_create_audit_follows_only_exact_local_tail(self):
         from relay_source_evidence import _timer_create_sites
         body=dict(address=0x100,instructions=[

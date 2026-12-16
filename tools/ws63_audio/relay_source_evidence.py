@@ -237,6 +237,53 @@ def source_copy_target(instructions):
     return found[0] if len(found)==1 else None
 
 
+def _release_before_copy(code, copy):
+    """A sampled producer can return from a cold block to the hot submit.
+
+    The prefix is optional. When present the reader must be reachable before
+    the copy, never after it. Treat direct calls as returning. Reject local
+    call targets that could themselves execute either measured site.
+    """
+    import re
+    from wake_budget_evidence import _reachable, _sites
+    reader = _sites(code, 'ws63_native_work_source_release_read')
+    writer = _sites(code, copy)
+    if len(reader) != 1 or len(writer) != 1:
+        return False
+    a, b = reader[0], writer[0]
+    pos = {pc:i for i,(pc,_,_) in enumerate(code)}
+    if len(pos) != len(code) or sorted(pos) != list(pos):
+        return False
+    start, last = code[0][0], code[-1][0]
+    calls = ('jal','jal16','call')
+    tails = ('j','j16','tail')
+    for pc,op,arg in code:
+        if op in ('jalr','jr','callr') or (op == 'jal' and not arg.startswith('ra,')):
+            return False
+        if op not in calls+tails and not op.startswith('b'):
+            continue
+        jump = re.search(r'([0-9a-f]+) <[^>]+>$',arg)
+        if not jump:
+            return False
+        target = int(jump[1],16)
+        if target in pos:
+            if pc in (a,b):
+                return False
+            if op in calls and any(_reachable(code,target,site,set()) for site in (a,b)):
+                return False
+        elif start <= target <= last or op.startswith('b'):
+            return False
+    if code[pos[a]][1] not in calls or a == last:
+        return False
+    after = code[pos[a]+1][0]
+    if not (_reachable(code,start,a,{b}) and _reachable(code,after,b,{a}) and
+            not _reachable(code,after,a,set())):
+        return False
+    if code[pos[b]][1] in tails:
+        return True
+    return b != last and not any(_reachable(code,code[pos[b]+1][0],site,set()) for site in (a,b))
+
+
 def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False,host_claim=False):
     from kernel_context_evidence import image_layout,selected_functions
     from relay_budget_evidence import _sites
@@ -252,8 +299,8 @@ def release_linked(assembly,build,irq_entry=False,arm=False,source_owner=False,h
     if source_owner:
         selected.update(selected_functions(image_layout(build),assembly,(copy_owner,)))
         code.update({n:v['instructions'] for n,v in selected.items()})
-    a=_sites(code[names[0]],names[1]);b=_sites(code[names[0]],'audio_pcm_source_poll_observed' if source_owner else 'audio_submit_before')
-    checks=dict(actual_producer_snapshot_before_public_copy=len(a)==len(b)==1 and a[0]<b[0],
+    copy='audio_pcm_source_poll_observed' if source_owner else 'audio_submit_before'
+    checks=dict(actual_producer_snapshot_before_public_copy=_release_before_copy(code[names[0]],copy),
         exclusive_borrow_checked=len(_sites(code[names[1]],'ws63_native_work_producer_owned'))==1,
         no_new_clock_timer_queue_or_log=not any(re.search(r'<[^>]*(?:tcxo|clock_latch|timer_|Event|printk|alloc|notify|fsm_event)[^>]*>',arg)
             for n in names[1:3] for _,op,arg in code[n] if op in ('jal','jal16','call','j','j16','tail')),

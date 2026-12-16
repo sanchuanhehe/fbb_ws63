@@ -2386,3 +2386,29 @@ PYTHONPATH=tools/ws63_audio python3 -B "$d/audit.py" | cmp - "$d/verified.json"
 python3 -B "$d/object.py" proposed "$(mktemp -d)/candidate"
 bash "$d/host.sh"
 ```
+
+### 2026-12-17　首个链接核查失败与修正
+
+e57a04e82 的 node1 已生成 ELF。构建在 release_linked 的
+actual_producer_snapshot_before_public_copy 检查停止，node2 尚未启动。
+保留 relay-entry-sdk-20261217/node1.log 和未放行的
+build-host-relay-entry-node1-20261217。未烧录。G305 和 T301
+仍沿用上一轮的身份，方格与 E310 没有新操作。
+
+旧工具以读取调用地址小于提交调用地址为条件。实物指令中，0x26ac6c
+按首四次条件跳到 0x26ae76，0x26aea8 调用原来的只读函数，0x26aeac
+跳回 0x26ac70 后才在 0x26aca4 调用音频源。重用 wake_budget_evidence
+的局部可达性核查。仅接受唯一读点、唯一提交点，读点能在提交前到达，
+返回后能走到提交且不能再读，提交后不可再到达任一调用点。另查本地
+子程序是否会重入这两个点。直接子调用按会返回处理。前缀允许跳过，
+实际执行频次与动态使用的计时数据仍待板端验证。
+
+96 项工具测试通过。原始失败 ELF 的三处内存内反例均拒绝。CLAIM 两份
+实装 ELF 的原检查输出逐字节一致。清单 12 项，摘要
+bc9323420e90fc8a1e452e9e49c197d7ae4c6c1bced4c0e1920815c88f09f29d。
+
+```bash
+d=artifacts/ws63-audio/relay-release-flow-20261217
+(cd "$d" && sha256sum --quiet -c SHA256SUMS)
+bash "$d/replay.sh"
+```

@@ -10072,6 +10072,10 @@ Source release-to-producer diagnostic (2026-11-23):
   due-to-fire/fire-to-producer attribution. Old WAKE first16 prefix is unchanged.
   Offline: relay_source_evidence.release_observation(bytes,parent,stream,1) and
   release_linked(assembly,build); default version0 preserves old build behavior.
+  For the optional release prefix the reader must reach the public copy along
+  local branches. A return from an out-of-line block may jump to a lower PC.
+  The reverse path and repeated sites fail the check. Direct calls are assumed
+  to return. The audit has no device access and does not establish timing.
   Run: PYTHONPATH=tools/ws63_audio python3 -m unittest test_relay_source
   Actual C: source_release_actual_work_custody, relay_actual_endpoint_core_work_owner,
   prepared_TX_readonly_deadline_eligibility, internal_control_reason_actual_endpoint.
