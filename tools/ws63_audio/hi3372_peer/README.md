@@ -2916,3 +2916,14 @@ CDC1 退休后两组 CCM_PD 与 CCM_BLOCK 每条最多三个记录。每个记�
 TX 序列低 5 位或 RX 的 +24 掩码 0x40、不可用原因。RX 的控制和原始长度字
 取 +4、+26。TX 取 +4、+24。只核对合成四槽可运行
 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_ccm_selector_follower`。
+
+CDC1 只绑定同一固定目录的方格 G 和 309 T，所有入口需在仓库根目录执行。
+使用 Python 3、原 P2、HSLink、OpenOCD 与 AP1。observe_309.ccm_dual_plan()
+离线返回冻结配置，check_ccm_dual_build 检查签名、包、ELF 和调用审计。
+在 309 **新整区回读** 后，observe_3372.py TRIAL OLD_FLASH --ccm-preflight
+短暂停方格读旧应用 44 对象并恢复，不烧录、不复位。安装后
+observe_3372.py TRIAL TRIAL/flash3372 --service-elf ELF --boot-check
+只读首次扫描结果，必须无连接。正式 observe 会复位，须两端及接收器就绪，
+不可单独重跑。现场命令、P2 写入回执及 UART 留在 TRIAL 下。归档后离线执行
+media_evidence.py TRIAL、tx_retire_track.py --ccm-dual 和 iob_control_evidence.py
+--ccm-dual-flow，输出 JSON。首项为完整媒体判定，另两项为取证，不替代正式交付。

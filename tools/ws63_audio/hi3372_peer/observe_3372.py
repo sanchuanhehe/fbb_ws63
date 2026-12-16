@@ -38,6 +38,8 @@ from observe_309 import (ROOT, SED_TRIAL, WAKE_DEPLOYMENT, WAKE_XIP, verified_an
                          MEMBER_AUTH_TRIAL, MEMBER_AUTH_SIGNED, MEMBER_AUTH_ELF, MEMBER_AUTH_AFTER,
                          AC1_TRIAL, AC1_READBACK,
                          PARENT_IV_TRIAL, PARENT_IV_READBACK,
+                         CCM_DUAL_TRIAL, CCM_DUAL_ELF, CCM_DUAL_READBACK, FANGGE_VENDOR_CCM_PAIR,
+                         CCM_SELECTOR_SIGNED, CCM_SELECTOR_ELF, CCM_SELECTOR_AFTER, check_ccm_dual_plan,
                          RX_HISTORY_TRIAL, check_rx_history_plan, HISTORY_WINDOWS, INSTALL_CHECK_TRIAL,
                          INSTALL_CHECK_ELF, INSTALL_CHECK_READBACK, INSTALL_CHECK_REVISION,
                          RX_CLASS_HANDOFF, RX_CLASS_IDLE, check_installation_plan,
@@ -160,14 +162,16 @@ MEMBER_CLOCK_LAYOUT = 'stock-native-media-member-clock'
 MEMBER_HISTORY_LAYOUT = 'stock-native-media-member-history'
 MEMBER_QUEUE_LAYOUT = 'stock-native-media-member-queue'
 MEMBER_AUTH_LAYOUT = 'stock-native-media-member-auth'
-HISTORY_SIZES = {MEMBER_HISTORY_LAYOUT: 7400, MEMBER_QUEUE_LAYOUT: 7792, MEMBER_AUTH_LAYOUT: 7800}
+CCM_SELECTOR_LAYOUT = 'stock-native-media-ccm-selector'
+HISTORY_SIZES = {MEMBER_HISTORY_LAYOUT: 7400, MEMBER_QUEUE_LAYOUT: 7792,
+                 MEMBER_AUTH_LAYOUT: 7800, CCM_SELECTOR_LAYOUT: 7800}
 MEMBER_LAYOUTS = (MEMBER_CLOCK_LAYOUT, *HISTORY_SIZES)
 LEAD_LAYOUTS = (HOST_LEAD_LAYOUT, HOST_DISPATCH_LAYOUT, HOST_CANCEL_LAYOUT, GROUP_INSTALL_LAYOUT,
                 *MEMBER_LAYOUTS)
 LEAD_SIGNATURES = tuple(dict.fromkeys(image[0] for image in LEAD_IMAGES.values()))
 HOST_OWNER_IMAGES = (HOST_FAULT_SIGNED, HOST_START_SIGNED, HOST_HANDOFF_SIGNED, *LEAD_SIGNATURES,
                      HOST_CANCEL_SIGNED, GROUP_INSTALL_SIGNED, MEMBER_CLOCK_SIGNED, MEMBER_HISTORY_SIGNED,
-                     MEMBER_QUEUE_SIGNED, MEMBER_AUTH_SIGNED)
+                     MEMBER_QUEUE_SIGNED, MEMBER_AUTH_SIGNED, CCM_SELECTOR_SIGNED)
 HOST_TAIL_IMAGES = (HOST_TAIL_SIGNED, *HOST_OWNER_IMAGES)
 HOST_FIXED_IMAGES = (HOST_CLOCK_SIGNED, *HOST_TAIL_IMAGES)
 HOST_FLOW_IMAGES = (HOST_FLOW_SIGNED, *HOST_FIXED_IMAGES)
@@ -333,7 +337,11 @@ MEMBER_QUEUE_RELEASE = ServiceRelease(MEMBER_QUEUE_LAYOUT, MEMBER_QUEUE_SIGNED, 
     MEMBER_HISTORY_RELEASE.full, MEMBER_QUEUE_AFTER, MEMBER_HISTORY_RELEASE.span)
 MEMBER_AUTH_RELEASE = ServiceRelease(MEMBER_AUTH_LAYOUT, MEMBER_AUTH_SIGNED, 1207744,
     MEMBER_QUEUE_RELEASE.full, MEMBER_AUTH_AFTER, MEMBER_QUEUE_RELEASE.span)
+CCM_SELECTOR_RELEASE = ServiceRelease(CCM_SELECTOR_LAYOUT, CCM_SELECTOR_SIGNED, 1208976,
+    '0efa77010fef2a08b88998f4da37dbcb833352cbd45ef92288c0b0655e0948bb',
+    CCM_SELECTOR_AFTER, MEMBER_AUTH_RELEASE.span + 4096)
 MEDIA_PROFILES = {
+    CCM_SELECTOR_SIGNED: (CCM_SELECTOR_RELEASE, CCM_SELECTOR_ELF, FANGGE_VENDOR_CCM_PAIR, CCM_DUAL_ELF),
     MEMBER_AUTH_SIGNED: (MEMBER_AUTH_RELEASE, MEMBER_AUTH_ELF, FANGGE_VENDOR_RX_EDGE_PAIR, RX_EDGE_ELF),
     MEMBER_QUEUE_SIGNED: (MEMBER_QUEUE_RELEASE, MEMBER_QUEUE_ELF, FANGGE_VENDOR_RX_EDGE_PAIR, RX_EDGE_ELF),
     MEMBER_HISTORY_SIGNED: (MEMBER_HISTORY_RELEASE, MEMBER_HISTORY_ELF, FANGGE_VENDOR_TX_RETIRE_PAIR, TX_RETIRE_ELF),
@@ -406,6 +414,8 @@ REUSED_PEERS = {
 
 
 def media_pair_matches(signed, pair):
+    if signed == CCM_SELECTOR_SIGNED or pair == FANGGE_VENDOR_CCM_PAIR:
+        return signed == CCM_SELECTOR_SIGNED and pair == FANGGE_VENDOR_CCM_PAIR
     if pair in (FANGGE_VENDOR_AC1_PAIR, FANGGE_VENDOR_PARENT_IV_PAIR):
         return signed == MEMBER_AUTH_SIGNED
     if signed in (MEMBER_AUTH_SIGNED, MEMBER_QUEUE_SIGNED) or pair == FANGGE_VENDOR_RX_EDGE_PAIR:
@@ -911,7 +921,16 @@ def check_member_clock_isolation(folder):
     if not archive or folder.resolve() != folder or not folder.is_dir():
         raise ValueError('expected the separate MEMBER_CLOCK pre-boot folder')
     trial = archive.trial
-    records = [folder/(name+'.bin') for name,_ in records_for(archive.release.layout)]
+    snapshot_hash = _retired_probe_hash(folder, archive.release.layout, archive.count, trial/'observed-3372')
+    result = member_clock_exit_evidence(trial)
+    sealed = json.loads((trial/'observed-3372/result.json').read_bytes())
+    _handoff_witnesses(folder, archive.proof, sealed, archive.release.layout, archive.count)
+    return dict(result, snapshot_verified=True, snapshot_objects=archive.count, snapshot_log_sha256=snapshot_hash)
+
+
+def _retired_probe_hash(folder, layout, count, reference):
+    """A second read of an identical layout needs a fresh timing trace and resumed core."""
+    records = [folder/(name+'.bin') for name,_ in records_for(layout)]
     witnesses = [folder/f'{core}-{stage}-code-info.bin' for core in ('acpu','bt') for stage in ('expected','live')]
     log = folder/'records.log'
     if any(not f.is_file() or f.is_symlink() or f.stat().st_nlink != 1 for f in (*records,*witnesses,log)):
@@ -922,9 +941,9 @@ def check_member_clock_isolation(folder):
     lines = raw_log.decode().splitlines()
     states = [line for line in lines if line.startswith(('BEFORE=', 'AFTER=', 'PEER_STAGE_OK='))]
     dumps = [line.split() for line in lines if line.startswith('dumped ')]
-    prior = [line.split() for line in (trial/'observed-3372/records.log').read_text().splitlines()
+    prior = [line.split() for line in (reference/'records.log').read_text().splitlines()
              if line.startswith('dumped ')]
-    if (len(dumps) != archive.count+2 or any(len(row) < 5 for row in dumps + prior) or
+    if (len(records) != count or len(dumps) != count+2 or any(len(row) < 5 for row in dumps + prior) or
             [row[:4] for row in dumps] != [row[:4] for row in prior] or
             any(not row[4].endswith('s') or not row[4][:-1].replace('.', '', 1).isdecimal() for row in dumps) or
             [row[4] for row in dumps] == [row[4] for row in prior] or
@@ -934,14 +953,10 @@ def check_member_clock_isolation(folder):
             any(line.split()[2:8] != 'authenticated 1 allrunning 1 allhalted 0'.split() for line in states[:2]) or
             [int(row[1]) for row in dumps[:2]] != [0x48,0x48] or
             sorted(int(row[1]) for row in dumps[2:]) != sorted(f.stat().st_size for f in records) or
-            lines.count('Dump image success!') != archive.count+2 or
+            lines.count('Dump image success!') != count+2 or
             any(witnesses[i].read_bytes() != witnesses[i+1].read_bytes() for i in (0,2))):
         raise ValueError('unverified MEMBER_CLOCK pre-boot probe, running state or images')
-    result = member_clock_exit_evidence(trial)
-    sealed = json.loads((trial/'observed-3372/result.json').read_bytes())
-    _handoff_witnesses(folder,archive.proof,sealed,archive.release.layout,archive.count)
-    return dict(result, snapshot_verified=True, snapshot_objects=len(records),
-                snapshot_log_sha256=hashlib.sha256(raw_log).hexdigest())
+    return hashlib.sha256(raw_log).hexdigest()
 
 
 def check_tx_retire_predecessor():
@@ -988,10 +1003,123 @@ def _sealed_isolation(folder, digest):
     return state
 
 
+CCM_IDLE_SEAL = 'b12af763333ec01ecf4611563039e48bddd22bd3cb8ea4cd6b962aeb54d03b34'
+
+
+def _ccm_unused(root, *, before_install=False):
+    names = ('observe', 'observe-attempt', 'observed-3372', 'passive-transition', 'live-map-go')
+    if before_install:
+        names += ('flash3372', 'first-boot', 'hi3372-boot-records')
+    if any((root/name).exists() or (root/name).is_symlink() for name in names):
+        raise ValueError('CCM selector trial has already started')
+
+
+def _ccm_identity(root):
+    if root != ARTIFACTS/CCM_DUAL_TRIAL or root.resolve() != root or (root/'plan.json').is_symlink():
+        raise ValueError('expected the pinned CCM selector window')
+    check_ccm_dual_plan(json.loads((root/'plan.json').read_bytes()))
+    identity = verified_announcer(root)
+    if ((identity.get('image'), identity.get('package_sha256')) != FANGGE_VENDOR_CCM_PAIR
+            or identity.get('readback_sha256') != CCM_DUAL_READBACK):
+        raise ValueError('wrong 309 CCM application or whole-range readback')
+    return identity
+
+
+def _ccm_idle(folder, proof, layout, hashes):
+    count = 45 if layout == CCM_SELECTOR_LAYOUT else 44
+    _handoff_witnesses(folder, proof, hashes, layout, count)
+    check_idle_records(folder, layout)
+    cm = decode_connection((folder/'connection.bin').read_bytes())
+    scan = decode_discovery((folder/'discovery.bin').read_bytes())
+    if (cm['phase_name'] != 'no_match' or cm['generation'] or cm['connected']
+            or not all(scan[k] for k in ('completed', 'stack_enabled_callback',
+                                         'scan_started_callback', 'scan_stopped_callback'))):
+        raise ValueError('expected a completed idle scan without a prior connection')
+    for core in ('acpu', 'bt'):
+        live = (folder/f'{core}-live-code-info.bin').read_bytes()
+        if (live != (folder/f'{core}-expected-code-info.bin').read_bytes()
+                or hashes.get(core+'_live_code_info_sha256') != hashlib.sha256(live).hexdigest()):
+            raise ValueError('changed CCM code witnesses')
+
+
+def _ccm_idle_reference(proof):
+    previous = ARTIFACTS/'hi3372-ccm-boot-code-20261216'
+    elf = ARTIFACTS/'hi3372-member-auth-20261214/checked/application.elf'
+    if (proof != ARTIFACTS/MEMBER_AUTH_TRIAL/'flash3372' or proof.resolve() != proof
+            or service_install(proof, elf) != MEMBER_AUTH_RELEASE
+            or hashlib.sha256((previous/'SHA256SUMS').read_bytes()).hexdigest() != CCM_IDLE_SEAL):
+        raise ValueError('wrong predecessor or idle archive')
+    folder = previous/'after'
+    # Verify just the pinned idle application records and log, not unrelated files.
+    sealed = {name: digest for digest, name in
+              (line.split('  ', 1) for line in (previous/'SHA256SUMS').read_text().splitlines())}
+    for name in ('result.json', 'records.log', *(key+'.bin' for key, _ in records_for(MEMBER_AUTH_LAYOUT)),
+                 *(f'{core}-{stage}-code-info.bin' for core in ('acpu', 'bt') for stage in ('live', 'expected'))):
+        path = folder/name
+        if path.resolve() != path or sealed.get('./after/'+name) != hashlib.sha256(path.read_bytes()).hexdigest():
+            raise ValueError('changed sealed idle record')
+    ref = json.loads((folder/'result.json').read_bytes())
+    if (ref.get('stage') != 'after' or ref.get('signature') != MEMBER_AUTH_SIGNED
+            or ref.get('matched') is not True or ref.get('records') != 44 or len(ref['hashes']) != 46):
+        raise ValueError('unbound MEMBER_AUTH idle receipt')
+    _ccm_idle(folder, proof, MEMBER_AUTH_LAYOUT, ref['hashes'])
+    return ref['hashes']
+
+
+def _ccm_preflight_result(root, proof, hashes, identity):
+    folder = root/'preflight3372'
+    if folder.resolve() != folder:
+        raise ValueError('unexpected CCM predecessor snapshot location')
+    _ccm_idle(folder, proof, MEMBER_AUTH_LAYOUT, hashes)
+    trace = _retired_probe_hash(folder, MEMBER_AUTH_LAYOUT, 44, ARTIFACTS/'hi3372-ccm-boot-code-20261216/after')
+    return dict(window=root.name, previous=MEMBER_AUTH_SIGNED, previous_idle_seal=CCM_IDLE_SEAL,
+                snapshot_log_sha256=trace, snapshot_objects=44, paired_ws63=identity,
+                plan_sha256=hashlib.sha256((root/'plan.json').read_bytes()).hexdigest(), hashes=hashes)
+
+
+def check_ccm_predecessor(root):
+    """Offline gate for the new application, also rechecked after installation."""
+    identity = _ccm_identity(root)
+    proof = ARTIFACTS/MEMBER_AUTH_TRIAL/'flash3372'
+    receipt = _ccm_preflight_result(root, proof, _ccm_idle_reference(proof), identity)
+    path = root/'preflight3372/result.json'
+    if path.is_symlink() or json.loads(path.read_bytes()) != receipt:
+        raise ValueError('unbound CCM preflight receipt')
+    return receipt
+
+
+def capture_ccm_preflight(root, proof):
+    """Read the previous application exactly once, before any G install or paired boot."""
+    from observe_309 import receipt
+    _ccm_unused(root, before_install=True)
+    identity = _ccm_identity(root)
+    reference = _ccm_idle_reference(proof)
+    require_free_retired_probe()
+    folder = root/'preflight3372'
+    folder.mkdir(mode=0o700)
+    _ccm_unused(root, before_install=True)
+    hashes = collect_identified_records(folder, MEMBER_AUTH_LAYOUT, proof)
+    if hashes != reference:
+        raise ValueError('CCM predecessor differs from the sealed 44 objects and two image witnesses')
+    result = _ccm_preflight_result(root, proof, hashes, identity)
+    _ccm_unused(root, before_install=True)
+    receipt(folder/'result.json', result)
+    return result
+
+
 def check_refresh_deployment(trial, plan, identity, proof, deployment):
     # A refresh may replace one application or both. Pin deployments independently.
     pair = (identity.get('image'),identity.get('package_sha256'))
     root = trial.resolve()
+    if (root.name == CCM_DUAL_TRIAL or pair == FANGGE_VENDOR_CCM_PAIR or
+            plan.get('signed') == CCM_SELECTOR_SIGNED or 'ccm_dual_version' in plan):
+        check_install_pair(plan['signed'], pair, plan)
+        if (trial != root or root != ARTIFACTS/CCM_DUAL_TRIAL or deployment != root
+                or proof != root/'flash3372' or proof.resolve() != proof
+                or identity != _ccm_identity(root) or plan != json.loads((root/'plan.json').read_bytes())):
+            raise ValueError('CCM selector requires both current, verified installations')
+        check_ccm_predecessor(root)
+        return
     if (root.name in (AC1_TRIAL, PARENT_IV_TRIAL) or pair in (FANGGE_VENDOR_AC1_PAIR, FANGGE_VENDOR_PARENT_IV_PAIR)
             or 'vendor_ac1_version' in plan or 'vendor_parent_iv_version' in plan):
         if root.name == PARENT_IV_TRIAL:
@@ -1169,14 +1297,15 @@ def check_refresh_receipt(trial, receipt):
                                     'member_rx_version', 'vendor_tx_pd_version', 'vendor_b2_map_version',
                                     'rx_bracket_version', 'rx_history_version')):
         raise ValueError('crossed live map observation')
-    if (trial.name in (MEMBER_AUTH_TRIAL, MEMBER_QUEUE_TRIAL, AC1_TRIAL, PARENT_IV_TRIAL)
+    if (trial.name in (MEMBER_AUTH_TRIAL, MEMBER_QUEUE_TRIAL, AC1_TRIAL, PARENT_IV_TRIAL, CCM_DUAL_TRIAL)
+            or receipt.get('hi3372_signed_sha256') == CCM_SELECTOR_SIGNED or pair == FANGGE_VENDOR_CCM_PAIR
             or receipt.get('hi3372_signed_sha256') in (MEMBER_AUTH_SIGNED, MEMBER_QUEUE_SIGNED)
             or pair in (FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR, FANGGE_VENDOR_PARENT_IV_PAIR)):
         raw = (trial/'plan.json').read_bytes()
         plan = json.loads(raw)
         if (receipt.get('plan_sha256') != hashlib.sha256(raw).hexdigest()
                 or receipt.get('diagnostic_only') is not True or receipt.get('performance_eligible') is not False
-                or trial.name not in (MEMBER_QUEUE_TRIAL, MEMBER_AUTH_TRIAL, AC1_TRIAL, PARENT_IV_TRIAL)
+                or trial.name not in (MEMBER_QUEUE_TRIAL, MEMBER_AUTH_TRIAL, AC1_TRIAL, PARENT_IV_TRIAL, CCM_DUAL_TRIAL)
                 or receipt.get('hi3372_signed_sha256') != MEMBER_WINDOWS[trial.name].signed
                 or pair != MEMBER_WINDOWS[trial.name].pair):
             raise ValueError('unbound RX_EDGE member boot')
@@ -1252,7 +1381,8 @@ def check_install_pair(signed, pair, plan):
         if signed != window.signed or pair != window.pair:
             raise ValueError('wrong member observation images')
         return
-    if (signed in (MEMBER_CLOCK_SIGNED, MEMBER_HISTORY_SIGNED, MEMBER_QUEUE_SIGNED, MEMBER_AUTH_SIGNED)
+    if (signed in (MEMBER_CLOCK_SIGNED, MEMBER_HISTORY_SIGNED, MEMBER_QUEUE_SIGNED, MEMBER_AUTH_SIGNED,
+                   CCM_SELECTOR_SIGNED) or pair == FANGGE_VENDOR_CCM_PAIR or 'ccm_dual_version' in plan
             or pair in (FANGGE_VENDOR_TX_RETIRE_PAIR, FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR, FANGGE_VENDOR_PARENT_IV_PAIR)
             or any(key in plan for key in ('vendor_parent_iv_version', 'vendor_ac1_version', 'member_auth_version',
                                            'member_queue_version', 'vendor_rxpd_window_version',
@@ -1669,6 +1799,8 @@ def service_release(elf):
         return ServiceRelease(LOCAL_UPDATE_LAYOUT, LOCAL_UPDATE_SIGNED, 1170128,
             '198cc9aef37c17a3a52b7f75786f5ad6f160ef33d86e0858a58e27f7364e64b0',
             '41ac3823bfb21099cc136aff8535593e33bcf93b78d8972a4c663a61a54bd078', 0x11e000)
+    if identity == CCM_SELECTOR_ELF:
+        return CCM_SELECTOR_RELEASE
     if identity == MEMBER_AUTH_ELF:
         return MEMBER_AUTH_RELEASE
     if identity == MEMBER_QUEUE_ELF:
@@ -1735,12 +1867,15 @@ def service_install(proof, elf):
             or before[r.signed_size:] != after[r.signed_size:]):
         raise ValueError('signed services application, predecessor or preserved tail differs')
     if r.signed in HOST_TAIL_IMAGES:
-        previous_span = (HOST_CANCEL_RELEASE.span if r.layout in (GROUP_INSTALL_LAYOUT, *MEMBER_LAYOUTS) else
+        previous_span = (MEMBER_AUTH_RELEASE.span if r.layout == CCM_SELECTOR_LAYOUT else
+                         HOST_CANCEL_RELEASE.span if r.layout in (GROUP_INSTALL_LAYOUT, *MEMBER_LAYOUTS) else
                          HOST_FAULT_RELEASE.span if r.layout in (HOST_START_LAYOUT, HOST_HANDOFF_LAYOUT, *LEAD_LAYOUTS)
                          else HOST_CLOCK_RELEASE.span)
         extra = r.span - previous_span
         if extra != 4096:
             raise ValueError('expected exactly one media extension sector')
+        if r.layout == CCM_SELECTOR_LAYOUT and hashlib.sha256(before[:previous_span]).hexdigest() != MEMBER_AUTH_RELEASE.full:
+            raise ValueError('CCM selector requires the installed MEMBER_AUTH prefix')
     else:
         extra = r.span - HOST_GUARD_RELEASE.span if r.signed in HOST_MEDIA_IMAGES else 4096
     if r.layout in HOST_PATH_LAYOUTS and (proof/'before-extension.bin').read_bytes()!=before[-extra:]:
@@ -1809,7 +1944,12 @@ def service_deployment(trial, proof, boot_check, signed=SERVICE_SIGNED):
     deployment = proof.parent
     if proof.name != 'flash3372' or deployment.parent != ARTIFACTS:
         raise ValueError('expected original service deployment flash3372 directory')
-    if trial.name in (AC1_TRIAL, PARENT_IV_TRIAL):
+    if trial.name == CCM_DUAL_TRIAL or signed == CCM_SELECTOR_SIGNED:
+        if (trial != ARTIFACTS/CCM_DUAL_TRIAL or trial.resolve() != trial or deployment != trial
+                or proof.resolve() != proof or signed != CCM_SELECTOR_SIGNED):
+            raise ValueError('CCM selector requires its own G deployment')
+        check_ccm_dual_plan(json.loads((trial/'plan.json').read_bytes()))
+    elif trial.name in (AC1_TRIAL, PARENT_IV_TRIAL):
         if (trial != ARTIFACTS/trial.name or trial.resolve() != trial or boot_check
                 or signed != MEMBER_AUTH_SIGNED or deployment != ARTIFACTS/MEMBER_AUTH_TRIAL
                 or proof.resolve() != proof):
@@ -2012,6 +2152,7 @@ def debug_environment(out, stage, layout='connect', *, bcpu_status_window=False,
                                    MEMBER_HISTORY_LAYOUT: MEMBER_HISTORY_SIGNED,
                                    MEMBER_QUEUE_LAYOUT: MEMBER_QUEUE_SIGNED,
                                    MEMBER_AUTH_LAYOUT: MEMBER_AUTH_SIGNED,
+                                   CCM_SELECTOR_LAYOUT: CCM_SELECTOR_SIGNED,
                                    HOST_START_LAYOUT: HOST_START_SIGNED}.get(layout, ''),
             'PEER_BCPU_STATUS_WINDOW': str(int(bcpu_status_window))}
 
@@ -2488,6 +2629,8 @@ def records_for(layout):
     if layout in HISTORY_SIZES:
         records.extend((('member-remote-features', lambda raw: media_snapshot(raw, 64)),
                         ('member-history', lambda raw, n=HISTORY_SIZES[layout]: media_snapshot(raw, n))))
+    if layout == CCM_SELECTOR_LAYOUT:
+        records.append(('ccm-selector', lambda raw: media_snapshot(raw, 736)))
     return records
 
 
@@ -2497,6 +2640,8 @@ def check_idle_records(folder, layout):
         if key in ('connection', 'services', 'acb-offset', 'discovery'):
             continue
         raw = (folder/(key+'.bin')).read_bytes()
+        if key == 'ccm-selector' and len(raw) != 736:
+            raise ValueError('wrong first boot CCM selector size')
         if key == 'member-history' and len(raw) != HISTORY_SIZES[layout]:
             raise ValueError('wrong first boot member-history size')
         if layout in HISTORY_SIZES and key == 'member-remote-features':
@@ -2667,7 +2812,17 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             vendor_schedule=False, vendor_b0_t=False, member_ready_trace=False, label_gate_trace=False, media_txpd=False):
     if not trial.is_relative_to(ARTIFACTS):
         raise ValueError('expected existing trial under artifacts/ws63-audio')
-    if trial.name == TX_WIRE_TRIAL:
+    if trial.name == CCM_DUAL_TRIAL:
+        if (trial != ARTIFACTS/CCM_DUAL_TRIAL or trial.resolve() != trial or proof != trial/'flash3372'
+                or proof.resolve() != proof or service_elf != ARTIFACTS/'hi3372-ccm-select-20261216/checked/application.elf'
+                or service_elf.resolve() != service_elf or announcer_trial not in (None,trial)
+                or any((bcpu_status_window, vendor_schedule, vendor_b0_t,
+                        member_ready_trace, label_gate_trace, media_txpd))):
+            raise ValueError('CCM selector requires the exact deployment, without a live trace')
+        if boot_check:
+            _ccm_unused(trial)
+            check_ccm_predecessor(trial)
+    if trial.name == TX_WIRE_TRIAL or (trial.name == CCM_DUAL_TRIAL and not boot_check):
         from passive_transition import require_armed
         require_armed(trial)
     live_map = trial.name in LIVE_MAP_PAIRS
@@ -2724,6 +2879,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             hashes = (collect_identified_records(check, layout, proof) if layout in STOCK_ACB_LAYOUTS or
                       signed in NATIVE_INCOMING_ISOLATED_IMAGES or signed in NATIVE_INCOMING_B2_IMAGES
                       else collect_records(check, layout))
+            if layout == CCM_SELECTOR_LAYOUT:
+                _ccm_idle(check, proof, layout, hashes)
             if layout in STOCK_ACB_LAYOUTS:
                 offset = native_acb_offset_record((check/'acb-offset.bin').read_bytes())
                 if not offset.get('confirmed') and not (layout in STOCK_PHASE_LAYOUTS and stock_offset_timeout_retired(offset)):
@@ -2742,6 +2899,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
         for key, digest in read_objects(check, layout).items():
             if checked.get(key) != digest:
                 raise ValueError('startup record hash mismatch')
+        if layout == CCM_SELECTOR_LAYOUT:
+            _ccm_idle(check, proof, layout, checked)
     else:
         if boot_check:
             raise ValueError('first-boot record check requires the signed service release and its ELF')
@@ -2761,7 +2920,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
     if install or signed in HOST_PATH_IMAGES:
         plan = json.loads((trial/'plan.json').read_text())
         check_install_pair(signed, pair, plan)
-        if pair in REUSED_PEERS or pair == FANGGE_VENDOR_RX_EDGE_PAIR:
+        if pair in REUSED_PEERS or pair in (FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_CCM_PAIR):
             check_refresh_deployment(trial, plan, identity, proof, announcer_trial or trial)
         elif signed in HOST_FLOW_IMAGES and (proof != trial/'flash3372' or announcer_trial not in (None,trial)
                 or plan.get('ws63_trial') != trial.name or plan.get('hi3372_trial') != trial.name
@@ -2811,7 +2970,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                  hi3372_signed_sha256=signed,
                  hi3372_install_proof=str(proof),
                  pcm_seconds=None if signed in HOST_MEDIA_IMAGES else 0)
-    if pair in (FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR, FANGGE_VENDOR_PARENT_IV_PAIR):
+    if pair in (FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR, FANGGE_VENDOR_PARENT_IV_PAIR,
+                FANGGE_VENDOR_CCM_PAIR):
         state.update(diagnostic_only=True, performance_eligible=False,
                      plan_sha256=hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest())
     if pair in LIVE_MAP_PAIRS.values():
@@ -2853,7 +3013,7 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
             if trial.name in (*MEMBER_WINDOWS, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,
                               TX_WIRE_TRIAL, *B2_MAP_WINDOWS):
                 gate = check_live_tcl(out)
-                if trial.name == TX_WIRE_TRIAL:
+                if trial.name in (TX_WIRE_TRIAL, CCM_DUAL_TRIAL):
                     require_armed(trial)
                 gate.update(armed_ns=armed, plan_sha256=hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest())
                 (out/'tcl-preflight.json').write_text(json.dumps(gate, indent=2)+'\n')
@@ -2919,6 +3079,8 @@ def observe(trial, proof, service_elf=None, boot_check=False, announcer_trial=No
                   layout in NATIVE_INCOMING_LABEL_LAYOUTS
                   else collect_records(out, layout))
         state.update(hashes, snapshot_exit=0)
+        if layout == CCM_SELECTOR_LAYOUT:
+            state['snapshot_log_sha256'] = _retired_probe_hash(out, layout, 45, check)
     except Exception as exc:
         state['error'] = str(exc)
         raise
@@ -2949,11 +3111,18 @@ if __name__ == '__main__':
                         help='read the stock 0x2810 second identity operand on the pinned responder')
     parser.add_argument('--local-features', action='store_true', help='read the installed standalone 0x0403 snapshot')
     parser.add_argument('--snapshot-out', type=Path, help='new directory for a standalone read')
+    parser.add_argument('--ccm-preflight', action='store_true',
+                        help='verify new 309 and read the previous idle MEMBER_AUTH G once, without reset')
     parser.add_argument('--retired-member', action='store_true',
                         help='read the pinned parked member objects, briefly halting then resuming MCPU')
     parser.add_argument('--retired-clock', action='store_true',
                         help='read the retired IV_LAST FangGe clock fields, briefly halting then resuming MCPU')
     args = parser.parse_args()
+    if args.ccm_preflight:
+        if any(v for k, v in vars(args).items() if k not in ('trial', 'proof', 'ccm_preflight')):
+            parser.error('--ccm-preflight cannot boot, trace or override the output')
+        print(json.dumps(capture_ccm_preflight(args.trial.absolute(), args.proof.absolute()), indent=2))
+        raise SystemExit(0)
     if args.retired_member:
         if not args.snapshot_out or any(v for k,v in vars(args).items()
                                         if k not in ('trial','proof','snapshot_out','retired_member')):

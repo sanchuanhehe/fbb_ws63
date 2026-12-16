@@ -19,7 +19,8 @@ from coupler_rf import (FANGGE_VENDOR_MEDIA_B2_WAKE_PAIR, FANGGE_VENDOR_MEDIA_QU
                         FANGGE_VENDOR_MEDIA_PAIRS, FANGGE_VENDOR_INSTALL_CHECK_PAIR, peer_announcer_identity,
                         FANGGE_VENDOR_LINK_CHECK_PAIR, FANGGE_VENDOR_IV_LAST_PAIR,
                         FANGGE_VENDOR_TX_RETIRE_PAIR, FANGGE_VENDOR_RX_EDGE_PAIR, FANGGE_VENDOR_AC1_PAIR,
-                        FANGGE_VENDOR_PARENT_IV_PAIR, peer_announcer_interval, peer_announcer_metadata)
+                        FANGGE_VENDOR_PARENT_IV_PAIR, FANGGE_VENDOR_CCM_PAIR,
+                        peer_announcer_interval, peer_announcer_metadata)
 from hardware_session import ROOT, Session
 from runtime_image import ap1_read_command
 from secure_pcm_evidence import _row
@@ -177,6 +178,17 @@ MEMBER_AUTH_SIGNED = "881aa99babb03d06cfed32761ce9736f7e4c8afabb98144c31d1cba11c
 MEMBER_AUTH_ELF = "a02ee4c129dabf56388b51eb6ab0fb98c15eb51205ae722c7b09e98234b44c53"
 MEMBER_AUTH_REVISION = "71025841eba5d79e42d6aa151c8e9c49c7c5270f"
 MEMBER_AUTH_AFTER = "0bcf52bc01b5b6276d4ea36e7b0f7142b3a354ae50861eac46332fa1ea1695c6"
+CCM_DUAL_TRIAL = "hi3372-ccm-dual-window-20261216"
+CCM_DUAL_BUILD = "build-fangge-media-309-ccm-20261216"
+CCM_DUAL_MANIFEST = "b8754bde4c95bc57a8c1aa6de768dacfa6b873409232d6a4589867c74c02e945"
+CCM_DUAL_ELF = "b14e0444dcac5a52c293da867b18d3935862a0e73df0c5b24b93b2049af265b9"
+CCM_DUAL_REVISION = "71b048b86452702d200c118d1a55cb7ab8d21cbd"
+CCM_DUAL_READBACK = "c21ecab3b3ff53b0bb7ecb13a0f0e8d57dbde5f69c397e2359b1c246c84aa4dc"
+CCM_DUAL_END = 0x3c6000
+CCM_SELECTOR_SIGNED = "4378c921e132919ea62de275d322652fd6d07c2248ea083c4f98a5b24dcb47e3"
+CCM_SELECTOR_ELF = "29dc0802533489ac72cd5429298c9a6703a7d37c482a992ba2f9a7868fa90eb2"
+CCM_SELECTOR_AFTER = "376e14e3008e50409f497296c87a342bf64b8ff8ba5b7c6f402c4b05303c1b39"
+CCM_SELECTOR_BEFORE = "0efa77010fef2a08b88998f4da37dbcb833352cbd45ef92288c0b0655e0948bb"
 
 HOST_DISPATCH_SIGNED = "87c907af767f3e9810bd3e204ac78b968a55212eb1ea58756af6d86734eaa980"
 HOST_DISPATCH_ELF = "2f44f471ab6c592c2014a4b1740eca940414c8261da9d23cb434fe221b34bd70"
@@ -251,6 +263,8 @@ def _reuse(trial):
 
 
 def _readback_binding(trial):
+    if trial.name == CCM_DUAL_TRIAL:
+        return trial.name, CCM_DUAL_READBACK, "CCM_DUAL_AP1"
     if trial.name == PARENT_IV_TRIAL:
         return trial.name, PARENT_IV_READBACK, "PARENT_IV_AP1"
     if trial.name == AC1_TRIAL:
@@ -367,7 +381,8 @@ def _stamp_builds():
             TX_RETIRE_TRIAL: (FANGGE_VENDOR_TX_RETIRE_PAIR, check_tx_retire_plan),
             MEMBER_QUEUE_TRIAL: (FANGGE_VENDOR_RX_EDGE_PAIR, check_member_queue_plan),
             AC1_TRIAL: (FANGGE_VENDOR_AC1_PAIR, check_ac1_plan),
-            PARENT_IV_TRIAL: (FANGGE_VENDOR_PARENT_IV_PAIR, check_parent_iv_plan)}
+            PARENT_IV_TRIAL: (FANGGE_VENDOR_PARENT_IV_PAIR, check_parent_iv_plan),
+            CCM_DUAL_TRIAL: (FANGGE_VENDOR_CCM_PAIR, check_ccm_dual_plan)}
 
 
 def _check_stamp_plan(plan, window):
@@ -498,6 +513,8 @@ def _check_stamp_plan(plan, window):
 
 
 def _readback_end(origin):
+    if origin == CCM_DUAL_TRIAL:
+        return CCM_DUAL_END
     if origin == PARENT_IV_TRIAL:
         return PARENT_IV_END
     if origin in (MEMBER_QUEUE_TRIAL, AC1_TRIAL):
@@ -624,12 +641,14 @@ def _stamp_install(trial, pair):
     expected, validate = builds[trial.name]
     if trial.resolve() != ROOT / "artifacts/ws63-audio" / trial.name or pair != expected:
         raise ValueError("wrong RX stamp trial or deployment")
-    if trial.name in (MEMBER_QUEUE_TRIAL, AC1_TRIAL, PARENT_IV_TRIAL):
+    if trial.name in (MEMBER_QUEUE_TRIAL, AC1_TRIAL, PARENT_IV_TRIAL, CCM_DUAL_TRIAL):
         records = ("application.bin", "result.json", "readback.cfg", "openocd.log")
         inputs = [trial/"plan.json", trial/"flash309/metadata.json"]
         inputs.extend(trial/folder/name for folder in ("preimage309", "readback309") for name in records)
+        forbidden = ("live-map-go",) if trial.name == CCM_DUAL_TRIAL else ("passive-transition", "live-map-go")
         if (any(path.resolve() != path.absolute() for path in inputs)
-                or any((trial/k).exists() or (trial/k).is_symlink() for k in ("passive-transition", "live-map-go"))):
+                or (trial/"passive-transition").is_symlink()
+                or any((trial/k).exists() or (trial/k).is_symlink() for k in forbidden)):
             raise ValueError("redirected or unrelated MEMBER_QUEUE inputs")
     raw = (trial / "plan.json").read_bytes()
     plan = json.loads(raw)
@@ -664,6 +683,8 @@ def _stamp_install(trial, pair):
         raise ValueError("changed MEMBER_AUTH T predecessor")
     if trial.name == PARENT_IV_TRIAL and pre != parent_iv_predecessor():
         raise ValueError("changed AC1 T predecessor or adjacent sector")
+    if trial.name == CCM_DUAL_TRIAL and pre != ccm_dual_predecessor():
+        raise ValueError("changed previous T before CDC1")
     if trial.name == TX_RETIRE_TRIAL and pre != tx_retire_predecessor():
         raise ValueError("changed MEMBER_CLOCK T predecessor")
     return hashlib.sha256(raw).hexdigest()
@@ -999,6 +1020,35 @@ def check_parent_iv_plan(plan):
         raise ValueError("different installed-parent observation window")
 
 
+def ccm_dual_plan():
+    """One protected normal member, two new witnesses, one independent capture."""
+    trial = CCM_DUAL_TRIAL
+    # rf_samples is the number of endpoint-internal RF observations (none).
+    # The independent instrument has its own data, receipt and completeness.
+    aux = dict(enabled_if_ready=True, required_before_boot=True, attempts=1, repeat=0,
+               trigger_delay_ns=450000000, scans=33554432, channels=['RX1 antenna','RX2 309 coupler'],
+               center_hz=2441000000, rate=16000000, bandwidth_hz=10000000,
+               boot='f3263f9b-f1ef-4a10-9380-fee1724fdb1a', serial='db6454314f3a2e2e')
+    return dict(ac1_plan(), ws63_trial=trial, ws63_deployment=trial, hi3372_trial=trial,
+                prior_window=PARENT_IV_TRIAL, hi3372_reused=False, ws63_reused=False,
+                signed=CCM_SELECTOR_SIGNED, elf=CCM_SELECTOR_ELF, fangge_after=CCM_SELECTOR_AFTER,
+                g_source_revision="ea8e47cd7766daac7fb3061d2b6a0823f7d78fad",
+                flash_range=[0x2d000,0x155000], flash_backup_sha=CCM_SELECTOR_BEFORE,
+                fangge_flash=str(ROOT/"artifacts/ws63-audio"/trial/"verified-pack/manifest.json"),
+                ws63_signed=FANGGE_VENDOR_CCM_PAIR[0], ws63_package=FANGGE_VENDOR_CCM_PAIR[1],
+                ws63_elf=CCM_DUAL_ELF, ws63_source_revision=CCM_DUAL_REVISION,
+                readback_309_expected=CCM_DUAL_READBACK, restore_309=PARENT_IV_READBACK,
+                ws63_flash_range=[0x230000,CCM_DUAL_END], vendor_ccm_selector_version=1,
+                passive_iq_auxiliary=aux, ccm_dual_version=1,
+                link_gate="unchanged live AC1 checks, distinct parent and child, one paired IQ acquisition",
+                mic_gate="unique protected PDU and independent in-device result, CRC or RXPD alone insufficient")
+
+
+def check_ccm_dual_plan(plan):
+    if json.dumps(plan, sort_keys=True) != json.dumps(ccm_dual_plan(), sort_keys=True):
+        raise ValueError("different paired CDC1 observation window")
+
+
 class MemberWindow(NamedTuple):
     signed: str
     pair: tuple
@@ -1022,6 +1072,8 @@ MEMBER_WINDOWS = {
                             'member-auth-1', check_ac1_plan),
     PARENT_IV_TRIAL: MemberWindow(MEMBER_AUTH_SIGNED, FANGGE_VENDOR_PARENT_IV_PAIR,
                                  'member-auth-1', check_parent_iv_plan),
+    CCM_DUAL_TRIAL: MemberWindow(CCM_SELECTOR_SIGNED, FANGGE_VENDOR_CCM_PAIR,
+                                'ccm-selector-1', check_ccm_dual_plan),
 }
 
 
@@ -1047,7 +1099,14 @@ def check_parent_iv_build(build):
     return _check_member_build(build, rx_edge=True, ac1=True, parent_iv=True)
 
 
-def _check_member_build(build, *, rx_edge, ac1=False, parent_iv=False):
+def check_ccm_dual_build(build):
+    _rx_edge_pins()
+    return _check_member_build(build, rx_edge=True, ac1=True, ccm=True)
+
+
+def _check_member_build(build, *, rx_edge, ac1=False, parent_iv=False, ccm=False):
+    if ccm and (not (rx_edge and ac1) or parent_iv):
+        raise ValueError("CDC1 is an additive AC1 observation only")
     versions = ("vendor_child_map", "vendor_rx_base", "vendor_tx_pd", "vendor_b2_map",
                 "vendor_install_check", "vendor_link_check", "vendor_iv_last", "vendor_tx_retire")
     sites = {"child_enable_key_iv_sites", "retire_clock_call", "retire_clock_sample", "retire_after_close"}
@@ -1067,7 +1126,13 @@ def _check_member_build(build, *, rx_edge, ac1=False, parent_iv=False):
             sites.update("protected_suite_"+fn for fn in (
                 "observe_suite_query", "ws63_native_hci_select_ac1", "uapi_gle_set_secu_params",
                 "sapi_gle_set_security_params", "gle_sm_set_security_params", "ws63_native_hci_ac1_current"))
-            if parent_iv:
+            if ccm:
+                prior, prior_sha = name, manifest_sha
+                kind, name, flag = "CDC1", CCM_DUAL_BUILD, "--vendor-ccm-selector"
+                manifest_sha, revision, elf = CCM_DUAL_MANIFEST, CCM_DUAL_REVISION, CCM_DUAL_ELF
+                pair, length, end, digest = FANGGE_VENDOR_CCM_PAIR, 1661184, CCM_DUAL_END, CCM_DUAL_READBACK
+                versions += ("vendor_ccm_selector",)
+            elif parent_iv:
                 prior, prior_sha = name, manifest_sha
                 kind, name, flag = "PARENT_IV", PARENT_IV_BUILD, "--vendor-parent-iv"
                 manifest_sha, revision, elf = PARENT_IV_MANIFEST, PARENT_IV_REVISION, PARENT_IV_ELF
@@ -1172,6 +1237,22 @@ def check_parent_iv_preimage(trial):
     return _stamp_install(trial, FANGGE_VENDOR_PARENT_IV_PAIR)
 
 
+def ccm_dual_predecessor():
+    prior = ROOT/"artifacts/ws63-audio"/PARENT_IV_TRIAL
+    old = (prior/"readback309/application.bin").read_bytes()
+    _retired_follower(old, PARENT_IV_TRIAL,
+                      "99cd2973861f3fe5b0d60ff706a7a0bed1ee099a70a10826b344ce1c05507e66",
+                      "306b2176904431879b331eefba49445fd758f2e7e1f8fd98b7f577400fe53928",
+                      PARENT_IV_READBACK)
+    return old
+
+
+def check_ccm_dual_preimage(trial):
+    if trial.name != CCM_DUAL_TRIAL:
+        raise ValueError("wrong paired CDC1 deployment")
+    return _stamp_install(trial, FANGGE_VENDOR_CCM_PAIR)
+
+
 def tx_retire_predecessor():
     """The last sealed T receipt covers exactly the same application sectors."""
     _tx_retire_pins()
@@ -1196,7 +1277,7 @@ def _deployment(trial):
         flash = json.loads((trial / "flash309/metadata.json").read_text())
         pair = (flash.get('image_sha256'), flash.get('package_sha256'))
         build = {MEMBER_QUEUE_TRIAL: RX_EDGE_BUILD, AC1_TRIAL: AC1_BUILD,
-                 PARENT_IV_TRIAL: PARENT_IV_BUILD}.get(trial.name)
+                 PARENT_IV_TRIAL: PARENT_IV_BUILD, CCM_DUAL_TRIAL: CCM_DUAL_BUILD}.get(trial.name)
         if build:
             package = ROOT/"artifacts/ws63-audio"/build/"ws63-audio-app.fwpkg"
             command = flash.get("flash")
@@ -1364,7 +1445,9 @@ def readback_announcer(trial, build, output):
     if (not trial.is_relative_to(ROOT / "artifacts/ws63-audio") or output != trial / "readback309"
             or any(char in str(output) for char in "{}\\\r\n")):
         raise ValueError("expected the trial's readback309 artifact directory")
-    if trial.name == PARENT_IV_TRIAL:
+    if trial.name == CCM_DUAL_TRIAL:
+        check_ccm_dual_build(build)
+    elif trial.name == PARENT_IV_TRIAL:
         check_parent_iv_build(build)
     elif trial.name == AC1_TRIAL:
         check_ac1_build(build)
@@ -1382,7 +1465,8 @@ def readback_announcer(trial, build, output):
                   IV_LAST_TRIAL: IV_LAST_ELF, MEMBER_CLOCK_TRIAL: IV_LAST_ELF,
                   TX_RETIRE_TRIAL: TX_RETIRE_ELF, MEMBER_HISTORY_TRIAL: TX_RETIRE_ELF,
                   MEMBER_QUEUE_TRIAL: RX_EDGE_ELF, MEMBER_AUTH_TRIAL: RX_EDGE_ELF,
-                  AC1_TRIAL: AC1_ELF, PARENT_IV_TRIAL: PARENT_IV_ELF}.get(trial.name)
+                  AC1_TRIAL: AC1_ELF, PARENT_IV_TRIAL: PARENT_IV_ELF,
+                  CCM_DUAL_TRIAL: CCM_DUAL_ELF}.get(trial.name)
     if pinned_elf and hashlib.sha256((build / "ws63-audio.elf").read_bytes()).hexdigest() != pinned_elf:
         raise ValueError("wrong pinned linked image")
     identity = peer_announcer_metadata(image, package)
@@ -1480,7 +1564,7 @@ def require_peer_gate(trial):
 
 
 def capture(trial, output, label_status_parent_window=False):
-    if trial.name == TX_WIRE_TRIAL:
+    if trial.name in (TX_WIRE_TRIAL, CCM_DUAL_TRIAL):
         from passive_transition import require_armed
         require_armed(trial)
     if trial.name in (*MEMBER_WINDOWS, *LINK_WINDOWS, GROUP_INSTALL_TRIAL, HOST_CANCEL_TRIAL,

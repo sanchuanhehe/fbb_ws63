@@ -29,6 +29,7 @@ BOOT = 'f3263f9b-f1ef-4a10-9380-fee1724fdb1a'
 DEVICE = 'db6454314f3a2e2e'
 HOSTS_SHA = '82194fc84e53ff426408bfe39a0288d03e8d3115e6ba557112f21192527645e5'
 PROFILE_SHA = '85b684cabc85f0f9937de1900a2009bb31331da0559aefe0cc73b8db1dad8667'
+CDC1_TRIAL = 'hi3372-ccm-dual-window-20261216'
 DELAY_NS = 450_000_000
 MAX_LATE_NS = 150_000_000
 ANNOUNCE = b'[ACore] sle start announce in, adv_id:1'
@@ -104,7 +105,7 @@ def trigger(observe, armed_ns):
     raise TimeoutError('no fresh 309 connected receipt within 45 s')
 
 
-def run_window(trial, receiver, iq):
+def run_window(trial, receiver, iq, *, frozen_sha=None):
     observe = trial / 'observe'
     out = receiver.out
     result = dict(scope='one passive ADC window only', boot=BOOT, serial=DEVICE, delay_ns=DELAY_NS,
@@ -114,6 +115,8 @@ def run_window(trial, receiver, iq):
         plan = trial / 'plan.json'
         if plan.exists():
             result['plan_sha256'] = hashlib.sha256(plan.read_bytes()).hexdigest()
+        if trial.name == CDC1_TRIAL and (not frozen_sha or frozen_sha != result.get('plan_sha256')):
+            raise RuntimeError('CDC1 changed after preflight')
         receiver.prepare(iq)
         if observe.exists() or (trial / 'observed-3372').exists():
             raise RuntimeError('board observation preceded receiver readiness')
@@ -122,6 +125,8 @@ def run_window(trial, receiver, iq):
         atomic(out / 'armed.json', result)
         result['trigger'] = trigger(observe, result['armed_monotonic_ns'])
         atomic(out / 'trigger.json', result['trigger'])
+        if trial.name == CDC1_TRIAL and hashlib.sha256(plan.read_bytes()).hexdigest() != frozen_sha:
+            raise RuntimeError('CDC1 changed after arming')
         receiver.capture('transition', rf.DUAL_SAMPLES)
         row, = receiver.state['captures']
         if (not row['complete'] or not row['live_buffer_enabled'] or row['live_mask'] != [1] * 4
@@ -147,6 +152,15 @@ def run_window(trial, receiver, iq):
 def check_window(plan):
     """Keep the endpoint replay separate from one optional external measurement."""
     from coupler_rf import FANGGE_VENDOR_MEDIA_PARKED_PAIR
+    if 'ccm_dual_version' in plan or plan.get('ws63_trial') == CDC1_TRIAL:
+        if (type(plan.get('ccm_dual_version')) is not int or plan['ccm_dual_version'] != 1
+                or plan.get('ws63_trial') != CDC1_TRIAL or 'tx_wire_version' in plan
+                or 'parked_ingress' in plan):
+            raise ValueError('mixed or unknown CDC1 profile')
+        from hi3372_peer.observe_309 import check_ccm_dual_plan
+        check_ccm_dual_plan(plan)
+        check_auxiliary(plan, required=True)
+        return
     if 'tx_wire_version' in plan:
         from hi3372_peer.observe_309 import check_tx_wire_plan
         check_tx_wire_plan(plan)
@@ -170,15 +184,29 @@ def check_auxiliary(plan, *, required=False):
         raise ValueError('unapproved ADC window')
 
 
+def requires_receiver(trial, plan):
+    """Bind the CDC1 directory in both directions; FAULT/PARKED remains optional."""
+    check_window(plan)
+    if trial.name == CDC1_TRIAL or 'ccm_dual_version' in plan:
+        if (trial != TRIALS / CDC1_TRIAL or trial.resolve() != trial or
+                plan.get('ws63_trial') != CDC1_TRIAL or (trial/'plan.json').is_symlink()):
+            raise ValueError('wrong CDC1 observation directory')
+        return True
+    return 'tx_wire_version' in plan
+
+
 def require_armed(trial):
     """Check immediately before each observer starts. A stale receipt alone cannot arm a board."""
     out = trial / 'passive-transition'
     raw = (trial / 'plan.json').read_bytes()
     plan = json.loads(raw)
-    check_window(plan)
+    required = requires_receiver(trial, plan)
+    if trial.name == CDC1_TRIAL and (out.is_symlink() or (out/'armed.json').is_symlink()):
+        raise ValueError('redirected CDC1 receiver lease')
     row = json.loads((out / 'armed.json').read_bytes())
     now = time.monotonic_ns()
-    if (plan.get('ws63_trial') != trial.name or 'tx_wire_version' not in plan or
+    if (plan.get('ws63_trial') != trial.name or not required or
+            (trial.name == CDC1_TRIAL and row.get('delay_ns') != DELAY_NS) or
             not 0 <= now - row['armed_monotonic_ns'] < 40_000_000_000 or
             not 0 <= time.time_ns() - row['armed_unix_ns'] < 40_000_000_000 or
             row.get('plan_sha256') != hashlib.sha256(raw).hexdigest() or
@@ -218,12 +246,13 @@ def main():
     if (trial.parent != TRIALS or not trial.is_dir() or (trial / 'observe').exists()
             or (trial / 'observed-3372').exists()):
         parser.error('require a new audio trial before starting the observers')
-    freeze = json.loads((trial / 'plan.json').read_bytes())
-    check_window(freeze)
-    if 'tx_wire_version' in freeze and freeze.get('ws63_trial') != trial.name:
-        parser.error('wrong TX_WIRE observation directory')
+    frozen = (trial / 'plan.json').read_bytes()
+    freeze = json.loads(frozen)
+    required = requires_receiver(trial, freeze)
+    if required and freeze.get('ws63_trial') != trial.name:
+        parser.error('wrong observation directory')
     gate = None
-    if 'tx_wire_version' in freeze and not args.inventory_only:
+    if required and not args.inventory_only:
         # Check the real FangGe command file before opening the receiver session.
         sys.path.insert(0, str(HERE / 'hi3372_peer'))
         from observe_3372 import check_live_tcl
@@ -263,7 +292,7 @@ def main():
                     atomic(out/'inventory.json', dict(boot=BOOT, serial=DEVICE, idle=True,
                             inspected_unix_ns=time.time_ns(), layout=receiver.state['inventory_dual']))
                 else:
-                    run_window(trial, receiver, plan['iq'])
+                    run_window(trial, receiver, plan['iq'], frozen_sha=hashlib.sha256(frozen).hexdigest())
             finally:
                 if not remote.pending and Path(socket).exists():
                     subprocess.run(['ssh', '-F', '/dev/null', '-S', socket, '-O', 'exit', 'root@' + HOST],

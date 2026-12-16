@@ -12,15 +12,35 @@ import observe_309 as observer
 
 class ParentInputReadback(unittest.TestCase):
     def test_expanded_sector_both_sides_of_install(self):
+        self.check_expanded(observer.PARENT_IV_TRIAL, 'PARENT_IV_AP1')
+
+    def test_second_release_requires_fresh_ccm_receipt(self):
+        self.check_expanded(observer.CCM_DUAL_TRIAL, 'CCM_DUAL_AP1')
+
+    def test_ccm_frozen_control(self):
+        plan = observer.ccm_dual_plan()
+        self.assertNotIn('vendor_parent_iv_version', plan)
+        self.assertEqual(plan['prior_window'], observer.PARENT_IV_TRIAL)
+        self.assertEqual(plan['restore_309'], observer.PARENT_IV_READBACK)
+        for name, value in (('retry', 1), ('rounds', True), ('source_seconds', 30), ('receive_first_us', 0),
+                            ('vendor_parent_iv_version', 1), ('ws63_signed', observer.FANGGE_VENDOR_PARENT_IV_PAIR[0]),
+                            ('signed', observer.MEMBER_AUTH_SIGNED), ('ws63_flash_range', [0x230000,0x3d8000])):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                observer.check_ccm_dual_plan(plan | {name:value})
+        with self.assertRaises(ValueError):
+            observer._check_member_build(None, rx_edge=True, ac1=True, parent_iv=True, ccm=True)
+
+    def check_expanded(self, window, tag):
         with tempfile.TemporaryDirectory() as tmp, patch.object(observer, 'ROOT', Path(tmp)):
-            trial = observer.ROOT/'artifacts/ws63-audio'/observer.PARENT_IV_TRIAL
+            trial = observer.ROOT/'artifacts/ws63-audio'/window
+            self.assertEqual(observer._readback_binding(trial)[2],tag)
             self.assertIsNone(observer._reuse(trial))
             self.assertEqual(observer._readback_end(trial.name), 0x3c6000)
             self.assertEqual(observer._readback_end(observer.AC1_TRIAL), 0x3c5000)
             for folder in ('preimage309','readback309'):
                 out = trial/folder
                 out.mkdir(parents=True)
-                mark = 'PARENT_IV_AP1=plan-fresh' if folder=='readback309' else None
+                mark = tag+'=plan-fresh' if folder=='readback309' else None
                 log = 'CODE_BEGIN=running\n' + (mark+'\n' if mark else '') + 'CODE_END=running\n'
                 (out/'openocd.log').write_text(log)
                 cmd = ('adapter serial 23121309\nset WS63_FLASH 0\n' + (f'echo {mark}\n' if mark else '')

@@ -1,0 +1,208 @@
+"""CDC1 G-side boot, installation and AP0 boundaries. No probe, radio or serial access."""
+from contextlib import ExitStack
+from dataclasses import replace
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, call, patch
+
+import observe_309 as t
+import observe_3372 as g
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class CcmSelectorG(unittest.TestCase):
+    def setUp(self):
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        tree = Path(self.stack.enter_context(TemporaryDirectory())).resolve()
+        self.art = tree / 'artifacts/ws63-audio'
+        self.trial = self.art / t.CCM_DUAL_TRIAL
+        self.trial.mkdir(parents=True)
+        self.proof = self.trial / 'flash3372'
+        self.prior = self.art / t.MEMBER_AUTH_TRIAL / 'flash3372'
+        self.elf = self.art / 'hi3372-ccm-select-20261216/checked/application.elf'
+        self.plan = t.ccm_dual_plan()
+        (self.trial / 'plan.json').write_text(json.dumps(self.plan))
+        self.identity = dict(image=t.FANGGE_VENDOR_CCM_PAIR[0], package_sha256=t.FANGGE_VENDOR_CCM_PAIR[1],
+                             readback_sha256=t.CCM_DUAL_READBACK)
+        tcl = tree / 'tools/ws63_audio/hi3372_peer/observe_3372.tcl'
+        tcl.parent.mkdir(parents=True)
+        shutil.copyfile(g.TCL, tcl)
+        self.stack.enter_context(patch.multiple(g, ARTIFACTS=self.art, TCL=tcl))
+        self.verified = self.stub('verified_announcer', self.identity)
+        self.free = self.stub('require_free_retired_probe')
+        self.read = self.stub('collect_identified_records')
+        self.probe = self.stub('run_debug')
+        self.port = self.stub('p2_port', MagicMock())
+        self.armed = MagicMock()
+        self.stack.enter_context(patch.dict(sys.modules, passive_transition=SimpleNamespace(require_armed=self.armed)))
+
+    def stub(self, name, result=None):
+        return self.stack.enter_context(patch.object(g, name, return_value=result))
+
+    def test_pair_policy_and_layout(self):
+        r = g.CCM_SELECTOR_RELEASE
+        self.assertEqual((r.signed_size, r.span, r.span - r.signed_size), (1208976, 0x128000, 3440))
+        self.assertEqual(g.MEDIA_PROFILES[r.signed], (r, t.CCM_SELECTOR_ELF, t.FANGGE_VENDOR_CCM_PAIR, t.CCM_DUAL_ELF))
+        self.assertIn(t.FANGGE_VENDOR_CCM_PAIR, g.INSTALL_PAIRS)
+        self.assertTrue(g.media_pair_matches(r.signed, t.FANGGE_VENDOR_CCM_PAIR))
+        g.check_install_pair(r.signed, t.FANGGE_VENDOR_CCM_PAIR, self.plan)
+        for signed, pair in ((t.MEMBER_AUTH_SIGNED, t.FANGGE_VENDOR_CCM_PAIR),
+                             (r.signed, t.FANGGE_VENDOR_PARENT_IV_PAIR), (r.signed, t.FANGGE_VENDOR_AC1_PAIR)):
+            self.assertFalse(g.media_pair_matches(signed, pair))
+            with self.assertRaises(ValueError):
+                g.check_install_pair(signed, pair, self.plan)
+        for changed in (dict(ws63_trial='elsewhere'), dict(ccm_dual_version=0)):
+            with self.assertRaises(ValueError):
+                g.check_install_pair(r.signed, t.FANGGE_VENDOR_CCM_PAIR, self.plan | changed)
+        old, new = g.records_for(g.MEMBER_AUTH_LAYOUT), g.records_for(r.layout)
+        self.assertEqual([k for k, _ in new], [k for k, _ in old] + ['ccm-selector'])
+        self.assertEqual(len(new), 45)
+        self.assertFalse(new[-1][1](bytes(736))['initialized'])
+        for size in (735, 737):
+            with self.assertRaises(ValueError):
+                new[-1][1](bytes(size))
+        gate = g.check_live_tcl(self.trial/'observed-3372')
+        self.assertEqual((gate['flags'], gate['signed'], gate['stage']), ('ccm-selector-1', r.signed, 'before-init'))
+
+    def test_extension_and_readback(self):
+        previous = bytes(g.MEMBER_AUTH_RELEASE.span)
+        extra = b'X'*4096
+        before = previous + extra
+        signed = b'A'*g.CCM_SELECTOR_RELEASE.signed_size
+        after = signed + before[len(signed):]
+        release = replace(g.CCM_SELECTOR_RELEASE, full=digest(after), predecessor=digest(before), signed=digest(signed))
+        self.stub('service_release', release)
+        verify = self.stub('verify_loader_receipt')
+        self.stack.enter_context(patch.multiple(g, HOST_TAIL_IMAGES=(release.signed,),
+                MEMBER_AUTH_RELEASE=replace(g.MEMBER_AUTH_RELEASE, full=digest(previous))))
+        self.proof.mkdir()
+        row = dict(stage='preimage-confirmed', sha256=digest(before),
+                   extension_offset=0x2d000+len(previous), extension_bytes=4096, extension_sha256=digest(extra))
+        files = {'before.bin': before, 'after.bin': after, 'before-extension.bin': extra,
+                 'events.jsonl': json.dumps(row).encode()+b'\n'}
+        for key, data in files.items():
+            (self.proof/key).write_bytes(data)
+        self.assertEqual(g.service_install(self.proof, self.elf), release)
+        verify.assert_called_once_with(self.proof, before, after, len(after))
+        for key, data in files.items():
+            (self.proof/key).write_bytes(data[:-1]+b'!' if key != 'events.jsonl' else b'{}\n')
+            with self.assertRaises(ValueError):
+                g.service_install(self.proof, self.elf)
+            (self.proof/key).write_bytes(data)
+        with patch.object(g, 'MEMBER_AUTH_RELEASE', replace(g.MEMBER_AUTH_RELEASE, full='0'*64)):
+            with self.assertRaises(ValueError):
+                g.service_install(self.proof, self.elf)
+        self.assertEqual(verify.call_count, 1)
+
+    def test_one_preflight_after_t_readback(self):
+        prior = self.stub('_ccm_idle_reference', {'hash': 'prior'})
+        self.stub('_ccm_idle')
+        self.stub('_retired_probe_hash', 'trace')
+        self.read.return_value = prior.return_value
+        self.verified.return_value = self.identity | dict(readback_sha256='0'*64)
+        with self.assertRaises(ValueError):
+            g.capture_ccm_preflight(self.trial, self.prior)
+        self.verified.return_value = self.identity
+        for name in ('observe', 'observed-3372', 'observe-attempt', 'first-boot', 'flash3372', 'passive-transition'):
+            (self.trial/name).touch()
+            with self.assertRaises(ValueError):
+                g.capture_ccm_preflight(self.trial, self.prior)
+            (self.trial/name).unlink()
+        prior.assert_not_called()
+        self.free.assert_not_called()
+        (self.trial/'observe-once.sh').touch()
+        result = g.capture_ccm_preflight(self.trial, self.prior)
+        self.assertEqual(g.check_ccm_predecessor(self.trial), result)
+        with self.assertRaises(FileExistsError):
+            g.capture_ccm_preflight(self.trial, self.prior)
+        self.read.assert_called_once_with(self.trial/'preflight3372', g.MEMBER_AUTH_LAYOUT, self.prior)
+        (self.trial/'preflight3372/result.json').write_text('{}')
+        with self.assertRaises(ValueError):
+            g.check_ccm_predecessor(self.trial)
+        self.probe.assert_not_called()
+        self.armed.assert_not_called()
+
+    def test_failed_preflight_has_no_receipt(self):
+        self.stub('_ccm_idle_reference', {'hash': 'prior'})
+        self.read.return_value = {'hash': 'other'}
+        with self.assertRaises(ValueError):
+            g.capture_ccm_preflight(self.trial, self.prior)
+        self.assertFalse((self.trial/'preflight3372/result.json').exists())
+        self.probe.assert_not_called()
+
+    def prepare_boot(self):
+        self.stub('check_ccm_predecessor')
+        self.stub('service_install', g.CCM_SELECTOR_RELEASE)
+        self.stub('normal_boot', 'boot')
+        self.stub('native_acb_offset_record', {'confirmed': True})
+        self.stub('decode_discovery', dict.fromkeys(('completed', 'stack_enabled_callback',
+                  'scan_started_callback', 'scan_stopped_callback'), True))
+        self.stub('_ccm_idle')
+        self.stub('_retired_probe_hash', 'retired')
+        self.stub('read_objects', {})
+        self.stub('wait_for_announcement')
+        self.stub('collect')
+        def records(out, layout, proof):
+            for name in ('acb-offset', 'discovery'):
+                (out/(name+'.bin')).write_bytes(b'')
+            return {}
+        self.read.side_effect = records
+        # No /sys access. Match only the one known serial path.
+        old = Path.read_text
+        def read(path, *args, **kwargs):
+            if str(path) == '/sys/bus/usb/devices/1-2.1.3.1/serial':
+                return g.PROBE
+            return old(path, *args, **kwargs)
+        self.stack.enter_context(patch.object(Path, 'read_text', read))
+        g.observe(self.trial, self.proof, self.elf, boot_check=True)
+        self.armed.assert_not_called()
+        self.probe.assert_not_called()
+        self.read.assert_called_once_with(self.trial/'hi3372-boot-records', g.CCM_SELECTOR_LAYOUT, self.proof)
+
+    def test_paired_boot_gates_and_retirement(self):
+        self.prepare_boot()
+        folder = self.trial/'observed-3372'
+        def start(out, stage, layout, **kw):
+            self.assertEqual((out, stage, layout), (folder, 'boot', g.CCM_SELECTOR_LAYOUT))
+            self.assertFalse(any(kw.values()))
+            (out/'normal-restart.log').write_text('PEER_STAGE_OK=boot\n')
+            proc = MagicMock()
+            proc.__enter__.return_value.wait.return_value = 0
+            return proc
+        self.probe.side_effect = start
+        with patch.object(g.time, 'monotonic', side_effect=(0, 31)):
+            g.observe(self.trial, self.proof, self.elf)
+        self.assertEqual(self.armed.call_args_list, [call(self.trial), call(self.trial)])
+        self.read.assert_called_with(folder, g.CCM_SELECTOR_LAYOUT, self.proof)
+        result = json.loads((folder/'result.json').read_bytes())
+        self.assertEqual(result['snapshot_log_sha256'], 'retired')
+        self.assertIs(result['diagnostic_only'], True)
+        self.assertIs(result['performance_eligible'], False)
+        g.check_refresh_receipt(self.trial, result)
+        with self.assertRaises(ValueError):
+            g.check_refresh_receipt(self.trial, result | dict(plan_sha256='0'*64))
+
+    def test_no_trace_or_boot_after_lost_arm(self):
+        self.prepare_boot()
+        for kw in (dict(vendor_schedule=True), dict(bcpu_status_window=True), dict(media_txpd=True),
+                   dict(announcer_trial=self.prior.parent)):
+            with self.assertRaises(ValueError):
+                g.observe(self.trial, self.proof, self.elf, **kw)
+        self.armed.assert_not_called()
+        for i, effects in enumerate(([ValueError('missing')], [None, ValueError('lost')])):
+            self.armed.side_effect = effects
+            with self.assertRaises(ValueError):
+                g.observe(self.trial, self.proof, self.elf)
+            self.assertEqual((self.trial/'observed-3372').exists(), bool(i))
+            self.assertFalse((self.trial/'observed-3372/armed').exists())
+        self.probe.assert_not_called()

@@ -10517,3 +10517,12 @@ Protected suite diagnostic on 309 T
   subset before discovery and checks actual AC1/HA1 before media. It is not
   a product profile. Require the independent G indication too. See
   docs/ws63_audio/hi3372-interop.md and test_native_ac1/test_parent_auth_ac1.
+
+CDC1 限一组方格 G 和 309 T，运行脚本只在同一已冻结窗口使用。
+passive_transition.py TRIAL --operator-login --inventory-only 只读 E310。
+正式窗口去掉 --inventory-only，临时改变接收频率、带宽及增益并恢复，
+收双通道 IQ，不发射、不操作串口或复位板。需要原设备、固定启动、已核对的
+SSH 主机身份、IIO 和同一授权的正常登录。TRIAL/passive-transition 保存原始
+交织 IQ、两路拆分、回执和恢复结果。离线 python3 -B tools/ws63_audio/coupler_ft1_cdc.py
+TRIAL --workers 4 依赖 NumPy/SciPy、同轮已封存应用回读、UART、IQ 与控制记录，
+不访问设备。输出条件解码、独立 CRC 与缺证字段。未封存时拒绝执行。

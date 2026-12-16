@@ -1699,7 +1699,13 @@ exit 2
                                             o.HOST_HANDOFF_LAYOUT:36,o.HOST_LEAD_LAYOUT:38,
                                             o.HOST_DISPATCH_LAYOUT:39,o.HOST_CANCEL_LAYOUT:39,
                                             o.GROUP_INSTALL_LAYOUT:40,o.MEMBER_CLOCK_LAYOUT:42,
-                                            o.MEMBER_HISTORY_LAYOUT:44, o.MEMBER_QUEUE_LAYOUT:44, o.MEMBER_AUTH_LAYOUT:44}.get(layout,17))
+                                            o.MEMBER_HISTORY_LAYOUT:44, o.MEMBER_QUEUE_LAYOUT:44, o.MEMBER_AUTH_LAYOUT:44,
+                                            o.CCM_SELECTOR_LAYOUT:45}.get(layout,17))
+            if layout == o.CCM_SELECTOR_LAYOUT:
+                self.assertFalse(records['ccm-selector'](bytes(736))['initialized'])
+                for length in (735,737):
+                    with self.assertRaisesRegex(ValueError, 'truncated'):
+                        records['ccm-selector'](bytes(length))
             decoder = records['host-paths']
             self.assertFalse(decoder(bytes(260))['initialized'])
             raw = bytearray(260)

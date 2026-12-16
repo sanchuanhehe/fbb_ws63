@@ -137,6 +137,87 @@ class TransitionTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 t.check_window(plan | change)
 
+    def cdc1(self):
+        self.enterContext(patch.object(t, 'TRIALS', self.trial))
+        trial = self.trial/t.CDC1_TRIAL
+        trial.mkdir()
+        aux = dict(enabled_if_ready=True, scans=t.rf.DUAL_SAMPLES, attempts=1, repeat=0,
+                   channels=['RX1 antenna','RX2 309 coupler'], center_hz=2441000000,
+                   rate=16000000, bandwidth_hz=10000000, required_before_boot=True,
+                   trigger_delay_ns=t.DELAY_NS, boot=t.BOOT, serial=t.DEVICE)
+        plan = dict(ws63_trial=t.CDC1_TRIAL, ccm_dual_version=1, passive_iq_auxiliary=aux)
+        (trial/'plan.json').write_text(json.dumps(plan))
+        return trial, plan
+
+    def test_cdc1_separate_approval_and_fixed_directory(self):
+        trial, plan = self.cdc1()
+        with patch('hi3372_peer.observe_309.check_ccm_dual_plan', create=True) as approve:
+            self.assertTrue(t.requires_receiver(trial, plan))
+            approve.assert_called_once_with(plan)
+            for bad in (dict(tx_wire_version=1), dict(parked_ingress=True), dict(ccm_dual_version=True),
+                        dict(ccm_dual_version=2), dict(ws63_trial=self.trial.name)):
+                with self.assertRaises(ValueError):
+                    t.check_window(plan | bad)
+            for bad in (dict(boot='old'), dict(serial='wrong'), dict(trigger_delay_ns=t.DELAY_NS+1),
+                        dict(required_before_boot=False), dict(attempts=2), dict(repeat=1)):
+                with self.assertRaises(ValueError):
+                    t.check_window(plan | dict(passive_iq_auxiliary=plan['passive_iq_auxiliary'] | bad))
+            with self.assertRaises(ValueError):
+                t.requires_receiver(self.trial, plan)
+            approve.side_effect = ValueError('unfrozen')
+            with self.assertRaisesRegex(ValueError,'unfrozen'):
+                t.requires_receiver(trial, plan)
+
+    def test_cdc1_requires_live_lock_and_unchanged_plan(self):
+        trial, plan = self.cdc1()
+        folder = trial/'passive-transition'
+        folder.mkdir()
+        arm = folder/'armed.json'
+        profile = trial/'profile'
+        profile.touch()
+        base = dict(armed_monotonic_ns=t.time.monotonic_ns(),armed_unix_ns=t.time.time_ns(),
+                    plan_sha256=hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest(),
+                    boot=t.BOOT, serial=t.DEVICE, complete=False, restored=False, delay_ns=t.DELAY_NS)
+        with (patch.object(t,'PROFILE',profile), profile.open('rb') as lock,
+              patch('hi3372_peer.observe_309.check_ccm_dual_plan',create=True)):
+            t.atomic(arm,base)
+            with self.assertRaisesRegex(ValueError, 'lease'):
+                t.require_armed(trial)
+            t.fcntl.flock(lock,t.fcntl.LOCK_EX)
+            t.require_armed(trial)
+            for bad in (dict(delay_ns=1), dict(restored=True), dict(complete=True), dict(plan_sha256=''),
+                        dict(armed_monotonic_ns=0), dict(armed_unix_ns=0), dict(serial='x'), dict(boot='x')):
+                t.atomic(arm,base|bad)
+                with self.assertRaises(ValueError):
+                    t.require_armed(trial)
+            t.atomic(arm,base)
+            (folder/'trigger.json').touch()
+            with self.assertRaises(ValueError):
+                t.require_armed(trial)
+
+    def test_cdc1_changed_plan_restores_before_capture(self):
+        trial, _ = self.cdc1()
+        path = trial/'plan.json'
+        expected = hashlib.sha256(path.read_bytes()).hexdigest()
+        def changed(*args):
+            path.write_text('{}')
+            return dict(request_monotonic_ns=1)
+        with (patch.object(t, 'trigger', side_effect=changed),
+              self.assertRaisesRegex(RuntimeError,'changed after arming')):
+            t.run_window(trial, self.receiver, IQ, frozen_sha=expected)
+        self.assertTrue(self.receiver.state['restored'])
+        self.assertFalse(self.receiver.state['captures'])
+
+    def test_cdc1_once_and_no_automatic_retry(self):
+        trial, _ = self.cdc1()
+        expected = hashlib.sha256((trial/'plan.json').read_bytes()).hexdigest()
+        with (patch.object(t.rf, 'DUAL_SAMPLES', 65537),
+              patch.object(t, 'trigger', return_value={'request_monotonic_ns':1})):
+            t.run_window(trial, self.receiver, IQ, frozen_sha=expected)
+        self.assertEqual(sum('iio_readdev ' in cmd for cmd in self.device.calls),1)
+        self.assertTrue(self.receiver.state['restored'])
+        self.assertEqual(json.loads((self.out/'result.json').read_bytes())['plan_sha256'],expected)
+
     def test_profile_pin_rejects_substitution(self):
         self.assertEqual(json.loads(t.pinned(t.PROFILE, t.PROFILE_SHA))['dual_iq'], t.rf.DUAL_PROFILE)
         with self.assertRaises(ValueError):
