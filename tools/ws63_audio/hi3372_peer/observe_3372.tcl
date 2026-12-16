@@ -51,6 +51,7 @@ foreach {layout digest} {
     stock-native-media-group-install c74fb3a7fc508464521943919fb40d9a5f22709018e9ef093798882dff853658
     stock-native-media-member-clock cf354c2c22e971785d23fc7bb031a7898f480c17532f0acd3ce003af9c2785a6
     stock-native-media-member-history 0b820faa68dc9484b9eedc5b709dc93e6b5585e669589f0caa2548cf21c36067
+    stock-native-media-ccm-selector 4378c921e132919ea62de275d322652fd6d07c2248ea083c4f98a5b24dcb47e3
     stock-native-media-member-auth 881aa99babb03d06cfed32761ce9736f7e4c8afabb98144c31d1cba11c306c21
     stock-native-media-member-queue efcff50695504ad04287dff323dc37882e7bc5334f4bce668d094e2031bf266a
     stock-native-media-host-cancel 75a094b20e90df48d1933c166d14ba192cb5aaccb4962943eff7264508e4c9a3
@@ -81,6 +82,23 @@ if {$::env(PEER_LAYOUT) eq "stock-native-media-down"} {
     error "media TXPD trace requires the pinned media-down image"
 }
 set live_map [info exists ::env(PEER_LIVE_MAP)]
+# A fresh normal boot is only issued in the paired window. Both the
+# installation witness and independent isolation are post-run reads.
+set ccm_selector [expr {$::env(PEER_LAYOUT) eq "stock-native-media-ccm-selector"}]
+if {$ccm_selector} {
+    set tree [file normalize [file join [file dirname [info script]] .. .. ..]]
+    set artifacts [file join $tree artifacts ws63-audio]
+    set window [file join $artifacts hi3372-ccm-dual-window-20261216]
+    set out $::env(READOUT)
+    set paired [expr {$out eq [file join $window observed-3372]}]
+    set witness [expr {$out eq [file join $window hi3372-boot-records] ||
+                       $out eq [file join $artifacts hi3372-ccm-dual-isolation-20261216]}]
+    if {$live_map || $retired_clock || $sed_stage ||
+        (!$paired && !($witness && $::env(PEER_STAGE) eq "retired")) ||
+        [file exists [file join $out live-map-go]]} {
+        error "CCM selector requires the pinned paired boot or retired readout"
+    }
+}
 if {$live_map} {
     set out $::env(READOUT)
     set window [file tail [file dirname $out]]
@@ -382,6 +400,60 @@ if {$::env(PEER_STAGE) eq "offset-boot-trace" &&
             dump_image [file join $::env(READOUT) native-controller.bin] 0x600085ac 396
             dump_image [file join $::env(READOUT) native-open.bin] 0x60007ba0 100
             dump_image [file join $::env(READOUT) native-member.bin] 0x60006d54 68
+        } elseif {$ccm_selector} {
+            verify_code_info acpu 0x7002d100
+            verify_code_info bt 0x7020d100
+            # ELF 29dc0802 relocates 40 of 44 MEMBER_AUTH objects with
+            # different deltas. Exact BSS ranges only, no surrounding data.
+            foreach {file address length} {
+                acb-offset               0x60007024 116
+                peer-schedule            0x600089c4 256
+                native-member-hci        0x6000bfc8 516
+                discovery                0x60010cf8 2252
+                connection               0x60007098 96
+                services                 0x6000672c 144
+                capabilities             0x60006fac 96
+                peer-cache               0x60011858 1732
+                configuration            0x600060dc 124
+                source-identity          0x60005e60 92
+                sink-configuration       0x60006c98 84
+                native-parent            0x600084d8 44
+                native-group             0x60005940 68
+                native-controller        0x60007f38 396
+                native-open              0x60007798 100
+                native-member            0x60005d88 68
+                host-paths               0x600072d8 260
+                control                  0x60006454 100
+                ap-read                  0x6000a080 340
+                media-control            0x600068a0 128
+                media-methods            0x60007708 144
+                local-audio              0x60005984 52
+                media                    0x60009ba8 960
+                first-icb                0x6000700c 24
+                first-tx-icb             0x6000bd18 400
+                media-boundary           0x6000f100 544
+                media-completions        0x60007454 160
+                media-clock              0x60006b60 40
+                media-credit-tail        0x60007a44 172
+                owner-paths              0x60005af8 56
+                owner-stop               0x60004f8c 1
+                owner-cancel             0x60004f8d 1
+                owner-invalid            0x60005adc 1
+                owner-groups             0x600050c0 4
+                owner-list               0x600050c4 8
+                tx-handoff               0x6000839c 240
+                rx-lead                  0x60007dd8 64
+                media-loss-tail          0x60005534 12
+                tx-dispatch              0x60008af4 216
+                install-check            0x60009430 256
+                member-rate              0x60008490 72
+                member-samples           0x6000f320 320
+                member-remote-features   0x600070f8 64
+                member-history           0x60013510 7800
+                ccm-selector             0x6000cee0 736
+            } {
+                dump_image [file join $::env(READOUT) "$file.bin"] $address $length
+            }
         } elseif {$media_column_layout in $media_layouts} {
             verify_code_info acpu 0x7002d100
             verify_code_info bt 0x7020d100

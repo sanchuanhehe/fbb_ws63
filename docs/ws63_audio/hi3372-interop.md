@@ -9201,3 +9201,12 @@ MEMBER_AUTH。依据其完整回读及保存的原分区，前置完整窗口预
 见 hi3372-ccm-loader-20261216/source.py、profile.json、tests.log，清单摘要
 b1ddd182651e2f01dbcd37c7b91aa67870369794906c1048325ee8e6456397e3。
 不以历史分区值替代本轮现场读回。未写板。
+
+**方格静态取证范围。** 新映射逐名称核对 ea8e47cd7 候选 ELF、map 与
+旧 MEMBER_AUTH。44 对象的长度均不变，40 项换址，共 9 种偏移。新增的第
+45 项只读 736 B，全部 45 项互不重叠。限定本轮 paired、boot-check 及
+独立退场的规范目录，拒绝 live map、时钟和额外停点。复现
+`PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_media_layout`。
+49 项主机验证通过。Tcl 与 Jim 模拟导出地址各自吻合两份 ELF 。证据为
+hi3372-ccm-tcl-20261216/{verify.py,ranges.tsv,verify.log,test.log}，清单摘要
+ea4c5d7715eb36d406b77a212716db8d56fe9e4c8dc4f88a181797ca63ced9a1。未接设备。

@@ -47,12 +47,18 @@ MEMBER_QUEUE = 'stock-native-media-member-queue'
 MEMBER_QUEUE_SIGNED = 'efcff50695504ad04287dff323dc37882e7bc5334f4bce668d094e2031bf266a'
 MEMBER_AUTH = 'stock-native-media-member-auth'
 MEMBER_AUTH_SIGNED = '881aa99babb03d06cfed32761ce9736f7e4c8afabb98144c31d1cba11c306c21'
-SIGNED = {MEMBER_AUTH: MEMBER_AUTH_SIGNED, MEMBER_QUEUE: MEMBER_QUEUE_SIGNED, MEMBER_HISTORY: MEMBER_HISTORY_SIGNED, MEMBER_CLOCK: MEMBER_CLOCK_SIGNED,
+CCM = 'stock-native-media-ccm-selector'
+CCM_SIGNED = '4378c921e132919ea62de275d322652fd6d07c2248ea083c4f98a5b24dcb47e3'
+CCM_WINDOW = ARTIFACTS / 'hi3372-ccm-dual-window-20261216'
+CCM_OUT = CCM_WINDOW / 'observed-3372'
+CCM_ISOLATION = ARTIFACTS / 'hi3372-ccm-dual-isolation-20261216'
+SIGNED = {CCM: CCM_SIGNED, MEMBER_AUTH: MEMBER_AUTH_SIGNED, MEMBER_QUEUE: MEMBER_QUEUE_SIGNED, MEMBER_HISTORY: MEMBER_HISTORY_SIGNED, MEMBER_CLOCK: MEMBER_CLOCK_SIGNED,
           GROUP: GROUP_SIGNED, CANCEL: CANCEL_SIGNED,
           DISPATCH: DISPATCH_SIGNED, START: START_SIGNED, FAULT: FAULT_SIGNED, DOWN: DOWN_SIGNED, FLOW: FLOW_SIGNED,
           CLOCK: CLOCK_SIGNED, TAIL: TAIL_SIGNED, HANDOFF: HANDOFF_SIGNED, LEAD: LEAD_SIGNED}
 TXPD_STAGE = 'media-txpd-boot-trace'
 IMAGES = {
+    CCM: ('hi3372-ccm-select-20261216/checked', '29dc0802533489ac72cd5429298c9a6703a7d37c482a992ba2f9a7868fa90eb2'),
     MEMBER_AUTH: ('hi3372-member-auth-20261214/checked', 'a02ee4c129dabf56388b51eb6ab0fb98c15eb51205ae722c7b09e98234b44c53'),
     MEMBER_QUEUE: ('hi3372-member-queue-20261214/checked', '83abfd1e7b3a246f1e9d01a49759b1c8f08fe6d11304535c84ee3a8be5e7d109'),
     MEMBER_HISTORY: ('hi3372-member-history-20261214/checked', 'e4c05a557c9fdf93e09648b5300ec15d0f72eb13f7cf4642d43a80fd2582d251'),
@@ -105,6 +111,7 @@ RECORDS[MEMBER_CLOCK] = RECORDS[GROUP] | {'member-rate':'member_rate', 'member-s
 RECORDS[MEMBER_HISTORY] = RECORDS[MEMBER_CLOCK] | {
     'member-remote-features':'member_remote_features', 'member-history':'member_history'}
 RECORDS[MEMBER_AUTH] = RECORDS[MEMBER_QUEUE] = RECORDS[MEMBER_HISTORY]
+RECORDS[CCM] = RECORDS[MEMBER_AUTH] | {'ccm-selector': 'ccm_select'}
 
 
 # Replace only the debug transport after the real trace procedures load.
@@ -464,7 +471,9 @@ class TxpdTrace(unittest.TestCase):
 @unittest.skipUnless(shutil.which('tclsh'), 'requires tclsh')
 class MediaLayout(unittest.TestCase):
     def run_stage(self, layout, stage='retired', bad='', ap2=False, ok=True, digest=None, clock=False,
-                  engine='tclsh'):
+                  engine='tclsh', out=None):
+        if out is None:
+            out = CCM_OUT if layout == CCM else '.'
         stub = """
             proc init {} {puts init}
             proc hi3372_mcpu_status {} {return {authenticated 1 allrunning 1}}
@@ -493,7 +502,7 @@ class MediaLayout(unittest.TestCase):
         """
         args = [engine,'-e',stub] if engine=='jimsh' else [engine]
         proc = subprocess.run(args, cwd=HERE, env=dict(os.environ, PEER_STAGE=stage,MOCK_RETIRED_CLOCK=str(int(clock)),
-                              PEER_LAYOUT=layout, BAD=bad, READOUT='.', PEER_BCPU_STATUS_WINDOW=str(int(ap2)),
+                              PEER_LAYOUT=layout, BAD=bad, READOUT=str(out), PEER_BCPU_STATUS_WINDOW=str(int(ap2)),
                               PEER_SIGNED_SHA256=SIGNED.get(layout, '') if digest is None else digest),
                               input=stub if engine=='tclsh' else '', capture_output=True, text=True, timeout=5)
         self.assertEqual(proc.returncode, 0 if ok else 1, proc.stderr)
@@ -666,6 +675,62 @@ class MediaLayout(unittest.TestCase):
                         dict(PEER_BCPU_STATUS_WINDOW='1'),dict(PEER_LIVE_MAP='8')):
                 with self.assertRaises(ValueError):
                     g._check_boot_prefix(HERE,env|bad,'member-history-1',stub)
+
+    def test_ccm_selector_preflight(self):
+        import observe_3372 as g
+        env = dict(PEER_LAYOUT=CCM, PEER_STAGE='boot', PEER_BCPU_STATUS_WINDOW='0',
+                   PEER_SIGNED_SHA256=CCM_SIGNED, READOUT=str(CCM_OUT))
+        stub = """proc init {} {
+    if {$::live_map || $::sed_stage || !$::ccm_selector} {error "unexpected CCM preflight"}
+    puts ccm-selector-1
+    exit 42
+}"""
+        with unittest.mock.patch.object(g, 'TCL', HERE / 'observe_3372.tcl'):
+            w = g._check_boot_prefix(CCM_OUT, env, 'ccm-selector-1', stub)
+            self.assertEqual((w['flags'], w['signed'], w['stage']),
+                             ('ccm-selector-1', CCM_SIGNED, 'before-init'))
+            for bad in (dict(READOUT=str(CCM_ISOLATION)), dict(PEER_SED_WINDOW='unexpected'),
+                        dict(PEER_SIGNED_SHA256=MEMBER_AUTH_SIGNED), dict(PEER_LIVE_MAP='')):
+                with self.assertRaises(ValueError):
+                    g._check_boot_prefix(CCM_OUT, env | bad, 'ccm-selector-1', stub)
+
+    def test_ccm_selector_stages_and_destinations(self):
+        self.check_normal_media(CCM)
+        boot = self.run_stage(CCM, 'boot')
+        self.assertFalse(any(line.startswith('read ') for line in boot))
+        lines = self.run_stage(CCM)
+        self.assertIn('read member-history.bin 0x60013510 7800', lines)
+        self.assertIn('read ccm-selector.bin 0x6000cee0 736', lines)
+        self.assertLess(lines.index('read ccm-selector.bin 0x6000cee0 736'), lines.index('release'))
+        for out in (CCM_WINDOW / 'hi3372-boot-records', CCM_ISOLATION):
+            self.assertEqual(self.run_stage(CCM, out=out), lines)
+            self.assertEqual(self.run_stage(CCM, 'boot', out=out, ok=False), [])
+        for stage in ('boot', 'retired'):
+            for out in ('.', CCM_WINDOW, CCM_WINDOW / 'preflight3372', CCM_ISOLATION / 'observed-3372',
+                        CCM_WINDOW.parent / 'hi3372-ac1-window-20261216/observed-3372',
+                        Path('/unexpected') / CCM_WINDOW.name / CCM_OUT.name):
+                self.assertEqual(self.run_stage(CCM, stage, out=out, ok=False), [])
+            self.assertEqual(self.run_stage(CCM, stage, clock=True, ok=False), [])
+            with unittest.mock.patch.dict(os.environ, PEER_LIVE_MAP='8'):
+                self.assertEqual(self.run_stage(CCM, stage, ok=False), [])
+            for layout in IMAGES.keys() - {CCM}:
+                self.assertEqual(self.run_stage(layout, stage, digest=CCM_SIGNED, ok=False), [])
+        self.assertEqual(self.run_stage(CCM, SED_TRACE, ok=False), [])
+        for bad in ('acpu', 'bt', 'member-history.bin', 'ccm-selector.bin'):
+            failed = self.run_stage(CCM, bad=bad, ok=False)
+            self.assertEqual((failed.count('halt'), failed.count('release')), (1, 1))
+            self.assertNotIn('reset run', failed)
+            self.assertFalse(any(line.startswith('read ccm-selector.bin') for line in failed))
+            if bad in ('acpu', 'bt'):
+                self.assertTrue(all('code-info.bin' in line for line in failed if line.startswith('read ')))
+
+    @unittest.skipUnless(shutil.which('jimsh'), 'requires Jim Tcl')
+    def test_ccm_selector_jim_matches_tcl(self):
+        for stage in ('boot', 'retired'):
+            actual = self.run_stage(CCM, stage, engine='jimsh')
+            self.assertEqual([line for line in actual if line], self.run_stage(CCM, stage))
+            bad = self.run_stage(CCM, stage, engine='jimsh', digest=MEMBER_AUTH_SIGNED, ok=False)
+            self.assertNotIn('init', bad)
 
     def test_member_queue_reads_only_after_retirement(self):
         self.check_retired_history(MEMBER_QUEUE, MEMBER_QUEUE_SIGNED, '0x60013868 7792')
