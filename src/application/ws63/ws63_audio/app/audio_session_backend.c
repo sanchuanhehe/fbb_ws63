@@ -141,7 +141,12 @@ audio_result audio_session_backend_attach(audio_session_backend *b,audio_context
 audio_result audio_session_backend_rearm(audio_session_backend *b,uint32_t parent_generation)
 {
     if(!b || !parent_generation)return AUDIO_E_ARGUMENT;
-    if(!b->attached || b->released || !b->context)return AUDIO_E_STATE;
+    if(!b->attached || !b->context)return AUDIO_E_STATE;
+    /* A new DISCOVER on the released parent checks security before reuse.
+     * Keep ingress closed if that check faults. Only the latched fault may
+     * retire here, still subject to the old parent and all ownership checks. */
+    if(b->released && (!b->fault || audio_get_state(b->context)!=AUDIO_FAULTED))
+        return AUDIO_E_STATE;
     if(parent_generation!=b->parent_generation)return AUDIO_E_STALE;
     audio_result r=audio_service_session_quiescent(parent_generation);
     if(r!=AUDIO_OK)return r;

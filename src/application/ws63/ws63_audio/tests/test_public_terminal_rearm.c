@@ -96,8 +96,44 @@ int main(void)
     info.reference_us = now; media.receive(media.user, t.rx, pcm, &info); poll();
     assert(t.received == 1 && t.tx_unconfirmed == 2 && t.receive_peak == 0x63);
     now += 60000; poll(); assert(t.consumed == 1 && t.play_peak == 0x63);
+    const audio_stream_handle released_tx = t.tx, released_rx = t.rx;
+    const audio_callbacks released_media = media;
     turn(&t, AUDIO_READY); finish_stop();
     assert(t.stopped_generation > old_rx.generation && t.tail_result == AUDIO_OK);
+    turn(&t, AUDIO_DISCONNECTED); poll();
+    observation.ready = 0; observation.associated = 0; observation.retired = 1; respond();
+    assert(pcm_terminal_step(&t, AUDIO_DISCONNECTED) == AUDIO_OK);
+    assert(!context->stats.tx_used && !context->stats.rx_used && context->stats.credits == 2);
+
+    /* An orderly RELEASE still permits same-parent DISCOVER. Losing
+     * authentication before dispatch must leave a recoverable fault. */
+    assert(audio_ws63_host_rearm(2) == AUDIO_E_STATE);
+    const uint32_t released_gen = audio_backend_generation(context);
+    const unsigned reuses = reuse_calls, aborted = aborts;
+    security = AUDIO_E_SECURITY;
+    turn(&t, AUDIO_STREAMING);
+    assert(!t.waiting && t.host_fault && t.failure == AUDIO_E_SECURITY);
+    assert(aborts == aborted + 1 && reuse_calls == reuses);
+    assert(audio_get_state(context) == AUDIO_FAULTED && audio_ws63_host_attach(0, 1) == AUDIO_E_STATE);
+    quiescent_result = AUDIO_E_BUSY;
+    assert(audio_ws63_host_rearm(2) == AUDIO_E_BUSY);
+    assert(audio_backend_generation(context) == released_gen && audio_ws63_host_rearm(1) == AUDIO_E_STALE);
+    quiescent_result = AUDIO_OK;
+    assert(audio_ws63_host_rearm(2) == AUDIO_OK && audio_get_state(context) == AUDIO_DISCONNECTED);
+    assert(audio_backend_generation(context) == released_gen + 1 && audio_ws63_host_rearm(2) == AUDIO_E_STATE);
+    released_media.sent(released_media.user, released_tx, ticket, AUDIO_OK);
+    released_media.receive(released_media.user, released_rx, pcm, &info);
+    assert(t.received == 1 && !t.tx_completed && t.tx_unconfirmed == 2);
+    assert(!context->stats.tx_used && !context->stats.rx_used && context->stats.credits == 2);
+    assert(audio_ws63_host_attach(0, 1) == AUDIO_E_STALE);
+    observation = (audio_session_observation){.generation = 3};
+    assert(audio_ws63_host_attach(0, 1) == AUDIO_E_SECURITY);
+    security = AUDIO_OK;
+    assert(audio_ws63_host_attach(0, 1) == AUDIO_OK && audio_ws63_host_ready(3) == AUDIO_OK);
+    assert(t.host_fault && t.failure == AUDIO_E_SECURITY);
+    connect_terminal(&t);
+    assert(!t.host_fault && t.tx.generation > released_gen && t.rx.generation > released_gen);
+    turn(&t, AUDIO_READY); finish_stop();
     turn(&t, AUDIO_DISCONNECTED); poll();
     observation.ready = 0; observation.associated = 0; observation.retired = 1; respond();
     assert(pcm_terminal_step(&t, AUDIO_DISCONNECTED) == AUDIO_OK);
