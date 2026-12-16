@@ -3064,3 +3064,13 @@ python3 -B "$W/hi3372_peer/ccm_evidence.py" --edge-report "$A/hi3372-ccm-edges-2
 python3 -B -m unittest test_rx_edge test_ccm_evidence
 bash "$R/replay.sh"
 ```
+
+同时指定 `--edge-report` 和 `--g-brackets` 会附加 `g_head_bound`。
+需要本机方格 SDK 中与 CDC1 匹配的签名 bmic 和 ROM 符号。推算只用
+方格本地有效的 CCM 5、6 和 MQ01 6，不用作 RF 选包条件。保留 MQ01
+原来的区间错误和独立的实际发送字段。两项单独使用的旧输出不变。
+
+```sh
+python3 -B "$W/hi3372_peer/ccm_evidence.py" --edge-report "$A/hi3372-ccm-edges-20261216/audit.json" \
+  --g-brackets | cmp - "$A/hi3372-ccm-first-head-20261216/heads.json"
+```

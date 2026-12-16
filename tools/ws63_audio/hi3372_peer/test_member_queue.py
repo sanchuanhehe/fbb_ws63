@@ -50,6 +50,41 @@ class QueueTest(unittest.TestCase):
         return q.member_queue(self.raw() if raw is None else raw,self.b,self.g,self.lead,self.fg,
                               self.first,self.a4,self.d,version=version)
 
+    def test_head_limit_without_crossed_queue_point(self):
+        self.pairs[5][0]['heads']=1  # neither side of this invalid read can be used
+        selectors=[]
+        for i in (0,1):
+            sample=dict(event=50+i,heads=i)
+            selectors.append(dict(slot=5+i,valid=True,begin_us=401000+10000*i,end_us=401300+10000*i,
+                                  first=sample,last=sample.copy(),accepted=1+i))
+        hist,mq=self.replay()
+        self.assertTrue(mq['points'][5]['issue'])
+        bound=q.first_head_limit(hist,mq,selectors)
+        self.assertTrue(bound['interval_issue'])
+        self.assertEqual((bound['first_if_serial'],bound['remaining_starts']),(50,7))
+        self.assertIsNone(bound['actual_txpd'])
+        self.assertIsNone(bound['actual_transmission'])
+        for altered in (dict(selectors[1],valid=False),dict(selectors[1],last=dict(event=51,heads=2)),
+                        dict(selectors[1],end_us=482000)):
+            with self.assertRaises(ValueError):
+                q.first_head_limit(hist,mq,[selectors[0],altered])
+        self.change(6,heads=7)
+        self.assertIsNone(q.first_head_limit(*self.replay(),selectors)['first_if_serial'])
+        self.change(6,heads=9)
+        with self.assertRaises(ValueError):
+            q.first_head_limit(*self.replay(),selectors)
+
+    def test_head_counter_assumption_is_necessary(self):
+        # Both explain a read before the traversal in event 52, a read with one
+        # increment in 53, and nine by the end of 60. The second needs two in 54.
+        for events in (list(range(52,61)),[53,54,54,*range(55,61)]):
+            self.assertEqual(sum(t<52 for t in events),0)
+            # A task read in 53 can be either before or after the increment.
+            self.assertLessEqual(sum(t<53 for t in events),1)
+            self.assertGreaterEqual(sum(t<=53 for t in events),1)
+            self.assertEqual(sum(t<61 for t in events),9)
+            self.assertEqual(len(set(events))==len(events),events[0]==52)
+
     def test_legacy_separate_and_strict(self):
         old,absent = self.replay(self.old,0)
         self.assertIsNone(absent)

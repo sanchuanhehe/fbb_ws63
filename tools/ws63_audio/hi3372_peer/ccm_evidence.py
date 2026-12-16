@@ -163,6 +163,8 @@ def review(*, g_brackets=False, retirement_bins=False, edge_report=None):
         result['transition'] = transition(pair, result, root, edge_report)
     if g_brackets:
         result['g_brackets'] = check_g_bounds(pair, packets)
+        if edge_report is not None:
+            result['g_head_bound'] = check_head_bound(pair, g['points'])
     if retirement_bins:
         result['t_retire_mhz'] = retirement_frequencies(coverage, ledger)
     return result
@@ -635,6 +637,20 @@ def counter_limits(pair, packets):
                 neighbors=neighbors, orders=orders, counterexamples=cases,
                 actual_pd_links=0, mic_verdict=None,
                 scope='Serial single-writer bound. Even matching aggregate totals do not identify a descriptor.')
+
+
+def check_head_bound(pair, selectors):
+    from audit_iob_install import SDK, compressed_jump, jump_target, sha
+    from iob_control_evidence import history_image
+    from member_queue import first_head_limit
+    image,_,pin,_ = history_image(SDK)
+    require(sha(image.read(0x3cd18,0x58))=='ca3c753d462253306c8212b04b27974b9a03b5cb6cf8854effbf4123c3787ffa'
+            and sha(image.read(0x3bcd0,0x5e))=='79294433d2da0b444aec722f754eb39400999b6be22e05e717fc541ce88b121a'
+            and jump_target(0x3cd68,int.from_bytes(image.read(0x3cd68,4),'little'),link=1)==0x3bcd0
+            and compressed_jump(0x3bcd8,image.read(0x3bcd8,2),link=True)==0x3bce2,
+            'different START, nonempty-head or DONE path')
+    return dict(bmic=pin,start_write=0x3cd22,nonempty_write=0x3bd0e,done_test=0x3bd1e,
+                **first_head_limit(pair['member_history'],pair['member_queue'],selectors))
 
 
 def check_g_bounds(pair, packets):

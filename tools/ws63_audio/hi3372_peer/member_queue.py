@@ -117,6 +117,41 @@ def _first(points):
     return a['candidate']
 
 
+def first_head_limit(history, queue, selectors):
+    """CDC1 only. Independent of T, RF fitting and the crossed MQ01 point 5.
+
+    Under serial visibility, let a be a zero read in group x, b a one read
+    in group x+1. Even if b precedes that group's traversal there are only
+    starts-(x+1) remaining opportunities before the closed counters at c.
+    Saturating every opportunity excludes x+1 as the *first* increment.
+    This is before DONE filtering. A nonempty list does not identify a packet.
+    """
+    if not (history['bound'] and queue['version']==1 and
+            history['generation']==queue['generation'] and
+            len(history['points'])==history['used']>=LIMIT and len(queue['points'])==LIMIT):
+        raise ValueError('unbound MQ01 history')
+    a,b = (next((r for r in selectors if r['slot']==i),None) for i in (5,6))
+    h,c = history['points'][6],queue['points'][6]
+    if not (a and b and a['valid'] and b['valid'] and a['first']==a['last'] and b['first']==b['last']
+            and h['statistics_valid'] and h['point']==c['point']==6 and not c['issue']
+            and h['first']==h['last'] and c['first']==c['last']
+            and 0<a['begin_us']<a['end_us']<b['begin_us']<b['end_us']<h['begin_us']<h['end_us']
+            and a['accepted']==1 and b['accepted']==2 and h['accepted']==c['accepted']>=2):
+        raise ValueError('unusable individual head reads')
+    u,v,w = a['first'],b['first'],h['first']
+    x,y,end = u['event'],v['event'],w['starts']
+    total = c['first']['heads']
+    if not (u['heads']==0 and v['heads']==1 and x+1==y and y<end<65536 and
+            end==w['code9']==w['event']==c['event']==w['clean']+w['other']+w['bit0']
+            and not any(w[k] for k in ('code67','removed','code8','insert_failed'))
+            and 1<=total<=end-x):
+        raise ValueError('incompatible cumulative counts')
+    return dict(zero_event=x,one_event=y,closed_before=end,remaining_reads=total-1,
+                remaining_starts=end-y,first_if_serial=x if total-1==end-y else None,
+                interval_issue=c['interval_issue'], actual_txpd=None,actual_transmission=None,
+                scope='Assumes ordered START from zero, no reset, carry or other writer, at most one increment per group.')
+
+
 def member_queue(raw, binding, group, lead, fg, first, handoff, dispatch, *, version):
     """Return unchanged history plus separate local evidence. v0 has no suffix."""
     if type(version) is not int or version not in (0,1) or len(raw) != (SIZE if version else PREFIX):
