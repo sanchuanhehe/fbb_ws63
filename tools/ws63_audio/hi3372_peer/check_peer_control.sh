@@ -58,7 +58,9 @@ for scenario in open-before open-at open-after stop-before stop-at stop-after st
 done
 for scenario in free-before free-at free-late free-no-clock free-clock-back free-last-sleep \
                 drain-before drain-at drain-late sink-future sink-retry sink-edge sink-cancel sink-last \
-                sink-before sink-at sink-after sink-clock-back; do
+                sink-before sink-at sink-after sink-clock-back \
+                sink-down sink-parent tail-down tail-parent drain-down drain-parent final-down final-parent \
+                tail-stale tail-other tail-late; do
     for binary in native-media rx-lead; do
         "$out/$binary" "$scenario" > "$out/$binary-$scenario.bin"
         echo "$binary STOP $scenario PASS"

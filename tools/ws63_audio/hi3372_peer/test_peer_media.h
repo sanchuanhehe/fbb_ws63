@@ -74,11 +74,34 @@ bool hi3372_peer_media_drained_locked(uint32_t gen,uint16_t conn,uint16_t member
     if(mode==36 || (mode==37 && tick-stats.source_end<120000))return false;
     if(stop_case>=DRAIN_BEFORE)
         tick=stats.source_end+1999999+(stop_case-DRAIN_BEFORE);
+    if(sink_loss>=LOSS_DRAIN && *observed==initial)loss_drained=true;
     return *observed==initial;
 }
 void __wrap_hci_tl_gle_recv_icb_data_proc(void *,uint8_t,void *);
 uint64_t hi3372_media_now_us(void)
 {
+    /* Interrupt after copying borrowed PCM or at either STOP deadline
+     * sample following the final positive drain check. */
+    if(sink_loss && !loss_injected) {
+        if(loss_drained)++drain_clocks;
+        if((sink_loss==LOSS_FIRST && endpoint.next==1 && endpoint.slot[0].state==2) ||
+           (sink_loss==LOSS_TAIL && stats.source_end && endpoint.next==FRAMES &&
+            endpoint.slot[(FRAMES-1)%AUDIO_RX_SLOTS].state==2) ||
+           (sink_loss==LOSS_DRAIN && drain_clocks==1) ||
+           (sink_loss==LOSS_FINAL && drain_clocks==2)) {
+            loss_injected=true;
+            if(stop_guard) {
+                assert(session.owner.inflight && session.owner.request.opcode==AUDIO_AS_STOP);
+                if(stop_guard==STALE_STOP)++session.owner.operation_epoch;
+                if(stop_guard==FOREIGN_STOP)session.owner.request.opcode=AUDIO_AS_RELEASE;
+                if(stop_guard==EXPIRED_STOP)tick=stats.source_end+2000000;
+            }
+            if(mode==31) {
+                auth_ok=false;
+                hi3372_configure_down_locked();
+            } else member_down=true;
+        }
+    }
     /* Last slot was delivered. Preempt just after STOP samples its clock. */
     if(sink_clock_back && sink_preempted && endpoint.next==FRAMES &&
        endpoint.slot[(FRAMES-1)%AUDIO_RX_SLOTS].state==2)return tick-1;
@@ -169,7 +192,7 @@ unsigned long osal_msleep(unsigned ms)
         assert(!stats.generated && !stats.accepted && posted);
         if(mode==20 && !sink_clock_case() && (tick-lead.begin)%PERIOD_US==1000)
             inbound_pcm((tick-lead.begin)/PERIOD_US,0);
-        if(mode==31 && auth_ok) {
+        if(mode==31 && auth_ok && !sink_loss) {
             auth_ok=false;
             hi3372_configure_down_locked();
         }
@@ -290,7 +313,7 @@ uint32_t sle_iso_send_data(uint8_t type,uint8_t group,const struct hi3372_pcm_me
         offer_sink_boundary();
     }
     if(mode==27 || (mode==35 && index))return 42;
-    if(mode==31) {
+    if(mode==31 && !sink_loss) {
         auth_ok=false;
         hi3372_configure_down_locked();
         return 0;
@@ -313,7 +336,7 @@ uint32_t sle_iso_send_data(uint8_t type,uint8_t group,const struct hi3372_pcm_me
         member_down=mode==34;
     } else __wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
     if(mode==26 && index==15)__wrap_hci_tl_gle_recv_icb_data_proc(NULL,0xa4,raw);
-    if(mode==33) {
+    if(mode==33 && !sink_loss) {
         assert(!index && stats.valid==1 && !stats.consumed);
         member_down=true; /* same parent, previously published sink tail */
         assert(!hi3372_local_stop(8,12) && !hi3372_local_stop(9,13));
@@ -474,6 +497,42 @@ static int verify_method_delay(void)
     hi3372_configure_response(2,12,&stale);
     assert(channel_record.invalid==1 && !memcmp(&retained,reply,sizeof(retained)));
     return 0;
+}
+
+static void verify_sink_loss(void)
+{
+    assert(fwrite(&boundary,1,sizeof(boundary),stdout)==sizeof(boundary));
+    assert(fwrite(&proof,1,sizeof(proof),stdout)==sizeof(proof));
+    assert(fwrite(&stats,1,sizeof(stats),stdout)==sizeof(stats) && !fflush(stdout));
+    assert(loss_injected && local_gate && methods.started && stats.fault && fault_stop_finished==!stop_guard);
+    assert(!stats.stopped && !methods.stopped && !stats.retired && !proof.retired);
+    assert(!path_closed && !members_retired && !channel_record.released);
+    assert(stats.source_begin && stats.source_end>=stats.source_begin);
+    unsigned offered=sink_loss==LOSS_FIRST?6:FRAMES;
+    unsigned played=sink_loss==LOSS_FIRST?0:(sink_loss==LOSS_TAIL?FRAMES-1:FRAMES);
+    assert(stats.generated==offered && stats.accepted==offered && stats.callbacks==offered);
+    assert(stats.valid==offered && freed==offered && !stats.zeros && !stats.late && !stats.invalid);
+    assert(stats.consumed==played && stats.cancelled==(stop_guard==EXPIRED_STOP?0:offered-played));
+    if(!played)assert(!stats.last_consume);
+    for(unsigned i=0;i<FRAMES;++i)assert(((stats.sink[i/32]>>(i%32))&1u)==(i<played));
+    const struct hi3372_icb_sample *last=&boundary.sample[3].icb;
+    assert(last->counts.delivered==offered && last->stopping && !last->in_flight);
+    assert(!session.owner.queued && hi3372_pcm_sdu_idle(9) && session.owner.associated==BOTH);
+    assert(session.owner.inflight==(stop_guard!=SAME_STOP));
+    for(unsigned i=0;i<AUDIO_RX_SLOTS;++i)
+        assert(endpoint.slot[i].state==((stop_guard==EXPIRED_STOP && i==(FRAMES-1)%AUDIO_RX_SLOTS)?2:0));
+    if(stop_guard) {
+        assert(session.owner.streaming==BOTH && session.owner.channel_fault==AUDIO_OK);
+        assert(session.owner.request.opcode==(stop_guard==FOREIGN_STOP?AUDIO_AS_RELEASE:AUDIO_AS_STOP));
+    } else if(sink_loss==LOSS_TAIL || sink_loss==LOSS_DRAIN) {
+        assert(session.owner.streaming==BOTH && session.owner.channel_fault==AUDIO_E_CANCELLED);
+        assert(session.owner.completed_epoch==session.work.epoch && session.owner.completed_result==AUDIO_E_CANCELLED);
+    }
+    assert(!hi3372_local_stop(9,12));
+    if(mode==33)check_fault_quiet(false); /* member DOWN alone is not parent DOWN */
+    auth_ok=false;
+    member_down=true;
+    check_fault_quiet(!stop_guard);
 }
 
 static int verify_media(void)

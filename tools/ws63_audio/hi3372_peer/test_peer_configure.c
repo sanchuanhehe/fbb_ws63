@@ -31,6 +31,10 @@ enum stop_case {
 static enum stop_case stop_case;
 static uint32_t sink_pause_us;
 static bool sink_preempted,sink_clock_back;
+static enum sink_loss { NO_LOSS, LOSS_FIRST, LOSS_TAIL, LOSS_DRAIN, LOSS_FINAL } sink_loss;
+static enum { SAME_STOP, STALE_STOP, FOREIGN_STOP, EXPIRED_STOP } stop_guard;
+static bool loss_injected, loss_drained;
+static unsigned drain_clocks;
 /* Let both builds start inbound data with local TX so the last slot
  * is consumed during STOP on the same absolute axis. */
 static bool sink_clock_case(void) { return sink_pause_us || sink_clock_back; }
@@ -39,6 +43,21 @@ static enum method_delay { ON_TIME, BEFORE_LIMIT, AT_LIMIT, AFTER_LIMIT, SLOW_WA
 static uint8_t delayed_method;
 static unsigned media_scenario(const char *name)
 {
+    static const struct { const char *member,*parent; enum sink_loss when; } losses[]={
+        {"sink-down", "sink-parent", LOSS_FIRST}, {"tail-down", "tail-parent", LOSS_TAIL},
+        {"drain-down","drain-parent",LOSS_DRAIN}, {"final-down","final-parent",LOSS_FINAL}
+    };
+    for(unsigned i=0;i<sizeof(losses)/sizeof(*losses);++i) {
+        bool parent=!strcmp(name,losses[i].parent);
+        if(parent || !strcmp(name,losses[i].member)) {
+            sink_loss=losses[i].when;
+            return parent?31:33;
+        }
+    }
+    if(!strcmp(name,"tail-stale"))stop_guard=STALE_STOP;
+    if(!strcmp(name,"tail-other"))stop_guard=FOREIGN_STOP;
+    if(!strcmp(name,"tail-late"))stop_guard=EXPIRED_STOP;
+    if(stop_guard) { sink_loss=LOSS_TAIL;return 33; }
     static const struct { const char *name; uint8_t opcode; enum method_delay delay; } delayed[]={
         {"open-before",AUDIO_AS_OPEN,BEFORE_LIMIT}, {"open-at",AUDIO_AS_OPEN,AT_LIMIT},
         {"open-after",AUDIO_AS_OPEN,AFTER_LIMIT}, {"stop-before",AUDIO_AS_STOP,BEFORE_LIMIT},
@@ -194,7 +213,7 @@ static void check_fault_control(void)
     assert(!hi3372_configure_fault_closed_locked(9,13));
     assert(hi3372_configure_fault_closed_locked(9,12)==(mode==31));
     if(mode==31) {
-        assert(!methods.closed && !methods.ran && !record.active);
+        assert(!methods.closed && methods.ran==(sink_loss>=LOSS_TAIL) && !record.active);
         reverse_busy=true;
         assert(!hi3372_configure_fault_closed_locked(9,12));
         reverse_busy=false;
@@ -365,7 +384,9 @@ int main(void)
         mode=scenario;calls=0;
         hi3372_peer_run_open(9,2,12);
 #ifdef HI3372_NATIVE_MEDIA
+        if(sink_loss)verify_sink_loss();
         check_fault_control();
+        if(sink_loss)return 0;
         if(delayed_method)return verify_method_delay();
         if(mode>=START_FRESH)return verify_start();
         return verify_media();

@@ -386,16 +386,18 @@ static bool receive_pcm(uint32_t gen,uint16_t psn,const uint8_t *pcm,uint16_t n)
     return valid;
 }
 
+typedef enum { SINK_EMPTY, SINK_PENDING, SINK_OWNER_LOST } sink_result;
+
 /* One absolute interval per decision. Never play expired data to catch up.
  * Drain stops at the highest published slot, without manufacturing tail loss. */
-static bool consume(uint64_t now,bool draining)
+static sink_result consume(uint64_t now,bool draining)
 {
     unsigned k=osal_irq_lock();
     uint32_t i=endpoint.next;
     if(!endpoint.due || i>=FRAMES || (draining && i>endpoint.high)) {
-        osal_irq_restore(k);return false;
+        osal_irq_restore(k);return SINK_EMPTY;
     }
-    if(now<endpoint.due) { osal_irq_restore(k);return true; }
+    if(now<endpoint.due) { osal_irq_restore(k);return SINK_PENDING; }
     const uint64_t due=endpoint.due;
     endpoint.next++;
     endpoint.due+=PERIOD_US;
@@ -406,16 +408,27 @@ static bool consume(uint64_t now,bool draining)
      * validation can take us across the next slot before digital consumption.
      * Keep the borrowed slot pinned until this decision, including on expiry. */
     bool verified=false;
-    if(present && now-due<PERIOD_US) {
+    const bool checking=present && now-due<PERIOD_US;
+    if(checking) {
         memcpy(endpoint.output,s->pcm,PCM_SIZE);
         uint32_t frame;
         verified=audio_pcm_ramp_identify(&session.owner.ap[1].format,0x8002u,endpoint.output,
             PCM_SIZE,&frame)==AUDIO_OK && i==frame;
-        if(!verified)++stats.invalid;
     }
     const uint64_t at=hi3372_media_now_us();
     const bool timed=at>=now;
     const uint64_t lag=timed?at-due:0;
+    /* DOWN can interrupt the copy or clock read. Publish with the same
+     * owner check as RX. On loss the task still owes cancellation of the
+     * pinned slot after the last HCI borrow, even when draining STOP. */
+    k=osal_irq_lock();
+    if(!stats.linked || stats.fault || stats.stopped || stats.retired ||
+       stats.member!=proof.member || !media_live_locked(stats.generation,(uint16_t)stats.conn)) {
+        osal_irq_restore(k);
+        memset(endpoint.output,0,PCM_SIZE);
+        return SINK_OWNER_LOST;
+    }
+    if(checking && !verified)++stats.invalid;
     stats.last_consume=timed?at:0;
     if(lag>stats.peak_late_us)stats.peak_late_us=lag>UINT32_MAX?UINT32_MAX:(uint32_t)lag;
     bool play=verified && timed && lag<PERIOD_US;
@@ -424,17 +437,14 @@ static bool consume(uint64_t now,bool draining)
         play=false;
     }
     if(play)++stats.consumed;
-    else {
-        memset(endpoint.output,0,PCM_SIZE);
-        ++stats.zeros;
-    }
+    else ++stats.zeros;
     if(present) {
-        k=osal_irq_lock();
         if(lag>=PERIOD_US)++stats.late;
         s->state=0;
-        osal_irq_restore(k);
     }
-    return true;
+    osal_irq_restore(k);
+    if(!play)memset(endpoint.output,0,PCM_SIZE);
+    return SINK_PENDING;
 }
 
 bool hi3372_local_source_started(uint32_t gen,uint16_t conn)
@@ -537,7 +547,7 @@ static bool serve_rx_first(uint32_t gen,uint16_t conn,uint64_t begin)
 #ifdef HI3372_CHECK_GROUP_INSTALL
         if(install_check.attempts==1 && now-begin>=RX_LEAD_US/2)sample_install(gen,conn,1);
 #endif
-        (void)consume(now,false);
+        if(consume(now,false)==SINK_OWNER_LOST)return false;
         previous=now;
 #ifdef HI3372_MEMBER_HISTORY
         history_poll(gen,conn,now,lead.due);
@@ -565,7 +575,7 @@ bool hi3372_local_duplex(uint32_t gen,uint16_t conn)
     for(unsigned poll=0;poll<6000 && current(gen,conn);++poll) {
         uint64_t now=hi3372_media_now_us();
         if(now<base)break;
-        (void)consume(now,false);
+        if(consume(now,false)==SINK_OWNER_LOST)break;
         if(now-base>=FRAMES*PERIOD_US) {
             stats.expired+=FRAMES-i;
             stats.source_end=now;
@@ -617,6 +627,21 @@ static bool stop_time_left(uint64_t begin,unsigned sleeps,uint64_t *last)
     return true;
 }
 
+/* Only the AS task owns this slot. Never finish another opcode on a lost
+ * link: even a failed RELEASE certifies retirement to the service owner. */
+static bool finish_stop(uint32_t gen,uint32_t epoch,uint8_t mask,audio_result result)
+{
+    audio_as_owner *owner=&session.owner;
+    const audio_as_channel_request *r=&owner->request,*w=&session.work;
+    if(!epoch || !mask || owner->queued || !owner->inflight || owner->operation_epoch!=epoch ||
+       r->generation!=gen || w->generation!=gen || r->epoch!=epoch || w->epoch!=epoch ||
+       r->opcode!=AUDIO_AS_STOP || w->opcode!=AUDIO_AS_STOP || r->mask!=mask || w->mask!=mask)
+        return false;
+    if(result!=AUDIO_OK && audio_as_owner_channel_fault(owner,gen,epoch,result)!=AUDIO_OK)
+        return false;
+    return audio_as_owner_channel_finish(owner,gen,epoch,result)==result;
+}
+
 bool hi3372_local_stop(uint32_t gen,uint16_t conn)
 {
     if(osal_in_interrupt() || !gen || !stats.linked || stats.retired || stats.stopped || stats.fault ||
@@ -627,17 +652,21 @@ bool hi3372_local_stop(uint32_t gen,uint16_t conn)
      * No Host row, member, path or credit is released on this failure. */
     if(stats.bound && !hi3372_pcm_sdu_stop(gen))return false;
     unsigned wait=0;
-    if(!current(gen,conn))goto fault;
+    uint32_t stop_epoch=0;
     uint8_t mask=session.owner.streaming;
+    if(!current(gen,conn))goto fault;
     uint8_t stop[]={AUDIO_AS_STOP,mask==BOTH?2:1,LOCAL_SOURCE,LOCAL_SINK};
     if(mask && (!local_method(stop,mask==BOTH?4:3) ||
         audio_as_owner_channel_take(&session.owner,gen,&session.work)!=AUDIO_OK ||
-        session.work.mask!=mask))goto fault;
+        session.work.opcode!=AUDIO_AS_STOP || session.work.mask!=mask))goto fault;
+    if(mask)stop_epoch=session.work.epoch;
     for(;current(gen,conn);++wait) {
         if(!stop_time_left(begin,wait,&now))goto timeout;
         /* Keep draining on the absolute sink axis while completions arrive.
          * A refill of the global pool alone cannot identify this member. */
-        if((!stats.bound || hi3372_pcm_sdu_idle(gen)) && !consume(now,true)) {
+        sink_result sink=(!stats.bound || hi3372_pcm_sdu_idle(gen))?consume(now,true):SINK_PENDING;
+        if(sink==SINK_OWNER_LOST)goto fault;
+        if(sink==SINK_EMPTY) {
             unsigned key=osal_irq_lock();
             bool drained=media_live_locked(gen,conn) && hi3372_peer_media_drained_locked(
                 gen,conn,stats.member,stats.accepted,stats.initial_credit,&stats.stop_credit);
@@ -647,12 +676,17 @@ bool hi3372_local_stop(uint32_t gen,uint16_t conn)
                 continue;
             }
             if(!stop_time_left(begin,wait,&now))goto timeout;
-            if(mask && audio_as_owner_channel_finish(&session.owner,gen,session.work.epoch,AUDIO_OK)!=AUDIO_OK)
-                goto fault;
+            if(!current(gen,conn))goto fault;
+            if(mask && !finish_stop(gen,stop_epoch,mask,AUDIO_OK))goto fault;
+            stop_epoch=0;
             if(audio_as_owner_media_backend(&session.owner,gen,0)!=AUDIO_OK)goto fault;
             if(!stop_time_left(begin,wait,&now))goto timeout;
-            stats.stopped=1;
-            return true;
+            key=osal_irq_lock();
+            bool live=media_live_locked(gen,conn);
+            if(live)stats.stopped=1;
+            osal_irq_restore(key);
+            if(live)return true;
+            goto fault;
         }
         osal_msleep(1);
     }
@@ -674,7 +708,10 @@ fault:
             endpoint.slot[i].state=0;
             ++stats.cancelled;
         }
-        fault_stop_finished=stop_time_left(begin,wait,&now);
+        if(stop_epoch && (!stop_time_left(begin,wait,&now) ||
+            !finish_stop(gen,stop_epoch,mask,AUDIO_E_CANCELLED)))return false;
+        fault_stop_finished=!session.owner.inflight && !session.owner.queued &&
+            stop_time_left(begin,wait,&now);
     }
     return false;
 timeout:
