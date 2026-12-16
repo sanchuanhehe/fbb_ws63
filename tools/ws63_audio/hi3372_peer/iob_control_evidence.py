@@ -1360,6 +1360,7 @@ if __name__ == '__main__':
     parser.add_argument('--sdk', type=Path, default=SDK)
     parser.add_argument('--export', type=Path, help='new folder for the selected ROM instruction excerpts')
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--ccm-selector', action='store_true', help='verify both ROM algorithm writers and dispatch tables')
     mode.add_argument('--start-edges', action='store_true', help='include B2_MAP and compare group positions')
     mode.add_argument('--rx-lead', action='store_true', help='only the RX-first diagnostic and its two endpoint records')
     mode.add_argument('--dispatch-order', action='store_true', help='compare both sealed RX-first windows and post-DOWN evidence')
@@ -1382,7 +1383,10 @@ if __name__ == '__main__':
         parser.error('comparison requires the original sealed windows and no export')
     if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
         parser.error('control comparisons have no ROM export')
-    if args.rx_flow or args.ac1_flow or args.parent_iv_flow:
+    if args.ccm_selector:
+        from ccm_selector import audit
+        report = audit(args.root, args.sdk, args.export)
+    elif args.rx_flow or args.ac1_flow or args.parent_iv_flow:
         from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL
         target = PARENT_IV_TRIAL if args.parent_iv_flow else AC1_TRIAL if args.ac1_flow else MEMBER_AUTH_TRIAL
         flow = iv_window(ARTIFACTS/target, detail=True)

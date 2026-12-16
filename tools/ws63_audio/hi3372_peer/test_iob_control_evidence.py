@@ -19,6 +19,35 @@ from iob_control_evidence import (ARTIFACTS, CAPTURE, CONTROL_INDEXES, DISPATCH_
                                   timing_controls, unpack_control)
 
 
+class Selector(unittest.TestCase):
+    def test_mask_is_not_a_protection_enable(self):
+        import ccm_selector as s
+        for raw in range(0x10000):
+            self.assertEqual(s.selected(raw & s.MASK),
+                             {0: 'AES', 5: 'SM4'}.get((raw >> 10) & 15, 'UNKNOWN'))
+        for value in (0x2800, 0x3c00):
+            self.assertEqual(s.selected(value), 'UNKNOWN')
+        for value in (True, None, 0xf00, -1, 0x10000):
+            with self.assertRaises(ValueError):
+                s.selected(value)
+
+    def test_both_code_paths_and_no_live_verdict(self):
+        import ccm_selector as s
+        if not (ARTIFACTS/s.BOOT/'session.log').exists():
+            self.skipTest('private boot evidence absent')
+        data = s.audit(ARTIFACTS, SDK)
+        self.assertEqual([data[x]['stride'] for x in 'gt'], [228, 196])
+        for x in 'gt':
+            self.assertEqual([(r['row'], r['control'], r['algorithm']) for r in data[x]['rows']],
+                             [(0, 0x1400, 'SM4'), (1, 0, 'AES')])
+        self.assertIsNone(data['active_algorithm'])
+        self.assertIsNone(data['independent_mic'])
+        log = (ARTIFACTS/s.BOOT/'session.log').read_text()
+        for edit in ('cleanup=running', 'bytes=05660326', 'SELECT_ROM_OK'):
+            with self.assertRaises(ValueError):
+                read_code_windows(log.replace(edit, 'changed', 1), 'SELECT', s.SELECT)
+
+
 class QueuePhase(unittest.TestCase):
     def test_auth_needs_an_independent_seal_and_the_same_reviewed_edge(self):
         import tempfile

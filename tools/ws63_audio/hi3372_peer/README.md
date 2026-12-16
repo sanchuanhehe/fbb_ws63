@@ -1,5 +1,15 @@
 # Hi3372 PCM 互通工具
 
+### 只读核对算法选择
+
+仓库根目录使用 Python 3，设置 `export PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer`。
+执行 `python3 -B tools/ws63_audio/hi3372_peer/iob_control_evidence.py --ccm-selector`。
+输入为 `hi3372-ccm-boot-code-20261216/session.log`、配套签名 bmic 和符号表，
+以及 309 ROM、AC1 和 PARENT_IV 两组 ELF 与应用回读。输出 JSON 包含指令对应的
+取值、位域和初始表，不接受活动密钥或报文。可用 `--export 新目录` 保存 8 段代码 ELF。
+运行 `python3 -B -m unittest test_iob_control_evidence.Selector` 检查边界。
+两条命令均不操作板卡、调试器或接收机。缺少私有材料时保留未测。
+
 此处适配 Hi3372 headset SDK 的 `demo_bmic_rx`。当前冻结的 r4 是主动发现阶段的 ACPU 候选。蓝牙及 DSP 镜像沿用板上版本，所有协议结果按所到达的接口分别记录。
 
 ## 构建和输入

@@ -1103,3 +1103,14 @@ sha256sum --quiet -c "$r/inputs.sha256"
 python3 -B tools/ws63_audio/coupler_ft1.py "$t" --tx-coverage "$b" | cmp - "$r/coverage.json"
 python3 -B -m unittest test_coupler_ft1
 ```
+
+### 2026-12-16　CDC1 同窗准备
+
+RX1 接天线，RX2 接 309 定向耦合器 Cu 口。设备 db6454314f3a2e2e，
+上电配置见 artifacts/ws63-audio/hi3372-ccm-dual-inventory-20261216。
+两路 B_BALANCED、slow_attack，瞬时 71/63 dB，30.72 MS/s、18 MHz。
+四列 RX1 I/Q、RX2 I/Q，le:S12/16>>0，共 8 B/扫描。仅为 IIO 清点，
+未确认 DMA 空闲、实际布窗、连续性或空口结果。下轮正常方格 G／309 T 仅
+同窗采集一次，参考单缓冲触发，核对严格设备身份、扫描使能、起止、溢出及恢复。
+收发方不能由端口直接确定，有限带宽未捕获不得判未发送。发送、接收两侧的
+独立 MIC 结果以及 0x8010 归类分列，见 hi3372-interop.md。

@@ -1,0 +1,109 @@
+"""Review public selector instructions, never session data or live registers."""
+import re
+import struct
+
+from audit_iob_install import (MappedImage, PROFILES, ROM_SYMBOLS, T_ROM, allocated_bytes,
+                               compressed_jump, jump_target, read_code_windows, sha, text_elf)
+from map_replay import require
+
+
+BOOT = 'hi3372-ccm-boot-code-20261216'
+SELECT = {
+    0x9709e: ('encrypt_set_ccmctr_initial_vector', 4, '72326e254699f30f5312afe6c340b0206db6389e2c9a5242683518532eaea012'),
+    0x96f34: ('encrypt_set_aes_ccm_sk', 30, 'da0c1750bb6b6d0f177992098fd95cfdddaa1bc3ecb021a3407fe298400bf6fe'),
+    0x96fdc: ('encrypt_set_sm4_ccm_sk', 38, 'ace0eb862ad4af490f1cc685995785d7a1a6a7c93e5a2d63725484492599e23f'),
+    0x970b8: ('encrypt_set_ccmctr_session_key', 26, '0f9a990eea9c8527e6ad023f73222cffd0c51df301131b632bce2358d114ba11'),
+    0x97170: ('encrypt_set_sed_sk', 114, 'cf08cf13b8b04377b76de562be9602ad444b1a49ab707bb7336f320d9d6dea62'),
+    0x970f4: ('encrypt_clear_sed_counter', 58, '9d0c90019e60026c740782a4ada8ed8ba348711feb3be7a38e784e8d053949e3'),
+    0x971e2: ('encrypt_set_ccmctr_mask', 28, 'c437caf524d5595441216ac9aa3451cc4813048ffd5be30e9feff607c1bde78f'),
+    0x971fe: ('encrypt_reset_ccmctr_enc', 36, '28da7540920efe9df72aa660aa55c00710e89913fbd8e2cc6f8067e73f4c852b'),
+}
+SOURCES = {
+    'ac1': 'ef76a245ca7de25f6c83a1e24221f1b2e466a5cf42b5533b707e54cfbe8fb642',
+    'parent-iv': '7d0508f0ffc11c6c0320199756ae068b315731dd84efc4610870f0b087203f44',
+}
+MASK = 0x3c00
+
+
+def selected(value):
+    """Require a masked read and a separate validity witness from the caller."""
+    require(type(value) is int and value >= 0 and not value & ~MASK, 'unmasked selector')
+    return {0x1400: 'SM4', 0: 'AES'}.get(value, 'UNKNOWN')
+
+
+def fangge_program(rom, image, symbols):
+    for pc, (name, _, _) in SELECT.items():
+        require(re.search(r'^-Wl,--defsym,' + name + f'={pc:#010x}\\r?$', symbols.decode(), re.M),
+                f'wrong symbol at {pc:#x}')
+
+    def target(pc, link=1):
+        return jump_target(pc, int.from_bytes(image.read(pc, 4), 'little'), link=link)
+
+    dispatch = rom[0x970b8]
+    require([target(p) for p in (0x54b80, 0x54b8c, 0x54b98)] == [0x970d2, 0x970b8, 0x9709e]
+            and image.read(0x54b84, 4).hex() == '03c5b403'  # LBU +59
+            and jump_target(0x970be, struct.unpack_from('<I', dispatch, 6)[0], link=1) == 0x3270
+            and target(0x3270, 0) == 0x5111a and dispatch[12:14].hex() == '1c45'  # LW +8
+            and image.read(0x5111a, 22).hex() == '814505466367a600a565938505a6abf5a5182e858280',
+            'unexpected group selector dispatch')
+    rows = []
+    for row, (start, extra) in enumerate(((0x96fdc, '93e606409396c628'), (0x96f34, ''))):
+        setter, = struct.unpack('<I', image.read(0x8a60 + 24*row + 8, 4))
+        code = rom[start]
+        # MULIADD stride 228. LHU +14, LUI 12, ADDI 1023, AND, optionally
+        # ORI 1024 / SBSETI 12, SH +14, then tail-call common body.
+        require(setter == start and code[:-2].hex() ==
+                '05660326c6922b76a6e4b70681593696762631671307f73ff98e' + extra + '76a6'
+                and compressed_jump(start + len(code) - 2, code[-2:]) == 0x97170,
+                'unexpected FangGe selector writer')
+        value = (1024 | 1 << 12) if extra else 0
+        rows.append(dict(row=row, setter=setter, control=value, algorithm=selected(value)))
+    return dict(stride=228, rows=rows, keep=(12 << 12) + 1023, common=0x97170)
+
+
+def ws63_program(rom, table):
+    require(sha(rom) == T_ROM and sha(table) == '81df5cb19d4975ffa6d2acbd7ef2e0a9ffb6d7d144b8e8470e6304c1af48b241',
+            'unreviewed WS63 ROM or table')
+    # ANDSHF ROR32(-25,25), optional ORI 1024, AND 0xcfff, optional OR 4096.
+    # Independently decoded 196 B stride. Dispatch uses row*24 + 8.
+    require(rom[0x38ea6:0x38ec2].hex() == 'aa872e85bbf507021f07b8021800db17f7189c4799c3b28582878280',
+            'unexpected WS63 dispatch')
+    rows = []
+    for row, (pc, ops) in enumerate(((0x138672, '93e70740f58f8566d58f'), (0x13858c, 'f58f'))):
+        setter, = struct.unpack_from('<I', table, 24*row + 8)
+        expected = bytes.fromhex('b707180003d7e727b70701499d563e975b17a7c47e27231f070a9bc7d7f2f576fd16' + ops + '7ea7')
+        require(setter == pc and rom.startswith(expected, pc - 0x100000), 'unexpected WS63 selector writer')
+        value = (1024 & 0xcfff | 4096) if row == 0 else 0
+        rows.append(dict(row=row, setter=setter, control=value, algorithm=selected(value)))
+    operand = (-25) & 0xffffffff
+    return dict(stride=196, rows=rows, keep=((operand >> 25) | (operand << 7)) & 0xcfff)
+
+
+def audit(root, sdk, export=None):
+    log = (root/BOOT/'session.log').read_bytes()
+    code = read_code_windows(log.decode(), 'SELECT', SELECT)
+    require(sha(log) == '79d754925f36b62157c926ad77a61dfbc53fddd7d49fe31e0cdeba4b6e9cfa52',
+            'expected the original isolated boot')
+    sub, variant, pin, sym_pin = PROFILES['bmic']
+    raw = (sdk/sub/'interim_binary/socmn2/bt'/variant/'bt_signed.bin').read_bytes()
+    symbols = (sdk/sub/ROM_SYMBOLS).read_bytes()
+    require((sha(raw), sha(symbols)) == (pin, sym_pin), 'wrong bmic image or symbols')
+    g = fangge_program(code, MappedImage(raw), symbols)
+    rom = (root/'rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin').read_bytes()
+    for name, digest in SOURCES.items():
+        elf = (root/f'build-fangge-media-309-{name}-20261216/ws63-audio.elf').read_bytes()
+        require(sha(elf) == digest, 'unrecognized WS63 program')
+        table = allocated_bytes(elf, 0x1802b8, 48)
+        with (root/f'hi3372-{name}-window-20261216/readback309/application.bin').open('rb') as flash:
+            flash.seek(0x19f8)
+            require(flash.read(48) == table, 'table differs from application readback')
+        t = ws63_program(rom, table)
+    require(g['keep'] == t['keep'] == (0xffff ^ MASK), 'unexpected writable selector bits')
+    if export:
+        export.mkdir(exist_ok=False)
+        for pc, body in code.items():
+            (export/f'{pc:#010x}.elf').write_bytes(text_elf(body, pc))
+    return dict(source='ROM code and initial dispatch tables', boot=BOOT, observation=sha(log),
+                bmic=pin, ws63_rom=T_ROM, ws63_images=SOURCES, g=g, t=t,
+                byte_offset=14, mask=MASK, protection_offset=4, protection_mask=0xf00,
+                active_algorithm=None, independent_mic=None)
