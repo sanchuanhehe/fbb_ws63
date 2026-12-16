@@ -747,7 +747,7 @@ class TestNativeParent(unittest.TestCase):
     def test_vendor_context_needs_matching_ingress_and_retirement(self):
         b0=bytearray(bytes.fromhex('b000380008005000') + bytes(52))
         b0[33]=1
-        b0[50:53]=(320 | (320 << 13)).to_bytes(3,'little')
+        b0[50:57]=(320 | (320 << 13) | (327 << 26) | (327 << 39)).to_bytes(7,'little')
         b2=bytes.fromhex('b20021080000b4720000') + bytes(26)
         summary=dict(complete=True, preceding_b0_identity_matches=[dict(b2_index=1,b0_indexes=[0])],
                      records=[dict(pdu=b0.hex()),dict(pdu=b2.hex(),generation='7',acb='0')])
@@ -755,6 +755,17 @@ class TestNativeParent(unittest.TestCase):
               b'precursor=1 proposal=1 member=0 instant=29364 ticks=80 sdu_g=320 sdu_t=320 '
               b'rejected=0 duplicates=0 error=0 retired=1 irq=0\n')
         self.assertTrue(inspect_vendor_context(uart,summary)['confirmed'])
+        for incomplete in (b0[:53],b0[:-1],b0+b'\0'):
+            ingress=dict(summary,records=[dict(pdu=incomplete.hex()),summary['records'][1]])
+            self.assertFalse(inspect_vendor_context(uart,ingress)['confirmed'])
+        for high in (1, 2, 3):
+            with self.subTest(peer_sdu=320 + (high << 11)):
+                other=bytearray(b0)
+                other[53]|=high
+                ingress=dict(summary,records=[dict(pdu=other.hex()),summary['records'][1]])
+                report=inspect_vendor_context(uart,ingress)
+                self.assertFalse(report['confirmed'])
+                self.assertEqual(report['outcome'],'vendor_context_profile_mismatch')
         for wrong in (uart+uart, uart.replace(b'generation=7',b'generation=8'),uart.replace(b'retired=1',b'retired=0'),
                       uart.replace(b'instant=29364',b'instant=29365'),uart.replace(b'rejected=0',b'rejected=1')):
             self.assertFalse(inspect_vendor_context(wrong,summary)['confirmed'])

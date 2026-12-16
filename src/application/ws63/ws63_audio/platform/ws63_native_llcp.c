@@ -545,8 +545,11 @@ static int vendor_apply(binding *b,const ingress *q)
     if(!now || now>=c->deadline_us){vendor_reject(c,AUDIO_E_TIMEOUT);return 0;}
     if(p[0]!=r->group || p[1]!=r->label){vendor_reject(c,AUDIO_E_STALE);return 0;}
     if(q->op==VENDOR_PRECURSOR) {
-        uint16_t ticks=u16(p+2),g=(uint16_t)(u16(p+46)&0x1fffu);
-        uint16_t t=(uint16_t)(u16(p+47)>>5);
+        /* bmic B0 (0x55482..0x554b0): two 13-bit SDUs, then the
+         * first PDU at bit 2 of p[49]. Preserve the T SDU high bits. */
+        uint32_t sdus=u32(p+46);
+        uint16_t ticks=u16(p+2),g=(uint16_t)(sdus&0x1fffu);
+        uint16_t t=(uint16_t)((sdus>>13)&0x1fffu);
         if(p[29]!=1 || ticks!=c->expected_ticks || g!=c->expected_sdu || t!=c->expected_sdu) {
             vendor_reject(c,AUDIO_E_UNSUPPORTED);return 0;
         }

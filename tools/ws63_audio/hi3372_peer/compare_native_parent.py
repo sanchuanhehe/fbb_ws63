@@ -1229,14 +1229,18 @@ def inspect_vendor_context(uart, ingress):
     b2 = ingress['records'][links[0]['b2_index']]
     precursor = bytes.fromhex(b0['pdu'])
     proposal = bytes.fromhex(b2['pdu'])
+    if len(precursor) != 60 or len(proposal) != 36:
+        return result  # A short little-endian slice would invent zero high bits.
     identity = dict(generation=b2['generation'], acb=b2['acb'], group=str(precursor[4]), label=str(precursor[5]))
-    sdu_pair = int.from_bytes(precursor[50:53], 'little')
+    # Complete B0 bits 400..412 and 413..425. PDU starts at 426.
+    sdu_pair = int.from_bytes(precursor[50:54], 'little')
+    g_sdu, t_sdu = sdu_pair & 0x1fff, (sdu_pair >> 13) & 0x1fff
     ticks = int.from_bytes(precursor[6:8], 'little')
-    if (ticks, sdu_pair & 0x1fff, sdu_pair >> 13, proposal[5]) != (80, 320, 320, 0):
+    if (ticks, g_sdu, t_sdu, proposal[5]) != (80, 320, 320, 0):
         return dict(result, outcome='vendor_context_profile_mismatch')
     expected = dict(identity, version='1', precursor='1', proposal='1', member=str(proposal[5]),
         instant=str(int.from_bytes(proposal[6:10], 'little')), ticks=str(ticks),
-        sdu_g=str(sdu_pair & 0x1fff), sdu_t=str(sdu_pair >> 13), rejected='0', duplicates='0', error='0', retired='1', irq='0')
+        sdu_g=str(g_sdu), sdu_t=str(t_sdu), rejected='0', duplicates='0', error='0', retired='1', irq='0')
     if any(rows[0].get(k) != value for k, value in expected.items()):
         return dict(result, expected=expected, outcome='vendor_context_report_mismatch')
     return dict(result, confirmed=True, outcome='matching_vendor_context_retired')

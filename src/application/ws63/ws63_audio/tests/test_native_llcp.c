@@ -2079,6 +2079,15 @@ static void vendor_context(void)
             !status.radio.shared_pid && !status.radio.crc_raw[0] && !status.radio.crc_raw[1] &&
             status.last_error==AUDIO_E_UNSUPPORTED);
     }
+    /* The T SDU starts at bit 413. Bits 424..425 are its high bits,
+     * followed by the first PDU field at bit 426 of the complete B0. */
+    for(unsigned high=1;high<=3;high++) {
+        memcpy(other,b0,sizeof(b0));other[53]|=(uint8_t)high;
+        vendor_feed(other,sizeof(other));assert(ws63_native_llcp_poll()==AUDIO_OK);
+        assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK &&
+            !status.precursor && !status.radio.shared_pid && !status.sdu_g && !status.sdu_t &&
+            status.last_error==AUDIO_E_UNSUPPORTED);
+    }
     const uint16_t bad_phy[]={0xf001,0xf010,0xf100,0xf400,0xfa00,0xb000,0xe000};
     for(unsigned i=0;i<sizeof(bad_phy)/sizeof(bad_phy[0]);i++) {
         memcpy(other,b0,sizeof(other));put16(other+48,bad_phy[i]);
@@ -2095,7 +2104,7 @@ static void vendor_context(void)
     vendor_feed(bad_map,sizeof(bad_map));bad_map[11]=1;vendor_feed(bad_map,sizeof(bad_map));
     assert(ws63_native_llcp_poll()==AUDIO_OK);
     assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && !status.proposal &&
-        status.rejected==21 && status.last_error==AUDIO_E_DATA);
+        status.rejected==24 && status.last_error==AUDIO_E_DATA);
 #ifdef WS63_AUDIO_VENDOR_B2_WAKE
     unsigned before_rejects=proposal_wakes;
     vendor_mic=0;vendor_feed(b2,sizeof(b2));vendor_mic=1;
@@ -2105,7 +2114,7 @@ static void vendor_context(void)
         vendor_feed(other,sizeof(b2));
     }
     assert(proposal_wakes==before_rejects && ws63_native_llcp_poll()==AUDIO_OK);
-    assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && !status.proposal && status.rejected==26);
+    assert(ws63_native_llcp_vendor_context(2,3,&status)==AUDIO_OK && !status.proposal && status.rejected==29);
 #endif
 
     /* A real LLCP copy with a fixture supplying a fresh controller

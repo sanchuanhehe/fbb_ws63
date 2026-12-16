@@ -654,6 +654,13 @@ PYTHONPATH=tools/ws63_audio python3 tools/ws63_audio/hi3372_peer/audit_controlle
   --include-xts --feature-snapshot artifacts/ws63-audio/hi3372-open-gate-20261206/fangge-live
 ```
 
+默认审计的 bmic `vendor_radio.b0_sdu` 对应固定镜像 0x55482～0x554B3。
+在完整 60 B B0 中，两个 13 位 SDU 从位 400 和 413 开始。首个 PDU
+从位 426 开始，共用零基字节 53。该布局只适用于所核对的原厂模式。
+`compare_native_parent.inspect_vendor_context` 在原鉴权入口证据上复核
+两向 320 B 及退休记录。无完整前导或仅有低 11 位的 T 长度均不足以通过。
+离线复核用 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_audit_controller_open test_compare_native_parent`。
+
 加 `--host-group-completion` 会用 `ar` 和 `llvm-objdump` 从各 Controller 对应的固定 SDK Host 归档只读提取 `gle_isom_core.c.obj`。JSON 保存归档、对象和函数代码 SHA-256、匹配的分支入口及跳转偏移。指令或重定位变化时退出失败。此检查只读 SDK 和历史证据，不访问硬件。
 
 ```sh
