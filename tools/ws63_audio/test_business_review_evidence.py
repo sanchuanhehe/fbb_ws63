@@ -56,6 +56,71 @@ def lease_fixture(role,version):
 
 
 class BusinessReview(unittest.TestCase):
+    def test_strict_body_review_preserves_dispatch_unknown(self):
+        from test_periodic_body_psk4m import build,trace
+        for role in (0,1):
+            # Reuse the 4 MHz periodic model. Synthetic rows, no device verdict.
+            b=dict(build(role+1),radio_business_review_version=5,pcm_late_complete_version=0,
+                   radio_native_review_version=2,radio_buffer_contract_version=1,radio_frame_contract_version=1)
+            _,wire=trace(role)
+            _,_,r,bc,q=fixture(role)
+            legacy,prev=lease_fixture(role,3)
+            rows=legacy.decode().splitlines()
+            s=''.join(v+'\n' for v in rows if not v.startswith(('[AUDIOCTRL] RADIO_BUSINESS ',
+                '[AUDIOCTRL] RADIO_REVIEW_INPUT ','[AUDIOCTRL] RADIO_REVIEW_ROW ')))
+            s=s.replace(prev.hex(),wire.hex()).replace('version=3 parent=','version=5 parent=')
+            r.update(tx_max=323,max_sdu=640,max_pdu=647,anchor_us=3125,reference_us=6500,
+                     source_bound_us=500,host_bound_us=2000,clock_error_us=250,ready_phase_us=2625,jitter_us=2375)
+            s+=line('RADIO_REVIEW_INPUT',**r)
+            s+=line('RADIO_BUFFER_CONTRACT',version=1,slot=0,layout=0,result=0,mic=4,
+                    phy0=331,native0=331,phy1=331,native1=331,capacity=1528,header_owner_known=0,
+                    scope='lengths-not-framing-or-airtime-proof',irq=0)
+            for i,contract in enumerate(bc):
+                s+=line('RADIO_BUSINESS',**dict(contract,rate=16000,bits=16,schema=2,origin=1))
+                s+=line('RADIO_TIMING_INPUT',slot=0,direction=i,origin=1,specified=15,complete_bound_us=2000,
+                        delivery_response_us=2000,consume_response_us=1000,clock_error_us=250,irq=0)
+                s+=line('RADIO_FRAME_LAYOUT',version=1,slot=0,direction=i,layout_version=1,
+                        linked=1,type_index=1,mic=4,owner_verified=0,execute=0,irq=0)
+                s+=line('RADIO_FRAME_EXTENT',version=1,slot=0,candidate=2,direction=i,sdu=320,pdu_limit=327,
+                        data=320,body=323,pdu=327,body_mic=327,phy=331,outer=4,fragments=1,irq=0)
+            q.update(bytes0=320,bytes1=320,frame0_us=350,frame1_us=350,first=4,second=4,event=8,
+                     reserve_us=3500+500*role,bound0_us=69850+500*role,bound1_us=70350-500*role)
+            for cid in (1,2):
+                valid=cid-1
+                s+=line('RADIO_REVIEW_ROW',slot=0,candidate=cid,evaluated=1,admitted=0,
+                    reasons=1040 if valid else 152,calls=1,feasible=valid,model=0 if valid else -8,
+                    stage=0 if valid else 7,decision=10 if valid else 7,
+                    **(q if valid else dict.fromkeys(q,0)),proofs=0,irq=0)
+                s+=line('RADIO_TIMING_RESULT',slot=0,candidate=cid,valid=valid,reason=0 if valid else 8,
+                    direction=0,sdu=0,min0_us=-3125*valid,max0_us=-775*valid,min1_us=-2625*valid,max1_us=-275*valid,
+                    poll_limit_us=2000,poll_result=-4 if valid else -3,irq=0)
+            def observe(text,build=b):
+                return business_review_observation(text.encode(),7,role,wire,version=5,buffer_version=1,
+                    frame_version=1,native_version=2,periodic_build=build)
+            result=observe(s)
+            self.assertTrue(result['observation_pass'],result)
+            self.assertFalse(result['execution_authorized'])
+            self.assertEqual(result['samples'][1]['timing']['poll_result'],-4)
+            self.assertEqual(result['samples'][0]['rejection']['reason'],'completion')
+            for old,new in (('poll_limit_us=2000','poll_limit_us=2001'),('poll_result=-4','poll_result=0'),
+                            ('poll_result=-3',''),('host_bound_us=2000','host_bound_us=3000'),
+                            ('delivery_response_us=2000','delivery_response_us=1999'),
+                            ('reason=8 direction=0','reason=8 direction=1'),('version=5 parent','version=4 parent')):
+                self.assertIn(old,s)
+                self.assertFalse(observe(s.replace(old,new))['observation_pass'])
+            for bad in (None,dict(b,pcm_body_host_budget_us=2125),dict(b,pcm_late_complete_version=1),
+                        dict(b,pcm_service_timing_policy=dict(b['pcm_service_timing_policy'],physical_bound_verified=0))):
+                self.assertFalse(observe(s,bad)['observation_pass'])
+            # In both roles the second opportunity leaves 2025 us to completion.
+            args=(decode_wire(wire.hex()),dict(r,host_bound_us=2025),
+                [dict(v,rate=16000,bits=16,origin=1,specified=15,delivery_response_us=2000,
+                      consume_response_us=1000) for v in bc],2)
+            layout=[dict(version=1,linked=1,type_index=1,mic=4)]*2
+            self.assertTrue(calculate(*args,frame_layouts=layout))
+            why={}
+            self.assertIsNone(calculate(*args,frame_layouts=layout,strict=True,rejection=why))
+            self.assertEqual(why,dict(reason='completion',direction=1,sdu=0,complete_us=3125,delivery_us=3125))
+
     def test_sparse_vendor_catalog_and_source_cutoff(self):
         # Only the internal translated wire is from 309. Rows below are test
         # vectors, not replacement records for the historical missing review.

@@ -2919,6 +2919,7 @@ def main():
         (out/'rx-copy-link-audit.json').write_text(json.dumps(linked_rx_copy(disassembly,nm,
             a.pcm_1440_session or a.pcm_rx_checked_copy),indent=2)+'\n')
     linked_policy(raw.read_bytes(),disassembly,a.pcm_session)
+    review_version=5 if a.pcm_body_periodic and not a.pcm_late_complete else (4 if a.pcm_receive_budget else 3)
     if a.service_channel:
         from event_fence_evidence import anomaly_linked,cancel_linked
         (out/'event-anomaly-link-audit.json').write_text(json.dumps(anomaly_linked(disassembly,out),indent=2)+'\n')
@@ -2935,7 +2936,7 @@ def main():
                 (out/'period-irq-clock-link-audit.json').write_text(json.dumps(period_irq_clock_linked(disassembly,out),indent=2)+'\n')
         (out/'cancel-trace-link-audit.json').write_text(json.dumps(cancel_linked(disassembly,out),indent=2)+'\n')
         from business_review_evidence import linked_business_review
-        (out/'business-review-link-audit.json').write_text(json.dumps(linked_business_review(disassembly,out,version=4 if a.pcm_receive_budget else 3,buffer_version=1,frame_version=1),indent=2)+'\n')
+        (out/'business-review-link-audit.json').write_text(json.dumps(linked_business_review(disassembly,out,version=review_version,buffer_version=1,frame_version=1),indent=2)+'\n')
     if not a.repair_probe:
         (out/'startup-link-audit.json').write_text(json.dumps(linked_startup(raw.read_bytes(),disassembly,nm,a.startup_policy),indent=2)+'\n')
     if a.service_channel and not a.peer_discovery:
@@ -3407,7 +3408,7 @@ def main():
         'native_rx_drain_version':1 if a.service_channel else 0,
         'native_rx_custody_version':int(a.pcm_session and a.service_channel),
         'acquisition_normalization_version':2 if a.service_channel else 0,
-        'radio_business_review_version':(4 if a.pcm_receive_budget else 3) if a.service_channel else 0,
+        'radio_business_review_version':review_version if a.service_channel else 0,
         'radio_review_catalog_version':2 if a.query_vendor_context or a.pcm_gfsk2m else 1,
         'radio_native_review_version':(2 if a.pcm_body_periodic else 1) if a.service_channel else 0,
         **({'pcm_gfsk2m_version':1} if a.pcm_gfsk2m else {}),

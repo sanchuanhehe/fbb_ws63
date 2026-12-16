@@ -167,6 +167,13 @@ static audio_admit_reason ws63_radio_candidate_query(void *user,const audio_radi
         row->lease_result=lease_result;row->lease=lease;
         row->rx_lease_result=rx_lease_result;row->rx_lease=*rx_lease;
         if(r==AUDIO_OK) {
+            /* The poll decision precedes callback availability. A bound
+             * below the deadline is sufficient. Equality does not establish
+             * either success or a miss. Use local RX in both radio roles. */
+            const audio_iob_service_policy *rx=&p->workspace.service.direction[1u-in->first_direction];
+            if(rx->complete_before_delivery && rx->playout_origin==AUDIO_PLAYOUT_FROM_COMPLETION)
+                row->poll_result=rx->delivery_response_us<AUDIO_WS63_PERIODIC_DISPATCH_WINDOW_US?
+                    AUDIO_OK:AUDIO_E_BUSY;
             memcpy(row->frame_extent,p->frame_extent,sizeof(row->frame_extent));
             row->quote=*quote;row->frame_us[0]=p->budget.frame_us[0];row->frame_us[1]=p->budget.frame_us[1];
             row->first_ticks=(uint16_t)p->budget.wire.first_max_time;row->second_ticks=(uint16_t)p->budget.wire.second_max_time;
@@ -223,6 +230,7 @@ audio_result ws63_radio_planner_review(ws63_radio_planner *p,const ws63_radio_re
         record->rows[i].lease_result=AUDIO_E_STATE;
         record->rows[i].lease.submit_result=AUDIO_E_STATE;
         record->rows[i].rx_lease_result=AUDIO_E_STATE;
+        record->rows[i].poll_result=AUDIO_E_STATE;
     }
     record->business=*business;record->input=*in;record->snapshot=in->snapshot;record->reference_sequence=in->reference_sequence;
     record->group_ticks=in->accepted.group_interval;record->phase_us=in->parent.phase_us;

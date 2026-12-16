@@ -1777,6 +1777,7 @@ static __attribute__((noinline)) void review_business(ws63_service_channel *s,co
             .jitter_us=AUDIO_WS63_PERIODIC_READY_JITTER_US,.submit_us=AUDIO_WS63_PERIODIC_HANDOFF_US,
             .host_us=AUDIO_WS63_PERIODIC_HOST_US,.clock_error_us=AUDIO_WS63_PERIODIC_CLOCK_US,
             .producer_cutoff_us=-AUDIO_WS63_PERIODIC_SETUP_US,.delivery_response_us=AUDIO_WS63_PERIODIC_RESPONSE_US,
+            .complete_before_delivery=AUDIO_WS63_STRICT_PERIODIC,
             .consume_response_us=AUDIO_WS63_PERIODIC_CONSUME_US,.timing_specified=AUDIO_SERVICE_RX_ALL};
 #endif
     }

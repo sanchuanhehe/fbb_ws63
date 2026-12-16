@@ -1728,6 +1728,14 @@ def periodic_body_capture(folder):
                 application_radio_role=application_role['observation_pass'],
                 live_map=maps['observation_complete'],first_native_capture=bool(layout['complete'] and set(decoded)=={'0','1'}),
                 tx_descriptor=tx['observation_pass'],rx_descriptor=rx['observation_pass'],child_install_retirement=child['observation_pass'])
+            if build.get('radio_business_review_version')==5:
+                from business_review_evidence import business_review_observation
+                review=business_review_observation(data,maps['header']['parent'],role,bytes.fromhex(ready['wire']),
+                    version=5,buffer_version=build['radio_buffer_contract_version'],
+                    frame_version=build['radio_frame_contract_version'],catalog_version=build['radio_review_catalog_version'],
+                    native_version=build['radio_native_review_version'],periodic_build=build)
+                result['business_review']=review
+                checks['periodic_review_replayed']=review['observation_pass']
             if overdue_source_version:=build.get('pcm_source_overdue_wake_version',0):
                 from pcm_session_evidence import tx_notification_checks,deadline_observation
                 wake=tx_notification_checks(data,overdue_source_version=overdue_source_version)

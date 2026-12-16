@@ -155,6 +155,46 @@ static void native_batch_scope(unsigned role)
     assert(ws63_radio_planner_review(&state,&input,&business)==AUDIO_E_ARGUMENT);
     assert(ws63_radio_planner_finish(&state,7,1,10500,1)==AUDIO_E_ARGUMENT && !state.busy);
 }
+/* The 320 B, 4 MHz periodic profile. Only the local receiver's declared
+ * response or completion budget varies. No new clock or resource proof. */
+static void strict_receiver(unsigned role)
+{
+    setup(role);
+    input.accepted.first_sdu=input.accepted.second_sdu=320;
+    input.accepted.first_pdu=input.accepted.second_pdu=327;
+    input.accepted.first_max_time=input.accepted.second_max_time=4;
+    input.accepted.event_interval=8;
+    input.accepted.anchor_delay_us=3125;input.accepted.reference_delay_us=6500;
+    input.tx_body_input=1;input.tx_maximum_sdu=323;
+    input.limits.max_sdu=640;input.limits.max_pdu=647;input.limits.buffer_bytes=1528;
+    business.schema_version=AUDIO_BUSINESS_RECEIVE_VERSION;
+    for(unsigned d=0;d<2;d++) {
+        input.frame_layout[d]=(audio_iob_periodic_layout){1,1,1,4};
+        business.direction[d].sample_rate_hz=16000;business.direction[d].valid_bits=16;
+        business.direction[d].playout_origin=AUDIO_PLAYOUT_FROM_COMPLETION;
+        input.source[d]=(audio_iob_business_source){
+            .ready_phase_us=AUDIO_WS63_PERIODIC_READY_PHASE_US,.jitter_us=AUDIO_WS63_PERIODIC_READY_JITTER_US,
+            .submit_us=AUDIO_WS63_PERIODIC_HANDOFF_US,.host_us=2000,.clock_error_us=250,
+            .producer_cutoff_us=-1000,.delivery_response_us=1999,.consume_response_us=1000,
+            .timing_specified=AUDIO_SERVICE_RX_ALL,.complete_before_delivery=1};
+    }
+    for(unsigned i=0;i<4;i++) {
+        input.source[1].delivery_response_us=1999u+i;
+        if(i==3)input.source[1].host_us=role?2525u:2025u;
+        run();++input.snapshot.configuration_epoch;
+        const ws63_radio_review_record *r=&state.records[i];
+        const ws63_radio_review_row *v=&r->rows[1];
+        assert(!r->execution_authorized && !r->selected && !v->quote.proofs);
+        if(i==3) {
+            assert(!v->feasible && v->decision==AUDIO_ADMIT_DEADLINE && v->model_result==AUDIO_E_TIMEOUT &&
+                   v->poll_result==AUDIO_E_STATE && v->error.service.reason==AUDIO_SERVICE_DELIVERY &&
+                   v->error.service.direction==1u-role && v->error.service.sdu==0);
+        } else {
+            assert(v->feasible==1 && v->decision==AUDIO_ADMIT_UNKNOWN && v->frame_us[0]==350 &&
+                   v->frame_us[1]==350 && v->poll_result==(i?AUDIO_E_BUSY:AUDIO_OK));
+        }
+    }
+}
 static void stereo_receive_budget(unsigned role)
 {
     /* Use only the geometry, declared source/Host times and pool ceilings of
@@ -560,7 +600,10 @@ int main(int argc,char **argv)
         !r->lease.native.fits && r->lease.public_tx.peak_units==4 && r->lease.public_tx.fits &&
         r->lease.submit_result==AUDIO_E_RESOURCE &&
         r->decision==AUDIO_ADMIT_NATIVE && !state.records[1].selected && !state.records[1].execution_authorized);
-    for(unsigned role=0;role<2;role++){stereo_receive_budget(role);native_batch_scope(role);native_ceiling(role);native_input_limit(role);}
+    for(unsigned role=0;role<2;role++) {
+        strict_receiver(role);stereo_receive_budget(role);native_batch_scope(role);
+        native_ceiling(role);native_input_limit(role);
+    }
     setup(1);business.required_bandwidth_mhz=4;
     business.direction[0].sample_rate_hz=16000;business.direction[0].valid_bits=16;
     run();r=&state.records[0].rows[1];

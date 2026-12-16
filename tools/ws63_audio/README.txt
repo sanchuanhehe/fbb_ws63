@@ -4883,6 +4883,19 @@ Actual source and consume-return observations (2026-11-05)
   See docs/ws63_audio/runtime-time-observation.md. Models use test_host.py;
   raw logs, firmware, hashes and indexes stay in artifacts/ws63-audio/.
 
+Strict periodic BODY business review v5 (2026-12-17)
+  Python 3, standard library. From the repository root, set RUN to a saved
+  periodic campaign directory with its original campaign, builds and UARTs.
+    PYTHONPATH=tools/ws63_audio python3 -B -c 'from service_timing_evidence import periodic_body_capture as replay; import sys,json; print(json.dumps(replay(sys.argv[1])))' "$RUN"
+    PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_business_review_evidence test_periodic_body_psk4m
+  Output is JSON on stdout. Replay and tests neither reset nor program boards.
+  Use this periodic entry for v5. It binds both typed builds to the accepted
+  wire, map generation, roles and per-direction bounds. RADIO_TIMING_RESULT
+  now separates model feasibility from the local RX deadline. A poll_result
+  of -3 means unevaluated and -4 means the declared callback bound is
+  insufficient. Zero is conditional on the model. None authorizes AUTO.
+  Preserve the original v1 to v4 dispatch and archived quality verdicts.
+
 Completion-origin business review v4 (2026-11-05)
   business_review_evidence.py RUN --phy RUN.phy.json independently reads the
   schema2/origin1 timing inputs and one absolute-axis phase envelope. Missing

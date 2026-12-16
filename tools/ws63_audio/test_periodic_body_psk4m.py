@@ -34,6 +34,23 @@ def trace(role):
 
 
 class PeriodicBodyPsk4m(unittest.TestCase):
+    def test_strict_review_is_paired_and_does_not_inherit_late_policy(self):
+        a,b=[dict(build(node),node=node,radio_business_review_version=5,radio_native_review_version=2,
+                  radio_buffer_contract_version=1,radio_frame_contract_version=1,pcm_late_complete_version=0)
+             for node in (1,2)]
+        def profile(g,t):
+            return periodic_body_capture_profile({'23121301':g,'23121305':t})
+        self.assertEqual(profile(a,b),(10000,320,False))
+        with self.assertRaises(ValueError):
+            profile(a,dict(b,radio_business_review_version=4))
+        with self.assertRaises(ValueError):
+            profile(dict(a,pcm_late_complete_version=1),dict(b,pcm_late_complete_version=1))
+        for field,wrong in (('radio_frame_contract_version',0),('radio_buffer_contract_version',True),
+                            ('radio_native_review_version',1),('pcm_late_complete_version',False),
+                            ('pcm_service_timing_policy',dict(a['pcm_service_timing_policy'],physical_bound_verified=0))):
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                profile(*(dict(peer,**{field:wrong}) for peer in (a,b)))
+
     def test_native_body_review_pair(self):
         a,b=[dict(build(node),node=node,radio_frame_contract_version=1,
             radio_native_review_version=2) for node in (1,2)]

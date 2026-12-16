@@ -1816,7 +1816,9 @@ static __attribute__((noinline)) void radio_review_report(void)
 {
     const ws63_radio_planner *p=&channel.radio_planner;
     osal_printk("[AUDIOCTRL] RADIO_REVIEW_SCOPE version=%u parent=%u reviews=%u samples=%u omitted=%u unavailable=%u input_error=%d busy=%u max_us=%llu bounds_verified=0 execute=0 irq=0\r\n",
-#ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
+#if AUDIO_WS63_STRICT_PERIODIC
+        5u,
+#elif defined(WS63_AUDIO_PCM_RECEIVE_BUDGET)
         4u,
 #else
         3u,
@@ -1863,10 +1865,18 @@ static __attribute__((noinline)) void radio_review_report(void)
             radio_lease_report(slot,c->candidate_id,in,row);
             radio_rx_lease_report(slot,c->candidate_id,in,row);
 #ifdef WS63_AUDIO_PCM_RECEIVE_BUDGET
-            osal_printk("[AUDIOCTRL] RADIO_TIMING_RESULT slot=%u candidate=%u valid=%u reason=%u direction=%u sdu=%u min0_us=%lld max0_us=%lld min1_us=%lld max1_us=%lld irq=0\r\n",
+            osal_printk("[AUDIOCTRL] RADIO_TIMING_RESULT slot=%u candidate=%u valid=%u reason=%u direction=%u sdu=%u min0_us=%lld max0_us=%lld min1_us=%lld max1_us=%lld"
+#if AUDIO_WS63_STRICT_PERIODIC
+                " poll_limit_us=%u poll_result=%d"
+#endif
+                " irq=0\r\n",
                 slot,c->candidate_id,!!row->feasible,(unsigned)row->error.service.reason,row->error.service.direction,row->error.service.sdu,
                 (long long)row->completion_phase_min_us[0],(long long)row->completion_phase_max_us[0],
-                (long long)row->completion_phase_min_us[1],(long long)row->completion_phase_max_us[1]);
+                (long long)row->completion_phase_min_us[1],(long long)row->completion_phase_max_us[1]
+#if AUDIO_WS63_STRICT_PERIODIC
+                ,(unsigned)AUDIO_WS63_PERIODIC_DISPATCH_WINDOW_US,(int)row->poll_result
+#endif
+            );
 #endif
         }
     }

@@ -45,6 +45,10 @@ typedef struct {
     audio_iob_tx_lease_budget lease;
     audio_result rx_lease_result;
     audio_iob_rx_lease_budget rx_lease;
+    /* Service geometry alone cannot prove the local poll deadline.
+     * STATE = unassessed, BUSY = callback bound insufficient, OK = fits
+     * under the stated assumptions. No case grants execution. */
+    audio_result poll_result;
     int64_t completion_phase_min_us[2],completion_phase_max_us[2]; /* radio order, only feasible rows */
     /* Same successful query as quote/service/leases; zero in opaque mode or
      * on failure. Never reconstruct DATA geometry from a legacy PDU quota. */

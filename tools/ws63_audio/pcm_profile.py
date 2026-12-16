@@ -244,6 +244,24 @@ def body_timing_policy(build):
     return dict(version=version,host_us=host)
 
 
+def periodic_review_policy(build):
+    """One typed contract for preregistration and independent v5 replay."""
+    timing=body_timing_policy(build)
+    required=dict(radio_business_review_version=5,pcm_body_periodic_version=1,pcm_late_complete_version=0,
+                  pcm_receive_budget_version=1,radio_native_review_version=2,
+                  radio_buffer_contract_version=1,radio_frame_contract_version=1)
+    if any(type(build.get(k)) is not int or build[k]!=v for k,v in required.items()):
+        raise ValueError('strict periodic review requires frozen BODY timing and receive owner')
+    policy=service_timing_policy(True,body_periodic=True,body_host_us=timing['host_us'] if timing['version']==2 else None)
+    if not _same_policy(build.get('pcm_service_timing_policy'),policy):
+        raise ValueError('BODY timing declaration differs from its build')
+    body=policy['body_policy']
+    bounds=dict(source_bound_us=policy['source_phase_policy']['handoff_us'],host_bound_us=body['host_us'],
+                clock_error_us=body['clock_us'],ready_phase_us=body['ready_phase_us'],
+                jitter_us=body['ready_radius_us'],cutoff_us=-policy['setup_us'])
+    return bounds,receive_cache_policy(build)['buffer_us'],policy['dispatch_grace_us']
+
+
 def body_restart_policy(build):
     """Typed exact SDK two-stream BODY entry; legacy single-stream is unchanged."""
     v=build.get('pcm_body_restart_version',0)
@@ -1427,10 +1445,13 @@ def _campaign_profile_common(expected,peer_reset=False,*,periodic_body=False):
     if any(type(v) is not int or v not in (0,1) for v in schedule) or schedule[0]!=schedule[1] or schedule[0] and not all(kernel):
         raise ValueError('matching explicit scheduler trace requires checked kernel builds')
     review=[b.get('radio_business_review_version',0) for b in expected.values()]
-    if any(type(v) is not int or v not in (0,1,2,3,4) for v in review) or review[0]!=review[1]:
+    if any(type(v) is not int or v not in (0,1,2,3,4,5) for v in review) or review[0]!=review[1]:
         raise ValueError('matching explicit Host business review revisions required')
-    if review[0]==4 and not all(b.get('pcm_receive_budget_version')==1 and b.get('service_channel_audit') is True for b in expected.values()):
+    if review[0]>=4 and not all(b.get('pcm_receive_budget_version')==1 and b.get('service_channel_audit') is True for b in expected.values()):
         raise ValueError('receive-origin business review requires receive-budget service owners')
+    if review[0]==5:
+        for b in expected.values():
+            periodic_review_policy(b)
     due_service=[b.get('pcm_due_service_experiment',False) for b in expected.values()]
     if any(type(v) is not bool for v in due_service) or due_service[0]!=due_service[1] or due_service[0] and not all(relay):
         raise ValueError('matching explicit due service requires relay audit')

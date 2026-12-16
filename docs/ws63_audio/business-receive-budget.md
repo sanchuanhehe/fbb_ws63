@@ -177,3 +177,35 @@ G301一次2290us，超290us。首轮G有288片准入、287次派发=283有效+4H
 保留原生RX错误这条独立缺陷；据实测定位等待再优化。随后验证软件启停/旧代次退休，
 推进真实业务请求与对端音宿预算、Host ISO/multi-SDU和正常0x25/26生效/回退。
 有限观测不填成WCET，UNKNOWN不作为永久停止实现的理由；M0～M5及最终低时延目标保持ACTIVE。
+
+## 2026-12-17　周期 BODY 的准入和派发分别核算
+
+沿用 `1be3dda62` 的严格准入。仅启用于周期 BODY 且未启用 late-complete 的构建。
+`ws63_service_channel.c` 的业务评审也向两个方向传递 `complete_before_delivery`。
+无线末端加 Host 上界和时钟误差必须早于交付目标。等于目标保留失败方向、SDU
+和服务超时。普通配置及历史评审沿用原算法。
+
+在 `ws63_radio_planner.c` 单独核对本机 RX。完整帧的派发决定发生在回调可用
+之前，完成准入也不保证派发。v5 的 `RADIO_TIMING_RESULT` 记下本地开放区间的
+上限 2000 µs 和 `poll_result`。未取得可行模型时为 −3。已声明的回调上界等于
+或大于 2000 µs 时为 −4，无法据此判定实际派发是否赶上。小于时为 0，仅表示
+模型给出充分条件。保留原 `feasible`、时限、实际验收、`proofs=0` 和 `execute=0`。
+未把 2000 改成 1999，未更改无线时隙、r1、缓存或额度。
+
+用 `pcm_profile.periodic_review_policy` 在采集前与离线重放时校验同一份有类型的
+声明，再从 UART 的角色、父代次、实际 wire、资源和两向时间输入独立计算。
+旧通用检查中的 3000 µs 不适用于本批 Host=2000 µs 的 BODY 模型。旧 v4
+通用入口的拒绝保留。新入口见 `tools/ws63_audio/README.txt` 的 v5 说明。
+
+**主机结果。** 两种固定池 Clang 检查 1842/1842、1844/1844，18 组 Python
+测试 400/400。覆盖角色互换、1999/2000/2001 µs、恰好到达、改写输入、字段
+缺失和版本不配对。对 `control-cutoff-phase-g305-20261216-r1` 的 v4 JSON
+逐项重放相同，原 FAIL 保留，原文件 SHA-256 为
+`55615d142ac9a7924a8b61f41663af5ee82fcfaa9faa061317ce6a4ab6fe016f`。
+仅在内存构造的 v5 记录，G 和 T 均得到候选 1 为 −3、候选 2 为 −4。
+本项没有 v5 实板数据，未作物理延迟或自动切换判定。
+
+证据在 `artifacts/ws63-audio/strict-receive-review-20261217/`，清单 25 项，
+SHA-256 为 `f7a482771a68acf8af48f39739f65ae0186a0c1823694f4001e070bf68a75592`。
+`changes.sha256` 记录参与文件，`tools-final.sh`、`old.py` 与 `synthetic.py`
+分别保留测试、旧报告复核和合成对照。后者参数为上述 campaign 目录。
