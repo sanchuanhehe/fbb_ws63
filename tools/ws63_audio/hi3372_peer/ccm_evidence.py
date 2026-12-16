@@ -184,7 +184,7 @@ def non_packet_status(pair, raw, owner):
 
 def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_windows=False,
            g_publication=False, rx_control=False, pd_aliases=False, joint_routes=False,
-           directional_pds=False):
+           directional_pds=False, g_first_returns=False):
     if directional_pds:
         joint_routes = True
     if joint_routes:
@@ -229,8 +229,10 @@ def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_
         result['g_brackets'] = check_g_bounds(pair, packets)
         if edge_report is not None:
             result['g_head_bound'] = check_head_bound(pair, g['points'])
-    if g_publication:
+    if g_publication or g_first_returns:
         result['g_publication'] = check_publication(pair, g['points'], result['leader'])
+    if g_first_returns:
+        result['g_first_returns'] = first_return_bound(pair, g['points'], result['g_publication'])
     if rx_control:
         result['non_packet_status'] = non_packet_status(pair, raw[offset:], owner)
     if retirement_bins:
@@ -1246,7 +1248,7 @@ def completion_scope(binding, c):
 
 def check_publication(pair, selectors, leader):
     """CDC1. Condition the first word change on writer/order, never assign a packet."""
-    from audit_iob_install import SDK, sha
+    from audit_iob_install import SDK, allocated_bytes, sha
     from iob_control_evidence import history_image
     from observe_309 import CCM_SELECTOR_ELF
     image,_,pin,_ = history_image(SDK)
@@ -1254,7 +1256,9 @@ def check_publication(pair, selectors, leader):
             '06356c02d19f311f5b84c3b9e41c6b6f471b9ab2ad030ea467a293195fa72775',
             'different DONE traversal, empty or publication path')
     elf = (BASE/'hi3372-ccm-select-20261216/checked/application.elf').read_bytes()
-    require(sha(elf)==CCM_SELECTOR_ELF, 'unreviewed G completion handlers')
+    # Reviewed Host branch: call A4, subtract credit, increment byte 6 of this group.
+    require(sha(elf)==CCM_SELECTOR_ELF and allocated_bytes(elf, 0x70121a94, 22).hex() ==
+            '953a0545eff0efec0385690093155d6005052383a900', 'unreviewed G completion handlers')
     returns = completion_scope(pair['binding'],pair['media_completions'])
     require(returns==pair['tx_handoff']['seen']==pair['tx_handoff']['returned_count'],
             'different G handoff or return population')
@@ -1286,6 +1290,71 @@ def check_publication(pair, selectors, leader):
                 first_change='At least one eligible publication if sole writer, ordered and coherent.',
                 callback_scope='Member and quantity only. No event, PD lease or PSN.',
                 selected_psn=None, actual_txpd=None, actual_tx_event=None, independent_mic=None)
+
+
+def first_return_bound(pair, selectors, publication):
+    """CDC1 only. Separate a software count constraint from a local source-time bound."""
+    manifest = (BASE/'hi3372-ccm-select-20261216/checked/manifest.json').read_bytes()
+    require(hashlib.sha256(manifest).hexdigest() ==
+            '535a8a15ccafe441b8fbf396402a938c43663ea97aefbee67b4323bd4c0e6654'
+            and json.loads(manifest)['overlay']['peer_local_audio.c'] ==
+            'be881d76c5a4957de4e18288aa522be8637040233a5fb93a11243efc53421285',
+            'different G source schedule')
+    b, c, fg = pair['binding'], pair['media_completions'], pair['fangge']
+    t, d, tail = pair['tx_handoff'], pair['tx_dispatch'], pair['credit_tail']
+    n = completion_scope(b, c)
+    require(n == publication['unit_returns'] == t['entered_count'] == t['returned_count']
+            and t['checks']['bound'] and t['checks']['clean'] and t['checks']['all_returned_ok']
+            and d['comparable'] and d['returned_without_a4'] == t['sdk_missing'] == [n]
+            and not t['sdk_unexpected'] and t['entered'] == t['returned_ok'] == list(range(n))
+            and c['accepted'] == fg['accepted'] == n+1 == 69 and not c['balanced'],
+            'different G A4 population or SDK-only tail')
+    member = b['g_handle']
+    require(c['first_wire'] == (b'\x09\x00\x03\x00'+member.to_bytes(2,'little')+b'\x01').hex()
+            and c['first_count'] == c['last_count'] == 1
+            and all(c['checks'][k] for k in ('same_member','counts','first_event','clean','deltas')),
+            'unbound first G member return')
+    initial = fg['initial_credit']
+    for name, pending in (('first',2), ('last',1)):
+        s = c[name]
+        require(initial == 16 and s['flags'] == 7 and s['applied'] == 1
+                and (s['before_pending'],s['after_pending']) == (pending,pending-1)
+                and (s['before_credit'],s['after_credit']) == (initial-pending,initial-pending+1),
+                'different G credit edges')
+    end, down = (tail['samples'][p] for p in ('after','down'))
+    require(tail['consistent'] and tail['order'] == 'down_after_event'
+            and all(tail['checks'][k] for k in ('same_member','event','single_down','clean','rows',
+                                               'no_reuse','ordering','native_down'))
+            and end['order'] == 2*n
+            and down['order'] == end['order']+1 and end['flags'] == 103
+            and end['row_state'] == 6 and end['row_conn'] == b['g_connection']
+            and end['member_events'] == end['returns'] == end['raw_total'] == n
+            and end['pending'] == 0 and end['credit'] == initial, 'no linked G closing edge')
+
+    # The source sets index=floor((now-base)/10000) before generating or submitting.
+    points = {p['slot']:p for p in selectors}
+    require(len(points)==len(selectors) and {5,6} <= points.keys(), 'missing G edge observations')
+    a, z = points[5], points[6]
+    source = fg['source_begin']
+    third = source + 20000
+    require(publication['second_local_due_us'] == source+10000
+            and all(p['valid'] and p['first']==p['last'] for p in (a,z))
+            and a['first']['head_word'] == 0 and z['first']['head_word'] == publication['observed_word'] > 0
+            and a['accepted']==1 and z['accepted']==2 and fg['tx_indices'][:2]==[0,1]
+            and source <= a['begin_us'] <= a['end_us'] < source+10000 <= z['begin_us'] <= z['end_us'] < third,
+            'G head observations no longer bound the third source opportunity')
+    return dict(member=member, first_wire=c['first_wire'], first=c['first'], last=c['last'],
+                linked_after=end, down_order=down['order'], a4_returns=n, member_units=n,
+                sdk_only=t['sdk_missing'], balanced=c['balanced'], observed_initial_pending=None,
+                if_sole_writer=dict(initial_pending=end['pending']+c['applied']-t['returned_count'],
+                                    debits_before_first_handler=c['first']['before_pending']),
+                source_begin_us=source, head_observation_end_us=z['end_us'],
+                third_due_us=third, third_remaining_us=third-z['end_us'],
+                possible_if_current_source=[0,1], first_completion_psn=None, actual_txpd=None,
+                selected_psn=None, air_packet=None, independent_mic=None,
+                scope=('Assume one increment per A4, one decrement per returned unit and no other '
+                       'pending writes or reset. Separate source bound assumes a coherent current '
+                       'G source. No common timestamp or FIFO attribution between these observations.'))
 
 
 def check_head_bound(pair, selectors):
@@ -1325,6 +1394,8 @@ if __name__ == '__main__':
     parser.add_argument('--retirement-bins', action='store_true', help='test frequency-only joins against both direction models')
     parser.add_argument('--rx-control', action='store_true', help='compare CDC1 and prior native IOB errors')
     parser.add_argument('--g-brackets', action='store_true', help='check conditional G counterexample bounds')
+    parser.add_argument('--g-first-returns', action='store_true',
+                        help='CDC1 local member return and first source bounds, without PSN assignment')
     parser.add_argument('--g-publication', action='store_true', help='test the G SED head and unit returns independently of RF')
     parser.add_argument('--return-windows', action='store_true', help='check T holds and adjacent G statistics for the edge fit')
     parser.add_argument('--pd-aliases', action='store_true', help='check repeated public PD fields against sealed RF extents')
@@ -1357,7 +1428,8 @@ if __name__ == '__main__':
         parser.error('--directional-pds requires --edge-report')
     result = review(g_brackets=args.g_brackets, retirement_bins=args.retirement_bins,
                     edge_report=args.edge_report, return_windows=args.return_windows,
-                    g_publication=args.g_publication, rx_control=args.rx_control, pd_aliases=args.pd_aliases,
+                    g_publication=args.g_publication, g_first_returns=args.g_first_returns,
+                    rx_control=args.rx_control, pd_aliases=args.pd_aliases,
                     joint_routes=args.joint_routes, directional_pds=args.directional_pds)
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)

@@ -3182,6 +3182,16 @@ jq .g_publication "$R/publication.json"
 选中两条路径的可见值。实际发送描述符、组号、PSN、独立 MIC 均保持空值。
 运行原模式不会读取此额外报告或把条件推断当作空口判据。
 
+同一归档可追加核对首末成员回执和源帧时限。保持上述 Python 路径和依赖。
+
+```sh
+PYTHONPATH=$W:$W/hi3372_peer python3 -B "$W/hi3372_peer/ccm_evidence.py" --g-first-returns | jq .g_first_returns
+```
+
+只读复核这次实装的 Host 计账指令、生成器版本、队头读点、成员回执与 DOWN
+次序。输出保留直接读数和两份有条件的界限。两者没有共同观测时刻。不能用
+SDK 计数给首笔回执指定 PSN，不能将本地队头当成实际物理发送。无设备操作。
+
 ### CDC1 描述符地址复用检查
 
 使用 Python 3.10+、现有板端和频带边缘封存文件。从仓库根执行。此命令

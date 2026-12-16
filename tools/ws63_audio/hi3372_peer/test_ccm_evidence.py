@@ -16,6 +16,50 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual(published_head(8, [(8, False)]), published_head(8, [(9, True)]))
         self.assertEqual(published_head(0, [(9, True)]), (0, 1))
 
+    def test_cdc1_first_return_is_not_a_psn(self):
+        from copy import deepcopy
+        from ccm_evidence import (BASE, CCM_DUAL_TRIAL, ccm, media, check_publication,
+                                  leader_timing, first_return_bound)
+        from audit_iob_install import SDK
+        root = BASE / CCM_DUAL_TRIAL
+        if not (root/'SHA256SUMS').exists() or not SDK.is_dir():
+            self.skipTest('CDC1 archive and matching SDK not installed')
+        pair = media.review(root)
+        raw = (root/'observed-3372/ccm-selector.bin').read_bytes()
+        points = ccm.member_points(raw, pair['binding'], pair['member_auth'], pair['group_install'])['points']
+        pub = check_publication(pair, points, leader_timing(points, pair))
+        v = first_return_bound(pair, points, pub)
+        self.assertEqual(v['third_remaining_us'], 2217)
+        self.assertEqual(v['possible_if_current_source'], [0,1])
+        self.assertEqual(v['if_sole_writer'], dict(initial_pending=0, debits_before_first_handler=2))
+        for k in ('observed_initial_pending','selected_psn','first_completion_psn','actual_txpd',
+                  'air_packet','independent_mic'):
+            self.assertIsNone(v[k])
+        for path, value in (
+            ('media_completions.first_wire','09000300a30001'),
+            ('media_completions.first_count',2),
+            ('media_completions.first.before_pending',1),
+            ('media_completions.last.after_credit',15),
+            ('media_completions.balanced',True),
+            ('tx_handoff.entered_count',69),
+            ('tx_dispatch.returned_without_a4',[]),
+            ('credit_tail.samples.after.pending',1),
+            ('credit_tail.samples.after.row_state',0),
+            ('credit_tail.samples.down.order',136),
+            ('fangge.source_begin',0),
+            ('fangge.tx_indices',[0,2])):
+            row = changed = deepcopy(pair)
+            *keys, last = path.split('.')
+            for k in keys:
+                row = row[k]
+            row[last] = value
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                first_return_bound(changed, points, pub)
+        for update in (dict(end_us=v['third_due_us']),dict(valid=False),dict(accepted=3)):
+            readings = [{**p,**update} if p['slot']==6 else p for p in points]
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                first_return_bound(pair, readings, pub)
+
     def test_member_counts_require_both_ownership_and_positive_unit_sum(self):
         b=dict(g_generation=1,g_connection=1,external_set=8,member_slot=0,g_handle=162,g_local_group=0)
         c=dict(generation=1,conn=1,set=8,slot=0,member_handle=162,group_handle=0,
