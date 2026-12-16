@@ -44,6 +44,42 @@ def timing(series, controls, table):
                 withheld=[interval.alternatives(series, i, table) for i in range(len(series))])
 
 
+def joint_timing(report, primary, table):
+    """Replay the sealed edge population. No local TX, RX or power selects a path."""
+    observations = primary['observations'] + report['edge_observations']
+    empty = [v for v in observations if v['channel']==1 and v['status']=='empty_control']
+    views = {interval.key(v): v for v in observations if interval.valid(v)}
+    require(empty and len(views)==sum(map(interval.valid, observations)), 'missing controls or duplicate views')
+    paired = []
+    for position in report['positions']:
+        keys = list(map(tuple,position['observations']))
+        require(1 <= len(keys) <= 2 and all(k in views for k in keys) and len(set(keys))==len(keys),
+                'missing or reused view')
+        rows = sorted((views.pop(k) for k in keys),key=lambda v:v['start'])
+        require(rows[-1]['start']-rows[0]['start']<=1 and
+                len({r['channel'] for r in rows})==len(rows) and
+                all(ft.profile(r)==(position['bin_mhz'],position['seed'],position['header28'],
+                                    position['opaque_sha256']) for r in rows),'crossed codewords')
+        paired.append(rows)
+    require(paired and not views, 'incomplete ADC views')
+    models = {p:list(ft.locations(table,p)) for p in table[0]['g_rf']}
+    results = {}
+    for phase, index in (('earliest',0),('latest',-1)):
+        series = [rows[index] for rows in paired]
+        results[phase] = {}
+        for mode, folded in (('direct',False),('folded',True)):
+            base = set(gaps.solve(series,models,folded))
+            saved = report[phase]['missing_scans'][mode]
+            require(bool(base)==bool(saved),'changed data-only fit')
+            if not base:
+                continue
+            summary,joint = gaps.project_routes(series,models,empty,folded,base)
+            require(json.dumps(summary,sort_keys=True)==json.dumps(saved['rx1'],sort_keys=True),
+                    'changed joint fit projection')
+            results[phase][mode] = joint
+    return results
+
+
 def predicted_at_both(answers, withheld):
     """Agree with one whole-window slot without using the omitted seed or bin."""
     if len(answers) != 1 or len(withheld) != 2:

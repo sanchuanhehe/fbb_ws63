@@ -4,7 +4,7 @@ import unittest
 from ccm_evidence import (bind_rx, bind_tx, compare_suite, packet_coverage,
                           retirement_frequencies, bin_conflicts, member_intervals,
                           return_coverage, published_head, completion_scope,
-                          local_candidate, descriptor_aliases)
+                          local_candidate, descriptor_aliases, route_coverage)
 
 
 class PublicationTest(unittest.TestCase):
@@ -71,6 +71,37 @@ class DescriptorAliases(unittest.TestCase):
 
     def replay(self):
         return descriptor_aliases(self.positions, self.packets, self.holds, self.ref)
+
+    def test_joint_holds_never_choose_a_path_or_promote_an_rx_status(self):
+        events=(52,103,106)
+        for p in self.positions:
+            p['options'][0]['mhz_if_model']=2434
+        event=106
+        p=self.positions[-1]
+        start=p['observations'][0][1]
+        slot=dict(start=start,seed=120,role='T',event=event)
+        pkt=dict(start=start,seed=120,length=324,tx=0,rx=0)
+        t=dict(comparison=local_candidate(slot,pkt,self.packets),with_holes_and_rx1_empty=True,
+               mhz_if_model=2434,t_held=[])
+        p['options'].append(t)
+        paths={('m',tuple((e*160000,e,r,2434) for e,r in zip(events,roles))):{n:1}
+               for roles,n in (('GGG',0),('GGT',24000))}
+        fits={phase:dict(direct=paths) for phase in ('earliest','latest')}
+        def replay():
+            return route_coverage(fits,self.positions,self.packets,self.holds)
+        result=replay()
+        self.assertIsNone(result['selected_path'])
+        self.assertEqual(result['unique_pairs'],0)
+        self.assertEqual([(r['roles'],r['missing_t_hold']) for r in result['routes']],
+                         [('GGG',[]),('GGT',[106])]*2)
+        self.holds[event]=[dict(ticket=11),dict(ticket=12)]
+        with self.assertRaises(ValueError):
+            replay()
+        t['t_held']=self.holds[event]
+        self.assertEqual(replay()['routes'][1]['t_tx'][0]['tickets'],[11,12])
+        self.packets['rx']['rows'][-1]['base']+=1
+        with self.assertRaises(ValueError):
+            replay()
 
     def test_fields_repeat_but_opaque_extents_differ(self):
         result = self.replay()

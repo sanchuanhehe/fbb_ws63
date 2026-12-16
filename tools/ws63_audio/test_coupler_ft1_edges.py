@@ -18,6 +18,45 @@ def fixture():
 
 
 class Edges(unittest.TestCase):
+    def joint_fixture(self):
+        # The empty RX1 control fits only G0. Each following data position
+        # separately admits both roles, but T followed by G is impossible.
+        table=[dict(event=n,seed=65+n,g_rf={'m':32},t_rf=32 if n else 42) for n in range(4)]
+        control=view(scan=1024,status='empty_control')
+        series=[dict(view(scan=1024+n*160000),seed=65+n) for n in (1,2,3)]
+        slots={'m':list(audit.ft.locations(table,'m'))}
+        saved={'missing_scans':{k:audit.gaps.characterize(series,slots,[control],f)
+                                for k,f in (('direct',False),('folded',True))}}
+        positions=[dict(observations=[audit.interval.key(v)],seed=v['seed'],bin_mhz=v['centre_mhz'],
+                        header28=v['header28'],opaque_sha256=v['opaque_sha256']) for v in series]
+        return (dict(positions=positions,earliest=saved,latest=copy.deepcopy(saved),edge_observations=[]),
+                dict(observations=series+[control]),table)
+
+    def test_whole_paths_are_not_the_product_of_marginals(self):
+        r,p,t=self.joint_fixture()
+        fits=audit.joint_timing(r,p,t)
+        for phase in ('earliest','latest'):
+            for mode in ('direct','folded'):
+                self.assertEqual({''.join(s[2] for s in path):min(c)
+                                  for (_,path),c in fits[phase][mode].items()},
+                                 {'GGG':0,'GGT':24000,'GTT':24000,'TTT':24000})
+
+    def test_joint_rejects_crossed_views_stale_projection_and_missing_control(self):
+        for n in range(5):
+            r,p,t=self.joint_fixture()
+            if n==0:
+                p['observations'].pop()
+            elif n==1:
+                r['positions'][0]['opaque_sha256']='b'*64
+            elif n==2:
+                r['positions'].pop()
+            elif n==3:
+                r['latest']['missing_scans']['direct']['rx1']['data_routes']=9
+            else:
+                r['positions'][0]['observations']*=2
+            with self.subTest(n=n), self.assertRaises(ValueError):
+                audit.joint_timing(r,p,t)
+
     def test_dual_requires_exact_same_bin_and_scan(self):
         rows = [view(),view(2)]
         out = audit.populations([], rows)

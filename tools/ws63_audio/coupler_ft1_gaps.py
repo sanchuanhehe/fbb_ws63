@@ -63,22 +63,36 @@ def choices_at(paths, count):
     return [sorted({p[i][1:] for _, p in paths}) for i in range(count)]
 
 
+def project_routes(series, slots, extra, folded, paths):
+    """Preserve joint data slots and every control extension's lower bound.
+
+    The marginal choices at two positions need not be mutually feasible.
+    Fit all constraints before dropping control slots, never endpoint records.
+    """
+    starts = {v['start'] for v in series}
+    expanded = sorted(series + extra, key=lambda s: s['start'])
+    complete = list(solve(expanded, slots, folded))
+    joint = {}
+    for policy, path in complete:
+        data = tuple(s for s, r in zip(path, expanded, strict=True) if r['start'] in starts)
+        require((policy, data) in paths, 'a control header cannot repair a data contradiction')
+        counts = joint.setdefault((policy, data), Counter())
+        counts[minimum_hole(expanded, path)] += 1
+    answers = choices_at(complete, len(expanded))
+    summary = dict(scans=sorted(v['start'] for v in extra), data_routes=len(joint),
+                   candidates=[q for v, q in zip(expanded, answers) if v['start'] not in starts],
+                   supported=choices_at(joint, len(series)),
+                   min_insertions=sorted({n for counts in joint.values() for n in counts}))
+    return summary, joint
+
+
 def characterize(series, slots, controls, folded):
     paths = set(solve(series, slots, folded))
     require(paths, 'unsupported timing model')
-    starts = {v['start'] for v in series}
 
     def cross(extra):
-        expanded = sorted(series + extra, key=lambda s: s['start'])
-        complete = list(solve(expanded, slots, folded))
-        reduced = {(k, tuple(s for s, r in zip(p, expanded, strict=True) if r['start'] in starts))
-                   for k, p in complete}
-        require(reduced <= paths, 'a control header cannot repair a data contradiction')
-        answers = choices_at(complete, len(expanded))
-        return dict(scans=sorted(v['start'] for v in extra), data_routes=len(reduced),
-                    candidates=[q for v, q in zip(expanded, answers) if v['start'] not in starts],
-                    supported=choices_at(reduced, len(series)),
-                    min_insertions=sorted({minimum_hole(expanded, p) for _, p in complete}))
+        summary, _ = project_routes(series, slots, extra, folded, paths)
+        return summary
 
     # Keep the two views separate, including the repeated empty headers.
     independent = [dict(cross([v]), channel=v['channel'], status=v['status']) for v in controls]

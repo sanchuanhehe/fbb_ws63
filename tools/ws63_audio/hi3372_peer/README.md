@@ -3198,3 +3198,25 @@ python3 -B -m unittest test_ccm_evidence.DescriptorAliases
 使用 RX1 空控制约束的方向仍为条件假设。两向未决、同时持有多笔或缺少
 唯一装载的样本不参与反例筛选，仍计入总数。空反例列表不证明唯一关联。
 不输出密文、标签或密钥。无独立结果时三项 MIC 相关判断保留 null。
+
+### CDC1 整段方向与描述符占用
+
+离线使用 Python 3.10+、NumPy、SciPy 和前述封存输入。在根目录执行，
+不连接设备，不改参数，不导出载荷或密钥。只输出公开读点和条件路径。
+`--joint-routes` 同时启用原有描述符复用、方格计数和 T 端退场检查。
+
+```bash
+a=artifacts/ws63-audio
+w=tools/ws63_audio
+export PYTHONPATH=$w:$w/hi3372_peer
+python3 -B "$w/hi3372_peer/ccm_evidence.py" --joint-routes \
+  --edge-report "$a/hi3372-ccm-edges-20261216/audit.json" |
+  jq '.transition.joint_routes.routes[] | [.phase,.mode,.roles,.min_scans,.missing_t_hold]'
+python3 -B -m unittest test_coupler_ft1_gaps test_coupler_ft1_edges test_ccm_evidence
+```
+
+`roles` 与 `events`、`mhz` 按位置逐项对应。同一行必须整体使用，不能把不同
+行的角色随意组合。每种控制扩展的补入下界只在额外的双侧残差条件下成立。
+`missing_t_hold` 指没有覆盖该组的 309 已登记票据。没有该读点也保留该路径。
+`t_tx` 的 ticket 和 `t_rx` 的 ordinal 可回查同一报告的原始记录，两者不共用
+编号。不得据此选择实际方向、推断丢样、验证 MIC 或认定对端收到业务帧。

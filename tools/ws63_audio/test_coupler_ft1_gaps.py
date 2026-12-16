@@ -67,6 +67,19 @@ class Gaps(unittest.TestCase):
         self.assertEqual(d['controls'][0]['data_routes'], 0)
         self.assertEqual(d['supported'], c['supported'])
 
+    def test_control_projection_keeps_policy_and_all_extensions_before_minimum(self):
+        series = [observation(0),observation(8000)]
+        control = [observation(4000,2442)]
+        model = [slot(0),slot(250,2442),slot(390,2442),slot(550)]
+        policies = dict(first=model,second=model[:2]+model[-1:])
+        paths = set(gaps.solve(series,policies,False))
+        summary,joint = gaps.project_routes(series,policies,control,False,paths)
+        self.assertEqual(summary['data_routes'],2)
+        self.assertEqual({k:dict(counts) for (k,_),counts in joint.items()},
+                         {'first':{0:1,240:1},'second':{0:1}})
+        with self.assertRaises(ValueError):
+            gaps.project_routes(series,policies,control,False,set())
+
     def test_cfo_does_not_decide_an_ambiguous_tail(self):
         points = [dict(observation(i+1), status='crc24', crc24={'installed': True},
                        empty=0, reserved=0, length=324, cfo_khz=cfo, rail_words=400)

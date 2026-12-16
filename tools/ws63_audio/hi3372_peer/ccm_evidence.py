@@ -175,7 +175,9 @@ def non_packet_status(pair, raw, owner):
 
 
 def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_windows=False,
-           g_publication=False, rx_control=False, pd_aliases=False):
+           g_publication=False, rx_control=False, pd_aliases=False, joint_routes=False):
+    if joint_routes:
+        g_brackets = return_windows = pd_aliases = True
     require(not pd_aliases or edge_report is not None, 'PD alias check requires the sealed edge fit')
     require(not return_windows or (edge_report is not None and g_brackets),
             'return windows require both the sealed edge fit and G brackets')
@@ -210,7 +212,7 @@ def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_
                   leader=leader_timing(g['points'],pair), coverage=coverage, packets=packets)
     if edge_report is not None:
         result['transition'] = transition(pair, result, root, edge_report, return_windows=return_windows,
-                                          pd_aliases=pd_aliases)
+                                          pd_aliases=pd_aliases, joint_routes=joint_routes)
     if g_brackets:
         result['g_brackets'] = check_g_bounds(pair, packets)
         if edge_report is not None:
@@ -224,7 +226,7 @@ def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_
     return result
 
 
-def transition(pair, result, root, source, *, return_windows=False, pd_aliases=False):
+def transition(pair, result, root, source, *, return_windows=False, pd_aliases=False, joint_routes=False):
     """Overlay sealed RF-only fits on the retained blank-to-data window, after the fit."""
     import rx_edge
     from coupler_ft1_cdc import seal
@@ -251,6 +253,9 @@ def transition(pair, result, root, source, *, return_windows=False, pd_aliases=F
     require(sha(air)==report['air_sha256']==interval.AIR_SHA256, 'different primary replay')
     original = json.loads(air.read_bytes())
     require(original['instrument']['sha256']==report['iq_sha256'], 'different dual ADC')
+    if joint_routes:
+        import coupler_ft1_edges as edges
+        fits = edges.joint_timing(report, original, edges.ft.predict(mapped))
     extra = {}
     if return_windows or pd_aliases:
         holds = tx_holds(result['coverage'], result['packets']['tx']['rows'])
@@ -264,6 +269,8 @@ def transition(pair, result, root, source, *, return_windows=False, pd_aliases=F
         extra['pd_aliases'] = descriptor_aliases(report['positions'], result['packets'], holds, ref)
     if return_windows:
         extra['return_windows'] = return_coverage(report['positions'], holds, member_intervals(pair))
+    if joint_routes:
+        extra['joint_routes'] = route_coverage(fits,report['positions'],result['packets'],holds)
     return dict(edge_sha256=digest, slots=slots, **extra,
                 local_clock=rx_edge.clock_intervals(block['rows'], mapped['rx_stamps'], report, original, e),
                 g_queue=leader_queue(pair,result,e), actual_g_selected_txpd=None,
@@ -349,6 +356,51 @@ def local_candidate(slot, packet, packets):
                 event_if_fit_holds=slot['event'], sender_if_fit_holds=slot['role'],
                 direction_if_fit_holds=0 if t_sends else 1, t_side=t_side, t_rows=rows,
                 g_pd=None, unique_pair=False, actual_count=None)
+
+
+def route_coverage(fits, positions, packets, holds):
+    """Describe each conditional assignment. Never eliminate one using a local PD."""
+    from coupler_ft1_gaps import SCANS_US, GATE
+    require(set(fits)=={'earliest','latest'} and positions, 'incomplete CDC1 start bounds')
+    routes = []
+    for phase, modes in fits.items():
+        for mode, paths in modes.items():
+            for (policy,path), counts in sorted(paths.items()):
+                require(len(path)==len(positions) and counts, 'incomplete joint slots')
+                row = dict(phase=phase, mode=mode, policy=policy, events=[], roles='', mhz=[],
+                           control_extensions=[dict(min_scans=n,paths=v) for n,v in sorted(counts.items())],
+                           min_scans=min(counts), min_us=min(counts)/SCANS_US,
+                           t_tx=[], missing_t_hold=[], t_rx=[], missing_t_rxpd=[])
+                for i, ((_,event,role,mhz),p) in enumerate(zip(path,positions,strict=True)):
+                    options = [o for o in p['options'] if o['with_holes_and_rx1_empty'] and
+                               o['comparison']['event_if_fit_holds']==event and o['mhz_if_model']==mhz and
+                               o['comparison']['sender_if_fit_holds']==role]
+                    require(len(options)==1 and role in ('T','G'), 'unbound joint choice')
+                    option, = options
+                    header, start = p['header28'], p['observations'][0][1]
+                    packet = dict(start=start,seed=p['seed'],length=header>>17,
+                                  tx=(header>>3)&31,rx=(header>>8)&31)
+                    slot = dict(event=event,role=role,seed=p['seed'],start=start)
+                    candidate = local_candidate(slot,packet,packets)
+                    require(candidate==option['comparison'], 'crossed joint descriptor')
+                    row['events'].append(event)
+                    row['roles'] += role
+                    row['mhz'].append(mhz)
+                    if role=='T':
+                        live = holds.get(event,[])
+                        require(live==option['t_held'], 'different joint hold')
+                        row['t_tx'].append(dict(position=i,event=event,tickets=[h['ticket'] for h in live]))
+                        if not live:
+                            row['missing_t_hold'].append(event)
+                    else:
+                        records = candidate['t_rows']
+                        row['t_rx'].append(dict(position=i,event=event,ordinals=[r['ordinal'] for r in records]))
+                        if not records:
+                            row['missing_t_rxpd'].append(event)
+                routes.append(row)
+    return dict(gate_scans=GATE, scans_per_us=SCANS_US, routes=routes,
+                actual_lost_scans=None, selected_path=None, unique_pairs=0,
+                scope='RX1 empty controls. Minimum assumes two-sided residuals. Holds and RXPD do not identify a transmission.')
 
 
 def descriptor_aliases(positions, packets, holds, ref):
@@ -1093,6 +1145,7 @@ if __name__ == '__main__':
     parser.add_argument('--g-publication', action='store_true', help='test the G SED head and unit returns independently of RF')
     parser.add_argument('--return-windows', action='store_true', help='check T holds and adjacent G statistics for the edge fit')
     parser.add_argument('--pd-aliases', action='store_true', help='check repeated public PD fields against sealed RF extents')
+    parser.add_argument('--joint-routes', action='store_true', help='compare whole RF paths and conditional scan deficits to T holds')
     parser.add_argument('--compare-sdk', type=Path, action='append', default=[],
                         help='additional SDK source root to compare only with --rx-control')
     args = parser.parse_args()
@@ -1106,9 +1159,12 @@ if __name__ == '__main__':
         parser.error('--return-windows requires --edge-report and --g-brackets')
     if args.pd_aliases and not args.edge_report:
         parser.error('--pd-aliases requires --edge-report')
+    if args.joint_routes and not args.edge_report:
+        parser.error('--joint-routes requires --edge-report')
     result = review(g_brackets=args.g_brackets, retirement_bins=args.retirement_bins,
                     edge_report=args.edge_report, return_windows=args.return_windows,
-                    g_publication=args.g_publication, rx_control=args.rx_control, pd_aliases=args.pd_aliases)
+                    g_publication=args.g_publication, rx_control=args.rx_control, pd_aliases=args.pd_aliases,
+                    joint_routes=args.joint_routes)
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)
         result['rx_paths'] = rx_path_review(result)
