@@ -117,6 +117,48 @@ class FirstNative(unittest.TestCase):
             self.assertFalse(r['strict_pass'])
 
 
+class SignedPhase(unittest.TestCase):
+    def test_original_downcounter_crosses_wrap(self):
+        m = gf.maps.MASK
+        # The map describes local tick -1, while the first raw RX counter
+        # describes local tick 0 with 123 us left on a 125 us downcounter.
+        row = dict(event=0,scheduled=0,n=1,local=0,fine=5,remote=m,remote_fine=0,
+                   ref=8,age_us=200,rx=0,rx_fine=123,rx_timestamp_valid=True)
+        edge = dict(local=0,local_fine=5,begin=m,begin_fine=5,counter=0,
+                    remote=m,remote_fine=0,ref=8,age=200)
+        item = gf._descriptor_phase(row,[edge],0,80)
+        self.assertEqual(item,dict(event=0,reference=8,startup_bound=True,
+                                  from_event_us=-3,event_offset_us=0,phase_us=-3))
+        for bad in (dict(edge,ref=0),dict(edge,age=199),dict(edge,begin=0),dict(edge,begin_fine=6)):
+            with self.assertRaises(ValueError): gf._descriptor_phase(row,[bad],0,80)
+        for bad in (dict(row,n=2),dict(row,rx_timestamp_valid=False),dict(row,scheduled=1)):
+            with self.assertRaises(ValueError): gf._descriptor_phase(bad,[edge],0,80)
+
+    def test_sparse_after_wrap_is_not_bound_to_startup(self):
+        row = dict(event=31,scheduled=31,n=32,local=gf.maps.MASK,fine=10,remote=31*80-2,remote_fine=0,
+                   ref=42,age_us=400,rx=0,rx_fine=12,rx_timestamp_valid=True)
+        item = gf._descriptor_phase(row,[],gf.maps.MASK,80)
+        self.assertEqual(item['phase_us'],125+125-12-10)
+        self.assertFalse(item['startup_bound'])
+
+    def test_negative_task_reference_not_wrapped_or_reversed_twice(self):
+        row = dict(group_start=0,delivery=0,delivery_fine=0)
+        ref = dict(sequence=17,event=38,remote=0,local=gf.maps.MASK,fine=5,
+                   interval=80,observed_us=98000,role=1)
+        stamp = dict(reference=17,raw=gf.maps.MASK,raw_fine=2,phase_us=-3)
+        capture = dict(before_us=100000,after_us=100004,local_tick=0,remote=0,remote_fine=120)
+        self.assertEqual(gf._prefix_phase(row,stamp,capture,ref),-3)
+        for bad in (dict(stamp,reference=16),dict(stamp,raw_fine=123),dict(stamp,phase_us=9997)):
+            with self.assertRaises(ValueError): gf._prefix_phase(row,bad,capture,ref)
+        with self.assertRaises(ValueError): gf._prefix_phase(row,stamp,dict(capture,remote=1),ref)
+
+    def test_pair_rejects_partial_or_foreign_owners(self):
+        pair = dict(capture_complete=True,comparison=dict(checks=dict(maps=True)),
+                    inputs={'23121301':dict(matched=False)})
+        self.assertFalse(gf.receive_phase(pair,{})['replayed'])
+        self.assertFalse(gf.receive_phase({}, {})['replayed'])
+
+
 class ProfileFence(unittest.TestCase):
     def test_suite_is_paired_and_cannot_be_relabelled(self):
         from gfsk2m_profile import installed_profile,pair_profile

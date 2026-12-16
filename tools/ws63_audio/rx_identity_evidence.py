@@ -157,12 +157,15 @@ def rx_identity_observation(data, generation, epoch, role, wire,*,diagnostic_ver
         uninterpreted=['SED76 semantic meaning', 'future clock error/rate bound'], full_acceptance=False)
 
 
-def rx_task_window_observation(data,generation,epoch,role,wire,clock_provider=0,*,diagnostic_version=1):
+def rx_task_window_observation(data,generation,epoch,role,wire,clock_provider=0,*,diagnostic_version=1,
+                               diagnose_phase=False):
     """Conditional offset-only TCXO windows for accepted G delivery targets.
 
     Each sample has a fresh, actually captured reference and TCXO bracket.
     This independently verifies arithmetic and ownership, never the unknown
     oscillator/association bounds or actual execution of the delivery target.
+    diagnose_phase also replays intact records that fail the group-origin
+    gate. That gate remains mandatory for observation_pass.
     """
     if type(clock_provider) is not int or clock_provider not in (0,1):raise ValueError('explicit clock provider revision0/1 required')
     identity=rx_identity_observation(data,generation,epoch,role,wire,diagnostic_version=diagnostic_version)
@@ -190,7 +193,8 @@ def rx_task_window_observation(data,generation,epoch,role,wire,clock_provider=0,
         checks['controller_query_scope']=bool(controller['observation_pass'] and
             controller['scopes'][1]['parent']==generation and controller['scopes'][1]['usable']>=len(stamps))
         sm={s['slot']:s for s in stamps}
-    if checks['owned_identity'] and checks['four_unique_records']:
+    if checks['four_unique_records'] and (checks['owned_identity'] or
+                                         (diagnose_phase and identity['integrity_pass'])):
         owned=projection=model=windows=True
         for c,r,w,i in zip(*(records[k] for k in fields),identity['records']['RX_IDENTITY']):
             owned &= (all(x['generation']==generation and x['epoch']==epoch and x['irq']==0 for x in (c,r,w)) and

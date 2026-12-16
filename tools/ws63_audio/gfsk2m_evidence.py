@@ -534,7 +534,103 @@ def native_first(report, records):
     return out
 
 
-def campaign(path, *, first=False):
+def _descriptor_phase(row, startup, instant, interval):
+    """One RX_PHASE_ROW. The native fine counter still counts down."""
+    event = row['event']
+    if not (row['rx_timestamp_valid'] and event == row['scheduled'] == row['n'] - 1):
+        raise ValueError('invalid or discontinuous descriptor')
+    bound = event < 4
+    if bound:
+        m = startup[event]
+        # The map projection starts one tick before the event. Check
+        # this directly for the overlapping startup observations.
+        for key, field in (('event','counter'),('local','local'),('fine','local_fine'),
+                           ('remote','remote'),('remote_fine','remote_fine'),('ref','ref'),('age_us','age')):
+            if row[key] != m[field]:
+                raise ValueError('map and RX descriptor disagree')
+        if maps._delta(m['local'],m['begin']) != 1 or m['local_fine'] != m['begin_fine']:
+            raise ValueError('map lead changed')
+    local = maps._delta(row['rx'],row['local'])*125 + 125 - row['rx_fine'] - row['fine']
+    group = (instant+interval*event) & maps.MASK
+    shift = maps._delta(row['remote'],group)*125 + row['remote_fine'] + 125
+    return dict(event=event,reference=row['ref'],startup_bound=bound,from_event_us=local,
+                event_offset_us=shift,phase_us=local+shift)
+
+
+def _prefix_phase(r, stamp, capture, ref):
+    """The ISR already reversed raw_fine for RX_IDENTITY_TIME."""
+    from rx_identity_evidence import conditional_task_window
+    if stamp['reference']!=ref['sequence']:
+        raise ValueError('task reference changed')
+    conditional_task_window(capture,ref,r['delivery'],r['delivery_fine'])
+    displacement = maps._delta(stamp['raw'],ref['local'])*125 + stamp['raw_fine'] - ref['fine']
+    phase = maps._delta(ref['remote'],r['group_start'])*125 + displacement
+    if abs(displacement)>1000000 or phase!=stamp['phase_us']:
+        raise ValueError('signed phase disagrees with task projection')
+    return phase
+
+
+def _receive_phase(data, board):
+    from rx_identity_evidence import rx_task_window_observation
+    mapped = board['mapped']
+    h = mapped['header']
+    role = h['role']
+    raw = bytes.fromhex(mapped['plan']['wire'])
+    wire = maps.pcm_gfsk2m_wire(mapped['plan']['wire'])
+    if not (role == board['node']-1 and all(board['checks'][k] for k in ('declared','child','mapped','physical'))):
+        raise ValueError('unbound GFSK phase')
+    args = data, h['parent'], h['child'], role, raw
+    identity = rx_identity_observation(*args)
+    tasks = rx_task_window_observation(*args,diagnose_phase=True)
+    native = pcm.rx_phase_observation(data)
+    if not (identity['integrity_pass'] and native['pass'] and
+            all(ok for name,ok in tasks['checks'].items() if name!='owned_identity') and
+            tasks['observation_pass']==identity['observation_pass']):
+        raise ValueError('incomplete phase observations')
+    meta, = native['headers']
+    scope = identity['record']
+    if not (meta['generation']==h['parent'] and meta['group_ticks']==80 and meta['event_step']==1 and
+            4<=meta['descriptors']<=h['events']<65536 and scope['mapped']==scope['event_match']==
+            scope['sed_match']==scope['derived']==scope['seen']<=meta['descriptors']):
+        raise ValueError('invalid phase coverage')
+    prefix = []
+    # Negative values are retained. Arithmetic integrity does not establish
+    # origin, clock accuracy, or a physical RF timestamp.
+    i, t = identity['records'], tasks['records']
+    for r, stamp, capture, ref in zip(i['RX_IDENTITY'],i['RX_IDENTITY_TIME'],t['RX_TASK_CAPTURE'],
+                                      t['RX_TASK_REFERENCE'],strict=True):
+        if not (r['native_event']==r['sed_group']==r['group']<h['events'] and
+                (not prefix or r['group']>prefix[-1]['event'])):
+            raise ValueError('unbound task-to-identity reference')
+        phase = _prefix_phase(r,stamp,capture,ref)
+        prefix.append(dict(event=r['group'],reference=ref['sequence'],phase_us=phase))
+    rows = [_descriptor_phase(row,mapped['startup'],wire['instant'],meta['group_ticks']) for row in native['rows']]
+    in_group = sum(0<=p['phase_us']<meta['group_ticks']*125 for p in prefix)
+    if not in_group<=scope['phase_in_group']<=scope['mapped']-len(prefix)+in_group:
+        raise ValueError('contradictory prefix and lifetime phase counts')
+    return dict(role=role,original_origin_pass=identity['observation_pass'],in_group=scope['phase_in_group'],
+                mapped=scope['mapped'],nominal_receive_offset_us=0 if role else wire['first_max_time']*125,
+                prefix=prefix,descriptors=rows)
+
+
+def receive_phase(report, records):
+    out = dict(replayed=False, boards={}, full_acceptance=False,
+               scope='Signed local phase, WS63 GFSK only. First four recorded RX identities and sparse '
+                     'descriptor rows can differ. No RF timestamp, MIC, calibrated delay or origin override.')
+    try:
+        if not report['capture_complete'] or not report['comparison']['checks']['maps']:
+            raise ValueError('unbound map comparison')
+        for sn in ('23121301','23121305'):
+            if not report['inputs'][sn]['matched']:
+                raise ValueError('unbound application')
+            out['boards'][sn] = _receive_phase(records[sn],report['boards'][sn])
+        out['replayed'] = True
+    except INVALID as error:
+        out['incomplete'] = type(error).__name__
+    return out
+
+
+def campaign(path, *, first=False, phase=False):
     root = Path(path)
     result = dict(scope='Offline WS63/WS63 opaque diagnostic only. '
         'Four independent callback CRCs per peer plus endpoint validation counts. TX return is not confirmation. '
@@ -556,7 +652,7 @@ def campaign(path, *, first=False):
         result['capture_complete'] = capture
         for sn,e in expected.items():
             data, provenance = campaign_boot_epoch(root/(sn+'.uart.bin'),root/'campaign.json',e['node']-1)
-            if first:
+            if first or phase:
                 records[sn] = data
             result['inputs'][sn] = provenance
             result['boards'][sn] = board(data,e)
@@ -586,6 +682,8 @@ def campaign(path, *, first=False):
     finally:
         for one in result['boards'].values():
             one.pop('pcm_session',None)
+    if phase:
+        result['receive_phase'] = receive_phase(result,records)
     if first:
         result['first_native'] = native_first(result,records)
     return result
@@ -595,7 +693,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('campaign', type=Path)
     parser.add_argument('--first-native',action='store_true',help='also compare both first native PCM vectors')
+    parser.add_argument('--receive-phase',action='store_true',help='also cross-check signed local phase against native and task records')
     args = parser.parse_args()
-    review = campaign(args.campaign,first=args.first_native)
+    review = campaign(args.campaign,first=args.first_native,phase=args.receive_phase)
     print(json.dumps(review, indent=2, sort_keys=True))
-    raise SystemExit(0 if review['strict_pass'] and (not args.first_native or review['first_native']['matched']) else 1)
+    ok = (review['strict_pass'] and (not args.receive_phase or review['receive_phase']['replayed']) and
+          (not args.first_native or review['first_native']['matched']))
+    raise SystemExit(0 if ok else 1)

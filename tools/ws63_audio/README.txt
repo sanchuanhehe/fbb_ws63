@@ -10554,6 +10554,13 @@ python3 -B tools/ws63_audio/gfsk2m_evidence.py artifacts/ws63-audio/<已结束�
 不抵消原始控制失败、帧差或 UNCONFIRMED。pd22_minus_slot 为本端相对已选
 方向槽起点的 16 位余数，没有确定的跨芯片硬件语义。
 
+  另可加入 --receive-phase，用同一归档的 RX_IDENTITY_TIME、RX_TASK_*、
+  RX_PHASE_ROW 和 map 启动行复算有符号相位。Python 3.10+，纯离线。
+  receive_phase.replayed 只检查记录完整、时标及算术一致。保留负相位、
+  原始 origin 判定及 strict_pass。完整执行但原判据失败时仍退出 1。
+  原始描述符细计数为倒计时，身份记录已经转换。输出分开列出前四个有载
+  身份与稀疏描述符。两者没有逐帧对应关系。仅支持两块 WS63 的上述窗口。
+
 2026-12-16  双 WS63 的 AC1 套件对照
 沿用上面的两个 1 秒 GFSK2M 构建，各换新目录名并追加 --pcm-gfsk2m-ac1。
 两份清单均须有 pcm_gfsk2m_ac1_version=1 和 gfsk2m-ac1-link-audit.json。

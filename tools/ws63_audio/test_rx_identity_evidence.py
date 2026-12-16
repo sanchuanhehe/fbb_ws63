@@ -168,6 +168,23 @@ class RxIdentityEvidence(unittest.TestCase):
 
 
 class RxTaskWindowEvidence(unittest.TestCase):
+    def test_failed_origin_never_becomes_positive_during_phase_diagnosis(self):
+        data,wire=task_fixture(1)
+        data=data.replace(b'phase_in_group=300',b'phase_in_group=296')
+        def replay(sample,diagnose):
+            return rx_task_window_observation(sample,7,2,1,wire,diagnose_phase=diagnose)
+        old=replay(data,False)
+        diagnostic=replay(data,True)
+        self.assertEqual(old['samples'],[])
+        self.assertEqual(len(diagnostic['samples']),4)
+        self.assertTrue(diagnostic['checks']['exact_target_window'])
+        for report in (old,diagnostic):
+            self.assertFalse(report['observation_pass'])
+            self.assertFalse(report['checks']['owned_identity'])
+        bad=replay(data.replace(b'margin_us=1',b'margin_us=2',1),True)
+        self.assertFalse(bad['checks']['exact_target_window'])
+        self.assertFalse(bad['observation_pass'])
+
     def test_real_capture_and_conditional_window_both_roles(self):
         for role in (0,1):
             data,wire=task_fixture(role);r=rx_task_window_observation(data,7,2,role,wire)
