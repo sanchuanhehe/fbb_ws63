@@ -4,7 +4,7 @@ import unittest
 from ccm_evidence import (bind_rx, bind_tx, compare_suite, packet_coverage,
                           retirement_frequencies, bin_conflicts, member_intervals,
                           return_coverage, published_head, completion_scope,
-                          local_candidate, descriptor_aliases, route_coverage)
+                          local_candidate, descriptor_aliases, route_coverage, directional_coverage)
 
 
 class PublicationTest(unittest.TestCase):
@@ -46,6 +46,72 @@ def radio_track():
 def rx(ev, word):
     return dict(event=ev,offset=720,length=324,ordinal=1,status=word,base=ev,
                 child='SM4',sed76=ev,valid=True)
+
+
+class DirectionalDescriptors(unittest.TestCase):
+    def setUp(self):
+        self.track = radio_track()
+        self.track.update(first=0,codes='1'*110+'5'+'114')
+        self.packets = dict(tx=dict(rows=[tx(16,7984,2),tx(110,8012,96)]),
+                            rx=dict(rows=[dict(rx(110,0x80c8),ordinal=52),dict(rx(113,0x80d0),ordinal=55)]))
+        self.routes = [dict(events=[16,110,113],roles=r,mhz=[2434,2438,2440]) for r in ('TTG','TTT')]
+        self.positions = []
+        for event,start,mhz,roles,tickets in ((16,10904185,2434,'T',[2]),(110,25944090,2438,'T',[95,96]),
+                                              (113,26398187,2440,'GT',[98])):
+            opts=[]
+            for role in roles:
+                label=self.track['legend'][self.track['codes'][event]]
+                c=local_candidate(dict(start=start,seed=66,role=role,event=event),
+                                  dict(start=start,seed=66,length=324,tx=0,rx=0),self.packets)
+                opts.append(dict(with_holes_and_rx1_empty=True,mhz_if_model=mhz,comparison=c,
+                                 t_descriptor_class=dict(label),t_held=[dict(ticket=n) for n in tickets] if role=='T' else []))
+            self.positions.append(dict(observations=[[1,start,mhz]],options=opts))
+
+    def replay(self):
+        return directional_coverage(self.positions,self.routes,self.track,self.packets)
+
+    def test_outbound_has_no_rx_result_and_mixed_group_stays_ambiguous(self):
+        result=self.replay()
+        self.assertEqual(result['position_counts'],{'T':2,'GT':1})
+        a,b,c=[r['choices'] for r in result['rows']]
+        self.assertIsNone(a[0]['t_rx_if_g'])
+        self.assertIsNone(a[0]['t_opposite_rx_if_t']['rxpd'])
+        self.assertEqual(a[0]['t_opposite_rx_if_t']['classification']['kind'],'clean_zero')
+        self.assertIsNone(b[0]['t_rx_if_g'])
+        self.assertEqual(b[0]['t_opposite_rx_if_t']['rxpd']['signature'],0x8008)
+        self.assertEqual([p['ticket'] for p in b[0]['t_tx_if_t']],[95,96])
+        self.assertEqual(c[0]['t_rx_if_g'],c[1]['t_opposite_rx_if_t'])
+        self.assertIsNone(c[0]['t_tx_if_t'])
+        self.assertIsNone(c[1]['t_rx_if_g'])
+        self.assertEqual(result['unique_pairs'],0)
+        for key in ('actual_direction','sender_mic','receiver_mic','status_8010_is_mic'):
+            self.assertIsNone(result[key])
+
+    def test_receiving_class_must_agree_with_event_and_local_pd(self):
+        for pd in (dict(length=323),dict(status=0x8090),dict(event=109),dict(valid=False)):
+            with self.subTest(pd=pd), self.assertRaises(ValueError):
+                self.packets['rx']['rows'][0]=dict(rx(110,0x80c8),**pd)
+                self.replay()
+
+    def test_direction_cannot_be_replaced_by_same_group_local_status(self):
+        option=self.positions[1]['options'][0]
+        for k,v in [('t_side','rx'),('direction_if_fit_holds',1),('unique_pair',True),('actual_count',110)]:
+            prior=option['comparison'][k]
+            option['comparison'][k]=v
+            with self.subTest(field=k),self.assertRaises(ValueError):
+                self.replay()
+            option['comparison'][k]=prior
+        option['t_descriptor_class']['signature']=0x8010
+        with self.assertRaises(ValueError):
+            self.replay()
+
+    def test_mixed_or_partial_owner_records_are_rejected(self):
+        self.routes[0]['events'][1]=109
+        with self.assertRaises(ValueError):
+            self.replay()
+        self.routes[0]['events'].pop()
+        with self.assertRaises(ValueError):
+            self.replay()
 
 
 class DescriptorAliases(unittest.TestCase):

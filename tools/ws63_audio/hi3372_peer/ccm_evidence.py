@@ -175,7 +175,10 @@ def non_packet_status(pair, raw, owner):
 
 
 def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_windows=False,
-           g_publication=False, rx_control=False, pd_aliases=False, joint_routes=False):
+           g_publication=False, rx_control=False, pd_aliases=False, joint_routes=False,
+           directional_pds=False):
+    if directional_pds:
+        joint_routes = True
     if joint_routes:
         g_brackets = return_windows = pd_aliases = True
     require(not pd_aliases or edge_report is not None, 'PD alias check requires the sealed edge fit')
@@ -212,7 +215,8 @@ def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_
                   leader=leader_timing(g['points'],pair), coverage=coverage, packets=packets)
     if edge_report is not None:
         result['transition'] = transition(pair, result, root, edge_report, return_windows=return_windows,
-                                          pd_aliases=pd_aliases, joint_routes=joint_routes)
+                                          pd_aliases=pd_aliases, joint_routes=joint_routes,
+                                          directional_pds=directional_pds)
     if g_brackets:
         result['g_brackets'] = check_g_bounds(pair, packets)
         if edge_report is not None:
@@ -226,7 +230,8 @@ def review(*, g_brackets=False, retirement_bins=False, edge_report=None, return_
     return result
 
 
-def transition(pair, result, root, source, *, return_windows=False, pd_aliases=False, joint_routes=False):
+def transition(pair, result, root, source, *, return_windows=False, pd_aliases=False, joint_routes=False,
+               directional_pds=False):
     """Overlay sealed RF-only fits on the retained blank-to-data window, after the fit."""
     import rx_edge
     from coupler_ft1_cdc import seal
@@ -271,6 +276,9 @@ def transition(pair, result, root, source, *, return_windows=False, pd_aliases=F
         extra['return_windows'] = return_coverage(report['positions'], holds, member_intervals(pair))
     if joint_routes:
         extra['joint_routes'] = route_coverage(fits,report['positions'],result['packets'],holds)
+    if directional_pds:
+        extra['directional_pds'] = directional_coverage(report['positions'],extra['joint_routes']['routes'],
+                                                       mapped['event_track'],result['packets'])
     return dict(edge_sha256=digest, slots=slots, **extra,
                 local_clock=rx_edge.clock_intervals(block['rows'], mapped['rx_stamps'], report, original, e),
                 g_queue=leader_queue(pair,result,e), actual_g_selected_txpd=None,
@@ -358,6 +366,14 @@ def local_candidate(slot, packet, packets):
                 g_pd=None, unique_pair=False, actual_count=None)
 
 
+def _joint_option(p,event,role,mhz):
+    options = [o for o in p['options'] if o['with_holes_and_rx1_empty'] and
+               (o['comparison']['event_if_fit_holds'],o['comparison']['sender_if_fit_holds'],
+                o['mhz_if_model'])==(event,role,mhz)]
+    require(len(options)==1 and role in ('T','G'), 'unbound joint choice')
+    return options[0]
+
+
 def route_coverage(fits, positions, packets, holds):
     """Describe each conditional assignment. Never eliminate one using a local PD."""
     from coupler_ft1_gaps import SCANS_US, GATE
@@ -372,11 +388,7 @@ def route_coverage(fits, positions, packets, holds):
                            min_scans=min(counts), min_us=min(counts)/SCANS_US,
                            t_tx=[], missing_t_hold=[], t_rx=[], missing_t_rxpd=[])
                 for i, ((_,event,role,mhz),p) in enumerate(zip(path,positions,strict=True)):
-                    options = [o for o in p['options'] if o['with_holes_and_rx1_empty'] and
-                               o['comparison']['event_if_fit_holds']==event and o['mhz_if_model']==mhz and
-                               o['comparison']['sender_if_fit_holds']==role]
-                    require(len(options)==1 and role in ('T','G'), 'unbound joint choice')
-                    option, = options
+                    option = _joint_option(p,event,role,mhz)
                     header, start = p['header28'], p['observations'][0][1]
                     packet = dict(start=start,seed=p['seed'],length=header>>17,
                                   tx=(header>>3)&31,rx=(header>>8)&31)
@@ -401,6 +413,48 @@ def route_coverage(fits, positions, packets, holds):
     return dict(gate_scans=GATE, scans_per_us=SCANS_US, routes=routes,
                 actual_lost_scans=None, selected_path=None, unique_pairs=0,
                 scope='RX1 empty controls. Minimum assumes two-sided residuals. Holds and RXPD do not identify a transmission.')
+
+
+def directional_coverage(positions, routes, track, packets):
+    """The archived t_descriptor_class is always T RX, even when T is a candidate sender."""
+    rx, missing = bind_rx(packets['rx']['rows'],track)
+    received = {r['event']:r for r in rx}
+    require(not missing and len(received)==len(rx) and track['first']==0 and
+            0<len(track['codes'])<=65536, 'incomplete CDC1 local RX classes')
+    # Use only the union of *whole* RF paths. An opposite direction status
+    # must neither choose a path nor become a result on the sending side.
+    require(positions and routes and all(len(r['events'])==len(r['roles'])==len(r['mhz'])==len(positions)
+                                        for r in routes), 'incomplete directional paths')
+    counts, rows = Counter(), []
+    for i,p in enumerate(positions):
+        choices = sorted({(r['events'][i],r['roles'][i],r['mhz'][i]) for r in routes})
+        senders = ''.join(sorted({role for _,role,_ in choices}))
+        counts[senders] += 1
+        items = []
+        for event,role,mhz in choices:
+            require(role in ('T','G') and type(event) is int and 0<=event<len(track['codes']),
+                    'unknown candidate owner')
+            option = _joint_option(p,event,role,mhz)
+            local = option['comparison']
+            cls = track['legend'][str(track['codes'][event])]
+            require(option['t_descriptor_class']==cls and local['t_side']==('tx' if role=='T' else 'rx')
+                    and local['direction_if_fit_holds']==int(role=='G') and not local['unique_pair']
+                    and local['actual_count'] is None, 'crossed T descriptor direction')
+            pd = received.get(event)
+            if role=='G':
+                require([r['ordinal'] for r in local['t_rows']]==([pd['ordinal']] if pd else [])
+                        and not option['t_held'], 'crossed T receiver evidence')
+            context = dict(classification=cls,rxpd=pd)
+            items.append(dict(event=event, sender_if_fit_holds=role, mhz_if_model=mhz,
+                              direction_if_fit_holds=local['direction_if_fit_holds'],
+                              t_tx_if_t=option['t_held'] if role=='T' else None,
+                              t_rx_if_g=context if role=='G' else None,
+                              t_opposite_rx_if_t=context if role=='T' else None))
+        rows.append(dict(position=i, observations=p['observations'], senders_if_fit_holds=senders,
+                         choices=items))
+    return dict(rows=rows, position_counts=counts, actual_direction=None, unique_pairs=0,
+                sender_mic=None, receiver_mic=None, status_8010_is_mic=None,
+                scope='T RX in the same group is reverse traffic for a T transmission. No actual TX selection or G PD.')
 
 
 def descriptor_aliases(positions, packets, holds, ref):
@@ -1146,6 +1200,7 @@ if __name__ == '__main__':
     parser.add_argument('--return-windows', action='store_true', help='check T holds and adjacent G statistics for the edge fit')
     parser.add_argument('--pd-aliases', action='store_true', help='check repeated public PD fields against sealed RF extents')
     parser.add_argument('--joint-routes', action='store_true', help='compare whole RF paths and conditional scan deficits to T holds')
+    parser.add_argument('--directional-pds', action='store_true', help='separate conditional T transmit and reverse RX records on joint routes')
     parser.add_argument('--compare-sdk', type=Path, action='append', default=[],
                         help='additional SDK source root to compare only with --rx-control')
     args = parser.parse_args()
@@ -1161,10 +1216,12 @@ if __name__ == '__main__':
         parser.error('--pd-aliases requires --edge-report')
     if args.joint_routes and not args.edge_report:
         parser.error('--joint-routes requires --edge-report')
+    if args.directional_pds and not args.edge_report:
+        parser.error('--directional-pds requires --edge-report')
     result = review(g_brackets=args.g_brackets, retirement_bins=args.retirement_bins,
                     edge_report=args.edge_report, return_windows=args.return_windows,
                     g_publication=args.g_publication, rx_control=args.rx_control, pd_aliases=args.pd_aliases,
-                    joint_routes=args.joint_routes)
+                    joint_routes=args.joint_routes, directional_pds=args.directional_pds)
     if args.rx_control:
         result['rx_control'] = status_review(result, args.compare_sdk)
         result['rx_paths'] = rx_path_review(result)

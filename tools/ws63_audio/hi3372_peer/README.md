@@ -3220,3 +3220,20 @@ python3 -B -m unittest test_coupler_ft1_gaps test_coupler_ft1_edges test_ccm_evi
 `missing_t_hold` 指没有覆盖该组的 309 已登记票据。没有该读点也保留该路径。
 `t_tx` 的 ticket 和 `t_rx` 的 ordinal 可回查同一报告的原始记录，两者不共用
 编号。不得据此选择实际方向、推断丢样、验证 MIC 或认定对端收到业务帧。
+
+同一输入加 `--directional-pds`，自动执行联合路径检查，分列每个条件方向的
+收发证据。依赖同上。以下只重放封存的非敏感观察，不访问硬件。
+
+```bash
+w=tools/ws63_audio
+export PYTHONPATH=$w:$w/hi3372_peer
+python3 -B "$w/hi3372_peer/ccm_evidence.py" --directional-pds \
+  --edge-report artifacts/ws63-audio/hi3372-ccm-edges-20261216/audit.json |
+  jq '.transition.directional_pds | .position_counts, (.rows[].choices[] | select(.event==110))'
+```
+
+旧报告的 `t_descriptor_class` 始终描述 309 的本地接收。假设方格发射时，
+读 `t_rx_if_g`。假设 309 发射时，读 `t_tx_if_t` 的持有清单，同组接收只列在
+`t_opposite_rx_if_t`。空数组表示没有登记，null 表示该方向不适用。
+G、T、GT 分别表示整窗可行路径中该位置的发送者候选集合。GT 只计一个
+位置，两种解释都保留。具体组合仍须查 joint_routes，不能按本地错误挑选。

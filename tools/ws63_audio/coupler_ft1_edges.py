@@ -122,6 +122,8 @@ def annotate(packet, index, checks, table, local, held):
         rows.append(dict(mhz_if_model=mhz, continuous=label in answers, with_holes=label in choices,
                          with_holes_and_rx1_empty=label in controls, g_task=points,
                          t_held=held.get(event, []) if role == 'T' else [],
+                         # V1 archive field. Always local RX at T, even for
+                         # outbound T. See ccm_evidence --directional-pds.
                          t_descriptor_class=table[event]['descriptor'], comparison=candidate))
     both = all(check['direct'] or check['folded'] for check in checks)
     return dict(options=rows, holdout=withheld, holdout_match=both and predicted_at_both(answers, withheld),
