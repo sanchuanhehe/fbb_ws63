@@ -2902,3 +2902,10 @@ prepare 是离线预检，不能代替 apply 的现场扩展区和整区逐字�
 ```sh
 PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -m unittest test_loader_upload test_loader_download test_loader_boot
 ```
+
+309 选择位只在已鉴权 AC1 的 RX_EDGE 配置末尾加 `--vendor-ccm-selector`。
+原 PARENT_IV 试验禁止叠加。对 T 的 CMake 主机测试可执行
+`ctest --test-dir <build> -R '^owned_ccm_selector_'`。输出为三个模拟 EM
+归属与退休用例结果。SDK 构建另用 build_audio.py，构建本身不写设备。
+CCM_SELECTOR_RETIRED 的四个固定槽均为小端 <6H4B20H，定义在
+platform/ws63_ccm_selector.h。仅据稳定观察点比较，不把未设置位默认解作 AES。

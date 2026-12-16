@@ -1282,6 +1282,8 @@ def validate_vendor_install(parser, args):
                                                     profile['vendor_ac1'] = True
     if profile.get('vendor_ac1') and getattr(args, 'vendor_parent_iv', False):
         profile['vendor_parent_iv'] = True
+    if profile.get('vendor_ac1') and getattr(args, 'vendor_ccm_selector', False):
+        profile['vendor_ccm_selector'] = True
     mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
                   if key not in ('name', 'artifact_root') and value != profile.get(key, parser.get_default(key))]
     if mismatches:
@@ -1417,6 +1419,8 @@ def main():
                    help='observe RXPD words at the first nonzero length on the TX_RETIRE follower')
     p.add_argument('--vendor-ac1',action='store_true',
                    help='one cold protected AC1 negotiation diagnostic on the RX_EDGE 309 follower')
+    p.add_argument('--vendor-ccm-selector',action='store_true',
+                   help='sample masked parent and child protection on the protected AC1 follower')
     p.add_argument('--vendor-parent-iv',action='store_true',
                    help='FangGe lab only: one synthetic 309 T member with the installed parent IV. '
                         'Shared nonce space, never for real data or production')
@@ -1599,6 +1603,8 @@ def main():
         p.error('--vendor-ac1 requires the protected --vendor-rxpd-window 309 T profile')
     if a.vendor_parent_iv and not a.vendor_ac1:
         p.error('--vendor-parent-iv requires the isolated --vendor-ac1 synthetic 309 T profile')
+    if a.vendor_ccm_selector and (not a.vendor_ac1 or a.vendor_parent_iv):
+        p.error('--vendor-ccm-selector requires --vendor-ac1 with normal child initialization')
     if a.vendor_tx_retire and (not a.vendor_iv_last or a.pcm_controller_clock_capture):
         p.error('--vendor-tx-retire requires --vendor-iv-last and exclusive use of the clock observer')
     if a.vendor_b2_map and not a.vendor_tx_pd:
@@ -2313,6 +2319,7 @@ def main():
     env['WS63_AUDIO_VENDOR_RXPD_WINDOW']=str(int(a.vendor_rxpd_window))
     env['WS63_AUDIO_VENDOR_AC1']=str(int(a.vendor_ac1))
     env['WS63_AUDIO_VENDOR_PARENT_IV']=str(int(a.vendor_parent_iv))
+    env['WS63_AUDIO_VENDOR_CCM_SELECTOR']=str(int(a.vendor_ccm_selector))
     env['WS63_AUDIO_VENDOR_RX_BASE']=str(int(a.vendor_rx_base))
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
     env['WS63_AUDIO_QUERY_NATIVE_AUTH']=str(int(a.query_native_auth))
@@ -2690,6 +2697,8 @@ def main():
             raise RuntimeError('Protected AC1 diagnostic marker mismatch')
     if (b'[AUDIOCTRL] PARENT_IV_RETIRED version=1 ' in raw.read_bytes())!=a.vendor_parent_iv:
         raise RuntimeError('FangGe diagnostic vector source marker mismatch')
+    if (b'[AUDIOCTRL] CCM_SELECTOR_RETIRED version=1 ' in raw.read_bytes())!=a.vendor_ccm_selector:
+        raise RuntimeError('FangGe protection selector marker mismatch')
     for marker in (b'[AUDIOPCM] RX_EDGE_SCOPE version=1 ',b'[AUDIOPCM] RX_EDGE_ROW n='):
         if (marker in raw.read_bytes())!=a.vendor_rxpd_window:
             raise RuntimeError('Vendor RXPD transition marker mismatch')
@@ -3408,6 +3417,7 @@ def main():
         **({'vendor_rxpd_window_version':1} if a.vendor_rxpd_window else {}),
         **({'vendor_ac1_version':1} if a.vendor_ac1 else {}),
         **({'vendor_parent_iv_version':1} if a.vendor_parent_iv else {}),
+        **({'vendor_ccm_selector_version':1} if a.vendor_ccm_selector else {}),
         **({'vendor_rx_base_version':1} if a.vendor_rx_base else {}),
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,

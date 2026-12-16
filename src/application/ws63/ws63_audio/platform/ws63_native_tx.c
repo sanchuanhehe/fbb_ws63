@@ -5,6 +5,9 @@
  * Original programming still updates existing descriptors and SED links.
  * Owned preallocated nodes are intercepted only at their real native release. */
 #include "ws63_native_tx.h"
+#ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
+#include "ws63_ccm_selector.h"
+#endif
 #include "audio_ws63_profile.h"
 #ifdef WS63_AUDIO_PCM_SECURE
 #include "ws63_native_iob_config.h"
@@ -1379,6 +1382,12 @@ void evt_task_gle_iob_prog_hci_data(void *env)
                 ws63_native_iob_fail(path.handle,path.generation,AUDIO_E_DATA);
                 cancel_pending();ws63_native_work_notify();break; /* keep this INFLIGHT resource reserved */
             }
+#ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
+            ws63_ccm_selector_pd_locked(path.generation,path.handle,env,WS63_CCM_TX,
+                s->result.native_event,s->index,
+                (s->state==INFLIGHT && s->node && s->buffer && u16(s->node+4)==s->index &&
+                 u16(s->buffer+4)==s->offset)?pd:NULL,s->offset);
+#endif
 #ifdef WS63_AUDIO_PCM_LAYOUT_CAPTURE
             ws63_pcm_layout_meta m={.generation=path.generation,.ticket=s->result.ticket,
                 .handle=path.handle,.index=s->index,.buffer_offset=s->offset,.pd_buffer_offset=u16(pd+4),

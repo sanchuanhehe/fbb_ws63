@@ -98,10 +98,11 @@ class DeviceServerEvidence(unittest.TestCase):
         iv_last = links + ['--vendor-iv-last']
         edge = iv_last + ['--vendor-tx-retire','--vendor-rxpd-window']
         parent_iv = edge + ['--vendor-ac1','--vendor-parent-iv']
+        selector = edge + ['--vendor-ac1','--vendor-ccm-selector']
         # Stop at the first output operation, before creating files or calling the SDK.
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
             valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links, iv_last,
-                     iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv)
+                     iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv,selector)
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
@@ -139,6 +140,9 @@ class DeviceServerEvidence(unittest.TestCase):
             reject(['--vendor-tx-retire'])
             reject(['--vendor-parent-iv'])
             reject(edge + ['--vendor-parent-iv'])
+            reject(['--vendor-ccm-selector'])
+            reject(edge + ['--vendor-ccm-selector'])
+            reject(parent_iv + ['--vendor-ccm-selector'])
             for missing in ('--pcm-secure','--query-native-auth','--query-media','--vendor-iv-last'):
                 reject([arg for arg in parent_iv if arg!=missing])
             reject(parent_iv+['--pcm-restart'])

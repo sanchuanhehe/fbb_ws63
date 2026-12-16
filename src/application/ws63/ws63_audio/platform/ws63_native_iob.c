@@ -7,6 +7,9 @@
  * It does NOT fabricate SDU sequence/status from diagnostic payload bytes.
  * Standard DLI/ISO adaptation remains above the raw native receive boundary. */
 #include "ws63_native_iob.h"
+#ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
+#include "ws63_ccm_selector.h"
+#endif
 #include "ws63_native_work.h"
 #include "soc_osal.h"
 #include <stddef.h>
@@ -777,6 +780,11 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
 #ifdef WS63_AUDIO_QUERY_MEDIA
         uint16_t word=(status&0x8000u)?u16(pd+26):0;
         rxpd_observe(b,event_count,index,status,word);
+#ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
+        /* word is zero unless DONE. Include nonempty masked native rejects. */
+        if(word>>5)ws63_ccm_selector_pd_locked(b->generation,b->iob,env,WS63_CCM_RX,
+            event_count,index,(b->dead || b->parent_dead)?NULL:pd,(uint16_t)(word>>5));
+#endif
 #ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
         rxpd_edge(&calls[b-links].counts,pd,event_count,index,status,word,coarse,fine_raw);
 #endif

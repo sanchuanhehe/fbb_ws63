@@ -1,4 +1,7 @@
 #include "ws63_parent_crypto.h"
+#ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
+#include "ws63_ccm_selector.h"
+#endif
 #include "ws63_native_llcp.h"
 #include "audio_iob_syncword.h"
 #include "soc_osal.h"
@@ -63,6 +66,94 @@ static volatile uint16_t *sed(uint16_t h)
     if(h>=g_max_nb_active_link || (off&1u) || off>g_em_size || g_em_size-off<196u)return NULL;
     return (volatile uint16_t *)(EM_BASE+off);
 }
+
+#ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
+/* One immutable first observation per phase, across the entire boot. Any
+ * missing row or reason bit is inconclusive. Never sample key/vector words. */
+extern uint16_t g_em_comm_txpd_desc_offset,g_em_gle_rx_desc_offset;
+extern uint8_t g_em_gle_rx_desc_count;
+static ws63_ccm_log selector;
+static uint8_t selector_closed;
+static void selector_read(ws63_ccm_fields *d,const volatile uint16_t *a,const volatile uint16_t *c)
+{
+    d->parent=a[7]&0x3c00u;d->child=c[7]&0x3c00u;
+    d->parent_ctrl=a[2]&0xf00u;d->child_ctrl=c[2]&0xf00u;
+    /* 017a773c evt_task_gle_iob_get_base(false/true): +64/+70, 39 bits. */
+    d->tx[0]=c[32];d->tx[1]=c[33];d->tx[2]=c[34]&127u;
+    d->rx[0]=c[35];d->rx[1]=c[36];d->rx[2]=c[37]&127u;
+}
+static void selector_take(unsigned slot)
+{
+    ws63_ccm_point *d=&selector.rows[slot];
+    const volatile uint16_t *a=sed(selector.acb),*c=sed(selector.iob);
+    if(!a || !c || a==c || !owner->bound || owner->retired || owner->fault || !owner->sealed ||
+       !ws63_native_llcp_parent_alive(selector.acb,selector.generation) ||
+       em_get_sed_type(selector.acb)!=7 || evt_task_comm_env_get(selector.iob)!=owner->iso_env ||
+       em_get_sed_type(selector.iob)!=9 || (c[0]&31u)!=5u)d->reason|=WS63_CCM_OWNER;
+    else {
+        selector_read(&d->sample[0],a,c);
+        selector_read(&d->sample[1],a,c);
+        if(memcmp(&d->sample[0],&d->sample[1],sizeof(ws63_ccm_fields)))d->reason|=WS63_CCM_CHANGED;
+        for(unsigned n=0;n<2;n++)
+            if(d->sample[n].parent_ctrl!=0xf00u || d->sample[n].child_ctrl!=0xf00u)
+                d->reason|=WS63_CCM_PROTECTION;
+    }
+    if(d->reason)selector.invalid|=(uint8_t)(1u<<slot);
+    selector.mask|=(uint8_t)(1u<<slot);
+}
+static void selector_install(const ws63_parent_crypto_observation *o)
+{
+    if(selector.mask || o->role!=1 || o->installed!=1 || o->setup_matched!=1)return;
+    selector.generation=o->generation;selector.epoch=o->epoch;
+    selector.acb=o->acb;selector.iob=o->iob;
+    ws63_ccm_point *d=&selector.rows[WS63_CCM_INSTALL];
+    d->event=d->index=d->offset=UINT16_MAX;
+    selector_take(WS63_CCM_INSTALL);
+}
+void ws63_ccm_selector_pd_locked(uint32_t generation,uint16_t handle,const void *env,
+    uint8_t kind,uint16_t event,uint16_t index,const volatile uint8_t *pd,uint16_t expected)
+{
+    unsigned tx=kind==WS63_CCM_TX;
+    uint8_t *n=tx?&selector.tx:&selector.rx;
+    if(*n>=32)return;
+    const ws63_parent_crypto *p=owner;
+    if((!tx && kind!=WS63_CCM_RX) || !selector.mask || selector_closed ||
+       selector.generation!=generation || selector.iob!=handle || !p || !p->iso_active ||
+       p->iso_env!=env || !env || p->acb!=selector.acb || p->generation!=generation ||
+       p->iso_handle!=handle || p->claim_epoch!=selector.epoch || !p->claim_installed)return;
+    ++*n;
+    if(*n!=1 && *n!=32)return;
+    unsigned slot=*n==1?kind:WS63_CCM_STABLE;
+    if(selector.mask&(1u<<slot))return;
+    ws63_ccm_point *d=&selector.rows[slot];
+    d->kind=kind;d->ordinal=*n;d->index=index;d->event=event;
+    selector_take(slot);
+    if(d->reason&WS63_CCM_OWNER)return;
+    uint32_t stride=tx?28u:72u;
+    uint32_t off=(tx?g_em_comm_txpd_desc_offset:g_em_gle_rx_desc_offset)+stride*index;
+    uint32_t sed_end=(uint32_t)g_em_comm_sed_offset+196u*g_max_nb_active_link;
+    if(!pd || (off&1u) || off>UINT16_MAX || off>g_em_size || g_em_size-off<stride ||
+       (off<sed_end && off+stride>g_em_comm_sed_offset) ||
+       (!tx && index>=g_em_gle_rx_desc_count) || (uintptr_t)pd!=EM_BASE+off)d->reason|=WS63_CCM_PD;
+    else {
+        const volatile uint16_t *w=(const volatile uint16_t *)pd;
+        uint16_t tail=w[12];
+        d->offset=(uint16_t)off;d->control=w[2];d->status=tx?w[4]:w[1];
+        d->length=(uint16_t)(tx?(tail&0x7ffu):(unsigned)(w[13]>>5));
+        d->bit6=(uint8_t)((tail>>6)&1u);
+        if(!d->length || (tx?(d->control!=expected):(!(d->status&0x8000u) || d->length!=expected)))
+            d->reason|=WS63_CCM_PD;
+    }
+    if(d->reason)selector.invalid|=(uint8_t)(1u<<slot);
+}
+const ws63_ccm_log *ws63_ccm_selector_retired(const ws63_parent_crypto_observation *o)
+{
+    if(osal_in_interrupt() || !o || o->installed!=1 || o->retired!=1 || !selector_closed ||
+       o->generation!=selector.generation || o->epoch!=selector.epoch ||
+       o->acb!=selector.acb || o->iob!=selector.iob)return NULL;
+    return &selector;
+}
+#endif
 
 #ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
 static void count(ws63_parent_crypto_observation *,uint32_t *);
@@ -472,6 +563,9 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
         if(r==AUDIO_OK)count(o,&o->installed);
     }
     if(o)o->install_result=r;
+#ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
+    if(r==AUDIO_OK)selector_install(o);
+#endif
     osal_irq_restore(k);return r;
 }
 audio_result ws63_parent_crypto_iob_live(uint16_t acb,uint32_t gen,uint32_t epoch,
@@ -557,6 +651,10 @@ audio_result ws63_parent_crypto_retire_iob(uint16_t acb,uint32_t gen,uint32_t ep
     else if(evt_task_comm_env_get(iob) || lm_comm_get_desc_env(iob))r=AUDIO_E_BUSY;
     else {
         p->iso_active=0;p->iso_env=NULL;count(&p->observation,&p->observation.retired);
+#ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
+        if(selector.mask && selector.generation==gen && selector.epoch==epoch &&
+           selector.acb==acb && selector.iob==iob)selector_closed=1;
+#endif
 #ifdef WS63_AUDIO_PCM_CRYPTO_IDENTITY_CACHE
         identity_clear(p);
 #endif
