@@ -2,10 +2,60 @@
 import struct
 import unittest
 
-from ccm_selector import follower_points
+from ccm_selector import _t_config_image, _t_config_paths, _t_modes, follower_points
 
 
 OWNER = (1, 1, 0, 1)
+
+
+class FollowerConfigTest(unittest.TestCase):
+    """Public mode numbers and instruction tuples. No session or device inputs."""
+
+    def test_consistent_enum_sets_required(self):
+        pairs = [('ALG_AES', 1), ('ALG_SM4', 2), ('WORK_MODE_CFB', 4), ('WORK_MODE_CCM', 5)]
+        lines = [f'0x{i:04x}: DW_TAG_enumerator\n DW_AT_name ("CRYPTO_SYMC_{n}")\n'
+                 f' DW_AT_const_value (0x{v:02x})\n' for i, (n, v) in enumerate(pairs * 9)]
+        text = ''.join(lines)
+        self.assertEqual(_t_modes(text), {'CRYPTO_SYMC_' + k: 9 for k, _ in pairs})
+        for bad in (text.replace('(0x05)', '(0x04)', 1), ''.join(lines[1:]),
+                    text.replace(lines[0], lines[4]), text.replace('ALG_SM4', 'ALG_X', 1)):
+            with self.assertRaises(ValueError):
+                _t_modes(bad)
+
+    def test_readback_includes_padding(self):
+        image = bytes(4000)
+        flash = image + b'\xff' * 96
+        self.assertEqual(_t_config_image(image, flash, 4096)['padding_bytes'], 96)
+        self.assertEqual(_t_config_image(flash, flash, 4096)['padding_bytes'], 0)
+        for data, span in ((image, 4096), (flash[:-1] + b'x', 4096), (b'x' + flash[1:], 4096),
+                           (flash + b'\xff' * 4096, 8192), (image, 4000)):
+            with self.assertRaises(ValueError):
+                _t_config_image(image, data, span)
+
+    def test_public_configuration_routes_and_limits(self):
+        # Only instructions needed for both routes and the mode boundary.
+        sites = {'3af5d4': 'jal ra,3ae81a', '3ae8c8': 'andi a5,a5,2', '3ae8ca': 'beqz a5,3ae8f6',
+                 '3ae8d0': 'jal ra,3abe1c', '3ae8d4': 'mv s0,a0', '3ae8d6': 'bnez a0,3ae88a',
+                 '3ae890': 'mv a0,s0', '3ae8f8': 'jal ra,3abd3e', '3ae8fc': 'j 3ae8d4',
+                 '3abe44': 'jal ra,3abd3e', '3abe46': 'mv a4,a0', '3abe48': 'bnez a0,3abe3e',
+                 '3abe3e': 'mv a0,a4', '3abe40': 'popret {ra,s0-s6},96',
+                 '3abd40': 'mv a5,a0', '3abd42': 'lw a0,0(a0)', '3abd44': 'addi a4,a0,-1',
+                 '3abd48': 'jal ra,3abdf8', '3abd4a': 'bgeui a4,2,3abd5a', '3abd4e': 'lw a1,4(a5)',
+                 '3abd50': 'jal ra,3abdf8', '3abd52': 'bnei a0,1,3abd5e', '3abd56': 'bltui a1,7,3abd62',
+                 '3abd5a': 'mv a0,a6', '3abd5c': 'popret {ra,s0},16', '3abd5e': 'bgeui a1,5,3abd5a',
+                 '3abdf8': 'lui a6,0x44100', '3abdfc': 'ret'}
+        code = {int(pc, 16): (v.partition(' ')[0], v.partition(' ')[2]) for pc, v in sites.items()}
+        result = _t_config_paths(code)
+        self.assertIs(result['generic_sm4_ccm_admitted'], False)
+        self.assertIsNone(result['controller_support'])
+        self.assertIsNone(result['actual_member_verdict'])
+        for pc in code:
+            with self.subTest(missing=hex(pc)), self.assertRaises(ValueError):
+                _t_config_paths({a: v for a, v in code.items() if a != pc})
+        for pc, change in [(0x3abd5e, ('bgeui', 'a1,6,3abd5a')), (0x3abdf8, ('lui', 'a6,0')),
+                           (0x3abd52, ('bnei', 'a0,2,3abd5e')), (0x3ae8ca, ('beqz', 'a5,3ae8d8'))]:
+            with self.subTest(changed=hex(pc)), self.assertRaises(ValueError):
+                _t_config_paths({**code, pc: change})
 
 
 def row(kind, event, ordinal, status=0, parent=0x1400, child=0x1400):

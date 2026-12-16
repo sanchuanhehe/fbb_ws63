@@ -225,6 +225,112 @@ def _ccm_link(g_dir, elf_path, image, names):
                 map_sha256=hashes['application.map'])
 
 
+_T_MODES = {'CRYPTO_SYMC_ALG_AES': 1, 'CRYPTO_SYMC_ALG_SM4': 2,
+            'CRYPTO_SYMC_WORK_MODE_CFB': 4, 'CRYPTO_SYMC_WORK_MODE_CCM': 5}
+
+
+def _t_modes(dump):
+    """Check every public enumerator definition in the deployed T application."""
+    records = re.split(r'(?m)^(0x[\da-f]+):\s+DW_TAG_enumerator$', dump)[1:]
+    require(len(set(records[::2])) == len(records[::2]), 'repeated T enumerator offset')
+    counts = dict.fromkeys(_T_MODES, 0)
+    for record in records[1::2]:
+        names = re.findall(r'DW_AT_name\s+\("([^"]+)"\)', record)
+        values = re.findall(r'DW_AT_const_value\s+\((0x[\da-f]+)\)', record)
+        require(len(names) == len(values) == 1 and names[0] in counts and
+                int(values[0], 0) == _T_MODES[names[0]], 'changed CDC1 T algorithm or mode')
+        counts[names[0]] += 1
+    require(set(counts.values()) == {9}, 'incomplete CDC1 T enumerators')
+    return counts
+
+
+def _t_config_paths(code):
+    """Reviewed generic configuration paths only. No IOB engine execution inferred."""
+    def expect(pc, op, args):
+        require(code.get(pc) == (op, args), f'changed T configuration path at {pc:#x}')
+
+    # Both long-lived and short-lived generic contexts use the same check.
+    expect(0x3af5d4, 'jal', 'ra,3ae81a')
+    expect(0x3ae8c8, 'andi', 'a5,a5,2')
+    expect(0x3ae8ca, 'beqz', 'a5,3ae8f6')
+    expect(0x3ae8d0, 'jal', 'ra,3abe1c')
+    expect(0x3abe44, 'jal', 'ra,3abd3e')
+    expect(0x3abe46, 'mv', 'a4,a0')
+    expect(0x3abe48, 'bnez', 'a0,3abe3e')
+    expect(0x3abe3e, 'mv', 'a0,a4')
+    expect(0x3abe40, 'popret', '{ra,s0-s6},96')
+    expect(0x3ae8f8, 'jal', 'ra,3abd3e')
+    expect(0x3ae8fc, 'j', '3ae8d4')
+    expect(0x3ae8d4, 'mv', 's0,a0')
+    expect(0x3ae8d6, 'bnez', 'a0,3ae88a')
+    expect(0x3ae890, 'mv', 'a0,s0')
+    # alg in {1,2}. The AES branch differs. SM4 rejects mode >= 5,
+    # including CCM, before any later checks can admit the configuration.
+    expect(0x3abd40, 'mv', 'a5,a0')
+    expect(0x3abd42, 'lw', 'a0,0(a0)')
+    expect(0x3abd44, 'addi', 'a4,a0,-1')
+    expect(0x3abd48, 'jal', 'ra,3abdf8')
+    expect(0x3abd4a, 'bgeui', 'a4,2,3abd5a')
+    expect(0x3abd4e, 'lw', 'a1,4(a5)')
+    expect(0x3abd50, 'jal', 'ra,3abdf8')
+    expect(0x3abdf8, 'lui', 'a6,0x44100')
+    expect(0x3abdfc, 'ret', '')
+    expect(0x3abd52, 'bnei', 'a0,1,3abd5e')
+    expect(0x3abd56, 'bltui', 'a1,7,3abd62')
+    expect(0x3abd5e, 'bgeui', 'a1,5,3abd5a')
+    expect(0x3abd5a, 'mv', 'a0,a6')
+    expect(0x3abd5c, 'popret', '{ra,s0},16')
+    return dict(long_call_sites=[0x3ae8d0, 0x3abe44], short_call_sites=[0x3ae8f8],
+                sm4_mode_check=0x3abd5e, generic_sm4_ccm_admitted=False,
+                controller_support=None, actual_member_verdict=None)
+
+
+def _t_config_image(signed, readback, span):
+    """Match the whole agreed application range, including the last sector."""
+    padding = span - len(signed)
+    require(bool(signed) and 0 <= padding < 4096 and span % 4096 == 0
+            and readback == signed + b'\xff' * padding, 'T application or padded readback changed')
+    return dict(signed=sha(signed), readback=sha(readback), padding_bytes=padding)
+
+
+def _t_ccm_link(build, readback):
+    """Bind the public T check to the actual ELF, signed image and full flash receipt."""
+    import json
+    import subprocess
+    from ft1_lengths import pinned
+    from kernel_context_evidence import image_layout, selected_functions
+    from observe_309 import CCM_DUAL_ELF, CCM_DUAL_END, CCM_DUAL_MANIFEST, CCM_DUAL_REVISION
+
+    manifest = json.loads(pinned(build/'manifest.json', CCM_DUAL_MANIFEST))
+    files = manifest['files']
+    elf_path = build/'ws63-audio.elf'
+    elf = pinned(elf_path, CCM_DUAL_ELF)
+    signed = pinned(build/'ws63-audio-sign.bin', files['ws63-audio-sign.bin']['sha256'])
+    require(manifest['repository']['base_commit'] == CCM_DUAL_REVISION, 'different T source revision')
+    receipt = _t_config_image(signed, readback, CCM_DUAL_END - 0x230000)
+    dump = subprocess.run(['llvm-dwarfdump', *('--name=' + n for n in _T_MODES), elf_path],
+                          capture_output=True, text=True, check=True)
+    require(not dump.stderr, 'incomplete T enum dump')
+    counts = _t_modes(dump.stdout)
+    assembly = pinned(build/'linked.asm', files['linked.asm']['sha256']).decode()
+    names = ('uapi_drv_cipher_symc_set_config', 'kapi_cipher_symc_set_config',
+             'drv_cipher_symc_set_config', 'inner_symc_cfg_param_check')
+    functions = selected_functions(image_layout(build), assembly, names)
+    offsets, code = {}, {}
+    for name, f in functions.items():
+        address, size = f['address'], f['size']
+        raw = allocated_bytes(elf, address, size)
+        offset = address - 0x230000
+        require(offset >= 0 and signed[offset:offset + size] == raw and readback.count(raw) == 1,
+                'configuration code absent or ambiguous in T readback')
+        offsets[name] = dict(pc=address, size=size, offset=offset, sha256=sha(raw))
+        for pc, op, arguments in f['instructions']:
+            require(pc not in code, 'overlapping CDC1 T instructions')
+            code[pc] = (op, arguments.split(' <')[0])
+    return dict(enums=_T_MODES.copy(), definitions=counts, functions=offsets, paths=_t_config_paths(code),
+                receipt=receipt, scope='Static generic SYMC admission only')
+
+
 def service_scope(root, sdk, *, link=False):
     """Rebind the prior interface survey to the actual signed CDC1 applications.
 
@@ -270,8 +376,8 @@ def service_scope(root, sdk, *, link=False):
             dict(producer='hci_tl_recv_data_buff_gle_icb', handler='__wrap_hci_tl_gle_recv_icb_data_proc',
                  address=host['handler']), 'wrong ICB registration')
     t_app = root/CCM_DUAL_BUILD/'ws63-audio.elf'
-    table = current_table(pinned(t_app, CCM_DUAL_ELF),
-                          pinned(trial/'readback309/application.bin', CCM_DUAL_READBACK))
+    t_readback = pinned(trial/'readback309/application.bin', CCM_DUAL_READBACK)
+    table = current_table(pinned(t_app, CCM_DUAL_ELF), t_readback)
     writers = audit(root, sdk)
     rom = pinned(root/'rf-coupler-readiness-20261121-r1/ws63-23121309-rom.bin', T_ROM)
     require(ws63_program(rom, table) == writers['t'], 'different ROM dispatch')
@@ -291,6 +397,8 @@ def service_scope(root, sdk, *, link=False):
                              generic_verify=_WRAPPER in names)
         if role == 'G' and link:
             symbols[role]['ccm_link'] = _ccm_link(g_dir, g_app, image, names)
+        if role == 'T' and link == 'both':
+            symbols[role]['ccm_link'] = _t_ccm_link(t_app.parent, t_readback)
     require(all(not x['service_candidates'] and not x['generic_verify'] for x in symbols.values())
             and not t['SDK_SLE_public_per_packet_MIC_verdict_found']
             and t['SDK_generic_SM4_CCM_rejected'], 'new candidate needs independent interface review')

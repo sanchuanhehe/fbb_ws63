@@ -1384,8 +1384,8 @@ if __name__ == '__main__':
     mode.add_argument('--ccm-selector', action='store_true', help='verify both ROM algorithm writers and dispatch tables')
     mode.add_argument('--ccm-service-scope', action='store_true',
                       help='rebind the public interface survey to both exact CDC1 firmware images')
-    mode.add_argument('--ccm-service-link', action='store_true',
-                      help='include CDC1 G generic CCM definitions versus linked code in the interface survey')
+    mode.add_argument('--ccm-service-link', nargs='?', const='G', choices=('G', 'both'),
+                      help='check CDC1 G generic CCM linkage, optionally also T SDK mode admission')
     mode.add_argument('--start-edges', action='store_true', help='include B2_MAP and compare group positions')
     mode.add_argument('--rx-lead', action='store_true', help='only the RX-first diagnostic and its two endpoint records')
     mode.add_argument('--dispatch-order', action='store_true', help='compare both sealed RX-first windows and post-DOWN evidence')

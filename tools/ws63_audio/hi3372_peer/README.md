@@ -3023,6 +3023,24 @@ python3 -B "$p/iob_control_evidence.py" --ccm-service-link | cmp - "$r/check.jso
 python3 -B -m unittest test_ccm_selector_g.CcmDriverLink
 ```
 
+同一选项增加 `both` 时，同时检查 CDC1 的 T 端通用 SYMC 接口。用实装 ELF
+内 4 组公开枚举、4 个可执行函数、签名应用、整区回读和链接反汇编，核对
+两条通用配置路径的共同模式限制。还需本仓库 WS63 工具链的 readelf。
+输入固定为原 CDC1 归档，禁止指定其他根目录、SDK 或导出。增量位于
+`defined_symbols.T.ccm_link`。命令成功表示该限制已复核，专用 IOB 能力
+和同包验算结果仍为 null。只读文件，无硬件操作或密码输入。
+
+```bash
+set -eo pipefail
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+r=artifacts/ws63-audio/hi3372-ccm-receiver-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$p/iob_control_evidence.py" --ccm-service-link both | cmp - "$r/result.json"
+python3 -B -m unittest test_ccm_selector_follower.FollowerConfigTest
+bash "$r/proof.sh" | cmp - "$r/proof.log"  # 独立使用 SDK objdump、addr2line、llvm-dwarfdump、jq
+```
+
 CDC1 的 309 原生接收入口固定使用当次构建快照及原 SHA-256。没有工作树回退。
 要复查两端 SDK 驱动、构建对象、实际 ELF 和受保护成员接口的边界，另需
 这两份本机 SDK、同一版工具链和归档路径。命令只读文件，结果为 JSON，
