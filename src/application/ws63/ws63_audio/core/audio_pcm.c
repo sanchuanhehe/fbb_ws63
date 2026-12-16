@@ -198,6 +198,18 @@ audio_result audio_pcm_generate_frame(const audio_pcm_format *f,audio_pcm_patter
     audio_pcm_layout p;audio_result r=frame_layout(f,pattern,first,&p);if(r!=AUDIO_OK)return r;
     if(capacity<p.frame_bytes)return AUDIO_E_QUEUE_FULL;
     uint64_t scalar=first*p.channels;
+    /* The ramp is exactly the low sample_bytes of the interleaved index.
+     * frame_layout has already checked the full 64-bit span. Advance only
+     * the low word in the loop, including across 32-bit wrap. */
+    if(pattern==AUDIO_PCM_RAMP) {
+        uint32_t x=(uint32_t)scalar;
+        for(size_t i=0;i<p.frame_bytes;i+=p.sample_bytes,++x) {
+            out[i]=(uint8_t)x;out[i+1]=(uint8_t)(x>>8);
+            if(p.sample_bytes>=3)out[i+2]=(uint8_t)(x>>16);
+            if(p.sample_bytes==4)out[i+3]=(uint8_t)(x>>24);
+        }
+        return AUDIO_OK;
+    }
     for(size_t i=0;i<p.frame_bytes;i+=p.sample_bytes,++scalar) {
         uint32_t x=sample_word(pattern,seed,scalar,(unsigned)p.sample_bytes*8u);
         for(unsigned n=0;n<p.sample_bytes;n++)out[i+n]=(uint8_t)(x>>(8u*n));
@@ -212,6 +224,21 @@ audio_result audio_pcm_verify_frame(const audio_pcm_format *f,audio_pcm_pattern 
     audio_pcm_layout p;audio_result r=frame_layout(f,pattern,first,&p);if(r!=AUDIO_OK)return r;
     if(length!=p.frame_bytes)return AUDIO_E_ARGUMENT;
     uint64_t scalar=first*p.channels;
+    if(pattern==AUDIO_PCM_RAMP) {
+        /* RX and the sink each validate the whole frame. Keep byte loads for
+         * unaligned views and report the first differing byte even on wrap. */
+        uint32_t x=(uint32_t)scalar;
+        for(size_t i=0;i<length;i+=p.sample_bytes,++x) {
+            size_t at;
+            if(pcm[i]!=(uint8_t)x)at=i;
+            else if(pcm[i+1]!=(uint8_t)(x>>8))at=i+1;
+            else if(p.sample_bytes>=3 && pcm[i+2]!=(uint8_t)(x>>16))at=i+2;
+            else if(p.sample_bytes==4 && pcm[i+3]!=(uint8_t)(x>>24))at=i+3;
+            else continue;
+            *mismatch=at;return AUDIO_E_DATA;
+        }
+        *mismatch=SIZE_MAX;return AUDIO_OK;
+    }
     for(size_t i=0;i<length;i+=p.sample_bytes,++scalar) {
         uint32_t x=sample_word(pattern,seed,scalar,(unsigned)p.sample_bytes*8u);
         for(unsigned n=0;n<p.sample_bytes;n++)if(pcm[i+n]!=(uint8_t)(x>>(8u*n))) {
