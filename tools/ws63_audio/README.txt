@@ -10525,6 +10525,12 @@ T 参考时报错。不连接设备，不为未观察到的包分配 TXPD 或判
   completed_mod32 仅表示计数的无符号差，不能据此给包或单次中断分摊用时。
   离线验证用 CTest periodic_rx_interpost_irq_custody 和同目录 Python 单测。
   无须启动会复位设备的 control_campaign.py。历史记录不增加该字段。
+  离线传入 periodic_body_rx_wake_observation(..., irq_windows=True) 另查 GAP v2。
+  irq_windows.rows 仅关联同流、同 token 的 STREAM 设置与触发，null 表示缺证。
+  matched_posts 要求同一父、流、RX epoch、发布令牌与 post 的预约和退出。
+  将两端内的 FIFO 等待取并集，再计算外层中断边际区间。计数只在排除额外整圈
+  回绕时给出单次峰值下界。见 native-tx-copy.md。原判据、原报告和设备不变。
+  仓库根下运行 PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_service_timing_evidence.InterPostIrq
 
 2026-12-14  WS63 双端 GFSK 2 MHz 加密对照（诊断）
 在仓库根目录使用与现有 build_audio.py 相同的工具链。先运行

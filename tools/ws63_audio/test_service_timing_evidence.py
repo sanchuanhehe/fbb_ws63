@@ -115,7 +115,7 @@ class RetainedRxWait(unittest.TestCase):
         return data
 
     @staticmethod
-    def observe(data,late=(0,2),*,wake=False,**overrides):
+    def observe(data,late=(0,2),*,wake=False,irq_windows=False,**overrides):
         from unittest.mock import patch
         from test_relay_source import selected_relay
         from service_timing_evidence import periodic_body_rx_wait_observation,periodic_body_rx_wake_observation
@@ -126,7 +126,8 @@ class RetainedRxWait(unittest.TestCase):
         with patch('secure_pcm_evidence.child_install_observation',return_value=child), \
                 patch('pcm_restart_evidence.cycle_native_observation',return_value=native):
             reader=periodic_body_rx_wake_observation if wake else periodic_body_rx_wait_observation
-            return reader(data,dict(selected_relay(),**overrides),7,19,3,0)
+            return reader(data,dict(selected_relay(),**overrides),7,19,3,0,
+                          **(dict(irq_windows=True) if irq_windows else {}))
 
     def test_exact_previous_tail_and_post_gap_use_publication_bracket(self):
         r=self.observe(self.fixture())
@@ -371,6 +372,71 @@ class InterPostIrq(unittest.TestCase):
                     self.parts(exit=101),self.parts(reserve=102),self.parts(rn=2**32),
                     self.parts(xo=2,ro=8),self.parts(r47=0,r27=0,ro=20)):
             self.assertFalse(RetainedRxWake.observe(bad,**versions)['observation_pass'])
+
+    def test_optional_stream_timer_and_same_post_irq_window(self):
+        versions=dict(self.versions,pcm_rx_reserve_irq_version=2)
+        def extra(line):
+            if b'R1_FAILURE_SAMPLE ' in line:
+                return line.replace(b' irq=',b' complete_us=0 held_us=0 irq=')
+            if b'R1_FAILURE_TIMER ' in line:
+                return (line.replace(b' irq=',b' arm_origin=2 fire_origin=2 irq=')
+                        .replace(b'due_us=10100000',b'due_us=10099900')
+                        .replace(b'fire_us=10100010',b'fire_us=10099979'))
+            return line
+        data=b''.join(extra(line) for line in self.parts().splitlines(keepends=True))
+        ordinary=RetainedRxWake.observe(data,**versions)
+        self.assertTrue(ordinary['observation_pass'],ordinary)
+        self.assertNotIn('irq_windows',ordinary)
+        result=RetainedRxWake.observe(data,irq_windows=True,**versions)
+        self.assertTrue(result['observation_pass'],result)
+        review=result.pop('irq_windows')
+        self.assertEqual(ordinary,result)
+        self.assertFalse(review['causation_proven'])
+        first,last=review['rows']
+        self.assertEqual(first['timer']['fire_minus_target_us'],79)
+        self.assertEqual(first['timer']['fire_minus_delivery_us'],-21)
+        self.assertEqual(first['timer_window']['tracked_irq_us'],[69,79])
+        self.assertEqual(first['timer_window']['marginal_us']['irq47'],[59,70])
+        self.assertEqual(first['timer_window']['one_irq47_at_least_us_if_count_unaliased'],70)
+        self.assertIsNone(last['timer_window'])
+        pair,=review['matched_posts']
+        self.assertEqual((pair['token'],pair['post']),(103,100))
+        bound=pair['fifo_wait_union']
+        self.assertEqual(bound['portions_us'],[[10099980,10100060],[10109005,10110100]])
+        self.assertEqual(bound['covered_us'],1175)
+        self.assertEqual(bound['tracked_irq_us'],[0,30])
+        self.assertFalse(RetainedRxWake.observe(self.rows(),irq_windows=True,**self.versions)['observation_pass'])
+        for bad in (data.replace(b'prior_gen=19 ',b'prior_gen=18 '),data.replace(b'exit_token=103 ',b'exit_token=101 ')
+                    .replace(b'exit=103 ',b'exit=101 ')):
+            review=RetainedRxWake.observe(bad,irq_windows=True,**versions)
+            self.assertTrue(review['observation_pass'],review)
+            self.assertFalse(review['irq_windows']['matched_posts'])
+
+    def test_disjoint_inflight_waits_are_clipped_and_overlap_is_counted_once(self):
+        from service_timing_evidence import _irq_window
+        x=(100,0,{'47':0,'27':0,'o':0,'n':0})
+        y=(200,90,{'47':75,'27':9,'o':6,'n':7})
+        intervals=[(180,210),(70,110),(125,148),(130,140),(125,145),(150,150)]
+        r=_irq_window(x,y,intervals)
+        self.assertEqual(r['covered_us'],53)
+        self.assertEqual(r['tracked_irq_us'],[43,53])
+        self.assertEqual(r['marginal_us']['irq47'],[28,53])
+        self.assertEqual(r['one_irq47_at_least_us_if_count_unaliased'],15)
+        self.assertEqual(_irq_window(x,y,[])['covered_us'],0)
+        with self.assertRaises(ValueError):_irq_window(x,y,[(180,177)])
+        with self.assertRaises(ValueError):_irq_window(x,(200,91,y[2]),intervals)
+        with self.assertRaises(ValueError):_irq_window(x,(185,90,y[2]),intervals)
+
+    def test_stream_timer_uses_a_live_same_token_not_a_nearby_firing(self):
+        from service_timing_evidence import _stream_firing
+        t=dict(token=7,fire_token=7,active=1,armed=0,fault=0,result=0,generation=8,fire_generation=8,
+               due_us=100,fire_due_us=100,arm_origin=2,fire_origin=2,armed_us=140,fire_us=146)
+        row=dict(record=dict(generation=8),decision_us=160,target_us=110,cutoff_us=125)
+        timer=_stream_firing(t,row)
+        self.assertEqual((timer['positive_wait_us'],timer['arm_minus_target_us'],timer['fire_minus_cutoff_us']),(6,40,21))
+        for key,val in [('fire_token',6),('result',-12),('fire_generation',7),('arm_origin',0),('active',0),
+                        ('fire_origin',1),('fire_due_us',99),('armed',1),('fault',1),('fire_us',170),('armed_us',150)]:
+            with self.subTest(key=key):self.assertIsNone(_stream_firing(dict(t,**{key:val}),row))
 
     def test_individual_bounds_are_sharp_but_not_jointly_attainable(self):
         from itertools import product

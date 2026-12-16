@@ -1363,7 +1363,94 @@ def _rx_reserve_gaps(data,build,wait,joined):
         out['interpost']=value
 
 
-def periodic_body_rx_wake_observation(data,build,parent,stream,native_epoch,role):
+def _irq_window(begin,end,intervals):
+    """Bound marginal occupancy in a union of local half-open intervals."""
+    start,total,parts=begin
+    stop,last,final=end
+    elapsed=stop-start
+    span=_reserve_irq_interval(start,start,stop,total,last)
+    fields={prefix+k:v for prefix,values in (('x',parts),('r',final)) for k,v in values.items()}
+    outer=_irq_part_bounds(fields,span)
+    totals=outer['interpost_us']
+    completed=outer['completed_mod32']
+    covered=0
+    cursor=start
+    pieces=[]
+    for a,b in sorted(intervals):
+        if not 0<a<=b:
+            raise ValueError('reversed IRQ review interval')
+        left,right=max(a,cursor),min(b,stop)
+        if right>left:
+            covered+=right-left
+            cursor=right
+            pieces.append([left,right])
+    def bounds(n):
+        return [max(0,n-(elapsed-covered)),min(covered,n)]
+    # Completed is modulo 2^32. The peak lower bound only holds if this
+    # short window did not contain an additional full turn of the counter.
+    max47=completed-int(totals['irq27']>0)-int(totals['other']>0)
+    longest=(totals['irq47']+max47-1)//max47 if max47>0 and totals['irq47'] else None
+    return dict(start_us=start,stop_us=stop,elapsed_us=elapsed,outer_us=totals,
+        completed_mod32=completed,one_irq47_at_least_us_if_count_unaliased=longest,
+        portions_us=pieces,covered_us=covered,tracked_irq_us=bounds(span['interpost_irq_us']),
+        marginal_us={k:bounds(n) for k,n in totals.items()})
+
+
+def _stream_firing(t,row):
+    """Latest matching stream timer only. It need not be the wake that serviced this RX."""
+    if (t['result'] or t['fault'] or not t['active'] or t['armed'] or not t['token'] or
+            t.get('arm_origin')!=2 or t.get('fire_origin')!=2 or t['token']!=t['fire_token'] or
+            t['generation']!=t['fire_generation'] or t['generation']!=row['record']['generation'] or
+            t['due_us']!=t['fire_due_us'] or not 0<t['armed_us']<=t['fire_us']<=row['decision_us']):
+        return None
+    due,arm,fire=t['due_us'],t['armed_us'],t['fire_us']
+    return dict(token=t['token'],target_us=due,arm_read_us=arm,fire_us=fire,
+        arm_minus_target_us=arm-due,fire_minus_target_us=fire-due,
+        fire_minus_delivery_us=fire-row['target_us'],fire_minus_cutoff_us=fire-row['cutoff_us'],
+        positive_wait_us=max(0,fire-max(due,arm)))
+
+
+def _irq_windows(wait,joined,timers):
+    """Bind previous exit to reservation, and a reservation to its own later exit."""
+    reservations,exits,owners,records={},{},{},[]
+    for row,out in zip(wait['rows'],joined,strict=True):
+        host,c=row['host_post_context'],row['record']
+        gap=out['interpost']['record']
+        parts=out['interpost']['parts']
+        w=out['receipt']
+        owner=(w['parent'],w['generation'],w['epoch'])
+        rec=dict(slot=w['slot'],group=w['group'],generation=w['generation'],
+                 timer=_stream_firing(timers[c['slot']],row),timer_window=None)
+        records.append(rec)
+        suffixes=('47','27','o','n')
+        start=(host['previous_exit_us'],gap['exit_irq_us'],{k:parts['x'+k] for k in suffixes})
+        end=(w['reserve_us'],gap['reserve_irq_us'],{k:parts['r'+k] for k in suffixes})
+        key=owner+(w['take_token'],w['take_post'])
+        if reservations.setdefault(key,end)!=end:
+            raise ValueError('different reservation snapshots')
+        owners.setdefault(owner,[]).append((c['enqueue_after_us'],c['dequeued_us']))
+        if ((gap['prior_parent'],gap['prior_gen'])!=owner[:2] or not host['previous_post']
+                or w['cancelled'] or gap['exit_token']+1!=w['take_token']
+                or host['previous_post']+1!=w['take_post']):
+            continue
+        old=owner+(gap['exit_token'],host['previous_post'])
+        if exits.setdefault(old,start)!=start:
+            raise ValueError('different Host exit snapshots')
+        t=rec['timer']
+        if t and t['positive_wait_us'] and start[0]<=max(t['arm_read_us'],t['target_us']) and t['fire_us']<=end[0]:
+            rec['timer_window']=_irq_window(start,end,[(max(t['arm_read_us'],t['target_us']),t['fire_us'])])
+    pairs=[]
+    for key in sorted(reservations.keys() & exits.keys()):
+        # Both boundaries must name the same publication and owning stream.
+        # Never sum overlapping waits or assign the whole bound to one RX.
+        a,b=reservations[key],exits[key]
+        pairs.append(dict(parent=key[0],generation=key[1],rx_epoch=key[2],token=key[3],post=key[4],
+                          fifo_wait_union=_irq_window(a,b,owners[key[:3]])))
+    return dict(rows=records,matched_posts=pairs,causation_proven=False,
+                scope='Local TCXO only. Timer is stream context, not r1. Nested IRQs count under the outer id.')
+
+
+def periodic_body_rx_wake_observation(data,build,parent,stream,native_epoch,role,*,irq_windows=False):
     """Opt-in FIFO notification receipts. Shared event writes do not identify a wake cause."""
     result=dict(version=1,observation_pass=False,rows=[],causation_proven=False,rf_proven=False,
         physical_bound_verified=False,full_acceptance=False,
@@ -1427,6 +1514,14 @@ def periodic_body_rx_wake_observation(data,build,parent,stream,native_epoch,role
                 post_enqueue_to_host_enter_us=h['post_enqueue_to_host_enter_us'],
                 host_enter_to_take_us=h['host_enter_to_take_us']))
         _rx_reserve_gaps(data,build,wait,joined)
+        if irq_windows:
+            from wake_budget_evidence import r1_failure_observation
+            if build.get('pcm_rx_reserve_irq_version')!=2:
+                raise ValueError('IRQ windows require version 2 reserve parts')
+            failure=r1_failure_observation(data,parent,stream,owner_revision=2,expected_cycles=2)
+            if not failure['observation_pass']:
+                raise ValueError('invalid retained timer receipts')
+            result['irq_windows']=_irq_windows(wait,joined,{v['slot']:v for v in failure['records']['timers']})
         result.update(observation_pass=True,rows=joined)
     except (KeyError,ValueError,TypeError) as error:
         result.update(error=str(error))
