@@ -96,15 +96,19 @@ def active_uart(raw, receipt, marker):
 def edge_profile(name):
     """Bind each RX_EDGE trace to its own seal, including a fresh T with the previous G."""
     import media_evidence as media
-    if name in (t.AC1_TRIAL, t.PARENT_IV_TRIAL):
+    if name in (t.AC1_TRIAL, t.PARENT_IV_TRIAL, t.CCM_DUAL_TRIAL):
         variant = name == t.PARENT_IV_TRIAL
-        tag = 'PARENT_IV' if variant else 'AC1'
+        dual = name == t.CCM_DUAL_TRIAL
+        tag = 'CCM_DUAL' if dual else 'PARENT_IV' if variant else 'AC1'
         seal = getattr(media, tag + '_SEAL', None)
         require(isinstance(seal, str) and re.fullmatch('[0-9a-f]{64}', seal)
                 and seal not in (media.MEMBER_QUEUE_SEAL, media.MEMBER_AUTH_SEAL,
                                  media.TX_RETIRE_SEAL, media.MEMBER_HISTORY_SEAL)
                 and (not variant or seal != media.AC1_SEAL)
+                and (not dual or seal not in (media.AC1_SEAL, media.PARENT_IV_SEAL))
                 and seal not in SEALS.values(), f'unsealed or crossed {tag} window')
+        if dual:
+            return seal, t.check_ccm_dual_plan
         return seal, t.check_parent_iv_plan if variant else t.check_ac1_plan
     require(name in (t.MEMBER_QUEUE_TRIAL, t.MEMBER_AUTH_TRIAL), 'unknown RX_EDGE window')
     auth = name == t.MEMBER_AUTH_TRIAL
@@ -120,9 +124,10 @@ def read_window(name, out, *, seal=None):
     root = BASE / name
     auth = name == t.MEMBER_AUTH_TRIAL
     variant = name == t.PARENT_IV_TRIAL
-    protected = variant or name == t.AC1_TRIAL
+    dual = name == t.CCM_DUAL_TRIAL
+    protected = variant or dual or name == t.AC1_TRIAL
     if auth or protected:
-        tag = 'PARENT_IV' if variant else ('AC1' if protected else 'MEMBER_AUTH')
+        tag = 'CCM_DUAL' if dual else 'PARENT_IV' if variant else 'AC1' if protected else 'MEMBER_AUTH'
         expected, check = edge_profile(name)
         require(seal == expected and root.resolve() == root, f'unbound {tag} archive')
         if protected:
@@ -150,8 +155,9 @@ def read_window(name, out, *, seal=None):
     require(plan['ws63_trial'] == name and plan['role_order'] == 'FangGe G / WS63 23121309 T'
             and json.loads(read('observe-exits.json')) == dict(ws63=0, fangge=0), 'window identity')
     if auth or protected:
-        scope = [0x230000, t.PARENT_IV_END if variant else t.RX_EDGE_END]
-        readback = t.PARENT_IV_READBACK if variant else (t.AC1_READBACK if protected else t.RX_EDGE_READBACK)
+        scope = [0x230000, t.CCM_DUAL_END if dual else t.PARENT_IV_END if variant else t.RX_EDGE_END]
+        readback = (t.CCM_DUAL_READBACK if dual else t.PARENT_IV_READBACK if variant else
+                    t.AC1_READBACK if protected else t.RX_EDGE_READBACK)
         # verified_announcer checks the original installation, full XIP, marker and plan.
         # Also bind this window's AP1 witnesses to its own seal, even when XIP is unchanged.
         for file in ('result.json', 'readback.cfg', 'openocd.log'):
@@ -164,13 +170,27 @@ def read_window(name, out, *, seal=None):
     require(all(receipt[k] == v for k, v in verified.items())
             and verified['image'] == plan['ws63_signed'] and verified['package_sha256'] == plan['ws63_package']
             and verified['readback_sha256'] == hashes['readback309/application.bin'], 'T image receipt')
+    if dual:
+        # Neither image is inherited. Check the signed G, full span and preserved
+        # extension sector using the same proof as the paired media reviewer.
+        peer = json.loads(read('observed-3372/result.json'))
+        require(peer['paired_ws63'] == verified and peer['hi3372_signed_sha256'] == t.CCM_SELECTOR_SIGNED,
+                'crossed CCM_DUAL observer')
+        g.check_refresh_receipt(root, peer)
+        for key in ('before.bin', 'after.bin', 'before-extension.bin', 'events.jsonl'):
+            read('flash3372/' + key)
+        elf = BASE / 'hi3372-ccm-select-20261216/checked/application.elf'
+        require(g.service_install(root/'flash3372', elf) == g.CCM_SELECTOR_RELEASE,
+                'wrong CCM_DUAL G readback')
+        out['g_readback_sha256'] = hashes['flash3372/after.bin']
     uart = read(UART)
     raw = active_uart(uart, receipt, marker)
     if auth or protected:
         prefix = uart[:receipt['reset_boundary']['offset']]
         require(verified['verified_scope'] == scope and verified['readback_sha256'] == readback
                 and b'RX_EDGE' not in prefix and (not protected or b'QUERY_SUITE_' not in prefix)
-                and (not variant or b'PARENT_IV_RETIRED' not in prefix),
+                and (not variant or b'PARENT_IV_RETIRED' not in prefix)
+                and (not dual or (b'CCM_SELECTOR_RETIRED' not in prefix and b'PARENT_IV_RETIRED' not in uart)),
                 f'wrong {tag} AP1 or boot')
         out['t_ap1_receipt_sha256'] = hashes['readback309/result.json']
     out.update(seal_sha256=digest, uart_sha256=hashes[str(UART)], plan_sha256=hashes['plan.json'],
@@ -259,7 +279,7 @@ def raw_bucket(r8, r10):
 
 
 def parent_drain(raw, tx):
-    """One fixed T window. Native retirement does not establish peer release."""
+    """Exclusive T STOP/fault exit. Native retirement does not establish peer release."""
     from tx_drain_evidence import board, rx_board
     parent = tx['scope']['parent']
     end = row(raw, 'END', 'node fault')
@@ -289,7 +309,7 @@ def parent_drain(raw, tx):
     return 'fault' if fault else 'stop'
 
 
-def program_span(raw, tx, pc, out, *, parent_trial=False):
+def program_span(raw, tx, pc, out, *, check_outlet=False):
     """Use one-new-PDU strict monotonicity, first four armed bases and terminal base.
 
     ws63_native_tx.c:1214-1235,1286-1355. Longest residency need not be last.
@@ -316,9 +336,9 @@ def program_span(raw, tx, pc, out, *, parent_trial=False):
         raise ValueError(', '.join(reasons))
     require(counter['observation_pass'] and counter['samples'] == [s['native'] for s in tx['samples']],
             'unbound TX counter or startup')
-    if parent_trial:
+    if check_outlet:
         out['t_outlet'] = parent_drain(raw, tx)
-    if not parent_trial or out['t_outlet'] == 'fault':
+    if not check_outlet or out['t_outlet'] == 'fault':
         drain = row(raw, 'TX_DRAIN_SCOPE', 'generation started ended collisions held')
         require(drain['generation'] == parent and not any(drain[k] for k in ('started','ended','collisions','held')),
                 'TX_DRAIN_SCOPE')

@@ -186,12 +186,31 @@ class ProtectedAc1(unittest.TestCase):
             probe.assert_not_called()
             read.assert_not_called()
 
+    def test_ccm_dual_is_exclusive_and_does_not_inherit_a_seal(self):
+        self.assertEqual(x.selected_window(['--ccm-dual']), x.CCM_DUAL_TRIAL)
+        with patch('sys.stderr'), self.assertRaises(SystemExit):
+            x.selected_window(['--ccm-dual', '--parent-iv'])
+        with patch.object(x, 'checked_edge_pc') as probe, patch.object(x.old, 'read_window') as read:
+            for seal in (None, '', 'e'*63, x.media.AC1_SEAL, x.media.PARENT_IV_SEAL,
+                         x.media.MEMBER_AUTH_SEAL, x.media.MEMBER_QUEUE_SEAL, *x.old.SEALS.values()):
+                with patch.object(x.media, 'CCM_DUAL_SEAL', seal):
+                    self.assertFalse(x.report(x.CCM_DUAL_TRIAL)['complete'])
+            probe.assert_not_called()
+            read.assert_not_called()
+
+    def test_ccm_dual_uses_two_fresh_images_and_normal_child_initialization(self):
+        self.protected_window(x.CCM_DUAL_TRIAL)
+
     def test_parent_uses_unchanged_g_fresh_t_and_selected_suite(self):
         self.protected_window(x.PARENT_IV_TRIAL)
 
     def protected_window(self, name):
         variant = name == x.PARENT_IV_TRIAL
-        if variant:
+        dual = name == x.CCM_DUAL_TRIAL
+        if dual:
+            plan, seal, pc = x.old.t.ccm_dual_plan(), 'CCM_DUAL_SEAL', 0x34a5ba
+            build, image, xip = x.CCM_DUAL_BUILD, x.old.t.CCM_DUAL_ELF, x.old.t.CCM_DUAL_READBACK
+        elif variant:
             plan, seal, pc = x.old.t.parent_iv_plan(), 'PARENT_IV_SEAL', 0x349dfa
             build, image, xip = x.PARENT_IV_BUILD, x.old.t.PARENT_IV_ELF, x.old.t.PARENT_IV_READBACK
         else:
@@ -205,10 +224,13 @@ class ProtectedAc1(unittest.TestCase):
         tag = b'[AUDIOCTRL] PARENT_IV_RETIRED version=1\r\n'
         if variant:
             raw += b'\r\n' + tag
-        def run(candidate=plan, data=raw, ap1=xip, elf=image, g=x.old.t.MEMBER_AUTH_SIGNED):
+        signed = x.old.t.CCM_SELECTOR_SIGNED if dual else x.old.t.MEMBER_AUTH_SIGNED
+        def run(candidate=plan, data=raw, ap1=xip, elf=image, g=signed, after=x.old.t.CCM_SELECTOR_AFTER):
             def fixture(window, out, *, seal):
                 self.assertEqual((window, seal), (name, 'e'*64))
                 out.update(t_ap1=ap1, t_elf=elf, g_signed=g)
+                if dual:
+                    out.update(g_readback_sha256=after)
                 return data, candidate, None, None, None
             with patch.object(x.old, 'read_window', side_effect=fixture):
                 result = x.report(name)
@@ -226,6 +248,15 @@ class ProtectedAc1(unittest.TestCase):
             run(elf=x.RX_EDGE_ELF)
             run(g=x.old.t.MEMBER_QUEUE_SIGNED)
             run(data=raw + tag)
+            if dual:
+                run(candidate=x.old.t.parent_iv_plan())
+                run(candidate=x.old.t.ac1_plan())
+                run(candidate=plan | dict(ccm_dual_version=True))
+                run(candidate=plan | dict(hi3372_trial=x.MEMBER_AUTH_TRIAL))
+                run(g=x.old.t.MEMBER_AUTH_SIGNED)
+                run(after=x.old.t.MEMBER_AUTH_AFTER)
+                run(elf=x.AC1_ELF)
+                run(ap1=x.old.t.PARENT_IV_READBACK)
             if variant:
                 run(candidate=x.old.t.ac1_plan())
                 run(candidate=plan | dict(vendor_parent_iv_version=True))
@@ -247,6 +278,10 @@ class ProtectedAc1(unittest.TestCase):
     def test_real_parent_clock_callers_and_rx_before_rejection(self):
         self.linked_sites(x.PARENT_IV_BUILD, 0x349dfa, 0x6ec64, 0x337800, 0xb8)
 
+    @unittest.skipUnless((x.old.BASE / x.CCM_DUAL_BUILD / 'manifest.json').is_file(), 'CDC1 ELF required')
+    def test_real_dual_clock_callers_edge_and_selector_before_admission(self):
+        self.linked_sites(x.CCM_DUAL_BUILD, 0x34a5ba, 0x6f424, 0x337fc0, None)
+
     def linked_sites(self, build, expected, size, base, shift):
         from native_prepare_evidence import section_bytes
         root = x.old.BASE / build
@@ -263,14 +298,23 @@ class ProtectedAc1(unittest.TestCase):
             with patch('native_prepare_evidence.section_bytes', side_effect=[host, btc]):
                 return x.edge_return_pc(b'', text, build=build)
         self.assertEqual(pc(), expected)
-        row = f'{0x27f4e6+shift:08x} 00000092 t rxpd_edge'
+        if build == x.CCM_DUAL_BUILD:
+            edge, free = 0x27f702, 0x28fff0
+            sites = (0x278f16, 0x278f20, 0x278f24, 0x34a560, 0x34a5b6, 0x34b328,
+                     0x2805f0, 0x2805f4, 0x28062e, 0x28065c, 0x28067c, 0x2806b2, 0x2806d6,
+                     0x2806da, 0x2806de, 0x2806e8, 0x27f72a, 0x27f776)
+        else:
+            edge, free = 0x27f4e6+shift, 0x28fd50+shift
+            sites = tuple(site+(base-0x337680 if site >= 0x337680 else shift)
+                          for site in (0x278cf6, 0x278d00, 0x278d04, 0x349c20, 0x349c76, 0x34a9e8,
+                                       0x2803d6, 0x2803da, 0x280446, 0x280464, 0x27f50e, 0x27f55a))
+        row = f'{edge:08x} 00000092 t rxpd_edge'
         for wrong in (symbols.replace(row, row.replace(' t ', ' T ')),
-                      symbols.replace(f'{0x28fd50+shift:08x}', '0028f9c4'), symbols + row + '\n'):
+                      symbols.replace(f'{free:08x}', '0028f9c4'), symbols + row + '\n'):
             with self.assertRaisesRegex(ValueError, 'FUNC identity'):
                 pc(wrong)
-        for site in (0x278cf6, 0x278d00, 0x278d04, 0x349c20, 0x349c76, 0x34a9e8, 0x2803d6,
-                     0x2803da, 0x280446, 0x280464, 0x27f50e, 0x27f55a):
-            data, i = (btc, site-0x337680) if site >= 0x337680 else (host, site+shift-0x238690)
+        for site in sites:
+            data, i = (btc, site-base) if site >= base else (host, site-0x238690)
             data[i] ^= 1
             with self.subTest(site=hex(site)), self.assertRaises(ValueError):
                 pc()

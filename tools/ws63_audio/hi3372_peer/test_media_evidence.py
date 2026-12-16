@@ -8,6 +8,59 @@ from observe_3372 import ARTIFACTS, HOST_CANCEL_TRIAL, GROUP_INSTALL_TRIAL, LINK
 
 
 class TxRetireEvidence(unittest.TestCase):
+    def test_ccm_dual_only_uses_its_own_installation_and_45_records(self):
+        import hashlib
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import observe_309 as t
+        import observe_3372 as g
+        from iob_control_evidence import sha
+        plan = t.ccm_dual_plan()
+        release = g.CCM_SELECTOR_RELEASE
+        self.assertEqual(len(g.records_for(release.layout)), 45)
+        self.assertIn('ccm-selector', dict(g.records_for(release.layout)))
+        self.assertIn(plan['signed'], g.HOST_FIXED_IMAGES)
+        self.assertIn(plan['signed'], g.HOST_OWNER_IMAGES)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(g, 'ARTIFACTS', Path(tmp)):
+            root = Path(tmp)/t.CCM_DUAL_TRIAL
+            out, start = root/'observed-3372', root/'hi3372-boot-records'
+            for folder in (out, start, root/'observe', root/'flash309', root/'passive-transition'):
+                folder.mkdir(parents=True)
+            plan_bytes = json.dumps(plan).encode()
+            boot = b'PEER_STAGE_OK=boot\nserial=' + g.PROBE.encode()+b'\n'
+            marker = dict(serial=t.SERIAL, text=t.ANNOUNCE.decode(), uart_offset=0, receipt_monotonic_ns=2)
+            gate = dict(window=root.name, stage='before-init', signed=release.signed, flags='ccm-selector-1',
+                        plan_sha256=sha(plan_bytes), armed_ns=1)
+            receipt = dict(signed=release.signed, boot_rx='cold')
+            proof = root/'flash3372'
+            info = dict(serial=g.PROBE, marker_seen_ns=3, pmu_launch_ns=4, record_capture_ns=5,
+                        marker=marker, boot_exit=0, snapshot_exit=0, vendor_install_boot_sha256=sha(boot))
+            other = dict(serial=t.SERIAL, reset_boundary=dict(offset=0))
+            for path, value in ((root/'plan.json', plan_bytes), (out/'normal-restart.log', boot),
+                                (out/'armed', b'1'), (root/'observe/announce-request.json', marker),
+                                (root/'observe-exits.json', dict(ws63=0,fangge=0)), (start/'result.json', receipt)):
+                path.write_bytes(value if isinstance(value,bytes) else json.dumps(value).encode())
+            def inspect(preflight):
+                (out/'tcl-preflight.json').write_text(json.dumps(preflight))
+                sums = ''.join(hashlib.sha256(path.read_bytes()).hexdigest()+'  ./'+str(path.relative_to(root))+'\n'
+                               for path in root.rglob('*') if path.is_file() and path.name!='SHA256SUMS')
+                (root/'SHA256SUMS').write_text(sums)
+                with patch.object(m, 'CCM_DUAL_SEAL', sha(sums.encode())):
+                    m.cancel_inputs(root, info, other, t.ANNOUNCE, None)
+            with patch.object(g, 'service_install', return_value=release) as install, patch.object(
+                    g, 'normal_boot', return_value='cold'), patch.object(g, '_ccm_idle') as idle, patch.object(
+                    g, '_handoff_witnesses') as records, patch.object(m, 'paired_media',
+                    side_effect=ValueError('fixture ends before media')):
+                with self.assertRaisesRegex(ValueError, 'unbound ordinary'):
+                    inspect(gate | dict(flags='member-auth-1'))
+                install.assert_not_called()
+                with self.assertRaisesRegex(ValueError, 'fixture ends before media'):
+                    inspect(gate)
+                install.assert_called_once_with(proof, Path(tmp)/'hi3372-ccm-select-20261216/checked/application.elf')
+                idle.assert_called_once_with(start, proof, release.layout, receipt)
+                records.assert_called_once_with(out, proof, info, release.layout, 45)
+
     def test_new_receipt_cannot_borrow_member_clock_seal(self):
         import tempfile
         from pathlib import Path

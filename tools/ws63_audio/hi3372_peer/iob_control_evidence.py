@@ -776,11 +776,11 @@ def iv_receive_counts(track, native, delivery, length=None, *, detail=False):
 
 def iv_window(trial, *, detail=False):
     """Use the signed-image, actual START and ownership gates of the existing paired reviewer."""
-    from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL
-    if trial.name in (AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL):
+    from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL, CCM_DUAL_TRIAL
+    if trial.name in (AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL, CCM_DUAL_TRIAL):
         from tx_retire_relation import edge_profile
         edge_profile(trial.name)
-        require(trial == ARTIFACTS/trial.name and trial.resolve() == trial, 'wrong MEMBER_AUTH phase')
+        require(trial == ARTIFACTS/trial.name and trial.resolve() == trial, 'wrong protected phase')
     return _protected_window(trial,media_review(trial),detail=detail)
 
 
@@ -788,7 +788,8 @@ def _protected_track(trial,report):
     """The paired reviewer already checked the images, boot and complete seal."""
     import map_replay
     import observe_309 as t
-    if trial.name in (t.MEMBER_QUEUE_TRIAL, t.MEMBER_AUTH_TRIAL, t.AC1_TRIAL, t.PARENT_IV_TRIAL):
+    if trial.name in (t.MEMBER_QUEUE_TRIAL, t.MEMBER_AUTH_TRIAL, t.AC1_TRIAL, t.PARENT_IV_TRIAL,
+                      t.CCM_DUAL_TRIAL):
         from rx_edge import replay_window
         from tx_retire_relation import edge_profile, read_window
         seal, check = edge_profile(trial.name)
@@ -809,6 +810,20 @@ def _protected_track(trial,report):
     track=map_replay.replay(active,require_event_track=True,require_rx_stamps=True,
         vendor_child_map_version=1,vendor_rx_base_version=1,vendor_b2_map_version=1,vendor_tx_pd_version=1)
     return raw,active,track
+
+
+def _cdc_no_fault(active, generation):
+    # audio_pcm_endpoint.c:first_failure_report omits both CORE_FAULT
+    # records when FIRST_FAILURE.result == 0. Require a positive clean
+    # terminal witness instead of treating a missing record as success.
+    first = _row(active, 'FIRST_FAILURE', 'version parent result irq', 'PCM')
+    end = _row(active, 'END', 'node fault irq', 'PCM')
+    source = _row(active, 'SOURCE_RUN', 'version parent irq', 'PCM')
+    require(first and end and source and first['parent'] == source['parent'] == generation
+            and first['version'] == source['version'] == 1 and end['node'] == 2
+            and first['result'] == end['fault'] == first['irq'] == end['irq'] == source['irq'] == 0
+            and b'[AUDIOPCM] CORE_FAULT' not in active and b'[AUDIOPCM] FAULT_SOURCE_RUN' not in active,
+            'unbound CDC1 normal endpoint exit')
 
 
 def _protected_window(trial,report, *, detail=False):
@@ -841,6 +856,12 @@ def _protected_window(trial,report, *, detail=False):
     g_trace=report['boundary']['complete'] and not any(v['overflow'] for v in samples.values())
     credit=report['credit_tail']['samples']
     run='FAULT_SOURCE_RUN' if 'FAULT_SOURCE_RUN' in ws else 'SOURCE_RUN'
+    from observe_309 import CCM_DUAL_TRIAL
+    if trial.name == CCM_DUAL_TRIAL and run == 'SOURCE_RUN' and end['fault'] == 0:
+        _cdc_no_fault(active,setup['generation'])
+        core = None
+    else:
+        core = single('CORE_FAULT')
     return dict(window=trial.name,manifest=report['manifest'],uart_sha256=sha(raw),binding=report['binding'],
                 link=link,events=track['event_track'],t_native=counts,error_fields=lengths,
                 first_t_loaded=tx[0]['event'],g_started=report['start'],g_install=report['group_install'],
@@ -855,7 +876,7 @@ def _protected_window(trial,report, *, detail=False):
                              submitted=end['submitted'],received=end['received'],bad=end['bad'],
                              duplicate=end['duplicate'],consumed=cons['consumed'],zero=cons['zero']),
                 t_rx_service=single('RX_SERVICE'),t_periodic=single('RX_PERIODIC'),
-                t_core=single('CORE_FAULT'),t_stats=single('STATS'),
+                t_core=core,t_stats=single('STATS'),
                 t_tx=ws.get('fault_tx_final'),t_native_tx=single('TX_LEDGER'),t_pools=report['ws63_pools'],
                 g_at_down=credit['down'],g_after_return=credit['after'],g_after_down=report['loss_tail'],
                 normal_release=report['normal_release'],terminal_loss=report['terminal_loss'],
@@ -1371,6 +1392,7 @@ if __name__ == '__main__':
     mode.add_argument('--rx-rejection', action='store_true', help='compare RX_LEAD against archived per-role RX errors')
     mode.add_argument('--control-order', action='store_true', help='local fault timing in the three earlier windows')
     mode.add_argument('--iv-order', action='store_true', help='compare the two frozen protected 309 initialization orders')
+    mode.add_argument('--ccm-dual-flow', action='store_true', help='replay only the sealed CDC1 G/T receive flow')
     mode.add_argument('--parent-iv-flow', action='store_true', help='report receive flow for the single installed-parent input trial')
     mode.add_argument('--ac1-flow', action='store_true', help='verify the protected AC1 window and report its receive flow')
     mode.add_argument('--rx-flow', action='store_true', help='separate raw, queried, offered and queued counts in MEMBER_AUTH')
@@ -1378,7 +1400,8 @@ if __name__ == '__main__':
     mode.add_argument('--member-cadence', action='store_true', help='test the G clock against bracketed event advances')
     mode.add_argument('--member-clock', action='store_true', help='compare the sealed G clock window with IV_LAST')
     args = parser.parse_args()
-    if (args.iv_order or args.rx_flow or args.ac1_flow or args.parent_iv_flow or args.unicast_label or args.member_cadence or args.member_clock) and (
+    if (args.iv_order or args.rx_flow or args.ac1_flow or args.parent_iv_flow or args.ccm_dual_flow or
+            args.unicast_label or args.member_cadence or args.member_clock) and (
             args.export or args.root!=ARTIFACTS or args.sdk!=SDK):
         parser.error('comparison requires the original sealed windows and no export')
     if (args.control_order or args.rx_rejection or args.member_history or args.install_check) and args.export:
@@ -1386,9 +1409,10 @@ if __name__ == '__main__':
     if args.ccm_selector:
         from ccm_selector import audit
         report = audit(args.root, args.sdk, args.export)
-    elif args.rx_flow or args.ac1_flow or args.parent_iv_flow:
-        from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL
-        target = PARENT_IV_TRIAL if args.parent_iv_flow else AC1_TRIAL if args.ac1_flow else MEMBER_AUTH_TRIAL
+    elif args.rx_flow or args.ac1_flow or args.parent_iv_flow or args.ccm_dual_flow:
+        from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL, CCM_DUAL_TRIAL
+        target = (CCM_DUAL_TRIAL if args.ccm_dual_flow else PARENT_IV_TRIAL if args.parent_iv_flow else
+                  AC1_TRIAL if args.ac1_flow else MEMBER_AUTH_TRIAL)
         flow = iv_window(ARTIFACTS/target, detail=True)
         report = {k:flow[k] for k in ('window','manifest','binding','uart_sha256','t_native','t_rx_service',
                                       't_periodic','t_media','g_host','g_media','normal_release')}

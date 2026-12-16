@@ -166,6 +166,9 @@ class CaptureBoundary(unittest.TestCase):
     def test_parent_uses_only_this_boot_and_its_own_full_xip(self):
         self.full_readback('PARENT_IV', r.t.parent_iv_plan)
 
+    def test_ccm_dual_two_installations_and_no_prior_selector(self):
+        self.full_readback('CCM_DUAL', r.t.ccm_dual_plan)
+
     def full_readback(self, tag, plan_fn):
         import json
         import tempfile
@@ -173,7 +176,8 @@ class CaptureBoundary(unittest.TestCase):
         from unittest.mock import patch
         import media_evidence as media
         name = getattr(r.t, tag + '_TRIAL')
-        end = 0x3c5000 if tag == 'AC1' else 0x3c6000
+        dual = tag == 'CCM_DUAL'
+        end = r.t.CCM_DUAL_END if dual else 0x3c5000 if tag == 'AC1' else 0x3c6000
         self.assertEqual(r.t._readback_end(name), end)
         app = b'A'*(end-0x230000)
         digest = hashlib.sha256(app).hexdigest()
@@ -181,7 +185,7 @@ class CaptureBoundary(unittest.TestCase):
                 patch.object(r.t, tag + '_READBACK', digest):
             root = Path(tmp) / name
             plan = plan_fn()
-            self.assertEqual((plan['hi3372_trial'], plan['ws63_trial']), (r.t.MEMBER_AUTH_TRIAL, name))
+            self.assertEqual((plan['hi3372_trial'], plan['ws63_trial']), (name if dual else r.t.MEMBER_AUTH_TRIAL, name))
             self.assertEqual(plan['ws63_flash_range'], [0x230000, end])
             image = dict(image=plan['ws63_signed'], package_sha256=plan['ws63_package'],
                          verified_scope=plan['ws63_flash_range'], readback_sha256=digest)
@@ -190,6 +194,10 @@ class CaptureBoundary(unittest.TestCase):
                      str(r.UART):self.raw, 'readback309/result.json':b'result',
                      'readback309/readback.cfg':b'cfg', 'readback309/openocd.log':b'log',
                      'readback309/application.bin':app}
+            if dual:
+                files['observed-3372/result.json'] = dict(paired_ws63=image, hi3372_signed_sha256=plan['signed'])
+                for key in ('before.bin', 'after.bin', 'before-extension.bin', 'events.jsonl'):
+                    files['flash3372/'+key] = key.encode()
             def seal_files():
                 entries = []
                 for key, value in files.items():
@@ -203,6 +211,14 @@ class CaptureBoundary(unittest.TestCase):
             def read(seal):
                 with patch.object(media, tag + '_SEAL', seal, create=True), patch.object(
                         r.t, 'verified_announcer', return_value=image):
+                    if dual:
+                        with patch.object(r.g, 'check_refresh_receipt') as check, patch.object(
+                                r.g, 'service_install', return_value=r.g.CCM_SELECTOR_RELEASE) as install:
+                            result = r.read_window(name, {}, seal=seal)
+                            check.assert_called_once_with(root, files['observed-3372/result.json'])
+                            install.assert_called_once_with(root/'flash3372',
+                                Path(tmp)/'hi3372-ccm-select-20261216/checked/application.elf')
+                            return result[0]
                     return r.read_window(name, {}, seal=seal)[0]
             seal = seal_files()
             self.assertEqual(read(seal), self.active)
@@ -223,8 +239,21 @@ class CaptureBoundary(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'AP1 or boot'):
                 read(seal_files())
 
-            if tag == 'PARENT_IV':
-                stale = b'PARENT_IV_RETIRED '
+            if dual:
+                files[str(r.UART)] = self.raw
+                files['observe/result.json']['uart_sha256'] = hashlib.sha256(self.raw).hexdigest()
+                seal = seal_files()
+                for key in ('flash3372/after.bin', 'flash3372/before-extension.bin', 'observed-3372/result.json'):
+                    (root/key).write_bytes(b'stale')
+                    with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'hash mismatch'):
+                        read(seal)
+                    seal = seal_files()
+                files['observed-3372/result.json']['hi3372_signed_sha256'] = r.t.MEMBER_AUTH_SIGNED
+                with self.assertRaisesRegex(ValueError, 'crossed CCM_DUAL'):
+                    read(seal_files())
+                files['observed-3372/result.json']['hi3372_signed_sha256'] = plan['signed']
+            if tag == 'PARENT_IV' or dual:
+                stale = b'CCM_SELECTOR_RETIRED ' if dual else b'PARENT_IV_RETIRED '
                 files[str(r.UART)] = stale + self.raw[len(stale):]
                 files['observe/result.json']['uart_sha256'] = hashlib.sha256(files[str(r.UART)]).hexdigest()
                 with self.assertRaisesRegex(ValueError, 'AP1 or boot'):

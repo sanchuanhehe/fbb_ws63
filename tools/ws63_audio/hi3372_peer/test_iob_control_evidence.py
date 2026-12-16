@@ -102,6 +102,28 @@ class Selector(unittest.TestCase):
 
 class QueuePhase(unittest.TestCase):
     def test_auth_needs_an_independent_seal_and_the_same_reviewed_edge(self):
+        import observe_309 as t
+        self.checked_protected_edge(t.member_auth_plan, t.MEMBER_AUTH_TRIAL, 'MEMBER_AUTH_SEAL')
+
+    def test_ccm_dual_stop_requires_positive_clean_endpoint_exit(self):
+        from iob_control_evidence import _cdc_no_fault
+        end = b'[AUDIOPCM] END node=2 fault=0 irq=0\r\n'
+        first = b'[AUDIOPCM] FIRST_FAILURE version=1 parent=7 result=0 irq=0\r\n'
+        source = b'[AUDIOPCM] SOURCE_RUN version=1 parent=7 irq=0\r\n'
+        raw = end + first + source
+        _cdc_no_fault(raw, 7)
+        for rejected in (first+source, end+source, end+first, raw+source, raw+first, raw+end,
+                         raw.replace(b'parent=7',b'parent=8',1),raw.replace(b'result=0',b'result=-8'),
+                         raw.replace(b'fault=0',b'fault=-8'), raw+b'[AUDIOPCM] CORE_FAULT_RX',
+                         raw+b'[AUDIOPCM] CORE_FAULT ', raw+b'[AUDIOPCM] FAULT_SOURCE_RUN '):
+            with self.assertRaisesRegex(ValueError, 'normal endpoint'):
+                _cdc_no_fault(rejected, 7)
+
+    def test_ccm_dual_rejects_unsealed_or_crossed_review(self):
+        import observe_309 as t
+        self.checked_protected_edge(t.ccm_dual_plan, t.CCM_DUAL_TRIAL, 'CCM_DUAL_SEAL')
+
+    def checked_protected_edge(self, generate, trial, seal_key):
         import tempfile
         from pathlib import Path
         import iob_control_evidence as phase
@@ -110,16 +132,16 @@ class QueuePhase(unittest.TestCase):
         from rx_edge import replay_window
         from test_rx_edge import insert, sample
         with tempfile.TemporaryDirectory() as tmp, patch.object(phase, 'ARTIFACTS', Path(tmp)):
-            root = Path(tmp)/t.MEMBER_AUTH_TRIAL
-            with patch.object(media, 'MEMBER_AUTH_SEAL', None), patch.object(phase, 'media_review') as review:
+            root = Path(tmp)/trial
+            with patch.object(media, seal_key, None), patch.object(phase, 'media_review') as review:
                 with self.assertRaises(ValueError):
                     phase.iv_window(root)
                 review.assert_not_called()
             raw = insert(*sample())
-            plan, seal = t.member_auth_plan(), 'e'*64
+            plan, seal = generate(), 'e'*64
             edge = replay_window(raw,plan)['rx_edge']
             report = dict(window=root.name, manifest=seal, rx_edge=edge)
-            with patch.object(media, 'MEMBER_AUTH_SEAL', seal), patch('tx_retire_relation.read_window') as read:
+            with patch.object(media, seal_key, seal), patch('tx_retire_relation.read_window') as read:
                 for changed in (dict(window=t.MEMBER_QUEUE_TRIAL), dict(manifest=media.MEMBER_QUEUE_SEAL)):
                     with self.assertRaises(ValueError):
                         phase._protected_track(root, report | changed)

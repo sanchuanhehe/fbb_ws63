@@ -179,18 +179,15 @@ def one(raw, name):
     return fields
 
 
-def binding(raw, m, live):
-    """Check a single G member, T installation, two G sync reads and both CRC inputs."""
+def radio_identity(raw, m, g):
+    """Public T radio and B0 comparison. Caller must bind G and the active boot."""
+    t = m['identity']
+    require(t['role'] == 1 and t['installation'] == 1 and g['instant'] == m['anchor']
+            and m['group_ticks'] == 80, 'unbound G/T OPEN')
     child = one(raw, 'QUERY_VENDOR_CHILD')
     observed = one(raw, 'QUERY_VENDOR_CRC')
     radio = one(raw, 'QUERY_VENDOR_RADIO_CRC')
     phy = one(raw, 'QUERY_VENDOR_RADIO')
-    t = m['identity']
-    g = live['identity']
-    require(m['replayable'] and t['role'] == 1 and t['installation'] == 1
-            and live['uart_sha256'] == m['sha256'] == hashlib.sha256(raw).hexdigest()
-            and live['ap0']['map_fields_bound'] and g['instant'] == m['anchor']
-            and m['group_ticks'] == 80, 'unbound G/T OPEN')
     for record in (child, observed):
         require((int(record['generation']), int(record['epoch']), int(record['handle'])) ==
                 (t['parent'], t['child'], t['handle']), 'foreign child')
@@ -201,13 +198,8 @@ def binding(raw, m, live):
             and phy['period_g'] == phy['period_t'] == '10000'
             and phy['pdu_g'] == phy['pdu_t'] == '327', 'not the reviewed FT1 A3 radio configuration')
     sync = encode(pid, 0)
-    ap = live['ap0']['tx_pd']
     require(child['installed'] == child['scheduled'] == '1' and child['phy_result'] == '0'
-            and pid == int(g['pid'], 16) and sync == m['sync_word']
-            and ap['configuration_stable'] and len(ap['reads']) == 2
-            and all(r['sync_word'] == sync and r['member48'] & 511 == 13 and
-                    r['sed180_low9'] == 13 and r['sed100'] == 26 for r in ap['reads']),
-            'wrong fixed FT1 pair or slot geometry')
+            and pid == int(g['pid'], 16) and sync == m['sync_word'], 'wrong fixed FT1 pair')
     require(observed['result'] == observed['diff'] == observed['saturated'] == '0'
             and observed['valid'] == '3' and int(observed['checks']) > 0
             and observed['before'] == observed['after'] == observed['latest'] ==
@@ -218,8 +210,25 @@ def binding(raw, m, live):
             'unbound B0 CRC')
     return dict(pid=pid, sync=sync, phy=phy, crc_inputs=dict(installed=int(child['sed_crc'],16), b0=initial),
                 checks=int(observed['checks']), t=t, anchor=g['instant'],
-                g={k:g[k] for k in ('g_generation','g_connection','g_handle','external_set','label','member_slot')},
-                atomic_g_read=live['ap0']['whole_read_equal'], map_observation_errors=live['errors'])
+                g={k:g[k] for k in ('g_generation','g_connection','g_handle','external_set','label','member_slot')})
+
+
+def binding(raw, m, live):
+    """Check a single G member, T installation, two G sync reads and both CRC inputs."""
+    t = m['identity']
+    g = live['identity']
+    require(m['replayable'] and t['role'] == 1 and t['installation'] == 1
+            and live['uart_sha256'] == m['sha256'] == hashlib.sha256(raw).hexdigest()
+            and live['ap0']['map_fields_bound'] and g['instant'] == m['anchor']
+            and m['group_ticks'] == 80, 'unbound G/T OPEN')
+    result = radio_identity(raw, m, g)
+    sync = result['sync']
+    ap = live['ap0']['tx_pd']
+    require(ap['configuration_stable'] and len(ap['reads']) == 2
+            and all(r['sync_word'] == sync and r['member48'] & 511 == 13 and
+                    r['sed180_low9'] == 13 and r['sed100'] == 26 for r in ap['reads']),
+            'wrong fixed FT1 pair or slot geometry')
+    return dict(result, atomic_g_read=live['ap0']['whole_read_equal'], map_observation_errors=live['errors'])
 
 
 def evidence(trial):
@@ -230,6 +239,17 @@ def evidence(trial):
     config = json.loads(plan)
     passive_transition.check_window(config)
     require(config['ws63_trial'] == trial.name and config['tx_wire_version'] == 1, 'wrong observation')
+    record, channels, uart = dual_record(trial, plan)
+    t = map_replay.window(trial, require_event_track=True, explain_events=True, require_rx_stamps=True, by_revision=True)
+    live = live_map.review(trial)
+    identity = binding(uart, t, live)
+    return record, identity, channels, t, tx_pd_startup(uart)
+
+
+def dual_record(trial, plan):
+    """Shared receipt and raw IQ checks, after a caller-specific frozen plan gate."""
+    import passive_transition
+    config = json.loads(plan)
     p = trial/'passive-transition'
     receipt = json.loads((p/'result.json').read_bytes())
     meta = json.loads((p/'receiver.json').read_bytes())
@@ -269,9 +289,6 @@ def evidence(trial):
                 'dual stream differs from ADC')
         channels[i+1] = samples
     uart = (trial/'observe/23121309.uart.bin').read_bytes()
-    t = map_replay.window(trial, require_event_track=True, explain_events=True, require_rx_stamps=True, by_revision=True)
-    live = live_map.review(trial)
-    identity = binding(uart, t, live)
     trigger = receipt['trigger']
     conn = trigger['connected']
     announce = trigger['announcement']
@@ -288,8 +305,8 @@ def evidence(trial):
                   extra_to_launch_ns=receipt['prepare_ns'], host_read_s=cap['host_elapsed_s'],
                   receiver_read_s=cap['command_elapsed_s'], first_output_seen_s=cap['first_output_delay_s'],
                   sample_loss=cap['sample_loss'], nominal_s=SCANS/RATE,
-                  source_overlap_by_clocks=False, raw_uart_sha256=t['sha256'])
-    return record, identity, channels, t, tx_pd_startup(uart)
+                  source_overlap_by_clocks=False, raw_uart_sha256=hashlib.sha256(uart).hexdigest())
+    return record, channels, uart
 
 
 def profile(row):
@@ -753,6 +770,18 @@ def slot_review(base, edge, channels, table):
                       '1.5 MHz is descriptive only. No MIC, receive aperture or delivery verdict.')
 
 
+def dual_scan(channels, identity, workers, *, edge_review=False):
+    """Search both views. Do not use a payload, event or CRC to set timing."""
+    centres = EDGE_BINS if edge_review else CENTRES
+    def run(task):
+        n, centre = task
+        return [dict(channel=n, **r) for r in scan_channel(channels[n], centre, identity['sync'],
+                                                          identity['crc_inputs'], edge_review=edge_review)]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        rows = [r for block in pool.map(run, [(n,c) for n in channels for c in centres]) for r in block]
+    return rows
+
+
 def scan(trial, workers, *, edge_review=False, envelope=False, slots=None, tx_coverage=None):
     require(sum((edge_review, envelope, slots is not None, tx_coverage is not None)) <= 1, 'choose one diagnostic')
     record, identity, channels, m, startup = evidence(trial)
@@ -791,13 +820,7 @@ def scan(trial, workers, *, edge_review=False, envelope=False, slots=None, tx_co
                         coverage=coverage(table,timing['first_tx'],timing['crc24_fits']),
                         activity=rx2_activity(channels[2],timing['joins'],len(table)),
                         performance_eligible=False)
-    centres = EDGE_BINS if edge_review else CENTRES
-    def run(task):
-        n, centre = task
-        return [dict(channel=n, **r) for r in scan_channel(channels[n], centre, identity['sync'],
-                                                          identity['crc_inputs'], edge_review=edge_review)]
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        rows = [r for block in pool.map(run, [(n,c) for n in channels for c in centres]) for r in block]
+    rows = dual_scan(channels, identity, workers, edge_review=edge_review)
     packets = combine(rows)
     if edge_review:
         return dict(version=1, scope='Offline digital edges only. Aliasing and attenuation unknown. '

@@ -1448,6 +1448,8 @@ MEMBER_CLOCK_SEAL = 'f9d09b257eafacff36de3ef81be0995b3b992db23b87cb55a2998f2c060
 TX_RETIRE_SEAL = 'da0098522491fd925e4918445540137eb4b121e47d61eb79f2f1005e3e3bfc46'
 
 
+# Only the completed endpoint archive's SHA256SUMS may be pinned here.
+CCM_DUAL_SEAL = None
 PARENT_IV_SEAL = 'a93c7b14fdeded214e9fd709de114a9e8087ab5ca8b9d07b21b85b4531f29f0e'
 AC1_SEAL = 'cdd457042f23bf09f2f37c6611687244f36a2eadb90106c5bc120a8f11c859b1'
 MEMBER_AUTH_SEAL = 'bd6a64991bf3fa9867446e208594611f87aff62c95102b1f83d2215499742575'
@@ -1465,9 +1467,10 @@ def cancel_inputs(root, g, t, uart, read):
     retire = root == peer.ARTIFACTS/peer.TX_RETIRE_TRIAL
     history = root == peer.ARTIFACTS/peer.MEMBER_HISTORY_TRIAL
     queue = root == peer.ARTIFACTS/peer.MEMBER_QUEUE_TRIAL
+    dual = root == peer.ARTIFACTS/peer.CCM_DUAL_TRIAL
     parent_input = root == peer.ARTIFACTS/peer.PARENT_IV_TRIAL
     ac1 = parent_input or root == peer.ARTIFACTS/peer.AC1_TRIAL
-    auth = ac1 or root == peer.ARTIFACTS/peer.MEMBER_AUTH_TRIAL
+    auth = dual or ac1 or root == peer.ARTIFACTS/peer.MEMBER_AUTH_TRIAL
     measured = auth or queue or history or retire or root == peer.ARTIFACTS/peer.MEMBER_CLOCK_TRIAL
     check = measured or links or root == peer.ARTIFACTS/peer.GROUP_INSTALL_TRIAL
     installation = (peer.ARTIFACTS/peer.MEMBER_AUTH_TRIAL if ac1 else
@@ -1478,7 +1481,12 @@ def cancel_inputs(root, g, t, uart, read):
         folder_name, flag, objects = 'hi3372-group-install-20261213/checked', 'group-install-1', 40
         if links:
             seal = IV_LAST_SEAL if iv_last else LINK_CHECK_SEAL
-        if auth:
+        if dual:
+            from tx_retire_relation import edge_profile
+            seal, check_plan = edge_profile(root.name)
+            release_id = peer.CCM_SELECTOR_RELEASE
+            folder_name, flag, objects = 'hi3372-ccm-select-20261216/checked', 'ccm-selector-1', 45
+        elif auth:
             seal = PARENT_IV_SEAL if parent_input else AC1_SEAL if ac1 else MEMBER_AUTH_SEAL
             release_id = peer.MEMBER_AUTH_RELEASE
             folder_name, flag, objects = 'hi3372-member-auth-20261214/checked', 'member-auth-1', 44
@@ -1504,8 +1512,13 @@ def cancel_inputs(root, g, t, uart, read):
     armed = int((out/'armed').read_text())
     marker = json.loads((root/'observe/announce-request.json').read_bytes())
     peer.accept_marker(marker,armed,g['marker_seen_ns'])
-    require(not (root/'passive-transition').exists()
-            and (root/'flash309').exists() == (links or retire or queue or ac1) and not (out/'live-map-go').exists()
+    auxiliary = root/'passive-transition'
+    if dual:
+        check_plan(json.loads(plan))
+        require(not auxiliary.is_symlink() and (not auxiliary.exists() or auxiliary.is_dir()),
+                'invalid auxiliary location')
+    require((dual or not auxiliary.exists())
+            and (root/'flash309').exists() == (links or retire or queue or ac1 or dual) and not (out/'live-map-go').exists()
             and json.loads((root/'observe-exits.json').read_bytes()) == dict(ws63=0,fangge=0)
             and gates['window']==root.name and gates['stage']=='before-init'
             and gates['signed']==release_id.signed and gates['flags']==flag
@@ -1525,9 +1538,12 @@ def cancel_inputs(root, g, t, uart, read):
     require(release == release_id and
             peer.normal_boot(installation/'first-boot',proof,release)==receipt['boot_rx'] and
             receipt['signed']==release_id.signed, 'missing cold installation or boot')
-    for folder, result in ((start,receipt),(out,g)):
-        peer._handoff_witnesses(folder,proof,result,release.layout,objects)
-    peer.check_idle_records(start,release.layout)
+    if dual:
+        peer._ccm_idle(start, proof, release.layout, receipt)
+    else:
+        peer._handoff_witnesses(start,proof,receipt,release.layout,objects)
+        peer.check_idle_records(start,release.layout)
+    peer._handoff_witnesses(out,proof,g,release.layout,objects)
     active = uart[t['reset_boundary']['offset']:]
     report, control, tx, radio_plan, sync = paired_media(read, active)
     extra = {}
@@ -1548,13 +1564,19 @@ def cancel_inputs(root, g, t, uart, read):
 
 
 def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_selection=False):
-    from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL
-    if Path(trial).name in (AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL):
+    from observe_309 import AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL, CCM_DUAL_TRIAL
+    protected = (AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL, CCM_DUAL_TRIAL)
+    if Path(trial).name in protected:
         from tx_retire_relation import edge_profile
         edge_profile(Path(trial).name)
     root = Path(trial).resolve()
-    if root.name in (AC1_TRIAL, MEMBER_AUTH_TRIAL, PARENT_IV_TRIAL) and root != Path(trial).absolute():
+    if root.name in protected and root != Path(trial).absolute():
         raise ValueError('redirected member auth archive')
+    if root.name == CCM_DUAL_TRIAL:
+        from tx_retire_relation import BASE, read_window
+        if root != BASE/CCM_DUAL_TRIAL:
+            raise ValueError('different CCM_DUAL location')
+        read_window(root.name, {}, seal=CCM_DUAL_SEAL)
     plan = json.loads((root/'plan.json').read_text())
     signed = plan['signed']
     for name, elf in (('source tail', source_tail_elf), ('source slots', source_slots_elf)):
@@ -1700,7 +1722,7 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
                 extra['member_auth'] = auth
                 if root.name == PARENT_IV_TRIAL:
                     checks['same_parent_input_at_samples'] = extra['link_setup']['observed_same_relation']
-                if root.name in (AC1_TRIAL, PARENT_IV_TRIAL):
+                if root.name in (AC1_TRIAL, PARENT_IV_TRIAL, CCM_DUAL_TRIAL):
                     offset = t['reset_boundary']['offset']
                     if b'QUERY_SUITE_' in uart[:offset]:
                         raise ValueError('suite record before reset boundary')
@@ -1715,6 +1737,10 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
             extra.update(member_remote_features=cm, member_history=history)
             checks['cm_observed'] = cm['complete']
             checks['member_intervals_observed'] = history['interval_coverage']
+    if root.name == CCM_DUAL_TRIAL:
+        # This verdict consumes no IQ. Keep RF success and selector
+        # interpretation separate even when they share the same run.
+        extra.update(diagnostic_only=True, performance_eligible=False, rf_assessed=False)
     if source_tail_elf is not None:
         extra['source_tail'] = source_tail(fg, extra['tx_handoff'], extra['boundary'], extra['media_clock'])
     if source_slots_elf is not None:
