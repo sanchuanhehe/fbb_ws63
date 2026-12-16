@@ -28,6 +28,7 @@ int main(void)
         selection_clock_values[0]=now;selection_clock_values[1]=selected;
         selection_clock_values[2]=kind>=4?now+1u:selected+1u;selection_clock_count=3;
         publisher_calls=0;memset(&publisher_window,0xa5,sizeof(publisher_window));
+        legacy_calls=0;saved_window=(ws63_native_tx_window){0};
         ws63_native_tx_pair_window saved=publisher_window;
         audio_result result=ws63_service_timing_submit(&t,0,3,7,&wire,role?0u:1u,0,19,91,pcm,320,999900,1100000);
         assert(!t.busy && t.tx_attempts==1 && t.receipt_assigned==1 && t.tx_rejected==1 && !t.tx_accepted &&
@@ -37,14 +38,28 @@ int main(void)
         if(kind<2) {
             assert(result==AUDIO_E_NO_CREDIT && publisher_calls==1 && !t.selection_late && !t.selection_invalid &&
                 t.rejection[0].stage==WS63_REJECT_PUBLISH && t.rejection[0].flags==7 &&
-                publisher_window.target.counter==5 && publisher_window.target.through_us==expected.through_us);
+                publisher_window.target.counter==5 && publisher_window.target.through_us==expected.through_us &&
+                publisher_window.target.after_us==expected.after_us && publisher_window.target.bounded &&
+                publisher_window.received_before_us==receipt.before_us && publisher_window.received_after_us==receipt.after_us);
         } else {
             assert(result==(kind<4?AUDIO_E_TIMEOUT:AUDIO_E_DATA) && !publisher_calls &&
                 t.selection_late==(kind<4) && t.selection_invalid==(kind>=4) &&
                 t.rejection[0].stage==WS63_REJECT_SELECT && t.rejection[0].flags==3 &&
                 !memcmp(&saved,&publisher_window,sizeof(saved)));
         }
-        assert(!t.receipt_entry_late && !t.receipt_clock_late && selection_clock_at==3);
+        assert(!legacy_calls && !saved_window.bounded && !t.receipt_entry_late && !t.receipt_clock_late && selection_clock_at==3);
+        if(kind==0) {
+            /* A distinct subsequent legacy call must publish the same bounds
+             * exactly once and must not reuse the prior BODY callback. */
+            t.borrowed_receipt=NULL;t.borrowed_publish=NULL;t.borrowed_publish_user=NULL;
+            now=receipt.before_us;selection_clock_at=selection_clock_count=0;
+            publish_result=AUDIO_E_NO_CREDIT;
+            assert(ws63_service_timing_submit(&t,0,3,7,&wire,role?0u:1u,0,19,92,pcm,320,999900,1100000)
+                   ==AUDIO_E_NO_CREDIT);
+            assert(!t.busy && t.tx_attempts==2 && t.tx_rejected==2 && publisher_calls==1 && legacy_calls==1 &&
+                saved_window.bounded && saved_window.counter==publisher_window.target.counter &&
+                saved_window.after_us==expected.after_us && saved_window.through_us==expected.through_us);
+        }
     }
     puts("fresh selection: actual adapter/collection C; no late publisher; exact cutoff inclusive; clocks/native modeled");
     return 0;

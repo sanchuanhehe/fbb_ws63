@@ -1,6 +1,9 @@
 #include "service_channel_stubs.h"
 #include "audio_ws63_profile.h"
 static ws63_native_tx_window saved_window;
+#ifdef WS63_TEST_SELECTION_CLOCK
+static unsigned legacy_calls;
+#endif
 static audio_result group_result,publish_result;
 static uint64_t timing_model_group=5;
 #ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
@@ -68,6 +71,9 @@ audio_result ws63_native_tx_submit_window(uint16_t h,uint32_t gen,uint32_t ticke
     uint32_t stream,uint64_t generated,uint64_t deadline,const ws63_native_tx_window *window)
 {
     assert(stream && generated<=now && window->bounded==1 && window->after_us<now && now<=window->through_us);
+#ifdef WS63_TEST_SELECTION_CLOCK
+    ++legacy_calls;
+#endif
 #ifdef WS63_AUDIO_PCM_SOURCE_CLOCK_DIAG
     if(source_order_owner) {
         uint32_t assigned=source_order_owner->receipt_assigned;

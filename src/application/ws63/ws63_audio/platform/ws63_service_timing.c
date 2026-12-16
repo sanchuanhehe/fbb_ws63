@@ -441,9 +441,12 @@ WS63_SUBMIT_SPEED WS63_SUBMIT_TEXT audio_result ws63_service_timing_submit(ws63_
     }
     if(r==AUDIO_OK) {
         stage=WS63_REJECT_PUBLISH;
-        ws63_native_tx_window window={s->choice.counter,s->choice.after_us,s->choice.through_us,1};
-        r=s->borrowed_publish?publish_periodic(s,&receipt):
-            ws63_native_tx_submit_window(handle,generation,ticket,data,n,stream,generated,deadline,&window);
+        if(s->borrowed_publish) {
+            r=publish_periodic(s,&receipt);
+        } else {
+            ws63_native_tx_window window={s->choice.counter,s->choice.after_us,s->choice.through_us,1};
+            r=ws63_native_tx_submit_window(handle,generation,ticket,data,n,stream,generated,deadline,&window);
+        }
     }
     audio_result raw_result=r;
     /* Only this stage has exhausted a LOCAL acquisition budget. The SDU has

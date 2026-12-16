@@ -1011,3 +1011,36 @@ r=artifacts/ws63-audio/ramp-host-20261216
 (cd "$r" && sha256sum --quiet -c SHA256SUMS)
 bash "$r/analysis/replay.sh"
 ```
+
+### 2026-12-16　提交前区间与旧窗口构造
+
+**实装旧证据。** 复算 d209b2935 与 3200a0b17 的四份原 UART、固件、
+ELF 和封存清单。T301 选择过期 104→107，发布过期 77→133。后者再按
+两代累计的 TX_WINDOW_SCOPE 拆成复制前 75→118、复制后 0→2、暂存后
+2→13。两板两轮只在第 2 代留有最初四条拒绝现场。能定位到复制前的
+8 条都在最后一次原生锁取得时已晚，2 条首次超差出现在进入输入处理时，
+5 条在离开输入处理时，1 条在原生锁取得时。5 条观测到最长 IRQ47 跨越
+截止，3 条无有效 IRQ 记录。区间含中断和调度，样本不能外推到全部过期。
+
+**最小变更。** 在 ws63_service_timing_submit 先分派已绑定的 BODY
+发布者。独立的旧格式发布路径才构造 ws63_native_tx_window。原截止、
+冻结的接收区间、单一发布入口及所有者检查不变。主机测试还验证同一
+计时对象先后走两条路径时，边界相等、各自只调用一次、拒绝不重投。
+
+**编译核对。** 基于 5d33af5a6 的差分，保留本机 WS63 SDK 编译单元
+参数。旧目标文件在 +0x73e 到 +0x764 条件跳转前构造未用的旧窗口。
+新目标在 +0x740 跳到 +0x356，BODY 路径省掉 4 次取数和 7 次栈写入。
+两版函数均为 0x7b2 字节，编译器栈报告均为 224 B。ASan／UBSan 两池
+1838/1838、1840/1840，工具测试 144/144。此处是单元编译和历史实板复算。
+未运行新固件，不能认定节省了多少墙钟时间或改善交付率。
+
+目录 host-sample-breakdown-20261216 的清单 30 项，摘要
+`029fb8fba84164569212a89031f5996ada7cfbd26b107d4db62099fcc2b92781`。
+compiler/cc.json、compare.log 和两组 timing.asm 对应实际 RISC-V 参数与目标文件。
+review/compare.py 沿用两次原判据及封存身份，只读历史数据。
+
+```sh
+r=artifacts/ws63-audio/host-sample-breakdown-20261216
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$r/review/compare.py" | cmp - "$r/review/review.json"
+```
