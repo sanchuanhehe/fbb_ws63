@@ -3058,3 +3058,66 @@ a80033b1d778aa2158fbab8cade7b87dea861f14d5fcb62b71280a3cb3708e85。
 按原 control、两代正式回调、内容、消费、补零、取消和资源核验。额外核查
 原有 Host 入口 IRQ 覆盖及同一回执的相邻组可达性。单轮不能断定性能因果，
 原始判据失败仍保留。当前仅冻结，尚未操作设备。
+
+### 2026-12-17　ADJACENT 实板结果（FAIL）
+
+按 995a6930aa051bba18ff9487b6c4a98a6becaf54 执行一次，未重试。固件源码
+6412c3a5b，签名见上节。原区与 ENTRY_IRQ 完全一致，末扇区复读相同，
+双方均留存恢复包。每端只写 [0x230000,0x3e6000)，1,794,048 B 全量匹配，
+包括签名区和尾部。G305 新整区 35fc150aa1aaff0c2061c05008d55c1b842cefa7ebdc9884e65a62202c08737d，
+T301 新整区 c56e663d671a5a76549526db60e3cd749c587b447494c1989b297b35a7876ed5。
+单独启动均按预期等到无对端超时。在两端静止后才开始联合试验。
+
+60.027 秒为观察时长。下表按发送方至接收方，跨度取各代源首末生成时刻，
+单位 µs。每段均实际生成 300 帧。G 两段计划格数合计 600，T 604，T 跳过 4 格。
+正式回调数等于该方向实际消费数，最后一列为发送端原生提交。
+
+|方向|首末跨度|正式回调|补零|合计有效 / 生成|原生受理|
+|---|---|---|---|---|---|
+|G305→T301|2990013 / 2989973|219 / 209|79 / 88|428/600 (71.33%)|478|
+|T301→G305|3009840 / 3010035|160 / 174|134 / 120|334/600 (55.67%)|338|
+
+* G 发送过期 122。T 收到 478 个原生观察，时钟拒绝 1，准入迟到 48，
+  完整派发迟到 1。T 的 48 笔迟准入中保留 3 份入口，45 份未保留。
+* T 发送过期 260，另 2 笔在后端之前取消。G 收到 338 个原生观察，
+  复制受阻 1，337 笔进入服务层。两笔在服务停止时挡住，335 笔进周期门，
+  准入迟到 1。STOP 的两笔服务层挡住与两笔公开发送取消属于不同层，
+  不互相抵销。方向账中 before_BODY_UNCLASSIFIED=2 保留原口径，补充核对
+  见 RX_SERVICE 的 seen/stopped/pushed/push_failed。以上均为计数对账。
+* 816 笔原生受理全部装载、退休、Host 收取，均为 UNCONFIRMED。
+  两端最终均 2 个空闲槽，无在途、未取完成、原生取消和过期。原生两端
+  计数差为 0，不能推导逐包空口成功。已交付后取消、播放过期均 0。
+  两次 START、同通道正常 STOP、最终清退及资源检查通过，两个处理器恢复运行。
+  G 的 20 个 Host 读点峰值 3672 B，T 的 16 个峰值 4148 B，均未报溢出。
+* control 返回 1，两端 periodic_chain 失败。旧 time_bounds、callback_progress、
+  rx_lifetime 和 final_callback_accounting 等原判保留。T 另有 digests=false。
+  逐样本按对端代次和帧号重建斜坡，两端各 8 个 CRC 全对，但 T 两个首样本
+  分别早于本地发送源 origin_us 568 / 618 µs，未满足旧时间条件。应用
+  bad/duplicate 为 0。G/T 本地消费延迟最大值为 63790/66443 µs，跨端校准
+  样本均为 0。没有逐帧补零因果、持续交付、校准 E2E、AUTO 或 RF 通过结论。
+* 相对前轮，G→T 501→428，T→G 262→334。实际生成数和运行时序不同。
+  单轮不能证明算术短路使无线性能提高或降低。
+
+封存目录均相对于 artifacts/ws63-audio/。复核整区、退出和工具身份用
+relay-adjacent-window-20261217/board/{before.json,new,ready,exit,post,final.json}。
+原始 UART 和冻结验收器在 control 目录，复算不需要连接板子。
+
+|目录|文件数|SHA256SUMS 的 SHA-256|
+|---|---|---|
+|relay-adjacent-window-20261217|299|811bedb057a747bb97c04bfafe9fa34b3a118498fd524920cd18f712fe6b254d|
+|control-relay-adjacent-g305-20261217-r1|157|d8ad1fa7840b1e0fbbf234c13cf4cc0e78d621f58143be15cdc076e48570d71e|
+|relay-adjacent-review-20261217|16|a81d314dee4c924994ad094bb335043381f5a19ec20ba758d13c37f72b148819|
+|relay-adjacent-sdk-20261217|10865|2209e0cbb6111519a2c05dedea0d6dd62fdc09fb0ed2dec0b02e4aa1b958a924|
+|build-host-relay-adjacent-node1-20261217|1541|5d1f197e92a522ea68e028026b71e93dab8243cf58e0f18f1fe7615c0d2c5cc4|
+|build-host-relay-adjacent-node2-20261217|1441|90f79ea3ee49f187bc399d462bf55bd0debaeefc67956fb5869d2033dd2bd0a5|
+
+```sh
+a=artifacts/ws63-audio
+c=$a/control-relay-adjacent-g305-20261217-r1
+v=$a/relay-adjacent-review-20261217
+for d in "$c" "$v" "$a/relay-adjacent-window-20261217"; do (cd "$d" && sha256sum --quiet -c SHA256SUMS) || exit 1; done
+python3 -B "$v/post.py" | cmp - "$v/post.json"
+python3 -B "$c/body_direction_ledger.py" "$c" --tx-frontier | cmp - "$v/frontier.json"
+python3 -B "$c/body_direction_ledger.py" "$c" --tx-frontier --split-clock-sample | cmp - "$v/split.json"
+python3 -B "$v/witnesses.py" | cmp - "$v/witnesses.json"
+```
