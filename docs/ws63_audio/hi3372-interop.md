@@ -10995,3 +10995,42 @@ bash "$r/host.sh" "$scratch/build" "$scratch"
 ```
 
 清单 23 项，摘要 6e53a3ed3da15c84e63ef621297815bba683c977bac84b96a520ed89d149625c。
+
+### 2026-12-17　309 时隙观测的 SDK、链接与签名应用
+
+**构建已核对，未上板。** 196988278256a30b7f4d2e0591e5589fb7a248a0，
+与原 CDC1 同一组构建选项，保留正常鉴权、AC1、分链 IV、保护与 MIC。
+相对 ae7134fed 的选择器 v2 候选，归档中 9 份源码有差异，包含 b3c873e79
+的公共播放游标修改。未将本镜像列为单变量实板对照。旧 CDC1 的实装回读
+仅对应 71b048b86。未替换准入镜像，未重跑、未补采。
+
+* 新归档的 1425 个清单文件逐项验证。FWPKG 的头校验、偏移、两段内容、
+  填充与本次 loaderboot、1663360 B 签名应用一致。原版和候选各 9 和 14
+  个有界函数的 ELF 指令在对应签名应用内逐字节唯一命中。未做独立签名认证。
+* 309 事件包装依次在 0x2843d8 取快照、0x2847d6 记录、0x2849b4 调原厂、
+  0x284a02 取第二份快照、0x284b12 记录。原厂目标 0x34aebc 符号长度 0，
+  只按 map 的 libbgtp.a(evt_task_gle_iob.c.obj) 输入段 102 B 核对实际字节。
+  任务 phy_report_once 在 0x26d6f2 调 ws63_native_iob_phy_read。
+* 与 v2 相比，phy_observed 192→280 B。编译器静态自身栈帧中，事件包装
+  仍为 224 B，新 slot_sample 为 16 B，任务 phy_report_once 256→304 B。
+  不含调用者、中断、嵌套与运行时峰值。尚未量出采样对时序的影响。
+* 观测只覆盖调用前后，不能确认硬件最后选用哪个 PD，也不能补回旧包的
+  实际 39 位载荷计数、独立 MIC 校验或专属拒因。原始失败保留。
+
+| 文件 | SHA-256 |
+|---|---|
+| ws63-audio.elf | 0a7b2d54bf1dc1435272cda688d6bed4c8af94be0b857edbe14aac3c40c942be |
+| ws63-audio-sign.bin | 41e33cb48a7534e988f337fd5e02306e58ea0c9556dd03ac50ba5452dfa08e13 |
+| ws63-audio-app.fwpkg | 6f1113eae13aa5ca602f722b9cea0c0a205e8daa078abb6ed89e25ba992d32cd |
+
+原始构建命令在第一份归档的 build.sh。复建使用新输出名。离线重放只读。
+
+```bash
+r=artifacts/ws63-audio/hi3372-slot-sdk-20261217
+b=artifacts/ws63-audio/build-fangge-media-309-slot-20261217
+for dir in "$r" "$b"; do (cd "$dir" && sha256sum --quiet -c SHA256SUMS); done
+bash "$r/replay.sh"
+```
+
+第一份清单 13 项，摘要 8c9887004bd3317a3fba588ebd96cce6372e44a11e09ceb3686c9a367e911a2b。
+第二份清单 1426 项，摘要 2719a8739e1b620eb1e794cb17544ee2e542c91f44e0be0028e279ddde22f627。
