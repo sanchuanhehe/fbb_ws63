@@ -10876,3 +10876,16 @@ supplement.two_pairs 是独立解释，原 primary 和原单对模型保留。�
 折叠预测。following 只对主频格作连续条件预测，另需所有 RX1 空头与数据
 方向一致，按 G 起点 +13 tick ±125 µs 在 RX2 搜索同频前导。记录所有匹配、
 削顶字数和 8 µs 分块峰值。无命中不证明未发射，未提供真实设备归属或 MIC。
+
+GUARD 同步 IQ 离线重解（2026-12-17）
+  在仓库根目录使用已有 FT1 Python 环境（含 NumPy、SciPy）。只读已封存的
+  hi3372-media-guard-20261217，不访问仪器、不写板、不复位。stdout 为 JSON。
+  w=tools/ws63_audio
+  python3 -B "$w/coupler_ft1_media.py" --guard --workers 2
+  python3 -B "$w/coupler_ft1_media.py" --guard --workers 2 --rf-only --two-pairs
+  PYTHONPATH="$w:$w/hi3372_peer" python3 -B -m unittest test_coupler_ft1_cdc test_coupler_ft1_edges test_coupler_ft1_gaps test_coupler_ft1_identity test_coupler_ft1_interval test_coupler_ft1_media
+
+  --guard 与 --ac2 互斥。前者核对本轮签名、309 整区回读、方格复用和上轮
+  退场身份、接收入口保留记录及采样清单。严格结果和两处一采样间隔的敏感性
+  分析分别保留。--rf-only 不能用来跳过档案身份或用 IQ 证明交付。不可用的
+  区间模型保留 unavailable。采集、标准 MIC 和正式应用结果各自验收。

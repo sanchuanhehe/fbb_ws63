@@ -10,6 +10,114 @@ import test_coupler_ft1_interval as fixtures
 
 
 class Media(unittest.TestCase):
+    def test_guard_no_alias_or_unfrozen_inputs(self):
+        with patch.object(media, 'GUARD_SEAL', None), patch.object(media.ft, 'sha') as read:
+            with self.assertRaisesRegex(ValueError, 'not frozen'):
+                media.replay(2, guard=True, rf_only=True)
+            with self.assertRaisesRegex(ValueError, 'select one'):
+                media.replay(2, guard=True, ac2=True)
+            read.assert_not_called()
+        parent = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        root = parent/media.GUARD_NAME
+        root.mkdir()
+        self.enterContext(patch.object(media.stage, 'TRIAL', parent/'prior'))
+        self.enterContext(patch.object(media.stage, 'AC2', parent/'hi3372-media-ac2-20261217'))
+        self.enterContext(patch.object(media.stage, 'GUARD', root, create=True))
+        (root/'plan.json').write_text('{}')
+        digest = media.ft.sha(root/'plan.json')
+        (root/'SHA256SUMS').write_text(digest+'  plan.json\n')
+        self.enterContext(patch.object(media, 'GUARD_SEAL', media.ft.sha(root/'SHA256SUMS')))
+        for wrong in (media.AC2_PLAN, media.SEAL, media.GUARD_SEAL):
+            with patch.object(media, 'GUARD_PLAN', wrong), self.assertRaisesRegex(ValueError, 'not frozen'):
+                media.Archive(guard=True)
+        with patch.object(media, 'GUARD_PLAN', digest):
+            archive = media.Archive(guard=True)
+            self.assertTrue(archive.guard and archive.ac2)
+            self.assertEqual(archive.row('plan.json'), {})
+            with patch.object(media.stage,'GUARD',media.stage.AC2), self.assertRaisesRegex(ValueError,'wrong GUARD'):
+                media.Archive(guard=True)
+
+    def test_guard_profile_and_trial_identity(self):
+        root = media.stage.TRIAL.parent
+        archive = Mock(root=root/media.GUARD_NAME)
+        profile = Mock(build=root/'build-fangge-media-309-guard-20261217', version=3,
+                       signed='a'*64, full='b'*64, package='c'*64, elf='d'*64)
+        previous = Mock(signed='e'*64, full='f'*64)
+        plan = dict(ws63_trial=media.GUARD_NAME, hi3372_trial=media.GUARD_NAME, ws63_deployment=media.GUARD_NAME,
+                    ws63_signed=profile.signed, ws63_package=profile.package, ws63_elf=profile.elf,
+                    readback_309_expected=profile.full, media_stages_version=3, vendor_rx_guard_version=1,
+                    vendor_ac2_version=1, vendor_rxpd_window_version=1, vendor_tx_retire_version=1,
+                    vendor_ccm_selector_version=2, vendor_slot_trace_version=1,
+                    hi3372_original_deployment=media.stage.TRIAL.name, hi3372_reused=True,
+                    prior_window=media.stage.AC2.name, prior_ack=media.AC2_PARKED)
+        with patch.object(media.stage, 'profile', side_effect={archive.root:profile, media.stage.AC2:previous}.__getitem__):
+            media.guard_plan(archive, plan)
+            for key, value in (('vendor_rx_guard_version',True), ('media_stages_version',2),
+                               ('vendor_ac2_version',0), ('vendor_ac1_version',1),
+                               ('vendor_parent_iv_version',1), ('prior_window',media.stage.TRIAL.name),
+                               ('prior_ack',media.AC2_PLAN), ('ws63_signed',previous.signed)):
+                with self.subTest(field=key), self.assertRaises(ValueError):
+                    media.guard_plan(archive, dict(plan, **{key:value}))
+            profile.full = previous.full
+            with self.assertRaisesRegex(ValueError, 'wrong GUARD T'):
+                media.guard_plan(archive, dict(plan, readback_309_expected=previous.full))
+
+    def test_guard_isolation_and_install_are_different_receipts(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(media.stage, 'TRIAL', root/'original'))
+        ac2 = Mock(index={media.G+'result.json':'a'*64})
+        original = Mock(index={media.G+'result.json':'b'*64, 'flash3372/events.jsonl':'c'*64})
+        ac2.row.return_value = dict(trial=media.stage.AC2.name, plan_sha256=media.AC2_PLAN,
+            confirmed=True, stage='retired', reused_from='original', prior_install_sha256='c'*64,
+            flash_sha256=media.stage.FULL, prior_g_receipt='b'*64)
+        receipt = dict(trial=media.stage.AC2.name, plan_sha256=media.AC2_PLAN, manifest=media.AC2_SEAL,
+            prior_receipt_sha256='a'*64, serial=media.stage.g.PROBE, quarantine=True, normal_release=False,
+            media_pass=False, same_boot_reuse=False, snapshot_verified=True, probe_exit=0)
+        iso = root/'hi3372-media-ac2-isolation-20261217/isolation.json'
+        iso.parent.mkdir()
+        iso.write_text(json.dumps(receipt))
+        self.enterContext(patch.object(media, 'Archive', return_value=ac2))
+        with patch.object(media, 'AC2_PARKED', media.ft.sha(iso)):
+            self.assertEqual(media.guard_prior(original),
+                dict(prior_ack=media.AC2_PARKED, prior_g_receipt='a'*64, prior_install_sha256='c'*64))
+            iso.write_text(json.dumps(dict(receipt, prior_receipt_sha256='b'*64)))
+            with self.assertRaisesRegex(ValueError, 'wrong AC2 isolation'):
+                media.guard_prior(original)
+        with patch.object(media, 'AC2_PARKED', media.ft.sha(iso)), self.assertRaisesRegex(ValueError,'prior_receipt'):
+            media.guard_prior(original)
+
+    def test_guard_fields_are_local_and_cannot_attribute_rf(self):
+        scope = dict(generation=1, handle=1, cookie=1, descriptors=135, first_n=53)
+        summary = dict(coverage={'invalid':1}, no_opportunity=False, scope='retained only')
+        with patch.object(media.cdc.rx_edge, 'guard_fields', return_value=dict(scope, **summary, rows=[{}])):
+            self.assertEqual(media.guard_coverage(b'fixture', scope), dict(summary, associated=False))
+            for k in scope:
+                with self.assertRaisesRegex(ValueError, k):
+                    media.guard_coverage(b'fixture', dict(scope, **{k:0}))
+
+    def test_guard_does_not_change_ac2_position_or_repair_an_rxpd_gap(self):
+        main, channels, ident, table = self.fixture(paired=(1,3))
+        archive = Mock(root=Path('synthetic'), plan_sha='plan', seal='seal')
+        self.enterContext(patch.object(media,'Archive',return_value=archive))
+        verify = self.enterContext(patch.object(media,'guard_plan'))
+        self.enterContext(patch.object(media,'receiver',return_value=(channels, {})))
+        self.enterContext(patch.object(media.ft,'predict',return_value=table))
+        local = dict(coverage={'invalid':1}, no_opportunity=False, associated=False)
+        missing = dict(missing_events=[134], complete=False, associated=False)
+        member = (ident, dict(guard_coverage=local), None, missing)
+        with patch.object(media, 'member', return_value=member), \
+             patch.object(media.ft,'dual_scan',side_effect=[main['observations'], []]*2), \
+             patch.object(media,'compare_first') as first:
+            old = media.replay(1, ac2=True, rf_only=True, two_pairs=True)
+            now = media.replay(1, guard=True, rf_only=True, two_pairs=True)
+            first.assert_not_called()
+        verify.assert_called_once()
+        self.assertEqual(now.pop('rx_guard'), local)
+        self.assertEqual(now, old)
+        self.assertEqual(now['rxpd_coverage'], missing)
+        self.assertEqual(len(now['supplement']['two_pairs']['primary']['pairs']), 2)
+        self.assertEqual((now['hardware_joins'], now['pcm_joins'], now['mic_verified']), (0,0,None))
+
     def test_rf_only_keeps_missing_event_and_rejects_crossed_counts(self):
         rx = dict(rows=[dict(ordinal=1),dict(ordinal=2)],count=2,valid=1,
                   invalid=[2],overflow=0,complete=False)
@@ -56,7 +164,7 @@ class Media(unittest.TestCase):
 
     def test_reused_firmware_requires_both_live_codes_and_new_idle(self):
         prior = Mock(index={media.G+'result.json':'6'*64})
-        current = Mock(index={media.IDLE+'result.json':'0'*64, 'g-isolate/result.json':'5'*64},
+        current = Mock(guard=False, index={media.IDLE+'result.json':'0'*64, 'g-isolate/result.json':'5'*64},
                        root=Path('synthetic'), plan_sha='a'*64)
         prior.file.return_value.stat.return_value.st_size = 72
         proof = dict(reused_from=media.stage.TRIAL.name, prior_g_receipt='6'*64, g_reset_sha256='5'*64)

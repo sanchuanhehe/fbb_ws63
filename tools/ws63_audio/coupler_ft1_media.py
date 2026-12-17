@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline FT1 replay of either sealed media window. Public observations only."""
+"""Offline FT1 replay of a sealed media window. Public observations only."""
 import argparse
 from collections import Counter
 from itertools import product
@@ -27,20 +27,32 @@ SEAL = 'bc94ad766bde16f1fb6d68893230617222e77c999a35300886301e2fa4b46fba'
 # Lock these after plan review and after retirement. No caller-supplied paths or pins.
 AC2_PLAN = 'eac71d4044737c9c85914f5dfe5cc3de71bb13e58af251e04dd113ddcf45b8be'
 AC2_SEAL = 'bf18bb6956d0107d30a44d5b23cbc3155f6b39f176550c78d7bc887e77df727e'
+AC2_PARKED = '800211dba2a9ebc83301a8890ff7fe97b9a809235f56d365ef459420cf11c9fc'
+GUARD_NAME = 'hi3372-media-guard-20261217'
+GUARD_PLAN = 'e63a232eb7dd9ebfa5e1813fd5b903e84bf026211b695422be63ea95e98ed4fe'
+GUARD_SEAL = '26ef7daeffcb8bc2fc7a125bf8210f71663820994965673c736bd63c67a83cce'
 G, T, ADC = 'observed-3372/', 'observe/', 'passive-transition/'
 IDLE = 'hi3372-boot-records/'
 
 
 class Archive:
     """Check only inputs selected by this tool, never open paths supplied by metadata."""
-    def __init__(self, *, ac2=False):
-        self.ac2 = ac2
+    def __init__(self, *, ac2=False, guard=False):
+        require(not (ac2 and guard), 'select one media archive')
+        self.guard = guard
+        self.ac2 = ac2 or guard
         self.root, self.plan_sha, self.seal = stage.TRIAL, PLAN, SEAL
-        if ac2:
+        if self.ac2:
             require(all(type(s) is str and cdc.HASH.fullmatch(s) for s in (AC2_PLAN, AC2_SEAL))
                     and len({PLAN, SEAL, AC2_PLAN, AC2_SEAL}) == 4, 'AC2 not frozen')
             require(stage.AC2 == stage.TRIAL.parent/'hi3372-media-ac2-20261217', 'wrong AC2 archive')
             self.root, self.plan_sha, self.seal = stage.AC2, AC2_PLAN, AC2_SEAL
+        if guard:
+            pins = [PLAN, SEAL, AC2_PLAN, AC2_SEAL, AC2_PARKED, GUARD_PLAN, GUARD_SEAL]
+            require(all(type(s) is str and cdc.HASH.fullmatch(s) for s in pins)
+                    and len(set(pins)) == len(pins), 'GUARD not frozen')
+            require(stage.GUARD == stage.TRIAL.parent/GUARD_NAME, 'wrong GUARD archive')
+            self.root, self.plan_sha, self.seal = stage.GUARD, GUARD_PLAN, GUARD_SEAL
         path = self.root/'SHA256SUMS'
         require(path.resolve() == path and ft.sha(path) == self.seal, 'unsealed media input')
         self.index = {}
@@ -65,6 +77,42 @@ class Archive:
         return json.loads(self.file(name).read_bytes())
 
 
+def guard_plan(archive, plan):
+    """Only the fixed GUARD candidate may supply a new T image to the AC2 decoder."""
+    profile = stage.profile(archive.root)
+    previous = stage.profile(stage.AC2)
+    require(profile.version == 3 and profile.build == stage.TRIAL.parent/'build-fangge-media-309-guard-20261217'
+            and profile.full not in (stage.T_FULL, previous.full)
+            and profile.signed not in (stage.T_SIGN, previous.signed), 'wrong GUARD T image')
+    fields(plan, ws63_trial=GUARD_NAME, hi3372_trial=GUARD_NAME, ws63_deployment=GUARD_NAME,
+           ws63_signed=profile.signed, ws63_package=profile.package, ws63_elf=profile.elf,
+           readback_309_expected=profile.full, media_stages_version=3, vendor_rx_guard_version=1, vendor_ac2_version=1,
+           vendor_rxpd_window_version=1, vendor_tx_retire_version=1, vendor_ccm_selector_version=2,
+           vendor_slot_trace_version=1, hi3372_original_deployment=stage.TRIAL.name,
+           hi3372_reused=True, prior_window=stage.AC2.name, prior_ack=AC2_PARKED)
+    require(not any(k in plan for k in ('vendor_ac1_version','vendor_parent_iv_version')),
+            'mixed GUARD plan')
+
+
+def guard_prior(original):
+    """AC2 supplies the last isolation receipt. MEDIA_STAGES owns the original G full readback."""
+    ac2 = Archive(ac2=True)
+    receipt = ac2.row(G+'result.json')
+    original.file('flash3372/events.jsonl')
+    installed = original.index['flash3372/events.jsonl']
+    fields(receipt, trial=stage.AC2.name, plan_sha256=AC2_PLAN, confirmed=True, stage='retired',
+           reused_from=stage.TRIAL.name, prior_install_sha256=installed, flash_sha256=stage.FULL,
+           prior_g_receipt=original.index[G+'result.json'])
+    path = stage.TRIAL.parent/'hi3372-media-ac2-isolation-20261217/isolation.json'
+    require(path.resolve() == path and ft.sha(path) == AC2_PARKED, 'wrong AC2 isolation')
+    prior = ac2.index[G+'result.json']
+    fields(json.loads(path.read_bytes()), trial=stage.AC2.name, plan_sha256=AC2_PLAN,
+           manifest=AC2_SEAL, prior_receipt_sha256=prior, serial=stage.g.PROBE, quarantine=True,
+           normal_release=False, media_pass=False, same_boot_reuse=False, snapshot_verified=True,
+           probe_exit=0)
+    return dict(prior_ack=AC2_PARKED, prior_g_receipt=prior, prior_install_sha256=installed)
+
+
 def reused_g(archive, base, retired):
     """Prior full readback, current boot and two live image witnesses. Never claim a fresh dump."""
     previous = Archive()
@@ -73,6 +121,8 @@ def reused_g(archive, base, retired):
             'unexpected G installation')
     proof = dict(reused_from=stage.TRIAL.name, prior_g_receipt=previous.index[G+'result.json'],
                  g_reset_sha256=archive.index['g-isolate/result.json'])
+    if archive.guard:
+        proof.update(guard_prior(previous))
     fields(retired, **proof, idle_sha256=archive.index[IDLE+'result.json'])
     reset = archive.row('g-isolate/result.json')
     archive.file('g-isolate/normal-restart.log', reset['log'])
@@ -94,6 +144,14 @@ def reused_g(archive, base, retired):
         archive.file(IDLE+name+'.bin', idle[name+'_sha256'])
     archive.file(IDLE+'tx-first-order.bin', idle['tx-first-order_sha256'])
     stage.idle_state(archive.root/IDLE)
+
+
+def guard_coverage(raw, edge):
+    """A separate T-side observation. It cannot select or merge any RF position."""
+    guard = cdc.rx_edge.guard_fields(raw)
+    fields(guard, **{k: edge[k] for k in ('generation','handle','cookie','descriptors','first_n')})
+    return dict(coverage=guard['coverage'], no_opportunity=guard['no_opportunity'],
+                scope=guard['scope'], associated=False)
 
 
 def member(archive, plan, *, rf_only=False):
@@ -142,6 +200,9 @@ def member(archive, plan, *, rf_only=False):
         return archive.file(G+tag+'.bin', g[tag+'_sha256']).read_bytes()
 
     ident, mapped, startup = cdc.bind_member(raw, plan, fetch)
+    if archive.guard:
+        require(b'RX_GUARD' not in uart[:offset], 'GUARD before T reset')
+        mapped['guard_coverage'] = guard_coverage(raw, mapped['rx_edge'])
     t = ident['t']
     owner = (t['parent'], t['child'], int(ft.one(raw, 'QUERY_VENDOR_RADIO')['acb']), t['handle'])
     if archive.ac2:
@@ -444,11 +505,15 @@ def histogram(views):
                 b0_crc_passes=sum(v.get('crc24', {}).get('b0', False) for v in views))
 
 
-def replay(workers, *, ac2=False, rf_only=False, two_pairs=False):
-    require(not rf_only or ac2, 'RF-only mode requires the AC2 archive')
+def replay(workers, *, ac2=False, guard=False, rf_only=False, two_pairs=False):
+    require(not (ac2 and guard), 'select one media archive')
+    use_ac2 = ac2 or guard
+    require(not rf_only or use_ac2, 'RF-only mode requires an AC2 archive')
     require(not two_pairs or rf_only, 'two pairs require the separate AC2 RF-only review')
-    archive = Archive(ac2=ac2)
+    archive = Archive(ac2=ac2, guard=guard)
     plan = archive.row('plan.json')
+    if guard:
+        guard_plan(archive, plan)
     channels, instrument = receiver(archive, plan)
     report = dict(trial=archive.root.name, plan_sha256=archive.plan_sha, seal=archive.seal, instrument=instrument)
     scope = dict(hardware_joins=0, pcm_joins=0, mic_verified=None, performance_eligible=False)
@@ -461,21 +526,23 @@ def replay(workers, *, ac2=False, rf_only=False, two_pairs=False):
         valid = []
     else:
         ident, mapped, startup, valid = member(archive, plan)
+    if guard:
+        report['rx_guard'] = mapped['guard_coverage']
     table = ft.predict(mapped)
     views = ft.dual_scan(channels, ident, workers)
     main = cdc.summarize(views, table, startup)
     primary = dict(bins=ft.CENTRES, **histogram(views), strict_positions=main['installed_candidates'],
                    exact_dual=main['dual_same_scan'], direct_fits=len(main['direct_fits']),
                    folded_fits=len(main['modulo16_fits']))
-    bounded = analyze(main, channels, ident, table, ac2=ac2)
+    bounded = analyze(main, channels, ident, table, ac2=use_ac2)
     extra = ft.dual_scan(channels, ident, workers, edge_review=True)
     with_edges = edges.populations(views, extra)
-    combined = analyze(with_edges, channels, ident, table, ac2=ac2)
+    combined = analyze(with_edges, channels, ident, table, ac2=use_ac2)
     first = None if rf_only else compare_first(bounded['conditional_slots'], views, valid[0] if valid else None, mapped)
     supplement = dict(primary_intervals=bounded, edge_only=dict(bins=ft.EDGE_BINS, **histogram(extra)),
                       with_edges=combined, first_t_nonempty=first,
                       t_rx_signatures=None if rf_only else Counter(hex(r['signature']) for r in valid))
-    if ac2:
+    if use_ac2:
         report.update(suite_both_ac2=True, g_readback_trial=stage.TRIAL.name, g_live_code_verified=True)
         if two_pairs:
             supplement['two_pairs'] = {
@@ -492,9 +559,12 @@ def replay(workers, *, ac2=False, rf_only=False, two_pairs=False):
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--workers', type=int, choices=range(1, 5), default=2)
-    cli.add_argument('--ac2', action='store_true', help='use only the separately sealed AC2 window')
+    windows = cli.add_mutually_exclusive_group()
+    windows.add_argument('--ac2', action='store_true', help='use only the separately sealed AC2 window')
+    windows.add_argument('--guard', action='store_true', help='use only the separately sealed AC2 GUARD window')
     cli.add_argument('--rf-only',action='store_true',help='AC2 only: no descriptor or payload attribution')
     cli.add_argument('--two-pairs',action='store_true',help='AC2 RF-only: audit both intervals in all four combinations')
     args = cli.parse_args()
-    print(json.dumps(replay(args.workers, ac2=args.ac2, rf_only=args.rf_only, two_pairs=args.two_pairs),
+    print(json.dumps(replay(args.workers, ac2=args.ac2, guard=args.guard,
+                           rf_only=args.rf_only, two_pairs=args.two_pairs),
                      indent=2, allow_nan=False))
