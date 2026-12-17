@@ -45,7 +45,7 @@ PINS = {
     TOOLS/'hardware_session.py': 'c3cf4883e44fb15871c09723c230d5adf82d7812f1b2ef14e51e84d42b2fe607',
     TOOLS/'configs/devices-coupler-rf.json': 'db3e47d2e7bd318d20bfe777050b67c508d05923639d798992777adf490d10fc',
     ROOT/'tools/iso_probe/serial_flash.py': '5b814cd713ae097add71ec473cef9f0aa188e296e6cc5e8270ae91fad47727e9',
-    IQ/'passive_transition.py': '0feea6d1d736cf481cf0a1a50325141dddde1353a47ab5922d032235f9bb50b4',
+    IQ/'passive_transition.py': 'fc659e467bf85b535ba63009d2fbaaa66e0b80c59b74c548e27485ef659b12d9',
     CDC/'check-owners.sh': '21dfa1e37421425f030dbece6add45306c1a919b852dd290700bf5e4e42942c7',
     CDC/'flash309/metadata.json': '9d3c792814f0886a4d6c00013a57bf8e40b9082055f0afde1375dbea633a3e2d',
     CDC/'readback309/result.json': '39e1963c2124fa2bcc1a8d84e7df45d9d2fe7b5da3ecf1e2e9f11f1c4386ad99',
@@ -130,6 +130,9 @@ def images():
 def plan(trial):
     check(trial in G_FULL and trial.resolve() == trial, 'unexpected trial')
     data = read(trial/'plan.json')
+    if trial == G1 and iq.closed_integrity_trial(trial):
+        # Archived AP1 proof only. unstarted() never permits this G1 to launch again.
+        return iq.G1_PLAN
     value = json.loads(data)
     iq._mode_plan(value)
     match(value, ws63_trial=trial.name, integr_chk_ind=int(trial == G1), parent_protection_probe_version=1,
@@ -143,7 +146,8 @@ def plan(trial):
 
 
 def g_proof(trial, stage):
-    absent(trial/'mode-abort.json')
+    if not (trial == G1 and stage == 'retired' and iq.closed_integrity_trial(trial)):
+        absent(trial/'mode-abort.json')
     match(document(trial/f'mode-{stage}/result.json'), trial=trial.name, stage=stage, confirmed=True,
           mode=int(trial == G1), plan_sha256=plan(trial), flash_sha256=G_FULL[trial])
     read(trial/'flash3372/after.bin', G_FULL[trial])
@@ -164,7 +168,11 @@ def ready(trial, idle=True):
         g_proof(trial, 'idle')
     if trial == G0:
         g_proof(G1, 'retired')
-        check(document(G1/'mode-retired.json') == iq._retired_receipt(G1), 'G1 retirement missing')
+        if (G1/'mode-abort.json').exists():
+            from mode_observe import failed_integrity_exit
+            check(failed_integrity_exit()['exit_verified'], 'G1 exit missing')
+        else:
+            check(document(G1/'mode-retired.json') == iq._retired_receipt(G1), 'G1 retirement missing')
     return plan(trial)
 
 

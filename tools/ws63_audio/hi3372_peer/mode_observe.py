@@ -21,7 +21,7 @@ TOOLS = ROOT/'tools/ws63_audio'
 ART = ROOT/'artifacts/ws63-audio'
 SETUP = ART/'hi3372-protection-setup-20261217'
 T_BUILD = ART/'build-fangge-parent-probe-309-20261217'
-PIN_IQ = '0feea6d1d736cf481cf0a1a50325141dddde1353a47ab5922d032235f9bb50b4'
+PIN_IQ = 'fc659e467bf85b535ba63009d2fbaaa66e0b80c59b74c548e27485ef659b12d9'
 IQ_DIR = TOOLS if SELF.parent == TOOLS/'hi3372_peer' else ART/'hi3372-mode-iq-20261217/source'
 if hashlib.sha256((IQ_DIR/'passive_transition.py').read_bytes()).hexdigest() != PIN_IQ:
     raise ValueError('parent-only receiver revision required')
@@ -268,7 +268,8 @@ def raw_witness(trial,stage):
     for key,data in expected.items():
         need(read(out/(key+'-live-code-info.bin'))==read(out/(key+'-expected-code-info.bin'))==data,
              'G live code-info mismatch '+key)
-    return dict(records=decode_g(out),openocd_sha256=g_log(out,stage),
+    # Scan report tuples persist as JSON arrays. Compare in the persisted representation.
+    return dict(records=json.loads(json.dumps(decode_g(out))),openocd_sha256=g_log(out,stage),
                 raw_sha256={k:sha(out/(k+'.bin')) for k in (*OBJECTS,'acpu-live-code-info','bt-live-code-info')})
 
 
@@ -391,9 +392,16 @@ def check_t(rows,mode):
     check_fields(r['QUERY_NATIVE_AUTH_ARMED'],generation=1,conn=cid,acb=acb,enc=0,
                  protection=0,initiator=0,irq=0)
     check_fields(r['PREBIND_RETIRED'],generation=1,queued=0,delivered=0,discarded=0,irq=0)
-    check_fields(r['TM_RETIRED'],generation=1,queued=0,delivered=0,discarded=0,cancelled=0,rejected=0,irq=0)
+    # ws63_native_ssap.c accounts native TM work while the connection is merely watched.
+    # The two counters are cumulative; a nonzero difference is never an idle queue.
+    tm=r['TM_RETIRED']
+    need(type(tm.get('queued')) is int and 0<=tm['queued']<2**32, 'invalid TM lifetime count')
+    check_fields(tm,generation=1,delivered=tm['queued'],discarded=0,cancelled=0,rejected=0,irq=0)
     check_fields(r['CONNECTION_RETIRED'],submitted=2,completed=2,rejected=0,pending=0,faults=0,irq=0)
     check_fields(r['HCI_QUEUE_RETIRED'],generation=1,acb=acb,pending=0,invalid=0,context_errors=0,irq=0)
+    hci=r['HCI_QUEUE_RETIRED']
+    if 'queued' in hci:
+        check_fields(hci,executed=hci['queued'],discarded=0,cancelled=0,rejected=0)
     check_fields(r['SECURITY_HCI_RETIRED'],generation=1,command_pending=0,timer_pending=0,
                  command_faults=0,timer_faults=0,irq=0)
     check_fields(r['PARTIAL_CONTROL_RETIRED'],generation=1,conn=cid,acquired=8,pcm_attached=0,irq=0)
@@ -585,12 +593,49 @@ def board_inputs(trial):
     return initial|t_install(trial)|dict(idle_sha256=stopped(trial,'idle',initial))
 
 
+def failed_integrity_exit():
+    """Offline read of one sealed, failed window. Does not issue a normal window ACK."""
+    need(iq.closed_integrity_trial(FIRST),'not the sealed failed window')
+    frozen=get(FIRST/'plan.json')
+    base=dict(trial=FIRST.name,mode=1,plan_sha256=iq.G1_PLAN,
+              mode_g_entry_sha256=frozen['mode_g_entry_sha256'],
+              mode_t_entry_sha256=frozen['mode_t_entry_sha256']) | g_install(FIRST)
+    info=base|t_install(FIRST)|dict(idle_sha256=stopped(FIRST,'idle',base))
+    ot,og=FIRST/'observe',FIRST/'observed-3372'
+    st,sg=get(ot/'result.json'),get(og/'result.json')
+    for row,folder,name,serial in ((st,ot,'23121309.uart.bin',t.SERIAL),(sg,og,'uart.bin',g.PROBE)):
+        check_fields(row,**info,confirmed=False,failure='IQ endpoint fault',serial=serial,
+                     uart_sha256=sha(folder/name))
+    start=get(og/'mode-g-start.json')
+    check_fields(sg,marker=get(ot/'announce-request.json'),boot_returncode=0,openocd_sha256=g_log(og,'boot'))
+    check_fields(start,plan_sha256=iq.G1_PLAN,announce_sha256=sha(ot/'announce-request.json'))
+    begin=start['g_start_monotonic_ns']
+    need(sg['window_end_monotonic_ns']>=begin+30_000_000_000,'incomplete G observation')
+    r=t_records(read(ot/'23121309.uart.bin'),st['reset_boundary']['offset'])
+    check_t(r,1)
+    marks=get(ot/'label-status-boundaries.json')
+    need(r['boundaries']=={k:v['uart_offset'] for k,v in marks.items()}
+         and r['announcement']==sg['marker']['uart_offset']
+         and marks['disconnected']==get(ot/'label-status-parent-retired.json'),'T lifecycle mismatch')
+    times={k:v['host_monotonic_ns']-begin for k,v in marks.items()}
+    need(0<times['connected']<4_000_000_000<times['disconnected'],'unexpected connection boundary')
+    digest=stopped(FIRST,'retired',info|dict(failed_window=True))
+    records=get(FIRST/'mode-retired/result.json')['records']
+    check_fields(records['parent'],active=0,stale=0,issue=0)
+    check_fields(records['request'],invalid=0,armed=0)
+    return dict(trial=FIRST.name,original_window='FAIL',rf_complete=False,rf_restored=True,
+                captures=0,pcm_frames=0,exit_verified=True,archive=iq.G1_ARCHIVE,
+                g_retired_sha256=digest,g=records['parent'],t=r['rows'],host_relative_ns=times)
+
+
 def prior(trial):
     iq._prior_mode(trial)
     if trial==FIRST:
         other,=(ART/x for x in TRIALS if x!=FIRST.name)
         absent(other,'mode-idle','mode-abort.json','mode-preflight.json','observed-3372','observe',
                'mode-retired','mode-retired.json','passive-transition')
+    elif (FIRST/'mode-abort.json').exists():
+        failed_integrity_exit()
     else:
         need(get(FIRST/'mode-retired.json')==iq._retired_receipt(FIRST),'G1 receiver not acknowledged')
         previous=board_inputs(FIRST)

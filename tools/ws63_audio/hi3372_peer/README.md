@@ -3571,3 +3571,17 @@ hi3372-protection-combined-20261217 的完整路径。完整性在先，各一�
 模拟验证运行 `python3 -B -m unittest test_mode_observe`。Tcl 模型、
 原始串口合成记录和时钟夹具不替代硬件。实际板上终端为正式 CM 断开，
 未授权的媒体门控需证实已取消和释放。
+
+G1 在 E310 触发前已连接，原窗口保留 FAIL。按提交时的工具回放原始证据
+可从仓库根目录使用以下命令，只读本机归档与真实镜像，不访问设备。
+
+```sh
+PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer python3 -B -c \
+ 'import json, mode_observe as m; print(json.dumps(m.failed_integrity_exit(),indent=2))'
+```
+
+这个检查仅核实指定的 143 份文件、仪器配置恢复、T 端任务与父链清退、
+G 端脱离和两端的保护读数。不写正常 ack，不把失败改成成功。仅本批未执行的
+G0 可以引用这份退出证据。G0 计划与命令位于
+`artifacts/ws63-audio/hi3372-protection-setup-20261217/continuation/`，
+被动采集申请改在方格启动后 2.4 秒，仍要求此时 309 尚未连接。

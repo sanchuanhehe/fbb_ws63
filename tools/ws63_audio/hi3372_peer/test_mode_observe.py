@@ -246,6 +246,23 @@ import unittest
 
 
 class TestModeObservation(unittest.TestCase):
+    def test_tm_lifetime_is_not_an_outstanding_count(self):
+        raw=t_raw(1).replace(b'TM_RETIRED generation=1 queued=0 delivered=0',
+                             b'TM_RETIRED generation=1 queued=4 delivered=4')
+        validate(raw,1)
+        for bad in (b'queued=4 delivered=3',b'queued=4 delivered=5',b'queued=-1 delivered=-1'):
+            must_fail(validate,raw.replace(b'queued=4 delivered=4',bad),1)
+        must_fail(validate,raw.replace(b'delivered=4 discarded=0',b'delivered=4 discarded=1'),1)
+
+    def test_abort_cannot_become_receiver_success(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(m.iq,'TRIALS',Path(tmp)):
+            root=Path(tmp)/m.FIRST.name
+            root.mkdir()
+            (root/'mode-abort.json').write_text('{}')
+            (root/'SHA256SUMS').write_text('')
+            must_fail(m.iq.closed_integrity_trial,root)
+            self.assertFalse((root/'mode-retired.json').exists())
+
     def test_public_records_and_tcl(self):
         with tempfile.TemporaryDirectory() as temp:
             for mode in (1,0):

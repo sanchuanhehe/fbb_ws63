@@ -37,7 +37,10 @@ MAX_LATE_NS = 150_000_000
 ANNOUNCE = b'[ACore] sle start announce in, adv_id:1'
 MODE_TRIALS = {'hi3372-protection-integrity-20261217': 1,
                'hi3372-protection-combined-20261217': 0}
-MODE_DELAY_NS = 4_000_000_000
+# The first, closed G1 trial connected after 3.269 s. G0 only arms before connection.
+MODE_DELAY_NS = 2_400_000_000
+G1_PLAN = 'a68a4c605235c38c22c3ea1a4965445d9a37b6d07d32bc64613f3dd6bad07d69'
+G1_ARCHIVE = '45526065c1e4663b2865f47e2f233d5cf4200d44a7164de9a871730588a76ac8'
 MODE_BOOT = b'[AUDIOCTRL] BOOT ws63-audio-control-node-2 '
 ADAPTER_SHA = '15e9206c6816222e3b13fc569e98bfafa47c9694aff022bc67963c9590acbd07'
 
@@ -166,18 +169,45 @@ def register_mode_retired(trial):
         return _once(trial/'mode-retired.json', _retired_receipt(trial))
 
 
+def closed_integrity_trial(trial):
+    """A single *failed*, never-triggered predecessor. Never create an RF success receipt."""
+    if trial != TRIALS/'hi3372-protection-integrity-20261217' or not (trial/'mode-abort.json').exists():
+        return False
+    index = _file(trial/'SHA256SUMS')
+    if _sha(index) != G1_ARCHIVE or _sha(trial/'plan.json') != G1_PLAN:
+        raise ValueError('unrecognised aborted parent window')
+    files = {}
+    for line in index.read_text().splitlines():
+        digest, path = line.split('  ./', 1)
+        files[trial/path] = digest
+    if (len(files) != 143 or {p for p in trial.rglob('*') if p.is_file()} != set(files) | {index}
+            or any(_sha(_file(p)) != digest for p, digest in files.items())):
+        raise ValueError('changed G1 terminal archive')
+    out = trial/'passive-transition'
+    result = json.loads(_file(out/'result.json').read_bytes())
+    receiver = json.loads(_file(out/'receiver.json').read_bytes())
+    if (result['complete'] is not False or result['restored'] is not True
+            or result['receiver_sha256'] != _sha(out/'receiver.json')
+            or result['failure'] != 'RuntimeError' or 'trigger' in result
+            or receiver['boot_id'] != BOOT or receiver['captures'] != []
+            or receiver['before'] != receiver['after'] or receiver['restored'] is not True):
+        raise ValueError('G1 receiver exit not established')
+    return True
+
+
 def _prior_mode(trial):
     other, = (TRIALS / name for name in MODE_TRIALS if name != trial.name)
+    closed = MODE_TRIALS[trial.name] == 0 and closed_integrity_trial(other)
     for item in (trial, other):
         inv = item/'passive-inventory'
         if (item.is_symlink() or (item/'passive-transition').is_symlink() or
-                inv.is_symlink() or (item/'mode-abort.json').exists()):
+                inv.is_symlink() or ((item/'mode-abort.json').exists() and not (closed and item == other))):
             raise ValueError('redirected or aborted protection trial')
         if inv.exists():
             ready = json.loads(_file(inv/'inventory.json').read_bytes())
             if ready.get('boot') != BOOT or ready.get('serial') != DEVICE or ready.get('idle') is not True:
                 raise ValueError('prior inventory did not confirm this receiver')
-    if (other/'passive-transition').exists():
+    if not closed and (other/'passive-transition').exists():
         ack = json.loads(_file(other/'mode-retired.json').read_bytes())
         if ack != _retired_receipt(other):
             raise ValueError('previous parent window has no confirmed retirement')
