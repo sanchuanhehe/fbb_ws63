@@ -729,6 +729,21 @@ static void test_slow_callbacks(void)
 static void test_local_residence_deadline(void)
 {
     uint8_t data[640]={0x41};
+    /* Three elapsed slots across wrap, but only one held copy in those
+     * slots. It misses its turn before the 100 ms residence limit. */
+    {
+        fixture f;init(&f,2);start(&f,10000);
+        assert(receive_frame(&f,65535,data,AUDIO_TIME_LOCAL)==AUDIO_OK);
+        assert(receive_frame(&f,2,data,AUDIO_TIME_LOCAL)==AUDIO_OK);
+        assert(audio_poll(&f.core)==AUDIO_OK && f.received==2);
+        uint64_t due=f.core.next_playout;
+        f.time+=90000;
+        assert(audio_poll(&f.core)==AUDIO_OK);
+        assert(f.core.stats.consumer_skipped==3 && f.core.stats.rx_expire_after==1);
+        assert(!f.core.stats.rx_expire_before && !f.core.stats.latency_over_deadline);
+        assert(f.consumed==1 && f.core.stats.local_residence_max_us==90000 && !f.zeros);
+        assert(!f.core.stats.rx_used && f.core.next_sequence==3 && f.core.next_playout==due+40000);
+    }
     /* A future sequence can still be locally too old. Exercise before/after
      * formal delivery, exact deadline, +1us, and the 16-bit sequence wrap. */
     for(unsigned delivered=0;delivered<2;delivered++) for(unsigned extra=0;extra<2;extra++) {
@@ -740,6 +755,11 @@ static void test_local_residence_deadline(void)
         assert(audio_poll(&f.core)==AUDIO_OK);
         assert(f.core.stats.consumer_skipped==4 && !f.core.stats.rx_used);
         assert(f.core.stats.local_residence_max_us<=100000u);
+        /* The older copy always misses its slot. Only the matching one
+         * already delivered and strictly past the limit fails at selection. */
+        assert(f.core.stats.rx_expire_before==(delivered?0u:1u+extra));
+        assert(f.core.stats.rx_expire_after==(delivered?1u+extra:0u));
+        assert(f.core.stats.latency_over_deadline==(delivered && extra));
         if(extra) {
             assert(!f.consumed && f.zeros==1);
             assert(f.core.stats.rx_expire_before+f.core.stats.rx_expire_after==2);
