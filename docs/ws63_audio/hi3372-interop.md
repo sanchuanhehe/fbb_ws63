@@ -11556,3 +11556,52 @@ T 代码 bf32b3569a9abe35500e9b57ebb0139414285274，制品相对 artifacts/ws63-
 复核工具见 tools/ws63_audio/hi3372_peer/README.md。hi3372-media-ac2-review-20261217/
 checks-02 下 51 项部署与回放检查通过，旧 AC1 离线退出 1，报告与原件逐字节一致。
 此节冻结验收条件，实板结果另记。
+
+### 2026-12-17 MEDIA_AC2 单次实板与原始失败
+
+实装工具 9b38f8b0c，运行工作树 HEAD 5bba72d8d 仅另有 301/305 账本提交。
+上述 43 个输入实测前后散列均一致。以下路径相对 artifacts/ws63-audio。
+原始目录 hi3372-media-ac2-20261217 记为 r，结果 hi3372-media-ac2-result-20261217
+记为 v。两份 SHA256SUMS 分别为 202 项 bf18bb6956d0107d30a44d5b23cbc3155f6b39f176550c78d7bc887e77df727e
+和 8 项 5ce36604d4e66c8cd0760c6d5a72ce6d2108af17e29d6e76f3bf1ecce0b9cecf。
+
+|阶段|结论|实板证据和边界|
+|---|---|---|
+|实装|通过|r/preimage309、flash309、boot309、readback309 的原始二进制和回执。前后 1667072 B 均与冻结值逐字节一致，两次 AP1 前后主核运行。方格不重写，r/g-isolate 的 PMU 和两次运行确认，hi3372-boot-records 空闲证据通过。|
+|父链、成员与正式开始|通过|G 代次 1、连接 1、内部组 0、外部组 8、标签 0、成员 0x00a2。T 父代次 1、子 1、ACB 0、IOB 1。PID d6910e、instant 50440。v/paired.json 中 open_member、same_member、dual_path、start_reply、reverse_start 均为真。|
+|实际保护|有效样本一致，连续性证据不足|T 1c07 支持集合 03030302，实际 cipher=2、kdf=2、integrity=0、保护 3840。G 成员指示 AC2 联合保护，G 的 KDF 未独立读取。两端有效读点父子均指向 AES。G 掩码 0xaf 共 6/8，T 0x1f 共 5/5，分别含安装、TX 13、RX 53、TX 第32笔 44 和 RX 第32笔 87。T 装载 98/98、非空 RX 73/74 有效。选择位不能代替引擎执行或 MIC 结论。|
+|309 时隙与接收|时隙观测无差异，合并证据不足，带载交付失败|r/observe/23121309.uart.bin 和 v/timing-records.log。0～134 共 135 组均正常结算，START 前后各 135 次，check=272，差异与非法值均 0，最终 PHY/BUDGET 各 274 次。组 80、间隔 26、首向 13 tick，1 个事件。第 74 条非空记录在事件 134 的 reason=1 属 WS63_CCM_OWNER，未保留可用的描述符字；不能将默认零读为 AES。原 follower_slot_span 正确拒绝，见 v/slot-decision.json。|
+|正常结束|失败|T 在 pcm_endpoint 超时 -8；方格 STOP 没有方法完成响应。两端 UART／快照采集进程退出 0 只表明取证结束。|
+|故障退场|部分有据，隔离|T TX 98/98 装载、归还与收集，全部 UNCONFIRMED。REARM_RETIRED 和独立池账本均显示 credit 2、TX/RX、TXPD、缓冲、排队及在途均 0。G 下行 DOWN 时还有 1 笔，成员累计 87→88，pending 1→0，credit 15→16。同一成员组计数归零、列表空，双路径取消和故障移除成立。原始完成只在 DOWN 前配平 87 笔，另有 1 次冲突。首两笔 A4／成员返回次序检查仍拒绝，不用迟到回执改写 balanced 或正常 RELEASE。保留 quarantine，禁止同启动复用。|
+
+G 源实际运行 882673 µs，首末生成跨度 868564 µs，生成、受理均 88。
+T 首帧至本地停止 988178 µs，生成跨度 968567 µs，提交 98。各向正式有效交付、
+数字消费、补零、已交付尾帧取消均为 0。没有可评价内容、重复或时延的接收样本。
+不能将 88 和 98 都记为无线丢失。G 首两次提交路径次序不完整，G ICB 统计无交付。
+
+T 的 135 个 RXPD 中 44 个合格但全为空。另 91 个监督统计为 17 个 0x8001/0、
+71 个 0x8010/324、3 个 0x8008/324。首个可读非空拒收在事件 53，原始
+0x80d0，掩码签名 0x8010；事件 52 的 0x8081 不给出成功空帧证据。
+73 个可用非空详细读点为 70 和 3，不能补造最后一行。原生入队为 0，
+该方向第一处已确认失败发生在原生非空校验，早于 Host 准入。
+相比旧 MEDIA_STAGES（67/71），新 AC2 在真实有载机会中仍出现同类拒收。
+两次自然环境、分组和观察点不同，不作比率优劣或因果归因。
+严格区分算法、实际计数、IV、帧封装和独立完整性校验。没有导出密钥。
+
+```sh
+a=artifacts/ws63-audio
+r=$a/hi3372-media-ac2-20261217
+v=$a/hi3372-media-ac2-result-20261217
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+(cd "$v" && sha256sum --quiet -c SHA256SUMS)
+sha256sum --quiet -c "$v/input.sha256"
+python3 -B "$p/deploy_309.py" ac2-check
+python3 -B "$p/media_observe.py" decode "$r" | cmp - "$v/paired.json"
+```
+
+decode 自身退出 1，原样保留。v/paired.json 摘要
+9632fcf8b584002dc1fe4e79f1105a1d40f191c09265659697fcad5045248bbf。
+方格原始证据在 r/observed-3372/，其中 result.json 确认固定对象、代码标记与恢复。
+同步采样另见 coupler-rf-evidence.md。未验证标准 0x0022、B4、重启、长期稳定性。
