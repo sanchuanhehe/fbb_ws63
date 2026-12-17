@@ -2966,3 +2966,36 @@ python3 -B "$c/body_direction_ledger.py" "$c" --tx-frontier
 `unresolved rejection population`。305 第二代 attempts=300、assigned=299、
 busy=0、clock_sample=1。后者未进入期限分支，不能合成 27 次过期。
 不得修改原脚本令该轮通过。
+
+### 2026-12-17 ENTRY_IRQ 取时分账
+
+这是同一轮 4 MHz 实板 UART 的离线复核，不新增实板轮次。封存入口与原始
+`--tx-frontier` 仍报 unresolved rejection population，退出 2。复核该轮
+`ws63_service_timing.c` 拒绝映射，只有 CLOCK 阶段且实际生成和 deadline 之间的
+取时超时会产生 CLOCK_SAMPLE，尚未分组。显式分账要求该阶段计数恰被此原因
+覆盖，BUSY、已赋组、各拒绝阶段和各原因同时配平，缺失或饱和则保持未知。
+本地过期首次超差点依旧只针对 expired。选窗耗时、IRQ 抢占与调度等待未分离。
+
+|发送方|代次|过期|未赋组取时失败|未赋组忙|
+|---|---|---:|---:|---:|
+|G305|1|46|0|0|
+|G305|2|26|1|0|
+|T301|1|177|0|1|
+|T301|2|141|0|1|
+
+T301 共 318 次过期，进入时 58、读时后 36、选窗后 62、进入发布路径后 162。
+最后一项按首次超差细分为 input_enter 106、input_exit 40、native_enter 10、
+locked 1、publication 5。代次累计值按差分统计。不能将第一次看到超差的
+调用点认作 CPU 瓶颈，取时失败也不归空口缺帧。
+
+```sh
+a=artifacts/ws63-audio
+w=tools/ws63_audio
+c=$a/control-relay-entry-irq-g305-20261217-r1
+PYTHONPATH=$w python3 -B -m unittest test_body_direction_ledger
+python3 -B "$w/body_direction_ledger.py" "$c" --tx-frontier --split-clock-sample
+```
+
+18 项测试通过，普通方向账和旧版逐字节一致，所有旧 FAIL 保留。
+$a/relay-entry-clock-ledger-20261217 的 8 个文件封存清单 SHA-256
+a06ce9074eae1101f881e4ef0f801e56684c12f18344777aa42f2a804ba0afbb。

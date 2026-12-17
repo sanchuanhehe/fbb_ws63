@@ -10840,3 +10840,10 @@ passive_transition.py 的媒体分支现只识别两份指定计划，新增 AC2
 Tcl、程序摘要与独立接收租约。保持原 J-Link 复位和方格实际在线启动触发。
 操作顺序、写入范围及退出核验见 hi3372_peer/README.md 的 AC2/HA2 条目。
 旧 AC1 仅供离线核对。不可将只读 inventory、空闲快照或接收 arm 当作已采样。
+
+301/305 历史发送期限分账可显式加 --tx-frontier --split-clock-sample。
+两个选项须同用。Python 3 在本机只读归档和已核对的构建源，不访问板卡。
+原 --tx-frontier 仍在取时失败与过期混杂时拒绝；新选项要求组分配前的
+CLOCK 数恰好等于独立 CLOCK_SAMPLE、其余拒绝穷尽且无不明项，JSON 每代输出
+clock_sample_unassigned 和 legacy_frontier_compatible。未赋组样本不进 first_late。
+示例见 docs/ws63_audio/native-tx-copy.md 的 ENTRY_IRQ 取时分账。

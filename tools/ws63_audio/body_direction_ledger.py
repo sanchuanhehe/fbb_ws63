@@ -272,7 +272,7 @@ def canonical(data):
     return json.dumps(data, sort_keys=True, allow_nan=False)
 
 
-def first_late_sample(stop, native, selected):
+def first_late_sample(stop, native, selected, *, split_clock=False):
     """Only split STOP marginals when every publish refusal has a late guard.
 
     On the reviewed submit path a BUSY at SELECT is necessarily unassigned.
@@ -280,11 +280,25 @@ def first_late_sample(stop, native, selected):
     """
     require(all(stop[k] == native[k] for k in ('index', 'parent', 'generation')),
             'crossed cutoff checkpoint')
-    require(not any((stop['group'], stop['clock'], native['receipt'], native['unknown'],
+    # Optional accounting on the reviewed code only. CLOCK_SAMPLE can
+    # only be produced by CLOCK before an assignment. Equality of these
+    # two marginals then exhausts the entire CLOCK population. A timeout
+    # at CLOCK without this result still makes the split ambiguous.
+    samples = 0
+    if split_clock:
+        from pcm_restart_evidence import TX_REJECT_CODES
+        counters = TX_REJECT_CODES + 'attempts accepted rejected assigned group clock select publish'.split()
+        require(all(type(stop.get(k)) is int and 0 <= stop[k] < 2**32-1 for k in counters),
+                'missing or invalid rejection counter')
+        samples = stop['clock_sample']
+        require(sum(stop[k] for k in TX_REJECT_CODES) == stop['rejected']
+                and stop['clock'] == samples and stop['busy'] <= stop['select'],
+                'unresolved clock population')
+    require(not any((stop['group'], stop['clock']-samples, native['receipt'], native['unknown'],
                      native['unclassified_publish'])) and
             stop['attempts'] == stop['accepted'] + stop['rejected'] and
-            stop['attempts'] - stop['assigned'] == stop['busy'] == stop['rejected'] - stop['expired'] and
-            stop['select'] + stop['publish'] == stop['rejected'] and
+            stop['attempts'] - stop['assigned'] == stop['busy'] + samples == stop['rejected'] - stop['expired'] and
+            stop['select'] + stop['publish'] + samples == stop['rejected'] and
             stop['publish'] == native['before_copy'] + native['after_copy'] + native['publication'],
             'unresolved rejection population')
     pre_copy = {k:native[k] for k in ('input_enter','input_exit','native_enter','locked','eligible')}
@@ -295,12 +309,16 @@ def first_late_sample(stop, native, selected):
                   after_copy=native['after_copy'], publication=native['publication'])
     require(all(type(n) is int and 0 <= n < 2**32-1 for n in points.values()) and
             sum(points.values()) == stop['expired'], 'invalid first-late totals')
-    return dict(index=stop['index'], parent=stop['parent'], generation=stop['generation'],
-                expired=stop['expired'], busy_unassigned=stop['busy'], first_late=points,
-                selected_cross_checked=selected is not None)
+    result = dict(index=stop['index'], parent=stop['parent'], generation=stop['generation'],
+                  expired=stop['expired'], busy_unassigned=stop['busy'], first_late=points,
+                  selected_cross_checked=selected is not None)
+    if split_clock:
+        result['clock_sample_unassigned'] = samples
+        result['legacy_frontier_compatible'] = not samples
+    return result
 
 
-def tx_frontier(data, board, build):
+def tx_frontier(data, board, build, *, split_clock=False):
     from source_distribution_evidence import tx_cutoff_observation, tx_expiry_observation
     # Selection after assignment and native refusal classifications are code
     # properties. Keep the ordinary direction ledger usable on other builds.
@@ -318,7 +336,7 @@ def tx_frontier(data, board, build):
     native = tx_cutoff_observation(data, m, formal, timing, expiry)
     require(expiry['observation_pass'] and native['observation_pass'], 'incomplete TX cutoff replay')
     stops = formal['stopped_tx_reject_archive']['records']
-    cycles = [first_late_sample(s, n, e['selection_freshness_late'])
+    cycles = [first_late_sample(s, n, e['selection_freshness_late'], split_clock=split_clock)
               for s,n,e in zip(stops, native['cycles'], expiry['cycles'], strict=True)]
     require(len(cycles) == 2 and cycles[-1]['selected_cross_checked'], 'missing final freshness check')
     return dict(cycles=cycles, totals={k:sum(q['first_late'][k] for q in cycles)
@@ -326,7 +344,8 @@ def tx_frontier(data, board, build):
                 scope='First late local sample per expired submission. No per-ticket or CPU cause.')
 
 
-def review(folder, *, with_frontier=False):
+def review(folder, *, with_frontier=False, split_clock=False):
+    require(not split_clock or with_frontier, 'clock split requires --tx-frontier')
     folder = Path(folder)
     campaign = folder / 'campaign.json'
     expected = json.loads(campaign.read_bytes(), object_pairs_hook=unique_object)['expected_boards']
@@ -358,7 +377,7 @@ def review(folder, *, with_frontier=False):
         require(selected == board['selection'], 'changed boot or UART')
         local[s] = read_board(raw[s], board)
         if with_frontier:
-            local[s]['tx_frontier'] = tx_frontier(raw[s], board, expected[s]['build'])
+            local[s]['tx_frontier'] = tx_frontier(raw[s], board, expected[s]['build'], split_clock=split_clock)
         local[s]['timing_policy'] = expected[s]['pcm_service_timing_policy']
         local[s]['duration_ms'] = board['formal']['declared_source_duration_ms']
     directions = {s+'-to-'+r: direction(s,r,raw,boards,local,expected) for s in boards for r in boards if s != r}
@@ -387,11 +406,13 @@ def main():
     parser.add_argument('folder', type=Path)
     parser.add_argument('--candidate', type=Path, help='second independent campaign with the same roles and timing')
     parser.add_argument('--tx-frontier', action='store_true', help='split first late local TX samples on reviewed builds')
+    parser.add_argument('--split-clock-sample', action='store_true',
+                        help='separate unassigned CLOCK_SAMPLE from expiry under --tx-frontier; original verdict retained')
     args = parser.parse_args()
     try:
-        result = review(args.folder, with_frontier=args.tx_frontier)
+        result = review(args.folder, with_frontier=args.tx_frontier, split_clock=args.split_clock_sample)
         if args.candidate:
-            result = contrast(result, review(args.candidate, with_frontier=args.tx_frontier))
+            result = contrast(result, review(args.candidate, with_frontier=args.tx_frontier, split_clock=args.split_clock_sample))
     except (ValueError, KeyError, TypeError, IndexError, OSError) as error:
         parser.error('insufficient evidence: '+str(error))
     print(json.dumps(result, sort_keys=True, indent=2, allow_nan=False))

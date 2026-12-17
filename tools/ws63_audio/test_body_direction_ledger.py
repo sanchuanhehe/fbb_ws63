@@ -34,6 +34,31 @@ class FirstLate(unittest.TestCase):
         with self.assertRaises(ValueError):
             first_late_sample(dict(self.stop, clock_late=3), self.native, None)
 
+    def test_clock_sample_is_not_clock_late(self):
+        from pcm_restart_evidence import TX_REJECT_CODES
+        s = dict.fromkeys(TX_REJECT_CODES, 0)
+        s.update(self.stop)
+        s.update(attempts=16, rejected=11, clock=1, clock_sample=1)
+        with self.assertRaisesRegex(ValueError, 'unresolved rejection'):
+            first_late_sample(s, self.native, 1)
+        v = first_late_sample(s, self.native, 1, split_clock=True)
+        self.assertEqual(v['clock_sample_unassigned'], 1)
+        self.assertFalse(v['legacy_frontier_compatible'])
+        self.assertEqual(v['busy_unassigned'], 2)
+        self.assertEqual(v['first_late']['clock'], 1)
+        self.assertEqual(sum(v['first_late'].values()), 8)
+        for change in (dict(clock=0), dict(clock_sample=0), dict(clock_sample=True),
+                       dict(assigned=14), dict(other=1), dict(queue=1, busy=1),
+                       dict(clock=2, select=5), dict(group=1), dict(clock_sample=2**32-1)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                first_late_sample(dict(s, **change), self.native, 1, split_clock=True)
+        for change in (dict(unknown=1), dict(unclassified_publish=1), dict(receipt=1), dict(parent=16)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                first_late_sample(s, dict(self.native, **change), 1, split_clock=True)
+        s.pop('clock_sample')
+        with self.assertRaises(ValueError):
+            first_late_sample(s, self.native, 1, split_clock=True)
+
     def test_empty_segment(self):
         keys = {'index','parent','generation'}
         s, n = ({k:(v if k in keys else 0) for k,v in record.items()}
