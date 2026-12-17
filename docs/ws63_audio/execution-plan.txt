@@ -6,7 +6,7 @@
 B4 更新、0x0022 及 M0～M5 各自验收。见 hi3372-interop.md 和 coupler-rf-evidence.md。
 
 双 WS63 的 GFSK 2 MHz 对照中，AES 和 AC1/SM4 均有双向交付，严格判据均失败。T305 延后 STOP 输出后两端各排空 6/6，G 入口及 T 相位问题保留。
-301／305 的 T301 看门狗和 READY 交付失败保留。并行核对 4 MHz 的 Host 入口等待与 IRQ，板测和方格射频窗口错开。
+301／305 的看门狗、READY、ENTRY_IRQ 交付失败保留。并行定位 4 MHz 上 T301 发送过期和 Host 等待，板测与方格射频窗口错开。
 4 MHz 双声道 5 ms 已单列公开额度，尚无可执行候选。公共示例继续核对复用。
 主线程统一安排实测和共享构建。见 native-tx-copy.md、cross-group-resource-budget.md
 和 sdk-boundaries.md。
