@@ -1427,6 +1427,11 @@ static __attribute__((noinline)) void r1_failure_report(void)
             osal_printk("[AUDIOPCM] R1_IRQ_PART version=1 slot=%u parent=%u generation=%u exit=%u reserve=%u x47=%u x27=%u xo=%u xn=%u r47=%u r27=%u ro=%u rn=%u irq=0\r\n",
                 i,p->parent,p->generation,gap->exit_token,gap->reserve_token,
                 x->gle_us,x->timer1_us,x->other_us,x->completed,r->gle_us,r->timer1_us,r->other_us,r->completed);
+            const ws63_entry_irq *e=&c->entry;
+            osal_printk("[AUDIOPCM] R1_ENTRY_IRQ version=1 slot=%u parent=%u generation=%u epoch=%u ordinal=%u group=%llu post=%u token=%u at_us=%llu total=%u gle=%u timer=%u other=%u n=%u irq=0\r\n",
+                i,p->parent,p->generation,p->epoch,p->ordinal,(unsigned long long)f->group,
+                e->post,e->token,(unsigned long long)e->at_us,e->total_us,
+                e->parts.gle_us,e->parts.timer1_us,e->parts.other_us,e->parts.completed);
 #endif
 #endif
         }

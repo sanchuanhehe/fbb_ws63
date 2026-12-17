@@ -2857,3 +2857,24 @@ dc848bc7399cb34bc4cbc29a5b481d5c18fa55b6946172ba0fb3a136fb89b704。
 只读复核用 `bash artifacts/ws63-audio/relay-ready-review-20261217/replay.sh`。
 该目录 SHA256SUMS 为 c43921eaf34844b5344b32708a65d683959d64f7db0ad00f7418cd9ed254990c，
 含原脚本拒绝的证据。无追加板测。
+
+### 2026-12-17　补足 READY 的 Host 入口 IRQ 观测
+
+G305／T301 的 READY 原判失败不变。归档 `artifacts/ws63-audio/relay-ready-gap-20261217/`
+的 gap.json、gap.py 将原始 UART 关联到本地 FIFO 发布和 Host 回调。
+T 首段第 119 条延迟样本在预约后、真正投递前发布。通知时 post=713，
+真实持有者为 post 714。Host 入口已比本地投影目标晚 2788 µs。
+第 120 条在 714 仍运行时发布，至该回调返回还有 4263 µs。
+此前计数只涵盖上次退出到下一预约，不能分辨这两段内的中断开销。
+仅有 4 例留存，不能将其归因为无线丢失或外推至全部缺口。
+
+仅在已有 Host wall 诊断配置下复用进入任务时的累计计数，保留当前和上一
+持有者，按 publication token、post、父代次和流代次关联。原有固定数量的
+准入拒绝样本在退出后输出 R1_ENTRY_IRQ。缺失主体、回调先于发布或新旧代次
+不一致时不据此量化等待。解析器拆分有界观察与因果结论，新增记录不改变
+交付、消费和资源门槛。没有修改 PCM、业务队列、空口参数或信用额度。
+
+主树检查见 `artifacts/ws63-audio/relay-entry-irq-sdk-20261217/` 的 host.log、
+sanitize.log、tools.log。GCC 与 Clang ASan/UBSan 各 5/5，Python 96/96。
+旧 NOTE／READY 对照和原签名拒绝冒认测试见 relay-ready-next-20261217/。
+以上均为主机或历史数据，SDK 与新增板测另记。

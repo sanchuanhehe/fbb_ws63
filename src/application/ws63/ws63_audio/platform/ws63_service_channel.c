@@ -116,6 +116,9 @@ static void receive_chain(ws63_service_channel *s,const ws63_native_rx *r,
            !r->wake.reserve_us || r->wake.reserve_us>p->host.enqueue_begin_us ||
            p->host.enqueue_begin_us>p->host.host_enter_us || !p->host.host_enter_us ||
            p->host.host_enter_us>r->dequeued_us)p->rx_chain.wake.valid=0;
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+        ws63_native_work_rx_entry(&p->rx_chain.wake,&p->rx_chain.entry);
+#endif
 #endif
     }
 }

@@ -353,6 +353,93 @@ class InterPostIrq(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'matching inter-post'):
             periodic_body_capture_profile({'23121301':dict(old,node=1),'23121305':dict(v2,node=2)})
 
+    def test_entry_manifest_and_signed_profile(self):
+        from pcm_profile import periodic_body_capture_profile,rx_reserve_irq_policy
+        old=dict(self.versions,pcm_rx_wake_drain_version=4,pcm_rx_reserve_irq_version=2)
+        owner=dict(old,pcm_rx_entry_irq_version=1)
+        marker=b'R1_RX_GAP version=2 slot=%u R1_IRQ_PART version=1 slot=%u '
+        extra=b'R1_ENTRY_IRQ version=1 slot=%u'
+        self.assertEqual(rx_reserve_irq_policy(owner,marker+extra)['pcm_rx_entry_irq_version'],1)
+        self.assertNotIn('pcm_rx_entry_irq_version',rx_reserve_irq_policy(old,marker))
+        for build,image in ((owner,marker),(old,marker+extra),(owner,marker+extra+extra),
+                (owner,marker+extra.replace(b'=1 ',b'=2 ')),(dict(owner,pcm_rx_reserve_irq_version=1),None)):
+            with self.assertRaises(ValueError):rx_reserve_irq_policy(build,image)
+        for version in (False,True,0,2,None,'1'):
+            with self.assertRaises(ValueError):rx_reserve_irq_policy(dict(owner,pcm_rx_entry_irq_version=version))
+        with self.assertRaisesRegex(ValueError,'matching inter-post'):
+            periodic_body_capture_profile({'23121301':dict(owner,node=1),'23121305':dict(old,node=2)})
+
+    def entries(self,current=True):
+        from test_wake_budget_evidence import line
+        data=self.parts()
+        if current:
+            data=data.replace(b'notify_token=102 notify_post=99 dirty=0 state=0',
+                              b'notify_token=103 notify_post=99 dirty=0 state=3')
+            data=data.replace(b'reserve_us=10099980',b'reserve_us=10099930')
+            data=data.replace(b'exit_irq_us=4294967236',b'exit_irq_us=4294967286')
+            data=data.replace(b'x47=4294967228',b'x47=4294967278')
+        for i in range(2):
+            v=dict(post=100,token=103,at_us=10100050,total=24,gle=4,timer=10,other=10,n=2)
+            if not current and not i:v=dict.fromkeys(v,0)
+            data+=line('R1_ENTRY_IRQ',version=1,slot=i,parent=7,generation=19,epoch=2,ordinal=i,
+                       group=100+i,**v,irq=0).encode()
+        return data
+
+    def test_same_entry_splits_adjacent_reservation_and_exit(self):
+        versions=dict(self.versions,pcm_rx_reserve_irq_version=2,pcm_rx_entry_irq_version=1)
+        review=RetainedRxWake.observe(self.entries(),**versions)
+        self.assertTrue(review['observation_pass'],review)
+        entry=review['entry_irq']
+        self.assertTrue(entry['exercised'])
+        self.assertFalse(entry['causation_proven'] or entry['full_acceptance'])
+        current,previous=entry['rows']
+        self.assertEqual((current['scope'],previous['scope']),('reservation_to_entry','previous_entry_to_exit'))
+        self.assertEqual(current['window']['tracked_irq_us'],[0,4])
+        self.assertEqual(previous['window']['tracked_irq_us'],[0,26])
+        self.assertTrue(current['tracked_irq_too_short'])
+        self.assertEqual(current['record']['post'],previous['record']['post'])
+        self.assertNotEqual(current['record']['post'],review['rows'][0]['receipt']['notify_post'])
+        no_owner=RetainedRxWake.observe(self.entries(current=False),**versions)
+        self.assertTrue(no_owner['observation_pass'],no_owner)
+        self.assertEqual(no_owner['entry_irq']['covered'],1)
+        self.assertIsNone(no_owner['entry_irq']['rows'][0]['window'])
+        older=RetainedRxWake.observe(self.entries().replace(b'prior_gen=19 ',b'prior_gen=18 '),**versions)
+        self.assertTrue(older['observation_pass'],older)
+        self.assertEqual(older['entry_irq']['rows'][1]['reason'],'previous_owner_differs')
+
+    def test_reject_malformed_unmatched_or_missing_host_entry(self):
+        old=dict(self.versions,pcm_rx_reserve_irq_version=2)
+        versions=dict(old,pcm_rx_entry_irq_version=1)
+        raw=self.entries()
+        self.assertFalse(RetainedRxWake.observe(raw,**old)['observation_pass'])
+        one=raw[raw.rfind(b'[AUDIOPCM] R1_ENTRY_IRQ'):]
+        prefix=raw[:-len(one)]
+        for bad in (self.parts(),raw[:-9],prefix,raw+one,raw.replace(b'total=24 ',b'total=25 '),
+                    raw.replace(b'total=24 gle=4 ',b'total=25 gle=5 ',1),
+                    raw.replace(b'total=24 gle=4 ',b'total=23 gle=3 ',1),
+                    raw.replace(b'total=24 gle=4 ',b'total=244 gle=224 '),
+                    raw.replace(b'n=2 irq=0',b'n=4294967296 irq=0'),
+                    prefix+one.replace(b'parent=7 ',b'parent=8 '),
+                    prefix+one.replace(b'post=100 ',b'post=99 '),
+                    prefix+one.replace(b'token=103 ',b'token=102 '),
+                    prefix+one.replace(b'at_us=10100050 ',b'at_us=10100051 '),
+                    self.entries(False).replace(b'post=0 token=0 at_us=0',b'post=100 token=0 at_us=0')):
+            self.assertFalse(RetainedRxWake.observe(bad,**versions)['observation_pass'])
+    def test_entry_not_all_waits_have_a_right_edge(self):
+        from service_timing_evidence import _rx_entry_irqs
+        empty=_rx_entry_irqs(b'',dict(rows=[],omitted=0),[])
+        self.assertFalse(empty['exercised'])
+        self.assertFalse(empty['full_acceptance'])
+        with self.assertRaises(ValueError):_rx_entry_irqs(self.entries(),dict(rows=[],omitted=0),[])
+        versions=dict(self.versions,pcm_rx_reserve_irq_version=2,pcm_rx_entry_irq_version=1)
+        raw=self.entries().replace(b'notify_post=99 dirty=0 state=3 route=4',b'notify_post=100 dirty=0 state=5 route=2')
+        raw=raw.replace(b'enqueue_before_us=10099950 enqueue_after_us=10099955',
+                        b'enqueue_before_us=10100051 enqueue_after_us=10100056')
+        result=RetainedRxWake.observe(raw,**versions)
+        self.assertTrue(result['observation_pass'],result)
+        self.assertEqual(result['entry_irq']['rows'][0]['reason'],'publication_after_entry')
+        self.assertIsNone(result['entry_irq']['rows'][0]['window'])
+
     def test_irq_class_wrap_ownership_and_conservation(self):
         versions=dict(self.versions,pcm_rx_reserve_irq_version=2)
         raw=self.parts()

@@ -1450,6 +1450,69 @@ def _irq_windows(wait,joined,timers):
                 scope='Local TCXO only. Timer is stream context, not r1. Nested IRQs count under the outer id.')
 
 
+def _rx_entry_irqs(data,wait,joined):
+    """One retained notification owner's task entry per late push, after validated GAP v2."""
+    fields='version slot parent generation epoch ordinal group post token at_us total gle timer other n irq'.split()
+    samples=_gap_records(data,b'[AUDIOPCM] R1_ENTRY_IRQ',fields,len(joined))
+    rows=[];seen={};schedule={}
+    for row,r in zip(wait['rows'],joined,strict=True):
+        h=row['host_post_context'];w=r['receipt']
+        schedule[w['take_post']]=(w['take_token'],h['host_enter_us'])
+    for v,row,r in zip(samples,wait['rows'],joined,strict=True):
+        w,h,c=r['receipt'],row['host_post_context'],row['record']
+        g,p=r['interpost']['record'],r['interpost']['parts']
+        if (v['version']!=1 or v['irq'] or any(v[k]!=w[k] for k in fields[1:7]) or
+                any(x>=2**(64 if k in ('group','at_us') else 32) for k,x in v.items()) or
+                (v['gle']+v['timer']+v['other'])%2**32!=v['total']):
+            raise ValueError('invalid Host entry IRQ receipt')
+        item=dict(record=v,window=None,reason=None)
+        rows.append(item)
+        current=r['same_reservation']
+        active=bool(w['state']&4)
+        eligible=current or (active and not w['cancelled'] and w['notify_token']==g['exit_token'] and
+            w['notify_token']+1==w['take_token'] and w['notify_post']==h['previous_post'] and
+            w['notify_post']+1==h['post'])
+        if not eligible:
+            if any(v[k] for k in fields[7:]):raise ValueError('unowned Host entry IRQ receipt')
+            item['reason']='no_current_or_adjacent_active_owner'
+            continue
+        post=h['post'] if current else h['previous_post']
+        source=row['source_post']
+        if (not v['token'] or not v['at_us'] or not post or v['post']!=post or
+                v['token']!=w['notify_token'] or
+                (post in schedule and schedule[post]!=(v['token'],v['at_us'])) or
+                (source['kind']==2 and not current and source['host_enter_us']!=v['at_us'])):
+            raise ValueError('Host entry differs from the actual publication owner')
+        stamp=(v['at_us'],v['total'],dict(zip(('47','27','o','n'),(v['gle'],v['timer'],v['other'],v['n']))))
+        if seen.setdefault((post,v['token']),stamp)!=stamp:
+            raise ValueError('inconsistent Host entry for one post')
+        if current:
+            a=(w['reserve_us'],g['reserve_irq_us'],{k:p['r'+k] for k in ('47','27','o','n')})
+            b=stamp
+            item['scope']='reservation_to_entry'
+            if active:
+                _irq_window(a,b,[])  # validate the clocks, but the wait followed this entry
+                item['reason']='publication_after_entry'
+                continue
+        else:
+            if (g['prior_parent'],g['prior_gen'])!=(w['parent'],w['generation']):
+                item['reason']='previous_owner_differs'
+                continue
+            a=stamp
+            b=(h['previous_exit_us'],g['exit_irq_us'],{k:p['x'+k] for k in ('47','27','o','n')})
+            item['scope']='previous_entry_to_exit'
+        if not a[0]<=c['enqueue_before_us']<=c['enqueue_after_us']<=b[0]<=c['dequeued_us']:
+            raise ValueError('Host entry IRQ span does not contain publication')
+        window=_irq_window(a,b,[(c['enqueue_after_us'],b[0])])
+        needed=row['decision_us']-row['target_us']+1
+        if needed<=0:raise ValueError('expected a late push')
+        item.update(window=window,advance_needed_us=needed,
+            tracked_irq_too_short=window['tracked_irq_us'][1]<needed)
+    covered=sum(r['window'] is not None for r in rows)
+    return dict(version=1,rows=rows,captured=len(rows),omitted=wait['omitted'],covered=covered,
+        exercised=bool(covered),causation_proven=False,full_acceptance=False)
+
+
 def periodic_body_rx_wake_observation(data,build,parent,stream,native_epoch,role,*,irq_windows=False):
     """Opt-in FIFO notification receipts. Shared event writes do not identify a wake cause."""
     result=dict(version=1,observation_pass=False,rows=[],causation_proven=False,rf_proven=False,
@@ -1463,7 +1526,7 @@ def periodic_body_rx_wake_observation(data,build,parent,stream,native_epoch,role
                 ('pcm_rx_wake_drain_version',4),('pcm_source_prepare_version',1),('pcm_relay_source_version',1))):
             raise ValueError('explicit queued RX drain and source preparation required')
         wait=periodic_body_rx_wait_observation(data,build,parent,stream,native_epoch,role)
-        if not wait['observation_pass'] or not wait.get('exercised'):
+        if not wait['observation_pass'] or (not wait.get('exercised') and 'pcm_rx_entry_irq_version' not in build):
             raise ValueError(wait.get('error','matching retained RX wait samples required'))
         for k in ('admission_late','captured','omitted'):result[k]=wait[k]
         keys=fields.split()
@@ -1514,6 +1577,10 @@ def periodic_body_rx_wake_observation(data,build,parent,stream,native_epoch,role
                 post_enqueue_to_host_enter_us=h['post_enqueue_to_host_enter_us'],
                 host_enter_to_take_us=h['host_enter_to_take_us']))
         _rx_reserve_gaps(data,build,wait,joined)
+        if build.get('pcm_rx_entry_irq_version'):
+            result['entry_irq']=_rx_entry_irqs(data,wait,joined)
+        elif b'[AUDIOPCM] R1_ENTRY_IRQ' in data:
+            raise ValueError('undeclared Host entry IRQ')
         if irq_windows:
             from wake_budget_evidence import r1_failure_observation
             if build.get('pcm_rx_reserve_irq_version')!=2:
@@ -1749,6 +1816,15 @@ def periodic_body_observation(data,build,parent,generation,epoch,role):
         # predicate and every quality/STOP gate; do not reinterpret old FAIL.
         result['retained_rx_chain']=periodic_body_rx_chain_observation(data,build,parent,
             completed[-1]['generation'] if completed else generation,epoch,role,owner_revision=2)
+        if 'pcm_rx_entry_irq_version' in build:
+            # A zero-length retained admission prefix has no IRQ evidence.
+            # Keep the old delivery, recovery and timing criteria unchanged.
+            receipts=periodic_body_rx_wake_observation(data,build,parent,
+                completed[-1]['generation'] if completed else generation,epoch,role)
+            result['retained_entry_irq']=receipts.get('entry_irq',dict(error=receipts.get('error')))
+            result['checks']['retained_entry_irq_records']=receipts['observation_pass']
+        elif b'[AUDIOPCM] R1_ENTRY_IRQ' in data:
+            result['checks']['undeclared_entry_irq']=False
     result['checks']['bounded_RX_entry_policy']=entry['observation_pass']
     if profile['child_failure_version']:
         from secure_pcm_evidence import child_failure_observation
@@ -1870,6 +1946,11 @@ def periodic_body_capture(folder):
                 type(audit.get('checks')) is not dict or set(audit['checks'])!=link or
                 any(v is not True for v in audit['checks'].values())):
                 raise ValueError('frozen build/metadata/image/static journal witness mismatch')
+            if (build.get('pcm_rx_reserve_irq_version')==2 or
+                    'pcm_rx_entry_irq_version' in build or 'pcm_rx_entry_irq_version' in b):
+                from pcm_profile import rx_reserve_irq_policy
+                if rx_reserve_irq_policy(b)!=rx_reserve_irq_policy(build,(path/'ws63-audio-sign.bin').read_bytes()):
+                    raise ValueError('Host entry IRQ campaign and signed image mismatch')
             if build.get('service_channel_selected_parent_version')==2:
                 proof=json.loads((path/'body-selected-parent-link-audit.json').read_bytes())
                 edges={a+'->'+c for a,c in (('evt_task_gle_iob_start_cbk','ws63_native_llcp_map_witness'),

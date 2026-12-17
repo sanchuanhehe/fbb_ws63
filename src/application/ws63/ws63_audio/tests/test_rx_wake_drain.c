@@ -21,6 +21,8 @@ static ws63_host_snapshot gap_observed;
 static unsigned sample_gap, gap_parent=11, gap_generation=1, irq_enabled, irq_invalid;
 static uint32_t fixture_total;
 static ws63_irq_parts fixture_parts;
+static ws63_entry_irq newest_entry,previous_entry;
+static unsigned invalidate_entry;
 void ws63_irq_runtime_enable(void)
 {
     assert(!in_irq && !nesting && rx_tid==15);
@@ -49,6 +51,18 @@ static void received_for_drain(const ws63_native_rx *r,void *unused)
     previous_wake=last_wake;last_wake=r->wake;
     assert(last_wake.valid && last_wake.take_post==posts && last_wake.take_token &&
            last_wake.reserve_us && last_wake.reserve_us<=r->dequeued_us);
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    previous_entry=newest_entry;
+    ws63_native_work_rx_entry(&last_wake,&newest_entry);
+    ws63_entry_irq absent={0};
+    ws63_rx_wake_trace stale=last_wake;
+    ++stale.take_post;absent.token=1;ws63_native_work_rx_entry(&stale,&absent);
+    assert(!absent.token && !absent.at_us);
+    stale=last_wake;stale.cancelled=1;absent.token=1;ws63_native_work_rx_entry(&stale,&absent);
+    assert(!absent.token && !absent.total_us);
+    stale=last_wake;++stale.notify_post;absent.token=1;ws63_native_work_rx_entry(&stale,&absent);
+    assert(!absent.token && !absent.post);
+#endif
 #endif
     /* Neither dequeue nor callback entry acknowledges its borrowed record. */
     assert(drain_stats().checks==borrow_checks);
@@ -62,6 +76,10 @@ static void produce_for_drain(void *unused)
     if(producer_feed) {
         producer_feed=0;feed();
         assert(ws63_native_work_kick()==AUDIO_E_BUSY);
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+        fixture_total+=8;fixture_parts.gle_us+=8;++fixture_parts.completed;
+        if(invalidate_entry)irq_invalid=1;
+#endif
     }
 #endif
 }
@@ -286,11 +304,26 @@ int main(void)
            last_wake.state==(WS63_RX_PENDING|WS63_RX_PRODUCING) &&
            last_wake.notify_token==last_wake.take_token && last_wake.notify_post!=last_wake.take_post &&
            last_wake.coalesced==1 && !last_wake.prepare_kicks && !last_wake.cancelled);
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    assert(newest_entry.token==last_wake.take_token && newest_entry.post==last_wake.take_post &&
+           newest_entry.at_us>=last_wake.reserve_us && newest_entry.total_us==fixture_total &&
+           newest_entry.parts.gle_us==fixture_parts.gle_us && newest_entry.parts.completed==fixture_parts.completed);
+    ws63_entry_irq bad=newest_entry;
+    ws63_native_work_rx_entry(&last_wake,&bad); /* outside the borrowed Host callback */
+    assert(!bad.token && !bad.at_us);
+#endif
     assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick_notified()==AUDIO_E_BUSY);
     /* An unheld RX writes the event before the producer owns a slot. */
     feed();notified_turn();
     assert(last_wake.route==WS63_RX_WAKE_WRITE && !last_wake.state &&
            last_wake.notify_token!=last_wake.take_token && !(last_wake.dirty&16u));
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    assert(!newest_entry.token && !newest_entry.at_us);
+    producer_feed=invalidate_entry=1;turn();
+    assert(!newest_entry.token && !newest_entry.at_us && !newest_entry.total_us);
+    invalidate_entry=irq_invalid=0;
+    assert(ws63_native_work_wait()==AUDIO_OK && ws63_native_work_kick_notified()==AUDIO_E_BUSY);
+#endif
     /* The previous callback has finished polling. A second publication
      * inside the next callback shares the consuming post but not the token
      * at notification. A single per-post receipt would lose the first. */
@@ -301,6 +334,11 @@ int main(void)
            last_wake.notify_token==last_wake.take_token && (last_wake.dirty&16u) &&
            last_wake.take_token==previous_wake.take_token && last_wake.take_post==previous_wake.take_post &&
            last_wake.reserve_us==previous_wake.reserve_us);
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    assert(previous_entry.token==previous_wake.notify_token && previous_entry.post==previous_wake.notify_post &&
+           newest_entry.token==last_wake.take_token && newest_entry.post==last_wake.take_post &&
+           previous_entry.at_us<newest_entry.at_us);
+#endif
     assert(ws63_native_work_wait()==AUDIO_E_TIMEOUT);
 #endif
     /* Not an empty proof: zero budget, exhausted one-record budget, and a new

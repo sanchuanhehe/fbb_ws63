@@ -148,6 +148,9 @@ typedef struct {
     uint8_t present,time_valid;
 #ifdef WS63_RX_WAKE_TRACE
     ws63_rx_wake_trace wake;
+#ifdef WS63_AUDIO_PCM_HOST_WALL
+    ws63_entry_irq entry;
+#endif
 #endif
 } ws63_rx_admission_sample;
 #endif

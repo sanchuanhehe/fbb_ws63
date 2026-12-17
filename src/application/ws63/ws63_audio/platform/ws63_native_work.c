@@ -811,6 +811,31 @@ audio_result ws63_native_work_source_core_read(uint32_t parent,uint32_t generati
 static ws63_wall_report host_wall_report __attribute__((used));
 static ws63_wall_cursor wall_cursor;
 static ws63_reserve_irq reserve_irq;
+/* The single Host writer retains two adjacent post identities. A pending
+ * producer may not have incremented posted yet. Never index by notify_post. */
+static ws63_entry_irq host_entry[2];
+void ws63_native_work_rx_entry(const ws63_rx_wake_trace *wake,ws63_entry_irq *out)
+{
+    if(!out)return;
+    *out=(ws63_entry_irq){0};
+    if(!wake || !wake->valid || wake->cancelled || !(wake->state&WS63_RX_PENDING) ||
+       !wake->notify_token || !wake->take_post || !wake->take_token ||
+       osal_in_interrupt() || !work.have_tid || work.host_tid!=osal_get_current_tid())return;
+    /* Called only from this Host callback. Another writer cannot run until
+     * return. No IRQ, producer or cancellation path writes host_entry. */
+    if(!source_jobs.running || wake->take_post!=source_jobs.post ||
+       wake->take_token!=work.publication)return;
+    uint32_t post=wake->take_post;
+    if(wake->notify_token!=wake->take_token) {
+        if(!(wake->state&WS63_RX_ACTIVE) || wake->notify_token+1u!=wake->take_token ||
+           !wake->notify_post || wake->notify_post+1u!=post ||
+           wake->notify_post!=source_jobs.previous_post)return;
+        post=wake->notify_post;
+    } else if((wake->state&WS63_RX_PRODUCING) ?
+              wake->notify_post+1u!=post : wake->notify_post!=post)return;
+    const ws63_entry_irq *entry=&host_entry[post&1u];
+    if(entry->token==wake->notify_token && entry->post==post && entry->at_us)*out=*entry;
+}
 static void host_wall_stamp(unsigned next,uint64_t now)
 {
     uint32_t irq;
@@ -823,9 +848,15 @@ static __attribute__((noinline)) int source_host_enter(void)
     if(source_jobs.running){(void)source_reject(AUDIO_E_CONTEXT);return 0;}
     source_jobs.running=1;source_jobs.post=work.stats.posted;source_jobs.entered_us=trace_clock();
 #ifdef WS63_AUDIO_PCM_HOST_WALL
+    /* Same task-side exclusion and TCXO stamp as the wall sample. Keep
+     * collecting only these counters once the separate AP1 report seals. */
+    ws63_entry_irq *entry=&host_entry[source_jobs.post&1u];
+    uint32_t irq=0;
+    int measured=ws63_irq_runtime_read_locked(&irq,&entry->parts);
+    entry->at_us=source_jobs.entered_us;entry->post=source_jobs.post;
+    entry->token=measured?work.publication:0;entry->total_us=irq;
     if(!host_wall_report.sealed && (host_wall_report.posts || source_jobs.stats.completed)) {
-        uint32_t irq;
-        if(!ws63_irq_runtime_read_locked(&irq,NULL))wall_invalid(&host_wall_report,&wall_cursor);
+        if(!measured)wall_invalid(&host_wall_report,&wall_cursor);
         else wall_enter(&host_wall_report,&wall_cursor,source_jobs.stats.parent,source_jobs.stats.generation,
             source_jobs.post,WS63_HOST_STAGE_LAST,source_jobs.entered_us,irq,work.stats.host_timer_signals);
     }

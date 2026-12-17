@@ -572,6 +572,17 @@ typedef struct {
     ws63_irq_parts exit_parts,reserve_parts;
 } ws63_reserve_irq;
 _Static_assert(sizeof(ws63_reserve_irq)==56,"bounded inter-post clocks");
+#ifdef WS63_RX_WAKE_TRACE
+/* Entry of the post that owned the FIFO publication. Absent (token=0)
+ * unless the same or immediately preceding owner can still be identified. */
+typedef struct {
+    uint64_t at_us;
+    uint32_t token,post,total_us;
+    ws63_irq_parts parts;
+} ws63_entry_irq;
+_Static_assert(sizeof(ws63_entry_irq)<=40,"bounded Host entry sample");
+void ws63_native_work_rx_entry(const ws63_rx_wake_trace *wake,ws63_entry_irq *out);
+#endif
 #endif
 #ifdef WS63_AUDIO_PCM_HOST_HISTORY
 enum { WS63_HOST_HISTORY_POINTS=32 };

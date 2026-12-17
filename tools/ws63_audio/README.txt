@@ -10560,6 +10560,13 @@ T 参考时报错。不连接设备，不为未观察到的包分配 TXPD 或判
   将两端内的 FIFO 等待取并集，再计算外层中断边际区间。计数只在排除额外整圈
   回绕时给出单次峰值下界。见 native-tx-copy.md。原判据、原报告和设备不变。
   仓库根下运行 PYTHONPATH=tools/ws63_audio python3 -B -m unittest test_service_timing_evidence.InterPostIrq
+  新的 --pcm-host-wall 构建还声明 pcm_rx_entry_irq_version=1。沿用 GAP v2 和
+  R1_IRQ_PART，要求签名镜像与两端清单一致。两代模式下在 timing.retained_entry_irq
+  查看每条保留的准入拒绝。若标记缺失、计数矛盾或归属错误，观测失败。
+  当前预约用 reserve 到当前 Host 入口，上一活动持有者用入口到上一 Host 退出。
+  window.marginal_us 给出发布尾至该边界各外层编号的独立时长范围。嵌套归外层。
+  零条、无持有者、跨代和进入当前 Host 后才发布均未证明目标等待段的实际归因。
+  未完整观察的准入拒绝查 omitted。旧固件不推算入口，无设备操作或额外验收。
 
 2026-12-14  WS63 双端 GFSK 2 MHz 加密对照（诊断）
 在仓库根目录使用与现有 build_audio.py 相同的工具链。先运行
