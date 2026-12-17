@@ -59,6 +59,29 @@ def minimum_hole(series, path, gate=GATE):
     return inserted
 
 
+def interval_witness(starts, events, roles):
+    """Necessary scan deficits for a fixed route, including uncertain starts.
+
+    Use the widest possible observed interval. Subtract the pair gate once,
+    even across multiple hops. Overlapping lower bounds cannot be added.
+    """
+    require(len(starts)==len(events)==len(roles)>=2, 'incomplete slot interval')
+    stamps=[ft.nominal_us(e,r)*SCANS_US for e,r in zip(events,roles,strict=True)]
+    for i,s in enumerate(starts):
+        require(s and all(type(t) is int and t>=0 for t in s), 'missing ADC origin')
+        if i:
+            require(max(starts[i-1])<min(s) and stamps[i-1]<stamps[i], 'crossed FT1 interval')
+    def pair(i,j):
+        nominal=stamps[j]-stamps[i]
+        observed=max(starts[j])-min(starts[i])
+        require(min(starts[j])-max(starts[i])<=nominal+GATE, 'impossible inter-slot separation')
+        return dict(left=i,right=j,nominal=nominal,observed_max=observed,
+                    required_at_least=max(0,nominal-observed-GATE))
+    pairs=[pair(i,j) for i in range(len(starts)-1) for j in range(i+1,len(starts))]
+    return dict(endpoints=pair(0,len(starts)-1),hops=[p for p in pairs if p['right']==1+p['left']],
+                strongest=max(pairs,key=lambda p:p['required_at_least']))
+
+
 def choices_at(paths, count):
     return [sorted({p[i][1:] for _, p in paths}) for i in range(count)]
 

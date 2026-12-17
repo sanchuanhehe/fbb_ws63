@@ -3408,3 +3408,16 @@ python3 -B -m unittest test_compare_native_parent test_gfsk2m_evidence
 
 完整行中 sed126、sed91 只限位宽。掩码不覆盖的位不作协议含义推断。
 时间字段只证明保留的末次值，不能外推到指定包或作为 MIC 结果。
+
+### CDC1 局部扫描间隔的条件下界
+
+`--local-gaps` 只用于已核对的 CDC1 双收索引，须与整窗候选一起使用。
+依赖与 `--packet-index --joint-routes` 相同。输入为原带边报告，输出 JSON
+到标准输出，离线执行，不修改设备。端点、中间各段和最强约束均以双路共用
+扫描点为单位。相交区间不能相加，也不能据最小缺口指定发射端。
+
+```bash
+a=artifacts/ws63-audio
+python3 -B tools/ws63_audio/hi3372_peer/ccm_evidence.py --packet-index \
+    --joint-routes --local-gaps --edge-report "$a/hi3372-ccm-edges-20261216/audit.json"
+```

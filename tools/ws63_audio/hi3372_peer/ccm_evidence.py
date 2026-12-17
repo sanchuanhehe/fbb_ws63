@@ -564,7 +564,34 @@ def packet_paths(rows, joint):
                 alternatives=[dict(choice_indices=list(p),fits=fits) for p,fits in paths.items()])
 
 
-def packet_index(result, source, *, with_routes=False):
+def local_gap_witness(rows, joint):
+    """Bound the disputed interval only, never infer a sender or select a PD."""
+    from coupler_ft1_gaps import interval_witness, GATE, SCANS_US
+    require(joint['alternatives'] and joint['gate_scans']==GATE and joint['scans_per_us']==SCANS_US and
+            joint['selected_path'] is None and joint['actual_lost_scans'] is None,
+            'changed ADC clock, pair tolerance or scope')
+    disputed=[i for i,r in enumerate(rows) if len(r['if_fit_holds'])>1]
+    require(disputed and disputed[0]>0, 'need an unambiguous left anchor')
+    lo,hi=disputed[0]-1,disputed[-1]
+    section=rows[lo:hi+1]
+    starts=[[s['start'] for s in p['scan_bounds']] for p in section]
+    alternatives=[]
+    for a in joint['alternatives']:
+        require(a['fits'] and len(a['choice_indices'])==len(rows) and
+                all(type(i) is int and 0<=i<len(r['if_fit_holds'])
+                    for r,i in zip(rows,a['choice_indices'],strict=True)), 'unbound local gap path')
+        choices=[r['if_fit_holds'][i] for r,i in zip(section,a['choice_indices'][lo:hi+1],strict=True)]
+        events=[c['event'] for c in choices]
+        roles=''.join(c['sender'] for c in choices)
+        witness=interval_witness(starts,events,roles)
+        require(all(f['min_scans']>=witness['strongest']['required_at_least'] for f in a['fits']),
+                'local deficit exceeds a whole-window fit')
+        alternatives.append(dict(roles=roles,events=events,**witness))
+    return dict(first_position=lo,last_position=hi,starts=starts,gate_scans=GATE,
+                scans_per_us=SCANS_US,alternatives=alternatives,actual_lost_scans=None,selected_path=None)
+
+
+def packet_index(result, source, *, with_routes=False, local_gaps=False):
     """Restricted to the single sealed CDC1 replay. No data bytes or individual tags."""
     t=result['transition']
     blob=source.read_bytes()
@@ -583,8 +610,11 @@ def packet_index(result, source, *, with_routes=False):
                 unknown_for_every_position=dict(selected_txpd=None,paired_rxpd=None,direction=None,
                     engine_algorithm=None,payload_count=None,sender_mic=None,receiver_mic=None,
                     status_8010_is_mic=None))
+    require(not local_gaps or with_routes, 'need complete routes for local gap witnesses')
     if with_routes:
         report['joint_choices']=packet_paths(rows,t['joint_routes'])
+        if local_gaps:
+            report['local_gaps']=local_gap_witness(rows,report['joint_choices'])
     return report
 
 
@@ -1402,14 +1432,17 @@ if __name__ == '__main__':
     parser.add_argument('--joint-routes', action='store_true', help='compare whole RF paths and conditional scan deficits to T holds')
     parser.add_argument('--directional-pds', action='store_true', help='separate conditional T transmit and reverse RX records on joint routes')
     parser.add_argument('--packet-index', action='store_true', help='CDC1 position table, requires --edge-report. Add --joint-routes to preserve whole-window choices')
+    parser.add_argument('--local-gaps', action='store_true', help='conditional ADC deficit bounds in the disputed interval, not an estimate of actual sample loss')
     parser.add_argument('--compare-sdk', type=Path, action='append', default=[],
                         help='additional SDK source root to compare only with --rx-control')
     args = parser.parse_args()
+    if args.local_gaps and not (args.packet_index and args.joint_routes):
+        parser.error('--local-gaps requires --packet-index and --joint-routes')
     if args.packet_index:
-        if not args.edge_report or any(v for k,v in vars(args).items() if k not in ('packet_index','edge_report','joint_routes')):
-            parser.error('use --packet-index with --edge-report and optionally --joint-routes')
+        if not args.edge_report or any(v for k,v in vars(args).items() if k not in ('packet_index','edge_report','joint_routes','local_gaps')):
+            parser.error('use --packet-index with --edge-report and optionally --joint-routes [--local-gaps]')
         evidence = review(edge_report=args.edge_report, directional_pds=True)
-        print(json.dumps(packet_index(evidence,args.edge_report,with_routes=args.joint_routes),
+        print(json.dumps(packet_index(evidence,args.edge_report,with_routes=args.joint_routes,local_gaps=args.local_gaps),
                          indent=2,sort_keys=True,allow_nan=False))
         parser.exit()
     if args.compare_sdk and not args.rx_control:

@@ -14,6 +14,25 @@ def slot(index, mhz=2440):
 
 
 class Gaps(unittest.TestCase):
+    def test_interval_lower_bound_charges_one_gate_not_one_per_hop(self):
+        s=[[0], [158001], [316002]]
+        w=gaps.interval_witness(s,[0,1,2],'GGG')
+        self.assertEqual([r['required_at_least'] for r in w['hops']],[0,0])
+        self.assertEqual(w['endpoints']['required_at_least'],1998)
+        self.assertEqual(w['endpoints'],w['strongest'])
+        self.assertEqual(gaps.interval_witness([[0,8],[158001],[316002,316010]],
+                         [0,1,2],'GGG')['endpoints']['required_at_least'],1990)
+
+    def test_interval_roles_and_invalid_or_crossed_clocks(self):
+        for delta in (-1,0,1):
+            q=gaps.interval_witness([[0],[24000+delta]],[0,0],'GT')
+            self.assertEqual(q['strongest']['required_at_least'],max(0,-delta))
+        for s, events, roles in (([[0],[26000]],[0,0],'TG'),([[0],[28001]],[0,0],'GT'),
+                                ([[0],[]],[0,1],'TG'),([[0],[3]],[0,1],'G?'),
+                                ([[3],[2]],[0,1],'TG'),([[True],[2]],[0,1],'TG')):
+            with self.subTest(origins=s,roles=roles),self.assertRaises(ValueError):
+                gaps.interval_witness(s,events,roles)
+
     def test_all_pairs_needed(self):
         p = [observation(n) for n in (0, 18, 36)]
         models = {'one': [slot(i) for i in range(3)]}

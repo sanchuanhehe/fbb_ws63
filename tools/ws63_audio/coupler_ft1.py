@@ -391,12 +391,18 @@ def first_pd(startup, table):
     return out
 
 
+def nominal_us(event, role):
+    """Offset in this frozen 10 ms FT1 schedule, not a wall-clock reading."""
+    require(role in ('G', 'T') and type(event) is int and event >= 0, 'invalid FT1 slot')
+    return event*10000 + (13*125 if role=='T' else 0)
+
+
 def locations(table, policy):
     """Both transmissions use the event's whitening seed. No absolute clock offset."""
     for e in table:
-        for role, offset, rf in (('G', 0, e['g_rf'][policy]), ('T', 13, e['t_rf'])):
+        for role, rf in (('G', e['g_rf'][policy]), ('T', e['t_rf'])):
             yield dict(event=e['event'], role=role, mhz=2402+rf, seed=e['seed'],
-                       nominal_us=e['event']*10000+offset*125)
+                       nominal_us=nominal_us(e['event'], role))
 
 
 def align(packets, table, tolerance_us=125, *, folded=False):

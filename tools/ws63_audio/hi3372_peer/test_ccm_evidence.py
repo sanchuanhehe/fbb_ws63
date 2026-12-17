@@ -5,7 +5,7 @@ from ccm_evidence import (bind_rx, bind_tx, compare_suite, packet_coverage,
                           retirement_frequencies, bin_conflicts, member_intervals,
                           return_coverage, published_head, completion_scope,
                           local_candidate, descriptor_aliases, route_coverage, directional_coverage,
-                          packet_row, packet_paths)
+                          packet_row, packet_paths, local_gap_witness)
 
 
 class PublicationTest(unittest.TestCase):
@@ -94,6 +94,32 @@ def rx(ev, word):
 
 
 class PacketPaths(unittest.TestCase):
+    def test_local_gap_bounds_do_not_select_a_path(self):
+        starts=[25944090,26398187,26718185,26878183]
+        rows=[dict(scan_bounds=[dict(start=s)],if_fit_holds=[dict(event=e,sender=r) for r in roles])
+              for s,e,roles in zip(starts,[110,113,115,116],['T','GT','GT','GT'],strict=True)]
+        joint=dict(gate_scans=2000,scans_per_us=16,actual_lost_scans=None,selected_path=None,
+                   alternatives=[dict(choice_indices=[0,*p],fits=[dict(min_scans=24125 if any(p) else 0)])
+                                 for p in [[0,0,0],[0,0,1],[0,1,1],[1,1,1]]])
+        report=local_gap_witness(rows,joint)
+        self.assertEqual(report['first_position'],0)
+        self.assertIsNone(report['selected_path'])
+        self.assertIsNone(report['actual_lost_scans'])
+        a=report['alternatives']
+        self.assertEqual([z['roles'] for z in a],['TGGG','TGGT','TGTT','TTTT'])
+        self.assertEqual([z['endpoints']['required_at_least'] for z in a],[0,23907,23907,23907])
+        self.assertEqual([z['strongest']['required_at_least'] for z in a],[0,24004,24004,23907])
+        for k,v in [('gate_scans',1999),('scans_per_us',15),('selected_path',0),('actual_lost_scans',0)]:
+            with self.subTest(k=k),self.assertRaises(ValueError):
+                local_gap_witness(rows,{**joint,k:v})
+        for broken in ([], [dict(choice_indices=[0]*4,fits=[])],
+                       [dict(choice_indices=[0,1,1,-1],fits=[dict(min_scans=24125)])]):
+            with self.subTest(broken=broken),self.assertRaises(ValueError):
+                local_gap_witness(rows,{**joint,'alternatives':broken})
+        joint['alternatives'][-1]['fits'][0]['min_scans']=23906
+        with self.assertRaises(ValueError):
+            local_gap_witness(rows,joint)
+
     def setUp(self):
         self.rows = [dict(position=i, if_fit_holds=[
             dict(event=e, sender='G', mhz=2440, t_rx=dict(ordinal=55+i)),
