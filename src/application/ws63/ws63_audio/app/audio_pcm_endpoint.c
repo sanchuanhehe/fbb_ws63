@@ -3583,8 +3583,18 @@ int audio_pcm_endpoint_handoff_ready(uint32_t parent)
     if(endpoint.busy || endpoint.callback_depth)return AUDIO_E_CONTEXT;
     if(!parent)return AUDIO_E_ARGUMENT;
     if(parent!=endpoint.parent_generation)return AUDIO_E_STALE;
-    return endpoint.phase==STREAM && !endpoint.pending && !endpoint.fault && !endpoint.stop_requested &&
-        !endpoint.source_alignment_pending && audio_get_state(endpoint.context)==AUDIO_STREAMING;
+    if(endpoint.phase!=STREAM || endpoint.pending || endpoint.fault || endpoint.stop_requested ||
+       endpoint.source_alignment_pending || audio_get_state(endpoint.context)!=AUDIO_STREAMING)return 0;
+    /* Rearm and RX service can cross the sink target after the TX flush
+     * checked it. Keep this turn's normal control and full poll if due.
+     * Only that poll can discard stale slots and consume the current one. */
+    uint64_t due=0;
+    r=audio_backend_next_playout(endpoint.context,endpoint.tx.generation,&due);
+    if(r==AUDIO_E_BUSY)return 1; /* No active playback clock. */
+    if(r==AUDIO_E_STATE)return 0; /* The full poll owns a latched fault. */
+    if(r!=AUDIO_OK)return r;
+    uint64_t now=uapi_tcxo_get_us();
+    return now && now>=endpoint.last_poll && now>=endpoint.source_run.last_us && now<due;
 }
 static void priority_count(uint32_t *value)
 { if(*value==UINT32_MAX)endpoint.priority.saturated=1;else ++*value; }

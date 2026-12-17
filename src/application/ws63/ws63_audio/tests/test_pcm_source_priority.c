@@ -3,9 +3,76 @@
 #define main legacy_endpoint_models
 #include "test_pcm_endpoint.c"
 #undef main
+
+/* TX checks one tick before D. Model the remaining Host work and a delayed
+ * continuation at the end of the current slot. Only the full poll consumes. */
+static void handoff_playout_edge(unsigned late)
+{
+    init_for_parent(2,7);inject(0,329,0);
+    uint64_t due=core.next_playout;
+    unsigned expired=late>=core.format.interval_us;
+    if(expired)inject(1,330,0); /* D is stale but D+period still owns a copy. */
+    unsigned ran=0;
+    clock_us=due-1;
+    assert(audio_pcm_endpoint_poll_priority(7,&ran,NULL)==0 && ran);
+    assert(audio_backend_poll_tx(&core,endpoint.tx.generation)==AUDIO_OK);
+    assert(transmissions==1 && endpoint.sent==1 && !core.stats.tx_used && core.stats.credits==2);
+    assert(endpoint.received==1+expired && !endpoint.consumed && core.stats.rx_used==1+expired);
+    assert(core.next_sequence==329 && !core.pending && audio_rx_sync_at(&core,clock_us)==core.sync);
+    assert(audio_pcm_endpoint_handoff_ready(7)==1);
+
+    clock_us=due+late;
+    uint64_t armed=deadline_due;
+    audio_context before=core;
+    int yield=audio_pcm_endpoint_handoff_ready(7);
+    assert(!memcmp(&core,&before,sizeof(core)) && deadline_due==armed && !locked);
+    assert(yield==0 || yield==1);
+    if(yield)clock_us=due+(1+expired)*core.format.interval_us;
+    assert(audio_poll(&core)==AUDIO_OK);
+    fprintf(stderr,"handoff late_us=%u yield=%d consumed=%u skipped=%llu expired_after=%llu\n",
+        late,yield,endpoint.consumed,(unsigned long long)core.stats.consumer_skipped,
+        (unsigned long long)core.stats.rx_expire_after);
+    assert(endpoint.consumed==1 && !endpoint.zero && !endpoint.bad && !core.stats.rx_used);
+    assert(core.stats.consumer_skipped==expired && core.stats.rx_expire_after==expired);
+    assert(!core.stats.rx_expire_before && !core.stats.latency_over_deadline);
+    assert(!yield && transmissions==1 && endpoint.sent==1 && core.stats.credits==2);
+    assert(core.next_sequence==330+expired && audio_pcm_endpoint_handoff_ready(7)==1);
+}
+
+static void handoff_playout_guards(void)
+{
+    init_for_parent(2,7);
+    assert(!core.have_playout && audio_pcm_endpoint_handoff_ready(7)==1);
+    inject(0,329,0);
+    clock_us=0;assert(!audio_pcm_endpoint_handoff_ready(7));
+    clock_us=endpoint.last_poll-1;assert(!audio_pcm_endpoint_handoff_ready(7));
+    clock_us=endpoint.origin;
+    unsigned ran=0;
+    generation_delay=250;
+    assert(audio_pcm_endpoint_poll_priority(7,&ran,NULL)==0 && ran);
+    generation_delay=0;
+    assert(audio_backend_poll_tx(&core,endpoint.tx.generation)==AUDIO_OK);
+    assert(endpoint.source_run.last_us==clock_us && endpoint.last_poll+250==clock_us);
+    --clock_us;assert(!audio_pcm_endpoint_handoff_ready(7)); /* after source poll, before generation ended */
+    clock_us=core.next_playout-1;
+    endpoint.callback_depth=1;assert(audio_pcm_endpoint_handoff_ready(7)==AUDIO_E_CONTEXT);endpoint.callback_depth=0;
+    endpoint.tx.generation++;
+    assert(audio_pcm_endpoint_handoff_ready(7)==AUDIO_E_STALE);
+    endpoint.tx.generation--;
+    assert(audio_request(&core,AUDIO_STOP,NULL)==AUDIO_OK && !audio_pcm_endpoint_handoff_ready(7));
+    assert(core.stats.rx_used==1 && !endpoint.consumed);
+    init_for_parent(2,7);
+    assert(audio_backend_fault(&core,AUDIO_E_DATA)==AUDIO_OK);
+    assert(!audio_pcm_endpoint_handoff_ready(7) && audio_backend_failure(&core)==AUDIO_E_DATA);
+}
+
 int main(void)
 {
     assert(legacy_endpoint_models()==0);
+    handoff_playout_edge(0);
+    handoff_playout_edge(TEST_PCM_INTERVAL_US-1);
+    handoff_playout_edge(TEST_PCM_INTERVAL_US);
+    handoff_playout_guards();
     unsigned ran=99;init_for_parent(1,7);uint64_t origin=endpoint.origin;
     assert(audio_pcm_endpoint_handoff_ready(7)==1);
     assert(audio_pcm_endpoint_handoff_ready(8)==AUDIO_E_STALE);
