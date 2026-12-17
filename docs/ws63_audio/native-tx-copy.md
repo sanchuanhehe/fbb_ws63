@@ -2740,3 +2740,24 @@ bash "$r/analysis/replay.sh"
 两份清单各 306、156 项，摘要依次为
 f39eda619cfbf9ab372130a3963103fd60fda5a24cc4e32121e96877cb341882、
 a171027adaef8a3a4546e9ce5673320262325a709310f0875cdd40e88c7f6607。
+
+### 2026-12-17　发送租约准备时的重复复制
+
+以已冻结的 CURSOR、NOTE 末代 T301 各前 4 笔受理与 4 笔拒绝为样本。
+原 UART、SHA 和对应行号见 `artifacts/ws63-audio/relay-entry-20261217/quotes/`。
+两组共 16 个样本均有 IRQ47 的观测区间跨过截止点，其中 8 笔已经受理。
+IRQ 入口读点不能确定物理到达时刻。NOTE 共 315 次发送过期，185 次在
+选定目标或更早，另有 77 次在输入检查前已越线。不能从是否跨线判断单一根因。
+
+**已核实的实现。** NOTE T301 的 ws63_service_tx_prepare 在
+0x2b3a90～0x2b3abc 先经 32 B 栈副本再填目标，包含一次 44 B 清零。
+既有检查已拒绝状态、计划、输出互相重叠。保留全部准入检查，直接向空槽
+复制计划，重置每个分片结果、回收位图和流水号，再置 PREPARED。发布仍需
+真实下层受理，归还仍需实际 take。未改变中断锁、时限或 PCM。
+
+**主机。** 上述目录内 `host-G9HjCOBj/ctest.log` 为 224/224，
+`run.log` 另验证修改前后两种枚举布局共 44 次，含污染空槽、有并存租约、
+改写结构尾部填充、拒绝不改状态或租约。原 `host-tOiThNSF` 受 ptrace
+限制，LeakSanitizer 退出，后续保留 ASan/UBSan 并关闭泄漏检测。
+运行 `bash artifacts/ws63-audio/relay-entry-20261217/replay.sh` 写入新的
+独立主机目录。SDK 指令变化和实板收益待复核，原失败保留。

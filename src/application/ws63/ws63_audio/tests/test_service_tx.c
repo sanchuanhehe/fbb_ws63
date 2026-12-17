@@ -1,5 +1,6 @@
 #include "ws63_service_tx.h"
 #include <assert.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 static ws63_service_tx state;
@@ -19,6 +20,26 @@ static void accept(void)
 {
     assert(ws63_service_tx_prepare(&state,&plan,&lease)==AUDIO_OK && ws63_service_tx_quiet(&state)==AUDIO_E_BUSY);
     assert(ws63_service_tx_publish(&state,&lease)==AUDIO_OK);
+}
+static void reuse_dirty_slot(unsigned slot,ws63_service_tx_lease *next)
+{
+    ws63_service_tx_entry *e=&state.entry[slot];
+    uint32_t serial=state.serial;
+    assert(!e->state);
+    memset(e,0xa5,sizeof(*e));e->state=0;
+    assert(ws63_service_tx_prepare(&state,&plan,next)==AUDIO_OK && ws63_service_tx_quiet(&state)==AUDIO_E_BUSY);
+    assert(next->parent==plan.parent && next->index==slot && next->serial==serial+1u &&
+        e->serial==next->serial && !e->returned && e->plan.count==plan.count &&
+        e->plan.parent==plan.parent && e->plan.generation==plan.generation && e->plan.ticket==plan.ticket);
+    for(unsigned n=0;n<WS63_TX_CREDITS;n++) {
+        assert(e->result[n]==AUDIO_OK && e->plan.part[n].ticket==plan.part[n].ticket &&
+            e->plan.part[n].length==plan.part[n].length);
+    }
+    /* Successful leases have field semantics. Change any trailing padding
+     * before publish and collection, without assuming a particular ABI. */
+    for(size_t i=offsetof(ws63_service_tx_entry,returned)+sizeof(e->returned);i<sizeof(*e);i++)
+        ((unsigned char *)e)[i]=0x5a;
+    assert(ws63_service_tx_publish(&state,next)==AUDIO_OK);
 }
 static void collected_failure(ws63_native_tx_result *r,audio_result expected)
 {
@@ -55,10 +76,15 @@ int main(int argc,char **argv)
         assert(ws63_service_tx_prepare(&state,&plan,&lease)==AUDIO_OK);
         collected_failure(&part[0],AUDIO_E_STATE);
         assert(ws63_service_tx_abort(&state,&lease)==AUDIO_OK && ws63_service_tx_quiet(&state)==AUDIO_OK);
-        ws63_service_tx_lease old=lease;accept();assert(ws63_service_tx_publish(&state,&old)==AUDIO_E_STALE);
+        ws63_service_tx_lease old=lease;reuse_dirty_slot(old.index,&lease);
+        assert(ws63_service_tx_publish(&state,&old)==AUDIO_E_STALE);
         assert(ws63_service_tx_abort(&state,&old)==AUDIO_E_STALE);finish();
-        state.serial=UINT32_MAX;ws63_service_tx before=state;
-        assert(ws63_service_tx_prepare(&state,&plan,&lease)==AUDIO_E_RESOURCE && !memcmp(&state,&before,sizeof(state)));
+        memset(&state.entry[0],0xa5,sizeof(state.entry[0]));state.entry[0].state=0;
+        state.serial=UINT32_MAX;
+        unsigned char before[sizeof(state)],prior[sizeof(lease)];
+        memcpy(before,&state,sizeof(state));memcpy(prior,&lease,sizeof(lease));
+        assert(ws63_service_tx_prepare(&state,&plan,&lease)==AUDIO_E_RESOURCE &&
+            !memcmp(&state,before,sizeof(state)) && !memcmp(&lease,prior,sizeof(lease)));
     } else if(mode==3) {
         const ws63_service_tx_plan original=plan;
         for(unsigned n=0;n<9;n++) {
@@ -81,7 +107,7 @@ int main(int argc,char **argv)
         assert(ws63_service_tx_prepare(&state,&plan,&second)==AUDIO_E_STATE);
         plan.ticket=78;assert(ws63_service_tx_prepare(&state,&plan,&second)==AUDIO_E_STATE);
         plan.part[0]=(ws63_service_tx_part){102,163};
-        assert(ws63_service_tx_prepare(&state,&plan,&second)==AUDIO_OK && ws63_service_tx_publish(&state,&second)==AUDIO_OK);
+        reuse_dirty_slot(1,&second);
         plan.ticket=79;plan.part[0].ticket=103;
         assert(ws63_service_tx_prepare(&state,&plan,&second)==AUDIO_E_NO_CREDIT);
         assert(ws63_service_tx_collected(&state,&part[1],&out)==AUDIO_OK && out.ready && out.ticket==78);

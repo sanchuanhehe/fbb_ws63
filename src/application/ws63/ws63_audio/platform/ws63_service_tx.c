@@ -30,7 +30,11 @@ audio_result ws63_service_tx_prepare(ws63_service_tx *s,const ws63_service_tx_pl
     if(free_index==WS63_TX_CREDITS || used+p->count>WS63_TX_CREDITS)return AUDIO_E_NO_CREDIT;
     if(s->serial==UINT32_MAX)return AUDIO_E_RESOURCE;
     ws63_service_tx_entry *e=&s->entry[free_index];
-    *e=(ws63_service_tx_entry){.plan=*p,.serial=++s->serial,.state=PREPARED};
+    /* The plan cannot alias this owner. Copy it directly, reset even an
+     * unused part's result, then mark the fully initialized slot prepared. */
+    e->plan=*p;
+    for(unsigned n=0;n<WS63_TX_CREDITS;n++)e->result[n]=AUDIO_OK;
+    e->returned=0;e->serial=++s->serial;e->state=PREPARED;
     *out=(ws63_service_tx_lease){p->parent,e->serial,(uint8_t)free_index};return AUDIO_OK;
 }
 static audio_result change(ws63_service_tx *s,const ws63_service_tx_lease *l,int publish)
