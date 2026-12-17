@@ -11102,3 +11102,54 @@ d=artifacts/ws63-audio/hi3372-ccm-member-guard-20261217
 (cd "$d" && sha256sum --quiet -c SHA256SUMS)
 bash "$d/replay.sh"
 ```
+
+### 2026-12-17　PSA 与 mbed TLS 的单包验算入口复核
+
+**结论。** 复核了通用 SYMC 驱动之外的两个候选接口。现有两份实装
+应用都没有查到对应的独立验算入口。即便将方格 SDK 内置的 mbed TLS
+实现重新链接，所查类型映射也不能按 SM4 进入 CCM。结论限下述实现，
+两端原厂 IOB 专用引擎的实际执行仍需单独取证。CDC1 保留原 FAIL。
+
+**方格 SDK 源码与主机。** `../hi3372/headset/include/middleware/utils/psa/psa_crypto.h`
+第 271、590、2030 行分别定义 SM4 类型、CCM 以及按密钥标识符调用且需要
+输出缓冲的通用解密接口。未找到从 IOB 成员到该标识符的对接。另查同目录
+SDK 的 `open_source/mbedtls/mbedtls_v3.6.5/library`。在内置实现中，
+`psa_crypto_aead.c:39` 先做类型映射，失败直接返回。成功才会进入后面的
+模式判断和 CCM 设置。`psa_crypto_cipher.c:207` 开始的选择中没有 SM4。
+
+用 GCC 16.2.1 与 Clang 22.1.8 分别执行 SDK 的
+`mbedtls_cipher_values_from_psa`。单独编译中间件头取得公开编号，
+另一个编译单元只用 mbed TLS 自身配置。两次结果一致。
+
+|128 位类型，CCM 4 B 标签|主机返回|能证明的内容|
+|---|---|---|
+|AES 0x2400|0|对照能选中 AES、CCM，类型和模式均已检查|
+|SM4 0x2405|−134|该版本内置映射返回 PSA_ERROR_NOT_SUPPORTED|
+
+没有传入任何密钥、在役句柄或数据包。这个测试不调用加解密，不假设两个
+API 本来相连，也没有把主机返回值当成方格的控制器状态。
+
+**同轮实际应用。** 以 56f8c2727 为复核起点，沿用 39cef0bcc 的部署身份。
+SDK llvm-nm 和 GNU readelf 分别核对 G 与 T 的已定义名称，排除文件和段。
+两个 ELF 均未找到 `psa_*` 及 mbed TLS 的 SM4、CCM、AEAD 或 cipher_auth
+命名入口。方格的对照是 `uapi_drv_cipher_symc_crypt`，309 的对照是
+`mbedtls_aes_init`。309 的链接表 22497～22498、22519～22520 行明确
+将 `mbedtls_ccm_setkey` 和 `mbedtls_ccm_auth_decrypt` 的代码置于丢弃段。
+309 SDK 的 `ccm_harden.c:122,175,181` 指定 AES 和 AES 槽。仅有
+`include/mbedtls/sm4.h` 中的声明不能证明具备 SM4-CCM 服务。没有由
+命名检查推断未公开的实现或 LTO 内联代码。
+
+**离线重放。** 证据目录内的 `filter.log` 是排除 FILE 和 SECTION 之后的
+GNU readelf 统计，与 llvm-nm 对照得到 14049、20541 个不同的已定义名称。
+`sections.log` 为排除这两类之前的初始记录。两项定向测试在 781 项通过的
+方格主机测试内。与先前两端通用 SYMC 报告逐字节相同。原窗口及验收清单
+通过哈希检查。原 `paired` 仍退出 1，`retirements` 和 `flow` 退出 0。
+没有构建新固件、实装、访问设备或补采。20 项清单的 SHA-256 为
+`24e36d4bbddcebaa0b3d5a30b5de39bc76bbfa52f3d030081ae3b5d633666fe3`。
+
+```sh
+r=artifacts/ws63-audio/hi3372-ccm-psa-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+bash "$r/replay.sh"
+bash artifacts/ws63-audio/hi3372-ccm-dual-result-20261216/evaluate.sh check
+```

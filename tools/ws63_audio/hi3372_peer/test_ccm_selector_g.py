@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -68,6 +69,54 @@ class CcmDriverLink(unittest.TestCase):
         self.map += 'drv_symc_ccm.c.obj):(.text.part.1)\n'
         with self.assertRaises(ValueError):
             self.check()
+
+
+class CcmPublicInterfaces(unittest.TestCase):
+    """Test public type selection and CDC1 linkage separately, without packet inputs."""
+
+    def test_sdk_builtin_cipher_mapping(self):
+        from audit_radio_reference import HI
+        inc = HI / 'include/middleware/utils'
+        lib = HI / 'open_source/mbedtls/mbedtls_v3.6.5'
+        dispatch = lib / 'library/psa_crypto_cipher.c'
+        if not dispatch.is_file() or not (inc/'psa/psa_crypto.h').is_file():
+            self.skipTest('Hi3372 headset SDK not installed')
+        source = Path(__file__).with_name('test_ccm_psa.c')
+        with TemporaryDirectory() as tmp:
+            obj, exe = Path(tmp)/'ids.o', Path(tmp)/'mapping'
+            # Separate translation units prevent either set of headers defining the other API.
+            subprocess.run(['cc', '-std=c11', '-O2', '-I', inc, '-DFANGGE_PSA_IDS',
+                            '-c', source, '-o', obj], check=True)
+            subprocess.run(['cc', '-std=c11', '-O2', '-ffunction-sections', '-fdata-sections',
+                            '-I', lib/'include', '-I', lib/'library', source, dispatch, obj,
+                            '-Wl,--gc-sections', '-o', exe], check=True)
+            self.assertEqual(subprocess.check_output([exe], text=True), 'CCM4 mapping AES=0 SM4=-134\n')
+
+    def test_cdc1_exported_psa_and_mbedtls_entry_points(self):
+        from audit_radio_reference import HI3372_TOOLS
+        from ft1_lengths import pinned
+        nm = HI3372_TOOLS / 'llvm-nm'
+        tx = g.ARTIFACTS / 'hi3372-ccm-select-20261216/checked/application.elf'
+        rx = g.ARTIFACTS / t.CCM_DUAL_BUILD / 'ws63-audio.elf'
+        if not all(p.is_file() for p in (nm, tx, rx, rx.with_suffix('.map'))):
+            self.skipTest('CDC1 deployment or SDK toolchain missing')
+        for path, sha, control in ((tx, t.CCM_SELECTOR_ELF, 'uapi_drv_cipher_symc_crypt'),
+                                   (rx, t.CCM_DUAL_ELF, 'mbedtls_aes_init')):
+            with self.subTest(image=path.name):
+                pinned(path, sha)
+                names = subprocess.check_output(
+                    [nm, '--defined-only', '--format=just-symbols', path], text=True).splitlines()
+                self.assertIn(control, names)
+                self.assertFalse([n for n in names if n.startswith('psa_') or
+                                  (n.startswith('mbedtls_') and
+                                   any(s in n for s in ('sm4', 'ccm', 'aead', 'cipher_auth')))])
+        link_map = pinned(rx.with_suffix('.map'),
+                          'f742f35ff3e43b6af33c20efa8a60dafc2484b7fcc4bf9788989129176f04420')
+        discarded, live = link_map.split(b'Discarded input sections', 1)[1].split(b'Memory Configuration', 1)
+        for suffix in (b'setkey', b'auth_decrypt'):
+            section = b'.text.mbedtls_ccm_' + suffix
+            self.assertIn(section + b'\n', discarded)
+            self.assertNotIn(section, live)
 
 
 class CcmSelectorG(unittest.TestCase):

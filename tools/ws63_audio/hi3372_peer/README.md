@@ -3089,6 +3089,20 @@ python3 -B -m unittest test_ccm_selector_follower.FollowerConfigTest
 bash "$r/proof.sh" | cmp - "$r/proof.log"  # 独立使用 SDK objdump、addr2line、llvm-dwarfdump、jq
 ```
 
+核对同一实装能否使用 PSA 或 mbed TLS 的另一条通用入口时，运行下列测试。
+需要 Linux 主机 C 编译器、方格 headset SDK 的公开头和配套 mbed TLS
+3.6.5 源码、SDK llvm-nm、两份 CDC1 ELF 及 309 map。缺文件时报告跳过。
+
+```sh
+PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer \
+  python3 -B -m unittest -v test_ccm_selector_g.CcmPublicInterfaces
+```
+
+同一 `test_ccm_psa.c` 分两次编译，让两个接口各用自己的头文件。只比较
+公开类型编号、128 位长度和 CCM 的 4 字节标签模式。通过表示重现这版库的
+AES 映射成功、SM4 映射不支持以及实装符号边界。不会调用密码运算、读取
+会话输入、访问设备、烧录或复位。测试不能判定实际 IOB 引擎或某包的 MIC。
+
 CDC1 的 309 原生接收入口固定使用当次构建快照及原 SHA-256。没有工作树回退。
 要复查两端 SDK 驱动、构建对象、实际 ELF 和受保护成员接口的边界，另需
 这两份本机 SDK、同一版工具链和归档路径。命令只读文件，结果为 JSON，
