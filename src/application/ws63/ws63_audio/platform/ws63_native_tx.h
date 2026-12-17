@@ -307,6 +307,23 @@ audio_result ws63_native_tx_submit_pair(uint16_t handle,uint32_t generation,
 audio_result ws63_native_tx_submit_pair_window(uint16_t,uint32_t,
     const ws63_native_tx_input input[WS63_TX_CREDITS],uint32_t,
     uint64_t generated_us,uint64_t deadline_us,const ws63_native_tx_pair_window *);
+/* PRIVATE dual-SDU primitive, separate from a two-fragment SINGLE SDU.
+ * Each ticket owns one complete opaque PDU, its own origin, receipt bracket,
+ * opening and expiry. One common stream generation and producer cutoff.
+ * Caller verifies framing, ordinal, source clock and association with the
+ * accepted wire. Exact targets are an even wire counter and its successor.
+ * No format/PHY admission or scheduling change in an existing open.
+ * Inputs are immutable and borrowed through return. Both are accepted or
+ * neither is published (private FREE bytes may have been copied). Each real
+ * take carries that ticket's generated_us, deadline_us and collection bounds;
+ * retire independently, including cancellation, expiry and UNCONFIRMED. */
+typedef struct {
+    ws63_native_tx_pair_window window;
+    uint64_t generated_us,deadline_us;
+} ws63_native_tx_sdu_timing;
+audio_result ws63_native_tx_submit_dual_window(uint16_t handle,uint32_t generation,
+    const ws63_native_tx_input input[WS63_TX_CREDITS],uint32_t source_generation,
+    const ws63_native_tx_sdu_timing timing[WS63_TX_CREDITS]);
 /* PRIVATE execution primitive for a future standard SDU collector. The caller
  * must derive this exact wire counter from the accepted instant, verified
  * counter origin and complete-SDU collection window; this API does not do that

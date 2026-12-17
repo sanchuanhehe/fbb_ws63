@@ -639,3 +639,44 @@ r=artifacts/ws63-audio/short-body-ceiling-20261217
 bash "$r/replay.sh"
 bash "$r/tools.sh"
 ```
+
+## 2026-12-17 同组两份 SDU 的时刻和期限
+
+这是 4 MHz 高格式的内部主机模型。基于 83db3481b，未发布能力、未在板上
+启用。48 kHz、24 bit、双声道的 5 ms 产生 1440 B，净双向 4.608 Mbit/s。
+当前公开格式和 5000 µs 会话准入仍拒绝。模型条件下 1443 B 是每份周期 BODY，
+1451 B 是该封装假设下的容量下界，不能替代真实空口读回。两份完整 SDU 与
+同一 SDU 的两片需要不同的生成、期限和收件区间。
+
+* 在 10 ms 组、R=6500 µs、Host=2000 µs、缓存 10 ms 的模型中，六组几何共
+  34 种合法 A。T 的第二份最迟就绪均越过首份派发截止。14+13、A=5500 时，
+  等齐再派发在 Host=970 µs 时首份仍可用，971 µs 时触及 7500 µs 截止即失效。
+  单独派发在 2000 µs 的这组样例仍有两份。此处未改 r1 和 2 ms 条件。
+* `ws63_native_tx_submit_dual_window` 在原所有者内共用两份额度及一次发布。
+  两票分别检查生成时间、期限、收件和目标。按较早期限与共同截止检查复制、
+  发布，后续按各自身份判过期。依旧要求安全、PSK4M、大池、正确关联和
+  BN2。与原单 SDU 两片、单票及 FIFO 不混用。预检拒绝不写 EM。复制后拒绝
+  可改变未发布的私有 FREE 内容和诊断计数，不增加票据、额度债务或可见描述符。
+* `tests/test_native_tx_dual.c` 运行真实提交代码，分配、时钟、MIC、调度和
+  退休由主机夹具提供。逆序取回时两票生成 9600/14600，期限 39600/44600，
+  归还 22100/21100、收集 22500/21200 µs，结果均 UNCONFIRMED。同 OPEN
+  再用、计数边界、取消、过期、容量、别名与第二次复制失败独立检查。
+  未接入业务或正式接收。两张独立时间记录不足以证明两份载荷符合标准。
+
+证据在 `artifacts/ws63-audio/4mhz-target-followup-20261217/result.log`、
+`4mhz-dual-sdu-review-20261217/` 和 `4mhz-dual-sdu-host-20261217/`。
+初版强化断言触发 -Wshadow 的日志保留在 covered。修正局部变量名后 merged
+使用项目实际 CMake，Clang ASan/UBSan，185/185、207/207。未验证 LSan。
+最终清单 86ecc447dce7c0cba08d994cb7d28c3f8e7916c704804ed1d4199d39017247ff。
+在根目录用 Bash 重现，输出在独立临时目录。
+
+```bash
+set -eu
+export CC=clang ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1
+for m in OFF ON; do
+    b=$(mktemp -d)
+    cmake -G Ninja -S src/application/ws63/ws63_audio -B "$b" -DAUDIO_POOL_1440="$m" -DAUDIO_SANITIZERS=ON
+    cmake --build "$b" -j6 --target test_{native_tx_pair,native_tx_pair_window,native_tx_dual,service_sdu}_{plain,secure,secure_checked}
+    ctest --test-dir "$b" --output-on-failure -R '^(native_tx_(pair_|dual_|producer_BN1_BN2_)|service_sdu_checked_second_BODY_copy_failure|native_input_1443_vs_complete_pdu_1451|direct_sdu_(plain|secure_))'
+done
+```
