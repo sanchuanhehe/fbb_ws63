@@ -20,6 +20,9 @@ bool hi3372_control_handles_locked(uint32_t generation,uint16_t conn,uint16_t *m
 uint64_t hi3372_media_now_us(void);
 /* Caller holds the CM lock. A reverse operation excludes another START. */
 bool hi3372_control_media_pristine_locked(uint32_t gen,uint16_t conn);
+/* Still under the CM lock, immediately before publishing forward START.
+ * The reverse request may arrive during the SDK call, before its response. */
+bool hi3372_control_media_start_locked(uint32_t gen,uint16_t conn,uint64_t now,bool fresh);
 typedef struct {
     uint32_t generation,token;
     uint16_t conn,method,request_id;

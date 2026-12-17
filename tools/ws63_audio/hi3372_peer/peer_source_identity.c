@@ -313,6 +313,11 @@ static struct {
     hi3372_media_request slot;
 } media __asm__("hi3372_media_control_record") __attribute__((used));
 
+/* One arm per boot. A callback can be preempted while reading the clock,
+ * even within the same tick as the first START or a fresh issue. */
+static uint32_t media_attempt;
+static uint64_t media_issue_us;
+
 /* The observed TCXO timeline went backwards between arm and START.
  * The low-power timer counts through tickless idle. Pin its scale once,
  * so a later oscillator recalibration cannot rebase an in-flight session.
@@ -365,7 +370,8 @@ uint64_t hi3372_media_now_us(void)
 /* demo_bmic_rx ssaps_method_handle+0x6a..78 allocates incrementing 16-bit
  * request IDs (zero included). ssaps_send_user_method_response searches by
  * ID. A late callback must never answer a still-held request by accident. */
-static bool media_intercept_locked(uint16_t conn,const native_control_request *request,uint64_t now,uint64_t tcxo)
+static bool media_intercept_locked(uint16_t conn,const native_control_request *request,
+                                   uint64_t now,uint64_t tcxo,uint32_t attempt)
 {
     uint16_t delta=(uint16_t)(request->request-media.last_id);
     if (media.seen && (!delta || delta>=0x8000u)) {
@@ -393,7 +399,8 @@ static bool media_intercept_locked(uint16_t conn,const native_control_request *r
     }
     if (now<media.armed_us)media_clock.backward=1;
     if (media.generation!=state.generation || media.connection!=conn ||
-        now<media.armed_us || media.offered==UINT32_MAX) {
+        attempt!=__atomic_load_n(&media_attempt,__ATOMIC_RELAXED) ||
+        now<media_issue_us || media.offered==UINT32_MAX) {
         ++media.failed;
         media.phase=MEDIA_CLOSED;
         return false;
@@ -444,6 +451,8 @@ bool hi3372_control_media_arm(uint32_t generation,uint16_t conn,uint32_t timeout
         media_clock.hz=hz;
         media_clock.arm_tcxo_us=tcxo;
         media.armed_us=now;
+        media_issue_us=now;
+        __atomic_store_n(&media_attempt,0,__ATOMIC_RELAXED);
         media.generation=generation;
         media.connection=conn;
         media.timeout_ms=timeout_ms;
@@ -453,11 +462,26 @@ bool hi3372_control_media_arm(uint32_t generation,uint16_t conn,uint32_t timeout
     return ok;
 }
 
-bool hi3372_control_media_pristine_locked(uint32_t gen,uint16_t conn)
+static bool media_unused_locked(uint32_t gen,uint16_t conn)
 {
     return gen && state.generation==gen && media.generation==gen && media.connection==conn &&
         control_bound_locked(control.server,conn) && !control.busy && media.phase==MEDIA_ARMED &&
-        !media.seen && !media.offered && !media.expired && !media.stale && !media.failed;
+        !media.offered && !media.expired && !media.stale && !media.failed;
+}
+
+bool hi3372_control_media_pristine_locked(uint32_t gen,uint16_t conn)
+{
+    return !media.seen && media_unused_locked(gen,conn);
+}
+
+bool hi3372_control_media_start_locked(uint32_t gen,uint16_t conn,uint64_t now,bool fresh)
+{
+    uint32_t prior=fresh?1u:0u;
+    if (__atomic_load_n(&media_attempt,__ATOMIC_RELAXED)!=prior || now<media_issue_us ||
+        (fresh && media.seen) || !media_unused_locked(gen,conn))return false;
+    media_issue_us=now;
+    __atomic_store_n(&media_attempt,prior+1,__ATOMIC_RELEASE);
+    return true;
 }
 
 static bool media_current_locked(uint32_t gen,uint16_t conn)
@@ -587,6 +611,7 @@ bool hi3372_control_media_fault_closed_locked(uint32_t gen,uint16_t conn)
 static void control_method(uint8_t server,uint16_t conn,const native_control_request *request)
 {
 #ifdef HI3372_NATIVE_MEDIA
+    uint32_t attempt=__atomic_load_n(&media_attempt,__ATOMIC_ACQUIRE);
     bool irq=osal_in_interrupt();
     uint64_t now=irq?0:hi3372_media_now_us();
     uint64_t tcxo=irq?0:uapi_tcxo_get_us();
@@ -605,7 +630,7 @@ static void control_method(uint8_t server,uint16_t conn,const native_control_req
         return;
     }
 #ifdef HI3372_NATIVE_MEDIA
-    if (media_intercept_locked(conn,request,now,tcxo)) {
+    if (media_intercept_locked(conn,request,now,tcxo,attempt)) {
         osal_irq_restore(key);
         return;
     }

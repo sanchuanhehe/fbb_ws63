@@ -3391,6 +3391,11 @@ bash "$p/check_host_paths.sh" "$out/paths"
 ICB 计数。`tail-stale`、`tail-other`、`tail-late` 分别检查操作代次、操作码、
 原超时上限，均须保持本地故障隔离。该组为主机 C 注入，不连接设备。
 
+同一脚本的 `reverse-early` 和 `reverse-during` 覆盖已排队与等待回复中
+收到的反向 START。前者应取消，后者允许继续。实际方法服务测试还会在
+回调取时中途模拟正向 START 发布，检查同一刻度内的先后次序。v2 离线
+核对要求唯一的反向请求不早于本次正向发布前读点。旧记录无法区分同刻度顺序。
+
 同一脚本的 `path-remove`、`path-cancel-failed`、`path-rollback` 在正常与
 400 ms 先收配置中模拟移除失败。断言最后一个任务消费者先关闭反向方法，
 不再接管新请求，保留未退休成员及资源。另由真实 0605 服务加模拟 SDK

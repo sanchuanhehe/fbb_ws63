@@ -24,11 +24,16 @@ static void delay_response(uint8_t opcode)
 }
 static bool invalid_clock;
 static bool member_down, local_gate;
-static bool reverse_received, dispatching;
+static bool dispatching;
 static uint64_t submitted[2], response_due;
 bool hi3372_control_media_pristine_locked(uint32_t gen,uint16_t conn)
 {
     return gen==9 && conn==12 && !posted && !taken && !reverse_received;
+}
+bool hi3372_control_media_start_locked(uint32_t gen,uint16_t conn,uint64_t now,bool fresh)
+{
+    assert(now && fresh==!!methods.begin_us);
+    return hi3372_control_media_pristine_locked(gen,conn);
 }
 static void start_callback(void)
 {
@@ -355,6 +360,10 @@ static errcode_t method_media(uint8_t client,uint16_t conn,native_method *p)
     uint8_t response[]={AUDIO_AS_STOP,2,3,0,2,0};
     if(start) {
         assert(p->length==3 && !memcmp(p->value,(uint8_t[]){3,1,2},3));
+        if(during_issue) {
+            assert(methods.begin_us && !methods.start.responses && !methods.started);
+            reverse_received=true;
+        }
         if(mode>=START_FRESH) {
             assert(client==2 && conn==12 && p->handle==42 && !dispatching && starts<2);
             assert(!response_due && !methods.started && !stats.linked && !posted && !taken);

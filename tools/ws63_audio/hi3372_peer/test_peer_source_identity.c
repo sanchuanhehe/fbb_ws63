@@ -45,7 +45,18 @@ share_record_msg_ctrl *share_record_message_get_ctrl(void)
 uint32_t clk_32k_calibration_get_freq(void) { assert(!locks && !interrupt);return tick_hz; }
 uint64_t uapi_systick_get_count(void) { assert(!locks && !interrupt);return now_us; }
 static bool down_on_post;
-uint64_t uapi_tcxo_get_us(void) { assert(!locks && !interrupt);return tcxo_us; }
+static unsigned issue_during_sample;
+uint64_t uapi_tcxo_get_us(void)
+{
+    assert(!locks && !interrupt);
+    if(issue_during_sample) {
+        unsigned key=osal_irq_lock();
+        assert(hi3372_control_media_start_locked(GEN,CONN,now_us,issue_during_sample==2));
+        osal_irq_restore(key);
+        issue_during_sample=0;
+    }
+    return tcxo_us;
+}
 #endif
 int osal_in_interrupt(void) { return interrupt; }
 bool hi3372_control_authorized_locked(uint32_t generation,uint16_t conn)
@@ -516,6 +527,38 @@ static void test_media(void)
 {
     test_media_clock();
     hi3372_media_request item={0},old;
+#ifndef HI3372_MEMBER_CLOCK
+    /* Callback entry and START publication can straddle an IRQ lock within
+     * a single tick. Neither the first nor the fresh attempt can adopt it. */
+    for(unsigned attempt=1;attempt<=2;++attempt) {
+        fresh_session();
+        unsigned irq=osal_irq_lock();
+        assert(!hi3372_control_media_start_locked(GEN-1,CONN,now_us,false));
+        assert(!hi3372_control_media_start_locked(GEN,CONN+1,now_us,false));
+        assert(!hi3372_control_media_start_locked(GEN,CONN,now_us-1,false));
+        assert(!hi3372_control_media_start_locked(GEN,CONN,now_us,true));
+        if(attempt==2)assert(hi3372_control_media_start_locked(GEN,CONN,now_us,false));
+        osal_irq_restore(irq);
+        issue_during_sample=attempt;
+        offer(1,start_sink,sizeof(start_sink));
+        assert(!issue_during_sample && media.failed && !media.offered && !media_clock.backward);
+        assert(sent==1 && last[3]==12 && !hi3372_control_media_take(GEN,CONN,&item));
+    }
+    fresh_session();
+    unsigned irq=osal_irq_lock();
+    assert(hi3372_control_media_start_locked(GEN,CONN,now_us,false));
+    assert(!hi3372_control_media_start_locked(GEN,CONN,now_us,false));
+    osal_irq_restore(irq);
+    offer(0,start_sink,sizeof(start_sink));
+    assert(hi3372_control_media_take(GEN,CONN,&item));
+    assert(hi3372_control_media_finish(&item,true) && !last[3]);
+    fresh_session();
+    irq=osal_irq_lock();
+    assert(hi3372_control_media_start_locked(GEN,CONN,now_us+1,false));
+    osal_irq_restore(irq);
+    offer(0,start_sink,sizeof(start_sink));
+    assert(media.failed && !media.offered && sent==1 && last[3]==12);
+#endif
     /* Responses accumulate, but slot and last_id name the latest request.
      * A second unconsumed request must not inherit the first one's success. */
     fresh_session();
@@ -536,6 +579,7 @@ static void test_media(void)
     offer(0,start_sink,sizeof(start_sink));
     key=osal_irq_lock();
     assert(!hi3372_control_media_pristine_locked(GEN,CONN));
+    assert(!hi3372_control_media_start_locked(GEN,CONN,media.received_us,false));
     osal_irq_restore(key);
     assert(hi3372_control_media_take(GEN,CONN,&item));
     assert(hi3372_control_media_finish(&item,true));

@@ -427,6 +427,14 @@ def unique_start_slot(rev):
                 and not any(rev[k] for k in ('failed','expired','ambiguous','cancelled','stale','reply_rc')))
 
 
+def reverse_after_issue(cmd, rev):
+    """Use the local issue, not the later return of the forward response wait."""
+    if not cmd or not rev or cmd.get('rechecked') not in (0, 1):
+        return False
+    issue = cmd['fresh_us'] if cmd['rechecked'] else cmd['begin_us']
+    return 0 < rev['armed_us'] <= cmd['begin_us'] <= issue <= rev['received_us']
+
+
 def systick_origin(us, hz):
     """First representable tick of floor(ticks * 1e6 / hz), or None."""
     if not us or not hz:
@@ -1722,7 +1730,8 @@ def review(trial, *, source_tail_elf=None, source_slots_elf=None, explain_tx_sel
     fg, supplemental = endpoint_result(read('media'), cmd, ap, opening, paths)
     # v1 replays keep their historical gates. In v2 totals cannot prove
     # that a later request in the one-slot control record was the START.
-    attributable = not (fg and 'before_start' in fg) or unique_start_slot(rev)
+    attributable = not (fg and 'before_start' in fg) or (
+        unique_start_slot(rev) and reverse_after_issue(cmd, rev))
     checks = dict(open_member=bool(opening.get('opened') and opening.get('member_up') and
                                   not opening.get('invalid') and not opening.get('pending')),
                   dual_path=bool(paths.get('ready') and not paths.get('conflicts')),

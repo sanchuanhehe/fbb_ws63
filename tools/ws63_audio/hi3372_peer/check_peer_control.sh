@@ -49,7 +49,7 @@ media_flags=("${flags[@]}" -DHI3372_CONFIGURE_SINK -DHI3372_NATIVE_ISO_GROUP
     "$p/sdu/pcm_sdu.c" "$p/sdu/pcm_media.c")
 "${CC:-clang}" "${media_flags[@]}" -o "$out/native-media"
 "${CC:-clang}" "${media_flags[@]}" -DHI3372_RX_LEAD -o "$out/rx-lead"
-for scenario in path-remove path-cancel-failed path-rollback \
+for scenario in reverse-early reverse-during path-remove path-cancel-failed path-rollback \
                 open-before open-at open-after stop-before stop-at stop-after stop-wake stop-back \
                 release-before release-at release-after stop-publish start-clock-back; do
     for binary in native-media rx-lead; do

@@ -11179,3 +11179,38 @@ r=artifacts/ws63-audio/hi3372-media-close-20261217
 (cd "$r" && sha256sum --quiet -c SHA256SUMS)
 bash tools/ws63_audio/hi3372_peer/check_peer_control.sh "$(mktemp -d)/control"
 ```
+
+### 2026-12-17　反向请求与方格正向 START 的先后关系
+
+**实板原记录。** CDC1 的 G 使用同一本机刻度。第一笔正向 START 发起前
+读点为 6585909 µs，反向请求为 6655231 µs，正向等待返回读点为
+6655946 µs。反向请求提前 715 µs 到达，允许此顺序。取时不代表无线
+时刻。没有依据将该轮的零交付归因于 START 顺序。
+
+**本机复现与修复。** dabce7b2a 只在明确拒绝后的再请求检查请求槽。
+在 OPEN 准备路径时注入反向请求，普通 G 和 400 ms 先收 G 都错误开始。
+现在 `start_issue_locked` 在原连接锁内、发布正向操作前检查身份、空槽、
+最近发起时间和次数。第一次容许无关的历史方法，再发仍要求从未看见
+反向操作。接收回调取时前读取本地次数，提交请求时重新核对。这避免
+同一刻度内抢占造成跨操作接管。序号只用于本地串行化，不改变 SSAP 请求，
+没有增加读取时钟、等待或额外 START。保留 OPEN 前固定的计时尺度。
+
+v2 离线判据保留唯一槽、身份和应答检查，另要求最后一次适用的发起前
+读点不晚于反向请求。早于首笔或早于新请求均不接受。旧日志没有锁内
+的先后标记，同一刻度只可核对时间未倒退。v1 按原门槛回放。
+
+**验证。** 两个旧实现断言失败，修复后两种配置中早到与等待中到达都
+符合预期。真实服务加模拟 SDK 覆盖同刻度抢占、旧连接、回退与正常同刻度
+入槽。主机 ASan/UBSan 脚本、83 项定向、782 项全套 Python 通过。CDC1
+三份离线结果逐字节不变，依次退出 1、0、0。未实装，未新增 IQ。
+285 项清单 SHA-256
+`0a78f614b4f847efdfe63b8b4b8bb7c3d416c4caa436ad18829123aebeb1c9e6`。
+
+```sh
+r=artifacts/ws63-audio/hi3372-start-floor-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+p=tools/ws63_audio/hi3372_peer
+bash "$p/check_peer_control.sh" "$(mktemp -d)/control"
+PYTHONPATH="tools/ws63_audio:$p" python3 -B -m unittest discover -s "$p" -p 'test_*.py'
+bash artifacts/ws63-audio/hi3372-ccm-dual-result-20261216/evaluate.sh check
+```

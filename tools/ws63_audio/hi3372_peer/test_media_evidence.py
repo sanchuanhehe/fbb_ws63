@@ -1244,6 +1244,20 @@ class NativeMedia(unittest.TestCase):
                         dict(taken=0),dict(action_ok=0),dict(ambiguous=1),dict(reply_rc=42)):
             self.assertFalse(m.unique_start_slot(dict(rev,**changes)))
 
+    def test_reverse_slot_cannot_precede_the_corresponding_forward_issue(self):
+        cmd = dict(rechecked=0, begin_us=6585909, first_end_us=6655946, fresh_us=0)
+        rev = dict(armed_us=6400000, received_us=6655231)
+        self.assertTrue(m.reverse_after_issue(cmd, rev))  # before the caller returned
+        self.assertTrue(m.reverse_after_issue(cmd, dict(rev, received_us=cmd['begin_us'])))
+        self.assertFalse(m.reverse_after_issue(cmd, dict(rev, received_us=cmd['begin_us']-1)))
+        self.assertFalse(m.reverse_after_issue(cmd, dict(rev, armed_us=cmd['begin_us']+1)))
+        self.assertFalse(m.reverse_after_issue(None, rev))
+        self.assertFalse(m.reverse_after_issue({}, rev))
+        self.assertFalse(m.reverse_after_issue(cmd, None))
+        fresh = dict(cmd, rechecked=1, fresh_us=6656000)
+        self.assertFalse(m.reverse_after_issue(fresh, rev))
+        self.assertTrue(m.reverse_after_issue(fresh, dict(rev, received_us=6656000)))
+
     def test_start_publication_uses_v2_tail_only(self):
         raw=bytearray(960)
         struct.pack_into('<6I',raw,0,0x4d414350,1,960,9,12,162)

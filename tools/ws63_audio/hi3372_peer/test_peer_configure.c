@@ -26,6 +26,7 @@ enum {
 static bool pending_icb,pending_stop;
 static bool remove_failure,cancel_rejected;
 static unsigned cancel_calls;
+static bool before_issue,during_issue,reverse_received;
 enum stop_case {
     STOP_DEFAULT, FREE_BEFORE, FREE_AT, FREE_LATE, FREE_NO_CLOCK, FREE_CLOCK_BACK,
     FREE_LAST_SLEEP, DRAIN_BEFORE, DRAIN_AT, DRAIN_LATE
@@ -45,6 +46,11 @@ static enum method_delay { ON_TIME, BEFORE_LIMIT, AT_LIMIT, AFTER_LIMIT, SLOW_WA
 static uint8_t delayed_method;
 static unsigned media_scenario(const char *name)
 {
+    if(!strcmp(name,"reverse-early") || !strcmp(name,"reverse-during")) {
+        before_issue=!strcmp(name,"reverse-early");
+        during_issue=!before_issue;
+        return 20;
+    }
     if(!strcmp(name,"path-remove") || !strcmp(name,"path-cancel-failed") ||
        !strcmp(name,"path-rollback")) {
         remove_failure=true;
@@ -157,6 +163,9 @@ bool hi3372_peer_iso_paths_current(uint32_t gen,uint16_t conn,uint8_t set,uint8_
 bool hi3372_peer_iso_paths_open(uint32_t gen,uint16_t conn)
 {
     assert(gen==9 && conn==12 && channel_record.member_up && !path_opened && calls==1);
+#ifdef HI3372_NATIVE_MEDIA
+    if(before_issue)reverse_received=true;
+#endif
     ++path_opened;
     return mode!=17;
 }
@@ -395,6 +404,14 @@ int main(void)
         mode=scenario;calls=0;
         hi3372_peer_run_open(9,2,12);
 #ifdef HI3372_NATIVE_MEDIA
+        if(before_issue) {
+            assert(reverse_received && !methods.started && !methods.begin_us && calls==2);
+            assert(methods.start.call_rc==UINT32_MAX && !methods.start.responses && !posted && !taken);
+            assert(cancel_calls==1 && methods.closed && !stats.generated && !stats.callbacks);
+            assert(path_closed && channel_record.released && channel_record.member_retired && proof.retired);
+            return 0;
+        }
+        if(during_issue)assert(reverse_received && methods.started && posted && taken==1);
         if(remove_failure) {
             assert(channel_record.member_up && path_closed==1 && channel_record.invalid==(mode==17?2u:1u));
             assert(!channel_record.released && !channel_record.member_retired && !members_retired &&

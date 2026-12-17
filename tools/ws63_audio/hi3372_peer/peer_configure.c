@@ -442,13 +442,14 @@ static bool start_issue_locked(channel_method_result *result,uint64_t now)
        result->call_rc!=UINT32_MAX || result->responses ||
        !hi3372_local_start_member_locked(gen,conn,&member))return false;
     if(result==&methods.start && !methods.begin_us) {
+        if(!hi3372_control_media_start_locked(gen,conn,now,false))return false;
         methods.begin_us=now;
         methods.member=member;
         return true;
     }
     if(result!=&methods.fresh || methods.rechecked || methods.member!=member ||
        !refused_locked() || !start_window(methods.first_end_us) || now<methods.first_end_us ||
-       !start_window(now) || !hi3372_control_media_pristine_locked(gen,conn))return false;
+       !start_window(now) || !hi3372_control_media_start_locked(gen,conn,now,true))return false;
     methods.fresh_us=now;
     methods.rechecked=1;
     return true;
