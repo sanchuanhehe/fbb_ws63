@@ -2792,3 +2792,23 @@ r=artifacts/ws63-audio/relay-handoff-playout-20261217
 (cd "$r" && sha256sum --quiet -c SHA256SUMS)
 bash "$r/replay.sh" "$(mktemp -d)/results"
 ```
+
+### 2026-12-17 READY 的 G305／T301 单窗口冻结
+
+只在 23121305 G 与 23121301 T 比较 NOTE 和 d032a5bbd。候选同时启用
+28d1e6370 的直接槽准备和让出前播放到期复核。两项的单独贡献不可分辨。
+4 MHz、双向加密、320 B／10 ms、周期 BODY、每端两段各 300 帧、观察 60 s，
+仅一次，失败不追加。保留原准入、资源、时钟和内容判据。复核 SOURCE_HANDOFF
+及两代 CYCLE_AUTH_CLAIM。未执行的分支不能算优化通过。该档不验证 1440 B、
+5 ms、AUTO 或跨芯片互通。先核排他、旧应用、静止、分区及末扇区，再准备恢复。
+仅操作两板 [0x230000,0x3e6000)，逐板回读并确认可退场。异常立即停。
+
+SDK 及独立代码证据在 artifacts/ws63-audio 的 relay-ready-sdk-20261217
+和 relay-ready-code-20261217，见 verify.sh、report.json。主机核对通过，
+首次缺少增量栈文件的错误留在 pass1.err，复核沿用相同地址和相同机器码。
+node1、node2 均核对选中 37 个函数与签名正文。签名应用依次为
+e249c1eb121cab0f9eb0e2e3177c78b2385b7b24b5901727a21521e9387183a2 和
+64aeb6ca84d2d9994f3b971634cb3019e650ccf5d14ec715ca43e1397f5bc767。
+relay-ready-window-20261217/build 的 plan.json 和 tools.sha256 的摘要为
+c09156f665faa3f25c095d36cc7dfc3dd19547776984368e6f665fc47ac2e595 和
+ee1d2030a9a0bee20ece5ac3a39950c3b02b7f0304c97e4382baad70208ca956。
