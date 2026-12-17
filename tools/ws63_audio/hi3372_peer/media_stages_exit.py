@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay frozen MEDIA_STAGES and MEDIA_AC2 fault exits. Both physical reads are closed."""
+"""Offline replay of three protected exits. All physical reads are sealed."""
 import argparse
 import fcntl
 import hashlib
@@ -44,11 +44,15 @@ AC2=ExitWindow(o.AC2,o.ART/'hi3372-media-ac2-isolation-20261217',
     'bf18bb6956d0107d30a44d5b23cbc3155f6b39f176550c78d7bc887e77df727e',
     'eac71d4044737c9c85914f5dfe5cc3de71bb13e58af251e04dd113ddcf45b8be',
     '6486b5877521662d4f792bd4a9ccb82476ee81f9c25ad286b3977676bf8eb3a7',202)
+GUARD=ExitWindow(o.GUARD,o.ART/'hi3372-media-guard-isolation-20261217',
+    '26ef7daeffcb8bc2fc7a125bf8210f71663820994965673c736bd63c67a83cce',
+    'e63a232eb7dd9ebfa5e1813fd5b903e84bf026211b695422be63ea95e98ed4fe',
+    '091c1d9f26d668bfb68c73004b20df169da5a8b86fa5007503864df54d0e0d8e',199)
 
 
 def _sealed(window=STAGES):
     manifest=window.trial/'SHA256SUMS'
-    need(window in (STAGES,AC2) and window.trial.resolve()==window.trial and o.sha(manifest)==window.seal and
+    need(window in (STAGES,AC2,GUARD) and window.trial.resolve()==window.trial and o.sha(manifest)==window.seal and
          manifest.stat().st_nlink==1 and o.sha(window.trial/'plan.json')==window.plan and o.sha(o.g_entry(window.trial))==window.entry and
          o.sha(o.TCL)==o.PINS[o.TCL],'wrong archive, plan or G observer')
     lines=manifest.read_text().splitlines()
@@ -60,7 +64,7 @@ def _sealed(window=STAGES):
              'unsealed or shared evidence '+p.name)
 
 
-def _fault(r, *, ac2=False):
+def _fault(r, *, ac2=False, guard=False):
     # Preserve the strict first-order rejection, including the post-DOWN unit.
     fields(r,normal_release=False,same_boot_reuse=False,media_pass=None,performance_eligible=False,
            errors={'order':'incomplete first two A4 calls or member return'})
@@ -69,7 +73,8 @@ def _fault(r, *, ac2=False):
            reverse_start=True,suite_binding=True,first_order=False,retired=False,
            member_credit=False,credit_snapshot=False,stop=False,**{suite:True})
     fields(r['terminal_loss'],fault_remove=True,quarantine=True,a4_reconciled=True,disposition='not_exercised')
-    n=88 if ac2 else 91
+    need(not guard or ac2,'guard requires the protected AC2 suite')
+    n=90 if guard else 88 if ac2 else 91
     fields(r['media_completions'],seen=n+2,foreign=2,accepted=n,member_events=n,returns=n,raw_total=n,
            paired=n-1,applied=n-1,conflict=1,balanced=False)
     fields(r['loss_tail'],checked=1,returned=1,first_bad=0,reconciled=True)
@@ -124,7 +129,15 @@ def check(window=STAGES):
         row=decode(fetch(key))
         fields(row,generation=1,active=0)
         need(row.get('connection',row.get('conn'))==1,'crossed service owner')
-    _fault(o.analyse(fetch,uart[offset:],ac2=window==AC2),ac2=window==AC2)
+    protected=window in (AC2,GUARD)
+    evidence=o.analyse(fetch,uart[offset:],ac2=protected)
+    _fault(evidence,ac2=protected,guard=window==GUARD)
+    if window==GUARD:
+        import rx_edge
+        scope=rx_edge.guard_fields(uart[offset:])
+        fields(scope,generation=1,cookie=1,handle=1,descriptors=134,first_n=53,ambiguous=0,irq=0)
+        fields(scope['coverage'],retained=11,both_valid=11,same_event_8010=4,changed=0)
+        fields(evidence['fangge'],generated=90,accepted=90,callbacks=0,consumed=0)
     return dict(trial=window.trial.name,manifest=window.seal,plan_sha256=window.plan,prior_receipt_sha256=o.sha(window.prior/'result.json'),
                 serial=o.g.PROBE,objects=46,code_witnesses=2,quarantine=True,normal_release=False,
                 same_boot_reuse=False,media_pass=False,snapshot_verified=False)
@@ -195,14 +208,19 @@ def _compare(prior,window=STAGES):
         need(o.sha(window.out/'operation.json')=='12f18732301d0d2fee7211a1b64068bb20373fccd1949f71c16273478aef6d29',
              'not the archived read operation')
         entry='e13ae75877c03b2c704907a7dbbba8143d4639ea60eb7430988bddc8c1462bde'
-    elif window.out==o.ART/'hi3372-media-ac2-isolation-20261217':
+    elif window.out in (o.ART/'hi3372-media-ac2-isolation-20261217',
+                        o.ART/'hi3372-media-guard-isolation-20261217'):
         manifest=window.out/'SHA256SUMS'
-        need(window==AC2 and o.sha(manifest)=='7e1ef1195e77e276568af7f974c6c430d21293a64e5ac69fb6c50c1873b62a9d',
-             'missing or changed AC2 exit seal')
+        archive,seal,entry=(
+            (AC2,'7e1ef1195e77e276568af7f974c6c430d21293a64e5ac69fb6c50c1873b62a9d',
+             '8a65ab2c6597479c5cdb292b63546edb0960a669aaf5b97d5d543d9181aa0e33')
+            if window.out==o.ART/'hi3372-media-ac2-isolation-20261217' else
+            (GUARD,'7e01bce97884b39866f9605058706d4c36b65c69c6b4782da85a0e054a899e50',
+             'de2f114dc2cbaad77d364a60cfa31053f3d5c84fb0ef44d3a78d318a1e292b09'))
+        need(window==archive and o.sha(manifest)==seal,'missing or changed AC2 exit seal')
         lines=manifest.read_text().splitlines()
         need(len(lines)==56 and all(o.sha(window.out/name)==want
              for want,name in (row.split('  ',1) for row in lines)),'changed AC2 exit evidence')
-        entry='8a65ab2c6597479c5cdb292b63546edb0960a669aaf5b97d5d543d9181aa0e33'
     fields(operation,**prior,entry_sha256=entry,program_sha256=o.sha(window.out/'records.tcl'))
     nonce=operation['nonce']
     need(re.fullmatch('[0-9a-f]{32}',nonce) and o.read(window.out/'records.tcl')==_program(window),'invalid read lease')
@@ -256,10 +274,10 @@ def verify(window=STAGES):
 
 def _installed(window=STAGES):
     need(Path.cwd()==ROOT and window.out.resolve()==window.out and
-         window==AC2 and window.out==o.ART/'hi3372-media-ac2-isolation-20261217','wrong installed exit path')
+         window==GUARD and window.out==o.ART/'hi3372-media-guard-isolation-20261217','wrong installed exit path')
     o.absent(window.out.parent,window.out.name)
-    need(hashlib.sha256(_program(window)).hexdigest()=='20fc992993e12515b0825f897b7ae83c0ac9c37dce85487f785ba08ecb6f20e9',
-         'unreviewed AC2 exit script')
+    need(hashlib.sha256(_program(window)).hexdigest()=='e09d672e618454663e9e9b2143ab926358f6dcf5ded91ad436f21fb3f9e2c2e1',
+         'unreviewed GUARD exit script')
     # Pinned binary, configuration, symbols, readback and loader receipts. All offline.
     o.static_check(window.trial)
     info=o.board_inputs(window.trial,o.plan(window.trial)|o.prior(window.trial)|o.g_install(window.trial))
@@ -269,8 +287,8 @@ def _installed(window=STAGES):
 def reread(window=STAGES):
     """Explicit one-shot only. A failed attempt keeps its folder and cannot be retried."""
     need(SELF==PEER/'media_stages_exit.py','install reviewed module first')
-    need(window is AC2 and window.out!=o.ART/'hi3372-media-ac2-isolation-20261217',
-         'reread completed and sealed')
+    need(window is GUARD and window.out!=o.ART/'hi3372-media-guard-isolation-20261217',
+         'archived read is sealed')
     with o.SELF.open('rb') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         prior=check(window)
@@ -311,6 +329,8 @@ if __name__=='__main__':
     cli=argparse.ArgumentParser(description=__doc__)
     actions=dict(check=check,verify=verify)
     cli.add_argument('action',choices=actions)
-    cli.add_argument('--ac2',action='store_true',help='select the one frozen AC2 window')
+    source=cli.add_mutually_exclusive_group()
+    source.add_argument('--ac2',action='store_true',help='select the frozen AC2 window')
+    source.add_argument('--guard',action='store_true',help='select the frozen GUARD window')
     args=cli.parse_args()
-    print(json.dumps(actions[args.action](AC2 if args.ac2 else STAGES),indent=2))
+    print(json.dumps(actions[args.action](GUARD if args.guard else AC2 if args.ac2 else STAGES),indent=2))

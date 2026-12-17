@@ -3742,3 +3742,13 @@ python3 -B -c 'import json,sys,rx_edge;print(json.dumps(rx_edge.guard_fields(sys
    全部退出后才允许 `python3 -B "$p/media_observe.py" retired "$t"` 暂停读取
    方格白名单对象并恢复，`decode "$t"` 离线核验，原未通过的检查保留。
    用上文 `guard_fields` 分析同一启动的 309 UART，有效零和缺测分列。
+
+GUARD 已执行并封存。上述窗口说明用于追溯，禁止重新执行。
+现在仅作离线复核，用同样的 `PYTHONPATH` 和 t。无需板卡或仪器。
+`decode` 的退出码 1 是保留的媒体失败。最后一个命令验证部署和现场记录。
+
+```sh
+python3 -B "$p/deploy_309.py" guard-check
+python3 -B "$p/media_observe.py" decode "$t"
+python3 -B "$p/media_stages_exit.py" verify --guard
+```
