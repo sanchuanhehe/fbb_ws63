@@ -1,4 +1,4 @@
-"""The one stock AC2 trial. T changes application, the parked G changes boot only."""
+"""Frozen AC2 profiles. One protected successor, the two previous boot windows are read only."""
 from pathlib import Path
 from types import SimpleNamespace
 import hashlib
@@ -28,8 +28,34 @@ PARKED = '17eba5bebe2ec8e5fd1bf392043beb0b81bea14d33422929e02c5e428b84aa70'
 LAUNCHER = 'ecb6639cf2cb187c1d86f85a6f4540d7319ea0455e38ea708190bf634f0750a0'
 
 
-def predecessor(read_checked):
+GUARD = ART/'hi3372-media-guard-20261217'
+GUARD_SETUP = ART/'hi3372-media-guard-setup-20261217'
+GUARD_SOURCE = 'cbf7ca7fe43fa7d44abf5f1362b1ca809530b912'
+AC2_SETUP = ART/'hi3372-media-ac2-setup-20261217'
+AC2_EXIT = ART/'hi3372-media-ac2-isolation-20261217'
+AC2_PLAN = 'eac71d4044737c9c85914f5dfe5cc3de71bb13e58af251e04dd113ddcf45b8be'
+AC2_ENTRY = '0eafcf4878d858d57e2be4512507119c18a6fd81f3aefcc84c23b35fd615d2f5'
+AC2_PARKED = '800211dba2a9ebc83301a8890ff7fe97b9a809235f56d365ef459420cf11c9fc'
+GUARDED = SimpleNamespace(
+    build=ART/'build-fangge-media-309-guard-20261217',
+    signed='d08c23b153b7f79d4fd0a29ec661cb7c929f9e7f746748340c9403a04092865a',
+    elf='02fcab92ad058c0150349cee67164eb20aa230b874f2076547f3d4cd16e1d8bf',
+    package='18ea694242ae0a9db514ecc86159b392bbe6d19d13c3da76bf77f1826349e634',
+    manifest='41bbfd80e57caaf5a2abf90a1c8a5012c44f937cbfdb488a4aa709af351fdd56',
+    driver='44e9fad9418958efa05344b1c23a351136c9698abb0c2d66b594aea42cbca16c',
+    link=STOCK.link,before=STOCK.full,
+    full='7f548acc0dd0f083c2683c2bd5cedf753b336fae2991fc7848d8de505d43d1d5',
+    tcl=GUARD/'operator.tcl',length=1663872,end=STOCK.end,version=3,
+    name='media-guard-3',marker='MEDIA_GUARD',setting={'vendor_ac2_version':1,'vendor_rx_guard_version':1})
+PROFILES = {TRIAL:STOCK, GUARD:GUARDED}
+
+
+def predecessor(read_checked, trial=TRIAL):
     """Before any erase, require the extra sector to match both full previous backups."""
+    if trial==GUARD:
+        return read_checked(TRIAL/'readback309/application.bin', STOCK.full)
+    if trial!=TRIAL:
+        raise ValueError('unknown predecessor')
     head = read_checked(OLD/'readback309/application.bin',
         '9178f01e40818103d23ffa92f97c601955f07752566386bcecda1eb3696d2748')
     a,b = (read_checked(ART/f'hi3372-peer-309-readback-20261205-r{i}/application.bin',
@@ -43,91 +69,94 @@ def predecessor(read_checked):
 
 def observer(o,old_setup,setup):
     script=old_setup/'observe.sh'
-    o.need(o.sha(script)==LAUNCHER,'different paired launcher')
+    guard=setup==GUARD_SETUP and old_setup==AC2_SETUP
+    o.need(guard or (setup==AC2_SETUP and old_setup==ART/'hi3372-media-stages-setup-20261217'),
+           'wrong launcher binding')
+    expected='78312547611739094232d362b6220e5ac197173c25d4b081b95286ac819dc9e6' if guard else LAUNCHER
+    o.need(o.sha(script)==expected,'different paired launcher')
     data=o.read(script)
-    for src,dst in ((old_setup.name,setup.name),(OLD.name,TRIAL.name),
-                    ('deploy_309.py" media-check','deploy_309.py" ac2-check')):
+    substitutions=((TRIAL.name,GUARD.name),('deploy_309.py" ac2-check','deploy_309.py" guard-check')) if guard else (
+        (OLD.name,TRIAL.name),('deploy_309.py" media-check','deploy_309.py" ac2-check'))
+    for src,dst in ((old_setup.name,setup.name),*substitutions):
         o.need(data.count(src.encode())==1,'different paired launch scope')
         data=data.replace(src.encode(),dst.encode())
     return data
 
 
 def freeze(o):
-    """Offline only. Bind the single AC2 comparison to the archived A4 and receiver controls."""
+    """Freeze exactly one new T candidate against the independently parked AC2 member."""
     import deploy_309 as dep
     import media_stages_exit as closed
-    before,after=dep.images(TRIAL)
-    o.need(len(before)==len(after)==0x197000 and closed.verify()['snapshot_verified'],
+    before,after=dep.images(GUARD)
+    o.need(len(before)==len(after)==0x197000 and closed.verify(closed.AC2)['snapshot_verified'],
            'unverified predecessor')
-    o.need(o.sha(OLD/'plan.json')==o.LEGACY_PLAN and TRIAL.resolve()==TRIAL,'wrong predecessor')
-    setup=ART/'hi3372-media-ac2-setup-20261217'
-    old_setup=ART/'hi3372-media-stages-setup-20261217'
-    receiver=old_setup/'receiver-once.py'
-    o.need(o.sha(receiver)=='8c947192af26720d19d886f9abedc45e68ea1a5a24b9eb15e14869d8bc288f6d' and
+    o.need(o.sha(TRIAL/'plan.json')==AC2_PLAN and GUARD.resolve()==GUARD,'wrong predecessor')
+    prior(o,GUARD)
+    setup=GUARD_SETUP
+    receiver=AC2_SETUP/'receiver-once.py'
+    o.need(o.sha(receiver)=='9abb8a40e4d9d103be77dfbf2602bcab9bddd33147fda69a2e2c17a3ba5287f9' and
            setup.resolve()==setup,'different receiver launcher')
-    # Only scope the same approved one-use local login wrapper to this trial.
-    data=o.read(receiver).replace(old_setup.name.encode(),setup.name.encode())
-    o.need(data.count(b't.name == capture.MEDIA_TRIAL ')==1,'different receiver binding')
-    data=data.replace(b't.name == capture.MEDIA_TRIAL ',b't.name == '+repr(TRIAL.name).encode()+b' ')
-    launch=observer(o,old_setup,setup)
-    o.absent(ART,TRIAL.name)
+    data=o.read(receiver)
+    for src,dst in ((AC2_SETUP.name,setup.name),(TRIAL.name,GUARD.name)):
+        o.need(data.count(src.encode())==1,'different receiver binding')
+        data=data.replace(src.encode(),dst.encode())
+    launch=observer(o,AC2_SETUP,setup)
+    o.absent(ART,GUARD.name)
     setup.mkdir(mode=0o700,exist_ok=True)
     o.absent(setup,'receiver-once.py','observe.sh')
     with (setup/'receiver-once.py').open('xb') as f:
         f.write(data)
     with (setup/'observe.sh').open('xb') as f:
         f.write(launch)
-    TRIAL.mkdir(mode=0o700)
-    with STOCK.tcl.open('xb') as f:
-        f.write(program(o))
-    # No same-boot reuse and no fabricated flash receipt for G.
-    row=o.get(OLD/'plan.json')
-    for k in ('previous_G0','vendor_ac1_version','fangge_flash','flash_backup_sha','restore_309'):
-        del row[k]
-    row.update(ws63_trial=TRIAL.name,hi3372_trial=TRIAL.name,ws63_deployment=TRIAL.name,
-               ws63_source_revision='bf32b3569a9abe35500e9b57ebb0139414285274',
-               prior_window=OLD.name,hi3372_original_deployment=OLD.name,hi3372_reused=True,
-               prior_ack=PARKED,same_boot_reuse=False,ws63_preimage_sha256=STOCK.before,
-               ws63_extension_backup=ORIGINAL,ws63_flash_range=dep.scope(TRIAL),
-               ws63_signed=STOCK.signed,ws63_package=STOCK.package,ws63_elf=STOCK.elf,
-               readback_309_expected=STOCK.full,vendor_ac2_version=1,media_stages_version=2,
-               vendor_slot_trace_version=1,media_t_deploy_sha256=o.sha(o.PEER/'deploy_309.py'),
-               g_entry_sha256=o.sha(o.SELF),tcl_sha256=o.sha(STOCK.tcl),
+    GUARD.mkdir(mode=0o700)
+    with GUARDED.tcl.open('xb') as f:
+        f.write(program(o,GUARD))
+    row=o.get(TRIAL/'plan.json')
+    del row['ws63_extension_backup']
+    row.update(ws63_trial=GUARD.name,hi3372_trial=GUARD.name,ws63_deployment=GUARD.name,
+               ws63_source_revision=GUARD_SOURCE,prior_window=TRIAL.name,prior_ack=AC2_PARKED,
+               ws63_preimage_sha256=GUARDED.before,ws63_flash_range=dep.scope(GUARD),
+               ws63_signed=GUARDED.signed,ws63_package=GUARDED.package,ws63_elf=GUARDED.elf,
+               readback_309_expected=GUARDED.full,media_stages_version=GUARDED.version,
+               vendor_rx_guard_version=1,media_t_deploy_sha256=o.sha(o.PEER/'deploy_309.py'),
+               g_entry_sha256=o.sha(o.SELF),tcl_sha256=o.sha(GUARDED.tcl),
                t_entry_sha256=o.sha(o.PEER/'observe_309.py'),iq_entry_sha256=o.sha(o.TOOLS/'passive_transition.py'),
                operator=o.sha(setup/'receiver-once.py'),observer_sha256=o.sha(setup/'observe.sh'),
-               ac2_entry_sha256=o.sha(Path(__file__)),
-               gate='Single protected stock suite observation, nominal 300 per end, 30 s observation, no retry.',
-               suite_gate='Native CM AC2/HA2 and full protection. Check live owned parent, child and PD observations.',
-               link_gate='Identical G image and normal fresh boot, independent child, one paired dual IQ window.')
-    with (TRIAL/'plan.json').open('x') as f:
+               ac2_entry_sha256=o.sha(Path(__file__)),guard_decoder_sha256=o.sha(o.PEER/'rx_edge.py'),
+               guard_gate='Bracket retained nonempty RXPDs on the same owner. No MIC verdict from status alone.')
+    with (GUARD/'plan.json').open('x') as f:
         json.dump(row,f,indent=2)
-        f.write('\n')
-    o.static_check(TRIAL)
-    return dict(plan=dep.plan(TRIAL),previous=prior(o),start=hex(dep.SCOPE[0]),end=hex(STOCK.end))
+        f.write(chr(10))
+    o.static_check(GUARD)
+    return dict(plan=dep.plan(GUARD),previous=prior(o,GUARD),start=hex(dep.SCOPE[0]),end=hex(GUARDED.end))
 
 
-def prior(o):
-    o.need(o.sha(ISOLATION/'isolation.json')==PARKED and
-           o.sha(OLD/'observed-3372/result.json')==
-           '09e32a814df800f11fd0acaf0b2f9c2de2c860b0f2a96dfee44997e450254e5a',
-           'unbound parked G')
-    o.fields(o.get(ISOLATION/'isolation.json'),quarantine=True,normal_release=False,
+def prior(o,trial=TRIAL):
+    o.need(trial in PROFILES,'wrong prior')
+    isolation,parked,previous,digest=(
+        (AC2_EXIT,AC2_PARKED,TRIAL,'e9cb2ebad82fd83adf3aa1323d5dd8a88e19367df0541a660cb0b9cc443538d8')
+        if trial==GUARD else
+        (ISOLATION,PARKED,OLD,'09e32a814df800f11fd0acaf0b2f9c2de2c860b0f2a96dfee44997e450254e5a'))
+    o.need(o.sha(isolation/'isolation.json')==parked and
+           o.sha(previous/'observed-3372/result.json')==digest,'unbound parked G')
+    o.fields(o.get(isolation/'isolation.json'),quarantine=True,normal_release=False,
              same_boot_reuse=False,snapshot_verified=True,probe_exit=0,media_pass=False,
-             serial=o.g.PROBE,prior_receipt_sha256=o.sha(OLD/'observed-3372/result.json'))
-    return dict(prior_g_receipt=o.sha(OLD/'observed-3372/result.json'),prior_ack=PARKED)
+             serial=o.g.PROBE,prior_receipt_sha256=digest)
+    return dict(prior_g_receipt=digest,prior_ack=parked)
 
 
-def program(o):
+def program(o,trial=TRIAL):
     """Same signed G, same symbols and exact same read and restart instructions."""
+    o.need(trial in PROFILES,"unexpected program")
     source=o.read(o.TCL)
     o.need(o.sha(o.TCL)==o.PINS[o.TCL] and source.count(OLD.name.encode())==1,
            'wrong base Tcl')
-    return source.replace(OLD.name.encode(),TRIAL.name.encode())
+    return source.replace(OLD.name.encode(),trial.name.encode())
 
 
-def isolate_program(o):
+def isolate_program(o,trial=TRIAL):
     # Only the fixed G reset and two state reads. No loader, dump or SWD writes to Flash.
-    text=program(o).decode()
+    text=program(o,trial).decode()
     header=text[text.index('init\nset before'):text.index('if {$stage eq "boot"} {\n    if {[file exists')]
     restart=text[text.index('    set result [hi3372_chip_reset run]'):text.index('} else {\n    set rd')]
     o.need(restart.count('hi3372_chip_reset run')==1 and 'dump_image' not in header+restart,
@@ -139,35 +168,35 @@ def isolation_boot(o):
     """Separate reset of the quarantined G; T has not been flashed or announced yet."""
     import media_stages_exit as old_exit
     import deploy_309 as dep
-    o.no_abort(TRIAL)
-    o.absent(TRIAL,'g-isolate','observe','observed-3372','flash3372','flash309',
+    o.no_abort(GUARD)
+    o.absent(GUARD,'g-isolate','observe','observed-3372','flash3372','flash309',
              'boot309','readback309','hi3372-boot-records','passive-transition')
-    o.static_check(TRIAL)
-    prior(o)
-    o.need(old_exit.verify()['snapshot_verified'],'unverified original isolation')
-    dep.verify_ap1(TRIAL,True)
+    o.static_check(GUARD)
+    prior(o,GUARD)
+    o.need(old_exit.verify(old_exit.AC2)['snapshot_verified'],'unverified original isolation')
+    dep.verify_ap1(GUARD,True)
     o.g_install(OLD)
-    binding=dep.plan(TRIAL)
-    o.fields(o.get(TRIAL/'passive-inventory/inventory.json'),
+    binding=dep.plan(GUARD)
+    o.fields(o.get(GUARD/'passive-inventory/inventory.json'),
              boot=o.iq.BOOT,serial=o.iq.DEVICE,idle=True)
-    d=TRIAL/'g-isolate'
-    script=isolate_program(o)
+    d=GUARD/'g-isolate'
+    script=isolate_program(o,GUARD)
     dep.owner_guard()
     o.g.require_free_retired_probe()
     d.mkdir(mode=0o700)
     with (d/'restart.tcl').open('xb') as f:
         f.write(script)
     start=time.monotonic_ns()
-    o.once(d/'operation.json',dict(plan_sha256=binding,previous=PARKED,
+    o.once(d/'operation.json',dict(plan_sha256=binding,previous=AC2_PARKED,
                                    start_ns=start,script_sha256=o.sha(d/'restart.tcl')))
-    o.need(o.read(d/'restart.tcl')==script and dep.plan(TRIAL)==binding,'changed reset')
+    o.need(o.read(d/'restart.tcl')==script and dep.plan(GUARD)==binding,'changed reset')
     with o.g.p2_port() as fd,(d/'console.log').open('xb') as log:
         raw=bytearray()
         o.g.collect(fd,raw,.3)
         o.need(not raw,'G no longer quiet')
         args=o.g.probe_command(d/'normal-restart.log',d/'restart.tcl')
         with subprocess.Popen(args,stdout=log,stderr=subprocess.STDOUT,
-                              env=o.environment(TRIAL,'boot')) as proc:
+                              env=o.environment(GUARD,'boot')) as proc:
             start_rx=time.monotonic_ns()
             while time.monotonic_ns()-start_rx < 30_000_000_000:
                 o.g.collect(fd,raw,.05)
@@ -179,18 +208,18 @@ def isolation_boot(o):
     o.once(d/'result.json',dict(plan_sha256=binding,exit=code,operation=o.sha(d/'operation.json'),
            start_rx=start_rx,stop_rx=time.monotonic_ns(),uart=o.sha(d/'uart.bin'),
            log=o.log_proof(d,'boot')))
-    return reused(o)
+    return reused(o,GUARD)
 
 
-def reused(o):
+def reused(o,trial=TRIAL):
     """G install identity is historical; fresh code markers and the idle BSS are separate."""
-    o.absent(TRIAL,'flash3372','first-boot')
+    o.absent(trial,'flash3372','first-boot')
     old=o.g_install(OLD)
-    d=TRIAL/'g-isolate'
-    binding=o.sha(TRIAL/'plan.json')
+    d=trial/'g-isolate'
+    binding=o.sha(trial/'plan.json')
     op=o.get(d/'operation.json')
-    o.need(o.read(d/'restart.tcl')==isolate_program(o),'unexpected G restart')
-    o.fields(op,plan_sha256=binding,previous=PARKED,script_sha256=o.sha(d/'restart.tcl'))
+    o.need(o.read(d/'restart.tcl')==isolate_program(o,trial),'unexpected G restart')
+    o.fields(op,plan_sha256=binding,previous=prior(o,trial)["prior_ack"],script_sha256=o.sha(d/'restart.tcl'))
     receipt=o.get(d/'result.json')
     o.fields(receipt,plan_sha256=binding,exit=0,operation=o.sha(d/'operation.json'),
              uart=o.sha(d/'uart.bin'),log=o.log_proof(d,'boot'))

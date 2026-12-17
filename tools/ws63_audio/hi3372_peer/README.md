@@ -3720,3 +3720,25 @@ python3 -B -c 'import json,sys,rx_edge;print(json.dumps(rx_edge.guard_fields(sys
 
 输出仅解释同一 RX_EDGE 作用域的保留槽。全窗连续性仍用 `replay_window` 校验。
 跨事件、缺侧及没有带载机会分别保留。单次寄存器差异不能认定 MIC 错误或实际发射。
+
+### 2026-12-17 GUARD 窗口
+
+前述 MEDIA_STAGES 和 AC2 只读回放，原下装命令关闭。本轮沿用上节依赖，
+`t=$PWD/artifacts/ws63-audio/hi3372-media-guard-20261217`，
+`setup=$PWD/artifacts/ws63-audio/hi3372-media-guard-setup-20261217`。
+`media_ac2.freeze` 只接一个新窗口，保留已封存的 AC2 plan 和操作器身份。
+`deploy_309.py ac2-check` 校验既有 AC2 回执，不打开探针。下列步骤按顺序
+执行一次。首次缺证或失败即停止，已存在的目录禁止复用。
+
+1. `python3 -B "$p/media_observe.py" check "$t"` 离线核候选、成员和 46 项白名单。
+   受控仪器登录只用于原厂启动的只读预检和这一次采集，不携带在源码中。
+2. 在设备空闲和 51 项 `armed.sha256` 核实后执行
+   `python3 -B "$p/deploy_309.py" guard-preimage`，只读 309 整区。
+   `python3 -B "$p/media_observe.py" isolate "$t"` 用原厂 PMU 重启方格。
+   同入口 `idle "$t"` 短暂停核取启动快照后恢复。不重写方格。
+3. `python3 -B "$p/deploy_309.py" guard-install` 对 309 执行 nRESET、应用区
+   烧写和独立 AP1 回读。`guard-check` 仅比对证据。
+4. `bash "$setup/observe.sh"` 执行两端复位、协议和一次 E310 被动采样。
+   全部退出后才允许 `python3 -B "$p/media_observe.py" retired "$t"` 暂停读取
+   方格白名单对象并恢复，`decode "$t"` 离线核验，原未通过的检查保留。
+   用上文 `guard_fields` 分析同一启动的 309 UART，有效零和缺测分列。

@@ -8,6 +8,35 @@ import media_ac2 as stock
 
 
 class MediaAc2(unittest.TestCase):
+    def test_guard_only_over_installed_ac2(self):
+        trial=stock.GUARD
+        before,after=dep.images(trial)
+        self.assertEqual(before,o.read(stock.TRIAL/'readback309/application.bin'))
+        self.assertEqual(before,dep.images(stock.TRIAL)[1])
+        self.assertEqual(len(after),0x197000)
+        self.assertEqual(after[stock.GUARDED.length:], b'\xff'*3200)
+        nonce='a'*32
+        self.assertEqual(dep.marker(True,'PLAN',nonce,trial),'MEDIA_GUARD_PREIMAGE_AP1=PLAN-'+nonce)
+        self.assertEqual(dep.marker(False,'PLAN',nonce,trial),'MEDIA_GUARD_AP1=PLAN-'+nonce)
+        for name in ('preimage309','readback309'):
+            cfg=dep.expected_cfg(trial/name,'TEST_ONLY')
+            self.assertEqual(cfg.count(b' 0x230000 0x197000'),1)
+            self.assertIn(str(trial/name/'application.bin').encode(),cfg)
+        self.assertEqual(stock.prior(o,trial)['prior_ack'],stock.AC2_PARKED)
+        self.assertEqual(stock.isolate_program(o,trial),stock.isolate_program(o))
+        launcher=stock.observer(o,stock.AC2_SETUP,stock.GUARD_SETUP)
+        self.assertEqual(launcher.count(b'guard-check'),1)
+        self.assertNotIn(stock.TRIAL.name.encode(),launcher)
+        subprocess.run(['bash','-n'],input=launcher,timeout=5,check=True)
+
+    def test_no_rearm_after_ac2(self):
+        self.assertEqual(dep.plan(stock.TRIAL),stock.AC2_PLAN)
+        for trial in (stock.TRIAL,stock.OLD):
+            with self.assertRaisesRegex(ValueError,'closed hardware window'):
+                dep.ready(trial)
+            with self.assertRaisesRegex(ValueError,'closed hardware window'):
+                o.operation(trial,'isolate')
+
     def test_extended_preimage(self):
         before, after = dep.images(stock.TRIAL)
         self.assertEqual(len(before), len(after))

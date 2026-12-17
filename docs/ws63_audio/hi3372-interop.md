@@ -11814,3 +11814,35 @@ Clang ASan/UBSan 4 项通过，未启用 LSan。实际 C 包装层和替身原�
 75 项工具测试通过。此处只确认观测分支和离线验收，SDK 和实板另记。
 复跑时从根目录设 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer`，
 运行 `python3 -B -m unittest test_device_server_evidence test_rx_edge test_map_replay test_media_observe test_media_ac2`。
+
+### 2026-12-17 GUARD 固定窗口，运行前冻结
+
+* 唯一问题是首个带载原生接收入口的状态，在调用前是否已经变化、返回时是否
+  有变化和此时本地 SED 的事件与链头。旧 AC2 没有这两侧的见证。
+  不重新运行旧对照。代码 `cbf7ca7fe43fa7d44abf5f1362b1ca809530b912`。
+  `artifacts/ws63-audio/build-fangge-media-309-guard-20261217/` 中
+  `driver-command.json` 与 AC2 的差异仅输出目录和 `--vendor-rx-guard`。
+  ELF `02fcab92ad058c0150349cee67164eb20aa230b874f2076547f3d4cd16e1d8bf`，
+  接收包装 0x280ab0 调用 0x34b436 原生解析；状态采样在 0x27fcd8。
+  任务报告 0x26e48c。固件签名文件 1663872 B，SHA-256
+  `d08c23b153b7f79d4fd0a29ec661cb7c929f9e7f746748340c9403a04092865a`，
+  FWPKG `18ea694242ae0a9db514ecc86159b392bbe6d19d13c3da76bf77f1826349e634`。
+* 仍为方格 G，签名应用 1b87eb54… 和 bmic 79ff4ed4…，既有隔离回执
+  800211db… 仅允许新启动。309 T 前镜像 AC2 a14602d6…，要求 AP1 实读与
+  `hi3372-media-ac2-20261217/readback309/application.bin` 全等。应用区
+  [0x230000,0x3c7000)，新整区 1667072 B，尾部 3200 B 全 FF，
+  `7f548acc0dd0f083c2683c2bd5cedf753b336fae2991fc7848d8de505d43d1d5`。
+* 新窗口 `artifacts/ws63-audio/hi3372-media-guard-20261217/plan.json`
+  `e63a232eb7dd9ebfa5e1813fd5b903e84bf026211b695422be63ea95e98ed4fe`。
+  同级 `hi3372-media-guard-setup-20261217/armed.sha256` 共 51 项，
+  `768358364b0694982f764cf7dac38d4b8f081963dacab19be0dc57a5a105ca33`。
+  本地测试初次有一项误用非十六进制测试 nonce，已保留 tools.log。
+  修正夹具后 tools-pass.log 92 项通过。双路原厂启动只读预检通过。
+* 一轮零重试，正常受保护 AC2/HA2、独立子链、400 ms 先收、2 MHz GFSK、
+  60 ms 缓存、原 r1 与 2 ms 门槛及 credit，双向 320 B/10 ms 各目标 300 帧，
+  观察 30 s。分别报告正式回调与逐字节一致、消费、空帧、补零、故障、清退及
+  额度。以实际源运行时间为准，任一侧缺少有效载荷不能确认恢复。
+  RX1 天线和 RX2 耦合器，采集先就绪，沿用触发后 450 ms、2441 MHz、16 MS/s、
+  10 MHz 带宽、33554432 次双路扫描。限制带宽和已知高电平风险分别记。
+  没有唯一包及独立设备内验算时不确认 MIC 或错误位语义。
+  复核命令见 `tools/ws63_audio/hi3372_peer/README.md` 的 GUARD 窗口。

@@ -526,12 +526,14 @@ def _mode_window(trial, receiver, iq, frozen_sha):
 
 
 MEDIA_TRIAL = 'hi3372-media-stages-20261217'
-MEDIA_TRIALS = (MEDIA_TRIAL, 'hi3372-media-ac2-20261217')
+MEDIA_TRIALS = (MEDIA_TRIAL, 'hi3372-media-ac2-20261217', 'hi3372-media-guard-20261217')
 
 
 def _media_plan(plan):
     from hi3372_peer import media_observe as media
-    trial = media.AC2 if plan.get('ws63_trial')==media.AC2.name else media.TRIAL
+    trial = next((t for t in (media.TRIAL, media.AC2, media.GUARD) if t.name == plan.get('ws63_trial')), None)
+    if trial is None:
+        raise ValueError('unknown protected media profile')
     if (plan.get('ws63_trial') != trial.name or plan != json.loads((trial/'plan.json').read_bytes())):
         raise ValueError('unexpected encrypted media plan')
     media.plan(trial)
@@ -608,6 +610,8 @@ def require_armed(trial):
     raw = (trial / 'plan.json').read_bytes()
     plan = json.loads(raw)
     required = requires_receiver(trial, plan)
+    if trial.name in MEDIA_TRIALS[:-1]:
+        raise ValueError('retired receiver window')
     if trial.name in (CDC1_TRIAL, *MEDIA_TRIALS) and (out.is_symlink() or (out/'armed.json').is_symlink()):
         raise ValueError('redirected CDC1 receiver lease')
     row = json.loads((out / 'armed.json').read_bytes())
@@ -680,7 +684,7 @@ def main():
             gate = _mode_preflight(trial)
     elif trial.name in MEDIA_TRIALS:
         from hi3372_peer import media_observe as media
-        if trial==media.TRIAL:
+        if trial!=media.GUARD:
             raise ValueError('sealed media run is replay only')
         media.prior(trial)
         media.no_abort(trial)
