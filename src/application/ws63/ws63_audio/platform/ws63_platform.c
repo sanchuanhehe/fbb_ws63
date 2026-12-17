@@ -12,6 +12,13 @@ static long host_task;
 static uint8_t attached,service_enabled;
 static void platform_notify_submit(void *unused)
 { (void)unused;ws63_native_work_notify_submission(); }
+/* Caller holds the IRQ lock. Only a queued copy needs a handoff; occupied
+ * slots can also be in flight or awaiting completion. */
+static inline int submission_queued_locked(void)
+{
+    for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)if(instance.tx[i].state==1)return 1;
+    return 0;
+}
 static audio_result platform_request(void *u,audio_operation op,uint32_t gen,uint32_t token,const audio_pcm_format *f)
 {
     (void)u;
@@ -170,8 +177,7 @@ audio_result audio_ws63_host_flush_submissions(void)
     if(osal_in_interrupt() || !attached || host_task!=osal_get_current_tid())return AUDIO_E_CONTEXT;
     unsigned key=osal_irq_lock();
     if(instance.polling) { osal_irq_restore(key);return AUDIO_E_CONTEXT; }
-    unsigned queued=0;
-    for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)queued|=instance.tx[i].state==1;
+    int queued=submission_queued_locked();
     osal_irq_restore(key);
     /* Reuse the session fault/peer-STOP checks and the core's ownership,
      * deadline and callback guards. No recursive drain loop: a callback may
@@ -244,9 +250,8 @@ audio_result audio_ws63_host_flush_submissions(void)
         /* Keep the queued-state observation and wake acknowledgement atomic.
          * A sent/RX callback may have queued another copy, so recheck AFTER
          * the full normal Host poll as well as on the already-empty path. */
-        key=osal_irq_lock();queued=0;
-        for(unsigned i=0;i<AUDIO_TX_SLOTS;i++)queued|=instance.tx[i].state==1;
-        if(!queued)result=ws63_native_work_submission_drained();
+        key=osal_irq_lock();
+        if(!submission_queued_locked())result=ws63_native_work_submission_drained();
         osal_irq_restore(key);
     }
 #endif

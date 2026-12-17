@@ -3158,3 +3158,22 @@ r=artifacts/ws63-audio/relay-adjacent-receipts-20261217
 python3 -B "$r/counters.py" | cmp - "$r/counters.json"
 cmp "$r/projections-clang.csv" "$r/projections-gcc.csv"
 ```
+
+### 2026-12-17　Host 锁内判断待发副本
+
+在 audio_ws63_host_flush_submissions 的两次判断中，首次遇到 state 为 1
+的副本即结束本次扫描。没有命中时仍检查全部槽。保持首次检查和回调后的
+重新检查，后者与空队列的唤醒确认仍在同一把 IRQ 锁内。占用数包含在途
+和完成待取的副本，不能替代待发判断。首命中只减少命中时的读槽数，
+未改变队列、credit、接收窗口或期限。尚未测得墙钟收益。
+
+测试把 sent 回调新提交的一帧挪到最后一槽，保留 FIFO 和额度，分别检查
+有空洞时的唤醒保留、下次下交及退休。故意遗漏最后一槽的两个单点改动
+均被拦截。GCC 及 Clang ASan/UBSan 各 50/50，另测安全、TX_ONLY_FLUSH
+与 SUBMIT_DRAIN 组合。Clang 初次因 ptrace 不能运行 LSan，保留失败。
+在允许 LSan 的环境启用 detect_leaks=1 后同组 50/50，记录在
+artifacts/ws63-audio/relay-presence-sdk-20261217/leak-test.txt。
+
+主机对照命令见 artifacts/ws63-audio/relay-presence-host-20261217/replay.commands，
+清单 dd35e8f47e83db74e02f089474d2ecb8381ba9067e518c555aa6cbd6e04167c6。
+此处无新 SDK 或实板结论。
