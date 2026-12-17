@@ -4706,10 +4706,12 @@ foreach(property INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_OP
         set_target_properties(test_auth_claim_endpoint PROPERTIES ${property} "${auth_claim_property}")
     endif()
 endforeach()
-target_compile_definitions(test_auth_claim_endpoint PRIVATE WS63_AUDIO_PCM_SOURCE_AFTER_AUTH=1)
+target_compile_definitions(test_auth_claim_endpoint PRIVATE WS63_AUDIO_PCM_SOURCE_AFTER_AUTH=1
+    WS63_AUDIO_PCM_TX_IRQ_COST=1)
 foreach(auth_case 24 25 26 27 28 34 35 36 37 38)
     add_test(NAME post_auth_same_source_window_${auth_case} COMMAND test_auth_claim_endpoint ${auth_case})
 endforeach()
+add_test(NAME post_auth_relay_note_irq_and_steady COMMAND test_auth_claim_endpoint 39)
 add_test(NAME host_claims_one_prepared_source_in_existing_callback COMMAND test_source_host_claim_endpoint 24)
 add_test(NAME host_claim_defers_to_urgent_receive COMMAND test_source_host_claim_endpoint 25)
 add_test(NAME host_claim_rejects_stopped_source_and_retires_scratch COMMAND test_source_host_claim_endpoint 26)

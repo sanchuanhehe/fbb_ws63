@@ -9,6 +9,40 @@
 #include "../core/audio_pcm_source.c"
 #undef audio_pcm_generate_frame
 
+/* The endpoint owns this note until the worker takes an independent copy.
+ * None of the worker's output fields belong to a newly accepted attempt. */
+static void check_fresh_note(void)
+{
+    const ws63_source_job_sample *p=&endpoint.relay_job;
+    const audio_pcm_source_record *s=&source_attempt.record;
+    assert(p->parent==source_attempt.parent && p->generation==source_attempt.generation);
+    assert(p->index==s->index && p->ticket==s->ticket && p->result==s->result);
+    assert(p->due_us==s->scheduled_us && p->generated_us==s->generated_us);
+    assert(p->producer_enter_us==s->entered_us && p->producer_exit_us==source_attempt.producer_exit_us);
+    assert(p->generation_enter_us==source_attempt.generation_enter_us && p->submitted_us==source_attempt.submitted_us);
+    assert(p->submit_enter_us==(s->submit_called?s->submit_us:0) && p->phase_mask==(unsigned)!!s->submit_called);
+#ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
+    assert(p->host_claim_us==(source_attempt.host_claimed?source_attempt.admission_us:0));
+#endif
+    assert(!p->host_enter_us && !p->host_exit_us && !p->post && !p->valid);
+    assert(!p->flush_enter_us && !p->flush_return_us && p->flush_result==AUDIO_OK);
+#ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
+    assert(!p->flush_steps && !p->flush_error);
+    for(unsigned i=0;i<3;i++)assert(!p->flush_step_us[i]);
+#endif
+#ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
+    const ws63_source_release *a=&p->release,*b=&source_attempt.release;
+    assert(a->due_us==b->due_us && a->fired_us==b->fired_us && a->generation==b->generation);
+    assert(a->token==b->token && a->serial==b->serial && a->flags==b->flags && a->cache_evicted==b->cache_evicted);
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+    assert(a->entered_us==b->entered_us && a->irq_id==b->irq_id &&
+        a->irq_handler==b->irq_handler && a->entry_flags==b->entry_flags);
+    assert(a->arm_begin_us==b->arm_begin_us && a->arm_return_us==b->arm_return_us &&
+        a->arm_wait_us==b->arm_wait_us && a->arm_flags==b->arm_flags);
+#endif
+#endif
+}
+
 #ifdef WS63_AUDIO_PCM_SOURCE_AFTER_AUTH
 static void check_auth_capture(unsigned scenario)
 {
@@ -30,6 +64,7 @@ static void check_auth_capture(unsigned scenario)
     assert(stats.accepted==accepted);
     if(claimed) {
         const ws63_auth_source_sample *s=&stats.sample[0];
+        check_fresh_note();
         ws63_source_job_stats jobs;ws63_source_job_sample original;
         assert(ws63_native_work_source_read(0,&jobs,&original)==AUDIO_OK);
         assert(s->frame==0 && s->post==original.post && s->ticket==original.ticket && s->post);
@@ -142,7 +177,9 @@ int main(int argc,char **argv)
         relay_setup(1);assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending);
         uint32_t ticket=source_attempt.record.ticket;
         relay_run(1);assert(source_attempt.pending && !endpoint.relay_pending);
+        memset(&endpoint.relay_job,0xa5,sizeof(endpoint.relay_job));
         task_id=15;assert(owner_context()==AUDIO_OK && !source_attempt.pending && source_relay.accounted);
+        check_fresh_note();
         assert(endpoint.relay_pending && endpoint.relay_produced==1 && endpoint.relay_job.ticket==ticket);
         task_id=11;clock_us=endpoint.origin+10000;
         assert(ws63_native_work_kick()==AUDIO_OK && !source_attempt.pending && source_relay.accounted);
@@ -386,8 +423,17 @@ int main(int argc,char **argv)
             relay_run(0);
             assert(transmissions==i && source_owner.status.attempts==i && core.stats.credits==2);
             clock_us=due+((i%2 || i==2)?9999u:0u);
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+            ws63_native_work_observe_arm(endpoint.tx.generation,1,due,due-100,due-95,95);
+#endif
             irq=1;
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+            ws63_native_work_source_irq_enter(27,0x10aabcu,due-2);
+#endif
             ws63_native_work_observe_deadline(endpoint.tx.generation,1,due,due,0);
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+            ws63_native_work_source_irq_exit(27,0x10aabcu);
+#endif
             /* Ensure lookup uses the actual due time even on the skipped
              * ordinal, not the previous hint or most recent timer. */
             if(clock_us>due)ws63_native_work_observe_deadline(endpoint.tx.generation,2,due+1,clock_us,0);
@@ -395,7 +441,14 @@ int main(int argc,char **argv)
             assert(ws63_native_work_kick()==AUDIO_OK && source_attempt.pending);
             assert(source_attempt.record.scheduled_us==due && source_attempt.record.index==frame[i]);
             assert(source_attempt.release.due_us==(i<WS63_SOURCE_JOB_SAMPLES?due:0));
+#ifdef WS63_AUDIO_SOURCE_IRQ_ENTRY
+            assert(source_attempt.release.arm_begin_us==(i<WS63_SOURCE_JOB_SAMPLES?due-100:0));
+            assert(source_attempt.release.entered_us==(i<WS63_SOURCE_JOB_SAMPLES?due-2:0));
+#endif
+            assert(!endpoint.relay_pending);
+            memset(&endpoint.relay_job,0xa5,sizeof(endpoint.relay_job));
             relay_run(0);
+            check_fresh_note();
             assert(!endpoint.fault && transmissions==i+1 && endpoint.next==frame[i]+1 &&
                 endpoint.skipped==frame[i]-i && core.stats.credits==2 && !core.stats.tx_used);
         }

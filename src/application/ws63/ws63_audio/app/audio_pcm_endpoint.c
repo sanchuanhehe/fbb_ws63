@@ -3096,21 +3096,29 @@ static __attribute__((noinline)) void source_owner_account(void)
         endpoint_fault_set(s->result?s->result:AUDIO_E_STALE,__LINE__);
         return; /* retain the unmatched note */
     }
-    endpoint.relay_job=(ws63_source_job_sample){
-        .parent=source_attempt.parent,.generation=source_attempt.generation,
-        .index=s->index,.ticket=s->ticket,.due_us=s->scheduled_us,
-        .generated_us=s->generated_us,.result=s->result,.producer_enter_us=s->entered_us,
-        .producer_exit_us=source_attempt.producer_exit_us,
+    /* This is the private, not yet published note. Write producer fields
+     * once, including the complete timer record. Reset only worker outputs.
+     * source_external still validates and snapshots the note under lock. */
+    ws63_source_job_sample *job=&endpoint.relay_job;
+    job->parent=source_attempt.parent;job->generation=source_attempt.generation;
+    job->index=s->index;job->ticket=s->ticket;job->result=s->result;
+    job->due_us=s->scheduled_us;job->generated_us=s->generated_us;
+    job->producer_enter_us=s->entered_us;job->producer_exit_us=source_attempt.producer_exit_us;
 #ifdef WS63_AUDIO_PCM_HOST_SOURCE_CLAIM
-        .host_claim_us=source_attempt.host_claimed?admission:0,
+    job->host_claim_us=source_attempt.host_claimed?admission:0;
 #endif
-        .generation_enter_us=source_attempt.generation_enter_us,
-        .submit_enter_us=s->submit_called?s->submit_us:0,
-        .submitted_us=source_attempt.submitted_us,.phase_mask=s->submit_called?1u:0u,
+    job->generation_enter_us=source_attempt.generation_enter_us;
+    job->submit_enter_us=s->submit_called?s->submit_us:0;
+    job->submitted_us=source_attempt.submitted_us;job->phase_mask=s->submit_called?1u:0u;
 #ifdef WS63_AUDIO_SOURCE_RELEASE_TRACE
-        .release=source_attempt.release,
+    job->release=source_attempt.release;
 #endif
-    };
+    job->host_enter_us=0;job->host_exit_us=0;job->post=0;job->valid=0;
+    job->flush_enter_us=0;job->flush_return_us=0;job->flush_result=AUDIO_OK;
+#ifdef WS63_AUDIO_SOURCE_FLUSH_PROFILE
+    for(unsigned i=0;i<sizeof(job->flush_step_us)/sizeof(job->flush_step_us[0]);i++)job->flush_step_us[i]=0;
+    job->flush_steps=0;job->flush_error=0;
+#endif
     /* Clear before accounting: a Host fault/snapshot cannot commit it twice.
      * All copied times remain the producer's original times. Rejection queue/
      * credit and sample accepted/observed timestamps below are HOST snapshots,
