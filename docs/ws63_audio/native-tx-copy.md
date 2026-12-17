@@ -2878,3 +2878,34 @@ T 首段第 119 条延迟样本在预约后、真正投递前发布。通知时 
 sanitize.log、tools.log。GCC 与 Clang ASan/UBSan 各 5/5，Python 96/96。
 旧 NOTE／READY 对照和原签名拒绝冒认测试见 relay-ready-next-20261217/。
 以上均为主机或历史数据，SDK 与新增板测另记。
+
+### 2026-12-17　4 MHz Host 入口中断计时的单窗口冻结
+
+**构建通过。** 实装前的候选源码 55f28a7f9，工具审查 5a3bd22a7。
+原始构建在 `artifacts/ws63-audio/relay-entry-irq-sdk-20261217/`，
+命令见 pair.sh 和 verify.sh。check.json 对照上一版 READY 的 ELF、map、
+签名应用和配置，order.json 核对实际链接的发送顺序。每个节点比 READY
+增加 576 B 签名应用，均落在既有 [0x230000, 0x3e6000) 应用区内。
+
+|角色|签名应用字节|SHA-256|
+|---|---:|---|
+|G 23121305|1792128|96e1d27b3289d5e6d940a0e6cec08a2b5d534bc10d413f3c5dc5e4468b02b827|
+|T 23121301|1792256|4d6ef76ea3ad3e29171de0c62f94e4b2d497ec09786d8ee97bbdff810aceb62f|
+
+**已冻结的范围。** 计划 `relay-entry-irq-window-20261217/build/plan.json`
+的 SHA-256 为 5823b16a3f87a633f18c5182405ba7fa650e7c15f11052d90edada1541215bed。
+工具清单 build/tools.sha256 的 SHA-256 为
+c8bfab9dd243463843a0d52b9a79d42b846921114367e73866c395186412eacd。
+构建和审查间的 148 项观察工具只有 passive_transition.py 不同，独立检查
+两版摘要。该双板窗口没有仪器操作。预检在 Session 入口中断，未接触设备。
+
+按 READY 维持原加密、320 B/10 ms、4 MHz、Host 2 ms 判据、credit、
+看门狗、相位、STOP 和重启约束。一次 60 s 观察，零重试。每端两段各
+名义 300 帧，时长按实际记录。先验证旧镜像与双板资源静止，独立备份和
+全区回读，任一异常保留原始结果并停在该阶段。与方格实测错开。
+
+按 CYCLE_TIME 和 CYCLE_AUTH_CLAIM 复核两代与实际交接。每端最多四条
+保留的迟准入分别要求 R1_ENTRY_IRQ v1 和同持有者关联。T301 至少需一条
+合格记录才能评价本项观察。未覆盖和不合格单列。区间累计中断无法定位
+具体 ISR。采用原有正式回调、消费、期限、停止和资源判据。业务预算仍只作
+影子评审，未启用 AUTO。审查仓库内记录不代表已经实测。
