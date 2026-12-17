@@ -6,6 +6,7 @@
 #include "ws63_native_llcp.h"
 #include "los_task.h"
 #include "ws63_response_policy.h"
+#include "ws63_rf_proof.h"
 #ifdef WS63_AUDIO_BOOT_GATE
 #include "ws63_boot_gate.h"
 #endif
@@ -54,6 +55,9 @@ static int audio_task(void *unused)
     osal_msleep(3000);
 #endif
 #ifdef WS63_AUDIO_CONTROL_NODE
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+    if(!ws63_rf_proof_boot())return 0;
+#endif
     r=ws63_native_work_configure(ws63_audio_control_poll,NULL);
 #ifdef WS63_AUDIO_PCM_RELAY_SOURCE
     if(r==AUDIO_OK)r=ws63_native_work_set_producer(audio_pcm_endpoint_produce,NULL);
@@ -96,6 +100,9 @@ static int audio_task(void *unused)
     unsigned timeout_kick=0; /* bootstrap still performs the original full kick */
 #endif
     for(;;) {
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+        ws63_rf_proof_expire();
+#endif
 #ifdef WS63_AUDIO_PCM_IDLE_TIMEOUT
         if(timeout_kick)(void)ws63_native_work_kick_timeout();
         else

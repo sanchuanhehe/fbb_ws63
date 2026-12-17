@@ -5104,3 +5104,23 @@ foreach(target IN ITEMS test_relay_submit_original test_relay_submit_defer)
     add_test(NAME ${target} COMMAND ${target})
 endforeach()
 target_compile_definitions(test_relay_submit_defer PRIVATE WS63_AUDIO_PCM_RELAY_SUBMIT_DEFER=1)
+
+# Host-only. Include the production declarations and link only the fixed test doubles.
+add_executable(test_rf_receipt tests/test_rf_receipt.c)
+target_include_directories(test_rf_receipt PRIVATE platform)
+if(AUDIO_SDK_HEADERS)
+    target_include_directories(test_rf_receipt PRIVATE "${AUDIO_SDK_HEADERS}")
+else()
+    target_include_directories(test_rf_receipt PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../include/driver/security_unified"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../drivers/drivers/driver/security_unified/kapi/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../drivers/drivers/hal/security_unified/hal_cipher/include/common_include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../middleware/utils/common_headers/native")
+endif()
+target_compile_options(test_rf_receipt PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -UNDEBUG)
+if(AUDIO_SANITIZERS)
+    target_compile_options(test_rf_receipt PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_rf_receipt PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME isolated_rf_receipt_public_vectors COMMAND test_rf_receipt)

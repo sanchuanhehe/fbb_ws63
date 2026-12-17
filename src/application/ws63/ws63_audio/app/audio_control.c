@@ -11,6 +11,7 @@
 #include "ws63_host_stack.h"
 #include "ws63_native_iob.h"
 #include "ws63_native_tx.h"
+#include "ws63_rf_proof.h"
 #include "ws63_native_deadline.h"
 #include "ws63_native_hci_rx.h"
 #include "ws63_native_hci_owner.h"
@@ -1390,6 +1391,10 @@ static __attribute__((noinline,noclone)) audio_result parent_auth_retired(void)
             parent_auth.generation,parent_auth.material.fault,(unsigned)ws63_parent_crypto_cleared(&parent_auth.material));
         osal_printk("[AUDIOCTRL] PARENT_AUTH_RETIRED generation=%u fault=%d notification_error=%u scope=adapter-not-full-SM irq=0\r\n",
             parent_auth.generation,parent_auth.fault,parent_auth.notification_error);
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+        if(parent_auth.generation==1 && ws63_parent_crypto_cleared(&parent_auth.material))
+            ws63_rf_proof_retire();
+#endif
     }
 #ifdef WS63_AUDIO_PCM_1440_SESSION
     /* Heavy diagnostics only after real security queues/timers are retired.

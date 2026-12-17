@@ -749,6 +749,29 @@ if("$ENV{WS63_AUDIO_VENDOR_AC1}" STREQUAL "1")
                         ${WS63_AUDIO_DIR}/platform/ws63_parent_auth.c
                  APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_AC1=1)
 endif()
+if("$ENV{WS63_AUDIO_VENDOR_RECEIPT}" STREQUAL "1")
+    foreach(required VENDOR_RX_GUARD VENDOR_AC2 VENDOR_TX_RETIRE VENDOR_INSTALL_CHECK
+                     QUERY_MEDIA VENDOR_B2_MAP VENDOR_TX_PD PCM_SECURE)
+        if(NOT "$ENV{WS63_AUDIO_${required}}" STREQUAL "1")
+            message(FATAL_ERROR "Single RF receipt requires ${required}")
+        endif()
+    endforeach()
+    if(NOT "$ENV{WS63_AUDIO_CONTROL_NODE}" STREQUAL "2" OR "$ENV{WS63_AUDIO_VENDOR_PARENT_IV}" STREQUAL "1")
+        message(FATAL_ERROR "RF receipt requires the normal protected FangGe follower")
+    endif()
+    get_filename_component(receipt_root "${WS63_AUDIO_DIR}/../../.." ABSOLUTE)
+    set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_parent_crypto.c APPEND PROPERTY INCLUDE_DIRECTORIES
+        ${receipt_root}/include/driver/security_unified
+        ${receipt_root}/drivers/drivers/driver/security_unified/kapi/include
+        ${receipt_root}/drivers/drivers/hal/security_unified/hal_cipher/include/common_include
+        ${receipt_root}/middleware/utils/common_headers/native)
+    set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_parent_crypto.c
+                        ${WS63_AUDIO_DIR}/platform/ws63_native_tx.c
+                        ${WS63_AUDIO_DIR}/app/audio_control.c
+                        ${WS63_AUDIO_DIR}/app/audio_entry.c
+                 APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_RECEIPT=1)
+    unset(receipt_root)
+endif()
 if("$ENV{WS63_AUDIO_VENDOR_RX_GUARD}" STREQUAL "1")
     foreach(required QUERY_MEDIA VENDOR_RXPD_WINDOW VENDOR_CCM_SELECTOR VENDOR_AC2)
         if(NOT "$ENV{WS63_AUDIO_${required}}" STREQUAL "1")

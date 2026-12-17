@@ -47,6 +47,10 @@ extern uint8_t ws63_test_em[];
 _Static_assert(sizeof(void *)==4,"Pinned WS63 SED ABI requires RV32");
 #endif
 static ws63_parent_crypto *owner;
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+/* Only store the public, verified per-child sync word, never the IV. */
+static uint32_t rf_sync;
+#endif
 #ifdef WS63_AUDIO_PCM_WRONG_KEY_ROLE
 #if !defined(WS63_AUDIO_PCM_SECURE) || !defined(WS63_AUDIO_PCM_TX_ALIGN4) || !defined(WS63_AUDIO_PCM_LAYOUT_CAPTURE)
 #error Wrong-key experiment requires secure aligned layout capture
@@ -648,6 +652,10 @@ audio_result ws63_parent_crypto_install_iob(uint16_t acb,uint32_t gen,uint32_t e
             r=invalidate_reason(p,AUDIO_E_SECURITY,WS63_CRYPTO_CHILD_READBACK);
 #endif
         if(r==AUDIO_OK)count(o,&o->installed);
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+        if(r==AUDIO_OK && gen==1 && epoch==1 && role==1 && iob==1 &&
+           mask!=p->parent_mask && o->installed==1)rf_sync=mask;
+#endif
 #ifdef WS63_AUDIO_PCM_GFSK2M_AC1
         if(r==AUDIO_OK)observe_selectors(o,s);
 #endif
@@ -765,3 +773,8 @@ int ws63_parent_crypto_iob_owned(uint16_t acb,uint32_t gen,uint32_t epoch,uint16
         p->iso_active && p->iso_handle==iob;
     osal_irq_restore(k);return held;
 }
+
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+/* Keep transient diagnostic material inside this translation unit. */
+#include "ws63_rf_owner_private.h"
+#endif

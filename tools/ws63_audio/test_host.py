@@ -27,6 +27,13 @@ def main():
     inputs=[ROOT/'src/include/errcode.h']+[ROOT/'src/include/middleware/services/bts/sle'/n for n in
         ('sle_common.h','sle_ssap_stru.h','sle_ssap_client.h','sle_ssap_server.h','sle_errcode.h',
          'sle_connection_manager.h','sle_device_discovery.h','sle_low_latency.h')]
+    inputs += [ROOT/'src'/name for name in (
+        'drivers/drivers/driver/security_unified/kapi/include/kapi_km.h',
+        'drivers/drivers/hal/security_unified/hal_cipher/include/common_include/crypto_km_struct.h',
+        'middleware/utils/common_headers/native/td_type.h',
+        'include/driver/security_unified/cipher.h',
+        'include/driver/security_unified/km.h',
+        'include/driver/security_unified/security_sha256.h')]
     for header in inputs:shutil.copy2(header,sdk/header.name)
     shutil.copy2(__file__,out/'driver.py')
     shutil.copy2(Path(__file__).with_name('provenance.py'),out/'provenance.py')

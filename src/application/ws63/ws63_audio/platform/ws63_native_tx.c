@@ -5,6 +5,10 @@
  * Original programming still updates existing descriptors and SED links.
  * Owned preallocated nodes are intercepted only at their real native release. */
 #include "ws63_native_tx.h"
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+#include "ws63_rf_proof.h"
+#include "ws63_rf_receipt.h"
+#endif
 #ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
 #include "ws63_ccm_selector.h"
 #endif
@@ -80,6 +84,9 @@ typedef struct {
     uint8_t state;
     uint64_t deadline,order;
     ws63_native_tx_result result;
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+    uint8_t rf_ramp;
+#endif
 } slot;
 static struct {
     uint8_t active,preparing,paused,scheduling; /*0 none,1 FIFO,2 group,3 pair,4 bound pair,5 dual SDU */
@@ -992,6 +999,11 @@ static __attribute__((noinline)) audio_result ws63_tx_submit_owned(uint16_t h,ui
             s->result.accepted_us=after;
             s->result.accepted_valid=(uint8_t)(copy_begin && before && after);
             path.scheduling=(uint8_t)(targeted?2:1);
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+            s->rf_ramp=(uint8_t)(h==1 && gen==1 && source_generation==1 && len==320 &&
+                !(s->offset&3u) && s->capacity>=324 &&
+                ws63_rf_ramp((const volatile uint8_t *)(EM_BASE+s->offset),ticket));
+#endif
             ++path.order;++path.stats.submitted;
         }
     }
@@ -1583,6 +1595,9 @@ static void residency_record(const ws63_native_tx_result *r)
 audio_result ws63_native_tx_take(uint16_t h,uint32_t gen,ws63_native_tx_result *out)
 {
     if(!out) return AUDIO_E_ARGUMENT;
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+    int check=0,unchanged=0;
+#endif
     unsigned k=osal_irq_lock();audio_result r=access(h,gen);
     if(r==AUDIO_OK) {
         cancel_pending();slot *s=NULL;
@@ -1598,10 +1613,26 @@ audio_result ws63_native_tx_take(uint16_t h,uint32_t gen,ws63_native_tx_result *
                 delay_record(&path.stats.submit_program,s->result.submitted_us,s->result.programmed_us);
                 delay_record(&path.stats.program_return,s->result.programmed_us,s->result.returned_us);
             }
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+            /* DONE belongs to us until this take. No EM reference survives
+             * returning the credit. Never do the reference computation here. */
+            if(s->rf_ramp && s->result.raw_valid && s->result.length==320 &&
+               s->offset==s->result.pd.offset && s->offset<=g_em_size &&
+               g_em_size-s->offset>=324 && s->capacity>=324 && s->buffer &&
+               u16(s->buffer+4)==s->offset) {
+                check=1;
+                unchanged=ws63_rf_ramp((const volatile uint8_t *)(EM_BASE+s->offset),s->result.ticket);
+            }
+            s->rf_ramp=0;
+#endif
             ++path.stats.collected;*out=s->result;s->state=FREE;
         } else r=AUDIO_E_BUSY;
     }
-    osal_irq_restore(k);return r;
+    osal_irq_restore(k);
+#ifdef WS63_AUDIO_VENDOR_RECEIPT
+    if(check && r==AUDIO_OK)ws63_rf_proof_take(out,unchanged);
+#endif
+    return r;
 }
 audio_result ws63_native_tx_close(uint16_t h,uint32_t gen)
 {
