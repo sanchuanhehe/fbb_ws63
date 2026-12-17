@@ -10889,3 +10889,18 @@ GUARD 同步 IQ 离线重解（2026-12-17）
   退场身份、接收入口保留记录及采样清单。严格结果和两处一采样间隔的敏感性
   分析分别保留。--rf-only 不能用来跳过档案身份或用 IQ 证明交付。不可用的
   区间模型保留 unavailable。采集、标准 MIC 和正式应用结果各自验收。
+
+coupler_ft1_receipt.py (offline, local files only)
+  Python 3 and NumPy, same FT1 replay dependencies as coupler_ft1_media.py.
+  Supply the independently pinned trial, seal, plan and channels. It never
+  opens a device, modifies a board or makes a second selection. No payload,
+  MIC or comparison digest on stdout. Exit 1 means no eligible sample or
+  insufficient evidence. A conditional role is not a same-packet proof.
+
+  t=artifacts/ws63-audio/hi3372-media-guard-20261217
+  p="$t/passive-transition"
+  python3 -B tools/ws63_audio/coupler_ft1_receipt.py --trial "$t" \
+    --rx1 "$p/transition.rx1.iq16" --rx2 "$p/transition.rx2.iq16" \
+    --seal-sha256 26ef7daeffcb8bc2fc7a125bf8210f71663820994965673c736bd63c67a83cce \
+    --plan-sha256 e63a232eb7dd9ebfa5e1813fd5b903e84bf026211b695422be63ea95e98ed4fe
+  python3 -B tools/ws63_audio/test_coupler_ft1_receipt.py
