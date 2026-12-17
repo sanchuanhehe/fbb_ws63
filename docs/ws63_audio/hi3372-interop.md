@@ -11488,3 +11488,36 @@ test "${PIPESTATUS[*]}" = '1 0'  # bash
 |-g-review-20261217/SHA256SUMS，6 份|012be2e78c1449a0ef88d607da4a8d01ba4d6375abefa50df6f8071d5c3356b1|
 |-t-review-20261217/SHA256SUMS，9 份|dd82e19b9800710f69d3de5347ca5ec61090be2635140dd113a22efaff151624|
 |-iq-20261217/SHA256SUMS，34 份|b4834eab21f5f0578da9380e3588b94f4755344a86a0e13c85e825a12e307e1a|
+
+### 2026-12-17　MEDIA_STAGES 退场隔离和下一次设备内验算的入口
+
+**实板通过的边界。** 工具 aa6e32968。单次故障退场后，核对 229 个原始文件、
+同一代次的故障归还和两块板资源，确认 E310、P2 和探针不在使用中。
+同一启动期间只用方格 HSLink 停读一次。两份代码标识、46 个指定对象与之前
+记录逐字节相同，读前、释放后均为 authenticated=1、allrunning=1、
+allhalted=0。复读没有发起 PMU、建立连接、发送 PCM 或再次采样。
+这两个时点的状态一致，期间的连续状态无证据。正常 RELEASE 仍失败。
+禁止在此启动复用成员，须从新的隔离启动进入下个独立条件。
+
+从仓库根只离线复核已有板读，不能重跑 reread。
+11 项本地主机模拟覆盖提前停止、固定对象、释放和拒绝重复。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/media_stages_exit.py" verify
+```
+
+**309 的实际控制入口。** T 的应用区回读仍以原试验 9178f01e… 为身份依据，
+这次没有再次读写 Flash。仅在固定 309 串口空闲并静默后，于同一故障退场后
+执行一次 AT+CSV，收到 34 B，SDK Version:1.10.106 及一次 OK。
+at_plt_cmd_table.h 的 CSV 对应 at_plt.c 中的 at_query_ver_cmd 和
+version_porting.c 中的 print_version。验证的是原厂应用任务的公开版本查询。
+未触发任意输入验算、密钥读出或 Controller 会话恢复。此串口没有已经验证的
+成员级 MIC 服务。设备内公开向量和在役包的独立核验仍需分开判定。
+
+封存目录均在 `artifacts/ws63-audio/`，摘要对应 SHA256SUMS。
+
+- hi3372-media-stages-isolation-20261217 共 56 项，88e6d9745aa3851b6fca9011384bc3713e68b0c066242c9311dac640337d33ff。
+- hi3372-media-309-console-20261217 共 5 项，95839229d56ce93a6513cfb58856fbac193707e2e2515cd85e1eb798f6db6893。
+- hi3372-media-stages-result-20261217 共 5 项，b671828b7187ce598322168e29aa84d61eafca191f5cc7779d76e607d1c5bc89。
