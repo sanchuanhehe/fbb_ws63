@@ -3177,3 +3177,40 @@ artifacts/ws63-audio/relay-presence-sdk-20261217/leak-test.txt。
 主机对照命令见 artifacts/ws63-audio/relay-presence-host-20261217/replay.commands，
 清单 dd35e8f47e83db74e02f089474d2ecb8381ba9067e518c555aa6cbd6e04167c6。
 此处无新 SDK 或实板结论。
+
+### 2026-12-17　PRESENCE 实板前冻结
+
+源码 1ef2973228b21014fc9b57a7e85d0cebf43a8335。对照使用已封存的 ADJACENT。
+两端 SDK 开关和无线参数不变。当前 pcm_submit_drain_version=0，
+实板变量仅为 Host 下交前的扫描。回调后的再次检查仅在主机覆盖。
+从原 600 笔每端任务记录看到首扫描走命中分支，复核依据见
+relay-adjacent-next-review-20261217/review.md。保持原始 IRQ、任务及有界统计。
+
+以下均相对 artifacts/ws63-audio/。build-host-relay-presence-node1-20261217
+和 node2 对应 G305、T301。签名应用 SHA-256 依次为
+eebdc25fde654592f3643ecdbd124418781cc313cec3e7766d84c247dcbd6960、
+a6fc217effb66c8a40ab0606c9e6169aa5c9f1fcd9a7f7088344320aec7f9d6f。
+应用、ELF、封包和固件范围见 relay-presence-sdk-20261217/check.json。
+该目录清单 ea2a5d30677371b89dcd40fee874d84fb4dd95a1666b3050396a084c531ceb83。
+两份最终链接函数均为 518 B，核对全部签名指令。在 0x2ab616 和 0x2ab696
+读后比较 1，命中跳至释放锁路径，未中跨距 728 B，终点 5824 B。
+两端均保留 Host 受理前检查，原栈帧 48 B 未变。
+
+stack.json 已逐端检查。每端 60 条有值的配对路径和 SRAM 输入 184804 B
+均未增大，另有 24 条未闭合。增量编译输出 3/2 份 .su，不能跨端借用。
+原版实板采样峰值 3672/4148 B。本次允许测量，不声明最坏栈界。
+两端构建和签名复核用 pair.sh、verify.sh，历史目录不能原地重跑。
+最初摘要内沿用了更早的标题，原文件保留在 initial-caption，
+重算仅 review_threads[0] 文字更正。
+
+relay-presence-window-20261217/build/plan.json 的 SHA-256 固定为
+b3053dc7148a94035cf58e3106a6bdae94b67d12bd4bd583d31ebddb46b1d7ec。
+派生和静态核对见 relay-presence-operator-review-20261217/README.md。
+预演在设备会话前截断，零复位。149 个工具均核对，较 ADJACENT 仅有两项
+独立 RF 分析脚本变化。五个操作入口已复核，安装、运行及复盘三份未变。
+仅 23121305 作 G、23121301 作 T，各自 [0x230000,0x3e6000) 应用区。
+先查独占、前版终态与全区原始读回、末扇区复读及恢复包。每板写后整区复核，
+任一步缺失即停止。仅一轮，零重试，60 s 观察，每端两段各 300 格名义 3 s。
+4 MHz 加密 320 B/10 ms，保持缓存、时隙、r1、2 ms、credit 及看门狗。
+记录原判、两代方向交付和消费、首次逾期、停止与实际清退，不按单轮推断收益。
+无 E310、方格或 309 操作。
