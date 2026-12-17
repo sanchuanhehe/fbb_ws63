@@ -3121,3 +3121,40 @@ python3 -B "$c/body_direction_ledger.py" "$c" --tx-frontier | cmp - "$v/frontier
 python3 -B "$c/body_direction_ledger.py" "$c" --tx-frontier --split-clock-sample | cmp - "$v/split.json"
 python3 -B "$v/witnesses.py" | cmp - "$v/witnesses.json"
 ```
+
+### 2026-12-17　ADJACENT 两端第一次超过发送截止的区间
+
+复用 f11ce763d 的一次 4 MHz 实板失败，未重跑。下表每票仅计首个超时点。
+clock 列含入口已迟，后段从 input_enter 算到 publication。未下交、超时、
+退休是三种独立结果。计数来自两代差分。
+
+|发端|公开提交|进入传输前取消|截至 clock 过期|到 selected 新过期|后段新过期|受理并退休|
+|---|---:|---:|---:|---:|---:|---:|
+|G305|600|0|26|23|73|478|
+|T301|600|2|104|82|74|338|
+
+G 的接收端独立记账。338 次 RX 出现 1 次 blocked、337 次任务领取、
+其中 2 次 stopped，335 次进入 BODY、1 次准入迟到、334 次正式有效。
+两次 stopped 没有逐帧证据可与 T 的两次发送取消配对。原有合计字段保留。
+
+两种主机编译器对第二代 16 份实际回执重放。15 份可用相邻组，
+一次保持原组。55f28a7f9 和 6412c3a5b 的主机投影调用合计分别 78、48，
+选组、开窗和截止均与原回执一致。8 份受理样本另与本机原生执行记录相符。
+实板没有对全部票逐次计投影调用，不能由此声称设备上节省了多少时间。
+
+T 的 4 份受理样本中，最长 IRQ47 全在发布后开始。第 302、304、305 票
+从选组结束到进入提交，第 306 票从时钟采样到选组结束，保守扣除已覆盖的
+中断及任务离开时间后，仍至少余 98、138、75、297 µs 未解释。第 309 票
+进入时余量 393 µs，到读钟已过 1155 µs，即使扣掉覆盖前 8 µs 及全窗
+已记录中断 615 µs，仍超余量 139 µs。余数包含切换和测量成本，无法全部算作
+代码执行或可节省的时间。两端下一步分别核查 Host 领取入口及原生发布前的工作。
+
+复算目录及 GCC、Clang ASan/UBSan 命令见目录内 README.md。13 项清单
+e5943f23561c7b47dffd617726f19ce4e689b7d0d36348c30924b301d744b74c。
+
+```sh
+r=artifacts/ws63-audio/relay-adjacent-receipts-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+python3 -B "$r/counters.py" | cmp - "$r/counters.json"
+cmp "$r/projections-clang.csv" "$r/projections-gcc.csv"
+```
