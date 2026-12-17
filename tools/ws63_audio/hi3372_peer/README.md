@@ -3606,3 +3606,29 @@ G0 可以引用这份退出证据。G0 计划与命令位于
 - 复现时核对该阶段 Git 版本和 `hi3372-media-stages-setup-20261217` 的命令与
   哈希，已用观察目录不可重启。历史父链档使用 1291cef0e。主机测试入口
   `python3 -B -m unittest test_media_observe test_loader_media_stages test_deploy_309`。
+
+### MEDIA_STAGES 故障隔离复读
+
+从仓库根目录使用 Python 3.10+。依赖 `media_observe.py` 的封存资料、
+两个原始应用和 `artifacts/ws63-audio/hi3372-media-stages-20261217/`。
+`check` 只查原始记录、末笔归还、故障所有者与两端退场。测试仅启动本地
+tclsh 模拟探针，不触碰设备。缺少原始试验目录时跳过依赖它的用例。
+
+```sh
+p=tools/ws63_audio/hi3372_peer
+export PYTHONPATH=tools/ws63_audio:$p
+python3 -B "$p/media_stages_exit.py" check
+python3 -B "$p/test_media_stages_exit.py"
+```
+
+仅限该轮故障退出后仍处于原启动、没有新工作且探针空闲的方格板。
+`python3 -B "$p/media_stages_exit.py" reread` 会独占 HSLink，调用已固定的
+OpenOCD 和配置，短停主核，核对两份 72 B 代码标识和 46 个指定状态对象后
+恢复运行。地址及顺序来自原观察脚本。无 PMU 启动、复位、烧录、UART 命令、
+WS63 操作或 IQ 窗口。每次读取先对比，差异立即结束并尝试恢复。
+输出只允许新建同级 `hi3372-media-stages-isolation-20261217/`。即使失败也保留，
+不得重试。出现故障先确认主核已经运行。
+
+`python3 -B "$p/media_stages_exit.py" verify` 仅离线核对二次板读、原始回执和
+独立探针日志。成功只说明两次观测点一致。原始严格失败、正常释放未完成、
+禁止同启动复用三项保持不变。
