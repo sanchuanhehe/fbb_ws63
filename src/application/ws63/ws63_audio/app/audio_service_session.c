@@ -2298,6 +2298,19 @@ static __attribute__((noinline)) void rx_event_report(const ws63_rx_boundary *b)
 #endif
 }
 #endif
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+static __attribute__((noinline)) void rx_guard_report(const ws63_rx_boundary *b)
+{
+    osal_printk("[AUDIOPCM] RX_GUARD_SCOPE version=1 generation=%u handle=%u cookie=%u descriptors=%u first_n=%u ambiguous=%u irq=%d\r\n",
+        channel.generation,channel.native.handle,b->cookie,b->descriptors,b->edge_first,b->ambiguous,osal_in_interrupt());
+    for(unsigned i=0;i<WS63_RX_EDGE_ROWS;i++) {
+        const ws63_rx_edge *r=&b->edge[i];
+        if(r->n)osal_printk("[AUDIOPCM] RX_GUARD_ROW n=%u event=%u index=%u before=%u after=%u head0=%u head1=%u clock0=%u clock1=%u\r\n",
+            r->n,r->event,r->index,r->before.flags,r->after.flags,r->before.head,r->after.head,
+            r->before.clock,r->after.clock);
+    }
+}
+#endif
 static __attribute__((noinline)) void rx_custody_report(void)
 {
     /* Serialized retirement outlet only. Fixed task workspace, never a media
@@ -2489,6 +2502,9 @@ static __attribute__((noinline)) void tx_ledger_report(void)
         rx.rx_descriptors,rx.rx_error_frames,rx.valid_frames,rx.queued,rx.delivered,rx.released,
         rx.overflow,rx.invalid,rx.stale_rx,rx.used,rx.high_water,rx.rx_missing_done,rx.rx_masked,
         rx.rx_error_or,rx.rx_first_error,rx.last_rx_status,osal_in_interrupt());
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+    if(boundary_result==AUDIO_OK)rx_guard_report(&boundary);
+#endif
     osal_printk("[AUDIOPCM] RX_DRAIN_SCOPE version=1 generation=%u native_epoch=%u owner_epoch=%u handle=%u kind=%u cookie=%u sequence=%u epoch=%u started=%u ended=%u held=%u initialized=%u periodic_used=%u irq=0\r\n",
         channel.generation,channel.native.epoch,channel.rx_drain_epoch,channel.rx_drain.handle,channel.rx_drain.kind,channel.rx_drain.cookie,channel.rx_drain.sequence,channel.rx_drain.epoch,
         channel.rx_drains_started,channel.rx_drains_ended,channel.rx_drain_held,channel.rx.initialized,channel.rx.stats.used);

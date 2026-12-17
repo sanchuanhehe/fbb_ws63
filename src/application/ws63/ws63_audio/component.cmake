@@ -749,6 +749,13 @@ if("$ENV{WS63_AUDIO_VENDOR_AC1}" STREQUAL "1")
                         ${WS63_AUDIO_DIR}/platform/ws63_parent_auth.c
                  APPEND PROPERTY COMPILE_DEFINITIONS WS63_AUDIO_VENDOR_AC1=1)
 endif()
+if("$ENV{WS63_AUDIO_VENDOR_RX_GUARD}" STREQUAL "1")
+    foreach(required QUERY_MEDIA VENDOR_RXPD_WINDOW VENDOR_CCM_SELECTOR VENDOR_AC2)
+        if(NOT "$ENV{WS63_AUDIO_${required}}" STREQUAL "1")
+            message(FATAL_ERROR "RX guard observation requires ${required}")
+        endif()
+    endforeach()
+endif()
 if("$ENV{WS63_AUDIO_VENDOR_RXPD_WINDOW}" STREQUAL "1" AND
    (NOT "$ENV{WS63_AUDIO_VENDOR_TX_RETIRE}" STREQUAL "1" OR
     NOT "$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1"))
@@ -762,6 +769,9 @@ if("$ENV{WS63_AUDIO_QUERY_MEDIA}" STREQUAL "1")
     set(ws63_query_media_defs WS63_AUDIO_QUERY_MEDIA=1)
     if("$ENV{WS63_AUDIO_VENDOR_RXPD_WINDOW}" STREQUAL "1")
         list(APPEND ws63_query_media_defs WS63_AUDIO_VENDOR_RXPD_WINDOW=1)
+        if("$ENV{WS63_AUDIO_VENDOR_RX_GUARD}" STREQUAL "1")
+            list(APPEND ws63_query_media_defs WS63_AUDIO_VENDOR_RX_GUARD=1)
+        endif()
     endif()
     set_property(SOURCE ${WS63_AUDIO_DIR}/platform/ws63_native_iob.c
                         ${WS63_AUDIO_DIR}/platform/ws63_native_iob_config.c

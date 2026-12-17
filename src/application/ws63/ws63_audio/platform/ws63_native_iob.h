@@ -89,9 +89,19 @@ audio_result ws63_native_iob_rx_custody_read(ws63_native_rx_custody *out);
  * Rejected rows are bit patterns only. Even +4 may be stale slot data. */
 enum { WS63_RX_EDGE_HEAD=2, WS63_RX_EDGE_SIDE=4,
        WS63_RX_EDGE_ROWS=WS63_RX_EDGE_HEAD+2*WS63_RX_EDGE_SIDE+1 };
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+/* Only public control projections. A missing read is never a zero state. */
+typedef struct {
+    uint16_t head,clock;
+    uint8_t flags;
+} ws63_rx_guard;
+#endif
 typedef struct {
     uint32_t n,coarse;
     uint16_t event,index,status,control,word,fine_raw;
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+    ws63_rx_guard before,after;
+#endif
 } ws63_rx_edge;
 #endif
 #ifdef WS63_AUDIO_QUERY_MEDIA

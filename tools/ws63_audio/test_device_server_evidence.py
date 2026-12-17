@@ -103,7 +103,8 @@ class DeviceServerEvidence(unittest.TestCase):
         # Stop at the first output operation, before creating files or calling the SDK.
         with patch.object(Path,'mkdir',side_effect=RuntimeError('validated')) as mkdir:
             valid = (query, install, control, media, child, sampled, tx_pd, b2_map, readback, links, iv_last,
-                     iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv,selector,stock)
+                     iv_last + ['--vendor-tx-retire'],edge,edge+['--vendor-ac1'],parent_iv,selector,stock,
+                     stock + ['--vendor-rx-guard'])
             for args in valid:
                 with patch.object(sys,'argv',['build_audio.py','candidate']+args):
                     with self.assertRaisesRegex(RuntimeError, '^validated$'):
@@ -116,6 +117,8 @@ class DeviceServerEvidence(unittest.TestCase):
                     with self.assertRaises(SystemExit) as stop:
                         build_audio.main()
                     self.assertEqual(stop.exception.code, 2)
+            for other in ([],edge,selector,parent_iv,stock[:-1]):
+                reject(other + ['--vendor-rx-guard'])
             reject(['--query-peer-control'])
             reject(query + ['--query-peer-control'])
             reject(['--query-media'])

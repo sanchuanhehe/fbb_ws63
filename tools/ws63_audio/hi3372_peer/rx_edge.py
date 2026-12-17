@@ -8,15 +8,20 @@ from map_replay import RXPD_DONE, RXPD_MASK, require
 
 _SCOPE = 'version generation handle cookie descriptors first_n ambiguous irq'
 _ROW = 'n event index status control word coarse fine_raw'
+_GUARD_ROW = 'n event index before after head0 head1 clock0 clock1'
+_NATIVE = ('descriptors errors valid queued delivered released overflow invalid stale used high '
+           'missing_done masked error_or first_error last_status irq')
+_DRAIN = ('version generation native_epoch owner_epoch handle kind cookie sequence epoch '
+          'started ended held initialized periodic_used irq')
 _PROFILE = dict(vendor_child_map_version=1, vendor_rx_base_version=1,
                 vendor_tx_pd_version=1, vendor_b2_map_version=1)
 
 
-def _read(line, tag, keys):
-    pattern = rb'\[AUDIOPCM\] RX_EDGE_' + tag + b''.join(
+def _read(line, tag, keys, family=b'RX_EDGE_'):
+    pattern = rb'\[AUDIOPCM\] ' + family + tag + b''.join(
         b' ' + key.encode() + rb'=(0|[1-9][0-9]{0,9})' for key in keys.split()) + rb'\r\n'
     match = re.fullmatch(pattern, line)
-    require(match, 'RX edge row shape')
+    require(match, 'RX edge row shape' if family == b'RX_EDGE_' else 'RX guard row shape')
     return dict(zip(keys.split(), map(int, match.groups())))
 
 
@@ -55,6 +60,72 @@ def split_block(raw):
         r.update(done=done, raw11=r['word']>>5 if done else None,
                  low5=r['word']&31 if done else None, bits_3_7=(r['control']>>3)&31 if done else None)
     return b''.join(lines[:start]+lines[end:]), s, sorted(rows, key=lambda r:r['n'])
+
+
+def _guard_side(flags, head, clock):
+    require(flags <= 255 and max(head, clock) <= 65535, 'RX guard field range')
+    if not flags & 0x80:
+        require(not (flags or head or clock), 'RX guard invalid side has data')
+        return None
+    return dict(env265_nonzero=bool(flags & 64), env264_nonzero=bool(flags & 32),
+                sed164_low5=flags & 31, head=head, clock=clock)
+
+
+def guard_fields(raw):
+    """Decode only the bounded guard and edge blocks in one selected boot.
+
+    The caller still verifies the boot, plan and full RX event track with replay_window.
+    A zero triple denotes an unavailable read. A valid read may itself have all-zero fields.
+    """
+    _, scope, rows = split_block(raw)
+    lines = raw.splitlines(keepends=True)
+    pos = [i for i, line in enumerate(lines) if b'RX_GUARD' in line]
+    require(len(pos) == 1+len(rows), 'RX guard block count')
+    start, end = pos[0], pos[-1]+1
+    require(start and end < len(lines) and end-start == len(pos)
+            and raw.count(b'[AUDIOPCM] RX_NATIVE ') == raw.count(b'[AUDIOPCM] RX_DRAIN_SCOPE ') == 1,
+            'misplaced RX guard block')
+    native = _read(lines[start-1], b'RX_NATIVE', _NATIVE, b'')
+    drain = _read(lines[end], b'RX_DRAIN_SCOPE', _DRAIN, b'')
+    # Even a live IOB can have an unused drain with cookie and handle both zero.
+    require(max(*native.values(), *drain.values()) <= 0xffffffff
+            and native['descriptors'] == scope['descriptors'] and not native['irq']
+            and drain['version'] == 1 and not drain['irq'] and drain['generation'] == scope['generation'],
+            'RX guard bracketing summaries')
+    require(_read(lines[start], b'SCOPE', _SCOPE, b'RX_GUARD_') == scope, 'RX guard scope')
+    by_n = {r['n']: r for r in rows}
+    order = _slots(scope['descriptors'], scope['first_n'])
+    for n, line in zip(order, lines[start+1:end], strict=True):
+        r = by_n[n]
+        g = _read(line, b'ROW', _GUARD_ROW, b'RX_GUARD_')
+        require(all(g[k] == r[k] for k in ('n', 'event', 'index')) and r['event'] == n-1,
+                'RX guard physical slot or identity')
+        before = _guard_side(g['before'], g['head0'], g['clock0'])
+        after = _guard_side(g['after'], g['head1'], g['clock1'])
+        paired = before is not None and after is not None
+        signature = r['status'] & (RXPD_DONE | RXPD_MASK) if r['done'] else None
+        r.update(g, pre=before, post=after, signature=signature, both_valid=paired,
+                 same_event=g['clock0'] == g['clock1'] == r['event'] if paired else None,
+                 changed=[k for k in before if before[k] != after[k]] if paired else None)
+    nonempty = [r for r in rows if r['raw11']]
+    first = nonempty[0] if nonempty else None
+    require(scope['first_n'] == (first['n'] if first else 0), 'RX guard trigger')
+    rejected = [r for r in nonempty if r['signature'] == 0x8010]
+    coverage = dict(retained=len(rows), missing_done=sum(not r['done'] for r in rows),
+                    nonempty=len(nonempty), masked_8010=sum(r['signature'] == 0x8010 for r in rows),
+                    nonempty_8010=len(rejected), both_valid_8010=sum(r['both_valid'] for r in rejected),
+                    same_event_8010=sum(r['same_event'] is True for r in rejected),
+                    changed_same_event_8010=sum(bool(r['same_event'] and r['changed']) for r in rejected),
+                    both_valid=sum(r['both_valid'] for r in rows),
+                    invalid=sum(not r['both_valid'] for r in rows),
+                    invalid_before=sum(r['pre'] is None for r in rows),
+                    invalid_after=sum(r['post'] is None for r in rows),
+                    changed=sum(bool(r['changed']) for r in rows),
+                    clock_mismatch=sum(r['same_event'] is False for r in rows))
+    return dict(**scope, rows=rows, first_nonempty=first, no_opportunity=not nonempty, coverage=coverage,
+                scope='Retained RX_EDGE slots only. Nonempty means a nonzero raw length on DONE. '
+                      'Rejected fields may be stale. Reads bracket one native call and are not atomic. '
+                      'No claim about on-air data, MIC, actual TX selection or rejection cause.')
 
 
 def _bind(scope, rows, records, mapped, raw):

@@ -3704,3 +3704,19 @@ JSON 中 route_line 与 sed_line 是每份 normal-restart.log 从 1 开始计的
 原始 DRW 行号。使用 48、56 或 80 字读取的原有归属证明。先校验签名镜像、
 脚本身份、两次所有者、成员、时钟和原读数，再分开取成员路径与子 SED 角色。
 保留不一致值、非原子性及旧结论。不能用于判定 CCM 引擎的实际方向或单包成功。
+
+### 受保护的 309 T 原生接收边界
+
+在 AC2 的 `build_audio.py` 命令末尾追加 `--vendor-rx-guard` 并使用新目录。
+仅构建，默认关闭。两侧读点共用 RX_EDGE 的 11 个物理槽。原生解析前后只读
+当前 T 成员的事件、TX 链头值、SED+164 低五位及 env+264/+265 的非零标记。
+flags 第 7 位表示有效，6/5 依次为 +265/+264。无效点的三个原始值均为零。
+使用 Python 3.11 在本目录离线检查退场 UART，不连设备、不复位、不烧录。
+
+```sh
+python3 -B -m unittest test_rx_edge test_map_replay
+python3 -B -c 'import json,sys,rx_edge;print(json.dumps(rx_edge.guard_fields(sys.stdin.buffer.read())))' < "$uart"
+```
+
+输出仅解释同一 RX_EDGE 作用域的保留槽。全窗连续性仍用 `replay_window` 校验。
+跨事件、缺侧及没有带载机会分别保留。单次寄存器差异不能认定 MIC 错误或实际发射。

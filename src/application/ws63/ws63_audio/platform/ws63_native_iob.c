@@ -732,11 +732,11 @@ extern audio_result ws63_native_iob_schedule_acquire_gate(void *);
 /* Same checked slot and binding lock as rxpd_observe. Before the edge only
  * the four look-back positions rotate. Freeze after four more descriptors.
  * No length/base query and no retained EM address. */
-static __attribute__((noinline)) void rxpd_edge(ws63_rx_boundary *s,const volatile uint8_t *pd,uint16_t event,
+static __attribute__((noinline)) ws63_rx_edge *rxpd_edge(ws63_rx_boundary *s,const volatile uint8_t *pd,uint16_t event,
     uint8_t index,uint16_t status,uint16_t word,uint32_t coarse,uint16_t fine_raw)
 {
     uint32_t n=s->descriptors;
-    if(s->ambiguous || !n || (s->edge_first && n-s->edge_first>WS63_RX_EDGE_SIDE))return;
+    if(s->ambiguous || !n || (s->edge_first && n-s->edge_first>WS63_RX_EDGE_SIDE))return NULL;
     if(!s->edge_first && (word>>5))s->edge_first=n; /* word already zero unless DONE */
     unsigned slot;
     if(n<=WS63_RX_EDGE_HEAD)slot=n-1u;
@@ -746,13 +746,39 @@ static __attribute__((noinline)) void rxpd_edge(ws63_rx_boundary *s,const volati
     r->n=n;r->event=event;r->index=index;r->status=status;r->word=word;
     r->control=(status&0x8000u)?u16(pd+4):0;
     r->coarse=coarse;r->fine_raw=fine_raw;
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+    r->before=(ws63_rx_guard){0};r->after=(ws63_rx_guard){0};
+#endif
+    return r;
 }
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+/* Bracket only the retained edge on this one protected T. The two reads
+ * need not be atomic. No RXPD or TXPD dereference, even at the first point.
+ * Keep the public SED event alongside the selection and guard bits. */
+static __attribute__((noinline)) void rx_guard_sample(ws63_rx_guard *out,const binding *b)
+{
+    uint32_t off=(uint32_t)g_em_comm_sed_offset+196u*b->iob;
+    if(b->iob>=g_max_nb_active_link || (off&1u) || off>g_em_size || g_em_size-off<196u)return;
+    const volatile uint16_t *s=(const volatile uint16_t *)(EM_BASE+off);
+    if((s[0]&31u)!=5u)return;
+    const volatile uint8_t *e=b->env;
+    out->clock=s[38];out->head=s[11];
+    unsigned flags=(s[82]&31u)|128u;
+    if(e[264])flags|=32u;
+    if(e[265])flags|=64u;
+    out->flags=(uint8_t)flags;
+}
+#endif
 #endif
 extern audio_result ws63_native_iob_sync_track(void *,uint16_t,uint32_t,uint16_t);
 extern void ws63_native_iob_rx_phase_record(void *,uint16_t,uint16_t,uint32_t,uint16_t);
 extern void native_evt_task_gle_iob_process_rx_desc_isr(void *,uint8_t,uint16_t);
 void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event_count)
 {
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+    ws63_rx_edge *edge=NULL;
+    uint32_t guard_cookie=0,guard_n=0,guard_generation=0;
+#endif
 #ifdef WS63_AUDIO_QUERY_MEDIA
     rx_call *call=NULL;
 #endif
@@ -781,7 +807,12 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
         uint16_t word=(status&0x8000u)?u16(pd+26):0;
         rxpd_observe(b,event_count,index,status,word);
 #ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
-        rxpd_edge(&calls[b-links].counts,pd,event_count,index,status,word,coarse,fine_raw);
+        ws63_rx_edge *selected=rxpd_edge(&calls[b-links].counts,pd,event_count,index,status,word,coarse,fine_raw);
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+        edge=selected;
+#else
+        (void)selected;
+#endif
 #endif
 #endif
         ++stats.rx_descriptors;stats.last_rx_status=status;
@@ -792,6 +823,12 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
             stats.rx_error_or|=status;++stats.rx_error_frames;
         }
         const int rx_owner_live=!b->fault && child_live(b) && parent_live(b);
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+        if(edge && rx_owner_live && !b->stop_requested && !b->terminating && (status&0x8000u)) {
+            guard_cookie=b->cookie;guard_generation=b->generation;guard_n=edge->n;
+            rx_guard_sample(&edge->before,b);
+        }
+#endif
 #ifdef WS63_AUDIO_VENDOR_CCM_SELECTOR
         /* Reuse the normal admission check once. Include nonempty DONE
          * descriptors with native errors, without reading their buffers. */
@@ -816,6 +853,22 @@ void evt_task_gle_iob_process_rx_desc_isr(void *env,uint8_t index,uint16_t event
     osal_irq_restore(k);
     /* Native full parser still owns descriptor release and content dispatch. */
     native_evt_task_gle_iob_process_rx_desc_isr(env,index,event_count);
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+    /* b and edge refer to fixed local slots. The parser owns release and may
+     * have removed the member, nested another receipt or recycled either slot.
+     * Revalidate both owners under lock before reading any Controller state. */
+    if(guard_cookie) {
+        k=osal_irq_lock();
+        if(b->active && b->cookie==guard_cookie && b->generation==guard_generation &&
+           b->env==env && !b->fault && !b->stop_requested && !b->terminating &&
+           edge->n==guard_n && edge->event==event_count && edge->index==index &&
+           calls[b-links].counts.cookie==guard_cookie && calls[b-links].counts.descriptors==guard_n &&
+           !calls[b-links].counts.ambiguous &&
+           child_live(b) && parent_live(b))
+            rx_guard_sample(&edge->after,b);
+        osal_irq_restore(k);
+    }
+#endif
 #ifdef WS63_AUDIO_QUERY_MEDIA
     if(call) {
         k=osal_irq_lock();

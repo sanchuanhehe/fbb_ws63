@@ -1329,6 +1329,8 @@ def validate_vendor_install(parser, args):
         profile['vendor_parent_iv'] = True
     if (profile.get('vendor_ac1') or profile.get('vendor_ac2')) and getattr(args, 'vendor_ccm_selector', False):
         profile['vendor_ccm_selector'] = True
+        if profile.get('vendor_ac2') and getattr(args, 'vendor_rx_guard', False):
+            profile['vendor_rx_guard'] = True
     if profile.get('vendor_ac1') and getattr(args, 'parent_protection_probe', False):
         profile['parent_protection_probe'] = True
     mismatches = ['--' + key.replace('_', '-') for key, value in vars(args).items()
@@ -1472,6 +1474,8 @@ def main():
                    help='observe normal protected AC2/HA2 negotiation on the CCM v2 309 follower')
     p.add_argument('--vendor-ccm-selector',action='store_true',
                    help='sample masked parent and child protection on the protected follower')
+    p.add_argument('--vendor-rx-guard',action='store_true',
+                   help='observe public T gate fields around retained native RX edges on protected AC2')
     p.add_argument('--parent-protection-probe',action='store_true',
                    help='309 T cold parent only, terminal after CM disconnect, no service or media admission')
     p.add_argument('--vendor-parent-iv',action='store_true',
@@ -1670,6 +1674,8 @@ def main():
                          not (a.vendor_ccm_selector and a.vendor_rxpd_window and a.query_vendor_install and
                               a.query_native_auth and a.pcm_secure and a.control_node==2)):
         p.error('--vendor-ac2 requires the stock protected --vendor-ccm-selector 309 T profile alone')
+    if a.vendor_rx_guard and not (a.vendor_ac2 and a.vendor_ccm_selector and a.control_node==2):
+        p.error('--vendor-rx-guard requires --vendor-ac2 on the protected T')
     if a.vendor_parent_iv and not a.vendor_ac1:
         p.error('--vendor-parent-iv requires the isolated --vendor-ac1 synthetic 309 T profile')
     if a.vendor_ccm_selector and (not (a.vendor_ac1 or a.vendor_ac2) or a.vendor_parent_iv):
@@ -2419,6 +2425,7 @@ def main():
     env['WS63_AUDIO_VENDOR_AC2']=str(int(a.vendor_ac2))
     env['WS63_AUDIO_VENDOR_PARENT_IV']=str(int(a.vendor_parent_iv))
     env['WS63_AUDIO_VENDOR_CCM_SELECTOR']=str(int(a.vendor_ccm_selector))
+    env['WS63_AUDIO_VENDOR_RX_GUARD']=str(int(a.vendor_rx_guard))
     env['WS63_AUDIO_PARENT_PROTECTION_PROBE']=str(int(a.parent_protection_probe))
     env['WS63_AUDIO_VENDOR_RX_BASE']=str(int(a.vendor_rx_base))
     env['WS63_AUDIO_QUERY_NATIVE_PARENT']=str(int(a.query_native_parent))
@@ -2812,6 +2819,9 @@ def main():
         raise RuntimeError('FangGe protection selector marker mismatch')
     if selector_image.count(b'[AUDIOPCM] SLOT_SPAN version=1 ')!=int(a.vendor_ccm_selector):
         raise RuntimeError('FangGe follower slot observation marker mismatch')
+    for marker in (b'[AUDIOPCM] RX_GUARD_SCOPE version=1 ',b'[AUDIOPCM] RX_GUARD_ROW n='):
+        if selector_image.count(marker)!=int(a.vendor_rx_guard):
+            raise RuntimeError('FangGe native RX guard marker mismatch')
     if selector_image.count(b'[AUDIOCTRL] PARENT_MODE version=1 ')!=int(a.parent_protection_probe):
         raise RuntimeError('CM-only protection observer marker mismatch')
     del selector_image
@@ -3551,6 +3561,7 @@ def main():
         **({'parent_protection_probe_version':1} if a.parent_protection_probe else {}),
         **({'vendor_parent_iv_version':1} if a.vendor_parent_iv else {}),
         **({'vendor_ccm_selector_version':2, 'vendor_slot_trace_version':1} if a.vendor_ccm_selector else {}),
+        **({'vendor_rx_guard_version':1} if a.vendor_rx_guard else {}),
         **({'vendor_rx_base_version':1} if a.vendor_rx_base else {}),
         'vendor_b0_probe':a.vendor_b0_probe,
         'vendor_b2_probe':a.vendor_b2_probe,

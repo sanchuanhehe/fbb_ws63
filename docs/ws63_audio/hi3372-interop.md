@@ -11797,3 +11797,20 @@ python3 -B "$p/iob_control_evidence.py" --member-routes | cmp - "$v/routes.json"
 python3 -B "$v/echo.py" | cmp - "$v/replay.log"
 python3 -B -m unittest test_iob_control_evidence test_live_map test_media_ac2 test_media_stages_exit
 ```
+
+### 2026-12-17 受保护 AC2 的首次非空接收边界
+
+沿用已封存 AC2。原轮 74 个非空 RXPD 未见有效入队，首个拒收时缺少同一
+原生解析调用前后的方向状态，无法判断连续异常从何时开始。新开关只在
+309 T 的原保护配置启用。使用既有 RX_EDGE 槽，有效 DONE、成员和父身份
+成立才取样。返回时另核 cookie、代次、成员、位置、描述符总数、故障和退场
+状态，任何一项失效均缺测。不追踪已释放描述符指针，不读取密钥、IV 或载荷。
+两个读点各自包含数个有序读取，不保证物理原子性。按事件分离跨界样本。
+状态位解释见同目录下工程关联的工具说明 `tools/ws63_audio/hi3372_peer/README.md`。
+
+主机证据 `artifacts/ws63-audio/hi3372-guard-host-20261217/`。
+Clang ASan/UBSan 4 项通过，未启用 LSan。实际 C 包装层和替身原生解析器
+覆盖环形槽改写、无 DONE、16 位回绕、解析返回时所有者消失及地址复用。
+75 项工具测试通过。此处只确认观测分支和离线验收，SDK 和实板另记。
+复跑时从根目录设 `PYTHONPATH=tools/ws63_audio:tools/ws63_audio/hi3372_peer`，
+运行 `python3 -B -m unittest test_device_server_evidence test_rx_edge test_map_replay test_media_observe test_media_ac2`。

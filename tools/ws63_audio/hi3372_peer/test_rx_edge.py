@@ -127,6 +127,147 @@ class RXEdge(unittest.TestCase):
                 edge.split_block(data.replace(b'control=0 word=0',residue))
 
 
+def guarded(first=3):
+    raw, block = sample(first)
+    native, = [line for line in raw.splitlines(keepends=True) if line.startswith(NATIVE)]
+    summary = (NATIVE+b'descriptors=9 errors=1 valid=8 queued=0 delivered=0 released=0 overflow=0 '
+               b'invalid=0 stale=0 used=0 high=0 missing_done=0 masked=1 error_or=32897 '
+               b'first_error=32897 last_status=32896 irq=0\r\n')
+    drain = (b'[AUDIOPCM] RX_DRAIN_SCOPE version=1 generation=1 native_epoch=1 owner_epoch=0 '
+             b'handle=0 kind=0 cookie=0 sequence=0 epoch=0 started=0 ended=0 held=0 initialized=0 '
+             b'periodic_used=0 irq=0\r\n')
+    scope, *rows = block.splitlines(keepends=True)
+    guard = scope.replace(b'RX_EDGE_SCOPE', b'RX_GUARD_SCOPE')
+    for line in rows:
+        identity = line.split(b' status=')[0].replace(b'RX_EDGE_ROW', b'RX_GUARD_ROW')
+        e = int(identity.split(b' event=')[1].split()[0])
+        guard += identity + (f' before=128 after=128 head0=0 head1=0 '
+                             f'clock0={e} clock1={e}\r\n').encode()
+    return insert(raw.replace(native, summary+guard+drain), block), guard
+
+
+class RXGuard(unittest.TestCase):
+    def test_guard_optional_for_old_replay_and_no_nonempty_trigger(self):
+        for start in (0,1,3):
+            raw, block = guarded(start)
+            old = raw.replace(block, b'')
+            self.assertEqual(edge.replay_window(raw, PLAN), edge.replay_window(old, PLAN))
+            with self.assertRaises(ValueError):
+                edge.guard_fields(old)
+            out = edge.guard_fields(raw)
+            self.assertEqual(out['no_opportunity'], not start)
+            self.assertEqual(out['first_nonempty'], out['rows'][start-1] if start else None)
+            self.assertEqual(out['coverage']['nonempty'], int(bool(start)))
+            self.assertEqual(out['coverage']['masked_8010'], 0)
+            self.assertEqual(out['rows'][0]['pre']['sed164_low5'], 0)
+            self.assertTrue(out['rows'][0]['both_valid'])
+            if not start:
+                self.assertEqual([r['n'] for r in out['rows']], [1,2,6,7,8,9])
+
+    def test_masked_rejection_and_unavailable_vs_valid_zero(self):
+        raw, _ = guarded()
+        raw = raw.replace(b'RX_EDGE_ROW n=3 event=2 index=2 status=32897',
+                          b'RX_EDGE_ROW n=3 event=2 index=2 status=32976')
+        raw = raw.replace(b'index=2 before=128 after=128 head0=0 head1=0',
+                          b'index=2 before=255 after=161 head0=65535 head1=0')
+        out = edge.guard_fields(raw)
+        first = out['first_nonempty']
+        self.assertEqual((first['signature'], first['raw11']), (0x8010, 324))
+        self.assertEqual(first['pre'], dict(env265_nonzero=True, env264_nonzero=True,
+                                            sed164_low5=31, head=65535, clock=2))
+        self.assertEqual(first['changed'], ['env265_nonzero','sed164_low5','head'])
+        self.assertEqual(out['coverage']['same_event_8010'], 1)
+        self.assertEqual(out['coverage']['changed_same_event_8010'], 1)
+        bad = raw.replace(b'after=161 head0=65535 head1=0 clock0=2 clock1=2',
+                          b'after=0 head0=65535 head1=0 clock0=2 clock1=0')
+        out = edge.guard_fields(bad)
+        r = out['first_nonempty']
+        self.assertEqual((r['after'], r['head1'], r['clock1']), (0,0,0))
+        self.assertEqual((r['post'], r['changed'], r['same_event']), (None,None,None))
+        self.assertEqual(out['coverage']['invalid'], 1)
+        self.assertEqual(out['coverage']['invalid_after'], 1)
+        self.assertEqual(out['coverage']['nonempty_8010'], 1)
+        self.assertEqual(out['coverage']['both_valid_8010'], 0)
+        self.assertFalse(out['no_opportunity'])
+
+    def test_both_sides_missing_keep_the_raw_rejection(self):
+        raw, _ = guarded()
+        raw = raw.replace(b'status=32897 control=', b'status=32968 control=')
+        raw = raw.replace(b'before=128 after=128 head0=0 head1=0 clock0=2 clock1=2',
+                          b'before=0 after=0 head0=0 head1=0 clock0=0 clock1=0')
+        out = edge.guard_fields(raw)
+        r = out['first_nonempty']
+        self.assertEqual((r['pre'], r['post'], r['signature'], r['raw11']), (None,None,0x8008,324))
+        self.assertEqual(out['coverage']['invalid_before'], 1)
+        self.assertEqual(out['coverage']['invalid_after'], 1)
+        self.assertEqual(out['coverage']['invalid'], 1)
+        self.assertEqual(out['coverage']['nonempty_8010'], 0)
+        self.assertFalse(out['no_opportunity'])
+
+    def test_clock_crossing_and_unmatched_pair_preserved(self):
+        raw, _ = guarded()
+        raw = raw.replace(b'status=32897 control=',b'status=32912 control=')
+        raw = raw.replace(b'clock0=2 clock1=2', b'clock0=65535 clock1=0')
+        raw = raw.replace(b'clock0=3 clock1=3', b'clock0=4 clock1=4')
+        out = edge.guard_fields(raw)
+        self.assertEqual(out['first_nonempty']['changed'], ['clock'])
+        self.assertEqual(out['rows'][3]['changed'], [])
+        self.assertEqual(out['coverage']['both_valid_8010'], 1)
+        self.assertEqual(out['coverage']['same_event_8010'], 0)
+        self.assertEqual(out['coverage']['changed_same_event_8010'], 0)
+        self.assertEqual(out['coverage']['clock_mismatch'], 2)
+        self.assertEqual(out['coverage']['changed'], 1)
+
+    def test_missing_done_and_empty_error_are_not_loaded(self):
+        raw, _ = guarded(0)
+        raw = raw.replace(b'status=32896 control=65535 word=2', b'status=16 control=0 word=0', 1)
+        raw = raw.replace(b'status=32896 control=65535 word=2', b'status=32912 control=0 word=2', 1)
+        out = edge.guard_fields(raw)
+        self.assertTrue(out['no_opportunity'])
+        self.assertIsNone(out['rows'][0]['signature'])
+        self.assertEqual(out['coverage']['missing_done'], 1)
+        self.assertEqual(out['coverage']['masked_8010'], 1)
+        self.assertEqual(out['coverage']['nonempty_8010'], 0)
+
+    def test_binding_and_strict_field_encoding(self):
+        raw, block = guarded()
+        for old, new in ((b'version=1',b'version=2'), (b'cookie=5',b'cookie=6'),
+                         (b'handle=3',b'handle=1'), (b'generation=1',b'generation=2'),
+                         (b'descriptors=9',b'descriptors=8'), (b'first_n=3',b'first_n=0'),
+                         (b'ambiguous=0',b'ambiguous=1'), (b'irq=0',b'irq=1'),
+                         (b'n=1 ',b'n=01 '), (b'event=0',b'event=1'), (b'index=0',b'index=1'),
+                         (b'before=128',b'before=127'), (b'before=128',b'before=-1'),
+                         (b'before=128',b'before=0x80'), (b'after=128',b'after=256'),
+                         (b'head0=0',b'head0=65536'), (b'clock1=0',b'clock1=65536'),
+                         (b'before=128 after=128 head0=0',b'before=0 after=128 head0=1'),
+                         (b'index=1 before=128 after=128',b'index=1 before=128 after=0'),
+                         (b'head1=0',b'head1=0 head1=0'), (b'clock1=0',b'clock1=0 ')):
+            self.assertIn(old, block)
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                edge.guard_fields(raw.replace(block, block.replace(old, new, 1)))
+        for data in (raw.replace(b'RX_NATIVE descriptors=9',b'RX_NATIVE descriptors=10'),
+                     raw.replace(b'RX_DRAIN_SCOPE version=1 generation=1',b'RX_DRAIN_SCOPE version=1 generation=2'),
+                     raw.replace(b'word=10384 coarse=',b'word=2 coarse='),
+                     raw.replace(b'word=2 coarse=',b'word=10384 coarse=',1)):
+            with self.assertRaises(ValueError):
+                edge.guard_fields(data)
+
+    def test_block_position_and_rotated_slots(self):
+        raw, block = guarded(0)
+        lines = block.splitlines(keepends=True)
+        for bad in (block+block, block.replace(b'\r\n',b'\n'), block[:-1], block+lines[1],
+                    block.replace(lines[1],b''), block.replace(lines[2],lines[1]),
+                    b''.join(lines[:3]+lines[4:]+lines[3:4]), b'gap\r\n'+block, block+b'gap\r\n',
+                    block.replace(lines[1],b'gap\r\n'+lines[1])):
+            with self.assertRaises(ValueError):
+                edge.guard_fields(raw.replace(block,bad))
+        for tag in (b'RX_NATIVE ',b'RX_DRAIN_SCOPE '):
+            line, = [line for line in raw.splitlines(keepends=True) if tag in line]
+            for bad in (b'', line+line, line[:-2]+b'\n', b'[AUDIOPCM] '+tag+b'\r\n'):
+                with self.subTest(tag=tag, size=len(bad)), self.assertRaises(ValueError):
+                    edge.guard_fields(raw.replace(line,bad))
+
+
 class RXTransition(unittest.TestCase):
     """Synthetic values. The clock comparison must never select a missing sender."""
     def setUp(self):

@@ -184,6 +184,18 @@ static int content_mode;
 static unsigned length_calls;
 static int model_query;
 #endif
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+static uint8_t guard_exercise;
+static void guard_state(uint16_t count,unsigned after)
+{
+    uint8_t *sed=ws63_test_em+g_em_comm_sed_offset+196u*3u;
+    sed[0]=5;
+    sed[76]=(uint8_t)count;sed[77]=(uint8_t)(count>>8);
+    sed[22]=(uint8_t)(count*4u);sed[23]=(uint8_t)(0x40u+after);
+    sed[164]=(uint8_t)(0xe0u|after);
+    env[264]=after?0:7;env[265]=after?3:0;
+}
+#endif
 void native_evt_task_gle_iob_process_rx_desc_isr(void *e,uint8_t index,uint16_t count)
 {
 #ifdef WS63_AUDIO_QUERY_MEDIA
@@ -196,6 +208,12 @@ void native_evt_task_gle_iob_process_rx_desc_isr(void *e,uint8_t index,uint16_t 
         pd[26]=pd[27]=0xee;
 #ifdef WS63_AUDIO_VENDOR_RXPD_WINDOW
         pd[4]=pd[5]=0xee;
+#endif
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+        if(guard_exercise) {
+            guard_state(count,1);
+            if(count==1)present=0; /* remove the native child during the parser */
+        }
 #endif
         return;
     }
@@ -809,7 +827,15 @@ int main(void)
         bad_pd[18]=(uint8_t)n;bad_pd[19]=2;bad_pd[20]=1;bad_pd[21]=0xc0;
         bad_pd[26]=n>=53||n==49?0x90:0x10;
         bad_pd[27]=n>=53||n==49?0x28:0;
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+        guard_exercise=1;
+        guard_state((uint16_t)(n-53u),0);
+#endif
         in_irq=1;evt_task_gle_iob_process_rx_desc_isr(env,1,(uint16_t)(n-53u));in_irq=0;
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+        guard_exercise=0;
+        present=1;env[264]=env[265]=0;
+#endif
         if(n==52) {
             assert(ws63_native_iob_rx_boundary_read(3,11,&boundary)==AUDIO_OK);
             assert(!boundary.edge_first && boundary.missing_done==1);
@@ -828,6 +854,15 @@ int main(void)
         assert(r->status==(n==49?0:n==50?0x8081:n>=53?0x80d0:0x8000));
         assert(r->control==(n==49?0:0x4200u+(uint8_t)(n*8u)));
         assert(r->word==(n==49?0:n>=53?0x2890:0x10));
+#ifdef WS63_AUDIO_VENDOR_RX_GUARD
+        assert(r->before.flags==(n==49?0:0xa0));
+        assert(r->before.clock==(n==49?0:r->event));
+        assert(r->before.head==(n==49?0:0x4000u+(uint8_t)(r->event*4u)));
+        int unavailable=n==49 || n==54;
+        assert(r->after.flags==(unavailable?0:0xc1));
+        assert(r->after.clock==(unavailable?0:r->event));
+        assert(r->after.head==(unavailable?0:0x4100u+(uint8_t)(r->event*4u)));
+#endif
     }
     assert(seen==(1u<<WS63_RX_EDGE_ROWS)-1u);
     assert(freed==nfreed+64 && parsed==old_parsed+65 && length_calls==queries_before && callbacks==ncallbacks);
