@@ -10932,3 +10932,26 @@ r=artifacts/ws63-audio/hi3372-ccm-raw-sed-20261217
 (cd "$r" && sha256sum --quiet -c SHA256SUMS)
 bash "$r/replay.sh"
 ```
+
+### 2026-12-17　区分 RADIO_BUDGET 的父代次与子链 epoch
+
+**静态核对。** 实装 CDC1 对应 309 的 source/ 中，ws63_native_channel.c:25
+分别保存父 reference.generation 和子链 epoch。ws63_native_iob_start.c:102
+将父代次送入配置，audio_service_session.c:1121、1143 以此代次和 IOB 句柄
+读取和报告 PHY。audio_channel_map_report.c:223～225 另报父、子及安装号。
+因此 TX 退休关联中的 RADIO_BUDGET.generation 应与父代次比对。独立保留
+NATIVE_EVENT_FENCE.child、START、TX epoch 与安装号、流代次、标签检查。
+
+**主机反例。** 保留 MEMBER_CLOCK 的父代次 1，在内存把子链 epoch 和相关
+记录一致改为 7。基于 c244cbaba 的旧工具误拒此情形。修正后可识别，若
+时隙记录也改为 7 或沿用旧事件子代则拒绝。原实板两项都为 1，无法检出
+这类错误，反例不是实测重启。21 项离线测试通过，原 CDC1 三份核验输出
+逐字节一致，业务仍退出 1。未改变任何板端行为，未获得单包 MIC 结论。
+
+```bash
+r=artifacts/ws63-audio/hi3372-parent-generation-20261217
+(cd "$r" && sha256sum --quiet -c SHA256SUMS)
+bash "$r/replay.sh"
+```
+
+5 项清单摘要为 3645daf9aea8943278d5718c4d7302010ac04e00cd03729861d7f1a160413893。

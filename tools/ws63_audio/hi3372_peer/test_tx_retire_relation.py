@@ -341,6 +341,22 @@ class SealedEvidence(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     r.program_span(raw, r.tx_pd_startup(raw), self.pc, {})
 
+    def test_radio_readback_belongs_to_parent_not_child_epoch(self):
+        w = self.windows[r.t.MEMBER_CLOCK_TRIAL]
+        m = r.replay(self.raw, require_event_track=True, **w['profile'])
+        tx = r.tx_pd_startup(self.raw)
+        m['identity'] = dict(m['identity'], child=7)
+        start = dict(w['start'], epoch=7)
+        tx['epoch'] = 7
+        raw = self.raw.replace(b'NATIVE_EVENT_FENCE version=1 parent=1 child=1 ',
+                               b'NATIVE_EVENT_FENCE version=1 parent=1 child=7 ')
+        self.assertNotEqual(raw, self.raw)
+        r.event_binding(raw, m, w['peer'], start, tx)
+        for wrong in (self.raw, raw.replace(b'RADIO_BUDGET result=0 generation=1 ',
+                                            b'RADIO_BUDGET result=0 generation=7 ')):
+            with self.assertRaisesRegex(ValueError, 'event fence or budget'):
+                r.event_binding(wrong, m, w['peer'], start, tx)
+
     def test_reject_unbound_start_installation_or_skipped_event(self):
         w = self.windows[r.t.MEMBER_CLOCK_TRIAL]
         m = r.replay(self.raw, require_event_track=True, **w['profile'])

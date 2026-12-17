@@ -268,7 +268,9 @@ def event_binding(raw, m, peer, start, tx):
     require(all(fence[k] == v for k, v in ident.items()) and ident['role'] == radio['role'] == 1
             and fence['next'] == fence['settled'] == fence['normal'] == n == len(m['event_track']['codes'])
             and all(fence[k] == 0 for k in 'result late skipped cancelled active fault pending completed'.split())
-            and radio['generation'] == child and radio['handle'] == ident['handle'] and radio['result'] == 0
+            # PHY retention is keyed by the parent generation and child
+            # handle. The child epoch is independently bound by the fence.
+            and radio['generation'] == parent and radio['handle'] == ident['handle'] and radio['result'] == 0
             and radio['checks'] >= n and radio['valid'] == radio['env_events'] == 1
             and radio['env_group'] == 80 and radio['env_event'] == radio['sed100'] == 26
             and radio['env_first'] == radio['sed156'] & 511 == 13, 'event fence or budget')
